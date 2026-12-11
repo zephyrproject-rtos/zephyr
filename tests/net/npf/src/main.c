@@ -25,6 +25,8 @@ LOG_MODULE_REGISTER(npf_test, NET_LOG_LEVEL);
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/icmp.h>
 #include <zephyr/net/net_pkt_filter.h>
+#include <zephyr/net/dummy.h>
+#include <zephyr/net/virtual.h>
 #include <zephyr/sys/byteorder.h>
 
 #include "net_private.h"
@@ -697,6 +699,218 @@ ZTEST(net_pkt_filter_test_suite, test_npf_vlan_filtering)
 	/* remove filter rules */
 	zassert_true(npf_remove_recv_rule(&npf_default_drop), "");
 	zassert_true(npf_remove_recv_rule(&vlan_small_ip_pkt), "");
+}
+
+/*
+ * Ethernet conditions on interfaces with and without an Ethernet header
+ */
+
+static void non_eth_iface_init(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+}
+
+static int non_eth_send(const struct device *dev, struct net_pkt *pkt)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(pkt);
+
+	return 0;
+}
+
+static DEVICE_API(dummy, non_eth_api_funcs) = {
+	.iface_api.init = non_eth_iface_init,
+	.send = non_eth_send,
+};
+
+NET_DEVICE_INIT(non_eth_iface, "non_eth", NULL, NULL, NULL, NULL,
+		CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &non_eth_api_funcs, DUMMY_L2,
+		NET_L2_GET_CTX_TYPE(DUMMY_L2), NET_ETH_MTU);
+#define non_eth_iface NET_IF_GET(non_eth_iface, 0)
+
+static NPF_ETH_VLAN_TYPE_UNMATCH(vlan_not_ip_packet, NET_ETH_PTYPE_IP);
+
+ZTEST(net_pkt_filter_test_suite, test_npf_eth_no_eth_hdr)
+{
+	struct net_in_addr loopback = { { { 127, 0, 0, 1 } } };
+	uint8_t short_frame[sizeof(struct net_eth_hdr) - 1] = { 0 };
+	struct net_pkt *pkt;
+
+	/* A packet of an interface without a link layer header starts with
+	 * its IP header. Read as an Ethernet header, its type would be 0x7f00
+	 * from the source address, and so not IP.
+	 */
+	pkt = build_test_ip_pkt(&loopback, &loopback, NET_AF_INET, non_eth_iface);
+
+	zexpect_false(ip_packet.test.fn(&ip_packet.test, pkt));
+	zexpect_false(not_ip_packet.test.fn(&not_ip_packet.test, pkt));
+	zexpect_false(vlan_ip_packet.test.fn(&vlan_ip_packet.test, pkt));
+	zexpect_false(vlan_not_ip_packet.test.fn(&vlan_not_ip_packet.test, pkt));
+	zexpect_false(matched_src_addr.test.fn(&matched_src_addr.test, pkt));
+	zexpect_false(unmatched_src_addr.test.fn(&unmatched_src_addr.test, pkt));
+	zexpect_false(matched_dst_addr.test.fn(&matched_dst_addr.test, pkt));
+	zexpect_false(unmatched_dst_addr.test.fn(&unmatched_dst_addr.test, pkt));
+
+	/* The rules of example 2 drop the packets that are not IP only */
+	npf_append_recv_rule(&reject_big_pkts);
+	npf_append_recv_rule(&reject_non_ip);
+	npf_append_recv_rule(&npf_default_ok);
+	zexpect_true(net_pkt_filter_recv_ok(pkt));
+	zassert_true(npf_remove_all_recv_rules());
+
+	net_pkt_unref(pkt);
+
+	/* A frame of an Ethernet interface that is too short for the header
+	 * matches no type, so it is unmatched.
+	 */
+	pkt = net_pkt_rx_alloc_with_buffer(dummy_iface_a, sizeof(short_frame), NET_AF_UNSPEC, 0,
+					   K_NO_WAIT);
+	zassert_not_null(pkt);
+	zassert_ok(net_pkt_write(pkt, short_frame, sizeof(short_frame)));
+
+	zexpect_false(ip_packet.test.fn(&ip_packet.test, pkt));
+	zexpect_true(not_ip_packet.test.fn(&not_ip_packet.test, pkt));
+
+	net_pkt_unref(pkt);
+}
+
+static struct net_if *find_virtual_iface(enum virtual_interface_caps caps)
+{
+	STRUCT_SECTION_FOREACH(net_if, iface) {
+		if (net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL) &&
+		    (net_virtual_get_iface_capabilities(iface) & caps) != 0) {
+			return iface;
+		}
+	}
+
+	return NULL;
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_eth_vlan_and_bridge_iface)
+{
+	static const enum virtual_interface_caps caps[] = {
+		VIRTUAL_INTERFACE_VLAN,
+		VIRTUAL_INTERFACE_BRIDGE,
+	};
+
+	/* The Ethernet L2 passes a frame to a VLAN or a bridge interface with
+	 * its Ethernet header, so the conditions apply to it.
+	 */
+	ARRAY_FOR_EACH(caps, i) {
+		struct net_if *iface = find_virtual_iface(caps[i]);
+		struct net_pkt *pkt;
+
+		zassert_not_null(iface, "No virtual interface with capabilities 0x%x", caps[i]);
+
+		pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, iface);
+		zexpect_true(ip_packet.test.fn(&ip_packet.test, pkt));
+		zexpect_false(not_ip_packet.test.fn(&not_ip_packet.test, pkt));
+		net_pkt_unref(pkt);
+
+		pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 100, iface);
+		zexpect_false(ip_packet.test.fn(&ip_packet.test, pkt));
+		zexpect_true(not_ip_packet.test.fn(&not_ip_packet.test, pkt));
+		net_pkt_unref(pkt);
+	}
+}
+
+/* A virtual interface that carries Ethernet frames, such as an L2 tunnel */
+static void eth_tunnel_iface_init(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+}
+
+static enum virtual_interface_caps eth_tunnel_get_capabilities(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return VIRTUAL_INTERFACE_VPN;
+}
+
+static int eth_tunnel_send(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+
+	return -ENOTSUP;
+}
+
+static DEVICE_API(virtual_interface, eth_tunnel_api) = {
+	.iface_api.init = eth_tunnel_iface_init,
+	.get_capabilities = eth_tunnel_get_capabilities,
+	.send = eth_tunnel_send,
+};
+
+NET_VIRTUAL_INTERFACE_INIT(eth_tunnel, "eth_tunnel", NULL, NULL, NULL, NULL,
+			   CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &eth_tunnel_api, NET_ETH_MTU);
+#define eth_tunnel_iface NET_IF_GET(eth_tunnel, 0)
+
+/* An L2 of its own with Ethernet framing, such as one out of tree */
+#define NPF_TEST_ETH_L2_CTX_TYPE void *
+
+static enum net_verdict npf_test_eth_l2_recv(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+
+	return NET_DROP;
+}
+
+static int npf_test_eth_l2_send(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+
+	return -ENOTSUP;
+}
+
+static enum net_l2_flags npf_test_eth_l2_flags(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return NET_L2_ETHERNET_FRAMES;
+}
+
+NET_L2_INIT(NPF_TEST_ETH_L2, npf_test_eth_l2_recv, npf_test_eth_l2_send, NULL,
+	    npf_test_eth_l2_flags);
+
+NET_DEVICE_INIT(own_l2_iface, "own_l2", NULL, NULL, NULL, NULL,
+		CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &non_eth_api_funcs, NPF_TEST_ETH_L2,
+		NET_L2_GET_CTX_TYPE(NPF_TEST_ETH_L2), NET_ETH_MTU);
+#define own_l2_iface NET_IF_GET(own_l2_iface, 0)
+
+static void check_eth_conditions(struct net_if *iface, bool has_eth_hdr)
+{
+	struct net_pkt *pkt;
+
+	pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, iface);
+	zexpect_equal(ip_packet.test.fn(&ip_packet.test, pkt), has_eth_hdr);
+	zexpect_false(not_ip_packet.test.fn(&not_ip_packet.test, pkt));
+	net_pkt_unref(pkt);
+
+	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 100, iface);
+	zexpect_false(ip_packet.test.fn(&ip_packet.test, pkt));
+	zexpect_equal(not_ip_packet.test.fn(&not_ip_packet.test, pkt), has_eth_hdr);
+	zexpect_false(matched_src_addr.test.fn(&matched_src_addr.test, pkt));
+	zexpect_equal(unmatched_src_addr.test.fn(&unmatched_src_addr.test, pkt), has_eth_hdr);
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_eth_frames_flag)
+{
+	enum net_l2_flags flags;
+
+	/* A virtual interface has no Ethernet header until it declares one */
+	flags = net_virtual_set_flags(eth_tunnel_iface, 0);
+	check_eth_conditions(eth_tunnel_iface, false);
+
+	(void)net_virtual_set_flags(eth_tunnel_iface, NET_L2_ETHERNET_FRAMES);
+	check_eth_conditions(eth_tunnel_iface, true);
+
+	(void)net_virtual_set_flags(eth_tunnel_iface, flags);
+
+	/* An L2 of its own declares it in its flags */
+	check_eth_conditions(own_l2_iface, true);
 }
 
 /*
