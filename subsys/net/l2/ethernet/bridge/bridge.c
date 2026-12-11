@@ -464,7 +464,7 @@ static void bridge_iface_init(struct net_if *iface)
 	net_if_flag_set(iface, NET_IF_IPV6);
 	net_if_flag_clear(iface, NET_IF_FORWARD_MULTICASTS);
 
-	net_virtual_set_flags(iface, NET_L2_PROMISC_MODE);
+	net_virtual_set_flags(iface, NET_L2_PROMISC_MODE | NET_L2_ETHERNET_FRAMES);
 
 	snprintk(name, sizeof(name), "bridge%d", ctx->id);
 	net_if_set_name(iface, name);

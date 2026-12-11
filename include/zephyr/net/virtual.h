@@ -227,6 +227,9 @@ void net_virtual_set_name(struct net_if *iface, const char *name);
 /**
  * @brief Set the L2 flags of the virtual network interface.
  *
+ * The flags replace the ones that were set before. A virtual interface that
+ * carries Ethernet frames includes @ref NET_L2_ETHERNET_FRAMES.
+ *
  * @param iface Virtual network interface.
  * @param flags L2 flags to set.
  *
