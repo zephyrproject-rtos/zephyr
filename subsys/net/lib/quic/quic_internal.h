@@ -322,6 +322,11 @@ enum quic_tls_error_code {
 #define QUIC_INITIAL_SOURCE_CONNECTION_ID         0x0f
 #define QUIC_RETRY_SOURCE_CONNECTION_ID           0x10
 
+/* The highest stream limit, as a larger one would allow stream IDs that do
+ * not fit in a variable-length integer (RFC 9000 ch. 4.6)
+ */
+#define QUIC_MAX_STREAMS_LIMIT BIT64(60)
+
 enum quic_address_token_type {
 	QUIC_TOKEN_NONE = 0,
 	QUIC_TOKEN_RETRY = 1,

@@ -7791,6 +7791,17 @@ ZTESTABLE_STATIC int parse_peer_transport_params(struct quic_endpoint *ep)
 			value = 0;
 		}
 
+		/* RFC 9000 ch. 4.6: a stream limit above 2^60 closes the
+		 * connection with TRANSPORT_PARAMETER_ERROR
+		 */
+		if ((param_id == QUIC_INITIAL_MAX_STREAMS_BIDI ||
+		     param_id == QUIC_INITIAL_MAX_STREAMS_UNI) &&
+		    value > QUIC_MAX_STREAMS_LIMIT) {
+			NET_ERR("[EP:%p/%d] Stream limit %" PRIu64 " too large",
+				ep, quic_get_by_ep(ep), value);
+			return -EINVAL;
+		}
+
 		switch (param_id) {
 		case QUIC_ORIGINAL_DESTINATION_CONNECTION_ID:
 			saw_original_dcid = true;
