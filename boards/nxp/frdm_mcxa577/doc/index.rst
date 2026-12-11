@@ -252,6 +252,36 @@ see the following message in the terminal:
    *** Booting Zephyr OS build v3.6.0-4478-ge6c3a42f5f52 ***
    Hello World! frdm_mcxa577/mcxa577
 
+Booting from QSPI flash
+=======================
+
+The ``frdm_mcxa577/mcxa577/qspi`` variant executes directly from the onboard
+8 MiB Winbond W25Q64JVSSIQ NOR flash. It includes the FlexSPI configuration block
+required by the boot ROM via :kconfig:option:`CONFIG_SOC_MCXA577_FLEXSPI_BOOT_HEADER`,
+which is enabled by default for direct ROM boot without MCUboot.
+During early initialization, code running from SRAM switches FlexSPI to FRO_HF
+while PLL1 is reconfigured, then switches it back without changing the boot ROM divider.
+
+The board must be configured to boot from FlexSPI before it can run the
+image. Follow the CMPA setup instructions in the `MCUXpresso SDK QSPI XIP example`_.
+That procedure can erase existing configuration, so use a board that can be
+reprovisioned. The example also describes restoring internal-flash boot.
+
+Build and flash the :zephyr:code-sample:`hello_world` application with a
+LinkServer version that supports programming the board's external flash:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: frdm_mcxa577/mcxa577/qspi
+   :goals: build flash
+   :flash-args: --runner linkserver
+
+After resetting the board, the serial console should print
+``Hello World! frdm_mcxa577/mcxa577/qspi``.
+
+.. _MCUXpresso SDK QSPI XIP example:
+   https://github.com/nxp-mcuxpresso/mcuxsdk-examples/blob/main/_boards/frdmmcxa577/demo_apps/hello_world_qspi_xip/example_board_readme.md
+
 Debugging
 =========
 

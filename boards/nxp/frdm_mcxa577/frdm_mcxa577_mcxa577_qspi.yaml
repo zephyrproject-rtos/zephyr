@@ -1,0 +1,33 @@
+identifier: frdm_mcxa577/mcxa577/qspi
+name: NXP FRDM-MCXA577 (QSPI)
+type: mcu
+arch: arm
+ram: 640
+flash: 8192
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - gpio
+  - arduino_gpio
+  - uart
+  - counter
+  - adc
+  - i2c
+  - i3c
+  - spi
+  - dma
+  - watchdog
+  - flash
+  - netif:eth
+  - ptp_clock
+  - edac
+  - can
+  - dac
+  - rtc
+  - crc
+  - pwm
+  - tsi
+  - usbd
+  - usbh
+vendor: nxp

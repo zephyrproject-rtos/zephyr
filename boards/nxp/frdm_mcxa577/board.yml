@@ -7,3 +7,4 @@ board:
     variants:
     - name: ns
     - name: mii
+    - name: qspi
