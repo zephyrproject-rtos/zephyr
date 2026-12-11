@@ -29,6 +29,8 @@ struct fake_hci_ctlr {
 	uint8_t features[8];
 	/* LE Read Local Supported Features. The default is none. */
 	uint8_t le_features[8];
+	/* Read Supported Commands. The default is every command supported. */
+	uint8_t commands[64];
 	/* LE Read Buffer Size. The default is one buffer of 27 bytes. */
 	uint16_t le_acl_len;
 	uint8_t le_acl_num;
@@ -56,6 +58,12 @@ struct net_buf *fake_hci_cmd_complete(uint16_t opcode, uint8_t len);
 
 /* Send a Command Status event, as from the command callback */
 void fake_hci_cmd_status(uint16_t opcode, uint8_t status);
+
+/* Send LE Connection Complete for a new connection, with the default connection parameters */
+void fake_hci_le_conn_complete(uint16_t handle, uint8_t role, const bt_addr_le_t *peer);
+
+/* Send Disconnection Complete for a connection, with status success */
+void fake_hci_disconn_complete(uint16_t handle, uint8_t reason);
 
 /* Pass a packet to the Host. When it returns to the test thread, the Host has handled the
  * packet.
