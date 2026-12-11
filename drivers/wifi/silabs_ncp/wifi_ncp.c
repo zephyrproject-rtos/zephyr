@@ -101,6 +101,30 @@ static void wifi_ncp_mgmt_rx_work(struct k_work *work)
 	}
 }
 
+/* Name of a frame of the management endpoint, for the traces. The direction
+ * tells apart the frames sharing an identifier.
+ */
+static const char *wifi_ncp_nwp_name(uint8_t id, uint8_t dir)
+{
+	static const struct {
+		uint8_t id;
+		uint8_t dirs;
+		const char *name;
+	} names[] = {
+#define WIFI_NCP_FRAME_NAME(name, id, dirs) { id, dirs, #name },
+		WIFI_NCP_FRAMES(WIFI_NCP_FRAME_NAME)
+#undef WIFI_NCP_FRAME_NAME
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+		if (names[i].id == id && (names[i].dirs & dir)) {
+			return names[i].name;
+		}
+	}
+
+	return "?";
+}
+
 int wifi_ncp_nwp_send(const struct device *dev, const struct wifi_ncp_nwp_hdr *hdr,
 		      const void *head, size_t head_len, const void *body, size_t body_len)
 {
@@ -133,6 +157,9 @@ int wifi_ncp_nwp_send(const struct device *dev, const struct wifi_ncp_nwp_hdr *h
 	}
 	sl_cpc_buf_init(&slot->buf, slot->data, len);
 	memset(&slot->frame, 0, sizeof(slot->frame));
+	LOG_DBG("%s: mgmt tx: %s (0x%02x), %zu bytes", dev->name,
+		wifi_ncp_nwp_name(hdr->command_id, WIFI_NCP_DIR_TX), hdr->command_id,
+		head_len + body_len);
 	status = sl_cpc_ep_send(&data->mgmt_ep, &slot->buf, &slot->frame, NULL);
 	if (status) {
 		LOG_ERR("%s: mgmt: send failed: %d", dev->name, status);
@@ -162,7 +189,8 @@ int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hd
 
 	ret = wifi_ncp_nwp_send(dev, hdr, head, head_len, body, body_len);
 	if (!ret && k_sem_take(&cmd->done, K_MSEC(CONFIG_WIFI_SILABS_NCP_CMD_TIMEOUT_MS))) {
-		LOG_ERR("%s: command 0x%02x: no confirmation", dev->name, hdr->command_id);
+		LOG_ERR("%s: %s (0x%02x): no confirmation", dev->name,
+			wifi_ncp_nwp_name(hdr->command_id, WIFI_NCP_DIR_TX), hdr->command_id);
 		ret = -ETIMEDOUT;
 	}
 
@@ -177,7 +205,6 @@ int wifi_ncp_nwp_cmd(const struct device *dev, const struct wifi_ncp_nwp_hdr *hd
 		if (resp_size) {
 			*resp_size = cmd->resp_size;
 		}
-		LOG_DBG("%s: command 0x%02x: status 0x%04x", dev->name, hdr->command_id, ret);
 	}
 
 	k_mutex_unlock(&cmd->lock);
@@ -249,9 +276,13 @@ static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, siz
 
 	/* EAPOL frames arrive on the management endpoint, as data frames */
 	if (wifi_ncp_nwp_queue(hdr) == WIFI_NCP_NWP_QUEUE_DATA) {
+		LOG_DBG("%s: mgmt rx: data frame, %zu bytes", dev->name, payload_len);
 		wifi_ncp_eth_recv(dev, payload, payload_len);
 		return;
 	}
+	LOG_DBG("%s: mgmt rx: %s (0x%02x), status 0x%04x, %zu bytes", dev->name,
+		wifi_ncp_nwp_name(hdr->command_id, WIFI_NCP_DIR_RX), hdr->command_id,
+		wifi_ncp_nwp_status(hdr), payload_len);
 
 	if (wifi_ncp_cmd_confirm(dev, hdr, payload, payload_len)) {
 		return;
@@ -263,7 +294,8 @@ static void wifi_ncp_mgmt_rx(const struct device *dev, const uint8_t *frame, siz
 			return;
 		}
 	}
-	LOG_WRN("%s: unhandled frame 0x%02x, status 0x%04x, %u bytes", dev->name, hdr->command_id,
+	LOG_WRN("%s: unhandled frame %s (0x%02x), status 0x%04x, %zu bytes", dev->name,
+		wifi_ncp_nwp_name(hdr->command_id, WIFI_NCP_DIR_RX), hdr->command_id,
 		wifi_ncp_nwp_status(hdr), payload_len);
 }
 
@@ -279,7 +311,6 @@ static void wifi_ncp_mgmt_ep_event(sl_cpc_ep_t *ep, sl_cpc_ep_event_type_t type,
 
 	switch (type) {
 	case SL_CPC_EP_EVENT_RECV:
-		LOG_DBG("%s: mgmt: %u bytes received", dev->name, event->recv.buf->len);
 		rx = CONTAINER_OF(event->recv.buf, struct wifi_ncp_mgmt_rx_slot, buf);
 		k_fifo_put(&data->mgmt_rx_pending, rx);
 		k_work_submit_to_queue(&data->wq, &data->mgmt_rx_work);
@@ -574,7 +605,8 @@ static int wifi_ncp_nwp_init(const struct device *dev)
 			return ret;
 		}
 		if (ret > 0) {
-			LOG_WRN("%s: command 0x%02x failed: 0x%04x", dev->name, steps[i].id, ret);
+			LOG_WRN("%s: %s (0x%02x) failed: 0x%04x", dev->name,
+				wifi_ncp_nwp_name(steps[i].id, WIFI_NCP_DIR_TX), steps[i].id, ret);
 			return 0;
 		}
 	}
