@@ -126,11 +126,21 @@ int net_arp_add_static(struct net_if *iface, struct net_in_addr *addr,
  */
 bool net_arp_entry_rm(struct net_if *iface, const struct net_in_addr *addr);
 
+/**
+ * @brief Remove all entries of an interface that is being removed.
+ *
+ * Unlike net_arp_clear_cache() this also removes the static entries.
+ *
+ * @param iface Network interface being removed, must not be NULL.
+ */
+void net_arp_iface_removed(struct net_if *iface);
+
 
 #else /* CONFIG_NET_ARP */
 #define net_arp_prepare(_kt, _u1, _u2, _arp) NET_ARP_COMPLETE
 #define net_arp_input(...) NET_OK
 #define net_arp_clear_cache(...)
+#define net_arp_iface_removed(...)
 #define net_arp_foreach(...) 0
 #define net_arp_init(...)
 #define net_arp_clear_pending(...) 0
