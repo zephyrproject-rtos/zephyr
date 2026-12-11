@@ -797,10 +797,11 @@ static int udc_rpi_pico_ep_enable(const struct device *dev,
 				   (type << EP_CTRL_BUFFER_TYPE_LSB);
 		size_t blocks = DIV_ROUND_UP(cfg->mps, 64U);
 
-		err = sys_mem_blocks_alloc(config->mem_block, blocks, &ep_data->buf);
+		err = sys_mem_blocks_alloc_contiguous(config->mem_block, blocks,
+						      &ep_data->buf);
 		if (err != 0) {
 			LOG_ERR("Failed to allocate %zu memory blocks for ep 0x%02x",
-				cfg->addr, blocks);
+				blocks, cfg->addr);
 			return err;
 		}
 
@@ -828,7 +829,9 @@ static int udc_rpi_pico_ep_disable(const struct device *dev,
 		size_t blocks = DIV_ROUND_UP(cfg->mps, 64U);
 
 		write_ep_ctrl_reg(dev, cfg->addr, 0UL);
-		err = sys_mem_blocks_free(config->mem_block, blocks, &ep_data->buf);
+		err = sys_mem_blocks_free_contiguous(config->mem_block,
+						     ep_data->buf, blocks);
+		ep_data->buf = NULL;
 		if (err != 0) {
 			LOG_ERR("Failed to free memory blocks");
 			return err;
