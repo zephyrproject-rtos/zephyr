@@ -3069,15 +3069,13 @@ int quic_stream_close(int sock)
 		return -EINVAL;
 	}
 
-	/* Do NOT send FIN here. The caller must call shutdown(SHUT_WR) first
-	 * if it wants a clean half-close. zsock_close() without prior shutdown
-	 * is an abortive reset, which is the correct behaviour on error paths.
+	/* The same as zsock_close(), which ends the sending part with a FIN
+	 * through quic_stream_close_vmeth().
 	 */
+	if (zsock_close(sock) < 0) {
+		return -errno;
+	}
 
-	(void)sock_obj_core_dealloc(stream->sock);
-	(void)quic_stream_unref(stream);
-
-	quic_stats_update_stream_closed();
 	return 0;
 }
 
