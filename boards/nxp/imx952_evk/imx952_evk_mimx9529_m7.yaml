@@ -18,6 +18,7 @@ supported:
   - dma
   - gpio
   - pwm
+  - spi
   - uart
   - watchdog
 testing:
