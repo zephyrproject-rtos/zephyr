@@ -11,13 +11,31 @@ LOG_MODULE_REGISTER(npf_ethernet, CONFIG_NET_PKT_FILTER_LOG_LEVEL);
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/net_pkt_filter.h>
 
+/* A received packet starts with an Ethernet header only on an interface whose
+ * L2 says so with NET_L2_ETHERNET_FRAMES, such as an Ethernet interface or a
+ * VLAN or bridge interface on top of one. The packets of other interfaces,
+ * such as the loopback, PPP, OpenThread or an IP tunnel, start with their
+ * network header, so an Ethernet test neither matches nor unmatches them.
+ */
+static bool iface_has_eth_hdr(struct net_pkt *pkt)
+{
+	struct net_if *iface = net_pkt_iface(pkt);
+	const struct net_l2 *l2 = net_if_l2(iface);
+
+	if (l2 == NULL || l2->get_flags == NULL) {
+		return false;
+	}
+
+	return (l2->get_flags(iface) & NET_L2_ETHERNET_FRAMES) != 0;
+}
+
 /* The tests below parse the link layer header of a packet that has not been
  * validated by the L2 layer yet, so make sure the header they read is actually
  * there. A packet too short to hold the header cannot match the test.
  */
 static bool eth_hdr_present(struct net_pkt *pkt, size_t hdr_len)
 {
-	return !net_pkt_is_empty(pkt) && pkt->buffer->len >= hdr_len;
+	return iface_has_eth_hdr(pkt) && !net_pkt_is_empty(pkt) && pkt->buffer->len >= hdr_len;
 }
 
 static bool addr_mask_compare(struct net_eth_addr *addr1,
@@ -66,7 +84,7 @@ bool npf_eth_src_addr_match(struct npf_test *test, struct net_pkt *pkt)
 
 bool npf_eth_src_addr_unmatch(struct npf_test *test, struct net_pkt *pkt)
 {
-	return !npf_eth_src_addr_match(test, pkt);
+	return iface_has_eth_hdr(pkt) && !npf_eth_src_addr_match(test, pkt);
 }
 
 bool npf_eth_dst_addr_match(struct npf_test *test, struct net_pkt *pkt)
@@ -84,7 +102,7 @@ bool npf_eth_dst_addr_match(struct npf_test *test, struct net_pkt *pkt)
 
 bool npf_eth_dst_addr_unmatch(struct npf_test *test, struct net_pkt *pkt)
 {
-	return !npf_eth_dst_addr_match(test, pkt);
+	return iface_has_eth_hdr(pkt) && !npf_eth_dst_addr_match(test, pkt);
 }
 
 bool npf_eth_type_match(struct npf_test *test, struct net_pkt *pkt)
@@ -109,7 +127,7 @@ bool npf_eth_type_match(struct npf_test *test, struct net_pkt *pkt)
 
 bool npf_eth_type_unmatch(struct npf_test *test, struct net_pkt *pkt)
 {
-	return !npf_eth_type_match(test, pkt);
+	return iface_has_eth_hdr(pkt) && !npf_eth_type_match(test, pkt);
 }
 
 bool npf_eth_vlan_type_match(struct npf_test *test, struct net_pkt *pkt)
@@ -134,5 +152,5 @@ bool npf_eth_vlan_type_match(struct npf_test *test, struct net_pkt *pkt)
 
 bool npf_eth_vlan_type_unmatch(struct npf_test *test, struct net_pkt *pkt)
 {
-	return !npf_eth_vlan_type_match(test, pkt);
+	return iface_has_eth_hdr(pkt) && !npf_eth_vlan_type_match(test, pkt);
 }
