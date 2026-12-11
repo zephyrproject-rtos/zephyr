@@ -129,7 +129,11 @@ to the pool):
       On a mixed service (OSCORE and non-OSCORE clients), sending a synchronous response
       after the exchange cache entry has expired will result in a plaintext response.
    - **Observe notifications** are protected based on the observer's stored OSCORE
-      state, which lives for the duration of the observation.
+      state, which lives for the duration of the observation. The registration itself
+      is a request like any other: it takes an exchange cache entry until its response
+      is sent, and it is answered with 5.03 Service Unavailable when the cache is full.
+      The response to a registration that added no observer, because the resource is
+      not observable or all observers are in use, is protected through that entry.
    - **Deferred (separate) responses**, produced after the request handler has
       returned, are matched against the per-service exchange cache and protected
       when a matching entry is found. These entries expire after
