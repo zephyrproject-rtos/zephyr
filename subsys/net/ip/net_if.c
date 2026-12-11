@@ -7218,7 +7218,11 @@ static void notify_iface_down(struct net_if *iface)
 	}
 
 	if (IS_ENABLED(CONFIG_NET_NATIVE_TCP)) {
-		net_tcp_close_all_for_iface(iface);
+		if (IS_ENABLED(CONFIG_NET_TCP_PRESERVE_CONTEXT_STATE_ON_IFACE_DOWN)) {
+			NET_INFO("Not closing TCP connections at interface down");
+		} else {
+			net_tcp_close_all_for_iface(iface);
+		}
 	}
 
 	net_if_lock(iface);
