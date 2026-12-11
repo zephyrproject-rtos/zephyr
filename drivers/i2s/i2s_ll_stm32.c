@@ -106,7 +106,7 @@ static int i2s_stm32_set_clock(const struct device *dev,
 {
 	const struct i2s_stm32_cfg *cfg = dev->config;
 	uint32_t freq_in = 0U;
-	uint8_t i2s_div, i2s_odd;
+	uint32_t i2s_div, i2s_odd; /* 32 bits to avoid wrapping during calculations */
 
 	if (cfg->pclk_len > 1) {
 		/* Handle multiple clock sources */
@@ -135,8 +135,10 @@ static int i2s_stm32_set_clock(const struct device *dev,
 	i2s_odd = (i2s_div & 0x1) ? 1 : 0;
 	i2s_div >>= 1;
 
-	/* i2s_div == 0 || i2s_div == 1 are forbidden */
-	if (i2s_div < 2U) {
+	/*
+	 * i2s_div == 0 || i2s_div == 1 are forbidden, and I2SDIV is an 8-bit
+	 * field. */
+	if (i2s_div < 2U || i2s_div > UINT8_MAX) {
 		LOG_ERR("The linear prescaler value is unsupported");
 		return -EINVAL;
 	}
