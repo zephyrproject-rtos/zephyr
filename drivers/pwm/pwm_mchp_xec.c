@@ -451,7 +451,7 @@ static int pwm_xec_init(const struct device *dev)
 									\
 	PM_DEVICE_DT_INST_DEFINE(index, pwm_xec_pm_action);		\
 									\
-	DEVICE_DT_INST_DEFINE(index, &pwm_xec_init,			\
+	DEVICE_DT_INST_DEFINE(index, pwm_xec_init,			\
 			      PM_DEVICE_DT_INST_GET(index),		\
 			      &pwm_xec_data_##index,			\
 			      &pwm_xec_config_##index, POST_KERNEL,	\

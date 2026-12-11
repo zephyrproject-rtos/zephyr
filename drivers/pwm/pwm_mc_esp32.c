@@ -689,7 +689,7 @@ static DEVICE_API(pwm, mcpwm_esp32_api) = {
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(idx, mcpwm_esp32_pm_action);                                      \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(idx, &mcpwm_esp32_init, PM_DEVICE_DT_INST_GET(idx),                  \
+	DEVICE_DT_INST_DEFINE(idx, mcpwm_esp32_init, PM_DEVICE_DT_INST_GET(idx),                   \
 			      &mcpwm_esp32_data_##idx, &mcpwm_esp32_config_##idx, POST_KERNEL,     \
 			      CONFIG_PWM_INIT_PRIORITY, &mcpwm_esp32_api);
 

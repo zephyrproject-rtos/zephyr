@@ -314,7 +314,7 @@ static DEVICE_API(pwm, pwm_it8xxx2_api) = {
 	static struct pwm_it8xxx2_data pwm_it8xxx2_data_##inst;                         \
 											\
 	DEVICE_DT_INST_DEFINE(inst,							\
-			      &pwm_it8xxx2_init,					\
+			      pwm_it8xxx2_init,						\
 			      NULL,							\
 			      &pwm_it8xxx2_data_##inst,					\
 			      &pwm_it8xxx2_cfg_##inst,					\

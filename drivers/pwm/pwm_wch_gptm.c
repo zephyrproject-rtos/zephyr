@@ -180,7 +180,7 @@ static int pwm_wch_gptm_init(const struct device *dev)
 		.features = _features,                                                             \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(idx, &pwm_wch_gptm_init, NULL, NULL, &pwm_wch_gptm_##idx##_config,   \
+	DEVICE_DT_INST_DEFINE(idx, pwm_wch_gptm_init, NULL, NULL, &pwm_wch_gptm_##idx##_config,    \
 			      POST_KERNEL, CONFIG_PWM_INIT_PRIORITY, &pwm_wch_gptm_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY_VARGS(PWM_WCH_TIM_INIT, 0)

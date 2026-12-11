@@ -220,7 +220,7 @@ static int pwm_max32_init(const struct device *dev)
 		.prescaler = DT_PROP(DT_INST_PARENT(_num), prescaler),                             \
 		IF_ENABLED(CONFIG_PWM_EVENT, (.irq_config_func = max32_pwm_irq_init_##_num,))      \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(_num, &pwm_max32_init, NULL, &max32_pwm_data_##_num,                 \
+	DEVICE_DT_INST_DEFINE(_num, pwm_max32_init, NULL, &max32_pwm_data_##_num,                  \
 			      &max32_pwm_config_##_num, POST_KERNEL, CONFIG_PWM_INIT_PRIORITY,     \
 			      &pwm_max32_driver_api);
 

@@ -265,7 +265,7 @@ static DEVICE_API(pwm, pwm_siwx91x_driver_api) = {
 		.pwm_polarity = DT_INST_PROP(inst, silabs_pwm_polarity),                           \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(inst, pwm_siwx91x_pm_action);                                     \
-	DEVICE_DT_INST_DEFINE(inst, &pwm_siwx91x_init, PM_DEVICE_DT_INST_GET(inst),                \
+	DEVICE_DT_INST_DEFINE(inst, pwm_siwx91x_init, PM_DEVICE_DT_INST_GET(inst),                 \
 			      &pwm_siwx91x_data_##inst, &pwm_config_##inst, PRE_KERNEL_1,	   \
 			      CONFIG_PWM_INIT_PRIORITY, &pwm_siwx91x_driver_api);
 

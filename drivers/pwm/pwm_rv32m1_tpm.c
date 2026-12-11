@@ -199,7 +199,7 @@ static DEVICE_API(pwm, rv32m1_tpm_driver_api) = {
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n), \
 	}; \
 	static struct rv32m1_tpm_data rv32m1_tpm_data_##n; \
-	DEVICE_DT_INST_DEFINE(n, &rv32m1_tpm_init, NULL, \
+	DEVICE_DT_INST_DEFINE(n, rv32m1_tpm_init, NULL,  \
 			    &rv32m1_tpm_data_##n, \
 			    &rv32m1_tpm_config_##n, \
 			    POST_KERNEL, CONFIG_PWM_INIT_PRIORITY, \

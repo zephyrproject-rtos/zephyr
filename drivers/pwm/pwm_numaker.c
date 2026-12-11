@@ -620,7 +620,7 @@ done:
                                                                                                    \
 	static struct pwm_numaker_data pwm_numaker_data_##inst;                                    \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &pwm_numaker_init, NULL, &pwm_numaker_data_##inst,             \
+	DEVICE_DT_INST_DEFINE(inst, pwm_numaker_init, NULL, &pwm_numaker_data_##inst,              \
 			      &pwm_numaker_cfg_##inst, PRE_KERNEL_1,                               \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &pwm_numaker_driver_api);
 

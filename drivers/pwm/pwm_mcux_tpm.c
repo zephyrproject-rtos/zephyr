@@ -784,7 +784,7 @@ static void mcux_tpm_config_func_##n(const struct device *dev) \
 	PINCTRL_DT_INST_DEFINE(n); \
 	static const struct mcux_tpm_config mcux_tpm_config_##n; \
 	static struct mcux_tpm_data mcux_tpm_data_##n; \
-	DEVICE_DT_INST_DEFINE(n, &mcux_tpm_init, NULL, \
+	DEVICE_DT_INST_DEFINE(n, mcux_tpm_init, NULL,  \
 			    &mcux_tpm_data_##n, \
 			    &mcux_tpm_config_##n, \
 			    POST_KERNEL, CONFIG_PWM_INIT_PRIORITY, \
