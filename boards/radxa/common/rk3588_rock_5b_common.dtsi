@@ -19,6 +19,14 @@
 	};
 };
 
+&u2phy0 {
+	status = "okay";
+};
+
+&u2phy0_otg {
+	status = "okay";
+};
+
 &uart2 {
 	current-speed = <1500000>;
 	status = "okay";
@@ -41,5 +49,11 @@
 };
 
 &gpio4 {
+	status = "okay";
+};
+
+/* USB 3.0 OTG0 port, at high speed as its USB3 PHY is not described */
+zephyr_udc0: &usb_host0_xhci {
+	maximum-speed = "high-speed";
 	status = "okay";
 };
