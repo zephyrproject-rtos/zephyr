@@ -647,7 +647,8 @@ config ISR_TABLES_LOCAL_DECLARATION_SUPPORTED
 config ISR_TABLES_LOCAL_DECLARATION
 	bool "ISR tables created locally and placed by linker"
 	depends on ISR_TABLES_LOCAL_DECLARATION_SUPPORTED
-	depends on GEN_IRQ_VECTOR_TABLE
+	depends on GEN_IRQ_VECTOR_TABLE || !ARCH_HAS_DIRECT_INTERRUPTS || \
+		ARCH_DIRECT_ISR_IN_SW_ISR_TABLE
 	help
 	  Enable new scheme of interrupt tables generation.
 	  This is totally different generator that would create tables entries locally
@@ -993,6 +994,13 @@ config ARCH_HAS_DIRECT_INTERRUPTS
 	  ARCH_ISR_DIRECT_FOOTER() and ARCH_ISR_DIRECT_PM() hooks they expand
 	  to. It is a prerequisite for any code using IRQ_DIRECT_CONNECT() or
 	  ISR_DIRECT_DECLARE().
+
+config ARCH_DIRECT_ISR_IN_SW_ISR_TABLE
+	bool
+	help
+	  This option is selected by architectures whose IRQ_DIRECT_CONNECT()
+	  adds the ISR to the software ISR table. Direct interrupts then need
+	  no vector table when ISR tables are declared locally.
 
 config ARCH_HAS_SEMIHOST
 	bool
