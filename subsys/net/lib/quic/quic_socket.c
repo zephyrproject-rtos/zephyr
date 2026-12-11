@@ -702,6 +702,46 @@ static int quic_ctx_close_vmeth(void *obj)
 	return 0;
 }
 
+static bool quic_ctx_is_eof(struct quic_context *ctx)
+{
+	/* If there are no endpoints, we can consider the connection to be at EOF.
+	 * This can happen if the connection was never established or if all
+	 * endpoints were closed.
+	 */
+	if (sys_slist_is_empty(&ctx->endpoints)) {
+		return true;
+	}
+
+	return false;
+}
+
+/* Tell whether quic_stream_open() can open a bidirectional stream within the
+ * limit of the peer (RFC 9000 ch. 4.6), as it checks it. Before the transport
+ * parameters of the peer are known, the limit is checked only once they are.
+ */
+static bool quic_ctx_can_open_bidi(struct quic_context *ctx)
+{
+	struct quic_endpoint *ep;
+	bool can_open = false;
+
+	if (ctx->is_listening || ctx->closed) {
+		return false;
+	}
+
+	k_mutex_lock(&endpoints_lock, K_FOREVER);
+
+	ep = SYS_SLIST_PEEK_HEAD_CONTAINER(&ctx->endpoints, ep, node);
+	if (ep != NULL) {
+		can_open = !ep->peer_params.parsed ||
+			   *quic_stream_id_counter(ctx, QUIC_STREAM_BIDIRECTIONAL) <
+				   ep->peer_params.max_streams_bidi;
+	}
+
+	k_mutex_unlock(&endpoints_lock);
+
+	return can_open;
+}
+
 static int quic_conn_poll_prepare_ctx(struct quic_context *ctx,
 				      struct zsock_pollfd *pfd,
 				      struct k_poll_event **pev,
@@ -767,28 +807,30 @@ static int quic_conn_poll_prepare_ctx(struct quic_context *ctx,
 		}
 	}
 
+	/* POLLOUT: a bidirectional stream can be opened. The signal is
+	 * raised when the peer raises its limit, or the connection ends, and
+	 * it is reset before the check so that a raise after it is seen.
+	 */
 	if (pfd->events & ZSOCK_POLLOUT) {
 		if (*pev == pev_end) {
 			return -ENOMEM;
 		}
 
-		ret = -EALREADY; /* Assume always ready to send for simplicity */
+		k_poll_signal_reset(&ctx->stream_credit);
+
+		(*pev)->obj = &ctx->stream_credit;
+		(*pev)->type = K_POLL_TYPE_SIGNAL;
+		(*pev)->mode = K_POLL_MODE_NOTIFY_ONLY;
+		(*pev)->state = K_POLL_STATE_NOT_READY;
+		(*pev)++;
+
+		if (quic_ctx_can_open_bidi(ctx) || quic_ctx_is_eof(ctx) ||
+		    (!ctx->is_listening && ctx->closed)) {
+			ret = -EALREADY;
+		}
 	}
 
 	return ret;
-}
-
-static bool quic_ctx_is_eof(struct quic_context *ctx)
-{
-	/* If there are no endpoints, we can consider the connection to be at EOF.
-	 * This can happen if the connection was never established or if all
-	 * endpoints were closed.
-	 */
-	if (sys_slist_is_empty(&ctx->endpoints)) {
-		return true;
-	}
-
-	return false;
 }
 
 static int quic_conn_poll_update_ctx(struct quic_context *ctx,
@@ -825,6 +867,14 @@ static int quic_conn_poll_update_ctx(struct quic_context *ctx,
 				pfd->revents |= ZSOCK_POLLHUP;
 			}
 		}
+	}
+
+	if (pfd->events & ZSOCK_POLLOUT) {
+		if (quic_ctx_can_open_bidi(ctx)) {
+			pfd->revents |= ZSOCK_POLLOUT;
+		}
+
+		(*pev)++;
 	}
 
 	/* Report POLLHUP when the connection has been closed: no endpoints

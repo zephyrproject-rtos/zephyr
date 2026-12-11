@@ -1106,10 +1106,18 @@ static int handle_max_streams_frame(struct quic_endpoint *ep, int frame_type,
 
 	if (frame_type == QUIC_FRAME_TYPE_MAX_STREAMS_BIDI) {
 		if (max_streams > ep->peer_params.max_streams_bidi) {
+			struct quic_context *ctx;
+
 			NET_DBG("[EP:%p/%d] MAX_STREAMS_BIDI: %" PRIu64 " -> %" PRIu64,
 				ep, quic_get_by_ep(ep), ep->peer_params.max_streams_bidi,
 				max_streams);
 			ep->peer_params.max_streams_bidi = max_streams;
+
+			/* Wake a poll() that waits for a stream to open */
+			ctx = quic_find_context(ep);
+			if (ctx != NULL) {
+				k_poll_signal_raise(&ctx->stream_credit, 0);
+			}
 		} else {
 			NET_DBG("[EP:%p/%d] MAX_STREAMS_BIDI: %" PRIu64 " (no change)",
 				ep, quic_get_by_ep(ep), max_streams);
