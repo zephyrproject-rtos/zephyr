@@ -21,7 +21,7 @@ description: |
 compatible: "st,stm32u5-dma"
 
 include:
-  - name: st,stm32-dma.yaml
+  - name: st,stm32-dma-common.yaml
     property-blocklist:
       - st,mem2mem
       - dma-offset

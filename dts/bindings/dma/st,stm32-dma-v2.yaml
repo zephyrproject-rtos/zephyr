@@ -60,7 +60,7 @@ description: |
 
 compatible: "st,stm32-dma-v2"
 
-include: st,stm32-dma.yaml
+include: st,stm32-dma-common.yaml
 
 properties:
   "#dma-cells":

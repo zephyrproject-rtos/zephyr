@@ -55,7 +55,7 @@ description: |
 compatible: "st,stm32-dma-v2bis"
 
 include:
-  - name: st,stm32-dma.yaml
+  - name: st,stm32-dma-common.yaml
 
 properties:
   "#dma-cells":

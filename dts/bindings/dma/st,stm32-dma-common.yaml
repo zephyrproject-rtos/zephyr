@@ -14,8 +14,6 @@ description: |
   The transfer direction and the address increments are set by the consumer
   driver.
 
-compatible: "st,stm32-dma"
-
 include: dma-controller.yaml
 
 properties:
