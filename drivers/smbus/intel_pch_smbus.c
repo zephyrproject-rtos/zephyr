@@ -979,11 +979,6 @@ static void smbus_isr(const struct device *dev)
 
 /* Device macro initialization  / DTS hackery */
 
-#define SMBUS_PCH_IRQ_FLAGS(n)                                                 \
-	COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, flags),                            \
-		    (DT_INST_IRQ(n, flags)),                                   \
-		    (0))
-
 #define SMBUS_IRQ_CONFIG(n)                                                    \
 	BUILD_ASSERT(IS_ENABLED(CONFIG_DYNAMIC_INTERRUPTS),                    \
 		     "SMBus PCIe requires dynamic interrupts");                \
@@ -1005,7 +1000,7 @@ static void smbus_isr(const struct device *dev)
 					 DT_INST_IRQ(n, priority),             \
 					 (void (*)(const void *))smbus_isr,    \
 					 DEVICE_DT_INST_GET(n),                \
-					 SMBUS_PCH_IRQ_FLAGS(n));              \
+					 DT_INST_IRQ_OR(n, flags, 0));         \
 		pcie_irq_enable(config->pcie->bdf, irq);                       \
 		LOG_DBG("Configure irq %d", irq);                              \
 	}
