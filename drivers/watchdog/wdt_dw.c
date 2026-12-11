@@ -127,7 +127,7 @@ int dw_wdt_disable(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
-	int ret = -ENOTSUP;
+	int ret = -EPERM;
 	/*
 	 * Once watchdog is enabled by setting WDT_EN bit watchdog cannot be disabled by clearing
 	 * WDT_EN bit and to disable/clear WDT_EN bit watchdog IP should undergo reset
