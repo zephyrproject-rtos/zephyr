@@ -143,6 +143,7 @@ struct bt_smp_keypress_notif {
  * a second one (-EBUSY, -EALREADY), which changes neither.
  */
 int bt_smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pair);
+bool bt_smp_security_in_progress(struct bt_conn *conn);
 bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv,
 			uint8_t *ltk);
 

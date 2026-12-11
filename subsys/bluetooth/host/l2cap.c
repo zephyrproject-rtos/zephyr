@@ -38,6 +38,7 @@
 #include "hci_core.h"
 #include "conn_internal.h"
 #include "l2cap_internal.h"
+#include "smp.h"
 
 #define LOG_DBG_ENABLED IS_ENABLED(CONFIG_BT_L2CAP_LOG_LEVEL_DBG)
 LOG_MODULE_REGISTER(bt_l2cap, CONFIG_BT_L2CAP_LOG_LEVEL);
@@ -3378,15 +3379,54 @@ static int l2cap_le_connect(struct bt_conn *conn, struct bt_l2cap_le_chan *ch,
 	ch->psm = psm;
 
 	if (conn->sec_level < ch->required_sec_level) {
+		bool attached;
+		bool reached;
+		bool waiting;
+
 		err = bt_conn_set_security(conn, ch->required_sec_level);
+
+		/* The start of security can block, and the RX thread can then
+		 * handle its outcome, or a disconnection, before this thread
+		 * runs again. A disconnection has taken the channel off the
+		 * list and released it (bt_l2cap_disconnected()), and the
+		 * channel must not be released again. l2cap_le_encrypt_change()
+		 * handles only a channel that is marked as waiting: check the
+		 * level and whether an outcome is still to come, from SMP or
+		 * from an encryption with a TAK, and mark the channel, with the
+		 * RX thread, which is cooperative, kept out. The host lock
+		 * protects the list.
+		 */
+		bt_dev_lock();
+		k_sched_lock();
+		attached = sys_slist_find(&conn->channels, &ch->chan.node, NULL);
+		reached = (conn->sec_level >= ch->required_sec_level);
+		waiting = attached && (err == 0) && !reached &&
+			  (bt_smp_security_in_progress(conn) ||
+			   (IS_ENABLED(CONFIG_BT_TAK) &&
+			    atomic_test_bit(conn->flags, BT_CONN_LE_TAK_ENC_PENDING)));
+		if (waiting) {
+			atomic_set_bit(ch->chan.status, BT_L2CAP_STATUS_ENCRYPT_PENDING);
+		}
+		k_sched_unlock();
+		bt_dev_unlock();
+
+		if (!attached) {
+			return -ENOTCONN;
+		}
+
 		if (err) {
 			goto fail;
 		}
 
-		atomic_set_bit(ch->chan.status,
-			       BT_L2CAP_STATUS_ENCRYPT_PENDING);
+		if (waiting) {
+			return 0;
+		}
 
-		return 0;
+		if (!reached) {
+			/* Security has ended below the level of the channel */
+			err = -EACCES;
+			goto fail;
+		}
 	}
 
 	err = l2cap_le_conn_req(ch);
