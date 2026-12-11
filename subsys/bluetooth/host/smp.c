@@ -2283,12 +2283,6 @@ static void legacy_distribute_keys(struct bt_smp *smp)
 			return;
 		}
 
-		if (atomic_test_bit(smp->flags, SMP_FLAG_BOND) &&
-		    (bt_keys_val_import(keys, BT_KEYS_PERIPH_LTK, rand.key) != 0)) {
-			(void)memset(rand.key, 0, sizeof(rand.key));
-			return;
-		}
-
 		buf = smp_create_pdu(smp, BT_SMP_CMD_ENCRYPT_INFO,
 				     sizeof(*info));
 		if (!buf) {
@@ -2324,6 +2318,11 @@ static void legacy_distribute_keys(struct bt_smp *smp)
 		smp_send(smp, buf, smp_ident_sent, NULL);
 
 		if (atomic_test_bit(smp->flags, SMP_FLAG_BOND)) {
+			if (bt_keys_val_import(keys, BT_KEYS_PERIPH_LTK, rand.key) != 0) {
+				(void)memset(rand.key, 0, sizeof(rand.key));
+				return;
+			}
+
 			bt_keys_add_type(keys, BT_KEYS_PERIPH_LTK);
 
 			memcpy(keys->periph_ltk.rand, rand.rand,
