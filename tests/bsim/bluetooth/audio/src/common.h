@@ -51,8 +51,10 @@ static const uint8_t mock_iso_data[] = {
 /* Values of the first declarations in the tests where a service declares its characteristics twice.
  * The server and client tests both use them.
  */
-#define REDECLARED_GTBS_UCI  "un001"
-#define REDECLARED_GTBS_CCID 0x01U
+#define REDECLARED_GTBS_UCI      "un001"
+#define REDECLARED_GTBS_CCID     0x01U
+#define REDECLARED_CSIS_SET_SIZE 1U
+#define REDECLARED_CSIS_RANK     1U
 
 #define MIN_SEND_COUNT 100U
 #define WAIT_SECONDS   100U                          /* seconds */
