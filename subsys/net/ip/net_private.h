@@ -498,6 +498,18 @@ extern char *net_sprint_ll_addr_buf(const uint8_t *ll, uint8_t ll_len,
 extern uint16_t calc_chksum(uint16_t sum_in, const uint8_t *data, size_t len);
 extern int net_calc_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum);
 
+/* For the check of a received packet only: a reassembled IPv4 packet with a
+ * payload sum is checked from that sum, any other packet as net_calc_chksum().
+ */
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+extern int net_calc_verify_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum);
+#else
+static inline int net_calc_verify_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum)
+{
+	return net_calc_chksum(pkt, proto, out_chksum);
+}
+#endif /* CONFIG_NET_PKT_RX_PAYLOAD_SUM */
+
 /**
  * @brief Deliver the incoming packet through the recv_cb of the net_context
  *        to the upper layers
@@ -548,6 +560,11 @@ static inline int net_calc_chksum_icmpv4(struct net_pkt *pkt, uint16_t *out_chks
 	return net_calc_chksum(pkt, NET_IPPROTO_ICMP, out_chksum);
 }
 
+static inline int net_calc_verify_chksum_icmpv4(struct net_pkt *pkt, uint16_t *out_chksum)
+{
+	return net_calc_verify_chksum(pkt, NET_IPPROTO_ICMP, out_chksum);
+}
+
 static inline int net_calc_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 {
 	uint16_t chksum = 0;
@@ -567,7 +584,7 @@ static inline int net_calc_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 
 static inline int net_calc_verify_chksum_udp(struct net_pkt *pkt, uint16_t *out_chksum)
 {
-	return net_calc_chksum(pkt, NET_IPPROTO_UDP, out_chksum);
+	return net_calc_verify_chksum(pkt, NET_IPPROTO_UDP, out_chksum);
 }
 
 static inline int net_calc_chksum_tcp(struct net_pkt *pkt, uint16_t *out_chksum)
