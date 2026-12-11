@@ -1,0 +1,52 @@
+/*
+ * Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/esp32s31-pinctrl.h>
+
+/ {
+	aliases {
+		mspi0 = &spi2;
+		ext-nor0 = &mspi_device;
+	};
+};
+
+&dma {
+	status = "okay";
+};
+
+&pinctrl {
+	spim2_mspi_default: spim2_mspi_default {
+		group1 {
+			pinmux = <SPIM2_SCLK_GPIO8>,
+				 <SPIM2_IO0_GPIO9>,
+				 <SPIM2_IO1_GPIO10>,
+				 <SPIM2_IO2_GPIO11>,
+				 <SPIM2_IO3_GPIO12>;
+		};
+	};
+};
+
+&spi2 {
+	compatible = "espressif,esp32-mspi";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	peripheral-id = <0>;
+	pinctrl-0 = <&spim2_mspi_default>;
+	pinctrl-names = "default";
+	ce-gpios = <&gpio0 7 GPIO_ACTIVE_LOW>;
+	dma-enabled;
+	dmas = <&dma 0>, <&dma 1>;
+	dma-names = "tx", "rx";
+	clock-frequency = <20000000>;
+	status = "okay";
+
+	mspi_device: mspi_device@0 {
+		compatible = "zephyr,emul-device-mspi";
+		reg = <0x0>;
+		mspi-max-frequency = <20000000>;
+		status = "okay";
+	};
+};

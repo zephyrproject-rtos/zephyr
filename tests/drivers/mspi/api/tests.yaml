@@ -41,3 +41,29 @@ tests:
       - stm32h573i_dk
     extra_args:
       - FILE_SUFFIX="bitbang"
+  drivers.mspi.api.esp32:
+    filter: dt_compat_enabled("espressif,esp32-mspi")
+    platform_allow:
+      - esp32_devkitc/esp32/procpu
+      - esp32c3_devkitc
+      - esp32c5_devkitc/esp32c5/hpcore
+      - esp32c6_devkitc/esp32c6/hpcore
+      - esp32c61_devkitc
+      - esp32h2_devkitm
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp32s2_devkitc
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32s31_function_coreboard/esp32s31/hpcore
+      - esp8684_devkitm
+    integration_platforms:
+      - esp32_devkitc/esp32/procpu
+      - esp32c6_devkitc/esp32c6/hpcore
+      - esp32s3_devkitc/esp32s3/procpu
+  drivers.mspi.api.esp32.polling:
+    filter: dt_compat_enabled("espressif,esp32-mspi")
+    platform_allow:
+      - esp32_devkitc/esp32/procpu
+      - esp32c3_devkitc
+      - esp32s3_devkitc/esp32s3/procpu
+    extra_configs:
+      - CONFIG_MSPI_ESP32_INTERRUPT=n
