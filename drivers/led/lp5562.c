@@ -295,8 +295,6 @@ static void lp5562_ms_to_prescale_and_step(uint32_t ms, uint8_t *prescale,
 	 */
 	*prescale = 1U;
 	*step_time = ms >> 4;
-
-	return;
 }
 
 /*
