@@ -113,10 +113,14 @@ config SOC_NRF54H20_CPURAD
 
 config SOC_NRF54H20_CPUPPR
 	select RISCV_CORE_NORDIC_VPR
+	# When not executing from MRAM, the image is stored in the ROM of the launching core.
+	select NRF_VPR_CODE_C_ARRAY if !XIP
 	imply NRFX_GPPI_SD2PPI_GLOBAL
 
 config SOC_NRF54H20_CPUFLPR
 	select RISCV_CORE_NORDIC_VPR
+	# When not executing from MRAM, the image is stored in the ROM of the launching core.
+	select NRF_VPR_CODE_C_ARRAY if !XIP
 	imply NRFX_GPPI_SD2PPI_GLOBAL
 
 rsource "bicr/Kconfig"
