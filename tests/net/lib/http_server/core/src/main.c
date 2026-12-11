@@ -382,6 +382,8 @@ HTTP_RESOURCE_DEFINE(static_resource, test_http_service, "/",
 static uint8_t dynamic_payload[32];
 static size_t dynamic_payload_len = sizeof(dynamic_payload);
 static bool dynamic_error;
+/* The error that dynamic_cb() returns when dynamic_error is set */
+static int dynamic_error_ret;
 static bool dynamic_complete;
 static int dynamic_final_count;
 
@@ -403,7 +405,7 @@ static int dynamic_cb(struct http_client_ctx *client, enum http_transaction_stat
 	}
 
 	if (dynamic_error) {
-		return -ENOMEM;
+		return dynamic_error_ret;
 	}
 
 	switch (client->method) {
@@ -5799,6 +5801,33 @@ ZTEST(server_function_tests, test_http1_500_internal_server_error)
 			  "Received data doesn't match expected response");
 }
 
+/* A resource callback can return -ETIMEDOUT for a reason of its own. That is
+ * not a send timeout, so the client must still get the 500 response.
+ */
+ZTEST(server_function_tests, test_http1_500_on_callback_timeout)
+{
+	static const char http1_request[] =
+		"GET /dynamic HTTP/1.1\r\n"
+		"Host: 127.0.0.1:8080\r\n"
+		"\r\n";
+	static const char expected_response[] =
+		"HTTP/1.1 500 Internal Server Error\r\n";
+	size_t offset = 0;
+	int ret;
+
+	dynamic_error = true;
+	dynamic_error_ret = -ETIMEDOUT;
+
+	ret = zsock_send(client_fd, http1_request, strlen(http1_request), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	test_read_data(&offset, sizeof(expected_response) - 1);
+	zassert_mem_equal(buf, expected_response, sizeof(expected_response) - 1,
+			  "Received data doesn't match expected response");
+}
+
 ZTEST(server_function_tests, test_http1_upgrade_500_internal_server_error)
 {
 	static const char http1_request[] =
@@ -5870,6 +5899,40 @@ ZTEST(server_function_tests, test_http2_500_internal_server_error)
 	/* Expect data frame with reason but don't check the content as it may
 	 * depend on libc being used (i. e. string returned by strerror()).
 	 */
+	expect_http2_data_frame(&offset, TEST_STREAM_ID_1, NULL, 0,
+				HTTP2_FLAG_END_STREAM);
+}
+
+/* The HTTP/2 variant of test_http1_500_on_callback_timeout */
+ZTEST(server_function_tests, test_http2_500_on_callback_timeout)
+{
+	static const uint8_t request_get_dynamic[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_GET_DYNAMIC_STREAM_1,
+		TEST_HTTP2_GOAWAY,
+	};
+	const struct http_header expected_headers[] = {
+		{.name = ":status", .value = "500"}
+	};
+	size_t offset = 0;
+	int ret;
+
+	dynamic_error = true;
+	dynamic_error_ret = -ETIMEDOUT;
+
+	ret = zsock_send(client_fd, request_get_dynamic,
+			 sizeof(request_get_dynamic), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS,
+				   expected_headers, 1);
 	expect_http2_data_frame(&offset, TEST_STREAM_ID_1, NULL, 0,
 				HTTP2_FLAG_END_STREAM);
 }
@@ -7284,6 +7347,7 @@ static void http_server_tests_before(void *fixture)
 	memset(&request_headers_clone2, 0, sizeof(request_headers_clone2));
 	dynamic_payload_len = 0;
 	dynamic_error = false;
+	dynamic_error_ret = -ENOMEM;
 	dynamic_complete = false;
 	dynamic_final_count = 0;
 	dynamic_response_headers_complete = false;
