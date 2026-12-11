@@ -18,13 +18,25 @@ else()
 endif()
 board_runner_args(openocd  --gdb-init "set remote hardware-watchpoint-limit ${ESP_HW_WATCHPOINT_LIMIT}")
 
+include(${ZEPHYR_BASE}/soc/espressif/common/image_offset.cmake)
+espressif_image_offset(esp_app_offset)
+
 board_runner_args(openocd  --gdb-init "maintenance flush register-cache")
-board_runner_args(openocd  --gdb-init "mon esp appimage_offset ${CONFIG_FLASH_LOAD_OFFSET}")
 board_runner_args(openocd  --gdb-init "mon reset halt")
 board_runner_args(openocd  --gdb-init "thb main")
 
+# Set the application offset in the gdb-attach handler of the target, so that OpenOCD maps the
+# flash regions for any GDB, including one connected to "west debugserver". An OpenOCD without
+# the esp command is left alone. APP CPU and LP core images do not run on the debugged CPU.
+if(NOT CONFIG_SOC_FAMILY_ESPRESSIF_APPCPU_TARGET AND NOT CONFIG_SOC_FAMILY_ESPRESSIF_LPCORE_TARGET)
+  set(esp_gdb_attach
+      "[$_TARGETNAME_0 cget -event gdb-attach]\\nesp appimage_offset ${esp_app_offset}")
+  board_runner_args(openocd "--cmd-pre-init=if {[info exists _TARGETNAME_0] && \
+[llength [info commands esp]]} {$_TARGETNAME_0 configure -event gdb-attach \"${esp_gdb_attach}\"}")
+endif()
+
 board_runner_args(openocd  --file-type=bin)
-board_runner_args(openocd  "--flash-address=${CONFIG_FLASH_LOAD_OFFSET}")
+board_runner_args(openocd  "--flash-address=${esp_app_offset}")
 board_runner_args(openocd  --cmd-load "program_esp")
 board_runner_args(openocd  --cmd-verify "esp verify_bank_hash 0")
 
