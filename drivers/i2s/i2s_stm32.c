@@ -601,7 +601,12 @@ static void dma_rx_callback(const struct device *dma_dev, void *arg,
 		goto rx_disable;
 	}
 
-	/* Assure cache coherency after DMA write operation */
+	/*
+	 * Assure cache coherency after DMA write operation. This does not protect
+	 * against a dirty line evicted during the transfer: on SoCs with a data
+	 * cache, the RX memory slab must be in non-cacheable memory (__nocache with
+	 * CONFIG_NOCACHE_MEMORY=y).
+	 */
 	sys_cache_data_invd_range(mblk_tmp, stream->cfg.block_size);
 
 	/* All block data received */
