@@ -52,8 +52,14 @@ static inline bool zms_lookup_cache_available(struct zms_fs *fs __unused)
 #endif
 }
 
-static inline size_t zms_lookup_cache_pos(struct zms_fs *fs __unused, zms_id_t id)
+static inline size_t zms_lookup_cache_pos(struct zms_fs *fs, zms_id_t id)
 {
+#ifdef CONFIG_ZMS_LOOKUP_CACHE_CUSTOM_HASH
+	if (fs->lookup_cache_hash != NULL) {
+		return fs->lookup_cache_hash(id) % zms_lookup_cache_size(fs);
+	}
+#endif
+
 #ifdef CONFIG_ZMS_LOOKUP_CACHE_FOR_SETTINGS
 	/*
 	 * 1. Settings subsystem is storing the name ID and the linked list node ID

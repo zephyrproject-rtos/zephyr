@@ -47,6 +47,15 @@ config ZMS_LOOKUP_CACHE_MANUAL
 	  Enable manual ZMS cache configuration. This allows to have multiple
 	  ZMS partitions each with its own cache.
 
+config ZMS_LOOKUP_CACHE_CUSTOM_HASH
+	bool "ZMS lookup cache custom hash function"
+	depends on ZMS_LOOKUP_CACHE
+	help
+	  Allow providing a custom lookup cache hash function per file system
+	  instance via the lookup_cache_hash field of struct zms_fs. This lets
+	  ZMS users reduce the number of lookup cache collisions if the ZMS IDs
+	  are allocated in a known pattern.
+
 config ZMS_DATA_CRC
 	bool "ZMS data CRC"
 	depends on !ZMS_ID_64BIT
