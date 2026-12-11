@@ -1,0 +1,14 @@
+# Microchip PAC193x power monitor driver
+#
+# Copyright (c) 2026 Google LLC
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_PAC193X
+	bool "PAC193x power monitor sensor driver"
+	default y
+	depends on DT_HAS_MICROCHIP_PAC193X_ENABLED
+	select I2C
+	help
+	  Enable driver for Microchip PAC1931/PAC1932/PAC1933/PAC1934
+	  multi-channel DC power and energy monitors.
