@@ -67,6 +67,54 @@ configdefault NET_BUF_ALIGNMENT
 
 endif # ETH_NXP_ENET_RX_RECV_ZERO_COPY
 
+config ETH_NXP_ENET_TX_SEND_ZERO_COPY
+	bool "Hand net buffers straight to the transmit DMA"
+	help
+	  Give the transmit DMA the buffers of the packet, instead of copying
+	  each frame into a driver buffer and then into the buffer of a
+	  descriptor. The driver copies only the first 128 bytes of a frame
+	  into a buffer of its own, where it clears the checksum fields for
+	  the checksum accelerator. It never writes into the packet.
+
+	  A frame takes at most 4 descriptors: one for the copied bytes and
+	  one for each buffer after them (fewer in a ring of less than 5).
+	  The driver copies a frame whole, one copy instead of two, when the
+	  frame is 256 bytes or less, when it has too many buffers, or when
+	  one of these buffers is not aligned for the MAC. Use net buffers
+	  that can hold a whole frame: with small buffers of a fixed size,
+	  most frames are copied.
+
+	  A multi-queue MAC (ENET_1G of the i.MX RT11xx) takes a buffer at any
+	  address. A single-queue MAC (the ENET of the i.MX RT10xx and the
+	  10/100 ENET of the i.MX RT11xx) gets only 16-byte aligned buffers,
+	  as in Linux. In the usual packet layout these buffers are not
+	  aligned, so a single-queue MAC copies nearly every frame: the gain
+	  is for multi-queue MACs only. The SDK notes ask for DMA buffers
+	  aligned to ENET_BUFF_ALIGNMENT, 64 bytes on the i.MX RT ("for the
+	  internal DMA requirements ... must be evenly divisible by
+	  ENET_BUFF_ALIGNMENT"). The zero-copy buffers do not follow these
+	  notes. Buffers at any address are tested on hardware only on the
+	  ENET_1G of the i.MX RT1176.
+
+	  RAM: the ring has 8 descriptors by default, each with a 1536-byte
+	  buffer, and the driver frame buffer is not built. That is 9216 bytes
+	  more for each MAC than the default ring of 1 without the option. One
+	  descriptor always stays unused, as a defensive margin: it costs one
+	  descriptor and one 1536-byte buffer for each MAC.
+
+	  A zero-copy frame and a frame with a TX timestamp keep their packet
+	  until the frame is sent: at most ETH_NXP_ENET_TX_BUFFERS / 2 packets
+	  (rounded down) for each MAC. NET_PKT_TX_COUNT, NET_BUF_TX_COUNT and,
+	  for TCP segments from views (NET_TCP_TX_SEGMENT_VIEWS),
+	  NET_BUF_VIEW_COUNT must cover them.
+
+	  With TX interrupt coalescing, the sender can wait for descriptors
+	  while fewer frames than ETH_NXP_ENET_TX_COALESCE_FRAMES are in
+	  flight (only 1 in the default ring of 8). Then the coalescing timer
+	  gives the interrupt, and its delay adds to the wait.
+
+	  All net buffers must be in memory that the ENET DMA can read.
+
 config ETH_NXP_ENET_USE_DTCM_FOR_DMA_BUFFER
 	bool "Use DTCM for hardware DMA buffers"
 	# ERR050396: ENET writes to TCM require CACHE_ENET to be cleared, while
@@ -102,10 +150,15 @@ config ETH_NXP_ENET_RX_BUFFERS
 
 config ETH_NXP_ENET_TX_BUFFERS
 	int "Number of TX buffers for ethernet driver"
+	default 8 if ETH_NXP_ENET_TX_SEND_ZERO_COPY
 	default 1
+	range 2 128 if ETH_NXP_ENET_TX_SEND_ZERO_COPY
 	range 1 128
 	help
 	  Depth of the transmit DMA buffer-descriptor ring.
+
+	  With ETH_NXP_ENET_TX_SEND_ZERO_COPY one descriptor always stays
+	  unused (a defensive margin), and a frame takes up to 4.
 
 config ETH_NXP_ENET_RX_THREAD_STACK_SIZE
 	int "NXP ENET RX thread stack size"
