@@ -12,7 +12,11 @@
 /**
  * @brief Claim the AT command user pipe to run commands
  *
- * @note This function will not block if the underlying pipe is not opened
+ * @note This function will not block if the underlying pipe is not connected
+ *
+ * @note The first claim after the pipe is connected, or after it was closed, opens the
+ *       pipe and runs the setup script of the pipelink with @p chat. This blocks for
+ *       the duration of the opening and the script, independent of @p timeout.
  *
  * @note All pending data in the pipe is drained before the chat instance is attached
  *
@@ -22,6 +26,7 @@
  * @retval 0 On success
  * @retval -EPERM Modem is not ready
  * @retval -EBUSY User pipe already claimed
+ * @retval -EIO Failed to open the pipe
  */
 int modem_at_user_pipe_claim(struct modem_chat *chat, k_timeout_t timeout);
 

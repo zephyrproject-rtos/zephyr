@@ -13,8 +13,12 @@
 #define AT_UTIL_MODEM_NODE    DT_ALIAS(modem)
 #define AT_UTIL_PIPELINK_NAME _CONCAT(user_pipe_, CONFIG_MODEM_AT_USER_PIPE_IDX)
 
-#define AT_UTIL_STATE_OPENED_BIT       0
-#define AT_UTIL_STATE_PIPE_CLAIMED_BIT 1
+#define AT_UTIL_STATE_CONNECTED_BIT    0
+#define AT_UTIL_STATE_PIPE_OPENED_BIT  1
+#define AT_UTIL_STATE_PIPE_CLAIMED_BIT 2
+
+/* Generous upper bound on the channel opening, including retransmissions */
+#define AT_UTIL_OPEN_TIMEOUT K_SECONDS(2)
 
 MODEM_PIPELINK_DT_DECLARE(AT_UTIL_MODEM_NODE, AT_UTIL_PIPELINK_NAME);
 
@@ -22,7 +26,6 @@ static struct modem_pipelink *at_util_pipelink =
 	MODEM_PIPELINK_DT_GET(AT_UTIL_MODEM_NODE, AT_UTIL_PIPELINK_NAME);
 
 static struct k_sem at_util_pipe_access;
-static struct k_work at_util_open_pipe_work;
 static struct k_work at_util_release_work;
 static struct k_work at_util_drain_work;
 static struct modem_chat *at_util_chat;
@@ -51,7 +54,7 @@ static void at_util_pipe_callback(struct modem_pipe *pipe, enum modem_pipe_event
 	switch (event) {
 	case MODEM_PIPE_EVENT_OPENED:
 		LOG_INF("pipe opened");
-		atomic_set_bit(&at_util_state, AT_UTIL_STATE_OPENED_BIT);
+		atomic_set_bit(&at_util_state, AT_UTIL_STATE_PIPE_OPENED_BIT);
 		break;
 
 	case MODEM_PIPE_EVENT_RECEIVE_READY:
@@ -61,7 +64,7 @@ static void at_util_pipe_callback(struct modem_pipe *pipe, enum modem_pipe_event
 
 	case MODEM_PIPE_EVENT_CLOSED:
 		LOG_INF("pipe closed");
-		atomic_clear_bit(&at_util_state, AT_UTIL_STATE_OPENED_BIT);
+		atomic_clear_bit(&at_util_state, AT_UTIL_STATE_PIPE_OPENED_BIT);
 		modem_at_user_pipe_release();
 		break;
 
@@ -78,32 +81,21 @@ void at_util_pipelink_callback(struct modem_pipelink *link, enum modem_pipelink_
 	switch (event) {
 	case MODEM_PIPELINK_EVENT_CONNECTED:
 		LOG_INF("pipe connected");
-		k_work_submit(&at_util_open_pipe_work);
+		/* The pipe is opened by the first claim */
+		atomic_set_bit(&at_util_state, AT_UTIL_STATE_CONNECTED_BIT);
 		break;
 
 	case MODEM_PIPELINK_EVENT_DISCONNECTED:
 		LOG_INF("pipe disconnected");
-		/* Clear the opened state ASAP to prevent future claims.
+		/* Clear the connected state ASAP to prevent future claims.
 		 * MODEM_PIPE_EVENT_CLOSED handles the actual close.
 		 */
-		atomic_clear_bit(&at_util_state, AT_UTIL_STATE_OPENED_BIT);
+		atomic_clear_bit(&at_util_state, AT_UTIL_STATE_CONNECTED_BIT);
 		break;
 
 	default:
 		break;
 	}
-}
-
-static void at_util_open_pipe_handler(struct k_work *work)
-{
-	struct modem_pipe *pipe = modem_pipelink_get_pipe(at_util_pipelink);
-	ARG_UNUSED(work);
-
-	LOG_INF("opening pipe");
-
-	modem_pipe_attach(pipe, at_util_pipe_callback, NULL);
-
-	modem_pipe_open_async(pipe);
 }
 
 static void at_util_release_pipe_handler(struct k_work *work)
@@ -138,12 +130,48 @@ static void at_util_drain_handler(struct k_work *work)
 	k_sem_give(&at_util_pipe_access);
 }
 
+static int at_util_pipe_open(struct modem_pipe *pipe)
+{
+	int rc;
+
+	LOG_INF("opening pipe");
+
+	modem_pipe_attach(pipe, at_util_pipe_callback, NULL);
+	rc = modem_pipe_open(pipe, AT_UTIL_OPEN_TIMEOUT);
+	if (rc < 0) {
+		LOG_WRN("failed to open pipe (%d)", rc);
+		/* Abort any opening still in progress */
+		(void)modem_pipe_close_async(pipe);
+		return rc;
+	}
+
+	atomic_set_bit(&at_util_state, AT_UTIL_STATE_PIPE_OPENED_BIT);
+	return 0;
+}
+
+static void at_util_pipe_setup(struct modem_chat *chat)
+{
+	const struct modem_chat_script *script = modem_pipelink_get_setup_script(at_util_pipelink);
+	int rc;
+
+	if (script == NULL) {
+		return;
+	}
+
+	rc = modem_chat_run_script(chat, script);
+	if (rc < 0) {
+		/* The pipe remains usable without the setup applied */
+		LOG_WRN("setup script failed (%d)", rc);
+	}
+}
+
 int modem_at_user_pipe_claim(struct modem_chat *chat, k_timeout_t timeout)
 {
 	struct modem_pipe *pipe = modem_pipelink_get_pipe(at_util_pipelink);
+	bool opened = false;
 	int rc;
 
-	if (!atomic_test_bit(&at_util_state, AT_UTIL_STATE_OPENED_BIT)) {
+	if (!atomic_test_bit(&at_util_state, AT_UTIL_STATE_CONNECTED_BIT)) {
 		/* No expectation the pipe will become available in any reasonable timeframe */
 		return -EPERM;
 	}
@@ -153,13 +181,24 @@ int modem_at_user_pipe_claim(struct modem_chat *chat, k_timeout_t timeout)
 		return -EBUSY;
 	}
 
-	if (!atomic_test_bit(&at_util_state, AT_UTIL_STATE_OPENED_BIT)) {
-		/* Pipe is available but underlying channel closed while waiting */
+	if (!atomic_test_bit(&at_util_state, AT_UTIL_STATE_CONNECTED_BIT)) {
+		/* Pipe is available but underlying channel disconnected while waiting */
 		k_sem_give(&at_util_pipe_access);
 		return -EPERM;
 	}
 
-	/* Drain any pending bytes that the previous user may not have consumed */
+	if (!atomic_test_bit(&at_util_state, AT_UTIL_STATE_PIPE_OPENED_BIT)) {
+		rc = at_util_pipe_open(pipe);
+		if (rc < 0) {
+			k_sem_give(&at_util_pipe_access);
+			return -EIO;
+		}
+		opened = true;
+	}
+
+	/* Drain any pending bytes that the modem queued before the pipe was opened,
+	 * or that the previous user may not have consumed.
+	 */
 	at_util_pipe_drain(pipe);
 
 	__ASSERT_NO_MSG(at_util_chat == NULL);
@@ -167,6 +206,11 @@ int modem_at_user_pipe_claim(struct modem_chat *chat, k_timeout_t timeout)
 	rc = modem_chat_attach(at_util_chat, pipe);
 	__ASSERT_NO_MSG(rc == 0);
 	atomic_set_bit(&at_util_state, AT_UTIL_STATE_PIPE_CLAIMED_BIT);
+
+	if (opened) {
+		/* Channel configuration may not persist across the pipe closing */
+		at_util_pipe_setup(chat);
+	}
 
 	LOG_DBG("chat attached");
 	return 0;
@@ -181,7 +225,6 @@ int modem_at_user_pipe_init(void)
 {
 	/* Initialise workers and setup callbacks */
 	k_sem_init(&at_util_pipe_access, 1, 1);
-	k_work_init(&at_util_open_pipe_work, at_util_open_pipe_handler);
 	k_work_init(&at_util_release_work, at_util_release_pipe_handler);
 	k_work_init(&at_util_drain_work, at_util_drain_handler);
 	modem_pipelink_attach(at_util_pipelink, at_util_pipelink_callback, NULL);
