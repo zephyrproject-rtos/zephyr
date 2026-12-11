@@ -17,6 +17,8 @@
 #include <cmsis_core.h>
 #include <zephyr/sys/barrier.h>
 
+#include <cortex_a_r/outer_cache.h>
+
 /* Cache Type Register */
 #define	CTR_DMINLINE_SHIFT	16
 #define	CTR_DMINLINE_MASK	BIT_MASK(4)
@@ -55,12 +57,12 @@ void arch_dcache_enable(void)
 	/* Check if cache is already enabled */
 	if (val & SCTLR_C_Msk) {
 		/* Cache already enabled - clean and invalidate to ensure coherency */
-		L1C_CleanInvalidateDCacheAll();
+		arch_dcache_flush_and_invd_all();
 		return;
 	}
 
-	/* Cache not enabled - safe to invalidate (no dirty lines) */
-	arch_dcache_invd_all();
+	/* Local L1 only: the shared L2 may hold another CPU's dirty lines */
+	L1C_InvalidateDCacheAll();
 
 	val |= SCTLR_C_Msk;
 	barrier_dsync_fence_full();
@@ -72,7 +74,7 @@ void arch_dcache_disable(void)
 {
 	uint32_t val;
 
-	L1C_CleanInvalidateDCacheAll();
+	arch_dcache_flush_and_invd_all();
 
 	val = __get_SCTLR();
 	val &= ~SCTLR_C_Msk;
@@ -85,11 +87,21 @@ int arch_dcache_flush_all(void)
 {
 	L1C_CleanDCacheAll();
 
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_flush_all();
+	}
+
 	return 0;
 }
 
 int arch_dcache_invd_all(void)
 {
+	/* Outer before inner so L1 cannot refill from stale L2 lines */
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		z_arm_outer_cache_invd_all();
+	}
+
 	L1C_InvalidateDCacheAll();
 
 	return 0;
@@ -98,6 +110,11 @@ int arch_dcache_invd_all(void)
 int arch_dcache_flush_and_invd_all(void)
 {
 	L1C_CleanInvalidateDCacheAll();
+
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_flush_and_invd_all();
+	}
 
 	return 0;
 }
@@ -117,6 +134,11 @@ int arch_dcache_flush_range(void *start_addr, size_t size)
 		addr += line_size;
 	}
 
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_flush_range(start_addr, size);
+	}
+
 	return 0;
 }
 
@@ -125,6 +147,7 @@ int arch_dcache_invd_range(void *start_addr, size_t size)
 	size_t line_size;
 	uintptr_t addr = (uintptr_t)start_addr;
 	uintptr_t end_addr = addr + size;
+	bool edges_only = false;
 
 	line_size = arch_dcache_line_size_get();
 
@@ -140,10 +163,21 @@ int arch_dcache_invd_range(void *start_addr, size_t size)
 	if (addr & (line_size - 1)) {
 		addr &= ~(line_size - 1);
 		if (addr == end_addr) {
-			goto done;
+			edges_only = true;
+		} else {
+			L1C_CleanInvalidateDCacheMVA((void *)addr);
+			addr += line_size;
 		}
-		L1C_CleanInvalidateDCacheMVA((void *)addr);
-		addr += line_size;
+	}
+
+	/* L1 edge writebacks must reach L2 before the outer invalidate */
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_invd_range(start_addr, size);
+	}
+
+	if (edges_only) {
+		return 0;
 	}
 
 	/* Align address to line size */
@@ -154,7 +188,6 @@ int arch_dcache_invd_range(void *start_addr, size_t size)
 		addr += line_size;
 	}
 
-done:
 	return 0;
 }
 
@@ -171,6 +204,11 @@ int arch_dcache_flush_and_invd_range(void *start_addr, size_t size)
 	while (addr < end_addr) {
 		L1C_CleanInvalidateDCacheMVA((void *)addr);
 		addr += line_size;
+	}
+
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_flush_and_invd_range(start_addr, size);
 	}
 
 	return 0;
