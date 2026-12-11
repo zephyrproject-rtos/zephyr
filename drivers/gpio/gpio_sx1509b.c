@@ -64,6 +64,7 @@ struct sx1509b_drv_data {
 	struct gpio_driver_data common;
 	struct sx1509b_pin_state pin_state;
 	uint16_t led_drv_enable;
+	bool clock_enabled;
 	struct sx1509b_debounce_state debounce_state;
 	struct k_sem lock;
 
@@ -274,6 +275,39 @@ static int write_pin_state(const struct sx1509b_config *cfg,
 	return rc;
 }
 
+/* Caller must hold drv_data->lock. */
+static int sx1509b_update_clock(const struct sx1509b_config *cfg,
+				struct sx1509b_drv_data *drv_data)
+{
+	bool need = (drv_data->led_drv_enable != 0) ||
+		    (drv_data->debounce_state.debounce_enable != 0);
+	int rc;
+
+	if (need == drv_data->clock_enabled) {
+		return 0;
+	}
+
+	if (need) {
+		rc = i2c_reg_write_byte_dt(&cfg->bus, SX1509B_REG_CLOCK,
+					   SX1509B_REG_CLOCK_FOSC_INT_2MHZ);
+		if (rc == 0) {
+			rc = i2c_reg_write_byte_be(&cfg->bus, SX1509B_REG_MISC,
+						   SX1509B_REG_MISC_LOG_A |
+						   SX1509B_REG_MISC_LOG_B |
+						   SX1509B_REG_MISC_FREQ);
+		}
+	} else {
+		rc = i2c_reg_write_byte_dt(&cfg->bus, SX1509B_REG_CLOCK,
+					   SX1509B_REG_CLOCK_FOSC_OFF);
+	}
+
+	if (rc == 0) {
+		drv_data->clock_enabled = need;
+	}
+
+	return rc;
+}
+
 static int sx1509b_config(const struct device *dev,
 			  gpio_pin_t pin,
 			  gpio_flags_t flags)
@@ -372,6 +406,9 @@ static int sx1509b_config(const struct device *dev,
 
 		rc = i2c_write_dt(&cfg->bus, &debounce_buf.reg,
 				  sizeof(debounce_buf));
+		if (rc == 0) {
+			rc = sx1509b_update_clock(cfg, drv_data);
+		}
 	}
 
 out:
@@ -597,22 +634,15 @@ static int sx1509b_init(const struct device *dev)
 		.debounce_config = CONFIG_GPIO_SX1509B_DEBOUNCE_TIME,
 	};
 
-	rc = i2c_reg_write_byte_dt(&cfg->bus, SX1509B_REG_CLOCK,
-				   SX1509B_REG_CLOCK_FOSC_INT_2MHZ);
-	if (rc == 0) {
-		rc = i2c_reg_write_word_be(&cfg->bus, SX1509B_REG_DATA,
-					   drv_data->pin_state.data);
-	}
+	drv_data->clock_enabled = false;
+
+	rc = i2c_reg_write_word_be(&cfg->bus, SX1509B_REG_DATA,
+				   drv_data->pin_state.data);
 	if (rc == 0) {
 		rc = i2c_reg_write_word_be(&cfg->bus, SX1509B_REG_DIR,
 					   drv_data->pin_state.dir);
 	}
-	if (rc == 0) {
-		rc = i2c_reg_write_byte_be(&cfg->bus, SX1509B_REG_MISC,
-					   SX1509B_REG_MISC_LOG_A |
-					   SX1509B_REG_MISC_LOG_B |
-					   SX1509B_REG_MISC_FREQ);
-	}
+
 
 out:
 	if (rc != 0) {
@@ -667,10 +697,14 @@ int sx1509b_led_intensity_pin_configure(const struct device *dev,
 
 	k_sem_take(&drv_data->lock, K_FOREVER);
 
-	/* Enable LED driver */
+	/* Enable LED driver (oscillator must be running first) */
 	drv_data->led_drv_enable |= BIT(pin);
-	rc = i2c_reg_write_word_be(&cfg->bus, SX1509B_REG_LED_DRV_ENABLE,
-				   drv_data->led_drv_enable);
+	rc = sx1509b_update_clock(cfg, drv_data);
+	if (rc == 0) {
+		rc = i2c_reg_write_word_be(&cfg->bus,
+					   SX1509B_REG_LED_DRV_ENABLE,
+					   drv_data->led_drv_enable);
+	}
 
 	/* Set intensity to 0 */
 	if (rc == 0) {
