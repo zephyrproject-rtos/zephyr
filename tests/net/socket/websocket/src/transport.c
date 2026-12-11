@@ -35,10 +35,29 @@ static bool offload_poll_called;
 static int offload_poll_nfds;
 static int ws_sock = -1;
 
+/* A second mock socket, registered from inside offload_close() */
+static bool register_on_close;
+static bool registered_on_close;
+static int second_sock = -1;
+static int second_ws_sock = -1;
+
 static int offload_close(void *obj, int fd)
 {
+	static uint8_t second_recv_buf[32];
+
 	ARG_UNUSED(obj);
 	ARG_UNUSED(fd);
+
+	/* websocket_unregister() closes the real socket after the close of
+	 * the websocket released the context. Register a new websocket here,
+	 * as another thread could do at that time.
+	 */
+	if (register_on_close) {
+		register_on_close = false;
+		registered_on_close = true;
+		second_ws_sock =
+			websocket_register(second_sock, second_recv_buf, sizeof(second_recv_buf));
+	}
 
 	return 0;
 }
@@ -206,6 +225,40 @@ ZTEST(net_websocket_transport, test_getpeername_error)
 	zassert_equal(errno, ENOTCONN, "Wrong errno (%d)", errno);
 }
 
+/* A websocket registered while websocket_unregister() closes the real socket
+ * of an old one takes the context of the old one. websocket_unregister() of
+ * the old websocket must not change that context.
+ */
+ZTEST(net_websocket_transport, test_register_during_unregister)
+{
+	static int second_obj;
+	void *old_ctx;
+	int ret;
+
+	second_sock = zvfs_reserve_fd();
+	zassert_true(second_sock >= 0, "zvfs_reserve_fd() failed (%d)", second_sock);
+
+	zvfs_finalize_typed_fd(second_sock, &second_obj,
+			       (const struct fd_op_vtable *)&offload_fd_op_vtable,
+			       ZVFS_MODE_IFSOCK);
+
+	old_ctx = zvfs_get_fd_obj(ws_sock, NULL, 0);
+	register_on_close = true;
+
+	ret = websocket_unregister(ws_sock);
+	zassert_equal(ret, 0, "websocket_unregister() failed (%d)", ret);
+	ws_sock = -1;
+	zassert_true(registered_on_close, "The real socket was not closed");
+	zassert_true(second_ws_sock >= 0, "websocket_register() failed (%d)", second_ws_sock);
+	zassert_equal_ptr(zvfs_get_fd_obj(second_ws_sock, NULL, 0), old_ctx,
+			  "The new websocket did not take the released context");
+
+	ret = websocket_unregister(second_ws_sock);
+	zassert_equal(ret, 0, "websocket_unregister() of the new websocket failed (%d)", ret);
+	second_ws_sock = -1;
+	second_sock = -1;
+}
+
 static void transport_before(void *fixture)
 {
 	static int offload_obj;
@@ -217,6 +270,10 @@ static void transport_before(void *fixture)
 	offload_connected = true;
 	offload_poll_called = false;
 	offload_poll_nfds = 0;
+	register_on_close = false;
+	registered_on_close = false;
+	second_sock = -1;
+	second_ws_sock = -1;
 
 	sock = zvfs_reserve_fd();
 	zassert_true(sock >= 0, "zvfs_reserve_fd() failed (%d)", sock);
@@ -237,9 +294,23 @@ static void transport_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
+	register_on_close = false;
+	registered_on_close = false;
+
 	if (ws_sock >= 0) {
 		(void)websocket_unregister(ws_sock);
 		ws_sock = -1;
+	}
+
+	/* What a failed test_register_during_unregister() left open */
+	if (second_ws_sock >= 0) {
+		(void)zsock_close(second_ws_sock);
+		second_ws_sock = -1;
+	}
+
+	if (second_sock >= 0) {
+		(void)zsock_close(second_sock);
+		second_sock = -1;
 	}
 }
 
