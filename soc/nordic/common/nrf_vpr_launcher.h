@@ -26,13 +26,16 @@ extern "C" {
 struct nrf_vpr_launcher_image {
 	/** Address the VPR starts executing from. This is where @ref code must be copied to. */
 	uintptr_t start_addr;
-	/** Size of the code in bytes. */
+	/** Size of the code array stored in ROM in bytes (compressed size if compressed). */
 	size_t size;
 	/** Pointer to the code array stored in ROM. */
 	const uint8_t *code;
-	/** Flags. Not used yet, must be 0. */
+	/** Flags, see NRF_VPR_LAUNCHER_IMAGE_FLAG_*. */
 	uint32_t flags;
 };
+
+/** The code is compressed with LZ4 (block format). */
+#define NRF_VPR_LAUNCHER_IMAGE_FLAG_LZ4 (1U << 0)
 
 /**
  * @brief Define a VPR image description in the ROM section of VPR images.
@@ -41,13 +44,14 @@ struct nrf_vpr_launcher_image {
  * @param _start_addr VPR starting address.
  * @param _code       Code array, accessible in the scope of this macro.
  * @param _size       Size of the code array in bytes.
+ * @param _flags      Flags, see NRF_VPR_LAUNCHER_IMAGE_FLAG_*.
  */
-#define NRF_VPR_LAUNCHER_IMAGE_DEFINE(_name, _start_addr, _code, _size)                            \
+#define NRF_VPR_LAUNCHER_IMAGE_DEFINE(_name, _start_addr, _code, _size, _flags)                    \
 	static const STRUCT_SECTION_ITERABLE(nrf_vpr_launcher_image, _name) = {                    \
 		.start_addr = (_start_addr),                                                       \
 		.size = (_size),                                                                   \
 		.code = (_code),                                                                   \
-		.flags = 0,                                                                        \
+		.flags = (_flags),                                                                 \
 	}
 
 #ifdef __cplusplus

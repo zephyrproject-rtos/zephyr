@@ -66,6 +66,16 @@ config NRF_VPR_CODE_C_ARRAY
 	  it. The file is meant to be compiled into another image (e.g. by
 	  sysbuild).
 
+config NRF_VPR_CODE_C_ARRAY_COMPRESS
+	bool "Compress the code with LZ4"
+	default y
+	depends on NRF_VPR_CODE_C_ARRAY
+	help
+	  Compress the code in the C array with LZ4 (block format). The image
+	  which compiles the C array decompresses the code when loading it, so
+	  it needs LZ4 support (CONFIG_NORDIC_VPR_LAUNCHER_LZ4, enabled by
+	  sysbuild).
+
 config NRF_SOC_SECURE_SUPPORTED
 	def_bool !TRUSTED_EXECUTION_NONSECURE || (BUILD_WITH_TFM && TFM_PARTITION_PLATFORM)
 	depends on !SOC_SERIES_NRF54H
