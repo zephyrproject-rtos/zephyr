@@ -1144,8 +1144,10 @@ static void target_i2c_isr_dma(const struct device *dev,
 {
 	struct i2c_enhance_data *data = dev->data;
 	const struct i2c_enhance_config *config = dev->config;
-	const struct i2c_target_callbacks *target_cb = data->target_cfg->callbacks;
 	struct i2c_target_dma_buffer *target_buffer = &data->target_buffer;
+	struct i2c_target_config *target_cfg = data->target_cfg;
+	const struct i2c_target_callbacks *target_cb =
+		target_cfg != NULL ? target_cfg->callbacks : NULL;
 	uint8_t *base = config->base;
 
 	/* Byte counter enable */
@@ -1169,13 +1171,17 @@ static void target_i2c_isr_dma(const struct device *dev,
 			 IT8XXX2_I2C_SLV_NUM_L(base)) + 1;
 
 		/* Write data done callback function */
-		target_cb->buf_write_received(data->target_cfg,
-			target_buffer->in_buffer, data->buffer_size);
+		if (target_cb != NULL && target_cb->buf_write_received != NULL) {
+			target_cb->buf_write_received(target_cfg, target_buffer->in_buffer,
+						      data->buffer_size);
+		}
 	}
 	/* Peripheral finish */
 	if (interrupt_status & IT8XXX2_I2C_P_CLR) {
 		/* Transfer done callback function */
-		target_cb->stop(data->target_cfg);
+		if (target_cb != NULL && target_cb->stop != NULL) {
+			target_cb->stop(target_cfg);
+		}
 	}
 	/* Controller to read data */
 	if (interrupt_status & IT8XXX2_I2C_IDR_CLR) {
@@ -1187,15 +1193,15 @@ static void target_i2c_isr_dma(const struct device *dev,
 			~(IT8XXX2_I2C_DMA_ADDR_RELOAD |
 			  IT8XXX2_I2C_BYTE_CNT_ENABLE);
 		/* Read data callback function */
-		target_cb->buf_read_requested(data->target_cfg,
-			&rdata, &len);
-
-		if (len > CONFIG_I2C_TARGET_IT8XXX2_MAX_BUF_SIZE) {
-			LOG_ERR("The buffer size exceeds "
-				"I2C_TARGET_IT8XXX2_MAX_BUF_SIZE: len=%d",
-				len);
-		} else {
-			memcpy(target_buffer->out_buffer, rdata, len);
+		if (target_cb != NULL && target_cb->buf_read_requested != NULL &&
+		    target_cb->buf_read_requested(target_cfg, &rdata, &len) == 0) {
+			if (len > CONFIG_I2C_TARGET_IT8XXX2_MAX_BUF_SIZE) {
+				LOG_ERR("The buffer size exceeds "
+					"I2C_TARGET_IT8XXX2_MAX_BUF_SIZE: len=%u",
+					len);
+			} else {
+				memcpy(target_buffer->out_buffer, rdata, len);
+			}
 		}
 	}
 
@@ -1210,7 +1216,9 @@ static void target_i2c_isr_pio(const struct device *dev, uint8_t interrupt_statu
 {
 	struct i2c_enhance_data *data = dev->data;
 	const struct i2c_enhance_config *config = dev->config;
-	const struct i2c_target_callbacks *target_cb = data->target_cfg->callbacks;
+	struct i2c_target_config *target_cfg = data->target_cfg;
+	const struct i2c_target_callbacks *target_cb =
+		target_cfg != NULL ? target_cfg->callbacks : NULL;
 	uint8_t *base = config->base;
 	uint8_t val, handled_status = 0;
 
@@ -1218,8 +1226,8 @@ static void target_i2c_isr_pio(const struct device *dev, uint8_t interrupt_statu
 		/* Peripheral finish */
 		if (interrupt_status & IT8XXX2_I2C_P_CLR) {
 			/* Transfer done callback function */
-			if (target_cb->stop) {
-				target_cb->stop(data->target_cfg);
+			if (target_cb != NULL && target_cb->stop != NULL) {
+				target_cb->stop(target_cfg);
 			}
 
 			handled_status |= IT8XXX2_I2C_P_CLR;
@@ -1227,32 +1235,32 @@ static void target_i2c_isr_pio(const struct device *dev, uint8_t interrupt_statu
 
 		if (interrupt_status & IT8XXX2_I2C_IDW_CLR) {
 			/* Target ID write flag */
-			if (target_cb->write_requested) {
-				target_cb->write_requested(data->target_cfg);
+			if (target_cb != NULL && target_cb->write_requested != NULL) {
+				target_cb->write_requested(target_cfg);
 			}
 
 			handled_status |= IT8XXX2_I2C_IDW_CLR;
 		} else if (interrupt_status & IT8XXX2_I2C_IDR_CLR) {
 			/* Target ID read flag */
-			if (target_cb->read_requested) {
-				target_cb->read_requested(data->target_cfg, &val);
+			if (target_cb != NULL && target_cb->read_requested != NULL) {
+				target_cb->read_requested(target_cfg, &val);
+				IT8XXX2_I2C_DTR(base) = val;
 			}
-			IT8XXX2_I2C_DTR(base) = val;
 
 			handled_status |= IT8XXX2_I2C_IDR_CLR;
 		} else if (target_status & IT8XXX2_I2C_BYTE_DONE) {
 			/* Read of write */
 			if (target_status & IT8XXX2_I2C_RW) {
 				/* Host receiving, target transmitting */
-				if (target_cb->read_processed) {
-					target_cb->read_processed(data->target_cfg, &val);
+				if (target_cb != NULL && target_cb->read_processed != NULL) {
+					target_cb->read_processed(target_cfg, &val);
+					IT8XXX2_I2C_DTR(base) = val;
 				}
-				IT8XXX2_I2C_DTR(base) = val;
 			} else {
 				/* Host transmitting, target receiving */
 				val = IT8XXX2_I2C_DRR(base);
-				if (target_cb->write_received) {
-					target_cb->write_received(data->target_cfg, val);
+				if (target_cb != NULL && target_cb->write_received != NULL) {
+					target_cb->write_received(target_cfg, val);
 				}
 			}
 		}
@@ -1277,7 +1285,9 @@ static void target_i2c_isr(const struct device *dev)
 
 	/* Any error */
 	if (target_status & E_TARGET_ANY_ERROR) {
-		const struct i2c_target_callbacks *target_cb = data->target_cfg->callbacks;
+		struct i2c_target_config *target_cfg = data->target_cfg;
+		const struct i2c_target_callbacks *target_cb =
+			target_cfg != NULL ? target_cfg->callbacks : NULL;
 
 		/* Hardware reset */
 		IT8XXX2_I2C_CTR(base) |= IT8XXX2_I2C_HALT;
@@ -1285,10 +1295,10 @@ static void target_i2c_isr(const struct device *dev)
 		IT8XXX2_I2C_CTR(base) &= ~IT8XXX2_I2C_ACK;
 		IT8XXX2_I2C_CTR(base) |= IT8XXX2_I2C_ACK;
 
-		if (target_cb->error) {
-			target_cb->error(data->target_cfg, (target_status & E_TARGET_TMOE)
-								   ? I2C_ERROR_TIMEOUT
-								   : I2C_ERROR_ARBITRATION);
+		if (target_cb != NULL && target_cb->error != NULL) {
+			target_cb->error(target_cfg, (target_status & E_TARGET_TMOE) != 0U
+							     ? I2C_ERROR_TIMEOUT
+							     : I2C_ERROR_ARBITRATION);
 		}
 		return;
 	}
