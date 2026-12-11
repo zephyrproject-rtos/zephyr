@@ -34,7 +34,18 @@ ZTEST(intc_plic, test_hart_context_mapping)
 {
 	extern const uint32_t plic_hart_contexts_0[];
 
-	if (IS_ENABLED(CONFIG_RISCV_S_MODE) && IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
+	if (IS_ENABLED(CONFIG_TEST_INTC_PLIC_S_MODE_HART_IRQ)) {
+		/* Supervisor contexts of `s_mode_hart_irq.overlay`, on line 16 */
+		zassert_equal(plic_hart_contexts_0[0], 1);
+		zassert_equal(plic_hart_contexts_0[1], 3);
+		zassert_equal(plic_hart_contexts_0[2], 5);
+		zassert_equal(plic_hart_contexts_0[3], 7);
+		zassert_equal(plic_hart_contexts_0[4], 9);
+		zassert_equal(plic_hart_contexts_0[5], 11);
+		zassert_equal(plic_hart_contexts_0[6], 13);
+		zassert_equal(plic_hart_contexts_0[7], 15);
+	} else if (IS_ENABLED(CONFIG_RISCV_S_MODE) &&
+		   IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
 		/*
 		 * Supervisor contexts of the `alt_mapping.overlay` definition. Hart 0 has no
 		 * supervisor context, so each hart keeps its own slot.
