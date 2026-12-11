@@ -17,6 +17,14 @@
 	status = "okay";
 };
 
+/* Parent of cpuppr_vevif; without execution-memory the launcher leaves the
+ * PPR core stopped.
+ */
+&cpuppr_vpr {
+	/delete-property/ execution-memory;
+	status = "okay";
+};
+
 &cpuppr_vevif {
 	status = "okay";
 };
