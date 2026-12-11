@@ -638,6 +638,44 @@ static void quic_ctx_release_unaccepted(struct quic_context *ctx)
 	}
 }
 
+/* Release the streams of a connection that the application closed while they
+ * waited for the ACKs of their data, and keep the streams it closes later
+ * from waiting. Each holds a reference to the context, which would keep the
+ * connection open until they are acknowledged. "A CONNECTION_CLOSE frame
+ * causes all streams to immediately become closed" (RFC 9000 ch. 10.2), and an
+ * application that needs its data delivered agrees on the end with the peer
+ * before it closes the connection.
+ */
+static void quic_ctx_release_kept_streams(struct quic_context *ctx)
+{
+	struct quic_stream *stream;
+
+	do {
+		struct quic_stream *kept = NULL;
+
+		k_mutex_lock(&streams_lock, K_FOREVER);
+
+		ctx->app_closed = true;
+
+		SYS_SLIST_FOR_EACH_CONTAINER(&ctx->streams, stream, node) {
+			if (quic_stream_kept_end(stream)) {
+				kept = stream;
+				break;
+			}
+		}
+
+		k_mutex_unlock(&streams_lock);
+
+		stream = kept;
+		if (stream != NULL) {
+			NET_DBG("[ST:%p/%d] Releasing closed stream %" PRIu64
+				" with the connection", stream, quic_get_by_stream(stream),
+				stream->id);
+			(void)quic_stream_unref(stream);
+		}
+	} while (stream != NULL);
+}
+
 /* Queue a stream the peer opened for accept(). Returns false when nothing is
  * accepted on the context any more; the stream is released then, as the
  * release of the queue would have done. Otherwise a stream queued after that
@@ -694,6 +732,7 @@ static int quic_ctx_close_vmeth(void *obj)
 	ctx->sock = -1;
 
 	quic_ctx_release_unaccepted(ctx);
+	quic_ctx_release_kept_streams(ctx);
 
 	quic_context_unref(ctx);
 
@@ -1149,6 +1188,10 @@ static int quic_send_stream_fin(struct quic_stream *stream, struct quic_endpoint
 	quic_annotate_sent_stream(ep, level, sent_pn,
 				  stream->id, stream->bytes_sent,
 				  0 /* data_len */, true /* stream_fin */);
+
+	k_mutex_lock(&stream->tx_lock, K_FOREVER);
+	stream->tx_fin_sent = true;
+	k_mutex_unlock(&stream->tx_lock);
 
 	NET_DBG("[ST:%p/%d] Sent FIN for stream %" PRIu64 " at offset %" PRIu64,
 		stream, quic_get_by_stream(stream), stream->id, stream->bytes_sent);
@@ -2539,8 +2582,12 @@ static int quic_stream_close_vmeth(void *obj)
 	/* Dealloc the socket object core tracking */
 	(void)sock_obj_core_dealloc(sock);
 
-	/* Release the stream back to the pool */
-	(void)quic_stream_unref(stream);
+	/* Release the stream back to the pool, unless its data and FIN are
+	 * still sent until they are acknowledged
+	 */
+	if (!quic_stream_keep_until_acked(stream)) {
+		(void)quic_stream_unref(stream);
+	}
 
 	quic_stats_update_stream_closed();
 
@@ -2808,6 +2855,7 @@ int quic_connection_close(int sock)
 	 * pool slot occupied.
 	 */
 	quic_ctx_release_unaccepted(ctx);
+	quic_ctx_release_kept_streams(ctx);
 
 	(void)sock_obj_core_dealloc(ctx->sock);
 	quic_context_unref(ctx);
