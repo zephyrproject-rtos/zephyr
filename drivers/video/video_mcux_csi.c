@@ -96,8 +96,6 @@ done:
 	if (IS_ENABLED(CONFIG_POLL) && data->sig) {
 		k_poll_signal_raise(data->sig, result);
 	}
-
-	return;
 }
 
 #if defined(CONFIG_VIDEO_MCUX_MIPI_CSI2RX)

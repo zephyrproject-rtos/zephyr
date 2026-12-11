@@ -71,8 +71,6 @@ static void sm351lt_thread_cb(const struct device *dev)
 	if (likely(data->changed_handler != NULL)) {
 		data->changed_handler(dev, data->changed_trigger);
 	}
-
-	return;
 }
 
 #if defined(CONFIG_SM351LT_TRIGGER_OWN_THREAD)
