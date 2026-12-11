@@ -217,6 +217,10 @@ FUNC_NORETURN void arch_secondary_cpu_init(void)
 
 	soc_per_core_init_hook();
 
+#ifdef CONFIG_ARCH_CPUID
+	arm64_cpuid_publish((uint32_t)cpu_num);
+#endif
+
 	fn = arm64_cpu_boot_params.fn;
 	arg = arm64_cpu_boot_params.arg;
 	barrier_dsync_fence_full();
