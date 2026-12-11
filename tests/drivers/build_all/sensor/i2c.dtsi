@@ -32,6 +32,7 @@
 #include <zephyr/dt-bindings/sensor/tmp11x.h>
 #include <zephyr/dt-bindings/sensor/tmp114.h>
 #include <zephyr/dt-bindings/sensor/icm566xx.h>
+#include <zephyr/dt-bindings/sensor/mlx90640.h>
 
 /****************************************
  * PLEASE KEEP REG ADDRESSES SEQUENTIAL *
@@ -1784,4 +1785,10 @@ test_i2c_mlx90632: mlx90632@e8 {
 	reg = <0xe8>;
 	power-mode = "continuous";
 	refresh-rate = <2>;
+};
+
+test_i2c_mlx90640: mlx90640@e9 {
+	compatible = "melexis,mlx90640";
+	reg = <0xe9>;
+	refresh-rate = <MLX90640_REFRESH_2_HZ>;
 };
