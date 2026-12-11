@@ -1,0 +1,10 @@
+name: rt1170-evkb-xecc
+description: Enable SEMC SDRAM ECC on the MIMXRT1170-EVKB Cortex-M7.
+
+boards:
+  /mimxrt1170_evk(@B)?/mimxrt1176/cm7/:
+    revisions:
+      "B":
+        append:
+          EXTRA_CONF_FILE: rt1170-evkb-xecc.conf
+          EXTRA_DTC_OVERLAY_FILE: rt1170-evkb-xecc.overlay
