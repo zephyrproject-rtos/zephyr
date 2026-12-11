@@ -65,21 +65,11 @@ struct sdhc_dwcmshc_host_config {
 
 struct sdhc_dwcmshc_host {
 	struct sdhc_standard_host_common_data standard;
-	struct sdhc_io ios;
-	uint32_t clock_hz;
-	uint32_t max_clk;
-	uint32_t flags;
-	uint32_t quirks;
-	uint16_t version;
-	uint8_t clk_mul;
 	void *platform_data;
-	/* Interrupt status bits the ISR acknowledged since the request started. */
-	struct k_event irq_event;
-	/* Serializes requests, bus changes, resets and tuning, which share irq_event. */
-	struct k_mutex lock;
-	/* Keep descriptor table on whole cache lines so flushes do not share lines with state. */
+#ifdef CONFIG_SDHC_DWCMSHC_ADMA2
 	struct sdhc_standard_adma2_desc32 adma_desc[DWCMSHC_ADMA2_NUM_DESC]
 		__aligned(DWCMSHC_ADMA2_DESC_ALIGN);
+#endif
 };
 
 /* Zephyr device data and configuration point directly to these common host structures. */
@@ -93,13 +83,6 @@ sdhc_dwcmshc_get_config(const struct device *dev)
 {
 	return (const struct sdhc_dwcmshc_host_config *)dev->config;
 }
-
-/* Internal helpers shared by the common and platform-specific layers. */
-uint16_t sdhc_dwcmshc_calc_clk(const struct sdhc_dwcmshc_host *host, uint32_t input_clk,
-			       uint32_t clock_hz, uint32_t *divider);
-int sdhc_dwcmshc_enable_clk(const struct device *dev, uint16_t clk);
-int sdhc_dwcmshc_sw_reset(const struct device *dev, uint8_t mask);
-int sdhc_dwcmshc_wait_inhibit_clear(const struct device *dev, uint32_t mask, k_timeout_t timeout);
 
 int sdhc_dwcmshc_init(const struct device *dev);
 void sdhc_dwcmshc_isr(const struct device *dev);
