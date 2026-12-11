@@ -107,6 +107,13 @@ static int quic_handle_crypto_frame_error(struct quic_endpoint *ep, int ret)
 		error_code = QUIC_ERROR_CRYPTO_BASE + QUIC_CRYPTO_ERROR_NO_APPLICATION_PROTOCOL;
 		reason = "no application protocol";
 		break;
+	/* -ENOMSG means the peer replied with an extension that was not
+	 * offered, which is the "unsupported_extension" alert (110).
+	 */
+	case -ENOMSG:
+		error_code = QUIC_ERROR_CRYPTO_BASE + QUIC_CRYPTO_ERROR_UNSUPPORTED_EXTENSION;
+		reason = "unsupported extension";
+		break;
 	case -ENOTSUP:
 		error_code = QUIC_ERROR_CRYPTO_BASE + QUIC_CRYPTO_ERROR_HANDSHAKE_FAILURE;
 		reason = "handshake failure";

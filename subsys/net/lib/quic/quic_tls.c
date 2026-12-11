@@ -4150,6 +4150,7 @@ ZTESTABLE_STATIC int parse_encrypted_extensions(struct quic_tls_context *ctx,
 	size_t extensions_len;
 	size_t extensions_end;
 	bool saw_early_data = false;
+	bool saw_alpn = false;
 
 	if (msg_len < 2) {
 		NET_DBG("EncryptedExtensions too short");
@@ -4193,23 +4194,53 @@ ZTESTABLE_STATIC int parse_encrypted_extensions(struct quic_tls_context *ctx,
 			}
 			break;
 
-		case TLS_EXT_ALPN:
-			/* Parse ALPN if present */
-			if (ext_len >= 2) {
-				size_t alpn_list_len = (msg[pos] << 8) | msg[pos + 1];
-				size_t alpn_pos = 2;
+		case TLS_EXT_ALPN: {
+			size_t list_len;
+			uint8_t proto_len;
 
-				if (alpn_list_len > 0 && alpn_pos < ext_len) {
-					uint8_t proto_len = msg[pos + alpn_pos];
-
-					if (proto_len > 0 && alpn_pos + 1 + proto_len <= ext_len) {
-						/* Store negotiated ALPN */
-						NET_DBG("Server selected ALPN: %.*s",
-							proto_len, &msg[pos + alpn_pos + 1]);
-					}
-				}
+			/* RFC 8446 ch. 4.2: one extension block holds at most
+			 * one extension of each type.
+			 */
+			if (saw_alpn) {
+				NET_DBG("Second ALPN extension from the server");
+				return -EINVAL;
 			}
+
+			/* RFC 8446 ch. 4.2: a reply to an extension the client
+			 * did not send ends the handshake with
+			 * unsupported_extension.
+			 */
+			if (ctx->options.alpn_list[0] == NULL) {
+				NET_DBG("ALPN chosen by the server but none offered");
+				return -ENOMSG;
+			}
+
+			/* RFC 7301 ch. 3.1: the server names exactly one
+			 * protocol, so the list holds one non-empty name.
+			 */
+			if (ext_len < 3U) {
+				return -EINVAL;
+			}
+
+			list_len = (msg[pos] << 8) | msg[pos + 1];
+			proto_len = msg[pos + 2];
+
+			if (proto_len == 0U || list_len != ext_len - 2U ||
+			    list_len != 1U + proto_len) {
+				return -EINVAL;
+			}
+
+			ctx->negotiated_alpn = NULL;
+			check_alpn_list(ctx, msg, pos + 3U, proto_len);
+			if (ctx->negotiated_alpn == NULL) {
+				NET_DBG("Server chose ALPN %.*s that was not offered",
+					proto_len, &msg[pos + 3U]);
+				return -ENOPROTOOPT;
+			}
+
+			saw_alpn = true;
 			break;
+		}
 
 		default:
 			/* Ignore unknown extensions */
@@ -4217,6 +4248,14 @@ ZTESTABLE_STATIC int parse_encrypted_extensions(struct quic_tls_context *ctx,
 		}
 
 		pos += ext_len;
+	}
+
+	/* RFC 9001 ch. 8.1: a client that offered protocols closes the
+	 * connection with no_application_protocol when none was chosen.
+	 */
+	if (ctx->options.alpn_list[0] != NULL && !saw_alpn) {
+		NET_DBG("Server chose no ALPN protocol");
+		return -ENOPROTOOPT;
 	}
 
 	ctx->early_data_accepted = quic_0rtt_enabled() &&
