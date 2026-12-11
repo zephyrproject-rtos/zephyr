@@ -116,7 +116,7 @@ static int led_dac_init(const struct device *dev)
 		.num_leds = ARRAY_SIZE(led_dac_##n),                                               \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &led_dac_init, NULL, NULL, &led_config_##n, POST_KERNEL,          \
+	DEVICE_DT_INST_DEFINE(n, led_dac_init, NULL, NULL, &led_config_##n, POST_KERNEL,           \
 			      CONFIG_LED_INIT_PRIORITY, &led_dac_api);
 
 DT_INST_FOREACH_STATUS_OKAY(LED_DAC_DEFINE)

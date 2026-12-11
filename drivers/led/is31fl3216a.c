@@ -221,7 +221,7 @@ static DEVICE_API(led, is31fl3216a_led_api) = {
 	static const struct is31fl3216a_cfg is31fl3216a_##id##_cfg = {	\
 		.i2c = I2C_DT_SPEC_INST_GET(id),			\
 	};								\
-	DEVICE_DT_INST_DEFINE(id, &is31fl3216a_init, NULL, NULL,	\
+	DEVICE_DT_INST_DEFINE(id, is31fl3216a_init, NULL, NULL,		\
 		&is31fl3216a_##id##_cfg, POST_KERNEL,			\
 		CONFIG_LED_INIT_PRIORITY, &is31fl3216a_led_api);
 

@@ -1065,7 +1065,7 @@ static int lp5562_pm_action(const struct device *dev, enum pm_device_action acti
 									\
 	PM_DEVICE_DT_INST_DEFINE(id, lp5562_pm_action);			\
 									\
-	DEVICE_DT_INST_DEFINE(id, &lp5562_led_init, PM_DEVICE_DT_INST_GET(id),	\
+	DEVICE_DT_INST_DEFINE(id, lp5562_led_init, PM_DEVICE_DT_INST_GET(id),	\
 			NULL,						\
 			&lp5562_config_##id, POST_KERNEL,		\
 			CONFIG_LED_INIT_PRIORITY,			\
