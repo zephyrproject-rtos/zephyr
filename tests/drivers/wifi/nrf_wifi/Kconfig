@@ -42,4 +42,44 @@ configdefault NET_PKT_TX_COUNT
 
 endif # !WIFI_USAGE_MODE_SCAN_ONLY
 
+# Networking settings. The radio test and offloaded raw TX scenarios turn
+# networking off, so these are defaults that apply only where it is enabled.
+configdefault NET_BUF_RX_COUNT
+	default 16
+configdefault NET_BUF_TX_COUNT
+	default 16
+configdefault NET_TC_TX_COUNT
+	default 1
+
+configdefault NET_IF_UNICAST_IPV6_ADDR_COUNT
+	default 4
+configdefault NET_IF_MCAST_IPV6_ADDR_COUNT
+	default 5
+configdefault NET_MAX_CONTEXTS
+	default 5
+configdefault NET_CONTEXT_SYNC_RECV
+	default y
+
+configdefault NET_TX_STACK_SIZE
+	default 4096
+configdefault NET_RX_STACK_SIZE
+	default 4096
+
+choice WIFI_NM_WPA_SUPPLICANT_LOG_LEVEL_CHOICE
+	default WIFI_NM_WPA_SUPPLICANT_LOG_LEVEL_INF
+endchoice
+
+configdefault POSIX_TIMERS
+	default y
+
+# printing of scan results puts pressure on queues in new locking
+# design in net_mgmt. So, use a higher timeout for a crowded
+# environment.
+configdefault NET_MGMT_EVENT_QUEUE_TIMEOUT
+	default 5000
+configdefault ZVFS_POLL_MAX
+	default 12
+configdefault NET_MGMT_EVENT_QUEUE_SIZE
+	default 16
+
 source "Kconfig.zephyr"
