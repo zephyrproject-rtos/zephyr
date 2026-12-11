@@ -2349,6 +2349,10 @@ static int get_context_mcast_ifindex(struct net_context *context,
 				iface = net_if_get_default();
 			}
 
+			if (iface == NULL) {
+				return -ENOENT;
+			}
+
 			if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
 				if (!net_if_flag_is_set(iface, NET_IF_IPV6)) {
 					return -EPROTOTYPE;

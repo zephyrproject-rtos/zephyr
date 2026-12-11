@@ -104,7 +104,7 @@ static int sntp_init_helper(struct sntp_time *tm)
 #ifdef CONFIG_NET_CONFIG_SNTP_INIT_SERVER_USE_DHCPV4_OPTION
 	struct net_if *iface = net_if_get_default();
 
-	if (!net_ipv4_is_addr_unspecified(&iface->config.dhcpv4.ntp_addr)) {
+	if (iface != NULL && !net_ipv4_is_addr_unspecified(&iface->config.dhcpv4.ntp_addr)) {
 		struct net_sockaddr_in sntp_addr = {0};
 
 		sntp_addr.sin_family = NET_AF_INET;
@@ -477,7 +477,7 @@ static void sntp_resync_handler(struct k_work *work)
 #ifdef CONFIG_NET_CONFIG_SNTP_INIT_SERVER_USE_DHCPV4_OPTION
 	struct net_if *iface = net_if_get_default();
 
-	if (!net_ipv4_is_addr_unspecified(&iface->config.dhcpv4.ntp_addr)) {
+	if (iface != NULL && !net_ipv4_is_addr_unspecified(&iface->config.dhcpv4.ntp_addr)) {
 		sntp_addrlen = sizeof(struct net_sockaddr_in);
 		sntp_addr.ss_family = NET_AF_INET;
 		net_ipv4_addr_copy_raw(net_sin(net_sad(&sntp_addr))->sin_addr.s4_addr,

@@ -4409,9 +4409,13 @@ const struct net_in6_addr *net_if_ipv6_select_src_addr_hint(struct net_if *dst_i
 		if (dst_iface) {
 			src = net_if_ipv6_get_ll(dst_iface, NET_ADDR_PREFERRED);
 		} else {
-			struct net_in6_addr *addr;
+			struct net_in6_addr *addr = NULL;
+			struct net_if *def = net_if_get_default();
 
-			addr = net_if_ipv6_get_ll(net_if_get_default(), NET_ADDR_PREFERRED);
+			if (def != NULL) {
+				addr = net_if_ipv6_get_ll(def, NET_ADDR_PREFERRED);
+			}
+
 			if (addr) {
 				src = addr;
 				goto out;
