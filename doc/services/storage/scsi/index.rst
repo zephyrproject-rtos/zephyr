@@ -19,23 +19,31 @@ Public headers are marked **experimental** (API version 0.1.0 in Doxygen); see
 Initiator and ``disk_access``
 *****************************
 
-Enable :kconfig:option:`CONFIG_SCSI` and :kconfig:option:`CONFIG_DISK_DRIVER_SCSI`
-with :kconfig:option:`CONFIG_DISK_ACCESS`. The usual initiator flow is:
+The mid-layer can run **without** :kconfig:option:`CONFIG_DISK_DRIVER_SCSI` for
+probe and management commands (INQUIRY, TEST UNIT READY, READ CAPACITY, MODE
+SENSE, REQUEST SENSE, and direct :c:func:`scsi_io_read` / :c:func:`scsi_io_write`).
+
+For block/filesystem consumers, enable :kconfig:option:`CONFIG_SCSI` and
+:kconfig:option:`CONFIG_DISK_DRIVER_SCSI` with :kconfig:option:`CONFIG_DISK_ACCESS`.
+The usual initiator flow is:
 
 #. :c:func:`scsi_device_probe` on a bound :c:struct:`scsi_device`
-#. :c:func:`scsi_disk_register` for the **whole LUN** (``lba_offset = 0``,
-   ``sector_count = 0``) or a preset slice on that LUN
+#. :c:func:`scsi_disk_register` (or :c:func:`scsi_disk_volume_register`) for the
+   **whole LUN** (``lba_offset = 0``, ``sector_count = 0``) or a preset slice
 #. ``disk_access`` read/write on the registered volume name
 
 Registration may run from driver initialization (static LUN) or after runtime
-discovery (hot-plug).
+discovery (hot-plug). USB Host MSC uses runtime registration because plugged
+LUNs have no Devicetree phandle.
 
 Non-zero :c:member:`scsi_disk.lba_offset` / :c:member:`scsi_disk.sector_count`
 expose explicit slices; the SCSI disk driver does not parse partition tables.
 
-USB Mass Storage **gadget** (SCSI target) uses :kconfig:option:`CONFIG_USBD_MSC_CLASS`
-and opcode constants from :zephyr_file:`include/zephyr/scsi/scsi_opcode.h` only;
-it does not enable :kconfig:option:`CONFIG_SCSI` or :c:func:`scsi_disk_register`.
+USB Mass Storage **gadget** is a SCSI **target**, not this initiator mid-layer.
+It uses :kconfig:option:`CONFIG_USBD_MSC_CLASS` with local CDB handlers backed by
+``disk_access``. Shared opcode constants live in
+:zephyr_file:`include/zephyr/scsi/scsi_opcode.h`. Gadget MSC does not call
+:c:func:`scsi_exec` or :c:func:`scsi_disk_register`.
 
 Device lifecycle
 ****************

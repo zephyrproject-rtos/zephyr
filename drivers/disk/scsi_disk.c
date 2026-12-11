@@ -213,16 +213,20 @@ static int scsi_disk_xfer_blocks(struct scsi_disk *ctx, uint64_t lba, uint32_t b
 		return -ENOBUFS;
 	}
 
+	(void)k_mutex_lock(&ctx->bounce_lock, K_FOREVER);
+
 	while (blocks > 0U) {
 		const uint32_t cmd_chunk = scsi_disk_xfer_chunk_blocks(blocks, block_size);
 		const uint32_t chunk = MIN(cmd_chunk, chunk_blocks);
 		uint32_t len;
 
 		if (chunk == 0U) {
+			(void)k_mutex_unlock(&ctx->bounce_lock);
 			return -EINVAL;
 		}
 
 		if (!scsi_disk_xfer_len(chunk, block_size, &len)) {
+			(void)k_mutex_unlock(&ctx->bounce_lock);
 			return -EINVAL;
 		}
 
@@ -237,6 +241,7 @@ static int scsi_disk_xfer_blocks(struct scsi_disk *ctx, uint64_t lba, uint32_t b
 		}
 
 		if (ret != 0) {
+			(void)k_mutex_unlock(&ctx->bounce_lock);
 			return ret;
 		}
 
@@ -245,6 +250,7 @@ static int scsi_disk_xfer_blocks(struct scsi_disk *ctx, uint64_t lba, uint32_t b
 		buf = (uint8_t *)buf + len;
 	}
 
+	(void)k_mutex_unlock(&ctx->bounce_lock);
 	return 0;
 #else
 	return scsi_disk_xfer_blocks_aligned(ctx, lba, blocks, buf, write);
@@ -413,6 +419,9 @@ int scsi_disk_register(struct scsi_disk *disk, struct scsi_device *sdev, const c
 	scsi_disk_attach(disk, sdev);
 	disk->info.name = name;
 	disk->info.ops = &scsi_disk_operations;
+#if IS_ENABLED(CONFIG_SCSI_DISK_BOUNCE_BUF)
+	k_mutex_init(&disk->bounce_lock);
+#endif
 
 	ret = disk_access_register(&disk->info);
 	if (ret != 0) {

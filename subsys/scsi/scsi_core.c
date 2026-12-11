@@ -94,6 +94,12 @@ static int scsi_exec_simple(struct scsi_device *sdev, struct scsi_xfer *xfer)
 		}
 
 		scsi_handle_unit_attention(sdev, &xfer->sense);
+		if (scsi_sense_valid(&xfer->sense)) {
+			LOG_DBG("CHECK CONDITION: %s (%s) key=0x%02x asc=0x%02x ascq=0x%02x",
+				scsi_sense_key_to_str(xfer->sense.key),
+				scsi_sense_asc_ascq_to_str(xfer->sense.asc, xfer->sense.ascq),
+				xfer->sense.key, xfer->sense.asc, xfer->sense.ascq);
+		}
 		return scsi_status_to_errno(xfer->status, &xfer->sense);
 	}
 
