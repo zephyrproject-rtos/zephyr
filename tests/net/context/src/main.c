@@ -1180,4 +1180,45 @@ ZTEST(net_context, test_net_ctx_iface_removed)
 	zassert_equal(net_context_put(unpinned), 0, "Cannot put a context");
 }
 
+#if defined(CONFIG_NET_SOCKETS_PACKET)
+ZTEST(net_context, test_net_ctx_iface_removed_packet)
+{
+	struct net_sockaddr_ll addr = {
+		.sll_family = NET_AF_PACKET,
+		.sll_protocol = net_htons(NET_ETH_PTYPE_ALL),
+	};
+	struct net_context *pinned = NULL;
+	struct net_context *any = NULL;
+	struct net_if *iface;
+
+	iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	zassert_not_null(iface, "Interface is NULL");
+
+	zassert_ok(net_context_get(NET_AF_PACKET, NET_SOCK_RAW, net_htons(NET_ETH_PTYPE_ALL),
+				   &pinned), "Cannot get a context");
+	zassert_ok(net_context_get(NET_AF_PACKET, NET_SOCK_RAW, net_htons(NET_ETH_PTYPE_ALL),
+				   &any), "Cannot get a context");
+
+	addr.sll_ifindex = net_if_get_by_iface(iface);
+	zassert_ok(net_context_bind(pinned, (struct net_sockaddr *)&addr, sizeof(addr)),
+		   "Cannot bind");
+	addr.sll_ifindex = 0;
+	zassert_ok(net_context_bind(any, (struct net_sockaddr *)&addr, sizeof(addr)),
+		   "Cannot bind");
+
+	/* A packet context gets an interface only when it is bound to a number */
+	net_context_set_iface(any, iface);
+
+	net_context_iface_removed(iface);
+
+	zassert_true((pinned->flags & NET_CONTEXT_IFACE_REMOVED) != 0U,
+		     "Pinned context is not marked");
+	zassert_true((any->flags & NET_CONTEXT_IFACE_REMOVED) == 0U,
+		     "Context of all interfaces is marked");
+
+	zassert_ok(net_context_put(pinned), "Cannot put a context");
+	zassert_ok(net_context_put(any), "Cannot put a context");
+}
+#endif /* CONFIG_NET_SOCKETS_PACKET */
+
 ZTEST_SUITE(net_context, NULL, iface_add_address, NULL, NULL, iface_remove_addr);

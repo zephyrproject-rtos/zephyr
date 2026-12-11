@@ -6398,6 +6398,32 @@ void net_context_foreach(net_context_cb_t cb, void *user_data)
 	k_sem_give(&contexts_lock);
 }
 
+/* Packet and CAN sockets are bound to an interface by its number in bind(),
+ * without NET_CONTEXT_BOUND_TO_IFACE. A packet socket bound to number 0 gets
+ * the packets of all interfaces. An IP offloaded context holds the state of
+ * its device, so it cannot move to another interface.
+ */
+static bool context_is_pinned(struct net_context *context)
+{
+	net_sa_family_t family = net_context_get_family(context);
+
+	if (net_context_is_bound_to_iface(context)) {
+		return true;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_OFFLOAD) &&
+	    net_if_is_ip_offloaded(net_context_get_iface(context))) {
+		return true;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_SOCKETS_PACKET) && family == NET_AF_PACKET) {
+		return net_context_is_local_addr_set(context) &&
+		       ((struct net_sockaddr_ll *)&context->local)->sll_ifindex != 0;
+	}
+
+	return IS_ENABLED(CONFIG_NET_SOCKETS_CAN) && family == NET_AF_CAN;
+}
+
 static void context_iface_removed(struct net_context *context, void *user_data)
 {
 	struct net_if *iface = user_data;
@@ -6408,7 +6434,7 @@ static void context_iface_removed(struct net_context *context, void *user_data)
 		return;
 	}
 
-	if (net_context_is_bound_to_iface(context)) {
+	if (context_is_pinned(context)) {
 		context->flags |= NET_CONTEXT_IFACE_REMOVED;
 		return;
 	}
