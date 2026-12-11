@@ -148,6 +148,14 @@ struct i2c_target_dma_buffer {
 	uint8_t __aligned(4)
 		in_buffer[CONFIG_I2C_TARGET_IT8XXX2_MAX_BUF_SIZE + PROTECT_MEM_BUF];
 };
+
+enum enhanced_i2c_target_slot {
+	TARGET_ID0,
+	TARGET_ID1,
+	TARGET_ID2,
+	TARGET_ID3,
+	MAX_I2C_TARGET_ADDRS,
+};
 #endif
 
 struct i2c_enhance_data {
@@ -182,9 +190,10 @@ struct i2c_enhance_data {
 	struct i2c_msg *cq_msgs;
 #endif
 #ifdef CONFIG_I2C_TARGET
-	struct i2c_target_config *target_cfg;
+	struct i2c_target_config *target_cfg[MAX_I2C_TARGET_ADDRS];
+	struct i2c_target_config *active_target;
+	atomic_t num_registered_addrs;
 	uint32_t buffer_size;
-	int target_nack;
 	bool target_attached;
 #endif
 	union {
@@ -1138,6 +1147,24 @@ done:
 }
 
 #ifdef CONFIG_I2C_TARGET
+#define I2C_TARGET_ADDR_IRQS (IT8XXX2_I2C_IDW_CLR | IT8XXX2_I2C_IDR_CLR)
+
+IT8XXX2_I2C_CODE_IN_RAM
+static struct i2c_target_config *target_i2c_match(const struct device *dev)
+{
+	struct i2c_enhance_data *data = dev->data;
+	const struct i2c_enhance_config *config = dev->config;
+
+	/* STR2 bit4~bit7: target_cfg[0..3] */
+	for (uint8_t i = 0; i < MAX_I2C_TARGET_ADDRS; i++) {
+		if (IT8XXX2_I2C_STR2(config->base) & BIT(i + IT8XXX2_I2C_ID_MATCH_SHIFT)) {
+			return data->target_cfg[i];
+		}
+	}
+
+	return NULL;
+}
+
 #ifdef CONFIG_I2C_TARGET_BUFFER_MODE
 IT8XXX2_I2C_CODE_IN_RAM
 static void target_i2c_isr_dma(const struct device *dev,
@@ -1146,10 +1173,17 @@ static void target_i2c_isr_dma(const struct device *dev,
 	struct i2c_enhance_data *data = dev->data;
 	const struct i2c_enhance_config *config = dev->config;
 	struct i2c_target_dma_buffer *target_buffer = &data->target_buffer;
-	struct i2c_target_config *target_cfg = data->target_cfg;
+	struct i2c_target_config *target_cfg = data->active_target;
+	struct i2c_target_config *next = NULL;
 	const struct i2c_target_callbacks *target_cb =
 		target_cfg != NULL ? target_cfg->callbacks : NULL;
 	uint8_t *base = config->base;
+	bool address_irq = (interrupt_status & I2C_TARGET_ADDR_IRQS) != 0U;
+
+	/* Capture the match before calling the current target's callbacks. */
+	if (address_irq) {
+		next = target_i2c_match(dev);
+	}
 
 	/* Byte counter enable */
 	if (interrupt_status & IT8XXX2_I2C_IDW_CLR) {
@@ -1183,7 +1217,16 @@ static void target_i2c_isr_dma(const struct device *dev,
 		if (target_cb != NULL && target_cb->stop != NULL) {
 			target_cb->stop(target_cfg);
 		}
+		data->active_target = NULL;
 	}
+
+	/* Switch targets after handling the previous transfer's data and STOP. */
+	if (address_irq) {
+		data->active_target = next;
+		target_cfg = next;
+		target_cb = target_cfg != NULL ? target_cfg->callbacks : NULL;
+	}
+
 	/* Controller to read data */
 	if (interrupt_status & IT8XXX2_I2C_IDR_CLR) {
 		uint32_t len;
@@ -1217,7 +1260,7 @@ static void target_i2c_isr_pio(const struct device *dev, uint8_t interrupt_statu
 {
 	struct i2c_enhance_data *data = dev->data;
 	const struct i2c_enhance_config *config = dev->config;
-	struct i2c_target_config *target_cfg = data->target_cfg;
+	struct i2c_target_config *target_cfg = data->active_target;
 	const struct i2c_target_callbacks *target_cb =
 		target_cfg != NULL ? target_cfg->callbacks : NULL;
 	uint8_t *base = config->base;
@@ -1232,6 +1275,16 @@ static void target_i2c_isr_pio(const struct device *dev, uint8_t interrupt_statu
 			}
 
 			handled_status |= IT8XXX2_I2C_P_CLR;
+			data->active_target = NULL;
+		}
+
+		/* Select the matched target and keep it for subsequent interrupts. */
+		if (interrupt_status & I2C_TARGET_ADDR_IRQS) {
+			struct i2c_target_config *next = target_i2c_match(dev);
+
+			data->active_target = next;
+			target_cfg = next;
+			target_cb = target_cfg != NULL ? target_cfg->callbacks : NULL;
 		}
 
 		if (interrupt_status & IT8XXX2_I2C_IDW_CLR) {
@@ -1287,10 +1340,11 @@ static void target_i2c_isr(const struct device *dev)
 
 	/* Any error */
 	if (target_status & E_TARGET_ANY_ERROR) {
-		struct i2c_target_config *target_cfg = data->target_cfg;
+		struct i2c_target_config *target_cfg = data->active_target;
 		const struct i2c_target_callbacks *target_cb =
 			target_cfg != NULL ? target_cfg->callbacks : NULL;
 
+		data->active_target = NULL;
 		IT8XXX2_I2C_IRQ_ST(base) = interrupt_status;
 
 		/* Hardware reset */
@@ -1558,6 +1612,31 @@ static int i2c_enhance_recover_bus(const struct device *dev)
 }
 
 #ifdef CONFIG_I2C_TARGET
+static void i2c_enhance_target_set_id(const struct device *dev, int slot, uint16_t address)
+{
+	const struct i2c_enhance_config *config = dev->config;
+	uint8_t *base = config->base;
+	uint8_t peripheral_addr = address << 1;
+
+	switch (slot) {
+	case TARGET_ID0:
+		IT8XXX2_I2C_IDR(base) = peripheral_addr;
+		break;
+	case TARGET_ID1:
+		IT8XXX2_I2C_IDR2(base) = peripheral_addr;
+		break;
+	case TARGET_ID2:
+		IT8XXX2_I2C_IDR3(base) = peripheral_addr;
+		break;
+	case TARGET_ID3:
+		IT8XXX2_I2C_IDR4(base) = peripheral_addr;
+		break;
+	default:
+		/* Callers only pass slots 0 through 3. */
+		break;
+	}
+}
+
 static int i2c_enhance_target_register(const struct device *dev,
 				       struct i2c_target_config *target_cfg)
 {
@@ -1565,10 +1644,12 @@ static int i2c_enhance_target_register(const struct device *dev,
 
 	const struct i2c_enhance_config *config = dev->config;
 	struct i2c_enhance_data *data = dev->data;
+	unsigned int key;
+	int slot = -1;
 	int ret = 0;
 	uint8_t *base = config->base;
 
-	if (!target_cfg) {
+	if (!target_cfg || !target_cfg->callbacks) {
 		return -EINVAL;
 	}
 
@@ -1576,25 +1657,76 @@ static int i2c_enhance_target_register(const struct device *dev,
 		return -ENOTSUP;
 	}
 
+	/* Reserve address 0 for unused ID registers. */
+	if (target_cfg->address == 0U || target_cfg->address > 0x7fU) {
+		return -EINVAL;
+	}
+
 	k_mutex_lock(&data->mutex, K_FOREVER);
-	if (data->target_attached) {
-		ret = -EBUSY;
+	if (atomic_get(&data->num_registered_addrs) >= MAX_I2C_TARGET_ADDRS) {
+		LOG_ERR("%s: One device supports at most four target addresses", __func__);
+		ret = -ENOMEM;
 		goto unlock;
 	}
 
-	data->target_cfg = target_cfg;
+	/* Compare with the saved I2C address */
+	for (uint8_t i = 0; i < MAX_I2C_TARGET_ADDRS; i++) {
+		if (data->target_cfg[i] != NULL &&
+		    data->target_cfg[i]->address == target_cfg->address) {
+			LOG_ERR("%s: I2C target address=%x already registered", __func__,
+				target_cfg->address);
+			ret = -EALREADY;
+			goto unlock;
+		}
+
+		/* To confirm which target_cfg is empty */
+		if ((data->target_cfg[i] == NULL) && (slot < 0)) {
+			slot = i;
+		}
+	}
+
+	if (slot < 0) {
+		ret = -ENOSPC;
+		goto unlock;
+	}
+
+	if (!data->target_attached) {
+		irq_disable(config->i2c_irq_base);
+		IT8XXX2_I2C_CTR1(base) = 0;
+		/* Software reset */
+		IT8XXX2_I2C_DHTR(base) |= IT8XXX2_I2C_SOFT_RST;
+		IT8XXX2_I2C_DHTR(base) &= ~IT8XXX2_I2C_SOFT_RST;
+
+		for (uint8_t i = 0; i < MAX_I2C_TARGET_ADDRS; i++) {
+			if (i != slot) {
+				i2c_enhance_target_set_id(dev, i, 0U);
+			}
+		}
+	}
+
+	/* Prevent the ISR from accessing a partially registered target */
+	key = k_irq_lock();
+	/* Save the registered I2C target_cfg */
+	data->target_cfg[slot] = target_cfg;
+	/* Save the registered I2C target address */
+	i2c_enhance_target_set_id(dev, slot, target_cfg->address);
+	atomic_inc(&data->num_registered_addrs);
+	k_irq_unlock(key);
+
+	LOG_DBG("Set target slot %d to 7-bit address 0x%02x", slot,
+		(unsigned int)target_cfg->address);
+
+	if (atomic_get(&data->num_registered_addrs) > 1) {
+		goto unlock;
+	}
+
 	data->target_attached = true;
 
-	/* Software reset */
-	IT8XXX2_I2C_DHTR(base) |= IT8XXX2_I2C_SOFT_RST;
-	IT8XXX2_I2C_DHTR(base) &= ~IT8XXX2_I2C_SOFT_RST;
 	/* Disable the timeout setting when clock/data are in a low state */
 	IT8XXX2_I2C_TO_ARB_ST(base) &= ~(IT8XXX2_I2C_SCL_TIMEOUT_EN |
 					 IT8XXX2_I2C_SDA_TIMEOUT_EN);
 	/* Bit stretching */
 	IT8XXX2_I2C_TOS(base) |= IT8XXX2_I2C_CLK_STRETCH;
-	/* Peripheral address(8-bit) */
-	IT8XXX2_I2C_IDR(base) = target_cfg->address << 1;
 	/* I2C interrupt enable and set acknowledge */
 	IT8XXX2_I2C_CTR(base) = IT8XXX2_I2C_INT_EN | IT8XXX2_I2C_HALT |
 				     IT8XXX2_I2C_ACK;
@@ -1668,33 +1800,72 @@ unlock:
 }
 
 static int i2c_enhance_target_unregister(const struct device *dev,
-					 struct i2c_target_config *cfg)
+					 struct i2c_target_config *target_cfg)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	const struct i2c_enhance_config *config = dev->config;
 	struct i2c_enhance_data *data = dev->data;
+	unsigned int key;
+	int slot = -1;
 	int ret = 0;
+	uint8_t *base = config->base;
+
+	if (!target_cfg) {
+		return -EINVAL;
+	}
 
 	k_mutex_lock(&data->mutex, K_FOREVER);
-	if (!data->target_attached) {
+	if (atomic_get(&data->num_registered_addrs) == 0) {
 		ret = -EINVAL;
 		goto unlock;
 	}
 
-	irq_disable(config->i2c_irq_base);
+	for (uint8_t i = 0; i < MAX_I2C_TARGET_ADDRS; i++) {
+		if (data->target_cfg[i] == target_cfg) {
+			slot = i;
+			break;
+		}
+	}
+
+	if (slot < 0) {
+		LOG_ERR("%s: I2C cannot be unregistered due to address=%x mismatch", __func__,
+			target_cfg->address);
+		ret = -EINVAL;
+		goto unlock;
+	}
+
+	key = k_irq_lock();
+
+	data->target_cfg[slot] = NULL;
+	if (data->active_target == target_cfg) {
+		data->active_target = NULL;
+	}
+
+	atomic_dec(&data->num_registered_addrs);
+	if (atomic_get(&data->num_registered_addrs) == 0) {
+		irq_disable(config->i2c_irq_base);
+		IT8XXX2_I2C_CTR1(base) = 0;
+		IT8XXX2_I2C_CTR(base) = IT8XXX2_I2C_HALT;
+		IT8XXX2_I2C_IRQ_ST(base) = 0xff;
+		ite_intc_isr_clear(config->i2c_irq_base);
+		data->target_attached = false;
+	}
+	i2c_enhance_target_set_id(dev, slot, 0U);
+	k_irq_unlock(key);
+
+	LOG_DBG("Cleared target slot %d (7-bit address 0x%02x)", slot,
+		(unsigned int)target_cfg->address);
 
 #ifndef CONFIG_I2C_TARGET_ALLOW_POWER_SAVING
-	/* Permit to enter power policy and idle mode. */
-	pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
-	if (!config->target_pio_mode) {
-		chip_permit_idle();
+	if (atomic_get(&data->num_registered_addrs) == 0) {
+		/* Permit to enter power policy and idle mode. */
+		pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		if (!config->target_pio_mode) {
+			chip_permit_idle();
+		}
 	}
 #endif
-
-	data->target_cfg = NULL;
-	data->target_attached = false;
-	data->target_nack = 0;
 
 unlock:
 	k_mutex_unlock(&data->mutex);

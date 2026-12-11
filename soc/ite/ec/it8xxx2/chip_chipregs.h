@@ -1416,8 +1416,10 @@ enum chip_pll_mode {
 #define IT8XXX2_I2C_MODE_SEL(base)   ECREG(base + 0x1D)
 #define IT8XXX2_I2C_IDR2(base)       ECREG(base + 0x1F)
 #define IT8XXX2_I2C_CTR2(base)       ECREG(base + 0x20)
+#define IT8XXX2_I2C_IDR3(base)       ECREG((base) + 0x22)
 #define IT8XXX2_I2C_RAMHA(base)      ECREG(base + 0x23)
 #define IT8XXX2_I2C_RAMLA(base)      ECREG(base + 0x24)
+#define IT8XXX2_I2C_IDR4(base)       ECREG((base) + 0x2B)
 #define IT8XXX2_I2C_RAMHA2(base)     ECREG(base + 0x2C)
 #define IT8XXX2_I2C_RAMLA2(base)     ECREG(base + 0x2D)
 #define IT8XXX2_I2C_CMD_ADDH(base)   ECREG(base + 0x25)
@@ -1499,6 +1501,8 @@ enum chip_pll_mode {
 #define IT8XXX2_I2C_IDR_CLR          BIT(2)
 #define IT8XXX2_I2C_SLVDATAFLG       BIT(1)
 #define IT8XXX2_I2C_P_CLR            BIT(0)
+/* 0x12: Status Register 2 */
+#define IT8XXX2_I2C_ID_MATCH_SHIFT   4
 /* 0x13: Nack Status */
 #define IT8XXX2_I2C_NST_CNS          BIT(7)
 #define IT8XXX2_I2C_NST_ID_NACK      BIT(3)
