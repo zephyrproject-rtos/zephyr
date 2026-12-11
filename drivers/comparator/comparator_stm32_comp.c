@@ -59,6 +59,7 @@ LOG_MODULE_REGISTER(stm32_comp, CONFIG_COMPARATOR_LOG_LEVEL);
 struct stm32_comp_config {
 	COMP_TypeDef *comp;
 	struct stm32_pclken *pclken;
+	size_t pclk_len;
 	const struct pinctrl_dev_config *pincfg;
 	void (*irq_init)(void);
 	uint32_t irq_nr;
@@ -232,17 +233,14 @@ static int stm32_comp_init(const struct device *dev)
 		return ret;
 	}
 
-	/* Enable COMP clock source */
-#ifndef CONFIG_SOC_SERIES_STM32G4X
-	/* stm32g4 clock configuration is not necessary,
-	 * since it is enough to turn APB2 clock on (see: RM0440 Rev 8 767/2138)
-	 */
-	ret = clock_control_configure(clk, &cfg->pclken[1], NULL);
-	if (ret != 0) {
-		LOG_ERR("%s clock configure failed (%d)", dev->name, ret);
-		return ret;
+	/* Select COMP kernel clock source, if the instance has one */
+	if (cfg->pclk_len > 1) {
+		ret = clock_control_configure(clk, &cfg->pclken[1], NULL);
+		if (ret != 0) {
+			LOG_ERR("%s clock configure failed (%d)", dev->name, ret);
+			return ret;
+		}
 	}
-#endif /* !CONFIG_SOC_SERIES_STM32G4X */
 
 	/* Configure COMP inputs as specified in Device Tree, if any */
 	ret = pinctrl_apply_state(cfg->pincfg, PINCTRL_STATE_DEFAULT);
@@ -312,6 +310,7 @@ static DEVICE_API(comparator, stm32_comp_comp_api) = {
 	static const struct stm32_comp_config stm32_comp_config_##inst = {	\
 		.comp = (COMP_TypeDef *)DT_INST_REG_ADDR(inst),			\
 		.pclken = comp_##inst##_clk,					\
+		.pclk_len = DT_INST_NUM_CLOCKS(inst),				\
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),			\
 		.irq_init = STM32_COMP_IRQ_HANDLER_SYM(inst),			\
 		.irq_nr = DT_INST_IRQN(inst),					\
