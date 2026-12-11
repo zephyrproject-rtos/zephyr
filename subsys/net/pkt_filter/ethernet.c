@@ -57,6 +57,138 @@ static bool has_eth_hdr(struct net_pkt *pkt)
 	return !net_pkt_is_npf_send(pkt) || send_pkt_has_eth_hdr(pkt);
 }
 
+/* The send rules see most packets before the Ethernet L2 builds their header.
+ * For these, the tests take what the L2 will write into the header from the
+ * packet itself.
+ */
+static bool eth_hdr_pending(struct net_pkt *pkt)
+{
+	return iface_has_eth_hdr(net_pkt_iface(pkt)) && net_pkt_is_npf_send(pkt) &&
+	       !send_pkt_has_eth_hdr(pkt);
+}
+
+/* The Ethernet L2 sends a packet with a VLAN header if the packet has a tag
+ * that is enabled on the interface, or only a priority tag. A VLAN interface
+ * sets its tag on all of its packets when it passes them to the Ethernet one.
+ */
+static bool pending_vlan_hdr(struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_VLAN)
+	struct net_if *iface = net_pkt_iface(pkt);
+	uint16_t tag = net_pkt_vlan_tag(pkt);
+
+	if (net_eth_is_vlan_interface(iface)) {
+		return true;
+	}
+
+	if (tag == NET_VLAN_TAG_UNSPEC || net_if_l2(iface) != &NET_L2_GET_NAME(ETHERNET)) {
+		return false;
+	}
+
+	return tag == NET_VLAN_TAG_PRIORITY ||
+	       net_eth_is_vlan_enabled(net_if_l2_data(iface), iface);
+#else
+	ARG_UNUSED(pkt);
+
+	return false;
+#endif
+}
+
+/* The source address that the Ethernet L2 copies into the header */
+static bool pending_src_addr(struct net_pkt *pkt, struct net_eth_addr *addr)
+{
+	const struct net_linkaddr *lladdr = net_pkt_lladdr_src(pkt);
+
+	if (lladdr->len != sizeof(struct net_eth_addr)) {
+		return false;
+	}
+
+	memcpy(addr, lladdr->addr, sizeof(*addr));
+
+	return true;
+}
+
+/* An IPv4 broadcast is one of the interface that the packet is sent from, which
+ * the Ethernet L2 takes to be the VLAN interface of a tagged packet.
+ */
+static struct net_if *pending_ipv4_iface(struct net_pkt *pkt)
+{
+	struct net_if *iface = net_pkt_iface(pkt);
+
+#if defined(CONFIG_NET_VLAN)
+	if (net_pkt_vlan_tag(pkt) != NET_VLAN_TAG_UNSPEC &&
+	    net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET) &&
+	    net_eth_is_vlan_enabled(net_if_l2_data(iface), iface)) {
+		struct net_if *vlan_iface = net_eth_get_vlan_iface(iface, net_pkt_vlan_tag(pkt));
+
+		if (vlan_iface != NULL) {
+			return vlan_iface;
+		}
+	}
+#endif
+
+	return iface;
+}
+
+/* The Ethernet L2 sends an IP multicast packet to the address that it maps
+ * the IP one to, and any other packet to its link layer destination. An IPv4
+ * packet gets that from ARP after the send rules, unless it is a broadcast,
+ * and any other packet without one goes to the broadcast address.
+ */
+static bool pending_dst_addr(struct net_pkt *pkt, struct net_eth_addr *addr)
+{
+	const struct net_linkaddr *lladdr = net_pkt_lladdr_dst(pkt);
+	bool has_ip_hdr = !net_pkt_is_empty(pkt);
+	bool is_ipv4 = IS_ENABLED(CONFIG_NET_IPV4) && net_pkt_family(pkt) == NET_AF_INET &&
+		       has_ip_hdr && pkt->buffer->len >= sizeof(struct net_ipv4_hdr);
+	bool is_ipv6 = IS_ENABLED(CONFIG_NET_IPV6) && net_pkt_family(pkt) == NET_AF_INET6 &&
+		       has_ip_hdr && pkt->buffer->len >= sizeof(struct net_ipv6_hdr);
+
+	if (net_pkt_ll_proto_type(pkt) != NET_ETH_PTYPE_ARP) {
+		if (is_ipv4 && net_ipv4_is_addr_mcast_raw(NET_IPV4_HDR(pkt)->dst)) {
+			net_eth_ipv4_mcast_to_mac_addr(
+				(const struct net_in_addr *)NET_IPV4_HDR(pkt)->dst, addr);
+			return true;
+		}
+
+		if (is_ipv6 && net_ipv6_is_addr_mcast_raw(NET_IPV6_HDR(pkt)->dst)) {
+			net_eth_ipv6_mcast_to_mac_addr(
+				(const struct net_in6_addr *)NET_IPV6_HDR(pkt)->dst, addr);
+			return true;
+		}
+	}
+
+	if (lladdr->len == sizeof(struct net_eth_addr)) {
+		memcpy(addr, lladdr->addr, sizeof(*addr));
+		return true;
+	}
+
+	if (lladdr->len != 0U) {
+		return false;
+	}
+
+	if (is_ipv4 && net_pkt_ll_proto_type(pkt) == NET_ETH_PTYPE_IP && !net_pkt_ipv4_acd(pkt) &&
+	    !net_ipv4_is_addr_bcast_raw(pending_ipv4_iface(pkt), NET_IPV4_HDR(pkt)->dst)) {
+		return false;
+	}
+
+	memcpy(addr, net_eth_broadcast_addr(), sizeof(*addr));
+
+	return true;
+}
+
+/* Whether a type test can tell a packet: the Ethernet L2 does not send a
+ * packet without a header that has no type.
+ */
+static bool eth_type_known(struct net_pkt *pkt)
+{
+	if (eth_hdr_pending(pkt)) {
+		return net_pkt_ll_proto_type(pkt) != 0U;
+	}
+
+	return has_eth_hdr(pkt);
+}
+
 /* The tests below parse the link layer header of a packet that has not been
  * validated by the L2 layer yet, so make sure the header they read is actually
  * there. A packet too short to hold the header cannot match the test.
@@ -101,6 +233,12 @@ bool npf_eth_src_addr_match(struct npf_test *test, struct net_pkt *pkt)
 {
 	struct net_eth_hdr *eth_hdr;
 
+	if (eth_hdr_pending(pkt)) {
+		struct net_eth_addr addr;
+
+		return pending_src_addr(pkt, &addr) && addr_match(test, &addr);
+	}
+
 	if (!eth_hdr_present(pkt, sizeof(struct net_eth_hdr))) {
 		return false;
 	}
@@ -112,12 +250,24 @@ bool npf_eth_src_addr_match(struct npf_test *test, struct net_pkt *pkt)
 
 bool npf_eth_src_addr_unmatch(struct npf_test *test, struct net_pkt *pkt)
 {
+	if (eth_hdr_pending(pkt)) {
+		struct net_eth_addr addr;
+
+		return pending_src_addr(pkt, &addr) && !addr_match(test, &addr);
+	}
+
 	return has_eth_hdr(pkt) && !npf_eth_src_addr_match(test, pkt);
 }
 
 bool npf_eth_dst_addr_match(struct npf_test *test, struct net_pkt *pkt)
 {
 	struct net_eth_hdr *eth_hdr;
+
+	if (eth_hdr_pending(pkt)) {
+		struct net_eth_addr addr;
+
+		return pending_dst_addr(pkt, &addr) && addr_match(test, &addr);
+	}
 
 	if (!eth_hdr_present(pkt, sizeof(struct net_eth_hdr))) {
 		return false;
@@ -130,6 +280,12 @@ bool npf_eth_dst_addr_match(struct npf_test *test, struct net_pkt *pkt)
 
 bool npf_eth_dst_addr_unmatch(struct npf_test *test, struct net_pkt *pkt)
 {
+	if (eth_hdr_pending(pkt)) {
+		struct net_eth_addr addr;
+
+		return pending_dst_addr(pkt, &addr) && !addr_match(test, &addr);
+	}
+
 	return has_eth_hdr(pkt) && !npf_eth_dst_addr_match(test, pkt);
 }
 
@@ -138,6 +294,13 @@ bool npf_eth_type_match(struct npf_test *test, struct net_pkt *pkt)
 	struct npf_test_eth_type *test_eth_type =
 			CONTAINER_OF(test, struct npf_test_eth_type, test);
 	struct net_eth_hdr *eth_hdr;
+
+	if (eth_hdr_pending(pkt)) {
+		uint16_t type =
+			pending_vlan_hdr(pkt) ? NET_ETH_PTYPE_VLAN : net_pkt_ll_proto_type(pkt);
+
+		return eth_type_known(pkt) && net_htons(type) == test_eth_type->type;
+	}
 
 	if (!eth_hdr_present(pkt, sizeof(struct net_eth_hdr))) {
 		return false;
@@ -155,7 +318,7 @@ bool npf_eth_type_match(struct npf_test *test, struct net_pkt *pkt)
 
 bool npf_eth_type_unmatch(struct npf_test *test, struct net_pkt *pkt)
 {
-	return has_eth_hdr(pkt) && !npf_eth_type_match(test, pkt);
+	return eth_type_known(pkt) && !npf_eth_type_match(test, pkt);
 }
 
 bool npf_eth_vlan_type_match(struct npf_test *test, struct net_pkt *pkt)
@@ -163,6 +326,11 @@ bool npf_eth_vlan_type_match(struct npf_test *test, struct net_pkt *pkt)
 	struct npf_test_eth_type *test_eth_type =
 			CONTAINER_OF(test, struct npf_test_eth_type, test);
 	struct net_eth_vlan_hdr *eth_hdr;
+
+	if (eth_hdr_pending(pkt)) {
+		return eth_type_known(pkt) && pending_vlan_hdr(pkt) &&
+		       net_htons(net_pkt_ll_proto_type(pkt)) == test_eth_type->type;
+	}
 
 	if (!eth_hdr_present(pkt, sizeof(struct net_eth_vlan_hdr))) {
 		return false;
@@ -180,5 +348,5 @@ bool npf_eth_vlan_type_match(struct npf_test *test, struct net_pkt *pkt)
 
 bool npf_eth_vlan_type_unmatch(struct npf_test *test, struct net_pkt *pkt)
 {
-	return has_eth_hdr(pkt) && !npf_eth_vlan_type_match(test, pkt);
+	return eth_type_known(pkt) && !npf_eth_vlan_type_match(test, pkt);
 }

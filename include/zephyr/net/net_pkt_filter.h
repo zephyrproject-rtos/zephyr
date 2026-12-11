@@ -539,10 +539,16 @@ struct npf_test_local_in {
  * other interface, such as the loopback, PPP or OpenThread one, neither the
  * match nor the unmatch variant of a condition is true.
  *
- * The send rules are applied to a packet before the Ethernet L2 builds its
- * header, so neither variant is true for it either. Only the frame of a raw
- * packet socket and a frame that a bridge forwards have their Ethernet header
- * already.
+ * The send rules are applied to most packets before the Ethernet L2 builds
+ * their header. Only the frame of a raw packet socket and a frame that a
+ * bridge forwards have it already. For any other packet the conditions use
+ * what the L2 will write into the header: the type of the packet, a VLAN
+ * header if the packet is tagged, its link layer source address, and the
+ * destination that the L2 maps a multicast or a broadcast packet to or that
+ * the packet already has. An IPv4 unicast packet gets its destination from
+ * ARP only after the send rules, so neither variant of a destination
+ * condition is true for it, and neither variant of any condition is true for
+ * a packet without a type, which the L2 does not send.
  *
  * @since 3.0
  * @version 0.8.0
