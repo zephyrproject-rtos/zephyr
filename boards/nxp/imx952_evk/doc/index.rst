@@ -100,6 +100,18 @@ I2S stream without configuring the codec.
 The M7 requests AUDMIX bypass over SCMI for direct SAI3 playback to the
 codec. The System Manager firmware must allow the M7 to set this control.
 
+SPI
+---
+
+The Cortex-M7 configurations enable LPSPI7 with hardware chip select PCS0.
+On the A2 baseboard, route LPSPI7 to the ENET2 daughtercard connector (J12)
+by setting both ``SPI7_SEL`` (SW1[2]) and ``ENET2_SAI2_SEL`` (SW1[1]) low.
+The board's I/O expander can override these switch settings; Zephyr does not
+change the route.
+
+For the SPI loopback test on ``imx952_evk/mimx9529/m7``, connect
+``ENET2_SPI7_MOSI`` to ``ENET2_SPI7_MISO`` at JP1.
+
 Programming and Debugging (A55)
 *******************************
 
