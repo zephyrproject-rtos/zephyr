@@ -629,8 +629,8 @@ __sh_stk_done:
 
 /*
  * When we arrive at 'except' from one of the EXCEPT(X) stubs,
- * we're on the exception stack with irqs unlocked (or the trampoline stack
- * with irqs locked if KPTI is enabled) and it contains:
+ * we're on the exception stack (or the trampoline stack if KPTI is enabled)
+ * with irqs locked, and it contains:
  *
  *   SS
  *   RSP
@@ -682,22 +682,6 @@ except: /*
 	pushq 8(%r11)	/* Vector */
 	pushq (%r11)	/* Stashed R11 */
 	movq $0, (%r11) /* Cover our tracks */
-
-	/*
-	 * The exception frame is fully built, but interrupts may only be
-	 * re-enabled if they were enabled in the interrupted context.
-	 * Kernel code holding the IRQ lock must not be preempted by an
-	 * interrupt taken while the exception is being serviced. This
-	 * matches the 32-bit x86 policy (see _exception_enter in
-	 * ia32/excstub.S).
-	 *
-	 * In the transplanted frame RFLAGS is at offset 40(%rsp), and
-	 * the IF bit is bit 1 of its second byte.
-	 */
-	testb $0x2, 41(%rsp)
-	jz 2f
-	sti
-2:
 #endif /* CONFIG_X86_KPTI */
 #endif /* CONFIG_USERSPACE */
 
@@ -1164,21 +1148,17 @@ IRQ(248); IRQ(249); IRQ(250); IRQ(251); IRQ(252); IRQ(253); IRQ(254); IRQ(255)
  * IDT.
  */
 
-/* Descriptor type. Traps don't implicitly disable interrupts. User variants
- * can be invoked by software running in user mode (ring 3).
+/* Descriptor type. User variants can be invoked by software running in
+ * user mode (ring 3).
  *
- * For KPTI everything lands on the trampoline stack and we must get off of
- * it before re-enabling interrupts; use interrupt gates for everything.
+ * Exceptions use interrupt gates too: an exception runs on a stack of its
+ * CPU, which a thread switched out in the middle of one would leave to the
+ * next exception taken there.
  */
 #define INTR		0x8e
 #define USER_INTR	0xee
-#ifdef CONFIG_X86_KPTI
 #define TRAP		INTR
 #define USER_TRAP	USER_INTR
-#else
-#define TRAP		0x8f
-#define USER_TRAP	0xef
-#endif
 
 #define IDT(nr, type, ist) \
 	.word vector_ ## nr, X86_KERNEL_CS; \
