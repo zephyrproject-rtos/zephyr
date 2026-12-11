@@ -547,13 +547,10 @@ static int gpio_dw_initialize(const struct device *port)
 }
 
 /* Bindings to the platform */
-#define INST_IRQ_FLAGS(n) \
-	COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, flags), (DT_INST_IRQ(n, flags)), (0))
-
 #define GPIO_DW_CFG_IRQ(idx, n)									\
 		IRQ_CONNECT(DT_INST_IRQN_BY_IDX(n, idx),					\
 			    DT_INST_IRQ(n, priority), gpio_dw_isr,				\
-			    DEVICE_DT_INST_GET(n), INST_IRQ_FLAGS(n));				\
+			    DEVICE_DT_INST_GET(n), DT_INST_IRQ_OR(n, flags, 0));		\
 		irq_enable(DT_INST_IRQN_BY_IDX(n, idx));					\
 
 #define GPIO_DW_RESET_SPEC_INIT(n)								\
