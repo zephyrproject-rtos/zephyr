@@ -116,6 +116,15 @@ extern struct net_if *net_ipip_get_virtual_interface(struct net_if *input_iface)
 /* True in a net_mgmt event callback or on the work queue delivering net_mgmt events */
 extern bool net_mgmt_is_event_context(void);
 
+/* Wait until the events posted before the call have been delivered to the
+ * callbacks. It blocks, so it needs a thread, and it must not be called with a
+ * lock held that a callback takes. Without CONFIG_NET_MGMT_EVENT_QUEUE only a
+ * batch of callbacks that is already running is waited for. It returns
+ * -EDEADLK from a callback or from the work queue delivering the events, which
+ * is the system work queue with CONFIG_NET_MGMT_EVENT_SYSTEM_WORKQUEUE.
+ */
+extern int net_mgmt_event_barrier(void);
+
 #if defined(CONFIG_NET_STATISTICS_VIA_PROMETHEUS)
 extern void net_stats_prometheus_init(struct net_if *iface);
 #else

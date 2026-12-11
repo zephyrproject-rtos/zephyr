@@ -367,6 +367,30 @@ bool net_mgmt_is_event_context(void)
 	return false;
 }
 
+int net_mgmt_event_barrier(void)
+{
+	if (net_mgmt_is_event_context()) {
+		return -EDEADLK;
+	}
+
+#if defined(CONFIG_NET_MGMT_EVENT_QUEUE)
+	struct k_work_sync sync;
+
+	/* A poster can be between pushing its event and submitting mgmt_work.
+	 * Submit it here as well, so that the event is delivered by the run the
+	 * flush waits for.
+	 */
+	k_work_submit_to_queue(mgmt_work_q_get(), &mgmt_work);
+	(void)k_work_flush(&mgmt_work, &sync);
+#else
+	/* Callbacks run in the context of the notifier under this lock */
+	(void)k_mutex_lock(&net_mgmt_callback_lock, K_FOREVER);
+	(void)k_mutex_unlock(&net_mgmt_callback_lock);
+#endif
+
+	return 0;
+}
+
 static int mgmt_event_wait_call(struct net_if *iface,
 				uint64_t mgmt_event_mask,
 				uint64_t *raised_event,
