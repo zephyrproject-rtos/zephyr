@@ -113,10 +113,10 @@ Libraries / Subsystems
   * Added :c:func:`i2s_get_state`, which reports the current state of an I2S stream.
     Drivers that do not implement it return :c:enumerator:`I2S_STATE_UNKNOWN`.
 
-  * The STM32 I2S driver can run the receiver and the transmitter of an H7 series instance at the
-    same time, independently of each other, on the instances that carry ``st,full-duplex``, see
-    :dtcompatible:`st,stm32h7-i2s`. Full duplex is used when both directions are configured with
-    the same rate, format and role.
+  * The STM32 I2S driver can run the receiver and the transmitter of an STM32H7, STM32H7RS or
+    STM32N6 instance at the same time, independently of each other, on the instances that carry
+    ``st,full-duplex``, see :dtcompatible:`st,stm32h7-i2s`. Full duplex is used when both
+    directions are configured with the same rate, format and role.
 
 * I3C
 
