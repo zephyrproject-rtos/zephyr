@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: NXP External Error Correction Code (XECC) controller for SEMC SDRAM
+
+compatible: "nxp,xecc"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  interrupt-names:
+    required: true
+    description: Names of the correctable and uncorrectable error interrupts.
+
+  nxp,sdram:
+    type: phandle
+    required: true
+    description: Initialized nxp,semc-sdram device containing the protected region.
+
+  memory-region:
+    type: phandle
+    required: true
+    description: |
+      Reserved, non-cacheable SDRAM region. Its reg specifies the logical
+      start address and size visible to software, not the physical storage
+      for ECC check bits. The size must be a power of two of at least 4 KiB
+      and the start address must be aligned to the size. The driver clears
+      this region at boot to initialize the ECC check bits. Keep system RAM
+      out of this SDRAM device and reserve the physical ECC storage as well.
