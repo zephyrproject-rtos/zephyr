@@ -23,4 +23,12 @@ config NET_TEST_TUNNEL_NAME
 	help
 	  The value depends on your network setup.
 
+config TEST_VIRTUAL_RX_PAYLOAD_SUM
+	bool "Payload sums of received packets"
+	depends on NET_IPV4_FRAGMENT
+	select NET_PKT_RX_PAYLOAD_SUM
+	help
+	  Turn on the payload sum of received packets, which a network driver
+	  selects, to test that the IPIP decapsulation clears it.
+
 source "Kconfig.zephyr"
