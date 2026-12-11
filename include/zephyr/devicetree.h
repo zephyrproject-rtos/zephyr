@@ -3186,6 +3186,19 @@
 #define DT_IRQ_HAS_CELL(node_id, cell) DT_IRQ_HAS_CELL_AT_IDX(node_id, 0, cell)
 
 /**
+ * @brief Does a named interrupt specifier have a named cell?
+ * If this returns 1, then DT_IRQ_BY_NAME(node_id, name, cell) is valid.
+ * If it returns 0, it is an error to use that macro.
+ * @param node_id node identifier
+ * @param name lowercase-and-underscores interrupt specifier name
+ * @param cell named cell value whose existence to check
+ * @return 1 if the named cell exists in the interrupt specifier named @p name
+ *         0 otherwise.
+ */
+#define DT_IRQ_HAS_CELL_AT_NAME(node_id, name, cell) \
+	IS_ENABLED(DT_CAT6(node_id, _IRQ_NAME_, name, _VAL_, cell, _EXISTS))
+
+/**
  * @brief Does an interrupts property have a named specifier value at an index?
  * If this returns 1, then DT_IRQ_BY_NAME(node_id, name, cell) is valid.
  * If it returns 0, it is an error to use that macro.
@@ -6363,6 +6376,17 @@
  */
 #define DT_INST_IRQ_HAS_CELL(inst, cell) \
 	DT_INST_IRQ_HAS_CELL_AT_IDX(inst, 0, cell)
+
+/**
+ * @brief Does a `DT_DRV_COMPAT` instance's named interrupt specifier have a named cell?
+ * @param inst instance number
+ * @param name lowercase-and-underscores interrupt specifier name
+ * @param cell named cell value whose existence to check
+ * @return 1 if the named @p cell exists in the interrupt specifier named
+ *         @p name 0 otherwise.
+ */
+#define DT_INST_IRQ_HAS_CELL_AT_NAME(inst, name, cell) \
+	DT_IRQ_HAS_CELL_AT_NAME(DT_DRV_INST(inst), name, cell)
 
 /**
  * @brief Does a `DT_DRV_COMPAT` instance have an interrupt value?
