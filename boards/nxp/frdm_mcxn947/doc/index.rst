@@ -144,6 +144,34 @@ limits ``zephyr,sram`` to the 24 KB at ``0x20002000`` to avoid the boot ROM's
 scratch area. The default CPU0 RAM allocation is not a suspend-to-RAM layout;
 check that the entire retained working set fits before enabling this state.
 
+SDIO over SPI Wifi
+==================
+
+The setup of SDIO over SPI Wifi requries NXP FRDM M2 Adapter and 2LL Embedded Artist Module.
+The connection between FRDM board and FRDM M2 Adapter is as below.
+
+.. code-block:: none
+
+      FRDM                   M2 Adapter
+
+   SPI_SCK  (J2-12)  ---  SD_CLK (J3-11)
+   SPI_MISO (J2-10)  ---  SD_D0  (J3-05)
+   SPI_MOSI (J2-08)  ---  SD_CMD (J3-09)
+   SPI_IRQ  (J2-04)  ---  SD_D1  (J3-07)
+   SPI_CS   (J2-02)  ---  SD_D3  (J3-15)
+   5V       (J3-10)  ---  5V     (J3-10)
+   GND      (J3-12)  ---  GND    (J3-12)
+
+
+Build command for the sample.
+
+.. code-block:: bash
+
+   west build -p -b frdm_mcxn947/mcxn947/cpu0 samples/net/wifi/shell \
+     --shield nxp_adapter_m2_2ll_wifi_bt \
+     -DEXTRA_CONF_FILE="nxp/iw610_adapter.conf nxp/sdhc_spi.conf" \
+     -DDTC_OVERLAY_FILE="sdhc_spi.overlay"
+
 Programming and Debugging
 *************************
 

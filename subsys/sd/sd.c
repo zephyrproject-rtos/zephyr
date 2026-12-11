@@ -40,7 +40,7 @@ static inline int sd_idle(struct sd_card *card)
  */
 static int sd_send_interface_condition(struct sd_card *card)
 {
-	struct sdhc_command cmd;
+	struct sdhc_command cmd = {0};
 	int ret;
 	uint32_t resp;
 
@@ -59,6 +59,16 @@ static int sd_send_interface_condition(struct sd_card *card)
 	cmd.timeout_ms = CONFIG_SD_CMD_TIMEOUT;
 	ret = sdhc_request(card->sdhc, &cmd, NULL);
 	if (ret) {
+		/*
+		 * Even command sending is successful, sdhc_spi_request may get error returning
+		 * if response contains error.
+		 * So, We also need to check response here for legacy card.
+		 */
+		if (card->host_props.is_spi && (cmd.response[0] & SD_SPI_R1ILLEGAL_CMD_ERR) != 0) {
+			LOG_DBG("Legacy card detected, no CMD8 support");
+			return -ETIMEDOUT;
+		}
+
 		LOG_DBG("SD CMD8 failed with error %d", ret);
 		if (ret == -ETIMEDOUT && !IS_ENABLED(CONFIG_SDMMC_STACK)) {
 			/*
@@ -82,8 +92,8 @@ static int sd_send_interface_condition(struct sd_card *card)
 	}
 	if ((resp & 0xFF) != SD_IF_COND_CHECK) {
 		LOG_DBG("Legacy card detected, no CMD8 support");
-		/* Retry probe */
-		return SD_RETRY;
+		return -ETIMEDOUT;
+
 	}
 	if ((resp & SD_IF_COND_VHS_MASK) != SD_IF_COND_VHS_3V3) {
 		/* Card does not support 3.3V */
@@ -116,13 +126,16 @@ static int sd_common_init(struct sd_card *card)
 
 	/* Perform voltage check using SD CMD8 */
 	ret = sd_retry(sd_send_interface_condition, card, CONFIG_SD_RETRY_COUNT);
-	if (ret == -ETIMEDOUT) {
-		LOG_INF("Card does not support CMD8, assuming legacy card");
-		return sd_idle(card);
-	} else if (ret) {
+	if (ret != 0 && ret != -ETIMEDOUT) {
 		LOG_ERR("Card error on CMD8");
 		return ret;
 	}
+
+	/* No CMD8 support is not error */
+	if (ret == -ETIMEDOUT) {
+		ret = 0;
+	}
+
 	if (IS_ENABLED(CONFIG_SDHC_SUPPORTS_SPI_MODE) && card->host_props.is_spi) {
 		/* Enable CRC for spi commands using CMD59 */
 		ret = sd_enable_crc(card);
