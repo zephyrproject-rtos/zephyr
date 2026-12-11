@@ -26,6 +26,7 @@ LOG_MODULE_REGISTER(net_if, CONFIG_NET_IF_LOG_LEVEL);
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_mgmt.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/ethernet_bridge.h>
 #ifdef CONFIG_WIFI_NM
 #include <zephyr/net/wifi_nm.h>
 #endif
@@ -1363,6 +1364,12 @@ int net_if_config_ipv6_get(struct net_if *iface, struct net_if_ipv6 **ipv6)
 		goto out;
 	}
 
+	/* An interface that is not registered does not get a config */
+	if (!net_if_is_registered(iface)) {
+		ret = -ENODEV;
+		goto out;
+	}
+
 	k_mutex_lock(&global_lock, K_FOREVER);
 
 	for (i = 0; i < ARRAY_SIZE(ipv6_addresses); i++) {
@@ -1406,6 +1413,9 @@ static void ipv6_config_defaults_set(struct net_if_ipv6 *ipv6)
 	IF_ENABLED(CONFIG_NET_IPV6_IID_STABLE, (ipv6->iid = NULL));
 	IF_ENABLED(CONFIG_NET_IPV6_IID_STABLE, (ipv6->network_counter = 0));
 	IF_ENABLED(CONFIG_NET_IPV6_PE, (ipv6->desync_factor = 0));
+	IF_ENABLED(CONFIG_NET_IPV6_ND_RA_TX, (ipv6->is_router = false));
+	IF_ENABLED(CONFIG_NET_IPV6_ND_RA_TX, (ipv6->ra_pending_at = 0));
+	IF_ENABLED(CONFIG_NET_IPV6_ND_RA_TX, (ipv6->ra_last_sent = 0));
 
 #if defined(CONFIG_NET_IPV6_MLD)
 	ipv6->mld_general_timeout = sys_timepoint_calc(K_FOREVER);
@@ -4709,6 +4719,12 @@ int net_if_config_ipv4_get(struct net_if *iface, struct net_if_ipv4 **ipv4)
 		goto out;
 	}
 
+	/* An interface that is not registered does not get a config */
+	if (!net_if_is_registered(iface)) {
+		ret = -ENODEV;
+		goto out;
+	}
+
 	k_mutex_lock(&global_lock, K_FOREVER);
 
 	ARRAY_FOR_EACH(ipv4_addresses, i) {
@@ -7428,7 +7444,7 @@ out:
 	return status;
 }
 
-int net_if_down(struct net_if *iface)
+static int iface_down(struct net_if *iface, bool force)
 {
 	int status = 0;
 
@@ -7452,7 +7468,14 @@ int net_if_down(struct net_if *iface)
 	/* Notify L2 to disable the interface */
 	status = net_if_l2(iface)->enable(iface, false);
 	if (status < 0) {
-		goto out;
+		if (!force) {
+			goto out;
+		}
+
+		/* The device may be gone, so the interface goes down anyway */
+		NET_DBG("Cannot disable interface %d (%d)",
+			net_if_get_by_iface(iface), status);
+		status = 0;
 	}
 
 done:
@@ -7464,6 +7487,11 @@ out:
 	net_if_unlock(iface);
 
 	return status;
+}
+
+int net_if_down(struct net_if *iface)
+{
+	return iface_down(iface, false);
 }
 
 void net_if_carrier_on(struct net_if *iface)
@@ -8072,12 +8100,17 @@ void net_if_users_wait(struct net_if *iface)
 }
 
 #if defined(CONFIG_NET_HOTPLUG)
+static K_MUTEX_DEFINE(registration_lock);
+
 int net_if_register(struct net_if *iface)
 {
-	static K_MUTEX_DEFINE(registration_lock);
 	int ret = 0;
 
 	NET_ASSERT(iface != NULL);
+
+	if (net_mgmt_is_event_context()) {
+		return -EDEADLK;
+	}
 
 	k_mutex_lock(&registration_lock, K_FOREVER);
 
@@ -8108,8 +8141,139 @@ out:
 
 	return ret;
 }
+
+/* Detach what is attached to the interface and what it is attached to */
+static void iface_detach(struct net_if *iface)
+{
+#if defined(CONFIG_NET_L2_VIRTUAL)
+	struct virtual_interface_context *vctx, *tmp;
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&iface->config.virtual_interfaces,
+					  vctx, tmp, node) {
+		struct net_if *virtual_iface = vctx->virtual_iface;
+
+		if (IS_ENABLED(CONFIG_NET_VLAN) &&
+		    net_eth_is_vlan_interface(virtual_iface)) {
+			(void)net_eth_vlan_disable(iface,
+						   net_eth_get_vlan_tag(virtual_iface));
+		} else {
+			(void)net_virtual_interface_attach(virtual_iface, NULL);
+		}
+	}
+
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(VIRTUAL) &&
+	    net_virtual_get_iface(iface) != NULL) {
+		(void)net_virtual_interface_attach(iface, NULL);
+	}
+#endif
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE)
+	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
+		struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+
+		if (eth_ctx->bridge != NULL) {
+			(void)eth_bridge_iface_remove(eth_ctx->bridge, iface);
+		}
+	}
+#endif
+}
+
+int net_if_unregister(struct net_if *iface)
+{
+	int ret = 0;
+
+	NET_ASSERT(iface != NULL);
+
+	if (net_mgmt_is_event_context()) {
+		return -EDEADLK;
+	}
+
+	k_mutex_lock(&registration_lock, K_FOREVER);
+
+	if (!net_if_is_registered(iface)) {
+		ret = -EALREADY;
+		goto out;
+	}
+
+	net_if_lock(iface);
+	net_if_flag_set(iface, NET_IF_UNREGISTERED);
+	net_if_unlock(iface);
+
+	if (IS_ENABLED(CONFIG_NET_DHCPV4)) {
+		net_dhcpv4_iface_removed(iface);
+	}
+
+	if (IS_ENABLED(CONFIG_NET_DHCPV6)) {
+		net_dhcpv6_iface_removed(iface);
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6_RA_RDNSS)) {
+		net_ipv6_nd_rdnss_clear(iface);
+	}
+
+	iface_detach(iface);
+
+	(void)iface_down(iface, true);
+
+	if (IS_ENABLED(CONFIG_NET_IPV4)) {
+		(void)net_if_config_ipv4_put(iface);
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6)) {
+		(void)net_if_config_ipv6_put(iface);
+	}
+
+	net_arp_iface_removed(iface);
+
+	if (IS_ENABLED(CONFIG_NET_PROMISCUOUS_MODE)) {
+		net_promisc_iface_removed(iface);
+	}
+
+#if defined(CONFIG_NET_POWER_MANAGEMENT)
+	/* Reset the power management state */
+	(void)net_if_resume(iface);
+#endif
+
+	/* Deliver the events about the interface going down before it is gone */
+	(void)net_mgmt_event_barrier();
+
+	k_mutex_lock(&global_lock, K_FOREVER);
+
+	if (default_iface == iface) {
+		default_iface = NULL;
+	}
+
+#if defined(CONFIG_NET_INTERFACE_NAME)
+	net_if_get_config(iface)->name[0] = '\0';
+#endif
+
+	k_mutex_unlock(&global_lock);
+
+	if (IS_ENABLED(CONFIG_NET_CONTEXT)) {
+		net_context_iface_removed(iface);
+	}
+
+	net_if_users_wait(iface);
+
+#if defined(CONFIG_NET_STATISTICS_PER_INTERFACE)
+	/* The counters belong to the device that is gone */
+	memset(&iface->stats, 0, sizeof(iface->stats));
+#endif
+
+out:
+	k_mutex_unlock(&registration_lock);
+
+	return ret;
+}
 #else
 int net_if_register(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return -ENOTSUP;
+}
+
+int net_if_unregister(struct net_if *iface)
 {
 	ARG_UNUSED(iface);
 

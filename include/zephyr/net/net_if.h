@@ -3653,17 +3653,64 @@ void net_if_foreach(net_if_cb_t cb, void *user_data);
  * a driver whose device MTU differs from the one given to
  * NET_IF_HOTPLUGGABLE() sets it in its init.
  *
- * This function blocks, so do not call it from an ISR, a net_mgmt callback
- * or the RX and TX path. Calls are serialized.
+ * This function blocks, so do not call it from an ISR, a net_mgmt callback,
+ * the net_mgmt work queue or the RX and TX path. Calls are serialized.
  *
  * @param iface Pointer to network interface
  *
  * @retval 0 Interface is registered
  * @retval -ENODEV Device is not ready
  * @retval -EALREADY Interface is already registered
+ * @retval -EDEADLK Called from a net_mgmt callback or the net_mgmt work queue
  * @retval -ENOTSUP CONFIG_NET_HOTPLUG is not enabled
  */
 int net_if_register(struct net_if *iface);
+
+/**
+ * @brief Unregister a hotpluggable network interface
+ *
+ * Only the driver of the interface must call this function, when its
+ * device is gone. An application must not call it. To stop using an
+ * interface, call net_if_down().
+ *
+ * Before calling this function, the driver reports that the carrier is
+ * lost, as for a pulled cable. An Ethernet driver calls
+ * net_eth_carrier_off() for this, because the Ethernet L2 keeps its own
+ * carrier state. Other drivers call net_if_carrier_off(). This function
+ * leaves the carrier and dormant state as they are.
+ *
+ * Stop DHCP, detach virtual interfaces and a bridge port, take the
+ * interface down and release its IP configuration. Then move the network
+ * contexts that are not bound to the interface to the default interface
+ * and wait until no thread uses the interface any more. The interface can
+ * be registered again afterwards. If it was the default interface, the
+ * default falls back to the first registered interface and is not restored
+ * by net_if_register().
+ *
+ * The interface goes down even if the L2 fails to disable the device.
+ * The driver de-initializes the device after this function returns.
+ * Users of a virtual interface attached to this interface, for example
+ * network capture, must stop using it, as it is detached and down.
+ *
+ * The interface is not registered while this function runs, so it cannot be
+ * brought up again. The function waits until the threads that use the
+ * interface have left it, so a driver send function must return even if
+ * the device is gone. The same holds for the stop function of the device,
+ * which takes the interface down, and for the VLAN setup function, which is
+ * called to detach a VLAN interface.
+ *
+ * This function blocks, so do not call it from an ISR, a net_mgmt callback,
+ * the net_mgmt work queue or the RX and TX path. Calls are serialized with
+ * net_if_register().
+ *
+ * @param iface Pointer to network interface
+ *
+ * @retval 0 Interface is unregistered
+ * @retval -EALREADY Interface is not registered
+ * @retval -EDEADLK Called from a net_mgmt callback or the net_mgmt work queue
+ * @retval -ENOTSUP CONFIG_NET_HOTPLUG is not enabled
+ */
+int net_if_unregister(struct net_if *iface);
 
 /**
  * @brief Bring interface up

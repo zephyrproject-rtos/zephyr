@@ -2583,6 +2583,18 @@ void net_dhcpv4_stop(struct net_if *iface)
 	k_mutex_unlock(&lock);
 }
 
+void net_dhcpv4_iface_removed(struct net_if *iface)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+
+	net_dhcpv4_stop(iface);
+
+	/* Reset the requested address */
+	dhcpv4_set_requested_ip(iface, net_ipv4_unspecified_address());
+
+	k_mutex_unlock(&lock);
+}
+
 void net_dhcpv4_restart(struct net_if *iface)
 {
 	net_dhcpv4_stop(iface);

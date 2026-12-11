@@ -489,6 +489,16 @@ static inline void net_ipv6_nbr_clear_cache(struct net_if *iface)
 #endif
 
 /**
+ * @brief Remove the DNS servers learned from Router Advertisements
+ *
+ * Called for an interface that is being removed, as the servers belong to
+ * the network the interface was in.
+ *
+ * @param iface Network interface
+ */
+void net_ipv6_nd_rdnss_clear(struct net_if *iface);
+
+/**
  * @brief Go through all the neighbors and call callback for each of them.
  *
  * @param cb User supplied callback function to call.

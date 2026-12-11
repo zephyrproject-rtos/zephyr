@@ -204,10 +204,16 @@ NET_DEVICE_INIT_INSTANCE(net_iface3_test,
 			 127);
 
 static int hotplug_init_count;
+static int hotplug_stop_status;
 
 static void hotplug_iface_init(struct net_if *iface)
 {
 	hotplug_init_count++;
+}
+
+static int hotplug_stop(const struct device *dev)
+{
+	return hotplug_stop_status;
 }
 
 static int hotplug_dev_fail(const struct device *dev)
@@ -218,6 +224,7 @@ static int hotplug_dev_fail(const struct device *dev)
 static DEVICE_API(dummy, hotplug_api) = {
 	.iface_api.init = hotplug_iface_init,
 	.send = sender_iface,
+	.stop = hotplug_stop,
 };
 
 DEVICE_DEFINE(hotplug_dev, "hotplug", NULL, NULL, NULL, NULL, POST_KERNEL,
@@ -2021,18 +2028,14 @@ static void count_ifaces(struct net_if *iface, void *user_data)
 	(*count)++;
 }
 
-static void hotplug_reset(struct net_if *iface)
-{
-	net_if_flag_set(iface, NET_IF_UNREGISTERED);
-	net_if_get_config(iface)->name[0] = '\0';
-}
-
 ZTEST(net_iface, test_hotpluggable)
 {
 	struct net_if *nodev = NET_IF_GET(hotplug_dev_nodev, 0);
 	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
 	int count = 0;
 	int total;
+
+	hotplug_stop_status = 0;
 
 	NET_IFACE_COUNT(&total);
 
@@ -2053,6 +2056,8 @@ ZTEST(net_iface, test_hotpluggable)
 
 	zassert_equal(net_if_up(hotplug), -ENODEV, "Unregistered interface is up");
 
+	zassert_equal(net_if_unregister(hotplug), -EALREADY, "Unregistered twice");
+
 	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
 	zassert_equal(hotplug_init_count, 1, "Driver init did not run once");
 	zassert_true(net_if_is_registered(hotplug), "Interface is not registered");
@@ -2068,15 +2073,25 @@ ZTEST(net_iface, test_hotpluggable)
 	zassert_equal(net_if_register(hotplug), -EALREADY, "Registered twice");
 	zassert_equal(hotplug_init_count, 1, "Driver init ran again");
 
-	hotplug_reset(hotplug);
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+	zassert_equal(net_if_up(hotplug), -ENODEV, "Unregistered interface is up");
+	zassert_is_null(net_if_get_by_index(net_if_get_by_iface(hotplug)),
+			"Lookup returned the unregistered interface");
+	zassert_equal(net_if_get_config(hotplug)->name[0], '\0', "Interface has a name");
 
-	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register again");
 	zassert_equal(hotplug_init_count, 2, "Driver init did not run again");
 	zassert_equal(net_if_up(hotplug), 0, "Cannot take the interface up");
 	zassert_true(net_if_is_admin_up(hotplug), "Interface is not up");
 
-	zassert_equal(net_if_down(hotplug), 0, "Cannot take the interface down");
-	hotplug_reset(hotplug);
+	hotplug_stop_status = -EIO;
+
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+	zassert_false(net_if_flag_is_set(hotplug, NET_IF_UP), "Interface is up");
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+
+	hotplug_stop_status = 0;
 }
 
 static struct net_pkt *alloc_rx_pkt(void)

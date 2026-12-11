@@ -60,26 +60,40 @@ static void flush_queue(void)
 	}
 }
 
-int net_promisc_mode_off(struct net_if *iface)
+static void promisc_count_dec(void)
 {
 	atomic_val_t prev;
+
+	prev = atomic_dec(&enabled);
+	if (prev == 1) {
+		atomic_clear(&enabled);
+
+		flush_queue();
+	}
+}
+
+int net_promisc_mode_off(struct net_if *iface)
+{
 	bool ret;
 
 	ret = net_if_is_promisc(iface);
 	if (ret) {
 		net_if_unset_promisc(iface);
 
-		prev = atomic_dec(&enabled);
-		if (prev == 1) {
-			atomic_clear(&enabled);
-
-			flush_queue();
-		}
+		promisc_count_dec();
 
 		return 0;
 	}
 
 	return -EALREADY;
+}
+
+void net_promisc_iface_removed(struct net_if *iface)
+{
+	/* Reset the promiscuous mode */
+	if (net_if_flag_test_and_clear(iface, NET_IF_PROMISC)) {
+		promisc_count_dec();
+	}
 }
 
 enum net_verdict net_promisc_mode_input(struct net_pkt *pkt)

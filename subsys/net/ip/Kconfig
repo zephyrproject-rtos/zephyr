@@ -1080,6 +1080,8 @@ config NET_INTERFACE_NAME_LEN
 config NET_HOTPLUG
 	bool "Network interface hotplug support [EXPERIMENTAL]"
 	select EXPERIMENTAL
+	select NET_MGMT
+	select NET_MGMT_EVENT
 	help
 	  Allow network interfaces that are created with NET_IF_HOTPLUGGABLE()
 	  to be registered at run time with net_if_register().

@@ -3086,6 +3086,19 @@ void net_dhcpv6_stop(struct net_if *iface)
 	(void)k_mutex_unlock(&lock);
 }
 
+void net_dhcpv6_iface_removed(struct net_if *iface)
+{
+	(void)k_mutex_lock(&lock, K_FOREVER);
+
+	dhcpv6_stop(iface);
+
+	/* Reset the Router Advertisement flags */
+	iface->config.dhcpv6.ra_managed = false;
+	iface->config.dhcpv6.ra_other = false;
+
+	(void)k_mutex_unlock(&lock);
+}
+
 void net_dhcpv6_restart(struct net_if *iface)
 {
 	struct net_dhcpv6_params params;

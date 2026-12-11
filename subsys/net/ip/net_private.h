@@ -125,6 +125,26 @@ extern bool net_mgmt_is_event_context(void);
  */
 extern int net_mgmt_event_barrier(void);
 
+/* Stop the DHCPv6 client of an interface that is being removed. In contrast
+ * to net_dhcpv6_stop() it keeps the setting that decides whether a Router
+ * Advertisement may start the client, so the client can start again when the
+ * interface is registered the next time.
+ */
+extern void net_dhcpv6_iface_removed(struct net_if *iface);
+
+/* Stop the DHCPv4 client of an interface that is being removed and forget its
+ * address. net_dhcpv4_stop() keeps the address, so that the client can ask for
+ * it again when it is started, but a removed interface may come back in
+ * another network.
+ */
+extern void net_dhcpv4_iface_removed(struct net_if *iface);
+
+/* Leave the promiscuous mode of an interface that is being removed. In
+ * contrast to net_promisc_mode_off() the device is not asked to change its
+ * mode, as it may be gone.
+ */
+extern void net_promisc_iface_removed(struct net_if *iface);
+
 #if defined(CONFIG_NET_STATISTICS_VIA_PROMETHEUS)
 extern void net_stats_prometheus_init(struct net_if *iface);
 #else

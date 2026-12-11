@@ -3272,6 +3272,13 @@ static inline bool handle_ra_rdnss(struct net_pkt *pkt, uint8_t len)
 
 	return true;
 }
+
+void net_ipv6_nd_rdnss_clear(struct net_if *iface)
+{
+	(void)dns_resolve_remove_source(dns_resolve_get_default(),
+					net_if_get_by_iface(iface),
+					DNS_SOURCE_IPV6_RA);
+}
 #endif
 
 static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
