@@ -18,13 +18,16 @@ else()
 endif()
 board_runner_args(openocd  --gdb-init "set remote hardware-watchpoint-limit ${ESP_HW_WATCHPOINT_LIMIT}")
 
+include(${ZEPHYR_BASE}/soc/espressif/common/image_offset.cmake)
+espressif_image_offset(esp_app_offset)
+
 board_runner_args(openocd  --gdb-init "maintenance flush register-cache")
-board_runner_args(openocd  --gdb-init "mon esp appimage_offset ${CONFIG_FLASH_LOAD_OFFSET}")
 board_runner_args(openocd  --gdb-init "mon reset halt")
+board_runner_args(openocd  --gdb-init "mon esp appimage_offset ${esp_app_offset}")
 board_runner_args(openocd  --gdb-init "thb main")
 
 board_runner_args(openocd  --file-type=bin)
-board_runner_args(openocd  "--flash-address=${CONFIG_FLASH_LOAD_OFFSET}")
+board_runner_args(openocd  "--flash-address=${esp_app_offset}")
 board_runner_args(openocd  --cmd-load "program_esp")
 board_runner_args(openocd  --cmd-verify "esp verify_bank_hash 0")
 
