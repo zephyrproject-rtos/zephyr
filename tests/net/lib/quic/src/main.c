@@ -1268,7 +1268,7 @@ ZTEST(net_socket_quic, test_083_client_early_data_decision_tracks_encrypted_exte
 		zassert_false(tls.early_data_rejected,
 			      "Accepted early data must not leave rejection state set");
 	} else {
-		zassert_equal(ret, -EINVAL,
+		zassert_equal(ret, -ENOMSG,
 			      "EncryptedExtensions must reject early_data when disabled");
 	}
 

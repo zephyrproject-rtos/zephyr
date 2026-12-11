@@ -4178,8 +4178,15 @@ ZTESTABLE_STATIC int parse_encrypted_extensions(struct quic_tls_context *ctx,
 
 		switch (ext_type) {
 		case TLS_EXT_EARLY_DATA:
-			if (!quic_0rtt_enabled() || !ctx->early_data_offered ||
-			    ext_len != 0U) {
+			/* RFC 8446 ch. 4.2: an early_data reply the client did
+			 * not ask for ends the handshake with
+			 * unsupported_extension.
+			 */
+			if (!quic_0rtt_enabled() || !ctx->early_data_offered) {
+				return -ENOMSG;
+			}
+
+			if (ext_len != 0U) {
 				return -EINVAL;
 			}
 
