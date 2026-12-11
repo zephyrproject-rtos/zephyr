@@ -110,7 +110,7 @@ static int pwm_kb106x_init(const struct device *dev)
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
 	};                                                                                         \
 	static struct pwm_kb106x_data pwm_kb106x_data_##inst;                                      \
-	DEVICE_DT_INST_DEFINE(inst, &pwm_kb106x_init, NULL, &pwm_kb106x_data_##inst,               \
+	DEVICE_DT_INST_DEFINE(inst, pwm_kb106x_init, NULL, &pwm_kb106x_data_##inst,                \
 			      &pwm_kb106x_cfg_##inst, PRE_KERNEL_1, CONFIG_PWM_INIT_PRIORITY,      \
 			      &pwm_kb106x_driver_api);
 

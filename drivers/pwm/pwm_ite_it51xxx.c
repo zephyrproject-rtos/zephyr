@@ -401,7 +401,7 @@ static DEVICE_API(pwm, pwm_it51xxx_api) = {
                                                                                                    \
 	static struct pwm_it51xxx_data pwm_it51xxx_data_##inst;                                    \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &pwm_it51xxx_init, NULL, &pwm_it51xxx_data_##inst,             \
+	DEVICE_DT_INST_DEFINE(inst, pwm_it51xxx_init, NULL, &pwm_it51xxx_data_##inst,              \
 			      &pwm_it51xxx_cfg_##inst, PRE_KERNEL_1, CONFIG_PWM_INIT_PRIORITY,     \
 			      &pwm_it51xxx_api);
 

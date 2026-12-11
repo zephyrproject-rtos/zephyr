@@ -333,7 +333,7 @@ static DEVICE_API(pwm, pwm_nxp_flexio_driver_api) = {
 												\
 	static struct pwm_nxp_flexio_data pwm_nxp_flexio_data_##n;				\
 	DEVICE_DT_INST_DEFINE(n,								\
-			      &mcux_flexio_pwm_init,						\
+			      mcux_flexio_pwm_init,						\
 			      NULL,								\
 			      &pwm_nxp_flexio_data_##n,						\
 			      &pwm_nxp_flexio_config_##n,					\
