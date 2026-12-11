@@ -183,7 +183,7 @@ static int uart_set_npcx_baud_rate(struct uart_reg *const inst, int baud_rate, i
  *   - NPCKn: UFCTRL[NXMIP_EN] / UTXFLV[NXMIP]  (CONFIG_UART_NPCX_FIFO_EX)
  * Wrap the accesses so the callers stay variant-agnostic.
  */
-static inline void uart_npcx_nxmip_int_enable(struct uart_reg *const inst)
+static inline __maybe_unused void uart_npcx_nxmip_int_enable(struct uart_reg *const inst)
 {
 #if defined(CONFIG_UART_NPCX_FIFO_EX)
 	inst->UFCTRL |= BIT(NPCX_UFCTRL_NXMIP_EN);
@@ -192,7 +192,7 @@ static inline void uart_npcx_nxmip_int_enable(struct uart_reg *const inst)
 #endif
 }
 
-static inline void uart_npcx_nxmip_int_disable(struct uart_reg *const inst)
+static inline __maybe_unused void uart_npcx_nxmip_int_disable(struct uart_reg *const inst)
 {
 #if defined(CONFIG_UART_NPCX_FIFO_EX)
 	inst->UFCTRL &= ~BIT(NPCX_UFCTRL_NXMIP_EN);
@@ -201,7 +201,7 @@ static inline void uart_npcx_nxmip_int_disable(struct uart_reg *const inst)
 #endif
 }
 
-static inline bool uart_npcx_nxmip_int_is_enabled(struct uart_reg *const inst)
+static inline __maybe_unused bool uart_npcx_nxmip_int_is_enabled(struct uart_reg *const inst)
 {
 #if defined(CONFIG_UART_NPCX_FIFO_EX)
 	return IS_BIT_SET(inst->UFCTRL, NPCX_UFCTRL_NXMIP_EN);
@@ -210,7 +210,7 @@ static inline bool uart_npcx_nxmip_int_is_enabled(struct uart_reg *const inst)
 #endif
 }
 
-static inline bool uart_npcx_nxmip_is_set(struct uart_reg *const inst)
+static inline __maybe_unused bool uart_npcx_nxmip_is_set(struct uart_reg *const inst)
 {
 #if defined(CONFIG_UART_NPCX_FIFO_EX)
 	return IS_BIT_SET(inst->UTXFLV, NPCX_UTXFLV_NXMIP);
