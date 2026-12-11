@@ -461,10 +461,7 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	 */
 	frame_is_timestamped = frame_is_timestamped && data->ptp.ptp_running;
 #else
-	/*
-	 * Without the PTP clock driver there is no TX reclaim: nothing would
-	 * read the timestamp or release the reference taken below.
-	 */
+	/* Without the PTP clock driver no TX timestamp exists and no frame context is released */
 	frame_is_timestamped = false;
 #endif
 
@@ -912,6 +909,17 @@ static void eth_callback(ENET_Type *base, enet_handle_t *handle,
 
 	switch (event) {
 	case kENET_TxEvent:
+		if (frameinfo == NULL) {
+			/*
+			 * With TX reclaim, an event without frame info comes from an
+			 * interrupt pass that saw a TX buffer flag without a TX frame
+			 * flag. The SDK clears both flags in each pass, so a TX frame
+			 * flag that came in between is lost: reclaim here, and the SDK
+			 * then reports each sent frame with its frame info.
+			 */
+			ENET_ReclaimTxDescriptor(base, handle, RING_ID);
+			break;
+		}
 		ts_register_tx_event(dev, frameinfo);
 		k_sem_give(&data->tx_buf_sem);
 		break;
@@ -1171,8 +1179,17 @@ static int eth_nxp_enet_init(const struct device *dev)
 	data->ptp.enet = &data->enet_handle;
 	nxp_enet_driver_cb(config->ptp_clock, NXP_ENET_PTP_CLOCK,
 				NXP_ENET_MODULE_RESET, &data->ptp);
-	ENET_SetTxReclaim(&data->enet_handle, true, 0);
 #endif
+	/*
+	 * With TX reclaim the SDK reports each sent frame on its own, so the TX
+	 * semaphore gets one token back per frame. Without it, the SDK reports one
+	 * event per interrupt pass, and a pass that finds several sent frames
+	 * returns one token for all of them.
+	 */
+	if (ENET_SetTxReclaim(&data->enet_handle, true, 0) != kStatus_Success) {
+		LOG_ERR("TX reclaim not enabled");
+		return -EIO;
+	}
 
 #if !defined(CONFIG_ETH_NXP_ENET_MULTICAST_FILTER)
 	/*
@@ -1352,17 +1369,16 @@ BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
 #define NXP_ENET_PTP_DEV(n) .ptp_clock = DEVICE_DT_GET(DT_INST_PHANDLE(n, ptp_clock)),
+#else
+#define NXP_ENET_PTP_DEV(n)
+#endif
+
+/* TX reclaim keeps the frame info of each frame in flight */
 #define NXP_ENET_FRAMEINFO_ARRAY(n)							\
 	static enet_frame_info_t							\
 		nxp_enet_##n##_tx_frameinfo_array[CONFIG_ETH_NXP_ENET_TX_BUFFERS];
 #define NXP_ENET_FRAMEINFO(n)	\
 	.txFrameInfo = nxp_enet_##n##_tx_frameinfo_array,
-#else
-#define NXP_ENET_PTP_DEV(n)
-#define NXP_ENET_FRAMEINFO_ARRAY(n)
-#define NXP_ENET_FRAMEINFO(n)	\
-	.txFrameInfo = NULL
-#endif
 
 #define NXP_ENET_NODE_HAS_MAC_ADDR_CHECK(n)						\
 	BUILD_ASSERT(NODE_HAS_VALID_MAC_ADDR(DT_DRV_INST(n)) ||				\

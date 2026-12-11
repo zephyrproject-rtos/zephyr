@@ -160,8 +160,12 @@ config ETH_NXP_ENET_TX_COALESCE_FRAMES
 	range 1 255
 	help
 	  Number of transmitted frames the MAC accumulates before raising a
-	  transmit interrupt (TXIC ICFT, ring 0). Keep at 1 unless the reclaim
-	  path tolerates batching.
+	  transmit interrupt (TXIC ICFT, ring 0). The TX buffer of a frame,
+	  and its TX timestamp, come back at the TX interrupt, so with a
+	  value above 1 they can wait for the ETH_NXP_ENET_TX_COALESCE_TICKS
+	  timer.
+	  A value above ETH_NXP_ENET_TX_BUFFERS only makes the interrupt
+	  wait for the timer.
 
 config ETH_NXP_ENET_TX_COALESCE_TICKS
 	int "TX interrupt coalescing timer threshold"
