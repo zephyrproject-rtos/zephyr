@@ -1,0 +1,25 @@
+/*
+ * Copyright (c) 2026 Nuvoton Technology Corporation.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/*
+ * The board has no user LED. The test takes its pin from the led0 alias, so a
+ * free pin on header J3 is described as one.
+ */
+/ {
+	aliases {
+		led0 = &test_led;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		test_led: test-led {
+			gpios = <&gpioa 4 GPIO_ACTIVE_HIGH>; /* GPIOA4, header J3 pin 2 */
+		};
+	};
+};

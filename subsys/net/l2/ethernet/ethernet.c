@@ -16,6 +16,7 @@ LOG_MODULE_REGISTER(net_ethernet, CONFIG_NET_L2_ETHERNET_LOG_LEVEL);
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/ethernet_mgmt.h>
 #include <zephyr/net/ethernet_bridge.h>
+#include <zephyr/net/ethernet_8021x.h>
 #if defined(CONFIG_NET_DSA)
 #include <zephyr/net/dsa_core.h>
 #endif
@@ -1099,6 +1100,16 @@ static int ethernet_send(struct net_if *iface, struct net_pkt *pkt)
 	net_pkt_cursor_init(pkt);
 
 send:
+	/* Whoever queued the frame, and whenever: nothing but EAPOL leaves a port that is
+	 * not authorized.
+	 */
+	if (net_eth_8021x_frame_blocked(iface, pkt)) {
+		NET_DBG("Port of iface %d not authorized, frame not sent",
+			net_if_get_by_iface(iface));
+		ret = -ENETDOWN;
+		goto arp_error;
+	}
+
 	ret = net_l2_send(api->send, dev, iface, pkt);
 	if (ret != 0) {
 		eth_stats_update_errors_tx(iface);
@@ -1251,6 +1262,10 @@ static void carrier_on_off(struct k_work *work)
 		ethernet_mgmt_raise_carrier_off_event(ctx->iface);
 		net_if_carrier_off(ctx->iface);
 	}
+
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_8021X)) {
+		net_eth_8021x_carrier_changed(ctx->iface);
+	}
 }
 
 void net_eth_carrier_set(struct net_if *iface, bool carrier_up)
@@ -1260,6 +1275,11 @@ void net_eth_carrier_set(struct net_if *iface, bool carrier_up)
 	NET_ASSERT(ctx != NULL);
 
 	if (atomic_test_and_set_bit_to(&ctx->flags, ETH_CARRIER_UP, carrier_up)) {
+		if (IS_ENABLED(CONFIG_NET_ETHERNET_8021X) && !carrier_up) {
+			/* A loss that is over before the work runs is not seen there */
+			net_eth_8021x_carrier_lost(iface);
+		}
+
 		net_work_submit(&ctx->carrier_work);
 	}
 }
@@ -1407,6 +1427,11 @@ void ethernet_init(struct net_if *iface)
 
 	ctx->ethernet_l2_flags = NET_L2_MULTICAST;
 	ctx->iface = iface;
+
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_8021X)) {
+		net_eth_8021x_init(iface);
+	}
+
 	k_work_init(&ctx->carrier_work, carrier_on_off);
 
 	caps = net_eth_get_hw_capabilities(iface);

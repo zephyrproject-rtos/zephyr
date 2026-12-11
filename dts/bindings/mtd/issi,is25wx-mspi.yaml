@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+title: ISSI IS25WX octal NOR flash on MSPI bus
+
+description: |
+  ISSI IS25WX series octal SPI NOR flash. In octal mode the driver switches
+  the chip to octal DDR through its volatile configuration register, with
+  the data strobe if mspi-dqs-enable is set. The number of dummy cycles for
+  reads from the memory array is taken from rx-dummy, 16 if it is not set.
+
+compatible: "issi,is25wx"
+
+include: jedec,nor-mspi.yaml

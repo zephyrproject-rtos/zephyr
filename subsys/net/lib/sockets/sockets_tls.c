@@ -1077,7 +1077,7 @@ static int tls_session_save(const struct net_sockaddr *peer_addr,
 			/* Remember the oldest entry and reuse if needed. */
 			if (entry == NULL ||
 			    (entry->session != NULL &&
-			     entry->timestamp < client_cache[i].timestamp)) {
+			     entry->timestamp > client_cache[i].timestamp)) {
 				entry = &client_cache[i];
 			}
 		}

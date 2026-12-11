@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SDHC_DWCMSHC
+	bool "DWC MSHC SDHCI core"
+	select EVENTS
+	select SDHC_STANDARD_CORE
+	select SDHC_SUPPORTS_NATIVE_MODE
+	select SDHC_SUPPORTS_UHS
+	help
+	  Enable the DesignWare Cores Mobile Storage Host Controller SDHCI core.
+
+config SDHC_DWCMSHC_ADMA2
+	bool "Allow DWC MSHC ADMA2 transfers"
+	default y
+	depends on SDHC_DWCMSHC
+	select CACHE_MANAGEMENT if DCACHE
+	help
+	  Allow the driver to use ADMA2 when the controller capability, SDHCI
+	  version, platform quirks, and DMA address constraints permit it.
+	  Disable this option to force all data transfers to use PIO.
+
+config SDHC_DWCMSHC_ROCKCHIP
+	bool "Rockchip DWC MSHC SDHCI controllers"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK3588_DWCMSHC_ENABLED
+	select CLOCK_CONTROL
+	select PINCTRL
+	select RESET
+	select SDHC_DWCMSHC
+	help
+	  Enable Rockchip DWC MSHC SDHCI platform support. The
+	  compatible-to-variant table selects the SoC-specific operations and
+	  tuning parameters.
+
+# ADMA2 reads invalidate the data cache over the buffer: keep the buffers of the SD
+# stack on whole cache lines so that an invalidate cannot discard adjacent data.
+config SDHC_BUFFER_ALIGNMENT
+	default DCACHE_LINE_SIZE if SDHC_DWCMSHC_ADMA2 && DCACHE

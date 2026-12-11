@@ -17,8 +17,8 @@
 
 	chosen {
 		zephyr,sram = &ddr1;
-		zephyr,console = &uart1;
-		zephyr,shell-uart = &uart1;
+		zephyr,console = &main_uart1;
+		zephyr,shell-uart = &main_uart1;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
 	};
@@ -35,7 +35,7 @@
 
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox1 0>, <&mbox1 1>;
+		mboxes = <&main_mbox1 0>, <&main_mbox1 1>;
 		mbox-names = "tx", "rx";
 	};
 
@@ -57,14 +57,10 @@
 	};
 };
 
-&uart1 {
+&main_uart1 {
 	pinctrl-0 = <&uart1_tx_default &uart1_rx_default>;
 	pinctrl-names = "default";
 	current-speed = <115200>;
-	status = "okay";
-};
-
-&systick_timer {
 	status = "okay";
 };
 

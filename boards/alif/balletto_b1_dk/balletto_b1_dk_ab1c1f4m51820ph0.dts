@@ -14,6 +14,7 @@
 	compatible = "alif,balletto-b1-dk-ab1c1f4m51820ph0";
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,sram = &dtcm;
 		zephyr,console = &uart2;
@@ -140,3 +141,7 @@
 };
 
 mikrobus_i2c: &i2c1 {};
+
+&crc0 {
+	status = "okay";
+};

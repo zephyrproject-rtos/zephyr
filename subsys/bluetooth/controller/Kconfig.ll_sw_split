@@ -106,12 +106,11 @@ config BT_LLL_VENDOR_BSIM
 	bool "Use BabbleSim LLL"
 	depends on $(dt_compat_enabled,$(DT_COMPAT_ZEPHYR_BSIM_2G4_RADIO))
 	depends on ARCH_POSIX
-	# Connections cannot be encrypted yet
-	depends on !BT_SMP
 
 	select BT_CTLR_ENTROPY_SUPPORT
 	select BT_HAS_HCI_VS
 	select BT_CTLR_CRYPTO_SUPPORT
+	select BT_CTLR_LE_ENC_SUPPORT if BT_CTLR_CRYPTO
 	select BT_CTLR_CONN_PARAM_REQ_SUPPORT
 	select BT_CTLR_EXT_REJ_IND_SUPPORT
 	select BT_CTLR_PER_INIT_FEAT_XCHG_SUPPORT

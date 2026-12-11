@@ -38,6 +38,15 @@ properties:
       memory-mapped aperture is enabled. This property will enable the XIPSER
       register which is needed by devices with this configuration.
 
+  no-clock-stretching:
+    type: boolean
+    description: |
+      Set when the DW SSI core is synthesized without SSIC_CLK_STRETCH_EN,
+      i.e. when the core cannot stop the serial clock while the TX FIFO is
+      empty or the RX FIFO is full. The driver then splits RX transfers in
+      enhanced SPI modes into consecutive transfers to increasing addresses
+      that each fit in the RX FIFO, so that it cannot overflow.
+
   fifo-depth:
     required: true
     type: int

@@ -254,9 +254,14 @@ do {                                                                    \
  #define __attribute_nonnull(...) __attribute__((nonnull(__VA_ARGS__)))
 #endif
 
-/* __weak is an ICCARM built-in, but it doesn't work in all positions */
-/* the Zephyr uses it so we replace it with an attribute((weak))      */
+/*
+ * Provide a Zephyr-friendly __weak for HAL code that expects it.
+ * Some HALs (via CMSIS) define it before this header is
+ * included, so guard against redefinition.
+ */
+#ifndef __weak
 #define __weak __attribute__((__weak__))
+#endif
 
 /* Builtins */
 

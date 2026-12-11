@@ -105,6 +105,12 @@ void __soc_ram_code ite_intc_irq_enable(unsigned int irq)
 	unsigned int key = irq_lock();
 
 	IT8XXX2_INTC_IER(group) |= BIT(index);
+	ier_setting[group] |= BIT(index);
+	/*
+	 * This load operation will guarantee the above modification of
+	 * SOC's register can be seen by any following instructions.
+	 */
+	IT8XXX2_INTC_IER(group);
 
 	irq_unlock(key);
 }
@@ -124,6 +130,7 @@ void __soc_ram_code ite_intc_irq_disable(unsigned int irq)
 	unsigned int key = irq_lock();
 
 	IT8XXX2_INTC_IER(group) &= ~BIT(index);
+	ier_setting[group] &= ~BIT(index);
 	/*
 	 * This load operation will guarantee the above modification of
 	 * SOC's register can be seen by any following instructions.

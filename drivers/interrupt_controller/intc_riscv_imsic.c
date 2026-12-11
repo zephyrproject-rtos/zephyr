@@ -33,6 +33,8 @@ static void imsic_mext_isr(const void *arg);
 
 static int imsic_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* MINIMAL: Only write EIDELIVERY and EITHRESHOLD */
 	/* Enable delivery in MMSI mode (bits [30:29] = 10 = 0x40000000) */
 	uint32_t eidelivery_value = EIDELIVERY_ENABLE | EIDELIVERY_MODE_MMSI;
@@ -192,6 +194,8 @@ SYS_INIT(imsic_irq_init, POST_KERNEL, CONFIG_INTC_INIT_PRIORITY);
 static void imsic_mext_isr(const void *arg)
 {
 	const struct device *dev = arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 #if defined(CONFIG_RISCV_AIA)
 	ARG_UNUSED(dev);

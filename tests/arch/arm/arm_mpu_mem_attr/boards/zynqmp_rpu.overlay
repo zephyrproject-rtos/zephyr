@@ -1,0 +1,55 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/memory-attr/memory-attr.h>
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
+
+/ {
+	test_mpu_region: memory@70000000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x70000000 0x1000>;
+		zephyr,memory-region = "TEST_MPU_REGION";
+		zephyr,memory-attr = <(DT_MEM_EXPLICIT_PERMS | DT_MEM_K_READABLE |
+				       DT_MEM_NON_CACHEABLE | DT_MEM_NON_VOLATILE)>;
+	};
+
+	legacy_mpu_region: memory@70001000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x70001000 0x1000>;
+		zephyr,memory-region = "LEGACY_MPU_REGION";
+		/* Without the marker, the ARM type controls permissions. */
+		zephyr,memory-attr = <(DT_MEM_ARM_MPU_RAM_NOCACHE | DT_MEM_K_READABLE)>;
+	};
+
+	policy_rw_shared: memory@70002000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x70002000 0x1000>;
+		zephyr,memory-region = "POLICY_RW_SHARED";
+		zephyr,memory-attr = <(DT_MEM_EXPLICIT_PERMS | DT_MEM_K_READABLE |
+				       DT_MEM_K_WRITABLE | DT_MEM_U_READABLE |
+				       DT_MEM_U_WRITABLE | DT_MEM_NON_CACHEABLE |
+				       DT_MEM_SHAREABLE)>;
+	};
+
+	policy_rx_user: memory@70003000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x70003000 0x1000>;
+		zephyr,memory-region = "POLICY_RX_USER";
+		zephyr,memory-attr = <(DT_MEM_EXPLICIT_PERMS | DT_MEM_K_READABLE |
+				       DT_MEM_K_EXECUTABLE | DT_MEM_U_READABLE |
+				       DT_MEM_U_EXECUTABLE | DT_MEM_CACHEABLE)>;
+	};
+
+	/* ARMv7-R only: PMSAv8 cannot encode kernel RW/user RO. */
+	policy_rw_user_ro: memory@70004000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x70004000 0x1000>;
+		zephyr,memory-region = "POLICY_RW_USER_RO";
+		zephyr,memory-attr = <(DT_MEM_EXPLICIT_PERMS | DT_MEM_K_READABLE |
+				       DT_MEM_K_WRITABLE | DT_MEM_U_READABLE |
+				       DT_MEM_CACHEABLE)>;
+	};
+};

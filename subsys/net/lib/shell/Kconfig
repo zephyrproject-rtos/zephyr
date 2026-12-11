@@ -73,6 +73,11 @@ config NET_SHELL_FTP_SUPPORTED
 	default y
 	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || FTP_CLIENT
 
+config NET_SHELL_8021X_SUPPORTED
+	bool "IEEE 802.1X supplicant"
+	default y
+	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || NET_ETHERNET_8021X
+
 config NET_SHELL_GPTP_SUPPORTED
 	bool "gPTP monitoring"
 	default y
@@ -233,6 +238,14 @@ config NET_SHELL_QBV_SUPPORTED
 	help
 	  Enable Qbv Shell.
 	  The Qbv shell currently supports set/enable operations.
+
+config NET_SHELL_QBU_SUPPORTED
+	bool "Qbu/Qbr (frame preemption) shell commands"
+	default y
+	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || NET_QBU
+	help
+	  Enable Qbu shell commands for configuring and reading IEEE
+	  802.1Qbu frame preemption and IEEE 802.3br parameters.
 
 config NET_SHELL_WIREGUARD_SUPPORTED
 	bool "Wireguard VPN config and status"

@@ -24,6 +24,9 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/ethernet_vlan.h>
+#if defined(CONFIG_NET_ETHERNET_8021X)
+#include <zephyr/net/ethernet_8021x.h>
+#endif
 #include <zephyr/net/ptp_time.h>
 #include <zephyr/net/virtual.h>
 #include <zephyr/random/random.h>
@@ -729,6 +732,11 @@ struct ethernet_context {
 #if defined(CONFIG_NET_LLDP)
 	/** LLDP specific parameters */
 	struct ethernet_lldp lldp;
+#endif
+
+#if defined(CONFIG_NET_ETHERNET_8021X)
+	/** IEEE 802.1X supplicant of the interface */
+	struct net_eth_8021x_port eth_8021x;
 #endif
 
 	/**

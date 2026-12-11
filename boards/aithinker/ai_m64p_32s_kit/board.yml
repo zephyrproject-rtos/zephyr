@@ -4,3 +4,5 @@ board:
   vendor: aithinker
   socs:
     - name: bl616cl4855
+      variants:
+        - name: mcuboot

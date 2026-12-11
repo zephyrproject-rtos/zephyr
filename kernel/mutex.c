@@ -98,6 +98,9 @@ static int mutex_init(struct k_mutex *mutex, bool refuse_if_owned)
 	mutex->lock_count = 0U;
 
 	z_waitq_init(&mutex->wait_q);
+#ifdef CONFIG_MUTEX_VALIDATE
+	mutex->magic = K_MUTEX_MAGIC;
+#endif
 
 #if Z_MUTEX_PI_ENABLED
 	mutex->held_node.next = NULL;
@@ -118,6 +121,19 @@ static int mutex_init(struct k_mutex *mutex, bool refuse_if_owned)
 
 int z_impl_k_mutex_init(struct k_mutex *mutex)
 {
+#ifdef CONFIG_MUTEX_VALIDATE
+	/*
+	 * Assert re-init is safe: magic match means previously initialized,
+	 * and owner == NULL means not currently held.
+	 */
+	__ASSERT(mutex->magic != K_MUTEX_MAGIC || mutex->owner == NULL,
+		 "re-init of held mutex %p (owner=%p), called from thread: %p (%s)",
+		 mutex, mutex->owner,
+		 k_current_get(),
+		 (k_thread_name_get(k_current_get()) != NULL ?
+		  k_thread_name_get(k_current_get()) : "<unnamed>"));
+#endif
+
 	return mutex_init(mutex, false);
 }
 
@@ -209,6 +225,14 @@ int z_impl_k_mutex_lock(struct k_mutex *mutex, k_timeout_t timeout)
 	__ASSERT(!arch_is_in_isr(), "mutexes cannot be used inside ISRs");
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_mutex, lock, mutex, timeout);
+
+#ifdef CONFIG_MUTEX_VALIDATE
+	__ASSERT(mutex->magic == K_MUTEX_MAGIC,
+		 "k_mutex %p locked before initialized, current thread: %p (%s)",
+		 mutex, k_current_get(),
+		 (k_thread_name_get(k_current_get()) != NULL ?
+		  k_thread_name_get(k_current_get()) : "<unnamed>"));
+#endif
 
 	key = k_spin_lock(&mutex_lock);
 
@@ -415,6 +439,14 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 	__ASSERT(!arch_is_in_isr(), "mutexes cannot be used inside ISRs");
 
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_mutex, unlock, mutex);
+
+#ifdef CONFIG_MUTEX_VALIDATE
+	__ASSERT(mutex->magic == K_MUTEX_MAGIC,
+		 "k_mutex %p unlocked before initialized, current thread: %p (%s)",
+		 mutex, k_current_get(),
+		 (k_thread_name_get(k_current_get()) != NULL ?
+		  k_thread_name_get(k_current_get()) : "<unnamed>"));
+#endif
 
 	CHECKIF(mutex->owner == NULL) {
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_mutex, unlock, mutex, -EINVAL);

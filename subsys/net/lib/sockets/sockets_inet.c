@@ -329,6 +329,109 @@ static void zsock_accepted_cb(struct net_context *new_ctx,
 	}
 }
 
+/* Buffers a queued packet has to hold for the receive queue to use the RX
+ * packets no faster than the RX buffers.
+ */
+#define STREAM_MERGE_BUF_COUNT DIV_ROUND_UP(CONFIG_NET_BUF_RX_COUNT, CONFIG_NET_PKT_RX_COUNT)
+
+/* Give a buffer its whole data area back: the packet allocator shrinks the
+ * size of a fixed size buffer to what was asked for.
+ */
+static void zsock_stream_buf_unshrink(struct net_buf *buf)
+{
+	size_t max_size = net_buf_pool_get(buf->pool_id)->alloc->max_alloc_size;
+
+	if ((buf->flags & NET_BUF_EXTERNAL_DATA) == 0U && max_size > buf->size) {
+		buf->size = max_size;
+	}
+}
+
+/* Move the payload of a TCP segment of a few buffers into the last packet of
+ * the receive queue, so that segments the application does not read take
+ * buffers by the amount of data, and not a packet each.
+ * Returns true if the packet was consumed.
+ */
+static bool zsock_stream_merge(struct net_context *ctx, struct net_pkt *pkt)
+{
+	struct net_buf *buf = pkt->cursor.buf;
+	struct net_pkt *tail;
+	struct net_buf *last;
+	struct net_buf *frag;
+	size_t tail_count = 1U;
+	size_t seg_count = 0U;
+	size_t hdr_len;
+	size_t len = 0U;
+
+	/* Larger segments use their buffers well enough, leave them alone */
+	for (frag = buf; frag != NULL; frag = frag->frags) {
+		seg_count++;
+		if (seg_count > STREAM_MERGE_BUF_COUNT || frag->ref != 1U) {
+			return false;
+		}
+
+		len += frag->len;
+	}
+
+	if (buf == NULL) {
+		return false;
+	}
+
+	hdr_len = pkt->cursor.pos - buf->data;
+	len -= hdr_len;
+	if (len == 0U) {
+		return false;
+	}
+
+	tail = k_fifo_peek_tail(&ctx->recv_q);
+	if (tail == NULL || net_pkt_eof(tail) || tail->buffer == NULL) {
+		return false;
+	}
+
+	for (last = tail->buffer; last->frags != NULL; last = last->frags) {
+		tail_count++;
+	}
+
+	if (last->ref != 1U) {
+		return false;
+	}
+
+	zsock_stream_buf_unshrink(last);
+
+	if (len <= net_buf_tailroom(last)) {
+		net_buf_add_mem(last, pkt->cursor.pos, buf->len - hdr_len);
+
+		for (frag = buf->frags; frag != NULL; frag = frag->frags) {
+			net_buf_add_mem(last, frag->data, frag->len);
+		}
+	} else if (tail_count + seg_count <= STREAM_MERGE_BUF_COUNT) {
+		/* Buffers that hold nothing but headers */
+		while (pkt->buffer != buf) {
+			(void)net_pkt_frag_del(pkt, NULL, pkt->buffer);
+		}
+
+		net_buf_pull(buf, hdr_len);
+
+		/* Let the following segments use the room of the headers */
+		if (seg_count == 1U) {
+			zsock_stream_buf_unshrink(buf);
+
+			if (len < buf->size / 2U) {
+				memmove(buf->__buf, buf->data, len);
+				buf->data = buf->__buf;
+			}
+		}
+
+		pkt->buffer = NULL;
+		net_buf_frag_insert(last, buf);
+	} else {
+		return false;
+	}
+
+	net_pkt_unref(pkt);
+
+	return true;
+}
+
 static void zsock_received_cb(struct net_context *ctx,
 			      struct net_pkt *pkt,
 			      union net_ip_header *ip_hdr,
@@ -389,6 +492,12 @@ static void zsock_received_cb(struct net_context *ctx,
 
 	/* Normal packet */
 	net_pkt_set_eof(pkt, false);
+
+	if (net_context_get_type(ctx) == NET_SOCK_STREAM) {
+		if (zsock_stream_merge(ctx, pkt)) {
+			goto unlock;
+		}
+	}
 
 	net_pkt_set_rx_stats_tick(pkt, k_cycle_get_32());
 
@@ -763,6 +872,20 @@ out:
 	return -1;
 }
 
+/* Register the callback before sending in order to receive the response
+ * from the peer. Once registered, a context with a connection handler
+ * needs no update.
+ */
+static int sock_register_recv(struct net_context *ctx)
+{
+	if (sock_is_eof(ctx) ||
+	    (ctx->recv_cb == zsock_received_cb && ctx->conn_handler != NULL)) {
+		return 0;
+	}
+
+	return net_context_recv(ctx, zsock_received_cb, K_NO_WAIT, ctx->user_data);
+}
+
 ssize_t zsock_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 			 int flags,
 			 const struct net_sockaddr *dest_addr, net_socklen_t addrlen)
@@ -781,18 +904,10 @@ ssize_t zsock_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 	}
 	end = sys_timepoint_calc(timeout);
 
-	/* Register the callback before sending in order to receive the response
-	 * from the peer. Once registered, a context with a connection handler
-	 * needs no update.
-	 */
-	if (!sock_is_eof(ctx) &&
-	    (ctx->recv_cb != zsock_received_cb || ctx->conn_handler == NULL)) {
-		status = net_context_recv(ctx, zsock_received_cb,
-					  K_NO_WAIT, ctx->user_data);
-		if (status < 0) {
-			errno = -status;
-			return -1;
-		}
+	status = sock_register_recv(ctx);
+	if (status < 0) {
+		errno = -status;
+		return -1;
 	}
 
 	while (1) {
@@ -841,6 +956,12 @@ ssize_t zsock_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *msg,
 	}
 	end = sys_timepoint_calc(timeout);
 
+	status = sock_register_recv(ctx);
+	if (status < 0) {
+		errno = -status;
+		return -1;
+	}
+
 	while (1) {
 		status = net_context_sendmsg(ctx, msg, flags, NULL, timeout, NULL);
 		if (status < 0) {
@@ -861,6 +982,23 @@ ssize_t zsock_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *msg,
 	}
 
 	return status;
+}
+
+/* A link-local source is scoped to the interface it arrived on */
+static uint8_t sock_get_pkt_src_scope_id(struct net_pkt *pkt, const struct net_in6_addr *src)
+{
+	int ifindex;
+
+	if (!net_ipv6_is_ll_addr(src)) {
+		return 0U;
+	}
+
+	ifindex = net_if_get_by_iface(net_pkt_iface(pkt));
+	if (ifindex <= 0 || ifindex > UINT8_MAX) {
+		return 0U;
+	}
+
+	return (uint8_t)ifindex;
 }
 
 static int sock_get_pkt_src_addr(struct net_context *ctx,
@@ -930,6 +1068,7 @@ static int sock_get_pkt_src_addr(struct net_context *ctx,
 		}
 
 		net_ipv6_addr_copy_raw((uint8_t *)&addr6->sin6_addr, ipv6_hdr->src);
+		addr6->sin6_scope_id = sock_get_pkt_src_scope_id(pkt, &addr6->sin6_addr);
 		port = &addr6->sin6_port;
 	} else {
 		ret = -ENOTSUP;
@@ -971,6 +1110,7 @@ static int sock_get_pkt_src_addr(struct net_context *ctx,
 
 		net_ipv6_addr_create_v4_mapped(&net_sin(addr)->sin_addr, &(mapped_addr.sin6_addr));
 		net_ipaddr_copy(&net_sin6(addr)->sin6_addr, &mapped_addr.sin6_addr);
+		net_sin6(addr)->sin6_scope_id = 0U;
 		family = NET_AF_INET6;
 	}
 
@@ -1654,6 +1794,13 @@ static size_t zsock_recv_stream_immediate(struct net_context *ctx, uint8_t **buf
 				}
 
 				net_pkt_unref(pkt);
+			} else {
+				/* The receive window was opened by the data
+				 * read, so give its buffers back as well.
+				 */
+				while (pkt->buffer != pkt->cursor.buf) {
+					(void)net_pkt_frag_del(pkt, NULL, pkt->buffer);
+				}
 			}
 		} else if ((!do_recv || peek) && _max_len > 0) {
 			/* requeue packets when observing, do not requeue if it is the last packet
@@ -1740,6 +1887,16 @@ static bool zsock_peeked_all(struct net_context *ctx, size_t peeked)
 	return zsock_recv_stream_immediate(ctx, NULL, NULL, 0, 0) <= peeked;
 }
 
+/* Index of the first non-empty iovec at or after idx */
+static size_t zsock_next_iovec(const struct net_msghdr *msg, size_t idx)
+{
+	while (idx < msg->msg_iovlen && msg->msg_iov[idx].iov_len == 0) {
+		idx++;
+	}
+
+	return idx;
+}
+
 static ssize_t zsock_recv_stream_timed(struct net_context *ctx, struct net_msghdr *msg,
 				       uint8_t *buf, size_t max_len,
 				       int flags, k_timeout_t timeout)
@@ -1755,13 +1912,19 @@ static ssize_t zsock_recv_stream_timed(struct net_context *ctx, struct net_msghd
 			return -EINVAL;
 		}
 
+		/* Skip zero-length iovecs, e.g. a consumed prefix left by the caller */
+		iovec = zsock_next_iovec(msg, 0);
+		if (iovec == msg->msg_iovlen) {
+			return 0;
+		}
+
 		buf = msg->msg_iov[iovec].iov_base;
 		available_len = msg->msg_iov[iovec].iov_len;
 	}
 
 	for (end = sys_timepoint_calc(timeout); max_len > 0; timeout = sys_timepoint_timeout(end)) {
 
-		/* Peeked data stays queued, so only a new packet can add to it */
+		/* Peeked data stays queued, so only newly received data can add to it */
 		if (peek && waitall && recv_len > 0 && zsock_peeked_all(ctx, recv_len)) {
 			struct net_pkt *last = k_fifo_peek_tail(&ctx->recv_q);
 
@@ -1838,8 +2001,7 @@ again:
 
 			if (available_len == 0) {
 				/* All data to this iovec was written */
-				iovec++;
-
+				iovec = zsock_next_iovec(msg, iovec + 1);
 				if (iovec == msg->msg_iovlen) {
 					break;
 				}

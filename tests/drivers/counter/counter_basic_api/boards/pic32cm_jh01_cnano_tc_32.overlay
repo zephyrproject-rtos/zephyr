@@ -1,0 +1,63 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * In 32-bit mode a TC instance (host) is paired with the next instance
+ * (client) and both are used as one counter, so the client cannot be
+ * used on its own.
+ *
+ * On PIC32CM JH only tc0 (with tc1) and tc2 (with tc3)
+ * these are the only 32-bit counters.
+ *
+ * tc1, tc3: clients of tc0 and tc2.
+ * tc4, tc5, tc6, tc7:  cannot run in 32-bit mode.
+ */
+
+/* tc@42003000 */
+&tc0 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <32>;
+	prescaler = <1>;
+	status = "okay";
+};
+
+/* tc@42003400 */
+&tc1 {
+	status = "disabled";
+};
+
+/* tc@42003800 */
+&tc2 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <32>;
+	prescaler = <1>;
+	status = "okay";
+};
+
+/* tc@42003c00 */
+&tc3 {
+	status = "disabled";
+};
+
+/* tc@42004000 */
+&tc4 {
+	status = "disabled";
+};
+
+/* tc@43000800 */
+&tc5 {
+	status = "disabled";
+};
+
+/* tc@43000c00 */
+&tc6 {
+	status = "disabled";
+};
+
+/* tc@43001000 */
+&tc7 {
+	status = "disabled";
+};

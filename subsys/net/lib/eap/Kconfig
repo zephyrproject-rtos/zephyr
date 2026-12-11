@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig EAP_PEER
+	bool "Extensible Authentication Protocol (EAP) peer"
+	help
+	  EAP peer after RFC 3748. The transport of the EAP packets is left
+	  to the user of the library.
+
+if EAP_PEER
+
+module = EAP_PEER
+module-dep = NET_LOG
+module-str = Log level for the EAP peer
+module-help = Enables EAP peer debug messages.
+source "subsys/net/Kconfig.template.log_config.net"
+
+config EAP_PEER_TLS
+	bool "EAP-TLS method"
+	select MBEDTLS
+	select PSA_CRYPTO
+	select MBEDTLS_SSL_PROTO_TLS1_2
+	select MBEDTLS_X509_CRT_PARSE_C
+	select MBEDTLS_PK_PARSE_C
+	select TLS_CREDENTIALS
+	imply MBEDTLS_CIPHERSUITE_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+	imply MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+	help
+	  EAP-TLS authentication method (RFC 5216) with TLS 1.2. The
+	  certificates and the private key are TLS credentials, referenced
+	  by the security tags of the peer configuration.
+
+if EAP_PEER_TLS
+
+config EAP_PEER_TLS_FRAGMENT_SIZE
+	int "Maximum size of an EAP-TLS response"
+	default 1398
+	range 64 16384
+	help
+	  Maximum length in octets of an EAP packet sent by the method. TLS
+	  messages that do not fit are sent in fragments.
+
+endif # EAP_PEER_TLS
+
+endif # EAP_PEER

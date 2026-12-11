@@ -16,6 +16,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_QUIC_LOG_LEVEL);
 #include <zephyr/net/socket.h>
 #include <zephyr/net/tls_credentials.h>
 #include <zephyr/net/quic.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/fdtable.h>
 
 #include "net_private.h"
@@ -1952,6 +1953,200 @@ ZTEST(net_socket_quic, test_110_crypto_frame_overlap_mismatch)
 			  orig_buffer,
 			  4,
 			  "Rejected overlap must leave buffered CRYPTO data unchanged");
+}
+
+static int check_empty_client_certificate(void *user_data, enum quic_secret_level level,
+					  const uint8_t *data, size_t len)
+{
+	static const uint8_t expected[] = {
+		TLS_HS_CERTIFICATE, 0x00, 0x00, 0x04, /* Handshake header */
+		0x00, 0x00, 0x00, 0x00,             /* Empty context and certificate list */
+	};
+	size_t *sent = user_data;
+
+	zassert_equal(level, QUIC_SECRET_LEVEL_HANDSHAKE);
+	zassert_equal(len, sizeof(expected));
+	zassert_mem_equal(data, expected, sizeof(expected));
+	(*sent)++;
+
+	return 0;
+}
+
+ZTEST(net_socket_quic, test_115_client_certificate_preserves_crypto_retransmission)
+{
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	static const uint8_t frame[] = {
+		QUIC_FRAME_TYPE_CRYPTO, 0x00, 0x04, 0x11, 0x22, 0x33, 0x44
+	};
+	const enum quic_secret_level level = QUIC_SECRET_LEVEL_HANDSHAKE;
+	struct quic_tls_context *tls = &ep->crypto.tls;
+	const size_t crypto_len = sizeof(frame) - 3;
+	size_t consumed = 0;
+	size_t sent = 0;
+	int ret;
+
+	init_test_crypto_endpoint(ep, level);
+	memcpy(ep->crypto.rx_buffer, &frame[3], crypto_len);
+	ep->crypto.rx_buf_len = crypto_len;
+	ep->crypto.stream[level].rx_offset = crypto_len;
+	ep->crypto.stream[level].tls_offset = crypto_len;
+
+	tls->ep = ep;
+	tls->server_requested_cert = true;
+	tls->send_cb = check_empty_client_certificate;
+	tls->user_data = &sent;
+	zassert_equal(psa_hash_setup(&tls->ks.transcript_hash, PSA_ALG_SHA_256),
+		      PSA_SUCCESS, "Failed to start transcript hash");
+
+	ret = send_client_certificate(tls);
+	psa_hash_abort(&tls->ks.transcript_hash);
+	zassert_ok(ret, "Failed to encode the client Certificate");
+	zassert_equal(sent, 1, "Expected one empty Certificate message");
+
+	ret = handle_crypto_frame(ep, level, frame, sizeof(frame), &consumed);
+	zassert_ok(ret, "A retransmission must match the original CRYPTO data");
+	zassert_equal(consumed, sizeof(frame), "Duplicate CRYPTO frame not fully consumed");
+	zassert_mem_equal(ep->crypto.rx_buffer, &frame[3], crypto_len,
+			  "Sending the client Certificate must preserve received CRYPTO data");
+	zassert_equal(ep->crypto.stream[level].tls_offset, crypto_len,
+		      "A duplicate CRYPTO frame must not be delivered to TLS again");
+}
+
+struct client_auth_check {
+	const mbedtls_x509_buf *cert;
+	size_t sent;
+};
+
+static int check_client_auth_message(void *user_data, enum quic_secret_level level,
+				     const uint8_t *data, size_t len)
+{
+	struct client_auth_check *check = user_data;
+	const mbedtls_x509_buf *cert = check->cert;
+
+	zassert_equal(level, QUIC_SECRET_LEVEL_HANDSHAKE);
+	zassert_true(len >= 4);
+	zassert_equal(sys_get_be24(&data[1]), len - 4, "Incorrect TLS handshake length");
+
+	if (check->sent == 0) {
+		zassert_equal(data[0], TLS_HS_CERTIFICATE);
+		zassert_equal(len, 13 + cert->len);
+		zassert_equal(data[4], 0, "Expected an empty request context");
+		zassert_equal(sys_get_be24(&data[5]), cert->len + 5);
+		zassert_equal(sys_get_be24(&data[8]), cert->len);
+		zassert_mem_equal(&data[11], cert->p, cert->len);
+		zassert_equal(sys_get_be16(&data[11 + cert->len]), 0,
+			      "Expected no certificate extensions");
+	} else {
+		zassert_equal(check->sent, 1, "Unexpected extra handshake message");
+		zassert_equal(data[0], TLS_HS_CERTIFICATE_VERIFY);
+		zassert_true(len > 10, "Missing ECDSA signature");
+		zassert_equal(sys_get_be16(&data[4]), 0x0403, "Expected ecdsa_secp256r1_sha256");
+		zassert_equal(sys_get_be16(&data[6]), len - 8, "Incorrect signature length");
+		zassert_equal(data[8], 0x30, "Expected a DER SEQUENCE");
+		zassert_equal(data[9], len - 10, "Incorrect DER SEQUENCE length");
+	}
+
+	check->sent++;
+	return 0;
+}
+
+ZTEST(net_socket_quic, test_116_client_certificate_and_verify_encoding)
+{
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	struct quic_tls_context *tls = &ep->crypto.tls;
+	struct client_auth_check check = {.cert = &tls->own_cert.raw};
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	int ret;
+
+	tls->ep = ep;
+	tls->server_requested_cert = true;
+	tls->send_cb = check_client_auth_message;
+	tls->user_data = &check;
+	tls->ks.hash_len = PSA_HASH_LENGTH(PSA_ALG_SHA_256);
+	tls->my_cert = client_certificate;
+	tls->my_cert_len = sizeof(client_certificate);
+	mbedtls_x509_crt_init(&tls->own_cert);
+	mbedtls_pk_init(&tls->priv_key);
+	zassert_ok(mbedtls_x509_crt_parse(&tls->own_cert, tls->my_cert, tls->my_cert_len));
+	zassert_ok(mbedtls_pk_parse_key(&tls->priv_key, client_private_key,
+				       sizeof(client_private_key), NULL, 0));
+
+	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+	psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+	psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+	psa_set_key_bits(&attr, 256);
+	zassert_equal(mbedtls_pk_import_into_psa(&tls->priv_key, &attr, &tls->signing_key_id),
+		      PSA_SUCCESS);
+	psa_reset_key_attributes(&attr);
+	zassert_equal(psa_hash_setup(&tls->ks.transcript_hash, PSA_ALG_SHA_256), PSA_SUCCESS);
+
+	ret = send_client_certificate(tls);
+	psa_hash_abort(&tls->ks.transcript_hash);
+	psa_destroy_key(tls->signing_key_id);
+	tls->signing_key_id = 0;
+	mbedtls_pk_free(&tls->priv_key);
+	mbedtls_x509_crt_free(&tls->own_cert);
+
+	zassert_ok(ret, "Failed to send client authentication messages (%d)", ret);
+	zassert_equal(check.sent, 2, "Expected Certificate and CertificateVerify messages");
+}
+
+struct client_hello_frame {
+	uint8_t data[512];
+	size_t len;
+};
+
+static int capture_client_hello(void *user_data, enum quic_secret_level level,
+				const uint8_t *data, size_t len)
+{
+	struct client_hello_frame *frame = user_data;
+
+	zassert_equal(level, QUIC_SECRET_LEVEL_INITIAL);
+	zassert_true(len > 0 && len <= sizeof(frame->data) - 4);
+	zassert_equal(data[0], TLS_HS_CLIENT_HELLO);
+
+	frame->data[0] = QUIC_FRAME_TYPE_CRYPTO;
+	frame->data[1] = 0; /* Offset */
+	sys_put_be16(0x4000U | len, &frame->data[2]); /* Two-byte QUIC varint */
+	memcpy(&frame->data[4], data, len);
+	frame->len = len + 4;
+
+	return 0;
+}
+
+ZTEST(net_socket_quic, test_117_server_accepts_client_hello_retransmission)
+{
+	struct quic_endpoint *client = reset_test_ep(&test_ep_a);
+	struct quic_endpoint *server = reset_test_ep(&test_ep_b);
+	struct client_hello_frame frame = {0};
+	size_t consumed = 0;
+	int ret;
+
+	client->crypto.tls.ep = client;
+	client->crypto.tls.send_cb = capture_client_hello;
+	client->crypto.tls.user_data = &frame;
+	ret = quic_tls_client_start(&client->crypto.tls);
+	quic_tls_free(&client->crypto.tls);
+	zassert_ok(ret, "Failed to generate ClientHello (%d)", ret);
+	zassert_true(frame.len > 0);
+
+	init_test_crypto_endpoint(server, QUIC_SECRET_LEVEL_INITIAL);
+	server->is_server = true;
+	server->crypto.tls.state = QUIC_TLS_STATE_WAIT_CLIENT_HELLO;
+	server->crypto.tls.ep = server;
+	ret = handle_crypto_frame(server, QUIC_SECRET_LEVEL_INITIAL,
+				  frame.data, frame.len, &consumed);
+	quic_tls_free(&server->crypto.tls);
+	zassert_ok(ret, "Failed to process ClientHello (%d)", ret);
+	zassert_equal(server->crypto.tls.state, QUIC_TLS_STATE_WAIT_FINISHED);
+	zassert_equal(consumed, frame.len);
+
+	consumed = 0;
+	ret = handle_crypto_frame(server, QUIC_SECRET_LEVEL_INITIAL,
+				  frame.data, frame.len, &consumed);
+	zassert_ok(ret, "Server rejected the retransmitted ClientHello (%d)", ret);
+	zassert_equal(consumed, frame.len);
+	zassert_mem_equal(server->crypto.rx_buffer, &frame.data[4], frame.len - 4);
 }
 
 ZTEST(net_socket_quic, test_120_crypto_frame_buffer_exceeded)
@@ -10274,10 +10469,15 @@ ZTEST(net_socket_quic, test_536_timeout_drops_the_list_reference_once)
 	atomic_inc(&ep->refcount);
 	sys_slist_append(&ctx->endpoints, &ep->node);
 
-	/* Nothing has been received for longer than the idle timeout */
+	/* Nothing has been received for longer than the idle timeout, which
+	 * no PTO floor extends. The sleep makes that hold also when the test
+	 * runs right after boot.
+	 */
 	ep->idle.idle_timeout_disabled = false;
 	ep->idle.negotiated_timeout_ms = 1U;
+	ep->idle.pto_floor_ms = 0;
 	ep->idle.last_rx_time = 1;
+	k_sleep(K_MSEC(2));
 
 	quic_test_check_idle_timeouts();
 	zexpect_true(ep->list_ref_dropped, "The timeout did not mark the list reference");
@@ -12693,6 +12893,107 @@ ZTEST(net_socket_quic, test_575_failed_connection_is_over_with_its_socket_open)
 	zassert_ok(ret, "Failed to close the client connection (%d)", ret);
 	ret = quic_connection_close(server_sock);
 	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
+}
+
+ZTEST(net_socket_quic, test_590_deferred_crypto_is_sent_as_it_was)
+{
+#if defined(CONFIG_QUIC_SERVER_ANTI_AMPLIFICATION_LIMIT)
+	static const uint8_t dcid[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08 };
+	static uint8_t plaintext[CONFIG_QUIC_TX_BUFFER_SIZE];
+	static uint8_t packet[CONFIG_QUIC_TX_BUFFER_SIZE];
+	static uint8_t msg[200];
+	/* The frame type, the offset and a length of two bytes */
+	const uint8_t frame_header[] = {
+		QUIC_FRAME_TYPE_CRYPTO, 0x00, 0x40, sizeof(msg),
+	};
+	struct quic_endpoint *client_ep = reset_test_ep(&test_ep_a);
+	struct quic_endpoint *server_ep = reset_test_ep(&test_ep_b);
+	struct quic_decrypted_packet decrypted;
+	struct net_sockaddr_in addr = {
+		.sin_family = NET_AF_INET,
+		.sin_addr = NET_INADDR_LOOPBACK_INIT,
+	};
+	struct net_sockaddr_in server_addr = addr;
+	net_socklen_t addrlen = sizeof(addr);
+	struct zsock_pollfd pfd = { .events = ZSOCK_POLLIN };
+	size_t pos;
+	ssize_t len;
+	int ret;
+
+	memset(msg, 0xa5, sizeof(msg));
+
+	pfd.fd = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(pfd.fd >= 0, "Cannot create a socket (%d)", -errno);
+	ret = zsock_bind(pfd.fd, (struct net_sockaddr *)&addr, sizeof(addr));
+	zassert_ok(ret, "Cannot bind (%d)", -errno);
+
+	/* An endpoint of a server that has received nothing to send against */
+	server_ep->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(server_ep->sock >= 0, "Cannot create a socket (%d)", -errno);
+	ret = zsock_bind(server_ep->sock, (struct net_sockaddr *)&server_addr,
+			 sizeof(server_addr));
+	zassert_ok(ret, "Cannot bind (%d)", -errno);
+
+	ret = zsock_getsockname(pfd.fd, (struct net_sockaddr *)&addr, &addrlen);
+	zassert_ok(ret, "Cannot get the bound address (%d)", -errno);
+
+	memcpy(&server_ep->remote_addr, &addr, sizeof(addr));
+	server_ep->is_server = true;
+	server_ep->parent = client_ep;
+	server_ep->peer_cid_len = sizeof(dcid);
+	server_ep->my_cid_len = sizeof(dcid);
+	server_ep->max_tx_payload_size = 1200;
+
+	zassert_true(quic_conn_init_setup(client_ep, dcid, sizeof(dcid)),
+		     "Failed to set up the client keys");
+	zassert_true(quic_conn_init_setup(server_ep, dcid, sizeof(dcid)),
+		     "Failed to set up the server keys");
+
+	ret = quic_tls_send_callback(server_ep, QUIC_SECRET_LEVEL_INITIAL, msg, sizeof(msg));
+	zexpect_ok(ret, "The message was not queued (%d)", ret);
+	zexpect_equal(server_ep->anti_amplification.bytes_sent, 0,
+		      "The message was sent past the budget");
+	zexpect_equal(zsock_poll(&pfd, 1, 100), 0, "A datagram was sent past the budget");
+
+	/* With something received, the message goes out */
+	quic_endpoint_note_unvalidated_rx(server_ep, 1200);
+	ret = quic_flush_deferred_crypto(server_ep);
+	zexpect_ok(ret, "The queued message was not sent (%d)", ret);
+	zexpect_true(server_ep->anti_amplification.bytes_sent > 0,
+		     "The sent message was not counted");
+
+	ret = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(ret, 1, "No datagram was received (%d)", ret);
+	len = zsock_recv(pfd.fd, packet, sizeof(packet), ZSOCK_MSG_DONTWAIT);
+	zassert_true(len > 0, "No datagram was received (%d)", -errno);
+
+	/* The first byte, the version, both connection IDs with their
+	 * lengths, the empty token and the Length field are ahead of the
+	 * packet number.
+	 */
+	pos = 1U + 4U + 2U * (1U + sizeof(dcid)) + 1U;
+	pos += 1U << (packet[pos] >> 6);
+
+	ret = quic_decrypt_packet(client_ep, packet, len, pos, QUIC_PACKET_TYPE_INITIAL,
+				  plaintext, sizeof(plaintext), &decrypted);
+	zassert_ok(ret, "Failed to decrypt the packet (%d)", ret);
+
+	zexpect_equal(decrypted.payload_len, sizeof(frame_header) + sizeof(msg),
+		      "Unexpected payload length %zu", decrypted.payload_len);
+	zexpect_mem_equal(decrypted.payload, frame_header, sizeof(frame_header),
+			  "The packet does not start with the CRYPTO frame");
+	zexpect_mem_equal(&decrypted.payload[sizeof(frame_header)], msg, sizeof(msg),
+			  "The message was changed");
+
+	k_work_cancel_delayable(&server_ep->recovery.pto_work);
+	quic_crypto_context_destroy(&client_ep->crypto.initial);
+	quic_crypto_context_destroy(&server_ep->crypto.initial);
+	(void)zsock_close(server_ep->sock);
+	server_ep->sock = -1;
+	(void)zsock_close(pfd.fd);
+#else
+	ztest_test_skip();
+#endif
 }
 
 ZTEST_SUITE(net_socket_quic, NULL, setup, before, after, NULL);

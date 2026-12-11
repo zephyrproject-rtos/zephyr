@@ -10,6 +10,9 @@ if BOARD_STM32H573I_DK
 configdefault ETH_DRIVER
 	default y
 
+configdefault SDMMC_STM32
+	default n
+
 configdefault SDMMC_STM32_CLOCK_CHECK
 	default n
 

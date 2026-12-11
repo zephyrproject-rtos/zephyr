@@ -66,10 +66,11 @@ static inline void test_data_init(uint8_t *data, uint8_t kind, uint8_t step)
 void test_conn_init(void);
 
 /* Runs one end of a connection that is being set up until it is disconnected:
- * data in both directions, a connection parameter update and a PHY update by
- * the central, a data length update by each end and data again. The end with
- * is_disconnect ends the connection, once the other end has told it over the
- * backchannel that it has received everything.
+ * data in both directions, encryption started by the central, and over the
+ * encrypted link data again, a connection parameter update and a PHY update
+ * by the central, a data length update by each end and data once more. The
+ * end with is_disconnect ends the connection, once the other end has told it
+ * over the backchannel that it has received everything.
  */
 void test_conn_run(bool is_central, bool is_disconnect);
 

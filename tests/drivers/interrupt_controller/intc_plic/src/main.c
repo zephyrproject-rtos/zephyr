@@ -34,7 +34,29 @@ ZTEST(intc_plic, test_hart_context_mapping)
 {
 	extern const uint32_t plic_hart_contexts_0[];
 
-	if (!IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
+	if (IS_ENABLED(CONFIG_RISCV_S_MODE) && IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
+		/*
+		 * Supervisor contexts of the `alt_mapping.overlay` definition. Hart 0 has no
+		 * supervisor context, so each hart keeps its own slot.
+		 */
+		zassert_equal(plic_hart_contexts_0[1], 2);
+		zassert_equal(plic_hart_contexts_0[2], 4);
+		zassert_equal(plic_hart_contexts_0[3], 6);
+		zassert_equal(plic_hart_contexts_0[4], 8);
+		zassert_equal(plic_hart_contexts_0[5], 10);
+		zassert_equal(plic_hart_contexts_0[6], 12);
+		zassert_equal(plic_hart_contexts_0[7], 14);
+	} else if (IS_ENABLED(CONFIG_RISCV_S_MODE)) {
+		/* Supervisor contexts of the default qemu_riscv64 devicetree */
+		zassert_equal(plic_hart_contexts_0[0], 1);
+		zassert_equal(plic_hart_contexts_0[1], 3);
+		zassert_equal(plic_hart_contexts_0[2], 5);
+		zassert_equal(plic_hart_contexts_0[3], 7);
+		zassert_equal(plic_hart_contexts_0[4], 9);
+		zassert_equal(plic_hart_contexts_0[5], 11);
+		zassert_equal(plic_hart_contexts_0[6], 13);
+		zassert_equal(plic_hart_contexts_0[7], 15);
+	} else if (!IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
 		/* Based on the default qemu_riscv64 devicetree */
 		zassert_equal(plic_hart_contexts_0[0], 0);
 		zassert_equal(plic_hart_contexts_0[1], 2);

@@ -89,6 +89,11 @@
 		status = "disabled";
 	};
 
+	ieee802154: ieee802154 {
+		compatible = "espressif,esp32-ieee802154";
+		status = "disabled";
+	};
+
 	ana_cmpr0: ana_cmpr0 {
 		compatible = "espressif,esp32-ana-cmpr";
 		unit = <0>;
@@ -509,6 +514,14 @@
 			unit = <2>;
 			channel-count = <8>;
 			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
+		touch: touch@20816000 {
+			compatible = "espressif,esp32-touch";
+			reg = <0x20816000 0x1000 0x20705000 0x1000>;
+			interrupts = <LP_TOUCH_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
 			status = "disabled";
 		};
 

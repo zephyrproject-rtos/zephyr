@@ -35,10 +35,12 @@ static struct wifi_eap_config hapd_eap_config[] = {
 static struct wifi_enterprise_creds_params hapd_enterprise_creds;
 #endif
 
+/* Requires an int ret in the caller's scope; overwrites it with -EIO on failure. */
 #define hostapd_cli_cmd_v(cmd, ...) ({					\
 	bool status;							\
 									\
 	if (zephyr_hostapd_cli_cmd_v(iface->ctrl_conn, cmd, ##__VA_ARGS__) < 0) {		\
+		ret = -EIO;						\
 		wpa_printf(MSG_ERROR,					\
 			   "Failed to execute wpa_cli command: %s",	\
 			   cmd);					\
@@ -122,15 +124,14 @@ static int hapd_get_eap_config(struct wifi_connect_req_params *params,
 }
 
 static struct hostapd_eap_user *hapd_process_eap_user_phase1(
-	struct wifi_connect_req_params *params, struct hostapd_eap_user **pnew_user)
+	struct wifi_connect_req_params *params, const struct wifi_eap_config *eap_cfg)
 {
-	struct hostapd_eap_user *user = NULL, *tail = NULL, *new_user = NULL;
-	struct wifi_eap_config eap_cfg;
+	struct hostapd_eap_user *user = NULL;
 
 	user = os_zalloc(sizeof(*user));
 	if (user == NULL) {
 		wpa_printf(MSG_ERROR, "EAP user allocation failed");
-		goto failed;
+		return NULL;
 	}
 
 	user->force_version = -1;
@@ -138,30 +139,10 @@ static struct hostapd_eap_user *hapd_process_eap_user_phase1(
 		user->force_version = params->eap_ver;
 	}
 
-	if (hapd_get_eap_config(params, &eap_cfg)) {
-		goto failed;
-	}
-
-	user->methods[0].method = eap_cfg.eap_type_phase1;
+	user->methods[0].method = eap_cfg->eap_type_phase1;
 	user->methods[0].vendor = 0;
 
-	if (tail == NULL) {
-		tail = new_user = user;
-	} else {
-		tail->next = user;
-		tail       = user;
-	}
-
-	*pnew_user = new_user;
-
-	return tail;
-
-failed:
-	if (user) {
-		hostapd_config_free_eap_user(user);
-	}
-
-	return NULL;
+	return user;
 }
 
 static int hapd_process_eap_user(struct wifi_connect_req_params *params,
@@ -173,23 +154,29 @@ static int hapd_process_eap_user(struct wifi_connect_req_params *params,
 	struct wifi_eap_config eap_cfg;
 	int ret = 0;
 
-	if (hapd_get_eap_config(params, &eap_cfg)) {
-		goto failed;
+	ret = hapd_get_eap_config(params, &eap_cfg);
+	if (ret != 0) {
+		return ret;
 	}
 
 	if (eap_cfg.phase2 != NULL) {
-		tail = hapd_process_eap_user_phase1(params, &user_list);
-	}
+		if (nusers == 0) {
+			wpa_printf(MSG_ERROR, "EAP users not found.");
+			return -EINVAL;
+		}
 
-	if (eap_cfg.phase2 != NULL && !nusers) {
-		wpa_printf(MSG_ERROR, "EAP users not found.");
-		goto failed;
+		tail = hapd_process_eap_user_phase1(params, &eap_cfg);
+		if (tail == NULL) {
+			return -ENOMEM;
+		}
+		user_list = tail;
 	}
 
 	for (i = 0; i < nusers; i++) {
 		user = os_zalloc(sizeof(*user));
 		if (user == NULL) {
 			wpa_printf(MSG_ERROR, "EAP user allocation failed");
+			ret = -ENOMEM;
 			goto failed;
 		}
 
@@ -206,6 +193,7 @@ static int hapd_process_eap_user(struct wifi_connect_req_params *params,
 			wpa_printf(MSG_ERROR,
 				   "Failed to allocate "
 				   "memory for EAP identity");
+			ret = -ENOMEM;
 			goto failed;
 		}
 		user->identity_len = os_strlen(identity);
@@ -220,6 +208,7 @@ static int hapd_process_eap_user(struct wifi_connect_req_params *params,
 				wpa_printf(MSG_ERROR,
 					   "Failed to allocate "
 					   "memory for EAP password");
+				ret = -ENOMEM;
 				goto failed;
 			}
 			user->password_len = os_strlen(password);
@@ -237,25 +226,17 @@ static int hapd_process_eap_user(struct wifi_connect_req_params *params,
 			tail->next = user;
 			tail       = user;
 		}
+	}
 
-		continue;
+	hostapd_config_free_eap_users(conf->eap_user);
+	conf->eap_user = user_list;
+	return 0;
 
 failed:
-		if (user) {
-			hostapd_config_free_eap_user(user);
-		}
-
-		ret = -1;
-		break;
+	if (user != NULL) {
+		hostapd_config_free_eap_user(user);
 	}
-
-	if (ret == 0) {
-		hostapd_config_free_eap_users(conf->eap_user);
-		conf->eap_user = user_list;
-	} else {
-		hostapd_config_free_eap_users(user_list);
-	}
-
+	hostapd_config_free_eap_users(user_list);
 	return ret;
 }
 
@@ -266,7 +247,8 @@ int hapd_process_enterprise_config(struct hostapd_iface *iface,
 		NULL, "DEFAULT:!EXP:!LOW", "CCMP", "CCMP", "AES-128-CMAC", NULL};
 	int ret = 0;
 
-	if (process_cipher_config(params, &cipher_config)) {
+	ret = process_cipher_config(params, &cipher_config);
+	if (ret != 0) {
 		goto out;
 	}
 
@@ -312,23 +294,31 @@ int hapd_process_enterprise_config(struct hostapd_iface *iface,
 		goto out;
 	}
 
-	if (hapd_process_cert_data(iface->bss[0]->conf, "ca_cert_blob",
-		hapd_enterprise_creds.ca_cert, hapd_enterprise_creds.ca_cert_len)) {
+	ret = hapd_process_cert_data(iface->bss[0]->conf, "ca_cert_blob",
+				     hapd_enterprise_creds.ca_cert,
+				     hapd_enterprise_creds.ca_cert_len);
+	if (ret != 0) {
 		goto out;
 	}
 
-	if (hapd_process_cert_data(iface->bss[0]->conf, "server_cert_blob",
-		hapd_enterprise_creds.server_cert, hapd_enterprise_creds.server_cert_len)) {
+	ret = hapd_process_cert_data(iface->bss[0]->conf, "server_cert_blob",
+				     hapd_enterprise_creds.server_cert,
+				     hapd_enterprise_creds.server_cert_len);
+	if (ret != 0) {
 		goto out;
 	}
 
-	if (hapd_process_cert_data(iface->bss[0]->conf, "private_key_blob",
-		hapd_enterprise_creds.server_key, hapd_enterprise_creds.server_key_len)) {
+	ret = hapd_process_cert_data(iface->bss[0]->conf, "private_key_blob",
+				     hapd_enterprise_creds.server_key,
+				     hapd_enterprise_creds.server_key_len);
+	if (ret != 0) {
 		goto out;
 	}
 
-	if (hapd_process_cert_data(iface->bss[0]->conf, "dh_blob",
-		hapd_enterprise_creds.dh_param, hapd_enterprise_creds.dh_param_len)) {
+	ret = hapd_process_cert_data(iface->bss[0]->conf, "dh_blob",
+				     hapd_enterprise_creds.dh_param,
+				     hapd_enterprise_creds.dh_param_len);
+	if (ret != 0) {
 		goto out;
 	}
 
@@ -336,13 +326,13 @@ int hapd_process_enterprise_config(struct hostapd_iface *iface,
 		goto out;
 	}
 
-	if (hapd_process_eap_user(params, iface->bss[0]->conf)) {
+	ret = hapd_process_eap_user(params, iface->bss[0]->conf);
+	if (ret != 0) {
 		goto out;
 	}
 
-	return ret;
 out:
-	return -1;
+	return ret;
 }
 
 static void hapd_clear_enterprise_creds(void)
@@ -378,8 +368,8 @@ int hostapd_add_enterprise_creds(const struct device *dev __unused, struct net_i
 	int ret = 0;
 
 	if (!creds) {
-		ret = -1;
 		wpa_printf(MSG_ERROR, "enterprise creds is NULL");
+		ret = -EINVAL;
 		goto out;
 	}
 
@@ -451,7 +441,6 @@ int hostapd_ap_reg_domain(const struct device *dev __unused, struct net_if *net_
 	}
 
 	if (!hostapd_cli_cmd_v("set country_code %s", reg_domain->country_code)) {
-		ret = -ENOTSUP;
 		goto out;
 	}
 
@@ -506,24 +495,28 @@ static int hapd_config_chan_center_seg0(struct hostapd_iface *iface,
 		}
 	}
 
-	if (!hostapd_cli_cmd_v("set vht_oper_chwidth %d", oper_chwidth)) {
-		goto out;
+	if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_11AC)) {
+		if (!hostapd_cli_cmd_v("set vht_oper_chwidth %d", oper_chwidth)) {
+			goto out;
+		}
+		if (!hostapd_cli_cmd_v("set vht_oper_centr_freq_seg0_idx %d",
+				     center_freq_seg0_idx)) {
+			goto out;
+		}
 	}
-	if (!hostapd_cli_cmd_v("set vht_oper_centr_freq_seg0_idx %d", center_freq_seg0_idx)) {
-		goto out;
-	}
-#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_11AX
-	if (!hostapd_cli_cmd_v("set he_oper_chwidth %d", oper_chwidth)) {
-		goto out;
-	}
-	if (!hostapd_cli_cmd_v("set he_oper_centr_freq_seg0_idx %d", center_freq_seg0_idx)) {
-		goto out;
-	}
-#endif
 
-	return ret;
+	if (IS_ENABLED(CONFIG_WIFI_NM_WPA_SUPPLICANT_11AX)) {
+		if (!hostapd_cli_cmd_v("set he_oper_chwidth %d", oper_chwidth)) {
+			goto out;
+		}
+		if (!hostapd_cli_cmd_v("set he_oper_centr_freq_seg0_idx %d",
+				     center_freq_seg0_idx)) {
+			goto out;
+		}
+	}
+
 out:
-	return -EINVAL;
+	return ret;
 }
 
 int hapd_config_network(struct hostapd_iface *iface,
@@ -546,6 +539,7 @@ int hapd_config_network(struct hostapd_iface *iface,
 			}
 		} else {
 			wpa_printf(MSG_ERROR, "Invalid band %d", params->band);
+			ret = -EINVAL;
 			goto out;
 		}
 	} else if (params->channel > 14) {
@@ -563,7 +557,7 @@ int hapd_config_network(struct hostapd_iface *iface,
 	}
 
 	ret = hapd_config_chan_center_seg0(iface, params);
-	if (ret) {
+	if (ret != 0) {
 		goto out;
 	}
 
@@ -680,13 +674,15 @@ int hapd_config_network(struct hostapd_iface *iface,
 			}
 #ifdef CONFIG_WIFI_NM_HOSTAPD_CRYPTO_ENTERPRISE
 		} else if (is_eap_valid_security(params->security)) {
-			if (hapd_process_enterprise_config(iface, params)) {
+			ret = hapd_process_enterprise_config(iface, params);
+			if (ret != 0) {
 				goto out;
 			}
 #endif
 		} else {
 			wpa_printf(MSG_ERROR, "Security type %d is not supported",
 				   params->security);
+			ret = -ENOTSUP;
 			goto out;
 		}
 
@@ -715,9 +711,8 @@ int hapd_config_network(struct hostapd_iface *iface,
 		goto out;
 	}
 
-	return ret;
 out:
-	return -1;
+	return ret;
 }
 
 static int set_ap_config_params(const struct device *dev, struct net_if *net_iface,
@@ -737,18 +732,26 @@ int hostapd_ap_config_params(const struct device *dev, struct net_if *net_iface,
 {
 	struct hostapd_iface *iface;
 	int ret = 0;
+	const uint32_t hostapd_params =
+				WIFI_AP_CONFIG_PARAM_MAX_NUM_STA |
+				WIFI_AP_CONFIG_PARAM_HT_CAPAB |
+				WIFI_AP_CONFIG_PARAM_VHT_CAPAB;
 
 	ret = set_ap_config_params(dev, net_iface, params);
-	if (ret && (ret != -ENOTSUP)) {
+	if (ret == -ENOTSUP && (params->type & ~hostapd_params) == 0) {
+		ret = 0;
+	}
+
+	if (ret != 0) {
 		wpa_printf(MSG_ERROR, "Failed to set ap config params");
-		return -EINVAL;
+		return ret;
 	}
 
 	k_mutex_lock(&hostapd_mutex, K_FOREVER);
 
 	iface = get_hostapd_handle(net_iface);
 	if (iface == NULL) {
-		ret = -ENOENT;
+		ret = -ENODEV;
 		goto out;
 	}
 
@@ -760,7 +763,6 @@ int hostapd_ap_config_params(const struct device *dev, struct net_if *net_iface,
 
 	if (params->type & WIFI_AP_CONFIG_PARAM_MAX_NUM_STA) {
 		if (!hostapd_cli_cmd_v("set max_num_sta %d", params->max_num_sta)) {
-			ret = -EINVAL;
 			wpa_printf(MSG_ERROR, "Failed to set maximum number of stations");
 			goto out;
 		}
@@ -769,7 +771,6 @@ int hostapd_ap_config_params(const struct device *dev, struct net_if *net_iface,
 
 	if (params->type & WIFI_AP_CONFIG_PARAM_HT_CAPAB) {
 		if (!hostapd_cli_cmd_v("set ht_capab %s", params->ht_capab)) {
-			ret = -EINVAL;
 			wpa_printf(MSG_ERROR, "Failed to set HT capabilities");
 			goto out;
 		}
@@ -778,7 +779,6 @@ int hostapd_ap_config_params(const struct device *dev, struct net_if *net_iface,
 
 	if (params->type & WIFI_AP_CONFIG_PARAM_VHT_CAPAB) {
 		if (!hostapd_cli_cmd_v("set vht_capab %s", params->vht_capab)) {
-			ret = -EINVAL;
 			wpa_printf(MSG_ERROR, "Failed to set VHT capabilities");
 			goto out;
 		}
@@ -808,28 +808,28 @@ int hostapd_ap_status(const struct device *dev __unused, struct net_if *net_ifac
 
 	iface = get_hostapd_handle(net_iface);
 	if (!iface) {
-		ret = -1;
+		ret = -ENODEV;
 		goto out;
 	}
 
 	conf = iface->conf;
 	if (!conf) {
-		ret = -1;
 		wpa_printf(MSG_ERROR, "Conf %d not found", net_if_get_by_iface(net_iface));
+		ret = -ENOENT;
 		goto out;
 	}
 
 	bss = conf->bss[0];
 	if (!bss) {
-		ret = -1;
 		wpa_printf(MSG_ERROR, "Bss_conf %d not found", net_if_get_by_iface(net_iface));
+		ret = -ENOENT;
 		goto out;
 	}
 
 	hapd = iface->bss[0];
 	if (!hapd) {
-		ret = -1;
 		wpa_printf(MSG_ERROR, "Bss %d not found", net_if_get_by_iface(net_iface));
+		ret = -ENOENT;
 		goto out;
 	}
 
@@ -890,7 +890,6 @@ int hostapd_11n_cfg(const struct device *dev __unused, struct net_if *net_iface,
 
 	if (!hostapd_cli_cmd_v("set ieee80211n %d", enable)) {
 		wpa_printf(MSG_ERROR, "Failed to set ieee80211n");
-		ret = -EINVAL;
 		goto out;
 	}
 
@@ -922,7 +921,6 @@ int hostapd_11ac_cfg(const struct device *dev __unused, struct net_if *net_iface
 
 	if (!hostapd_cli_cmd_v("set ieee80211ac %d", enable)) {
 		wpa_printf(MSG_ERROR, "Failed to set ieee80211ac");
-		ret = -EINVAL;
 		goto out;
 	}
 
@@ -955,7 +953,6 @@ int hostapd_11ax_cfg(const struct device *dev __unused, struct net_if *net_iface
 
 	if (!hostapd_cli_cmd_v("set ieee80211ax %d", enable)) {
 		wpa_printf(MSG_ERROR, "Failed to set ieee80211ax");
-		ret = -EINVAL;
 		goto out;
 	}
 
@@ -969,13 +966,13 @@ out:
 static int hapd_ap_wps_pbc(struct net_if *net_iface)
 {
 	struct hostapd_iface *iface;
-	int ret = -1;
+	int ret = 0;
 
 	k_mutex_lock(&hostapd_mutex, K_FOREVER);
 
 	iface = get_hostapd_handle(net_iface);
 	if (!iface) {
-		ret = -1;
+		ret = -ENODEV;
 		goto out;
 	}
 
@@ -989,8 +986,6 @@ static int hapd_ap_wps_pbc(struct net_if *net_iface)
 	if (!hostapd_cli_cmd_v("wps_pbc")) {
 		goto out;
 	}
-
-	ret = 0;
 
 out:
 	k_mutex_unlock(&hostapd_mutex);
@@ -1008,7 +1003,7 @@ static int hapd_ap_wps_pin(struct net_if *net_iface, struct wifi_wps_config_para
 
 	iface = get_hostapd_handle(net_iface);
 	if (!iface) {
-		ret = -1;
+		ret = -ENODEV;
 		goto out;
 	}
 
@@ -1021,6 +1016,7 @@ static int hapd_ap_wps_pin(struct net_if *net_iface, struct wifi_wps_config_para
 
 	if (params->oper == WIFI_WPS_PIN_GET) {
 		if (zephyr_hostapd_cli_cmd_resp(iface->ctrl_conn, get_pin_cmd, params->pin)) {
+			ret = -EIO;
 			goto out;
 		}
 	} else if (params->oper == WIFI_WPS_PIN_SET) {
@@ -1070,20 +1066,22 @@ int hostapd_ap_enable(const struct device *dev, struct net_if *net_iface,
 		wpa_printf(MSG_ERROR,
 			   "Interface %d is down, dropping connect",
 			   net_if_get_by_iface(net_iface));
-		return -1;
+		return -ENETDOWN;
 	}
 
 	ret = set_ap_bandwidth(dev, net_iface, params->bandwidth);
-	if (ret && (ret != -ENOTSUP)) {
+	if (ret == -ENOTSUP) {
+		ret = 0;
+	} else if (ret != 0) {
 		wpa_printf(MSG_ERROR, "Failed to set ap bandwidth");
-		return -EINVAL;
+		return ret;
 	}
 
 	k_mutex_lock(&hostapd_mutex, K_FOREVER);
 
 	iface = get_hostapd_handle(net_iface);
 	if (!iface) {
-		ret = -1;
+		ret = -ENODEV;
 		goto out;
 	}
 
@@ -1097,29 +1095,36 @@ int hostapd_ap_enable(const struct device *dev, struct net_if *net_iface,
 	}
 
 	ret = hapd_config_network(iface, params);
-	if (ret) {
+	if (ret != 0) {
 		wpa_printf(MSG_ERROR, "Failed to configure network for AP: %d", ret);
 		goto out;
 	}
 
 	hapd = iface->bss[0];
 	if (!iface->extended_capa || !iface->extended_capa_mask) {
-		if (hapd->driver->get_capa && hapd->driver->get_capa(hapd->drv_priv, &capa) == 0) {
-			iface->extended_capa         = capa.extended_capa;
-			iface->extended_capa_mask    = capa.extended_capa_mask;
-			iface->extended_capa_len     = capa.extended_capa_len;
-			iface->drv_max_acl_mac_addrs = capa.max_acl_mac_addrs;
-
-			/*
-			 * Override extended capa with per-interface type (AP), if
-			 * available from the driver.
-			 */
-			hostapd_get_ext_capa(iface);
-		} else {
-			ret = -1;
-			wpa_printf(MSG_ERROR, "Failed to get capability for AP: %d", ret);
+		if (hapd->driver->get_capa == NULL) {
+			wpa_printf(MSG_ERROR, "AP capability query is not supported");
+			ret = -ENOTSUP;
 			goto out;
 		}
+
+		ret = hapd->driver->get_capa(hapd->drv_priv, &capa);
+		if (ret != 0) {
+			wpa_printf(MSG_ERROR, "Failed to get capability for AP: %d", ret);
+			ret = -EIO;
+			goto out;
+		}
+
+		iface->extended_capa         = capa.extended_capa;
+		iface->extended_capa_mask    = capa.extended_capa_mask;
+		iface->extended_capa_len     = capa.extended_capa_len;
+		iface->drv_max_acl_mac_addrs = capa.max_acl_mac_addrs;
+
+		/*
+		 * Override extended capa with per-interface type (AP), if
+		 * available from the driver.
+		 */
+		hostapd_get_ext_capa(iface);
 	}
 
 	if (!hostapd_cli_cmd_v("enable")) {
@@ -1139,7 +1144,7 @@ int hostapd_ap_disable(const struct device *dev __unused, struct net_if *net_ifa
 
 	iface = get_hostapd_handle(net_iface);
 	if (!iface) {
-		ret = -ENOENT;
+		ret = -ENODEV;
 		goto out;
 	}
 
@@ -1171,7 +1176,7 @@ int hostapd_ap_sta_disconnect(const struct device *dev __unused, struct net_if *
 
 	iface = get_hostapd_handle(net_iface);
 	if (!iface) {
-		ret = -1;
+		ret = -ENODEV;
 		goto out;
 	}
 
@@ -1213,7 +1218,7 @@ int hostapd_dpp_dispatch(const struct device *dev __unused, struct net_if *net_i
 
 	iface = get_hostapd_handle(net_iface);
 	if (!iface) {
-		return -ENOENT;
+		return -ENODEV;
 	}
 
 	cmd = os_zalloc(SUPPLICANT_DPP_CMD_BUF_SIZE);
@@ -1223,7 +1228,7 @@ int hostapd_dpp_dispatch(const struct device *dev __unused, struct net_if *net_i
 
 	/* leave one byte always be 0 */
 	ret = dpp_params_to_cmd(params, cmd, SUPPLICANT_DPP_CMD_BUF_SIZE - 2);
-	if (ret) {
+	if (ret != 0) {
 		os_free(cmd);
 		return ret;
 	}
@@ -1231,7 +1236,7 @@ int hostapd_dpp_dispatch(const struct device *dev __unused, struct net_if *net_i
 	wpa_printf(MSG_DEBUG, "hostapd_cli %s", cmd);
 	if (zephyr_hostapd_cli_cmd_resp(iface->ctrl_conn, cmd, params->resp)) {
 		os_free(cmd);
-		return -ENOEXEC;
+		return -EIO;
 	}
 
 	os_free(cmd);

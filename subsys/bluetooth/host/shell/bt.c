@@ -277,6 +277,7 @@ static uint8_t bt_shell_ead_session_key[BT_EAD_KEY_SIZE] = {0xC0, 0xC1, 0xC2, 0x
 							    0xCC, 0xCD, 0xCE, 0xCF};
 static uint8_t bt_shell_ead_iv[BT_EAD_IV_SIZE] = {0xFB, 0x56, 0xE1, 0xDA, 0xDC, 0x7E, 0xAD, 0xF5};
 
+#if defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_EXT_ADV)
 /* this is the number of ad struct allowed */
 #define BT_SHELL_EAD_MAX_AD 10
 static size_t bt_shell_ead_ad_len;
@@ -291,6 +292,7 @@ static size_t bt_shell_ead_data_size;
 static uint8_t bt_shell_ead_data[BT_SHELL_EAD_DATA_MAX_SIZE] = {0};
 
 int ead_update_ad(void);
+#endif /* CONFIG_BT_BROADCASTER && CONFIG_BT_EXT_ADV */
 #endif
 
 static bool bt_shell_ead_decrypt_scan;
@@ -5636,6 +5638,7 @@ static int cmd_encrypted_ad_set_keys(const struct shell *sh, size_t argc, char *
 	return 0;
 }
 
+#if defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_EXT_ADV)
 int encrypted_ad_store_ad(const struct shell *sh, uint8_t type, const uint8_t *data,
 			  uint8_t data_len)
 {
@@ -5851,6 +5854,7 @@ static int cmd_encrypted_ad_commit_ad(const struct shell *sh, size_t argc, char 
 {
 	return ead_update_ad();
 }
+#endif /* CONFIG_BT_BROADCASTER && CONFIG_BT_EXT_ADV */
 
 static int cmd_encrypted_ad_decrypt_scan(const struct shell *sh, size_t argc, char *argv[])
 {
@@ -5940,10 +5944,12 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	bt_encrypted_ad_cmds,
 	SHELL_CMD_ARG(set-keys, NULL, "<session key> <init vector>", cmd_encrypted_ad_set_keys, 3,
 		      0),
+#if defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_EXT_ADV)
 	SHELL_CMD_ARG(add-ead, NULL, "<advertising data>", cmd_encrypted_ad_add_ead, 2, 0),
 	SHELL_CMD_ARG(add-ad, NULL, "<advertising data>", cmd_encrypted_ad_add_ad, 2, 0),
 	SHELL_CMD(clear-ad, NULL, HELP_NONE, cmd_encrypted_ad_clear_ad),
 	SHELL_CMD(commit-ad, NULL, HELP_NONE, cmd_encrypted_ad_commit_ad),
+#endif /* CONFIG_BT_BROADCASTER && CONFIG_BT_EXT_ADV */
 	SHELL_CMD_ARG(decrypt-scan, NULL, HELP_ONOFF, cmd_encrypted_ad_decrypt_scan, 2, 0),
 	SHELL_SUBCMD_SET_END);
 #endif

@@ -17,6 +17,32 @@
 				reg = <0x08000000 DT_SIZE_K(64)>;
 				ranges = <0 0x8000000 DT_SIZE_K(64)>;
 			};
+
+			flash@1ff80000 {
+				nvmem-layout {
+					/delete-node/ vrefint@f8;
+					/delete-node/ ts-cal1@fa;
+					/delete-node/ ts-cal2@fe;
+
+					vrefint_otp: vrefint@78 {
+						reg = <0x78 0x2>;
+						#nvmem-cell-cells = <0>;
+						read-only;
+					};
+
+					ts_cal1_otp: ts-cal1@7a {
+						reg = <0x7a 0x2>;
+						#nvmem-cell-cells = <0>;
+						read-only;
+					};
+
+					ts_cal2_otp: ts-cal2@7e {
+						reg = <0x7e 0x2>;
+						#nvmem-cell-cells = <0>;
+						read-only;
+					};
+				};
+			};
 		};
 	};
 

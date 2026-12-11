@@ -14,7 +14,7 @@ verbosity_level=2
 cd ${BSIM_OUT_PATH}/bin
 
 Execute "./${advertiser_exe}" \
-  -v=${verbosity_level} -s=${simulation_id} -d=0 -testid=advertiser
+  -v=${verbosity_level} -s=${simulation_id} -d=0 -RealEncryption=1 -testid=advertiser
 
 Execute "./${scanner_exe}" \
   -v=${verbosity_level} -s=${simulation_id} -d=1 -testid=scanner

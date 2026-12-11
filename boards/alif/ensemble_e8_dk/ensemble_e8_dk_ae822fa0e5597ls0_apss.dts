@@ -14,7 +14,12 @@
 / {
 	compatible = "alif,ensemble-e8-dk-ae822fa0e5597ls0-apss";
 
+	aliases {
+		mspi0 = &ospi1;
+	};
+
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,sram = &sram0;
 		zephyr,console = &uart2;
@@ -25,6 +30,14 @@
 &uart2 {
 	pinctrl-0 = <&uart2_default>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&ospi1 {
+	status = "okay";
+};
+
+&ospi_flash {
 	status = "okay";
 };
 

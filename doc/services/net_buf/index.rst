@@ -147,6 +147,11 @@ The pool type determines where the data of its buffers comes from:
    * - :c:macro:`NET_BUF_POOL_FIXED_DEFINE`
      - A static array with one chunk of ``data_size`` bytes per buffer.
      - Always the full chunk. Never waits.
+   * - :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE`
+     - Same as :c:macro:`NET_BUF_POOL_FIXED_DEFINE`, with each chunk
+       starting at a multiple of ``align`` and ``data_size`` rounded up to
+       a multiple of it.
+     - Same as :c:macro:`NET_BUF_POOL_FIXED_DEFINE`.
    * - :c:macro:`NET_BUF_POOL_VAR_DEFINE`
      - A heap of ``data_size`` bytes shared by the buffers of the pool.
      - The size requested for each buffer. Waits for heap memory until the
@@ -158,8 +163,9 @@ The pool type determines where the data of its buffers comes from:
        multiple of it. A request for less than ``align`` bytes fails,
        unless it is for no data at all.
    * - :c:macro:`NET_BUF_POOL_HEAP_DEFINE`
-     - The system heap, through :c:func:`k_malloc`. Needs
-       :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`.
+     - The system heap, through :c:func:`k_aligned_alloc`. Needs
+       :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`. The data of a new
+       buffer is aligned for any type (``max_align_t``).
      - The size requested for each buffer. Never waits: fails at once when
        the heap is exhausted.
 

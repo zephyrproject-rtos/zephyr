@@ -140,11 +140,12 @@ Libraries / Subsystems
 
 * LoRaWAN
 
-  * The native backend now supports the KR920, AS923, US915 and RU864
+  * The native backend now supports the KR920, AS923, US915, RU864 and AU915
     regions (:kconfig:option:`CONFIG_LORAWAN_REGION_KR920`,
     :kconfig:option:`CONFIG_LORAWAN_REGION_AS923`,
     :kconfig:option:`CONFIG_LORAWAN_REGION_US915`,
-    :kconfig:option:`CONFIG_LORAWAN_REGION_RU864`).
+    :kconfig:option:`CONFIG_LORAWAN_REGION_RU864`,
+    :kconfig:option:`CONFIG_LORAWAN_REGION_AU915`).
   * The LoRaWAN services restore the device class that was in use before a
     multicast class C session started, instead of always reverting to class A.
     The current class can be read with :c:func:`lorawan_get_class`.
@@ -154,6 +155,11 @@ Libraries / Subsystems
   * The UDP SMP transport can require a client certificate on its DTLS connections
     (:kconfig:option:`CONFIG_MCUMGR_TRANSPORT_UDP_DTLS_CLIENT_AUTH`), so that only clients
     signed by the CA the application provides can send SMP commands.
+
+* Management
+
+  * MCUmgr: an application can connect a bridge between two SMP transports with
+    :c:func:`transport_mgmt_connect_bridge`, as the transport management connect command does.
 
 * Mbed TLS
 
@@ -166,6 +172,12 @@ Libraries / Subsystems
   * TF-PSA-Crypto was updated to version 1.1.2. Release notes (including security fixes) can be
     found `here <https://github.com/Mbed-TLS/TF-PSA-Crypto/releases/tag/tf-psa-crypto-1.1.2>`_.
 
+* Network buffers
+
+  * :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE` defines a fixed pool whose buffer data is aligned
+    to a given alignment. The data of heap pool buffers is now aligned for any type
+    (``max_align_t``), which costs a few bytes of heap per buffer.
+
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
@@ -176,6 +188,9 @@ Libraries / Subsystems
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request
     only) with the O flag.
+  * Ethernet interfaces can authenticate to the network with IEEE 802.1X and EAP-TLS. The
+    interface stays dormant until the bridge port is authorized. See
+    :ref:`ethernet_8021x_interface` and :ref:`eap_peer_interface`.
   * HTTP server: accepted connections now have ``TCP_NODELAY`` set, so a response
     sent in several pieces (every TLS response, every websocket frame) is no
     longer held back by the client's delayed acknowledgements. Applications that
@@ -184,6 +199,9 @@ Libraries / Subsystems
   * HTTP server: HTTPS services no longer run the TLS handshake inside ``accept()``. A client that
     opens a connection and then stalls its handshake used to stop the whole server, HTTP services
     included, for up to :kconfig:option:`CONFIG_NET_SOCKETS_TLS_CONNECT_TIMEOUT` per connection.
+  * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
+    filters received messages by domain number. PTP instances using different domain numbers can
+    share a network.
   * The native network stack runs its protocol timers and deferred work on a dedicated work queue
     instead of the system work queue, so that a slow system work queue item no longer delays DHCP,
     Neighbor Discovery, address conflict detection or DNS timeouts, and the stack no longer holds
@@ -195,6 +213,9 @@ Libraries / Subsystems
   * :c:func:`net_url_parse` splits a URL into its components without copying, with helpers
     to copy a component or the HTTP request target into a buffer and to compare the scheme.
     See :ref:`net_url_interface`.
+  * :c:func:`net_sockaddr_copy` copies an IPv4 or IPv6 socket address into a
+    :c:struct:`net_sockaddr_storage`, reading only as many bytes of the source as its
+    family defines.
   * Threads can block until the network is ready with :c:func:`conn_mgr_wait_ready`,
     instead of tracking connection manager events, see :ref:`conn_mgr_monitoring_waiting`.
     With a ``last_seen`` value, it also paces retries after a failed connection attempt.
@@ -267,20 +288,24 @@ Libraries / Subsystems
       :c:enumerator:`ETHERNET_HW_STP_PORT_STATE` capability and takes the port state and FDB
       flushes from the protocol.
 
-  * The ``local_in`` packet filter rules can match UDP and TCP packets by source or destination
-    port with :c:macro:`NPF_UDP_SRC_PORT_MATCH`, :c:macro:`NPF_UDP_DST_PORT_MATCH`,
-    :c:macro:`NPF_TCP_SRC_PORT_MATCH` and :c:macro:`NPF_TCP_DST_PORT_MATCH`, and TCP segments by
-    the flags of their header with :c:macro:`NPF_TCP_FLAGS_MATCH`, see
-    :ref:`net_pkt_filter_interface`. A rule list can thus, for example, drop the TCP connection
-    requests to all but some ports.
+  * Packet filter
 
-  * The ``local_in`` packet filter rules are now applied to received ICMPv4 and ICMPv6 packets
-    as well, and can match them with :c:macro:`NPF_ICMPV4_MATCH`, :c:macro:`NPF_ICMPV6_MATCH`,
-    :c:macro:`NPF_ICMPV4_TYPE_MATCH` and :c:macro:`NPF_ICMPV6_TYPE_MATCH`, for example to drop
-    echo requests or router advertisements on an interface, see
-    :ref:`net_pkt_filter_interface` and the :ref:`migration guide <migration_4.6>`. The ICMP
-    message types are now defined in the public :zephyr_file:`include/zephyr/net/icmp.h`
-    header.
+    * The ``local_in`` rules can match UDP and TCP packets by source or destination port with
+      :c:macro:`NPF_UDP_SRC_PORT_MATCH`, :c:macro:`NPF_UDP_DST_PORT_MATCH`,
+      :c:macro:`NPF_TCP_SRC_PORT_MATCH` and :c:macro:`NPF_TCP_DST_PORT_MATCH`, and TCP segments
+      by the flags of their header with :c:macro:`NPF_TCP_FLAGS_MATCH`. A rule list can thus,
+      for example, drop the TCP connection requests to all but some ports.
+    * The ``local_in`` rules are now applied to received ICMPv4, ICMPv6 and IGMP packets as
+      well, see the :ref:`migration guide <migration_4.6>`. They can match them with
+      :c:macro:`NPF_ICMPV4_MATCH`, :c:macro:`NPF_ICMPV6_MATCH`,
+      :c:macro:`NPF_ICMPV4_TYPE_MATCH`, :c:macro:`NPF_ICMPV6_TYPE_MATCH` and
+      :c:macro:`NPF_IGMP_MATCH`, for example to drop echo requests or router advertisements on
+      an interface.
+
+    See :ref:`net_pkt_filter_interface`.
+
+  * The ICMP message types are now defined in the public
+    :zephyr_file:`include/zephyr/net/icmp.h` header.
 
   * TCP can scale its window (RFC 7323) when :kconfig:option:`CONFIG_NET_TCP_WINDOW_SCALE` is
     enabled, so a connection can use send and receive windows above 64 KB. The window size
@@ -313,6 +338,19 @@ Libraries / Subsystems
       :kconfig:option:`CONFIG_WIFI_MGMT_PMKSA_EXPORT`. New requests query and selectively flush
       the cache, and new events report added and removed entries. The hostap backend
       implements import, export, and selective flush. (:github:`115470`)
+    * A connect request with a timeout no longer reports
+      :c:enumerator:`WIFI_STATUS_CONN_AP_NOT_FOUND` for every connect scan that misses the AP.
+      If the AP is still not found when the timeout expires, the request ends with
+      :c:enumerator:`WIFI_STATUS_CONN_AP_NOT_FOUND` instead of
+      :c:enumerator:`WIFI_STATUS_CONN_TIMEOUT`. The supplicant's own reconnect attempts no
+      longer report AP not found after every scan. Connect requests without a timeout are not
+      affected. (:github:`127474`)
+
+    * Added an experimental native driver for the Infineon AIROC CYW43439 and CYW55500, enabled
+      with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device over SDIO or gSPI
+      itself instead of through the Wi-Fi Host Driver library, and is a station with open,
+      WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. The driver based on the library
+      stays the default.
 
 * PTP Clock
 
@@ -442,6 +480,12 @@ Other notable changes
     recovery. This applies to all RW6xx boards using the default clock
     initialization, including builds without system power management. See the
     :ref:`migration guide <migration_4.6>` for downstream voltage configuration.
+
+* Sensors
+
+  * :dtcompatible:`bosch,bme680` also supports the BME688 and BME690, detected at runtime from
+    the variant ID register, including the BME690 compensation and the high-range gas
+    measurement of both parts.
 
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write

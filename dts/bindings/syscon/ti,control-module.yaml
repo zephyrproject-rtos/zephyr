@@ -19,6 +19,13 @@ properties:
         ti,unlock-offsets = <0x1008   /* Partition 1  */
                              0x5008>; /* Partition 2 */
 
+  ti,unlock-keys:
+    type: array
+    default: [0x68ef3490, 0xd172bc5a]
+    description: |
+      The two 32-bit magic numbers written to the KICK0 and KICK1 registers
+      of every partition listed in ti,unlock-offsets.
+
   "#clksel-cells":
     type: int
     const: 2

@@ -76,7 +76,7 @@ static void happy_path(
 			"the wrong message was passed through the socketpair");
 
 		/*
-		 * Test with sendmsg(2) / recv(2) - Zephyr lacks recvmsg atm
+		 * Test with sendmsg(2) / recv(2)
 		 */
 
 		memset(&msghdr, 0, sizeof(msghdr));

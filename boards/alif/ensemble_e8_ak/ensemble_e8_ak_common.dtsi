@@ -133,3 +133,7 @@
 &lptimer3 {
 	status = "okay";
 };
+
+&crc0 {
+	status = "okay";
+};

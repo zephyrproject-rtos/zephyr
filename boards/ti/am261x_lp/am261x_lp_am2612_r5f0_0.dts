@@ -1,0 +1,29 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <ti/am26x/am261x_r5f0_0.dtsi>
+#include "am261x_lp-pinctrl.dtsi"
+
+/ {
+	compatible = "ti,am261x_lp";
+	model = "AM261x LaunchPad R5F Cluster 0 Core 0";
+
+	chosen {
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
+		zephyr,sram = &sram;
+		zephyr,romstart = &atcm;
+	};
+};
+
+&uart0 {
+	pinctrl-0 = <&uart0_tx_default &uart0_rx_default>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+};

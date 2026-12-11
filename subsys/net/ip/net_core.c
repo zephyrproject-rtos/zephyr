@@ -34,6 +34,7 @@ LOG_MODULE_REGISTER(net_core, CONFIG_NET_CORE_LOG_LEVEL);
 #include <zephyr/net/gptp.h>
 #include <zephyr/net/websocket.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/ethernet_8021x.h>
 #if defined(CONFIG_NET_DSA)
 #include <zephyr/net/dsa_core.h>
 #endif
@@ -75,8 +76,27 @@ LOG_MODULE_REGISTER(net_core, CONFIG_NET_CORE_LOG_LEVEL);
 K_DEDICATED_WORK_QUEUE_DEFINE(net, NET);
 
 #if defined(CONFIG_NET_NATIVE)
+/* The Ethernet L2 sets the family of the frames of the IPv4 and IPv6 EtherTypes. Any other
+ * frame it passes on, such as one an L3 handler leaves to the packet sockets or one of an
+ * unrecognized EtherType, does not carry IP, whatever its payload looks like.
+ */
+static bool l2_passed_non_ip(const struct net_l2 *l2, uint8_t family)
+{
+#if defined(CONFIG_NET_L2_ETHERNET)
+	return l2 == &NET_L2_GET_NAME(ETHERNET) && family != NET_AF_INET &&
+	       family != NET_AF_INET6;
+#else
+	ARG_UNUSED(l2);
+	ARG_UNUSED(family);
+
+	return false;
+#endif
+}
+
 static inline enum net_verdict process_data(struct net_pkt *pkt)
 {
+	const struct net_l2 *l2 = NULL;
+
 	net_packet_socket_input(pkt, ETH_P_ALL, NET_SOCK_RAW);
 
 	/* If there is no data, then drop the packet. */
@@ -89,6 +109,9 @@ static inline enum net_verdict process_data(struct net_pkt *pkt)
 
 	if (!net_pkt_is_l2_processed(pkt)) {
 		enum net_verdict verdict;
+
+		/* The L2 can move the packet to another interface, such as a VLAN one */
+		l2 = net_if_l2(net_pkt_iface(pkt));
 
 		verdict = net_if_recv_data(net_pkt_iface(pkt), pkt);
 		if (verdict != NET_CONTINUE) {
@@ -114,6 +137,12 @@ static inline enum net_verdict process_data(struct net_pkt *pkt)
 	}
 
 	uint8_t family = net_pkt_family(pkt);
+
+	if (l2_passed_non_ip(l2, family)) {
+		NET_DBG("Frame of EtherType 0x%04x is not IP, pkt %p dropped",
+			net_pkt_ll_proto_type(pkt), pkt);
+		return NET_DROP;
+	}
 
 	if (IS_ENABLED(CONFIG_NET_IP) && (family == NET_AF_INET || family == NET_AF_INET6 ||
 					  family == NET_AF_UNSPEC || family == NET_AF_PACKET)) {
@@ -346,7 +375,7 @@ static inline int check_ip(struct net_pkt *pkt)
 		if (net_ipv4_is_addr_loopback_raw(NET_IPV4_HDR(pkt)->dst) ||
 		    (net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt),
 						NET_IPV4_HDR(pkt)->dst) == false &&
-		     net_ipv4_is_my_addr_raw(NET_IPV4_HDR(pkt)->dst))) {
+		     net_if_ipv4_addr_lookup_raw(NET_IPV4_HDR(pkt)->dst, NULL) != NULL)) {
 			struct net_in_addr addr;
 
 			/* Swap the addresses so that in receiving side
@@ -708,7 +737,15 @@ int net_recv_data(struct net_if *iface, struct net_pkt *pkt)
 
 	net_pkt_set_iface(pkt, iface);
 
-	if (!net_pkt_filter_recv_ok(pkt)) {
+	if (!net_pkt_is_l2_processed(pkt) && net_eth_8021x_frame_blocked(iface, pkt)) {
+		/* The frame of a port that is not authorized does not enter the stack:
+		 * nothing gets it, not the packet capture nor the packet sockets either.
+		 * A packet that is looped back has no L2 header to tell from.
+		 */
+		NET_DBG("Port of iface %d not authorized, pkt %p dropped",
+			net_if_get_by_iface(iface), pkt);
+		net_pkt_unref(pkt);
+	} else if (!net_pkt_filter_recv_ok(pkt)) {
 		/* Silently drop the packet, but update the statistics in order
 		 * to be able to monitor filter activity.
 		 */

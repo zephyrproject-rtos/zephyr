@@ -341,7 +341,7 @@ int spi_bitbang_init(const struct device *dev)
 		    (GPIO_DT_SPEC_INST_GET_OR(inst, miso_gpios, {0})))
 
 #define SPI_BITBANG_INIT(inst)						\
-	static struct spi_bitbang_config spi_bitbang_config_##inst = {	\
+	static const struct spi_bitbang_config spi_bitbang_config_##inst = { \
 		.clk_gpio = GPIO_DT_SPEC_INST_GET(inst, clk_gpios),	\
 		.sdo_gpio = SPI_BITBANG_SDO_SPEC(inst),			\
 		.sdi_gpio = SPI_BITBANG_SDI_SPEC(inst),			\

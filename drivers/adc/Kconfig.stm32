@@ -56,6 +56,7 @@ if ADC_STM32 || ADC_STM32WB0
 config ADC_STM32_DMA
 	bool "STM32 MCU ADC DMA Support"
 	select DMA
+	select NOCACHE_MEMORY if DCACHE && ARCH_HAS_NOCACHE_MEMORY_SUPPORT
 	help
 	  Enable the ADC DMA mode for ADC instances
 	  that enable dma channels in their device tree node.

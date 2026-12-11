@@ -148,7 +148,6 @@ static ssize_t znet_mgmt_recvfrom(struct net_mgmt_socket *mgmt, void *buf,
 	uint8_t *copy_to = buf;
 	struct net_mgmt_msghdr hdr;
 	struct net_if *iface;
-	const uint8_t *info;
 	size_t info_len;
 	int ret;
 
@@ -168,19 +167,10 @@ static ssize_t znet_mgmt_recvfrom(struct net_mgmt_socket *mgmt, void *buf,
 	}
 
 again:
-	if (mgmt->iface == NULL) {
-		ret = net_mgmt_event_wait(mgmt->mask, &raised_event,
-					  &iface, (const void **)&info,
-					  &info_len, timeout);
-	} else {
-		ret = net_mgmt_event_wait_on_iface(mgmt->iface,
-						   mgmt->mask,
-						   &raised_event,
-						   (const void **)&info,
-						   &info_len,
-						   timeout);
-		iface = mgmt->iface;
-	}
+	/* The event info is copied after the header before this thread wakes up */
+	info_len = max_len > sizeof(hdr) ? max_len - sizeof(hdr) : 0;
+	ret = net_mgmt_event_wait_copy(mgmt->iface, mgmt->mask, &raised_event, &iface,
+				       &copy_to[MIN(max_len, sizeof(hdr))], &info_len, timeout);
 
 	if (ret == -ETIMEDOUT) {
 		errno = EAGAIN;
@@ -215,14 +205,12 @@ again:
 		*addrlen = sizeof(*nm_addr);
 	}
 
-	if (info) {
+	if (info_len > 0) {
 		ret = info_len + sizeof(hdr);
 		if (ret > max_len) {
 			errno = EMSGSIZE;
 			return -1;
 		}
-
-		memcpy(&copy_to[sizeof(hdr)], info, info_len);
 	} else {
 		ret = 0;
 	}

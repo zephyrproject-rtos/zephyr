@@ -17,6 +17,7 @@ supported:
   - display
   - i2c
   - gpio
+  - rtc
   - uart
   - spi
 vendor: st

@@ -577,14 +577,14 @@ static inline uint32_t uart_stm32_cfg2ll_databits(enum uart_config_data_bits db,
 {
 	switch (db) {
 /* Some MCU's don't support 7B or 9B datawidth */
-#ifdef STM32_USART_DATAWIDTH_7_BIT
 	case UART_CFG_DATA_BITS_7:
+#ifdef STM32_USART_DATAWIDTH_7_BIT
 		if (p == UART_CFG_PARITY_NONE) {
 			return STM32_USART_DATAWIDTH_7_BIT;
-		} else {
-			return STM32_USART_DATAWIDTH_8_BIT;
 		}
 #endif	/* STM32_USART_DATAWIDTH_7_BIT */
+		/* 7 data bits + parity fit in an 8-bit word on every STM32 */
+		return STM32_USART_DATAWIDTH_8_BIT;
 #ifdef STM32_USART_DATAWIDTH_9_BIT
 	case UART_CFG_DATA_BITS_9:
 		return STM32_USART_DATAWIDTH_9_BIT;
@@ -1796,8 +1796,6 @@ void uart_stm32_dma_tx_cb(const struct device *dma_dev, void *user_data,
 
 static void uart_stm32_dma_replace_buffer(const struct device *dev)
 {
-	const struct uart_stm32_config *config = dev->config;
-	USART_TypeDef *usart = config->usart;
 	struct uart_stm32_data *data = dev->data;
 
 	/* Replace the buffer and reload the DMA */
@@ -1820,7 +1818,9 @@ static void uart_stm32_dma_replace_buffer(const struct device *dev)
 
 	dma_start(data->dma_rx.dma_dev, data->dma_rx.dma_channel);
 
-	LL_USART_ClearFlag_IDLE(usart);
+	/* Keep IDLE pending: it may be the only event left to report bytes
+	 * already received in the new buffer.
+	 */
 
 	/* Request next buffer */
 	async_evt_rx_buf_request(data);

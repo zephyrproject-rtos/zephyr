@@ -110,10 +110,14 @@
 
 LOG_MODULE_REGISTER(uart_esp32, CONFIG_UART_LOG_LEVEL);
 
+/** Mask of RX-class error UART interrupts. */
+#define UART_ESP32_RX_ERR_INTR_MASK                                            \
+	(UART_INTR_PARITY_ERR | UART_INTR_FRAM_ERR | UART_INTR_BRK_DET |       \
+	 UART_INTR_RXFIFO_OVF)
+
 /** Mask of all error-class UART interrupts. */
 #define UART_ESP32_ERR_INTR_MASK                                               \
-	(UART_INTR_PARITY_ERR | UART_INTR_FRAM_ERR | UART_INTR_BRK_DET |     \
-	 UART_INTR_RXFIFO_OVF | UART_INTR_RS485_PARITY_ERR |                  \
+	(UART_ESP32_RX_ERR_INTR_MASK | UART_INTR_RS485_PARITY_ERR |            \
 	 UART_INTR_RS485_FRM_ERR | UART_INTR_RS485_CLASH)
 
 struct uart_esp32_config {
@@ -296,30 +300,26 @@ static void uart_esp32_poll_out(const struct device *dev, unsigned char c)
 static int uart_esp32_err_check(const struct device *dev)
 {
 	struct uart_esp32_data *data = dev->data;
-	uint32_t mask;
+	unsigned int key = irq_lock();
+	uint32_t raw_mask = uart_hal_get_intraw_mask(&data->hal) &
+			    UART_ESP32_ERR_INTR_MASK;
+	uint32_t mask = raw_mask;
 	int errors = 0;
 
 	/*
-	 * When the ISR is active, it saves error flags before clearing
-	 * hardware. Read the saved copy and also poll hardware for any
-	 * errors that arrived since the last ISR invocation. We always
-	 * need to poll the register since not all ISRs may be enabled.
-	 *
-	 * In pure polling mode (no ISR) read hardware directly.
+	 * The ISR clears enabled errors from hardware after saving them in
+	 * isr_error_flags, while disabled error interrupts remain latched only
+	 * in INT_RAW. Consume both under the lock and clear only the raw bits
+	 * sampled from hardware so a newly arriving error is not lost.
 	 */
 #if CONFIG_UART_INTERRUPT_DRIVEN || CONFIG_UART_ASYNC_API || CONFIG_PM
-	unsigned int key = irq_lock();
-
-	mask = data->isr_error_flags;
+	mask |= data->isr_error_flags;
 	data->isr_error_flags = 0;
-	mask |= uart_hal_get_intsts_mask(&data->hal) & UART_ESP32_ERR_INTR_MASK;
-	uart_hal_clr_intsts_mask(&data->hal, mask & UART_ESP32_ERR_INTR_MASK);
-
-	irq_unlock(key);
-#else
-	mask = uart_hal_get_intsts_mask(&data->hal);
-	uart_hal_clr_intsts_mask(&data->hal, mask & UART_ESP32_ERR_INTR_MASK);
 #endif
+	if (raw_mask != 0U) {
+		uart_hal_clr_intsts_mask(&data->hal, raw_mask);
+	}
+	irq_unlock(key);
 
 	if (mask & (UART_INTR_PARITY_ERR | UART_INTR_RS485_PARITY_ERR)) {
 		errors |= UART_ERROR_PARITY;
@@ -499,7 +499,6 @@ static int uart_esp32_configure(const struct device *dev, const struct uart_conf
 
 	uart_hal_set_rxfifo_full_thr(&data->hal, config->rx_fifo_thresh);
 	uart_hal_set_txfifo_empty_thr(&data->hal, config->tx_fifo_thresh);
-	uart_hal_rxfifo_rst(&data->hal);
 	uart_hal_txfifo_rst(&data->hal);
 
 	switch (cfg->parity) {
@@ -578,6 +577,21 @@ static int uart_esp32_configure(const struct device *dev, const struct uart_conf
 	if (inv_mask) {
 		uart_hal_inverse_signal(&data->hal, inv_mask);
 	}
+
+	/*
+	 * Reset the RX FIFO and clear latched/cached error flags atomically
+	 * after reconfiguring format/polarity so bytes arriving mid-configure
+	 * are not left in the FIFO without their error bits, and discarded
+	 * bytes are not reported on the first uart_err_check().
+	 */
+	unsigned int key = irq_lock();
+
+	uart_hal_rxfifo_rst(&data->hal);
+#if CONFIG_UART_INTERRUPT_DRIVEN || CONFIG_UART_ASYNC_API || CONFIG_PM
+	data->isr_error_flags = 0;
+#endif
+	uart_hal_clr_intsts_mask(&data->hal, UART_ESP32_ERR_INTR_MASK);
+	irq_unlock(key);
 
 	return 0;
 }
@@ -867,6 +881,15 @@ static void IRAM_ATTR uart_esp32_isr(void *arg)
 
 #if CONFIG_UART_ASYNC_API
 
+static inline void uart_esp32_async_save_rx_err(struct uart_esp32_data *data)
+{
+	uint32_t rx_err = uart_hal_get_intraw_mask(&data->hal) &
+			  UART_ESP32_RX_ERR_INTR_MASK;
+
+	data->isr_error_flags |= rx_err;
+	uart_hal_clr_intsts_mask(&data->hal, rx_err);
+}
+
 /*
  * Number of bytes received into the armed RX buffer, derived from the
  * successful-EOF descriptor. A buffer larger than one descriptor spans several
@@ -1038,6 +1061,7 @@ static void IRAM_ATTR uart_esp32_dma_rx_done(const struct device *dma_dev, void 
 	if (data->async.rx_buf != NULL) {
 		evt.type = UART_RX_BUF_REQUEST;
 	} else if (!data->async.rx_stopping) {
+		uart_esp32_async_save_rx_err(data);
 		data->async.rx_len = 0U;
 		uart_esp32_irq_rx_disable(uart_dev);
 		k_work_cancel_delayable(&data->async.rx_stop_work);
@@ -1208,6 +1232,7 @@ static void uart_esp32_async_rx_stop(struct k_work *work)
 		data->async.rx_next_buf = NULL;
 	}
 
+	uart_esp32_async_save_rx_err(data);
 	data->async.rx_stopping = false;
 	evt.type = UART_RX_DISABLED;
 	if (data->async.cb) {
@@ -1512,6 +1537,7 @@ static int uart_esp32_async_rx_enable(const struct device *dev, uint8_t *buf, si
 	data->async.rx_stopping = false;
 
 	uart_hal_rxfifo_rst(&data->hal);
+	uart_hal_clr_intsts_mask(&data->hal, UART_ESP32_RX_ERR_INTR_MASK);
 
 #ifdef CONFIG_PM
 	uart_esp32_pm_policy_state_lock_get(dev, RX_INT);

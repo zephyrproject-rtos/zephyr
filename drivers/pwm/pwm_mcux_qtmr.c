@@ -59,7 +59,7 @@ static int mcux_qtmr_pwm_set_cycles(const struct device *dev, uint32_t channel,
 	const struct pwm_mcux_qtmr_config *config = dev->config;
 	struct pwm_mcux_qtmr_data *data = dev->data;
 	uint32_t highCount, lowCount;
-	uint16_t reg;
+	qtmrRegType reg;
 
 	if (channel >= CHANNEL_COUNT) {
 		LOG_ERR("Invalid channel");
@@ -77,10 +77,9 @@ static int mcux_qtmr_pwm_set_cycles(const struct device *dev, uint32_t channel,
 		lowCount -= 1U;
 	}
 
-	if ((highCount > 0xFFFFU) || (lowCount > 0xFFFFU)) {
-		/* This should not be a 16-bit overflow value. If it is, change to a larger divider
-		 * for clock source.
-		 */
+	if ((highCount > TMR_COMP2_COMPARISON_2_MASK) ||
+	    (lowCount > TMR_COMP1_COMPARISON_1_MASK)) {
+		LOG_ERR("PWM phase count exceeds compare register range");
 		return -EINVAL;
 	}
 
@@ -92,23 +91,23 @@ static int mcux_qtmr_pwm_set_cycles(const struct device *dev, uint32_t channel,
 	QTMR_StopTimer(config->base, channel);
 
 	/* Setup the compare registers for PWM output */
-	config->base->CHANNEL[channel].COMP1 = (uint16_t)lowCount;
-	config->base->CHANNEL[channel].COMP2 = (uint16_t)highCount;
+	config->base->CHANNEL[channel].COMP1 = (qtmrRegType)lowCount;
+	config->base->CHANNEL[channel].COMP2 = (qtmrRegType)highCount;
 
 	/* Setup the pre-load registers for PWM output */
-	config->base->CHANNEL[channel].CMPLD1 = (uint16_t)lowCount;
-	config->base->CHANNEL[channel].CMPLD2 = (uint16_t)highCount;
+	config->base->CHANNEL[channel].CMPLD1 = (qtmrRegType)lowCount;
+	config->base->CHANNEL[channel].CMPLD2 = (qtmrRegType)highCount;
 
 	reg = config->base->CHANNEL[channel].CSCTRL;
 	/* Setup the compare load control for COMP1 and COMP2.
 	 * Load COMP1 when CSCTRL[TCF2] is asserted, load COMP2 when CSCTRL[TCF1] is asserted
 	 */
-	reg &= (uint16_t)(~(TMR_CSCTRL_CL1_MASK | TMR_CSCTRL_CL2_MASK));
+	reg &= (qtmrRegType)(~(TMR_CSCTRL_CL1_MASK | TMR_CSCTRL_CL2_MASK));
 	reg |= (TMR_CSCTRL_CL1(kQTMR_LoadOnComp2) | TMR_CSCTRL_CL2(kQTMR_LoadOnComp1));
 	config->base->CHANNEL[channel].CSCTRL = reg;
 
 	reg = config->base->CHANNEL[channel].CTRL;
-	reg &= ~(uint16_t)TMR_CTRL_OUTMODE_MASK;
+	reg &= (qtmrRegType)~TMR_CTRL_OUTMODE_MASK;
 	if (pulse_cycles == 0U) {
 		/* 0% duty cycle, clear OFLAG output on compare */
 		reg |= (TMR_CTRL_LENGTH_MASK | TMR_CTRL_OUTMODE(kQTMR_ClearOnCompare));
@@ -252,19 +251,15 @@ static int mcux_qtmr_disable_capture(const struct device *dev, uint32_t channel)
 static int mcux_qtmr_calc_ticks(uint32_t overflows, uint32_t capture,
 			       uint32_t *result)
 {
-	uint32_t pulse;
+	uint64_t pulse;
 
-	/* Calculate cycles from overflow counter */
-	if (u32_mul_overflow(overflows, 0xFFFFU, &pulse)) {
+	pulse = (uint64_t)overflows * ((uint64_t)TMR_CNTR_COUNTER_MASK + 1U) + capture;
+
+	if (pulse > UINT32_MAX) {
 		return -ERANGE;
 	}
 
-	/* Add pulse width */
-	if (u32_add_overflow(pulse, capture, &pulse)) {
-		return -ERANGE;
-	}
-
-	*result = pulse;
+	*result = (uint32_t)pulse;
 
 	return 0;
 }

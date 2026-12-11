@@ -131,6 +131,9 @@
 	reg = <0x23000000 0x80000>;
 	ranges = <0x0 0x23000000 0x80000>;
 
+	pinctrl-0 = <&sf2_3_default>;
+	pinctrl-names = "default";
+
 	kh25v40: flash@0 {
 		compatible = "bflb,sf-flash", "soc-nv-flash";
 		reg = <0 0x80000>;

@@ -84,6 +84,8 @@ int thejas32_intc_irq_is_enabled(uint32_t irq)
 
 static void thejas32_intc_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct thejas32_intc_config *config = dev->config;
 	uint32_t status = sys_read32(config->base + THEJAS32_INTC_INTR_STATUS);
 
@@ -103,6 +105,8 @@ static void thejas32_intc_irq_handler(const struct device *dev)
 
 static int thejas32_intc_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct thejas32_intc_config *config = dev->config;
 
 	/* Mask all sources until drivers enable their own. */

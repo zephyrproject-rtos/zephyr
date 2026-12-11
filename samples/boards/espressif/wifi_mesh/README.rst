@@ -54,7 +54,7 @@ Requirements
 ************
 
 * At least two supported ESP32 boards (esp32, esp32s2, esp32s3, esp32c3,
-  esp32c5, esp32c6). ESP32-C2 and ESP32-H2 do not provide a mesh library.
+  esp32c5, esp32c6, esp32s31). ESP32-C2 and ESP32-H2 do not provide a mesh library.
 * A 2.4 GHz router. In the self-organized mode used by this sample the root
   is elected by router reachability, so a router is required for the mesh to
   form even though this sample does not use the external network.

@@ -1494,10 +1494,12 @@ static bool select_iface_from_peer(struct net_context *context)
 /* With the addresses checked, check_ip() turns packets to the host itself
  * around before they reach L2, so they need no next hop.
  */
-static bool ipv4_dst_is_turned_around(const struct net_in_addr *dst)
+static bool ipv4_dst_is_turned_around(struct net_if *iface, const struct net_in_addr *dst)
 {
 	return IS_ENABLED(CONFIG_NET_IP_ADDR_CHECK) &&
-	       (net_ipv4_is_addr_loopback(dst) || net_ipv4_is_my_addr(dst));
+	       (net_ipv4_is_addr_loopback(dst) ||
+		(!net_ipv4_is_addr_bcast(iface, dst) &&
+		 net_if_ipv4_addr_lookup(dst, NULL) != NULL));
 }
 
 /* Check whether the socket may not send to the address because it is a
@@ -1727,7 +1729,7 @@ int net_context_connect(struct net_context *context,
 		}
 		if (addr4->sin_addr.s_addr != NET_INADDR_ANY && iface != NULL &&
 		    !net_if_is_ip_offloaded(iface) &&
-		    !ipv4_dst_is_turned_around(&addr4->sin_addr)) {
+		    !ipv4_dst_is_turned_around(iface, &addr4->sin_addr)) {
 			const struct net_in_addr *src;
 
 			if (laddr != NULL &&
@@ -2919,6 +2921,11 @@ static int context_setup_udp_packet(struct net_context *context,
 	unsigned int ifindex = 0U;
 	bool have_src = get_msg_src_addr_hint(msg, family, &src6, &src4, &ifindex);
 
+	ret = bind_default(context);
+	if (ret < 0) {
+		return ret;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *addr6 = (struct net_sockaddr_in6 *)dst_addr;
 
@@ -2957,11 +2964,6 @@ static int context_setup_udp_packet(struct net_context *context,
 	}
 
 	if (ret < 0) {
-		return ret;
-	}
-
-	ret = bind_default(context);
-	if (ret) {
 		return ret;
 	}
 

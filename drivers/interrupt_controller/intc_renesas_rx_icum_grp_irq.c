@@ -30,6 +30,8 @@ struct rx_grp_int_data {
 /* Handlers for group interrupts */
 static void handler_group(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rx_grp_int_cfg *cfg = dev->config;
 	uint32_t prev = g_current_isr_number;
 

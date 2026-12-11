@@ -78,7 +78,7 @@ LOG_MODULE_REGISTER(spi_cadence, CONFIG_SPI_LOG_LEVEL);
 
 #define SPI_FREQ_LIST_MAX ((SPI_MBRD_MAX + 1) * 2 + 1)
 
-#define SPI_CFG(dev)         ((struct spi_cdns_cfg *)(dev->config))
+#define SPI_CFG(dev)         ((const struct spi_cdns_cfg *)((dev)->config))
 #define SPI_REG(dev, offset) ((mem_addr_t)(DEVICE_MMIO_GET(dev) + (offset)))
 /*******************************************************************************
  * Types Definition
@@ -819,7 +819,7 @@ static DEVICE_API(spi, spi_cdns_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_cdns_data_##n, ctx),                                     \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)                               \
 	};                                                                                         \
-	static struct spi_cdns_cfg spi_cdns_cfg_##n = {                                            \
+	static const struct spi_cdns_cfg spi_cdns_cfg_##n = {                                      \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 		.irq_config = spi_cdns_irq_config_##n,                                             \
 		.clock_frequency = DT_INST_PROP(n, clock_frequency),                               \

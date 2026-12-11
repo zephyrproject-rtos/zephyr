@@ -1356,6 +1356,8 @@ static int mcxw_cca(const struct device *dev)
 	msg.msgData.ccaReq.ccaType = gPhyCCAMode1_c;
 	msg.msgData.ccaReq.contCcaMode = gPhyContCcaDisabled;
 
+	mcxw_radio->state = RADIO_STATE_CCA;
+
 	phy_status = MAC_PLME_SapHandler(&msg, ot_phy_ctx);
 
 	__ASSERT_NO_MSG(phy_status == gPhySuccess_c);
@@ -1364,7 +1366,15 @@ static int mcxw_cca(const struct device *dev)
 
 	radio_op_end();
 
-	return (mcxw_radio->tx_status > 0) ? -EBUSY : 0;
+	if (mcxw_radio->tx_status == EIO) {
+		/* abort or timeout */
+		return -EIO;
+	} else if (mcxw_radio->tx_status > 0) {
+		/* channel busy */
+		return -EBUSY;
+	}
+
+	return 0;
 }
 
 static int mcxw_set_channel(const struct device *dev, uint16_t channel)
@@ -1640,7 +1650,11 @@ phyStatus_t plme_mac_sap_handler(void *msg, instanceId_t instance)
 		rf_restart_rx_if_enabled();
 		break;
 	case gPlmeTimeoutInd_c:
-		if (RADIO_STATE_TRANSMIT == mcxw_ctx.state) {
+		if (RADIO_STATE_CCA == mcxw_ctx.state) {
+			mcxw_ctx.tx_status = EIO;
+			set_rx_state();
+			k_sem_give(&mcxw_ctx.cca_wait);
+		} else if (RADIO_STATE_TRANSMIT == mcxw_ctx.state) {
 			/* Ack timeout */
 #if OPENTHREAD_CONFIG_THREAD_VERSION >= OT_THREAD_VERSION_1_2
 			if (is_keyid_mode_1(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length) &&
@@ -1667,21 +1681,28 @@ phyStatus_t plme_mac_sap_handler(void *msg, instanceId_t instance)
 		}
 		break;
 	case gPlmeAbortInd_c:
-		/* TX Packet was loaded into TX Packet RAM but the TX/TR seq did not ended ok */
+		if (RADIO_STATE_CCA == mcxw_ctx.state) {
+			mcxw_ctx.tx_status = EIO;
+			set_rx_state();
+			k_sem_give(&mcxw_ctx.cca_wait);
+		} else {
+			/* the TX/TR seq did not end ok */
 #if OPENTHREAD_CONFIG_THREAD_VERSION >= OT_THREAD_VERSION_1_2
-		if (RADIO_STATE_TRANSMIT == mcxw_ctx.state &&
-		    is_keyid_mode_1(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length) &&
-		    !mcxw_ctx.tx_frame.sec_processed && !mcxw_ctx.tx_frame.hdr_updated) {
-			set_frame_counter(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length,
-					  plme_msg->fc);
-			mcxw_ctx.tx_frame.hdr_updated = true;
-		}
+			if (RADIO_STATE_TRANSMIT == mcxw_ctx.state &&
+				is_keyid_mode_1(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length) &&
+				!mcxw_ctx.tx_frame.sec_processed &&
+				!mcxw_ctx.tx_frame.hdr_updated) {
+				set_frame_counter(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length,
+						  plme_msg->fc);
+				mcxw_ctx.tx_frame.hdr_updated = true;
+			}
 #endif
 
-		set_rx_state();
-		mcxw_ctx.tx_status = EIO;
+			set_rx_state();
+			mcxw_ctx.tx_status = EIO;
 
-		k_sem_give(&mcxw_ctx.tx_wait);
+			k_sem_give(&mcxw_ctx.tx_wait);
+		}
 		break;
 	default:
 		/* PWR_AllowDeviceToSleep(); */

@@ -492,6 +492,188 @@ ZTEST(zperf_api, test_udp_fin_does_not_reconcile_recovered_duplicate)
 	verify_udp_packet_sequence(packet_ids, ARRAY_SIZE(packet_ids), 1, 2, 5);
 }
 
+ZTEST(zperf_api, test_udp_stop_while_fin_is_handled)
+{
+	/* The iperf2 end of test handshake; iperf3 has none */
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_ZPERF_IPERF3);
+
+	const int32_t packet_ids[] = {1, -2};
+	struct zperf_download_params download_param = {
+		.port = TEST_PORT,
+	};
+	struct net_sockaddr_in peer = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(TEST_PORT),
+	};
+	struct timeval timeout = {
+		.tv_sec = 2,
+	};
+	struct test_udp_stat stat = {0};
+	struct zperf_udp_datagram packet = {0};
+	int sock;
+	int ret;
+
+	ret = zperf_udp_download(&download_param, server_session_cb, NULL);
+	zassert_ok(ret, "Failed to start UDP server (%d)", ret);
+	zassert_equal(net_addr_pton(NET_AF_INET, LOOPBACK_IPV4_ADDR, &peer.sin_addr), 0,
+		      "Failed to parse loopback address");
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "Failed to create UDP socket (%d)", errno);
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &timeout,
+			       sizeof(timeout));
+	zassert_ok(ret, "Failed to set UDP receive timeout (%d)", errno);
+
+	ARRAY_FOR_EACH(packet_ids, i) {
+		packet.id = net_htonl((uint32_t)packet_ids[i]);
+		ret = zsock_sendto(sock, &packet, sizeof(packet), 0, (struct net_sockaddr *)&peer,
+				   sizeof(peer));
+		zassert_equal(ret, sizeof(packet), "Failed to send packet ID %d (%d)",
+			      packet_ids[i], errno);
+	}
+
+	/* The server thread has the lowest priority, so the statistics it
+	 * sends for the FIN wake this thread before the server has finished
+	 * handling the FIN. Stopping the server here must not tear down the
+	 * session under the handler.
+	 */
+	ret = zsock_recv(sock, &stat, sizeof(stat), 0);
+	zassert_equal(ret, sizeof(stat), "Failed to receive UDP statistics (%d)", errno);
+
+	ret = zperf_udp_download_stop();
+	zexpect_ok(ret, "Failed to stop UDP server (%d)", ret);
+	zsock_close(sock);
+
+	/* Let the server thread run, so that a handler the stop did not
+	 * wait for continues on the reset session now.
+	 */
+	k_msleep(10);
+
+	/* The handler finished the session before the stop took effect */
+	ret = k_sem_take(&session_finished, K_NO_WAIT);
+	zassert_ok(ret, "UDP server session did not finish before the stop");
+	zexpect_equal(server_last_status, ZPERF_SESSION_FINISHED,
+		      "UDP server session did not finish cleanly (status %d)", server_last_status);
+	zexpect_equal(server_results.nb_packets_rcvd, ARRAY_SIZE(packet_ids),
+		      "Expected %zu received packets, got %u", ARRAY_SIZE(packet_ids),
+		      server_results.nb_packets_rcvd);
+	zexpect_equal(server_results.packet_size, sizeof(packet),
+		      "Expected a packet size of %zu, got %u", sizeof(packet),
+		      server_results.packet_size);
+}
+
+#define STOP_PEER_WARMUP  50
+#define STOP_PEER_ROUNDS  500
+#define STOP_PEER_STACK   2048
+/* Above the stopping thread, so that a reply is answered before the server
+ * handler can look for the next datagram.
+ */
+#define STOP_PEER_PRIO    K_PRIO_PREEMPT(1)
+#define STOP_THREAD_PRIO  K_PRIO_PREEMPT(2)
+
+static K_THREAD_STACK_DEFINE(stop_peer_stack, STOP_PEER_STACK);
+static struct k_thread stop_peer_thread;
+static K_SEM_DEFINE(stop_peer_warm, 0, 1);
+static atomic_t stop_peer_rounds;
+
+/* Answers each statistics reply with a new FIN. The server always has a
+ * datagram waiting, until the stop or the round limit ends it.
+ */
+static void stop_peer_run(void *p1, void *p2, void *p3)
+{
+	int sock = POINTER_TO_INT(p1);
+	struct zperf_udp_datagram packet = {
+		.id = net_htonl((uint32_t)-2),
+	};
+	struct test_udp_stat stat;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	while (atomic_get(&stop_peer_rounds) < STOP_PEER_ROUNDS) {
+		if (zsock_recv(sock, &stat, sizeof(stat), 0) != sizeof(stat)) {
+			break;
+		}
+
+		if (atomic_inc(&stop_peer_rounds) == STOP_PEER_WARMUP) {
+			k_sem_give(&stop_peer_warm);
+		}
+
+		if (zsock_send(sock, &packet, sizeof(packet), 0) < 0) {
+			break;
+		}
+	}
+}
+
+ZTEST(zperf_api, test_udp_stop_while_client_keeps_sending)
+{
+	/* The iperf2 end of test handshake; iperf3 has none */
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_ZPERF_IPERF3);
+
+	const int32_t packet_ids[] = {1, -2};
+	struct zperf_download_params download_param = {
+		.port = TEST_PORT,
+	};
+	struct net_sockaddr_in peer = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(TEST_PORT),
+	};
+	struct timeval timeout = {
+		.tv_usec = 100 * USEC_PER_MSEC,
+	};
+	struct zperf_udp_datagram packet = {0};
+	int old_prio = k_thread_priority_get(k_current_get());
+	int sock;
+	int ret;
+
+	atomic_clear(&stop_peer_rounds);
+	k_sem_reset(&stop_peer_warm);
+
+	ret = zperf_udp_download(&download_param, server_session_cb, NULL);
+	zassert_ok(ret, "Failed to start UDP server (%d)", ret);
+	zassert_equal(net_addr_pton(NET_AF_INET, LOOPBACK_IPV4_ADDR, &peer.sin_addr), 0,
+		      "Failed to parse loopback address");
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "Failed to create UDP socket (%d)", errno);
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &timeout,
+			       sizeof(timeout));
+	zassert_ok(ret, "Failed to set UDP receive timeout (%d)", errno);
+	ret = zsock_connect(sock, (struct net_sockaddr *)&peer, sizeof(peer));
+	zassert_ok(ret, "Failed to connect UDP socket (%d)", errno);
+
+	k_thread_create(&stop_peer_thread, stop_peer_stack,
+			K_THREAD_STACK_SIZEOF(stop_peer_stack), stop_peer_run,
+			INT_TO_POINTER(sock), NULL, NULL, STOP_PEER_PRIO, 0, K_NO_WAIT);
+
+	/* Preemptible, so that the server handler does not become cooperative
+	 * by priority inheritance while the stop waits for it.
+	 */
+	k_thread_priority_set(k_current_get(), STOP_THREAD_PRIO);
+
+	ARRAY_FOR_EACH(packet_ids, i) {
+		packet.id = net_htonl((uint32_t)packet_ids[i]);
+		ret = zsock_send(sock, &packet, sizeof(packet), 0);
+		zexpect_equal(ret, sizeof(packet), "Failed to send packet ID %d (%d)",
+			      packet_ids[i], errno);
+	}
+
+	ret = k_sem_take(&stop_peer_warm, K_SECONDS(1));
+	zexpect_ok(ret, "The client did not get its replies");
+
+	ret = zperf_udp_download_stop();
+	zexpect_ok(ret, "Failed to stop UDP server (%d)", ret);
+
+	ret = atomic_get(&stop_peer_rounds);
+	zexpect_true(ret < STOP_PEER_ROUNDS,
+		     "The stop waited for the client to end (%d rounds)", ret);
+
+	k_thread_priority_set(k_current_get(), old_prio);
+	ret = k_thread_join(&stop_peer_thread, K_SECONDS(3));
+	zexpect_ok(ret, "The client thread did not end");
+	zsock_close(sock);
+}
+
 /* The server's byte count against what the client sent over TCP. An iperf2
  * server counts until the client closes the connection, so it sees every
  * byte. An iperf3 server counts until the client ends the test on the

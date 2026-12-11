@@ -1,0 +1,11 @@
+common:
+  tags:
+    - net
+    - eap
+    - crypto.mbedtls
+  depends_on: netif
+  min_ram: 128
+tests:
+  net.eap.tls:
+    integration_platforms:
+      - native_sim

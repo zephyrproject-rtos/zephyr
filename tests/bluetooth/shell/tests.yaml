@@ -169,6 +169,17 @@ tests:
       - CONFIG_BT_ISO_BROADCASTER=n
       - CONFIG_BT_ISO_CENTRAL=n
       - CONFIG_BT_ISO_PERIPHERAL=n
+  bluetooth.shell.ead_without_ext_adv:
+    integration_platforms:
+      - native_sim
+    build_only: true
+    extra_configs:
+      - CONFIG_BT_EXT_ADV=n
+      - CONFIG_BT_EXT_ADV_LEGACY_SUPPORT=n
+      - CONFIG_BT_PER_ADV=n
+      - CONFIG_BT_PER_ADV_SYNC=n
+      - CONFIG_BT_ISO_BROADCASTER=n
+      - CONFIG_BT_ISO_SYNC_RECEIVER=n
   bluetooth.shell.log_defaults:
     integration_platforms:
       - native_sim

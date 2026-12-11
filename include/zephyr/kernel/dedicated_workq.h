@@ -25,9 +25,33 @@ extern "C" {
  */
 
 #define Z_DEDICATED_WORK_QUEUE_DECLARE_DEDICATED(_prefix)                                          \
-	int _prefix##_work_submit(struct k_work *work);                                            \
-	int _prefix##_work_schedule(struct k_work_delayable *dwork, k_timeout_t delay);            \
-	int _prefix##_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay)
+	extern struct k_work_q _prefix##_work_q;                                                   \
+                                                                                                   \
+	static inline int _prefix##_work_submit(struct k_work *work)                               \
+	{                                                                                          \
+		return k_work_submit_to_queue(&_prefix##_work_q, work);                            \
+	}                                                                                          \
+	static inline int _prefix##_work_schedule(struct k_work_delayable *dwork,                  \
+						  k_timeout_t delay)                               \
+	{                                                                                          \
+		return k_work_schedule_for_queue(&_prefix##_work_q, dwork, delay);                 \
+	}                                                                                          \
+	static inline int _prefix##_work_reschedule(struct k_work_delayable *dwork,                \
+						    k_timeout_t delay)                             \
+	{                                                                                          \
+		return k_work_reschedule_for_queue(&_prefix##_work_q, dwork, delay);               \
+	}                                                                                          \
+	static inline int _prefix##_work_poll_submit(struct k_work_poll *work,                     \
+						     struct k_poll_event *events, int num_events,  \
+						     k_timeout_t timeout)                          \
+	{                                                                                          \
+		return k_work_poll_submit_to_queue(&_prefix##_work_q, work, events, num_events,    \
+						   timeout);                                       \
+	}                                                                                          \
+	static inline struct k_work_q *_prefix##_work_queue_get(void)                              \
+	{                                                                                          \
+		return &_prefix##_work_q;                                                          \
+	}                                                                                          \
 
 #define Z_DEDICATED_WORK_QUEUE_DECLARE_SYSTEM(_prefix)                                             \
 	static inline int _prefix##_work_submit(struct k_work *work)                               \
@@ -43,27 +67,22 @@ extern "C" {
 						    k_timeout_t delay)                             \
 	{                                                                                          \
 		return k_work_reschedule(dwork, delay);                                            \
+	}                                                                                          \
+	static inline int _prefix##_work_poll_submit(struct k_work_poll *work,                     \
+						     struct k_poll_event *events, int num_events,  \
+						     k_timeout_t timeout)                          \
+	{                                                                                          \
+		return k_work_poll_submit(work, events, num_events, timeout);                      \
+	}                                                                                          \
+	static inline struct k_work_q *_prefix##_work_queue_get(void)                              \
+	{                                                                                          \
+		return &k_sys_work_q;                                                              \
 	}
 
 #define Z_DEDICATED_WORK_QUEUE_DEFINE(_prefix, _module)                                            \
-	static struct k_work_q _prefix##_work_q;                                                   \
+	struct k_work_q _prefix##_work_q;                                                          \
 	static K_KERNEL_STACK_DEFINE(_prefix##_work_q_stack,                                       \
 				     CONFIG_##_module##_DEDICATED_WORKQUEUE_STACK_SIZE);           \
-                                                                                                   \
-	int _prefix##_work_submit(struct k_work *work)                                             \
-	{                                                                                          \
-		return k_work_submit_to_queue(&_prefix##_work_q, work);                            \
-	}                                                                                          \
-                                                                                                   \
-	int _prefix##_work_schedule(struct k_work_delayable *dwork, k_timeout_t delay)             \
-	{                                                                                          \
-		return k_work_schedule_for_queue(&_prefix##_work_q, dwork, delay);                 \
-	}                                                                                          \
-                                                                                                   \
-	int _prefix##_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay)           \
-	{                                                                                          \
-		return k_work_reschedule_for_queue(&_prefix##_work_q, dwork, delay);               \
-	}                                                                                          \
                                                                                                    \
 	static int _prefix##_work_q_init(void)                                                     \
 	{                                                                                          \
@@ -91,11 +110,12 @@ extern "C" {
 /**
  * @brief Declare workqueue helper functions for a subsystem.
  *
- * Declares `<_prefix>_work_submit()`, `<_prefix>_work_schedule()`, and
- * `<_prefix>_work_reschedule()`. When `CONFIG_<_module>_DEDICATED_WORKQUEUE` is
- * enabled, these are declared as external functions backed by a dedicated
- * workqueue; otherwise they are defined as `static inline` wrappers around
- * the system workqueue functions.
+ * Declares `<_prefix>_work_submit()`, `<_prefix>_work_schedule()`, `<_prefix>_work_reschedule()`,
+ * `<_prefix>_work_poll_submit()`, and `<_prefix>_work_queue_get()`.
+ *
+ * When `CONFIG_<_module>_DEDICATED_WORKQUEUE` is enabled, these are defined as 'static inline'
+ * wrappers backed by a dedicated workqueue; otherwise they are defined as `static inline` wrappers
+ * around the system workqueue functions.
  *
  * @param _prefix Lowercase subsystem prefix used for function names.
  * @param _module Uppercase module prefix matching the Kconfig option
@@ -109,13 +129,12 @@ extern "C" {
 /**
  * @brief Define a dedicated workqueue and helper functions for a subsystem.
  *
- * When `CONFIG_<_module>_DEDICATED_WORKQUEUE` is enabled, defines the static
- * workqueue object, kernel stack sized by
- * `CONFIG_<_module>_DEDICATED_WORKQUEUE_STACK_SIZE`, `POST_KERNEL` startup
- * initialization at priority `CONFIG_<_module>_DEDICATED_WORKQUEUE_PRIORITY`,
- * and the `<_prefix>_work_submit()`, `<_prefix>_work_schedule()`, and
- * `<_prefix>_work_reschedule()` functions. Expands to nothing when
- * `CONFIG_<_module>_DEDICATED_WORKQUEUE` is disabled.
+ * When `CONFIG_<_module>_DEDICATED_WORKQUEUE` is enabled, defines the workqueue object,
+ * kernel stack sized by `CONFIG_<_module>_DEDICATED_WORKQUEUE_STACK_SIZE`, `POST_KERNEL` startup
+ * initialization at priority `CONFIG_<_module>_DEDICATED_WORKQUEUE_PRIORITY`, and the
+ * `<_prefix>_work_submit()`, `<_prefix>_work_schedule()`, `<_prefix>_work_reschedule()`,
+ * `<_prefix>_work_poll_submit()`, and `<_prefix>_work_queue_get()` functions. Expands to nothing
+ * when `CONFIG_<_module>_DEDICATED_WORKQUEUE` is disabled.
  *
  * @param _prefix Lowercase subsystem prefix used for function and thread names.
  * @param _module Uppercase module prefix matching the Kconfig options

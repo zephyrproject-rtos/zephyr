@@ -69,6 +69,29 @@ int supplicant_send_wifi_mgmt_conn_event(void *ctx, int status_code);
 int supplicant_send_wifi_mgmt_conn_status(void *ctx, enum wifi_conn_status conn_status);
 int supplicant_send_wifi_mgmt_disc_event(void *ctx, int reason_code);
 
+/**
+ * @brief Report that a connect scan found no suitable network
+ *
+ * Only a connect request in progress on the same interface is told: right
+ * away when it has no timeout, otherwise once, as its result at the timeout.
+ * Misses while the supplicant reconnects on its own are not reported, the
+ * disconnect event already told the application.
+ *
+ * @param ctx wpa_supplicant interface that ran the scan
+ */
+void supplicant_notify_ap_not_found(void *ctx);
+
+/**
+ * @brief Note that a connect result is being sent to the application
+ *
+ * A plain connect timeout is reported as the AP not found status held back
+ * for it, if any. Any held back status is dropped afterwards.
+ *
+ * @param status Connect result payload, may be updated in place
+ * @param len Payload length, only a struct wifi_status payload is updated
+ */
+void supplicant_connect_result_sent(void *status, size_t len);
+
 #ifdef CONFIG_AP
 int supplicant_send_wifi_mgmt_ap_status(void *ctx,
 					enum net_event_wifi_cmd event,

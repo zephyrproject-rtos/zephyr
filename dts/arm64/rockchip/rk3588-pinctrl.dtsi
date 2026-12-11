@@ -3,10 +3,57 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/pinctrl/rockchip-rk3588.h>
+
 / {
 	pinctrl: pinctrl@fd5f0000 {
 		compatible = "rockchip,rk3588-pinctrl";
 		reg = <0xfd5f0000 0x10000>;
 		status = "disabled";
+
+		/omit-if-no-ref/ emmc_bus8: emmc-bus8 {
+			group1 {
+				pinmux = <RK3588_PIN_EMMC_D0>,
+					 <RK3588_PIN_EMMC_D1>,
+					 <RK3588_PIN_EMMC_D2>,
+					 <RK3588_PIN_EMMC_D3>,
+					 <RK3588_PIN_EMMC_D4>,
+					 <RK3588_PIN_EMMC_D5>,
+					 <RK3588_PIN_EMMC_D6>,
+					 <RK3588_PIN_EMMC_D7>;
+				bias-pull-up;
+				rockchip,drive-strength-ohms = <50>;
+			};
+		};
+
+		/omit-if-no-ref/ emmc_clk: emmc-clk {
+			group1 {
+				pinmux = <RK3588_PIN_EMMC_CLKOUT>;
+				bias-pull-up;
+				rockchip,drive-strength-ohms = <25>;
+			};
+		};
+
+		/omit-if-no-ref/ emmc_cmd: emmc-cmd {
+			group1 {
+				pinmux = <RK3588_PIN_EMMC_CMD>;
+				bias-pull-up;
+				rockchip,drive-strength-ohms = <50>;
+			};
+		};
+
+		/omit-if-no-ref/ emmc_data_strobe: emmc-data-strobe {
+			group1 {
+				pinmux = <RK3588_PIN_EMMC_DATA_STROBE>;
+				bias-disable;
+			};
+		};
+
+		/omit-if-no-ref/ emmc_rstnout: emmc-rstnout {
+			group1 {
+				pinmux = <RK3588_PIN_EMMC_RSTN>;
+				bias-disable;
+			};
+		};
 	};
 };

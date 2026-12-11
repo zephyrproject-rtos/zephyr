@@ -788,6 +788,8 @@ static int its_check_mapped_event(struct gicv3_its_data *data, uint32_t device_i
 
 static int gicv3_its_send_int(const struct device *dev, uint32_t device_id, uint32_t event_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gicv3_its_data *data = dev->data;
 	int ret;
 
@@ -957,6 +959,8 @@ static int gicv3_its_map_intid_internal(const struct device *dev, uint32_t devic
 static int gicv3_its_map_intid(const struct device *dev, uint32_t device_id, uint32_t event_id,
 			       unsigned int intid)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gicv3_its_data *data = dev->data;
 	bool mapping_may_exist;
 	unsigned int cpu_id;
@@ -1039,6 +1043,8 @@ static int gicv3_its_map_intid_internal(const struct device *dev, uint32_t devic
 static int gicv3_its_init_device_id(const struct device *dev, uint32_t device_id,
 				    unsigned int nites)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gicv3_its_config *cfg = dev->config;
 	struct gicv3_its_data *data = dev->data;
 	struct its_device_slot *slot;
@@ -1192,6 +1198,8 @@ unlock:
 
 static int gicv3_its_alloc_intids(const struct device *dev, unsigned int count, unsigned int *intid)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gicv3_its_data *data = dev->data;
 	unsigned int limit;
 	size_t offset;
@@ -1225,6 +1233,8 @@ static int gicv3_its_alloc_intids(const struct device *dev, unsigned int count, 
 static int gicv3_its_alloc_map_intids(const struct device *dev, uint32_t device_id,
 				      unsigned int count, unsigned int *intid)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gicv3_its_data *data = dev->data;
 	size_t offset;
 	unsigned int first_intid, mapped = 0U;
@@ -1317,6 +1327,8 @@ static int gicv3_its_alloc_map_intids(const struct device *dev, uint32_t device_
 
 static unsigned int gicv3_its_alloc_intid(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	unsigned int intid;
 	int ret = gicv3_its_alloc_intids(dev, 1U, &intid);
 
@@ -1325,6 +1337,8 @@ static unsigned int gicv3_its_alloc_intid(const struct device *dev)
 
 static uint64_t gicv3_its_get_msi_addr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gicv3_its_config *cfg = (const struct gicv3_its_config *)dev->config;
 
 	return (uint64_t)cfg->base_addr + GITS_TRANSLATER;
@@ -1380,6 +1394,8 @@ void its_rdist_invall(void)
 
 static int gicv3_its_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gicv3_its_config *cfg = dev->config;
 	struct gicv3_its_data *data = dev->data;
 	unsigned int lpi_id_bits, lpi_intid_limit;

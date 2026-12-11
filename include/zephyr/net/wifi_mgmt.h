@@ -1143,6 +1143,17 @@ struct wifi_twt_params {
 			uint8_t twt_exponent;
 			/** TWT Mantissa Range: [0-sizeof(UINT16)] */
 			uint16_t twt_mantissa;
+			/** Interval between TWT setup request retries, in seconds.
+			 * 0 means use the driver default. The valid range is
+			 * driver specific.
+			 */
+			uint8_t twt_retry_interval;
+			/** Number of TWT setup request retries after the first
+			 * request, the first request is always sent.
+			 * 0 means use the driver default. The valid range is
+			 * driver specific.
+			 */
+			uint8_t twt_retry_count;
 		} setup;
 		/** Setup specific parameters */
 		struct {

@@ -10,11 +10,42 @@
 
 / {
 	soc {
+		dma0: dw@52180000 {
+			compatible = "infineon,dma";
+			reg = <0x52180000 0x10000>;
+			#dma-cells = <1>;
+			dma-channels = <16>;
+			interrupts = <40 4>, /* CH0 */
+				     <41 4>, /* CH1 */
+				     <42 4>, /* CH2 */
+				     <43 4>, /* CH3 */
+				     <44 4>, /* CH4 */
+				     <45 4>, /* CH5 */
+				     <46 4>, /* CH6 */
+				     <47 4>, /* CH7 */
+				     <48 4>, /* CH8 */
+				     <49 4>, /* CH9 */
+				     <50 4>, /* CH10 */
+				     <51 4>, /* CH11 */
+				     <52 4>, /* CH12 */
+				     <53 4>, /* CH13 */
+				     <54 4>, /* CH14 */
+				     <55 4>; /* CH15 */
+			status = "disabled";
+		};
+
 		ipc0: ipc@521d0000 {
 			compatible = "infineon,ipc";
 			reg = <0x521d0000 0x1200>;
 			interrupts = <26 4>;
 			#ipc-config-cells = <2>;
+			status = "disabled";
+		};
+
+		watchdog0: watchdog@5220c000 {
+			compatible = "infineon,watchdog";
+			reg = <0x5220c000 0x10>;
+			interrupts = <30 4>;
 			status = "disabled";
 		};
 

@@ -70,6 +70,7 @@ enum npf_test_type {
 	NPF_TEST_TYPE_ICMPV6_MATCH,
 	NPF_TEST_TYPE_ICMPV4_TYPE_MATCH,
 	NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,
+	NPF_TEST_TYPE_IGMP_MATCH,
 };
 
 #if defined(CONFIG_NET_PKT_FILTER_LOG_LEVEL_DBG) || \
@@ -1092,6 +1093,46 @@ extern npf_test_fn_t npf_icmpv6_type_match;
 		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
 			   (.test.name = "icmpv6 type",                                            \
 			    .test.type = NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,))                        \
+	}
+
+/** @} */
+
+/**
+ * @defgroup npf_igmp_cond IGMP Filter Conditions
+ * @ingroup net_pkt_filter
+ * @since 4.6
+ * @version 0.1.0
+ *
+ * This condition is for the rules of @ref npf_local_in_recv_rules. It
+ * relies on what the IP input stores in a packet while it processes the IP
+ * headers, so its result is not defined in the other rule lists.
+ *
+ * @{
+ */
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_igmp {
+	struct npf_test test;
+};
+
+extern npf_test_fn_t npf_igmp_match;
+
+/** @endcond */
+
+/**
+ * @brief Statically define an "IGMP match" packet filter condition
+ *
+ * This tests if the packet is an IGMP message of any type.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IGMP_MATCH(_name)                                                                      \
+	struct npf_test_igmp _name = {                                                             \
+		.test.fn = npf_igmp_match,                                                         \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "igmp",                                                   \
+			    .test.type = NPF_TEST_TYPE_IGMP_MATCH,))                               \
 	}
 
 /** @} */

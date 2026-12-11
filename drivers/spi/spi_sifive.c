@@ -176,7 +176,7 @@ static int spi_sifive_init(const struct device *dev)
 {
 	int err;
 #ifdef CONFIG_PINCTRL
-	struct spi_sifive_cfg *cfg = (struct spi_sifive_cfg *)dev->config;
+	const struct spi_sifive_cfg *cfg = dev->config;
 #endif
 	/* Disable SPI Flash mode */
 	sys_clear_bit(SPI_REG(dev, REG_FCTRL), SF_FCTRL_EN);
@@ -287,7 +287,7 @@ static DEVICE_API(spi, spi_sifive_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_sifive_data_##n, ctx), \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 	}; \
-	static struct spi_sifive_cfg spi_sifive_cfg_##n = { \
+	static const struct spi_sifive_cfg spi_sifive_cfg_##n = { \
 		.base = DT_INST_REG_ADDR_BY_NAME(n, control), \
 		.f_sys = SIFIVE_PERIPHERAL_CLOCK_FREQUENCY, \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n), \

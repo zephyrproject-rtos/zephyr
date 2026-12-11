@@ -12,15 +12,16 @@
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/__assert.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/types.h>
 #include <zephyr/device.h>
 
 #define THERMOCOUPLE_TEMPERATURE_POS 18
+#define THERMOCOUPLE_SIGN_BIT	     13
 #define INTERNAL_TEMPERATURE_POS     4
-#define THERMOCOUPLE_SIGN_BITS	     0xffff2000
-#define INTERNAL_SIGN_BITS	     0xfffff800
+#define INTERNAL_SIGN_BIT	     11
 #define THERMOCOUPLE_RESOLUTION	     25
 #define INTERNAL_RESOLUTION	     625
 
@@ -61,40 +62,33 @@ static int max31855_channel_get(const struct device *dev, enum sensor_channel ch
 				struct sensor_value *val)
 {
 	struct max31855_data *data = dev->data;
-	uint32_t temp = sys_be32_to_cpu(data->sample);
+	uint32_t sample = sys_be32_to_cpu(data->sample);
+	int32_t temp;
 
-	if (temp & BIT(16)) {
+	if (sample & BIT(16)) {
 		return -EIO;
 	}
 
 	switch (chan) {
 
 	case SENSOR_CHAN_AMBIENT_TEMP:
-		temp = (temp >> THERMOCOUPLE_TEMPERATURE_POS) & 0x3fff;
-
-		/* if sign bit is set, make value negative */
-		if (temp & BIT(13)) {
-			temp |= THERMOCOUPLE_SIGN_BITS;
-		}
-
-		temp = temp * THERMOCOUPLE_RESOLUTION;
+		/* 14-bit two's complement, 0.25 degC per LSB */
+		temp = sign_extend((sample >> THERMOCOUPLE_TEMPERATURE_POS) & 0x3fff,
+				   THERMOCOUPLE_SIGN_BIT);
+		temp *= THERMOCOUPLE_RESOLUTION;
 
 		val->val1 = temp / 100;
-		val->val2 = (temp - val->val1 * 100) * 10000;
+		val->val2 = (temp % 100) * 10000;
 		break;
 
 	case SENSOR_CHAN_DIE_TEMP:
-		temp = (temp >> INTERNAL_TEMPERATURE_POS) & 0xfff;
-
-		/* if sign bit is set, make value negative */
-		if (temp & BIT(11)) {
-			temp |= INTERNAL_SIGN_BITS;
-		}
-
-		temp = temp * INTERNAL_RESOLUTION;
+		/* 12-bit two's complement, 0.0625 degC per LSB */
+		temp = sign_extend((sample >> INTERNAL_TEMPERATURE_POS) & 0xfff,
+				   INTERNAL_SIGN_BIT);
+		temp *= INTERNAL_RESOLUTION;
 
 		val->val1 = temp / 10000;
-		val->val2 = (temp - val->val1 * 10000) * 100;
+		val->val2 = (temp % 10000) * 100;
 		break;
 
 	default:

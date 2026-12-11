@@ -201,7 +201,7 @@ static uint8_t *heap_data_alloc(struct net_buf *buf, size_t *size,
 	struct net_buf_pool *buf_pool = net_buf_pool_get(buf->pool_id);
 	atomic_t *ref_count;
 
-	ref_count = k_malloc(GET_ALIGN(buf_pool) + *size);
+	ref_count = k_aligned_alloc(GET_ALIGN(buf_pool), GET_ALIGN(buf_pool) + *size);
 	if (!ref_count) {
 		return NULL;
 	}
@@ -233,6 +233,7 @@ static const struct net_buf_data_cb net_buf_heap_cb = {
 const struct net_buf_data_alloc net_buf_heap_alloc = {
 	.cb = &net_buf_heap_cb,
 	.max_alloc_size = 0,
+	.alignment = __alignof__(z_max_align_t),
 };
 
 #endif /* K_HEAP_MEM_POOL_SIZE > 0 */

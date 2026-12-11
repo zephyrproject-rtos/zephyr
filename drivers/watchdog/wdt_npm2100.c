@@ -148,7 +148,7 @@ static int wdt_npm2100_init(const struct device *dev)
 		.i2c = I2C_DT_SPEC_GET(DT_INST_PARENT(n)),                                         \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &wdt_npm2100_init, NULL, &data##n, &config##n, POST_KERNEL,       \
+	DEVICE_DT_INST_DEFINE(n, wdt_npm2100_init, NULL, &data##n, &config##n, POST_KERNEL,        \
 			      CONFIG_WDT_NPM2100_INIT_PRIORITY, &wdt_npm2100_api);
 
 DT_INST_FOREACH_STATUS_OKAY(WDT_NPM2100_DEFINE)

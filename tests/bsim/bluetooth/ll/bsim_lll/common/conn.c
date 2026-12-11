@@ -24,8 +24,8 @@
 #include "common.h"
 
 /* A write is longer than the 27 octets of a data PDU without the data length
- * extension, so that the Link Layer has to fragment it in the first round and
- * can send it in one PDU in the second.
+ * extension, so that the Link Layer has to fragment it before the data length
+ * update and can send it in one PDU after it.
  */
 #define DATA_LEN   200U
 #define DATA_COUNT 8U
@@ -39,6 +39,7 @@ DEFINE_FLAG_STATIC(flag_connected);
 DEFINE_FLAG_STATIC(flag_disconnected);
 DEFINE_FLAG_STATIC(flag_mtu_updated);
 DEFINE_FLAG_STATIC(flag_discovered);
+DEFINE_FLAG_STATIC(flag_encrypted);
 DEFINE_FLAG_STATIC(flag_param_updated);
 DEFINE_FLAG_STATIC(flag_phy_updated);
 DEFINE_FLAG_STATIC(flag_data_len_tx);
@@ -101,6 +102,17 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	SET_FLAG(flag_disconnected);
 }
 
+static void security_changed(struct bt_conn *conn, bt_security_t level, enum bt_security_err err)
+{
+	ARG_UNUSED(conn);
+
+	TEST_ASSERT(err == BT_SECURITY_ERR_SUCCESS, "Encryption failed (err %d)", err);
+
+	if (level >= BT_SECURITY_L2) {
+		SET_FLAG(flag_encrypted);
+	}
+}
+
 static void le_param_updated(struct bt_conn *conn, uint16_t interval, uint16_t latency,
 			     uint16_t timeout)
 {
@@ -136,6 +148,7 @@ static void le_data_len_updated(struct bt_conn *conn, struct bt_conn_le_data_len
 BT_CONN_CB_DEFINE(conn_cb) = {
 	.connected = connected,
 	.disconnected = disconnected,
+	.security_changed = security_changed,
 	.le_param_updated = le_param_updated,
 	.le_phy_updated = le_phy_updated,
 	.le_data_len_updated = le_data_len_updated,
@@ -231,6 +244,17 @@ void test_conn_run(bool is_central, bool is_disconnect)
 	peer_handle_discover();
 	data_exchange();
 
+	/* Everything from here on is encrypted: the first connection pairs,
+	 * the next one uses the key of the bond.
+	 */
+	if (is_central) {
+		err = bt_conn_set_security(test_conn, BT_SECURITY_L2);
+		TEST_ASSERT(err == 0, "Encryption failed to start (err %d)", err);
+	}
+	WAIT_FOR_FLAG(flag_encrypted);
+
+	data_exchange();
+
 	if (is_central) {
 		err = bt_conn_le_param_update(test_conn,
 					      BT_LE_CONN_PARAM(CONN_INTERVAL, CONN_INTERVAL,
@@ -287,6 +311,7 @@ void test_conn_run(bool is_central, bool is_disconnect)
 	UNSET_FLAG(flag_disconnected);
 	UNSET_FLAG(flag_mtu_updated);
 	UNSET_FLAG(flag_discovered);
+	UNSET_FLAG(flag_encrypted);
 	UNSET_FLAG(flag_param_updated);
 	UNSET_FLAG(flag_phy_updated);
 	UNSET_FLAG(flag_data_len_tx);

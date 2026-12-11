@@ -139,3 +139,13 @@
 	interrupt-parent = <&nvic>;
 	interrupts = <50 0>;
 };
+
+&ospi0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <96 0>;
+};
+
+&ospi1 {
+	interrupt-parent = <&nvic>;
+	interrupts = <97 0>;
+};

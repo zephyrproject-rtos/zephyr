@@ -261,6 +261,9 @@ static void xlnx_intc_dispatch_child_isrs(const struct device *dev, uint32_t irq
 static void xlnx_intc_isr(const void *arg)
 {
 	const struct device *dev = arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t irq_mask = intc_pending_mask(dev);
 
 	if (irq_mask == 0U) {
@@ -281,6 +284,8 @@ static void xlnx_intc_isr(const void *arg)
  */
 static int xlnx_intc_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xlnx_intc_config *cfg = dev->config;
 	uint32_t clear_mask = intc_valid_mask(cfg);
 	uint32_t pending;

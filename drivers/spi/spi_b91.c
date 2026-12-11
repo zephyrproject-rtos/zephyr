@@ -35,7 +35,7 @@ struct spi_b91_cfg {
 	gpio_pin_e cs_pin[CHIP_SELECT_COUNT];
 	const struct pinctrl_dev_config *pcfg;
 };
-#define SPI_CFG(dev)                    ((struct spi_b91_cfg *) ((dev)->config))
+#define SPI_CFG(dev)                    ((const struct spi_b91_cfg *) ((dev)->config))
 
 /* SPI data structure */
 struct spi_b91_data {
@@ -191,7 +191,7 @@ _attribute_ram_code_sec_
 static void spi_b91_txrx(const struct device *dev, uint32_t len)
 {
 	unsigned int chunk_size = SPI_WR_RD_CHUNK_SIZE_MAX;
-	struct spi_b91_cfg *cfg = SPI_CFG(dev);
+	const struct spi_b91_cfg *cfg = SPI_CFG(dev);
 	struct spi_context *ctx = &SPI_DATA(dev)->ctx;
 
 	/* prepare SPI module */
@@ -240,7 +240,7 @@ static void spi_b91_txrx(const struct device *dev, uint32_t len)
 
 /* Check for supported configuration */
 static bool spi_b91_is_config_supported(const struct spi_config *config,
-					struct spi_b91_cfg *b91_config)
+					const struct spi_b91_cfg *b91_config)
 {
 	if (config->operation & SPI_HALF_DUPLEX) {
 		LOG_ERR("Half-duplex not supported");
@@ -299,7 +299,7 @@ static int spi_b91_config(const struct device *dev,
 {
 	int status = 0;
 	spi_mode_type_e mode = SPI_MODE0;
-	struct spi_b91_cfg *b91_config = SPI_CFG(dev);
+	const struct spi_b91_cfg *b91_config = SPI_CFG(dev);
 	struct spi_b91_data *b91_data = SPI_DATA(dev);
 	uint8_t clk_src = b91_config->peripheral_id == PSPI_MODULE ? sys_clk.pclk : sys_clk.hclk;
 
@@ -472,7 +472,7 @@ static DEVICE_API(spi, spi_b91_api) = {
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(inst), ctx)	  \
 	};								  \
 									  \
-	static struct spi_b91_cfg spi_b91_cfg_##inst = {		  \
+	static const struct spi_b91_cfg spi_b91_cfg_##inst = {		  \
 		.peripheral_id = DT_INST_ENUM_IDX(inst, peripheral_id),	  \
 		.cs_pin[0] = DT_INST_STRING_TOKEN(inst, cs0_pin),	  \
 		.cs_pin[1] = DT_INST_STRING_TOKEN(inst, cs1_pin),	  \

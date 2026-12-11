@@ -164,6 +164,8 @@ struct rtp_session_context {
 
 	/** RTP payload type field value used when transmitting. */
 	uint8_t payload_type;
+	/** DSCP value of transmitted packets; see @ref rtp_session_set_dscp. */
+	uint8_t dscp;
 
 	/** Callback invoked upon packet reception; required when role is @ref RTP_ROLE_SINK or
 	 *  @ref RTP_ROLE_BOTH.
@@ -431,6 +433,34 @@ int rtp_session_add_csrc(struct rtp_session *session, uint32_t csrc);
  * @retval negative Errno value on failure.
  */
 int rtp_session_remove_csrc(struct rtp_session *session, uint32_t csrc);
+
+/**
+ * @brief Set the DSCP value of transmitted packets.
+ *
+ * Set the Differentiated Services Code Point written in the IP header of the
+ * packets the session transmits. The packets also get the network priority
+ * the IP stack maps that DSCP to. @ref rtp_session_init sets the DSCP to 0.
+ *
+ * Setting a DSCP needs @kconfig{CONFIG_NET_IP_DSCP_ECN}. The socket transport
+ * applies the DSCP when the session is started, and @ref rtp_session_start
+ * fails if the socket rejects it, as it does without
+ * @kconfig{CONFIG_NET_CONTEXT_DSCP_ECN}.
+ *
+ * @note This function must be called before the session is started with
+ *       @ref rtp_session_start, as the behaviour on a running session depends
+ *       on the transport: the net_pkt transport applies the DSCP to the next
+ *       packet, while the socket transport only applies it when the session
+ *       is started again.
+ *
+ * @param session Pointer to the RTP session.
+ * @param dscp    DSCP value, from 0 to 63.
+ *
+ * @retval 0        On success.
+ * @retval -EINVAL  Invalid session or DSCP value.
+ * @retval -ENOTSUP @kconfig{CONFIG_NET_IP_DSCP_ECN} is not enabled.
+ * @retval negative Other errno value on failure.
+ */
+int rtp_session_set_dscp(struct rtp_session *session, uint8_t dscp);
 
 /**
  * @brief Send an RTP packet with an optional header extension and optional padding.

@@ -55,7 +55,7 @@ Requirements
 ************
 
 * At least two supported ESP32 boards (esp32, esp32s2, esp32s3, esp32c3,
-  esp32c5, esp32c6). ESP32-C2 and ESP32-H2 do not provide a mesh library.
+  esp32c5, esp32c6, esp32s31). ESP32-C2 and ESP32-H2 do not provide a mesh library.
 * A 2.4 GHz router with internet access. The root associates to it and relays
   child traffic to the external network.
 

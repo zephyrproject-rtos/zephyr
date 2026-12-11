@@ -9,6 +9,7 @@ vendor: alif
 toolchain:
   - zephyr
 supported:
+  - crc
   - gpio
   - i3c
   - netif:eth

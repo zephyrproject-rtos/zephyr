@@ -129,6 +129,7 @@ tests:
       - esp32c5_devkitc/esp32c5/hpcore
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32c61_devkitc
+      - esp32s31_function_coreboard/esp32s31/hpcore
     integration_platforms:
       - esp32c6_devkitc/esp32c6/hpcore
   sample.net.wifi.siwx91x_offloaded:
@@ -158,3 +159,15 @@ tests:
       - native_sim
     integration_platforms:
       - native_sim
+  sample.net.wifi.airoc_native:
+    build_only: true
+    extra_args:
+      - CONFIG_WIFI_AIROC_NATIVE=y
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    platform_allow:
+      - cy8ckit_062s2_ai
+      - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
+      - kit_pse84_eval/pse846gps2dbzc4a/m55
+      - rpi_pico2/rp2350a/m33_0/w
+    integration_platforms:
+      - cy8ckit_062s2_ai

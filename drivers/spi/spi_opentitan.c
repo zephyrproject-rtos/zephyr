@@ -319,7 +319,7 @@ static DEVICE_API(spi, spi_opentitan_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_opentitan_data_##n, ctx), \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 	}; \
-	static struct spi_opentitan_cfg spi_opentitan_cfg_##n = { \
+	static const struct spi_opentitan_cfg spi_opentitan_cfg_##n = { \
 		.base = DT_INST_REG_ADDR(n), \
 		.f_input = DT_INST_PROP(n, clock_frequency), \
 	}; \

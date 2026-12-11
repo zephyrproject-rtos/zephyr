@@ -168,7 +168,7 @@ static int wdt_npm13xx_init(const struct device *dev)
 		.reset_gpios = GPIO_DT_SPEC_INST_GET_OR(n, reset_gpios, {0}),                      \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &wdt_npm13xx_init, NULL, &wdt_##partno##_data##n,                 \
+	DEVICE_DT_INST_DEFINE(n, wdt_npm13xx_init, NULL, &wdt_##partno##_data##n,                  \
 			      &wdt_##partno##_config##n, POST_KERNEL,                              \
 			      CONFIG_WDT_NPM13XX_INIT_PRIORITY, &wdt_npm13xx_api);
 

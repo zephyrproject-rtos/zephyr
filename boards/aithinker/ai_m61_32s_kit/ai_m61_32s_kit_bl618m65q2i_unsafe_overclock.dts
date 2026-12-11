@@ -1,0 +1,12 @@
+/*
+ * Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include "ai_m61_32s.dtsi"
+#include "flash_xm25qw64.dtsi"
+#include "ai_m61_32s_kit_common.dtsi"
+#include "unsafe_overclock.dtsi"

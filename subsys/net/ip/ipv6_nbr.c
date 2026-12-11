@@ -2905,9 +2905,11 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 			net_sprint_ipv6_addr(&prefix_info->prefix),
 			prefix_info->prefix_len);
 
-		net_if_ipv6_prefix_rm(net_pkt_iface(pkt),
-				      &prefix->prefix,
-				      prefix->len);
+		/* RFC 4861 ch 6.3.4, the prefix times out immediately. Its
+		 * addresses have a valid lifetime of their own.
+		 */
+		net_if_ipv6_prefix_timeout(net_pkt_iface(pkt), &received_prefix,
+					   prefix_info->prefix_len);
 		break;
 
 	case NET_IPV6_ND_INFINITE_LIFETIME:
@@ -2986,7 +2988,13 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 
 			net_if_addr_set_lf(ifaddr, false);
 		}
-	} else {
+
+		/* RFC 4862 ch 5.5.3 e), the preferred lifetime is reset
+		 * whatever happens to the valid lifetime. Only a zero
+		 * Preferred Lifetime is acted on, it deprecates the address.
+		 */
+		net_if_ipv6_addr_set_deprecated(ifaddr, preferred_lifetime == 0U);
+	} else if (valid_lifetime > 0U) {
 		struct net_if_addr *new_ifaddr;
 
 		if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
@@ -3002,6 +3010,14 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 				net_sprint_ipv6_addr(&addr));
 		} else {
 			NET_INFO("Received: %s", net_sprint_ipv6_addr(&addr));
+
+			/* RFC 4862 ch 5.5.3 d), the preferred lifetime comes
+			 * from the option too.
+			 */
+			if (preferred_lifetime == 0U &&
+			    new_ifaddr->addr_type == NET_ADDR_AUTOCONF) {
+				net_if_ipv6_addr_set_deprecated(new_ifaddr, true);
+			}
 		}
 	}
 
@@ -3042,7 +3058,6 @@ static inline bool handle_ra_prefix(struct net_pkt *pkt)
 		}
 
 		if ((pfx_info->flags & NET_ICMPV6_RA_FLAG_AUTONOMOUS) &&
-		    valid_lifetime &&
 		    (pfx_info->prefix_len == NET_IPV6_DEFAULT_PREFIX_LEN)) {
 			handle_prefix_autonomous(pkt, pfx_info, valid_lifetime, preferred_lifetime);
 		}

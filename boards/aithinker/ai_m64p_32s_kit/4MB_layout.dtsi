@@ -1,0 +1,39 @@
+/*
+ * Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+	};
+};
+
+&gd25lq32d {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_header_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00000000 0x2000>;
+			label = "boot_header";
+			read-only;
+		};
+
+		slot0_partition: partition@2000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00002000 (0x00200000 - 0x2000)>;
+			label = "image-0";
+			read-only;
+		};
+
+		storage_partition: partition@200000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00200000 0x200000>;
+			label = "storage";
+		};
+	};
+};

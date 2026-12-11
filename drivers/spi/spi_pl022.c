@@ -1020,7 +1020,7 @@ static int spi_pl022_init(const struct device *dev)
 		SPI_CONTEXT_INIT_LOCK(spi_pl022_data_##idx, ctx),                                  \
 		SPI_CONTEXT_INIT_SYNC(spi_pl022_data_##idx, ctx),                                  \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(idx), ctx)};                           \
-	static struct spi_pl022_cfg spi_pl022_cfg_##idx = {                                        \
+	static const struct spi_pl022_cfg spi_pl022_cfg_##idx = {                                  \
 		.reg = DT_INST_REG_ADDR(idx),                                                      \
 		IF_ENABLED(CONFIG_CLOCK_CONTROL, (IF_ENABLED(DT_INST_NODE_HAS_PROP(0, clocks),     \
 			(.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)),                       \

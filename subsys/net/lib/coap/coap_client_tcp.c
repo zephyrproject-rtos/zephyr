@@ -295,13 +295,40 @@ static bool has_ongoing_exchanges(void)
 	return false;
 }
 
+/* Block size picked when the application does not ask for one: the largest that the peer
+ * accepts and that fits in the message buffer.
+ */
+static enum coap_block_size coap_client_tcp_default_block2_size(struct coap_client_tcp *client)
+{
+	enum coap_block_size szx = coap_bytes_to_block_size(client->max_block_size);
+
+	while (szx > COAP_BLOCK_16 &&
+	       coap_block_size_to_bytes(szx) > CONFIG_COAP_CLIENT_MESSAGE_SIZE) {
+		szx = (enum coap_block_size)(szx - 1);
+	}
+
+	return szx;
+}
+
+/* Block size the first request of the exchange asked for, the default if it asked for none */
+static enum coap_block_size
+coap_client_tcp_block2_size(struct coap_client_tcp *client,
+			    struct coap_client_tcp_internal_request *internal_req)
+{
+	if (internal_req->block2_req_szx >= 0) {
+		return internal_req->block2_req_szx;
+	}
+
+	return coap_client_tcp_default_block2_size(client);
+}
+
 static int coap_client_tcp_init_request(struct coap_client_tcp *client,
 					struct coap_client_tcp_request *req,
 					struct coap_client_tcp_internal_request *internal_req)
 {
 	int ret = 0;
 	bool block2 = false;
-	bool block_continuation = internal_req->recv_blk_ctx.current > 0 ||
+	bool block_continuation = internal_req->recv_blockwise ||
 				  internal_req->send_blk_ctx.current > 0;
 
 	memset(internal_req->send_buf, 0, sizeof(internal_req->send_buf));
@@ -354,7 +381,7 @@ static int coap_client_tcp_init_request(struct coap_client_tcp *client,
 	}
 
 	/* Blockwise receive ongoing, request next block */
-	if (internal_req->recv_blk_ctx.current > 0) {
+	if (internal_req->recv_blockwise) {
 		block2 = true;
 
 		ret = coap_tcp_append_block2_option(&internal_req->request,
@@ -376,6 +403,34 @@ static int coap_client_tcp_init_request(struct coap_client_tcp *client,
 		if (ret < 0) {
 			LOG_ERR("Failed to append option %d", req->options[i].code);
 			return ret;
+		}
+	}
+
+	if (!block2) {
+		ret = coap_client_prepare_block2(&internal_req->request,
+						 &internal_req->recv_blk_ctx, &internal_req->offset,
+						 req->block2_start_offset, req->block2_size,
+						 coap_client_tcp_default_block2_size(client), true,
+						 &internal_req->block2_req_szx);
+		if (ret < 0) {
+			return ret;
+		}
+
+		/* RFC 7959, section 2.7: a Block2 transfer that follows a Block1 request is
+		 * sequential, so it cannot start at an offset.
+		 */
+		if (internal_req->offset != 0U &&
+		    (req->payload != NULL || req->payload_cb != NULL)) {
+			return -EINVAL;
+		}
+
+		/* A larger message does not fit the receive buffer, and the connection is
+		 * closed when one arrives.
+		 */
+		if (internal_req->block2_req_szx >= 0 &&
+		    coap_block_size_to_bytes(internal_req->block2_req_szx) >
+			    CONFIG_COAP_CLIENT_MESSAGE_SIZE) {
+			return -EINVAL;
 		}
 	}
 
@@ -499,7 +554,7 @@ int coap_client_tcp_req(struct coap_client_tcp *client,
 	int ret;
 	struct coap_client_tcp_internal_request *internal_req;
 
-	if (client == NULL || req == NULL) {
+	if (client == NULL || req == NULL || req->num_options > MAX_TCP_EXTRA_OPTIONS) {
 		return -EINVAL;
 	}
 
@@ -877,7 +932,6 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 {
 	int ret = 0;
 	int block_option;
-	int block_num;
 	bool blockwise_transfer = false;
 	bool last_block = false;
 	struct coap_client_tcp_internal_request *internal_req;
@@ -1019,10 +1073,20 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 	/* Check for Block2 option */
 	block_option = coap_get_option_int(response, COAP_OPTION_BLOCK2);
 
-	if (block_option > 0) {
+	if (block_option >= 0) {
+		bool first_block = !internal_req->recv_blockwise;
+
+		if (internal_req->is_observe && internal_req->recv_blockwise &&
+		    GET_BLOCK_NUM(block_option) == 0) {
+			coap_block_transfer_init(&internal_req->recv_blk_ctx,
+						 coap_client_tcp_block2_size(client, internal_req),
+						 0);
+			internal_req->offset = 0;
+			first_block = true;
+		}
 		blockwise_transfer = true;
+		internal_req->recv_blockwise = true;
 		last_block = !GET_MORE(block_option);
-		block_num = GET_BLOCK_NUM(block_option);
 
 		if (GET_BLOCK_SIZE(block_option) == COAP_BLOCK_BERT) {
 			if (payload_len > CONFIG_COAP_CLIENT_MESSAGE_SIZE) {
@@ -1032,29 +1096,54 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 			}
 		}
 
-		if (block_num == 0) {
-			coap_block_transfer_init(&internal_req->recv_blk_ctx,
-						 coap_bytes_to_block_size(client->max_block_size),
-						 0);
-			internal_req->offset = 0;
+		if (first_block && internal_req->block2_req_szx >= 0 &&
+		    GET_BLOCK_SIZE(block_option) > internal_req->block2_req_szx) {
+			LOG_ERR("Block size larger than requested");
+			ret = -EBADMSG;
+			goto fail;
 		}
 
 		/* RFC 7959, section 2.4: blocks reassembled into one representation
 		 * must all carry the same ETag.
 		 */
-		ret = coap_client_check_etag(response, block_num == 0, internal_req->recv_etag,
+		ret = coap_client_check_etag(response, first_block, internal_req->recv_etag,
 					     &internal_req->recv_etag_len);
 		if (ret < 0) {
 			LOG_ERR("ETag changed during block-wise transfer");
 			goto fail;
 		}
 
-		ret = coap_tcp_update_from_block(response, &internal_req->recv_blk_ctx);
-		if (ret < 0) {
-			LOG_ERR("Error updating block context");
+		if (internal_req->send_blk_ctx.total_size == 0 &&
+		    ((uint32_t)GET_BLOCK_NUM(block_option) > 0xfffffU ||
+		     (uint32_t)GET_BLOCK_NUM(block_option) *
+				     coap_block_size_to_bytes(GET_BLOCK_SIZE(block_option)) !=
+			     internal_req->offset)) {
+			ret = -EBADMSG;
+			goto fail;
 		}
+
+		ret = coap_tcp_update_from_block(response, &internal_req->recv_blk_ctx);
+		if (ret < 0 && internal_req->send_blk_ctx.total_size == 0) {
+			LOG_ERR("Error updating block context");
+			goto fail;
+		}
+		ret = 0;
 		coap_tcp_next_block(response, &internal_req->recv_blk_ctx);
+		if (!last_block &&
+		    ((GET_BLOCK_SIZE(block_option) == COAP_BLOCK_BERT &&
+		      (payload_len == 0 || (payload_len % 1024U) != 0)) ||
+		     (GET_BLOCK_SIZE(block_option) != COAP_BLOCK_BERT &&
+		      payload_len != coap_block_size_to_bytes(GET_BLOCK_SIZE(block_option))))) {
+			ret = -EBADMSG;
+			goto fail;
+		}
 	} else {
+		if (!internal_req->recv_blockwise && internal_req->offset != 0 &&
+		    code_class == 2) {
+			ret = -EBADMSG;
+			goto fail;
+		}
+		internal_req->recv_blockwise = false;
 		internal_req->offset = 0;
 		last_block = true;
 	}
@@ -1084,9 +1173,9 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 		if (!internal_req->request_ongoing) {
 			goto fail;
 		}
-		if (blockwise_transfer) {
-			internal_req->offset += payload_len;
-		}
+	}
+	if (blockwise_transfer) {
+		internal_req->offset += payload_len;
 	}
 
 	/* Request next block if needed */
@@ -1120,6 +1209,13 @@ fail:
 	}
 	if (!internal_req->is_observe) {
 		release_internal_request(internal_req);
+	} else if (last_block || ret < 0) {
+		internal_req->recv_blockwise = false;
+		coap_block_transfer_init(&internal_req->recv_blk_ctx,
+					 coap_client_tcp_block2_size(client, internal_req), 0);
+		internal_req->offset = 0;
+	} else {
+		/* Observation continues */
 	}
 	return ret;
 }

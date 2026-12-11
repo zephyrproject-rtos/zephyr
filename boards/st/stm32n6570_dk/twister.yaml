@@ -23,6 +23,7 @@ supported:
   - ptp_clock
   - pwm
   - rtc
+  - sdhc
   - spi
   - uart
   - usb_device

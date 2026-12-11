@@ -1,0 +1,16 @@
+common:
+  harness: net
+  tags:
+    - net
+    - ethernet
+sample:
+  description: Authenticate an Ethernet interface with IEEE 802.1X
+  name: IEEE 802.1X supplicant
+tests:
+  sample.net.ethernet.8021x:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    depends_on: eth
