@@ -623,16 +623,28 @@ static void rpi_pico_isr_handler(const struct device *dev)
 		sie_status_clr(dev, USB_SIE_STATUS_VBUS_DETECTED_BITS);
 	}
 
-	if ((status & (USB_INTS_BUFF_STATUS_BITS | USB_INTS_SETUP_REQ_BITS)) &&
-	    priv->rwu_pending) {
-		/* The rpi pico USB device does not appear to be sending
-		 * USB_INTR_DEV_RESUME_FROM_HOST interrupts when the resume is
-		 * a result of a remote wakeup request sent by us.
-		 * This will simulate a resume event if bus activity is observed
-		 */
+	if (status & USB_INTS_DEV_SUSPEND_BITS) {
+		uint32_t sie_status = sys_read32((mm_reg_t)&base->sie_status);
 
-		priv->rwu_pending = false;
-		udc_submit_event(dev, UDC_EVT_RESUME, 0);
+		handled |= USB_INTS_DEV_SUSPEND_BITS;
+		sie_status_clr(dev, USB_SIE_STATUS_SUSPENDED_BITS);
+
+		/*
+		 * USB_INTR_DEV_SUSPEND fires on any change of SIE_STATUS.SUSPENDED
+		 * (both 0->1 suspend and 1->0 resume). Check the live SUSPENDED bit
+		 * so leaving suspend never re-suspends the USB stack permanently.
+		 */
+		if ((sie_status & USB_SIE_STATUS_SUSPENDED_BITS) &&
+		    !(status & USB_INTR_DEV_RESUME_FROM_HOST_BITS)) {
+			if (!udc_is_suspended(dev)) {
+				udc_set_suspended(dev, true);
+				udc_submit_event(dev, UDC_EVT_SUSPEND, 0);
+			}
+		} else if (udc_is_suspended(dev)) {
+			priv->rwu_pending = false;
+			udc_set_suspended(dev, false);
+			udc_submit_event(dev, UDC_EVT_RESUME, 0);
+		}
 	}
 
 	if (status & USB_INTR_DEV_RESUME_FROM_HOST_BITS) {
@@ -640,22 +652,31 @@ static void rpi_pico_isr_handler(const struct device *dev)
 		sie_status_clr(dev, USB_SIE_STATUS_RESUME_BITS);
 
 		priv->rwu_pending = false;
-		udc_set_suspended(dev, false);
-		udc_submit_event(dev, UDC_EVT_RESUME, 0);
+		if (udc_is_suspended(dev)) {
+			udc_set_suspended(dev, false);
+			udc_submit_event(dev, UDC_EVT_RESUME, 0);
+		}
 	}
 
-	if (status & USB_INTS_DEV_SUSPEND_BITS) {
-		handled |= USB_INTS_DEV_SUSPEND_BITS;
-		sie_status_clr(dev, USB_SIE_STATUS_SUSPENDED_BITS);
-
-		udc_set_suspended(dev, true);
-		udc_submit_event(dev, UDC_EVT_SUSPEND, 0);
+	if ((status & (USB_INTS_DEV_SOF_BITS | USB_INTS_BUFF_STATUS_BITS |
+		       USB_INTS_SETUP_REQ_BITS)) &&
+	    (priv->rwu_pending || udc_is_suspended(dev))) {
+		/* The rpi pico USB device does not appear to be sending
+		 * USB_INTR_DEV_RESUME_FROM_HOST interrupts when the resume is
+		 * a result of a remote wakeup request sent by us.
+		 * Simulate a resume event whenever active bus traffic is observed.
+		 */
+		priv->rwu_pending = false;
+		udc_set_suspended(dev, false);
+		udc_submit_event(dev, UDC_EVT_RESUME, 0);
 	}
 
 	if (status & USB_INTS_BUS_RESET_BITS) {
 		handled |= USB_INTS_BUS_RESET_BITS;
 		sie_status_clr(dev, USB_SIE_STATUS_BUS_RESET_BITS);
 
+		priv->rwu_pending = false;
+		udc_set_suspended(dev, false);
 		sys_write32(0, (mm_reg_t)&base->dev_addr_ctrl);
 		udc_submit_event(dev, UDC_EVT_RESET, 0);
 	}
