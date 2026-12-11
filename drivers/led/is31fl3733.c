@@ -280,7 +280,7 @@ static DEVICE_API(led, is31fl3733_api) = {
 		.selected_page = CMD_SEL_LED,                                                      \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &is31fl3733_init, NULL, &is31fl3733_data_##n,                     \
+	DEVICE_DT_INST_DEFINE(n, is31fl3733_init, NULL, &is31fl3733_data_##n,                      \
 			      &is31fl3733_config_##n, POST_KERNEL, CONFIG_LED_INIT_PRIORITY,       \
 			      &is31fl3733_api);
 

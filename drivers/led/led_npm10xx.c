@@ -335,7 +335,7 @@ static DEVICE_API(led, led_npm10xx_api) = {
 		.phase_shift = DT_INST_PROP(n, phase_shift_enable),                                \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &led_npm10xx_init, NULL, &led_npm10xx_data##n,                    \
+	DEVICE_DT_INST_DEFINE(n, led_npm10xx_init, NULL, &led_npm10xx_data##n,                     \
 			      &led_npm10xx_config##n, POST_KERNEL, CONFIG_LED_INIT_PRIORITY,       \
 			      &led_npm10xx_api);
 

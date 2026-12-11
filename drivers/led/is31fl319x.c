@@ -526,7 +526,7 @@ static DEVICE_API(led, is31fl319x_led_api) = {
 		.current_limits = is31fl319##id##_currents_##n,			\
 		.model = pmodel,						\
 	};									\
-	DEVICE_DT_INST_DEFINE(n, &is31fl319x_init, NULL, NULL,			\
+	DEVICE_DT_INST_DEFINE(n, is31fl319x_init, NULL, NULL,			\
 			      &is31fl319##id##_config_##n, POST_KERNEL,		\
 			      CONFIG_LED_INIT_PRIORITY, &is31fl319x_led_api);
 

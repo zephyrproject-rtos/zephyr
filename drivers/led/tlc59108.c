@@ -199,7 +199,7 @@ static DEVICE_API(led, tlc59108_led_api) = {
 		.i2c = I2C_DT_SPEC_INST_GET(id),			\
 	};								\
 									\
-	DEVICE_DT_INST_DEFINE(id, &tlc59108_led_init, NULL,		\
+	DEVICE_DT_INST_DEFINE(id, tlc59108_led_init, NULL,		\
 			NULL,						\
 			&tlc59108_##id##_cfg, POST_KERNEL,		\
 			CONFIG_LED_INIT_PRIORITY,			\
