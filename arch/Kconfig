@@ -1154,6 +1154,29 @@ config PMU_MAX_COUNTERS
 	  can describe, used to size per-counter configuration arrays. A
 	  backend may implement fewer hardware counters.
 
+config ARCH_HAS_CPUID
+	bool
+	help
+	  The architecture provides the arch_cpuid API for reading architectural
+	  CPU identity.
+
+config ARCH_HAS_CPUID_INFO_EXT
+	bool
+	help
+	  Select this if the architecture defines struct arch_cpuid_info_ext
+	  to provide additional CPU information in the arch member of
+	  struct arch_cpuid_info.
+
+config ARCH_CPUID
+	bool "Architectural CPU identification [EXPERIMENTAL]"
+	depends on ARCH_HAS_CPUID
+	select EXPERIMENTAL
+	help
+	  Store each CPU's architectural identification data when it starts.
+	  Applications can use <zephyr/arch/cpuid.h> to query the stored identity
+	  and raw register names and values. No CPUID storage or code is added
+	  when disabled.
+
 #
 # Hidden CPU family configs
 #
