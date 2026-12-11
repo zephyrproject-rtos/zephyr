@@ -908,6 +908,13 @@ static enum smf_state_result pe_drs_send_swap_run(void *obj)
 			 * was Rejected
 			 */
 			policy_notify(dev, MSG_REJECTED_RECEIVED);
+		} else if (received_control_message(dev, header, PD_CTRL_NOT_SUPPORTED)) {
+			/*
+			 * The Port Partner does not support DR_Swap (PD 3.0): no
+			 * role has changed, so this is a refusal, not a Protocol
+			 * Error during the swap.
+			 */
+			policy_notify(dev, MSG_NOT_SUPPORTED_RECEIVED);
 		} else if (received_control_message(dev, header, PD_CTRL_WAIT)) {
 			/*
 			 * Inform Device Policy Manager that Data Role Swap
