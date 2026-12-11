@@ -34,6 +34,7 @@ BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1,
 struct fake_hci_ctlr fake_hci = {
 	/* BR/EDR Not Supported and LE Supported (Controller) */
 	.features[4] = BIT(5) | BIT(6),
+	.commands = {[0 ... 63] = 0xFF},
 	.le_acl_len = BT_GAP_DATA_LEN_DEFAULT,
 	.le_acl_num = 1U,
 };
@@ -99,6 +100,38 @@ struct net_buf *fake_hci_cmd_complete(uint16_t opcode, uint8_t len)
 	return buf;
 }
 
+void fake_hci_le_conn_complete(uint16_t handle, uint8_t role, const bt_addr_le_t *peer)
+{
+	struct bt_hci_evt_le_conn_complete *cc;
+	struct net_buf *buf;
+
+	buf = fake_hci_le_meta_evt(BT_HCI_EVT_LE_CONN_COMPLETE, sizeof(*cc));
+	cc = net_buf_add(buf, sizeof(*cc));
+	(void)memset(cc, 0, sizeof(*cc));
+	cc->status = BT_HCI_ERR_SUCCESS;
+	cc->handle = sys_cpu_to_le16(handle);
+	cc->role = role;
+	bt_addr_le_copy(&cc->peer_addr, peer);
+	cc->interval = sys_cpu_to_le16(BT_GAP_INIT_CONN_INT_MIN);
+	cc->supv_timeout = sys_cpu_to_le16(BT_GAP_MS_TO_CONN_TIMEOUT(4000U));
+
+	fake_hci_recv(buf);
+}
+
+void fake_hci_disconn_complete(uint16_t handle, uint8_t reason)
+{
+	struct bt_hci_evt_disconn_complete *dc;
+	struct net_buf *buf;
+
+	buf = fake_hci_evt(BT_HCI_EVT_DISCONN_COMPLETE, sizeof(*dc));
+	dc = net_buf_add(buf, sizeof(*dc));
+	dc->status = BT_HCI_ERR_SUCCESS;
+	dc->handle = sys_cpu_to_le16(handle);
+	dc->reason = reason;
+
+	fake_hci_recv(buf);
+}
+
 void fake_hci_cmd_status(uint16_t opcode, uint8_t status)
 {
 	struct bt_hci_evt_cmd_status *cs;
@@ -134,7 +167,7 @@ static struct net_buf *read_supported_commands(uint16_t opcode)
 	buf = fake_hci_cmd_complete(opcode, sizeof(*rp));
 	rp = net_buf_add(buf, sizeof(*rp));
 	rp->status = BT_HCI_ERR_SUCCESS;
-	(void)memset(rp->commands, 0xFF, sizeof(rp->commands));
+	(void)memcpy(rp->commands, fake_hci.commands, sizeof(rp->commands));
 
 	return buf;
 }
