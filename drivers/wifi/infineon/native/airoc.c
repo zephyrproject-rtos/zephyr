@@ -477,6 +477,21 @@ static bool airoc_tx_pass(const struct device *dev)
 	return n > 0;
 }
 
+/*
+ * End a request that timed out. A crashed firmware still reads as an empty
+ * bus; it only stops answering.
+ */
+static void airoc_ctl_timeout(const struct device *dev, struct airoc_ctl *ctl)
+{
+	struct airoc_data *data = dev->data;
+
+	if (++data->ctl.timeouts >= AIROC_CTL_TIMEOUTS_MAX) {
+		LOG_ERR("%u control requests in a row timed out", data->ctl.timeouts);
+		airoc_die(dev);
+	}
+	airoc_ctl_end(dev, ctl, -ETIMEDOUT);
+}
+
 /* Deadlines of the thread itself: the control reply and the pokes. */
 static void airoc_timeouts(const struct device *dev)
 {
@@ -486,12 +501,7 @@ static void airoc_timeouts(const struct device *dev)
 	if (ctl != NULL && sys_timepoint_expired(data->ctl.deadline)) {
 		LOG_WRN("no reply to %s %u", ctl->iovar != NULL ? ctl->iovar : "ioctl", ctl->cmd);
 		data->ctl.cur = NULL;
-		/* A crashed firmware still reads as an empty bus; it only stops answering. */
-		if (++data->ctl.timeouts >= AIROC_CTL_TIMEOUTS_MAX) {
-			LOG_ERR("%u control requests in a row got no reply", data->ctl.timeouts);
-			airoc_die(dev);
-		}
-		airoc_ctl_end(dev, ctl, -ETIMEDOUT);
+		airoc_ctl_timeout(dev, ctl);
 		if (airoc_is_dead(data)) {
 			return;
 		}
@@ -505,21 +515,27 @@ static void airoc_timeouts(const struct device *dev)
 	}
 	if (airoc_credit(data) == 0U) {
 		/*
-		 * Without credit no queued request has a deadline. A firmware that
-		 * runs returns credit, so a long wait means it does not run.
+		 * The firmware can hold back credit for seconds under load. A request
+		 * that waits that long for it fails as one that got no reply.
 		 */
-		if (!data->tx.blocked && sys_slist_is_empty(&data->ctl.pending)) {
-			data->tx.starved = false;
-		} else if (!data->tx.starved) {
-			data->tx.starved = true;
-			data->tx.starve_end = sys_timepoint_calc(AIROC_CTL_TIMEOUT);
-		} else if (sys_timepoint_expired(data->tx.starve_end)) {
-			LOG_ERR("no credit from the firmware");
-			airoc_die(dev);
+		if (sys_slist_is_empty(&data->ctl.pending)) {
+			data->ctl.waiting = false;
+		} else if (!data->ctl.waiting) {
+			data->ctl.waiting = true;
+			data->ctl.wait_end = sys_timepoint_calc(AIROC_CTL_TIMEOUT);
+		} else if (sys_timepoint_expired(data->ctl.wait_end)) {
+			data->ctl.waiting = false;
+			ctl = CONTAINER_OF(sys_slist_get(&data->ctl.pending), struct airoc_ctl,
+					   node);
+			LOG_WRN("no credit for %s %u", ctl->iovar != NULL ? ctl->iovar : "ioctl",
+				ctl->cmd);
+			airoc_ctl_timeout(dev, ctl);
+		} else {
+			/* The request keeps waiting for credit. */
 		}
 		return;
 	}
-	data->tx.starved = false;
+	data->ctl.waiting = false;
 	if (!data->tx.blocked && data->ctl.cur != NULL && !data->ctl.poked &&
 	    sys_timepoint_expired(data->ctl.poke_at)) {
 		data->ctl.poked = true;
