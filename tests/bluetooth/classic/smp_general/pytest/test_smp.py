@@ -1,4 +1,5 @@
 # Copyright 2025 NXP
+# Copyright (c) 2026 Silicon Laboratories Inc.
 #
 # SPDX-License-Identifier: Apache-2.0
 
@@ -29,7 +30,9 @@ from bumble.hci import (
     HCI_User_Confirmation_Request_Negative_Reply_Command,
     HCI_User_Confirmation_Request_Reply_Command,
     HCI_Write_Page_Timeout_Command,
+    OwnAddressType,
 )
+from bumble.keys import PairingKeys
 from bumble.l2cap import ClassicChannel, ClassicChannelSpec, L2CAP_Connection_Response
 from bumble.pairing import PairingConfig, PairingDelegate
 from bumble.sdp import (
@@ -47,6 +50,7 @@ from bumble.smp import (
     SMP_DISPLAY_YES_NO_IO_CAPABILITY,
     SMP_KEYBOARD_ONLY_IO_CAPABILITY,
     SMP_NO_INPUT_NO_OUTPUT_IO_CAPABILITY,
+    Session,
 )
 from bumble.snoop import BtSnooper
 from bumble.transport import open_transport_or_link
@@ -2409,6 +2413,74 @@ async def sm_rsp_009(hci_port, shell, dut, address, snoop_file) -> None:
     )
 
 
+async def sm_ctkd_existing_le(hci_port, shell, dut, address, snoop_file) -> None:
+    async with await open_transport_or_link(hci_port) as hci_transport:
+        device = Device.with_hci(
+            'Bumble',
+            Address('F0:F1:F2:F3:F4:F5'),
+            hci_transport.source,
+            hci_transport.sink,
+        )
+
+        device.classic_enabled = True
+        device.classic_sc_enabled = True
+        device.classic_smp_enabled = True
+        device.pairing_config_factory = lambda connection: PairingConfig(
+            sc=True,
+            mitm=False,
+            bonding=True,
+            delegate=PairingDelegate(SMP_NO_INPUT_NO_OUTPUT_IO_CAPABILITY),
+        )
+
+        device.host.snooper = BtSnooper(snoop_file)
+        await device_power_on(device)
+        await device.send_command(HCI_Write_Page_Timeout_Command(page_timeout=0xFFFF))
+        bumble_address = device.public_address.to_string().split('/P')[0]
+        await device.start_advertising(own_address_type=OwnAddressType.PUBLIC, auto_restart=True)
+
+        await send_cmd_to_iut(shell, dut, "br clear all", None)
+        await send_cmd_to_iut(shell, dut, "bt clear all", None)
+        await send_cmd_to_iut(shell, dut, "bt auth none", None)
+
+        # The LE ACL exists before the pairing over BR/EDR derives the LTK
+        le_address = f"P:{bumble_address}"
+        await send_cmd_to_iut(shell, dut, f"bt connect {le_address}", f"Connected: {le_address}")
+        await send_cmd_to_iut(
+            shell, dut, f"br connect {bumble_address}", f"Connected: {bumble_address}"
+        )
+        await send_cmd_to_iut(shell, dut, f"br select {bumble_address}", None)
+        await send_cmd_to_iut(
+            shell, dut, "bt security 2", f"Security changed: {bumble_address} level 2"
+        )
+
+        derived = False
+        for _ in range(10):
+            lines = shell.exec_command("bt bonds")
+            if check_shell_response(lines, f"Remote Identity: {le_address}"):
+                derived = True
+                break
+            await asyncio.sleep(1)
+        assert derived is True
+
+        # Bumble derives the LTK as the responder, without CT2, but does not store it
+        name = str(Address(address, Address.PUBLIC_DEVICE_ADDRESS))
+        keys = await device.keystore.get(name)
+        keys.ltk = PairingKeys.Key(value=Session.derive_ltk(keys.link_key.value, False))
+        await device.keystore.update(name, keys)
+
+        # Core v7.0, Vol 3, Part H, 2.4.3.2: not used on the LE ACL that existed before
+        await send_cmd_to_iut(shell, dut, f"bt select {le_address}", None)
+        lines = await send_cmd_to_iut(shell, dut, "bt security 2", None)
+        assert check_shell_response(lines, "Setting security failed \\(err -1\\)") is True
+
+        # but on a new one
+        await send_cmd_to_iut(shell, dut, "bt disconnect", f"Disconnected: {le_address}")
+        await send_cmd_to_iut(shell, dut, f"bt connect {le_address}", f"Connected: {le_address}")
+        await send_cmd_to_iut(
+            shell, dut, "bt security 2", f"Security changed: {le_address} level 2"
+        )
+
+
 class TestSmpServer:
     def test_sm_init_001(self, shell: Shell, dut: DeviceAdapter, smp_initiator_dut):
         """Verify that an initiator can successfully establish a secure connection with
@@ -2627,3 +2699,11 @@ class TestSmpServer:
         hci, iut_address = smp_initiator_dut
         with open(f"bumble_hci_{sys._getframe().f_code.co_name}.log", "wb") as snoop_file:
             asyncio.run(sm_rsp_009(hci, shell, dut, iut_address, snoop_file))
+
+    def test_sm_ctkd_existing_le(self, shell: Shell, dut: DeviceAdapter, smp_initiator_dut):
+        """Verify that an LTK derived over BR/EDR is not used on an LE ACL that existed before
+        the derivation, and is used on a new LE ACL."""
+        logger.info(f'test_sm_ctkd_existing_le {smp_initiator_dut}')
+        hci, iut_address = smp_initiator_dut
+        with open(f"bumble_hci_{sys._getframe().f_code.co_name}.log", "wb") as snoop_file:
+            asyncio.run(sm_ctkd_existing_le(hci, shell, dut, iut_address, snoop_file))
