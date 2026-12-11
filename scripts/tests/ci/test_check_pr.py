@@ -48,10 +48,9 @@ def run(monkeypatch, tmp_path, capsys):
     ],
 )
 def test_title(title, branch, rejected):
-    check = Title()
-    check.run(PullRequest.from_json(pull_request(title, branch)))
+    failures = list(Title().run(PullRequest.from_json(pull_request(title, branch))))
 
-    assert bool(check.failures) == rejected
+    assert bool(failures) == rejected
 
 
 @pytest.mark.parametrize(
@@ -64,10 +63,10 @@ def test_title(title, branch, rejected):
     ],
 )
 def test_description(body, rejected):
-    check = Description()
-    check.run(PullRequest.from_json(pull_request("doc: fix typo", "fix_typo", body)))
+    pr = PullRequest.from_json(pull_request("doc: fix typo", "fix_typo", body))
+    failures = list(Description().run(pr))
 
-    assert bool(check.failures) == rejected
+    assert bool(failures) == rejected
 
 
 def test_pull_request_from_json():
@@ -109,10 +108,11 @@ def test_annotation(run, monkeypatch):
 def test_broken_check_fails():
     class Broken(PullRequestCheck):
         def run(self, pr):
+            yield "found before the exception"
             raise RuntimeError("broken check")
 
     pr = PullRequest.from_json(pull_request("doc: fix typo", "fix_typo"))
     failures = check_pr.run_check(Broken, pr)
 
-    assert len(failures) == 1
-    assert "RuntimeError: broken check" in failures[0]
+    assert failures[0] == "found before the exception"
+    assert "RuntimeError: broken check" in failures[1]

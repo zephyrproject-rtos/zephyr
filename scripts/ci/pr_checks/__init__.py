@@ -21,7 +21,7 @@ with a name is run, so a check is added by adding a module:
 
         def run(self, pr):
             if "example" in pr.labels:
-                self.failure("What is wrong and what the author has to change.")
+                yield "What is wrong and what the author has to change."
 
 Modules whose name starts with an underscore are not loaded and can hold code
 shared between checks.
@@ -62,9 +62,8 @@ class PullRequest:
 
 class PullRequestCheck:
     """
-    Base class of the checks. A check sets 'name', implements run() and calls
-    failure() for every problem it finds. Its docstring is its description in
-    the list of checks.
+    Base class of the checks. A check sets 'name' and implements run(). Its
+    docstring is its description in the list of checks.
 
     name:
       Name of the check, unique among the checks.
@@ -77,18 +76,11 @@ class PullRequestCheck:
     name = None
     doc = None
 
-    def __init__(self):
-        self.failures = []
-
-    def failure(self, message):
-        """
-        Reports a problem with the pull request. 'message' says what is wrong
-        and what the author has to change.
-        """
-        self.failures.append(message)
-
     def run(self, pr):
-        """Checks the PullRequest 'pr'."""
+        """
+        Checks 'pr' and yields a message for every problem found. A message
+        says what is wrong and what the author has to change.
+        """
         raise NotImplementedError
 
 
