@@ -2925,18 +2925,28 @@ void bt_conn_identity_resolved(struct bt_conn *conn)
 	}
 }
 
-int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
-				uint8_t ediv[2], const uint8_t *ltk, size_t len)
+int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8], uint8_t ediv[2],
+				const uint8_t *ltk, size_t len, uint32_t key_flags)
 {
 	struct bt_hci_cp_le_start_encryption *cp;
 	struct net_buf *buf;
+	int err;
 
 	if (len > sizeof(cp->ltk)) {
 		return -EINVAL;
 	}
 
+	/* The properties of the key are recorded before the command is sent, because the
+	 * HCI event with the outcome of the encryption can be processed before the command
+	 * returns. A link has one encryption in progress at most.
+	 */
+	if (!atomic_cas(&conn->le.pending_enc_key, 0, (atomic_val_t)(len | key_flags))) {
+		return -EBUSY;
+	}
+
 	buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!buf) {
+		(void)atomic_clear(&conn->le.pending_enc_key);
 		return -ENOBUFS;
 	}
 
@@ -2950,7 +2960,12 @@ int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
 		(void)memset(cp->ltk + len, 0, sizeof(cp->ltk) - len);
 	}
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_START_ENCRYPTION, net_buf_take_plain(&buf), NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_START_ENCRYPTION, net_buf_take_plain(&buf), NULL);
+	if (err != 0) {
+		(void)atomic_clear(&conn->le.pending_enc_key);
+	}
+
+	return err;
 }
 #endif /* CONFIG_BT_SMP */
 
@@ -2974,13 +2989,11 @@ uint8_t bt_conn_enc_key_size(const struct bt_conn *conn)
 	}
 #endif /* CONFIG_BT_CLASSIC */
 
-	if (IS_ENABLED(CONFIG_BT_SMP)) {
-		const struct bt_keys *keys = conn->le.keys;
-
-		return keys != NULL ? keys->enc_size : 0U;
-	}
-
+#if defined(CONFIG_BT_SMP)
+	return (uint8_t)(atomic_get(&conn->le.enc_key) & BT_CONN_LE_ENC_KEY_SIZE_MASK);
+#else
 	return 0;
+#endif /* CONFIG_BT_SMP */
 }
 
 static void reset_pairing(struct bt_conn *conn)
