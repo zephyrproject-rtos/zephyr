@@ -2994,6 +2994,222 @@ ZTEST(net_tcp, test_client_rtt_fast_retransmit_unsent)
 	rtt_close(ctx);
 }
 
+/* Connect to a tester that does not use SACK, send count segments of one
+ * byte that the tester does not answer, let the tester acknowledge the first
+ * one with a zero window, and wait for the RTO. The retransmission timer then
+ * stops, as nothing can be sent.
+ */
+static struct net_context *zero_window_stall(int count)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+	int ret;
+
+	ctx = rtt_connect(0U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	rtt_hold = true;
+	for (int i = 0; i < count; i++) {
+		ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+		zassert_equal(ret, 1, "Failed to send data (%d)", ret);
+	}
+
+	tester_win = 0U;
+	rtt_inject_ack(base + 1U);
+	zassert_equal(conn->send_win, 0U, "Send window %u, expected 0", conn->send_win);
+
+	k_msleep(conn->rto + 20U);
+	zassert_false(k_work_delayable_is_pending(&conn->send_data_timer),
+		      "Retransmission timer runs with a zero window");
+
+	return ctx;
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send two segments, the peer answers none,
+ *   the peer acknowledges the first one with a zero window,
+ *   expect the retransmission timer to stop at the RTO, as it cannot send,
+ *   the peer answers two zero window probes,
+ *   the peer opens its window with an ACK of no new data,
+ *   expect the second segment to be sent once (no fast retransmit from the
+ *   probe answers), and the retransmission timer to run again.
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+
+	ctx = zero_window_stall(2);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	rtt_inject_ack(base);
+	rtt_inject_ack(base);
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base);
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_last_seq, base, "Segment sent from %u, expected %u", rtt_last_seq, base);
+	zexpect_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running after the window update");
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send three segments, the peer answers none,
+ *   the peer acknowledges the first one with a zero window,
+ *   expect the retransmission timer to stop at the RTO,
+ *   the peer opens its window with an ACK of the second segment,
+ *   expect the third segment to be sent once, and the retransmission timer
+ *   to run again.
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen_with_ack)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+
+	ctx = zero_window_stall(3);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base + 1U);
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_last_seq, base + 1U, "Segment sent from %u, expected %u", rtt_last_seq,
+		      base + 1U);
+	zexpect_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running after the window update");
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect with Nagle's algorithm on,
+ *   send one byte, then one more that Nagle's algorithm holds back,
+ *   the peer acknowledges the first byte with a zero window, which starts
+ *   the retransmission timer for the held byte,
+ *   half an RTO later, the peer opens its window with an ACK of no new data,
+ *   expect the held byte to be sent at once and only once, and the
+ *   retransmission timer to start again for it: a full RTO from the window
+ *   update, not only the half RTO that is left.
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen_before_rto)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+	k_ticks_t update_time;
+	k_ticks_t timeout;
+	int no_delay = 0;
+	int ret;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+
+	ctx = rtt_connect(0U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	zassert_ok(net_tcp_set_option(ctx, TCP_OPT_NODELAY, &no_delay, sizeof(no_delay)),
+		   "Failed to enable Nagle");
+
+	rtt_hold = true;
+	rtt_segments = 0U;
+	for (int i = 0; i < 2; i++) {
+		ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+		zassert_equal(ret, 1, "Failed to send data (%d)", ret);
+	}
+
+	zassert_equal(rtt_segments, 1U, "%u segments with Nagle's algorithm", rtt_segments);
+
+	tester_win = 0U;
+	rtt_inject_ack(base + 1U);
+	zassert_equal(conn->send_win, 0U, "Send window %u, expected 0", conn->send_win);
+	zassert_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running with queued data");
+
+	k_msleep(conn->rto / 2U);
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	update_time = k_uptime_ticks();
+	rtt_inject_ack(base + 1U);
+	timeout = k_work_delayable_expires_get(&conn->send_data_timer) - update_time;
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_last_seq, base + 1U, "Segment sent from %u, expected %u", rtt_last_seq,
+		      base + 1U);
+	zassert_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running after the window update");
+	zexpect_true(timeout >= (k_ticks_t)k_ms_to_ticks_floor64(conn->rto),
+		     "Retransmission timer expires %u ms after the window update, RTO %u ms",
+		     k_ticks_to_ms_floor32((uint64_t)timeout), conn->rto);
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send two segments, the peer answers none,
+ *   the peer acknowledges the first one with a zero window,
+ *   expect the retransmission timer to stop at the RTO, as it cannot send,
+ *   the peer answers two zero window probes,
+ *   the application closes the connection with data queued, which starts
+ *   the retransmission timer again,
+ *   before that timer expires, the peer opens its window with an ACK of no
+ *   new data,
+ *   expect the second segment to be sent once (no fast retransmit from the
+ *   probe answers).
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen_after_close)
+{
+	struct net_context *ctx;
+	struct net_pkt *reply;
+	struct tcp *conn;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+
+	ctx = zero_window_stall(2);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	rtt_inject_ack(base);
+	rtt_inject_ack(base);
+
+	net_context_put(ctx);
+	zassert_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running after the close");
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base);
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_last_seq, base, "Segment sent from %u, expected %u", rtt_last_seq, base);
+
+	/* The application has released the context: only reset the connection */
+	rtt_hold = false;
+	reply = prepare_rst_packet(NET_AF_INET, net_htons(MY_PORT), rtt_port);
+	zassert_not_null(reply, "Failed to prepare RST");
+	zassert_ok(net_recv_data(net_iface, reply), "Failed to send RST");
+	k_msleep(10);
+}
+
 #if defined(CONFIG_NET_TCP_SACK_RECV) || defined(CONFIG_NET_TCP_SACK_SEND)
 /* Connect to a tester that offers SACK and an MSS of TESTER_SACK_MSS. The
  * handshake takes 70 ms, so the RTO of about 210 ms leaves time for the ACKs
@@ -6977,6 +7193,7 @@ static void net_tcp_after(void *fixture)
 	ARG_UNUSED(fixture);
 
 	tcp_send_cb = NULL;
+	tester_win = NET_IPV6_MTU;
 	ack_at_window_edge_cleanup();
 	seg_release();
 	own_release();
