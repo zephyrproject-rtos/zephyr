@@ -28,6 +28,13 @@
 #include <zephyr/cache.h>
 #include <kernel_arch_interface.h>
 
+#if defined(CONFIG_SOC_SERIES_INTEL_ADSP_CAVS)
+#include <adsp_shim.h>
+
+/* Microseconds the bank power gating status must be stable after a change */
+#define CAVS_HPSRAM_STABLE_US		10
+#endif
+
 #define SRAM_BANK_PAGE_NUM   (SRAM_BANK_SIZE / CONFIG_MM_DRV_PAGE_SIZE)
 
 /* Microseconds a bank power change may take before it is treated as failed */
@@ -93,6 +100,20 @@ static uint32_t get_hpsram_bank_idx(uintptr_t pa)
 	uint32_t phys_offset = pa - L2_SRAM_BASE;
 
 	return (phys_offset / SRAM_BANK_SIZE);
+}
+
+/**
+ * Get the number of HPSRAM banks present in hardware.
+ *
+ * @return Number of HPSRAM banks.
+ */
+static uint32_t adsp_hpsram_get_bank_count(void)
+{
+#if defined(CONFIG_SOC_SERIES_INTEL_ADSP_ACE)
+	return ace_hpsram_get_bank_count();
+#else
+	return L2_SRAM_BANK_NUM;
+#endif
 }
 
 /**
@@ -210,6 +231,62 @@ static int sys_mm_drv_hpsram_pwr(uint32_t bank_idx, bool enable, bool non_blocki
 	if (!non_blocking &&
 	    !WAIT_FOR(HPSRAM_REGS(bank_idx)->HSxPGISTS != enable, HPSRAM_PWR_TIMEOUT_US,
 		      k_busy_wait(1))) {
+		return -ETIMEDOUT;
+	}
+#elif defined(CONFIG_SOC_SERIES_INTEL_ADSP_CAVS)
+	/*
+	 * cAVS gates the banks through one bit per bank in segment registers
+	 * of EBB_SEG_SIZE banks, a set bit gates the bank. Power changes need
+	 * the HPSRAM LDO on, as in hp_sram_pm_banks().
+	 */
+	volatile struct cavs_hpsram_regs *regs;
+	uint32_t mask;
+	int stable = 0;
+
+	if (bank_idx >= adsp_hpsram_get_bank_count()) {
+		return -EINVAL;
+	}
+
+	/* The status has to be watched to know when the bank can be used */
+	if (non_blocking) {
+		return -ENOTSUP;
+	}
+
+	regs = HPSRAM_REGS(bank_idx / EBB_SEG_SIZE);
+	mask = BIT(bank_idx % EBB_SEG_SIZE);
+
+	CAVS_SHIM.ldoctl = (CAVS_SHIM.ldoctl & ~SHIM_LDOCTL_HPSRAM_MASK) |
+			   SHIM_LDOCTL_HPSRAM_LDO_ON;
+	k_busy_wait(1);
+
+	if (enable) {
+		regs->HSxPGCTL &= ~mask;
+		regs->HSxRMCTL &= ~mask;
+	} else {
+		regs->HSxPGCTL |= mask;
+		regs->HSxRMCTL |= mask;
+	}
+
+	/*
+	 * The status can show the new state before the bank has settled, and
+	 * a bank used too early after power up fails with a PIF error. Wait
+	 * until the status is stable.
+	 */
+	for (int waited = 0;
+	     stable < CAVS_HPSRAM_STABLE_US && waited < HPSRAM_PWR_TIMEOUT_US; waited++) {
+		if (!!(regs->HSxPGISTS & mask) == enable) {
+			stable = 0;
+		} else {
+			stable++;
+		}
+		k_busy_wait(1);
+	}
+
+	k_busy_wait(1);
+	CAVS_SHIM.ldoctl = (CAVS_SHIM.ldoctl & ~SHIM_LDOCTL_HPSRAM_MASK) |
+			   SHIM_LDOCTL_HPSRAM_LDO_BYPASS;
+
+	if (stable < CAVS_HPSRAM_STABLE_US) {
 		return -ETIMEDOUT;
 	}
 #endif
@@ -898,7 +975,7 @@ static int sys_mm_drv_mm_init(const struct device *dev)
 	 * in runtime.
 	 */
 
-	uint32_t avalible_memory_size = ace_hpsram_get_bank_count() * SRAM_BANK_SIZE;
+	uint32_t avalible_memory_size = adsp_hpsram_get_bank_count() * SRAM_BANK_SIZE;
 
 	L2_PHYS_SRAM_REGION.info.num_blocks = avalible_memory_size / CONFIG_MM_DRV_PAGE_SIZE;
 
@@ -970,6 +1047,11 @@ static int sys_mm_drv_mm_init(const struct device *dev)
 	return 0;
 }
 
+#if defined(CONFIG_SOC_SERIES_INTEL_ADSP_ACE)
+/*
+ * L2 context save and restore for the ACE IMR D3 flow. cAVS does not keep the
+ * L2 context over D3, so it has no use for them.
+ */
 static void adsp_mm_save_context(void *storage_buffer)
 {
 	uint16_t entry;
@@ -1113,12 +1195,16 @@ static const struct intel_adsp_tlb_api adsp_tlb_api_func = {
 	.save_context = adsp_mm_save_context,
 	.get_storage_size = adsp_mm_get_storage_size
 };
+#define ADSP_TLB_API	(&adsp_tlb_api_func)
+#else
+#define ADSP_TLB_API	NULL
+#endif /* CONFIG_SOC_SERIES_INTEL_ADSP_ACE */
 
-DEVICE_DT_DEFINE(DT_INST(0, intel_adsp_mtl_tlb),
+DEVICE_DT_DEFINE(DT_DRV_INST(0),
 		sys_mm_drv_mm_init,
 		NULL,
 		NULL,
 		NULL,
 		POST_KERNEL,
 		0,
-		&adsp_tlb_api_func);
+		ADSP_TLB_API);
