@@ -261,6 +261,7 @@
 			       <&gpdma1 3 8 (STM32_DMA_PERIPH_RX | STM32_DMA_16BITS |
 					     STM32_DMA_PRIORITY_HIGH)>;
 			dma-names = "tx", "rx";
+			st,full-duplex;
 			interrupts = <56 0>;
 			status = "disabled";
 		};
@@ -291,6 +292,7 @@
 			       <&gpdma1 5 10 (STM32_DMA_PERIPH_RX | STM32_DMA_16BITS |
 					      STM32_DMA_PRIORITY_HIGH)>;
 			dma-names = "tx", "rx";
+			st,full-duplex;
 			interrupts = <57 0>;
 			status = "disabled";
 		};
@@ -446,6 +448,7 @@
 			       <&gpdma1 1 6 (STM32_DMA_PERIPH_RX | STM32_DMA_16BITS |
 					     STM32_DMA_PRIORITY_HIGH)>;
 			dma-names = "tx", "rx";
+			st,full-duplex;
 			interrupts = <55 0>;
 			status = "disabled";
 		};
