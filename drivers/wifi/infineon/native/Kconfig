@@ -13,6 +13,13 @@ config WIFI_AIROC_COUNTRY
 	  allows. With the worldwide code "XX" a CYW43439 only uses 802.11g
 	  rates.
 
+config WIFI_AIROC_FW_ROAMING
+	bool "Firmware roaming"
+	help
+	  Let the firmware look for a better access point of the same network
+	  on its own while connected, and move to it. Off, the firmware stays
+	  with the access point it joined.
+
 config WIFI_AIROC_NATIVE_STACK_SIZE
 	int "Driver thread stack size"
 	default 2048

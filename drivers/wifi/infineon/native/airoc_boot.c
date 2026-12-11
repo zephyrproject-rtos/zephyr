@@ -407,6 +407,8 @@ int airoc_setup(const struct device *dev)
 		char code[4];
 	} country = {.rev = sys_cpu_to_le32(-1)};
 	uint8_t mask[AIROC_E_MASK_LEN] = {0};
+	uint32_t roam_off =
+		sys_cpu_to_le32(IS_ENABLED(CONFIG_WIFI_AIROC_FW_ROAMING) ? 0U : 1U);
 	uint32_t val = 0;
 	int ret;
 
@@ -421,6 +423,9 @@ int airoc_setup(const struct device *dev)
 	 * order, with reorder data in the BDC header that this driver skips.
 	 */
 	(void)airoc_set(dev, "ampdu_hostreorder", &val, sizeof(val));
+	if (airoc_set(dev, "roam_off", &roam_off, sizeof(roam_off)) != 0) {
+		LOG_WRN("roam_off refused");
+	}
 	strncpy(country.abbrev, CONFIG_WIFI_AIROC_COUNTRY, sizeof(country.abbrev) - 1U);
 	strncpy(country.code, CONFIG_WIFI_AIROC_COUNTRY, sizeof(country.code) - 1U);
 	ret = airoc_set(dev, "country", &country, sizeof(country));
