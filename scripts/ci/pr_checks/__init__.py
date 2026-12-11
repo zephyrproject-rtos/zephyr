@@ -11,7 +11,9 @@ scripts/ci/check_compliance.py.
 Every module of this package is loaded and every PullRequestCheck subclass
 with a name is run, so a check is added by adding a module:
 
-    from pr_checks import PullRequestCheck
+    from collections.abc import Iterator
+
+    from pr_checks import PullRequest, PullRequestCheck
 
 
     class Example(PullRequestCheck):
@@ -19,7 +21,7 @@ with a name is run, so a check is added by adding a module:
 
         name = "Example"
 
-        def run(self, pr):
+        def run(self, pr: PullRequest) -> Iterator[str]:
             if "example" in pr.labels:
                 yield "What is wrong and what the author has to change."
 
@@ -29,9 +31,10 @@ shared between checks.
 
 import importlib
 import pkgutil
-from collections.abc import Mapping
+from abc import ABC, abstractmethod
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,7 +63,7 @@ class PullRequest:
         )
 
 
-class PullRequestCheck:
+class PullRequestCheck(ABC):
     """
     Base class of the checks. A check sets 'name' and implements run(). Its
     docstring is its description in the list of checks.
@@ -73,18 +76,18 @@ class PullRequestCheck:
       the failures.
     """
 
-    name = None
-    doc = None
+    name: ClassVar[str | None] = None
+    doc: ClassVar[str | None] = None
 
-    def run(self, pr):
+    @abstractmethod
+    def run(self, pr: PullRequest) -> Iterator[str]:
         """
         Checks 'pr' and yields a message for every problem found. A message
         says what is wrong and what the author has to change.
         """
-        raise NotImplementedError
 
 
-def load_checks():
+def load_checks() -> list[type[PullRequestCheck]]:
     """
     Imports the modules of this package and returns the checks they define,
     sorted by name.
@@ -93,7 +96,7 @@ def load_checks():
         if not module.name.startswith("_"):
             importlib.import_module(f"{__name__}.{module.name}")
 
-    checks = {}
+    checks: dict[str, type[PullRequestCheck]] = {}
     pending = PullRequestCheck.__subclasses__()
     while pending:
         check = pending.pop()

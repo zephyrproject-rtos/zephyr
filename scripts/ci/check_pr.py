@@ -22,11 +22,12 @@ import os
 import sys
 import textwrap
 import traceback
+from collections.abc import Sequence
 
-from pr_checks import PullRequest, load_checks
+from pr_checks import PullRequest, PullRequestCheck, load_checks
 
 
-def parse_args(argv):
+def parse_args(argv: Sequence[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -52,7 +53,7 @@ def parse_args(argv):
     return parser, parser.parse_args(argv)
 
 
-def load_pull_request(path):
+def load_pull_request(path: str) -> PullRequest:
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
 
@@ -65,7 +66,7 @@ def load_pull_request(path):
         sys.exit(f"error: {path} does not describe a pull request")
 
 
-def run_check(check_class, pr):
+def run_check(check_class: type[PullRequestCheck], pr: PullRequest) -> list[str]:
     """Runs a check on 'pr' and returns its failure messages."""
     failures = []
     try:
@@ -77,7 +78,7 @@ def run_check(check_class, pr):
     return failures
 
 
-def report(check_class, message):
+def report(check_class: type[PullRequestCheck], message: str) -> None:
     if check_class.doc:
         message += f"\nSee {check_class.doc}"
 
@@ -89,7 +90,7 @@ def report(check_class, message):
         print(textwrap.indent(message, "    "))
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser, args = parse_args(argv)
 
     checks = load_checks()
