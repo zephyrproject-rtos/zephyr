@@ -61,7 +61,7 @@ description: |
 
 compatible: "st,stm32-dma-v1"
 
-include: st,stm32-dma.yaml
+include: st,stm32-dma-common.yaml
 
 properties:
   "#dma-cells":
