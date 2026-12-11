@@ -308,8 +308,13 @@ FUNC_NORETURN void z_irq_spurious(const void *unused)
 {
 	ARG_UNUSED(unused);
 
+#ifdef CONFIG_EMPTY_IRQ_SPURIOUS
+	for (;;) {
+	}
+#else
 	LOG_ERR("Spurious interrupt detected!");
 	z_hexagon_fatal_error(K_ERR_SPURIOUS_IRQ);
+#endif
 
 	CODE_UNREACHABLE;
 }
