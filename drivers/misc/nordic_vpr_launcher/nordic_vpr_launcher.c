@@ -18,6 +18,9 @@
 #endif
 
 #include <nrf_vpr_launcher.h>
+#if defined(CONFIG_NORDIC_VPR_LAUNCHER_LZ4)
+#include <lz4.h>
+#endif
 #include <hal/nrf_vpr.h>
 #if (DT_ANY_INST_HAS_BOOL_STATUS_OKAY(enable_secure) || \
 	 DT_ANY_INST_HAS_BOOL_STATUS_OKAY(enable_dma_secure)) && \
@@ -82,14 +85,59 @@ static const struct nrf_vpr_launcher_image *nordic_vpr_launcher_image_find(uintp
 	return NULL;
 }
 
+/* Load the code from the nrf_vpr_launcher_image to the execution memory. Return the size of the
+ * code loaded to the execution memory or a negative error code.
+ */
+static int nordic_vpr_launcher_image_load(const struct nordic_vpr_launcher_config *config,
+					  const struct nrf_vpr_launcher_image *img)
+{
+	if ((img->flags & NRF_VPR_LAUNCHER_IMAGE_FLAG_LZ4) != 0U) {
+#if defined(CONFIG_NORDIC_VPR_LAUNCHER_LZ4)
+		/* Decompress directly to the execution memory. */
+		int len = LZ4_decompress_safe((const char *)img->code, (char *)config->exec_addr,
+					      (int)img->size, (int)config->exec_size);
+
+		if (len < 0) {
+			LOG_ERR("VPR (%p) code decompression failed (%d)", config->vpr, len);
+			return -EIO;
+		}
+
+		LOG_DBG("Decompressed VPR (%p) code from %p to %p (%zu -> %d bytes)", config->vpr,
+			(void *)img->code, (void *)config->exec_addr, img->size, len);
+		return len;
+#else
+		LOG_ERR("VPR (%p) code is compressed, enable CONFIG_NORDIC_VPR_LAUNCHER_LZ4",
+			config->vpr);
+		return -ENOTSUP;
+#endif
+	}
+
+	if (img->size > config->exec_size) {
+		LOG_ERR("VPR (%p) code (%zu bytes) exceeds execution memory (%zu bytes)",
+			config->vpr, img->size, config->exec_size);
+		return -ENOMEM;
+	}
+
+	LOG_DBG("Loading VPR (%p) from %p to %p (%zu bytes)", config->vpr, (void *)img->code,
+		(void *)config->exec_addr, img->size);
+	nordic_vpr_launcher_copy(config->exec_addr, (uintptr_t)img->code, img->size);
+
+	return (int)img->size;
+}
+
 static int nordic_vpr_launcher_load(const struct nordic_vpr_launcher_config *config)
 {
-	uintptr_t src_addr = config->src_addr;
-	size_t size = config->exec_size;
+	size_t size;
 
-	if (src_addr == 0) {
+	if (config->src_addr != 0) {
+		size = config->exec_size;
+		LOG_DBG("Loading VPR (%p) from %p to %p (%zu bytes)", config->vpr,
+			(void *)config->src_addr, (void *)config->exec_addr, size);
+		nordic_vpr_launcher_copy(config->exec_addr, config->src_addr, size);
+	} else {
 		const struct nrf_vpr_launcher_image *img =
 			nordic_vpr_launcher_image_find(config->exec_addr);
+		int len;
 
 		if (img == NULL) {
 			LOG_DBG("No code found for VPR (%p) at %p", config->vpr,
@@ -97,24 +145,20 @@ static int nordic_vpr_launcher_load(const struct nordic_vpr_launcher_config *con
 			return 0;
 		}
 
-		if (img->size > config->exec_size) {
-			LOG_ERR("VPR (%p) code (%zu bytes) exceeds execution memory (%zu bytes)",
-				config->vpr, img->size, config->exec_size);
-			return -ENOMEM;
+		len = nordic_vpr_launcher_image_load(config, img);
+		if (len < 0) {
+			return len;
 		}
-
-		src_addr = (uintptr_t)img->code;
-		size = img->size;
+		size = (size_t)len;
 	}
 
-	if (size == 0U) {
-		return 0;
+#if defined(CONFIG_DCACHE)
+	if (size > 0U) {
+		LOG_DBG("Writing back cache with loaded VPR (from %p %zu bytes)",
+			(void *)config->exec_addr, size);
+		sys_cache_data_flush_range((void *)config->exec_addr, size);
 	}
-
-	LOG_DBG("Loading VPR (%p) from %p to %p (%zu bytes)", config->vpr, (void *)src_addr,
-		(void *)config->exec_addr, size);
-	nordic_vpr_launcher_copy(config->exec_addr, src_addr, size);
-	(void)sys_cache_data_flush_range((void *)config->exec_addr, size);
+#endif
 
 	return 0;
 }

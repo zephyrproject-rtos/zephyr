@@ -12,6 +12,14 @@ config NORDIC_VPR_LAUNCHER
 	  When enabled, the VPR coprocessors will be automatically launched
 	  during system initialization.
 
+config NORDIC_VPR_LAUNCHER_LZ4
+	bool "Support for LZ4 compressed VPR code"
+	select LZ4
+	default y
+	help
+	  Allow loading of VPR code, which is stored compressed with LZ4 in the
+	  nrf_vpr_launcher_image section. It is enabled by sysbuild if needed.
+
 if NORDIC_VPR_LAUNCHER
 
 module = NORDIC_VPR_LAUNCHER
