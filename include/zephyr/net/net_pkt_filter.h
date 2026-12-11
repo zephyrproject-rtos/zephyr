@@ -707,6 +707,11 @@ extern npf_test_fn_t npf_rate_limit_over;
  * other interface, such as the loopback, PPP or OpenThread one, neither the
  * match nor the unmatch variant of a condition is true.
  *
+ * The send rules are applied to a packet before the Ethernet L2 builds its
+ * header, so neither variant is true for it either. Only the frame of a raw
+ * packet socket and a frame that a bridge forwards have their Ethernet header
+ * already.
+ *
  * @since 3.0
  * @version 0.8.0
  * @{
