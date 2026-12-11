@@ -284,11 +284,10 @@ static inline void ts_register_tx_event(const struct device *dev,
 	}
 }
 
-static inline void eth_wait_for_ptp_ts(const struct device *dev, struct net_pkt *pkt)
+static inline void eth_wait_for_ptp_ts(const struct device *dev)
 {
 	struct nxp_enet_mac_data *data = dev->data;
 
-	net_pkt_ref(pkt);
 	while (k_sem_take(&data->ptp.ptp_ts_sem, K_MSEC(200)) != 0) {
 		LOG_ERR("error on take PTP semaphore");
 	}
@@ -446,20 +445,26 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 		eth_nxp_enet_clear_tx_chksum(data->tx_frame_buf, total_len);
 	}
 
-	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt);
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
 	/*
 	 * Without a running 1588 timer there is no timestamp, and reading the timer when the
 	 * frame is reclaimed would wait forever with interrupts locked
 	 */
-	frame_is_timestamped = frame_is_timestamped && data->ptp.ptp_running;
+	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt) && data->ptp.ptp_running;
+#else
+	/* Without the PTP clock driver no TX timestamp and no reclaim callback exist */
+	frame_is_timestamped = false;
 #endif
 
 	/*
-	 * The reclaim callback releases the packet given as frame context. Only a
-	 * timestamped frame gets a reference for it, in eth_wait_for_ptp_ts(), so
-	 * only that frame carries the packet.
+	 * The reclaim callback releases the packet given as frame context, so only
+	 * a timestamped frame carries the packet, with a reference for it. Take
+	 * the reference before the send: the TX interrupt can release it as soon
+	 * as the frame is out.
 	 */
+	if (frame_is_timestamped) {
+		net_pkt_ref(pkt);
+	}
 
 	/*
 	 * With TX reclaim, the TX interrupt changes the same SDK ring state
@@ -488,13 +493,16 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 
 	if (ret != kStatus_Success) {
 		LOG_ERR("ENET_SendFrame error: %d", ret);
+		if (frame_is_timestamped) {
+			net_pkt_unref(pkt);
+		}
 		/* The frame did not go to the ring, so its token goes back here */
 		k_sem_give(&data->tx_buf_sem);
 		return -EIO;
 	}
 
 	if (frame_is_timestamped) {
-		eth_wait_for_ptp_ts(dev, pkt);
+		eth_wait_for_ptp_ts(dev);
 	}
 
 	return 0;
