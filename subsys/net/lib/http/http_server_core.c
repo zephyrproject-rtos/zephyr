@@ -501,6 +501,9 @@ static int accept_new_client(int server_fd)
 	int new_socket;
 	net_socklen_t addrlen;
 	struct net_sockaddr_storage sa;
+	struct zsock_timeval send_timeout = {
+		.tv_sec = CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT,
+	};
 
 	memset(&sa, 0, sizeof(sa));
 	addrlen = sizeof(sa);
@@ -517,6 +520,15 @@ static int accept_new_client(int server_fd)
 				     &(int){1}, sizeof(int)) < 0) {
 			LOG_DBG("[%d] failed to set TCP_NODELAY (%d)", new_socket, errno);
 		}
+	}
+
+	/* A client that stops reading must not keep the server thread in a
+	 * send forever. The inactivity timer cannot stop such a send: it only
+	 * shuts down the receive side of the socket.
+	 */
+	if (zsock_setsockopt(new_socket, ZSOCK_SOL_SOCKET, ZSOCK_SO_SNDTIMEO, &send_timeout,
+			     sizeof(send_timeout)) < 0) {
+		LOG_DBG("[%d] failed to set SO_SNDTIMEO (%d)", new_socket, errno);
 	}
 
 	const char * const addrstr =
@@ -781,6 +793,7 @@ static void init_client_ctx(struct http_client_ctx *client, const struct http_se
 	client->hpack_table_missed = false;
 	client->send_window_size = HTTP2_INITIAL_WINDOW_SIZE;
 	client->peer_initial_window_size = HTTP2_INITIAL_WINDOW_SIZE;
+	client->send_timed_out = false;
 
 	if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
 		client->is_h3 = false;
@@ -1352,6 +1365,8 @@ static void handle_http_data(struct http_server_ctx *ctx, int i)
 	if (ret < 0 && ret != -EAGAIN) {
 		if (ret == -ENOTCONN) {
 			LOG_DBG("Client closed connection while handling request");
+		} else if (client->send_timed_out) {
+			LOG_DBG("Client did not take the response in time (%d)", ret);
 		} else {
 			LOG_ERR("HTTP request handling error (%d)", ret);
 		}
@@ -1984,13 +1999,43 @@ void http_server_get_content_type_from_extension(char *url, char *content_type,
 	}
 }
 
+/* Map a send that timed out to -ETIMEDOUT and mark the client, so that the
+ * client is closed with no 500 response. A send times out with EAGAIN after
+ * SO_SNDTIMEO, or, on a TCP socket without TLS, with ENOBUFS after
+ * CONFIG_NET_SOCKET_MAX_SEND_WAIT. On a TLS socket ENOBUFS means that no
+ * network buffer was free. HTTP/3 stream errors are returned unchanged.
+ */
+static int handle_send_error(struct http_client_ctx *client, int err)
+{
+	bool timeout = (err == EAGAIN);
+
+	if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3) && client->is_h3) {
+		return -err;
+	}
+
+	if ((err == ENOBUFS) && (client->service != NULL)) {
+		bool is_tls = COND_CODE_1(CONFIG_NET_SOCKETS_SOCKOPT_TLS,
+					  (client->service->sec_tag_list != NULL), (false));
+
+		timeout = !is_tls;
+	}
+
+	if (!timeout) {
+		return -err;
+	}
+
+	client->send_timed_out = true;
+
+	return -ETIMEDOUT;
+}
+
 int http_server_sendall(struct http_client_ctx *client, const void *buf, size_t len)
 {
 	while (len) {
 		ssize_t out_len = zsock_send(client->fd, buf, len, 0);
 
 		if (out_len < 0) {
-			return -errno;
+			return handle_send_error(client, errno);
 		}
 
 		buf = (const char *)buf + out_len;
@@ -2030,7 +2075,7 @@ int http_server_sendall_iov(struct http_client_ctx *client, struct net_iovec *io
 
 		if (out_len < 0) {
 			if (errno != EOPNOTSUPP && errno != ENOTSUP) {
-				return -errno;
+				return handle_send_error(client, errno);
 			}
 
 			/* The socket does not support sendmsg(), send the remaining
