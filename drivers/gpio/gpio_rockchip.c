@@ -410,9 +410,6 @@ ZTESTABLE_STATIC DEVICE_API(gpio, gpio_rockchip_api) = {
 #define GPIO_ROCKCHIP_CLOCKS_INIT(inst)
 #endif
 
-#define GPIO_ROCKCHIP_IRQ_FLAGS(inst)                                                              \
-	COND_CODE_1(DT_INST_IRQ_HAS_CELL(inst, flags), (DT_INST_IRQ(inst, flags)), (0))
-
 #define GPIO_ROCKCHIP_IRQ_DEF(inst)                                                                \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, interrupts),                                       \
 		    (static void gpio_rockchip_irq_config_##inst(const struct device *port)        \
@@ -420,7 +417,7 @@ ZTESTABLE_STATIC DEVICE_API(gpio, gpio_rockchip_api) = {
 			     ARG_UNUSED(port);                                                     \
 			     IRQ_CONNECT(DT_INST_IRQN(inst), DT_INST_IRQ(inst, priority),          \
 					 gpio_rockchip_isr, DEVICE_DT_INST_GET(inst),              \
-					 GPIO_ROCKCHIP_IRQ_FLAGS(inst));                           \
+					 DT_INST_IRQ_OR(inst, flags, 0));                          \
 			     irq_enable(DT_INST_IRQN(inst));                                       \
 		     }),                                                                           \
 		    ())
