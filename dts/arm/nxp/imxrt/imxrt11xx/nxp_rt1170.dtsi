@@ -27,6 +27,14 @@
 			zephyr,memory-region = "OCRAM2";
 		};
 
+		xecc_semc: edac@40024000 {
+			compatible = "nxp,xecc";
+			reg = <0x40024000 0x4000>;
+			interrupts = <214 0>, <215 0>;
+			interrupt-names = "correctable", "uncorrectable";
+			status = "disabled";
+		};
+
 		enet_qos: ethernet@4043c000 {
 			compatible = "nxp,enet-qos", "snps,dwmac";
 			reg = <0x4043c000 0x4000>;
