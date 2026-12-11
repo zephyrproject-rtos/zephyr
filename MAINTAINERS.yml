@@ -1566,7 +1566,6 @@ Documentation Infrastructure:
   maintainers:
     - kartben
   collaborators:
-    - gmarull
     - carlescufi
     - nashif
   files:
@@ -2783,7 +2782,6 @@ Documentation Infrastructure:
 "Drivers: Pin Control":
   status: odd fixes
   collaborators:
-    - gmarull
     - lucien-nxp
   files:
     - doc/hardware/pinctrl/
@@ -6397,7 +6395,6 @@ Shields:
 SiFli SF32LB Platforms:
   status: maintained
   maintainers:
-    - gmarull
     - HalfSweet
   collaborators:
     - cameled
@@ -7662,7 +7659,6 @@ West:
 "West project: hal_sifli":
   status: maintained
   maintainers:
-    - gmarull
     - HalfSweet
   collaborators:
     - cameled
