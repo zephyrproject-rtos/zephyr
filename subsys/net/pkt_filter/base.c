@@ -138,7 +138,12 @@ static enum net_verdict lock_evaluate(struct npf_rule_list *rules, struct net_pk
 
 bool net_pkt_filter_send_ok(struct net_pkt *pkt)
 {
-	enum net_verdict result = lock_evaluate(&npf_send_rules, pkt);
+	enum net_verdict result;
+
+	/* Tell the conditions that the L2 has not built the link layer header */
+	net_pkt_set_npf_send(pkt, true);
+	result = lock_evaluate(&npf_send_rules, pkt);
+	net_pkt_set_npf_send(pkt, false);
 
 	return result == NET_OK;
 }
