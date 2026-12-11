@@ -41,6 +41,17 @@ struct modem_pipe *modem_pipelink_get_pipe(struct modem_pipelink *link)
 	return link->pipe;
 }
 
+const struct modem_chat_script *modem_pipelink_get_setup_script(struct modem_pipelink *link)
+{
+	const struct modem_chat_script *script = NULL;
+
+	K_SPINLOCK(&link->spinlock) {
+		script = link->setup_script;
+	}
+
+	return script;
+}
+
 void modem_pipelink_release(struct modem_pipelink *link)
 {
 	K_SPINLOCK(&link->spinlock) {
@@ -52,9 +63,18 @@ void modem_pipelink_release(struct modem_pipelink *link)
 void modem_pipelink_init(struct modem_pipelink *link, struct modem_pipe *pipe)
 {
 	link->pipe = pipe;
+	link->setup_script = NULL;
 	link->callback = NULL;
 	link->user_data = NULL;
 	link->connected = false;
+}
+
+void modem_pipelink_set_setup_script(struct modem_pipelink *link,
+				     const struct modem_chat_script *script)
+{
+	K_SPINLOCK(&link->spinlock) {
+		link->setup_script = script;
+	}
 }
 
 void modem_pipelink_notify_connected(struct modem_pipelink *link)
