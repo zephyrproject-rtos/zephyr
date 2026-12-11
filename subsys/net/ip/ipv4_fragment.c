@@ -184,6 +184,40 @@ static void ipv4_reassembly_timeout(struct k_work *work)
 	}
 }
 
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+/* The payload sum of the datagram is the sum of the payload sums of its
+ * fragments: they do not overlap (ipv4_fragments_are_ready() checked it),
+ * and each one starts at a multiple of 8 bytes, so no sum needs a byte swap.
+ * The first fragment keeps the total only if every fragment has a sum, else
+ * it would hold the sum of its own payload only.
+ */
+static void ipv4_reassembly_payload_sum(struct net_ipv4_reassembly *reass)
+{
+	uint32_t total = 0U;
+	uint16_t sum;
+	int i;
+
+	for (i = 0; i < CONFIG_NET_IPV4_FRAGMENT_MAX_PKT && reass->pkt[i] != NULL; i++) {
+		if (!net_pkt_rx_payload_sum(reass->pkt[i], &sum)) {
+			net_pkt_clear_rx_payload_sum(reass->pkt[0]);
+			return;
+		}
+
+		total += sum;
+	}
+
+	total = (total & 0xffffU) + (total >> 16);
+	total = (total & 0xffffU) + (total >> 16);
+
+	net_pkt_set_rx_payload_sum(reass->pkt[0], (uint16_t)total);
+}
+#else
+static inline void ipv4_reassembly_payload_sum(struct net_ipv4_reassembly *reass)
+{
+	ARG_UNUSED(reass);
+}
+#endif /* CONFIG_NET_PKT_RX_PAYLOAD_SUM */
+
 static struct net_pkt *ipv4_reassemble_packet(struct net_ipv4_reassembly *reass)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv4_access, struct net_ipv4_hdr);
@@ -198,6 +232,9 @@ static struct net_pkt *ipv4_reassemble_packet(struct net_ipv4_reassembly *reass)
 	k_work_cancel_delayable(&reass->timer);
 
 	NET_ASSERT(reass->pkt[0]);
+
+	/* Before the merge, which frees all fragments but the first */
+	ipv4_reassembly_payload_sum(reass);
 
 	last = net_buf_frag_last(reass->pkt[0]->buffer);
 
