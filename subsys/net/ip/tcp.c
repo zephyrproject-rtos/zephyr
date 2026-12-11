@@ -3447,19 +3447,12 @@ static void tcp_send_after_zero_window(struct tcp *conn)
 	idle = (conn->unacked_len == 0);
 
 #ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
-	/* Without SACK, each ACK of no new data with no payload counts as a
-	 * duplicate ACK while data is queued, for example the answers to the
-	 * zero window probes. With no data in flight, these ACKs must not
-	 * start a fast retransmit: when the peer has acknowledged all the data
-	 * sent, they are not duplicate ACKs (RFC 5681, section 2: the sender
-	 * must have outstanding data), and after an RTO, duplicate ACKs of the
-	 * data sent before it must not start a fast retransmit (RFC 6582,
-	 * sections 3.2 and 4). So the count starts again here. Without SACK,
-	 * the duplicate ACK code later in tcp_in() then counts this window
-	 * update, if it has no payload, as the first duplicate ACK. Without
-	 * the clear, after two probe answers the window update would be the
-	 * third duplicate ACK, and a fast retransmit would send the data of
-	 * this send again.
+	/* The ACKs with no data in flight, for example the answers to the zero
+	 * window probes, and this window update are not duplicate ACKs
+	 * (RFC 5681, section 2, see tcp_dup_ack_check()). But the count can
+	 * still hold duplicate ACKs from before an RTO, and these must not
+	 * start a fast retransmit of the data sent here (RFC 6582, sections
+	 * 3.2 and 4). So with no data in flight, the count starts again here.
 	 */
 	if (idle) {
 		conn->dup_ack_cnt = 0;
@@ -4650,6 +4643,34 @@ static void tcp_check_sock_options(struct tcp *conn)
 	}
 }
 
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+/* Test if a segment is a duplicate ACK as RFC 5681, section 2, defines it,
+ * and record the window that it advertises for the next test. win is that
+ * window, scaled but not limited to send_win_max: two windows above that
+ * limit are different windows too.
+ *
+ * An ACK that advertises a zero window does not count as an RFC 5681
+ * duplicate ACK. RFC 5681 does not say this. But with a zero send window,
+ * the fast retransmit cannot send. With SACK, tcp_sack_ack() still counts
+ * such an ACK when it brings new SACK information.
+ *
+ * Call it before the segment changes the data in flight. When a zero window
+ * opens, tcp_send_after_zero_window() puts data in flight, and the ACK that
+ * opened the window cannot be a duplicate ACK of that data. A retransmission
+ * timeout that finds a zero window leaves unacked_len at 0 until the window
+ * opens, so the answers to the zero window probes do not count.
+ */
+static bool tcp_dup_ack_check(struct tcp *conn, struct tcphdr *th, size_t len, uint32_t win)
+{
+	bool same_win = (win == conn->send_win_adv);
+
+	conn->send_win_adv = win;
+
+	return (conn->unacked_len > 0) && (len == 0) && ((th_flags(th) & (SYN | FIN)) == 0) &&
+	       (net_tcp_seq_cmp(th_ack(th), conn->seq) == 0) && same_win && (win != 0U);
+}
+#endif /* CONFIG_NET_TCP_FAST_RETRANSMIT */
+
 /* TCP state machine, everything happens here */
 static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			       struct tcphdr *th)
@@ -4670,6 +4691,9 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 	int close_status = 0;
 	enum net_verdict verdict = NET_DROP;
 	uint32_t prev_send_win;
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+	bool dup_ack;
+#endif
 
 	if (conn == NULL || pkt == NULL || th == NULL) {
 		NET_ERR("Invalid parameters");
@@ -4819,6 +4843,16 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 	if ((th_flags(th) & SYN) == 0) {
 		conn->send_win <<= conn->send_win_shift;
 	}
+
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+	/* tcp_dup_ack_check() records the window of a SYN-ACK unscaled. After
+	 * an active open with a window scale shift above 0, it compares the
+	 * scaled window of the next segment with this unscaled window, so that
+	 * segment does not count as a duplicate ACK. This is acceptable: it
+	 * affects one ACK only.
+	 */
+	dup_ack = tcp_dup_ack_check(conn, th, len, conn->send_win);
+#endif
 
 	if (conn->send_win > conn->send_win_max) {
 		NET_DBG("[%p] Lowering send window from %u to %u",
@@ -5061,16 +5095,15 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 
 #ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
 		if (tcp_sack_send_active(conn)) {
-			bool dup_ack = (len == 0) && (conn->unacked_len > 0) &&
-				       (net_tcp_seq_cmp(th_ack(th), conn->seq) == 0);
-
 			sack_recovering = tcp_sack_in_recovery(conn);
 			sack_started = tcp_sack_ack(conn, &sack, th_ack(th), dup_ack);
 		} else if (net_tcp_seq_cmp(th_ack(th), conn->seq) == 0) {
 			/* Only if there is pending data, increment the duplicate ack count */
 			if (conn->send_data_total > 0) {
-				/* There could be also payload, only without payload account them */
-				if (len == 0) {
+				/* An ACK with payload or a window update does
+				 * not count, and does not reset the count.
+				 */
+				if (dup_ack) {
 					/* Increment the duplicate acc counter,
 					 * but maximize the value
 					 */
@@ -5082,8 +5115,12 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 				conn->dup_ack_cnt = 0;
 			}
 
-			/* Only do fast retransmit when not already in a resend state */
-			if ((conn->data_mode == TCP_DATA_MODE_SEND) &&
+			/* Only do fast retransmit when not already in a resend
+			 * state, and only on the duplicate ACK that brings the
+			 * count to the threshold: the other ACKs do not change
+			 * the count.
+			 */
+			if (dup_ack && (conn->data_mode == TCP_DATA_MODE_SEND) &&
 			    (conn->dup_ack_cnt == DUPLICATE_ACK_RETRANSMIT_TRHESHOLD)) {
 				/* Apply a fast retransmit. It resends the start of
 				 * the unacknowledged data only: data not sent yet
