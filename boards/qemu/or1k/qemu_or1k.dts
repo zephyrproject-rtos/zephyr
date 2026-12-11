@@ -63,3 +63,13 @@
 		status = "disabled";
 	};
 };
+
+&virtio_mmio0 {
+	status = "okay";
+
+	virtio_net: virtio-net {
+		compatible = "virtio,net";
+		zephyr,random-mac-address;
+		status = "okay";
+	};
+};
