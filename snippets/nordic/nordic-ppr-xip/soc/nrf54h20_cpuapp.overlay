@@ -4,7 +4,7 @@
  */
 
 &cpuppr_vpr {
-	execution-memory = <&cpuppr_code_partition>;
+	execution-memory = <&cpuppr_xip_code_partition>;
 	/delete-property/ source-memory;
 };
 
