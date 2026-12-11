@@ -88,7 +88,7 @@ config HEAP_MEM_POOL_ADD_SIZE_HOSTAP
 
 config HEAP_MEM_POOL_ADD_SIZE_HOSTAP_STA_ENTERPRISE_CREDS
 	int "Heap size for the station enterprise credential copies"
-	default 12000 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
+	default 30000 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 	default 0
 	help
 	  Heap reserved for the copies of the enterprise certificates and keys
