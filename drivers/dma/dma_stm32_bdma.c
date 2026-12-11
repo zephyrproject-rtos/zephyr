@@ -733,19 +733,37 @@ static bool bdma_stm32_is_valid_memory_address(const uint32_t address, const uin
 	/* The BDMA can only access memory addresses in SRAM4 */
 
 	const uint32_t sram4_start = DT_REG_ADDR(DT_NODELABEL(sram4));
-	const uint32_t sram4_end = sram4_start + DT_REG_SIZE(DT_NODELABEL(sram4));
+	const uint32_t sram4_size = DT_REG_SIZE(DT_NODELABEL(sram4));
 
-	if (address < sram4_start) {
+	if ((address < sram4_start) || (size > sram4_size)) {
 		return false;
 	}
 
-	if (address + size > sram4_end) {
-		return false;
-	}
-
-	return true;
+	return (address - sram4_start) <= (sram4_size - size);
 }
 
+static int bdma_stm32_check_memory_addresses(BDMA_TypeDef *bdma, uint32_t id,
+					     const struct bdma_stm32_channel *channel)
+{
+	uint32_t ll_channel = bdma_stm32_id_to_channel(id);
+	uint32_t size = LL_BDMA_GetDataLength(bdma, ll_channel) * channel->src_size;
+
+	/* The memory side of the transfer is always in the memory address register */
+	if (!bdma_stm32_is_valid_memory_address(LL_BDMA_GetMemoryAddress(bdma, ll_channel), size)) {
+		LOG_ERR("invalid %s address",
+			channel->direction == MEMORY_TO_PERIPHERAL ? "source" : "destination");
+		return -EINVAL;
+	}
+
+	/* In memory to memory mode the source is in the peripheral address register */
+	if ((channel->direction == MEMORY_TO_MEMORY) &&
+	    !bdma_stm32_is_valid_memory_address(LL_BDMA_GetPeriphAddress(bdma, ll_channel), size)) {
+		LOG_ERR("invalid source address");
+		return -EINVAL;
+	}
+
+	return 0;
+}
 
 static int bdma_stm32_configure(const struct device *dev,
 				uint32_t id,
@@ -831,22 +849,6 @@ static int bdma_stm32_configure(const struct device *dev,
 
 	if (config->head_block->dest_address == 0) {
 		LOG_WRN("dest_buffer address is null.");
-	}
-
-	/* ensure all memory addresses are in SRAM4 */
-	if (channel->direction == MEMORY_TO_PERIPHERAL || channel->direction == MEMORY_TO_MEMORY) {
-		if (!bdma_stm32_is_valid_memory_address(config->head_block->source_address,
-							config->head_block->block_size)) {
-			LOG_ERR("invalid source address");
-			return -EINVAL;
-		}
-	}
-	if (channel->direction == PERIPHERAL_TO_MEMORY || channel->direction == MEMORY_TO_MEMORY) {
-		if (!bdma_stm32_is_valid_memory_address(config->head_block->dest_address,
-							config->head_block->block_size)) {
-			LOG_ERR("invalid destination address");
-			return -EINVAL;
-		}
 	}
 
 	if (channel->direction == MEMORY_TO_PERIPHERAL) {
@@ -988,6 +990,7 @@ static int bdma_stm32_start(const struct device *dev, uint32_t id)
 	const struct bdma_stm32_config *config = dev->config;
 	BDMA_TypeDef *bdma = (BDMA_TypeDef *)(config->base);
 	struct bdma_stm32_channel *channel;
+	int ret;
 
 	/* Only M2P or M2M mode can be started manually. */
 	if (id >= config->max_channels) {
@@ -999,8 +1002,15 @@ static int bdma_stm32_start(const struct device *dev, uint32_t id)
 		return 0;
 	}
 
-	/* When starting the dma, the channel is busy before enabling */
 	channel = &config->channels[id];
+
+	/* The BDMA can only access SRAM4 */
+	ret = bdma_stm32_check_memory_addresses(bdma, id, channel);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* When starting the dma, the channel is busy before enabling */
 	channel->busy = true;
 
 	bdma_stm32_clear_channel_irq(dev, id);
