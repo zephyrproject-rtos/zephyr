@@ -426,13 +426,16 @@ static inline int zvfs_fdtable_call_poll_offload(const struct fd_op_vtable *vtab
 /**
  * @brief Open a file with a given name.
  *
+ * Available with @kconfig{CONFIG_ZVFS_DEFAULT_FILE_VMETHODS}.
+ *
  * @param name Name of the file
- * @param flags Access modes for @ref fs_open
- * @param vtable Pointer to structure with appropriate i/o functions
+ * @param flags File access mode and creation flags (``ZVFS_O_*``), as for open()
+ * @param mode File mode for a file created with ``ZVFS_O_CREAT``. Unused, as Zephyr file
+ *             systems do not store file permissions.
  *
  * @return Index of newly created file descriptor on success, -1 on error with errno set.
  */
-int zvfs_open(const char *name, int flags, struct fd_op_vtable *vtable);
+int zvfs_open(const char *name, int flags, int mode);
 
 /**
  * @brief Get information about file.
