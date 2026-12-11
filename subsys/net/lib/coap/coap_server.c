@@ -706,33 +706,34 @@ static int coap_server_process(int sock_fd)
 		/* RFC 8613 Section 8.3: Track OSCORE exchanges to protect responses */
 		uint8_t token[COAP_TOKEN_MAX_LEN];
 		uint8_t tkl = coap_header_get_token(&request, token);
-		bool is_observe = coap_request_is_observe(&request);
 
-		if (!is_observe) {
-			ret = coap_oscore_exchange_add(service->data->oscore_exchange_cache,
-						       net_sad(&client_addr), client_addr_len,
-						       token, tkl, oscore_ctx);
-			if (ret < 0) {
-				if (ret == -ENOMEM) {
-					LOG_WRN("OSCORE exchange full. Sending 5.03 Service "
-						"Unavailable to "
-						"client");
-					(void)send_error_response(
-						service, &request,
-						COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE,
-						net_sad(&client_addr), client_addr_len, buf,
-						sizeof(buf), oscore_ctx);
-					ret = -ENOMEM;
-					goto unlock;
-				}
-
-				LOG_ERR("Failed to add OSCORE exchange entry (%d)", ret);
-				ret = -EINVAL;
+		/* A registration needs the exchange as well: its response is not
+		 * found by the observer if the resource is not observable or no
+		 * observer could be added.
+		 */
+		ret = coap_oscore_exchange_add(service->data->oscore_exchange_cache,
+					       net_sad(&client_addr), client_addr_len, token, tkl,
+					       oscore_ctx);
+		if (ret < 0) {
+			if (ret == -ENOMEM) {
+				LOG_WRN("OSCORE exchange full. Sending 5.03 Service Unavailable "
+					"to client");
+				(void)send_error_response(service, &request,
+							  COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE,
+							  net_sad(&client_addr), client_addr_len,
+							  buf, sizeof(buf), oscore_ctx);
+				ret = -ENOMEM;
 				goto unlock;
 			}
-		} else {
-			request.oscore_ctx =
-				oscore_ctx; /* persists into observer via coap_observer_init */
+
+			LOG_ERR("Failed to add OSCORE exchange entry (%d)", ret);
+			ret = -EINVAL;
+			goto unlock;
+		}
+
+		if (coap_request_is_observe(&request)) {
+			/* persists into observer via coap_observer_init */
+			request.oscore_ctx = oscore_ctx;
 		}
 
 	} else if (service->oscore_required && !is_empty_ack_or_reset(&request)) {
@@ -1335,25 +1336,33 @@ static int coap_service_send_internal(const struct coap_service *service,
 				return -EINVAL;
 			}
 			oscore_ctx = oscore_params->ctx;
-		} else if (is_notify) {
-			/* For Observe notifications, find the observer to determine if the response
-			 * needs OSCORE protection
-			 */
-			if (addr != NULL) {
+		} else if (!is_empty) {
+			if (is_notify && addr != NULL) {
 				/* Prefer addr+token to find the observer */
 				observer = coap_find_observer(service->data->observers,
 							      MAX_OBSERVERS, addr, token, tkl);
-			} else if (tkl > 0) {
+			} else if (is_notify && tkl > 0) {
 				/* Then try to find the observer by token */
 				observer = coap_find_observer_by_token(service->data->observers,
 								       MAX_OBSERVERS, token, tkl);
 			}
 
-			oscore_ctx = observer ? observer->oscore_ctx : NULL;
-		} else if (!is_empty) {
-			exchange = coap_oscore_exchange_find(service->data->oscore_exchange_cache,
-							     addr, addr_len, token, tkl);
-			oscore_ctx = exchange ? exchange->ctx : NULL;
+			if (addr != NULL) {
+				exchange = coap_oscore_exchange_find(
+					service->data->oscore_exchange_cache, addr, addr_len, token,
+					tkl);
+			}
+
+			/* A response the observer does not protect falls back to the
+			 * exchange. The response ends the exchange.
+			 */
+			if (observer != NULL && observer->oscore_ctx != NULL) {
+				oscore_ctx = observer->oscore_ctx;
+			} else if (exchange != NULL) {
+				oscore_ctx = exchange->ctx;
+			} else {
+				/* Not the response to an OSCORE request */
+			}
 		}
 		if (oscore_ctx != NULL) {
 			(void)k_mem_slab_alloc(&coap_oscore_send_buffer, (void **)&oscore_buf,
@@ -1368,7 +1377,7 @@ static int coap_service_send_internal(const struct coap_service *service,
 				 * retried); drop its cache entry so the slot is not held until the
 				 * exchange lifetime expires.
 				 */
-				if (!is_notify && exchange != NULL) {
+				if (exchange != NULL) {
 					coap_oscore_finish_exchange(
 						service->data->oscore_exchange_cache, cpkt, addr,
 						addr_len);
@@ -1439,8 +1448,7 @@ static int coap_service_send_internal(const struct coap_service *service,
 		 * so release the exchange slot now rather than leaving it stale for the full
 		 * retransmit window if the initial send fails.
 		 */
-		if (oscore_ctx != NULL && oscore_params->mode != OSCORE_PROTECT_SKIP &&
-		    !is_notify && !is_empty && exchange != NULL) {
+		if (oscore_ctx != NULL && exchange != NULL) {
 			coap_oscore_finish_exchange(service->data->oscore_exchange_cache, cpkt,
 						    addr, addr_len);
 			exchange_removed = true;
@@ -1475,8 +1483,7 @@ send:
 	/* For NON responses and CON when the pending cache was full, remove the exchange
 	 * entry only after a successful send so the application can retry on failure.
 	 */
-	if (!exchange_removed && oscore_ctx != NULL && oscore_params->mode != OSCORE_PROTECT_SKIP &&
-	    !is_notify && !is_empty && exchange != NULL) {
+	if (!exchange_removed && oscore_ctx != NULL && exchange != NULL) {
 
 		(void)k_mutex_lock(&lock, K_FOREVER);
 		coap_oscore_finish_exchange(service->data->oscore_exchange_cache, cpkt, addr,
