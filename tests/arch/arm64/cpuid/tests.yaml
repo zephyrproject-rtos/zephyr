@@ -1,0 +1,58 @@
+# Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - arm64
+    - cpuid
+  extra_configs:
+    - CONFIG_USERSPACE=y
+tests:
+  arch.arm64.cpuid.userspace:
+    platform_allow: &platforms
+      - fvp_base_revc_2xaem/v9a/smp
+      - fvp_baser_aemv8r/fvp_aemv8r_aarch64/smp
+    integration_platforms: *platforms
+  arch.arm64.cpuid.a320: &a_profile
+    platform_allow: &a_platforms
+      - fvp_base_revc_2xaem/v9a/smp
+    integration_platforms: *a_platforms
+    extra_args:
+      - CPUID_TEST_MODEL=a320
+  arch.arm64.cpuid.unknown_part:
+    <<: *a_profile
+    extra_args:
+      - CPUID_TEST_MODEL=unknown_part
+  arch.arm64.cpuid.vendor.arm: &qemu
+    platform_allow: qemu_cortex_a53
+    integration_platforms:
+      - qemu_cortex_a53
+    extra_configs:
+      - CONFIG_SMP=n
+      - CONFIG_SCHED_CPU_MASK=n
+    extra_args:
+      - CPUID_TEST_MIDR=0x417fd052
+      - CPUID_TEST_VENDOR=Arm Limited
+      - CPUID_TEST_CORE=Cortex-A55
+  arch.arm64.cpuid.vendor.unknown:
+    <<: *qemu
+    extra_args:
+      - CPUID_TEST_MIDR=0xff7fd052
+  arch.arm64.cpuid.a64fx:
+    <<: *qemu
+    extra_args:
+      - CPUID_TEST_MODEL=a64fx
+      - CPUID_TEST_MIDR=0x461f0010
+      - CPUID_TEST_VENDOR=Fujitsu Ltd.
+  arch.arm64.cpuid.non_smp:
+    platform_allow: qemu_cortex_a53/qemu_cortex_a53/smp
+    integration_platforms:
+      - qemu_cortex_a53/qemu_cortex_a53/smp
+    extra_configs:
+      - CONFIG_SMP=n
+      - CONFIG_SCHED_CPU_MASK=n
+      - CONFIG_INIT_STACKS=y
+    extra_args:
+      - CPUID_TEST_MIDR=0x410fd034
+      - CPUID_TEST_VENDOR=Arm Limited
+      - CPUID_TEST_CORE=Cortex-A53
