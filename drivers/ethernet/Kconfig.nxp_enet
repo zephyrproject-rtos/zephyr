@@ -211,4 +211,43 @@ config ETH_NXP_ENET_ENHANCED_BD
 	  - the SDK sets ECR[EN1588]. Without the PTP clock driver nothing
 	    starts the 1588 timer, and the driver uses no timestamp.
 
+config ETH_NXP_ENET_RX_PAYLOAD_SUM
+	bool "Payload sums of received IPv4 fragments"
+	depends on ETH_NXP_ENET_RX_RECV_ZERO_COPY
+	depends on ETH_NXP_ENET_HW_ACCELERATION
+	depends on NET_IPV4_FRAGMENT
+	select ETH_NXP_ENET_ENHANCED_BD
+	select NET_PKT_RX_PAYLOAD_SUM
+	help
+	  The receive IP accelerator of the ENET computes the one's complement
+	  sum of the IP payload of each IPv4 fragment. The driver gives this
+	  sum to the network stack with the fragment, so that the stack can
+	  verify the UDP or ICMPv4 checksum of the reassembled datagram
+	  without a read of its payload. The sum is in the enhanced buffer
+	  descriptors: this option selects them, with the costs that
+	  ETH_NXP_ENET_ENHANCED_BD lists.
+
+	  Only the zero-copy receive path gets the sums: ENET_ReadFrame(),
+	  which the copying path uses, gives the timestamp of a frame but no
+	  other descriptor field. The option also needs
+	  ETH_NXP_ENET_HW_ACCELERATION, because the flags and the sums were
+	  checked only with it: RACC[IPDIS] and RACC[PRODIS] set, and no
+	  IPv4 header check in the stack. The reference manual calls these
+	  descriptor fields accelerator options, but does not say if they
+	  need the RACC bits.
+
+	  The fragment flag (FRAG) and the IP header error flag (ICE) were
+	  compared with the frame bytes, and the payload sum with a software
+	  sum, only on the ENET_1G of a MIMXRT1170-EVK rev B (i.MX RT1176).
+	  The 10/100 ENET was not checked. On any other part or ENET
+	  instance, make the same comparisons on the hardware before you
+	  turn on this option: a wrong sum makes the stack drop good
+	  datagrams or accept bad ones.
+
+	  Only a fragment with a 20-byte IPv4 header, untagged or (with
+	  NET_VLAN) with one 802.1Q tag, gets a sum. The ENET gives no sum
+	  for a fragment with 1 or 2 bytes of payload: the driver checks the
+	  IPv4 header of such a fragment, drops it if the header checksum is
+	  wrong, and sums the payload itself. Other frames do not change.
+
 endif # ETH_NXP_ENET

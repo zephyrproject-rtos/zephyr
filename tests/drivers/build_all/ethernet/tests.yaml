@@ -78,3 +78,22 @@ tests:
     platform_allow:
       - native_sim
       - native_sim/native/64
+
+  net.ethernet.build.nxp_enet_rx_payload_sum:
+    depends_on:
+      - eth
+    filter: dt_compat_enabled("nxp,enet-mac")
+    extra_configs:
+      - CONFIG_ETH_DRIVER_RAW_MODE=n
+      - CONFIG_NET_L2_ETHERNET=y
+      - CONFIG_NET_IPV4=y
+      - CONFIG_NET_IPV4_FRAGMENT=y
+      - CONFIG_NET_BUF_FIXED_DATA_SIZE=y
+      - CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY=y
+      # Zero-copy RX on two MACs (mimxrt1170_evk): 2 x (16 descriptors + 2 x 6 buffers)
+      - CONFIG_NET_BUF_RX_COUNT=56
+      - CONFIG_ETH_NXP_ENET_RX_PAYLOAD_SUM=y
+    platform_allow:
+      - frdm_k64f
+      - mimxrt1060_evk/mimxrt1062/qspi
+      - mimxrt1170_evk/mimxrt1176/cm7
