@@ -37,6 +37,7 @@
 #include "assert.h"
 #include "ascs.h"
 #include "audio/ascs_internal.h"
+#include "audio/bap_endpoint.h"
 #include "ascs_expects.h"
 #include "bap_stream.h"
 #include "bap_stream_expects.h"
@@ -281,6 +282,159 @@ ZTEST_F(ascs_test_suite, test_release_ase_on_acl_disconnection)
 	expect_bt_bap_stream_ops_released_called(1, (const struct bt_bap_stream **)&stream);
 
 	/* Mock CIS disconnection */
+	mock_bt_iso_disconnected(chan, BT_HCI_ERR_CONN_TIMEOUT);
+}
+
+/* The sink ASE stays in Enabling, and the source ASE is streaming, on the same CIS */
+static void test_paired_preamble(struct bt_conn *conn, uint8_t ase_snk_id, uint8_t ase_src_id,
+				 struct bt_bap_stream *snk_stream, struct bt_bap_stream *src_stream,
+				 struct bt_iso_chan **chan)
+{
+	int err;
+
+	memset(snk_stream, 0, sizeof(*snk_stream));
+	memset(src_stream, 0, sizeof(*src_stream));
+
+	test_ase_control_client_config_codec(conn, ase_snk_id, snk_stream);
+	test_ase_control_client_config_qos(conn, ase_snk_id);
+	test_ase_control_client_enable(conn, ase_snk_id);
+
+	test_ase_control_client_config_codec(conn, ase_src_id, src_stream);
+	test_ase_control_client_config_qos(conn, ase_src_id);
+	test_ase_control_client_enable(conn, ase_src_id);
+
+	err = mock_bt_iso_accept(conn, 0x01, 0x01, chan);
+	zassert_equal(0, err, "Failed to connect iso: err %d", err);
+
+	test_ase_control_client_receiver_start_ready(conn, ase_src_id);
+}
+
+/* Lose the CIS while a state change of the source ASE is pending, as the notification is out of
+ * buffers, and connect it again for the sink ASE before the notification is retried
+ */
+static void test_paired_cis_reconnect(struct bt_conn *conn, struct bt_iso_chan **chan)
+{
+	struct bt_conn_info info;
+	int err;
+
+	mock_bt_iso_disconnected(*chan, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+
+	err = mock_bt_iso_accept(conn, 0x01, 0x01, chan);
+	zassert_equal(0, err, "Failed to connect iso: err %d", err);
+
+	/* Let the notifications succeed, and wait for the retry */
+	mock_bt_gatt_notify_cb_fake.return_val = 0;
+	err = bt_conn_get_info(conn, &info);
+	zassert_equal(err, 0);
+	k_sleep(K_USEC(2U * info.le.interval_us));
+	test_drain_syswq();
+}
+
+static ZTEST_F(ascs_test_suite, test_cis_reconnect_while_paired_ase_pending)
+{
+	const uint8_t meta[] = {
+		BT_AUDIO_CODEC_DATA(BT_AUDIO_METADATA_TYPE_STREAM_CONTEXT,
+				    BT_BYTES_LIST_LE16(BT_AUDIO_CONTEXT_TYPE_MEDIA)),
+	};
+	struct bt_bap_stream snk_stream, src_stream;
+	struct bt_bap_stream *src_streams[] = {&src_stream};
+	const uint8_t reasons[] = {BT_HCI_ERR_REMOTE_USER_TERM_CONN};
+	struct bt_conn *conn = &fixture->conn;
+	uint8_t ase_snk_id = fixture->ase_snk.id;
+	uint8_t ase_src_id = fixture->ase_src.id;
+	struct bt_iso_chan *chan;
+	uint32_t call_count;
+	int err;
+
+	if (CONFIG_BT_ASCS_MAX_ACTIVE_ASES < 2) {
+		ztest_test_skip();
+	}
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_BT_ASCS_ASE_SNK);
+	Z_TEST_SKIP_IFNDEF(CONFIG_BT_ASCS_ASE_SRC);
+
+	test_paired_preamble(conn, ase_snk_id, ase_src_id, &snk_stream, &src_stream, &chan);
+
+	/* Hold a source ASE metadata update pending, as the notification is out of buffers */
+	mock_bt_gatt_notify_cb_fake.return_val = -ENOMEM;
+	call_count = mock_bt_gatt_notify_cb_fake.call_count;
+
+	err = bt_ascs_metadata_ase(src_stream.ep, meta, ARRAY_SIZE(meta));
+	zassert_equal(err, 0, "bt_ascs_metadata_ase returned err %d", err);
+
+	test_drain_syswq();
+	zassert_true(mock_bt_gatt_notify_cb_fake.call_count > call_count,
+		     "No ASE state notification was attempted");
+
+	test_mocks_reset();
+	mock_bt_gatt_notify_cb_fake.return_val = -ENOMEM;
+
+	test_paired_cis_reconnect(conn, &chan);
+
+	/* Verification: the source ASE still handles the link loss */
+	expect_bt_bap_stream_ops_stopped_called(1, src_streams, reasons);
+	expect_bt_bap_stream_ops_qos_configured_called(1, src_streams);
+	zassert_equal(src_stream.ep->state, BT_BAP_EP_STATE_QOS_CONFIGURED,
+		      "Unexpected source ASE state %u", src_stream.ep->state);
+
+	/* Start the source ASE again on the new CIS, and disable it */
+	test_ase_control_client_enable(conn, ase_src_id);
+	test_ase_control_client_receiver_start_ready(conn, ase_src_id);
+
+	test_mocks_reset();
+
+	test_ase_control_client_disable(conn, ase_src_id);
+
+	/* Verification: the ISO data path of the new stream is removed */
+	zassert_equal(bt_iso_remove_data_path_fake.call_count, 1U,
+		      "Unexpected ISO data path removals %u",
+		      bt_iso_remove_data_path_fake.call_count);
+	zassert_equal(bt_iso_remove_data_path_fake.arg1_val, BT_HCI_DATAPATH_DIR_HOST_TO_CTLR);
+
+	/* Release the ASEs, as the streams are on the stack */
+	mock_bt_conn_disconnected(conn, BT_HCI_ERR_CONN_TIMEOUT);
+	mock_bt_iso_disconnected(chan, BT_HCI_ERR_CONN_TIMEOUT);
+}
+
+static ZTEST_F(ascs_test_suite, test_cis_reconnect_while_paired_ase_disable_pending)
+{
+	struct bt_bap_stream snk_stream, src_stream;
+	struct bt_bap_stream *src_streams[] = {&src_stream};
+	struct bt_conn *conn = &fixture->conn;
+	uint8_t ase_snk_id = fixture->ase_snk.id;
+	uint8_t ase_src_id = fixture->ase_src.id;
+	struct bt_iso_chan *chan;
+
+	if (CONFIG_BT_ASCS_MAX_ACTIVE_ASES < 2) {
+		ztest_test_skip();
+	}
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_BT_ASCS_ASE_SNK);
+	Z_TEST_SKIP_IFNDEF(CONFIG_BT_ASCS_ASE_SRC);
+
+	test_paired_preamble(conn, ase_snk_id, ase_src_id, &snk_stream, &src_stream, &chan);
+
+	test_mocks_reset();
+
+	/* Hold a disable of the source ASE pending, as the notification is out of buffers */
+	mock_bt_gatt_notify_cb_fake.return_val = -ENOMEM;
+
+	test_ase_control_client_disable(conn, ase_src_id);
+
+	test_paired_cis_reconnect(conn, &chan);
+
+	/* Verification: the source ASE goes to QoS Configured, and the ISO data path of the new
+	 * CIS is left
+	 */
+	expect_bt_bap_stream_ops_qos_configured_called(1, src_streams);
+	zassert_equal(src_stream.ep->state, BT_BAP_EP_STATE_QOS_CONFIGURED,
+		      "Unexpected source ASE state %u", src_stream.ep->state);
+	zassert_equal(bt_iso_remove_data_path_fake.call_count, 0U,
+		      "Unexpected ISO data path removals %u",
+		      bt_iso_remove_data_path_fake.call_count);
+
+	/* Release the ASEs, as the streams are on the stack */
+	mock_bt_conn_disconnected(conn, BT_HCI_ERR_CONN_TIMEOUT);
 	mock_bt_iso_disconnected(chan, BT_HCI_ERR_CONN_TIMEOUT);
 }
 
