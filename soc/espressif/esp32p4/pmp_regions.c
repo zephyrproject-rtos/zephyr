@@ -25,7 +25,10 @@ PMP_SOC_REGION_DEFINE(esp32p4_soc_rom, DT_REG_ADDR(SOC_ROM_NODE),
 extern char _iram_text_start[];
 extern char _iram_text_end[];
 
-PMP_SOC_REGION_DEFINE(esp32p4_iram_text, _iram_text_start, _iram_text_end, PMP_R | PMP_X);
+#define IRAM_TEXT_PERM                                                                             \
+	(PMP_R | PMP_X | (IS_ENABLED(CONFIG_SOC_FAMILY_ESPRESSIF_PMP_DEBUGGER_ACCESS) ? PMP_W : 0))
+
+PMP_SOC_REGION_DEFINE(esp32p4_iram_text, _iram_text_start, _iram_text_end, IRAM_TEXT_PERM);
 
 /* Flash-mapped read-only data, past __rom_region_end, readable from
  * kernel and user mode.

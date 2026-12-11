@@ -28,6 +28,22 @@ config SOC_FAMILY_ESPRESSIF_SIMPLE_BOOT
 	  Please note that this method brings the system up with all memories set-up, but
 	  all other features, such as secure boot OTA or slots management are not available.
 
+config SOC_FAMILY_ESPRESSIF_PMP_DEBUGGER_ACCESS
+	bool "Allow debugger writes to the IRAM text region"
+	depends on RISCV_PMP
+	default y if DEBUG_OPTIMIZATIONS || NO_OPTIMIZATIONS
+	select PMP_UNLOCK_ROM_FOR_DEBUG if !PMP_NO_LOCK_GLOBAL
+	help
+	  Let the OpenOCD flash stub write to the IRAM text. The stub runs in
+	  a work area at the start of SRAM, which overlaps the IRAM text, and
+	  keeps its data and stack there to set and clear breakpoints in
+	  flash. Where the global PMP entries are locked, the IRAM text entry
+	  is left unlocked, so it no longer applies to machine mode. Where
+	  they are unlocked, the stub can still run with the permissions of
+	  user mode, so write permission is added to the IRAM text entry,
+	  which user threads get as well. Only enable this option in debug
+	  builds.
+
 rsource "Kconfig.amp"
 rsource "Kconfig.console"
 rsource "Kconfig.efuse"
