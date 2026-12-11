@@ -806,8 +806,26 @@ static void tcp_new_reno_pkts_acked(struct tcp *conn, uint32_t acked_len)
 			conn->ca.pending_fast_retransmit_bytes = 0;
 			conn->ca.cwnd = conn->ca.ssthresh;
 		} else {
+			uint32_t mss = conn_mss(conn);
+
+			/* Partial ACK: do the deflation part of RFC 6582
+			 * section 3.2, step 3. Deflate cwnd by the ACKed data,
+			 * and add back 1 MSS if the ACK covers at least 1 MSS.
+			 * When duplicate ACKs are lost, the ACKed data can be
+			 * more than cwnd: stop at 0 to not wrap. The MAX() acts
+			 * only on a partial ACK of less than 1 MSS, which adds
+			 * back nothing: it keeps cwnd at 1 MSS or more, so that
+			 * the send path does not stall until the RTO.
+			 * Step 3 also retransmits the first unacknowledged
+			 * segment. This code does not do that.
+			 */
 			conn->ca.pending_fast_retransmit_bytes -= acked_len;
-			conn->ca.cwnd -= acked_len;
+			conn->ca.cwnd =
+				(conn->ca.cwnd > acked_len) ? (conn->ca.cwnd - acked_len) : 0U;
+			if (acked_len >= mss) {
+				conn->ca.cwnd += mss;
+			}
+			conn->ca.cwnd = MAX(conn->ca.cwnd, mss);
 		}
 	}
 	tcp_new_reno_log(conn, "pkts_acked");
