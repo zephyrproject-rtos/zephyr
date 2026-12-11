@@ -348,8 +348,6 @@ struct airoc_tx {
 	uint8_t stop;          /* per-priority bits; data waits while any is set */
 	bool blocked;          /* pkt waits for credit or for stop to clear */
 	k_timepoint_t poke_at; /* next credit poke while blocked */
-	bool starved;          /* frames or requests wait and there is no credit */
-	k_timepoint_t starve_end;
 	k_timepoint_t pace_end; /* data frames are spaced until then */
 	k_timepoint_t pace_at;  /* earliest time of the next spaced data frame */
 };
@@ -360,9 +358,11 @@ struct airoc_ctl_path {
 	struct airoc_ctl *cur;  /* sent, waits for its reply */
 	uint16_t id;            /* id of cur; the reply carries it back */
 	bool poked;             /* cur got its one poke */
-	uint8_t timeouts;       /* requests in a row that got no reply */
+	uint8_t timeouts;       /* requests in a row that timed out */
 	k_timepoint_t poke_at;  /* when to poke for cur's reply */
 	k_timepoint_t deadline; /* when cur fails with -ETIMEDOUT */
+	bool waiting;           /* pending waits for credit */
+	k_timepoint_t wait_end; /* when the first of pending fails with -ETIMEDOUT */
 };
 
 struct airoc_data {
