@@ -85,7 +85,8 @@ trip. Fix the cause, never work around a check.
     area: subarea: imperative summary (75 columns max, no trailing period)
 
     Body wrapped at 75 columns: what the change does, why this approach,
-    which assumptions were made and how it was tested. Never empty.
+    which assumptions were made, and any testing beyond what CI would run.
+    Never empty.
 
     Fixes #12345
 
