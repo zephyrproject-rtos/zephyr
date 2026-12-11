@@ -711,13 +711,12 @@ int sys_mm_drv_move_region(void *virt_old, size_t size, void *virt_new,
 	}
 
 	/*
-	 * The function's behavior has been updated to accept
-	 * phys_new == NULL and get the physical addresses from
-	 * the actual TLB instead of from the caller.
+	 * With phys_new the data is copied to the new physical pages, as
+	 * documented. With phys_new == NULL the old physical pages are
+	 * remapped to virt_new instead, keeping their data.
 	 */
-	if (phys_new != POINTER_TO_UINT(NULL) &&
-	    !sys_mm_drv_is_addr_aligned(phys_new)) {
-		ret = -EINVAL;
+	if (phys_new != POINTER_TO_UINT(NULL)) {
+		ret = sys_mm_drv_simple_move_region(virt_old, size, virt_new, phys_new);
 		goto out;
 	}
 
