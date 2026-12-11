@@ -1785,3 +1785,9 @@ test_i2c_mlx90632: mlx90632@e8 {
 	power-mode = "continuous";
 	refresh-rate = <2>;
 };
+
+test_i2c_mpl3115a2: mpl3115a2@e9 {
+	compatible = "nxp,mpl3115a2";
+	reg = <0xe9>;
+	oversampling = <128>;
+};

@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+description: NXP MPL3115A2 I2C precision pressure sensor with altimetry
+
+compatible: "nxp,mpl3115a2"
+
+include: [sensor-device.yaml, i2c-device.yaml]
+
+properties:
+  oversampling:
+    type: int
+    default: 1
+    enum: [1, 2, 4, 8, 16, 32, 64, 128]
+    description: |
+      Oversampling ratio used for pressure, altitude and temperature
+      measurements. Higher ratios reduce noise at the cost of conversion time
+      and supply current, from 6 ms at a ratio of 1 up to 512 ms at a ratio
+      of 128. The default matches the power-on reset value of the device.
+
+examples:
+  - |
+    i2c {
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      pressure-sensor@60 {
+        compatible = "nxp,mpl3115a2";
+        reg = <0x60>;
+        oversampling = <128>;
+      };
+    };

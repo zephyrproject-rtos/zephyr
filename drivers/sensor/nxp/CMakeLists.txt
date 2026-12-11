@@ -17,5 +17,6 @@ add_subdirectory_ifdef(CONFIG_QDEC_MCUX qdec_mcux)
 add_subdirectory_ifdef(CONFIG_QDEC_NXP_S32 qdec_nxp_s32)
 add_subdirectory_ifdef(CONFIG_QDEC_TPM qdec_tpm)
 add_subdirectory_ifdef(CONFIG_SENSOR_MCUX_ACMP mcux_acmp)
+add_subdirectory_ifdef(CONFIG_SENSOR_MPL3115A2 mpl3115a2)
 add_subdirectory_ifdef(CONFIG_TEMP_KINETIS nxp_kinetis_temp)
 # zephyr-keep-sorted-stop
