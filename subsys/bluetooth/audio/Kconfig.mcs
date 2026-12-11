@@ -17,7 +17,7 @@ config BT_MCS
 
 #### Media Control Client ################################
 
-config BT_MCC
+menuconfig BT_MCC
 	bool "Media Control Client Support"
 	depends on BT_GATT_CLIENT
 	depends on BT_GATT_AUTO_DISCOVER_CCC
@@ -64,7 +64,7 @@ config BT_MCC_SEGMENT_NAME_MAX
 	  longer, the media control client will truncate the name when reading
 	  it.
 
-config BT_MCC_OTS
+menuconfig BT_MCC_OTS
 	bool "Media Control Client support for Object Transfer Service"
 	depends on BT_OTS_CLIENT
 	help

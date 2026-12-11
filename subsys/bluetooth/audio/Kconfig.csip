@@ -8,7 +8,7 @@
 
 #################### Coordinated Set Identification Service ####################
 
-config BT_CSIP_SET_MEMBER
+menuconfig BT_CSIP_SET_MEMBER
 	bool "Coordinated Set Identification Profile Set Member support"
 	depends on BT_GATT_DYNAMIC_DB
 	depends on BT_SMP
@@ -79,7 +79,7 @@ endif # BT_CSIP_SET_MEMBER
 
 #################### Coordinated Set Identification Client ####################
 
-config BT_CSIP_SET_COORDINATOR
+menuconfig BT_CSIP_SET_COORDINATOR
 	bool "Coordinated Set Identification Profile Set Coordinator Support"
 	depends on BT_GATT_CLIENT
 	depends on BT_GATT_AUTO_DISCOVER_CCC

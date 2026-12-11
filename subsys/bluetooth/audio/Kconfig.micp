@@ -8,7 +8,7 @@
 
 ########### Microphone Control Profile Microphone Device ###########
 
-config BT_MICP_MIC_DEV
+menuconfig BT_MICP_MIC_DEV
 	bool "Microphone Control Profile Microphone Device Support"
 	depends on BT_GATT_DYNAMIC_DB
 	depends on BT_BONDABLE
@@ -38,7 +38,7 @@ endif # BT_MICP_MIC_DEV
 
 ########### Microphone Control Profile Microphone Controller ###########
 
-config BT_MICP_MIC_CTLR
+menuconfig BT_MICP_MIC_CTLR
 	bool "Microphone Control Profile Microphone Controller Support"
 	depends on BT_GATT_CLIENT
 	depends on BT_GATT_AUTO_DISCOVER_CCC
