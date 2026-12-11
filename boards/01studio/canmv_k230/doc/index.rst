@@ -100,6 +100,41 @@ partitions 1/2 on CanMV V3P0 / RTOS SDK images), then load and jump to
    K230# fatload mmc 1:<part> 0x08000000 zephyr.bin
    K230# go 0x08000000
 
+Watchdog
+========
+
+The K230 SoC exposes two DesignWare APB watchdogs:
+
+- ``WDT0`` at ``0x91106000``, PLIC interrupt 107
+- ``WDT1`` at ``0x91106800``, PLIC interrupt 108
+
+Both counters run at 750 kHz (24 MHz / 32) and provide sixteen fixed
+timeout values of 2^(16 + TOP) cycles. The driver uses reset mode
+(``RMOD=0``); once enabled the watchdog cannot be disabled by software.
+
+The ``wdt0``/``wdt1`` (and ``watchdog0``/``watchdog1``) devicetree aliases
+select the instance:
+
+.. code-block:: c
+
+   const struct device *wdt = DEVICE_DT_GET(DT_ALIAS(wdt0));
+   struct wdt_timeout_cfg cfg = {
+           .window = { .min = 0, .max = 5000 },
+           .flags = WDT_FLAG_RESET_SOC,
+   };
+
+   int ch = wdt_install_timeout(wdt, &cfg);
+   wdt_setup(wdt, 0);
+
+Limitations
+===========
+
+- Interrupt/pretimeout mode (``RMOD=1``) is not implemented by the driver;
+  the hardware resets the SoC on the second consecutive timeout.
+- ``wdt_disable()`` returns an error because ``WDT_EN`` cannot be cleared.
+- The upstream ``tests/drivers/watchdog/wdt_basic_api`` suite is not run
+  yet; timeout and reset behaviour are covered by separate WDT test images.
+
 References
 **********
 

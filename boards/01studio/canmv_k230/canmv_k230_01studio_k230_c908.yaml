@@ -10,4 +10,5 @@ toolchain:
 ram: 131068
 supported:
   - uart
+  - watchdog
 vendor: 01studio

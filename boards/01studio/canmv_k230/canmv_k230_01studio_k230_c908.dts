@@ -18,6 +18,10 @@
 
 	aliases {
 		uart-0 = &uart0;
+		wdt0 = &wdt0;
+		wdt1 = &wdt1;
+		watchdog0 = &wdt0;
+		watchdog1 = &wdt1;
 	};
 
 	/*
@@ -33,5 +37,13 @@
 
 &uart0 {
 	current-speed = <115200>;
+	status = "okay";
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&wdt1 {
 	status = "okay";
 };
