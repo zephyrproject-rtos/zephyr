@@ -17,7 +17,7 @@
  *          information, see @ref bt_gatt_client and @ref bt_gatt_server.
  * @defgroup bt_gatt Generic Attribute Profile (GATT)
  * @since 1.0
- * @version 2.1.0
+ * @version 2.2.0
  * @ingroup bluetooth
  * @{
  */
@@ -93,6 +93,9 @@ enum bt_gatt_perm {
 	 *  return value is converted to an ATT error. If this permission is
 	 *  not set, prepare writes are accepted by default (subject to normal
 	 *  write permissions).
+	 *
+	 *  If set for an attribute with deferred methods,
+	 *  @ref bt_gatt_deferred_attr.authorize_prepare decides instead.
 	 *
 	 *  @note Unlike the other values of this enum, this is not an access
 	 *  check: clearing it does not make the GATT layer reject prepare
@@ -249,6 +252,279 @@ typedef ssize_t (*bt_gatt_attr_write_func_t)(struct bt_conn *conn,
 					     const void *buf, uint16_t len,
 					     uint16_t offset, uint8_t flags);
 
+/**
+ * @defgroup bt_gatt_deferred GATT Deferred Responses
+ * @brief Attribute methods whose remote reads and writes are responded to later.
+ * @since 4.6
+ * @version 0.1.0
+ * @ingroup bt_gatt
+ * @{
+ */
+
+/** @brief Request id of a request that cannot be deferred
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ */
+#define BT_GATT_DEFERRED_REQ_ID_NONE 0U
+
+/** @typedef bt_gatt_deferred_attr_read_func_t
+ *  @brief Deferred attribute read callback
+ *
+ *  Serves a remote read of @p attr. Unlike @ref bt_gatt_attr_read_func_t, the
+ *  value does not have to be available when the callback runs: it returns 0,
+ *  and the request is responded to with @ref bt_gatt_deferred_rsp or
+ *  @ref bt_gatt_deferred_error_rsp, later from any thread or from the callback itself.
+ *
+ *  Read, Read Blob, Read By Type, Read Multiple and Read Multiple Variable
+ *  Length Requests are served this way. A Read Multiple [Variable Length]
+ *  Request calls the method of each deferred attribute it lists, one after
+ *  the other: the next one once the previous value has a response.
+ *  Each call has its own id and is responded to on its own; the host puts
+ *  the values together in one response.
+ *
+ *  @note When the stack invokes this method to serve a remote
+ *  operation it does so from a thread context chosen by the
+ *  stack, never from an ISR, and the implementation should not
+ *  block.
+ *
+ *  See @ref bt_gatt_deferred_attr for the rules the deferred methods follow.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ *
+ *  @param conn    The connection that is requesting to read.
+ *  @param id      The id of the request, to respond to it with.
+ *  @param attr    The attribute that is being read.
+ *  @param offset  Offset to start reading from.
+ *  @param max_len Largest value the response can carry.
+ *
+ *  @retval 0 The request is accepted; a response follows.
+ *  @return @ref BT_GATT_ERR with a specific ``BT_ATT_ERR_*`` error code to
+ *          reject it with an Error Response instead.
+ */
+typedef int (*bt_gatt_deferred_attr_read_func_t)(struct bt_conn *conn, uint32_t id,
+						 const struct bt_gatt_attr *attr, uint16_t offset,
+						 uint16_t max_len);
+
+/** @typedef bt_gatt_deferred_attr_write_func_t
+ *  @brief Deferred attribute write callback
+ *
+ *  Serves a remote write of @p attr. Unlike @ref bt_gatt_attr_write_func_t,
+ *  the write does not have to be complete when the callback runs: it returns
+ *  0, and the request is responded to with @ref bt_gatt_deferred_rsp or
+ *  @ref bt_gatt_deferred_error_rsp, later from any thread or from the callback itself.
+ *
+ *  Write Request and Execute Write Request are served this way. An Execute
+ *  Write Request calls the method once for each value, joined from the parts the client
+ *  prepared, in the order the client sent them: the next one once the previous one has a
+ *  response, and the Execute Write Response after the last one. An error on
+ *  one of them is the response, and the values left are discarded. Other
+ *  bearers are served while the values are processed, so keeping the request
+ *  atomic is up to the application. An Execute Write is only deferred when
+ *  every value in it is for a deferred attribute. Otherwise the method is
+ *  called with @ref BT_GATT_DEFERRED_REQ_ID_NONE and must complete the write
+ *  before it returns: returning 0 lets the host send the Execute Write
+ *  Response, and a later @ref bt_gatt_deferred_rsp for the request fails with
+ *  ``-EINVAL``.
+ *
+ *  @note When the stack invokes this method to serve a remote
+ *  operation it does so from a thread context chosen by the
+ *  stack, never from an ISR, and the implementation should not
+ *  block.
+ *
+ *  See @ref bt_gatt_deferred_attr for the rules the deferred methods follow.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ *
+ *  @param conn   The connection that is requesting to write.
+ *  @param id     The id of the request, to respond to it with.
+ *  @param attr   The attribute that is being written.
+ *  @param buf    Buffer with the data to write. Only valid during the call.
+ *  @param len    Number of bytes in the buffer.
+ *  @param offset Offset to start writing from.
+ *  @param flags  @ref BT_GATT_WRITE_FLAG_EXECUTE for the value of an Execute
+ *                Write Request, 0 for a Write Request.
+ *
+ *  @retval 0 The request is accepted; a response follows. With
+ *            @ref BT_GATT_DEFERRED_REQ_ID_NONE, the write is done.
+ *  @return @ref BT_GATT_ERR with a specific ``BT_ATT_ERR_*`` error code to
+ *          reject it with an Error Response instead.
+ */
+typedef int (*bt_gatt_deferred_attr_write_func_t)(struct bt_conn *conn, uint32_t id,
+						  const struct bt_gatt_attr *attr, const void *buf,
+						  uint16_t len, uint16_t offset,
+						  enum bt_gatt_attr_write_flag flags);
+
+/** @typedef bt_gatt_deferred_attr_write_cmd_func_t
+ *  @brief Deferred attribute Write Command callback
+ *
+ *  Serves a Write Command of @p attr, which has no response and no offset: the
+ *  method completes the write before it returns. The host drops the Write
+ *  Commands of an attribute with neither this method nor @ref bt_gatt_attr.write.
+ *
+ *  @note When the stack invokes this method to serve a remote
+ *  operation it does so from a thread context chosen by the
+ *  stack, never from an ISR, and the implementation should not
+ *  block.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ *
+ *  @param conn   The connection that is requesting to write.
+ *  @param attr   The attribute that is being written.
+ *  @param buf    Buffer with the data to write. Only valid during the call.
+ *  @param len    Number of bytes in the buffer.
+ */
+typedef void (*bt_gatt_deferred_attr_write_cmd_func_t)(struct bt_conn *conn,
+						       const struct bt_gatt_attr *attr,
+						       const void *buf, uint16_t len);
+
+/** @typedef bt_gatt_deferred_attr_authorize_prepare_func_t
+ *  @brief Deferred attribute Prepare Write callback
+ *
+ *  Decides whether the host queues the value of a Prepare Write Request. Only
+ *  the method of an attribute with @ref BT_GATT_PERM_PREPARE_WRITE is called,
+ *  and the host rejects the request with ``BT_ATT_ERR_WRITE_NOT_PERMITTED`` if
+ *  that attribute has neither this method nor @ref bt_gatt_attr.write.
+ *
+ *  Like the other deferred methods, the decision does not have to be made when
+ *  the callback runs: it returns 0, and the request is responded to with
+ *  @ref bt_gatt_deferred_rsp to let the host queue the value, or with
+ *  @ref bt_gatt_deferred_error_rsp to reject it, later from any thread or from
+ *  the callback itself. On acceptance the host queues the value, in the order
+ *  the client sent it, and echoes the request, or responds with Prepare Queue
+ *  Full if the queue has filled up meanwhile. The application is not told of
+ *  the latter, and such a value never reaches the write method.
+ *
+ *  @note When the stack invokes this method to serve a remote
+ *  operation it does so from a thread context chosen by the
+ *  stack, never from an ISR, and the implementation should not
+ *  block.
+ *
+ *  See @ref bt_gatt_deferred_attr for the rules the deferred methods follow.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ *
+ *  @param conn   The connection that is requesting to write.
+ *  @param id     The id of the request, to respond to it with.
+ *  @param attr   The attribute that is being written.
+ *  @param buf    Buffer with the value to queue. Only valid during the call.
+ *  @param len    Number of bytes in the buffer.
+ *  @param offset Offset the value is written at.
+ *
+ *  @retval 0 The request is accepted; a response follows.
+ *  @return @ref BT_GATT_ERR with a specific ``BT_ATT_ERR_*`` error code to
+ *          reject the value with an Error Response instead.
+ */
+typedef int (*bt_gatt_deferred_attr_authorize_prepare_func_t)(struct bt_conn *conn, uint32_t id,
+							      const struct bt_gatt_attr *attr,
+							      const void *buf, uint16_t len,
+							      uint16_t offset);
+
+/** @brief Deferred Attribute Value methods
+ *
+ *  An attribute uses either @ref bt_gatt_attr.read and @ref bt_gatt_attr.write
+ *  or these methods. One that uses these has no @ref bt_gatt_attr.read, so it
+ *  cannot be read locally. Attributes the host reads itself keep
+ *  @ref bt_gatt_attr.read and cannot use these methods:
+ *
+ *  - service, include and characteristic declarations
+ *  - Characteristic Extended Properties descriptors
+ *  - Client Characteristic Configuration descriptors
+ *
+ *  Each request is identified by an id, unique among the requests awaiting a
+ *  response on all bearers and connections, so it can be used as a key to find
+ *  the request again; @ref BT_GATT_DEFERRED_REQ_ID_NONE for a request that cannot
+ *  be deferred.
+ *
+ *  Errors are always @ref BT_GATT_ERR with a ``BT_ATT_ERR_*`` code, as the
+ *  return value of the methods that serve a request with a response and as
+ *  the argument of @ref bt_gatt_deferred_error_rsp, the same as
+ *  @ref bt_gatt_attr.read and @ref bt_gatt_attr.write return them.
+ *
+ *  A request has to be responded to within @ref BT_ATT_TIMEOUT_SEC seconds, or
+ *  the client fails it and stops using the bearer. A bearer serves one request
+ *  at a time: when the client sends another request on it before the deferred
+ *  one has a response, the host disconnects the bearer, which for the
+ *  unenhanced bearer of an LE connection means the connection.
+ *
+ *  The host reserves one deferred-response slot per bearer that can exist at
+ *  once, and allocates the response buffer when the request arrives.
+ *
+ *  One object of this type serves every attribute that points at it.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ */
+struct bt_gatt_deferred_attr {
+	/** @brief Deferred read method
+	 *
+	 *  Takes precedence over @ref bt_gatt_attr.read for remote reads. See
+	 *  @ref bt_gatt_deferred_attr_read_func_t.
+	 */
+	bt_gatt_deferred_attr_read_func_t read;
+
+	/** @brief Deferred write method
+	 *
+	 *  Takes precedence over @ref bt_gatt_attr.write for Write Requests and the
+	 *  values of Execute Write Requests. See @ref bt_gatt_deferred_attr_write_func_t.
+	 */
+	bt_gatt_deferred_attr_write_func_t write;
+
+	/** @brief Write Command method
+	 *
+	 *  Takes precedence over @ref bt_gatt_attr.write for Write Commands. See
+	 *  @ref bt_gatt_deferred_attr_write_cmd_func_t.
+	 */
+	bt_gatt_deferred_attr_write_cmd_func_t write_cmd;
+
+	/** @brief Deferred Prepare Write method
+	 *
+	 *  Takes precedence over @ref bt_gatt_attr.write for Prepare Write Requests:
+	 *  decides, possibly later, whether the host queues their values. See
+	 *  @ref bt_gatt_deferred_attr_authorize_prepare_func_t.
+	 */
+	bt_gatt_deferred_attr_authorize_prepare_func_t authorize_prepare;
+};
+
+/** @brief Respond to a deferred read or write
+ *
+ *  The host sends the response the request takes: the value for a read, the
+ *  acceptance for a write. The value is copied before this returns. The
+ *  response buffer is allocated when the request arrives, so this cannot fail
+ *  for want of one.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ *
+ *  @param id   The id the method was called with.
+ *  @param data For a read, the value of the attribute from the offset the
+ *              callback was given, truncated to what the response can carry.
+ *              Not used for a write.
+ *  @param len  Length of @p data.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL @p data is NULL with @p len nonzero, or the request cannot
+ *                  be responded to: it has a response already, it was not
+ *                  deferred, or the bearer it arrived on is gone.
+ */
+int bt_gatt_deferred_rsp(uint32_t id, const void *data, uint16_t len);
+
+/** @brief Reject a deferred read or write with an error
+ *
+ *  For a Read Multiple [Variable Length] Request this fails the whole request.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ *
+ *  @param id  The id the method was called with.
+ *  @param err @ref BT_GATT_ERR with a specific ``BT_ATT_ERR_*`` error code.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL @p err is not @ref BT_GATT_ERR of an ATT error code, or
+ *                  the request cannot be responded to: it has a response
+ *                  already, it was not deferred, or the bearer it arrived
+ *                  on is gone.
+ */
+int bt_gatt_deferred_error_rsp(uint32_t id, int err);
+
+/** @} */
+
 /** @brief GATT Attribute
  *
  *  This type primarily represents an ATT Attribute that may be
@@ -277,7 +553,8 @@ struct bt_gatt_attr {
 
 	/** @brief Attribute Value read method
 	 *
-	 *  Readable Attributes must implement this method.
+	 *  Readable Attributes must implement this method, or a deferred read
+	 *  method in @ref bt_gatt_attr.deferred.
 	 *
 	 *  Must be NULL if the attribute is not readable.
 	 *
@@ -290,7 +567,8 @@ struct bt_gatt_attr {
 
 	/** @brief Attribute Value write method
 	 *
-	 *  Writeable Attributes must implement this method.
+	 *  Writeable Attributes must implement this method, or a deferred write or
+	 *  Write Command method in @ref bt_gatt_attr.deferred.
 	 *
 	 *  Must be NULL if the attribute is not writable.
 	 *
@@ -300,6 +578,18 @@ struct bt_gatt_attr {
 	 *  See @ref bt_gatt_attr_write_func_t.
 	 */
 	bt_gatt_attr_write_func_t write;
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP) || defined(__DOXYGEN__)
+	/** @brief Deferred Attribute Value methods
+	 *
+	 *  NULL for an attribute served by read() and write(). The methods
+	 *  set in it serve the remote requests of their kind instead of
+	 *  read() and write(). See @ref bt_gatt_deferred_attr.
+	 *
+	 *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+	 */
+	const struct bt_gatt_deferred_attr *deferred;
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 	/** @brief Private data for read() and write() implementation
 	 *
@@ -418,6 +708,8 @@ enum bt_gatt_execute_write_outcome {
 	 *  error or a wrong length returned by the write method. The values
 	 *  before it stay written, and a write method that returned an error
 	 *  may already have changed its attribute.
+	 *
+	 *  A deferred write method fails it with an error response.
 	 */
 	BT_GATT_EXECUTE_WRITE_FAILED,
 };
@@ -445,16 +737,22 @@ struct bt_gatt_cb {
 	 *
 	 *  It only reports the outcome: the response is already decided. To fail
 	 *  the request, the write method returns an error when it is called with
-	 *  @ref BT_GATT_WRITE_FLAG_EXECUTE.
+	 *  @ref BT_GATT_WRITE_FLAG_EXECUTE, or a deferred write method responds
+	 *  with @ref bt_gatt_deferred_error_rsp.
 	 *
 	 *  It is not called for an Execute Write Request with no prepared
 	 *  values, or when the connection is lost, see
-	 *  @ref bt_conn_cb.disconnected.
+	 *  @ref bt_conn_cb.disconnected. A deferred Execute Write Request whose
+	 *  bearer is closed while the connection is still up reports
+	 *  @ref BT_GATT_EXECUTE_WRITE_FAILED with no response sent, even when
+	 *  the host then drops the LE connection. A deferred write method that
+	 *  has not responded may already have written its value.
 	 *
 	 *  @param conn    Connection object.
 	 *  @param outcome What became of the prepared values.
 	 *  @param att_err ATT error code of the Error Response for
 	 *                 @ref BT_GATT_EXECUTE_WRITE_FAILED, 0 otherwise.
+	 *                 It is 0 when no response is sent, as the bearer closed.
 	 */
 	void (*execute_write_ended)(struct bt_conn *conn,
 				    enum bt_gatt_execute_write_outcome outcome, uint8_t att_err);
@@ -1106,6 +1404,39 @@ ssize_t bt_gatt_attr_read_chrc(struct bt_conn *conn,
 						   })),                         \
 	BT_GATT_ATTRIBUTE(_uuid, _perm, _read, _write, _user_data)
 
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP) || defined(__DOXYGEN__)
+/**
+ *  @ingroup bt_gatt_deferred
+ *  @brief Characteristic and Value Declaration Macro with deferred
+ *  callbacks.
+ *
+ *  Like @ref BT_GATT_CHARACTERISTIC, but the value callbacks may respond to a
+ *  remote read or write later.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ *
+ *  @param _uuid Characteristic attribute uuid.
+ *  @param _props Characteristic attribute properties, a bitmap of ``BT_GATT_CHRC_*`` macros.
+ *  @param _perm Characteristic Attribute access permissions, a bitmap of @ref bt_gatt_perm values.
+ *  @param _read Characteristic Attribute read callback (@ref bt_gatt_deferred_attr_read_func_t).
+ *  @param _write Characteristic Attribute write callback (@ref bt_gatt_deferred_attr_write_func_t).
+ *  @param _write_cmd Characteristic Attribute Write Command callback
+ *                    (@ref bt_gatt_deferred_attr_write_cmd_func_t).
+ *  @param _authorize_prepare Characteristic Attribute Prepare Write callback
+ *                            (@ref bt_gatt_deferred_attr_authorize_prepare_func_t).
+ *  @param _user_data Characteristic Attribute user data.
+ */
+#define BT_GATT_DEFERRED_CHARACTERISTIC(_uuid, _props, _perm, _read, _write, _write_cmd, \
+					_authorize_prepare, _user_data)                            \
+	BT_GATT_ATTRIBUTE(BT_UUID_GATT_CHRC, BT_GATT_PERM_READ,                 \
+			  bt_gatt_attr_read_chrc, NULL,                         \
+			  ((struct bt_gatt_chrc[]) {                            \
+				BT_GATT_CHRC_INIT(_uuid, 0U, _props),           \
+						   })),                         \
+	BT_GATT_DEFERRED_ATTRIBUTE(_uuid, _perm, _read, _write, _write_cmd,      \
+				   _authorize_prepare, _user_data)
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
 /**
  *  @brief BT_GATT_CCC_MAX is defined depending on whether
  *  @kconfig{CONFIG_BT_SETTINGS_CCC_LAZY_LOADING} or @kconfig{CONFIG_BT_CONN} is set.
@@ -1436,6 +1767,41 @@ ssize_t bt_gatt_attr_read_cpf(struct bt_conn *conn,
 	.handle = 0,							\
 	.perm = _perm,							\
 }
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP) || defined(__DOXYGEN__)
+/**
+ *  @ingroup bt_gatt_deferred
+ *  @brief Attribute Declaration Macro with deferred callbacks.
+ *
+ *  Like @ref BT_GATT_ATTRIBUTE, but a remote read or write of the attribute can
+ *  be responded to later.
+ *
+ *  @kconfig_dep{CONFIG_BT_GATT_DEFERRED_RSP}
+ *
+ *  @param _uuid Attribute uuid.
+ *  @param _perm Attribute access permissions, a bitmap of @ref bt_gatt_perm values.
+ *  @param _read Attribute read callback (@ref bt_gatt_deferred_attr_read_func_t).
+ *  @param _write Attribute write callback (@ref bt_gatt_deferred_attr_write_func_t).
+ *  @param _write_cmd Attribute Write Command callback
+ *                    (@ref bt_gatt_deferred_attr_write_cmd_func_t).
+ *  @param _authorize_prepare Attribute Prepare Write callback
+ *                            (@ref bt_gatt_deferred_attr_authorize_prepare_func_t).
+ *  @param _user_data Attribute user data.
+ */
+#define BT_GATT_DEFERRED_ATTRIBUTE(_uuid, _perm, _read, _write, _write_cmd,	\
+				   _authorize_prepare, _user_data)		\
+{									\
+	.uuid = _uuid,							\
+	.deferred = ((const struct bt_gatt_deferred_attr[]) {			\
+		{ .read = (_read), .write = (_write),			\
+		  .write_cmd = (_write_cmd),				\
+		  .authorize_prepare = (_authorize_prepare) },		\
+	}),								\
+	.user_data = _user_data,					\
+	.handle = 0,							\
+	.perm = _perm,							\
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 /** @brief Notification complete result callback.
  *

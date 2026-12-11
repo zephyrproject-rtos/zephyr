@@ -3593,16 +3593,33 @@ uint16_t bt_gatt_get_uatt_mtu(struct bt_conn *conn)
 	return bt_att_get_uatt_mtu(conn);
 }
 
-uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-			uint16_t mask)
+static bool gatt_attr_is_readable(const struct bt_gatt_attr *attr)
+{
+	return (bt_gatt_attr_deferred_read(attr) != NULL) || (attr->read != NULL);
+}
+
+/* A Write Command needs the Write Command method of a deferred attribute, any
+ * other write its write method
+ */
+static bool gatt_attr_is_writable(const struct bt_gatt_attr *attr, uint8_t op)
+{
+	if (op == BT_ATT_OP_WRITE_CMD) {
+		return (bt_gatt_attr_deferred_write_cmd(attr) != NULL) || (attr->write != NULL);
+	}
+
+	return (bt_gatt_attr_deferred_write(attr) != NULL) || (attr->write != NULL);
+}
+
+static uint8_t gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			       uint16_t mask, uint8_t op)
 {
 	if ((mask & BT_GATT_PERM_READ) &&
-	    (!(attr->perm & BT_GATT_PERM_READ_MASK) || !attr->read)) {
+	    (!(attr->perm & BT_GATT_PERM_READ_MASK) || !gatt_attr_is_readable(attr))) {
 		return BT_ATT_ERR_READ_NOT_PERMITTED;
 	}
 
 	if ((mask & BT_GATT_PERM_WRITE) &&
-	    (!(attr->perm & BT_GATT_PERM_WRITE_MASK) || !attr->write)) {
+	    (!(attr->perm & BT_GATT_PERM_WRITE_MASK) || !gatt_attr_is_writable(attr, op))) {
 		return BT_ATT_ERR_WRITE_NOT_PERMITTED;
 	}
 
@@ -3657,6 +3674,40 @@ uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr
 
 	return 0;
 }
+
+uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			   uint16_t mask)
+{
+	/* A write is checked as a request */
+	return gatt_check_perm(conn, attr, mask, BT_ATT_OP_WRITE_REQ);
+}
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+uint8_t bt_gatt_check_write_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				 uint8_t op)
+{
+	return gatt_check_perm(conn, attr, BT_GATT_PERM_WRITE_MASK, op);
+}
+
+int bt_gatt_deferred_rsp(uint32_t id, const void *data, uint16_t len)
+{
+	if ((data == NULL) && (len != 0U)) {
+		return -EINVAL;
+	}
+
+	return bt_att_rsp(id, data, len);
+}
+
+int bt_gatt_deferred_error_rsp(uint32_t id, int err)
+{
+	/* BT_GATT_ERR() of an ATT error code, 0x01 to 0xff */
+	if ((err >= 0) || (err < -UINT8_MAX)) {
+		return -EINVAL;
+	}
+
+	return bt_att_rsp_error(id, (uint8_t)-err);
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 static void sc_restore_rsp(struct bt_conn *conn,
 			   struct bt_gatt_indicate_params *params, uint8_t err)
