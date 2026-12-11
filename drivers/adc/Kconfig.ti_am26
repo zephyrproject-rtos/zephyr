@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+config ADC_TI_AM26
+	bool "TI AM26x ADC driver"
+	default y
+	depends on DT_HAS_TI_AM26X_ADC_ENABLED
+	depends on CLOCK_CONTROL
+	select MUX
+	help
+	  Enable support for the 12-bit SAR ADC found on the TI AM26x devices.
