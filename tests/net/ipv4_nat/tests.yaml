@@ -6,3 +6,13 @@ tests:
       - ipv4
       - nat
     depends_on: netif
+  net.ipv4_nat.rx_payload_sum:
+    min_ram: 16
+    tags:
+      - net
+      - ipv4
+      - nat
+    depends_on: netif
+    extra_configs:
+      - CONFIG_NET_IPV4_FRAGMENT=y
+      - CONFIG_TEST_IPV4_NAT_RX_PAYLOAD_SUM=y
