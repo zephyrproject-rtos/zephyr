@@ -231,6 +231,14 @@ config NET_IPV4_FRAGMENT_TIMEOUT
 	  slots for this long, so a shorter timeout frees slots faster at the
 	  cost of giving up on slow senders sooner.
 
+config NET_PKT_RX_PAYLOAD_SUM
+	bool
+	depends on NET_IPV4_FRAGMENT
+	help
+	  Selected by a network driver that gives received IPv4 fragments the
+	  one's complement sum of their payload, which the hardware computes.
+	  Each network packet then has room for that sum.
+
 config NET_IPV4_PMTU
 	bool "IPv4 Path MTU Discovery"
 	help

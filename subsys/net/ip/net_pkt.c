@@ -2296,6 +2296,11 @@ static void clone_pkt_attributes(const struct net_pkt *pkt, struct net_pkt *clon
 	clone_pkt->timestamp = pkt->timestamp;
 #endif
 
+#if defined(CONFIG_NET_PKT_RX_PAYLOAD_SUM)
+	clone_pkt->rx_payload_sum = pkt->rx_payload_sum;
+	clone_pkt->rx_payload_sum_valid = pkt->rx_payload_sum_valid;
+#endif
+
 #if defined(CONFIG_NET_OFFLOAD) || defined(CONFIG_NET_L2_IPIP)
 	net_pkt_set_remote_address(clone_pkt, &pkt->remote,
 				   sizeof(struct net_sockaddr_storage));
