@@ -1,0 +1,41 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Synsquare S.r.l.
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Test requires a jumper between LPTIM1 CH1 at PC1 (A4) and TIM1 CH2 at PE11 (D5).
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/ {
+	pwm_loopback_0 {
+		compatible = "test-pwm-loopback";
+		pwms = <&lptim1_pwm 1 0 PWM_POLARITY_NORMAL>,
+		       <&pwm1 2 0 PWM_POLARITY_NORMAL>;
+	};
+};
+
+/* LSE instead of the LSI of the board, which can be a few percent off. */
+&lptim1 {
+	clocks = <&rcc STM32_CLOCK(APB3, 11)>,
+		 <&rcc STM32_SRC_LSE LPTIM1_SEL(3)>;
+
+	lptim1_pwm: pwm {
+		pinctrl-0 = <&lptim1_ch1_pc1>;
+		pinctrl-names = "default";
+		status = "okay";
+	};
+};
+
+/* With this prescaler, the 16-bit counter of TIM1 holds the 100 ms period of the test. */
+&timers1 {
+	st,prescaler = <255>;
+	status = "okay";
+
+	pwm1: pwm {
+		pinctrl-0 = <&tim1_ch2_pe11>;
+		pinctrl-names = "default";
+		status = "okay";
+	};
+};
