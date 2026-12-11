@@ -62,8 +62,8 @@ static void completed(const struct device *dev, int error)
 	}
 
 out:
-	/* need to give time for FIFOs to drain before issuing more commands */
-	while (test_bit_sr_busy(dev)) {
+	/* BUSY is still clear right after the last write, so also wait for TFE */
+	while ((!spi_dw_is_peripheral(spi) && !test_bit_sr_tfe(dev)) || test_bit_sr_busy(dev)) {
 	}
 
 	/* Disabling interrupts */
