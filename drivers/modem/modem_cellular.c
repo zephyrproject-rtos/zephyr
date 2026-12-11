@@ -1143,7 +1143,9 @@ static int modem_cellular_on_idle_state_enter(struct modem_cellular_data *data)
 	}
 
 	modem_cellular_stop_timer(data);
-	data->recovery_count = 0;
+	if (!data->restart_in_progress) {
+		data->recovery_count = 0;
+	}
 	/* Modem is powered off, so no CMUX connect attempt is outstanding */
 	data->suspend_pending = false;
 	data->cmux_connect_failed = false;
@@ -1155,7 +1157,9 @@ static int modem_cellular_on_idle_state_enter(struct modem_cellular_data *data)
 	modem_ppp_release(config->ppp);
 	modem_cmux_release(&data->cmux);
 	modem_pipe_close_async(data->uart_pipe);
-	k_sem_give(&data->suspended_sem);
+	if (!data->restart_in_progress) {
+		k_sem_give(&data->suspended_sem);
+	}
 	modem_cellular_emit_event(data, CELLULAR_EVENT_MODEM_SUSPENDED, NULL);
 
 	if (data->resume_pending) {
@@ -1171,11 +1175,34 @@ static void modem_cellular_idle_event_handler(struct modem_cellular_data *data,
 					      enum modem_cellular_event evt)
 {
 	const struct modem_cellular_config *config = data->dev->config;
+	bool restart;
+	bool powered_off;
 
 	switch (evt) {
 	case MODEM_CELLULAR_EVENT_RESUME:
 		data->power_on_skipped = false;
 		data->resume_pending = false;
+		restart = data->restart_requested;
+		/* Back in IDLE after the power-off of a restart */
+		powered_off = data->restart_in_progress && !restart;
+		data->restart_requested = false;
+		data->restart_in_progress = false;
+
+		if (restart && modem_cellular_gpio_is_enabled(&config->power_gpio) &&
+		    modem_cellular_get_power_status(config) == MODEM_CELLULAR_POWER_STATUS_ON) {
+			/* Power it off first, keeping the recovery count through IDLE */
+			data->restart_in_progress = true;
+			data->resume_pending = true;
+			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_POWER_OFF_PULSE);
+			break;
+		}
+
+		if (powered_off &&
+		    modem_cellular_get_power_status(config) != MODEM_CELLULAR_POWER_STATUS_ON) {
+			/* Switched off with the power key, so an autostarting modem needs it too */
+			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_POWER_ON_PULSE);
+			break;
+		}
 
 		if (config->autostarts || config->vendor->common->force_autostart) {
 			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_AWAIT_POWER_ON);
@@ -1199,8 +1226,9 @@ static void modem_cellular_idle_event_handler(struct modem_cellular_data *data,
 			/* Modem is already powered (e.g. MCU-only reset). Pulsing the power
 			 * key now would toggle a running modem off, so skip it and bring up
 			 * the bus directly; the init script confirms the modem responds.
+			 * Still powered after a power-off, it enters recovery if not.
 			 */
-			data->power_on_skipped = true;
+			data->power_on_skipped = !powered_off;
 		}
 
 		if ((config->vendor->instance != NULL) &&
@@ -1212,12 +1240,22 @@ static void modem_cellular_idle_event_handler(struct modem_cellular_data *data,
 		break;
 
 	case MODEM_CELLULAR_EVENT_SUSPEND:
+		/* Ends a restart, which kept the count through IDLE */
+		data->recovery_count = 0;
 		k_sem_give(&data->suspended_sem);
 		break;
 
 	default:
 		break;
 	}
+}
+
+static void modem_cellular_restart(struct modem_cellular_data *data)
+{
+	data->restart_requested = true;
+	data->restart_in_progress = true;
+	modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
+	modem_cellular_idle_event_handler(data, MODEM_CELLULAR_EVENT_RESUME);
 }
 
 static int modem_cellular_on_idle_state_leave(struct modem_cellular_data *data)
@@ -1525,6 +1563,10 @@ static void modem_cellular_recovery_event_handler(struct modem_cellular_data *da
 		if (modem_cellular_gpio_is_enabled(&config->reset_gpio) &&
 		    config->reset_on_recovery) {
 			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_RESET_PULSE);
+		} else if (modem_cellular_gpio_is_enabled(&config->power_gpio) &&
+			   modem_cellular_get_power_status(config) ==
+				   MODEM_CELLULAR_POWER_STATUS_ON) {
+			modem_cellular_restart(data);
 		} else if (modem_cellular_gpio_is_enabled(&config->power_gpio)) {
 			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_POWER_ON_PULSE);
 		} else {
@@ -1640,10 +1682,10 @@ static void modem_cellular_run_init_script_event_handler(struct modem_cellular_d
 		data->init_script_failed = true;
 		if (data->power_on_skipped) {
 			/* Skipped the power-on pulse assuming the modem was already up, but
-			 * it did not respond. Power it on now rather than entering recovery.
+			 * it did not respond. Power-cycle it rather than entering recovery.
 			 */
 			data->power_on_skipped = false;
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_POWER_ON_PULSE);
+			modem_cellular_restart(data);
 			break;
 		}
 
@@ -2109,8 +2151,7 @@ static void modem_cellular_await_dial_event_handler(struct modem_cellular_data *
 	case MODEM_CELLULAR_EVENT_SCRIPT_FAILED:
 		modem_cellular_script_failed(data);
 		if (modem_cellular_is_script_retry_exceeded(data)) {
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
-			modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_RESUME);
+			modem_cellular_restart(data);
 		} else if (!modem_cellular_await_dial_try_dial(data)) {
 			modem_cellular_start_timer(data, MODEM_CELLULAR_PERIODIC_SCRIPT_TIMEOUT);
 		}
@@ -2306,8 +2347,7 @@ static void modem_cellular_await_registered_event_handler(struct modem_cellular_
 	case MODEM_CELLULAR_EVENT_SCRIPT_FAILED:
 		modem_cellular_script_failed(data);
 		if (modem_cellular_is_script_retry_exceeded(data)) {
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
-			modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_RESUME);
+			modem_cellular_restart(data);
 		} else if (!modem_cellular_await_registered_try_next(data)) {
 			modem_cellular_start_timer(data, MODEM_CELLULAR_PERIODIC_SCRIPT_TIMEOUT);
 		}
@@ -2404,9 +2444,8 @@ static void modem_cellular_registered_event_handler(struct modem_cellular_data *
 		modem_cellular_script_failed(data);
 		if (modem_cellular_is_script_retry_exceeded(data)) {
 			net_if_carrier_off(modem_ppp_get_iface(config->ppp));
-			modem_cellular_enter_state(data, MODEM_CELLULAR_STATE_IDLE);
-			modem_cellular_delegate_event(data, MODEM_CELLULAR_EVENT_RESUME);
 			LOG_WRN("Maximum script failures reached, restarting modem");
+			modem_cellular_restart(data);
 		} else {
 			modem_cellular_start_timer(data, MODEM_CELLULAR_PERIODIC_SCRIPT_TIMEOUT);
 		}
@@ -2920,6 +2959,8 @@ static void modem_cellular_event_handler(struct modem_cellular_data *data,
 
 	if (evt == MODEM_CELLULAR_EVENT_SUSPEND) {
 		data->resume_pending = false;
+		data->restart_requested = false;
+		data->restart_in_progress = false;
 	}
 
 	if ((evt == MODEM_CELLULAR_EVENT_RESUME) && (data->event_ptr == &data->resume_pending) &&
@@ -3565,6 +3606,8 @@ void modem_cellular_ztest_halt(const struct device *dev)
 	data->suspend_pending = false;
 	data->cmux_connect_failed = false;
 	data->cmux_bus_opened = false;
+	data->restart_requested = false;
+	data->restart_in_progress = false;
 	data->resume_pending = false;
 	data->cmd_pipe = NULL;
 }
