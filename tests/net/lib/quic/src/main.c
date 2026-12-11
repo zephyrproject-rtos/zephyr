@@ -7176,6 +7176,112 @@ ZTEST(net_socket_quic, test_485_streams_blocked_does_not_inflate_the_limit)
 		      limit_after_first, ep->rx_sl.max_bidi);
 }
 
+/* Feed one MAX_STREAMS or STREAMS_BLOCKED frame carrying limit */
+static int stream_limit_frame(struct quic_endpoint *ep, uint8_t type, uint64_t limit)
+{
+	uint8_t payload[1 + 8];
+	bool ack_only = false;
+	int ret;
+
+	payload[0] = type;
+	ret = quic_put_len(&payload[1], sizeof(payload) - 1, limit);
+	zassert_ok(ret, "Cannot encode %" PRIu64 " (%d)", limit, ret);
+
+	return handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, payload,
+					  sizeof(payload), sizeof(payload), &ack_only);
+}
+
+/* RFC 9000 ch. 19.11 and 19.14: a stream limit "cannot exceed 2^60, as it is
+ * not possible to encode stream IDs larger than 2^62-1". A larger one in
+ * MAX_STREAMS "MUST be treated as a connection error of type
+ * FRAME_ENCODING_ERROR", and in STREAMS_BLOCKED as one "of type
+ * STREAM_LIMIT_ERROR or FRAME_ENCODING_ERROR".
+ */
+ZTEST(net_socket_quic, test_607_stream_limit_frames_above_2_60_close_the_connection)
+{
+	static const uint8_t types[] = {
+		QUIC_FRAME_TYPE_MAX_STREAMS_BIDI,
+		QUIC_FRAME_TYPE_MAX_STREAMS_UNI,
+		QUIC_FRAME_TYPE_STREAMS_BLOCKED_BIDI,
+		QUIC_FRAME_TYPE_STREAMS_BLOCKED_UNI,
+	};
+	struct quic_endpoint *ep;
+	int ret;
+
+	ARRAY_FOR_EACH(types, i) {
+		bool max_streams = types[i] == QUIC_FRAME_TYPE_MAX_STREAMS_BIDI ||
+				   types[i] == QUIC_FRAME_TYPE_MAX_STREAMS_UNI;
+		bool bidi = types[i] == QUIC_FRAME_TYPE_MAX_STREAMS_BIDI ||
+			    types[i] == QUIC_FRAME_TYPE_STREAMS_BLOCKED_BIDI;
+		uint64_t *limit;
+
+		ep = reset_test_ep(&test_ep_a);
+		limit = bidi ? &ep->peer_params.max_streams_bidi :
+			       &ep->peer_params.max_streams_uni;
+		*limit = 4U;
+
+		ret = stream_limit_frame(ep, types[i], BIT64(60));
+		zassert_true(ret >= 0, "Frame 0x%02x with 2^60 failed (%d)", types[i], ret);
+
+		if (max_streams) {
+			zassert_equal(*limit, BIT64(60), "Frame 0x%02x left limit %" PRIu64,
+				      types[i], *limit);
+		}
+
+		ep = reset_test_ep(&test_ep_a);
+		limit = bidi ? &ep->peer_params.max_streams_bidi :
+			       &ep->peer_params.max_streams_uni;
+		*limit = 4U;
+
+		ret = stream_limit_frame(ep, types[i], BIT64(60) + 1U);
+		zassert_equal(ret, -EPROTO, "Frame 0x%02x with 2^60 + 1 accepted (%d)",
+			      types[i], ret);
+		zassert_equal(*limit, 4U, "Frame 0x%02x raised the limit to %" PRIu64,
+			      types[i], *limit);
+	}
+}
+
+/* RFC 9000 ch. 4.6: a stream limit above 2^60 in a transport parameter closes
+ * the connection "with a connection error of type TRANSPORT_PARAMETER_ERROR",
+ * which quic_handshake_complete() sends when the parsing fails.
+ */
+ZTEST(net_socket_quic, test_608_stream_limit_parameters_above_2_60_are_invalid)
+{
+	static const uint16_t params[] = {
+		QUIC_INITIAL_MAX_STREAMS_BIDI,
+		QUIC_INITIAL_MAX_STREAMS_UNI,
+	};
+	struct quic_endpoint *ep;
+	size_t pos;
+	int ret;
+
+	ARRAY_FOR_EACH(params, i) {
+		for (uint64_t extra = 0U; extra <= 1U; extra++) {
+			/* A server needs no connection ID parameters */
+			ep = reset_test_ep(&test_ep_a);
+			ep->is_server = true;
+			ep->crypto.tls.is_initialized = true;
+
+			pos = append_varint_transport_param(ep->crypto.tls.peer_tp,
+							    sizeof(ep->crypto.tls.peer_tp),
+							    params[i], BIT64(60) + extra);
+			ep->crypto.tls.peer_tp_len = pos;
+
+			ret = parse_peer_transport_params(ep);
+			if (extra == 0U) {
+				zassert_ok(ret, "Parameter 0x%02x with 2^60 failed (%d)",
+					   params[i], ret);
+			} else {
+				zassert_equal(ret, -EINVAL,
+					      "Parameter 0x%02x with 2^60 + 1 accepted (%d)",
+					      params[i], ret);
+				zassert_false(ep->peer_params.parsed,
+					      "Parameters with 2^60 + 1 marked parsed");
+			}
+		}
+	}
+}
+
 ZTEST(net_socket_quic, test_486_replies_per_payload_are_capped)
 {
 	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
