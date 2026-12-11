@@ -294,22 +294,22 @@ static void test_npf_example_common(void)
 	struct net_pkt *pkt;
 
 	/* test small IP packet */
-	pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+	pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
 	zassert_true(net_pkt_filter_recv_ok(pkt), "");
 	net_pkt_unref(pkt);
 
 	/* test "big" IP packet */
-	pkt = build_test_pkt(NET_ETH_PTYPE_IP, 300, NULL);
+	pkt = build_test_pkt(NET_ETH_PTYPE_IP, 300, dummy_iface_a);
 	zassert_false(net_pkt_filter_recv_ok(pkt), "");
 	net_pkt_unref(pkt);
 
 	/* test "small" non-IP packet */
-	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 100, NULL);
+	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 100, dummy_iface_a);
 	zassert_false(net_pkt_filter_recv_ok(pkt), "");
 	net_pkt_unref(pkt);
 
 	/* test "big" non-IP packet */
-	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 300, NULL);
+	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 300, dummy_iface_a);
 	zassert_false(net_pkt_filter_recv_ok(pkt), "");
 	net_pkt_unref(pkt);
 }
@@ -374,7 +374,7 @@ static NPF_RULE(accept_unmatched_dst_addr, NET_OK, unmatched_dst_addr);
 
 static void test_npf_eth_mac_address(void)
 {
-	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
 
 	/* make sure pkt is initially accepted */
 	zassert_true(net_pkt_filter_recv_ok(pkt), "");
@@ -423,7 +423,7 @@ static NPF_RULE(accept_matched_src_addr_mask, NET_OK, matched_src_addr_mask);
 
 static void test_npf_eth_mac_addr_mask(void)
 {
-	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
 
 	/* test standard match rule from previous test */
 	npf_insert_recv_rule(&npf_default_drop);
@@ -666,22 +666,22 @@ static void test_npf_example_vlan_common(void)
 	struct net_pkt *pkt;
 
 	/* test small IP packet */
-	pkt = build_vlan_test_pkt(NET_ETH_PTYPE_IP, 100, NULL);
+	pkt = build_vlan_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
 	zassert_true(net_pkt_filter_recv_ok(pkt), "");
 	net_pkt_unref(pkt);
 
 	/* test "big" IP packet */
-	pkt = build_vlan_test_pkt(NET_ETH_PTYPE_IP, 300, NULL);
+	pkt = build_vlan_test_pkt(NET_ETH_PTYPE_IP, 300, dummy_iface_a);
 	zassert_false(net_pkt_filter_recv_ok(pkt), "");
 	net_pkt_unref(pkt);
 
 	/* test "small" non-IP packet */
-	pkt = build_vlan_test_pkt(NET_ETH_PTYPE_ARP, 100, NULL);
+	pkt = build_vlan_test_pkt(NET_ETH_PTYPE_ARP, 100, dummy_iface_a);
 	zassert_false(net_pkt_filter_recv_ok(pkt), "");
 	net_pkt_unref(pkt);
 
 	/* test "big" non-IP packet */
-	pkt = build_vlan_test_pkt(NET_ETH_PTYPE_ARP, 300, NULL);
+	pkt = build_vlan_test_pkt(NET_ETH_PTYPE_ARP, 300, dummy_iface_a);
 	zassert_false(net_pkt_filter_recv_ok(pkt), "");
 	net_pkt_unref(pkt);
 }
