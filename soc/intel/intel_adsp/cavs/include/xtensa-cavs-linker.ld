@@ -280,6 +280,25 @@ SECTIONS {
     __bss_end = .;
   } >ucram
 
+  /* System heap memory reserved by the application in the image */
+  .heap_mem SEGSTART_UNCACHED (NOLOAD) :
+  {
+    _heap_start = .;
+    *(.heap_mem)
+  } >ucram
+
+  /*
+   * The TLB driver unmaps the L2 pages from this marker to the end of the
+   * virtual memory and returns them to its free physical page pool.
+   */
+  .unused_ram_start_marker SEGSTART_CACHED (NOLOAD) :
+  {
+    . = ALIGN(4096);
+    _unused_ram_start_marker = .;
+    *(.unused_ram_start_marker)
+    *(.unused_ram_start_marker.*)
+  } >RAM
+
   /* Heap start and end markers.  Mostly unused, though newlib likes them */
   . = SEGSTART_UNCACHED;
   _end = ALIGN(8);
