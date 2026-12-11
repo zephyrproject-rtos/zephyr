@@ -570,6 +570,8 @@ Other notable changes
   * ARM Cortex-A/R: with :kconfig:option:`CONFIG_USE_SWITCH`, ISRs run in SYS mode and nested
     interrupts use the interrupt stack, which fixes return address corruption by a nested IRQ
     (:github:`122601`).
+  * Added an experimental :ref:`CPUID API <arch_cpuid_guide>` with an Arm64 implementation for
+    querying CPU identity and retrieving raw identification entries for application-owned formatting.
 
 * Boards
 
