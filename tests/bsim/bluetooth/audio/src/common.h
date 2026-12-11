@@ -48,6 +48,12 @@ static const uint8_t mock_iso_data[] = {
 	{REVERSE_ARGS(0x45U, 0x7DU, 0x7DU, 0x09U, 0x21U, 0xA1U, 0xFDU, 0x22U, 0xCEU, 0xCDU, 0x8CU, \
 		      0x86U, 0xDDU, 0x72U, 0xCCU, 0xCDU)}
 
+/* Values of the first declarations in the tests where a service declares its characteristics twice.
+ * The server and client tests both use them.
+ */
+#define REDECLARED_GTBS_UCI  "un001"
+#define REDECLARED_GTBS_CCID 0x01U
+
 #define MIN_SEND_COUNT 100U
 #define WAIT_SECONDS   100U                          /* seconds */
 #define WAIT_TIME (WAIT_SECONDS * USEC_PER_SEC) /* microseconds*/
