@@ -5296,16 +5296,21 @@ Networking:
     - jukkar
   files:
     - doc/services/connectivity/networking/api/stun.rst
+    - doc/services/connectivity/networking/api/turn.rst
     - include/zephyr/net/stun*.h
+    - include/zephyr/net/turn.h
     - samples/net/stun/
     - subsys/net/lib/shell/stun_shell.c
     - subsys/net/lib/stun/
+    - subsys/net/lib/turn/
     - tests/net/lib/stun/
     - tests/net/lib/stun_client/
+    - tests/net/lib/turn/
   labels:
     - "area: Networking"
   tests:
     - net.stun
+    - net.turn
     - sample.net.stun
 
 "Networking: Wi-Fi":
