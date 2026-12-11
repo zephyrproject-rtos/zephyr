@@ -507,7 +507,8 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 		if (frame_is_timestamped) {
 			net_pkt_unref(pkt);
 		}
-		ENET_ReclaimTxDescriptor(data->base, &data->enet_handle, RING_ID);
+		/* The frame did not go to the ring, so its token goes back here */
+		k_sem_give(&data->tx_buf_sem);
 		return -EIO;
 	}
 
