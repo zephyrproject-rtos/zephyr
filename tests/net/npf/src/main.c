@@ -913,6 +913,44 @@ ZTEST(net_pkt_filter_test_suite, test_npf_eth_frames_flag)
 	check_eth_conditions(own_l2_iface, true);
 }
 
+ZTEST(net_pkt_filter_test_suite, test_npf_eth_send_no_eth_hdr)
+{
+	struct net_in_addr src = { { { 192, 0, 2, 1 } } };
+	struct net_in_addr dst = { { { 192, 0, 2, 2 } } };
+	struct net_pkt *pkt;
+
+	npf_append_send_rule(&reject_non_ip);
+	npf_append_send_rule(&npf_default_ok);
+
+	/* The send rules see an IP packet before the Ethernet L2 builds its
+	 * header. Read as an Ethernet header, its IP header would give the
+	 * type 0xc000 from the source address, and so not IP.
+	 */
+	pkt = build_test_ip_pkt(&src, &dst, NET_AF_INET, dummy_iface_a);
+	zexpect_true(net_pkt_filter_send_ok(pkt));
+	zexpect_false(net_pkt_is_npf_send(pkt));
+	net_pkt_unref(pkt);
+
+	/* The frame of a raw packet socket has its Ethernet header */
+	pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
+	net_pkt_set_family(pkt, NET_AF_PACKET);
+	zexpect_true(net_pkt_filter_send_ok(pkt));
+	net_pkt_unref(pkt);
+
+	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 100, dummy_iface_a);
+	net_pkt_set_family(pkt, NET_AF_PACKET);
+	zexpect_false(net_pkt_filter_send_ok(pkt));
+	net_pkt_unref(pkt);
+
+	/* So has a frame that a bridge forwards */
+	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 100, dummy_iface_a);
+	net_pkt_set_l2_bridged(pkt, true);
+	zexpect_false(net_pkt_filter_send_ok(pkt));
+	net_pkt_unref(pkt);
+
+	zassert_true(npf_remove_all_send_rules());
+}
+
 /*
  * Local-in filtering
  *
