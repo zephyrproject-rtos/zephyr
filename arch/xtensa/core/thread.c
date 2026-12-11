@@ -225,23 +225,15 @@ int arch_float_enable(struct k_thread *thread, unsigned int options)
 /**
  * @brief Drop shared coprocessor ownership of a thread.
  *
- * Clears the shared coprocessor owner of the thread's CPU if it is @p thread.
+ * Clears the shared coprocessor owner of every CPU where it is @p thread. The
+ * thread can still own the coprocessor on a CPU it has since left.
  *
  * @param thread Thread giving up the shared coprocessor.
  */
 void xtensa_cp_disown(struct k_thread *thread)
 {
-	unsigned int cpu_id = 0;
-	struct k_thread *owner;
-
-#if CONFIG_MP_MAX_NUM_CPUS > 1
-	cpu_id = thread->base.cpu;
-#endif
-
-	owner = atomic_ptr_get(&_kernel.cpus[cpu_id].arch.cp_owner);
-
-	if (owner == thread) {
-		atomic_ptr_set(&_kernel.cpus[cpu_id].arch.cp_owner, NULL);
+	for (unsigned int i = 0U; i < CONFIG_MP_MAX_NUM_CPUS; i++) {
+		(void)atomic_ptr_cas(&_kernel.cpus[i].arch.cp_owner, thread, NULL);
 	}
 }
 #endif
