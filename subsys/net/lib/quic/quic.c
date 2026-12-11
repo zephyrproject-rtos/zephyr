@@ -5724,8 +5724,6 @@ static void quic_endpoint_handshake_complete(struct quic_endpoint *ep)
 		quic_get_by_ep(ep), duration);
 }
 
-#define QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS (30 * MSEC_PER_SEC)  /* Default 30s handshake timeout */
-
 static uint16_t quic_clamp_udp_payload_size(uint64_t value)
 {
 	return (uint16_t)MIN(value, (uint64_t)UINT16_MAX);
@@ -5890,7 +5888,7 @@ static void quic_endpoint_init(struct quic_endpoint *ep)
 	quic_endpoint_init_idle_timeout(ep);
 
 	/* The handshake timeout starts with the handshake */
-	ep->handshake.timeout_ms = QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS;
+	ep->handshake.timeout_ms = CONFIG_QUIC_CONNECT_TIMEOUT;
 	ep->handshake.completed = false;
 	ep->handshake.started = false;
 
@@ -9823,7 +9821,7 @@ ZTESTABLE_STATIC int process_long_header(struct quic_endpoint *ep,
 		created = new_ep;
 
 		/* The Initial that created the endpoint starts the handshake */
-		quic_endpoint_init_handshake_timeout(new_ep, QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS);
+		quic_endpoint_init_handshake_timeout(new_ep, CONFIG_QUIC_CONNECT_TIMEOUT);
 
 		/* Save the original DCID as it is used during handshake process */
 		if (new_ep->peer_orig_dcid_len == 0) {
