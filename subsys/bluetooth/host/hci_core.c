@@ -5341,7 +5341,6 @@ int bt_disable(void)
 		bt_pub_key_hci_disrupted();
 	}
 	bt_conn_cleanup_all();
-	disconnected_handles_reset();
 #endif /* CONFIG_BT_CONN */
 
 	/* Mark the transport closed before purging the command queue: a
@@ -5365,6 +5364,14 @@ int bt_disable(void)
 	}
 
 	hci_cmd_sent_purge();
+
+#if defined(CONFIG_BT_CONN)
+	/* A controller that has not been reset can report a disconnection
+	 * until the transport is closed. A connection after the next
+	 * bt_enable() would take its record.
+	 */
+	disconnected_handles_reset();
+#endif /* CONFIG_BT_CONN */
 
 	/* Some functions rely on checking this bitfield */
 	memset(bt_dev.supported_commands, 0x00, sizeof(bt_dev.supported_commands));
