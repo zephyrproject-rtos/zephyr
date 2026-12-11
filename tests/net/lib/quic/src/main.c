@@ -12428,6 +12428,162 @@ ZTEST(net_socket_quic, test_555_stream_open_honours_peer_stream_limit)
 	reset_test_disconnect(&peers);
 }
 
+static int close_later_fd = -1;
+
+static void close_later_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	(void)zsock_close(close_later_fd);
+}
+
+static K_WORK_DELAYABLE_DEFINE(close_later_work, close_later_handler);
+
+static struct quic_endpoint *end_later_ep;
+
+static void end_later_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	quic_endpoint_notify_streams_closed(end_later_ep);
+}
+
+static K_WORK_DELAYABLE_DEFINE(end_later_work, end_later_handler);
+
+/* RFC 9000 ch. 4.6: a stream that the peer's limit does not allow is opened
+ * once the peer raises the limit with a MAX_STREAMS frame. The application
+ * waits for that in poll() for POLLOUT on the connection socket.
+ */
+ZTEST(net_socket_quic, test_605_max_streams_wakes_a_poll_for_a_stream)
+{
+	struct reset_test_peers peers;
+	struct zsock_pollfd pfd;
+	struct quic_context *ctx;
+	struct quic_endpoint *ep;
+	int64_t start;
+	int64_t elapsed;
+	int stream;
+	int ret;
+
+	reset_test_connect(&peers, "127.0.0.1:54425", "127.0.0.1:19425");
+
+	ctx = quic_get_context(peers.client_sock);
+	zassert_not_null(ctx, "No context for the client connection");
+	ep = SYS_SLIST_PEEK_HEAD_CONTAINER(&ctx->endpoints, ep, node);
+	zassert_not_null(ep, "No endpoint for the client connection");
+
+	/* A stream can be opened */
+	pfd.fd = peers.client_sock;
+	pfd.events = ZSOCK_POLLOUT;
+	pfd.revents = 0;
+	ret = zsock_poll(&pfd, 1, 0);
+	zexpect_equal(ret, 1, "poll() returned %d with a stream to open", ret);
+	zexpect_equal(pfd.revents, ZSOCK_POLLOUT, "revents 0x%x with a stream to open",
+		      pfd.revents);
+
+	/* As many streams are open as the peer allows */
+	ep->peer_params.max_streams_bidi = 1;
+
+	stream = quic_stream_open(peers.client_sock, QUIC_STREAM_CLIENT,
+				  QUIC_STREAM_BIDIRECTIONAL, 0);
+	zassert_equal(stream, -EAGAIN, "Stream opened past the peer's limit (%d)", stream);
+
+	/* No stream can be opened, so poll() waits */
+	pfd.revents = 0;
+	start = k_uptime_get();
+	ret = zsock_poll(&pfd, 1, 200);
+	elapsed = k_uptime_get() - start;
+	zexpect_equal(ret, 0, "poll() returned %d (revents 0x%x) with no stream to open", ret,
+		      pfd.revents);
+	zexpect_true(elapsed >= 200, "poll() returned after %lld ms, did not wait", elapsed);
+
+	/* The server closes its stream while the client waits, which frees
+	 * a stream slot and makes it raise the limit with a MAX_STREAMS frame.
+	 */
+	close_later_fd = peers.server_stream;
+	k_work_schedule(&close_later_work, K_MSEC(100));
+
+	pfd.revents = 0;
+	start = k_uptime_get();
+	ret = zsock_poll(&pfd, 1, 5000);
+	elapsed = k_uptime_get() - start;
+	(void)k_work_cancel_delayable_sync(&close_later_work, &(struct k_work_sync){});
+
+	zexpect_equal(ret, 1, "poll() returned %d after %lld ms", ret, elapsed);
+	zexpect_true((pfd.revents & ZSOCK_POLLOUT) != 0, "No POLLOUT (revents 0x%x)",
+		     pfd.revents);
+	zexpect_true(elapsed >= 100 && elapsed < 5000,
+		     "poll() returned after %lld ms, not on the MAX_STREAMS", elapsed);
+	zexpect_true(ep->peer_params.max_streams_bidi > 1, "Bidi stream limit %" PRIu64,
+		     ep->peer_params.max_streams_bidi);
+
+	stream = quic_stream_open(peers.client_sock, QUIC_STREAM_CLIENT,
+				  QUIC_STREAM_BIDIRECTIONAL, 0);
+	zassert_true(stream >= 0, "Failed to open a stream after POLLOUT (%d)", stream);
+
+	ret = zsock_close(stream);
+	zassert_ok(ret, "Failed to close the stream (%d)", -errno);
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+
+	reset_test_disconnect(&peers);
+}
+
+/* The end of the connection wakes a poll() that waits for a stream to open.
+ * A CONNECTION_CLOSE from the peer, the idle timeout and too many PTOs all end
+ * it through quic_endpoint_notify_streams_closed(). The server cannot close
+ * the connection here without closing its stream first, and the MAX_STREAMS
+ * for that stream would wake the poll() on its own.
+ */
+ZTEST(net_socket_quic, test_606_connection_close_wakes_a_poll_for_a_stream)
+{
+	struct reset_test_peers peers;
+	struct zsock_pollfd pfd;
+	struct quic_context *ctx;
+	struct quic_endpoint *ep;
+	int64_t start;
+	int64_t elapsed;
+	int stream;
+	int ret;
+
+	reset_test_connect(&peers, "127.0.0.1:54426", "127.0.0.1:19426");
+
+	ctx = quic_get_context(peers.client_sock);
+	zassert_not_null(ctx, "No context for the client connection");
+	ep = SYS_SLIST_PEEK_HEAD_CONTAINER(&ctx->endpoints, ep, node);
+	zassert_not_null(ep, "No endpoint for the client connection");
+
+	ep->peer_params.max_streams_bidi = 1;
+
+	stream = quic_stream_open(peers.client_sock, QUIC_STREAM_CLIENT,
+				  QUIC_STREAM_BIDIRECTIONAL, 0);
+	zassert_equal(stream, -EAGAIN, "Stream opened past the peer's limit (%d)", stream);
+
+	/* The connection ends while the client waits */
+	end_later_ep = ep;
+	k_work_schedule(&end_later_work, K_MSEC(100));
+
+	pfd.fd = peers.client_sock;
+	pfd.events = ZSOCK_POLLOUT;
+	pfd.revents = 0;
+	start = k_uptime_get();
+	ret = zsock_poll(&pfd, 1, 5000);
+	elapsed = k_uptime_get() - start;
+	(void)k_work_cancel_delayable_sync(&end_later_work, &(struct k_work_sync){});
+
+	zexpect_equal(ret, 1, "poll() returned %d after %lld ms", ret, elapsed);
+	zexpect_equal(pfd.revents, ZSOCK_POLLHUP, "revents 0x%x", pfd.revents);
+	zexpect_true(elapsed >= 100 && elapsed < 5000,
+		     "poll() returned after %lld ms, not on the close", elapsed);
+
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+
+	reset_test_disconnect(&peers);
+}
+
 ZTEST(net_socket_quic, test_566_stop_sending_stops_only_the_sending_part)
 {
 	const uint8_t data[] = "sent after the stop";
