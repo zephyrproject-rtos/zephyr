@@ -8,7 +8,7 @@
 
 #################### Coordinated Set Identification Service ####################
 
-config BT_CSIP_SET_MEMBER
+menuconfig BT_CSIP_SET_MEMBER
 	bool "Coordinated Set Identification Profile Set Member support"
 	depends on BT_GATT_DYNAMIC_DB
 	depends on BT_SMP
@@ -21,7 +21,7 @@ config BT_CSIP_SET_MEMBER
 if BT_CSIP_SET_MEMBER
 
 config BT_CSIP_SET_MEMBER_TEST_SAMPLE_DATA
-	bool "Coordinated Set Identification Service Test Sample Data"
+	bool "Test Sample Data"
 	help
 	  Enable the use of the sample data defined by the CSIS spec SIRK.
 	  This will use the sample SIRK, prand and LTK.
@@ -37,7 +37,7 @@ config BT_CSIP_SET_MEMBER_ENC_SIRK_SUPPORT
 	  Enables support encrypting the SIRK.
 
 config BT_CSIP_SET_MEMBER_MAX_INSTANCE_COUNT
-	int "Coordinated Set Identification Profile max service instance count"
+	int "Max service instance count"
 	default 1
 	range 1 $(UINT8_MAX)
 	help
@@ -79,7 +79,7 @@ endif # BT_CSIP_SET_MEMBER
 
 #################### Coordinated Set Identification Client ####################
 
-config BT_CSIP_SET_COORDINATOR
+menuconfig BT_CSIP_SET_COORDINATOR
 	bool "Coordinated Set Identification Profile Set Coordinator Support"
 	depends on BT_GATT_CLIENT
 	depends on BT_GATT_AUTO_DISCOVER_CCC
@@ -91,7 +91,7 @@ config BT_CSIP_SET_COORDINATOR
 if BT_CSIP_SET_COORDINATOR
 
 config BT_CSIP_SET_COORDINATOR_TEST_SAMPLE_DATA
-	bool "Coordinated Set Identification Service Test Sample Data"
+	bool "Test Sample Data"
 	help
 	  Enable the use of the sample data defined by the CSIS spec.
 	  This will use the sample SIRK, prand and LTK.
@@ -102,7 +102,7 @@ config BT_CSIP_SET_COORDINATOR_TEST_SAMPLE_DATA
 	  Should not be used for production builds.
 
 config BT_CSIP_SET_COORDINATOR_MAX_CSIS_INSTANCES
-	int "Coordinated Set Identification Service Count"
+	int "Service count"
 	default 1
 	range 1 3
 	help

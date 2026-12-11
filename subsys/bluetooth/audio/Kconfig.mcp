@@ -6,7 +6,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-config BT_MCP_MEDIA_CONTROL_SERVER
+menuconfig BT_MCP_MEDIA_CONTROL_SERVER
 	bool "Support for MCP Media Server"
 	depends on BT_MCS
 	help
@@ -66,7 +66,7 @@ config BT_MCP_MEDIA_CONTROL_SERVER_GROUP_TITLE_MAX
 	  Sets the maximum number of bytes (including the null termination) of
 	  the title of any group in the media player.
 
-config BT_MCP_MEDIA_CONTROL_SERVER_OBJECTS
+menuconfig BT_MCP_MEDIA_CONTROL_SERVER_OBJECTS
 	bool "Support for media player objects"
 	depends on BT_OTS
 	# TODO: Temporarily depends also on BT_MCS, to avoid issues with the
