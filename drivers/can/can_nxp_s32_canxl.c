@@ -1303,8 +1303,7 @@ static DEVICE_API(can, can_nxp_s32_driver_api) = {
 				UTIL_CAT(can_nxp_s32_isr_,				\
 					DT_STRING_TOKEN_BY_IDX(node_id, prop, idx)),	\
 				DEVICE_DT_GET(node_id),					\
-				COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, flags),		\
-					   (DT_INST_IRQ(n, flags)), (0)));		\
+				DT_IRQ_BY_IDX_OR(node_id, idx, flags, 0));		\
 		irq_enable(DT_IRQ_BY_IDX(node_id, idx, irq));				\
 	} while (false);
 
