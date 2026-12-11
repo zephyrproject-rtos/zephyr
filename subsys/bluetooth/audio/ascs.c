@@ -84,13 +84,22 @@ BUILD_ASSERT(CONFIG_BT_ASCS_MAX_ACTIVE_ASES <= MAX(MAX_ASES_SESSIONS,
 BUILD_ASSERT(BT_ATT_BUF_SIZE - NTF_HEADER_SIZE >= CP_RSP_BUF_SIZE,
 	     "BT_ATT_BUF_SIZE not large enough to hold responses for all ASEs");
 
+/* CIS event received while a state change was pending, handled once the change is done */
+enum ascs_iso_event {
+	ASCS_ISO_EVENT_NONE,
+	ASCS_ISO_EVENT_CONNECTED,
+	ASCS_ISO_EVENT_DISCONNECTED,
+};
+
 struct bt_ascs_ase {
 	struct bt_conn *conn;
 	struct bt_bap_ep ep;
 	const struct bt_gatt_attr *attr;
 	struct k_work_delayable disconnect_work;
 	enum bt_bap_ep_state state_pending;
+	enum ascs_iso_event iso_event_pending;
 	bool unexpected_iso_link_loss;
+	bool started;
 	bool has_pending_state;
 	bool force_releasing;
 };
@@ -214,6 +223,8 @@ static void ase_free(struct bt_ascs_ase *ase)
 	bt_conn_drop(&ase->conn);
 	ase->state_pending = BT_BAP_EP_STATE_IDLE;
 	ase->has_pending_state = false;
+	ase->iso_event_pending = ASCS_ISO_EVENT_NONE;
+	ase->started = false;
 
 	(void)k_work_cancel_delayable(&ase->disconnect_work);
 }
@@ -409,10 +420,21 @@ static void ase_enter_state_streaming(struct bt_ascs_ase *ase)
 
 	__ASSERT_NO_MSG(stream != NULL);
 
+	if (ase->ep.iso == NULL || ase->ep.iso->chan.state != BT_ISO_STATE_CONNECTED) {
+		/* The CIS was lost while the Streaming state was pending: the ASE goes on to the
+		 * QoS Configured state, so the stream is not started
+		 */
+		LOG_DBG("ase %p CIS not connected, not starting stream %p", ase, stream);
+		return;
+	}
+
 	/* Setup the ISO data path when the stream is started. We could do it earlier when the CIS
 	 * is connected, but then we would just receive audio data that we would then just discard
 	 */
+	ase->unexpected_iso_link_loss = false;
 	bt_bap_setup_iso_data_path(stream);
+
+	ase->started = true;
 
 	ops = stream->ops;
 	if (ops != NULL && ops->started != NULL) {
@@ -447,15 +469,29 @@ static void ase_exit_state_streaming(struct bt_ascs_ase *ase)
 		reason = BT_HCI_ERR_UNSPECIFIED;
 	}
 
-	if (ase->ep.iso != NULL && ase->ep.iso->chan.state == BT_ISO_STATE_CONNECTED) {
+	ops = stream->ops;
+
+	if (!ase->started) {
+		/* The stream was not started, as the CIS was lost before Streaming was entered */
+		if (next_state == BT_BAP_EP_STATE_QOS_CONFIGURED && ops != NULL &&
+		    ops->disabled != NULL) {
+			ops->disabled(stream);
+		}
+
+		return;
+	}
+
+	ase->started = false;
+
+	if (!ase->unexpected_iso_link_loss && ase->ep.iso != NULL &&
+	    ase->ep.iso->chan.state == BT_ISO_STATE_CONNECTED) {
 		/* Remove the ISO data path as we no longer want to process any ISO data for this
 		 * stream, but only if the CIS is still connected. If the CIS disconnected, then the
-		 * data path is automatically removed by the controller
+		 * data path is automatically removed by the controller, and a connected CIS is a
+		 * new one, e.g. of a paired ASE
 		 */
 		bt_bap_remove_iso_data_path(stream);
 	}
-
-	ops = stream->ops;
 
 	/*
 	 * On link-loss we go from streaming state to QOS configured state,
@@ -522,6 +558,11 @@ static void ase_enter_state_releasing(struct bt_ascs_ase *ase)
 	__ASSERT_NO_MSG(stream != NULL);
 
 	ase->ep.receiver_ready = false;
+
+	/* The current CIS state is used below, as a saved CIS disconnection may be of an earlier
+	 * CIS
+	 */
+	ase->iso_event_pending = ASCS_ISO_EVENT_NONE;
 
 	/* Either the client or the server may disconnect the CISes when entering the releasing
 	 * state.
@@ -612,6 +653,8 @@ static void execute_post_state_transition(struct bt_ascs_ase *ase, enum bt_bap_e
 	}
 }
 
+static void ase_handle_iso_event_pending(struct bt_ascs_ase *ase);
+
 static int execute_state_transition(struct bt_ascs_ase *ase)
 {
 	const enum bt_bap_ep_state new_state = ase->state_pending;
@@ -640,6 +683,13 @@ static int execute_state_transition(struct bt_ascs_ase *ase)
 	ase->has_pending_state = false;
 
 	execute_post_state_transition(ase, old_state);
+
+	/* Handle a CIS event that came while the state change was pending, unless the ASE has been
+	 * freed (Idle) or another state change is pending: then it is handled after that one.
+	 */
+	if (ase->conn != NULL && !ase->has_pending_state) {
+		ase_handle_iso_event_pending(ase);
+	}
 
 	return 0;
 }
@@ -725,6 +775,12 @@ int ascs_ep_set_state(struct bt_bap_ep *ep, enum bt_bap_ep_state state)
 		return -EINVAL;
 	}
 
+	if (ase->has_pending_state) {
+		LOG_DBG("ASE %p already has a pending state change to %s", ase,
+			bt_bap_ep_state_str(ase->state_pending));
+		return -EBUSY;
+	}
+
 	if (!bt_bap_stream_valid_state_transition(ep, state)) {
 		return -EBADMSG;
 	}
@@ -739,6 +795,13 @@ int ascs_ep_set_state(struct bt_bap_ep *ep, enum bt_bap_ep_state state)
 		return err;
 	}
 
+	if (ase->has_pending_state) {
+		k_sem_give(&ase_buf_sem);
+		LOG_DBG("ASE %p already has a pending state change to %s", ase,
+			bt_bap_ep_state_str(ase->state_pending));
+		return -EBUSY;
+	}
+
 	ase->state_pending = state;
 	ase->has_pending_state = true;
 
@@ -747,6 +810,7 @@ int ascs_ep_set_state(struct bt_bap_ep *ep, enum bt_bap_ep_state state)
 	err = k_work_schedule(&client->notify_work, K_NO_WAIT);
 	if (err < 0) {
 		LOG_ERR("Failed to schedule state transition work err %d", err);
+		ase->has_pending_state = false;
 		return err;
 	}
 
@@ -1021,16 +1085,36 @@ static void ascs_update_sdu_size(struct bt_bap_ep *ep)
 	io_qos->rtn = qos_cfg->rtn;
 }
 
+static void ase_iso_connected_set_state(struct bt_ascs_ase *ase)
+{
+	struct bt_bap_ep *ep = &ase->ep;
+
+	/* Source ASEs shall be ISO connected first, and then receive the receiver start ready
+	 * command to enter the streaming state
+	 */
+	if (ep->state == BT_BAP_EP_STATE_ENABLING && ep->dir == BT_AUDIO_DIR_SINK &&
+	    ep->receiver_ready && ep->iso != NULL &&
+	    ep->iso->chan.state == BT_ISO_STATE_CONNECTED) {
+		ascs_ep_set_state(ep, BT_BAP_EP_STATE_STREAMING);
+	}
+}
+
 static void ascs_ep_iso_connected(struct bt_bap_ep *ep)
 {
 	struct bt_ascs_ase *ase = CONTAINER_OF(ep, struct bt_ascs_ase, ep);
 	const struct bt_bap_stream_ops *stream_ops;
 	struct bt_bap_stream *stream;
 
-	if (ep->state != BT_BAP_EP_STATE_ENABLING) {
+	/* The ASE may still be in the QoS Configured state, with Enabling pending */
+	if (ep->state != BT_BAP_EP_STATE_ENABLING &&
+	    !(ase->has_pending_state && ase->state_pending == BT_BAP_EP_STATE_ENABLING)) {
+		/* A saved CIS disconnection, e.g. of a paired ASE, is still handled */
 		LOG_DBG("ep %p not in enabling state: %s", ep, bt_bap_ep_state_str(ep->state));
 		return;
 	}
+
+	/* A newer CIS event replaces one that is waiting for a pending state change */
+	ase->iso_event_pending = ASCS_ISO_EVENT_NONE;
 
 	stream = ep->stream;
 	if (stream == NULL) {
@@ -1040,7 +1124,6 @@ static void ascs_ep_iso_connected(struct bt_bap_ep *ep)
 
 	/* Reset reason */
 	ep->reason = BT_HCI_ERR_SUCCESS;
-	ase->unexpected_iso_link_loss = false;
 
 	/* Some values are not provided by the HCI events when the CIS is established for the
 	 * peripheral, so we update them here based on the parameters provided by the BAP Unicast
@@ -1060,13 +1143,15 @@ static void ascs_ep_iso_connected(struct bt_bap_ep *ep)
 		stream_ops->connected(stream);
 	}
 
-	if (ep->dir == BT_AUDIO_DIR_SINK && ep->receiver_ready) {
-		/* Source ASEs shall be ISO connected first, and then receive
-		 * the receiver start ready command to enter the streaming
-		 * state
-		 */
-		ascs_ep_set_state(ep, BT_BAP_EP_STATE_STREAMING);
+	/* Checked after the connected callback, which may have requested a state change */
+	if (ase->has_pending_state) {
+		/* Handled once the pending state change is done */
+		LOG_DBG("ep %p has a pending state change, deferring CIS connected", ep);
+		ase->iso_event_pending = ASCS_ISO_EVENT_CONNECTED;
+		return;
 	}
+
+	ase_iso_connected_set_state(ase);
 }
 
 static void ascs_iso_connected(struct bt_iso_chan *chan)
@@ -1087,6 +1172,44 @@ static void ascs_iso_connected(struct bt_iso_chan *chan)
 	}
 }
 
+static void ase_iso_disconnected_set_state(struct bt_ascs_ase *ase)
+{
+	struct bt_bap_ep *ep = &ase->ep;
+
+	if (ep->state == BT_BAP_EP_STATE_RELEASING) {
+		ascs_ep_set_state(ep, BT_BAP_EP_STATE_IDLE);
+	} else if (ep->state == BT_BAP_EP_STATE_STREAMING ||
+		   ep->state == BT_BAP_EP_STATE_DISABLING) {
+		/* ASCS_v1.0 3.2 ASE state machine transitions
+		 *
+		 * If the server detects link loss of a CIS for an ASE in the Streaming
+		 * state or the Disabling state, the server shall immediately transition
+		 * that ASE to the QoS Configured state.
+		 */
+		ascs_ep_set_state(ep, BT_BAP_EP_STATE_QOS_CONFIGURED);
+	} else {
+		/* no op */
+	}
+}
+
+static void ase_handle_iso_event_pending(struct bt_ascs_ase *ase)
+{
+	const enum ascs_iso_event event = ase->iso_event_pending;
+
+	ase->iso_event_pending = ASCS_ISO_EVENT_NONE;
+
+	switch (event) {
+	case ASCS_ISO_EVENT_CONNECTED:
+		ase_iso_connected_set_state(ase);
+		break;
+	case ASCS_ISO_EVENT_DISCONNECTED:
+		ase_iso_disconnected_set_state(ase);
+		break;
+	default:
+		break;
+	}
+}
+
 static void ascs_ep_iso_disconnected(struct bt_bap_ep *ep, uint8_t reason)
 {
 	struct bt_ascs_ase *ase = CONTAINER_OF(ep, struct bt_ascs_ase, ep);
@@ -1102,6 +1225,13 @@ static void ascs_ep_iso_disconnected(struct bt_bap_ep *ep, uint8_t reason)
 	LOG_DBG("stream %p ep %p state %s reason 0x%02x", stream, stream->ep,
 		bt_bap_ep_state_str(ep->state), reason);
 
+	if (ase->started) {
+		/* The CIS with the ISO data path of the stream is lost, also if the state change
+		 * is deferred and the CIS is connected again before that
+		 */
+		ase->unexpected_iso_link_loss = true;
+	}
+
 	stream_ops = stream->ops;
 	if (stream_ops != NULL && stream_ops->disconnected != NULL) {
 		stream_ops->disconnected(stream, reason);
@@ -1111,22 +1241,17 @@ static void ascs_ep_iso_disconnected(struct bt_bap_ep *ep, uint8_t reason)
 	(void)k_work_cancel_delayable(&ase->disconnect_work);
 	ep->reason = reason;
 
-	if (ep->state == BT_BAP_EP_STATE_RELEASING) {
-		ascs_ep_set_state(ep, BT_BAP_EP_STATE_IDLE);
-	} else if (ep->state == BT_BAP_EP_STATE_STREAMING ||
-		   ep->state == BT_BAP_EP_STATE_DISABLING) {
-		/* ASCS_v1.0 3.2 ASE state machine transitions
-		 *
-		 * If the server detects link loss of a CIS for an ASE in the Streaming
-		 * state or the Disabling state, the server shall immediately transition
-		 * that ASE to the QoS Configured state.
-		 */
-		ase->unexpected_iso_link_loss = true;
+	/* A newer CIS event replaces one that is waiting for a pending state change */
+	ase->iso_event_pending = ASCS_ISO_EVENT_NONE;
 
-		ascs_ep_set_state(ep, BT_BAP_EP_STATE_QOS_CONFIGURED);
-	} else {
-		/* no op */
+	if (ase->has_pending_state) {
+		/* Handled once the pending state change is done */
+		LOG_DBG("ep %p has a pending state change, deferring CIS disconnected", ep);
+		ase->iso_event_pending = ASCS_ISO_EVENT_DISCONNECTED;
+		return;
 	}
+
+	ase_iso_disconnected_set_state(ase);
 }
 
 static void ascs_iso_disconnected(struct bt_iso_chan *chan, uint8_t reason)
@@ -1267,10 +1392,22 @@ static int ase_release(struct bt_ascs_ase *ase, uint8_t reason, struct bt_bap_as
 		return err;
 	}
 
+	if (ase->has_pending_state) {
+		/* The application callback requested another state change, which is kept */
+		LOG_DBG("ASE %p got a pending state change from the application", ase);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		return -EBUSY;
+	}
+
 	/* Set reason in case this exits the streaming state */
 	ase->ep.reason = reason;
 
-	ascs_ep_set_state(&ase->ep, BT_BAP_EP_STATE_RELEASING);
+	err = ascs_ep_set_state(&ase->ep, BT_BAP_EP_STATE_RELEASING);
+	if (err != 0) {
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		LOG_ERR("Failed to set ASE %p to Releasing: %d", ase, err);
+		return err;
+	}
 
 	*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_SUCCESS, BT_BAP_ASCS_REASON_NONE);
 	return 0;
@@ -1341,6 +1478,13 @@ static int ase_disable(struct bt_ascs_ase *ase, uint8_t reason, struct bt_bap_as
 		return err;
 	}
 
+	if (ase->has_pending_state) {
+		/* The application callback requested another state change, which is kept */
+		LOG_DBG("ASE %p got a pending state change from the application", ase);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		return -EBUSY;
+	}
+
 	/* Set reason in case this exits the streaming state */
 	ep->reason = reason;
 
@@ -1348,9 +1492,15 @@ static int ase_disable(struct bt_ascs_ase *ase, uint8_t reason, struct bt_bap_as
 	 * based on whether it is a source or a sink ASE.
 	 */
 	if (ep->dir == BT_AUDIO_DIR_SOURCE) {
-		ascs_ep_set_state(ep, BT_BAP_EP_STATE_DISABLING);
+		err = ascs_ep_set_state(ep, BT_BAP_EP_STATE_DISABLING);
 	} else {
-		ascs_ep_set_state(ep, BT_BAP_EP_STATE_QOS_CONFIGURED);
+		err = ascs_ep_set_state(ep, BT_BAP_EP_STATE_QOS_CONFIGURED);
+	}
+
+	if (err != 0) {
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		LOG_ERR("Failed to disable ASE %p: %d", ase, err);
+		return err;
 	}
 
 	*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_SUCCESS, BT_BAP_ASCS_REASON_NONE);
@@ -1722,10 +1872,24 @@ static int ascs_ep_set_codec(struct bt_bap_ep *ep, uint8_t target_latency, uint8
 	return 0;
 }
 
+/* Restore the codec configuration of a rejected Config Codec operation, unless the application
+ * callback reconfigured the ASE
+ */
+static void ase_config_restore(struct bt_ascs_ase *ase, const struct bt_audio_codec_cfg *codec_cfg)
+{
+	if (ase->has_pending_state && ase->state_pending == BT_BAP_EP_STATE_CODEC_CONFIGURED) {
+		return;
+	}
+
+	(void)memcpy(&ase->ep.codec_cfg, codec_cfg, sizeof(*codec_cfg));
+}
+
 static int ase_config(struct bt_ascs_ase *ase, const struct bt_ascs_config *cfg)
 {
+	struct bt_bap_qos_cfg_pref qos_pref = ase->ep.qos_pref;
 	struct bt_bap_stream *stream = NULL;
 	struct bt_audio_codec_cfg codec_cfg;
+	bool attached;
 	struct bt_bap_ascs_rsp rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_SUCCESS,
 						     BT_BAP_ASCS_REASON_NONE);
 	int err;
@@ -1799,7 +1963,7 @@ static int ase_config(struct bt_ascs_ase *ase, const struct bt_ascs_config *cfg)
 		stream = ase->ep.stream;
 		if (ascs_cb->reconfig != NULL) {
 			err = ascs_cb->reconfig(ase->ep.stream, ase->ep.dir, &ase->ep.codec_cfg,
-						&ase->ep.qos_pref, &rsp);
+						&qos_pref, &rsp);
 		} else {
 			err = -ENOTSUP;
 			rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
@@ -1807,7 +1971,7 @@ static int ase_config(struct bt_ascs_ase *ase, const struct bt_ascs_config *cfg)
 		}
 
 		if (err == 0) {
-			if (!bt_bap_valid_qos_pref(&ase->ep.qos_pref)) {
+			if (!bt_bap_valid_qos_pref(&qos_pref)) {
 				LOG_DBG("Invalid QoS preferences");
 
 				/* If the upper layers provide an invalid QoS preferences we reject
@@ -1823,7 +1987,7 @@ static int ase_config(struct bt_ascs_ase *ase, const struct bt_ascs_config *cfg)
 		stream = NULL;
 		if (ascs_cb->config != NULL) {
 			err = ascs_cb->config(ase->conn, &ase->ep, ase->ep.dir, &ase->ep.codec_cfg,
-					      &stream, &ase->ep.qos_pref, &rsp);
+					      &stream, &qos_pref, &rsp);
 		} else {
 			err = -ENOTSUP;
 			rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
@@ -1836,7 +2000,7 @@ static int ase_config(struct bt_ascs_ase *ase, const struct bt_ascs_config *cfg)
 		}
 
 		if (err == 0 && stream != NULL) {
-			if (!bt_bap_valid_qos_pref(&ase->ep.qos_pref)) {
+			if (!bt_bap_valid_qos_pref(&qos_pref)) {
 				LOG_DBG("Invalid QoS preferences");
 
 				/* If the upper layers provide an invalid QoS preferences we reject
@@ -1861,18 +2025,44 @@ static int ase_config(struct bt_ascs_ase *ase, const struct bt_ascs_config *cfg)
 		LOG_DBG("Config failed: err %d, stream %p, code %u, reason %u", err, stream,
 			rsp.code, rsp.reason);
 
-		(void)memcpy(&ase->ep.codec_cfg, &codec_cfg, sizeof(codec_cfg));
+		ase_config_restore(ase, &codec_cfg);
 		ascs_cp_rsp_add(ase->conn, ASE_ID(ase), rsp.code, rsp.reason);
 
 		return err;
 	}
 
-	ascs_cp_rsp_success(ase);
+	if (ase->has_pending_state) {
+		/* The application callback requested another state change, which is kept */
+		LOG_DBG("ASE %p got a pending state change from the application", ase);
+		ase_config_restore(ase, &codec_cfg);
+		ascs_cp_rsp_add(ase->conn, ASE_ID(ase), BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
+				BT_BAP_ASCS_REASON_NONE);
+		return -EBUSY;
+	}
+
+	attached = ase->ep.stream != NULL;
 
 	bt_bap_stream_attach(ase->conn, stream, &ase->ep);
 	stream->codec_cfg = &ase->ep.codec_cfg;
 
-	ascs_ep_set_state(&ase->ep, BT_BAP_EP_STATE_CODEC_CONFIGURED);
+	err = ascs_ep_set_state(&ase->ep, BT_BAP_EP_STATE_CODEC_CONFIGURED);
+	if (err != 0) {
+		/* Another state change got pending, e.g. from an application callback */
+		LOG_DBG("Failed to set ASE %p state: %d", ase, err);
+		if (!attached) {
+			bt_bap_stream_detach(stream);
+		}
+
+		(void)memcpy(&ase->ep.codec_cfg, &codec_cfg, sizeof(codec_cfg));
+		ascs_cp_rsp_add(ase->conn, ASE_ID(ase), BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
+				BT_BAP_ASCS_REASON_NONE);
+		return err;
+	}
+
+	/* The ASE state is notified once the control point response is built */
+	ase->ep.qos_pref = qos_pref;
+
+	ascs_cp_rsp_success(ase);
 
 	return 0;
 }
@@ -1963,6 +2153,8 @@ int bt_ascs_reconfig_ase(struct bt_bap_ep *ep, const struct bt_audio_codec_cfg *
 	/* rsp is not used for other purposes than to provide a pointer to the callback */
 	struct bt_bap_ascs_rsp rsp =
 		BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_SUCCESS, BT_BAP_ASCS_REASON_NONE);
+	struct bt_bap_qos_cfg_pref qos_pref;
+	const struct bt_ascs_ase *ase;
 	enum bt_bap_ep_state state;
 	int err;
 
@@ -1983,8 +2175,16 @@ int bt_ascs_reconfig_ase(struct bt_bap_ep *ep, const struct bt_audio_codec_cfg *
 		return -EBADMSG;
 	}
 
+	ase = CONTAINER_OF(ep, struct bt_ascs_ase, ep);
+	if (ase->has_pending_state) {
+		LOG_DBG("Rejecting due to ASE %p having a pending state change", ase);
+		return -EBUSY;
+	}
+
+	qos_pref = ep->qos_pref;
+
 	if (ascs_cb != NULL && ascs_cb->reconfig != NULL) {
-		err = ascs_cb->reconfig(ep->stream, ep->dir, codec_cfg, &ep->qos_pref, &rsp);
+		err = ascs_cb->reconfig(ep->stream, ep->dir, codec_cfg, &qos_pref, &rsp);
 	} else {
 		err = -EOPNOTSUPP;
 	}
@@ -1993,7 +2193,13 @@ int bt_ascs_reconfig_ase(struct bt_bap_ep *ep, const struct bt_audio_codec_cfg *
 		return err;
 	}
 
+	if (ase->has_pending_state) {
+		/* The application callback requested another state change, which is kept */
+		return -EBUSY;
+	}
+
 	(void)memcpy(&ep->codec_cfg, codec_cfg, sizeof(*codec_cfg));
+	ep->qos_pref = qos_pref;
 
 	return ascs_ep_set_state(ep, BT_BAP_EP_STATE_CODEC_CONFIGURED);
 }
@@ -2003,6 +2209,7 @@ int bt_ascs_start_ase(struct bt_bap_ep *ep)
 	/* rsp is not used for other purposes than to provide a pointer to the callback */
 	struct bt_bap_ascs_rsp rsp =
 		BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_SUCCESS, BT_BAP_ASCS_REASON_NONE);
+	const struct bt_ascs_ase *ase;
 	int err;
 
 	if (!bt_ascs_has_ep(ep)) {
@@ -2021,6 +2228,12 @@ int bt_ascs_start_ase(struct bt_bap_ep *ep)
 		LOG_DBG("Invalid state: %s", bt_bap_ep_state_str(ep->state));
 
 		return -EBADMSG;
+	}
+
+	ase = CONTAINER_OF(ep, struct bt_ascs_ase, ep);
+	if (ase->has_pending_state) {
+		LOG_DBG("Rejecting due to ASE %p having a pending state change", ase);
+		return -EBUSY;
 	}
 
 	if (ascs_cb != NULL && ascs_cb->start != NULL) {
@@ -2050,6 +2263,7 @@ int bt_ascs_metadata_ase(struct bt_bap_ep *ep, const uint8_t meta[], size_t meta
 	/* rsp is not used for other purposes than to provide a pointer to the callback */
 	struct bt_bap_ascs_rsp rsp =
 		BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_SUCCESS, BT_BAP_ASCS_REASON_NONE);
+	const struct bt_ascs_ase *ase;
 	enum bt_bap_ep_state state;
 	int err;
 
@@ -2074,6 +2288,12 @@ int bt_ascs_metadata_ase(struct bt_bap_ep *ep, const uint8_t meta[], size_t meta
 		return -ENOMEM;
 	}
 
+	ase = CONTAINER_OF(ep, struct bt_ascs_ase, ep);
+	if (ase->has_pending_state) {
+		LOG_DBG("Rejecting due to ASE %p having a pending state change", ase);
+		return -EBUSY;
+	}
+
 	if (ascs_cb != NULL && ascs_cb->metadata != NULL) {
 		err = ascs_cb->metadata(ep->stream, meta, meta_len, &rsp);
 	} else {
@@ -2082,6 +2302,11 @@ int bt_ascs_metadata_ase(struct bt_bap_ep *ep, const uint8_t meta[], size_t meta
 
 	if (err != 0) {
 		return err;
+	}
+
+	if (ase->has_pending_state) {
+		/* The application callback requested another state change, which is kept */
+		return -EBUSY;
 	}
 
 	(void)memcpy(ep->codec_cfg.meta, meta, meta_len);
@@ -2315,6 +2540,13 @@ static void ase_qos(struct bt_ascs_ase *ase, uint8_t cig_id, uint8_t cis_id,
 		}
 	}
 
+	if (ase->has_pending_state) {
+		/* The application callback requested another state change, which is kept */
+		LOG_DBG("ASE %p got a pending state change from the application", ase);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		return;
+	}
+
 	/* QoS->QoS transition. Unbind ISO if CIG/CIS changed. */
 	if (ep->iso != NULL && (ep->cig_id != cig_id || ep->cis_id != cis_id)) {
 		bt_bap_iso_unbind_ep(ep->iso, ep);
@@ -2353,7 +2585,12 @@ static void ase_qos(struct bt_ascs_ase *ase, uint8_t cig_id, uint8_t cis_id,
 	ep->cig_id = cig_id;
 	ep->cis_id = cis_id;
 
-	ascs_ep_set_state(ep, BT_BAP_EP_STATE_QOS_CONFIGURED);
+	if (ascs_ep_set_state(ep, BT_BAP_EP_STATE_QOS_CONFIGURED) != 0) {
+		/* Another state change got pending, e.g. from an application callback */
+		LOG_DBG("Failed to set ASE %p state", ase);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		return;
+	}
 
 	*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_SUCCESS, BT_BAP_ASCS_REASON_NONE);
 }
@@ -2661,11 +2898,20 @@ static void ase_metadata(struct bt_ascs_ase *ase, struct bt_ascs_metadata *meta)
 		return;
 	}
 
+	/* Set the state to the same state to trigger the notifications */
+	err = ascs_ep_set_state(ep, ep->state);
+	if (err != 0) {
+		/* Another state change got pending, e.g. from an application callback */
+		LOG_DBG("Failed to set ASE %p state: %d", ase, err);
+		ascs_cp_rsp_add(ase->conn, ASE_ID(ase), BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
+				BT_BAP_ASCS_REASON_NONE);
+		return;
+	}
+
+	/* The ASE state is notified once the control point response is built */
 	ep->codec_cfg.meta_len = meta->len;
 	(void)memcpy(ep->codec_cfg.meta, meta->data, meta->len);
 
-	/* Set the state to the same state to trigger the notifications */
-	ascs_ep_set_state(ep, ep->state);
 	ascs_cp_rsp_success(ase);
 }
 
@@ -2726,10 +2972,18 @@ static int ase_enable(struct bt_ascs_ase *ase, struct bt_ascs_metadata *meta)
 		return -EFAULT;
 	}
 
+	err = ascs_ep_set_state(ep, BT_BAP_EP_STATE_ENABLING);
+	if (err != 0) {
+		/* Another state change got pending, e.g. from an application callback */
+		LOG_DBG("Failed to set ASE %p state: %d", ase, err);
+		ascs_cp_rsp_add(ase->conn, ASE_ID(ase), BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
+				BT_BAP_ASCS_REASON_NONE);
+		return err;
+	}
+
+	/* The ASE state is notified once the control point response is built */
 	ep->codec_cfg.meta_len = meta->len;
 	(void)memcpy(ep->codec_cfg.meta, meta->data, meta->len);
-
-	ascs_ep_set_state(ep, BT_BAP_EP_STATE_ENABLING);
 
 	ascs_cp_rsp_success(ase);
 
@@ -2879,9 +3133,16 @@ static void ase_start(struct bt_ascs_ase *ase)
 		return;
 	}
 
-	ep->receiver_ready = true;
+	err = ascs_ep_set_state(ep, BT_BAP_EP_STATE_STREAMING);
+	if (err != 0) {
+		/* Another state change got pending, e.g. from an application callback */
+		LOG_DBG("Failed to set ASE %p state: %d", ase, err);
+		ascs_cp_rsp_add(ase->conn, ASE_ID(ase), BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
+				BT_BAP_ASCS_REASON_NONE);
+		return;
+	}
 
-	ascs_ep_set_state(ep, BT_BAP_EP_STATE_STREAMING);
+	ep->receiver_ready = true;
 
 	ascs_cp_rsp_success(ase);
 }
@@ -3091,14 +3352,21 @@ static void ase_stop(struct bt_ascs_ase *ase)
 	 * for that ASE by following the Connected Isochronous Stream Terminate
 	 * procedure defined in Volume 3, Part C, Section 9.3.15.
 	 */
+	err = ascs_ep_set_state(ep, BT_BAP_EP_STATE_QOS_CONFIGURED);
+	if (err != 0) {
+		/* Another state change got pending, e.g. from an application callback */
+		LOG_DBG("Failed to set ASE %p state: %d", ase, err);
+		ascs_cp_rsp_add(ase->conn, ASE_ID(ase), BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
+				BT_BAP_ASCS_REASON_NONE);
+		return;
+	}
+
 	if (bt_bap_stream_can_disconnect(stream)) {
 		err = ascs_disconnect_stream(stream);
 		if (err < 0) {
 			LOG_ERR("Failed to disconnect stream %p: %d", stream, err);
 		}
 	}
-
-	ascs_ep_set_state(ep, BT_BAP_EP_STATE_QOS_CONFIGURED);
 
 	ascs_cp_rsp_success(ase);
 }
