@@ -1785,3 +1785,8 @@ test_i2c_mlx90632: mlx90632@e8 {
 	power-mode = "continuous";
 	refresh-rate = <2>;
 };
+
+test_i2c_tmf8801: tmf8801@e9 {
+	compatible = "ams,tmf8801";
+	reg = <0xe9>;
+};
