@@ -199,6 +199,16 @@ Libraries / Subsystems
   * HTTP server: HTTPS services no longer run the TLS handshake inside ``accept()``. A client that
     opens a connection and then stalls its handshake used to stop the whole server, HTTP services
     included, for up to :kconfig:option:`CONFIG_NET_SOCKETS_TLS_CONNECT_TIMEOUT` per connection.
+  * HTTP server: a send to a client that does not take data now fails after
+    :kconfig:option:`CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT`, and, with
+    :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`, the server resets the connection. On a TCP socket
+    without TLS, this limit needs :kconfig:option:`CONFIG_NET_CONTEXT_SNDTIMEO`, and
+    :kconfig:option:`CONFIG_NET_SOCKET_MAX_SEND_WAIT` also limits the send. HTTP/3 is not
+    affected. Before, a TLS client that kept its receive window at zero held the server for as
+    long as it wanted.
+    :kconfig:option:`CONFIG_HTTP_SERVER` now implies :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`,
+    which adds a semaphore and the linger option to each network context and a delayed work item to
+    each TCP connection.
   * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
     filters received messages by domain number. PTP instances using different domain numbers can
     share a network.
