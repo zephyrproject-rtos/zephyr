@@ -270,6 +270,11 @@ struct net_pkt {
 #if defined(CONFIG_NET_IPV6_NBR_CACHE)
 	uint8_t ipv6_iface_bound : 1; /* Keep explicit IPv6 interface through resolution. */
 #endif
+#if defined(CONFIG_NET_PKT_FILTER)
+	uint8_t npf_send : 1;	 /* The send rules of the packet filter are
+				  * being applied to this packet.
+				  */
+#endif
 
 	/* bitfield byte alignment boundary */
 
@@ -726,6 +731,27 @@ static inline void net_pkt_set_l2_processed(struct net_pkt *pkt,
 					    bool is_l2_processed)
 {
 	pkt->l2_processed = is_l2_processed;
+}
+
+static inline bool net_pkt_is_npf_send(const struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_PKT_FILTER)
+	return !!(pkt->npf_send);
+#else
+	ARG_UNUSED(pkt);
+
+	return false;
+#endif
+}
+
+static inline void net_pkt_set_npf_send(struct net_pkt *pkt, bool is_npf_send)
+{
+#if defined(CONFIG_NET_PKT_FILTER)
+	pkt->npf_send = is_npf_send;
+#else
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(is_npf_send);
+#endif
 }
 
 /**
