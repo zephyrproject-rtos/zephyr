@@ -23,7 +23,7 @@ class Title(PullRequestCheck):
 
     def run(self, pr):
         if self.normalize(pr.title) == self.normalize(pr.head_ref):
-            self.failure(
+            yield (
                 f"The title '{pr.title}' is the name of the branch "
                 f"'{pr.head_ref}'. Edit the title so that it summarizes the "
                 "change, in a similar style to a commit title."

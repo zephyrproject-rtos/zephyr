@@ -15,7 +15,7 @@ class Description(PullRequestCheck):
 
     def run(self, pr):
         if not pr.body.strip():
-            self.failure(
+            yield (
                 "The pull request has no description. Edit it to summarize "
                 "the change and its rationale."
             )

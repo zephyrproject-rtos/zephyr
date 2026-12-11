@@ -66,14 +66,15 @@ def load_pull_request(path):
 
 
 def run_check(check_class, pr):
-    """Runs a check on the PullRequest 'pr' and returns its failure messages."""
-    check = check_class()
+    """Runs a check on 'pr' and returns its failure messages."""
+    failures = []
     try:
-        check.run(pr)
+        for message in check_class().run(pr):
+            failures.append(message)
     except Exception:  # noqa: BLE001
         # A broken check fails on its own and leaves the other checks running.
-        check.failure(f"The check raised an exception:\n{traceback.format_exc()}")
-    return check.failures
+        failures.append(f"The check raised an exception:\n{traceback.format_exc()}")
+    return failures
 
 
 def report(check_class, message):
