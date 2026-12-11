@@ -52,6 +52,7 @@ static uint16_t sent_ll_proto_type;
 static uint8_t sent_ipv4_ttl;
 static struct net_in_addr sent_ipv4_src;
 static struct net_in_addr sent_ipv4_dst;
+static bool sent_rx_payload_sum;
 
 K_SEM_DEFINE(sent_sem, 0, UINT_MAX);
 
@@ -62,10 +63,12 @@ static int dummy_iface_send(const struct device *dev, struct net_pkt *pkt)
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv4_access, struct net_ipv4_hdr);
 	struct net_pkt_cursor backup;
 	struct net_ipv4_hdr *hdr;
+	uint16_t rx_payload_sum;
 
 	sent_iface = net_if_lookup_by_dev(dev);
 	sent_ll_proto_type = net_pkt_ll_proto_type(pkt);
 	sent_ipv4_ttl = 0U;
+	sent_rx_payload_sum = net_pkt_rx_payload_sum(pkt, &rx_payload_sum);
 
 	if (sent_ll_proto_type == NET_ETH_PTYPE_IP) {
 		net_pkt_cursor_backup(pkt, &backup);
@@ -197,6 +200,9 @@ static void recv_udp_frame(struct net_if *iface,
 	udp_hdr->len = net_htons(sizeof(struct net_udp_hdr));
 	udp_hdr->chksum = 0U;
 
+	/* A payload sum as a network driver gives it, which the NAT must clear */
+	net_pkt_set_rx_payload_sum(pkt, 0x1234);
+
 	zassert_ok(net_recv_data(iface, pkt), "Frame receive failed");
 }
 
@@ -285,6 +291,7 @@ ZTEST(net_ipv4_nat_test_suite, test_ipv4_nat_forward_through_input)
 	zassert_true(net_ipv4_addr_cmp(&sent_ipv4_dst, &server_addr),
 		     "Request destination was changed");
 	zassert_equal(sent_ipv4_ttl, 63U, "Request TTL should be decremented once");
+	zassert_false(sent_rx_payload_sum, "Translated request kept its payload sum");
 
 	recv_udp_frame(dummy_iface_b, &server_addr, &addr_b, 4321, 1234, 64U);
 	zassert_true(forwarded_frame_sent(), "Translated reply was not forwarded");
@@ -295,6 +302,7 @@ ZTEST(net_ipv4_nat_test_suite, test_ipv4_nat_forward_through_input)
 	zassert_true(net_ipv4_addr_cmp(&sent_ipv4_dst, &client_addr),
 		     "Reply destination was not translated");
 	zassert_equal(sent_ipv4_ttl, 63U, "Reply TTL should be decremented once");
+	zassert_false(sent_rx_payload_sum, "Translated reply kept its payload sum");
 
 	/* Reconnecting a dynamic uplink must not keep translating to its old address. */
 	old_addr_b = addr_b;
