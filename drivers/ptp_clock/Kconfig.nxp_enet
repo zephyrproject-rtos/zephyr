@@ -6,6 +6,7 @@ config PTP_CLOCK_NXP_ENET
 	default y
 	depends on DT_HAS_NXP_ENET_PTP_CLOCK_ENABLED
 	depends on ETH_NXP_ENET
+	select ETH_NXP_ENET_ENHANCED_BD
 	select NET_L2_PTP_TIMESTAMPING
 	select PINCTRL
 	help

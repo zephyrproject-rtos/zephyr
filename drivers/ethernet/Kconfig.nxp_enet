@@ -193,4 +193,22 @@ config ETH_NXP_ENET_MULTICAST_FILTER
 	  If disabled, the hash table is opened to every multicast address so
 	  that reception does not depend on per-group hash installation.
 
+config ETH_NXP_ENET_ENHANCED_BD
+	bool
+	help
+	  Use the enhanced DMA buffer descriptors of the ENET, 32 bytes each,
+	  instead of the legacy ones of 8 bytes. They hold the IEEE 1588
+	  timestamp of a frame and the results of the receive IP accelerator.
+
+	  The NXP ENET PTP clock driver needs them and selects this symbol.
+	  An option of this driver that needs them can also select it. The
+	  enhanced descriptors change this, also without PTP:
+	  - each descriptor takes 24 more bytes of the descriptor memory;
+	  - the SDK reads the extended status word and the timestamp of each
+	    receive descriptor;
+	  - the SDK drops a received frame with the MAC error (ME), PHY
+	    error (PE) or collision (CE) flag of the extended status;
+	  - the SDK sets ECR[EN1588]. Without the PTP clock driver nothing
+	    starts the 1588 timer, and the driver uses no timestamp.
+
 endif # ETH_NXP_ENET
