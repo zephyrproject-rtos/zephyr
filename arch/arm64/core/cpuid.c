@@ -5,7 +5,7 @@
 
 /**
  * @file
- * @brief Arm64 CPU identification capture and identity queries.
+ * @brief Arm64 CPU identification capture, identity and raw queries.
  */
 
 #include <aarch64_id_regs.h>
@@ -255,5 +255,78 @@ int arch_cpuid_info_get(uint32_t cpu_index, struct arch_cpuid_info *info)
 		return err;
 	}
 	arm64_cpuid_info_decode(snapshot, info);
+	return 0;
+}
+
+/* Raw identification entries. */
+
+/* Validate each identifier against the caller-owned name buffer at build time. */
+#define RAW_REG(_name, _reg)                                                                       \
+	[ARM64_CPUID_##_reg + ZERO_OR_COMPILE_ERROR(sizeof(#_name) <= ARCH_CPUID_RAW_NAME_MAX)] =  \
+		#_name
+
+static const char *const register_names[ARCH_CPUID_RAW_MAX_COUNT] = {
+	RAW_REG(MIDR_EL1, MIDR),
+	RAW_REG(MPIDR_EL1, MPIDR),
+	RAW_REG(REVIDR_EL1, REVIDR),
+	RAW_REG(AIDR_EL1, AIDR),
+	RAW_REG(ID_AA64PFR0_EL1, PFR0),
+	RAW_REG(ID_AA64PFR1_EL1, PFR1),
+	RAW_REG(ID_AA64PFR2_EL1, PFR2),
+	RAW_REG(ID_AA64ISAR0_EL1, ISAR0),
+	RAW_REG(ID_AA64ISAR1_EL1, ISAR1),
+	RAW_REG(ID_AA64ISAR2_EL1, ISAR2),
+#if !defined(CONFIG_CPU_AARCH64_CORTEX_R)
+	RAW_REG(ID_AA64ISAR3_EL1, ISAR3),
+#endif
+	RAW_REG(ID_AA64MMFR0_EL1, MMFR0),
+	RAW_REG(ID_AA64MMFR1_EL1, MMFR1),
+	RAW_REG(ID_AA64MMFR2_EL1, MMFR2),
+	RAW_REG(ID_AA64MMFR3_EL1, MMFR3),
+	RAW_REG(ID_AA64MMFR4_EL1, MMFR4),
+	RAW_REG(ID_AA64DFR0_EL1, DFR0),
+	RAW_REG(ID_AA64DFR1_EL1, DFR1),
+	RAW_REG(ID_AA64DFR2_EL1, DFR2),
+	RAW_REG(ID_AA64AFR0_EL1, AFR0),
+	RAW_REG(ID_AA64AFR1_EL1, AFR1),
+#if !defined(CONFIG_CPU_AARCH64_CORTEX_R)
+	RAW_REG(ID_AA64FPFR0_EL1, FPFR0),
+	RAW_REG(ID_AA64ZFR0_EL1, ZFR0),
+	RAW_REG(ID_AA64SMFR0_EL1, SMFR0),
+#endif
+	RAW_REG(CTR_EL0, CTR),
+	RAW_REG(DCZID_EL0, DCZID),
+};
+
+#undef RAW_REG
+
+int arch_cpuid_raw_get(uint32_t cpu_index, size_t index, struct arch_cpuid_raw *entry)
+{
+	const struct arm64_cpuid_snapshot *snapshot;
+	int err;
+
+	if (IS_ENABLED(CONFIG_USERSPACE)) {
+		if (k_is_user_context()) {
+			return -EPERM;
+		}
+		barrier_dmem_fence_full();
+	}
+	if (entry == NULL) {
+		return -EINVAL;
+	}
+	err = arm64_cpuid_snapshot_get(cpu_index, &snapshot);
+	if (err != 0) {
+		return err;
+	}
+	if (index >= ARRAY_SIZE(register_names)) {
+		return -ENOENT;
+	}
+
+	struct arch_cpuid_raw result = {
+		.value = snapshot->value[index],
+	};
+
+	memcpy(result.name, register_names[index], strlen(register_names[index]) + 1U);
+	*entry = result;
 	return 0;
 }

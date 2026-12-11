@@ -7,6 +7,8 @@
 config CPU_CORTEX_A
 	bool
 	select CPU_CORTEX
+	select ARCH_HAS_CPUID
+	select ARCH_HAS_CPUID_INFO_EXT
 	# With PM, CPU resume must restore TPIDR_EL1 from _current_cpu->current
 	# before the register-backed current-thread lookup can be used.
 	select ARCH_HAS_CUSTOM_CURRENT_IMPL if SMP && !PM
@@ -44,6 +46,8 @@ config GDBSTUB_BUF_SZ
 config CPU_AARCH64_CORTEX_R
 	bool
 	select CPU_CORTEX
+	select ARCH_HAS_CPUID
+	select ARCH_HAS_CPUID_INFO_EXT
 	select HAS_FLASH_LOAD_OFFSET
 	select CPU_HAS_DCACHE
 	select CPU_HAS_ICACHE
