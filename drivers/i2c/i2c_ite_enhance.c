@@ -1080,14 +1080,15 @@ static int i2c_enhance_transfer(const struct device *dev,
 	struct i2c_enhance_data *data = dev->data;
 	int ret;
 
+	/* Lock mutex of i2c controller */
+	k_mutex_lock(&data->mutex, K_FOREVER);
 #ifdef CONFIG_I2C_TARGET
 	if (data->target_attached) {
 		LOG_ERR("Device is registered as target");
+		k_mutex_unlock(&data->mutex);
 		return -EBUSY;
 	}
 #endif
-	/* Lock mutex of i2c controller */
-	k_mutex_lock(&data->mutex, K_FOREVER);
 	/* Block to enter power policy. */
 	pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
 
@@ -1379,11 +1380,11 @@ static int i2c_enhance_init(const struct device *dev)
 	uint32_t bitrate_cfg;
 	int error, status;
 
+	/* Initialize mutex and semaphore */
+	k_mutex_init(&data->mutex);
 #ifdef CONFIG_I2C_TARGET
 	if (!config->target_enable) {
 #endif
-		/* Initialize mutex and semaphore */
-		k_mutex_init(&data->mutex);
 		k_sem_init(&data->device_sync_sem, 0, K_SEM_MAX_LIMIT);
 
 		/* Enable clock to specified peripheral */
@@ -1564,6 +1565,7 @@ static int i2c_enhance_target_register(const struct device *dev,
 
 	const struct i2c_enhance_config *config = dev->config;
 	struct i2c_enhance_data *data = dev->data;
+	int ret = 0;
 	uint8_t *base = config->base;
 
 	if (!target_cfg) {
@@ -1574,8 +1576,10 @@ static int i2c_enhance_target_register(const struct device *dev,
 		return -ENOTSUP;
 	}
 
+	k_mutex_lock(&data->mutex, K_FOREVER);
 	if (data->target_attached) {
-		return -EBUSY;
+		ret = -EBUSY;
+		goto unlock;
 	}
 
 	data->target_cfg = target_cfg;
@@ -1658,7 +1662,9 @@ static int i2c_enhance_target_register(const struct device *dev,
 	ite_intc_isr_clear(config->i2c_irq_base);
 	irq_enable(config->i2c_irq_base);
 
-	return 0;
+unlock:
+	k_mutex_unlock(&data->mutex);
+	return ret;
 }
 
 static int i2c_enhance_target_unregister(const struct device *dev,
@@ -1668,9 +1674,12 @@ static int i2c_enhance_target_unregister(const struct device *dev,
 
 	const struct i2c_enhance_config *config = dev->config;
 	struct i2c_enhance_data *data = dev->data;
+	int ret = 0;
 
+	k_mutex_lock(&data->mutex, K_FOREVER);
 	if (!data->target_attached) {
-		return -EINVAL;
+		ret = -EINVAL;
+		goto unlock;
 	}
 
 	irq_disable(config->i2c_irq_base);
@@ -1687,7 +1696,9 @@ static int i2c_enhance_target_unregister(const struct device *dev,
 	data->target_attached = false;
 	data->target_nack = 0;
 
-	return 0;
+unlock:
+	k_mutex_unlock(&data->mutex);
+	return ret;
 }
 #endif
 
