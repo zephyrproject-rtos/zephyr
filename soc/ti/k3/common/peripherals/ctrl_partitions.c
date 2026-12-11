@@ -7,7 +7,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/device_mmio.h>
-#include <zephyr/arch/common/sys_io.h>
+#include <zephyr/arch/cpu.h>
 
 #define K3_UNLOCK_CONTROL_MODULE_(node_id)                                                         \
 	const uint32_t conf_##node_id[] = DT_PROP(node_id, ti_unlock_offsets);                     \
