@@ -26,6 +26,13 @@ family:
   - name: mcxc242
   - name: mcxc243
   - name: mcxc444
+  series:
+  - name: mcxc4x
+    socs:
+    - name: mcxc163
+    - name: mcxc164
+    - name: mcxc453
+    - name: mcxc454
 - name: mcxe
   series:
   - name: mcxe24x

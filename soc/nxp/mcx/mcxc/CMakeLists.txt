@@ -1,11 +1,15 @@
-# Copyright 2024 NXP
+# Copyright 2024, 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 zephyr_sources_ifdef(CONFIG_MCXC_FLASH_CONFIG	flash_configuration.c)
 
 zephyr_include_directories(.)
 
-zephyr_sources(soc.c)
+if(CONFIG_SOC_SERIES_MCXC4X)
+  zephyr_sources(soc_mcxc454.c)
+else()
+  zephyr_sources(soc.c)
+endif()
 
 zephyr_sources_ifdef(CONFIG_PM power.c)
 

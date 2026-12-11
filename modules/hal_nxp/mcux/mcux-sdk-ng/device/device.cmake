@@ -1,4 +1,4 @@
-# Copyright 2025 NXP
+# Copyright 2025-2026 NXP
 #
 # SPDX-License-Identifier: Apache-2.0
 
@@ -117,6 +117,8 @@ set(CONFIG_MCUX_HW_DEVICE_CORE "${MCUX_DEVICE}${core_id_suffix_name}")
 #   zephyr/modules/hal/nxp/mcux/mcux-sdk-ng/devices/xtensa/shared.cmake
 if(CONFIG_CPU_CORTEX_M0PLUS)
   set(CONFIG_MCUX_HW_CORE cm0p)
+elseif(CONFIG_CPU_CORTEX_M23)
+  set(CONFIG_MCUX_HW_CORE cm23)
 elseif(CONFIG_CPU_CORTEX_M3)
   set(CONFIG_MCUX_HW_CORE cm3)
 elseif(CONFIG_CPU_CORTEX_M33)

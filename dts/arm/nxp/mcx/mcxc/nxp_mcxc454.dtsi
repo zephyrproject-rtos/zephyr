@@ -1,0 +1,501 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <arm/armv8-m.dtsi>
+#include <freq.h>
+#include <mem.h>
+#include <zephyr/dt-bindings/clock/mcux_lpc_syscon_clock.h>
+
+/ {
+	compatible = "nxp,mcxc454";
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-m23";
+			reg = <0>;
+			clock-frequency = <DT_FREQ_M(72)>;
+		};
+	};
+
+	pinctrl: pinctrl {
+		compatible = "nxp,port-pinctrl";
+	};
+
+	soc {
+		sram0: memory@20000000 {
+			compatible = "mmio-sram";
+			reg = <0x20000000 DT_SIZE_K(32)>;
+		};
+
+		dma0: dma@40000000 {
+			compatible = "nxp,mcux-edma";
+			reg = <0x40000000 0x9000>;
+			interrupts = <2 0>, <3 0>, <4 0>, <5 0>,
+				     <6 0>, <7 0>, <8 0>, <9 0>;
+			dma-channels = <8>;
+			#dma-cells = <2>;
+			has-dmamux;
+			no-error-irq;
+			nxp,version = <3>;
+			status = "disabled";
+		};
+
+		freqme0: freqme@40009000 {
+			compatible = "nxp,freqme";
+			reg = <0x40009000 0x10>;
+			interrupts = <54 0>;
+			clocks = <&syscon MCUX_FREQME_CLK>;
+			status = "disabled";
+		};
+
+		crc0: crc@4000a000 {
+			compatible = "nxp,crc";
+			reg = <0x4000a000 0x1000>;
+			status = "disabled";
+		};
+
+		cmc: power-controller@4000b000 {
+			compatible = "nxp,cmc";
+			reg = <0x4000b000 0x114>;
+			interrupts = <1 0>;
+			status = "disabled";
+		};
+
+		eim0: eim@4000c000 {
+			compatible = "nxp,eim";
+			reg = <0x4000c000 0x1000>;
+			status = "disabled";
+
+			eim0_channel0: channel0 {
+				channel-id = <0>;
+				erm-channel-id = <0>;
+				size = <DT_SIZE_K(8)>;
+				start-address = <0x20000000>;
+				ecc-enable = <0x1>;
+				status = "disabled";
+			};
+		};
+
+		erm0: erm@4000d000 {
+			compatible = "nxp,erm";
+			reg = <0x4000d000 0x11c>;
+			interrupts = <10 0>, <11 0>;
+			status = "disabled";
+		};
+
+		mbc: memory-controller@4000e000 {
+			reg = <0x4000e000 0x1ac>;
+			interrupts = <14 0>;
+			status = "disabled";
+		};
+
+		scg: clock-controller@4000f000 {
+			reg = <0x4000f000 0x404>;
+			interrupts = <15 0>;
+			status = "disabled";
+		};
+
+		spc: power-controller@40010000 {
+			compatible = "nxp,spc";
+			reg = <0x40010000 0x304>;
+			interrupts = <16 0>;
+			status = "disabled";
+		};
+
+		syscon: syscon@40011000 {
+			compatible = "nxp,lpc-syscon";
+			reg = <0x40011000 0x7fc>;
+			#clock-cells = <1>;
+
+			reset: reset {
+				compatible = "nxp,mrcc-reset";
+				#reset-cells = <1>;
+			};
+		};
+
+		mrcc: clock-controller@40011800 {
+			reg = <0x40011800 0x1c8>;
+			status = "disabled";
+		};
+
+		wuu: wakeup-controller@40012000 {
+			compatible = "nxp,wuc-wuu", "nxp,wuu";
+			reg = <0x40012000 0x1000>;
+			interrupts = <18 0>;
+			status = "disabled";
+		};
+
+		vbat: vbat@40013000 {
+			compatible = "nxp,vbat";
+			reg = <0x40013000 0x1000>;
+			interrupts = <57 0>;
+			status = "disabled";
+		};
+
+		fmu0: flash-controller@40015000 {
+			compatible = "nxp,msf1";
+			reg = <0x40015000 0x1000>;
+
+			ranges;
+			interrupts = <12 0>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			flash: flash@0 {
+				compatible = "soc-nv-flash";
+				reg = <0x0 DT_SIZE_K(256)>;
+				erase-block-size = <DT_SIZE_K(8)>;
+				write-block-size = <16>;
+				#address-cells = <1>;
+				#size-cells = <1>;
+			};
+		};
+
+		inputmux0: inputmux@40017000 {
+			compatible = "nxp,inputmux";
+			reg = <0x40017000 0x1000>;
+			status = "disabled";
+		};
+
+		aoi0: aoi@40018000 {
+			reg = <0x40018000 0x10>;
+			status = "disabled";
+		};
+
+		lpi2c0: i2c@4001a000 {
+			compatible = "nxp,lpi2c";
+			reg = <0x4001a000 0x1000>;
+			interrupts = <26 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&syscon MCUX_LPI2C0_CLK>;
+			status = "disabled";
+		};
+
+		lpi2c1: i2c@4001b000 {
+			compatible = "nxp,lpi2c";
+			reg = <0x4001b000 0x1000>;
+			interrupts = <27 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&syscon MCUX_LPI2C1_CLK>;
+			status = "disabled";
+		};
+
+		lpspi0: spi@4001c000 {
+			compatible = "nxp,lpspi";
+			reg = <0x4001c000 0x1000>;
+			interrupts = <28 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&syscon MCUX_LPSPI0_CLK>;
+			status = "disabled";
+		};
+
+		lpspi1: spi@4001d000 {
+			compatible = "nxp,lpspi";
+			reg = <0x4001d000 0x1000>;
+			interrupts = <29 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&syscon MCUX_LPSPI1_CLK>;
+			status = "disabled";
+		};
+
+		lpuart0: uart@4001f000 {
+			compatible = "nxp,lpuart";
+			reg = <0x4001f000 0x1000>;
+			interrupts = <31 0>;
+			clocks = <&syscon MCUX_LPUART0_CLK>;
+			status = "disabled";
+		};
+
+		lpuart1: uart@40020000 {
+			compatible = "nxp,lpuart";
+			reg = <0x40020000 0x1000>;
+			interrupts = <32 0>;
+			clocks = <&syscon MCUX_LPUART1_CLK>;
+			status = "disabled";
+		};
+
+		lpuart2: uart@40021000 {
+			compatible = "nxp,lpuart";
+			reg = <0x40021000 0x1000>;
+			interrupts = <33 0>;
+			clocks = <&syscon MCUX_LPUART2_CLK>;
+			status = "disabled";
+		};
+
+		lpuart3: uart@40022000 {
+			compatible = "nxp,lpuart";
+			reg = <0x40022000 0x1000>;
+			interrupts = <34 0>;
+			clocks = <&syscon MCUX_LPUART3_CLK>;
+			status = "disabled";
+		};
+
+		lpuart4: uart@40023000 {
+			compatible = "nxp,lpuart";
+			reg = <0x40023000 0x1000>;
+			interrupts = <35 0>;
+			clocks = <&syscon MCUX_LPUART4_CLK>;
+			status = "disabled";
+		};
+
+		flexpwm0: flexpwm@40029000 {
+			compatible = "nxp,flexpwm";
+			reg = <0x40029000 0x1000>;
+			interrupts = <44 0>, <45 0>, <46 0>,
+				     <47 0>, <48 0>, <49 0>;
+			interrupt-names = "reload-error", "fault",
+					  "submodule0", "submodule1",
+					  "submodule2", "submodule3";
+			status = "disabled";
+		};
+
+		lptmr0: timer@4002b000 {
+			compatible = "nxp,lptmr";
+			reg = <0x4002b000 0x1000>;
+			interrupts = <55 0>;
+			status = "disabled";
+		};
+
+		ctimer0: timer@4002c000 {
+			compatible = "nxp,lpc-ctimer";
+			reg = <0x4002c000 0x1000>;
+			interrupts = <39 0>;
+			status = "disabled";
+		};
+
+		ctimer1: timer@4002d000 {
+			compatible = "nxp,lpc-ctimer";
+			reg = <0x4002d000 0x1000>;
+			interrupts = <40 0>;
+			status = "disabled";
+		};
+
+		ctimer2: timer@4002e000 {
+			compatible = "nxp,lpc-ctimer";
+			reg = <0x4002e000 0x1000>;
+			interrupts = <41 0>;
+			status = "disabled";
+		};
+
+		adc0: adc@4002f000 {
+			compatible = "nxp,lpc-lpadc";
+			reg = <0x4002f000 0x1000>;
+			interrupts = <62 0>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
+		lpcmp0: comparator@40031000 {
+			compatible = "nxp,lpcmp";
+			reg = <0x40031000 0x1000>;
+			interrupts = <64 0>;
+			status = "disabled";
+		};
+
+		porta: pinmux@4003c000 {
+			compatible = "nxp,port-pinmux";
+			reg = <0x4003c000 0x1000>;
+			clocks = <&syscon MCUX_PORT0_CLK>;
+			status = "disabled";
+		};
+
+		portb: pinmux@4003d000 {
+			compatible = "nxp,port-pinmux";
+			reg = <0x4003d000 0x1000>;
+			clocks = <&syscon MCUX_PORT1_CLK>;
+			status = "disabled";
+		};
+
+		portc: pinmux@4003e000 {
+			compatible = "nxp,port-pinmux";
+			reg = <0x4003e000 0x1000>;
+			clocks = <&syscon MCUX_PORT2_CLK>;
+			status = "disabled";
+		};
+
+		portd: pinmux@4003f000 {
+			compatible = "nxp,port-pinmux";
+			reg = <0x4003f000 0x1000>;
+			clocks = <&syscon MCUX_PORT3_CLK>;
+			status = "disabled";
+		};
+
+		slcd0: display@40042000 {
+			compatible = "nxp,slcd";
+			reg = <0x40042000 0x1000>;
+			interrupts = <121 0>;
+			clocks = <&syscon MCUX_SLCD_CLK>;
+			status = "disabled";
+		};
+
+		tsi0: touch@40043000 {
+			compatible = "nxp,tsi-input";
+			reg = <0x40043000 0x1000>;
+			interrupts = <119 0>, <120 0>;
+			interrupt-names = "end-of-scan", "out-of-scan";
+			clocks = <&syscon MCUX_TSI_CLK>;
+			status = "disabled";
+		};
+
+		lpi2c2: i2c@40054000 {
+			compatible = "nxp,lpi2c";
+			reg = <0x40054000 0x1000>;
+			interrupts = <77 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clocks = <&syscon MCUX_LPI2C2_CLK>;
+			status = "disabled";
+		};
+
+		i3c0: i3c@40057000 {
+			compatible = "nxp,mcux-i3c";
+			reg = <0x40057000 0x1000>;
+			interrupts = <24 0>;
+			#address-cells = <3>;
+			#size-cells = <0>;
+			clocks = <&syscon MCUX_I3C_CLK>;
+			clk-divider = <6>;
+			clk-divider-slow = <1>;
+			clk-divider-tc = <1>;
+			status = "disabled";
+		};
+
+		wwdt0: watchdog@40066000 {
+			compatible = "nxp,lpc-wwdt";
+			reg = <0x40066000 0x1000>;
+			interrupts = <60 0>;
+			clocks = <&syscon MCUX_WWDT0_CLK>;
+			status = "disabled";
+		};
+
+		wwdt1: watchdog@40067000 {
+			compatible = "nxp,lpc-wwdt";
+			reg = <0x40067000 0x1000>;
+			interrupts = <61 0>;
+			clocks = <&syscon MCUX_WWDT1_CLK>;
+			status = "disabled";
+		};
+
+		seccon: security-controller@40068000 {
+			reg = <0x40068000 0x7b8>;
+			status = "disabled";
+		};
+
+		sgi0: crypto@4006b000 {
+			reg = <0x4006b000 0x1000>;
+			interrupts = <111 0>, <114 0>;
+			interrupt-names = "sgi", "error";
+			status = "disabled";
+		};
+
+		trng0: rng@4006c000 {
+			compatible = "nxp,kinetis-trng";
+			reg = <0x4006c000 0x1000>;
+			interrupts = <17 0>, <114 0>;
+			interrupt-names = "trng", "error";
+			clocks = <&syscon MCUX_TRNG_CLK>;
+			status = "disabled";
+		};
+
+		rtc0: rtc@4006e000 {
+			compatible = "nxp,rtc";
+			reg = <0x4006e000 0x1000>;
+			interrupts = <58 0>, <59 0>;
+			interrupt-names = "alarm", "seconds";
+			status = "disabled";
+		};
+
+		gpio0: gpio@40073000 {
+			compatible = "nxp,kinetis-gpio";
+			reg = <0x40073000 0x1000>;
+			interrupts = <71 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			nxp,kinetis-port = <&porta>;
+			status = "disabled";
+		};
+
+		gpio1: gpio@40074000 {
+			compatible = "nxp,kinetis-gpio";
+			reg = <0x40074000 0x1000>;
+			interrupts = <72 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			nxp,kinetis-port = <&portb>;
+			status = "disabled";
+		};
+
+		gpio2: gpio@40075000 {
+			compatible = "nxp,kinetis-gpio";
+			reg = <0x40075000 0x1000>;
+			interrupts = <73 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			nxp,kinetis-port = <&portc>;
+			status = "disabled";
+		};
+
+		gpio3: gpio@40076000 {
+			compatible = "nxp,kinetis-gpio";
+			reg = <0x40076000 0x1000>;
+			interrupts = <74 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			nxp,kinetis-port = <&portd>;
+			status = "disabled";
+		};
+
+		fgpio0: gpio@f8001000 {
+			compatible = "nxp,kinetis-gpio";
+			reg = <0xf8001000 0x1000>;
+			interrupts = <71 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			nxp,kinetis-port = <&porta>;
+			status = "disabled";
+		};
+
+		fgpio1: gpio@f8002000 {
+			compatible = "nxp,kinetis-gpio";
+			reg = <0xf8002000 0x1000>;
+			interrupts = <72 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			nxp,kinetis-port = <&portb>;
+			status = "disabled";
+		};
+
+		fgpio2: gpio@f8003000 {
+			compatible = "nxp,kinetis-gpio";
+			reg = <0xf8003000 0x1000>;
+			interrupts = <73 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			nxp,kinetis-port = <&portc>;
+			status = "disabled";
+		};
+
+		fgpio3: gpio@f8004000 {
+			compatible = "nxp,kinetis-gpio";
+			reg = <0xf8004000 0x1000>;
+			interrupts = <74 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			nxp,kinetis-port = <&portd>;
+			status = "disabled";
+		};
+	};
+};
+
+&nvic {
+	arm,num-irq-priority-bits = <2>;
+};

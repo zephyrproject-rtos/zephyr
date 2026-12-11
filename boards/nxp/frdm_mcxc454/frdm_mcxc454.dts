@@ -1,0 +1,32 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <nxp/mcx/mcxc/nxp_mcxc454.dtsi>
+#include "frdm_mcxc454-pinctrl.dtsi"
+
+/ {
+	compatible = "nxp,frdm-mcxc454", "nxp,mcxc454";
+	model = "NXP FRDM-MCXC454";
+
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash;
+		zephyr,console = &lpuart0;
+		zephyr,shell-uart = &lpuart0;
+	};
+};
+
+&lpuart0 {
+	current-speed = <115200>;
+	pinctrl-0 = <&lpuart0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&porta {
+	status = "okay";
+};

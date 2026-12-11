@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "nxp_mcxc454.dtsi"
+
+&flash {
+	reg = <0 DT_SIZE_K(128)>;
+	ranges = <0x0 0x0 DT_SIZE_K(128)>;
+};
+
+/ {
+	compatible = "nxp,mcxc453";
+};
