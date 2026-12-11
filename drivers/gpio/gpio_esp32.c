@@ -147,6 +147,16 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 	rtcio_pull = !gpio_pull;
 	rtcio_wakeup = rtc_gpio_is_valid_gpio(io_pin) && (flags & GPIO_INT_WAKEUP);
 
+#if (defined(CONFIG_PM) || defined(CONFIG_POWEROFF)) && defined(SOC_LP_IO_CLOCK_IS_INDEPENDENT)
+	/* Wakeup sampling uses the LP IO clock, not the LP IO matrix. Enable
+	 * it before the RTC pull writes: those writes are dropped while the
+	 * clock is gated, and it starts gated on power-on reset.
+	 */
+	if (rtcio_wakeup && (flags & GPIO_INPUT) && esp_sleep_is_valid_wakeup_gpio(io_pin)) {
+		io_mux_enable_lp_io_clock(io_pin, true);
+	}
+#endif
+
 	if (flags & GPIO_PULL_UP) {
 		if (gpio_pull) {
 			gpio_ll_pullup_en(&GPIO, io_pin);
@@ -263,14 +273,6 @@ static int IRAM_ATTR gpio_esp32_config(const struct device *dev, gpio_pin_t pin,
 				int polarity = (flags & GPIO_ACTIVE_LOW) ? 0 : 1;
 				int err;
 
-#if SOC_LP_IO_CLOCK_IS_INDEPENDENT
-				/* LP IO wakeup sampling uses this clock (not the LP IO
-				 * matrix). Enable it when programming wakeup on RTCIO.
-				 */
-				if (rtc_gpio_is_valid_gpio(io_pin)) {
-					io_mux_enable_lp_io_clock(io_pin, true);
-				}
-#endif
 #if SOC_PM_SUPPORT_EXT1_WAKEUP
 				err = esp_sleep_enable_ext1_wakeup_io(BIT64(io_pin), polarity);
 
