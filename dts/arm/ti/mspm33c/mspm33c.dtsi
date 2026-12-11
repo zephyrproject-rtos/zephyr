@@ -144,6 +144,28 @@
 			compatible = "mmio-sram";
 		};
 
+		adc0: adc@40000000 {
+			compatible = "ti,mspm33-hsadc";
+			reg = <0x40000000 0x2000>, <0x40005000 0x1000>;
+			reg-names = "ctrl", "result";
+			interrupts = <9 0>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK>;
+			#io-channel-cells = <1>;
+			ti,num-channels = <32>;
+			status = "disabled";
+		};
+
+		adc1: adc@40002000 {
+			compatible = "ti,mspm33-hsadc";
+			reg = <0x40002000 0x2000>, <0x40007000 0x1000>;
+			reg-names = "ctrl", "result";
+			interrupts = <14 0>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK>;
+			#io-channel-cells = <1>;
+			ti,num-channels = <32>;
+			status = "disabled";
+		};
+
 		tima0_0: tima0_0@40010000 {
 			compatible = "ti,mspm0-timer";
 			reg = <0x40010000 0x2000>;
