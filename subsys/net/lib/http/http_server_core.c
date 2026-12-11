@@ -749,12 +749,18 @@ struct http_resource_detail *get_resource_detail(const char *path,
 }
 
 /* Map a send that timed out to -ETIMEDOUT and mark the client, so that the
- * client is closed. A send times out with EAGAIN after SO_SNDTIMEO, or, on a
- * TCP socket without TLS, with ENOBUFS after CONFIG_NET_SOCKET_MAX_SEND_WAIT.
- * On a TLS socket ENOBUFS means that no network buffer was free.
+ * client is closed. Make that close abortive (SO_LINGER with a zero time), so
+ * that the connections of peers that keep a zero window do not pile up. A send
+ * times out with EAGAIN after SO_SNDTIMEO, or, on a TCP socket without TLS,
+ * with ENOBUFS after CONFIG_NET_SOCKET_MAX_SEND_WAIT. On a TLS socket ENOBUFS
+ * means that no network buffer was free.
  */
 static int handle_send_error(struct http_client_ctx *client, int err)
 {
+	static const struct net_linger abort_on_close = {
+		.l_onoff = 1,
+		.l_linger = 0,
+	};
 	bool timeout = (err == EAGAIN);
 
 	if (err == ENOBUFS) {
@@ -772,6 +778,9 @@ static int handle_send_error(struct http_client_ctx *client, int err)
 	}
 
 	client->send_timed_out = true;
+
+	(void)zsock_setsockopt(client->fd, SOL_SOCKET, SO_LINGER, &abort_on_close,
+			       sizeof(abort_on_close));
 
 	return -ETIMEDOUT;
 }
