@@ -70,6 +70,12 @@ Kernel
 Boards
 ******
 
+* The Espressif ``espressif-flash-*``, ``espressif-psram-2M``, ``espressif-psram-4M`` and
+  ``espressif-psram-8M`` snippets have been removed, as snippets are meant for software changes
+  only. Describe the flash and PSRAM sizes of a board in its devicetree instead, by setting the
+  ``reg`` and ``ranges`` properties of ``flash0`` and the ``size`` property of ``psram0``, and
+  enable PSRAM with :kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM`.
+
 * RW610 and RW612 SoCs using the default ``clock_init()`` now apply SVC
   voltage settings on cold boot and PM3 recovery. Applications or board code
   that configure custom BUCK levels must account for the SVC configuration
