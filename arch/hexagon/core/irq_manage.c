@@ -191,6 +191,10 @@ static void z_hexagon_trap0_handler(struct event_context *ctx)
 #endif
 }
 
+#define ACTIVE_IRQ_OFFLOAD_LINE 0U
+
+static unsigned int hexagon_active_irq[CONFIG_MP_MAX_NUM_CPUS];
+
 /* Handle interrupts */
 static void z_hexagon_interrupt_handler(struct event_context *ctx)
 {
@@ -207,6 +211,13 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 
 	if (irq_num >= ARCH_IRQ_COUNT) {
 		return; /* Out of range -- spurious */
+	}
+
+	unsigned int *active = &hexagon_active_irq[_current_cpu->id];
+	unsigned int prev_active = *active;
+
+	if (!IS_ENABLED(CONFIG_IRQ_OFFLOAD) || (irq_num != ACTIVE_IRQ_OFFLOAD_LINE)) {
+		*active = irq_num + 1U;
 	}
 
 	/* Track ISR nesting so arch_is_in_isr() works correctly */
@@ -234,6 +245,8 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 
 	/* Re-enable the interrupt (H2 disables it on delivery) */
 	hexagon_intc_ack(irq_num);
+
+	*active = prev_active;
 }
 
 /* Enable an IRQ */
@@ -317,4 +330,14 @@ FUNC_NORETURN void z_irq_spurious(const void *unused)
 #endif
 
 	CODE_UNREACHABLE;
+}
+
+unsigned int arch_irq_get_active(void)
+{
+	unsigned int key = arch_irq_lock();
+	unsigned int biased = hexagon_active_irq[_current_cpu->id];
+
+	arch_irq_unlock(key);
+
+	return (biased == 0U) ? K_IRQ_ACTIVE_NONE : (biased - 1U);
 }
