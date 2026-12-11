@@ -829,10 +829,16 @@ void z_riscv_pmp_init(void)
 		size_t size = (uintptr_t)region->end - start;
 
 		if (size > 0) {
-			set_pmp_entry(&index, region->perm | COND_CODE_1(CONFIG_PMP_NO_LOCK_GLOBAL,
-								 (0x0), (PMP_L)), start,
-									  size, pmp_addr, pmp_cfg,
-									  PMP_USABLE_SLOTS);
+			uint8_t perm = region->perm;
+
+			if (!IS_ENABLED(CONFIG_PMP_NO_LOCK_GLOBAL) &&
+			    !(IS_ENABLED(CONFIG_PMP_UNLOCK_ROM_FOR_DEBUG) &&
+			      ((perm & PMP_X) != 0U))) {
+				perm |= PMP_L;
+			}
+
+			set_pmp_entry(&index, perm, start, size, pmp_addr, pmp_cfg,
+				      PMP_USABLE_SLOTS);
 		}
 	}
 
