@@ -22,6 +22,7 @@ void hexagon_intc_init(void);
 /* Fatal error handler (fatal.c) */
 FUNC_NORETURN void z_hexagon_fatal_error(unsigned int reason);
 
+#define HEXAGON_INTOP_STATUS_PENDING BIT(0)
 #define HEXAGON_INTOP_STATUS_ENABLED BIT(2)
 
 #endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_INTC_H_ */
