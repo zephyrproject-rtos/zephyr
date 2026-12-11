@@ -501,6 +501,7 @@ config RV_BOOT_HART
 	  This option sets the starting HART ID for the SMP core.
 	  For RISC-V systems such as MPFS and FU540 this would be set to 1 to
 	  skip the E51 HART 0 as it is not usable in SMP configurations.
+	  With external SBI and HSM, firmware selects the boot hart at runtime.
 
 config RISCV_HART_MASK
 	int

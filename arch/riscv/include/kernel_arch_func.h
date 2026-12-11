@@ -66,10 +66,7 @@ static ALWAYS_INLINE void arch_kernel_init(void)
 #endif
 #ifdef CONFIG_SMP
 #ifdef CONFIG_RISCV_S_MODE_EXTERNAL_SBI
-	/* mhartid is an M-mode CSR and traps from S-mode; use the boot hart id
-	 * kconfig variable.
-	 */
-	_kernel.cpus[0].arch.hartid = CONFIG_RV_BOOT_HART;
+	_kernel.cpus[0].arch.hartid = z_riscv_boot_hartid;
 #else
 	_kernel.cpus[0].arch.hartid = csr_read(mhartid);
 #endif /* CONFIG_RISCV_S_MODE_EXTERNAL_SBI */
