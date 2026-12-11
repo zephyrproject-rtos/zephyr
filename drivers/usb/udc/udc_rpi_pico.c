@@ -227,25 +227,45 @@ static void rpi_pico_ep_cancel(const struct device *dev, const uint8_t ep)
 	buf_ctrl = read_buf_ctrl_reg(dev, ep);
 	if (!(buf_ctrl & USB_BUF_CTRL_AVAIL)) {
 		/* The buffer is not used by the controller */
+		rpi_pico_bit_clr((mm_reg_t)&base->buf_status, ep_mask);
 		udc_ep_set_busy(ep_cfg, false);
 		return;
 	}
 
 	if (abort_handshake_supported) {
+		/* Clear any stale WC abort_done status before requesting abort */
+		rpi_pico_bit_clr(abort_done_reg, ep_mask);
 		rpi_pico_bit_set(abort_reg, ep_mask);
-		while ((sys_read32(abort_done_reg) & ep_mask) != ep_mask) {
+
+		/*
+		 * Bounded wait (~3-5 ms at 150 MHz, well above the max FS USB
+		 * packet time of ~0.7 ms) without depending on SysTick IRQs,
+		 * since this helper runs under irq_lock() and ISR context.
+		 */
+		uint32_t timeout = 100000U;
+
+		while (((sys_read32(abort_done_reg) & ep_mask) != ep_mask) &&
+		       (timeout > 0U)) {
+			arch_nop();
+			timeout--;
+		}
+
+		if (timeout == 0U) {
+			LOG_WRN("Timeout waiting for ep 0x%02x abort", ep);
 		}
 	}
 
 	buf_ctrl &= ~USB_BUF_CTRL_AVAIL;
 	write_buf_ctrl_reg(dev, ep, buf_ctrl);
+	rpi_pico_bit_clr((mm_reg_t)&base->buf_status, ep_mask);
 
 	if (abort_handshake_supported) {
 		rpi_pico_bit_clr(abort_reg, ep_mask);
+		rpi_pico_bit_clr(abort_done_reg, ep_mask);
 	}
 
 	udc_ep_set_busy(ep_cfg, false);
-	LOG_INF("Canceled ep 0x%02x transaction", ep);
+	LOG_DBG("Canceled ep 0x%02x transaction", ep);
 }
 
 static int rpi_pico_prep_rx(const struct device *dev,
@@ -255,16 +275,17 @@ static int rpi_pico_prep_rx(const struct device *dev,
 	unsigned int lock_key;
 	uint32_t buf_ctrl;
 
+	lock_key = irq_lock();
+
 	buf_ctrl = read_buf_ctrl_reg(dev, cfg->addr);
 	if (buf_ctrl & USB_BUF_CTRL_AVAIL) {
+		irq_unlock(lock_key);
 		LOG_ERR("ep 0x%02x buffer is used by the controller", cfg->addr);
 		return -EBUSY;
 	}
 
 	LOG_DBG("Prepare RX ep 0x%02x len %u pid: %u",
 		cfg->addr, net_buf_tailroom(buf), ep_data->next_pid);
-
-	lock_key = irq_lock();
 
 	buf_ctrl = cfg->mps;
 	buf_ctrl |= ep_data->next_pid ? USB_BUF_CTRL_DATA1_PID : USB_BUF_CTRL_DATA0_PID;
@@ -293,13 +314,14 @@ static int rpi_pico_prep_tx(const struct device *dev,
 	uint32_t buf_ctrl;
 	size_t len;
 
+	lock_key = irq_lock();
+
 	buf_ctrl = read_buf_ctrl_reg(dev, cfg->addr);
 	if (buf_ctrl & USB_BUF_CTRL_AVAIL) {
+		irq_unlock(lock_key);
 		LOG_ERR("ep 0x%02x buffer is used by the controller", cfg->addr);
 		return -EBUSY;
 	}
-
-	lock_key = irq_lock();
 
 	len = MIN(cfg->mps, buf->len);
 	dpram_memcpy(ep_data->buf, buf->data, len);
@@ -367,6 +389,10 @@ static void rpi_pico_handle_xfer_next(const struct device *dev,
 {
 	struct net_buf *buf;
 	int err;
+
+	if (!cfg->stat.enabled) {
+		return;
+	}
 
 	buf = udc_buf_peek(cfg);
 	if (buf == NULL) {
@@ -491,6 +517,10 @@ static void rpi_pico_handle_buff_status_in(const struct device *dev, const uint8
 	struct net_buf *buf;
 	size_t len;
 
+	if (!ep_cfg->stat.enabled) {
+		return;
+	}
+
 	buf = udc_buf_peek(ep_cfg);
 	if (buf == NULL) {
 		LOG_ERR("No buffer for ep 0x%02x", ep);
@@ -523,6 +553,10 @@ static void rpi_pico_handle_buff_status_out(const struct device *dev, const uint
 	struct rpi_pico_data *priv = udc_get_private(dev);
 	struct net_buf *buf;
 	size_t len, copy_len;
+
+	if (!ep_cfg->stat.enabled) {
+		return;
+	}
 
 	buf = udc_buf_peek(ep_cfg);
 	if (buf == NULL) {
@@ -767,11 +801,14 @@ static int udc_rpi_pico_ep_enqueue(const struct device *dev,
 static int udc_rpi_pico_ep_dequeue(const struct device *dev,
 				   struct udc_ep_config *const cfg)
 {
+	struct rpi_pico_data *priv = udc_get_private(dev);
 	unsigned int lock_key;
 
 	lock_key = irq_lock();
 
 	rpi_pico_ep_cancel(dev, cfg->addr);
+	atomic_clear_bit(&priv->xfer_new, udc_ep_to_bnum(cfg->addr));
+	atomic_clear_bit(&priv->xfer_finished, udc_ep_to_bnum(cfg->addr));
 	udc_ep_cancel_queued(dev, cfg);
 
 	irq_unlock(lock_key);
@@ -821,17 +858,30 @@ static int udc_rpi_pico_ep_disable(const struct device *dev,
 {
 	struct rpi_pico_ep_data *const ep_data = get_ep_data(dev, cfg->addr);
 	const struct rpi_pico_config *config = dev->config;
+	struct rpi_pico_data *priv = udc_get_private(dev);
+	unsigned int lock_key;
+	void *buf_to_free = NULL;
 	int err;
 
+	lock_key = irq_lock();
+
 	rpi_pico_ep_cancel(dev, cfg->addr);
+	atomic_clear_bit(&priv->xfer_new, udc_ep_to_bnum(cfg->addr));
+	atomic_clear_bit(&priv->xfer_finished, udc_ep_to_bnum(cfg->addr));
 
 	if (USB_EP_GET_IDX(cfg->addr) != 0) {
+		write_ep_ctrl_reg(dev, cfg->addr, 0UL);
+		buf_to_free = ep_data->buf;
+		ep_data->buf = NULL;
+	}
+
+	irq_unlock(lock_key);
+
+	if (buf_to_free != NULL) {
 		size_t blocks = DIV_ROUND_UP(cfg->mps, 64U);
 
-		write_ep_ctrl_reg(dev, cfg->addr, 0UL);
 		err = sys_mem_blocks_free_contiguous(config->mem_block,
-						     ep_data->buf, blocks);
-		ep_data->buf = NULL;
+						     buf_to_free, blocks);
 		if (err != 0) {
 			LOG_ERR("Failed to free memory blocks");
 			return err;
