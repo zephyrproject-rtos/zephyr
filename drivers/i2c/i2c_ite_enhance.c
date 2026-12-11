@@ -1270,7 +1270,7 @@ static void target_i2c_isr_pio(const struct device *dev, uint8_t interrupt_statu
 	} while (interrupt_status != 0);
 
 	/* Write clear the peripheral status */
-	IT8XXX2_I2C_IRQ_ST(base) = interrupt_status;
+	IT8XXX2_I2C_IRQ_ST(base) = handled_status;
 	/* Hardware reset */
 	IT8XXX2_I2C_CTR(base) |= IT8XXX2_I2C_HALT;
 }
@@ -1282,12 +1282,15 @@ static void target_i2c_isr(const struct device *dev)
 	const struct i2c_enhance_config *config = dev->config;
 	uint8_t *base = config->base;
 	uint8_t target_status = IT8XXX2_I2C_STR(base);
+	uint8_t interrupt_status = IT8XXX2_I2C_IRQ_ST(base);
 
 	/* Any error */
 	if (target_status & E_TARGET_ANY_ERROR) {
 		struct i2c_target_config *target_cfg = data->target_cfg;
 		const struct i2c_target_callbacks *target_cb =
 			target_cfg != NULL ? target_cfg->callbacks : NULL;
+
+		IT8XXX2_I2C_IRQ_ST(base) = interrupt_status;
 
 		/* Hardware reset */
 		IT8XXX2_I2C_CTR(base) |= IT8XXX2_I2C_HALT;
@@ -1305,8 +1308,6 @@ static void target_i2c_isr(const struct device *dev)
 
 	/* Interrupt pending */
 	if (target_status & IT8XXX2_I2C_INT_PEND) {
-		uint8_t interrupt_status = IT8XXX2_I2C_IRQ_ST(base);
-
 		/* Determine whether the transaction uses PIO or DMA mode */
 		if (config->target_pio_mode) {
 			target_i2c_isr_pio(dev, interrupt_status, target_status);
