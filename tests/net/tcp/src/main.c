@@ -3321,6 +3321,96 @@ ZTEST(net_tcp, test_client_cwnd_rto_in_fast_recovery)
 #endif
 }
 
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+/* Full-sized segments in flight in the partial ACK test */
+#define CWND_PARTIAL_ACK_SEGMENTS 10U
+
+/* Run the losses of test_client_cwnd_partial_ack_in_fast_recovery on a new
+ * connection. The first segment and segment acked_segs are lost, and the
+ * partial ACK acknowledges acked_segs segments.
+ */
+static void cwnd_partial_ack_in_fast_recovery(uint32_t acked_segs, uint32_t expected_cwnd_segs)
+{
+	static const uint8_t data[TESTER_SACK_MSS];
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t mss;
+	uint32_t base;
+	int ret;
+
+	tester_win = NET_IPV6_MTU;
+	ctx = rtt_connect_as(TEST_CLIENT_CWND, 70U, false);
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	zassert_equal(mss, TESTER_SACK_MSS, "MSS %u", mss);
+	zassert_false(conn->sack_perm, "SACK negotiated");
+
+	/* Open the congestion window, so that all segments are sent at once */
+	conn->ca.cwnd = 16U * mss;
+	conn->ca.ssthresh = conn->ca.cwnd;
+
+	base = conn->seq;
+	rtt_hold = true;
+	rtt_segments = 0U;
+	for (uint32_t i = 0U; i < CWND_PARTIAL_ACK_SEGMENTS; i++) {
+		ret = net_context_send(ctx, data, mss, NULL, K_NO_WAIT, NULL);
+		zassert_equal(ret, (int)mss, "Failed to send data (%d)", ret);
+	}
+
+	zassert_equal(rtt_segments, CWND_PARTIAL_ACK_SEGMENTS, "%u segments sent", rtt_segments);
+
+	/* Three duplicate ACKs arrive, the later ones are lost */
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base);
+	}
+
+	/* Only the fast retransmit, no RTO before the partial ACK */
+	zassert_equal(rtt_segments, CWND_PARTIAL_ACK_SEGMENTS + 1U, "%u segments sent",
+		      rtt_segments);
+	zassert_equal(rtt_last_seq, base, "Fast retransmit of %u", rtt_last_seq - base);
+	zassert_equal(conn->ca.pending_fast_retransmit_bytes, CWND_PARTIAL_ACK_SEGMENTS * mss,
+		      "Not in fast recovery (%u bytes)", conn->ca.pending_fast_retransmit_bytes);
+	zassert_equal(conn->ca.ssthresh, 5U * mss, "ssthresh %u", conn->ca.ssthresh);
+	zassert_equal(conn->ca.cwnd, 8U * mss, "cwnd %u after the fast retransmit", conn->ca.cwnd);
+
+	/* The fast retransmit arrives, the ACK stops at the second loss */
+	rtt_inject_ack(base + (acked_segs * mss));
+
+	zexpect_equal(conn->ca.pending_fast_retransmit_bytes,
+		      (CWND_PARTIAL_ACK_SEGMENTS - acked_segs) * mss,
+		      "Fast recovery ended (%u bytes)", conn->ca.pending_fast_retransmit_bytes);
+	zexpect_equal(conn->ca.cwnd, expected_cwnd_segs * mss, "cwnd %u, expected %u",
+		      conn->ca.cwnd, expected_cwnd_segs * mss);
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+#endif /* CONFIG_NET_TCP_FAST_RETRANSMIT && CONFIG_NET_TCP_CONGESTION_AVOIDANCE */
+
+/* Test case scenario IPv4, the peer does not offer SACK
+ *   send 10 segments, the first one is lost,
+ *   three duplicate ACKs arrive, the later ones are lost,
+ *   expect a fast retransmit of the first segment with an ssthresh of
+ *   5 MSS and a cwnd of 8 MSS,
+ *   the fast retransmit arrives and the peer acknowledges the segments up
+ *   to a second loss (a partial ACK),
+ *   expect cwnd to be deflated by the acknowledged data, but not below 0,
+ *   and 1 MSS to be added back (the deflation part of RFC 6582 section 3.2,
+ *   step 3): an ACK of one segment keeps a cwnd of 8 MSS, an ACK of nine
+ *   segments, more than cwnd, gives a cwnd of 0 + 1 MSS and does not wrap
+ *   it.
+ */
+ZTEST(net_tcp, test_client_cwnd_partial_ack_in_fast_recovery)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_CONGESTION_AVOIDANCE);
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+	cwnd_partial_ack_in_fast_recovery(1U, 8U);
+	cwnd_partial_ack_in_fast_recovery(9U, 1U);
+#endif
+}
+
 #if defined(CONFIG_NET_TCP_SACK_RECV) || defined(CONFIG_NET_TCP_SACK_SEND)
 /* Connect to a tester that offers SACK and an MSS of TESTER_SACK_MSS. The
  * handshake takes 70 ms, so the RTO of about 210 ms leaves time for the ACKs
