@@ -40,6 +40,13 @@ properties:
     type: boolean
     description: use pin's default pull state
 
+  bias-pull-value:
+    type: string
+    description: |
+      Strength or value of the pull resistor enabled by bias-pull-up or
+      bias-pull-down. The supported values are hardware specific, so a
+      binding that allows this property should list them in an enum.
+
   drive-push-pull:
     type: boolean
     description: drive actively high and low
