@@ -1785,3 +1785,8 @@ test_i2c_mlx90632: mlx90632@e8 {
 	power-mode = "continuous";
 	refresh-rate = <2>;
 };
+
+test_i2c_sgp41: sgp41@e9 {
+	compatible = "sensirion,sgp41";
+	reg = <0xe9>;
+};
