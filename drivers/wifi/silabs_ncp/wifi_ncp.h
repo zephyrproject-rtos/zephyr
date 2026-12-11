@@ -198,6 +198,15 @@ struct wifi_ncp_sta {
 			    sizeof(sli_wifi_sta_join_ap_info_t))] __aligned(4);
 };
 
+/* Power save of the station, see wifi_ncp_ps.c */
+struct wifi_ncp_ps {
+	struct k_mutex lock;
+	/* Settings, in the terms of the Wi-Fi management API */
+	struct wifi_ps_params params;
+	/* The network processor holds the profile built from the settings */
+	bool profile_set;
+};
+
 /* State shared with the Zephyr supplicant */
 struct wifi_ncp_supp {
 	struct zep_drv_if_ctx *if_ctx;
@@ -231,6 +240,7 @@ struct wifi_ncp_data {
 	struct k_fifo mgmt_rx_pending;
 	struct wifi_ncp_cmd cmd;
 	struct wifi_ncp_sta sta;
+	struct wifi_ncp_ps ps;
 	struct wifi_ncp_supp supp;
 	struct wifi_ncp_data_rx_slot data_rx[CONFIG_WIFI_SILABS_NCP_DATA_RX_COUNT];
 	struct wifi_ncp_mgmt_rx_slot mgmt_rx[CONFIG_WIFI_SILABS_NCP_MGMT_RX_COUNT];

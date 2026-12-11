@@ -23,6 +23,7 @@
 #include <zephyr/random/random.h>
 
 #include "wifi_ncp.h"
+#include "wifi_ncp_ps.h"
 #include "wifi_ncp_scan.h"
 #include "wifi_ncp_sta.h"
 #include "wifi_ncp_supp.h"
@@ -613,6 +614,7 @@ static int wifi_ncp_init(const struct device *dev)
 	k_mutex_init(&data->cmd.lock);
 	k_sem_init(&data->cmd.done, 0, 1);
 	k_mutex_init(&data->sta.lock);
+	k_mutex_init(&data->ps.lock);
 
 	if (!device_is_ready(cfg->parent)) {
 		LOG_ERR("%s: co-processor not ready", dev->name);
@@ -674,6 +676,8 @@ static const struct wifi_mgmt_ops wifi_ncp_mgmt_ops = {
 	.scan = wifi_ncp_sta_mgmt_scan,
 	.iface_status = wifi_ncp_iface_status,
 	.get_iface_caps = wifi_ncp_get_iface_caps,
+	.set_power_save = wifi_ncp_ps_set,
+	.get_power_save_config = wifi_ncp_ps_get_config,
 };
 
 static const struct net_wifi_mgmt_offload wifi_ncp_api = {
@@ -691,7 +695,10 @@ static const struct net_wifi_mgmt_offload wifi_ncp_api = {
 	K_MEM_SLAB_DEFINE_STATIC(wifi_ncp_mgmt_tx_slab##inst,                                      \
 				 sizeof(struct wifi_ncp_mgmt_tx_slot),                             \
 				 CONFIG_WIFI_SILABS_NCP_MGMT_TX_COUNT, SL_CPC_BUF_MIN_ALIGNMENT);  \
-	static struct wifi_ncp_data wifi_ncp_data##inst;                                           \
+	/* The other power save settings default to zero: off, legacy, DTIM wakeup */              \
+	static struct wifi_ncp_data wifi_ncp_data##inst = {                                        \
+		.ps.params.listen_interval = WIFI_NCP_PS_LISTEN_INTERVAL_DEFAULT,                  \
+	};                                                                                         \
 	static const struct wifi_ncp_config wifi_ncp_config##inst = {                              \
 		.parent = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                     \
 		.mac = NET_ETH_MAC_DT_INST_CONFIG_INIT(inst),                                      \
