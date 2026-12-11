@@ -181,6 +181,13 @@ ZTEST(modem_cellular_state_machine, test_user_pipes)
 
 		zassert_true(modem_pipelink_is_connected(user_pipes[i].link),
 			     "user pipe %zu not connected", i);
+		const struct modem_chat_script *setup =
+			modem_pipelink_get_setup_script(user_pipes[i].link);
+
+		zassert_not_null(setup, "user pipe %zu has no setup script", i);
+		zassert_is_null(setup->callback, "user pipe %zu setup reports to the driver", i);
+		zassert_equal_ptr(modem->data, setup->user_data,
+				  "user pipe %zu setup has no driver data", i);
 		zassert_ok(modem_pipe_open(pipe, K_SECONDS(2)));
 		zassert_true(test_backend_pipe_is_open(user_pipes[i].pipe));
 		zassert_equal(strlen(cmd),
