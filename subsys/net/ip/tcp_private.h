@@ -379,6 +379,11 @@ struct tcp { /* TCP connection */
 	uint8_t send_data_retries;
 #ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
 	uint8_t dup_ack_cnt;
+	/* Window of the last segment from the peer, scaled but not limited
+	 * to send_win_max. A duplicate ACK advertises the same window
+	 * (RFC 5681, section 2).
+	 */
+	uint32_t send_win_adv;
 #endif
 #ifdef CONFIG_NET_TCP_SACK_SEND
 	/* SACK scoreboard of RFC 6675: the ranges the peer reported above
