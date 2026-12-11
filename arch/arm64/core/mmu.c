@@ -1158,9 +1158,9 @@ static uint64_t get_tcr(int el)
 
 /*
  * With the MMU off, this core's stack writes went straight to memory, so a
- * cached line covering its boot stack may be stale. Only the slot holding sp
- * is invalidated: other slots may be live stacks of running cores, with
- * dirty lines an invalidate would discard.
+ * cached line covering its boot stack may be stale. Only the stack holding sp
+ * is invalidated: other stacks may be live on running cores, with dirty lines
+ * an invalidate would discard.
  */
 static ALWAYS_INLINE void invalidate_boot_stack(void)
 {
@@ -1171,13 +1171,29 @@ static ALWAYS_INLINE void invalidate_boot_stack(void)
 
 	/* sp - 1: an empty stack has sp at its slot top, i.e. the next slot's base */
 	i = (sp - 1U - (uintptr_t)z_interrupt_stacks) / sizeof(z_interrupt_stacks[0]);
-	if (i >= ARRAY_SIZE(z_interrupt_stacks)) {
+	if (i < ARRAY_SIZE(z_interrupt_stacks)) {
+		/* MMU off: prior stack writes must complete before DC IVAC */
+		barrier_dmem_fence_full();
+		(void)arch_dcache_invd_range(z_interrupt_stacks[i],
+					     sizeof(z_interrupt_stacks[i]));
 		return;
 	}
 
-	/* MMU off: prior stack writes must complete before DC IVAC */
-	barrier_dmem_fence_full();
-	(void)arch_dcache_invd_range(z_interrupt_stacks[i], sizeof(z_interrupt_stacks[i]));
+#if CONFIG_MP_MAX_NUM_CPUS > 1
+	uintptr_t base;
+	size_t size;
+
+	if (arm64_cpu_boot_stack_range(&base, &size) && sp > base && (sp - base) <= size) {
+		/*
+		 * Custom boot stacks passed to arch_cpu_start() live outside
+		 * z_interrupt_stacks; invalidate the whole stack range so
+		 * enabling the data cache sees the secondary core's writes
+		 * without partial-line clean-and-invalidate at sp.
+		 */
+		barrier_dmem_fence_full();
+		(void)arch_dcache_invd_range((void *)base, size);
+	}
+#endif
 }
 
 static void enable_mmu_el1(struct arm_mmu_ptables *ptables, unsigned int flags)

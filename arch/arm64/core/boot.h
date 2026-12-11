@@ -15,12 +15,17 @@
 #ifndef _ASMLANGUAGE
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <zephyr/toolchain.h>
 
 extern void *_vector_table[];
 extern void __start(void);
 extern void z_arm64_mm_init(bool is_primary_core);
 extern FUNC_NORETURN void arch_secondary_cpu_init(void);
+#if CONFIG_MP_MAX_NUM_CPUS > 1
+extern bool arm64_cpu_boot_stack_range(uintptr_t *base, size_t *size);
+#endif
 
 #endif /* _ASMLANGUAGE */
 
