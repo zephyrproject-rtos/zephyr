@@ -418,8 +418,7 @@ static DEVICE_API(wdt, swt_nxp_s32_driver_api) = {
 											\
 		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority),			\
 			    swt_nxp_s32_isr, DEVICE_DT_INST_GET(n),			\
-			    COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, flags),			\
-					(DT_INST_IRQ(n, flags)), (0)));			\
+			    DT_INST_IRQ_OR(n, flags, 0));				\
 		irq_enable(DT_INST_IRQN(n));						\
 											\
 		return 0;								\
