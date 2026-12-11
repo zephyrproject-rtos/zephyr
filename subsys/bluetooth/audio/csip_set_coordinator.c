@@ -694,6 +694,7 @@ static uint8_t discover_func(struct bt_conn *conn,
 	struct bt_csip_set_coordinator_inst *client = &client_insts[bt_conn_index(conn)];
 	struct bt_gatt_subscribe_params *sub_params = NULL;
 	void *notify_handler = NULL;
+	uint16_t *handle = NULL;
 
 	if (attr == NULL) {
 		LOG_DBG("Setup complete for %u / %u", client->cur_inst->idx + 1,
@@ -737,13 +738,13 @@ static uint8_t discover_func(struct bt_conn *conn,
 		chrc = (struct bt_gatt_chrc *)attr->user_data;
 		if (bt_uuid_cmp(chrc->uuid, BT_UUID_CSIS_SIRK) == 0) {
 			LOG_DBG("SIRK");
-			client->cur_inst->sirk_handle = chrc->value_handle;
+			handle = &client->cur_inst->sirk_handle;
 			sub_params = &client->cur_inst->sirk_sub_params;
 			sub_params->disc_params = &client->cur_inst->sirk_sub_disc_params;
 			notify_handler = sirk_notify_func;
 		} else if (bt_uuid_cmp(chrc->uuid, BT_UUID_CSIS_SET_SIZE) == 0) {
 			LOG_DBG("Set size");
-			client->cur_inst->set_size_handle = chrc->value_handle;
+			handle = &client->cur_inst->set_size_handle;
 			sub_params = &client->cur_inst->size_sub_params;
 			sub_params->disc_params = &client->cur_inst->size_sub_disc_params;
 			notify_handler = size_notify_func;
@@ -751,7 +752,7 @@ static uint8_t discover_func(struct bt_conn *conn,
 			struct bt_csip_set_coordinator_set_info *set_info;
 
 			LOG_DBG("Set lock");
-			client->cur_inst->set_lock_handle = chrc->value_handle;
+			handle = &client->cur_inst->set_lock_handle;
 			sub_params = &client->cur_inst->lock_sub_params;
 			sub_params->disc_params = &client->cur_inst->lock_sub_disc_params;
 			notify_handler = lock_notify_func;
@@ -760,8 +761,26 @@ static uint8_t discover_func(struct bt_conn *conn,
 			set_info->lockable = true;
 		} else if (bt_uuid_cmp(chrc->uuid, BT_UUID_CSIS_RANK) == 0) {
 			LOG_DBG("Set rank");
-			client->cur_inst->rank_handle = chrc->value_handle;
+			handle = &client->cur_inst->rank_handle;
+		} else {
+			/* Not a characteristic that the client uses */
+			LOG_DBG("Ignoring unused characteristic %s at handle 0x%04X",
+				bt_uuid_str(chrc->uuid), attr->handle);
+
+			return BT_GATT_ITER_CONTINUE;
 		}
+
+		if (*handle != 0U) {
+			/* The service declares the characteristic more than once. Only the first
+			 * declaration is used.
+			 */
+			LOG_DBG("Ignoring repeated declaration of %s at handle 0x%04X",
+				bt_uuid_str(chrc->uuid), attr->handle);
+
+			return BT_GATT_ITER_CONTINUE;
+		}
+
+		*handle = chrc->value_handle;
 
 		if (sub_params != NULL && notify_handler != NULL) {
 			sub_params->value = 0U;
