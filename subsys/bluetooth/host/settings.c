@@ -28,9 +28,6 @@
 #include "classic/br.h"
 #include "hci_core.h"
 #include "id.h"
-#if defined(CONFIG_BT_PRIVACY)
-#include "keys_psa.h"
-#endif
 #include "settings.h"
 #include "sys/types.h"
 
@@ -201,38 +198,11 @@ struct irk_psa_record {
 	psa_key_id_t ids[CONFIG_BT_ID_MAX];
 };
 
-/* The persistent PSA keys of the IRKs in the record, as of the last load or store.
+/* Serializes the writing and the deletion of the IRK record, which are prepared one at a time.
  *
- * A persistent PSA key in `bt_dev.irk` is one of them, the others are volatile.
+ * It is not taken by the settings handlers, which run with the settings subsystem locked.
  */
-static psa_key_id_t irk_psa_ids[CONFIG_BT_ID_MAX];
-
-/* Take the PSA key `key` of the IRK `idx` of the record in use.
- *
- * An unusable PSA key is destroyed and the null ID is returned, the other IRKs are not affected.
- */
-static psa_key_id_t irk_psa_load_one(size_t idx, psa_key_id_t key_id)
-{
-	int err;
-
-	if (key_id == PSA_KEY_ID_NULL) {
-		return PSA_KEY_ID_NULL;
-	}
-
-	err = bt_keys_psa_load(key_id);
-	if (err == 0) {
-		return key_id;
-	}
-
-	LOG_ERR("Dropping IRK[%zu] of PSA key 0x%08x (err %d)", idx, (uint32_t)key_id, err);
-
-	/* Other IDs may be keys of other PSA users, which must not be destroyed */
-	if (bt_keys_psa_is_persistent(key_id)) {
-		bt_keys_psa_del(key_id);
-	}
-
-	return PSA_KEY_ID_NULL;
-}
+static K_MUTEX_DEFINE(irk_record_lock);
 
 static int irk_psa_load(size_t len_rd, settings_read_cb read_cb, void *cb_arg)
 {
@@ -254,80 +224,32 @@ static int irk_psa_load(size_t len_rd, settings_read_cb read_cb, void *cb_arg)
 		return -EINVAL;
 	}
 
-	for (size_t i = 0; i < ARRAY_SIZE(rec.ids); i++) {
-		const psa_key_id_t key_id = irk_psa_load_one(i, rec.ids[i]);
-
-		if (key_id != rec.ids[i]) {
-			/* The ID of a destroyed key can be allocated again */
-			atomic_set_bit(bt_dev.flags, BT_DEV_STORE_ID);
-		}
-
-		irk_psa_ids[i] = key_id;
-		bt_id_irk_set(i, key_id);
+	if (bt_id_irk_record_load(rec.ids)) {
+		/* The ID of a destroyed key can be allocated again */
+		atomic_set_bit(bt_dev.flags, BT_DEV_STORE_ID);
 	}
 
 	return 0;
 }
 
-/* Stage the IRK of the identity `id` in PSA storage and set its key ID in `new_id`.
- *
- * A volatile IRK is copied to a new persistent PSA key. `new_id` is left as the null ID for an
- * unset IRK.
- */
-static int irk_psa_stage(size_t id, psa_key_id_t *new_id)
-{
-	const psa_key_id_t irk = bt_dev.irk[id];
-
-	if (irk == PSA_KEY_ID_NULL) {
-		return 0;
-	}
-
-	if (bt_keys_psa_is_persistent(irk)) {
-		*new_id = irk;
-		return 0;
-	}
-
-	return bt_keys_psa_persist(irk, new_id);
-}
-
-/* Destroy the PSA key of the identity `id` that is no longer needed and keep the other one.
- *
- * If the record was `committed`, the replaced key is obsolete, otherwise `new_id` is.
- */
-static void irk_psa_finalize(size_t id, psa_key_id_t new_id, bool committed)
-{
-	const psa_key_id_t obsolete = committed ? irk_psa_ids[id] : new_id;
-	const psa_key_id_t kept = committed ? new_id : irk_psa_ids[id];
-
-	if (obsolete != kept) {
-		bt_keys_psa_del(obsolete);
-	}
-
-	irk_psa_ids[id] = kept;
-}
-
-/* Store the IRKs of the identities in new PSA keys if they are volatile. The replaced PSA keys are
- * only destroyed after the record is written, so a failure leaves the previous record usable.
+/* The replaced PSA keys are only destroyed after the record is written, so a failure leaves the
+ * previous record usable.
  */
 static int irk_psa_store(void)
 {
-	struct irk_psa_record rec = { 0 };
-	int err = 0;
+	struct irk_psa_record rec;
+	int err;
 
-	for (size_t i = 0; i < bt_dev.id_count; i++) {
-		err = irk_psa_stage(i, &rec.ids[i]);
-		if (err != 0) {
-			break;
-		}
-	}
+	k_mutex_lock(&irk_record_lock, K_FOREVER);
 
+	err = bt_id_irk_record_prepare(rec.ids);
 	if (err == 0) {
 		err = bt_settings_store("irk", 0, NULL, &rec, sizeof(rec));
 	}
 
-	for (size_t i = 0; i < ARRAY_SIZE(rec.ids); i++) {
-		irk_psa_finalize(i, rec.ids[i], err == 0);
-	}
+	bt_id_irk_record_done(err);
+
+	k_mutex_unlock(&irk_record_lock);
 
 	return err;
 }
@@ -697,57 +619,27 @@ int bt_settings_store_irk(void)
 	return 0;
 }
 
-#if defined(CONFIG_BT_PRIVACY)
-/* Move the IRK of the identity `id` from the persistent PSA key of the record to a volatile one */
-static int irk_psa_detach(size_t id)
-{
-	uint8_t irk[BT_KEYS_PSA_KEY_SIZE];
-	psa_key_id_t key;
-	int err;
-
-	if ((irk_psa_ids[id] == PSA_KEY_ID_NULL) || (bt_dev.irk[id] != irk_psa_ids[id])) {
-		return 0;
-	}
-
-	err = bt_keys_psa_get(irk_psa_ids[id], irk);
-	if (err == 0) {
-		err = bt_keys_psa_put(irk, BT_KEYS_PSA_IRK, false, &key);
-	}
-
-	(void)memset(irk, 0, sizeof(irk));
-
-	if (err == 0) {
-		bt_dev.irk[id] = key;
-	}
-
-	return err;
-}
-#endif /* CONFIG_BT_PRIVACY */
-
 int bt_settings_delete_irk(void)
 {
 #if defined(CONFIG_BT_PRIVACY)
-	for (size_t i = 0; i < ARRAY_SIZE(irk_psa_ids); i++) {
-		int err = irk_psa_detach(i);
+	int err;
 
-		if (err != 0) {
-			return err;
-		}
-	}
-#endif
+	/* The IRKs in use are kept in volatile PSA keys */
+	k_mutex_lock(&irk_record_lock, K_FOREVER);
 
-	int err = bt_settings_delete("irk", 0, NULL);
-
-#if defined(CONFIG_BT_PRIVACY)
+	err = bt_id_irk_record_detach();
 	if (err == 0) {
-		for (size_t i = 0; i < ARRAY_SIZE(irk_psa_ids); i++) {
-			bt_keys_psa_del(irk_psa_ids[i]);
-			irk_psa_ids[i] = PSA_KEY_ID_NULL;
-		}
+		err = bt_settings_delete("irk", 0, NULL);
 	}
-#endif
+
+	bt_id_irk_record_done(err);
+
+	k_mutex_unlock(&irk_record_lock);
 
 	return err;
+#else
+	return bt_settings_delete("irk", 0, NULL);
+#endif /* CONFIG_BT_PRIVACY */
 }
 
 void bt_settings_flush(void)

@@ -646,7 +646,32 @@ static psa_key_id_t missing_key_id(void)
 	return id;
 }
 
-/* The local IRK is in a volatile PSA key, which is copied to a persistent one when stored. */
+/* A volatile PSA key of an IRK of known value */
+static psa_key_id_t volatile_irk(uint8_t fill)
+{
+	uint8_t irk[BT_IRK_SIZE];
+	psa_key_id_t id;
+
+	(void)memset(irk, fill, sizeof(irk));
+	zassert_ok(bt_keys_psa_put(irk, BT_KEYS_PSA_IRK, false, &id));
+
+	return id;
+}
+
+/* Store the local IRK `fill` and return the ID of its PSA key in the record */
+static psa_key_id_t stored_local_irk(uint8_t fill)
+{
+	struct stored_irk_record rec;
+
+	store_local_irk(fill);
+	read_irk_record(&rec);
+	zassert_true(bt_keys_psa_is_persistent(rec.ids[BT_ID_DEFAULT]));
+	zassert_equal(bt_dev.irk[BT_ID_DEFAULT], rec.ids[BT_ID_DEFAULT]);
+
+	return rec.ids[BT_ID_DEFAULT];
+}
+
+/* The local IRK is in a volatile PSA key, which is replaced with a persistent one when stored. */
 ZTEST(bt_keys_psa, test_local_irk_round_trip)
 {
 	struct stored_irk_record rec;
@@ -659,19 +684,21 @@ ZTEST(bt_keys_psa, test_local_irk_round_trip)
 	zassert_true(err == 0 || err == -EALREADY, "bt_enable failed (%d)", err);
 	zassert_ok(settings_load(), "settings_load() failed");
 
-	store_local_irk(IRK_FILL);
-	live_id = bt_dev.irk[BT_ID_DEFAULT];
+	live_id = volatile_irk(IRK_FILL);
+	bt_id_irk_set(BT_ID_DEFAULT, live_id);
+	zassert_ok(bt_settings_store_irk());
+	bt_settings_flush();
 	read_irk_record(&rec);
 	old_id = rec.ids[0];
 
-	zassert_volatile_key(live_id, IRK_FILL);
 	zassert_true(bt_keys_psa_is_persistent(old_id), "The stored IRK is not persistent");
 	zassert_key_value(old_id, IRK_FILL);
+	zassert_equal(bt_dev.irk[BT_ID_DEFAULT], old_id, "The stored PSA key is not used");
+	zassert_volatile_key_missing(live_id);
 
 	/* The loaded IRK is the persistent PSA key, which is kept by the next store */
 	zassert_ok(settings_load_subtree("bt/irk"));
 	zassert_equal(bt_dev.irk[BT_ID_DEFAULT], old_id, "The stored PSA key is not used");
-	zassert_volatile_key_missing(live_id);
 	zassert_local_irk(IRK_FILL);
 
 	zassert_ok(bt_settings_store_irk());
@@ -746,6 +773,125 @@ ZTEST(bt_keys_psa, test_foreign_local_irk_is_not_destroyed)
 	psa_reset_key_attributes(&attr);
 
 	zassert_equal(psa_destroy_key(foreign), PSA_SUCCESS);
+
+	/* Leave a valid record behind */
+	store_local_irk(IRK_FILL);
+}
+
+/* The PSA key of the record is kept when the IRK is replaced while the record is written. */
+ZTEST(bt_keys_psa, test_stored_irk_kept_when_replaced_during_store)
+{
+	psa_key_id_t ids[CONFIG_BT_ID_MAX];
+	struct stored_irk_record rec;
+	psa_key_id_t stored_id;
+	psa_key_id_t new_id;
+
+	enable_bt();
+	stored_id = stored_local_irk(IRK_FILL);
+
+	zassert_ok(bt_id_irk_record_prepare(ids));
+	zassert_equal(ids[BT_ID_DEFAULT], stored_id, "The unchanged IRK got a new PSA key");
+
+	new_id = volatile_irk(IRK_FILL + 1);
+	bt_id_irk_set(BT_ID_DEFAULT, new_id);
+	zassert_key_value(stored_id, IRK_FILL);
+
+	bt_id_irk_record_done(0);
+	zassert_key_value(stored_id, IRK_FILL);
+	zassert_volatile_key(new_id, IRK_FILL + 1);
+
+	/* The next store replaces the record and destroys both previous PSA keys */
+	zassert_ok(bt_settings_store_irk());
+	bt_settings_flush();
+	read_irk_record(&rec);
+
+	zassert_not_equal(rec.ids[BT_ID_DEFAULT], stored_id);
+	zassert_key_value(rec.ids[BT_ID_DEFAULT], IRK_FILL + 1);
+	zassert_key_missing(stored_id);
+	zassert_volatile_key_missing(new_id);
+	zassert_local_irk(IRK_FILL + 1);
+}
+
+/* The PSA key of a record being written is kept until the write ends, even if it is replaced. */
+ZTEST(bt_keys_psa, test_pending_irk_kept_until_store_ends)
+{
+	psa_key_id_t ids[CONFIG_BT_ID_MAX];
+	struct stored_irk_record rec;
+	psa_key_id_t pending_id;
+	psa_key_id_t stored_id;
+
+	enable_bt();
+	stored_id = stored_local_irk(IRK_FILL);
+
+	bt_id_irk_set(BT_ID_DEFAULT, volatile_irk(IRK_FILL + 1));
+	zassert_ok(bt_id_irk_record_prepare(ids));
+	pending_id = ids[BT_ID_DEFAULT];
+
+	zassert_true(bt_keys_psa_is_persistent(pending_id), "The prepared IRK is not persistent");
+	zassert_not_equal(pending_id, stored_id);
+	zassert_equal(bt_dev.irk[BT_ID_DEFAULT], pending_id, "The persistent copy is not used");
+
+	bt_id_irk_set(BT_ID_DEFAULT, volatile_irk(IRK_FILL + 2));
+	zassert_key_value(pending_id, IRK_FILL + 1);
+	zassert_key_value(stored_id, IRK_FILL);
+
+	/* The failed write leaves the previous record usable */
+	bt_id_irk_record_done(-EIO);
+	zassert_key_missing(pending_id);
+	zassert_key_value(stored_id, IRK_FILL);
+	zassert_local_irk(IRK_FILL + 2);
+
+	zassert_ok(bt_settings_store_irk());
+	bt_settings_flush();
+	read_irk_record(&rec);
+
+	zassert_key_value(rec.ids[BT_ID_DEFAULT], IRK_FILL + 2);
+	zassert_key_missing(stored_id);
+}
+
+/* A failed write keeps the previous record and the persistent copy in use, reused by the next. */
+ZTEST(bt_keys_psa, test_failed_irk_store_keeps_keys)
+{
+	psa_key_id_t ids[CONFIG_BT_ID_MAX];
+	struct stored_irk_record rec;
+	psa_key_id_t pending_id;
+	psa_key_id_t stored_id;
+
+	enable_bt();
+	stored_id = stored_local_irk(IRK_FILL);
+
+	bt_id_irk_set(BT_ID_DEFAULT, volatile_irk(IRK_FILL + 1));
+	zassert_ok(bt_id_irk_record_prepare(ids));
+	pending_id = ids[BT_ID_DEFAULT];
+	bt_id_irk_record_done(-EIO);
+
+	zassert_key_value(stored_id, IRK_FILL);
+	zassert_equal(bt_dev.irk[BT_ID_DEFAULT], pending_id, "The persistent copy is not used");
+	zassert_key_value(pending_id, IRK_FILL + 1);
+
+	zassert_ok(bt_settings_store_irk());
+	bt_settings_flush();
+	read_irk_record(&rec);
+
+	zassert_equal(rec.ids[BT_ID_DEFAULT], pending_id, "The persistent copy is not reused");
+	zassert_key_missing(stored_id);
+}
+
+/* The IRK in use is kept in a volatile PSA key when the record is deleted. */
+ZTEST(bt_keys_psa, test_irk_record_delete)
+{
+	struct stored_irk_record rec;
+	psa_key_id_t stored_id;
+
+	enable_bt();
+	stored_id = stored_local_irk(IRK_FILL);
+
+	zassert_ok(bt_settings_delete_irk());
+
+	zassert_volatile_key(bt_dev.irk[BT_ID_DEFAULT], IRK_FILL);
+	zassert_key_missing(stored_id);
+	read_irk_record(&rec);
+	zassert_equal(rec.ids[BT_ID_DEFAULT], PSA_KEY_ID_NULL, "The record is not deleted");
 
 	/* Leave a valid record behind */
 	store_local_irk(IRK_FILL);

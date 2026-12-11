@@ -310,13 +310,208 @@ static void le_rpa_invalidate(void)
 
 #if defined(CONFIG_BT_PRIVACY)
 
-void bt_id_irk_set(uint8_t id, psa_key_id_t irk)
+/* Guards the PSA keys of the local IRKs: `bt_dev.irk`, `irk_stored` and `irk_pending`.
+ *
+ * It must not be held across settings I/O, which would block pairing in the RX thread.
+ */
+static K_MUTEX_DEFINE(irk_lock);
+
+/* The PSA keys of the IRK record in the settings, and of the record being written or deleted */
+static psa_key_id_t irk_stored[CONFIG_BT_ID_MAX];
+static psa_key_id_t irk_pending[CONFIG_BT_ID_MAX];
+
+static bool irk_referenced(psa_key_id_t key)
 {
-	if (!bt_keys_psa_is_persistent(bt_dev.irk[id])) {
-		bt_keys_psa_del(bt_dev.irk[id]);
+	for (size_t i = 0; i < CONFIG_BT_ID_MAX; i++) {
+		if ((key == bt_dev.irk[i]) || (key == irk_stored[i]) || (key == irk_pending[i])) {
+			return true;
+		}
 	}
 
+	return false;
+}
+
+/* Destroy the PSA keys of `keys` that are no longer referenced, each once, as a destroyed ID can
+ * be allocated again. Must be called with `irk_lock` held.
+ */
+static void irk_release(const psa_key_id_t *keys, size_t count)
+{
+	for (size_t i = 0; i < count; i++) {
+		bool seen = (keys[i] == PSA_KEY_ID_NULL);
+
+		for (size_t j = 0; (j < i) && !seen; j++) {
+			seen = (keys[j] == keys[i]);
+		}
+
+		if (!seen && !irk_referenced(keys[i])) {
+			bt_keys_psa_del(keys[i]);
+		}
+	}
+}
+
+void bt_id_irk_set(uint8_t id, psa_key_id_t irk)
+{
+	psa_key_id_t old;
+
+	k_mutex_lock(&irk_lock, K_FOREVER);
+	old = bt_dev.irk[id];
 	bt_dev.irk[id] = irk;
+	irk_release(&old, 1);
+	k_mutex_unlock(&irk_lock);
+}
+
+/* Replace the volatile PSA key of the IRK of the identity `id` with a persistent copy */
+static int irk_persist(size_t id)
+{
+	psa_key_id_t old = bt_dev.irk[id];
+	int err;
+
+	if ((old == PSA_KEY_ID_NULL) || bt_keys_psa_is_persistent(old)) {
+		return 0;
+	}
+
+	err = bt_keys_psa_persist(old, &bt_dev.irk[id]);
+	if (err == 0) {
+		irk_release(&old, 1);
+	}
+
+	return err;
+}
+
+/* Replace the persistent PSA key of the IRK of the identity `id` with a volatile copy */
+static int irk_detach(size_t id)
+{
+	uint8_t irk[BT_KEYS_PSA_KEY_SIZE];
+	psa_key_id_t old = bt_dev.irk[id];
+	psa_key_id_t key;
+	int err;
+
+	if (!bt_keys_psa_is_persistent(old)) {
+		return 0;
+	}
+
+	err = bt_keys_psa_get(old, irk);
+	if (err == 0) {
+		err = bt_keys_psa_put(irk, BT_KEYS_PSA_IRK, false, &key);
+	}
+
+	(void)memset(irk, 0, sizeof(irk));
+
+	if (err == 0) {
+		bt_dev.irk[id] = key;
+		irk_release(&old, 1);
+	}
+
+	return err;
+}
+
+/* Check that the PSA key `key` of the IRK of the identity `id` of a loaded record is usable */
+static bool irk_usable(size_t id, psa_key_id_t key)
+{
+	int err;
+
+	if (key == PSA_KEY_ID_NULL) {
+		return true;
+	}
+
+	err = bt_keys_psa_load(key);
+	if (err != 0) {
+		LOG_ERR("Dropping IRK[%zu] of PSA key 0x%08x (err %d)", id, (uint32_t)key, err);
+		return false;
+	}
+
+	return true;
+}
+
+bool bt_id_irk_record_load(const psa_key_id_t ids[CONFIG_BT_ID_MAX])
+{
+	psa_key_id_t released[3 * CONFIG_BT_ID_MAX];
+	size_t count = 0;
+	bool dropped = false;
+
+	k_mutex_lock(&irk_lock, K_FOREVER);
+
+	for (size_t i = 0; i < CONFIG_BT_ID_MAX; i++) {
+		psa_key_id_t key = ids[i];
+
+		if (!irk_usable(i, key)) {
+			/* Other IDs may be keys of other PSA users, which must not be destroyed */
+			if (bt_keys_psa_is_persistent(key)) {
+				released[count++] = key;
+			}
+
+			key = PSA_KEY_ID_NULL;
+			dropped = true;
+		}
+
+		released[count++] = bt_dev.irk[i];
+		released[count++] = irk_stored[i];
+		bt_dev.irk[i] = key;
+		irk_stored[i] = key;
+	}
+
+	irk_release(released, count);
+
+	k_mutex_unlock(&irk_lock);
+
+	return dropped;
+}
+
+int bt_id_irk_record_prepare(psa_key_id_t ids[CONFIG_BT_ID_MAX])
+{
+	int err = 0;
+
+	k_mutex_lock(&irk_lock, K_FOREVER);
+
+	for (size_t i = 0; i < CONFIG_BT_ID_MAX; i++) {
+		if ((err == 0) && (i < bt_dev.id_count)) {
+			err = irk_persist(i);
+		}
+
+		irk_pending[i] = (i < bt_dev.id_count) ? bt_dev.irk[i] : PSA_KEY_ID_NULL;
+	}
+
+	(void)memcpy(ids, irk_pending, sizeof(irk_pending));
+
+	k_mutex_unlock(&irk_lock);
+
+	return err;
+}
+
+int bt_id_irk_record_detach(void)
+{
+	int err = 0;
+
+	k_mutex_lock(&irk_lock, K_FOREVER);
+
+	for (size_t i = 0; (i < CONFIG_BT_ID_MAX) && (err == 0); i++) {
+		err = irk_detach(i);
+	}
+
+	(void)memset(irk_pending, 0, sizeof(irk_pending));
+
+	k_mutex_unlock(&irk_lock);
+
+	return err;
+}
+
+void bt_id_irk_record_done(int err)
+{
+	psa_key_id_t released[CONFIG_BT_ID_MAX];
+
+	k_mutex_lock(&irk_lock, K_FOREVER);
+
+	if (err == 0) {
+		(void)memcpy(released, irk_stored, sizeof(released));
+		(void)memcpy(irk_stored, irk_pending, sizeof(irk_stored));
+	} else {
+		(void)memcpy(released, irk_pending, sizeof(released));
+	}
+
+	(void)memset(irk_pending, 0, sizeof(irk_pending));
+	irk_release(released, ARRAY_SIZE(released));
+
+	k_mutex_unlock(&irk_lock);
 }
 
 static int irk_import(uint8_t id, const uint8_t irk[16])
@@ -361,7 +556,9 @@ static int rpa_create(uint8_t id, bt_addr_t *rpa)
 
 	BT_ADDR_SET_RPA(rpa);
 
+	k_mutex_lock(&irk_lock, K_FOREVER);
 	err = bt_keys_psa_ah(bt_dev.irk[id], &rpa->val[3], rpa->val);
+	k_mutex_unlock(&irk_lock);
 	if (err) {
 		return err;
 	}
@@ -2640,8 +2837,16 @@ int bt_id_irk_export(uint8_t id, uint8_t irk[16])
 	}
 
 #if defined(CONFIG_BT_PRIVACY)
+	int err = -ENOENT;
+
+	k_mutex_lock(&irk_lock, K_FOREVER);
 	if (bt_dev.irk[id] != PSA_KEY_ID_NULL) {
-		return bt_keys_psa_get(bt_dev.irk[id], irk);
+		err = bt_keys_psa_get(bt_dev.irk[id], irk);
+	}
+	k_mutex_unlock(&irk_lock);
+
+	if (err != -ENOENT) {
+		return err;
 	}
 #endif /* defined(CONFIG_BT_PRIVACY) */
 
