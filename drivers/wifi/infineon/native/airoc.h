@@ -350,6 +350,7 @@ struct airoc_tx {
 	k_timepoint_t poke_at; /* next credit poke while blocked */
 	k_timepoint_t pace_end; /* data frames are spaced until then */
 	k_timepoint_t pace_at;  /* earliest time of the next spaced data frame */
+	k_timepoint_t stall_at; /* when the blocked pkt marks a stall */
 };
 
 /* Control path state: one request in flight at a time */
@@ -373,6 +374,7 @@ struct airoc_data {
 	/* Inputs of the driver thread */
 	struct k_event events;
 	struct k_fifo txq;
+	atomic_t txq_stalled; /* the firmware takes no frames; txq drops packets */
 	struct k_fifo reqq;
 
 	/* Everything below belongs to the driver thread. */
