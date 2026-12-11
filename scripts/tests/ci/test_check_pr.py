@@ -19,7 +19,7 @@ from pr_checks.title import Title  # noqa: E402
 
 
 def pull_request(title, branch, body="Describes the change."):
-    return {"title": title, "body": body, "head": {"ref": branch}}
+    return {"title": title, "body": body, "head": {"ref": branch}, "labels": []}
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def run(monkeypatch, tmp_path, capsys):
 )
 def test_title(title, branch, rejected):
     check = Title()
-    check.run(PullRequest(pull_request(title, branch)))
+    check.run(PullRequest.from_json(pull_request(title, branch)))
 
     assert bool(check.failures) == rejected
 
@@ -65,9 +65,23 @@ def test_title(title, branch, rejected):
 )
 def test_description(body, rejected):
     check = Description()
-    check.run(PullRequest(pull_request("doc: fix typo", "fix_typo", body)))
+    check.run(PullRequest.from_json(pull_request("doc: fix typo", "fix_typo", body)))
 
     assert bool(check.failures) == rejected
+
+
+def test_pull_request_from_json():
+    data = pull_request("doc: fix typo", "fix_typo", body=None)
+    data["labels"] = [{"name": "area: Documentation"}]
+
+    assert PullRequest.from_json(data) == PullRequest(
+        title="doc: fix typo", body="", head_ref="fix_typo", labels=("area: Documentation",)
+    )
+
+
+def test_not_a_pull_request(run):
+    with pytest.raises(SystemExit, match="does not describe a pull request"):
+        run({"action": "opened", "issue": {"title": "Fix typo"}})
 
 
 def test_event_payload(run):
@@ -97,7 +111,8 @@ def test_broken_check_fails():
         def run(self, pr):
             raise RuntimeError("broken check")
 
-    failures = check_pr.run_check(Broken, PullRequest(pull_request("doc: fix typo", "fix_typo")))
+    pr = PullRequest.from_json(pull_request("doc: fix typo", "fix_typo"))
+    failures = check_pr.run_check(Broken, pr)
 
     assert len(failures) == 1
     assert "RuntimeError: broken check" in failures[0]
