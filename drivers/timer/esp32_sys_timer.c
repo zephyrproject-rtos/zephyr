@@ -37,14 +37,17 @@ static systimer_hal_context_t systimer_hal;
 
 static uint64_t alarm_target;
 
-/* The alarm stays enabled from init on: loading a new target replaces the
- * armed one.
+/* The alarm is disabled while a new target is loaded, as in
+ * systimer_hal_set_alarm_target(): loading it into an enabled alarm can raise
+ * the alarm interrupt at once, long before the target.
  */
 static ALWAYS_INLINE void set_systimer_alarm(uint64_t time)
 {
 	alarm_target = time;
+	systimer_ll_enable_alarm(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, false);
 	systimer_ll_set_alarm_target(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, time);
 	systimer_ll_apply_alarm_value(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0);
+	systimer_ll_enable_alarm(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, true);
 }
 
 static ALWAYS_INLINE void systimer_snapshot(void)
@@ -134,10 +137,12 @@ uint32_t sys_clock_cycle_get_32(void)
 static void IRAM_ATTR sys_timer_isr(void *arg)
 {
 	ARG_UNUSED(arg);
-	systimer_ll_clear_alarm_int(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0);
+	systimer_ll_enable_alarm(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, false);
 	systimer_ll_set_alarm_target(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0,
 				     TIMER_CORE_COUNTER_MASK);
 	systimer_ll_apply_alarm_value(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0);
+	systimer_ll_enable_alarm(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, true);
+	systimer_ll_clear_alarm_int(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0);
 
 	timer_core_announce();
 }
