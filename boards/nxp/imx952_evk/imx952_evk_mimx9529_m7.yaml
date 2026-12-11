@@ -19,6 +19,7 @@ supported:
   - gpio
   - i2s
   - pwm
+  - spi
   - uart
   - watchdog
 testing:
