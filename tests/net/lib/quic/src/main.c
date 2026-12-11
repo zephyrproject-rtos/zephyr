@@ -1283,6 +1283,129 @@ ZTEST(net_socket_quic, test_083_client_early_data_decision_tracks_encrypted_exte
 		     "Rejected 0-RTT must be recorded for replay fallback");
 }
 
+/* The client checks the protocol the server chose. One it offered becomes
+ * the negotiated protocol. Any other choice, or no choice at all, fails
+ * the handshake with no_application_protocol (RFC 9001 ch. 8.1). The
+ * reply must name exactly one protocol (RFC 7301 ch. 3.1) in one ALPN
+ * extension, and a reply to a client that offered none is an unsolicited
+ * extension (RFC 8446 ch. 4.2).
+ */
+ZTEST(net_socket_quic, test_596_client_checks_the_protocol_the_server_chose)
+{
+	static const uint8_t selected_h3[] = {
+		0x00, 0x09,
+		0x00, TLS_EXT_ALPN, 0x00, 0x05,
+		0x00, 0x03, 0x02, 'h', '3',
+	};
+	static const uint8_t selected_not_offered[] = {
+		0x00, 0x09,
+		0x00, TLS_EXT_ALPN, 0x00, 0x05,
+		0x00, 0x03, 0x02, 'h', '2',
+	};
+	static const uint8_t selected_prefix[] = {
+		0x00, 0x08,
+		0x00, TLS_EXT_ALPN, 0x00, 0x04,
+		0x00, 0x02, 0x01, 'h',
+	};
+	static const uint8_t no_alpn[] = { 0x00, 0x00 };
+	static const uint8_t two_protocols[] = {
+		0x00, 0x0c,
+		0x00, TLS_EXT_ALPN, 0x00, 0x08,
+		0x00, 0x06, 0x02, 'h', '3', 0x02, 'h', '3',
+	};
+	static const uint8_t empty_name[] = {
+		0x00, 0x07,
+		0x00, TLS_EXT_ALPN, 0x00, 0x03,
+		0x00, 0x01, 0x00,
+	};
+	static const uint8_t empty_list[] = {
+		0x00, 0x06,
+		0x00, TLS_EXT_ALPN, 0x00, 0x02,
+		0x00, 0x00,
+	};
+	static const uint8_t trailing_byte[] = {
+		0x00, 0x0a,
+		0x00, TLS_EXT_ALPN, 0x00, 0x06,
+		0x00, 0x03, 0x02, 'h', '3', 0x00,
+	};
+	static const uint8_t name_past_list[] = {
+		0x00, 0x09,
+		0x00, TLS_EXT_ALPN, 0x00, 0x05,
+		0x00, 0x03, 0x03, 'h', '3',
+	};
+	static const uint8_t two_alpn_extensions[] = {
+		0x00, 0x14,
+		0x00, TLS_EXT_ALPN, 0x00, 0x05,
+		0x00, 0x03, 0x02, 'h', '3',
+		0x00, TLS_EXT_ALPN, 0x00, 0x07,
+		0x00, 0x05, 0x04, 'e', 'c', 'h', 'o',
+	};
+	static const struct {
+		const uint8_t *msg;
+		size_t len;
+		int expected;
+		const char *what;
+	} cases[] = {
+		{ selected_not_offered, sizeof(selected_not_offered), -ENOPROTOOPT,
+		  "a protocol that was not offered" },
+		{ selected_prefix, sizeof(selected_prefix), -ENOPROTOOPT,
+		  "a prefix of an offered protocol" },
+		{ no_alpn, sizeof(no_alpn), -ENOPROTOOPT, "no ALPN extension" },
+		{ two_protocols, sizeof(two_protocols), -EINVAL, "two protocols" },
+		{ empty_name, sizeof(empty_name), -EINVAL, "an empty protocol name" },
+		{ empty_list, sizeof(empty_list), -EINVAL, "an empty protocol list" },
+		{ trailing_byte, sizeof(trailing_byte), -EINVAL,
+		  "a byte after the protocol list" },
+		{ name_past_list, sizeof(name_past_list), -EINVAL,
+		  "a name longer than the list" },
+	};
+	struct quic_tls_context tls = { 0 };
+	int ret;
+
+	BUILD_ASSERT(ALPN_MAX_PROTOCOLS >= 2, "The test offers two protocols");
+
+	tls.options.alpn_list[0] = "echo";
+	tls.options.alpn_list[1] = "h3";
+
+	ret = parse_encrypted_extensions(&tls, selected_h3, sizeof(selected_h3));
+	zexpect_ok(ret, "An offered protocol must be accepted (%d)", ret);
+	zexpect_equal_ptr(tls.negotiated_alpn, tls.options.alpn_list[1],
+			  "The negotiated protocol must be the offered entry");
+
+	ARRAY_FOR_EACH(cases, i) {
+		tls.negotiated_alpn = NULL;
+
+		ret = parse_encrypted_extensions(&tls, cases[i].msg, cases[i].len);
+		zexpect_equal(ret, cases[i].expected,
+			      "Server reply with %s: expected %d, got %d",
+			      cases[i].what, cases[i].expected, ret);
+		zexpect_is_null(tls.negotiated_alpn,
+				"Server reply with %s negotiated a protocol",
+				cases[i].what);
+	}
+
+	ret = parse_encrypted_extensions(&tls, two_alpn_extensions,
+					 sizeof(two_alpn_extensions));
+	zexpect_equal(ret, -EINVAL, "Two ALPN extensions: expected %d, got %d", -EINVAL, ret);
+	zexpect_equal_ptr(tls.negotiated_alpn, tls.options.alpn_list[1],
+			  "The second ALPN extension replaced the first");
+
+	/* A client that offered no protocol accepts no ALPN reply, and a
+	 * reply without one is fine.
+	 */
+	tls.options.alpn_list[0] = NULL;
+	tls.options.alpn_list[1] = NULL;
+	tls.negotiated_alpn = NULL;
+
+	ret = parse_encrypted_extensions(&tls, selected_h3, sizeof(selected_h3));
+	zexpect_equal(ret, -ENOMSG, "Unsolicited ALPN reply: expected %d, got %d",
+		      -ENOMSG, ret);
+	zexpect_is_null(tls.negotiated_alpn, "Unsolicited ALPN reply negotiated a protocol");
+
+	ret = parse_encrypted_extensions(&tls, no_alpn, sizeof(no_alpn));
+	zexpect_ok(ret, "No ALPN offered and none chosen must parse (%d)", ret);
+}
+
 /* Ticket lifetime used when seeding the server ticket cache in the unit tests
  * below (matches the production QUIC_SESSION_TICKET_LIFETIME_SEC, kept local as
  * that define is internal to quic_tls.c).
@@ -5283,7 +5406,8 @@ static void quic_server_and_client_with_server_cert(const char *server,
 						    int client_verify_mode,
 						    bool setup_client_ca,
 						    bool expect_success,
-						    const char *client_hostname)
+						    const char *client_hostname,
+						    bool server_sets_alpn)
 {
 	struct net_sockaddr_storage server_addr;
 	struct net_sockaddr_storage client_addr;
@@ -5334,7 +5458,9 @@ static void quic_server_and_client_with_server_cert(const char *server,
 			       server_sec_tags, sizeof(server_sec_tags));
 	zassert_equal(ret, 0, "Failed to set server sec tags (%d)", -errno);
 
-	setup_alpn(server_sock, alpn_list, ARRAY_SIZE(alpn_list));
+	if (server_sets_alpn) {
+		setup_alpn(server_sock, alpn_list, ARRAY_SIZE(alpn_list));
+	}
 
 	server_auth_data.sock = server_sock;
 	server_auth_data.counter = 1;
@@ -5413,6 +5539,19 @@ static void quic_server_and_client_with_server_cert(const char *server,
 	ret = zsock_recv(client_stream_sock, rx_buf, sizeof(rx_buf), 0);
 	zassert_true(ret > 0, "Failed to receive data (%d)", -errno);
 	zassert_mem_equal(tx_buf, rx_buf, sizeof(tx_buf), "Received data mismatch");
+
+	{
+		char negotiated[sizeof("test-quic-server-auth")] = { 0 };
+		net_socklen_t optlen = sizeof(negotiated);
+
+		ret = zsock_getsockopt(client_sock, ZSOCK_SOL_TLS, ZSOCK_TLS_ALPN_LIST,
+				       negotiated, &optlen);
+		zexpect_ok(ret, "Failed to read the negotiated protocol (%d)", -errno);
+		zexpect_equal(optlen, sizeof(negotiated),
+			      "Unexpected negotiated protocol length %u", optlen);
+		zexpect_str_equal(negotiated, alpn_list[0],
+				  "Client did not record the protocol the server chose");
+	}
 
 cleanup:
 	server_auth_data.test_done = true;
@@ -5874,7 +6013,7 @@ ZTEST(net_socket_quic, test_440_client_requires_server_ca_by_default)
 
 	quic_server_and_client_with_server_cert(LOCAL_ADDR_IPV4_STR3,
 						REMOTE_ADDR_IPV4_STR3,
-						-1, false, false, NULL);
+						-1, false, false, NULL, true);
 }
 
 ZTEST(net_socket_quic, test_450_client_can_disable_server_verification)
@@ -5887,7 +6026,7 @@ ZTEST(net_socket_quic, test_450_client_can_disable_server_verification)
 	quic_server_and_client_with_server_cert(LOCAL_ADDR_IPV4_STR3,
 						REMOTE_ADDR_IPV4_STR3,
 						MBEDTLS_SSL_VERIFY_NONE,
-						false, true, NULL);
+						false, true, NULL, true);
 }
 
 ZTEST(net_socket_quic, test_456_server_cert_matching_hostname_is_accepted)
@@ -5903,7 +6042,7 @@ ZTEST(net_socket_quic, test_456_server_cert_matching_hostname_is_accepted)
 	quic_server_and_client_with_server_cert(LOCAL_ADDR_IPV4_STR3,
 						REMOTE_ADDR_IPV4_STR3,
 						MBEDTLS_SSL_VERIFY_REQUIRED,
-						true, true, "localhost");
+						true, true, "localhost", true);
 }
 
 ZTEST(net_socket_quic, test_457_server_cert_wrong_hostname_is_rejected)
@@ -5919,7 +6058,24 @@ ZTEST(net_socket_quic, test_457_server_cert_wrong_hostname_is_rejected)
 	quic_server_and_client_with_server_cert(LOCAL_ADDR_IPV4_STR3,
 						REMOTE_ADDR_IPV4_STR3,
 						MBEDTLS_SSL_VERIFY_REQUIRED,
-						true, false, "not-the-server.example.com");
+						true, false, "not-the-server.example.com", true);
+}
+
+ZTEST(net_socket_quic, test_597_client_rejects_a_server_without_alpn)
+{
+	int ret;
+
+	ret = loopback_set_packet_drop_ratio(0.0);
+	zassert_ok(ret, "Failed to set packet drop ratio (%d)", ret);
+
+	/* The server has no protocol list, so it picks no protocol. The
+	 * client offered one, so the handshake must fail on the client
+	 * (RFC 9001 ch. 8.1).
+	 */
+	quic_server_and_client_with_server_cert(LOCAL_ADDR_IPV4_STR3,
+						REMOTE_ADDR_IPV4_STR3,
+						MBEDTLS_SSL_VERIFY_REQUIRED,
+						true, false, "localhost", false);
 }
 
 /* A ClientHello whose fixed part is well formed. The extensions length is
