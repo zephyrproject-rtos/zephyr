@@ -1077,6 +1077,13 @@ config NET_INTERFACE_NAME_LEN
 	help
 	  Maximum length of the network interface name.
 
+config NET_HOTPLUG
+	bool "Network interface hotplug support [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	help
+	  Allow network interfaces that are created with NET_IF_HOTPLUGGABLE()
+	  to be registered at run time with net_if_register().
+
 config NET_PKT_TIMESTAMP
 	bool "Network packet timestamp support"
 	help

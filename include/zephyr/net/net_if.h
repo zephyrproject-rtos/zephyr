@@ -3638,11 +3638,43 @@ typedef void (*net_if_cb_t)(struct net_if *iface, void *user_data);
 void net_if_foreach(net_if_cb_t cb, void *user_data);
 
 /**
+ * @brief Register a hotpluggable network interface
+ *
+ * Only the driver of the interface must call this function, when its
+ * device appears. An application must not call it.
+ *
+ * Run the driver init of an interface created with NET_IF_HOTPLUGGABLE(),
+ * give it a default name and make it visible to lookups and iterators.
+ * The interface stays down, use net_if_up() to bring it up.
+ *
+ * The device must be initialized and the network stack must be running.
+ * The interface is not registered while the driver init runs, so the init
+ * must not bring the interface up. Unregistering does not reset the MTU, so
+ * a driver whose device MTU differs from the one given to
+ * NET_IF_HOTPLUGGABLE() sets it in its init.
+ *
+ * This function blocks, so do not call it from an ISR, a net_mgmt callback
+ * or the RX and TX path. Calls are serialized.
+ *
+ * @param iface Pointer to network interface
+ *
+ * @retval 0 Interface is registered
+ * @retval -ENODEV Device is not ready
+ * @retval -EALREADY Interface is already registered
+ * @retval -ENOTSUP CONFIG_NET_HOTPLUG is not enabled
+ */
+int net_if_register(struct net_if *iface);
+
+/**
  * @brief Bring interface up
  *
  * @param iface Pointer to network interface
  *
- * @return 0 on success
+ * @retval 0 Interface is up
+ * @retval -ENODEV Interface is not registered
+ * @retval -EALREADY Interface is already up
+ * @retval -ENXIO Device is not ready
+ * @retval <0 Error from the L2 enable function
  */
 int net_if_up(struct net_if *iface);
 
@@ -4247,6 +4279,24 @@ extern int net_stats_prometheus_scrape(struct prometheus_collector *collector,
  */
 #define NET_DEVICE_DT_INST_ADD_IFACE(inst, ...) \
 	NET_DEVICE_DT_ADD_IFACE(DT_DRV_INST(inst), __VA_ARGS__)
+
+/**
+ * @brief Create a network interface for a device that may be absent at boot
+ *
+ * The interface is not initialized at boot and lookups and iterators do not
+ * return it until net_if_register() registers it, which needs
+ * CONFIG_NET_HOTPLUG. It starts without carrier, so the driver calls
+ * net_if_carrier_on() when the link is up. The driver defines the device.
+ *
+ * @param dev_id Network device id.
+ * @param sfx Instance identifier.
+ * @param l2 Network L2 layer for this network interface.
+ * @param l2_ctx_type Type of L2 context data.
+ * @param mtu Maximum transfer unit in bytes for this network interface.
+ */
+#define NET_IF_HOTPLUGGABLE(dev_id, sfx, l2, l2_ctx_type, mtu)		\
+	NET_L2_DATA_INIT(dev_id, sfx, l2_ctx_type);			\
+	NET_IF_INIT(dev_id, sfx, l2, mtu, BIT(NET_IF_UNREGISTERED))
 
 /**
  * @brief Like NET_DEVICE_INIT but taking metadata from a devicetree node.

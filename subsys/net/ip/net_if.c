@@ -7379,6 +7379,11 @@ int net_if_up(struct net_if *iface)
 
 	net_if_lock(iface);
 
+	if (!net_if_is_registered(iface)) {
+		status = -ENODEV;
+		goto out;
+	}
+
 	if (net_if_flag_is_set(iface, NET_IF_UP)) {
 		status = -EALREADY;
 		goto out;
@@ -8066,6 +8071,52 @@ void net_if_users_wait(struct net_if *iface)
 	}
 }
 
+#if defined(CONFIG_NET_HOTPLUG)
+int net_if_register(struct net_if *iface)
+{
+	static K_MUTEX_DEFINE(registration_lock);
+	int ret = 0;
+
+	NET_ASSERT(iface != NULL);
+
+	k_mutex_lock(&registration_lock, K_FOREVER);
+
+	if (!device_is_ready(net_if_get_device(iface))) {
+		ret = -ENODEV;
+		goto out;
+	}
+
+	if (net_if_is_registered(iface)) {
+		ret = -EALREADY;
+		goto out;
+	}
+
+	init_iface(iface);
+
+#if defined(CONFIG_NET_INTERFACE_NAME)
+	if (net_if_get_config(iface)->name[0] == '\0') {
+		set_default_name(iface);
+	}
+#endif
+
+	net_stats_prometheus_init(iface);
+
+	net_if_flag_clear(iface, NET_IF_UNREGISTERED);
+
+out:
+	k_mutex_unlock(&registration_lock);
+
+	return ret;
+}
+#else
+int net_if_register(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_NET_HOTPLUG */
+
 void net_if_init(void)
 {
 	int if_count = 0;
@@ -8086,6 +8137,12 @@ void net_if_init(void)
 		k_mutex_init(&iface->lock);
 		k_mutex_init(&iface->tx_lock);
 		k_sem_init(&iface->users_done, 0, 1);
+
+		/* The slot is counted, the rest is done when it is registered. */
+		if (!net_if_is_registered(iface)) {
+			if_count++;
+			continue;
+		}
 
 		init_iface(iface);
 
