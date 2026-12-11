@@ -365,7 +365,20 @@ void arch_flush_fpu_ipi(unsigned int cpu)
  */
 void arch_spin_relax(void)
 {
-	atomic_t *pending = &fpu_flush_requests[_current_cpu->id].pending;
+	atomic_t *pending;
+
+	/*
+	 * A preemptible thread may migrate between the CPU id read below and
+	 * the FPU update. Such callers do not hold the FPU invariant this
+	 * helper repairs, so skip the per-CPU work instead of reading a
+	 * potentially stale _current_cpu.
+	 */
+	if (z_smp_cpu_mobile()) {
+		arch_nop();
+		return;
+	}
+
+	pending = &fpu_flush_requests[_current_cpu->id].pending;
 
 	if (atomic_get(pending) && atomic_clear(pending)) {
 		/* Consume before flushing so concurrent requests stay visible.
