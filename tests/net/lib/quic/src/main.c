@@ -10888,6 +10888,89 @@ ZTEST(net_socket_quic, test_585_client_handshake_starts_the_timeout_check)
 	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
 }
 
+/* A client handshake may take CONFIG_QUIC_CONNECT_TIMEOUT. When the value is
+ * short enough to wait for, check that a handshake with a silent peer ends
+ * after that time, both in quic_stream_open() and in the timeout check.
+ */
+ZTEST(net_socket_quic, test_598_client_handshake_timeout_is_the_configured_one)
+{
+	static K_THREAD_STACK_DEFINE(open_thread_stack, 16384);
+	static struct k_thread open_thread_data;
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(54441),
+		.sin_addr = { { { 192, 0, 2, 2 } } },
+	};
+	const bool wait_it_out = CONFIG_QUIC_CONNECT_TIMEOUT <= 5000;
+	struct quic_endpoint *ep;
+	int64_t start;
+	int64_t elapsed;
+	k_tid_t tid;
+	int sock;
+	int ret;
+
+	sock = quic_connection_open((struct net_sockaddr *)&remote,
+				    (struct net_sockaddr *)&local_addr_ipv4);
+	zassert_true(sock >= 0, "Failed to open QUIC connection (%d)", sock);
+
+	/* Hold the endpoint as the receive path would, so that it can be
+	 * looked at after the timeout drops the list reference
+	 */
+	ep = quic_test_sock_endpoint(sock);
+	atomic_inc(&ep->refcount);
+
+	/* Nothing listens at the remote address, so the peer never answers */
+	client_handshake_open_ret = 0;
+	start = k_uptime_get();
+	tid = k_thread_create(&open_thread_data, open_thread_stack,
+			      K_THREAD_STACK_SIZEOF(open_thread_stack),
+			      client_handshake_open_thread, INT_TO_POINTER(sock), NULL, NULL,
+			      K_PRIO_PREEMPT(5), 0, K_NO_WAIT);
+
+	for (int i = 0; i < 100 && !ep->handshake.started; i++) {
+		k_msleep(10);
+	}
+
+	zassert_true(ep->handshake.started, "The client handshake did not start");
+	zexpect_equal(ep->handshake.timeout_ms, CONFIG_QUIC_CONNECT_TIMEOUT,
+		      "Handshake timeout %" PRIu64 " ms, configured %d ms",
+		      (uint64_t)ep->handshake.timeout_ms, CONFIG_QUIC_CONNECT_TIMEOUT);
+
+	if (!wait_it_out) {
+		/* Fail the handshake to let the stream open return */
+		k_sem_give(&ep->handshake.sem);
+	}
+
+	ret = k_thread_join(tid, K_MSEC(CONFIG_QUIC_CONNECT_TIMEOUT + 2000));
+	zassert_ok(ret, "Stream open did not return (%d)", ret);
+	elapsed = k_uptime_get() - start;
+
+	if (wait_it_out) {
+		zexpect_true(client_handshake_open_ret == -ETIMEDOUT ||
+			     client_handshake_open_ret == -ECONNREFUSED,
+			     "Stream open returned %d", client_handshake_open_ret);
+		zexpect_true(elapsed >= CONFIG_QUIC_CONNECT_TIMEOUT &&
+			     elapsed < CONFIG_QUIC_CONNECT_TIMEOUT + 1000,
+			     "Stream open returned after %" PRId64 " ms, configured %d ms",
+			     elapsed, CONFIG_QUIC_CONNECT_TIMEOUT);
+
+		/* The timeout check closes the connection at the same time */
+		for (int i = 0; i < 100 && !ep->list_ref_dropped; i++) {
+			k_msleep(10);
+		}
+
+		zexpect_true(ep->list_ref_dropped,
+			     "Client connection still open %" PRId64 " ms into its handshake",
+			     k_uptime_get() - start);
+	}
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+
+	/* Let the receive path go */
+	quic_test_endpoint_unref(ep);
+}
+
 ZTEST(net_socket_quic, test_488_token_replay_entry_survives_the_expiry_second)
 {
 	uint8_t nonce[8] = {
@@ -12341,6 +12424,31 @@ static void reset_test_disconnect(struct reset_test_peers *peers)
 	zassert_ok(ret, "Failed to close the client connection (%d)", ret);
 	ret = quic_connection_close(peers->server_sock);
 	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
+}
+
+/* A server gives the handshake of a new connection
+ * CONFIG_QUIC_CONNECT_TIMEOUT too.
+ */
+ZTEST(net_socket_quic, test_599_server_handshake_timeout_is_the_configured_one)
+{
+	struct reset_test_peers peers;
+	struct quic_endpoint *ep;
+	int ret;
+
+	reset_test_connect(&peers, "127.0.0.1:54411", "127.0.0.1:19411");
+
+	ep = quic_test_sock_endpoint(peers.server_conn);
+	zassert_not_null(ep, "No endpoint for the server connection");
+	zexpect_equal(ep->handshake.timeout_ms, CONFIG_QUIC_CONNECT_TIMEOUT,
+		      "Handshake timeout %" PRIu64 " ms, configured %d ms",
+		      (uint64_t)ep->handshake.timeout_ms, CONFIG_QUIC_CONNECT_TIMEOUT);
+
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+	ret = zsock_close(peers.client_stream);
+	zassert_ok(ret, "Failed to close the client stream (%d)", -errno);
+
+	reset_test_disconnect(&peers);
 }
 
 ZTEST(net_socket_quic, test_555_stream_open_honours_peer_stream_limit)
