@@ -225,6 +225,7 @@ menuconfig HTTP_SERVER
 	select ZVFS
 	select ZVFS_EVENTFD
 	imply NET_IPV4_MAPPING_TO_IPV6 if NET_IPV4 && NET_IPV6
+	imply NET_CONTEXT_LINGER if NET_TCP
 	help
 	  HTTP1, HTTP2 and HTTP3 server support.
 
@@ -430,7 +431,9 @@ config HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT
 	  TLS socket, each record must go out in this time. On a TCP socket
 	  without TLS this limit needs NET_CONTEXT_SNDTIMEO, and
 	  NET_SOCKET_MAX_SEND_WAIT also limits the send. HTTP/3 streams do not
-	  use this limit.
+	  use this limit. With NET_CONTEXT_LINGER, this drop resets the TCP
+	  connection; without it, the connection stays until its queued data is
+	  sent.
 
 config HTTP_SERVER_WEBSOCKET
 	bool "Allow upgrading to Websocket connection"
