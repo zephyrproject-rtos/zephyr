@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright tinyVision.ai Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+    Synopsys DWC3 Controller in device mode
+
+compatible: "snps,dwc3"
+
+include: usb-ep.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
