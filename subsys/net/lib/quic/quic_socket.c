@@ -2888,8 +2888,7 @@ have_endpoint:
 			NET_DBG("[EP:%p/%d] Initiating client handshake on stream open",
 				ep, quic_get_by_ep(ep));
 
-			quic_endpoint_init_handshake_timeout(ep,
-							     QUIC_DEFAULT_HANDSHAKE_TIMEOUT_MS);
+			quic_endpoint_init_handshake_timeout(ep, CONFIG_QUIC_CONNECT_TIMEOUT);
 
 			/* The handshake timeout counts from here, so the
 			 * checker has to run from here on too

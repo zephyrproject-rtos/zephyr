@@ -646,10 +646,13 @@ Timeout Options
        Recommended values: 5000 ms (loopback), 10000 ms (LAN),
        30000 ms (WAN).
    * - :kconfig:option:`CONFIG_QUIC_CONNECT_TIMEOUT`
-     - 3000
-     - Milliseconds to wait for the handshake to complete before the
-       ``connect()`` call fails.  Should be at least 10x the expected
-       RTT to accommodate packet loss during the handshake.
+     - 30000
+     - Milliseconds a handshake may take.  A client's first
+       :c:func:`quic_stream_open` fails when its handshake has not
+       completed in this time, and a server closes an incoming
+       connection whose handshake has not completed.  Should be at least
+       10x the expected RTT to accommodate packet loss during the
+       handshake.
    * - :kconfig:option:`CONFIG_QUIC_MAX_PTO_TIMEOUT_MS`
      - 10000
      - Upper bound on the exponential PTO backoff in milliseconds.

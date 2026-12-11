@@ -470,12 +470,14 @@ config QUIC_SENT_PKT_HISTORY_SIZE
 	  or lossy links.
 
 config QUIC_CONNECT_TIMEOUT
-	int "Timeout value in milliseconds to CONNECT"
-	default 3000
-	range 0 60000
+	int "Handshake timeout in milliseconds"
+	default 30000
+	range 1 60000
 	help
-	  This variable specifies time in milliseconds after the connect
-	  will timeout if we have not received another packet from peer.
+	  Time in milliseconds that a QUIC handshake may take. A client
+	  waits at most this long in quic_stream_open() for its handshake
+	  to complete, and a client or server connection whose handshake
+	  has not completed in this time is closed.
 
 config QUIC_MAX_PTO_TIMEOUT_MS
 	int "Maximum QUIC PTO timeout (milliseconds)"
