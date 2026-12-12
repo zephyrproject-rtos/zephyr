@@ -11,6 +11,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/sensor.h>
+#include <zephyr/drivers/sensor/energy_meter.h>
 #include <zephyr/kernel.h>
 #include <zephyr/rtio/rtio.h>
 #include <zephyr/shell/shell.h>
@@ -129,6 +130,17 @@ static const char *const sensor_channel_name[SENSOR_CHAN_COMMON_COUNT] = {
 	[SENSOR_CHAN_GBIAS_XYZ] = "gbias_xyz",
 	[SENSOR_CHAN_ENCODER_COUNT] = "encoder_count",
 	[SENSOR_CHAN_ENCODER_REVOLUTIONS] = "encoder_revolutions",
+	[SENSOR_CHAN_VOLTAGE_LL] = "voltage_ll",
+	[SENSOR_CHAN_REACTIVE_POWER] = "reactive_power",
+	[SENSOR_CHAN_APPARENT_POWER] = "apparent_power",
+	[SENSOR_CHAN_POWER_FACTOR] = "power_factor",
+	[SENSOR_CHAN_PHASE_ANGLE] = "phase_angle",
+	[SENSOR_CHAN_VOLTAGE_ANGLE] = "voltage_angle",
+	[SENSOR_CHAN_ACTIVE_ENERGY_IMPORT] = "active_energy_import",
+	[SENSOR_CHAN_ACTIVE_ENERGY_EXPORT] = "active_energy_export",
+	[SENSOR_CHAN_REACTIVE_ENERGY_IMPORT] = "reactive_energy_import",
+	[SENSOR_CHAN_REACTIVE_ENERGY_EXPORT] = "reactive_energy_export",
+	[SENSOR_CHAN_APPARENT_ENERGY] = "apparent_energy",
 	[SENSOR_CHAN_ALL] = "all",
 };
 
@@ -152,6 +164,10 @@ static const char *const sensor_attribute_name[SENSOR_ATTR_COMMON_COUNT] = {
 	[SENSOR_ATTR_GAIN] = "gain",
 	[SENSOR_ATTR_RESOLUTION] = "resolution",
 	[SENSOR_ATTR_CHIP_ID] = "chip_id",
+	[SENSOR_ATTR_AC_TOPOLOGY] = "ac_topology",
+	[SENSOR_ATTR_AC_NOMINAL_FREQUENCY] = "ac_nominal_frequency",
+	[SENSOR_ATTR_AC_CT_RATIO] = "ac_ct_ratio",
+	[SENSOR_ATTR_AC_VT_RATIO] = "ac_vt_ratio",
 };
 
 enum sample_stats_state {
@@ -358,6 +374,25 @@ static int parse_sensor_value(const char *val_str, struct sensor_value *out)
 	return 0;
 }
 
+/**
+ * @brief Find the next index of a channel that has data, from ch->chan_idx on
+ *
+ * The indexes up to SENSOR_CHAN_IDX_TOTAL may have gaps: in some topologies, an energy meter
+ * has no value on phase B but has one on phase C and on the total.
+ */
+static bool next_chan_idx(const struct sensor_decoder_api *decoder, const uint8_t *buf,
+			  struct sensor_chan_spec *ch, uint16_t *frame_count)
+{
+	while (decoder->get_frame_count(buf, *ch, frame_count) != 0) {
+		if (ch->chan_idx >= SENSOR_CHAN_IDX_TOTAL) {
+			return false;
+		}
+		ch->chan_idx++;
+	}
+
+	return true;
+}
+
 void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len,
 				      void *userdata)
 {
@@ -369,6 +404,7 @@ void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len
 		int count;
 		uint64_t timestamp_delta;
 		int64_t values[3];
+		uint64_t counter;
 		int8_t shift;
 	} accumulator_buffer;
 	int rc;
@@ -428,7 +464,7 @@ void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len
 			continue;
 		}
 
-		while (decoder->get_frame_count(buf, ch, &frame_count) == 0) {
+		while (next_chan_idx(decoder, buf, &ch, &frame_count)) {
 			LOG_DBG("decoding %d frames from channel %s:%d",
 				frame_count, sensor_channel_name[ch.chan_type], ch.chan_idx);
 			fit = 0;
@@ -470,6 +506,21 @@ void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len
 					break;
 				}
 				default: {
+					if (SENSOR_CHANNEL_IS_ENERGY(ch.chan_type)) {
+						struct sensor_uint64_data *data =
+							(struct sensor_uint64_data *)decoded_buffer;
+
+						/* Keep the last reading of a counter */
+						accumulator_buffer.count++;
+						accumulator_buffer.base_timestamp_ns =
+							data->header.base_timestamp_ns;
+						accumulator_buffer.timestamp_delta =
+							data->readings[0].timestamp_delta;
+						accumulator_buffer.counter =
+							data->readings[0].value;
+						break;
+					}
+
 					struct sensor_q31_data *data =
 						(struct sensor_q31_data *)decoded_buffer;
 
@@ -544,6 +595,26 @@ void sensor_shell_processing_callback(int result, uint8_t *buf, uint32_t buf_len
 				break;
 			}
 			default: {
+				if (SENSOR_CHANNEL_IS_ENERGY(ch.chan_type)) {
+					struct sensor_uint64_data *data =
+						(struct sensor_uint64_data *)decoded_buffer;
+
+					data->header.base_timestamp_ns =
+						accumulator_buffer.base_timestamp_ns;
+					data->header.reading_count = 1;
+					data->readings[0].timestamp_delta =
+						(uint32_t)accumulator_buffer.timestamp_delta;
+					data->readings[0].value = accumulator_buffer.counter;
+
+					shell_print(ctx->sh,
+						    "channel type=%d(%s) index=%d num_samples=%d "
+						    "value=%" PRIsensor_uint64_data,
+						    ch.chan_type, sensor_channel_name[ch.chan_type],
+						    ch.chan_idx, accumulator_buffer.count,
+						    PRIsensor_uint64_data_arg(*data, 0));
+					break;
+				}
+
 				struct sensor_q31_data *data =
 					(struct sensor_q31_data *)decoded_buffer;
 

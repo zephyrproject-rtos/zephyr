@@ -370,6 +370,14 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* Sensors
+
+  * Energy meters: standard channels for AC power metering, such as line-to-line voltage,
+    reactive and apparent power, power factor, angles and energy, with energy decoded as
+    :c:struct:`sensor_uint64_data` counters in mWh. The channel index selects the phase, the
+    neutral or the total, and attributes describe the installation, such as its topology
+    (:c:enumerator:`SENSOR_ATTR_AC_TOPOLOGY`). See :ref:`sensor-energy-meters`.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
