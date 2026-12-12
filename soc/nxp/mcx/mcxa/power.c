@@ -22,8 +22,8 @@
 #endif
 
 #define MCXA_WAKEUP_DELAY	DT_PROP_OR(DT_INST(0, nxp_spc), wakeup_delay, 0)
-#define MCXA_CMC_ADDR		(CMC_Type *)DT_REG_ADDR(DT_INST(0, nxp_cmc))
-#define MCXA_SPC_ADDR		(SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc))
+#define MCXA_CMC_ADDR		((CMC_Type *)DT_REG_ADDR(DT_INST(0, nxp_cmc)))
+#define MCXA_SPC_ADDR		((SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc)))
 
 static void pm_enter_hook(void)
 {
@@ -100,7 +100,7 @@ static int mcxa_s2ram_retain_sram(void)
  * alive through the VBAT backup SRAM regulator instead, so the retained working
  * set must fit in the VBAT-retained RAMA region.
  */
-#define MCXA_VBAT_ADDR	(VBAT_Type *)DT_REG_ADDR(DT_INST(0, nxp_vbat))
+#define MCXA_VBAT_ADDR	((VBAT_Type *)DT_REG_ADDR(DT_INST(0, nxp_vbat)))
 #define MCXA_RAMA_ALL	(kVBAT_SramArray0 | kVBAT_SramArray1 | \
 			 kVBAT_SramArray2 | kVBAT_SramArray3)
 
