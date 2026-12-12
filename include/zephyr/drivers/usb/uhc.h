@@ -545,9 +545,12 @@ void uhc_xfer_buf_free(const struct device *dev, struct net_buf *const buf);
 int uhc_ep_enqueue(const struct device *dev, struct uhc_transfer *const xfer);
 
 /**
- * @brief Remove a USB host controller transfers from queue
+ * @brief Remove a USB host controller transfer from the queue
  *
- * Not implemented yet.
+ * Request the cancellation of a transfer. The cancellation is
+ * asynchronous: the driver returns the transfer later, through the event
+ * callback and with an error code, and the controller may still write
+ * into the transfer and its buffer until then.
  *
  * @param[in] dev    Pointer to device struct of the driver instance
  * @param[in] xfer   Pointer to UHC transfer
