@@ -35,6 +35,7 @@ static int ethernet_set_config(uint64_t mgmt_request,
 	const struct device *dev = net_if_get_device(iface);
 	const struct ethernet_driver_api *api;
 	struct ethernet_config config = { 0 };
+	struct net_linkaddr old_addr;
 	enum ethernet_config_type type;
 	int ret;
 
@@ -51,7 +52,11 @@ static int ethernet_set_config(uint64_t mgmt_request,
 	}
 
 	if (mgmt_request == NET_REQUEST_ETHERNET_SET_MAC_ADDRESS) {
-		if (net_if_is_admin_up(iface)) {
+		if (!net_eth_is_addr_valid(&params->mac_address)) {
+			return -EINVAL;
+		}
+
+		if (net_if_is_up(iface)) {
 			return -EACCES;
 		}
 
@@ -76,13 +81,25 @@ static int ethernet_set_config(uint64_t mgmt_request,
 		       sizeof(struct net_eth_addr));
 		type = ETHERNET_CONFIG_TYPE_MAC_ADDRESS;
 
-		ret = api->set_config(dev, iface, type, &config);
+		old_addr = *net_if_get_link_addr(iface);
+
+		/* Set the link address first, so it is already up to date
+		 * when the driver notifies others about the change.
+		 */
+		ret = net_if_set_link_addr(iface, params->mac_address.addr,
+					   sizeof(struct net_eth_addr), NET_LINK_ETHERNET);
 		if (ret < 0) {
 			return ret;
 		}
 
-		return net_if_set_link_addr(iface, params->mac_address.addr,
-					    sizeof(struct net_eth_addr), NET_LINK_ETHERNET);
+		ret = api->set_config(dev, iface, type, &config);
+		if (ret < 0) {
+			(void)net_if_set_link_addr(iface, old_addr.addr, old_addr.len,
+						   old_addr.type);
+			return ret;
+		}
+
+		return 0;
 	}
 
 	if (mgmt_request == NET_REQUEST_ETHERNET_SET_QAV_PARAM) {

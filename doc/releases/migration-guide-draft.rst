@@ -517,6 +517,13 @@ Ethernet
   has not called :c:func:`net_pkt_set_rx_timestamping`. Out-of-tree Ethernet drivers that
   only populate ``pkt->timestamp`` must set the flag, or gPTP will not synchronize.
 
+* :c:macro:`NET_REQUEST_ETHERNET_SET_MAC_ADDRESS` is no longer rejected while the interface is
+  administratively up, only while it is running. The ``set_config()`` callback with
+  ``ETHERNET_CONFIG_TYPE_MAC_ADDRESS`` can therefore now be called while the driver is started.
+  Out-of-tree Ethernet drivers that only apply the MAC address when they are started must reject
+  the request themselves, for example with ``-EACCES`` if the interface is administratively up.
+  (:github:`128754`)
+
 Flash
 =====
 

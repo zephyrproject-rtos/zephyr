@@ -29,6 +29,7 @@ static struct net_if *default_iface;
 static const uint8_t mac_addr_init[6] = {0x00, 0x00, 0x5e, 0x00, 0x53, 0x00};
 /* 00-00-5E-00-53-xx Documentation RFC 7042 */
 static const uint8_t mac_addr_change[6] = {0x00, 0x00, 0x5e, 0x00, 0x53, 0x01};
+static const uint8_t mac_addr_change_carrier_off[6] = {0x00, 0x00, 0x5e, 0x00, 0x53, 0x02};
 
 struct eth_fake_context {
 	struct net_if *iface;
@@ -580,10 +581,37 @@ static void change_mac_when_down(void)
 	net_if_up(iface);
 }
 
+static void change_mac_when_carrier_off(void)
+{
+	struct net_if *iface = default_iface;
+	struct ethernet_req_params params;
+	int ret;
+
+	memcpy(params.mac_address.addr, mac_addr_change_carrier_off, 6);
+
+	net_if_carrier_off(iface);
+
+	zassert_true(net_if_is_admin_up(iface), "interface should be admin up");
+	zassert_false(net_if_is_up(iface), "interface should not be oper up");
+
+	ret = net_mgmt(NET_REQUEST_ETHERNET_SET_MAC_ADDRESS, iface,
+		       &params, sizeof(struct ethernet_req_params));
+
+	zassert_equal(ret, 0, "unable to change mac address");
+
+	ret = memcmp(net_if_get_link_addr(iface)->addr, mac_addr_change_carrier_off,
+		     sizeof(mac_addr_change_carrier_off));
+
+	zassert_equal(ret, 0, "invalid mac address change");
+
+	net_if_carrier_on(iface);
+}
+
 ZTEST(net_ethernet_mgmt, test_change_mac)
 {
 	change_mac_when_up();
 	change_mac_when_down();
+	change_mac_when_carrier_off();
 }
 
 ZTEST(net_ethernet_mgmt, test_change_qav_params)
