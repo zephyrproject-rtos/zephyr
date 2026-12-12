@@ -345,6 +345,67 @@
 		};
 	};
 
+	/* PWM interfaces */
+	/omit-if-no-ref/ pwm0_gpio82: periph-pwm0 {
+		pwm {
+			pinmux = <&pin_gpio82_pwm0>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm1_gpio04: periph-pwm1 {
+		pwm {
+			pinmux = <&pin_gpio04_pwm1>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm2_gpio36: periph-pwm2 {
+		pwm {
+			pinmux = <&pin_gpio36_pwm2>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm3_gpio64: periph-pwm3 {
+		pwm {
+			pinmux = <&pin_gpio64_pwm3>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm4_gpioa0: periph-pwm4 {
+		pwm {
+			pinmux = <&pin_gpioa0_pwm4>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm5_gpioa3: periph-pwm5 {
+		pwm {
+			pinmux = <&pin_gpioa3_pwm5>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm6_gpioa5: periph-pwm6 {
+		pwm {
+			pinmux = <&pin_gpioa5_pwm6>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm7_gpio00: periph-pwm7 {
+		pwm {
+			pinmux = <&pin_gpio00_pwm7>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm8_gpio02: periph-pwm8 {
+		pwm {
+			pinmux = <&pin_gpio02_pwm8>;
+		};
+	};
+
+	/omit-if-no-ref/ pwm9_gpio06: periph-pwm9 {
+		pwm {
+			pinmux = <&pin_gpio06_pwm9>;
+		};
+	};
+
 	/* SGPIO interfaces */
 	/omit-if-no-ref/ iox1_ldsh_dout_din_sclk_gpio74_75_f2_f3: periph-siox1 {
 		ldsh {
