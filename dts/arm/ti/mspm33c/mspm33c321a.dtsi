@@ -136,3 +136,17 @@
 		 <&gpio_none>,
 		 <&gpio_none>;
 };
+
+&dma0 {
+	dma-channels = <4>;
+	gather-mode;
+	ti,num-full-channels = <2>;
+	status = "okay";
+};
+
+&dma1 {
+	dma-channels = <12>;
+	gather-mode;
+	ti,num-full-channels = <6>;
+	status = "okay";
+};
