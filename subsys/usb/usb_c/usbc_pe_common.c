@@ -261,6 +261,8 @@ void pe_message_sent(const struct device *dev)
 	struct policy_engine *pe = data->pe;
 
 	atomic_set_bit(pe->flags, PE_FLAGS_TX_COMPLETE);
+	/* Run the PE at once so it sees the GoodCRC in this cycle, not CYCLE_TIME later */
+	usbc_bypass_next_sleep(dev);
 }
 
 /**
