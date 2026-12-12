@@ -39,6 +39,7 @@ config NET_DEDICATED_WORKQUEUE_STACK_SIZE
 	# first one also generates the secret key.
 	default 2560 if (NET_IPV6_PE || NET_IPV6_IID_STABLE) && 64BIT
 	default 2048 if NET_IPV6_PE || NET_IPV6_IID_STABLE
+	default 2048 if WIREGUARD && WIREGUARD_WORKQ_STACK_SIZE = 0
 	default 1536 if 64BIT
 	default 1280
 	depends on NET_DEDICATED_WORKQUEUE
