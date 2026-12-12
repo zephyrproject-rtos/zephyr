@@ -189,18 +189,32 @@ config NET_QBU
 	  the transmission of lower-priority preemptable frames, reducing
 	  latency for time-critical traffic.
 
-config NET_CHECKSUM_OFFLOAD_SUPPORTED
+config NET_RX_CHECKSUM_OFFLOAD_SUPPORTED
 	bool
 	help
-	  Has to be selected by a drivers, that support checksum
-	  offloading.
+	  Selected by drivers whose controller verifies the checksums of
+	  received packets.
 
-config NET_CHECKSUM_OFFLOAD
-	bool "Checksum offload"
-	depends on NET_CHECKSUM_OFFLOAD_SUPPORTED
+config NET_RX_CHECKSUM_OFFLOAD
+	bool "RX checksum offload"
+	depends on NET_RX_CHECKSUM_OFFLOAD_SUPPORTED
 	default y
 	help
-	  If supported by the driver checksum checking and calculation
-	  is offloaded.
+	  Skip verifying the checksums of received packets in software when
+	  the interface reports that its controller verified them.
+
+config NET_TX_CHECKSUM_OFFLOAD_SUPPORTED
+	bool
+	help
+	  Selected by drivers whose controller inserts the checksums of
+	  transmitted packets.
+
+config NET_TX_CHECKSUM_OFFLOAD
+	bool "TX checksum offload"
+	depends on NET_TX_CHECKSUM_OFFLOAD_SUPPORTED
+	default y
+	help
+	  Skip calculating the checksums of transmitted packets in software
+	  when the interface reports that its controller inserts them.
 
 endif # NET_L2_ETHERNET

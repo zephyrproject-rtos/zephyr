@@ -1268,6 +1268,21 @@ Ethernet
     ``ETHERNET_CHECKSUM_SUPPORT_UDP`` becomes :c:enumerator:`ETHERNET_CHECKSUM_SUPPORT_IPV6_TCP`
     or :c:enumerator:`ETHERNET_CHECKSUM_SUPPORT_IPV6_UDP`.
 
+* ``CONFIG_NET_CHECKSUM_OFFLOAD`` has been split into
+  :kconfig:option:`CONFIG_NET_RX_CHECKSUM_OFFLOAD` and
+  :kconfig:option:`CONFIG_NET_TX_CHECKSUM_OFFLOAD`, and ``CONFIG_NET_CHECKSUM_OFFLOAD_SUPPORTED``
+  into :kconfig:option:`CONFIG_NET_RX_CHECKSUM_OFFLOAD_SUPPORTED` and
+  :kconfig:option:`CONFIG_NET_TX_CHECKSUM_OFFLOAD_SUPPORTED`. (:github:`129013`)
+
+  * An application that set ``CONFIG_NET_CHECKSUM_OFFLOAD=n`` now sets
+    ``CONFIG_NET_RX_CHECKSUM_OFFLOAD=n`` and ``CONFIG_NET_TX_CHECKSUM_OFFLOAD=n``, or only one of
+    them to keep offloading the other direction.
+  * A driver that selected ``CONFIG_NET_CHECKSUM_OFFLOAD_SUPPORTED`` now selects the supported
+    symbol of each direction its controller offloads, and a driver option that enables the
+    hardware checksum engine depends on :kconfig:option:`CONFIG_NET_RX_CHECKSUM_OFFLOAD` or
+    :kconfig:option:`CONFIG_NET_TX_CHECKSUM_OFFLOAD` instead of ``CONFIG_NET_CHECKSUM_OFFLOAD``,
+    according to the direction it covers.
+
 * The HTTP server no longer writes into the application's resource details, so static, static fs
   and websocket resource details can be declared ``const`` and placed in flash. Dynamic resource
   details stay writable, the server keeps the client that holds the resource in them. The
