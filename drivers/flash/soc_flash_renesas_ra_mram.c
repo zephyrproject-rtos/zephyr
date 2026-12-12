@@ -41,7 +41,7 @@ struct mram_renesas_ra_controller_config {
 #endif
 };
 
-static struct mram_renesas_ra_controller_config mram_controller_config = {
+static const struct mram_renesas_ra_controller_config mram_controller_config = {
 	.mram_parameters = {.write_block_size = DT_PROP(SOC_NV_MRAM_NODE, write_block_size),
 			    .erase_value = 0xff,
 			    .caps = {.no_explicit_erase = true}},
