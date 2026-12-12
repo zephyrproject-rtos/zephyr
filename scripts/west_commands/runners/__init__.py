@@ -33,6 +33,7 @@ _names = [
     'blackmagicprobe',
     'bossac',
     'canopen_program',
+    'copy',
     'dediprog',
     'dfu',
     'ecpprog',
