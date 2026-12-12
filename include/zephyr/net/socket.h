@@ -310,6 +310,23 @@ extern "C" {
  *  complete its handshake.
  */
 #define ZSOCK_TLS_HANDSHAKE_ON_ACCEPT 22
+/** Write-only socket option to configure a trusted CA callback for the socket.
+ *  The option accepts a pointer to a @ref zsock_tls_trusted_ca_cb structure,
+ *  which contains pointers to the actual callback function and
+ *  application-defined context.
+ *
+ *  If set, the TLS backend asks the callback for the certificates that may
+ *  have signed a certificate of the peer, and verifies the peer against them.
+ *  The CA certificates of the security tags set with
+ *  @ref ZSOCK_TLS_SEC_TAG_LIST are not used and not parsed for the socket, so
+ *  a large set of CA certificates does not take memory in every socket.
+ *  A server that asks for a client certificate sends an empty list of CA
+ *  names in its request.
+ *
+ *  The option is only available if CONFIG_NET_SOCKETS_TLS_TRUSTED_CA_CALLBACK
+ *  Kconfig option is enabled.
+ */
+#define ZSOCK_TLS_TRUSTED_CA_CALLBACK 23
 
 /* Valid values for @ref ZSOCK_TLS_MAX_FRAGMENT_LENGTH option */
 #define ZSOCK_TLS_MFL_DEFAULT -1 /**< Use the global Kconfig-derived MFL. */
@@ -346,6 +363,21 @@ extern "C" {
 #define ZSOCK_TLS_DTLS_CID_STATUS_DOWNLINK	1 /**< CID is in use by us */
 #define ZSOCK_TLS_DTLS_CID_STATUS_UPLINK	2 /**< CID is in use by peer */
 #define ZSOCK_TLS_DTLS_CID_STATUS_BIDIRECTIONAL	3 /**< CID is in use by us and peer */
+
+/** Data structure for @ref ZSOCK_TLS_TRUSTED_CA_CALLBACK socket option. */
+struct zsock_tls_trusted_ca_cb {
+	/** A pointer to the trusted CA callback function.
+	 *
+	 *  The actual callback function type is defined by Mbed TLS, see
+	 *  documentation of mbedtls_x509_crt_ca_cb_t. The callback must return
+	 *  a newly allocated list of certificates (mbedtls_calloc()), which the
+	 *  TLS backend frees after use, so it cannot return a shared chain.
+	 */
+	void *cb;
+
+	/** A pointer to an opaque context passed to the callback. */
+	void *ctx;
+};
 
 /** Data structure for @ref ZSOCK_TLS_CERT_VERIFY_CALLBACK socket option. */
 struct zsock_tls_cert_verify_cb {
