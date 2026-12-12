@@ -102,6 +102,8 @@ static void t_med_chain(void *p1, void *p2, void *p3)
  * T_low all the way to T_high's priority, not just T_med.
  *
  * This validates the held_mutexes chain walk in k_mutex_lock().
+ *
+ * @ingroup kernel_mutex_tests
  */
 ZTEST(mutex_api_1cpu, test_chain_boost_3threads)
 {
@@ -168,6 +170,8 @@ static void t_waiter(void *p1, void *p2, void *p3)
  * After unlocking mutex_b, priority is fully restored.
  *
  * This validates held_mutexes_highest_waiter_prio() in k_mutex_unlock().
+ *
+ * @ingroup kernel_mutex_tests
  */
 ZTEST(mutex_api_1cpu, test_multi_mutex_partial_unlock_priority)
 {
@@ -429,6 +433,8 @@ ZTEST(mutex_api_1cpu, test_recursive_held_mutexes_single_entry)
  * T_mid waits on mutex_b. After T_high times out, T_owner's priority must
  * drop to T_mid's priority (not to original), because mutex_b still has a
  * waiter. This validates held_mutexes_highest_waiter_prio() in the timeout path.
+ *
+ * @ingroup kernel_mutex_tests
  */
 ZTEST(mutex_api_1cpu, test_timeout_multi_mutex_priority_down)
 {
@@ -628,6 +634,8 @@ ZTEST(mutex_api_1cpu, test_no_false_deadlock_finite_timeout_cycle)
  * When k_mutex_lock() is called with K_NO_WAIT and the mutex is held by
  * another thread, it must return -EBUSY immediately without boosting the
  * owner's priority, modifying held_mutexes, or setting mutex_pended_on.
+ *
+ * @ingroup kernel_mutex_tests
  */
 ZTEST(mutex_api_1cpu, test_no_wait_no_boost_no_list)
 {
@@ -770,18 +778,6 @@ ZTEST(mutex_api_1cpu, test_no_false_deadlock_intermediate_hop_finite_timeout)
 	k_thread_priority_set(k_current_get(), saved_prio);
 }
 
-/**
- * @brief Verify the chain walk hop cap truncates a long equal-priority chain
- *
- * Builds a chain of NUM_HOP_THREADS (TEST_CHAIN_WALK_MAX_HOPS + 2) threads:
- * thread i holds mutex_hops[i] and blocks K_FOREVER on mutex_hops[i - 1]
- * (thread 0 just holds mutex_hops[0] and returns immediately). All threads
- * run at equal priority so the walk's hop cap -- not a priority
- * short-circuit -- is what stops propagation. A final highest-priority
- * waiter blocks on the last mutex in the chain; threads beyond the hop
- * cap from that point must NOT be boosted. This chain does not close back
- * on _current, so no deadlock assertion is expected either way.
- */
 static void t_hop_anchor(void *p1, void *p2, void *p3)
 {
 	struct k_mutex *m = (struct k_mutex *)p1;
@@ -793,6 +789,20 @@ static void t_hop_anchor(void *p1, void *p2, void *p3)
 	k_sem_give(&sem_done);
 }
 
+/**
+ * @brief Verify the chain walk hop cap truncates a long equal-priority chain
+ *
+ * Builds a chain of NUM_HOP_THREADS (TEST_CHAIN_WALK_MAX_HOPS + 2) threads:
+ * thread i holds mutex_hops[i] and blocks K_FOREVER on mutex_hops[i - 1]
+ * (thread 0 just holds mutex_hops[0] and returns immediately). All threads
+ * run at equal priority so the walk's hop cap -- not a priority
+ * short-circuit -- is what stops propagation. A final highest-priority
+ * waiter blocks on the last mutex in the chain; threads beyond the hop
+ * cap from that point must NOT be boosted. This chain does not close back
+ * on _current, so no deadlock assertion is expected either way.
+ *
+ * @ingroup kernel_mutex_tests
+ */
 ZTEST(mutex_api_1cpu, test_chain_walk_hop_cap_truncates)
 {
 	static struct chain_link_args hop_args[NUM_HOP_THREADS];
@@ -883,6 +893,8 @@ ZTEST(mutex_api_1cpu, test_chain_walk_hop_cap_truncates)
  * to an unlock). Both waiters are added before either mutex is unlocked, so
  * held_mutexes_highest_waiter_prio() must scan both live entries and return
  * the correct maximum rather than whichever it happens to see first.
+ *
+ * @ingroup kernel_mutex_tests
  */
 ZTEST(mutex_api_1cpu, test_held_mutexes_highest_waiter_scans_all_entries)
 {
@@ -1030,6 +1042,8 @@ ZTEST(mutex_api_1cpu, test_handoff_to_owner_already_holding_another_mutex)
  * boost T3, then continue past T3 to boost T2, then continue past T2 to
  * boost T1 -- a genuine 3-hop propagation through 3 distinct mutexes,
  * which test_chain_boost_3threads (2 mutexes, 2 hops) cannot exercise.
+ *
+ * @ingroup kernel_mutex_tests
  */
 ZTEST(mutex_api_1cpu, test_chain_boost_3hops_4threads)
 {
