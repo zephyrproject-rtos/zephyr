@@ -129,7 +129,16 @@ Relevant devicetree node labels:
 - ``arduino_pwm`` See :dtcompatible:`arduino-header-pwm`
 - ``arduino_serial``
 - ``arduino_i2c``
+- ``arduino_i3c``
 - ``arduino_spi``
+
+.. note::
+
+   The ``arduino_i3c`` nodelabel should be attached to an I3C controller wired
+   to the same physical pins as the ``arduino_i2c`` controller (D14/SDA and D15/SCL).
+   Since this would lead to a pinmux conflict, the ``arduino_i3c`` node should have
+   ``status = "disabled"`` property by default in board DTS and be enabled explicitly
+   by tests/samples/applications which intend to use it.
 
 For technical details, see `Arduino Uno R3 pinout`_.
 
