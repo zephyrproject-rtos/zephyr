@@ -5826,14 +5826,12 @@ RX arch:
     - arch
     - kernel
 
-Radxa ROCK 5B Platforms:
+Radxa Platforms:
   status: maintained
   maintainers:
     - zevorn
   files:
-    - boards/radxa/rock_5b/
-    - boards/radxa/rock_5b_plus/
-    - boards/radxa/common/rk3588_rock_5b_common.dtsi
+    - boards/radxa/
   labels:
     - "platform: Rockchip"
 

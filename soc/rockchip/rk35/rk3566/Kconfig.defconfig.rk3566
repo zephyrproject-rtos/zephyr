@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Seunghoon Park
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_RK3566
+
+# Disable data cache until MMU is enabled when booting from EL2
+configdefault ARM64_DCACHE_ALL_OPS
+	default y
+
+configdefault ARM64_BOOT_DISABLE_DCACHE
+	default y
+
+configdefault NUM_IRQS
+	default 240
+
+endif # SOC_RK3566
