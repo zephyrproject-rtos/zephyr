@@ -1,0 +1,16 @@
+/*
+ * Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+tst_dma0: &dmac0 {
+	status = "okay";
+};
+
+tst_dma1: &dmac1 {
+	status = "okay";
+};
+
+tst_dma2: &dmac2 {
+	status = "okay";
+};

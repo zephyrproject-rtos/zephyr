@@ -1,26 +1,68 @@
 /*
  * Copyright 2020 Broadcom
+ * Copyright (c) 2026 Process Mission
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+#include <string.h>
+#include <zephyr/cache.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/dma.h>
-#include <errno.h>
 #include <zephyr/init.h>
-#include <string.h>
-#include <soc.h>
+#include <zephyr/irq.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/__assert.h>
+#include <zephyr/sys/barrier.h>
+#include <zephyr/sys/sys_io.h>
+#ifdef CONFIG_MMU
+#include <zephyr/kernel/internal/mm.h>
+#endif
 #include "dma_pl330.h"
 
 #define LOG_LEVEL CONFIG_DMA_LOG_LEVEL
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(dma_pl330);
 
-#define BYTE_WIDTH(burst_size) (1 << (burst_size))
+#define BYTE_WIDTH(burst_size) (1U << (burst_size))
 
-static int dma_pl330_submit(const struct device *dev, uint64_t dst,
-			    uint64_t src, uint32_t channel, uint32_t size);
+static uintptr_t dma_pl330_virt_to_phys(void *virt)
+{
+#ifdef CONFIG_MMU
+	return k_mem_phys_addr(virt);
+#else
+	return (uintptr_t)virt;
+#endif
+}
+
+static void dma_pl330_cache_prepare(uint64_t src, uint64_t dst, uint32_t size,
+				    mem_addr_t mcode_addr, uint32_t mcode_len)
+{
+#ifdef CONFIG_DCACHE
+	sys_cache_data_flush_range((void *)mcode_addr, mcode_len);
+	sys_cache_data_flush_range((void *)(uintptr_t)src, size);
+	sys_cache_data_flush_and_invd_range((void *)(uintptr_t)dst, size);
+#else
+	ARG_UNUSED(src);
+	ARG_UNUSED(dst);
+	ARG_UNUSED(size);
+	ARG_UNUSED(mcode_addr);
+	ARG_UNUSED(mcode_len);
+#endif
+	barrier_dsync_fence_full();
+}
+
+static void dma_pl330_cache_finish(uint64_t dst, uint32_t size)
+{
+#ifdef CONFIG_DCACHE
+	sys_cache_data_invd_range((void *)(uintptr_t)dst, size);
+#else
+	ARG_UNUSED(dst);
+	ARG_UNUSED(size);
+#endif
+	barrier_dsync_fence_full();
+}
 
 static void dma_pl330_get_counter(struct dma_pl330_ch_internal *ch_handle,
 				  uint32_t *psrc_byte_width,
@@ -35,10 +77,10 @@ static void dma_pl330_get_counter(struct dma_pl330_ch_internal *ch_handle,
 	dstbytewidth = BYTE_WIDTH(ch_handle->dst_burst_sz);
 
 	loop_counter = ch_handle->trans_size /
-		       (srcbytewidth * (ch_handle->src_burst_len + 1));
+		       (srcbytewidth * (ch_handle->src_burst_len + 1U));
 
-	residue = ch_handle->trans_size - loop_counter *
-		  (srcbytewidth * (ch_handle->src_burst_len + 1));
+	residue = ch_handle->trans_size -
+		  loop_counter * (srcbytewidth * (ch_handle->src_burst_len + 1U));
 
 	*psrc_byte_width = srcbytewidth;
 	*pdst_byte_width = dstbytewidth;
@@ -49,46 +91,43 @@ static void dma_pl330_get_counter(struct dma_pl330_ch_internal *ch_handle,
 static uint32_t dma_pl330_ch_ccr(struct dma_pl330_ch_internal *ch_handle)
 {
 	uint32_t ccr;
-	int secure = ch_handle->nonsec_mode ? SRC_PRI_NONSEC_VALUE :
-		     SRC_PRI_SEC_VALUE;
+	uint32_t secure = ch_handle->nonsec_mode ? SRC_PRI_NONSEC_VALUE :
+			  SRC_PRI_SEC_VALUE;
 
-	ccr = ((ch_handle->dst_cache_ctrl & CC_SRCCCTRL_MASK) <<
-		CC_DSTCCTRL_SHIFT) +
-	       ((ch_handle->nonsec_mode) << CC_DSTNS_SHIFT) +
-	       (ch_handle->dst_burst_len << CC_DSTBRSTLEN_SHIFT) +
-	       (ch_handle->dst_burst_sz << CC_DSTBRSTSIZE_SHIFT) +
-	       (ch_handle->dst_inc << CC_DSTINC_SHIFT) +
-	       ((ch_handle->src_cache_ctrl & CC_SRCCCTRL_MASK) <<
-		CC_SRCCCTRL_SHIFT) +
-	       (secure << CC_SRCPRI_SHIFT) +
-	       (ch_handle->src_burst_len << CC_SRCBRSTLEN_SHIFT)  +
-	       (ch_handle->src_burst_sz << CC_SRCBRSTSIZE_SHIFT)  +
-	       (ch_handle->src_inc << CC_SRCINC_SHIFT);
+	ccr = ((ch_handle->dst_cache_ctrl & CC_DSTCCTRL_MASK) << CC_DSTCCTRL_SHIFT) |
+	      (((uint32_t)ch_handle->nonsec_mode) << CC_DSTNS_SHIFT) |
+	      (ch_handle->dst_burst_len << CC_DSTBRSTLEN_SHIFT) |
+	      (ch_handle->dst_burst_sz << CC_DSTBRSTSIZE_SHIFT) |
+	      (ch_handle->dst_inc << CC_DSTINC_SHIFT) |
+	      ((ch_handle->src_cache_ctrl & CC_SRCCCTRL_MASK) << CC_SRCCCTRL_SHIFT) |
+	      (secure << CC_SRCPRI_SHIFT) |
+	      (ch_handle->src_burst_len << CC_SRCBRSTLEN_SHIFT) |
+	      (ch_handle->src_burst_sz << CC_SRCBRSTSIZE_SHIFT) |
+	      (ch_handle->src_inc << CC_SRCINC_SHIFT);
 
 	return ccr;
 }
 
-static void dma_pl330_calc_burstsz_len(struct dma_pl330_ch_internal *ch_handle,
+static void dma_pl330_calc_burstsz_len(struct dma_pl330_dev_data *dev_data,
+				       struct dma_pl330_ch_internal *ch_handle,
 				       uint64_t dst, uint64_t src,
 				       uint32_t size)
 {
 	uint32_t byte_width, burst_sz, burst_len;
 
-	burst_sz = MAX_BURST_SIZE_LOG2;
-	/* src, dst and size should be aligned to burst size in bytes */
-	while ((src | dst | size) & ((BYTE_WIDTH(burst_sz)) - 1)) {
+	burst_sz = dev_data->max_burst_sz;
+	while (burst_sz > 0U &&
+	       ((src | dst | size) & (BYTE_WIDTH(burst_sz) - 1U))) {
 		burst_sz--;
 	}
 
 	byte_width = BYTE_WIDTH(burst_sz);
 
 	burst_len = MAX_BURST_LEN;
-	while (burst_len) {
-		/* Choose burst length so that size is aligned */
-		if ((size % ((burst_len + 1) * byte_width)) == 0U) {
+	while (burst_len > 0U) {
+		if ((size % ((burst_len + 1U) * byte_width)) == 0U) {
 			break;
 		}
-
 		burst_len--;
 	}
 
@@ -99,24 +138,24 @@ static void dma_pl330_calc_burstsz_len(struct dma_pl330_ch_internal *ch_handle,
 }
 
 #ifdef CONFIG_DMA_64BIT
-static void dma_pl330_cfg_dmac_add_control(uint32_t control_reg_base,
-					   uint64_t dst, uint64_t src, int ch)
+static void dma_pl330_cfg_dmac_add_control(mem_addr_t control_reg_base,
+					   uint64_t dst, uint64_t src,
+					   uint32_t ch)
 {
-	uint32_t src_h = src >> 32;
-	uint32_t dst_h = dst >> 32;
+	uint32_t src_h = (uint32_t)(src >> 32);
+	uint32_t dst_h = (uint32_t)(dst >> 32);
 	uint32_t dmac_higher_addr;
 
 	dmac_higher_addr = ((dst_h & HIGHER_32_ADDR_MASK) << DST_ADDR_SHIFT) |
 			   (src_h & HIGHER_32_ADDR_MASK);
 
 	sys_write32(dmac_higher_addr,
-		    control_reg_base +
-		    (ch * CONTROL_OFFSET)
-		   );
+		    control_reg_base + (ch * CONTROL_OFFSET));
 }
 #endif
 
-static void dma_pl330_config_channel(struct dma_pl330_ch_config *ch_cfg,
+static void dma_pl330_config_channel(struct dma_pl330_dev_data *dev_data,
+				     struct dma_pl330_ch_config *ch_cfg,
 				     uint64_t dst, uint64_t src, uint32_t size)
 {
 	struct dma_pl330_ch_internal *ch_handle = &ch_cfg->internal;
@@ -124,14 +163,10 @@ static void dma_pl330_config_channel(struct dma_pl330_ch_config *ch_cfg,
 	ch_handle->src_addr = src;
 	ch_handle->dst_addr = dst;
 	ch_handle->trans_size = size;
-
-	if (ch_cfg->src_addr_adj == DMA_ADDR_ADJ_INCREMENT) {
-		ch_handle->src_inc = 1;
-	}
-
-	if (ch_cfg->dst_addr_adj == DMA_ADDR_ADJ_INCREMENT) {
-		ch_handle->dst_inc = 1;
-	}
+	ch_handle->src_inc = (ch_cfg->src_addr_adj == DMA_ADDR_ADJ_INCREMENT) ? 1U : 0U;
+	ch_handle->dst_inc = (ch_cfg->dst_addr_adj == DMA_ADDR_ADJ_INCREMENT) ? 1U : 0U;
+	ch_handle->nonsec_mode = (IS_ENABLED(CONFIG_ARMV8_A_NS) ||
+				  dev_data->force_nonsec) ? 1 : 0;
 }
 
 static inline uint32_t dma_pl330_gen_mov(mem_addr_t buf,
@@ -139,412 +174,580 @@ static inline uint32_t dma_pl330_gen_mov(mem_addr_t buf,
 					 uint32_t val)
 {
 	sys_write8(OP_DMA_MOV, buf);
-	sys_write8(type, buf + 1);
-	sys_write8(val, buf + 2);
-	sys_write8(val >> 8, buf + 3);
-	sys_write8(val >> 16, buf + 4);
-	sys_write8(val >> 24, buf + 5);
+	sys_write8((uint8_t)type, buf + 1U);
+	sys_write8((uint8_t)(val & 0xffU), buf + 2U);
+	sys_write8((uint8_t)((val >> 8) & 0xffU), buf + 3U);
+	sys_write8((uint8_t)((val >> 16) & 0xffU), buf + 4U);
+	sys_write8((uint8_t)((val >> 24) & 0xffU), buf + 5U);
 
 	return SZ_CMD_DMAMOV;
 }
 
-static inline void dma_pl330_gen_op(uint8_t opcode, uint32_t addr, uint32_t val)
+static inline void dma_pl330_gen_op(uint8_t opcode, mem_addr_t addr,
+				    uint32_t val)
 {
 	sys_write8(opcode, addr);
-	sys_write8(val, addr + 1);
+	sys_write8((uint8_t)(val & 0xffU), addr + 1U);
 }
 
 static int dma_pl330_setup_ch(const struct device *dev,
 			      struct dma_pl330_ch_internal *ch_dat,
-			      int ch)
+			      uint32_t ch, uint32_t *mcode_len)
 {
-	mem_addr_t dma_exec_addr;
-	uint32_t offset = 0, ccr;
+	const struct dma_pl330_config *const dev_cfg = dev->config;
+	struct dma_pl330_dev_data *const dev_data = dev->data;
+	struct dma_pl330_ch_config *channel_cfg = &dev_data->channels[ch];
+	mem_addr_t dma_exec_addr = channel_cfg->dma_exec_addr;
+	uint32_t offset = 0U, ccr;
 	uint32_t lp0_start, lp1_start;
-	uint32_t loop_counter0 = 0, loop_counter1 = 0;
+	uint32_t loop_counter0, loop_counter1;
 	uint32_t srcbytewidth, dstbytewidth;
 	uint32_t loop_counter, residue;
-	struct dma_pl330_dev_data *const dev_data = dev->data;
-	struct dma_pl330_ch_config *channel_cfg;
-	int secure = ch_dat->nonsec_mode ? SRC_PRI_NONSEC_VALUE :
-				SRC_PRI_SEC_VALUE;
+	uint32_t secure = ch_dat->nonsec_mode ? SRC_PRI_NONSEC_VALUE :
+			  SRC_PRI_SEC_VALUE;
 
-	channel_cfg = &dev_data->channels[ch];
-	dma_exec_addr = channel_cfg->dma_exec_addr;
-
-	offset  += dma_pl330_gen_mov(dma_exec_addr,
-				     SAR, ch_dat->src_addr);
-
-	offset  += dma_pl330_gen_mov(dma_exec_addr + offset,
-				     DAR, ch_dat->dst_addr);
+	offset += dma_pl330_gen_mov(dma_exec_addr + offset, SAR,
+				    (uint32_t)ch_dat->src_addr);
+	offset += dma_pl330_gen_mov(dma_exec_addr + offset, DAR,
+				    (uint32_t)ch_dat->dst_addr);
 
 	ccr = dma_pl330_ch_ccr(ch_dat);
-
-	offset  += dma_pl330_gen_mov(dma_exec_addr + offset,
-				     CCR, ccr);
+	offset += dma_pl330_gen_mov(dma_exec_addr + offset, CCR, ccr);
 
 	dma_pl330_get_counter(ch_dat, &srcbytewidth, &dstbytewidth,
 			      &loop_counter, &residue);
 
 	if (loop_counter >= PL330_LOOP_COUNTER0_MAX) {
-		loop_counter0 = PL330_LOOP_COUNTER0_MAX - 1;
-		loop_counter1 = loop_counter / PL330_LOOP_COUNTER0_MAX - 1;
+		loop_counter0 = PL330_LOOP_COUNTER0_MAX - 1U;
+		loop_counter1 = (loop_counter / PL330_LOOP_COUNTER0_MAX) - 1U;
 		dma_pl330_gen_op(OP_DMA_LOOP_COUNT1, dma_exec_addr + offset,
-				 loop_counter1 & 0xff);
-		offset = offset + 2;
-		dma_pl330_gen_op(OP_DMA_LOOP, dma_exec_addr + offset,
-				 loop_counter0 & 0xff);
-		offset = offset + 2;
+				 loop_counter1 & 0xffU);
+		offset += 2U;
 		lp1_start = offset;
+		dma_pl330_gen_op(OP_DMA_LOOP, dma_exec_addr + offset,
+				 loop_counter0 & 0xffU);
+		offset += 2U;
 		lp0_start = offset;
 		sys_write8(OP_DMA_LD, dma_exec_addr + offset);
-		sys_write8(OP_DMA_ST, dma_exec_addr + offset + 1);
-		offset = offset + 2;
+		sys_write8(OP_DMA_ST, dma_exec_addr + offset + 1U);
+		offset += 2U;
 		dma_pl330_gen_op(OP_DMA_LP_BK_JMP1, dma_exec_addr + offset,
-				 ((offset - lp0_start) & 0xff));
-		offset = offset + 2;
-		dma_pl330_gen_op(OP_DMA_LOOP, dma_exec_addr + offset,
-				 (loop_counter0 & 0xff));
-		offset = offset + 2;
-		loop_counter1--;
+				 (offset - lp0_start) & 0xffU);
+		offset += 2U;
 		dma_pl330_gen_op(OP_DMA_LP_BK_JMP2, dma_exec_addr + offset,
-				 ((offset - lp1_start) & 0xff));
-		offset = offset + 2;
+				 (offset - lp1_start) & 0xffU);
+		offset += 2U;
 	}
 
-	if ((loop_counter % PL330_LOOP_COUNTER0_MAX) != 0) {
-		loop_counter0 = (loop_counter % PL330_LOOP_COUNTER0_MAX) - 1;
+	if ((loop_counter % PL330_LOOP_COUNTER0_MAX) != 0U) {
+		loop_counter0 = (loop_counter % PL330_LOOP_COUNTER0_MAX) - 1U;
 		dma_pl330_gen_op(OP_DMA_LOOP, dma_exec_addr + offset,
-				 (loop_counter0 & 0xff));
-		offset = offset + 2;
-		loop_counter1--;
+				 loop_counter0 & 0xffU);
+		offset += 2U;
 		lp0_start = offset;
 		sys_write8(OP_DMA_LD, dma_exec_addr + offset);
-		sys_write8(OP_DMA_ST, dma_exec_addr + offset + 1);
-		offset = offset + 2;
+		sys_write8(OP_DMA_ST, dma_exec_addr + offset + 1U);
+		offset += 2U;
 		dma_pl330_gen_op(OP_DMA_LP_BK_JMP1, dma_exec_addr + offset,
-				 ((offset - lp0_start) & 0xff));
-		offset = offset + 2;
+				 (offset - lp0_start) & 0xffU);
+		offset += 2U;
 	}
 
-	if (residue != 0) {
-		ccr = ((ch_dat->nonsec_mode) << CC_DSTNS_SHIFT) +
-		       (0x0 << CC_DSTBRSTLEN_SHIFT) +
-		       (0x0 << CC_DSTBRSTSIZE_SHIFT) +
-		       (ch_dat->dst_inc << CC_DSTINC_SHIFT) +
-		       (secure << CC_SRCPRI_SHIFT) +
-		       (0x0 << CC_SRCBRSTLEN_SHIFT) +
-		       (0x0 << CC_SRCBRSTSIZE_SHIFT) +
-		       ch_dat->src_inc;
-		offset += dma_pl330_gen_mov(dma_exec_addr + offset,
-					    CCR, ccr);
+	if (residue != 0U) {
+		ccr = (((uint32_t)ch_dat->nonsec_mode) << CC_DSTNS_SHIFT) |
+		      (ch_dat->dst_inc << CC_DSTINC_SHIFT) |
+		      (secure << CC_SRCPRI_SHIFT) |
+		      ch_dat->src_inc;
+		offset += dma_pl330_gen_mov(dma_exec_addr + offset, CCR, ccr);
 		dma_pl330_gen_op(OP_DMA_LOOP, dma_exec_addr + offset,
-				 ((residue - 1) & 0xff));
-		offset = offset + 2;
+				 (residue - 1U) & 0xffU);
+		offset += 2U;
 		lp0_start = offset;
 		sys_write8(OP_DMA_LD, dma_exec_addr + offset);
-		sys_write8(OP_DMA_ST, dma_exec_addr + offset + 1);
-		offset = offset + 2;
+		sys_write8(OP_DMA_ST, dma_exec_addr + offset + 1U);
+		offset += 2U;
 		dma_pl330_gen_op(OP_DMA_LP_BK_JMP1, dma_exec_addr + offset,
-				 ((offset - lp0_start) & 0xff));
-		offset = offset + 2;
+				 (offset - lp0_start) & 0xffU);
+		offset += 2U;
+	}
+
+	if (dev_cfg->use_irq) {
+		dma_pl330_gen_op(OP_DMA_SEV, dma_exec_addr + offset,
+				 (ch << 3) & 0xffU);
+		offset += 2U;
 	}
 
 	sys_write8(OP_DMA_END, dma_exec_addr + offset);
-	sys_write8(OP_DMA_END, dma_exec_addr + offset + 1);
-	sys_write8(OP_DMA_END, dma_exec_addr + offset + 2);
-	sys_write8(OP_DMA_END, dma_exec_addr + offset + 3);
+	sys_write8(OP_DMA_END, dma_exec_addr + offset + 1U);
+	sys_write8(OP_DMA_END, dma_exec_addr + offset + 2U);
+	sys_write8(OP_DMA_END, dma_exec_addr + offset + 3U);
+	offset += 4U;
 
+	if (mcode_len != NULL) {
+		*mcode_len = offset;
+	}
+
+	return 0;
+}
+
+static int dma_pl330_wait_dbg_idle(mem_addr_t reg_base)
+{
+	uint32_t count = 0U;
+
+	while ((sys_read32(reg_base + DMAC_PL330_DBGSTATUS) & DATA_MASK) != 0U) {
+		if (++count > DMA_TIMEOUT_US) {
+			return -ETIMEDOUT;
+		}
+		k_busy_wait(1);
+	}
 	return 0;
 }
 
 static int dma_pl330_start_dma_ch(const struct device *dev,
-				  uint32_t reg_base, int ch, int secure)
+				  mem_addr_t reg_base, uint32_t ch, int secure)
 {
 	struct dma_pl330_dev_data *const dev_data = dev->data;
-	struct dma_pl330_ch_config *channel_cfg;
-	uint32_t count = 0U;
-	uint32_t data;
+	struct dma_pl330_ch_config *channel_cfg = &dev_data->channels[ch];
+	int ret;
 
-	channel_cfg = &dev_data->channels[ch];
-	do {
-		data = sys_read32(reg_base + DMAC_PL330_DBGSTATUS);
-		if (++count > DMA_TIMEOUT_US) {
-			return -ETIMEDOUT;
-		}
-		k_busy_wait(1);
-	} while ((data & DATA_MASK) != 0);
+	ret = dma_pl330_wait_dbg_idle(reg_base);
+	if (ret != 0) {
+		return ret;
+	}
 
-	sys_write32(((ch << DMA_INTSR1_SHIFT) +
-		    (DMA_INTSR0 << DMA_INTSR0_SHIFT) +
-		    (secure << DMA_SECURE_SHIFT) + (ch << DMA_CH_SHIFT)),
+	sys_write32((ch << DMA_INTSR1_SHIFT) |
+		    (DMA_INTSR0 << DMA_INTSR0_SHIFT) |
+		    (((uint32_t)secure) << DMA_SECURE_SHIFT),
 		    reg_base + DMAC_PL330_DBGINST0);
 
-	sys_write32(channel_cfg->dma_exec_addr,
+	sys_write32(channel_cfg->dma_exec_phys,
 		    reg_base + DMAC_PL330_DBGINST1);
 
-	sys_write32(0x0, reg_base + DMAC_PL330_DBGCMD);
+	sys_write32(0x0U, reg_base + DMAC_PL330_DBGCMD);
 
-	count = 0U;
-	do {
-		data = sys_read32(reg_base + DMAC_PL330_DBGCMD);
-		if (++count > DMA_TIMEOUT_US) {
-			return -ETIMEDOUT;
-		}
-		k_busy_wait(1);
-	} while ((data & DATA_MASK) != 0);
-
-	return 0;
+	return dma_pl330_wait_dbg_idle(reg_base);
 }
 
-static int dma_pl330_wait(uint32_t reg_base, int ch)
+static void dma_pl330_kill_ch(mem_addr_t reg_base, uint32_t ch)
 {
-	int count = 0U;
-	uint32_t cs0_reg = reg_base + DMAC_PL330_CS0;
+	if (dma_pl330_wait_dbg_idle(reg_base) != 0) {
+		return;
+	}
 
-	do {
+	sys_write32((OP_DMA_KILL << DMA_INTSR0_SHIFT) |
+		    (ch << DMA_CH_SHIFT) | 1U,
+		    reg_base + DMAC_PL330_DBGINST0);
+	sys_write32(0x0U, reg_base + DMAC_PL330_DBGINST1);
+	sys_write32(0x0U, reg_base + DMAC_PL330_DBGCMD);
+	(void)dma_pl330_wait_dbg_idle(reg_base);
+}
+
+static int dma_pl330_wait(mem_addr_t reg_base, uint32_t ch)
+{
+	uint32_t count = 0U;
+	mem_addr_t cs_reg = reg_base + DMAC_PL330_CS0 + (ch * 8U);
+
+	while ((sys_read32(cs_reg) & CH_STATUS_MASK) != 0U) {
 		if (++count > DMA_TIMEOUT_US) {
 			return -ETIMEDOUT;
 		}
 		k_busy_wait(1);
-	} while (((sys_read32(cs0_reg + ch * 8)) & CH_STATUS_MASK) != 0);
+	}
 
 	return 0;
 }
 
-static int dma_pl330_xfer(const struct device *dev, uint64_t dst,
-			  uint64_t src, uint32_t size, uint32_t channel,
-			  uint32_t *xfer_size)
+static uint32_t dma_pl330_chunk_size(const struct device *dev, uint64_t dst,
+				     uint64_t src, uint32_t size,
+				     struct dma_pl330_ch_internal *ch_handle)
 {
 	struct dma_pl330_dev_data *const dev_data = dev->data;
-	const struct dma_pl330_config *const dev_cfg = dev->config;
-	struct dma_pl330_ch_config *channel_cfg;
-	struct dma_pl330_ch_internal *ch_handle;
-	int ret;
 	uint32_t max_size;
 
-	channel_cfg = &dev_data->channels[channel];
-	ch_handle = &channel_cfg->internal;
+#ifdef CONFIG_DMA_64BIT
+	const struct dma_pl330_config *const dev_cfg = dev->config;
 
-	dma_pl330_calc_burstsz_len(ch_handle, dst, src, size);
+	if (dev_cfg->has_control_regs) {
+		uint32_t dst_low = (uint32_t)dst;
+		uint32_t src_low = (uint32_t)src;
 
-	max_size = GET_MAX_DMA_SIZE((1 << ch_handle->src_burst_sz),
+		if (size > (PL330_MAX_OFFSET - dst_low)) {
+			size = (uint32_t)(PL330_MAX_OFFSET - dst_low);
+		}
+		if (size > (PL330_MAX_OFFSET - src_low)) {
+			size = (uint32_t)(PL330_MAX_OFFSET - src_low);
+		}
+	}
+#endif
+
+	dma_pl330_calc_burstsz_len(dev_data, ch_handle, dst, src, size);
+	max_size = GET_MAX_DMA_SIZE(BYTE_WIDTH(ch_handle->src_burst_sz),
 				    ch_handle->src_burst_len);
-
 	if (size > max_size) {
 		size = max_size;
 	}
 
-	dma_pl330_config_channel(channel_cfg, dst, src, size);
-#ifdef CONFIG_DMA_64BIT
-	/*
-	 * Pl330 supports only 4GB boundary, but boundary region can be
-	 * configured.
-	 * Support added for 36bit address, lower 32bit address are configured
-	 * in pl330 registers and higher 4bit address are configured in
-	 * LS_ICFG_DMAC_AXI_ADD_CONTROL registers.
-	 * Each channel has 1 control register to configure higher 4bit address.
-	 */
-
-	dma_pl330_cfg_dmac_add_control(dev_cfg->control_reg_base,
-				       dst, src, channel);
-#endif
-	ret = dma_pl330_setup_ch(dev, ch_handle, channel);
-	if (ret) {
-		LOG_ERR("Failed to setup channel for DMA PL330");
-		goto err;
-	}
-
-	ret = dma_pl330_start_dma_ch(dev, dev_cfg->reg_base, channel,
-				     ch_handle->nonsec_mode);
-	if (ret) {
-		LOG_ERR("Failed to start DMA PL330");
-		goto err;
-	}
-
-	ret = dma_pl330_wait(dev_cfg->reg_base, channel);
-	if (ret) {
-		LOG_ERR("Failed waiting to finish DMA PL330");
-		goto err;
-	}
-
-	*xfer_size = size;
-err:
-	return ret;
+	return size;
 }
 
-#if CONFIG_DMA_64BIT
-static int dma_pl330_handle_boundary(const struct device *dev, uint64_t dst,
-				     uint64_t src, uint32_t channel,
-				     uint32_t size)
+static int dma_pl330_launch_chunk(const struct device *dev, uint32_t ch,
+				  uint64_t dst, uint64_t src, uint32_t size,
+				  uint32_t *actual_size)
 {
-	uint32_t dst_low = (uint32_t)dst;
-	uint32_t src_low = (uint32_t)src;
-	uint32_t transfer_size;
+	const struct dma_pl330_config *const dev_cfg = dev->config;
+	struct dma_pl330_dev_data *const dev_data = dev->data;
+	struct dma_pl330_ch_config *channel_cfg = &dev_data->channels[ch];
+	struct dma_pl330_ch_internal *ch_handle = &channel_cfg->internal;
+	mem_addr_t reg_base = DEVICE_MMIO_GET(dev);
+	uint32_t xfer_size;
+	uint32_t mcode_len = 0U;
 	int ret;
 
-	/*
-	 * Pl330 has only 32bit registers and supports 4GB memory.
-	 * 4GB memory window can be configured using DMAC_AXI_ADD_CONTROL
-	 * registers.
-	 * Divide the DMA operation in 2 parts, 1st DMA from given address
-	 * to boundary (0xffffffff) and 2nd DMA on remaining size.
-	 */
+	xfer_size = dma_pl330_chunk_size(dev, dst, src, size, ch_handle);
+	dma_pl330_config_channel(dev_data, channel_cfg, dst, src, xfer_size);
 
-	if (size > (PL330_MAX_OFFSET - dst_low)) {
-		transfer_size = PL330_MAX_OFFSET - dst_low;
-		ret = dma_pl330_submit(dev, dst, src, channel,
-				       transfer_size);
-		if (ret < 0) {
-			return ret;
-		}
+#ifdef CONFIG_DMA_64BIT
+	if (dev_cfg->has_control_regs) {
+		dma_pl330_cfg_dmac_add_control(dev_data->control_reg_base,
+					       dst, src, ch);
+	}
+#endif
 
-		dst += transfer_size;
-		src += transfer_size;
-		size -= transfer_size;
-		return dma_pl330_submit(dev, dst, src, channel, size);
+	ret = dma_pl330_setup_ch(dev, ch_handle, ch, &mcode_len);
+	if (ret != 0) {
+		return ret;
 	}
 
-	if (size > (PL330_MAX_OFFSET - src_low)) {
-		transfer_size = PL330_MAX_OFFSET - src_low;
-		ret = dma_pl330_submit(dev, dst, src, channel, transfer_size);
-		if (ret < 0) {
-			return ret;
+	dma_pl330_cache_prepare(src, dst, xfer_size, channel_cfg->dma_exec_addr,
+				mcode_len);
+
+	if (dev_cfg->use_irq) {
+		uint32_t inten = sys_read32(reg_base + DMAC_PL330_INTEN);
+
+		sys_write32(inten | BIT(ch), reg_base + DMAC_PL330_INTEN);
+	}
+
+	channel_cfg->cur_src = src;
+	channel_cfg->cur_dst = dst;
+	channel_cfg->cur_xfer_size = xfer_size;
+
+	ret = dma_pl330_start_dma_ch(dev, reg_base, ch, ch_handle->nonsec_mode);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (actual_size != NULL) {
+		*actual_size = xfer_size;
+	}
+	return 0;
+}
+
+#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(interrupts)
+static void dma_pl330_event_isr(const struct device *dev)
+{
+	const struct dma_pl330_config *const dev_cfg = dev->config;
+	struct dma_pl330_dev_data *const dev_data = dev->data;
+	mem_addr_t reg_base = DEVICE_MMIO_GET(dev);
+	uint32_t intmis = sys_read32(reg_base + DMAC_PL330_INTMIS);
+
+	if (intmis == 0U) {
+		return;
+	}
+
+	sys_write32(intmis, reg_base + DMAC_PL330_INTCLR);
+
+	for (uint32_t ch = 0U; ch < dev_cfg->num_channels; ch++) {
+		dma_callback_t cb = NULL;
+		void *ud = NULL;
+		int cb_status = DMA_STATUS_COMPLETE;
+		bool invoke_cb = false;
+		k_spinlock_key_t key;
+
+		if ((intmis & BIT(ch)) == 0U) {
+			continue;
 		}
 
-		src += transfer_size;
-		dst += transfer_size;
-		size -= transfer_size;
-		return dma_pl330_submit(dev, dst, src, channel, size);
+		key = k_spin_lock(&dev_data->lock);
+		struct dma_pl330_ch_config *channel_cfg = &dev_data->channels[ch];
+
+		if (!channel_cfg->running) {
+			k_spin_unlock(&dev_data->lock, key);
+			continue;
+		}
+
+		dma_pl330_cache_finish(channel_cfg->cur_dst,
+				       channel_cfg->cur_xfer_size);
+
+		if (channel_cfg->remaining_size > channel_cfg->cur_xfer_size) {
+			uint32_t next_size = channel_cfg->remaining_size -
+					     channel_cfg->cur_xfer_size;
+			uint64_t next_src = channel_cfg->cur_src +
+					    channel_cfg->cur_xfer_size;
+			uint64_t next_dst = channel_cfg->cur_dst +
+					    channel_cfg->cur_xfer_size;
+			int ret;
+
+			channel_cfg->remaining_size = next_size;
+			ret = dma_pl330_launch_chunk(dev, ch, next_dst, next_src,
+						     next_size, NULL);
+			if (ret != 0) {
+				channel_cfg->running = false;
+								channel_cfg->remaining_size = 0U;
+				cb = channel_cfg->dma_callback;
+				ud = channel_cfg->user_data;
+				cb_status = ret;
+				invoke_cb = true;
+			}
+		} else {
+			channel_cfg->running = false;
+						channel_cfg->remaining_size = 0U;
+			cb = channel_cfg->dma_callback;
+			ud = channel_cfg->user_data;
+			invoke_cb = true;
+		}
+		k_spin_unlock(&dev_data->lock, key);
+
+		if (invoke_cb && cb != NULL) {
+			cb(dev, ud, ch, cb_status);
+		}
 	}
+}
+
+static void dma_pl330_abort_isr(const struct device *dev)
+{
+	const struct dma_pl330_config *const dev_cfg = dev->config;
+	struct dma_pl330_dev_data *const dev_data = dev->data;
+	mem_addr_t reg_base = DEVICE_MMIO_GET(dev);
+	uint32_t fsrc = sys_read32(reg_base + DMAC_PL330_FSRC);
+
+	for (uint32_t ch = 0U; ch < dev_cfg->num_channels; ch++) {
+		dma_callback_t cb = NULL;
+		void *ud = NULL;
+		k_spinlock_key_t key;
+
+		if ((fsrc & BIT(ch)) == 0U) {
+			continue;
+		}
+
+		LOG_ERR("%s: channel %u faulted (FTR=0x%08x)", dev->name, ch,
+			sys_read32(reg_base + DMAC_PL330_FTR(ch)));
+
+		key = k_spin_lock(&dev_data->lock);
+		dma_pl330_kill_ch(reg_base, ch);
+		dev_data->channels[ch].running = false;
+				dev_data->channels[ch].remaining_size = 0U;
+		cb = dev_data->channels[ch].dma_callback;
+		ud = dev_data->channels[ch].user_data;
+		k_spin_unlock(&dev_data->lock, key);
+
+		if (cb != NULL) {
+			cb(dev, ud, ch, -EIO);
+		}
+	}
+}
+
+static void dma_pl330_isr(const struct device *dev)
+{
+	dma_pl330_abort_isr(dev);
+	dma_pl330_event_isr(dev);
+}
+#endif /* DT_ANY_INST_HAS_PROP_STATUS_OKAY(interrupts) */
+
+static int dma_pl330_configure(const struct device *dev, uint32_t channel,
+			       struct dma_config *cfg)
+{
+	const struct dma_pl330_config *const dev_cfg = dev->config;
+	struct dma_pl330_dev_data *const dev_data = dev->data;
+	struct dma_pl330_ch_config *channel_cfg;
+	k_spinlock_key_t key;
+	uint64_t src, dst;
+	uint32_t size;
+
+	if (cfg == NULL || cfg->head_block == NULL ||
+	    channel >= dev_cfg->num_channels) {
+		return -EINVAL;
+	}
+
+	if (cfg->channel_direction != MEMORY_TO_MEMORY) {
+		return -ENOTSUP;
+	}
+
+	if ((cfg->head_block->source_addr_adj != DMA_ADDR_ADJ_INCREMENT &&
+	     cfg->head_block->source_addr_adj != DMA_ADDR_ADJ_NO_CHANGE) ||
+	    (cfg->head_block->dest_addr_adj != DMA_ADDR_ADJ_INCREMENT &&
+	     cfg->head_block->dest_addr_adj != DMA_ADDR_ADJ_NO_CHANGE)) {
+		return -ENOTSUP;
+	}
+
+	src = cfg->head_block->source_address;
+	dst = cfg->head_block->dest_address;
+	size = cfg->head_block->block_size;
+
+	if (size == 0U) {
+		return -EINVAL;
+	}
+
+#ifdef CONFIG_DMA_64BIT
+	if (!dev_cfg->has_control_regs &&
+	    ((src + size) > PL330_MAX_OFFSET || (dst + size) > PL330_MAX_OFFSET)) {
+		LOG_ERR("%s: PL330 32-bit address range exceeded", dev->name);
+		return -EINVAL;
+	}
+#endif
+
+	key = k_spin_lock(&dev_data->lock);
+	channel_cfg = &dev_data->channels[channel];
+	if (channel_cfg->running) {
+		k_spin_unlock(&dev_data->lock, key);
+		return -EBUSY;
+	}
+
+	channel_cfg->configured = true;
+	channel_cfg->running = false;
+	memset(&channel_cfg->internal, 0, sizeof(channel_cfg->internal));
+
+	channel_cfg->direction = cfg->channel_direction;
+	channel_cfg->src_addr_adj = cfg->head_block->source_addr_adj;
+	channel_cfg->dst_addr_adj = cfg->head_block->dest_addr_adj;
+	channel_cfg->src_addr = src;
+	channel_cfg->dst_addr = dst;
+	channel_cfg->trans_size = size;
+	channel_cfg->remaining_size = size;
+	channel_cfg->dma_callback = cfg->dma_callback;
+	channel_cfg->user_data = cfg->user_data;
+	k_spin_unlock(&dev_data->lock, key);
 
 	return 0;
 }
-#endif
 
-static int dma_pl330_submit(const struct device *dev, uint64_t dst,
-			    uint64_t src,
-			    uint32_t channel, uint32_t size)
+static int dma_pl330_transfer_start(const struct device *dev, uint32_t channel)
 {
-	int ret;
-	uint32_t xfer_size;
+	const struct dma_pl330_config *const dev_cfg = dev->config;
+	struct dma_pl330_dev_data *const dev_data = dev->data;
+	struct dma_pl330_ch_config *channel_cfg;
+	mem_addr_t reg_base = DEVICE_MMIO_GET(dev);
+	k_spinlock_key_t key;
+	int ret = 0;
 
-#if CONFIG_DMA_64BIT
-	/*
-	 * Pl330 has only 32bit registers and supports 4GB memory.
-	 * 4GB memory window can be configured using DMAC_AXI_ADD_CONTROL
-	 * registers. 32bit boundary (0xffffffff) should be check.
-	 * DMA on boundary condition is taken care in below function.
-	 */
-
-	if ((size > (PL330_MAX_OFFSET - (uint32_t)dst)) ||
-	    (size > (PL330_MAX_OFFSET - (uint32_t)src))) {
-		return dma_pl330_handle_boundary(dev, dst, src,
-						 channel, size);
+	if (channel >= dev_cfg->num_channels) {
+		return -EINVAL;
 	}
-#endif
-	while (size) {
-		xfer_size = 0;
-		ret = dma_pl330_xfer(dev, dst, src, size,
-				     channel, &xfer_size);
-		if (ret) {
-			return ret;
+
+	if (dev_cfg->use_irq) {
+		key = k_spin_lock(&dev_data->lock);
+		channel_cfg = &dev_data->channels[channel];
+		if (!channel_cfg->configured || channel_cfg->running) {
+			k_spin_unlock(&dev_data->lock, key);
+			return -EINVAL;
 		}
+		channel_cfg->running = true;
+		channel_cfg->remaining_size = channel_cfg->trans_size;
+		ret = dma_pl330_launch_chunk(dev, channel, channel_cfg->dst_addr,
+					     channel_cfg->src_addr,
+					     channel_cfg->trans_size, NULL);
+		if (ret != 0) {
+			channel_cfg->running = false;
+		}
+		k_spin_unlock(&dev_data->lock, key);
+		return ret;
+	}
+
+	/* Polling fallback when interrupts are not wired in devicetree */
+	uint64_t src, dst;
+	uint32_t size;
+	dma_callback_t cb;
+	void *ud;
+
+	key = k_spin_lock(&dev_data->lock);
+	channel_cfg = &dev_data->channels[channel];
+	src = channel_cfg->src_addr;
+	dst = channel_cfg->dst_addr;
+	size = channel_cfg->trans_size;
+	cb = channel_cfg->dma_callback;
+	ud = channel_cfg->user_data;
+	channel_cfg->running = true;
+	k_spin_unlock(&dev_data->lock, key);
+
+	while (size > 0U) {
+		uint32_t xfer_size = 0U;
+
+		ret = dma_pl330_launch_chunk(dev, channel, dst, src, size,
+					     &xfer_size);
+		if (ret != 0) {
+			break;
+		}
+		ret = dma_pl330_wait(reg_base, channel);
+		if (ret != 0) {
+			dma_pl330_kill_ch(reg_base, channel);
+			break;
+		}
+		dma_pl330_cache_finish(dst, xfer_size);
 		if (xfer_size > size) {
-			return -EFAULT;
+			ret = -EFAULT;
+			break;
 		}
 		size -= xfer_size;
 		dst += xfer_size;
 		src += xfer_size;
 	}
 
-	return 0;
-}
+	key = k_spin_lock(&dev_data->lock);
+	channel_cfg->running = false;
+		channel_cfg->remaining_size = 0U;
+	k_spin_unlock(&dev_data->lock, key);
 
-static int dma_pl330_configure(const struct device *dev, uint32_t channel,
-			       struct dma_config *cfg)
-{
-	struct dma_pl330_dev_data *const dev_data = dev->data;
-	struct dma_pl330_ch_config *channel_cfg;
-	struct dma_pl330_ch_internal *ch_handle;
-
-	if (channel >= MAX_DMA_CHANNELS) {
-		return -EINVAL;
+	if (cb != NULL) {
+		cb(dev, ud, channel, ret == 0 ? DMA_STATUS_COMPLETE : ret);
 	}
-
-	channel_cfg = &dev_data->channels[channel];
-	k_mutex_lock(&channel_cfg->ch_mutex, K_FOREVER);
-	if (channel_cfg->channel_active) {
-		k_mutex_unlock(&channel_cfg->ch_mutex);
-		return -EBUSY;
-	}
-	channel_cfg->channel_active = 1;
-	k_mutex_unlock(&channel_cfg->ch_mutex);
-
-	if (cfg->channel_direction != MEMORY_TO_MEMORY) {
-		return -ENOTSUP;
-	}
-
-	ch_handle = &channel_cfg->internal;
-	memset(ch_handle, 0, sizeof(*ch_handle));
-
-	channel_cfg->direction = cfg->channel_direction;
-	channel_cfg->dst_addr_adj = cfg->head_block->dest_addr_adj;
-
-	channel_cfg->src_addr = cfg->head_block->source_address;
-	channel_cfg->dst_addr = cfg->head_block->dest_address;
-	channel_cfg->trans_size = cfg->head_block->block_size;
-
-	channel_cfg->dma_callback = cfg->dma_callback;
-	channel_cfg->user_data = cfg->user_data;
-
-	if (cfg->head_block->source_addr_adj == DMA_ADDR_ADJ_INCREMENT ||
-	    cfg->head_block->source_addr_adj == DMA_ADDR_ADJ_NO_CHANGE) {
-		channel_cfg->src_addr_adj = cfg->head_block->source_addr_adj;
-	} else {
-		return -ENOTSUP;
-	}
-
-	if (cfg->head_block->dest_addr_adj == DMA_ADDR_ADJ_INCREMENT ||
-	    cfg->head_block->dest_addr_adj == DMA_ADDR_ADJ_NO_CHANGE) {
-		channel_cfg->dst_addr_adj = cfg->head_block->dest_addr_adj;
-	} else {
-		return -ENOTSUP;
-	}
-
-	return 0;
-}
-
-static int dma_pl330_transfer_start(const struct device *dev,
-				    uint32_t channel)
-{
-	struct dma_pl330_dev_data *const dev_data = dev->data;
-	struct dma_pl330_ch_config *channel_cfg;
-	int ret;
-
-	if (channel >= MAX_DMA_CHANNELS) {
-		return -EINVAL;
-	}
-
-	channel_cfg = &dev_data->channels[channel];
-	ret = dma_pl330_submit(dev, channel_cfg->dst_addr,
-			       channel_cfg->src_addr, channel,
-			       channel_cfg->trans_size);
-
-	k_mutex_lock(&channel_cfg->ch_mutex, K_FOREVER);
-	channel_cfg->channel_active = 0;
-	k_mutex_unlock(&channel_cfg->ch_mutex);
 
 	return ret;
 }
 
 static int dma_pl330_transfer_stop(const struct device *dev, uint32_t channel)
 {
-	if (channel >= MAX_DMA_CHANNELS) {
+	const struct dma_pl330_config *const dev_cfg = dev->config;
+	struct dma_pl330_dev_data *const dev_data = dev->data;
+	mem_addr_t reg_base = DEVICE_MMIO_GET(dev);
+	k_spinlock_key_t key;
+
+	if (channel >= dev_cfg->num_channels) {
 		return -EINVAL;
 	}
 
-	/* Nothing as of now */
+	key = k_spin_lock(&dev_data->lock);
+	if (dev_data->channels[channel].running) {
+		dma_pl330_kill_ch(reg_base, channel);
+	}
+	if (dev_cfg->use_irq) {
+		uint32_t inten = sys_read32(reg_base + DMAC_PL330_INTEN);
+
+		sys_write32(BIT(channel), reg_base + DMAC_PL330_INTCLR);
+		sys_write32(inten & ~BIT(channel), reg_base + DMAC_PL330_INTEN);
+	}
+	dev_data->channels[channel].running = false;
+		dev_data->channels[channel].remaining_size = 0U;
+	k_spin_unlock(&dev_data->lock, key);
+
+	return 0;
+}
+
+static int dma_pl330_get_status(const struct device *dev, uint32_t channel,
+				struct dma_status *stat)
+{
+	const struct dma_pl330_config *const dev_cfg = dev->config;
+	struct dma_pl330_dev_data *const dev_data = dev->data;
+	k_spinlock_key_t key;
+
+	if (stat == NULL || channel >= dev_cfg->num_channels) {
+		return -EINVAL;
+	}
+
+	key = k_spin_lock(&dev_data->lock);
+	stat->busy = dev_data->channels[channel].running;
+	stat->dir = dev_data->channels[channel].direction;
+	stat->pending_length = dev_data->channels[channel].remaining_size;
+	k_spin_unlock(&dev_data->lock, key);
+
 	return 0;
 }
 
@@ -552,16 +755,63 @@ static int dma_pl330_initialize(const struct device *dev)
 {
 	const struct dma_pl330_config *const dev_cfg = dev->config;
 	struct dma_pl330_dev_data *const dev_data = dev->data;
-	struct dma_pl330_ch_config *channel_cfg;
+	mem_addr_t reg_base;
+	uint32_t crd, data_width_enc;
 
-	for (int channel = 0; channel < MAX_DMA_CHANNELS; channel++) {
-		channel_cfg = &dev_data->channels[channel];
-		channel_cfg->dma_exec_addr = dev_cfg->mcode_base +
-					(channel * MICROCODE_SIZE_MAX);
-		k_mutex_init(&channel_cfg->ch_mutex);
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+	reg_base = DEVICE_MMIO_GET(dev);
+
+#ifdef CONFIG_DMA_64BIT
+	if (dev_cfg->has_control_regs) {
+		device_map(&dev_data->control_reg_base,
+			   dev_cfg->control_reg_phys,
+			   dev_cfg->control_reg_size, K_MEM_CACHE_NONE);
+	}
+#endif
+
+	crd = sys_read32(reg_base + DMAC_PL330_CRD);
+	data_width_enc = crd & CRD_DATA_WIDTH_MASK;
+	if (data_width_enc >= 2U && data_width_enc <= MAX_BURST_SIZE_LOG2) {
+		dev_data->max_burst_sz = data_width_enc;
+	} else {
+		dev_data->max_burst_sz = 2U;
 	}
 
-	LOG_INF("Device %s initialized", dev->name);
+	dev_data->force_nonsec =
+		(sys_read32(reg_base + DMAC_PL330_DSR) & DSR_DNS_BIT) != 0U;
+
+	for (uint32_t ch = 0U; ch < dev_cfg->num_channels; ch++) {
+		struct dma_pl330_ch_config *channel_cfg = &dev_data->channels[ch];
+		uintptr_t phys;
+
+		if (dev_cfg->mcode_buf != NULL) {
+			uint8_t *slot = dev_cfg->mcode_buf +
+					(ch * MICROCODE_SIZE_MAX);
+
+			channel_cfg->dma_exec_addr = (mem_addr_t)slot;
+			phys = dma_pl330_virt_to_phys(slot);
+		} else {
+			channel_cfg->dma_exec_addr = dev_cfg->mcode_base +
+						     (ch * MICROCODE_SIZE_MAX);
+			phys = (uintptr_t)channel_cfg->dma_exec_addr;
+		}
+
+		if (phys >= PL330_MAX_OFFSET) {
+			LOG_ERR("%s: microcode physical address 0x%" PRIxPTR
+				" exceeds 32-bit PL330 PC range",
+				dev->name, phys);
+			return -EINVAL;
+		}
+		channel_cfg->dma_exec_phys = (uint32_t)phys;
+	}
+
+	if (dev_cfg->irq_config_func != NULL) {
+		dev_cfg->irq_config_func(dev);
+	}
+
+	LOG_INF("Device %s initialized (%u ch, max burst_sz=%u, irq=%s)",
+		dev->name, dev_cfg->num_channels, dev_data->max_burst_sz,
+		dev_cfg->use_irq ? "on" : "off");
 	return 0;
 }
 
@@ -569,19 +819,79 @@ static DEVICE_API(dma, pl330_driver_api) = {
 	.config = dma_pl330_configure,
 	.start = dma_pl330_transfer_start,
 	.stop = dma_pl330_transfer_stop,
+	.get_status = dma_pl330_get_status,
 };
 
-static const struct dma_pl330_config pl330_config = {
-	.reg_base = DT_INST_REG_ADDR(0),
-#ifdef CONFIG_DMA_64BIT
-	.control_reg_base = DT_INST_REG_ADDR_BY_NAME(0, control_regs),
-#endif
-	.mcode_base = DT_INST_PROP_BY_IDX(0, microcode, 0),
-};
+#define DMA_PL330_IRQ_CONNECT(inst)						\
+	static void dma_pl330_irq_config_##inst(const struct device *dev)	\
+	{									\
+		IF_ENABLED(DT_INST_IRQ_HAS_IDX(inst, 0), (			\
+			IRQ_CONNECT(DT_INST_IRQN_BY_IDX(inst, 0),		\
+				    DT_INST_IRQ_BY_IDX(inst, 0, priority),	\
+				    dma_pl330_isr,				\
+				    DEVICE_DT_INST_GET(inst),			\
+				    DT_INST_IRQ_BY_IDX(inst, 0, flags));	\
+			irq_enable(DT_INST_IRQN_BY_IDX(inst, 0));		\
+		))								\
+		IF_ENABLED(DT_INST_IRQ_HAS_IDX(inst, 1), (			\
+			IRQ_CONNECT(DT_INST_IRQN_BY_IDX(inst, 1),		\
+				    DT_INST_IRQ_BY_IDX(inst, 1, priority),	\
+				    dma_pl330_isr,				\
+				    DEVICE_DT_INST_GET(inst),			\
+				    DT_INST_IRQ_BY_IDX(inst, 1, flags));	\
+			irq_enable(DT_INST_IRQN_BY_IDX(inst, 1));		\
+		))								\
+	}
 
-static struct dma_pl330_dev_data pl330_data;
+#define DMA_PL330_INIT(inst)							\
+	COND_CODE_1(DT_INST_IRQ_HAS_IDX(inst, 0),				\
+		    (DMA_PL330_IRQ_CONNECT(inst)), ())				\
+										\
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, microcode), (), (		\
+		static uint8_t __aligned(64)					\
+			dma_pl330_mcode_##inst[DT_INST_PROP_OR(inst, dma_channels, 8) * \
+					       MICROCODE_SIZE_MAX];		\
+	))									\
+										\
+	static struct dma_pl330_ch_config					\
+		dma_pl330_channels_##inst[DT_INST_PROP_OR(inst, dma_channels, 8)]; \
+										\
+	static const struct dma_pl330_config dma_pl330_cfg_##inst = {		\
+		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(inst)),			\
+		.mcode_base = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, microcode), \
+					  (DT_INST_PROP_BY_IDX(inst, microcode, 0)), \
+					  (0U)),				\
+		.mcode_buf = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, microcode), \
+					 (NULL), (dma_pl330_mcode_##inst)),	\
+		.num_channels = DT_INST_PROP_OR(inst, dma_channels, 8),		\
+		.irq_config_func = COND_CODE_1(DT_INST_IRQ_HAS_IDX(inst, 0),	\
+					       (dma_pl330_irq_config_##inst),	\
+					       (NULL)),				\
+		.use_irq = DT_INST_IRQ_HAS_IDX(inst, 0),			\
+		IF_ENABLED(CONFIG_DMA_64BIT, (					\
+			.has_control_regs = DT_INST_REG_HAS_NAME(inst, control_regs), \
+			.control_reg_phys = COND_CODE_1(			\
+				DT_INST_REG_HAS_NAME(inst, control_regs),	\
+				(DT_INST_REG_ADDR_BY_NAME(inst, control_regs)), \
+				(0U)),						\
+			.control_reg_size = COND_CODE_1(			\
+				DT_INST_REG_HAS_NAME(inst, control_regs),	\
+				(DT_INST_REG_SIZE_BY_NAME(inst, control_regs)), \
+				(0U)),						\
+		))								\
+	};									\
+										\
+	static struct dma_pl330_dev_data dma_pl330_data_##inst = {		\
+		.ctx = {							\
+			.magic = DMA_MAGIC,					\
+			.dma_channels = DT_INST_PROP_OR(inst, dma_channels, 8),	\
+		},								\
+		.channels = dma_pl330_channels_##inst,				\
+	};									\
+										\
+	DEVICE_DT_INST_DEFINE(inst, dma_pl330_initialize, NULL,			\
+			      &dma_pl330_data_##inst, &dma_pl330_cfg_##inst,	\
+			      POST_KERNEL, CONFIG_DMA_INIT_PRIORITY,		\
+			      &pl330_driver_api);
 
-DEVICE_DT_INST_DEFINE(0, dma_pl330_initialize, NULL,
-		    &pl330_data, &pl330_config,
-		    POST_KERNEL, CONFIG_DMA_INIT_PRIORITY,
-		    &pl330_driver_api);
+DT_INST_FOREACH_STATUS_OKAY(DMA_PL330_INIT)
