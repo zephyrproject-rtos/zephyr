@@ -62,6 +62,10 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
     this mode.
 
+  * xtensa: :c:func:`barrier_dsync_fence_full` now emits ``EXTW`` and
+    :c:func:`barrier_isync_fence_full` ``ISYNC``, and the barrier API emits
+    fences with XCC too.
+
 * Bluetooth
 
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service
