@@ -65,7 +65,7 @@ static void osdp_handle_in_byte(struct osdp_device *p, uint8_t *buf, int len)
 
 static void osdp_uart_isr(const struct device *dev, void *user_data)
 {
-	size_t len;
+	int len;
 	uint8_t buf[64];
 	struct osdp_device *p = user_data;
 
