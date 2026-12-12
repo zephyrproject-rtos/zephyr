@@ -5,8 +5,21 @@
  */
 
 #include "gatt_common.h"
+
+#include <stdbool.h>
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(gatt_common);
+
+#if defined(CONFIG_BT_MESH_GATT_PROXY)
+#include <zephyr/bluetooth/att.h>
+#include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/gatt.h>
+#include <zephyr/sys/byteorder.h>
+
+#include <testlib/att_read.h>
+#include <testlib/att_write.h>
+#endif
 
 void bt_mesh_test_parse_mesh_gatt_preamble(struct net_buf_simple *buf)
 {
@@ -37,3 +50,40 @@ void bt_mesh_test_parse_mesh_proxy_service(struct net_buf_simple *buf)
 	/* network ID */
 	ASSERT_EQUAL(0x00, net_buf_simple_pull_u8(buf));
 }
+
+#if defined(CONFIG_BT_MESH_GATT_PROXY)
+void bt_mesh_test_gatt_discover(struct bt_conn *conn, const struct bt_uuid *svc_uuid,
+				const struct bt_uuid *data_in_uuid,
+				const struct bt_uuid *data_out_uuid, bool subscribe,
+				uint16_t *data_in, uint16_t *ccc)
+{
+	const uint8_t ccc_write[] = {BT_BYTES_LIST_LE16(BT_GATT_CCC_NOTIFY)};
+	uint16_t svc_start, svc_end, in_handle, out_handle, ccc_handle;
+	int err;
+
+	ASSERT_OK(bt_testlib_gatt_discover_primary(&svc_start, &svc_end, conn, svc_uuid,
+						   BT_ATT_FIRST_ATTRIBUTE_HANDLE,
+						   BT_ATT_LAST_ATTRIBUTE_HANDLE));
+	ASSERT_OK(bt_testlib_gatt_discover_characteristic(&in_handle, NULL, NULL, conn,
+							  data_in_uuid, svc_start, svc_end));
+	ASSERT_OK(bt_testlib_gatt_discover_characteristic(&out_handle, NULL, NULL, conn,
+							  data_out_uuid, svc_start, svc_end));
+	ASSERT_OK(bt_testlib_att_read_by_type_sync(NULL, NULL, &ccc_handle, NULL, conn,
+						   BT_ATT_CHAN_OPT_NONE, BT_UUID_GATT_CCC,
+						   out_handle + 1, svc_end));
+
+	if (subscribe) {
+		err = bt_testlib_att_write(conn, BT_ATT_CHAN_OPT_NONE, ccc_handle, ccc_write,
+					   sizeof(ccc_write));
+		ASSERT_OK_MSG(err, "CCC subscribe failed (err %d)", err);
+	}
+
+	if (data_in) {
+		*data_in = in_handle;
+	}
+
+	if (ccc) {
+		*ccc = ccc_handle;
+	}
+}
+#endif

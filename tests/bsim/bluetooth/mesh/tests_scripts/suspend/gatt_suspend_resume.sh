@@ -17,6 +17,9 @@ source $(dirname "${BASH_SOURCE[0]}")/../../_mesh_test.sh
 #    brief delay. Receiving an adv while DUT is suspended will cause the test to fail.
 # 4. After a delay, the DUT resumes and notifies the Tester, which checks that the
 #    advertising resumes.
+# 5. Proxy client connected and subscribed: disconnected when Mesh is suspended.
+# 6. Proxy client connected without subscription: disconnects while Mesh is suspended.
+# 7. After Mesh is resumed, Proxy client reconnects and subscribes again.
 
 overlay=overlay_gatt_conf
 RunTest mesh_gatt_suspend_resume \

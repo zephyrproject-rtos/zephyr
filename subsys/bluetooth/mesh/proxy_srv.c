@@ -967,7 +967,7 @@ static int proxy_gatt_service_register(void)
 	}
 
 	if (service_registered) {
-		return -EBUSY;
+		return -EALREADY;
 	}
 
 	err = bt_gatt_service_register(&proxy_svc);
@@ -994,7 +994,7 @@ int bt_mesh_proxy_gatt_enable(void)
 	LOG_DBG("");
 
 	err = proxy_gatt_service_register();
-	if (err) {
+	if (err != 0 && err != -EALREADY) {
 		return err;
 	}
 
@@ -1180,16 +1180,19 @@ static void gatt_disconnected(struct bt_conn *conn, uint8_t reason)
 		return;
 	}
 
-	if (!service_registered && bt_mesh_is_provisioned()) {
-		(void)proxy_gatt_service_register();
-		adv_restart_pending = true;
-		return;
-	}
-
 	client = find_client(conn);
 	if (client->cli) {
 		bt_mesh_proxy_role_cleanup(client->cli);
 		client->cli = NULL;
+		adv_restart_pending = true;
+	}
+
+	/* PB-GATT to Proxy hand-over after provisioning. While suspended,
+	 * bt_mesh_resume() registers the service.
+	 */
+	if (!service_registered && bt_mesh_is_provisioned() &&
+	    !atomic_test_bit(bt_mesh.flags, BT_MESH_SUSPENDED)) {
+		(void)proxy_gatt_service_register();
 		adv_restart_pending = true;
 	}
 }
