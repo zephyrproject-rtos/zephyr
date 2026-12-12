@@ -79,6 +79,8 @@ static void adis1647x_gpio_callback(const struct device *dev, struct gpio_callba
 int adis1647x_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adis1647x_config *cfg = dev->config;
 	struct adis1647x_data *drv_data = dev->data;
 	int ret;

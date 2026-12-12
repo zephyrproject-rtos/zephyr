@@ -122,6 +122,8 @@ static void max30009_work_cb(struct k_work *work)
 int max30009_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_max30009);
+
 	const struct max30009_dev_config *cfg = dev->config;
 	struct max30009_data *data = dev->data;
 	uint8_t int_mask;

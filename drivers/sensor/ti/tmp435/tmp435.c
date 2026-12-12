@@ -57,6 +57,8 @@ static int tmp435_one_shot(const struct device *dev)
 
 static int tmp435_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	uint8_t value = 0;
 	int32_t temp = 0;
@@ -112,6 +114,8 @@ static int tmp435_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int tmp435_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct tmp435_data *data = dev->data;
 	const struct tmp435_config *cfg = dev->config;
@@ -144,6 +148,8 @@ static DEVICE_API(sensor, tmp435_driver_api) = {
 
 static int tmp435_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t data = 0;
 	int ret = 0;
 	const struct tmp435_config *cfg = dev->config;

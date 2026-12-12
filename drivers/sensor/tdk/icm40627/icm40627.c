@@ -372,6 +372,8 @@ static inline void icm40627_convert_temp(struct sensor_value *val, int16_t raw_v
 static int icm40627_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int res = 0;
 	const struct icm40627_data *data = dev->data;
 
@@ -479,6 +481,8 @@ static int icm40627_sample_fetch_temp(const struct device *dev)
 
 static int icm40627_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t status;
 	const struct icm40627_config *cfg = dev->config;
 
@@ -536,6 +540,8 @@ cleanup:
 static int icm40627_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int res = 0;
 
 	__ASSERT_NO_MSG(val != NULL);
@@ -585,6 +591,8 @@ static int icm40627_attr_set(const struct device *dev, enum sensor_channel chan,
 static int icm40627_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm40627_data *data = dev->data;
 	int res = 0;
 
@@ -643,6 +651,8 @@ static inline int icm40627_bus_check(const struct device *dev)
 
 static int icm40627_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm40627_config *cfg = dev->config;
 
 	if (icm40627_bus_check(dev) < 0) {

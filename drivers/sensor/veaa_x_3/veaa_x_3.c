@@ -44,6 +44,8 @@ static uint16_t veaa_x_3_kpa_range(const struct veaa_x_3_cfg *cfg)
 static int veaa_x_3_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct veaa_x_3_cfg *cfg = dev->config;
 	uint32_t tmp;
 
@@ -75,6 +77,8 @@ static int veaa_x_3_attr_set(const struct device *dev, enum sensor_channel chan,
 static int veaa_x_3_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct veaa_x_3_cfg *cfg = dev->config;
 
 	if (chan != SENSOR_CHAN_PRESS) {
@@ -93,6 +97,8 @@ static int veaa_x_3_attr_get(const struct device *dev, enum sensor_channel chan,
 
 static int veaa_x_3_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 	const struct veaa_x_3_cfg *cfg = dev->config;
 	struct veaa_x_3_data *data = dev->data;
@@ -125,6 +131,8 @@ static int veaa_x_3_sample_fetch(const struct device *dev, enum sensor_channel c
 static int veaa_x_3_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct veaa_x_3_cfg *cfg = dev->config;
 	struct veaa_x_3_data *data = dev->data;
 	const uint32_t max_adc_val = BIT(cfg->adc.resolution) - 1;
@@ -153,6 +161,8 @@ static DEVICE_API(sensor, veaa_x_3_api_funcs) = {
 
 static int veaa_x_3_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 	const struct veaa_x_3_cfg *cfg = dev->config;
 	const struct dac_channel_cfg dac_cfg = {

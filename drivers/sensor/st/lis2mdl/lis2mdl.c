@@ -128,6 +128,8 @@ static int lis2mdl_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_MAGN_X:
 	case SENSOR_CHAN_MAGN_Y:
@@ -170,6 +172,8 @@ static int lis2mdl_attr_set(const struct device *dev,
 			      enum sensor_attribute attr,
 			      const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ALL:
 	case SENSOR_CHAN_MAGN_X:
@@ -292,6 +296,8 @@ static int lis2mdl_sample_fetch_temp(const struct device *dev)
 static int lis2mdl_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	switch (chan) {
@@ -329,6 +335,8 @@ static DEVICE_API(sensor, lis2mdl_driver_api) = {
 
 static int lis2mdl_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lis2mdl_data *lis2mdl = dev->data;
 	const struct lis2mdl_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;

@@ -58,6 +58,8 @@ static int sgp40_attr_set(const struct device *dev,
 				enum sensor_attribute attr,
 				const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sgp40_data *data = dev->data;
 
 	/*
@@ -134,6 +136,8 @@ static int sgp40_selftest(const struct device *dev)
 static int sgp40_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sgp40_data *data = dev->data;
 	const struct sgp40_config *cfg = dev->config;
 	uint8_t rx_buf[3];
@@ -173,6 +177,8 @@ static int sgp40_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sgp40_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_GAS_RES) {
@@ -210,6 +216,8 @@ static int sgp40_pm_action(const struct device *dev,
 
 static int sgp40_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sgp40_config *cfg = dev->config;
 	struct sensor_value comp_data;
 

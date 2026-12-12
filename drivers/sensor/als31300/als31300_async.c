@@ -201,5 +201,7 @@ static void als31300_submit_one_shot(const struct device *dev, struct rtio_iodev
  */
 void als31300_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, allegro_als31300);
+
 	als31300_submit_one_shot(dev, iodev_sqe);
 }

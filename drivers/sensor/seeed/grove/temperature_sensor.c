@@ -50,6 +50,8 @@ static struct adc_sequence adc_table = {
 static int gts_sample_fetch(const struct device *dev,
 			    enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gts_config *cfg = dev->config;
 
 	return adc_read(cfg->adc, &adc_table);
@@ -59,6 +61,8 @@ static int gts_channel_get(const struct device *dev,
 			   enum sensor_channel chan,
 			   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct gts_data *drv_data = dev->data;
 	const struct gts_config *cfg = dev->config;
 	double dval;

@@ -70,6 +70,8 @@ static void tmag5170_gpio_callback(const struct device *port, struct gpio_callba
 int tmag5170_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmag5170_data *data = dev->data;
 
 	if (trig->type != SENSOR_TRIG_DATA_READY) {

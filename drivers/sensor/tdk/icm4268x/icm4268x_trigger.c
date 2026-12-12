@@ -80,6 +80,8 @@ static void icm4268x_work_handler(struct k_work *work)
 int icm4268x_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm4268x);
+
 	struct icm4268x_dev_data *data = dev->data;
 	const struct icm4268x_dev_cfg *cfg = dev->config;
 	uint8_t status;

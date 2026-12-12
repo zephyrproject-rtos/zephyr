@@ -239,6 +239,8 @@ static int pac194x_read_56(const struct device *dev, uint8_t reg, uint64_t *data
 
 static int pac194x_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, microchip_pac194x);
+
 	struct pac194x_data *data = dev->data;
 	uint8_t chan_id;
 	int ret;
@@ -532,6 +534,8 @@ static int pac194x_parse_sensor_acc_avg(const struct device *dev, uint16_t ch_id
 static int pac194x_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, microchip_pac194x);
+
 	enum pac194x_sensor_channel chan_priv = (enum pac194x_sensor_channel)chan;
 	struct pac194x_data *data = dev->data;
 	uint8_t action;
@@ -624,6 +628,8 @@ static int pac194x_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, microchip_pac194x);
+
 	const struct pac194x_config *config = dev->config;
 	struct pac194x_data *data = dev->data;
 	uint8_t chan_id = pac194x_sensor_channel_to_chan_id(chan);
@@ -916,6 +922,8 @@ static int pac194x_configure_channels(const struct device *dev)
 
 static int pac194x_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, microchip_pac194x);
+
 	const struct pac194x_config *config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

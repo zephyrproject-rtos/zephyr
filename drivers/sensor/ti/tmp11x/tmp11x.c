@@ -228,6 +228,8 @@ static inline int tmp11x_device_id_check(const struct device *dev, uint16_t *id)
 
 static int tmp11x_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp11x_data *drv_data = dev->data;
 	uint16_t value;
 	uint16_t cfg_reg = 0;
@@ -282,6 +284,8 @@ static void tmp11x_temperature_to_sensor_value(int16_t temperature, struct senso
 static int tmp11x_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp11x_data *drv_data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -353,6 +357,8 @@ static int tmp11x_attr_store_reload(const struct device *dev)
 static int tmp11x_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tmp11x_dev_config *cfg = dev->config;
 	struct tmp11x_data *drv_data = dev->data;
 	int16_t value;
@@ -493,6 +499,8 @@ static int tmp11x_attr_set(const struct device *dev, enum sensor_channel chan,
 static int tmp11x_attr_get(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_TMP11X_TRIGGER
 	struct tmp11x_data *drv_data = dev->data;
 #endif
@@ -567,6 +575,8 @@ static DEVICE_API(sensor, tmp11x_driver_api) = {
 
 static int tmp11x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tmp11x_data *drv_data = dev->data;
 	const struct tmp11x_dev_config *cfg = dev->config;
 	int rc;

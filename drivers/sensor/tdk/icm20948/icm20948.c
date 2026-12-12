@@ -64,6 +64,8 @@ static void icm20948_convert_temp(struct sensor_value *val, int16_t raw)
 
 static int icm20948_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct icm20948_data *data = dev->data;
 #ifdef CONFIG_ICM20948_MAGN_EN
 	uint8_t buf[ICM20948_DATA_LEN + ICM20948_MAGN_LEN];
@@ -119,6 +121,8 @@ static int icm20948_sample_fetch(const struct device *dev, enum sensor_channel c
 static int icm20948_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm20948_config *cfg = dev->config;
 	struct icm20948_data *data = dev->data;
 	uint8_t shift = 14 - cfg->accel_fs;
@@ -196,6 +200,8 @@ static int icm20948_channel_get(const struct device *dev, enum sensor_channel ch
 
 static int icm20948_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm20948_config *cfg = dev->config;
 	struct icm20948_data *data = dev->data;
 	uint8_t accel_dlpf = icm20948_accel_dlpf[cfg->accel_dlpf];

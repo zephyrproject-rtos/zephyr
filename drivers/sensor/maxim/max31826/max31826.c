@@ -148,6 +148,8 @@ out:
 static int max31826_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31826_data *data = dev->data;
 	int status;
 
@@ -175,6 +177,8 @@ static int max31826_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31826_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -221,6 +225,8 @@ static int max31826_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr,
 			     const struct sensor_value *thr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max31826_data *data = dev->data;
 
 	if ((enum sensor_attribute_w1)attr != SENSOR_ATTR_W1_ROM) {
@@ -240,6 +246,8 @@ static DEVICE_API(sensor, max31826_driver_api) = {
 
 static int max31826_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max31826_config *cfg = dev->config;
 	struct max31826_data *data = dev->data;
 

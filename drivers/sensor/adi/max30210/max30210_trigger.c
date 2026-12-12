@@ -122,6 +122,8 @@ static void max30210_work_cb(struct k_work *work)
 int max30210_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_max30210);
+
 	const struct max30210_config *config = dev->config;
 	struct max30210_data *data = dev->data;
 	int ret = 0;

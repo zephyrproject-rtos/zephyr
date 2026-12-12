@@ -132,6 +132,8 @@ static struct adc_config *adc_cfg_get(const struct device *dev, enum sensor_chan
 int npm2100_vbat_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *valp)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t *result = NULL;
 
 	if ((uint32_t)chan == SENSOR_CHAN_NPM2100_DPS_DURATION) {
@@ -193,6 +195,8 @@ int npm2100_vbat_channel_get(const struct device *dev, enum sensor_channel chan,
 
 int npm2100_vbat_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npm2100_vbat_config *const config = dev->config;
 	struct npm2100_vbat_data *data = dev->data;
 	int ret;
@@ -258,6 +262,8 @@ int npm2100_vbat_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int npm2100_vbat_attr_get(const struct device *dev, enum sensor_channel chan,
 				 enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npm2100_vbat_config *const config = dev->config;
 
 	if (attr == SENSOR_ATTR_FEATURE_MASK) {
@@ -343,6 +349,8 @@ static int npm2100_vbat_attr_get(const struct device *dev, enum sensor_channel c
 static int npm2100_vbat_attr_set(const struct device *dev, enum sensor_channel chan,
 				 enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct npm2100_vbat_config *const config = dev->config;
 	int ret;
 

@@ -42,6 +42,8 @@ static inline int mc3419_set_op_mode(const struct mc3419_config *cfg,
 static int mc3419_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	const struct mc3419_config *cfg = dev->config;
 	struct mc3419_driver_data *data = dev->data;
@@ -68,6 +70,8 @@ static int mc3419_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct mc3419_driver_data *data = dev->data;
 
@@ -180,6 +184,8 @@ static int mc3419_trigger_set(const struct device *dev,
 			      const struct sensor_trigger *trig,
 			      sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	const struct mc3419_config *cfg = dev->config;
 	struct mc3419_driver_data *data = dev->data;
@@ -208,6 +214,8 @@ static int mc3419_attr_set(const struct device *dev,
 			   enum sensor_attribute attr,
 			   const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct mc3419_driver_data *data = dev->data;
 
@@ -251,6 +259,8 @@ exit:
 
 static int mc3419_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 	struct mc3419_driver_data *data = dev->data;
 	const struct mc3419_config *cfg = dev->config;

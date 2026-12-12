@@ -84,6 +84,8 @@ static int ina230_set_alert(const struct device *dev, const struct sensor_value 
 static int ina230_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_ina230, ti_ina232, ti_ina236);
+
 	if (attr == SENSOR_ATTR_FEATURE_MASK) {
 		return ina230_set_feature_mask(dev, val);
 	}
@@ -132,6 +134,8 @@ static int ina230_get_alert(const struct device *dev, struct sensor_value *val)
 static int ina230_attr_get(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_ina230, ti_ina232, ti_ina236);
+
 	if (attr == SENSOR_ATTR_FEATURE_MASK) {
 		return ina230_get_feature_mask(dev, val);
 	}

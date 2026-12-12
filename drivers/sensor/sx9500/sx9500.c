@@ -48,6 +48,8 @@ static const uint8_t sx9500_reg_defaults[] = {
 static int sx9500_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sx9500_data *data = dev->data;
 	const struct sx9500_config *cfg = dev->config;
 
@@ -60,6 +62,8 @@ static int sx9500_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sx9500_data *data = (struct sx9500_data *) dev->data;
 
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_PROX);
@@ -112,6 +116,8 @@ static int sx9500_init_chip(const struct device *dev)
 
 int sx9500_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sx9500_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->i2c.bus)) {

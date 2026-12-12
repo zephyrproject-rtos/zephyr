@@ -31,6 +31,8 @@ int iis2mdc_trigger_set(const struct device *dev,
 			  const struct sensor_trigger *trig,
 			  sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iis2mdc_data *iis2mdc = dev->data;
 	int16_t raw[3];
 

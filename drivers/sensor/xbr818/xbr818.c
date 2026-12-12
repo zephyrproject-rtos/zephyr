@@ -48,6 +48,8 @@ static int xbr818_disable_i2c(const struct device *dev)
 
 static int xbr818_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xbr818_config *config = dev->config;
 	struct xbr818_data *data = dev->data;
 	int ret;
@@ -69,6 +71,8 @@ static int xbr818_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int xbr818_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xbr818_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_PROX) {
@@ -85,6 +89,8 @@ static int xbr818_channel_get(const struct device *dev, enum sensor_channel chan
 static int xbr818_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xbr818_config *config = dev->config;
 	int ret;
 	uint8_t tmp[3];
@@ -183,6 +189,8 @@ static int xbr818_attr_set(const struct device *dev, enum sensor_channel chan,
 static int xbr818_attr_get(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xbr818_config *config = dev->config;
 	int ret;
 	uint8_t tmp[3];
@@ -280,6 +288,8 @@ static void xbr818_gpio_callback(const struct device *dev, struct gpio_callback 
 static int xbr818_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			      sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xbr818_config *config = dev->config;
 	struct xbr818_data *data = dev->data;
 	int ret;
@@ -362,6 +372,8 @@ static int xbr818_init_defaults(const struct device *dev)
 
 static int xbr818_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xbr818_config *config = dev->config;
 	struct xbr818_data *data = dev->data;
 	int ret;

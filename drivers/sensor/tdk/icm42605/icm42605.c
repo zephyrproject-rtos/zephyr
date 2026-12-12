@@ -74,6 +74,8 @@ static int icm42605_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm42605_data *drv_data = dev->data;
 
 	switch (chan) {
@@ -173,6 +175,8 @@ int icm42605_tap_fetch(const struct device *dev)
 static int icm42605_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int result = 0;
 	uint16_t fifo_count = 0;
 	struct icm42605_data *drv_data = dev->data;
@@ -261,6 +265,8 @@ static int icm42605_attr_set(const struct device *dev,
 			     enum sensor_attribute attr,
 			     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct icm42605_data *drv_data = dev->data;
 
 	__ASSERT_NO_MSG(val != NULL);
@@ -331,6 +337,8 @@ static int icm42605_attr_get(const struct device *dev,
 			     enum sensor_attribute attr,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm42605_data *drv_data = dev->data;
 
 	__ASSERT_NO_MSG(val != NULL);
@@ -398,6 +406,8 @@ static int icm42605_data_init(struct icm42605_data *data,
 
 static int icm42605_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct icm42605_data *drv_data = dev->data;
 	const struct icm42605_config *cfg = dev->config;
 

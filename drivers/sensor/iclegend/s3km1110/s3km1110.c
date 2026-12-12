@@ -186,6 +186,8 @@ static int s3km1110_parse_report(const uint8_t *payload, size_t payload_len,
 
 static int s3km1110_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s3km1110_config *config = dev->config;
 	struct s3km1110_data *data = dev->data;
 	int rc;
@@ -231,6 +233,8 @@ static int s3km1110_sample_fetch(const struct device *dev, enum sensor_channel c
 static int s3km1110_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s3km1110_data *data = dev->data;
 
 	switch ((uint32_t)chan) {
@@ -275,6 +279,8 @@ static DEVICE_API(sensor, s3km1110_driver_api) = {
 
 static int s3km1110_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct s3km1110_config *config = dev->config;
 	struct s3km1110_data *data = dev->data;
 	int rc;

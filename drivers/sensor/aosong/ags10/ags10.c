@@ -40,6 +40,8 @@ static int ags10_read(const struct device *dev, uint8_t cmd, uint8_t *data, uint
 
 static int ags10_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_VOC && chan != SENSOR_CHAN_ALL) {
 		return -ENOTSUP;
 	}
@@ -69,6 +71,8 @@ static int ags10_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int ags10_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ags10_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_VOC) {
@@ -84,6 +88,8 @@ static int ags10_channel_get(const struct device *dev, enum sensor_channel chan,
 
 static int ags10_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ags10_config *conf = dev->config;
 	struct ags10_data *data = dev->data;
 	int ret;

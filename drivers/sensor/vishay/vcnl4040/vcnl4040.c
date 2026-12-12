@@ -53,6 +53,8 @@ int vcnl4040_write(const struct device *dev, uint8_t reg, uint16_t value)
 static int vcnl4040_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vcnl4040_data *data = dev->data;
 	int ret = 0;
 
@@ -92,6 +94,8 @@ static int vcnl4040_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vcnl4040_data *data = dev->data;
 	int ret = 0;
 
@@ -251,6 +255,8 @@ static int vcnl4040_pm_action(const struct device *dev,
 
 static int vcnl4040_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vcnl4040_config *config = dev->config;
 	struct vcnl4040_data *data = dev->data;
 	uint16_t id;

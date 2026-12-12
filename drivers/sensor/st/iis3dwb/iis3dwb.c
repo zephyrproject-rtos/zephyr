@@ -95,6 +95,8 @@ static int iis3dwb_set_fs(const struct device *dev, int32_t fs)
 static int iis3dwb_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL) {
 		LOG_WRN("attr_set() not supported on this channel.");
 		return -ENOTSUP;
@@ -236,6 +238,8 @@ static void iis3dwb_submit_one_shot(const struct device *dev, struct rtio_iodev_
 
 void iis3dwb_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {
@@ -283,6 +287,8 @@ static int iis3dwb_init_chip(const struct device *dev)
 
 static int iis3dwb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct iis3dwb_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	int ret;

@@ -415,6 +415,8 @@ static inline void icm20689_convert_temp(struct sensor_value *val, int16_t raw_v
 static int icm20689_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int res = 0;
 	const struct icm20689_data *data = dev->data;
 	const struct icm20689_config *cfg = dev->config;
@@ -550,6 +552,8 @@ static int icm20689_sample_fetch_all(const struct device *dev)
 
 static int icm20689_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int res;
 
 	icm20689_lock(dev);
@@ -733,6 +737,8 @@ static int icm20689_sampling_frequency_get(const struct icm20689_data *data,
 static int icm20689_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct icm20689_data *data = dev->data;
 	struct sensor_value expected;
 	int32_t fs;
@@ -801,6 +807,8 @@ static int icm20689_attr_set(const struct device *dev, enum sensor_channel chan,
 static int icm20689_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm20689_data *data = dev->data;
 	int ret;
 
@@ -890,6 +898,8 @@ static int icm20689_apply_config(const struct device *dev,
 
 static int icm20689_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm20689_config *config = dev->config;
 	struct icm20689_data *data = dev->data;
 	int ret;

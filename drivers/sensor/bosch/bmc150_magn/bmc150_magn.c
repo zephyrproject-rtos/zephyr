@@ -284,6 +284,8 @@ static int32_t bmc150_magn_compensate_z(struct bmc150_magn_trim_regs *tregs,
 static int bmc150_magn_sample_fetch(const struct device *dev,
 				    enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmc150_magn_data *data = dev->data;
 	const struct bmc150_magn_config *config = dev->config;
 	uint16_t values[BMC150_MAGN_AXIS_XYZR_MAX];
@@ -329,6 +331,8 @@ static int bmc150_magn_channel_get(const struct device *dev,
 				   enum sensor_channel chan,
 				   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmc150_magn_data *data = dev->data;
 
 	switch (chan) {
@@ -429,6 +433,8 @@ static int bmc150_magn_attr_set(const struct device *dev,
 				enum sensor_attribute attr,
 				const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmc150_magn_data *data = dev->data;
 
 	switch (attr) {
@@ -562,6 +568,8 @@ err_poweroff:
 
 static int bmc150_magn_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bmc150_magn_config * const config =
 					  dev->config;
 

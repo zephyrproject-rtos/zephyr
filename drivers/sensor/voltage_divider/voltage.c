@@ -33,6 +33,8 @@ struct voltage_data {
 
 static int fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct voltage_config *config = dev->config;
 	struct voltage_data *data = dev->data;
 	int ret;
@@ -62,6 +64,8 @@ static int fetch(const struct device *dev, enum sensor_channel chan)
 
 static int get(const struct device *dev, enum sensor_channel chan, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct voltage_config *config = dev->config;
 	struct voltage_data *data = dev->data;
 	int32_t raw_val;

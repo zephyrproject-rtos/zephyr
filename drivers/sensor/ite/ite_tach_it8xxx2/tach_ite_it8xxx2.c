@@ -112,6 +112,8 @@ static bool tach_ch_is_valid(const struct device *dev, int tach_ch)
 
 static int tach_it8xxx2_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_it8xxx2_config *const config = dev->config;
 	volatile uint8_t *reg_fxtlrr = (uint8_t *)config->reg_fxtlrr;
 	volatile uint8_t *reg_fxtmrr = (uint8_t *)config->reg_fxtmrr;
@@ -145,6 +147,8 @@ static int tach_it8xxx2_sample_fetch(const struct device *dev, enum sensor_chann
 static int tach_it8xxx2_channel_get(const struct device *dev, enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_it8xxx2_config *const config = dev->config;
 	int tachx = ((config->dvs_bit) == IT8XXX2_PWM_T0DVS) ? 0 : 1;
 	int p = config->pulses_per_round;
@@ -184,6 +188,8 @@ static int tach_it8xxx2_channel_get(const struct device *dev, enum sensor_channe
 
 static int tach_it8xxx2_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_it8xxx2_config *const config = dev->config;
 	volatile uint8_t *reg_tswctlr = (uint8_t *)config->reg_tswctlr;
 	int tach_ch = config->channel;

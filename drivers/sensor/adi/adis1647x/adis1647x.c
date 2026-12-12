@@ -63,6 +63,8 @@ int adis1647x_get_data(const struct device *dev, struct adis1647x_sample_data *s
 
 static int adis1647x_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(chan);
 
 	struct adis1647x_data *data = dev->data;
@@ -88,6 +90,8 @@ static int adis1647x_sample_fetch(const struct device *dev, enum sensor_channel 
 static int adis1647x_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adis1647x_data *data = dev->data;
 
 	switch (chan) {
@@ -179,6 +183,8 @@ static const struct adis1647x_model_cfg adis1647x_model_table[] = {
 
 static int adis1647x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adis1647x_config *cfg = dev->config;
 	struct adis1647x_data *data = dev->data;
 	int ret;

@@ -492,6 +492,8 @@ static int bma400_attr_set_bwp(const struct sensor_value *val,
 static int bma400_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bma400_data *data = dev->data;
 	struct bma400_runtime_config new_config = data->cfg;
 	int res = 0;
@@ -561,6 +563,8 @@ static int bma400_attr_set(const struct device *dev, enum sensor_channel chan,
 static int bma400_attr_get(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bma400_data *data = dev->data;
 	int res = 0;
 	uint8_t reg_val;
@@ -621,6 +625,8 @@ static int bma400_attr_get(const struct device *dev, enum sensor_channel chan,
  */
 static int bma400_chip_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bma400_data *bma400 = dev->data;
 	const struct bma400_config *cfg = dev->config;
 	int status;

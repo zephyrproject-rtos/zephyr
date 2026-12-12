@@ -321,6 +321,8 @@ static int adxl362_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (attr) {
 	case SENSOR_ATTR_UPPER_THRESH:
 	case SENSOR_ATTR_LOWER_THRESH:
@@ -528,6 +530,8 @@ int adxl362_set_interrupt_mode(const struct device *dev, uint8_t mode)
 static int adxl362_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adxl362_data *data = dev->data;
 	int16_t buf[4];
 	int ret;
@@ -626,6 +630,8 @@ static int adxl362_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adxl362_data *data = dev->data;
 
 	switch (chan) {
@@ -766,6 +772,8 @@ static int adxl362_chip_init(const struct device *dev)
  */
 static int adxl362_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adxl362_config *config = dev->config;
 	uint8_t value = 0;
 	int err;

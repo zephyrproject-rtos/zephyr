@@ -136,6 +136,8 @@ static int als31300_read_sensor_data(const struct device *dev, enum sensor_chann
 
 static int als31300_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct als31300_readings readings;
 
 	return als31300_read_sensor_data(dev, chan, &readings);
@@ -144,6 +146,8 @@ static int als31300_sample_fetch(const struct device *dev, enum sensor_channel c
 static int als31300_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct als31300_data *data = dev->data;
 	int32_t raw_val;
 	int32_t converted_val;
@@ -219,6 +223,8 @@ static int als31300_configure_device(const struct device *dev)
  */
 static int als31300_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct als31300_config *cfg = dev->config;
 	int ret;
 

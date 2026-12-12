@@ -82,6 +82,8 @@ static void accumulate(struct qdec_nrfx_data *data, int32_t acc)
 static int qdec_nrfx_sample_fetch(const struct device *dev,
 				  enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_nrfx_data *data = dev->data;
 	int32_t acc;
 	uint32_t accdbl;
@@ -113,6 +115,8 @@ static int qdec_nrfx_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_nrfx_data *data = dev->data;
 	const struct qdec_nrfx_config *config = dev->config;
 	unsigned int key;
@@ -140,6 +144,8 @@ static int qdec_nrfx_trigger_set(const struct device *dev,
 				 const struct sensor_trigger *trig,
 				 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_nrfx_data *data = dev->data;
 	unsigned int key;
 
@@ -398,6 +404,8 @@ static void qdec_pm_resume(const struct device *dev)
 
 static int qdec_nrfx_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
 		qdec_pm_resume(dev);

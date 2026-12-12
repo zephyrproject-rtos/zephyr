@@ -87,6 +87,8 @@ int adxl355_trigger_set(const struct device *dev, const struct sensor_trigger *t
 			sensor_trigger_handler_t handler)
 
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adxl355);
+
 	const struct adxl355_dev_config *cfg = dev->config;
 	struct adxl355_data *data = dev->data;
 	uint8_t int_mask;

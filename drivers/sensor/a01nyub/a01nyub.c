@@ -90,6 +90,8 @@ static inline int a01nyub_poll_data(const struct device *dev)
 static int a01nyub_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct a01nyub_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DISTANCE) {
@@ -105,6 +107,8 @@ static int a01nyub_channel_get(const struct device *dev, enum sensor_channel cha
 
 static int a01nyub_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_ALL);
 
 	if (chan == SENSOR_CHAN_DISTANCE || chan == SENSOR_CHAN_ALL) {
@@ -158,6 +162,8 @@ static void a01nyub_uart_isr(const struct device *uart_dev, void *user_data)
 
 static int a01nyub_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct a01nyub_cfg *cfg = dev->config;
 	int ret = 0;
 

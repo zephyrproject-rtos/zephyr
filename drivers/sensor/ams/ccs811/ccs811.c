@@ -223,6 +223,8 @@ int ccs811_envdata_update(const struct device *dev,
 static int ccs811_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ccs811_data *drv_data = dev->data;
 	const struct ccs811_config *config = dev->config;
 	struct ccs811_result_type *rp = &drv_data->result;
@@ -261,6 +263,8 @@ static int ccs811_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ccs811_data *drv_data = dev->data;
 	const struct ccs811_result_type *rp = &drv_data->result;
 	uint32_t uval;
@@ -423,6 +427,8 @@ int ccs811_set_thresholds(const struct device *dev)
 
 static int ccs811_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ccs811_data *drv_data = dev->data;
 	const struct ccs811_config *config = dev->config;
 	int ret = 0;

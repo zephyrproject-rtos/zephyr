@@ -154,6 +154,8 @@ void icm566xx_temp_c(int32_t in, int32_t *out_c, uint32_t *out_uc)
 
 static int icm566xx_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm566xx, invensense_icm56622, invensense_icm56686);
+
 	int err;
 	struct icm566xx_data *data = dev->data;
 	struct icm566xx_encoded_data *edata = &data->edata;
@@ -299,6 +301,8 @@ static int icm566xx_gyro_config(struct icm566xx_data *drv_data, enum sensor_attr
 static int icm566xx_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm566xx, invensense_icm56622, invensense_icm56686);
+
 	struct icm566xx_data *drv_data = dev->data;
 
 	__ASSERT_NO_MSG(val != NULL);
@@ -350,6 +354,8 @@ static int icm566xx_attr_set(const struct device *dev, enum sensor_channel chan,
 static int icm566xx_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm566xx, invensense_icm56622, invensense_icm56686);
+
 	const struct icm566xx_config *cfg = dev->config;
 	int res = 0;
 
@@ -372,6 +378,8 @@ static int icm566xx_attr_get(const struct device *dev, enum sensor_channel chan,
 static int icm566xx_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm566xx, invensense_icm56622, invensense_icm56686);
+
 	struct icm566xx_data *data = dev->data;
 #if defined(CONFIG_TDK_APEX) && defined(CONFIG_DT_HAS_INVENSENSE_ICM56686_ENABLED)
 	const struct icm566xx_config *cfg = dev->config;
@@ -558,6 +566,8 @@ static inline void icm566xx_submit_one_shot(const struct device *dev,
 
 static void icm566xx_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm566xx, invensense_icm56622, invensense_icm56686);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {
@@ -588,6 +598,8 @@ static DEVICE_API(sensor, icm566xx_driver_api) = {
 
 static int icm566xx_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm566xx, invensense_icm56622, invensense_icm56686);
+
 	struct icm566xx_data *data = dev->data;
 	const struct icm566xx_config *cfg = dev->config;
 	uint8_t read_val = 0;

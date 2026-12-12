@@ -55,6 +55,8 @@ static int hs300x_read_sample(const struct device *dev, uint16_t *t_sample, uint
 
 static int hs300x_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hs300x_data *data = dev->data;
 	const struct hs300x_config *cfg = dev->config;
 	int rc;
@@ -125,6 +127,8 @@ static void hs300x_rh_convert(struct sensor_value *val, uint16_t raw)
 static int hs300x_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hs300x_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_AMBIENT_TEMP) {
@@ -140,6 +144,8 @@ static int hs300x_channel_get(const struct device *dev, enum sensor_channel chan
 
 static int hs300x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hs300x_config *cfg = dev->config;
 
 	if (!i2c_is_ready_dt(&cfg->bus)) {
