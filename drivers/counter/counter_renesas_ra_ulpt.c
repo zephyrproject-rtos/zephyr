@@ -30,6 +30,7 @@
 #include <zephyr/irq.h>
 #include <zephyr/drivers/counter.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/pm/device.h>
 
 #include "r_ulpt.h"
 #include "rp_ulpt.h"
@@ -606,6 +607,54 @@ static uint32_t counter_renesas_ra_ulpt_get_freq(const struct device *dev)
 	return info.clock_frequency;
 }
 
+#ifdef CONFIG_PM_DEVICE
+static int counter_renesas_ra_ulpt_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	struct counter_renesas_ra_ulpt_data *data = dev->data;
+	timer_status_t status;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		if (data->fsp_ctrl.open != 0U) {
+			break;
+		}
+
+		if (R_ULPT_Open(&data->fsp_ctrl, &data->fsp_cfg) != FSP_SUCCESS) {
+			return -EIO;
+		}
+
+		break;
+	case PM_DEVICE_ACTION_SUSPEND:
+		if (data->fsp_ctrl.open == 0U) {
+			break;
+		}
+
+		if (R_ULPT_StatusGet(&data->fsp_ctrl, &status) != FSP_SUCCESS) {
+			return -EIO;
+		}
+
+		/* Closing resets the counter, so a running counter or an armed alarm
+		 * cannot be preserved across suspend.
+		 */
+		if ((status.state == TIMER_STATE_COUNTING) ||
+		    (data->alarm[TIMER_COMPARE_MATCH_A].callback != NULL) ||
+		    (data->alarm[TIMER_COMPARE_MATCH_B].callback != NULL)) {
+			return -EBUSY;
+		}
+
+		if (R_ULPT_Close(&data->fsp_ctrl) != FSP_SUCCESS) {
+			return -EIO;
+		}
+
+		break;
+	default:
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_PM_DEVICE */
+
 static int counter_renesas_ra_ulpt_init(const struct device *dev)
 {
 	const struct counter_renesas_ra_ulpt_config *config = dev->config;
@@ -634,7 +683,11 @@ static int counter_renesas_ra_ulpt_init(const struct device *dev)
 
 	config->irq_config_func();
 
+#ifdef CONFIG_PM_DEVICE
+	return pm_device_driver_init(dev, counter_renesas_ra_ulpt_pm_action);
+#else
 	return 0;
+#endif
 }
 
 static DEVICE_API(counter, counter_renesas_ra_ulpt_driver_api) = {
@@ -744,7 +797,9 @@ static DEVICE_API(counter, counter_renesas_ra_ulpt_driver_api) = {
 		.top_value = UINT32_MAX - 1U,                                                      \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, counter_renesas_ra_ulpt_init, NULL,                            \
+	PM_DEVICE_DT_INST_DEFINE(inst, counter_renesas_ra_ulpt_pm_action);                         \
+                                                                                                   \
+	DEVICE_DT_INST_DEFINE(inst, counter_renesas_ra_ulpt_init, PM_DEVICE_DT_INST_GET(inst),     \
 			      &counter_renesas_ra_ulpt_data##inst,                                 \
 			      &counter_renesas_ra_ulpt_cfg##inst, POST_KERNEL,                     \
 			      CONFIG_COUNTER_INIT_PRIORITY, &counter_renesas_ra_ulpt_driver_api);
