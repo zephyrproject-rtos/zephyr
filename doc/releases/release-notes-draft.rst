@@ -387,6 +387,10 @@ Libraries / Subsystems
     hold no value, such as a reset or a one-shot capture trigger, for which the driver is called on
     each write. :c:macro:`VIDEO_CTRL_FLAG_EXECUTE_ON_WRITE` makes a control with a value, such as
     a relative pan or zoom step, call the driver on each write even when the value does not change.
+  * :c:struct:`video_format` carries the colorimetry of the image: colorspace, transfer function,
+    Y'CbCr encoding and quantization range, with the names and values of Linux V4L2. Encoders copy
+    the colorimetry of their input to their output format, so they can signal it in the bitstream,
+    for example in the H264 VUI.
 
 * Shell
 
