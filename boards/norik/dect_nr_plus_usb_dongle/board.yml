@@ -6,3 +6,4 @@ board:
   - name: nrf9151
     variants:
     - name: ns
+  - name: rp2040
