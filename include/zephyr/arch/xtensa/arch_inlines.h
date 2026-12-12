@@ -94,11 +94,11 @@ static ALWAYS_INLINE unsigned int arch_num_cpus(void)
 }
 
 /**
- * @brief Set up the shared coprocessor on the calling CPU
+ * @brief Set up the shared coprocessors on the calling CPU
  *
  * Eager sharing saves the coprocessor registers on interrupt entry, which
- * needs the coprocessor enabled whatever state the boot ROM left CPENABLE
- * in. Lazy sharing needs no setup: xtensa_switch() disables the coprocessor
+ * needs the coprocessors enabled whatever state the boot ROM left CPENABLE
+ * in. Lazy sharing needs no setup: xtensa_switch() disables the coprocessors
  * on the switch to the first thread.
  */
 static ALWAYS_INLINE void xtensa_cp_sharing_cpu_init(void)
@@ -106,7 +106,7 @@ static ALWAYS_INLINE void xtensa_cp_sharing_cpu_init(void)
 #ifdef CONFIG_XTENSA_EAGER_CP_SHARING
 	uint32_t cpenable = XTENSA_RSR("cpenable");
 
-	XTENSA_WSR("cpenable", cpenable | BIT(XTENSA_CP_ID));
+	XTENSA_WSR("cpenable", cpenable | XTENSA_CP_MASK);
 	__asm__ volatile("rsync");
 #endif
 }

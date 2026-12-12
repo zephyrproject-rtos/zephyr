@@ -357,9 +357,9 @@ __switch_swap_same_domain:
 #if defined(CONFIG_XTENSA_EAGER_CP_SHARING)
 	call0 _xtensa_cp_save
 #elif defined(CONFIG_XTENSA_LAZY_CP_SHARING)
-	/* Disable the shared coprocessor */
+	/* Disable the shared coprocessors */
 	rsr a6, CPENABLE
-	movi a7, ~(1 << XTENSA_CP_ID)
+	movi a7, ~XTENSA_CP_MASK
 	and a6, a6, a7
 	wsr a6, CPENABLE
 #endif

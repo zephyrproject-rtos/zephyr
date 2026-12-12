@@ -59,7 +59,27 @@ struct _thread_arch {
 
 #ifdef CONFIG_XTENSA_LAZY_CP_SHARING
 	/* A non-BSA region is required for lazy save/restore */
-	uint8_t cp_regs[XTENSA_CP_SA_SIZE] __aligned(XTENSA_CP_SA_ALIGN);
+#ifdef CONFIG_XTENSA_CP1_SHARING
+	uint8_t cp1_regs[XCHAL_CP1_SA_SIZE] __aligned(XCHAL_CP1_SA_ALIGN);
+#endif
+#ifdef CONFIG_XTENSA_CP2_SHARING
+	uint8_t cp2_regs[XCHAL_CP2_SA_SIZE] __aligned(XCHAL_CP2_SA_ALIGN);
+#endif
+#ifdef CONFIG_XTENSA_CP3_SHARING
+	uint8_t cp3_regs[XCHAL_CP3_SA_SIZE] __aligned(XCHAL_CP3_SA_ALIGN);
+#endif
+#ifdef CONFIG_XTENSA_CP4_SHARING
+	uint8_t cp4_regs[XCHAL_CP4_SA_SIZE] __aligned(XCHAL_CP4_SA_ALIGN);
+#endif
+#ifdef CONFIG_XTENSA_CP5_SHARING
+	uint8_t cp5_regs[XCHAL_CP5_SA_SIZE] __aligned(XCHAL_CP5_SA_ALIGN);
+#endif
+#ifdef CONFIG_XTENSA_CP6_SHARING
+	uint8_t cp6_regs[XCHAL_CP6_SA_SIZE] __aligned(XCHAL_CP6_SA_ALIGN);
+#endif
+#ifdef CONFIG_XTENSA_CP7_SHARING
+	uint8_t cp7_regs[XCHAL_CP7_SA_SIZE] __aligned(XCHAL_CP7_SA_ALIGN);
+#endif
 #endif
 
 #ifdef CONFIG_XTENSA_LIBC
