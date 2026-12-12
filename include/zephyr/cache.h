@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2015 Wind River Systems, Inc.
  * Copyright (c) 2022 Carlo Caione <ccaione@baylibre.com>
+ * SPDX-FileCopyrightText: 2026 Abderrahmane JARMOUNI
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -15,7 +16,9 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/arch/cpu.h>
+#include <zephyr/toolchain.h>
 #include <zephyr/debug/sparse.h>
+#include <zephyr/linker/sections.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -35,10 +38,89 @@ extern "C" {
 /**
  * @defgroup cache_interface Cache Interface
  * @since 3.3
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup os_services
  * @{
  */
+
+#if defined(CONFIG_DCACHE_LINE_SIZE) || defined(__DOXYGEN__)
+/**
+ * @brief Ensures a variable is aligned to the data cache line size.
+ *
+ * Use this attribute to align a variable's address to the system's data cache line size,
+ * as defined by @kconfig_dep{CONFIG_DCACHE_LINE_SIZE} (shall be a positive power of 2).
+ * This is important for variables that are accessed by hardware peripherals
+ * or DMA engines, where cache line alignment helps ensure correct cache
+ * maintenance (e.g., flush or invalidate).
+ *
+ * @note This attribute changes the alignment of the variable but does NOT change
+ * the variable's size. Also it does not guarantee that the variable maps to
+ * full cache line(s); multiple variables may share a single cache line unless
+ * their sizes are explicitly a multiple of the cache line size.
+ *
+ * Usage example:
+ *     static uint8_t buffer[6] __dcacheline_aligned;
+ */
+#define __dcacheline_aligned __aligned(CONFIG_DCACHE_LINE_SIZE)
+
+/**
+ * @name Data cache line exclusive placement attributes
+ *
+ * These attributes align a variable to the data cache line size and place it in a
+ * dedicated linker section, so that it maps to exclusive data cache line(s) when cached.
+ *
+ * Use them with variables that are modified by entities outside the current CPU
+ * (such as another CPU, DMA or hardware peripherals), and which may require cache invalidation.
+ * These attributes rely on @kconfig_dep{CONFIG_DCACHE_LINE_SIZE} to get data cache line size.
+ *
+ * @note These attributes do NOT pad the variable's size to the DCache line
+ * size; meaning 'sizeof()' value is unchanged. They only change alignment and placement.
+ *
+ * @{
+ */
+
+/**
+ * @brief Guarantee exclusive data cache line placement for uninitialized data.
+ *
+ * The variable is not initialized at boot, not even zeroed; the code using it must
+ * initialize it before relying on its content.
+ *
+ * @note Use for scratch buffers or buffers that must survive some resets, or when the
+ * code explicitly initializes the buffer at runtime.
+ *
+ * @warning Do not use on initialized data.
+ *
+ * Usage example:
+ *     static __dcacheline_exclusive_noinit uint8_t var;
+ */
+#define __dcacheline_exclusive_noinit                                                              \
+	__in_section_unique(__DCACHELINE_EXCLUSIVE_NOINIT_SECTION_NAME)                            \
+		__aligned(CONFIG_DCACHE_LINE_SIZE)
+
+/**
+ * @brief Guarantee exclusive data cache line placement for initialized data.
+ *
+ * The variable is initialized at boot like any other initialized variable. This also
+ * applies to zero-initialized variables, which are not placed in BSS and therefore
+ * take space in the image.
+ *
+ * @note For large buffers, prefer __dcacheline_exclusive_noinit, and clear them at runtime only
+ * if the code depends on an initial zero value.
+ *
+ * Usage example:
+ *     static __dcacheline_exclusive_data uint8_t var = 2;
+ */
+#define __dcacheline_exclusive_data                                                                \
+	__in_section_unique(__DCACHELINE_EXCLUSIVE_DATA_SECTION_NAME)                              \
+		__aligned(CONFIG_DCACHE_LINE_SIZE)
+
+/** @} */
+
+#else
+#define __dcacheline_aligned
+#define __dcacheline_exclusive_noinit __noinit
+#define __dcacheline_exclusive_data
+#endif /* CONFIG_DCACHE_LINE_SIZE */
 
 /**
  * @brief Enable the d-cache
