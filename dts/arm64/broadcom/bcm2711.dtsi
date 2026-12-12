@@ -9,6 +9,7 @@
 #include <freq.h>
 
 #include <arm64/armv8-a.dtsi>
+#include <zephyr/dt-bindings/clock/bcm2835-cprman.h>
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
 
 / {
@@ -74,12 +75,6 @@
 			clock-frequency = <DT_FREQ_M(48)>;
 			#clock-cells = <0>;
 		};
-
-		clk_vpu: clk-vpu {
-			compatible = "fixed-clock";
-			clock-frequency = <DT_FREQ_M(500)>;
-			#clock-cells = <0>;
-		};
 	};
 
 	soc {
@@ -124,7 +119,6 @@
 			reg = <0xfe101000 0x2000>;
 			clocks = <&clk_osc>;
 			#clock-cells = <1>;
-			status = "disabled";
 		};
 
 		rng: rng@fe104000 {
@@ -222,7 +216,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -233,7 +227,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -244,7 +238,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -255,7 +249,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -266,7 +260,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -287,7 +281,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
