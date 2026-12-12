@@ -72,6 +72,11 @@ void sys_trace_k_work_handler_exit_user(struct k_work *work)
 K_SEM_DEFINE(cb_sem, 0, 1);
 K_MUTEX_DEFINE(cb_mutex);
 
+/**
+ * @brief Verify user tracing callbacks fire for kernel object operations.
+ *
+ * @ingroup tracing_api_tests
+ */
 ZTEST(tracing_user_callbacks, test_object_callbacks_fire)
 {
 	unsigned int sem_before = sem_give_calls;
@@ -105,6 +110,14 @@ ZTEST(tracing_user_callbacks, test_isr_callbacks_fire)
 		     "sys_trace_isr_exit_user() was not invoked");
 }
 
+/**
+ * @brief Verify user tracing callbacks identify the object being traced.
+ *
+ * @details The work-item callbacks assert that the object pointer handed to
+ * the callback is the work item that triggered it.
+ *
+ * @ingroup tracing_api_tests
+ */
 ZTEST(tracing_user_callbacks, test_work_handler_callbacks_fire)
 {
 	struct k_work_sync sync;
