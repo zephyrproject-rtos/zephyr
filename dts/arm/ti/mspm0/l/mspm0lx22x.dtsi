@@ -80,6 +80,10 @@
 };
 
 / {
+	chosen {
+		zephyr,system-timer = &timg12;
+	};
+
 	soc {
 		sram0: memory@20000000 {
 			reg = <0x20000000 DT_SIZE_K(32)>;
