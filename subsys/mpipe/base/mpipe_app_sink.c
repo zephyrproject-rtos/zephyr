@@ -10,6 +10,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net_buf.h>
 
+#include <zephyr/mpipe/mpipe_dispatch.h>
 #include <zephyr/mpipe/mpipe_pad.h>
 #include <zephyr/mpipe/mpipe_structure.h>
 #include <zephyr/mpipe/base/mpipe_app_sink.h>
@@ -36,18 +37,9 @@ static int mpipe_app_sink_process_fn(struct mpipe_pad *pad, struct net_buf *in_b
 				     struct net_buf **out_buf)
 {
 	struct mpipe_app_sink *app_sink = (struct mpipe_app_sink *)pad->object.container;
-	struct net_buf *cur = in_buf;
-	struct net_buf *next;
 
 	*out_buf = NULL;
-
-	/* A chain carries independent buffers of the same caps: deliver each on its own */
-	while (cur != NULL) {
-		next = cur->frags;
-		cur->frags = NULL;
-		mpipe_app_sink_deliver(app_sink, cur);
-		cur = next;
-	}
+	mpipe_app_sink_deliver(app_sink, in_buf);
 
 	return 0;
 }
@@ -58,10 +50,23 @@ int mpipe_app_sink_pull(struct mpipe_app_sink *app_sink, struct net_buf **buf, k
 	__ASSERT_NO_MSG(buf != NULL);
 
 	if (k_msgq_get(&app_sink->msgq, buf, timeout) != 0) {
-		return -EAGAIN;
+		/* Nothing is queued: tell a stream that ended from one that is late */
+		return atomic_get(&app_sink->eos) != 0 ? -ENODATA : -EAGAIN;
 	}
 
 	return 0;
+}
+
+static int mpipe_app_sink_event_fn(struct mpipe_pad *pad, struct mpipe_dispatch *event)
+{
+	struct mpipe_app_sink *app_sink = (struct mpipe_app_sink *)pad->object.container;
+
+	/* The buffers before the event are queued already: the pull finds them first */
+	if (event->type == MPIPE_DISPATCH_EOS) {
+		atomic_set(&app_sink->eos, 1);
+	}
+
+	return app_sink->base_event_fn(pad, event);
 }
 
 /* The one capability the element accepts is the one the application declared */
@@ -93,6 +98,9 @@ static int mpipe_app_sink_set_property(struct mpipe_object *obj, uint32_t key, c
 	case MPIPE_PROP_BASE_APP_SINK_CB:
 		app_sink->cb = *(const struct mpipe_app_sink_cb *)val;
 		return 0;
+	case MPIPE_PROP_BASE_APP_SINK_POOL:
+		app_sink->pool = (struct mpipe_buffer_pool *)val;
+		return 0;
 	default:
 		LOG_ERR("Property %d is unknown", key);
 		return -ENOTSUP;
@@ -114,10 +122,22 @@ static int mpipe_app_sink_get_property(struct mpipe_object *obj, uint32_t key, v
 	case MPIPE_PROP_BASE_APP_SINK_CB:
 		*(struct mpipe_app_sink_cb *)val = app_sink->cb;
 		return 0;
+	case MPIPE_PROP_BASE_APP_SINK_POOL:
+		*(struct mpipe_buffer_pool **)val = app_sink->pool;
+		return 0;
 	default:
 		LOG_ERR("Property %d is unknown", key);
 		return -ENOTSUP;
 	}
+}
+
+static int mpipe_app_sink_propose_buffer_pool(struct mpipe_sink *self, struct mpipe_dispatch *query)
+{
+	struct mpipe_app_sink *app_sink = (struct mpipe_app_sink *)self;
+
+	query->pool = app_sink->pool;
+
+	return 0;
 }
 
 static int mpipe_app_sink_change_state(struct mpipe_element *element,
@@ -132,6 +152,7 @@ static int mpipe_app_sink_change_state(struct mpipe_element *element,
 		while (k_msgq_get(&app_sink->msgq, &buf, K_NO_WAIT) == 0) {
 			net_buf_unref(buf);
 		}
+		atomic_clear(&app_sink->eos);
 		break;
 	default:
 		break;
@@ -164,9 +185,15 @@ int mpipe_app_sink_init(struct mpipe_app_sink *app_sink, uint8_t id)
 
 	app_sink->sink.sink_pad.enum_caps_fn = mpipe_app_sink_enum_caps;
 	app_sink->sink.sink_pad.process_fn = mpipe_app_sink_process_fn;
+	app_sink->base_event_fn = app_sink->sink.sink_pad.event_fn;
+	app_sink->sink.sink_pad.event_fn = mpipe_app_sink_event_fn;
+	atomic_clear(&app_sink->eos);
+
+	app_sink->sink.propose_buffer_pool = mpipe_app_sink_propose_buffer_pool;
 
 	app_sink->cb.fn = NULL;
 	app_sink->cb.user_data = NULL;
+	app_sink->pool = NULL;
 
 	k_msgq_init(&app_sink->msgq, app_sink->msgq_buffer, sizeof(void *),
 		    CONFIG_MPIPE_BASE_APP_SINK_QUEUE_DEPTH);
