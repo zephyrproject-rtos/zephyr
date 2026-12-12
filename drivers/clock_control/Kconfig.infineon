@@ -23,11 +23,22 @@ config CLOCK_CONTROL_IFX_FIXED_CLOCK
 config INFINEON_SYSCLK_LOCK_NONE
 	bool
 	default y if SOC_FAMILY_INFINEON_PSOC4 && !SOC_SERIES_PSOC4000T && \
-		!SOC_SERIES_PSOC4HVMS64K && !SOC_SERIES_PSOC4HVMS128K
+		!SOC_SERIES_PSOC4HVMS64K && !SOC_SERIES_PSOC4HVMS128K && \
+		!SOC_SERIES_PSOC4HVPA144K
 	help
 	  Hidden option enabled for SoC series whose IMO clock must be explicitly
 	  unlocked from the WCO (Cy_SysClk_ImoLock(CY_SYSCLK_IMO_LOCK_NONE)) after
 	  being reconfigured. Not all Infineon CAT1 SoCs have this capability.
+
+config INFINEON_SYSCLK_WDT_UNLOCK
+	bool
+	default y if SOC_SERIES_PSOC4HVMS64K || SOC_SERIES_PSOC4HVMS128K || \
+		SOC_SERIES_PSOC4HVPA144K
+	help
+	  Hidden option enabled for SoC series whose SRSSHV block needs the WDT
+	  unlocked (Cy_WDT_Unlock()) while the ILO or PILO is enabled and while
+	  the LFCLK source is switched. The fixed-factor clock driver switches
+	  the LFCLK source only on these series.
 
 config CLOCK_CONTROL_IFX_FIXED_FACTOR_CLOCK
 	bool "Infineon fixed factor clock driver"
