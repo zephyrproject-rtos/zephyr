@@ -33,6 +33,13 @@ Build applications as usual (see :ref:`build_an_application` and
    :board: titanium_ti60_f225
    :goals: build
 
+SPI flash
+*********
+
+The on-board 8 MiB Winbond W25Q64JW SPI NOR flash is reached through ``spi0``.
+Its first 3.5 MiB (0x0-0x37ffff) form the read-only ``fpga_bitstream``
+partition and its last 64 KiB (0x7f0000-0x7fffff) the ``storage`` partition.
+
 Flashing
 ********
 
