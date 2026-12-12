@@ -1493,6 +1493,29 @@ int bt_le_adv_start(const struct bt_le_adv_param *param,
 	return err;
 }
 
+/* A set paused for an RPA update counts as started: the rotation resumes it, and may have its
+ * enable command pending. The rotation sets BT_ADV_PAUSED_FOR_RPA_UPDATE before its disable
+ * command clears BT_ADV_ENABLED, and clears it after its enable command has set BT_ADV_ENABLED,
+ * so every snapshot of the flags of a started set has one of the two. Two separate reads can miss
+ * both.
+ */
+#define ADV_STARTED_MASK (ATOMIC_MASK(BT_ADV_PAUSED_FOR_RPA_UPDATE) | ATOMIC_MASK(BT_ADV_ENABLED))
+
+BUILD_ASSERT(BT_ADV_PAUSED_FOR_RPA_UPDATE / ATOMIC_BITS == BT_ADV_ENABLED / ATOMIC_BITS,
+	     "One atomic operation must cover both flags");
+
+/* Clears BT_ADV_PAUSED_FOR_RPA_UPDATE, which cancels the resume of a paused set, and reports
+ * whether the set was started, from the same snapshot of the flags.
+ */
+static bool adv_begin_stop(struct bt_le_ext_adv *adv)
+{
+	const atomic_val_t not_paused = (atomic_val_t)~ATOMIC_MASK(BT_ADV_PAUSED_FOR_RPA_UPDATE);
+	const atomic_val_t old =
+		atomic_and(ATOMIC_ELEM(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE), not_paused);
+
+	return ((unsigned long)old & ADV_STARTED_MASK) != 0UL;
+}
+
 int bt_le_adv_stop(void)
 {
 	struct bt_le_ext_adv *adv = bt_le_adv_lookup_legacy();
@@ -1505,7 +1528,8 @@ int bt_le_adv_stop(void)
 
 	bt_le_lim_adv_cancel_timeout(adv);
 
-	if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	/* A paused set is stopped like an enabled one, see bt_le_ext_adv_stop() */
+	if (!adv_begin_stop(adv)) {
 		/* Legacy advertiser exists, but is not currently advertising.
 		 * This happens when keep advertising behavior is active but
 		 * no conn object is available to do connectable advertising.
@@ -1549,13 +1573,6 @@ int bt_le_adv_stop(void)
 #endif /* defined(CONFIG_BT_OBSERVER) */
 
 	return 0;
-}
-
-void bt_le_adv_free_conn(struct bt_le_ext_adv *adv)
-{
-	if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && atomic_test_bit(adv->flags, BT_ADV_CONNECTABLE)) {
-		le_adv_stop_free_conn(adv, 0);
-	}
 }
 
 #if defined(CONFIG_BT_EXT_ADV)
@@ -1656,6 +1673,13 @@ int bt_le_ext_adv_create(const struct bt_le_adv_param *param,
 	return 0;
 }
 
+/* Reads both flags in one snapshot, see ADV_STARTED_MASK */
+static bool adv_is_started(const struct bt_le_ext_adv *adv)
+{
+	return ((unsigned long)atomic_get(ATOMIC_ELEM(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE)) &
+		ADV_STARTED_MASK) != 0UL;
+}
+
 int bt_le_ext_adv_update_param(struct bt_le_ext_adv *adv,
 			       const struct bt_le_adv_param *param)
 {
@@ -1686,7 +1710,7 @@ int bt_le_ext_adv_update_param(struct bt_le_ext_adv *adv,
 		}
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (adv_is_started(adv)) {
 		return -EINVAL;
 	}
 
@@ -1701,8 +1725,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 			const struct bt_le_ext_adv_start_param *param)
 {
 	struct bt_conn *conn = NULL;
-	int addr_err = 0;
-	int err;
+	int err = 0;
 
 	if (adv == NULL) {
 		LOG_DBG("adv is NULL");
@@ -1710,7 +1733,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		return -EINVAL;
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (adv_is_started(adv)) {
 		return -EALREADY;
 	}
 
@@ -1729,34 +1752,30 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 	atomic_set_bit_to(adv->flags, BT_ADV_LIMITED, param &&
 			  (param->timeout > 0 || param->num_events > 0));
 
+	/* With privacy the call is needed also when the set holds a valid RPA: it then only
+	 * restarts the RPA timer, which stops at a rotation while nothing uses an RPA.
+	 */
 	if (atomic_test_bit(adv->flags, BT_ADV_CONNECTABLE)) {
 		if (IS_ENABLED(CONFIG_BT_PRIVACY) &&
-		    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
-		    (!atomic_test_and_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED) ||
-		     atomic_test_bit(adv->flags, BT_PER_ADV_ENABLED) ||
-		     !atomic_test_bit(adv->flags, BT_ADV_RPA_VALID))) {
-			addr_err = bt_id_set_adv_private_addr(adv, adv->options);
+		    !atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY)) {
+			atomic_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED);
+			err = bt_id_set_adv_private_addr(adv, adv->options);
 		}
 	} else {
 		if (!atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
 		    (!atomic_test_and_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED) ||
 		     atomic_test_bit(adv->flags, BT_PER_ADV_ENABLED) ||
-		     (IS_ENABLED(CONFIG_BT_PRIVACY) &&
-		      !atomic_test_bit(adv->flags, BT_ADV_RPA_VALID)))) {
-			addr_err = bt_id_set_adv_private_addr(adv, adv->options);
+		     IS_ENABLED(CONFIG_BT_PRIVACY))) {
+			err = bt_id_set_adv_private_addr(adv, adv->options);
 		}
 	}
 
 	/* A Resolvable Tag generated for another address would let observers link the two
 	 * addresses.
 	 */
-	err = 0;
-	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) && bt_le_decision_tag_in_use(adv)) {
-		if (addr_err != 0) {
-			err = addr_err;
-		} else {
-			err = bt_le_decision_data_sync(adv);
-		}
+	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) && err == 0 &&
+	    bt_le_decision_tag_in_use(adv)) {
+		err = bt_le_decision_data_sync(adv);
 	}
 
 	if (err == 0) {
@@ -1795,7 +1814,10 @@ int bt_le_ext_adv_stop(struct bt_le_ext_adv *adv)
 
 	bt_le_lim_adv_cancel_timeout(adv);
 
-	if (!atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	/* A set paused for an RPA update is stopped like an enabled one: the rotation may have its
+	 * enable command pending, which the disable command below then follows.
+	 */
+	if (!adv_begin_stop(adv)) {
 		return 0;
 	}
 
@@ -1857,7 +1879,7 @@ int bt_le_ext_adv_delete(struct bt_le_ext_adv *adv)
 	}
 
 	/* Advertising set should be stopped first */
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (adv_is_started(adv)) {
 		return -EINVAL;
 	}
 
@@ -2436,6 +2458,8 @@ static void adv_set_terminated(struct bt_le_ext_adv *adv,
 #endif
 
 	atomic_clear_bit(adv->flags, BT_ADV_ENABLED);
+	/* A set whose pause failed advertises until it ends here: nothing is left to resume */
+	atomic_clear_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE);
 
 #if defined(CONFIG_BT_CONN) && (CONFIG_BT_EXT_ADV_MAX_ADV_SET > 1)
 	bt_dev.adv_conn_id = adv->id;
