@@ -34,6 +34,17 @@ LOG_MODULE_REGISTER(mcux_flexcomm);
 
 #define MCUX_FLEXCOMM_MAX_TARGETS 4
 
+#ifdef CONFIG_I2C_TARGET
+/*
+ * Disabling the target function while another controller is on the bus can
+ * make the instance lose track of that transaction, so that its controller
+ * then starts into it. The target is only disabled while it is idle and the
+ * monitor function sees no bus activity.
+ */
+#define MCUX_FLEXCOMM_TARGET_BUSY                                                                  \
+	(I2C_STAT_SLVSEL_MASK | I2C_STAT_SLVPENDING_MASK | I2C_STAT_MONACTIVE_MASK)
+#endif
+
 struct mcux_flexcomm_config {
 	I2C_Type *base;
 	const struct device *clock_dev;
@@ -66,9 +77,13 @@ struct mcux_flexcomm_data {
 	status_t callback_status;
 #ifdef CONFIG_I2C_TARGET
 	uint8_t nr_targets_attached;
+	/* Keeps the ISR out between a target status check and the change relying on it */
+	struct k_spinlock target_lock;
 	i2c_slave_config_t i2c_cfg;
 	i2c_slave_handle_t target_handle;
 	struct mcux_flexcomm_target_data target_data[MCUX_FLEXCOMM_MAX_TARGETS];
+	uint8_t target_rx_byte;
+	uint8_t target_tx_byte;
 #endif
 };
 
@@ -185,6 +200,26 @@ static int mcux_flexcomm_transfer(const struct device *dev,
 
 	k_sem_take(&data->lock, K_FOREVER);
 
+#if defined(CONFIG_I2C_TARGET)
+	/*
+	 * I2C_MasterTransferNonBlocking() disables the target function, which
+	 * resets a target transaction in progress. Disable it here only while
+	 * the target and the bus are idle, without the ISR running in between.
+	 */
+	if (data->nr_targets_attached > 0) {
+		k_spinlock_key_t key = k_spin_lock(&data->target_lock);
+
+		if ((base->STAT & MCUX_FLEXCOMM_TARGET_BUSY) != 0U) {
+			k_spin_unlock(&data->target_lock, key);
+			k_sem_give(&data->lock);
+			return -EBUSY;
+		}
+
+		I2C_SlaveEnable(base, false);
+		k_spin_unlock(&data->target_lock, key);
+	}
+#endif
+
 	pm_policy_device_power_lock_get(dev);
 
 	/* Iterate over all the messages */
@@ -212,6 +247,8 @@ static int mcux_flexcomm_transfer(const struct device *dev,
 		transfer.data = msgs->buf;
 		transfer.dataSize = msgs->len;
 
+		k_sem_reset(&data->device_sync_sem);
+
 		/* Start the transfer */
 		status = I2C_MasterTransferNonBlocking(base,
 				&data->handle, &transfer);
@@ -226,7 +263,11 @@ static int mcux_flexcomm_transfer(const struct device *dev,
 		}
 
 		/* Wait for the transfer to complete */
-		k_sem_take(&data->device_sync_sem, I2C_TRANSFER_TIMEOUT_MSEC);
+		if (k_sem_take(&data->device_sync_sem, I2C_TRANSFER_TIMEOUT_MSEC) != 0) {
+			I2C_MasterTransferAbort(base, &data->handle);
+			ret = -ETIMEDOUT;
+			break;
+		}
 
 		/* Return an error if the transfer didn't complete
 		 * successfully. e.g., nak, timeout, lost arbitration
@@ -240,6 +281,13 @@ static int mcux_flexcomm_transfer(const struct device *dev,
 		/* Move to the next message */
 		msgs++;
 	}
+
+#if defined(CONFIG_I2C_TARGET)
+	/* Re-enable the target disabled for the transfer */
+	if (data->nr_targets_attached > 0) {
+		I2C_SlaveEnable(base, true);
+	}
+#endif
 
 	pm_policy_device_power_lock_put(dev);
 
@@ -424,7 +472,6 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 	struct mcux_flexcomm_data *data = userData;
 	struct mcux_flexcomm_target_data *target;
 	const struct i2c_target_callbacks *target_cb;
-	static uint8_t rxVal, txVal;
 
 	ARG_UNUSED(base);
 
@@ -441,12 +488,12 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 		/* request to provide data to transmit */
 		if (target->first_read && target_cb->read_requested) {
 			target->first_read = false;
-			target_cb->read_requested(target->target_cfg, &txVal);
+			target_cb->read_requested(target->target_cfg, &data->target_tx_byte);
 		} else if (target_cb->read_processed) {
-			target_cb->read_processed(target->target_cfg, &txVal);
+			target_cb->read_processed(target->target_cfg, &data->target_tx_byte);
 		}
 
-		transfer->txData = &txVal;
+		transfer->txData = &data->target_tx_byte;
 		transfer->txSize = 1;
 		break;
 
@@ -457,7 +504,7 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 			target->first_write = false;
 		}
 
-		transfer->rxData = &rxVal;
+		transfer->rxData = &data->target_rx_byte;
 		transfer->rxSize = 1;
 		target->is_write = true;
 		break;
@@ -465,7 +512,7 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 	case kI2C_SlaveCompletionEvent:
 		/* called after every transferred byte */
 		if (target->is_write && target_cb->write_received) {
-			target_cb->write_received(target->target_cfg, rxVal);
+			target_cb->write_received(target->target_cfg, data->target_rx_byte);
 			target->is_write = false;
 		}
 		break;
@@ -485,25 +532,47 @@ static void i2c_target_transfer_callback(I2C_Type *base,
 	}
 }
 
-static int mcux_flexcomm_setup_target_config(const struct device *dev)
+static void mcux_flexcomm_set_target_addresses(I2C_Type *base, const i2c_slave_config_t *cfg)
+{
+	I2C_SlaveSetAddress(base, kI2C_SlaveAddressRegister0, cfg->address0.address,
+			    cfg->address0.addressDisable);
+	I2C_SlaveSetAddress(base, kI2C_SlaveAddressRegister1, cfg->address1.address,
+			    cfg->address1.addressDisable);
+	I2C_SlaveSetAddress(base, kI2C_SlaveAddressRegister2, cfg->address2.address,
+			    cfg->address2.addressDisable);
+	I2C_SlaveSetAddress(base, kI2C_SlaveAddressRegister3, cfg->address3.address,
+			    cfg->address3.addressDisable);
+}
+
+/*
+ * Starts the target function without resetting the FlexComm, so that the
+ * controller keeps its configuration.
+ */
+static int mcux_flexcomm_start_target(const struct device *dev)
 {
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	I2C_Type *base = config->base;
-	uint32_t clock_freq;
+	bool controller_enabled = (base->CFG & I2C_CFG_MSTEN_MASK) != 0U;
+	status_t status;
 
-	/* Get the clock frequency */
-	if (clock_control_get_rate(config->clock_dev, config->clock_subsys,
-				   &clock_freq)) {
-		return -EINVAL;
+	I2C_SlaveTransferCreateHandle(base, &data->target_handle, i2c_target_transfer_callback,
+				      data);
+	/* Disables the controller function */
+	status = I2C_SlaveTransferNonBlocking(base, &data->target_handle,
+					      kI2C_SlaveCompletionEvent | kI2C_SlaveTransmitEvent |
+					      kI2C_SlaveReceiveEvent | kI2C_SlaveDeselectedEvent);
+	if (controller_enabled) {
+		I2C_MasterEnable(base, true);
 	}
 
-	I2C_SlaveInit(base, &data->i2c_cfg, clock_freq);
-	I2C_SlaveTransferCreateHandle(base, &data->target_handle,
-			i2c_target_transfer_callback, data);
-	I2C_SlaveTransferNonBlocking(base, &data->target_handle,
-			kI2C_SlaveCompletionEvent | kI2C_SlaveTransmitEvent |
-			kI2C_SlaveReceiveEvent | kI2C_SlaveDeselectedEvent);
+	/* Without MONCLKSTR, the monitor function only observes the bus */
+	base->CFG = (base->CFG & I2C_CFG_MASK) | I2C_CFG_MONEN_MASK;
+
+	if (status != kStatus_Success) {
+		I2C_SlaveTransferAbort(base, &data->target_handle);
+		return -EIO;
+	}
 
 	return 0;
 }
@@ -516,38 +585,56 @@ int mcux_flexcomm_target_register(const struct device *dev,
 	const struct mcux_flexcomm_config *config = dev->config;
 	struct mcux_flexcomm_data *data = dev->data;
 	struct mcux_flexcomm_target_data *target;
-	I2C_Type *base = config->base;
-
-	I2C_MasterDeinit(base);
+	k_spinlock_key_t key;
+	int ret = 0;
 
 	if (!target_config) {
 		return -EINVAL;
 	}
 
+	k_sem_take(&data->lock, K_FOREVER);
+
 	target = mcux_flexcomm_find_free_target(data);
 	if (!target) {
-		return -EBUSY;
+		ret = -EBUSY;
+		goto out;
 	}
 
+	key = k_spin_lock(&data->target_lock);
 	target->target_cfg = target_config;
 	target->target_attached = true;
 	target->first_read = true;
 	target->first_write = true;
+	k_spin_unlock(&data->target_lock, key);
 
 	if (data->nr_targets_attached == 0) {
 		I2C_SlaveGetDefaultConfig(&data->i2c_cfg);
 	}
 
 	if (mcux_flexcomm_setup_i2c_config_address(data, target, false) < 0) {
-		return -EINVAL;
+		target->target_attached = false;
+		ret = -EINVAL;
+		goto out;
 	}
 
-	if (mcux_flexcomm_setup_target_config(dev) < 0) {
-		return -EINVAL;
+	mcux_flexcomm_set_target_addresses(config->base, &data->i2c_cfg);
+
+	if (data->nr_targets_attached == 0) {
+		ret = mcux_flexcomm_start_target(dev);
+		if (ret != 0) {
+			target->target_attached = false;
+			goto out;
+		}
+
+		pm_device_busy_set(dev);
+		pm_policy_device_power_lock_get(dev);
 	}
 
 	data->nr_targets_attached++;
-	return 0;
+
+out:
+	k_sem_give(&data->lock);
+	return ret;
 }
 
 int mcux_flexcomm_target_unregister(const struct device *dev,
@@ -559,32 +646,49 @@ int mcux_flexcomm_target_unregister(const struct device *dev,
 	struct mcux_flexcomm_data *data = dev->data;
 	struct mcux_flexcomm_target_data *target;
 	I2C_Type *base = config->base;
+	k_spinlock_key_t key;
+	int ret = 0;
+
+	k_sem_take(&data->lock, K_FOREVER);
 
 	target = mcux_flexcomm_find_target_by_address(data, target_config->address);
 	if (!target || !target->target_attached) {
-		return -EINVAL;
+		ret = -EINVAL;
+		goto out;
+	}
+
+	key = k_spin_lock(&data->target_lock);
+
+	/* The HAL stalls the bus on a data byte for an unregistered target */
+	if ((base->STAT & MCUX_FLEXCOMM_TARGET_BUSY) != 0U) {
+		ret = -EBUSY;
+		goto unlock;
 	}
 
 	if (mcux_flexcomm_setup_i2c_config_address(data, target, true) < 0) {
-		return -EINVAL;
+		ret = -EINVAL;
+		goto unlock;
 	}
 
-	target->target_cfg = NULL;
+	if (data->nr_targets_attached > 1) {
+		mcux_flexcomm_set_target_addresses(base, &data->i2c_cfg);
+	} else {
+		/* Also disables the target interrupts */
+		I2C_SlaveTransferAbort(base, &data->target_handle);
+		pm_policy_device_power_lock_put(dev);
+		pm_device_busy_clear(dev);
+	}
+
 	target->target_attached = false;
+	target->target_cfg = NULL;
 
 	data->nr_targets_attached--;
 
-	if (data->nr_targets_attached > 0) {
-		/* still targets attached, reconfigure the I2C peripheral after address removal */
-		if (mcux_flexcomm_setup_target_config(dev) < 0) {
-			return -EINVAL;
-		}
-
-	} else {
-		I2C_SlaveDeinit(base);
-	}
-
-	return 0;
+unlock:
+	k_spin_unlock(&data->target_lock, key);
+out:
+	k_sem_give(&data->lock);
+	return ret;
 }
 #endif
 
@@ -597,8 +701,15 @@ static void mcux_flexcomm_isr(const struct device *dev)
 	I2C_Type *base = config->base;
 
 #if defined(CONFIG_I2C_TARGET)
-	if (data->nr_targets_attached > 0) {
+	uint32_t int_stat = base->INTSTAT;
+
+	if ((int_stat & (I2C_INTSTAT_SLVPENDING_MASK | I2C_INTSTAT_SLVDESEL_MASK)) != 0U) {
 		I2C_SlaveTransferHandleIRQ(base, &data->target_handle);
+	}
+
+	if ((int_stat & (I2C_INTSTAT_MSTPENDING_MASK | I2C_INTSTAT_MSTARBLOSS_MASK |
+			 I2C_INTSTAT_MSTSTSTPERR_MASK | I2C_INTSTAT_EVENTTIMEOUT_MASK |
+			 I2C_INTSTAT_SCLTIMEOUT_MASK)) == 0U) {
 		return;
 	}
 #endif
