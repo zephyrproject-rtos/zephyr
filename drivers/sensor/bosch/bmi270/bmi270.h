@@ -392,6 +392,13 @@ struct bmi270_data {
 	bool fifo_job_queued;
 	bool fifo_job_processing;
 	bool fifo_configured;
+	/* Stream that last armed the FIFO, and the sensor config its FIFO setup assumed. */
+	struct rtio_iodev_sqe *last_stream_sqe;
+	uint32_t fifo_cfg_sig;
+	/* A new stream that waits for the FIFO job of the previous one to finish. */
+	struct k_work_delayable stream_retry_work;
+	struct rtio_iodev_sqe *stream_retry_sqe;
+	uint8_t stream_retry_count;
 #endif /* CONFIG_BMI270_STREAM */
 };
 
