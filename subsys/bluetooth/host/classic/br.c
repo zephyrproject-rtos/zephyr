@@ -1873,3 +1873,47 @@ int bt_br_write_eir(const struct bt_data *eir, size_t eir_count, bool fec_requir
 	return bt_hci_cmd_send_sync(BT_HCI_OP_WRITE_EXT_INQUIRY_RESPONSE, net_buf_take_plain(&buf),
 				    NULL);
 }
+
+/* Nmin, the fewest channels the Controller may use (Core Specification 6.3,
+ * Vol 2, Part B, Section 2.3.1)
+ */
+#define AFH_NMIN 20U
+
+int bt_br_set_channel_classification(const uint8_t bit_map[10])
+{
+	struct bt_hci_cp_set_afh_host_chan_classif *cp;
+	struct net_buf *buf;
+	uint8_t last;
+
+	if (bit_map == NULL) {
+		return -EINVAL;
+	}
+
+	/* Bit 79 is reserved and is not counted */
+	last = bit_map[9] & BIT_MASK(7);
+	if ((sys_count_bits(bit_map, 9) + sys_count_bits(&last, sizeof(last))) < AFH_NMIN) {
+		return -EINVAL;
+	}
+
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
+		return -EAGAIN;
+	}
+
+	if (!bt_dev_cmd_supported(BT_DEV_CMD_SET_AFH_HOST_CHAN_CLASSIF)) {
+		LOG_WRN("Set AFH Host Channel Classification command is not supported");
+		return -ENOTSUP;
+	}
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	if (buf == NULL) {
+		return -ENOBUFS;
+	}
+
+	cp = net_buf_add(buf, sizeof(*cp));
+
+	(void)memcpy(&cp->chan_map[0], &bit_map[0], 9);
+	cp->chan_map[9] = last;
+
+	return bt_hci_cmd_send_sync(BT_HCI_OP_SET_AFH_HOST_CHAN_CLASSIF, net_buf_take_plain(&buf),
+				    NULL);
+}

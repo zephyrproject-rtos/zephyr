@@ -652,6 +652,33 @@ void bt_br_foreach_bond(void (*func)(const struct bt_br_bond_info *info, void *u
  */
 int bt_br_write_eir(const struct bt_data *eir, size_t eir_count, bool fec_required);
 
+/** @brief Set the AFH host channel classification of the local Controller.
+ *
+ *  The classification persists until it is overwritten or the Controller is
+ *  reset. bt_disable() and bt_enable() reset the Controller unless the HCI
+ *  driver sets BT_HCI_QUIRK_NO_RESET, so the classification has to be set
+ *  again after bt_enable().
+ *
+ *  @note The interval between two successive calls shall be at least one
+ *        second, and at least 20 (Nmin) channels have to be marked as
+ *        unknown (Core Specification 6.3, Vol 4, Part E, Section 7.3.46 and
+ *        Vol 2, Part B, Section 2.3.1). Only the number of unknown channels
+ *        is checked here.
+ *
+ *  @param bit_map Channel classification bitmap. Each bit represents one
+ *                 BR/EDR channel, where 0 indicates a bad channel and 1
+ *                 indicates an unknown channel. Bit 0 of octet 0 represents
+ *                 channel 0. Bit 79 is reserved and is cleared before the command is sent.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL @p bit_map is NULL or marks fewer than 20 channels as unknown, or the
+ *                  Controller rejected the command as invalid.
+ *  @retval -EAGAIN The Bluetooth subsystem is not ready.
+ *  @retval -ENOTSUP The Controller does not report support for the command.
+ *  @return Other negative error code if the HCI command failed.
+ */
+int bt_br_set_channel_classification(const uint8_t bit_map[10]);
+
 /**
  * @}
  */
