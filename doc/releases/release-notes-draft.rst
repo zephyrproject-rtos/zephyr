@@ -361,6 +361,15 @@ Libraries / Subsystems
     * New :ref:`SNMPv1 and SNMPv2c agent <snmp_interface>` (:kconfig:option:`CONFIG_SNMP`)
       with build-time registration of managed objects.
 
+* PCIe
+
+  * The PCIe endpoint framework of NuttX has been ported, so Zephyr can act as a PCIe endpoint.
+    Endpoint functions are implemented independently of the endpoint controller, through
+    endpoint controller (EPC) and endpoint function (EPF) interfaces that follow NuttX and
+    Linux. Unlike NuttX, the port does not use dynamic allocation. A driver for the QEMU PCIe
+    endpoint controller comes with it, and the :zephyr:code-sample:`pcie-epf-test` sample
+    demonstrates testing a Zephyr endpoint from a Linux host using QEMU.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
