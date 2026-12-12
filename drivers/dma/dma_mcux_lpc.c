@@ -7,6 +7,7 @@
 /**
  * @brief Common part of DMA drivers for some NXP SoC.
  */
+#include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <soc.h>
@@ -549,6 +550,19 @@ static int dma_mcux_lpc_configure(const struct device *dev, uint32_t channel,
 		return -EINVAL;
 	}
 
+	/* A size below the data size wraps the transfer count of a descriptor to its
+	 * maximum, and a remainder is not transferred
+	 */
+	const struct dma_block_config *block = config->head_block;
+
+	for (uint32_t i = 0U; (i < config->block_count) && (block != NULL); i++) {
+		if ((block->block_size == 0U) || ((block->block_size % width) != 0U)) {
+			LOG_ERR("Block size must be a nonzero multiple of the data size");
+			return -EINVAL;
+		}
+		block = block->next_block;
+	}
+
 	if ((config->channel_direction == MEMORY_TO_PERIPHERAL) ||
 	    (config->channel_direction == PERIPHERAL_TO_MEMORY) ||
 	    (config->channel_direction == LPC_DMA_SPI_MCUX_FLEXCOMM_TX)) {
@@ -939,12 +953,21 @@ static int dma_mcux_lpc_reload(const struct device *dev, uint32_t channel,
 
 	data = DEV_CHANNEL_DATA(dev, virtual_channel);
 
+	if ((size == 0U) || ((size % data->width) != 0U)) {
+		return -EINVAL;
+	}
+
 	/* DMA controller requires that the address be aligned to transfer size */
 	assert(src == ROUND_UP(src, data->width));
 	assert(dst == ROUND_UP(dst, data->width));
 
-	if (!data->descriptors_queued) {
+	/* A chain without a loop back has finished and has no next descriptor */
+	if (!data->descriptors_queued || (data->curr_descriptor == NULL)) {
 		dma_handle_t *p_handle;
+
+		if (size > (NXP_LPC_DMA_MAX_XFER * data->width)) {
+			return -EINVAL;
+		}
 
 		p_handle = DEV_DMA_HANDLE(dev, virtual_channel);
 
@@ -979,6 +1002,11 @@ static int dma_mcux_lpc_get_status(const struct device *dev, uint32_t channel,
 	int virtual_channel = dma_mcux_lpc_get_channel_index(dev, channel);
 	struct channel_data *data;
 
+	if (virtual_channel == -ENOENT) {
+		/* An unconfigured channel is idle. */
+		memset(status, 0, sizeof(*status));
+		return 0;
+	}
 	if (virtual_channel < 0) {
 		return -EINVAL;
 	}
