@@ -162,9 +162,22 @@ static int validate_varbinds(const struct snmp_request *req)
 	return 0;
 }
 
-/* The PDU types the agent answers. Any other is dropped before its body is
- * looked at and without being counted: it is not an encoding error, and the
- * counter for it, snmpUnknownPDUHandlers, is not part of the snmp group.
+/* The PDU types of RFC 3416, from GetRequest-PDU to Report-PDU, with the
+ * Trap-PDU of RFC 1157 in its place. A message whose PDU has another tag is
+ * an encoding error, which snmpInASNParseErrs of RFC 3418 counts.
+ */
+static bool pdu_type_known(uint8_t pdu_type)
+{
+	return pdu_type >= SNMP_BER_TAG_GET_REQUEST && pdu_type <= SNMP_BER_TAG_REPORT;
+}
+
+/* The PDU types the agent answers. Any other known type is dropped before
+ * its body is looked at: it is not an encoding error but a PDU no
+ * application handles, which snmpUnknownPDUHandlers of RFC 3412 counts. The
+ * agent sends no requests, so no response it receives is awaited either.
+ * GetBulkRequest-PDU is no PDU of RFC 1157, but a version 1 message that
+ * carries one is counted the same way rather than as an encoding error, one
+ * of the choices RFC 3412 section 7.2 step 7 leaves to the implementation.
  */
 static bool pdu_type_answered(uint8_t pdu_type, int32_t version)
 {
@@ -191,16 +204,20 @@ int snmp_pdu_parse(struct snmp_ber_reader *msg, struct snmp_request *req)
 		return ret;
 	}
 
-	if (!pdu_type_answered(req->pdu_type, req->version)) {
-		return -ENOTSUP;
-	}
-
 	snmp_ber_reader_init(&pdu, &msg->data[msg->pos], pdu_len);
 	msg->pos += pdu_len;
 
 	/* Nothing follows the PDU in its message */
 	if (!snmp_ber_reader_at_end(msg)) {
 		return -EBADMSG;
+	}
+
+	if (!pdu_type_known(req->pdu_type)) {
+		return -EBADMSG;
+	}
+
+	if (!pdu_type_answered(req->pdu_type, req->version)) {
+		return -ENOTSUP;
 	}
 
 	ret = snmp_ber_read_int32(&pdu, &req->request_id);
@@ -976,6 +993,7 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 
 	ret = snmp_pdu_parse(msg, &req);
 	if (ret == -ENOTSUP) {
+		snmp_stats.unknown_pdu_handlers++;
 		LOG_DBG("Dropping PDU type 0x%02x of a version %d message", req.pdu_type, version);
 		return 0U;
 	}

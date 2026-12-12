@@ -12,9 +12,9 @@ Overview
 
 The SNMP agent answers SNMPv1 (:rfc:`1157`) and SNMPv2c (:rfc:`3416`) requests over UDP. It
 supports the GET, GETNEXT, GETBULK and SET operations, the MIB-2 system and snmp groups of
-:rfc:`3418` and, optionally, the SNMP-FRAMEWORK-MIB of :rfc:`3411`. It sends the coldStart and
-authenticationFailure notifications and notifications of the application as traps. Informs and
-SNMPv3 are not supported.
+:rfc:`3418`, the SNMP-MPD-MIB of :rfc:`3412` and, optionally, the SNMP-FRAMEWORK-MIB of
+:rfc:`3411`. It sends the coldStart and authenticationFailure notifications and notifications
+of the application as traps. Informs and SNMPv3 are not supported.
 
 The agent is enabled with :kconfig:option:`CONFIG_SNMP` and started by the application with
 :c:func:`snmp_agent_start`. It listens on :kconfig:option:`CONFIG_SNMP_PORT` on every enabled
@@ -125,13 +125,15 @@ application uses. The read callback is called for every read, so a storage on a 
 should cache the items. What the application configures itself, such as the community strings
 and the notification receivers, is not kept in the storage.
 
-MIB-2 snmp group
-****************
+Agent statistics and control
+****************************
 
 The agent always implements the snmp group of :rfc:`3418`: it counts every received message
 and the reasons it discards or refuses one. ``snmpEnableAuthenTraps`` is writable by managers
 and through :c:func:`snmp_mib2_snmp_set_authen_traps`. The agent also provides
-``snmpSetSerialNo``, the advisory lock managers use to coordinate SET requests.
+``snmpSetSerialNo``, the advisory lock managers use to coordinate SET requests. With the snmp
+group the agent implements the SNMP-MPD-MIB of :rfc:`3412`, the counters of message processing
+and dispatching.
 
 MIB-2 system group
 ******************

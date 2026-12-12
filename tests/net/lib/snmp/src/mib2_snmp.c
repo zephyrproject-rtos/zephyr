@@ -25,6 +25,12 @@
 #define PROXY_DROPS            SNMP_GROUP(32)
 #define SET_SERIAL_NO          1, 3, 6, 1, 6, 3, 1, 1, 6, 1
 
+#define MPD_MIB                 1, 3, 6, 1, 6, 3, 11
+#define MPD_STATS(n)            MPD_MIB, 2, 1, (n)
+#define UNKNOWN_SECURITY_MODELS MPD_STATS(1)
+#define INVALID_MSGS            MPD_STATS(2)
+#define UNKNOWN_PDU_HANDLERS    MPD_STATS(3)
+
 struct counters {
 	uint32_t in_pkts;
 	uint32_t in_bad_versions;
@@ -33,6 +39,9 @@ struct counters {
 	uint32_t in_asn_parse_errs;
 	uint32_t silent_drops;
 	uint32_t proxy_drops;
+	uint32_t unknown_security_models;
+	uint32_t invalid_msgs;
+	uint32_t unknown_pdu_handlers;
 };
 
 /* One GET, which itself counts as a received message. */
@@ -46,6 +55,9 @@ static void read_counters(struct counters *c)
 		VB_NULL(IN_ASN_PARSE_ERRS, 0),
 		VB_NULL(SILENT_DROPS, 0),
 		VB_NULL(PROXY_DROPS, 0),
+		VB_NULL(UNKNOWN_SECURITY_MODELS, 0),
+		VB_NULL(INVALID_MSGS, 0),
+		VB_NULL(UNKNOWN_PDU_HANDLERS, 0),
 	};
 	const struct response *rsp;
 
@@ -64,6 +76,9 @@ static void read_counters(struct counters *c)
 	c->in_asn_parse_errs = rsp->vb[4].u32;
 	c->silent_drops = rsp->vb[5].u32;
 	c->proxy_drops = rsp->vb[6].u32;
+	c->unknown_security_models = rsp->vb[7].u32;
+	c->invalid_msgs = rsp->vb[8].u32;
+	c->unknown_pdu_handlers = rsp->vb[9].u32;
 }
 
 /* A storage of snmpEnableAuthenTraps with failure injection; it ignores
@@ -178,11 +193,15 @@ ZTEST(snmp_mib2_snmp, test_counters)
 		0x30, 0x26, 0x02, 0x01, 0x00, 0x04, 0x06, 'p',  'u',  'b',  'l',  'i',  'c',  0xA4,
 		0x19, 0x06, 0x06, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x09, 0x40, 0x04, 0x7F, 0x00, 0x00,
 		0x01, 0x02, 0x01, 0x00, 0x02, 0x01, 0x00, 0x43, 0x01, 0x00, 0x30, 0x00};
+	/* Version 2c, community "public" and a NULL where the PDU belongs */
+	static const uint8_t not_a_pdu[] = {0x30, 0x0D, 0x02, 0x01, 0x01, 0x04, 0x06, 0x70,
+					    0x75, 0x62, 0x6C, 0x69, 0x63, 0x05, 0x00};
+	uint8_t trailed[64];
 	struct counters c0, c1;
 	size_t req_start, req_len, rsp_start;
 	const struct response *rsp;
 	/* The messages below, without the one that is not always sent */
-	uint32_t sent = 14;
+	uint32_t sent = 19;
 
 	read_counters(&c0);
 
@@ -220,7 +239,9 @@ ZTEST(snmp_mib2_snmp, test_counters)
 					   &rsp_start),
 		      0);
 
-	/* PDU types the agent does not answer are no parse errors */
+	/* PDU types the agent does not answer are no parse errors, but PDUs no
+	 * application handles
+	 */
 	zassert_equal(snmp_process_message(trap_v1, sizeof(trap_v1), rsp_buf, sizeof(rsp_buf),
 					   &rsp_start),
 		      0);
@@ -230,6 +251,29 @@ ZTEST(snmp_mib2_snmp, test_counters)
 				 ARRAY_SIZE(get_a)));
 	zassert_is_null(exchange(V1, "public", SNMP_BER_TAG_GET_BULK_REQUEST, 0, 1, get_a,
 				 ARRAY_SIZE(get_a)));
+	zassert_is_null(
+		exchange(V2C, "public", SNMP_BER_TAG_TRAP_V2, 0, 0, get_a, ARRAY_SIZE(get_a)));
+	zassert_is_null(
+		exchange(V2C, "public", SNMP_BER_TAG_REPORT, 0, 0, get_a, ARRAY_SIZE(get_a)));
+
+	/* What is no PDU at all is a parse error: a NULL, a tag after the PDU
+	 * types and a response followed by more octets
+	 */
+	zassert_equal(snmp_process_message(not_a_pdu, sizeof(not_a_pdu), rsp_buf, sizeof(rsp_buf),
+					   &rsp_start),
+		      0);
+	zassert_is_null(exchange(V2C, "public", SNMP_BER_TAG_REPORT + 1U, 0, 0, get_a,
+				 ARRAY_SIZE(get_a)));
+	req_len = build_request(V2C, "public", SNMP_BER_TAG_RESPONSE, 0, 0, get_a,
+				ARRAY_SIZE(get_a), &req_start);
+	zassert_true(req_len + 2U <= sizeof(trailed) && req_buf[req_start + 1U] < 0x7EU);
+	memcpy(trailed, &req_buf[req_start], req_len);
+	trailed[1] += 2U;
+	trailed[req_len] = 0xDE;
+	trailed[req_len + 1U] = 0xAD;
+	zassert_equal(snmp_process_message(trailed, req_len + 2U, rsp_buf, sizeof(rsp_buf),
+					   &rsp_start),
+		      0);
 
 	/* Neither is a name longer than the agent holds, where SNMP allows one */
 	if (CONFIG_SNMP_OID_MAX_LEN < SNMP_BER_OID_ARCS_MAX) {
@@ -246,11 +290,42 @@ ZTEST(snmp_mib2_snmp, test_counters)
 	zassert_equal(c1.in_bad_community_names, c0.in_bad_community_names + 3,
 		      "snmpInBadCommunityNames");
 	zassert_equal(c1.in_bad_versions, c0.in_bad_versions + 1, "snmpInBadVersions");
-	zassert_equal(c1.in_asn_parse_errs, c0.in_asn_parse_errs + 3, "snmpInASNParseErrs");
+	zassert_equal(c1.in_asn_parse_errs, c0.in_asn_parse_errs + 6, "snmpInASNParseErrs");
 	zassert_equal(c1.in_bad_community_uses, c0.in_bad_community_uses + 2,
 		      "snmpInBadCommunityUses");
 	zassert_equal(c1.silent_drops, c0.silent_drops + 1, "snmpSilentDrops");
 	zassert_equal(c1.proxy_drops, 0, "snmpProxyDrops");
+	zassert_equal(c1.unknown_pdu_handlers, c0.unknown_pdu_handlers + 6,
+		      "snmpUnknownPDUHandlers");
+	/* Counted in the processing of SNMPv3 messages alone */
+	zassert_equal(c1.unknown_security_models, 0, "snmpUnknownSecurityModels");
+	zassert_equal(c1.invalid_msgs, 0, "snmpInvalidMsgs");
+}
+
+/* The SNMP-MPD-MIB of RFC 3412 is listed in sysORTable (RFC 3418); a walk
+ * of it visits its three counters.
+ */
+ZTEST(snmp_mib2_snmp, test_mpd_mib)
+{
+	const struct req_vb bulk[] = {VB_NULL(MPD_MIB)};
+	const struct response *rsp;
+
+	expect_capability_listed(OID(MPD_MIB), OID_LEN(MPD_MIB),
+				 "The MIB for Message Processing and Dispatching");
+
+	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_BULK_REQUEST, 0, 4, bulk, ARRAY_SIZE(bulk));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 4);
+	expect_oid(&rsp->vb[0], OID(UNKNOWN_SECURITY_MODELS, 0),
+		   OID_LEN(UNKNOWN_SECURITY_MODELS, 0));
+	expect_oid(&rsp->vb[1], OID(INVALID_MSGS, 0), OID_LEN(INVALID_MSGS, 0));
+	expect_oid(&rsp->vb[2], OID(UNKNOWN_PDU_HANDLERS, 0), OID_LEN(UNKNOWN_PDU_HANDLERS, 0));
+	for (size_t i = 0; i < 3; i++) {
+		zassert_equal(rsp->vb[i].tag, SNMP_BER_TAG_COUNTER32, "Counter %zu", i + 1);
+	}
+	zassert_false(snmp_oid_has_prefix(rsp->vb[3].oid, rsp->vb[3].oid_len, OID(MPD_MIB),
+					  OID_LEN(MPD_MIB)),
+		      "A fourth object inside the module");
 }
 
 ZTEST(snmp_mib2_snmp, test_enable_authen_traps)

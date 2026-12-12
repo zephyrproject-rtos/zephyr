@@ -90,8 +90,9 @@ size_t snmp_process_message(const uint8_t *in, size_t in_len, uint8_t *out, size
 			    size_t *out_start);
 
 /*
- * Counters of the snmp group of RFC 3418, maintained by the message
- * processing and read by the MIB objects, both from the agent's context.
+ * Counters of the snmp group of RFC 3418 and of the SNMP-MPD-MIB of RFC 3412,
+ * maintained by the message processing and read by the MIB objects, both
+ * from the agent's context.
  */
 struct snmp_counters {
 	uint32_t in_pkts;
@@ -100,6 +101,7 @@ struct snmp_counters {
 	uint32_t in_bad_community_uses;
 	uint32_t in_asn_parse_errs;
 	uint32_t silent_drops;
+	uint32_t unknown_pdu_handlers;
 };
 
 extern struct snmp_counters snmp_stats;
