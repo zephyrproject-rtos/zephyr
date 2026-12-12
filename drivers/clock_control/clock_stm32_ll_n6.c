@@ -33,6 +33,12 @@
 #define PLL3_ID		3
 #define PLL4_ID		4
 
+/* Offset to apply from a bus clock register to reach the related low-power one */
+#define STM32_CLOCK_LP_BUS_OFF	0x40
+/* Offset to apply from a bus clock register to reach the related bit set one */
+#define STM32_CLOCK_SET_REG_OFF	0x800
+/* Offset to apply from a bus clock register to reach the related bit clear one */
+#define STM32_CLOCK_CLR_REG_OFF	0x1000
 
 static uint32_t get_bus_clock(uint32_t clock, uint32_t prescaler)
 {
@@ -221,12 +227,12 @@ static int stm32_clock_control_on(const struct device *dev, clock_control_subsys
 	}
 
 	/* Set Run clock */
-	sys_set_bits(DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus,
-		     pclken->enr);
+	sys_write32(pclken->enr,
+		    DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus + STM32_CLOCK_SET_REG_OFF);
 
 	/* Set Low Power clock */
-	sys_set_bits(DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus + STM32_CLOCK_LP_BUS_SHIFT,
-		     pclken->enr);
+	sys_write32(pclken->enr, DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus +
+					STM32_CLOCK_LP_BUS_OFF + STM32_CLOCK_SET_REG_OFF);
 
 	return 0;
 }
@@ -243,12 +249,12 @@ static int stm32_clock_control_off(const struct device *dev, clock_control_subsy
 	}
 
 	/* Clear Run clock */
-	sys_clear_bits(DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus,
-		       pclken->enr);
+	sys_write32(pclken->enr,
+		    DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus + STM32_CLOCK_CLR_REG_OFF);
 
 	/* Clear Low Power clock */
-	sys_clear_bits(DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus + STM32_CLOCK_LP_BUS_SHIFT,
-		       pclken->enr);
+	sys_write32(pclken->enr, DT_REG_ADDR(DT_NODELABEL(rcc)) + pclken->bus +
+					STM32_CLOCK_LP_BUS_OFF + STM32_CLOCK_CLR_REG_OFF);
 
 	return 0;
 }
