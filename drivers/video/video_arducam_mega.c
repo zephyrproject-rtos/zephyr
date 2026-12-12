@@ -844,6 +844,14 @@ static int arducam_mega_set_fmt(const struct device *dev, struct video_format *f
 		return ret;
 	}
 
+	/* The camera takes the JPEG quality in JPEG mode only: the control's value now */
+	if (fmt->pixelformat == VIDEO_PIX_FMT_JPEG) {
+		ret = arducam_mega_set_jpeg_quality(dev, drv_data->ctrls[MEGA_CTRL_QUALITY].val);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
 	ret = arducam_mega_set_resolution(dev, i % SUPPORT_RESOLUTION_NUM);
 	if (ret < 0) {
 		return ret;
@@ -1086,7 +1094,8 @@ static int arducam_mega_set_ctrl(const struct device *dev, uint32_t id)
 
 	switch (id) {
 	case VIDEO_CID_EXPOSURE_AUTO:
-		return arducam_mega_set_exposure_enable(dev, ctrls[MEGA_CTRL_EXP_AUTO].val);
+		return arducam_mega_set_exposure_enable(
+			dev, ctrls[MEGA_CTRL_EXP_AUTO].val == VIDEO_EXPOSURE_AUTO);
 	case VIDEO_CID_EXPOSURE:
 		return arducam_mega_set_exposure(dev, ctrls[MEGA_CTRL_EXPOSURE].val);
 	case VIDEO_CID_AUTOGAIN:
@@ -1183,6 +1192,64 @@ static int arducam_mega_init_controls(const struct device *dev)
 	return 0;
 }
 
+/*
+ * The camera starts with its own settings, unknown to the control framework,
+ * which skips a value equal to the one it has cached: write the controls'
+ * values, so that the camera and the framework agree. The manual exposure and
+ * gain apply in manual mode only, the JPEG quality in JPEG mode only
+ * (arducam_mega_set_fmt()).
+ */
+static int arducam_mega_write_ctrls(const struct device *dev)
+{
+	static const uint32_t ids[] = {
+		VIDEO_CID_BRIGHTNESS,
+		VIDEO_CID_CONTRAST,
+		VIDEO_CID_SATURATION,
+		VIDEO_CID_AUTO_EXPOSURE_BIAS,
+		VIDEO_CID_WHITE_BALANCE_TEMPERATURE,
+		VIDEO_CID_AUTO_WHITE_BALANCE,
+		VIDEO_CID_AUTOGAIN,
+		VIDEO_CID_EXPOSURE_AUTO,
+	};
+	struct arducam_mega_data *drv_data = dev->data;
+	int ret;
+
+	for (size_t i = 0; i < ARRAY_SIZE(ids); i++) {
+		ret = arducam_mega_set_ctrl(dev, ids[i]);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	if (drv_data->features & MEGA_HAS_SHARPNESS) {
+		ret = arducam_mega_set_ctrl(dev, VIDEO_CID_SHARPNESS);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	if (drv_data->features & MEGA_HAS_COLORFX) {
+		ret = arducam_mega_set_ctrl(dev, VIDEO_CID_COLORFX);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+/* Unlink the registered controls, so that they can be registered again */
+static void arducam_mega_unregister_controls(const struct device *dev)
+{
+	struct arducam_mega_data *drv_data = dev->data;
+
+	for (size_t i = 0; i < ARRAY_SIZE(drv_data->ctrls); i++) {
+		if (sys_dnode_is_linked(&drv_data->ctrls[i].node)) {
+			sys_dlist_remove(&drv_data->ctrls[i].node);
+		}
+	}
+}
+
 static int arducam_mega_init(const struct device *dev)
 {
 	const struct arducam_mega_config *cfg = dev->config;
@@ -1199,9 +1266,6 @@ static int arducam_mega_init(const struct device *dev)
 	drv_data->dev = dev;
 	k_fifo_init(&drv_data->fifo_in);
 	k_fifo_init(&drv_data->fifo_out);
-	k_work_queue_init(&ac_work_q);
-	k_work_queue_start(&ac_work_q, ac_stack_area, K_KERNEL_STACK_SIZEOF(ac_stack_area),
-			   AC_PRIORITY, NULL);
 
 	k_timer_init(&drv_data->stream_schedule_timer, arducam_mega_stream_schedule, NULL);
 	drv_data->stream_schedule_timer.user_data = (void *)drv_data;
@@ -1211,19 +1275,19 @@ static int arducam_mega_init(const struct device *dev)
 	ret = arducam_mega_soft_reset(dev);
 	if (ret < 0) {
 		LOG_ERR("arducam mega camera reset failed.\n");
-		return ret;
+		goto err;
 	}
 
 	ret = arducam_mega_check_connection(dev);
 	if (ret < 0) {
 		LOG_ERR("arducam mega camera no connection.\n");
-		return ret;
+		goto err;
 	}
 
 	ret = arducam_mega_read_reg(&cfg->bus, CAM_REG_YEAR_SDK, &reg_data);
 	if (ret < 0) {
 		LOG_ERR("Failed to read year (%d)", ret);
-		return ret;
+		goto err;
 	}
 
 	uint8_t year = reg_data & 0x3F;
@@ -1231,7 +1295,7 @@ static int arducam_mega_init(const struct device *dev)
 	ret = arducam_mega_read_reg(&cfg->bus, CAM_REG_MONTH_SDK, &reg_data);
 	if (ret < 0) {
 		LOG_ERR("Failed to read month(%d)", ret);
-		return ret;
+		goto err;
 	}
 
 	uint8_t month = reg_data & 0x0F;
@@ -1239,7 +1303,7 @@ static int arducam_mega_init(const struct device *dev)
 	ret = arducam_mega_read_reg(&cfg->bus, CAM_REG_DAY_SDK, &reg_data);
 	if (ret < 0) {
 		LOG_ERR("Failed to read day (%d)", ret);
-		return ret;
+		goto err;
 	}
 
 	uint8_t day = reg_data & 0x1F;
@@ -1247,14 +1311,15 @@ static int arducam_mega_init(const struct device *dev)
 	ret = arducam_mega_read_reg(&cfg->bus, CAM_REG_FPGA_VERSION_NUMBER, &reg_data);
 	if (ret < 0) {
 		LOG_ERR("Failed to read version number (%d)", ret);
-		return ret;
+		goto err;
 	}
 
 	uint8_t version = reg_data & 0xFF;
 
 	LOG_INF("arducam mega ver: %d-%d-%d \t %x", year, month, day, version);
 
-	/* set default/init format */
+	/* set default/init format, forgetting any format set before the sensor reset */
+	drv_data->fmt = (struct video_format){0};
 	fmt.type = VIDEO_BUF_TYPE_OUTPUT;
 	fmt.pixelformat = VIDEO_PIX_FMT_RGB565;
 	fmt.width = 320;
@@ -1263,13 +1328,67 @@ static int arducam_mega_init(const struct device *dev)
 	ret = arducam_mega_set_fmt(dev, &fmt);
 	if (ret < 0) {
 		LOG_ERR("Unable to configure default format");
-		return ret;
+		goto err;
 	}
 	ret = arducam_mega_init_controls(dev);
 	if (ret < 0) {
 		LOG_ERR("Unable to initialize controls");
+		goto err;
+	}
+
+	ret = arducam_mega_write_ctrls(dev);
+	if (ret < 0) {
+		LOG_ERR("Unable to write the controls to the camera");
+		goto err;
+	}
+
+	k_work_queue_init(&ac_work_q);
+	k_work_queue_start(&ac_work_q, ac_stack_area, K_KERNEL_STACK_SIZEOF(ac_stack_area),
+			   AC_PRIORITY, NULL);
+
+	return 0;
+
+err:
+	/* Leave nothing behind, so that device_init() can be called again */
+	arducam_mega_unregister_controls(dev);
+	(void)spi_release_dt(&cfg->bus);
+
+	return ret;
+}
+
+__maybe_unused static int arducam_mega_deinit(const struct device *dev)
+{
+	const struct arducam_mega_config *cfg = dev->config;
+	struct arducam_mega_data *drv_data = dev->data;
+	struct k_work_sync sync;
+	int ret;
+
+	arducam_mega_stream_stop(dev);
+	(void)k_work_cancel_sync(&drv_data->buf_work, &sync);
+
+	ret = k_work_queue_drain(&ac_work_q, true);
+	if (ret < 0) {
 		return ret;
 	}
+
+	ret = k_work_queue_stop(&ac_work_q, K_FOREVER);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/*
+	 * Drop the buffers still queued: they belong to the application, which enqueues them
+	 * again after device_init(). Wake up a thread waiting in dequeue.
+	 */
+	while (k_fifo_get(&drv_data->fifo_in, K_NO_WAIT) != NULL) {
+	}
+	while (k_fifo_get(&drv_data->fifo_out, K_NO_WAIT) != NULL) {
+	}
+	k_fifo_cancel_wait(&drv_data->fifo_out);
+
+	arducam_mega_unregister_controls(dev);
+	(void)spi_release_dt(&cfg->bus);
+
 	return 0;
 }
 
@@ -1294,16 +1413,19 @@ static int arducam_mega_init(const struct device *dev)
 			[MEGA_CTRL_WHITEBAL] = {.id = VIDEO_CID_WHITE_BALANCE_TEMPERATURE,         \
 				.range = {.max = 4}},                                              \
 			[MEGA_CTRL_QUALITY] = {.id = VIDEO_CID_JPEG_COMPRESSION_QUALITY,           \
-				.range = {.max = 65535}},                                          \
+				.range = {.max = 65535, .def = DEFAULT_QUALITY}},                  \
 			[MEGA_CTRL_LOWPOWER] = {.id = VIDEO_CID_ARDUCAM_LOWPOWER,                  \
 				.range = {.max = 65535}},                                          \
-			[MEGA_CTRL_WHITEBALAUTO] = {.id = VIDEO_CID_AUTO_WHITE_BALANCE},           \
+			[MEGA_CTRL_WHITEBALAUTO] = {.id = VIDEO_CID_AUTO_WHITE_BALANCE,            \
+				.range = {.def = 1}},                                              \
 			[MEGA_CTRL_EXP_AUTO] = {.id = VIDEO_CID_EXPOSURE_AUTO,                     \
-				.range = {.max = 1}},                                              \
+				.range = {.min = VIDEO_EXPOSURE_AUTO,                              \
+					  .max = VIDEO_EXPOSURE_MANUAL,                            \
+					  .def = VIDEO_EXPOSURE_AUTO}},                            \
 			[MEGA_CTRL_EXPOSURE] = {.id = VIDEO_CID_EXPOSURE,                          \
 				.range = {.max = 30000}},                                          \
 			[MEGA_CTRL_GAIN] = {.id = VIDEO_CID_GAIN, .range = {.max = 1023}},         \
-			[MEGA_CTRL_GAIN_AUTO] = {.id = VIDEO_CID_AUTOGAIN},                        \
+			[MEGA_CTRL_GAIN_AUTO] = {.id = VIDEO_CID_AUTOGAIN, .range = {.def = 1}},   \
 			[MEGA_CTRL_LINKFREQ] = {.id = VIDEO_CID_LINK_FREQ,                         \
 				.flags = VIDEO_CTRL_FLAG_READ_ONLY,                                \
 				.range = {.max = ARRAY_SIZE(arducam_mega_link_frequency) - 1,      \
@@ -1315,9 +1437,10 @@ static int arducam_mega_init(const struct device *dev)
 		},                                                                                 \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &arducam_mega_init, NULL, &arducam_mega_data_##inst,           \
-			      &arducam_mega_cfg_##inst, POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,   \
-			      &arducam_mega_driver_api);                                           \
+	DEVICE_DT_INST_DEINIT_DEFINE(inst, &arducam_mega_init, &arducam_mega_deinit, NULL,         \
+				     &arducam_mega_data_##inst, &arducam_mega_cfg_##inst,          \
+				     POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,                      \
+				     &arducam_mega_driver_api);                                    \
                                                                                                    \
 	VIDEO_DEVICE_DEFINE(arducam_mega_##inst, DEVICE_DT_INST_GET(inst), NULL);
 
