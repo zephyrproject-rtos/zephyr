@@ -1270,7 +1270,7 @@ static int clock_control_rk3588_get_rate(const struct device *dev, clock_control
 		return -EINVAL;
 	}
 	if (node == NULL) {
-		return -ENOTSUP;
+		return -EINVAL;
 	}
 
 	key = k_spin_lock(&data->lock);
@@ -1290,7 +1290,7 @@ static int clock_control_rk3588_set_rate(const struct device *dev, clock_control
 	int ret;
 
 	if (node == NULL) {
-		return -ENOTSUP;
+		return -EINVAL;
 	}
 	if ((req_rate == 0U) || (req_rate > UINT32_MAX)) {
 		return -EINVAL;
