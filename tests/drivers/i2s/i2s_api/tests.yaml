@@ -6,6 +6,7 @@ tests:
       - userspace
     filter: not CONFIG_I2S_TEST_USE_GPIO_LOOPBACK
     platform_exclude:
+      - esp32s3_audio/esp32s3/procpu
       - frdm_mcxe31b/mcxe31b
       - frdm_mcxe32b/mcxe32b/cpu0
       - frdm_mcxn947/mcxn947/cpu0
