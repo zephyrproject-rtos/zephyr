@@ -1,0 +1,129 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: WCH CH446Q 8x16 analog crosspoint switch
+
+description: |
+  The chip has 16 X lines and 8 Y lines, with an analog switch at each of
+  their 128 crossings.
+
+  As a MUX controller, each X line is a control line, addressed by one cell:
+  its number, 0-15.  The state of an X line is the mask of the Y lines it
+  connects to: bit y closes the switch between that X line and Yy.  Below,
+  X1 is connected to Y0 (state 0x01), X4 to Y0 and Y2 (state 0x05) and X15
+  to Y7 (state 0x80):
+
+            Y0  Y1  Y2  Y3  Y4  Y5  Y6  Y7
+      X0  --+---+---+---+---+---+---+---+--   0x00
+      X1  --o---+---+---+---+---+---+---+--   0x01
+      ..    :   :   :   :   :   :   :   :     ..
+      ..    :   :   :   :   :   :   :   :     ..
+      X4  --o---+---o---+---+---+---+---+--   0x05
+      ..    :   :   :   :   :   :   :   :     ..
+      ..    :   :   :   :   :   :   :   :     ..
+      ..    :   :   :   :   :   :   :   :     ..
+      X15 --+---+---+---+---+---+---+---o--   0x80
+
+      o: closed switch    +: open switch
+
+  Several chips may share the data, clock and reset lines, each with its
+  own strobe line:
+
+      data, clock, reset ----+---------------+
+                             |               |
+                        +--------+      +--------+
+                        | CH446Q |      | CH446Q |
+                        +--------+      +--------+
+                             |               |
+      strobe, first chip ----+               |
+      strobe, second chip -------------------+
+
+compatible: "wch,ch446q"
+
+include: [base.yaml, mux-controller.yaml]
+
+properties:
+  data-gpios:
+    type: phandle-array
+    required: true
+    description: DAT, the serial address and the switch data.
+
+  clock-gpios:
+    type: phandle-array
+    required: true
+    description: CS/CK, the serial clock, active on its rising edge.
+
+  strobe-gpios:
+    type: phandle-array
+    required: true
+    description: STB, the strobe that latches DAT into the addressed switch.
+
+  reset-gpios:
+    type: phandle-array
+    description: |
+      RST, active high: opens every switch.  It may be shared with other
+      chips.
+
+  "#mux-control-cells":
+    const: 1
+
+  "#mux-state-cells":
+    const: 2
+
+mux-control-cells:
+  # The X line, 0-15
+  - x
+
+mux-state-cells:
+  - x
+  # The Y lines X connects to: bit y closes the Xx-Yy switch
+  - mask
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/gpio/gpio.h>
+
+    crosspoint: crosspoint {
+            compatible = "wch,ch446q";
+            data-gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+            clock-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+            strobe-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+            reset-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+            #mux-control-cells = <1>;
+            #mux-state-cells = <2>;
+    };
+
+    /* X4 connected to Y0 and Y2 (mask 0x05), as drawn in the binding description */
+    consumer-0 {
+            mux-states = <&crosspoint 4 0x05>;
+    };
+
+    /* X13, its mask set at run time */
+    consumer-1 {
+            mux-controls = <&crosspoint 13>;
+    };
+
+  - |
+    #include <zephyr/dt-bindings/gpio/gpio.h>
+
+    /* Two chips sharing their data, clock and reset lines, as drawn in the binding description */
+    crosspoint0: crosspoint-0 {
+            compatible = "wch,ch446q";
+            data-gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+            clock-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+            strobe-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+            reset-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+            #mux-control-cells = <1>;
+            #mux-state-cells = <2>;
+    };
+
+    crosspoint1: crosspoint-1 {
+            compatible = "wch,ch446q";
+            data-gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
+            clock-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+            /* Its own strobe line */
+            strobe-gpios = <&gpio0 4 GPIO_ACTIVE_HIGH>;
+            reset-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+            #mux-control-cells = <1>;
+            #mux-state-cells = <2>;
+    };
