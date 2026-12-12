@@ -126,6 +126,13 @@
 				interrupt-gpios = <&test_gpio 0 0>;
 			};
 
+			test_pcf85363a: pcf85363a@e {
+				compatible = "nxp,pcf85363a";
+				reg = <0xe>;
+				int-a-gpios = <&test_gpio 0 0>;
+				int-b-gpios = <&test_gpio 0 0>;
+			};
+
 			test_mcp7940n: mcp7940n@6f {
 				compatible = "microchip,mcp7940n";
 				reg = <0x6f>;
