@@ -71,6 +71,13 @@ int k_thread_cpu_mask_disable(k_tid_t thread, int cpu)
 	return cpu_mask_mod(thread, 0, BIT(cpu));
 }
 
+static uint32_t valid_cpu_mask(void)
+{
+	unsigned int ncpus = arch_num_cpus();
+
+	return UINT32_MAX >> (32U - ncpus);
+}
+
 int k_thread_cpu_pin(k_tid_t thread, int cpu)
 {
 	uint32_t mask;
@@ -82,4 +89,42 @@ int k_thread_cpu_pin(k_tid_t thread, int cpu)
 	mask = BIT(cpu);
 
 	return cpu_mask_mod(thread, mask, ~mask);
+}
+
+int k_thread_cpu_mask_set(k_tid_t thread, uint32_t mask)
+{
+	uint32_t valid_mask = valid_cpu_mask();
+
+	if ((thread == NULL) || (mask == 0U) || ((mask & ~valid_mask) != 0U)) {
+		return -EINVAL;
+	}
+
+	return cpu_mask_mod(thread, mask, ~mask);
+}
+
+int k_thread_cpu_mask_get(k_tid_t thread, uint32_t *mask)
+{
+	uint32_t val;
+
+	if ((thread == NULL) || (mask == NULL)) {
+		return -EINVAL;
+	}
+
+	Z_SCHED_SPINLOCK {
+		val = thread->base.cpu_mask;
+	}
+
+	*mask = val & valid_cpu_mask();
+
+	return 0;
+}
+
+uint32_t k_thread_cpu_mask_default_get(void)
+{
+	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY) ||
+	    IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU)) {
+		return 1U;
+	}
+
+	return valid_cpu_mask();
 }

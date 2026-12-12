@@ -25,8 +25,9 @@
  *
  * This module tests the per-thread CPU affinity APIs:
  * k_thread_cpu_mask_clear(), k_thread_cpu_mask_enable_all(),
- * k_thread_cpu_mask_enable(), k_thread_cpu_mask_disable() and
- * k_thread_cpu_pin().
+ * k_thread_cpu_mask_enable(), k_thread_cpu_mask_disable(),
+ * k_thread_cpu_pin(), k_thread_cpu_mask_set(), k_thread_cpu_mask_get(),
+ * and k_thread_cpu_mask_default_get().
  * @{
  * @}
  */
@@ -1099,6 +1100,315 @@ ZTEST(cpu_mask, test_cpu_mask_default_single_cpu_no_ipi)
 	zassert_true(WAIT_FOR(secondary_ipi_mask() != 0U, IPI_DRAIN_US,
 			      k_busy_wait(10)),
 		     "widened thread sent no IPI to another CPU");
+
+	k_thread_join(tid, K_FOREVER);
+}
+
+static uint32_t expected_valid_cpu_mask(void)
+{
+	unsigned int ncpus = arch_num_cpus();
+
+	return UINT32_MAX >> (32U - ncpus);
+}
+
+/**
+ * @brief Verify k_thread_cpu_mask_default_get() matches initial thread masks.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Verify that k_thread_cpu_mask_default_get() returns the expected default
+ * bitmask for the active scheduler configuration, matches the mask read back
+ * from a newly created thread, and is accepted by k_thread_cpu_mask_set().
+ *
+ * @see k_thread_cpu_mask_default_get()
+ * @see k_thread_cpu_mask_get()
+ * @see k_thread_cpu_mask_set()
+ */
+ZTEST(cpu_mask, test_cpu_mask_default_get)
+{
+	uint32_t expected = (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY) ||
+			     IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU))
+				    ? 1U
+				    : expected_valid_cpu_mask();
+	uint32_t def_mask = k_thread_cpu_mask_default_get();
+	uint32_t thread_mask = 0U;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+	k_tid_t tid;
+	int ret;
+
+	zassert_equal(def_mask, expected,
+		      "default mask 0x%x, expected 0x%x", def_mask, expected);
+
+	tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	ret = k_thread_cpu_mask_get(tid, &thread_mask);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_get failed: %d", ret);
+	zassert_equal(thread_mask, def_mask,
+		      "new thread mask 0x%x != default mask 0x%x",
+		      thread_mask, def_mask);
+
+	ret = k_thread_cpu_mask_set(tid, def_mask);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_set(default) failed: %d", ret);
+
+	k_thread_abort(tid);
+}
+
+/**
+ * @brief Verify k_thread_cpu_mask_get() argument validation and live queries.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Passing NULL for thread or mask must return -EINVAL. Querying the currently
+ * running thread must succeed and include the executing CPU.
+ *
+ * @see k_thread_cpu_mask_get()
+ */
+ZTEST(cpu_mask, test_cpu_mask_get_null_and_running)
+{
+	uint32_t mask = 0U;
+	int ret;
+
+	ret = k_thread_cpu_mask_get(NULL, &mask);
+	zassert_equal(ret, -EINVAL, "NULL thread expected -EINVAL, got %d", ret);
+
+	ret = k_thread_cpu_mask_get(k_current_get(), NULL);
+	zassert_equal(ret, -EINVAL, "NULL mask expected -EINVAL, got %d", ret);
+
+	ret = k_thread_cpu_mask_get(NULL, NULL);
+	zassert_equal(ret, -EINVAL, "NULL args expected -EINVAL, got %d", ret);
+
+	ret = k_thread_cpu_mask_get(k_current_get(), &mask);
+	zassert_equal(ret, 0, "running thread get failed: %d", ret);
+	zassert_not_equal(mask & BIT(curr_cpu()), 0U,
+			  "running thread mask 0x%x missing current CPU %d",
+			  mask, curr_cpu());
+	zassert_equal(mask & ~expected_valid_cpu_mask(), 0U,
+		      "mask 0x%x has bits outside valid CPUs 0x%x",
+		      mask, expected_valid_cpu_mask());
+}
+
+/**
+ * @brief Verify k_thread_cpu_mask_set() rejects invalid arguments.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Verify that k_thread_cpu_mask_set() returns -EINVAL for NULL thread, zero
+ * mask, and masks setting bits at or above arch_num_cpus(), leaving the
+ * thread's mask unchanged.
+ *
+ * @see k_thread_cpu_mask_set()
+ */
+ZTEST(cpu_mask, test_cpu_mask_set_rejects_invalid)
+{
+	unsigned int ncpus = arch_num_cpus();
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+	uint32_t before = 0U;
+	uint32_t after = 0U;
+	k_tid_t tid;
+	int ret;
+
+	ret = k_thread_cpu_mask_set(NULL, 1U);
+	zassert_equal(ret, -EINVAL, "NULL thread expected -EINVAL, got %d", ret);
+
+	tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	ret = k_thread_cpu_mask_get(tid, &before);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_get failed: %d", ret);
+
+	ret = k_thread_cpu_mask_set(tid, 0U);
+	zassert_equal(ret, -EINVAL, "zero mask expected -EINVAL, got %d", ret);
+
+	if (ncpus < 32U) {
+		uint32_t oob_bit = UINT32_C(1) << ncpus;
+
+		ret = k_thread_cpu_mask_set(tid, oob_bit);
+		zassert_equal(ret, -EINVAL,
+			      "out-of-range mask 0x%x expected -EINVAL, got %d",
+			      oob_bit, ret);
+
+		ret = k_thread_cpu_mask_set(tid, 1U | oob_bit);
+		zassert_equal(ret, -EINVAL,
+			      "mixed out-of-range mask expected -EINVAL, got %d",
+			      ret);
+	}
+
+	ret = k_thread_cpu_mask_get(tid, &after);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_get failed: %d", ret);
+	zassert_equal(after, before,
+		      "mask changed after rejected calls: 0x%x -> 0x%x",
+		      before, after);
+
+	k_thread_abort(tid);
+}
+
+/**
+ * @brief Verify k_thread_cpu_mask_set() rejects a running thread.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Calling k_thread_cpu_mask_set() on the currently executing thread must
+ * return -EINVAL without altering its mask. Skipped under PIN_ONLY where
+ * running-thread modification triggers an assertion.
+ *
+ * @see k_thread_cpu_mask_set()
+ */
+ZTEST(cpu_mask, test_cpu_mask_set_rejects_running_thread)
+{
+	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY)) {
+		ztest_test_skip();
+	}
+
+	k_tid_t self = k_current_get();
+	uint32_t before = 0U;
+	uint32_t after = 0U;
+	int ret;
+
+	ret = k_thread_cpu_mask_get(self, &before);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_get failed: %d", ret);
+
+	ret = k_thread_cpu_mask_set(self, 1U);
+	zassert_equal(ret, -EINVAL,
+		      "set on running thread expected -EINVAL, got %d", ret);
+
+	ret = k_thread_cpu_mask_get(self, &after);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_get failed: %d", ret);
+	zassert_equal(after, before,
+		      "running thread mask changed: 0x%x -> 0x%x",
+		      before, after);
+}
+
+/**
+ * @brief Verify k_thread_cpu_mask_set() pins a thread to each single CPU.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * For every available CPU, set a thread's mask to a single bit with
+ * k_thread_cpu_mask_set(), confirm k_thread_cpu_mask_get() returns that bit,
+ * and verify the thread executes on that CPU.
+ *
+ * @see k_thread_cpu_mask_set()
+ * @see k_thread_cpu_mask_get()
+ */
+ZTEST(cpu_mask, test_cpu_mask_set_and_get_single_cpu)
+{
+	unsigned int ncpus = arch_num_cpus();
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+
+	for (unsigned int cpu = 0U; cpu < ncpus; cpu++) {
+		uint32_t target = UINT32_C(1) << cpu;
+		uint32_t readback = 0U;
+		k_tid_t tid;
+		int ret;
+
+		reset_state();
+
+		tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+				      STACK_SIZE, worker_fn,
+				      INT_TO_POINTER(0), NULL, NULL,
+				      prio, 0, K_FOREVER);
+
+		ret = k_thread_cpu_mask_set(tid, target);
+		zassert_equal(ret, 0, "set CPU %u mask failed: %d", cpu, ret);
+
+		ret = k_thread_cpu_mask_get(tid, &readback);
+		zassert_equal(ret, 0, "get CPU %u mask failed: %d", cpu, ret);
+		zassert_equal(readback, target,
+			      "readback 0x%x != target 0x%x", readback, target);
+
+		k_thread_start(tid);
+
+		ret = k_sem_take(&worker_sem, K_MSEC(2000));
+		zassert_equal(ret, 0, "worker did not run on CPU %u", cpu);
+		zassert_equal(worker_cpu[0], (int)cpu,
+			      "worker ran on CPU %d, expected %u",
+			      worker_cpu[0], cpu);
+
+		k_thread_join(tid, K_FOREVER);
+	}
+}
+
+/**
+ * @brief Verify read-modify-write and multi-CPU masks with set/get APIs.
+ *
+ * @ingroup kernel_cpu_mask_tests
+ *
+ * @details
+ * Confirm that k_thread_cpu_mask_get() returns a valid mask after
+ * k_thread_cpu_mask_enable_all() that can be modified (clearing CPU 0) and
+ * passed to k_thread_cpu_mask_set(), restricting execution to the remaining
+ * CPUs. Also verify k_thread_cpu_mask_get() reports 0 after clear. Skipped
+ * under CONFIG_SCHED_CPU_MASK_PIN_ONLY.
+ *
+ * @see k_thread_cpu_mask_set()
+ * @see k_thread_cpu_mask_get()
+ */
+ZTEST(cpu_mask, test_cpu_mask_set_multi_cpu_and_rmw)
+{
+	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY)) {
+		ztest_test_skip();
+	}
+
+	uint32_t valid_mask = expected_valid_cpu_mask();
+	uint32_t mask = 0U;
+	uint32_t target_mask;
+	uint32_t readback = 0U;
+	int prio = k_thread_priority_get(k_current_get()) - 1;
+	k_tid_t tid;
+	int ret;
+
+	reset_state();
+
+	tid = k_thread_create(&worker_threads[0], worker_stacks[0],
+			      STACK_SIZE, worker_fn,
+			      INT_TO_POINTER(0), NULL, NULL,
+			      prio, 0, K_FOREVER);
+
+	ret = k_thread_cpu_mask_clear(tid);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_clear failed: %d", ret);
+
+	ret = k_thread_cpu_mask_get(tid, &readback);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_get after clear failed: %d", ret);
+	zassert_equal(readback, 0U, "cleared mask expected 0, got 0x%x", readback);
+
+	ret = k_thread_cpu_mask_enable_all(tid);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_enable_all failed: %d", ret);
+
+	ret = k_thread_cpu_mask_get(tid, &mask);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_get after enable_all failed: %d", ret);
+	zassert_equal(mask, valid_mask,
+		      "enable_all mask 0x%x != valid_mask 0x%x",
+		      mask, valid_mask);
+
+	/* Read-modify-write: exclude CPU 0 from the full mask */
+	target_mask = mask & ~1U;
+	ret = k_thread_cpu_mask_set(tid, target_mask);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_set(0x%x) failed: %d",
+		      target_mask, ret);
+
+	ret = k_thread_cpu_mask_get(tid, &readback);
+	zassert_equal(ret, 0, "k_thread_cpu_mask_get after set failed: %d", ret);
+	zassert_equal(readback, target_mask,
+		      "readback 0x%x != target 0x%x", readback, target_mask);
+
+	k_thread_start(tid);
+
+	ret = k_sem_take(&worker_sem, K_MSEC(2000));
+	zassert_equal(ret, 0, "worker did not run on mask 0x%x", target_mask);
+	zassert_not_equal(worker_cpu[0], 0, "worker ran on excluded CPU 0");
+	zassert_not_equal(target_mask & BIT(worker_cpu[0]), 0U,
+			  "worker ran on CPU %d outside mask 0x%x",
+			  worker_cpu[0], target_mask);
 
 	k_thread_join(tid, K_FOREVER);
 }

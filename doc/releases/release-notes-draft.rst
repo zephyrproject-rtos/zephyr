@@ -481,6 +481,9 @@ Other notable changes
     :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU`. A thread's mask can be widened with
     :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while
     it is blocked or suspended).
+  * Added :c:func:`k_thread_cpu_mask_set`, :c:func:`k_thread_cpu_mask_get`, and
+    :c:func:`k_thread_cpu_mask_default_get` to set and query per-thread and default CPU affinity
+    bitmasks directly.
 
 * NXP
 
