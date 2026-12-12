@@ -2348,10 +2348,6 @@
 	/*
 	 * Parallel CSI (MEDIA__CSI, NS alias 0x4C090000, MEDIA_CSI_IRQn = 326),
 	 * described by the existing nxp,imx-csi binding.
-	 *
-	 * It is the only "Display and Graphics" peripheral with an applicable
-	 * Zephyr binding today, so it is the only node the per-part overlays
-	 * delete.
 	 */
 	csi: media_csi: csi@4c090000 {
 		compatible = "nxp,imx-csi";
@@ -2390,6 +2386,15 @@
 		clock-names = "gate";
 		clocks = <&media_ccm
 			  IMX_CCM_CLK(IMX_CCM_LPCG_MEDIA_JPEG_DECODER, IMX_CCM_ROOT_NONE)>;
+		status = "disabled";
+	};
+
+	reformatter: reformatter@4c0f0000 {
+		compatible = "nxp,imxrt2660-reformatter";
+		reg = <0x4c0f0000 0x1000>;
+		clock-names = "gate";
+		clocks = <&media_ccm
+			  IMX_CCM_CLK(IMX_CCM_LPCG_MEDIA_REFORMATTER, IMX_CCM_ROOT_NONE)>;
 		status = "disabled";
 	};
 

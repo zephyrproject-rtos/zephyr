@@ -1,0 +1,32 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig VIDEO_NXP_REFORMATTER
+	bool "NXP pixel reformatter video bridge"
+	default y
+	depends on DT_HAS_NXP_IMXRT2660_REFORMATTER_ENABLED
+	select CLOCK_CONTROL
+	help
+	  Convert MIPI CSI receiver output to Pixel Link for ISI capture.
+
+if VIDEO_NXP_REFORMATTER
+
+config VIDEO_NXP_REFORMATTER_PDI
+	bool "ISI-to-PDI conversion"
+	help
+	  Enable the reformatter's ISI Pixel Link to DCIF PDI converter while
+	  streaming.
+
+config VIDEO_NXP_REFORMATTER_INIT_PRIORITY
+	int "Reformatter initialization priority"
+	default 59
+	help
+	  Initialize the reformatter before the downstream video capture device.
+
+config VIDEO_NXP_REFORMATTER_CAPS_HEAP_SIZE
+	int "Heap size for video format capabilities"
+	default 2048
+	help
+	  Heap for filtering the upstream sensor's format capabilities.
+
+endif # VIDEO_NXP_REFORMATTER
