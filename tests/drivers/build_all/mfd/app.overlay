@@ -119,6 +119,14 @@
 				compatible = "m5stack,m5pm1";
 				reg = <0x6e>;
 			};
+
+			test_i2c_mp2733: mp2733@4 {
+				compatible = "mps,mp2733";
+				reg = <0x4>;
+				mps,enable-safety-timer = <1>;
+				mps,watchdog-timeout-ms = <0>;
+				mps,adc-mode = <1>;
+			};
 		};
 
 		test_uart: uart@55556666 {

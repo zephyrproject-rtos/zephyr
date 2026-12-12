@@ -210,3 +210,20 @@ sy6970@11 {
 		constant-charge-voltage-max-microvolt = <4208000>;
 	};
 };
+
+mp2733@12 {
+	compatible = "mps,mp2733";
+	reg = <0x12>;
+
+	mps,enable-safety-timer = <1>;
+	mps,watchdog-timeout-ms = <0>;
+	mps,adc-mode = <1>;
+
+	charger {
+		compatible = "mps,mp2733-charger";
+		constant-charge-current-max-microamp = <1040000>;
+		constant-charge-voltage-max-microvolt = <4200000>;
+		precharge-current-microamp = <100000>;
+		charge-term-current-microamp = <60000>;
+	};
+};
