@@ -1,0 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&mx25l12833f {
+	status = "disabled";
+};
+
+&qspi0 {
+	mspi_device: mspi_device@0 {
+		compatible = "zephyr,emul-device-mspi";
+		reg = <0>;
+		mspi-max-frequency = <DT_FREQ_M(40)>;
+		mspi-io-mode = "MSPI_IO_MODE_QUAD";
+		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
+		mspi-cpp-mode = "MSPI_CPP_MODE_0";
+		mspi-endian = "MSPI_BIG_ENDIAN";
+		mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
+		status = "okay";
+	};
+};

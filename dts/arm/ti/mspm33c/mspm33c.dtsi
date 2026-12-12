@@ -200,6 +200,16 @@
 			reg = <0x4002a000 0x2000>;
 		};
 
+		qspi0: qspi@40032000 {
+			compatible = "ti,mspm-qspi";
+			reg = <0x40032000 0x2000>;
+			interrupts = <47 0>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		flash_controller: flash-controller@40042000 {
 			reg = <0x40042000 DT_SIZE_K(8)>;
 			ranges;

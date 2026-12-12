@@ -20,4 +20,5 @@ zephyr_library_sources_ifdef(CONFIG_MSPI_NXP_QSPI mspi_nxp_qspi.c)
 zephyr_library_sources_ifdef(CONFIG_MSPI_STM32_OSPI mspi_stm32_ospi.c)
 zephyr_library_sources_ifdef(CONFIG_MSPI_STM32_QSPI mspi_stm32_qspi.c)
 zephyr_library_sources_ifdef(CONFIG_MSPI_STM32_XSPI mspi_stm32_xspi.c)
+zephyr_library_sources_ifdef(CONFIG_MSPI_TI_MSPM_QSPI mspi_ti_mspm_qspi.c)
 # zephyr-keep-sorted-stop
