@@ -22,6 +22,7 @@
 		led1 = &led_pwr;
 		i2c-1 = &i2c1;
 		die-temp0 = &vc_thermal;
+		sdhc0 = &emmc2;
 	};
 
 	chosen {
@@ -45,6 +46,26 @@
 			gpios = <&exp_gpio 2 GPIO_ACTIVE_LOW>;
 			label = "PWR";
 		};
+	};
+
+	sd_vcc: regulator-sd-vcc {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-sd";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		enable-gpios = <&exp_gpio 6 GPIO_ACTIVE_HIGH>;
+	};
+
+	sd_io: regulator-sd-io {
+		compatible = "regulator-gpio";
+		regulator-name = "vdd-sd-io";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-init-microvolt = <3300000>;
+		regulator-always-on;
+		startup-delay-us = <5000>;
+		gpios = <&exp_gpio 4 GPIO_ACTIVE_HIGH>;
+		states = <1800000 1>, <3300000 0>;
 	};
 
 	reserved-memory {
@@ -103,6 +124,19 @@
 	pinctrl-names = "default";
 	clock-frequency = <I2C_BITRATE_FAST>;
 	status = "okay";
+};
+
+&emmc2 {
+	bus-width = <4>;
+	vmmc-supply = <&sd_vcc>;
+	vqmmc-supply = <&sd_io>;
+	broken-cd;
+	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+	};
 };
 
 &eth0 {
