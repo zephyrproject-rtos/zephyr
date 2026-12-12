@@ -104,6 +104,15 @@ config MODEM_CELLULAR_PERIODIC_SCRIPT_MS
 	default 30000 if DT_HAS_NORDIC_NRF93M1_ENABLED
 	default 2000
 
+config MODEM_CELLULAR_GNSS_REQUEST_TIMEOUT_S
+	int "On-demand GNSS power request timeout in seconds"
+	default 60
+	help
+	  Longest time modem_cellular_gnss_power_on() and
+	  modem_cellular_gnss_power_off() block, including the time spent
+	  waiting behind another GNSS request and while the modem is suspended
+	  or starting up. The call then returns -ETIMEDOUT.
+
 config MODEM_CELLULAR_UART_BUFFER_SIZES
 	int "The UART receive and transmit buffer sizes in bytes."
 	default 512

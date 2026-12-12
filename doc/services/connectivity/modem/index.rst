@@ -211,7 +211,8 @@ Shutdown
 
 The driver runs a shutdown script and pulses the power-off GPIO to
 cleanly power down the modem. The state machine returns to the idle
-state.
+state. If an integrated GNSS receiver may still be on, the driver runs
+the ``gnss_power_off`` script first.
 
 Adding support for a new modem
 ==============================
@@ -225,7 +226,7 @@ Adding a new modem requires three artifacts:
 
 #. **Chat scripts** defining the AT command sequences for
    initialization, dialing, periodic monitoring, and (optionally)
-   shutdown.
+   shutdown and GNSS power on/off.
 
 #. A **device instantiation macro** that ties the chat scripts and
    hardware configuration together.
@@ -387,6 +388,21 @@ advances the connect sequence, so any callback set on the script is ignored.
    MODEM_CHAT_SCRIPT_NO_ABORT_DEFINE(board_init, board_init_cmds, NULL, 10);
 
    MODEM_CELLULAR_BOARD_INIT_DEFINE(DT_NODELABEL(modem), &board_init);
+
+Integrated GNSS receiver
+========================
+
+Some modems integrate a GNSS receiver that is powered on and off with AT
+commands on the modem's command channel, and is off again after every modem
+power-on or reset. A vendor provides the optional ``gnss_power_on`` and
+``gnss_power_off`` chat scripts, and the receiver's driver runs them with
+:c:func:`modem_cellular_gnss_power_on` and :c:func:`modem_cellular_gnss_power_off`.
+These calls block until the script completes and must not be called from the
+system workqueue or the modem workqueue. While the receiver is in use, its
+driver holds a runtime PM reference on the modem, so the modem stays powered.
+
+A :dtcompatible:`u-blox,m10` node under a :dtcompatible:`u-blox,sara-r4` modem
+uses this, with :kconfig:option:`CONFIG_MODEM_CELLULAR_U_BLOX_SARA_R4_GNSS`.
 
 .. _cmux-power-saving:
 
