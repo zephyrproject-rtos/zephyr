@@ -652,7 +652,7 @@ int fs_stat(const char *abs_path, struct fs_dirent *entry)
 	}
 
 	/* abs_path can have a / at the end, unlike mnt_point. */
-	if (path_len - mp_len <= 1U) {
+	if ((path_len == mp_len) || ((path_len == mp_len + 1U) && (abs_path[mp_len] == '/'))) {
 		/* Stat on the mount point itself */
 		fs_copy_mnt_point_to_entry(mp, entry);
 		return 0;
