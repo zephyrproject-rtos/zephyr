@@ -388,6 +388,11 @@ Libraries / Subsystems
     each write. :c:macro:`VIDEO_CTRL_FLAG_EXECUTE_ON_WRITE` makes a control with a value, such as
     a relative pan or zoom step, call the driver on each write even when the value does not change.
 
+* West
+
+  * New :ref:`west load <west-load>` command: loads an image linked to run from RAM
+    (``CONFIG_XIP=n``) into RAM over the debug probe and starts it, without programming flash.
+
 * Shell
 
   * With :kconfig:option:`CONFIG_SHELL_WILDCARD` enabled, an argument containing ``*`` or ``?``
