@@ -65,6 +65,19 @@ int video_estimate_fmt_size(struct video_format *fmt)
 		fmt->pitch = fmt->width;
 		fmt->size = fmt->pitch * fmt->height * 3U / 2U;
 		break;
+	case VIDEO_PIX_FMT_NV16:
+	case VIDEO_PIX_FMT_NV61:
+		fmt->pitch = fmt->width;
+		fmt->size = fmt->pitch * fmt->height * 2U;
+		break;
+	case VIDEO_PIX_FMT_NV24:
+	case VIDEO_PIX_FMT_NV42:
+	case VIDEO_PIX_FMT_RGB24PLANAR:
+	case VIDEO_PIX_FMT_YUV420:
+	case VIDEO_PIX_FMT_YVU420:
+		fmt->pitch = fmt->width;
+		fmt->size = fmt->pitch * fmt->height * 3U;
+		break;
 	default:
 		/* Uncompressed format */
 		fmt->pitch = fmt->width * video_bits_per_pixel(fmt->pixelformat) / BITS_PER_BYTE;
@@ -76,6 +89,24 @@ int video_estimate_fmt_size(struct video_format *fmt)
 	}
 
 	return 0;
+}
+
+uint32_t video_get_buffer_num_lines(const struct video_buffer *vbuf, const struct video_format *fmt)
+{
+	unsigned int size_factor;
+
+	if (vbuf == NULL || fmt == NULL || fmt->pitch == 0U) {
+		LOG_ERR("Video buffer and format must be valid with a nonzero pitch");
+		return 0U;
+	}
+
+	size_factor = video_num_planes(fmt->pixelformat);
+	if (fmt->pixelformat == VIDEO_PIX_FMT_NV24 || fmt->pixelformat == VIDEO_PIX_FMT_NV42) {
+		/* The interleaved chroma plane has twice the luma pitch. */
+		size_factor = 3U;
+	}
+
+	return vbuf->bytesused / fmt->pitch / size_factor;
 }
 
 int video_set_compose_format(const struct device *dev, struct video_format *fmt)

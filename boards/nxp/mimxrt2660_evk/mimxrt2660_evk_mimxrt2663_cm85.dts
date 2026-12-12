@@ -45,6 +45,7 @@
 		zephyr,shell-uart = &lpuart0;
 		zephyr,canbus = &flexcan1;
 		zephyr,display = &dcif;
+		zephyr,videodec = &jpegdec;
 	};
 
 	/* This node describes the GPIO pins of the 8080 interface. */
