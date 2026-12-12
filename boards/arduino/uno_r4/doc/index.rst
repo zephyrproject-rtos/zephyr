@@ -47,6 +47,21 @@ instead, override the choice in an application overlay:
 On the Arduino UNO R4 Minima the console is on SCI2 (D0/D1); that board has no
 ESP32-S3 and so no USB bridge.
 
+Bluetooth
+=========
+
+On the Arduino UNO R4 WiFi, SCI1 (P501/P502) connects the RA4M1 to the
+on-board ESP32-S3. When the ESP32-S3 runs Bluetooth controller firmware
+that exposes an HCI UART interface (for example the ESP-IDF
+``controller_hci_uart`` example), Zephyr uses it as the Bluetooth
+controller through the ``zephyr,bt-hci-uart`` transport at 115200 baud
+with no flow control, and Bluetooth samples and applications build for
+this board unchanged. The ESP32-S3 does not support HCI ACL flow
+control, so the board defaults ``CONFIG_BT_HCI_ACL_FLOW_CONTROL`` to
+``n``.
+
+The Arduino UNO R4 Minima has no ESP32-S3 and no Bluetooth support.
+
 Programming and debugging
 *************************
 

@@ -14,6 +14,19 @@
 		};
 	};
 
+	sci1_default: sci1_default {
+		group1 {
+			/* TXD1 */
+			psels = <RA_PSEL(RA_PSEL_SCI_1, 5, 1)>;
+			drive-strength = "medium";
+		};
+
+		group2 {
+			/* RXD1 */
+			psels = <RA_PSEL(RA_PSEL_SCI_1, 5, 2)>;
+		};
+	};
+
 	sci9_default: sci9_default {
 		group1 {
 			/* TXD9 */
