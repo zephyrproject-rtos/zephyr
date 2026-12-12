@@ -338,9 +338,10 @@ static void _test_kernel_cpu_idle(int atomic)
  */
 ZTEST(context_cpu_idle, test_cpu_idle_atomic)
 {
-#if defined(CONFIG_ARM) || defined(CONFIG_ARM64)
-	/* On ARM k_cpu_atomic_idle() returns immediately, so the idle-duration
-	 * check below does not apply.
+#if (defined(CONFIG_ARM) && !defined(CONFIG_CPU_AARCH32_CORTEX_A) && \
+	!defined(CONFIG_CPU_AARCH32_CORTEX_R)) || defined(CONFIG_ARM64)
+	/* On ARM, except Cortex-A/R, k_cpu_atomic_idle() returns immediately,
+	 * so the idle-duration check below does not apply.
 	 */
 	TC_PRINT("Skipped: k_cpu_atomic_idle() is a no-op on ARM/ARM64\n");
 	ztest_test_skip();
