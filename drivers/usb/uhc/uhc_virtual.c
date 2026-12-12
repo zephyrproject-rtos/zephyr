@@ -24,6 +24,33 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(uhc_vrt, CONFIG_UHC_DRIVER_LOG_LEVEL);
 
+#if defined(CONFIG_ZTEST)
+/*
+ * Optional test hooks (strong definition in host core ZTEST when needed).
+ * Return values for usbh_vrt_test_ep_enqueue():
+ *   1  - proceed with normal enqueue
+ *   0  - accept and queue without scheduling (held pending)
+ *  <0  - fail enqueue with that errno
+ */
+int usbh_vrt_test_ep_enqueue(const struct device *dev, struct uhc_transfer *const xfer);
+bool usbh_vrt_test_xfer_hold_schedule(const struct uhc_transfer *const xfer);
+
+__weak int usbh_vrt_test_ep_enqueue(const struct device *dev, struct uhc_transfer *const xfer)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(xfer);
+
+	return 1;
+}
+
+__weak bool usbh_vrt_test_xfer_hold_schedule(const struct uhc_transfer *const xfer)
+{
+	ARG_UNUSED(xfer);
+
+	return false;
+}
+#endif /* CONFIG_ZTEST */
+
 #define FRAME_MAX_TRANSFERS 16
 
 struct uhc_vrt_config {
@@ -215,6 +242,12 @@ static void vrt_assemble_frame(const struct device *dev)
 
 	/* TODO: add periodic transfers up to 90% */
 	SYS_DLIST_FOR_EACH_CONTAINER(&data->ctrl_xfers, tmp, node) {
+#if defined(CONFIG_ZTEST)
+		if (usbh_vrt_test_xfer_hold_schedule(tmp)) {
+			continue;
+		}
+#endif
+
 		uint8_t idx = get_xfer_ep_idx(tmp->ep);
 
 		/* There could be multiple transfers queued for the same
@@ -549,6 +582,20 @@ static int uhc_vrt_enqueue(const struct device *dev,
 			   struct uhc_transfer *const xfer)
 {
 	struct uhc_vrt_data *priv = uhc_get_private(dev);
+
+#if defined(CONFIG_ZTEST)
+	int hook_ret;
+
+	hook_ret = usbh_vrt_test_ep_enqueue(dev, xfer);
+	if (hook_ret < 0) {
+		return hook_ret;
+	}
+
+	if (hook_ret == 0) {
+		uhc_xfer_append(dev, xfer);
+		return 0;
+	}
+#endif /* CONFIG_ZTEST */
 
 	if (xfer->interval) {
 		xfer->start_frame = priv->frame_number + xfer->interval;

@@ -375,6 +375,14 @@ Libraries / Subsystems
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
     (:kconfig:option:`CONFIG_USBC_CSM_DRP_TRY_SNK`).
 
+* USB host
+
+  * :ref:`uhc_api` optional HCD lifecycle hooks (device slot lifecycle, root
+    DEFAULT-state transition, endpoint commit/recovery, and port-aware connect
+    events) with public wrappers. See the migration guide for
+    :c:member:`usb_device.slot_id`, initialization/teardown semantics, and HCD
+    event helpers.
+
 * Utilities
 
   * :c:func:`utf8_is_valid` checks a given number of bytes for well-formed UTF-8

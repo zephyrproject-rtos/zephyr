@@ -1294,6 +1294,38 @@ WiFi
   :kconfig:option:`CONFIG_WIFI_MGMT_PMKSA_IMPORT` disabled returns ``-ENOTSUP``.
   (:github:`115470`)
 
+USB
+===
+
+* :c:struct:`usb_device` gained :c:member:`usb_device.slot_id`, an opaque per-device
+  host-controller binding written only by the HCD (initialize to @c 0 until the
+  controller claims the device). Hub topology in the public device model remains
+  :c:member:`usb_device.hub`, :c:member:`usb_device.hub_port`, and
+  :c:member:`usb_device.level` (root-tier devices use @c level == 1). Optional
+  :c:struct:`uhc_driver_api` lifecycle hooks were added with matching
+  :ref:`uhc_api` wrappers: :c:func:`uhc_device_alloc`,
+  :c:func:`uhc_device_address`, :c:func:`uhc_device_free`,
+  :c:func:`uhc_root_default_state_reset`, :c:func:`uhc_endpoints_commit`, and
+  :c:func:`uhc_endpoint_recover`. The host stack should call these wrappers only
+  while the UHC is initialized, except as noted below.
+
+  Unimplemented hooks are NULL-safe with intentional fast paths: @c device_alloc
+  and @c endpoint_recover return @c 0 without invoking the HCD; @c device_address
+  returns :c:macro:`-ENOTSUP` so the stack can use the standard Chapter 9 path;
+  @c device_free returns @c 0 without invoking the HCD when the controller is
+  already uninitialized (teardown after shutdown). @c endpoints_commit and
+  @c uhc_root_default_state_reset require an initialized controller. Root
+  DEFAULT-state reset falls back to :c:func:`uhc_bus_reset` when the split
+  @c root_port_reset and @c device_prepare pair is incomplete, or returns
+  :c:macro:`-ENOTSUP` when no transition is available.
+
+  @c assigned_addr from :c:func:`uhc_device_address` is valid only when that
+  function returns @c 0.
+
+  HCDs can submit port-aware connect/remove events through the common UHC event
+  helpers; the port is stored in :c:member:`uhc_event.port` unchanged
+  (@c 0 means unknown, as with legacy :c:func:`uhc_submit_event`).
+
 Other subsystems
 ****************
 
