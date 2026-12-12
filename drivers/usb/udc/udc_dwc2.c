@@ -384,9 +384,15 @@ static int dwc2_tx_fifo_write(const struct device *dev,
 	key = k_spin_lock(&priv->lock);
 
 	/* Set number of packets and transfer size */
-	sys_write32((is_periodic ? usb_dwc2_set_dieptsizn_mc(1 + addnl) : 0) |
-		    usb_dwc2_set_dieptsizn_pktcnt(pktcnt) |
-		    usb_dwc2_set_dieptsizn_xfersize(len), dieptsiz_reg);
+	/* EP0 uses DIEPTSIZ0 (narrower fields) than DIEPTSIZn */
+	if (ep_idx == 0U) {
+		sys_write32(usb_dwc2_set_dieptsiz0_pktcnt(pktcnt) |
+			    usb_dwc2_set_dieptsiz0_xfersize(len), dieptsiz_reg);
+	} else {
+		sys_write32((is_periodic ? usb_dwc2_set_dieptsizn_mc(1 + addnl) : 0) |
+			    usb_dwc2_set_dieptsizn_pktcnt(pktcnt) |
+			    usb_dwc2_set_dieptsizn_xfersize(len), dieptsiz_reg);
+	}
 
 	if (dwc2_in_buffer_dma_mode(dev)) {
 		if (!dwc2_dma_buffer_ok_to_use(dev, buf->data, len, cfg->mps)) {
@@ -1751,6 +1757,19 @@ static int udc_dwc2_init_controller(const struct device *dev)
 
 	if (usb_dwc2_get_ghwcfg4_phydatawidth(ghwcfg4)) {
 		gusbcfg |= USB_DWC2_GUSBCFG_PHYIF_16_BIT;
+	}
+
+	/*
+	 * FORCEDEVMODE write above clears GUSBCFG including USBTRDTIM. Device
+	 * mode needs the MAC-PHY turnaround programmed (Linux does the same);
+	 * leaving it at 0 breaks HS control data (GET_DESCRIPTOR) while ZLP
+	 * handshakes like SET_ADDRESS can still succeed.
+	 */
+	gusbcfg &= ~USB_DWC2_GUSBCFG_USBTRDTIM_MASK;
+	if (gusbcfg & USB_DWC2_GUSBCFG_PHYIF_16_BIT) {
+		gusbcfg |= usb_dwc2_set_gusbcfg_usbtrdtim(USB_DWC2_GUSBCFG_USBTRDTIM_16BIT);
+	} else {
+		gusbcfg |= usb_dwc2_set_gusbcfg_usbtrdtim(USB_DWC2_GUSBCFG_USBTRDTIM_8BIT);
 	}
 
 	/* Update PHY configuration */
