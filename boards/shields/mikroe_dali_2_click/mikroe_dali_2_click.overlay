@@ -19,10 +19,18 @@
 		tx-flank-shift-us = <(-46)>;
 		rx-flank-shift-us = <(-68)>;
 
-		/* override the following based on your board */
+		/*
+		 * override the following based on your board; counter-alarms
+		 * and pwms are set by the board overlays.
+		 */
 		counter-alarms = <&timer2 0>, <&timer2 1>;
 		counter-alarm-names = "rx", "tx";
 		pwms = <&pwm0 0 PWM_USEC(41) PWM_POLARITY_NORMAL>;
+
+		/* defaults, a board overlay can override them */
+		tx-rx-propagation-max-us = <2400>;
+		rx-max-latency-us = <80>;
+		rx-grey-area-us = <800>;
 		status = "okay";
 	};
 };
