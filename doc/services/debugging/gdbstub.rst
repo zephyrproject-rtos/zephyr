@@ -30,10 +30,15 @@ Features
 The following features are supported:
 
 * Add and remove breakpoints
-* Continue and step the target
+* Continue and step the target, with an optional signal
 * Print backtrace
 * Read or write general registers
-* Read or write the memory
+* Read or write memory, including binary writes
+* Memory map from the memory region array
+* No-acknowledgment mode
+* Detach and kill
+* The LLDB packets qRegisterInfo, qHostInfo, qProcessInfo, qMemoryRegionInfo
+  and qWatchpointSupportInfo, with :kconfig:option:`CONFIG_GDBSTUB_LLDB`
 
 Enabling GDB Stub
 *****************

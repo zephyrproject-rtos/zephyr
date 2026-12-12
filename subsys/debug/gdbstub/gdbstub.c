@@ -13,6 +13,7 @@ LOG_MODULE_REGISTER(gdbstub);
 #include <zephyr/sys/util.h>
 
 #include <ctype.h>
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,8 +35,21 @@ LOG_MODULE_REGISTER(gdbstub);
 #define GDB_ERROR_GENERAL   "E01"
 #define GDB_ERROR_MEMORY    "E14"
 #define GDB_ERROR_OVERFLOW  "E22"
+/* Ends the LLDB qRegisterInfo scan */
+#define GDB_ERROR_REG_INFO  "E45"
+
+/* The whole system is one process for LLDB */
+#define GDB_LLDB_PID        1
+
+/* Exit reply for SIGKILL */
+#define GDB_REPLY_KILLED    "X09"
+
+/* Binary data escape: '}' followed by the byte XORed with 0x20 */
+#define GDB_ESCAPE_CHAR     '}'
+#define GDB_ESCAPE_XOR      0x20U
 
 static bool not_first_start;
+static bool no_ack;
 
 /* Number of memory regions */
 __weak const size_t gdb_mem_num_regions;
@@ -63,10 +77,8 @@ struct gdb_mem_region *find_memory_region(const uintptr_t addr, const size_t len
 	for (idx = 0; idx < gdb_mem_num_regions; idx++) {
 		r = &gdb_mem_region_array[idx];
 
-		if ((addr >= r->start) &&
-		    (addr < r->end) &&
-		    ((addr + len) >= r->start) &&
-		    ((addr + len) < r->end)) {
+		if ((addr >= r->start) && (addr <= r->end) &&
+		    ((len == 0U) || ((len - 1U) <= (r->end - addr)))) {
 			ret = r;
 			break;
 		}
@@ -183,6 +195,58 @@ void arch_gdb_post_memory_write(uintptr_t addr, size_t len, uint8_t align)
 	ARG_UNUSED(align);
 }
 
+__weak
+size_t arch_gdb_reg_info(uint32_t regno, char *buf, size_t buflen)
+{
+	ARG_UNUSED(regno);
+	ARG_UNUSED(buf);
+	ARG_UNUSED(buflen);
+
+	return 0;
+}
+
+__weak
+size_t arch_gdb_host_info(char *buf, size_t buflen)
+{
+	ARG_UNUSED(buf);
+	ARG_UNUSED(buflen);
+
+	return 0;
+}
+
+__weak
+uint32_t arch_gdb_num_watchpoints(void)
+{
+	return 0;
+}
+
+__weak
+size_t arch_gdb_stop_info(struct gdb_ctx *ctx, char *buf, size_t buflen)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(buf);
+	ARG_UNUSED(buflen);
+
+	return 0;
+}
+
+__weak
+void arch_gdb_resume_signal(struct gdb_ctx *ctx, uint8_t sig)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(sig);
+}
+
+__weak
+void arch_gdb_detach(void)
+{
+}
+
+__weak
+void arch_gdb_kill(void)
+{
+}
+
 /**
  * Add preamble and termination to the given data.
  *
@@ -212,7 +276,7 @@ static int gdb_send_packet(const uint8_t *data, size_t len)
 	z_gdb_putchar(buf[0]);
 	z_gdb_putchar(buf[1]);
 
-	if (z_gdb_getchar() == '+') {
+	if (no_ack || (z_gdb_getchar() == '+')) {
 		return 0;
 	}
 
@@ -265,7 +329,9 @@ static int gdb_get_packet(uint8_t *buf, size_t buf_len, size_t *len)
 		(void)z_gdb_getchar();
 		(void)z_gdb_getchar();
 		/* NACK packet */
-		z_gdb_putchar('-');
+		if (!no_ack) {
+			z_gdb_putchar('-');
+		}
 		return -2;
 	}
 
@@ -284,12 +350,16 @@ static int gdb_get_packet(uint8_t *buf, size_t buf_len, size_t *len)
 		LOG_DBG("Bad checksum. Got 0x%x but was expecting: 0x%x",
 			checksum, expected_checksum);
 		/* NACK packet */
-		z_gdb_putchar('-');
+		if (!no_ack) {
+			z_gdb_putchar('-');
+		}
 		return -1;
 	}
 
 	/* ACK packet */
-	z_gdb_putchar('+');
+	if (!no_ack) {
+		z_gdb_putchar('+');
+	}
 
 	return 0;
 }
@@ -423,30 +493,11 @@ out:
 static int gdb_mem_write_unaligned(const uint8_t *buf, uintptr_t addr,
 				   size_t len)
 {
-	uint8_t data;
-	int ret;
-	size_t count = 0;
-
-	while (len > 0) {
-		size_t cnt = hex2bin(buf, 2, &data, sizeof(data));
-
-		if (cnt == 0) {
-			ret = -1;
-			goto out;
-		}
-
-		*(uint8_t *)addr = data;
-
-		count += cnt;
-		addr++;
-		buf += 2;
-		len--;
+	for (size_t i = 0; i < len; i++) {
+		((uint8_t *)addr)[i] = buf[i];
 	}
 
-	ret = count;
-
-out:
-	return ret;
+	return len;
 }
 
 /* Write memory with alignment constraint */
@@ -455,13 +506,7 @@ static int gdb_mem_write_aligned(const uint8_t *buf, uintptr_t addr,
 {
 	size_t pos, write_sz;
 	uint8_t *mem_ptr;
-	size_t count = 0;
 	int ret;
-
-	/*
-	 * Incoming buf is of hexadecimal characters,
-	 * so binary data size is half of that.
-	 */
 	size_t remaining = len;
 
 	union {
@@ -492,20 +537,8 @@ static int gdb_mem_write_aligned(const uint8_t *buf, uintptr_t addr,
 
 	/* Loop till there is nothing more to write. */
 	while (remaining > 0) {
-		/*
-		 * Write write_sz bytes from memory and
-		 * convert the binary data into hexadecimal.
-		 */
-		size_t cnt = hex2bin(buf, write_sz * 2,
-				     &data.b8[pos], write_sz);
-
-		if (cnt == 0) {
-			ret = -1;
-			goto out;
-		}
-
-		count += cnt;
-		buf += write_sz * 2;
+		memcpy(&data.b8[pos], buf, write_sz);
+		buf += write_sz;
 
 		remaining -= write_sz;
 		if (remaining > align) {
@@ -525,7 +558,7 @@ static int gdb_mem_write_aligned(const uint8_t *buf, uintptr_t addr,
 				/*
 				 * Since we are not writing a full aligned datum,
 				 * we need to do read-modify-write. Hence reading
-				 * it here before the next hex2bin() call.
+				 * it here before the next memcpy().
 				 */
 				data.u32 = *(uint32_t *)mem_ptr;
 			}
@@ -539,14 +572,14 @@ static int gdb_mem_write_aligned(const uint8_t *buf, uintptr_t addr,
 		pos = 0;
 	};
 
-	ret = count;
+	ret = len;
 
 out:
 	return ret;
 }
 
 /**
- * Write data to a given memory address and length.
+ * Write binary data to a given memory address and length.
  *
  * @return Number of bytes written to memory, or -1 if error
  */
@@ -575,10 +608,11 @@ out:
 }
 
 /**
- * Send a exception packet "T <value>"
+ * Send a stop reply packet "T <signal> [key:value;]..."
  */
-static int gdb_send_exception(uint8_t *buf, size_t len, uint8_t exception)
+static int gdb_send_exception(struct gdb_ctx *ctx, uint8_t *buf, size_t len)
 {
+	uint8_t exception = ctx->exception;
 	size_t size;
 
 #ifdef CONFIG_GDBSTUB_TRACE
@@ -594,20 +628,217 @@ static int gdb_send_exception(uint8_t *buf, size_t len, uint8_t exception)
 	/* Related to 'T' */
 	size++;
 
+	size += arch_gdb_stop_info(ctx, (char *)buf + size, len - size);
+
 	return gdb_send_packet(buf, size);
+}
+
+static bool gdb_cmd_is(const uint8_t *buf, const char *cmd)
+{
+	return strncmp((const char *)buf, cmd, strlen(cmd)) == 0;
+}
+
+static void gdb_send_str(const char *str)
+{
+	gdb_send_packet((const uint8_t *)str, strlen(str));
 }
 
 static bool gdb_qsupported(uint8_t *buf, size_t len, enum gdb_loop_state *next_state)
 {
-	size_t n = 0;
-	const char *c_buf = (const char *) buf;
-
-	if (strstr(buf, "qSupported") != c_buf) {
+	if (!gdb_cmd_is(buf, "qSupported")) {
 		return false;
 	}
 
-	gdb_send_packet(buf, n);
+	snprintf((char *)buf, len, "PacketSize=%x;QStartNoAckMode+;vContSupported+%s",
+		 CONFIG_GDBSTUB_BUF_SZ - 1,
+		 (gdb_mem_num_regions > 0) ? ";qXfer:memory-map:read+" : "");
+	gdb_send_str((const char *)buf);
 	return true;
+}
+
+/* Window of a qXfer reply */
+struct gdb_xfer {
+	char *out;
+	size_t offset;
+	size_t len;
+	size_t pos;
+	size_t n;
+};
+
+static void gdb_xfer_add(struct gdb_xfer *x, const char *str)
+{
+	for (; *str != '\0'; str++) {
+		if ((x->pos >= x->offset) && (x->n < x->len)) {
+			x->out[x->n] = *str;
+			x->n++;
+		}
+		x->pos++;
+	}
+}
+
+#define GDB_MEM_MAP_ENTRY "<memory type=\"%s\" start=\"0x%" PRIxPTR "\" length=\"0x%llx\"/>"
+
+/* The format string, with two hex digits per byte of start and length */
+#define GDB_MEM_MAP_ENTRY_SZ \
+	(sizeof(GDB_MEM_MAP_ENTRY) + (2U * (sizeof(uintptr_t) + sizeof(unsigned long long))))
+
+/* qXfer:memory-map:read::offset,length */
+static bool gdb_qxfer_memory_map(uint8_t *buf, size_t len)
+{
+	static const char prefix[] = "qXfer:memory-map:read::";
+	struct gdb_xfer x;
+	char entry[GDB_MEM_MAP_ENTRY_SZ];
+	char *ptr;
+
+	if (!gdb_cmd_is(buf, prefix) || (gdb_mem_num_regions == 0)) {
+		return false;
+	}
+
+	x.offset = strtoul((const char *)buf + sizeof(prefix) - 1, &ptr, 16);
+	if (*ptr != ',') {
+		gdb_send_str(GDB_ERROR_GENERAL);
+		return true;
+	}
+
+	/* Room for the 'm' or 'l' prefix and the terminating NUL */
+	x.len = MIN(strtoul(ptr + 1, NULL, 16), len - 2);
+	x.out = (char *)buf + 1;
+	x.pos = 0;
+	x.n = 0;
+
+	gdb_xfer_add(&x, "<?xml version=\"1.0\"?><memory-map>");
+	for (size_t i = 0; i < gdb_mem_num_regions; i++) {
+		const struct gdb_mem_region *r = &gdb_mem_region_array[i];
+
+		if ((r->attributes & GDB_MEM_REGION_READ) == 0U) {
+			continue;
+		}
+
+		snprintf(entry, sizeof(entry), GDB_MEM_MAP_ENTRY,
+			 ((r->attributes & GDB_MEM_REGION_WRITE) != 0U) ? "ram" : "rom",
+			 r->start, (unsigned long long)(r->end - r->start) + 1ULL);
+		gdb_xfer_add(&x, entry);
+	}
+	gdb_xfer_add(&x, "</memory-map>");
+
+	/* 'm': more data follows, 'l': last chunk */
+	buf[0] = (x.pos > (x.offset + x.n)) ? 'm' : 'l';
+	gdb_send_packet(buf, x.n + 1);
+	return true;
+}
+
+/* qRegisterInfo<regno> */
+static bool gdb_qreginfo(uint8_t *buf, size_t len)
+{
+	static const char prefix[] = "qRegisterInfo";
+	const char *num = (const char *)buf + sizeof(prefix) - 1;
+	uint32_t regno;
+	char *end;
+	size_t n = 0;
+
+	if (!gdb_cmd_is(buf, prefix)) {
+		return false;
+	}
+
+	regno = strtoul(num, &end, 16);
+	if ((end != num) && (*end == '\0')) {
+		n = arch_gdb_reg_info(regno, (char *)buf, len);
+	}
+
+	if (n == 0) {
+		gdb_send_str(GDB_ERROR_REG_INFO);
+	} else {
+		gdb_send_packet(buf, n);
+	}
+
+	return true;
+}
+
+/* qHostInfo and qProcessInfo */
+static bool gdb_qhostinfo(uint8_t *buf, size_t len)
+{
+	static const char pid[] = "pid:" STRINGIFY(GDB_LLDB_PID) ";";
+	size_t n = 0;
+	size_t m;
+
+	if (gdb_cmd_is(buf, "qProcessInfo")) {
+		n = sizeof(pid) - 1;
+		memcpy(buf, pid, n);
+	} else if (!gdb_cmd_is(buf, "qHostInfo")) {
+		return false;
+	}
+
+	m = arch_gdb_host_info((char *)buf + n, len - n);
+	gdb_send_packet(buf, (m == 0) ? 0 : (n + m));
+
+	return true;
+}
+
+/* qMemoryRegionInfo:addr, from the memory region array */
+static bool gdb_qmeminfo(uint8_t *buf, size_t len)
+{
+	static const char prefix[] = "qMemoryRegionInfo:";
+	const struct gdb_mem_region *r;
+	unsigned long long val;
+	uintptr_t addr;
+	char *ptr;
+
+	if (!gdb_cmd_is(buf, prefix)) {
+		return false;
+	}
+
+	if (gdb_mem_num_regions == 0) {
+		gdb_send_packet(NULL, 0);
+		return true;
+	}
+
+	/* An address past the address space ends the LLDB region scan */
+	val = strtoull((const char *)buf + sizeof(prefix) - 1, &ptr, 16);
+	if ((*ptr != '\0') || ((uintptr_t)val != val)) {
+		gdb_send_str(GDB_ERROR_MEMORY);
+		return true;
+	}
+
+	addr = (uintptr_t)val;
+	r = find_memory_region(addr, 1U);
+	if (r != NULL) {
+		snprintf((char *)buf, len,
+			 "start:%" PRIxPTR ";size:%llx;permissions:%s%s%s;",
+			 r->start, (unsigned long long)(r->end - r->start) + 1ULL,
+			 ((r->attributes & GDB_MEM_REGION_READ) != 0U) ? "r" : "",
+			 ((r->attributes & GDB_MEM_REGION_WRITE) != 0U) ? "w" : "",
+			 ((r->attributes & GDB_MEM_REGION_EXEC) != 0U) ? "x" : "");
+	} else {
+		/* Unmapped up to the next region or the end of the address space */
+		unsigned long long size = (unsigned long long)UINTPTR_MAX - addr + 1ULL;
+
+		for (size_t i = 0; i < gdb_mem_num_regions; i++) {
+			if (gdb_mem_region_array[i].start > addr) {
+				size = MIN(size, gdb_mem_region_array[i].start - addr);
+			}
+		}
+
+		snprintf((char *)buf, len, "start:%" PRIxPTR ";size:%llx;", addr, size);
+	}
+
+	gdb_send_str((const char *)buf);
+	return true;
+}
+
+/* Packets only LLDB sends */
+static bool gdb_lldb_q_packet(uint8_t *buf, size_t len)
+{
+	if (gdb_qreginfo(buf, len) || gdb_qhostinfo(buf, len) || gdb_qmeminfo(buf, len)) {
+		return true;
+	}
+
+	if (gdb_cmd_is(buf, "qWatchpointSupportInfo")) {
+		snprintf((char *)buf, len, "num:%" PRIu32 ";", arch_gdb_num_watchpoints());
+		gdb_send_str((const char *)buf);
+		return true;
+	}
+
+	return false;
 }
 
 static void gdb_q_packet(uint8_t *buf, size_t len, enum gdb_loop_state *next_state)
@@ -616,12 +847,109 @@ static void gdb_q_packet(uint8_t *buf, size_t len, enum gdb_loop_state *next_sta
 		return;
 	}
 
+	if (IS_ENABLED(CONFIG_GDBSTUB_LLDB) && gdb_lldb_q_packet(buf, len)) {
+		return;
+	}
+
+	if (gdb_qxfer_memory_map(buf, len)) {
+		return;
+	}
+
+	if (gdb_cmd_is(buf, "QStartNoAckMode")) {
+		/* This reply is still acknowledged */
+		gdb_send_str("OK");
+		no_ack = true;
+		return;
+	}
+
 	gdb_send_packet(NULL, 0);
 }
 
-static void gdb_v_packet(uint8_t *buf, size_t len, enum gdb_loop_state *next_state)
+/* Resume on a c, C<sig>, s or S<sig> action. Returns false on any other action. */
+static bool gdb_resume(struct gdb_ctx *ctx, const uint8_t *action, enum gdb_loop_state *state)
 {
+	uint8_t sig = 0;
+
+	switch (action[0]) {
+	case 'C':
+		__fallthrough;
+	case 'S':
+		sig = (uint8_t)strtoul((const char *)action + 1, NULL, 16);
+		break;
+	case 'c':
+		__fallthrough;
+	case 's':
+		break;
+	default:
+		return false;
+	}
+
+	arch_gdb_resume_signal(ctx, sig);
+
+	if ((action[0] == 's') || (action[0] == 'S')) {
+		arch_gdb_step();
+	} else {
+		arch_gdb_continue();
+	}
+
+	*state = GDB_LOOP_CONTINUE;
+	return true;
+}
+
+/* Remove all breakpoints and resume. The next stop waits for a new debugger. */
+static void gdb_detach(struct gdb_ctx *ctx, enum gdb_loop_state *state)
+{
+	arch_gdb_detach();
+	not_first_start = false;
+	no_ack = false;
+	(void)gdb_resume(ctx, (const uint8_t *)"c", state);
+}
+
+static void gdb_v_packet(struct gdb_ctx *ctx, uint8_t *buf, size_t len,
+			 enum gdb_loop_state *next_state)
+{
+	ARG_UNUSED(len);
+
+	if (gdb_cmd_is(buf, "vCont?")) {
+		gdb_send_str("vCont;c;C;s;S");
+		return;
+	}
+
+	/* Apply the first action to all threads */
+	if (gdb_cmd_is(buf, "vCont;") &&
+	    gdb_resume(ctx, buf + sizeof("vCont;") - 1, next_state)) {
+		return;
+	}
+
+	if (gdb_cmd_is(buf, "vKill")) {
+		gdb_send_str("OK");
+		arch_gdb_kill();
+		gdb_detach(ctx, next_state);
+		return;
+	}
+
 	gdb_send_packet(NULL, 0);
+}
+
+/* Unescape X packet data in place, returns its length or -1 */
+static int gdb_unescape(uint8_t *data, size_t len)
+{
+	size_t n = 0;
+
+	for (size_t i = 0; i < len; i++) {
+		if (data[i] == GDB_ESCAPE_CHAR) {
+			i++;
+			if (i == len) {
+				return -1;
+			}
+			data[n] = data[i] ^ GDB_ESCAPE_XOR;
+		} else {
+			data[n] = data[i];
+		}
+		n++;
+	}
+
+	return n;
 }
 
 /**
@@ -642,7 +970,7 @@ int z_gdb_main_loop(struct gdb_ctx *ctx)
 	 * GDB break.
 	 */
 	if (not_first_start) {
-		gdb_send_exception(buf, sizeof(buf), ctx->exception);
+		gdb_send_exception(ctx, buf, sizeof(buf));
 	} else {
 		not_first_start = true;
 	}
@@ -741,27 +1069,61 @@ int z_gdb_main_loop(struct gdb_ctx *ctx)
 			}
 
 			/* Write Memory */
+			CHECK_ERROR((pkt_len - (ptr - buf)) != (2 * data_len));
+			CHECK_ERROR(hex2bin(ptr, 2 * data_len, ptr, data_len) != data_len);
 			pkt_len = gdb_mem_write(ptr, addr, data_len);
 			CHECK_ERROR(pkt_len == -1);
 			gdb_send_packet("OK", 2);
 			break;
 
-		/*
-		 * Continue ignoring the optional address
-		 * Format: c addr
+		/**
+		 * Write binary data to memory
+		 * Format: X addr,length:data
 		 */
-		case 'c':
-			arch_gdb_continue();
-			state = GDB_LOOP_CONTINUE;
+		case 'X':
+			CHECK_UINT(addr);
+			CHECK_SYMBOL(',');
+			CHECK_UINT(data_len);
+			CHECK_SYMBOL(':');
+
+			/* Allow the zero-length probe at address 0 */
+			if ((addr == 0L) && (data_len != 0)) {
+				gdb_send_str(GDB_ERROR_MEMORY);
+				break;
+			}
+
+			ret = gdb_unescape(ptr, pkt_len - (ptr - buf));
+			CHECK_ERROR(ret != (int)data_len);
+			CHECK_ERROR(gdb_mem_write(ptr, addr, data_len) == -1);
+			gdb_send_str("OK");
 			break;
 
 		/*
-		 * Step one instruction ignoring the optional address
-		 * s addr..addr
+		 * Resume, ignoring the address
+		 * Format: c [addr], C sig[;addr], s [addr], S sig[;addr]
 		 */
+		case 'c':
+			__fallthrough;
+		case 'C':
+			__fallthrough;
 		case 's':
-			arch_gdb_step();
-			state = GDB_LOOP_CONTINUE;
+			__fallthrough;
+		case 'S':
+			(void)gdb_resume(ctx, buf, &state);
+			break;
+
+		/* Kill. GDB does not acknowledge the reply. */
+		case 'k':
+			no_ack = true;
+			gdb_send_str(GDB_REPLY_KILLED);
+			arch_gdb_kill();
+			gdb_detach(ctx, &state);
+			break;
+
+		/* Detach */
+		case 'D':
+			gdb_send_str("OK");
+			gdb_detach(ctx, &state);
 			break;
 
 		/*
@@ -844,8 +1206,7 @@ int z_gdb_main_loop(struct gdb_ctx *ctx)
 
 		/* What cause the pause  */
 		case '?':
-			gdb_send_exception(buf, sizeof(buf),
-					   ctx->exception);
+			gdb_send_exception(ctx, buf, sizeof(buf));
 			break;
 
 		/* Query packets*/
@@ -857,7 +1218,7 @@ int z_gdb_main_loop(struct gdb_ctx *ctx)
 
 		/* v packets */
 		case 'v':
-			gdb_v_packet(buf, sizeof(buf), &state);
+			gdb_v_packet(ctx, buf, sizeof(buf), &state);
 			break;
 
 		/*

@@ -36,6 +36,14 @@ config GDBSTUB_BUF_SZ
 	  for GDB backend. This needs to be big enough to hold one
 	  full GDB packet at a time.
 
+config GDBSTUB_LLDB
+	bool "LLDB packets"
+	help
+	  Answer the qRegisterInfo, qHostInfo, qProcessInfo,
+	  qMemoryRegionInfo and qWatchpointSupportInfo packets that LLDB
+	  sends in addition to the GDB remote serial protocol. LLDB needs
+	  qRegisterInfo when the architecture sends no target description.
+
 config GDBSTUB_TRACE
 	bool "GDB backend extra logging"
 	help
