@@ -895,6 +895,7 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
 	k_sem_give(&multiple_thread_sem);
 	k_sleep(K_MSEC(200));
 
+
 	/* check which threads completed */
 	expect_k_sem_count_get(&high_prio_long_sem, 1,
 			"High priority and long waiting thread "
@@ -913,6 +914,7 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
 	k_sem_give(&multiple_thread_sem);
 	k_sleep(K_MSEC(200));
 
+
 	/* check which threads completed */
 	expect_k_sem_count_get(&high_prio_long_sem, 1U,
 		"High priority and long waiting thread executed again: %u != %u");
@@ -930,6 +932,7 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
 	k_sem_give(&multiple_thread_sem);
 	k_sleep(K_MSEC(200));
 
+
 	/* check which threads completed */
 	expect_k_sem_count_get(&high_prio_long_sem, 1U,
 		"High priority and long waiting thread executed again: %u != %u");
@@ -946,6 +949,7 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
 	/* enable the low prio thread(thread_1) to run */
 	k_sem_give(&multiple_thread_sem);
 	k_sleep(K_MSEC(200));
+
 
 	/* check the thread completed */
 	expect_k_sem_count_get(&high_prio_long_sem, 1U,
@@ -1461,6 +1465,8 @@ ZTEST(semaphore, test_sem_multi_take_timeout_diff_sem)
  * That variable is a critical section and can't be changed by two threads
  * at the same time.
  * @ingroup kernel_semaphore_tests
+ * @see k_sem_take()
+ * @see k_sem_give()
  */
 ZTEST(semaphore_1cpu, test_sem_queue_mutual_exclusion)
 {
