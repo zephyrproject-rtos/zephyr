@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2015 Intel Corporation.
  * Copyright (c) 2021 Nordic Semiconductor ASA
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -72,7 +73,7 @@ int pm_device_runtime_enable(const struct device *dev);
  * @param dev Device instance.
  *
  * @return 0 on success, negative errno value on failure.
- * @retval -ENOTSUP Device does not support PM.
+ * @retval -ENOTSUP Device does not support PM or needs runtime PM for SoC-state power loss.
  */
 int pm_device_runtime_disable(const struct device *dev);
 
@@ -142,6 +143,7 @@ int pm_device_runtime_put(const struct device *dev);
  * @retval -EBUSY Device is busy.
  * @retval -EALREADY Device is already suspended (can only happen if get/put
  * calls are unbalanced).
+ * @retval -ENOTSUP A runtime-only SoC power domain cannot be released asynchronously.
  *
  * @see pm_device_runtime_put()
  */

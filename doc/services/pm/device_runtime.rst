@@ -37,6 +37,50 @@ on the power domain device. To enable device runtime PM globally, enable
 select devices, set the ``zephyr,pm-device-runtime-auto`` devicetree property, or use
 :c:func:`pm_device_runtime_enable` for the select devices.
 
+Domains that lose power in a system state
+=========================================
+
+:kconfig:option:`CONFIG_POWER_DOMAIN_SOC_PM_STATE_RUNTIME` enables runtime-only
+operation of :dtcompatible:`power-domain-soc-state-change` domains. Each
+domain constrains the state and substate pairs in ``onoff-power-states`` until
+its last runtime put has prepared its members. Enable runtime PM on the domain
+and all its members. A device declared in ``power-domains`` as a member must
+have a PM object; otherwise the domain keeps its constraints. Runtime PM
+cannot be disabled once enabled on these devices. Obtain runtime references
+before using members, including when changing their wakeup or busy state.
+This mode requires boot-time domain initialization, static membership and a
+single CPU with interrupts kept locked across system resume. Nested power
+domains are not supported, and members can specify only one ``power-domains``
+entry.
+
+The last put calls the members' :c:enumerator:`PM_DEVICE_ACTION_TURN_OFF`
+callbacks to prepare for possible power loss. A callback error keeps the
+constraint in place and is reported by the domain's runtime put, including its
+exit trace when enabled. The suspended child retains its domain reference so
+that its next get can reuse it and its next suspend can retry the release.
+Release references to the domain itself synchronously so preparation errors
+can be returned. Member devices can still use asynchronous puts.
+A preparation callback, including on failure, must leave its device able
+to resume normally if power is retained. Member callbacks invoked by the
+domain must not acquire runtime references to the same domain, even indirectly
+through an immediate logging backend.
+
+The SoC must honor the domain constraints before entering a power-losing state,
+including on forced transitions. If the domain actually lost power, the SoC
+reports the completed cycle to the domain with :c:func:`pm_device_action_run`,
+first with :c:enumerator:`PM_DEVICE_ACTION_TURN_OFF` and then with
+:c:enumerator:`PM_DEVICE_ACTION_TURN_ON`, before allowing interrupts to run.
+Do not report a canceled entry. These notifications record the loss without
+invoking member callbacks. If a suspended domain is notified of power loss
+while it still constrains entry, the loss is recorded and ``TURN_OFF`` returns
+``-EPERM``. On the next get, the domain restores its members
+in supplier-first order according to their same-domain devicetree dependencies.
+Suppliers outside the domain must already be available. A recovery error
+fails the domain get, so no member can resume until the domain recovers.
+
+Runtime device states
+=====================
+
 .. graphviz::
    :caption: Device states and transitions
 

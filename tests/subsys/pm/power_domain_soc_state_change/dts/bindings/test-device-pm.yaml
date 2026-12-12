@@ -1,4 +1,4 @@
-# Copyright 2025 NXP
+# Copyright 2025-2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 include: [base.yaml, pm.yaml]
@@ -8,3 +8,8 @@ description: |
     tests/subsys/pm/power_domain_soc_state_change test in Zephyr.
 
 compatible: "test-device-pm"
+
+properties:
+  supplier:
+    type: phandle
+    description: Device that must be restored before this device.

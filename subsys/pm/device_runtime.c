@@ -2,7 +2,7 @@
  * Copyright (c) 2018 Intel Corporation.
  * Copyright (c) 2021 Nordic Semiconductor ASA.
  * Copyright (c) 2025 HubbleNetwork.
- * Copyright (c) 2025 NXP.
+ * Copyright (c) 2025-2026 NXP.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -58,6 +58,27 @@ static void runtime_usecount_dec(struct pm_device *pm)
 	K_SPINLOCK(&lock) {
 		pm->base.usage--;
 	}
+}
+
+static bool runtime_pm_is_required(const struct device *dev)
+{
+	return IS_ENABLED(CONFIG_POWER_DOMAIN_SOC_PM_STATE_RUNTIME) && dev != NULL &&
+	       dev->pm_base != NULL &&
+	       atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_RUNTIME_REQUIRED);
+}
+
+static void runtime_domain_put(const struct device *dev, const struct device *domain)
+{
+	int ret = pm_device_runtime_put(domain);
+
+	/* Only runtime-only SoC domains guarantee an error retains the reference.
+	 * The domain put's exit trace reports the error without reentering PM
+	 * through a logging backend under the child's lock.
+	 */
+	if (ret < 0 && runtime_pm_is_required(domain)) {
+		return;
+	}
+	atomic_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED);
 }
 
 /*
@@ -186,8 +207,7 @@ static int runtime_suspend(const struct device *dev, bool async,
 
 		/* Now put the domain */
 		if (atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED)) {
-			(void)pm_device_runtime_put(PM_DOMAIN(dev->pm_base));
-			atomic_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED);
+			runtime_domain_put(dev, PM_DOMAIN(dev->pm_base));
 		}
 	}
 
@@ -226,8 +246,7 @@ static void runtime_suspend_work(struct k_work *work)
 	 * running and restored the device usage.
 	 */
 	if (release_domain) {
-		(void)pm_device_runtime_put(PM_DOMAIN(&pm->base));
-		atomic_clear_bit(&pm->base.flags, PM_DEVICE_FLAG_PD_CLAIMED);
+		runtime_domain_put(pm->dev, PM_DOMAIN(&pm->base));
 	}
 	k_sem_give(&pm->lock);
 
@@ -279,6 +298,7 @@ static int get_sync_locked(const struct device *dev)
 
 int pm_device_runtime_get(const struct device *dev)
 {
+	bool check_turn_on = false;
 	int ret = 0;
 	struct pm_device *pm = dev->pm;
 
@@ -343,14 +363,14 @@ int pm_device_runtime_get(const struct device *dev)
 		if (ret != 0) {
 			goto unlock;
 		}
-		/* Check if powering up this device failed */
-		if (atomic_test_bit(&pm->base.flags, PM_DEVICE_FLAG_TURN_ON_FAILED)) {
-			(void)pm_device_runtime_put(domain);
-			ret = -EAGAIN;
-			goto unlock;
-		}
-		/* Power domain successfully claimed */
 		atomic_set_bit(&pm->base.flags, PM_DEVICE_FLAG_PD_CLAIMED);
+		check_turn_on = true;
+	}
+	if ((check_turn_on || runtime_pm_is_required(domain)) &&
+	    atomic_test_bit(&pm->base.flags, PM_DEVICE_FLAG_TURN_ON_FAILED)) {
+		runtime_domain_put(dev, domain);
+		ret = -EAGAIN;
+		goto unlock;
 	}
 
 	runtime_usecount_inc(pm);
@@ -391,8 +411,7 @@ int pm_device_runtime_get(const struct device *dev)
 	if (ret < 0) {
 		runtime_usecount_dec(pm);
 		if ((pm->base.usage == 0U) && (domain != NULL)) {
-			(void)pm_device_runtime_put(domain);
-			atomic_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED);
+			runtime_domain_put(dev, domain);
 		}
 		goto unlock;
 	}
@@ -493,6 +512,9 @@ int pm_device_runtime_put_async(const struct device *dev, k_timeout_t delay)
 	 */
 	if (!atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_RUNTIME_ENABLED)) {
 		ret = 0;
+	} else if (runtime_pm_is_required(dev) && !k_is_pre_kernel()) {
+		/* Domain preparation errors must reach the caller that owns the reference. */
+		ret = -ENOTSUP;
 	} else if (atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_ISR_SAFE)) {
 		struct pm_device_isr *pm_sync = dev->pm_isr;
 		k_spinlock_key_t k = k_spin_lock(&pm_sync->lock);
@@ -638,6 +660,7 @@ unlock:
 
 int pm_device_runtime_disable(const struct device *dev)
 {
+	const struct device *domain;
 	int ret = 0;
 	struct pm_device *pm = dev->pm;
 
@@ -649,6 +672,12 @@ int pm_device_runtime_disable(const struct device *dev)
 	}
 
 	if (!atomic_test_bit(&pm->base.flags, PM_DEVICE_FLAG_RUNTIME_ENABLED)) {
+		goto end;
+	}
+
+	domain = PM_DOMAIN(&pm->base);
+	if (runtime_pm_is_required(dev) || runtime_pm_is_required(domain)) {
+		ret = -ENOTSUP;
 		goto end;
 	}
 

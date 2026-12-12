@@ -1,4 +1,4 @@
-# Copyright 2024-25 NXP
+# Copyright 2024-26 NXP
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
@@ -14,10 +14,11 @@ properties:
   onoff-power-states:
     type: phandles
     description: |
-      List of power management states.
-      The registered devices will be turned off before the PM subsystem
-      enters these PM states. The devices will be turned on after the
-      PM subsystem exits these PM states.
+      List of system power states in which this domain loses power.
+      For system-managed device PM, members are turned off before entry
+      and turned on upon exit. With runtime-only SoC-state power domains,
+      the last domain put prepares members for these states and the first
+      get after a confirmed power loss restores them.
 
   "#power-domain-cells":
     const: 0
