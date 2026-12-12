@@ -431,13 +431,8 @@ static int mcux_elcdif_unregister_event_cb(const struct device *dev, uint32_t re
 
 	k_sem_take(&dev_data->cb_sem, K_FOREVER);
 
-	if (reg_handle != 1U) {
-		LOG_ERR("Unregistration failed: invalid registration handle");
-		k_sem_give(&dev_data->cb_sem);
-		return -EINVAL;
-	}
 	if ((dev_data->cb.dev != dev) || (reg_handle != dev_data->cb.out_reg_handle)) {
-		LOG_ERR("Unregistration failed: device does not match");
+		LOG_ERR("Unregistration failed: not the owner, or already unregistered");
 		k_sem_give(&dev_data->cb_sem);
 		return -EPERM;
 	}
