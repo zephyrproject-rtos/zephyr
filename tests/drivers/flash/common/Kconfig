@@ -33,4 +33,10 @@ config TEST_FLASH_WRITE_FROM_ISR
 	  coredump does. Enable only for drivers that support writes
 	  from ISR context.
 
+config TEST_SOC_FLASH_NRF_PREEMPT
+	bool "Test that NVMC operations are not preempted"
+	depends on SOC_FLASH_NRF
+	help
+	  Build the soc_flash_nrf preemption test suite.
+
 source "Kconfig.zephyr"
