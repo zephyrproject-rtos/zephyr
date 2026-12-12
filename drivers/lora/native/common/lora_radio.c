@@ -684,6 +684,9 @@ int lora_radio_test_cw(const struct device *dev, uint32_t frequency,
 		goto unlock;
 	}
 
+	/* CW changes radio configuration, ensure it gets reconfigured */
+	data->configured = false;
+
 	k_mutex_unlock(&data->lock);
 
 	/* Wait for duration */
