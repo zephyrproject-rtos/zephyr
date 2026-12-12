@@ -358,6 +358,10 @@ static int virtnet_dev_init(const struct device *dev)
 	struct virtnet_data *data = dev->data;
 	int ret;
 
+	if (!device_is_ready(config->vdev)) {
+		return -ENODEV;
+	}
+
 	k_sem_init(&data->tx_sem, 1, 1);
 
 	(void)net_eth_mac_load(&config->mcfg, data->mac);
@@ -371,8 +375,10 @@ static int virtnet_dev_init(const struct device *dev)
 	virtnet_negotiate_uso(config->vdev, data);
 #endif
 
-	if (virtio_commit_feature_bits(config->vdev)) {
+	ret = virtio_commit_feature_bits(config->vdev);
+	if (ret != 0) {
 		LOG_ERR("could not commit feature bits");
+		return ret;
 	}
 	LOG_DBG("MAC address is %02x:%02x:%02x:%02x:%02x:%02x", data->mac[0], data->mac[1],
 		data->mac[2], data->mac[3], data->mac[4], data->mac[5]);

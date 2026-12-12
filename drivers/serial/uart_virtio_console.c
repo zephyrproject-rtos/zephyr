@@ -512,6 +512,10 @@ static int virtconsole_init(const struct device *dev)
 	const struct virtconsole_config *config = dev->config;
 	struct virtconsole_data *data = dev->data;
 
+	if (!device_is_ready(config->vdev)) {
+		return -ENODEV;
+	}
+
 	data->dev = dev;
 	for (int i = 0; i < ARRAY_SIZE(data->rx_cb_data); i++) {
 		data->rx_cb_data[i].data = data;
