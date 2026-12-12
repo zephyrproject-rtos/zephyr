@@ -160,6 +160,14 @@ static void common_obj_core_test(uint32_t type_id, const char *str,
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-2
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
+ * @verifies ZEP-SRS-35-8
+ * @verifies ZEP-SRS-35-15
+ * @verifies ZEP-SRS-35-16
+ * @verifies ZEP-SRS-35-27
  */
 ZTEST(obj_core, test_obj_core_thread)
 {
@@ -231,6 +239,10 @@ ZTEST(obj_core, test_obj_core_thread)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
+ * @verifies ZEP-SRS-35-27
  */
 ZTEST(obj_core, test_obj_core_system)
 {
@@ -273,6 +285,9 @@ ZTEST(obj_core, test_obj_core_system)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_sys_mem_block)
 {
@@ -302,6 +317,9 @@ ZTEST(obj_core, test_obj_core_sys_mem_block)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_mem_slab)
 {
@@ -331,6 +349,9 @@ ZTEST(obj_core, test_obj_core_mem_slab)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_timer)
 {
@@ -360,6 +381,9 @@ ZTEST(obj_core, test_obj_core_timer)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_stack)
 {
@@ -401,6 +425,9 @@ ZTEST(obj_core, test_obj_core_queue)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_fifo)
 {
@@ -434,6 +461,9 @@ ZTEST(obj_core, test_obj_core_fifo)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_lifo)
 {
@@ -463,6 +493,9 @@ ZTEST(obj_core, test_obj_core_lifo)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_pipe)
 {
@@ -493,6 +526,9 @@ ZTEST(obj_core, test_obj_core_pipe)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_msgq)
 {
@@ -522,6 +558,9 @@ ZTEST(obj_core, test_obj_core_msgq)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_mbox)
 {
@@ -552,6 +591,9 @@ ZTEST(obj_core, test_obj_core_mbox)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_condvar)
 {
@@ -581,6 +623,9 @@ ZTEST(obj_core, test_obj_core_condvar)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_event)
 {
@@ -610,6 +655,9 @@ ZTEST(obj_core, test_obj_core_event)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_mutex)
 {
@@ -640,6 +688,9 @@ ZTEST(obj_core, test_obj_core_mutex)
  * @see k_obj_type_walk_unlocked()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-1
+ * @verifies ZEP-SRS-35-3
+ * @verifies ZEP-SRS-35-4
  */
 ZTEST(obj_core, test_obj_core_sem)
 {
@@ -673,6 +724,9 @@ static int count_walk(uint32_t type_id, struct k_obj_core *obj_core)
  * @brief Verify re-initializing an object leaves it reported exactly once.
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-8
+ * @verifies ZEP-SRS-35-24
+ * @verifies ZEP-SRS-35-25
  */
 ZTEST(obj_core, test_obj_core_reinit)
 {
@@ -693,6 +747,8 @@ ZTEST(obj_core, test_obj_core_reinit)
  * @brief Verify an unregistered object disappears from iteration and can be registered again.
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-2
+ * @verifies ZEP-SRS-35-8
  */
 ZTEST(obj_core, test_obj_core_unlink)
 {
@@ -743,6 +799,8 @@ static struct k_sem extra_sem;
  * @brief Verify registrations are refused and counted once the registry is full.
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-11
+ * @verifies ZEP-SRS-35-26
  */
 ZTEST(obj_core, test_obj_core_registry_full)
 {
@@ -805,6 +863,7 @@ static void work_handler(struct k_work *work)
  * @brief Verify objects in thread or interrupt stack storage are not registered.
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-10
  */
 ZTEST(obj_core, test_obj_core_stack_storage)
 {
@@ -862,6 +921,7 @@ static struct k_timer timer3;
  * @brief Verify object cleanup ends the object's registration.
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-2
  */
 ZTEST(obj_core, test_obj_core_cleanup)
 {
@@ -919,6 +979,8 @@ K_MEM_SLAB_DEFINE(slab3, ROUND_UP(sizeof(struct embedded), 8), 2, 8);
  * @brief Verify objects in memory released to an allocator stop being reported.
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-12
+ * @verifies ZEP-SRS-9-45
  */
 ZTEST(obj_core, test_obj_core_released_memory)
 {
@@ -994,6 +1056,7 @@ ZTEST(obj_core, test_obj_core_walk_callback)
  * @see k_obj_type_find()
  *
  * @ingroup obj_core_tests
+ * @verifies ZEP-SRS-35-14
  */
 ZTEST(obj_core, test_obj_core_unknown_type)
 {
