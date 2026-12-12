@@ -911,6 +911,12 @@ Video
   ``menu``) are now set directly on the :c:struct:`video_ctrl` before registering it, usually at
   compile time in the driver data. (:github:`96393`)
 
+* The Arducam Mega driver (``arducam,mega``) now turns the camera's automatic exposure on when
+  :c:macro:`VIDEO_CID_EXPOSURE_AUTO` is ``VIDEO_EXPOSURE_AUTO`` and off when it is
+  ``VIDEO_EXPOSURE_MANUAL``, the reverse of what it did. Applications that set
+  ``VIDEO_EXPOSURE_AUTO`` to apply a manual :c:macro:`VIDEO_CID_EXPOSURE` must set
+  ``VIDEO_EXPOSURE_MANUAL`` instead. (:github:`122623`)
+
 W1
 ==
 
