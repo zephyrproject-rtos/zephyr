@@ -151,6 +151,19 @@
 			interrupts = <90 0>;
 			status = "disabled";
 		};
+
+		dcmi: dcmi@50050000 {
+			compatible = "st,stm32-dcmi";
+			reg = <0x50050000 0x400>;
+			interrupts = <78 0>;
+			interrupt-names = "dcmi";
+			clocks = <&rcc STM32_CLOCK(AHB2, 0)>;
+			dmas = <&dma2 1 1 (STM32_DMA_PERIPH_TO_MEMORY | STM32_DMA_PERIPH_NO_INC |
+					   STM32_DMA_MEM_INC | STM32_DMA_PERIPH_32BITS |
+					   STM32_DMA_MEM_32BITS |
+					   STM32_DMA_PRIORITY_HIGH) STM32_DMA_FIFO_FULL>;
+			status = "disabled";
+		};
 	};
 
 	smbus4: smbus4 {
