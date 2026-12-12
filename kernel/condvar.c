@@ -41,6 +41,30 @@ int z_vrfy_k_condvar_init(struct k_condvar *condvar)
 #include <zephyr/syscalls/k_condvar_init_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/*
+ * Called when the last permission on a dynamically allocated condition
+ * variable is cleared. Refuse while a thread is pended on it, so that it is
+ * not freed under the waiter. The caller keeps it allocated.
+ *
+ * condvar_lock is not taken, for the reason given at z_mutex_cleanup(): the
+ * caller may hold the scheduler spinlock, which the condition variable code
+ * takes after condvar_lock.
+ */
+int z_condvar_cleanup(struct k_condvar *condvar, bool locked)
+{
+	if (locked && (z_waitq_head_locked(&condvar->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	if (!locked && (z_waitq_head(&condvar->wait_q) != NULL)) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
 int z_impl_k_condvar_signal(struct k_condvar *condvar)
 {
 	k_spinlock_key_t key = k_spin_lock(&condvar_lock);
