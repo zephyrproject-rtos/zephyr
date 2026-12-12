@@ -7,6 +7,9 @@
  *
  * Defines 8 CPUs and adds a "power-states" sibling node under
  * "/cpus" to verify that non-cpu children are skipped when iterating.
+ *
+ * Adds a disabled cpu@1 and an enabled cpu@2, so that the indices of
+ * CPU nodes and of enabled CPU nodes differ.
  */
 
 &{/cpus/cpu@0} {
@@ -21,5 +24,16 @@
 			power-state-name = "suspend-to-idle";
 			min-residency-us = <1000000>;
 		};
+	};
+
+	cpu@1 {
+		compatible = "zephyr,native-sim-cpu";
+		reg = <1>;
+		status = "disabled";
+	};
+
+	cpu@2 {
+		compatible = "zephyr,native-sim-cpu";
+		reg = <2>;
 	};
 };

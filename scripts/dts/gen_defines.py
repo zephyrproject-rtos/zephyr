@@ -1368,13 +1368,13 @@ def write_global_macros(edt: edtlib.EDT):
 
 
 def write_cpu_macros(edt: edtlib.EDT):
-    # Emits helpers for iterating over CPU nodes (edt.cpus) and a count.
-    # cpu.h's public DT_FOREACH_CPU* macros delegate directly to these
-    # helpers, replacing the old C-preprocessor device_type filter.
+    # Emits helpers for iterating over CPU nodes (edt.cpus), a count, and
+    # per-index node identifiers. cpu.h's public DT_FOREACH_CPU* and
+    # DT_CPU*_BY_IDX macros delegate directly to these helpers.
 
     okay_cpus = [n for n in edt.cpus if n.status == "okay"]
 
-    out_comment("Macros for iterating over CPU nodes and querying CPU count")
+    out_comment("Macros for iterating over, counting and indexing CPU nodes")
     out_dt_define(
         "FOREACH_CPU_HELPER(fn)",
         " ".join(f"fn(DT_{node.z_path_id})" for node in edt.cpus),
@@ -1412,6 +1412,10 @@ def write_cpu_macros(edt: edtlib.EDT):
         ),
     )
     out_dt_define("CPU_NUM", len(edt.cpus))
+    for i, node in enumerate(edt.cpus):
+        out_dt_define(f"CPU_IDX_{i}", f"DT_{node.z_path_id}")
+    for i, node in enumerate(okay_cpus):
+        out_dt_define(f"CPU_OKAY_IDX_{i}", f"DT_{node.z_path_id}")
 
 
 def str2ident(s: str) -> str:
