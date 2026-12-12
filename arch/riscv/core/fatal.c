@@ -8,8 +8,13 @@
 #include <kernel_internal.h>
 #include <inttypes.h>
 #include <zephyr/arch/common/exc_handle.h>
+#include <zephyr/arch/riscv/csr.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
+
+#ifdef CONFIG_DEMAND_PAGING
+bool z_riscv_do_demand_paging(struct arch_esf *esf, uintptr_t cause, uintptr_t va);
+#endif
 
 #ifdef CONFIG_USERSPACE
 Z_EXC_DECLARE(z_riscv_user_string_nlen);
@@ -223,23 +228,16 @@ static bool bad_stack_pointer(struct arch_esf *esf)
 
 void z_riscv_fault(struct arch_esf *esf)
 {
-#ifdef CONFIG_RISCV_MMU
-	unsigned long mcause;
+#ifdef CONFIG_DEMAND_PAGING
+	uintptr_t cause = csr_read(scause) & CONFIG_RISCV_MCAUSE_EXCEPTION_MASK;
 
-	mcause = csr_read(scause);
-	mcause &= CONFIG_RISCV_MCAUSE_EXCEPTION_MASK;
-
-	if (mcause == RISCV_EXC_INST_PAGE_FAULT ||
-	    mcause == RISCV_EXC_LOAD_PAGE_FAULT ||
-	    mcause == RISCV_EXC_STORE_PAGE_FAULT) {
-		/*
-		 * TODO: demand paging - pass the faulting address (stval)
-		 * to z_page_fault() to allow the kernel to resolve the
-		 * fault on-demand. For now fall through to fatal error
-		 * handling.
-		 */
+	if (cause == RISCV_EXC_INST_PAGE_FAULT || cause == RISCV_EXC_LOAD_PAGE_FAULT ||
+	    cause == RISCV_EXC_STORE_PAGE_FAULT) {
+		if (z_riscv_do_demand_paging(esf, cause, csr_read(stval))) {
+			return;
+		}
 	}
-#endif /* CONFIG_RISCV_MMU */
+#endif
 
 #ifdef CONFIG_USERSPACE
 	/*
