@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config ESPI_XEC
-	bool "XEC Microchip ESPI driver"
+	bool "XEC Microchip eSPI driver"
 	default y
 	depends on DT_HAS_MICROCHIP_XEC_ESPI_ENABLED && SOC_SERIES_MEC15XX
 	select PINCTRL
@@ -12,7 +12,7 @@ config ESPI_XEC
 	  Enable the Microchip XEC ESPI driver for MEC15xx family.
 
 config ESPI_XEC_V2
-	bool "XEC Microchip ESPI V2 driver"
+	bool "XEC Microchip eSPI V2 driver"
 	default y
 	depends on DT_HAS_MICROCHIP_XEC_ESPI_V2_ENABLED && !SOC_SERIES_MEC15XX
 	select PINCTRL
@@ -66,7 +66,7 @@ config ESPI_FLASH_BUFFER_SIZE
 	  to override if eSPI host doesn't support it.
 
 config ESPI_TAF_XEC
-	bool "XEC Microchip ESPI TAF driver"
+	bool "XEC Microchip eSPI TAF driver"
 	default y
 	depends on SOC_SERIES_MEC15XX
 	depends on DT_HAS_MICROCHIP_XEC_ESPI_SAF_ENABLED
@@ -75,7 +75,7 @@ config ESPI_TAF_XEC
 
 if SOC_SERIES_MEC172X || SOC_SERIES_MEC174X || SOC_SERIES_MEC175X || SOC_SERIES_MEC165XB
 config ESPI_TAF_XEC_V2
-	bool "XEC Microchip ESPI TAF V2 driver"
+	bool "XEC Microchip eSPI TAF V2 driver"
 	default y
 	depends on DT_HAS_MICROCHIP_XEC_ESPI_SAF_V2_ENABLED
 	help

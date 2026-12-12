@@ -24,13 +24,13 @@ module-str = espi
 source "subsys/logging/Kconfig.template.log_config"
 
 config ESPI_TARGET
-	bool "ESPI target driver"
+	bool "eSPI target driver"
 	default y
 	help
 	  Enables eSPI driver in target mode.
 
 config ESPI_INIT_PRIORITY
-	int "ESPI Controller driver initialization priority"
+	int "eSPI Controller driver initialization priority"
 	default 3
 	help
 	  Driver initialization priority for eSPI driver.
@@ -85,7 +85,7 @@ config ESPI_OOB_CHANNEL
 	  eSPI Controller supports OOB channel.
 
 config ESPI_FLASH_CHANNEL
-	bool "ESPI flash channel"
+	bool "eSPI flash channel"
 	help
 	  eSPI Controller supports flash channel.
 
@@ -213,14 +213,14 @@ config ESPI_OOB_CHANNEL_RX_ASYNC
 	  Otherwise OOB traffic is assumed to be always client-initiated.
 
 config ESPI_TAF
-	bool "ESPI TAF driver"
+	bool "eSPI TAF driver"
 	depends on ESPI_FLASH_CHANNEL
 	help
 	  Enable Target Attached Flash eSPI driver. TAF depends upon ESPI driver
 	  and flash channel.
 
 config ESPI_TAF_INIT_PRIORITY
-	int "ESPI TAF driver initialization priority"
+	int "eSPI TAF driver initialization priority"
 	depends on ESPI_TAF
 	default 4
 	help
