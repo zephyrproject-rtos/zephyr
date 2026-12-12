@@ -539,6 +539,13 @@ static inline int configure_uart(struct modbus_context *ctx,
 		.baudrate = param->serial.baud,
 		.flow_ctrl = UART_CFG_FLOW_CTRL_NONE,
 	};
+	struct uart_config cur_cfg;
+
+	/* Only RS-485: RTS/CTS and DTR/DSR could pause TX inside an RTU frame */
+	if (uart_config_get(cfg->dev, &cur_cfg) == 0 &&
+	    cur_cfg.flow_ctrl == UART_CFG_FLOW_CTRL_RS485) {
+		uart_cfg.flow_ctrl = UART_CFG_FLOW_CTRL_RS485;
+	}
 
 	if (ctx->mode == MODBUS_MODE_ASCII) {
 		uart_cfg.data_bits = UART_CFG_DATA_BITS_7;
