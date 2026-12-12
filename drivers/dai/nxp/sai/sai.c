@@ -205,6 +205,14 @@ static void sai_config_set_err_051421(I2S_Type *base,
 }
 #endif /* CONFIG_SAI_IMX93_ERRATA_051421 */
 
+/* a direction past READY uses the shared TX/RX configuration */
+static bool sai_dir_is_active(enum dai_state state)
+{
+	return state != DAI_STATE_NOT_READY &&
+	       state != DAI_STATE_READY &&
+	       state != DAI_STATE_STOPPING;
+}
+
 static int sai_config_set(const struct device *dev,
 			  const struct dai_config *cfg,
 			  const void *bespoke_data, size_t size)
@@ -225,6 +233,29 @@ static int sai_config_set(const struct device *dev,
 	sai_cfg = dev->config;
 	rx_config = &data->rx_config;
 	tx_config = &data->tx_config;
+
+	/* TX and RX are configured together, so a direction can be configured
+	 * while the other one is active (e.g: SOF IPC4 sends the configuration
+	 * each time a DAI is set up). Accept the configuration already in use
+	 * and refuse any other one.
+	 */
+	if (sai_dir_is_active(data->tx_state) || sai_dir_is_active(data->rx_state)) {
+		if (cfg->format != data->cfg.format ||
+		    memcmp(bespoke, &data->bespoke, sizeof(*bespoke))) {
+			LOG_ERR("SAI active, cannot change its configuration");
+			return -EBUSY;
+		}
+
+		ret = 0;
+		if (!sai_dir_is_active(data->tx_state)) {
+			ret = sai_update_state(DAI_DIR_TX, data, DAI_STATE_READY);
+		}
+		if (!ret && !sai_dir_is_active(data->rx_state)) {
+			ret = sai_update_state(DAI_DIR_RX, data, DAI_STATE_READY);
+		}
+
+		return ret;
+	}
 
 	/* since this function configures the transmitter AND the receiver, that
 	 * means both of them need to be stopped. As such, doing the state
@@ -438,6 +469,8 @@ static int sai_config_set(const struct device *dev,
 	 * thus resulting in an error)
 	 */
 	data->cfg.channels = bespoke->tdm_slots;
+	data->cfg.format = cfg->format;
+	data->bespoke = *bespoke;
 
 	sai_dump_register_data(data->regmap);
 
