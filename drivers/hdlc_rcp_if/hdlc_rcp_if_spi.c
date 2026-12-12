@@ -13,7 +13,7 @@
 #include <zephyr/net/openthread.h>
 #include <zephyr/sys/crc.h>
 
-#define DT_DRV_COMPAT spi_hdlc_rcp_if
+#define DT_DRV_COMPAT zephyr_hdlc_rcp_if_spi
 
 LOG_MODULE_REGISTER(hdlc_rcp_if_spi, CONFIG_HDLC_RCP_IF_DRIVER_LOG_LEVEL);
 

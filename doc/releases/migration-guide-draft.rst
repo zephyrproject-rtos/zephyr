@@ -1283,6 +1283,10 @@ OpenThread
 
 * Applications that require an older OpenThread version must explicitly select the desired version in their project Kconfig configuration.
 
+* The ``spi,hdlc-rcp-if`` compatible has been renamed to :dtcompatible:`zephyr,hdlc-rcp-if-spi`,
+  as ``spi`` is not a vendor prefix. Devicetree nodes using the SPI HDLC RCP interface must be
+  updated to use the new compatible.
+
 WiFi
 ====
 

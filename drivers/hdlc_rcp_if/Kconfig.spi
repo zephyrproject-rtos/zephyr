@@ -6,7 +6,7 @@
 config HDLC_RCP_IF_SPI
 	bool "SPI HDLC interface for Zephyr Openthread RCP host"
 	default y
-	depends on DT_HAS_SPI_HDLC_RCP_IF_ENABLED
+	depends on DT_HAS_ZEPHYR_HDLC_RCP_IF_SPI_ENABLED
 	depends on SPI
 
 if HDLC_RCP_IF_SPI
