@@ -12,6 +12,7 @@
 #include <zephyr/bluetooth/l2cap.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net_buf.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/slist.h>
 #include <zephyr/sys/util.h>
@@ -199,6 +200,9 @@ static void *setup(void)
 
 	conn = bt_conn_add_br(&addr);
 	zassert_not_null(conn);
+
+	/* No Controller reports the remote features, which a channel would wait for */
+	atomic_set_bit(conn->flags, BT_CONN_BR_FEATURES_DONE);
 
 	bt_l2cap_br_connected(conn);
 
