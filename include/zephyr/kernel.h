@@ -318,6 +318,12 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
 /*
  * Thread user options. May be needed by assembly code. Common part uses low
  * bits, arch-specific use high bits.
+ *
+ *   bits  0-4   common options (K_ESSENTIAL ... K_CALLBACK_STATE)
+ *   bit   5     reserved for kernel use (K_THREAD_OPTIONS_RESERVED)
+ *   bits  6-12  unassigned, available for new options
+ *   bits 13-15  architecture-specific options (K_DSP_REGS, K_AGU_REGS,
+ *               K_SSE_REGS)
  */
 
 /**
@@ -371,6 +377,17 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
  * Effectively it serves as a tiny bit of zero-overhead TLS data.
  */
 #define K_CALLBACK_STATE (BIT(4))
+
+/**
+ * @brief Thread options reserved for kernel use
+ *
+ * @details
+ * Mask of the thread option bits that only the kernel may set. They must not
+ * be passed to k_thread_create() or the static thread definition macros. The
+ * value of this mask may change in future releases should the kernel need to
+ * reserve additional bits.
+ */
+#define K_THREAD_OPTIONS_RESERVED (BIT(5))
 
 /**
  * @cond INTERNAL_HIDDEN
