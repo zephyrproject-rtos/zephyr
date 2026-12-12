@@ -109,6 +109,53 @@
 #define CLK_SPI3  154
 #define CLK_SPI4  155
 
+/* UART controllers: source mux/divider, fractional divider and SCLK mux */
+#define PCLK_UART1     159
+#define PCLK_UART2     160
+#define PCLK_UART3     161
+#define PCLK_UART4     162
+#define PCLK_UART5     163
+#define PCLK_UART6     164
+#define PCLK_UART7     165
+#define PCLK_UART8     166
+#define PCLK_UART9     167
+#define CLK_UART1_SRC  168
+#define CLK_UART1_FRAC 169
+#define CLK_UART1      170
+#define SCLK_UART1     171
+#define CLK_UART2_SRC  172
+#define CLK_UART2_FRAC 173
+#define CLK_UART2      174
+#define SCLK_UART2     175
+#define CLK_UART3_SRC  176
+#define CLK_UART3_FRAC 177
+#define CLK_UART3      178
+#define SCLK_UART3     179
+#define CLK_UART4_SRC  180
+#define CLK_UART4_FRAC 181
+#define CLK_UART4      182
+#define SCLK_UART4     183
+#define CLK_UART5_SRC  184
+#define CLK_UART5_FRAC 185
+#define CLK_UART5      186
+#define SCLK_UART5     187
+#define CLK_UART6_SRC  188
+#define CLK_UART6_FRAC 189
+#define CLK_UART6      190
+#define SCLK_UART6     191
+#define CLK_UART7_SRC  192
+#define CLK_UART7_FRAC 193
+#define CLK_UART7      194
+#define SCLK_UART7     195
+#define CLK_UART8_SRC  196
+#define CLK_UART8_FRAC 197
+#define CLK_UART8      198
+#define SCLK_UART8     199
+#define CLK_UART9_SRC  200
+#define CLK_UART9_FRAC 201
+#define CLK_UART9      202
+#define SCLK_UART9     203
+
 /* Rate sources of the peripheral clocks */
 #define CLK_50M_SRC  222
 #define CLK_100M_SRC 223

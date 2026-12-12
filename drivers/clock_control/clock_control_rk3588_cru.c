@@ -37,8 +37,9 @@ LOG_MODULE_REGISTER(clock_control_rk3588_cru, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
  * its rate is computed (type) and which parts or policies apply (flags);
  * the fields of an absent part are zero and never read. A row corresponds to
  * one entry of the clock table of Linux's clk-rk3588.c: a COMPOSITE there is a
- * row with mux, divider and gate, a GATE only carries the gate fields and a
- * COMPOSITE_NODIV has no divider.
+ * row with mux, divider and gate, a GATE only carries the gate fields, a
+ * COMPOSITE_NODIV has no divider, and a COMPOSITE_FRACMUX has the fractional
+ * divider.
  */
 enum rk3588_cru_node_type {
 	RK3588_NODE_FIXED,    /* constant rate, fixed_hz */
@@ -51,11 +52,15 @@ enum rk3588_cru_flag {
 	RK3588_CLK_MUX = BIT(0),      /* parent selector in a CLKSEL_CON register */
 	RK3588_CLK_DIV = BIT(1),      /* programmable divider in a CLKSEL_CON register */
 	RK3588_CLK_GATE = BIT(2),     /* gate in a CLKGATE_CON register */
-	RK3588_CLK_CRITICAL = BIT(3), /* shared root clock that must stay enabled */
+	RK3588_CLK_CRITICAL = BIT(3), /* shared root, must stay enabled; only off() is refused */
+	RK3588_CLK_FRAC = BIT(4),     /* fractional divider in a CLKSEL_CON register */
 };
 
 #define RK3588_CRU_MAX_PARENTS 5U
-#define RK3588_CRU_MAX_DEPTH   4U
+/* Six CLKSEL nodes deep at most; the UART and PMU1 chains need four. */
+#define RK3588_CRU_MAX_DEPTH   6U
+
+BUILD_ASSERT(RK3588_CRU_MAX_PARENTS >= 3U, "the UART selectors have three parents");
 
 /* Internal oscillator and external input nodes; not identifiers of the DT binding. */
 #define RK3588_CRU_CLK_XIN24M          0xFFFFU
@@ -183,6 +188,35 @@ struct rk3588_cru_node {
 				     _gate_off, _gate_shift, ...)                                  \
 	RK3588_MUX_DIV_GATE_FLAGS(_id, _con, _sel_shift, _sel_width, _div_shift, _div_width,       \
 				  _gate_off, _gate_shift, RK3588_CLK_CRITICAL, __VA_ARGS__)
+
+/* A parent selector without a gate or divider of its own. */
+#define RK3588_MUX(_id, _con, _sel_shift, _sel_width, ...)                                         \
+	{                                                                                          \
+		.id = (_id),                                                                       \
+		.type = RK3588_NODE_CLKSEL,                                                        \
+		.flags = RK3588_CLK_MUX,                                                           \
+		.con = (_con),                                                                     \
+		.sel_shift = (_sel_shift),                                                         \
+		.sel_width = (_sel_width),                                                         \
+		.num_parents = NUM_VA_ARGS(__VA_ARGS__),                                           \
+		.parents = {__VA_ARGS__},                                                          \
+	}
+
+/*
+ * A fractional divider with a gate: the rate is parent * numerator / denominator,
+ * with the numerator in the upper and the denominator in the lower 16 bits.
+ */
+#define RK3588_FRAC(_id, _con, _gate_off, _gate_shift, _parent)                                    \
+	{                                                                                          \
+		.id = (_id),                                                                       \
+		.type = RK3588_NODE_CLKSEL,                                                        \
+		.flags = RK3588_CLK_GATE | RK3588_CLK_FRAC,                                        \
+		.con = (_con),                                                                     \
+		.num_parents = 1,                                                                  \
+		.parents = {_parent},                                                              \
+		.gate_off = (_gate_off),                                                           \
+		.gate_shift = (_gate_shift),                                                       \
+	}
 
 /*
  * A PLL runs at FIN * (m + k / 65536) / (p * 2^s), with m in PLL_CON0, p and s
@@ -315,6 +349,65 @@ static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 	RK3588_MUX_GATE(CLK_SPI4, 59, 10, 2, RK3588_CRU_CLKGATE_CON(14), 15, CLK_200M_SRC,
 			CLK_150M_SRC, RK3588_CRU_CLK_XIN24M),
 
+	/*
+	 * UART controllers: the source mux/divider, its fractional divider, the
+	 * selector between the two and the oscillator, and the SCLK gate.
+	 */
+	RK3588_GATE(PCLK_UART1, RK3588_CRU_CLKGATE_CON(12), 2),
+	RK3588_GATE(PCLK_UART2, RK3588_CRU_CLKGATE_CON(12), 3),
+	RK3588_GATE(PCLK_UART3, RK3588_CRU_CLKGATE_CON(12), 4),
+	RK3588_GATE(PCLK_UART4, RK3588_CRU_CLKGATE_CON(12), 5),
+	RK3588_GATE(PCLK_UART5, RK3588_CRU_CLKGATE_CON(12), 6),
+	RK3588_GATE(PCLK_UART6, RK3588_CRU_CLKGATE_CON(12), 7),
+	RK3588_GATE(PCLK_UART7, RK3588_CRU_CLKGATE_CON(12), 8),
+	RK3588_GATE(PCLK_UART8, RK3588_CRU_CLKGATE_CON(12), 9),
+	RK3588_GATE(PCLK_UART9, RK3588_CRU_CLKGATE_CON(12), 10),
+	RK3588_MUX_DIV_GATE(CLK_UART1_SRC, 41, 14, 1, 9, 5, RK3588_CRU_CLKGATE_CON(12), 11,
+			    PLL_GPLL, PLL_CPLL),
+	RK3588_FRAC(CLK_UART1_FRAC, 42, RK3588_CRU_CLKGATE_CON(12), 12, CLK_UART1_SRC),
+	RK3588_MUX(CLK_UART1, 43, 0, 2, CLK_UART1_SRC, CLK_UART1_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART1, CLK_UART1, RK3588_CRU_CLKGATE_CON(12), 13),
+	RK3588_MUX_DIV_GATE(CLK_UART2_SRC, 43, 7, 1, 2, 5, RK3588_CRU_CLKGATE_CON(12), 14, PLL_GPLL,
+			    PLL_CPLL),
+	RK3588_FRAC(CLK_UART2_FRAC, 44, RK3588_CRU_CLKGATE_CON(12), 15, CLK_UART2_SRC),
+	RK3588_MUX(CLK_UART2, 45, 0, 2, CLK_UART2_SRC, CLK_UART2_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART2, CLK_UART2, RK3588_CRU_CLKGATE_CON(13), 0),
+	RK3588_MUX_DIV_GATE(CLK_UART3_SRC, 45, 7, 1, 2, 5, RK3588_CRU_CLKGATE_CON(13), 1, PLL_GPLL,
+			    PLL_CPLL),
+	RK3588_FRAC(CLK_UART3_FRAC, 46, RK3588_CRU_CLKGATE_CON(13), 2, CLK_UART3_SRC),
+	RK3588_MUX(CLK_UART3, 47, 0, 2, CLK_UART3_SRC, CLK_UART3_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART3, CLK_UART3, RK3588_CRU_CLKGATE_CON(13), 3),
+	RK3588_MUX_DIV_GATE(CLK_UART4_SRC, 47, 7, 1, 2, 5, RK3588_CRU_CLKGATE_CON(13), 4, PLL_GPLL,
+			    PLL_CPLL),
+	RK3588_FRAC(CLK_UART4_FRAC, 48, RK3588_CRU_CLKGATE_CON(13), 5, CLK_UART4_SRC),
+	RK3588_MUX(CLK_UART4, 49, 0, 2, CLK_UART4_SRC, CLK_UART4_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART4, CLK_UART4, RK3588_CRU_CLKGATE_CON(13), 6),
+	RK3588_MUX_DIV_GATE(CLK_UART5_SRC, 49, 7, 1, 2, 5, RK3588_CRU_CLKGATE_CON(13), 7, PLL_GPLL,
+			    PLL_CPLL),
+	RK3588_FRAC(CLK_UART5_FRAC, 50, RK3588_CRU_CLKGATE_CON(13), 8, CLK_UART5_SRC),
+	RK3588_MUX(CLK_UART5, 51, 0, 2, CLK_UART5_SRC, CLK_UART5_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART5, CLK_UART5, RK3588_CRU_CLKGATE_CON(13), 9),
+	RK3588_MUX_DIV_GATE(CLK_UART6_SRC, 51, 7, 1, 2, 5, RK3588_CRU_CLKGATE_CON(13), 10, PLL_GPLL,
+			    PLL_CPLL),
+	RK3588_FRAC(CLK_UART6_FRAC, 52, RK3588_CRU_CLKGATE_CON(13), 11, CLK_UART6_SRC),
+	RK3588_MUX(CLK_UART6, 53, 0, 2, CLK_UART6_SRC, CLK_UART6_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART6, CLK_UART6, RK3588_CRU_CLKGATE_CON(13), 12),
+	RK3588_MUX_DIV_GATE(CLK_UART7_SRC, 53, 7, 1, 2, 5, RK3588_CRU_CLKGATE_CON(13), 13, PLL_GPLL,
+			    PLL_CPLL),
+	RK3588_FRAC(CLK_UART7_FRAC, 54, RK3588_CRU_CLKGATE_CON(13), 14, CLK_UART7_SRC),
+	RK3588_MUX(CLK_UART7, 55, 0, 2, CLK_UART7_SRC, CLK_UART7_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART7, CLK_UART7, RK3588_CRU_CLKGATE_CON(13), 15),
+	RK3588_MUX_DIV_GATE(CLK_UART8_SRC, 55, 7, 1, 2, 5, RK3588_CRU_CLKGATE_CON(14), 0, PLL_GPLL,
+			    PLL_CPLL),
+	RK3588_FRAC(CLK_UART8_FRAC, 56, RK3588_CRU_CLKGATE_CON(14), 1, CLK_UART8_SRC),
+	RK3588_MUX(CLK_UART8, 57, 0, 2, CLK_UART8_SRC, CLK_UART8_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART8, CLK_UART8, RK3588_CRU_CLKGATE_CON(14), 2),
+	RK3588_MUX_DIV_GATE(CLK_UART9_SRC, 57, 7, 1, 2, 5, RK3588_CRU_CLKGATE_CON(14), 3, PLL_GPLL,
+			    PLL_CPLL),
+	RK3588_FRAC(CLK_UART9_FRAC, 58, RK3588_CRU_CLKGATE_CON(14), 4, CLK_UART9_SRC),
+	RK3588_MUX(CLK_UART9, 59, 0, 2, CLK_UART9_SRC, CLK_UART9_FRAC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(SCLK_UART9, CLK_UART9, RK3588_CRU_CLKGATE_CON(14), 5),
+
 	/* Watchdog timer: bus clock; the timer clock is an SCMI clock */
 	RK3588_GATE(PCLK_WDT0, RK3588_CRU_CLKGATE_CON(15), 0),
 
@@ -376,6 +469,8 @@ static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 	RK3588_GATE_FROM(REF_CLK_USB3OTG0, RK3588_CRU_CLK_XIN24M, RK3588_CRU_CLKGATE_CON(42), 6),
 	RK3588_MUX_DIV_GATE(CLK_USB2PHY_HDPTXRXPHY_REF, RK3588_PMU1CRU_CLKSEL_CON(14), 14, 1, 9, 5,
 			    RK3588_PMU1CRU_CLKGATE_CON(4), 7, RK3588_CRU_CLK_XIN24M, PLL_PPLL),
+
+
 };
 
 struct clock_control_rk3588_config {
@@ -566,6 +661,7 @@ static int rk3588_cru_node_enable(mm_reg_t base, const struct rk3588_cru_node *n
 static int rk3588_cru_node_get_rate(mm_reg_t base, const struct rk3588_cru_node *node,
 				    uint32_t *rate)
 {
+	uint32_t mults[RK3588_CRU_MAX_DEPTH];
 	uint32_t divs[RK3588_CRU_MAX_DEPTH];
 	const struct rk3588_cru_pll *pll;
 	uint8_t depth = 0U;
@@ -575,13 +671,14 @@ static int rk3588_cru_node_get_rate(mm_reg_t base, const struct rk3588_cru_node 
 	while (node->type == RK3588_NODE_CLKSEL) {
 		const struct rk3588_cru_node *parent = NULL;
 		uint32_t con = 0U;
+		uint32_t multiplier = 1U;
 		uint32_t divisor = 1U;
 
 		if (depth >= RK3588_CRU_MAX_DEPTH) {
 			return -EIO;
 		}
 
-		if ((node->flags & (RK3588_CLK_MUX | RK3588_CLK_DIV)) != 0U) {
+		if ((node->flags & (RK3588_CLK_MUX | RK3588_CLK_DIV | RK3588_CLK_FRAC)) != 0U) {
 			con = sys_read32(base + RK3588_CRU_CLKSEL_CON(node->con));
 		}
 
@@ -598,7 +695,18 @@ static int rk3588_cru_node_get_rate(mm_reg_t base, const struct rk3588_cru_node 
 
 			divisor = ((con >> node->div_shift) & div_mask) + 1U;
 		}
+		if ((node->flags & RK3588_CLK_FRAC) != 0U) {
+			multiplier = con >> 16;
+			divisor = con & GENMASK(15, 0);
 
+			/* Like clk_fd_recalc_rate(): a zero fraction bypasses the divider. */
+			if ((multiplier == 0U) || (divisor == 0U)) {
+				multiplier = 1U;
+				divisor = 1U;
+			}
+		}
+
+		mults[depth] = multiplier;
 		divs[depth] = divisor;
 		depth++;
 		node = parent;
@@ -637,7 +745,7 @@ static int rk3588_cru_node_get_rate(mm_reg_t base, const struct rk3588_cru_node 
 
 	while (depth > 0U) {
 		depth--;
-		cur_rate /= divs[depth];
+		cur_rate = (uint32_t)(((uint64_t)cur_rate * mults[depth]) / divs[depth]);
 	}
 
 	*rate = cur_rate;
@@ -661,6 +769,19 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 
 	if ((node->type != RK3588_NODE_CLKSEL) ||
 	    ((node->flags & (RK3588_CLK_MUX | RK3588_CLK_DIV)) == 0U)) {
+		return -ENOTSUP;
+	}
+
+	/*
+	 * A selector that carries neither a divider nor a gate nor a fractional
+	 * divider can only switch source: the rate would become whatever the
+	 * newly selected parent runs at instead of the requested rate, and the
+	 * fractional divider of the UART clocks is not programmed here. Refuse
+	 * rather than report success for a rate the clock does not have. The
+	 * mux rows of I2C, PWM and SPI always carry a gate and stay settable.
+	 */
+	if (((node->flags & RK3588_CLK_MUX) != 0U) &&
+	    ((node->flags & (RK3588_CLK_DIV | RK3588_CLK_GATE)) == 0U)) {
 		return -ENOTSUP;
 	}
 
@@ -797,6 +918,13 @@ static bool rk3588_cru_verify_clksel_node(const struct rk3588_cru_node *node)
 		}
 	} else {
 		if (node->div_width != 0U) {
+			return false;
+		}
+	}
+
+	if ((node->flags & RK3588_CLK_FRAC) != 0U) {
+		if (((node->flags & (RK3588_CLK_MUX | RK3588_CLK_DIV)) != 0U) ||
+		    ((node->flags & RK3588_CLK_GATE) == 0U) || (node->num_parents != 1U)) {
 			return false;
 		}
 	}
