@@ -148,6 +148,7 @@ DEVICE_DEINIT_DEFINE(pm_transition_test_dev, "test_dev",
  * @see pm_device_action_run()
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-11
  */
 ZTEST(device_driver_init, test_device_driver_init_pm_state)
 {

@@ -81,6 +81,7 @@ ZTEST(power_states_1cpu, test_device_constraints_during_init)
  * @see pm_state_cpu_get_all()
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-4
  */
 ZTEST(power_states_1cpu, test_power_states)
 {
@@ -122,6 +123,13 @@ ZTEST(power_states_1cpu, test_power_states)
  * ordered from shallowest to deepest so policy comparisons hold.
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-15
+ * @verifies ZEP-SRS-13-16
+ * @verifies ZEP-SRS-13-17
+ * @verifies ZEP-SRS-13-18
+ * @verifies ZEP-SRS-13-19
+ * @verifies ZEP-SRS-13-20
+ * @verifies ZEP-SRS-13-21
  */
 ZTEST(power_states_1cpu, test_power_states_definition)
 {
