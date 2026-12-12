@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/drivers/sensor.h>
+#include <zephyr/drivers/sensor/adxl367.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <string.h>
@@ -883,17 +884,110 @@ static int adxl367_attr_set_odr(const struct device *dev,
 	return adxl367_set_output_rate(dev, odr);
 }
 
+/*
+ * The pedometer (registers 0x47 to 0x4D) is an ADXL366-only feature. All
+ * pedometer helpers return -ENOTSUP on the ADXL367.
+ */
+static int adxl367_pedometer_set_enable(const struct device *dev, bool enable)
+{
+	const struct adxl367_dev_config *cfg = dev->config;
+	struct adxl367_data *data = dev->data;
+
+	if (cfg->chip_id != ADXL366_CHIP_ID) {
+		return -ENOTSUP;
+	}
+
+	return data->hw_tf->write_reg_mask(dev, ADXL367_PED_CTL,
+					   ADXL367_PED_CTL_EN_MSK,
+					   FIELD_PREP(ADXL367_PED_CTL_EN_MSK, enable));
+}
+
+static int adxl367_pedometer_reset(const struct device *dev)
+{
+	const struct adxl367_dev_config *cfg = dev->config;
+	struct adxl367_data *data = dev->data;
+
+	if (cfg->chip_id != ADXL366_CHIP_ID) {
+		return -ENOTSUP;
+	}
+
+	return data->hw_tf->write_reg_mask(dev, ADXL367_PED_CTL, ADXL367_PED_CTL_RESET_STEP_MSK,
+					   ADXL367_PED_CTL_RESET_STEP_MSK);
+}
+
+/* Write a 15-bit threshold or sensitivity level to a high/low register pair. */
+static int adxl367_pedometer_set_level(const struct device *dev, uint8_t reg_h, uint8_t reg_l,
+				       int32_t level)
+{
+	const struct adxl367_dev_config *cfg = dev->config;
+	struct adxl367_data *data = dev->data;
+	int ret;
+
+	if (cfg->chip_id != ADXL366_CHIP_ID) {
+		return -ENOTSUP;
+	}
+
+	if ((level < 0) || (level > ADXL367_PED_LEVEL_MAX)) {
+		return -EINVAL;
+	}
+
+	ret = data->hw_tf->write_reg_mask(dev, reg_h, ADXL367_PED_HIGH_MSK,
+					  FIELD_PREP(ADXL367_PED_HIGH_MSK, (uint32_t)level >> 8));
+	if (ret != 0) {
+		return ret;
+	}
+
+	return data->hw_tf->write_reg(dev, reg_l, (uint8_t)((uint32_t)level & 0xFFU));
+}
+
+static int adxl367_pedometer_fetch(const struct device *dev)
+{
+	const struct adxl367_dev_config *cfg = dev->config;
+	struct adxl367_data *data = dev->data;
+	uint8_t high, low;
+	int ret;
+
+	if (cfg->chip_id != ADXL366_CHIP_ID) {
+		return -ENOTSUP;
+	}
+
+	/* Single-byte reads: burst reads past 0x45 may return invalid data. */
+	ret = data->hw_tf->read_reg(dev, ADXL367_PED_STEP_CNT_H, &high);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = data->hw_tf->read_reg(dev, ADXL367_PED_STEP_CNT_L, &low);
+	if (ret != 0) {
+		return ret;
+	}
+
+	data->steps = ((uint16_t)high << 8) | low;
+
+	return 0;
+}
+
 static int adxl367_attr_set(const struct device *dev,
 			    enum sensor_channel chan,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
-	switch (attr) {
+	switch ((int)attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		return adxl367_attr_set_odr(dev, chan, attr, val);
 	case SENSOR_ATTR_UPPER_THRESH:
 	case SENSOR_ATTR_LOWER_THRESH:
 		return adxl367_attr_set_thresh(dev, chan, attr, val);
+	case SENSOR_ATTR_ADXL367_PEDOMETER_ENABLE:
+		return adxl367_pedometer_set_enable(dev, val->val1 != 0);
+	case SENSOR_ATTR_ADXL367_PEDOMETER_RESET:
+		return adxl367_pedometer_reset(dev);
+	case SENSOR_ATTR_ADXL367_PEDOMETER_THRESHOLD:
+		return adxl367_pedometer_set_level(dev, ADXL367_PED_THRESH_H, ADXL367_PED_THRESH_L,
+						   val->val1);
+	case SENSOR_ATTR_ADXL367_PEDOMETER_SENSITIVITY:
+		return adxl367_pedometer_set_level(dev, ADXL367_PED_SENS_H, ADXL367_PED_SENS_L,
+						   val->val1);
 	default:
 		return -ENOTSUP;
 	}
@@ -905,6 +999,10 @@ static int adxl367_sample_fetch(const struct device *dev,
 	struct adxl367_data *data = dev->data;
 	int ret;
 
+	if ((int)chan == SENSOR_CHAN_ADXL367_STEP_COUNT) {
+		return adxl367_pedometer_fetch(dev);
+	}
+
 	ret = adxl367_get_accel_data(dev, &data->sample);
 	if (ret != 0) {
 		return ret;
@@ -914,6 +1012,13 @@ static int adxl367_sample_fetch(const struct device *dev,
 
 	if (cfg->temp_en) {
 		ret = adxl367_get_temp_data(dev, &data->temp_val, check_temp_data_ready);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	if ((chan == SENSOR_CHAN_ALL) && (cfg->chip_id == ADXL366_CHIP_ID)) {
+		ret = adxl367_pedometer_fetch(dev);
 	}
 
 	return ret;
@@ -952,7 +1057,7 @@ static int adxl367_channel_get(const struct device *dev,
 {
 	struct adxl367_data *data = dev->data;
 
-	switch (chan) {
+	switch ((int)chan) {
 	case SENSOR_CHAN_ACCEL_X:
 		adxl367_accel_convert(val, data->sample.x, data->range);
 		break;
@@ -970,6 +1075,17 @@ static int adxl367_channel_get(const struct device *dev,
 	case SENSOR_CHAN_DIE_TEMP:
 		adxl367_temp_convert(val, data->temp_val);
 		break;
+	case SENSOR_CHAN_ADXL367_STEP_COUNT: {
+		const struct adxl367_dev_config *cfg = dev->config;
+
+		if (cfg->chip_id != ADXL366_CHIP_ID) {
+			return -ENOTSUP;
+		}
+
+		val->val1 = data->steps;
+		val->val2 = 0;
+		break;
+	}
 	default:
 		return -ENOTSUP;
 	}
