@@ -138,6 +138,27 @@ struct rk3588_cru_node {
 		.gate_shift = (_gate_shift),                                                       \
 	}
 
+/* A divider and a gate that pass the rate of their single parent. */
+#define RK3588_DIV_GATE_FLAGS(_id, _con, _div_shift, _div_width, _gate_off, _gate_shift,           \
+			      _extra_flags, _parent)                                               \
+	{                                                                                          \
+		.id = (_id),                                                                       \
+		.type = RK3588_NODE_CLKSEL,                                                        \
+		.flags = RK3588_CLK_DIV | RK3588_CLK_GATE | (_extra_flags),                        \
+		.con = (_con),                                                                     \
+		.div_shift = (_div_shift),                                                         \
+		.div_width = (_div_width),                                                         \
+		.num_parents = 1,                                                                  \
+		.parents = {_parent},                                                              \
+		.gate_off = (_gate_off),                                                           \
+		.gate_shift = (_gate_shift),                                                       \
+	}
+
+#define RK3588_DIV_GATE_CRITICAL(_id, _con, _div_shift, _div_width, _gate_off, _gate_shift,        \
+				 _parent)                                                          \
+	RK3588_DIV_GATE_FLAGS(_id, _con, _div_shift, _div_width, _gate_off, _gate_shift,           \
+			      RK3588_CLK_CRITICAL, _parent)
+
 #define RK3588_MUX_GATE_FLAGS(_id, _con, _sel_shift, _sel_width, _gate_off, _gate_shift,           \
 			      _extra_flags, ...)                                                   \
 	{                                                                                          \
@@ -468,6 +489,27 @@ static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 	RK3588_GATE_FROM(REF_CLK_USB3OTG0, RK3588_CRU_CLK_XIN24M, RK3588_CRU_CLKGATE_CON(42), 6),
 	RK3588_MUX_DIV_GATE(CLK_USB2PHY_HDPTXRXPHY_REF, RK3588_PMU1CRU_CLKSEL_CON(14), 14, 1, 9, 5,
 			    RK3588_PMU1CRU_CLKGATE_CON(4), 7, RK3588_CRU_CLK_XIN24M, PLL_PPLL),
+
+	/*
+	 * PMU1 CRU, the always-on domain of the PMU. Its 400M source is fed from
+	 * the main CRU, the 100M and 50M taps divide it further, and the PMU1
+	 * PWM that drives the ROCK 5B fan selects between them. The sources stay
+	 * critical because PMU bus clocks that the driver does not model also
+	 * derive from them.
+	 */
+	RK3588_MUX_DIV_GATE_CRITICAL(CLK_PMU1_400M_SRC, RK3588_PMU1CRU_CLKSEL_CON(1), 5, 1, 0, 5,
+				     RK3588_PMU1CRU_CLKGATE_CON(0), 4, CLK_400M_SRC,
+				     RK3588_CRU_CLK_XIN24M),
+	RK3588_DIV_GATE_CRITICAL(CLK_PMU1_100M_SRC, RK3588_PMU1CRU_CLKSEL_CON(0), 4, 3,
+				 RK3588_PMU1CRU_CLKGATE_CON(0), 1, CLK_PMU1_400M_SRC),
+	RK3588_DIV_GATE_CRITICAL(CLK_PMU1_50M_SRC, RK3588_PMU1CRU_CLKSEL_CON(0), 0, 4,
+				 RK3588_PMU1CRU_CLKGATE_CON(0), 0, CLK_PMU1_400M_SRC),
+	RK3588_GATE(PCLK_PMU1PWM, RK3588_PMU1CRU_CLKGATE_CON(1), 12),
+	RK3588_MUX_GATE(CLK_PMU1PWM, RK3588_PMU1CRU_CLKSEL_CON(2), 9, 2,
+			RK3588_PMU1CRU_CLKGATE_CON(1), 13, CLK_PMU1_100M_SRC, CLK_PMU1_50M_SRC,
+			RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(CLK_PMU1PWM_CAPTURE, RK3588_CRU_CLK_XIN24M, RK3588_PMU1CRU_CLKGATE_CON(1),
+			 14),
 };
 
 struct clock_control_rk3588_config {
@@ -990,6 +1032,56 @@ static bool rk3588_cru_verify_clksel_node(const struct rk3588_cru_node *node)
 	return true;
 }
 
+/* Bits of one CLKSEL_CON register that a row drives, or zero without a field. */
+static uint32_t rk3588_cru_node_con_mask(const struct rk3588_cru_node *node)
+{
+	uint32_t mask = 0U;
+
+	if (node->type != RK3588_NODE_CLKSEL) {
+		return 0U;
+	}
+	if ((node->flags & RK3588_CLK_MUX) != 0U) {
+		mask |= GENMASK(node->sel_width - 1U, 0) << node->sel_shift;
+	}
+	if ((node->flags & RK3588_CLK_DIV) != 0U) {
+		mask |= GENMASK(node->div_width - 1U, 0) << node->div_shift;
+	}
+	if ((node->flags & RK3588_CLK_FRAC) != 0U) {
+		/* The fraction owns the whole register: num in [31:16], den in [15:0]. */
+		mask = GENMASK(31, 0);
+	}
+
+	return mask;
+}
+
+/*
+ * Rows may share one CLKSEL_CON register, but two of them must never drive
+ * the same bits; the fractional divider owns its register entirely.
+ */
+static bool rk3588_cru_verify_con_overlaps(void)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(rk3588_cru_nodes); i++) {
+		uint32_t mask = rk3588_cru_node_con_mask(&rk3588_cru_nodes[i]);
+
+		if (mask == 0U) {
+			continue;
+		}
+		for (size_t j = 0U; j < i; j++) {
+			if (rk3588_cru_nodes[j].con != rk3588_cru_nodes[i].con) {
+				continue;
+			}
+			if ((rk3588_cru_node_con_mask(&rk3588_cru_nodes[j]) & mask) != 0U) {
+				LOG_ERR("clocks %u and %u overlap in CLKSEL_CON(%u)",
+					rk3588_cru_nodes[j].id, rk3588_cru_nodes[i].id,
+					rk3588_cru_nodes[i].con);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 /* Cross-check the flags of every row against its fields and parents. */
 static int rk3588_cru_verify_nodes(void)
 {
@@ -1030,6 +1122,10 @@ static int rk3588_cru_verify_nodes(void)
 
 	if (!rk3588_cru_verify_parents()) {
 		LOG_ERR("invalid clock parent chain");
+		return -EINVAL;
+	}
+
+	if (!rk3588_cru_verify_con_overlaps()) {
 		return -EINVAL;
 	}
 
