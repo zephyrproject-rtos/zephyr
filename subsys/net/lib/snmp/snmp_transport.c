@@ -19,6 +19,7 @@ LOG_MODULE_DECLARE(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 
 #include "mib2_snmp.h"
 #include "snmp_agent.h"
+#include "snmp_engine.h"
 #include "snmp_notify.h"
 #include "snmp_storage.h"
 #include "snmp_transport.h"
@@ -403,6 +404,17 @@ int snmp_agent_start(void)
 		fds[count++] = (struct zsock_pollfd){.fd = ret, .events = ZSOCK_POLLIN};
 	}
 
+	/* The engine is re-initialized once the sockets are open, so that a
+	 * start that fails at them counts no boot. Nothing is received before
+	 * the sockets are registered below.
+	 */
+	if (IS_ENABLED(CONFIG_SNMP_FRAMEWORK_MIB)) {
+		ret = snmp_engine_start();
+		if (ret < 0) {
+			goto cleanup;
+		}
+	}
+
 	ret = net_socket_service_register(&snmp_service, fds, count, NULL);
 	if (ret < 0) {
 		LOG_ERR("Socket service registration failed %d", ret);
@@ -523,3 +535,26 @@ int snmp_agent_set_storage(const struct snmp_storage *storage)
 
 	return ret;
 }
+
+#if defined(CONFIG_SNMP_FRAMEWORK_MIB)
+int snmp_agent_set_engine_id(const uint8_t *id, size_t len)
+{
+	int ret = 0;
+
+	if (id != NULL && !snmp_engine_id_valid(id, len)) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&agent_lock, K_FOREVER);
+
+	if (running) {
+		ret = -EBUSY;
+	} else {
+		snmp_engine_set_id(id, len);
+	}
+
+	k_mutex_unlock(&agent_lock);
+
+	return ret;
+}
+#endif /* CONFIG_SNMP_FRAMEWORK_MIB */

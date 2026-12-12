@@ -417,6 +417,9 @@ int snmp_agent_set_community(enum snmp_community which, const char *community);
  *
  * @retval 0 Success.
  * @retval -EALREADY The agent is already running.
+ * @retval -ENODATA No engine identifier was set and none can be derived: the
+ *         enterprise number is zero, or hwinfo has no device identifier or
+ *         only a blank one.
  * @retval -errno
  *     - A socket call failed, with the errno it reported.
  *     - The sockets could not be registered with the socket service.
@@ -546,6 +549,8 @@ enum snmp_storage_item {
 	SNMP_STORAGE_SYS_LOCATION,
 	/** snmpEnableAuthenTraps, one byte holding 1 for enabled or 2 for disabled. */
 	SNMP_STORAGE_AUTHEN_TRAPS,
+	/** snmpEngineBoots, four bytes in network byte order. */
+	SNMP_STORAGE_ENGINE_BOOTS,
 };
 
 /**
@@ -559,6 +564,12 @@ enum snmp_storage_item {
  * a request that reads the object is answered with genErr, and no
  * authenticationFailure notification is sent while that is the case for
  * snmpEnableAuthenTraps.
+ *
+ * snmpEngineBoots, which managers cannot change, is the exception:
+ * snmp_agent_start() loads, increments and stores it, and the agent keeps the
+ * value while it runs. It is stored again should snmpEngineTime reach its
+ * maximum. When it cannot be loaded or stored, it latches at its maximum as
+ * @rfc{3414} requires.
  *
  * With CONFIG_SNMP_STORAGE_RAM the agent has a storage in RAM, which an
  * application replaces with its own to keep the values across resets or to
@@ -619,6 +630,39 @@ struct snmp_storage {
  * @retval -EBUSY The agent is running.
  */
 int snmp_agent_set_storage(const struct snmp_storage *storage);
+
+#if defined(CONFIG_SNMP_FRAMEWORK_MIB) || defined(__DOXYGEN__)
+/**
+ * @brief Set the identifier of the SNMP engine, snmpEngineID.
+ *
+ * The agent must be stopped; the identifier applies from the next
+ * snmp_agent_start() on and is copied. Without one the agent derives an
+ * identifier in the format of @rfc{3411}: CONFIG_SNMP_ENTERPRISE_NUMBER with
+ * its first bit set, the format octet 5 and the device identifier that
+ * hwinfo_get_device_id() reports.
+ *
+ * @param id Identifier, or NULL to let the agent derive one again.
+ * @param len Number of bytes in @p id, ignored when @p id is NULL.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - @p len is shorter than 5 or longer than 32 bytes, the limits of
+ *       @rfc{3411}.
+ *     - @p id is all zeros or all 0xff.
+ *     - @p id is the localEngineID of @rfc{5343}, 80000000 06 in hexadecimal.
+ * @retval -EBUSY The agent is running.
+ * @retval -ENOTSUP CONFIG_SNMP_FRAMEWORK_MIB is not enabled.
+ */
+int snmp_agent_set_engine_id(const uint8_t *id, size_t len);
+#else
+static inline int snmp_agent_set_engine_id(const uint8_t *id, size_t len)
+{
+	ARG_UNUSED(id);
+	ARG_UNUSED(len);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_SNMP_FRAMEWORK_MIB */
 
 /**
  * @brief Set the snmpEnableAuthenTraps value of the MIB-2 snmp group.

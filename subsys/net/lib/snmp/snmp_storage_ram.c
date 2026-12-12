@@ -20,6 +20,9 @@ static uint8_t sys_contact[CONFIG_SNMP_SYS_STRING_MAX_LEN];
 static uint8_t sys_location[CONFIG_SNMP_SYS_STRING_MAX_LEN];
 #endif
 static uint8_t authen_traps;
+#if defined(CONFIG_SNMP_FRAMEWORK_MIB)
+static uint8_t engine_boots[sizeof(uint32_t)];
+#endif
 
 /* The variable of an item and how much of it holds a value. Nothing is
  * stored for an item until it is first written.
@@ -38,6 +41,9 @@ static struct ram_item ram_items[] = {
 	[SNMP_STORAGE_SYS_LOCATION] = {sys_location, sizeof(sys_location)},
 #endif
 	[SNMP_STORAGE_AUTHEN_TRAPS] = {&authen_traps, sizeof(authen_traps)},
+#if defined(CONFIG_SNMP_FRAMEWORK_MIB)
+	[SNMP_STORAGE_ENGINE_BOOTS] = {engine_boots, sizeof(engine_boots)},
+#endif
 };
 static K_MUTEX_DEFINE(ram_lock);
 

@@ -11,9 +11,10 @@ Overview
 ********
 
 The SNMP agent answers SNMPv1 (:rfc:`1157`) and SNMPv2c (:rfc:`3416`) requests over UDP. It
-supports the GET, GETNEXT, GETBULK and SET operations and the MIB-2 system and snmp groups of
-:rfc:`3418`. It sends the coldStart and authenticationFailure notifications and notifications
-of the application as traps. Informs and SNMPv3 are not supported.
+supports the GET, GETNEXT, GETBULK and SET operations, the MIB-2 system and snmp groups of
+:rfc:`3418` and, optionally, the SNMP-FRAMEWORK-MIB of :rfc:`3411`. It sends the coldStart and
+authenticationFailure notifications and notifications of the application as traps. Informs and
+SNMPv3 are not supported.
 
 The agent is enabled with :kconfig:option:`CONFIG_SNMP` and started by the application with
 :c:func:`snmp_agent_start`. It listens on :kconfig:option:`CONFIG_SNMP_PORT` on every enabled
@@ -159,6 +160,25 @@ The strings ``sysDescr``, ``sysName``, ``sysContact`` and ``sysLocation`` deviat
 agent accepts bytes above 127 as well, so that a value can be UTF-8. And the syntax allows NUL,
 but the agent rejects it: a SET with a NUL is answered with ``wrongValue``. For maximum
 compatibility with managers, use only ASCII in these strings.
+
+SNMP-FRAMEWORK-MIB
+******************
+
+With :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB` the agent is an SNMP engine of :rfc:`3411` and
+implements ``snmpEngineGroup``, the mandatory group of the SNMP-FRAMEWORK-MIB: ``snmpEngineID``,
+``snmpEngineBoots``, ``snmpEngineTime`` and ``snmpEngineMaxMessageSize``. The engine is
+re-initialized whenever :c:func:`snmp_agent_start` starts the agent.
+
+The application sets the engine identifier with :c:func:`snmp_agent_set_engine_id` while the
+agent is stopped. Without one, the agent derives an identifier that stays the same across resets
+from :kconfig:option:`CONFIG_SNMP_ENTERPRISE_NUMBER` and the device identifier that
+:c:func:`hwinfo_get_device_id` reports. When the application sets none and none can be derived,
+:c:func:`snmp_agent_start` fails with ``-ENODATA``.
+
+``snmpEngineBoots`` is kept in the storage, so it counts across resets only with a storage that
+keeps its values. When it cannot be loaded or stored, it latches at its maximum, as :rfc:`3414`
+requires. Unlike the description of the object in :rfc:`3411`, the count does not start afresh
+when the identifier changes, so that it never decreases for any identifier.
 
 Sample
 ******
