@@ -59,6 +59,7 @@ static void get_fail(struct k_msgq *q)
  * - k_msgq_put() returns -ENOMSG (no wait) and -EAGAIN (timeout) when full.
  *
  * @see k_msgq_put()
+ * @verifies ZEP-SRS-31-7
  */
 ZTEST(msgq_api_1cpu, test_msgq_put_fail)
 {
@@ -84,6 +85,7 @@ ZTEST(msgq_api_1cpu, test_msgq_put_fail)
  *
  * @see k_msgq_put()
  * @see k_msgq_alloc_init()
+ * @verifies ZEP-SRS-31-7
  */
 ZTEST_USER(msgq_api, test_msgq_user_put_fail)
 {
@@ -117,6 +119,7 @@ ZTEST_USER(msgq_api, test_msgq_user_put_fail)
  *   with valid sizes.
  *
  * @see k_msgq_alloc_init()
+ * @verifies ZEP-SRS-31-28
  */
 ZTEST_USER(msgq_api, test_msgq_user_alloc_init_zero_size)
 {
@@ -145,6 +148,7 @@ ZTEST_USER(msgq_api, test_msgq_user_alloc_init_zero_size)
  * - k_msgq_get() returns -ENOMSG (no wait) and -EAGAIN (timeout) when empty.
  *
  * @see k_msgq_get()
+ * @verifies ZEP-SRS-31-11
  */
 ZTEST(msgq_api_1cpu, test_msgq_get_fail)
 {
@@ -170,6 +174,7 @@ ZTEST(msgq_api_1cpu, test_msgq_get_fail)
  *
  * @see k_msgq_get()
  * @see k_msgq_alloc_init()
+ * @verifies ZEP-SRS-31-11
  */
 ZTEST_USER(msgq_api, test_msgq_user_get_fail)
 {

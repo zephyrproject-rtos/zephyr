@@ -68,6 +68,9 @@ static void attrs_get(struct k_msgq *q)
  * @see k_msgq_get_attrs()
  * @see k_msgq_num_used_get()
  * @see k_msgq_num_free_get()
+ * @verifies ZEP-SRS-31-15
+ * @verifies ZEP-SRS-31-16
+ * @verifies ZEP-SRS-31-21
  */
 ZTEST(msgq_api, test_msgq_attrs_get)
 {
@@ -97,6 +100,9 @@ ZTEST(msgq_api, test_msgq_attrs_get)
  * @see k_msgq_num_used_get()
  * @see k_msgq_num_free_get()
  * @see k_msgq_alloc_init()
+ * @verifies ZEP-SRS-31-15
+ * @verifies ZEP-SRS-31-16
+ * @verifies ZEP-SRS-31-21
  */
 ZTEST_USER(msgq_api, test_msgq_user_attrs_get)
 {
