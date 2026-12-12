@@ -5247,4 +5247,101 @@ ZTEST(devicetree_api, test_device_class_kconfig)
 	zassert_false(IS_ENABLED(CONFIG_TEST_DT_CLASS_ENABLED_MISSING));
 }
 
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT vnd_adc_temp_sensor
+ZTEST(devicetree_api, test_clock_management)
+{
+	unsigned int test_clk_supports[] = {
+		DT_SUPPORTS_CLK_ORDS(DT_NODELABEL(test_clk_output))
+	};
+	unsigned int fixed_clk_supports[] = {
+		DT_SUPPORTS_CLK_ORDS(DT_NODELABEL(test_fixed_clk_output))
+	};
+
+	/* DT_CLOCK_OUTPUT_NAME_IDX */
+	zassert_equal(DT_CLOCK_OUTPUT_NAME_IDX(TEST_TEMP, clk_output), 0, "");
+	zassert_equal(DT_CLOCK_OUTPUT_NAME_IDX(TEST_TEMP, fixed_clk_output), 1, "");
+
+	/* DT_CLOCK_REQUEST_NAME_IDX */
+	zassert_equal(DT_CLOCK_REQUEST_NAME_IDX(TEST_TEMP, default), 0, "");
+	zassert_equal(DT_CLOCK_REQUEST_NAME_IDX(TEST_TEMP, sleep), 1, "");
+
+	/* DT_NUM_CLOCK_REQUESTS */
+	zassert_equal(DT_NUM_CLOCK_REQUESTS(TEST_TEMP), 2, "");
+	zassert_equal(DT_NUM_CLOCK_REQUESTS(TEST_REG), 0, "");
+
+	/* DT_CLOCK_REQUEST_HAS_IDX */
+	zassert_equal(DT_CLOCK_REQUEST_HAS_IDX(TEST_TEMP, 0), 1, "");
+	zassert_equal(DT_CLOCK_REQUEST_HAS_IDX(TEST_TEMP, 1), 1, "");
+	zassert_equal(DT_CLOCK_REQUEST_HAS_IDX(TEST_TEMP, 2), 0, "");
+	zassert_equal(DT_CLOCK_REQUEST_HAS_IDX(TEST_REG, 0), 0, "");
+
+	/* DT_CLOCK_REQUEST_HAS_NAME */
+	zassert_equal(DT_CLOCK_REQUEST_HAS_NAME(TEST_TEMP, default), 1, "");
+	zassert_equal(DT_CLOCK_REQUEST_HAS_NAME(TEST_TEMP, sleep), 1, "");
+	zassert_equal(DT_CLOCK_REQUEST_HAS_NAME(TEST_TEMP, foo), 0, "");
+
+	/* DT_CLOCK_REQUEST_LEN_BY_IDX */
+	zassert_equal(DT_CLOCK_REQUEST_LEN_BY_IDX(TEST_TEMP, 0), 2, "");
+	zassert_equal(DT_CLOCK_REQUEST_LEN_BY_IDX(TEST_TEMP, 1), 2, "");
+
+	/* DT_CLOCK_REQUEST_FOREACH_BY_IDX: masks index the domain's used states */
+#undef CLK_REQ_ENTRY
+#define CLK_REQ_ENTRY(domain, mask) { DT_DEP_ORD(domain), mask },
+	unsigned int req0_entries[][2] = {
+		DT_CLOCK_REQUEST_FOREACH_BY_IDX(TEST_TEMP, 0, CLK_REQ_ENTRY)
+	};
+	unsigned int req1_entries[][2] = {
+		DT_CLOCK_REQUEST_FOREACH_BY_IDX(TEST_TEMP, 1, CLK_REQ_ENTRY)
+	};
+	zassert_equal(ARRAY_SIZE(req0_entries), 2, "");
+	zassert_equal(req0_entries[0][0], DT_DEP_ORD(DT_NODELABEL(test_clk_domain)), "");
+	zassert_equal(req0_entries[0][1], BIT(0), "");
+	zassert_equal(req0_entries[1][0], DT_DEP_ORD(DT_NODELABEL(test_fixed_clk_domain)), "");
+	zassert_equal(req0_entries[1][1], BIT(0), "");
+	zassert_equal(ARRAY_SIZE(req1_entries), 2, "");
+	zassert_equal(req1_entries[0][0], DT_DEP_ORD(DT_NODELABEL(test_clk_domain)), "");
+	zassert_equal(req1_entries[0][1], BIT(1), "");
+	zassert_equal(req1_entries[1][0], DT_DEP_ORD(DT_NODELABEL(test_fixed_clk_domain)), "");
+	zassert_equal(req1_entries[1][1], BIT(0) | BIT(1), "");
+#undef CLK_REQ_ENTRY
+
+	/* DT_CLOCK_STATE_SORTED_FOREACH: states in declaration order (equal ranks) */
+#undef CLK_STATE_ORD
+#define CLK_STATE_ORD(state) DT_DEP_ORD(state),
+	unsigned int clk_states[] = {
+		DT_CLOCK_STATE_SORTED_FOREACH(DT_NODELABEL(test_clk_domain), CLK_STATE_ORD)
+	};
+	zassert_equal(ARRAY_SIZE(clk_states), 2, "");
+	zassert_equal(clk_states[0], DT_DEP_ORD(DT_NODELABEL(test_clk_default)), "");
+	zassert_equal(clk_states[1], DT_DEP_ORD(DT_NODELABEL(test_clk_sleep)), "");
+#undef CLK_STATE_ORD
+
+	/* DT_CLOCK_REQUEST_IDX_TO_NAME_TOKEN, DT_CLOCK_REQUEST_IDX_TO_NAME_UPPER_TOKEN */
+#undef MAKE_TOKEN
+#define MAKE_TOKEN(idx)							\
+	_CONCAT(CLK_REQ_ENUM_,						\
+		DT_CLOCK_REQUEST_IDX_TO_NAME_TOKEN(TEST_TEMP, idx))
+#undef MAKE_UPPER_TOKEN
+#define MAKE_UPPER_TOKEN(idx)						\
+	_CONCAT(CLK_REQ_ENUM_,						\
+		DT_CLOCK_REQUEST_IDX_TO_NAME_UPPER_TOKEN(TEST_TEMP, idx))
+	enum {
+		MAKE_TOKEN(0) = 10,
+		MAKE_TOKEN(1) = 11,
+		MAKE_UPPER_TOKEN(0) = 20,
+		MAKE_UPPER_TOKEN(1) = 21,
+	};
+	zassert_equal(CLK_REQ_ENUM_default, 10, "");
+	zassert_equal(CLK_REQ_ENUM_sleep, 11, "");
+	zassert_equal(CLK_REQ_ENUM_DEFAULT, 20, "");
+	zassert_equal(CLK_REQ_ENUM_SLEEP, 21, "");
+#undef MAKE_TOKEN
+#undef MAKE_UPPER_TOKEN
+
+	/* DT_SUPPORTS_CLK_ORDS */
+	zassert_true(ORD_IN_ARRAY(DT_DEP_ORD(TEST_TEMP), test_clk_supports), "");
+	zassert_true(ORD_IN_ARRAY(DT_DEP_ORD(TEST_TEMP), fixed_clk_supports), "");
+}
+
 ZTEST_SUITE(devicetree_api, NULL, NULL, NULL, NULL, NULL);

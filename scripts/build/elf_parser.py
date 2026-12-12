@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 #
 # Copyright (c) 2022, CSIRO
+# Copyright 2024 NXP
 #
 # SPDX-License-Identifier: Apache-2.0
 
@@ -83,6 +84,36 @@ class DeviceOrdinals(_Symbol):
         return self._ordinals_split
 
 
+class ClockOrdinals(_Symbol):
+    """
+    Represents information about clock children.
+    """
+
+    def __init__(self, elf, sym, clock_ords):
+        super().__init__(elf, sym)
+        # Clocks are stored as a C string of comma-separated ordinals,
+        # ending with "CLK_END"
+        clk_list = self.data.decode('utf-8').split(",")
+        self._ordinals = []
+        for clk in clk_list:
+            if "CLK_END" in clk:
+                break
+            self._ordinals.append(clk)
+        self._handles = []
+        for ordinal in self._ordinals:
+            # Find ordinal handle
+            try:
+                offset = clock_ords.index(ordinal)
+                self._handles.append(offset + 1)
+            except ValueError:
+                # Ordinal was not found
+                pass
+
+    @property
+    def handles(self):
+        return self._handles
+
+
 class Device(_Symbol):
     """
     Represents information about a device object and its references to other objects.
@@ -122,7 +153,7 @@ class Device(_Symbol):
 
 class ZephyrElf:
     """
-    Represents information about devices in an elf file.
+    Represents information about devices and clocks in an elf file.
     """
 
     def __init__(self, kernel, edt, device_start_symbol):
@@ -144,6 +175,7 @@ class ZephyrElf:
             )
         )
         self._device_parse_and_link()
+        self._clock_parse_and_link()
 
     @property
     def little_endian(self):
@@ -320,3 +352,28 @@ class ZephyrElf:
             for sup in sorted(dev.devs_supports):
                 dot.edge(str(dev.ordinal), str(sup.ordinal))
         return dot
+
+    def _clock_parse_and_link(self):
+        """
+        Parses clock dependency definitions within Zephyr tree, and
+        resolves clock ordinal numbers to clock objects
+        """
+        # Find offsets of all linked clock objects
+        clock_offsets = {}
+
+        def _on_clock(sym):
+            clock_offsets[sym.entry.st_value] = sym.name
+
+        self._object_find_named('__clock_clk_', _on_clock)
+        # Sort clock objects by address for handle calculation
+        sorted_offsets = dict(sorted(clock_offsets.items()))
+        # Find all child clocks
+        self.child_clock_arrays = {}
+
+        def _on_child_array(sym):
+            clk_id = sym.name.replace('__clock_children_', '')
+            self.child_clock_arrays[clk_id] = ClockOrdinals(
+                self, sym, list(sorted_offsets.values())
+            )
+
+        self._object_find_named('__clock_children_', _on_child_array)

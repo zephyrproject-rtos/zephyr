@@ -23,6 +23,7 @@
 #include <soc.h>
 #include <fsl_device_registers.h>
 #include <zephyr/drivers/pinctrl.h>
+#include <zephyr/drivers/clock_management.h>
 #ifdef CONFIG_UART_ASYNC_API
 #include <zephyr/drivers/dma.h>
 #include <fsl_inputmux.h>
@@ -41,12 +42,17 @@ struct mcux_flexcomm_uart_dma_config {
 
 struct mcux_flexcomm_config {
 	USART_Type *base;
-	const struct device *clock_dev;
-	clock_control_subsys_t clock_subsys;
 #ifdef CONFIG_UART_MCUX_FLEXCOMM_ISR_SUPPORT
 	void (*irq_config_func)(const struct device *dev);
 #endif
 	const struct pinctrl_dev_config *pincfg;
+#ifdef CONFIG_CLOCK_MANAGEMENT
+	const struct clock_management_data *clock_data;
+	clock_output_t clock_output;
+#else
+	const struct device *clock_dev;
+	clock_control_subsys_t clock_subsys;
+#endif
 #ifdef CONFIG_UART_ASYNC_API
 	struct mcux_flexcomm_uart_dma_config tx_dma;
 	struct mcux_flexcomm_uart_dma_config rx_dma;
@@ -167,10 +173,17 @@ static void mcux_flexcomm_poll_out(const struct device *dev,
 	/* Avoid touching UART registers while the peripheral clock is unavailable.
 	 * Some clock drivers report this as an error, while others return 0 Hz.
 	 */
+#ifdef CONFIG_CLOCK_MANAGEMENT
+	clock_rate = clock_management_get_rate(config->clock_data, config->clock_output);
+	if (clock_rate == 0U) {
+		return;
+	}
+#else
 	if (((clock_control_get_rate(config->clock_dev, config->clock_subsys,
 				     &clock_rate)) != 0) || (clock_rate == 0U)) {
 		return;
 	}
+#endif
 
 	/* Wait until space is available in TX FIFO, as per API description:
 	 * This routine checks if the transmitter is full.
@@ -459,9 +472,13 @@ static int mcux_flexcomm_uart_apply_config(const struct device *dev, const struc
 	}
 
 	/* Get UART clock frequency */
+#ifdef CONFIG_CLOCK_MANAGEMENT
+	clock_freq = clock_management_get_rate(config->clock_data, config->clock_output);
+#else
 	if (clock_control_get_rate(config->clock_dev, config->clock_subsys, &clock_freq) != 0) {
 		return -EINVAL;
 	}
+#endif
 
 	if (reinit) {
 		/* USART_Deinit() disables the FIFO interrupts */
@@ -1191,6 +1208,24 @@ static void mcux_flexcomm_isr(const struct device *dev)
 }
 #endif /* CONFIG_UART_MCUX_FLEXCOMM_ISR_SUPPORT */
 
+#ifdef CONFIG_CLOCK_MANAGEMENT_RUNTIME
+int uart_mcux_flexcomm_clock_cb(const struct clock_management_event *ev, const void *data)
+{
+	const struct device *uart_dev = data;
+	const struct mcux_flexcomm_config *config = uart_dev->config;
+	struct mcux_flexcomm_data *dev_data = uart_dev->data;
+
+	if (ev->type == CLOCK_MANAGEMENT_PRE_RATE_CHANGE) {
+		/* Deinit USART */
+		USART_Deinit(config->base);
+	} else if (ev->type == CLOCK_MANAGEMENT_POST_RATE_CHANGE) {
+		/* Reconfigure USART */
+		mcux_flexcomm_uart_apply_config(uart_dev, &dev_data->uart_config, true);
+	}
+	return 0;
+}
+#endif
+
 static int mcux_flexcomm_init_common(const struct device *dev)
 {
 	const struct mcux_flexcomm_config *config = dev->config;
@@ -1202,9 +1237,17 @@ static int mcux_flexcomm_init_common(const struct device *dev)
 		return err;
 	}
 
+#ifdef CONFIG_CLOCK_MANAGEMENT
+	clock_management_request_state(config->clock_data, CLOCK_MANAGEMENT_STATE_DEFAULT);
+#ifdef CONFIG_CLOCK_MANAGEMENT_RUNTIME
+	clock_management_set_callback(config->clock_data, config->clock_output,
+				uart_mcux_flexcomm_clock_cb, dev);
+#endif
+#else
 	if (!device_is_ready(config->clock_dev)) {
 		return -ENODEV;
 	}
+#endif
 
 	err = mcux_flexcomm_uart_apply_config(dev, &data->uart_config, false);
 	if (err) {
@@ -1512,16 +1555,25 @@ static void serial_mcux_flexcomm_##n##_pm_exit(enum pm_state state, uint8_t subs
 #define UART_MCUX_FLEXCOMM_LP_STATES_BIND(n)
 #define UART_MCUX_FLEXCOMM_LP_CLK_SUBSYS(n)
 #endif /* FC_UART_IS_WAKEUP */
+#ifdef CONFIG_CLOCK_MANAGEMENT
+#define UART_MCUX_FLEXCOMM_CLK_DEFINE(n) \
+	CLOCK_MANAGEMENT_DT_INST_DEFINE(n)
+#define UART_MCUX_FLEXCOMM_CLK_INIT(n)						\
+	.clock_data = CLOCK_MANAGEMENT_DT_INST_GET(n), \
+	.clock_output = CLOCK_MANAGEMENT_DT_INST_GET_OUTPUT(n),
+#else
+#define UART_MCUX_FLEXCOMM_CLK_DEFINE(n)
+#define UART_MCUX_FLEXCOMM_CLK_INIT(n)						\
+	.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),			\
+	.clock_subsys =	(clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, name),
+#endif
 
 #define UART_MCUX_FLEXCOMM_INIT_CFG(n)						\
 static const struct mcux_flexcomm_config mcux_flexcomm_##n##_config = {		\
 	.base = (USART_Type *)DT_INST_REG_ADDR(n),				\
-	.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),			\
-	.clock_subsys = (clock_control_subsys_t)COND_CODE_1(			\
-		DT_PHA_HAS_CELL(DT_DRV_INST(n), clocks, name),			\
-		(DT_INST_CLOCKS_CELL(n, name)), (0U)),				\
 	.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),				\
 	UART_MCUX_FLEXCOMM_LP_STATES_BIND(n)					\
+	UART_MCUX_FLEXCOMM_CLK_INIT(n)						\
 	UART_MCUX_FLEXCOMM_IRQ_CFG_FUNC_INIT(n)					\
 	UART_MCUX_FLEXCOMM_ASYNC_CFG(n)						\
 	UART_MCUX_FLEXCOMM_PM_UNLOCK_FUNC_BIND(n)				\
@@ -1542,6 +1594,7 @@ static struct mcux_flexcomm_data mcux_flexcomm_##n##_data = {			\
 };
 
 #define UART_MCUX_FLEXCOMM_INIT(n)						\
+	UART_MCUX_FLEXCOMM_CLK_DEFINE(n);					\
 										\
 	PINCTRL_DT_INST_DEFINE(n);						\
 										\
