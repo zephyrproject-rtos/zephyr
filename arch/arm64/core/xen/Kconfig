@@ -10,6 +10,7 @@ config XEN
 	depends on DT_HAS_XEN_XEN_ENABLED
 	depends on ZEPHYR_XENLIB_MODULE
 	select GNU_C_EXTENSIONS
+	select HYPERVISOR_SECONDARY_CPU_INIT if XEN_EVENTS && SMP
 	help
 	  Enables support of Xen hypervisor on arm64 platform. Get enabled
 	  when board device tree contains "hypervisor" node with "xen,xen"
