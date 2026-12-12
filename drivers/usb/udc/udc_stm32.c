@@ -1486,6 +1486,17 @@ static int udc_stm32_ep_clear_halt(const struct device *dev,
 
 	LOG_DBG("Clear halt for ep 0x%02x", ep_cfg->addr);
 
+	/*
+	 * A host may send ClearFeature(ENDPOINT_HALT) to an endpoint that is
+	 * not halted, e.g. when it resets a pipe. On the ST USB IP, the HAL
+	 * then sets an IN endpoint to NAK and an OUT endpoint to VALID.
+	 * An IN transfer in progress would never complete and leave the
+	 * endpoint busy forever. Ignore the request in that case.
+	 */
+	if (IS_ENABLED(UDC_STM32_TARGET_IP_ST) && !ep_cfg->stat.halted) {
+		return 0;
+	}
+
 	status = hal_udc_clear_endpoint_stall(&priv->pcd, ep_cfg->addr);
 	if (status != HAL_OK) {
 		LOG_ERR("hal_udc_clear_endpoint_stall failed(0x%02x), %d",
