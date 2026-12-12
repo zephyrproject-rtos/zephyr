@@ -1,0 +1,16 @@
+sample:
+  name: IPC Ethernet host
+tests:
+  sample.drivers.ethernet.eth_ipc.host:
+    platform_allow:
+      - nucleo_h745zi_q/stm32h745xx/m7
+    integration_platforms:
+      - nucleo_h745zi_q/stm32h745xx/m7
+    tags:
+      - net
+      - ethernet
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "host: bridge up: 0"

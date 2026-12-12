@@ -1,0 +1,42 @@
+# Copyright (c) 2026 Mario Paja
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Point-to-point Ethernet link between two cores over the IPC service. Each
+  frame is one message on an endpoint of the parent IPC instance. Any IPC
+  service backend works, for example ICMsg or ICBMsg over shared memory with
+  MBOX channels.
+
+  Both cores have this node as a child of their IPC instance node. The carrier
+  is on while the endpoint is bound. With a backend that reports unbinding
+  (ICMsg with unbound = "enable"), the link survives a restart of either core.
+
+compatible: "zephyr,ipc-ethernet"
+
+include: ethernet-controller.yaml
+
+properties:
+  endpoint-name:
+    type: string
+    default: "eth"
+    description: |
+      IPC service endpoint name. Both cores must use the same name, and each
+      link on the same IPC instance needs its own.
+
+examples:
+  - |
+    # Cortex-M7 of an STM32H745, with ICMsg over SRAM4 and the HSEM mailbox
+    ipc0: ipc0 {
+            compatible = "zephyr,ipc-icmsg";
+            tx-region = <&sram_tx>;
+            rx-region = <&sram_rx>;
+            mboxes = <&mailbox 11>, <&mailbox 10>;
+            mbox-names = "tx", "rx";
+            unbound = "enable";
+            dcache-alignment = <32>;
+
+            ethernet {
+                    compatible = "zephyr,ipc-ethernet";
+                    zephyr,random-mac-address;
+            };
+    };
