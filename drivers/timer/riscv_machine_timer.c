@@ -25,17 +25,21 @@
 const int32_t z_sys_timer_irq_for_test = TIMER_IRQN;
 #endif
 
-static uintptr_t get_hart_mtimecmp(void)
+#if defined(CONFIG_TIMER_SINGLE_OWNER)
+static uint32_t boot_hart_id;
+#endif
+
+static uintptr_t get_hart_mtimecmp(uint32_t hart_id)
 {
-	return MTIMECMP_REG + (arch_proc_id() * 8);
+	return (uintptr_t)MTIMECMP_REG + ((uintptr_t)hart_id * sizeof(uint64_t));
 }
 
-static void set_mtimecmp(uint64_t time)
+static void set_hart_mtimecmp(uint32_t hart_id, uint64_t cycles)
 {
 #if defined(CONFIG_64BIT) && !DT_INST_PROP(0, 32bit_mmio_mtimecmp)
-	*(volatile uint64_t *)get_hart_mtimecmp() = time;
+	*(volatile uint64_t *)get_hart_mtimecmp(hart_id) = cycles;
 #else
-	volatile uint32_t *r = (uint32_t *)get_hart_mtimecmp();
+	volatile uint32_t *r = (uint32_t *)get_hart_mtimecmp(hart_id);
 
 	/* Per spec, the RISC-V MTIME/MTIMECMP registers are 64 bit,
 	 * but are NOT internally latched for multiword transfers.  So
@@ -44,8 +48,25 @@ static void set_mtimecmp(uint64_t time)
 	 * value first.
 	 */
 	r[1] = 0xffffffff;
-	r[0] = (uint32_t)time;
-	r[1] = (uint32_t)(time >> 32);
+	r[0] = (uint32_t)cycles;
+	r[1] = (uint32_t)(cycles >> 32);
+#endif
+}
+
+static void set_mtimecmp(uint64_t cycles)
+{
+#if defined(CONFIG_TIMER_SINGLE_OWNER)
+	/*
+	 * Spinlocks only order main memory (aq/rl and fence rw,rw do not
+	 * constrain the I/O domain). Order lock acquisition before the MMIO
+	 * write(s) and the MMIO write(s) before lock release so cross-hart
+	 * writes to the boot hart's comparator cannot reorder or interleave.
+	 */
+	__asm__ volatile("fence rw, o" ::: "memory");
+	set_hart_mtimecmp(boot_hart_id, cycles);
+	__asm__ volatile("fence o, rw" ::: "memory");
+#else
+	set_hart_mtimecmp(arch_proc_id(), cycles);
 #endif
 }
 
@@ -130,27 +151,35 @@ static void timer_isr(const void *arg)
 	 * mtime is past mtimecmp, and writing mtimecmp is the only way to
 	 * clear it. Push the compare out of reach so this interrupt fires
 	 * once for the deadline it was armed with, whether or not another
-	 * one is programmed afterwards.
+	 * one is programmed afterwards. Disarm under the system clock lock
+	 * so it cannot race with a concurrent set_timeout() (or interleave
+	 * 32-bit multi-word writes on RV32) under CONFIG_TIMER_SINGLE_OWNER.
 	 */
+	k_spinlock_key_t key = sys_clock_lock();
+
 	set_mtimecmp(UINT64_MAX);
 
 #ifdef CONFIG_RISCV_NESTED_INTERRUPTS
+	sys_clock_unlock(key);
 	/*
 	 * Setting mtimecmp to UINT64_MAX above deasserts MTIP, so enable
 	 * interrupts to let the announce below be preempted.
 	 */
 	arch_irq_unlock(RV_STATUS_IE);
-#endif /* CONFIG_RISCV_NESTED_INTERRUPTS */
 
 	timer_core_announce();
 
-#ifdef CONFIG_RISCV_NESTED_INTERRUPTS
 	(void)arch_irq_lock();
+#else
+	timer_core_announce_from(key);
 #endif /* CONFIG_RISCV_NESTED_INTERRUPTS */
 }
 
 static int sys_clock_driver_init(void)
 {
+#if defined(CONFIG_TIMER_SINGLE_OWNER)
+	boot_hart_id = arch_proc_id();
+#endif
 	IRQ_CONNECT(TIMER_IRQN, 0, timer_isr, NULL, 0);
 	timer_core_init();
 	irq_enable(TIMER_IRQN);
@@ -160,8 +189,17 @@ static int sys_clock_driver_init(void)
 #ifdef CONFIG_SMP
 void smp_timer_init(void)
 {
+#if defined(CONFIG_TIMER_SINGLE_OWNER)
+	/* Secondary harts do not participate in system timer handling;
+	 * explicitly disable their timer IRQ before disarming their local
+	 * comparator, and rely on IPIs for scheduling.
+	 */
+	irq_disable(TIMER_IRQN);
+	set_hart_mtimecmp(arch_proc_id(), UINT64_MAX);
+#else
 	timer_core_smp_prime();
 	irq_enable(TIMER_IRQN);
+#endif
 }
 #endif
 
