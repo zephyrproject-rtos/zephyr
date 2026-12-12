@@ -53,6 +53,8 @@ static int mcux_gau_adc_channel_setup(const struct device *dev,
 	uint8_t unit = ADC_ACQ_TIME_UNIT(channel_cfg->acquisition_time);
 	uint16_t warmup_us = ADC_ACQ_TIME_VALUE(channel_cfg->acquisition_time);
 	uint32_t interval;
+	uint32_t gain;
+	uint32_t vref;
 	uint32_t tmp_reg;
 
 	if (channel_cfg->differential) {
@@ -76,6 +78,28 @@ static int mcux_gau_adc_channel_setup(const struct device *dev,
 		return -EINVAL;
 	}
 
+	if (channel_cfg->gain == ADC_GAIN_1) {
+		gain = ADC_ADC_REG_ANA_INBUF_GAIN(kADC_InputGain1);
+	} else if (channel_cfg->gain == ADC_GAIN_1_2) {
+		gain = ADC_ADC_REG_ANA_INBUF_GAIN(kADC_InputGain0P5);
+	} else if (channel_cfg->gain == ADC_GAIN_2) {
+		gain = ADC_ADC_REG_ANA_INBUF_GAIN(kADC_InputGain2);
+	} else {
+		LOG_ERR("Invalid gain");
+		return -EINVAL;
+	}
+
+	if (channel_cfg->reference == ADC_REF_INTERNAL) {
+		vref = ADC_ADC_REG_ANA_VREF_SEL(kADC_Vref1P2V);
+	} else if (channel_cfg->reference == ADC_REF_EXTERNAL0) {
+		vref = ADC_ADC_REG_ANA_VREF_SEL(kADC_VrefExternal);
+	} else if (channel_cfg->reference == ADC_REF_VDD_1) {
+		vref = ADC_ADC_REG_ANA_VREF_SEL(kADC_Vref1P8V);
+	} else {
+		LOG_ERR("Vref not supported");
+		return -ENOTSUP;
+	}
+
 	tmp_reg = base->ADC_REG_INTERVAL;
 	interval = tmp_reg & ~(ADC_ADC_REG_INTERVAL_WARMUP_TIME_MASK |
 			       ADC_ADC_REG_INTERVAL_BYPASS_WARMUP_MASK);
@@ -90,40 +114,14 @@ static int mcux_gau_adc_channel_setup(const struct device *dev,
 		"i.e. channel_setup will override this property for all previous channels.");
 	}
 
-	/* Set Input Gain */
 	tmp_reg = base->ADC_REG_ANA;
-	base->ADC_REG_ANA &= ~ADC_ADC_REG_ANA_INBUF_GAIN_MASK;
-	if (channel_cfg->gain == ADC_GAIN_1) {
-		base->ADC_REG_ANA |= ADC_ADC_REG_ANA_INBUF_GAIN(kADC_InputGain1);
-	} else if (channel_cfg->gain == ADC_GAIN_1_2) {
-		base->ADC_REG_ANA |= ADC_ADC_REG_ANA_INBUF_GAIN(kADC_InputGain0P5);
-	} else if (channel_cfg->gain == ADC_GAIN_2) {
-		base->ADC_REG_ANA |= ADC_ADC_REG_ANA_INBUF_GAIN(kADC_InputGain2);
-	} else {
-		LOG_ERR("Invalid gain");
-		return -EINVAL;
-	}
-	/* If user changed the gain, warn */
-	if (base->ADC_REG_ANA != tmp_reg) {
+	base->ADC_REG_ANA = (tmp_reg & ~(ADC_ADC_REG_ANA_INBUF_GAIN_MASK |
+					 ADC_ADC_REG_ANA_VREF_SEL_MASK)) | gain | vref;
+	if ((tmp_reg & ADC_ADC_REG_ANA_INBUF_GAIN_MASK) != gain) {
 		LOG_WRN("Input gain is global to entire ADC peripheral, "
 		"i.e. channel_setup will override this property for all previous channels.");
 	}
-
-	/* Set Reference voltage of ADC */
-	tmp_reg = base->ADC_REG_ANA;
-	base->ADC_REG_ANA &= ~ADC_ADC_REG_ANA_VREF_SEL_MASK;
-	if (channel_cfg->reference == ADC_REF_INTERNAL) {
-		base->ADC_REG_ANA |= ADC_ADC_REG_ANA_VREF_SEL(kADC_Vref1P2V);
-	} else if (channel_cfg->reference == ADC_REF_EXTERNAL0) {
-		base->ADC_REG_ANA |= ADC_ADC_REG_ANA_VREF_SEL(kADC_VrefExternal);
-	} else if (channel_cfg->reference == ADC_REF_VDD_1) {
-		base->ADC_REG_ANA |= ADC_ADC_REG_ANA_VREF_SEL(kADC_Vref1P8V);
-	} else {
-		LOG_ERR("Vref not supported");
-		return -ENOTSUP;
-	}
-	/* if user changed the reference voltage, warn */
-	if (base->ADC_REG_ANA != tmp_reg) {
+	if ((tmp_reg & ADC_ADC_REG_ANA_VREF_SEL_MASK) != vref) {
 		LOG_WRN("Reference voltage is global to entire ADC peripheral, "
 		"i.e. channel_setup will override this property for all previous channels.");
 	}
