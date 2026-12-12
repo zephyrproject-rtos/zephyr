@@ -6,11 +6,13 @@ common:
 tests:
   sample.drivers.mbox.mbox_data.real_hw:
     filter: dt_compat_enabled("vnd,mbox-consumer")
+    platform_exclude:
+      - esp32p4x_function_ev_board/esp32p4/hpcore
     integration_platforms:
       - mimxrt1160_evk/mimxrt1166/cm7
       - lpcxpresso55s69/lpc55s69/cpu0
     harness: console
-    harness_config:
+    harness_config: &mbox_data_harness
       type: multi_line
       ordered: false
       regex:
@@ -23,3 +25,17 @@ tests:
         - "Client received .+ value: 97"
         - "Client send .+ value: 98"
         - "Client received .+ value: 99"
+
+  # P4 MCUboot exceeds the default boot partition with the usual
+  # logging defaults; trim printk/log so the image fits.
+  sample.drivers.mbox.mbox_data.real_hw.p4:
+    filter: dt_compat_enabled("vnd,mbox-consumer")
+    platform_allow:
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+    integration_platforms:
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+    extra_args:
+      - mcuboot_CONFIG_LOG=n
+      - mcuboot_CONFIG_PRINTK=n
+    harness: console
+    harness_config: *mbox_data_harness
