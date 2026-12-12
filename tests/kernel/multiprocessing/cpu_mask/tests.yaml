@@ -95,3 +95,49 @@ tests:
       - CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU=y
       - CONFIG_IPI_OPTIMIZE=y
       - CONFIG_TRACE_SCHED_IPI=y
+
+  kernel.multiprocessing.cpu_mask.default_custom:
+    tags:
+      - kernel
+      - smp
+    filter: CONFIG_MP_MAX_NUM_CPUS >= 4
+    extra_configs:
+      - CONFIG_SCHED_CPU_MASK=y
+      - CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM=y
+      - CONFIG_SCHED_CPU_MASK_DEFAULT=0x3
+
+  kernel.multiprocessing.cpu_mask.default_custom.scalable:
+    tags:
+      - kernel
+      - smp
+    filter: CONFIG_MP_MAX_NUM_CPUS >= 4
+    extra_configs:
+      - CONFIG_SCHED_CPU_MASK=y
+      - CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM=y
+      - CONFIG_SCHED_CPU_MASK_DEFAULT=0x3
+      - CONFIG_SCHED_SCALABLE=y
+
+  kernel.multiprocessing.cpu_mask.default_custom.multiq:
+    tags:
+      - kernel
+      - smp
+    filter: CONFIG_MP_MAX_NUM_CPUS >= 4
+    extra_configs:
+      - CONFIG_SCHED_CPU_MASK=y
+      - CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM=y
+      - CONFIG_SCHED_CPU_MASK_DEFAULT=0x3
+      - CONFIG_SCHED_MULTIQ=y
+
+  kernel.multiprocessing.cpu_mask.default_custom.ipi_optimize:
+    tags:
+      - kernel
+      - smp
+    filter: >-
+      CONFIG_MP_MAX_NUM_CPUS >= 4 and CONFIG_SCHED_IPI_SUPPORTED and
+      CONFIG_ARCH_HAS_DIRECTED_IPIS
+    extra_configs:
+      - CONFIG_SCHED_CPU_MASK=y
+      - CONFIG_SCHED_CPU_MASK_DEFAULT_CUSTOM=y
+      - CONFIG_SCHED_CPU_MASK_DEFAULT=0x3
+      - CONFIG_IPI_OPTIMIZE=y
+      - CONFIG_TRACE_SCHED_IPI=y
