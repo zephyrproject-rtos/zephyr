@@ -911,6 +911,14 @@ Video
   ``menu``) are now set directly on the :c:struct:`video_ctrl` before registering it, usually at
   compile time in the driver data. (:github:`96393`)
 
+* The video pixel formats have moved to the shared pixel format headers
+  :zephyr_file:`include/zephyr/dt-bindings/media/pixel_formats.h` and
+  :zephyr_file:`include/zephyr/media/pixel_format_helpers.h`, also used by the display API. The
+  ``VIDEO_PIX_FMT_*``, ``VIDEO_FOURCC*()``, ``VIDEO_FOREACH_*()`` and ``VIDEO_FMT_IS_*()`` macros
+  and :c:func:`video_bits_per_pixel` in :zephyr_file:`include/zephyr/video/formats.h` are
+  deprecated and map to their ``PIX_FMT_*``, ``PIX_FMT_FOURCC*()``, ``PIX_FMT_FOREACH_*()``,
+  ``PIX_FMT_IS_*()`` and ``pix_fmt_bpp()`` replacements.
+
 W1
 ==
 
