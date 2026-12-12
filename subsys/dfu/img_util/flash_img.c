@@ -75,9 +75,9 @@ static int scramble_mcuboot_trailer(struct flash_img_context *ctx)
 		size_t size;
 		const struct flash_parameters *fparams =
 			flash_get_parameters(flash_area_get_device(ctx->flash_area));
-#ifdef CONFIG_STREAM_FLASH_ERASE
-		/* for erasable devices prgressive-erase works only along with
-		 * CONFIG_STREAM_FLASH_ERASE option.
+#ifdef CONFIG_FLASH_HAS_EXPLICIT_ERASE
+		/* for erasable devices progressive-erase works only along with
+		 * CONFIG_FLASH_HAS_EXPLICIT_ERASE option.
 		 */
 		if (flash_params_get_erase_cap(fparams) & FLASH_ERASE_C_EXPLICIT) {
 			/* On devices with explicit erase we are aligning to page
@@ -129,8 +129,8 @@ int flash_img_buffered_write(struct flash_img_context *ctx, const uint8_t *data,
 	}
 
 
-	/* if CONFIG_IMG_ERASE_PROGRESSIVELY is enabled the enabled CONFIG_STREAM_FLASH_ERASE
-	 * ensures that stream_flash erases flash progressively.
+	/* if CONFIG_IMG_ERASE_PROGRESSIVELY is enabled and CONFIG_FLASH_HAS_EXPLICIT_ERASE
+	 * is enabled, stream_flash will erase flash progressively.
 	 */
 	rc = stream_flash_buffered_write(&ctx->stream, data, len, flush);
 	if (!flush) {
@@ -254,11 +254,15 @@ int flash_img_init_id(struct flash_img_context *ctx, uint8_t area_id)
 
 	return stream_flash_init(&ctx->stream, flash_dev, ctx->buf, CONFIG_IMG_BLOCK_BUF_SIZE,
 				 (ctx->flash_area->fa_off + sector_data.fs_size),
-				 (ctx->flash_area->fa_size - sector_data.fs_size), NULL);
+				 (ctx->flash_area->fa_size - sector_data.fs_size), 
+				 (IS_ENABLED(CONFIG_IMG_ERASE_PROGRESSIVELY) &&
+				  IS_ENABLED(CONFIG_FLASH_HAS_EXPLICIT_ERASE)), NULL);
 #else
 	return stream_flash_init(&ctx->stream, flash_dev, ctx->buf,
 			CONFIG_IMG_BLOCK_BUF_SIZE, ctx->flash_area->fa_off,
-			ctx->flash_area->fa_size, NULL);
+			ctx->flash_area->fa_size, 
+			(IS_ENABLED(CONFIG_IMG_ERASE_PROGRESSIVELY) &&
+			 IS_ENABLED(CONFIG_FLASH_HAS_EXPLICIT_ERASE)), NULL);
 #endif
 }
 

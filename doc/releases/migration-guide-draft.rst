@@ -1305,6 +1305,28 @@ Modbus
   :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE_STACK_SIZE`, provided by the common dedicated
   workqueue template. Update application configuration files to use the new options.
 
+Storage
+=======
+
+* The :c:func:`stream_flash_init` function now takes an additional
+  ``auto_erase`` parameter before the callback parameter. This parameter
+  controls automatic flash erasure for each stream flash context.
+  Applications must update calls to :c:func:`stream_flash_init` to provide
+  the new parameter. Pass ``true`` to enable automatic erasure or
+  ``false`` to disable it. The :kconfig:option:`CONFIG_FLASH_PAGE_LAYOUT`
+  Kconfig must be enabled in order for ``auto_erase`` to be set to ``true``.
+
+* The :kconfig:option:`CONFIG_STREAM_FLASH_ERASE` Kconfig option is
+  deprecated. Automatic erasure is now configured independently for
+  each stream flash context through the ``auto_erase`` parameter of
+  :c:func:`stream_flash_init`. The Kconfig option no longer controls
+  automatic erasure in the Stream Flash implementation.
+
+* The :kconfig:option:`CONFIG_STREAM_FLASH_ERASE_ONLY_WHEN_SUPPORTED`
+  Kconfig option is deprecated. Stream Flash now automatically checks 
+  whether the flash device supports and requires explicit erase, 
+  based on :kconfig:option:`CONFIG_FLASH_HAS_NO_EXPLICIT_ERASE`.
+
 Shell
 =====
 
