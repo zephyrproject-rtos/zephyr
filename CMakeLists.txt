@@ -272,9 +272,11 @@ Select one of them from the SOC_SERIES_* symbol or, lacking that, from the \
 SOC_* symbol.")
 endif()
 
+# the linker driver selects the C library build by the optimization flag of the link
 if(CONFIG_LIBC_SPEED_OPTIMIZED)
-  # the driver selects the C library build by the optimization flag of the link
   set(LINKER_OPTIMIZATION_FLAG ${LINKER_OPTIMIZE_FOR_SPEED_FLAG})
+elseif(CONFIG_LIBC_SIZE_OPTIMIZED)
+  set(LINKER_OPTIMIZATION_FLAG ${LINKER_OPTIMIZE_FOR_SIZE_FLAG})
 endif()
 
 # Apply the final optimization flag(s)
