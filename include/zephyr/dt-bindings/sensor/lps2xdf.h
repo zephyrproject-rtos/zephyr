@@ -77,6 +77,24 @@
 #define ILPS22QS_DT_FS_MODE_2_4060		1 /**< ILPS22QS mode 2 (4060 hPa) */
 /** @} */
 
+/**
+ * @name Output register addresses
+ *
+ * Output registers shared by LPS22DF, LPS28DFW and ILPS22QS.
+ * @{
+ */
+#define LPS2XDF_PRESS_OUT_XL 0x28U /**< Pressure output, least significant byte */
+#define LPS2XDF_TEMP_OUT_L   0x2BU /**< Temperature output, least significant byte */
+/** @} */
+
+/** Register addresses used for pressure FIFO streaming. */
+#define LPS2XDF_CTRL_REG4               0x13U
+#define LPS2XDF_FIFO_CTRL               0x14U
+#define LPS2XDF_FIFO_WTM                0x15U
+#define LPS2XDF_FIFO_STATUS1            0x25U
+#define LPS2XDF_STATUS                  0x27U
+#define LPS2XDF_FIFO_DATA_OUT_PRESS_XL   0x78U
+
 /** @} */
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_SENSOR_LPS2XDF_H_ */

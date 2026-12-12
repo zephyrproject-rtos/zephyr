@@ -29,6 +29,10 @@
 #include <zephyr/drivers/i3c.h>
 #include <zephyr/drivers/sensor.h>
 
+#ifdef CONFIG_SENSOR_ASYNC_API
+#include "lps2xdf_rtio.h"
+#endif
+
 #define LPS2XDF_SWRESET_WAIT_TIME_US 50
 
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lps22df, i3c) || \
@@ -50,10 +54,25 @@ typedef int (*api_lps2xdf_trigger_set)(const struct device *dev,
 				       sensor_trigger_handler_t handler);
 #endif
 
+#ifdef CONFIG_LPS2XDF_STREAM
+enum lps2xdf_irq_route {
+	LPS2XDF_IRQ_ROUTE_NONE,
+	LPS2XDF_IRQ_ROUTE_FIFO_WATERMARK,
+	LPS2XDF_IRQ_ROUTE_DRDY,
+};
+#endif
+
 struct lps2xdf_chip_api {
 	api_lps2xdf_mode_set_odr_raw mode_set_odr_raw;
 	api_lps2xdf_sample_fetch sample_fetch;
 	api_lps2xdf_power_on power_on;
+#ifdef CONFIG_LPS2XDF_STREAM
+	int (*pin_route_set)(const struct device *dev,
+			     enum lps2xdf_irq_route route);
+	int (*fifo_configure)(const struct device *dev,
+			      uint8_t watermark, bool enable);
+	int (*drdy_latched_set)(const struct device *dev);
+#endif
 #ifdef CONFIG_LPS2XDF_TRIGGER
 	api_lps2xdf_config_interrupt config_interrupt;
 	api_lps2xdf_handle_interrupt handle_interrupt;
@@ -70,6 +89,14 @@ enum sensor_variant {
 
 
 struct lps2xdf_config {
+#ifdef CONFIG_SENSOR_ASYNC_API
+	struct rtio *rtio_ctx;
+	struct rtio_iodev *iodev;
+	rtio_bus_type bus_type;
+#endif
+#ifdef CONFIG_LPS2XDF_STREAM
+	uint8_t fifo_watermark;
+#endif
 	stmdev_ctx_t ctx;
 	union {
 #if (DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lps22df, i2c) || \
@@ -109,6 +136,9 @@ struct lps2xdf_config {
 };
 
 struct lps2xdf_data {
+#ifdef CONFIG_SENSOR_ASYNC_API
+	struct lps2xdf_async async;
+#endif
 	int32_t sample_press;
 	int16_t sample_temp;
 	uint8_t odr;
