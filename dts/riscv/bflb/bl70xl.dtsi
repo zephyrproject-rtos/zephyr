@@ -293,6 +293,32 @@
 			status = "disabled";
 		};
 
+		timer: timer@4000a500 {
+			compatible = "bflb,timer";
+			reg = <0x4000a500 0x100>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			timer0: channel@0 {
+				compatible = "bflb,timer-channel";
+				reg = <0>;
+
+				interrupts = <52 0>;
+				interrupt-parent = <&clic>;
+				status = "disabled";
+			};
+
+			timer1: channel@1 {
+				compatible = "bflb,timer-channel";
+				reg = <1>;
+
+				interrupts = <53 0>;
+				interrupt-parent = <&clic>;
+				status = "disabled";
+			};
+		};
+
 		sf_ctrl: sf@4000b000 {
 			compatible = "bflb,sf-controller";
 			reg = <0x4000b000 0x1000>;
