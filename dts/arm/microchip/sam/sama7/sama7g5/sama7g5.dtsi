@@ -76,6 +76,14 @@
 			status = "disabled";
 		};
 
+		qspi0_mem: qspi0-mem@20000000 {
+			reg = <0x20000000 0x10000000>;
+		};
+
+		qspi1_mem: qspi1-mem@30000000 {
+			reg = <0x30000000 0x10000000>;
+		};
+
 		pinctrl: pinctrl@e0014000 {
 			compatible = "microchip,sama7g5-pinctrl";
 			reg = <0xe0014000 0x800>;
@@ -190,6 +198,32 @@
 				clocks = <&pmc PMC_TYPE_PERIPHERAL 93>, <&pmc PMC_TYPE_GCK 91>;
 				status = "disabled";
 			};
+		};
+
+		qspi0: flash-controller@e080c000 {
+			compatible = "microchip,qspi-g1";
+			reg = <0xe080c000 0x400>;
+			reg-names = "base";
+			mmap-region = <&qspi0_mem>;
+			clocks = <&pmc PMC_TYPE_PERIPHERAL 78>, <&pmc PMC_TYPE_GCK 78>;
+			clock-names = "hclock", "multclk";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x0 0x20000000 0x10000000>;
+			status = "disabled";
+		};
+
+		qspi1: flash-controller@e0810000 {
+			compatible = "microchip,qspi-g1";
+			reg = <0xe0810000 0x400>;
+			reg-names = "base";
+			mmap-region = <&qspi1_mem>;
+			clocks = <&pmc PMC_TYPE_PERIPHERAL 79>, <&pmc PMC_TYPE_GCK 79>;
+			clock-names = "hclock", "multclk";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges = <0x0 0x30000000 0x10000000>;
+			status = "disabled";
 		};
 
 		mcan0: mcan@e0828000 {
