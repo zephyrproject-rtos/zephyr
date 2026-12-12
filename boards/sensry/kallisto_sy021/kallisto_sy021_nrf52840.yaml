@@ -1,0 +1,22 @@
+# Copyright (c) 2026 sensry.io
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: kallisto_sy021/nrf52840
+name: Kallisto SY021
+type: mcu
+arch: arm
+ram: 256
+flash: 1024
+toolchain:
+  - zephyr
+supported:
+  - adc
+  - bluetooth
+  - gpio
+  - i2c
+  - pwm
+  - spi
+  - usb_device
+  - usbd
+  - watchdog
+vendor: sensry
