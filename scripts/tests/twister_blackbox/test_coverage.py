@@ -6,7 +6,7 @@
 
 Covered options:
   --enable-coverage            Enable GCOV-based coverage instrumentation
-  --coverage-tool {lcov,gcovr} Select the coverage report tool
+  --coverage-tool {lcov,gcovr,llvm-cov} Select the coverage report tool
   --coverage-platform P        Only collect coverage from this platform
   --coverage-formats F         Comma-separated list of output formats
   --coverage-per-instance      Generate one coverage report per test instance
