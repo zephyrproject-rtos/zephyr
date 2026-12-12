@@ -43,6 +43,8 @@ static struct k_pipe pipe;
  * - The pipe reports PIPE_FLAG_OPEN.
  *
  * @see k_pipe_init()
+ *
+ * @verifies ZEP-SRS-32-2
  */
 ZTEST(k_pipe_basic, test_pipe_init)
 {
@@ -68,6 +70,9 @@ ZTEST(k_pipe_basic, test_pipe_init)
  *
  * @see k_pipe_write()
  * @see k_pipe_read()
+ *
+ * @verifies ZEP-SRS-32-3
+ * @verifies ZEP-SRS-32-4
  */
 ZTEST(k_pipe_basic, test_pipe_write_read_one)
 {
@@ -99,6 +104,9 @@ ZTEST(k_pipe_basic, test_pipe_write_read_one)
  *
  * @see k_pipe_write()
  * @see k_pipe_read()
+ *
+ * @verifies ZEP-SRS-32-3
+ * @verifies ZEP-SRS-32-4
  */
 ZTEST(k_pipe_basic, test_pipe_write_read_multiple)
 {
@@ -130,6 +138,8 @@ ZTEST(k_pipe_basic, test_pipe_write_read_multiple)
  * - The first write stores all bytes; the second returns -EAGAIN.
  *
  * @see k_pipe_write()
+ *
+ * @verifies ZEP-SRS-32-3
  */
 ZTEST(k_pipe_basic, test_pipe_write_full)
 {
@@ -157,6 +167,8 @@ ZTEST(k_pipe_basic, test_pipe_write_full)
  * - k_pipe_read() returns -EAGAIN.
  *
  * @see k_pipe_read()
+ *
+ * @verifies ZEP-SRS-32-4
  */
 ZTEST(k_pipe_basic, test_pipe_read_empty)
 {
@@ -184,6 +196,10 @@ ZTEST(k_pipe_basic, test_pipe_read_empty)
  *
  * @see k_pipe_write()
  * @see k_pipe_read()
+ *
+ * @verifies ZEP-SRS-32-3
+ * @verifies ZEP-SRS-32-4
+ * @verifies ZEP-SRS-32-17
  */
 ZTEST(k_pipe_basic, test_pipe_read_write_full)
 {
@@ -219,6 +235,10 @@ ZTEST(k_pipe_basic, test_pipe_read_write_full)
  *
  * @see k_pipe_write()
  * @see k_pipe_read()
+ *
+ * @verifies ZEP-SRS-32-3
+ * @verifies ZEP-SRS-32-4
+ * @verifies ZEP-SRS-32-17
  */
 ZTEST(k_pipe_basic, test_pipe_read_write_wrap_around)
 {
@@ -260,6 +280,8 @@ ZTEST(k_pipe_basic, test_pipe_read_write_wrap_around)
  * - The pipe remains functional after the reset.
  *
  * @see k_pipe_reset()
+ *
+ * @verifies ZEP-SRS-32-7
  */
 ZTEST(k_pipe_basic, test_pipe_reset)
 {
@@ -299,6 +321,10 @@ ZTEST(k_pipe_basic, test_pipe_reset)
  * @see k_pipe_close()
  * @see k_pipe_read()
  * @see k_pipe_write()
+ *
+ * @verifies ZEP-SRS-32-8
+ * @verifies ZEP-SRS-32-13
+ * @verifies ZEP-SRS-32-14
  */
 ZTEST(k_pipe_basic, test_pipe_close)
 {
@@ -342,6 +368,7 @@ ZTEST(k_pipe_basic, test_pipe_close)
  *
  * @see k_pipe_read()
  * @see k_pipe_write()
+ * @verifies ZEP-SRS-32-18
  */
 ZTEST(k_pipe_basic, test_pipe_len_above_int_max)
 {
@@ -371,6 +398,9 @@ K_PIPE_DEFINE(timeout_pipe, 16, 4);
  * then write with a finite timeout: the call must block for at least the
  * timeout and return -EAGAIN without storing anything.
  *
+ * The pipe is defined at compile time with K_PIPE_DEFINE() and used without
+ * any runtime initialization, so the statically defined pipe is operational.
+ *
  * Test steps:
  * - Fill the pipe to capacity with a no-wait write.
  * - Write one more byte with a 100 ms timeout, measuring the elapsed time.
@@ -379,6 +409,9 @@ K_PIPE_DEFINE(timeout_pipe, 16, 4);
  * - The timed write returns -EAGAIN after at least 100 ms.
  *
  * @see k_pipe_write()
+ * @see K_PIPE_DEFINE
+ * @verifies ZEP-SRS-32-1
+ * @verifies ZEP-SRS-32-11
  */
 ZTEST(k_pipe_basic, test_pipe_write_timeout)
 {
@@ -417,6 +450,7 @@ ZTEST(k_pipe_basic, test_pipe_write_timeout)
  * - The timed read returns -EAGAIN after at least 100 ms.
  *
  * @see k_pipe_read()
+ * @verifies ZEP-SRS-32-12
  */
 ZTEST(k_pipe_basic, test_pipe_read_timeout)
 {
