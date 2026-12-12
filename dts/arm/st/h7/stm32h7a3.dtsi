@@ -205,6 +205,7 @@
 			dmas = <&dmamux2 0 12 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
 			       <&dmamux2 1 11 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
 			dma-names = "tx", "rx";
+			st,full-duplex;
 			interrupts = <86 0>;
 			status = "disabled";
 		};
