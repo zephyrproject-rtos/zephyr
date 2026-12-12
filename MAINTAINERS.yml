@@ -5867,6 +5867,7 @@ Raspberry Pi Pico Platforms:
     - boards/adafruit/kb2040/
     - boards/adafruit/macropad_rp2040/
     - boards/adafruit/qt_py_rp2040/
+    - boards/pimoroni/pico_lipo2xl_w/
     - boards/pimoroni/pico_plus2/
     - boards/seeed/xiao_rp2040/
     - boards/seeed/xiao_rp2350/
