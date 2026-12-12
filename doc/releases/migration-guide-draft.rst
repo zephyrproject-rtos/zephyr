@@ -1319,6 +1319,14 @@ Task Watchdog
   returns the error without leaving a channel allocated. Applications must check
   the returned errors and avoid requesting pause options their backend does not support.
 
+ZVFS
+====
+
+* ``zvfs_open()`` takes the ``ZVFS_O_*`` flags and file mode of ``open()`` again, as it did
+  before Zephyr 4.4, instead of ``FS_O_*`` flags and a ``struct fd_op_vtable`` pointer. It binds
+  the opened file to the default file operations, which
+  :kconfig:option:`CONFIG_ZVFS_DEFAULT_FILE_VMETHODS` provides along with ``zvfs_open()``.
+
 Tools
 *****
 
