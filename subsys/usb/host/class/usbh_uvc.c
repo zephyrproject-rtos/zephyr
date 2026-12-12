@@ -285,6 +285,13 @@ static int parse_vc_desc(struct uvc_host_data *const host_data,
 			}
 
 			if (sys_le16_to_cpu(it_desc->wTerminalType) == UVC_ITT_CAMERA) {
+				if (desc->bLength <
+				    offsetof(struct uvc_camera_terminal_descriptor, bmControls)) {
+					LOG_ERR("Invalid camera terminal descriptor length: %u",
+						desc->bLength);
+					return -EINVAL;
+				}
+
 				host_data->uvc_descriptors.vc_camera = ct_desc;
 				LOG_DBG("Found Camera Terminal: ID=%u", ct_desc->bTerminalID);
 			} else {
@@ -614,58 +621,71 @@ static int parse_descriptors(struct usbh_class_data *const c_data, uint8_t iface
 	return 0;
 }
 
-/* Parse default frame interval from descriptor */
+/*
+ * Parse the default frame interval of a frame descriptor. Without a default,
+ * use the last listed (discrete) or the maximum (continuous) interval.
+ */
 static uint32_t get_frame_default_interval(const struct uvc_frame_common_descriptor *frame_desc)
 {
-	uint32_t default_interval = 0;
-	uint32_t max_interval = UVC_DEFAULT_FRAME_INTERVAL;
-	uint8_t interval_type = 0;
+	uint32_t default_interval;
+	uint8_t interval_type;
+	const uint8_t *intervals;
 
-	if (frame_desc->bDescriptorSubtype == UVC_VS_FRAME_FRAME_BASED) {
-		const struct uvc_frame_framebased_continuous_descriptor *fb_cont_desc =
-			(const void *)frame_desc;
-
-		default_interval = sys_le32_to_cpu(fb_cont_desc->dwDefaultFrameInterval);
-		interval_type = fb_cont_desc->bFrameIntervalType;
-
-		if (interval_type == 0) {
-			max_interval = sys_le32_to_cpu(fb_cont_desc->dwMaxFrameInterval);
-		} else {
-			const struct uvc_frame_framebased_discrete_descriptor *fb_disc_desc =
-				(const void *)frame_desc;
-			max_interval = sys_le32_to_cpu(
-				fb_disc_desc->dwFrameInterval[interval_type - 1]);
-		}
+	if (frame_desc->bLength < UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL) {
+		LOG_WRN("Frame descriptor %u too short (%u bytes), using the default interval",
+			frame_desc->bFrameIndex, frame_desc->bLength);
+		return UVC_DEFAULT_FRAME_INTERVAL;
 	}
 
-	if (frame_desc->bDescriptorSubtype == UVC_VS_FRAME_UNCOMPRESSED ||
-	    frame_desc->bDescriptorSubtype == UVC_VS_FRAME_MJPEG) {
-		const struct uvc_frame_uncomp_continuous_descriptor *std_cont_desc =
+	if (frame_desc->bDescriptorSubtype == UVC_VS_FRAME_FRAME_BASED) {
+		const struct uvc_frame_framebased_continuous_descriptor *fb_desc =
 			(const void *)frame_desc;
 
-		default_interval = sys_le32_to_cpu(std_cont_desc->dwDefaultFrameInterval);
-		interval_type = std_cont_desc->bFrameIntervalType;
+		default_interval = sys_le32_to_cpu(fb_desc->dwDefaultFrameInterval);
+		interval_type = fb_desc->bFrameIntervalType;
+	} else if (frame_desc->bDescriptorSubtype == UVC_VS_FRAME_UNCOMPRESSED ||
+		   frame_desc->bDescriptorSubtype == UVC_VS_FRAME_MJPEG) {
+		const struct uvc_frame_uncomp_continuous_descriptor *std_desc =
+			(const void *)frame_desc;
 
-		if (interval_type == 0) {
-			max_interval = sys_le32_to_cpu(std_cont_desc->dwMaxFrameInterval);
-		} else {
-			const struct uvc_frame_uncomp_discrete_descriptor *std_disc_desc =
-				(const void *)frame_desc;
-			max_interval = sys_le32_to_cpu(
-				std_disc_desc->dwFrameInterval[interval_type - 1]);
-		}
+		default_interval = sys_le32_to_cpu(std_desc->dwDefaultFrameInterval);
+		interval_type = std_desc->bFrameIntervalType;
+	} else {
+		return UVC_DEFAULT_FRAME_INTERVAL;
 	}
 
 	if (default_interval != 0) {
 		return default_interval;
 	}
 
-	if (interval_type >= CONFIG_USBH_VIDEO_MAX_FRMIVAL) {
-		LOG_WRN("Frame interval type %u exceeds maximum %u, using last valid index",
-			interval_type, CONFIG_USBH_VIDEO_MAX_FRMIVAL);
+	/* Both layouts place the interval fields at the same offset */
+	intervals = (const uint8_t *)frame_desc + UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL;
+
+	if (interval_type == 0) {
+		if (frame_desc->bLength < UVC_FRAME_DESC_MIN_SIZE_STEPWISE) {
+			LOG_WRN("Frame descriptor %u too short for stepwise intervals",
+				frame_desc->bFrameIndex);
+			return UVC_DEFAULT_FRAME_INTERVAL;
+		}
+
+		/* dwMaxFrameInterval follows dwMinFrameInterval */
+		return sys_get_le32(intervals + sizeof(uint32_t));
 	}
 
-	return max_interval;
+	if (interval_type > CONFIG_USBH_VIDEO_MAX_FRMIVAL) {
+		LOG_WRN("Frame interval type %u exceeds maximum %u, using the last supported index",
+			interval_type, CONFIG_USBH_VIDEO_MAX_FRMIVAL);
+		interval_type = CONFIG_USBH_VIDEO_MAX_FRMIVAL;
+	}
+
+	if (frame_desc->bLength <
+	    UVC_FRAME_DESC_MIN_SIZE_WITH_INTERVAL + interval_type * sizeof(uint32_t)) {
+		LOG_WRN("Frame descriptor %u too short for %u intervals", frame_desc->bFrameIndex,
+			interval_type);
+		return UVC_DEFAULT_FRAME_INTERVAL;
+	}
+
+	return sys_get_le32(intervals + (interval_type - 1) * sizeof(uint32_t));
 }
 
 /* Find matching frame in specific format type */
@@ -1955,13 +1975,39 @@ static int vc_set(struct uvc_host_data *const host_data, const uint8_t request,
 	return ret;
 }
 
+/*
+ * Extract the control bitmap from a bmControls array. bControlSize comes from
+ * the device, so read no further than the descriptor and no more than the
+ * bitmap holds.
+ */
+static uint32_t extract_control_bitmap(const void *const desc, const uint8_t *const bmControls,
+				       const uint8_t control_size)
+{
+	const struct usb_desc_header *const hdr = desc;
+	const uint8_t *const desc_end = (const uint8_t *)desc + hdr->bLength;
+	uint32_t controls = 0;
+	size_t size;
+
+	if (bmControls >= desc_end) {
+		return 0;
+	}
+
+	size = MIN(control_size, (size_t)(desc_end - bmControls));
+	size = MIN(size, sizeof(controls));
+
+	for (size_t i = 0; i < size; i++) {
+		controls |= ((uint32_t)bmControls[i]) << (i * 8);
+	}
+
+	return controls;
+}
 /* Check if Processing Unit supports specific control */
 static bool pu_supports_control(struct uvc_host_data *const host_data,
 				uint32_t bmcontrol_bit)
 {
 	const struct uvc_processing_unit_descriptor *pud =
 		host_data->uvc_descriptors.vc_processing;
-	uint32_t controls = 0;
+	uint32_t controls;
 
 	if (pud == NULL) {
 		return false;
@@ -1971,9 +2017,7 @@ static bool pu_supports_control(struct uvc_host_data *const host_data,
 		return false;
 	}
 
-	for (uint8_t i = 0; i < pud->bControlSize && i < 3; i++) {
-		controls |= ((uint32_t)pud->bmControls[i]) << (i * 8);
-	}
+	controls = extract_control_bitmap(pud, pud->bmControls, pud->bControlSize);
 
 	return (controls & bmcontrol_bit) != 0;
 }
@@ -1984,7 +2028,7 @@ static bool ct_supports_control(struct uvc_host_data *const host_data,
 {
 	const struct uvc_camera_terminal_descriptor *vc_camera =
 		host_data->uvc_descriptors.vc_camera;
-	uint32_t controls = 0;
+	uint32_t controls;
 
 	if (vc_camera == NULL) {
 		return false;
@@ -1994,9 +2038,8 @@ static bool ct_supports_control(struct uvc_host_data *const host_data,
 		return false;
 	}
 
-	for (uint8_t i = 0; i < vc_camera->bControlSize && i < 3; i++) {
-		controls |= ((uint32_t)vc_camera->bmControls[i]) << (i * 8);
-	}
+	controls =
+		extract_control_bitmap(vc_camera, vc_camera->bmControls, vc_camera->bControlSize);
 
 	return (controls & bmcontrol_bit) != 0;
 }
@@ -2084,18 +2127,6 @@ static int init_control_by_cid(const struct device *dev, uint32_t cid,
 	}
 
 	return 0;
-}
-
-/* Extract control bitmap from bmControls array */
-static uint32_t extract_control_bitmap(const uint8_t *bmControls, uint8_t control_size)
-{
-	uint32_t controls = 0;
-
-	for (uint8_t i = 0; i < control_size; i++) {
-		controls |= ((uint32_t)bmControls[i]) << (i * 8);
-	}
-
-	return controls;
 }
 
 /* Extract control value from data buffer based on size and type */
@@ -2254,8 +2285,9 @@ static int camera_init_controls(const struct device *dev)
 
 	LOG_DBG("Found Processing Unit (ID: %u)", desc->vc_processing->bUnitID);
 
-	control_bitmap = extract_control_bitmap(desc->vc_processing->bmControls,
-						desc->vc_processing->bControlSize);
+	control_bitmap =
+		extract_control_bitmap(desc->vc_processing, desc->vc_processing->bmControls,
+				       desc->vc_processing->bControlSize);
 
 	ret = init_unit_controls(host_data, dev, UVC_VC_PROCESSING_UNIT,
 				 desc->vc_processing->bUnitID, control_bitmap,
@@ -2268,8 +2300,9 @@ static int camera_init_controls(const struct device *dev)
 	if (desc->vc_camera != NULL) {
 		LOG_DBG("Found Camera Terminal (ID: %u)", desc->vc_camera->bTerminalID);
 
-		control_bitmap = extract_control_bitmap(desc->vc_camera->bmControls,
-							desc->vc_camera->bControlSize);
+		control_bitmap =
+			extract_control_bitmap(desc->vc_camera, desc->vc_camera->bmControls,
+					       desc->vc_camera->bControlSize);
 
 		ret = init_unit_controls(host_data, dev, UVC_VC_INPUT_TERMINAL,
 					 desc->vc_camera->bTerminalID, control_bitmap,
@@ -2299,8 +2332,9 @@ static int camera_init_controls(const struct device *dev)
 	if (desc->vc_extension != NULL) {
 		LOG_DBG("Found Extension Unit (ID: %u)", desc->vc_extension->bUnitID);
 
-		control_bitmap = extract_control_bitmap(
-			desc->vc_extension->bmControls, desc->vc_extension->bControlSize);
+		control_bitmap =
+			extract_control_bitmap(desc->vc_extension, desc->vc_extension->bmControls,
+					       desc->vc_extension->bControlSize);
 
 		ret = init_unit_controls(host_data, dev, UVC_VC_EXTENSION_UNIT,
 					 desc->vc_extension->bUnitID, control_bitmap,
