@@ -98,6 +98,30 @@ The mandatory files are:
    when a build targets the SoC. Also the base line linker script to use must be
    defined.
 
+i.MX boot sections
+==================
+
+When porting an NXP i.MX SoC that places boot metadata in dedicated linker
+sections, mark each boot-section declaration with ``__used``. This applies to
+SoCs such as i.MX RT, RW, and MCXW series, and is required
+when the data is referenced only by a linker-script ``KEEP()`` directive:
+linker retention does not prevent the compiler, including an LTO compiler pass,
+from discarding an otherwise unreferenced symbol before linking.
+
+The common section attributes are defined in
+:file:`include/zephyr/linker/section_tags.h`. Use the existing i.MX macros for
+boot configuration, data, IVT, DCD, and container sections:
+
+.. code-block:: c
+
+   #define __imx_boot_container_section \\
+           Z_GENERIC_SECTION(_IMX_BOOT_CONTAINER_SECTION_NAME) __used
+
+Apply ``__used`` at the section attribute rather than adding a
+platform-specific linker option such as ``--undefined``. This keeps the fix at
+the compiler level and applies consistently across i.MX SoCs and boot-section
+types.
+
 The optional files are:
 
 - :file:`Kconfig`, :file:`Kconfig.defconfig` software configuration in
