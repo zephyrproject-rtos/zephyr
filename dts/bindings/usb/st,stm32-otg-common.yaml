@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: Copyright (c) 2017, I-SENSE group of ICCS
+# SPDX-FileCopyrightText: Copyright (c) 2026 STMicroelectronics
+# SPDX-License-Identifier: Apache-2.0
+
+# Common properties for the STM32 OTGFS/OTGHS controllers
+
+include: [usb-ep.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  interrupts:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  phys:
+    type: phandle
+    dependency-mode: child-ignore
+    description: PHY provider specifier
+
+  ram-size:
+    type: int
+    required: true
+    description: |
+      Size of USB dedicated RAM. STM32 SOC's reference
+      manual defines a shared FIFO size.
+
+  g-np-tx-fifo-size:
+    type: int
+    min: 16
+    max: 32768
+    description: |
+      TxFIFO depth of IN endpoint 0, in 32-bit words. Must be set together
+      with g-tx-fifo-size.
+
+  g-tx-fifo-size:
+    type: array
+    min: 16
+    max: 32768
+    description: |
+      TxFIFO depths of IN endpoints 1 to num-bidir-endpoints - 1, in 32-bit
+      words, one entry per endpoint. Must be set together with
+      g-np-tx-fifo-size. With them, the TxFIFOs are laid out once at
+      initialization, and an IN endpoint is only used for packets that fit
+      into its TxFIFO, for bulk only if a max-size bulk packet fits (512
+      bytes at high speed, 64 at full speed). Without them, the TxFIFO of an
+      IN endpoint is allocated when the endpoint is enabled, with room for
+      one max-size packet, or two if the packet is 256 bytes or less.
+
+      A high-speed bulk IN endpoint needs room for two packets (256 words)
+      for full throughput: the next packet can then be written while the
+      current one is sent.
+
+      The RxFIFO (CONFIG_UDC_STM32_OTG_RXFIFO_BASELINE_SIZE plus 2 + 2 x
+      num-bidir-endpoints words), the TxFIFO of endpoint 0 and these TxFIFOs
+      must fit into ram-size. Sizes set by a board assume the default RxFIFO
+      baseline: applications that raise it must set their own sizes.

@@ -462,6 +462,14 @@ sdhc: &sdmmc2 {
 };
 
 zephyr_udc0: &usbotg_hs1 {
+	/*
+	 * Two IN endpoints with room for two high-speed bulk packets each, so
+	 * bulk IN runs at full throughput also when a class takes endpoint 1
+	 * for an interrupt endpoint, and two with room for one bulk packet.
+	 * 1018 of 1024 words with the default RxFIFO.
+	 */
+	g-np-tx-fifo-size = <16>;
+	g-tx-fifo-size = <256 256 128 128 16 16 16 16>;
 	status = "okay";
 };
 
