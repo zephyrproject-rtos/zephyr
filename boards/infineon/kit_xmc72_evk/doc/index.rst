@@ -120,10 +120,9 @@ System Clock
 The XMC 7200 uses an External Crystal Oscillator (ECO) as the clock source.
 The clock path is:
 
-- **FLL**: ECO → 100 MHz
-- **PLL**: ECO → 100 MHz
-- **CLK_HF0**: 200 MHz (system clock)
-- **CLK_HF1**: 350 MHz (high-performance peripherals)
+- **CLK_HF0**: PLL → 200 MHz (Cortex®-M0+ and peripheral group 0)
+- **CLK_HF1**: PLL → 350 MHz (Cortex®-M7 cores)
+- **CLK_HF2**: PLL → 100 MHz (peripheral group 1, including the SCBs)
 
 Serial Port
 ============
@@ -158,13 +157,17 @@ And the second Cortex®-M7 core:
    :board: kit_xmc72_evk/xmc7200d_e272k8384/m7_1
    :goals: build
 
-.. note::
+Only the Cortex®-M0+ core runs after reset. It sets up the clocks and can then
+release the Cortex®-M7 cores. Enable this in the Cortex®-M0+ application with
+:kconfig:option:`CONFIG_SOC_SERIES_XMC7200_START_M7_0` and
+:kconfig:option:`CONFIG_SOC_SERIES_XMC7200_START_M7_1`. Only start a core that has valid
+firmware in its flash partition.
 
-   Only the Cortex®-M0+ core is enabled at startup. To enable the first
-   Cortex®-M7 core, add the following to the Cortex®-M0+ application:
-   ``Cy_SysEnableCM7(CORE_CM7_0, CY_CORTEX_M7_0_APPL_ADDR);``. To enable
-   the second Cortex®-M7 core:
-   ``Cy_SysEnableCM7(CORE_CM7_1, CY_CORTEX_M7_1_APPL_ADDR);``.
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: kit_xmc72_evk/xmc7200d_e272k8384/m0p
+   :gen-args: -DCONFIG_SOC_SERIES_XMC7200_START_M7_0=y -DCONFIG_SOC_SERIES_XMC7200_START_M7_1=y
+   :goals: build
 
 Programming and Debugging
 *************************
