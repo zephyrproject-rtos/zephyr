@@ -8,13 +8,14 @@
  *
  */
 #include <xenlib_osal_platform.h>
+#include <zephyr/sys/barrier.h>
 
 void xenlib_osal_dmem_fence_full(void)
 {
-	z_barrier_dmem_fence_full();
+	barrier_dmem_fence_full();
 }
 
 void xenlib_osal_dsync_fence_full(void)
 {
-	z_barrier_dsync_fence_full();
+	barrier_dsync_fence_full();
 }
