@@ -181,11 +181,15 @@ int bt_le_scan_set_enable(uint8_t enable)
 	return 0;
 }
 
-void bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
-				 const struct bt_le_ext_adv *ext_adv)
+struct bt_conn *bt_hci_le_enh_conn_complete(struct bt_hci_evt_le_enh_conn_complete *evt,
+					    const struct bt_le_ext_adv *ext_adv,
+					    uint8_t cached_disconnect_reason)
 {
 	ARG_UNUSED(evt);
 	ARG_UNUSED(ext_adv);
+	ARG_UNUSED(cached_disconnect_reason);
+
+	return NULL;
 }
 
 struct bt_conn *bt_conn_add_le(uint8_t id, const bt_addr_le_t *peer)
