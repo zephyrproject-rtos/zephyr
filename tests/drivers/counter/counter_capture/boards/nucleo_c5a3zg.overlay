@@ -1,0 +1,41 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/* Connect PB10 (D6) to PB4 (D5). */
+/ {
+	zephyr,user {
+		capture-tester-gpios = <&gpiob 10 GPIO_ACTIVE_HIGH>;
+	};
+
+	counter_loopback_0: counter_loopback {
+		compatible = "test-counter-capture";
+		test-counter-captures = <&capture_counter 0 0>;
+	};
+};
+
+/* PB10 is normally used for I2C2 SCL. */
+&i2c2 {
+	status = "disabled";
+};
+
+&lpdma1 {
+	status = "okay";
+};
+
+&timers3 {
+	st,prescaler = <143>;
+	status = "okay";
+
+	capture_counter: counter {
+		#counter-capture-cells = <2>;
+		pinctrl-0 = <&tim3_ch1_pb4>;
+		pinctrl-names = "default";
+		dmas = <&lpdma1 0 80 0>;
+		dma-names = "cc1";
+		status = "okay";
+	};
+};

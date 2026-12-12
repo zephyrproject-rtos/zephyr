@@ -1,0 +1,26 @@
+sample:
+  name: Capture multiple counter timestamps
+  description: Measure periods of two signals using capture channels on one counter
+common:
+  tags:
+    - drivers
+    - counter
+    - pwm
+  depends_on:
+    - counter
+    - dma
+    - pwm
+  harness: console
+  harness_config:
+    fixture: counter_capture_loopback
+    type: multi_line
+    ordered: false
+    regex:
+      - "channel 1: average period"
+      - "channel 2: average period"
+tests:
+  sample.drivers.counter.capture_multiple:
+    platform_allow:
+      - nucleo_c5a3zg
+    integration_platforms:
+      - nucleo_c5a3zg
