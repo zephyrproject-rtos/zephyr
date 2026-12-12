@@ -512,11 +512,23 @@ void arm_gic_secondary_init(void);
  * @brief raise SGI to target cores
  *
  * @param sgi_id      SGI ID 0 to 15
- * @param target_aff  target affinity in mpidr form.
- *                    Aff level 1 2 3 will be extracted by api.
- * @param target_list bitmask of target cores
+ * @param target_aff Target MPIDR. GICv3 uses Aff1 through Aff3.
+ * @param target_list Hardware CPU interface bitmap on GICv1/v2, or Aff0 bitmap on GICv3.
  */
 void gic_raise_sgi(unsigned int sgi_id, uint64_t target_aff, uint16_t target_list);
+
+/**
+ * @brief Raise an SGI to one CPU selected by its MPIDR affinity.
+ *
+ * @param sgi_id SGI ID, from 0 to 15.
+ * @param target_aff Target MPIDR, with or without non-affinity bits.
+ *
+ * @retval 0 SGI request issued.
+ * @retval -EINVAL Invalid SGI ID.
+ * @retval -EINVAL GICv3 Aff0 outside the supported range.
+ * @retval -ENOENT No GICv1/v2 target mapping for the requested remote affinity.
+ */
+int gic_raise_sgi_by_affinity(unsigned int sgi_id, uint64_t target_aff);
 
 #endif /* !_ASMLANGUAGE */
 
