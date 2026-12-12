@@ -1,0 +1,40 @@
+# Copyright (c) 2026 Mario Paja
+# Copyright (c) 2026 STMicroelectronics
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  STM32 IPCC MBOX, signalling only.
+
+  Each channel works in both directions: a processor sends on channel N and
+  the other processor receives on its channel N.
+
+compatible: "st,mbox-stm32-ipcc"
+
+include: [base.yaml, mailbox-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  interrupt-names:
+    required: true
+    description: Only "rxo" (receive channel occupied) is used.
+
+  st,proc-id:
+    type: int
+    required: true
+    enum: [1, 2]
+    description: IPCC processor side (1 or 2) of the core using this instance.
+
+  st,channels-count:
+    type: int
+    required: true
+    description: |
+      Number of channels used, starting from channel 0. Must not exceed the
+      number of channels of the instance (IPCC_HWCFGR), checked at init.
+
+mbox-cells:
+  - channel
