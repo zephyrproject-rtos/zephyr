@@ -16,7 +16,7 @@ def diagnose(edt):
 def test_headline_reports_file_and_line(make_edt):
     edt, dts_path = make_edt(DTS_DISABLED_FULL)
     lineno = dts_line_of(dts_path, 'status = "disabled"')
-    assert diagnose(edt)[0] == f"'foo_dev: /foo-device' is disabled in {dts_path}:{lineno}"
+    assert diagnose(edt)[0] == f"'foo_dev: /foo-device' is not enabled in {dts_path}:{lineno}"
 
 
 def test_lists_dependent_nodes(make_edt):
@@ -51,5 +51,5 @@ def test_main_end_to_end_disabled(make_edt, make_pickle, run_analyzer):
     rc, out, _ = run_analyzer(make_pickle(edt), ord_symbol(edt, "foo_dev"))
     assert rc == 0
     assert "DT Doctor" in out
-    assert "is disabled in" in out
+    assert "is not enabled in" in out
     assert str(dts_path) in out

@@ -189,7 +189,6 @@
 			       0x40043000 0x1000
 			       0x40044000 0x1000>;
 			reg-names = "RFC_PWR", "RFC_DBELL", "RFC_RAT", "RFC_FSCA";
-			status = "disabled";
 
 			ieee802154: ieee802154 {
 				compatible = "ti,cc13xx-cc26xx-ieee802154";
