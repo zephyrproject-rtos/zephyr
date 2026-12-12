@@ -524,6 +524,52 @@ ZTEST(mem_protect_domain, test_mem_part_overlap)
 }
 
 /**
+ * @brief Test rejection of a writable and executable partition
+ *
+ * @details
+ * With write-XOR-execute enforcement enabled, a memory partition that is
+ * both writable and executable must not make it into a memory domain,
+ * whether it is added to an existing domain or included at
+ * initialization.
+ *
+ * Test steps:
+ * - Build a partition whose attribute allows both write and execute.
+ * - Try to add it to an initialized domain.
+ * - Try to initialize a new domain containing it.
+ *
+ * Expected result:
+ * - Both calls reject the partition with a non-zero return.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @see k_mem_domain_add_partition()
+ * @see k_mem_domain_init()
+ */
+ZTEST(mem_protect_domain, test_mem_part_wx_rejected)
+{
+#if defined(CONFIG_EXECUTE_XOR_WRITE) && defined(K_MEM_PARTITION_P_RWX_U_RWX)
+	static volatile uint8_t __aligned(MEM_REGION_ALLOC) wx_buf[MEM_REGION_ALLOC];
+	static struct k_mem_domain wx_domain;
+	struct k_mem_partition wx_part = {
+		.start = (uintptr_t)wx_buf,
+		.size = sizeof(wx_buf),
+		.attr = K_MEM_PARTITION_P_RWX_U_RWX,
+	};
+	struct k_mem_partition *wx_parts[] = {&wx_part};
+
+	set_fault_valid(false);
+
+	zassert_not_equal(k_mem_domain_add_partition(&test_domain, &wx_part), 0,
+			  "writable and executable partition was accepted");
+
+	zassert_not_equal(k_mem_domain_init(&wx_domain, ARRAY_SIZE(wx_parts), wx_parts), 0,
+			  "domain init accepted a writable and executable partition");
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
  * @brief Test overlap detection after a partition has been removed
  *
  * @details
