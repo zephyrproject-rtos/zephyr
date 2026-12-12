@@ -318,6 +318,11 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
 /*
  * Thread user options. May be needed by assembly code. Common part uses low
  * bits, arch-specific use high bits.
+ *
+ *   bits  0-5   common options (K_ESSENTIAL ... K_IDLE_THREAD)
+ *   bits  6-12  unassigned, available for new options
+ *   bits 13-15  architecture-specific options (K_DSP_REGS, K_AGU_REGS,
+ *               K_SSE_REGS)
  */
 
 /**
@@ -371,6 +376,16 @@ void k_thread_foreach_unlocked_filter_by_cpu(unsigned int cpu,
  * Effectively it serves as a tiny bit of zero-overhead TLS data.
  */
 #define K_CALLBACK_STATE (BIT(4))
+
+/**
+ * @brief Idle thread
+ *
+ * @details
+ * Marks a thread as a per-CPU idle thread. Set by the kernel when it creates
+ * the idle threads. It is masked out by k_thread_create() and the static
+ * thread definition macros, and rejected for user-mode threads.
+ */
+#define K_IDLE_THREAD (BIT(5))
 
 /**
  * @cond INTERNAL_HIDDEN
@@ -986,7 +1001,7 @@ struct _static_thread_data {
 	.init_p2 = (void *)p2,                                   \
 	.init_p3 = (void *)p3,                                   \
 	.init_prio = (prio),                                     \
-	.init_options = (options),                               \
+	.init_options = ((options) & ~(uint32_t)K_IDLE_THREAD),  \
 	.init_name = STRINGIFY(tname),                           \
 	Z_THREAD_INIT_DELAY_INITIALIZER(delay)			 \
 	}

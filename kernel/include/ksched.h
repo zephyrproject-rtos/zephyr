@@ -20,23 +20,23 @@ BUILD_ASSERT(K_LOWEST_APPLICATION_THREAD_PRIO
 	     >= K_HIGHEST_APPLICATION_THREAD_PRIO);
 
 #ifdef CONFIG_MULTITHREADING
-#define Z_VALID_PRIO(prio, entry_point)				     \
-	(((prio) == K_IDLE_PRIO && z_is_idle_thread_entry(entry_point)) || \
+#define Z_VALID_PRIO(prio, options)				     \
+	(((prio) == K_IDLE_PRIO && ((options) & K_IDLE_THREAD) != 0U) || \
 	 ((K_LOWEST_APPLICATION_THREAD_PRIO			     \
 	   >= K_HIGHEST_APPLICATION_THREAD_PRIO)		     \
 	  && (prio) >= K_HIGHEST_APPLICATION_THREAD_PRIO	     \
 	  && (prio) <= K_LOWEST_APPLICATION_THREAD_PRIO))
 
-#define Z_ASSERT_VALID_PRIO(prio, entry_point) do { \
-	__ASSERT(Z_VALID_PRIO((prio), (entry_point)), \
+#define Z_ASSERT_VALID_PRIO(prio, options) do { \
+	__ASSERT(Z_VALID_PRIO((prio), (options)), \
 		 "invalid priority (%d); allowed range: %d to %d", \
 		 (prio), \
 		 K_LOWEST_APPLICATION_THREAD_PRIO, \
 		 K_HIGHEST_APPLICATION_THREAD_PRIO); \
 	} while (false)
 #else
-#define Z_VALID_PRIO(prio, entry_point) ((prio) == -1)
-#define Z_ASSERT_VALID_PRIO(prio, entry_point) __ASSERT((prio) == -1, "")
+#define Z_VALID_PRIO(prio, options) ((prio) == -1)
+#define Z_ASSERT_VALID_PRIO(prio, options) __ASSERT((prio) == -1, "")
 #endif /* CONFIG_MULTITHREADING */
 
 #ifdef __cplusplus
@@ -272,9 +272,9 @@ static inline bool z_is_prio_lower_or_equal(int prio1, int prio2)
 	return z_is_prio1_lower_than_or_equal_to_prio2(prio1, prio2);
 }
 
-static inline bool _is_valid_prio(int prio, k_thread_entry_t entry_point)
+static inline bool _is_valid_prio(int prio, uint32_t options)
 {
-	if ((prio == K_IDLE_PRIO) && z_is_idle_thread_entry(entry_point)) {
+	if ((prio == K_IDLE_PRIO) && ((options & K_IDLE_THREAD) != 0U)) {
 		return true;
 	}
 
