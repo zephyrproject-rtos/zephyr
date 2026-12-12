@@ -45,9 +45,12 @@
 
 #define DATA       "data"
 #define SDP_PSM    0x0001U
+#define SERVER_PSM 0x1001U
 #define PEER_CID   0x0040U
 #define PEER_IDENT 0x80U
 #define MIN_MTU    48U
+
+#define ENC_KEY_SIZE 16U
 
 #define TX_TIMEOUT K_MSEC(100)
 
@@ -166,6 +169,16 @@ static void le_read_supp_states(struct net_buf **evt, uint16_t opcode)
 	(void)memset(rp->le_states, 0xffU, sizeof(rp->le_states));
 }
 
+static void read_encryption_key_size(struct net_buf **evt, uint16_t opcode)
+{
+	struct bt_hci_rp_read_encryption_key_size *rp;
+
+	rp = cmd_complete(evt, sizeof(*rp), opcode);
+	rp->status = BT_HCI_ERR_SUCCESS;
+	rp->handle = sys_cpu_to_le16(HANDLE);
+	rp->key_size = ENC_KEY_SIZE;
+}
+
 static void cmd_handle(const struct device *dev, struct net_buf *cmd)
 {
 	struct net_buf *evt = NULL;
@@ -196,6 +209,9 @@ static void cmd_handle(const struct device *dev, struct net_buf *cmd)
 		break;
 	case BT_HCI_OP_LE_READ_SUPP_STATES:
 		le_read_supp_states(&evt, opcode);
+		break;
+	case BT_HCI_OP_READ_ENCRYPTION_KEY_SIZE:
+		read_encryption_key_size(&evt, opcode);
 		break;
 	default:
 		generic_success(&evt, opcode);
@@ -322,6 +338,16 @@ static uint8_t tx_sig(uint8_t code)
 	return ident;
 }
 
+/* The Host is not to send anything */
+static void tx_none(void)
+{
+	struct net_buf *buf;
+
+	/* Nothing is to happen, so wait as long as the Host takes to send */
+	buf = k_fifo_get(&sent, K_MSEC(20));
+	zassert_is_null(buf, "Sent a PDU");
+}
+
 /* An ACL packet from the controller, up to its L2CAP header */
 static struct net_buf *rx_frame(void)
 {
@@ -333,8 +359,8 @@ static struct net_buf *rx_frame(void)
 	return buf;
 }
 
-/* Deliver the packet and let the Host handle it, which takes no simulated time */
-static void recv_frame(struct net_buf *buf)
+/* Deliver the packet, which the Host handles once the test lets it run */
+static void deliver_frame(struct net_buf *buf)
 {
 	struct bt_hci_acl_hdr *acl = (void *)&buf->data[ACL_HDR_OFFSET];
 
@@ -342,6 +368,12 @@ static void recv_frame(struct net_buf *buf)
 	acl->len = sys_cpu_to_le16(buf->len - L2CAP_HDR_OFFSET);
 
 	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
+}
+
+/* Deliver the packet and let the Host handle it, which takes no simulated time */
+static void recv_frame(struct net_buf *buf)
+{
+	deliver_frame(buf);
 	(void)k_sleep(K_MSEC(1));
 }
 
@@ -360,7 +392,7 @@ static struct net_buf *sig_cmd(uint8_t code, uint8_t ident)
 	return buf;
 }
 
-static void recv_sig(struct net_buf *buf)
+static void sig_finish(struct net_buf *buf)
 {
 	struct bt_l2cap_sig_hdr *sig = (void *)&buf->data[SIG_HDR_OFFSET];
 	struct bt_l2cap_hdr *hdr = (void *)&buf->data[L2CAP_HDR_OFFSET];
@@ -368,8 +400,26 @@ static void recv_sig(struct net_buf *buf)
 	sig->len = sys_cpu_to_le16(buf->len - SIG_HDR_OFFSET - sizeof(*sig));
 	hdr->len = sys_cpu_to_le16(buf->len - SIG_HDR_OFFSET);
 	hdr->cid = sys_cpu_to_le16(BT_L2CAP_CID_BR_SIG);
+}
 
+static void recv_sig(struct net_buf *buf)
+{
+	sig_finish(buf);
 	recv_frame(buf);
+}
+
+/* A Connection Response of the peer for the channel */
+static struct net_buf *conn_rsp(uint8_t ident, const struct bt_l2cap_br_chan *chan, uint16_t dcid)
+{
+	struct net_buf *buf;
+
+	buf = sig_cmd(BT_L2CAP_CONN_RSP, ident);
+	net_buf_add_le16(buf, dcid);
+	net_buf_add_le16(buf, chan->rx.cid);
+	net_buf_add_le16(buf, BT_L2CAP_BR_SUCCESS);
+	net_buf_add_le16(buf, 0U);
+
+	return buf;
 }
 
 /* A Basic mode PDU from the peer on the channel */
@@ -467,6 +517,32 @@ static void recv_disconn_complete(void)
 	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
 }
 
+/* An Encryption Change event that turns encryption on, which the Host handles once the test
+ * lets it run
+ */
+static void deliver_encrypt_change(void)
+{
+	struct bt_hci_evt_encrypt_change *evt;
+	struct net_buf *buf;
+
+	buf = bt_buf_get_evt(BT_HCI_EVT_ENCRYPT_CHANGE, false, K_FOREVER);
+	evt_create(buf, BT_HCI_EVT_ENCRYPT_CHANGE, sizeof(*evt));
+	evt = net_buf_add(buf, sizeof(*evt));
+	evt->status = BT_HCI_ERR_SUCCESS;
+	evt->handle = sys_cpu_to_le16(HANDLE);
+	evt->encrypt = 0x01U;
+
+	bt_hci_recv(DEVICE_DT_GET(DT_DRV_INST(0)), buf);
+}
+
+/* The ACL goes down, so that the next case connects a new one */
+static void acl_disconnect(void)
+{
+	recv_disconn_complete();
+	bt_conn_drop(&conn);
+	zassert_ok(k_sem_take(&recycled_sem, K_SECONDS(1)), "Connection not recycled");
+}
+
 /* Configure a channel in Basic mode up to the point where only the Number Of
  * Completed Packets event for the Configuration Response of the Host is
  * missing: the peer has accepted the configuration of the Host.
@@ -481,12 +557,7 @@ static void chan_config_held(struct bt_l2cap_br_chan *chan, uint16_t peer_cid)
 	zassert_ok(bt_l2cap_chan_connect(conn, &chan->chan, SDP_PSM));
 
 	ident = tx_sig(BT_L2CAP_CONN_REQ);
-	buf = sig_cmd(BT_L2CAP_CONN_RSP, ident);
-	net_buf_add_le16(buf, peer_cid);
-	net_buf_add_le16(buf, chan->rx.cid);
-	net_buf_add_le16(buf, BT_L2CAP_BR_SUCCESS);
-	net_buf_add_le16(buf, 0U);
-	recv_sig(buf);
+	recv_sig(conn_rsp(ident, chan, peer_cid));
 
 	ident = tx_sig(BT_L2CAP_CONF_REQ);
 
@@ -667,4 +738,225 @@ static ZTEST(l2cap_br_conf, test_acl_lost_while_disconnecting)
 	zassert_equal(chan.state, BT_L2CAP_DISCONNECTING);
 
 	acl_lost_expect_released();
+}
+
+/* Connect a channel up to the Connection Request of the Host. Returns its identifier. */
+static uint8_t chan_connecting(struct bt_l2cap_br_chan *chan)
+{
+	chan->chan.ops = &chan_ops;
+	chan->rx.mtu = MIN_MTU;
+	zassert_ok(bt_l2cap_chan_connect(conn, &chan->chan, SDP_PSM));
+
+	return tx_sig(BT_L2CAP_CONN_REQ);
+}
+
+/* The channel is released without connected() or any PDU to the peer, and the Bluetooth
+ * workqueue keeps running
+ */
+static void released_expect(void)
+{
+	zassert_ok(k_sem_take(&released_sem, TX_TIMEOUT), "Channel not released");
+	zassert_equal(atomic_get(&released_count), 1);
+	zassert_equal(atomic_get(&connected_count), 0);
+	tx_none();
+	zassert_true(workq_runs(), "Bluetooth workqueue stalled");
+}
+
+/* A successful Connection Response with a Destination CID of 0 does not establish a channel
+ * (Core v6.3 Vol 3 Part A 4.3), so the channel is released instead of configured
+ */
+static ZTEST(l2cap_br_conf, test_conn_rsp_zero_dcid)
+{
+	static struct bt_l2cap_br_chan chan;
+	uint8_t ident;
+
+	ident = chan_connecting(&chan);
+	recv_sig(conn_rsp(ident, &chan, 0U));
+
+	released_expect();
+}
+
+/* Nor does one with a Destination CID that the peer already gave another channel */
+static ZTEST(l2cap_br_conf, test_conn_rsp_dcid_allocated)
+{
+	static struct bt_l2cap_br_chan first;
+	static struct bt_l2cap_br_chan chan;
+	uint8_t ident;
+
+	chan_config_held(&first, PEER_CID + 4U);
+	release();
+	zassert_ok(k_sem_take(&connected_sem, TX_TIMEOUT));
+	(void)atomic_clear(&connected_count);
+
+	ident = chan_connecting(&chan);
+	recv_sig(conn_rsp(ident, &chan, PEER_CID + 4U));
+
+	released_expect();
+	zassert_equal(first.state, BT_L2CAP_CONNECTED);
+
+	acl_disconnect();
+}
+
+/* A channel whose Connection Request is not answered yet has no peer channel to disconnect,
+ * so it is closed locally. A Connection Response that still arrives is dropped.
+ */
+static ZTEST(l2cap_br_conf, test_disconnect_unanswered)
+{
+	static struct bt_l2cap_br_chan chan;
+	struct net_buf *buf;
+	uint8_t ident;
+
+	ident = chan_connecting(&chan);
+	/* Built now, as the channel loses its Source CID when it is released */
+	buf = conn_rsp(ident, &chan, PEER_CID + 5U);
+
+	zassert_ok(bt_l2cap_chan_disconnect(&chan.chan));
+	released_expect();
+
+	recv_sig(buf);
+	tx_none();
+	zassert_equal(chan.state, BT_L2CAP_DISCONNECTED);
+	zassert_equal(atomic_get(&connected_count), 0);
+}
+
+/* The Connection Response is already queued when the channel is closed locally, ahead of the
+ * RTX work that releases the channel. It must not stop the release and configure the channel.
+ */
+static ZTEST(l2cap_br_conf, test_disconnect_rsp_queued)
+{
+	static struct bt_l2cap_br_chan chan;
+	struct net_buf *buf;
+	uint8_t ident;
+
+	ident = chan_connecting(&chan);
+	buf = conn_rsp(ident, &chan, PEER_CID + 6U);
+	sig_finish(buf);
+
+	/* Neither the RX work nor the RTX work runs until both are queued */
+	k_sched_lock();
+	deliver_frame(buf);
+	zassert_ok(bt_l2cap_chan_disconnect(&chan.chan));
+	k_sched_unlock();
+
+	released_expect();
+}
+
+/* The channel waits for security before sending the Connection Request, and the Encryption
+ * Change is already queued when the channel is closed locally. The end of the security
+ * procedure must not send the Connection Request.
+ */
+static ZTEST(l2cap_br_conf, test_disconnect_security_pending)
+{
+	static struct bt_l2cap_br_chan chan;
+
+	chan.chan.ops = &chan_ops;
+	chan.rx.mtu = MIN_MTU;
+	chan.required_sec_level = BT_SECURITY_L2;
+	zassert_ok(bt_l2cap_chan_connect(conn, &chan.chan, SDP_PSM));
+	zassert_equal(chan.state, BT_L2CAP_CONNECTING);
+	tx_none();
+
+	/* Neither the RX work nor the RTX work runs until both are queued */
+	k_sched_lock();
+	deliver_encrypt_change();
+	zassert_ok(bt_l2cap_chan_disconnect(&chan.chan));
+	k_sched_unlock();
+
+	released_expect();
+
+	/* The encrypted link is not for the other cases */
+	acl_disconnect();
+}
+
+/* The peer answers the L2CAP_DISCONNECTION_REQ of the Host for the channel */
+static void disconnect_expect_released(struct bt_l2cap_br_chan *chan)
+{
+	struct net_buf *buf;
+	uint8_t ident;
+
+	ident = tx_sig(BT_L2CAP_DISCONN_REQ);
+	zassert_equal(chan->state, BT_L2CAP_DISCONNECTING);
+	zassert_equal(atomic_get(&released_count), 0);
+
+	buf = sig_cmd(BT_L2CAP_DISCONN_RSP, ident);
+	net_buf_add_le16(buf, chan->tx.cid);
+	net_buf_add_le16(buf, chan->rx.cid);
+	recv_sig(buf);
+
+	zassert_ok(k_sem_take(&released_sem, TX_TIMEOUT), "Channel not released");
+}
+
+/* A channel object that connects again keeps no Destination CID of its previous connection,
+ * so the peer can give it the same one again
+ */
+static ZTEST(l2cap_br_conf, test_reconnect_same_dcid)
+{
+	static struct bt_l2cap_br_chan chan;
+	uint8_t ident;
+
+	chan_config_held(&chan, PEER_CID + 7U);
+	release();
+	zassert_ok(k_sem_take(&connected_sem, TX_TIMEOUT));
+
+	zassert_ok(bt_l2cap_chan_disconnect(&chan.chan));
+	disconnect_expect_released(&chan);
+
+	ident = chan_connecting(&chan);
+	recv_sig(conn_rsp(ident, &chan, PEER_CID + 7U));
+
+	(void)tx_sig(BT_L2CAP_CONF_REQ);
+	zassert_equal(chan.state, BT_L2CAP_CONFIG);
+	zassert_equal(chan.tx.cid, PEER_CID + 7U);
+
+	/* The channel in configuration is not for the other cases */
+	acl_disconnect();
+}
+
+static struct bt_l2cap_br_chan acceptor;
+
+static int server_accept(struct bt_conn *c, struct bt_l2cap_server *server,
+			 struct bt_l2cap_chan **chan)
+{
+	ARGS_UNUSED(c, server);
+
+	acceptor.chan.ops = &chan_ops;
+	acceptor.rx.mtu = MIN_MTU;
+	*chan = &acceptor.chan;
+
+	return 0;
+}
+
+/* An accepted channel is connecting while the Connection Request of the peer waits for
+ * security. It already knows both CIDs, so it is not closed locally: the Host sends an
+ * L2CAP_DISCONNECTION_REQ and releases the channel on the response.
+ */
+static ZTEST(l2cap_br_conf, test_disconnect_acceptor_security_pending)
+{
+	static struct bt_l2cap_server server = {
+		.psm = SERVER_PSM,
+		.sec_level = BT_SECURITY_L2,
+		.accept = server_accept,
+	};
+	struct net_buf *buf;
+
+	zassert_ok(bt_l2cap_br_server_register(&server));
+
+	buf = sig_cmd(BT_L2CAP_CONN_REQ, PEER_IDENT);
+	net_buf_add_le16(buf, SERVER_PSM);
+	net_buf_add_le16(buf, PEER_CID + 8U);
+	recv_sig(buf);
+
+	/* The response is pending, as the link is not encrypted yet */
+	zassert_equal(tx_sig(BT_L2CAP_CONN_RSP), PEER_IDENT);
+	zassert_equal(acceptor.state, BT_L2CAP_CONNECTING);
+	zassert_equal(acceptor.tx.cid, PEER_CID + 8U);
+
+	zassert_ok(bt_l2cap_chan_disconnect(&acceptor.chan));
+	disconnect_expect_released(&acceptor);
+	zassert_equal(atomic_get(&connected_count), 0);
+
+	zassert_ok(bt_l2cap_br_server_unregister(&server));
+
+	/* The security procedure the Connection Request started is not for the other cases */
+	acl_disconnect();
 }

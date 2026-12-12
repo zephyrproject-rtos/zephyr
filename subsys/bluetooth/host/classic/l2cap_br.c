@@ -172,6 +172,7 @@ enum {
 	L2CAP_FLAG_CONN_CONF_REQ_RETRY,   /* retry config req retry */
 	L2CAP_FLAG_CONN_REQ,              /* retry conn req */
 	L2CAP_FLAG_DISCONN_REQ,           /* retry disconn req */
+	L2CAP_FLAG_CONN_CLOSE,            /* closed locally while connecting */
 
 	/* Signaling channel flags */
 	L2CAP_FLAG_SIG_INFO_FEAT_REQ, /* need to send l2cap info (feature) req */
@@ -444,22 +445,19 @@ static void l2cap_br_chan_destroy(struct bt_l2cap_chan *chan)
 	 * we need to sync to make sure that the kernel does not have it
 	 * in its queue anymore.
 	 *
-	 * In the case where we are in the context of executing the rtx_work
-	 * item, we don't sync as it will deadlock the workqueue.
+	 * Both work items only run on the Bluetooth workqueue. On that thread,
+	 * neither of them can be running unless it is the caller, e.g. the RTX
+	 * timeout cleaning up a connecting channel, and waiting for it would
+	 * deadlock the workqueue, so cancel without syncing. The queue of the
+	 * work item cannot tell this: it is not set when the work was only
+	 * ever submitted without a delay.
 	 */
-	struct k_work_q *work_queue = br_chan->rtx_work.queue;
-
-	if (work_queue == NULL || k_current_get() != work_queue->thread_id) {
+	if (!bt_is_work_thread()) {
 		k_work_cancel_delayable_sync(&br_chan->rtx_work, &br_chan->rtx_sync);
-	} else {
-		k_work_cancel_delayable(&br_chan->rtx_work);
-	}
-
-	work_queue = br_chan->retry_work.queue;
-	if (work_queue == NULL || k_current_get() != work_queue->thread_id) {
 		k_work_cancel_delayable_sync(&br_chan->retry_work, &retry_sync);
 	} else {
-		k_work_cancel_delayable(&br_chan->retry_work);
+		(void)k_work_cancel_delayable(&br_chan->rtx_work);
+		(void)k_work_cancel_delayable(&br_chan->retry_work);
 	}
 
 #if defined(CONFIG_BT_L2CAP_RET_FC)
@@ -577,7 +575,12 @@ static void l2cap_br_rtx_timeout(struct k_work *work)
 		return;
 	}
 
-	LOG_WRN("chan %p timeout", chan);
+	/* A channel closed locally while connecting is released here as well */
+	if (atomic_test_and_clear_bit(chan->flags, L2CAP_FLAG_CONN_CLOSE)) {
+		LOG_DBG("chan %p closed while connecting", chan);
+	} else {
+		LOG_WRN("chan %p timeout", chan);
+	}
 
 	if (chan->rx.cid == BT_L2CAP_CID_BR_SIG) {
 		LOG_DBG("Skip BR/EDR signalling channel ");
@@ -3094,6 +3097,8 @@ destroy:
 	BR_CHAN(chan)->psm = 0U;
 	if (L2CAP_BR_CID_IS_DYN(BR_CHAN(chan)->rx.cid)) {
 		BR_CHAN(chan)->rx.cid = 0U;
+		/* The peer CID is only valid for this connection of the channel */
+		BR_CHAN(chan)->tx.cid = 0U;
 	}
 #endif
 	if (chan->destroy) {
@@ -3206,8 +3211,11 @@ static void l2cap_br_conn_req(struct bt_l2cap_br *l2cap, uint8_t ident,
 
 	BR_CHAN(chan)->tx.cid = scid;
 	br_chan->ident = ident;
-	bt_l2cap_br_chan_set_state(chan, BT_L2CAP_CONNECTING);
+	/* Before the state, so that a connecting channel is never taken for
+	 * one this side initiated, see bt_l2cap_br_chan_disconnect()
+	 */
 	atomic_set_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_ACCEPTOR);
+	bt_l2cap_br_chan_set_state(chan, BT_L2CAP_CONNECTING);
 
 #if !CONFIG_BT_L2CAP_RET_FC
 	/* Disable fragmentation of l2cap rx pdu */
@@ -5402,6 +5410,7 @@ int bt_l2cap_br_chan_disconnect(struct bt_l2cap_chan *chan)
 	struct bt_l2cap_sig_hdr *hdr;
 	struct bt_l2cap_br_chan *br_chan;
 	struct net_buf *buf;
+	bool close_locally;
 
 	if (conn == NULL) {
 		return -ENOTCONN;
@@ -5413,9 +5422,41 @@ int bt_l2cap_br_chan_disconnect(struct bt_l2cap_chan *chan)
 		return -EALREADY;
 	}
 
-	if (atomic_test_and_clear_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_REQ)) {
-		LOG_WRN("Connect req is pending on chan %p", chan);
-		bt_work_reschedule(&BR_CHAN(chan)->rtx_work, K_NO_WAIT);
+	/* While a channel this side initiated is connecting, the Connection
+	 * Request is still to be sent or answered and there is no peer channel
+	 * to disconnect: an L2CAP_DISCONNECTION_REQ cannot be related to the
+	 * channel yet (Core v6.3 Vol 3 Part A 6.1.2, Table 6.2). Close the
+	 * channel locally, the RTX timeout of a connecting channel cleans it
+	 * up. Until then, the end of a pending security procedure and the retry
+	 * of the request must not send the Connection Request, and a Connection
+	 * Response must not match the channel, since it would cancel the RTX
+	 * timeout and go on with the configuration.
+	 *
+	 * An accepted channel is connecting while the Connection Request of the
+	 * peer waits for security. It already knows both CIDs, so it is
+	 * disconnected with an L2CAP_DISCONNECTION_REQ.
+	 *
+	 * The check and the changes are one step for l2cap_br_conn_rsp(), which
+	 * changes the state under the host lock as well: a Connection Response
+	 * handled in between would otherwise connect the channel, and the RTX
+	 * timeout would leave it connected.
+	 */
+	bt_dev_lock();
+
+	close_locally = (br_chan->state == BT_L2CAP_CONNECTING) &&
+			!atomic_test_bit(br_chan->flags, L2CAP_FLAG_CONN_ACCEPTOR);
+	if (close_locally) {
+		atomic_clear_bit(br_chan->flags, L2CAP_FLAG_CONN_REQ);
+		atomic_clear_bit(br_chan->flags, L2CAP_FLAG_CONN_PENDING);
+		atomic_set_bit(br_chan->flags, L2CAP_FLAG_CONN_CLOSE);
+		br_chan->ident = 0U;
+		bt_work_reschedule(&br_chan->rtx_work, K_NO_WAIT);
+	}
+
+	bt_dev_unlock();
+
+	if (close_locally) {
+		LOG_DBG("Closing chan %p while connecting", chan);
 		return 0;
 	}
 
@@ -5629,7 +5670,10 @@ static void l2cap_br_conn_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, struct n
 	struct bt_l2cap_chan *chan;
 	struct bt_l2cap_conn_rsp *rsp = (void *)buf->data;
 	uint16_t dcid, scid, result, status;
-	struct bt_l2cap_br_chan *br_chan;
+	struct bt_l2cap_br_chan *br_chan = NULL;
+	bt_l2cap_chan_state_t state = BT_L2CAP_DISCONNECTED;
+	bool matched = false;
+	bool dcid_valid = false;
 
 	if (buf->len < sizeof(*rsp)) {
 		LOG_ERR("Too small L2CAP conn rsp packet size");
@@ -5643,39 +5687,85 @@ static void l2cap_br_conn_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, struct n
 
 	LOG_DBG("dcid 0x%04x scid 0x%04x result %u status %u", dcid, scid, result, status);
 
+	/* Lookup, identifier check and change of state are one step for
+	 * bt_l2cap_br_chan_disconnect(), which closes a connecting channel
+	 * locally under the host lock
+	 */
+	bt_dev_lock();
+
 	chan = bt_l2cap_br_lookup_rx_cid(conn, scid);
-	if (!chan) {
+	if (chan == NULL) {
+		goto unlock;
+	}
+
+	br_chan = BR_CHAN(chan);
+	state = br_chan->state;
+	if ((br_chan->ident != ident) || atomic_test_bit(br_chan->flags, L2CAP_FLAG_CONN_CLOSE)) {
+		goto unlock;
+	}
+
+	matched = true;
+	br_chan->ident = 0U;
+
+	/* Release RTX work since got the response */
+	(void)k_work_cancel_delayable(&br_chan->rtx_work);
+
+	if (state != BT_L2CAP_CONNECTING) {
+		goto unlock;
+	}
+
+	switch (result) {
+	case BT_L2CAP_BR_SUCCESS:
+		/* Core v6.3 Vol 3 Part A 4.3: a successful result does not establish
+		 * the channel if the DCID is outside of the dynamically allocated
+		 * range or is already allocated on the peer, so there is no peer
+		 * channel to configure or to disconnect
+		 */
+		dcid_valid = L2CAP_BR_CID_IS_DYN(dcid) &&
+			     (bt_l2cap_br_lookup_tx_cid(conn, dcid) == NULL);
+		if (dcid_valid) {
+			br_chan->tx.cid = dcid;
+			bt_l2cap_br_chan_set_state(chan, BT_L2CAP_CONFIG);
+			atomic_clear_bit(br_chan->flags, L2CAP_FLAG_CONN_PENDING);
+		}
+		break;
+	case BT_L2CAP_BR_PENDING:
+		br_chan->ident = ident;
+		bt_work_reschedule(&br_chan->rtx_work, L2CAP_BR_CONN_TIMEOUT);
+		break;
+	default:
+		break;
+	}
+
+unlock:
+	bt_dev_unlock();
+
+	if (chan == NULL) {
 		LOG_ERR("No scid 0x%04x channel found", scid);
 		return;
 	}
 
-	br_chan = BR_CHAN(chan);
-	if (br_chan->ident != ident) {
-		LOG_WRN("ident mismatch (%u != %u)!", br_chan->ident, ident);
+	if (!matched) {
+		LOG_WRN("ident mismatch (%u != %u) or chan %p closed", br_chan->ident, ident, chan);
 		return;
 	}
-	br_chan->ident = 0;
 
-	/* Release RTX work since got the response */
-	k_work_cancel_delayable(&br_chan->rtx_work);
-
-	if (br_chan->state != BT_L2CAP_CONNECTING) {
-		LOG_DBG("Invalid channel %p state %s", chan,
-			bt_l2cap_chan_state_str(br_chan->state));
+	if (state != BT_L2CAP_CONNECTING) {
+		LOG_DBG("Invalid channel %p state %s", chan, bt_l2cap_chan_state_str(state));
 		return;
 	}
 
 	switch (result) {
 	case BT_L2CAP_BR_SUCCESS:
-		br_chan->ident = 0U;
-		BR_CHAN(chan)->tx.cid = dcid;
-		bt_l2cap_br_chan_set_state(chan, BT_L2CAP_CONFIG);
-		l2cap_br_config_req(l2cap, chan);
-		atomic_clear_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_PENDING);
+		if (dcid_valid) {
+			l2cap_br_config_req(l2cap, chan);
+			break;
+		}
+
+		LOG_WRN("Invalid dcid 0x%04x for chan %p", dcid, chan);
+		l2cap_br_chan_cleanup(chan);
 		break;
 	case BT_L2CAP_BR_PENDING:
-		br_chan->ident = ident;
-		bt_work_reschedule(&br_chan->rtx_work, L2CAP_BR_CONN_TIMEOUT);
 		break;
 	default:
 		l2cap_br_chan_cleanup(chan);
