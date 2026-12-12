@@ -3,6 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/gpio/espressif-esp32-gpio.h>
+
+/ {
+	aliases {
+		hold-pin = &hold_pin;
+	};
+
+	hold_pin: hold_pin {
+		gpios = <&gpio0 18 (GPIO_ACTIVE_HIGH | ESP32_GPIO_SLEEP_HOLD_EN)>;
+	};
+};
+
 &light_sleep {
 	/* Increase residency time to document that flash power down needs
 	 * extra residency time to accommodate the power down/up process.

@@ -15,6 +15,10 @@ is enabled. In the current implementation, wake-up from light sleep is supported
 via an RTC timer, since execution resumes under control of the Zephyr scheduler and
 the wake-up time is scheduled in advance.
 
+GPIO18 is driven high and held across light sleep by ``ESP32_GPIO_SLEEP_HOLD_EN``.
+This shows how an application can hold a pin that is sensitive to level changes,
+so it stays stable across light sleep.
+
 Building, Flashing and Running
 ******************************
 

@@ -277,7 +277,6 @@ void pm_state_set(enum pm_state state, uint8_t substate_id)
 #else
 		esp_sleep_pd_config(ESP_PD_DOMAIN_XTAL, ESP_PD_OPTION_ON);
 #endif
-		esp32_sleep_gpio_prepare();
 		esp_deep_sleep_start();
 		break;
 
