@@ -1725,13 +1725,6 @@ static int ifx_cat1_uart_init(const struct device *dev)
 	}
 #endif /* CONFIG_CLOCK_CONTROL_IFX_PERI_CLOCK_V2 */
 
-#if (CONFIG_SOC_FAMILY_INFINEON_CAT1C && CONFIG_UART_INTERRUPT_DRIVEN && \
-	!CONFIG_INFINEON_INTC_SYSINTC)
-	/* Enable the UART interrupt */
-	enable_sys_int(config->irq_num, config->irq_priority,
-		       (void (*)(const void *))(void *)ifx_cat1_uart_irq_handler, &data->obj);
-#endif
-
 	/* Perform initial Uart configuration */
 	ret = ifx_cat1_uart_configure(dev, &config->dt_cfg);
 
@@ -1936,13 +1929,7 @@ static DEVICE_API(uart, ifx_cat1_uart_driver_api) = {
 #define UART_DMA_CHANNEL(index, dir, ch_dir, src_data_size, dst_data_size)
 #endif /* CONFIG_UART_ASYNC_API */
 
-#if ((CONFIG_SOC_FAMILY_INFINEON_CAT1C) && !defined(CONFIG_INFINEON_INTC_SYSINTC))
-#define IRQ_INFO(n)                                                                                \
-	.irq_num = DT_INST_PROP_BY_IDX(n, system_interrupts, SYS_INT_NUM),                         \
-	.irq_priority = DT_INST_PROP_BY_IDX(n, system_interrupts, SYS_INT_PRI)
-#else
 #define IRQ_INFO(n) .irq_num = DT_INST_IRQN(n), .irq_priority = DT_INST_IRQ(n, priority)
-#endif
 
 #if defined(COMPONENT_CAT1B) ||                                                                    \
 	(defined(COMPONENT_CAT1C) && !defined(CONFIG_CLOCK_CONTROL_IFX_PERI_CLOCK_V2)) ||          \

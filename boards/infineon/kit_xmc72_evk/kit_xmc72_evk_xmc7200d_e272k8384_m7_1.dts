@@ -7,7 +7,6 @@
 #include <arm/infineon/cat1c/mpns/xmc7200_e272k8384.dtsi>
 #include <arm/infineon/cat1c/xmc7200/system_clocks.dtsi>
 #include <arm/infineon/cat1c/xmc7200/xmc7200_m7.dtsi>
-#include <arm/infineon/cat1c/xmc7200/memory_partition.dtsi>
 #include "kit_xmc72_evk_xmc7200d_e272k8384_m0p-pinctrl.dtsi"
 #include "kit_xmc72_evk_common.dtsi"
 
@@ -21,10 +20,15 @@
 
 	chosen {
 		zephyr,sram = &sram_m7_1;
-		zephyr,flash = &flash_m7_1;
+		zephyr,flash = &code_flash0;
+		zephyr,code-partition = &m7_1_partition;
 		zephyr,dtcm = &dtcm;
 		zephyr,itcm = &itcm;
 		zephyr,console = &uart3;
 		zephyr,shell-uart = &uart3;
 	};
+};
+
+&m7_1 {
+	status = "okay";
 };

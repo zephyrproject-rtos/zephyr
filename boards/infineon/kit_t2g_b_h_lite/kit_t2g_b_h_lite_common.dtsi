@@ -54,9 +54,46 @@
 	};
 };
 
+/*
+ * Code flash (8384 KB) layout - one execute-in-place partition per core:
+ *
+ *   Offset     Size      Core   Partition
+ *   0x000000   512 KB    M0+    m0p_partition
+ *   0x080000   2048 KB   M7_0   m7_0_partition
+ *   0x280000   5824 KB   M7_1   m7_1_partition
+ *
+ * The M0+ boots first and releases each M7 to run from its own partition.
+ */
+&code_flash0 {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		m0p_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x0 DT_SIZE_K(512)>;
+			label = "m0p_partition";
+		};
+
+		m7_0_partition: partition@80000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x80000 DT_SIZE_K(2048)>;
+			label = "m7_0_partition";
+		};
+
+		m7_1_partition: partition@280000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x280000 DT_SIZE_K(5824)>;
+			label = "m7_1_partition";
+		};
+	};
+};
+
 uart0: &scb0 {
 	compatible = "infineon,uart";
 	current-speed = <115200>;
+	clocks = <&peri0_group1_16bit_0>;
 
 	/* UART pins */
 	pinctrl-0 = <&p0_1_scb0_uart_tx &p0_0_scb0_uart_rx
@@ -73,19 +110,35 @@ uart0: &scb0 {
 	status = "okay";
 };
 
-&path_mux0 {
+&eco {
 	status = "okay";
 };
 
-&path_mux1 {
+&pll0 {
 	status = "okay";
 };
 
-&path_mux2 {
+&pll1 {
 	status = "okay";
 };
 
-&path_mux3 {
+&pll2 {
+	status = "okay";
+};
+
+&pll3 {
+	status = "okay";
+};
+
+&clk_hf0 {
+	status = "okay";
+};
+
+&clk_hf1 {
+	status = "okay";
+};
+
+&clk_hf2 {
 	status = "okay";
 };
 
@@ -98,5 +151,9 @@ uart0: &scb0 {
 };
 
 &clk_slow {
+	status = "okay";
+};
+
+&peri0_group1_16bit_0 {
 	status = "okay";
 };
