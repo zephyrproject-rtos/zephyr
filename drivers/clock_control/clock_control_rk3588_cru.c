@@ -792,6 +792,68 @@ static int rk3588_cru_node_get_rate(mm_reg_t base, const struct rk3588_cru_node 
 	return 0;
 }
 
+static uint32_t rk3588_cru_gcd(uint32_t a, uint32_t b)
+{
+	while (b != 0U) {
+		uint32_t rem = a % b;
+
+		a = b;
+		b = rem;
+	}
+
+	return a;
+}
+
+/*
+ * Program the fractional divider so that the parent rate times the fraction
+ * gives rate. The register holds the numerator in the high half and the
+ * denominator in the low half, written together.
+ */
+static int rk3588_cru_node_set_frac(mm_reg_t base, const struct rk3588_cru_node *node,
+				    uint32_t rate)
+{
+	const struct rk3588_cru_node *parent = NULL;
+	uint32_t parent_rate;
+	uint32_t divisor;
+	uint32_t num;
+	uint32_t den;
+	int ret;
+
+	ret = rk3588_cru_node_get_parent(node, 0U, &parent);
+	if (ret != 0) {
+		return ret;
+	}
+	if (parent == NULL) {
+		return -ENOTSUP;
+	}
+
+	ret = rk3588_cru_node_get_rate(base, parent, &parent_rate);
+	if (ret != 0) {
+		return ret;
+	}
+	if (parent_rate == 0U) {
+		return -EIO;
+	}
+
+	divisor = rk3588_cru_gcd(rate, parent_rate);
+	num = rate / divisor;
+	den = parent_rate / divisor;
+	if ((num > UINT16_MAX) || (den > UINT16_MAX)) {
+		return -ERANGE;
+	}
+
+	if (rk3588_cru_gate_is_enabled(base, node)) {
+		ret = rk3588_cru_node_enable(base, parent);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	sys_write32((num << 16) | den, base + RK3588_CRU_CLKSEL_CON(node->con));
+
+	return 0;
+}
+
 /*
  * Set the parent and divider of node that come closest to rate without
  * exceeding it.
@@ -805,23 +867,41 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 	uint32_t best_div = 0U;
 	uint32_t mask = 0U;
 	uint32_t val = 0U;
-
-	if ((node->type != RK3588_NODE_CLKSEL) ||
-	    ((node->flags & (RK3588_CLK_MUX | RK3588_CLK_DIV)) == 0U)) {
-		return -ENOTSUP;
-	}
+	uint8_t depth = 0U;
 
 	/*
-	 * A selector that carries neither a divider nor a gate nor a fractional
-	 * divider can only switch source: the rate would become whatever the
-	 * newly selected parent runs at instead of the requested rate, and the
-	 * fractional divider of the UART clocks is not programmed here. Refuse
-	 * rather than report success for a rate the clock does not have. The
-	 * mux rows of I2C, PWM and SPI always carry a gate and stay settable.
+	 * A selector without a divider or a gate of its own forwards the request
+	 * to the parent it already points at, like CLK_SET_RATE_PARENT in Linux,
+	 * and never switches source on its own.
 	 */
-	if (((node->flags & RK3588_CLK_MUX) != 0U) &&
-	    ((node->flags & (RK3588_CLK_DIV | RK3588_CLK_GATE)) == 0U)) {
+	while ((node->type == RK3588_NODE_CLKSEL) && ((node->flags & RK3588_CLK_MUX) != 0U) &&
+	       ((node->flags & (RK3588_CLK_DIV | RK3588_CLK_GATE)) == 0U)) {
+		const struct rk3588_cru_node *parent = NULL;
+		uint32_t con;
+		int ret;
+
+		if (depth >= RK3588_CRU_MAX_DEPTH) {
+			return -EIO;
+		}
+		con = sys_read32(base + RK3588_CRU_CLKSEL_CON(node->con));
+		ret = rk3588_cru_node_get_parent(node, con, &parent);
+		if (ret != 0) {
+			return ret;
+		}
+		if (parent == NULL) {
+			return -ENOTSUP;
+		}
+
+		node = parent;
+		depth++;
+	}
+
+	if ((node->type != RK3588_NODE_CLKSEL) ||
+	    ((node->flags & (RK3588_CLK_MUX | RK3588_CLK_DIV | RK3588_CLK_FRAC)) == 0U)) {
 		return -ENOTSUP;
+	}
+	if ((node->flags & RK3588_CLK_FRAC) != 0U) {
+		return rk3588_cru_node_set_frac(base, node, rate);
 	}
 
 	for (uint32_t sel = 0U; sel < node->num_parents; sel++) {
