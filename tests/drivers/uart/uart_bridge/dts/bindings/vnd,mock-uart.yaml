@@ -1,0 +1,8 @@
+# Copyright 2026 Google LLC
+# SPDX-License-Identifier: Apache-2.0
+
+description: Minimal mock UART for deterministic uart_bridge race tests
+
+compatible: "vnd,mock-uart"
+
+include: base.yaml

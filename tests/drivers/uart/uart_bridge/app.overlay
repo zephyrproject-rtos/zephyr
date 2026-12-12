@@ -1,0 +1,43 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	euart0: uart-emul0 {
+		compatible = "zephyr,uart-emul";
+		rx-fifo-size = <256>;
+		tx-fifo-size = <16>;
+		status = "okay";
+	};
+
+	euart1: uart-emul1 {
+		compatible = "zephyr,uart-emul";
+		rx-fifo-size = <256>;
+		tx-fifo-size = <16>;
+		status = "okay";
+	};
+
+	test_uart_bridge: uart-bridge {
+		compatible = "zephyr,uart-bridge";
+		peers = <&euart0 &euart1>;
+		status = "okay";
+	};
+
+	mock_uart0: mock-uart0 {
+		compatible = "vnd,mock-uart";
+		status = "okay";
+	};
+
+	mock_uart1: mock-uart1 {
+		compatible = "vnd,mock-uart";
+		status = "okay";
+	};
+
+	test_race_bridge: uart-bridge-race {
+		compatible = "zephyr,uart-bridge";
+		peers = <&mock_uart0 &mock_uart1>;
+		status = "okay";
+	};
+};
