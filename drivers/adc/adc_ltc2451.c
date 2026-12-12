@@ -15,10 +15,27 @@ LOG_MODULE_REGISTER(ltc2451, CONFIG_ADC_LOG_LEVEL);
 
 #define DT_DRV_COMPAT lltc_ltc2451
 
+#define LTC2451_CONVERSION_TIME_60HZ_MS 23
+#define LTC2451_CONVERSION_TIME_30HZ_MS 46
+
 struct ltc2451_config {
 	struct i2c_dt_spec i2c;
 	uint8_t conversion_speed;
+	uint8_t conversion_time_ms;
 };
+
+struct ltc2451_data {
+	struct k_mutex lock;
+};
+
+/*
+ * Each access starts a conversion, and the LTC2451 does not acknowledge its
+ * address until the conversion is done.
+ */
+static void ltc2451_wait_conversion(const struct ltc2451_config *config)
+{
+	k_msleep(config->conversion_time_ms);
+}
 
 static int ltc2451_channel_setup(const struct device *dev,
 				const struct adc_channel_cfg *channel_cfg)
@@ -48,6 +65,7 @@ static int ltc2451_set_conversion_speed(const struct device *dev, uint8_t conver
 		return -EINVAL;
 	}
 
+	ltc2451_wait_conversion(config);
 	err = i2c_write_dt(&config->i2c, wr_buf, sizeof(wr_buf));
 
 	if (err != 0) {
@@ -61,9 +79,15 @@ static int ltc2451_read_latest_conversion(const struct device *dev,
 					  const struct adc_sequence *sequence)
 {
 	const struct ltc2451_config *config = dev->config;
+	struct ltc2451_data *data = dev->data;
 	uint8_t rd_buf[2];
 	uint16_t *value_buf;
-	int err = i2c_read_dt(&config->i2c, rd_buf, sizeof(rd_buf));
+	int err;
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+	ltc2451_wait_conversion(config);
+	err = i2c_read_dt(&config->i2c, rd_buf, sizeof(rd_buf));
+	k_mutex_unlock(&data->lock);
 
 	if (err == 0) {
 		value_buf = (uint16_t *)sequence->buffer;
@@ -78,6 +102,9 @@ static int ltc2451_read_latest_conversion(const struct device *dev,
 static int ltc2451_init(const struct device *dev)
 {
 	const struct ltc2451_config *config = dev->config;
+	struct ltc2451_data *data = dev->data;
+
+	k_mutex_init(&data->lock);
 
 	if (!device_is_ready(config->i2c.bus)) {
 		LOG_ERR("I2C device not ready");
@@ -96,9 +123,12 @@ static DEVICE_API(adc, ltc2451_api) = {
 	static const struct ltc2451_config ltc2451_cfg_##index = { \
 		.i2c = I2C_DT_SPEC_INST_GET(index), \
 		.conversion_speed = DT_INST_PROP(index, conversion_speed), \
+		.conversion_time_ms = DT_INST_PROP(index, conversion_speed) == 30 \
+			? LTC2451_CONVERSION_TIME_30HZ_MS : LTC2451_CONVERSION_TIME_60HZ_MS, \
 	}; \
+	static struct ltc2451_data ltc2451_data_##index; \
  \
-	DEVICE_DT_INST_DEFINE(index, ltc2451_init, NULL, NULL, \
+	DEVICE_DT_INST_DEFINE(index, ltc2451_init, NULL, &ltc2451_data_##index, \
 			      &ltc2451_cfg_##index, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY, \
 			      &ltc2451_api);
 
