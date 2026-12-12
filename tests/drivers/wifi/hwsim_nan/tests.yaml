@@ -51,3 +51,13 @@ tests:
       - CONFIG_WIFI_HWSIM_NAN_SHARED_IFACE=y
     extra_args:
       - "DTC_OVERLAY_FILE=shared_iface.overlay"
+  drivers.wifi.hwsim_nan.shell_hostap_args:
+    platform_allow:
+      - native_sim
+    tags:
+      - wifi
+      - hwsim
+      - networking
+      - drivers
+    timeout: 60
+    harness: ztest

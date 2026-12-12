@@ -3181,6 +3181,59 @@ static void append_nan_ssi(char **pos, char *end, const uint8_t *ssi, size_t ssi
 	}
 }
 
+static bool nan_is_hex_char(char c)
+{
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+/* Convert comma-separated MAC addresses to HostAP's packed hexadecimal list. */
+static int nan_srf_mac_list_to_hex(const char *mac_list, size_t mac_list_size, char *hex_list,
+				   size_t hex_list_size)
+{
+	size_t src_len = strnlen(mac_list, mac_list_size);
+	size_t src_idx = 0U;
+	size_t dst_idx = 0U;
+
+	if (src_len == mac_list_size || hex_list_size == 0U) {
+		return -EINVAL;
+	}
+
+	while (src_idx < src_len) {
+		if (src_len - src_idx < WIFI_NAN_MAC_STR_LEN - 1U) {
+			return -EINVAL;
+		}
+
+		for (size_t i = 0U; i < WIFI_NAN_MAC_STR_LEN - 1U; i++) {
+			char c = mac_list[src_idx + i];
+
+			if (i == 2U || i == 5U || i == 8U || i == 11U || i == 14U) {
+				if (c != ':') {
+					return -EINVAL;
+				}
+			} else {
+				if (!nan_is_hex_char(c) || dst_idx + 1U >= hex_list_size) {
+					return -EINVAL;
+				}
+				hex_list[dst_idx++] = c;
+			}
+		}
+
+		src_idx += WIFI_NAN_MAC_STR_LEN - 1U;
+		if (src_idx < src_len) {
+			if (mac_list[src_idx] != ',') {
+				return -EINVAL;
+			}
+			src_idx++;
+			if (src_idx == src_len) {
+				return -EINVAL;
+			}
+		}
+	}
+
+	hex_list[dst_idx] = '\0';
+	return 0;
+}
+
 static void nan_publish_to_cmd(struct wifi_nan_params *params, char **pos, char *end)
 {
 	strncpy(*pos, "NAN_PUBLISH", end - *pos);
@@ -3228,11 +3281,91 @@ static void nan_publish_to_cmd(struct wifi_nan_params *params, char **pos, char 
 
 	if (!params->publish.fsd) {
 		snprintf(*pos, end - *pos, " fsd=0");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.sync) {
+		snprintf(*pos, end - *pos, " sync=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.p2p) {
+		snprintf(*pos, end - *pos, " p2p=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.pr) {
+		snprintf(*pos, end - *pos, " pr=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.match_filter_tx[0] != '\0') {
+		snprintf(*pos, end - *pos, " match_filter_tx=%s", params->publish.match_filter_tx);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.match_filter_rx[0] != '\0') {
+		snprintf(*pos, end - *pos, " match_filter_rx=%s", params->publish.match_filter_rx);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.close_proximity) {
+		snprintf(*pos, end - *pos, " close_proximity=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.pbm > 0) {
+		snprintf(*pos, end - *pos, " pbm=%u", params->publish.pbm);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.cipher_suites[0] != '\0') {
+		snprintf(*pos, end - *pos, " cipher_suites=%s", params->publish.cipher_suites);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.nd_pmk[0] != '\0') {
+		snprintf(*pos, end - *pos, " nd_pmk=%s", params->publish.nd_pmk);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.gtk_required) {
+		snprintf(*pos, end - *pos, " gtk_required=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.data_path) {
+		snprintf(*pos, end - *pos, " data_path=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->publish.forced_addr[0] != '\0') {
+		snprintf(*pos, end - *pos, " forced_addr=%s", params->publish.forced_addr);
+		STR_CUR_TO_END(*pos);
+	}
+
+	/* HostAP only accepts security_required=0 to allow an unsecured service. */
+	if (params->publish.security_optional) {
+		snprintf(*pos, end - *pos, " security_required=0");
+		STR_CUR_TO_END(*pos);
 	}
 }
 
-static void nan_subscribe_to_cmd(struct wifi_nan_params *params, char **pos, char *end)
+static int nan_subscribe_to_cmd(struct wifi_nan_params *params, char **pos, char *end)
 {
+	char srf_mac_list[WIFI_NAN_MAX_SRF_MAC_LIST_LEN];
+	int ret;
+
+	if (params->subscribe.srf_mac_list[0] != '\0') {
+		ret = nan_srf_mac_list_to_hex(params->subscribe.srf_mac_list,
+					      sizeof(params->subscribe.srf_mac_list), srf_mac_list,
+					      sizeof(srf_mac_list));
+		if (ret != 0) {
+			wpa_printf(MSG_ERROR, "NAN subscribe: invalid SRF MAC list");
+			return ret;
+		}
+	}
+
 	strncpy(*pos, "NAN_SUBSCRIBE", end - *pos);
 	STR_CUR_TO_END(*pos);
 
@@ -3264,6 +3397,70 @@ static void nan_subscribe_to_cmd(struct wifi_nan_params *params, char **pos, cha
 	}
 
 	append_nan_ssi(pos, end, params->subscribe.ssi, params->subscribe.ssi_len);
+
+	if (params->subscribe.sync) {
+		snprintf(*pos, end - *pos, " sync=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.p2p) {
+		snprintf(*pos, end - *pos, " p2p=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.pr) {
+		snprintf(*pos, end - *pos, " pr=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.match_filter_tx[0] != '\0') {
+		snprintf(*pos, end - *pos, " match_filter_tx=%s",
+			 params->subscribe.match_filter_tx);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.match_filter_rx[0] != '\0') {
+		snprintf(*pos, end - *pos, " match_filter_rx=%s",
+			 params->subscribe.match_filter_rx);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.srf_include) {
+		snprintf(*pos, end - *pos, " srf_include=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.srf_mac_list[0] != '\0') {
+		snprintf(*pos, end - *pos, " srf_mac_list=%s", srf_mac_list);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.srf_bf_len > 0) {
+		snprintf(*pos, end - *pos, " srf_bf_len=%u", params->subscribe.srf_bf_len);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.srf_bf_idx > 0) {
+		snprintf(*pos, end - *pos, " srf_bf_idx=%u", params->subscribe.srf_bf_idx);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.close_proximity) {
+		snprintf(*pos, end - *pos, " close_proximity=1");
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.pbm > 0) {
+		snprintf(*pos, end - *pos, " pbm=%u", params->subscribe.pbm);
+		STR_CUR_TO_END(*pos);
+	}
+
+	if (params->subscribe.forced_addr[0] != '\0') {
+		snprintf(*pos, end - *pos, " forced_addr=%s", params->subscribe.forced_addr);
+		STR_CUR_TO_END(*pos);
+	}
+
+	return 0;
 }
 
 static void nan_update_publish_to_cmd(struct wifi_nan_params *params, char **pos, char *end)
@@ -3307,10 +3504,51 @@ static int nan_set_to_cmd(struct wifi_nan_params *params, char *cmd, size_t max_
 	return 0;
 }
 
+static int nan_bootstrap_to_cmd(struct wifi_nan_params *params, char *cmd, size_t max_len,
+				bool reset)
+{
+	int ret;
+
+	if (reset) {
+		ret = snprintf(cmd, max_len, "NAN_BOOTSTRAP_RESET %02x:%02x:%02x:%02x:%02x:%02x",
+			       (unsigned int)params->bootstrap.peer_nmi[0],
+			       (unsigned int)params->bootstrap.peer_nmi[1],
+			       (unsigned int)params->bootstrap.peer_nmi[2],
+			       (unsigned int)params->bootstrap.peer_nmi[3],
+			       (unsigned int)params->bootstrap.peer_nmi[4],
+			       (unsigned int)params->bootstrap.peer_nmi[5]);
+	} else {
+		if (params->bootstrap.handle == 0 || params->bootstrap.method == 0) {
+			return -EINVAL;
+		}
+
+		ret = snprintf(cmd, max_len,
+			       "NAN_BOOTSTRAP %02x:%02x:%02x:%02x:%02x:%02x "
+			       "handle=%u req_instance_id=%u method=%u%s",
+			       (unsigned int)params->bootstrap.peer_nmi[0],
+			       (unsigned int)params->bootstrap.peer_nmi[1],
+			       (unsigned int)params->bootstrap.peer_nmi[2],
+			       (unsigned int)params->bootstrap.peer_nmi[3],
+			       (unsigned int)params->bootstrap.peer_nmi[4],
+			       (unsigned int)params->bootstrap.peer_nmi[5],
+			       (unsigned int)params->bootstrap.handle,
+			       (unsigned int)params->bootstrap.req_instance_id,
+			       (unsigned int)params->bootstrap.method,
+			       params->bootstrap.auth ? " auth" : "");
+	}
+
+	if (ret < 0 || (size_t)ret >= max_len) {
+		return -ENOBUFS;
+	}
+
+	return 0;
+}
+
 static int nan_params_to_cmd(struct wifi_nan_params *params, char *cmd, size_t max_len)
 {
 	char *pos = cmd;
 	char *end = cmd + max_len;
+	int ret;
 
 	if (!params || !cmd || max_len == 0) {
 		wpa_printf(MSG_ERROR, "%s: Invalid parameters", __func__);
@@ -3338,6 +3576,11 @@ static int nan_params_to_cmd(struct wifi_nan_params *params, char *cmd, size_t m
 		break;
 
 	case WIFI_NAN_OP_PUBLISH:
+		if ((params->publish.pbm & ~WIFI_NAN_PBM_VALID_MASK) != 0U) {
+			wpa_printf(MSG_ERROR, "NAN publish: invalid PBM bitmap 0x%04x",
+				   params->publish.pbm);
+			return -EINVAL;
+		}
 		nan_publish_to_cmd(params, &pos, end);
 		break;
 
@@ -3351,7 +3594,15 @@ static int nan_params_to_cmd(struct wifi_nan_params *params, char *cmd, size_t m
 		break;
 
 	case WIFI_NAN_OP_SUBSCRIBE:
-		nan_subscribe_to_cmd(params, &pos, end);
+		if ((params->subscribe.pbm & ~WIFI_NAN_PBM_VALID_MASK) != 0U) {
+			wpa_printf(MSG_ERROR, "NAN subscribe: invalid PBM bitmap 0x%04x",
+				   params->subscribe.pbm);
+			return -EINVAL;
+		}
+		ret = nan_subscribe_to_cmd(params, &pos, end);
+		if (ret != 0) {
+			return ret;
+		}
 		break;
 
 	case WIFI_NAN_OP_CANCEL_SUBSCRIBE:
@@ -3362,6 +3613,12 @@ static int nan_params_to_cmd(struct wifi_nan_params *params, char *cmd, size_t m
 	case WIFI_NAN_OP_TRANSMIT:
 		nan_transmit_to_cmd(params, &pos, end);
 		break;
+
+	case WIFI_NAN_OP_BOOTSTRAP:
+		return nan_bootstrap_to_cmd(params, pos, end - pos, false);
+
+	case WIFI_NAN_OP_BOOTSTRAP_RESET:
+		return nan_bootstrap_to_cmd(params, pos, end - pos, true);
 
 	default:
 		wpa_printf(MSG_ERROR, "Unknown NAN action: %d", params->op);
