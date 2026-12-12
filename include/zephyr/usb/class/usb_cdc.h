@@ -307,6 +307,34 @@ struct cdc_acm_descriptor {
 	uint8_t bmCapabilities;
 } __packed;
 
+/**
+ * @brief Data structure for the notification.
+ * @note CDC120-20101103-track.pdf, 6.3.1 - 6.3.3
+ */
+struct cdc_notification_packet {
+	/** Raw request type value. */
+	uint8_t bmRequestType;
+	/** Notification code. */
+	uint8_t bNotificationCode;
+	/** Notification-specific value. */
+	uint16_t wValue;
+	/** Notification-specific index. */
+	uint16_t wIndex;
+	/** Expected data length. */
+	uint16_t wLength;
+} __packed;
+
+/**
+ * @brief Data structure for the ConnectionSpeedChange notification.
+ * @note CDC120-20101103-track.pdf, 6.3.3, Table 21
+ */
+struct cdc_connection_speed_change {
+	/** Contains the downlink bit rate, in bits per second, as sent on the IN pipe. */
+	uint32_t DLBitRate;
+	/** Contains the uplink bit rate, in bits per second, as sent on the OUT pipe. */
+	uint32_t ULBitRate;
+} __packed;
+
 /** Data structure for GET_LINE_CODING / SET_LINE_CODING class requests */
 struct cdc_acm_line_coding {
 	uint32_t dwDTERate;
