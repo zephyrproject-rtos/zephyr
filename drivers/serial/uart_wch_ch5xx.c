@@ -43,6 +43,8 @@ static uint16_t uart_wch_get_baud_rate_divisor_latch(const struct uart_wch_confi
 
 static int uart_wch_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 	int err;
@@ -129,6 +131,8 @@ static int uart_wch_init(const struct device *dev)
 
 static int uart_wch_poll_in(const struct device *dev, unsigned char *ch)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -142,6 +146,8 @@ static int uart_wch_poll_in(const struct device *dev, unsigned char *ch)
 
 static void uart_wch_poll_out(const struct device *dev, unsigned char ch)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -158,6 +164,8 @@ static void uart_wch_poll_out(const struct device *dev, unsigned char ch)
 
 static int uart_wch_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 	uint32_t lsr = regs->LSR;
@@ -183,6 +191,8 @@ static int uart_wch_err_check(const struct device *dev)
 
 static void uart_wch_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_wch_data *data = dev->data;
 
 	if (data->cb) {
@@ -192,6 +202,8 @@ static void uart_wch_isr(const struct device *dev)
 
 static int uart_wch_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 	int bytes_written;
@@ -206,6 +218,8 @@ static int uart_wch_fifo_fill(const struct device *dev, const uint8_t *tx_data, 
 
 static int uart_wch_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 	int bytes_read;
@@ -220,6 +234,8 @@ static int uart_wch_fifo_read(const struct device *dev, uint8_t *rx_data, const 
 
 static void uart_wch_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -228,6 +244,8 @@ static void uart_wch_irq_tx_enable(const struct device *dev)
 
 static void uart_wch_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -236,6 +254,8 @@ static void uart_wch_irq_tx_disable(const struct device *dev)
 
 static int uart_wch_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -244,6 +264,8 @@ static int uart_wch_irq_tx_ready(const struct device *dev)
 
 static int uart_wch_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -252,6 +274,8 @@ static int uart_wch_irq_tx_complete(const struct device *dev)
 
 static void uart_wch_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -260,6 +284,8 @@ static void uart_wch_irq_rx_enable(const struct device *dev)
 
 static void uart_wch_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -268,6 +294,8 @@ static void uart_wch_irq_rx_disable(const struct device *dev)
 
 static int uart_wch_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -276,6 +304,8 @@ static int uart_wch_irq_rx_ready(const struct device *dev)
 
 static void uart_wch_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -284,6 +314,8 @@ static void uart_wch_irq_err_enable(const struct device *dev)
 
 static void uart_wch_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -292,6 +324,8 @@ static void uart_wch_irq_err_disable(const struct device *dev)
 
 static int uart_wch_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_wch_config *config = dev->config;
 	UART_TypeDef *regs = config->regs;
 
@@ -318,6 +352,8 @@ static int uart_wch_irq_is_pending(const struct device *dev)
 static void uart_wch_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 				      void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_wch_data *data = dev->data;
 
 	data->cb = cb;

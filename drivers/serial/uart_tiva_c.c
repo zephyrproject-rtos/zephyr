@@ -52,6 +52,8 @@ struct uart_tiva_c_data {
 
 static int uart_tiva_c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_tiva_c_config *cfg = dev->config;
 	struct uart_tiva_c_data *data = dev->data;
 	uint32_t retries = TIVA_C_UART_READY_RETRIES;
@@ -86,6 +88,8 @@ static int uart_tiva_c_init(const struct device *dev)
 
 static int uart_tiva_c_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_tiva_c_config *cfg = dev->config;
 
 	if (!UARTCharsAvail(cfg->base)) {
@@ -98,6 +102,8 @@ static int uart_tiva_c_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_tiva_c_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_tiva_c_config *cfg = dev->config;
 
 	UARTCharPut(cfg->base, c);

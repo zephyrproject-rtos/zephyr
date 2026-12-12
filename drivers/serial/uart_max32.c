@@ -147,6 +147,8 @@ static void uart_max32_pm_policy_state_lock_put(const struct device *dev,
 
 static void api_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_uart_config *cfg = dev->config;
 
 	MXC_UART_WriteCharacter(cfg->regs, c);
@@ -154,6 +156,8 @@ static void api_poll_out(const struct device *dev, unsigned char c)
 
 static int api_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int val;
 	const struct max32_uart_config *cfg = dev->config;
 
@@ -169,6 +173,8 @@ static int api_poll_in(const struct device *dev, unsigned char *c)
 
 static int api_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err = 0;
 	uint32_t flags;
 	const struct max32_uart_config *cfg = dev->config;
@@ -192,6 +198,8 @@ static int api_err_check(const struct device *dev)
 
 static int api_configure(const struct device *dev, const struct uart_config *uart_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	const struct max32_uart_config *const cfg = dev->config;
 	mxc_uart_regs_t *regs = cfg->regs;
@@ -291,6 +299,8 @@ static int api_configure(const struct device *dev, const struct uart_config *uar
 
 static int api_config_get(const struct device *dev, struct uart_config *uart_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *data = dev->data;
 
 	/* copy configs from global setting */
@@ -321,6 +331,8 @@ static void uart_max32_rx_refresh_timeout(struct k_work *work)
 
 static int api_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	unsigned int num_tx = 0;
 	const struct max32_uart_config *cfg = dev->config;
 
@@ -339,6 +351,8 @@ static int api_fifo_fill(const struct device *dev, const uint8_t *tx_data, int s
 
 static int api_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	unsigned int num_rx = 0;
 	const struct max32_uart_config *cfg = dev->config;
 
@@ -349,6 +363,8 @@ static int api_fifo_read(const struct device *dev, uint8_t *rx_data, const int s
 
 static void api_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_uart_config *cfg = dev->config;
 	struct max32_uart_data *const data = dev->data;
 
@@ -368,6 +384,8 @@ static void api_irq_tx_enable(const struct device *dev)
 
 static void api_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *const data = dev->data;
 
 	data->disable_tx_irq = true;
@@ -379,6 +397,8 @@ static void api_irq_tx_disable(const struct device *dev)
 
 static int api_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *const data = dev->data;
 	const struct max32_uart_config *cfg = dev->config;
 	uint32_t inten = Wrap_MXC_UART_GetRegINTEN(cfg->regs);
@@ -390,6 +410,8 @@ static int api_irq_tx_ready(const struct device *dev)
 
 static int api_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *const data = dev->data;
 
 	return (data->status & ADI_MAX32_UART_TX_EMPTY);
@@ -397,6 +419,8 @@ static int api_irq_tx_complete(const struct device *dev)
 
 static int api_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *const data = dev->data;
 	const struct max32_uart_config *cfg = dev->config;
 	uint32_t inten = Wrap_MXC_UART_GetRegINTEN(cfg->regs);
@@ -406,6 +430,8 @@ static int api_irq_rx_ready(const struct device *dev)
 
 static void api_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_uart_config *cfg = dev->config;
 
 	MXC_UART_EnableInt(cfg->regs, ADI_MAX32_UART_ERROR_INTERRUPTS);
@@ -413,6 +439,8 @@ static void api_irq_err_enable(const struct device *dev)
 
 static void api_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_uart_config *cfg = dev->config;
 
 	MXC_UART_DisableInt(cfg->regs, ADI_MAX32_UART_ERROR_INTERRUPTS);
@@ -420,11 +448,15 @@ static void api_irq_err_disable(const struct device *dev)
 
 static int api_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return api_irq_rx_ready(dev) || api_irq_tx_ready(dev);
 }
 
 static void api_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *const data = dev->data;
 	const struct max32_uart_config *const cfg = dev->config;
 
@@ -445,6 +477,8 @@ static void api_irq_update(const struct device *dev)
 static void api_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 				 void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *const dev_data = dev->data;
 
 	dev_data->cb = cb;
@@ -463,6 +497,8 @@ static void uart_max32_soft_isr(struct k_timer *timer)
 #if defined(CONFIG_UART_INTERRUPT_DRIVEN) || defined(CONFIG_UART_ASYNC_API)
 static void api_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_uart_config *cfg = dev->config;
 
 	MXC_UART_EnableInt(cfg->regs, ADI_MAX32_UART_INT_RX);
@@ -470,6 +506,8 @@ static void api_irq_rx_enable(const struct device *dev)
 
 static void api_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max32_uart_config *cfg = dev->config;
 
 	MXC_UART_DisableInt(cfg->regs, ADI_MAX32_UART_INT_RX);
@@ -477,6 +515,8 @@ static void api_irq_rx_disable(const struct device *dev)
 
 static void uart_max32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *data = dev->data;
 #if (defined(CONFIG_PM) && defined(CONFIG_UART_CONSOLE_INPUT_EXPIRED)) || \
 	defined(CONFIG_UART_ASYNC_API)
@@ -631,6 +671,8 @@ static int uart_max32_tx_dma_load(const struct device *dev, uint8_t *buf, size_t
 
 static int api_callback_set(const struct device *dev, uart_callback_t callback, void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *data = dev->data;
 
 	data->async.cb = callback;
@@ -641,6 +683,8 @@ static int api_callback_set(const struct device *dev, uart_callback_t callback, 
 
 static int api_tx(const struct device *dev, const uint8_t *buf, size_t len, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *data = dev->data;
 	const struct max32_uart_config *config = dev->config;
 	struct dma_status dma_stat;
@@ -705,6 +749,8 @@ unlock:
 
 static int api_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct max32_uart_data *data = dev->data;
 	const struct max32_uart_config *config = dev->config;
@@ -754,6 +800,8 @@ static void uart_max32_async_tx_timeout(struct k_work *work)
 
 static int api_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *data = dev->data;
 	const struct max32_uart_config *config = dev->config;
 	int ret;
@@ -874,6 +922,8 @@ static void uart_max32_async_rx_callback(const struct device *dma_dev, void *use
 
 static int api_rx_enable(const struct device *dev, uint8_t *buf, size_t len, int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *data = dev->data;
 	const struct max32_uart_config *config = dev->config;
 	struct dma_status dma_stat;
@@ -945,6 +995,8 @@ static int api_rx_enable(const struct device *dev, uint8_t *buf, size_t len, int
 
 static int api_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max32_uart_data *data = dev->data;
 
 	data->async.rx.next_buf = buf;
@@ -1071,6 +1123,8 @@ static int uart_max32_pm_suspend(const struct max32_uart_config *const cfg)
 
 static int uart_max32_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct max32_uart_config *const cfg = dev->config;
 
@@ -1102,6 +1156,8 @@ static int uart_max32_pm_action(const struct device *dev, enum pm_device_action 
 
 static int uart_max32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct max32_uart_config *const cfg = dev->config;
 	mxc_uart_regs_t *regs = cfg->regs;

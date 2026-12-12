@@ -116,6 +116,8 @@ static void uart_rx_wait(const struct device *dev, void *user_data)
 
 static int rts5912_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_rts5912_device_config *const dev_cfg = dev->config;
 	int rc;
 

@@ -164,6 +164,8 @@ static void uart_ft9001_hw_init(mm_reg_t base, const struct uart_config *cfg, ui
  */
 static int uart_ft9001_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct device *clk = DEVICE_DT_GET(DT_NODELABEL(cpm));
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	struct uart_ft9001_data *data = DEV_DATA(dev);
@@ -210,6 +212,8 @@ static int uart_ft9001_init(const struct device *dev)
  */
 static int uart_ft9001_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 
 	if (sys_read8(config->base + SCIFSR_OFFSET) & SCIFSR_REMPTY_MASK) {
@@ -226,6 +230,8 @@ static int uart_ft9001_poll_in(const struct device *dev, unsigned char *c)
  */
 static void uart_ft9001_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -251,6 +257,8 @@ static void uart_ft9001_poll_out(const struct device *dev, unsigned char c)
  */
 static int uart_ft9001_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 	int err = 0;
@@ -282,6 +290,8 @@ static int uart_ft9001_err_check(const struct device *dev)
  */
 static int uart_ft9001_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	struct uart_ft9001_data *data = DEV_DATA(dev);
 	const struct device *clk = DEVICE_DT_GET(DT_NODELABEL(cpm));
@@ -320,6 +330,8 @@ static int uart_ft9001_configure(const struct device *dev, const struct uart_con
  */
 static int uart_ft9001_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_data *data = DEV_DATA(dev);
 
 	*cfg = data->uart_cfg;
@@ -333,6 +345,8 @@ static int uart_ft9001_config_get(const struct device *dev, struct uart_config *
  */
 static int uart_ft9001_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	int num_tx;
 
@@ -351,6 +365,8 @@ static int uart_ft9001_fifo_fill(const struct device *dev, const uint8_t *tx_dat
  */
 static int uart_ft9001_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	int i = 0;
 
@@ -367,6 +383,8 @@ static int uart_ft9001_fifo_read(const struct device *dev, uint8_t *rx_data, con
  */
 static void uart_ft9001_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -380,6 +398,8 @@ static void uart_ft9001_irq_tx_enable(const struct device *dev)
  */
 static void uart_ft9001_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -393,6 +413,8 @@ static void uart_ft9001_irq_tx_disable(const struct device *dev)
  */
 static int uart_ft9001_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -407,6 +429,8 @@ static int uart_ft9001_irq_tx_ready(const struct device *dev)
  */
 static void uart_ft9001_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -420,6 +444,8 @@ static void uart_ft9001_irq_rx_enable(const struct device *dev)
  */
 static void uart_ft9001_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -433,6 +459,8 @@ static void uart_ft9001_irq_rx_disable(const struct device *dev)
  */
 static int uart_ft9001_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -446,6 +474,8 @@ static int uart_ft9001_irq_tx_complete(const struct device *dev)
  */
 static int uart_ft9001_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -459,6 +489,8 @@ static int uart_ft9001_irq_rx_ready(const struct device *dev)
  */
 static void uart_ft9001_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -472,6 +504,8 @@ static void uart_ft9001_irq_err_enable(const struct device *dev)
  */
 static void uart_ft9001_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t value;
 
@@ -485,6 +519,8 @@ static void uart_ft9001_irq_err_disable(const struct device *dev)
  */
 static int uart_ft9001_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ft9001_config *config = DEV_CFG(dev);
 	uint8_t fsr, fcr2;
 
@@ -503,6 +539,8 @@ static int uart_ft9001_irq_is_pending(const struct device *dev)
 static void uart_ft9001_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					 void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ft9001_data *data = DEV_DATA(dev);
 
 	data->cb = cb;
@@ -514,6 +552,8 @@ static void uart_ft9001_irq_callback_set(const struct device *dev, uart_irq_call
  */
 static void uart_ft9001_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ft9001_data *data = DEV_DATA(dev);
 
 	if (data->cb) {

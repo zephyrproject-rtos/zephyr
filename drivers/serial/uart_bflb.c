@@ -93,6 +93,8 @@ static uint32_t uart_bflb_get_clock(void)
 
 static int uart_bflb_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t status = 0;
 	uint32_t tmp = 0;
@@ -122,6 +124,8 @@ static int uart_bflb_err_check(const struct device *dev)
 
 int uart_bflb_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = 0;
 
@@ -131,6 +135,8 @@ int uart_bflb_irq_tx_ready(const struct device *dev)
 
 int uart_bflb_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = 0;
 
@@ -140,6 +146,8 @@ int uart_bflb_irq_rx_ready(const struct device *dev)
 
 int uart_bflb_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint8_t num_tx = 0U;
 
@@ -152,6 +160,8 @@ int uart_bflb_fifo_fill(const struct device *dev, const uint8_t *tx_data, int le
 
 int uart_bflb_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint8_t num_rx = 0U;
 
@@ -164,6 +174,8 @@ int uart_bflb_fifo_read(const struct device *dev, uint8_t *rx_data, const int si
 
 void uart_bflb_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = 0;
 
@@ -174,6 +186,8 @@ void uart_bflb_irq_tx_enable(const struct device *dev)
 
 void uart_bflb_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = 0;
 
@@ -185,6 +199,8 @@ void uart_bflb_irq_tx_disable(const struct device *dev)
 
 int uart_bflb_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp;
 
@@ -202,6 +218,8 @@ int uart_bflb_irq_tx_complete(const struct device *dev)
 
 void uart_bflb_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = 0;
 
@@ -212,6 +230,8 @@ void uart_bflb_irq_rx_enable(const struct device *dev)
 
 void uart_bflb_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = 0;
 
@@ -222,6 +242,8 @@ void uart_bflb_irq_rx_disable(const struct device *dev)
 
 void uart_bflb_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = 0;
 
@@ -234,6 +256,8 @@ void uart_bflb_irq_err_enable(const struct device *dev)
 
 void uart_bflb_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = 0;
 
@@ -246,6 +270,8 @@ void uart_bflb_irq_err_disable(const struct device *dev)
 
 int uart_bflb_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp = sys_read32(cfg->base_reg + UART_INT_STS_OFFSET);
 	uint32_t maskVal = sys_read32(cfg->base_reg + UART_INT_MASK_OFFSET);
@@ -258,6 +284,8 @@ void uart_bflb_irq_callback_set(const struct device *dev,
 			      uart_irq_callback_user_data_t cb,
 			      void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_data *const data = dev->data;
 
 	data->user_cb = cb;
@@ -266,6 +294,8 @@ void uart_bflb_irq_callback_set(const struct device *dev,
 
 static void uart_bflb_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_data *const data = dev->data;
 	const struct bflb_config *const cfg = dev->config;
 	uint32_t tmp;
@@ -407,6 +437,8 @@ static int uart_bflb_configure(const struct device *dev)
 static int uart_bflb_runtime_configure(const struct device *dev,
 				const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_data *data = dev->data;
 	int ret;
 
@@ -425,6 +457,8 @@ static int uart_bflb_runtime_configure(const struct device *dev,
 static int uart_bflb_runtime_config_get(const struct device *dev,
 				struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_data *data = dev->data;
 
 	*cfg = data->uart_cfg;
@@ -479,6 +513,8 @@ static int uart_bflb_deinit(const struct device *dev)
 
 static int uart_bflb_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *cfg = dev->config;
 
 	if ((sys_read32(cfg->base_reg + UART_FIFO_CONFIG_1_OFFSET) & UART_RX_FIFO_CNT_MASK) != 0) {
@@ -491,6 +527,8 @@ static int uart_bflb_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_bflb_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *cfg = dev->config;
 
 	while ((sys_read32(cfg->base_reg + UART_FIFO_CONFIG_1_OFFSET) & UART_TX_FIFO_CNT_MASK) ==
@@ -503,6 +541,8 @@ static void uart_bflb_poll_out(const struct device *dev, unsigned char c)
 static int uart_bflb_pm_control(const struct device *dev,
 			      enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bflb_config *cfg = dev->config;
 	uint32_t tmp;
 	int ret;

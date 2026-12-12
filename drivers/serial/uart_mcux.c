@@ -38,6 +38,8 @@ struct uart_mcux_data {
 static int uart_mcux_configure(const struct device *dev,
 			       const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	struct uart_mcux_data *data = dev->data;
 	uart_config_t uart_config;
@@ -116,6 +118,8 @@ FSL_FEATURE_UART_HAS_STOP_BIT_CONFIG_SUPPORT
 static int uart_mcux_config_get(const struct device *dev,
 				struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mcux_data *data = dev->data;
 
 	*cfg = data->uart_cfg;
@@ -126,6 +130,8 @@ static int uart_mcux_config_get(const struct device *dev,
 
 static int uart_mcux_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t flags = UART_GetStatusFlags(config->base);
 	int ret = -1;
@@ -140,6 +146,8 @@ static int uart_mcux_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_mcux_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 
 	while (!(UART_GetStatusFlags(config->base) & kUART_TxDataRegEmptyFlag)) {
@@ -150,6 +158,8 @@ static void uart_mcux_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_mcux_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t flags = UART_GetStatusFlags(config->base);
 	int err = 0;
@@ -178,6 +188,8 @@ static int uart_mcux_fifo_fill(const struct device *dev,
 			       const uint8_t *tx_data,
 			       int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	int num_tx = 0U;
 
@@ -193,6 +205,8 @@ static int uart_mcux_fifo_fill(const struct device *dev,
 static int uart_mcux_fifo_read(const struct device *dev, uint8_t *rx_data,
 			       const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	int num_rx = 0U;
 
@@ -207,6 +221,8 @@ static int uart_mcux_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void uart_mcux_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t mask = kUART_TxDataRegEmptyInterruptEnable;
 	pm_device_busy_set(dev);
@@ -215,6 +231,8 @@ static void uart_mcux_irq_tx_enable(const struct device *dev)
 
 static void uart_mcux_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t mask = kUART_TxDataRegEmptyInterruptEnable;
 	pm_device_busy_clear(dev);
@@ -223,6 +241,8 @@ static void uart_mcux_irq_tx_disable(const struct device *dev)
 
 static int uart_mcux_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t flags = UART_GetStatusFlags(config->base);
 
@@ -231,6 +251,8 @@ static int uart_mcux_irq_tx_complete(const struct device *dev)
 
 static int uart_mcux_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t mask = kUART_TxDataRegEmptyInterruptEnable;
 	uint32_t flags = UART_GetStatusFlags(config->base);
@@ -241,6 +263,8 @@ static int uart_mcux_irq_tx_ready(const struct device *dev)
 
 static void uart_mcux_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t mask = kUART_RxDataRegFullInterruptEnable;
 
@@ -249,6 +273,8 @@ static void uart_mcux_irq_rx_enable(const struct device *dev)
 
 static void uart_mcux_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t mask = kUART_RxDataRegFullInterruptEnable;
 
@@ -257,6 +283,8 @@ static void uart_mcux_irq_rx_disable(const struct device *dev)
 
 static int uart_mcux_irq_rx_full(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t flags = UART_GetStatusFlags(config->base);
 
@@ -274,6 +302,8 @@ static int uart_mcux_irq_rx_pending(const struct device *dev)
 
 static void uart_mcux_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t mask = kUART_NoiseErrorInterruptEnable |
 			kUART_FramingErrorInterruptEnable |
@@ -284,6 +314,8 @@ static void uart_mcux_irq_err_enable(const struct device *dev)
 
 static void uart_mcux_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	uint32_t mask = kUART_NoiseErrorInterruptEnable |
 			kUART_FramingErrorInterruptEnable |
@@ -294,6 +326,8 @@ static void uart_mcux_irq_err_disable(const struct device *dev)
 
 static int uart_mcux_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_mcux_irq_tx_ready(dev) || uart_mcux_irq_rx_pending(dev);
 }
 
@@ -301,6 +335,8 @@ static void uart_mcux_irq_callback_set(const struct device *dev,
 				       uart_irq_callback_user_data_t cb,
 				       void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mcux_data *data = dev->data;
 
 	data->callback = cb;
@@ -309,6 +345,8 @@ static void uart_mcux_irq_callback_set(const struct device *dev,
 
 static void uart_mcux_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_mcux_data *data = dev->data;
 	if (data->callback) {
 		data->callback(dev, data->cb_data);
@@ -318,6 +356,8 @@ static void uart_mcux_isr(const struct device *dev)
 
 static int uart_mcux_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 	struct uart_mcux_data *data = dev->data;
 	int err;
@@ -342,6 +382,8 @@ static int uart_mcux_init(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 static int uart_mcux_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_mcux_config *config = dev->config;
 
 	switch (action) {
