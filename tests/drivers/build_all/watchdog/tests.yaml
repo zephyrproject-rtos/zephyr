@@ -25,3 +25,7 @@ tests:
     platform_allow:
       - native_sim
       - native_sim/native/64
+  drivers.watchdog.build.renesas_rcar_wwdt:
+    filter: dt_compat_enabled("renesas,rcar-gen5-wwdt")
+    platform_allow:
+      - rcar_ironhide_x5h/r8a78000/a720
