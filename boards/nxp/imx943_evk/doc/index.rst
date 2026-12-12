@@ -71,6 +71,15 @@ and WDOG6 for ``imx943_evk/mimx94398/m7_1``. These board targets enable
 their respective watchdog instances for use with the
 :zephyr:code-sample:`watchdog` sample.
 
+XSPI NOR Flash
+--------------
+
+On Cortex-M33, XSPI1 provides access to the 64 MiB NOR flash mapped at CPU address
+``0x28000000``. The memory-mapped partitions are ``image-0`` (7 MiB at offset 0),
+``image-1`` (7 MiB at offset ``0x00700000``), and ``storage`` (2 MiB at offset
+``0x00e00000``). Flash API offsets remain relative to the NOR device, not the CPU
+address space.
+
 Ethernet
 --------
 
