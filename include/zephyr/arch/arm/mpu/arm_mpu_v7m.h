@@ -172,6 +172,8 @@
 #define REGION_PPB_ATTR(size)    {(STRONGLY_ORDERED_SHAREABLE | NOT_EXEC | size | P_RW_U_NA_Msk)}
 #define REGION_IO_ATTR(size)     {(DEVICE_NON_SHAREABLE | NOT_EXEC | size | P_RW_U_NA_Msk)}
 #define REGION_EXTMEM_ATTR(size) {(STRONGLY_ORDERED_SHAREABLE | NOT_EXEC | size | NO_ACCESS_Msk)}
+/* Strongly-ordered matches Armv8 Device-nGnRnE (no early write acknowledgment). */
+#define REGION_DEVICE_ATTR(size) {(STRONGLY_ORDERED_SHAREABLE | NOT_EXEC | (size) | P_RW_U_NA_Msk)}
 
 struct arm_mpu_region_attr {
 	/* Attributes belonging to RASR (including the encoded region size) */
