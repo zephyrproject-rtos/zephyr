@@ -309,6 +309,9 @@ Boards
   :file:`st/n6/stm32n6_ns.dtsi`, since it only remaps peripheral and internal RAM ranges that are
   common to the whole STM32N6 family. Out-of-tree boards including it must update their include.
 
+* MediaTek ``mt8365`` board is renamed to ``mt8365_genio_350_evk``, as it is the
+  Genio 350 EVK.
+
 Device Drivers and Devicetree
 *****************************
 
