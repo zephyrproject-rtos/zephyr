@@ -22,6 +22,7 @@ config WUC_INIT_PRIORITY
 
 # zephyr-keep-sorted-start
 rsource "Kconfig.mcux_wuc"
+rsource "Kconfig.renesas_wuc"
 rsource "Kconfig.siwx91x"
 # zephyr-keep-sorted-stop
 

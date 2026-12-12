@@ -12,5 +12,6 @@ zephyr_library_sources_ifdef(CONFIG_WUC_MCUX_SLEEPCON wuc_nxp_sleepcon.c)
 zephyr_library_sources_ifdef(CONFIG_WUC_MCUX_WUU wuc_nxp_wuu.c)
 zephyr_library_sources_ifdef(CONFIG_WUC_NXP_RW_PMU wuc_nxp_rw_pmu.c)
 zephyr_library_sources_ifdef(CONFIG_WUC_NXP_S32_WKPU wuc_nxp_s32_wkpu.c)
+zephyr_library_sources_ifdef(CONFIG_WUC_RENESAS_RA_LPM wuc_renesas_ra_lpm.c)
 zephyr_library_sources_ifdef(CONFIG_WUC_SILABS_SIWX91X wuc_silabs_siwx91x.c)
 # zephyr-keep-sorted-stop
