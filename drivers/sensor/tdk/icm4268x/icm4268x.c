@@ -10,14 +10,12 @@
 
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/sensor/icm4268x.h>
-#include <zephyr/drivers/spi.h>
 #include <zephyr/sys/byteorder.h>
 
 #include "icm4268x.h"
 #include "icm4268x_decoder.h"
 #include "icm4268x_reg.h"
 #include "icm4268x_rtio.h"
-#include "icm4268x_spi.h"
 #include "icm4268x_trigger.h"
 
 #include <zephyr/logging/log.h>
@@ -106,9 +104,8 @@ static int icm4268x_sample_fetch(const struct device *dev, enum sensor_channel c
 {
 	uint8_t status;
 	struct icm4268x_dev_data *data = dev->data;
-	const struct icm4268x_dev_cfg *cfg = dev->config;
 
-	int res = icm4268x_spi_read(&cfg->spi, REG_INT_STATUS, &status, 1);
+	int res = icm4268x_reg_read(dev, REG_INT_STATUS, &status, 1);
 
 	if (res) {
 		return res;
@@ -295,8 +292,8 @@ int icm4268x_init(const struct device *dev)
 	const struct icm4268x_dev_cfg *cfg = dev->config;
 	int res;
 
-	if (!spi_is_ready_dt(&cfg->spi)) {
-		LOG_ERR_DEVICE_NOT_READY(cfg->spi.bus);
+	if (!cfg->bus_io->is_ready(&cfg->bus)) {
+		LOG_ERR("Bus not ready");
 		return -ENODEV;
 	}
 
@@ -447,7 +444,8 @@ void icm4268x_unlock(const struct device *dev)
 	ICM4268X_DEFINE_DATA(inst);                                                                \
                                                                                                    \
 	static const struct icm4268x_dev_cfg icm4268x_cfg_##inst = {                               \
-		.spi = SPI_DT_SPEC_INST_GET(inst, ICM4268X_SPI_CFG),                               \
+		.bus.spi = SPI_DT_SPEC_INST_GET(inst, ICM4268X_SPI_CFG),                           \
+		.bus_io = &icm4268x_bus_io_spi,                                                    \
 		.gpio_int1 = GPIO_DT_SPEC_INST_GET_OR(inst, int_gpios, {0}),                       \
 		.clk_dev = COND_CODE_1(DT_INST_CLOCKS_HAS_IDX(inst, 0),                            \
 				       (DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst))), (NULL)),        \

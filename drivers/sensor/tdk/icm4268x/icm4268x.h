@@ -10,7 +10,6 @@
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/sensor.h>
-#include <zephyr/drivers/spi.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/dt-bindings/sensor/icm42688.h>
 #include <zephyr/dt-bindings/sensor/icm42686.h>
@@ -422,12 +421,51 @@ struct icm4268x_dev_data {
  * @brief Device config (struct device)
  */
 struct icm4268x_dev_cfg {
-	struct spi_dt_spec spi;
+	union icm4268x_bus_cfg bus;
+	const struct icm4268x_bus_io *bus_io;
 	struct gpio_dt_spec gpio_int1;
 	struct gpio_dt_spec gpio_int2;
 	const struct device *clk_dev;
 	clock_control_subsys_t clk_subsys;
 };
+
+/**
+ * @brief Read from one or more registers
+ *
+ * @param dev icm4268x device pointer
+ * @param reg Start register, in any bank
+ * @param data Buffer for the register values
+ * @param len Number of bytes to read
+ *
+ * @retval 0 Success
+ * @retval <0 Bus error
+ */
+int icm4268x_reg_read(const struct device *dev, uint16_t reg, uint8_t *data, size_t len);
+
+/**
+ * @brief Write one register
+ *
+ * @param dev icm4268x device pointer
+ * @param reg Register, in any bank
+ * @param data Value to write
+ *
+ * @retval 0 Success
+ * @retval <0 Bus error
+ */
+int icm4268x_reg_write(const struct device *dev, uint16_t reg, uint8_t data);
+
+/**
+ * @brief Update the bits of one register selected by a mask
+ *
+ * @param dev icm4268x device pointer
+ * @param reg Register, in any bank
+ * @param mask Bits to update
+ * @param data New value of the field, shifted into @p mask
+ *
+ * @retval 0 Success
+ * @retval <0 Bus error
+ */
+int icm4268x_reg_update(const struct device *dev, uint16_t reg, uint8_t mask, uint8_t data);
 
 /**
  * @brief Reset the sensor
