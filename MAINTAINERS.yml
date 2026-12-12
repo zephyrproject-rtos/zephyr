@@ -2123,9 +2123,7 @@ Documentation Infrastructure:
     - sample.drivers.fpga_controller
 
 "Drivers: Firmware":
-  status: maintained
-  maintainers:
-    - LaurentiuM1234
+  status: odd fixes
   collaborators:
     - yongxu-wang15
   files:
