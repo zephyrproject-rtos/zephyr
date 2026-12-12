@@ -118,6 +118,23 @@ ZTEST(mux_api, test_disconnect)
 		   "get after reconnect failed");
 	zassert_equal(state, CONFIG_TEST_MUX_SET_VALUE_B,
 		      "route should track the reconnect value");
+#elif IS_ENABLED(CONFIG_TEST_MUX_DISCONNECT_CLEARS)
+	uint32_t state;
+
+	/* OR-bit XBAR style: disconnect clears GxSEL for the addressed output. */
+	zassert_ok(mux_control_set(mux_dev, ctrl, CONFIG_TEST_MUX_SET_VALUE_A),
+		   "set A failed");
+	zassert_ok(mux_control_disconnect(mux_dev, ctrl), "disconnect failed");
+	zassert_ok(mux_state_get(mux_dev, ctrl, &state),
+		   "get after disconnect failed");
+	zassert_equal(state, 0U, "select bit should be clear after disconnect");
+
+	zassert_ok(mux_control_set(mux_dev, ctrl, CONFIG_TEST_MUX_SET_VALUE_B),
+		   "reconnect set B failed");
+	zassert_ok(mux_state_get(mux_dev, ctrl, &state),
+		   "get after reconnect failed");
+	zassert_equal(state, CONFIG_TEST_MUX_SET_VALUE_B,
+		      "route should track the reconnect value");
 #else
 	/* Controllers without a disconnect capability report -ENOSYS. */
 	zassert_equal(mux_control_disconnect(mux_dev, ctrl), -ENOSYS,
