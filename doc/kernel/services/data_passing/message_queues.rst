@@ -146,6 +146,17 @@ Note that this api will trigger reschedule.
         }
     }
 
+If only the oldest data item should be thrown away, use
+:c:func:`k_msgq_put_overwrite` instead. It never waits, and replaces the oldest
+data item in a single atomic operation if the message queue is full.
+
+.. code-block:: c
+
+    /* send data to consumers, discarding the oldest data item if needed */
+    if (k_msgq_put_overwrite(&my_msgq, &data) > 0) {
+        /* message queue was full: the oldest data item was discarded */
+    }
+
 Reading from a Message Queue
 ============================
 

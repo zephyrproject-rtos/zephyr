@@ -5821,6 +5821,34 @@ __syscall int k_msgq_put(struct k_msgq *msgq, const void *data, k_timeout_t time
 __syscall int k_msgq_put_front(struct k_msgq *msgq, const void *data);
 
 /**
+ * @brief Send a message to the end of a message queue, overwriting the oldest
+ * message if the queue is full.
+ *
+ * If there is space in the message queue, this routine behaves the same as
+ * k_msgq_put(). If the message queue is full, the oldest message is discarded
+ * and the new message is added to the end of the queue in a single atomic
+ * operation.
+ *
+ * @note Threads that are waiting in k_msgq_put() for space in the message queue
+ * keep waiting, so their messages are added after the one sent by this routine.
+ *
+ * @note The message content is copied from @a data into @a msgq and the @a data
+ * pointer is not retained, so the message content will not be modified
+ * by this function.
+ *
+ * @note k_msgq_put_overwrite() does not block.
+ *
+ * @isr_ok
+ *
+ * @param msgq Address of the message queue.
+ * @param data Pointer to the message.
+ *
+ * @retval 0 Message sent, no message was discarded.
+ * @retval 1 Message sent, the oldest message was discarded.
+ */
+__syscall int k_msgq_put_overwrite(struct k_msgq *msgq, const void *data);
+
+/**
  * @brief Receive a message from a message queue.
  *
  * This routine receives a message from message queue @a q in a "first in,
