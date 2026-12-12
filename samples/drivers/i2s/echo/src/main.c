@@ -52,6 +52,10 @@ static struct gpio_dt_spec sw1_spec = GPIO_DT_SPEC_GET(SW1_NODE, gpios);
 #define BLOCK_COUNT (INITIAL_BLOCKS + 4)
 K_MEM_SLAB_DEFINE_STATIC(mem_slab, BLOCK_SIZE, BLOCK_COUNT, 4);
 
+#if !DT_ON_BUS(WM8731_NODE, i2c) && DT_NODE_HAS_STATUS(DT_NODELABEL(audio_codec), okay)
+#define CODEC_NODE DT_NODELABEL(audio_codec)
+#endif
+
 static int16_t echo_block[SAMPLES_PER_BLOCK];
 static volatile bool echo_enabled = true;
 static K_SEM_DEFINE(toggle_transfer, 1, 1);
@@ -256,6 +260,35 @@ static bool trigger_command(const struct device *i2s_dev_rx,
 	return true;
 }
 
+#ifdef CODEC_NODE
+static bool start_codec(const struct device *codec_dev)
+{
+	int ret;
+
+	ret = audio_codec_start(codec_dev, AUDIO_DAI_DIR_TXRX);
+	if (ret == -ENOSYS) {
+		audio_codec_start_output(codec_dev);
+	} else if (ret < 0) {
+		printk("Failed to start codec: %d\n", ret);
+		return false;
+	}
+
+	return true;
+}
+
+static void stop_codec(const struct device *codec_dev)
+{
+	int ret;
+
+	ret = audio_codec_stop(codec_dev, AUDIO_DAI_DIR_TXRX);
+	if (ret == -ENOSYS) {
+		audio_codec_stop_output(codec_dev);
+	} else if (ret < 0) {
+		printk("Failed to stop codec: %d\n", ret);
+	}
+}
+#endif
+
 int main(void)
 {
 	const struct device *const i2s_dev_rx = DEVICE_DT_GET(I2S_RX_NODE);
@@ -269,8 +302,8 @@ int main(void)
 		return 0;
 	}
 
-#elif DT_NODE_HAS_STATUS(DT_NODELABEL(audio_codec), okay)
-	const struct device *const codec_dev = DEVICE_DT_GET(DT_NODELABEL(audio_codec));
+#elif defined(CODEC_NODE)
+	const struct device *const codec_dev = DEVICE_DT_GET(CODEC_NODE);
 	struct audio_codec_cfg audio_cfg;
 	int ret;
 
@@ -287,6 +320,7 @@ int main(void)
 	audio_cfg.dai_cfg.i2s.frame_clk_freq = CONFIG_SAMPLE_FREQ;
 	audio_cfg.dai_cfg.i2s.mem_slab = &mem_slab;
 	audio_cfg.dai_cfg.i2s.block_size = BLOCK_SIZE;
+	audio_cfg.mclk_freq = CONFIG_SAMPLE_I2S_MCLK_FREQUENCY;
 	ret = audio_codec_configure(codec_dev, &audio_cfg);
 	if (ret < 0) {
 		printk("Failed to configure codec: %d\n", ret);
@@ -344,6 +378,15 @@ int main(void)
 			return 0;
 		}
 
+#ifdef CODEC_NODE
+		if (!start_codec(codec_dev)) {
+			if (!trigger_command(i2s_dev_rx, i2s_dev_tx, I2S_TRIGGER_DROP)) {
+				return 0;
+			}
+			continue;
+		}
+#endif
+
 		printk("Streams started\n");
 
 		while (k_sem_take(&toggle_transfer, K_NO_WAIT) != 0) {
@@ -365,6 +408,10 @@ int main(void)
 				break;
 			}
 		}
+
+#ifdef CODEC_NODE
+		stop_codec(codec_dev);
+#endif
 
 		if (!trigger_command(i2s_dev_rx, i2s_dev_tx,
 				     I2S_TRIGGER_DROP)) {
