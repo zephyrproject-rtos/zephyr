@@ -31,12 +31,28 @@ properties:
     default: 100
     description: |
       Time in milliseconds to hold the display in reset after asserting the reset pin.
-
   rotation:
     type: int
     default: 0
     enum:
       - 0
+      - 90
       - 180
+      - 270
     description: |
-      Display rotation clockwise in degrees. Defaults to 0, display default.
+      Display rotation (CW) in degrees.
+      If not defined, rotation is off by default.
+      Rotating by 90 degrees (or 270 with both mirrors set) is emulated row by row in
+      software, which is slower and does not support reading the display back.
+
+  h-mirror:
+    type: boolean
+    description: |
+      Enable horizontal mirroring correction.
+      Used when display appears left-right flipped despite correct rotation value.
+
+  v-mirror:
+    type: boolean
+    description: |
+      Enable vertical mirroring correction.
+      Used when display appears upside-down despite correct rotation value.
