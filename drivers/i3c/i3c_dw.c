@@ -432,6 +432,7 @@ struct dw_i3c_cmd {
 	void *buf;
 	uint16_t tx_len;
 	uint16_t rx_len;
+	uint16_t rx_read;
 	uint8_t error;
 };
 
@@ -440,6 +441,7 @@ struct dw_i3c_xfer {
 	uint32_t ncmds;
 	uint32_t nresp_seen;
 	uint32_t cmd_idx;
+	uint32_t rx_cmd_idx;
 	struct dw_i3c_cmd cmds[DW_I3C_MAX_CMD_BUF_SIZE];
 };
 
@@ -711,6 +713,99 @@ static void dw_i3c_intr_disable(const struct device *dev, uint32_t bits)
 	sys_write32(mask, dw_i3c_regs(dev) + INTR_SIGNAL_EN);
 }
 
+#ifdef CONFIG_I3C_CONTROLLER
+static uint32_t dw_i3c_rx_buf_thld_sel(uint8_t rxfifodepth)
+{
+	/*
+	 * DATA_BUFFER_THLD_CTRL_RX_BUF (bits [11:8]) encodes RX_BUF_THLD as:
+	 * 0=1, 1=4, 2=8, 3=16, 4=32, 5=64 DWORDs. Pick the largest threshold
+	 * <= rxfifodepth / 2 so long reads drain in mid-FIFO bursts.
+	 */
+	const uint8_t half = rxfifodepth / 2U;
+	uint32_t sel = 0U;
+
+	for (uint32_t code = 1U; code <= 5U; code++) {
+		if ((1U << (code + 1U)) <= half) {
+			sel = code;
+		}
+	}
+	return sel;
+}
+
+static void dw_i3c_set_rx_thld_irq(const struct device *dev, bool enable)
+{
+	struct dw_i3c_data *data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	uint32_t thld_ctrl = sys_read32(dw_i3c_regs(dev) + DATA_BUFFER_THLD_CTRL);
+	uint32_t status_en = sys_read32(dw_i3c_regs(dev) + INTR_STATUS_EN);
+	uint32_t signal_en = sys_read32(dw_i3c_regs(dev) + INTR_SIGNAL_EN);
+
+	thld_ctrl &= ~DATA_BUFFER_THLD_CTRL_RX_BUF;
+	if (enable) {
+		thld_ctrl |= FIELD_PREP(DATA_BUFFER_THLD_CTRL_RX_BUF,
+					dw_i3c_rx_buf_thld_sel(data->rxfifodepth));
+		status_en |= INTR_RX_THLD_STAT;
+		signal_en |= INTR_RX_THLD_STAT;
+		sys_write32(thld_ctrl, dw_i3c_regs(dev) + DATA_BUFFER_THLD_CTRL);
+		sys_write32(status_en, dw_i3c_regs(dev) + INTR_STATUS_EN);
+		sys_write32(signal_en, dw_i3c_regs(dev) + INTR_SIGNAL_EN);
+	} else {
+		signal_en &= ~INTR_RX_THLD_STAT;
+		status_en &= ~INTR_RX_THLD_STAT;
+		sys_write32(signal_en, dw_i3c_regs(dev) + INTR_SIGNAL_EN);
+		sys_write32(status_en, dw_i3c_regs(dev) + INTR_STATUS_EN);
+		sys_write32(thld_ctrl, dw_i3c_regs(dev) + DATA_BUFFER_THLD_CTRL);
+	}
+
+	k_spin_unlock(&data->lock, key);
+}
+
+static void dw_i3c_drain_rx_fifo(const struct device *dev)
+{
+	struct dw_i3c_data *data = dev->data;
+	struct dw_i3c_xfer *xfer = &data->xfer;
+	uint32_t rx_words =
+		DATA_BUFFER_STATUS_LEVEL_RX(sys_read32(dw_i3c_regs(dev) +
+						       DATA_BUFFER_STATUS_LEVEL));
+
+	/*
+	 * Leave at least one DWORD in the RX FIFO until dw_i3c_process_response()
+	 * records the target's actual byte count. On a short read (target ends
+	 * early via T-bit), only the final DWORD can contain padding bytes; leaving
+	 * it in the FIFO lets dw_i3c_xfers() copy the exact tail without writing
+	 * past msgs[i].num_xfer.
+	 */
+	while (rx_words > 1U && xfer->rx_cmd_idx < xfer->ncmds) {
+		struct dw_i3c_cmd *cmd = &xfer->cmds[xfer->rx_cmd_idx];
+
+		if (cmd->rx_len == 0U || cmd->buf == NULL || cmd->rx_read >= cmd->rx_len) {
+			xfer->rx_cmd_idx++;
+			continue;
+		}
+
+		if (cmd->rx_len - cmd->rx_read < 4U) {
+			dw_i3c_set_rx_thld_irq(dev, false);
+			break;
+		}
+
+		uint32_t word = sys_read32(dw_i3c_regs(dev) + RX_TX_DATA_PORT);
+
+		memcpy((uint8_t *)cmd->buf + cmd->rx_read, &word, 4U);
+		cmd->rx_read += 4U;
+		rx_words--;
+
+		if (cmd->rx_len - cmd->rx_read < 4U) {
+			dw_i3c_set_rx_thld_irq(dev, false);
+			break;
+		}
+	}
+
+	if (xfer->rx_cmd_idx >= xfer->ncmds) {
+		dw_i3c_set_rx_thld_irq(dev, false);
+	}
+}
+#endif /* CONFIG_I3C_CONTROLLER */
+
 #ifdef CONFIG_I3C_TARGET
 /**
  * @brief Drop RX bytes left in the FIFO at dynamic address assignment.
@@ -937,6 +1032,9 @@ static void dw_i3c_end_xfer(const struct device *dev, bool xfer_err)
 		}
 
 		if (xfer->ret != 0) {
+#ifdef CONFIG_I3C_CONTROLLER
+			dw_i3c_set_rx_thld_irq(dev, false);
+#endif /* CONFIG_I3C_CONTROLLER */
 			(void)dw_i3c_reset_fifos_and_queues(dev);
 			k_sem_give(&data->sem_xfer);
 			return;
@@ -944,6 +1042,9 @@ static void dw_i3c_end_xfer(const struct device *dev, bool xfer_err)
 
 		/* Also covers the ncmds == 0 target path */
 		if (xfer->nresp_seen >= xfer->ncmds) {
+#ifdef CONFIG_I3C_CONTROLLER
+			dw_i3c_set_rx_thld_irq(dev, false);
+#endif /* CONFIG_I3C_CONTROLLER */
 			k_sem_give(&data->sem_xfer);
 			return;
 		}
@@ -1001,6 +1102,7 @@ static void start_xfer(const struct device *dev)
 	/* Cap at the FIFO depth; dw_i3c_end_xfer() re-arms for any remainder */
 	xfer->nresp_seen = 0;
 	xfer->cmd_idx = 0;
+	xfer->rx_cmd_idx = 0;
 	xfer->ret = 0;
 	thld_ctrl = sys_read32(dw_i3c_regs(dev) + QUEUE_THLD_CTRL);
 	thld_ctrl &= ~QUEUE_THLD_CTRL_RESP_BUF_MASK;
@@ -1041,6 +1143,7 @@ static int dw_i3c_wait_for_xfer(const struct device *dev)
 	struct dw_i3c_data *data = dev->data;
 
 	if (k_sem_take(&data->sem_xfer, K_MSEC(CONFIG_I3C_DW_RW_TIMEOUT_MS)) != 0) {
+		dw_i3c_set_rx_thld_irq(dev, false);
 		LOG_ERR("%s: Transfer timeout", dev->name);
 		(void)dw_i3c_reset_fifos_and_queues(dev);
 		return -ETIMEDOUT;
@@ -1112,15 +1215,28 @@ static int dw_i3c_xfers(const struct device *dev, struct i3c_device_desc *target
 		return -EINVAL;
 	}
 
+	uint8_t nread_msgs = 0U;
+
 	for (i = 0; i < num_msgs; i++) {
+		if (msgs[i].len > 0U && msgs[i].buf == NULL) {
+			return -EINVAL;
+		}
+		if (msgs[i].len > UINT16_MAX) {
+			return -ENOTSUP;
+		}
 		if (msgs[i].flags & I2C_MSG_READ) {
-			nrxwords += DIV_ROUND_UP(msgs[i].len, 4);
+			if (msgs[i].len > 0U) {
+				nread_msgs++;
+				nrxwords += DIV_ROUND_UP(msgs[i].len, 4);
+			}
 		} else {
 			ntxwords += DIV_ROUND_UP(msgs[i].len, 4);
 		}
 	}
 
-	if (ntxwords > data->txfifodepth || nrxwords > data->rxfifodepth) {
+	if (ntxwords > data->txfifodepth ||
+	    (nrxwords > data->rxfifodepth &&
+	     (nread_msgs > 1U || dw_i3c_rx_buf_thld_sel(data->rxfifodepth) == 0U))) {
 		return -ENOTSUP;
 	}
 
@@ -1244,6 +1360,10 @@ static int dw_i3c_xfers(const struct device *dev, struct i3c_device_desc *target
 		}
 	}
 
+	if (nrxwords > data->rxfifodepth) {
+		dw_i3c_set_rx_thld_irq(dev, true);
+	}
+
 	start_xfer(dev);
 
 	ret = dw_i3c_wait_for_xfer(dev);
@@ -1254,8 +1374,10 @@ static int dw_i3c_xfers(const struct device *dev, struct i3c_device_desc *target
 	for (i = 0; i < xfer->ncmds; i++) {
 		msgs[i].num_xfer = (msgs[i].flags & I3C_MSG_READ) ? xfer->cmds[i].rx_len
 								  : xfer->cmds[i].tx_len;
-		if (xfer->cmds[i].rx_len && !xfer->cmds[i].error) {
-			read_rx_fifo(dev, xfer->cmds[i].buf, xfer->cmds[i].rx_len);
+		if (xfer->ret == 0 && (msgs[i].flags & I3C_MSG_READ) &&
+		    xfer->cmds[i].rx_len > xfer->cmds[i].rx_read && !xfer->cmds[i].error) {
+			read_rx_fifo(dev, (uint8_t *)xfer->cmds[i].buf + xfer->cmds[i].rx_read,
+				     xfer->cmds[i].rx_len - xfer->cmds[i].rx_read);
 		}
 	}
 
@@ -1960,6 +2082,12 @@ static int i3c_dw_irq(const struct device *dev)
 #endif
 
 	status = sys_read32(dw_i3c_regs(dev) + INTR_STATUS);
+#ifdef CONFIG_I3C_CONTROLLER
+	if ((status & sys_read32(dw_i3c_regs(dev) + INTR_STATUS_EN) & INTR_RX_THLD_STAT) &&
+	    dw_i3c_is_current_controller(dev)) {
+		dw_i3c_drain_rx_fifo(dev);
+	}
+#endif /* CONFIG_I3C_CONTROLLER */
 	if (status & (INTR_TRANSFER_ERR_STAT | INTR_RESP_READY_STAT)) {
 		dw_i3c_end_xfer(dev, (status & INTR_TRANSFER_ERR_STAT) != 0);
 
