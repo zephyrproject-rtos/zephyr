@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Oleksii Mamontov <mamontov1@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+config LIN_STM32
+	bool "STM32 USART LIN driver"
+	default y
+	depends on DT_HAS_ST_STM32_LIN_ENABLED
+	select PINCTRL
+	select RESET
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_ST_STM32_LIN),commander-gpios)
+	help
+	  Enable the LIN controller driver for the STM32 USART in LIN mode.
+	  Requires a USART with LIN mode and receiver timeout support.
+
+if LIN_STM32
+
+config LIN_STM32_RX_TIMEOUT_BITS
+	int "Receiver timeout in bit times"
+	default 40
+	range 11 16777215
+	help
+	  Idle time on the bus, in bit times, after which a response is
+	  considered finished: end of a response of unknown length, no
+	  response, or a break not followed by a sync field (wakeup).
+	  40 bit times are about 2 ms at 19200 bit/s.
+
+config LIN_STM32_READ_UNKNOWN_LENGTH
+	bool "Allow lin_read() of a response of unknown length"
+	help
+	  Allow lin_read() with msg->data_len set to 0 in responder mode. The
+	  response is received until the receiver timeout or the next break,
+	  the last byte is reported as checksum and not verified. Used by bus
+	  monitors that do not know the frame lengths. This is an extension
+	  of the LIN API.
+
+endif # LIN_STM32
