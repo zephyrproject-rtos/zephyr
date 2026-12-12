@@ -20,6 +20,34 @@
 #include <wait_q.h>
 #include <timeslicing.h>
 
+/*
+ * Bits of struct _thread_base.cpu_mask. The mask is 32 bits wide, so there is a bit for each of the
+ * up to 32 CPUs that CONFIG_MP_MAX_NUM_CPUS allows, and none for a CPU that does not exist: the
+ * bits of the CPUs outside of that range are cleared.
+ *
+ * - CPU_MASK_ALL: the bits of all the CPUs, the mask of a thread that may run on any of them
+ * - cpu_mask_bit(n): the bit of the logical CPU n
+ * - cpu_mask_range(first, last): the bits of the logical CPUs first to last, both included
+ *
+ * cpu_mask_bit() and cpu_mask_range() assert that the CPUs they are given exist.
+ */
+#define CPU_MASK_ALL ((uint32_t)GENMASK(CONFIG_MP_MAX_NUM_CPUS - 1, 0))
+
+static inline uint32_t cpu_mask_bit(int n)
+{
+	__ASSERT((n >= 0) && (n < CONFIG_MP_MAX_NUM_CPUS), "CPU %d out of range", n);
+
+	return (uint32_t)BIT(n) & CPU_MASK_ALL;
+}
+
+static inline uint32_t cpu_mask_range(int first, int last)
+{
+	__ASSERT((first >= 0) && (first <= last) && (last < CONFIG_MP_MAX_NUM_CPUS),
+		 "CPU range %d-%d out of range", first, last);
+
+	return (uint32_t)GENMASK(last, first) & CPU_MASK_ALL;
+}
+
 #ifdef CONFIG_SMP
 
 /* Architecture SMP setup, run between PRE_KERNEL_1 and PRE_KERNEL_2. */
