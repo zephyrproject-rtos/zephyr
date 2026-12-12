@@ -16,6 +16,7 @@
 #include <soc.h>
 #include <esp_cpu.h>
 #include <esp_rom_serial_output.h>
+#include <esp_rom_sys.h>
 
 #include <esp_mcuboot_image.h>
 #include <esp_memory_utils.h>
@@ -37,6 +38,9 @@ struct cpustart_rec {
 	void *arg;
 	int vecbase;
 	volatile int *alive;
+	int ipi_line;
+	uint32_t ccount;
+	bool ccount_valid;
 };
 
 volatile struct cpustart_rec *start_rec;
@@ -78,18 +82,27 @@ static void appcpu_entry2(void)
 
 	/* Copy over VECBASE from the main CPU for an initial value
 	 * (will need to revisit this if we ever allow a user API to
-	 * change interrupt vectors at runtime).  Make sure interrupts
-	 * are locally disabled, then synthesize a PS value that will
-	 * enable them for the user code to pass to irq_unlock()
-	 * later.
+	 * change interrupt vectors at runtime).  Interrupts stay
+	 * locally disabled until the first thread runs on this CPU.
 	 */
 	__asm__ volatile("rsr.PS %0" : "=r"(ps));
 	ps &= ~(XCHAL_PS_EXCM_MASK | XCHAL_PS_INTLEVEL_MASK);
+	ps |= XCHAL_EXCM_LEVEL << XCHAL_PS_INTLEVEL_SHIFT;
 	__asm__ volatile("wsr.PS %0" : : "r"(ps));
 
 	ie = 0;
 	__asm__ volatile("wsr.INTENABLE %0" : : "r"(ie));
 	__asm__ volatile("wsr.VECBASE %0" : : "r"(start_rec->vecbase));
+	__asm__ volatile("rsync");
+
+	/* CCOUNT is per CPU, while the system timer keeps one baseline for
+	 * both. Start from the PROCPU count, which arch_cpu_start() keeps
+	 * refreshing until this CPU reports alive.
+	 */
+	while (!start_rec->ccount_valid) {
+	}
+
+	__asm__ volatile("wsr.CCOUNT %0" : : "r"(start_rec->ccount));
 	__asm__ volatile("rsync");
 
 	/* Set up the CPU pointer.  Really this should be xtensa arch
@@ -101,16 +114,23 @@ static void appcpu_entry2(void)
 
 	smp_log("ESP32: APPCPU running");
 
+	/* The kernel cannot allocate interrupts on this CPU yet. Route the
+	 * IPI source to the line PROCPU allocated for its own IPI and
+	 * reserved here; that line's handler is esp_crosscore_isr().
+	 */
+	esp_rom_route_intr_matrix(1, DT_IRQ_BY_IDX(DT_NODELABEL(ipi1), 0, irq),
+				  start_rec->ipi_line);
+	ie = BIT(start_rec->ipi_line);
+	__asm__ volatile("wsr.INTENABLE %0" : : "r"(ie));
+
 	*start_rec->alive = 1;
 	start_rec->fn(start_rec->arg);
 }
 
 /* Defines a locally callable "function" named _stack-switch().  The
  * first argument (in register a2 post-ENTRY) is the new stack pointer
- * to go into register a1.  The second (a3) is the entry point.
- * Because this never returns, a0 is used as a scratch register then
- * set to zero for the called function (a null return value is the
- * signal for "top of stack" to the debugger).
+ * to go into register a1.  The second (a3) is the entry point, which
+ * must never return.
  */
 void z_appcpu_stack_switch(void *stack, void *entry);
 __asm__("\n"
@@ -119,40 +139,23 @@ __asm__("\n"
 
 	"entry a1, 16"		"\n\t"
 
-	/* Subtle: we want the stack to be 16 bytes higher than the
-	 * top on entry to the called function, because the ABI forces
-	 * it to assume that those bytes are for its caller's A0-A3
-	 * spill area.  (In fact ENTRY instructions with stack
-	 * adjustments less than 16 are a warning condition in the
-	 * assembler). But we aren't a caller, have no bit set in
-	 * WINDOWSTART and will never be asked to spill anything.
-	 * Those 16 bytes would otherwise be wasted on the stack, so
-	 * adjust
+	/* Leave only this frame's bit in WINDOWSTART, so the callers'
+	 * frames on the ROM stack are never spilled. This frame stays
+	 * live as the callee's caller: spilling the callee's frame
+	 * reads this frame's SP from the stack, and that slot is only
+	 * written when this frame is spilled first.
 	 */
-	"addi a1, a2, 16"	"\n\t"
-
-	/* Clear WINDOWSTART so called functions never try to spill
-	 * our callers' registers into the now-garbage stack pointers
-	 * they contain.  No need to set the bit corresponding to
-	 * WINDOWBASE, our C callee will do that when it does an
-	 * ENTRY.
-	 */
-	"movi a0, 0"		"\n\t"
-	"wsr.WINDOWSTART a0"	"\n\t"
-
-	/* Clear CALLINC field of PS (you would think it would, but
-	 * our ENTRY doesn't actually do that) so the callee's ENTRY
-	 * doesn't shift the registers
-	 */
-	"rsr.PS a0"		"\n\t"
-	"movi a2, 0xfffcffff"	"\n\t"
-	"and a0, a0, a2"	"\n\t"
-	"wsr.PS a0"		"\n\t"
-
+	"rsr.WINDOWBASE a4"	"\n\t"
+	"movi a5, 1"		"\n\t"
+	"ssl a4"		"\n\t"
+	"sll a5, a5"		"\n\t"
+	"wsr.WINDOWSTART a5"	"\n\t"
 	"rsync"			"\n\t"
-	"movi a0, 0"		"\n\t"
 
-	"jx a3"			"\n\t");
+	/* The callee's ENTRY allocates its frame below the new stack top */
+	"mov a1, a2"		"\n\t"
+	"callx4 a3"		"\n\t"
+	"1: j 1b"		"\n\t");
 
 /* Carefully constructed to use no stack beyond compiler-generated ABI
  * instructions.  WE DO NOT KNOW WHERE THE STACK FOR THIS FUNCTION IS.
@@ -220,23 +223,29 @@ IRAM_ATTR static void esp_crosscore_isr(void *arg)
 {
 	ARG_UNUSED(arg);
 
-	/* Right now this interrupt is only used for IPIs */
-	z_sched_ipi();
-
 	const int core_id = esp_core_id();
 
+	/* Clear before processing, so an IPI raised while z_sched_ipi()
+	 * runs is not lost.
+	 */
 	if (core_id == 0) {
 		DPORT_WRITE_PERI_REG(DPORT_CPU_INTR_FROM_CPU_0_REG, 0);
 	} else {
 		DPORT_WRITE_PERI_REG(DPORT_CPU_INTR_FROM_CPU_1_REG, 0);
 	}
+
+	/* Right now this interrupt is only used for IPIs */
+	z_sched_ipi();
 }
 
 void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 		    arch_cpustart_t fn, void *arg)
 {
 	volatile struct cpustart_rec sr;
+	intr_handle_t ipi_handle = NULL;
 	int vb;
+	int ret;
+	unsigned int key;
 	volatile int alive_flag;
 
 	__ASSERT(cpu_num == 1, "ESP-32 supports only two CPUs");
@@ -254,44 +263,59 @@ void arch_cpu_start(int cpu_num, k_thread_stack_t *stack, int sz,
 
 	appcpu_top = K_KERNEL_STACK_BUFFER(stack) + sz;
 
-	start_rec = &sr;
-
-	esp_appcpu_start(appcpu_entry1);
-
-	while (!alive_flag) {
-	}
-
-	cpus_active[0] = true;
-	cpus_active[cpu_num] = true;
-
-	esp_intr_alloc(DT_IRQ_BY_IDX(DT_NODELABEL(ipi0), 0, irq),
+	/* FROM_CPU_INTRn must reach CPU n. The interrupt matrix routes a
+	 * source to the CPU that allocates it, so FROM_CPU_INTR0 is allocated
+	 * here, and appcpu_entry2() routes FROM_CPU_INTR1 to the same line
+	 * on the APPCPU, which is reserved there for it.
+	 */
+	ret = esp_intr_alloc(DT_IRQ_BY_IDX(DT_NODELABEL(ipi0), 0, irq),
 		ESP_PRIO_TO_FLAGS(DT_IRQ_BY_IDX(DT_NODELABEL(ipi0), 0, priority)) |
 		ESP_INT_FLAGS_CHECK(DT_IRQ_BY_IDX(DT_NODELABEL(ipi0), 0, flags)) |
 			ESP_INTR_FLAG_IRAM,
 		esp_crosscore_isr,
 		NULL,
-		NULL);
+		&ipi_handle);
+	if (ret != 0) {
+		k_panic();
+	}
 
-	esp_intr_alloc(DT_IRQ_BY_IDX(DT_NODELABEL(ipi1), 0, irq),
-		ESP_PRIO_TO_FLAGS(DT_IRQ_BY_IDX(DT_NODELABEL(ipi1), 0, priority)) |
-		ESP_INT_FLAGS_CHECK(DT_IRQ_BY_IDX(DT_NODELABEL(ipi1), 0, flags)) |
-			ESP_INTR_FLAG_IRAM,
-		esp_crosscore_isr,
-		NULL,
-		NULL);
+	sr.ipi_line = esp_intr_get_intno(ipi_handle);
+	ret = esp_intr_reserve(sr.ipi_line, cpu_num);
+	if (ret != 0) {
+		k_panic();
+	}
+
+	sr.ccount_valid = false;
+	start_rec = &sr;
+
+	/* The APPCPU is already running when esp_appcpu_start() returns.
+	 * Keep interrupts off so the sample it copies stays current.
+	 */
+	key = arch_irq_lock();
+	esp_appcpu_start(appcpu_entry1);
+
+	__asm__ volatile("rsr.CCOUNT %0" : "=r"(sr.ccount));
+	sr.ccount_valid = true;
+	while (!alive_flag) {
+		__asm__ volatile("rsr.CCOUNT %0" : "=r"(sr.ccount));
+	}
+	arch_irq_unlock(key);
+
+	cpus_active[0] = true;
+	cpus_active[cpu_num] = true;
 
 	smp_log("ESP32: APPCPU initialized");
 }
 
 void arch_sched_directed_ipi(uint32_t cpu_bitmap)
 {
-	const int core_id = esp_core_id();
+	/* FROM_CPU_INTRn is routed to CPU n */
+	cpu_bitmap &= ~BIT(esp_core_id());
 
-	ARG_UNUSED(cpu_bitmap);
-
-	if (core_id == 0) {
+	if ((cpu_bitmap & BIT(0)) != 0U) {
 		DPORT_WRITE_PERI_REG(DPORT_CPU_INTR_FROM_CPU_0_REG, DPORT_CPU_INTR_FROM_CPU_0);
-	} else {
+	}
+	if ((cpu_bitmap & BIT(1)) != 0U) {
 		DPORT_WRITE_PERI_REG(DPORT_CPU_INTR_FROM_CPU_1_REG, DPORT_CPU_INTR_FROM_CPU_1);
 	}
 }
