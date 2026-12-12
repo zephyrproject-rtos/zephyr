@@ -82,14 +82,20 @@ extern "C" {
 /**
  * @brief Create a contiguous bitmask starting at bit position @p l
  *        and ending at position @p h.
+ *
+ * The mask is bits 0 through @p h minus bits 0 through <tt>l-1</tt>. No
+ * intermediate result exceeds the type, including when @p h is its most
+ * significant bit.
  */
-#define GENMASK(h, l) (((1UL << (h)) << 1U) - (1UL << (l)))
+#define GENMASK(h, l) (((((1UL << (h)) - 1UL) << 1U) + 1UL) - ((1UL << (l)) - 1UL))
 
 /**
  * @brief Create a contiguous 64-bit bitmask starting at bit position @p l
  *        and ending at position @p h.
+ *
+ * Computed like GENMASK().
  */
-#define GENMASK64(h, l) (((1ULL << (h)) << 1U) - (1ULL << (l)))
+#define GENMASK64(h, l) (((((1ULL << (h)) - 1ULL) << 1U) + 1ULL) - ((1ULL << (l)) - 1ULL))
 
 /** @brief Check if a @p x is a power of two */
 #define IS_POWER_OF_TWO(x) (((x) != 0U) && (((x) & ((x) - 1U)) == 0U))
