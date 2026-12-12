@@ -42,6 +42,7 @@
 #include <zephyr/drivers/clock_control/clock_control_ifx_cat1.h>
 #include <zephyr/dt-bindings/clock/ifx_clock_source_common.h>
 #include <zephyr/cache.h>
+#include <zephyr/net_buf.h>
 #include "sdhc_common.h"
 
 #include "cy_sd_host.h"
@@ -62,6 +63,14 @@ LOG_MODULE_REGISTER(sdhc_infineon, CONFIG_SDHC_LOG_LEVEL);
 #define IFX_SDHC_SET_ALL_INTERRUPTS_MASK (0x61FFU)
 #define IFX_SDHC_1_8_REG_STABLE_TIME_MS  (200U) /* The 1.8 voltage regulator stable time in ms */
 #define IFX_SDHC_CLK_STABLE_TIMEOUT_US   (150000U) /* Max wait for INTERNAL_CLK_STABLE per spec */
+#define IFX_SDHC_ADMA2_ADDR_ALIGN        (4U)
+#define IFX_SDHC_ADMA2_BOUNDARY          (0x08000000U) /* DMA must not cross a 128 MiB boundary */
+
+#if defined(CONFIG_SDHC_SCATTER_GATHER_TRANSFER)
+#define IFX_SDHC_ADMA2_DESC_COUNT CONFIG_SDHC_INFINEON_ADMA2_DESC_COUNT
+#else
+#define IFX_SDHC_ADMA2_DESC_COUNT 1U
+#endif
 
 struct sdhc_infineon_config {
 	const struct pinctrl_dev_config *pincfg;
@@ -72,20 +81,18 @@ struct sdhc_infineon_config {
 #endif
 	uint8_t irq_priority;
 	IRQn_Type irq;
+	/* ADMA2 descriptors, aligned so that cleaning their lines touches nothing else */
+	uint32_t *adma_descriptor_tbl;
 };
 
-/*
- * Keep DMA descriptor's memory location as D-cache alignment, so that
- * when cleaning its cache line before DMA transfer, it would not affect other
- * memory data in same cache line, which is used by other DMA.
- */
-struct __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT) sdhc_infineon_data {
-	uint32_t adma_descriptor_tbl[2];
+#define IFX_SDHC_ADMA2_TBL_WORDS (CY_SD_HOST_ADMA2_DESCR_SIZE * IFX_SDHC_ADMA2_DESC_COUNT)
+
+struct sdhc_infineon_data {
 	struct k_sem thread_lock;
 	struct k_sem transfer_sem;
 	struct sdhc_host_props props;
 #if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-	struct ifx_cat1_clock clock;
+	struct ifx_cat1_clock clk;
 #endif
 	uint32_t irq_cause;
 	void *sdio_cb_user_data;
@@ -349,12 +356,119 @@ static int sdhc_cmd_rx_data(SDHC_Type *base, cy_stc_sd_host_data_config_t *pcmd)
 	return sdhc_host_poll_transfer_complete(base);
 }
 
+static inline bool sdhc_data_is_sg(const struct sdhc_data *data)
+{
+#if defined(CONFIG_SDHC_SCATTER_GATHER_TRANSFER)
+	return data->is_sg_data;
+#else
+	ARG_UNUSED(data);
+	return false;
+#endif
+}
+
+static void sdhc_data_cache_flush(struct sdhc_data *data)
+{
+#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
+	if (sdhc_data_is_sg(data)) {
+		for (struct net_buf *frag = data->data; frag != NULL; frag = frag->frags) {
+			sys_cache_data_flush_range(frag->data, frag->len);
+		}
+	} else {
+		sys_cache_data_flush_range(data->data, data->block_size * data->blocks);
+	}
+#else
+	ARG_UNUSED(data);
+#endif
+}
+
+static void sdhc_data_cache_invd(struct sdhc_data *data)
+{
+#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
+	if (sdhc_data_is_sg(data)) {
+		for (struct net_buf *frag = data->data; frag != NULL; frag = frag->frags) {
+			sys_cache_data_invd_range(frag->data, frag->len);
+		}
+	} else {
+		sys_cache_data_invd_range(data->data, data->block_size * data->blocks);
+	}
+#else
+	ARG_UNUSED(data);
+#endif
+}
+
+/*
+ * ADMA2 needs a 4-byte aligned address per descriptor, and the DWC_mshc core
+ * cannot cross a 128 MiB boundary within one descriptor. Empty fragments are
+ * skipped and get no descriptor.
+ */
+static int sdhc_sg_check(const struct sdhc_data *data)
+{
+	size_t total = 0U;
+	uint32_t count = 0U;
+
+	if (data->data == NULL) {
+		return -EINVAL;
+	}
+
+	for (const struct net_buf *frag = data->data; frag != NULL; frag = frag->frags) {
+		uint32_t addr = (uint32_t)(uintptr_t)frag->data;
+
+		if (frag->len == 0U) {
+			continue;
+		}
+
+		if ((count == IFX_SDHC_ADMA2_DESC_COUNT) ||
+		    ((addr & (IFX_SDHC_ADMA2_ADDR_ALIGN - 1U)) != 0U) ||
+		    (((addr ^ (addr + frag->len - 1U)) & ~(IFX_SDHC_ADMA2_BOUNDARY - 1U)) != 0U)) {
+			LOG_ERR("SG fragment %u at %p not usable", count, (void *)frag->data);
+			return -EINVAL;
+		}
+
+		total += frag->len;
+		count++;
+	}
+
+	if ((count == 0U) || (total != ((size_t)data->block_size * data->blocks))) {
+		LOG_ERR("SG length %zu is not the transfer length", total);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+static inline void sdhc_adma2_set_desc(uint32_t *desc, const uint8_t *addr, uint32_t length)
+{
+	desc[0] = (1U << CY_SD_HOST_ADMA_ATTR_VALID_POS) |
+		  (CY_SD_HOST_ADMA_TRAN << CY_SD_HOST_ADMA_ACT_POS) |
+		  (length << CY_SD_HOST_ADMA_LEN_POS);
+	desc[1] = (uint32_t)(uintptr_t)addr;
+}
+
+/* Fills the descriptor table. SG chains must have passed sdhc_sg_check(). */
+static void sdhc_adma2_fill(uint32_t *tbl, struct sdhc_data *data)
+{
+	uint32_t *desc = tbl;
+
+	if (sdhc_data_is_sg(data)) {
+		for (struct net_buf *frag = data->data; frag != NULL; frag = frag->frags) {
+			if (frag->len != 0U) {
+				sdhc_adma2_set_desc(desc, frag->data, frag->len);
+				desc += CY_SD_HOST_ADMA2_DESCR_SIZE;
+			}
+		}
+		desc -= CY_SD_HOST_ADMA2_DESCR_SIZE;
+	} else {
+		sdhc_adma2_set_desc(desc, data->data, data->block_size * data->blocks);
+	}
+
+	desc[0] |= 1U << CY_SD_HOST_ADMA_ATTR_END_POS;
+}
+
 static int sdhc_config_data_transfer(const struct device *dev, struct sdhc_data *data,
 				     cy_stc_sd_host_data_config_t *data_config)
 {
 	const struct sdhc_infineon_config *config = dev->config;
-	struct sdhc_infineon_data *const sdhc_data = dev->data;
-	uint32_t length;
+	uint32_t *tbl = config->adma_descriptor_tbl;
 
 	data_config->blockSize = data->block_size;
 	data_config->numberOfBlock = data->blocks;
@@ -363,29 +477,11 @@ static int sdhc_config_data_transfer(const struct device *dev, struct sdhc_data 
 
 	if (data_config->enableDma == true) {
 		/* ADMA2 mode. */
-		length = data->block_size * data->blocks;
-		sdhc_data->adma_descriptor_tbl[0] =
-			(1U << CY_SD_HOST_ADMA_ATTR_VALID_POS) | /* Attr Valid */
-			(1U << CY_SD_HOST_ADMA_ATTR_END_POS) |   /* Attr End */
-			(0U << CY_SD_HOST_ADMA_ATTR_INT_POS) |   /* Attr Int */
-			(CY_SD_HOST_ADMA_TRAN << CY_SD_HOST_ADMA_ACT_POS) |
-			(length << CY_SD_HOST_ADMA_LEN_POS); /* Len */
-
-		/* SDHC needs to be able to access the data_ptr that is in DTCM when using CM55.
-		 * Remap this address for access.
-		 */
-#if defined(CORE_NAME_CM55_0)
-		sdhc_data->adma_descriptor_tbl[1] = (uint32_t)cy_DTCMRemapAddr(data->data);
-		data_config->data =
-			(uint32_t *)cy_DTCMRemapAddr(&sdhc_data->adma_descriptor_tbl[0]);
-#else
-		sdhc_data->adma_descriptor_tbl[1] = (uint32_t)data->data;
-		data_config->data = (uint32_t *)&sdhc_data->adma_descriptor_tbl[0];
-#endif
+		sdhc_adma2_fill(tbl, data);
+		data_config->data = tbl;
 
 #if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-		sys_cache_data_flush_range((void *)sdhc_data->adma_descriptor_tbl,
-					   sizeof(sdhc_data->adma_descriptor_tbl));
+		sys_cache_data_flush_range((void *)tbl, IFX_SDHC_ADMA2_TBL_WORDS * sizeof(*tbl));
 #endif
 	} else {
 		data_config->data = (uint32_t *)data->data;
@@ -403,11 +499,15 @@ static int sdhc_send_cmd(const struct device *dev, cy_stc_sd_host_cmd_config_t *
 	int result = 0;
 
 	data_config.enableDma = sdhc_dma_enable(cmd_config);
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-	if ((cmd_config->dataPresent) && (data_config.enableDma == true)) {
-		sys_cache_data_flush_range(data->data, data->block_size * data->blocks);
+
+	if (cmd_config->dataPresent && (data_config.enableDma == false) &&
+	    sdhc_data_is_sg(data)) {
+		return -ENOTSUP;
 	}
-#endif
+
+	if (cmd_config->dataPresent && (data_config.enableDma == true)) {
+		sdhc_data_cache_flush(data);
+	}
 
 	/* First clear out the transfer and command complete statuses */
 	Cy_SD_Host_ClearNormalInterruptStatus(config->reg_addr,
@@ -441,12 +541,9 @@ static int sdhc_send_cmd(const struct device *dev, cy_stc_sd_host_cmd_config_t *
 					LOG_ERR("Cannot take sem!");
 				}
 
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
 				if (data_config.read == true) {
-					sys_cache_data_invd_range(data->data,
-								  data->block_size * data->blocks);
+					sdhc_data_cache_invd(data);
 				}
-#endif
 			} else {
 				/* DMA is not used - wait until all data is read. */
 				result = sdhc_cmd_rx_data(config->reg_addr, &data_config);
@@ -466,9 +563,7 @@ static int sdhc_send_cmd53(const struct device *dev, cy_stc_sd_host_cmd_config_t
 	int result = 0;
 	uint32_t retry = IFX_SDHC_SDIO_TRANSFER_TRIES;
 
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
-	sys_cache_data_flush_range(data->data, data->block_size * data->blocks);
-#endif
+	sdhc_data_cache_flush(data);
 
 	do {
 		/* Add SDIO Error Handling
@@ -522,13 +617,13 @@ static int sdhc_send_cmd53(const struct device *dev, cy_stc_sd_host_cmd_config_t
 		result = k_sem_take(&sdhc_data->transfer_sem, K_MSEC(data->timeout_ms));
 		if (result != 0U) {
 			LOG_ERR("Cannot take sem!");
+			/* Stop the DMA before the caller reuses its buffers. */
+			(void)sdhc_infineon_reset(dev);
 		}
 
-#if defined(CONFIG_CPU_HAS_DCACHE) && defined(__DCACHE_PRESENT) && __DCACHE_PRESENT
 		if (data_Config.read == true) {
-			sys_cache_data_invd_range(data->data, data->block_size * data->blocks);
+			sdhc_data_cache_invd(data);
 		}
-#endif
 	}
 
 	return result;
@@ -543,6 +638,13 @@ static int sdhc_infineon_request(const struct device *dev, struct sdhc_command *
 	int result = 0;
 
 	LOG_DBG("Opcode: %d", cmd->opcode);
+
+	if ((data != NULL) && sdhc_data_is_sg(data)) {
+		result = sdhc_sg_check(data);
+		if (result != 0) {
+			return result;
+		}
+	}
 
 	k_sem_take(&sdhc_data->thread_lock, K_FOREVER);
 	/* Reset semaphore */
@@ -713,7 +815,7 @@ static int sdhc_change_clock(const struct device *dev, uint32_t *frequency)
 	source_freq = Cy_SysClk_ClkHfGetFrequency(CLK_HF4);
 #elif defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
 	source_freq = ifx_cat1_utils_peri_pclk_get_frequency((en_clk_dst_t)config->clk_dst,
-							     &sdhc_data->clock);
+							     &sdhc_data->clk);
 #endif
 
 	sdhc_find_best_div(source_freq, *frequency, &most_suitable_div);
@@ -1013,7 +1115,7 @@ static int sdhc_infineon_init(const struct device *dev)
 	}
 
 	/* Connect to the peripheral clock */
-	status = ifx_cat1_utils_peri_pclk_assign_divider(config->clk_dst, &sdhc_data->clock);
+	status = ifx_cat1_utils_peri_pclk_assign_divider(config->clk_dst, &sdhc_data->clk);
 	if (status != CY_RSLT_SUCCESS) {
 		return -EIO;
 	}
@@ -1073,7 +1175,7 @@ static DEVICE_API(sdhc, sdhc_infineon_api) = {
 #define PERI_INFO(n) .clock_peri_group = DT_PROP_BY_IDX(DT_INST_PHANDLE(n, clocks), peri_group, 1),
 
 #define IFX_SDHC_PERI_CLOCK_INIT(n)                                                                \
-	.clock =                                                                                   \
+	.clk =                                                                                     \
 		{                                                                                  \
 			.block = IFX_CAT1_PERIPHERAL_GROUP_ADJUST(                                 \
 				DT_PROP_BY_IDX(DT_INST_PHANDLE(n, clocks), peri_group, 0),         \
@@ -1111,13 +1213,16 @@ static DEVICE_API(sdhc, sdhc_infineon_api) = {
 		return sdhc_infineon_init(dev);                                                    \
 	}                                                                                          \
                                                                                                    \
+	static uint32_t sdhc_infineon_##n##_adma[IFX_SDHC_ADMA2_TBL_WORDS]                         \
+		__aligned(CONFIG_SDHC_BUFFER_ALIGNMENT);                                           \
 	static const struct sdhc_infineon_config sdhc_infineon_##n##_config = {                    \
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                       \
 		.cd_gpio = GPIO_DT_SPEC_INST_GET_OR(n, cd_gpios, {0}),                             \
 		.reg_addr = (SDHC_Type *)DT_INST_REG_ADDR(n),                                      \
 		IRQ_INFO(n),                                                                       \
 		IF_ENABLED(CONFIG_SOC_FAMILY_INFINEON_EDGE,                                        \
-			   (.clk_dst = DT_INST_PROP(n, clk_dst),)) };                              \
+			   (.clk_dst = DT_INST_PROP(n, clk_dst),))                                 \
+		.adma_descriptor_tbl = sdhc_infineon_##n##_adma, };                                \
                                                                                                    \
 	static struct sdhc_infineon_data sdhc_infineon_##n##_data = {                              \
 		.power_mode = SDHC_POWER_ON,                                                       \

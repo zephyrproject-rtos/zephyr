@@ -12,6 +12,7 @@ config SDHC_INFINEON_CAT1_PDL
 	select USE_INFINEON_SDIO
 	select SDHC_SUPPORTS_NATIVE_MODE
 	select SDHC_SUPPORTS_UHS
+	select SDHC_SUPPORTS_SCATTER_GATHER_TRANSFER
 	select PINCTRL
 	help
 	  This option enables the PDL based SDHC driver for Infineon family.
@@ -23,5 +24,15 @@ config SDHC_BUFFER_ALIGNMENT
 	default 1
 	help
 	  SDHC buffer should aligned to the value of DCACHE_LINE_SIZE when placed in a cacheable region.
+
+config SDHC_INFINEON_ADMA2_DESC_COUNT
+	int "ADMA2 descriptors for scatter-gather transfers"
+	default 32
+	range 1 64
+	depends on SDHC_SCATTER_GATHER_TRANSFER
+	help
+	  Maximum number of net_buf fragments in one scatter-gather request.
+	  Each fragment uses one ADMA2 descriptor. Longer chains are rejected
+	  with -EINVAL. Every fragment must start on a 4-byte aligned address.
 
 endif #SDHC_INFINEON_CAT1_PDL

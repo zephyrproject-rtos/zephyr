@@ -8,6 +8,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/sd/sd_spec.h>
+#include <zephyr/net_buf.h>
 #include <string.h>
 
 LOG_MODULE_REGISTER(sdhc_emul_core, CONFIG_SDHC_LOG_LEVEL);
@@ -467,6 +468,23 @@ static uint8_t *sdhc_emul_sdio_fn0_reg(struct sdhc_emul_card *card, uint32_t add
 	return &card->fbr[addr / 0x100U][addr % 0x100U];
 }
 
+/* Byte addr of SDIO function func: CCCR and FBR for function 0, else its buffer */
+static uint8_t *sdhc_emul_sdio_reg(struct sdhc_emul_card *card, uint8_t func, uint32_t addr)
+{
+	return (func == 0U) ? sdhc_emul_sdio_fn0_reg(card, addr) : &card->sdio_fn_buf[func][addr];
+}
+
+/* Whether the request's data is a net_buf chain rather than one buffer */
+static bool sdhc_emul_data_is_sg(const struct sdhc_data *data)
+{
+#if defined(CONFIG_SDHC_SCATTER_GATHER_TRANSFER)
+	return data->is_sg_data;
+#else
+	ARG_UNUSED(data);
+	return false;
+#endif
+}
+
 static int sdhc_emul_cmd_sdio_extended(struct sdhc_emul_card *card,
 				   struct sdhc_command *cmd,
 				   struct sdhc_data *data)
@@ -508,8 +526,6 @@ static int sdhc_emul_cmd_sdio_extended(struct sdhc_emul_card *card,
 	}
 
 	if (func == 0U) {
-		uint8_t *buf = data->data;
-
 		const uint32_t cia_end = SDIO_FBR_BASE(SDIO_MAX_IO_NUMS + 1);
 
 		if (len == 0U || addr >= cia_end || len > cia_end - addr) {
@@ -519,24 +535,39 @@ static int sdhc_emul_cmd_sdio_extended(struct sdhc_emul_card *card,
 			((addr + len - 1U) / SDIO_FBR_BASE(1)) > card->sdio_fn_count) {
 			return -EINVAL;
 		}
-		for (size_t i = 0; i < len; i++) {
-			uint8_t *reg = sdhc_emul_sdio_fn0_reg(card, addr + i);
-
-			if (write) {
-				*reg = buf[i];
-			} else {
-				buf[i] = *reg;
-			}
-		}
 	} else {
 		if (addr >= sizeof(card->sdio_fn_buf[func]) ||
 			len > sizeof(card->sdio_fn_buf[func]) - addr) {
 			return -EINVAL;
 		}
+	}
+
+	/* A scatter-gather request moves the bytes of each fragment of the chain in turn. */
+	struct net_buf *frag = sdhc_emul_data_is_sg(data) ? data->data : NULL;
+	uint8_t *flat = data->data;
+	size_t off = 0U;
+
+	if ((frag != NULL) && (net_buf_frags_len(frag) < len)) {
+		return -EINVAL;
+	}
+
+	for (size_t i = 0; i < len; i++) {
+		uint8_t *reg = sdhc_emul_sdio_reg(card, func, addr + i);
+		uint8_t *byte = &flat[i];
+
+		if (frag != NULL) {
+			while (off == frag->len) {
+				frag = frag->frags;
+				off = 0U;
+			}
+			byte = &frag->data[off];
+			off++;
+		}
+
 		if (write) {
-			memcpy(&card->sdio_fn_buf[func][addr], data->data, len);
+			*reg = *byte;
 		} else {
-			memcpy(data->data, &card->sdio_fn_buf[func][addr], len);
+			*byte = *reg;
 		}
 	}
 
@@ -573,6 +604,11 @@ int sdhc_emul_core_request(struct sdhc_emul_card *card, struct sdhc_command *cmd
 
 	if (!card->card_present) {
 		return -ENODEV;
+	}
+
+	/* Only CMD53 walks a net_buf chain, every other command takes one buffer. */
+	if ((data != NULL) && sdhc_emul_data_is_sg(data) && (cmd->opcode != SDIO_RW_EXTENDED)) {
+		return -ENOTSUP;
 	}
 
 	is_acmd = card->next_is_acmd;
