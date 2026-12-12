@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: XuanTie C908 Core CPU
+
+description: |
+  XuanTie C908 is a 64-bit dual-issue, in-order RV64GC application processor
+  core with an Sv39 MMU, PLIC, optional RVV 1.0 vector extension, and optional
+  multi-core SMP with L2 cache. Compared to the single-issue C906 (optional
+  RVV 0.7.1) it offers a wider dual-issue pipeline and RVV 1.0 support, and
+  unlike the 32-bit CLIC-based E907 microcontroller core it targets 64-bit
+  MMU/PLIC platforms.
+
+compatible: "xuantie,c908"
+
+include: riscv-common.yaml
+
+properties:
+  hardware-exec-breakpoint-count:
+    type: int
+    description: Number of hardware break points
