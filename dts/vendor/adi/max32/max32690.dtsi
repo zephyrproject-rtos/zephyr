@@ -130,6 +130,7 @@
 		flc1: flash_controller@40029400 {
 			compatible = "adi,max32-flash-controller";
 			reg = <0x40029400 0x400>;
+			ranges;
 
 			#address-cells = <1>;
 			#size-cells = <1>;
