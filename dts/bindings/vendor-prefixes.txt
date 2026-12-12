@@ -783,6 +783,7 @@ ucrobotics	uCRobotics
 udoo	Udoo
 ugoos	Ugoos Industrial Co., Ltd.
 uiap	Umeta & Ikki Automotive Parts
+ulanzi	Ulanzi
 ultrachip	UltraChip Inc.
 um	Unexpected Maker
 uniwest	United Western Technologies Corp (UniWest)
