@@ -781,9 +781,14 @@ static void test_multiple_alarms_instance(const struct device *dev)
 	counter_period_us = get_counter_period_us(dev);
 	ticks = counter_us_to_ticks(dev, counter_period_us);
 
-	err = counter_get_value(dev, &(top_cfg.ticks));
-	zassert_equal(0, err, "%s: Counter get value failed", dev->name);
-	top_cfg.ticks += ticks;
+	if (counter_is_counting_up(dev)) {
+		err = counter_get_value(dev, &(top_cfg.ticks));
+		zassert_equal(0, err, "%s: Counter get value failed", dev->name);
+		top_cfg.ticks += ticks;
+	} else {
+		/* A down counter reads near its top after reset, use the period only. */
+		top_cfg.ticks = ticks;
+	}
 
 	cntr_alarm_cfg.flags = COUNTER_ALARM_CFG_ABSOLUTE;
 	cntr_alarm_cfg.ticks = counter_us_to_ticks(dev, 2000);
