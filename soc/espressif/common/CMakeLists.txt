@@ -95,16 +95,8 @@ if((CONFIG_SOC_FAMILY_ESPRESSIF_SIMPLE_BOOT OR CONFIG_MCUBOOT) AND NOT CONFIG_SO
   endif()
 endif()
 
-if(CONFIG_SOC_FAMILY_ESPRESSIF_SIMPLE_BOOT AND NOT CONFIG_SOC_FAMILY_ESPRESSIF_LPCORE_TARGET)
-  dt_nodelabel(image_part_path NODELABEL "boot_partition")
-else()
-  dt_chosen(image_part_path PROPERTY "zephyr,code-partition")
-endif()
-dt_reg_addr(image_off PATH ${image_part_path})
-
-if(DEFINED CONFIG_BUILD_OUTPUT_ADJUST_LMA)
-  math(EXPR image_off "${image_off} + ${CONFIG_BUILD_OUTPUT_ADJUST_LMA}" OUTPUT_FORMAT HEXADECIMAL)
-endif()
+include(${CMAKE_CURRENT_LIST_DIR}/image_offset.cmake)
+espressif_image_offset(image_off)
 
 board_runner_args(esp32 "--esp-app-address=${image_off}")
 board_runner_args(esp32 "--esp-flash-size=${esptoolpy_flashsize}MB")

@@ -64,6 +64,32 @@ OpenOCD supports Zephyr RTOS thread awareness, allowing GDB to:
    :goals: build flash debug
    :gen-args: -DCONFIG_DEBUG_THREAD_INFO=y
 
+Breakpoints in Flash
+--------------------
+
+The CPU has a few hardware breakpoints. When GDB needs more of them in flash, OpenOCD
+writes the breakpoints to flash with a stub that it runs on the target. On ESP32-C5,
+ESP32-C6, ESP32-C61, ESP32-H2, ESP32-P4 and ESP32-S31, the RISC-V PMP protects the IRAM
+text, which overlaps the memory the stub runs in, and
+:kconfig:option:`CONFIG_SOC_FAMILY_ESPRESSIF_PMP_DEBUGGER_ACCESS` lets the stub through.
+This option is enabled by default with :kconfig:option:`CONFIG_DEBUG_OPTIMIZATIONS` and
+:kconfig:option:`CONFIG_NO_OPTIMIZATIONS`. Enable it in other builds that are debugged with
+more breakpoints than the CPU provides:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: <board>
+   :goals: build flash debug
+   :gen-args: -DCONFIG_SOC_FAMILY_ESPRESSIF_PMP_DEBUGGER_ACCESS=y
+
+The option weakens the protection of the IRAM text, so keep it disabled in production
+builds.
+
+With :kconfig:option:`CONFIG_USERSPACE`, OpenOCD v0.12.0-esp32-20260831 and earlier run the
+stub with the privilege of the thread the CPU stopped in, so the stub fails when the CPU
+stopped in a user thread. With these versions, use no more breakpoints than the CPU
+provides when debugging user mode code.
+
 Using a Custom OpenOCD
 ----------------------
 

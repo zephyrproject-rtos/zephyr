@@ -638,9 +638,10 @@ config PMP_NO_LOCK_GLOBAL
 config PMP_UNLOCK_ROM_FOR_DEBUG
 	bool "Unlock ROM region for debugger access"
 	help
-	  When enabled, the ROM region PMP entry is configured without
-	  the lock bit (L=0), allowing debuggers running in machine mode
-	  to set breakpoints and read instructions. NULL pointer guards
+	  When enabled, the ROM region PMP entry and the executable
+	  SoC-specific PMP regions are configured without the lock bit
+	  (L=0), allowing debuggers running in machine mode to set
+	  breakpoints and read instructions. NULL pointer guards
 	  and stack guards remain locked to catch critical bugs during
 	  development. Only enable for debug builds.
 
