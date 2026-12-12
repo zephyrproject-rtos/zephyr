@@ -14,6 +14,28 @@
 
 #include <stm32_backup_domain.h>
 
+static inline void ll_pwr_enable_backup_regulator(void)
+{
+#if defined(CONFIG_STM32_HAL2)
+	LL_PWR_EnableBackupRegulator();
+#elif defined(CONFIG_SOC_SERIES_STM32N6X)
+	LL_PWR_EnableBkpSRAMSBRetention();
+#else /* CONFIG_STM32_HAL2 */
+	LL_PWR_EnableBkUpRegulator();
+#endif /* CONFIG_STM32_HAL2 */
+}
+
+static inline uint32_t ll_pwr_is_enabled_backup_regulator(void)
+{
+#if defined(CONFIG_STM32_HAL2)
+	return LL_PWR_IsEnabledBackupRegulator();
+#elif defined(CONFIG_SOC_SERIES_STM32N6X)
+	return LL_PWR_IsEnabledBkpSRAMSBRetention();
+#else /* CONFIG_STM32_HAL2 */
+	return LL_PWR_IsEnabledBkUpRegulator();
+#endif /* CONFIG_STM32_HAL2 */
+}
+
 LOG_MODULE_REGISTER(stm32_backup_sram, CONFIG_SOC_LOG_LEVEL);
 
 struct stm32_backup_sram_config {
@@ -53,16 +75,12 @@ static int stm32_backup_sram_init(const struct device *dev)
 	 * on our behalf, before switching regulators - don't try to
 	 * enable the regulator again.
 	 */
-#elif defined(CONFIG_SOC_SERIES_STM32N6X)
-	LL_PWR_EnableBkpSRAMSBRetention();
-	while (!LL_PWR_IsEnabledBkpSRAMSBRetention()) {
-	}
 #else
 	/* enable backup sram regulator (required to retain backup SRAM content
 	 * while in standby or VBAT modes).
 	 */
-	LL_PWR_EnableBkUpRegulator();
-	while (!LL_PWR_IsEnabledBkUpRegulator()) {
+	ll_pwr_enable_backup_regulator();
+	while (!ll_pwr_is_enabled_backup_regulator()) {
 	}
 #endif
 
