@@ -21,8 +21,14 @@ LOG_MODULE_REGISTER(adc_mspm0);
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
 #include <zephyr/drivers/clock_control/mspm0_clock_control.h>
+#include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/policy.h>
 
 #define ADC_CONTEXT_USES_KERNEL_TIMER
+#ifdef CONFIG_ADC_ASYNC
+#define ADC_CONTEXT_ENABLE_ON_COMPLETE
+#endif
 #include "adc_context.h"
 
 #define ADC_MSPM0_CHANNEL_MAX            (32)
@@ -350,6 +356,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	struct adc_mspm0_regs *regs = config->regs;
 	uint32_t memresifg = (1 << data->channel_eoc) << ADC12_CPU_INT_MEMRESIFG0_OFS;
 
+	data->repeat_buffer = data->buffer;
 	regs->cpu_int.iclr |= memresifg;
 	regs->cpu_int.imask |= memresifg;
 	regs->ctl0 |= ADC12_CTL0_ENC;
@@ -366,6 +373,20 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repe
 		data->buffer += data->channel_eoc + 1;
 	}
 }
+
+#ifdef CONFIG_ADC_ASYNC
+static void adc_context_on_complete(struct adc_context *ctx, int status)
+{
+	struct adc_mspm0_data *data = CONTAINER_OF(ctx, struct adc_mspm0_data, ctx);
+
+	ARG_UNUSED(status);
+
+	if (ctx->asynchronous) {
+		pm_policy_device_power_lock_put(data->dev);
+		(void)pm_device_runtime_put_async(data->dev, K_NO_WAIT);
+	}
+}
+#endif
 
 static int adc_mspm0_acq_time_to_ticks(uint16_t acq_time, uint32_t period_ns, uint32_t *ticks)
 {
@@ -463,6 +484,11 @@ static int adc_mspm0_channel_setup(const struct device *dev,
 
 	adc_context_lock(&data->ctx, false, NULL);
 
+	ret = pm_device_runtime_get(dev);
+	if (ret < 0) {
+		goto unlock;
+	}
+
 	if (data->sample_time[ADC_MSPM0_SCOMP0] == UINT16_MAX) {
 		regs->scomp0 = sampling_time;
 		data->sample_time[ADC_MSPM0_SCOMP0] = sampling_time;
@@ -477,7 +503,7 @@ static int adc_mspm0_channel_setup(const struct device *dev,
 		data->channel_cfg[ch].stime = ADC_MSPM0_SCOMP1;
 	} else {
 		ret = -EINVAL;
-		goto unlock;
+		goto put;
 	}
 
 	switch (channel_cfg->reference) {
@@ -490,13 +516,13 @@ static int adc_mspm0_channel_setup(const struct device *dev,
 
 		if ((data->vref_flags & EXT_VREF) || !device_is_ready(config->vref_config)) {
 			ret = -EINVAL;
-			goto unlock;
+			goto put;
 		}
 
 		if (!(data->vref_flags & INT_VREF)) {
 			if (regulator_enable(config->vref_config) < 0) {
 				ret = -ENODEV;
-				goto unlock;
+				goto put;
 			}
 			data->vref_flags |= INT_VREF;
 		}
@@ -506,13 +532,13 @@ static int adc_mspm0_channel_setup(const struct device *dev,
 
 		if ((data->vref_flags & INT_VREF) || !device_is_ready(config->vref_config)) {
 			ret = -EINVAL;
-			goto unlock;
+			goto put;
 		}
 
 		if (regulator_is_enabled(config->vref_config)) {
 			LOG_ERR("Cannot use external vref: regulator is already in use");
 			ret = -EBUSY;
-			goto unlock;
+			goto put;
 		}
 
 		if (!(data->vref_flags & EXT_VREF)) {
@@ -522,10 +548,13 @@ static int adc_mspm0_channel_setup(const struct device *dev,
 #endif
 	default:
 		ret = -EINVAL;
-		goto unlock;
+		goto put;
 	}
 
 	data->channel_cfg[ch].configured = true;
+
+put:
+	(void)pm_device_runtime_put(dev);
 
 unlock:
 	adc_context_release(&data->ctx, 0);
@@ -687,7 +716,6 @@ static int adc_mspm0_read_internal(const struct device *dev, const struct adc_se
 
 	data->channel_eoc = ch_count - 1;
 	data->buffer = sequence->buffer;
-	data->repeat_buffer = data->buffer;
 
 	sequence_ret = adc_mspm0_config_sequence(dev, sequence);
 	if (sequence_ret < 0) {
@@ -704,7 +732,21 @@ static int adc_mspm0_read(const struct device *dev, const struct adc_sequence *s
 	int ret;
 
 	adc_context_lock(&data->ctx, false, NULL);
+
+	ret = pm_device_runtime_get(dev);
+	if (ret < 0) {
+		goto release;
+	}
+
+	pm_policy_device_power_lock_get(dev);
+
 	ret = adc_mspm0_read_internal(dev, sequence);
+
+	pm_policy_device_power_lock_put(dev);
+
+	(void)pm_device_runtime_put(dev);
+
+release:
 	adc_context_release(&data->ctx, ret);
 
 	return ret;
@@ -718,10 +760,90 @@ static int adc_mspm0_read_async(const struct device *dev, const struct adc_seque
 	int ret;
 
 	adc_context_lock(&data->ctx, true, async);
+
+	ret = pm_device_runtime_get(dev);
+	if (ret < 0) {
+		goto release;
+	}
+
+	pm_policy_device_power_lock_get(dev);
+
 	ret = adc_mspm0_read_internal(dev, sequence);
+	if (ret < 0) {
+		pm_policy_device_power_lock_put(dev);
+		(void)pm_device_runtime_put(dev);
+	}
+
+release:
 	adc_context_release(&data->ctx, ret);
 
 	return ret;
+}
+#endif
+
+static uint32_t adc_mspm0_power_down_mode(const struct adc_mspm0_cfg *config)
+{
+	return config->auto_pwdn ? ADC12_CTL0_PWRDN_VAL_AUTO : ADC12_CTL0_PWRDN_VAL_MANUAL;
+}
+
+static void adc_mspm0_set_power_down_mode(struct adc_mspm0_regs *regs, uint32_t mode)
+{
+	regs->ctl0 = (regs->ctl0 & ~ADC12_CTL0_PWRDN) | mode;
+}
+
+#ifdef CONFIG_PM_DEVICE
+static int adc_mspm0_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	const struct adc_mspm0_cfg *config = dev->config;
+	struct adc_mspm0_regs *regs = config->regs;
+#ifdef CONFIG_REGULATOR_MSPM0_VREF
+	struct adc_mspm0_data *data = dev->data;
+#endif
+	int ret;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		/* A node using only internal channels has no pinctrl state */
+		ret = pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_DEFAULT);
+		if ((ret < 0) && (ret != -ENOENT)) {
+			return ret;
+		}
+
+#ifdef CONFIG_REGULATOR_MSPM0_VREF
+		if ((data->vref_flags & INT_VREF) != 0U) {
+			ret = regulator_enable(config->vref_config);
+			if (ret < 0) {
+				(void)pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_SLEEP);
+				return ret;
+			}
+		}
+#endif
+
+		adc_mspm0_set_power_down_mode(regs, adc_mspm0_power_down_mode(config));
+		return 0;
+
+	case PM_DEVICE_ACTION_SUSPEND:
+		ret = pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_SLEEP);
+		if ((ret < 0) && (ret != -ENOENT)) {
+			return ret;
+		}
+
+#ifdef CONFIG_REGULATOR_MSPM0_VREF
+		if ((data->vref_flags & INT_VREF) != 0U) {
+			ret = regulator_disable(config->vref_config);
+			if (ret < 0) {
+				(void)pinctrl_apply_state(config->pinctrl, PINCTRL_STATE_DEFAULT);
+				return ret;
+			}
+		}
+#endif
+
+		adc_mspm0_set_power_down_mode(regs, ADC12_CTL0_PWRDN_VAL_AUTO);
+		return 0;
+
+	default:
+		return -ENOTSUP;
+	}
 }
 #endif
 
@@ -763,11 +885,7 @@ static int adc_mspm0_init(const struct device *dev)
 	}
 	regs->clkfreq = frange;
 
-	if (config->auto_pwdn) {
-		regs->ctl0 = (regs->ctl0 & ~ADC12_CTL0_PWRDN) | ADC12_CTL0_PWRDN_VAL_AUTO;
-	} else {
-		regs->ctl0 = (regs->ctl0 & ~ADC12_CTL0_PWRDN) | ADC12_CTL0_PWRDN_VAL_MANUAL;
-	}
+	adc_mspm0_set_power_down_mode(regs, adc_mspm0_power_down_mode(config));
 
 	data->sample_time[ADC_MSPM0_SCOMP0] = UINT16_MAX;
 	data->sample_time[ADC_MSPM0_SCOMP1] = UINT16_MAX;
@@ -779,7 +897,16 @@ static int adc_mspm0_init(const struct device *dev)
 
 	adc_context_unlock_unconditionally(&data->ctx);
 
+#ifdef CONFIG_PM_DEVICE
+	ret = adc_mspm0_pm_action(dev, PM_DEVICE_ACTION_SUSPEND);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return pm_device_driver_init(dev, adc_mspm0_pm_action);
+#else
 	return 0;
+#endif
 }
 
 #define MSPM0_ADC_VREF_MV(index)								   \
@@ -812,6 +939,7 @@ static DEVICE_API(adc, mspm0_driver_api) = {
 #define MSPM0_ADC_INIT(index)                                                                      \
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
+	PM_DEVICE_DT_INST_DEFINE(index, adc_mspm0_pm_action);                                      \
                                                                                                    \
 	BUILD_ASSERT(ADC_DT_SAMPCLK(index) != -1,                                                  \
 		     "unsupported ADC sample clock source: must be ULPCLK, SYSOSC or HFCLK");      \
@@ -851,8 +979,8 @@ static DEVICE_API(adc, mspm0_driver_api) = {
 		ADC_CONTEXT_INIT_SYNC(adc_mspm0_data_##index, ctx),                                \
 		.channel_cfg = adc_mspm0_channel_cfg_##index,                                      \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(index, &adc_mspm0_init, NULL, &adc_mspm0_data_##index,               \
-			      &adc_mspm0_cfg_##index, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY,       \
-			      &mspm0_driver_api);						   \
+	DEVICE_DT_INST_DEFINE(index, &adc_mspm0_init, PM_DEVICE_DT_INST_GET(index),                \
+			      &adc_mspm0_data_##index, &adc_mspm0_cfg_##index, POST_KERNEL,        \
+			      CONFIG_ADC_INIT_PRIORITY, &mspm0_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(MSPM0_ADC_INIT)
