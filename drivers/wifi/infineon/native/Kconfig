@@ -79,9 +79,21 @@ config WIFI_AIROC_AP
 	bool "Soft access point"
 	default y if WIFI_USAGE_MODE_AP || WIFI_USAGE_MODE_STA_AP
 	help
-	  Let the device run as an access point, open or with WPA2-PSK. The
-	  access point takes the place of the station on its network
-	  interface and cannot run while the station is connected.
+	  Let the device run as an access point, open or with WPA2-PSK.
+	  Without WIFI_AIROC_AP_STA the access point takes the place
+	  of the station on its network interface and cannot run while the
+	  station is connected.
+
+config WIFI_AIROC_AP_STA
+	bool "Access point next to the station"
+	depends on WIFI_AIROC_AP
+	default y if WIFI_USAGE_MODE_STA_AP
+	help
+	  Run the access point on a second network interface, at the same
+	  time as the station, which keeps the first one. Started while the
+	  station is connected, the access point takes the station's channel.
+	  A station joining a network on another channel while the access
+	  point runs gets no traffic through until the access point stops.
 
 config WIFI_AIROC_NATIVE_STACK_SIZE
 	int "Driver thread stack size"

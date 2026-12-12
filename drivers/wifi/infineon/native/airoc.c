@@ -64,6 +64,9 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_CDC_ERROR    BIT(0)
 #define AIROC_CDC_SET      BIT(1)
 #define AIROC_CDC_ID_SHIFT 16
+#define AIROC_CDC_IF_SHIFT 12
+#define AIROC_IF_MASK      0x0FU /* interface index in the CDC flags and the BDC header */
+#define AIROC_BDC_FLAGS2   2U
 #define AIROC_BDC_VERSION  0x20U
 #define AIROC_ETHERTYPE    0x886CU
 #define AIROC_ETH_TYPE     12U
@@ -77,6 +80,7 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_EVENT_REASON 12U
 #define AIROC_EVENT_DLEN   20U
 #define AIROC_EVENT_ADDR   24U
+#define AIROC_EVENT_BSSCFG 47U
 
 /* Window bases have bits 14:0 clear, so no window equals this. */
 #define AIROC_WINDOW_NONE UINT32_MAX
@@ -249,6 +253,9 @@ static int airoc_ctl_send(const struct device *dev, struct airoc_ctl *ctl)
 		}
 		flags = ((uint32_t)data->ctl.id << AIROC_CDC_ID_SHIFT) |
 			(ctl->set ? AIROC_CDC_SET : 0U);
+		if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)) {
+			flags |= (uint32_t)(ctl->ifidx & AIROC_IF_MASK) << AIROC_CDC_IF_SHIFT;
+		}
 	} else {
 		memset(p, 0, len);
 	}
@@ -342,6 +349,9 @@ static void airoc_rx_event(const struct device *dev, const uint8_t *p, size_t le
 	ev.type = sys_get_be32(msg + AIROC_EVENT_TYPE);
 	ev.status = sys_get_be32(msg + AIROC_EVENT_STATUS);
 	ev.reason = sys_get_be32(msg + AIROC_EVENT_REASON);
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)) {
+		ev.bsscfg = msg[AIROC_EVENT_BSSCFG];
+	}
 	ev.addr = msg + AIROC_EVENT_ADDR;
 	ev.data = p + AIROC_EVENT_LEN;
 	ev.len = MIN(sys_get_be32(msg + AIROC_EVENT_DLEN), len - AIROC_EVENT_LEN);
@@ -364,6 +374,25 @@ static void airoc_rx_data(const struct device *dev, const uint8_t *p, size_t len
 		net_pkt_unref(pkt);
 	}
 }
+
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+/* A data frame for the AP's interface */
+static void airoc_rx_iface(struct net_if *iface, const uint8_t *p, size_t len)
+{
+	struct net_pkt *pkt;
+
+	if (iface == NULL) {
+		return;
+	}
+	pkt = net_pkt_rx_alloc_with_buffer(iface, len, NET_AF_UNSPEC, 0, AIROC_RX_ALLOC);
+	if (pkt == NULL) {
+		return;
+	}
+	if (net_pkt_write(pkt, p, len) != 0 || net_recv_data(iface, pkt) != 0) {
+		net_pkt_unref(pkt);
+	}
+}
+#endif
 
 static void airoc_rx_frame(const struct device *dev, const uint8_t *frame, size_t len)
 {
@@ -394,6 +423,16 @@ static void airoc_rx_frame(const struct device *dev, const uint8_t *frame, size_
 		airoc_rx_ctl(dev, p, size);
 		return;
 	}
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+	if (chan == AIROC_CHAN_DATA && size > AIROC_BDC_FLAGS2 && data->ap.ifidx != 0U &&
+	    (p[AIROC_BDC_FLAGS2] & AIROC_IF_MASK) == data->ap.ifidx) {
+		p = airoc_rx_ether(p, &size);
+		if (p != NULL) {
+			airoc_rx_iface(data->ap.iface, p, size);
+		}
+		return;
+	}
+#endif
 	p = airoc_rx_ether(p, &size);
 	if (p == NULL) {
 		return;
@@ -485,6 +524,11 @@ static bool airoc_tx_pass(const struct device *dev)
 		/* Pad, then the BDC header: version, priority, interface, offset. */
 		memset(p, 0, AIROC_DATA_PAD_LEN + AIROC_BDC_HDR_LEN);
 		p[AIROC_DATA_PAD_LEN] = AIROC_BDC_VERSION;
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+		if (net_pkt_iface(pkt) == data->ap.iface) {
+			p[AIROC_DATA_PAD_LEN + AIROC_BDC_FLAGS2] = data->ap.ifidx & AIROC_IF_MASK;
+		}
+#endif
 		net_pkt_cursor_init(pkt);
 		if (AIROC_DATA_HDR_LEN + len > sizeof(data->tx_buf) ||
 		    net_pkt_read(pkt, data->tx_buf + AIROC_DATA_HDR_LEN, len) != 0 ||
@@ -811,11 +855,31 @@ static int airoc_send(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
+/*
+ * The first interface is the station's. With WIFI_AIROC_AP_STA a second
+ * one is the AP's, with a locally administered variant of the MAC address.
+ */
 static void airoc_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
 	struct airoc_data *data = dev->data;
 
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+	if (data->iface != NULL) {
+		memcpy(data->ap.mac, data->mac, sizeof(data->mac));
+		data->ap.mac[0] |= 0x02U;
+		if (data->ap.mac[0] == data->mac[0]) {
+			data->ap.mac[0] ^= 0x04U;
+		}
+		data->ap.iface = iface;
+		(void)net_if_set_link_addr(iface, data->ap.mac, sizeof(data->ap.mac),
+					   NET_LINK_ETHERNET);
+		ethernet_init(iface);
+		net_eth_set_if_type_wifi(iface);
+		net_if_dormant_on(iface);
+		return;
+	}
+#endif
 	(void)net_if_set_link_addr(iface, data->mac, sizeof(data->mac), NET_LINK_ETHERNET);
 	ethernet_init(iface);
 	net_eth_set_if_type_wifi(iface);
@@ -869,3 +933,7 @@ static const struct airoc_config airoc_config_0 = {
 NET_DEVICE_DT_INST_DEFINE(0, airoc_init, NULL, &airoc_data_0, &airoc_config_0,
 			  CONFIG_WIFI_INIT_PRIORITY, &airoc_api, ETHERNET_L2,
 			  NET_L2_GET_CTX_TYPE(ETHERNET_L2), NET_ETH_MTU);
+
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+NET_DEVICE_DT_INST_ADD_IFACE(0, ETHERNET_L2, NET_L2_GET_CTX_TYPE(ETHERNET_L2), NET_ETH_MTU, 1);
+#endif

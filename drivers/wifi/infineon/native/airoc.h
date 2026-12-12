@@ -108,6 +108,7 @@ struct airoc_cdc {
 #define AIROC_E_LINK         16U
 #define AIROC_E_ROAM         19U
 #define AIROC_E_PSK_SUP      46U
+#define AIROC_E_IF           54U
 #define AIROC_E_ESCAN_RESULT 69U
 #define AIROC_E_MASK_LEN     24U
 #define AIROC_EV_FLAG_LINK   BIT(0)
@@ -126,6 +127,7 @@ struct airoc_event {
 	uint32_t status;
 	uint32_t reason;
 	uint16_t flags;
+	uint8_t bsscfg; /* index of the BSS the event is about, with an AP next to the station */
 	const uint8_t *addr;
 	const uint8_t *data;
 	size_t len;
@@ -147,6 +149,7 @@ struct airoc_ctl {
 	uint16_t len;
 	uint16_t tail_len;
 	bool set;
+	uint8_t ifidx; /* firmware interface, with an AP next to the station */
 	int status;
 	airoc_ctl_done_t done;
 };
@@ -158,6 +161,7 @@ enum airoc_req_type {
 	AIROC_REQ_STATUS,
 	AIROC_REQ_AP_ENABLE,
 	AIROC_REQ_AP_DISABLE,
+	AIROC_REQ_AP_STATUS,
 };
 
 /* A management request, on the caller's stack until the driver thread answers. */
@@ -272,22 +276,30 @@ struct airoc_join {
 enum airoc_ap_state {
 	AIROC_AP_IDLE,
 	AIROC_AP_CONFIG, /* settings go out one by one */
-	AIROC_AP_START,  /* BSS up sent, waits for the link */
+	AIROC_AP_START,  /* waits for the firmware: the AP's interface or its link */
 	AIROC_AP_UP,
 	AIROC_AP_STOP, /* BSS down and AP mode off go out */
 };
 
 /*
- * The soft AP, on the primary interface while there is no station join. Its
- * settings go out through the idle join's request, buffers and credentials.
+ * The soft AP. Without WIFI_AIROC_AP_STA it takes the primary interface
+ * while there is no station join, and its settings go out through the idle
+ * join's request, buffers and credentials. With it the AP has a BSS, a
+ * firmware interface, a network interface and buffers of its own.
  */
 struct airoc_ap {
 	enum airoc_ap_state state;
 	uint8_t step;
 	uint8_t chan;
+	uint8_t ifidx;         /* firmware interface, learned when the BSS is made */
 	int status;            /* reported to req when the start or stop ends */
 	struct airoc_req *req; /* the enable or disable request waiting */
 	k_timepoint_t deadline;
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+	struct net_if *iface;
+	uint8_t mac[WIFI_MAC_ADDR_LEN];
+	struct airoc_join cfg;
+#endif
 };
 
 /* The interface status query: two reads from the firmware while connected. */

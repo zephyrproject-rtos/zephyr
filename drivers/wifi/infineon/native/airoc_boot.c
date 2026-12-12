@@ -357,6 +357,13 @@ int airoc_setup(const struct device *dev)
 		mask[AIROC_E_ASSOC_IND / 8U] |= BIT(AIROC_E_ASSOC_IND % 8U);
 		mask[AIROC_E_REASSOC_IND / 8U] |= BIT(AIROC_E_REASSOC_IND % 8U);
 	}
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)) {
+		mask[AIROC_E_IF / 8U] |= BIT(AIROC_E_IF % 8U);
+		/* A second BSS next to the station. It is set while the radio is down. */
+		val = sys_cpu_to_le32(1);
+		(void)airoc_set(dev, "apsta", &val, sizeof(val));
+		val = 0;
+	}
 	ret = airoc_set(dev, "event_msgs", mask, sizeof(mask));
 	if (ret == 0) {
 		ret = airoc_ctl_sync(dev, 0, "cur_etheraddr", false, data->mac, sizeof(data->mac),

@@ -7,7 +7,8 @@
 /*
  * The soft AP: a state machine on the driver thread, stepped by its requests,
  * the replies to its control requests, firmware events and its deadline. It
- * runs on the primary interface while there is no station join.
+ * runs on the primary interface while there is no station join or, with
+ * WIFI_AIROC_AP_STA, on a BSS and interfaces of its own.
  */
 
 #include <string.h>
@@ -24,6 +25,19 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_CHSPEC_5G        0xC000U
 #define AIROC_RATE_11MBPS      22U /* in 500 kbit/s */
 #define AIROC_PMK_PASSPHRASE   1U
+/* Index of the AP's BSS next to the station */
+#define AIROC_AP_BSSCFG        1U
+/* Interface event data: interface index, action, flags, BSS index */
+#define AIROC_IF_EV_IFIDX      0U
+#define AIROC_IF_EV_ACTION     1U
+#define AIROC_IF_EV_BSSCFG     3U
+#define AIROC_IF_ADD           1U
+#define AIROC_IF_MAX           15U
+/* Channel specification: sideband in bits 10:8, bandwidth in 13:11 */
+#define AIROC_CHSPEC_SB(s)     (((s) >> 8) & 0x7U)
+#define AIROC_CHSPEC_BW(s)     ((s) & 0x3800U)
+#define AIROC_CHSPEC_BW_40     0x1800U
+#define AIROC_CHSPEC_BW_80     0x2000U
 
 /* Settings of an AP start in the order they are sent, then those of its stop */
 enum airoc_ap_step {
@@ -42,12 +56,89 @@ enum airoc_ap_step {
 	AIROC_AP_STEP_BSS_UP,
 	AIROC_AP_STEP_BSS_DOWN,
 	AIROC_AP_STEP_AP_OFF,
+	/* Only next to a station: the station's channel, read first, and the AP's address */
+	AIROC_AP_STEP_STA_CHAN,
+	AIROC_AP_STEP_MAC,
 };
+
+/* The step after step. Next to a station the radio stays up and in station mode. */
+static uint8_t airoc_ap_next(uint8_t step)
+{
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)) {
+		if (step == AIROC_AP_STEP_STA_CHAN) {
+			return AIROC_AP_STEP_SSID;
+		}
+		if (step == AIROC_AP_STEP_SSID) {
+			return AIROC_AP_STEP_MAC;
+		}
+		if (step == AIROC_AP_STEP_MAC) {
+			return AIROC_AP_STEP_CHANSPEC;
+		}
+	}
+
+	return step + 1U;
+}
 
 /* The AP's request, buffers and credentials */
 static struct airoc_join *airoc_ap_cfg(struct airoc_data *data)
 {
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+	return &data->ap.cfg;
+#else
 	return &data->join;
+#endif
+}
+
+static struct net_if *airoc_ap_iface(struct airoc_data *data)
+{
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+	return data->ap.iface;
+#else
+	return data->iface;
+#endif
+}
+
+static const uint8_t *airoc_ap_mac(struct airoc_data *data)
+{
+#if defined(CONFIG_WIFI_AIROC_AP_STA)
+	return data->ap.mac;
+#else
+	return data->mac;
+#endif
+}
+
+/* Settings of the steps that only an AP next to a station has */
+static bool airoc_ap_sta_setting(struct airoc_data *data, const char **iovar, size_t *len)
+{
+	struct airoc_join *cfg = airoc_ap_cfg(data);
+
+	if (data->ap.step == AIROC_AP_STEP_STA_CHAN) {
+		/* The radio has one channel: a connected station's is the AP's. */
+		*iovar = "chanspec";
+		return data->join.state == AIROC_JOIN_UP;
+	}
+	/* Index of the BSS, then the address */
+	*iovar = "bsscfg:cur_etheraddr";
+	cfg->val.word[0] = sys_cpu_to_le32(AIROC_AP_BSSCFG);
+	memcpy(&cfg->val.raw[4], airoc_ap_mac(data), WIFI_MAC_ADDR_LEN);
+	*len = sizeof(uint32_t) + WIFI_MAC_ADDR_LEN;
+
+	return true;
+}
+
+/* Control channel of a channel specification, whose bits 7:0 are the centre */
+static uint8_t airoc_ap_chanspec_chan(uint16_t spec)
+{
+	uint8_t centre = (uint8_t)spec;
+
+	if (AIROC_CHSPEC_BW(spec) == AIROC_CHSPEC_BW_40) {
+		return centre - 2U + 4U * AIROC_CHSPEC_SB(spec);
+	}
+	if (AIROC_CHSPEC_BW(spec) == AIROC_CHSPEC_BW_80) {
+		return centre - 6U + 4U * AIROC_CHSPEC_SB(spec);
+	}
+
+	return centre;
 }
 
 /*
@@ -66,6 +157,9 @@ static bool airoc_ap_setting(struct airoc_data *data, uint32_t *cmd, const char 
 	*iovar = NULL;
 	*len = sizeof(uint32_t);
 	memset(&cfg->val, 0, sizeof(cfg->val));
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) && ap->step >= AIROC_AP_STEP_STA_CHAN) {
+		return airoc_ap_sta_setting(data, iovar, len);
+	}
 	switch (ap->step) {
 	case AIROC_AP_STEP_DOWN:
 	case AIROC_AP_STEP_UP:
@@ -84,6 +178,9 @@ static bool airoc_ap_setting(struct airoc_data *data, uint32_t *cmd, const char 
 	case AIROC_AP_STEP_SSID:
 		/* Index of the BSS, 0, then the length and the name */
 		*iovar = "bsscfg:ssid";
+		if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)) {
+			cfg->val.word[0] = sys_cpu_to_le32(AIROC_AP_BSSCFG);
+		}
 		cfg->val.word[1] = sys_cpu_to_le32(cfg->ssid_len);
 		memcpy(&cfg->val.raw[8], cfg->ssid, cfg->ssid_len);
 		*len = 2U * sizeof(uint32_t) + WIFI_SSID_MAX_LEN;
@@ -127,6 +224,9 @@ static bool airoc_ap_setting(struct airoc_data *data, uint32_t *cmd, const char 
 		/* Index of the BSS, 0, then up or down */
 		*iovar = "bss";
 		*len = 2U * sizeof(uint32_t);
+		if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)) {
+			cfg->val.word[0] = sys_cpu_to_le32(AIROC_AP_BSSCFG);
+		}
 		cfg->val.word[1] = sys_cpu_to_le32((ap->step == AIROC_AP_STEP_BSS_UP) ? 1U : 0U);
 		return true;
 	}
@@ -148,7 +248,7 @@ static void airoc_ap_send(const struct device *dev)
 	size_t len;
 
 	while (!airoc_ap_setting(data, &cmd, &iovar, &len)) {
-		ap->step++;
+		ap->step = airoc_ap_next(ap->step);
 	}
 	if (ap->step == AIROC_AP_STEP_KEY) {
 		/* As on a join, the firmware can lose a key right behind another request. */
@@ -157,11 +257,17 @@ static void airoc_ap_send(const struct device *dev)
 	cfg->ctl = (struct airoc_ctl){
 		.cmd = cmd,
 		.iovar = iovar,
-		.set = true,
+		.set = !(IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) &&
+			 ap->step == AIROC_AP_STEP_STA_CHAN),
 		.buf = cfg->val.raw,
 		.len = (uint16_t)len,
 		.done = airoc_ap_ctl_done,
 	};
+	/* The settings of the AP's own interface go to it, those that name the BSS do not. */
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) && ap->step >= AIROC_AP_STEP_CHANSPEC &&
+	    ap->step <= AIROC_AP_STEP_MRATE) {
+		cfg->ctl.ifidx = ap->ifidx;
+	}
 	airoc_ctl_submit(dev, &cfg->ctl);
 }
 
@@ -170,7 +276,7 @@ static void airoc_ap_end(const struct device *dev)
 {
 	struct airoc_data *data = dev->data;
 	struct airoc_ap *ap = &data->ap;
-	struct net_if *iface = data->iface;
+	struct net_if *iface = airoc_ap_iface(data);
 	struct airoc_req *req = ap->req;
 
 	ap->state = AIROC_AP_IDLE;
@@ -209,7 +315,7 @@ static void airoc_ap_up(const struct device *dev)
 {
 	struct airoc_data *data = dev->data;
 	struct airoc_ap *ap = &data->ap;
-	struct net_if *iface = data->iface;
+	struct net_if *iface = airoc_ap_iface(data);
 
 	ap->state = AIROC_AP_UP;
 	memset(airoc_ap_cfg(data)->key, 0, sizeof(data->join.key));
@@ -225,11 +331,14 @@ static void airoc_ap_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 	struct airoc_ap *ap = &data->ap;
 	/* Not every firmware has these. */
 	bool optional = ap->step == AIROC_AP_STEP_APSTA || ap->step == AIROC_AP_STEP_MFP ||
-			ap->step == AIROC_AP_STEP_MRATE;
+			ap->step == AIROC_AP_STEP_MRATE ||
+			(IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) &&
+			 ap->step == AIROC_AP_STEP_STA_CHAN);
 
 	if (ap->state == AIROC_AP_STOP) {
-		/* A stop goes on whatever the firmware says. */
-		if (ap->step == AIROC_AP_STEP_BSS_DOWN && !airoc_is_dead(data)) {
+		/* A stop goes on whatever the firmware says. Next to a station AP mode stays. */
+		if (ap->step == AIROC_AP_STEP_BSS_DOWN && !airoc_is_dead(data) &&
+		    !IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)) {
 			ap->step++;
 			airoc_ap_send(dev);
 		} else {
@@ -238,8 +347,20 @@ static void airoc_ap_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 	} else if (ctl->status != 0 && !optional) {
 		LOG_ERR("AP setting %u refused", ap->step);
 		airoc_ap_stop(dev, -EIO);
-	} else if (ap->step < AIROC_AP_STEP_BSS_UP) {
-		ap->step++;
+	} else if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) &&
+		   ap->step == AIROC_AP_STEP_SSID && ap->ifidx == 0U) {
+		/* The BSS is new: its interface comes with an event. */
+		ap->state = AIROC_AP_START;
+		ap->deadline = sys_timepoint_calc(AIROC_AP_START_TIMEOUT);
+	} else if (ap->step < AIROC_AP_STEP_BSS_UP ||
+		   (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) &&
+		    ap->step > AIROC_AP_STEP_AP_OFF)) {
+		if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) &&
+		    ap->step == AIROC_AP_STEP_STA_CHAN && ctl->status == 0) {
+			ap->chan = airoc_ap_chanspec_chan((uint16_t)sys_le32_to_cpu(
+				airoc_ap_cfg(data)->val.word[0]));
+		}
+		ap->step = airoc_ap_next(ap->step);
 		airoc_ap_send(dev);
 	} else {
 		ap->state = AIROC_AP_START;
@@ -282,12 +403,16 @@ static int airoc_ap_enable(const struct device *dev, struct airoc_req *req)
 	struct airoc_data *data = dev->data;
 	struct airoc_ap *ap = &data->ap;
 	const struct wifi_connect_req_params *p = req->arg;
+	enum airoc_join_state join = data->join.state;
 	int ret;
 
 	if (ap->state != AIROC_AP_IDLE) {
 		return (ap->state == AIROC_AP_UP) ? -EALREADY : -EBUSY;
 	}
-	if (data->join.state != AIROC_JOIN_IDLE || data->scan.state != AIROC_SCAN_IDLE) {
+	/* Next to a station the AP waits for a join to end, or else for any scan or join. */
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)
+		    ? (join != AIROC_JOIN_IDLE && join != AIROC_JOIN_UP)
+		    : (join != AIROC_JOIN_IDLE || data->scan.state != AIROC_SCAN_IDLE)) {
 		return -EBUSY;
 	}
 	ret = airoc_ap_params(airoc_ap_cfg(data), p);
@@ -300,7 +425,8 @@ static int airoc_ap_enable(const struct device *dev, struct airoc_req *req)
 	}
 	ap->req = req;
 	ap->status = 0;
-	ap->step = AIROC_AP_STEP_DOWN;
+	ap->step = IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) ? AIROC_AP_STEP_STA_CHAN
+							       : AIROC_AP_STEP_DOWN;
 	ap->state = AIROC_AP_CONFIG;
 	airoc_ap_send(dev);
 
@@ -338,7 +464,7 @@ static void airoc_ap_status(const struct device *dev, struct airoc_req *req)
 		out->security = cfg->security;
 		out->ssid_len = cfg->ssid_len;
 		memcpy(out->ssid, cfg->ssid, cfg->ssid_len);
-		memcpy(out->bssid, data->mac, WIFI_MAC_ADDR_LEN);
+		memcpy(out->bssid, airoc_ap_mac(data), WIFI_MAC_ADDR_LEN);
 		out->channel = ap->chan;
 		out->band = (ap->chan <= 14U) ? WIFI_FREQ_BAND_2_4_GHZ : WIFI_FREQ_BAND_5_GHZ;
 	}
@@ -349,7 +475,7 @@ bool airoc_ap_busy(const struct device *dev)
 {
 	struct airoc_data *data = dev->data;
 
-	return data->ap.state != AIROC_AP_IDLE;
+	return !IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) && data->ap.state != AIROC_AP_IDLE;
 }
 
 bool airoc_ap_request(const struct device *dev, struct airoc_req *req)
@@ -357,8 +483,11 @@ bool airoc_ap_request(const struct device *dev, struct airoc_req *req)
 	struct airoc_data *data = dev->data;
 	int ret;
 
-	if (req->type == AIROC_REQ_STATUS) {
-		if (data->ap.state == AIROC_AP_IDLE) {
+	/* Next to a station the AP's interface has a status of its own. */
+	if (req->type == (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) ? AIROC_REQ_AP_STATUS
+								      : AIROC_REQ_STATUS)) {
+		if (!IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) &&
+		    data->ap.state == AIROC_AP_IDLE) {
 			return false;
 		}
 		airoc_ap_status(dev, req);
@@ -382,19 +511,52 @@ bool airoc_ap_request(const struct device *dev, struct airoc_req *req)
 	return true;
 }
 
-/* Events while the AP runs. ev->addr is the station a station event is about. */
+/* The firmware made an interface: the AP's when it is for the AP's BSS. */
+static void airoc_ap_if_event(const struct device *dev, const struct airoc_event *ev)
+{
+	struct airoc_data *data = dev->data;
+	struct airoc_ap *ap = &data->ap;
+
+	/* A wider index does not fit the interface field of requests and frames. */
+	if (ev->len <= AIROC_IF_EV_BSSCFG || ev->data[AIROC_IF_EV_ACTION] != AIROC_IF_ADD ||
+	    ev->data[AIROC_IF_EV_BSSCFG] != AIROC_AP_BSSCFG ||
+	    ev->data[AIROC_IF_EV_IFIDX] > AIROC_IF_MAX) {
+		return;
+	}
+	ap->ifidx = ev->data[AIROC_IF_EV_IFIDX];
+	if (ap->state == AIROC_AP_START && ap->step == AIROC_AP_STEP_SSID) {
+		ap->state = AIROC_AP_CONFIG;
+		ap->step = airoc_ap_next(ap->step);
+		airoc_ap_send(dev);
+	}
+}
+
+/* Events of the AP. ev->addr is the station a station event is about. */
 bool airoc_ap_event(const struct device *dev, const struct airoc_event *ev)
 {
 	struct airoc_data *data = dev->data;
 	struct airoc_ap *ap = &data->ap;
-	struct net_if *iface = data->iface;
+	struct net_if *iface = airoc_ap_iface(data);
 	struct wifi_ap_sta_info sta = {.mac_length = WIFI_MAC_ADDR_LEN};
 
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA)) {
+		if (ev->type == AIROC_E_IF) {
+			airoc_ap_if_event(dev, ev);
+			return true;
+		}
+		/* The AP's BSS: its events, even those after it stopped, are not the station's. */
+		if (ev->bsscfg != AIROC_AP_BSSCFG) {
+			return false;
+		}
+	}
 	if (ap->state == AIROC_AP_IDLE) {
-		return false;
+		return IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA);
 	}
 	if (ev->type == AIROC_E_LINK) {
-		if (ap->state == AIROC_AP_START && (ev->flags & AIROC_EV_FLAG_LINK) != 0U) {
+		if (ap->state == AIROC_AP_START &&
+		    (!IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) ||
+		     ap->step == AIROC_AP_STEP_BSS_UP) &&
+		    (ev->flags & AIROC_EV_FLAG_LINK) != 0U) {
 			airoc_ap_up(dev);
 		}
 		return true;

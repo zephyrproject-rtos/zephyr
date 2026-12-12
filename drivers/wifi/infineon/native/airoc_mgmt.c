@@ -1270,7 +1270,12 @@ static int airoc_mgmt_disconnect(const struct device *dev, struct net_if *iface)
 static int airoc_mgmt_status(const struct device *dev, struct net_if *iface,
 			     struct wifi_iface_status *status)
 {
-	ARG_UNUSED(iface);
+	struct airoc_data *data = dev->data;
+
+	/* Next to a station the AP has the second interface. */
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP_STA) && iface != data->iface) {
+		return airoc_request(dev, AIROC_REQ_AP_STATUS, status);
+	}
 
 	return airoc_request(dev, AIROC_REQ_STATUS, status);
 }

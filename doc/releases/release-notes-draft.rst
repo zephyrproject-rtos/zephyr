@@ -371,7 +371,8 @@ Libraries / Subsystems
       WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. Optionally, a WPA auto personal
       join scans for the network and uses the security it offers, and a connect request can
       name the access point and channel. With :kconfig:option:`CONFIG_WIFI_AIROC_AP` it also
-      runs an open or WPA2-PSK soft access point. The driver based on the library stays the
+      runs an open or WPA2-PSK soft access point, also next to the station with
+      :kconfig:option:`CONFIG_WIFI_AIROC_AP_STA`. The driver based on the library stays the
       default.
 
   * SNMP
