@@ -79,6 +79,7 @@ SYS_INIT(test_early_sleep_app, APPLICATION, CONFIG_KERNEL_INIT_PRIORITY_DEVICE);
  * levels.
  *
  * @see k_sleep()
+ * @verifies ZEP-SRS-28-19
  */
 ZTEST(earlysleep, test_early_sleep)
 {
