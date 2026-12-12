@@ -137,6 +137,7 @@ enum {
 	SMP_FLAG_BOND,		/* if bonding */
 	SMP_FLAG_SC_DEBUG_KEY,	/* if Secure Connection are using debug key */
 	SMP_FLAG_SEC_REQ,	/* if Security Request was sent/received */
+	SMP_FLAG_STARTING,	/* if a local start of pairing or encryption is under way */
 	SMP_FLAG_DHCHECK_WAIT,	/* if waiting for remote DHCheck (as periph) */
 	SMP_FLAG_DERIVE_LK,	/* if Link Key should be derived */
 	SMP_FLAG_BR_CONNECTED,	/* if BR/EDR channel is connected */
@@ -1809,9 +1810,10 @@ static void smp_reset(struct bt_smp *smp)
 	struct bt_conn *conn = smp->chan.chan.conn;
 
 	/* Clear flags first in case canceling of timeout fails. The SMP context
-	 * shall be marked as timed out in that case.
+	 * shall be marked as timed out in that case. SMP_FLAG_STARTING is kept:
+	 * only the start that holds it gives it up, see smp_start_claim().
 	 */
-	atomic_set(smp->flags, 0);
+	(void)atomic_and(smp->flags, BIT(SMP_FLAG_STARTING));
 
 	/* If canceling fails the timeout handler will set the timeout flag and
 	 * mark the it as timed out. No new pairing procedures shall be started
@@ -1938,7 +1940,8 @@ static void smp_pairing_complete(struct bt_smp *smp, uint8_t status)
 	smp_reset(smp);
 
 	if (conn->state == BT_CONN_CONNECTED && conn->sec_level != conn->required_sec_level) {
-		bt_smp_start_security(conn);
+		bt_smp_start_security(conn, conn->required_sec_level,
+				      atomic_test_bit(conn->flags, BT_CONN_FORCE_PAIR));
 	}
 }
 
@@ -2760,11 +2763,12 @@ static uint8_t smp_central_ident(struct bt_smp *smp, struct net_buf *buf)
 
 static int smp_init(struct bt_smp *smp)
 {
-	/* SMP_FLAG_SEC_REQ is claimed before this runs and has to stay set for
-	 * the whole procedure, so the flags are cleared without ever dropping
-	 * it.
+	/* SMP_FLAG_STARTING stays set until its holder gives it up, see
+	 * smp_start_claim(), and SMP_FLAG_SEC_REQ tells the handler of a peer's
+	 * Pairing Request that the pairing answers a Security Request of this
+	 * device, so the flags are cleared without ever dropping them.
 	 */
-	(void)atomic_and(smp->flags, BIT(SMP_FLAG_SEC_REQ));
+	(void)atomic_and(smp->flags, BIT(SMP_FLAG_SEC_REQ) | BIT(SMP_FLAG_STARTING));
 
 	/* A DH key calculation of an earlier pairing may still hold the peer's
 	 * public key, which is cleared below
@@ -2786,8 +2790,6 @@ static int smp_init(struct bt_smp *smp)
 	}
 
 	LOG_DBG("prnd %s", bt_hex(smp->prnd, 16));
-
-	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_FAIL);
 
 #if !defined(CONFIG_BT_SMP_OOB_LEGACY_PAIR_ONLY)
 	sc_public_key = bt_pub_key_get();
@@ -3019,12 +3021,45 @@ static uint8_t usable_keys(uint8_t key_dist)
 	return key_dist;
 }
 
+/* A start that blocks lets the RX thread handle the disconnection, which
+ * clears the context and takes its channel from the connection.
+ * bt_smp_disconnected() keeps SMP_FLAG_STARTING and bt_smp_accept() skips a
+ * context that has it set, so that a new connection does not take the context
+ * while the start still uses it. A start checks this after it has blocked.
+ */
+static bool smp_conn_lost(struct bt_smp *smp, struct bt_conn *conn)
+{
+	return smp->chan.chan.conn != conn;
+}
+
+/* Lets one start of pairing or encryption at a time past its checks and the
+ * calls that can block. Only the holder gives the claim up, once its start has
+ * ended; smp_reset() and smp_init() keep it.
+ */
+static int smp_start_claim(struct bt_smp *smp)
+{
+	if (atomic_test_and_set_bit(smp->flags, SMP_FLAG_STARTING)) {
+		return -EBUSY;
+	}
+
+	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
+	    atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING)) {
+		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+		return -EBUSY;
+	}
+
+	return 0;
+}
+
 #if defined(CONFIG_BT_PERIPHERAL)
-static int smp_send_security_req(struct bt_conn *conn)
+static int smp_send_security_req(struct bt_conn *conn, bt_security_t sec, bool force_pair)
 {
 	struct bt_smp *smp;
 	struct bt_smp_security_request *req;
 	struct net_buf *req_buf;
+	bt_security_t prev_sec;
+	bool prev_force_pair;
+	bool sent = false;
 	int err;
 
 	LOG_DBG("");
@@ -3038,58 +3073,117 @@ static int smp_send_security_req(struct bt_conn *conn)
 		return -EIO;
 	}
 
-	/* pairing is in progress */
-	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
-		return -EBUSY;
+	/* Pairing or encryption is in progress or is being started */
+	err = smp_start_claim(smp);
+	if (err != 0) {
+		return err;
 	}
 
-	if (atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING)) {
-		return -EBUSY;
+	/* A Security Request was sent and the peer has not answered it yet */
+	if (atomic_test_bit(smp->flags, SMP_FLAG_SEC_REQ)) {
+		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+		return -EALREADY;
 	}
+
+	/* Set only by the holder of the claim, so that a start which is refused
+	 * changes neither for the start that is under way.
+	 */
+	prev_sec = conn->required_sec_level;
+	prev_force_pair = atomic_test_bit(conn->flags, BT_CONN_FORCE_PAIR);
+	conn->required_sec_level = sec;
+	atomic_set_bit_to(conn->flags, BT_CONN_FORCE_PAIR, force_pair);
 
 	/* early verify if required sec level if reachable */
 	if (!(sec_level_reachable(smp) || smp_keys_check(conn))) {
-		return -EINVAL;
+		err = -EINVAL;
+		goto not_sent;
 	}
 
 	if (!conn->le.keys) {
 		conn->le.keys = bt_keys_get_addr(conn->id, &conn->le.dst);
 		if (!conn->le.keys) {
-			return -ENOMEM;
+			err = -ENOMEM;
+			goto not_sent;
 		}
 	}
 
-	if (atomic_test_and_set_bit(smp->flags, SMP_FLAG_SEC_REQ)) {
-		return -EALREADY;
-	}
-
-	if (smp_init(smp) != 0) {
-		atomic_clear_bit(smp->flags, SMP_FLAG_SEC_REQ);
-		return -ENOBUFS;
-	}
-
+	/* The context is left as it is: the peer can start a pairing of its own
+	 * while the request waits for its buffer, and the handler of the Pairing
+	 * Request initializes the context in either case.
+	 */
 	req_buf = smp_create_pdu(smp, BT_SMP_CMD_SECURITY_REQUEST,
 				 sizeof(*req));
 	if (!req_buf) {
-		atomic_clear_bit(smp->flags, SMP_FLAG_SEC_REQ);
-		return -ENOBUFS;
+		err = -ENOBUFS;
+		goto not_sent;
 	}
 
-	req = net_buf_add(req_buf, sizeof(*req));
-	req->auth_req = get_auth(smp, BT_SMP_AUTH_DEFAULT);
+	/* The peer can pair or encrypt, or the connection can be lost, while
+	 * the request waits for its buffer. What the start does about it is
+	 * decided, and the request queued, in one step with the host lock and
+	 * the scheduler lock held: bt_smp_recv() runs on the cooperative RX
+	 * workqueue without the host lock, so that no PDU or event of the peer
+	 * is handled in between.
+	 */
+	bt_dev_lock();
+	k_sched_lock();
 
-	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_REQ);
+	/* A failed encryption of the peer resets both, see reset_pairing() */
+	conn->required_sec_level = sec;
+	atomic_set_bit_to(conn->flags, BT_CONN_FORCE_PAIR, force_pair);
 
-	/* SMP timer is not restarted for SecRequest so don't use smp_send */
-	err = bt_l2cap_send_pdu(&smp->chan, req_buf, NULL, NULL);
-	if (err) {
+	if (smp_conn_lost(smp, conn)) {
+		err = -ENOTCONN;
+	} else if (force_pair && atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING)) {
+		/* An encryption with the keys of a bond does not pair */
+		err = -EBUSY;
+	} else if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING) ||
+		   atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING) ||
+		   (!force_pair && (conn->sec_level >= sec))) {
+		/* The procedure of the peer takes the start over, or has reached
+		 * the level already. The required level stays, and the outcome
+		 * of the procedure is checked against it.
+		 */
+		err = 0;
+	} else {
+		req = net_buf_add(req_buf, sizeof(*req));
+		req->auth_req = get_auth(smp, BT_SMP_AUTH_DEFAULT);
+
+		/* SMP timer is not restarted for SecRequest so don't use smp_send */
+		err = bt_l2cap_send_pdu(&smp->chan, req_buf, NULL, NULL);
+		sent = (err == 0);
+	}
+
+	if (sent) {
+		atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_REQ);
+		atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_FAIL);
+		atomic_set_bit(smp->flags, SMP_FLAG_SEC_REQ);
+	} else if (err == -EBUSY) {
+		/* A start that is refused changes nothing */
+		conn->required_sec_level = prev_sec;
+		atomic_set_bit_to(conn->flags, BT_CONN_FORCE_PAIR, prev_force_pair);
+	} else if (err != 0) {
+		conn->required_sec_level = conn->sec_level;
+	} else {
+		/* Taken over by the procedure of the peer, or the level is reached */
+	}
+
+	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+
+	k_sched_unlock();
+	bt_dev_unlock();
+
+	if (!sent) {
 		net_buf_unref(req_buf);
-		atomic_clear_bit(smp->flags, SMP_FLAG_SEC_REQ);
-		atomic_clear_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_REQ);
-		return err;
 	}
 
-	return 0;
+	return err;
+
+not_sent:
+	conn->required_sec_level = conn->sec_level;
+	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+
+	return err;
 }
 
 static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
@@ -3129,16 +3223,17 @@ static uint8_t smp_pairing_req(struct bt_smp *smp, struct net_buf *buf)
 		}
 	}
 
-	/* If we already sent a security request then the SMP context
-	 * is already initialized.
+	/* Also when the pairing answers a Security Request of this device:
+	 * smp_send_security_req() leaves the context as it is, so that it does
+	 * not undo a pairing that the peer starts while the request waits for
+	 * its buffer.
 	 */
-	if (!atomic_test_bit(smp->flags, SMP_FLAG_SEC_REQ)) {
-		int ret = smp_init(smp);
-
-		if (ret) {
-			return ret;
-		}
+	err = smp_init(smp);
+	if (err != 0) {
+		return err;
 	}
+
+	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_FAIL);
 
 	/* Store req for later use */
 	smp->preq[0] = BT_SMP_CMD_PAIRING_REQ;
@@ -3271,6 +3366,7 @@ static uint8_t sc_send_public_key(struct bt_smp *smp)
 }
 
 #if defined(CONFIG_BT_CENTRAL)
+/* Sends a Pairing Request. The caller holds the claim (smp_start_claim()). */
 static int smp_send_pairing_req(struct bt_conn *conn)
 {
 	struct bt_smp *smp;
@@ -3293,17 +3389,8 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 	 * phase, once pairing is complete a new pairing procedure will start.
 	 */
 	if (atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR)) {
+		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
 		return 0;
-	}
-
-	/* pairing is in progress */
-	if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
-		return -EBUSY;
-	}
-
-	/* Encryption is in progress */
-	if (atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING)) {
-		return -EBUSY;
 	}
 
 	/* early verify if required sec level if reachable */
@@ -3325,6 +3412,25 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 	req_buf = smp_create_pdu(smp, BT_SMP_CMD_PAIRING_REQ, sizeof(*req));
 	if (!req_buf) {
 		return -ENOBUFS;
+	}
+
+	/* A Pairing Failed is allowed only once the Pairing Request is queued,
+	 * not while the request waits for its buffer. The peer has nothing to
+	 * fail before that, and handling the PDU resets the context that this
+	 * start has initialized. The request is built, queued, its answers are
+	 * allowed and the claim is given up in one step, see
+	 * smp_send_security_req() for the two locks and smp_start_claim() for
+	 * the claim.
+	 */
+	bt_dev_lock();
+	k_sched_lock();
+
+	if (smp_conn_lost(smp, conn)) {
+		k_sched_unlock();
+		bt_dev_unlock();
+		net_buf_unref(req_buf);
+
+		return -ENOTCONN;
 	}
 
 	req = net_buf_add(req_buf, sizeof(*req));
@@ -3363,9 +3469,43 @@ static int smp_send_pairing_req(struct bt_conn *conn)
 
 	smp_send(smp, req_buf, NULL, NULL);
 
+	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_FAIL);
 	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_RSP);
 	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_SECURITY_REQUEST);
 	atomic_set_bit(smp->flags, SMP_FLAG_PAIRING);
+	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+
+	k_sched_unlock();
+	bt_dev_unlock();
+
+	return 0;
+}
+
+/* Starts encryption with the LTK of the bond. The caller holds the claim
+ * (smp_start_claim()).
+ */
+static int smp_start_enc(struct bt_smp *smp)
+{
+	struct bt_conn *conn = smp->chan.chan.conn;
+	struct bt_keys *keys = conn->le.keys;
+	int err;
+
+	/* Set before the command: the RX thread can handle the Encryption Change
+	 * before this thread runs again after the command, and
+	 * bt_smp_encrypt_change() ends the procedure only while the flag is set
+	 */
+	atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
+
+	/* LE SC LTK and legacy central LTK are stored in same place */
+	err = bt_conn_le_start_encryption(conn, keys->ltk.rand, keys->ltk.ediv, keys->ltk.val,
+					  keys->enc_size);
+	if (err != 0) {
+		atomic_clear_bit(smp->flags, SMP_FLAG_ENC_PENDING);
+		return err;
+	}
+
+	/* See smp_start_claim() */
+	atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
 
 	return 0;
 }
@@ -4219,6 +4359,7 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 	struct bt_conn *conn = smp->chan.chan.conn;
 	struct bt_smp_security_request *req = (void *)buf->data;
 	uint8_t auth;
+	int err;
 
 	LOG_DBG("");
 
@@ -4255,6 +4396,11 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 		/* Reject security req if not both intend to bond */
 		LOG_DBG("Bonding required");
 		return BT_SMP_ERR_UNSPECIFIED;
+	}
+
+	if (smp_start_claim(smp) != 0) {
+		/* A local start got there first */
+		return 0;
 	}
 
 	if (conn->le.keys) {
@@ -4294,19 +4440,18 @@ static uint8_t smp_security_request(struct bt_smp *smp, struct net_buf *buf)
 		goto pair;
 	}
 
-	if (bt_conn_le_start_encryption(conn, conn->le.keys->ltk.rand,
-					conn->le.keys->ltk.ediv,
-					conn->le.keys->ltk.val,
-					conn->le.keys->enc_size) < 0) {
+	err = smp_start_enc(smp);
+	if (err < 0) {
+		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
 		LOG_ERR("Failed to start encryption");
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
 
-	atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
-
 	return 0;
 pair:
-	if (smp_send_pairing_req(conn) < 0) {
+	err = smp_send_pairing_req(conn);
+	if (err < 0) {
+		atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
 		return BT_SMP_ERR_UNSPECIFIED;
 	}
 
@@ -4889,6 +5034,7 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 {
 	struct bt_smp *smp = CONTAINER_OF(chan, struct bt_smp, chan.chan);
 	struct bt_keys *keys = chan->conn->le.keys;
+	bool starting;
 
 	LOG_DBG("chan %p cid 0x%04x", chan,
 		CONTAINER_OF(chan, struct bt_l2cap_le_chan, chan)->tx.cid);
@@ -4922,7 +5068,12 @@ static void bt_smp_disconnected(struct bt_l2cap_chan *chan)
 		bt_dh_key_gen_release(smp->pkey);
 	}
 
+	starting = atomic_test_bit(smp->flags, SMP_FLAG_STARTING);
+
 	(void)memset(smp, 0, sizeof(*smp));
+
+	/* See smp_conn_lost() */
+	atomic_set_bit_to(smp->flags, SMP_FLAG_STARTING, starting);
 }
 
 static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
@@ -5898,7 +6049,7 @@ int bt_smp_auth_pairing_confirm(struct bt_conn *conn)
 }
 #endif /* !CONFIG_BT_SMP_SC_PAIR_ONLY */
 
-int bt_smp_start_security(struct bt_conn *conn)
+static int smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pair)
 {
 	/* bt_conn_set_security() and smp_pairing_complete() get here without looking again: the
 	 * connection may have entered the non-paired security model since they decided.
@@ -5919,42 +6070,58 @@ int bt_smp_start_security(struct bt_conn *conn)
 			return -ENOTCONN;
 		}
 
-		/* pairing is in progress */
-		if (atomic_test_bit(smp->flags, SMP_FLAG_PAIRING)) {
-			return -EBUSY;
-		}
-
-		/* Encryption is in progress */
-		if (atomic_test_bit(smp->flags, SMP_FLAG_ENC_PENDING)) {
-			return -EBUSY;
-		}
-
-		if (!smp_keys_check(conn)) {
-			return smp_send_pairing_req(conn);
-		}
-
-		/* LE SC LTK and legacy central LTK are stored in same place */
-		err = bt_conn_le_start_encryption(conn,
-						  conn->le.keys->ltk.rand,
-						  conn->le.keys->ltk.ediv,
-						  conn->le.keys->ltk.val,
-						  conn->le.keys->enc_size);
-		if (err) {
+		/* Pairing or encryption is in progress or is being started */
+		err = smp_start_claim(smp);
+		if (err != 0) {
 			return err;
 		}
 
-		atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_SECURITY_REQUEST);
-		atomic_set_bit(smp->flags, SMP_FLAG_ENC_PENDING);
-		return 0;
+		/* Set only by the holder of the claim, so that a start which
+		 * is refused changes neither for the start that is under way.
+		 */
+		conn->required_sec_level = sec;
+		atomic_set_bit_to(conn->flags, BT_CONN_FORCE_PAIR, force_pair);
+
+		if (!smp_keys_check(conn)) {
+			err = smp_send_pairing_req(conn);
+		} else {
+			err = smp_start_enc(smp);
+			if (err == 0) {
+				atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_SECURITY_REQUEST);
+			}
+		}
+
+		if (err != 0) {
+			conn->required_sec_level = conn->sec_level;
+			atomic_clear_bit(smp->flags, SMP_FLAG_STARTING);
+		}
+
+		return err;
 	}
 #endif /* CONFIG_BT_CENTRAL && CONFIG_BT_SMP */
 #if defined(CONFIG_BT_PERIPHERAL)
 	case BT_HCI_ROLE_PERIPHERAL:
-		return smp_send_security_req(conn);
+		return smp_send_security_req(conn, sec, force_pair);
 #endif /* CONFIG_BT_PERIPHERAL && CONFIG_BT_SMP */
 	default:
 		return -EINVAL;
 	}
+}
+
+int bt_smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pair)
+{
+	int err;
+
+	/* An application thread can be preemptible, while the RX thread, which
+	 * handles the disconnection, is cooperative. Run the start as the RX
+	 * thread does, so that the RX thread runs only where the start blocks
+	 * and smp_conn_lost() is checked after that.
+	 */
+	k_sched_lock();
+	err = smp_start_security(conn, sec, force_pair);
+	k_sched_unlock();
+
+	return err;
 }
 
 void bt_smp_update_keys(struct bt_conn *conn)
@@ -6065,7 +6232,11 @@ static int bt_smp_accept(struct bt_conn *conn, struct bt_l2cap_chan **chan)
 	for (i = 0; i < ARRAY_SIZE(bt_smp_pool); i++) {
 		struct bt_smp *smp = &bt_smp_pool[i];
 
-		if (smp->chan.chan.conn) {
+		/* A start of the previous connection still uses the context,
+		 * see smp_conn_lost()
+		 */
+		if ((smp->chan.chan.conn != NULL) ||
+		    atomic_test_bit(smp->flags, SMP_FLAG_STARTING)) {
 			continue;
 		}
 
