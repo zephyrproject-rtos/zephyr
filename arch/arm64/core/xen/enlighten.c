@@ -38,7 +38,7 @@ static int xen_map_shared_info(const shared_info_t *shared_page)
 	xatp.domid = DOMID_SELF;
 	xatp.idx = 0;
 	xatp.space = XENMAPSPACE_shared_info;
-	xatp.gpfn = (((xen_pfn_t) shared_page) >> XEN_PAGE_SHIFT);
+	xatp.gpfn = K_MEM_PHYS_ADDR((uintptr_t)shared_page) >> XEN_PAGE_SHIFT;
 
 	return HYPERVISOR_memory_op(XENMEM_add_to_physmap, &xatp);
 }
