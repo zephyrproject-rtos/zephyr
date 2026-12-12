@@ -1305,6 +1305,14 @@ Modbus
   :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE_STACK_SIZE`, provided by the common dedicated
   workqueue template. Update application configuration files to use the new options.
 
+POSIX
+=====
+
+* The non-portable pthread extensions ``pthread_setname_np()``, ``pthread_getname_np()``,
+  ``pthread_timedjoin_np()`` and ``pthread_tryjoin_np()`` are now only available when
+  :kconfig:option:`CONFIG_POSIX_NON_PORTABLE` is enabled. It is disabled by default.
+  Applications that call these functions must enable it.
+
 Shell
 =====
 
