@@ -1305,6 +1305,13 @@ Modbus
   :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE_STACK_SIZE`, provided by the common dedicated
   workqueue template. Update application configuration files to use the new options.
 
+Settings
+========
+
+* :kconfig:option:`CONFIG_ZMS_LOOKUP_CACHE_FOR_SETTINGS` has been deprecated. Instead, enable
+  :kconfig:option:`CONFIG_SETTINGS_ZMS_LOOKUP_CACHE_HASH` that only installs the settings-optimized
+  hash function in the ZMS instance used by settings, and leaves other ZMS instances unaffected.
+
 Shell
 =====
 

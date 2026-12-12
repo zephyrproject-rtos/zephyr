@@ -679,6 +679,10 @@ Cache size
 - If you use ZMS through :ref:`Settings <settings_api>`, you have to take into account that each Settings entry is
   divided into two ZMS entries. The recommendation for the cache size is to make it at least
   twice the number of Settings entries.
+- If you use ZMS through :ref:`Settings <settings_api>`, it's recommended to enable
+  :kconfig:option:`CONFIG_SETTINGS_ZMS_LOOKUP_CACHE_HASH`. It makes the ZMS instance used by
+  Settings use a lookup cache hash function that takes advantage of the ZMS ID allocation scheme
+  of the Settings backend, which minimizes the number of lookup cache collisions.
 
 Manual per-instance cache
 =========================
@@ -700,6 +704,32 @@ that instance. If no buffer is assigned, the lookup cache remains disabled for t
 
 	zms_set_lookup_cache(&zms_a, zms_a_cache, ARRAY_SIZE(zms_a_cache));
 	zms_set_lookup_cache(&zms_b, zms_b_cache, ARRAY_SIZE(zms_b_cache));
+
+Custom lookup cache hash function
+=================================
+
+By default, ZMS uses a general-purpose hash function to map ZMS IDs to lookup cache positions.
+If the ZMS IDs used by an application are allocated in a known pattern, a dedicated hash function
+can reduce the number of lookup cache collisions.
+
+When :kconfig:option:`CONFIG_ZMS_LOOKUP_CACHE_CUSTOM_HASH` is enabled, each :c:struct:`zms_fs`
+instance can provide its own hash function in the ``lookup_cache_hash`` field. The field must be
+set before calling :c:func:`zms_mount` and must not be changed afterwards. If the field is left
+set to ``NULL``, the default hash function is used for that instance. ZMS reduces the value
+returned by the hash function modulo the lookup cache size.
+
+.. code-block:: c
+
+	static uint32_t my_hash(zms_id_t id)
+	{
+		/* IDs are allocated sequentially, so use them directly as cache positions */
+		return (uint32_t)id;
+	}
+
+	static struct zms_fs fs;
+
+	fs.lookup_cache_hash = my_hash;
+	rc = zms_mount(&fs);
 
 ID size
 =======

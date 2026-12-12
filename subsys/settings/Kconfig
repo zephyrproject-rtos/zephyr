@@ -97,6 +97,17 @@ config SETTINGS_ZMS_FORCE_MOUNT
 	  Enable forcing of ZMS storage mount, wiping partition if necessary to recover from
 	  corrupted data.
 
+config SETTINGS_ZMS_LOOKUP_CACHE_HASH
+	bool "ZMS lookup cache hash function optimized for settings"
+	depends on ZMS_LOOKUP_CACHE
+	select ZMS_LOOKUP_CACHE_CUSTOM_HASH
+	help
+	  Make the settings ZMS backend use a lookup cache hash function that
+	  takes advantage of the ZMS ID allocation scheme used by the backend.
+	  This results in the least number of lookup cache collisions and, in
+	  turn, the best ZMS performance. Only the ZMS file system instance used
+	  as the settings backend is affected.
+
 endif # SETTINGS_ZMS
 
 config SETTINGS_FCB
