@@ -13,6 +13,7 @@
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
+#include <sl_wiseconnect_config.h>
 #include "rsi_system_config.h"
 #include <rsi_power_save.h>
 #include <sl_si91x_power_manager.h>

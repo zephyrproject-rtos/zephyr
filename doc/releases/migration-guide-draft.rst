@@ -1368,6 +1368,16 @@ Modules
   :ref:`external module <external_module_rust>`; add it to the application manifest to keep using
   Rust. The ``manifest.project-filter +zephyr-lang-rust`` west setting no longer has an effect.
 
+* Silicon Labs ``hal_silabs`` WiseConnect configuration macros of the SiWx91x SoCs (for example
+  ``SLI_SI917B0``, ``SL_SI91X_SI917_RAM_MEM_CONFIG`` and ``SLI_SI91X_ENABLE_BLE``) are no longer
+  passed to the compiler as global ``-D`` definitions. They are now provided by the generated
+  header :file:`sl_wiseconnect_config.h`, which is pre-included when compiling the WiseConnect
+  library. Only the device selection macros needed by :file:`si91x_device.h` are defined by
+  :file:`soc.h`. Out-of-tree SiWx91x drivers or applications that include other WiseConnect headers
+  must add ``#include <sl_wiseconnect_config.h>`` before the first WiseConnect header. Otherwise
+  the macros are missing and WiseConnect structures and register layouts may silently differ from
+  the ones used by the HAL.
+
 HostAP
 ======
 

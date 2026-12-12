@@ -14,6 +14,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <sl_wiseconnect_config.h>
 #include "rsi_gpdma.h"
 #include "rsi_rom_gpdma.h"
 

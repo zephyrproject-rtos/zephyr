@@ -8,6 +8,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/pm/pm.h>
+#include <sl_wiseconnect_config.h>
 #include <sl_si91x_power_manager.h>
 #include <sli_siwx917_soc.h>
 #include <sl_rsi_utility.h>

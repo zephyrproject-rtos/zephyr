@@ -6,6 +6,7 @@
 
 #include <zephyr/sys/util.h>
 
+#include <sl_wiseconnect_config.h>
 #include "clock_control_silabs_siwx91x_common.h"
 
 /* For sli_si91x_xtal_turn_on_request_from_m4_to_TA

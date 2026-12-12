@@ -15,6 +15,7 @@
 #include <zephyr/shell/shell.h>
 #include <zephyr/logging/log.h>
 
+#include <sl_wiseconnect_config.h>
 #include <sl_wifi.h>
 #include <firmware_upgradation.h>
 
