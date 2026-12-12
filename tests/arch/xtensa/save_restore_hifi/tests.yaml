@@ -15,3 +15,21 @@ tests:
     ignore_faults: true
     extra_configs:
       - CONFIG_XTENSA_LAZY_HIFI_SHARING=y
+  arch.xtensa.save_restore_hifi.eager.iss:
+    platform_allow:
+      - intel_adsp_iss/ace20_lnl_iss
+      - intel_adsp_iss/ace30_ptl_iss
+      - intel_adsp_iss/ace40_nvl_iss
+    tags:
+      - kernel
+    extra_configs:
+      - CONFIG_XTENSA_EAGER_HIFI_SHARING=y
+  arch.xtensa.save_restore_hifi.lazy.iss:
+    platform_allow:
+      - intel_adsp_iss/ace20_lnl_iss
+      - intel_adsp_iss/ace30_ptl_iss
+      - intel_adsp_iss/ace40_nvl_iss
+    tags:
+      - kernel
+    extra_configs:
+      - CONFIG_XTENSA_LAZY_HIFI_SHARING=y

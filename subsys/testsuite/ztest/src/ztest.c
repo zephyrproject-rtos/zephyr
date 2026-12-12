@@ -18,6 +18,10 @@
 
 #include <zephyr/sys/barrier.h>
 
+#ifdef CONFIG_ZTEST_XTENSA_SIM_EXIT
+#include <zephyr/arch/xtensa/simulator.h>
+#endif
+
 #ifndef ZTEST_UNITTEST
 static struct k_thread ztest_thread;
 #endif
@@ -1614,6 +1618,9 @@ int main(void)
 	end_report();
 	log_flush();
 	LOG_PANIC();
+#ifdef CONFIG_ZTEST_XTENSA_SIM_EXIT
+	xtensa_simulator_exit(test_status != ZTEST_STATUS_OK);
+#endif
 	if (IS_ENABLED(CONFIG_ZTEST_RETEST_IF_PASSED)) {
 		static __noinit struct {
 			uint32_t magic;

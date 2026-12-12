@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Intel Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_INTEL_ADSP_ISS
+
+config SIMULATOR_XTENSA
+	default y
+
+config CONSOLE
+	default y
+
+config GEN_ISR_TABLES
+	default y
+
+config GEN_IRQ_VECTOR_TABLE
+	default n
+
+config XTENSA_HIFI_SHARING
+	default y
+
+config MAIN_STACK_SIZE
+	default 2048
+
+config ISR_STACK_SIZE
+	default 2048
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default 10000000
+
+config XTENSA_CCOUNT_HZ
+	default 10000000
+
+config ZTEST_XTENSA_SIM_EXIT
+	default y
+
+endif

@@ -23,6 +23,27 @@ ZTEST(framework_tests, test_assert_tests)
 	zassert_not_ok(-EIO);
 }
 
+ZTEST(framework_tests, test_optional_assert_messages)
+{
+	int message_args = 0;
+
+	zassert_true(true);
+	zassume_true(true);
+	zexpect_true(true);
+	zassert_true(true, NULL);
+	zassume_true(true, NULL);
+	zexpect_true(true, NULL);
+	zassert_true(true, "Assertion message");
+	zassume_true(true, "Assumption message");
+	zexpect_true(true, "Expectation message");
+	zassert_true(true, "Assertion argument %d", ++message_args);
+	zassume_true(true, "Assumption argument %d", ++message_args);
+	zexpect_true(true, "Expectation argument %d", ++message_args);
+
+	/* The message arguments are only evaluated when messages are printed */
+	zassert_equal(message_args, CONFIG_ZTEST_ASSERT_VERBOSE ? 3 : 0);
+}
+
 ZTEST(framework_tests, test_assert_mem_equal)
 {
 	static const uint32_t expected[4] = {
