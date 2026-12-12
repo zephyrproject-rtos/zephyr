@@ -10,6 +10,7 @@
 #include <lvgl.h>
 #include <zephyr/device.h>
 #include <zephyr/input/input.h>
+#include <zephyr/kernel.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,6 +23,7 @@ struct lvgl_common_input_config {
 
 struct lvgl_common_input_data {
 	lv_indev_t *indev;
+	struct k_spinlock msgq_lock; /* Makes replacing the oldest event atomic to the reader */
 	lv_indev_data_t pending_event;
 	lv_indev_data_t previous_event;
 };

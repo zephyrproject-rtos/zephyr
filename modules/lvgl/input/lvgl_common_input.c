@@ -30,8 +30,14 @@ static void lvgl_input_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 	const struct device *dev = lv_indev_get_user_data(indev);
 	const struct lvgl_common_input_config *cfg = dev->config;
 	struct lvgl_common_input_data *common_data = dev->data;
+	k_spinlock_key_t key;
+	int ret;
 
-	if (k_msgq_get(cfg->event_msgq, data, K_NO_WAIT) != 0) {
+	key = k_spin_lock(&common_data->msgq_lock);
+	ret = k_msgq_get(cfg->event_msgq, data, K_NO_WAIT);
+	k_spin_unlock(&common_data->msgq_lock, key);
+
+	if (ret != 0) {
 		memcpy(data, &common_data->previous_event, sizeof(lv_indev_data_t));
 		if (lv_indev_get_type(indev) == LV_INDEV_TYPE_ENCODER) {
 			data->enc_diff = 0; /* For encoders, clear last movement */

@@ -7945,6 +7945,7 @@ West:
   files:
     - modules/lvgl/
     - tests/lib/gui/lvgl/
+    - tests/lib/gui/lvgl_input/
     - include/zephyr/dt-bindings/lvgl/
     - samples/modules/lvgl/
   labels:

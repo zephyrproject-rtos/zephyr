@@ -28,6 +28,31 @@ struct lvgl_pointer_input_data {
 	uint32_t point_y;
 };
 
+/* LVGL only needs the latest pointer state to be correct. If the queue is full, make room by
+ * discarding the oldest entry, as discarding the new one could lose the final release.
+ */
+static void lvgl_pointer_queue_event(struct k_msgq *msgq, struct lvgl_common_input_data *data)
+{
+	lv_indev_data_t oldest;
+	k_spinlock_key_t key;
+	bool full;
+
+	/* The lock is also taken by the reader, so an event is only discarded if the queue is
+	 * still full when the new one is added.
+	 */
+	key = k_spin_lock(&data->msgq_lock);
+	full = k_msgq_num_free_get(msgq) == 0;
+	if (full) {
+		(void)k_msgq_get(msgq, &oldest, K_NO_WAIT);
+	}
+	(void)k_msgq_put(msgq, &data->pending_event, K_NO_WAIT);
+	k_spin_unlock(&data->msgq_lock, key);
+
+	if (full) {
+		LOG_WRN("Input queue full, discarded oldest event");
+	}
+}
+
 static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
 {
 	const struct device *dev = user_data;
@@ -133,10 +158,7 @@ static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
 		point->y = cap->y_resolution - 1;
 	}
 
-	if (k_msgq_put(cfg->common_config.event_msgq, &data->common_data.pending_event,
-		       K_NO_WAIT) != 0) {
-		LOG_WRN("Could not put input data into queue");
-	}
+	lvgl_pointer_queue_event(cfg->common_config.event_msgq, &data->common_data);
 }
 
 int lvgl_pointer_input_init(const struct device *dev)
