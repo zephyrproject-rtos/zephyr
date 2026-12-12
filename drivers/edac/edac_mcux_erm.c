@@ -96,12 +96,13 @@ static int inject_set_param1(const struct device *dev, uint64_t channel)
 	struct edac_nxp_data *data = dev->data;
 	const struct edac_nxp_config *config = dev->config;
 
-	if (!check_eim_channel(config->eim_channels, config->eim_channel_num, (uint32_t)channel)) {
+	if (channel > UINT32_MAX ||
+		!check_eim_channel(config->eim_channels, config->eim_channel_num, (uint32_t)channel)) {
 		LOG_ERR("Invalid EIM channel %llx", channel);
 		return -EINVAL;
 	}
 
-	data->eim_channel = (uint32_t)(channel & 0xFFFFFFFFU);
+	data->eim_channel = (uint32_t)(channel);
 	return 0;
 }
 
