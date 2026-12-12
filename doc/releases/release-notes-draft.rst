@@ -370,6 +370,11 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* Tracing
+
+  * The RAM tracing backend supports a circular overwrite-oldest mode for retaining the most
+    recent CTF records when capturing post-mortem traces. See :ref:`tracing_ram_backend`.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states

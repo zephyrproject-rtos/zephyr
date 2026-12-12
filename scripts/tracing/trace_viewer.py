@@ -48,6 +48,9 @@ Usage::
 
     # point at a specific metadata file
     ./trace_viewer.py build/tracing.bin --metadata path/to/metadata
+
+    # decode a circular RAM-backend dump
+    ./trace_viewer.py ram_tracing.bin --ram-state ram_tracing_state.bin
 """
 
 import argparse
@@ -84,6 +87,80 @@ PACKET_HDR = struct.Struct("<HH")
 #   <packed, byte-aligned event specific fields>
 HDR = struct.Struct("<QH")
 HDR_NO_TS = struct.Struct("<H")
+
+RAM_STATE_MAGIC = 0x31525452
+
+
+def reassemble_ram_trace(buffer, state):
+    """Remove circular RAM-backend framing and return chronological CTF data."""
+    if len(state) < 21:
+        raise ValueError(f"RAM tracing state is too short: {len(state)} bytes")
+
+    if int.from_bytes(state[:4], "little") == RAM_STATE_MAGIC:
+        byte_order = "<"
+    elif int.from_bytes(state[:4], "big") == RAM_STATE_MAGIC:
+        byte_order = ">"
+    else:
+        magic = int.from_bytes(state[:4], "little")
+        raise ValueError(f"invalid RAM tracing state magic: 0x{magic:08x}")
+
+    magic, size, head, tail, used, wrapped = struct.unpack_from(byte_order + "IIIIIB", state)
+    if magic != RAM_STATE_MAGIC:  # pragma: no cover - byte order selected from this field
+        raise ValueError("invalid RAM tracing state magic")
+    if size != len(buffer):
+        raise ValueError(f"RAM tracing size is {size}, but the dump contains {len(buffer)} bytes")
+    if size == 0 or head >= size or tail >= size or used > size:
+        raise ValueError("RAM tracing state contains an out-of-range offset or size")
+    if wrapped not in (0, 1):
+        raise ValueError(f"invalid RAM tracing wrapped value: {wrapped}")
+
+    output = bytearray()
+    offset = tail
+    remaining = used
+
+    while remaining > 0:
+        to_end = size - offset
+        if to_end < 2:
+            if to_end > remaining:
+                raise ValueError("RAM tracing end padding exceeds the used byte count")
+            remaining -= to_end
+            offset = 0
+            continue
+
+        length = int.from_bytes(buffer[offset : offset + 2], "little")
+        if length == 0:
+            if to_end > remaining:
+                raise ValueError("RAM tracing padding exceeds the used byte count")
+            remaining -= to_end
+            offset = 0
+            continue
+
+        record_size = 2 + length
+        if record_size > to_end or record_size > remaining:
+            raise ValueError("RAM tracing record exceeds the live buffer data")
+        output.extend(buffer[offset + 2 : offset + record_size])
+        offset += record_size
+        remaining -= record_size
+        if offset == size:
+            offset = 0
+
+    if offset != head:
+        raise ValueError(f"RAM tracing data ends at offset {offset}, expected head {head}")
+    return bytes(output)
+
+
+def read_trace_data(binary_path, ram_state_path=None):
+    """Read a CTF stream, reconstructing it first when RAM state is supplied."""
+    with safe_open(binary_path, "rb") as fh:
+        data = fh.read()
+    if ram_state_path is None:
+        return data
+    with safe_open(ram_state_path, "rb") as fh:
+        state = fh.read()
+    try:
+        return reassemble_ram_trace(data, state)
+    except ValueError as exc:
+        raise SystemExit(f"error: {exc}") from exc
 
 # Map a TSDL integer typedef to a struct format character and byte size.
 TYPES = {
@@ -529,11 +606,10 @@ class TraceReader:
         return new
 
 
-def parse_trace(path, defs, has_ts=True):
+def parse_trace(path, defs, has_ts=True, ram_state=None):
     """Read a complete trace file in one shot (non-live path)."""
     reader = TraceReader(defs, has_ts)
-    with safe_open(path, "rb") as fh:
-        reader.feed(fh.read())
+    reader.feed(read_trace_data(path, ram_state))
     return reader.tr
 
 
@@ -1468,6 +1544,10 @@ def main():
     ap.add_argument("binary", help="CTF trace binary (e.g. build/tracing.bin)")
     ap.add_argument("--metadata", help="path to TSDL metadata file")
     ap.add_argument(
+        "--ram-state",
+        help="ram_tracing_state binary dump; reconstruct a circular RAM-backend trace",
+    )
+    ap.add_argument(
         "--text", action="store_true", help="print a static ASCII timeline instead of the TUI"
     )
     ap.add_argument(
@@ -1498,12 +1578,15 @@ def main():
     has_ts = not args.no_timestamp
 
     if args.follow:
+        if args.ram_state:
+            sys.stderr.write("--follow cannot be used with --ram-state\n")
+            return 1
         if args.text or not sys.stdout.isatty():
             sys.stderr.write("--follow requires an interactive terminal\n")
             return 1
         return _run_follow(args.binary, defs, has_ts)
 
-    tr = parse_trace(args.binary, defs, has_ts=has_ts)
+    tr = parse_trace(args.binary, defs, has_ts=has_ts, ram_state=args.ram_state)
     if not tr.events:
         sys.stderr.write("no events decoded; is this a CTF trace? try --no-timestamp\n")
         return 1
@@ -1514,8 +1597,7 @@ def main():
         return 0
 
     reader = TraceReader(defs, has_ts)
-    with safe_open(args.binary, "rb") as fh:
-        reader.feed(fh.read())
+    reader.feed(read_trace_data(args.binary, args.ram_state))
 
     import curses
 

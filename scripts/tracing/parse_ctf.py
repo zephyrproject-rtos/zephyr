@@ -16,13 +16,25 @@ Generate trace using samples/subsys/tracing for example:
     cp build/channel0_0 ctf/
     cp subsys/tracing/ctf/tsdl/metadata ctf/
     ./scripts/tracing/parse_ctf.py -t ctf
+
+Circular RAM-backend dumps can be parsed directly::
+
+    ./scripts/tracing/parse_ctf.py -t ram_tracing.bin \
+        --ram-state ram_tracing_state.bin
 """
 
-import sys
+import argparse
 import datetime
+import os
+import shutil
+import sys
+import tempfile
+
 import colorama
 from colorama import Fore
-import argparse
+
+from trace_viewer import find_metadata, read_trace_data
+
 try:
     import bt2
 except ImportError:
@@ -34,7 +46,10 @@ def parse_args():
             formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     parser.add_argument("-t", "--trace",
             required=True,
-            help="tracing data (directory with metadata and trace file)")
+            help="trace directory, or ram_tracing dump with --ram-state")
+    parser.add_argument("--metadata", help="path to the CTF metadata file")
+    parser.add_argument("--ram-state",
+            help="ram_tracing_state binary dump; reconstruct a circular RAM-backend trace")
     args = parser.parse_args()
     return args
 
@@ -43,7 +58,19 @@ def main():
 
     args = parse_args()
 
-    msg_it = bt2.TraceCollectionMessageIterator(args.trace)
+    trace_path = args.trace
+    temporary_trace = None
+    if args.ram_state:
+        metadata = find_metadata(args.trace, args.metadata)
+        if metadata is None:
+            sys.exit("error: CTF metadata not found; pass --metadata")
+        temporary_trace = tempfile.TemporaryDirectory(prefix="zephyr-ctf-")
+        trace_path = temporary_trace.name
+        shutil.copyfile(metadata, os.path.join(trace_path, "metadata"))
+        with open(os.path.join(trace_path, "channel0_0"), "wb") as channel:
+            channel.write(read_trace_data(args.trace, args.ram_state))
+
+    msg_it = bt2.TraceCollectionMessageIterator(trace_path)
     last_event_ns_from_origin = None
     timeline = []
 
@@ -145,6 +172,9 @@ def main():
             print(f"{dt} (+{diff_s:.6f} s): {event.name}")
 
         last_event_ns_from_origin = ns_from_origin
+
+    if temporary_trace is not None:
+        temporary_trace.cleanup()
 
 if __name__=="__main__":
     main()

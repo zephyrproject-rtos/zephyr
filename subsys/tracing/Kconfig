@@ -275,6 +275,36 @@ config RAM_TRACING_BUFFER_SIZE
 	  Size of the RAM trace buffer. Trace will be discarded if the
 	  length is exceeded.
 
+if TRACING_BACKEND_RAM
+
+choice TRACING_BACKEND_RAM_MODE
+	prompt "RAM backend capture mode"
+	default TRACING_BACKEND_RAM_MODE_LINEAR
+
+config TRACING_BACKEND_RAM_MODE_LINEAR
+	bool "Linear (stop when full)"
+	help
+	  Append records until the buffer is full, then drop all subsequent
+	  writes. Historical default behaviour. The raw buffer is a valid
+	  CTF byte stream from offset 0 to the last written byte.
+
+config TRACING_BACKEND_RAM_MODE_CIRCULAR
+	bool "Circular overwrite-oldest (flight recorder)"
+	depends on TRACING_SYNC
+	help
+	  Each record is stored as a 2-byte LE length prefix followed by
+	  the payload. When the buffer is full the oldest complete records
+	  are evicted to make room. A PAD sentinel (length==0) is written
+	  when a record does not fit contiguously before the physical end
+	  of the buffer; the record is then written from offset 0.
+	  Requires TRACING_SYNC so each output() call carries exactly one
+	  complete record. Dump ram_tracing and ram_tracing_state with a
+	  debugger, then pass both files to a CTF host tool with --ram-state.
+
+endchoice
+
+endif # TRACING_BACKEND_RAM
+
 if TRACING_BACKEND_ITM
 
 config TRACING_BACKEND_ITM_PORT

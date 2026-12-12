@@ -1,0 +1,19 @@
+sample:
+  name: RAM tracing backend profile
+tests:
+  sample.subsys.tracing.ram_backend_profile.linear:
+    tags: [tracing, benchmark]
+    extra_args: EXTRA_CONF_FILE=overlay-linear.conf
+    harness: console
+    harness_config:
+      type: one_line
+      regex: ["=== done ==="]
+    integration_platforms: [qemu_x86]
+  sample.subsys.tracing.ram_backend_profile.circular:
+    tags: [tracing, benchmark]
+    extra_args: EXTRA_CONF_FILE=overlay-circular.conf
+    harness: console
+    harness_config:
+      type: one_line
+      regex: ["=== done ==="]
+    integration_platforms: [qemu_x86]
