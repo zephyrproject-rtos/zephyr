@@ -309,6 +309,24 @@ Boards
   :file:`st/n6/stm32n6_ns.dtsi`, since it only remaps peripheral and internal RAM ranges that are
   common to the whole STM32N6 family. Out-of-tree boards including it must update their include.
 
+* The in-tree Infineon boards now select the mode of a Serial Communication Block (SCB) by
+  enabling one of its mode children, :dtcompatible:`infineon,scb-uart`,
+  :dtcompatible:`infineon,scb-i2c` or :dtcompatible:`infineon,scb-spi`, instead of overriding
+  ``compatible`` on the SCB node. The boards' labels, such as ``uart3`` or ``i2c0``, now name the
+  child that holds the mode configuration, and so do the chosen nodes that use them. Application
+  overlays that reference the SCB node directly must be updated:
+
+  * Properties of the mode, such as ``current-speed``, ``pinctrl-0``, ``clocks`` or ``dmas``,
+    go on the board's label or on the child (``&scb3_uart``), not on ``&scb3``.
+  * Enable the child, not the SCB node: ``&scb3_uart { status = "okay"; };``.
+  * Do not give ``&scb3`` a board label that now belongs to the child, as in
+    ``uart3: &scb3 { ... };``.
+  * Do not override ``compatible`` on an SCB whose mode child the board already enables. To use
+    that SCB in another mode, disable the board's child and enable the one for the other mode.
+
+  The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
+  SCB node, and a legacy compatible on an SCB with an enabled child at build time.
+
 Device Drivers and Devicetree
 *****************************
 
@@ -564,6 +582,37 @@ Hardware Information
   MAC addresses, change on these SoCs, and secure storage entries encrypted with
   :kconfig:option:`CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER_DEVICE_ID_HASH` can no
   longer be read.
+
+I2C
+===
+
+* The devicetree compatible ``infineon,i2c`` is deprecated and will be removed in a future
+  release. A board selected I2C mode on an Infineon Serial Communication Block (SCB) by
+  overriding ``compatible`` on the SCB node, which dropped the SCB's own compatible and the IP
+  revision alongside it. The mode is now a child node of the SCB, with compatible
+  :dtcompatible:`infineon,scb-i2c`, and the SoC devicetrees provide one on every SCB. Enable
+  the child instead of overriding the compatible:
+
+  .. code-block:: devicetree
+
+     /* Before */
+     i2c3: &scb3 {
+             compatible = "infineon,i2c";
+             clock-frequency = <I2C_BITRATE_STANDARD>;
+             status = "okay";
+     };
+
+     /* After */
+     i2c3: &scb3_i2c {
+             clock-frequency = <I2C_BITRATE_STANDARD>;
+             status = "okay";
+     };
+
+  ``infineon,scb-i2c`` is only accepted on a child of an SCB, and only one mode child of an SCB
+  may be enabled, since the block is a single piece of hardware. The drivers check both at build
+  time. A board that still uses ``infineon,i2c`` gets a build warning. Anything keyed off
+  :kconfig:option:`DT_HAS_INFINEON_I2C_ENABLED` must use
+  :kconfig:option:`DT_HAS_INFINEON_SCB_I2C_ENABLED` instead.
 
 I2S
 ===
@@ -822,6 +871,34 @@ Serial
   every enabled devicetree node. The TX watermark interrupt fires when the TX FIFO is empty and
   the RX watermark interrupt fires as soon as the RX FIFO holds a character. (:github:`122450`)
 
+* The devicetree compatible ``infineon,uart`` is deprecated and will be removed in a future
+  release. A board selected UART mode on an Infineon Serial Communication Block (SCB) by
+  overriding ``compatible`` on the SCB node, which dropped the SCB's own compatible and the IP
+  revision alongside it. The mode is now a child node of the SCB, with compatible
+  :dtcompatible:`infineon,scb-uart`, and the SoC devicetrees provide one on every SCB. Enable
+  the child instead of overriding the compatible:
+
+  .. code-block:: devicetree
+
+     /* Before */
+     uart2: &scb2 {
+             compatible = "infineon,uart";
+             current-speed = <115200>;
+             status = "okay";
+     };
+
+     /* After */
+     uart2: &scb2_uart {
+             current-speed = <115200>;
+             status = "okay";
+     };
+
+  ``infineon,scb-uart`` is only accepted on a child of an SCB, and only one mode child of an SCB
+  may be enabled, since the block is a single piece of hardware. The drivers check both at build
+  time. A board that still uses ``infineon,uart`` gets a build warning. Anything keyed off
+  :kconfig:option:`DT_HAS_INFINEON_UART_ENABLED` must use
+  :kconfig:option:`DT_HAS_INFINEON_SCB_UART_ENABLED` instead.
+
 SPI
 ===
 
@@ -840,6 +917,36 @@ SPI
   copied through bounce buffers and sent in chunks of
   :kconfig:option:`CONFIG_SPI_ESP32_DMA_BUF_SIZE` bytes, while 8-bit words keep zero-copy DMA.
   (:github:`127367`)
+
+* The devicetree compatible ``infineon,spi`` is deprecated and will be removed in a future
+  release. A board selected SPI mode on an Infineon Serial Communication Block (SCB) by
+  overriding ``compatible`` on the SCB node, which dropped the SCB's own compatible and the IP
+  revision alongside it. The mode is now a child node of the SCB, with compatible
+  :dtcompatible:`infineon,scb-spi`, and the SoC devicetrees provide one on every SCB. Enable
+  the child instead of overriding the compatible:
+
+  .. code-block:: devicetree
+
+     /* Before */
+     spi1: &scb1 {
+             compatible = "infineon,spi";
+             #address-cells = <1>;
+             #size-cells = <0>;
+             status = "okay";
+     };
+
+     /* After */
+     spi1: &scb1_spi {
+             #address-cells = <1>;
+             #size-cells = <0>;
+             status = "okay";
+     };
+
+  ``infineon,scb-spi`` is only accepted on a child of an SCB, and only one mode child of an SCB
+  may be enabled, since the block is a single piece of hardware. The drivers check both at build
+  time. A board that still uses ``infineon,spi`` gets a build warning. Anything keyed off
+  :kconfig:option:`DT_HAS_INFINEON_SPI_ENABLED` must use
+  :kconfig:option:`DT_HAS_INFINEON_SCB_SPI_ENABLED` instead.
 
 STM32
 =====

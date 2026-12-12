@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2022 Cypress Semiconductor Corporation (an Infineon company) or
  * an affiliate of Cypress Semiconductor Corporation
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -10,7 +12,7 @@
  *
  */
 
-#define DT_DRV_COMPAT infineon_uart
+#define DT_DRV_COMPAT infineon_scb_uart
 
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/pinctrl.h>
@@ -21,6 +23,7 @@
 #include "cy_scb_uart.h"
 
 #include <zephyr/logging/log.h>
+#include <infineon_scb.h>
 LOG_MODULE_REGISTER(uart_ifx_cat1, CONFIG_UART_LOG_LEVEL);
 
 #if (CONFIG_SOC_FAMILY_INFINEON_CAT1C)
@@ -1192,30 +1195,48 @@ static DEVICE_API(uart, ifx_cat1_uart_driver_api) = {
 
 #if (CONFIG_SOC_FAMILY_INFINEON_CAT1C)
 #define IRQ_INFO(n)                                                                                \
-	.irq_num = DT_INST_PROP_BY_IDX(n, system_interrupts, SYS_INT_NUM),                         \
-	.irq_priority = DT_INST_PROP_BY_IDX(n, system_interrupts, SYS_INT_PRI)};
+	.irq_num = IFX_SCB_INST_SYS_INT(n, SYS_INT_NUM),                                           \
+	.irq_priority = IFX_SCB_INST_SYS_INT(n, SYS_INT_PRI)};
 #else
-#define IRQ_INFO(n) .irq_priority = DT_INST_IRQ(n, priority)};
+#define IRQ_INFO(n) .irq_priority = IFX_SCB_INST_IRQ(n, priority)};
 #endif
 
-#define INFINEON_CAT1_UART_INIT(n)                                                                 \
+#define INFINEON_CAT1_UART_INIT(n, t)                                                              \
+	IFX_SCB_ASSERT_SINGLE_MODE(n);                                                             \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
-	static struct ifx_cat1_uart_data ifx_cat1_uart##n##_data = {                               \
+	static struct ifx_cat1_uart_data ifx_cat1_uart_##t##_##n##_data = {                        \
 		UART_DMA_CHANNEL(n, tx, MEMORY_TO_PERIPHERAL, 1, 1)                                \
 			UART_DMA_CHANNEL(n, rx, PERIPHERAL_TO_MEMORY, 1, 1)};                      \
                                                                                                    \
-	static const struct ifx_cat1_uart_config ifx_cat1_uart##n##_cfg = {                        \
+	static const struct ifx_cat1_uart_config ifx_cat1_uart_##t##_##n##_cfg = {                 \
 		.dt_cfg.baudrate = DT_INST_PROP(n, current_speed),                                 \
 		.dt_cfg.parity = DT_INST_ENUM_IDX(n, parity),                                      \
 		.dt_cfg.stop_bits = DT_INST_ENUM_IDX(n, stop_bits),                                \
 		.dt_cfg.data_bits = DT_INST_ENUM_IDX(n, data_bits),                                \
 		.dt_cfg.flow_ctrl = DT_INST_PROP(n, hw_flow_control),                              \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
-		.reg_addr = (CySCB_Type *)DT_INST_REG_ADDR(n),                                     \
+		.reg_addr = (CySCB_Type *)IFX_SCB_INST_REG_ADDR(n),                                \
 		IRQ_INFO(n)                                                                        \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, ifx_cat1_uart_init, NULL, &ifx_cat1_uart##n##_data,               \
-			      &ifx_cat1_uart##n##_cfg, PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY,  \
-			      &ifx_cat1_uart_driver_api);
+			DEVICE_DT_INST_DEFINE(                                                     \
+				n, ifx_cat1_uart_init, NULL, &ifx_cat1_uart_##t##_##n##_data,      \
+				&ifx_cat1_uart_##t##_##n##_cfg, PRE_KERNEL_1,                      \
+				CONFIG_SERIAL_INIT_PRIORITY, &ifx_cat1_uart_driver_api);
 
-DT_INST_FOREACH_STATUS_OKAY(INFINEON_CAT1_UART_INIT)
+DT_INST_FOREACH_STATUS_OKAY_VARGS(IFX_SCB_INST_IF_CHILD, INFINEON_CAT1_UART_INIT, scb)
+
+DT_INST_FOREACH_STATUS_OKAY(IFX_SCB_ASSERT_CHILD)
+DT_FOREACH_STATUS_OKAY(infineon_scb, IFX_SCB_ASSERT_HAS_MODE)
+
+/*
+ * A board may instead select the mode by overriding the SCB node's own
+ * compatible with "infineon,uart". Instance numbering restarts per
+ * compatible, hence the token passed to INFINEON_CAT1_UART_INIT() to keep symbol
+ * names distinct.
+ */
+#ifdef CONFIG_UART_INFINEON_DEPRECATED_COMPAT
+#warning "devicetree: 'infineon,uart' is deprecated, enable the SCB's 'infineon,scb-uart' child"
+#endif
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT infineon_uart
+DT_INST_FOREACH_STATUS_OKAY_VARGS(INFINEON_CAT1_UART_INIT, dep)

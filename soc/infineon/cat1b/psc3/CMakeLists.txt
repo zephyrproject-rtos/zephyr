@@ -9,6 +9,6 @@ zephyr_linker_sources(RAM_SECTIONS SORT_KEY 0000_bootrom_reserve bootrom_reserve
 
 zephyr_sources_ifdef(CONFIG_PM power.c)
 zephyr_sources_ifdef(CONFIG_POWEROFF poweroff.c)
-zephyr_sources_ifdef(CONFIG_SOC_PSC3_LPM_TIMER ${ZEPHYR_BASE}/soc/infineon/common/lpm_timer.c)
+zephyr_sources_ifdef(CONFIG_SOC_PSC3_LPM_TIMER ${ZEPHYR_BASE}/soc/infineon/common/src/lpm_timer.c)
 
 set(SOC_LINKER_SCRIPT ${ZEPHYR_BASE}/include/zephyr/arch/arm/cortex_m/scripts/linker.ld CACHE INTERNAL "")

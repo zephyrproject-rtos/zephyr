@@ -430,6 +430,17 @@ Devicetree
     ``cred keydel``, ``cred csr`` and ``cred pubkey`` commands, and the
     :zephyr:code-sample:`tls-keygen` sample shows the full flow.
 
+* Infineon Serial Communication Block (SCB) nodes now name the SCB IP revision the part
+  implements, ahead of the generic :dtcompatible:`infineon,scb` compatible, for example
+  ``compatible = "infineon,mxscb-4.5", "infineon,scb";``. The new compatibles are
+  :dtcompatible:`infineon,m0s8scb-2.0`, :dtcompatible:`infineon,mxscb-1.0`,
+  :dtcompatible:`infineon,mxscb-2.0`, :dtcompatible:`infineon,mxscb-3.0`,
+  :dtcompatible:`infineon,mxscb-4.0`, :dtcompatible:`infineon,mxscb-4.2`,
+  :dtcompatible:`infineon,mxscb-4.4`, :dtcompatible:`infineon,mxscb-4.5` and
+  :dtcompatible:`infineon,mxs22scb-1.0`. The register map differs between revisions, so a driver
+  can match on these instead of inferring the revision from the SoC. Note that a board claims an SCB for a mode by overriding ``compatible`` on the
+  node, which drops the revision compatible; it is visible only on SCBs no board has claimed.
+
 * ESP32 SDHC slots support GPIO-based card detection, including GPIOs on external expanders.
   Configure the optional ``cd-gpios`` property in :dtcompatible:`espressif,esp32-sdhc-slot`.
   An optional sleep pinctrl state controls the signal pins while card power is off.

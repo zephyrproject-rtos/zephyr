@@ -14,8 +14,7 @@
 	};
 };
 
-uart0: &scb0 {
-	compatible = "infineon,uart";
+uart0: &scb0_uart {
 	current-speed = <115200>;
 	clocks = <&peri_clk_div0>;
 	pinctrl-0 = <&p5_2_scb0_uart_tx &p5_1_scb0_uart_rx>;
@@ -23,8 +22,7 @@ uart0: &scb0 {
 	status = "okay";
 };
 
-spi1: &scb1 {
-	compatible = "infineon,spi";
+spi1: &scb1_spi {
 	#address-cells = <1>;
 	#size-cells = <0>;
 	clocks = <&peri_clk_div2>;

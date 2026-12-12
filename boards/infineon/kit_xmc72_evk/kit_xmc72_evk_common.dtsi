@@ -53,8 +53,7 @@
 	};
 };
 
-uart3: &scb3 {
-	compatible = "infineon,uart";
+uart3: &scb3_uart {
 	current-speed = <115200>;
 
 	/* UART pins */
