@@ -191,6 +191,18 @@
 #define PCLK_GPIO0  625
 #define DBCLK_GPIO0 626
 
+/*
+ * PMU1 CRU, the always-on domain of the PMU. Its 400M source is fed from the
+ * main CRU, the 100M and 50M taps divide it further, and the PMU1 PWM that
+ * drives the ROCK 5B fan selects between them.
+ */
+#define CLK_PMU1_50M_SRC    639
+#define CLK_PMU1_100M_SRC   640
+#define CLK_PMU1_400M_SRC   643
+#define PCLK_PMU1PWM        657
+#define CLK_PMU1PWM         658
+#define CLK_PMU1PWM_CAPTURE 659
+
 /* USB 2.0 PHY of the USB 3.0 OTG0 controller */
 #define CLK_USB2PHY_HDPTXRXPHY_REF 672
 
