@@ -14,6 +14,17 @@
 
 #define AUTOSTART_STARTUP_TIME_MS DT_PROP(DT_NODELABEL(modem_autostart), startup_time_ms)
 #define SLOW_RESET_POWER_ON_DELAY_MS DT_PROP(DT_NODELABEL(modem_slow), reset_power_on_delay_ms)
+#define NO_SHUTDOWN_POWER_PULSE_MS DT_PROP(DT_NODELABEL(modem_no_shutdown), power_pulse_duration_ms)
+#define SHUTDOWN_PULSE_POWER_PULSE_MS                                                              \
+	DT_PROP(DT_NODELABEL(modem_shutdown_pulse), power_pulse_duration_ms)
+#define SHUTDOWN_PULSE_SHUTDOWN_PULSE_MS                                                           \
+	DT_PROP(DT_NODELABEL(modem_shutdown_pulse), shutdown_power_pulse_duration_ms)
+
+/* Timeouts are rounded up to whole ticks and expire on the tick after that */
+#define PULSE_TOLERANCE_MS (2 * MSEC_PER_SEC / CONFIG_SYS_CLOCK_TICKS_PER_SEC)
+
+BUILD_ASSERT(SHUTDOWN_PULSE_SHUTDOWN_PULSE_MS > SHUTDOWN_PULSE_POWER_PULSE_MS + PULSE_TOLERANCE_MS,
+	     "pulse durations must be distinguishable");
 
 static const struct device *const modem = DEVICE_DT_GET(DT_ALIAS(modem));
 static const struct device *const modem_hold = DEVICE_DT_GET(DT_NODELABEL(modem_hold));
@@ -25,6 +36,8 @@ static const struct device *const modem_status = DEVICE_DT_GET(DT_NODELABEL(mode
 static const struct device *const modem_no_shutdown =
 	DEVICE_DT_GET(DT_NODELABEL(modem_no_shutdown));
 static const struct device *const modem_slow = DEVICE_DT_GET(DT_NODELABEL(modem_slow));
+static const struct device *const modem_shutdown_pulse =
+	DEVICE_DT_GET(DT_NODELABEL(modem_shutdown_pulse));
 
 static const struct gpio_dt_spec status_gpio =
 	GPIO_DT_SPEC_GET(DT_NODELABEL(modem_status), mdm_status_gpios);
@@ -39,7 +52,7 @@ struct gpio_edge {
 	enum gpio_role role;
 	int value;
 	enum test_backend_state state;
-	int64_t uptime;
+	int64_t ticks;
 };
 
 K_MSGQ_DEFINE(gpio_edges, sizeof(struct gpio_edge), 16, 4);
@@ -62,7 +75,7 @@ static void gpio_monitor_record(enum gpio_role role, const struct gpio_dt_spec *
 		.role = role,
 		.value = gpio_emul_output_get_dt(spec),
 		.state = test_backend_state(monitor.dev),
-		.uptime = k_uptime_get(),
+		.ticks = k_uptime_ticks(),
 	};
 
 	if (edge.value == monitor.last[role]) {
@@ -119,8 +132,8 @@ static void gpio_monitor_stop(void)
 	monitor.dev = NULL;
 }
 
-/* Wait for the next edge, which must be @p role going to @p value in @p state, and return
- * the uptime it happened at
+/* Wait for the next edge, which must be @p role going to @p value in @p state.
+ * Returns the uptime in ticks at which the edge happened.
  */
 static int64_t expect_edge(enum gpio_role role, int value, enum test_backend_state state)
 {
@@ -135,7 +148,7 @@ static int64_t expect_edge(enum gpio_role role, int value, enum test_backend_sta
 		      edge.value, value);
 	zassert_equal(state, edge.state, "%s went to %d in state %d, expected state %d",
 		      gpio_role_names[role], value, edge.state, state);
-	return edge.uptime;
+	return edge.ticks;
 }
 
 /* Expect @p role to be asserted and released again, both in @p state */
@@ -143,6 +156,19 @@ static void expect_pulse(enum gpio_role role, enum test_backend_state state)
 {
 	expect_edge(role, 1, state);
 	expect_edge(role, 0, state);
+}
+
+/* Expect @p role to be asserted for @p duration_ms and released again, both in @p state */
+static void expect_timed_pulse(enum gpio_role role, enum test_backend_state state,
+			       uint32_t duration_ms)
+{
+	int64_t asserted = expect_edge(role, 1, state);
+	int64_t released = expect_edge(role, 0, state);
+	int64_t held_ms = k_ticks_to_ms_floor64(released - asserted);
+
+	zassert_between_inclusive(held_ms, duration_ms, duration_ms + PULSE_TOLERANCE_MS,
+				  "%s held for %lld ms, expected %u ms", gpio_role_names[role],
+				  (long long)held_ms, duration_ms);
 }
 
 /* Assert that neither pin changed since the last expected edge */
@@ -222,15 +248,16 @@ ZTEST(modem_cellular_gpio, test_reset_power_on_delay)
 {
 	int64_t released;
 	int64_t pressed;
+	int64_t delay_ms;
 
 	boot_modem(modem_slow);
 
 	expect_edge(GPIO_ROLE_RESET, 1, TEST_BACKEND_STATE_OFF);
 	released = expect_edge(GPIO_ROLE_RESET, 0, TEST_BACKEND_STATE_OFF);
 	pressed = expect_edge(GPIO_ROLE_POWER, 1, TEST_BACKEND_STATE_OFF);
-	zassert_true(pressed - released >= SLOW_RESET_POWER_ON_DELAY_MS,
-		     "power key pressed %lld ms after reset released",
-		     (long long)(pressed - released));
+	delay_ms = k_ticks_to_ms_floor64(pressed - released);
+	zassert_true(delay_ms >= SLOW_RESET_POWER_ON_DELAY_MS,
+		     "power key pressed %lld ms after reset released", (long long)delay_ms);
 	expect_edge(GPIO_ROLE_POWER, 0, TEST_BACKEND_STATE_OFF);
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
 	expect_no_edge();
@@ -446,15 +473,38 @@ ZTEST(modem_cellular_gpio, test_shutdown_script_failure)
 ZTEST(modem_cellular_gpio, test_no_shutdown_script)
 {
 	boot_modem(modem_no_shutdown);
-	expect_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF);
+	expect_timed_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF, NO_SHUTDOWN_POWER_PULSE_MS);
 	advance_to(modem_no_shutdown, BOOT_DLCI2_SETUP);
 
-	/* Powered down with the power key alone */
+	/* Powered down with the power key alone, held as long as for power on by default */
 	start_suspend(modem_no_shutdown);
-	expect_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF);
+	expect_timed_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF, NO_SHUTDOWN_POWER_PULSE_MS);
 	finish_suspend(modem_no_shutdown);
 	expect_no_edge();
 	expect_no_line(K_MSEC(100));
+}
+
+ZTEST(modem_cellular_gpio, test_shutdown_power_pulse_duration)
+{
+	boot_modem(modem_shutdown_pulse);
+
+	/* Power on is unaffected by the shutdown pulse duration */
+	expect_timed_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF, SHUTDOWN_PULSE_POWER_PULSE_MS);
+	advance_to(modem_shutdown_pulse, BOOT_DLCI2_SETUP);
+
+	/* Power off holds the power key for the shutdown pulse duration */
+	start_suspend(modem_shutdown_pulse);
+	expect_timed_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF,
+			   SHUTDOWN_PULSE_SHUTDOWN_PULSE_MS);
+	finish_suspend(modem_shutdown_pulse);
+	expect_no_edge();
+
+	/* Powering on again uses the power on duration */
+	zassert_ok(modem_cellular_pm_action(modem_shutdown_pulse, PM_DEVICE_ACTION_RESUME),
+		   "resume failed");
+	expect_timed_pulse(GPIO_ROLE_POWER, TEST_BACKEND_STATE_OFF, SHUTDOWN_PULSE_POWER_PULSE_MS);
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
+	expect_no_edge();
 }
 
 static void gpio_after(void *fixture)
