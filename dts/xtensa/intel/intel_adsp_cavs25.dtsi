@@ -571,6 +571,13 @@
 		device_type = "memory";
 	};
 
+	/* Virtual address space translated by the 2048 entry TLB */
+	sram0virtual: virtualmemory@be000000 {
+		compatible = "mmio-sram";
+		reg = <0xbe000000 DT_SIZE_K(8192)>;
+		device_type = "memory";
+	};
+
 	sram1: memory@be800000 {
 		compatible = "mmio-sram";
 		reg = <0xbe800000 DT_SIZE_K(64)>;

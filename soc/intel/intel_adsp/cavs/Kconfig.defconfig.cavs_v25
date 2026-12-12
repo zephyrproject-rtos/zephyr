@@ -45,8 +45,9 @@ config CAVS_ISR_TBL_OFFSET
 
 if KERNEL_VM_SUPPORT
 
+# 2048 TLB entries of 4 KB, LP SRAM follows at 0xbe800000
 config KERNEL_VM_SIZE
-	default 0xfe0000
+	default 0x800000
 
 endif
 

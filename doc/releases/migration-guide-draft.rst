@@ -671,6 +671,18 @@ MFD
   and an ``npm2100_event_t`` event mask; existing ``BIT(NPM2100_EVENT_*)`` masks are unchanged.
   (:github:`120768`)
 
+Memory Management
+=================
+
+* The cAVS 2.5 Intel Audio DSP TLB driver has been removed. cAVS 2.5 now uses the driver
+  previously only used on ACE, :kconfig:option:`CONFIG_MM_DRV_INTEL_ADSP_MTL_TLB`, which binds to
+  both :dtcompatible:`intel,adsp-tlb` and :dtcompatible:`intel,adsp-mtl-tlb`. Replace
+  ``CONFIG_MM_DRV_INTEL_ADSP_TLB`` with :kconfig:option:`CONFIG_MM_DRV_INTEL_ADSP_MTL_TLB`. On
+  cAVS 2.5, :c:func:`sys_mm_drv_map_page` now picks a free physical page when the physical address
+  is 0, :c:func:`sys_mm_drv_map_page` fails with ``-EFAULT`` for a page that is already mapped and
+  :c:func:`sys_mm_drv_unmap_page` fails with ``-EFAULT`` for a page that is not mapped, as
+  documented.
+
 Modem
 =====
 
