@@ -24,7 +24,7 @@ section of the documentation.
 
          :ref:`Application <application>`
 
-         :ref:`C <language_c>` · :ref:`C++ <language_cpp>`
+         :ref:`C <language_c>` · :ref:`C++ <language_cpp>` · :ref:`Rust <language_rust>`
 
       .. container:: zstack-block zstack-networking
 
