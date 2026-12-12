@@ -464,8 +464,12 @@ bool eth_bridge_stp_port_supported(struct net_if *iface)
 {
 	enum ethernet_hw_caps caps = net_eth_get_hw_capabilities(iface);
 
+	/* A port that can be offloaded to a hardware bridge forwards in
+	 * hardware as soon as the bridge is offloaded, which the protocol
+	 * cannot block.
+	 */
 	return (caps & ETHERNET_HW_STP_PORT_STATE) != 0 ||
-	       ((caps & ETHERNET_HW_PORT_FORWARDING) == 0 &&
+	       ((caps & (ETHERNET_HW_PORT_FORWARDING | ETHERNET_HW_BRIDGE_OFFLOAD)) == 0 &&
 		net_eth_get_dsa_port_type(iface) != DSA_USER_PORT);
 }
 

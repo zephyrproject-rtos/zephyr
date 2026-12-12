@@ -162,7 +162,9 @@ Limitations
 * The protocol blocks a port in software. A device that forwards frames between its ports in
   hardware, a DSA switch user port or a device that reports the
   :c:enumerator:`ETHERNET_HW_PORT_FORWARDING` capability such as the ADIN2111, cannot be
-  blocked that way. The protocol runs on such a port only when its device also reports the
+  blocked that way. The same goes for a device that reports
+  :c:enumerator:`ETHERNET_HW_BRIDGE_OFFLOAD`, as the bridge hands its forwarding to the
+  hardware once all its ports can be offloaded. The protocol runs on such a port only when its device also reports the
   :c:enumerator:`ETHERNET_HW_STP_PORT_STATE` capability: the protocol then passes every port
   state change (:c:enum:`ethernet_stp_port_state`) and FDB flush to the device, which traps
   the BPDUs to the host. Otherwise the protocol does not start on a bridge with such a port.

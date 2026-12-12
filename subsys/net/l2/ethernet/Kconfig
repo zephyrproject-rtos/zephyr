@@ -203,4 +203,10 @@ config NET_CHECKSUM_OFFLOAD
 	  If supported by the driver checksum checking and calculation
 	  is offloaded.
 
+config NET_BRIDGE_HW_OFFLOAD_SUPPORTED
+	bool
+	help
+	  Has to be selected by a drivers, that support hardware bridge
+	  offloading.
+
 endif # NET_L2_ETHERNET
