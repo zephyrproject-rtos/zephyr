@@ -20,6 +20,7 @@ supported:
   - arduino_spi
   - counter
   - crc
+  - flash
   - gpio
   - hwinfo
   - i2c
