@@ -345,6 +345,96 @@ ZTEST_F(zms, test_zms_mount_first_ate_with_data)
 	zassert_mem_equal(rd_buf, data, sizeof(data), "data of the first ATE was overwritten");
 }
 
+/*
+ * Write a few entries, then put a close ATE with the given offset into the
+ * close ATE slot of the write sector, as a reset during zms_sector_close()
+ * can leave it, and reboot. The close ATE must not be accepted: the sector
+ * must read as a sector that was not closed and every entry must still be
+ * read back.
+ */
+static void zms_mount_with_bad_close_ate(struct zms_fixture *fixture, bool torn)
+{
+	struct zms_ate close_ate;
+	uint8_t data[40];
+	uint8_t rd_buf[40];
+	const size_t keep = offsetof(struct zms_ate, offset) + 1;
+	const uint32_t entries = 4;
+	off_t close_ate_offset;
+	ssize_t len;
+	int err;
+
+	err = zms_mount(&fixture->fs);
+	zassert_ok(err, "zms_mount failed: %d", err);
+
+	for (uint32_t i = 0; i < entries; i++) {
+		memset(data, i, sizeof(data));
+		len = zms_write(&fixture->fs, TEST_DATA_ID + i, data, sizeof(data));
+		zassert_equal(len, sizeof(data), "zms_write failed: %zd", len);
+	}
+
+	/* The close ATE that zms_sector_close() would write now */
+	memset(&close_ate, 0xff, sizeof(close_ate));
+	close_ate.id = ZMS_HEAD_ID;
+	close_ate.len = 0;
+	close_ate.cycle_cnt = fixture->fs.sector_cycle;
+	if (torn) {
+		/* Only the bytes up to the first byte of the offset were written over
+		 * the erased bytes, and the crc8 of the mix passes.
+		 */
+		close_ate.offset =
+			(uint32_t)SECTOR_OFFSET(fixture->fs.ate_wra + fixture->fs.ate_size);
+		memset((uint8_t *)&close_ate + keep, 0xff, sizeof(close_ate) - keep);
+		zassert_true(close_ate.offset > fixture->fs.sector_size,
+			     "offset 0x%x of the torn close ATE is inside the sector",
+			     close_ate.offset);
+	} else {
+		/* The offset of the close ATE itself */
+		close_ate.offset = fixture->fs.sector_size - 2 * fixture->fs.ate_size;
+	}
+	close_ate.crc8 =
+		crc8_ccitt(0xff, (uint8_t *)&close_ate + SIZEOF_FIELD(struct zms_ate, crc8),
+			   sizeof(close_ate) - SIZEOF_FIELD(struct zms_ate, crc8));
+
+	close_ate_offset = fixture->fs.offset +
+			   (fixture->fs.sector_size * SECTOR_NUM(fixture->fs.ate_wra)) +
+			   fixture->fs.sector_size - 2 * fixture->fs.ate_size;
+	err = flash_write(fixture->fs.flash_device, close_ate_offset, &close_ate,
+			  sizeof(close_ate));
+	zassert_ok(err, "flash_write of the close ATE failed: %d", err);
+
+	/* Simulate a reboot so recovery, rather than the live cursors, is used. */
+	memset(&fixture->fs, 0, sizeof(fixture->fs));
+	(void)setup();
+	err = zms_mount(&fixture->fs);
+	zassert_ok(err, "zms_mount after reboot failed: %d", err);
+
+	for (uint32_t i = 0; i < entries; i++) {
+		memset(data, i, sizeof(data));
+		len = zms_read(&fixture->fs, TEST_DATA_ID + i, rd_buf, sizeof(rd_buf));
+		zassert_equal(len, sizeof(rd_buf), "zms_read of entry %u failed: %zd", i, len);
+		zassert_mem_equal(rd_buf, data, sizeof(data), "wrong data in entry %u", i);
+	}
+}
+
+/*
+ * On devices without explicit erase, a reset while the close ATE is written
+ * over erased bytes can keep the first byte of its offset only, which then
+ * reads above sector_size.
+ */
+ZTEST_F(zms, test_zms_mount_torn_close_ate)
+{
+	zms_mount_with_bad_close_ate(fixture, true);
+}
+
+/*
+ * A close ATE that points at itself: a walk that enters the sector there
+ * never leaves it.
+ */
+ZTEST_F(zms, test_zms_mount_close_ate_pointing_to_itself)
+{
+	zms_mount_with_bad_close_ate(fixture, false);
+}
+
 #ifdef CONFIG_TEST_ZMS_SIMULATOR
 static int flash_sim_write_calls_find(struct stats_hdr *hdr, void *arg, const char *name,
 				      uint16_t off)

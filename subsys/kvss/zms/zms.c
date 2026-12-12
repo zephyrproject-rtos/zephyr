@@ -550,13 +550,17 @@ static inline int zms_get_cycle_on_sector_change(struct zms_fs *fs, uint64_t add
  * A valid sector close ate should be:
  * - a valid ate
  * - with len = 0 and id = ZMS_HEAD_ID
- * - and offset points to location at ate multiple from sector size
+ * - and offset points to location at ate multiple from sector size, inside
+ *   the sector and below the close ate itself (the subtraction below wraps
+ *   for an offset above sector_size)
  * return true if valid, false otherwise
  */
 static bool zms_close_ate_valid(struct zms_fs *fs, const struct zms_ate *entry)
 {
 	return (zms_ate_valid_different_sector(fs, entry, entry->cycle_cnt) && (!entry->len) &&
-		(entry->id == ZMS_HEAD_ID) && !((fs->sector_size - entry->offset) % fs->ate_size));
+		(entry->id == ZMS_HEAD_ID) &&
+		(entry->offset < fs->sector_size - 2 * fs->ate_size) &&
+		!((fs->sector_size - entry->offset) % fs->ate_size));
 }
 
 /* zms_empty_ate_valid validates an sector empty ate.
