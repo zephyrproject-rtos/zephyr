@@ -13,6 +13,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/device_mmio.h>
 
+#include "reset_rk3588_cru.h"
+
 #define RK3588_CRU_SOFTRST_CON(n) ((n) * 4U + 0xA00U)
 #define RK3588_CRU_RESETS_PER_REG 16U
 
@@ -20,15 +22,6 @@
 #define RK3588_CRU_SOFTRST_MAX_IDX  77U
 #define RK3588_PMU1_SOFTRST_MIN_IDX 0xC000U
 #define RK3588_PMU1_SOFTRST_MAX_IDX 0xC005U
-
-struct reset_rk3588_config {
-	DEVICE_MMIO_ROM;
-};
-
-struct reset_rk3588_data {
-	DEVICE_MMIO_RAM;
-	struct k_spinlock lock;
-};
 
 static void rk3588_cru_reset_write(mm_reg_t base, uint32_t reg_off, uint8_t bit, bool set)
 {
@@ -130,7 +123,7 @@ static int reset_rk3588_line_toggle(const struct device *dev, uint32_t id)
 	return 0;
 }
 
-static DEVICE_API(reset, reset_rk3588_driver_api) = {
+ZTESTABLE_STATIC DEVICE_API(reset, reset_rk3588_driver_api) = {
 	.status = reset_rk3588_status,
 	.line_assert = reset_rk3588_line_assert,
 	.line_deassert = reset_rk3588_line_deassert,
