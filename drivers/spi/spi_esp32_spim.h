@@ -11,6 +11,14 @@
 #include <hal/spi_hal.h>
 #ifdef CONFIG_ESP32_SPI_TARGET
 #include <hal/spi_slave_hal.h>
+#include <zephyr/spinlock.h>
+
+enum spi_esp32_target_state {
+	SPI_ESP32_TARGET_IDLE,
+	SPI_ESP32_TARGET_PREPARING,
+	SPI_ESP32_TARGET_ARMED,
+	SPI_ESP32_TARGET_COMPLETING,
+};
 #endif
 #ifdef SOC_GDMA_SUPPORTED
 #include <hal/gdma_hal.h>
@@ -60,12 +68,15 @@ struct spi_esp32_data {
 #ifdef CONFIG_ESP32_SPI_TARGET
 	spi_slave_hal_context_t target_hal;
 	bool target_mode;
+	struct k_spinlock target_lock;
+	enum spi_esp32_target_state target_state;
+	bool target_release_pending;
 	/* Staging buffers used to coalesce the scattered spi_context buffers
 	 * into one contiguous FIFO transaction, since an external controller
 	 * drives the whole frame within a single chip-select assertion.
 	 */
-	uint8_t target_tx_buf[SOC_SPI_MAXIMUM_BUFFER_SIZE];
-	uint8_t target_rx_buf[SOC_SPI_MAXIMUM_BUFFER_SIZE];
+	uint8_t target_tx_buf[SOC_SPI_MAXIMUM_BUFFER_SIZE] __aligned(4);
+	uint8_t target_rx_buf[SOC_SPI_MAXIMUM_BUFFER_SIZE] __aligned(4);
 	size_t target_frames;
 	struct {
 		uint8_t *buf;
