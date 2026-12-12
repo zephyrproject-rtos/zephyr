@@ -1,0 +1,325 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Kirill Shypachov
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/**
+ * @file
+ * @brief TURN (Traversal Using Relays around NAT) client, @rfc{8656}
+ *
+ * The allocation of a relayed transport address on a TURN server over UDP,
+ * authenticated with the long-term credential mechanism of
+ * @rfc{8489,section-9.2}. The functions do no I/O: the caller moves the
+ * datagrams and tells the time, as with the Binding transaction of
+ * <zephyr/net/stun.h>.
+ */
+
+#ifndef ZEPHYR_INCLUDE_NET_TURN_H_
+#define ZEPHYR_INCLUDE_NET_TURN_H_
+
+/**
+ * @brief TURN client
+ * @defgroup turn TURN client
+ * @since 4.6
+ * @version 0.1.0
+ * @ingroup networking
+ * @{
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <zephyr/net/net_ip.h>
+#include <zephyr/net/stun.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @name Methods
+ * @rfc{8656,section-17}
+ * @{
+ */
+/** Allocate. */
+#define TURN_METHOD_ALLOCATE 0x003U
+/** Refresh. */
+#define TURN_METHOD_REFRESH  0x004U
+/** @} */
+
+/**
+ * @name Attribute types
+ * @rfc{8656,section-18}
+ * @{
+ */
+/** LIFETIME. */
+#define TURN_ATTR_LIFETIME            0x000DU
+/** XOR-RELAYED-ADDRESS. */
+#define TURN_ATTR_XOR_RELAYED_ADDRESS 0x0016U
+/** REQUESTED-TRANSPORT. */
+#define TURN_ATTR_REQUESTED_TRANSPORT 0x0019U
+/** @} */
+
+/** @cond INTERNAL_HIDDEN */
+/* A value padded to the 4 bytes attributes are aligned to, with its header. */
+#define TURN_ATTR_ROOM(len) (4U + (((len) + 3U) & ~3U))
+/* Room for the PASSWORD-ALGORITHMS value of a server: four algorithms without parameters. */
+#define TURN_PASSWORD_ALGORITHMS_MAX_LEN 16U
+/* Room for the SOFTWARE value of a request. */
+#define TURN_SOFTWARE_MAX_LEN            96U
+/* The largest request: the header, SOFTWARE, REQUESTED-TRANSPORT, LIFETIME,
+ * USERNAME or USERHASH, REALM, NONCE, PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM,
+ * MESSAGE-INTEGRITY-SHA256 and FINGERPRINT.
+ */
+#define TURN_REQUEST_SIZE                                                                          \
+	(STUN_HEADER_SIZE + TURN_ATTR_ROOM(TURN_SOFTWARE_MAX_LEN) + TURN_ATTR_ROOM(4U) +           \
+	 TURN_ATTR_ROOM(4U) + TURN_ATTR_ROOM(CONFIG_TURN_USERNAME_MAX_LEN) +                       \
+	 TURN_ATTR_ROOM(CONFIG_TURN_REALM_MAX_LEN) + TURN_ATTR_ROOM(CONFIG_TURN_NONCE_MAX_LEN) +   \
+	 TURN_ATTR_ROOM(TURN_PASSWORD_ALGORITHMS_MAX_LEN) + TURN_ATTR_ROOM(4U) +                   \
+	 TURN_ATTR_ROOM(STUN_INTEGRITY_SHA256_MAX_LEN) + TURN_ATTR_ROOM(4U))
+/** @endcond */
+
+/** State of an allocation. */
+enum turn_allocation_state {
+	/** Not started. */
+	TURN_ALLOCATION_IDLE = 0,
+	/** Request sent, no answer yet. */
+	TURN_ALLOCATION_IN_FLIGHT,
+	/**
+	 * The server asked for credentials, or for the request again with its new
+	 * nonce: turn_allocation_authenticate() goes on.
+	 */
+	TURN_ALLOCATION_CHALLENGED,
+	/** The server holds the allocation: turn_allocation::relayed is valid. */
+	TURN_ALLOCATION_ALLOCATED,
+	/** The allocation has been deleted with turn_refresh_start(). */
+	TURN_ALLOCATION_RELEASED,
+	/** Failed: see turn_allocation::fail. */
+	TURN_ALLOCATION_FAILED,
+};
+
+/** Why an allocation failed. */
+enum turn_allocation_fail {
+	/** It has not failed. */
+	TURN_ALLOCATION_FAIL_NONE = 0,
+	/** The server did not answer. */
+	TURN_ALLOCATION_FAIL_TIMEOUT,
+	/** The server answered with an error response; see turn_allocation::error_code. */
+	TURN_ALLOCATION_FAIL_ERROR_RESPONSE,
+	/**
+	 * The server's response cannot be used: it has a comprehension-required
+	 * attribute nobody understands, lacks an attribute it has to have, or its
+	 * nonce announces password algorithms it does not list.
+	 */
+	TURN_ALLOCATION_FAIL_BAD_RESPONSE,
+	/** The server does not accept the credentials. */
+	TURN_ALLOCATION_FAIL_UNAUTHORIZED,
+	/**
+	 * Every answer to the request failed the integrity check
+	 * (@rfc{8489,section-9.2.5}).
+	 */
+	TURN_ALLOCATION_FAIL_INTEGRITY,
+	/**
+	 * The relayed address is of a family this build has no stack for. The
+	 * server holds the allocation: delete it with turn_refresh_start().
+	 */
+	TURN_ALLOCATION_FAIL_ADDRESS_FAMILY,
+	/** The realm, the nonce or the password algorithms of the server do not fit. */
+	TURN_ALLOCATION_FAIL_NO_ROOM,
+	/** The server lists no password algorithm this build has. */
+	TURN_ALLOCATION_FAIL_UNSUPPORTED,
+};
+
+/**
+ * @brief An allocation on a TURN server
+ *
+ * Zero it before the first turn_allocate_start(). The members are for reading.
+ *
+ * The library keeps nothing of an allocation outside this structure, and it
+ * keeps the key of the credentials in it, not the password.
+ */
+struct turn_allocation {
+	/** State. */
+	enum turn_allocation_state state;
+	/** Why it failed, in @ref TURN_ALLOCATION_FAILED. */
+	enum turn_allocation_fail fail;
+	/** Error code of the server's error response, 0 if it carried none. */
+	uint16_t error_code;
+	/** The relayed transport address, in @ref TURN_ALLOCATION_ALLOCATED. */
+	struct net_sockaddr_storage relayed;
+	/** The address the server sees this client at, in @ref TURN_ALLOCATION_ALLOCATED. */
+	struct net_sockaddr_storage mapped;
+	/** Seconds the server keeps the allocation for, counted from its last response. */
+	uint32_t lifetime_s;
+
+	/** @cond INTERNAL_HIDDEN */
+	struct net_sockaddr_storage server;
+	struct stun_txn_timer timer;
+	const char *software;
+	uint8_t req[TURN_REQUEST_SIZE];
+	size_t req_len;
+	uint16_t method;
+	uint32_t req_lifetime_s;
+	uint8_t key[STUN_LONG_TERM_KEY_SHA256_LEN];
+	size_t key_len;
+	uint8_t user[CONFIG_TURN_USERNAME_MAX_LEN];
+	size_t user_len;
+	char realm[CONFIG_TURN_REALM_MAX_LEN + 1];
+	uint8_t nonce[CONFIG_TURN_NONCE_MAX_LEN];
+	size_t nonce_len;
+	uint8_t algorithms[TURN_PASSWORD_ALGORITHMS_MAX_LEN];
+	size_t algorithms_len;
+	uint16_t algorithm;
+	uint8_t stale_count;
+	bool on_server;
+	bool anonymous;
+	bool has_challenge;
+	bool signed_request;
+	bool integrity_failed;
+	/** @endcond */
+};
+
+/**
+ * @brief Start an Allocate transaction
+ *
+ * Builds an Allocate request for a UDP relayed address
+ * (@rfc{8656,section-7.1}) without credentials, as the first request to a
+ * server has to be (@rfc{8489,section-9.2.3.1}), and gives it to send. A
+ * server that asks for credentials brings the allocation to
+ * @ref TURN_ALLOCATION_CHALLENGED.
+ *
+ * @param[in,out] a Allocation, zeroed or one that is not in flight.
+ * @param server Address of the TURN server.
+ * @param txid Transaction id, cryptographically random (@rfc{8489,section-5}).
+ * @param software SOFTWARE of the requests of this allocation, at most 96
+ *        bytes, or NULL for none. The string is not copied and has to stay as it is for as long
+ *        as the allocation is used.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] step The first step: send the request.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument, or a server address without a port or address.
+ * @retval -EAFNOSUPPORT The server address is of a family this build has no stack for.
+ * @retval -EALREADY A request of the allocation is in flight.
+ * @retval -EMSGSIZE The request does not fit.
+ */
+int turn_allocate_start(struct turn_allocation *a, const struct net_sockaddr *server,
+			const uint8_t txid[STUN_TXID_SIZE], const char *software, uint32_t now_ms,
+			struct stun_txn_step *step);
+
+/**
+ * @brief Send the challenged request again, with credentials
+ *
+ * Computes the key of the long-term credential for the realm of the server
+ * and builds the request again with a new transaction id, the credentials and
+ * the message integrity. The password algorithm of the key is SHA-256 if the
+ * server lists SHA-256 and MD5 and this build has both (@rfc{8656,section-6}),
+ * else the first algorithm of the server this build has, or MD5 if the server
+ * lists none (@rfc{8489,section-9.2.5}). The password is not kept.
+ *
+ * @param[in,out] a Allocation in @ref TURN_ALLOCATION_CHALLENGED.
+ * @param username User name, at most CONFIG_TURN_USERNAME_MAX_LEN bytes,
+ *        already processed with the OpaqueString profile (@rfc{8265}).
+ * @param password Password, processed the same way.
+ * @param txid A new transaction id, cryptographically random.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] step The next step: send the request.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument, or a string that is not well-formed UTF-8 or is
+ *         too long.
+ * @retval -EPERM The allocation is not in @ref TURN_ALLOCATION_CHALLENGED.
+ * @retval -EMSGSIZE The request does not fit.
+ * @retval -EIO The cryptographic backend failed, or lacks the hash of the key.
+ */
+int turn_allocation_authenticate(struct turn_allocation *a, const char *username,
+				 const char *password, const uint8_t txid[STUN_TXID_SIZE],
+				 uint32_t now_ms, struct stun_txn_step *step);
+
+/**
+ * @brief Start a Refresh transaction
+ *
+ * Builds a Refresh request with the lifetime asked for and the credentials the
+ * allocation was made with (@rfc{8656,section-8.1}). A lifetime of 0 deletes
+ * the allocation and ends in @ref TURN_ALLOCATION_RELEASED; any other one ends
+ * in @ref TURN_ALLOCATION_ALLOCATED with turn_allocation::lifetime_s set by
+ * the server.
+ *
+ * @param[in,out] a Allocation in @ref TURN_ALLOCATION_ALLOCATED, or one that
+ *        failed with @ref TURN_ALLOCATION_FAIL_ADDRESS_FAMILY.
+ * @param lifetime_s Lifetime to ask for in seconds, 0 to delete the allocation.
+ * @param txid A new transaction id, cryptographically random.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] step The first step: send the request.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument.
+ * @retval -EALREADY A request of the allocation is in flight.
+ * @retval -EPERM The server holds no allocation to refresh.
+ * @retval -EMSGSIZE The request does not fit.
+ * @retval -EIO The cryptographic backend failed.
+ */
+int turn_refresh_start(struct turn_allocation *a, uint32_t lifetime_s,
+		       const uint8_t txid[STUN_TXID_SIZE], uint32_t now_ms,
+		       struct stun_txn_step *step);
+
+/**
+ * @brief Get the next step of the transaction in flight
+ *
+ * Call it after sending what a step asked for, and when the time a
+ * @ref STUN_TXN_WAIT step named has come. The step is @ref STUN_TXN_SEND to
+ * send the request again, or @ref STUN_TXN_WAIT. Once the transaction has
+ * ended it is @ref STUN_TXN_DONE in @ref TURN_ALLOCATION_ALLOCATED and
+ * @ref TURN_ALLOCATION_RELEASED, and @ref STUN_TXN_FAILED in
+ * @ref TURN_ALLOCATION_FAILED. A request that got no answer in the schedule of
+ * @rfc{8489,section-6.2.1} fails in this call.
+ *
+ * @param[in,out] a Allocation.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] step What to do: send the request again, wait, or stop because
+ *        the transaction has ended.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument.
+ * @retval -EPERM No transaction has been started.
+ * @retval -EACCES The allocation is in the @ref TURN_ALLOCATION_CHALLENGED
+ *         state: call turn_allocation_authenticate().
+ */
+int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
+			      struct stun_txn_step *step);
+
+/**
+ * @brief Give a received datagram to the transaction in flight
+ *
+ * Takes the response of the server to the request in flight. A response to a
+ * request that carried credentials is taken only if it passes the integrity
+ * check with their key; one that does not is dropped and the transaction goes
+ * on (@rfc{8489,section-9.2.5}).
+ *
+ * @param[in,out] a Allocation.
+ * @param from Where the datagram came from.
+ * @param buf Datagram.
+ * @param len Its length.
+ *
+ * @retval 0 The datagram was the response; turn_allocation::state tells the outcome.
+ * @retval -EINVAL NULL argument.
+ * @retval -EALREADY No transaction is in flight.
+ * @retval -ENOENT Not a response to the request in flight.
+ * @retval -EACCES Not from the server.
+ * @retval -EBADMSG Malformed, it failed the FINGERPRINT or the integrity check, or its
+ *         nonce announces password algorithms it does not list.
+ */
+int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sockaddr *from,
+				const uint8_t *buf, size_t len);
+
+#ifdef __cplusplus
+}
+#endif
+
+/**
+ * @}
+ */
+
+#endif /* ZEPHYR_INCLUDE_NET_TURN_H_ */
