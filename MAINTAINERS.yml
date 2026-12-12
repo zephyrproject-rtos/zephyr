@@ -3404,6 +3404,8 @@ Espressif Platforms:
     - dts/bindings/*/*esp32*
     - samples/boards/espressif/
     - tests/boards/espressif/
+    - arch/riscv/custom/espressif/
+    - tests/arch/riscv/espressif/
     - drivers/*/*esp32*/
     - drivers/wifi/esp_hosted/
     - drivers/wifi/esp_hosted_mcu/

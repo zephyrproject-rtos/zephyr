@@ -112,6 +112,27 @@ config RISCV_HAS_CUSTOM_CHECK_RESCHEDULE
 	  whenever a reschedule is pending, and which returns false to return
 	  to the interrupted context without rescheduling.
 
+config RISCV_HAS_CUSTOM_FAULT_HANDLER
+	bool
+	help
+	  Selected by a SoC or CPU that resolves some exceptions itself, for
+	  example to enable a vendor extension on its first use. The SoC or
+	  CPU implements z_riscv_custom_fault_handler(), which z_riscv_fault()
+	  calls first with the esf of the faulting context. When it returns
+	  true, the exception is resolved and the faulting context resumes.
+
+config RISCV_HAS_CUSTOM_THREAD_CONTEXT
+	bool
+	help
+	  Selected by a SoC or CPU that keeps vendor-specific per-thread
+	  state. The SoC or CPU provides custom_thread_context.h, which
+	  defines RISCV_CUSTOM_THREAD_MEMBERS for struct _thread_arch, and
+	  implements z_riscv_custom_thread_init(), called when a thread is
+	  created, and z_riscv_custom_thread_abort(), called when a thread is
+	  aborted. When that state needs a larger alignment than the default,
+	  the header also defines RISCV_CUSTOM_THREAD_ALIGNMENT, used for
+	  dynamically allocated threads.
+
 DT_CHOSEN_Z_SRAM = zephyr,sram
 
 choice RISCV_CMODEL

@@ -223,6 +223,12 @@ static bool bad_stack_pointer(struct arch_esf *esf)
 
 void z_riscv_fault(struct arch_esf *esf)
 {
+#ifdef CONFIG_RISCV_HAS_CUSTOM_FAULT_HANDLER
+	if (z_riscv_custom_fault_handler(esf)) {
+		return;
+	}
+#endif /* CONFIG_RISCV_HAS_CUSTOM_FAULT_HANDLER */
+
 #ifdef CONFIG_RISCV_MMU
 	unsigned long mcause;
 

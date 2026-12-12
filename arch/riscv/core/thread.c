@@ -118,6 +118,10 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	stack_init->soc_context = soc_esf_init;
 #endif
 
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+	z_riscv_custom_thread_init(thread);
+#endif
+
 #ifdef CONFIG_RISCV_SOC_HAS_ISR_STACKING
 	SOC_ISR_STACKING_ESR_INIT;
 #endif
@@ -371,8 +375,14 @@ FUNC_NORETURN void z_riscv_switch_to_main_no_multithreading(k_thread_entry_t mai
 
 int arch_coprocessors_disable(struct k_thread *thread)
 {
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+	z_riscv_custom_thread_abort(thread);
+#endif
+
 #ifdef CONFIG_FPU_SHARING
 	return arch_float_disable(thread);
+#elif defined(CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT)
+	return 0;
 #else
 	return -ENOTSUP;
 #endif
