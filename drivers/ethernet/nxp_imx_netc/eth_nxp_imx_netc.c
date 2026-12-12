@@ -1,6 +1,5 @@
 /*
- * Copyright 2024-2025 NXP
- *
+ * SPDX-FileCopyrightText: Copyright 2024-2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -122,6 +121,9 @@ int netc_eth_rx(const struct device *dev)
 {
 	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
 
+#ifdef CONFIG_DT_HAS_NXP_IMX_NETC_VSI_ENABLED
+	const struct netc_eth_config *cfg = dev->config;
+#endif
 	struct netc_eth_data *data = dev->data;
 	struct net_if *iface_dst = data->iface;
 #if defined(NETC_SWITCH_NO_TAG_DRIVER_SUPPORT)
@@ -129,6 +131,7 @@ int netc_eth_rx(const struct device *dev)
 	struct dsa_switch_context *dsa_switch_ctx = ctx->dsa_switch_ctx;
 #endif
 	netc_frame_attr_t attr = {0};
+	uint8_t *rx_frame = data->rx_frame;
 	struct net_pkt *pkt;
 	int ret = 0;
 	status_t result;
@@ -164,11 +167,32 @@ int netc_eth_rx(const struct device *dev)
 	}
 #endif
 	/* Receive frame */
-	result = EP_ReceiveFrameCopy(&data->handle, 0, data->rx_frame, length, &attr);
+	result = EP_ReceiveFrameCopy(&data->handle, 0, rx_frame, length, &attr);
 	if (result != kStatus_Success) {
 		LOG_ERR("Error on received frame");
 		return -EIO;
 	}
+
+#ifdef CONFIG_DT_HAS_NXP_IMX_NETC_VSI_ENABLED
+	/*
+	 * For VSI connected to switch internally. Switch tag will be removed by hardware per RM.
+	 * However, the truth is it won't be removed for some frames, like gPTP.
+	 * So, we need a workaround to check and remove tag manually.
+	 */
+	if (cfg->is_vsi && (length > NET_ETH_ADDR_LEN * 2 + NETC_SWITCH_TAG_FORWARD_LEN)) {
+		uint16_t *type = (uint16_t *)(&rx_frame[NET_ETH_ADDR_LEN * 2]);
+
+		if (*type == NETC_SWITCH_ETHER_TYPE) {
+			rx_frame += NETC_SWITCH_TAG_FORWARD_LEN;
+			length -= NETC_SWITCH_TAG_FORWARD_LEN;
+
+			for (int i = 1; i <= (NET_ETH_ADDR_LEN * 2); i++) {
+				rx_frame[NET_ETH_ADDR_LEN * 2 - i] =
+					data->rx_frame[NET_ETH_ADDR_LEN * 2 - i];
+			}
+		}
+	}
+#endif
 
 #if defined(NETC_SWITCH_NO_TAG_DRIVER_SUPPORT)
 	if (ctx->dsa_port == DSA_CONDUIT_PORT) {
@@ -182,7 +206,7 @@ int netc_eth_rx(const struct device *dev)
 		return -ENOBUFS;
 	}
 
-	ret = net_pkt_write(pkt, data->rx_frame, length);
+	ret = net_pkt_write(pkt, rx_frame, length);
 	if (ret != 0) {
 		eth_stats_update_errors_rx(iface_dst);
 		net_pkt_unref(pkt);
