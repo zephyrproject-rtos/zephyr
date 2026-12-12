@@ -107,6 +107,15 @@ Libraries / Subsystems
   * Display timings can be read and set at runtime with
     :c:func:`display_get_timing` and :c:func:`display_set_timing`.
 
+* DFU
+
+  * Added :kconfig:option:`CONFIG_MCUBOOT_ACTIVE_SLOT_FROM_BLINFO` to determine the active image
+    slot at runtime via MCUboot blinfo retention data. This option is required (and enabled by
+    default) for RAM_LOAD bootloader modes. (:github:`120323`)
+
+  * Deprecated :c:func:`boot_fetch_active_slot` in favor of :c:func:`boot_fetch_active_slot_area_id`
+    (:github:`120323`).
+
 * FIDO2
 
   * Added a PSA Protected Storage backend, enabled with
