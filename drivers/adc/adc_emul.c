@@ -6,6 +6,7 @@
 
 /*
  * Copyright 2021 Google LLC
+ * Copyright (c) 2026 Testo SE & Co. KGaA
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -28,9 +29,10 @@ LOG_MODULE_REGISTER(adc_emul, CONFIG_ADC_LOG_LEVEL);
 #include <zephyr/rtio/rtio.h>
 #endif
 
-#define ADC_EMUL_MAX_RESOLUTION 16
+#define ADC_EMUL_MAX_RESOLUTION 32
 
-typedef uint16_t adc_emul_res_t;
+/* Samples up to this resolution are stored as 16-bit values, wider ones as 32-bit values */
+#define ADC_EMUL_MAX_16BIT_RESOLUTION 16
 
 enum adc_emul_input_source {
 	ADC_EMUL_CONST_VALUE,
@@ -57,6 +59,8 @@ struct adc_emul_chan_cfg {
 	enum adc_reference ref;
 	/** Input source which is used to obtain input value */
 	enum adc_emul_input_source input;
+	/** Differential channel: samples wider than 16 bit are sign-extended */
+	bool differential;
 };
 
 /**
@@ -86,13 +90,15 @@ struct adc_emul_data {
 	/** Pointer to ADC emulator own device structure */
 	const struct device *dev;
 	/** Pointer to memory where next sample will be written */
-	uint16_t *buf;
+	uint8_t *buf;
 	/** Pointer to where will be data stored in case of repeated sampling */
-	uint16_t *repeat_buf;
+	uint8_t *repeat_buf;
 	/** Mask with channels that will be sampled */
 	uint32_t channels;
 	/** Mask created from requested resolution in read operation */
-	uint16_t res_mask;
+	uint32_t res_mask;
+	/** Resolution requested in read operation */
+	uint8_t resolution;
 	/** Reference voltage for ADC_REF_VDD_1 source */
 	uint16_t ref_vdd;
 	/** Reference voltage for ADC_REF_EXTERNAL0 source */
@@ -350,10 +356,55 @@ static int adc_emul_channel_setup(const struct device *dev,
 
 	emul_chan_cfg->gain = channel_cfg->gain;
 	emul_chan_cfg->ref = channel_cfg->reference;
+	emul_chan_cfg->differential = channel_cfg->differential;
 
 	k_mutex_unlock(&data->cfg_mtx);
 
 	return 0;
+}
+
+/**
+ * @brief Get the size of one sample in a sequence buffer
+ *
+ * @param resolution Resolution of the sample
+ *
+ * @return 2 bytes for resolutions up to 16 bit, 4 bytes above
+ */
+static size_t adc_emul_sample_size(uint8_t resolution)
+{
+	return resolution > ADC_EMUL_MAX_16BIT_RESOLUTION ? sizeof(uint32_t) : sizeof(uint16_t);
+}
+
+/**
+ * @brief Create the mask of the largest raw value of @p resolution
+ *
+ * @param resolution Resolution in bits, 1 to 32
+ *
+ * @return Mask with the @p resolution lowest bits set
+ */
+static uint32_t adc_emul_res_mask(uint8_t resolution)
+{
+	return (uint32_t)BIT64_MASK(resolution);
+}
+
+/**
+ * @brief Write one sample with the size given by @p resolution
+ *
+ * @param buf Where to write the sample
+ * @param resolution Resolution of the sample
+ * @param value Sample value
+ *
+ * @return Pointer behind the written sample
+ */
+static uint8_t *adc_emul_put_sample(uint8_t *buf, uint8_t resolution, uint32_t value)
+{
+	if (resolution > ADC_EMUL_MAX_16BIT_RESOLUTION) {
+		*(uint32_t *)buf = value;
+		return buf + sizeof(uint32_t);
+	}
+
+	*(uint16_t *)buf = (uint16_t)value;
+	return buf + sizeof(uint16_t);
 }
 
 /**
@@ -379,7 +430,7 @@ static int adc_emul_check_buffer_size(const struct device *dev,
 		}
 	}
 
-	needed = channels * sizeof(adc_emul_res_t);
+	needed = channels * adc_emul_sample_size(sequence->resolution);
 	if (sequence->options) {
 		needed *= (1 + sequence->options->extra_samplings);
 	}
@@ -451,7 +502,8 @@ static int adc_emul_start_read(const struct device *dev,
 		return err;
 	}
 
-	data->res_mask = BIT_MASK(sequence->resolution);
+	data->res_mask = adc_emul_res_mask(sequence->resolution);
+	data->resolution = sequence->resolution;
 	data->buf = sequence->buffer;
 	adc_context_start_read(&data->ctx, sequence);
 
@@ -522,9 +574,8 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx,
  *         selected
  * @return other error code returned by custom function
  */
-static int adc_emul_get_chan_value(struct adc_emul_data *data,
-				   unsigned int chan, uint16_t res_mask,
-				   adc_emul_res_t *result)
+static int adc_emul_get_chan_value(struct adc_emul_data *data, unsigned int chan, uint32_t res_mask,
+				   uint32_t *result)
 {
 	struct adc_emul_chan_cfg *chan_cfg = &data->chan_cfg[chan];
 	uint32_t input_mV;
@@ -620,7 +671,7 @@ static void adc_emul_acquisition_thread(void *p1, void *p2, void *p3)
 		err = 0;
 
 		while (data->channels) {
-			adc_emul_res_t result = 0;
+			uint32_t result = 0;
 			unsigned int chan = find_lsb_set(data->channels) - 1;
 
 			LOG_DBG("reading channel %d", chan);
@@ -631,9 +682,15 @@ static void adc_emul_acquisition_thread(void *p1, void *p2, void *p3)
 				break;
 			}
 
-			LOG_DBG("read channel %d, result = %d", chan, result);
+			LOG_DBG("read channel %d, result = %u", chan, result);
 
-			*data->buf++ = result;
+			/* Drivers of wide ADCs return differential samples as signed values */
+			if (data->chan_cfg[chan].differential &&
+			    data->resolution > ADC_EMUL_MAX_16BIT_RESOLUTION) {
+				result = (uint32_t)sign_extend(result, data->resolution - 1);
+			}
+
+			data->buf = adc_emul_put_sample(data->buf, data->resolution, result);
 			WRITE_BIT(data->channels, chan, 0);
 		}
 
@@ -646,7 +703,8 @@ static void adc_emul_acquisition_thread(void *p1, void *p2, void *p3)
 #ifdef CONFIG_ADC_EMUL_STREAM
 
 /* Stream buffer: header, vref_mv[num_channels], then frame_count frames of
- * num_channels raw codes in ascending channel order.
+ * num_channels raw codes in ascending channel order. Codes are uint16_t up to
+ * 16-bit resolution and uint32_t above.
  */
 struct adc_emul_stream_header {
 	uint64_t timestamp_ns;
@@ -664,9 +722,20 @@ static const uint32_t *adc_emul_stream_vrefs(const struct adc_emul_stream_header
 	return (const uint32_t *)(hdr + 1);
 }
 
-static const adc_emul_res_t *adc_emul_stream_codes(const struct adc_emul_stream_header *hdr)
+static const void *adc_emul_stream_codes(const struct adc_emul_stream_header *hdr)
 {
-	return (const adc_emul_res_t *)(adc_emul_stream_vrefs(hdr) + hdr->num_channels);
+	return adc_emul_stream_vrefs(hdr) + hdr->num_channels;
+}
+
+static uint32_t adc_emul_stream_code(const struct adc_emul_stream_header *hdr, uint32_t idx)
+{
+	const void *codes = adc_emul_stream_codes(hdr);
+
+	if (hdr->resolution > ADC_EMUL_MAX_16BIT_RESOLUTION) {
+		return ((const uint32_t *)codes)[idx];
+	}
+
+	return ((const uint16_t *)codes)[idx];
 }
 
 /* Returns the trigger a read completes on and, through @p opt, its data option */
@@ -765,7 +834,7 @@ static void adc_emul_stream_work(struct k_work *work)
 	const struct adc_sequence *seq;
 	struct adc_emul_stream_header *hdr;
 	struct rtio_iodev_sqe *iodev_sqe;
-	adc_emul_res_t *codes;
+	uint8_t *codes;
 	uint32_t *vrefs;
 	k_spinlock_key_t key;
 	uint32_t buf_len;
@@ -805,7 +874,8 @@ static void adc_emul_stream_work(struct k_work *work)
 	/* There is no FIFO to keep samples in: NOP and DROP report the trigger alone */
 	frames = (opt == ADC_STREAM_DATA_INCLUDE) ? adc_emul_stream_frames(data->dev, trigger) : 0;
 
-	size = sizeof(*hdr) + num * sizeof(*vrefs) + frames * num * sizeof(*codes);
+	size = sizeof(*hdr) + num * sizeof(*vrefs) +
+	       frames * num * adc_emul_sample_size(seq->resolution);
 	err = rtio_sqe_rx_buf(iodev_sqe, size, size, &buf, &buf_len);
 	if (err != 0) {
 		LOG_WRN("no stream buffer: %d", err);
@@ -823,7 +893,7 @@ static void adc_emul_stream_work(struct k_work *work)
 		.trigger = trigger,
 	};
 	vrefs = (uint32_t *)adc_emul_stream_vrefs(hdr);
-	codes = (adc_emul_res_t *)adc_emul_stream_codes(hdr);
+	codes = (uint8_t *)adc_emul_stream_codes(hdr);
 
 	for (uint8_t i = 0, chan = 0; i < num; chan++) {
 		uint32_t ref_mv;
@@ -839,16 +909,20 @@ static void adc_emul_stream_work(struct k_work *work)
 
 	for (uint16_t f = 0; f < hdr->frame_count; f++) {
 		for (uint8_t chan = 0; chan < config->num_channels; chan++) {
+			uint32_t code;
+
 			if ((seq->channels & BIT(chan)) == 0U) {
 				continue;
 			}
 
-			err = adc_emul_get_chan_value(data, chan, BIT_MASK(seq->resolution),
-						      codes++);
+			err = adc_emul_get_chan_value(data, chan,
+						      adc_emul_res_mask(seq->resolution), &code);
 			if (err != 0) {
 				rtio_iodev_sqe_err(iodev_sqe, err);
 				return;
 			}
+
+			codes = adc_emul_put_sample(codes, seq->resolution, code);
 		}
 	}
 
@@ -901,12 +975,12 @@ static int adc_emul_decoder_decode(const uint8_t *buffer, uint32_t channel, uint
 				   uint16_t max_count, void *data_out)
 {
 	const struct adc_emul_stream_header *hdr = (const void *)buffer;
-	const adc_emul_res_t *codes = adc_emul_stream_codes(hdr);
 	struct adc_data *out = data_out;
 	int pos = adc_emul_stream_chan_pos(hdr, channel);
 	uint32_t vref_mv;
 	uint64_t den;
 	int8_t shift;
+	int8_t scale_exp;
 	uint16_t n;
 
 	if (pos < 0) {
@@ -917,17 +991,22 @@ static int adc_emul_decoder_decode(const uint8_t *buffer, uint32_t channel, uint
 		return 0;
 	}
 
-	/* volts = value * 2^(shift - 31), with |volts| < 2^shift */
+	/* volts = value * 2^(shift - 31), with |volts| < 2^shift, and
+	 * volts = code * vref_mv / (1000 * 2^resolution), so
+	 * value = code * vref_mv * 2^scale_exp / 1000 with scale_exp = 31 - shift - resolution.
+	 * A negative scale_exp, for wide codes, goes into the divisor to stay in 64 bit.
+	 */
 	vref_mv = adc_emul_stream_vrefs(hdr)[pos];
 	shift = (int8_t)(32 - __builtin_clz(MAX(DIV_ROUND_UP(vref_mv, 1000), 1)));
-	den = (uint64_t)1000 << hdr->resolution;
+	scale_exp = (int8_t)(31 - shift - hdr->resolution);
+	den = (uint64_t)1000 << MAX(-scale_exp, 0);
 
 	out->header.base_timestamp_ns = hdr->timestamp_ns + (uint64_t)*fit * hdr->period_ns;
 	out->shift = shift;
 
 	for (n = 0; n < max_count && *fit < hdr->frame_count; n++, (*fit)++) {
-		uint64_t num = ((uint64_t)codes[*fit * hdr->num_channels + pos] * vref_mv)
-			       << (31 - shift);
+		uint32_t code = adc_emul_stream_code(hdr, *fit * hdr->num_channels + pos);
+		uint64_t num = ((uint64_t)code * vref_mv) << MAX(scale_exp, 0);
 
 		out->readings[n].timestamp_delta = n * hdr->period_ns;
 		out->readings[n].value = (q31_t)((num + den / 2) / den);

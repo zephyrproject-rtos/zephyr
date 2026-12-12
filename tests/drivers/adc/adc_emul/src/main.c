@@ -1,5 +1,6 @@
 /*
  * Copyright 2021 Google LLC
+ * Copyright (c) 2026 Testo SE & Co. KGaA
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -977,6 +978,226 @@ ZTEST_USER(adc_emul, test_adc_raw_to_millivolts_dt_tracks_emul_ref_vdd)
 		       "conversion did not track runtime VDD ref");
 
 	zassert_ok(adc_emul_ref_voltage_set(adc_dev, ADC_REF_VDD_1, 0));
+}
+
+#define WIDE_RESOLUTION    24
+#define WIDE_BUFFER_SIZE   6
+#define INVALID_WIDE_VALUE 0x5a5a5a5a
+
+static ZTEST_BMEM int32_t m_wide_buffer[WIDE_BUFFER_SIZE];
+
+/**
+ * @brief Run adc_read with the 32-bit sample buffer
+ *
+ * @param adc_dev Pointer to ADC device
+ * @param channel_mask Mask of channels that will be sampled
+ * @param resolution Requested resolution
+ * @param buffer_size Buffer size passed in the sequence
+ * @param samples Number of requested samples for each channel
+ *
+ * @return Value returned by adc_read()
+ */
+static int wide_read(const struct device *adc_dev, uint32_t channel_mask, uint8_t resolution,
+		     size_t buffer_size, int samples)
+{
+	const struct adc_sequence_options options = {
+		.extra_samplings = samples - 1,
+	};
+	const struct adc_sequence sequence = {
+		.options = samples > 1 ? &options : NULL,
+		.channels = channel_mask,
+		.buffer = m_wide_buffer,
+		.buffer_size = buffer_size,
+		.resolution = resolution,
+	};
+
+	for (int i = 0; i < WIDE_BUFFER_SIZE; i++) {
+		m_wide_buffer[i] = INVALID_WIDE_VALUE;
+	}
+
+	return adc_read(adc_dev, &sequence);
+}
+
+/**
+ * @brief Setup a differential channel with internal reference and gain 1
+ *
+ * @param adc_dev Pointer to ADC device
+ * @param channel ADC channel which is being setup
+ */
+static void differential_channel_setup(const struct device *adc_dev, int channel)
+{
+	struct adc_channel_cfg channel_cfg = {
+		.gain = ADC_GAIN_1,
+		.reference = ADC_REF_INTERNAL,
+		.acquisition_time = ADC_ACQUISITION_TIME,
+		.channel_id = channel,
+		.differential = 1,
+	};
+
+	zassert_ok(adc_channel_setup(adc_dev, &channel_cfg));
+}
+
+/** @brief Test mV inputs at 24 bit with different references and gains. */
+ZTEST_USER(adc_emul, test_adc_emul_24bit_value)
+{
+	const struct device *adc_dev = get_adc_device();
+	const uint32_t input1_mv = 1500;
+	const uint32_t input2_mv = 4000;
+	const int32_t expected1 =
+		(uint64_t)input1_mv * BIT_MASK(WIDE_RESOLUTION) / ADC_REF_INTERNAL_MV;
+	/* Gain 1/2 doubles the reference */
+	const int32_t expected2 =
+		(uint64_t)input2_mv * BIT_MASK(WIDE_RESOLUTION) / (2 * ADC_REF_EXTERNAL1_MV);
+	const int samples = 2;
+	int32_t output;
+	int ret;
+
+	channel_setup(adc_dev, ADC_REF_INTERNAL, ADC_GAIN_1, ADC_1ST_CHANNEL_ID);
+	channel_setup(adc_dev, ADC_REF_EXTERNAL1, ADC_GAIN_1_2, ADC_2ND_CHANNEL_ID);
+	zassert_ok(adc_emul_const_value_set(adc_dev, ADC_1ST_CHANNEL_ID, input1_mv));
+	zassert_ok(adc_emul_const_value_set(adc_dev, ADC_2ND_CHANNEL_ID, input2_mv));
+
+	ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID) | BIT(ADC_2ND_CHANNEL_ID), WIDE_RESOLUTION,
+			sizeof(m_wide_buffer), samples);
+	zassert_ok(ret, "adc_read() failed with code %d", ret);
+
+	/* One 32-bit sample per channel and sampling */
+	for (int i = 0; i < 2 * samples; i += 2) {
+		zassert_equal(m_wide_buffer[i], expected1, "[%d] 0x%x", i, m_wide_buffer[i]);
+		zassert_equal(m_wide_buffer[i + 1], expected2, "[%d] 0x%x", i + 1,
+			      m_wide_buffer[i + 1]);
+
+		output = m_wide_buffer[i];
+		zassert_ok(adc_raw_to_millivolts(ADC_REF_INTERNAL_MV, ADC_GAIN_1, WIDE_RESOLUTION,
+						 &output));
+		zassert_within(input1_mv, output, MV_OUTPUT_EPS);
+
+		output = m_wide_buffer[i + 1];
+		zassert_ok(adc_raw_to_millivolts(ADC_REF_EXTERNAL1_MV, ADC_GAIN_1_2,
+						 WIDE_RESOLUTION, &output));
+		zassert_within(input2_mv, output, MV_OUTPUT_EPS);
+	}
+
+	for (int i = 2 * samples; i < WIDE_BUFFER_SIZE; i++) {
+		zassert_equal(m_wide_buffer[i], INVALID_WIDE_VALUE, "[%d] should be empty", i);
+	}
+}
+
+/** @brief Test raw inputs at 24 bit and clamping at full scale. */
+ZTEST_USER(adc_emul, test_adc_emul_24bit_raw_value)
+{
+	const struct device *adc_dev = get_adc_device();
+	int ret;
+
+	channel_setup(adc_dev, ADC_REF_INTERNAL, ADC_GAIN_1, ADC_1ST_CHANNEL_ID);
+
+	zassert_ok(adc_emul_const_raw_value_set(adc_dev, ADC_1ST_CHANNEL_ID, 0x123456));
+	ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), WIDE_RESOLUTION, sizeof(int32_t), 1);
+	zassert_ok(ret, "adc_read() failed with code %d", ret);
+	zassert_equal(m_wide_buffer[0], 0x123456);
+	zassert_equal(m_wide_buffer[1], INVALID_WIDE_VALUE);
+
+	/* Raw input wider than the resolution */
+	zassert_ok(adc_emul_const_raw_value_set(adc_dev, ADC_1ST_CHANNEL_ID, 0x1234567));
+	ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), WIDE_RESOLUTION, sizeof(int32_t), 1);
+	zassert_ok(ret, "adc_read() failed with code %d", ret);
+	zassert_equal(m_wide_buffer[0], BIT_MASK(WIDE_RESOLUTION));
+
+	/* mV input above the reference */
+	zassert_ok(
+		adc_emul_const_value_set(adc_dev, ADC_1ST_CHANNEL_ID, ADC_REF_INTERNAL_MV + 100));
+	ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), WIDE_RESOLUTION, sizeof(int32_t), 1);
+	zassert_ok(ret, "adc_read() failed with code %d", ret);
+	zassert_equal(m_wide_buffer[0], BIT_MASK(WIDE_RESOLUTION));
+}
+
+/**
+ * @brief Test that differential samples above 16 bit are sign-extended, while
+ *        single-ended samples and samples up to 16 bit stay raw codes.
+ */
+ZTEST_USER(adc_emul, test_adc_emul_24bit_differential)
+{
+	const struct device *adc_dev = get_adc_device();
+	const struct {
+		uint32_t raw;
+		int32_t expected;
+	} codes[] = {
+		{0xffffff, -1},
+		{0x800000, -8388608},
+		{0x7fffff, 8388607},
+		{0x000001, 1},
+	};
+	int ret;
+
+	differential_channel_setup(adc_dev, ADC_1ST_CHANNEL_ID);
+	channel_setup(adc_dev, ADC_REF_INTERNAL, ADC_GAIN_1, ADC_2ND_CHANNEL_ID);
+
+	for (size_t i = 0; i < ARRAY_SIZE(codes); i++) {
+		zassert_ok(adc_emul_const_raw_value_set(adc_dev, ADC_1ST_CHANNEL_ID, codes[i].raw));
+		zassert_ok(adc_emul_const_raw_value_set(adc_dev, ADC_2ND_CHANNEL_ID, codes[i].raw));
+
+		ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID) | BIT(ADC_2ND_CHANNEL_ID),
+				WIDE_RESOLUTION, 2 * sizeof(int32_t), 1);
+		zassert_ok(ret, "adc_read() failed with code %d", ret);
+		zassert_equal(m_wide_buffer[0], codes[i].expected, "differential 0x%x: %d",
+			      codes[i].raw, m_wide_buffer[0]);
+		zassert_equal(m_wide_buffer[1], (int32_t)codes[i].raw, "single-ended 0x%x: %d",
+			      codes[i].raw, m_wide_buffer[1]);
+	}
+
+	/* Up to 16 bit, differential samples are not sign-extended */
+	zassert_ok(adc_emul_const_raw_value_set(adc_dev, ADC_1ST_CHANNEL_ID,
+						BIT_MASK(ADC_RESOLUTION)));
+	start_adc_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), 1);
+	zassert_equal(m_sample_buffer[0], BIT_MASK(ADC_RESOLUTION));
+
+	channel_setup(adc_dev, ADC_REF_INTERNAL, ADC_GAIN_1, ADC_1ST_CHANNEL_ID);
+}
+
+/** @brief Test that the buffer size check uses 32-bit samples above 16 bit. */
+ZTEST_USER(adc_emul, test_adc_emul_wide_buffer_size)
+{
+	const struct device *adc_dev = get_adc_device();
+
+	channel_setup(adc_dev, ADC_REF_INTERNAL, ADC_GAIN_1, ADC_1ST_CHANNEL_ID);
+	zassert_ok(adc_emul_const_value_set(adc_dev, ADC_1ST_CHANNEL_ID, 1000));
+
+	zassert_ok(wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), 16, sizeof(uint16_t), 1));
+	zassert_equal(wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), 17, sizeof(uint16_t), 1),
+		      -ENOMEM);
+	zassert_ok(wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), 17, sizeof(int32_t), 1));
+	zassert_equal(
+		wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), WIDE_RESOLUTION, sizeof(int32_t), 2),
+		-ENOMEM);
+	zassert_ok(wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), WIDE_RESOLUTION, 2 * sizeof(int32_t),
+			     2));
+}
+
+/** @brief Test 32 bit, the highest resolution, and that 33 bit is rejected. */
+ZTEST_USER(adc_emul, test_adc_emul_32bit)
+{
+	const struct device *adc_dev = get_adc_device();
+	int ret;
+
+	channel_setup(adc_dev, ADC_REF_INTERNAL, ADC_GAIN_1, ADC_1ST_CHANNEL_ID);
+
+	zassert_ok(adc_emul_const_raw_value_set(adc_dev, ADC_1ST_CHANNEL_ID, UINT32_MAX));
+	ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), 32, sizeof(int32_t), 1);
+	zassert_ok(ret, "adc_read() failed with code %d", ret);
+	zassert_equal((uint32_t)m_wide_buffer[0], UINT32_MAX);
+
+	zassert_ok(adc_emul_const_value_set(adc_dev, ADC_1ST_CHANNEL_ID, ADC_REF_INTERNAL_MV));
+	ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), 32, sizeof(int32_t), 1);
+	zassert_ok(ret, "adc_read() failed with code %d", ret);
+	zassert_equal((uint32_t)m_wide_buffer[0], UINT32_MAX);
+
+	zassert_ok(adc_emul_const_value_set(adc_dev, ADC_1ST_CHANNEL_ID, ADC_REF_INTERNAL_MV / 2));
+	ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), 32, sizeof(int32_t), 1);
+	zassert_ok(ret, "adc_read() failed with code %d", ret);
+	zassert_equal((uint32_t)m_wide_buffer[0], UINT32_MAX / 2);
+
+	ret = wide_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), 33, sizeof(m_wide_buffer), 1);
+	zassert_equal(ret, -ENOTSUP, "adc_read() returned %d instead of -ENOTSUP", ret);
 }
 
 void *adc_emul_setup(void)

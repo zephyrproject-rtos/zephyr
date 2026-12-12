@@ -38,6 +38,12 @@ extern "C" {
  * - asynchronously call @ref adc_emul_value_func_set in order to assign
  *   function which will be used to obtain voltage on emulated ADC input
  *
+ * Resolutions from 1 to 32 bit are supported. Each sample takes 16 bit in the
+ * sequence buffer for resolutions up to 16 bit and 32 bit for resolutions
+ * above. Above 16 bit, samples of differential channels are sign-extended
+ * from the requested resolution, so raw values set for such channels are
+ * two's complement codes. Up to 16 bit, all samples are raw codes.
+ *
  * An example of an appropriate Device Tree overlay file is in
  * tests/drivers/adc/adc_api/boards/native_sim.overlay
  *
