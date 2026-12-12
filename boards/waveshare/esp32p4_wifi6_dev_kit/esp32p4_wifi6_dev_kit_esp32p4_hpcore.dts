@@ -188,8 +188,6 @@ zephyr_udc0: &usb_otg {
 		reg = <2>;
 		regulator-name = "ldo2";
 		regulator-init-microvolt = <1800000>;
-		regulator-boot-on;
-		regulator-always-on;
 	};
 
 	ldo4@4 {
