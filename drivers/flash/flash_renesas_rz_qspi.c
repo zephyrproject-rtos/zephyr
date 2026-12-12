@@ -107,6 +107,11 @@ static int qspi_wait_until_ready(const struct device *dev)
 		timeout--;
 	}
 
+	if (status.write_in_progress) {
+		LOG_ERR("Timed out waiting for flash ready");
+		return -ETIMEDOUT;
+	}
+
 	return 0;
 }
 
@@ -203,6 +208,43 @@ static int qspi_flash_renesas_rz_sfdp_read(const struct device *dev, off_t addr,
 }
 #endif
 
+static void qspi_flash_rz_dcache_invd(uintptr_t addr, size_t size, size_t line_size)
+{
+	uintptr_t start = ROUND_DOWN(addr, line_size);
+	uintptr_t end = ROUND_UP(addr + size, line_size);
+	int ret = sys_cache_data_invd_range((void *)start, end - start);
+
+	if (ret != 0) {
+		LOG_ERR("Failed to invalidate D-cache (%d)", ret);
+	}
+}
+
+static void qspi_flash_rz_invalidate_cache(const struct device *dev, const void *addr, size_t size)
+{
+#if defined(CONFIG_FLASH_RENESAS_RZ_QSPI_SPIBSC)
+	struct flash_renesas_rz_data *data = dev->data;
+	spibsc_instance_ctrl_t *p_ctrl = (spibsc_instance_ctrl_t *)data->fsp_ctrl;
+
+	/* Invalidating SPIBSC cache */
+	p_ctrl->p_reg->DRCR_b.RCF = 1;
+#else
+	ARG_UNUSED(dev);
+#endif
+
+	if (IS_ENABLED(CONFIG_DCACHE) && IS_ENABLED(CONFIG_CACHE_MANAGEMENT)) {
+		size_t line_size = sys_cache_data_line_size_get();
+
+		if (line_size > 0U) {
+			qspi_flash_rz_dcache_invd((uintptr_t)addr, size, line_size);
+			if (CONFIG_FLASH_RENESAS_RZ_MIRROR_OFFSET != 0U) {
+				qspi_flash_rz_dcache_invd(
+					(uintptr_t)addr + CONFIG_FLASH_RENESAS_RZ_MIRROR_OFFSET,
+					size, line_size);
+			}
+		}
+	}
+}
+
 static bool qspi_flash_rz_valid(uint32_t area_size, off_t offset, size_t len)
 {
 	if ((offset < 0) || (offset >= area_size) || ((area_size - offset) < len)) {
@@ -278,13 +320,7 @@ static int qspi_flash_rz_erase(const struct device *dev, off_t offset, size_t le
 		offset += erase_size;
 		len -= erase_size;
 
-#if defined(CONFIG_FLASH_RENESAS_RZ_QSPI_SPIBSC)
-		spibsc_instance_ctrl_t *p_ctrl = (spibsc_instance_ctrl_t *)data->fsp_ctrl;
-
-		/* Invalidating SPIBSC cache */
-		p_ctrl->p_reg->DRCR_b.RCF = 1;
-		sys_cache_data_invd_range((void *)dest, erase_size);
-#endif
+		qspi_flash_rz_invalidate_cache(dev, dest, erase_size);
 	}
 	release_device(dev);
 
@@ -362,13 +398,7 @@ static int qspi_flash_rz_write(const struct device *dev, off_t offset, const voi
 		offset += size;
 		data = (const uint8_t *)data + size;
 
-#if defined(CONFIG_FLASH_RENESAS_RZ_QSPI_SPIBSC)
-		spibsc_instance_ctrl_t *p_ctrl = (spibsc_instance_ctrl_t *)dev_data->fsp_ctrl;
-
-		/* Invalidating SPIBSC cache */
-		p_ctrl->p_reg->DRCR_b.RCF = 1;
-		sys_cache_data_invd_range((void *)dest, size);
-#endif
+		qspi_flash_rz_invalidate_cache(dev, dest, size);
 	}
 	release_device(dev);
 	return err;
