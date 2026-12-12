@@ -75,7 +75,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		 * A = addend
 		 * P = relative offset to PCL
 		 */
-		value = (sym_base_addr + rel->r_addend - (loc & ~0x3)) >> 1;
+		value = (sym_base_addr - (loc & ~0x3)) >> 1;
 
 		insn = ME(insn);
 
@@ -91,7 +91,7 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 		break;
 	case R_ARC_S25W_PCREL:
 		/* ((S + A) - P) >> 2 */
-		value = (sym_base_addr + rel->r_addend - (loc & ~0x3)) >> 2;
+		value = (sym_base_addr - (loc & ~0x3)) >> 2;
 
 		insn = ME(insn);
 
