@@ -100,7 +100,7 @@ function(toolchain_ld_link_elf)
     ${WHOLE_ARCHIVE_LIBS}
     ${LINKERFLAGPREFIX},--no-whole-archive
     ${NO_WHOLE_ARCHIVE_LIBS}
-    $<TARGET_OBJECTS:${OFFSETS_LIB}>
+    $<TARGET_OBJECTS:offsets>
     -L${PROJECT_BINARY_DIR}
 
     ${TOOLCHAIN_LD_LINK_ELF_DEPENDENCIES}

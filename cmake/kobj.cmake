@@ -74,7 +74,7 @@ function(gen_kobject_list_headers)
   file(MAKE_DIRECTORY ${gen_dir})
 
   gen_kobject_list(
-    TARGET ${KOBJ_TYPES_H_TARGET}
+    TARGET kobj_types_h_target
     OUTPUTS ${KOBJ_TYPES} ${KOBJ_OTYPE} ${KOBJ_SIZE}
     SCRIPT_ARGS
       --kobj-types-output ${KOBJ_TYPES}
