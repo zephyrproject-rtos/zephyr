@@ -257,3 +257,8 @@
 		 <&gpio_none>,
 		 <&gpio_none>;
 };
+
+&flashctl {
+	ti,num-banks = <2>;
+	ti,no-weprota;
+};
