@@ -1040,6 +1040,12 @@ To enable GDB stub for remote debugging on a new architecture:
      of a memory region. Use ``0`` if there is no alignment requirement
      and read/write can be done byte-by-byte.
 
+#. :c:func:`arch_gdb_mem_can_write` may optionally be implemented when the
+   region table marks memory as writable but the active mapping is read-only
+   at runtime (for example W^X or read-only LLEXT pages). The common gdbstub
+   calls it from :c:func:`gdb_mem_can_write` after the table check. The
+   subsystem provides a weak default that allows writes.
+
 API Reference
 *************
 
