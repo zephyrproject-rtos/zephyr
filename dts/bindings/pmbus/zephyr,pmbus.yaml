@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Generic PMBus controller on top of an SMBus controller.
+
+  PMBus commands are run as SMBus protocols on the referenced SMBus
+  controller, which also sets Packet Error Checking for all devices on the
+  bus.
+
+  Example:
+
+    pmbus0: pmbus0 {
+      compatible = "zephyr,pmbus";
+      smbus = <&smbus0>;
+      #address-cells = <1>;
+      #size-cells = <0>;
+    };
+
+compatible: "zephyr,pmbus"
+
+include: pmbus-controller.yaml
+
+properties:
+  smbus:
+    type: phandle
+    required: true
+    description: SMBus controller used to run the PMBus commands

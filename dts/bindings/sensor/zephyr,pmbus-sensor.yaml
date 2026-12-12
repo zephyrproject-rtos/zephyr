@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Generic PMBus sensor of one page, child node of a zephyr,pmbus-device
+  node.
+
+  READ_VOUT, READ_IOUT, READ_POUT and READ_TEMPERATURE_1 of the page are
+  exposed as the voltage, current, power and ambient temperature channels,
+  when the device supports them. Support is detected at initialization.
+  READ_VOUT requires the ULINEAR16 output voltage mode, the other commands
+  the LINEAR11 format.
+
+  Example:
+
+    &pmbus0 {
+      pmbus-device@40 {
+        compatible = "zephyr,pmbus-device";
+        reg = <0x40>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        sensor@0 {
+          compatible = "zephyr,pmbus-sensor";
+          reg = <0>;
+        };
+      };
+    };
+
+compatible: "zephyr,pmbus-sensor"
+
+include: sensor-device.yaml
+
+properties:
+  reg:
+    required: true
+    description: Page of the PMBus device read by the sensor

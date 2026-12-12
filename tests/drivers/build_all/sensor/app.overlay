@@ -203,6 +203,40 @@
 #include "i3c.dtsi"
 		};
 
+		test_smbus: smbus {
+			compatible = "zephyr,smbus-i2c";
+			i2c = <&test_i2c>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+		};
+
+		test_pmbus: pmbus {
+			compatible = "zephyr,pmbus";
+			smbus = <&test_smbus>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			test_pmbus_dev: pmbus-device@40 {
+				compatible = "zephyr,pmbus-device";
+				reg = <0x40>;
+				pages = <2>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				sensor@0 {
+					compatible = "zephyr,pmbus-sensor";
+					reg = <0>;
+				};
+
+				sensor@1 {
+					compatible = "zephyr,pmbus-sensor";
+					reg = <1>;
+				};
+			};
+		};
+
 		native_linux_temp {
 			compatible = "zephyr,native-linux-temp";
 			path = "/tmp/native-linux-temp";
