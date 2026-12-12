@@ -450,7 +450,7 @@ PINCTRL_DT_INST_DEFINE(0);
 #define DEV_CFG_GIRQ(inst, idx)     MCHP_XEC_ECIA_GIRQ(DT_INST_PROP_BY_IDX(inst, girqs, idx))
 #define DEV_CFG_GIRQ_POS(inst, idx) MCHP_XEC_ECIA_GIRQ_POS(DT_INST_PROP_BY_IDX(inst, girqs, idx))
 
-static struct adc_xec_config adc_xec_dev_cfg_0 = {
+static const struct adc_xec_config adc_xec_dev_cfg_0 = {
 	.regs = (struct adc_xec_regs *)(DT_INST_REG_ADDR(0)),
 	.girq_single = DEV_CFG_GIRQ(0, 0),
 	.girq_single_pos = DEV_CFG_GIRQ_POS(0, 0),
