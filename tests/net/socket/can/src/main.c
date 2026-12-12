@@ -339,6 +339,83 @@ ZTEST(socket_can_recv, test_recv_peek)
 ZTEST_SUITE(socket_can_recv, NULL, socket_can_recv_setup, socket_can_recv_before,
 	    socket_can_unbound_after, NULL);
 
+#define WAITER_JOIN_TIMEOUT K_MSEC(100)
+
+static K_THREAD_STACK_DEFINE(waiter_stack, 2048 + CONFIG_TEST_EXTRA_STACK_SIZE);
+static struct k_thread waiter_thread;
+static bool waiter_started;
+static int waiter_res;
+static int waiter_errno;
+
+static void recv_waiter(void *p1, void *p2, void *p3)
+{
+	struct socketcan_frame frame;
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	waiter_res = zsock_recv(fd, &frame, sizeof(frame), 0);
+	waiter_errno = errno;
+}
+
+static void socket_can_close_before(void *fixture)
+{
+	struct net_sockaddr_can addr = {
+		.can_family = NET_AF_CAN,
+	};
+
+	ARG_UNUSED(fixture);
+
+	addr.can_ifindex =
+		net_if_get_by_iface(net_if_get_first_by_type(&NET_L2_GET_NAME(CANBUS_RAW)));
+	zassert_true(addr.can_ifindex > 0, "No CAN network interface");
+
+	fd = zsock_socket(NET_AF_CAN, NET_SOCK_RAW, NET_CAN_RAW);
+	zassert_true(fd >= 0, "socket() failed (%d)", errno);
+	zassert_ok(zsock_bind(fd, (struct net_sockaddr *)&addr, sizeof(addr)), "bind() failed (%d)",
+		   errno);
+}
+
+static void socket_can_close_after(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	if (fd >= 0) {
+		(void)zsock_close(fd);
+		fd = -1;
+	}
+
+	if (waiter_started && (k_thread_join(&waiter_thread, WAITER_JOIN_TIMEOUT) != 0)) {
+		k_thread_abort(&waiter_thread);
+	}
+	waiter_started = false;
+}
+
+/**
+ * @brief Test that close() wakes a recv() blocked on the socket
+ */
+ZTEST(socket_can_close, test_recv_woken_by_close)
+{
+	waiter_started = true;
+	(void)k_thread_create(&waiter_thread, waiter_stack, K_THREAD_STACK_SIZEOF(waiter_stack),
+			      recv_waiter, NULL, NULL, NULL,
+			      k_thread_priority_get(k_current_get()) - 1, 0, K_NO_WAIT);
+	k_yield();
+	zassert_equal(k_thread_join(&waiter_thread, K_NO_WAIT), -EBUSY, "recv() did not block");
+
+	zassert_ok(zsock_close(fd), "close() failed (%d)", errno);
+	fd = -1;
+	zassert_ok(k_thread_join(&waiter_thread, WAITER_JOIN_TIMEOUT),
+		   "close() did not wake recv()");
+	waiter_started = false;
+
+	zexpect_equal(waiter_res, -1, "recv() returned %d", waiter_res);
+	zexpect_equal(waiter_errno, EINTR, "Unexpected errno (%d)", waiter_errno);
+}
+
+ZTEST_SUITE(socket_can_close, NULL, NULL, socket_can_close_before, socket_can_close_after, NULL);
+
 #endif /* CONFIG_NET_CANBUS */
 
 #endif /* CONFIG_NET_SOCKETS_CAN */
