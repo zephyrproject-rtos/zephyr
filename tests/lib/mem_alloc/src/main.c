@@ -20,6 +20,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 #include <zephyr/test_toolchain.h>
+#include <zephyr/linker/linker-defs.h>
 #include <stdlib.h>
 #include <errno.h>
 #include <time.h>
@@ -204,6 +205,47 @@ ZTEST(c_lib_dynamic_memalloc, test_malloc)
 	memset(iptr, 'p', BUF_LEN * sizeof(int));
 	free(iptr);
 	iptr = NULL;
+}
+
+/**
+ * @brief Test that the malloc arena is not in the app shared memory area
+ *
+ * The app shared memory area is loaded data, so an arena placed there is
+ * part of the image although it needs no initial content. An arena aligned
+ * to its power-of-two size for the MPU is exempt.
+ *
+ * @see malloc()
+ */
+ZTEST(c_lib_dynamic_memalloc, test_malloc_arena_not_in_app_smem)
+{
+#if defined(CONFIG_COMMON_LIBC_MALLOC) && defined(CONFIG_USERSPACE) &&                             \
+	!defined(CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT)
+	char *ptr = malloc(BUF_LEN);
+	uintptr_t addr = POINTER_TO_UINT(ptr);
+	bool in_app_smem = (addr >= POINTER_TO_UINT(_app_smem_start)) &&
+			   (addr < POINTER_TO_UINT(_app_smem_end));
+
+	zassert_not_null(ptr, "malloc failed, errno: %d", errno);
+	zassert_false(in_app_smem, "malloc arena at %p is in app shared memory [%p, %p)",
+		      (void *)ptr, (void *)_app_smem_start, (void *)_app_smem_end);
+	free(ptr);
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
+ * @brief Test dynamic memory allocation from a user thread
+ *
+ * @see malloc(), free()
+ */
+ZTEST_USER(c_lib_dynamic_memalloc, test_malloc_user)
+{
+	int *iptr = malloc(BUF_LEN * sizeof(int));
+
+	zassert_not_null(iptr, "malloc failed, errno: %d", errno);
+	(void)memset(iptr, 'p', BUF_LEN * sizeof(int));
+	free(iptr);
 }
 
 /**
