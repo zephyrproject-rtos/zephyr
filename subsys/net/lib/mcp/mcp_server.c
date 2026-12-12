@@ -1208,7 +1208,7 @@ cleanup_tool:
  * @return 0 on success, negative error code on failure
  */
 static int handle_notification(struct mcp_server_ctx *server, struct mcp_client_context *client,
-			       struct mcp_message *notification, uint32_t msg_id)
+			       struct mcp_message *notification)
 {
 	int ret;
 	struct mcp_client_registry *client_registry = &server->client_registry;
@@ -1256,7 +1256,8 @@ static int handle_notification(struct mcp_server_ctx *server, struct mcp_client_
 
 		for (int i = 0; i < CONFIG_MCP_MAX_CLIENT_REQUESTS; i++) {
 			if ((client->active_requests[i] != NULL) &&
-			    (client->active_requests[i]->transport_msg_id == msg_id)) {
+			    (strcmp(client->active_requests[i]->request_id.string,
+				    notification->notif.cancelled.request_id.string) == 0)) {
 				struct mcp_execution_context *execution_ctx =
 					client->active_requests[i];
 
@@ -1412,7 +1413,7 @@ static void mcp_request_worker(void *ctx, void *wid, void *arg3)
 						  request.transport_msg_id);
 			break;
 		case MCP_METHOD_NOTIF_INITIALIZED:
-			ret = handle_notification(server, request.client, message, 0);
+			ret = handle_notification(server, request.client, message);
 			break;
 		case MCP_METHOD_TOOLS_LIST:
 			ret = handle_tools_list_request(server, request.client, message,
@@ -1423,8 +1424,7 @@ static void mcp_request_worker(void *ctx, void *wid, void *arg3)
 							request.transport_msg_id);
 			break;
 		case MCP_METHOD_NOTIF_CANCELLED:
-			ret = handle_notification(server, request.client, message,
-						  request.transport_msg_id);
+			ret = handle_notification(server, request.client, message);
 			break;
 		default:
 			/* Should never get here. Requests are validated in
