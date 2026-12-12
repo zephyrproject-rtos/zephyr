@@ -126,4 +126,14 @@ void get_display_string(const uint32_t *oid, size_t len, char *out, size_t size)
 /* GET one INTEGER instance. */
 int32_t get_int32(const uint32_t *oid, size_t len);
 
+/* Walk the sysORID column of sysORTable with GETNEXT, check that the rows are
+ * numbered from 1 without a gap, and return how many there are.
+ */
+size_t or_table_rows(void);
+
+/* Check that exactly one row of sysORTable lists oid, with descr as its
+ * sysORDescr. A MIB module's own tests call it for the module.
+ */
+void expect_capability_listed(const uint32_t *oid, size_t len, const char *descr);
+
 #endif /* TESTS_NET_LIB_SNMP_SRC_HELPERS_H_ */

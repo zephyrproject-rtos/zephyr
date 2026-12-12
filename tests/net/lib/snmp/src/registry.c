@@ -205,4 +205,25 @@ ZTEST(snmp_registry, test_next_skips_oversize_row_index)
 		    OID_LEN(TEST_OID_T_COL1, 2), &test_t.rows[1]);
 }
 
+/* The walks of the tests end in the test subtree, so every other object of
+ * the build has to sort before it. An object of a new MIB module after
+ * 1.3.6.1.7.1 means the test subtree has to move.
+ */
+ZTEST(snmp_registry, test_test_objects_last)
+{
+	static const uint32_t base[] = {TEST_BASE};
+
+	STRUCT_SECTION_FOREACH(snmp_object, obj) {
+		if (snmp_oid_has_prefix(obj->oid, obj->oid_len, base, ARRAY_SIZE(base))) {
+			continue;
+		}
+
+		zassert_true(snmp_oid_cmp(obj->oid, obj->oid_len, base, ARRAY_SIZE(base)) < 0,
+			     "An object with %u arcs, starting %u.%u.%u.%u.%u, sorts after the "
+			     "test subtree",
+			     obj->oid_len, obj->oid[0], obj->oid[1], obj->oid[2], obj->oid[3],
+			     obj->oid_len > 4U ? obj->oid[4] : 0U);
+	}
+}
+
 ZTEST_SUITE(snmp_registry, NULL, NULL, NULL, NULL, NULL);
