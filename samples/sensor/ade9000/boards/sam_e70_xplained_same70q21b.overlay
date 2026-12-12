@@ -1,0 +1,41 @@
+/*
+ * Copyright (c) 2026 A-Eberle <Daniel.Kampert@a-eberle.de>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ADE9000 on the EXT1 header of the SAM E70 Xplained, SPI0:
+ *
+ *   EXT1 pin 15  PD25  SPI0_NPCS1  -> SS     (cs-gpios entry 0 of the board)
+ *   EXT1 pin 16  PD21  SPI0_MOSI   -> MOSI
+ *   EXT1 pin 17  PD20  SPI0_MISO   <- MISO
+ *   EXT1 pin 18  PD22  SPI0_SPCK   -> SCLK
+ *   EXT1 pin 9   PD28              <- IRQ0
+ *   EXT1 pin 10  PC17              <- IRQ1
+ *   EXT1 pin 8   PC30              -> RESET
+ *   EXT1 pin 19  GND, pin 20 VCC 3.3 V
+ */
+
+#include <zephyr/dt-bindings/sensor/ade9000.h>
+
+/* The board routes PD28 (EXT1 pin 9) to TWIHS2 as well */
+&twihs2 {
+	status = "disabled";
+};
+
+&spi0 {
+	ade9000: ade9000@0 {
+		compatible = "adi,ade9000";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+		irq0-gpios = <&piod 28 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+		irq1-gpios = <&pioc 17 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+		reset-gpios = <&pioc 30 GPIO_ACTIVE_LOW>;
+		line-frequency = <50>;
+		vconsel = <ADE9000_DT_VCONSEL_4W_WYE>;
+
+		/* Adapt to the analog front end: 1 MOhm + 1 kOhm voltage divider,
+		 * 2500:1 current transformer with a 10 Ohm burden resistor.
+		 */
+		voltage-full-scale-microvolt = <ADE9000_DT_FULL_SCALE_FROM_DIVIDER(1000000, 1000)>;
+		current-full-scale-microampere = <ADE9000_DT_FULL_SCALE_FROM_CT(2500, 10000)>;
+	};
+};
