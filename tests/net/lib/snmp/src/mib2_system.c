@@ -37,15 +37,33 @@ static size_t or_rows(void)
 	return count;
 }
 
+/* The sysObjectID test_object_id found, which after() puts back, so that the
+ * other tests see the one the agent started with; no length while there is
+ * nothing to put back.
+ */
+static uint32_t found_object_id[CONFIG_SNMP_OID_MAX_LEN];
+static size_t found_object_id_len;
+
+static void get_object_id(uint32_t *oid, size_t *len)
+{
+	const struct req_vb vbs[] = {VB_NULL(SYS_OBJECT_ID, 0)};
+	const struct response *rsp;
+
+	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 1);
+	zassert_equal(rsp->vb[0].tag, SNMP_BER_TAG_OID);
+	zassert_true(rsp->vb[0].val_oid_len <= CONFIG_SNMP_OID_MAX_LEN);
+	memcpy(oid, rsp->vb[0].val_oid, rsp->vb[0].val_oid_len * sizeof(uint32_t));
+	*len = rsp->vb[0].val_oid_len;
+}
+
 static void before(void *fixture)
 {
-	static const uint32_t zero_dot_zero[] = {0, 0};
-
 	ARG_UNUSED(fixture);
 
 	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
 	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_WRITE, "private"));
-	zassert_ok(snmp_mib2_system_set_object_id(zero_dot_zero, ARRAY_SIZE(zero_dot_zero)));
 	zassert_ok(snmp_mib2_system_set_name(""));
 	zassert_ok(snmp_mib2_system_set_contact(""));
 	zassert_ok(snmp_mib2_system_set_location(""));
@@ -85,6 +103,7 @@ ZTEST(snmp_mib2_system, test_read_only_scalars)
 
 ZTEST(snmp_mib2_system, test_object_id)
 {
+	static const uint32_t zero_dot_zero[] = {0, 0};
 	static const uint32_t vendor[] = {1, 3, 6, 1, 4, 1, 99999, 1};
 	static const uint32_t too_long[CONFIG_SNMP_OID_MAX_LEN + 1] = {1, 3};
 	const struct req_vb vbs[] = {VB_NULL(SYS_OBJECT_ID, 0)};
@@ -100,7 +119,9 @@ ZTEST(snmp_mib2_system, test_object_id)
 	zassert_equal(snmp_mib2_system_set_object_id(bad_second, 2), -EINVAL);
 	zassert_equal(snmp_mib2_system_set_object_id(too_long, ARRAY_SIZE(too_long)), -EMSGSIZE);
 
-	/* zeroDotZero until the application sets one */
+	get_object_id(found_object_id, &found_object_id_len);
+
+	zassert_ok(snmp_mib2_system_set_object_id(zero_dot_zero, ARRAY_SIZE(zero_dot_zero)));
 	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs));
 	zassert_not_null(rsp);
 	expect_ok(rsp, 1);
@@ -126,6 +147,24 @@ ZTEST(snmp_mib2_system, test_object_id)
 		zassert_not_null(rsp);
 		expect_error(rsp, SNMP_ERR_NOT_WRITABLE, 1);
 	}
+}
+
+/* The enterprise number of the build names sysObjectID until the application
+ * sets one.
+ */
+ZTEST(snmp_mib2_system, test_object_id_default)
+{
+#if CONFIG_SNMP_ENTERPRISE_NUMBER > 0
+	static const uint32_t expected[] = {1, 3, 6, 1, 4, 1, CONFIG_SNMP_ENTERPRISE_NUMBER};
+#else
+	static const uint32_t expected[] = {0, 0};
+#endif
+	uint32_t oid[CONFIG_SNMP_OID_MAX_LEN];
+	size_t len;
+
+	get_object_id(oid, &len);
+	zassert_equal(snmp_oid_cmp(oid, len, expected, ARRAY_SIZE(expected)), 0,
+		      "Unexpected initial sysObjectID");
 }
 
 /* The application can replace sysDescr, a manager cannot. */
@@ -397,6 +436,11 @@ static void after(void *fixture)
 	ARG_UNUSED(fixture);
 
 	(void)snmp_agent_stop();
+
+	if (found_object_id_len > 0U) {
+		zassert_ok(snmp_mib2_system_set_object_id(found_object_id, found_object_id_len));
+		found_object_id_len = 0U;
+	}
 }
 
 ZTEST_SUITE(snmp_mib2_system, NULL, NULL, before, after, NULL);

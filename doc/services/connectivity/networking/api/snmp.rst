@@ -145,8 +145,12 @@ the AGENT-CAPABILITIES statement of its own MIB the same way. ``sysName``, ``sys
 ``sysLocation`` start with the values of the corresponding Kconfig options and can be changed by
 managers with SET and by the application with
 :c:func:`snmp_mib2_system_set_name` and its siblings; see Storage for where they are kept.
-``sysObjectID`` reports ``zeroDotZero`` until the application sets its own identifier with
-:c:func:`snmp_mib2_system_set_object_id`. ``sysDescr`` is the value of
+``sysObjectID`` reports the vendor's subtree ``1.3.6.1.4.1.<number>`` when
+:kconfig:option:`CONFIG_SNMP_ENTERPRISE_NUMBER` names the vendor's IANA Private Enterprise
+Number, and ``zeroDotZero`` otherwise, until the application sets its own identifier with
+:c:func:`snmp_mib2_system_set_object_id`. :rfc:`3418` intends the identifier to tell what kind
+of device is managed, so an application should set one below its enterprise subtree that names
+the product. ``sysDescr`` is the value of
 :kconfig:option:`CONFIG_SNMP_SYS_DESCR` until the application sets another with
 :c:func:`snmp_mib2_system_set_descr`.
 

@@ -142,6 +142,20 @@ config SNMP_SYS_DESCR
 	  ASCII for maximum compatibility with managers. Empty selects
 	  "Zephyr", the kernel version and the board name.
 
+config SNMP_ENTERPRISE_NUMBER
+	int "Private Enterprise Number"
+	default 0
+	range 0 $(INT32_MAX)
+	help
+	  Private Enterprise Number that IANA assigned to the vendor of the
+	  device, under which the vendor places its own MIB objects:
+	  1.3.6.1.4.1.<number>. It must be the vendor's own assignment. Zero
+	  means that none is configured.
+
+	  With a number, sysObjectID is 1.3.6.1.4.1.<number> until the
+	  application sets another identifier, preferably one below it that
+	  names the product.
+
 config SNMP_SYS_NAME
 	string "Initial sysName"
 	help

@@ -653,7 +653,9 @@ int snmp_mib2_system_set_descr(const char *descr);
 /**
  * @brief Set the sysObjectID value of the MIB-2 system group.
  *
- * The identifier is copied. Until this is called the agent reports zeroDotZero.
+ * The identifier is copied. Until this is called the agent reports
+ * 1.3.6.1.4.1 followed by CONFIG_SNMP_ENTERPRISE_NUMBER, or zeroDotZero when
+ * that option is zero.
  *
  * @param arcs Sub-identifiers of the vendor's authoritative identification.
  * @param len Number of sub-identifiers.
