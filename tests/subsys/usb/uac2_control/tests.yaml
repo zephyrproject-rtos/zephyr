@@ -1,0 +1,9 @@
+tests:
+  usb.uac2.control:
+    tags: usb
+    platform_allow:
+      - native_sim
+    integration_platforms:
+      - native_sim
+    extra_configs:
+      - CONFIG_ASAN=y
