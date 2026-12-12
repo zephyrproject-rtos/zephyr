@@ -9,6 +9,7 @@ flash: 1024
 supported:
   - gpio
   - hwinfo
+  - i2s
   - watchdog
   - rtc
   - uart

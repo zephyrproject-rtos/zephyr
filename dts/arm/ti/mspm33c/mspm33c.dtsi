@@ -419,6 +419,26 @@
 			};
 		};
 
+		i2s0: i2s@401a0000 {
+			compatible = "ti,mspm-i2s";
+			reg = <0x401a0000 0x2000>;
+			interrupts = <45 0>;
+			clocks = <&ckm MSPM0_CLOCK_SYSOSC>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2s1: i2s@401a2000 {
+			compatible = "ti,mspm-i2s";
+			reg = <0x401a2000 0x2000>;
+			interrupts = <46 0>;
+			clocks = <&ckm MSPM0_CLOCK_SYSOSC>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		crc: crc@401b2000 {
 			compatible = "ti,mspm0-crcp";
 			reg = <0x401b2000 0x2000>;

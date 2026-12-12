@@ -6747,7 +6747,10 @@ TI MSPM Platforms:
     - boards/ti/*mspm*/
     - dts/arm/ti/mspm*/
     - dts/bindings/*/*mspm0*
+    - dts/bindings/*/ti,mspm-*
     - drivers/*/*_mspm0*
+    - drivers/*/*_mspm.c
+    - drivers/*/Kconfig.mspm
     - modules/Kconfig.mspm0
   labels:
     - "platform: TI MSPM"
