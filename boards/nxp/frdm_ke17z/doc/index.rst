@@ -46,6 +46,13 @@ Serial Port
 
 The KE17Z SoC has three UARTs. UART0 is configured for the console.
 
+Touch Input
+===========
+
+Touchpad E1 uses TSI0 channel 8 (PTC5) and reports ``INPUT_KEY_2``.
+Touchpad E2 uses TSI1 channel 20 (PTC15) and reports ``INPUT_KEY_3``.
+Use the :zephyr:code-sample:`input-dump` sample to observe touch and release events.
+
 Programming and Debugging
 *************************
 

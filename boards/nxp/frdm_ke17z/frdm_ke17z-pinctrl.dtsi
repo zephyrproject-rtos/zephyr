@@ -15,6 +15,22 @@
 		};
 	};
 
+	tsi0_default: tsi0-default {
+		group0 {
+			pinmux = <TSI0_CH8_PTC5>;
+			drive-strength = "low";
+			slew-rate = "slow";
+		};
+	};
+
+	tsi1_default: tsi1-default {
+		group0 {
+			pinmux = <TSI1_CH20_PTC15>;
+			drive-strength = "low";
+			slew-rate = "slow";
+		};
+	};
+
 	lpuart0_default: lpuart0_default {
 		group0 {
 			pinmux = <LPUART0_TX_PTB1>,

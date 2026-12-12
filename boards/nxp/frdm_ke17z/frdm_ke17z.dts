@@ -151,6 +151,22 @@
 	status = "okay";
 };
 
+&tsi0 {
+	channel-mask = <0x00000100>;
+	input-codes = <INPUT_KEY_2>;
+	pinctrl-0 = <&tsi0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&tsi1 {
+	channel-mask = <0x00100000>;
+	input-codes = <INPUT_KEY_3>;
+	pinctrl-0 = <&tsi1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &lpi2c0 {
 	pinctrl-0 = <&lpi2c0_default>;
 	pinctrl-names = "default";
