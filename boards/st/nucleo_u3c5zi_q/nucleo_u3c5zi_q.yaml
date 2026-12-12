@@ -17,6 +17,7 @@ supported:
   - gpio
   - i2c
   - i2s
+  - pwm
   - rtc
   - spi
   - usart
