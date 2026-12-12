@@ -5,4 +5,7 @@ if BOARD_FLIPPER_ZERO
 
 source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
 
+configdefault REGULATOR
+	default y if ADC
+
 endif # BOARD_FLIPPER_ZERO
