@@ -530,6 +530,12 @@ struct sdhc_standard_host_common_data {
 	 * inside the callback to issue the standard part of the reset.
 	 */
 	int (*reset)(const struct device *dev, uint8_t mask);
+#ifdef CONFIG_SDHC_STANDARD_CORE_EXTERNAL_DMA
+	/** @brief Start a DMA engine outside the controller on the Buffer Data Port. */
+	int (*ext_dma_start)(const struct device *dev, struct sdhc_data *data, bool read);
+	/** @brief Stop the DMA engine started by @ref ext_dma_start. */
+	int (*ext_dma_stop)(const struct device *dev, k_timepoint_t end, int status);
+#endif
 	/**
 	 * @brief Poll the interrupt status instead of using the interrupt line.
 	 *
