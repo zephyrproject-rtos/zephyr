@@ -157,6 +157,8 @@ static void thread_entry_fn_isr(void *p1, void *p2, void *p3)
 /**
  * @brief Verify data passing between threads using single stack
  * @see k_stack_push(), #K_STACK_DEFINE(x), k_stack_pop()
+ * @verifies ZEP-SRS-30-5
+ * @verifies ZEP-SRS-30-6
  */
 ZTEST_USER(stack_usage, test_single_stack_play)
 {
@@ -199,6 +201,9 @@ ZTEST_USER(stack_usage, test_single_stack_play)
  * what the peer pushed.
  *
  * @see k_stack_push(), #K_STACK_DEFINE(x), k_stack_pop()
+ * @verifies ZEP-SRS-30-5
+ * @verifies ZEP-SRS-30-6
+ * @verifies ZEP-SRS-30-8
  */
 ZTEST_USER(stack_usage_1cpu, test_dual_stack_play)
 {
@@ -233,6 +238,9 @@ ZTEST_USER(stack_usage_1cpu, test_dual_stack_play)
  * pushed.
  *
  * @see k_stack_push(), #K_STACK_DEFINE(x), k_stack_pop()
+ * @verifies ZEP-SRS-30-5
+ * @verifies ZEP-SRS-30-6
+ * @verifies ZEP-SRS-30-8
  */
 ZTEST(stack_usage_1cpu, test_isr_stack_play)
 {
@@ -281,6 +289,7 @@ void thread_entry_wait(void *p1, void *p2, void *p3)
  * @ingroup kernel_stack_tests
  *
  * @see k_stack_push(), #K_STACK_DEFINE(x), k_stack_pop()
+ * @verifies ZEP-SRS-30-9
  */
 ZTEST(stack_usage, test_stack_pop_can_wait)
 {

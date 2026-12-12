@@ -75,6 +75,7 @@ static void tfifo_thread_thread(struct k_fifo *pfifo)
  *
  * @see k_fifo_cancel_wait()
  * @see k_fifo_get()
+ * @verifies ZEP-SRS-24-2
  */
 ZTEST(fifo_api_1cpu, test_fifo_cancel_wait)
 {
@@ -120,6 +121,7 @@ static void t_cancel_order_entry(void *p1, void *p2, void *p3)
  *
  * @see k_fifo_cancel_wait()
  * @see k_fifo_get()
+ * @verifies ZEP-SRS-24-2
  */
 ZTEST(fifo_api_1cpu, test_fifo_cancel_wait_order)
 {

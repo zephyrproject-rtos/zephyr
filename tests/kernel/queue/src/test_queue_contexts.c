@@ -161,6 +161,8 @@ static void tqueue_isr_thread(struct k_queue *pqueue)
  * @see k_queue_append()
  * @see k_queue_prepend()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-3
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST(queue_api_1cpu, test_queue_thread2thread)
 {
@@ -190,6 +192,7 @@ ZTEST(queue_api_1cpu, test_queue_thread2thread)
  * @ingroup tests_kernel_queue
  *
  * @see K_QUEUE_DEFINE
+ * @verifies ZEP-SRS-20-1
  */
 ZTEST(queue_api, test_queue_define)
 {
@@ -220,6 +223,7 @@ ZTEST(queue_api, test_queue_define)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_init()
+ * @verifies ZEP-SRS-20-2
  */
 ZTEST(queue_api, test_queue_init)
 {
@@ -254,6 +258,7 @@ ZTEST(queue_api, test_queue_init)
  *
  * @see k_queue_prepend()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-4
  */
 ZTEST(queue_api, test_queue_prepend_order)
 {
@@ -290,6 +295,7 @@ ZTEST(queue_api, test_queue_prepend_order)
  *
  * @see k_queue_insert()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-10
  */
 ZTEST(queue_api, test_queue_insert_after)
 {
@@ -327,6 +333,7 @@ ZTEST(queue_api, test_queue_insert_after)
  *
  * @see k_queue_append_list()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-11
  */
 ZTEST(queue_api, test_queue_append_list_order)
 {
@@ -371,6 +378,7 @@ ZTEST(queue_api, test_queue_append_list_order)
  *
  * @see k_queue_merge_slist()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-12
  */
 ZTEST(queue_api, test_queue_merge_slist_order)
 {
@@ -428,6 +436,7 @@ static void tqueue_merge_slist_wake_entry(void *p1, void *p2, void *p3)
  *
  * @see k_queue_merge_slist()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-25
  */
 ZTEST(queue_api_1cpu, test_queue_merge_slist_wake)
 {
@@ -477,6 +486,8 @@ ZTEST(queue_api_1cpu, test_queue_merge_slist_wake)
  *
  * @see k_queue_append()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-3
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST(queue_api, test_queue_thread2isr)
 {
@@ -508,6 +519,8 @@ ZTEST(queue_api, test_queue_thread2isr)
  *
  * @see k_queue_append()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-3
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST(queue_api, test_queue_isr2thread)
 {
@@ -570,6 +583,7 @@ static void tqueue_get_2threads(struct k_queue *pqueue)
  *
  * @see k_queue_get()
  * @see k_queue_append()
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST(queue_api_1cpu, test_queue_get_2threads)
 {
@@ -640,6 +654,11 @@ static void tqueue_alloc(struct k_queue *pqueue)
  * @see k_queue_alloc_append()
  * @see k_queue_alloc_prepend()
  * @see k_thread_heap_assign()
+ * @verifies ZEP-SRS-20-5
+ * @verifies ZEP-SRS-20-7
+ * @verifies ZEP-SRS-20-14
+ * @verifies ZEP-SRS-20-21
+ * @verifies ZEP-SRS-20-23
  */
 ZTEST(queue_api, test_queue_alloc)
 {
@@ -737,6 +756,7 @@ static void queue_poll_race_consume(void *p1, void *p2, void *p3)
  *
  * @see k_queue_append()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST(queue_api_1cpu, test_queue_poll_race)
 {
@@ -813,6 +833,7 @@ static void queue_append_list_poll_produce(void *p1, void *p2, void *p3)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_append_list(), k_queue_get(), k_poll()
+ * @verifies ZEP-SRS-20-25
  */
 ZTEST(queue_api_1cpu, test_queue_append_list_poll_wakeup)
 {
@@ -880,6 +901,8 @@ ZTEST(queue_api_1cpu, test_queue_append_list_poll_wakeup)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_init()
+ * @verifies ZEP-SRS-20-3
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST(queue_api, test_multiple_queues)
 {
@@ -985,6 +1008,7 @@ static void high_prio_t2_wait_for_queue(void *p1, void *p2, void *p3)
  *
  * @see k_queue_get()
  * @see k_queue_append()
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST(queue_api_1cpu, test_queue_multithread_competition)
 {
@@ -1061,6 +1085,8 @@ ZTEST(queue_api_1cpu, test_queue_multithread_competition)
  *
  * @see k_queue_unique_append()
  * @see k_queue_alloc_append()
+ * @verifies ZEP-SRS-20-13
+ * @verifies ZEP-SRS-20-20
  */
 ZTEST(queue_api, test_queue_unique_append)
 {
@@ -1129,6 +1155,7 @@ static void cancel_wait_entry(void *pq, void *p2, void *p3)
  *
  * @see k_queue_get()
  * @see k_queue_cancel_wait()
+ * @verifies ZEP-SRS-20-15
  */
 ZTEST(queue_api_1cpu, test_queue_cancel_wait_order)
 {
