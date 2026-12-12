@@ -36,6 +36,26 @@ static void pe_set_ready_state(const struct device *dev)
 }
 
 /**
+ * @brief Returns true if the port is attached as a Source.
+ *
+ * The configuration check lets a Sink-only build leave out the Source
+ * states, which its state table doesn't have.
+ */
+static bool pe_is_source(const struct device *dev)
+{
+	return IS_ENABLED(CONFIG_USBC_CSM_SUPPORTS_SOURCE) &&
+	       pe_get_power_role(dev) == TC_ROLE_SOURCE;
+}
+
+/**
+ * @brief Starts a Hard Reset in the Hard Reset state of the power role.
+ */
+static void pe_send_hard_reset(const struct device *dev)
+{
+	pe_set_state(dev, pe_is_source(dev) ? PE_SRC_HARD_RESET : PE_SNK_HARD_RESET);
+}
+
+/**
  * @brief Handle common DPM requests
  *
  * @retval true if request was handled, else false
@@ -383,8 +403,7 @@ void pe_message_received(const struct device *dev)
  */
 void pe_got_hard_reset(const struct device *dev)
 {
-	if (IS_ENABLED(CONFIG_USBC_CSM_SUPPORTS_SOURCE) &&
-	    pe_get_power_role(dev) == TC_ROLE_SOURCE) {
+	if (pe_is_source(dev)) {
 		pe_set_state(dev, PE_SRC_HARD_RESET_RECEIVED);
 	} else {
 		pe_set_state(dev, PE_SNK_TRANSITION_TO_DEFAULT);
@@ -986,6 +1005,23 @@ static enum smf_state_result pe_suspend_run(void *obj)
 }
 
 /**
+ * @brief Leaves a Soft Reset that completed.
+ *
+ * The Soft Reset states are shared by both power roles. Once the Soft Reset
+ * completes, a Source sends its capabilities, and a Sink waits for them.
+ */
+static void pe_soft_reset_complete(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+
+	/* The Soft Reset AMS has ended */
+	atomic_clear_bit(data->pe->flags, PE_FLAGS_DPM_INITIATED_AMS);
+
+	pe_set_state(dev,
+		     pe_is_source(dev) ? PE_SRC_SEND_CAPABILITIES : PE_SNK_WAIT_FOR_CAPABILITIES);
+}
+
+/**
  * @brief The PE_SOFT_RESET state has two embedded states
  *	  that handle sending an accept message.
  */
@@ -997,12 +1033,14 @@ enum pe_soft_reset_submachine_states {
 };
 
 /**
- * @brief 8.3.3.4.2.2 PE_SNK_Soft_Reset State
+ * @brief 8.3.3.4.1.2 PE_SRC_Soft_Reset and 8.3.3.4.2.2 PE_SNK_Soft_Reset States
  */
 static void pe_soft_reset_entry(void *obj)
 {
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
+
+	LOG_INF("%s", pe_is_source(dev) ? "PE_SRC_Soft_Reset" : "PE_SNK_Soft_Reset");
 
 	/* Reset the protocol layer */
 	prl_reset(dev);
@@ -1028,21 +1066,10 @@ static enum smf_state_result pe_soft_reset_run(void *obj)
 		pe->submachine = PE_SOFT_RESET_RUN_SEND_ACCEPT_MSG_COMPLETE;
 		break;
 	case PE_SOFT_RESET_RUN_SEND_ACCEPT_MSG_COMPLETE:
-		/*
-		 * The Policy Engine Shall transition to the
-		 * PE_SRC_Send_Capabilities state when:
-		 *      1: Accept message sent to SOP
-		 */
 		if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
-			pe_set_state(dev, PE_SNK_WAIT_FOR_CAPABILITIES);
+			pe_soft_reset_complete(dev);
 		} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR)) {
-			/*
-			 * The Policy Engine Shall transition to the
-			 * PE_SRC_Hard_Reset state when:
-			 *      1: Protocol Layer indicates that a
-			 *         transmission error has occurred.
-			 */
-			pe_set_state(dev, PE_SNK_HARD_RESET);
+			pe_send_hard_reset(dev);
 		}
 		break;
 	}
@@ -1058,7 +1085,7 @@ static void pe_send_soft_reset_entry(void *obj)
 	struct policy_engine *pe = (struct policy_engine *)obj;
 	const struct device *dev = pe->dev;
 
-	LOG_INF("PE_SNK_Send_Soft_Reset");
+	LOG_INF("%s", pe_is_source(dev) ? "PE_SRC_Send_Soft_Reset" : "PE_SNK_Send_Soft_Reset");
 
 	/* Reset Protocol Layer */
 	prl_reset(dev);
@@ -1091,23 +1118,14 @@ static enum smf_state_result pe_send_soft_reset_run(void *obj)
 		policy_notify(dev, MSG_DISCARDED);
 		pe_set_ready_state(dev);
 	} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_RECEIVED)) {
-		/*
-		 * The Policy Engine Shall transition to the PE_SNK_Wait_for_Capabilities
-		 * state when:
-		 *      1: An Accept Message has been received on SOP
-		 */
 		header = prl_rx->emsg.header;
 
 		if (received_control_message(dev, header, PD_CTRL_ACCEPT)) {
-			pe_set_state(dev, PE_SNK_WAIT_FOR_CAPABILITIES);
+			pe_soft_reset_complete(dev);
 		}
 	} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR)) {
-		/*
-		 * The Policy Engine Shall transition to the PE_SNK_Hard_Reset state when:
-		 *      1: A SenderResponseTimer timeout occurs (Handled in Super State)
-		 *      2: Or the Protocol Layer indicates that a transmission error has occurred
-		 */
-		pe_set_state(dev, PE_SNK_HARD_RESET);
+		/* A SenderResponseTimer timeout is handled in the parent state */
+		pe_send_hard_reset(dev);
 	}
 	return SMF_EVENT_PROPAGATE;
 }
@@ -1254,10 +1272,10 @@ static enum smf_state_result pe_sender_response_run(void *obj)
 		/*
 		 * Common states:
 		 * Could transition to a Sink or Source states,
-		 * depending on the current Data Role
+		 * depending on the current Power Role
 		 */
 		case PE_SEND_SOFT_RESET:
-			pe_set_state(dev, PE_SNK_HARD_RESET);
+			pe_send_hard_reset(dev);
 			break;
 		case PE_DRS_SEND_SWAP:
 			pe_set_ready_state(dev);
