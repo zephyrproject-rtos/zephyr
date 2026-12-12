@@ -51,6 +51,8 @@ static void rts5912_heavy_sleep(void)
 		}
 	}
 
+	sys_reg->SLPCTRL &= ~SYSTEM_SLPCTRL_SLPMDSEL_Msk;
+
 	if ((main_clk_src_record & SYSTEM_SYSCLK_SRC_Msk) == 0) {
 		sys_reg->SYSCLK &= ~SYSTEM_SYSCLK_SRC_Msk; /* Return system clock to 25M */
 		if ((PLL_en_record & SYSTEM_PLLCTRL_EN_Msk) == 0x0) {
