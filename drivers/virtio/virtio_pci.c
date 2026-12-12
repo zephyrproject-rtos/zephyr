@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
+
 #include <zephyr/device.h>
 #include <zephyr/drivers/pcie/pcie.h>
 #include <zephyr/kernel/mm.h>
@@ -14,7 +16,7 @@
 #include <zephyr/drivers/virtio.h>
 #include <zephyr/drivers/virtio/virtqueue.h>
 #include "virtio_common.h"
-#include "assert.h"
+#include "virtio_pci.h"
 
 #define DT_DRV_COMPAT virtio_pci
 
@@ -88,6 +90,7 @@ struct virtio_pci_data {
 	size_t dev_cfg_len;
 	volatile uint8_t *isr_status;
 	volatile uint8_t *notify_cfg;
+	uint32_t notify_len;
 	uint32_t notify_off_multiplier;
 
 	struct virtq *virtqueues;
@@ -145,18 +148,21 @@ static bool virtio_pci_read_cap(
 			((uint32_t *)&tmp)[i] = pcie_conf_read(bdf, cap_off + i);
 		}
 		if (tmp.cfg_type == cfg_type) {
-			if (tmp.cap_len < sizeof(struct virtio_pci_cap) ||
-			    tmp.cap_len > cap_struct_size) {
+			if (tmp.cap_len < cap_struct_size) {
 				LOG_ERR("invalid virtio pci cap_len %u for bdf 0x%x",
 					tmp.cap_len, bdf);
 				return false;
 			}
-			size_t extra_data_words =
-				(tmp.cap_len - sizeof(struct virtio_pci_cap)) / sizeof(uint32_t);
-			size_t extra_data_offset =
-				cap_off + sizeof(struct virtio_pci_cap) / sizeof(uint32_t);
+			/*
+			 * Capabilities may be longer than the structure the driver
+			 * knows; read only the fields covered by cap_struct_size.
+			 */
 			struct virtio_pci_cap *cap = cap_struct;
 			uint32_t *extra_data = (uint32_t *)(cap + 1);
+			size_t extra_data_words =
+				(cap_struct_size - sizeof(*cap)) / sizeof(uint32_t);
+			size_t extra_data_offset =
+				cap_off + sizeof(struct virtio_pci_cap) / sizeof(uint32_t);
 
 			*cap = tmp;
 			cap->offset = sys_le32_to_cpu(cap->offset);
@@ -195,6 +201,7 @@ static void virtio_pci_notify_queue(const struct device *dev, uint16_t queue_idx
 	struct virtio_pci_data *data = dev->data;
 	struct virtq *vq =
 		queue_idx < data->virtqueue_count ? &data->virtqueues[queue_idx] : NULL;
+	uint16_t queue_notify_off;
 
 	if (vq != NULL && !virtq_notification_needed(vq)) {
 		return;
@@ -206,19 +213,20 @@ static void virtio_pci_notify_queue(const struct device *dev, uint16_t queue_idx
 	barrier_dmem_fence_full();
 	/*
 	 * Because currently we are not negotiating VIRTIO_F_NOTIFICATION_DATA
-	 * and VIRTIO_F_NOTIF_CONFIG_DATA, in order to notify the queue we have
-	 * to write its index to notify_cfg at the offset
-	 * cap.offset + queue_notify_off * notify_off_multiplier,
-	 * which here is reduced to queue_notify_off * notify_off_multiplier,
-	 * because data->notify_cfg was mapped in virtio_pci_map_cap() to start
-	 * at cap.offset. See spec 4.1.4.4 for the offset formula, and spec
-	 * 4.1.5.2 and spec 4.1.5.2.1 for the value written
+	 * and VIRTIO_F_NOTIF_CONFIG_DATA, the notification value is the queue
+	 * index and the address is queue_notify_off * notify_off_multiplier
+	 * relative to notify_cfg, which was mapped at cap.offset. Both values
+	 * come from the device, so validate the complete write against the
+	 * NOTIFY capability length before forming the MMIO address. Read the
+	 * offset once and use the same value for validation and the write.
 	 */
-	size_t notify_off =
-		sys_le16_to_cpu(data->common_cfg->queue_notify_off) * data->notify_off_multiplier;
-	volatile uint16_t *notify_addr = (uint16_t *)(data->notify_cfg + notify_off);
-
-	*notify_addr = sys_cpu_to_le16(queue_idx);
+	queue_notify_off = sys_le16_to_cpu(data->common_cfg->queue_notify_off);
+	/*
+	 * The result cannot be logged here: a synchronous console write can
+	 * re-enter this path through the virtio console and deadlock.
+	 */
+	(void)virtio_pci_notify_write(data->notify_cfg, data->notify_len, queue_notify_off,
+				      data->notify_off_multiplier, queue_idx);
 
 	k_spin_unlock(&data->notify_lock, key);
 }
@@ -309,7 +317,10 @@ static bool virtio_pci_map_cap(pcie_bdf_t bdf, struct virtio_pci_cap *cap, void 
 		LOG_ERR("no mbar for capability type %d found", cap->cfg_type);
 		return false;
 	}
-	assert(mbar.phys_addr + cap->offset + cap->length <= mbar.phys_addr + mbar.size);
+	if (cap->offset > mbar.size || cap->length > mbar.size - cap->offset) {
+		LOG_ERR("capability type %d does not fit in the BAR", cap->cfg_type);
+		return false;
+	}
 
 #ifdef CONFIG_MMU
 	k_mem_map_phys_bare((uint8_t **)virt_ptr, mbar.phys_addr + cap->offset,
@@ -402,6 +413,7 @@ static int virtio_pci_init_common(const struct device *dev)
 	const struct virtio_pci_config *conf = dev->config;
 	struct virtio_pci_data *data = dev->data;
 	struct virtio_pci_cap vpc;
+	struct virtio_pci_cap isrc;
 	struct virtio_pci_notify_cap vpnc = { .notify_off_multiplier = 0 };
 
 	if (conf->pcie->bdf == PCIE_BDF_NONE) {
@@ -412,24 +424,18 @@ static int virtio_pci_init_common(const struct device *dev)
 		"found virtio pci device with id 0x%x and bdf 0x%x", conf->pcie->id, conf->pcie->bdf
 	);
 
-	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_COMMON_CFG, &vpc, sizeof(vpc))) {
-		if (!virtio_pci_map_cap(conf->pcie->bdf, &vpc, (void **)&data->common_cfg)) {
-			return 1;
-		}
-	} else {
-		LOG_ERR(
-			"no VIRTIO_PCI_CAP_COMMON_CFG for the device with id 0x%x and bdf 0x%x, legacy device?",
-			conf->pcie->id,
-			conf->pcie->bdf
-		);
+	/*
+	 * Read every mandatory capability and validate the NOTIFY region before
+	 * mapping anything: MMU mappings cannot be rolled back on failure.
+	 */
+	if (!virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_COMMON_CFG, &vpc, sizeof(vpc))) {
+		LOG_ERR("no VIRTIO_PCI_CAP_COMMON_CFG for the device with id 0x%x and bdf 0x%x, "
+			"legacy device?",
+			conf->pcie->id, conf->pcie->bdf);
 		return 1;
 	}
 
-	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_ISR_CFG, &vpc, sizeof(vpc))) {
-		if (!virtio_pci_map_cap(conf->pcie->bdf, &vpc, (void **)&data->isr_status)) {
-			return 1;
-		}
-	} else {
+	if (!virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_ISR_CFG, &isrc, sizeof(isrc))) {
 		LOG_ERR(
 			"no VIRTIO_PCI_CAP_ISR_CFG for the device with id 0x%x and bdf 0x%x",
 			conf->pcie->id,
@@ -438,14 +444,7 @@ static int virtio_pci_init_common(const struct device *dev)
 		return 1;
 	}
 
-	if (virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_NOTIFY_CFG, &vpnc, sizeof(vpnc))) {
-		if (!virtio_pci_map_cap(
-				conf->pcie->bdf, (struct virtio_pci_cap *)&vpnc,
-				(void **)&data->notify_cfg)) {
-			return 1;
-		}
-		data->notify_off_multiplier = sys_le32_to_cpu(vpnc.notify_off_multiplier);
-	} else {
+	if (!virtio_pci_read_cap(conf->pcie->bdf, VIRTIO_PCI_CAP_NOTIFY_CFG, &vpnc, sizeof(vpnc))) {
 		LOG_ERR(
 			"no VIRTIO_PCI_CAP_NOTIFY_CFG for the device with id 0x%x and bdf 0x%x",
 			conf->pcie->id,
@@ -453,6 +452,29 @@ static int virtio_pci_init_common(const struct device *dev)
 		);
 		return 1;
 	}
+
+	if (vpnc.cap.length < sizeof(uint16_t)) {
+		LOG_ERR("VIRTIO_PCI_CAP_NOTIFY_CFG is too small for a notification: "
+			"%u bytes",
+			vpnc.cap.length);
+		return -EINVAL;
+	}
+
+	if (!virtio_pci_map_cap(conf->pcie->bdf, &vpc, (void **)&data->common_cfg)) {
+		return 1;
+	}
+
+	if (!virtio_pci_map_cap(conf->pcie->bdf, &isrc, (void **)&data->isr_status)) {
+		return 1;
+	}
+
+	if (!virtio_pci_map_cap(
+			conf->pcie->bdf, (struct virtio_pci_cap *)&vpnc,
+			(void **)&data->notify_cfg)) {
+		return 1;
+	}
+	data->notify_len = vpnc.cap.length;
+	data->notify_off_multiplier = sys_le32_to_cpu(vpnc.notify_off_multiplier);
 
 	/*
 	 * Some of the device types may present VIRTIO_PCI_CAP_DEVICE_CFG capabilities as per spec
