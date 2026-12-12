@@ -130,6 +130,12 @@ Libraries / Subsystems
     aggregator windows in the software ISR table independently. Both default to
     :kconfig:option:`CONFIG_MAX_IRQ_PER_AGGREGATOR`.
 
+* JWT
+
+  * Added :c:func:`jwt_add_payload_claims` to build a payload from selectable claims, including
+    ``sub``, and :c:func:`jwt_sign_psa_key` to sign with a key that already exists in the PSA
+    Crypto key store, such as a non-exportable key.
+
 * Libc
 
   * ``zephyr_write_stdout()`` no longer converts LF to CRLF. Backends that
