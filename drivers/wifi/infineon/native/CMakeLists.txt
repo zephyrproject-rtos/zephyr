@@ -9,6 +9,7 @@ zephyr_library_sources(
 )
 zephyr_library_sources_ifdef(CONFIG_AIROC_WIFI_BUS_SDIO airoc_sdio.c)
 zephyr_library_sources_ifdef(CONFIG_AIROC_WIFI_BUS_SPI airoc_gspi.c)
+zephyr_library_sources_ifdef(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE airoc_cache.c)
 
 # Firmware and regulatory (CLM) blobs and the NVRAM text of the board's module
 # come from the Infineon HAL module.

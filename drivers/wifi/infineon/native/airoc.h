@@ -199,6 +199,29 @@ struct airoc_auto_bss {
 
 #define AIROC_AUTO_SECS 3U /* WPA-PSK, WPA2-PSK and WPA3-SAE */
 
+/* What scans found of a network */
+struct airoc_cache_entry {
+	uint32_t stamp;   /* uptime in ms of the last result */
+	uint16_t sync_id; /* scan the results came from */
+	uint8_t ssid_len; /* 0: unused */
+	uint8_t ssid[WIFI_SSID_MAX_LEN];
+	struct airoc_auto_bss found[AIROC_AUTO_SECS];
+};
+
+#if defined(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE)
+struct airoc_cache {
+	struct airoc_cache_entry entry[CONFIG_WIFI_AIROC_HOST_SCAN_CACHE_SIZE];
+	struct airoc_cache_entry *used; /* by the join */
+};
+#endif
+
+/* Count a scan result under each security a WPA auto join can use with it. */
+void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_result *res);
+/* Scan cache, with CONFIG_WIFI_AIROC_HOST_SCAN_CACHE */
+void airoc_cache_add(const struct device *dev, const struct wifi_scan_result *res);
+bool airoc_cache_find(const struct device *dev);
+void airoc_cache_drop(const struct device *dev);
+
 struct airoc_join {
 	enum airoc_join_state state;
 	uint8_t step; /* setting being sent in AIROC_JOIN_CONFIG */
@@ -206,6 +229,7 @@ struct airoc_join {
 	uint8_t seen; /* AIROC_SEEN_* events of this attempt */
 	bool was_up;
 	bool user_left; /* a disconnect request ends this join */
+	bool cached;    /* WPA auto: the join took the scan cache instead of a scan */
 	int status;     /* reported when the join ends */
 	k_timepoint_t deadline;
 	struct airoc_ctl ctl;
@@ -409,6 +433,9 @@ struct airoc_data {
 
 	struct airoc_scan scan;
 	struct airoc_join join;
+#if defined(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE)
+	struct airoc_cache cache;
+#endif
 	struct airoc_status status;
 
 	union airoc_bus_data bus;
