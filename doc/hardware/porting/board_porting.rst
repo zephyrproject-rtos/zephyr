@@ -668,6 +668,15 @@ Keep subsystems disabled by default (Kconfig)
   Do not enable subsystems in the board defconfig unless they are strictly required for basic board
   operation, or are explicitly listed as exceptions in these recommendations.
 
+Describe hardware in Devicetree, not in Kconfig
+  Driver specific configuration does not belong in the board :file:`Kconfig`,
+  :file:`Kconfig.defconfig` or defconfig files. Which chip or module is mounted, how it is
+  connected, and how it must be set up for this board are hardware properties and must be described
+  in Devicetree, using the ``compatible`` and properties defined by the driver's binding. For
+  example, the kind of Wi-Fi module on a board is selected by the ``compatible`` of its Devicetree
+  node, not by a Kconfig option set by the board. Drivers derive their Kconfig settings from
+  Devicetree, for example with ``depends on DT_HAS_<compatible>_ENABLED``.
+
 Configure system clock and tick source
   Set up a functioning system clock and tick source.
 
