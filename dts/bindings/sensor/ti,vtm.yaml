@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+
+description: |
+  TI Voltage and Thermal Management driver
+
+  The VTM module provides thermal management capabilities including:
+  - Multiple temperature sensors (up to 8), described as child nodes
+    compatible with "ti,vtm-monitor"
+  - Configurable temperature thresholds with interrupt support
+  - Thermal shutdown capabilities
+
+compatible: "ti,vtm"
+
+include: power-domain.yaml
+
+properties:
+  "#address-cells":
+    const: 1
+
+  "#size-cells":
+    const: 0
+
+  reg:
+    required: true
+
+  reg-names:
+    required: true
+    enum:
+      - "cfg1"
+      - "cfg2"
+
+  interrupts:
+    required: true
+
+  interrupt-names:
+    required: true
+    enum:
+      - "th0"
+      - "th1"
+      - "th2"
+
+  ti,max-reset-mc:
+    type: int
+    required: true
+    description: |
+      Maximum outrange alert trigger threshold in millidegree Celsius.
+      When any enabled sensor exceeds this value, outrange alert is
+      asserted causing a warm reset.
+
+  ti,max-recovery-mc:
+    type: int
+    required: true
+    description: |
+      Maximum outrange alert recovery threshold in millidegree Celsius.
+      Alert deasserts when temperature drops below this value.

@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+
+description: |
+  TI VTM temperature sensor instance
+
+  Each child node of a "ti,vtm" node represents an individual temperature
+  sensor with its own thresholds.
+
+compatible: "ti,vtm-monitor"
+
+include: sensor-device.yaml
+
+properties:
+  reg:
+    required: true
+    description: |
+      Sensor ID within the VTM controller (0-7).
+      Must be within the range of sensors available on the SoC.
+    enum: [0, 1, 2, 3, 4, 5, 6, 7]
+
+  ti,voltage-domain:
+    type: int
+    required: true
+    description: |
+      Voltage domain index this sensor belongs to (0-7).
+      Used for VD interrupts.
+    enum: [0, 1, 2, 3, 4, 5, 6, 7]
