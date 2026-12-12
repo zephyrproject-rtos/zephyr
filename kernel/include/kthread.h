@@ -268,11 +268,6 @@ static ALWAYS_INLINE bool should_preempt(const struct k_thread *thread,
 }
 
 
-static inline bool z_is_idle_thread_entry(k_thread_entry_t entry_point)
-{
-	return entry_point == idle;
-}
-
 static inline bool z_is_idle_thread_object(const struct k_thread *thread)
 {
 #ifdef CONFIG_MULTITHREADING

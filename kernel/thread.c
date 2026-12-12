@@ -873,7 +873,7 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 {
 	char *stack_ptr;
 
-	Z_ASSERT_VALID_PRIO(prio, entry);
+	Z_ASSERT_VALID_PRIO(prio, options);
 
 	assert_thread_not_reused(new_thread);
 
@@ -1120,7 +1120,7 @@ k_tid_t z_vrfy_k_thread_create(struct k_thread *new_thread,
 	/* Check validity of prio argument; must be the same or worse priority
 	 * than the caller
 	 */
-	K_OOPS(K_SYSCALL_VERIFY(_is_valid_prio(prio, NULL)));
+	K_OOPS(K_SYSCALL_VERIFY(_is_valid_prio(prio, 0U)));
 	K_OOPS(K_SYSCALL_VERIFY(z_is_prio_lower_or_equal(prio,
 							_current->base.prio)));
 
@@ -1648,11 +1648,8 @@ void z_dummy_thread_init(struct k_thread *dummy_thread)
 
 void z_impl_k_thread_priority_set(k_tid_t thread, int prio)
 {
-	/*
-	 * Use NULL, since we cannot know what the entry point is (we do not
-	 * keep track of it) and idle cannot change its priority.
-	 */
-	Z_ASSERT_VALID_PRIO(prio, NULL);
+	/* Idle threads cannot change their priority, so pass no options. */
+	Z_ASSERT_VALID_PRIO(prio, 0U);
 
 	bool need_sched = z_thread_prio_set((struct k_thread *)thread, prio);
 
@@ -1666,7 +1663,7 @@ void z_impl_k_thread_priority_set(k_tid_t thread, int prio)
 static inline void z_vrfy_k_thread_priority_set(k_tid_t thread, int prio)
 {
 	K_OOPS(K_SYSCALL_OBJ(thread, K_OBJ_THREAD));
-	K_OOPS(K_SYSCALL_VERIFY_MSG(_is_valid_prio(prio, NULL),
+	K_OOPS(K_SYSCALL_VERIFY_MSG(_is_valid_prio(prio, 0U),
 				    "invalid thread priority %d", prio));
 #ifndef CONFIG_USERSPACE_THREAD_MAY_RAISE_PRIORITY
 	K_OOPS(K_SYSCALL_VERIFY_MSG((int8_t)prio >= thread->base.prio,
