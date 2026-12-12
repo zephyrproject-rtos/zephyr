@@ -527,3 +527,45 @@ tests:
       required_devices:
         # second device required, with the same platform and application
         - {}
+  bluetooth.shell.silabs_ncp_uart:
+    extra_args: SNIPPET=silabs-ncp-uart
+    platform_allow:
+      - xg24_rb4186c/efr32mg24b210f1536im48
+    platform_exclude:
+      - native_sim
+    integration_platforms:
+      - xg24_rb4186c/efr32mg24b210f1536im48
+    build_only: true
+  bluetooth.shell.silabs_ncp_sdio.nucleo_h755zi_q:
+    extra_args:
+      - SNIPPET=silabs-ncp-sdio
+      - FILE_SUFFIX=silabs_ncp
+    platform_allow:
+      - nucleo_h755zi_q/stm32h755xx/m7
+    platform_exclude:
+      - native_sim
+    integration_platforms:
+      - nucleo_h755zi_q/stm32h755xx/m7
+    build_only: true
+  bluetooth.shell.silabs_ncp_spi.nucleo_h755zi_q:
+    extra_args:
+      - SNIPPET=silabs-ncp-spi
+      - FILE_SUFFIX=silabs_ncp
+    platform_allow:
+      - nucleo_h755zi_q/stm32h755xx/m7
+    platform_exclude:
+      - native_sim
+    integration_platforms:
+      - nucleo_h755zi_q/stm32h755xx/m7
+    build_only: true
+  bluetooth.shell.silabs_ncp_uart.nucleo_h755zi_q:
+    extra_args:
+      - SNIPPET=silabs-ncp-uart
+      - FILE_SUFFIX=silabs_ncp
+    platform_allow:
+      - nucleo_h755zi_q/stm32h755xx/m7
+    platform_exclude:
+      - native_sim
+    integration_platforms:
+      - nucleo_h755zi_q/stm32h755xx/m7
+    build_only: true
