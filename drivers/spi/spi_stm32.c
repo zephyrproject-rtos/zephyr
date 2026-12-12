@@ -318,6 +318,36 @@ static void spi_stm32_pm_policy_state_lock_put(const struct device *dev)
 	}
 }
 
+#ifdef CONFIG_SPI_RTIO
+/*
+ * Keep the SoC out of the power states that suspend devices while the RTIO queue holds a
+ * transfer. Requests reach spi_stm32_iodev_submit() directly, often from an ISR, without
+ * going through transceive(), so the queue takes its own reference on each idle to busy
+ * transition and drops it once drained. Unlike spi_stm32_pm_policy_state_lock_get(), this
+ * relies on the reference counting of the policy locks instead of a flag, as a transfer
+ * completion may submit the next request before its own reference is dropped.
+ */
+static void spi_stm32_iodev_pm_lock_get(void)
+{
+	if (IS_ENABLED(CONFIG_PM)) {
+		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+		if (IS_ENABLED(CONFIG_PM_S2RAM)) {
+			pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
+		}
+	}
+}
+
+static void spi_stm32_iodev_pm_lock_put(void)
+{
+	if (IS_ENABLED(CONFIG_PM)) {
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+		if (IS_ENABLED(CONFIG_PM_S2RAM)) {
+			pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
+		}
+	}
+}
+#endif /* CONFIG_SPI_RTIO */
+
 static uint8_t bits2bytes(spi_operation_t operation)
 {
 	uint32_t bits = SPI_WORD_SIZE_GET(operation);
@@ -1184,12 +1214,15 @@ static void spi_stm32_iodev_complete(const struct device *dev, int status)
 			status = spi_stm32_iodev_prepare_start(dev);
 			if (status == 0) {
 				spi_stm32_iodev_start(dev);
-				break;
+				return;
 			}
 
 			/* Clear chip select and loop to mark transfer completed with an error */
 			spi_stm32_cs_control(dev, false);
 		}
+
+		/* Queue drained: drop the reference taken by spi_stm32_iodev_submit() */
+		spi_stm32_iodev_pm_lock_put();
 	}
 }
 
@@ -1200,6 +1233,9 @@ static void spi_stm32_iodev_submit(const struct device *dev, struct rtio_iodev_s
 	int err;
 
 	if (spi_rtio_submit(rtio_ctx, iodev_sqe)) {
+		/* Queue was idle: released by spi_stm32_iodev_complete() once drained */
+		spi_stm32_iodev_pm_lock_get();
+
 		err = spi_stm32_iodev_prepare_start(dev);
 		if (err == 0) {
 			spi_stm32_iodev_start(dev);
