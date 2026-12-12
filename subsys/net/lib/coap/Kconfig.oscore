@@ -67,9 +67,10 @@ config COAP_OSCORE_EXCHANGE_CACHE_SIZE
 
 	  Synchronous responses also go through the cache (the entry is added
 	  before the handler runs and removed after the response is sent).
-	  Observe notifications bypass the cache entirely and use the per-observer
-	  OSCORE context instead. Size the cache to the maximum number of
-	  concurrent in-flight requests you expect.
+	  An Observe registration is a request like any other and holds an entry
+	  until its response is sent. The notifications that follow bypass the
+	  cache and use the per-observer OSCORE context instead. Size the cache
+	  to the maximum number of concurrent in-flight requests you expect.
 
 config COAP_OSCORE_EXCHANGE_LIFETIME_MS
 	int "OSCORE exchange lifetime in milliseconds"
@@ -78,8 +79,8 @@ config COAP_OSCORE_EXCHANGE_LIFETIME_MS
 	  Lifetime of a tracked OSCORE exchange entry. In practice, expiry only
 	  affects deferred (separate) responses, i.e. responses produced after
 	  the request handler has already returned. Synchronous responses always
-	  find a live entry (it was just created), and Observe notifications
-	  bypass the cache entirely.
+	  find a live entry (it was just created), and the notifications of an
+	  observation bypass the cache.
 
 	  After this time a deferred exchange entry is considered expired and
 	  removed. A separate response produced later is treated as invalid: on an
