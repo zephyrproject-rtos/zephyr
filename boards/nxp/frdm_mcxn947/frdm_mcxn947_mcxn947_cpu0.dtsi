@@ -308,6 +308,10 @@ zephyr_uhc1: &usb0_uhc {
 	status = "okay";
 };
 
+&micfil {
+	status = "okay";
+};
+
 &tsi0 {
 	status = "okay";
 };
