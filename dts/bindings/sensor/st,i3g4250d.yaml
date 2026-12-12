@@ -7,3 +7,13 @@ description: |
 compatible: "st,i3g4250d"
 
 include: [sensor-device.yaml, spi-device.yaml]
+
+properties:
+  hp-filter-path:
+    type: boolean
+    description: |
+      Route the angular rate output through the high-pass filter
+      (Out_Sel = 01 in CTRL_REG5), with the cut-off set to HPCF level 3.
+      The filter removes the gyroscope bias but also slow and constant
+      rotations, so the output is no longer the angular rate of the device.
+      When disabled, only the low-pass filter LPF1 is applied.
