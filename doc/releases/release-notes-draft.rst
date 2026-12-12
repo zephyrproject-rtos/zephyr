@@ -370,6 +370,13 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* SMBus
+
+  * SMBus devices can be used on SoCs that only have an I2C driver: the
+    :dtcompatible:`zephyr,smbus-i2c` controller runs the SMBus protocols on top of any I2C
+    controller, with Packet Error Checking computed in software. Block read and block process
+    call are not supported.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
