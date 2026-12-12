@@ -13,3 +13,10 @@ properties:
     required: true
   interrupts:
     required: true
+  frequency:
+    type: int
+    min: 4
+    max: 32000000
+    required: true
+    description: |
+      Clock frequency in Hz used for the timer/counter function.
