@@ -552,6 +552,9 @@ static void dwmac_iface_init(struct net_if *iface)
 	net_if_set_link_addr(iface, p->mac_addr, sizeof(p->mac_addr), NET_LINK_ETHERNET);
 	dwmac_set_mac_addr(dev, p->mac_addr);
 
+	/* Each packet buffer is handed to the DMA as it is, two per descriptor */
+	net_if_set_tx_sg_frags(iface, (NB_TX_DESCS - 1) * 2);
+
 	if (!IS_ENABLED(CONFIG_ETH_DWC_ETHER_MULTICAST_FILTER)) {
 		/* Pass all multicast frames */
 		DWMAC_REG_WRITE(DWMAC_MACFFR, DWMAC_REG_READ(DWMAC_MACFFR) | DWMAC_MACFFR_PAM);
