@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Texas Instruments Incorporated
+#
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SOC_FAMILY_TI_SIMPLELINK_RCL_DRIVER
+	bool "TI Radio Control Layer (RCL) driver"
+	depends on HAS_CC23X0_SDK
+	help
+	  Build the Radio Control Layer (RCL) from the SimpleLink Low Power F3
+	  SDK. RCL provides access to the radio on CC23X0 devices.
+
+if SOC_FAMILY_TI_SIMPLELINK_RCL_DRIVER
+
+config SOC_FAMILY_TI_SIMPLELINK_RCL_DRIVER_RF_SETTING_PREGEN
+	bool "Pre-generated BLE RF settings"
+	default y
+	help
+	  Build the pre-generated BLE RF settings (rcl_settings_ble.c) for
+	  the radio. Say N if the application provides its own RF settings.
+
+endif # SOC_FAMILY_TI_SIMPLELINK_RCL_DRIVER

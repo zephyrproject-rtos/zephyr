@@ -6,10 +6,14 @@
 
 zephyr_sources(soc.c)
 zephyr_sources(ccfg.c)
-zephyr_sources(power.c)
 zephyr_include_directories(.)
 
-zephyr_linker_sources_ifdef(CONFIG_HAS_TI_CCFG SECTIONS ccfg.ld)
+# power.c uses the SimpleLink Power driver, whose headers need the device family
+zephyr_library()
+zephyr_library_sources(power.c)
+zephyr_library_compile_definitions_ifdef(CONFIG_SOC_CC2340R5 DeviceFamily_CC23X0R5)
+
+zephyr_linker_sources_ifdef(CONFIG_SOC_FAMILY_TI_SIMPLELINK_HAS_CCFG SECTIONS ccfg.ld)
 
 set(SOC_LINKER_SCRIPT ${ZEPHYR_BASE}/include/zephyr/arch/arm/cortex_m/scripts/linker.ld CACHE INTERNAL "")
 

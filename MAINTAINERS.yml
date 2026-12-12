@@ -7817,7 +7817,8 @@ West:
     - d-philpot
   collaborators:
     - Aman-Lachhiramka-ti
-  files: []
+  files:
+    - modules/hal_ti/
   labels:
     - "platform: TI"
 
