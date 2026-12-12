@@ -339,12 +339,20 @@ Artificially long but functional example:
     parser.add_argument(
         "-t", "--tag", action="append",
         help="Specify tags to restrict which tests to run by tag value. "
+             "Accepts a single tag or a boolean expression over tags using "
+             "'and', 'or', 'not' and parentheses, "
+             "e.g. --tag \"(tag1 and tag2) or tag3\". "
              "Default is to not do any tag filtering. Multiple invocations "
              "are treated as a logical 'or' relationship.")
 
-    parser.add_argument("-e", "--exclude-tag", action="append",
-                        help="Specify tags of tests that should not run. "
-                             "Default is to run all tests with all tags.")
+    parser.add_argument(
+        "-e", "--exclude-tag", action="append",
+        help="Specify tags of tests that should not run. "
+             "Accepts a single tag or a boolean expression over tags "
+             "using 'and', 'or', 'not' and parentheses, "
+             "e.g. --exclude-tag \"(tag1 and tag2) or tag3\". "
+             "Multiple invocations are treated as a logical 'or' "
+             "relationship. Default is to run all tests with all tags.")
 
     test_xor_subtest.add_argument(
         "-s", "--test", "--scenario", action="append", type = norm_path,

@@ -387,7 +387,7 @@ class TestCase(StatusMixin):
     __test__ = False
 
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         self.duration: float = 0
         self._status: TwisterStatus = TwisterStatus.NONE
         self.reason: str | None = None
@@ -439,21 +439,24 @@ class TestSuite(StatusMixin):
         workdir = os.path.relpath(suite_path, suite_root)
 
         assert self.check_suite_name(name, suite_root, workdir)
-        self.detailed_test_id = detailed_test_id
-        self.name = self.get_unique(suite_root, workdir, name) if self.detailed_test_id else name
-        self.id = name
+        self.detailed_test_id: bool = detailed_test_id
+        self.name: str = (
+            self.get_unique(suite_root, workdir, name) if self.detailed_test_id else name
+        )
+        self.id: str = name
+        self.tags: set[str] = set()
 
-        self.source_dir = suite_path
+        self.source_dir: str | Path = suite_path
         self.source_dir_rel = os.path.relpath(
             os.path.realpath(suite_path), start=canonical_zephyr_base
         )
-        self.yamlfile = suite_path
+        self.yamlfile: str | Path = suite_path
         self.testcases: list[TestCase] = []
         self.integration_platforms = []
 
-        self.ztest_suite_names = []
+        self.ztest_suite_names: list[str] = []
 
-        self._status = TwisterStatus.NONE
+        self._status: TwisterStatus = TwisterStatus.NONE
 
         self.harness_config: HarnessConfig | None = None
         self.sidecar: str | None = None
