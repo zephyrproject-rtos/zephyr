@@ -518,6 +518,20 @@ const char *bt_security_err_to_str(enum bt_security_err err)
 }
 #endif /* CONFIG_BT_SECURITY_ERR_TO_STR */
 
+/* Reason of a Pairing Failed from the peer, as a pairing status. Core 7.0 Vol 3 Part H 3.5.5 has
+ * the recipient treat a value that Table 3.7 does not define as Unspecified Reason.
+ * security_err_get() does that for the values it does not know; zero is replaced here, since as a
+ * status it stands for a pairing that succeeded.
+ */
+static uint8_t smp_peer_fail_status(uint8_t reason)
+{
+	if (reason == 0U) {
+		return BT_SMP_ERR_UNSPECIFIED;
+	}
+
+	return reason;
+}
+
 static uint8_t smp_err_get(enum bt_security_err auth_err)
 {
 	switch (auth_err) {
@@ -1439,7 +1453,7 @@ static uint8_t smp_br_pairing_failed(struct bt_smp_br *smp, struct net_buf *buf)
 
 	LOG_ERR("pairing failed (peer reason 0x%x)", req->reason);
 
-	smp_pairing_br_complete(smp, req->reason);
+	smp_pairing_br_complete(smp, smp_peer_fail_status(req->reason));
 	smp_br_reset(smp);
 
 	/* return no error to avoid sending Pairing Failed in response */
@@ -4027,7 +4041,7 @@ static uint8_t smp_pairing_failed(struct bt_smp *smp, struct net_buf *buf)
 		}
 	}
 
-	smp_pairing_complete(smp, req->reason);
+	smp_pairing_complete(smp, smp_peer_fail_status(req->reason));
 
 	/* return no error to avoid sending Pairing Failed in response */
 	return 0;
