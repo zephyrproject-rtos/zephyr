@@ -22,6 +22,7 @@
 #include <zephyr/dt-bindings/sensor/lis2dh.h>
 #include <zephyr/dt-bindings/sensor/iis2iclx.h>
 #include <zephyr/dt-bindings/sensor/lis2du12.h>
+#include <zephyr/dt-bindings/sensor/mis2du12.h>
 #include <zephyr/dt-bindings/sensor/lis2dux12.h>
 #include <zephyr/dt-bindings/sensor/lis2de12.h>
 #include <zephyr/dt-bindings/sensor/pac194x.h>
@@ -1789,4 +1790,13 @@ test_i2c_mlx90632: mlx90632@e8 {
 test_i2c_vl53l4cd: vl53l4cd@e9 {
 	compatible = "st,vl53l4cd";
 	reg = <0xe9>;
+};
+
+test_i2c_mis2du12: mis2du12@ea {
+	compatible = "st,mis2du12";
+	reg = <0xea>;
+	int1-gpios = <&test_gpio 0 0>;
+	int2-gpios = <&test_gpio 0 0>;
+	accel-range = <MIS2DU12_DT_FS_16G>;
+	accel-odr = <MIS2DU12_DT_ODR_AT_800Hz>;
 };
