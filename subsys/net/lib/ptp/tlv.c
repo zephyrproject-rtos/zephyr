@@ -385,7 +385,8 @@ int ptp_tlv_post_recv(struct ptp_tlv **p_tlv)
 		}
 		break;
 	case PTP_TLV_TYPE_MANAGEMENT_ERROR_STATUS:
-		if (tlv->length < (sizeof(struct ptp_tlv_mgmt_err) - sizeof(struct ptp_tlv))) {
+		if (tlv->length <
+		    (offsetof(struct ptp_tlv_mgmt_err, display_data) - sizeof(struct ptp_tlv))) {
 			return -EBADMSG;
 		}
 		mgmt_err = (struct ptp_tlv_mgmt_err *)tlv;

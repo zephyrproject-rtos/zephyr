@@ -1353,6 +1353,7 @@ ZTEST(ptp_port_events, test_management_set_rejects_invalid_pdelay_interval)
 	uint8_t storage[sizeof(struct ptp_tlv_mgmt) + 2] = {0};
 	struct ptp_tlv_mgmt *tlv = (struct ptp_tlv_mgmt *)storage;
 	struct ptp_tlv_mgmt_err *mgmt_err = (struct ptp_tlv_mgmt_err *)fake_added_tlv;
+	size_t expected_tlv_len = offsetof(struct ptp_tlv_mgmt_err, display_data);
 	struct ptp_port port;
 	struct ptp_msg req;
 
@@ -1373,6 +1374,13 @@ ZTEST(ptp_port_events, test_management_set_rejects_invalid_pdelay_interval)
 	zassert_equal(port.port_ds.log_min_pdelay_req_interval, 0,
 		      "invalid Pdelay interval should preserve the current value");
 	zassert_equal(transport_send_calls, 1, "Pdelay interval error response not sent");
+	zassert_equal(mgmt_err->type, PTP_TLV_TYPE_MANAGEMENT_ERROR_STATUS,
+		      "invalid Pdelay interval should use MANAGEMENT_ERROR_STATUS TLV");
+	zassert_equal(mgmt_err->length, expected_tlv_len - sizeof(struct ptp_tlv),
+		      "management error TLV length should exclude optional display_data");
+	zassert_equal(last_tx_msg.header.msg_length,
+		      sizeof(struct ptp_management_msg) + expected_tlv_len,
+		      "management error message length should match header plus TLV");
 	zassert_equal(mgmt_err->err_id, PTP_MGMT_ERR_WRONG_VALUE,
 		      "invalid Pdelay interval should report WRONG_VALUE");
 	zassert_equal(random_get_calls, 0, "invalid interval should not reschedule Pdelay");
