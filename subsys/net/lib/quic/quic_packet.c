@@ -1104,6 +1104,15 @@ static int handle_max_streams_frame(struct quic_endpoint *ep, int frame_type,
 
 	pos += ret;
 
+	/* RFC 9000 ch. 19.11: a limit above 2^60 "MUST be treated as a
+	 * connection error of type FRAME_ENCODING_ERROR"
+	 */
+	if (max_streams > QUIC_MAX_STREAMS_LIMIT) {
+		NET_DBG("[EP:%p/%d] MAX_STREAMS: limit %" PRIu64 " too large",
+			ep, quic_get_by_ep(ep), max_streams);
+		return -EINVAL;
+	}
+
 	if (frame_type == QUIC_FRAME_TYPE_MAX_STREAMS_BIDI) {
 		if (max_streams > ep->peer_params.max_streams_bidi) {
 			NET_DBG("[EP:%p/%d] MAX_STREAMS_BIDI: %" PRIu64 " -> %" PRIu64,
@@ -1406,6 +1415,13 @@ static int handle_streams_blocked_frame(struct quic_endpoint *ep,
 
 	NET_DBG("[EP:%p/%d] STREAMS_BLOCKED: limit=%" PRIu64,
 		ep, quic_get_by_ep(ep), max_streams);
+
+	/* RFC 9000 ch. 19.14: a limit above 2^60 "MUST be treated as a
+	 * connection error of type STREAM_LIMIT_ERROR or FRAME_ENCODING_ERROR"
+	 */
+	if (max_streams > QUIC_MAX_STREAMS_LIMIT) {
+		return -EINVAL;
+	}
 
 	/*
 	 * Only extend the peer's stream credit if we have free pool slots.
