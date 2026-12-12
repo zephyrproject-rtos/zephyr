@@ -401,6 +401,12 @@ Libraries / Subsystems
     callbacks can be traced with :kconfig:option:`CONFIG_TRACING_ZBUS`, and the CTF backend
     records them, see :ref:`zbus_tracing`.
 
+* Toolchain
+
+  * ``__counted_by()`` names the member holding the element count of a flexible array member.
+    With GCC 15.1 or Clang 19.1.3 and later, the bounds sanitizer traps on an index past that
+    count and ``__builtin_dynamic_object_size()`` reports the size it implies.
+
 Devicetree
 **********
 
