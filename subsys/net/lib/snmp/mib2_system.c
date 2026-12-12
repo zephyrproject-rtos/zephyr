@@ -49,14 +49,27 @@ static const struct sys_string sys_contact_string = {SNMP_STORAGE_SYS_CONTACT,
 static const struct sys_string sys_location_string = {SNMP_STORAGE_SYS_LOCATION,
 						      CONFIG_SNMP_SYS_LOCATION};
 
+/* sysObjectID until the application sets one: the vendor's subtree of the
+ * enterprises arc when the build names its enterprise number, zeroDotZero
+ * otherwise.
+ */
+#if CONFIG_SNMP_ENTERPRISE_NUMBER > 0
+#define SYS_OBJECT_ID_DEFAULT 1U, 3U, 6U, 1U, 4U, 1U, (uint32_t)CONFIG_SNMP_ENTERPRISE_NUMBER
+#else
+#define SYS_OBJECT_ID_DEFAULT 0U, 0U
+#endif
+
+BUILD_ASSERT(NUM_VA_ARGS(SYS_OBJECT_ID_DEFAULT) <= CONFIG_SNMP_OID_MAX_LEN,
+	     "CONFIG_SNMP_OID_MAX_LEN is too small for the default sysObjectID");
+
 /* Guarded by lock against concurrent requests and application calls. The
  * description is the one of the build until one is set.
  */
 static uint8_t sys_descr[CONFIG_SNMP_SYS_STRING_MAX_LEN];
 static size_t sys_descr_len;
 static bool sys_descr_set;
-static uint32_t sys_object_id[CONFIG_SNMP_OID_MAX_LEN] = {0U, 0U};
-static size_t sys_object_id_len = 2U;
+static uint32_t sys_object_id[CONFIG_SNMP_OID_MAX_LEN] = {SYS_OBJECT_ID_DEFAULT};
+static size_t sys_object_id_len = NUM_VA_ARGS(SYS_OBJECT_ID_DEFAULT);
 static K_MUTEX_DEFINE(lock);
 
 /* The string a getter returns, as loaded from the storage or copied under
