@@ -2528,10 +2528,13 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 	if ((value & (BT_GATT_CCC_NOTIFY | BT_GATT_CCC_INDICATE)) != 0) {
 		uint8_t properties;
 
-		/* Reject configurations the characteristic cannot deliver. If
-		 * the declaration cannot be located the write is let through,
-		 * so that a database built by other means than the
-		 * BT_GATT_CHARACTERISTIC() macros keeps working.
+		/* Reject configurations the characteristic cannot deliver
+		 * with Write Request Rejected, the code for a write that
+		 * cannot be fulfilled (Core Specification Supplement, Part B,
+		 * Section 2.4). If the declaration cannot be located the
+		 * write is let through, so that a database built by other
+		 * means than the BT_GATT_CHARACTERISTIC() macros keeps
+		 * working.
 		 */
 		if (ccc_get_chrc_props(attr, &properties)) {
 			if (((value & BT_GATT_CCC_NOTIFY) != 0 &&
@@ -2540,7 +2543,7 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 			     (properties & BT_GATT_CHRC_INDICATE) == 0)) {
 				LOG_DBG("CCC 0x%04x value 0x%04x unsupported by properties 0x%02x",
 					bt_gatt_attr_get_handle(attr), value, properties);
-				return BT_GATT_ERR(BT_ATT_ERR_CCC_IMPROPER_CONF);
+				return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
 			}
 		}
 	}

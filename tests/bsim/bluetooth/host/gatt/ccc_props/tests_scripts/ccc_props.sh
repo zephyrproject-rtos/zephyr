@@ -3,8 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Verify that CCC writes are validated against the properties of the owning
-# characteristic: unsupported configurations are rejected with CCC Improperly
-# Configured, supported ones are accepted and delivered, and a CCC without a
+# characteristic: unsupported configurations are rejected with Write Request
+# Rejected, supported ones are accepted and delivered, and a CCC without a
 # characteristic declaration is left unvalidated.
 
 source ${ZEPHYR_BASE}/tests/bsim/sh_common.source
