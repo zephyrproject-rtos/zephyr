@@ -645,10 +645,12 @@ static int mipi_dsi_stm32_pm_action(const struct device *dev, enum pm_device_act
 				      DSI_VSYNC_ACTIVE_HIGH : DSI_VSYNC_ACTIVE_LOW,		\
 			.DEPolarity = DT_INST_PROP(inst, de_active_high) ?			\
 				      DSI_DATA_ENABLE_ACTIVE_HIGH : DSI_DATA_ENABLE_ACTIVE_LOW, \
-			.LooselyPacked = DT_INST_PROP(inst, loosely_packed) ? \
+			.LooselyPacked = DT_INST_PROP(inst, loosely_packed) ?			\
 				      DSI_LOOSELY_PACKED_ENABLE : DSI_LOOSELY_PACKED_DISABLE,	\
 			.LPLargestPacketSize =  DT_INST_PROP_OR(inst, largest_packet_size, 4),	\
-			.LPVACTLargestPacketSize = DT_INST_PROP_OR(inst, largest_packet_size, 4), \
+			.LPVACTLargestPacketSize = DT_INST_PROP_OR(inst,			\
+								vact_largest_packet_size,	\
+						DT_INST_PROP_OR(inst, largest_packet_size, 4)),	\
 			.FrameBTAAcknowledgeEnable = DT_INST_PROP(inst, bta_ack_disable) ?	\
 					  DSI_FBTAA_DISABLE : DSI_FBTAA_ENABLE,			\
 		},										\

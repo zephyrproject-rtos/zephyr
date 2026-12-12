@@ -56,7 +56,17 @@ properties:
     type: int
     description: |
       The size, in bytes, of the low power largest packet that
-      can fit in a line during VSA, VBP, VFP and VACT regions
+      can fit in a line during VSA, VBP and VFP regions
+
+  vact-largest-packet-size:
+    type: int
+    description: |
+      The size, in bytes, of the low power largest packet
+      that can fit in a line during VACT region.
+      Defaults to largest-packet-size when left untouched.
+
+      Set to 0 for panels that cannot tolerate low-power transitions inside the
+      active video period.
 
   bta-ack-disable:
     type: boolean
