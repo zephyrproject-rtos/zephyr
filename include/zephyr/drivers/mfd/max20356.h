@@ -323,6 +323,21 @@ int mfd_max20356_pfn_status(const struct device *dev, enum max20356_pfn pfn, boo
 int mfd_max20356_mpc_int_route(const struct device *dev, enum max20356_mpc_int_source source,
 			       uint8_t mpc_mask, bool int_enable);
 
+/**
+ * @brief Rewrite the init settings that a CHGIN edge resets.
+ *
+ * On parts whose UsbOkselect OTP option is CHGIN Rise, a CHGIN rising edge
+ * resets the ILimCtrl1, ILimCtrl2 and DropCtrl fields to their OTP defaults.
+ * This writes the parent's devicetree settings for those registers again. The
+ * other init settings are not reset by CHGIN and are not written.
+ *
+ * @param dev MAX20356 MFD parent device.
+ *
+ * @retval 0 On success.
+ * @retval -errno Negative errno propagated from the I2C bus.
+ */
+int mfd_max20356_reapply_config(const struct device *dev);
+
 #ifdef CONFIG_MFD_MAX20356_TRIGGER
 /**
  * @brief Register an INTB event callback.
