@@ -11,6 +11,7 @@
 #include <zephyr/drivers/clock_control/stm32_clock_control.h>
 #include <zephyr/drivers/reset.h>
 #include <zephyr/irq.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/drivers/counter/stm32.h>
 #include <zephyr/drivers/pinctrl.h>
@@ -126,6 +127,7 @@ struct counter_stm32_data {
 	uint32_t guard_period;
 	atomic_t cc_int_pending;
 	uint32_t freq;
+	struct k_spinlock lock;
 };
 
 struct counter_stm32_ch_data {
@@ -309,7 +311,10 @@ static int counter_stm32_set_cc(const struct device *dev, uint8_t id,
 			config->ch_data[id].alarm_cb = NULL;
 		}
 	} else {
+		k_spinlock_key_t key = k_spin_lock(&data->lock);
+
 		enable_it[id](timer);
+		k_spin_unlock(&data->lock, key);
 	}
 
 	return err;
