@@ -149,6 +149,8 @@ int siwx91x_scan(const struct device *dev,
 		 struct wifi_scan_params *z_scan_config,
 		 scan_result_cb_t cb)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	sl_wifi_scan_configuration_t sl_scan_config = { };
 	sl_wifi_advanced_scan_configuration_t advanced_scan_config = {

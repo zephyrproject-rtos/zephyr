@@ -62,6 +62,9 @@ static void hwsim_rx_thread(void *p1, void *p2, void *p3);
 static void hwsim_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hwsim_radio *radio = (struct hwsim_radio *)dev->data;
 	const struct hwsim_config *cfg = (const struct hwsim_config *)dev->config;
 	uint8_t mac[HWSIM_ETH_ALEN];
@@ -127,6 +130,8 @@ static void hwsim_iface_init(struct net_if *iface)
 
 static int hwsim_send(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hwsim_radio *radio = (struct hwsim_radio *)dev->data;
 	struct hwsim_frame *scratch;
 	size_t len;
@@ -204,6 +209,8 @@ static int hwsim_mgmt_connect(const struct device *dev, struct net_if *iface,
 
 static int hwsim_mgmt_disconnect(const struct device *dev, struct net_if *iface)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hwsim_radio *radio = (struct hwsim_radio *)dev->data;
 
 	ARG_UNUSED(iface);
@@ -217,6 +224,8 @@ static int hwsim_mgmt_disconnect(const struct device *dev, struct net_if *iface)
 static int hwsim_mgmt_ap_enable(const struct device *dev, struct net_if *iface,
 				struct wifi_connect_req_params *params)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hwsim_radio *radio = (struct hwsim_radio *)dev->data;
 	struct net_linkaddr *lla = net_if_get_link_addr(iface);
 
@@ -240,6 +249,8 @@ static int hwsim_mgmt_ap_enable(const struct device *dev, struct net_if *iface,
 
 static int hwsim_mgmt_ap_disable(const struct device *dev, struct net_if *iface)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hwsim_radio *radio = (struct hwsim_radio *)dev->data;
 
 	ARG_UNUSED(iface);
@@ -252,6 +263,8 @@ static int hwsim_mgmt_ap_disable(const struct device *dev, struct net_if *iface)
 static int hwsim_mgmt_iface_status(const struct device *dev, struct net_if *iface,
 				   struct wifi_iface_status *status)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hwsim_radio *radio = (struct hwsim_radio *)dev->data;
 
 	ARG_UNUSED(iface);

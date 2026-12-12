@@ -101,6 +101,8 @@ int siwx91x_set_power_save(const struct device *dev,
 			   struct net_if *iface __unused,
 			   struct wifi_ps_params *params)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	struct siwx91x_dev *sidev = dev->data;
 	int ret;
 
@@ -160,6 +162,8 @@ int siwx91x_get_power_save_config(const struct device *dev,
 				 struct net_if *iface __unused,
 				 struct wifi_ps_config *config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	sl_wifi_performance_profile_v2_t sl_ps_profile;
 	struct siwx91x_dev *sidev = dev->data;
@@ -324,6 +328,8 @@ int siwx91x_set_twt(const struct device *dev,
 		    struct net_if *iface __unused,
 		    struct wifi_twt_params *params)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_siwx91x_wifi);
+
 	sl_wifi_interface_t interface = sl_wifi_get_default_interface();
 	struct siwx91x_dev *sidev = dev->data;
 

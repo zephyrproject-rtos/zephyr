@@ -396,6 +396,8 @@ static int bflb_wifi_send_eapol(struct net_pkt *pkt, size_t len)
  */
 static int bflb_wifi_send(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_wifi_dev *wdev = dev->data;
 	const size_t len = net_pkt_get_len(pkt);
 	const size_t hdr_size = sizeof(struct wl80211_mac_tx_desc);
@@ -525,6 +527,8 @@ static enum ethernet_hw_caps bflb_wifi_get_capabilities(const struct device *dev
 
 static int bflb_wifi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_wifi_dev *wdev = dev->data;
 	int ret;
 
