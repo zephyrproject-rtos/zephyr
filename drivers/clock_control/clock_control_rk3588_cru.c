@@ -1147,6 +1147,64 @@ static int clock_control_rk3588_init(const struct device *dev)
 	return 0;
 }
 
+/*
+ * True if the currently selected parent chain of user contains target.
+ * Callers must hold the CRU lock because the chain is read from CLKSEL_CON.
+ */
+static bool rk3588_cru_node_uses(mm_reg_t base, const struct rk3588_cru_node *user,
+				 const struct rk3588_cru_node *target)
+{
+	for (uint8_t depth = 0U; depth < RK3588_CRU_MAX_DEPTH; depth++) {
+		const struct rk3588_cru_node *parent = NULL;
+		uint32_t con = 0U;
+		int ret;
+
+		if (user->type != RK3588_NODE_CLKSEL) {
+			return false;
+		}
+		if ((user->flags & RK3588_CLK_MUX) != 0U) {
+			con = sys_read32(base + RK3588_CRU_CLKSEL_CON(user->con));
+		}
+
+		ret = rk3588_cru_node_get_parent(user, con, &parent);
+		if ((ret != 0) || (parent == NULL)) {
+			return false;
+		}
+		if (parent == target) {
+			return true;
+		}
+		user = parent;
+	}
+
+	return false;
+}
+
+/*
+ * True if an enabled gated clock still selects target on its parent chain;
+ * stopping target would also stop that consumer. Callers must hold the lock.
+ */
+static bool rk3588_cru_gate_in_use(mm_reg_t base, const struct rk3588_cru_node *target)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(rk3588_cru_nodes); i++) {
+		const struct rk3588_cru_node *node = &rk3588_cru_nodes[i];
+
+		if (node == target) {
+			continue;
+		}
+		if ((node->flags & RK3588_CLK_GATE) == 0U) {
+			continue;
+		}
+		if (!rk3588_cru_gate_is_enabled(base, node)) {
+			continue;
+		}
+		if (rk3588_cru_node_uses(base, node, target)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static int clock_control_rk3588_on(const struct device *dev, clock_control_subsys_t sys)
 {
 	struct clock_control_rk3588_data *data = dev->data;
@@ -1174,6 +1232,7 @@ static int clock_control_rk3588_off(const struct device *dev, clock_control_subs
 	struct clock_control_rk3588_data *data = dev->data;
 	const struct rk3588_cru_node *node = rk3588_cru_subsys_lookup(sys);
 	k_spinlock_key_t key;
+	int ret = 0;
 
 	if (node == NULL) {
 		LOG_ERR("unknown clock id %lu", (unsigned long)(uintptr_t)sys);
@@ -1188,10 +1247,15 @@ static int clock_control_rk3588_off(const struct device *dev, clock_control_subs
 
 	/* Only gate the requested leaf; parents may be shared by other consumers. */
 	key = k_spin_lock(&data->lock);
-	rk3588_cru_gate_write(DEVICE_MMIO_GET(dev), node->gate_off, node->gate_shift, false);
+	if (rk3588_cru_gate_in_use(DEVICE_MMIO_GET(dev), node)) {
+		ret = -EBUSY;
+	} else {
+		rk3588_cru_gate_write(DEVICE_MMIO_GET(dev), node->gate_off, node->gate_shift,
+				      false);
+	}
 	k_spin_unlock(&data->lock, key);
 
-	return 0;
+	return ret;
 }
 
 static int clock_control_rk3588_get_rate(const struct device *dev, clock_control_subsys_t sys,
