@@ -115,7 +115,6 @@ if(CONFIG_MBEDTLS)
     if(zephyr_mbedtls_src)
       zephyr_library()
       zephyr_library_sources(${zephyr_mbedtls_src})
-      zephyr_library_link_libraries(mbedtls_iface)
     endif()
 
   endif()

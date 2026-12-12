@@ -130,8 +130,6 @@ if(CONFIG_SOC_VENDOR_SILABS_HAS_RADIO)
       config/ll
       ${radio_dir}/rail_lib/protocol/ble
     )
-
-    zephyr_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
   endif()
 
   if(CONFIG_SOC_GECKO_USE_RAIL)
