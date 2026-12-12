@@ -1,0 +1,159 @@
+/*
+ * Copyright (c) 2026 A Blue Thing In The Cloud S.L.U.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Glaz BIG: nRF54L15 + nRF7002 + DW3110.
+ */
+
+/dts-v1/;
+
+#include <nordic/nrf54l15_cpuapp.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <freq.h>
+#include "glaz_big_nrf54l15-pinctrl.dtsi"
+
+/ {
+	compatible = "abtc,glaz-big-nrf54l15";
+	model = "A Blue Thing In The Cloud Glaz Big nRF54L15";
+
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+		zephyr,sram = &cpuapp_sram_app;
+		zephyr,flash = &cpuapp_rram;
+		zephyr,flash-controller = &rram_controller;
+		zephyr,wifi = &wlan0;
+	};
+
+	/* Glaz BIG: nRF54L15 / nRF7002.
+	 * Power controls: IOVDD enable P1.08, BUCKEN P1.06, IRQ P1.14.
+	 * The nRF70 driver exclusively owns the three control GPIOs above.
+	 *
+	 * These connections support opt-in MPSL radio coexistence.
+	 * Coexistence must be explicitly enabled by the application;
+	 * this node alone does not turn on the coexistence protocol.
+	 */
+	nrf_radio_coex: coex {
+		compatible = "nordic,nrf7002-coex";
+		req-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+		status0-gpios = <&gpio1 7 GPIO_ACTIVE_HIGH>;
+		grant-gpios = <&gpio1 4 (GPIO_PULL_DOWN | GPIO_ACTIVE_LOW)>;
+		/* Wired as SW_CTRL1 / STATUS1 on Glaz BIG.
+		 * The NCS 3.3.0 nRF700x three-wire MPSL driver does not use
+		 * this optional four-wire property.
+		 */
+		swctrl1-gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
+
+&spi00 {
+	pinctrl-0 = <&wifi_spi_default>;
+	pinctrl-1 = <&wifi_spi_sleep>;
+	pinctrl-names = "default", "sleep";
+	cs-gpios = <&gpio2 5 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	nrf70: nrf7002-spi@0 {
+		compatible = "nordic,nrf7002-spi";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(8)>;
+		iovdd-ctrl-gpios = <&gpio1 8 GPIO_ACTIVE_HIGH>;
+		bucken-gpios = <&gpio1 6 GPIO_ACTIVE_HIGH>;
+		host-irq-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>;
+
+		iovdd-power-up-delay-ms = <1>;
+
+		/* Preserve the development settings used by the Glaz Big
+		 * reference firmware. Use characterized RF limits for the
+		 * final product and applicable regulatory domain.
+		 */
+		wifi-max-tx-pwr-2g-dsss = <21>;
+		wifi-max-tx-pwr-2g-mcs0 = <16>;
+		wifi-max-tx-pwr-2g-mcs7 = <16>;
+		wifi-max-tx-pwr-5g-low-mcs0 = <9>;
+		wifi-max-tx-pwr-5g-low-mcs7 = <9>;
+		wifi-max-tx-pwr-5g-mid-mcs0 = <11>;
+		wifi-max-tx-pwr-5g-mid-mcs7 = <11>;
+		wifi-max-tx-pwr-5g-high-mcs0 = <13>;
+		wifi-max-tx-pwr-5g-high-mcs7 = <13>;
+		status = "okay";
+
+		wlan0: wlan0 {
+			compatible = "nordic,wlan";
+		};
+	};
+};
+
+/* Glaz BIG: UWB uses SPIM30 with all SPI bus signals on P0.
+ * CS is driven by the SPI controller. IRQ and RSTn are independent GPIOs.
+ * SPIM30 supports up to 8 MHz; use a lower rate during DW3110 startup.
+ */
+&spi30 {
+	pinctrl-0 = <&uwb_spi_default>;
+	pinctrl-1 = <&uwb_spi_sleep>;
+	pinctrl-names = "default", "sleep";
+	cs-gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	/* The UWB driver integration supplies the transceiver child node. */
+};
+
+&cpuapp_sram {
+	status = "okay";
+};
+
+&grtc {
+	owned-channels = <0 1 2 3 4 5 6 7 8 9 10 11>;
+	child-owned-channels = <3 4 7 8 9 10 11>;
+	status = "okay";
+};
+
+&radio {
+	status = "okay";
+};
+
+&clock {
+	status = "okay";
+};
+
+&xo {
+	status = "okay";
+};
+
+&lfclk {
+	/* Match the RC clock used by the Glaz Big bring-up applications. */
+	k32src = "rc";
+	k32src-accuracy-ppm = <250>;
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&gpio2 {
+	status = "okay";
+};
+
+&gpiote20 {
+	status = "okay";
+};
+
+&gpiote30 {
+	status = "okay";
+};
+
+&regulators {
+	status = "okay";
+};
+
+&vregmain {
+	regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;
+	status = "okay";
+};
+
+#include <vendor/nordic/nrf54l15_cpuapp_partition.dtsi>
