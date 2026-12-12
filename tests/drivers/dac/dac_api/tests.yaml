@@ -105,6 +105,7 @@ tests:
       - nucleo_g071rb
       - nucleo_g431rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h723zg
       - nucleo_h743zi
       - nucleo_h753zi

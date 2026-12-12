@@ -651,6 +651,22 @@
 			};
 		};
 
+		dac1: dac@42021400 {
+			compatible = "st,stm32-dac";
+			reg = <0x42021400 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB2, 0)>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
+		dac2: dac@42021800 {
+			compatible = "st,stm32-dac";
+			reg = <0x42021800 DT_SIZE_K(1)>;
+			clocks = <&rcc STM32_CLOCK(AHB2, 1)>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
 		timers26: timers@44000c00 {
 			compatible = "st,stm32-timers";
 			reg = <0x44000c00 0x400>;
