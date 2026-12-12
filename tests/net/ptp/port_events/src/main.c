@@ -1528,6 +1528,31 @@ ZTEST(ptp_port_events, test_timer_time_receiver_delay_success_and_failure)
 	stop_port_timers(&port);
 }
 
+ZTEST(ptp_port_events, test_management_response_unsupported_id_unrefs_msg)
+{
+	struct ptp_port port;
+	struct ptp_msg req;
+	struct ptp_tlv_mgmt tlv;
+
+	init_port(&port, PTP_PS_LISTENING);
+	memset(&req, 0, sizeof(req));
+	memset(&tlv, 0, sizeof(tlv));
+	req.header.sequence_id = 13;
+	req.header.src_port_id.port_number = 99;
+	req.management.action = PTP_MGMT_GET;
+	req.management.starting_boundary_hops = 5;
+	req.management.boundary_hops = 2;
+	tlv.id = PTP_MGMT_CLOCK_DESCRIPTION;
+
+	zassert_not_equal(ptp_port_management_resp(&port, &req, &tlv), 0,
+			  "unsupported management ID should fail");
+	zassert_equal(transport_send_calls, 0,
+		      "unsupported management ID should not send a response");
+	zassert_equal(msg_alloc_calls, 1, "response message should be allocated");
+	zassert_equal(msg_unref_calls, msg_alloc_calls,
+		      "allocated response message should be unreferenced on error");
+}
+
 #if defined(CONFIG_PTP_NETWORK_MODE_HYBRID)
 
 /* The Port treats the timeTransmitter address as an opaque blob, so the tests
