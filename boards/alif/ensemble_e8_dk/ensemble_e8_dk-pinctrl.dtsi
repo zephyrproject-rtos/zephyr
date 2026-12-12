@@ -168,6 +168,12 @@
 				 <PIN_P8_3__GPIO>,
 				 <PIN_P8_4__GPIO>;
 			input-enable;
+			bias-pull-up;
+		};
+
+		group1 {
+			/* mikroBUS RST on P8_3 */
+			pinmux = <PIN_P8_3__GPIO>;
 		};
 	};
 
