@@ -23,3 +23,11 @@ config WDT_INFINEON_WINDOW
 	help
 	  Enable the native driver for the window watchdog of Infineon
 	  TRAVEO T2G devices.
+
+config WDT_INFINEON_HVMS
+	bool "Infineon PSOC4 HVMS Watchdog Driver"
+	default y
+	depends on DT_HAS_INFINEON_WDT_HVMS_ENABLED
+	select USE_INFINEON_WDT
+	help
+	  Enable Watchdog driver for Infineon PSOC4 HVMS devices.

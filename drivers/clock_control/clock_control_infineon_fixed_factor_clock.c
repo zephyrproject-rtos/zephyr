@@ -30,6 +30,7 @@ struct fixed_factor_clock_config {
 	uint32_t block; /* ifx_cat1_clock_block */
 	uint32_t instance;
 	uint32_t source_path;
+	uint32_t source_freq;
 };
 
 #if defined(CONFIG_SOC_SERIES_PSE84) || defined(CONFIG_SOC_SERIES_PSC3)
@@ -142,15 +143,42 @@ static int fixed_factor_clk_init(const struct device *dev)
 	return 0;
 }
 
+static int fixed_factor_clk_get_rate(const struct device *dev, clock_control_subsys_t sys,
+				     uint32_t *rate)
+{
+	const struct fixed_factor_clock_config *const config = dev->config;
+
+	ARG_UNUSED(sys);
+
+	/* The rate is taken from the source clock described in devicetree. */
+	if (config->source_freq == 0U) {
+		return -ENOTSUP;
+	}
+
+	*rate = config->source_freq / config->divider;
+
+	return 0;
+}
+
+static DEVICE_API(clock_control, fixed_factor_clk_api) = {
+	.get_rate = fixed_factor_clk_get_rate,
+};
+
+#define FIXED_CLK_SOURCE_FREQ(n)                                                                   \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clocks),                                              \
+		    (DT_PROP_OR(DT_INST_CLOCKS_CTLR(n), clock_frequency, 0)), (0))
+
 #define FIXED_CLK_INIT(n)                                                                          \
 	static const struct fixed_factor_clock_config fixed_factor_clock_config_##n = {            \
 		.divider = DT_INST_PROP_OR(n, clock_div, 1u),                                      \
 		.block = DT_INST_PROP(n, system_clock),                                            \
 		.instance = DT_INST_PROP(n, instance),                                             \
 		.source_path = DT_INST_PROP_OR(n, source_path, 1u),                                \
+		.source_freq = FIXED_CLK_SOURCE_FREQ(n),                                           \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(n, fixed_factor_clk_init, NULL, NULL,                                \
 			      &fixed_factor_clock_config_##n, PRE_KERNEL_1,                        \
-			      CONFIG_CLOCK_CONTROL_IFX_FIXED_FACTOR_CLOCK_INIT_PRIORITY, NULL);
+			      CONFIG_CLOCK_CONTROL_IFX_FIXED_FACTOR_CLOCK_INIT_PRIORITY,           \
+			      &fixed_factor_clk_api);
 
 DT_INST_FOREACH_STATUS_OKAY(FIXED_CLK_INIT)
