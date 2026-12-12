@@ -3,7 +3,10 @@
 
 zephyr_sources_ifdef(CONFIG_SOC_SERIES_SIWG917 soc.c)
 zephyr_sources_ifdef(CONFIG_SILABS_SIWX91X_NWP siwx91x_nwp.c)
-zephyr_sources_ifdef(CONFIG_PM power.c)
+if(CONFIG_PM OR CONFIG_POWEROFF)
+  zephyr_sources(power.c)
+endif()
+zephyr_sources_ifdef(CONFIG_POWEROFF poweroff.c)
 zephyr_sources_ifdef(CONFIG_SIWX91X_FIRMWARE_UPGRADE_SHELL siwx91x_fota_shell.c)
 zephyr_sources_ifdef(CONFIG_SIWX91X_VERSION_SHELL siwx91x_version_shell.c)
 zephyr_sources_ifdef(CONFIG_SIWX91X_CLOCK_SHELL siwx91x_clock_shell.c)

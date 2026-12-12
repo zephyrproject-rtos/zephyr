@@ -350,3 +350,11 @@ which determines the frame size above which RTS/CTS handshaking is enabled.
    - Valid range: ``0`` to ``2347`` bytes.
    - A value of ``0`` means every transmitted frame is preceded by an RTS frame.
    - The default RTS threshold is ``2346`` bytes.
+
+Power Off
+---------
+
+Before calling :c:func:`sys_poweroff`, the application must disconnect from the
+access point or disable Soft-AP mode, and wait for an ongoing scan to finish
+(``NET_EVENT_WIFI_SCAN_DONE``). If a scan is still running, the device boots
+again instead of staying powered off.
