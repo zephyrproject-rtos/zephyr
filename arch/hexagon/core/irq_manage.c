@@ -14,6 +14,7 @@
 #include <hexagon_intc.h>
 #include <hexagon_fatal.h>
 #include <irq.h>
+#include <kernel_arch_func.h>
 #include <event_context.h>
 #include <hexagon_hvx.h>
 #include <zephyr/tracing/tracing.h>
@@ -23,9 +24,6 @@ extern void z_hexagon_user_mode_sync(void);
 #endif
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
-
-/* ISR nesting counter -- read by arch_is_in_isr() in arch.h */
-uint32_t z_hexagon_isr_nesting;
 
 /* Forward declarations for handlers defined below */
 static void z_hexagon_exception_handler(unsigned int event_num,
@@ -101,6 +99,19 @@ void z_hexagon_event_handler(unsigned int event_num, struct event_context *ctx)
 	hexagon_vm_setie(VM_INT_DISABLE);
 }
 
+#ifdef CONFIG_HW_STACK_PROTECTION
+void z_hexagon_stack_limit_handler(unsigned int event_num, struct event_context *ctx)
+{
+	bool in_isr = arch_is_in_isr();
+
+	z_hexagon_event_handler(event_num, ctx);
+
+	if (in_isr) {
+		k_fatal_halt(K_ERR_STACK_CHK_FAIL);
+	}
+}
+#endif
+
 #ifdef CONFIG_USERSPACE
 /*
  * Called from EVENT_EXIT after any context switch, with _current already
@@ -118,9 +129,7 @@ void z_hexagon_event_exit_user_sync(void)
 #endif
 
 /* Handle general exceptions */
-#define GSR_CAUSE_MASK 0xFF
 #define HEXAGON_CAUSE_NO_COPROC   0x16U
-#define HEXAGON_CAUSE_STACK_LIMIT 0x27U
 
 static void z_hexagon_exception_handler(unsigned int event_num,
 					struct event_context *ctx)
@@ -132,14 +141,14 @@ static void z_hexagon_exception_handler(unsigned int event_num,
 	 * HVX can't be used here, fall through to the fatal error below.
 	 */
 	if (IS_ENABLED(CONFIG_HEXAGON_HVX) && (cause == HEXAGON_CAUSE_NO_COPROC)) {
-		if (z_hexagon_hvx_trap()) {
+		if (z_hexagon_hvx_trap((ctx->gsr & BIT(HEXAGON_VM_GSR_IE_BIT)) != 0U)) {
 			return;
 		}
 	}
 
 	LOG_ERR("exception: cause=0x%x pc=0x%x", cause, ctx->gelr);
 
-	if (cause == HEXAGON_CAUSE_STACK_LIMIT) {
+	if (cause == (uint32_t)HEXAGON_CAUSE_STACK_LIMIT) {
 		z_hexagon_fatal_error_ctx(K_ERR_STACK_CHK_FAIL, event_num, ctx);
 	}
 
@@ -197,6 +206,7 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 {
 	uint32_t irq_num;
 	uint32_t cause = ctx->gsr & GSR_CAUSE_MASK;
+	uint32_t *nested;
 
 	/*
 	 * GSR.CAUSE (bits 7:0) contains the virtual IRQ number
@@ -211,7 +221,8 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 	}
 
 	/* Track ISR nesting so arch_is_in_isr() works correctly */
-	z_hexagon_isr_nesting++;
+	nested = z_hexagon_curr_nested();
+	(*nested)++;
 
 	if (IS_ENABLED(CONFIG_HEXAGON_HVX)) {
 		z_hexagon_hvx_isr_enter();
@@ -235,9 +246,9 @@ static void z_hexagon_interrupt_handler(struct event_context *ctx)
 	z_irq_spurious(NULL);
 #endif
 
-	z_hexagon_isr_nesting--;
+	(*nested)--;
 
-	if (IS_ENABLED(CONFIG_HEXAGON_HVX) && (z_hexagon_isr_nesting == 0U)) {
+	if (IS_ENABLED(CONFIG_HEXAGON_HVX) && (*nested == 0U)) {
 		z_hexagon_hvx_switch();
 	}
 

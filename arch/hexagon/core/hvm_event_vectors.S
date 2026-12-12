@@ -95,6 +95,11 @@ SECTION_FUNC(TEXT, __reset_handler)
 	r0 = #0
 	c16 = r0
 
+#ifdef CONFIG_SMP
+	r0 = ##z_hexagon_gp_blocks
+	gp = r0
+#endif
+
 	/*
 	 * Initialize BSS section BEFORE page table setup.
 	 * The page table lives in BSS (.bss.page_table), so we must

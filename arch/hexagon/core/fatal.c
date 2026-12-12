@@ -18,6 +18,7 @@
 #include <hexagon_vm.h>
 #include <hexagon_fatal.h>
 #include <irq.h>
+#include <kernel_internal.h>
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
@@ -37,6 +38,14 @@ static void z_hexagon_get_current_esf(struct arch_esf *esf)
 	/* g3 is GBADVA, including for a stack-limit exception (cause 0x27). */
 	__asm__ volatile("%0 = g3" : "=r"(g_val));
 	esf->event_info[3] = g_val;
+}
+
+bool z_hexagon_on_isr_stack(uintptr_t addr, size_t len)
+{
+	uintptr_t top = (uintptr_t)arch_curr_cpu()->irq_stack;
+	size_t size = K_KERNEL_STACK_SIZEOF(z_interrupt_stacks[0]);
+
+	return (top != 0U) && (addr >= top - size) && (addr <= top) && (len <= top - addr);
 }
 
 #ifdef CONFIG_THREAD_STACK_INFO
@@ -99,6 +108,8 @@ bool z_hexagon_event_frame_fp_get(const struct event_context *ctx, uint32_t *fp)
 					       (uintptr_t)_current->arch.priv_stack,
 					       sizeof(_current->arch.priv_stack));
 #endif
+	in_stack = in_stack ||
+		z_hexagon_on_isr_stack(frame_addr, EVENT_CTX_SIZE + sizeof(uint32_t));
 	if (!in_stack) {
 		return false;
 	}

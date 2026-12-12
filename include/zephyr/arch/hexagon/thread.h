@@ -31,6 +31,13 @@
 #endif
 #endif
 
+/* v79 and later keep qfloat extension bits in each HVX V register */
+#if defined(__HEXAGON_ARCH__) && (__HEXAGON_ARCH__ >= 79)
+#define HEXAGON_HVX_QFEXT 1
+/* Vectors holding the qfext bits of V0-V31, eight registers each */
+#define HEXAGON_HVX_QFEXT_VECS 4
+#endif
+
 #ifndef _ASMLANGUAGE
 #include <stdbool.h>
 #include <zephyr/types.h>
@@ -51,9 +58,11 @@
 #endif
 
 /**
- * @brief Callee-saved register context for cooperative context switching.
+ * @brief Register context saved by z_hexagon_arch_switch().
+ *
+ * Register pairs are saved with memd, so pairs stay 8-byte aligned.
  */
-struct _callee_saved {
+struct __aligned(8) _callee_saved {
 	/** General-purpose register R16 (callee-saved). */
 	uint32_t r16;
 	/** General-purpose register R17 (callee-saved). */
@@ -79,13 +88,17 @@ struct _callee_saved {
 	/** General-purpose register R27 (callee-saved). */
 	uint32_t r27;
 
-	/** Stack pointer (R29). */
-	uint32_t r29_sp;
 	/** Frame pointer (R30). */
 	uint32_t r30_fp;
-
 	/** Link register (R31). */
 	uint32_t r31_lr;
+	/** Stack pointer (R29). */
+	uint32_t r29_sp;
+
+	/** UGP, the TLS pointer. */
+	uint32_t ugp;
+	/** GOSP (G2), which HVM swaps with R29 on user/guest transitions. */
+	uint32_t gosp;
 };
 
 typedef struct _callee_saved _callee_saved_t;
@@ -101,6 +114,10 @@ typedef struct _callee_saved _callee_saved_t;
 struct _hvx_context {
 	/** V0-V31 */
 	uint8_t v[32][128];
+#ifdef HEXAGON_HVX_QFEXT
+	/** qfloat extension bits, V<8k+n> in bit n of each byte of qfext[k] */
+	uint8_t qfext[HEXAGON_HVX_QFEXT_VECS][128];
+#endif
 	/** Q0-Q3, Q<n> in bit n of each byte */
 	uint8_t q[128];
 } __aligned(128);
