@@ -67,6 +67,10 @@ if(CONFIG_SOC_SERIES_MCXW7XX AND CONFIG_NXP_IEEE802154_MAC)
   zephyr_compile_definitions(HAL_RPMSG_SELECT_ROLE=0U)
 endif()
 
+if(CONFIG_PSA_CRYPTO_DRIVER_DCP)
+  set(CONFIG_USE_component_osa_zephyr ON)
+endif()
+
 if(CONFIG_USE_component_osa_zephyr)
   set(CONFIG_MCUX_COMPONENT_component.osa_template_config ON)
   set(CONFIG_MCUX_COMPONENT_component.osa_zephyr ON)
