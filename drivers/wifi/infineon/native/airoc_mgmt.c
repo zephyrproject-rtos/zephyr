@@ -14,7 +14,9 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/dhcpv4.h>
+#include <zephyr/random/random.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/util.h>
 
 #include "airoc.h"
 
@@ -332,6 +334,7 @@ enum airoc_join_step {
 	AIROC_STEP_SUP_WPA,
 	AIROC_STEP_SUP_EAPVER,
 	AIROC_STEP_SUP_TMO,
+	AIROC_STEP_PMK,
 	AIROC_STEP_KEY,
 	AIROC_STEP_MFP,
 	AIROC_STEP_WPA_AUTH,
@@ -386,6 +389,28 @@ static bool airoc_join_setting(struct airoc_join *join, uint32_t *cmd, const cha
 		*len = 2U * sizeof(uint32_t);
 		join->val.word[1] = sys_cpu_to_le32(AIROC_KEY_TIMEOUT_MS);
 		return keyed;
+	case AIROC_STEP_PMK: {
+		uint8_t rnd[WIFI_PSK_MAX_LEN / 2U];
+
+		if (!sae) {
+			return false;
+		}
+		/*
+		 * On an SAE join to a network without SAE, the firmware falls back to WPA2
+		 * with the passphrase it last got. A random one here makes that fail.
+		 */
+		*cmd = AIROC_C_SET_WSEC_PMK;
+		if (!IS_ENABLED(CONFIG_CSPRNG_ENABLED) || sys_csrand_get(rnd, sizeof(rnd)) != 0) {
+			/* A WPA2 access point with the same SSID must not guess it. */
+			LOG_WRN_ONCE("no CSPRNG, SAE joins can fall back to WPA2");
+			sys_rand_get(rnd, sizeof(rnd));
+		}
+		(void)bin2hex(rnd, sizeof(rnd), (char *)&join->val.raw[4], 2U * sizeof(rnd) + 1U);
+		sys_put_le16(2U * sizeof(rnd), &join->val.raw[0]);
+		sys_put_le16(1U, &join->val.raw[2]);
+		*len = 4U + WIFI_PSK_MAX_LEN;
+		return true;
+	}
 	case AIROC_STEP_KEY:
 		/* Both key formats start with the length; the passphrase one adds a flag. */
 		sys_put_le16(join->key_len, &join->val.raw[0]);
@@ -438,10 +463,10 @@ static void airoc_join_config(const struct device *dev)
 	while (!airoc_join_setting(join, &cmd, &iovar, &len)) {
 		join->step++;
 	}
-	if (join->step == AIROC_STEP_KEY) {
+	if (join->step == AIROC_STEP_PMK || join->step == AIROC_STEP_KEY) {
 		/*
 		 * The firmware can lose a key that comes right behind another request.
-		 * A 1 ms sleep once per join is simpler than another state.
+		 * A 1 ms sleep is simpler than another state.
 		 */
 		k_msleep(1);
 	}
