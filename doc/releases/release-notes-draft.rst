@@ -414,8 +414,8 @@ Libraries / Subsystems
 
     * New :ref:`SNMPv1 and SNMPv2c agent <snmp_interface>` (:kconfig:option:`CONFIG_SNMP`)
       with build-time registration of managed objects. It implements the MIB-2 system and snmp
-      groups of :rfc:`3418` and, with :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB`, the
-      SNMP-FRAMEWORK-MIB of :rfc:`3411`.
+      groups of :rfc:`3418`, the SNMP-MPD-MIB of :rfc:`3412` and, with
+      :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB`, the SNMP-FRAMEWORK-MIB of :rfc:`3411`.
 
 * PTP Clock
 

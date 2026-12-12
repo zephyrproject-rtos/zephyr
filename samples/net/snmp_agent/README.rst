@@ -43,8 +43,8 @@ default, which the sample's objects are not part of:
 
    snmpwalk -v2c -c public 192.0.2.1 1.3.6.1
 
-The output lists the system group, the snmp group, the sample's objects and
-``snmpSetSerialNo``, in the order of their identifiers:
+The output lists the system group, the snmp group, the sample's objects, ``snmpSetSerialNo``
+and the counters of the SNMP-MPD-MIB, in the order of their identifiers:
 
 .. code-block:: console
 
@@ -59,6 +59,9 @@ The output lists the system group, the snmp group, the sample's objects and
    SNMPv2-SMI::experimental.9.1.1.0 = Counter32: 12
    SNMPv2-SMI::experimental.9.1.2.0 = INTEGER: 50
    SNMPv2-MIB::snmpSetSerialNo.0 = INTEGER: 1278335803
+   SNMP-MPD-MIB::snmpUnknownSecurityModels.0 = Counter32: 0
+   SNMP-MPD-MIB::snmpInvalidMsgs.0 = Counter32: 0
+   SNMP-MPD-MIB::snmpUnknownPDUHandlers.0 = Counter32: 0
 
 Change a value with the write community, and read it back:
 
