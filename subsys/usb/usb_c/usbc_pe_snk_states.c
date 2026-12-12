@@ -16,6 +16,19 @@ LOG_MODULE_DECLARE(usbc_stack, CONFIG_USBC_STACK_LOG_LEVEL);
 #include "usbc_stack.h"
 
 /**
+ * @brief Initialize the Sink timers
+ */
+void pe_snk_init_timers(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct policy_engine *pe = data->pe;
+
+	usbc_timer_init(&pe->pd_t_typec_sink_wait_cap, PD_T_TYPEC_SINK_WAIT_CAP_MAX_MS);
+	usbc_timer_init(&pe->pd_t_ps_transition, PD_T_SPR_PS_TRANSITION_NOM_MS);
+	usbc_timer_init(&pe->pd_t_wait_to_resend, PD_T_SINK_REQUEST_MIN_MS);
+}
+
+/**
  * @brief Initialize the Source Policy Engine layer
  */
 void pe_snk_init(const struct device *dev)
@@ -27,10 +40,7 @@ void pe_snk_init(const struct device *dev)
 	pe->power_role = TC_ROLE_SINK;
 	pe->data_role = TC_ROLE_UFP;
 
-	/* Initialize timers */
-	usbc_timer_init(&pe->pd_t_typec_sink_wait_cap, PD_T_TYPEC_SINK_WAIT_CAP_MAX_MS);
-	usbc_timer_init(&pe->pd_t_ps_transition, PD_T_SPR_PS_TRANSITION_NOM_MS);
-	usbc_timer_init(&pe->pd_t_wait_to_resend, PD_T_SINK_REQUEST_MIN_MS);
+	pe_snk_init_timers(dev);
 
 	/* Goto startup state */
 	pe_set_state(dev, PE_SNK_STARTUP);
@@ -475,6 +485,11 @@ enum smf_state_result pe_snk_ready_run(void *obj)
 			case PD_CTRL_DR_SWAP:
 				pe_set_state(dev, PE_DRS_EVALUATE_SWAP);
 				return SMF_EVENT_PROPAGATE;
+#ifdef CONFIG_USBC_CSM_DRP
+			case PD_CTRL_PR_SWAP:
+				pe_set_state(dev, PE_PRS_SNK_SRC_EVALUATE_SWAP);
+				return SMF_EVENT_PROPAGATE;
+#endif /* CONFIG_USBC_CSM_DRP */
 			case PD_CTRL_NOT_SUPPORTED:
 				/* Do nothing */
 				break;
@@ -506,9 +521,6 @@ enum smf_state_result pe_snk_ready_run(void *obj)
 	if (usbc_timer_expired(&pe->pd_t_wait_to_resend)) {
 		if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_WAIT_SINK_REQUEST)) {
 			pe_set_state(dev, PE_SNK_SELECT_CAPABILITY);
-			return SMF_EVENT_PROPAGATE;
-		} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP)) {
-			pe_set_state(dev, PE_DRS_SEND_SWAP);
 			return SMF_EVENT_PROPAGATE;
 		}
 	}

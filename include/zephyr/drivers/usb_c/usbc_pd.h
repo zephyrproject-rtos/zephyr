@@ -126,6 +126,14 @@ extern "C" {
 #define PD_T_SINK_TX_MAX_MS 20
 
 /**
+ * @brief Minimum time to wait before repeating an AMS that was answered with Reject, Wait or
+ *        Not_Supported, such as sending a DR_Swap again after a Wait.
+ *        tAMSRepeat in USB PD Revision 3.3; Revision 3.2 calls it tDRSwapWait and
+ *        tPRSwapWait for the swaps.
+ */
+#define PD_T_AMS_REPEAT_MIN_MS 100
+
+/**
  * @brief Minimum time a source shall wait before sending a
  *	  Source_Capabilities message while the following is true:
  *	  1) The Port is Attached.
@@ -205,6 +213,54 @@ extern "C" {
  *	  See Table 6-68 Time Values
  */
 #define PD_T_HARD_RESET_COMPLETE_MAX_MS 5
+
+/**
+ * @brief Minimum time the Sink in a Power Role Swap waits for the old Source
+ *        to stop sourcing.
+ *        See Table 6-68 Time Values
+ *        Parameter Name: tPSSourceOff
+ */
+#define PD_T_PS_SOURCE_OFF_MIN_MS 750
+
+/**
+ * @brief Maximum time the Sink in a Power Role Swap waits for the old Source
+ *        to stop sourcing.
+ *        See Table 6-68 Time Values
+ *        Parameter Name: tPSSourceOff
+ */
+#define PD_T_PS_SOURCE_OFF_MAX_MS 920
+
+/**
+ * @brief Minimum time the old Source in a Power Role Swap waits for the new
+ *        Source to start sourcing.
+ *        See Table 6-68 Time Values
+ *        Parameter Name: tPSSourceOn
+ */
+#define PD_T_PS_SOURCE_ON_MIN_MS 390
+
+/**
+ * @brief Maximum time the old Source in a Power Role Swap waits for the new
+ *        Source to start sourcing.
+ *        See Table 6-68 Time Values
+ *        Parameter Name: tPSSourceOn
+ */
+#define PD_T_PS_SOURCE_ON_MAX_MS 480
+
+/**
+ * @brief Minimum time a Source waits, after the GoodCRC of the message that
+ *        starts a power transition, before it changes its output.
+ *        See Table 6-68 Time Values
+ *        Parameter Name: tSrcTransition
+ */
+#define PD_T_SRC_TRANSITION_MIN_MS 25
+
+/**
+ * @brief Maximum time a Source waits, after the GoodCRC of the message that
+ *        starts a power transition, before it changes its output.
+ *        See Table 6-68 Time Values
+ *        Parameter Name: tSrcTransition
+ */
+#define PD_T_SRC_TRANSITION_MAX_MS 35
 
 /**
  * @brief Minimum time a response must be sent from a Port Partner

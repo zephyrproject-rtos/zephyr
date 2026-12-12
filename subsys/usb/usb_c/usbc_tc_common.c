@@ -90,8 +90,16 @@ void tc_run(const struct device *dev, const int32_t dpm_request)
 			tc->cc2 = TC_CC_VOLT_OPEN;
 		}
 
-		/* Detect polarity */
-		tc->cc_polarity = (tc->cc1 > tc->cc2) ? TC_POLARITY_CC1 : TC_POLARITY_CC2;
+		/*
+		 * Detect polarity. Not during a Power Role Swap: the plug has not
+		 * moved, and while the ports trade terminations both briefly
+		 * present Rd, so both lines read open and this would pick CC2.
+		 * Attached.SRC or Attached.SNK then programs that into the TCPC,
+		 * and the new Source sends PS_RDY on the wrong line.
+		 */
+		if (!pe_is_pr_swap_in_progress(dev)) {
+			tc->cc_polarity = (tc->cc1 > tc->cc2) ? TC_POLARITY_CC1 : TC_POLARITY_CC2;
+		}
 
 		/* Execute any asynchronous Device Policy Manager Requests */
 		if (dpm_request == REQUEST_TC_ERROR_RECOVERY) {
@@ -253,9 +261,118 @@ void tc_pd_enable(const struct device *dev, const bool enable)
 	}
 }
 
+#ifdef CONFIG_USBC_CSM_DRP
 /**
- * @brief TCPC CC/Rp management
+ * @brief Move an attached port to the other power role, terminations included
+ *
+ * Attached.SNK and Attached.SRC sit outside the CC super states, so entering
+ * them does not touch the terminations: a swap that only changed state left
+ * the old Rp or Rd on CC. The new Sink then never saw SinkTxOk and waited in
+ * PRL_Tx_Snk_Pending for good, so no contract formed after the swap.
+ *
+ * The order follows 8.3.3.6: a Source going to Sink has its supply off
+ * (turned off by the Policy Engine, and again by Attached.SRC's exit) before
+ * it asserts Rd, and a Sink going to Source asserts Rp before its supply
+ * comes on (Attached.SRC's entry).
+ *
+ * The TCPC's own power role, which goes into the GoodCRC the TCPC sends by
+ * itself, changes first, as a TCPC may set the termination from it.
+ *
+ * The CC polarity is applied again after the new termination, rather than
+ * by the Attached states' entry: the plug has not moved, but some TCPCs set
+ * up the unused CC line along with it, which the termination change undoes.
+ *
+ * Any TCPC write that fails is returned to the Policy Engine, which abandons
+ * the swap through Error Recovery once the swap no longer holds PD running.
+ * Entering Error Recovery here, with the swap still in progress, would
+ * leave PD running and the Policy Engine carrying on with the swap.
  */
+int tc_swap_power_role(const struct device *dev, bool sink)
+{
+	struct usbc_port_data *data = dev->data;
+	struct tc_sm_t *tc = data->tc;
+	const struct device *tcpc = data->tcpc;
+	enum tc_power_role role = sink ? TC_ROLE_SINK : TC_ROLE_SOURCE;
+	enum tc_rp_value rp = TC_RP_USB;
+	int ret;
+
+	if (sink) {
+		/* Leaving Attached.SRC turns the supply off before Rd */
+		tc_set_state(dev, TC_ATTACHED_SNK_STATE);
+	}
+
+	/*
+	 * The TCPC's power role comes before the termination and the polarity:
+	 * a TCPC may fall back on it to set the termination when it applies
+	 * the polarity with both CC lines reading open, as they can while the
+	 * terminations cross over.
+	 */
+	ret = tcpc_set_roles(tcpc, role, pe_get_data_role(dev));
+	if (ret != 0 && ret != -ENOSYS) {
+		LOG_ERR("Couldn't set the TCPC power role to %d: %d", role, ret);
+		return ret;
+	}
+
+	if (sink) {
+		ret = tcpc_set_cc(tcpc, TC_CC_RD);
+		if (ret != 0) {
+			LOG_ERR("Couldn't set CC lines to Rd: %d", ret);
+			return ret;
+		}
+	} else {
+		if (data->policy_cb_get_src_rp) {
+			data->policy_cb_get_src_rp(dev, &rp);
+		}
+		ret = tcpc_select_rp_value(tcpc, rp);
+		if (ret != 0 && ret != -ENOTSUP) {
+			LOG_ERR("Couldn't set Rp value to %d: %d", rp, ret);
+			return ret;
+		}
+		ret = tcpc_set_cc(tcpc, TC_CC_RP);
+		if (ret != 0) {
+			LOG_ERR("Couldn't set CC lines to Rp: %d", ret);
+			return ret;
+		}
+	}
+
+	ret = tcpc_set_cc_polarity(tcpc, tc->cc_polarity);
+	if (ret != 0) {
+		LOG_ERR("Couldn't set CC polarity to %d: %d", tc->cc_polarity, ret);
+		return ret;
+	}
+
+	if (!sink) {
+		/* Entering Attached.SRC turns the supply on after Rp */
+		tc_set_state(dev, TC_ATTACHED_SRC_STATE);
+	}
+
+	return 0;
+}
+
+/**
+ * @brief Turn off the VBUS supply of the attached Source, which stays attached
+ */
+int tc_src_power_off(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	int ret;
+
+	ret = usbc_policy_src_en(dev, data->tcpc, false);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (data->ppc != NULL) {
+		ret = ppc_set_src_ctrl(data->ppc, false);
+		if (ret < 0 && ret != -ENOSYS) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+#endif /* CONFIG_USBC_CSM_DRP */
+
 void tc_select_src_collision_rp(const struct device *dev, enum tc_rp_value rp)
 {
 	struct usbc_port_data *data = dev->data;
