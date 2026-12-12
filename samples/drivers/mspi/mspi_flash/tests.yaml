@@ -27,6 +27,7 @@ tests:
       - apollo3p_evb
       - apollo510_evb
       - armfly_stm32h743xih6
+      - art_pi2
       - b_l4s5i_iot01a
       - fk723m1_zgt6
       - fk7b0m1_vbt6
@@ -43,6 +44,7 @@ tests:
     integration_platforms:
       - apollo3p_evb
       - apollo510_evb
+      - art_pi2
       - stm32h7b3i_dk
 
   sample.drivers.mspi.flash.bitbang:
