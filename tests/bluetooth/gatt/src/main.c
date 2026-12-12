@@ -13,6 +13,7 @@
 #include <zephyr/bluetooth/buf.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/gatt.h>
+#include <zephyr/sys/byteorder.h>
 
 #include "gatt_internal.h"
 
@@ -533,11 +534,41 @@ ZTEST(test_gatt, test_gatt_ccc_write_cb)
 	};
 
 	struct bt_gatt_service test_write_cb_svc = BT_GATT_SERVICE(test_write_cb_attrs);
+	const struct bt_gatt_attr *ccc = &test_write_cb_attrs[ARRAY_SIZE(test_write_cb_attrs) - 1U];
+	const uint16_t enable = sys_cpu_to_le16(BT_GATT_CCC_NOTIFY);
+	uint16_t value;
+	ssize_t ret;
 
 	zassert_false(bt_gatt_service_register(&test_write_cb_svc),
 		     "Test service registration failed");
+
+	ret = ccc->write(NULL, ccc, &enable, sizeof(enable), 0U, 0U);
+	zassert_equal(ret, BT_GATT_ERR(BT_ATT_ERR_WRITE_NOT_PERMITTED));
+
+	ret = ccc->read(NULL, ccc, &value, sizeof(value), 0U);
+	zassert_equal(ret, sizeof(value));
+	zassert_equal(value, 0U, "CCC must remain disabled");
+
 	zassert_false(bt_gatt_service_unregister(&test_write_cb_svc),
 		     "Test service1 unregister failed");
+}
+
+ZTEST(test_gatt, test_gatt_cf_write_without_conn)
+{
+	const uint8_t features = 0U;
+	const struct bt_gatt_attr *attr;
+	ssize_t ret;
+
+	if (!IS_ENABLED(CONFIG_BT_GATT_CACHING)) {
+		ztest_test_skip();
+	}
+
+	attr = bt_gatt_find_by_uuid(NULL, 0U, BT_UUID_GATT_CLIENT_FEATURES);
+	zassert_not_null(attr);
+	zassert_not_null(attr->write);
+
+	ret = attr->write(NULL, attr, &features, sizeof(features), 0U, 0U);
+	zassert_equal(ret, BT_GATT_ERR(BT_ATT_ERR_WRITE_NOT_PERMITTED));
 }
 
 /*
