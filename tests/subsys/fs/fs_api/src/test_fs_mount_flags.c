@@ -26,6 +26,7 @@ static struct fs_mount_t mp = {
  * @ingroup filesystem_api
  * @see fs_mount()
  * @see fs_open()
+ * @verifies ZEP-SRS-17-1
  */
 ZTEST(fs_api_mount_flags, test_mount_flags)
 {
