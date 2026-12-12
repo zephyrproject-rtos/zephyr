@@ -375,7 +375,6 @@ static void init_idle_thread(int i)
 			  NULL, NULL, K_IDLE_PRIO, K_ESSENTIAL | K_IDLE_THREAD,
 			  tname);
 	z_mark_thread_as_not_sleeping(thread);
-	z_smp_thread_mark_idle(thread);
 }
 
 void z_init_cpu(int id)

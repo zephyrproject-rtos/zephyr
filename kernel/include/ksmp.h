@@ -44,17 +44,10 @@ static inline void z_smp_cpu_init(struct _cpu *cpu)
 /* Initialize the thread base fields that only exist on SMP. */
 static inline void z_smp_thread_base_init(struct _thread_base *base)
 {
-	base->is_idle = 0;
-
 	/* Pretend that the thread was last executing on CPU0 to prevent
 	 * out-of-bounds memory accesses to the _kernel.cpus[] array.
 	 */
 	base->cpu = 0;
-}
-
-static inline void z_smp_thread_mark_idle(struct k_thread *thread)
-{
-	thread->base.is_idle = 1U;
 }
 
 /* Wait queue on which the thread suspending @p thread waits while
@@ -235,11 +228,6 @@ static inline void z_smp_cpu_init(struct _cpu *cpu)
 static inline void z_smp_thread_base_init(struct _thread_base *base)
 {
 	ARG_UNUSED(base);
-}
-
-static inline void z_smp_thread_mark_idle(struct k_thread *thread)
-{
-	ARG_UNUSED(thread);
 }
 
 static inline void z_smp_halt_queue_init(struct k_thread *thread)
