@@ -101,7 +101,7 @@ ZTEST_F(test_mock_pipeline, test_pipeline_fake_src_transform_sink)
 			   "run %d failed to start PLAYING", run);
 
 		/* Wait for EOS posted by the sink */
-		zassert_ok(zbus_sub_wait_msg(&test_pipeline_sub, &chan, &msg, K_FOREVER),
+		zassert_ok(zbus_sub_wait_msg(&test_pipeline_sub, &chan, &msg, K_SECONDS(2)),
 			   "run %d timed out waiting for a pipeline message", run);
 		zassert_equal(msg.type, MPIPE_MESSAGE_EOS, "run %d: expected EOS, got %d", run,
 			      msg.type);
@@ -119,4 +119,65 @@ ZTEST_F(test_mock_pipeline, test_pipeline_fake_src_transform_sink)
 	/* Detach the runtime observer */
 	zassert_ok(zbus_chan_rm_obs(bus, &test_pipeline_sub, K_FOREVER),
 		   "Failed to remove observer from pipeline channel");
+}
+
+/* A source whose pad has no peer fails the negotiation with a cause */
+ZTEST_F(test_mock_pipeline, test_unlinked_source_is_reported)
+{
+	zassert_ok(mpipe_bin_add((struct mpipe_bin *)&fixture->pipeline,
+				 (struct mpipe_element *)&fixture->fake_src, NULL),
+		   "Failed to add the source");
+
+	zassert_equal(mpipe_element_set_state((struct mpipe_element *)&fixture->pipeline,
+					      MPIPE_STATE_PAUSED),
+		      -ENOTCONN, "a source with no peer was negotiated");
+}
+
+/* A pipeline without a source cannot stream: the application is told so on the bus */
+ZTEST_F(test_mock_pipeline, test_pipeline_without_source_posts_an_error)
+{
+	struct mpipe_element *pipeline = (struct mpipe_element *)&fixture->pipeline;
+	struct zbus_channel *bus = mpipe_element_get_bus_chan(pipeline);
+	const struct zbus_channel *chan;
+	struct mpipe_message msg;
+
+	zassert_ok(zbus_chan_add_obs(bus, &test_pipeline_sub, K_FOREVER),
+		   "Failed to add observer to pipeline channel");
+
+	zassert_ok(mpipe_element_set_state(pipeline, MPIPE_STATE_PLAYING),
+		   "Failed to start PLAYING");
+
+	zassert_ok(zbus_sub_wait_msg(&test_pipeline_sub, &chan, &msg, K_SECONDS(2)),
+		   "No message from a pipeline that has nothing to drive");
+	zassert_equal(msg.type, MPIPE_MESSAGE_ERROR, "expected an error, got %d", msg.type);
+	zassert_equal(msg.code, -ENOENT, "expected -ENOENT, got %d", msg.code);
+
+	zassert_ok(mpipe_element_set_state(pipeline, MPIPE_STATE_READY),
+		   "Failed to return to READY");
+}
+
+static int failing_query(struct mpipe_pad *pad, struct mpipe_dispatch *query)
+{
+	ARG_UNUSED(pad);
+	ARG_UNUSED(query);
+
+	return -EIO;
+}
+
+/* A peer that fails for another reason than a refusal ends the negotiation with its error */
+ZTEST_F(test_mock_pipeline, test_a_peer_error_fails_the_negotiation_with_its_cause)
+{
+	zassert_ok(mpipe_bin_add((struct mpipe_bin *)&fixture->pipeline,
+				 (struct mpipe_element *)&fixture->fake_src,
+				 (struct mpipe_element *)&fixture->sink, NULL),
+		   "Failed to add elements");
+	zassert_ok(mpipe_element_link((struct mpipe_element *)&fixture->fake_src,
+				      (struct mpipe_element *)&fixture->sink, NULL),
+		   "Failed to link elements");
+
+	fixture->sink.sink_pad.query_fn = failing_query;
+
+	zassert_equal(mpipe_element_set_state((struct mpipe_element *)&fixture->pipeline,
+					      MPIPE_STATE_PAUSED),
+		      -EIO, "the error of the peer was replaced by a refusal");
 }
