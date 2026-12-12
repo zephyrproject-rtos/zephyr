@@ -60,7 +60,8 @@ Libraries / Subsystems
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
-    this mode.
+    this mode. The option also enables thread-local storage with xt-clang, which
+    only supports emulated TLS.
 
 * Bluetooth
 
