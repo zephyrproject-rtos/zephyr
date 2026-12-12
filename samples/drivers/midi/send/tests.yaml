@@ -1,0 +1,13 @@
+sample:
+  name: MIDI send sample
+tests:
+  sample.drivers.midi.send:
+    build_only: true
+    platform_allow:
+      - qemu_cortex_m3
+      - frdm_mcxe31b
+    integration_platforms:
+      - qemu_cortex_m3
+    tags:
+      - drivers
+      - midi

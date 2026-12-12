@@ -18,6 +18,7 @@ extern "C" {
 #endif
 
 #include <stdint.h>
+#include <zephyr/sys/util.h>
 
 /**
  * @brief Universal MIDI Packet definitions
@@ -217,6 +218,47 @@ struct midi_ump {
 #define UMP_SYS_RESET          0xff /**< Reset (no param) */
 /** @} */
 
+/**
+ * @defgroup midi_ump_sysex7 UMP SysEx7 (MT=3) specific fields
+ * @ingroup midi_ump
+ * @see ump112: 7.5.1 System Exclusive 7-Bit Messages
+ * @{
+ */
+
+/** @brief Maximum number of payload bytes in one 64-bit SysEx7 UMP packet */
+#define UMP_SYSEX7_MAX_BYTES 6U
+
+/**
+ * @brief      Status field of a 64-bit SysEx7 Data UMP (MT=3)
+ * @param[in]  ump  Universal MIDI Packet (with UMP_MT(ump) == UMP_MT_DATA_64)
+ * @see midi_ump_sysex7_status
+ */
+#define UMP_SYSEX7_STATUS(ump) FIELD_GET(GENMASK(23, 20), (ump).data[0])
+
+/**
+ * @brief      Payload byte count of a 64-bit SysEx7 Data UMP (MT=3)
+ * @param[in]  ump  Universal MIDI Packet (with UMP_MT(ump) == UMP_MT_DATA_64)
+ */
+#define UMP_SYSEX7_NUM_BYTES(ump) FIELD_GET(GENMASK(19, 16), (ump).data[0])
+
+/**
+ * @defgroup midi_ump_sysex7_status UMP SysEx7 status values
+ * @ingroup midi_ump_sysex7
+ * @see ump112: 7.5.1 System Exclusive 7-Bit Messages
+ * @remark When UMP_MT(x)=UMP_MT_DATA_64, then UMP_SYSEX7_STATUS(x) may be one of:
+ * @{
+ */
+/** Complete System Exclusive message in one packet */
+#define UMP_SYSEX7_COMPLETE 0x00U
+/** System Exclusive start packet */
+#define UMP_SYSEX7_START    0x01U
+/** System Exclusive continue packet */
+#define UMP_SYSEX7_CONTINUE 0x02U
+/** System Exclusive end packet */
+#define UMP_SYSEX7_END      0x03U
+/** @} */
+
+/** @} */
 
 /**
  * @defgroup midi_ump_stream UMP Stream specific fields
