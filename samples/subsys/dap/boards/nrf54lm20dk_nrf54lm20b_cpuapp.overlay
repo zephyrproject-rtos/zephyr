@@ -1,0 +1,15 @@
+/*
+ * Copyright (c) 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	dp0 {
+		compatible = "zephyr,swdp-gpio";
+		clk-gpios = <&nordic_expansion_header 16 GPIO_ACTIVE_HIGH>;
+		dio-gpios = <&nordic_expansion_header 17 GPIO_PULL_UP>;
+		port-write-cycles = <2>;
+		status = "okay";
+	};
+};

@@ -1,0 +1,45 @@
+/*
+ * Copyright (c) 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	dp0 {
+		compatible = "zephyr,swdp-gpio";
+		clk-gpios = <&nordic_expansion_header 16 GPIO_ACTIVE_HIGH>;
+		dio-gpios = <&nordic_expansion_header 17 GPIO_PULL_UP>;
+		port-write-cycles = <2>;
+		status = "okay";
+	};
+};
+
+/* FLPR owns the USB controller */
+&vregusb {
+	status = "okay";
+};
+
+&usbhs_wrapper {
+	status = "okay";
+};
+
+zephyr_udc0: &usbhs {
+	status = "okay";
+};
+
+/* FLPR owns the 24 MHz clock for USB */
+&clock {
+	status = "okay";
+};
+
+&xo {
+	status = "disabled";
+};
+
+&xo24m {
+	status = "okay";
+};
+
+&lfclk {
+	status = "okay";
+};
