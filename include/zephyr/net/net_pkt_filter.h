@@ -16,7 +16,10 @@
 
 #include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/slist.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/ethernet.h>
 
@@ -71,6 +74,8 @@ enum npf_test_type {
 	NPF_TEST_TYPE_ICMPV4_TYPE_MATCH,
 	NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,
 	NPF_TEST_TYPE_IGMP_MATCH,
+	NPF_TEST_TYPE_RATE_LIMIT,
+	NPF_TEST_TYPE_RATE_LIMIT_OVER,
 };
 
 #if defined(CONFIG_NET_PKT_FILTER_LOG_LEVEL_DBG) || \
@@ -525,6 +530,124 @@ struct npf_test_local_in {
 			   (.test.name = "local_in",			\
 			    .test.type = NPF_TEST_TYPE_LOCAL_IN_MATCH,)) \
 	}
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_rate_limit {
+	struct npf_test test;
+	struct k_spinlock lock;
+	/* The credit is counted in units of which a packet costs as many as the
+	 * unit of time has ticks. Each tick then adds as many as the rate is,
+	 * whatever the rate and the tick frequency are.
+	 */
+	uint64_t credit;
+	uint64_t credit_max;
+	uint64_t cost;
+	/* Uptime in ticks at which the credit was last updated */
+	uint64_t last;
+	uint32_t rate;
+};
+
+extern npf_test_fn_t npf_rate_limit_match;
+extern npf_test_fn_t npf_rate_limit_over;
+
+#define Z_NPF_RATE_LIMIT_COST(_unit) ((uint64_t)(_unit) * CONFIG_SYS_CLOCK_TICKS_PER_SEC)
+
+/* All values have to be positive and fit into 32 bits, and the credit for a
+ * burst has to fit into 64 bits.
+ */
+#define Z_NPF_RATE_LIMIT_IS_VALID(_rate, _unit, _burst)                                            \
+	((_rate) > 0 && (_rate) <= UINT32_MAX && (_unit) > 0 && (_unit) <= UINT32_MAX &&           \
+	 (_burst) > 0 && (_burst) <= UINT32_MAX && Z_NPF_RATE_LIMIT_COST(_unit) > 0 &&             \
+	 (uint64_t)(_burst) <= UINT64_MAX / MAX(Z_NPF_RATE_LIMIT_COST(_unit), 1))
+
+#define Z_NPF_RATE_LIMIT(_name, _rate, _unit, _burst, _fn, _test_name, _test_type)                 \
+	struct npf_test_rate_limit _name = {                                                       \
+		.credit = (uint64_t)(_burst) * Z_NPF_RATE_LIMIT_COST(_unit),                       \
+		.credit_max = (uint64_t)(_burst) * Z_NPF_RATE_LIMIT_COST(_unit),                   \
+		.cost = Z_NPF_RATE_LIMIT_COST(_unit),                                              \
+		.rate = (_rate) +                                                                  \
+			ZERO_OR_COMPILE_ERROR(Z_NPF_RATE_LIMIT_IS_VALID(_rate, _unit, _burst)),    \
+		.test.fn = _fn,                                                                    \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = _test_name,                                               \
+			    .test.type = _test_type,))                                             \
+	}
+
+/** @endcond */
+
+/**
+ * @brief Statically define a "rate within limit" packet filter condition
+ *
+ * This tests if the packet is within the limit of @p _rate packets per
+ * @p _unit seconds, after a burst of up to @p _burst packets. It does not
+ * look at the packet, so it can be used in every rule list.
+ *
+ * The condition holds a credit for @p _burst packets. Each packet it is
+ * evaluated for takes one from it, and the credit is given back at the rate
+ * of the limit. A packet is over the limit if no credit is left for it. It
+ * then takes none, so the packets over the limit do not delay the next packet
+ * that is within the limit. The credit is complete to begin with.
+ *
+ * The conditions of a rule are evaluated in the given order up to the first
+ * one that is false. A rate limit condition therefore has to be the last
+ * condition of its rule, or it also counts the packets that the conditions
+ * after it do not match.
+ *
+ * A condition can be used in more than one rule, the packets of all these
+ * rules then share one limit.
+ *
+ * The arguments have to be integer constant expressions that are greater than
+ * zero.
+ *
+ * @param _name Name of the condition
+ * @param _rate Number of packets per unit of time
+ * @param _unit Unit of time in seconds, for example 1 for a rate per second
+ *              and 60 for a rate per minute
+ * @param _burst Number of packets that can exceed the rate, which also is the
+ *               number of packets that are within the limit after a time
+ *               without packets
+ */
+#define NPF_RATE_LIMIT(_name, _rate, _unit, _burst)                                                \
+	Z_NPF_RATE_LIMIT(_name, _rate, _unit, _burst, npf_rate_limit_match, "rate limit",          \
+			 NPF_TEST_TYPE_RATE_LIMIT)
+
+/**
+ * @brief Statically define a "rate over limit" packet filter condition
+ *
+ * This tests if the packet is over the limit of @p _rate packets per
+ * @p _unit seconds, after a burst of up to @p _burst packets. It is the
+ * opposite of NPF_RATE_LIMIT(), whose description applies to this condition
+ * as well.
+ *
+ * Example:
+ *
+ * @code{.c}
+ *
+ *     static NPF_ICMPV4_TYPE_MATCH(is_echo_request, NET_ICMPV4_ECHO_REQUEST);
+ *     static NPF_RATE_LIMIT_OVER(over_ping_limit, 10, 1, 5);
+ *
+ *     static NPF_RULE(drop_ping_flood, NET_DROP, is_echo_request, over_ping_limit);
+ *
+ *     void install_my_filter(void)
+ *     {
+ *         npf_append_local_in_recv_rule(&drop_ping_flood);
+ *         npf_append_local_in_recv_rule(&npf_default_ok);
+ *     }
+ *
+ * @endcode
+ *
+ * The above would answer 10 ping requests per second, after a burst of up to
+ * 5 requests, and accept all other packets.
+ *
+ * @param _name Name of the condition
+ * @param _rate Number of packets per unit of time
+ * @param _unit Unit of time in seconds
+ * @param _burst Number of packets that can exceed the rate
+ */
+#define NPF_RATE_LIMIT_OVER(_name, _rate, _unit, _burst)                                           \
+	Z_NPF_RATE_LIMIT(_name, _rate, _unit, _burst, npf_rate_limit_over, "rate over",            \
+			 NPF_TEST_TYPE_RATE_LIMIT_OVER)
 
 /** @} */
 

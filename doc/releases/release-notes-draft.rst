@@ -305,6 +305,9 @@ Libraries / Subsystems
       :c:macro:`NPF_ICMPV4_TYPE_MATCH`, :c:macro:`NPF_ICMPV6_TYPE_MATCH` and
       :c:macro:`NPF_IGMP_MATCH`, for example to drop echo requests or router advertisements on
       an interface.
+    * The rules of all rule lists can limit the rate of the packets they match with the new
+      conditions :c:macro:`NPF_RATE_LIMIT` and :c:macro:`NPF_RATE_LIMIT_OVER`, for example to
+      answer a limited number of ping requests per second only.
 
     See :ref:`net_pkt_filter_interface`.
 
