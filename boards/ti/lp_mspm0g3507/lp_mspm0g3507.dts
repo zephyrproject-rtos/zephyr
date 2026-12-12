@@ -102,6 +102,11 @@
 	status = "okay";
 };
 
+&hfxt {
+	clock-frequency = <DT_FREQ_M(40)>;
+	ti,xtal-startup-delay-us = <500>;
+};
+
 &flash0 {
 	status = "okay";
 

@@ -13,6 +13,7 @@
 #ifndef ZEPHYR_INCLUDE_DRIVERS_CLOCK_CONTROL_MSPM0_CLOCK_CONTROL_H_
 #define ZEPHYR_INCLUDE_DRIVERS_CLOCK_CONTROL_MSPM0_CLOCK_CONTROL_H_
 
+#include <stdint.h>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
 
 /**
