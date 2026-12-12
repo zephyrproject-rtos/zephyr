@@ -322,8 +322,8 @@ ZTEST(ipi, test_ipi_broadcast_reaches_all_cpus)
 	}
 }
 
-/* __DOXYGEN__ is predefined in the traceability build so the
- * requirement-annotated test below stays visible to Doxygen.
+/* The documentation build predefines __DOXYGEN__ so the documented
+ * test below stays visible to Doxygen.
  */
 #if defined(CONFIG_ARCH_HAS_DIRECTED_IPIS) || defined(__DOXYGEN__)
 /**
