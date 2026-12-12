@@ -911,6 +911,23 @@ Video
   ``menu``) are now set directly on the :c:struct:`video_ctrl` before registering it, usually at
   compile time in the driver data. (:github:`96393`)
 
+* The Arducam Mega driver (``arducam,mega``) now turns the camera's automatic exposure on when
+  :c:macro:`VIDEO_CID_EXPOSURE_AUTO` is ``VIDEO_EXPOSURE_AUTO`` and off when it is
+  ``VIDEO_EXPOSURE_MANUAL``, the reverse of what it did. Applications that set
+  ``VIDEO_EXPOSURE_AUTO`` to apply a manual :c:macro:`VIDEO_CID_EXPOSURE` must set
+  ``VIDEO_EXPOSURE_MANUAL`` instead. (:github:`122623`)
+
+* The Arducam Mega driver (``arducam,mega``) now writes its control values to the camera at
+  initialization, so that :c:func:`video_get_ctrl` reports the camera's settings and setting a
+  control to its default takes effect (:github:`122624`). Its defaults change accordingly:
+
+  * :c:macro:`VIDEO_CID_AUTOGAIN` and :c:macro:`VIDEO_CID_AUTO_WHITE_BALANCE` default to 1, the
+    camera's power-up state.
+  * :c:macro:`VIDEO_CID_JPEG_COMPRESSION_QUALITY` defaults to 1, the camera's own quality level,
+    instead of 0.
+  * The image after boot is brighter and more contrasted: the camera's power-up brightness,
+    contrast and sharpness are not the levels the driver declares as defaults.
+
 W1
 ==
 
