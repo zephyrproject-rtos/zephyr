@@ -14,6 +14,8 @@
 LOG_MODULE_REGISTER(nxp_lpcmp, CONFIG_COMPARATOR_LOG_LEVEL);
 
 #define DT_DRV_COMPAT nxp_lpcmp
+#define LPCMP_CSR_FLAGS_MASK (LPCMP_CSR_CFF_MASK | LPCMP_CSR_CFR_MASK)
+#define LPCMP_IER_EDGE_MASK  (LPCMP_IER_CFR_IE_MASK | LPCMP_IER_CFF_IE_MASK)
 
 struct nxp_lpcmp_config {
 	LPCMP_Type *base;
@@ -54,7 +56,7 @@ static int nxp_lpcmp_set_trigger(const struct device *dev, enum comparator_trigg
 	const struct nxp_lpcmp_config *config = dev->config;
 	struct nxp_lpcmp_data *data = dev->data;
 
-	config->base->IER &= ~(LPCMP_IER_CFR_IE_MASK | LPCMP_IER_CFF_IE_MASK);
+	config->base->IER &= ~LPCMP_CSR_FLAGS_MASK;
 	data->interrupt_mask = 0U;
 
 	switch (trigger) {
@@ -67,7 +69,7 @@ static int nxp_lpcmp_set_trigger(const struct device *dev, enum comparator_trigg
 		data->interrupt_mask = LPCMP_IER_CFF_IE_MASK;
 		break;
 	case COMPARATOR_TRIGGER_BOTH_EDGES:
-		data->interrupt_mask = LPCMP_IER_CFR_IE_MASK | LPCMP_IER_CFF_IE_MASK;
+		data->interrupt_mask = LPCMP_IER_EDGE_MASK;
 		break;
 	default:
 		LOG_ERR("Invalid trigger type.");
@@ -75,7 +77,7 @@ static int nxp_lpcmp_set_trigger(const struct device *dev, enum comparator_trigg
 	}
 
 	/* Clear latched status flags before enabling interrupts. */
-	config->base->CSR |= (LPCMP_CSR_CFF_MASK | LPCMP_CSR_CFR_MASK);
+	config->base->CSR |= LPCMP_CSR_FLAGS_MASK;
 
 	if ((data->interrupt_mask != 0U) && (data->callback != NULL)) {
 		config->base->IER |= data->interrupt_mask;
@@ -90,8 +92,8 @@ static int nxp_lpcmp_trigger_is_pending(const struct device *dev)
 	struct nxp_lpcmp_data *data = dev->data;
 	uint32_t status_flags;
 
-	status_flags = config->base->CSR & (LPCMP_CSR_CFF_MASK | LPCMP_CSR_CFR_MASK);
-	config->base->CSR |= (LPCMP_CSR_CFF_MASK | LPCMP_CSR_CFR_MASK);
+	status_flags = config->base->CSR & LPCMP_CSR_FLAGS_MASK;
+	config->base->CSR |= LPCMP_CSR_FLAGS_MASK;
 
 	if (((data->interrupt_mask & LPCMP_IER_CFF_IE_MASK) != 0U) &&
 	    ((status_flags & LPCMP_CSR_CFF_MASK) != 0U)) {
@@ -118,12 +120,12 @@ static int nxp_lpcmp_set_trigger_callback(const struct device *dev, comparator_c
 	data->user_data = user_data;
 
 	/* Clear any pending flags when (re)arming the callback. */
-	config->base->CSR |= (LPCMP_CSR_CFF_MASK | LPCMP_CSR_CFR_MASK);
+	config->base->CSR |= LPCMP_CSR_FLAGS_MASK;
 
 	if ((data->callback != NULL) && (data->interrupt_mask != 0U)) {
 		config->base->IER |= data->interrupt_mask;
 	} else {
-		config->base->IER &= ~(LPCMP_IER_CFR_IE_MASK | LPCMP_IER_CFF_IE_MASK);
+		config->base->IER &= ~LPCMP_IER_EDGE_MASK;
 	}
 
 	config->base->CCR0 |= LPCMP_CCR0_CMP_EN_MASK;
@@ -137,7 +139,7 @@ static void nxp_lpcmp_irq_handler(const struct device *dev)
 	struct nxp_lpcmp_data *data = dev->data;
 
 	/* Clear interrupt status flags */
-	config->base->CSR |= (LPCMP_CSR_CFF_MASK | LPCMP_CSR_CFR_MASK);
+	config->base->CSR |= LPCMP_CSR_FLAGS_MASK;
 
 	if (data->callback == NULL) {
 		return;
@@ -261,8 +263,8 @@ static int nxp_lpcmp_init(const struct device *dev)
 	}
 
 	/* Clear status flags before enabling interrupts or the comparator. */
-	base->CSR = (LPCMP_CSR_CFF_MASK | LPCMP_CSR_CFR_MASK);
-	base->IER &= ~(LPCMP_IER_CFR_IE_MASK | LPCMP_IER_CFF_IE_MASK);
+	base->CSR = LPCMP_CSR_FLAGS_MASK;
+	base->IER &= ~LPCMP_IER_EDGE_MASK;
 
 	config->irq_config_func(dev);
 
