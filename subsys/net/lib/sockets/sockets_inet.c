@@ -1833,7 +1833,7 @@ static int zsock_fionread_ctx(struct net_context *ctx)
 
 static int zsock_fionwrite_ctx(struct net_context *ctx)
 {
-	int outq_bytes;
+	int outq_bytes = 0;
 	int ret;
 
 	if (net_context_get_proto(ctx) != NET_IPPROTO_TCP) {
