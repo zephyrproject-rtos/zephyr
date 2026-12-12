@@ -11,6 +11,7 @@
  * @brief Test that time() advances with the system clock
  *
  * @ingroup libc_api
+ * @verifies ZEP-SRS-18-4
  */
 ZTEST(libc_time, test_time_passing)
 {
@@ -50,6 +51,7 @@ ZTEST(libc_time, test_time_passing)
  * @brief Test that time() stores the result through its parameter
  *
  * @ingroup libc_api
+ * @verifies ZEP-SRS-18-4
  */
 ZTEST(libc_time, test_time_param)
 {

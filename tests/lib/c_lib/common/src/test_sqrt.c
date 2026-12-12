@@ -89,6 +89,7 @@ static int isnanf(float x)
  * @brief Test single-precision square root accuracy
  *
  * @ingroup libc_api
+ * @verifies ZEP-SRS-18-2
  */
 ZTEST(libc_common, test_sqrtf)
 {
