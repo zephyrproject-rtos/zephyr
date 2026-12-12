@@ -896,11 +896,67 @@ ZTEST(dhcpv4_server_tests, test_rebind)
 	test_pkt_free();
 }
 
+/* RFC 2131 4.3.1: the server returns the lease a client requests only if it is
+ * acceptable to local policy. Verify that the offer and every ACK grant the
+ * configured lease time when the client asks for a longer one.
+ */
+ZTEST(dhcpv4_server_tests, test_longer_lease_request)
+{
+	test_ctx.lease_time = CONFIG_NET_DHCPV4_SERVER_ADDR_LEASE_TIME + 1;
+
+	client_send_discover();
+	verify_offer(false);
+	verify_lease_count(1, 0, 0);
+	test_pkt_free();
+
+	client_send_request_solicit();
+	verify_ack(false, false);
+	verify_lease_count(0, 1, 0);
+	test_pkt_free();
+
+	client_send_request_renew();
+	verify_ack(false, true);
+	verify_lease_count(0, 1, 0);
+	test_pkt_free();
+
+	client_send_request_rebind();
+	verify_ack(false, true);
+	verify_lease_count(0, 1, 0);
+	test_pkt_free();
+}
+
 /* Verify that the DHCP server lease expires after the lease timeout. */
 ZTEST(dhcpv4_server_tests, test_expiry)
 {
 	test_ctx.lease_time = 1;
 	client_get_lease(true);
+
+	/* Add extra 50ms to avoid race. */
+	k_msleep(1000 + 50);
+	verify_lease_count(0, 0, 0);
+}
+
+/* The shortest lease whose length in milliseconds takes more than 32 bits.
+ * Counted in 32 bits it comes out as 704 ms.
+ */
+#define LONG_LEASE_TIME 4294968
+
+/* RFC 2132 9.2: a lease is a 32-bit count of seconds, so one that takes more
+ * than 32 bits in milliseconds has to last its full length too.
+ */
+ZTEST(dhcpv4_server_tests, test_long_lease_expiry)
+{
+	/* The test sleeps for the whole lease, about 50 days, so it only runs
+	 * where idle time passes at once.
+	 */
+	Z_TEST_SKIP_IFNDEF(CONFIG_BOARD_NATIVE_SIM);
+	Z_TEST_SKIP_IFDEF(CONFIG_NATIVE_SIM_SLOWDOWN_TO_REAL_TIME);
+
+	test_ctx.lease_time = LONG_LEASE_TIME;
+	client_get_lease(true);
+
+	k_sleep(K_MSEC((int64_t)LONG_LEASE_TIME * MSEC_PER_SEC - 1000));
+	verify_lease_count(0, 1, 0);
 
 	/* Add extra 50ms to avoid race. */
 	k_msleep(1000 + 50);
