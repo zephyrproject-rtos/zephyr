@@ -104,6 +104,7 @@ void drw_zephyr_irq_handler(const struct device *dev)
 	static int drw_renesas_ra_configure_func_##inst(void)                                      \
 	{                                                                                          \
 		R_ICU->IELSR[DT_INST_IRQ_BY_NAME(inst, drw, irq)] = ELC_EVENT_DRW_INT;             \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(ELC_EVENT_DRW_INT);                               \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(inst, drw, irq),                                   \
 			    DT_INST_IRQ_BY_NAME(inst, drw, priority), drw_zephyr_irq_handler,      \
 			    DEVICE_DT_INST_GET(inst), 0);                                          \

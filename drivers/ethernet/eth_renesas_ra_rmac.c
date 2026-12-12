@@ -551,6 +551,7 @@ static void renesas_ra_eswm_init_irq(void)
 {
 	R_ICU->IELSR_b[DT_INST_IRQ_BY_NAME(0, gwdi, irq)].IELS =
 		BSP_PRV_IELS_ENUM(EVENT_ETHER_GWDI0);
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_ETHER_GWDI0));
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(0, gwdi, irq), DT_INST_IRQ_BY_NAME(0, gwdi, priority),
 		    layer3_switch_gwdi_isr, DEVICE_DT_INST_GET(0), 0);
 	irq_enable(DT_INST_IRQ_BY_NAME(0, gwdi, irq));

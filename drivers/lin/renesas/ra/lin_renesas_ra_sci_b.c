@@ -218,6 +218,7 @@ static int lin_renesas_ra_sci_b_init(const struct device *dev)
 		IRQ_CONNECT(DT_IRQ_BY_NAME(id, name, irq), DT_IRQ_BY_NAME(id, name, priority),     \
 			    isr, arg, flags);                                                      \
 		R_ICU->IELSR[DT_IRQ_BY_NAME(id, name, irq)] = event;                               \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(event);                                           \
 	))
 
 #define LIN_RENESAS_RA_IRQ_DT_DEFINE(inst)                                                         \

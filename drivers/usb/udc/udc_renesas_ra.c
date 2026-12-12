@@ -689,15 +689,18 @@ static int udc_renesas_ra_driver_preinit(const struct device *dev)
 #if DT_HAS_COMPAT_STATUS_OKAY(renesas_ra_usbhs)
 	if (priv->udc_cfg.hs_irq != (IRQn_Type)BSP_IRQ_DISABLED) {
 		R_ICU->IELSR[priv->udc_cfg.hs_irq] = BSP_PRV_IELS_ENUM(EVENT_USBHS_USB_INT_RESUME);
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_USBHS_USB_INT_RESUME));
 	}
 #endif
 
 	if (priv->udc_cfg.irq != (IRQn_Type)BSP_IRQ_DISABLED) {
 		R_ICU->IELSR[priv->udc_cfg.irq] = BSP_PRV_IELS_ENUM(EVENT_USBFS_INT);
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_USBFS_INT));
 	}
 
 	if (priv->udc_cfg.irq_r != (IRQn_Type)BSP_IRQ_DISABLED) {
 		R_ICU->IELSR[priv->udc_cfg.irq_r] = BSP_PRV_IELS_ENUM(EVENT_USBFS_RESUME);
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_USBFS_RESUME));
 	}
 
 	k_msgq_init(&priv->msgq, (char *)priv->msg_buf, sizeof(struct udc_renesas_ra_evt),
