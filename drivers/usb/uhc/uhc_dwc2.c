@@ -1991,6 +1991,11 @@ static bool xfer_is_active(struct uhc_dwc2_data *const priv,
 /*
  * Walk the transfer list and start any pending transfer that can be served
  * right now. Must be called with the internal lock (uhc_lock_internal()) held.
+ *
+ * Nothing starts while no device is on the root port: the core is reset on a
+ * disconnect, and a channel started on the empty port never runs and never
+ * halts, so its transfer could not even be cancelled. The transfers wait in
+ * the list until the device that queued them is removed and dequeues them.
  */
 static void submit_pending(const struct device *const dev)
 {
@@ -1998,6 +2003,10 @@ static void submit_pending(const struct device *const dev)
 	struct uhc_data *const data = dev->data;
 	struct uhc_transfer *xfer, *tmp;
 	int ret;
+
+	if (!priv->has_device) {
+		return;
+	}
 
 	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
 		/* No channel can be claimed, stop walking the queue */
@@ -2332,8 +2341,14 @@ static void uhc_dwc2_thread(void *arg0, void *arg1, void *arg2)
 			}
 		}
 
-		/* Cancel transfers marked for dequeue */
-		if (event_mask & BIT(UHC_DWC2_EVENT_DEQUEUE)) {
+		/*
+		 * Cancel transfers marked for dequeue. On a disconnect the
+		 * channels are released, and a halt started to cancel a
+		 * transfer never ends: return those transfers too.
+		 */
+		if (event_mask & (BIT(UHC_DWC2_EVENT_DEQUEUE) |
+				  BIT(UHC_DWC2_EVENT_PORT_DISCONNECTION) |
+				  BIT(UHC_DWC2_EVENT_PORT_ERROR))) {
 			dequeue_cancelled(dev);
 		}
 
