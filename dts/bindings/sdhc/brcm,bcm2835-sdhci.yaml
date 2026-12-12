@@ -1,0 +1,48 @@
+# Copyright (c) 2026 Jonathan Elliot Peace <jep@alphabetiq.com>
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Broadcom BCM283x Arasan SDHCI host controller.
+
+  Besides "default", an optional pinctrl state "release" is applied first.
+  Use it to move other pins off the controller when the boot firmware
+  leaves it routed to them.
+
+compatible: "brcm,bcm2835-sdhci"
+
+include:
+  - name: sdhc.yaml
+    property-blocklist:
+      - bus-width
+  - name: pinctrl-device.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clock-frequency:
+    type: int
+    required: true
+    description: |
+      Frequency in Hz of the controller's input clock. The driver divides
+      it down to the SD bus clock.
+
+  bus-width:
+    type: int
+    required: true
+    enum: [1, 4]
+    description: |
+      Number of data lines wired between the controller and the card:
+      1 or 4. There is no 8-bit mode.
+
+  dmas:
+    required: true
+    description: |
+      One DMA channel, used for both directions.
+
+  dma-names:
+    required: true
+    description: Must be "rx-tx".
