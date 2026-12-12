@@ -23,9 +23,13 @@ LOG_MODULE_DECLARE(net_zperf, CONFIG_NET_ZPERF_LOG_LEVEL);
 
 #if defined(CONFIG_NET_UDP)
 
+/* The client header is written in place through a struct pointer, and
+ * struct zperf_client_hdr_v1 is not packed: the compiler can merge its
+ * stores into STRD or STM, which fault on an unaligned address.
+ */
 static uint8_t udp_sample_packet[sizeof(struct zperf_udp_datagram) +
 			     sizeof(struct zperf_client_hdr_v1) +
-			     PACKET_SIZE_MAX];
+			     PACKET_SIZE_MAX] __aligned(4);
 
 #if !defined(CONFIG_ZPERF_SESSION_PER_THREAD)
 static struct zperf_async_upload_context udp_async_upload_ctx;

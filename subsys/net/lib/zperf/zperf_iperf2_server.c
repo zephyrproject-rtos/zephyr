@@ -131,7 +131,10 @@ static int zperf_receiver_send_stat(int sock, const struct net_sockaddr *addr,
 				    struct zperf_udp_datagram *hdr,
 				    struct zperf_server_hdr *stat)
 {
-	uint8_t reply[BUF_SIZE];
+	/* build_reply() writes struct zperf_server_hdr, which is not packed,
+	 * in place into this buffer, so the buffer needs its alignment.
+	 */
+	uint8_t reply[BUF_SIZE] __aligned(4);
 	int ret;
 
 	build_reply(hdr, stat, reply);
