@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2019 STMicroelectronics
+ * Copyright (c) 2026 Witekio
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -10,6 +11,46 @@
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/clock_control/stm32_clock_control.h>
+
+/**
+ * @brief Verify that a source clock is running
+ *
+ * Clocks are owned by the Cortex-A, so their state is checked at runtime.
+ */
+int enabled_clock(uint32_t src_clk)
+{
+	bool ready;
+
+	switch (src_clk) {
+	case STM32_SRC_HSE:
+		ready = LL_RCC_HSE_IsReady() != 0U;
+		break;
+	case STM32_SRC_HSI:
+		ready = LL_RCC_HSI_IsReady() != 0U;
+		break;
+	case STM32_SRC_CSI:
+		ready = LL_RCC_CSI_IsReady() != 0U;
+		break;
+	case STM32_SRC_LSE:
+		ready = LL_RCC_LSE_IsReady() != 0U;
+		break;
+	case STM32_SRC_LSI:
+		ready = LL_RCC_LSI_IsReady() != 0U;
+		break;
+	case STM32_SRC_PLL4_P:
+		ready = LL_RCC_PLL4_IsReady() != 0U;
+		break;
+	case STM32_SRC_MPU:
+	case STM32_SRC_AXI:
+	case STM32_SRC_MCU:
+		ready = true;
+		break;
+	default:
+		return -ENOTSUP;
+	}
+
+	return ready ? 0 : -ENODEV;
+}
 
 /**
  * @brief fill in AHB/APB buses configuration structure
