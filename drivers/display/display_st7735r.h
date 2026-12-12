@@ -69,6 +69,9 @@
 #define ST7735R_CMD_GAMCTRN1            0xE1
 
 /* CMD_MADCTL bits */
+#define ST7735R_MADCTL_MY                       0x80
+#define ST7735R_MADCTL_MX                       0x40
+#define ST7735R_MADCTL_MV                       0x20
 #define ST7735R_MADCTL_RBG                      0x00
 #define ST7735R_MADCTL_BGR                      0x08
 
