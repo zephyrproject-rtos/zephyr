@@ -1241,6 +1241,16 @@ Networking
   :ref:`net_pkt_filter_interface`. A :c:macro:`NPF_LOCAL_IN_MATCH` handler is now called for
   ICMP and IGMP packets as well.
 
+* The Ethernet conditions of the packet filter, such as :c:macro:`NPF_ETH_TYPE_UNMATCH` and
+  :c:macro:`NPF_ETH_SRC_ADDR_UNMATCH`, are no longer true for a received packet that has no
+  Ethernet header, such as one of the loopback, PPP or OpenThread interface. They read its
+  network header as an Ethernet header before, so a receive rule that drops the packets that are
+  not of an Ethernet type dropped all the traffic of these interfaces. A rule that is meant to
+  drop the packets of such an interface needs a condition on the interface, for example
+  :c:macro:`NPF_IFACE_MATCH`. The conditions read the header on the interfaces whose L2 sets
+  :c:enumerator:`NET_L2_ETHERNET_FRAMES`. An out-of-tree L2 or virtual interface that receives
+  Ethernet frames must set this flag, or its Ethernet conditions are no longer true.
+
 * ``CONFIG_HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE`` is deprecated in favor of
   :kconfig:option:`CONFIG_HTTP_HUFFMAN_DECODE_BUFFER_SIZE`, which is shared by the
   HTTP server and the multiprotocol HTTP client. A non-zero value of the old

@@ -195,6 +195,10 @@ Libraries / Subsystems
   * Ethernet interfaces can authenticate to the network with IEEE 802.1X and EAP-TLS. The
     interface stays dormant until the bridge port is authorized. See
     :ref:`ethernet_8021x_interface` and :ref:`eap_peer_interface`.
+  * An L2 or a virtual interface whose received frames start with an Ethernet header, such as an
+    L2 tunnel, declares it with the :c:enumerator:`NET_L2_ETHERNET_FRAMES` L2 flag. The Ethernet
+    conditions of the :ref:`packet filter <net_pkt_filter_interface>` read the header on such
+    interfaces only.
   * HTTP server: accepted connections now have ``TCP_NODELAY`` set, so a response
     sent in several pieces (every TLS response, every websocket frame) is no
     longer held back by the client's delayed acknowledgements. Applications that
