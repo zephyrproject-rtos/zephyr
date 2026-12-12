@@ -270,16 +270,23 @@ int arch_elf_relocate(struct llext_loader *ldr, struct llext *ext, elf_rela_t *r
 	case R_RISCV_NONE:
 		break;
 	case R_RISCV_32:
+		/* Absolute 32-bit word, signed or unsigned */
 		jump_target = sym_base_addr + rel->r_addend; /* S + A */
+		if (IS_ENABLED(CONFIG_64BIT) &&
+		    (jump_target < INT32_MIN || jump_target > (long long)UINT32_MAX)) {
+			LOG_ERR("R_RISCV_32 value %#llx does not fit in 32 bits",
+				(unsigned long long)jump_target);
+			return -ENOEXEC;
+		}
 		UNALIGNED_PUT((uint32_t)jump_target, loc32);
-		return riscv_relocation_fits(jump_target, INT32_MAX, reloc_type);
+		break;
 	case R_RISCV_64:
 		/* full 64-bit range, need no range check */
 		UNALIGNED_PUT(sym_base_addr + rel->r_addend, loc64); /* S + A */
 		break;
 	case R_RISCV_RELATIVE:
 		/* either full 32-bit or 64-bit range, need no range check */
-		UNALIGNED_PUT(load_bias + rel->r_addend, loc_word); /* B + A */
+		UNALIGNED_PUT(llext_et_dyn_bias(ext) + rel->r_addend, loc_word); /* B + A */
 		break;
 	case R_RISCV_JUMP_SLOT:
 		/* either full 32-bit or 64-bit range, need no range check */

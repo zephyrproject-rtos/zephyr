@@ -6,6 +6,7 @@
 
 #include <zephyr/ztest.h>
 #include <errno.h>
+#include <string.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 #include <zephyr/fs/fs.h>
@@ -293,6 +294,48 @@ LLEXT_LOAD_UNLOAD(hello_world,
 	.kernel_only = true
 )
 
+/* Xtensa relocates the GOT in place, so the same buffer cannot be loaded twice. */
+#if defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && !defined(CONFIG_XTENSA)
+ZTEST(llext, test_sharedlib_load_twice)
+{
+	const struct llext_test test_case = {
+		.name = "hello_world",
+		.buf = hello_world_ext,
+		.buf_len = sizeof(hello_world_ext),
+		.kernel_only = true,
+	};
+
+	load_call_unload(&test_case);
+	load_call_unload(&test_case);
+}
+#endif
+
+ZTEST(llext, test_reject_malformed_elf)
+{
+	static const uint8_t bad_magic[64] = {'N', 'O', 'P', 'E'};
+	struct llext_buf_loader bad_loader = LLEXT_BUF_LOADER(bad_magic, sizeof(bad_magic));
+	struct llext *ext = NULL;
+	int res;
+
+	res = llext_load(&bad_loader.loader, "bad-magic", &ext, NULL);
+	zassert_equal(res, -ENOEXEC, "malformed ELF magic should fail, got %d", res);
+	zassert_is_null(ext, "failed load must not publish an extension");
+
+	/* Valid header for this target, but ET_EXEC (unsupported). */
+	static elf_ehdr_t exec_elf;
+
+	memcpy(&exec_elf, hello_world_ext, sizeof(exec_elf));
+	exec_elf.e_type = ET_EXEC;
+
+	struct llext_buf_loader exec_loader =
+		LLEXT_BUF_LOADER((const uint8_t *)&exec_elf, sizeof(exec_elf));
+
+	ext = NULL;
+	res = llext_load(&exec_loader.loader, "et-exec", &ext, NULL);
+	zassert_true(res < 0, "ET_EXEC should be rejected, got %d", res);
+	zassert_is_null(ext, "rejected image must not stay loaded");
+}
+
 /* When compiled with CCAC, init_fini's sections are unfixably out of order */
 #if !defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && !defined(__CCAC__)
 static LLEXT_CONST uint8_t init_fini_ext[] LLEXT_SECT ELF_ALIGN = {
@@ -349,7 +392,8 @@ static LLEXT_CONST uint8_t align_ext[] LLEXT_SECT ELF_ALIGN = {
 };
 LLEXT_LOAD_UNLOAD(align)
 
-#if defined(CONFIG_ARM64) && defined(CONFIG_THREAD_LOCAL_STORAGE)
+#if defined(CONFIG_ARM64) && defined(CONFIG_THREAD_LOCAL_STORAGE) && \
+	!defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB)
 /*
  * TLS local-exec relocation test (arm64). The extension (tls_ext.c) reads and
  * writes the thread-local errno through R_AARCH64_TLSLE_ADD_TPREL_* relocations.
@@ -576,14 +620,15 @@ static LLEXT_CONST uint8_t multi_file_ext[] LLEXT_SECT ELF_ALIGN = {
 };
 LLEXT_LOAD_UNLOAD(multi_file)
 
-#if defined(CONFIG_RISCV) && defined(CONFIG_RISCV_ISA_EXT_C)
+#if !defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && defined(CONFIG_RISCV) && \
+	defined(CONFIG_RISCV_ISA_EXT_C)
 static LLEXT_CONST uint8_t riscv_edge_case_cb_type_ext[] ELF_ALIGN = {
 	#include "riscv_edge_case_cb_type.inc"
 };
 LLEXT_LOAD_UNLOAD(riscv_edge_case_cb_type)
 #endif /* CONFIG_RISCV && CONFIG_RISCV_ISA_EXT_C */
 
-#if defined(CONFIG_RISCV)
+#if !defined(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && defined(CONFIG_RISCV)
 static LLEXT_CONST uint8_t riscv_edge_case_non_paired_hi20_lo12_ext[] ELF_ALIGN = {
 	#include "riscv_edge_case_non_paired_hi20_lo12.inc"
 };

@@ -410,6 +410,16 @@ config TOOLCHAIN_SUPPORTS_GNU_EXTENSIONS
 	help
 	  Hidden option to signal that toolchain supports GNU Extensions.
 
+config TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN
+	bool
+	default y if "$(ZEPHYR_TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN)" = "y"
+	default y if "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "zephyr" && !RISCV
+	default y if "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "zephyr" && RISCV && "$(TOOLCHAIN_HAS_LLEXT_LLD)" = "y"
+	help
+	  Hidden option to signal that the toolchain can produce LLEXT ELF ET_DYN
+	  images for the target architecture. Toolchain ports set
+	  ZEPHYR_TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN to "y" to enable it.
+
 config GNU_C_EXTENSIONS
 	bool "GNU C Extensions"
 	depends on TOOLCHAIN_SUPPORTS_GNU_EXTENSIONS

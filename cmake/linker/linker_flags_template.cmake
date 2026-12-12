@@ -49,6 +49,11 @@ set_property(TARGET linker PROPERTY no_check_sections)
 # such as, "-r" or "--relocatable" for LD and LLD.
 set_property(TARGET linker PROPERTY partial_linking)
 
+set_property(TARGET linker PROPERTY llext_shared_supported FALSE)
+set_property(TARGET linker PROPERTY llext_shared_linker)
+set_property(TARGET linker PROPERTY llext_shared_undefined)
+set_property(TARGET linker PROPERTY llext_shared_layout)
+
 # Linker flag for section sorting by alignment
 set_property(TARGET linker PROPERTY sort_alignment)
 

@@ -29,6 +29,21 @@ struct llext_elf_sect_map {
 
 const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx);
 
+/* loaded address minus link VMA. */
+static inline uintptr_t llext_et_dyn_bias(const struct llext *ext)
+{
+	return ext->dyn_base - ext->dyn_link_vma;
+}
+
+static inline void *llext_lookup_vma(const struct llext *ext, uintptr_t vma)
+{
+	if (vma < ext->dyn_link_vma || vma - ext->dyn_link_vma >= ext->dyn_span) {
+		return NULL;
+	}
+
+	return (void *)(vma + llext_et_dyn_bias(ext));
+}
+
 
 static inline const char *llext_string(const struct llext_loader *ldr, const struct llext *ext,
 	enum llext_mem mem_idx, unsigned int idx)
@@ -45,6 +60,10 @@ static inline uintptr_t llext_get_reloc_instruction_location(struct llext_loader
 							     int shndx,
 							     const elf_rela_t *rela)
 {
+	if (ext->dyn_base != 0U) {
+		return (uintptr_t)llext_lookup_vma(ext, rela->r_offset);
+	}
+
 	return (uintptr_t) llext_loaded_sect_ptr(ldr, ext, shndx) + rela->r_offset;
 }
 
