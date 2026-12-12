@@ -426,6 +426,19 @@ the specific blobs that are fetched, by passing a regular expression::
   # For example, only download esp32 blobs, skip the other variants
   west blobs fetch hal_espressif --allow-regex 'lib/esp32/.*'
 
+The argument ``--soc`` can be passed to ``west blobs fetch`` to only fetch the
+blobs needed by a given SoC. Only the blobs whose ``socs`` entry in their
+:ref:`metadata <modules-bin-blobs>` contains the given SoC name are fetched.
+Blobs without a ``socs`` entry are skipped. The argument can be repeated to
+select several SoCs::
+
+  # For example, only download the blobs needed by the esp32c6 SoC
+  west blobs fetch --soc esp32c6
+
+When combined with ``--allow-regex``, a blob is only fetched if it passes both
+filters. A warning is printed for each given SoC name that no blob in the
+selected modules lists.
+
 An auto-cache directory can be provided via the ``--auto-cache`` cli argument
 or via the ``blobs.auto-cache`` config option. When enabled, the auto-cache
 directory is automatically populated whenever a blob is missing and downloaded.

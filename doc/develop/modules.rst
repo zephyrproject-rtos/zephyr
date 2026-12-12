@@ -1043,6 +1043,10 @@ The following entries may also be present:
 - ``size``: Size of the blob in bytes. May be required by some fetchers
 - ``fetcher``: The method used to download the blob. If not set, the method is
   inferred from the URL
+- ``socs``: List of the SoC names this blob is for, as used in the Zephyr
+  :file:`soc.yml` files. ``west blobs fetch --soc`` uses it to fetch only the
+  blobs needed by a given SoC. A blob without this entry is only fetched when
+  ``--soc`` is not given
 
 Package manager dependencies
 ============================

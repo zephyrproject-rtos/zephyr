@@ -496,6 +496,12 @@ Other notable changes
     the variant ID register, including the BME690 compensation and the high-range gas
     measurement of both parts.
 
+* West
+
+  * ``west blobs fetch --soc <name>`` only fetches the binary blobs needed by the given SoC.
+    Modules opt in by listing SoC names in the new ``socs`` entry of their
+    :ref:`blob metadata <modules-bin-blobs>`. See :ref:`west-blobs`.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?
