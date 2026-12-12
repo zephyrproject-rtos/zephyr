@@ -319,11 +319,6 @@ static DEVICE_API(ethernet, e1000_api) = {
 	.send			= e1000_send,
 };
 
-#define E1000_DT_INST_IRQ_FLAGS(inst)					\
-	COND_CODE_1(DT_INST_IRQ_HAS_CELL(inst, flags),			\
-		    (DT_INST_IRQ(inst, flags)),				\
-		    (DT_INST_IRQ(inst, flags)))
-
 #define E1000_PCI_INIT(inst)						\
 	DEVICE_PCIE_INST_DECLARE(inst);					\
 									\
@@ -336,7 +331,7 @@ static DEVICE_API(ethernet, e1000_api) = {
 		IRQ_CONNECT(DT_INST_IRQN(inst),				\
 			    DT_INST_IRQ(inst, priority),		\
 			    e1000_isr, DEVICE_DT_INST_GET(inst),	\
-			    E1000_DT_INST_IRQ_FLAGS(inst));		\
+			    DT_INST_IRQ(inst, flags));			\
 									\
 		irq_enable(DT_INST_IRQN(inst));				\
 		iow32(dev, CTRL, CTRL_SLU); /* Set link up */		\
