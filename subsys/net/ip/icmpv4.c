@@ -17,6 +17,7 @@ LOG_MODULE_REGISTER(net_icmpv4, CONFIG_NET_ICMPV4_LOG_LEVEL);
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/ethernet.h>
 #include <zephyr/net/icmp.h>
 #include "net_private.h"
 #include "ipv4.h"
@@ -556,6 +557,45 @@ static bool icmpv4_is_error_type(uint8_t type)
 	}
 }
 
+/* RFC 1122 ch. 3.2.2, no ICMP error is sent about a datagram sent to a
+ * broadcast or multicast address, at either the IP or the link layer, about
+ * a non-initial fragment, or about a datagram whose source address does not
+ * define a single host.
+ */
+static bool icmpv4_error_allowed(struct net_if *iface, struct net_pkt *orig,
+				 const struct net_ipv4_hdr *ip_hdr)
+{
+	struct net_linkaddr *lladdr = net_pkt_lladdr_dst(orig);
+
+	if (net_ipv4_is_addr_bcast_raw(iface, ip_hdr->dst) ||
+	    net_ipv4_is_addr_mcast_raw(ip_hdr->dst)) {
+		return false;
+	}
+
+	if (lladdr->type == NET_LINK_ETHERNET &&
+	    lladdr->len == sizeof(struct net_eth_addr) &&
+	    net_eth_is_addr_multicast((struct net_eth_addr *)lladdr->addr)) {
+		return false;
+	}
+
+	if ((sys_get_be16(ip_hdr->offset) & NET_IPV4_FRAGH_OFFSET_MASK) != 0U) {
+		return false;
+	}
+
+	/* A loopback source is valid on the loopback path. Class E
+	 * (240.0.0.0/4) includes the limited broadcast address.
+	 */
+	if (net_ipv4_is_addr_unspecified_raw(ip_hdr->src) ||
+	    (!net_pkt_is_loopback(orig) && net_ipv4_is_addr_loopback_raw(ip_hdr->src)) ||
+	    net_ipv4_is_addr_mcast_raw(ip_hdr->src) ||
+	    net_ipv4_is_addr_bcast_raw(iface, ip_hdr->src) ||
+	    (ip_hdr->src[0] & 0xf0U) == 0xf0U) {
+		return false;
+	}
+
+	return true;
+}
+
 int net_icmpv4_send_error(struct net_pkt *orig, uint8_t type, uint8_t code)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv4_access, struct net_ipv4_hdr);
@@ -565,6 +605,7 @@ int net_icmpv4_send_error(struct net_pkt *orig, uint8_t type, uint8_t code)
 	struct net_in_addr orig_src, orig_dst;
 	struct net_pkt *pkt;
 	size_t copy_len;
+	size_t orig_len;
 
 	net_pkt_cursor_init(orig);
 
@@ -600,24 +641,30 @@ int net_icmpv4_send_error(struct net_pkt *orig, uint8_t type, uint8_t code)
 	net_ipv4_addr_copy_raw(orig_src.s4_addr, ip_hdr->src);
 	net_ipv4_addr_copy_raw(orig_dst.s4_addr, ip_hdr->dst);
 
-	if (net_ipv4_is_addr_bcast(iface, &orig_dst)) {
-		/* We should not send an error to packet that
-		 * were sent to broadcast
-		 */
-		NET_DBG("Not sending error to bcast pkt from %s on proto %s",
+	if (!icmpv4_error_allowed(iface, orig, ip_hdr)) {
+		NET_DBG("Not sending error about pkt from %s to %s on proto %s",
 			net_sprint_ipv4_addr(&orig_src),
+			net_sprint_ipv4_addr(&orig_dst),
 			net_proto2str(NET_AF_INET, ip_hdr->proto));
+		err = -EINVAL;
 		goto drop_no_pkt;
 	}
 
-	if (ip_hdr->proto == NET_IPPROTO_UDP) {
-		copy_len = sizeof(struct net_ipv4_hdr) +
-			sizeof(struct net_udp_hdr);
-	} else if (ip_hdr->proto == NET_IPPROTO_TCP) {
-		copy_len = sizeof(struct net_ipv4_hdr) +
-			sizeof(struct net_tcp_hdr);
+	/* RFC 1122 ch. 3.2.2, the error quotes the IPv4 header including its
+	 * options and at least the first 8 data octets of the datagram. The
+	 * whole TCP header is quoted.
+	 */
+	copy_len = (ip_hdr->vhl & NET_IPV4_IHL_MASK) * 4U;
+
+	if (ip_hdr->proto == NET_IPPROTO_TCP) {
+		copy_len += sizeof(struct net_tcp_hdr);
 	} else {
-		copy_len = 0;
+		copy_len += NET_ICMPV4_ERROR_DATA_LEN;
+	}
+
+	orig_len = net_pkt_get_len(orig);
+	if (copy_len > orig_len) {
+		copy_len = orig_len;
 	}
 
 	pkt = net_pkt_alloc_with_buffer(iface,
