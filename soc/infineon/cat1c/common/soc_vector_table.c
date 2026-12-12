@@ -15,7 +15,7 @@
  * Hand-crafted hardware NVIC vector table for CAT1C.
  *
  * gen_isr_tables.py cannot generate this table because it sizes its
- * output to CONFIG_NUM_IRQS (6368 on M7, 3986 on M0+), which counts
+ * output to CONFIG_NUM_IRQS, which counts
  * all L1+L2 IRQ slots in the multi-level interrupt framework. The
  * Cortex-M hardware NVIC vector table only has 16 entries here
  * (8 NvicMux + 8 Internal/software IRQs); the L2 system interrupts
