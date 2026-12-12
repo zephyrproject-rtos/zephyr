@@ -31,8 +31,12 @@
 #include <zephyr/drivers/gpio/gpio_utils.h>
 
 #include <zephyr/logging/log.h>
+#include <zephyr/spinlock.h>
 
 LOG_MODULE_REGISTER(stm32, CONFIG_GPIO_LOG_LEVEL);
+
+/* Serialize EXTI and callback updates across GPIO ports against ISR preemption */
+static struct k_spinlock gpio_int_lock;
 
 /**
  * @brief Common GPIO driver for STM32 MCUs.
@@ -411,7 +415,10 @@ static int gpio_stm32_pin_interrupt_configure(const struct device *dev,
 	const struct gpio_stm32_config *cfg = dev->config;
 	const stm32_gpio_irq_line_t irq_line = stm32_gpio_intc_get_pin_irq_line(cfg->port, pin);
 	uint32_t irq_trigger = 0;
+	k_spinlock_key_t key;
 	int err = 0;
+
+	key = k_spin_lock(&gpio_int_lock);
 
 #ifdef CONFIG_GPIO_ENABLE_DISABLE_INTERRUPT
 	if (mode == GPIO_INT_MODE_DISABLE_ONLY) {
@@ -492,6 +499,7 @@ static int gpio_stm32_pin_interrupt_configure(const struct device *dev,
 #endif /* CONFIG_STM32_WKUP_PINS */
 
 exit:
+	k_spin_unlock(&gpio_int_lock, key);
 	return err;
 }
 
