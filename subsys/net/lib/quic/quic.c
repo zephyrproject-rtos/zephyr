@@ -6021,6 +6021,15 @@ struct quic_endpoint *endpoint_alloc_from_slab(struct k_mem_slab *slab,
 #endif
 }
 
+static void endpoint_free_uninitialized(struct quic_endpoint *ep)
+{
+	if (ep->slab_index >= 0 && ep->slab_index < ARRAY_SIZE(endpoints)) {
+		endpoints[ep->slab_index] = NULL;
+	}
+
+	k_mem_slab_free(ep->slab, (void **)&ep);
+}
+
 static struct quic_endpoint *alloc_endpoint(struct quic_context *ctx,
 					    const struct net_sockaddr *remote_addr,
 					    const struct net_sockaddr *local_addr,
@@ -6037,38 +6046,29 @@ static struct quic_endpoint *alloc_endpoint(struct quic_context *ctx,
 		return NULL;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_IPV4) && remote_addr->sa_family == NET_AF_INET) {
-		struct net_sockaddr_in *raddr_in =
-			net_sin(net_sad(&ep->remote_addr));
+	if (net_sockaddr_copy(&ep->remote_addr, remote_addr) < 0) {
+		goto free_ep;
+	}
+
+	if (local_addr != NULL) {
+		if (net_sockaddr_copy(&ep->local_addr, local_addr) < 0 ||
+		    ep->local_addr.ss_family != ep->remote_addr.ss_family) {
+			goto free_ep;
+		}
+	} else if (remote_addr->sa_family == NET_AF_INET) {
 		struct net_sockaddr_in *laddr_in =
 			net_sin(net_sad(&ep->local_addr));
 
-		memcpy(raddr_in, remote_addr, sizeof(struct net_sockaddr_in));
-
-		if (local_addr != NULL) {
-			memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in));
-		} else {
-			laddr_in->sin_family = NET_AF_INET;
-			laddr_in->sin_port = 0;
-			laddr_in->sin_addr.s_addr = NET_INADDR_ANY;
-		}
-	}
-
-	if (IS_ENABLED(CONFIG_NET_IPV6) && remote_addr->sa_family == NET_AF_INET6) {
-		struct net_sockaddr_in6 *raddr_in =
-			net_sin6(net_sad(&ep->remote_addr));
+		laddr_in->sin_family = NET_AF_INET;
+		laddr_in->sin_port = 0;
+		laddr_in->sin_addr.s_addr = NET_INADDR_ANY;
+	} else if (remote_addr->sa_family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *laddr_in =
 			net_sin6(net_sad(&ep->local_addr));
 
-		memcpy(raddr_in, remote_addr, sizeof(struct net_sockaddr_in6));
-
-		if (local_addr != NULL) {
-			memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in6));
-		} else {
-			laddr_in->sin6_family = NET_AF_INET6;
-			laddr_in->sin6_port = 0;
-			net_ipaddr_copy(&laddr_in->sin6_addr, &net_in6addr_any);
-		}
+		laddr_in->sin6_family = NET_AF_INET6;
+		laddr_in->sin6_port = 0;
+		net_ipaddr_copy(&laddr_in->sin6_addr, &net_in6addr_any);
 	}
 
 	if (ctx != NULL) {
@@ -6084,6 +6084,11 @@ static struct quic_endpoint *alloc_endpoint(struct quic_context *ctx,
 	k_mutex_unlock(&endpoints_lock);
 
 	return ep;
+
+free_ep:
+	endpoint_free_uninitialized(ep);
+	k_mutex_unlock(&endpoints_lock);
+	return NULL;
 }
 
 /* Create a server connection endpoint for the listener ep. The new endpoint
@@ -6229,26 +6234,20 @@ static struct quic_endpoint *alloc_local_endpoint(struct quic_context *ctx,
 		return NULL;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_IPV4) && local_addr->sa_family == NET_AF_INET) {
+	if (net_sockaddr_copy(&ep->local_addr, local_addr) < 0) {
+		goto free_ep;
+	}
+
+	if (local_addr->sa_family == NET_AF_INET) {
 		struct net_sockaddr_in *raddr_in =
 			net_sin(net_sad(&ep->remote_addr));
-		struct net_sockaddr_in *laddr_in =
-			net_sin(net_sad(&ep->local_addr));
-
-		memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in));
 
 		raddr_in->sin_family = NET_AF_INET;
 		raddr_in->sin_port = 0;
 		raddr_in->sin_addr.s_addr = NET_INADDR_ANY;
-	}
-
-	if (IS_ENABLED(CONFIG_NET_IPV6) && local_addr->sa_family == NET_AF_INET6) {
+	} else if (local_addr->sa_family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *raddr_in =
 			net_sin6(net_sad(&ep->remote_addr));
-		struct net_sockaddr_in6 *laddr_in =
-			net_sin6(net_sad(&ep->local_addr));
-
-		memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in6));
 
 		raddr_in->sin6_family = NET_AF_INET6;
 		raddr_in->sin6_port = 0;
@@ -6263,6 +6262,11 @@ static struct quic_endpoint *alloc_local_endpoint(struct quic_context *ctx,
 	k_mutex_unlock(&endpoints_lock);
 
 	return ep;
+
+free_ep:
+	endpoint_free_uninitialized(ep);
+	k_mutex_unlock(&endpoints_lock);
+	return NULL;
 }
 
 static int endpoint_socket_create(struct quic_endpoint *ep)
