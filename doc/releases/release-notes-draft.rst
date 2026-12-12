@@ -361,6 +361,11 @@ Libraries / Subsystems
     * New :ref:`SNMPv1 and SNMPv2c agent <snmp_interface>` (:kconfig:option:`CONFIG_SNMP`)
       with build-time registration of managed objects.
 
+    * Wi-Fi HaLow (IEEE 802.11ah) is supported through the new :dtcompatible:`morsemicro,fno`
+      driver, for Morse Micro agents running Full Network Offload (FNO). The agent runs
+      the Wi-Fi and TCP/IP stacks and the driver offloads net_context operations to it. The
+      driver needs the ``hal_morsemicro`` module.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
