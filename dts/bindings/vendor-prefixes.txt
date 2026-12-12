@@ -480,6 +480,7 @@ microsoft	Microsoft Corporation
 microsys	MicroSys Electronics GmbH
 mikroe	MikroElektronika d.o.o.
 mikrotik	MikroTik
+milkv	Milk-V
 miniand	Miniand Tech
 minix	MINIX Technology Ltd.
 miramems	MiraMEMS Sensing Technology Co., Ltd.
@@ -710,6 +711,7 @@ solderparty	Solder Party AB
 solidrun	SolidRun
 solomon	Solomon Systech Limited
 sony	Sony Corporation
+sophgo	Sophgo Technology Inc.
 spansion	Spansion Inc.
 sparkfun	SparkFun Electronics
 spinalhdl	SpinalHDL
