@@ -194,6 +194,10 @@ static void status_stop(struct k_timer *timer)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_busy_wait()
+ * @verifies ZEP-SRS-4-2
+ * @verifies ZEP-SRS-4-5
+ * @verifies ZEP-SRS-4-6
+ * @verifies ZEP-SRS-4-22
  */
 ZTEST_USER(timer_api, test_timer_duration_period)
 {
@@ -226,6 +230,10 @@ ZTEST_USER(timer_api, test_timer_duration_period)
  * @see k_timer_start()
  * @see k_timer_stop()
  * @see k_timer_status_get()
+ * @verifies ZEP-SRS-4-2
+ * @verifies ZEP-SRS-4-3
+ * @verifies ZEP-SRS-4-4
+ * @verifies ZEP-SRS-4-8
  */
 ZTEST(timer_api, test_timer_init_runtime)
 {
@@ -266,6 +274,9 @@ ZTEST(timer_api, test_timer_init_runtime)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_busy_wait()
+ *
+ * @verifies ZEP-SRS-4-8
+ * @verifies ZEP-SRS-4-19
  */
 ZTEST_USER(timer_api, test_timer_restart)
 {
@@ -303,6 +314,8 @@ ZTEST_USER(timer_api, test_timer_restart)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_busy_wait()
+ * @verifies ZEP-SRS-4-5
+ * @verifies ZEP-SRS-4-21
  */
 ZTEST_USER(timer_api, test_timer_period_0)
 {
@@ -343,6 +356,8 @@ ZTEST_USER(timer_api, test_timer_period_0)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_busy_wait()
+ * @verifies ZEP-SRS-4-5
+ * @verifies ZEP-SRS-4-21
  */
 ZTEST_USER(timer_api, test_timer_period_k_forever)
 {
@@ -385,6 +400,9 @@ ZTEST_USER(timer_api, test_timer_period_k_forever)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_busy_wait()
+ * @verifies ZEP-SRS-4-2
+ * @verifies ZEP-SRS-4-3
+ * @verifies ZEP-SRS-4-23
  */
 ZTEST_USER(timer_api, test_timer_expirefn_null)
 {
@@ -434,6 +452,8 @@ static void tick_sync(void)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_uptime_delta()
+ * @verifies ZEP-SRS-4-5
+ * @verifies ZEP-SRS-4-22
  */
 ZTEST_USER(timer_api, test_timer_periodicity)
 {
@@ -505,6 +525,8 @@ ZTEST_USER(timer_api, test_timer_periodicity)
  * @see k_timer_status_get()
  * @see k_timer_remaining_get()
  * @see k_timer_stop()
+ * @verifies ZEP-SRS-4-7
+ * @verifies ZEP-SRS-4-12
  */
 ZTEST_USER(timer_api, test_timer_status_get)
 {
@@ -537,6 +559,8 @@ ZTEST_USER(timer_api, test_timer_status_get)
  * @see k_timer_status_get()
  * @see k_timer_stop()
  * @see k_busy_wait()
+ * @verifies ZEP-SRS-4-7
+ * @verifies ZEP-SRS-4-8
  */
 ZTEST_USER(timer_api, test_timer_status_get_anytime)
 {
@@ -572,6 +596,7 @@ ZTEST_USER(timer_api, test_timer_status_get_anytime)
  * @see k_timer_stop()
  * @see k_timer_status_get()
  * @see k_busy_wait()
+ * @verifies ZEP-SRS-4-24
  */
 ZTEST_USER(timer_api, test_timer_status_preserved_by_stop)
 {
@@ -602,6 +627,8 @@ ZTEST_USER(timer_api, test_timer_status_preserved_by_stop)
  * @see k_timer_start()
  * @see k_timer_status_sync()
  * @see k_timer_stop()
+ * @verifies ZEP-SRS-4-9
+ * @verifies ZEP-SRS-4-25
  */
 ZTEST_USER(timer_api, test_timer_status_sync)
 {
@@ -645,6 +672,8 @@ ZTEST_USER(timer_api, test_timer_status_sync)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_busy_wait()
+ * @verifies ZEP-SRS-4-1
+ * @verifies ZEP-SRS-4-19
  */
 ZTEST_USER(timer_api, test_timer_k_define)
 {
@@ -732,6 +761,8 @@ static void user_data_timer_handler(struct k_timer *timer)
  * @see k_timer_start()
  * @see k_timer_user_data_get()
  * @see k_timer_stop()
+ * @verifies ZEP-SRS-4-13
+ * @verifies ZEP-SRS-4-14
  */
 ZTEST_USER(timer_api, test_timer_user_data)
 {
@@ -786,6 +817,9 @@ ZTEST_USER(timer_api, test_timer_user_data)
  * @see k_timer_start()
  * @see k_timer_stop()
  * @see k_timer_remaining_get()
+ * @verifies ZEP-SRS-4-10
+ * @verifies ZEP-SRS-4-11
+ * @verifies ZEP-SRS-4-12
  */
 
 ZTEST_USER(timer_api, test_timer_remaining)
@@ -906,6 +940,7 @@ ZTEST(timer_api, test_timer_remaining_overdue)
  * @ingroup kernel_timer_tests
  * @see K_TIMEOUT_ABS_TICKS
  * @see k_timer_remaining_ticks()
+ * @verifies ZEP-SRS-28-14
  */
 ZTEST_USER(timer_api, test_timeout_abs)
 {
@@ -1053,6 +1088,8 @@ ZTEST_USER(timer_api, test_timeout_abs)
  * @ingroup kernel_timer_tests
  * @see k_sleep()
  * @see K_TIMEOUT_ABS_TICKS
+ * @verifies ZEP-SRS-28-8
+ * @verifies ZEP-SRS-28-14
  */
 ZTEST_USER(timer_api, test_sleep_abs)
 {
@@ -1135,6 +1172,7 @@ static void isr_ctx_expire(struct k_timer *timer)
  *
  * @see k_timer_start()
  * @see k_is_in_isr()
+ * @verifies ZEP-SRS-4-15
  */
 ZTEST(timer_api, test_timer_expiry_in_isr)
 {
@@ -1167,6 +1205,7 @@ static struct k_timer cleanup_timer;
  * resources may be released.
  *
  * @see k_timer_cleanup()
+ * @verifies ZEP-SRS-4-16
  */
 ZTEST(timer_api, test_timer_cleanup)
 {
@@ -1210,6 +1249,7 @@ static void cleanup_waiter(void *p1, void *p2, void *p3)
  *
  * @see k_timer_cleanup()
  * @see k_timer_status_sync()
+ * @verifies ZEP-SRS-4-17
  */
 ZTEST(timer_api, test_timer_cleanup_pending)
 {
