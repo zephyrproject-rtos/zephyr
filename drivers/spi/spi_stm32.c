@@ -2363,6 +2363,32 @@ static int transceive_dma(const struct device *dev,
 #endif /* !CONFIG_SPI_RTIO */
 #endif /* CONFIG_SPI_STM32_DMA */
 
+#if defined(CONFIG_SPI_STM32_DMA) && !defined(CONFIG_SPI_RTIO) && \
+	(CONFIG_SPI_STM32_DMA_MIN_SIZE > 0)
+static size_t spi_stm32_count_bufset_bytes(const struct spi_buf_set *bufs)
+{
+	size_t len = 0;
+
+	if (bufs == NULL) {
+		return 0;
+	}
+
+	for (size_t i = 0; i < bufs->count; i++) {
+		/* NULL buffers (dummy TX / discarded RX) still take time on the wire */
+		len += bufs->buffers[i].len;
+	}
+
+	return len;
+}
+
+/* Bytes clocked on the wire: full duplex shifts the longer of the two sides */
+static size_t spi_stm32_transfer_bytes(const struct spi_buf_set *tx_bufs,
+				       const struct spi_buf_set *rx_bufs)
+{
+	return MAX(spi_stm32_count_bufset_bytes(tx_bufs), spi_stm32_count_bufset_bytes(rx_bufs));
+}
+#endif /* CONFIG_SPI_STM32_DMA && !CONFIG_SPI_RTIO && CONFIG_SPI_STM32_DMA_MIN_SIZE > 0 */
+
 static int transceive(const struct device *dev,
 		      const struct spi_config *config,
 		      const struct spi_buf_set *tx_bufs,
@@ -2413,6 +2439,19 @@ static int transceive(const struct device *dev,
 		use_dma = false;
 	}
 #endif /* CONFIG_DCACHE && CONFIG_SPI_STM32_DMA && !CONFIG_SPI_RTIO */
+
+#if defined(CONFIG_SPI_STM32_DMA) && !defined(CONFIG_SPI_RTIO) && \
+	(CONFIG_SPI_STM32_DMA_MIN_SIZE > 0)
+	/*
+	 * Setting up DMA costs far more than shifting a few bytes from the CPU: below
+	 * the threshold, use the polling (or interrupt) path instead. Asynchronous
+	 * transfers keep DMA when polling would be the only alternative.
+	 */
+	if (use_dma && (!asynchronous || IS_ENABLED(CONFIG_SPI_STM32_INTERRUPT)) &&
+	    (spi_stm32_transfer_bytes(tx_bufs, rx_bufs) < CONFIG_SPI_STM32_DMA_MIN_SIZE)) {
+		use_dma = false;
+	}
+#endif /* CONFIG_SPI_STM32_DMA && !CONFIG_SPI_RTIO && CONFIG_SPI_STM32_DMA_MIN_SIZE > 0 */
 
 	if (asynchronous && !IS_ENABLED(CONFIG_SPI_STM32_INTERRUPT) && !use_dma) {
 		LOG_ERR("Asynchronous transfer needs interrupts or DMA");
