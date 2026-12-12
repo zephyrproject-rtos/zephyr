@@ -26,6 +26,7 @@ enum icm4268x_variant {
 	ICM4268X_VARIANT_ICM42688 = 0,
 	ICM4268X_VARIANT_ICM42686 = 1,
 	ICM4268X_VARIANT_IIM42653 = 2,
+	ICM4268X_VARIANT_ICM42602 = 3,
 };
 
 /** Helper struct used to map between values and DT-options (e.g: DT_ACCEL_FS) */
@@ -38,6 +39,7 @@ static const uint8_t table_accel_fs_to_reg_array_size[] = {
 	[ICM4268X_VARIANT_ICM42688] = 4, /* FS16 to FS2 */
 	[ICM4268X_VARIANT_ICM42686] = 5, /* FS32 to FS2 */
 	[ICM4268X_VARIANT_IIM42653] = 4, /* FS32 to FS4 */
+	[ICM4268X_VARIANT_ICM42602] = 4, /* FS16 to FS2 */
 };
 
 static const struct icm4268x_reg_val_pair table_accel_fs_to_reg[][5] = {
@@ -59,6 +61,12 @@ static const struct icm4268x_reg_val_pair table_accel_fs_to_reg[][5] = {
 		{.val = 16, .reg = IIM42653_DT_ACCEL_FS_16},
 		{.val = 8, .reg = IIM42653_DT_ACCEL_FS_8},
 		{.val = 4, .reg = IIM42653_DT_ACCEL_FS_4},
+	},
+	[ICM4268X_VARIANT_ICM42602] = {
+		{.val = 16, .reg = ICM42688_DT_ACCEL_FS_16},
+		{.val = 8, .reg = ICM42688_DT_ACCEL_FS_8},
+		{.val = 4, .reg = ICM42688_DT_ACCEL_FS_4},
+		{.val = 2, .reg = ICM42688_DT_ACCEL_FS_2},
 	},
 };
 
@@ -91,6 +99,7 @@ static const uint8_t table_gyro_fs_to_reg_array_size[] = {
 	[ICM4268X_VARIANT_ICM42688] = 8, /* FS2000 to FS15_625 */
 	[ICM4268X_VARIANT_ICM42686] = 8, /* FS4000 to FS31_25 */
 	[ICM4268X_VARIANT_IIM42653] = 8, /* FS4000 to FS31_25 */
+	[ICM4268X_VARIANT_ICM42602] = 8, /* FS2000 to FS15_625 */
 };
 
 static const struct icm4268x_reg_val_pair table_gyro_fs_to_reg[][8] = {
@@ -123,6 +132,16 @@ static const struct icm4268x_reg_val_pair table_gyro_fs_to_reg[][8] = {
 		{.val = 12500000,  .reg = IIM42653_DT_GYRO_FS_125},
 		{.val = 6250000,   .reg = IIM42653_DT_GYRO_FS_62_5},
 		{.val = 3125000,   .reg = IIM42653_DT_GYRO_FS_31_25},
+	},
+	[ICM4268X_VARIANT_ICM42602] = {
+		{.val = 200000000, .reg = ICM42688_DT_GYRO_FS_2000},
+		{.val = 100000000, .reg = ICM42688_DT_GYRO_FS_1000},
+		{.val = 50000000,  .reg = ICM42688_DT_GYRO_FS_500},
+		{.val = 25000000,  .reg = ICM42688_DT_GYRO_FS_250},
+		{.val = 12500000,  .reg = ICM42688_DT_GYRO_FS_125},
+		{.val = 6250000,   .reg = ICM42688_DT_GYRO_FS_62_5},
+		{.val = 3125000,   .reg = ICM42688_DT_GYRO_FS_31_25},
+		{.val = 1562500,   .reg = ICM42688_DT_GYRO_FS_15_625},
 	},
 };
 
@@ -537,6 +556,12 @@ static const struct icm4268x_reg_val_pair table_accel_sensitivity_to_reg[][5] = 
 		{.val = 4096, .reg = IIM42653_DT_ACCEL_FS_8},
 		{.val = 8192, .reg = IIM42653_DT_ACCEL_FS_4},
 	},
+	[ICM4268X_VARIANT_ICM42602] = {
+		{.val = 2048, .reg = ICM42688_DT_ACCEL_FS_16},
+		{.val = 4096, .reg = ICM42688_DT_ACCEL_FS_8},
+		{.val = 8192, .reg = ICM42688_DT_ACCEL_FS_4},
+		{.val = 16384, .reg = ICM42688_DT_ACCEL_FS_2},
+	},
 };
 
 /**
@@ -603,6 +628,16 @@ static const struct icm4268x_reg_val_pair table_gyro_sensitivity_to_reg[][8] = {
 		{.val = 2620,  .reg = IIM42653_DT_GYRO_FS_125},
 		{.val = 5243,   .reg = IIM42653_DT_GYRO_FS_62_5},
 		{.val = 10486,   .reg = IIM42653_DT_GYRO_FS_31_25},
+	},
+	[ICM4268X_VARIANT_ICM42602] = {
+		{.val = 164, .reg = ICM42688_DT_GYRO_FS_2000},
+		{.val = 328, .reg = ICM42688_DT_GYRO_FS_1000},
+		{.val = 655,  .reg = ICM42688_DT_GYRO_FS_500},
+		{.val = 1310,  .reg = ICM42688_DT_GYRO_FS_250},
+		{.val = 2620,  .reg = ICM42688_DT_GYRO_FS_125},
+		{.val = 5243,   .reg = ICM42688_DT_GYRO_FS_62_5},
+		{.val = 10486,   .reg = ICM42688_DT_GYRO_FS_31_25},
+		{.val = 20972,   .reg = ICM42688_DT_GYRO_FS_15_625},
 	},
 };
 

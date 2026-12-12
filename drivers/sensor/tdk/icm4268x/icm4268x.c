@@ -384,7 +384,9 @@ void icm4268x_unlock(const struct device *dev)
 		COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42686),	\
 			(.variant = ICM4268X_VARIANT_ICM42686,), (		\
 		COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_iim42653),	\
-			(.variant = ICM4268X_VARIANT_IIM42653,), ())))))	\
+			(.variant = ICM4268X_VARIANT_IIM42653,), (		\
+		COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42602),	\
+			(.variant = ICM4268X_VARIANT_ICM42602,), ())))))))	\
 		.accel_pwr_mode = DT_INST_PROP(inst, accel_pwr_mode),		\
 		.accel_fs = DT_INST_PROP(inst, accel_fs),			\
 		.accel_odr = DT_INST_PROP(inst, accel_odr),			\
@@ -434,13 +436,23 @@ void icm4268x_unlock(const struct device *dev)
 	BUILD_ASSERT(DT_INST_PROP(inst, accel_fs) <= IIM42653_DT_ACCEL_FS_4,			   \
 		"Invalid accel-fs configured for IIM42653. Please revisit DTS config-set");
 
+/* The ICM-42602 has the ICM-42688 ranges and an 8 kHz maximum ODR; CLKIN is not supported */
+#define ICM42602_BUILD_CONFIG_VALIDATION(inst)                                                     \
+	ICM42688_BUILD_CONFIG_VALIDATION(inst)                                                     \
+	BUILD_ASSERT(DT_INST_PROP(inst, accel_odr) >= ICM42688_DT_ACCEL_ODR_8000 &&                \
+		     DT_INST_PROP(inst, gyro_odr) >= ICM42688_DT_GYRO_ODR_8000,                    \
+		     "ICM42602 supports output data rates up to 8 kHz");                           \
+	BUILD_ASSERT(!DT_INST_CLOCKS_HAS_IDX(inst, 0), "CLKIN is not supported on ICM42602");
+
 #define ICM4268X_INIT(inst)                                                                        \
 												   \
 	BUILD_ASSERT(DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42688) ||			   \
 		     DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42686) ||			   \
-		     DT_INST_NODE_HAS_COMPAT(inst, invensense_iim42653),			   \
+		     DT_INST_NODE_HAS_COMPAT(inst, invensense_iim42653) ||			   \
+		     DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42602),			   \
 		"Please define additional compatible property to dts node: "			   \
-		"<invensense,icm42688>, <invensense,icm42686> or <invensense,iim42653>");	   \
+		"<invensense,icm42688>, <invensense,icm42686>, <invensense,iim42653> or "	   \
+		"<invensense,icm42602>");							   \
 												   \
 												   \
 	BUILD_ASSERT(!DT_INST_CLOCKS_HAS_IDX(inst, 0) || IS_ENABLED(CONFIG_CLOCK_CONTROL),         \
@@ -450,6 +462,8 @@ void icm4268x_unlock(const struct device *dev)
 		    (ICM42688_BUILD_CONFIG_VALIDATION(inst)), ());				   \
 	COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_iim42653),				   \
 		    (IIM42653_BUILD_CONFIG_VALIDATION(inst)), ());				   \
+	COND_CODE_1(DT_INST_NODE_HAS_COMPAT(inst, invensense_icm42602),				   \
+		    (ICM42602_BUILD_CONFIG_VALIDATION(inst)), ());				   \
 												   \
 	ICM4268X_DEFINE_DATA(inst);                                                                \
                                                                                                    \
