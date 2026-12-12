@@ -1031,6 +1031,8 @@ struct wifi_iface_status {
 	enum wifi_frequency_bands band;
 	/** Channel */
 	unsigned int channel;
+	/** Operating channel bandwidth, see enum wifi_frequency_bandwidths */
+	enum wifi_frequency_bandwidths bandwidth;
 	/** Interface mode, see enum wifi_iface_mode */
 	enum wifi_iface_mode iface_mode;
 	/** Link mode, see enum wifi_link_mode */
@@ -2295,6 +2297,9 @@ struct wifi_mgmt_ops {
 	int (*ap_sta_disconnect)(const struct device *dev, struct net_if *iface,
 				 const uint8_t *mac);
 	/** Get interface status
+	 *
+	 * The status object is set to a default state by the dispatch layer before
+	 * calling the API implementation.
 	 *
 	 * @param dev Pointer to the device structure for the driver instance.
 	 * @param iface Network interface to get the status

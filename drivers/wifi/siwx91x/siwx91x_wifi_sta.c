@@ -183,7 +183,9 @@ static int siwx91x_disconnect_if_required(const struct device *dev,
 					  struct net_if *iface,
 					  struct wifi_connect_req_params *new_params)
 {
-	struct wifi_iface_status prev_params = { };
+	struct wifi_iface_status prev_params = {
+		.bandwidth = WIFI_FREQ_BANDWIDTH_UNKNOWN,
+	};
 	uint32_t prev_psk_length = WIFI_PSK_MAX_LEN;
 	uint8_t prev_psk[WIFI_PSK_MAX_LEN];
 	sl_net_credential_type_t psk_type;

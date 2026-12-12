@@ -963,6 +963,10 @@ Wi-Fi
   it lose 6 GHz scanning and association. Out-of-tree Wi-Fi drivers must select the
   ``CONFIG_WIFI_HAS_*`` symbols for every band their hardware supports.
 
+* The Wi-Fi management dispatch layer for ``NET_REQUEST_WIFI_IFACE_STATUS`` now ``memset``'s the
+  provided ``status`` pointer to ``0`` and sets non-zero defaults before calling the driver
+  implementation. Drivers must not ``memset`` the structure a second time.
+
 .. zephyr-keep-sorted-stop
 
 Bluetooth
