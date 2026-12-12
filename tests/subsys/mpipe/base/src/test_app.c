@@ -33,6 +33,7 @@ static struct {
 	atomic_t count;
 	uint32_t bytes_used[TEST_BUFS_NUM];
 	uint8_t first_byte[TEST_BUFS_NUM];
+	uint64_t pts[TEST_BUFS_NUM];
 } seen;
 
 static void app_sink_cb(const struct net_buf *buf, void *user_data)
@@ -44,6 +45,7 @@ static void app_sink_cb(const struct net_buf *buf, void *user_data)
 	if (i < TEST_BUFS_NUM) {
 		seen.bytes_used[i] = mpipe_buffer_get_meta(buf)->bytes_used;
 		seen.first_byte[i] = buf->data[0];
+		seen.pts[i] = mpipe_buffer_get_meta(buf)->pts;
 	}
 }
 
@@ -159,8 +161,8 @@ static void expect_eos(void)
 
 /*
  * Callback delivery, repeated: every payload reaches the callback in order with
- * its size, and the declared capability is the one negotiated on every run,
- * not only the first.
+ * its size and a non-decreasing timestamp, and the declared capability is the
+ * one negotiated on every run, not only the first.
  */
 ZTEST_F(test_app, test_push_callback)
 {
@@ -193,6 +195,10 @@ ZTEST_F(test_app, test_push_callback)
 				      i);
 			zassert_equal(seen.bytes_used[i], TEST_PAYLOAD,
 				      "run %d: payload %u bytes_used", run, i);
+			if (i > 0U) {
+				zassert_true(seen.pts[i] >= seen.pts[i - 1U],
+					     "run %d: pts went backwards at %u", run, i);
+			}
 		}
 
 		zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_READY),
@@ -237,8 +243,15 @@ ZTEST_F(test_app, test_push_pull)
 		zassert_equal(buf->data[0], i, "late pull %u out of order", i);
 		net_buf_unref(buf);
 	}
+	/* The stream ended: an empty queue says so, where it said "nothing yet" before */
+	zassert_equal(mpipe_app_sink_pull(&fixture->app_sink, &buf, K_MSEC(20)), -ENODATA,
+		      "the queue held more than its depth, or forgot the end of stream");
+
+	/* A new run starts with no end of stream behind it */
+	zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_READY));
+	zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_PLAYING));
 	zassert_equal(mpipe_app_sink_pull(&fixture->app_sink, &buf, K_MSEC(20)), -EAGAIN,
-		      "the queue held more than its depth");
+		      "the end of stream of the last run was kept");
 
 	zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_READY));
 }
@@ -341,5 +354,23 @@ ZTEST_F(test_app, test_stop_with_pending)
 		ret = mpipe_app_src_alloc(&fixture->app_src, TEST_PAYLOAD, K_NO_WAIT, &bufs[i]);
 		zassert_ok(ret, "buffer %u was not released by the stop", i);
 		net_buf_unref(bufs[i]);
+	}
+}
+
+/* Stopping while the pipeline thread waits for a payload must not wait for one */
+ZTEST_F(test_app, test_stop_idle)
+{
+	struct mpipe_element *pipe = (struct mpipe_element *)&fixture->pipeline;
+
+	set_caps(&fixture->app_src, &fixture->app_sink);
+
+	for (uint8_t run = 0; run < 2U; run++) {
+		zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_PLAYING));
+
+		/* Let the thread reach its wait on the empty queue */
+		k_sleep(K_MSEC(10));
+
+		zassert_ok(mpipe_element_set_state(pipe, MPIPE_STATE_READY),
+			   "stop %u did not complete", run);
 	}
 }
