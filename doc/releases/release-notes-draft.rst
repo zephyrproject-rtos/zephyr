@@ -496,6 +496,12 @@ Other notable changes
     the variant ID register, including the BME690 compensation and the high-range gas
     measurement of both parts.
 
+* Arduino
+
+  * ``west flash -r adb-openocd`` programs the :zephyr:board:`arduino_uno_q` through its QRB2210
+    with the new ``adb-openocd`` runner, which copies the image over ADB and runs the OpenOCD
+    shipped on the board, so only ``adb`` is needed on the host instead of an external ST-LINK.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?
