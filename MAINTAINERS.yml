@@ -4261,6 +4261,23 @@ MIPS arch:
     - arch
     - kernel
 
+Media unified formats:
+  status: maintained
+  maintainers:
+    - avolmat-st
+  collaborators:
+    - JarmouniA
+    - josuah
+    - ngphibang
+  files:
+    - include/zephyr/pixel/
+    - tests/pixel/
+  labels:
+    - "area: Display"
+    - "area: Video"
+  tests:
+    - pixel.formats
+
 MediaTek Platforms:
   status: maintained
   maintainers:
