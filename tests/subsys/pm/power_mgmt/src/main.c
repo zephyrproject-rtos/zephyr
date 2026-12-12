@@ -17,6 +17,12 @@
 #include <zephyr/pm/policy.h>
 #include "dummy_driver.h"
 
+/**
+ * @brief Power Management Tests
+ * @defgroup power_tests Power Management
+ * @ingroup all_tests
+ */
+
 #define SLEEP_MSEC 100
 #define SLEEP_TIMEOUT K_MSEC(SLEEP_MSEC)
 
@@ -400,7 +406,7 @@ static void notify_pm_state_exit(enum pm_state state)
 
 }
 
-/*
+/**
  * @brief test power idle
  *
  * @details
@@ -509,7 +515,7 @@ static struct pm_notifier notifier = {
 	.state_exit = notify_pm_state_exit,
 };
 
-/*
+/**
  * @brief test power state transition
  *
  * @details
@@ -575,7 +581,7 @@ ZTEST(power_management_1cpu, test_timer_resume_order)
 }
 #endif
 
-/*
+/**
  * @brief notification between system and device
  *
  * @details
@@ -665,6 +671,18 @@ ZTEST(power_management_1cpu, test_empty_states)
 	zassert_equal(state, 0);
 }
 
+/**
+ * @brief Verify a forced power state is used on the next idle entry.
+ *
+ * @details
+ * pm_state_force() bypasses the power management policy: the forced state
+ * must be the one entered when the system next goes idle, which the suite's
+ * state entry hook checks against the forced state.
+ *
+ * @see pm_state_force()
+ *
+ * @ingroup power_tests
+ */
 ZTEST(power_management_1cpu, test_force_state)
 {
 	const struct pm_state_info *cpu_states;
@@ -677,6 +695,55 @@ ZTEST(power_management_1cpu, test_force_state)
 
 	testing_force_state = true;
 	k_sleep(K_SECONDS(1U));
+}
+
+static int errdev_pm_action(const struct device *dev,
+			    enum pm_device_action action)
+{
+	return 0;
+}
+
+PM_DEVICE_DEFINE(errdev, errdev_pm_action);
+
+/* Software-only device used for the action error path checks */
+DEVICE_DEFINE(errdev, "errdev_pm", NULL, PM_DEVICE_GET(errdev), NULL, NULL,
+	      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
+
+/**
+ * @brief Verify the device action error returns.
+ *
+ * @details
+ * Running an action whose target state the device is already in must
+ * report the device is already in that state, and running an action
+ * whose source state does not match the device's current state must
+ * report the transition is not supported, without invoking the device.
+ *
+ * @see pm_device_action_run()
+ *
+ * @ingroup power_tests
+ */
+ZTEST(power_management_1cpu, test_device_action_run_errors)
+{
+	const struct device *dev = DEVICE_GET(errdev);
+	enum pm_device_state state;
+
+	zassert_ok(pm_device_state_get(dev, &state));
+	zassert_equal(state, PM_DEVICE_STATE_ACTIVE);
+
+	/* Already active: resuming reports the state is already reached */
+	zassert_equal(pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME),
+		      -EALREADY);
+
+	/* Turning on expects the off state: unsupported from active */
+	zassert_equal(pm_device_action_run(dev, PM_DEVICE_ACTION_TURN_ON),
+		      -ENOTSUP);
+
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND));
+	zassert_equal(pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND),
+		      -EALREADY);
+
+	/* Restore the active state */
+	zassert_ok(pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME));
 }
 
 ZTEST(power_management_1cpu, test_device_without_pm)
