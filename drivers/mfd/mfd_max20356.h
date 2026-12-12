@@ -844,15 +844,18 @@ struct max20356_mpc_int_ctx {
 struct mfd_max20356_data {
 	/* Serializes register read-modify-writes and the LockMsk/LockUnlock sequence */
 	struct k_mutex lock;
+	/* Guards wdt_active and, with trigger support, the event callbacks */
+	struct k_mutex cb_lock;
+	/* Set while the watchdog holds Int5 (mfd_max20356_wdt_claim()) */
+	bool wdt_active;
+	/* IntMask5 I2cTmoIntM before the claim, restored on release */
+	uint8_t wdt_i2ctmointm;
 #ifdef CONFIG_MFD_MAX20356_TRIGGER
 	const struct device *dev;
 	struct gpio_callback gpio_cb;
-	struct k_mutex cb_lock;
 	max20356_cb_t cb[MAX20356_EVT_MAX];
 	void *cb_user[MAX20356_EVT_MAX];
 	struct max20356_mpc_int_ctx mpc_int[MAX20356_MPC_INT_COUNT];
-	/* Set while the watchdog owns INTB exclusively */
-	bool wdt_active;
 #if defined(CONFIG_MAX20356_TRIGGER_OWN_THREAD)
 	K_KERNEL_STACK_MEMBER(thread_stack, CONFIG_MAX20356_THREAD_STACK_SIZE);
 	struct k_thread thread;
@@ -865,6 +868,11 @@ struct mfd_max20356_data {
 
 #ifdef CONFIG_MFD_MAX20356_TRIGGER
 int mfd_max20356_trigger_init(const struct device *dev);
+
+/* True if a callback is registered for an event group with an Int5 source.
+ * The caller holds cb_lock.
+ */
+bool mfd_max20356_int5_cb_registered(const struct device *dev);
 #endif
 
 #endif /* ZEPHYR_DRIVERS_MFD_MFD_MAX20356_H_ */

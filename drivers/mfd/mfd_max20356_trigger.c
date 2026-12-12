@@ -18,6 +18,8 @@
 LOG_MODULE_REGISTER(mfd_max20356_trig, CONFIG_MFD_LOG_LEVEL);
 
 #define MAX20356_INT_REG_COUNT 6U
+/* Int5 carries WDTmr and I2cTmoInt; reading it feeds the watchdog. */
+#define MAX20356_INT5_INDEX    5U
 
 struct max20356_int_source {
 	uint8_t reg_index;
@@ -73,6 +75,32 @@ static const enum max20356_event max20356_mpc_int_evt[MAX20356_MPC_INT_COUNT] = 
 	[MAX20356_MPC_INT_BUCK3_PGOOD] = MAX20356_EVT_DVS_DONE,
 	[MAX20356_MPC_INT_USBOK] = MAX20356_EVT_USB,
 };
+
+/* True if an Int5 source feeds event group @p evt. */
+static bool max20356_evt_uses_int5(enum max20356_event evt)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(max20356_int_sources); i++) {
+		if ((max20356_int_sources[i].reg_index == MAX20356_INT5_INDEX) &&
+		    (max20356_int_sources[i].evt == evt)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool mfd_max20356_int5_cb_registered(const struct device *dev)
+{
+	struct mfd_max20356_data *data = dev->data;
+
+	for (uint8_t evt = 0; evt < MAX20356_EVT_MAX; evt++) {
+		if ((data->cb[evt] != NULL) && max20356_evt_uses_int5((enum max20356_event)evt)) {
+			return true;
+		}
+	}
+
+	return false;
+}
 
 /* Invoke the registered callback for one event group, if any. */
 static void max20356_dispatch(const struct device *dev, enum max20356_event evt)
@@ -149,15 +177,18 @@ static void max20356_process_int(const struct device *dev)
 	struct mfd_max20356_data *data = dev->data;
 	uint8_t status[MAX20356_INT_REG_COUNT] = {0};
 	uint16_t fired = 0;
-	uint8_t first = 0;
+	uint8_t count = MAX20356_INT_REG_COUNT;
 	int ret;
 
-	/* read only INT5 if watchdog is active */
+	/* An armed watchdog holds Int5: reading it here would feed the watchdog
+	 * and clear I2cTmoInt. Int5 is the last register, so the loop stops before
+	 * it. Its sources are masked, so it cannot hold INTB asserted.
+	 */
 	if (data->wdt_active) {
-		first = 5U;
+		count = MAX20356_INT5_INDEX;
 	}
 
-	for (uint8_t i = first; i < MAX20356_INT_REG_COUNT; i++) {
+	for (uint8_t i = 0; i < count; i++) {
 		ret = mfd_max20356_reg_read(dev, MAX20356_REG_INT0 + i, &status[i]);
 		if (ret < 0) {
 			LOG_ERR("Int%u read failed: %d", i, ret);
@@ -312,8 +343,8 @@ int mfd_max20356_add_callback(const struct device *dev, enum max20356_event evt,
 	}
 
 	k_mutex_lock(&data->cb_lock, K_FOREVER);
-	/* refuse registration of new callbacks while watchdog is active */
-	if (data->wdt_active) {
+	/* An armed watchdog holds Int5: refuse the groups it backs */
+	if (data->wdt_active && max20356_evt_uses_int5(evt)) {
 		k_mutex_unlock(&data->cb_lock);
 		return -EBUSY;
 	}
@@ -356,7 +387,6 @@ int mfd_max20356_trigger_init(const struct device *dev)
 	int ret;
 
 	data->dev = dev;
-	k_mutex_init(&data->cb_lock);
 
 #if defined(CONFIG_MAX20356_TRIGGER_OWN_THREAD)
 	k_sem_init(&data->sem, 0, K_SEM_MAX_LIMIT);
