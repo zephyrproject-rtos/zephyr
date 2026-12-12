@@ -144,6 +144,20 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv,
 
 void bt_smp_update_keys(struct bt_conn *conn);
 
+/* Includes key distribution and remains true while pairing completion
+ * callbacks are being notified.
+ */
+#if defined(CONFIG_BT_SMP)
+bool bt_smp_pairing_in_progress(struct bt_conn *conn);
+#else
+static inline bool bt_smp_pairing_in_progress(struct bt_conn *conn)
+{
+	ARG_UNUSED(conn);
+
+	return false;
+}
+#endif
+
 bool bt_smp_br_supported(void);
 int bt_smp_br_send_pairing_req(struct bt_conn *conn);
 

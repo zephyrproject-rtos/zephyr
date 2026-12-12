@@ -2923,6 +2923,22 @@ static struct bt_smp *smp_chan_get(struct bt_conn *conn)
 	return CONTAINER_OF(chan, struct bt_smp, chan.chan);
 }
 
+bool bt_smp_pairing_in_progress(struct bt_conn *conn)
+{
+	struct bt_smp *smp;
+
+	if (!bt_conn_is_le(conn)) {
+		return false;
+	}
+
+	smp = smp_chan_get(conn);
+	if (smp == NULL) {
+		return false;
+	}
+
+	return atomic_test_bit(smp->flags, SMP_FLAG_PAIRING);
+}
+
 bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv, uint8_t *ltk)
 {
 	struct bt_smp *smp;

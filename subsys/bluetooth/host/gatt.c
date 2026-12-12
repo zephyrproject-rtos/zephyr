@@ -6582,12 +6582,18 @@ static uint8_t gatt_central_addr_res_rsp(struct bt_conn *conn, uint8_t err,
 
 	/* Any other error, or a malformed value, leaves the support unknown,
 	 * to be read again on the next connection.
+	 *
+	 * A read started before re-pairing may finish during key distribution.
+	 * Do not update or persist the working key record in that case.
 	 */
-
-	if (known && keys != NULL) {
+	if (known && keys != NULL && keys->keys != 0 &&
+	    conn->state == BT_CONN_CONNECTED &&
+	    !bt_smp_pairing_in_progress(conn)) {
 		keys->flags |= BT_KEYS_CENTRAL_ADDR_RES_KNOWN;
 		if (supported) {
 			keys->flags |= BT_KEYS_CENTRAL_ADDR_RES_SUPPORT;
+		} else {
+			keys->flags &= ~BT_KEYS_CENTRAL_ADDR_RES_SUPPORT;
 		}
 
 		LOG_DBG("Peer %sable to resolve the target address of directed advertising",
@@ -6686,8 +6692,14 @@ void bt_gatt_encrypt_change(struct bt_conn *conn)
 	add_subscriptions(conn);
 #endif	/* CONFIG_BT_GATT_AUTO_RESUBSCRIBE */
 
-	/* Covers bonds that were created before the support was tracked */
-	gatt_read_central_addr_res(conn);
+	/* Encryption may precede completion of SMP key distribution. New bonds
+	 * are handled by central_addr_res_pairing_complete(); retain this path
+	 * for existing bonds whose support is still unknown.
+	 */
+	if (IS_ENABLED(CONFIG_BT_GATT_AUTO_READ_CENTRAL_ADDR_RES) &&
+	    bt_conn_is_le(conn) && !bt_smp_pairing_in_progress(conn)) {
+		gatt_read_central_addr_res(conn);
+	}
 
 	bt_gatt_foreach_attr(0x0001, 0xffff, update_ccc, &data);
 
