@@ -1,0 +1,6 @@
+board:
+  name: glaz_compact
+  full_name: Glaz Compact
+  vendor: abtc
+  socs:
+    - name: nrf54l15
