@@ -75,6 +75,12 @@
 	};
 
 	clocks {
+		clk_osc: clk-osc {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_K(19200)>;
+			#clock-cells = <0>;
+		};
+
 		clk_uart: clk-uart {
 			compatible = "fixed-clock";
 			clock-frequency = <DT_FREQ_M(48)>;
@@ -125,6 +131,14 @@
 			interrupts = <BCM2835_IRQ_ARM_MAILBOX IRQ_TYPE_LEVEL 0>;
 			#mbox-cells = <1>;
 			status = "okay";
+		};
+
+		cprman: clock-controller@3f101000 {
+			compatible = "brcm,bcm2835-cprman";
+			reg = <0x3f101000 0x2000>;
+			clocks = <&clk_osc>;
+			#clock-cells = <1>;
+			status = "disabled";
 		};
 
 		rng: rng@3f104000 {

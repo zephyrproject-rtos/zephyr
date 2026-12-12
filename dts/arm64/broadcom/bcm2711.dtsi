@@ -64,6 +64,12 @@
 	};
 
 	clocks {
+		clk_osc: clk-osc {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(54)>;
+			#clock-cells = <0>;
+		};
+
 		clk_uart: clk-uart {
 			compatible = "fixed-clock";
 			clock-frequency = <DT_FREQ_M(48)>;
@@ -111,6 +117,14 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			interrupt-parent = <&gic>;
 			#mbox-cells = <1>;
+			status = "disabled";
+		};
+
+		cprman: clock-controller@fe101000 {
+			compatible = "brcm,bcm2711-cprman";
+			reg = <0xfe101000 0x2000>;
+			clocks = <&clk_osc>;
+			#clock-cells = <1>;
 			status = "disabled";
 		};
 
