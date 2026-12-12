@@ -254,7 +254,7 @@ static int mcux_lpc_ctimer_cancel_alarm(const struct device *dev, uint8_t chan_i
 	 * Drop any match flag latched for this channel (see set_alarm) so a
 	 * cancelled alarm cannot be delivered once the channel is re-armed.
 	 */
-	CTIMER_ClearStatusFlags(config->base, (1U << chan_id));
+	CTIMER_ClearStatusFlags(config->base, BIT(chan_id));
 
 	data->channels[chan_id].alarm_callback = NULL;
 	data->channels[chan_id].alarm_user_data = NULL;
@@ -500,7 +500,7 @@ static void mcux_lpc_ctimer_isr(const struct device *dev)
 	uint32_t ticks = mcux_lpc_ctimer_read(config->base);
 
 	for (uint8_t chan = 0; chan < NUM_CHANNELS; chan++) {
-		uint8_t channel_mask = 0x01 << chan;
+		uint8_t channel_mask = BIT(chan);
 
 		if (((interrupt_stat & channel_mask) != 0) &&
 		    (data->channels[chan].alarm_callback != NULL)) {
@@ -548,7 +548,7 @@ static void mcux_lpc_ctimer_isr(const struct device *dev)
 #endif /* CONFIG_COUNTER_CAPTURE */
 
 #ifdef CONFIG_COUNTER_MCUX_CTIMER_RESERVE_CHANNEL_FOR_SETTOP
-	if (((interrupt_stat & (0x01 << NUM_CHANNELS)) != 0) && data->top_callback) {
+	if (((interrupt_stat & BIT(NUM_CHANNELS)) != 0) && data->top_callback) {
 		data->top_callback(dev, data->top_user_data);
 	}
 #endif
