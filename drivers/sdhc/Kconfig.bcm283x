@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+config SDHC_BCM283X
+	bool "BCM283x SD host controllers"
+	default y
+	depends on DT_HAS_BRCM_BCM2835_SDHCI_ENABLED || DT_HAS_BRCM_BCM2711_EMMC2_ENABLED
+	select SDHC_STANDARD_CORE
+	select SDHC_SUPPORTS_NATIVE_MODE
+	select SDHC_SUPPORTS_UHS
+	select CACHE_MANAGEMENT if DCACHE
+	select DMA if $(dt_compat_any_has_prop,$(DT_COMPAT_BRCM_BCM2835_SDHCI),dmas)
+	select PINCTRL if $(dt_compat_any_has_prop,$(DT_COMPAT_BRCM_BCM2835_SDHCI),pinctrl-0) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_BRCM_BCM2711_EMMC2),pinctrl-0)
+	select REGULATOR if $(dt_compat_any_has_prop,$(DT_COMPAT_BRCM_BCM2835_SDHCI),vmmc-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_BRCM_BCM2835_SDHCI),vqmmc-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_BRCM_BCM2711_EMMC2),vmmc-supply) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_BRCM_BCM2711_EMMC2),vqmmc-supply)
+	help
+	  Enable the driver for the SDHCI controller of the BCM283x and the
+	  EMMC2 controller of the BCM2711.
+
+if SDHC_BCM283X
+
+config SDHC_BUFFER_ALIGNMENT
+	default DCACHE_LINE_SIZE if DCACHE
+	default 4
+
+endif # SDHC_BCM283X

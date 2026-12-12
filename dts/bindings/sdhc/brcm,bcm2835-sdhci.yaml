@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+title: Broadcom BCM283x SDHCI host controller
+
+description: |
+  SD Host Controller Specification 3.00 controller without a Capabilities
+  register: the driver takes it as a 3.3 V high speed controller. The pins
+  come from pinctrl-0.
+
+  The controller has no DMA of its own. With dmas the DMA controller of the
+  SoC moves the data of cache line aligned transfers; other transfers, and
+  all of them without dmas, go through the Buffer Data Port.
+
+compatible: "brcm,bcm2835-sdhci"
+
+include: brcm,bcm283x-sdhci-common.yaml
+
+properties:
+  dmas:
+    description: DMA controller and the request line of the Buffer Data Port.
+
+  dma-names:
+    description: Must be "rx-tx".
