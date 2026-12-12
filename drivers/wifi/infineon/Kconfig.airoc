@@ -36,8 +36,7 @@ config WIFI_AIROC_NATIVE
 	  Use the driver that talks to the AIROC device directly instead of
 	  the one built on the Wi-Fi Host Driver library. It is a station
 	  with open, WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439,
-	  for CYW43439 and CYW55500 on SDIO or gSPI. Connect ignores the
-	  BSSID, channel, band, MFP setting and timeout of the request.
+	  for CYW43439 and CYW55500 on SDIO or gSPI.
 
 endchoice
 
