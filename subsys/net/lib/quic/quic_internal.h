@@ -1398,6 +1398,11 @@ __net_socket struct quic_context {
 		struct k_sem stream_sem;
 	} incoming;
 
+	/** Raised when the peer raises its limit of bidirectional streams or
+	 * the connection ends, for a poll() that waits for POLLOUT.
+	 */
+	struct k_poll_signal stream_credit;
+
 #if defined(CONFIG_NET_STATISTICS_QUIC)
 	struct net_stats_quic stats;
 	uint64_t stats_started_at_ms;

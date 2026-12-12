@@ -3566,6 +3566,9 @@ ZTESTABLE_STATIC void quic_endpoint_notify_streams_closed(struct quic_endpoint *
 
 		/* This will release any accepts waiting on this stream */
 		k_sem_give(&ctx->incoming.stream_sem);
+
+		/* and a poll() that waits for a stream to open */
+		k_poll_signal_raise(&ctx->stream_credit, 0);
 	}
 
 	k_mutex_unlock(&contexts_lock);
@@ -6480,6 +6483,7 @@ static struct quic_context *quic_context_init(struct quic_context *ctx)
 	 * non-empty.
 	 */
 	k_sem_init(&ctx->incoming.stream_sem, 0, K_SEM_MAX_LIMIT);
+	k_poll_signal_init(&ctx->stream_credit);
 
 	sys_slist_init(&ctx->endpoints);
 	sys_slist_init(&ctx->streams);
