@@ -75,6 +75,18 @@
 			clock-frequency = <DT_FREQ_M(500)>;
 			#clock-cells = <0>;
 		};
+
+		clk_emmc: clk-emmc {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(250)>;
+			#clock-cells = <0>;
+		};
+
+		clk_emmc2: clk-emmc2 {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(100)>;
+			#clock-cells = <0>;
+		};
 	};
 
 	soc {
@@ -264,6 +276,28 @@
 			interrupts = <GIC_SPI 93 IRQ_TYPE_LEVEL
 				      IRQ_DEFAULT_PRIORITY>;
 			clock-frequency = <DT_FREQ_M(500)>;
+			status = "disabled";
+		};
+
+		sdhci: mmc@fe300000 {
+			compatible = "brcm,bcm2835-sdhci";
+			reg = <0xfe300000 0x100>;
+			interrupts = <GIC_SPI 126 IRQ_TYPE_LEVEL
+				      IRQ_DEFAULT_PRIORITY>;
+			clocks = <&clk_emmc>;
+			dmas = <&dma 11>;
+			dma-names = "rx-tx";
+			max-bus-freq = <DT_FREQ_M(50)>;
+			status = "disabled";
+		};
+
+		emmc2: mmc@fe340000 {
+			compatible = "brcm,bcm2711-emmc2";
+			reg = <0xfe340000 0x100>;
+			interrupts = <GIC_SPI 126 IRQ_TYPE_LEVEL
+				      IRQ_DEFAULT_PRIORITY>;
+			clocks = <&clk_emmc2>;
+			max-bus-freq = <DT_FREQ_M(100)>;
 			status = "disabled";
 		};
 

@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+title: Broadcom BCM2711 EMMC2 SD host controller
+
+description: |
+  SD Host Controller Specification 3.00 controller with dedicated pins. The
+  controller does not switch the supplies of the card: 1.8 V signaling needs
+  vqmmc-supply.
+
+compatible: "brcm,bcm2711-emmc2"
+
+include: brcm,bcm283x-sdhci-common.yaml

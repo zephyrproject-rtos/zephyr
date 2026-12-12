@@ -24,6 +24,7 @@
 	aliases {
 		die-temp0 = &vc_thermal;
 		sdhc0 = &sdhost;
+		sdhc1 = &sdhci;
 	};
 
 	reserved-memory {
@@ -59,6 +60,18 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart1_gpio14>;
 	current-speed = <115200>;
+	status = "okay";
+};
+
+&dma {
+	status = "okay";
+};
+
+&sdhci {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sd1_gpio34>;
+	bus-width = <4>;
+	broken-cd;
 	status = "okay";
 };
 
