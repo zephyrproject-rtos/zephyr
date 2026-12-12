@@ -490,6 +490,11 @@ Other notable changes
     initialization, including builds without system power management. See the
     :ref:`migration guide <migration_4.6>` for downstream voltage configuration.
 
+* Raspberry Pi
+
+  * RP2040 now supports 200 MHz system and peripheral clocks. The default remains 125 MHz.
+    Use the :ref:`snippet-rp2040-200mhz` snippet to enable 200 MHz operation.
+
 * Sensors
 
   * :dtcompatible:`bosch,bme680` also supports the BME688 and BME690, detected at runtime from

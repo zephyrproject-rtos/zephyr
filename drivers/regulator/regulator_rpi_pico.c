@@ -5,9 +5,11 @@
 
 #define DT_DRV_COMPAT raspberrypi_core_supply_regulator
 
+#include <soc.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/regulator.h>
 #include <zephyr/dt-bindings/regulator/rpi_pico.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/linear_range.h>
 #include <zephyr/toolchain.h>
 
@@ -17,6 +19,10 @@
 #else
 #include <hardware/regs/vreg_and_chip_reset.h>
 #include <hardware/structs/vreg_and_chip_reset.h>
+#include <pico.h>
+
+#define RP2040_VREG_BOOST_MIN_UV 1150000
+#define RP2040_VREG_SETTLE_CYCLES 200000U
 #endif
 
 static const struct linear_range core_ranges[] = {
@@ -69,7 +75,7 @@ static void regulator_rpi_pico_wait_powman(const struct device *dev)
 	const struct regulator_rpi_pico_config *config = dev->config;
 
 	while (config->reg->vreg & POWMAN_VREG_UPDATE_IN_PROGRESS_BITS) {
-		k_usleep(10);
+		;
 	}
 }
 #endif
@@ -189,7 +195,23 @@ static int regulator_rpi_pico_init(const struct device *dev)
 
 	regulator_common_data_init(dev);
 
-	return regulator_common_init(dev, true);
+	int ret = regulator_common_init(dev, true);
+
+#if defined(CONFIG_SOC_SERIES_RP2040) && defined(CONFIG_CLOCK_CONTROL_RPI_PICO) && \
+	DT_PROP(DT_NODELABEL(clk_sys), clock_frequency) > RP2040_VREG_BOOST_THRESHOLD_HZ
+	int32_t voltage_uv;
+
+	if (ret < 0 || regulator_rpi_pico_get_voltage(dev, &voltage_uv) < 0 ||
+	    voltage_uv < RP2040_VREG_BOOST_MIN_UV) {
+		/* Clock control must not start without the voltage required by clk_sys. */
+		k_panic();
+	}
+
+	/* Wait at least 1 ms at any supported CPU clock rate before clock initialization. */
+	busy_wait_at_least_cycles(RP2040_VREG_SETTLE_CYCLES);
+#endif
+
+	return ret;
 }
 
 static DEVICE_API(regulator, api) = {
@@ -207,14 +229,14 @@ static DEVICE_API(regulator, api) = {
 	static struct regulator_rpi_pico_data data_##inst;                                         \
                                                                                                    \
 	static const struct regulator_rpi_pico_config config_##inst = {                            \
-		.common = REGULATOR_DT_COMMON_CONFIG_INIT(inst),                                   \
+		.common = REGULATOR_DT_INST_COMMON_CONFIG_INIT(inst),                              \
 		.reg = (REG_PICO_TYPE * const)DT_INST_REG_ADDR(inst),                              \
 		.brown_out_detection = DT_INST_PROP(inst, raspberrypi_brown_out_detection),        \
 		.brown_out_threshold = DT_INST_ENUM_IDX(inst, raspberrypi_brown_out_threshold),    \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, regulator_rpi_pico_init, NULL, &data_##inst, &config_##inst,   \
-			      POST_KERNEL, CONFIG_REGULATOR_RPI_PICO_INIT_PRIORITY, &api);         \
+			      PRE_KERNEL_1, CONFIG_REGULATOR_RPI_PICO_INIT_PRIORITY, &api);        \
 	IF_ENABLED(CONFIG_SOC_SERIES_RP2040,                                                       \
 		   (BUILD_ASSERT(DT_INST_ENUM_IDX(inst, raspberrypi_brown_out_threshold) < 16,     \
 		   "On RP2040, BOD threshold must be lower than 1161000");))                       \
