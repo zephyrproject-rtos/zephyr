@@ -99,9 +99,10 @@ static int cmd_cap_acceptor_init(const struct shell *sh, size_t argc,
 			  0x22, 0xfd, 0xa1, 0x21, 0x09, 0x7d, 0x7d, 0x45 },
 		.cb = &csip_set_member_cbs,
 	};
+	size_t argn = 1U;
 	int err = 0;
 
-	for (size_t argn = 1U; argn < argc; argn++) {
+	while (argn < argc) {
 		const char *arg = argv[argn];
 
 		if (strcmp(arg, "size") == 0) {
@@ -176,6 +177,8 @@ static int cmd_cap_acceptor_init(const struct shell *sh, size_t argc,
 
 			return SHELL_CMD_HELP_PRINTED;
 		}
+
+		argn++;
 	}
 
 	err = bt_cap_acceptor_register(&param, &cap_csip_svc_inst);
