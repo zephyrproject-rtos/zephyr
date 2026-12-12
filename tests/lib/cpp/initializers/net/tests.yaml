@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+common:
+  tags: cpp
+  platform_allow:
+    - native_sim/native
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native
+    - native_sim/native/64
+tests:
+  cpp.initializers.net.c: {}
+  cpp.initializers.net.cpp20:
+    extra_configs:
+      - CONFIG_CPP=y
+      - CONFIG_STD_CPP20=y
