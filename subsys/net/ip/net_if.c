@@ -7074,7 +7074,7 @@ const char *net_if_oper_state2str(enum net_if_oper_state state)
 
 static void update_operational_state(struct net_if *iface)
 {
-	enum net_if_oper_state prev_state = iface->if_dev->oper_state;
+	enum net_if_oper_state prev_state = iface->oper_state;
 	enum net_if_oper_state new_state = NET_IF_OPER_UNKNOWN;
 
 	if (!net_if_is_admin_up(iface)) {
@@ -7773,9 +7773,6 @@ void net_if_init(void)
 	net_tc_tx_init();
 
 	STRUCT_SECTION_FOREACH(net_if, iface) {
-
-		NET_ASSERT(iface->if_dev != NULL);
-
 		init_iface(iface);
 
 #if defined(CONFIG_NET_INTERFACE_NAME)
