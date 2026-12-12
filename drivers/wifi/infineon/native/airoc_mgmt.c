@@ -55,7 +55,8 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_ESCAN_VERSION  0U
 #define AIROC_ESCAN_ACTION   4U
 #define AIROC_ESCAN_SYNC_ID  6U
-#define AIROC_ESCAN_BSSID    44U /* after the empty SSID */
+#define AIROC_ESCAN_SSID     8U /* length, then the name */
+#define AIROC_ESCAN_BSSID    44U
 #define AIROC_ESCAN_BSS_TYPE 50U
 #define AIROC_ESCAN_TYPE     51U
 #define AIROC_ESCAN_TIMES    52U /* probe count and three dwell times */
@@ -89,12 +90,25 @@ struct airoc_scan_arg {
 	scan_result_cb_t cb;
 };
 
+static void airoc_join_scan_result(const struct device *dev, const struct wifi_scan_result *res);
+static void airoc_join_scanned(const struct device *dev, int status);
+
+/* A scan without a callback is the one an auto join runs. */
+static bool airoc_scan_for_join(const struct airoc_scan *scan)
+{
+	return IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) && scan->cb == NULL;
+}
+
 static void airoc_scan_end(const struct device *dev, int status)
 {
 	struct airoc_data *data = dev->data;
 
 	data->scan.state = AIROC_SCAN_IDLE;
-	data->scan.cb(data->iface, status, NULL);
+	if (airoc_scan_for_join(&data->scan)) {
+		airoc_join_scanned(dev, status);
+	} else {
+		data->scan.cb(data->iface, status, NULL);
+	}
 }
 
 static void airoc_scan_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
@@ -111,7 +125,7 @@ static void airoc_scan_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 	}
 }
 
-/* Start or abort a scan of all channels for any network. */
+/* Start or abort a scan of all channels, for the network of the join or any network. */
 static void airoc_scan_send(const struct device *dev, uint16_t action, bool passive)
 {
 	struct airoc_data *data = dev->data;
@@ -122,6 +136,11 @@ static void airoc_scan_send(const struct device *dev, uint16_t action, bool pass
 	sys_put_le32(1, &p[AIROC_ESCAN_VERSION]);
 	sys_put_le16(action, &p[AIROC_ESCAN_ACTION]);
 	sys_put_le16(scan->sync_id, &p[AIROC_ESCAN_SYNC_ID]);
+	if (airoc_scan_for_join(scan)) {
+		/* Asks for it by name, so a hidden network answers too. */
+		sys_put_le32(data->join.ssid_len, &p[AIROC_ESCAN_SSID]);
+		memcpy(&p[AIROC_ESCAN_SSID + 4U], data->join.ssid, data->join.ssid_len);
+	}
 	memset(&p[AIROC_ESCAN_BSSID], 0xFF, WIFI_MAC_ADDR_LEN); /* any BSSID */
 	p[AIROC_ESCAN_BSS_TYPE] = 2;                            /* any BSS type */
 	p[AIROC_ESCAN_TYPE] = passive ? 1U : 0U;
@@ -254,7 +273,11 @@ static void airoc_scan_result(const struct device *dev, const struct airoc_event
 		ie_len = 0;
 	}
 	res.security = airoc_bss_security(sys_get_le16(&b[AIROC_BSS_CAP]), &b[ie_off], ie_len);
-	data->scan.cb(data->iface, 0, &res);
+	if (airoc_scan_for_join(&data->scan)) {
+		airoc_join_scan_result(dev, &res);
+	} else {
+		data->scan.cb(data->iface, 0, &res);
+	}
 }
 
 /* Join */
@@ -525,6 +548,19 @@ static void airoc_join_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 	}
 }
 
+/* A scan finds the security of the network. No scan or control request is in flight. */
+static void airoc_join_scan(const struct device *dev)
+{
+	static const struct airoc_scan_arg join_scan; /* no callback */
+	struct airoc_data *data = dev->data;
+	struct airoc_join *join = &data->join;
+
+	join->security = WIFI_SECURITY_TYPE_UNKNOWN;
+	memset(&join->val, 0, sizeof(join->val));
+	(void)airoc_scan_request(dev, &join_scan);
+	join->state = AIROC_JOIN_SCAN;
+}
+
 static int airoc_join_request(const struct device *dev, const struct wifi_connect_req_params *p)
 {
 	struct airoc_data *data = dev->data;
@@ -557,6 +593,14 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 			return -EINVAL;
 		}
 		break;
+	case WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL:
+		if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO)) {
+			if (key == NULL || key_len < WIFI_PSK_MIN_LEN || key_len > key_max) {
+				return -EINVAL;
+			}
+			break;
+		}
+		__fallthrough;
 	default:
 		return -ENOTSUP;
 	}
@@ -574,9 +618,112 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	join->tries = 0;
 	join->was_up = false;
 	join->user_left = false;
-	airoc_join_config(dev);
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) &&
+	    p->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
+		airoc_join_scan(dev);
+	} else {
+		airoc_join_config(dev);
+	}
 
 	return 0;
+}
+
+static const enum wifi_security_type airoc_auto_sec[AIROC_AUTO_SECS] = {
+	WIFI_SECURITY_TYPE_WPA_PSK,
+	WIFI_SECURITY_TYPE_PSK,
+	WIFI_SECURITY_TYPE_SAE,
+};
+
+/* Count an access point under each security of airoc_auto_sec it takes. */
+static void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_result *res)
+{
+	/* The CYW55500 firmware has no SAE. */
+	uint8_t sae = IS_ENABLED(CONFIG_CYW55500) ? 0U : BIT(2);
+	uint8_t take;
+
+	switch (res->security) {
+	case WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL:
+		take = BIT(1) | sae;
+		break;
+	case WIFI_SECURITY_TYPE_SAE:
+		take = sae;
+		break;
+	case WIFI_SECURITY_TYPE_PSK:
+		take = BIT(1);
+		break;
+	case WIFI_SECURITY_TYPE_WPA_PSK:
+		take = BIT(0);
+		break;
+	default:
+		take = 0U;
+		break;
+	}
+	for (size_t i = 0; i < AIROC_AUTO_SECS; i++) {
+		struct airoc_auto_bss *f = &found[i];
+
+		if ((take & BIT(i)) == 0U) {
+			continue;
+		}
+		if (f->count == 0U || res->rssi > f->rssi) {
+			f->rssi = res->rssi;
+			f->channel = res->channel;
+			f->band = res->band;
+			memcpy(f->bssid, res->mac, sizeof(f->bssid));
+		}
+		f->count++;
+	}
+}
+
+/*
+ * Access points with the same name can differ. Pick the security most of them
+ * take, the stronger one on a tie, and return the strongest access point with
+ * it, or NULL when none takes a security the driver can use.
+ */
+static const struct airoc_auto_bss *airoc_auto_pick(const struct airoc_auto_bss *found,
+						    enum wifi_security_type *security)
+{
+	const struct airoc_auto_bss *best = NULL;
+
+	for (size_t i = 0; i < AIROC_AUTO_SECS; i++) {
+		if (found[i].count > 0U && (best == NULL || found[i].count >= best->count)) {
+			best = &found[i];
+			*security = airoc_auto_sec[i];
+		}
+	}
+
+	return best;
+}
+
+static void airoc_join_scan_result(const struct device *dev, const struct wifi_scan_result *res)
+{
+	struct airoc_data *data = dev->data;
+	struct airoc_join *join = &data->join;
+
+	if (res->ssid_length != join->ssid_len ||
+	    memcmp(res->ssid, join->ssid, join->ssid_len) != 0) {
+		return;
+	}
+	join->security = WIFI_SECURITY_TYPE_NONE; /* the network is there */
+	airoc_auto_count(join->val.found, res);
+}
+
+static void airoc_join_scanned(const struct device *dev, int status)
+{
+	struct airoc_data *data = dev->data;
+	struct airoc_join *join = &data->join;
+
+	if (join->state != AIROC_JOIN_SCAN) {
+		/* A disconnect request ended the join. */
+		return;
+	}
+	if (status == 0 && airoc_auto_pick(join->val.found, &join->security) != NULL) {
+		airoc_join_config(dev);
+		return;
+	}
+	join->status = (status == 0 && join->security == WIFI_SECURITY_TYPE_UNKNOWN)
+			       ? WIFI_STATUS_CONN_AP_NOT_FOUND
+			       : WIFI_STATUS_CONN_FAIL;
+	airoc_join_end(dev);
 }
 
 static void airoc_join_event(const struct device *dev, const struct airoc_event *ev)
