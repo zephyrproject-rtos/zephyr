@@ -14,8 +14,27 @@ tests:
       - EXTRA_DTC_OVERLAY_FILE=overlays/mipi_dbi_bitbang.overlay
   drivers.mipi_dbi.config:
     platform_allow:
-      - native_sim
+      - native_sim/native
+      - native_sim/native/64
+    extra_args:
+      - DTC_OVERLAY_FILE=boards/native_sim.overlay
     extra_configs:
+      - CONFIG_GPIO=y
+      - CONFIG_SPI=y
+      - CONFIG_MIPI_DBI_SPI=n
+  drivers.mipi_dbi.config.cpp20:
+    tags: cpp
+    platform_allow:
+      - native_sim/native
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native
+      - native_sim/native/64
+    extra_args:
+      - DTC_OVERLAY_FILE=boards/native_sim.overlay
+    extra_configs:
+      - CONFIG_CPP=y
+      - CONFIG_STD_CPP20=y
       - CONFIG_GPIO=y
       - CONFIG_SPI=y
       - CONFIG_MIPI_DBI_SPI=n
