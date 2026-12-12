@@ -6253,7 +6253,7 @@ ZTEST(net_socket_quic, test_463_finished_wrong_length_is_rejected)
 }
 
 /* RFC 9001 6: the TLS KeyUpdate message is prohibited in QUIC and must be
- * rejected as a protocol violation, not silently ignored.
+ * rejected with the unexpected_message alert, not silently ignored.
  */
 ZTEST(net_socket_quic, test_461_tls_keyupdate_is_rejected)
 {
@@ -6268,8 +6268,192 @@ ZTEST(net_socket_quic, test_461_tls_keyupdate_is_rejected)
 
 	ret = process_handshake_message(&ctx, TLS_HS_KEY_UPDATE,
 					body, sizeof(body), full_msg, sizeof(full_msg));
-	zassert_equal(ret, -EPROTO,
-		      "TLS KeyUpdate must be rejected with -EPROTO (%d)", ret);
+	zassert_equal(ret, -ENOMSG,
+		      "TLS KeyUpdate must be rejected with -ENOMSG (%d)", ret);
+}
+
+/* RFC 9001 6: "Endpoints MUST treat the receipt of a TLS KeyUpdate message
+ * as a connection error of type 0x010a, equivalent to a fatal TLS alert of
+ * unexpected_message".
+ */
+ZTEST(net_socket_quic, test_593_tls_keyupdate_closes_with_unexpected_message)
+{
+	static const uint8_t payload[] = {
+		QUIC_FRAME_TYPE_CRYPTO, 0x00, 0x05,
+		TLS_HS_KEY_UPDATE, 0x00, 0x00, 0x01, 0x00,
+	};
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	bool ack_only = false;
+	int ret;
+
+	ep->crypto.initial.initialized = true;
+	ep->crypto.tls.is_initialized = true;
+	ep->crypto.tls.ep = ep;
+	ep->crypto.tls.state = QUIC_TLS_STATE_CONNECTED;
+	ep->crypto.rx_buf_level = QUIC_SECRET_LEVEL_APPLICATION;
+	quic_test_crypto_close_code = UINT64_MAX;
+
+	ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION,
+					 payload, sizeof(payload), sizeof(payload),
+					 &ack_only);
+
+	zexpect_true(ret < 0, "TLS KeyUpdate must end the connection (%d)", ret);
+	zexpect_equal(quic_test_crypto_close_code,
+		      QUIC_ERROR_CRYPTO_BASE + QUIC_CRYPTO_ERROR_UNEXPECTED_MESSAGE,
+		      "TLS KeyUpdate closed with 0x%" PRIx64 ", expected 0x10a",
+		      quic_test_crypto_close_code);
+}
+
+/* RFC 8446 ch. 4: "A peer which receives a handshake message in an
+ * unexpected order MUST abort the handshake with an "unexpected_message"
+ * alert." Each message also belongs to one encryption level.
+ */
+ZTEST(net_socket_quic, test_594_tls_message_order)
+{
+	static const struct {
+		bool is_server;
+		bool cert_requested;
+		enum quic_tls_state state;
+		enum quic_secret_level level;
+		uint8_t msg_type;
+		int expected;
+	} cases[] = {
+		{ true, false, QUIC_TLS_STATE_WAIT_CLIENT_HELLO, QUIC_SECRET_LEVEL_INITIAL,
+		  TLS_HS_CLIENT_HELLO, 0 },
+		{ true, false, QUIC_TLS_STATE_WAIT_CLIENT_HELLO, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CLIENT_HELLO, -ENOMSG },
+		{ true, false, QUIC_TLS_STATE_WAIT_FINISHED, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CLIENT_HELLO, -ENOMSG },
+		{ true, false, QUIC_TLS_STATE_WAIT_FINISHED, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_FINISHED, 0 },
+		{ true, false, QUIC_TLS_STATE_WAIT_CERT, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CERTIFICATE, 0 },
+		{ true, false, QUIC_TLS_STATE_WAIT_CERT, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_FINISHED, -ENOMSG },
+		{ true, false, QUIC_TLS_STATE_WAIT_CERT, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CERTIFICATE_REQUEST, -ENOMSG },
+		{ true, false, QUIC_TLS_STATE_WAIT_CERT_VERIFY, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_FINISHED, -ENOMSG },
+		{ true, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  TLS_HS_NEW_SESSION_TICKET, -ENOMSG },
+		{ true, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  TLS_HS_CLIENT_HELLO, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_INITIAL, QUIC_SECRET_LEVEL_INITIAL,
+		  TLS_HS_SERVER_HELLO, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_WAIT_SERVER_HELLO, QUIC_SECRET_LEVEL_INITIAL,
+		  TLS_HS_SERVER_HELLO, 0 },
+		{ false, false, QUIC_TLS_STATE_WAIT_SERVER_HELLO, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_ENCRYPTED_EXTENSIONS, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_WAIT_ENCRYPTED_EXTENSIONS,
+		  QUIC_SECRET_LEVEL_HANDSHAKE, TLS_HS_ENCRYPTED_EXTENSIONS, 0 },
+		{ false, false, QUIC_TLS_STATE_WAIT_ENCRYPTED_EXTENSIONS,
+		  QUIC_SECRET_LEVEL_INITIAL, TLS_HS_ENCRYPTED_EXTENSIONS, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_WAIT_ENCRYPTED_EXTENSIONS,
+		  QUIC_SECRET_LEVEL_HANDSHAKE, TLS_HS_SERVER_HELLO, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_WAIT_CERT, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CERTIFICATE_REQUEST, 0 },
+		{ false, true, QUIC_TLS_STATE_WAIT_CERT, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CERTIFICATE_REQUEST, -ENOMSG },
+		{ false, true, QUIC_TLS_STATE_WAIT_CERT, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CERTIFICATE, 0 },
+		{ false, false, QUIC_TLS_STATE_WAIT_CERT, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CERTIFICATE_VERIFY, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_WAIT_CERT, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_FINISHED, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_WAIT_CERT_VERIFY, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CERTIFICATE, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_WAIT_CERT_VERIFY, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_CERTIFICATE_VERIFY, 0 },
+		{ false, false, QUIC_TLS_STATE_WAIT_FINISHED, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_ENCRYPTED_EXTENSIONS, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_WAIT_FINISHED, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_FINISHED, 0 },
+		{ false, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  TLS_HS_NEW_SESSION_TICKET, 0 },
+		{ false, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_HANDSHAKE,
+		  TLS_HS_NEW_SESSION_TICKET, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  TLS_HS_FINISHED, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  TLS_HS_ENCRYPTED_EXTENSIONS, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  TLS_HS_CERTIFICATE, -ENOMSG },
+		/* RFC 9001 ch. 4.4: no post-handshake client authentication */
+		{ false, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  TLS_HS_CERTIFICATE_REQUEST, -EPROTO },
+		{ false, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  TLS_HS_KEY_UPDATE, -ENOMSG },
+		{ false, false, QUIC_TLS_STATE_CONNECTED, QUIC_SECRET_LEVEL_APPLICATION,
+		  0xfe, -ENOMSG },
+	};
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	struct quic_tls_context ctx = { 0 };
+	int ret;
+
+	ctx.ep = ep;
+
+	for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+		ep->is_server = cases[i].is_server;
+		ctx.server_requested_cert = cases[i].cert_requested;
+		ctx.state = cases[i].state;
+
+		ret = tls_check_message_order(&ctx, cases[i].level, cases[i].msg_type);
+		zexpect_equal(ret, cases[i].expected,
+			      "Case %zu: server %d in state %d, message %u at level %d gave %d",
+			      i, cases[i].is_server, cases[i].state, cases[i].msg_type,
+			      cases[i].level, ret);
+	}
+}
+
+/* After the handshake, a client refuses a Finished and a CertificateRequest
+ * in a 1-RTT packet (RFC 8446 ch. 4, RFC 9001 ch. 4.4) and stays connected.
+ */
+ZTEST(net_socket_quic, test_595_tls_handshake_message_after_handshake)
+{
+	static const struct {
+		uint8_t msg_type;
+		uint64_t close_code;
+	} cases[] = {
+		{ TLS_HS_FINISHED,
+		  QUIC_ERROR_CRYPTO_BASE + QUIC_CRYPTO_ERROR_UNEXPECTED_MESSAGE },
+		{ TLS_HS_CERTIFICATE_REQUEST, QUIC_ERROR_PROTOCOL_VIOLATION },
+	};
+	uint8_t payload[3 + 4 + 32];
+	bool ack_only = false;
+	int ret;
+
+	for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+		struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+
+		memset(payload, 0, sizeof(payload));
+		payload[0] = QUIC_FRAME_TYPE_CRYPTO;
+		payload[1] = 0x00;
+		payload[2] = sizeof(payload) - 3U;
+		payload[3] = cases[i].msg_type;
+		sys_put_be24(sizeof(payload) - 7U, &payload[4]);
+
+		ep->crypto.initial.initialized = true;
+		ep->crypto.tls.is_initialized = true;
+		ep->crypto.tls.ep = ep;
+		ep->crypto.tls.state = QUIC_TLS_STATE_CONNECTED;
+		ep->crypto.rx_buf_level = QUIC_SECRET_LEVEL_APPLICATION;
+		quic_test_crypto_close_code = UINT64_MAX;
+
+		ret = handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION,
+						 payload, sizeof(payload), sizeof(payload),
+						 &ack_only);
+
+		zexpect_true(ret < 0, "Case %zu: message %u was accepted (%d)",
+			     i, cases[i].msg_type, ret);
+		zexpect_equal(quic_test_crypto_close_code, cases[i].close_code,
+			      "Case %zu: message %u closed with 0x%" PRIx64 ", expected 0x%" PRIx64,
+			      i, cases[i].msg_type, quic_test_crypto_close_code,
+			      cases[i].close_code);
+		zexpect_equal(ep->crypto.tls.state, QUIC_TLS_STATE_CONNECTED,
+			      "Case %zu: TLS state changed to %d", i, ep->crypto.tls.state);
+		zexpect_false(ep->crypto.tls.server_requested_cert,
+			      "Case %zu: a client certificate is now requested", i);
+	}
 }
 
 ZTEST(net_socket_quic, test_465_external_psk_handshake_can_exchange_data)
@@ -12664,8 +12848,8 @@ ZTEST(net_socket_quic, test_568_handshake_packets_are_acknowledged)
 ZTEST(net_socket_quic, test_576_crypto_data_is_split_across_packets)
 {
 	const enum quic_secret_level level = QUIC_SECRET_LEVEL_APPLICATION;
-	/* A handshake message of a type that the receiver skips, and that
-	 * one packet does not hold.
+	/* A NewSessionTicket that one packet does not hold. An extension of
+	 * a type that the receiver skips makes it this long.
 	 */
 	static uint8_t msg[1700];
 	static uint8_t rx_buffer[sizeof(test_ep_a.crypto.rx_buffer)];
@@ -12674,6 +12858,7 @@ ZTEST(net_socket_quic, test_576_crypto_data_is_split_across_packets)
 	struct quic_endpoint *server_ep;
 	uint32_t offset;
 	uint64_t packets;
+	size_t pos;
 	int ret;
 
 	reset_test_connect(&peers, "127.0.0.1:54376", "127.0.0.1:19976");
@@ -12699,9 +12884,20 @@ ZTEST(net_socket_quic, test_576_crypto_data_is_split_across_packets)
 	packets = server_ep->tx_pn.application;
 	memcpy(rx_buffer, server_ep->crypto.rx_buffer, sizeof(rx_buffer));
 
-	memset(msg, 0xa5, sizeof(msg));
-	msg[0] = 0xfe;
+	memset(msg, 0, sizeof(msg));
+	msg[0] = TLS_HS_NEW_SESSION_TICKET;
 	sys_put_be24(sizeof(msg) - 4U, &msg[1]);
+	pos = 4U;
+	sys_put_be32(3600U, &msg[pos]);		/* ticket_lifetime */
+	pos += 8U;				/* and ticket_age_add */
+	msg[pos++] = 1U;			/* ticket_nonce */
+	msg[pos++] = 0x01;
+	sys_put_be16(16U, &msg[pos]);		/* ticket */
+	pos += 2U + 16U;
+	sys_put_be16(sizeof(msg) - pos - 2U, &msg[pos]);	/* extensions */
+	pos += 2U;
+	sys_put_be16(0xfafaU, &msg[pos]);	/* RFC 8701 GREASE type */
+	sys_put_be16(sizeof(msg) - pos - 4U, &msg[pos + 2U]);
 
 	ret = quic_tls_send_callback(server_ep, level, msg, sizeof(msg));
 	zassert_ok(ret, "Failed to send the message (%d)", ret);
