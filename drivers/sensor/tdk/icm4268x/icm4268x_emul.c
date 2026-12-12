@@ -454,15 +454,21 @@ static const struct emul_sensor_driver_api icm4268x_emul_sensor_driver_api = {
 #define ICM4268X_EMUL_WHO_AM_I(n)                                                                  \
 	COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, invensense_icm42686), (WHO_AM_I_ICM42686),         \
 		    (COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, invensense_iim42653),                  \
-				 (WHO_AM_I_IIM42653), (WHO_AM_I_ICM42688))))
+				 (WHO_AM_I_IIM42653),                                              \
+				 (COND_CODE_1(DT_INST_NODE_HAS_COMPAT(n, invensense_icm42602),     \
+					      (WHO_AM_I_ICM42602), (WHO_AM_I_ICM42688))))))
+
+/* The ICM-42688 and ICM-42602 select +-16 g and +-2000 dps with FS_SEL 0, the others double */
+#define ICM4268X_EMUL_FS_SEL0_LOW(n)                                                               \
+	(DT_INST_NODE_HAS_COMPAT(n, invensense_icm42688) ||                                        \
+	 DT_INST_NODE_HAS_COMPAT(n, invensense_icm42602))
 
 #define ICM4268X_EMUL(n)                                                                           \
 	static struct icm4268x_emul_data icm4268x_emul_data_##n;                                   \
 	static const struct icm4268x_emul_cfg icm4268x_emul_cfg_##n = {                            \
 		.who_am_i = ICM4268X_EMUL_WHO_AM_I(n),                                             \
-		.accel_fs_max_g = DT_INST_NODE_HAS_COMPAT(n, invensense_icm42688) ? 16U : 32U,     \
-		.gyro_fs_max_mdps =                                                                \
-			DT_INST_NODE_HAS_COMPAT(n, invensense_icm42688) ? 2000000U : 4000000U,     \
+		.accel_fs_max_g = ICM4268X_EMUL_FS_SEL0_LOW(n) ? 16U : 32U,                        \
+		.gyro_fs_max_mdps = ICM4268X_EMUL_FS_SEL0_LOW(n) ? 2000000U : 4000000U,            \
 	};                                                                                         \
 	ICM4268X_EMUL_DEFINE(n, COND_CODE_1(DT_INST_ON_BUS(n, i2c), (icm4268x_emul_i2c_api),     \
 					    (icm4268x_emul_spi_api)))

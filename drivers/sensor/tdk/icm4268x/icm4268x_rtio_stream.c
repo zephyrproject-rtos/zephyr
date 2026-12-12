@@ -119,6 +119,7 @@ static void icm4268x_complete_cb(struct rtio *r, const struct rtio_sqe *sqe, int
 
 	switch (drv_data->cfg.variant) {
 	case ICM4268X_VARIANT_ICM42688:
+	case ICM4268X_VARIANT_ICM42602:
 		accel_fs_hr = ICM42688_DT_ACCEL_FS_16;
 		gyro_fs_hr = ICM42688_DT_GYRO_FS_2000;
 		break;
