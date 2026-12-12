@@ -29,6 +29,7 @@ tests:
       - armfly_stm32h743xih6
       - b_l4s5i_iot01a
       - fk723m1_zgt6
+      - fk750m1_vbt6
       - fk7b0m1_vbt6
       - frdm_mcxe247@w25q64
       - frdm_mcxe31b@w25q64
