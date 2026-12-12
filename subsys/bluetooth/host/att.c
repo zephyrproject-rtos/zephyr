@@ -828,18 +828,13 @@ static void att_on_sent_cb(struct bt_att_tx_meta_data *meta)
 	}
 }
 
-static struct net_buf *bt_att_chan_create_pdu(struct bt_att_chan *chan, uint8_t op, size_t len)
+/* Allocate the buffer of a PDU. This does not use the bearer, so the
+ * allocation can wait without keeping the bearer from being freed.
+ */
+static struct net_buf *att_pdu_alloc(uint8_t op)
 {
-	struct bt_att_hdr *hdr;
 	struct net_buf *buf;
-	struct bt_att_tx_meta_data *data;
 	k_timeout_t timeout;
-
-	if (len + sizeof(op) > bt_att_mtu(chan)) {
-		LOG_WRN("ATT MTU exceeded, max %u, wanted %zu", bt_att_mtu(chan),
-			len + sizeof(op));
-		return NULL;
-	}
 
 	switch (att_op_get_type(op)) {
 	case ATT_RESPONSE:
@@ -869,6 +864,15 @@ static struct net_buf *bt_att_chan_create_pdu(struct bt_att_chan *chan, uint8_t 
 		return NULL;
 	}
 
+	return buf;
+}
+
+/* Bind a buffer from att_pdu_alloc() to the bearer and add the ATT header */
+static void att_pdu_init(struct bt_att_chan *chan, struct net_buf *buf, uint8_t op)
+{
+	struct bt_att_hdr *hdr;
+	struct bt_att_tx_meta_data *data;
+
 	/* If we got a buf from `att_pool`, then the metadata slot at its index
 	 * is officially ours to use.
 	 */
@@ -882,6 +886,23 @@ static struct net_buf *bt_att_chan_create_pdu(struct bt_att_chan *chan, uint8_t 
 
 	hdr = net_buf_add(buf, sizeof(*hdr));
 	hdr->code = op;
+}
+
+static struct net_buf *bt_att_chan_create_pdu(struct bt_att_chan *chan, uint8_t op, size_t len)
+{
+	struct net_buf *buf;
+
+	if (len + sizeof(op) > bt_att_mtu(chan)) {
+		LOG_WRN("ATT MTU exceeded, max %u, wanted %zu", bt_att_mtu(chan), len + sizeof(op));
+		return NULL;
+	}
+
+	buf = att_pdu_alloc(op);
+	if (buf == NULL) {
+		return NULL;
+	}
+
+	att_pdu_init(chan, buf, op);
 
 	return buf;
 }
@@ -3124,6 +3145,12 @@ static int bt_att_recv(struct bt_l2cap_chan *chan, struct net_buf *buf)
 	return 0;
 }
 
+/* Disconnect processing frees a bearer only after L2CAP has taken it off the
+ * connection and att_chan_detach() off the ATT context, both under the host
+ * lock, and the ATT context only after its last bearer. A thread other than
+ * the RX workqueue holds the host lock from calling this until it is done with
+ * the returned context, so that neither can be freed meanwhile.
+ */
 static struct bt_att *att_get(struct bt_conn *conn)
 {
 	struct bt_l2cap_chan *chan;
@@ -3149,28 +3176,70 @@ static struct bt_att *att_get(struct bt_conn *conn)
 	return att_chan->att;
 }
 
-struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op, size_t len)
+/* Find a bearer that the PDU fits in. Called with the host lock held, see
+ * att_get().
+ */
+static struct bt_att_chan *att_pdu_chan(struct bt_conn *conn, uint8_t op, size_t len)
 {
 	struct bt_att *att;
 	struct bt_att_chan *chan, *tmp;
 
 	att = att_get(conn);
-	if (!att) {
+	if (att == NULL) {
 		return NULL;
 	}
 
-	/* This allocator should _not_ be used for RSPs. */
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&att->chans, chan, tmp, node) {
-		if (len + sizeof(op) > bt_att_mtu(chan)) {
-			continue;
+		if (len + sizeof(op) <= bt_att_mtu(chan)) {
+			return chan;
 		}
-
-		return bt_att_chan_create_pdu(chan, op, len);
 	}
 
 	LOG_WRN("No ATT channel for MTU %zu", len + sizeof(op));
 
 	return NULL;
+}
+
+struct net_buf *bt_att_create_pdu(struct bt_conn *conn, uint8_t op, size_t len)
+{
+	struct bt_att_chan *chan;
+	struct net_buf *buf;
+
+	/* This allocator should _not_ be used for RSPs. */
+
+	/* Look for a bearer first, so as not to wait for a buffer that
+	 * nothing can send
+	 */
+	bt_dev_lock();
+	chan = att_pdu_chan(conn, op, len);
+	bt_dev_unlock();
+
+	if (chan == NULL) {
+		return NULL;
+	}
+
+	/* The allocation may wait, so it is done without the host lock */
+	buf = att_pdu_alloc(op);
+	if (buf == NULL) {
+		return NULL;
+	}
+
+	/* The bearer may have gone while the allocation waited */
+	bt_dev_lock();
+
+	chan = att_pdu_chan(conn, op, len);
+	if (chan != NULL) {
+		att_pdu_init(chan, buf, op);
+	}
+
+	bt_dev_unlock();
+
+	if (chan == NULL) {
+		net_buf_unref(buf);
+		return NULL;
+	}
+
+	return buf;
 }
 
 static struct net_buf *att_create_rsp_pdu(struct bt_att_chan *chan, uint8_t op)
@@ -3250,7 +3319,10 @@ static void att_chan_detach(struct bt_att_chan *chan)
 
 	LOG_DBG("chan %p", chan);
 
+	/* Lookups on other threads walk the bearers under the host lock */
+	bt_dev_lock();
 	sys_slist_find_and_remove(&chan->att->chans, &chan->node);
+	bt_dev_unlock();
 
 	/* Release pending buffers */
 	while ((buf = k_fifo_get(&chan->tx_queue, K_NO_WAIT))) {
@@ -3262,8 +3334,10 @@ static void att_chan_detach(struct bt_att_chan *chan)
 		att_handle_rsp(chan, NULL, 0, -ECONNRESET);
 	}
 
+	bt_dev_lock();
 	chan->att = NULL;
 	atomic_clear_bit(chan->flags, ATT_CONNECTED);
+	bt_dev_unlock();
 }
 
 static void att_timeout(struct k_work *work)
@@ -3305,6 +3379,9 @@ static void att_chan_attach(struct bt_att *att, struct bt_att_chan *chan)
 {
 	LOG_DBG("att %p chan %p flags %lu", att, chan, atomic_get(chan->flags));
 
+	/* Lookups on other threads walk the bearers under the host lock */
+	bt_dev_lock();
+
 	if (sys_slist_is_empty(&att->chans)) {
 		/* Init general queues when attaching the first channel */
 		k_fifo_init(&att->tx_queue);
@@ -3314,6 +3391,8 @@ static void att_chan_attach(struct bt_att *att, struct bt_att_chan *chan)
 	}
 
 	sys_slist_prepend(&att->chans, &chan->node);
+
+	bt_dev_unlock();
 }
 
 static void bt_att_connected(struct bt_l2cap_chan *chan)
@@ -3582,8 +3661,11 @@ size_t bt_eatt_count(struct bt_conn *conn)
 		return 0;
 	}
 
+	bt_dev_lock();
+
 	att = att_get(conn);
-	if (!att) {
+	if (att == NULL) {
+		bt_dev_unlock();
 		return 0;
 	}
 
@@ -3593,6 +3675,8 @@ size_t bt_eatt_count(struct bt_conn *conn)
 			eatt_count++;
 		}
 	}
+
+	bt_dev_unlock();
 
 	return eatt_count;
 }
@@ -3779,14 +3863,60 @@ static void ecred_connect_rsp_cb(struct bt_conn *conn, uint16_t result,
 	handle_potential_collision(att);
 }
 
-int bt_eatt_connect(struct bt_conn *conn, size_t num_channels)
+/* Allocate up to @p count bearers and give them to L2CAP with the request
+ * @p buf, which is consumed. Called with the host lock held, so that the ATT
+ * context is not freed meanwhile and a bearer is never attached to it without
+ * L2CAP having it as well. Returns the number of bearers, or a negative error.
+ */
+static int eatt_chans_connect(struct bt_conn *conn, size_t count, struct net_buf *buf)
 {
+	struct bt_l2cap_chan *chan[BT_L2CAP_ECRED_CHAN_MAX_PER_REQ + 1] = {};
 	struct bt_att_chan *att_chan;
 	struct bt_att *att;
-	struct bt_l2cap_chan *chan[CONFIG_BT_EATT_MAX + 1] = {};
-	size_t offset = 0;
-	size_t i = 0;
+	size_t i;
 	int err;
+
+	att = att_get(conn);
+	if (att == NULL) {
+		net_buf_unref(buf);
+		return -ENOTCONN;
+	}
+
+	for (i = 0U; i < count; i++) {
+		att_chan = att_chan_new(att, BIT(ATT_ENHANCED));
+		if (att_chan == NULL) {
+			break;
+		}
+
+		chan[i] = &att_chan->chan.chan;
+	}
+
+	if (i == 0U) {
+		net_buf_unref(buf);
+		return 0;
+	}
+
+	err = bt_l2cap_ecred_chan_connect_req(conn, chan, BT_EATT_PSM, buf);
+	if (err < 0) {
+		/* L2CAP has none of them */
+		while (i > 0U) {
+			i--;
+			att_chan_detach(ATT_CHAN(chan[i]));
+			bt_att_released(chan[i]);
+		}
+
+		return err;
+	}
+
+	return (int)i;
+}
+
+int bt_eatt_connect(struct bt_conn *conn, size_t num_channels)
+{
+	struct net_buf *buf;
+	bool requested = false;
+	size_t count;
+	int ret;
 
 	if (!conn) {
 		return -EINVAL;
@@ -3804,33 +3934,38 @@ int bt_eatt_connect(struct bt_conn *conn, size_t num_channels)
 		return -EINVAL;
 	}
 
-	att_chan = att_get_fixed_chan(conn);
-	att = att_chan->att;
+	/* One request at a time. The allocation of the request may wait, so it
+	 * comes first, without the host lock.
+	 */
+	while (num_channels > 0U) {
+		count = MIN(num_channels, BT_L2CAP_ECRED_CHAN_MAX_PER_REQ);
 
-	while (num_channels--) {
-		att_chan = att_chan_new(att, BIT(ATT_ENHANCED));
-		if (!att_chan) {
+		buf = bt_l2cap_ecred_conn_req_alloc(count);
+		if (buf == NULL) {
+			return -ENOMEM;
+		}
+
+		bt_dev_lock();
+		ret = eatt_chans_connect(conn, count, buf);
+		bt_dev_unlock();
+
+		if (ret < 0) {
+			return ret;
+		}
+
+		if (ret == 0) {
+			/* No bearer left */
+			return requested ? 0 : -ENOMEM;
+		}
+
+		requested = true;
+
+		if ((size_t)ret < count) {
+			/* No bearer left for another request */
 			break;
 		}
 
-		chan[i] = &att_chan->chan.chan;
-		i++;
-	}
-
-	if (!i) {
-		return -ENOMEM;
-	}
-
-	while (offset < i) {
-		/* bt_l2cap_ecred_chan_connect() uses the first BT_L2CAP_ECRED_CHAN_MAX_PER_REQ
-		 * elements of the array or until a null-terminator is reached.
-		 */
-		err = bt_l2cap_ecred_chan_connect(conn, &chan[offset], BT_EATT_PSM);
-		if (err < 0) {
-			return err;
-		}
-
-		offset += BT_L2CAP_ECRED_CHAN_MAX_PER_REQ;
+		num_channels -= count;
 	}
 
 	return 0;
@@ -4000,8 +4135,11 @@ uint16_t bt_att_get_mtu(struct bt_conn *conn)
 	struct bt_att *att;
 	uint16_t mtu = 0;
 
+	bt_dev_lock();
+
 	att = att_get(conn);
-	if (!att) {
+	if (att == NULL) {
+		bt_dev_unlock();
 		return 0;
 	}
 
@@ -4011,6 +4149,8 @@ uint16_t bt_att_get_mtu(struct bt_conn *conn)
 		}
 	}
 
+	bt_dev_unlock();
+
 	return mtu;
 }
 
@@ -4018,17 +4158,25 @@ uint16_t bt_att_get_uatt_mtu(struct bt_conn *conn)
 {
 	struct bt_att_chan *chan, *tmp;
 	struct bt_att *att;
+	uint16_t mtu;
+
+	bt_dev_lock();
 
 	att = att_get(conn);
-	if (!att) {
+	if (att == NULL) {
+		bt_dev_unlock();
 		return 0;
 	}
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&att->chans, chan, tmp, node) {
 		if (!bt_att_is_enhanced(chan)) {
-			return bt_att_mtu(chan);
+			mtu = bt_att_mtu(chan);
+			bt_dev_unlock();
+			return mtu;
 		}
 	}
+
+	bt_dev_unlock();
 
 	LOG_WRN("No UATT channel found in %p", conn);
 
@@ -4064,8 +4212,11 @@ int bt_att_get_max_notify_size(struct bt_conn *conn, enum bt_att_chan_opt chan_o
 		return -EINVAL;
 	}
 
+	bt_dev_lock();
+
 	att = att_get(conn);
 	if (att == NULL) {
+		bt_dev_unlock();
 		LOG_DBG("Could not get ATT for conn %p", conn);
 		return -ENOTCONN;
 	}
@@ -4075,6 +4226,8 @@ int bt_att_get_max_notify_size(struct bt_conn *conn, enum bt_att_chan_opt chan_o
 			mtu = bt_att_mtu(chan);
 		}
 	}
+
+	bt_dev_unlock();
 
 	if (mtu > att_ntf_hdr_size) {
 		return (int)(mtu - att_ntf_hdr_size);
