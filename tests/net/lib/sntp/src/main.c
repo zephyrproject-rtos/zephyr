@@ -1,6 +1,7 @@
 /*
  * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
  * SPDX-FileCopyrightText: Copyright (c) 2026 Dev It Wise
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Embeint Inc
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -36,11 +37,6 @@
 #define RECV_TIMEOUT_MS 100
 
 static int server_fd = -1;
-
-/* Seconds to advance the system clock between the request and the response,
- * to reach a round trip that does not fit in 32 bits of microseconds.
- */
-static uint32_t clock_jump_s;
 
 /* A well-formed response; a test overrides only the field it exercises.
  * The originate timestamp is left zero, filled in by exchange().
@@ -86,14 +82,6 @@ static int exchange(struct sntp_pkt *response, bool echo_originate, struct sntp_
 	ret = zsock_recvfrom(server_fd, &request, sizeof(request), 0,
 			     (struct net_sockaddr *)&client, &client_len);
 	zassert_equal(ret, (int)sizeof(request), "no request from the client: %d", ret);
-
-	if (clock_jump_s > 0) {
-		struct timespec now;
-
-		zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
-		now.tv_sec += clock_jump_s;
-		zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
-	}
 
 	if (echo_originate) {
 		response->orig_tm_s = net_htonl((uint32_t)ctx.expected_orig_ts.seconds);
@@ -257,32 +245,6 @@ ZTEST(sntp_response, test_excessive_uncertainty_is_clamped)
 		      ts.uncertainty_us);
 }
 
-/* A round trip longer than 32 bits of microseconds can hold, which the
- * asynchronous read path has no timeout to bound.
- */
-ZTEST(sntp_response, test_long_round_trip_is_measured)
-{
-	struct sntp_pkt response = response_template();
-	struct sntp_time ts;
-	struct timespec now;
-
-	/* No server turnaround, so the delay is half the round trip */
-	response.rx_tm_s = net_htonl(OFFSET_1970_JAN_1);
-	response.tx_tm_s = net_htonl(OFFSET_1970_JAN_1);
-
-	clock_jump_s = 3600;
-	zassert_ok(exchange(&response, true, &ts), "a valid response was rejected");
-	clock_jump_s = 0;
-
-	zexpect_within(ts.rsp_delay_us, 1800 * USEC_PER_SEC, USEC_PER_SEC,
-		       "half of an hour long round trip reported as %u", ts.rsp_delay_us);
-
-	/* Leave the clock where the rest of the suite expects it */
-	zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
-	now.tv_sec -= 3600;
-	zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
-}
-
 /* The clamps must not swallow what an ordinary exchange produces */
 ZTEST(sntp_response, test_plausible_delay_and_uncertainty_are_reported)
 {
@@ -297,6 +259,95 @@ ZTEST(sntp_response, test_plausible_delay_and_uncertainty_are_reported)
 	zexpect_true(ts.rsp_delay_us < USEC_PER_SEC, "implausible delay %u", ts.rsp_delay_us);
 	zexpect_true(ts.uncertainty_us < USEC_PER_SEC, "implausible uncertainty %u",
 		     ts.uncertainty_us);
+}
+
+/* 2030-01-01 00:00:00 UTC */
+#define SERVER_UNIX_SECONDS 1893456000U
+/* Server timestamps are half a second past SERVER_UNIX_SECONDS */
+#define SERVER_FRACTION     0x80000000U
+#define SERVER_FRACTION_US  (USEC_PER_SEC / 2)
+/* Time the server takes to respond */
+#define SERVER_DELAY_MS     100
+/* Step applied to the client realtime clock while the request is in flight */
+#define REALTIME_STEP_S     1000
+
+/* The realtime clock is stepped while the request is in flight, which must
+ * not affect the measured round trip time or the reported time.
+ */
+ZTEST(sntp_response, test_query)
+{
+	struct net_sockaddr_in server = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SNTP_PORT),
+		.sin_addr = {{{127, 0, 0, 1}}},
+	};
+	struct net_sockaddr_in client;
+	net_socklen_t client_len = sizeof(client);
+	struct sntp_pkt pkt;
+	struct sntp_ctx ctx;
+	struct sntp_time ts;
+	struct timespec now;
+	uint32_t fraction_us;
+	int ret;
+
+	zassert_ok(sntp_init(&ctx, (struct net_sockaddr *)&server, sizeof(server)));
+	zassert_ok(sntp_send_async(&ctx));
+
+	ret = zsock_recvfrom(server_fd, &pkt, sizeof(pkt), 0, (struct net_sockaddr *)&client,
+			     &client_len);
+	zassert_equal(ret, (int)sizeof(pkt), "no request from the client: %d", ret);
+
+	zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
+	now.tv_sec += REALTIME_STEP_S;
+	zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
+
+	k_msleep(SERVER_DELAY_MS);
+
+	/* Server receive and transmit at the same instant, at a known time */
+	pkt.mode = MODE_SERVER;
+	pkt.stratum = 1;
+	pkt.precision = -20;
+	pkt.root_delay = 0;
+	pkt.root_dispersion = 0;
+	pkt.orig_tm_s = pkt.tx_tm_s;
+	pkt.orig_tm_f = pkt.tx_tm_f;
+	pkt.rx_tm_s = net_htonl(SERVER_UNIX_SECONDS + OFFSET_1970_JAN_1);
+	pkt.rx_tm_f = net_htonl(SERVER_FRACTION);
+	pkt.tx_tm_s = pkt.rx_tm_s;
+	pkt.tx_tm_f = pkt.rx_tm_f;
+
+	ret = zsock_sendto(server_fd, &pkt, sizeof(pkt), 0, (struct net_sockaddr *)&client,
+			   client_len);
+	zassert_equal(ret, (int)sizeof(pkt), "could not send the response: %d", ret);
+
+	ret = sntp_recv_response(&ctx, RECV_TIMEOUT_MS, &ts);
+	sntp_close(&ctx);
+
+	/* Leave the clock where the rest of the suite expects it */
+	zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
+	now.tv_sec -= REALTIME_STEP_S;
+	zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
+
+	zassert_ok(ret, "a valid response was rejected");
+
+	/* The server takes no time to respond, so the response delay is half of the
+	 * round trip time, which is dominated by the server delay.
+	 */
+	zassert_between_inclusive(ts.rsp_delay_us, SERVER_DELAY_MS * USEC_PER_MSEC / 2,
+				  SERVER_DELAY_MS * USEC_PER_MSEC, "response delay %u us",
+				  ts.rsp_delay_us);
+
+	/* The reported time is the server time advanced by the response delay, with
+	 * the fraction in NTP format (units of 2^-32 seconds).
+	 */
+	fraction_us = ((uint64_t)ts.fraction * USEC_PER_SEC) >> 32;
+	zassert_equal(ts.seconds, SERVER_UNIX_SECONDS);
+	zassert_within(fraction_us, SERVER_FRACTION_US + ts.rsp_delay_us, 2,
+		       "fraction %u us, expected %u us", fraction_us,
+		       SERVER_FRACTION_US + ts.rsp_delay_us);
+	zassert_between_inclusive(ts.uncertainty_us, ts.rsp_delay_us,
+				  ts.rsp_delay_us + USEC_PER_MSEC, "uncertainty %u us",
+				  ts.uncertainty_us);
 }
 
 /* sntp_simple_addr() waits 100 ms for the response to its first request

@@ -66,18 +66,16 @@ static int64_t q16_16_s_to_ll_us(uint32_t t)
 }
 #endif
 
-static int32_t parse_response(uint8_t *data, uint16_t len, struct sntp_time *expected_orig_ts,
+static int32_t parse_response(uint8_t *data, uint16_t len, const struct sntp_ctx *ctx,
 			      struct sntp_time *res)
 {
+	const struct sntp_time *expected_orig_ts = &ctx->expected_orig_ts;
 	struct sntp_pkt *pkt = (struct sntp_pkt *)data;
-	struct timespec client_rx_ts;
-	int64_t client_tx_us;
-	int64_t client_rx_us;
+	int64_t client_rx_ticks;
 	int64_t server_rx_us;
 	int64_t server_tx_us;
 	int64_t rtt_us;
 	uint32_t ts;
-	int ret;
 
 	sntp_pkt_dump(pkt);
 
@@ -109,28 +107,42 @@ static int32_t parse_response(uint8_t *data, uint16_t len, struct sntp_time *exp
 		return -EINVAL;
 	}
 
-	/* Compute total round trip time */
+	client_rx_ticks = k_uptime_ticks();
+
+	/* Compute total round trip time from the monotonic clock, so that changes
+	 * to the realtime clock while the request is in flight do not corrupt it.
+	 */
+	rtt_us = k_ticks_to_us_near64(client_rx_ticks - ctx->tx_uptime_ticks);
+
+	server_rx_us = q32_32_s_to_ll_us(net_ntohl(pkt->rx_tm_s), net_ntohl(pkt->rx_tm_f));
+	server_tx_us = q32_32_s_to_ll_us(net_ntohl(pkt->tx_tm_s), net_ntohl(pkt->tx_tm_f));
+
+	if (server_rx_us > server_tx_us) {
+		NET_DBG("Invalid timestamps from SNTP server");
+		return -EINVAL;
+	}
+
+	/* Compute single sided path delay (assumes symmetrical packet delay) */
+	res->rsp_delay_us = clamp_us_to_u32((rtt_us - (server_tx_us - server_rx_us)) / 2);
+
+#if defined(CONFIG_SNTP_UNCERTAINTY)
+	struct timespec client_rx_ts;
+	int64_t client_tx_us;
+	int64_t client_rx_us;
+	int64_t result_us;
+	int ret;
+
+	/* The clock offset is relative to the realtime clock. Derive the client
+	 * transmit time from the receive time, putting both client timestamps on
+	 * the current realtime timeline.
+	 */
 	ret = sys_clock_gettime(SYS_CLOCK_REALTIME, &client_rx_ts);
 	if (ret < 0) {
 		return ret;
 	}
 	client_rx_us = (USEC_PER_SEC * (int64_t)(client_rx_ts.tv_sec + OFFSET_1970_JAN_1)) +
 		       (client_rx_ts.tv_nsec / NSEC_PER_USEC);
-	client_tx_us = q32_32_s_to_ll_us(expected_orig_ts->seconds, expected_orig_ts->fraction);
-	rtt_us = client_rx_us - client_tx_us;
-
-	server_rx_us = q32_32_s_to_ll_us(net_ntohl(pkt->rx_tm_s), net_ntohl(pkt->rx_tm_f));
-	server_tx_us = q32_32_s_to_ll_us(net_ntohl(pkt->tx_tm_s), net_ntohl(pkt->tx_tm_f));
-
-	/* Compute single sided path delay (assumes symmetrical packet delay) */
-	res->rsp_delay_us = clamp_us_to_u32((rtt_us - (server_tx_us - server_rx_us)) / 2);
-
-#if defined(CONFIG_SNTP_UNCERTAINTY)
-
-	if (server_rx_us > server_tx_us || client_tx_us > client_rx_us) {
-		NET_DBG("Invalid timestamps from SNTP server");
-		return -EINVAL;
-	}
+	client_tx_us = client_rx_us - rtt_us;
 
 	int64_t d_us = (client_rx_us - client_tx_us) - (server_tx_us - server_rx_us);
 	int64_t clk_offset_us = ((server_rx_us - client_tx_us) + (server_tx_us - client_rx_us)) / 2;
@@ -153,8 +165,10 @@ static int32_t parse_response(uint8_t *data, uint16_t len, struct sntp_time *exp
 	}
 
 	res->uptime_us = client_rx_us;
-	res->seconds = (res->uptime_us + clk_offset_us) / USEC_PER_SEC;
-	res->fraction = (res->uptime_us + clk_offset_us) % USEC_PER_SEC;
+	result_us = client_rx_us + clk_offset_us;
+	res->seconds = result_us / USEC_PER_SEC;
+	/* Fractional seconds are in NTP format (units of 2^-32 seconds) */
+	res->fraction = (uint32_t)(((uint64_t)(result_us % USEC_PER_SEC) << 32) / USEC_PER_SEC);
 	res->uncertainty_us =
 		clamp_us_to_u32((d_us + root_delay_us + precision_us) / 2 + root_dispersion_us);
 #else
@@ -223,6 +237,7 @@ static int sntp_query_send(struct sntp_ctx *ctx)
 	if (ret < 0) {
 		return ret;
 	}
+	ctx->tx_uptime_ticks = k_uptime_ticks();
 
 	/* prepare request pkt */
 	tx_pkt.li = 0;
@@ -280,9 +295,7 @@ int sntp_recv_response(struct sntp_ctx *ctx, uint32_t timeout,
 		return -EMSGSIZE;
 	}
 
-	status = parse_response((uint8_t *)&buf, sizeof(buf),
-				&ctx->expected_orig_ts,
-				ts);
+	status = parse_response((uint8_t *)&buf, sizeof(buf), ctx, ts);
 	return status;
 }
 
@@ -350,7 +363,7 @@ int sntp_read_async(struct net_socket_service_event *event, struct sntp_time *ts
 		return -EMSGSIZE;
 	}
 
-	return parse_response((uint8_t *)&buf, sizeof(buf), &ctx->expected_orig_ts, ts);
+	return parse_response((uint8_t *)&buf, sizeof(buf), ctx, ts);
 }
 
 void sntp_close_async(const struct net_socket_service_desc *service)
