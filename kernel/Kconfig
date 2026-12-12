@@ -535,6 +535,21 @@ config WORKQUEUE_WORK_TIMEOUT
 	  execute, the work queue thread will be aborted, and an error will be
 	  logged.
 
+config WORKQUEUE_ITEM_PRIORITY
+	bool "Priority ordering for work queue items [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	help
+	  When enabled, work items can be assigned a priority value in the
+	  range 0-255, where a lower numeric value means a higher priority
+	  (0 is the highest priority, 255 the lowest).
+	  Items with higher priority (lower numeric value) execute before
+	  lower priority items. Work items with equal priority maintain FIFO
+	  ordering. Avoid submitting work from ISR context in systems with
+	  large work queues.
+
+	  Work items initialized with k_work_init() receive a default priority of
+	  128.
+
 menu "System Work Queue Options"
 config SYSTEM_WORKQUEUE_STACK_SIZE
 	int "System workqueue stack size"
