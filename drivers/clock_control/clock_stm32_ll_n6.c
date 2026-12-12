@@ -1044,7 +1044,9 @@ int stm32_clock_control_init(const struct device *dev)
 	}
 
 	/* Update CMSIS variable */
-	SystemCoreClock = CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC;
+	SystemCoreClock = COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(cpusw)),
+				     (DT_PROP(DT_NODELABEL(cpusw), clock_frequency)),
+				     (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC));
 
 	return r;
 }
