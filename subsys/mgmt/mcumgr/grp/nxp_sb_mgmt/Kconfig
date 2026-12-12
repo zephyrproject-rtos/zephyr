@@ -1,0 +1,22 @@
+# Copyright (c) 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+# Kconfig for the MCUmgr NXP SB staging group. Options are prefixed
+# MCUMGR_GRP_NXP_SB_.
+
+config MCUMGR_GRP_NXP_SB
+	bool "MCUmgr handlers for NXP SB container staging"
+	depends on NXP_SB
+	select MCUMGR_SMP_CBOR_MIN_DECODING_LEVEL_2
+	help
+	  Enables MCUmgr handlers that upload an NXP SB (secure-binary) container to
+	  the staging partition and ask the SoC boot loader to execute it after a
+	  reset. Independent from MCUboot image slots and swap state.
+
+if MCUMGR_GRP_NXP_SB
+
+module = MCUMGR_GRP_NXP_SB
+module-str = mcumgr_grp_nxp_sb
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # MCUMGR_GRP_NXP_SB

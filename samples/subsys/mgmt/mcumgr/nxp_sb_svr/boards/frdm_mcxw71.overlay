@@ -1,0 +1,20 @@
+/*
+ * Copyright (c) 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Staging area for NXP SB containers.
+ *
+ * slot1_partition (0x0007a000, 424 KiB) is unused without MCUboot, which makes it
+ * a convenient staging area for evaluation. A production flash map would carve out
+ * a dedicated partition sized for the largest container (application plus NBU
+ * firmware); only this chosen node has to change.
+ */
+
+/ {
+	chosen {
+		zephyr,nxp-sb-staging = &slot1_partition;
+	};
+};

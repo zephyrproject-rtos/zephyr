@@ -1,0 +1,11 @@
+tests:
+  subsys.dfu.nxp_sb.boot_mcxw7x:
+    build_only: true
+    platform_allow:
+      - frdm_mcxw71
+      - frdm_mcxw72
+    integration_platforms:
+      - frdm_mcxw71
+    tags:
+      - dfu
+      - flash

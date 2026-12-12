@@ -1,0 +1,47 @@
+/*
+ * Copyright (c) 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Staging partition for the NXP SB group tests: a simulated flash so that erase
+ * before write and one-program-per-phrase behaviour are enforced like on MCX W7x.
+ */
+
+/ {
+	soc {
+		sb_sim_flash_ctrl: sim-flash-controller@0 {
+			compatible = "zephyr,sim-flash";
+			/* native_sim's /soc uses 64-bit addresses. */
+			reg = <0x0 0x0 0x1>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			erase-value = <0xff>;
+
+			sb_sim_flash: flash_sim@0 {
+				compatible = "soc-nv-flash";
+				reg = <0x00000000 DT_SIZE_K(64)>;
+				erase-block-size = <1024>;
+				write-block-size = <16>;
+			};
+		};
+	};
+
+	chosen {
+		zephyr,nxp-sb-staging = &sb_staging_partition;
+	};
+};
+
+&sb_sim_flash {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		sb_staging_partition: partition@0 {
+			reg = <0x00000000 DT_SIZE_K(64)>;
+			label = "sb_staging";
+		};
+	};
+};

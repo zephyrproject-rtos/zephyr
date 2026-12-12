@@ -1,0 +1,17 @@
+#
+# Copyright (c) 2026 NXP
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+tests:
+  mgmt.mcumgr.nxp_sb:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    tags:
+      - nxp_sb_mgmt
+      - mcumgr
+      - mgmt
+      - dfu
