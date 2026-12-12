@@ -36,7 +36,12 @@ struct dsa_tag_register {
 	/** Received packet handler */
 	struct net_if *(*recv)(struct net_if *iface, struct net_pkt *pkt);
 
-	/** Transmit packet handler */
+	/**
+	 * Transmit packet handler
+	 *
+	 * Tags @p pkt in place and returns it. Returns NULL if the packet cannot be tagged, in
+	 * which case it must be left unmodified and is still owned by the caller.
+	 */
 	struct net_pkt *(*xmit)(struct net_if *iface, struct net_pkt *pkt);
 };
 

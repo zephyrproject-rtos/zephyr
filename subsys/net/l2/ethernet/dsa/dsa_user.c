@@ -22,7 +22,7 @@ struct net_if *dsa_user_get_iface(struct net_if *iface, int port_idx)
 
 	dsa_switch_ctx = eth_ctx->dsa_switch_ctx;
 
-	if (port_idx < 0 || port_idx >= dsa_switch_ctx->num_ports) {
+	if (port_idx < 0 || port_idx >= ARRAY_SIZE(dsa_switch_ctx->iface_user)) {
 		return NULL;
 	}
 
