@@ -299,6 +299,9 @@ static void airoc_scan_result(const struct device *dev, const struct airoc_event
 		ie_len = 0;
 	}
 	res.security = airoc_bss_security(sys_get_le16(&b[AIROC_BSS_CAP]), &b[ie_off], ie_len);
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE)) {
+		airoc_cache_add(dev, &res);
+	}
 	if (airoc_scan_for_join(&data->scan)) {
 		airoc_join_scan_result(dev, &res);
 	} else {
@@ -309,6 +312,7 @@ static void airoc_scan_result(const struct device *dev, const struct airoc_event
 /* Join */
 
 static void airoc_join_ctl_done(const struct device *dev, struct airoc_ctl *ctl);
+static void airoc_join_scan(const struct device *dev);
 
 static void airoc_join_ctl(const struct device *dev, uint32_t cmd, const char *iovar, size_t len)
 {
@@ -551,6 +555,18 @@ static void airoc_join_retry(const struct device *dev, int status)
 		return;
 	}
 	LOG_DBG("join attempt %u failed: %d", join->tries, status);
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE) && join->cached) {
+		/*
+		 * The cache was wrong or old: scan, then send every setting again. The
+		 * request named no access point, so the scan counts any of the network.
+		 */
+		join->cached = false;
+		airoc_cache_drop(dev);
+		join->pin = false;
+		join->pin_bssid = false;
+		join->channel = WIFI_CHANNEL_ANY;
+		join->step = AIROC_STEP_INFRA;
+	}
 	join->state = AIROC_JOIN_RETRY;
 	airoc_join_ctl(dev, AIROC_C_DISASSOC, NULL, 0);
 }
@@ -576,6 +592,12 @@ static void airoc_join_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 		}
 		break;
 	case AIROC_JOIN_RETRY:
+		if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE) &&
+		    join->step == AIROC_STEP_INFRA) {
+			/* The cache led nowhere: look again. */
+			airoc_join_scan(dev);
+			break;
+		}
 		join->step = AIROC_STEP_SSID;
 		airoc_join_config(dev);
 		break;
@@ -599,6 +621,7 @@ static void airoc_join_scan(const struct device *dev)
 
 	join->security = WIFI_SECURITY_TYPE_UNKNOWN;
 	memset(&join->val, 0, sizeof(join->val));
+	join->state = AIROC_JOIN_IDLE; /* the scan request checks it */
 	(void)airoc_scan_request(dev, &join_scan);
 	join->state = AIROC_JOIN_SCAN;
 }
@@ -687,8 +710,18 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	join->band = p->band;
 	join->pin = bssid || channel;
 	join->pin_asked = join->pin;
-	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) &&
-	    p->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE)) {
+		join->cached = false;
+	}
+	/* The cache knows only the strongest access points, not the ones asked for. */
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE) && !join->pin &&
+	    p->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL && airoc_cache_find(dev)) {
+		join->cached = true;
+		join->security = WIFI_SECURITY_TYPE_NONE;
+		join->state = AIROC_JOIN_SCAN;
+		airoc_join_scanned(dev, 0);
+	} else if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) &&
+		   p->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
 		airoc_join_scan(dev);
 	} else {
 		airoc_join_config(dev);
@@ -704,7 +737,7 @@ static const enum wifi_security_type airoc_auto_sec[AIROC_AUTO_SECS] = {
 };
 
 /* Count an access point under each security of airoc_auto_sec it takes. */
-static void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_result *res)
+void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_result *res)
 {
 	/* The CYW55500 firmware has no SAE. */
 	uint8_t sae = IS_ENABLED(CONFIG_CYW55500) ? 0U : BIT(2);

@@ -42,6 +42,37 @@ config WIFI_AIROC_HOST_WPA_AUTO
 	  points with the BSSID and channel of the request count. Without it
 	  such a join fails with -ENOTSUP.
 
+config WIFI_AIROC_HOST_SCAN_CACHE
+	bool "Scan cache for WPA auto joins"
+	depends on WIFI_AIROC_HOST_WPA_AUTO
+	help
+	  Keep the access points that scans find, by network, so a WPA auto
+	  personal join to a network found recently skips its own scan and
+	  goes straight to the access point. If that join fails, the entry is
+	  dropped and the join scans as usual.
+
+if WIFI_AIROC_HOST_SCAN_CACHE
+
+config WIFI_AIROC_HOST_SCAN_CACHE_SIZE
+	int "Networks the scan cache holds"
+	default 8
+	range 1 64
+	help
+	  Each entry holds a network name and the strongest access point of
+	  each security. When a scan finds more networks with WPA personal
+	  security than this, the strongest stay.
+
+config WIFI_AIROC_HOST_SCAN_CACHE_TTL
+	int "Time a scan cache entry is used [s]"
+	default 90
+	range 1 3600
+	help
+	  A WPA auto personal join takes an entry only this long after the
+	  last scan result for its network. An older entry makes the join
+	  scan as usual.
+
+endif # WIFI_AIROC_HOST_SCAN_CACHE
+
 config WIFI_AIROC_NATIVE_STACK_SIZE
 	int "Driver thread stack size"
 	default 2048
