@@ -5,7 +5,7 @@
 description: |
   ARM MHUv2 (Message Handling Unit v2) mailbox controller.
 
-  Provides doorbell signalling between processors.
+  Provides doorbell and single-word signalling between processors.
 
 compatible: "arm,mhuv2"
 
@@ -35,6 +35,15 @@ properties:
       If present, must contain "send" and "recv", identifying the interrupts for
       the PBX (send) and MBX (recv) sides, respectively.
 
+  transport-protocol:
+    type: string
+    default: "doorbell"
+    enum: ["doorbell", "single-word"]
+    description: |
+      Specifies the transport protocol used by the MHUv2 mailbox controller.
+      Default is "doorbell" to retain compatibility with previous versions of
+      the MHUv2 mailbox driver.
+
 
 mbox-cells:
   - channel
@@ -47,5 +56,6 @@ examples:
               <0x10010000 0x10000>;
         reg-names = "send", "recv";
         interrupts = <34 0>;
+        transport-protocol = "doorbell";
         #mbox-cells = <1>;
     };
