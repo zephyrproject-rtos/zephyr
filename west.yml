@@ -146,6 +146,12 @@ manifest:
       path: modules/fs/fatfs
       groups:
         - fs
+    - name: hal_abov32
+      url: https://github.com/abovsemiconductor/hal_abov32.git
+      revision: d514b846a91f85062d90a4af9085bf345c10bd35
+      path: modules/hal/abov32
+      groups:
+        - hal
     - name: hal_adi
       revision: a57e2443c2b3d0f664c2e2fb13576b8072460ab9
       path: modules/hal/adi
