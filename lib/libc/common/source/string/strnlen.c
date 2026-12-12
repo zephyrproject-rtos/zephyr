@@ -22,7 +22,7 @@ size_t strnlen(const char *s, size_t maxlen)
 {
 	size_t n = 0;
 
-	while (*s != '\0' && n < maxlen) {
+	while (n < maxlen && *s != '\0') {
 		s++;
 		n++;
 	}
