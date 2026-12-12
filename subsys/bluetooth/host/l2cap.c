@@ -3378,15 +3378,29 @@ static int l2cap_le_connect(struct bt_conn *conn, struct bt_l2cap_le_chan *ch,
 	ch->psm = psm;
 
 	if (conn->sec_level < ch->required_sec_level) {
+		bool reached;
+
 		err = bt_conn_set_security(conn, ch->required_sec_level);
 		if (err) {
 			goto fail;
 		}
 
-		atomic_set_bit(ch->chan.status,
-			       BT_L2CAP_STATUS_ENCRYPT_PENDING);
+		/* The start of security can block, and the RX thread can then
+		 * handle the Encryption Change before this thread runs again.
+		 * l2cap_le_encrypt_change() connects the channel only if it is
+		 * marked as waiting: check the level and mark the channel with
+		 * the RX thread, which is cooperative, kept out.
+		 */
+		k_sched_lock();
+		reached = (conn->sec_level >= ch->required_sec_level);
+		if (!reached) {
+			atomic_set_bit(ch->chan.status, BT_L2CAP_STATUS_ENCRYPT_PENDING);
+		}
+		k_sched_unlock();
 
-		return 0;
+		if (!reached) {
+			return 0;
+		}
 	}
 
 	err = l2cap_le_conn_req(ch);

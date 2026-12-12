@@ -3247,10 +3247,6 @@ static int start_security(struct bt_conn *conn)
 		return bt_ssp_start_security(conn);
 	}
 
-	if (IS_ENABLED(CONFIG_BT_SMP)) {
-		return bt_smp_start_security(conn);
-	}
-
 	return -EINVAL;
 }
 
@@ -3303,6 +3299,13 @@ int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec)
 		return 0;
 	}
 
+	if (IS_ENABLED(CONFIG_BT_SMP) && bt_conn_is_le(conn)) {
+		/* SMP sets the required level and BT_CONN_FORCE_PAIR itself,
+		 * once it knows that this start is not refused as a second one.
+		 */
+		return bt_smp_start_security(conn, sec, force_pair);
+	}
+
 	prev_sec_level = conn->required_sec_level;
 	prev_force_pair = atomic_test_bit(conn->flags, BT_CONN_FORCE_PAIR);
 
@@ -3311,13 +3314,15 @@ int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec)
 
 	err = start_security(conn);
 
-	if (err == -EALREADY) {
+	if (err == -EALREADY || err == -EBUSY) {
 		/* keep the settings of the request already in flight */
 		conn->required_sec_level = prev_sec_level;
 		atomic_set_bit_to(conn->flags, BT_CONN_FORCE_PAIR, prev_force_pair);
 	} else if (err) {
 		/* reset required security level in case of error */
 		conn->required_sec_level = conn->sec_level;
+	} else {
+		/* The start succeeded and uses the settings set above */
 	}
 
 	return err;
