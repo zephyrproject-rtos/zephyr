@@ -1,0 +1,28 @@
+# Copyright (c) 2026 Fabien Proriol
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig KNX_STACK
+	bool "KNX Stack"
+	help
+	  Enable support of KNX Bus protocol
+
+	  REBOOT is required by A_Restart (layer7_application.c calls
+	  sys_reboot()).
+
+	  POLL is required by the L2 TX thread, which k_poll()s across the
+	  two priority TX queues instead of blocking on a single k_msgq_get().
+
+if KNX_STACK
+
+module = KNX_STACK
+module-str = knx_core
+source "subsys/logging/Kconfig.template.log_config"
+
+config KNX_PKT_POOL_SIZE
+	int "KNX packet pool size"
+	default 16
+	help
+	  Number of knx_pkt slots in the memory slab.  Each slot is ~300 B.
+	  Minimum 8; 16 recommended to handle ETS download bursts.
+
+endif # KNX_STACK
