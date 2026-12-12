@@ -482,6 +482,11 @@ Other notable changes
     :c:func:`k_thread_cpu_mask_enable` while it is not runnable (before it is started, or while
     it is blocked or suspended).
 
+  * Threads can be created with the CPU mask of the thread that created them by instead of
+    being allowed on all CPUs, with :kconfig:option:`CONFIG_SCHED_CPU_MASK_DEFAULT_INHERIT`. A
+    thread's mask can be widened with :c:func:`k_thread_cpu_mask_enable` while it is not runnable
+    (before it is started, or while it is blocked or suspended).
+
 * NXP
 
   * RW610 and RW612 SoC clock initialization now applies SVC voltage and
