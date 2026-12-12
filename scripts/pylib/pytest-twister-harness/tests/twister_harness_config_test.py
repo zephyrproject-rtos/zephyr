@@ -94,3 +94,41 @@ def test_if_probe_id_overrides_id(tmp_path: Path):
     config.option.device_id = '1122334455'
     twister_harness_config = TwisterHarnessConfig.create(config)
     assert twister_harness_config.devices[0].id == '1122334455'
+
+
+def test_if_deprecated_script_options_override_hooks_per_stage(tmp_path: Path):
+    content = textwrap.dedent("""
+        device_type: hardware
+        platform: sample/board/name
+        base_timeout: 90
+        duts:
+        - id: '0123456789'
+          platform: sample/board/name
+          serial: /dev/ttyACM0
+          hooks:
+            pre:
+              script: /map/pre.sh
+              timeout: 5
+            post: /map/post.sh
+    """)
+    twister_config = tmp_path / 'twister_config.yaml'
+    twister_config.write_text(content)
+
+    config = create_mock_config_with_defaults()
+    config.option.twister_config = str(twister_config)
+    config.option.pre_script = '/cli/pre.sh'
+    config.option.post_flash_script = '/cli/post_flash.sh'
+
+    with pytest.warns(DeprecationWarning):
+        twister_harness_config = TwisterHarnessConfig.create(config)
+
+    assert twister_harness_config.devices[0].dut.hooks == {
+        'pre': {'script': '/cli/pre.sh', 'args': [], 'timeout': 90, 'device_args': True},
+        'post_flash': {
+            'script': '/cli/post_flash.sh',
+            'args': [],
+            'timeout': 90,
+            'device_args': True,
+        },
+        'post': '/map/post.sh',
+    }

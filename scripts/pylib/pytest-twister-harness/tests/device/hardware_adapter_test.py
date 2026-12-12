@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import os
+import subprocess
 import time
 from pathlib import Path
 from unittest import mock
@@ -10,7 +11,7 @@ from unittest import mock
 import pytest
 
 from twister_harness.device.hardware_adapter import HardwareAdapter
-from twister_harness.exceptions import TwisterHarnessException
+from twister_harness.exceptions import TwisterHarnessException, TwisterHarnessTimeoutException
 from twister_harness.twister_harness_config import DeviceConfig, DeviceSerialConfig
 
 
@@ -205,12 +206,15 @@ def test_if_get_command_flash_command(device: HardwareAdapter) -> None:
 
 
 @mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
-def test_if_custom_script_gets_device_args(patched_popen, device: HardwareAdapter) -> None:
+def test_if_legacy_hook_gets_device_args(patched_popen, device: HardwareAdapter) -> None:
     process = patched_popen.return_value.__enter__.return_value
     process.communicate.return_value = (b'', b'')
     process.returncode = 0
     device.device_config.build_dir = Path('build')
-    device._run_custom_script(Path('script.sh'), 5.0)
+    device.device_config.dut.hooks = {
+        'pre': {'script': 'script.sh', 'args': [], 'timeout': 5.0, 'device_args': True}
+    }
+    device._run_hook('pre')
     assert patched_popen.call_args.args[0] == [
         'script.sh', '--build-dir', 'build', '--board-id', 'p_id'
     ]
@@ -220,7 +224,7 @@ def test_if_hardware_adapter_raises_exception_empty_command(device: HardwareAdap
     device.command = []
     exception_msg = 'Flash command is empty, please verify if it was generated properly.'
     with pytest.raises(TwisterHarnessException, match=exception_msg):
-        device._flash_and_run()
+        device._device_launch()
 
 
 @mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
@@ -238,6 +242,47 @@ def test_device_log_correct_error_handle(patched_popen, device: HardwareAdapter,
     assert os.path.isfile(device.device_log_path)
     with open(device.device_log_path, 'r') as file:
         assert 'flashing error' in file.readlines()
+
+
+@mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
+def test_flash_error_not_masked_by_post_flash_hook(patched_popen, device: HardwareAdapter) -> None:
+    popen_mock = mock.Mock(returncode=1)
+    popen_mock.communicate.return_value = (b'flashing error', b'')
+    patched_popen.return_value = popen_mock
+    device.command = ['west', 'flash']
+    device.device_config.dut.run_hook = mock.Mock(
+        side_effect=lambda hook_type, **kwargs: hook_type != 'post_flash'
+    )
+    with pytest.raises(TwisterHarnessException, match='Could not flash device p_id'):
+        device._flash_and_run()
+    device.device_config.dut.run_hook.assert_any_call('post_flash', extra_env=mock.ANY, device_args=mock.ANY)
+
+
+@mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
+def test_flash_timeout_not_masked_by_post_flash_hook(patched_popen, device: HardwareAdapter) -> None:
+    popen_mock = mock.Mock(returncode=None)
+    popen_mock.communicate.side_effect = subprocess.TimeoutExpired('west', 1)
+    patched_popen.return_value = popen_mock
+    device.command = ['west', 'flash']
+    device.device_config.dut.run_hook = mock.Mock(
+        side_effect=lambda hook_type, **kwargs: hook_type != 'post_flash'
+    )
+    with pytest.raises(TwisterHarnessTimeoutException, match='during flashing'):
+        device._flash_and_run()
+    device.device_config.dut.run_hook.assert_any_call('post_flash', extra_env=mock.ANY, device_args=mock.ANY)
+
+
+@mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
+def test_post_flash_hook_failure_raises(patched_popen, device: HardwareAdapter) -> None:
+    popen_mock = mock.Mock(returncode=0)
+    popen_mock.communicate.return_value = (b'', b'')
+    patched_popen.return_value = popen_mock
+    device.command = ['west', 'flash']
+    device.device_config.dut.run_hook = mock.Mock(
+        side_effect=lambda hook_type, **kwargs: hook_type != 'post_flash'
+    )
+    with pytest.raises(TwisterHarnessException, match='post_flash hook failed'):
+        device._flash_and_run()
 
 
 @mock.patch('twister_harness.device.device_connection.subprocess.Popen')

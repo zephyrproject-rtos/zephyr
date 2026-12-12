@@ -779,60 +779,6 @@ def test_devicehandler_monitor_serial_splitlines(mocked_instance):
     assert harness.handle.call_count == 2
 
 
-TESTDATA_11 = [
-    (mock.Mock(pid=0, returncode=0), False),
-    (mock.Mock(pid=0, returncode=1), False),
-    (mock.Mock(pid=0, returncode=1), True)
-]
-
-@pytest.mark.parametrize(
-    'mock_process, raise_timeout',
-    TESTDATA_11,
-    ids=['proper script', 'error', 'timeout']
-)
-def test_devicehandler_run_custom_script(caplog, mocked_instance, mock_process, raise_timeout):
-    def raise_timeout_fn(timeout=-1):
-        if raise_timeout and timeout != -1:
-            raise subprocess.TimeoutExpired(None, timeout)
-        else:
-            return mock.Mock(), mock.Mock()
-
-    def assert_popen(command, *args, **kwargs):
-        assert command == [script, '--build-dir', handler.build_dir, '--board-id', '12345']
-        return mock.Mock(
-            __enter__=mock.Mock(return_value=mock_process),
-            __exit__=mock.Mock(return_value=None)
-        )
-
-    mock_process.communicate = mock.Mock(side_effect=raise_timeout_fn)
-
-    script = os.path.join('test', 'script', 'path')
-    timeout = 60
-
-    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
-    handler.instance.reserved_duts = [mock.Mock(probe_id=None, id='12345')]
-
-    with mock.patch('subprocess.Popen', side_effect=assert_popen):
-        handler.run_custom_script(script, timeout)
-
-    if raise_timeout:
-        assert all(
-            t in caplog.text.lower() for t in [str(script), 'timed out']
-        )
-        mock_process.assert_has_calls(
-            [
-                mock.call.communicate(timeout=timeout),
-                mock.call.kill(),
-                mock.call.communicate()
-            ]
-        )
-    elif mock_process.returncode == 0:
-        assert not any([r.levelname == 'ERROR' for r in caplog.records])
-    else:
-        assert 'timed out' not in caplog.text.lower()
-        assert 'custom script failure' in caplog.text.lower()
-
-
 TESTDATA_13 = [
     (
         None,
@@ -1160,7 +1106,7 @@ TESTDATA_17 = [
     (False, True, False, None, False, False,
      TwisterStatus.ERROR, 'Device issue (Flash error)', []),
     (False, False, True, None, False, False,
-     TwisterStatus.ERROR, 'Device issue (Timeout)', ['Flash operation timed out.']),
+     TwisterStatus.ERROR, 'Device issue (Flash timeout)', ['Flash operation timed out.']),
     (False, False, False, 1, False, False,
      TwisterStatus.ERROR, 'Device issue (Flash error?)', []),
     (False, False, False, 0, True, False,
@@ -1254,7 +1200,6 @@ def test_devicehandler_handle(
     )
     handler._start_serial_pty = mock.Mock(side_effect=mock_start_serial_pty)
     handler._create_command = mock.Mock(return_value=['dummy', 'command'])
-    handler.run_custom_script = mock.Mock()
     handler._create_serial_connection = mock.Mock(
         side_effect=mock_create_serial
     )
@@ -1289,23 +1234,177 @@ def test_devicehandler_handle(
     messages = [record.msg for record in caplog.records]
     assert all([msg in messages for msg in expected_logs])
 
-    handler.run_custom_script.assert_has_calls([
-        mock.call('dummy pre script', mock.ANY)
-    ])
+    hardware.run_hook.assert_called_with("post", extra_env=mock.ANY, device_args=mock.ANY)
 
     if raise_create_serial:
         return
-
-    handler.run_custom_script.assert_has_calls([
-        mock.call('dummy pre script', mock.ANY),
-        mock.call('dummy post flash script', mock.ANY),
-        mock.call('dummy post script', mock.ANY)
-    ])
 
     if expected_reason:
         assert handler.instance.reason == expected_reason
     if expected_status:
         assert handler.instance.status == expected_status
+
+
+def test_devicehandler_handle_robot_test(mocked_instance):
+    """Verify that _handle_robot_test uses hooks instead of legacy scripts."""
+    hardware = mock.Mock(
+        runner='dummy runner',
+        serial_pty=None,
+        serial='dummy serial',
+        serial_baud=115200,
+        flash_timeout=60,
+        flash_with_test=False,
+    )
+
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
+    handler.instance.reserved_duts = [hardware]
+    handler.options = mock.Mock(west_flash=None, west_runner=None, verbose=0)
+    handler._create_command = mock.Mock(return_value=['dummy', 'command'])
+
+    harness = mock.Mock(is_robot_test=True)
+
+    proc_mock = mock.Mock(
+        pid=1,
+        returncode=0,
+        communicate=mock.Mock(return_value=(b'', b'')),
+    )
+    popen_ctx = mock.Mock(
+        __enter__=mock.Mock(return_value=proc_mock),
+        __exit__=mock.Mock(return_value=None),
+    )
+
+    with mock.patch('builtins.open', mock.mock_open()), \
+         mock.patch('subprocess.Popen', return_value=popen_ctx):
+        handler.handle(harness)
+
+    assert hardware.run_hook.call_args_list == [
+        mock.call("pre", extra_env=mock.ANY, device_args=mock.ANY),
+        mock.call("pre_flash", extra_env=mock.ANY, device_args=mock.ANY),
+        mock.call("post_flash", extra_env=mock.ANY, device_args=mock.ANY),
+        mock.call("post", extra_env=mock.ANY, device_args=mock.ANY),
+    ]
+
+
+def test_devicehandler_handle_post_hook_after_attach_error(mocked_instance):
+    """The post hook should run when attaching to the serial port fails."""
+    hardware = mock.Mock(
+        runner='dummy runner',
+        serial_pty=None,
+        serial='dummy serial',
+        serial_baud=115200,
+        flash_timeout=60,
+        flash_with_test=False,
+        flash_before=True,
+    )
+    hardware.run_hook.return_value = True
+
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
+    handler.instance.reserved_duts = [hardware]
+    handler.options = mock.Mock(west_flash=None, west_runner=None, verbose=0)
+    handler._create_command = mock.Mock(return_value=['dummy', 'command'])
+    handler._create_serial_connection = mock.Mock(
+        return_value=mock.Mock(open=mock.Mock(side_effect=SerialException('dummy')))
+    )
+    handler._flash = mock.Mock(return_value=Handler.FailureType.NONE)
+    handler._handle_serial_exception = mock.Mock()
+    handler.monitor_serial = mock.Mock()
+
+    lp_mock = SimpleNamespace(
+        comports=mock.Mock(return_value=[SimpleNamespace(device='dummy serial')])
+    )
+
+    with mock.patch('threading.Thread'), \
+         mock.patch('twisterlib.handlers.list_ports', lp_mock, create=True):
+        handler.handle(mock.Mock(is_robot_test=False))
+
+    handler._handle_serial_exception.assert_called_once()
+    hardware.run_hook.assert_called_with("post", extra_env=mock.ANY, device_args=mock.ANY)
+
+
+def test_devicehandler_handle_pre_hook_failure(mocked_instance):
+    """A failing pre hook should set ERROR, skip flashing and run the post hook."""
+    hardware = mock.Mock()
+    hardware.run_hook.side_effect = lambda hook_type, **kwargs: hook_type != "pre"
+
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
+    handler.instance.reserved_duts = [hardware]
+    handler._flash_and_monitor = mock.Mock()
+
+    handler.handle(mock.Mock())
+
+    handler._flash_and_monitor.assert_not_called()
+    assert handler.instance.status == TwisterStatus.ERROR
+    assert handler.instance.reason == "pre hook failed"
+    assert hardware.run_hook.call_args_list == [
+        mock.call("pre", extra_env=mock.ANY, device_args=mock.ANY),
+        mock.call("post", extra_env=mock.ANY, device_args=mock.ANY),
+    ]
+
+
+TESTDATA_FLASH_HOOKS = [
+    # failing hook, flash return code, expected failure type name, expected reason
+    ("pre_flash", 0, "HOOK", "pre_flash hook failed"),
+    ("post_flash", 0, "HOOK", "post_flash hook failed"),
+    ("post_flash", 1, "FLASH", "Device issue (Flash error?)"),
+]
+
+
+@pytest.mark.parametrize(
+    'failing_hook, flash_returncode, expected_failure, expected_reason',
+    TESTDATA_FLASH_HOOKS,
+    ids=['pre_flash fails', 'post_flash fails', 'flash and post_flash fail']
+)
+def test_devicehandler_flash_hook_failure(
+    mocked_instance,
+    failing_hook,
+    flash_returncode,
+    expected_failure,
+    expected_reason
+):
+    hardware = mock.Mock()
+    hardware.run_hook.side_effect = \
+        lambda hook_type, **kwargs: hook_type != failing_hook
+
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
+    handler.options = mock.Mock(hardware_map=None)
+
+    proc_mock = mock.Mock(
+        returncode=flash_returncode,
+        communicate=mock.Mock(return_value=(b'', b'flash error')),
+    )
+    popen_ctx = mock.Mock(
+        __enter__=mock.Mock(return_value=proc_mock),
+        __exit__=mock.Mock(return_value=None),
+    )
+    halt_evt = mock.Mock()
+
+    with mock.patch('builtins.open', mock.mock_open()), \
+         mock.patch('subprocess.Popen', return_value=popen_ctx) as popen_mock:
+        failure = handler._flash(hardware, ['dummy', 'command'], 60, halt_evt)
+
+    # Compare by name: an earlier test reloads twisterlib.handlers.
+    assert failure.name == expected_failure
+    assert handler.instance.status == TwisterStatus.ERROR
+    assert handler.instance.reason == expected_reason
+    halt_evt.set.assert_called()
+    if failing_hook == "pre_flash":
+        popen_mock.assert_not_called()
+
+
+def test_devicehandler_update_instance_info_hook_failure(mocked_instance):
+    """A hook failure keeps the ERROR status and reason and blocks the test cases."""
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
+    handler.instance.status = TwisterStatus.ERROR
+    handler.instance.reason = "post_flash hook failed"
+
+    handler._update_instance_info(mock.Mock(status=TwisterStatus.NONE),
+                                  failure_type=Handler.FailureType.HOOK)
+
+    assert handler.instance.status == TwisterStatus.ERROR
+    assert handler.instance.reason == "post_flash hook failed"
+    handler.instance.add_missing_case_status.assert_called_once_with(
+        TwisterStatus.BLOCK, "post_flash hook failed"
+    )
 
 
 TESTDATA_18 = [
@@ -1956,3 +2055,21 @@ def test_qemuhandler_get_fifo(mocked_instance):
     result = handler.get_fifo()
 
     assert result == 'fifo_fn'
+
+
+def test_devicehandler_hooks_get_device_args(mocked_instance):
+    """Hooks receive --build-dir and --board-id for the legacy script fields."""
+    hardware = mock.Mock(probe_id=None, id='12345')
+    hardware.run_hook.return_value = True
+
+    handler = DeviceHandler(mocked_instance, 'build', mock.Mock())
+    handler.instance.reserved_duts = [hardware]
+    handler._flash_and_monitor = mock.Mock()
+
+    handler.handle(mock.Mock())
+
+    hardware.run_hook.assert_called_with(
+        "post",
+        extra_env=mock.ANY,
+        device_args=['--build-dir', handler.build_dir, '--board-id', '12345'],
+    )
