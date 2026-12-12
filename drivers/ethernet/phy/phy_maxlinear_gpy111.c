@@ -26,25 +26,20 @@ LOG_MODULE_REGISTER(phy_mxl_gpy111, CONFIG_PHY_LOG_LEVEL);
 
 #define GPY111_MIICTRL                      0x17
 #define GPY111_MIICTRL_RX_SKEW_MASK         GENMASK(14, 12)
-#define GPY111_MIICTRL_RX_SKEW_POS          12
-#define GPY111_MIICTRL_RX_SKEW_DEFAULT      0x8
 #define GPY111_MIICTRL_TX_SKEW_MASK         GENMASK(10, 8)
-#define GPY111_MIICTRL_TX_SKEW_POS          8
-#define GPY111_MIICTRL_TX_SKEW_DEFAULT      0x8
+/* The skew has steps of 500 ps */
+#define GPY111_MIICTRL_SKEW_STEP_PS         500
+#define GPY111_MIICTRL_SKEW_MAX_PS          3500
+#define GPY111_MIICTRL_SKEW_DEFAULT_PS      2000
 #define GPY111_RESET_ASSERT_DURATION_US     2000
 #define GPY111_RESET_DEASSERTION_TIMEOUT_MS 300
 
 #define ANY_RESET_GPIO DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
 
-enum gpy111_interface {
-	GPY111_RGMII,
-	GPY111_GMII,
-};
-
 struct maxlinear_gpy111_dev_config {
 	uint8_t phy_addr;
 	bool no_reset;
-	enum gpy111_interface mii_type;
+	uint8_t conn_type;
 	enum phy_link_speed default_speeds;
 	const struct device *const mdio;
 	uint8_t rx_skew;
@@ -95,32 +90,51 @@ static inline int maxlinear_gpy111_reg_write(const struct device *dev, uint16_t 
 	return mdio_write(cfg->mdio, cfg->phy_addr, reg_addr, value);
 }
 
-static void phy_gpy111_config_mii(const struct device *dev)
+static int phy_gpy111_cfg_rgmii_delay(const struct device *dev, uint8_t conn_type)
 {
 	const struct maxlinear_gpy111_dev_config *const cfg = dev->config;
+	uint8_t rx_skew = 0;
+	uint8_t tx_skew = 0;
 	uint16_t miictrl;
 	int ret;
 
-	if (cfg->mii_type != GPY111_RGMII) {
-		return;
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		/* Keep the delays from the strapping */
+		return 0;
+	}
+
+	if (phy_conn_type_has_rx_delay(conn_type)) {
+		rx_skew = cfg->rx_skew;
+	}
+
+	if (phy_conn_type_has_tx_delay(conn_type)) {
+		tx_skew = cfg->tx_skew;
 	}
 
 	ret = maxlinear_gpy111_reg_read(dev, GPY111_MIICTRL, &miictrl);
 	if (ret < 0) {
-		return;
+		return ret;
 	}
 
-	if (cfg->rx_skew != GPY111_MIICTRL_RX_SKEW_DEFAULT) {
-		miictrl = (miictrl & ~(GPY111_MIICTRL_RX_SKEW_MASK)) |
-			  (cfg->rx_skew << GPY111_MIICTRL_RX_SKEW_POS);
-	}
-	if (cfg->tx_skew != GPY111_MIICTRL_TX_SKEW_DEFAULT) {
-		miictrl = (miictrl & ~(GPY111_MIICTRL_TX_SKEW_MASK)) |
-			  (cfg->tx_skew << GPY111_MIICTRL_TX_SKEW_POS);
-	}
+	miictrl &= ~(GPY111_MIICTRL_RX_SKEW_MASK | GPY111_MIICTRL_TX_SKEW_MASK);
+	miictrl |= FIELD_PREP(GPY111_MIICTRL_RX_SKEW_MASK, rx_skew) |
+		   FIELD_PREP(GPY111_MIICTRL_TX_SKEW_MASK, tx_skew);
 
-	maxlinear_gpy111_reg_write(dev, GPY111_MIICTRL, miictrl);
+	return maxlinear_gpy111_reg_write(dev, GPY111_MIICTRL, miictrl);
 }
+
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+static int phy_gpy111_set_conn_type(const struct device *dev, uint8_t conn_type)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	if (!phy_conn_type_is_rgmii(conn_type) && (conn_type != ETHERNET_PHY_CONN_TYPE_GMII)) {
+		return -ENOTSUP;
+	}
+
+	return phy_gpy111_cfg_rgmii_delay(dev, conn_type);
+}
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 
 static int reset(const struct device *dev)
 {
@@ -509,7 +523,11 @@ static int maxlinear_gpy111_init(const struct device *dev)
 		}
 	}
 
-	phy_gpy111_config_mii(dev);
+	ret = phy_gpy111_cfg_rgmii_delay(dev, cfg->conn_type);
+	if (ret < 0) {
+		LOG_ERR("Failed to configure the RGMII delays (%d)", ret);
+		return ret;
+	}
 
 	k_work_init_delayable(&data->monitor_work, monitor_work_handler);
 
@@ -532,6 +550,9 @@ static DEVICE_API(ethphy, maxlinear_gpy111_driver_api) = {
 	.cfg_link = phy_gpy111_config_link,
 	.read = maxlinear_gpy111_read,
 	.write = maxlinear_gpy111_write,
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+	.set_conn_type = phy_gpy111_set_conn_type,
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 };
 
 #if ANY_RESET_GPIO
@@ -540,18 +561,27 @@ static DEVICE_API(ethphy, maxlinear_gpy111_driver_api) = {
 #define RESET_GPIO(n)
 #endif /* ANY_RESET_GPIO */
 
+#define PHY_GPY111_SKEW_PS(n, prop) DT_INST_PROP_OR(n, prop, GPY111_MIICTRL_SKEW_DEFAULT_PS)
+
+#define PHY_GPY111_SKEW_CHECK(n, prop)                                                             \
+	BUILD_ASSERT((PHY_GPY111_SKEW_PS(n, prop) <= GPY111_MIICTRL_SKEW_MAX_PS) &&                \
+		     ((PHY_GPY111_SKEW_PS(n, prop) % GPY111_MIICTRL_SKEW_STEP_PS) == 0),           \
+		     "The internal delay has to be 0 ps to 3500 ps in steps of 500 ps")
+
+#define PHY_GPY111_SKEW(n, prop) (PHY_GPY111_SKEW_PS(n, prop) / GPY111_MIICTRL_SKEW_STEP_PS)
+
 #define PHY_GPY111_CONFIG(n)                                                                       \
 	BUILD_ASSERT(PHY_INST_GENERATE_DEFAULT_SPEEDS(n) != 0,                                     \
 		     "At least one valid speed must be configured for this driver");               \
+	PHY_GPY111_SKEW_CHECK(n, rx_internal_delay_ps);                                            \
+	PHY_GPY111_SKEW_CHECK(n, tx_internal_delay_ps);                                            \
                                                                                                    \
 	static const struct maxlinear_gpy111_dev_config maxlinear_gpy111_dev_config_##n = {        \
 		.phy_addr = DT_INST_REG_ADDR(n),                                                   \
 		.no_reset = DT_INST_PROP(n, no_reset),                                             \
-		.mii_type = DT_INST_ENUM_IDX(n, maxlinear_interface_type),                         \
-		.rx_skew = DT_INST_ENUM_IDX_OR(n, maxlinear_rx_internal_delay,                     \
-					       GPY111_MIICTRL_RX_SKEW_DEFAULT),                    \
-		.tx_skew = DT_INST_ENUM_IDX_OR(n, maxlinear_tx_internal_delay,                     \
-					       GPY111_MIICTRL_TX_SKEW_DEFAULT),                    \
+		.conn_type = ETH_PHY_DT_INST_CONN_TYPE(n, PHY_CONN_TYPE_UNKNOWN),                  \
+		.rx_skew = PHY_GPY111_SKEW(n, rx_internal_delay_ps),                               \
+		.tx_skew = PHY_GPY111_SKEW(n, tx_internal_delay_ps),                               \
 		.default_speeds = PHY_INST_GENERATE_DEFAULT_SPEEDS(n),                             \
 		.mdio = DEVICE_DT_GET(DT_INST_BUS(n)),                                             \
 		RESET_GPIO(n)};

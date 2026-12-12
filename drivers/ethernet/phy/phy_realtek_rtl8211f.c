@@ -77,18 +77,11 @@ enum rt_rtl8211f_timing_role {
 
 #define PHY_RT_RTL8211F_RESET_HOLD_TIME_MS 10
 
-enum rt_rtl8211f_rgmii_delay {
-	RT_RTL8211F_RGMII_DELAY_NONE,
-	RT_RTL8211F_RGMII_DELAY_ID,
-	RT_RTL8211F_RGMII_DELAY_RXID,
-	RT_RTL8211F_RGMII_DELAY_TXID,
-};
-
 struct rt_rtl8211f_config {
 	uint8_t addr;
 	const struct device *mdio_dev;
 	enum phy_link_speed default_speeds;
-	enum rt_rtl8211f_rgmii_delay rgmii_delay;
+	uint8_t conn_type;
 	enum rt_rtl8211f_timing_role timing_role;
 
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
@@ -211,11 +204,16 @@ finalize_reset:
 	return 0;
 }
 
-static int phy_rt_rtl8211f_cfg_rgmii_delay(const struct device *dev)
+static int phy_rt_rtl8211f_cfg_rgmii_delay(const struct device *dev, uint8_t conn_type)
 {
 	const struct rt_rtl8211f_config *config = dev->config;
 	uint32_t reg_val;
 	int ret;
+
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		/* Keep the delays from the strapping */
+		return 0;
+	}
 
 	ret = phy_rt_rtl8211f_write(dev, PHY_RT_RTL8211F_PAGSR_REG,
 				    PHY_RT_RTL8211F_PAGE_MIICR_ADDR);
@@ -231,8 +229,7 @@ static int phy_rt_rtl8211f_cfg_rgmii_delay(const struct device *dev)
 	}
 
 	reg_val &= ~PHY_RT_RTL8211F_MIICR1_TXDLY_MASK;
-	if (config->rgmii_delay == RT_RTL8211F_RGMII_DELAY_ID ||
-	    config->rgmii_delay == RT_RTL8211F_RGMII_DELAY_TXID) {
+	if (phy_conn_type_has_tx_delay(conn_type)) {
 		reg_val |= PHY_RT_RTL8211F_MIICR1_TXDLY_MASK;
 	}
 
@@ -249,8 +246,7 @@ static int phy_rt_rtl8211f_cfg_rgmii_delay(const struct device *dev)
 	}
 
 	reg_val &= ~PHY_RT_RTL8211F_MIICR2_RXDLY_MASK;
-	if (config->rgmii_delay == RT_RTL8211F_RGMII_DELAY_ID ||
-	    config->rgmii_delay == RT_RTL8211F_RGMII_DELAY_RXID) {
+	if (phy_conn_type_has_rx_delay(conn_type)) {
 		reg_val |= PHY_RT_RTL8211F_MIICR2_RXDLY_MASK;
 	}
 
@@ -616,7 +612,7 @@ static int phy_rt_rtl8211f_init(const struct device *dev)
 		return ret;
 	}
 
-	ret = phy_rt_rtl8211f_cfg_rgmii_delay(dev);
+	ret = phy_rt_rtl8211f_cfg_rgmii_delay(dev, config->conn_type);
 	if (ret) {
 		return ret;
 	}
@@ -715,12 +711,35 @@ skip_int_gpio:
 	return 0;
 }
 
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+static int phy_rt_rtl8211f_set_conn_type(const struct device *dev, uint8_t conn_type)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct rt_rtl8211f_data *data = dev->data;
+	int ret;
+
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		return -ENOTSUP;
+	}
+
+	(void)k_mutex_lock(&data->mutex, K_FOREVER);
+	ret = phy_rt_rtl8211f_cfg_rgmii_delay(dev, conn_type);
+	(void)k_mutex_unlock(&data->mutex);
+
+	return ret;
+}
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
+
 static DEVICE_API(ethphy, rt_rtl8211f_phy_api) = {
 	.get_link = phy_rt_rtl8211f_get_link,
 	.cfg_link = phy_rt_rtl8211f_cfg_link,
 	.link_cb_set = phy_rt_rtl8211f_link_cb_set,
 	.read = phy_rt_rtl8211f_read,
 	.write = phy_rt_rtl8211f_write,
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+	.set_conn_type = phy_rt_rtl8211f_set_conn_type,
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 };
 
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
@@ -737,12 +756,21 @@ static DEVICE_API(ethphy, rt_rtl8211f_phy_api) = {
 #define INTERRUPT_GPIO(n)
 #endif /* DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios) */
 
+/* The delays of the PHY can only be enabled or disabled */
+#define REALTEK_RTL8211F_DELAY_CHECK(n)						\
+	BUILD_ASSERT(DT_INST_PROP_OR(n, rx_internal_delay_ps, 2000) == 2000,	\
+		     "rx-internal-delay-ps has to be 2000");			\
+	BUILD_ASSERT(DT_INST_PROP_OR(n, tx_internal_delay_ps, 2000) == 2000,	\
+		     "tx-internal-delay-ps has to be 2000")
+
 #define REALTEK_RTL8211F_INIT(n)						\
+	REALTEK_RTL8211F_DELAY_CHECK(n);					\
+										\
 	static const struct rt_rtl8211f_config rt_rtl8211f_##n##_config = {	\
 		.addr = DT_INST_REG_ADDR(n),					\
 		.mdio_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),			\
 		.default_speeds = PHY_INST_GENERATE_DEFAULT_SPEEDS(n),		\
-		.rgmii_delay = DT_INST_ENUM_IDX(n, realtek_rgmii_delay),	\
+		.conn_type = ETH_PHY_DT_INST_CONN_TYPE(n, PHY_CONN_TYPE_UNKNOWN),\
 		.timing_role = DT_INST_ENUM_IDX_OR(n, timing_role,		\
 						   RT_RTL8211F_TIMING_ROLE_AUTO),\
 		RESET_GPIO(n)							\

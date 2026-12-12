@@ -20,43 +20,17 @@ properties:
     default: ["10BASE Half-Duplex", "10BASE Full-Duplex", "100BASE Half-Duplex",
               "100BASE Full-Duplex", "1000BASE Half-Duplex", "1000BASE Full-Duplex"]
 
-  maxlinear,interface-type:
-    type: string
-    required: true
-    description: Which type of phy connection the phy is set up for
-    enum:
-      - "rgmii"
-      - "gmii"
-
-  maxlinear,rx-internal-delay:
-    type: string
-    enum:
-      - "0"
-      - "0.5"
-      - "1.0"
-      - "1.5"
-      - "2.0"
-      - "2.5"
-      - "3.0"
-      - "3.5"
+  rx-internal-delay-ps:
     description: |
-      RGMII Receive PHY Clock Delay defined in nano seconds.
-      When undefined, use default reset values which depend on soft pin-strappings.
+      RGMII RX clock delay of the PHY in picoseconds, 0 to 3500 in steps of
+      500. It is used if the phy-connection-type of the MAC is "rgmii-id" or
+      "rgmii-rxid". The default is 2000.
 
-  maxlinear,tx-internal-delay:
-    type: string
-    enum:
-      - "0"
-      - "0.5"
-      - "1.0"
-      - "1.5"
-      - "2.0"
-      - "2.5"
-      - "3.0"
-      - "3.5"
+  tx-internal-delay-ps:
     description: |
-      RGMII Transmit PHY Clock Delay defined in nano seconds.
-      When undefined, use default reset values which depend on soft pin-strappings.
+      RGMII TX clock delay of the PHY in picoseconds, 0 to 3500 in steps of
+      500. It is used if the phy-connection-type of the MAC is "rgmii-id" or
+      "rgmii-txid". The default is 2000.
 
   int-gpios:
     type: phandle-array

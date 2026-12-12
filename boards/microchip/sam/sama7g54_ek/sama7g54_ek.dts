@@ -267,7 +267,7 @@
 &gmac0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&pinctrl_gmac0_default>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	phy-handle = <&gmac0_phy>;
 
 	nvmem-cells = <&eeprom0_eui48>;
@@ -285,7 +285,6 @@
 		compatible = "microchip,ksz9131";
 		reg = <7>;
 		int-gpios = <&pioa 31 GPIO_ACTIVE_LOW>;
-		microchip,rgmii-delay = "id";
 		status = "okay";
 	};
 };

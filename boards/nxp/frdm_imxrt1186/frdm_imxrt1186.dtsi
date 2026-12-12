@@ -263,16 +263,12 @@ p3t1755dp_ard_i2c_interface: &lpi2c3 {};
 	phy2: phy@4 {
 		compatible = "motorcomm,yt8531";
 		reg = <0x4>;
-		motorcomm,rx-delay-sel = <13>;
-		motorcomm,tx-delay-sel = <13>;
 		status = "okay";
 	};
 
 	phy0: phy@5 {
 		compatible = "motorcomm,yt8531";
 		reg = <0x5>;
-		motorcomm,rx-delay-sel = <13>;
-		motorcomm,tx-delay-sel = <13>;
 		status = "okay";
 	};
 };
@@ -295,7 +291,7 @@ p3t1755dp_ard_i2c_interface: &lpi2c3 {};
 	pinctrl-0 = <&eth0_default>;
 	pinctrl-names = "default";
 	phy-handle = <&phy0>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };
@@ -304,7 +300,7 @@ p3t1755dp_ard_i2c_interface: &lpi2c3 {};
 	pinctrl-0 = <&eth2_default>;
 	pinctrl-names = "default";
 	phy-handle = <&phy2>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };

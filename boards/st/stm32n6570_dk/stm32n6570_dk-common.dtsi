@@ -590,7 +590,7 @@ zephyr_udc0: &usbotg_hs1 {
 		     &eth1_mdio_pd12
 		     &eth1_mdc_pd1>;
 	pinctrl-names = "default";
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	phy-handle = <&eth_phy>;
 	status = "okay";
 	/*

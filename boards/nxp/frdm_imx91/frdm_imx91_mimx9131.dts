@@ -122,7 +122,7 @@
 
 &enet_mac {
 	phy-handle = <&phy>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };
@@ -135,8 +135,6 @@
 	phy: phy@2 {
 		compatible = "motorcomm,yt8521";
 		reg = <2>;
-		motorcomm,rx-delay-sel = <13>;
-		motorcomm,tx-delay-sel = <13>;
 		status = "okay";
 	};
 };

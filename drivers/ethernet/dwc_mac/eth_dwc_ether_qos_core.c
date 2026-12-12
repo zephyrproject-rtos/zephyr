@@ -628,6 +628,11 @@ __weak void dwmac_platform_link_speed_changed(const struct device *dev, enum phy
 	ARG_UNUSED(speed);
 }
 
+__weak void dwmac_platform_iface_init(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+}
+
 static void dwmac_start_tx_rx(const struct device *dev)
 {
 	uint32_t reg_val;
@@ -854,6 +859,8 @@ static void dwmac_iface_init(struct net_if *iface)
 		net_if_carrier_off(iface);
 
 		if (device_is_ready(cfg->phy_dev)) {
+			dwmac_platform_iface_init(dev);
+
 			/*
 			 * TX/RX are started by the link callback, which may already
 			 * run from here, so everything else has to be set up by now.

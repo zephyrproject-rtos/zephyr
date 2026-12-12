@@ -10,6 +10,8 @@
 
 		test_ethernet: ethernet {
 			compatible = "vnd,ethernet";
+			phy-handle = <&test_phy0>;
+			phy-connection-type = "rgmii-id";
 
 			test_mdio0: mdio {
 				compatible = "zephyr,mdio-gpio";
@@ -19,7 +21,7 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 
-				ethernet-phy@0 {
+				test_phy0: ethernet-phy@0 {
 					compatible = "realtek,rtl8211f";
 					reg = <0x0>;
 					status = "okay";
@@ -45,13 +47,11 @@
 				ethernet-phy@3 {
 					compatible = "microchip,vsc8541";
 					reg = <0x3>;
-					microchip,interface-type = "rgmii";
 				};
 
 				ethernet-phy@4 {
 					compatible = "microchip,vsc8541";
 					reg = <0x4>;
-					microchip,interface-type = "rmii";
 					vsc8531,vddmac = <3300>;
 					vsc8531,edge-slowdown = <7>;
 				};
@@ -83,7 +83,8 @@
 					reg = <0x8>;
 					reset-gpios = <&test_gpio 0 0>;
 					int-gpios = <&test_gpio 0 0>;
-					ti,interface-type = "rgmii";
+					rx-internal-delay-ps = <1500>;
+					tx-internal-delay-ps = <2500>;
 					status = "okay";
 				};
 

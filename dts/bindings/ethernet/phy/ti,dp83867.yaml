@@ -14,26 +14,16 @@ properties:
   int-gpios:
     type: phandle-array
     description: GPIO for interrupt signal indicating PHY state change.
-  ti,rx-internal-delay:
-    type: int
-    description:
-      RX internal delay setting for the PHY. Required only if interface
-      type is PHY_INTERFACE_MODE_RGMII_ID or PHY_INTERFACE_MODE_RGMII_RXID.
-  ti,tx-internal-delay:
-    type: int
-    description:
-      TX internal delay setting for the PHY. Required only if interface type is
-      PHY_INTERFACE_MODE_RGMII_ID or PHY_INTERFACE_MODE_RGMII_TXID.
-  ti,interface-type:
-    type: string
-    required: true
-    description: Which type of phy connection the phy is set up for
-    enum:
-      - "rgmii"
-      - "rgmii-id"
-      - "rgmii-rxid"
-      - "rgmii-txid"
-      - "gmii"
+  rx-internal-delay-ps:
+    description: |
+      RGMII RX clock delay of the PHY in picoseconds, 250 to 4000 in steps
+      of 250. It is used if the phy-connection-type of the MAC is
+      "rgmii-id" or "rgmii-rxid". The default is 2000.
+  tx-internal-delay-ps:
+    description: |
+      RGMII TX clock delay of the PHY in picoseconds, 250 to 4000 in steps
+      of 250. It is used if the phy-connection-type of the MAC is
+      "rgmii-id" or "rgmii-txid". The default is 2000.
   default-speeds:
     default: ["10BASE Half-Duplex", "10BASE Full-Duplex", "100BASE Half-Duplex",
               "100BASE Full-Duplex", "1000BASE Half-Duplex", "1000BASE Full-Duplex"]

@@ -17,9 +17,19 @@ properties:
     description: |
       Specifies the internal delay of the receive path in picoseconds.
       Only for RGMII interfaces. Applied by the PHY.
+      If the connection type of the MAC is "rgmii-id" or "rgmii-rxid",
+      the PHY adds this delay and the value should be near 2000 ps, which
+      is also what the PHY drivers use if the property is not set. With
+      another RGMII connection type the PCB adds the delay and a small
+      value can be used to fine tune it, if the PHY supports that.
 
   tx-internal-delay-ps:
     type: int
     description: |
       Specifies the internal delay of the transmit path in picoseconds.
       Only for RGMII interfaces. Applied by the PHY.
+      If the connection type of the MAC is "rgmii-id" or "rgmii-txid",
+      the PHY adds this delay and the value should be near 2000 ps, which
+      is also what the PHY drivers use if the property is not set. With
+      another RGMII connection type the PCB adds the delay and a small
+      value can be used to fine tune it, if the PHY supports that.

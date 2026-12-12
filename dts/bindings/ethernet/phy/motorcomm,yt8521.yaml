@@ -8,16 +8,19 @@ compatible: "motorcomm,yt8521"
 include: ethernet-phy-common.yaml
 
 properties:
-  motorcomm,rx-delay-sel:
-    type: int
+  rx-internal-delay-ps:
     description: |
-      RGMII RX_CLK delay train configuration, about 150ps per step.
-      See RGMII_Config1 (EXT_0xA003) register for details
-  motorcomm,tx-delay-sel:
-    type: int
+      RGMII RX clock delay of the PHY in picoseconds. It is 0 to 2250 in
+      steps of 150, or 1900 to 4150 in steps of 150. For the values that
+      are only in the second range, the PHY enables its additional RX clock
+      delay of about 1900 ps, see the Chip_Config (EXT_0xA001) register.
+      The delay is used if the phy-connection-type of the MAC is "rgmii-id"
+      or "rgmii-rxid". The default is 1950.
+  tx-internal-delay-ps:
     description: |
-      RGMII RX_CLK delay train configuration, about 150ps per step.
-      See RGMII_Config1 (EXT_0xA003) register for details
+      RGMII TX clock delay of the PHY in picoseconds, 0 to 2250 in steps of
+      150. It is used at all speeds if the phy-connection-type of the MAC is
+      "rgmii-id" or "rgmii-txid". The default is 1950.
   default-speeds:
     default: ["10BASE Half-Duplex", "10BASE Full-Duplex", "100BASE Half-Duplex",
               "100BASE Full-Duplex", "1000BASE Half-Duplex", "1000BASE Full-Duplex"]

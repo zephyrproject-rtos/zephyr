@@ -280,6 +280,13 @@ void dwmac_isr(const struct device *ddev);
  * default implementation does nothing.
  */
 void dwmac_platform_link_speed_changed(const struct device *dev, enum phy_link_speed speed);
+/*
+ * Called by the QoS core from the init function of the network interface,
+ * before the link callback of the PHY is set. At this point the PHY device is
+ * initialized, so platforms override this to configure the PHY, for example to
+ * set its connection type. The default implementation does nothing.
+ */
+void dwmac_platform_iface_init(const struct device *dev);
 #if defined(CONFIG_PTP_CLOCK_DWC_MAC)
 const struct device *dwmac_get_ptp_clock(const struct device *dev, struct net_if *iface);
 #endif

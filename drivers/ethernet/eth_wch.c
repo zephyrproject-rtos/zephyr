@@ -678,7 +678,8 @@ static int eth_wch_init(const struct device *dev)
 		EXTEN->EXTEN_CTR |= EXTEN_ETH_10M_EN;
 	} else if (strcmp(config->connection_type, "rmii") == 0) {
 		AFIO->PCFR1 |= AFIO_PCFR1_MII_RMII_SEL;
-	} else if (strcmp(config->connection_type, "rgmii") == 0) {
+	} else if (strncmp(config->connection_type, "rgmii", strlen("rgmii")) == 0) {
+		/* RGMII with or without internal delays, which the PHY adds */
 		AFIO->PCFR1 |= AFIO_PCFR1_MII_RMII_SEL;
 		EXTEN->EXTEN_CTR |= EXTEN_ETH_RGMII_SEL;
 	}
@@ -740,7 +741,7 @@ static DEVICE_API(ethernet, eth_api) = {
 #define ETH_WCH_DEVICE(inst)                                                                       \
 	BUILD_ASSERT(DT_INST_ENUM_HAS_VALUE(inst, phy_connection_type, mii) ||                     \
 			     DT_INST_ENUM_HAS_VALUE(inst, phy_connection_type, rmii) ||            \
-			     DT_INST_ENUM_HAS_VALUE(inst, phy_connection_type, rgmii) ||           \
+			     ETH_DT_INST_CONN_TYPE_IS_RGMII(inst) ||                               \
 			     DT_INST_ENUM_HAS_VALUE(inst, phy_connection_type, internal),          \
 		     "Unsupported PHY connection type");                                           \
 	PINCTRL_DT_INST_DEFINE(inst);                                                              \

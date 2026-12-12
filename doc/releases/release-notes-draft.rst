@@ -184,6 +184,12 @@ Libraries / Subsystems
 
 * Networking
 
+  * Ethernet PHY drivers add the RGMII internal delays that the ``phy-connection-type`` of the
+    MAC asks for, with the delay values from the ``rx-internal-delay-ps`` and
+    ``tx-internal-delay-ps`` properties of the PHY node. :c:macro:`ETH_PHY_DT_CONN_TYPE` gives a
+    PHY driver the connection type of its MAC. An Ethernet driver whose MAC adds a delay itself
+    passes the connection type without that delay to the PHY with :c:func:`phy_set_conn_type`,
+    which needs :kconfig:option:`CONFIG_ETH_PHY_API_CONN_TYPE`.
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by
     :kconfig:option:`CONFIG_NET_ARP_PENDING_MAX` (default 3). When the queue is full,
     the oldest queued packet is dropped, so an unreachable neighbour can no longer

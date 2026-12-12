@@ -24,6 +24,8 @@
  */
 #include <zephyr/types.h>
 #include <zephyr/device.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/dt-bindings/ethernet/phy_connection_type.h>
 #include <zephyr/sys/util_macro.h>
 #include <errno.h>
 
@@ -113,6 +115,161 @@ struct phy_link_state {
 	bool is_up;
 };
 
+/**
+ * @brief Connection type between the MAC and the PHY is not known.
+ *
+ * Can be used in addition to the ETHERNET_PHY_CONN_TYPE_* values. A PHY driver
+ * then keeps the configuration the PHY has from its strapping or from the
+ * bootloader.
+ */
+#define PHY_CONN_TYPE_UNKNOWN 0xFF
+
+/** @cond INTERNAL_HIDDEN */
+#define Z_ETH_PHY_DT_CONN_TYPE_MATCH(node_id, phy_node_id)                                         \
+	COND_CODE_1(DT_SAME_NODE(DT_PHANDLE(node_id, phy_handle), phy_node_id),                    \
+		    (COND_CODE_1(DT_NODE_HAS_PROP(node_id, phy_connection_type),                   \
+				 (DT_ENUM_IDX(node_id, phy_connection_type),), ())), ())
+
+#define Z_ETH_PHY_DT_CONN_TYPE(node_id, phy_node_id)                                               \
+	COND_CODE_1(DT_NODE_HAS_PROP(node_id, phy_handle),                                         \
+		    (Z_ETH_PHY_DT_CONN_TYPE_MATCH(node_id, phy_node_id)), ())
+
+#define Z_ETH_PHY_DT_CONN_TYPE_FIRST(...) GET_ARG_N(1, __VA_ARGS__)
+/** @endcond */
+
+/**
+ * @brief Get the connection type between a PHY and its MAC from the devicetree.
+ *
+ * This looks for an enabled node that refers to the PHY node with its
+ * `phy-handle` property, which is the MAC or the switch port the PHY is
+ * connected to, and gives the `phy-connection-type` of that node. PHY drivers
+ * use it as the connection type they configure in their init function.
+ *
+ * @param node_id       Node identifier of the PHY
+ * @param default_value Value to use if no enabled node refers to the PHY or if
+ *                      that node has no `phy-connection-type` property
+ *
+ * @return One of the ETHERNET_PHY_CONN_TYPE_* values or @p default_value
+ */
+#define ETH_PHY_DT_CONN_TYPE(node_id, default_value)                                               \
+	Z_ETH_PHY_DT_CONN_TYPE_FIRST(                                                              \
+		DT_FOREACH_STATUS_OKAY_NODE_VARGS(Z_ETH_PHY_DT_CONN_TYPE, node_id) default_value)
+
+/**
+ * @brief Like ETH_PHY_DT_CONN_TYPE() for an instance of a DT_DRV_COMPAT compatible
+ *
+ * @param inst          Instance number
+ * @param default_value Value to use if the connection type is not known
+ *
+ * @return One of the ETHERNET_PHY_CONN_TYPE_* values or @p default_value
+ */
+#define ETH_PHY_DT_INST_CONN_TYPE(inst, default_value)                                             \
+	ETH_PHY_DT_CONN_TYPE(DT_DRV_INST(inst), default_value)
+
+/**
+ * @brief Check if the connection type of an Ethernet controller is RGMII.
+ *
+ * This can be used in preprocessor conditionals.
+ *
+ * @param node_id Node identifier of the Ethernet controller
+ *
+ * @return 1 if the `phy-connection-type` of the node is RGMII, with or without
+ *         internal delays, 0 otherwise.
+ */
+#define ETH_DT_CONN_TYPE_IS_RGMII(node_id)                                                         \
+	UTIL_OR(DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii),                            \
+		UTIL_OR(DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii_id),                 \
+			UTIL_OR(DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii_txid),       \
+				DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii_rxid))))
+
+/**
+ * @brief Like ETH_DT_CONN_TYPE_IS_RGMII() for an instance of a DT_DRV_COMPAT compatible
+ *
+ * @param inst Instance number
+ *
+ * @return 1 if the `phy-connection-type` of the instance is RGMII, with or
+ *         without internal delays, 0 otherwise.
+ */
+#define ETH_DT_INST_CONN_TYPE_IS_RGMII(inst) ETH_DT_CONN_TYPE_IS_RGMII(DT_DRV_INST(inst))
+
+/**
+ * @brief Check if a connection type is one of the RGMII types.
+ *
+ * @param conn_type One of the ETHERNET_PHY_CONN_TYPE_* values
+ *
+ * @return True for RGMII with or without internal delays, false otherwise.
+ */
+static inline bool phy_conn_type_is_rgmii(uint8_t conn_type)
+{
+	return (conn_type == ETHERNET_PHY_CONN_TYPE_RGMII) ||
+	       (conn_type == ETHERNET_PHY_CONN_TYPE_RGMII_ID) ||
+	       (conn_type == ETHERNET_PHY_CONN_TYPE_RGMII_TXID) ||
+	       (conn_type == ETHERNET_PHY_CONN_TYPE_RGMII_RXID);
+}
+
+/**
+ * @brief Check if a connection type asks for an internal RGMII RX delay.
+ *
+ * @param conn_type One of the ETHERNET_PHY_CONN_TYPE_* values
+ *
+ * @return True if the MAC or the PHY has to delay the RX clock, false if not.
+ */
+static inline bool phy_conn_type_has_rx_delay(uint8_t conn_type)
+{
+	return (conn_type == ETHERNET_PHY_CONN_TYPE_RGMII_ID) ||
+	       (conn_type == ETHERNET_PHY_CONN_TYPE_RGMII_RXID);
+}
+
+/**
+ * @brief Check if a connection type asks for an internal RGMII TX delay.
+ *
+ * @param conn_type One of the ETHERNET_PHY_CONN_TYPE_* values
+ *
+ * @return True if the MAC or the PHY has to delay the TX clock, false if not.
+ */
+static inline bool phy_conn_type_has_tx_delay(uint8_t conn_type)
+{
+	return (conn_type == ETHERNET_PHY_CONN_TYPE_RGMII_ID) ||
+	       (conn_type == ETHERNET_PHY_CONN_TYPE_RGMII_TXID);
+}
+
+/**
+ * @brief Remove internal RGMII delays from a connection type.
+ *
+ * A MAC that adds an RGMII delay itself uses this to get the connection type
+ * it has to pass to the PHY with phy_set_conn_type().
+ *
+ * @param conn_type One of the ETHERNET_PHY_CONN_TYPE_* values
+ * @param rx        Remove the RX delay
+ * @param tx        Remove the TX delay
+ *
+ * @return The connection type without the given delays. A connection type that
+ *         is not RGMII is returned as it is.
+ */
+static inline uint8_t phy_conn_type_remove_delay(uint8_t conn_type, bool rx, bool tx)
+{
+	bool rx_delay = phy_conn_type_has_rx_delay(conn_type) && !rx;
+	bool tx_delay = phy_conn_type_has_tx_delay(conn_type) && !tx;
+
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		return conn_type;
+	}
+
+	if (rx_delay && tx_delay) {
+		return ETHERNET_PHY_CONN_TYPE_RGMII_ID;
+	}
+
+	if (rx_delay) {
+		return ETHERNET_PHY_CONN_TYPE_RGMII_RXID;
+	}
+
+	if (tx_delay) {
+		return ETHERNET_PHY_CONN_TYPE_RGMII_TXID;
+	}
+
+	return ETHERNET_PHY_CONN_TYPE_RGMII;
+}
+
 /** @brief Ethernet configure link flags. */
 enum phy_cfg_link_flag {
 	/** Auto-negotiation disable */
@@ -184,6 +341,14 @@ __subsystem struct ethphy_driver_api {
 
 	/** @driver_ops_optional @copybrief phy_write_c45 */
 	int (*write_c45)(const struct device *dev, uint8_t devad, uint16_t regad, uint16_t data);
+
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE) || defined(__DOXYGEN__)
+	/**
+	 * @driver_ops_optional @copybrief phy_set_conn_type
+	 * @kconfig_dep{CONFIG_ETH_PHY_API_CONN_TYPE}
+	 */
+	int (*set_conn_type)(const struct device *dev, uint8_t conn_type);
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 
 #if defined(CONFIG_ETH_PHY_API_PLCA) || defined(__DOXYGEN__)
 	/**
@@ -285,6 +450,46 @@ static inline int phy_link_callback_set(const struct device *dev, phy_callback_t
 	}
 
 	return DEVICE_API_GET(ethphy, dev)->link_cb_set(dev, callback, user_data);
+}
+
+/**
+ * @brief      Set the connection type between the MAC and the PHY
+ *
+ * A PHY driver takes the connection type from the devicetree, see
+ * ETH_PHY_DT_CONN_TYPE(), and configures it in its init function. With an
+ * RGMII connection type it then adds the internal delays that the connection
+ * type asks for. An Ethernet driver only has to call this function if the PHY
+ * has to use another connection type than the one in the devicetree, which is
+ * the case if the MAC adds an RGMII delay itself. The MAC then passes the
+ * connection type without that delay, see phy_conn_type_remove_delay().
+ *
+ * The PHY device is initialized after the Ethernet device. An Ethernet driver
+ * must therefore call this function only from the init function of its
+ * network interface and not from its device init function.
+ *
+ * @kconfig_dep{CONFIG_ETH_PHY_API_CONN_TYPE}
+ *
+ * @param[in]  dev        PHY device structure
+ * @param[in]  conn_type  One of the ETHERNET_PHY_CONN_TYPE_* values or
+ *                        PHY_CONN_TYPE_UNKNOWN
+ *
+ * @retval 0 If successful.
+ * @retval -EIO If communication with PHY failed.
+ * @retval -ENOTSUP If the PHY does not support the connection type.
+ * @retval -ENOSYS If not implemented by the PHY driver.
+ */
+static inline int phy_set_conn_type(__maybe_unused const struct device *dev,
+				    __maybe_unused uint8_t conn_type)
+{
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+	if (DEVICE_API_GET(ethphy, dev)->set_conn_type == NULL) {
+		return -ENOSYS;
+	}
+
+	return DEVICE_API_GET(ethphy, dev)->set_conn_type(dev, conn_type);
+#else
+	return -ENOSYS;
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 }
 
 /**

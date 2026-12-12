@@ -103,7 +103,7 @@ struct eth_stm32_dwc_config {
 
 #define ETH_STM32_IS_MII(n)   DT_INST_ENUM_HAS_VALUE(n, phy_connection_type, mii)
 #define ETH_STM32_IS_RMII(n)  DT_INST_ENUM_HAS_VALUE(n, phy_connection_type, rmii)
-#define ETH_STM32_IS_RGMII(n) DT_INST_ENUM_HAS_VALUE(n, phy_connection_type, rgmii)
+#define ETH_STM32_IS_RGMII(n) ETH_DT_INST_CONN_TYPE_IS_RGMII(n)
 
 #if defined(CONFIG_SOC_SERIES_STM32MP13X) || defined(CONFIG_SOC_SERIES_STM32N6X)
 #define HAS_RGMII_INTERFACE 1

@@ -181,7 +181,7 @@ arduino_serial: &lpuart2 {
 
 &enet1g_mac {
 	phy-handle = <&enet1g_phy>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };

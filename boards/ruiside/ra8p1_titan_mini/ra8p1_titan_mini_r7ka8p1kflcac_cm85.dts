@@ -150,7 +150,7 @@
 };
 
 &eth1 {
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	local-mac-address = [74 90 50 01 02 04];
 	phy-clock-type = "xtal";
 	phy-handle = <&phy1>;
@@ -169,7 +169,6 @@
 		reg = <1>;
 		int-gpios = <&ioport1 7 GPIO_ACTIVE_LOW>;
 		reset-gpios = <&ioporta 7 GPIO_ACTIVE_HIGH>;
-		realtek,rgmii-delay = "rxid";
 		status = "okay";
 	};
 };

@@ -206,7 +206,7 @@ arducam_ffc_40pin_dvp_xclk: &cam_clock {};
 };
 
 &eth1 {
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	local-mac-address = [74 90 50 01 02 04];
 	phy-clock-type = "xtal";
 	phy-handle = <&phy0>;
@@ -225,8 +225,7 @@ arducam_ffc_40pin_dvp_xclk: &cam_clock {};
 		reg = <0>;
 		int-gpios = <&ioport1 7 GPIO_ACTIVE_LOW>;
 		reset-gpios = <&ioport7 8 GPIO_ACTIVE_LOW>;
-		maxlinear,interface-type = "rgmii";
-		maxlinear,rx-internal-delay = "1.5";
+		rx-internal-delay-ps = <1500>;
 		status = "okay";
 	};
 };

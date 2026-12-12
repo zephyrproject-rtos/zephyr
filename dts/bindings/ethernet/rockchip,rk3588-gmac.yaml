@@ -66,11 +66,19 @@ properties:
     default: 0x30
     min: 0
     max: 0x7f
-    description: TX RGMII delay value programmed in sys-GRF.
+    description: |
+      TX RGMII delay value programmed in sys-GRF. The MAC only adds the
+      delay if the phy-connection-type is "rgmii-id" or "rgmii-txid". The
+      PHY then does not add the TX delay. With a value of 0 the MAC adds no
+      TX delay and the PHY adds it.
 
   rx-delay:
     type: int
     default: 0x10
     min: 0
     max: 0x7f
-    description: RX RGMII delay value programmed in sys-GRF.
+    description: |
+      RX RGMII delay value programmed in sys-GRF. The MAC only adds the
+      delay if the phy-connection-type is "rgmii-id" or "rgmii-rxid". The
+      PHY then does not add the RX delay. With a value of 0 the MAC adds no
+      RX delay and the PHY adds it.

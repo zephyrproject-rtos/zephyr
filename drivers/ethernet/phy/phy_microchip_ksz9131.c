@@ -41,19 +41,11 @@ BUILD_ASSERT(!(IS_ENABLED(CONFIG_DT_HAS_MICROCHIP_KSZ9131_ENABLED) &&
 #define KSZ9131_DLL_DISABLE_DELAY   BIT(12)
 #define KSZ9131_DLL_DISABLE_MASK    BIT(12)
 
-enum ksz9131_rgmii_delay {
-	RGMII_NONE,
-	RGMII_ID,
-	RGMII_RX_ID,
-	RGMII_TX_ID,
-	RGMII_DELAY_UNSPEC
-};
-
 struct mchp_ksz9131_config {
 	uint8_t phy_addr;
 	const struct device *const mdio;
 	enum phy_link_speed default_speeds;
-	enum ksz9131_rgmii_delay rgmii_delay_type;
+	uint8_t conn_type;
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios)
 	const struct gpio_dt_spec interrupt_gpio;
 #endif
@@ -662,32 +654,25 @@ static int ksz9131_mmd_modify_c22(const struct device *dev, uint8_t devad, uint1
 	return ksz9131_mmd_write_c22(dev, devad, reg, tmp);
 }
 
-static int ksz9131_enable_dll_delays(const struct device *dev)
+static int ksz9131_cfg_dll_delays(const struct device *dev, uint8_t conn_type)
 {
-	const struct mchp_ksz9131_config *const cfg = dev->config;
-	int ret = 0;
-	uint16_t rxcdll_val, txcdll_val;
+	uint16_t rxcdll_val = KSZ9131_DLL_DISABLE_DELAY;
+	uint16_t txcdll_val = KSZ9131_DLL_DISABLE_DELAY;
+	int ret;
 
-	switch (cfg->rgmii_delay_type) {
-	case RGMII_NONE:
-		rxcdll_val = KSZ9131_DLL_DISABLE_DELAY;
-		txcdll_val = KSZ9131_DLL_DISABLE_DELAY;
-		break;
-	case RGMII_ID:
-		rxcdll_val = KSZ9131_DLL_ENABLE_DELAY;
-		txcdll_val = KSZ9131_DLL_ENABLE_DELAY;
-		break;
-	case RGMII_RX_ID:
-		rxcdll_val = KSZ9131_DLL_ENABLE_DELAY;
-		txcdll_val = KSZ9131_DLL_DISABLE_DELAY;
-		break;
-	case RGMII_TX_ID:
-		rxcdll_val = KSZ9131_DLL_DISABLE_DELAY;
-		txcdll_val = KSZ9131_DLL_ENABLE_DELAY;
-		break;
-	default:
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		/* Keep the delays from the strapping */
 		return 0;
 	}
+
+	if (phy_conn_type_has_rx_delay(conn_type)) {
+		rxcdll_val = KSZ9131_DLL_ENABLE_DELAY;
+	}
+
+	if (phy_conn_type_has_tx_delay(conn_type)) {
+		txcdll_val = KSZ9131_DLL_ENABLE_DELAY;
+	}
+
 	ret = ksz9131_mmd_modify_c22(dev, KSZ9131_MMD_DEV_COMMON_CTRL, KSZ9131_RXC_DLL_CTRL,
 				     KSZ9131_DLL_DISABLE_MASK, rxcdll_val);
 	if (ret < 0) {
@@ -698,6 +683,26 @@ static int ksz9131_enable_dll_delays(const struct device *dev)
 
 	return ret;
 }
+
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+static int phy_mchp_ksz9131_set_conn_type(const struct device *dev, uint8_t conn_type)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct mchp_ksz9131_data *const data = dev->data;
+	int ret;
+
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		return -ENOTSUP;
+	}
+
+	k_sem_take(&data->sem, K_FOREVER);
+	ret = ksz9131_cfg_dll_delays(dev, conn_type);
+	k_sem_give(&data->sem);
+
+	return ret;
+}
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 
 static int phy_mchp_ksz9131_init(const struct device *dev)
 {
@@ -721,9 +726,9 @@ static int phy_mchp_ksz9131_init(const struct device *dev)
 	if (ret < 0) {
 		return ret;
 	}
-	ret = ksz9131_enable_dll_delays(dev);
+	ret = ksz9131_cfg_dll_delays(dev, cfg->conn_type);
 	if (ret < 0) {
-		LOG_ERR("Failed to enable KSZ9131 DLL delays");
+		LOG_ERR("Failed to configure KSZ9131 DLL delays");
 		return ret;
 	}
 	ret = ksz9131_init_int_gpios(dev);
@@ -744,6 +749,9 @@ static DEVICE_API(ethphy, mchp_ksz9131_phy_api) = {
 	.link_cb_set = phy_mchp_ksz9131_link_cb_set,
 	.read = phy_mchp_ksz9131_read,
 	.write = phy_mchp_ksz9131_write,
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+	.set_conn_type = phy_mchp_ksz9131_set_conn_type,
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 };
 
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios)
@@ -752,13 +760,21 @@ static DEVICE_API(ethphy, mchp_ksz9131_phy_api) = {
 #define INTERRUPT_GPIO(n)
 #endif /* interrupt gpio */
 
+/* The delays of the PHY can only be enabled or disabled */
+#define MICROCHIP_KSZ9131_DELAY_CHECK(n)					\
+	BUILD_ASSERT(DT_INST_PROP_OR(n, rx_internal_delay_ps, 2000) == 2000,	\
+		     "rx-internal-delay-ps has to be 2000");			\
+	BUILD_ASSERT(DT_INST_PROP_OR(n, tx_internal_delay_ps, 2000) == 2000,	\
+		     "tx-internal-delay-ps has to be 2000")
+
 #define MICROCHIP_KSZ9131_INIT(n)						\
+	MICROCHIP_KSZ9131_DELAY_CHECK(n);					\
+										\
 	static const struct mchp_ksz9131_config mchp_ksz9131_##n##_config = {	\
 		.phy_addr = DT_INST_REG_ADDR(n),				\
 		.mdio = DEVICE_DT_GET(DT_INST_BUS(n)),				\
 		.default_speeds = PHY_INST_GENERATE_DEFAULT_SPEEDS(n),		\
-		.rgmii_delay_type =		\
-			DT_INST_ENUM_IDX_OR(n, microchip_rgmii_delay, RGMII_DELAY_UNSPEC), \
+		.conn_type = ETH_PHY_DT_INST_CONN_TYPE(n, PHY_CONN_TYPE_UNKNOWN),\
 		INTERRUPT_GPIO(n)						\
 	};									\
 										\

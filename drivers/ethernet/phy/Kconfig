@@ -28,6 +28,14 @@ config ETH_PHY_API_PLCA
 	  Ethernet phy drivers should select this, if they implement the plca
 	  related api functions
 
+config ETH_PHY_API_CONN_TYPE
+	bool
+	help
+	  Ethernet drivers should select this, if they set the connection
+	  type of the PHY with phy_set_conn_type(), for example because the
+	  MAC adds an RGMII delay itself. Ethernet PHY drivers then provide
+	  the related api function.
+
 config PHY_INIT_PRIORITY
 	int "Ethernet PHY driver init priority"
 	default ETH_INIT_PRIORITY

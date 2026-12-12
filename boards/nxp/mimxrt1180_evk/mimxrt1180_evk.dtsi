@@ -115,7 +115,7 @@
 	pinctrl-0 = <&eth1_default>;
 	pinctrl-names = "default";
 	phy-handle = <&phy1>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };
@@ -124,7 +124,7 @@
 	pinctrl-0 = <&eth2_default>;
 	pinctrl-names = "default";
 	phy-handle = <&phy2>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };
@@ -133,7 +133,7 @@
 	pinctrl-0 = <&eth3_default>;
 	pinctrl-names = "default";
 	phy-handle = <&phy3>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };

@@ -351,7 +351,7 @@ static DEVICE_API(ethernet, eth_api) = {
 		DT_INST_ENUM_HAS_VALUE(n, phy_connection_type, mii) ||                             \
 		DT_INST_ENUM_HAS_VALUE(n, phy_connection_type, rmii)                               \
 			IF_ENABLED(DT_HAS_COMPAT_STATUS_OKAY(st_stm32n6_ethernet),                 \
-				(|| DT_INST_ENUM_HAS_VALUE(n, phy_connection_type, rgmii)          \
+				(|| ETH_DT_INST_CONN_TYPE_IS_RGMII(n)                              \
 				 || DT_INST_ENUM_HAS_VALUE(n, phy_connection_type, gmii))),        \
 		"Unsupported PHY connection type")
 

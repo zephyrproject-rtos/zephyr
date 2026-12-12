@@ -48,7 +48,7 @@
 
 &enet_mac {
 	phy-handle = <&phy>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };

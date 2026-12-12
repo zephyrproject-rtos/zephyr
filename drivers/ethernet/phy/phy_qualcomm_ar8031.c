@@ -58,6 +58,7 @@ LOG_MODULE_REGISTER(phy_qc_ar8031, CONFIG_PHY_LOG_LEVEL);
 struct qc_ar8031_config {
 	uint8_t addr;
 	bool enable_eee;
+	uint8_t conn_type;
 	enum phy_link_speed default_speeds;
 	const struct device *mdio_dev;
 };
@@ -330,6 +331,72 @@ static int qc_ar8031_link_cb_set(const struct device *dev, phy_callback_t cb, vo
 	return 0;
 }
 
+static int qc_ar8031_debug_update(const struct device *dev, uint16_t reg, uint16_t mask,
+				  bool set)
+{
+	uint32_t reg_value;
+	int ret;
+
+	ret = qc_ar8031_write(dev, PHY_DEBUGPORT_ADDR_REG, reg);
+	if (ret) {
+		return ret;
+	}
+
+	ret = qc_ar8031_read(dev, PHY_DEBUGPORT_DATA_REG, &reg_value);
+	if (ret) {
+		return ret;
+	}
+
+	if (set) {
+		reg_value |= mask;
+	} else {
+		reg_value &= ~mask;
+	}
+
+	return qc_ar8031_write(dev, PHY_DEBUGPORT_DATA_REG, reg_value);
+}
+
+static int qc_ar8031_cfg_rgmii_delay(const struct device *dev, uint8_t conn_type)
+{
+	int ret;
+
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		/* Keep the delays from the reset */
+		return 0;
+	}
+
+	ret = qc_ar8031_debug_update(dev, PHY_DEBUGPORT_SD_SM_CTRL,
+				     PHY_DEBUGPORT_SD_SM_CTRL_TX_DELAY,
+				     phy_conn_type_has_tx_delay(conn_type));
+	if (ret) {
+		return ret;
+	}
+
+	return qc_ar8031_debug_update(dev, PHY_DEBUGPORT_ANALOG_CTRL,
+				      PHY_DEBUGPORT_ANALOG_CTRL_RX_DELAY,
+				      phy_conn_type_has_rx_delay(conn_type));
+}
+
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+static int qc_ar8031_set_conn_type(const struct device *dev, uint8_t conn_type)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	struct qc_ar8031_data *data = dev->data;
+	int ret;
+
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		return -ENOTSUP;
+	}
+
+	k_sem_take(&data->sem, K_FOREVER);
+	ret = qc_ar8031_cfg_rgmii_delay(dev, conn_type);
+	k_sem_give(&data->sem);
+
+	return ret;
+}
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
+
 static int qc_ar8031_init(const struct device *dev)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
@@ -378,32 +445,7 @@ static int qc_ar8031_init(const struct device *dev)
 		return -EIO;
 	}
 
-	/* Enable Tx clock delay */
-	ret = qc_ar8031_write(dev, PHY_DEBUGPORT_ADDR_REG, PHY_DEBUGPORT_SD_SM_CTRL);
-	if (ret) {
-		return -EIO;
-	}
-	ret = qc_ar8031_read(dev, PHY_DEBUGPORT_DATA_REG, &reg_value);
-	if (ret) {
-		return -EIO;
-	}
-	ret = qc_ar8031_write(dev, PHY_DEBUGPORT_DATA_REG,
-			      reg_value | PHY_DEBUGPORT_SD_SM_CTRL_TX_DELAY);
-	if (ret) {
-		return -EIO;
-	}
-
-	/* Enable Rx clock delay */
-	ret = qc_ar8031_write(dev, PHY_DEBUGPORT_ADDR_REG, PHY_DEBUGPORT_ANALOG_CTRL);
-	if (ret) {
-		return -EIO;
-	}
-	ret = qc_ar8031_read(dev, PHY_DEBUGPORT_DATA_REG, &reg_value);
-	if (ret) {
-		return -EIO;
-	}
-	ret = qc_ar8031_write(dev, PHY_DEBUGPORT_DATA_REG,
-			      reg_value | PHY_DEBUGPORT_ANALOG_CTRL_RX_DELAY);
+	ret = qc_ar8031_cfg_rgmii_delay(dev, cfg->conn_type);
 	if (ret) {
 		return -EIO;
 	}
@@ -442,14 +484,26 @@ static DEVICE_API(ethphy, ar8031_driver_api) = {
 	.link_cb_set = qc_ar8031_link_cb_set,
 	.read = qc_ar8031_read,
 	.write = qc_ar8031_write,
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+	.set_conn_type = qc_ar8031_set_conn_type,
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 };
 
+/* The delays of the PHY can only be enabled or disabled */
+#define AR8031_DELAY_CHECK(n)                                                                      \
+	BUILD_ASSERT(DT_INST_PROP_OR(n, rx_internal_delay_ps, 2000) == 2000,                       \
+		     "rx-internal-delay-ps has to be 2000");                                       \
+	BUILD_ASSERT(DT_INST_PROP_OR(n, tx_internal_delay_ps, 2000) == 2000,                       \
+		     "tx-internal-delay-ps has to be 2000")
+
 #define AR8031_CONFIG(n)                                                                           \
+	AR8031_DELAY_CHECK(n);                                                                     \
 	static const struct qc_ar8031_config qc_ar8031_config_##n = {                              \
 		.addr = DT_INST_REG_ADDR(n),                                                       \
 		.mdio_dev = DEVICE_DT_GET(DT_INST_BUS(n)),                                         \
 		.default_speeds = PHY_INST_GENERATE_DEFAULT_SPEEDS(n),				   \
 		.enable_eee = DT_INST_NODE_HAS_PROP(n, eee_en),                                    \
+		.conn_type = ETH_PHY_DT_INST_CONN_TYPE(n, PHY_CONN_TYPE_UNKNOWN),                  \
 	};
 
 #define AR8031_DEVICE(n)                                                                           \
