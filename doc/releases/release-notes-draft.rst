@@ -102,6 +102,12 @@ Libraries / Subsystems
     server work on BR/EDR connections, over an ATT bearer on the ATT PSM. See
     :ref:`bt_gatt_over_br`.
 
+* Crypto
+
+  * :ref:`PSA Crypto <psa_crypto>` calls can be offloaded to a shared worker thread pool with
+    :kconfig:option:`CONFIG_CALL_OFFLOADER_PSA`, so calling threads do not each need to size
+    their stack for the deepest cryptographic operation they perform.
+
 * Display
 
   * Display timings can be read and set at runtime with
@@ -141,6 +147,13 @@ Libraries / Subsystems
   * ``printf()`` output to backends that pass bytes through, such as RTT, RAM
     console, semihosting, the IPM console sender, WCH SDI, whisper and the
     Bluetooth monitor, is now LF-only, matching ``printk()``.
+
+* Kernel
+
+  * Added the :ref:`call offloader <call_offloading>` (:kconfig:option:`CONFIG_CALL_OFFLOADER`),
+    a synchronous, priority-inheriting worker pool that runs stack-hungry functions on dedicated
+    worker stacks via :c:func:`call_offloader_dispatch` and :c:macro:`CALL_OFFLOADER_WRAP` so
+    calling threads do not each have to reserve the worst-case stack depth.
 
 * LoRaWAN
 
