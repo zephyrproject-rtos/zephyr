@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+common:
+  tags: cpp
+  platform_allow:
+    - native_sim/native
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim/native
+    - native_sim/native/64
+tests:
+  cpp.initializers.pm.c: {}
+  cpp.initializers.pm.cpp20:
+    extra_configs:
+      - CONFIG_CPP=y
+      - CONFIG_STD_CPP20=y
