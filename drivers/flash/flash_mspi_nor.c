@@ -560,6 +560,11 @@ static int api_write(const struct device *dev, off_t addr, const void *src,
 		return -EINVAL;
 	}
 
+	if (((addr % dev_config->parameters.write_block_size) != 0) ||
+	    ((size % dev_config->parameters.write_block_size) != 0)) {
+		return -EINVAL;
+	}
+
 	rc = acquire(dev);
 	if (rc < 0) {
 		return rc;
@@ -720,14 +725,9 @@ static int api_get_size(const struct device *dev, uint64_t *size)
 static const
 struct flash_parameters *api_get_parameters(const struct device *dev)
 {
-	ARG_UNUSED(dev);
+	const struct flash_mspi_nor_config *dev_config = dev->config;
 
-	static const struct flash_parameters parameters = {
-		.write_block_size = 1,
-		.erase_value = 0xff,
-	};
-
-	return &parameters;
+	return &dev_config->parameters;
 }
 
 static int sfdp_read(const struct device *dev, off_t addr, void *dest,
@@ -1776,7 +1776,7 @@ static int soft_reset(const struct device *dev)
 	 */
 	if (dev_config->multi_io_cmd) {
 		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     MSPI_DEVICE_CONFIG_IO_MODE,
+				     MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_DATA_RATE,
 				     &dev_config->mspi_nor_cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
@@ -1790,7 +1790,7 @@ static int soft_reset(const struct device *dev)
 		}
 
 		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     MSPI_DEVICE_CONFIG_IO_MODE,
+				     MSPI_DEVICE_CONFIG_IO_MODE | MSPI_DEVICE_CONFIG_DATA_RATE,
 				     &dev_config->mspi_control_cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
@@ -2242,6 +2242,10 @@ BUILD_ASSERT((FLASH_SIZE_INST(inst) % CONFIG_FLASH_MSPI_NOR_LAYOUT_PAGE_SIZE) ==
 		.packet_data_limit = DT_PROP_OR(DT_INST_BUS(inst),		\
 						packet_data_limit, 0),		\
 		.erase_block_size = DT_INST_PROP(inst, erase_block_size),	\
+		.parameters = {							\
+			.write_block_size = DT_INST_PROP(inst, write_block_size), \
+			.erase_value = 0xff,					\
+		},								\
 	COND_CODE_1(USES_DTS_SFDP(inst),					\
 		(.flash_size = SFDP_DTS_FLASH_SIZE_INST(inst),			\
 		 .page_size = SFDP_DTS_FLASH_PAGE_SIZE_INST(inst),),		\

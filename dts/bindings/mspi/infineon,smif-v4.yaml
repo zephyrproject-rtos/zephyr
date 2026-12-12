@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Linumiz
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon SMIF v4 serial memory interface core, as an MSPI controller.
+
+  The interface clock feeds a DLL, and the memory clock is that clock
+  divided by 2, 4, 8 or 16. The driver picks the divider from the
+  frequency each memory device asks for.
+
+  Memory devices are child nodes on the MSPI bus, selected by their
+  mspi-hardware-ce-num property (0 or 1).
+
+compatible: "infineon,smif-v4"
+
+include: infineon,smif-common.yaml
+
+properties:
+  clocks:
+    required: true
+
+  infineon,mdl-tap:
+    type: int
+    required: true
+    enum: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    description: |
+      Master delay line tap that delays the memory clock output, in
+      1/16 steps of the DLL clock period (CTL2.MDL_TAP_SEL + 1). Taps
+      outside 2 to 12 do not meet internal timing when the clock is
+      divided by more than 2.
+
+  infineon,sdl-tap:
+    type: array
+    default: [0, 0]
+    min: 0
+    max: 15
+    description: |
+      Slave delay line tap applied to the DQS receive clock of the device
+      on each chip select, indexed by chip select, when it uses DQS
+      capture, in 1/16 steps of the DLL clock period.
