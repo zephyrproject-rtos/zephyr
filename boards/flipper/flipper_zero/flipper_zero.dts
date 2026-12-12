@@ -109,9 +109,15 @@
 		pwms = <&pwm16 1 PWM_HZ(1000) PWM_POLARITY_NORMAL>;
 	};
 
+	vibrator: vibrator {
+		compatible = "gpio-vibrator";
+		enable-gpios = <&gpioa 8 GPIO_ACTIVE_HIGH>;
+	};
+
 	aliases {
 		buzzer0 = &speaker;
 		die-temp0 = &die_temp;
+		haptic0 = &vibrator;
 		rtc = &rtc;
 		sw0 = &button_ok;
 		volt-sensor0 = &vref;

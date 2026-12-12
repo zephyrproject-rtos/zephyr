@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config HAPTICS_GPIO_VIBRATOR
+	bool "GPIO vibrator haptics driver"
+	default y
+	depends on DT_HAS_GPIO_VIBRATOR_ENABLED
+	select GPIO
+	select REGULATOR if $(dt_compat_any_has_prop,$(DT_COMPAT_GPIO_VIBRATOR),vcc-supply)
+	help
+	  Enable the driver for vibration motors switched on and off by a
+	  GPIO line. The driver only provides on/off control.
