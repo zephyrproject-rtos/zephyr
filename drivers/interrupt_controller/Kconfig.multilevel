@@ -55,7 +55,7 @@ config 2ND_LVL_ISR_TBL_OFFSET
 
 config NUM_2ND_LEVEL_AGGREGATORS
 	int "Total number of second level interrupt aggregators"
-	range 1 8
+	range 1 MAX_NUM_2ND_LEVEL_AGGREGATORS
 	default 1
 	depends on 2ND_LEVEL_INTERRUPTS
 	help
@@ -100,6 +100,13 @@ rsource "Kconfig.multilevel.aggregator_template"
 aggregator = 7
 rsource "Kconfig.multilevel.aggregator_template"
 
+config MAX_NUM_2ND_LEVEL_AGGREGATORS
+	int
+	default $(inc,$(aggregator))
+	depends on 2ND_LEVEL_INTERRUPTS
+	help
+	  The maximum number of level 2 interrupt aggregators.
+
 config 3RD_LEVEL_INTERRUPTS
 	bool "Third-level interrupt support"
 	depends on 2ND_LEVEL_INTERRUPTS
@@ -109,7 +116,7 @@ config 3RD_LEVEL_INTERRUPTS
 
 config NUM_3RD_LEVEL_AGGREGATORS
 	int "Total number of third level interrupt aggregators"
-	range 1 8
+	range 1 MAX_NUM_3RD_LEVEL_AGGREGATORS
 	default 1
 	depends on 3RD_LEVEL_INTERRUPTS
 	help
@@ -162,5 +169,12 @@ aggregator = 6
 rsource "Kconfig.multilevel.aggregator_template"
 aggregator = 7
 rsource "Kconfig.multilevel.aggregator_template"
+
+config MAX_NUM_3RD_LEVEL_AGGREGATORS
+	int
+	default $(inc,$(aggregator))
+	depends on 3RD_LEVEL_INTERRUPTS
+	help
+	  The maximum number of level 3 interrupt aggregators.
 
 endif

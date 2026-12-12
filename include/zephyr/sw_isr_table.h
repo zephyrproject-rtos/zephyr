@@ -90,6 +90,17 @@ struct _irq_parent_entry {
 	CONCAT(CONFIG_, NUM_, CONCAT(Z_STR_L, l), _LEVEL_AGGREGATORS)
 
 /**
+ * @brief Get the maximum number of aggregators of the given aggregator level
+ *
+ * @param l Aggregator level, must be 2 or 3
+ *
+ * @return `CONFIG_MAX_NUM_2ND_LEVEL_AGGREGATORS` if second level aggregator,
+ * `CONFIG_MAX_NUM_3RD_LEVEL_AGGREGATORS` if third level aggregator
+ */
+#define Z_MAX_NUM_AGGREGATORS_KCONFIG_BY_ALVL(l)                                                   \
+	CONCAT(CONFIG_, MAX_NUM_, CONCAT(Z_STR_L, l), _LEVEL_AGGREGATORS)
+
+/**
  * @brief Get the Kconfig with the IRQ line of an aggregator of the given aggregator level
  *
  * @param l Aggregator level, must be 2 or 3
@@ -108,11 +119,12 @@ struct _irq_parent_entry {
  * @param node_id node identifier of the interrupt controller
  * @param l Aggregator level, must be 2 or 3
  *
- * @return `i,` if aggregator i of level l has the IRQ line of the interrupt controller, nothing
- * otherwise
+ * @return `(cond) ? (i) :`, where cond checks whether aggregator i of level l exists and has
+ * the IRQ line of the interrupt controller
  */
-#define Z_INTC_AGGREGATOR_IDX_IF_IRQ_MATCHES(i, node_id, l)             \
-	IF_ENABLED(IS_EQ(DT_IRQ(node_id, irq), Z_AGGREGATOR_IRQ_KCONFIG_BY_ALVL(l, i)), (i,))
+#define Z_INTC_AGGREGATOR_IDX_IF_IRQ_MATCHES(i, node_id, l)                                        \
+	((i) < Z_NUM_AGGREGATORS_KCONFIG_BY_ALVL(l) &&                                             \
+	 DT_IRQ(node_id, irq) == Z_AGGREGATOR_IRQ_KCONFIG_BY_ALVL(l, i)) ? (i) :
 
 /**
  * @brief Get the index of an interrupt controller among the aggregators of the given level
@@ -124,9 +136,8 @@ struct _irq_parent_entry {
  * controller, the number of aggregators of level l if there is none
  */
 #define Z_INTC_AGGREGATOR_IDX_BY_ALVL(node_id, l)                                                  \
-	GET_ARG_N(1, LISTIFY(Z_NUM_AGGREGATORS_KCONFIG_BY_ALVL(l),                                 \
-			     Z_INTC_AGGREGATOR_IDX_IF_IRQ_MATCHES, (), node_id, l)                 \
-		     Z_NUM_AGGREGATORS_KCONFIG_BY_ALVL(l))
+	(LISTIFY(Z_MAX_NUM_AGGREGATORS_KCONFIG_BY_ALVL(l), Z_INTC_AGGREGATOR_IDX_IF_IRQ_MATCHES,  \
+		 (), node_id, l) Z_NUM_AGGREGATORS_KCONFIG_BY_ALVL(l))
 
 /**
  * @brief Get the max-IRQs-per-aggregator Kconfig for the given aggregator level
