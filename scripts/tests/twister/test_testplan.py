@@ -15,6 +15,7 @@ from unittest import mock
 
 import pytest
 from twisterlib.error import TwisterRuntimeError
+from twisterlib.mark_matcher import ExpressionError
 from twisterlib.platform import Platform
 from twisterlib.quarantine import Quarantine
 from twisterlib.statuses import TwisterStatus
@@ -203,12 +204,14 @@ def test_apply_filters_part1(class_testplan, all_testsuites_dict, platforms_list
     for d in filtered_instances:
         assert d.reason == expected_discards
 
+FILTER_TAGS_REASON = "Command line testsuite filter-tags"
+
 TESTDATA_PART2 = [
     ("runnable", "True", "Not runnable on device"),
-    ("exclude_tag", ['test_a'], "Command line testsuite exclude filter"),
+    ("exclude_tag", ['test_a'], FILTER_TAGS_REASON),
     ("run_individual_tests", ['scripts/tests/twister/test_data/testsuites/tests/test_a/test_a.check_1'], "TestSuite name filter"),
     ("arch", ['arm_test'], "Command line testsuite arch filter"),
-    ("tag", ['test_d'], "Command line testsuite tag filter")
+    ("tag", ['test_d'], FILTER_TAGS_REASON)
     ]
 
 
@@ -266,6 +269,82 @@ def test_apply_filters_part3(class_testplan, all_testsuites_dict, platforms_list
 
     filtered_instances = list(filter(lambda item:  item.status == TwisterStatus.FILTER, class_testplan.instances.values()))
     assert not filtered_instances
+
+
+# Tags in test_data/testsuites: test_a.check_{1,2}: test_a, test_b.check_{1,2}: test_b,
+# test_c.check_{1,2}: test_c, test_d.check_1: test_d, test_e.check_1: test_e,
+# sample_test.app: sample_tag, test_config.main: no tags.
+TESTDATA_FILTER_TAGS = [
+    (["test_a"], None, {"test_a.check_1", "test_a.check_2"}),
+    (["test_a or sample_tag"], None, {"test_a.check_1", "test_a.check_2", "sample_test.app"}),
+    (["test_a", "sample_tag"], None, {"test_a.check_1", "test_a.check_2", "sample_test.app"}),
+    (["test_a and test_b"], None, set()),
+    (
+        ["not (test_a or test_b or test_c or test_d)"],
+        None,
+        {"test_e.check_1", "sample_test.app", "test_config.main"},
+    ),
+    (["unknown_tag"], None, set()),
+    (
+        None,
+        ["test_a", "test_b or test_c"],
+        {"test_d.check_1", "test_e.check_1", "sample_test.app", "test_config.main"},
+    ),
+    (["test_a or test_b"], ["test_b"], {"test_a.check_1", "test_a.check_2"}),
+]
+
+
+@pytest.mark.parametrize(
+    "tag, exclude_tag, expected_selected",
+    TESTDATA_FILTER_TAGS,
+    ids=[
+        "single tag",
+        "or",
+        "multiple tag options",
+        "and",
+        "not with parentheses",
+        "unknown tag",
+        "exclude-tag",
+        "tag and exclude-tag",
+    ],
+)
+def test_apply_filters_tag_expression(class_testplan, all_testsuites_dict, platforms_list,
+                                      tag, exclude_tag, expected_selected):
+    plan = class_testplan
+    plan.platforms = platforms_list
+    plan.platform_names = [p.name for p in platforms_list]
+    plan.testsuites = all_testsuites_dict
+    plan.options.all = True
+    plan.options.tag = tag
+    plan.options.exclude_tag = exclude_tag
+
+    plan.apply_filters()
+
+    selected = set()
+    filtered = set()
+    for instance in plan.instances.values():
+        if any(f["reason"] == FILTER_TAGS_REASON for f in instance.filters):
+            filtered.add(instance.testsuite.id)
+        else:
+            selected.add(instance.testsuite.id)
+
+    assert selected == expected_selected
+    assert filtered == set(all_testsuites_dict) - expected_selected
+
+
+def test_apply_filters_tag_invalid_expression(class_testplan, all_testsuites_dict,
+                                              platforms_list):
+    plan = class_testplan
+    plan.platforms = platforms_list
+    plan.platform_names = [p.name for p in platforms_list]
+    plan.testsuites = all_testsuites_dict
+    plan.options.all = True
+    plan.options.tag = ["test_a and"]
+
+    with pytest.raises(ExpressionError):
+        plan.apply_filters()
+
+    assert not plan.instances
 
 
 # Regression guard for #33247 / #32835: a testsuite with integration_platforms
@@ -1402,6 +1481,69 @@ def test_testplan_get_all_tests():
     res = testplan.get_all_tests()
 
     assert sorted(res) == ['tc1', 'tc2', 'tc3', 'tc4', 'tc5']
+
+
+def _mock_testsuite_with_tags(tags, case_names):
+    testcases = []
+    for case_name in case_names:
+        testcase = mock.Mock()
+        testcase.name = case_name
+        testcases.append(testcase)
+    return mock.Mock(tags=set(tags), markers=set(tags), testcases=testcases)
+
+
+TESTDATA_GET_TESTS_LIST = [
+    (None, None, ["ts1.a", "ts1.b", "ts2.a", "ts3.a", "ts4.a"]),
+    (["tag1"], None, ["ts1.a", "ts1.b", "ts2.a"]),
+    (["tag1 and not tag2"], None, ["ts1.a", "ts1.b"]),
+    (["not (tag1 or tag3)"], None, ["ts4.a"]),
+    (["tag2", "tag3"], None, ["ts2.a", "ts3.a"]),
+    (None, ["tag1"], ["ts3.a", "ts4.a"]),
+    (["tag1"], ["tag2"], ["ts1.a", "ts1.b"]),
+    (["tag1 or tag3"], ["tag2 or tag3"], ["ts1.a", "ts1.b"]),
+]
+
+
+@pytest.mark.parametrize(
+    "tag, exclude_tag, expected",
+    TESTDATA_GET_TESTS_LIST,
+    ids=[
+        "no tag filter",
+        "single tag",
+        "and not",
+        "not with parentheses",
+        "multiple tag options",
+        "exclude-tag",
+        "tag and exclude-tag",
+        "tag and exclude-tag expressions",
+    ],
+)
+def test_testplan_get_tests_list_tag_expression(tag, exclude_tag, expected):
+    testplan = TestPlan(env=mock_twister_env())
+    testplan.options = mock.Mock(tag=tag, exclude_tag=exclude_tag)
+    testplan.testsuites = {
+        "ts1": _mock_testsuite_with_tags(["tag1"], ["ts1.a", "ts1.b"]),
+        "ts2": _mock_testsuite_with_tags(["tag1", "tag2"], ["ts2.a"]),
+        "ts3": _mock_testsuite_with_tags(["tag3"], ["ts3.a"]),
+        "ts4": _mock_testsuite_with_tags([], ["ts4.a"]),
+    }
+
+    assert sorted(testplan.get_tests_list()) == expected
+
+
+@pytest.mark.parametrize("report_option", ["test_tree", "list_tests"])
+def test_testplan_report_tag_invalid_expression(report_option):
+    testplan = TestPlan(env=mock_twister_env())
+    testplan.options = mock.Mock(
+        test_tree=report_option == "test_tree",
+        list_tests=report_option == "list_tests",
+        tag=["tag1 and"],
+        exclude_tag=None,
+    )
+    testplan.testsuites = {"ts1": _mock_testsuite_with_tags(["tag1"], ["ts1.a"])}
+
+    with pytest.raises(SystemExit, match=r"^--tag/--exclude-tag expression error: .* at column 8$"):
+        testplan.report()
 
 
 TESTDATA_9 = [
