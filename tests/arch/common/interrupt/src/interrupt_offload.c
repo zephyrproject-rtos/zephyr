@@ -294,6 +294,7 @@ ZTEST(interrupt_feature, test_isr_offload_job_identi)
  * @details Validate isr can offload workload to work queue, and the
  * offload jobs could execute immediately base on it's priority.
  * We test this by dynamic interrupt.
+ * @verifies ZEP-SRS-7-5
  */
 ZTEST(interrupt_feature, test_isr_offload_job)
 {

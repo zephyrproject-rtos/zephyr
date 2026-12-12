@@ -12,6 +12,7 @@
  * check that the resulting backtrace names the functions on the call
  * stack (see the suite's tests.yaml regular expressions).
  *
+ * @verifies ZEP-SRS-19-10
  * @{
  * @}
  */
