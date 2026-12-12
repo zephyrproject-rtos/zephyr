@@ -274,6 +274,7 @@ Zephyr supports :zephyr:board-count:`100` boards, which can be searched in the
 * Intel x86 (32- and 64-bit)
 * MIPS (MIPS32 Release 1 specification)
 * OpenRISC (32-bit)
+* Renesas RH850 (G4KH, G4MH2)
 * Renesas RX
 * RISC-V (32- and 64-bit)
 * SPARC V8
