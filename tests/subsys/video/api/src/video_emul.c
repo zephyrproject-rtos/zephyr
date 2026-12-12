@@ -10,6 +10,7 @@
 
 const struct device *rx_dev = DEVICE_DT_GET(DT_NODELABEL(test_video_emul_rx));
 const struct device *imager_dev = DEVICE_DT_GET(DT_NODELABEL(test_video_emul_imager));
+const struct device *sig_dev = DEVICE_DT_GET(DT_NODELABEL(test_video_sw_generator));
 
 ZTEST(video_common, test_video_device)
 {
@@ -194,6 +195,21 @@ ZTEST(video_common, test_video_vbuf)
 
 	/* Nothing tested, but this should not crash */
 	video_buffer_release(vbuf);
+}
+
+ZTEST(video_emul, test_video_set_signal_null)
+{
+	struct k_poll_signal sig;
+
+	zexpect_true(device_is_ready(sig_dev));
+	k_poll_signal_init(&sig);
+
+	zexpect_ok(video_set_signal(sig_dev, &sig));
+	/* a NULL signal unregisters the current one */
+	zexpect_ok(video_set_signal(sig_dev, NULL));
+	/* only the device is checked */
+	zexpect_equal(video_set_signal(NULL, &sig), -EINVAL);
+	zexpect_equal(video_set_signal(NULL, NULL), -EINVAL);
 }
 
 ZTEST_SUITE(video_emul, NULL, NULL, NULL, NULL, NULL);
