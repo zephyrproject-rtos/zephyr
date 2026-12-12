@@ -27,6 +27,9 @@ LOG_MODULE_REGISTER(infineon_peri_v2, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
 #define IFX_FRAC_STEPS         32U
 
+/* Group number in an IFX_PERI_GRP_INST_SEL() value */
+#define IFX_PERI_GROUP(sel)    (((sel) >> 8U) & 0xFFU)
+
 struct ifx_peri_div_info {
 	uint32_t clock_div;
 	uint32_t div_ord;
@@ -235,6 +238,13 @@ static int ifx_peri_init(const struct device *dev)
 	if ((ret != 0) || (data->src_clk_freq == 0U)) {
 		LOG_ERR("source CLK_HF%u rate unavailable (ret=%d)", cfg->src_clk_id, ret);
 		return (ret != 0) ? ret : -EINVAL;
+	}
+
+	/* Group 0 does not run from its CLK_HF directly but from clk_peri,
+	 * which divides that CLK_HF down.
+	 */
+	if (IFX_PERI_GROUP(cfg->peri_clk_inst) == 0U) {
+		data->src_clk_freq /= (uint32_t)Cy_SysClk_ClkPeriGetDivider() + 1U;
 	}
 
 	/* Program the dividers that has a divider value. Dividers without

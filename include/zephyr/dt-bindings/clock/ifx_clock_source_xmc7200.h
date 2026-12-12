@@ -1,0 +1,188 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Peripheral clock (PCLK) root clock ids for XMC7200 and CYT4BF devices.
+ *
+ * Each value is the peripheral's output index within its PERI_PCLK group.
+ */
+
+#ifndef ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_IFX_CLOCK_SOURCE_XMC7200_H_
+#define ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_IFX_CLOCK_SOURCE_XMC7200_H_
+
+/* PERI group 0, use under clk_peri0 */
+#define IFX_PCLK_CPUSS_TRACE_IN    0   /* Trace clock */
+#define IFX_PCLK_SMARTIO12         1   /* Smart I/O #12 */
+#define IFX_PCLK_SMARTIO13         2   /* Smart I/O #13 */
+#define IFX_PCLK_SMARTIO14         3   /* Smart I/O #14 */
+#define IFX_PCLK_SMARTIO15         4   /* Smart I/O #15 */
+#define IFX_PCLK_SMARTIO17         5   /* Smart I/O #17 */
+#define IFX_PCLK_TCPWM0_GRP0_CNT0  6
+#define IFX_PCLK_TCPWM0_GRP0_CNT1  7
+#define IFX_PCLK_TCPWM0_GRP0_CNT2  8
+#define IFX_PCLK_TCPWM0_GRP1_CNT0  9
+#define IFX_PCLK_TCPWM0_GRP1_CNT1  10
+#define IFX_PCLK_TCPWM0_GRP1_CNT2  11
+#define IFX_PCLK_TCPWM0_GRP2_CNT0  12
+#define IFX_PCLK_TCPWM0_GRP2_CNT1  13
+#define IFX_PCLK_TCPWM0_GRP2_CNT2  14
+
+/* PERI group 1, use under clk_peri1 */
+#define IFX_PCLK_CANFD0_CH0        0   /* CAN0, channel 0 */
+#define IFX_PCLK_CANFD0_CH1        1   /* CAN0, channel 1 */
+#define IFX_PCLK_CANFD0_CH2        2   /* CAN0, channel 2 */
+#define IFX_PCLK_CANFD0_CH3        3   /* CAN0, channel 3 */
+#define IFX_PCLK_CANFD0_CH4        4   /* CAN0, channel 4 */
+#define IFX_PCLK_CANFD1_CH0        5   /* CAN1, channel 0 */
+#define IFX_PCLK_CANFD1_CH1        6   /* CAN1, channel 1 */
+#define IFX_PCLK_CANFD1_CH2        7   /* CAN1, channel 2 */
+#define IFX_PCLK_CANFD1_CH3        8   /* CAN1, channel 3 */
+#define IFX_PCLK_CANFD1_CH4        9   /* CAN1, channel 4 */
+#define IFX_PCLK_LIN0_CH0          10  /* LIN0, channel 0 */
+#define IFX_PCLK_LIN0_CH1          11  /* LIN0, channel 1 */
+#define IFX_PCLK_LIN0_CH2          12  /* LIN0, channel 2 */
+#define IFX_PCLK_LIN0_CH3          13  /* LIN0, channel 3 */
+#define IFX_PCLK_LIN0_CH4          14  /* LIN0, channel 4 */
+#define IFX_PCLK_LIN0_CH5          15  /* LIN0, channel 5 */
+#define IFX_PCLK_LIN0_CH6          16  /* LIN0, channel 6 */
+#define IFX_PCLK_LIN0_CH7          17  /* LIN0, channel 7 */
+#define IFX_PCLK_LIN0_CH8          18  /* LIN0, channel 8 */
+#define IFX_PCLK_LIN0_CH9          19  /* LIN0, channel 9 */
+#define IFX_PCLK_LIN0_CH10         20  /* LIN0, channel 10 */
+#define IFX_PCLK_LIN0_CH11         21  /* LIN0, channel 11 */
+#define IFX_PCLK_LIN0_CH12         22  /* LIN0, channel 12 */
+#define IFX_PCLK_LIN0_CH13         23  /* LIN0, channel 13 */
+#define IFX_PCLK_LIN0_CH14         24  /* LIN0, channel 14 */
+#define IFX_PCLK_LIN0_CH15         25  /* LIN0, channel 15 */
+#define IFX_PCLK_LIN0_CH16         26  /* LIN0, channel 16 */
+#define IFX_PCLK_LIN0_CH17         27  /* LIN0, channel 17 */
+#define IFX_PCLK_LIN0_CH18         28  /* LIN0, channel 18 */
+#define IFX_PCLK_LIN0_CH19         29  /* LIN0, channel 19 */
+#define IFX_PCLK_SCB0              30  /* SCB0 */
+#define IFX_PCLK_SCB1              31  /* SCB1 */
+#define IFX_PCLK_SCB2              32  /* SCB2 */
+#define IFX_PCLK_SCB3              33  /* SCB3 */
+#define IFX_PCLK_SCB4              34  /* SCB4 */
+#define IFX_PCLK_SCB5              35  /* SCB5 */
+#define IFX_PCLK_SCB6              36  /* SCB6 */
+#define IFX_PCLK_SCB7              37  /* SCB7 */
+#define IFX_PCLK_SCB8              38  /* SCB8 */
+#define IFX_PCLK_SCB9              39  /* SCB9 */
+#define IFX_PCLK_SCB10             40  /* SCB10 */
+#define IFX_PCLK_FLEXRAY0          41  /* FlexRay */
+#define IFX_PCLK_SAR0              42  /* PASS0 SAR0 */
+#define IFX_PCLK_SAR1              43  /* PASS0 SAR1 */
+#define IFX_PCLK_SAR2              44  /* PASS0 SAR2 */
+#define IFX_PCLK_TCPWM1_GRP0_CNT0  45
+#define IFX_PCLK_TCPWM1_GRP0_CNT1  46
+#define IFX_PCLK_TCPWM1_GRP0_CNT2  47
+#define IFX_PCLK_TCPWM1_GRP0_CNT3  48
+#define IFX_PCLK_TCPWM1_GRP0_CNT4  49
+#define IFX_PCLK_TCPWM1_GRP0_CNT5  50
+#define IFX_PCLK_TCPWM1_GRP0_CNT6  51
+#define IFX_PCLK_TCPWM1_GRP0_CNT7  52
+#define IFX_PCLK_TCPWM1_GRP0_CNT8  53
+#define IFX_PCLK_TCPWM1_GRP0_CNT9  54
+#define IFX_PCLK_TCPWM1_GRP0_CNT10 55
+#define IFX_PCLK_TCPWM1_GRP0_CNT11 56
+#define IFX_PCLK_TCPWM1_GRP0_CNT12 57
+#define IFX_PCLK_TCPWM1_GRP0_CNT13 58
+#define IFX_PCLK_TCPWM1_GRP0_CNT14 59
+#define IFX_PCLK_TCPWM1_GRP0_CNT15 60
+#define IFX_PCLK_TCPWM1_GRP0_CNT16 61
+#define IFX_PCLK_TCPWM1_GRP0_CNT17 62
+#define IFX_PCLK_TCPWM1_GRP0_CNT18 63
+#define IFX_PCLK_TCPWM1_GRP0_CNT19 64
+#define IFX_PCLK_TCPWM1_GRP0_CNT20 65
+#define IFX_PCLK_TCPWM1_GRP0_CNT21 66
+#define IFX_PCLK_TCPWM1_GRP0_CNT22 67
+#define IFX_PCLK_TCPWM1_GRP0_CNT23 68
+#define IFX_PCLK_TCPWM1_GRP0_CNT24 69
+#define IFX_PCLK_TCPWM1_GRP0_CNT25 70
+#define IFX_PCLK_TCPWM1_GRP0_CNT26 71
+#define IFX_PCLK_TCPWM1_GRP0_CNT27 72
+#define IFX_PCLK_TCPWM1_GRP0_CNT28 73
+#define IFX_PCLK_TCPWM1_GRP0_CNT29 74
+#define IFX_PCLK_TCPWM1_GRP0_CNT30 75
+#define IFX_PCLK_TCPWM1_GRP0_CNT31 76
+#define IFX_PCLK_TCPWM1_GRP0_CNT32 77
+#define IFX_PCLK_TCPWM1_GRP0_CNT33 78
+#define IFX_PCLK_TCPWM1_GRP0_CNT34 79
+#define IFX_PCLK_TCPWM1_GRP0_CNT35 80
+#define IFX_PCLK_TCPWM1_GRP0_CNT36 81
+#define IFX_PCLK_TCPWM1_GRP0_CNT37 82
+#define IFX_PCLK_TCPWM1_GRP0_CNT38 83
+#define IFX_PCLK_TCPWM1_GRP0_CNT39 84
+#define IFX_PCLK_TCPWM1_GRP0_CNT40 85
+#define IFX_PCLK_TCPWM1_GRP0_CNT41 86
+#define IFX_PCLK_TCPWM1_GRP0_CNT42 87
+#define IFX_PCLK_TCPWM1_GRP0_CNT43 88
+#define IFX_PCLK_TCPWM1_GRP0_CNT44 89
+#define IFX_PCLK_TCPWM1_GRP0_CNT45 90
+#define IFX_PCLK_TCPWM1_GRP0_CNT46 91
+#define IFX_PCLK_TCPWM1_GRP0_CNT47 92
+#define IFX_PCLK_TCPWM1_GRP0_CNT48 93
+#define IFX_PCLK_TCPWM1_GRP0_CNT49 94
+#define IFX_PCLK_TCPWM1_GRP0_CNT50 95
+#define IFX_PCLK_TCPWM1_GRP0_CNT51 96
+#define IFX_PCLK_TCPWM1_GRP0_CNT52 97
+#define IFX_PCLK_TCPWM1_GRP0_CNT53 98
+#define IFX_PCLK_TCPWM1_GRP0_CNT54 99
+#define IFX_PCLK_TCPWM1_GRP0_CNT55 100
+#define IFX_PCLK_TCPWM1_GRP0_CNT56 101
+#define IFX_PCLK_TCPWM1_GRP0_CNT57 102
+#define IFX_PCLK_TCPWM1_GRP0_CNT58 103
+#define IFX_PCLK_TCPWM1_GRP0_CNT59 104
+#define IFX_PCLK_TCPWM1_GRP0_CNT60 105
+#define IFX_PCLK_TCPWM1_GRP0_CNT61 106
+#define IFX_PCLK_TCPWM1_GRP0_CNT62 107
+#define IFX_PCLK_TCPWM1_GRP0_CNT63 108
+#define IFX_PCLK_TCPWM1_GRP0_CNT64 109
+#define IFX_PCLK_TCPWM1_GRP0_CNT65 110
+#define IFX_PCLK_TCPWM1_GRP0_CNT66 111
+#define IFX_PCLK_TCPWM1_GRP0_CNT67 112
+#define IFX_PCLK_TCPWM1_GRP0_CNT68 113
+#define IFX_PCLK_TCPWM1_GRP0_CNT69 114
+#define IFX_PCLK_TCPWM1_GRP0_CNT70 115
+#define IFX_PCLK_TCPWM1_GRP0_CNT71 116
+#define IFX_PCLK_TCPWM1_GRP0_CNT72 117
+#define IFX_PCLK_TCPWM1_GRP0_CNT73 118
+#define IFX_PCLK_TCPWM1_GRP0_CNT74 119
+#define IFX_PCLK_TCPWM1_GRP0_CNT75 120
+#define IFX_PCLK_TCPWM1_GRP0_CNT76 121
+#define IFX_PCLK_TCPWM1_GRP0_CNT77 122
+#define IFX_PCLK_TCPWM1_GRP0_CNT78 123
+#define IFX_PCLK_TCPWM1_GRP0_CNT79 124
+#define IFX_PCLK_TCPWM1_GRP0_CNT80 125
+#define IFX_PCLK_TCPWM1_GRP0_CNT81 126
+#define IFX_PCLK_TCPWM1_GRP0_CNT82 127
+#define IFX_PCLK_TCPWM1_GRP0_CNT83 128
+#define IFX_PCLK_TCPWM1_GRP1_CNT0  129
+#define IFX_PCLK_TCPWM1_GRP1_CNT1  130
+#define IFX_PCLK_TCPWM1_GRP1_CNT2  131
+#define IFX_PCLK_TCPWM1_GRP1_CNT3  132
+#define IFX_PCLK_TCPWM1_GRP1_CNT4  133
+#define IFX_PCLK_TCPWM1_GRP1_CNT5  134
+#define IFX_PCLK_TCPWM1_GRP1_CNT6  135
+#define IFX_PCLK_TCPWM1_GRP1_CNT7  136
+#define IFX_PCLK_TCPWM1_GRP1_CNT8  137
+#define IFX_PCLK_TCPWM1_GRP1_CNT9  138
+#define IFX_PCLK_TCPWM1_GRP1_CNT10 139
+#define IFX_PCLK_TCPWM1_GRP1_CNT11 140
+#define IFX_PCLK_TCPWM1_GRP2_CNT0  141
+#define IFX_PCLK_TCPWM1_GRP2_CNT1  142
+#define IFX_PCLK_TCPWM1_GRP2_CNT2  143
+#define IFX_PCLK_TCPWM1_GRP2_CNT3  144
+#define IFX_PCLK_TCPWM1_GRP2_CNT4  145
+#define IFX_PCLK_TCPWM1_GRP2_CNT5  146
+#define IFX_PCLK_TCPWM1_GRP2_CNT6  147
+#define IFX_PCLK_TCPWM1_GRP2_CNT7  148
+#define IFX_PCLK_TCPWM1_GRP2_CNT8  149
+#define IFX_PCLK_TCPWM1_GRP2_CNT9  150
+#define IFX_PCLK_TCPWM1_GRP2_CNT10 151
+#define IFX_PCLK_TCPWM1_GRP2_CNT11 152
+#define IFX_PCLK_TCPWM1_GRP2_CNT12 153
+
+#endif /* ZEPHYR_INCLUDE_DT_BINDINGS_CLOCK_IFX_CLOCK_SOURCE_XMC7200_H_ */

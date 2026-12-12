@@ -7,7 +7,6 @@
 #include <arm/infineon/cat1c/mpns/xmc7200_e272k8384.dtsi>
 #include <arm/infineon/cat1c/xmc7200/system_clocks.dtsi>
 #include <arm/infineon/cat1c/xmc7200/xmc7200_m7.dtsi>
-#include <arm/infineon/cat1c/xmc7200/memory_partition.dtsi>
 #include "kit_xmc72_evk_xmc7200d_e272k8384_m0p-pinctrl.dtsi"
 #include "kit_xmc72_evk_common.dtsi"
 
@@ -21,10 +20,37 @@
 
 	chosen {
 		zephyr,sram = &sram_m7_0;
-		zephyr,flash = &flash_m7_0;
+		zephyr,flash = &code_flash0;
+		zephyr,code-partition = &m7_0_partition;
 		zephyr,dtcm = &dtcm;
 		zephyr,itcm = &itcm;
 		zephyr,console = &uart3;
 		zephyr,shell-uart = &uart3;
 	};
+};
+
+&m7_0 {
+	status = "okay";
+};
+
+&gpio_prt14 {
+	status = "okay";
+};
+
+&peri0_group1_16bit_1 {
+	status = "okay";
+};
+
+/* I2C on the Arduino header: SDA on A1 (P14.1), SCL on A2 (P14.2) */
+i2c2: &scb2 {
+	compatible = "infineon,i2c";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clocks = <&peri0_group1_16bit_1>;
+	clock-frequency = <100000>;
+	pinctrl-0 = <&p14_2_scb2_i2c_scl &p14_1_scb2_i2c_sda>;
+	pinctrl-names = "default";
+	scl-gpios = <&gpio_prt14 2 GPIO_OPEN_DRAIN>;
+	sda-gpios = <&gpio_prt14 1 GPIO_OPEN_DRAIN>;
+	status = "okay";
 };

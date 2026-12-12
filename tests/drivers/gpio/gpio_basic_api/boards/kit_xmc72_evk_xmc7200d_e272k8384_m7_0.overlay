@@ -8,11 +8,12 @@
 / {
 	resources {
 		compatible = "test-gpio-basic-api";
-		out-gpios = <&gpio_prt18 0 0>;
-		in-gpios = <&gpio_prt18 1 0>;
+		/* Arduino header: jumper D8 (P10.5) to D9 (P10.4) */
+		out-gpios = <&gpio_prt10 5 0>;
+		in-gpios = <&gpio_prt10 4 0>;
 	};
 };
 
-&gpio_prt18 {
+&gpio_prt10 {
 	status = "okay";
 };

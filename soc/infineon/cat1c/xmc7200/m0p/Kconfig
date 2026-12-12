@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_SERIES_XMC7200 && CPU_CORTEX_M0PLUS
+
+config SOC_SERIES_XMC7200_START_M7_0
+	bool "XMC7200 M7 Core 0 during M0+ startup"
+	help
+	  Enable starting M7 core 0 from M0+ core.
+
+config SOC_SERIES_XMC7200_START_M7_1
+	bool "XMC7200 M7 Core 1 during M0+ startup"
+	help
+	  Enable starting M7 core 1 from M0+ core.
+
+endif

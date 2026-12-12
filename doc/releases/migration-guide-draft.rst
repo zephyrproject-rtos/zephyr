@@ -70,6 +70,29 @@ Kernel
 Boards
 ******
 
+* Infineon XMC7200 and CYT4BF SoCs, and the :zephyr:board:`kit_xmc72_evk`,
+  :zephyr:board:`kit_t2g_b_h_evk` and :zephyr:board:`kit_t2g_b_h_lite` boards, no longer use the
+  legacy Infineon HAL. Their devicetree now follows the CYT4DN layout, so out-of-tree boards and
+  overlays for these SoCs must be updated:
+
+  * Clocks are described with ``infineon,clk-osc``, ``infineon,clk-pll``,
+    ``infineon,cat1c-clk-hf`` and ``infineon,peri-clk`` nodes. The ``clk_pll*``, ``fll0`` and
+    ``path_mux*`` nodes are gone, and a board has to enable every clock it uses. A peripheral
+    names its divider in ``clocks``, for example ``clocks = <&peri0_group1_16bit_0>;``.
+  * Interrupts use ``interrupt-parent`` and ``interrupts`` with one of the ``intmux_ch*``
+    nodes instead of ``system-interrupts``.
+  * The ``infineon,counter`` and ``infineon,pwm`` nodes are replaced by ``infineon,tcpwm`` nodes
+    with ``infineon,tcpwm-counter`` and ``infineon,tcpwm-pwm`` children.
+  * ``memory_partition.dtsi`` is removed. The SoC devicetree provides ``code_flash0``,
+    ``sram_m0plus``, ``sram_m7_0`` and ``sram_m7_1``, and the board splits the flash into one
+    partition per core selected with ``zephyr,code-partition``.
+  * The Cortex-M0+ application starts the Cortex-M7 cores with
+    :kconfig:option:`CONFIG_SOC_SERIES_XMC7200_START_M7_0` and
+    :kconfig:option:`CONFIG_SOC_SERIES_XMC7200_START_M7_1` instead of calling
+    ``Cy_SysEnableCM7()``.
+  * The internal flash driver is not available on these SoCs for now. The legacy HAL driver is
+    gone with the HAL, and the flash controller node has no driver bound to it.
+
 * RW610 and RW612 SoCs using the default ``clock_init()`` now apply SVC
   voltage settings on cold boot and PM3 recovery. Applications or board code
   that configure custom BUCK levels must account for the SVC configuration
