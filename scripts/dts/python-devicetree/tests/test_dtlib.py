@@ -477,6 +477,47 @@ l3: &l1 {
 """,
 ":6 (column 1): parse error: component 'foo' in path '/foo' does not exist")
 
+def test_node_merging_unit_address_case():
+    '''
+    A node reopened with an uppercase unit address is merged with the existing
+    node, and /delete-node/ finds it.
+    '''
+
+    verify_parse("""
+/dts-v1/;
+
+/ {
+	sub {
+		node@1A00 {
+			reg = < 0x1a00 >;
+		};
+		gone@E00 {
+		};
+	};
+};
+
+/ {
+	sub {
+		node@1A00 {
+			extra;
+		};
+		/delete-node/ gone@E00;
+	};
+};
+""",
+"""
+/dts-v1/;
+
+/ {
+	sub {
+		node@1a00 {
+			reg = < 0x1a00 >;
+			extra;
+		};
+	};
+};
+""")
+
 def test_property_labels():
     '''Like nodes, properties can have labels too.'''
 
@@ -2471,6 +2512,15 @@ def test_duplicate_nodes():
 };
 """, "/foo: duplicate node name")
 
+    verify_error_endswith("""
+/dts-v1/;
+
+/ {
+	foo@A {};
+	foo@A {};
+};
+""", "/foo@a: duplicate node name")
+
     verify_parse("""
 /dts-v1/;
 
@@ -2638,6 +2688,10 @@ def test_move_node():
     dt.move_node(dt.get_node('/bar/shouldbechosen'), '/chosen')
     assert dt.has_node('/chosen')
     assert 'foo' in dt.get_node('/chosen').props
+
+    moved = dt.get_node('/chosen')
+    dt.move_node(moved, '/moved@AB')
+    assert dt.root.nodes['moved@ab'] is moved
 
     with dtlib_raises("the root node can't be moved"):
         dt.move_node(dt.root, '/somewhere/else')
