@@ -49,7 +49,7 @@ void z_log_msg_finalize(struct log_msg *msg, const void *source,
 			 const struct log_msg_desc desc, const void *data)
 {
 	if (!msg) {
-		z_log_dropped(false);
+		z_log_dropped(false, 1);
 
 		return;
 	}
@@ -94,9 +94,13 @@ static bool frontend_runtime_filtering(const void *source, uint32_t level)
 	return level <= f_level;
 }
 
-void z_log_msg_compressed_to_generic(struct log_msg_compressed *msg, struct log_msg *std_msg)
+void z_log_msg_compressed_to_generic(struct log_msg_compressed *msg, uintptr_t remote_str_base,
+				     struct log_msg *std_msg)
 {
-	uintptr_t fmt = (uintptr_t)TYPE_SECTION_START(log_strings) + msg->desc.string_off;
+	bool is_remote_msg = IS_ENABLED(CONFIG_LOG_MULTIDOMAIN) && remote_str_base != 0;
+	uintptr_t str_base = is_remote_msg ?
+		remote_str_base : (uintptr_t)TYPE_SECTION_START(log_strings);
+	uintptr_t fmt = str_base + msg->desc.string_off;
 	union cbprintf_package_hdr hdr = {
 		.desc = {
 			.len = msg->desc.args + 2 * sizeof(void *) / sizeof(uint32_t),
@@ -106,12 +110,13 @@ void z_log_msg_compressed_to_generic(struct log_msg_compressed *msg, struct log_
 	uint32_t *pkg = (uint32_t *)std_msg->data;
 
 	std_msg->hdr.desc.type = Z_LOG_MSG_LOG;
+	std_msg->hdr.desc.valid = msg->desc.valid;
 	std_msg->hdr.desc.level = msg->desc.level;
 	std_msg->hdr.desc.domain = 0;
 	std_msg->hdr.desc.package_len = 2 * sizeof(void *) + (msg->desc.args * sizeof(uint32_t)) +
 		(IS_ENABLED(CONFIG_LOG_MSG_APPEND_RO_STRING_LOC) ? 1 : 0);
 	std_msg->hdr.desc.data_len = 0;
-	std_msg->hdr.source = msg->desc.level == LOG_LEVEL_INTERNAL_RAW_STRING ?
+	std_msg->hdr.source = (msg->desc.level == LOG_LEVEL_INTERNAL_RAW_STRING) || is_remote_msg ?
 		(void *)(uintptr_t)msg->desc.source_id : log_source_ptr(msg->desc.source_id);
 #if defined(CONFIG_LOG_THREAD_ID_PREFIX)
 	std_msg->hdr.tid = msg->tid;
