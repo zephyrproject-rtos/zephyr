@@ -1,0 +1,18 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: AXS Technology AXS15231B display controller
+
+description: |
+  The AXS15231B is a display controller with an integrated touch
+  controller.
+
+  The controller takes RGB565 pixel data with the high byte first and has
+  no row-address window: writes use a column address (CASET) window
+  followed by RAMWR/RAMWRC payloads. The panel driven by the controller,
+  including its native resolution, backlight and reset wiring, is described
+  by the board devicetree.
+
+include: [spi-device.yaml, display-controller.yaml]
+
+compatible: "axs,axs15231b"
