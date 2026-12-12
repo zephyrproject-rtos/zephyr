@@ -8,13 +8,13 @@ config SDHC_INFINEON_CAT1_PDL
 	bool "Infineon SDHC driver"
 	default y
 	depends on DT_HAS_INFINEON_SDHC_SDIO_ENABLED
-	select SDHC_COMMON
-	select USE_INFINEON_SDIO
+	select SDHC_STANDARD_CORE
 	select SDHC_SUPPORTS_NATIVE_MODE
 	select SDHC_SUPPORTS_UHS
 	select PINCTRL
 	help
-	  This option enables the PDL based SDHC driver for Infineon family.
+	  This option enables the SDHC driver for the Infineon CAT1 and Edge
+	  families, based on the standard SD host controller core.
 
 if SDHC_INFINEON_CAT1_PDL
 
