@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Ozan Ağma
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ZC702
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_nodelabel_int_prop,arch_timer,clock-frequency)
+
+configdefault ETH_DRIVER
+	default y
+
+endif

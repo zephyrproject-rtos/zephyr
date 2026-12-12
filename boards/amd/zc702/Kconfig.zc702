@@ -1,0 +1,7 @@
+# AMD ZC702 Evaluation Kit configuration
+
+# Copyright (c) 2026 Ozan Ağma
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_ZC702
+	select SOC_XC7Z020
