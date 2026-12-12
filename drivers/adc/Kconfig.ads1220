@@ -2,22 +2,26 @@
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig ADC_ADS1220
-	bool "Texas Instruments ADS1220 ADC driver"
+	bool "Texas Instruments ADS1120/ADS1220 ADC driver"
 	default y
-	depends on DT_HAS_TI_ADS1220_ENABLED
+	depends on DT_HAS_TI_ADS1120_ENABLED || DT_HAS_TI_ADS1220_ENABLED
 	select SPI
-	select GPIO
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS1220),drdy-gpios) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_ADS1120),drdy-gpios)
 	select ADC_CONFIGURABLE_INPUTS
+	select ADC_CONFIGURABLE_EXCITATION_CURRENT_SOURCE_PIN
 	help
-	  Enable the driver for Texas Instruments ADS1220 24-bit, 4-channel,
-	  low-power Delta-Sigma ADC with integrated PGA, VREF, SPI interface,
-	  and two IDACs.
+	  Enable the driver for Texas Instruments ADS1120 16-bit and ADS1220
+	  24-bit, 4-channel, low-power Delta-Sigma ADC with integrated PGA,
+	  VREF, SPI interface, and two IDACs.
 
-	  The ADS1220 is a precision ADC designed for high-resolution measurements
-	  in sensor applications such as temperature, pressure, and strain sensing.
+	  The ADS1x20 is a precision ADC designed for high-resolution
+	  measurements in sensor applications such as temperature, pressure,
+	  and strain sensing.
 
 	  Features supported by this driver:
-	  - 24-bit resolution with up to 2000 samples per second
+	  - 16-bit (ADS1120) or 24-bit (ADS1220) resolution with up to 2000
+	    samples per second
 	  - 4 multiplexed input channels (single-ended and differential)
 	  - Programmable gain amplifier (1 to 128)
 	  - Internal 2.048V reference or external reference
@@ -27,8 +31,56 @@ menuconfig ADC_ADS1220
 	  - Low power operation modes
 
 config ADC_ADS1220_WAIT_FOR_COMPLETION_TIMEOUT_MS
-	int "Timeout for wait for completion of a read in ms"
+	int "Additional timeout for the data ready signal in ms"
 	default 250
 	depends on ADC_ADS1220
 	help
-	  This is the wait time in ms until a read is completed.
+	  Time in ms the driver waits for the data ready signal in addition
+	  to the conversion time of the data rate.
+
+config ADC_ADS1220_ATTEMPTS
+	int "Attempts of a transfer"
+	default 5
+	range 1 16
+	depends on ADC_ADS1220
+	help
+	  Attempts to write a configuration that reads back correctly and,
+	  with ti,majority-read, to read a result with two equal values.
+
+config ADC_ADS1220_RETRY_PAUSE_US
+	int "Pause before every second repetition in us"
+	default 750
+	depends on ADC_ADS1220
+	help
+	  The first, third, ... repetition of a transfer follows immediately,
+	  the others after this pause, so that a longer disturbance of the
+	  SPI bus is waited out.
+
+config ADC_ADS1220_ACQUISITION_THREAD_STACK_SIZE
+	int "Stack size of the acquisition work queue"
+	default 1024
+	depends on ADC_ADS1220
+	help
+	  Stack size of the work queue that runs the SPI transfers of a read.
+	  Every instance has its own work queue, so the conversions of
+	  different instances run in parallel with adc_read_async().
+
+config ADC_ADS1220_ACQUISITION_THREAD_PRIO
+	int "Priority of the acquisition work queue"
+	default 0
+	depends on ADC_ADS1220
+	help
+	  Priority of the work queue threads that run the SPI transfers of a
+	  read, one per instance.
+
+config EMUL_ADS1220
+	bool "Emulator for the ADS1120 and ADS1220"
+	default y
+	depends on ADC_ADS1220
+	depends on EMUL
+	depends on SPI_EMUL
+	help
+	  Enable the emulator for the Texas Instruments ADS1120 and ADS1220.
+	  The device node must be placed on a zephyr,spi-emul-controller bus.
+	  The voltages of the inputs and references are set with
+	  ads1220_emul_set_input().

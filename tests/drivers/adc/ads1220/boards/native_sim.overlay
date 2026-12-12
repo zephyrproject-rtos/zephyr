@@ -1,0 +1,79 @@
+/*
+ * Copyright (c) 2026 A-Eberle <Daniel.Kampert@a-eberle.de>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/adc/ads1x20-adc.h>
+
+/ {
+	zephyr,user {
+		io-channels = <&adc_robust 0>;
+	};
+};
+
+&spi0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	/* ADS1220 with the defaults: no DRDY, single-shot, no IDAC, no filter */
+	adc_plain: adc@0 {
+		compatible = "ti,ads1220";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(4)>;
+		#io-channel-cells = <1>;
+	};
+
+	/* ADS1120 with a ratiometric 3-wire RTD input and all robustness options */
+	adc_robust: adc@1 {
+		compatible = "ti,ads1120";
+		reg = <1>;
+		spi-max-frequency = <DT_FREQ_M(4)>;
+		#io-channel-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		idac-magnitude-microamp = <500>;
+		rejection-filter = "50-60hz";
+		pga-bypass;
+		continuous-convert;
+		power-up-time-ms = <500>;
+		settling-time-us = <2000>;
+		ti,majority-read;
+
+		channel@0 {
+			reg = <0>;
+			zephyr,gain = "ADC_GAIN_8";
+			zephyr,reference = "ADC_REF_EXTERNAL0";
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,resolution = <16>;
+			zephyr,differential;
+			zephyr,input-positive = <ADS1X20_AIN0>;
+			zephyr,input-negative = <ADS1X20_AIN1>;
+			zephyr,current-source-pin = [03 04];
+		};
+	};
+
+	/* ADS1220 with the IDAC routing of the node and channel 0 set up during the init */
+	adc_node_idac: adc@2 {
+		compatible = "ti,ads1220";
+		reg = <2>;
+		spi-max-frequency = <DT_FREQ_M(4)>;
+		#io-channel-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		idac-magnitude-microamp = <100>;
+		idac1-routing = <ADS1X20_IDAC_REFP0>;
+		idac2-routing = <ADS1X20_IDAC_AIN3>;
+		data-rate = <ADS1X20_DR_330>;
+		operating-mode = <ADS1X20_MODE_TURBO>;
+
+		channel@0 {
+			reg = <0>;
+			zephyr,gain = "ADC_GAIN_1";
+			zephyr,reference = "ADC_REF_INTERNAL";
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,resolution = <24>;
+			zephyr,input-positive = <ADS1X20_AIN1>;
+		};
+	};
+};
