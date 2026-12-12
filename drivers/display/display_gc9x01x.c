@@ -579,14 +579,11 @@ static void gc9x01x_get_capabilities(const struct device *dev,
 	capabilities->supported_pixel_formats = gc9x01x_supported_pixel_formats;
 	capabilities->current_pixel_format = data->pixel_format;
 
-	if (data->orientation == DISPLAY_ORIENTATION_NORMAL ||
-	    data->orientation == DISPLAY_ORIENTATION_ROTATED_180) {
-		capabilities->x_resolution = config->x_resolution;
-		capabilities->y_resolution = config->y_resolution;
-	} else {
-		capabilities->x_resolution = config->y_resolution;
-		capabilities->y_resolution = config->x_resolution;
-	}
+	/* Report the physical panel resolution: rotation is expressed through
+	 * current_orientation and handled by display consumers.
+	 */
+	capabilities->x_resolution = config->x_resolution;
+	capabilities->y_resolution = config->y_resolution;
 
 	capabilities->current_orientation = data->orientation;
 }

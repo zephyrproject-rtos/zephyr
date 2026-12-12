@@ -361,6 +361,12 @@ enum display_screen_info {
 
 /**
  * @brief Enumeration with possible display orientation
+ *
+ * The orientation is always relative to the panel's native (devicetree)
+ * orientation and reported through
+ * @ref display_capabilities.current_orientation. It does not change the
+ * physical resolution reported in @ref display_capabilities.x_resolution and
+ * @ref display_capabilities.y_resolution.
  */
 enum display_orientation {
 	DISPLAY_ORIENTATION_NORMAL,      /**< No rotation */
@@ -387,9 +393,15 @@ struct display_palette_color {
 
 /** @brief Structure holding display capabilities. */
 struct display_capabilities {
-	/** Display resolution in the X direction */
+	/** Physical display resolution in the X direction. It is not affected by
+	 *  @ref current_orientation; consumers that need the logical width swap
+	 *  the X and Y resolutions for DISPLAY_ORIENTATION_ROTATED_90 and
+	 *  DISPLAY_ORIENTATION_ROTATED_270.
+	 */
 	uint16_t x_resolution;
-	/** Display resolution in the Y direction */
+	/** Physical display resolution in the Y direction. It is not affected by
+	 *  @ref current_orientation.
+	 */
 	uint16_t y_resolution;
 	/** Zero-terminated table with static storage duration; it remains valid after
 	 * display_get_capabilities() returns and must not be modified.
@@ -399,7 +411,10 @@ struct display_capabilities {
 	uint32_t screen_info;
 	/** Currently active pixel format for the display */
 	pixel_format_t current_pixel_format;
-	/** Current display orientation */
+	/** Current display orientation. The orientation only describes how the
+	 *  frame is rotated on the panel; it does not change @ref x_resolution
+	 *  or @ref y_resolution.
+	 */
 	enum display_orientation current_orientation;
 	/** Supported callback events mask, 0 when event callback unsupported */
 	uint32_t supported_events;
@@ -695,6 +710,12 @@ __subsystem struct display_driver_api {
 /**
  * @brief Write data to display
  *
+ * The @p x and @p y coordinates are expressed in the current logical frame,
+ * that is the geometry derived from
+ * @ref display_capabilities.current_orientation (see
+ * display_set_orientation()). A driver that rotates the panel in hardware
+ * maps them to its native addressing internally.
+ *
  * @param dev Pointer to device structure
  * @param x x Coordinate of the upper left corner where to write the buffer
  * @param y y Coordinate of the upper left corner where to write the buffer
@@ -890,6 +911,12 @@ static inline int display_set_contrast(const struct device *dev, uint8_t contras
 /**
  * @brief Get display capabilities
  *
+ * @ref display_capabilities.x_resolution and
+ * @ref display_capabilities.y_resolution always describe the physical panel;
+ * the rotation applied with display_set_orientation() is reported through
+ * @ref display_capabilities.current_orientation and has to be taken into
+ * account by the consumer when it needs logical dimensions or coordinates.
+ *
  * @param dev Pointer to device structure
  * @param capabilities Pointer to capabilities structure to populate
  */
@@ -958,6 +985,17 @@ display_set_pixel_format(const struct device *dev,
 
 /**
  * @brief Set display orientation
+ *
+ * Rotates the image on the panel by @p orientation relative to the native
+ * (devicetree) orientation. Drivers implement this by changing the controller
+ * scan direction (for example the MADCTL register on MIPI DBI/DPI panels) and
+ * keep the physical resolution reported by display_get_capabilities()
+ * untouched.
+ *
+ * Logical dimensions are a consumer concern: swap the X and Y resolutions
+ * reported by display_get_capabilities() for DISPLAY_ORIENTATION_ROTATED_90
+ * and DISPLAY_ORIENTATION_ROTATED_270, and use that frame for the coordinates
+ * passed to display_write().
  *
  * @param dev Pointer to device structure
  * @param orientation Orientation to be used by display
