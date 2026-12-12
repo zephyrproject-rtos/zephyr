@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config XLNX_IOMODULE_INTC
+	bool "Xilinx IOModule Interrupt Controller"
+	default y
+	depends on DT_HAS_XLNX_IOMODULE_INTC_ENABLED
+	select MFD
+	select MULTI_LEVEL_INTERRUPTS
+	select 2ND_LEVEL_INTERRUPTS
+	help
+	  Enable the interrupt controller within the Xilinx IOModule.
+
+	  This is a child driver of the IOModule MFD. It handles up to
+	  16 external interrupt inputs.
+
+	  Internal peripheral interrupts (UART, PIT, FIT, GPI) are
+	  dispatched directly by the MFD parent to their child drivers.

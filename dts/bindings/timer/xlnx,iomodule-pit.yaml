@@ -1,0 +1,66 @@
+# Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Xilinx IOModule Programmable Interval Timer (PIT)
+  (child of IOModule MFD)
+
+  The IOModule contains up to 4 PITs. Each PIT has:
+    - A preload register
+    - A down-counter
+    - A control register (enable, auto-reload)
+
+  The PIT interrupt is enabled through the IOModule interrupt enable
+  register, which is managed by the parent xlnx,iomodule driver.
+
+  PITs can be cascaded: PIT n+1 can use PIT n's output as its
+  prescaler/input clock.
+
+  The first xlnx,iomodule-pit node in the devicetree (instance 0) is used
+  as the system timer and must be enabled. It must have xlnx,pit-readable
+  set, a 32-bit counter, no prescaler, and an xlnx,clock-freq equal to
+  CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC.
+
+  This node must be a child of an xlnx,iomodule node.
+
+compatible: "xlnx,iomodule-pit"
+
+include: [base.yaml]
+
+properties:
+  xlnx,pit-timer-id:
+    type: int
+    required: true
+    enum: [0, 1, 2, 3]
+    description: |
+      Timer instance number (0-3). Determines register offset:
+        PIT0: offset 0x40-0x48
+        PIT1: offset 0x50-0x58
+        PIT2: offset 0x60-0x68
+        PIT3: offset 0x70-0x78
+
+  xlnx,pit-size:
+    type: int
+    default: 32
+    description: |
+      Counter width in bits (typically 32). The system timer requires 32.
+
+  xlnx,pit-readable:
+    type: boolean
+    description: |
+      If present, the counter register is readable. Required for the
+      PIT used as the system timer.
+
+  xlnx,pit-prescaler:
+    type: int
+    description: |
+      Clock prescaler value. 0 = use system clock directly.
+      When non-zero, PIT n uses PIT (n-1) output as input,
+      enabling cascade mode. Must be 0 for the system timer.
+
+  xlnx,clock-freq:
+    type: int
+    required: true
+    description: |
+      Input clock frequency in Hz. Must equal
+      CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC for the system timer.
