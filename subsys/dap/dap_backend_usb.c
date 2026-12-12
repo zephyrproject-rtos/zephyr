@@ -19,9 +19,14 @@ LOG_MODULE_REGISTER(dap_usb, CONFIG_DAP_LOG_LEVEL);
  * This file implements CMSIS DAP USB backend function using bulk endpoints.
  */
 
+#define DAP_USB_BUF_SIZE MAX(USBD_MAX_BULK_MPS, CONFIG_CMSIS_DAP_USB_FS_PACKET_SIZE)
+
+BUILD_ASSERT(CONFIG_CMSIS_DAP_USB_FS_PACKET_SIZE % 64U == 0U,
+	     "Full-speed CMSIS-DAP packet size must be a multiple of 64");
+
 static uint8_t response_buf[512];
 
-UDC_BUF_POOL_DEFINE(dap_func_pool, CONFIG_CMSIS_DAP_PACKET_COUNT, USBD_MAX_BULK_MPS,
+UDC_BUF_POOL_DEFINE(dap_func_pool, CONFIG_CMSIS_DAP_PACKET_COUNT, DAP_USB_BUF_SIZE,
 		    sizeof(struct udc_buf_info), NULL);
 
 struct dap_func_desc {
@@ -57,17 +62,17 @@ static uint8_t dap_func_get_bulk_out(struct usbd_class_data *const c_data)
 	return desc->if0_out_ep.bEndpointAddress;
 }
 
-static uint8_t dap_func_get_bulk_in(struct usbd_class_data *const c_data)
+static const struct usb_ep_descriptor *dap_func_get_bulk_in(struct usbd_class_data *const c_data)
 {
 	struct dap_func_data *data = usbd_class_get_private(c_data);
 	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
 	struct dap_func_desc *desc = data->desc;
 
 	if (usbd_bus_speed(uds_ctx) == USBD_SPEED_HS) {
-		return desc->if0_hs_in_ep.bEndpointAddress;
+		return &desc->if0_hs_in_ep;
 	}
 
-	return desc->if0_in_ep.bEndpointAddress;
+	return &desc->if0_in_ep;
 }
 
 static uint16_t dap_func_packet_size(struct usbd_context *uds_ctx)
@@ -76,7 +81,7 @@ static uint16_t dap_func_packet_size(struct usbd_context *uds_ctx)
 		return 512U;
 	}
 
-	return 64U;
+	return CONFIG_CMSIS_DAP_USB_FS_PACKET_SIZE;
 }
 
 static int dap_func_queue_out(struct usbd_class_data *const c_data, struct net_buf *buf)
@@ -114,6 +119,7 @@ static int dap_func_request_handler(struct usbd_class_data *c_data,
 	}
 
 	if (err == 0 && USB_EP_DIR_IS_OUT(bi->ep) && buf->len != 0U) {
+		const struct usb_ep_descriptor *ep = dap_func_get_bulk_in(c_data);
 		size_t len = dap_link_execute_cmd(data->dap_link_ctx,
 						   buf->data, response_buf);
 
@@ -122,7 +128,13 @@ static int dap_func_request_handler(struct usbd_class_data *c_data,
 			len, response_buf[0], response_buf[1]);
 		net_buf_add_mem(buf, response_buf, MIN(len, net_buf_tailroom(buf)));
 		memset(bi, 0, sizeof(*bi));
-		bi->ep = dap_func_get_bulk_in(c_data);
+		bi->ep = ep->bEndpointAddress;
+
+		if (buf->len != 0U && buf->len < buf->size &&
+		    buf->len % sys_le16_to_cpu(ep->wMaxPacketSize) == 0U) {
+			udc_ep_buf_set_zlp(buf);
+		}
+
 		int ret = usbd_ep_enqueue(c_data, buf);
 
 		if (ret == 0) {
