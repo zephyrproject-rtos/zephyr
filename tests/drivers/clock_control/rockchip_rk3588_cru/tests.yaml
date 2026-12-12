@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 KylinSoft Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.clock_control.rockchip_rk3588_cru:
+    tags:
+      - drivers
+      - clock_control
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim

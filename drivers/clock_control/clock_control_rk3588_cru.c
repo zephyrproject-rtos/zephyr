@@ -20,6 +20,8 @@
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/util.h>
 
+#include "clock_control_rk3588_cru.h"
+
 LOG_MODULE_REGISTER(clock_control_rk3588_cru, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
 #define RK3588_CRU_PLL_CON(n)         ((n) * 4U)
@@ -506,15 +508,6 @@ static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 			RK3588_CRU_CLK_XIN24M),
 	RK3588_GATE_FROM(CLK_PMU1PWM_CAPTURE, RK3588_CRU_CLK_XIN24M, RK3588_PMU1CRU_CLKGATE_CON(1),
 			 14),
-};
-
-struct clock_control_rk3588_config {
-	DEVICE_MMIO_ROM;
-};
-
-struct clock_control_rk3588_data {
-	DEVICE_MMIO_RAM;
-	struct k_spinlock lock;
 };
 
 static const struct rk3588_cru_node *rk3588_cru_node_lookup(uint16_t clk_id)
@@ -1110,9 +1103,10 @@ static int rk3588_cru_node_set_parent(mm_reg_t base, const struct rk3588_cru_nod
 	return 0;
 }
 
-static int rk3588_cru_apply_assigned_pairs(mm_reg_t base, const uint32_t *parent_pairs,
-					 size_t parent_pairs_len, const uint32_t *rate_pairs,
-					 size_t rate_pairs_len)
+ZTESTABLE_STATIC int rk3588_cru_apply_assigned_pairs(mm_reg_t base, const uint32_t *parent_pairs,
+						     size_t parent_pairs_len,
+						     const uint32_t *rate_pairs,
+						     size_t rate_pairs_len)
 {
 	const struct rk3588_cru_node *node;
 	int ret;
@@ -1594,7 +1588,7 @@ static int clock_control_rk3588_configure(const struct device *dev, clock_contro
 	return ret;
 }
 
-static DEVICE_API(clock_control, clock_control_rk3588_api) = {
+ZTESTABLE_STATIC DEVICE_API(clock_control, clock_control_rk3588_api) = {
 	.on = clock_control_rk3588_on,
 	.off = clock_control_rk3588_off,
 	.get_rate = clock_control_rk3588_get_rate,
