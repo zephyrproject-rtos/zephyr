@@ -1743,23 +1743,88 @@ static int gpio_reset(const struct device *dev)
 #endif
 
 #if defined(WITH_SOFT_RESET)
-static int soft_reset_66_99(const struct device *dev)
+
+/* Flash chips can hold the configuration even if MCU has done reset. This is
+ * possible in several cases: A bootloader, an external loader or a previous
+ * run of this driver may have left the chip in any of these protocols. The
+ * flash can only be recovered with a true power cycle.
+ */
+struct soft_reset_variant {
+	const char *name;
+	enum mspi_io_mode io_mode;
+	enum mspi_data_rate data_rate;
+	uint8_t cmd_length; /* command field followed by its extension */
+	bool inverse_ext; /* command extension is the inverted command */
+};
+
+static const struct soft_reset_variant soft_reset_variants[] = {
+	{ "1-1-1 SDR",           MSPI_IO_MODE_SINGLE, MSPI_DATA_RATE_SINGLE, 1, false },
+	{ "4-4-4 SDR",           MSPI_IO_MODE_QUAD,   MSPI_DATA_RATE_SINGLE, 1, false },
+	{ "8-8-8 SDR",           MSPI_IO_MODE_OCTAL,  MSPI_DATA_RATE_SINGLE, 1, false },
+	{ "8-8-8 SDR, CMD=INV",  MSPI_IO_MODE_OCTAL,  MSPI_DATA_RATE_SINGLE, 2, true  },
+	{ "8-8-8 DDR, CMD=INV",  MSPI_IO_MODE_OCTAL,  MSPI_DATA_RATE_DUAL,   2, true  },
+	{ "8-8-8 DDR, CMD=SAME", MSPI_IO_MODE_OCTAL,  MSPI_DATA_RATE_DUAL,   2, false },
+};
+
+/**
+ * Send one reset command in the protocol given by the variant.
+ */
+static int soft_reset_send(const struct device *dev,
+						   const struct soft_reset_variant *var,
+						   uint8_t cmd)
 {
 	const struct flash_mspi_nor_config *dev_config = dev->config;
-	int rc;
+	struct flash_mspi_nor_data *dev_data = dev->data;
 
 	set_up_xfer(dev, MSPI_TX, dev_config->control_xfer_mode);
-	rc = perform_xfer(dev, SPI_NOR_CMD_RESET_EN);
+	dev_data->xfer.cmd_length = var->cmd_length;
+	if (var->cmd_length == 2U) {
+		uint8_t cmd_ext = var->inverse_ext ? (uint8_t)~cmd : cmd;
+
+		dev_data->packet.cmd = ((uint16_t)cmd << 8) | cmd_ext;
+	} else {
+		dev_data->packet.cmd = cmd;
+	}
+
+	return mspi_transceive(dev_config->bus, &dev_config->mspi_id, &dev_data->xfer);
+}
+
+static int soft_reset_set_cfg(const struct device *dev, const struct mspi_dev_cfg *cfg)
+{
+	const struct flash_mspi_nor_config *dev_config = dev->config;
+
+	return mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
+							MSPI_DEVICE_CONFIG_IO_MODE |
+							MSPI_DEVICE_CONFIG_DATA_RATE, cfg);
+}
+
+/**
+ * After the successful reset the flash chip is in 1-1-1 SDR mode. Reading the JEDEC ID
+ * works the same way for every JEDEC-compliant chip.
+ */
+static int soft_reset_verify(const struct device *dev)
+{
+	const struct flash_mspi_nor_config *dev_config = dev->config;
+	uint8_t id[JESD216_READ_ID_LEN] = {0};
+	int rc;
+
+	rc = read_jedec_id(dev, id);
 	if (rc < 0) {
-		LOG_ERR("CMD_RESET_EN failed: %d", rc);
 		return rc;
 	}
 
-	set_up_xfer(dev, MSPI_TX, dev_config->control_xfer_mode);
-	rc = perform_xfer(dev, SPI_NOR_CMD_RESET_MEM);
-	if (rc < 0) {
-		LOG_ERR("CMD_RESET_MEM failed: %d", rc);
-		return rc;
+	if (dev_config->jedec_id_specified) {
+		if (memcmp(id, dev_config->jedec_id, sizeof(id)) == 0) {
+			return 0;
+		} else {
+			return -ENODEV;
+		}
+	}
+
+	/* no JEDEC ID in the devicetree. Reject idle or stuck bus. */
+	if ((id[0] == 0xFFU && id[1] == 0xFFU && id[2] == 0xFFU) ||
+		 (id[0] == 0x00U && id[1] == 0x00U && id[2] == 0x00U)) {
+		return -ENODEV;
 	}
 
 	return 0;
@@ -1769,42 +1834,68 @@ static int soft_reset(const struct device *dev)
 {
 	const struct flash_mspi_nor_config *dev_config = dev->config;
 	struct flash_mspi_nor_data *dev_data = dev->data;
+	struct mspi_dev_cfg cfg;
 	int rc;
 
-	/* If the flash may expect commands sent in multi-line mode,
-	 * send additionally the reset sequence this way.
-	 */
-	if (dev_config->multi_io_cmd) {
-		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     MSPI_DEVICE_CONFIG_IO_MODE,
-				     &dev_config->mspi_nor_cfg);
+	for (size_t i = 0; i < ARRAY_SIZE(soft_reset_variants); i++) {
+		const struct soft_reset_variant *var = &soft_reset_variants[i];
+
+		cfg = dev_config->mspi_control_cfg;
+		cfg.io_mode = var->io_mode;
+		cfg.data_rate = var->data_rate;
+
+		rc = soft_reset_set_cfg(dev, &cfg);
+
+		/* cfg is local. don't keep pointer to it. */
+		dev_data->last_applied_cfg = NULL;
+
+		if (rc == -ENOTSUP) {
+			/* The controller cannot drive this protocol - the chip cannot have
+			 * been left in it on this bus.
+			 */
+			LOG_DBG("Soft reset %s: not supported by controller", var->name);
+			continue;
+		}
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
 			return rc;
 		}
-		dev_data->last_applied_cfg = &dev_config->mspi_nor_cfg;
 
-		rc = soft_reset_66_99(dev);
+		/* Reset Enable - 66h */
+		rc = soft_reset_send(dev, var, SPI_NOR_CMD_RESET_EN);
+		if (rc == 0) {
+			/* Reset Memory - 99h */
+			rc = soft_reset_send(dev, var, SPI_NOR_CMD_RESET_MEM);
+		}
 		if (rc < 0) {
+			LOG_ERR("Soft reset %s failed: %d", var->name, rc);
 			return rc;
 		}
 
-		rc = mspi_dev_config(dev_config->bus, &dev_config->mspi_id,
-				     MSPI_DEVICE_CONFIG_IO_MODE,
-				     &dev_config->mspi_control_cfg);
+		/* Back to 1-1-1 SDR - successful soft reset should leave chip in that mode. */
+		rc = soft_reset_set_cfg(dev, &dev_config->mspi_control_cfg);
 		if (rc < 0) {
 			LOG_ERR("%s: dev_config() failed: %d", __func__, rc);
 			return rc;
 		}
+
 		dev_data->last_applied_cfg = &dev_config->mspi_control_cfg;
+
+		/* Wait flash chip to apply configuration - time specified in the devicetree */
+		k_busy_wait(dev_config->reset_recovery_us);
+
+		if (soft_reset_verify(dev) == 0) {
+			if (i > 0) {
+				LOG_INF("Flash recovered by %s soft reset", var->name);
+			}
+			return 0;
+		}
+
+		LOG_DBG("Soft reset %s: no valid response", var->name);
 	}
 
-	rc = soft_reset_66_99(dev);
-	if (rc < 0) {
-		return rc;
-	}
-
-	return 0;
+	LOG_ERR("Flash does not respond after soft reset in any protocol");
+	return -ENODEV;
 }
 #endif /* WITH_SOFT_RESET */
 
