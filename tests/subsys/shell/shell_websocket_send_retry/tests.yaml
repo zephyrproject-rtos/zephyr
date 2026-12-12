@@ -1,0 +1,6 @@
+tests:
+  shell.websocket.send_retry:
+    platform_allow:
+      - native_sim
+    tags:
+      - shell
