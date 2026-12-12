@@ -406,6 +406,23 @@
 			status = "disabled";
 		};
 
+		mipi_dsi: mipi-dsi@49032000 {
+			compatible = "alif,mipi-dsi";
+			reg = <0x49032000 0x1000>,
+			      <0x4903f000 0x40>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			reg-names = "dsi_regs", "clkctl_regs";
+			clocks = <&clockctrl ALIF_MIPI_DSI_PCLK_SYST_PCLK>,
+				 <&clockctrl ALIF_CDC200_PIX_SYST_ACLK>,
+				 <&clockctrl ALIF_MIPI_DSI_TXDPHY_CLK_25M>,
+				 <&clockctrl ALIF_MIPI_DSI_PLLREF_CLK_HFOSC>,
+				 <&clockctrl ALIF_MIPI_BYPASS_CLK_PLL1>;
+			clock-names = "pclk", "pixel-clk", "dphy-cfgclk",
+				      "dphy-clkin", "dphy-clkext";
+			status = "disabled";
+		};
+
 		i3c0: i3c@49034000 {
 			compatible = "snps,designware-i3c";
 			reg = <0x49034000 0x1000>;
@@ -414,7 +431,6 @@
 			clocks = <&clockctrl ALIF_I3C0_SYST_PCLK>;
 			i3c-scl-hz = <10000000>;
 			i2c-scl-hz = <400000>;
-			status = "disabled";
 		};
 	};
 };
