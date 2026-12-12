@@ -621,6 +621,26 @@ struct sdhc_standard_host_common_data {
 	/** @brief Size of @ref adma2_table in bytes. */
 	size_t adma2_table_size;
 	/**
+	 * @brief Start a DMA engine outside the controller on the Buffer Data Port.
+	 *
+	 * Set by the host driver before @ref sdhc_standard_init, together with
+	 * @ref ext_dma_stop, when such an engine can take the place of the
+	 * accesses to the Buffer Data Port. Called before the command of a data
+	 * transfer that does not use ADMA2 is issued. Return 0 when the engine
+	 * moves the data; with any other value the data is transferred through
+	 * the Buffer Data Port. Leave NULL when there is no such engine.
+	 */
+	int (*ext_dma_start)(const struct device *dev, struct sdhc_data *data, bool read);
+	/**
+	 * @brief Stop the DMA engine started by @ref ext_dma_start.
+	 *
+	 * Called at the end of the data transfer. With @p status 0 the transfer
+	 * completed on the controller: wait until @p end for the engine and
+	 * return 0 once it moved all the data. With any other value the transfer
+	 * failed: stop the engine.
+	 */
+	int (*ext_dma_stop)(const struct device *dev, k_timepoint_t end, int status);
+	/**
 	 * @brief Poll the interrupt status instead of using the interrupt line.
 	 *
 	 * Set by the host driver before @ref sdhc_standard_init when

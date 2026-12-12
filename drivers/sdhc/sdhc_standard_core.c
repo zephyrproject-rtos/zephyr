@@ -1115,6 +1115,7 @@ int sdhc_standard_transfer(const struct device *dev, struct sdhc_command *cmd,
 	uint16_t version;
 	bool read = false;
 	bool dma = false;
+	bool ext_dma = false;
 	k_timepoint_t end;
 	int ret;
 
@@ -1166,6 +1167,9 @@ int sdhc_standard_transfer(const struct device *dev, struct sdhc_command *cmd,
 		sdhc_standard_data_timeout_set(dev, data->timeout_ms);
 
 		dma = sdhc_standard_adma2_setup(dev, data, read) == 0;
+		if (!dma && (host_data->ext_dma_start != NULL)) {
+			ext_dma = host_data->ext_dma_start(dev, data, read) == 0;
+		}
 
 		sdhc_standard_write32(dev, SDHC_REG_BLOCK_SIZE,
 				      ((uint32_t)data->blocks << 16) | data->block_size);
@@ -1209,7 +1213,7 @@ int sdhc_standard_transfer(const struct device *dev, struct sdhc_command *cmd,
 	end = sys_timepoint_calc(sdhc_standard_timeout(cmd->timeout_ms));
 	ret = sdhc_standard_irq_wait(dev, SDHC_NORMAL_INT_STAT_CMD_COMPLETE, end, error);
 	if (ret != 0) {
-		return ret;
+		goto out;
 	}
 
 	sdhc_standard_response_read(dev, cmd);
@@ -1220,7 +1224,7 @@ int sdhc_standard_transfer(const struct device *dev, struct sdhc_command *cmd,
 
 	if (data != NULL) {
 		end = sys_timepoint_calc(sdhc_standard_timeout(data->timeout_ms));
-		if (!dma) {
+		if (!dma && !ext_dma) {
 			ret = sdhc_standard_pio_transfer(dev, data, read, end, error);
 			if (ret != 0) {
 				return ret;
@@ -1230,18 +1234,24 @@ int sdhc_standard_transfer(const struct device *dev, struct sdhc_command *cmd,
 
 	/* Wait for Transfer Complete: end of the data, of Auto CMD12 or of the busy signal */
 	ret = sdhc_standard_irq_wait(dev, SDHC_NORMAL_INT_STAT_TRANSFER_COMPLETE, end, error);
-	if (ret != 0) {
-		return ret;
+
+out:
+	if (ext_dma) {
+		int dma_ret = host_data->ext_dma_stop(dev, end, ret);
+
+		if (ret == 0) {
+			ret = dma_ret;
+		}
 	}
 
-	if (dma) {
+	if ((ret == 0) && (dma || ext_dma)) {
 		data->bytes_xfered = data->block_size * data->blocks;
 		if (read) {
 			(void)sys_cache_data_invd_range(data->data, data->bytes_xfered);
 		}
 	}
 
-	return 0;
+	return ret;
 }
 
 int sdhc_standard_error_recovery(const struct device *dev, const struct sdhc_command *cmd,
