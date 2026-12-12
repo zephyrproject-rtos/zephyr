@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include <zephyr/drivers/hwinfo.h>
 #include <zephyr/net/snmp.h>
 #include <zephyr/ztest.h>
 
@@ -448,3 +449,35 @@ void expect_capability_listed(const uint32_t *oid, size_t len, const char *descr
 	get_display_string(OID(SYS_OR_DESCR, row), OID_LEN(SYS_OR_DESCR, row), buf, sizeof(buf));
 	zassert_str_equal(buf, descr, "sysORDescr.%u", row);
 }
+
+#if defined(CONFIG_HWINFO)
+/* The prj.conf of a build with hwinfo leaves out the driver of the platform,
+ * so that this one takes its place.
+ */
+const uint8_t test_default_device_id[8] = {0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0};
+
+static uint8_t device_id[16] = {0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc, 0xde, 0xf0};
+static ssize_t device_id_len = sizeof(test_default_device_id);
+
+ssize_t z_impl_hwinfo_get_device_id(uint8_t *buffer, size_t length)
+{
+	if (device_id_len < 0) {
+		return device_id_len;
+	}
+
+	length = MIN(length, (size_t)device_id_len);
+	memcpy(buffer, device_id, length);
+
+	return (ssize_t)length;
+}
+
+void test_set_device_id(const uint8_t *id, ssize_t len)
+{
+	if (len > 0) {
+		zassert_true((size_t)len <= sizeof(device_id));
+		memcpy(device_id, id, len);
+	}
+
+	device_id_len = len;
+}
+#endif /* CONFIG_HWINFO */

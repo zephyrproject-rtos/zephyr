@@ -10,6 +10,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 #include <zephyr/sys/util.h>
 
@@ -135,5 +136,17 @@ size_t or_table_rows(void);
  * sysORDescr. A MIB module's own tests call it for the module.
  */
 void expect_capability_listed(const uint32_t *oid, size_t len, const char *descr);
+
+#if defined(CONFIG_HWINFO)
+/* The device ID the fake hwinfo driver reports. The tests start the agent
+ * with this one unless they change it.
+ */
+extern const uint8_t test_default_device_id[8];
+
+/* Make the fake hwinfo driver report the len bytes of id; a len of 0 reports
+ * no bytes and a negative one is the error it returns.
+ */
+void test_set_device_id(const uint8_t *id, ssize_t len);
+#endif
 
 #endif /* TESTS_NET_LIB_SNMP_SRC_HELPERS_H_ */
