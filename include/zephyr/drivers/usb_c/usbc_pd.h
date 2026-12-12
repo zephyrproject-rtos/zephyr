@@ -126,6 +126,14 @@ extern "C" {
 #define PD_T_SINK_TX_MAX_MS 20
 
 /**
+ * @brief Minimum time to wait before repeating an AMS that was answered with Reject, Wait or
+ *        Not_Supported, such as sending a DR_Swap again after a Wait.
+ *        tAMSRepeat in USB PD Revision 3.3; Revision 3.2 calls it tDRSwapWait and
+ *        tPRSwapWait for the swaps.
+ */
+#define PD_T_AMS_REPEAT_MIN_MS 100
+
+/**
  * @brief Minimum time a source shall wait before sending a
  *	  Source_Capabilities message while the following is true:
  *	  1) The Port is Attached.
