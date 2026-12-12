@@ -381,6 +381,11 @@
 			status = "disabled";
 		};
 
+		spi1: spi@40013000 {
+			dmas = <&dmamux1 0 11 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
+			       <&dmamux1 7 10 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+		};
+
 		dma1: dma@40020000 {
 			dma-offset = <0>;
 		};

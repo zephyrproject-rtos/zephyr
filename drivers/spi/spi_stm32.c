@@ -359,6 +359,17 @@ static int spi_stm32_dma_tx_load(const struct device *dev, const uint8_t *buf, s
 	memset(blk_cfg, 0, sizeof(struct dma_block_config));
 	blk_cfg->block_size = len;
 
+	/* TX DMA channel has not been initialized */
+	if (data->dma_tx.channel == STM32_DMA_CHANNEL_AUTO) {
+		int chan = dma_request_channel(data->dma_tx.dma_dev, NULL);
+
+		if (chan < 0) {
+			LOG_ERR("Failed to request DMA channel: %d", chan);
+			return -ENODEV;
+		}
+		data->dma_tx.channel = chan;
+	}
+
 	/* tx direction has memory as source and periph as dest. */
 	if (buf == NULL || len == 0) {
 		/* if tx buff is null, then sends NOP on the line. */
@@ -424,6 +435,16 @@ static int spi_stm32_dma_rx_load(const struct device *dev, uint8_t *buf, size_t 
 	memset(blk_cfg, 0, sizeof(struct dma_block_config));
 	blk_cfg->block_size = len;
 
+	/* RX DMA channel has not been initialized */
+	if (data->dma_rx.channel == STM32_DMA_CHANNEL_AUTO) {
+		int chan = dma_request_channel(data->dma_rx.dma_dev, NULL);
+
+		if (chan < 0) {
+			LOG_ERR("Failed to request DMA channel: %d", chan);
+			return -ENODEV;
+		}
+		data->dma_rx.channel = chan;
+	}
 
 	/* rx direction has periph as source and mem as dest. */
 	if (buf == NULL || len == 0) {
@@ -2680,46 +2701,61 @@ static int spi_stm32_init(const struct device *dev)
 #define STM32_SPI_IRQ_HANDLER(id)
 #endif /* CONFIG_SPI_STM32_INTERRUPT */
 
-#define SPI_DMA_CHANNEL_INIT(index, dir, src_dev, dest_dev)			\
+/* DMA endpoints for each direction: <source>, <destination> */
+#define SPI_DMA_ENDPOINTS_rx PERIPHERAL, MEMORY
+#define SPI_DMA_ENDPOINTS_tx MEMORY, PERIPHERAL
+
+#define SPI_DMA_CFG(dev, field, cfg) DT_CAT4(STM32_DMA_CONFIG_, dev, _, field)(cfg)
+#define SPI_DMA_SRC_CFG(dir, field, cfg)					\
+	SPI_DMA_CFG(GET_ARG_N(1, SPI_DMA_ENDPOINTS_##dir), field, cfg)
+#define SPI_DMA_DEST_CFG(dir, field, cfg)					\
+	SPI_DMA_CFG(GET_ARG_N(2, SPI_DMA_ENDPOINTS_##dir), field, cfg)
+
+#define SPI_DMA_CHANNEL_INIT(index, dir)					\
 	.dma_dev = DEVICE_DT_GET(STM32_DT_INST_DMA_CTLR(index, dir)),		\
 	.channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),		\
 	.dma_cfg = {								\
 		.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),			\
 		.channel_direction = STM32_DMA_CONFIG_DIRECTION(		\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
+		.source_data_size = SPI_DMA_SRC_CFG(dir, DATA_SIZE,		\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-		.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
+		.dest_data_size = SPI_DMA_DEST_CFG(dir, DATA_SIZE,		\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
 		/* use single transfers (burst length = data size) */		\
-		.source_burst_length = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
+		.source_burst_length = SPI_DMA_SRC_CFG(dir, DATA_SIZE,		\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-		.dest_burst_length = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
+		.dest_burst_length = SPI_DMA_DEST_CFG(dir, DATA_SIZE,		\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(			\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
 		.dma_callback = dma_callback,					\
 		.block_count = 2,						\
 	},									\
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(		\
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(		\
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
+	.src_addr_increment = SPI_DMA_SRC_CFG(dir, ADDR_INC,			\
+			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
+	.dst_addr_increment = SPI_DMA_DEST_CFG(dir, ADDR_INC,			\
+			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
 	.fifo_threshold = STM32_DMA_FEATURES_FIFO_THRESHOLD(			\
 		STM32_DT_INST_DMA_FEATURES(index, dir)),			\
 
 
 #ifdef CONFIG_SPI_STM32_DMA
-#define SPI_DMA_CHANNEL(id, dir, src, dest)					\
+/* The DMAs described in the SoC device tree are used only once a board enables them */
+#define SPI_DMA_CHANNEL_OR_NULL(id, dir)					\
+	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(STM32_DT_INST_DMA_CTLR(id, dir)),	\
+		    (SPI_DMA_CHANNEL_INIT(id, dir)),				\
+		    (NULL))
+#define SPI_DMA_CHANNEL(id, dir)						\
 	.dma_##dir = {								\
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(id, dir),			\
-			    (SPI_DMA_CHANNEL_INIT(id, dir, src, dest)),		\
+			    (SPI_DMA_CHANNEL_OR_NULL(id, dir)),			\
 			    (NULL))						\
 		},
 #define SPI_DMA_STATUS_SEM(id)							\
 	.status_sem = Z_SEM_INITIALIZER(spi_stm32_dev_data_##id.status_sem, 0, 1),
 #else
-#define SPI_DMA_CHANNEL(id, dir, src, dest)
+#define SPI_DMA_CHANNEL(id, dir)
 #define SPI_DMA_STATUS_SEM(id)
 #endif /* CONFIG_SPI_STM32_DMA */
 
@@ -2769,8 +2805,8 @@ static int spi_stm32_init(const struct device *dev)
 	static struct spi_stm32_data spi_stm32_dev_data_##id = {		\
 		SPI_CONTEXT_INIT_LOCK(spi_stm32_dev_data_##id, ctx),		\
 		SPI_CONTEXT_INIT_SYNC(spi_stm32_dev_data_##id, ctx),		\
-		SPI_DMA_CHANNEL(id, rx, PERIPHERAL, MEMORY)			\
-		SPI_DMA_CHANNEL(id, tx, MEMORY, PERIPHERAL)			\
+		SPI_DMA_CHANNEL(id, rx)						\
+		SPI_DMA_CHANNEL(id, tx)						\
 		SPI_DMA_STATUS_SEM(id)						\
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(id), ctx)		\
 		IF_ENABLED(CONFIG_SPI_RTIO, (.rtio_ctx = &spi_stm32_rtio_##id,))\
