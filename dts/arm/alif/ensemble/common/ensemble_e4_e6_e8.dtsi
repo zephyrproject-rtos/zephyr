@@ -48,6 +48,8 @@
 			 <&clockctrl ALIF_ETH_PTP_100M_CLK>;
 		clock-names = "rmii-src", "rmii", "csr", "ptp";
 		phy-connection-type = "rmii";
+		snps,aal;
+		snps,pbl = <4>;
 		status = "disabled";
 
 		mdio: mdio {
