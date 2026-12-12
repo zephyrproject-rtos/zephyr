@@ -84,6 +84,9 @@ static int client_sock = -1;
 /* How many CLOSE frames the server read back from the client */
 static int srv_close_frames;
 
+/* How many of those CLOSE frames had the FIN bit set */
+static int srv_final_close_frames;
+
 /* How many bytes the server read back from the client in all */
 static size_t srv_drained;
 
@@ -131,10 +134,11 @@ static int compute_accept(const char *request, char *out, size_t out_len)
 	return 0;
 }
 
-/* Count the CLOSE frames in a byte run of client frames. Client frames are
- * masked, so each carries four mask bytes after the length.
+/* Count the CLOSE frames in a byte run of client frames, or with final_only
+ * only those with the FIN bit set. Client frames are masked, so each carries
+ * four mask bytes after the length.
  */
-static int count_close_frames(const uint8_t *buf, size_t len)
+static int count_close_frames(const uint8_t *buf, size_t len, bool final_only)
 {
 	size_t pos = 0;
 	int count = 0;
@@ -149,7 +153,7 @@ static int count_close_frames(const uint8_t *buf, size_t len)
 			break;
 		}
 
-		if (opcode == WEBSOCKET_OPCODE_CLOSE) {
+		if (opcode == WEBSOCKET_OPCODE_CLOSE && (!final_only || (buf[pos] & 0x80) != 0)) {
 			count++;
 		}
 
@@ -194,7 +198,8 @@ static void srv_read_reply(int sock)
 		received = MIN(received + ret, sizeof(buf));
 	}
 
-	srv_close_frames = count_close_frames(buf, received);
+	srv_close_frames = count_close_frames(buf, received, false);
+	srv_final_close_frames = count_close_frames(buf, received, true);
 }
 
 static void srv_thread_fn(void *p1, void *p2, void *p3)
@@ -287,6 +292,7 @@ static void srv_start(struct net_sockaddr_in6 *addr)
 	k_sem_reset(&srv_done);
 	k_sem_reset(&srv_release);
 	srv_close_frames = 0;
+	srv_final_close_frames = 0;
 	srv_drained = 0;
 
 	(void)k_thread_create(&srv_thread, srv_stack,
@@ -404,6 +410,99 @@ ZTEST(net_websocket_loopback, test_peer_fragmented_close_releases_context)
 	for (int i = 0; i < ROUNDS; i++) {
 		peer_close_round(SRV_CLOSE_FRAGMENTED);
 	}
+}
+
+/* Send a CLOSE frame from the application, hang up, and check the CLOSE
+ * frames the peer got. One of them, and only one, must be final. After a final
+ * CLOSE frame the disconnect sends no second one. A CLOSE frame with the FIN
+ * bit clear does not count, as RFC 6455 5.5 forbids fragmented control frames:
+ * the disconnect still sends its own final one, so the peer gets two.
+ */
+static void app_close_round(bool final)
+{
+	int expected = final ? 1 : 2;
+	int ws;
+	int ret;
+
+	ws = ws_connect(SRV_SILENT);
+	zassert_true(ws >= 0, "websocket_connect() failed (%d)", ws);
+
+	ret = websocket_send_msg(ws, NULL, 0, WEBSOCKET_OPCODE_CLOSE, true, final, SEND_TIMEOUT_MS);
+	zassert_equal(ret, 0, "CLOSE send failed (%d)", ret);
+
+	ret = websocket_disconnect(ws);
+	zassert_equal(ret, 0, "websocket_disconnect() failed (%d)", ret);
+
+	client_close();
+	srv_stop();
+
+	zassert_equal(srv_final_close_frames, 1, "client sent %d final CLOSE frames, expected 1",
+		      srv_final_close_frames);
+	zassert_equal(srv_close_frames, expected, "client sent %d CLOSE frames, expected %d",
+		      srv_close_frames, expected);
+}
+
+/* The peer_close_round() after each application close takes a context that
+ * sent a CLOSE frame before: its disconnect must still send one.
+ */
+ZTEST(net_websocket_loopback, test_app_close_sent_once)
+{
+	for (int i = 0; i < ROUNDS; i++) {
+		app_close_round(true);
+		peer_close_round(SRV_CLOSE);
+	}
+}
+
+ZTEST(net_websocket_loopback, test_app_fragmented_close_disconnect_sends_close)
+{
+	app_close_round(false);
+}
+
+/* The CLOSE frame of the application fills the receive window of a peer that
+ * does not read. websocket_disconnect() must not wait for the window to open.
+ */
+ZTEST(net_websocket_loopback, test_app_close_full_window)
+{
+	static uint8_t payload[125];
+	int64_t start;
+	int64_t elapsed;
+	int ws;
+	int ret;
+
+	/* Seven 131 byte frames, one 101 byte frame and the 6 byte CLOSE frame,
+	 * each with 2 header and 4 mask bytes.
+	 */
+	BUILD_ASSERT(CONFIG_NET_TCP_MAX_RECV_WINDOW_SIZE == 7 * 131 + 101 + 6);
+
+	ws = ws_connect(SRV_STALL);
+	zassert_true(ws >= 0, "websocket_connect() failed (%d)", ws);
+
+	for (int i = 0; i < 8; i++) {
+		size_t len = (i < 7) ? sizeof(payload) : 95;
+
+		ret = websocket_send_msg(ws, payload, len, WEBSOCKET_OPCODE_DATA_BINARY, true, true,
+					 SEND_TIMEOUT_MS);
+		zassert_equal(ret, (int)len, "send %d failed (%d)", i, ret);
+		k_msleep(20);
+	}
+
+	ret = websocket_send_msg(ws, NULL, 0, WEBSOCKET_OPCODE_CLOSE, true, true, SEND_TIMEOUT_MS);
+	zassert_equal(ret, 0, "CLOSE send failed (%d)", ret);
+	k_msleep(100);
+
+	start = k_uptime_get();
+	ret = websocket_disconnect(ws);
+	elapsed = k_uptime_delta(&start);
+
+	k_sem_give(&srv_release);
+	client_close();
+	srv_stop();
+
+	zexpect_equal(ret, 0, "websocket_disconnect() failed (%d)", ret);
+	zexpect_true(elapsed < SEND_TIMEOUT_MS, "websocket_disconnect() waited %lld ms", elapsed);
+	zexpect_equal(srv_drained, CONFIG_NET_TCP_MAX_RECV_WINDOW_SIZE,
+		      "server drained %zu bytes, expected %d", srv_drained,
+		      CONFIG_NET_TCP_MAX_RECV_WINDOW_SIZE);
 }
 
 /* A masked frame carrying SEND_CHUNK_LEN bytes: 2 byte header, 4 byte mask */
