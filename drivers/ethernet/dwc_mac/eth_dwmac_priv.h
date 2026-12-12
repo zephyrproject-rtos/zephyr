@@ -1411,12 +1411,16 @@ extern const struct ethernet_driver_api dwmac_api;
 #define RDES1_PV				BIT(13)
 #define RDES1_PFT				BIT(12)
 #define RDES1_PMT				GENMASK(11, 8)
-#define RDES1_ipce				BIT(7)
+#define RDES1_IPCE				BIT(7)
 #define RDES1_IPCB				BIT(6)
 #define RDES1_IPV6				BIT(5)
 #define RDES1_IPV4				BIT(4)
 #define RDES1_IPHE				BIT(3)
 #define RDES1_PT				GENMASK(2, 0)
+#define RDES1_PT_UNKNOWN			0U
+#define RDES1_PT_UDP				1U
+#define RDES1_PT_TCP				2U
+#define RDES1_PT_ICMP				3U
 
 /* 19.6.2.3 */
 

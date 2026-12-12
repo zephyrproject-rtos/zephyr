@@ -675,9 +675,7 @@ struct net_icmp_hdr *net_icmpv4_input(struct net_pkt *pkt, struct net_pkt_data_a
 		return NULL;
 	}
 
-	if (net_if_need_calc_rx_checksum(net_pkt_iface(pkt), NET_IF_CHECKSUM_IPV4_ICMP) ||
-	    net_pkt_is_ip_reassembled(pkt)) {
-
+	if (net_pkt_need_calc_rx_payload_checksum(pkt, NET_IF_CHECKSUM_IPV4_ICMP)) {
 		ret = net_calc_chksum_icmpv4(pkt, &chksum);
 		if (ret < 0 || chksum != 0U) {
 			NET_DBG("DROP: Invalid checksum or error %d", ret);

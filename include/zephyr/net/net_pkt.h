@@ -486,7 +486,7 @@ static inline void net_pkt_set_ipv6_iface_bound(struct net_pkt *pkt, bool bound)
 #endif
 }
 
-static inline struct net_if *net_pkt_iface(struct net_pkt *pkt)
+static inline struct net_if *net_pkt_iface(const struct net_pkt *pkt)
 {
 	return pkt->iface;
 }
@@ -741,9 +741,14 @@ static inline void net_pkt_set_l2_processed(struct net_pkt *pkt,
  * as it is and expects it to be zero, so inserting into a field that already
  * holds the checksum gives a wrong one.
  *
+ * On RX, a driver may set it when the hardware verified the TCP, UDP or ICMP
+ * checksum of the packet, so that the stack does not verify it again, see
+ * net_pkt_need_calc_rx_payload_checksum().
+ *
  * @param pkt Network packet
  *
- * @return true if the transport layer checksum is in the packet.
+ * @return true if the transport layer checksum is in the packet, or on RX,
+ *         if it was verified by the hardware.
  */
 static inline bool net_pkt_is_chksum_done(const struct net_pkt *pkt)
 {
@@ -1280,6 +1285,37 @@ static inline void net_pkt_set_ip_reassembled(struct net_pkt *pkt,
 	ARG_UNUSED(reassembled);
 }
 #endif /* CONFIG_NET_IP_FRAGMENT */
+
+/**
+ * @brief Check whether the stack must verify the payload checksum of a received packet
+ *
+ * The stack verifies the TCP, UDP or ICMP checksum in software unless the
+ * driver marked the packet with net_pkt_set_chksum_done() or the interface
+ * offloads the check for @p chksum_type. A packet reassembled from fragments
+ * is always verified, as the hardware saw only the fragments.
+ *
+ * @param pkt Received network packet
+ * @param chksum_type Checksum type of the packet's transport protocol
+ *
+ * @return true if the payload checksum must be verified in software.
+ */
+static inline bool net_pkt_need_calc_rx_payload_checksum(const struct net_pkt *pkt,
+							 enum net_if_checksum_type chksum_type)
+{
+	if (!IS_ENABLED(CONFIG_NET_CHECKSUM_OFFLOAD)) {
+		return true;
+	}
+
+	if (net_pkt_is_ip_reassembled(pkt)) {
+		return true;
+	}
+
+	if (net_pkt_is_chksum_done(pkt)) {
+		return false;
+	}
+
+	return net_if_need_calc_rx_checksum(net_pkt_iface(pkt), chksum_type);
+}
 
 static inline uint8_t net_pkt_priority(const struct net_pkt *pkt)
 {
