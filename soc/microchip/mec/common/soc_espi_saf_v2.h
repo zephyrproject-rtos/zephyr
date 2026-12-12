@@ -328,6 +328,11 @@
 #define MCHP_SAF_HW_CFG_FLAG_PFEN  0x10U
 /* Use expedited prefetch instead of default */
 #define MCHP_SAF_HW_CFG_FLAG_PFEXP 0x20U
+/*
+ * Lock the tag map registers after the TAF driver writes them.
+ * Only RESET_SYS clears the lock.
+ */
+#define MCHP_SAF_HW_CFG_FLAG_TAGMAP_LK 0x40U
 
 /*
  * Override the default tag map value when this bit is set
