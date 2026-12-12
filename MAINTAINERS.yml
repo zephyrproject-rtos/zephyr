@@ -3507,6 +3507,7 @@ GD32 Platforms:
   status: maintained
   maintainers:
     - soburi
+    - jianpingwu1
   collaborators:
     - cameled
   files:
@@ -7554,6 +7555,7 @@ West:
   status: maintained
   maintainers:
     - soburi
+    - jianpingwu1
   files:
     - modules/hal_gigadevice/
   labels:
