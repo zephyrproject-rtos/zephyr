@@ -113,6 +113,7 @@ static void test_ptr_ztress(ztress_handler high_handler, ztress_handler low_hand
  * @brief Verify one producer and one consumer can run concurrently without extra locking.
  *
  * @ingroup lib_ringbuffer_tests
+ * @verifies ZEP-SRS-40-10
  */
 ZTEST(ringbuffer_api, test_ringbuffer_ptr_stress)
 {

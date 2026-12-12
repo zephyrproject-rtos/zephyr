@@ -47,6 +47,7 @@ ZTEST(ringbuffer_index_math, test_init_at_max_size)
  * @brief Verify a maximum-size ring buffer fills completely and reports empty and full states.
  *
  * @ingroup lib_ringbuffer_tests
+ * @verifies ZEP-SRS-40-8
  */
 ZTEST(ringbuffer_index_math, test_fill_completely_max_size)
 {
