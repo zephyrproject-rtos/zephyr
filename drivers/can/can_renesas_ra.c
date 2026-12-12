@@ -369,6 +369,16 @@ static inline void can_renesas_ra_call_rx_cb(const struct device *dev, can_callb
 										 : 0UL)),
 	};
 
+	if (!IS_ENABLED(CONFIG_CAN_FD_MODE) && ((frame.flags & CAN_FRAME_FDF) != 0U)) {
+		LOG_ERR("CAN-FD frame received in non-FD mode");
+		return;
+	}
+
+	if (p_args->frame.data_length_code > sizeof(frame.data)) {
+		LOG_ERR("Frame is too big");
+		return;
+	}
+
 	memcpy(frame.data, p_args->frame.data, p_args->frame.data_length_code);
 
 	for (uint32_t i = 0; i < cfg->rx_filter_num; i++) {
