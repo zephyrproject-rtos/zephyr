@@ -1,0 +1,18 @@
+# Copyright (c) 2026 Google LLC
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.sensor.lsm6dsv16x.decoder:
+    tags:
+      - drivers
+      - sensor
+    platform_allow:
+      - native_sim
+  drivers.sensor.lsm6dsv16x.decoder.no_temp:
+    tags:
+      - drivers
+      - sensor
+    extra_configs:
+      - CONFIG_LSM6DSV16X_ENABLE_TEMP=n
+    platform_allow:
+      - native_sim

@@ -43,6 +43,54 @@ struct lsm6dsv16x_fifo_data {
 #endif
 } __attribute__((__packed__));
 
+#define LSM6DSV16X_CHANNEL_ACCEL_X BIT(0)
+#define LSM6DSV16X_CHANNEL_ACCEL_Y BIT(1)
+#define LSM6DSV16X_CHANNEL_ACCEL_Z BIT(2)
+#define LSM6DSV16X_CHANNEL_ACCEL_XYZ                                                               \
+	(LSM6DSV16X_CHANNEL_ACCEL_X | LSM6DSV16X_CHANNEL_ACCEL_Y | LSM6DSV16X_CHANNEL_ACCEL_Z)
+#define LSM6DSV16X_CHANNEL_GYRO_X BIT(3)
+#define LSM6DSV16X_CHANNEL_GYRO_Y BIT(4)
+#define LSM6DSV16X_CHANNEL_GYRO_Z BIT(5)
+#define LSM6DSV16X_CHANNEL_GYRO_XYZ                                                                \
+	(LSM6DSV16X_CHANNEL_GYRO_X | LSM6DSV16X_CHANNEL_GYRO_Y | LSM6DSV16X_CHANNEL_GYRO_Z)
+#define LSM6DSV16X_CHANNEL_TEMP BIT(6)
+#if defined(CONFIG_LSM6DSV16X_ENABLE_TEMP)
+#define LSM6DSV16X_CHANNEL_ALL                                                                     \
+	(LSM6DSV16X_CHANNEL_ACCEL_XYZ | LSM6DSV16X_CHANNEL_GYRO_XYZ | LSM6DSV16X_CHANNEL_TEMP)
+#else
+#define LSM6DSV16X_CHANNEL_ALL (LSM6DSV16X_CHANNEL_ACCEL_XYZ | LSM6DSV16X_CHANNEL_GYRO_XYZ)
+#endif
+
+static inline uint8_t lsm6dsv16x_encode_channel(enum sensor_channel chan)
+{
+	switch (chan) {
+	case SENSOR_CHAN_ACCEL_X:
+		return LSM6DSV16X_CHANNEL_ACCEL_X;
+	case SENSOR_CHAN_ACCEL_Y:
+		return LSM6DSV16X_CHANNEL_ACCEL_Y;
+	case SENSOR_CHAN_ACCEL_Z:
+		return LSM6DSV16X_CHANNEL_ACCEL_Z;
+	case SENSOR_CHAN_ACCEL_XYZ:
+		return LSM6DSV16X_CHANNEL_ACCEL_XYZ;
+	case SENSOR_CHAN_GYRO_X:
+		return LSM6DSV16X_CHANNEL_GYRO_X;
+	case SENSOR_CHAN_GYRO_Y:
+		return LSM6DSV16X_CHANNEL_GYRO_Y;
+	case SENSOR_CHAN_GYRO_Z:
+		return LSM6DSV16X_CHANNEL_GYRO_Z;
+	case SENSOR_CHAN_GYRO_XYZ:
+		return LSM6DSV16X_CHANNEL_GYRO_XYZ;
+#if defined(CONFIG_LSM6DSV16X_ENABLE_TEMP)
+	case SENSOR_CHAN_DIE_TEMP:
+		return LSM6DSV16X_CHANNEL_TEMP;
+#endif
+	case SENSOR_CHAN_ALL:
+		return LSM6DSV16X_CHANNEL_ALL;
+	default:
+		return 0;
+	}
+}
+
 struct lsm6dsv16x_rtio_data {
 	struct lsm6dsv16x_decoder_header header;
 	struct {
@@ -51,6 +99,7 @@ struct lsm6dsv16x_rtio_data {
 		uint8_t has_temp: 1;  /* set if temp channel has data */
 		uint8_t reserved: 5;
 	}  __attribute__((__packed__));
+	uint8_t channels;
 	int16_t acc[3];
 	int16_t gyro[3];
 	int16_t temp;
