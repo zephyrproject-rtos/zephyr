@@ -1,0 +1,17 @@
+sample:
+  name: PWM capture of multiple samples with DMA
+  description: Demonstrates capturing multiple PWM samples with DMA and an internal PWM generator
+               providing triangular frequency waves
+common:
+  tags:
+    - drivers
+    - pwm
+tests:
+  sample.drivers.pwm.capture_multiple:
+    depends_on:
+      - pwm
+      - dma
+    platform_allow:
+      - nucleo_c5a3zg
+    harness_config:
+      fixture: pwm_capture
