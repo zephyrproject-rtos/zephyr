@@ -113,55 +113,90 @@ Programming and Debugging
 Prerequisite
 ============
 
-The STM32MP135 has a DDR controller that need to be initialized before loading the Zephyr example.
+Zephyr runs from the DDR, so the DDR controller has to be set up first. `TF-A`_ BL2 does that.
+With :kconfig:option:`CONFIG_BUILD_WITH_TFA`, the build compiles BL2 for the board from the
+``trusted-firmware-a`` module and packs the application into a FIP as BL32. BL2 starts the
+application in secure state at its load address; there is no BL33. BL2 also opens the
+``zephyr,flash`` and ``zephyr,sram`` regions of the DDR to the CPU and the other bus masters.
 
-One method to perform this is to flash the Zephyr executable, along with the DDR initialization script, on an SD card inserted in the board. To do so, you first need to :ref:`install STM32CubeProgrammer <stm32cubeprog-flash-host-tools>` and download the `STM32CubeMP13 package`_.
+``west flash`` uses STM32CubeProgrammer, so :ref:`install it <stm32cubeprog-flash-host-tools>`
+first.
 
-Signature and flashing
-======================
+Flashing
+========
 
-After building the Zephyr project, you need to sign your binary file using the Stm32ImageAddHeader.py with the following command:
+With :kconfig:option:`CONFIG_BUILD_WITH_TFA`, the build produces two images:
+
+- TF-A BL2 in ``tfa/stm32mp1/release/tf-a-stm32mp135f-dk.stm32``
+- the FIP, holding the application as BL32, in ``zephyr/fip.bin``
+
+``west flash`` loads them in one of two ways.
+
+Volatile: serial boot
+---------------------
+
+This is the default, :kconfig:option:`CONFIG_BOARD_STM32MP135F_DK_USB_DFU_MODE`.
+Set the BOOT pins on SW1 switch to 000 to select serial boot (DFU), then connect the host to the
+USB Type-C DRP connector. ``west flash`` transfers TF-A BL2 and the FIP over USB and boots them.
+These images are not written persistently to the SD card, so they are lost when the board is
+reset.
+
+Non-volatile: microSD card
+--------------------------
+
+Select :kconfig:option:`CONFIG_BOARD_STM32MP135F_DK_SDCARD_BOOT_MODE`. With the board in serial
+boot as above, ``west flash`` writes BL2 and the FIP to the microSD card with ST's programmer
+binaries. Fetch them once with:
 
 .. code-block:: console
 
-   python3 ${Path_to_STM32CubeMP13}/Utilities/ImageHeader/Python3/Stm32ImageAddHeader.py ${Path_to_build_dir}/zephyr/zephyr.bin ${STM32CubeMP13}/Projects/STM32MP135C-DK/External_Loader/Prebuild_Binaries/SD_Ext_Loader/zephyr_Signed.bin -bt 10 -la C0000000 -ep C0000000
+   west blobs fetch hal_stm32
 
-Here -bt specifies the boot type, -la specifies the load address and -ep the entry point for your executable (same as the load address in this case).
+After flashing, set the BOOT pins on SW1 switch to 101 and reset the board.
 
-Then, copy :zephyr_file:`boards/st/stm32mp135f_dk/support/Zephyr.tsv` to ``${Path_to_STM32CubeMP13}/Projects/STM32MP135C-DK/External_Loader/Prebuild_Binaries/SD_Ext_Loader/``.
+Example
+-------
 
-Finally using the Cube Programmer select the Zephyr.tsv and flash the SD card with the following command:
+Build and flash the ``hello_world`` sample in serial boot:
 
-.. code-block:: console
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: stm32mp135f_dk
+   :gen-args: -DCONFIG_BUILD_WITH_TFA=y
+   :goals: build flash
 
-   ${Path_to_STM32cube_Programmer}/bin/STM32_Programmer.sh -c port=${ConnectedPort} p=even br=115200 -d ${Path_to_STM32CubeMP13}/Projects/STM32MP135C-DK/External_Loader/Prebuild_Binaries/SD_Ext_Loader/Zephyr.tsv
+To write it to the microSD card instead:
 
-.. note::
-  You can refer to this example to flash an example to the SD card:
-  `How to install STM32Cube software package on microSD card`_
+.. zephyr-app-commands::
+   :zephyr-app: samples/hello_world
+   :board: stm32mp135f_dk
+   :gen-args: -DCONFIG_BUILD_WITH_TFA=y -DCONFIG_BOARD_STM32MP135F_DK_SDCARD_BOOT_MODE=y
+   :goals: build flash
 
 Debugging
 =========
 
-You can debug an application using OpenOCD and GDB.
+You can debug an application using OpenOCD and GDB. Zephyr runs in secure state, so the debugger
+can only halt it when :kconfig:option:`CONFIG_SOC_STM32MP13X_SECURE_DEBUG` is enabled. That
+option is off by default.
 
-- Build the sample:
+- Build and flash the sample:
 
   .. zephyr-app-commands::
      :zephyr-app: samples/hello_world
      :board: stm32mp135f_dk
-     :goals: build
-
-- Flash the SD card using:
-  `How to install STM32Cube software package on microSD card`_
-
-- Run the application from the SD card
+     :gen-args: -DCONFIG_BUILD_WITH_TFA=y -DCONFIG_SOC_STM32MP13X_SECURE_DEBUG=y
+     :goals: build flash
 
 - Attach to the target:
 
   .. code-block:: console
 
       west attach
+
+``west debug`` relies on the DDR setup done by TF-A, so start the image with ``west flash``
+first. ``west debug`` then halts it, turns off the MMU and the caches, reloads the image and stops
+at its entry point.
 
 .. note::
   The ``run`` command of GDB isn't supported at the moment for this board.
@@ -197,6 +232,9 @@ References
 
 .. _STM32MP135F baremetal distribution:
    https://wiki.st.com/stm32mpu/wiki/Category:Bare_metal_-_RTOS_embedded_software
+
+.. _TF-A:
+   https://trustedfirmware-a.readthedocs.io/en/latest/plat/st/stm32mp1.html
 
 .. _STM32CubeMP13 package:
    https://github.com/STMicroelectronics/STM32CubeMP13

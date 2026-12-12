@@ -17,3 +17,16 @@ config SOC_SERIES_STM32MP13X
 	select XIP
 	# STM32-specific options
 	select HAS_STM32CUBE
+
+if SOC_SERIES_STM32MP13X
+
+config SOC_STM32MP13X_SECURE_DEBUG
+	bool "Secure state debug"
+	help
+	  Zephyr runs in secure state, where the Boot ROM leaves invasive and
+	  non-invasive debug disabled. This option enables both at boot in the
+	  BSEC debug enable register, so a debugger can halt the CPU and make
+	  secure memory accesses. Anyone with access to the debug port then has
+	  full access to the secure state.
+
+endif # SOC_SERIES_STM32MP13X
