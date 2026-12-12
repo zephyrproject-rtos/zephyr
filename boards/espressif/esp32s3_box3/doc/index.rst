@@ -48,6 +48,7 @@ The ESP32-S3-BOX-3 uses the following GPIO pin assignments:
 - GPIO5: Display CS pin (SPI)
 - GPIO6: Display SDA/MOSI (SPI)
 - GPIO7: Display SCK (SPI)
+- GPIO15: I2S DOUT (speaker data to ES8311)
 - GPIO17: I2S SCLK
 - GPIO40: I2C SCL (Temperature & Humidity sensor)
 - GPIO41: I2C SDA (Temperature & Humidity sensor)
@@ -55,6 +56,13 @@ The ESP32-S3-BOX-3 uses the following GPIO pin assignments:
 - GPIO46: PA Control
 - GPIO47: LCD Backlight control
 - GPIO48: LCD Reset pin
+
+.. note::
+
+   GPIO1 is not a momentary button input. The mute button toggles a hardware latch made of
+   logic gates, and GPIO1 reports the latched mute status. It is described as the ``gpio-keys``
+   entry ``button1`` (``INPUT_KEY_1``), which reports the key as pressed for as long as the
+   speaker is muted.
 
 System Requirements
 *******************
