@@ -54,6 +54,16 @@ int pm_device_action_run(const struct device *dev,
 		return -ENOSYS;
 	}
 
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	if (dev->state->pm_recovery_failed &&
+	    (action == PM_DEVICE_ACTION_RESUME || action == PM_DEVICE_ACTION_TURN_ON)) {
+		return -EIO;
+	}
+	if (dev->state->pm_notification_hold &&
+	    (action == PM_DEVICE_ACTION_SUSPEND || action == PM_DEVICE_ACTION_TURN_OFF)) {
+		return -EBUSY;
+	}
+#endif
 	/* Validate action against current state */
 	if (pm->state == action_target_state[action]) {
 		return -EALREADY;

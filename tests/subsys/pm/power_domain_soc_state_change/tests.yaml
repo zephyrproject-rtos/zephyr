@@ -1,10 +1,44 @@
 # Copyright 2025 NXP
 # SPDX-License-Identifier: Apache-2.0
 
+common:
+  tags: pm
+
 tests:
   pm.power_domain_soc_state_change:
-    platform_allow:
-      - native_sim
-    integration_platforms:
-      - native_sim
-    tags: pm
+    platform_allow: [native_sim, qemu_cortex_m3]
+    integration_platforms: [native_sim]
+  pm.power_domain_soc_state_change.power_loss:
+    platform_allow: [native_sim, qemu_cortex_m3]
+    integration_platforms: [native_sim]
+    extra_dtc_overlay_files:
+      - app.overlay
+      - power_loss.overlay
+    extra_configs:
+      - CONFIG_LOG=y
+      - CONFIG_LOG_BACKEND_UART=y
+      - CONFIG_LOG_MODE_IMMEDIATE=y
+      # The entry notifier exercises synchronous logging on the idle stack.
+      - CONFIG_IDLE_STACK_SIZE=1024
+      - CONFIG_LOG_PRINTK=n
+      - CONFIG_SERIAL=y
+      - arch:posix:CONFIG_UART_NATIVE_PTY_0_ON_STDINOUT=y
+      - CONFIG_TEST_POWER_LOSS=y
+      - CONFIG_DEVICE_DEINIT_SUPPORT=y
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_DEVICE_SYSTEM_MANAGED=y
+      - CONFIG_PM_LOG_LEVEL_DBG=y
+  pm.power_domain_soc_state_change.power_loss_minimal:
+    platform_allow: [qemu_cortex_m3]
+    integration_platforms: [qemu_cortex_m3]
+    extra_dtc_overlay_files:
+      - app.overlay
+      - power_loss.overlay
+      - power_loss_minimal.overlay
+    extra_configs:
+      - CONFIG_LOG=y
+      - CONFIG_LOG_MODE_MINIMAL=y
+      - CONFIG_PM_DEVICE_RUNTIME=n
+      - CONFIG_TEST_POWER_LOSS=y
+      - CONFIG_DEVICE_DEINIT_SUPPORT=y
+      - CONFIG_UART_CONSOLE=y

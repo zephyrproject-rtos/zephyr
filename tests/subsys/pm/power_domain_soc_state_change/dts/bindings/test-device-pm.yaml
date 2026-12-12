@@ -8,3 +8,8 @@ description: |
     tests/subsys/pm/power_domain_soc_state_change test in Zephyr.
 
 compatible: "test-device-pm"
+
+properties:
+  depends-on:
+    type: phandle
+    description: Device required by this test device.

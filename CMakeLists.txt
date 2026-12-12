@@ -1180,6 +1180,10 @@ if(CONFIG_DEVICE_DEPS)
     set(dynamic_deps --dynamic-deps)
   endif()
 
+  if(CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS)
+    set(pm_order --pm-order)
+  endif()
+
   if(CONFIG_PM_DEVICE_POWER_DOMAIN_DYNAMIC)
     set(number_of_dynamic_devices ${CONFIG_PM_DEVICE_POWER_DOMAIN_DYNAMIC_NUM})
   else()
@@ -1196,12 +1200,14 @@ if(CONFIG_DEVICE_DEPS)
     --output-source device_deps.c
     --output-graphviz dev_graph.dot
     ${dynamic_deps}
+    ${pm_order}
     --num-dynamic-devices ${number_of_dynamic_devices}
     --kernel $<TARGET_FILE:${ZEPHYR_LINK_STAGE_EXECUTABLE}>
     --zephyr-base ${ZEPHYR_BASE}
     --start-symbol "$<TARGET_PROPERTY:linker,devices_start_symbol>"
     VERBATIM
     DEPENDS ${ZEPHYR_LINK_STAGE_EXECUTABLE}
+            ${ZEPHYR_BASE}/scripts/build/gen_device_deps.py
     )
   set_property(GLOBAL APPEND PROPERTY GENERATED_APP_SOURCE_FILES device_deps.c)
 

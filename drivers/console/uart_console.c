@@ -34,6 +34,7 @@
 #include <zephyr/sys/printk-hooks.h>
 #include <zephyr/sys/libc-hooks.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/device_system.h>
 #ifdef CONFIG_UART_CONSOLE_MCUMGR
 #include <zephyr/mgmt/mcumgr/transport/serial.h>
 #endif
@@ -79,6 +80,8 @@ void uart_console_out_debug_hook_install(uart_console_out_debug_hook_t *hook)
 
 static int console_out(int c)
 {
+	bool use_runtime = !z_pm_device_system_in_transition();
+
 #ifdef CONFIG_UART_CONSOLE_DEBUG_SERVER_HOOKS
 
 	int handled_by_debug_server = HANDLE_DEBUG_HOOK_OUT(c);
@@ -89,27 +92,33 @@ static int console_out(int c)
 
 #endif  /* CONFIG_UART_CONSOLE_DEBUG_SERVER_HOOKS */
 
-	if (pm_device_runtime_get(uart_console_dev) < 0) {
+	if (IS_ENABLED(CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS) &&
+	    !device_is_ready(uart_console_dev)) {
+		return c;
+	}
+
+	if (use_runtime && pm_device_runtime_get(uart_console_dev) < 0) {
 		/* Enabling the UART instance has failed but this
 		 * function MUST return the byte output.
 		 */
 		return c;
 	}
 
-	if ('\n' == c) {
-		uart_poll_out(uart_console_dev, '\r');
+	if (z_pm_device_system_io_ready(uart_console_dev)) {
+		if ('\n' == c) {
+			uart_poll_out(uart_console_dev, '\r');
+		}
+		uart_poll_out(uart_console_dev, c);
 	}
-	uart_poll_out(uart_console_dev, c);
 
-	/* Use async put to avoid useless device suspension/resumption
-	 * when tranmiting chain of chars.
-	 * As errors cannot be returned, ignore the return value
-	 */
+	if (use_runtime) {
+		/* Avoid suspending and resuming between characters when possible. */
 #ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
-	(void)pm_device_runtime_put_async(uart_console_dev, K_MSEC(1));
+		(void)pm_device_runtime_put_async(uart_console_dev, K_MSEC(1));
 #else
-	(void)pm_device_runtime_put(uart_console_dev);
+		(void)pm_device_runtime_put(uart_console_dev);
 #endif
+	}
 
 	return c;
 }
