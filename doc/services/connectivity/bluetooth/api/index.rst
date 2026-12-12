@@ -19,6 +19,8 @@ Bluetooth Classic Host and profiles
    classic/bip.rst
    classic/ftp.rst
    classic/opp.rst
+   classic/bnep.rst
+   classic/pan.rst
 
 Bluetooth LE Audio
 ==================

@@ -36,6 +36,7 @@
 #include "did_internal.h"
 #include "rfcomm_internal.h"
 #include "sdp_internal.h"
+#include "bnep_internal.h"
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(bt_l2cap_br, CONFIG_BT_L2CAP_LOG_LEVEL);
@@ -7314,6 +7315,14 @@ void bt_l2cap_br_init(void)
 
 	if (IS_ENABLED(CONFIG_BT_DID)) {
 		bt_did_init();
+	}
+
+	if (IS_ENABLED(CONFIG_BT_BNEP)) {
+		int err = bt_bnep_init();
+
+		if (err != 0) {
+			LOG_ERR("BNEP init failed (%d)", err);
+		}
 	}
 }
 
