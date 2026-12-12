@@ -60,6 +60,8 @@ enum pm_device_flag {
 	PM_DEVICE_FLAG_ISR_SAFE,
 	/** Indicates the device was suspended by its power domain and must be resumed by it. */
 	PM_DEVICE_FLAG_PD_SUSPENDED,
+	/** Driver supports the checked system power-loss lifecycle. */
+	PM_DEVICE_FLAG_POWER_LOSS_SAFE,
 };
 
 /** @endcond */
@@ -90,11 +92,10 @@ enum pm_device_state {
 	 * @details The device should be put into its lowest internal power state,
 	 * commonly named "disabled" or "stopped".
 	 *
-	 * If a device has been specified as this device's power domain, and said
-	 * device is no longer needed by the system, this device will be
-	 * transitioned into the @ref PM_DEVICE_STATE_OFF state, followed by the
-	 * power domain device being transitioned to the
-	 * @ref PM_DEVICE_STATE_SUSPENDED state.
+	 * In the power-domain notification flow, when this device's power domain
+	 * is no longer needed, this device transitions to @ref PM_DEVICE_STATE_OFF
+	 * before the domain completes its transition to
+	 * @ref PM_DEVICE_STATE_SUSPENDED.
 	 *
 	 * A device driver may be deinitialized in this state. Once the device
 	 * driver has been deinitialized, we implicitly move to the
@@ -125,11 +126,10 @@ enum pm_device_state {
 	 */
 	PM_DEVICE_STATE_SUSPENDING,
 	/**
-	 * @brief Device hardware is not powered. This is the initial state from
-	 * which a device driver is initialized.
+	 * @brief Device hardware is unpowered or its context needs initialization.
 	 *
-	 * @details When a device driver is initialized, we do not know the state
-	 * of the device. As a result, the @ref PM_DEVICE_ACTION_TURN_ON action
+	 * @details This is the initial state of a device driver. The hardware
+	 * state is unknown at initialization, so @ref PM_DEVICE_ACTION_TURN_ON
 	 * should be able to transition the device from any internal state into
 	 * @ref PM_DEVICE_STATE_SUSPENDED, since no guarantees can be made across
 	 * resets. This is typically achieved through toggling a reset pin or
@@ -146,6 +146,10 @@ enum pm_device_state {
 	 * transitioned into the @ref PM_DEVICE_STATE_ACTIVE state, followed by this
 	 * device being transitioned to the
 	 * @ref PM_DEVICE_STATE_SUSPENDED state.
+	 *
+	 * With @kconfig{CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS}, system PM also
+	 * uses this state on wake after confirmed hardware context loss, even
+	 * though power has already been restored.
 	 */
 	PM_DEVICE_STATE_OFF
 };
@@ -157,26 +161,29 @@ enum pm_device_action {
 	/** Resume. */
 	PM_DEVICE_ACTION_RESUME,
 	/**
-	 * Turn off.
-	 * @brief Action triggered only by a power domain.
+	 * @brief Notify a device that its power domain is about to power off.
 	 *
-	 * @details This action serves as a notification to the device that its power
-	 * domain is about to be powered off. After this action completes,
-	 * the device must have disabled IRQs, released resources, and be
-	 * fully prepared for power loss.
+	 * @details After this action completes, the device must have disabled
+	 * IRQs, released resources, and be fully prepared for power loss.
 	 *
 	 * The actual power domain power-off timing is platform-specific and
 	 * may occur immediately, be deferred, or be handled as part of a
 	 * system-level power transition. This action only indicates that
 	 * the device should prepare for potential power loss.
+	 *
+	 * SoC state-change domains using
+	 * @kconfig{CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS} do not send
+	 * this notification.
 	 */
 	PM_DEVICE_ACTION_TURN_OFF,
 	/**
-	 * Turn on.
-	 * @brief Action triggered only by a power domain.
+	 * @brief Notify a device to initialize or restore its hardware context.
 	 *
-	 * @details This action serves as a notification to the device that its power
-	 * domain has been powered on.
+	 * @details A power domain normally sends this notification after powering
+	 * on. With @kconfig{CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS}, system PM
+	 * sends it to devices in SoC state-change domains after confirmed hardware
+	 * context loss and restoration of power, without a preceding
+	 * @ref PM_DEVICE_ACTION_TURN_OFF for that transition.
 	 */
 	PM_DEVICE_ACTION_TURN_ON,
 };

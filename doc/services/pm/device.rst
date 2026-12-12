@@ -149,6 +149,97 @@ It is important to emphasize that this method has drawbacks (see above) and
    Devices are suspended only when the last active core is entering a low power
    state and devices are resumed by the first core that becomes active.
 
+Checked system power loss
+-------------------------
+
+This mode is disabled by default. Platforms that enable
+:kconfig:option:`CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS` report the result
+of system low-power entry through :c:func:`pm_state_set_with_result`. Within
+that build, the PM core manages device recovery for all
+``power-domain-soc-state-change`` domains. These domains describe power loss
+caused by SoC state entry; they do not send ``TURN_OFF`` or ``TURN_ON``
+notifications in this mode. Other power-domain drivers retain their normal
+notifications on supported transitions.
+
+Each domain's ``onoff-power-states`` references identify the state and substate
+pairs in which its devices lose hardware context. The PM core uses the
+compiled ``power-domains`` links to identify direct members and the static
+device dependency graph to order suppliers and consumers. The devicetree
+properties describe which devices lose context in a given state, not whether
+to use the checked or legacy lifecycle. This mode supports single-domain,
+non-nested devices and requires a single CPU with interrupt dispatch locked
+through device recovery.
+
+The PM core rejects a state before suspending devices if another power domain
+can notify a device that would lose power or depend on a supplier that would
+lose power. A domain's callback can issue child actions before the core has
+recovered the child's other suppliers. Even when the SoC state retains power,
+the core keeps those other suppliers and their dependencies active if it can
+suspend the notifying domain. A domain skipped during preparation is not
+suspended on that attempt, even if it becomes eligible during the suspend
+walk. If a supplier that must be held is unavailable or has runtime PM enabled,
+the core refuses entry before suspending devices. The core does not take
+runtime PM references for domain notifications. A hold lasts through recovery
+or rollback; attempts to suspend, turn off, deinitialize, or enable runtime PM
+on a held supplier fail with ``-EBUSY``.
+
+The PM core suspends consumers before suppliers. When the selected state
+involves power loss, a device that remains in use keeps its suppliers active.
+If it or a supplier would lose power, entry is refused. Entry is also refused
+if an initialized direct member of a domain that would lose power does not
+support the checked lifecycle. A ready consumer with no PM object cannot
+confirm that it has quiesced, so the core keeps its suppliers active. Entry is
+refused if any of those direct or indirect suppliers would lose power.
+The core checks the current domain membership and affected devices again after
+entry notifications. This check can veto the transition but does not protect
+hardware accesses made inside an entry callback. Entry is canceled if a domain
+member was initialized after preparation or if an affected device is no longer
+quiesced. The core still sends the matching exit notifications, but does not
+call the SoC entry or exit hooks.
+
+Drivers that support this lifecycle opt in at initialization with
+``pm_device_init_power_loss_safe()``. Their devices must be safe to lose power
+while suspended, including when already suspended by runtime PM. ``SUSPEND``
+must capture any required context before disabling hardware access and must
+be reversible with ``RESUME`` alone. The PM core does not send ``TURN_OFF``
+to prepare these devices for system power loss.
+
+If the SoC cancels entry, it must undo its entry changes and return an error
+without losing device context. On cancellation, the core resumes devices it
+suspended for this attempt that are not already active; it does not mark them
+``OFF`` or send ``TURN_ON``. On a successful return, power is restored but the
+matching domains have lost context. For each affected suspended device, the core
+marks it ``OFF`` and sends ``TURN_ON``. That action must restore the device to
+its suspended state without relying on a preceding ``TURN_OFF``.
+
+The core completes each supplier's ``TURN_ON`` and, if it suspended the device
+for this transition and the device is not already active, ``RESUME`` before
+recovering dependent devices. Deinitialization discards the device's
+preparation and pending recovery for that attempt. Devices that were idle under
+runtime PM stay suspended until requested. A failure of a recovery action issued by the core
+makes the device and its dependents not ready for use for the rest of the boot.
+This includes ``RESUME`` failures after a transition that did not lose power
+or a canceled entry. Runtime PM and subsequent system transitions cannot
+activate the failed devices. Other devices can still recover.
+
+The PM core batches diagnostics after rollback or system resume when both
+:kconfig:option:`CONFIG_LOG` and :kconfig:option:`CONFIG_MULTITHREADING` are
+enabled. Without multithreading, the PM core does not emit these reports, but
+entry rejection and recovery failure handling still apply.
+
+When logging can block, a dedicated workqueue lets diagnostics wait for
+interrupts or system work without stalling the system workqueue. Non-blocking
+deferred logging uses the system workqueue to enqueue diagnostics. Repeated
+failures are coalesced to limit extra wakeups; context restore errors are
+reported separately from resume warnings. If no low-power state is selected,
+the core uses its tracing hooks rather than logging from IRQ-locked idle.
+
+The UART logging backend and UART console skip output to an unavailable UART,
+including when runtime PM is disabled. During a checked transition, they do
+not acquire or release runtime PM references, and the UART logging backend
+does not wait for asynchronous transmit completion. Diagnostics can still use
+a ready, active UART via polling or another available backend.
+
 Device Power Management States
 ******************************
 
@@ -164,8 +255,9 @@ If the :kconfig:option:`CONFIG_PM_DEVICE` option is selected, the device
 drivers implementations of the hooks are exposed to the PM subsystem, enabling
 runtime power management of the devices.
 
-:c:enum:`pm_device_action` actions have direct and unambiguous relationships with
-:c:enum:`pm_device_state` states:
+The diagram shows the transitions between :c:enum:`pm_device_state` states.
+The dashed edge shows how checked system power loss records confirmed context
+loss without issuing ``TURN_OFF``:
 
 .. graphviz::
    :caption: Device actions x states
@@ -191,6 +283,7 @@ runtime power management of the devices.
 
             OFF -> SUSPENDED ["label"="PM_DEVICE_ACTION_TURN_ON"];
             SUSPENDED -> OFF ["label"="PM_DEVICE_ACTION_TURN_OFF"];
+            SUSPENDED -> OFF [label="Confirmed context loss on wake", style=dashed];
         }
     }
 

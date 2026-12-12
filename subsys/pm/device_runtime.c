@@ -282,6 +282,11 @@ int pm_device_runtime_get(const struct device *dev)
 	int ret = 0;
 	struct pm_device *pm = dev->pm;
 
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	if (dev->state->pm_recovery_failed) {
+		return -EIO;
+	}
+#endif
 	if (pm == NULL) {
 		return 0;
 	}
@@ -560,6 +565,12 @@ int pm_device_runtime_enable(const struct device *dev)
 
 	SYS_PORT_TRACING_FUNC_ENTER(pm, device_runtime_enable, dev);
 
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	if (dev->state->pm_recovery_failed) {
+		ret = -EIO;
+		goto end;
+	}
+#endif
 	if (pm == NULL) {
 		ret = -ENOTSUP;
 		goto end;
@@ -569,6 +580,12 @@ int pm_device_runtime_enable(const struct device *dev)
 		goto end;
 	}
 
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	if (dev->state->pm_notification_hold) {
+		ret = -EBUSY;
+		goto end;
+	}
+#endif
 	if (pm_device_is_busy(dev)) {
 		ret = -EBUSY;
 		goto end;
@@ -643,6 +660,12 @@ int pm_device_runtime_disable(const struct device *dev)
 
 	SYS_PORT_TRACING_FUNC_ENTER(pm, device_runtime_disable, dev);
 
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+	if (dev->state->pm_recovery_failed) {
+		ret = -EIO;
+		goto end;
+	}
+#endif
 	if (pm == NULL) {
 		ret = -ENOTSUP;
 		goto end;

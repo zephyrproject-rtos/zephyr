@@ -2,6 +2,7 @@
 #
 # Copyright (c) 2017 Intel Corporation
 # Copyright (c) 2020 Nordic Semiconductor NA
+# Copyright (c) 2026 NXP
 #
 # SPDX-License-Identifier: Apache-2.0
 """Translate generic handles into ones optimized for the application.
@@ -27,6 +28,7 @@ driver-specific object file.
 """
 
 import argparse
+import graphlib
 import os
 import pickle
 import sys
@@ -61,6 +63,7 @@ def parse_args():
     parser.add_argument(
         "--dynamic-deps", action="store_true", help="Indicates if device dependencies are dynamic"
     )
+    parser.add_argument("--pm-order", action="store_true", help="Emit checked system PM topology")
     parser.add_argument(
         "-d",
         "--num-dynamic-devices",
@@ -147,6 +150,75 @@ def c_handle_array(dev, handles, dynamic_deps, extra_support_handles=0):
     ]
 
 
+def c_pm_order(devices):
+    deps = {
+        dev.handle: sorted(dep.handle for dep in dev.devs_depends_on | dev.devs_depends_on_injected)
+        for dev in sorted(devices, key=lambda d: d.handle)
+    }
+    try:
+        order = list(graphlib.TopologicalSorter(deps).static_order())
+    except graphlib.CycleError as exc:
+        sys.exit(f"System PM requires acyclic device dependencies: {exc}")
+
+    return [
+        'static const TYPE_SECTION_ITERABLE(device_handle_t, pm_order[],',
+        '                                   pm_device_dependency_order, order) = {',
+        *[f'\t{handle},' for handle in order],
+        '};',
+    ]
+
+
+def is_power_domain_node(node):
+    # EDT omits cell counts from node.props; only the DTS declaration denotes a provider.
+    return '#power-domain-cells' in node._node.props
+
+
+def c_pm_notifying_domains(devices):
+    domains = [
+        dev.handle
+        for dev in devices
+        if dev.edt_node
+        and is_power_domain_node(dev.edt_node)
+        and 'power-domain-soc-state-change' not in dev.edt_node.compats
+        and dev.devs_supports
+    ]
+    if not domains:
+        return []
+
+    return [
+        'static const TYPE_SECTION_ITERABLE(device_handle_t, pm_notifying_domains[],',
+        '                                   pm_device_notifying_domain, domains) = {',
+        *[f'\t{handle},' for handle in domains],
+        '};',
+    ]
+
+
+def c_pm_domain_members(devices):
+    handles = {dev.edt_node: dev.handle for dev in devices if dev.edt_node}
+    members = []
+    for dev in devices:
+        if not dev.edt_node:
+            continue
+        prop = dev.edt_node.props.get('power-domains')
+        if prop is None:
+            continue
+        unsupported = len(prop.val) != 1 or is_power_domain_node(dev.edt_node)
+        for entry in prop.val:
+            if entry is not None and entry.controller in handles:
+                domain = handles[entry.controller]
+                members.append(f'\t{{ {dev.handle}, {domain}, {str(unsupported).lower()} }},')
+
+    if not members:
+        return []
+
+    return [
+        'static const STRUCT_SECTION_ITERABLE_ARRAY(pm_device_domain_member,',
+        f'                                           pm_domain_members, {len(members)}) = {{',
+        *members,
+        '};',
+    ]
+
+
 def main():
     parse_args()
 
@@ -175,6 +247,8 @@ def main():
     with open(args.output_source, "w") as fp:
         fp.write('#include <zephyr/device.h>\n')
         fp.write('#include <zephyr/toolchain.h>\n')
+        if args.pm_order:
+            fp.write('#include <zephyr/pm/device_system.h>\n')
         for dev in parsed_elf.devices:
             # The device handle are collected up in a set, which has no
             # specified order.  Sort each sub-category of device handle types
@@ -190,6 +264,10 @@ def main():
             lines.extend(c_handle_array(dev, sorted_handles, args.dynamic_deps, extra_sups))
             lines.extend([''])
             fp.write('\n'.join(lines))
+        if args.pm_order:
+            fp.write('\n'.join(c_pm_order(parsed_elf.devices)) + '\n')
+            fp.write('\n'.join(c_pm_domain_members(parsed_elf.devices)) + '\n')
+            fp.write('\n'.join(c_pm_notifying_domains(parsed_elf.devices)) + '\n')
 
 
 if __name__ == "__main__":

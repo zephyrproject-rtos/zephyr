@@ -17,6 +17,7 @@
 #include <zephyr/sys/__assert.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/device_system.h>
 LOG_MODULE_REGISTER(log_uart);
 
 struct lbu_data {
@@ -80,13 +81,23 @@ static int char_out(uint8_t *data, size_t length, void *ctx)
 	const struct lbu_cb_ctx *cb_ctx = ctx;
 	struct lbu_data *lb_data = cb_ctx->data;
 	const struct device *uart_dev = LBU_UART_DEV(cb_ctx);
+	bool in_transition = z_pm_device_system_in_transition();
+	bool use_runtime = !in_transition && !IS_ENABLED(CONFIG_LOG_PROCESS_THREAD);
 
-	if (!IS_ENABLED(CONFIG_LOG_PROCESS_THREAD) &&
-	    (pm_device_runtime_get(uart_dev) < 0)) {
+	if (IS_ENABLED(CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS) &&
+	    !device_is_ready(uart_dev)) {
+		return length;
+	}
+
+	if (use_runtime && pm_device_runtime_get(uart_dev) < 0) {
 		/* Enabling the UART instance has failed but this
 		 * function MUST return the number of bytes consumed.
 		 */
 		return length;
+	}
+
+	if (!z_pm_device_system_io_ready(uart_dev)) {
+		goto cleanup;
 	}
 
 	if (IS_ENABLED(CONFIG_LOG_BACKEND_UART_OUTPUT_DICTIONARY_HEX)) {
@@ -102,6 +113,11 @@ static int char_out(uint8_t *data, size_t length, void *ctx)
 		goto cleanup;
 	}
 
+	if (in_transition) {
+		/* Completion cannot run while system PM keeps interrupts locked. */
+		goto cleanup;
+	}
+
 	err = uart_tx(uart_dev, data, length, SYS_FOREVER_US);
 	__ASSERT_NO_MSG(err == 0);
 
@@ -110,7 +126,7 @@ static int char_out(uint8_t *data, size_t length, void *ctx)
 
 	(void)err;
 cleanup:
-	if (!IS_ENABLED(CONFIG_LOG_PROCESS_THREAD)) {
+	if (use_runtime) {
 		/* Use async put to avoid useless device suspension/resumption
 		 * when tranmiting chain of chars.
 		 * As errors cannot be returned, ignore the return value
@@ -189,20 +205,22 @@ static void panic(struct log_backend const *const backend)
 	struct lbu_data *data = ctx->data;
 	const struct device *uart_dev = LBU_UART_DEV(ctx);
 
-	/* Ensure that the UART device is in active mode */
+	if (!z_pm_device_system_in_transition()) {
+		/* Ensure that the UART device is in active mode. */
 #if defined(CONFIG_PM_DEVICE_RUNTIME)
-	(void)pm_device_runtime_get(uart_dev);
+		(void)pm_device_runtime_get(uart_dev);
 #elif defined(CONFIG_PM_DEVICE)
-	enum pm_device_state pm_state;
-	int rc;
+		enum pm_device_state pm_state;
+		int rc;
 
-	rc = pm_device_state_get(uart_dev, &pm_state);
-	if ((rc == 0) && (pm_state == PM_DEVICE_STATE_SUSPENDED)) {
-		pm_device_action_run(uart_dev, PM_DEVICE_ACTION_RESUME);
-	}
+		rc = pm_device_state_get(uart_dev, &pm_state);
+		if ((rc == 0) && (pm_state == PM_DEVICE_STATE_SUSPENDED)) {
+			pm_device_action_run(uart_dev, PM_DEVICE_ACTION_RESUME);
+		}
 #else
-	ARG_UNUSED(uart_dev);
+		ARG_UNUSED(uart_dev);
 #endif /* CONFIG_PM_DEVICE */
+	}
 
 	data->in_panic = true;
 	log_backend_std_panic(ctx->output);

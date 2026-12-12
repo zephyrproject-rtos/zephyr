@@ -1,34 +1,73 @@
 /*
- * Copyright 2024-25 NXP
+ * Copyright 2024-26 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <zephyr/kernel.h>
 #include <zephyr/pm/device.h>
-#include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/device_system.h>
 #include <zephyr/pm/pm.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(power_domain_soc_state_change, CONFIG_POWER_DOMAIN_LOG_LEVEL);
 
-/* Indicates the end of the onoff_power_states array */
-#define POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER 0xFF
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+typedef uint16_t pd_state_t;
+#define PD_STATE(state, substate) (((state) << 8) | (substate))
+#define PD_STATE_END UINT16_MAX
+#else
+typedef uint8_t pd_state_t;
+#define PD_STATE(state, substate) (state)
+#define PD_STATE_END UINT8_MAX
+#endif
 
 struct pd_deviceonoff_config {
-	uint8_t *onoff_power_states;
+	const pd_state_t *onoff_power_states;
 };
 
+static bool pd_loses_power(const struct device *domain, const struct pm_state_info *next)
+{
+	const struct pd_deviceonoff_config *config = domain->config;
+
+	if (next == NULL) {
+		return false;
+	}
+
+	for (const pd_state_t *state = config->onoff_power_states;
+	     *state != PD_STATE_END; state++) {
+		if (*state == PD_STATE(next->state, next->substate_id)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+static int pd_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(action);
+
+	/* System PM owns sequencing; this domain has no runtime power switch. */
+	return -ENOTSUP;
+}
+#else
 struct pd_visitor_context {
 	const struct device *domain;
 	enum pm_device_action action;
 };
 
+static bool pd_is_member(const struct device *domain, const struct device *dev)
+{
+	return dev != NULL && dev->pm != NULL && dev->pm_base->domain == domain;
+}
+
 static int pd_domain_visitor(const struct device *dev, void *context)
 {
 	struct pd_visitor_context *visitor_context = context;
 
-	/* Only run action if the device is on the specified domain */
-	if (!dev->pm || (dev->pm_base->domain != visitor_context->domain)) {
+	if (!pd_is_member(visitor_context->domain, dev)) {
 		return 0;
 	}
 
@@ -57,10 +96,6 @@ static int pd_domain_visitor(const struct device *dev, void *context)
 
 static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 {
-	const struct pd_deviceonoff_config *config = dev->config;
-	uint8_t i = 0;
-	const struct pm_state_info *next;
-	enum pm_state state;
 	struct pd_visitor_context context = {.domain = dev};
 
 	switch (action) {
@@ -80,22 +115,9 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
 		LOG_DBG("%s: suspending", dev->name);
-		next = pm_state_next_get(_current_cpu->id);
-		if (next == NULL) {
-			break;
-		}
-		state = next->state;
-
-		while (config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER) {
-			/* Check if need to do the turn off action for this state */
-			if (state == config->onoff_power_states[i]) {
-				/* Notify devices on the domain that power is going down */
-				context.action = PM_DEVICE_ACTION_TURN_OFF;
-				(void)device_supported_foreach(dev, pd_domain_visitor, &context);
-				/* No need to go through the rest of the array of states */
-				break;
-			}
-			i++;
+		if (pd_loses_power(dev, pm_state_next_get(_current_cpu->id))) {
+			context.action = PM_DEVICE_ACTION_TURN_OFF;
+			(void)device_supported_foreach(dev, pd_domain_visitor, &context);
 		}
 		break;
 	case PM_DEVICE_ACTION_TURN_ON:
@@ -108,18 +130,22 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 
 	return 0;
 }
+#endif
 
 #define DT_DRV_COMPAT power_domain_soc_state_change
 
+#define PD_STATE_FROM_NODE(node_id) \
+	PD_STATE(PM_STATE_DT_INIT(node_id), DT_PROP_OR(node_id, substate_id, 0))
+
 #define PM_STATE_FROM_DT(i, node_id, prop_name)						\
 	COND_CODE_1(DT_NODE_HAS_STATUS(DT_PHANDLE_BY_IDX(node_id, prop_name, i), okay),	\
-		(PM_STATE_DT_INIT(DT_PHANDLE_BY_IDX(node_id, prop_name, i)),), ())
+		(PD_STATE_FROM_NODE(DT_PHANDLE_BY_IDX(node_id, prop_name, i)),), ())
 
 #define POWER_DOMAIN_DEVICE_ONOFF_STATES(id, node_id)					\
-	uint8_t onoff_states_##id[] = {							\
+	static const pd_state_t onoff_states_##id[] = {					\
 		LISTIFY(DT_PROP_LEN_OR(node_id, onoff_power_states, 0),			\
 			PM_STATE_FROM_DT, (), node_id, onoff_power_states)		\
-		POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER					\
+		PD_STATE_END								\
 	};
 
 #define POWER_DOMAIN_DEVICE(id)								\
@@ -130,7 +156,54 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 	};										\
 	PM_DEVICE_DT_INST_DEFINE(id, pd_pm_action);					\
 	DEVICE_DT_INST_DEFINE(id, NULL, PM_DEVICE_DT_INST_GET(id),			\
-			      NULL, &pd_deviceonoff_##id##_cfg, PRE_KERNEL_1,		\
+			      NULL, &pd_deviceonoff_##id##_cfg,				\
+			      PRE_KERNEL_1,						\
 			      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(POWER_DOMAIN_DEVICE)
+
+#ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED_POWER_LOSS
+#define DOMAIN_DEVICE(id) DEVICE_DT_INST_GET(id),
+
+int pm_device_power_loss_foreach(const struct pm_state_info *state,
+				 device_visitor_callback_t visitor, void *context,
+				 const struct device **unsupported_topology)
+{
+	static const struct device *const domains[] = {
+		DT_INST_FOREACH_STATUS_OKAY(DOMAIN_DEVICE)
+	};
+
+	for (size_t i = 0; i < ARRAY_SIZE(domains); i++) {
+		if (!pd_loses_power(domains[i], state)) {
+			continue;
+		}
+
+		device_handle_t domain = device_handle_get(domains[i]);
+
+		TYPE_SECTION_FOREACH(const struct pm_device_domain_member, pm_device_domain_member,
+				     member) {
+			if (member->domain != domain) {
+				continue;
+			}
+
+			const struct device *dev = device_from_handle(member->device);
+
+			if (!dev->state->initialized) {
+				continue;
+			}
+			if (member->unsupported_topology) {
+				*unsupported_topology = dev;
+				return -ENOTSUP;
+			}
+
+			int ret = visitor(dev, context);
+
+			if (ret < 0) {
+				return ret;
+			}
+		}
+	}
+
+	return 0;
+}
+#endif
