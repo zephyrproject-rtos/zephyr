@@ -32,14 +32,29 @@
 
 #if defined(CONFIG_BT_CTLR_SET_HOST_FEATURE)
 static uint64_t host_features;
+static uint64_t host_features_ext;
 
 uint8_t ll_set_host_feature(uint8_t bit_number, uint8_t bit_value)
 {
+	uint64_t *features;
 	uint64_t feature;
 
 	/* Check if Bit_Number is not controlled by the Host */
-	feature = BIT64(bit_number);
-	if (!(feature & LL_FEAT_HOST_BIT_MASK)) {
+	if (bit_number < LL_FEAT_EXT_BIT_OFFSET) {
+		feature = BIT64(bit_number);
+		if ((feature & LL_FEAT_HOST_BIT_MASK) == 0U) {
+			return BT_HCI_ERR_UNSUPP_FEATURE_PARAM_VAL;
+		}
+
+		features = &host_features;
+	} else if (bit_number < (LL_FEAT_EXT_BIT_OFFSET + 64U)) {
+		feature = BIT64(bit_number - LL_FEAT_EXT_BIT_OFFSET);
+		if ((feature & LL_FEAT_EXT_HOST_BIT_MASK) == 0U) {
+			return BT_HCI_ERR_UNSUPP_FEATURE_PARAM_VAL;
+		}
+
+		features = &host_features_ext;
+	} else {
 		return BT_HCI_ERR_UNSUPP_FEATURE_PARAM_VAL;
 	}
 
@@ -62,9 +77,9 @@ uint8_t ll_set_host_feature(uint8_t bit_number, uint8_t bit_value)
 
 	/* Set or Clear the Host feature bit */
 	if (bit_value) {
-		host_features |= feature;
+		*features |= feature;
 	} else {
-		host_features &= ~feature;
+		*features &= ~feature;
 	}
 
 	return BT_HCI_ERR_SUCCESS;
@@ -73,6 +88,7 @@ uint8_t ll_set_host_feature(uint8_t bit_number, uint8_t bit_value)
 void ll_feat_reset(void)
 {
 	host_features = 0U;
+	host_features_ext = 0U;
 }
 
 uint64_t ll_feat_get(void)
@@ -80,10 +96,20 @@ uint64_t ll_feat_get(void)
 	return LL_FEAT | (host_features & LL_FEAT_HOST_BIT_MASK);
 }
 
+uint64_t ll_feat_ext_get(void)
+{
+	return LL_FEAT_EXT | (host_features_ext & LL_FEAT_EXT_HOST_BIT_MASK);
+}
+
 #else /* !CONFIG_BT_CTLR_SET_HOST_FEATURE */
 uint64_t ll_feat_get(void)
 {
 	return LL_FEAT;
+}
+
+uint64_t ll_feat_ext_get(void)
+{
+	return LL_FEAT_EXT;
 }
 
 #endif /* !CONFIG_BT_CTLR_SET_HOST_FEATURE */

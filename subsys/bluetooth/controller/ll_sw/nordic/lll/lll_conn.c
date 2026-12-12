@@ -33,6 +33,7 @@
 #include "lll_df_types.h"
 #include "lll_df.h"
 #include "lll_conn.h"
+#include "lll_chan.h"
 
 #include "lll_internal.h"
 #include "lll_df_internal.h"
@@ -71,6 +72,24 @@ static uint8_t is_aborted;
 static uint16_t tx_cnt;
 static uint16_t trx_cnt;
 static uint8_t trx_busy_iteration;
+static uint8_t is_forced_defer;
+
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+/* Set when a non-empty (Length>0) PDU is tx/rx'd in the event; reported to ULL
+ * via node_rx_event_done to drive subrating continuation events (Vol 6, B, 4.5.1).
+ */
+static uint8_t has_nonempty_pdu;
+#define SUBRATE_NONEMPTY_PDU_INIT() { has_nonempty_pdu = 0U; }
+#define SUBRATE_NONEMPTY_PDU_SET(_len) \
+		do { \
+			if ((_len) != 0U) { \
+				has_nonempty_pdu = 1U; \
+			} \
+		} while (false)
+#else /* !CONFIG_BT_CTLR_SUBRATING */
+#define SUBRATE_NONEMPTY_PDU_INIT()
+#define SUBRATE_NONEMPTY_PDU_SET(_len)
+#endif /* !CONFIG_BT_CTLR_SUBRATING */
 
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 static uint8_t mic_state;
@@ -156,11 +175,26 @@ void lll_conn_prepare_reset(void)
 	crc_expire = 0U;
 	is_aborted = 0U;
 	trx_busy_iteration = 0U;
+	is_forced_defer = 0U;
+
+	SUBRATE_NONEMPTY_PDU_INIT();
 
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 	mic_state = LLL_CONN_MIC_NONE;
 #endif /* CONFIG_BT_CTLR_LE_ENC */
 }
+
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+void lll_conn_chan_map_update(struct lll_conn *lll, uint16_t event_counter)
+{
+	if ((lll->data_chan_map_req != lll->data_chan_map_ack) &&
+	    (((event_counter - lll->data_chan_map_instant) & 0xFFFF) <= 0x7FFF)) {
+		memcpy(lll->data_chan_map, lll->data_chan_map_upd, sizeof(lll->data_chan_map));
+		lll->data_chan_count = lll->data_chan_count_upd;
+		lll->data_chan_map_ack = lll->data_chan_map_req;
+	}
+}
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 
 #if defined(CONFIG_BT_CENTRAL)
 /* Number of times central event being aborted by same event instance be skipped */
@@ -176,8 +210,13 @@ int lll_conn_central_is_abort_cb(void *next, void *curr,
 
 	if (next != curr) {
 		/* Do not be aborted by a different event if near supervision timeout */
-		if ((lll->forced == 1U) && (trx_cnt < 1U)) {
-			return 0;
+		if ((lll->forced != 0U) && ((next == NULL) || (trx_cnt < 1U))) {
+			/* Overlapping event is deferred, close this event early */
+			if (next != NULL) {
+				is_forced_defer = 1U;
+			}
+
+			return -EBUSY;
 		}
 
 	} else if ((next == curr) && (trx_cnt < 1U) &&
@@ -212,8 +251,13 @@ int lll_conn_peripheral_is_abort_cb(void *next, void *curr,
 
 	if (next != curr) {
 		/* Do not be aborted by a different event if near supervision timeout */
-		if ((lll->forced == 1U) && (tx_cnt < 1U)) {
-			return 0;
+		if ((lll->forced != 0U) && ((next == NULL) || (tx_cnt < 1U))) {
+			/* Overlapping event is deferred, close this event early */
+			if (next != NULL) {
+				is_forced_defer = 1U;
+			}
+
+			return -EBUSY;
 		}
 
 	} else if ((next == curr) && (tx_cnt < 1U) &&
@@ -302,11 +346,15 @@ void lll_conn_abort_cb(struct lll_prepare_param *prepare_param, void *param)
 	e->crc_valid = 0U;
 	e->is_aborted = 1U;
 
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+	e->has_nonempty_pdu = 0U;
+#endif /* CONFIG_BT_CTLR_SUBRATING */
+
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 	e->mic_state = LLL_CONN_MIC_NONE;
 #endif /* CONFIG_BT_CTLR_LE_ENC */
 
-	lll_done(param);
+	lll_done(prepare_param->param);
 }
 
 void lll_conn_isr_rx(void *param)
@@ -335,6 +383,15 @@ void lll_conn_isr_rx(void *param)
 
 	/* Read radio status and events */
 	trx_done = radio_is_done();
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR) && !trx_done) {
+		/* ISR latency is measured from the on-air packet END
+		 * timestamp, no END captured when the ISR is due to Rx timeout
+		 * or explicit radio disable, hence do not measure latency.
+		 */
+		lll_prof_latency_invalidate();
+	}
+
 	if (trx_done) {
 		crc_ok = radio_crc_is_valid();
 		rssi_ready = radio_rssi_is_ready();
@@ -354,6 +411,18 @@ void lll_conn_isr_rx(void *param)
 
 	/* No Rx */
 	if (!trx_done) {
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+		lll = param;
+
+		/* Increase bad channel count for reception timeout, except for a Central's first
+		 * reception in the event when the Peripheral may be using its peripheral latency.
+		 */
+		if ((lll->role == BT_HCI_ROLE_PERIPHERAL) || (trx_cnt != 0U) ||
+		    (lll->latency == 0U)) {
+			lll_chan_metrics_chan_bad(lll->chan_curr);
+		}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 		radio_isr_set(isr_done, param);
 		radio_disable();
 
@@ -397,11 +466,24 @@ void lll_conn_isr_rx(void *param)
 			goto lll_conn_isr_rx_exit;
 		}
 
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+		/* Increase bad channel count for previously a CRC error */
+		if (crc_expire != 0U) {
+			lll_chan_metrics_chan_bad(lll->chan_curr);
+		}
+
+		/* Increase good channel count for successful reception */
+		lll_chan_metrics_chan_good(lll->chan_curr);
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
+
 		/* Reset CRC expiry counter */
 		crc_expire = 0U;
 
 		/* CRC valid flag used to detect supervision timeout */
 		crc_valid = 1U;
+
+		/* Non-empty Rx keeps the subrating continuation window open */
+		SUBRATE_NONEMPTY_PDU_SET(pdu_data_rx->len);
 	} else {
 		/* Start CRC error countdown, if not already started */
 		if (crc_expire == 0U) {
@@ -411,7 +493,21 @@ void lll_conn_isr_rx(void *param)
 		/* CRC error countdown */
 		crc_expire--;
 		is_done = (crc_expire == 0U);
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+		/* Increase bad channel count for consecutive CRC error */
+		if (is_done != 0U) {
+			lll_chan_metrics_chan_bad(lll->chan_curr);
+		}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 	}
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT) && defined(CONFIG_BT_PERIPHERAL)
+	/* Peripheral tx-rx starts using current channel */
+	if (lll->role == BT_HCI_ROLE_PERIPHERAL) {
+		lll->periph.chan_prev = lll->periph.chan_curr;
+	}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT && CONFIG_BT_PERIPHERAL */
 
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_RX) && defined(CONFIG_BT_CTLR_LE_ENC)
 		if (lll->enc_rx) {
@@ -461,11 +557,17 @@ void lll_conn_isr_rx(void *param)
 			      (pdu_data_rx->md == 0) &&
 			      (pdu_data_tx->md == 0) &&
 			      (pdu_data_tx->len == 0));
+
 	/* Do not continue anymore if this event had continued despite an abort requested by same
 	 * connection instance when overlapping due to connection event length being larger than
 	 * the connection interval.
 	 */
 	is_done = is_done || (trx_busy_iteration != 0U);
+
+	/* Do not continue if forced and an overlapping event has been deferred, so that the
+	 * overlapping event can resume.
+	 */
+	is_done = is_done || (is_forced_defer != 0U);
 
 	if (is_done) {
 		radio_isr_set(isr_done, param);
@@ -541,8 +643,12 @@ void lll_conn_isr_rx(void *param)
 
 	/* assert if radio packet ptr is not set and radio started tx */
 	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
-		LL_ASSERT_MSG(!radio_is_ready(), "%s: Radio ISR latency: %u", __func__,
-			      lll_prof_latency_get());
+		if (radio_is_ready()) {
+			lll_prof_cputime_capture();
+			LL_ASSERT_MSG(false, "%s: %u %u %u Radio ISR latency: %u (%u)", __func__,
+				      trx_cnt, crc_ok, pdu_data_rx->len,
+				      lll_prof_latency_get(), lll_prof_cputime_get());
+		}
 	} else {
 		LL_ASSERT_ERR(!radio_is_ready());
 	}
@@ -655,6 +761,7 @@ lll_conn_isr_rx_exit:
 
 void lll_conn_isr_tx(void *param)
 {
+	struct node_rx_pdu *node_rx_prof;
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_TX)
 	static struct pdu_data *pdu_tx;
 	uint8_t cte_len;
@@ -664,7 +771,13 @@ void lll_conn_isr_tx(void *param)
 
 	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
 		lll_prof_latency_capture();
+		node_rx_prof = lll_prof_reserve();
 	}
+
+	/* Call to ensure packet/event timer accumulates the elapsed time
+	 * under single timer use, and/or wait for PHYEND when using PLLEN state.
+	 */
+	(void)radio_is_tx_done();
 
 	/* Clear radio tx status and events */
 	lll_isr_tx_status_reset();
@@ -749,6 +862,10 @@ void lll_conn_isr_tx(void *param)
 		LL_ASSERT_ERR(!radio_is_ready());
 	}
 
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		lll_prof_cputime_capture();
+	}
+
 #if defined(CONFIG_BT_CTLR_DF_CONN_CTE_TX)
 	pdu_tx = get_last_tx_pdu(lll);
 	LL_ASSERT_DBG(pdu_tx);
@@ -778,9 +895,9 @@ void lll_conn_isr_tx(void *param)
 	 *       target implementation?
 	 */
 #if defined(CONFIG_BT_CTLR_PHY)
-	hcto += radio_rx_chain_delay_get(lll->phy_tx, PHY_FLAGS_S8);
+	hcto += radio_rx_address_delay_get(lll->phy_tx, PHY_FLAGS_S8);
 #else /* !CONFIG_BT_CTLR_PHY */
-	hcto += radio_rx_chain_delay_get(PHY_LEGACY, PHY_FLAGS_UNUSED);
+	hcto += radio_rx_address_delay_get(PHY_LEGACY, PHY_FLAGS_UNUSED);
 #endif /* !CONFIG_BT_CTLR_PHY */
 #endif /* FIXME: Why different for BabbleSIM? */
 
@@ -788,11 +905,11 @@ void lll_conn_isr_tx(void *param)
 	hcto += cte_len;
 #endif /* CONFIG_BT_CTLR_DF_CONN_CTE_TX */
 #if defined(CONFIG_BT_CTLR_PHY)
-	hcto += radio_rx_chain_delay_get(lll->phy_rx, PHY_FLAGS_S8);
+	hcto += radio_rx_address_delay_get(lll->phy_rx, PHY_FLAGS_S8);
 	hcto += addr_us_get(lll->phy_rx);
 	hcto -= radio_tx_chain_delay_get(lll->phy_tx, lll->phy_flags);
 #else /* !CONFIG_BT_CTLR_PHY */
-	hcto += radio_rx_chain_delay_get(PHY_LEGACY, PHY_FLAGS_UNUSED);
+	hcto += radio_rx_address_delay_get(PHY_LEGACY, PHY_FLAGS_UNUSED);
 	hcto += addr_us_get(0);
 	hcto -= radio_tx_chain_delay_get(PHY_LEGACY, PHY_FLAGS_UNUSED);
 #endif /* !CONFIG_BT_CTLR_PHY */
@@ -820,6 +937,13 @@ void lll_conn_isr_tx(void *param)
 	*/
 
 #if defined(HAL_RADIO_GPIO_HAVE_LNA_PIN)
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		/* PA/LNA enable is overwriting packet end used in ISR
+		 * profiling, hence back it up for later use.
+		 */
+		lll_prof_radio_end_backup();
+	}
+
 	radio_gpio_lna_setup();
 #if defined(CONFIG_BT_CTLR_PHY)
 	radio_gpio_pa_lna_enable(radio_tmr_tifs_base_get() + lll->tifs_rx_us -
@@ -840,6 +964,10 @@ void lll_conn_isr_tx(void *param)
 #if defined(CONFIG_BT_CTLR_LOW_LAT)
 	ull_conn_lll_tx_demux_sched(lll);
 #endif /* CONFIG_BT_CTLR_LOW_LAT */
+
+	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		lll_prof_reserve_send(node_rx_prof);
+	}
 }
 
 void lll_conn_rx_pkt_set(struct lll_conn *lll)
@@ -1019,6 +1147,12 @@ void lll_conn_pdu_tx_prep(struct lll_conn *lll, struct pdu_data **pdu_data_tx)
 #endif /* CONFIG_BT_CTLR_DATA_LENGTH_CLEAR */
 	}
 
+	/* A non-empty Tx keeps the subrating continuation window open. Done here
+	 * (the shared Tx-prep) so the Central's first PDU prepared in
+	 * lll_central_prepare is counted too, not only the Tx prepared in isr_rx.
+	 */
+	SUBRATE_NONEMPTY_PDU_SET(p->len);
+
 	*pdu_data_tx = p;
 }
 
@@ -1053,6 +1187,10 @@ static void isr_done(void *param)
 	e->crc_valid = crc_valid;
 	e->is_aborted = is_aborted;
 
+#if defined(CONFIG_BT_CTLR_SUBRATING)
+	e->has_nonempty_pdu = has_nonempty_pdu;
+#endif /* CONFIG_BT_CTLR_SUBRATING */
+
 #if defined(CONFIG_BT_CTLR_LE_ENC)
 	e->mic_state = mic_state;
 #endif /* CONFIG_BT_CTLR_LE_ENC */
@@ -1074,12 +1212,24 @@ static void isr_done(void *param)
 
 			e->drift.start_to_address_actual_us =
 				radio_tmr_aa_restore() - radio_tmr_ready_get();
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+			/* Relative to the ticker expiry, without the receive window delay */
+			e->drift.start_to_address_actual_us +=
+				lll->periph.window_widening_delay_us;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 			e->drift.window_widening_event_us =
 				lll->periph.window_widening_event_us;
 			e->drift.preamble_to_addr_us = preamble_to_addr_us;
 
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+			/* Window widening is removed in the first event prepared after the
+			 * ticker drift compensation, as events already in the pipeline use the
+			 * uncompensated anchor point.
+			 */
+#else /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 			/* Reset window widening, as anchor point sync-ed */
 			lll->periph.window_widening_event_us = 0;
+#endif /* !CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 			lll->periph.window_size_event_us = 0;
 		}
 	}
@@ -1139,6 +1289,13 @@ static inline int isr_rx_pdu(struct lll_conn *lll, struct pdu_data *pdu_data_rx,
 		struct pdu_data *pdu_data_tx;
 		struct node_tx *tx;
 		memq_link_t *link;
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT) && defined(CONFIG_BT_PERIPHERAL)
+		/* Previous event used channel is good as ack-ed by the peer */
+		if (lll->role == BT_HCI_ROLE_PERIPHERAL) {
+			lll_chan_metrics_chan_good(lll->periph.chan_prev);
+		}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT && CONFIG_BT_PERIPHERAL */
 
 		/* Increment sequence number */
 		lll->sn++;

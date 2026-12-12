@@ -17,9 +17,18 @@
 #define ADV_INT_UNIT_US          625U
 #define SCAN_INT_UNIT_US         625U
 #define CONN_INT_UNIT_US         1250U
+#define CONN_SCI_INT_UNIT_US     125U
 #define ISO_INT_UNIT_US          CONN_INT_UNIT_US
 #define PERIODIC_INT_UNIT_US     CONN_INT_UNIT_US
 #define CONN_LOW_LAT_INT_UNIT_US 500U
+
+/* Shortest connection interval scheduled, used to size the event pipeline */
+#define CONN_INT_MIN_US          7500U
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+#define CONN_SCI_INT_MIN_US      CONFIG_BT_CTLR_SCI_MIN_US
+#else /* !CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
+#define CONN_SCI_INT_MIN_US      CONN_LOW_LAT_INT_UNIT_US
+#endif /* !CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 
 #define ISO_INTERVAL_TO_US(interval) ((interval) * ISO_INT_UNIT_US)
 
@@ -75,6 +84,9 @@ enum {
 	TICKER_ID_ADV_ISO_BASE,
 	TICKER_ID_ADV_ISO_LAST = ((TICKER_ID_ADV_ISO_BASE) +
 				  (CONFIG_BT_CTLR_ADV_ISO_SET) - 1),
+	TICKER_ID_ADV_ISO_RESUME_BASE,
+	TICKER_ID_ADV_ISO_RESUME_LAST = ((TICKER_ID_ADV_ISO_RESUME_BASE) +
+					 (CONFIG_BT_CTLR_ADV_ISO_SET) - 1),
 #endif /* CONFIG_BT_CTLR_ADV_ISO */
 #endif /* CONFIG_BT_CTLR_ADV_PERIODIC */
 #endif /* CONFIG_BT_CTLR_ADV_AUX_SET > 0 */
@@ -242,6 +254,16 @@ struct lll_hdr {
 
 struct lll_prepare_param {
 	uint32_t ticks_at_expire;
+#if defined(CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER) || \
+	defined(CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER)
+	uint32_t ticks_drift;
+#endif /* CONFIG_BT_CTLR_ADV_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_SYNC_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_CENTRAL_ISO_SLOT_WINDOW_JITTER ||
+	* CONFIG_BT_CTLR_PERIPHERAL_ISO_SLOT_WINDOW_JITTER
+	*/
 	uint32_t remainder;
 	uint16_t lazy;
 #if defined(CONFIG_BT_CTLR_JIT_SCHEDULING)
@@ -265,6 +287,7 @@ struct lll_event {
 	lll_abort_cb_t           abort_cb;
 	uint8_t                  is_resume:1;
 	uint8_t                  is_aborted:1;
+	uint8_t                  is_yield:1;
 };
 
 #define DEFINE_NODE_RX_USER_TYPE(i, _) NODE_RX_TYPE_##i
@@ -307,6 +330,7 @@ enum node_rx_type {
 	NODE_RX_TYPE_CHAN_SEL_ALGO,
 	NODE_RX_TYPE_PHY_UPDATE,
 	NODE_RX_TYPE_RSSI,
+	NODE_RX_TYPE_CHAN_METRICS,
 	NODE_RX_TYPE_PROFILE,
 	NODE_RX_TYPE_ADV_INDICATION,
 	NODE_RX_TYPE_SCAN_INDICATION,
@@ -322,6 +346,8 @@ enum node_rx_type {
 	NODE_RX_TYPE_IQ_SAMPLE_REPORT_LLL_RELEASE,
 	NODE_RX_TYPE_SYNC_TRANSFER_RECEIVED,
 	NODE_RX_TYPE_PATH_LOSS,
+	NODE_RX_TYPE_SUBRATE_CHANGE,
+	NODE_RX_TYPE_CONN_RATE_CHANGE,
 	/* Signals retention (ie non-release) of rx node */
 	NODE_RX_TYPE_RETAIN,
 
@@ -542,6 +568,11 @@ struct event_done_extra {
 					uint16_t trx_cnt;
 					uint8_t  crc_valid:1;
 					uint8_t  is_aborted:1;
+					/* A non-empty (Length>0) PDU was tx/rx'd
+					 * during the event; drives subrating
+					 * continuation events (Vol 6, B, 4.5.1).
+					 */
+					uint8_t  has_nonempty_pdu:1;
 #if defined(CONFIG_BT_CTLR_SYNC_ISO)
 					uint8_t  estab_failed:1;
 #endif /* CONFIG_BT_CTLR_SYNC_ISO */
@@ -593,15 +624,6 @@ static inline void lll_hdr_init(void *lll, void *parent)
 #endif /* CONFIG_BT_CTLR_JIT_SCHEDULING */
 }
 
-/* If ISO vendor data path is not used, queue directly to ll_iso_rx */
-#if defined(CONFIG_BT_CTLR_ISO_VENDOR_DATA_PATH)
-#define iso_rx_put(link, rx) ull_iso_rx_put(link, rx)
-#define iso_rx_sched() ull_iso_rx_sched()
-#else
-#define iso_rx_put(link, rx) ll_iso_rx_put(link, rx)
-#define iso_rx_sched() ll_rx_sched()
-#endif /* CONFIG_BT_CTLR_ISO_VENDOR_DATA_PATH */
-
 struct node_tx_iso;
 
 void lll_done_score(void *param, uint8_t result);
@@ -624,13 +646,27 @@ int lll_csrand_isr_get(void *buf, size_t len);
 int lll_rand_get(void *buf, size_t len);
 int lll_rand_isr_get(void *buf, size_t len);
 
+int lll_prepare(lll_is_abort_cb_t is_abort_cb,
+		lll_abort_cb_t abort_cb,
+		lll_prepare_cb_t prepare_cb, int8_t event_prio,
+		struct lll_prepare_param *prepare_param);
+int lll_resume_enqueue(lll_prepare_cb_t resume_cb, int resume_prio);
+void lll_prepare_pipeline_init(void);
+int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
+			lll_prepare_cb_t prepare_cb,
+			struct lll_prepare_param *prepare_param,
+			uint8_t is_resume, uint8_t is_dequeue);
+bool lll_is_yield_early(const struct lll_event *e);
+bool lll_is_preempt_expired(const struct lll_event *e);
+
 struct lll_event *ull_prepare_enqueue(lll_is_abort_cb_t is_abort_cb,
 				      lll_abort_cb_t abort_cb,
 				      struct lll_prepare_param *prepare_param,
 				      lll_prepare_cb_t prepare_cb,
 				      uint8_t is_resume);
 void *ull_prepare_dequeue_get(void);
-void *ull_prepare_dequeue_iter(uint8_t *idx);
+void *ull_prepare_dequeue_iter(void **idx);
+void ull_prepare_dequeue_first_set(struct lll_event *e);
 void ull_prepare_dequeue(uint8_t caller_id);
 void *ull_pdu_rx_alloc_peek(uint8_t count);
 void *ull_pdu_rx_alloc_peek_iter(uint8_t *idx);
@@ -650,13 +686,14 @@ struct event_done_extra *ull_event_done_extra_get(void);
 struct event_done_extra *ull_done_extra_type_set(uint8_t type);
 void *ull_event_done(void *param);
 
-int lll_prepare(lll_is_abort_cb_t is_abort_cb,
-		lll_abort_cb_t abort_cb,
-		lll_prepare_cb_t prepare_cb, int8_t event_prio,
-		struct lll_prepare_param *prepare_param);
-int lll_resume_enqueue(lll_prepare_cb_t resume_cb, int resume_prio);
-void lll_prepare_pipeline_init(void);
-int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
-			lll_prepare_cb_t prepare_cb,
-			struct lll_prepare_param *prepare_param,
-			uint8_t is_resume, uint8_t is_dequeue);
+/* If ISO vendor data path is not used, queue directly to ll_iso_rx */
+#if defined(CONFIG_BT_CTLR_ISO_VENDOR_DATA_PATH)
+#define iso_rx_put(link, rx) ull_iso_rx_put(link, rx)
+#define iso_rx_sched() ull_iso_rx_sched()
+#else
+void ll_iso_rx_sched(void);
+#define iso_rx_put(link, rx) ll_iso_rx_put(link, rx)
+#define iso_rx_sched() ll_iso_rx_sched()
+#endif /* CONFIG_BT_CTLR_ISO_VENDOR_DATA_PATH */
+
+void ll_rx_sched(void);

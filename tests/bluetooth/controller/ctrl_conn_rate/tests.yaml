@@ -1,0 +1,8 @@
+common:
+  tags:
+    - bluetooth
+    - bt_sci
+    - bt_ull_llcp
+tests:
+  bluetooth.controller.ctrl_conn_rate.test:
+    type: unit

@@ -13,15 +13,16 @@
 #define RADIO_PKT_CONF_PDU_TYPE_DC  (1U)
 #define RADIO_PKT_CONF_PDU_TYPE_BIS (2U)
 #define RADIO_PKT_CONF_PDU_TYPE_CIS (3U)
-/* PHY type, three bit field */
+/* PHY type, four bit field */
 #define RADIO_PKT_CONF_PHY_POS      (2U)
-#define RADIO_PKT_CONF_PHY_MSK      (BIT_MASK(3U))
+#define RADIO_PKT_CONF_PHY_MSK      (BIT_MASK(4U))
 #define RADIO_PKT_CONF_PHY_LEGACY   (0U)
 #define RADIO_PKT_CONF_PHY_1M       (BIT(0U))
 #define RADIO_PKT_CONF_PHY_2M       (BIT(1U))
 #define RADIO_PKT_CONF_PHY_CODED    (BIT(2U))
+#define RADIO_PKT_CONF_PHY_4M       (BIT(3U))
 /* CTE enabled, 1 bit field */
-#define RADIO_PKT_CONF_CTE_POS      (5U)
+#define RADIO_PKT_CONF_CTE_POS      (6U)
 #define RADIO_PKT_CONF_CTE_MSK      (BIT_MASK(1U))
 #define RADIO_PKT_CONF_CTE_DISABLED (0U)
 #define RADIO_PKT_CONF_CTE_ENABLED  (1U)
@@ -77,6 +78,7 @@ void radio_pkt_tx_set(void *tx_packet);
 uint32_t radio_tx_ready_delay_get(uint8_t phy, uint8_t flags);
 uint32_t radio_tx_chain_delay_get(uint8_t phy, uint8_t flags);
 uint32_t radio_rx_ready_delay_get(uint8_t phy, uint8_t flags);
+uint32_t radio_rx_address_delay_get(uint8_t phy, uint8_t flags);
 uint32_t radio_rx_chain_delay_get(uint8_t phy, uint8_t flags);
 void radio_rx_enable(void);
 void radio_tx_enable(void);
@@ -110,6 +112,12 @@ void radio_switch_complete_and_b2b_rx(uint8_t phy_curr, uint8_t flags_curr,
 				      uint8_t phy_next, uint8_t flags_next);
 void radio_switch_complete_and_b2b_tx_disable(void);
 void radio_switch_complete_and_b2b_rx_disable(void);
+void radio_switch_complete_and_b2b_se_rx(uint8_t phy_curr, uint8_t flags_curr,
+					 uint8_t phy_next, uint8_t flags_next);
+void radio_switch_complete_and_b2b_se_rx_first(uint8_t phy_curr, uint8_t flags_curr,
+					       uint8_t phy_next, uint8_t flags_next);
+uint32_t radio_switch_b2b_se_rx_is_missed(void);
+void radio_switch_complete_and_b2b_se_rx_disable(void);
 void radio_switch_complete_and_disable(void);
 void radio_switch_complete_end_capture_and_disable(void);
 
@@ -131,8 +139,11 @@ void radio_bc_configure(uint32_t n);
 void radio_bc_status_reset(void);
 uint32_t radio_bc_has_match(void);
 
+typedef void (*radio_tmr_isr_cb_t) (void *param, uint8_t chain);
+
 void isr_radio_tmr(void);
-uint32_t radio_tmr_isr_set(uint32_t start_us, radio_isr_cb_t cb, void *param);
+uint32_t radio_tmr_isr_set(uint32_t start_us, radio_tmr_isr_cb_t cb, void *param);
+uint32_t radio_tmr_isr_clear(void **param);
 
 void radio_tmr_status_reset(void);
 void radio_tmr_tx_status_reset(void);
@@ -146,6 +157,8 @@ uint32_t radio_tmr_start(uint8_t trx, uint32_t ticks_start, uint32_t remainder);
 uint32_t radio_tmr_start_tick(uint8_t trx, uint32_t ticks_start);
 uint32_t radio_tmr_start_us(uint8_t trx, uint32_t us);
 uint32_t radio_tmr_start_now(uint8_t trx);
+void radio_tmr_start_save(uint32_t ticks_start);
+uint32_t radio_tmr_start_restore(void);
 uint32_t radio_tmr_start_get(void);
 uint32_t radio_tmr_start_latency_get(void);
 void radio_tmr_stop(void);

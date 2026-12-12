@@ -9,7 +9,7 @@
  * PDU fields sizes
  */
 
-#define PDU_PREAMBLE_SIZE(phy) (phy&0x3)
+#define PDU_PREAMBLE_SIZE(phy) ((((phy) & PHY_4M) != 0U) ? 2U : ((phy) & 0x3))
 #define PDU_ACCESS_ADDR_SIZE   4
 #define PDU_HEADER_SIZE        2
 #define PDU_MIC_SIZE           4
@@ -224,9 +224,31 @@
 #define PHY_1M           BIT(0)
 #define PHY_2M           BIT(1)
 #define PHY_CODED        BIT(2)
+/* Nordic proprietary 4 Mbps PHY, uses a Reserved for Future Use bit of the PHY fields in
+ * the LL_PHY_REQ, LL_PHY_RSP and LL_PHY_UPDATE_IND PDUs. Peers ignore RFU bits on receipt,
+ * hence the PHY is only selected when both peers support it.
+ */
+#define PHY_4M           BIT(3)
+
+/* Bit rate as power of two of 1 Mbps, uncoded PHYs */
+#define PDU_PHY_RATE_SHIFT(phy) ((((phy) & PHY_2M) >> 1) | (((phy) & PHY_4M) >> 2))
 #define PHY_FLAGS_UNUSED 0U
 #define PHY_FLAGS_S2     0U
 #define PHY_FLAGS_S8     BIT(0)
+
+/* Frame Space Update, PHYs a frame space applies to */
+#define FSU_PHYS_MASK          (PHY_1M | PHY_2M | PHY_CODED)
+
+/* Frame Space Update, spacing types */
+#define T_IFS_ACL_CP           BIT(0U)
+#define T_IFS_ACL_PC           BIT(1U)
+#define T_MCES                 BIT(2U)
+#define T_IFS_CIS              BIT(3U)
+#define T_MSS_CIS              BIT(4U)
+#define T_SPACING_TYPE_MASK    (T_IFS_ACL_CP | T_IFS_ACL_PC | T_MCES | T_IFS_CIS | T_MSS_CIS)
+
+/* Frame Space Update, maximum frame space in microseconds */
+#define FSU_FRAME_SPACE_MAX_US 10000U
 
 /* Macros for getting/setting did/sid from pdu_adv_adi */
 #define PDU_ADV_ADI_DID_GET(adi) ((adi)->did_sid_packed[0] | \
@@ -276,7 +298,7 @@
 					     (octets) + \
 					     (mic) + \
 					     (PDU_CRC_SIZE)) << 3) / \
-					   BIT(((phy) & 0x03) >> 1)))
+					   BIT(PDU_PHY_RATE_SHIFT(phy))))
 
 #define PDU_MAX_US(octets, mic, phy)     PDU_US((octets), (mic), (phy), \
 						PHY_FLAGS_S8)
@@ -288,7 +310,7 @@
 					    (octets) + \
 					    (mic) + \
 					    (PDU_CRC_SIZE)) << 3) / \
-					  BIT(((phy) & 0x03) >> 1))
+					  BIT(PDU_PHY_RATE_SHIFT(phy)))
 
 #define PDU_MAX_US(octets, mic, phy)     PDU_US((octets), (mic), (phy), 0)
 #endif /* !CONFIG_BT_CTLR_PHY_CODED */
@@ -566,6 +588,12 @@ enum pdu_data_llctrl_type {
 	PDU_DATA_LLCTRL_TYPE_CIS_RSP = 0x20,
 	PDU_DATA_LLCTRL_TYPE_CIS_IND = 0x21,
 	PDU_DATA_LLCTRL_TYPE_CIS_TERMINATE_IND = 0x22,
+	PDU_DATA_LLCTRL_TYPE_SUBRATE_REQ = 0x26,
+	PDU_DATA_LLCTRL_TYPE_SUBRATE_IND = 0x27,
+	PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_REQ = 0x3B,
+	PDU_DATA_LLCTRL_TYPE_FRAME_SPACE_RSP = 0x3C,
+	PDU_DATA_LLCTRL_TYPE_CONN_RATE_REQ = 0x3E,
+	PDU_DATA_LLCTRL_TYPE_CONN_RATE_IND = 0x3F,
 	PDU_DATA_LLCTRL_TYPE_UNUSED = 0xFF
 };
 
@@ -730,6 +758,19 @@ struct pdu_data_llctrl_length_req_rsp_common {
 	uint16_t max_tx_time;
 } __packed;
 
+struct pdu_data_llctrl_fsu_req {
+	uint16_t fsu_min;
+	uint16_t fsu_max;
+	uint8_t phys;
+	uint16_t spacing_type;
+} __packed;
+
+struct pdu_data_llctrl_fsu_rsp {
+	uint16_t fsu;
+	uint8_t phys;
+	uint16_t spacing_type;
+} __packed;
+
 struct pdu_data_llctrl_phy_req {
 	uint8_t tx_phys;
 	uint8_t rx_phys;
@@ -834,6 +875,56 @@ struct pdu_data_llctrl_cis_terminate_ind {
 	uint8_t  error_code;
 } __packed;
 
+/* LL_SUBRATE_REQ, Core Spec v5.3+ Vol 6, Part B, Section 2.4.2.36 */
+struct pdu_data_llctrl_subrate_req {
+	uint16_t subrate_factor_min;
+	uint16_t subrate_factor_max;
+	uint16_t max_latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+} __packed;
+
+/* LL_SUBRATE_IND, Core Spec v5.3+ Vol 6, Part B, Section 2.4.2.37 */
+struct pdu_data_llctrl_subrate_ind {
+	uint16_t subrate_factor;
+	uint16_t subrate_base_event;
+	uint16_t latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+} __packed;
+
+/* LL_CONNECTION_RATE_REQ, Core Spec v6.2 Vol 6, Part B, Section 2.4.2.54
+ * Intervals, periodicity and offsets in 125 us units, timeout in 10 ms units.
+ */
+struct pdu_data_llctrl_conn_rate_req {
+	uint16_t interval_min;
+	uint16_t interval_max;
+	uint16_t subrate_factor_min;
+	uint16_t subrate_factor_max;
+	uint16_t max_latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+	uint16_t preferred_periodicity;
+	uint16_t reference_conn_event_count;
+	uint16_t offset0;
+	uint16_t offset1;
+	uint16_t offset2;
+	uint16_t offset3;
+} __packed;
+
+/* LL_CONNECTION_RATE_IND, Core Spec v6.2 Vol 6, Part B, Section 2.4.2.55
+ * Window offset and interval in 125 us units, timeout in 10 ms units.
+ */
+struct pdu_data_llctrl_conn_rate_ind {
+	uint16_t win_offset;
+	uint16_t interval;
+	uint16_t instant;
+	uint16_t subrate_factor;
+	uint16_t latency;
+	uint16_t continuation_number;
+	uint16_t timeout;
+} __packed;
+
 struct pdu_data_llctrl_periodic_sync_ind {
 	uint16_t id;
 	struct pdu_adv_sync_info sync_info;
@@ -878,6 +969,8 @@ struct pdu_data_llctrl {
 		struct pdu_data_llctrl_ping_rsp ping_rsp;
 		struct pdu_data_llctrl_length_req length_req;
 		struct pdu_data_llctrl_length_rsp length_rsp;
+		struct pdu_data_llctrl_fsu_req fsu_req;
+		struct pdu_data_llctrl_fsu_rsp fsu_rsp;
 		struct pdu_data_llctrl_phy_req phy_req;
 		struct pdu_data_llctrl_phy_rsp phy_rsp;
 		struct pdu_data_llctrl_phy_upd_ind phy_upd_ind;
@@ -889,6 +982,12 @@ struct pdu_data_llctrl {
 		struct pdu_data_llctrl_cis_rsp cis_rsp;
 		struct pdu_data_llctrl_cis_ind cis_ind;
 		struct pdu_data_llctrl_cis_terminate_ind cis_terminate_ind;
+		struct pdu_data_llctrl_subrate_req subrate_req;
+		struct pdu_data_llctrl_subrate_ind subrate_ind;
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+		struct pdu_data_llctrl_conn_rate_req conn_rate_req;
+		struct pdu_data_llctrl_conn_rate_ind conn_rate_ind;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 		/* Larger than conn_param_rsp: only with their feature, as they size the maximum */
 #if defined(CONFIG_BT_CTLR_CONN_ISO)
 		struct pdu_data_llctrl_cis_req cis_req;
@@ -914,10 +1013,12 @@ struct profile {
 	uint16_t lll;
 	uint16_t ull_high;
 	uint16_t ull_low;
-	uint8_t  radio_ticks;
-	uint8_t  lll_ticks;
-	uint8_t  ull_high_ticks;
-	uint8_t  ull_low_ticks;
+	uint16_t overhead;
+	uint16_t overhead_max;
+	uint16_t radio_ticks;
+	uint16_t lll_ticks;
+	uint16_t ull_high_ticks;
+	uint16_t ull_low_ticks;
 } __packed;
 #endif /* CONFIG_BT_CTLR_PROFILE_ISR */
 

@@ -90,7 +90,7 @@ uint16_t ull_conn_event_counter(struct ll_conn *conn);
 void ull_conn_update_parameters(struct ll_conn *conn, uint8_t is_cu_proc,
 				uint8_t win_size, uint32_t win_offset_us,
 				uint16_t interval, uint16_t latency,
-				uint16_t timeout, uint16_t instant);
+				uint16_t timeout, uint16_t instant, uint8_t interval_sci);
 
 void ull_conn_update_peer_sca(struct ll_conn *conn);
 
@@ -111,11 +111,31 @@ uint8_t ull_dle_update_eff_rx(struct ll_conn *conn);
 
 void ull_dle_local_tx_update(struct ll_conn *conn, uint16_t tx_octets, uint16_t tx_time);
 
+/* Set the frame spaces of all PHYs to ifs_us */
+void ull_fsu_init(struct ll_conn *conn, uint16_t ifs_us);
+
+/* Set the LLL frame spaces from the frame spaces of the current PHYs */
+void ull_fsu_tifs_set(struct ll_conn *conn);
+
+/* Update the frame spaces of the given PHYs and spacing types, and the LLL frame spaces. With
+ * transition, the receive window covers the current and the new frame space.
+ * Returns true if a frame space changed.
+ */
+bool ull_fsu_update_eff(struct ll_conn *conn, uint16_t fsu_us, uint8_t phys,
+			uint16_t spacing_type, bool transition);
+
 void ull_conn_default_phy_tx_set(uint8_t tx);
 
 void ull_conn_default_phy_rx_set(uint8_t rx);
 
-void ull_conn_chan_map_set(struct ll_conn *conn, const uint8_t chm[5]);
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+/* Peripheral window widening compensation states, see ww_comp in struct ll_conn */
+#define PERIPH_WW_COMP_NONE    0U
+#define PERIPH_WW_COMP_PENDING 1U
+#define PERIPH_WW_COMP_APPLIED 2U
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
+
+void ull_conn_chan_map_set(struct ll_conn *conn, const uint8_t chm[5], uint16_t instant);
 
 void *ull_conn_tx_mem_acquire(void);
 

@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <zephyr/sys/minmax.h>
+#include <zephyr/sys/util.h>
+#include <string.h>
 
 #include "hal/ccm.h"
 #include "hal/radio.h"
@@ -153,42 +155,40 @@ uint8_t lll_chan_iso_subevent(uint16_t chan_id, uint8_t *chan_map,
 #endif /* CONFIG_BT_CTLR_ISO */
 #endif /* CONFIG_BT_CTLR_CHAN_SEL_2 */
 
+static inline uint8_t chan_ones_count(uint8_t octet)
+{
+	octet = octet - ((octet >> 1) & 0x55U);
+	octet = (octet & 0x33U) + ((octet >> 2) & 0x33U);
+
+	return (octet + (octet >> 4)) & 0x0FU;
+}
+
 /* Refer to Bluetooth Specification v5.2 Vol 6, Part B, Section 4.5.8.3
  * Channel Selection algorithm #2, and Section 4.5.8.3.4 Event mapping to used
  * channel index
  */
 static uint8_t chan_sel_remap(uint8_t *chan_map, uint8_t chan_index)
 {
-	uint8_t chan_next;
-	uint8_t byte_count;
+	for (uint8_t octet_index = 0U; octet_index < 5U; octet_index++) {
+		uint8_t octet;
+		uint8_t count;
 
-	chan_next = 0U;
-	byte_count = 5U;
-	while (byte_count--) {
-		uint8_t bite;
-		uint8_t bit_count;
-
-		bite = *chan_map;
-		bit_count = 8U;
-		while (bit_count--) {
-			if (bite & 0x01) {
-				if (chan_index == 0U) {
-					break;
-				}
+		octet = chan_map[octet_index];
+		count = chan_ones_count(octet);
+		if (chan_index < count) {
+			/* Clear the used channels before the one at chan_index */
+			while (chan_index != 0U) {
+				octet &= octet - 1U;
 				chan_index--;
 			}
-			chan_next++;
-			bite >>= 1;
+
+			return (octet_index << 3) + find_lsb_set(octet) - 1U;
 		}
 
-		if (bit_count < 8) {
-			break;
-		}
-
-		chan_map++;
+		chan_index -= count;
 	}
 
-	return chan_next;
+	return 40U;
 }
 
 #if defined(CONFIG_BT_CTLR_CHAN_SEL_2)
@@ -251,33 +251,21 @@ static uint16_t chan_prn_e(uint16_t counter, uint16_t chan_id)
  */
 static uint8_t chan_sel_remap_index(uint8_t *chan_map, uint8_t chan_index)
 {
-	uint8_t octet_count;
+	uint8_t octet_index;
 	uint8_t remap_index;
 
-	remap_index = 0U;
-	octet_count = 5U;
-	while (octet_count--) {
-		uint8_t octet;
-		uint8_t bit_count;
-
-		octet = *chan_map;
-		bit_count = 8U;
-		while (bit_count--) {
-			if (!chan_index) {
-				return remap_index;
-			}
-			chan_index--;
-
-			if (octet & BIT(0)) {
-				remap_index++;
-			}
-			octet >>= 1;
-		}
-
-		chan_map++;
+	if (chan_index >= 40U) {
+		return 0U;
 	}
 
-	return 0;
+	/* Used channels before chan_index */
+	remap_index = 0U;
+	for (octet_index = 0U; octet_index < (chan_index >> 3); octet_index++) {
+		remap_index += chan_ones_count(chan_map[octet_index]);
+	}
+
+	return remap_index + chan_ones_count(chan_map[octet_index] &
+					     (BIT(chan_index & 0x07U) - 1U));
 }
 
 /* Refer to Bluetooth Specification v5.2 Vol 6, Part B, Section 4.5.8.3
@@ -331,6 +319,223 @@ static uint8_t chan_d(uint8_t n)
 	return max3(1, min(3, x), min(11, y));
 }
 #endif /* CONFIG_BT_CTLR_ISO */
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+#include "hal/cpu.h"
+
+#define CHM_SURVEY_CHAN_COUNT_MAX 37U
+#define CHM_SURVEY_CHAN_MAP_SIZE  5U
+
+static struct {
+	struct chan_metrics_chan {
+		uint16_t count; /* Total metrics count */
+		uint16_t prev;  /* Previous total metrics count when good tx acknowledgment */
+		uint16_t good;  /* Total good tx acknowledgments */
+	} chan[CHM_SURVEY_CHAN_COUNT_MAX];
+
+	/* Channel map used by a peer Central, excluded channels are reported as bad */
+	uint8_t chan_map[CHM_SURVEY_CHAN_MAP_SIZE];
+
+	/* Differential state, context-safe, to notify upper layer */
+	uint8_t req;
+	uint8_t ack;
+} chan_metrics = {
+	.chan_map = {0xFF, 0xFF, 0xFF, 0xFF, 0x1F},
+};
+
+void lll_chan_metrics_init(void)
+{
+	(void)memset((void *)&chan_metrics, 0U, sizeof(chan_metrics));
+	(void)memset(chan_metrics.chan_map, 0xFF, sizeof(chan_metrics.chan_map));
+	chan_metrics.chan_map[CHM_SURVEY_CHAN_MAP_SIZE - 1U] = 0x1F;
+}
+
+bool lll_chan_metrics_is_notify(void)
+{
+	return chan_metrics.req != chan_metrics.ack;
+}
+
+bool lll_chan_metrics_notify_clear(void)
+{
+	if (lll_chan_metrics_is_notify()) {
+		chan_metrics.ack = chan_metrics.req;
+
+		return true;
+	}
+
+	return false;
+}
+
+static bool chan_metrics_notify_set(void)
+{
+	uint8_t req;
+
+	req = chan_metrics.req + 1U;
+	if (req != chan_metrics.ack) {
+		chan_metrics.req = req;
+		cpu_dmb(); /* data memory barrier */
+
+		return true;
+	}
+
+	return false;
+}
+
+static struct chan_metrics_chan *chan_metrics_count_inc(uint8_t chan_idx)
+{
+	struct chan_metrics_chan *chan;
+
+	LL_ASSERT(chan_idx < CHM_SURVEY_CHAN_COUNT_MAX);
+
+	/* Mitigate metrics overflow, half the collected good and count value */
+	chan = &chan_metrics.chan[chan_idx];
+	if (chan->count == UINT16_MAX) {
+		uint16_t diff;
+
+		/* Current consecutive bad versus good difference */
+		diff = chan->count - chan->prev;
+
+		/* Half the count and keep the current consecutive bad versus good difference.
+		 * We do not want to rollover `UINT16_MAX`, hence we normalize the `count` and
+		 * `good`, but keep the absolute `diff` between `total` and `prev`.
+		 */
+		chan->count >>= 1;
+		if (diff < chan->count) {
+			chan->prev = chan->count - diff;
+		} else {
+			chan->prev = 0U;
+		}
+
+		/* Half the good count */
+		chan->good >>= 1;
+	}
+
+	/* Increment the channel metrics count */
+	chan->count++;
+
+	return chan;
+}
+
+void lll_chan_metrics_chan_bad(uint8_t chan_idx)
+{
+	struct chan_metrics_chan *chan;
+	uint16_t diff;
+
+	/* Increment the per channel metrics count */
+	chan = chan_metrics_count_inc(chan_idx);
+
+	/* Notify beyond a bad versus good difference */
+	diff = chan->count - chan->prev;
+	if (diff > CONFIG_BT_CTLR_CHAN_METRICS_BAD_COUNT) {
+		(void)chan_metrics_notify_set();
+
+		/* Reset consecutive bad versus good difference */
+		chan->prev = chan->count;
+	}
+}
+
+void lll_chan_metrics_chan_good(uint8_t chan_idx)
+{
+	struct chan_metrics_chan *chan;
+
+	/* Increment the per channel metrics count */
+	chan = chan_metrics_count_inc(chan_idx);
+
+	/* Reset the consecutive bad versus good difference */
+	chan->prev = chan->count;
+
+	/* Increment good count */
+	chan->good++;
+}
+
+void lll_chan_metrics_print(void)
+{
+	const uint8_t max = 100U;
+
+	printk("%s:\n", __func__);
+	printk("chan #: (actual / expected reception) percentage -\n");
+	for (uint8_t i = 0; i < CHM_SURVEY_CHAN_COUNT_MAX; i++) {
+		const struct chan_metrics_chan *chan;
+		uint8_t cnt;
+		char c;
+
+		chan = &chan_metrics.chan[i];
+		if (chan->count != 0U) {
+			cnt = chan->good * max / chan->count;
+			c = '*';
+		} else {
+			cnt = max;
+			c = '-';
+		}
+
+		printk("%02d: (%05u / %05u) %03u - ", i, chan->good, chan->count, cnt);
+		for (uint8_t j = 0; j < cnt; j++) {
+			printk("%c", c);
+		}
+		printk("\n");
+	}
+}
+
+/* Channel map of a Peripheral connection, set by the peer Central, called from ULL context. */
+void lll_chan_metrics_chan_map_set(const uint8_t *chan_map)
+{
+	if (memcmp(chan_metrics.chan_map, chan_map, sizeof(chan_metrics.chan_map)) != 0) {
+		(void)memcpy(chan_metrics.chan_map, chan_map, sizeof(chan_metrics.chan_map));
+
+		(void)chan_metrics_notify_set();
+	}
+}
+
+/* Per channel success percentage since the previous call, and the peer Central channel map,
+ * called from thread context.
+ */
+void lll_chan_metrics_get(uint8_t *success, uint8_t count, uint8_t *chan_map)
+{
+	static struct {
+		uint16_t count;
+		uint16_t good;
+	} last[CHM_SURVEY_CHAN_COUNT_MAX];
+	const uint8_t max = 100U;
+
+	for (uint8_t i = 0U; i < count; i++) {
+		uint16_t delta_count;
+		uint16_t delta_good;
+		uint16_t chan_count;
+		uint16_t chan_good;
+
+		if (i >= CHM_SURVEY_CHAN_COUNT_MAX) {
+			success[i] = UINT8_MAX;
+
+			continue;
+		}
+
+		chan_good = chan_metrics.chan[i].good;
+		chan_count = chan_metrics.chan[i].count;
+
+		/* Counts are halved on overflow, use the current value as the delta */
+		if ((chan_count < last[i].count) || (chan_good < last[i].good)) {
+			delta_count = chan_count;
+			delta_good = chan_good;
+		} else {
+			delta_count = chan_count - last[i].count;
+			delta_good = chan_good - last[i].good;
+		}
+
+		last[i].count = chan_count;
+		last[i].good = chan_good;
+
+		if ((chan_metrics.chan_map[i >> 3] & BIT(i & 0x07U)) == 0U) {
+			success[i] = 0U;
+		} else if (delta_count == 0U) {
+			success[i] = UINT8_MAX;
+		} else {
+			success[i] = MIN((uint32_t)delta_good * max / delta_count, max);
+		}
+	}
+
+	(void)memcpy(chan_map, chan_metrics.chan_map, sizeof(chan_metrics.chan_map));
+}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 #if defined(CONFIG_BT_CTLR_TEST)
 /* Refer to Bluetooth Specification v5.2 Vol 6, Part C, Section 3 LE Channel

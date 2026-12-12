@@ -32,8 +32,8 @@ static struct bt_gatt_discover_params discover_params;
 static struct bt_gatt_subscribe_params subscribe_params;
 
 #if defined(CONFIG_TEST_CONN_INTERVAL_1MS)
-#define UPDATE_PARAM_INTERVAL_MIN 1
-#define UPDATE_PARAM_INTERVAL_MAX 1
+#define UPDATE_PARAM_INTERVAL_MIN CONFIG_TEST_CONN_INTERVAL
+#define UPDATE_PARAM_INTERVAL_MAX CONFIG_TEST_CONN_INTERVAL
 #define UPDATE_PARAM_LATENCY      0
 #define UPDATE_PARAM_TIMEOUT      10
 #define TEST_NOTIFY_COUNT         3000
@@ -159,6 +159,10 @@ static uint8_t notify_func(struct bt_conn *conn,
 
 	printk("[NOTIFICATION] %u. data %p length %u in %llu ns\n",
 	       notify_count, data, length, delta);
+
+	if (IS_ENABLED(CONFIG_TEST_CONN_INTERVAL_1MS) && (length >= 2U)) {
+		printk("[NTF RX] %u %llu\n", ((const uint8_t *)data)[1], tm_get_hw_time());
+	}
 
 	if (notify_count >= TEST_NOTIFY_COUNT) { /* We consider it passed */
 		int err;
@@ -294,10 +298,44 @@ static void connected(struct bt_conn *conn, uint8_t conn_err)
 			FAIL("bt_conn_set_security failed (err %d)\n", err);
 			return;
 		}
-	} else {
+	} else if (!IS_ENABLED(CONFIG_TEST_CONN_INTERVAL_1MS) ||
+		   !IS_ENABLED(CONFIG_BT_USER_PHY_UPDATE)) {
 		update_conn(conn, false);
 	}
 }
+
+#if defined(CONFIG_TEST_CONN_INTERVAL_1MS) && defined(CONFIG_BT_USER_PHY_UPDATE)
+static void phy_updated(struct bt_conn *conn, struct bt_conn_le_phy_info *param)
+{
+	printk("PHY updated (tx: %u, rx: %u)\n", param->tx_phy, param->rx_phy);
+
+#if defined(CONFIG_TEST_CONN_PHY_4M)
+	static bool phy_4m_requested;
+
+	if (!phy_4m_requested) {
+		/* Nordic proprietary 4M PHY, bit 3 of the preferred PHY fields */
+		const struct bt_conn_le_phy_param phy_4m = {
+			.options = BT_CONN_LE_PHY_OPT_NONE,
+			.pref_tx_phy = BIT(3),
+			.pref_rx_phy = BIT(3),
+		};
+		int err;
+
+		phy_4m_requested = true;
+		err = bt_conn_le_phy_update(conn, &phy_4m);
+		if (err != 0) {
+			FAIL("4M PHY update failed (err %d)\n", err);
+		}
+
+		return;
+	}
+#endif /* CONFIG_TEST_CONN_PHY_4M */
+
+	if (!encrypt_link) {
+		update_conn(conn, false);
+	}
+}
+#endif /* CONFIG_TEST_CONN_INTERVAL_1MS && CONFIG_BT_USER_PHY_UPDATE */
 
 static void params_updated(struct bt_conn *conn, uint16_t interval,
 			   uint16_t latency, uint16_t timeout)
@@ -427,6 +465,9 @@ static struct bt_conn_cb conn_callbacks = {
 	.connected = connected,
 	.disconnected = disconnected,
 	.le_param_updated = params_updated,
+#if defined(CONFIG_TEST_CONN_INTERVAL_1MS) && defined(CONFIG_BT_USER_PHY_UPDATE)
+	.le_phy_updated = phy_updated,
+#endif /* CONFIG_TEST_CONN_INTERVAL_1MS && CONFIG_BT_USER_PHY_UPDATE */
 };
 
 static void test_con1_main(void)

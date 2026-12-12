@@ -26,6 +26,7 @@
 
 #include "lll.h"
 #include "lll/lll_vendor.h"
+#include "lll_chan.h"
 #include "lll_scan.h"
 #include "lll_scan_aux.h"
 #include "lll/lll_df_types.h"
@@ -166,6 +167,28 @@ bool ull_scan_aux_lll_ext_hdr_is_complete(const struct pdu_adv *pdu)
 
 bool ull_scan_aux_ext_hdr_is_complete(const struct pdu_adv *pdu)
 	ALIAS_OF(ull_scan_aux_lll_ext_hdr_is_complete);
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+static void chan_metrics_notify(void)
+{
+	/* Notification uses the PDU Rx pool of connections */
+	if (lll_chan_metrics_is_notify()) {
+		struct node_rx_pdu *rx;
+
+		rx = ll_pdu_rx_alloc();
+		if (rx) {
+			(void)lll_chan_metrics_notify_clear();
+
+			/* Prepare the rx packet structure */
+			rx->hdr.type = NODE_RX_TYPE_CHAN_METRICS;
+			rx->hdr.handle = NODE_RX_HANDLE_INVALID;
+
+			/* enqueue chan metrics structure into queue */
+			ll_rx_put_sched(rx->hdr.link, rx);
+		}
+	}
+}
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 static void rx_release_put(struct node_rx_pdu *rx)
 {
@@ -720,7 +743,6 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 
 	/* Calculate the aux offset from start of the scan window */
 	aux_offset_us += ftr->radio_end_us;
-	aux_offset_us -= pdu_us;
 	aux_offset_us -= EVENT_TICKER_RES_MARGIN_US;
 	aux_offset_us -= EVENT_JITTER_US;
 	aux_offset_us -= ready_delay_us;
@@ -735,19 +757,18 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 		uint32_t ticks_now;
 		uint32_t diff;
 
-		/* CPU execution overhead to setup the radio for reception plus the
-		 * minimum prepare tick offset. And allow one additional event in
-		 * between as overhead (say, an advertising event in between got closed
-		 * when reception for auxiliary PDU is being setup).
+		/* CPU execution overhead to setup the radio for reception. And
+		 * allow one additional event in between as overhead (say, an
+		 * advertising event in between got closed when reception for
+		 * auxiliary PDU is being setup).
 		 */
-		overhead_us = (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US +
-			       HAL_TICKER_TICKS_TO_US(HAL_TICKER_CNTR_CMP_OFFSET_MIN)) << 1;
+		overhead_us = (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US) << 1;
 
 		ticks_now = ticker_ticks_now_get();
-		ticks_at_expire = ftr->ticks_anchor + ticks_aux_offset -
-				  HAL_TICKER_US_TO_TICKS(overhead_us);
-		diff = ticker_ticks_diff_get(ticks_now, ticks_at_expire);
-		if ((diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U) {
+		ticks_at_expire = ftr->ticks_anchor + ticks_aux_offset;
+		diff = ticker_ticks_diff_get(ticks_at_expire, ticks_now);
+		if (((diff & BIT(HAL_TICKER_CNTR_MSBIT)) != 0U) ||
+		    (diff < HAL_TICKER_US_TO_TICKS(overhead_us))) {
 			goto ull_scan_aux_rx_flush;
 		}
 	}
@@ -1096,6 +1117,10 @@ ull_scan_aux_rx_flush:
 void ull_scan_aux_done(struct node_rx_event_done *done)
 {
 	struct ll_scan_aux_set *aux;
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	chan_metrics_notify();
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 	/* Get reference to ULL context */
 	aux = CONTAINER_OF(done->param, struct ll_scan_aux_set, ull);
@@ -2185,7 +2210,6 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 
 	/* Calculate the aux offset from start of the scan window */
 	aux_offset_us += ftr->radio_end_us;
-	aux_offset_us -= pdu_us;
 	aux_offset_us -= EVENT_TICKER_RES_MARGIN_US;
 	aux_offset_us -= EVENT_JITTER_US;
 	aux_offset_us -= ready_delay_us;
@@ -2204,13 +2228,12 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 		/* CPU execution overhead to setup the radio for reception */
 		overhead_us = EVENT_OVERHEAD_START_US;
 #else /* !CONFIG_BT_TICKER_SLOT_AGNOSTIC */
-		/* CPU execution overhead to setup the radio for reception plus the
-		 * minimum prepare tick offset. And allow one additional event in
-		 * between as overhead (say, an advertising event in between got closed
-		 * when reception for auxiliary PDU is being setup).
+		/* CPU execution overhead to setup the radio for reception. And
+		 * allow one additional event in between as overhead (say, an
+		 * advertising event in between got closed when reception for
+		 * auxiliary PDU is being setup).
 		 */
-		overhead_us = (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US +
-			       HAL_TICKER_TICKS_TO_US(HAL_TICKER_CNTR_CMP_OFFSET_MIN)) << 1;
+		overhead_us = (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US) << 1;
 #endif /* !CONFIG_BT_TICKER_SLOT_AGNOSTIC */
 
 		ticks_now = ticker_ticks_now_get();
@@ -2449,6 +2472,10 @@ ull_scan_aux_rx_flush:
 void ull_scan_aux_done(struct node_rx_event_done *done)
 {
 	struct ll_scan_aux_chain *chain;
+
+#if defined(CONFIG_BT_CTLR_CHAN_METRICS_EVENT)
+	chan_metrics_notify();
+#endif /* CONFIG_BT_CTLR_CHAN_METRICS_EVENT */
 
 	/* Get reference to chain */
 	chain = CONTAINER_OF(done->extra.lll, struct ll_scan_aux_chain, lll);

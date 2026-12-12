@@ -196,6 +196,9 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 
 	conn_lll->handle = 0xFFFF;
 	conn_lll->interval = interval;
+#if defined(CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS)
+	conn_lll->interval_sci = 0U;
+#endif /* CONFIG_BT_CTLR_SHORTER_CONNECTION_INTERVALS */
 	conn_lll->latency = latency;
 
 	if (!conn_lll->link_tx_free) {
@@ -228,6 +231,10 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 	ull_dle_init(conn, PHY_1M);
 #endif /* CONFIG_BT_CTLR_DATA_LENGTH */
 
+#if defined(CONFIG_BT_CTLR_FRAME_SPACE_UPDATE)
+	ull_fsu_init(conn, EVENT_IFS_DEFAULT_US);
+#endif /* CONFIG_BT_CTLR_FRAME_SPACE_UPDATE */
+
 #if defined(CONFIG_BT_CTLR_CONN_RSSI)
 	conn_lll->rssi_latest = BT_HCI_LE_RSSI_NOT_AVAILABLE;
 #if defined(CONFIG_BT_CTLR_CONN_RSSI_EVENT)
@@ -246,6 +253,9 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 	conn_lll->event_counter = 0;
 
 	conn_lll->data_chan_count = ull_chan_map_get(conn_lll->data_chan_map);
+#if defined(CONFIG_BT_CTLR_CONN_INTERVAL_SHORT)
+	conn_lll->data_chan_map_ack = conn_lll->data_chan_map_req;
+#endif /* CONFIG_BT_CTLR_CONN_INTERVAL_SHORT */
 	lll_csrand_get(&hop, sizeof(uint8_t));
 	conn_lll->data_chan_hop = 5 + (hop % 12);
 	conn_lll->data_chan_sel = 0;
@@ -368,6 +378,21 @@ conn_is_valid:
 	slot_us = max_tx_time + max_rx_time;
 	slot_us += conn_lll->tifs_rx_us + (EVENT_CLOCK_JITTER_US << 1);
 	slot_us += ready_delay_us;
+
+#if !defined(CONFIG_BT_CTLR_CENTRAL_SPACING) || (CONFIG_BT_CTLR_CENTRAL_SPACING == 0U)
+	/* Let's be considerate of peripheral window widening and space multiple centrals
+	 * accordingly by including it in the time reservation.
+	 */
+	const uint8_t sca_acl_value_500_ppm = 0U; /* SCA value for 500 ppm, for ACL intervals */
+	uint32_t periph_window_widening_periodic_max_us =
+		DIV_ROUND_UP(((lll_clock_ppm_local_get() +
+			       lll_clock_ppm_get(sca_acl_value_500_ppm)) *
+			      ((uint32_t)interval * CONN_INT_UNIT_US)), USEC_PER_SEC);
+
+	slot_us += periph_window_widening_periodic_max_us << 1U;
+#endif /* !CONFIG_BT_CTLR_CENTRAL_SPACING || (CONFIG_BT_CTLR_CENTRAL_SPACING == 0U) */
+
+	/* Add event overheads */
 	slot_us += EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US;
 
 	conn->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(slot_us);

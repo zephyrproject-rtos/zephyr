@@ -8,6 +8,11 @@ choice BAP_LC3_PRESET
 	prompt "The BAP LC3 Preset to be used"
 	default BAP_BROADCAST_16_2_1
 
+config BAP_BROADCAST_8_2_1
+	bool "BAP_LC3_BROADCAST_PRESET_8_2_1 preset"
+	help
+	  Using the BAP_LC3_BROADCAST_PRESET_8_2_1 preset.
+
 config BAP_BROADCAST_16_2_1
 	bool "BAP_LC3_BROADCAST_PRESET_16_2_1 preset"
 	help
@@ -23,6 +28,11 @@ config BAP_BROADCAST_48_2_1
 	help
 	  Using the BAP_LC3_BROADCAST_PRESET_48_2_1 preset.
 
+config BAP_BROADCAST_48_6_1
+	bool "BAP_LC3_BROADCAST_PRESET_48_6_1 preset"
+	help
+	  Using the BAP_LC3_BROADCAST_PRESET_48_6_1 preset.
+
 endchoice
 
 config ENABLE_LC3
@@ -31,10 +41,12 @@ config ENABLE_LC3
 	default y
 	depends on CPU_HAS_FPU && \
 		(ARCH_POSIX || \
-		SOC_COMPATIBLE_NRF52X || \
-		SOC_COMPATIBLE_NRF5340_CPUAPP || \
-		SOC_COMPATIBLE_NRF54LX || \
-		SOC_MIMXRT1062)
+		 SOC_COMPATIBLE_NRF52X || \
+		 SOC_COMPATIBLE_NRF5340_CPUAPP || \
+		 SOC_COMPATIBLE_NRF54LX || \
+		 SOC_SERIES_NRF54H || \
+		 SOC_SERIES_NRF71 || \
+		 SOC_MIMXRT1062)
 	select LIBLC3
 	select FPU
 
@@ -43,12 +55,131 @@ config ISO_PACKING_INTERLEAVED
 	help
 	  Use interleaved packing between BIS ISO stream subevents.
 
+config SDU_METRICS_PRINT_INTERVAL
+	int "SDU transmission metrics print interval in seconds"
+	default 10
+	range 1 3600
+
 config USE_USB_AUDIO_INPUT
 	bool "Use USB Audio as input"
 	# By default, use the USB Audio path is disabled.
 	depends on ENABLE_LC3
 	select USB_DEVICE_STACK_NEXT
 	select USBD_AUDIO2_CLASS
+	help
+	  Receive 48 kHz stereo audio from a USB host over an asynchronous UAC2 isochronous
+	  endpoint. The ISO stream is the clock master; the explicit feedback endpoint keeps
+	  the host sample rate locked to it.
+
+config AUDIO_INPUT_EMULATED
+	bool "Use an emulated USB host as input"
+	depends on ENABLE_LC3 && !USE_USB_AUDIO_INPUT
+	help
+	  Feed the audio input path from a timer that emulates a USB host delivering a
+	  400 Hz tone at 48 kHz with a configurable clock offset. Used to test the clock
+	  synchronization without USB hardware, e.g. in BabbleSim.
+
+if AUDIO_INPUT_EMULATED
+
+config AUDIO_INPUT_EMULATED_PPM
+	int "Emulated USB host clock offset in ppm"
+	default 0
+	range -1000 1000
+
+config AUDIO_INPUT_EMULATED_FEEDBACK
+	bool "Emulated USB host follows the explicit feedback"
+	default y
+	help
+	  When disabled, the emulated host behaves like a synchronous host that ignores
+	  feedback, exercising the sample drop and repeat fallback.
+
+endif # AUDIO_INPUT_EMULATED
+
+config AUDIO_INPUT_STREAM
+	bool
+	default y if USE_USB_AUDIO_INPUT || AUDIO_INPUT_EMULATED
+
+config AUDIO_INPUT_TIMED
+	bool "Time-stamped audio input clock recovery"
+	default y
+	depends on AUDIO_INPUT_STREAM && BT_CTLR_NRF_GRTC && NRF_GRTC_TIMER
+	depends on AUDIO_INPUT_EMULATED || SOC_NRF54LM20A
+	select NRFX_GPPI if USE_USB_AUDIO_INPUT
+	help
+	  Time stamp each USB Start-of-Frame in the GRTC, the time base of the
+	  Bluetooth controller, and obtain the transmission time of each SDU with
+	  the HCI LE Read ISO TX Sync command. The feedback value is computed from
+	  the measured SOF period and a slow phase loop holds the input buffer
+	  level at the nominal SDU encode time, so that no SDU is late and no
+	  sample needs to be dropped or repeated. On nRF54LM20 the USBHS SOF event
+	  triggers a GRTC capture through DPPI; the emulated host provides exact
+	  SOF time stamps.
+
+config SCAN_BACKGROUND
+	bool "Continuous scanning at boot"
+	depends on BT_OBSERVER
+	help
+	  Start continuous active extended scanning at boot. Scanning is
+	  enabled or disabled at runtime by sw2, it is off at boot otherwise.
+
+config CHAN_MAP_UPDATE
+	bool "Channel map update from channel metrics"
+	default y
+	depends on BT_PERIPHERAL && BT_HCI_VS
+	select BT_HCI_VS_EVT_USER
+	help
+	  Collect the Zephyr vendor-specific Channel Metrics events generated
+	  by the controller while a central, e.g. a phone, is connected or
+	  while scanning, and periodically set the Host Channel
+	  Classification, so that the extended advertising, periodic
+	  advertising and Broadcast ISO use the channels with the best
+	  reception success. The controller needs BT_CTLR_CHAN_METRICS_EVENT
+	  for the events to be generated.
+
+if CHAN_MAP_UPDATE
+
+config CHAN_MAP_UPDATE_INTERVAL
+	int "Channel map update interval in seconds"
+	default 10
+	range 1 3600
+
+config CHAN_MAP_RESET_INTERVAL
+	int "Channel map reset interval in seconds"
+	default 30
+	range 1 3600
+	help
+	  Restore the score of all channels at this interval, so that the full
+	  channel map is used again until the channel metrics report a channel
+	  as bad.
+
+config CHAN_MAP_UPDATE_THRESHOLD
+	int "Channel success percentage threshold"
+	default 90
+	range 0 100
+	help
+	  Channels with a filtered acknowledgment success percentage below this
+	  threshold are excluded from the channel map.
+
+config CHAN_MAP_UPDATE_CHAN_MIN
+	int "Minimum number of channels in the channel map"
+	default 15
+	range 2 37
+	help
+	  When fewer channels meet the threshold, the channels with the highest
+	  success percentage are added to reach this count.
+
+endif # CHAN_MAP_UPDATE
+
+config VS_FATAL_PRINT
+	bool "Print Controller fatal errors"
+	default y
+	depends on BT_HCI_VS
+	select BT_HCI_VS_EVT_USER
+	help
+	  Decode and print the Zephyr vendor-specific fatal error events
+	  generated by the controller: the assert file and line, the fatal
+	  error trace, or the Cortex-M stack frame registers of a hardware
+	  fault.
 
 config BROADCAST_CODE
 	string "The broadcast code (if any) to use for encrypted broadcast"

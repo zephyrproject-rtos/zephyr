@@ -4153,10 +4153,11 @@ static bool le_conn_rate_common_params_valid(const struct bt_conn_le_conn_rate_p
 {
 	/* All limits according to BT Core spec 6.2 [Vol 4, Part E, 7.8.154] */
 
-	if (!IN_RANGE(param->interval_min_125us, BT_HCI_LE_SCI_INTERVAL_MIN_125US,
-		    BT_HCI_LE_SCI_INTERVAL_MAX_125US) ||
-	    !IN_RANGE(param->interval_max_125us, BT_HCI_LE_SCI_INTERVAL_MIN_125US,
-		    BT_HCI_LE_SCI_INTERVAL_MAX_125US) ||
+	if ((!IS_ENABLED(CONFIG_BT_CONN_PARAM_ANY) &&
+	     (!IN_RANGE(param->interval_min_125us, BT_HCI_LE_SCI_INTERVAL_MIN_125US,
+			BT_HCI_LE_SCI_INTERVAL_MAX_125US) ||
+	      !IN_RANGE(param->interval_max_125us, BT_HCI_LE_SCI_INTERVAL_MIN_125US,
+			BT_HCI_LE_SCI_INTERVAL_MAX_125US))) ||
 	    param->interval_min_125us > param->interval_max_125us) {
 		return false;
 	}
