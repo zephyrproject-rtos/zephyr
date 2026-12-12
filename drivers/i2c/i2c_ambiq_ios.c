@@ -243,6 +243,8 @@ clear_acc:
 #ifdef CONFIG_PM_DEVICE
 static int i2c_ambiq_ios_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ambiq_i2c_ios_config *cfg = dev->config;
 	struct ambiq_i2c_ios_data *data = dev->data;
 	int err;
