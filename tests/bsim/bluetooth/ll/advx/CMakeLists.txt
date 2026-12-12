@@ -20,6 +20,7 @@ target_sources(app PRIVATE
   "src/connect_cancel.c"
   "src/test_aux_connect.c"
   "src/test_aux_connect_preempt.c"
+  "src/scan_sync_filter.c"
 )
 
 zephyr_include_directories(
