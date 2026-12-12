@@ -55,6 +55,49 @@ config USBIP_DEVICES_COUNT
 	help
 	  Number of devices that can be exported.
 
+config USBIP_SEGMENT_SIZE
+	int "Size of the transfers a large request is made of"
+	range 0 65536
+	default 0
+	help
+	  Requests larger than this, except on the control endpoint, are made
+	  of transfers of this size, one after the other, through a buffer of
+	  the USBIP pool. Their data is held in a buffer from the external
+	  memory of the shared multi-heap, or else from the system heap. The
+	  requests of a mass storage device (120 KB) then pass with a pool
+	  smaller than them. A multiple of 1024, so that only the last
+	  transfer may end with a short packet. 0 allocates each request whole
+	  from the USBIP pool.
+
+config USBIP_RECV_WINDOW
+	int "TCP receive window of an imported device's connection"
+	depends on NET_CONTEXT_RCVBUF
+	range 0 65535
+	default 0
+	help
+	  The receive window of a connection once it imports a device, for the
+	  OUT data of its requests, which may be larger than the window the
+	  other connections of the application get. 0 keeps the window of the
+	  network stack.
+
+config USBIP_READ_AHEAD
+	bool "Read ahead on bulk IN endpoints"
+	help
+	  Keep a transfer queued on a bulk IN endpoint of the devices an
+	  application selects with usbip_set_read_ahead_cb(), and answer the
+	  requests of the client with the data received. Throughput remains
+	  bound by the requests the client keeps in flight per round trip.
+
+config USBIP_READ_AHEAD_DEPTH
+	int "Replies held per endpoint read ahead"
+	depends on USBIP_READ_AHEAD
+	range 1 32
+	default 8
+	help
+	  Replies waiting for the requests of the client on an endpoint read
+	  ahead, each the size of the requests of the client and taken from the
+	  USBIP pool. Reading ahead stops while they are all held.
+
 module = USBIP
 module-str = usbip
 source "subsys/logging/Kconfig.template.log_config"
