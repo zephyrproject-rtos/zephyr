@@ -29,6 +29,11 @@ K_KERNEL_STACK_ARRAY_DECLARE(z_interrupt_stacks, CONFIG_MP_MAX_NUM_CPUS,
 void xtensa_xclib_init(void);
 #endif
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+/* Point every CPU at the stack its debug exception saves its frame on */
+void xtensa_dbreak_stacks_init(void);
+#endif
+
 static ALWAYS_INLINE void arch_kernel_init(void)
 {
 #if defined(CONFIG_XTENSA_LIBC)

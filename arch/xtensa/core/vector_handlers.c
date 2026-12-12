@@ -57,6 +57,15 @@ bool xtensa_is_outside_stack_bounds(uintptr_t addr, size_t sz, uint32_t ps)
 	 */
 	ARG_UNUSED(ps);
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+	/* The debug exception saves its frame on the debug stack */
+	end = (uintptr_t)arch_curr_cpu()->arch.dbreak_stack_top;
+	start = end - CONFIG_XTENSA_DBREAK_STACK_GUARD_STACK_SIZE;
+	if ((addr >= start) && (addr < end) && (sz <= (end - addr))) {
+		return false;
+	}
+#endif
+
 	/* Since both level 1 interrupts and exceptions go through
 	 * the same interrupt vector, both of them increase the nested
 	 * counter in the CPU struct. The architecture vector handler
@@ -174,7 +183,7 @@ void xtensa_dump_stack(const void *stack)
 
 	EXCEPTION_DUMP(" **  A0 %p  SP %p  A2 %p  A3 %p",
 		(void *)bsa->a0,
-		(void *)((char *)bsa + sizeof(*bsa)),
+		(void *)xtensa_bsa_interrupted_sp(bsa),
 		(void *)bsa->a2, (void *)bsa->a3);
 
 	if (reg_blks_remaining > 0) {
@@ -322,6 +331,25 @@ static ALWAYS_INLINE void isr_enter_hook(void)
 #endif
 }
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+/* Point DBREAK0 at the stack guard of the thread, or disarm it for a dummy thread. */
+static ALWAYS_INLINE void xtensa_dbreak_stack_guard_arm(struct k_thread *thread)
+{
+	uint32_t addr = 0U;
+	uint32_t ctrl = 0U;
+
+	if ((thread->base.thread_state & _THREAD_DUMMY) == 0U) {
+		addr = thread->stack_info.start - CONFIG_XTENSA_DBREAK_STACK_GUARD_SIZE;
+		ctrl = XTENSA_DBREAK_STACK_GUARD_CTRL;
+	}
+
+	arch_curr_cpu()->arch.dbreak_owner = thread;
+	__asm__ volatile("wsr.dbreaka0 %0" : : "r"(addr));
+	__asm__ volatile("wsr.dbreakc0 %0" : : "r"(ctrl));
+	__asm__ volatile("dsync" : : : "memory");
+}
+#endif /* CONFIG_XTENSA_DBREAK_STACK_GUARD */
+
 /**
  * @brief Select the context to return to from an interrupt.
  *
@@ -350,6 +378,12 @@ static inline void *return_to(void *interrupted)
 		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
 	}
 #endif /* CONFIG_XTENSA_LAZY_CP_SHARING */
+
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+	if (next != interrupted) {
+		xtensa_dbreak_stack_guard_arm(_current);
+	}
+#endif /* CONFIG_XTENSA_DBREAK_STACK_GUARD */
 
 	return next;
 #else
@@ -918,6 +952,77 @@ void *xtensa_debugint_c(int *interrupted_stack)
 	extern void z_gdb_isr(struct arch_esf *esf);
 
 	z_gdb_isr((void *)interrupted_stack);
+
+	return return_to(interrupted_stack);
+}
+#elif defined(CONFIG_XTENSA_DBREAK_STACK_GUARD)
+BUILD_ASSERT(XCHAL_NUM_DBREAK >= 1, "XTENSA_DBREAK_STACK_GUARD needs a DBREAK register");
+BUILD_ASSERT(IS_POWER_OF_TWO(CONFIG_XTENSA_DBREAK_STACK_GUARD_SIZE),
+	     "CONFIG_XTENSA_DBREAK_STACK_GUARD_SIZE must be 16, 32 or 64");
+
+BUILD_ASSERT((CONFIG_XTENSA_DBREAK_STACK_GUARD_STACK_SIZE % ARCH_STACK_PTR_ALIGN) == 0,
+	     "CONFIG_XTENSA_DBREAK_STACK_GUARD_STACK_SIZE must be a multiple of the stack alignment");
+BUILD_ASSERT(sizeof(_xtensa_irq_stack_frame_a15_t) <= CONFIG_XTENSA_DBREAK_STACK_GUARD_STACK_SIZE,
+	     "CONFIG_XTENSA_DBREAK_STACK_GUARD_STACK_SIZE is too small for an interrupt frame");
+
+K_KERNEL_STACK_ARRAY_DEFINE(z_xtensa_dbreak_stacks, CONFIG_MP_MAX_NUM_CPUS,
+			    CONFIG_XTENSA_DBREAK_STACK_GUARD_STACK_SIZE);
+
+void xtensa_dbreak_stacks_init(void)
+{
+	for (int cpu = 0; cpu < CONFIG_MP_MAX_NUM_CPUS; cpu++) {
+		_kernel.cpus[cpu].arch.dbreak_stack_top =
+			K_KERNEL_STACK_BUFFER(z_xtensa_dbreak_stacks[cpu]) +
+			K_KERNEL_STACK_SIZEOF(z_xtensa_dbreak_stacks[cpu]);
+	}
+}
+
+/* DEBUGCAUSE.DBNUM: the DBREAK register that matched */
+#define DEBUGCAUSE_DBNUM_MASK GENMASK(11, 8)
+
+/**
+ * @brief C handler for the debug exception, reporting a stack guard hit.
+ *
+ * A DBREAK0 match is an access to the stack guard of the thread DBREAK0 was
+ * armed for. While xtensa_switch() saves that thread, _current is already
+ * the incoming thread: such a hit halts the system, as neither thread can be
+ * resumed or aborted safely. Any other debug exception is reported as a CPU
+ * exception.
+ *
+ * @param interrupted_stack Interrupt stack frame of the interrupted context.
+ *
+ * @return Switch handle of the context to return to.
+ */
+void *xtensa_debugint_c(int *interrupted_stack)
+{
+	_xtensa_irq_bsa_t *bsa = ((_xtensa_irq_stack_frame_raw_t *)interrupted_stack)->ptr_to_bsa;
+	uint32_t debugcause;
+	unsigned int reason = K_ERR_CPU_EXCEPTION;
+
+	/* The BSA is on the debug stack; the vector left the interrupted SP in DBREAKA0 */
+	__asm__ volatile("rsr.dbreaka0 %0" : "=r"(bsa->sp));
+	__asm__ volatile("rsr.debugcause %0" : "=r"(debugcause));
+
+	if (((debugcause & DEBUGCAUSE_DBREAK_MASK) != 0U) &&
+	    ((debugcause & DEBUGCAUSE_DBNUM_MASK) == 0U)) {
+		reason = K_ERR_STACK_CHK_FAIL;
+		if (_current_cpu->arch.dbreak_owner != _current) {
+			EXCEPTION_DUMP(" ** Stack guard hit by thread %p during a context switch",
+				       _current_cpu->arch.dbreak_owner);
+			reason = K_ERR_KERNEL_PANIC;
+		}
+	} else {
+		EXCEPTION_DUMP(" ** FATAL DEBUG EXCEPTION, DEBUGCAUSE 0x%x", debugcause);
+	}
+
+	xtensa_fatal_error(reason, (void *)interrupted_stack);
+
+	if (reason == K_ERR_KERNEL_PANIC) {
+		k_fatal_halt(reason);
+	}
+
+	/* The current thread is terminated, see xtensa_excint1_c() */
+	_current_cpu->nested = 1;
 
 	return return_to(interrupted_stack);
 }
