@@ -7866,6 +7866,19 @@ West:
   tests:
     - net.wifi
 
+"West project: libavc":
+  status: maintained
+  maintainers:
+    - changyeon-jo
+  collaborators:
+    - ngphibang
+    - josuah
+  files:
+    - modules/libavc/
+    - tests/modules/libavc/
+  labels:
+    - "area: Video"
+
 "West project: liblc3":
   status: maintained
   maintainers:
