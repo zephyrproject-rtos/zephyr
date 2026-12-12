@@ -25,6 +25,7 @@ LOG_MODULE_REGISTER(net_sock_addr, CONFIG_NET_SOCKETS_LOG_LEVEL);
 
 #include "../../ip/route_ipv4.h"
 #include "../../ip/route_ipv6.h"
+#include "../../ip/ipv6_addr_sel.h"
 
 #if defined(CONFIG_DNS_RESOLVER) || defined(CONFIG_NET_IP)
 #define ANY_RESOLVER
@@ -350,7 +351,153 @@ static bool dst_is_reachable(const struct zsock_addrinfo *ai)
 struct dest_info {
 	int family;
 	bool reachable;
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
+	/* Attributes of the destination D and of Source(D), RFC 6724 ch 6 */
+	bool src_deprecated;
+	uint8_t scope;
+	uint8_t src_scope;
+	uint8_t label;
+	uint8_t src_label;
+	uint8_t precedence;
+	/* CommonPrefixLen(Source(D), D) */
+	uint8_t prefix_len;
+#endif
 };
+
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
+/* Precedence given to IPv4 destinations when IPv4 is preferred, as in the
+ * policy table of RFC 6724 ch 10.3.
+ */
+#define PREFER_IPV4_PRECEDENCE 100U
+
+static void ipv6_dest_info(const struct net_in6_addr *dst, struct dest_info *info)
+{
+	const struct net_in6_addr *src;
+	struct net_if_ipv6_prefix *prefix;
+	struct net_if_addr *ifaddr;
+	struct net_if *iface = NULL;
+	uint8_t max_len = 64U;
+
+	info->scope = net_ipv6_addr_sel_scope(dst);
+	net_ipv6_addr_sel_policy(dst, &info->precedence, &info->label);
+
+	src = net_if_ipv6_select_src_addr(NULL, dst);
+	if (src == NULL || net_ipv6_is_addr_unspecified(src)) {
+		/* Source(D) is undefined, rule 1 orders the destination last */
+		return;
+	}
+
+	info->src_scope = net_ipv6_addr_sel_scope(src);
+	net_ipv6_addr_sel_policy(src, NULL, &info->src_label);
+
+	ifaddr = net_if_ipv6_addr_lookup(src, &iface);
+	if (ifaddr != NULL) {
+		info->src_deprecated = ifaddr->addr_state == NET_ADDR_DEPRECATED;
+
+		prefix = net_if_ipv6_prefix_get(iface, src);
+		if (prefix != NULL) {
+			max_len = prefix->len;
+		}
+	}
+
+	info->prefix_len = net_addr_sel_common_prefix_len(src->s6_addr, dst->s6_addr,
+							  max_len);
+}
+
+static void ipv4_dest_info(const struct net_in_addr *dst, struct dest_info *info)
+{
+	static const struct net_in_addr all_ones = { .s_addr = NET_INADDR_BROADCAST };
+	const struct net_in_addr *src;
+	struct net_if *iface = NULL;
+	struct net_in_addr netmask;
+	uint8_t max_len = 32U;
+
+	info->scope = net_ipv4_addr_sel_scope(dst);
+	net_ipv4_addr_sel_policy(dst, &info->precedence, &info->label);
+
+	if (IS_ENABLED(CONFIG_NET_SOCKETS_DNS_PREFER_IPV4)) {
+		info->precedence = PREFER_IPV4_PRECEDENCE;
+	}
+
+	src = net_if_ipv4_select_src_addr(NULL, dst);
+	if (src == NULL || net_ipv4_is_addr_unspecified(src)) {
+		return;
+	}
+
+	/* IPv4 addresses are never deprecated, RFC 6724 ch 3.2 */
+	info->src_scope = net_ipv4_addr_sel_scope(src);
+	net_ipv4_addr_sel_policy(src, NULL, &info->src_label);
+
+	if (net_if_ipv4_addr_lookup(src, &iface) != NULL) {
+		netmask = net_if_ipv4_get_netmask_by_addr(iface, src);
+		if (netmask.s_addr != 0U) {
+			/* Length of the prefix of the source */
+			max_len = net_addr_sel_common_prefix_len(netmask.s4_addr,
+								 all_ones.s4_addr, 32U);
+		}
+	}
+
+	info->prefix_len = net_addr_sel_common_prefix_len(src->s4_addr, dst->s4_addr,
+							  max_len);
+}
+
+/* Compare two destinations by the rules of RFC 6724 ch 6. Returns a negative
+ * value if a is preferred, a positive value if b is preferred, 0 otherwise.
+ */
+static int addr_sel_compare_dests(const struct dest_info *a, const struct dest_info *b)
+{
+	bool a_match;
+	bool b_match;
+
+	/* Rule 1: Avoid unusable destinations */
+	if (a->reachable != b->reachable) {
+		return a->reachable ? -1 : 1;
+	}
+
+	/* Rule 2: Prefer matching scope */
+	a_match = a->scope == a->src_scope;
+	b_match = b->scope == b->src_scope;
+	if (a_match != b_match) {
+		return a_match ? -1 : 1;
+	}
+
+	/* Rule 3: Avoid deprecated addresses */
+	if (a->src_deprecated != b->src_deprecated) {
+		return a->src_deprecated ? 1 : -1;
+	}
+
+	/* Rule 4 does not apply as there are no home addresses */
+
+	/* Rule 5: Prefer matching label */
+	a_match = a->label == a->src_label;
+	b_match = b->label == b->src_label;
+	if (a_match != b_match) {
+		return a_match ? -1 : 1;
+	}
+
+	/* Rule 6: Prefer higher precedence */
+	if (a->precedence != b->precedence) {
+		return a->precedence > b->precedence ? -1 : 1;
+	}
+
+	/* Rule 7 does not apply as no destination is reached through an
+	 * encapsulating transition mechanism.
+	 */
+
+	/* Rule 8: Prefer smaller scope */
+	if (a->scope != b->scope) {
+		return a->scope < b->scope ? -1 : 1;
+	}
+
+	/* Rule 9: Use longest matching prefix */
+	if (a->family == b->family && a->prefix_len != b->prefix_len) {
+		return a->prefix_len > b->prefix_len ? -1 : 1;
+	}
+
+	/* Rule 10: Otherwise, leave the order unchanged */
+	return 0;
+}
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION */
 
 /* Compare two destinations as per a subset of RFC 6724 section 6. Returns
  * a negative value if a is preferred, a positive value if b is preferred,
@@ -359,6 +506,11 @@ struct dest_info {
 static int compare_dests(const struct dest_info *a, const struct dest_info *b,
 			 int preferred_family)
 {
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
+	ARG_UNUSED(preferred_family);
+
+	return addr_sel_compare_dests(a, b);
+#else
 	/* Rule 1: avoid unusable destinations */
 	if (a->reachable != b->reachable) {
 		return a->reachable ? -1 : 1;
@@ -370,6 +522,7 @@ static int compare_dests(const struct dest_info *a, const struct dest_info *b,
 	}
 
 	return 0;
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION */
 }
 
 /* Order results as per a subset of RFC 6724 section 6. Rule #1: avoid
@@ -383,7 +536,13 @@ static void sort_results(struct zsock_addrinfo *ai_arr, uint16_t count)
 	struct zsock_addrinfo tmp;
 	struct dest_info tmp_info;
 
-	if (!IS_ENABLED(CONFIG_NET_IPV4) || !IS_ENABLED(CONFIG_NET_IPV6) || count < 2U) {
+	if (count < 2U) {
+		return;
+	}
+
+	/* Without the policy table only the address family orders results */
+	if (!IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION) &&
+	    (!IS_ENABLED(CONFIG_NET_IPV4) || !IS_ENABLED(CONFIG_NET_IPV6))) {
 		return;
 	}
 
@@ -391,8 +550,19 @@ static void sort_results(struct zsock_addrinfo *ai_arr, uint16_t count)
 
 	/* Prepare data for sorting */
 	for (uint16_t idx = 0U; idx < count; idx++) {
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
+		info[idx] = (struct dest_info){ 0 };
+#endif
 		info[idx].family = ai_arr[idx].ai_family;
 		info[idx].reachable = dst_is_reachable(&ai_arr[idx]);
+
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION)
+		if (IS_ENABLED(CONFIG_NET_IPV6) && info[idx].family == NET_AF_INET6) {
+			ipv6_dest_info(&net_sin6(ai_arr[idx].ai_addr)->sin6_addr, &info[idx]);
+		} else if (IS_ENABLED(CONFIG_NET_IPV4) && info[idx].family == NET_AF_INET) {
+			ipv4_dest_info(&net_sin(ai_arr[idx].ai_addr)->sin_addr, &info[idx]);
+		}
+#endif
 	}
 
 	/* Stable insertion sort */
@@ -553,7 +723,7 @@ int z_impl_z_zsock_getaddrinfo_internal(const char *host, const char *service,
 		return st1 != DNS_EAI_ADDRFAMILY ? st1 : st2;
 	}
 
-	if (family == NET_AF_UNSPEC) {
+	if (family == NET_AF_UNSPEC || IS_ENABLED(CONFIG_NET_IPV6_ADDR_SELECTION)) {
 		sort_results(ai_state.ai_arr, ai_state.idx);
 	}
 

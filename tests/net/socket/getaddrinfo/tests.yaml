@@ -12,6 +12,9 @@ tests:
   net.socket.get_addr_info.prefer_ipv4:
     extra_configs:
       - CONFIG_NET_SOCKETS_DNS_PREFER_IPV4=y
+  net.socket.get_addr_info.addr_selection:
+    extra_configs:
+      - CONFIG_NET_IPV6_ADDR_SELECTION=y
   net.socket.get_addr_info.timeout:
     extra_configs:
       - CONFIG_NET_SOCKETS_DNS_TIMEOUT=2000

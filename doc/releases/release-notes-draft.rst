@@ -244,6 +244,11 @@ Libraries / Subsystems
     it into datagrams before they are queued for the network driver. A driver that can split
     such blocks itself declares it with :c:func:`net_if_set_gso_limits`. zperf sends several
     datagrams per call with the ``-g`` option of ``zperf udp upload``, see :ref:`zperf`.
+  * :kconfig:option:`CONFIG_NET_IPV6_ADDR_SELECTION` selects source addresses and orders the
+    :c:func:`zsock_getaddrinfo` results with the rules of :rfc:`6724` and the policy table of
+    :rfc:`10076`, which prefers the known-local ULA prefixes learned from Router Advertisements
+    and interface addresses over global addresses. It is off by default, see
+    :ref:`ip_4_6_interface`.
   * Added the :ref:`STUN <stun_interface>` library, a codec for the messages of
     :rfc:`8489` with the attributes of ICE (:rfc:`8445`): parsing, building,
     MESSAGE-INTEGRITY, FINGERPRINT and the address attributes. A device finds out

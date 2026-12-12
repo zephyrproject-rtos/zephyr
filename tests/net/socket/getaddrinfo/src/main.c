@@ -139,6 +139,9 @@ static const uint8_t answer_addrs_v6[][16] = {
 	{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x13 },
 };
 
+/* AAAA records the server answers with */
+static const uint8_t (*answer_v6)[16] = answer_addrs_v6;
+
 /* Answer the query in recv_buf with answer_count_v4 A or answer_count_v6
  * AAAA records
  */
@@ -173,9 +176,9 @@ static void send_answer(int sock, const struct net_sockaddr *addr,
 
 	for (int i = 0; i < count; i++) {
 		const uint8_t *rdata = qtype == DNS_RR_TYPE_A ?
-				       answer_addrs_v4[i] : answer_addrs_v6[i];
+				       answer_addrs_v4[i] : answer_v6[i];
 		uint16_t rdlen = qtype == DNS_RR_TYPE_A ?
-				 sizeof(answer_addrs_v4[i]) : sizeof(answer_addrs_v6[i]);
+				 sizeof(answer_addrs_v4[i]) : sizeof(answer_v6[i]);
 
 		sys_put_be16(0xc00c, &buf[pos]); /* Pointer to the question name */
 		sys_put_be16(qtype, &buf[pos + 2]);
@@ -624,6 +627,119 @@ ZTEST(net_socket_getaddrinfo, test_getaddrinfo_slots)
 	answer_count_v6 = 2;
 	answer_queries = false;
 }
+
+#if defined(CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL)
+/* Check that the results are the two AAAA records in v6_order, with the A
+ * record at v4_pos. Preferring IPv4 gives it the highest precedence, so then
+ * it comes first.
+ */
+static void check_addr_order(const uint8_t (*v6_order)[16], int v4_pos)
+{
+	static const uint8_t addr_v4_mapped[16] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 192, 0, 2, 10
+	};
+	struct zsock_addrinfo hints = { .ai_family = NET_AF_UNSPEC };
+	struct zsock_addrinfo *res = NULL;
+	struct zsock_addrinfo *ai;
+	int idx_v6 = 0;
+	int ret;
+
+	if (IS_ENABLED(CONFIG_NET_SOCKETS_DNS_PREFER_IPV4)) {
+		v4_pos = 0;
+	}
+
+	ret = zsock_getaddrinfo(QUERY_HOST, NULL, &hints, &res);
+	zassert_equal(ret, 0, "Invalid result (%d)", ret);
+
+	ai = res;
+	for (int i = 0; i < 3; i++) {
+		const uint8_t *expected = i == v4_pos ? addr_v4_mapped : v6_order[idx_v6++];
+		struct net_in6_addr addr;
+
+		zassert_not_null(ai, "Missing result %d", i);
+
+		if (ai->ai_family == NET_AF_INET) {
+			net_ipv6_addr_create_v4_mapped(&net_sin(ai->ai_addr)->sin_addr, &addr);
+		} else {
+			net_ipaddr_copy(&addr, &net_sin6(ai->ai_addr)->sin6_addr);
+		}
+
+		zexpect_mem_equal(addr.s6_addr, expected, sizeof(addr.s6_addr),
+				  "Invalid address %d", i);
+		ai = ai->ai_next;
+	}
+
+	zexpect_is_null(ai, "Too many results");
+	zsock_freeaddrinfo(res);
+}
+
+/* RFC 10076 ch 5: a known-local ULA destination goes before a global one,
+ * a ULA destination that only has a global source goes after IPv4.
+ */
+ZTEST(net_socket_getaddrinfo, test_getaddrinfo_known_local_order)
+{
+	static const uint8_t answers_v6[][16] = {
+		{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10 },
+		{ 0xfd, 0x01, 0, 0x02, 0, 0x03, 0, 0x05, 0, 0, 0, 0, 0, 0, 0, 0x10 },
+	};
+	static const uint8_t known_local_first[][16] = {
+		{ 0xfd, 0x01, 0, 0x02, 0, 0x03, 0, 0x05, 0, 0, 0, 0, 0, 0, 0, 0x10 },
+		{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10 },
+	};
+	static const uint8_t global_first[][16] = {
+		{ 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10 },
+		{ 0xfd, 0x01, 0, 0x02, 0, 0x03, 0, 0x05, 0, 0, 0, 0, 0, 0, 0, 0x10 },
+	};
+	struct net_in_addr addr4 = { { { 192, 0, 2, 1 } } };
+	struct net_in6_addr global6 = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+					    0, 0, 0, 0, 0, 0, 0, 0x01 } } };
+	struct net_in6_addr ula6 = { { { 0xfd, 0x01, 0, 0x02, 0, 0x03, 0, 0x04,
+					 0, 0, 0, 0, 0, 0, 0, 0x01 } } };
+	struct net_in6_addr router6 = { { { 0xfe, 0x80, 0, 0, 0, 0, 0, 0,
+					    0, 0, 0, 0, 0, 0, 0, 0xfe } } };
+	struct net_if *eth = net_if_get_first_by_type(&NET_L2_GET_NAME(ETHERNET));
+	struct net_if_router *router;
+
+	zassert_not_null(eth, "No Ethernet interface");
+
+	zassert_not_null(net_if_ipv4_addr_add(eth, &addr4, NET_ADDR_MANUAL, 0),
+			 "Cannot add IPv4 address");
+	zassert_not_null(net_if_ipv6_addr_add(eth, &global6, NET_ADDR_MANUAL, 0),
+			 "Cannot add IPv6 address");
+	router = net_if_ipv6_router_add(eth, &router6, true, 0);
+	zassert_not_null(router, "Cannot add IPv6 router");
+
+	answer_v6 = answers_v6;
+	answer_count_v4 = 1;
+	answer_count_v6 = 2;
+	answer_queries = true;
+
+	/* Only a global source: the ULA destination has no matching label and
+	 * goes after IPv4.
+	 */
+	check_addr_order(global_first, 1);
+
+	/* With a ULA in the same /48 the ULA destination is known-local */
+	zassert_not_null(net_if_ipv6_addr_add(eth, &ula6, NET_ADDR_MANUAL, 0),
+			 "Cannot add IPv6 address");
+	check_addr_order(known_local_first, 2);
+
+	/* A general ULA has a lower precedence than a global address */
+	zassert_ok(net_ipv6_addr_sel_known_local_enable(false));
+	check_addr_order(global_first, 2);
+	zassert_ok(net_ipv6_addr_sel_known_local_enable(true));
+
+	answer_queries = false;
+	answer_count_v4 = 2;
+	answer_count_v6 = 2;
+	answer_v6 = answer_addrs_v6;
+
+	zassert_true(net_if_ipv6_addr_rm(eth, &ula6), "Cannot remove IPv6 address");
+	zassert_true(net_if_ipv6_router_rm(router), "Cannot remove IPv6 router");
+	zassert_true(net_if_ipv6_addr_rm(eth, &global6), "Cannot remove IPv6 address");
+	zassert_true(net_if_ipv4_addr_rm(eth, &addr4), "Cannot remove IPv4 address");
+}
+#endif /* CONFIG_NET_IPV6_ADDR_SELECTION_KNOWN_LOCAL */
 
 ZTEST(net_socket_getaddrinfo, test_getaddrinfo_no_host)
 {

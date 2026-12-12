@@ -57,7 +57,8 @@ The following net-shell commands are implemented:
    "net ipv4", "Print IPv4 specific information and configuration.
    Only available if :kconfig:option:`CONFIG_NET_IPV4` is set."
    "net ipv6", "Print IPv6 specific information and configuration.
-   Only available if :kconfig:option:`CONFIG_NET_IPV6` is set."
+   Only available if :kconfig:option:`CONFIG_NET_IPV6` is set. ``net ipv6 policy`` shows the
+   address selection policy table if :kconfig:option:`CONFIG_NET_IPV6_ADDR_SELECTION` is set."
    "net mem", "Print information about network memory usage. The command will
    print more information if :kconfig:option:`CONFIG_NET_BUF_POOL_USAGE` is set."
    "net nbr", "Print neighbor information. Only available if
