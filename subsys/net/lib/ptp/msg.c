@@ -570,6 +570,7 @@ struct ptp_tlv *ptp_msg_add_tlv(struct ptp_msg *msg, int length)
 	if (tlv_container) {
 		tlv_container->tlv = (struct ptp_tlv *)suffix;
 		msg->header.msg_length += length;
+		sys_slist_append(&msg->tlvs, &tlv_container->node);
 	}
 
 	return tlv_container ? tlv_container->tlv : NULL;
