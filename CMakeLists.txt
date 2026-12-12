@@ -539,15 +539,23 @@ zephyr_compile_options($<TARGET_PROPERTY:compiler,warning_extended>)
 zephyr_compile_options($<$<COMPILE_LANGUAGE:C>:$<TARGET_PROPERTY:compiler,warning_error_implicit_int>>)
 zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:$<TARGET_PROPERTY:compiler-cpp,warning_error_implicit_int>>)
 
-# @Intent: Do not make position independent code / executable
-zephyr_compile_options($<$<COMPILE_LANGUAGE:C>:$<TARGET_PROPERTY:compiler,no_position_independent>>)
-zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:$<TARGET_PROPERTY:compiler,no_position_independent>>)
+if(NOT CONFIG_POSITION_INDEPENDENT)
+  # @Intent: Do not make position independent code / executable
+  zephyr_compile_options($<$<COMPILE_LANGUAGE:C>:$<TARGET_PROPERTY:compiler,no_position_independent>>)
+  zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:$<TARGET_PROPERTY:compiler,no_position_independent>>)
+endif()
 
-# In case of CONFIG_NATIVE_LIBRARY we also don't want position independent code,
-# but we cannot tell that to the linker yet as we are first only doing a
-# relocatable link into a static library
-zephyr_link_libraries_ifndef(CONFIG_NATIVE_LIBRARY
-                             $<TARGET_PROPERTY:linker,no_position_independent>)
+if(CONFIG_POSITION_INDEPENDENT)
+  zephyr_compile_options(-fPIC)
+  # @Intent: Link as a static position independent executable, no dynamic linker
+  zephyr_link_libraries($<TARGET_PROPERTY:linker,position_independent_elf>)
+else()
+  # In case of CONFIG_NATIVE_LIBRARY we also don't want position independent code,
+  # but we cannot tell that to the linker yet as we are first only doing a
+  # relocatable link into a static library
+  zephyr_link_libraries_ifndef(CONFIG_NATIVE_LIBRARY
+                               $<TARGET_PROPERTY:linker,no_position_independent>)
+endif()
 
 if(CONFIG_INSTRUMENTATION)
   # @Intent: Enable function instrumentation injection at compile time
@@ -1520,6 +1528,9 @@ if(CONFIG_GEN_ISR_TABLES)
     COMMAND_EXPAND_LISTS
     )
   set_property(GLOBAL APPEND PROPERTY GENERATED_KERNEL_SOURCE_FILES isr_tables.c)
+
+  # Checked against the final link of position-independent images, see below
+  set(ISR_TABLES_SOURCE_EXECUTABLE ${ZEPHYR_LINK_STAGE_EXECUTABLE})
 endif()
 
 if(CONFIG_SYMTAB)
@@ -2175,6 +2186,17 @@ if(CONFIG_BUILD_OUTPUT_INFO_HEADER)
   list(APPEND
     post_build_byproducts
     ${PROJECT_BINARY_DIR}/include/public/zephyr_image_info.h
+    )
+endif()
+
+if(CONFIG_POSITION_INDEPENDENT AND DEFINED ISR_TABLES_SOURCE_EXECUTABLE)
+  # The ISR tables are generated from addresses in the zephyr_pre0.elf link:
+  # fail the build if the final link moved any section they depend on.
+  list(APPEND
+    post_build_commands
+    COMMAND ${PYTHON_EXECUTABLE} ${ZEPHYR_BASE}/scripts/build/check_pie_link_drift.py
+    --pre0 $<TARGET_FILE:${ISR_TABLES_SOURCE_EXECUTABLE}>
+    --final ${PROJECT_BINARY_DIR}/${KERNEL_ELF_NAME}
     )
 endif()
 

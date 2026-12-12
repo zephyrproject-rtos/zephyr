@@ -23,11 +23,17 @@
 		*(.tbss .tbss.* .gnu.linkonce.tb.* .tcommon);
 	} GROUP_ROM_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
 
+	/*
+	 * Define address symbols from ADDR() and SIZEOF() of their own
+	 * section. GNU ld makes a symbol defined from another script symbol,
+	 * such as __tdata_start + __tdata_size, absolute, so a position
+	 * independent image would relocate the start but not the end.
+	 */
 #if defined(CONFIG_STACK_CANARIES_TLS_PREPEND)
-        PROVIDE(__stack_chk_start = ADDR(stack_chk));
+	PROVIDE(__stack_chk_start = ADDR(stack_chk));
 	PROVIDE(__stack_chk_align = ALIGNOF(stack_chk));
 	PROVIDE(__stack_chk_size = (SIZEOF(stack_chk) + __stack_chk_align - 1) & ~(__stack_chk_align - 1));
-	PROVIDE(__stack_chk_end = __stack_chk_start + __stack_chk_size);
+	PROVIDE(__stack_chk_end = ADDR(stack_chk) + ALIGN(SIZEOF(stack_chk), ALIGNOF(stack_chk)));
 #endif /* CONFIG_STACK_CANARIES_TLS_PREPEND */
 
 	/*
@@ -39,20 +45,20 @@
 	PROVIDE(__tdata_start = ADDR(tdata));
 	PROVIDE(__tdata_align = ALIGNOF(tdata));
 	PROVIDE(__tdata_size = (SIZEOF(tdata) + __tdata_align - 1) & ~(__tdata_align - 1));
-	PROVIDE(__tdata_end = __tdata_start + __tdata_size);
+	PROVIDE(__tdata_end = ADDR(tdata) + ALIGN(SIZEOF(tdata), ALIGNOF(tdata)));
 
 	PROVIDE(__tbss_align = ALIGNOF(tbss));
 	PROVIDE(__tbss_start = ADDR(tbss));
 	PROVIDE(__tbss_size = (SIZEOF(tbss) + __tbss_align - 1) & ~(__tbss_align - 1));
-	PROVIDE(__tbss_end = __tbss_start + __tbss_size);
+	PROVIDE(__tbss_end = ADDR(tbss) + ALIGN(SIZEOF(tbss), ALIGNOF(tbss)));
 
 #if defined(CONFIG_STACK_CANARIES_TLS_PREPEND)
-	PROVIDE(__tls_start = __stack_chk_start);
+	PROVIDE(__tls_start = ADDR(stack_chk));
 	PROVIDE(__tls_size = __tbss_end - __stack_chk_start);
 #else
-	PROVIDE(__tls_start = __tdata_start);
+	PROVIDE(__tls_start = ADDR(tdata));
 	PROVIDE(__tls_size = __tbss_end - __tdata_start);
 #endif /* CONFIG_STACK_CANARIES_TLS_PREPEND */
-	PROVIDE(__tls_end = __tbss_end);
+	PROVIDE(__tls_end = ADDR(tbss) + ALIGN(SIZEOF(tbss), ALIGNOF(tbss)));
 
 #endif /* CONFIG_THREAD_LOCAL_STORAGE */
