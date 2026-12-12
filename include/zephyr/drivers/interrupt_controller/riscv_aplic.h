@@ -286,6 +286,15 @@ void riscv_aplic_config_src(const struct device *dev, unsigned int src, unsigned
  */
 void riscv_aplic_enable_src(const struct device *dev, unsigned int src, bool enable);
 
+/**
+ * @brief Check if a riscv APLIC-specific interrupt line is enabled
+ *
+ * @param local_irq Local IRQ number to check
+ *
+ * @return 1 if enabled, 0 otherwise
+ */
+int riscv_aplic_is_enabled(uint32_t local_irq);
+
 #if defined(CONFIG_RISCV_APLIC_MSI) || defined(__DOXYGEN__)
 /**
  * @brief Configure MSI routing for an interrupt source
