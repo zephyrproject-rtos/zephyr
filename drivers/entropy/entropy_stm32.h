@@ -41,6 +41,8 @@ static inline void ll_rng_enable_it(RNG_TypeDef *RNGx)
 #	if defined(CONFIG_SOC_STM32WB09XX)
 		LL_RNG_EnableEnErrorIrq(RNGx);
 		LL_RNG_EnableEnFfFullIrq(RNGx);
+#	elif defined(CONFIG_SOC_SERIES_STM32MP13X)
+		stm32_reg_set_bits(&RNGx->CR, RNG_CR_IE);
 #	else
 		LL_RNG_EnableIT(RNGx);
 #	endif
@@ -54,6 +56,8 @@ static inline uint32_t ll_rng_is_active_seis(RNG_TypeDef *RNGx)
 #elif defined(CONFIG_SOC_SERIES_STM32WB0X)
 	/* STM32WB05 / STM32WB06 / STM32WB07 */
 	return LL_RNG_IsActiveFlag_FAULT(RNGx);
+#elif defined(CONFIG_SOC_SERIES_STM32MP13X)
+	return stm32_reg_read_bits(&RNGx->SR, RNG_SR_SEIS) != 0U;
 #else
 	return LL_RNG_IsActiveFlag_SEIS(RNGx);
 #endif /* CONFIG_SOC_SERIES_STM32WB0X */
@@ -67,6 +71,8 @@ static inline void ll_rng_clear_seis(RNG_TypeDef *RNGx)
 #elif defined(CONFIG_SOC_SERIES_STM32WB0X)
 	/* STM32WB05 / STM32WB06 / STM32WB07 */
 	LL_RNG_ClearFlag_FAULT(RNGx);
+#elif defined(CONFIG_SOC_SERIES_STM32MP13X)
+	stm32_reg_write(&RNGx->SR, ~RNG_SR_SEIS);
 #else
 	LL_RNG_ClearFlag_SEIS(RNGx);
 #endif /* CONFIG_SOC_SERIES_STM32WB0X */
@@ -74,7 +80,9 @@ static inline void ll_rng_clear_seis(RNG_TypeDef *RNGx)
 
 static inline uint32_t ll_rng_is_active_secs(RNG_TypeDef *RNGx)
 {
-#if !defined(CONFIG_SOC_SERIES_STM32WB0X)
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	return stm32_reg_read_bits(&RNGx->SR, RNG_SR_SECS) != 0U;
+#elif !defined(CONFIG_SOC_SERIES_STM32WB0X)
 	return LL_RNG_IsActiveFlag_SECS(RNGx);
 #else
 	/**
@@ -93,6 +101,8 @@ static inline uint32_t ll_rng_is_active_drdy(RNG_TypeDef *RNGx)
 #elif defined(CONFIG_SOC_SERIES_STM32WB0X)
 	/* STM32WB05 / STM32WB06 / STM32WB07 */
 	return LL_RNG_IsActiveFlag_RNGRDY(RNGx);
+#elif defined(CONFIG_SOC_SERIES_STM32MP13X)
+	return stm32_reg_read_bits(&RNGx->SR, RNG_SR_DRDY) != 0U;
 #else
 	return LL_RNG_IsActiveFlag_DRDY(RNGx);
 #endif /* CONFIG_SOC_SERIES_STM32WB0X */
@@ -125,7 +135,88 @@ static inline rng_sample_t ll_rng_read_rand_data(RNG_TypeDef *RNGx)
 #elif defined(CONFIG_SOC_SERIES_STM32WB0X)
 	/* STM32WB05 / STM32WB06 / STM32WB07 */
 	return LL_RNG_ReadRandData16(RNGx);
+#elif defined(CONFIG_SOC_SERIES_STM32MP13X)
+	return stm32_reg_read(&RNGx->DR);
 #else
 	return LL_RNG_ReadRandData32(RNGx);
 #endif /* CONFIG_SOC_SERIES_STM32WB0X */
 }
+
+static inline void ll_rng_enable(RNG_TypeDef *RNGx)
+{
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	stm32_reg_set_bits(&RNGx->CR, RNG_CR_RNGEN);
+#else
+	LL_RNG_Enable(RNGx);
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+}
+
+static inline void ll_rng_disable(RNG_TypeDef *RNGx)
+{
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	stm32_reg_clear_bits(&RNGx->CR, RNG_CR_RNGEN);
+#else
+	LL_RNG_Disable(RNGx);
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+}
+
+static inline uint32_t ll_rng_is_enabled(RNG_TypeDef *RNGx)
+{
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	return stm32_reg_read_bits(&RNGx->CR, RNG_CR_RNGEN) != 0U;
+#else
+	return LL_RNG_IsEnabled(RNGx);
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+}
+
+#if defined(RNG_CR_CONDRST)
+static inline void ll_rng_enable_cond_reset(RNG_TypeDef *RNGx)
+{
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	stm32_reg_set_bits(&RNGx->CR, RNG_CR_CONDRST);
+#else
+	LL_RNG_EnableCondReset(RNGx);
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+}
+
+static inline void ll_rng_disable_cond_reset(RNG_TypeDef *RNGx)
+{
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	stm32_reg_clear_bits(&RNGx->CR, RNG_CR_CONDRST);
+#else
+	LL_RNG_DisableCondReset(RNGx);
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+}
+
+static inline uint32_t ll_rng_is_enabled_cond_reset(RNG_TypeDef *RNGx)
+{
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	return stm32_reg_read_bits(&RNGx->CR, RNG_CR_CONDRST) != 0U;
+#else
+	return LL_RNG_IsEnabledCondReset(RNGx);
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+}
+#endif /* RNG_CR_CONDRST */
+
+static inline uint32_t ll_rng_is_active_cecs(RNG_TypeDef *RNGx)
+{
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	return stm32_reg_read_bits(&RNGx->SR, RNG_SR_CECS) != 0U;
+#elif !defined(CONFIG_SOC_SERIES_STM32WB0X)
+	return LL_RNG_IsActiveFlag_CECS(RNGx);
+#else
+	/* STM32WB0x RNG has no clock error detection */
+	return 0;
+#endif /* CONFIG_SOC_SERIES_STM32WB0X */
+}
+
+#if defined(PKA) && !defined(CONFIG_SOC_SERIES_STM32WB0X)
+static inline uint32_t ll_pka_is_enabled(void)
+{
+#if defined(CONFIG_SOC_SERIES_STM32MP13X)
+	return stm32_reg_read_bits(&PKA->CR, PKA_CR_EN) != 0U;
+#else
+	return LL_PKA_IsEnabled(PKA);
+#endif /* CONFIG_SOC_SERIES_STM32MP13X */
+}
+#endif /* PKA && !CONFIG_SOC_SERIES_STM32WB0X */

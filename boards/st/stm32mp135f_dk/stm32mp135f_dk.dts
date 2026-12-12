@@ -23,6 +23,7 @@
 		zephyr,sram = &ddr_data;
 		zephyr,console = &uart4;
 		zephyr,shell-uart = &uart4;
+		zephyr,entropy = &rng;
 		zephyr,display = &ltdc;
 		zephyr,touch = &gt911;
 	};
@@ -142,7 +143,7 @@
 	mul-n = <50>;
 	div-p = <12>;
 	div-q = <60>;
-	div-r = <6>;
+	div-r = <34>;
 	fracn = <0>;
 	status = "okay";
 };
@@ -432,6 +433,10 @@ csi_interface: &dcmipp {
 };
 
 &cryp {
+	status = "okay";
+};
+
+&rng {
 	status = "okay";
 };
 

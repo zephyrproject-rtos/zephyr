@@ -1,0 +1,9 @@
+common:
+  tags:
+    - drivers
+    - entropy
+  filter: CONFIG_ENTROPY_HAS_DRIVER
+tests:
+  drivers.entropy.statistical_check:
+    integration_platforms:
+      - native_sim
