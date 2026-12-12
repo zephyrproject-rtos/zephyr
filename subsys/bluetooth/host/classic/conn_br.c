@@ -50,14 +50,70 @@ void bt_sco_cleanup(struct bt_conn *sco_conn)
 	bt_conn_unref(sco_conn);
 }
 
+/* Held from the address lookup to the state change of a new object, by
+ * bt_conn_create_br() and bt_conn_br_lookup_or_add_incoming(), so that only
+ * one object is added for a peer. A mutex, as the lookup and the state change
+ * can block: both log.
+ */
+static K_MUTEX_DEFINE(create_lock);
+
+struct bt_conn *bt_conn_br_lookup_or_add_incoming(const bt_addr_t *peer, bool add, bool *added)
+{
+	struct bt_conn *conn;
+
+	(void)k_mutex_lock(&create_lock, K_FOREVER);
+
+	if (added != NULL) {
+		*added = false;
+	}
+
+	conn = bt_conn_lookup_addr_br(peer);
+	if (conn == NULL && add) {
+		conn = bt_conn_add_br(peer);
+		if (conn != NULL) {
+			/* The role is peripheral by default. If CONFIG_BT_ACCEPT_CONN_AS_CENTRAL is
+			 * enabled, the role will be updated by the role change event if the role
+			 * switch is accepted by the peer device.
+			 */
+			conn->role = BT_CONN_ROLE_PERIPHERAL;
+			atomic_set_bit(conn->flags, BT_CONN_BR_ACCEPT_PENDING);
+			/* From here on the address lookup finds the connection */
+			bt_conn_set_state(conn, BT_CONN_INITIATING);
+
+			if (added != NULL) {
+				*added = true;
+			}
+		}
+	}
+
+	(void)k_mutex_unlock(&create_lock);
+
+	return conn;
+}
+
+bool bt_conn_br_setup_abandoned(const struct bt_conn *conn)
+{
+	return conn->state == BT_CONN_INITIATING &&
+	       !atomic_test_bit(conn->flags, BT_CONN_BR_CREATE_PENDING) &&
+	       !atomic_test_bit(conn->flags, BT_CONN_BR_ACCEPT_PENDING);
+}
+
+void bt_conn_br_setup_cmd_failed(struct bt_conn *conn, int flag, uint8_t err)
+{
+	atomic_clear_bit(conn->flags, flag);
+
+	/* Only while it is being set up: a Connection Complete event can bring
+	 * it up meanwhile
+	 */
+	if (!atomic_test_bit(conn->flags, BT_CONN_BR_CREATE_PENDING) &&
+	    !atomic_test_bit(conn->flags, BT_CONN_BR_ACCEPT_PENDING)) {
+		(void)bt_conn_set_disconnected_if(conn, BT_CONN_INITIATING, err);
+	}
+}
+
 struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 				  const struct bt_br_conn_param *param)
 {
-	/* Another call for the peer either finds the object or is found by the
-	 * lookup. A mutex, as the lookup and the state change can block: both
-	 * log.
-	 */
-	static K_MUTEX_DEFINE(create_lock);
 	struct bt_hci_cp_connect *cp;
 	struct bt_conn *conn;
 	struct net_buf *buf;
@@ -70,6 +126,9 @@ struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 		return NULL;
 	}
 
+	/* Another call for the peer, or a connection request from it, either
+	 * finds the object or is found by the lookup
+	 */
 	(void)k_mutex_lock(&create_lock, K_FOREVER);
 
 	conn = bt_conn_lookup_addr_br(peer);
@@ -92,22 +151,18 @@ struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 		return NULL;
 	}
 
+	conn->role = BT_CONN_ROLE_CENTRAL;
+	atomic_set_bit(conn->flags, BT_CONN_BR_CREATE_PENDING);
 	/* From here on the address lookup finds the connection */
 	bt_conn_set_state(conn, BT_CONN_INITIATING);
-	conn->role = BT_CONN_ROLE_CENTRAL;
 
 	(void)k_mutex_unlock(&create_lock);
 
 	buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!buf) {
-		/* A connection from the peer can have completed on the object
-		 * meanwhile, and another call can have been handed it
-		 */
-		if (conn->state == BT_CONN_INITIATING) {
-			conn->err = BT_HCI_ERR_UNSPECIFIED;
-			bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
-		}
-
+		/* Another call can have been handed the object meanwhile */
+		bt_conn_br_setup_cmd_failed(conn, BT_CONN_BR_CREATE_PENDING,
+					    BT_HCI_ERR_UNSPECIFIED);
 		bt_conn_unref(conn);
 		return NULL;
 	}
@@ -123,14 +178,9 @@ struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 	cp->clock_offset = 0x0000; /* TODO used cached clock offset */
 
 	if (bt_hci_cmd_send_sync(BT_HCI_OP_CONNECT, buf, NULL) < 0) {
-		/* A connection from the peer can have completed on the object
-		 * meanwhile, and another call can have been handed it
-		 */
-		if (conn->state == BT_CONN_INITIATING) {
-			conn->err = BT_HCI_ERR_UNSPECIFIED;
-			bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
-		}
-
+		/* Another call can have been handed the object meanwhile */
+		bt_conn_br_setup_cmd_failed(conn, BT_CONN_BR_CREATE_PENDING,
+					    BT_HCI_ERR_UNSPECIFIED);
 		bt_conn_unref(conn);
 		return NULL;
 	}
