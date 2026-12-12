@@ -159,3 +159,20 @@ tests:
       type: multi_line
       regex:
         - "Disk mounted"
+  sample.filesystem.fat_fs.sdhc_spi.renesas_ra_sau_spi:
+    depends_on: spi
+    min_ram: 12
+    filter: dt_compat_enabled("zephyr,sdhc-spi-slot") and dt_compat_enabled("renesas,ra-spi-sau")
+    harness: console
+    harness_config:
+      fixture: fixture_sdhc
+      type: multi_line
+      regex:
+        - "Block count"
+        - "Sector size"
+        - "Memory Size"
+        - "Disk mounted"
+    integration_platforms:
+      - fpb_ra0e1
+    platform_allow:
+      - fpb_ra0e1

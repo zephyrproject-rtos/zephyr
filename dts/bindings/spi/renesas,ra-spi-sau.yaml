@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Renesas Electronics Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+description: Renesas RA SAU SPI
+
+compatible: "renesas,ra-spi-sau"
+
+include: [spi-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  pinctrl-0:
+    required: true
+    description: |
+      Pin configuration for the SCK, SI and SO signals of the channel. SCK must
+      be the first pin of the state: a pinctrl state does not name its pins, and
+      the driver takes the first entry as the clock, which it needs to drive SCK
+      as an input in peripheral mode.
+
+  pinctrl-names:
+    required: true
+
+  overrun-character:
+    required: true
+    const: 0xff
+    description: |
+      The serial data output only carries what is written to the data
+      register, and the FSP SAU SPI module writes 0xff when it has no transmit
+      buffer, so this is the only value the driver can send.
+
+  reg:
+    required: true
+    description: |
+      The two digits of the SPImn instance name in the hardware manual, written
+      as a hexadecimal number: SPI11 is <0x11>. It is the node unit address only
+      and does not encode the SAU unit or channel; those come from sau-channel.
+
+  sau-channel:
+    type: phandle
+    required: true
+    description: |
+      SAU channel used for this Simplified SPI instance. Simplified SPI uses
+      exactly one SAU channel for SCK, SI and SO, so a single phandle fully
+      identifies the instance. The channel node provides the channel index,
+      the SAU unit (through its parent), the interrupt and the clock.
