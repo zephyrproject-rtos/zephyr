@@ -9,10 +9,11 @@ menuconfig ICM4268X
 	bool "ICM4268X Six-Axis Motion Tracking Device"
 	default y
 	depends on DT_HAS_INVENSENSE_ICM4268X_ENABLED
-	select SPI
+	select SPI if $(dt_compat_on_bus,$(DT_COMPAT_INVENSENSE_ICM4268X),spi)
+	select I2C if $(dt_compat_on_bus,$(DT_COMPAT_INVENSENSE_ICM4268X),i2c)
 	select RTIO_WORKQ if SENSOR_ASYNC_API
 	help
-	  Enable driver for ICM4268X SPI-based six-axis motion tracking device.
+	  Enable driver for ICM4268X six-axis motion tracking device on SPI or I2C.
 
 if ICM4268X
 
@@ -66,6 +67,7 @@ config ICM4268X_STREAM
 	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_INVENSENSE_ICM4268X),int-gpios)
 	help
 	  Use this config option to enable streaming sensor data via RTIO subsystem.
+	  Streaming is supported on SPI only; it returns -ENOTSUP on I2C.
 
 config ICM4268X_TRIGGER
 	bool

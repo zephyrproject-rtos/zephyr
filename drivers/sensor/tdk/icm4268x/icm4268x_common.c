@@ -50,6 +50,7 @@ int icm4268x_reset(const struct device *dev)
 {
 	int res;
 	uint8_t value;
+	const struct icm4268x_dev_cfg *dev_cfg = dev->config;
 	struct icm4268x_dev_data *dev_data = dev->data;
 	uint8_t expected_who_am_i;
 
@@ -77,6 +78,14 @@ int icm4268x_reset(const struct device *dev)
 	if (FIELD_GET(BIT_RESET_DONE_INT, value) != 1) {
 		LOG_ERR("unexpected RESET_DONE value, %i", value);
 		return -EINVAL;
+	}
+
+	if (dev_cfg->bus_io->setup != NULL) {
+		res = dev_cfg->bus_io->setup(&dev_cfg->bus);
+		if (res != 0) {
+			LOG_ERR("Failed to set up the serial interface");
+			return res;
+		}
 	}
 
 	res = icm4268x_reg_read(dev, REG_WHO_AM_I, &value, 1);

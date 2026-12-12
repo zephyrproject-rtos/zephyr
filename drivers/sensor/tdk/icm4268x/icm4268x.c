@@ -363,6 +363,16 @@ void icm4268x_unlock(const struct device *dev)
 #define ICM4268X_SPI_CFG                                                                           \
 	SPI_OP_MODE_CONTROLLER | SPI_MODE_CPOL | SPI_MODE_CPHA | SPI_WORD_SET(8) | SPI_TRANSFER_MSB
 
+#define ICM4268X_BUS_CFG(inst)                                                                     \
+	COND_CODE_1(DT_INST_ON_BUS(inst, i2c),                                                     \
+		    (.bus.i2c = I2C_DT_SPEC_INST_GET(inst), .bus_io = &icm4268x_bus_io_i2c,),      \
+		    (.bus.spi = SPI_DT_SPEC_INST_GET(inst, ICM4268X_SPI_CFG),                      \
+		     .bus_io = &icm4268x_bus_io_spi,))
+
+/* FIFO streaming uses an SPI RTIO iodev */
+#define ICM4268X_INST_STREAM(inst)                                                                 \
+	UTIL_AND(IS_ENABLED(CONFIG_ICM4268X_STREAM), DT_INST_ON_BUS(inst, spi))
+
 #define ICM4268X_RTIO_DEFINE(inst)                                                                 \
 	SPI_DT_IODEV_DEFINE(icm4268x_spi_iodev_##inst, DT_DRV_INST(inst), ICM4268X_SPI_CFG);       \
 	RTIO_DEFINE(icm4268x_rtio_##inst, 32, 32);
@@ -382,7 +392,7 @@ void icm4268x_unlock(const struct device *dev)
 		.gyro_fs = DT_INST_PROP(inst, gyro_fs),				\
 		.gyro_odr = DT_INST_PROP(inst, gyro_odr),			\
 		.temp_dis = false,						\
-		.fifo_en = IS_ENABLED(CONFIG_ICM4268X_STREAM),			\
+		.fifo_en = ICM4268X_INST_STREAM(inst),				\
 		.batch_ticks = 0,						\
 		.fifo_hires = DT_INST_PROP(inst, fifo_hires),			\
 		.interrupt1_drdy = false,					\
@@ -399,16 +409,16 @@ void icm4268x_unlock(const struct device *dev)
 	}
 
 #define ICM4268X_DEFINE_DATA(inst)                                                                 \
-	IF_ENABLED(CONFIG_ICM4268X_STREAM, (ICM4268X_RTIO_DEFINE(inst)));                          \
+	COND_CODE_1(ICM4268X_INST_STREAM(inst), (ICM4268X_RTIO_DEFINE(inst)), ());                \
 	static struct icm4268x_dev_data icm4268x_driver_##inst = {                                 \
 		.cfg = ICM42688_DT_CONFIG_INIT(inst),                                              \
-		IF_ENABLED(CONFIG_ICM4268X_STREAM,						   \
+		COND_CODE_1(ICM4268X_INST_STREAM(inst),					   \
 		(										   \
 			.bus.rtio = {								   \
 				.ctx = &icm4268x_rtio_##inst,					   \
 				.iodev = &icm4268x_spi_iodev_##inst,				   \
 			},									   \
-		))										   \
+		), ())										   \
 	};
 
 /** The rest of the Device-tree configuration is validated in the YAML
@@ -444,8 +454,7 @@ void icm4268x_unlock(const struct device *dev)
 	ICM4268X_DEFINE_DATA(inst);                                                                \
                                                                                                    \
 	static const struct icm4268x_dev_cfg icm4268x_cfg_##inst = {                               \
-		.bus.spi = SPI_DT_SPEC_INST_GET(inst, ICM4268X_SPI_CFG),                           \
-		.bus_io = &icm4268x_bus_io_spi,                                                    \
+		ICM4268X_BUS_CFG(inst)                                                             \
 		.gpio_int1 = GPIO_DT_SPEC_INST_GET_OR(inst, int_gpios, {0}),                       \
 		.clk_dev = COND_CODE_1(DT_INST_CLOCKS_HAS_IDX(inst, 0),                            \
 				       (DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst))), (NULL)),        \
