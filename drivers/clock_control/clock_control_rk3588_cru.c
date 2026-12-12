@@ -14,6 +14,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/dt-bindings/clock/rk3588-cru.h>
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/util.h>
@@ -523,6 +524,7 @@ struct clock_control_rk3588_config {
 
 struct clock_control_rk3588_data {
 	DEVICE_MMIO_RAM;
+	struct k_spinlock lock;
 };
 
 static const struct rk3588_cru_node *rk3588_cru_node_lookup(uint16_t clk_id)
@@ -539,19 +541,12 @@ static const struct rk3588_cru_node *rk3588_cru_node_lookup(uint16_t clk_id)
 static const struct rk3588_cru_node *rk3588_cru_subsys_lookup(clock_control_subsys_t sys)
 {
 	uintptr_t raw_id = (uintptr_t)sys;
-	const struct rk3588_cru_node *node;
 
 	if (raw_id > UINT16_MAX) {
 		return NULL;
 	}
 
-	node = rk3588_cru_node_lookup((uint16_t)raw_id);
-	if ((node == NULL) || (node->type == RK3588_NODE_FIXED) ||
-	    (node->type == RK3588_NODE_EXTERNAL)) {
-		return NULL;
-	}
-
-	return node;
+	return rk3588_cru_node_lookup((uint16_t)raw_id);
 }
 
 static const struct rk3588_cru_pll *rk3588_cru_pll_lookup(uint16_t clk_id)
@@ -1110,7 +1105,10 @@ static int clock_control_rk3588_init(const struct device *dev)
 
 static int clock_control_rk3588_on(const struct device *dev, clock_control_subsys_t sys)
 {
+	struct clock_control_rk3588_data *data = dev->data;
 	const struct rk3588_cru_node *node = rk3588_cru_subsys_lookup(sys);
+	k_spinlock_key_t key;
+	int ret;
 
 	if (node == NULL) {
 		LOG_ERR("unknown clock id %lu", (unsigned long)(uintptr_t)sys);
@@ -1120,12 +1118,18 @@ static int clock_control_rk3588_on(const struct device *dev, clock_control_subsy
 		return -ENOTSUP;
 	}
 
-	return rk3588_cru_node_enable(DEVICE_MMIO_GET(dev), node);
+	key = k_spin_lock(&data->lock);
+	ret = rk3588_cru_node_enable(DEVICE_MMIO_GET(dev), node);
+	k_spin_unlock(&data->lock, key);
+
+	return ret;
 }
 
 static int clock_control_rk3588_off(const struct device *dev, clock_control_subsys_t sys)
 {
+	struct clock_control_rk3588_data *data = dev->data;
 	const struct rk3588_cru_node *node = rk3588_cru_subsys_lookup(sys);
+	k_spinlock_key_t key;
 
 	if (node == NULL) {
 		LOG_ERR("unknown clock id %lu", (unsigned long)(uintptr_t)sys);
@@ -1139,7 +1143,9 @@ static int clock_control_rk3588_off(const struct device *dev, clock_control_subs
 	}
 
 	/* Only gate the requested leaf; parents may be shared by other consumers. */
+	key = k_spin_lock(&data->lock);
 	rk3588_cru_gate_write(DEVICE_MMIO_GET(dev), node->gate_off, node->gate_shift, false);
+	k_spin_unlock(&data->lock, key);
 
 	return 0;
 }
@@ -1147,32 +1153,46 @@ static int clock_control_rk3588_off(const struct device *dev, clock_control_subs
 static int clock_control_rk3588_get_rate(const struct device *dev, clock_control_subsys_t sys,
 					 uint32_t *rate)
 {
+	struct clock_control_rk3588_data *data = dev->data;
 	const struct rk3588_cru_node *node = rk3588_cru_subsys_lookup(sys);
+	k_spinlock_key_t key;
+	int ret;
 
 	if (rate == NULL) {
 		return -EINVAL;
 	}
 	if (node == NULL) {
-		return -ENOTSUP;
+		return -EINVAL;
 	}
 
-	return rk3588_cru_node_get_rate(DEVICE_MMIO_GET(dev), node, rate);
+	key = k_spin_lock(&data->lock);
+	ret = rk3588_cru_node_get_rate(DEVICE_MMIO_GET(dev), node, rate);
+	k_spin_unlock(&data->lock, key);
+
+	return ret;
 }
 
 static int clock_control_rk3588_set_rate(const struct device *dev, clock_control_subsys_t sys,
 					 clock_control_subsys_rate_t rate)
 {
+	struct clock_control_rk3588_data *data = dev->data;
 	const struct rk3588_cru_node *node = rk3588_cru_subsys_lookup(sys);
 	uintptr_t req_rate = (uintptr_t)rate;
+	k_spinlock_key_t key;
+	int ret;
 
 	if (node == NULL) {
-		return -ENOTSUP;
+		return -EINVAL;
 	}
 	if ((req_rate == 0U) || (req_rate > UINT32_MAX)) {
 		return -EINVAL;
 	}
 
-	return rk3588_cru_node_set_rate(DEVICE_MMIO_GET(dev), node, (uint32_t)req_rate);
+	key = k_spin_lock(&data->lock);
+	ret = rk3588_cru_node_set_rate(DEVICE_MMIO_GET(dev), node, (uint32_t)req_rate);
+	k_spin_unlock(&data->lock, key);
+
+	return ret;
 }
 
 static DEVICE_API(clock_control, clock_control_rk3588_api) = {
