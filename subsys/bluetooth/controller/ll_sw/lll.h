@@ -619,6 +619,24 @@ int8_t lll_radio_tx_pwr_min_get(void);
 int8_t lll_radio_tx_pwr_max_get(void);
 int8_t lll_radio_tx_pwr_floor(int8_t tx_pwr_lvl);
 
+/*
+ * Entropy helpers.
+ *
+ * The entropy source must provide the full requested length in O(1)
+ * execution time from the caller's perspective.
+ *
+ * lll_csrand_get() and lll_rand_get() run in thread context and block until
+ * the buffer is filled.
+ *
+ * lll_csrand_isr_get() and lll_rand_isr_get() run in interrupt context and
+ * do not sleep; they make a single non-blocking attempt and fail instead of
+ * returning partial data, so the source must keep enough entropy buffered to
+ * serve them in O(1) execution time.
+ *
+ * All of them return 0 when the buffer has been filled with random data,
+ * and a negative errno code otherwise; a caller must not use a buffer that
+ * was only partially filled.
+ */
 int lll_csrand_get(void *buf, size_t len);
 int lll_csrand_isr_get(void *buf, size_t len);
 int lll_rand_get(void *buf, size_t len);
