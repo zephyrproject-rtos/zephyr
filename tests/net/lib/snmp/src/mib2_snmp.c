@@ -3,12 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <string.h>
 
 #include <zephyr/net/snmp.h>
 #include <zephyr/ztest.h>
 
 #include "helpers.h"
+#include "mib2_snmp.h"
 #include "test_objects.h"
 
 #define SNMP_GROUP(n) 1, 3, 6, 1, 2, 1, 11, (n)
@@ -64,9 +66,94 @@ static void read_counters(struct counters *c)
 	c->proxy_drops = rsp->vb[6].u32;
 }
 
+/* A storage of snmpEnableAuthenTraps with failure injection; it ignores
+ * other items.
+ */
+static uint8_t traps_data[8];
+static size_t traps_len;
+static bool traps_present;
+static bool load_overflows;
+static bool store_fails;
+static int stores;
+
+static int fake_load(enum snmp_storage_item item, void *buf, size_t size)
+{
+	if (item != SNMP_STORAGE_AUTHEN_TRAPS) {
+		return -ENOENT;
+	}
+
+	if (load_overflows) {
+		return (int)size + 1;
+	}
+
+	if (!traps_present) {
+		return -ENOENT;
+	}
+
+	if (traps_len > size) {
+		return -EMSGSIZE;
+	}
+
+	memcpy(buf, traps_data, traps_len);
+
+	return (int)traps_len;
+}
+
+static int fake_store(enum snmp_storage_item item, const void *data, size_t len)
+{
+	if (item != SNMP_STORAGE_AUTHEN_TRAPS) {
+		return 0;
+	}
+
+	stores++;
+
+	if (store_fails) {
+		return -EIO;
+	}
+
+	zassert_true(len <= sizeof(traps_data));
+	memcpy(traps_data, data, len);
+	traps_len = len;
+	traps_present = true;
+
+	return 0;
+}
+
+static const struct snmp_storage fake = {.load = fake_load, .store = fake_store};
+
+static void preset(const void *data, size_t len)
+{
+	zassert_true(len <= sizeof(traps_data));
+	memcpy(traps_data, data, len);
+	traps_len = len;
+	traps_present = true;
+}
+
+static void expect_gen_err(void)
+{
+	const struct req_vb get[] = {VB_NULL(ENABLE_AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get, ARRAY_SIZE(get));
+	zassert_not_null(rsp);
+	expect_error(rsp, SNMP_ERR_GEN_ERR, 1);
+}
+
+static int32_t authen_traps(void)
+{
+	return get_int32(OID(ENABLE_AUTHEN_TRAPS, 0), OID_LEN(ENABLE_AUTHEN_TRAPS, 0));
+}
+
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
+
+	memset(traps_data, 0, sizeof(traps_data));
+	traps_len = 0U;
+	traps_present = false;
+	load_overflows = false;
+	store_fails = false;
+	stores = 0;
 
 	test_c_reset();
 	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
@@ -202,6 +289,91 @@ ZTEST(snmp_mib2_snmp, test_enable_authen_traps)
 	zassert_equal(rsp->vb[0].i32, 1);
 }
 
+/* The switch is read from the storage at every read. Nothing stored means
+ * enabled; anything but one byte holding 1 or 2 is an error.
+ */
+ZTEST(snmp_mib2_snmp, test_authen_traps_stored)
+{
+	static const uint8_t disabled = 2;
+	static const uint8_t neither = 3;
+	static const uint8_t two_bytes[] = {1, 0};
+	bool enabled;
+
+	preset(&disabled, sizeof(disabled));
+	zassert_ok(snmp_agent_set_storage(&fake));
+	zassert_equal(authen_traps(), 2);
+	zassert_ok(snmp_mib2_snmp_authen_traps_get(&enabled));
+	zassert_false(enabled);
+
+	preset(&neither, sizeof(neither));
+	expect_gen_err();
+	zassert_equal(snmp_mib2_snmp_authen_traps_get(&enabled), -EIO);
+	preset(two_bytes, sizeof(two_bytes));
+	expect_gen_err();
+	preset(two_bytes, 0);
+	expect_gen_err();
+
+	/* A load that claims more than it had room for */
+	load_overflows = true;
+	expect_gen_err();
+	load_overflows = false;
+
+	traps_present = false;
+	zassert_equal(authen_traps(), 1);
+	zassert_ok(snmp_mib2_snmp_authen_traps_get(&enabled));
+	zassert_true(enabled);
+}
+
+/* A SET or the application stores the switch as one byte, and replaces a
+ * stored value that is not usable.
+ */
+ZTEST(snmp_mib2_snmp, test_authen_traps_store)
+{
+	static const uint8_t neither = 3;
+	const struct req_vb disable[] = {VB_INT(2, ENABLE_AUTHEN_TRAPS, 0)};
+	const struct req_vb enable[] = {VB_INT(1, ENABLE_AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	preset(&neither, sizeof(neither));
+	zassert_ok(snmp_agent_set_storage(&fake));
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, disable,
+		       ARRAY_SIZE(disable));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 1);
+	zassert_equal(stores, 1);
+	zassert_equal(traps_len, 1);
+	zassert_equal(traps_data[0], 2);
+	zassert_equal(authen_traps(), 2);
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, enable, ARRAY_SIZE(enable));
+	zassert_not_null(rsp);
+	expect_ok(rsp, 1);
+	zassert_equal(traps_data[0], 1);
+
+	zassert_ok(snmp_mib2_snmp_set_authen_traps(false));
+	zassert_equal(stores, 3);
+	zassert_equal(traps_data[0], 2);
+}
+
+/* A switch that cannot be stored stays as it was. */
+ZTEST(snmp_mib2_snmp, test_authen_traps_store_failure)
+{
+	const struct req_vb disable[] = {VB_INT(2, ENABLE_AUTHEN_TRAPS, 0)};
+	const struct response *rsp;
+
+	zassert_ok(snmp_agent_set_storage(&fake));
+	store_fails = true;
+
+	rsp = exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, disable,
+		       ARRAY_SIZE(disable));
+	zassert_not_null(rsp);
+	expect_error(rsp, SNMP_ERR_COMMIT_FAILED, 1);
+	zassert_equal(authen_traps(), 1);
+	zassert_equal(snmp_mib2_snmp_set_authen_traps(false), -EIO);
+	zassert_equal(authen_traps(), 1);
+}
+
 /* RFC 2579 TestAndIncr: only the current value may be written, and doing
  * so advances it.
  */
@@ -313,6 +485,8 @@ static void after(void *fixture)
 	ARG_UNUSED(fixture);
 
 	(void)snmp_agent_stop();
+	zassert_ok(snmp_agent_set_storage(NULL));
+	zassert_ok(snmp_mib2_snmp_set_authen_traps(true));
 }
 
 ZTEST_SUITE(snmp_mib2_snmp, NULL, NULL, before, after, NULL);
