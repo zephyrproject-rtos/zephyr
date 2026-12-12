@@ -121,3 +121,11 @@ bool create_enum_mgmt_details_packet(zcbor_state_t *zse, uint8_t *buffer, uint8_
 
 	return true;
 }
+
+void create_enum_mgmt_details_raw_packet(const uint8_t *payload, uint16_t payload_size,
+					 uint8_t *output_buffer, uint16_t *buffer_size)
+{
+	smp_make_hdr((struct smp_hdr *)output_buffer, payload_size, ENUM_MGMT_ID_DETAILS, false);
+	memcpy(&output_buffer[sizeof(struct smp_hdr)], payload, payload_size);
+	*buffer_size = sizeof(struct smp_hdr) + payload_size;
+}
