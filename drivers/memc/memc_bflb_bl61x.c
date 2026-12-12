@@ -52,6 +52,9 @@ LOG_MODULE_REGISTER(memc_bflb_bl61x, CONFIG_MEMC_LOG_LEVEL);
 
 #define PSRAM_CONFIG_WAIT 4096
 
+#define DRIVE_STRENGTH_25_OHMS	0x0U
+#define DRIVE_STRENGTH_35_OHMS	0x1U
+
 struct memc_bflb_bl61x_data {
 	uint32_t psram_size;
 	uint32_t flash_size;
@@ -218,6 +221,7 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 {
 	const struct device *efuse = DEVICE_DT_GET_ONE(bflb_efuse);
 	const struct memc_bflb_bl61x_config *cfg = dev->config;
+	struct memc_bflb_bl61x_data *data = dev->data;
 	uint32_t psram_trim, psram_parity, a, b;
 	uint16_t dqs_d_t;
 	uint16_t check_dat;
@@ -270,8 +274,7 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 
 	tmp = sys_read32(cfg->base + PSRAM_MANUAL_CONTROL2_OFFSET);
 	tmp &= PSRAM_REG_ADDR_MASK_UMSK;
-	/* 4MB PSRAM */
-	tmp |= 0x3 << PSRAM_REG_ADDR_MASK_POS;
+	tmp |= (data->psram_size / 0x100000U - 1U) << PSRAM_REG_ADDR_MASK_POS;
 	tmp &= PSRAM_REG_DQS_REL_VAL_UMSK;
 	tmp |= 0x1f << PSRAM_REG_DQS_REL_VAL_POS;
 	sys_write32(tmp, cfg->base + PSRAM_MANUAL_CONTROL2_OFFSET);
@@ -279,8 +282,12 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 	/* Prepare Winbond setup to send to PSRAM */
 	/* 6 CLK 166MHz Latency */
 	tmp = 1 << PSRAM_REG_WB_LATENCY_POS;
-	/* 35 Ohms for 4M */
-	tmp |= 1 << PSRAM_REG_WB_DRIVE_ST_POS;
+	/* 35 Ohms for 4M, 25 Ohms for everything else */
+	if (data->psram_size == 0x400000) {
+		tmp |= DRIVE_STRENGTH_35_OHMS << PSRAM_REG_WB_DRIVE_ST_POS;
+	} else {
+		tmp |= DRIVE_STRENGTH_25_OHMS << PSRAM_REG_WB_DRIVE_ST_POS;
+	}
 	/* Wrapped burst */
 	tmp |= 1 << PSRAM_REG_WB_HYBRID_EN_POS;
 	/* 64 bytes */
@@ -419,12 +426,6 @@ static int memc_bflb_bl61x_init(const struct device *dev)
 
 	if (!psram_size) {
 		return 0;
-	}
-
-	/* TODO: configurable values for other PSRAM sizes (QCC74x) */
-	if (data->psram_size != 0x400000) {
-		LOG_ERR("Only existing 4MB Winbond X8 PSRAM Config is supported");
-		return -ENOTSUP;
 	}
 
 #if defined(CONFIG_SOC_SERIES_BL616CL)
