@@ -785,6 +785,19 @@
 			};
 		};
 
+		dcmi: dcmi@4202c000 {
+			compatible = "st,stm32-dcmi";
+			reg = <0x4202c000 0x400>;
+			interrupts = <119 0>;
+			interrupt-names = "dcmi";
+			clocks = <&rcc STM32_CLOCK(AHB2, 12)>;
+			dmas = <&gpdma1 1 86 (STM32_DMA_PERIPH_TO_MEMORY |
+					      STM32_DMA_PERIPH_NO_INC | STM32_DMA_MEM_INC |
+					      STM32_DMA_PERIPH_32BITS | STM32_DMA_MEM_32BITS |
+					      STM32_DMA_PRIORITY_HIGH)>;
+			status = "disabled";
+		};
+
 		hash: crypto@420c0400 {
 			compatible = "st,stm32-hash";
 			reg = <0x420c0400 0x400>;

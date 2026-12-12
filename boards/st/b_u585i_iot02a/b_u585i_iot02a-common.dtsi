@@ -17,6 +17,29 @@
 		zephyr,system-timer = &lptim1;
 	};
 
+	dvp_cam_40: connector_dvp_cam {
+		compatible = "st,dvp-cam-40-connector";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <13 0 &gpiob 8 0>,	/* I2C1_SCL */
+			   <14 0 &gpiob 9 0>,	/* I2C1_SDA */
+			   <15 0 &gpioi 1 0>,	/* Camera PLUG */
+			   <17 0 &gpioi 2 0>,	/* RSTI */
+			   <19 0 &gpioi 3 0>,	/* XSDN */
+			   <23 0 &gpioc 6 0>,	/* DCMI_D0 */
+			   <24 0 &gpioc 7 0>,	/* DCMI_D1 */
+			   <25 0 &gpioc 8 0>,	/* DCMI_D2 */
+			   <26 0 &gpioe 1 0>,	/* DCMI_D3 */
+			   <27 0 &gpioh 14 0>,	/* DCMI_D4 */
+			   <28 0 &gpioi 4 0>,	/* DCMI_D5 */
+			   <29 0 &gpioi 6 0>,	/* DCMI_D6 */
+			   <30 0 &gpioi 7 0>,	/* DCMI_D7 */
+			   <31 0 &gpioh 8 0>,	/* DCMI_HSYNC */
+			   <32 0 &gpiob 7 0>,	/* DCMI_VSYNC */
+			   <33 0 &gpioa 6 0>;	/* DCMI_PCLK */
+	};
+
 	leds {
 		compatible = "gpio-leds";
 
@@ -353,4 +376,14 @@ zephyr_udc0: &usbotg_fs {
 
 &crc {
 	status = "okay";
+};
+
+/* alias used by camera shields */
+st_cam_i2c: &i2c1 {};
+
+st_cam_dvp: &dcmi {
+	pinctrl-0 = <&dcmi_d0_pc6 &dcmi_d1_pc7 &dcmi_d2_pc8 &dcmi_d3_pe1 &dcmi_d4_ph14
+		     &dcmi_d5_pi4 &dcmi_d6_pi6 &dcmi_d7_pi7 &dcmi_pixclk_pa6 &dcmi_hsync_ph8
+		     &dcmi_vsync_pb7>;
+	pinctrl-names = "default";
 };
