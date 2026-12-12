@@ -947,10 +947,8 @@ static void tx_stream_disable(struct stream *stream, const struct device *dev)
 				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),	\
 			.dma_callback = dma_##dir##_callback,			\
 		},								\
-		.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-		.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
+		.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,		\
+		.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,		\
 		.fifo_threshold = STM32_DMA_FEATURES_FIFO_THRESHOLD(		\
 			STM32_DT_INST_DMA_FEATURES(index, dir)),		\
 		.stream_start = dir##_stream_start,				\

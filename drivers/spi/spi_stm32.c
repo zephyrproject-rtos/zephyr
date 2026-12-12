@@ -2685,8 +2685,7 @@ static int spi_stm32_init(const struct device *dev)
 	.channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),		\
 	.dma_cfg = {								\
 		.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),			\
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(		\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
+		.channel_direction = src_dev##_TO_##dest_dev,			\
 		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
 		.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
@@ -2701,10 +2700,8 @@ static int spi_stm32_init(const struct device *dev)
 		.dma_callback = dma_callback,					\
 		.block_count = 2,						\
 	},									\
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(		\
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(		\
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,			\
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,			\
 	.fifo_threshold = STM32_DMA_FEATURES_FIFO_THRESHOLD(			\
 		STM32_DT_INST_DMA_FEATURES(index, dir)),			\
 

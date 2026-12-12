@@ -96,6 +96,13 @@
 /* priority defined on bits 16-17 as 0, 1, 2, 3 */
 #define STM32_DMA_CONFIG_PRIORITY(config)		((config >> 16) & 0x3)
 
+/*
+ * Fixed properties of a peripheral DMA stream, from the data flow: peripheral register
+ * accesses never increment the address, memory buffers always do.
+ */
+#define STM32_DMA_ADDR_INC_PERIPHERAL	0
+#define STM32_DMA_ADDR_INC_MEMORY	1
+
 /* macro for features (only for dma-v1) */
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v1)
 #define STM32_DMA_FEATURES_FIFO_THRESHOLD(features)	(features & 0x3)

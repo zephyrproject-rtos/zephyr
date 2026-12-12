@@ -11,7 +11,8 @@ description: |
   or V2 like stm32L4 soc or stm322WB, some also have DMAMUX controller
   or V2bis like stm32F1 or stm32L1, where requests are multiplexed
 
-compatible: "st,stm32-dma"
+  The transfer direction and the address increments are set by the consumer
+  driver.
 
 include: dma-controller.yaml
 

@@ -26,7 +26,6 @@ struct stm32_pclken {
 #define PINCTRL_DT_DEFINE(id)
 #define PINCTRL_DT_DEV_CONFIG_GET(id)            NULL
 #define pinctrl_apply_state(cfg, id)             ((void)(cfg), 0)
-#define STM32_DMA_CONFIG_DIRECTION(x)            0U
 #define STM32_DMA_CONFIG_PERIPHERAL_DATA_SIZE(x) 1U
 #define STM32_DMA_CONFIG_MEMORY_DATA_SIZE(x)     1U
 #define STM32_DMA_CONFIG_PRIORITY(x)             0U

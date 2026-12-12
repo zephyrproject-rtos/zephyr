@@ -432,8 +432,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB1, 14)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI123_SEL(0)>;
-			dmas = <&dmamux1 0 40 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
-			       <&dmamux1 1 39 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&dmamux1 0 40 STM32_DMA_PRIORITY_HIGH>,
+			       <&dmamux1 1 39 STM32_DMA_PRIORITY_HIGH>;
 			dma-names = "tx", "rx";
 			interrupts = <36 0>;
 			status = "disabled";
@@ -460,8 +460,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB1, 15)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI123_SEL(0)>;
-			dmas = <&dmamux1 0 62 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
-			       <&dmamux1 1 61 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&dmamux1 0 62 STM32_DMA_PRIORITY_HIGH>,
+			       <&dmamux1 1 61 STM32_DMA_PRIORITY_HIGH>;
 			dma-names = "tx", "rx";
 			interrupts = <51 0>;
 			status = "disabled";
@@ -684,8 +684,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB2, 12)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI123_SEL(0)>;
-			dmas = <&dmamux1 0 38 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
-			       <&dmamux1 1 37 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&dmamux1 0 38 STM32_DMA_PRIORITY_HIGH>,
+			       <&dmamux1 1 37 STM32_DMA_PRIORITY_HIGH>;
 			dma-names = "tx", "rx";
 			interrupts = <35 0>;
 			status = "disabled";
@@ -993,9 +993,7 @@
 			interrupts = <78 0>;
 			interrupt-names = "dcmi";
 			clocks = <&rcc STM32_CLOCK(AHB2, 0)>;
-			dmas = <&dma1 1 75 (STM32_DMA_PERIPH_TO_MEMORY | STM32_DMA_PERIPH_NO_INC |
-					    STM32_DMA_MEM_INC | STM32_DMA_PERIPH_32BITS |
-					    STM32_DMA_MEM_32BITS |
+			dmas = <&dma1 1 75 (STM32_DMA_PERIPH_32BITS | STM32_DMA_MEM_32BITS |
 					    STM32_DMA_PRIORITY_HIGH) STM32_DMA_FIFO_FULL>;
 			status = "disabled";
 		};

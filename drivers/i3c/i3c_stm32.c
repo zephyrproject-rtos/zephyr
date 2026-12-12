@@ -2642,8 +2642,7 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 	.dma_channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),                             \
 	.dma_cfg = {                                                                               \
 		.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),                                    \
-		.channel_direction =                                                               \
-			STM32_DMA_CONFIG_DIRECTION(STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),  \
+		.channel_direction =  src_dev##_TO_##dest_dev,                                     \
 		.channel_priority =                                                                \
 			STM32_DMA_CONFIG_PRIORITY(STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),   \
 		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(                        \
@@ -2658,10 +2657,8 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 		.block_count = 1,                                                                  \
 		.dma_callback = i3c_stm32_dma_##dir##_cb,                                          \
 	},                                                                                         \
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(                               \
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),                                     \
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(                              \
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),                                     \
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,                                        \
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,                                       \
 	.fifo_threshold = STM32_DMA_FEATURES_FIFO_THRESHOLD(STM32_DT_INST_DMA_FEATURES(index, dir)),
 #endif
 
