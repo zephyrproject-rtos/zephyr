@@ -294,6 +294,11 @@ Note that the list items must be constants, and they cannot be variables.
        LOG_ERR("Failed to set ALPN (%d)", -errno);
    }
 
+After the handshake, :c:func:`zsock_getsockopt` with ``ZSOCK_TLS_ALPN_LIST`` on the
+connection socket returns the protocol that was negotiated. A client that offered a list
+closes the connection with ``no_application_protocol`` (error code 0x0178) when the server
+chooses a protocol that is not in the list, or none at all.
+
 
 .. _quic_session_resumption:
 
