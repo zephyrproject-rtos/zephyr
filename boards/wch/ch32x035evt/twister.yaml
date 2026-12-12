@@ -1,0 +1,14 @@
+type: mcu
+arch: riscv
+ram: 20
+flash: 62
+toolchain:
+  - zephyr
+supported:
+  - gpio
+  - uart
+testing:
+  ignore_tags:
+    - net
+    - bluetooth
+    - mcumgr
