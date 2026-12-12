@@ -1,0 +1,30 @@
+/*
+ * SPDX-FileCopyrightText: <text>Copyright (c) 2026 Infineon Technologies AG,
+ * or an affiliate of Infineon Technologies AG. All rights reserved.</text>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		test-comp = &lpcomp0_1;
+	};
+
+	zephyr,user {
+		/* P6.1 (the test pin) connects to P6.3 (input-p of the LPCOMP0_1) */
+		test-gpios = <&gpio_prt6 1 0>;
+	};
+};
+
+&lpcomp0 {
+	status = "okay";
+};
+
+&lpcomp0_1 {
+	output-mode = "direct";
+	power = "ulp";
+	intr-type = "both";
+	input-p = "gpio";
+	input-n = "local_vref";
+	status = "okay";
+};
