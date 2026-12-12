@@ -295,15 +295,13 @@ These raise RAM usage, so they are applied per application rather than enabled
 by default. For :zephyr:code-sample:`zperf` they are set in
 :zephyr_file:`samples/net/zperf/boards/frdm_mcxa577_mcxa577.conf`.
 
-If more headroom is needed, the ENET QoS driver's descriptor rings and RX thread
-can be enlarged as well:
+If more headroom is needed, the Ethernet driver's descriptor rings can be
+enlarged as well:
 
 .. code-block:: cfg
 
-   CONFIG_ETH_NXP_ENET_QOS_TX_BUFFER_DESCRIPTORS=32
-   CONFIG_ETH_NXP_ENET_QOS_RX_BUFFER_DESCRIPTORS=32
-   CONFIG_ETH_NXP_ENET_QOS_RX_THREAD_STACK_SIZE=2048
-   CONFIG_ETH_NXP_ENET_QOS_RX_THREAD_PRIORITY=2
+   CONFIG_DWMAC_NB_TX_DESCS=32
+   CONFIG_DWMAC_NB_RX_DESCS=32
 
 Raising the priority of the application thread generating the traffic reduces
 inter-packet jitter. For :zephyr:code-sample:`zperf`:
