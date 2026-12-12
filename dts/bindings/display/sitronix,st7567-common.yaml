@@ -34,3 +34,18 @@ properties:
   bias:
     type: boolean
     description: Bias setting (0 for 1/9, or 1 for 1/7)
+
+  backlight-leds:
+    type: phandles
+    description: |
+      LED nodes that illuminate the panel. All are driven at the same
+      brightness. They are switched off while the display is blanked.
+
+  brightness:
+    type: int
+    default: 127
+    min: 0
+    max: 255
+    description: |
+      Initial backlight brightness, from 0 (off) to 255 (maximum). Only used
+      with backlight-leds.
