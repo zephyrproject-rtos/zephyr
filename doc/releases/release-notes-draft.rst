@@ -57,6 +57,11 @@ Libraries / Subsystems
     its version and supported extensions, including when using Zephyr's
     built-in machine-mode runtime.
 
+  * RISC-V S-mode applications can use the SBI debug console
+    (:kconfig:option:`CONFIG_RISCV_SBI_DBCN_CONSOLE`) or legacy putchar
+    (:kconfig:option:`CONFIG_RISCV_SBI_LEGACY_CONSOLE`) for :c:func:`printk` and stdout.
+    When both are enabled, Zephyr prefers the debug console.
+
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in

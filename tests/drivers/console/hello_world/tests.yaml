@@ -9,6 +9,31 @@ common:
       - "Hello World from Console"
 
 tests:
+  drivers.console.riscv_sbi_dbcn:
+    platform_allow:
+      - qemu_riscv64/qemu_virt_riscv64/opensbi
+    integration_platforms:
+      - qemu_riscv64/qemu_virt_riscv64/opensbi
+    extra_configs:
+      - CONFIG_UART_CONSOLE=n
+      - CONFIG_RISCV_SBI_DBCN_CONSOLE=y
+      - CONFIG_BOOT_BANNER=y
+    harness_config: &sbi_console_output
+      type: multi_line
+      ordered: true
+      regex:
+        - "Booting Zephyr OS"
+        - "Hello World from Console"
+  drivers.console.riscv_sbi_legacy:
+    platform_allow:
+      - qemu_riscv64/qemu_virt_riscv64/opensbi
+    integration_platforms:
+      - qemu_riscv64/qemu_virt_riscv64/opensbi
+    extra_configs:
+      - CONFIG_UART_CONSOLE=n
+      - CONFIG_RISCV_SBI_LEGACY_CONSOLE=y
+      - CONFIG_BOOT_BANNER=y
+    harness_config: *sbi_console_output
   drivers.console.uart:
     tags:
       - drivers
