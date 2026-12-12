@@ -1081,6 +1081,60 @@ static ZTEST(bt_id_public_api, test_rpa_timer_stops_without_active_scanner)
 	zassert_true(active_pending, "The RPA timer stopped for an active scanner");
 }
 #endif /* CONFIG_BT_OBSERVER && !CONFIG_BT_BROADCASTER && CONFIG_BT_RPA_TIMEOUT_DYNAMIC */
+
+#if defined(CONFIG_BT_CENTRAL) && defined(CONFIG_BT_FILTER_ACCEPT_LIST) &&                         \
+	defined(CONFIG_BT_RPA_TIMEOUT_DYNAMIC)
+static void count_conn(struct bt_conn *conn, void *data)
+{
+	ARG_UNUSED(conn);
+	(*(size_t *)data)++;
+}
+
+/* An RPA timeout cancels the filter accept list initiator, and the Host restarts it when the
+ * controller reports the cancelled connection. Stopping the initiator in between must not
+ * keep the connection object.
+ */
+static ZTEST(bt_id_public_api, test_conn_create_auto_stop_during_rpa_update)
+{
+	bt_addr_le_t peer = test_addr(0x4AU);
+	struct bt_hci_evt_le_conn_complete *evt;
+	struct bt_le_oob oob;
+	struct net_buf *buf;
+	size_t conns = 0U;
+	int err;
+
+	zassert_ok(bt_le_set_rpa_timeout(1U), "Failed to set the RPA timeout");
+	zassert_ok(bt_le_oob_get_local(BT_ID_DEFAULT, &oob), "Failed to start an RPA period");
+	zassert_ok(bt_le_filter_accept_list_add(&peer), "Failed to add the peer");
+	zassert_ok(bt_conn_le_create_auto(BT_CONN_LE_CREATE_CONN, BT_LE_CONN_PARAM_DEFAULT),
+		   "Failed to start the initiator");
+
+	/* Sleep past the RPA timeout, which cancels the initiator */
+	(void)k_sleep(K_MSEC(1500U));
+	err = bt_conn_create_auto_stop();
+
+	/* Report the cancelled connection, and wait for the RX thread to restart the initiator */
+	buf = bt_buf_get_evt(BT_HCI_EVT_LE_META_EVENT, false, K_FOREVER);
+	evt_create(buf, BT_HCI_EVT_LE_META_EVENT, 1U + sizeof(*evt));
+	net_buf_add_u8(buf, BT_HCI_EVT_LE_CONN_COMPLETE);
+	evt = net_buf_add(buf, sizeof(*evt));
+	(void)memset(evt, 0, sizeof(*evt));
+	evt->status = BT_HCI_ERR_UNKNOWN_CONN_ID;
+	evt->role = BT_HCI_ROLE_CENTRAL;
+	bt_hci_recv(DEVICE_DT_INST_GET(0), buf);
+	zassert_true(WAIT_FOR(atomic_test_bit(bt_dev.flags, BT_DEV_INITIATING), USEC_PER_SEC,
+			      k_msleep(10)),
+		     "The initiator was not restarted");
+
+	zassert_ok(bt_conn_create_auto_stop(), "Failed to stop the initiator");
+	bt_conn_foreach(BT_CONN_TYPE_LE, count_conn, &conns);
+	zassert_ok(bt_le_filter_accept_list_clear(), "Failed to clear the filter accept list");
+	zassert_ok(bt_le_set_rpa_timeout(CONFIG_BT_RPA_TIMEOUT), "Failed to restore the timeout");
+
+	zassert_equal(err, -EINVAL, "Stopping the cancelled initiator gave %d", err);
+	zassert_equal(conns, 0U, "%zu connection object(s) kept", conns);
+}
+#endif /* CONFIG_BT_CENTRAL && CONFIG_BT_FILTER_ACCEPT_LIST && CONFIG_BT_RPA_TIMEOUT_DYNAMIC */
 #endif /* defined(CONFIG_BT_PRIVACY) */
 
 /* The public identity address reaches the driver through the common driver
