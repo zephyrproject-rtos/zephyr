@@ -20,6 +20,7 @@
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/usb/udc.h>
+#include <zephyr/drivers/usb/usb_buf.h>
 #include <zephyr/usb/usb_ch9.h>
 #include <usb_dwc2_hw.h>
 
@@ -271,11 +272,8 @@ static void dwc2_clear_control_in_nak(const struct device *dev)
 	}
 }
 
-static bool dwc2_dma_buffer_ok_to_use(const struct device *dev, void *buf,
-				      uint32_t xfersize, uint16_t mps)
+static bool dwc2_dma_buffer_ok_to_use(const void *buf, uint32_t xfersize, uint16_t mps)
 {
-	ARG_UNUSED(dev);
-
 	if (!IS_ALIGNED(buf, 4)) {
 		LOG_ERR("Buffer not aligned");
 		return false;
@@ -288,6 +286,36 @@ static bool dwc2_dma_buffer_ok_to_use(const struct device *dev, void *buf,
 	}
 
 	return true;
+}
+
+static int dwc2_get_dma_addr(const struct device *dev, const void *buf, size_t len,
+			     uint32_t *dma_addr)
+{
+	const struct dwc2_vendor_quirks *const quirks = dwc2_get_quirks(dev);
+	uintptr_t addr = (uintptr_t)buf;
+	uint64_t bus_addr;
+
+	if (buf == NULL && len != 0U) {
+		return -EINVAL;
+	}
+
+	if (quirks != NULL && quirks->dma_addr_xlate != NULL) {
+		int ret = quirks->dma_addr_xlate(dev, &addr, len);
+
+		if (ret != 0) {
+			LOG_ERR("Buffer outside DMA range");
+			return ret;
+		}
+	}
+
+	bus_addr = addr;
+	if (bus_addr > UINT32_MAX || (len > 0U && len - 1U > UINT32_MAX - bus_addr)) {
+		LOG_ERR("Buffer exceeds 32-bit DMA address space");
+		return -ERANGE;
+	}
+
+	*dma_addr = (uint32_t)bus_addr;
+	return 0;
 }
 
 /* Can be called from ISR context */
@@ -389,16 +417,21 @@ static int dwc2_tx_fifo_write(const struct device *dev,
 		    usb_dwc2_set_dieptsizn_xfersize(len), dieptsiz_reg);
 
 	if (dwc2_in_buffer_dma_mode(dev)) {
-		if (!dwc2_dma_buffer_ok_to_use(dev, buf->data, len, cfg->mps)) {
-			/* Cannot continue unless buffer is bounced. Device will
-			 * cease to function. Is fatal error appropriate here?
-			 */
+		uint32_t dma_addr;
+		int ret;
+
+		if (!dwc2_dma_buffer_ok_to_use(buf->data, len, cfg->mps)) {
 			k_spin_unlock(&priv->lock, key);
 			return -ENOTSUP;
 		}
 
-		sys_write32((uint32_t)(uintptr_t)(buf->data),
-			    (mem_addr_t)&base->in_ep[ep_idx].diepdma);
+		ret = dwc2_get_dma_addr(dev, buf->data, len, &dma_addr);
+		if (ret != 0) {
+			k_spin_unlock(&priv->lock, key);
+			return ret;
+		}
+
+		sys_write32(dma_addr, (mem_addr_t)&base->in_ep[ep_idx].diepdma);
 	}
 
 	diepctl = sys_read32(diepctl_reg);
@@ -586,16 +619,18 @@ static void dwc2_prep_rx(const struct device *dev, struct net_buf *buf,
 
 	if (dwc2_in_buffer_dma_mode(dev)) {
 		void *data = net_buf_tail(buf);
+		uint32_t dma_addr;
 
-		if (!dwc2_dma_buffer_ok_to_use(dev, data, xfersize, cfg->mps)) {
-			/* Cannot continue unless buffer is bounced. Device will
-			 * cease to function. Is fatal error appropriate here?
-			 */
+		if (!dwc2_dma_buffer_ok_to_use(data, xfersize, cfg->mps) ||
+		    dwc2_get_dma_addr(dev, data, xfersize, &dma_addr) != 0) {
 			return;
 		}
 
-		sys_write32((uint32_t)(uintptr_t)(data),
-			    (mem_addr_t)&base->out_ep[ep_idx].doepdma);
+		if (ep_idx == 0U) {
+			priv->ep0_out_dma_offset = dma_addr - (uintptr_t)data;
+		}
+
+		sys_write32(dma_addr, (mem_addr_t)&base->out_ep[ep_idx].doepdma);
 	}
 
 	sys_write32(doepctl, doepctl_reg);
@@ -1403,12 +1438,22 @@ static int udc_dwc2_ep_enqueue(const struct device *dev,
 	LOG_DBG("%p enqueue %x %p", dev, cfg->addr, buf);
 
 	if (dwc2_in_buffer_dma_mode(dev)) {
-		if (USB_EP_DIR_IS_IN(cfg->addr)) {
+		bool in = USB_EP_DIR_IS_IN(cfg->addr);
+		void *data = in ? buf->data : net_buf_tail(buf);
+		size_t len = in ? buf->len : net_buf_tailroom(buf);
+		uint32_t dma_addr;
+		int ret = dwc2_get_dma_addr(dev, data, len, &dma_addr);
+
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (in) {
 			/* Write all dirty cache lines to memory */
-			sys_cache_data_flush_range(buf->data, buf->len);
+			sys_cache_data_flush_range(data, len);
 		} else {
 			/* Get rid of all dirty cache lines */
-			sys_cache_data_invd_range(buf->data, net_buf_tailroom(buf));
+			sys_cache_data_invd_range(data, len);
 		}
 	}
 
@@ -1582,6 +1627,10 @@ static int dwc2_core_soft_reset(const struct device *dev)
 	return 0;
 }
 
+#define DWC2_BRCM_MATCH(n, dev)                                                                    \
+	IF_ENABLED(DT_INST_NODE_HAS_COMPAT(n, brcm_bcm2835_usb),                                   \
+		   ((dev) == DEVICE_DT_INST_GET(n) ||))
+
 static int udc_dwc2_init_controller(const struct device *dev)
 {
 	const struct udc_dwc2_config *const config = dev->config;
@@ -1606,6 +1655,7 @@ static int udc_dwc2_init_controller(const struct device *dev)
 	uint8_t txfnum;
 	int ret;
 	bool hs_phy;
+	const bool brcm_usb = DT_INST_FOREACH_STATUS_OKAY_VARGS(DWC2_BRCM_MATCH, dev) false;
 
 	ret = dwc2_core_soft_reset(dev);
 	if (ret) {
@@ -1640,7 +1690,9 @@ static int udc_dwc2_init_controller(const struct device *dev)
 	priv->bufferdma = (usb_dwc2_get_ghwcfg2_otgarch(ghwcfg2) ==
 			   USB_DWC2_GHWCFG2_OTGARCH_INTERNALDMA);
 
-	if (!IS_ENABLED(CONFIG_UDC_DWC2_DMA)) {
+	/* On ARM64, the hardware data cache can be enabled without maintenance APIs. */
+	if (!IS_ENABLED(CONFIG_UDC_DWC2_DMA) ||
+	    (brcm_usb && (!IS_ENABLED(CONFIG_DCACHE) || !IS_ENABLED(CONFIG_CACHE_MANAGEMENT)))) {
 		priv->bufferdma = 0;
 	} else if (priv->bufferdma) {
 		LOG_WRN("Experimental DMA enabled");
@@ -1956,6 +2008,10 @@ static int dwc2_handle_disable(const struct device *dev)
 
 	LOG_DBG("Disable device %p", dev);
 
+	if (priv->disable_status == -EAGAIN) {
+		goto release_quirk;
+	}
+
 	if (udc_ep_disable_internal(dev, USB_CONTROL_EP_OUT)) {
 		LOG_DBG("Failed to disable control endpoint");
 		return -EIO;
@@ -1990,10 +2046,11 @@ static int dwc2_handle_disable(const struct device *dev)
 		net_buf_unref(buf);
 	}
 
+release_quirk:
 	err = dwc2_quirk_disable(dev);
-	if (err) {
+	if (err != 0) {
 		LOG_ERR("Quirk disable failed %d", err);
-		return err;
+		return -EAGAIN;
 	}
 
 	return 0;
@@ -2517,6 +2574,61 @@ static inline void dwc2_handle_out_xfercompl(const struct device *dev,
 	}
 }
 
+static bool dwc2_copy_dma_setup(const struct device *dev)
+{
+	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
+	struct udc_dwc2_data *const priv = udc_get_private(dev);
+	struct udc_ep_config *cfg = udc_get_ep_cfg(dev, USB_CONTROL_EP_OUT);
+	struct net_buf *buf = udc_buf_peek(cfg);
+	const size_t size = sizeof(priv->setup);
+	uint32_t dma_addr = sys_read32((mem_addr_t)&base->out_ep[0].doepdma);
+	uintptr_t addr = (dma_addr - (uint32_t)size) - priv->ep0_out_dma_offset;
+	const size_t line_size = sys_cache_data_line_size_get();
+	size_t room;
+
+	/* DOEPDMA points past the SETUP packet. */
+	if (buf == NULL) {
+		LOG_ERR("No EP0 buffer for DMA SETUP");
+		return false;
+	}
+
+	room = net_buf_tailroom(buf);
+	if (room < size || addr - (uintptr_t)net_buf_tail(buf) > room - size) {
+		LOG_ERR("EP0 SETUP DMA address 0x%08x outside buffer", dma_addr);
+		return false;
+	}
+
+	if (!USB_BUF_FORCE_NOCACHE && IS_ENABLED(CONFIG_CACHE_MANAGEMENT) && line_size != 0U) {
+		uintptr_t start = ROUND_DOWN(addr, line_size);
+		size_t len = ROUND_UP(addr - start + size, line_size);
+		uintptr_t buf_start = (uintptr_t)buf->data - net_buf_headroom(buf);
+		size_t buf_size = buf->size;
+		int ret;
+
+		/* USB DMA pools pad the allocation to whole cache lines. */
+		if ((buf->flags & NET_BUF_EXTERNAL_DATA) == 0U &&
+		    net_buf_pool_get(buf->pool_id)->alloc->cb == &net_buf_dma_cb) {
+			buf_size = USB_BUF_ROUND_UP(buf_size);
+		}
+
+		if (len > buf_size || start - buf_start > buf_size - len) {
+			LOG_ERR("EP0 SETUP cache lines extend outside the buffer");
+			return false;
+		}
+
+		ret = sys_cache_data_invd_range((void *)start, len);
+		if (ret != 0 && ret != -ENOTSUP) {
+			LOG_ERR("Failed to invalidate EP0 SETUP buffer (%d)", ret);
+			return false;
+		}
+	}
+
+	memcpy(priv->setup, (const void *)addr, size);
+	LOG_HEXDUMP_DBG(priv->setup, size, "EP0 DMA SETUP");
+
+	return true;
+}
+
 static inline void dwc2_handle_oepint(const struct device *dev)
 {
 	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
@@ -2541,25 +2653,17 @@ static inline void dwc2_handle_oepint(const struct device *dev)
 
 		LOG_DBG("ep 0x%02x interrupt status: 0x%x", n, status);
 
-		/* StupPktRcvd is not enabled for interrupt, but must be checked
-		 * when XferComp hits to determine if SETUP token was received.
-		 */
-		if (dwc2_in_buffer_dma_mode(dev) &&
-		    (status & USB_DWC2_DOEPINT_XFERCOMPL) &&
-		    (doepint & USB_DWC2_DOEPINT_STUPPKTRCVD)) {
-			uint32_t addr;
-
+		/* SETUP can be reported separately from transfer completion in Buffer DMA mode. */
+		if (n == 0U && dwc2_in_buffer_dma_mode(dev) &&
+		    ((status & USB_DWC2_DOEPINT_SETUP) != 0U ||
+		     ((status & USB_DWC2_DOEPINT_XFERCOMPL) != 0U &&
+		      (doepint & USB_DWC2_DOEPINT_STUPPKTRCVD) != 0U))) {
 			sys_write32(USB_DWC2_DOEPINT_STUPPKTRCVD, doepint_reg);
 			status &= ~USB_DWC2_DOEPINT_XFERCOMPL;
 
-			/* DMAAddr points past the memory location where the
-			 * SETUP data was stored. Copy the received SETUP data
-			 * to temporary location used also in Completer mode
-			 * which allows common SETUP interrupt handling.
-			 */
-			addr = sys_read32((mem_addr_t)&base->out_ep[0].doepdma);
-			sys_cache_data_invd_range((void *)(uintptr_t)(addr - 8), 8);
-			memcpy(priv->setup, (void *)(uintptr_t)(addr - 8), sizeof(priv->setup));
+			if (!dwc2_copy_dma_setup(dev)) {
+				status &= ~USB_DWC2_DOEPINT_SETUP;
+			}
 		}
 
 		if (status & USB_DWC2_DOEPINT_SETUP) {
@@ -3154,8 +3258,8 @@ static ALWAYS_INLINE void dwc2_thread_handler(void *const arg)
 	if (evt & BIT(DWC2_DRV_EVT_DISABLE)) {
 		priv->disable_status = dwc2_handle_disable(dev);
 
-		if (priv->disable_status == 0) {
-			/* Driver is disabled, cease all register accesses */
+		if (priv->disable_status == 0 || priv->disable_status == -EAGAIN) {
+			/* Stop register accesses once the core has been shut down. */
 			k_event_clear(&priv->drv_evt, UINT32_MAX);
 		} else {
 			k_event_clear(&priv->drv_evt, BIT(DWC2_DRV_EVT_DISABLE));

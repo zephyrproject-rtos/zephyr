@@ -370,6 +370,11 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* USB device
+
+  * :zephyr:board:`rpi_5` can run USB device applications, such as the
+    :zephyr:code-sample:`usb-cdc-acm` sample, through its USB-C connector.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states

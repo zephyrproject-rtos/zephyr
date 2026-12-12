@@ -19,6 +19,10 @@ properties:
   phys:
     type: phandle
 
+  device-only:
+    type: boolean
+    description: The board connects this controller to a device-only USB port.
+
   num-in-eps:
     type: int
     required: true

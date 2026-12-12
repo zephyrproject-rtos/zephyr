@@ -334,17 +334,19 @@ int usbd_enable(struct usbd_context *const uds_ctx)
 	ret = usbd_preallocate(uds_ctx);
 	if (ret != 0) {
 		LOG_ERR("Buffer preallocation failed");
-		udc_disable(uds_ctx->dev);
-		goto enable_exit;
+	} else {
+		ret = usbd_init_control_pipe(uds_ctx, ep0_empty);
 	}
 
-	ret = usbd_init_control_pipe(uds_ctx, ep0_empty);
 	if (ret != 0) {
-		udc_disable(uds_ctx->dev);
-		goto enable_exit;
+		int err = udc_disable(uds_ctx->dev);
+
+		if (err != 0) {
+			LOG_ERR("Failed to disable controller (%d)", err);
+		}
 	}
 
-	uds_ctx->status.enabled = true;
+	uds_ctx->status.enabled = udc_is_enabled(uds_ctx->dev);
 
 enable_exit:
 	usbd_device_unlock(uds_ctx);
@@ -357,12 +359,13 @@ int usbd_disable(struct usbd_context *const uds_ctx)
 {
 	int ret;
 
+	usbd_device_lock(uds_ctx);
+
 	if (!usbd_is_enabled(uds_ctx)) {
 		LOG_WRN("USB device support is already disabled");
-		return -EALREADY;
+		ret = -EALREADY;
+		goto disable_exit;
 	}
-
-	usbd_device_lock(uds_ctx);
 
 	ret = usbd_config_set(uds_ctx, 0);
 	if (ret) {
@@ -374,8 +377,9 @@ int usbd_disable(struct usbd_context *const uds_ctx)
 		LOG_ERR("Failed to disable USB device");
 	}
 
-	uds_ctx->status.enabled = false;
+	uds_ctx->status.enabled = udc_is_enabled(uds_ctx->dev);
 
+disable_exit:
 	usbd_device_unlock(uds_ctx);
 
 	return ret;
@@ -388,8 +392,10 @@ int usbd_shutdown(struct usbd_context *const uds_ctx)
 	usbd_device_lock(uds_ctx);
 
 	ret = usbd_device_shutdown_core(uds_ctx);
-	if (ret) {
+	if (ret != 0) {
 		LOG_ERR("Failed to shutdown USB device");
+		usbd_device_unlock(uds_ctx);
+		return ret;
 	}
 
 	ret = udc_purge_queues(uds_ctx->dev);
