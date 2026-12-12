@@ -1059,6 +1059,15 @@ Bluetooth Host
   from characteristic declarations, since the Host no longer handles Signed Write Commands. Code
   that decodes the properties of a peer's characteristic can test the value ``0x40`` instead.
 
+* :c:func:`bt_l2cap_chan_connect` on an LE connection no longer calls the ``disconnected`` and
+  ``released`` callbacks of the channel when it fails for want of a buffer or because the
+  security procedure could not be started. As for the other errors, the channel is unused and
+  can be connected again: applications that free or reuse the channel in ``released`` must do
+  so on the error return. The call returns ``-ECONNRESET`` when the connection is lost, or the
+  channel is disconnected, while the security procedure that the channel needs is started. Only
+  then are the callbacks called, as on any disconnection and possibly after the return, and the
+  channel must not be freed or reused on the error return.
+
 Bluetooth Mesh
 ==============
 
