@@ -8,6 +8,10 @@ if SOC_FAMILY_TI_AM13
 
 rsource "*/Kconfig.defconfig"
 
+# Peripherals get their power from the SYSCTL power domains
+configdefault POWER_DOMAIN
+	default y
+
 config SYSCON_INIT_PRIORITY
 	default 20
 

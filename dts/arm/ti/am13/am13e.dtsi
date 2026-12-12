@@ -8,6 +8,7 @@
 #include <mem.h>
 #include <freq.h>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
+#include <zephyr/dt-bindings/power/ti_am13_power.h>
 
 / {
 	soc {
@@ -171,11 +172,153 @@
 		sysctl: syscon@400af000 {
 			compatible = "syscon";
 			reg = <0x400af000 0x2000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
 			status = "okay";
 
 			rst: reset-controller {
 				compatible = "ti,am13-sysctl-reset";
 				#reset-cells = <1>;
+			};
+
+			/omit-if-no-ref/ pd_eqep0: power-domain@0 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 0)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_eqep1: power-domain@1 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 1)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_eqep2: power-domain@2 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 2)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_ecap0: power-domain@3 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 3)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_ecap1: power-domain@4 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 4)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_pwm0: power-domain@5 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 5)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_pwm1: power-domain@6 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 6)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_pwm2: power-domain@7 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 7)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_pwm3: power-domain@8 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 8)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_pwm4: power-domain@9 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 9)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_cmpss0: power-domain@a {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 10)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_cmpss1: power-domain@b {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 11)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_cmpss2: power-domain@c {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 12)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_cmpss3: power-domain@d {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 13)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_xbar: power-domain@e {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_MCPERIPH, 14)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_tinie: power-domain@20 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_SYSPERIPH, 0)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_pga0: power-domain@21 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_SYSPERIPH, 1)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_pga1: power-domain@22 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_SYSPERIPH, 2)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_pga2: power-domain@23 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_SYSPERIPH, 3)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
+			};
+
+			/omit-if-no-ref/ pd_epi: power-domain@24 {
+				compatible = "ti,am13-sysctl-power-domain";
+				reg = <AM13_PD(AM13_PD_SYSPERIPH, 4)>;
+				#power-domain-cells = <0>;
+				zephyr,pm-device-runtime-auto;
 			};
 		};
 
