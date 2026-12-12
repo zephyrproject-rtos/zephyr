@@ -88,6 +88,18 @@ Serial Port
 This board configuration uses a single serial communication channel with the
 CPU's UART1 for Cortex-A55, UART3 for Cortex-M7.
 
+SPI
+---
+
+The Cortex-M7 configurations enable LPSPI7 with hardware chip select PCS0.
+On the A2 baseboard, route LPSPI7 to the ENET2 daughtercard connector (J12)
+by setting both ``SPI7_SEL`` (SW1[2]) and ``ENET2_SAI2_SEL`` (SW1[1]) low.
+The board's I/O expander can override these switch settings; Zephyr does not
+change the route.
+
+For the SPI loopback test on ``imx952_evk/mimx9529/m7``, connect
+``ENET2_SPI7_MOSI`` to ``ENET2_SPI7_MISO`` at JP1.
+
 Programming and Debugging (A55)
 *******************************
 
