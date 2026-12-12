@@ -63,6 +63,13 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_ESCAN_START    1U
 #define AIROC_ESCAN_ABORT    3U
 
+/* Join parameters after the SSID of AIROC_C_SET_SSID: one BSSID, then channels */
+#define AIROC_ASSOC_BSSID     0U
+#define AIROC_ASSOC_BSSID_CNT 6U /* left 0 */
+#define AIROC_ASSOC_CHAN_CNT  8U
+#define AIROC_ASSOC_CHANSPEC  12U
+#define AIROC_ASSOC_LEN       14U
+
 /* Scan result event header, and fields of the network found after it */
 #define AIROC_ESCAN_RES_SYNC_ID 8U
 #define AIROC_ESCAN_RES_LEN     12U
@@ -79,9 +86,12 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 /* Channel specification: channel in bits 7:0, sideband in 10:8, bandwidth in 13:11 */
 #define AIROC_CHSPEC_SB(s) (((s) >> 8) & 0x7U)
 #define AIROC_CHSPEC_BW(s) ((s) & 0x3800U)
+#define AIROC_CHSPEC_BW_20 0x1000U
 #define AIROC_CHSPEC_BW_40 0x1800U
 #define AIROC_CHSPEC_BW_80 0x2000U
 #define AIROC_CHSPEC_6G(s) (((s) & 0xC000U) == 0x8000U)
+#define AIROC_CHSPEC_BAND_5G 0xC000U
+#define AIROC_CHSPEC_BAND_6G 0x8000U
 
 /* Scan */
 
@@ -236,6 +246,22 @@ static void airoc_chanspec(uint16_t spec, uint8_t *chan, uint8_t *band)
 	} else {
 		*band = (*chan <= 14U) ? WIFI_FREQ_BAND_2_4_GHZ : WIFI_FREQ_BAND_5_GHZ;
 	}
+}
+
+/* Channel specification of a 20 MHz channel */
+static uint16_t airoc_chanspec_20(uint8_t chan, uint8_t band)
+{
+	uint16_t spec = chan | AIROC_CHSPEC_BW_20;
+
+	if (IS_ENABLED(CONFIG_WIFI_HAS_6_GHZ) && band == WIFI_FREQ_BAND_6_GHZ) {
+		spec |= AIROC_CHSPEC_BAND_6G;
+	} else if (chan > 14U) {
+		spec |= AIROC_CHSPEC_BAND_5G;
+	} else {
+		/* The 2.4 GHz band is 0. */
+	}
+
+	return spec;
 }
 
 /* One scan result event: a header with the scan id, then the network found. */
@@ -468,6 +494,22 @@ static bool airoc_join_setting(struct airoc_join *join, uint32_t *cmd, const cha
 		val = join->ssid_len;
 		memcpy(&join->val.raw[4], join->ssid, join->ssid_len);
 		*len = sizeof(uint32_t) + WIFI_SSID_MAX_LEN;
+		if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_JOIN_PARAMS) && join->pin) {
+			/* Then the BSSID and a 20 MHz channel */
+			uint8_t *a = &join->val.raw[*len];
+
+			/* join->bssid holds the access point of an attempt that got a link. */
+			memset(&a[AIROC_ASSOC_BSSID], 0xFF, WIFI_MAC_ADDR_LEN);
+			if (join->pin_bssid) {
+				memcpy(&a[AIROC_ASSOC_BSSID], join->bssid, WIFI_MAC_ADDR_LEN);
+			}
+			if (join->channel != WIFI_CHANNEL_ANY) {
+				sys_put_le32(1U, &a[AIROC_ASSOC_CHAN_CNT]);
+				sys_put_le16(airoc_chanspec_20(join->channel, join->band),
+					     &a[AIROC_ASSOC_CHANSPEC]);
+			}
+			*len += AIROC_ASSOC_LEN;
+		}
 		break;
 	}
 	join->val.word[0] = sys_cpu_to_le32(val);
@@ -565,6 +607,10 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 {
 	struct airoc_data *data = dev->data;
 	struct airoc_join *join = &data->join;
+	static const uint8_t any[WIFI_MAC_ADDR_LEN];
+	bool bssid = memcmp(p->bssid, any, sizeof(any)) != 0;
+	/* Zeroed parameters name channel 0, which no channel has: it means any. */
+	bool channel = p->channel != WIFI_CHANNEL_ANY && p->channel != 0U;
 	const uint8_t *key = p->psk;
 	size_t key_len = p->psk_length;
 	size_t key_max = WIFI_PSK_MAX_LEN;
@@ -607,6 +653,22 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	if (p->ssid == NULL || p->ssid_length == 0U || p->ssid_length > WIFI_SSID_MAX_LEN) {
 		return -EINVAL;
 	}
+	if (p->band > WIFI_FREQ_BAND_UNKNOWN) {
+		return -EINVAL;
+	}
+	/*
+	 * Without a channel, 2.4 GHz is no restriction: it is also what zeroed
+	 * parameters ask for. Another band alone would need the channels the
+	 * country allows, and the firmware refuses a join that lists one it does not.
+	 */
+	if ((!IS_ENABLED(CONFIG_WIFI_AIROC_HOST_JOIN_PARAMS) && (bssid || channel)) ||
+	    (!channel && p->band != WIFI_FREQ_BAND_2_4_GHZ &&
+	     p->band != WIFI_FREQ_BAND_UNKNOWN) ||
+	    (p->band == WIFI_FREQ_BAND_5_GHZ && !IS_ENABLED(CONFIG_WIFI_HAS_5_GHZ)) ||
+	    (p->band == WIFI_FREQ_BAND_6_GHZ && !IS_ENABLED(CONFIG_WIFI_HAS_6_GHZ)) ||
+	    p->band == WIFI_FREQ_BAND_SUB_1_GHZ) {
+		return -ENOTSUP;
+	}
 	join->security = p->security;
 	join->ssid_len = p->ssid_length;
 	memcpy(join->ssid, p->ssid, p->ssid_length);
@@ -618,6 +680,13 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	join->tries = 0;
 	join->was_up = false;
 	join->user_left = false;
+	/* A scan of an earlier join may have pinned the last access point. */
+	memcpy(join->bssid, p->bssid, sizeof(join->bssid));
+	join->pin_bssid = bssid;
+	join->channel = channel ? p->channel : WIFI_CHANNEL_ANY;
+	join->band = p->band;
+	join->pin = bssid || channel;
+	join->pin_asked = join->pin;
 	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) &&
 	    p->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
 		airoc_join_scan(dev);
@@ -699,8 +768,13 @@ static void airoc_join_scan_result(const struct device *dev, const struct wifi_s
 	struct airoc_data *data = dev->data;
 	struct airoc_join *join = &data->join;
 
+	/* Only access points the request allows count. 6 GHz reuses channel numbers. */
 	if (res->ssid_length != join->ssid_len ||
-	    memcmp(res->ssid, join->ssid, join->ssid_len) != 0) {
+	    memcmp(res->ssid, join->ssid, join->ssid_len) != 0 ||
+	    (join->pin_bssid && memcmp(res->mac, join->bssid, sizeof(join->bssid)) != 0) ||
+	    (join->channel != WIFI_CHANNEL_ANY &&
+	     (res->channel != join->channel ||
+	      (res->band == WIFI_FREQ_BAND_6_GHZ) != (join->band == WIFI_FREQ_BAND_6_GHZ)))) {
 		return;
 	}
 	join->security = WIFI_SECURITY_TYPE_NONE; /* the network is there */
@@ -711,12 +785,20 @@ static void airoc_join_scanned(const struct device *dev, int status)
 {
 	struct airoc_data *data = dev->data;
 	struct airoc_join *join = &data->join;
+	const struct airoc_auto_bss *best;
 
 	if (join->state != AIROC_JOIN_SCAN) {
 		/* A disconnect request ended the join. */
 		return;
 	}
-	if (status == 0 && airoc_auto_pick(join->val.found, &join->security) != NULL) {
+	best = airoc_auto_pick(join->val.found, &join->security);
+	if (status == 0 && best != NULL) {
+		/* Join the strongest access point with that security. */
+		memcpy(join->bssid, best->bssid, sizeof(join->bssid));
+		join->pin_bssid = true;
+		join->channel = best->channel;
+		join->band = best->band;
+		join->pin = true;
 		airoc_join_config(dev);
 		return;
 	}

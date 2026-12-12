@@ -215,6 +215,12 @@ struct airoc_join {
 	uint8_t ssid[WIFI_SSID_MAX_LEN];
 	uint8_t key[WIFI_SAE_PSWD_MAX_LEN];
 	uint8_t bssid[WIFI_MAC_ADDR_LEN];
+	/* With pin set, every attempt keeps to the BSSID or channel asked for. */
+	uint8_t channel; /* or WIFI_CHANNEL_ANY */
+	uint8_t band;
+	bool pin;
+	bool pin_bssid;
+	bool pin_asked; /* the request named the BSSID or channel */
 	/* Value of the setting in flight */
 	union {
 		uint32_t word[2];
