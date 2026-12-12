@@ -215,6 +215,27 @@
 
 /**@}*/
 
+/**
+ * @name Internal CRU parent clock identifiers
+ *
+ * Internal oscillator and external input identifiers for the @c parent_id
+ * argument of clock_control_configure() and rockchip,assigned-clock-parents.
+ * They are not valid clock identifiers for the rockchip,rk3588-cru-clk clock
+ * specifier.
+ */
+/**@{*/
+
+/** 24 MHz oscillator. */
+#define RK3588_CRU_CLK_XIN24M          0xFFFFU
+/** 32 kHz oscillator. */
+#define RK3588_CRU_CLK_XIN32K          0xFFFEU
+/** External GMAC0 PTP reference input. */
+#define RK3588_CRU_CLK_GMAC0_PTPREF_IO 0xFFFDU
+/** External GMAC1 PTP reference input. */
+#define RK3588_CRU_CLK_GMAC1_PTPREF_IO 0xFFFCU
+
+/**@}*/
+
 /** @name SCMI clock identifiers, consumed through "arm,scmi-clock" */
 /**@{*/
 

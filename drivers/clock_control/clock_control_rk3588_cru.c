@@ -13,6 +13,7 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/clock_control.h>
+#include <zephyr/drivers/clock_control/rockchip_rk3588.h>
 #include <zephyr/dt-bindings/clock/rk3588-cru.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -61,12 +62,6 @@ enum rk3588_cru_flag {
 #define RK3588_CRU_MAX_DEPTH   6U
 
 BUILD_ASSERT(RK3588_CRU_MAX_PARENTS >= 3U, "the UART selectors have three parents");
-
-/* Internal oscillator and external input nodes; not identifiers of the DT binding. */
-#define RK3588_CRU_CLK_XIN24M          0xFFFFU
-#define RK3588_CRU_CLK_XIN32K          0xFFFEU
-#define RK3588_CRU_CLK_GMAC0_PTPREF_IO 0xFFFDU
-#define RK3588_CRU_CLK_GMAC1_PTPREF_IO 0xFFFCU
 
 #define RK3588_DT_EXT_CLK_HZ(name)                                                                 \
 	COND_CODE_1(DT_INST_CLOCKS_HAS_NAME(0, name),                                              \
@@ -908,14 +903,35 @@ static int rk3588_cru_node_set_frac(mm_reg_t base, const struct rk3588_cru_node 
 	return 0;
 }
 
+static bool rk3588_cru_find_assigned_parent(const uint32_t *pairs, size_t count, uint16_t clk_id,
+					    uint32_t *parent_id)
+{
+	bool found = false;
+
+	if (pairs == NULL) {
+		return false;
+	}
+
+	for (size_t i = 0U; (i + 1U) < count; i += 2U) {
+		if (pairs[i] == clk_id) {
+			*parent_id = pairs[i + 1U];
+			found = true;
+		}
+	}
+
+	return found;
+}
+
 /*
  * Set rate on node: a selector without a divider or gate forwards to the
  * parent it already points at, a fractional divider is programmed directly,
  * and otherwise the parent and divider that come closest to rate without
- * exceeding it are selected.
+ * exceeding it are selected. An explicitly assigned parent is kept when one
+ * is supplied in assigned_parents.
  */
 static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node *node,
-				    uint32_t rate)
+				    uint32_t rate, const uint32_t *assigned_parents,
+				    size_t assigned_parent_count)
 {
 	const struct rk3588_cru_node *best_parent = NULL;
 	uint32_t best_rate = 0U;
@@ -924,6 +940,8 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 	uint32_t mask = 0U;
 	uint32_t val = 0U;
 	uint8_t depth = 0U;
+	bool parent_assigned;
+	uint32_t assigned_parent = 0U;
 
 	/*
 	 * A selector without a divider or a gate of its own forwards the request
@@ -960,6 +978,9 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 		return rk3588_cru_node_set_frac(base, node, rate);
 	}
 
+	parent_assigned = rk3588_cru_find_assigned_parent(assigned_parents, assigned_parent_count,
+							  node->id, &assigned_parent);
+
 	for (uint32_t sel = 0U; sel < node->num_parents; sel++) {
 		const struct rk3588_cru_node *parent = rk3588_cru_node_lookup(node->parents[sel]);
 		uint64_t parent_num;
@@ -969,6 +990,9 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 		uint32_t candidate_rate;
 
 		if (parent == NULL) {
+			continue;
+		}
+		if (parent_assigned && (node->parents[sel] != assigned_parent)) {
 			continue;
 		}
 		if ((rk3588_cru_node_get_rate_frac(base, parent, &parent_num, &parent_den) != 0) ||
@@ -1036,6 +1060,131 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 	sys_write32((mask << 16) | val, base + RK3588_CRU_CLKSEL_CON(node->con));
 
 	return 0;
+}
+
+/*
+ * Select parent_id as the source of node, enabling gated sources on the new
+ * parent chain when node is active. Callers must hold the CRU lock at runtime.
+ */
+static int rk3588_cru_node_set_parent(mm_reg_t base, const struct rk3588_cru_node *node,
+				      uint32_t parent_id)
+{
+	const struct rk3588_cru_node *parent;
+	uint32_t mask;
+	uint32_t sel;
+	int ret = 0;
+
+	if ((node->flags & RK3588_CLK_MUX) == 0U) {
+		return -ENOTSUP;
+	}
+
+	for (sel = 0U; sel < node->num_parents; sel++) {
+		if (node->parents[sel] == parent_id) {
+			break;
+		}
+	}
+	if (sel == node->num_parents) {
+		return -EINVAL;
+	}
+
+	parent = rk3588_cru_node_lookup(node->parents[sel]);
+	if (parent == NULL) {
+		return -ENOTSUP;
+	}
+	/* An external input without a rate in devicetree cannot provide a clock. */
+	if ((parent->type == RK3588_NODE_EXTERNAL) && (parent->fixed_hz == 0U)) {
+		return -ENOTSUP;
+	}
+
+	if (rk3588_cru_gate_is_enabled(base, node)) {
+		ret = rk3588_cru_node_enable(base, parent);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	mask = GENMASK(node->sel_width - 1U, 0U) << node->sel_shift;
+	sys_write32((mask << 16) | (sel << node->sel_shift),
+		    base + RK3588_CRU_CLKSEL_CON(node->con));
+
+	return 0;
+}
+
+static int rk3588_cru_apply_assigned_pairs(mm_reg_t base, const uint32_t *parent_pairs,
+					 size_t parent_pairs_len, const uint32_t *rate_pairs,
+					 size_t rate_pairs_len)
+{
+	const struct rk3588_cru_node *node;
+	int ret;
+
+	for (size_t i = 0U; (parent_pairs != NULL) && ((i + 1U) < parent_pairs_len); i += 2U) {
+		node = rk3588_cru_subsys_lookup((clock_control_subsys_t)(uintptr_t)parent_pairs[i]);
+		if (node == NULL) {
+			LOG_ERR("assigned clock %u is unknown", parent_pairs[i]);
+			return -EINVAL;
+		}
+
+		ret = rk3588_cru_node_set_parent(base, node, parent_pairs[i + 1U]);
+		if (ret != 0) {
+			LOG_ERR("clock %u: cannot select parent %u (%d)", parent_pairs[i],
+				parent_pairs[i + 1U], ret);
+			return ret;
+		}
+	}
+
+	for (size_t i = 0U; (rate_pairs != NULL) && ((i + 1U) < rate_pairs_len); i += 2U) {
+		node = rk3588_cru_subsys_lookup((clock_control_subsys_t)(uintptr_t)rate_pairs[i]);
+		if (node == NULL) {
+			LOG_ERR("assigned clock %u is unknown", rate_pairs[i]);
+			return -EINVAL;
+		}
+		if (rate_pairs[i + 1U] == 0U) {
+			LOG_ERR("clock %u: rate must not be zero", rate_pairs[i]);
+			return -EINVAL;
+		}
+
+		ret = rk3588_cru_node_set_rate(base, node, rate_pairs[i + 1U], parent_pairs,
+					       parent_pairs_len);
+		if (ret != 0) {
+			LOG_ERR("clock %u: cannot set rate %u (%d)", rate_pairs[i],
+				rate_pairs[i + 1U], ret);
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
+static int rk3588_cru_apply_assigned_clocks(mm_reg_t base)
+{
+#if DT_INST_NODE_HAS_PROP(0, rockchip_assigned_clock_parents)
+	static const uint32_t parents[] = DT_INST_PROP(0, rockchip_assigned_clock_parents);
+
+	BUILD_ASSERT((DT_INST_PROP_LEN(0, rockchip_assigned_clock_parents) % 2U) == 0U,
+		     "rockchip,assigned-clock-parents entries must be <clock_id parent_id> pairs");
+#endif
+#if DT_INST_NODE_HAS_PROP(0, rockchip_assigned_clock_rates)
+	static const uint32_t rates[] = DT_INST_PROP(0, rockchip_assigned_clock_rates);
+
+	BUILD_ASSERT((DT_INST_PROP_LEN(0, rockchip_assigned_clock_rates) % 2U) == 0U,
+		     "rockchip,assigned-clock-rates entries must be <clock_id rate_hz> pairs");
+#endif
+	const uint32_t *parent_pairs = NULL;
+	size_t parent_pairs_len = 0U;
+	const uint32_t *rate_pairs = NULL;
+	size_t rate_pairs_len = 0U;
+
+#if DT_INST_NODE_HAS_PROP(0, rockchip_assigned_clock_parents)
+	parent_pairs = parents;
+	parent_pairs_len = ARRAY_SIZE(parents);
+#endif
+#if DT_INST_NODE_HAS_PROP(0, rockchip_assigned_clock_rates)
+	rate_pairs = rates;
+	rate_pairs_len = ARRAY_SIZE(rates);
+#endif
+
+	return rk3588_cru_apply_assigned_pairs(base, parent_pairs, parent_pairs_len, rate_pairs,
+					       rate_pairs_len);
 }
 
 static bool rk3588_cru_node_parents_resolved(const struct rk3588_cru_node *node,
@@ -1255,6 +1404,11 @@ static int clock_control_rk3588_init(const struct device *dev)
 
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 
+	ret = rk3588_cru_apply_assigned_clocks(DEVICE_MMIO_GET(dev));
+	if (ret != 0) {
+		return ret;
+	}
+
 	return 0;
 }
 
@@ -1408,7 +1562,33 @@ static int clock_control_rk3588_set_rate(const struct device *dev, clock_control
 	}
 
 	key = k_spin_lock(&data->lock);
-	ret = rk3588_cru_node_set_rate(DEVICE_MMIO_GET(dev), node, (uint32_t)req_rate);
+	ret = rk3588_cru_node_set_rate(DEVICE_MMIO_GET(dev), node, (uint32_t)req_rate, NULL, 0U);
+	k_spin_unlock(&data->lock, key);
+
+	return ret;
+}
+
+static int clock_control_rk3588_configure(const struct device *dev, clock_control_subsys_t sys,
+					  void *cfg)
+{
+	const struct rk3588_cru_clk_sel *sel_cfg = cfg;
+	struct clock_control_rk3588_data *data = dev->data;
+	const struct rk3588_cru_node *node = rk3588_cru_subsys_lookup(sys);
+	k_spinlock_key_t key;
+	int ret;
+
+	if (node == NULL) {
+		return -EINVAL;
+	}
+	if ((node->flags & RK3588_CLK_MUX) == 0U) {
+		return -ENOTSUP;
+	}
+	if (sel_cfg == NULL) {
+		return -EINVAL;
+	}
+
+	key = k_spin_lock(&data->lock);
+	ret = rk3588_cru_node_set_parent(DEVICE_MMIO_GET(dev), node, sel_cfg->parent_id);
 	k_spin_unlock(&data->lock, key);
 
 	return ret;
@@ -1419,6 +1599,7 @@ static DEVICE_API(clock_control, clock_control_rk3588_api) = {
 	.off = clock_control_rk3588_off,
 	.get_rate = clock_control_rk3588_get_rate,
 	.set_rate = clock_control_rk3588_set_rate,
+	.configure = clock_control_rk3588_configure,
 };
 
 static struct clock_control_rk3588_data rk3588_cru_data;
