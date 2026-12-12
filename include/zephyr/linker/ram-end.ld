@@ -14,3 +14,9 @@
 	_end = .; /* end of image */
 	z_mapped_end = .;
     } GROUP_NOLOAD_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
+
+#ifdef CONFIG_MMU
+    ASSERT(z_mapped_end <= (CONFIG_KERNEL_VM_BASE + CONFIG_KERNEL_VM_SIZE),
+	"Kernel image does not fit in the kernel's virtual address space, \
+	increase CONFIG_KERNEL_VM_SIZE")
+#endif
