@@ -78,9 +78,9 @@ static inline void timer_driver_set_compare(uint32_t cycles)
 
 void sys_clock_no_timeout(void)
 {
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
-		/* The interrupt masked below is the periodic tick there, and
-		 * sys_clock_set_timeout() would not bring it back.
+	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL) || timer_core_catchup) {
+		/* Neither a periodic tick nor a latched catch-up interrupt can
+		 * be restored by sys_clock_set_timeout() while this holds.
 		 */
 		return;
 	}

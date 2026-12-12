@@ -407,7 +407,7 @@ void sys_clock_no_timeout(void)
 	 */
 	__ASSERT(sys_clock_is_locked(), "system clock lock not held");
 
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
+	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL) || timer_core_catchup) {
 		return;
 	}
 

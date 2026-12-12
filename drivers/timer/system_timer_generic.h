@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2026 BayLibre SAS
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -36,6 +37,13 @@
  *
  * If the alarm only works with its interrupt enabled, enable it in the arming
  * function. The core doesn't track interrupt masking.
+ *
+ * For COMPARE_EXACT and RELOAD, timer_core_catchup preserves an imminent or
+ * pending announcement. Normal-operation hooks outside the core, including
+ * sys_clock_no_timeout(), must not replace the alarm or mask its interrupt
+ * while this flag is set. The announce helpers clear it before the kernel
+ * reprograms the next timeout. IRQ acknowledgment, explicit teardown and
+ * low-power handoff have separate lifetime and accounting rules.
  *
  * The driver must also provide:
  *
@@ -122,6 +130,10 @@
 	defined(TIMER_CORE_BACKEND_RELOAD)) != 1
 #error "define exactly one backend: TIMER_CORE_BACKEND_COMPARE_ORDERED, " \
 	"TIMER_CORE_BACKEND_COMPARE_EXACT or TIMER_CORE_BACKEND_RELOAD"
+#endif
+
+#if defined(TIMER_CORE_BACKEND_RELOAD) || defined(TIMER_CORE_BACKEND_COMPARE_EXACT)
+#define TIMER_CORE_HAS_CATCHUP 1
 #endif
 
 /* Counter rate. Remember whether the driver set it: the cycle getters further
@@ -561,13 +573,14 @@ BUILD_ASSERT(TIMER_CORE_MAX_ARM_CYCLES >= TIMER_CORE_TICK_MAX_CYCLES,
 #endif /* !TIMER_CORE_BACKEND_RELOAD */
 #endif
 
-#if defined(TIMER_CORE_BACKEND_RELOAD)
-/* Set when timer_core_arm() writes a minimum reload because the deadline is
- * already due. While it is set, timer_core_arm() does nothing until the
- * announce clears it.
+#ifdef TIMER_CORE_HAS_CATCHUP
+/* Keep an already-due alarm until the next announce, so repeated arms cannot
+ * postpone it indefinitely.
  */
 static bool timer_core_catchup;
+#endif
 
+#if defined(TIMER_CORE_BACKEND_RELOAD)
 /* Deadline in the hardware, in ticks, or UINT64_MAX if none. set_timeout()
  * often repeats the same deadline, since the kernel recomputes it on every
  * timeout add and abort. Rewriting a reload restarts the counter, so a
@@ -628,6 +641,8 @@ static inline void timer_core_set_compare(uint64_t target)
 			timer_driver_set_compare(target);
 			now = timer_driver_cycle_get();
 		} while (timer_core_target_passed(target, now));
+
+		timer_core_catchup = true;
 	}
 }
 #endif
@@ -657,11 +672,13 @@ static inline timer_core_ticks_t timer_core_delta_ticks(void)
  */
 static void timer_core_arm(sys_clock_ticks_t ticks)
 {
-#if defined(TIMER_CORE_BACKEND_RELOAD)
+#ifdef TIMER_CORE_HAS_CATCHUP
 	if (timer_core_catchup) {
 		return;
 	}
+#endif
 
+#if defined(TIMER_CORE_BACKEND_RELOAD)
 	uint64_t deadline_tick = timer_core_last_tick + timer_core_last_elapsed + ticks;
 
 	if (deadline_tick == timer_core_armed_deadline) {
@@ -786,6 +803,8 @@ static void timer_core_announce_from(k_spinlock_key_t key)
 	 * must be written even if it is the same tick.
 	 */
 	timer_core_armed_deadline = UINT64_MAX;
+#endif
+#ifdef TIMER_CORE_HAS_CATCHUP
 	timer_core_catchup = false;
 #endif
 
@@ -827,6 +846,8 @@ static inline void timer_core_announce_cycles64_from(k_spinlock_key_t key, uint6
 	timer_core_last_elapsed = 0;
 #if defined(TIMER_CORE_BACKEND_RELOAD)
 	timer_core_armed_deadline = UINT64_MAX;
+#endif
+#ifdef TIMER_CORE_HAS_CATCHUP
 	timer_core_catchup = false;
 #endif
 
@@ -981,15 +1002,20 @@ static inline void timer_core_rescale(uint64_t cycles, uint32_t to_hz)
 #endif /* !TIMER_CORE_RATE_IS_CONSTANT */
 
 /* Arm this CPU's timer one tick past the last announce. An SMP driver calls
- * this from smp_timer_init().
+ * this from smp_timer_init(). A new CPU-local alarm must be armed even while
+ * another CPU has a catch-up interrupt on the way.
  */
 static inline void timer_core_smp_prime(void)
 {
+	k_spinlock_key_t key = sys_clock_lock();
+
 #if defined(TIMER_CORE_BACKEND_RELOAD)
 	timer_driver_set_reload(timer_core_span_cycles(1));
 #else
 	timer_core_set_compare(timer_core_last_cycle + timer_core_span_cycles(1));
 #endif
+
+	sys_clock_unlock(key);
 }
 
 /* Start counting from the current counter value and arm the first tick. The
@@ -1032,6 +1058,10 @@ static inline void timer_core_init(void)
 	timer_core_advance_baseline(timer_core_ticks_in(timer_driver_cycle_get()));
 #endif /* TIMER_CORE_TICK_IS_WHOLE */
 	timer_core_last_elapsed = 0;
+
+#if defined(TIMER_CORE_BACKEND_COMPARE_EXACT)
+	timer_core_catchup = false;
+#endif
 
 #if defined(TIMER_CORE_BACKEND_RELOAD)
 	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
