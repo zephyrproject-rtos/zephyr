@@ -342,6 +342,10 @@ struct bt_tbs_instance {
 	uint16_t optional_opcodes_handle;
 #endif /* defined(CONFIG_BT_TBS_CLIENT_OPTIONAL_OPCODES) */
 	uint16_t termination_reason_handle;
+	/* The characteristics found by the current discovery, one bit each. Discovery uses the
+	 * first declaration of a characteristic and ignores the later ones.
+	 */
+	uint32_t found_chrcs;
 
 #if defined(CONFIG_BT_TBS_CLIENT_CCID)
 	uint8_t ccid;

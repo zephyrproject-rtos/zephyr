@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <zephyr/autoconf.h>
 #include <zephyr/bluetooth/addr.h>
@@ -14,6 +15,7 @@
 #include <zephyr/bluetooth/audio/tbs.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/gatt.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/toolchain.h>
 
@@ -661,12 +663,129 @@ static void test_main(void)
 	PASS("TBS_CLIENT Passed\n");
 }
 
+CREATE_FLAG(flag_redeclared_discovered);
+CREATE_FLAG(flag_redeclared_call_state);
+CREATE_FLAG(flag_redeclared_uci);
+
+static void redeclared_discover_cb(struct bt_conn *conn, int err, uint8_t count, bool gtbs_found)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(count);
+
+	if (err != 0 || !gtbs_found) {
+		FAIL("TBS discovery failed (err %d, GTBS %sfound)\n", err,
+		     gtbs_found ? "" : "not ");
+		return;
+	}
+
+	SET_FLAG(flag_redeclared_discovered);
+}
+
+static void redeclared_call_states_cb(struct bt_conn *conn, int err, uint8_t inst_index,
+				      uint8_t call_count,
+				      const struct bt_tbs_client_call_state *call_states)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(inst_index);
+
+	if (err != 0 || call_count != 1U || call_states[0].index != 1U ||
+	    call_states[0].state != BT_TBS_CALL_STATE_INCOMING) {
+		FAIL("Unexpected call states (err %d, count %u)\n", err, call_count);
+		return;
+	}
+
+	SET_FLAG(flag_redeclared_call_state);
+}
+
+static void redeclared_bearer_uci_cb(struct bt_conn *conn, int err, uint8_t inst_index,
+				     const char *value)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(inst_index);
+
+	/* The value of the first declaration */
+	if (err != 0 || value == NULL || strcmp(value, REDECLARED_GTBS_UCI) != 0) {
+		FAIL("Unexpected Bearer UCI (err %d, %s)\n", err, value != NULL ? value : "NULL");
+		return;
+	}
+
+	SET_FLAG(flag_redeclared_uci);
+}
+
+static struct bt_tbs_client_cb redeclared_cbs = {
+	.discover = redeclared_discover_cb,
+	.call_state = redeclared_call_states_cb,
+	.bearer_uci = redeclared_bearer_uci_cb,
+};
+
+/* The server declares each characteristic twice in its GTBS. Check that the discovery completes,
+ * that the client reads the CCID and the Bearer UCI of the first declarations, and that a Call
+ * State notification arrives through the subscription made for the first declaration. The server
+ * test checks the subscriptions.
+ */
+static void test_redeclared_chrc(void)
+{
+	int err;
+
+	err = bt_enable(NULL);
+	if (err != 0) {
+		FAIL("Bluetooth enable failed (err %d)\n", err);
+		return;
+	}
+
+	err = bt_tbs_client_register_cb(&redeclared_cbs);
+	if (err != 0) {
+		FAIL("Failed to register TBS client callbacks (err %d)\n", err);
+		return;
+	}
+
+	bt_le_scan_cb_register(&common_scan_cb);
+	err = bt_le_scan_start(BT_LE_SCAN_PASSIVE, NULL);
+	if (err != 0) {
+		FAIL("Could not start scanning (err %d)\n", err);
+		return;
+	}
+
+	WAIT_FOR_FLAG(flag_connected);
+
+	err = bt_tbs_client_discover(default_conn);
+	if (err != 0) {
+		FAIL("Failed to discover TBS (err %d)\n", err);
+		return;
+	}
+
+	WAIT_FOR_FLAG(flag_redeclared_discovered);
+
+	if (bt_tbs_client_get_by_ccid(default_conn, REDECLARED_GTBS_CCID) == NULL) {
+		FAIL("No bearer with the CCID of the first declaration\n");
+		return;
+	}
+
+	WAIT_FOR_FLAG(flag_redeclared_call_state);
+
+	err = bt_tbs_client_read_bearer_uci(default_conn, BT_TBS_GTBS_INDEX);
+	if (err != 0) {
+		FAIL("Failed to read Bearer UCI (err %d)\n", err);
+		return;
+	}
+
+	WAIT_FOR_FLAG(flag_redeclared_uci);
+
+	PASS("TBS client with repeated characteristic declarations passed\n");
+}
+
 static const struct bst_test_instance test_tbs_client[] = {
 	{
 		.test_id = "tbs_client",
 		.test_pre_init_f = test_init,
 		.test_tick_f = test_tick,
 		.test_main_f = test_main
+	},
+	{
+		.test_id = "tbs_client_redeclared_chrc",
+		.test_pre_init_f = test_init,
+		.test_tick_f = test_tick,
+		.test_main_f = test_redeclared_chrc,
 	},
 	BSTEST_END_MARKER
 };

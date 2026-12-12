@@ -13,6 +13,8 @@
 #include <zephyr/bluetooth/audio/csip.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/gap.h>
+#include <zephyr/bluetooth/gatt.h>
+#include <zephyr/bluetooth/uuid.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
@@ -376,6 +378,108 @@ static void test_args(int argc, char *argv[])
 	}
 }
 
+/* A CSIS that declares each characteristic twice, with different values. The ones that can be
+ * notified are declared first with Notify and then without. The client shall use the first
+ * declaration of each.
+ */
+#define REDECLARED_NOTIFY_CNT 3 /* Characteristics that the client subscribes to */
+
+struct redeclared_sirk {
+	uint8_t type;
+	uint8_t value[BT_CSIP_SIRK_SIZE];
+} __packed;
+
+static const struct redeclared_sirk redeclared_sirk_first = {
+	.type = 0x01U, /* Plain */
+	.value = TEST_SAMPLE_SIRK,
+};
+static const struct redeclared_sirk redeclared_sirk_second = {
+	.type = 0x01U, /* Plain */
+};
+static const uint8_t redeclared_size_first = REDECLARED_CSIS_SET_SIZE;
+static const uint8_t redeclared_size_second = REDECLARED_CSIS_SET_SIZE + 1U;
+static const uint8_t redeclared_rank_first = REDECLARED_CSIS_RANK;
+static const uint8_t redeclared_rank_second = REDECLARED_CSIS_RANK + 1U;
+static const uint8_t redeclared_lock_first = 0x01U;  /* Unlocked */
+static const uint8_t redeclared_lock_second = 0x02U; /* Locked */
+static atomic_t redeclared_subscribed_cnt;
+
+static ssize_t redeclared_read_u8(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				  void *buf, uint16_t len, uint16_t offset)
+{
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, attr->user_data, sizeof(uint8_t));
+}
+
+static ssize_t redeclared_read_sirk(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				    void *buf, uint16_t len, uint16_t offset)
+{
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, attr->user_data,
+				 sizeof(struct redeclared_sirk));
+}
+
+static void redeclared_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
+{
+	ARG_UNUSED(attr);
+
+	if (value == BT_GATT_CCC_NOTIFY) {
+		(void)atomic_inc(&redeclared_subscribed_cnt);
+	}
+}
+
+#define REDECLARED_CHRC(_uuid, _props, _read, _value)                                              \
+	BT_GATT_CHARACTERISTIC(_uuid, _props, BT_GATT_PERM_READ, _read, NULL, (void *)(_value))
+
+/* Declare a characteristic first with Notify and then without */
+#define REDECLARED_NOTIFY_CHRC(_uuid, _props, _read, _first, _second)                              \
+	REDECLARED_CHRC(_uuid, (_props) | BT_GATT_CHRC_NOTIFY, _read, _first),                     \
+		BT_GATT_CCC(redeclared_ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),       \
+		REDECLARED_CHRC(_uuid, _props, _read, _second)
+
+static struct bt_gatt_attr redeclared_csis_attrs[] = {
+	BT_GATT_PRIMARY_SERVICE(BT_UUID_CSIS),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_CSIS_SIRK, BT_GATT_CHRC_READ, redeclared_read_sirk,
+			       &redeclared_sirk_first, &redeclared_sirk_second),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_CSIS_SET_SIZE, BT_GATT_CHRC_READ, redeclared_read_u8,
+			       &redeclared_size_first, &redeclared_size_second),
+	/* The coordinator test does not write the lock */
+	REDECLARED_NOTIFY_CHRC(BT_UUID_CSIS_SET_LOCK, BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE,
+			       redeclared_read_u8, &redeclared_lock_first,
+			       &redeclared_lock_second),
+	REDECLARED_CHRC(BT_UUID_CSIS_RANK, BT_GATT_CHRC_READ, redeclared_read_u8,
+			&redeclared_rank_first),
+	REDECLARED_CHRC(BT_UUID_CSIS_RANK, BT_GATT_CHRC_READ, redeclared_read_u8,
+			&redeclared_rank_second),
+};
+
+static struct bt_gatt_service redeclared_csis_svc = BT_GATT_SERVICE(redeclared_csis_attrs);
+
+static void test_redeclared_chrc(void)
+{
+	struct bt_le_ext_adv *ext_adv;
+	int err;
+
+	err = bt_enable(NULL);
+	if (err != 0) {
+		FAIL("Bluetooth enable failed (err %d)\n", err);
+		return;
+	}
+
+	err = bt_gatt_service_register(&redeclared_csis_svc);
+	if (err != 0) {
+		FAIL("Failed to register CSIS (err %d)\n", err);
+		return;
+	}
+
+	setup_connectable_adv(&ext_adv);
+
+	WAIT_FOR_FLAG(flag_connected);
+
+	/* The client subscribes through the first declaration of each */
+	WAIT_FOR_COND(atomic_get(&redeclared_subscribed_cnt) == REDECLARED_NOTIFY_CNT);
+
+	PASS("CSIP set member with repeated characteristic declarations passed\n");
+}
+
 static const struct bst_test_instance test_connect[] = {
 	{
 		.test_id = "csip_set_member",
@@ -418,6 +522,12 @@ static const struct bst_test_instance test_connect[] = {
 		.test_tick_f = test_tick,
 		.test_main_f = test_register,
 		.test_args_f = test_args,
+	},
+	{
+		.test_id = "csip_set_member_redeclared_chrc",
+		.test_pre_init_f = test_init,
+		.test_tick_f = test_tick,
+		.test_main_f = test_redeclared_chrc,
 	},
 	BSTEST_END_MARKER,
 };
