@@ -929,7 +929,10 @@ extern "C" {
  * @param ... extra parameters
  */
 #define VIDEO_FOREACH_RGB_PADDED(X, ...)					\
-	X(VIDEO_PIX_FMT_XRGB32, __VA_ARGS__)
+	X(VIDEO_PIX_FMT_XRGB32, __VA_ARGS__)					\
+	X(VIDEO_PIX_FMT_XBGR32, __VA_ARGS__)					\
+	X(VIDEO_PIX_FMT_RGBX32, __VA_ARGS__)					\
+	X(VIDEO_PIX_FMT_BGRX32, __VA_ARGS__)
 
 /**
  * The first byte is empty (X) for each pixel.
@@ -1498,6 +1501,7 @@ static inline unsigned int video_bits_per_pixel(uint32_t pixfmt)
 	case VIDEO_PIX_FMT_Y14P:
 		return 14;
 	case VIDEO_PIX_FMT_RGB565:
+	case VIDEO_PIX_FMT_RGB565X:
 	case VIDEO_PIX_FMT_YUYV:
 	case VIDEO_PIX_FMT_YVYU:
 	case VIDEO_PIX_FMT_UYVY:
