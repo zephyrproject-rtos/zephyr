@@ -124,6 +124,9 @@ LOG_MODULE_REGISTER(uart_cdns, CONFIG_UART_LOG_LEVEL);
 #define CDNS_SR_RXEMPTY 0x00000002U /**< RX FIFO empty */
 #define CDNS_SR_RTRIG   0x00000001U /**< RX FIFO fill over trigger */
 
+/* 64-byte TX FIFO plus the shift register, at up to 12 bits per character */
+#define CDNS_TX_DRAIN_BITS ((64U + 1U) * 12U)
+
 /* Cadence UART baud generator (CDNSUART user guide, sec. 4.4):
  *   baud = sel_clk / (CD * (BDIV + 1))
  *   CD   : 1..65535   baud_sample = sel_clk / CD
@@ -632,6 +635,7 @@ static int uart_cdns_configure(const struct device *dev, const struct uart_confi
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	uint32_t mode_reg = 0;
 	uint32_t modemcr_reg = 0;
+	uint32_t drain_us;
 	int err = 0;
 
 	/* Read the current mode register & modem control register values */
@@ -650,6 +654,19 @@ static int uart_cdns_configure(const struct device *dev, const struct uart_confi
 	    (!uart_cdns_cfg2ll_databits(&mode_reg, cfg->data_bits)) ||
 	    (!uart_cdns_cfg2ll_hwctrl(&modemcr_reg, cfg->flow_ctrl))) {
 		return -ENOTSUP;
+	}
+
+	/*
+	 * Wait until the TX FIFO has drained and the transmitter is idle, so
+	 * that disabling the controller does not cut off a character mid-frame.
+	 * The timeout allows twice the time needed to send a full FIFO at the
+	 * current baud rate; with hardware flow control, CTS may hold it off.
+	 */
+	drain_us = DIV_ROUND_UP(2U * CDNS_TX_DRAIN_BITS * USEC_PER_SEC, dev_data->baud_rate);
+	if (!WAIT_FOR((sys_read32(reg_base + CDNS_SR_OFFSET) &
+		       (CDNS_SR_TXEMPTY | CDNS_SR_TACTIVE)) == CDNS_SR_TXEMPTY,
+		      drain_us, k_busy_wait(1))) {
+		return -ETIMEDOUT;
 	}
 
 	/* Disable the controller before modifying any config registers */
