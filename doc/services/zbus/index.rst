@@ -415,6 +415,16 @@ rate by following design tips:
    at the :zephyr:code-sample:`zbus-msg-subscriber` and :zephyr:code-sample:`zbus-async-listeners`
    to see the isolation in action.
 
+When a snapshot is needed, publish and notify copy the message before notifying observers.
+With :kconfig:option:`CONFIG_ZBUS_SKIP_UNUSED_SNAPSHOTS` enabled (the default when message
+subscriber support is enabled), zbus can skip snapshots that no observer needs.
+If zbus knows that no registered message subscriber or async listener needs a copy, it skips
+the snapshot and does not need a free buffer from the message pool. If zbus cannot determine
+whether an observer needs a copy, it takes a snapshot. Masking or disabling an observer does
+not remove the need for a snapshot: an earlier listener can unmask or enable it during delivery.
+Disable this option to omit the snapshot-tracking code and metadata from the build. With
+message subscriber support still enabled, zbus then takes a snapshot on every dispatch.
+
 .. warning::
    Subscribers will receive only the reference of the changing channel. A data loss may be perceived
    if the channel is published twice before the subscriber reads it. The second publication
@@ -451,6 +461,9 @@ subscriber (asynchronous).
 
 The following code defines and initializes a regular channel and its dependencies. This channel
 exchanges accelerometer data, for example.
+
+When calling a zbus API, pass a pointer to the original channel descriptor. Do not copy the
+descriptor: zbus uses its address to identify the channel.
 
 .. code-block:: c
 
@@ -744,18 +757,20 @@ Sections <iterable_sections_api>` documentation for details). ZBus also implemen
 
          struct zbus_channel_observation *observation;
 
-         for (int16_t i = *chan->observers_start_idx, limit = *chan->observers_end_idx; i < limit;
-               ++i) {
+         for (int16_t i = chan->data->observers_start_idx, limit = chan->data->observers_end_idx;
+              i < limit; ++i) {
                STRUCT_SECTION_GET(zbus_channel_observation, i, &observation);
 
                LOG_INF("      - %s", observation->obs->name);
          }
 
+   #if defined(CONFIG_ZBUS_RUNTIME_OBSERVERS)
          struct zbus_observer_node *obs_nd, *tmp;
 
-         SYS_SLIST_FOR_EACH_CONTAINER_SAFE(chan->observers, obs_nd, tmp, node) {
+         SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&chan->data->observers, obs_nd, tmp, node) {
                LOG_INF("      - %s", obs_nd->obs->name);
          }
+   #endif
 
          return true;
    }
@@ -961,6 +976,11 @@ illustrates the runtime registration usage.
             zbus_chan_rm_obs(&chan1, &my_listener, K_NO_WAIT);
     }
 
+.. note::
+
+   Do not add or remove observers on the notifying channel from a synchronous listener.
+   Publish and notify hold the channel semaphore during dispatch, and registration needs the
+   same semaphore. The listener must not release it.
 
 .. warning::
 
