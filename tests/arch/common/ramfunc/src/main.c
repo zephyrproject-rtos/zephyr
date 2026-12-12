@@ -7,7 +7,7 @@
 #include <zephyr/ztest.h>
 
 #if !defined(CONFIG_ARCH_HAS_RAMFUNC_SUPPORT)
-  #error test can only run on Cortex-M MCUs and RISC-V
+  #error test can only run on Cortex-M, Cortex-A and RISC-V
 #endif
 
 ZTEST_SUITE(ramfunc, NULL, NULL, NULL, NULL, NULL);
