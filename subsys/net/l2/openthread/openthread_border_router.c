@@ -272,6 +272,35 @@ void openthread_set_bbr_multicast_listener_cb(openthread_bbr_multicast_listener_
 	openthread_mutex_unlock();
 }
 
+/* The AIL net_mgmt handlers run in the net_mgmt thread. The mDNS monitor
+ * calls the OpenThread core, so run it in the OpenThread work queue, under
+ * the OpenThread lock.
+ */
+static struct net_if *ail_mdns_monitor_iface;
+
+static void ail_mdns_monitor_work_handler(struct k_work *work)
+{
+	struct net_if *iface = ail_mdns_monitor_iface;
+
+	ARG_UNUSED(work);
+
+	if (iface == NULL) {
+		return;
+	}
+
+	openthread_mutex_lock();
+	mdns_plat_monitor_interface(iface);
+	openthread_mutex_unlock();
+}
+
+static K_WORK_DEFINE(ail_mdns_monitor_work, ail_mdns_monitor_work_handler);
+
+static void ail_mdns_monitor(struct net_if *iface)
+{
+	ail_mdns_monitor_iface = iface;
+	(void)k_work_submit_to_queue(openthread_work_q_get(), &ail_mdns_monitor_work);
+}
+
 static void ail_iface_up(struct net_if *ot_iface, struct net_if *ail_iface)
 {
 	if (!net_if_is_wifi(ail_iface)) {
@@ -324,7 +353,7 @@ static void ail_connection_handler(uint64_t mgmt_event, struct net_if *iface, vo
 		break;
 	}
 
-	mdns_plat_monitor_interface(iface);
+	ail_mdns_monitor(iface);
 }
 
 NET_MGMT_REGISTER_EVENT_HANDLER(ot_ail_connection_events, NET_EVENT_IF_UP | NET_EVENT_IF_DOWN,
@@ -343,7 +372,7 @@ static void ail_ipv6_address_event_handler(uint64_t mgmt_event, struct net_if *i
 		return;
 	}
 
-	mdns_plat_monitor_interface(iface);
+	ail_mdns_monitor(iface);
 }
 
 NET_MGMT_REGISTER_EVENT_HANDLER(ot_ail_ipv6_address_events,
@@ -379,13 +408,15 @@ static void ail_ipv4_address_event_handler(uint64_t mgmt_event, struct net_if *i
 	case NET_EVENT_IPV4_ADDR_DEL:
 		if (net_if_ipv4_get_global_addr(ail_iface_ptr, NET_ADDR_PREFERRED) == NULL) {
 			/* Application should stop all IPV4 related services */
+			openthread_mutex_lock();
 			openthread_border_router_stop_nat64_service();
+			openthread_mutex_unlock();
 
 			has_ipv4_connectivity = false;
 		}
 
 	}
-	mdns_plat_monitor_interface(iface);
+	ail_mdns_monitor(iface);
 }
 
 NET_MGMT_REGISTER_EVENT_HANDLER(ot_ail_ipv4_address_events,
@@ -491,7 +522,7 @@ void openthread_border_router_init(struct openthread_context *ot_ctx)
 	if (ail_iface != NULL) {
 		ail_iface_up(ot_ctx->iface, ail_iface);
 		if (border_router_ipv6_services_running) {
-			mdns_plat_monitor_interface(ail_iface);
+			ail_mdns_monitor(ail_iface);
 		}
 	}
 }
@@ -512,6 +543,8 @@ static void openthread_border_router_process(struct k_work *work)
 		context =
 			(struct otbr_msg_ctx *)k_fifo_get(&border_router_msg_rx_fifo, K_NO_WAIT);
 		if (context != NULL) {
+			openthread_mutex_lock();
+
 			if (context->socket == NULL) {
 				context->cb(context);
 			} else {
@@ -522,12 +555,20 @@ static void openthread_border_router_process(struct k_work *work)
 				ot_message = otUdpNewMessage(openthread_get_default_instance(),
 							     &ot_message_settings);
 
-				otMessageAppend(ot_message, context->buffer,
-						context->length);
-				context->socket->mHandler(context->socket->mContext, ot_message,
-							  &context->message_info);
-				otMessageFree(ot_message);
+				if ((ot_message != NULL) &&
+				    (otMessageAppend(ot_message, context->buffer,
+						     context->length) == OT_ERROR_NONE)) {
+					context->socket->mHandler(context->socket->mContext,
+								  ot_message,
+								  &context->message_info);
+				}
+
+				if (ot_message != NULL) {
+					otMessageFree(ot_message);
+				}
 			}
+
+			openthread_mutex_unlock();
 			openthread_border_router_deallocate_message((void *)context);
 		}
 	} while (context != NULL);
