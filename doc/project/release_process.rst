@@ -611,11 +611,41 @@ each release candidate, the final release and after the release, for example::
 Release Documentation
 =====================
 
-The working drafts ``doc/releases/release-notes-draft.rst`` and
-``doc/releases/migration-guide-draft.rst`` are renamed to the release version
-when the stabilization phase starts, and new drafts for the following release
-are created from the templates. The change inventory is regenerated for each
-release candidate and for the release, as described in
+The documents of the next release are drafted in :zephyr_file:`doc/releases/draft`, as
+described in :ref:`release_documentation`. Until the release, the working draft is built like a
+release: the release notes and the migration guide are generated from the fragments on every
+documentation build, and the release manager regenerates the change inventory of the draft for
+each release candidate and commits it::
+
+    $ west release inventory
+
+``west release status`` summarizes the draft for the release team: the number of release notes
+and migration guide entries per section and the fragments that do not validate. With
+``--github`` and a ``GITHUB_TOKEN``, it also lists the fragments whose pull requests are not
+merged, and the merged pull requests labeled ``Breaking API Change`` since the previous release
+that have no migration guide entry::
+
+    $ west release status --github
+
+As part of the release, before the release is tagged, the release team completes the
+highlights in ``doc/releases/draft/highlights.rst.inc``, the security team completes the
+security notice, and the release manager regenerates the change inventory one last time and
+freezes the draft::
+
+    $ west release inventory
+    $ west release freeze --dry-run
+    $ west release freeze
+
+``freeze`` writes the documents of the release into ``doc/releases/zephyr-X.Y`` from the draft,
+with the fragments rendered and the highlights, security notice and change inventory included, and
+adds the release to :zephyr_file:`doc/releases/index.rst`. It refuses to run while the draft has
+no generated change inventory or while ``doc/releases`` has uncommitted changes other than the
+change inventory; ``--dry-run`` lists the files it would write, delete and reset. ``freeze`` then
+empties the draft and prints the commands that commit the frozen release; the release manager sets
+the following release in ``doc/releases/draft/version.rst.inc`` once it is known, and ``freeze``
+refuses to run again until then. Frozen documents are plain files that are never regenerated:
+maintainers correct them by editing ``doc/releases/zephyr-X.Y`` directly, and fragments merged
+after the freeze target the following release. The change inventory is described in
 :ref:`change_inventory_guidelines`.
 
 Tagging
@@ -735,7 +765,7 @@ steps:
         #. Find the new ``v1.11.0`` tag at the top of the releases page and
            edit the release with the ``Edit tag`` button with the following:
 
-            * Copy the overview of ``docs/releases/release-notes-1.11.rst``
+            * Copy the overview of ``doc/releases/zephyr-1.11/release-notes.rst``
               into the release notes textbox and link to the full release notes
               file on docs.zephyrproject.org.
 

@@ -88,6 +88,14 @@ End-of-life releases are no longer maintained and do not receive security fixes.
 The release notes and migration guides for these releases are available
 :ref:`here <eol_releases>`.
 
+Release Documents
+*****************
+
+.. toctree::
+   :maxdepth: 1
+
+   draft/index
+
 .. _zephyr_release_cycle:
 
 Release Life Cycle and Maintenance
@@ -169,18 +177,72 @@ For more information, see  :ref:`Security Vulnerability Reporting <reporting>`.
 Release documentation
 *********************
 
-Each release is documented in three related documents, each with a distinct purpose:
+Each release is documented in four related documents, each with a distinct purpose:
 
 - Release notes document the capabilities and the impact of the release.
 - Migration guides document the actions required when moving an application from one major
   release to the next.
+- The security notice documents the advisories, hardening changes and security-relevant actions
+  of the release.
 - The change inventory, generated from the tree and published as an appendix to the release notes,
   documents the individual interface and configuration changes.
 
-During the development cycle, contributors add to the working drafts for the next release,
-:zephyr_file:`doc/releases/release-notes-draft.rst` and
-:zephyr_file:`doc/releases/migration-guide-draft.rst`, in the same pull request as the change
-they describe. An entry that misses a release stays in the draft and targets the next one.
+The documents of the next release are assembled in :zephyr_file:`doc/releases/draft` and published
+as the :doc:`working draft <draft/index>`. The release notes and the migration guide are built
+from fragments that contributors add with their changes. The release team writes the highlights
+in :zephyr_file:`doc/releases/draft/highlights.rst.inc`, and the security team curates the
+security notice in :zephyr_file:`doc/releases/draft/security-notice.rst.inc`.
+
+.. _release_fragments:
+
+Release Note Fragments
+======================
+
+A fragment is a file in :zephyr_file:`doc/releases/draft/fragments` that describes one change. It
+is added in the same pull request as the change. A fragment that misses a release stays in the
+draft and targets the next one.
+
+Create a fragment with ``west release fragment new``. The command asks for the area of the
+change, for the pull request number and for a file name. It offers the areas of the files changed
+on the branch since it left ``main`` (``--base`` names another branch), and completes and searches
+over all areas. It creates the fragment from
+:zephyr_file:`doc/releases/template/fragment.template`, with a release notes and a migration guide
+entry, and prints the section it is listed in. Fill in the entries and delete the one you do not
+need. When the branch already has an open pull request, the command proposes its number, found
+with the ``gh`` command line tool; otherwise fill in ``::pr::`` once the pull request is open.
+
+The details can also be given as options, which is required when the command does not run in a
+terminal. ``--edit`` opens the new fragment in the editor configured for git::
+
+   west release fragment new --area "Drivers: I2C" --pr 12345 \
+       --release-notes "I2C controllers can now operate in target mode."
+
+A completed fragment looks like this::
+
+   ::area:: Drivers: I2C
+   ::pr:: 12345
+
+   ::release-notes::
+   I2C controllers can now operate in target mode.
+
+   ::migration-guide::
+   ``CONFIG_I2C_TARGET_BUFFER_SIZE`` was renamed to ``CONFIG_I2C_TARGET_BUF_SIZE``.
+
+- ``::area::`` names an area from :zephyr_file:`MAINTAINERS.yml`, or ``Tree-wide changes`` for a
+  change that affects applications across the tree. :zephyr_file:`doc/releases/sections.yml`
+  maps each area to a section and subsection of the documents. Sections, subsections and entries
+  are sorted alphabetically.
+- ``::pr::`` lists the pull request numbers, separated by commas. Each entry links to its pull
+  requests, and fragments with the same pull requests in the same subsection are merged into one
+  entry.
+- ``::release-notes::`` and ``::migration-guide::`` hold the entry for the document of the same
+  name. Fill in one or both; when both are present, the two entries link to each other. Entries are
+  reStructuredText: paragraphs, lists and code blocks are allowed, section headings are not.
+- A change with several points gets one fragment with a short lead sentence and a list, not one
+  fragment per point.
+
+``west release fragment check`` validates the fragments, as CI does in the compliance checks, and
+``west release render`` prints the generated documents.
 
 .. _release_notes_guidelines:
 
@@ -230,6 +292,16 @@ Each entry in the migration guide must include a brief explanation of the change
 as well as refer to the Pull Request that introduced it, in order for the user
 to be able to understand the context of the change.
 
+.. _security_notice_guidelines:
+
+Security Notice
+===============
+
+The security notice is not built from fragments. The security team curates it in
+:zephyr_file:`doc/releases/draft/security-notice.rst.inc`: the advisories addressed by the release,
+hardening changes and the actions users should take. See :ref:`reporting` for how vulnerabilities
+are disclosed.
+
 .. _change_inventory_guidelines:
 
 Change Inventory
@@ -243,11 +315,11 @@ edited by hand: contributors do not list new or removed items in the release not
 the item is documented where the inventory links to, such as the binding description, the Kconfig
 help text, the API documentation or the board page.
 
-The release manager regenerates the inventory for each release candidate and for the release,
-for example::
-
-   scripts/release/gen_change_inventory.py --title "Zephyr 4.6 change inventory" \
-       v4.5.0 v4.6.0-rc1 doc/releases/change-inventory-4.6
+The release manager regenerates the inventory of the working draft for each release candidate
+with ``west release inventory``, which compares the previous release, ``v|last_release|`` from
+:zephyr_file:`doc/releases/draft/version.rst.inc`, to ``HEAD``; other revisions can be given as
+``west release inventory START END``. The release manager regenerates it once more just before
+freezing the draft, and the frozen release keeps that inventory.
 
 .. _`GitHub repository`: https://github.com/zephyrproject-rtos/zephyr
 .. _`GitHub tagged releases`: https://github.com/zephyrproject-rtos/zephyr/tags
