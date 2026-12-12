@@ -1287,8 +1287,8 @@ __net_socket struct quic_stream {
 		struct k_mutex data_available;
 	} cond;
 
-	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset, tx_final_size
-	 * and tx_reset_error_code.
+	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset, tx_final_size,
+	 * tx_reset_error_code, tx_fin_sent and tx_fin_acked.
 	 */
 	struct k_mutex tx_lock;
 
@@ -1308,8 +1308,20 @@ __net_socket struct quic_stream {
 	 */
 	atomic_t peer_reset_received;
 
+	/** The application closed the stream before its data and FIN were
+	 * acknowledged, and the stream kept the reference of the
+	 * application, see quic_stream_keep_until_acked().
+	 */
+	atomic_t tx_kept;
+
 	/** RESET_STREAM sent, on STOP_SENDING or by the application */
 	bool tx_reset;
+
+	/** FIN sent, at the end of the data sent */
+	bool tx_fin_sent;
+
+	/** A packet with the FIN was acknowledged */
+	bool tx_fin_acked;
 
 	/** Receive buffer */
 	struct quic_stream_rx_buffer rx_buf;
@@ -1451,6 +1463,13 @@ __net_socket struct quic_context {
 	 * and streams are queued, so not a bit field.
 	 */
 	bool accept_closed;
+
+	/** The application closed the socket, so the streams it closes are
+	 * released at once instead of waiting for the ACKs of their data.
+	 * Written under streams_lock, where a closed stream is kept, so not a
+	 * bit field.
+	 */
+	bool app_closed;
 
 	/** Information whether this context is the listening one */
 	bool is_listening : 1;

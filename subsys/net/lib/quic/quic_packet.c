@@ -915,6 +915,14 @@ static int handle_stop_sending_frame(struct quic_endpoint *ep,
 	}
 
 	if (stream != NULL) {
+		/* A stream the application closed waited for the ACKs of
+		 * data that is not sent again after the reset (RFC 9000
+		 * ch. 19.4).
+		 */
+		if (quic_stream_kept_end(stream)) {
+			quic_stream_unref(stream);
+		}
+
 		quic_stream_unref(stream);
 	}
 

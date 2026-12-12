@@ -12496,6 +12496,338 @@ ZTEST(net_socket_quic, test_566_stop_sending_stops_only_the_sending_part)
 	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
 }
 
+static const char last_words[] = "the last words";
+
+/* Connect, and read the byte the client sent to open the stream at the
+ * server.
+ */
+static void lost_close_connect(struct reset_test_peers *peers, const char *server,
+			       const char *client)
+{
+	char byte;
+	int ret;
+
+	reset_test_connect(peers, server, client);
+
+	ret = zsock_recv(peers->server_stream, &byte, sizeof(byte), 0);
+	zassert_equal(ret, sizeof(byte), "Failed to read the first byte (%d)", -errno);
+}
+
+/* The client sends its last data, and the packet carrying it is lost.
+ * Returns the number of packets dropped before.
+ */
+static int lost_close_client_send(struct reset_test_peers *peers)
+{
+	int dropped;
+	int ret;
+
+	ret = loopback_set_packet_drop_ratio(1.0f);
+	zassert_ok(ret, "Cannot drop packets (%d)", ret);
+
+	dropped = loopback_get_num_dropped_packets();
+
+	ret = zsock_send(peers->client_stream, last_words, sizeof(last_words), 0);
+	zassert_equal(ret, sizeof(last_words), "Cannot send the data (%d)", -errno);
+
+	return dropped;
+}
+
+/* The client closes its stream after lost_close_client_send(), and the packet
+ * carrying the FIN is lost too. Packets are still lost on return, until
+ * lost_close_resume().
+ */
+static void lost_close_client_close(struct reset_test_peers *peers, bool quic_close,
+				    int dropped)
+{
+	int ret;
+
+	/* The close ends the stream with a FIN */
+	if (quic_close) {
+		ret = quic_stream_close(peers->client_stream);
+	} else {
+		ret = zsock_close(peers->client_stream) < 0 ? -errno : 0;
+	}
+
+	peers->client_stream = -1;
+	zassert_ok(ret, "Cannot close the client stream (%d)", ret);
+
+	/* A TX thread drops the two packets later */
+	for (int i = 0; i < 100 && loopback_get_num_dropped_packets() < dropped + 2; i++) {
+		k_msleep(10);
+	}
+
+	zassert_true(loopback_get_num_dropped_packets() >= dropped + 2,
+		     "The data and the FIN were not dropped");
+}
+
+/* The client sends its last data and closes its stream, and the packets
+ * carrying the data and the FIN are lost. Packets are still lost on return,
+ * until lost_close_resume().
+ */
+static void lost_close_client_stream(struct reset_test_peers *peers, bool quic_close)
+{
+	int dropped = lost_close_client_send(peers);
+
+	lost_close_client_close(peers, quic_close, dropped);
+}
+
+static void lost_close_resume(void)
+{
+	int ret;
+
+	ret = loopback_set_packet_drop_ratio(0.0f);
+	zassert_ok(ret, "Cannot stop dropping packets (%d)", ret);
+}
+
+/* Wait until the probes of count PTOs of the client are lost too. The PTO
+ * period doubles with each, so the server acts on the closed stream well
+ * before the client sends the next probe.
+ */
+static void lost_close_wait_for_ptos(struct reset_test_peers *peers, uint32_t count)
+{
+	struct quic_context *ctx;
+	struct quic_endpoint *ep;
+
+	ctx = quic_get_context(peers->client_sock);
+	zassert_not_null(ctx, "No context for the client connection");
+	ep = SYS_SLIST_PEEK_HEAD_CONTAINER(&ctx->endpoints, ep, node);
+	zassert_not_null(ep, "No endpoint for the client connection");
+
+	for (int i = 0; i < 500 && ep->recovery.pto_count < count; i++) {
+		k_msleep(10);
+	}
+
+	zassert_true(ep->recovery.pto_count >= count, "PTO fired %u times",
+		     ep->recovery.pto_count);
+}
+
+/* RFC 9000 ch. 3.1: in the Data Sent state "the endpoint only retransmits
+ * stream data as necessary", until all of it is acknowledged in Data Recvd,
+ * whether the application has closed the stream or not.
+ */
+static void lost_data_is_sent_after_close(const char *server, const char *client,
+					  bool quic_close)
+{
+	struct reset_test_peers peers;
+	char buf[sizeof(last_words) + 8];
+	size_t received = 0U;
+	bool fin = false;
+	int ret;
+
+	lost_close_connect(&peers, server, client);
+	lost_close_client_stream(&peers, quic_close);
+	lost_close_resume();
+
+	for (int i = 0; i < 500 && !fin; i++) {
+		ret = zsock_recv(peers.server_stream, &buf[received], sizeof(buf) - received,
+				 ZSOCK_MSG_DONTWAIT);
+		if (ret > 0) {
+			received += ret;
+			continue;
+		}
+
+		if (ret == 0) {
+			fin = true;
+			break;
+		}
+
+		zassert_equal(errno, EAGAIN, "Cannot receive on the server stream (%d)", errno);
+		k_msleep(10);
+	}
+
+	zexpect_equal(received, sizeof(last_words), "%zu of %zu bytes arrived", received,
+		      sizeof(last_words));
+	zexpect_mem_equal(buf, last_words, MIN(received, sizeof(last_words)),
+			  "Wrong data arrived");
+	zassert_true(fin, "The lost FIN was not sent again");
+
+	/* Everything is acknowledged in Data Recvd, and the stream released */
+	wait_for_streams(1);
+
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+	wait_for_streams(0);
+
+	reset_test_disconnect(&peers);
+}
+
+ZTEST(net_socket_quic, test_600_lost_stream_data_is_sent_after_close)
+{
+	lost_data_is_sent_after_close("127.0.0.1:54420", "127.0.0.1:19420", false);
+}
+
+ZTEST(net_socket_quic, test_601_lost_stream_data_is_sent_after_quic_stream_close)
+{
+	lost_data_is_sent_after_close("127.0.0.1:54421", "127.0.0.1:19421", true);
+}
+
+static int connection_count(void)
+{
+	struct test_config cfg = { 0 };
+
+	quic_context_foreach(test_connection_cb, &cfg);
+
+	return cfg.connection_count;
+}
+
+static void lost_close_client_connection(struct reset_test_peers *peers, bool quic_close)
+{
+	int ret;
+
+	if (quic_close) {
+		ret = quic_connection_close(peers->client_sock);
+	} else {
+		ret = zsock_close(peers->client_sock) < 0 ? -errno : 0;
+	}
+
+	peers->client_sock = -1;
+	zassert_ok(ret, "Failed to close the client connection (%d)", ret);
+}
+
+/* RFC 9000 ch. 10.2: "A CONNECTION_CLOSE frame causes all streams to
+ * immediately become closed". Closing the connection does not wait for the
+ * streams that the application closed, whether it closed them before the
+ * connection or after.
+ */
+static void connection_close_releases_closed_streams(const char *server, const char *client,
+						     bool quic_close, bool stream_first)
+{
+	struct reset_test_peers peers;
+	int dropped;
+	int ret;
+
+	lost_close_connect(&peers, server, client);
+
+	if (stream_first) {
+		lost_close_client_stream(&peers, false);
+
+		/* The client stream waits for the ACKs, and the client
+		 * connection for the stream.
+		 */
+		wait_for_streams(2);
+		zassert_equal(connection_count(), 3, "%d connections", connection_count());
+
+		/* No ACK can arrive while the packets are lost */
+		lost_close_client_connection(&peers, quic_close);
+	} else {
+		dropped = lost_close_client_send(&peers);
+
+		/* The open stream keeps the client connection */
+		lost_close_client_connection(&peers, quic_close);
+		zassert_equal(connection_count(), 3, "%d connections", connection_count());
+
+		lost_close_client_close(&peers, false, dropped);
+	}
+
+	wait_for_streams(1);
+	zassert_equal(connection_count(), 2, "The client connection was not released");
+
+	lost_close_resume();
+
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+	ret = quic_connection_close(peers.server_conn);
+	zassert_ok(ret, "Failed to close the server connection (%d)", ret);
+	ret = quic_connection_close(peers.server_sock);
+	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
+}
+
+ZTEST(net_socket_quic, test_602_connection_close_releases_closed_streams)
+{
+	connection_close_releases_closed_streams("127.0.0.1:54422", "127.0.0.1:19422",
+						 true, true);
+}
+
+/* RFC 9000 ch. 3.5: "An endpoint that receives a STOP_SENDING frame MUST send
+ * a RESET_STREAM frame if the stream is in the "Ready" or "Send" state. If
+ * the stream is in the "Data Sent" state, the endpoint MAY defer sending the
+ * RESET_STREAM frame until the packets containing outstanding data are
+ * acknowledged or declared lost." After the reset, no STREAM frame is sent
+ * (ch. 19.4), and the closed stream is not kept any longer.
+ */
+ZTEST(net_socket_quic, test_603_stop_sending_resets_a_closed_stream)
+{
+	struct reset_test_peers peers;
+	uint64_t code = 0x77U;
+	int ret;
+
+	lost_close_connect(&peers, "127.0.0.1:54423", "127.0.0.1:19423");
+	lost_close_client_stream(&peers, false);
+	lost_close_wait_for_ptos(&peers, 2);
+	lost_close_resume();
+
+	/* The server asks the client to stop before the client resends */
+	ret = zsock_setsockopt(peers.server_stream, ZSOCK_SOL_QUIC,
+			       ZSOCK_QUIC_SO_STOP_SENDING_CODE, &code, sizeof(code));
+	zassert_ok(ret, "Cannot set the STOP_SENDING code (%d)", -errno);
+
+	quic_test_reset_error_code = UINT64_MAX;
+
+	ret = zsock_shutdown(peers.server_stream, ZSOCK_SHUT_RD);
+	zassert_ok(ret, "Failed to shut the read half down (%d)", -errno);
+
+	for (int i = 0; i < 100 && quic_test_reset_error_code != code; i++) {
+		k_msleep(10);
+	}
+
+	zassert_equal(quic_test_reset_error_code, code,
+		      "The closed stream sent no RESET_STREAM (code 0x%" PRIx64 ")",
+		      quic_test_reset_error_code);
+
+	wait_for_streams(1);
+
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+	wait_for_streams(0);
+
+	reset_test_disconnect(&peers);
+}
+
+/* The streams that the application closed do not wait for ACKs that cannot
+ * come any more once the peer closes the connection.
+ */
+ZTEST(net_socket_quic, test_604_peer_close_releases_closed_streams)
+{
+	struct reset_test_peers peers;
+	int ret;
+
+	lost_close_connect(&peers, "127.0.0.1:54424", "127.0.0.1:19424");
+	lost_close_client_stream(&peers, false);
+	lost_close_wait_for_ptos(&peers, 2);
+	lost_close_resume();
+
+	/* The server closes the connection before the client resends */
+	ret = zsock_close(peers.server_stream);
+	zassert_ok(ret, "Failed to close the server stream (%d)", -errno);
+	ret = quic_connection_close(peers.server_conn);
+	zassert_ok(ret, "Failed to close the server connection (%d)", ret);
+
+	wait_for_streams(0);
+
+	ret = quic_connection_close(peers.client_sock);
+	zassert_ok(ret, "Failed to close the client connection (%d)", ret);
+	ret = quic_connection_close(peers.server_sock);
+	zassert_ok(ret, "Failed to close the server socket (%d)", ret);
+}
+
+ZTEST(net_socket_quic, test_605_connection_zsock_close_releases_closed_streams)
+{
+	connection_close_releases_closed_streams("127.0.0.1:54425", "127.0.0.1:19425",
+						 false, true);
+}
+
+ZTEST(net_socket_quic, test_606_stream_closed_after_connection_close_is_released)
+{
+	connection_close_releases_closed_streams("127.0.0.1:54426", "127.0.0.1:19426",
+						 true, false);
+}
+
+ZTEST(net_socket_quic, test_607_stream_closed_after_connection_zsock_close_is_released)
+{
+	connection_close_releases_closed_streams("127.0.0.1:54427", "127.0.0.1:19427",
+						 false, false);
+}
+
 ZTEST(net_socket_quic, test_567_handshake_payloads_that_ask_for_an_ack)
 {
 	static const uint8_t crypto[] = {
