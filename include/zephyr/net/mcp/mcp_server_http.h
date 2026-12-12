@@ -20,7 +20,10 @@
  * @brief Initialize the HTTP Server
  *
  * @param server_ctx Server context handle
- * @return 0 on success, negative errno on failure
+ *
+ * @retval 0 Success, or the transport is already initialized for this server
+ * @retval -EALREADY The transport is already initialized for another server
+ * @retval -errno Other failure
  */
 int mcp_server_http_init(mcp_server_ctx_t server_ctx);
 
