@@ -6,7 +6,7 @@
 
 / {
 	aliases {
-		sram-ext = &aps6404l;
+		sram-ext = &ext_psram_ctrl;
 	};
 };
 
@@ -18,7 +18,7 @@
 	spi-max-frequency = <109000000>;
 };
 
-&aps6404l {
+&ext_psram_ctrl {
 	status = "okay";
 };
 
