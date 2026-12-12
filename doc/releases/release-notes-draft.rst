@@ -370,6 +370,11 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* USB
+
+  * Added support for the USB Test and Measurement Class (USBTMC) to the USB
+    device stack (see :ref:`usbd_usbtmc`).
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
