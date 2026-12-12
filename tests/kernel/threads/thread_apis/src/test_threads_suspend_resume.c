@@ -162,15 +162,14 @@ void sleep_suspended(void *arg0, void *arg1, void *arg2)
 }
 
 /**
- * @brief Verify that suspending a sleeping thread cancels its timeout.
+ * @brief Verify that a suspended thread stays suspended when its sleep ends.
  *
  * @ingroup kernel_thread_tests
  *
  * @details
- * A thread that is suspended while it happens to be sleeping must not be
- * woken by the timeout it had pending. If the timeout survived the suspend,
- * the thread would come back on its own, which is exactly what a suspended
- * thread must never do.
+ * Suspension does not cancel a pending timeout, but a suspended thread must
+ * not run even when that timeout expires: the expiry is recorded and the
+ * thread executes again only after k_thread_resume().
  *
  * Test steps:
  * - Create a user thread that sleeps and then sets a flag on waking.
