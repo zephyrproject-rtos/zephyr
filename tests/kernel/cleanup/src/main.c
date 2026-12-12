@@ -41,6 +41,8 @@ static void cleanup_after(void *fixture)
  * @brief Verify a mutex guard locks on scope entry and unlocks on exit.
  *
  * @ingroup cleanup_tests
+ * @verifies ZEP-SRS-42-1
+ * @verifies ZEP-SRS-42-2
  */
 ZTEST(cleanup_api, test_guard_k_mutex)
 {
@@ -86,6 +88,7 @@ ZTEST(cleanup_api, test_defer_k_mutex_unlock)
  * @brief Verify a semaphore guard takes on scope entry and gives on exit.
  *
  * @ingroup cleanup_tests
+ * @verifies ZEP-SRS-42-2
  */
 ZTEST(cleanup_api, test_guard_k_sem)
 {
@@ -173,6 +176,7 @@ ZTEST(cleanup_api, test_scoped_guard_k_sem)
  * @brief Verify an early exit from a scoped guard still releases the resource.
  *
  * @ingroup cleanup_tests
+ * @verifies ZEP-SRS-42-5
  */
 ZTEST(cleanup_api, test_scoped_guard_break)
 {
@@ -195,6 +199,7 @@ ZTEST(cleanup_api, test_scoped_guard_break)
  * @brief Verify a conditional guard reports acquisition and releases on exit.
  *
  * @ingroup cleanup_tests
+ * @verifies ZEP-SRS-42-3
  */
 ZTEST(cleanup_api, test_scoped_cond_guard_acquired)
 {
@@ -216,6 +221,7 @@ ZTEST(cleanup_api, test_scoped_cond_guard_acquired)
  * @brief Verify a conditional guard reports failure and releases nothing.
  *
  * @ingroup cleanup_tests
+ * @verifies ZEP-SRS-42-3
  */
 ZTEST(cleanup_api, test_scoped_cond_guard_busy)
 {
@@ -264,6 +270,7 @@ ZTEST(cleanup_api, test_scoped_guard_cond_busy_skips)
  * @brief Verify a deferred function call runs when the scope is exited.
  *
  * @ingroup cleanup_tests
+ * @verifies ZEP-SRS-42-4
  */
 ZTEST(cleanup_api, test_defer_k_free)
 {
@@ -363,6 +370,7 @@ SCOPE_VAR_DEFINE(foo, struct foo, foo_destructor(_T), foo_constructor(len), size
  * @brief Verify an application-defined cleanup helper type works.
  *
  * @ingroup cleanup_tests
+ * @verifies ZEP-SRS-42-6
  */
 ZTEST(cleanup_api, test_custom_cleanup_helper)
 {
