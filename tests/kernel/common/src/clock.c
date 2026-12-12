@@ -232,7 +232,7 @@ ZTEST(clock, test_clock_cycle_32)
 		Z_SPIN_DELAY(50);
 	}
 
-	c1 = k_uptime_get_32();
+	c1 = k_cycle_get_32();
 	/*avoid cycle counter wrap around*/
 	if (c1 > c0) {
 		/* delta cycle should be greater than 1 milli-second*/
@@ -354,7 +354,6 @@ static void busy_wait(uint32_t duration_ms)
  *   stop-callback invocation.
  *
  * @see k_timer_start(), k_timer_stop(), k_busy_wait()
- *
  */
 ZTEST(clock, test_ms_time_duration)
 {
