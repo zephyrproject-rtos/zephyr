@@ -185,7 +185,7 @@ static DEVICE_API(led, lp5569_led_api) = {
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(id, lp5569_pm_action);                                            \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(id, &lp5569_init, PM_DEVICE_DT_INST_GET(id), NULL,                   \
+	DEVICE_DT_INST_DEFINE(id, lp5569_init, PM_DEVICE_DT_INST_GET(id), NULL,                    \
 			      &lp5569_config_##id, POST_KERNEL, CONFIG_LED_INIT_PRIORITY,          \
 			      &lp5569_led_api);
 
