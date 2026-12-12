@@ -8,6 +8,7 @@
 #include <zephyr/ztest.h>
 #include <zephyr/interrupt_util.h>
 #include <zephyr/irq_multilevel.h>
+#include <zephyr/irq_offload.h>
 
 /*
  * Run the nested interrupt test for the supported platforms only.
@@ -271,3 +272,65 @@ ZTEST(interrupt_feature, test_nested_isr)
 	ztest_test_skip();
 }
 #endif /* TEST_NESTED_ISR */
+
+#if defined(CONFIG_CPU_CORTEX_M) && defined(CONFIG_DYNAMIC_INTERRUPTS) &&                          \
+	defined(CONFIG_IRQ_OFFLOAD_NESTED)
+static volatile bool offload_isr_ran;
+static volatile bool nested_offload_ran;
+
+static void nested_offload_fn(const void *param)
+{
+	ARG_UNUSED(param);
+
+	nested_offload_ran = true;
+}
+
+static void offload_isr(const void *param)
+{
+	ARG_UNUSED(param);
+
+	offload_isr_ran = true;
+	irq_offload(nested_offload_fn, NULL);
+}
+
+/**
+ * @brief Test irq_offload() from an ISR at IRQ priority 0
+ *
+ * @ingroup kernel_interrupt_tests
+ *
+ * On Cortex-M, irq_offload() raises an SVC, which must be able to preempt the
+ * running ISR. Priority 0 is the hardest case: on ARMv6-M/ARMv8-M Baseline an
+ * IRQ at priority 0 shares exception priority level 0 with SVC, so the SVC
+ * escalates to a HardFault. CONFIG_IRQ_OFFLOAD_NESTED must therefore not be
+ * enabled there.
+ */
+ZTEST(interrupt_feature, test_nested_irq_offload_prio0)
+{
+#if defined(IRQ1_LINE)
+	/* Stay below the lines test_nested_isr connects statically */
+	uint32_t irq = get_available_nvic_line(MIN(IRQ0_LINE, IRQ1_LINE));
+#elif defined(CONFIG_2ND_LVL_ISR_TBL_OFFSET)
+	uint32_t irq = get_available_nvic_line(CONFIG_2ND_LVL_ISR_TBL_OFFSET);
+#else
+	uint32_t irq = get_available_nvic_line(CONFIG_NUM_IRQS);
+#endif
+
+	arch_irq_connect_dynamic(irq, 0, offload_isr, NULL, 0);
+	irq_enable(irq);
+
+	trigger_irq(irq);
+
+	/* Wait for interrupt */
+	k_busy_wait(DURATION * USEC_PER_MSEC);
+
+	irq_disable(irq);
+
+	zassert_true(offload_isr_ran, "test ISR did not run");
+	zassert_true(nested_offload_ran, "nested irq_offload() did not run");
+}
+#else
+ZTEST(interrupt_feature, test_nested_irq_offload_prio0)
+{
+	ztest_test_skip();
+}
+#endif
