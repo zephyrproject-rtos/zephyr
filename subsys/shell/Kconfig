@@ -475,6 +475,17 @@ config SHELL_REMOTE_CLI_STACK_SIZE
 	default 2048
 	depends on !SHELL_REMOTE_CLI_KWORK
 
+config SHELL_REMOTE_CLI_CBPRINTF_PACKAGE_BUF_SIZE
+	int "Buffer size for storing the cbprintf package"
+	default 64
+	depends on !TOOLCHAIN_SUPPORTS_VLA_IN_STATEMENTS || MISRA_SANE
+	help
+	  If VLA cannot be used, then fixed size buffer is used. It shall be big enough to store the
+	  largest transient package. It increases the stack usage where shell printing API is used.
+	  Transient package for string with 10 integer arguments takes less than 64 bytes so
+	  it is unlikely that you will need to increase this value. If buffer is too small,
+	  a warning string is printed instead of the original string.
+
 endif
 
 config SHELL_ALIASES
