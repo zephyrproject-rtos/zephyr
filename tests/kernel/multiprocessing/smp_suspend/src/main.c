@@ -82,6 +82,8 @@ static void thread_entry(void *p1, void *p2, void *p3)
  *
  * @see k_thread_suspend()
  * @see k_thread_resume()
+ *
+ * @verifies ZEP-SRS-34-10
  */
 ZTEST(smp_suspend_resume, test_smp_thread_suspend_resume_stress)
 {
@@ -252,6 +254,8 @@ static void check_suspend_keeps_timeout(bool use_sem)
  * @details k_thread_suspend() does not affect a timeout the target is
  * waiting on. Suspend and resume a thread running on another CPU while it
  * keeps entering a timed wait, and check that every wait still ends.
+ *
+ * @verifies ZEP-SRS-1-38
  */
 ZTEST(smp_suspend_resume, test_smp_suspend_keeps_timeout)
 {
