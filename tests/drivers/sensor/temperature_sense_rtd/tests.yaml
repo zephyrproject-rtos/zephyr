@@ -1,0 +1,19 @@
+# Copyright (c) 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - sensor
+    - adc
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+
+tests:
+  drivers.sensor.temperature_sense_rtd: {}
+  drivers.sensor.temperature_sense_rtd.fetch_get_only:
+    extra_configs:
+      - CONFIG_SENSOR_ASYNC_API=n

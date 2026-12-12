@@ -1,0 +1,99 @@
+# Copyright (c) 2026 Testo SE & Co. KGaA
+# SPDX-License-Identifier: Apache-2.0
+
+title: RTD temperature sensor on an ADC channel
+
+description: |
+  Platinum resistance temperature detector (Pt100, Pt1000, ...) whose
+  resistance is measured through an ADC channel. The compatible and the
+  properties r-naught-ohms, alpha-ppm-per-celsius and
+  excitation-current-microamp follow the Linux binding of the same name,
+  so a node written for Linux gives the same result here.
+
+  The resistance is measured in one of two ways:
+
+  - absolute: the ADC channel measures the voltage across the RTD, which is
+    driven by a known current (excitation-current-microamp). The result
+    depends on the accuracy of that current and of the ADC reference.
+
+  - ratiometric: the RTD is in series with a reference resistor
+    (reference-resistor-ohms) and the voltage across the reference resistor
+    is the ADC reference. The excitation current cancels out.
+
+  The excitation current itself is configured on the ADC channel node, for
+  example with zephyr,current-source-pin.
+
+  Example of a Pt100 measured ratiometrically with a 2 kOhm reference
+  resistor, converted with the IEC 60751 Callendar-Van Dusen equation:
+
+    pt100: temperature-sensor {
+      compatible = "temperature-sense-rtd";
+      io-channels = <&adc 0>;
+      r-naught-ohms = <100>;
+      alpha-ppm-per-celsius = <3850>;
+      reference-resistor-ohms = <2000>;
+      zephyr,conversion = "callendar-van-dusen";
+    };
+
+compatible: "temperature-sense-rtd"
+
+include: sensor-device.yaml
+
+properties:
+  io-channels:
+    required: true
+    description: |
+      ADC channel measuring the voltage across the RTD.
+
+  r-naught-ohms:
+    type: int
+    required: true
+    min: 1
+    max: 100000
+    description: |
+      Resistance of the RTD at 0 degC, for example 100 for a Pt100 or 1000
+      for a Pt1000.
+
+  alpha-ppm-per-celsius:
+    type: int
+    required: true
+    min: 1
+    description: |
+      Mean temperature coefficient of the RTD between 0 degC and 100 degC,
+      (R100 - R0) / (100 * R0), in ppm per degC. IEC 60751 and ASTM E1137
+      specify 3850.
+
+  excitation-current-microamp:
+    type: int
+    min: 1
+    description: |
+      Current through the RTD for absolute measurement. Either this property
+      or reference-resistor-ohms must be set. It is ignored if
+      reference-resistor-ohms is set.
+
+  reference-resistor-ohms:
+    type: int
+    min: 1
+    description: |
+      Reference resistor in series with the RTD for ratiometric measurement.
+      The voltage across this resistor must be the reference of the ADC
+      channel.
+
+  zephyr,conversion:
+    type: string
+    default: "linear"
+    enum:
+      - "linear"
+      - "callendar-van-dusen"
+    description: |
+      Conversion from resistance to temperature.
+
+      - linear: T = (R / R0 - 1) / alpha, integer arithmetic. This gives the
+        same result as the Linux driver. The error of the linear model is
+        about 0.4 degC between 0 degC and 100 degC and grows quickly outside
+        of this range.
+
+      - callendar-van-dusen: Callendar-Van Dusen equation with the IEC 60751
+        coefficients, valid from -200 degC to 850 degC. Requires
+        alpha-ppm-per-celsius = <3850> and uses single precision floating
+        point arithmetic.
