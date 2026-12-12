@@ -1993,16 +1993,19 @@ static void avrcp_subunit_info_rsp_handler(struct bt_avrcp *avrcp, uint8_t tid,
 			LOG_ERR("Invalid subunit info length: %d", buf->len);
 			return;
 		}
-		net_buf_pull_u8(buf); /* Always 0x07 */
 		tmp = net_buf_pull_u8(buf);
-		rsp.subunit_type = FIELD_GET(GENMASK(7, 3), tmp);
-		rsp.max_subunit_id = FIELD_GET(GENMASK(2, 0), tmp);
-		if (buf->len < (rsp.max_subunit_id << 1)) {
-			LOG_ERR("Invalid subunit info response");
-			return;
+		rsp.page = FIELD_GET(GENMASK(6, 4), tmp);
+		rsp.extension_code = FIELD_GET(GENMASK(2, 0), tmp);
+		rsp.entry_cnt = 0U;
+		while (rsp.entry_cnt < ARRAY_SIZE(rsp.entries)) {
+			tmp = net_buf_pull_u8(buf);
+			if (tmp == 0xFF) {
+				break;
+			}
+			rsp.entries[rsp.entry_cnt].subunit_type = FIELD_GET(GENMASK(7, 3), tmp);
+			rsp.entries[rsp.entry_cnt].max_subunit_id = FIELD_GET(GENMASK(2, 0), tmp);
+			rsp.entry_cnt++;
 		}
-		rsp.extended_subunit_type = buf->data;
-		rsp.extended_subunit_id = rsp.extended_subunit_type + rsp.max_subunit_id;
 		avrcp_ct_cb->subunit_info_rsp(get_avrcp_ct(avrcp), tid, &rsp);
 	}
 }

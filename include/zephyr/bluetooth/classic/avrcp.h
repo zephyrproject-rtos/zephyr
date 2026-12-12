@@ -303,11 +303,26 @@ struct bt_avrcp_unit_info_rsp {
 	uint32_t company_id;
 };
 
-struct bt_avrcp_subunit_info_rsp {
+/** @brief Number of page_data entries in one SUBUNIT INFO page */
+#define BT_AVRCP_SUBUNIT_INFO_PAGE_ENTRIES 4
+
+/** @brief One page_data entry of a SUBUNIT INFO response */
+struct bt_avrcp_subunit_entry {
+	/** Subunit type */
 	bt_avrcp_subunit_type_t subunit_type;
+	/** Highest instance ID of this subunit type */
 	uint8_t max_subunit_id;
-	const uint8_t *extended_subunit_type; /**< contains max_subunit_id items */
-	const uint8_t *extended_subunit_id;   /**< contains max_subunit_id items */
+};
+
+struct bt_avrcp_subunit_info_rsp {
+	/** Page number of this response */
+	uint8_t page;
+	/** Extension code, 0x07 means no further pages */
+	uint8_t extension_code;
+	/** Number of valid items in entries, unused (0xFF) slots excluded */
+	uint8_t entry_cnt;
+	/** Parsed page_data entries */
+	struct bt_avrcp_subunit_entry entries[BT_AVRCP_SUBUNIT_INFO_PAGE_ENTRIES];
 };
 
 #define BT_AVRCP_PASSTHROUGH_GET_STATE(payload)                                                    \
