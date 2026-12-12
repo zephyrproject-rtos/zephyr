@@ -2377,6 +2377,7 @@ int ptp_port_management_error(struct ptp_port *port, struct ptp_msg *msg, enum p
 	struct ptp_tlv *tlv;
 	struct ptp_tlv_mgmt_err *mgmt_err;
 	struct ptp_tlv_mgmt *mgmt = (struct ptp_tlv_mgmt *)msg->management.suffix;
+	size_t length = offsetof(struct ptp_tlv_mgmt_err, display_data);
 
 	struct ptp_msg *resp = port_management_resp_prepare(port, msg);
 
@@ -2384,7 +2385,7 @@ int ptp_port_management_error(struct ptp_port *port, struct ptp_msg *msg, enum p
 		return -ENOMEM;
 	}
 
-	tlv = ptp_msg_add_tlv(resp, sizeof(struct ptp_tlv_mgmt_err));
+	tlv = ptp_msg_add_tlv(resp, length);
 	if (!tlv) {
 		ptp_msg_unref(resp);
 		return -ENOMEM;
@@ -2393,7 +2394,7 @@ int ptp_port_management_error(struct ptp_port *port, struct ptp_msg *msg, enum p
 	mgmt_err = (struct ptp_tlv_mgmt_err *)tlv;
 
 	mgmt_err->type = PTP_TLV_TYPE_MANAGEMENT_ERROR_STATUS;
-	mgmt_err->length = 8;
+	mgmt_err->length = length - sizeof(struct ptp_tlv);
 	mgmt_err->err_id = err;
 	mgmt_err->id = mgmt->id;
 
