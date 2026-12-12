@@ -123,7 +123,7 @@ static DEVICE_API(pwm, pwm_bee_driver_api) = {
 		TIMER_DIV_CONFIG(index),                                                           \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &pwm_bee_init, NULL, &pwm_bee_data_##index,                   \
+	DEVICE_DT_INST_DEFINE(index, pwm_bee_init, NULL, &pwm_bee_data_##index,                    \
 			      &pwm_bee_config_##index, POST_KERNEL, CONFIG_PWM_INIT_PRIORITY,      \
 			      &pwm_bee_driver_api);
 

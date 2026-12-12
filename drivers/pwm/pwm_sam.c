@@ -273,7 +273,7 @@ static DEVICE_API(pwm, sam_pwm_driver_api) = {
 	static struct sam_pwm_data sam_pwm_data_##inst;			\
 									\
 	DEVICE_DT_INST_DEFINE(inst,					\
-			      &sam_pwm_init, NULL,			\
+			      sam_pwm_init, NULL,			\
 			      &sam_pwm_data_##inst,			\
 			      &sam_pwm_config_##inst,			\
 			      POST_KERNEL,				\
