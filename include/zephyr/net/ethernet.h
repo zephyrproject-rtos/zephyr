@@ -1518,6 +1518,22 @@ struct net_eth_mac_config {
 #endif
 };
 
+/** @cond INTERNAL_HIDDEN */
+
+#define Z_NET_ETH_MAC_NODE_IS_RANDOM(node_id) || DT_PROP_OR(node_id, zephyr_random_mac_address, 0)
+#define Z_NET_ETH_MAC_NODE_IS_NVMEM(node_id)  || DT_NVMEM_CELLS_HAS_NAME(node_id, mac_address)
+#define Z_NET_ETH_MAC_NODE_IS_STATIC(node_id) || DT_NODE_HAS_PROP(node_id, local_mac_address)
+
+/* Whether any enabled ethernet node needs the given MAC address configuration type */
+#define Z_NET_ETH_MAC_ANY_RANDOM                                                                   \
+	(0 DT_FOREACH_CLASS_STATUS_OKAY(ethernet, Z_NET_ETH_MAC_NODE_IS_RANDOM))
+#define Z_NET_ETH_MAC_ANY_NVMEM                                                                    \
+	(0 DT_FOREACH_CLASS_STATUS_OKAY(ethernet, Z_NET_ETH_MAC_NODE_IS_NVMEM))
+#define Z_NET_ETH_MAC_ANY_STATIC                                                                   \
+	(0 DT_FOREACH_CLASS_STATUS_OKAY(ethernet, Z_NET_ETH_MAC_NODE_IS_STATIC))
+
+/** @endcond */
+
 /**
  * @brief Load a MAC address from a MAC address configuration structure with the specified type.
  *
@@ -1541,6 +1557,7 @@ static inline int net_eth_mac_load(const struct net_eth_mac_config *cfg, uint8_t
 	/* Copy the static part */
 	memcpy(mac_addr, cfg->addr, cfg->addr_len);
 
+#if Z_NET_ETH_MAC_ANY_RANDOM
 	if (cfg->type == NET_ETH_MAC_RANDOM) {
 		sys_rand_get(&mac_addr[cfg->addr_len], NET_ETH_ADDR_LEN - cfg->addr_len);
 
@@ -1551,17 +1568,20 @@ static inline int net_eth_mac_load(const struct net_eth_mac_config *cfg, uint8_t
 
 		return 0;
 	}
+#endif
 
-#if defined(CONFIG_NVMEM)
+#if defined(CONFIG_NVMEM) && Z_NET_ETH_MAC_ANY_NVMEM
 	if (cfg->type == NET_ETH_MAC_NVMEM) {
 		return nvmem_cell_read(&cfg->cell, &mac_addr[cfg->addr_len], 0,
 				       NET_ETH_ADDR_LEN - cfg->addr_len);
 	}
 #endif
 
+#if Z_NET_ETH_MAC_ANY_STATIC
 	if (cfg->type == NET_ETH_MAC_STATIC) {
 		return 0;
 	}
+#endif
 
 	return -ENODATA;
 }
