@@ -33,6 +33,9 @@ config BT_CTLR_PRIVACY_SUPPORT
 config BT_CTLR_EXT_SCAN_FP_SUPPORT
 	bool
 
+config BT_CTLR_ADV_REPORT_CHAN_IDX_SUPPORT
+	bool
+
 config BT_CTLR_PHY_UPDATE_SUPPORT
 	bool
 
@@ -757,6 +760,20 @@ config BT_CTLR_EXT_SCAN_FP
 	help
 	  Enable support for Bluetooth v4.2 LE Extended Scanner Filter Policies
 	  in the Controller.
+
+config BT_CTLR_ADV_REPORT_CHAN_IDX
+	bool "Channel index in advertising reports" if !BT_HCI_ADV_REPORT_CHAN_IDX
+	depends on BT_OBSERVER && BT_CTLR_ADV_REPORT_CHAN_IDX_SUPPORT
+	default y if BT_HCI_ADV_REPORT_CHAN_IDX
+	help
+	  Append one octet containing the advertising channel index the
+	  legacy advertising PDU was received on, after RSSI in LE Advertising
+	  Report events, and after Data in LE Extended Advertising Report
+	  events of legacy advertising PDUs. LE Extended Advertising Report
+	  events of extended advertising PDUs are not changed.
+
+	  The Host used must parse the appended channel index, otherwise the
+	  advertising reports will be parsed incorrectly.
 
 config BT_CTLR_PHY_2M
 	bool "2Mbps PHY Support"

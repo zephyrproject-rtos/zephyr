@@ -136,11 +136,15 @@ rsource "../audio/Kconfig"
 
 config BT_BUF_EVT_DISCARDABLE_SIZE
 	int "Maximum supported discardable HCI Event buffer length"
+	range 44 $(UINT8_MAX) if !BT_EXT_ADV && \
+				 (BT_HCI_ADV_REPORT_CHAN_IDX || BT_CTLR_ADV_REPORT_CHAN_IDX)
 	range 43 $(UINT8_MAX) if !BT_EXT_ADV
 	range 58 $(UINT8_MAX) if BT_EXT_ADV
 	# LE Extended Advertising Report event
 	default $(UINT8_MAX) if BT_CLASSIC
 	# Le Advertising Report event
+	default 44 if !BT_EXT_ADV && \
+		      (BT_HCI_ADV_REPORT_CHAN_IDX || BT_CTLR_ADV_REPORT_CHAN_IDX)
 	default 43 if !BT_EXT_ADV
 	default 58 if BT_EXT_ADV && BT_MESH
 	default BT_BUF_EVT_RX_SIZE if BT_EXT_ADV
@@ -999,6 +1003,22 @@ config BT_BACKGROUND_SCAN_WINDOW
 	int "Scan window used for background scanning in 0.625 ms units"
 	default 18
 	range 4 16384
+
+config BT_HCI_ADV_REPORT_CHAN_IDX
+	bool "Channel index in scan receive information"
+	depends on !HAS_BT_CTLR || BT_CTLR_ADV_REPORT_CHAN_IDX_SUPPORT
+	help
+	  When enabled, the bt_le_scan_recv_info parameter in the scan callback
+	  will provide the channel index the advertising PDU was received on.
+
+	  The Controller appends one octet containing the advertising channel
+	  index after RSSI in LE Advertising Report events, and after Data in
+	  LE Extended Advertising Report events of legacy advertising PDUs.
+	  LE Extended Advertising Report events of extended advertising PDUs
+	  are not changed.
+
+	  The Controller used must append the channel index, otherwise the
+	  advertising reports will be parsed incorrectly.
 
 config BT_EXT_SCAN_BUF_SIZE
 	int "Maximum advertisement report size"

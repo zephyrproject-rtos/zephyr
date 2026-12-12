@@ -6743,6 +6743,9 @@ static void le_advertising_report(struct pdu_data *pdu_data,
 	}
 	info_len = sizeof(struct bt_hci_evt_le_advertising_info) + data_len +
 		   sizeof(*prssi);
+#if defined(CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX)
+	info_len += sizeof(node_rx->rx_ftr.chan_idx);
+#endif /* CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX */
 	sep = meta_evt(buf, BT_HCI_EVT_LE_ADVERTISING_REPORT,
 		       sizeof(*sep) + info_len);
 
@@ -6773,6 +6776,11 @@ static void le_advertising_report(struct pdu_data *pdu_data,
 	/* RSSI */
 	prssi = &adv_info->data[0] + data_len;
 	*prssi = rssi;
+
+#if defined(CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX)
+	/* Channel index, appended after RSSI */
+	adv_info->data[data_len + sizeof(*prssi)] = node_rx->rx_ftr.chan_idx;
+#endif /* CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX */
 }
 
 #if defined(CONFIG_BT_CTLR_ADV_EXT)
@@ -6864,6 +6872,9 @@ static void le_ext_adv_legacy_report(struct pdu_data *pdu_data,
 
 	info_len = sizeof(struct bt_hci_evt_le_ext_advertising_info) +
 		   data_len;
+#if defined(CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX)
+	info_len += sizeof(node_rx->rx_ftr.chan_idx);
+#endif /* CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX */
 	sep = meta_evt(buf, BT_HCI_EVT_LE_EXT_ADVERTISING_REPORT,
 		       sizeof(*sep) + info_len);
 
@@ -6906,6 +6917,11 @@ static void le_ext_adv_legacy_report(struct pdu_data *pdu_data,
 
 	adv_info->length = data_len;
 	memcpy(&adv_info->data[0], &adv->adv_ind.data[0], data_len);
+
+#if defined(CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX)
+	/* Channel index, appended after Data */
+	adv_info->data[data_len] = node_rx->rx_ftr.chan_idx;
+#endif /* CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX */
 }
 
 static uint8_t ext_adv_direct_addr_type(struct lll_scan *lll,
