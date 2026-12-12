@@ -62,6 +62,7 @@ tests:
     tags: pm
     integration_platforms:
       - mec15xxevb_assy6853
+
   pm.soc.measure:
     tags: pm
     harness: power
@@ -73,15 +74,21 @@ tests:
         min_peak_distance: 40
         min_peak_height: 0.008
         peak_padding: 40
-        measurement_duration: 20
-        num_of_transitions: 6
-        expected_rms_values: []
+        measurement_duration: 6
+        num_of_transitions: 4
+        expected_rms_values: [5.6, 0.4, 0.12, 0.026, 14]
         tolerance_percentage: 20
       record:
         regex:
-          - "not used"
+          - "^INFO: RECORD:(?P<metrics>.*)"
         as_json: ['metrics']
+      required_devices:
+        - pre_programmed: true
+          fixture:
+            - pm_probe
     platform_allow:
       - mimxrt1060_evk@C/mimxrt1062/qspi
+      - mimxrt1064_evk
+      - frdm_rw612
     integration_platforms:
       - mimxrt1060_evk@C/mimxrt1062/qspi

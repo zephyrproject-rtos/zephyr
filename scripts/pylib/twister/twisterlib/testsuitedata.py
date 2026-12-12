@@ -23,6 +23,11 @@ class RequiredDevice:
     fixture: list[str] = field(default_factory=list)
     application: str | None = None
     path: str | None = None
+    pre_programmed: bool = False
+
+    def __post_init__(self):
+        if self.pre_programmed and self.application:
+            raise ValueError("required_devices.pre_programmed cannot be combined with application")
 
 
 @dataclass
