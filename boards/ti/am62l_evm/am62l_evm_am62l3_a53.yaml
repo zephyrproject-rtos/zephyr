@@ -12,6 +12,7 @@ supported:
   - i2c
   - pwm
   - sdhc
+  - spi
   - uart
 testing:
   ignore_tags:
