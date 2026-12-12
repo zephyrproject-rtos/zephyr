@@ -89,8 +89,16 @@ struct raspberrypi_rp1_pinctrl_pinconfig {
 	uint32_t output_disable: 1;
 };
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Apply one RP1 pin configuration entry. */
 int raspberrypi_rp1_pinctrl_configure_pin(const struct raspberrypi_rp1_pinctrl_pinconfig *pin);
+
+#ifdef __cplusplus
+}
+#endif
 
 /**
  * @endcond

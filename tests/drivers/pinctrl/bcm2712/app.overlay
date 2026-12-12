@@ -1,0 +1,111 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/bcm2712-pinctrl.h>
+#include <zephyr/dt-bindings/pinctrl/rp1-pinctrl.h>
+
+/ {
+	test_consumer: test-consumer {
+		compatible = "vnd,bcm2712-pinctrl-test";
+		pinctrl-0 = <&c0_main_state &c0_aon_state &d0_main_state
+			     &d0_aon_state &legacy_main_state &legacy_aon_state &rp1_state>;
+		pinctrl-names = "default";
+	};
+
+	test_c0_main: pinctrl@10000 {
+		compatible = "brcm,bcm2712c0-pinctrl", "brcm,bcm2712-pinctrl";
+		reg = <0x10000 0x30>;
+
+		c0_main_state: test-state {
+			gpio-pins {
+				pinmux = <BCM2712_SD2_CLK_P30>;
+			};
+
+			emmc-pads {
+				pinmux = <BCM2712_EMMC_PAD(BCM2712_EMMC_PAD_CMD)>,
+					 <BCM2712_EMMC_PAD(BCM2712_EMMC_PAD_DAT7)>;
+				bias-pull-up;
+			};
+		};
+	};
+
+	test_c0_aon: pinctrl@10100 {
+		compatible = "brcm,bcm2712c0-aon-pinctrl";
+		reg = <0x10100 0x20>;
+
+		c0_aon_state: test-state {
+			sgpio-pins {
+				pinmux = <BCM2712_SGPIO_PINMUX(2, 4)>, <BCM2712_SGPIO_PINMUX(4, 3)>;
+			};
+		};
+	};
+
+	pinctrl@10200 {
+		compatible = "brcm,bcm2712d0-pinctrl";
+		reg = <0x10200 0x20>;
+
+		d0_main_state: test-state {
+			gpio-pins {
+				pinmux = <BCM2712_SD2_CLK_P30>;
+			};
+
+			emmc-pads {
+				pinmux = <BCM2712_EMMC_PAD(BCM2712_EMMC_PAD_CMD)>,
+					 <BCM2712_EMMC_PAD(BCM2712_EMMC_PAD_DAT7)>;
+				bias-pull-up;
+			};
+		};
+	};
+
+	pinctrl@10300 {
+		compatible = "brcm,bcm2712d0-aon-pinctrl";
+		reg = <0x10300 0x1c>;
+
+		d0_aon_state: test-state {
+			gpio-pins {
+				pinmux = <BCM2712_PINMUX(14, 8)>;
+				bias-pull-up;
+			};
+
+			sgpio-pins {
+				pinmux = <BCM2712_SGPIO_PINMUX(5, 2)>;
+			};
+		};
+	};
+
+	pinctrl@10400 {
+		compatible = "brcm,bcm2712-pinctrl";
+		reg = <0x10400 0x30>;
+
+		legacy_main_state: test-state {
+			gpio-pins {
+				pinmux = <BCM2712_SD2_CLK_P30>;
+			};
+		};
+	};
+
+	pinctrl@10500 {
+		compatible = "brcm,bcm2712-aon-pinctrl";
+		reg = <0x10500 0x20>;
+
+		legacy_aon_state: test-state {
+			sgpio-pins {
+				pinmux = <BCM2712_SGPIO_PINMUX(4, 1)>;
+			};
+		};
+	};
+
+	pinctrl@10600 {
+		compatible = "raspberrypi,rp1-pinctrl";
+		reg = <0x10600 0x30>;
+		reg-names = "gpio";
+
+		rp1_state: test-state {
+			gpio-pins {
+				pinmux = <RP1_PINMUX(14, 4)>;
+			};
+		};
+	};
+};

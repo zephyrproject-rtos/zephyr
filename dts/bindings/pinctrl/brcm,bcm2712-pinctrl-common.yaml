@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025 TOKITA Hiroshi
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+child-binding:
+  description: BCM2712 pin controller state.
+  child-binding:
+    description: |
+      Controller pins sharing mux and bias settings. A group may specify
+      at most one bias property.
+    include:
+      - name: pincfg-node.yaml
+        property-allowlist:
+          - bias-disable
+          - bias-pull-down
+          - bias-pull-up
+    properties:
+      pinmux:
+        type: array
+        required: true
+        description: |
+          Zephyr encodes the pin and mux selector in pinmux cells to
+          construct pinctrl states at build time. The Linux binding uses
+          separate pins and function strings.
+
+          Use BCM2712_PINMUX() to encode a GPIO pin and a mux selector
+          supported by that pin. Use BCM2712_PINMUX_LAYOUT() when the C0
+          and D0 mux selectors differ. Selector constants are named
+          BCM2712_FUNC_GPIO and BCM2712_FUNC_ALT1 through BCM2712_FUNC_ALT8.
+          Use BCM2712_SGPIO_PINMUX() for always-on SGPIO pads, which
+          support mux selection only. Dedicated eMMC pads on the main
+          controller support bias only. Encode them with a named pad
+          index, for example BCM2712_EMMC_PAD(BCM2712_EMMC_PAD_CMD).
