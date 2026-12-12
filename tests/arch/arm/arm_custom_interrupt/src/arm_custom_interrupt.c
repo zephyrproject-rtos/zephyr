@@ -144,6 +144,7 @@ void arm_isr_handler(const void *args)
  * @brief Test custom interrupt controller handling with CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER.
  *
  * @see arch_irq_is_enabled()
+ * @verifies ZEP-SRS-7-12
  */
 ZTEST(arm_custom_interrupt, test_arm_custom_interrupt)
 {
