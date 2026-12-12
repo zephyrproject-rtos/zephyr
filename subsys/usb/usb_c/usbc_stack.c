@@ -24,11 +24,11 @@ static ALWAYS_INLINE void usbc_handler(void *port_dev)
 {
 	const struct device *dev = (const struct device *)port_dev;
 	struct usbc_port_data *port = dev->data;
-	struct request_value *req;
 	int32_t request;
 
-	req = k_fifo_get(&port->request_fifo, K_NO_WAIT);
-	request = (req != NULL) ? req->val : REQUEST_NOP;
+	if (k_msgq_get(&port->request_msgq, &request, K_NO_WAIT) != 0) {
+		request = REQUEST_NOP;
+	}
 	pe_run(dev, request);
 	prl_run(dev);
 	tc_run(dev, request);
@@ -97,15 +97,40 @@ static ALWAYS_INLINE void usbc_handler(void *port_dev)
 DT_INST_FOREACH_STATUS_OKAY(USBC_SUBSYS_INIT)
 
 /**
+ * @brief Queue a request for the port thread
+ *
+ * The request is copied into the queue, so a caller can make another
+ * before the port thread has taken this one. The queue carries the public
+ * usbc_policy_request_t values and the private PRIV_PORT_REQUEST_START and
+ * PRIV_PORT_REQUEST_SUSPEND, hence the int32_t.
+ *
+ * @retval 0 on success
+ * @retval -EBUSY if the queue is full
+ */
+static int usbc_enqueue_request(const struct device *dev, int32_t request)
+{
+	struct usbc_port_data *data = dev->data;
+
+	return (k_msgq_put(&data->request_msgq, &request, K_NO_WAIT) == 0) ? 0 : -EBUSY;
+}
+
+/**
  * @brief Called by the Device Policy Manager to start the USB-C Subsystem
  */
 int usbc_start(const struct device *dev)
 {
 	struct usbc_port_data *data = dev->data;
+	int ret;
 
-	/* Add private start request to fifo */
-	data->request.val = PRIV_PORT_REQUEST_START;
-	k_fifo_put(&data->request_fifo, &data->request);
+	/*
+	 * Anything still queued was meant for the port before it was
+	 * suspended, and a suspend left there would stop it again at once.
+	 */
+	k_msgq_purge(&data->request_msgq);
+	ret = usbc_enqueue_request(dev, PRIV_PORT_REQUEST_START);
+	if (ret != 0) {
+		return ret;
+	}
 
 	/* Start the port thread */
 	k_thread_resume(data->port_thread);
@@ -120,11 +145,9 @@ int usbc_suspend(const struct device *dev)
 {
 	struct usbc_port_data *data = dev->data;
 
-	/* Add private suspend request to fifo */
-	data->request.val = PRIV_PORT_REQUEST_SUSPEND;
-	k_fifo_put(&data->request_fifo, &data->request);
-
-	return 0;
+	/* Pending requests are moot, and would otherwise run after a restart. */
+	k_msgq_purge(&data->request_msgq);
+	return usbc_enqueue_request(dev, PRIV_PORT_REQUEST_SUSPEND);
 }
 
 /**
@@ -133,13 +156,7 @@ int usbc_suspend(const struct device *dev)
  */
 int usbc_request(const struct device *dev, const enum usbc_policy_request_t req)
 {
-	struct usbc_port_data *data = dev->data;
-
-	/* Add public request to fifo */
-	data->request.val = req;
-	k_fifo_put(&data->request_fifo, &data->request);
-
-	return 0;
+	return usbc_enqueue_request(dev, req);
 }
 
 void usbc_bypass_next_sleep(const struct device *dev)
@@ -386,8 +403,9 @@ static int usbc_subsys_init(const struct device *dev)
 	pe_subsys_init(dev);
 	prl_subsys_init(dev);
 
-	/* Initialize the request fifo */
-	k_fifo_init(&data->request_fifo);
+	/* Initialize the request queue */
+	k_msgq_init(&data->request_msgq, (char *)data->request_buf, sizeof(int32_t),
+		    USBC_REQUEST_QUEUE_DEPTH);
 
 	/* Create the thread for this port */
 	config->create_thread(dev);
