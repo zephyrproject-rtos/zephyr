@@ -21,13 +21,6 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(test);
 
-/**
- * @defgroup lib_ringbuffer_tests Ringbuffer
- * @ingroup all_tests
- * @{
- * @}
- */
-
 RING_BUF_ITEM_DECLARE_POW2(ring_buf1, 8);
 
 #define TYPE    1
