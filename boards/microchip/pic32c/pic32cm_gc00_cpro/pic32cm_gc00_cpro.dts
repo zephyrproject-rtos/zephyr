@@ -196,6 +196,13 @@
 			gclkperiph-src = "gclk2";
 			gclkperiph-en = <1>;
 		};
+
+		/* The AC needs a GCLK for register sync; SWRST never completes without it. */
+		ac {
+			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_AC>;
+			gclkperiph-src = "gclk0";
+			gclkperiph-en = <1>;
+		};
 	};
 
 	mclkdomain: mclkdomain {
@@ -223,6 +230,11 @@
 
 		can1 {
 			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_CAN1>;
+			mclk-en = <1>;
+		};
+
+		ac {
+			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_AC>;
 			mclk-en = <1>;
 		};
 	};
