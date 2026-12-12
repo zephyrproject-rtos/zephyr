@@ -281,3 +281,7 @@ arduino_spi: &flexcomm9 {
 &pdmc1 {
 	status = "okay";
 };
+
+&rit {
+	status = "okay";
+};
