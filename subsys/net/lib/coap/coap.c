@@ -1260,6 +1260,13 @@ int coap_handle_request_len(struct coap_packet *cpkt,
 			continue;
 		}
 
+#if defined(CONFIG_COAP_OSCORE)
+		/* Before the method: an unprotected request learns nothing about it. */
+		if (resources[i].oscore_required && cpkt->oscore_ctx == NULL) {
+			return -EACCES;
+		}
+#endif
+
 		code = coap_header_get_code(cpkt);
 		if (method_from_code(&resources[i], code, &method) < 0) {
 			return -ENOTSUP;
