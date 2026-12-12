@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+include: zephyr,memory-common.yaml
+
+properties:
+  reg:
+    required: true
+    description: CPU-local base address and implemented size of the entire TCM bank.
+
+  arm,cortex-r-tcm-bank-config:
+    type: int
+    enum: [0, 1, 2, 3]
+    description: |
+      Exception-level enable bits for the TCM bank.
+      Bit 0 enables the bank at EL1 and EL0. Bit 1 enables it at EL2.
+      When present, the reset hook programs the bank's CPU-local base
+      address from reg together with these enable bits.
+      If absent, the bank's existing mapping is preserved.
+      A value of zero explicitly disables the CPU-local mapping at
+      both EL1/EL0 and EL2.
+      A bank with an ARM MPU attribute in zephyr,memory-attr must set
+      bit 0, otherwise the build fails.
