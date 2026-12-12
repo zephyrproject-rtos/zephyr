@@ -781,6 +781,27 @@ PTP Clock
   apply whenever :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL` is enabled, even if
   :kconfig:option:`CONFIG_PTP_CLOCK_STM32_HAL_OUTPUT` is disabled. (:github:`121471`)
 
+SD Host Controller
+==================
+
+* The Cadence SDHC Kconfig option ``CONFIG_CDNS_SDHC`` has been renamed to
+  :kconfig:option:`CONFIG_SDHC_CDNS`.
+
+* The ``reg-names`` property of :dtcompatible:`cdns,sdhc` is now required. The ``reg_base`` and
+  ``combo_phy`` register regions are no longer used. Name the slot register region ``slot``.
+  Controllers with a separate host register region must name it ``host``, so
+  ``reg-names = "reg_base", "combo_phy";`` becomes ``reg-names = "host", "slot";``.
+
+* The ``clock-frequency`` property of :dtcompatible:`cdns,sdhc` has been removed. The driver now
+  reads the controller clock rate through the clock control API, so reference the clock with the
+  ``clocks`` property instead.
+
+* Cadence SD6HC controllers must use the :dtcompatible:`cdns,sd6hc` compatible, listed before
+  ``cdns,sdhc``: ``compatible = "cdns,sdhc";`` becomes
+  ``compatible = "cdns,sd6hc", "cdns,sdhc";``. The default combo PHY and controller timing
+  settings for each speed mode can be overridden with the ``cdns,phy-cfg-*`` and
+  ``cdns,ctrl-cfg-*`` properties.
+
 Sensor
 ======
 
