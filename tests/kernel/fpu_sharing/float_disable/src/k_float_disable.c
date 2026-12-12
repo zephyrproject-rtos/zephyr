@@ -337,4 +337,60 @@ ZTEST(k_float_disable, test_k_float_disable_irq)
 #endif /* CONFIG_ARM && CONFIG_DYNAMIC_INTERRUPTS */
 }
 
+static void no_fp_thread_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	/* Wait long enough for the test to enable FP mode on us. */
+	k_msleep(100);
+}
+
+/**
+ * @brief Test enabling floating point context preservation at run time
+ *
+ * @details Create a supervisor thread without any floating point thread
+ * options and enable floating point context preservation for it with
+ * k_float_enable(), selecting the register sets to preserve. On
+ * architectures that support the runtime enable the call succeeds; on
+ * architectures where preservation cannot be enabled at run time it
+ * returns -ENOTSUP and the test is skipped.
+ *
+ * @ingroup kernel_fpsharing_tests
+ * @see k_float_enable()
+ */
+ZTEST(k_float_disable, test_k_float_enable_common)
+{
+	int ret;
+
+	k_thread_priority_set(k_current_get(), PRIORITY);
+
+	/* Create a thread without any FP options. */
+	k_thread_create(&usr_fp_thread, usr_fp_thread_stack, STACKSIZE, no_fp_thread_entry, NULL,
+			NULL, NULL, PRIORITY, 0, K_NO_WAIT);
+
+	zassert_equal(usr_fp_thread.base.user_options & K_FP_OPTS, 0,
+		      "thread unexpectedly created with FP options");
+
+	ret = k_float_enable(&usr_fp_thread, K_FP_OPTS);
+
+	if (ret == -ENOTSUP) {
+		/* Runtime enabling is not provided on this configuration. */
+		k_thread_abort(&usr_fp_thread);
+		ztest_test_skip();
+	}
+
+	/** TESTPOINT: enabling preservation for the thread succeeds */
+	zassert_equal(ret, 0, "k_float_enable() failed (%d)", ret);
+
+#if defined(CONFIG_X86) && defined(CONFIG_LAZY_FPU_SHARING)
+	/** TESTPOINT: the selected register sets are recorded */
+	zassert_equal(usr_fp_thread.base.user_options & K_FP_OPTS, K_FP_OPTS,
+		      "FP options not set after k_float_enable()");
+#endif
+
+	zassert_equal(k_thread_join(&usr_fp_thread, K_MSEC(1000)), 0);
+}
+
 ZTEST_SUITE(k_float_disable, NULL, NULL, NULL, NULL, NULL);
