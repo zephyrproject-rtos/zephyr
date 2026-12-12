@@ -883,6 +883,8 @@ static int spi_pw_transceive(const struct device *dev,
 			     const struct spi_buf_set *tx_bufs,
 			     const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("%p, %p, %p\n", dev, tx_bufs, rx_bufs);
 	return transceive(dev, config, tx_bufs, rx_bufs,
 			  false, NULL, NULL);
@@ -896,6 +898,8 @@ static int spi_pw_transceive_async(const struct device *dev,
 				   spi_callback_t cb,
 				   void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("%p, %p, %p, %p, %p\n", dev, tx_bufs, rx_bufs,
 					cb, userdata);
 
@@ -907,6 +911,8 @@ static int spi_pw_transceive_async(const struct device *dev,
 static int spi_pw_release(const struct device *dev,
 			  const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_pw_data *spi = dev->data;
 
 	if (!spi_context_configured(&spi->ctx, config)) {
@@ -948,6 +954,8 @@ static DEVICE_API(spi, pw_spi_api) = {
 
 static int spi_pw_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_pw_config *info = dev->config;
 	struct spi_pw_data *spi = dev->data;
 	int err;

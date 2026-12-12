@@ -810,6 +810,8 @@ static int spi_transfer(const struct device *dev, const struct spi_config *confi
 static int spi_mchp_transceive(const struct device *dev, const struct spi_config *config,
 			       const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_transfer(dev, config, tx_bufs, rx_bufs, NULL, NULL, false);
 }
 
@@ -819,6 +821,8 @@ static int spi_mchp_transceive_async(const struct device *dev, const struct spi_
 				     const struct spi_buf_set *rx_bufs, spi_callback_t spi_callback,
 				     void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (spi_callback == NULL) {
 		return -EINVAL;
 	}
@@ -829,6 +833,8 @@ static int spi_mchp_transceive_async(const struct device *dev, const struct spi_
 
 static int spi_mchp_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_mchp_dev_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -1018,6 +1024,8 @@ static void spi_mchp_isr_controller(const struct device *dev)
 
 static void spi_mchp_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_SPI_PERIPHERAL
 	struct spi_mchp_dev_data *data = dev->data;
 
@@ -1033,6 +1041,8 @@ static void spi_mchp_isr(const struct device *dev)
 
 static int spi_mchp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int retval;
 	const struct spi_mchp_dev_config *cfg = dev->config;
 	const struct mchp_spi_reg_config *spi_reg_cfg = &cfg->reg_cfg;

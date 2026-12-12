@@ -268,6 +268,8 @@ static int ifx_cat1_spi_transceive_sync(const struct device *dev, const struct s
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -277,12 +279,16 @@ static int ifx_cat1_spi_transceive_async(const struct device *dev, const struct 
 					 const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					 void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
 
 static int ifx_cat1_spi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_spi_data *const data = dev->data;
 
 	cyhal_spi_free(&data->obj);
@@ -303,6 +309,8 @@ static DEVICE_API(spi, ifx_cat1_spi_api) = {
 
 static int ifx_cat1_spi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_spi_data *const data = dev->data;
 	const struct ifx_cat1_spi_config *const config = dev->config;
 	int ret;

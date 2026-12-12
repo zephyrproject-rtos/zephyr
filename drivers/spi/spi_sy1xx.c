@@ -349,6 +349,8 @@ static int sy1xx_spi_transceive_sync(const struct device *dev, const struct spi_
 				     const struct spi_buf_set *tx_bufs,
 				     const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sy1xx_spi_data *data = dev->data;
 	struct spi_context *ctx;
 	int ret = 0;
@@ -386,6 +388,8 @@ done:
 
 static int sy1xx_spi_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sy1xx_spi_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
