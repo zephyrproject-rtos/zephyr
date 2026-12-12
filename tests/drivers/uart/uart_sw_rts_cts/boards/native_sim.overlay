@@ -1,0 +1,97 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/*
+ * uart_emul supports both the interrupt-driven and the asynchronous API, so
+ * every instance starts undecided and its first mode-specific call decides.
+ * With CONFIG_UART_ASYNC_API=n, every instance is interrupt-driven from init.
+ */
+/ {
+	euart0: uart-emul {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		rx-fifo-size = <512>;
+		tx-fifo-size = <512>;
+		status = "okay";
+
+		/* Buffered receive with the default properties */
+		uart_fc: flow-control {
+			compatible = "zephyr,uart-sw-rts-cts";
+			rts-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+			cts-gpios = <&gpio0 11 GPIO_ACTIVE_LOW>;
+			status = "okay";
+		};
+	};
+
+	euart1: uart-emul-async {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		/* Small TX FIFO, so that CTS can drop in the middle of a transfer */
+		tx-fifo-size = <16>;
+		status = "okay";
+
+		/* Asynchronous API, which does not use the receive buffer */
+		uart_fc_async: flow-control {
+			compatible = "zephyr,uart-sw-rts-cts";
+			rts-gpios = <&gpio0 12 GPIO_ACTIVE_LOW>;
+			cts-gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+			rx-buf-size = <0>;
+			status = "okay";
+		};
+	};
+
+	euart2: uart-emul-direct {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		rx-fifo-size = <512>;
+		tx-fifo-size = <512>;
+		status = "okay";
+
+		/* Direct receive */
+		uart_fc_direct: flow-control {
+			compatible = "zephyr,uart-sw-rts-cts";
+			rts-gpios = <&gpio0 14 GPIO_ACTIVE_LOW>;
+			cts-gpios = <&gpio0 15 GPIO_ACTIVE_LOW>;
+			rx-buf-size = <0>;
+			status = "okay";
+		};
+	};
+
+	euart3: uart-emul-custom {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		status = "okay";
+
+		/* Buffered receive with all properties changed from their defaults */
+		uart_fc_custom: flow-control {
+			compatible = "zephyr,uart-sw-rts-cts";
+			rts-gpios = <&gpio0 16 GPIO_ACTIVE_LOW>;
+			cts-gpios = <&gpio0 17 GPIO_ACTIVE_LOW>;
+			rx-buf-size = <40>;
+			rx-high-watermark = <90>;
+			rx-low-watermark = <10>;
+			poll-out-timeout-us = <1000>;
+			status = "okay";
+		};
+	};
+
+	euart4: uart-emul-undecided {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		status = "okay";
+
+		/* Left undecided until the mode selection test */
+		uart_fc_undecided: flow-control {
+			compatible = "zephyr,uart-sw-rts-cts";
+			rts-gpios = <&gpio0 18 GPIO_ACTIVE_LOW>;
+			cts-gpios = <&gpio0 19 GPIO_ACTIVE_LOW>;
+			rx-buf-size = <16>;
+			status = "okay";
+		};
+	};
+};

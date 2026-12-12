@@ -1,0 +1,213 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+title: Software-managed RTS/CTS flow control for a UART
+
+description: |
+  Adds RTS/CTS flow control to a UART whose RTS and CTS signals cannot be
+  managed by the peripheral itself, for example because the UART has no flow
+  control hardware or because the board routes RTS and CTS to ordinary GPIO
+  pins. This is not XON/XOFF ("software flow control"): the RTS and CTS lines
+  are real signals, driven and sampled as GPIOs by this driver.
+
+  The node is a child of the UART it controls and is itself a UART: devices
+  and subsystems use it in place of the parent UART, either as the parent of
+  their own devicetree node or through a chosen property.
+
+  The device provides the polling, interrupt-driven and asynchronous UART
+  APIs (the last with CONFIG_UART_ASYNC_API) and uses the parent through the
+  interrupt-driven or the asynchronous API, detected at init:
+
+  - If the parent supports only the interrupt-driven API, receive starts at
+    init and RTS is asserted.
+  - If it supports only the asynchronous API (CONFIG_UART_ASYNC_API is
+    enabled and the parent instance accepts uart_callback_set()), the
+    asynchronous API is used and RTS stays deasserted until the consumer
+    provides receive buffers.
+  - If it supports both, RTS stays deasserted and receive is not started
+    until the consumer's first call that belongs to one API decides:
+    uart_callback_set(), uart_rx_enable() or uart_tx() for the asynchronous
+    API, uart_irq_callback_set(), uart_irq_callback_user_data_set(),
+    uart_irq_rx_enable(), uart_irq_tx_enable(), uart_poll_in(),
+    uart_fifo_read() or uart_fifo_fill() for the interrupt-driven API. The
+    consumer must then use the API the parent instance is really configured
+    for, as it would with the parent directly: some drivers fault when the
+    interrupt-driven API is used on an instance configured for the
+    asynchronous API.
+  - If it supports neither, init fails.
+
+  Once the API is chosen, calls that belong to the other one fail with
+  -ENOTSUP or do nothing. uart_irq_callback_set() and
+  uart_irq_callback_user_data_set() still return 0 in asynchronous mode,
+  since the driver API cannot report an error there; the driver logs one.
+  uart_poll_out(), uart_err_check(), runtime configuration and line
+  control work in either case.
+
+  With the interrupt-driven API, received data is by default buffered by the
+  driver in a buffer of rx-buf-size bytes. RTS is deasserted when its fill
+  level reaches rx-high-watermark percent, leaving room for bytes the peer
+  sends before it reacts, and reasserted when the level falls to
+  rx-low-watermark percent. With rx-buf-size = <0> (direct receive), the
+  driver holds no data: it stays in the parent UART's RX FIFO until the
+  consumer reads it, and RTS is deasserted while data waits there, much like
+  a UART whose hardware drives RTS. The parent's FIFO must then absorb what
+  the peer sends after RTS is deasserted, which limits the usable baud rate;
+  see rx-buf-size.
+
+  With the asynchronous API, data moves between the parent UART and the
+  consumer's own buffers, for example by the parent's DMA, without being
+  copied. Transmission is handed to the parent while CTS is asserted; when
+  CTS is deasserted the parent's transfer is aborted and the rest of the
+  buffer is sent once CTS is asserted again. RTS is asserted only while the
+  parent has a buffer after the one it fills: it is deasserted after
+  uart_rx_enable() and whenever the parent starts on the buffer provided
+  last, until the consumer answers UART_RX_BUF_REQUEST. rx-buf-size and the
+  watermarks do not apply, but the buffer is allocated whichever API ends up
+  being used: set rx-buf-size = <0> on instances used asynchronously to save
+  its RAM.
+
+  Data is only handed to the parent UART while CTS is asserted. Bytes already
+  queued in the parent UART's hardware FIFO still go out after CTS is
+  deasserted, and RTS changes at interrupt latency instead of within a bit
+  time, so flow control is not byte-exact in either direction.
+
+  The parent UART must not enable its own hardware flow control and must not
+  have RTS/CTS muxed to it by pinctrl. The RTS and CTS GPIOs must be on a
+  controller that can be used from interrupt context (not an I2C or SPI
+  expander), and the CTS GPIO must support interrupts on both edges.
+
+  Example:
+
+    &uart1 {
+            status = "okay";
+            current-speed = <115200>;
+
+            uart1_fc: flow-control {
+                    compatible = "zephyr,uart-sw-rts-cts";
+                    rts-gpios = <&gpio0 5 GPIO_ACTIVE_LOW>;
+                    cts-gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+            };
+    };
+
+    / {
+            chosen {
+                    zephyr,shell-uart = &uart1_fc;
+            };
+    };
+
+  RTS and CTS on a UART are active low on the wire; describe them with
+  GPIO_ACTIVE_LOW so that "asserted" means "ready".
+
+compatible: "zephyr,uart-sw-rts-cts"
+
+include: base.yaml
+
+on-bus: uart
+
+bus: uart
+
+properties:
+  rts-gpios:
+    type: phandle-array
+    description: |
+      Output that tells the peer whether this side can accept data. At least
+      one of rts-gpios and cts-gpios must be given.
+
+  cts-gpios:
+    type: phandle-array
+    description: |
+      Input from the peer that permits this side to transmit. At least one of
+      rts-gpios and cts-gpios must be given.
+
+  rx-buf-size:
+    type: int
+    default: 256
+    description: |
+      Size in bytes of the receive buffer, used when the parent is used
+      through the interrupt-driven API; at most 32768. The asynchronous API
+      receives into the consumer's buffers and does not use it, but the
+      buffer is allocated anyway, so set it to 0 on instances used
+      asynchronously.
+
+      Buffered receive (non-zero, the default): every received byte is moved
+      from the parent UART's interrupt handler into this buffer, and RTS
+      follows its fill level (see rx-high-watermark and rx-low-watermark).
+      The space above the high watermark absorbs what the peer sends after
+      RTS is deasserted. Costs this many bytes of RAM and two extra copies
+      of every received byte.
+
+      Direct receive (0): the driver holds no data. Received bytes stay in
+      the parent UART's hardware RX FIFO until the consumer reads them with
+      uart_poll_in() or uart_fifo_read(), which read that FIFO directly. RTS
+      is deasserted as soon as the parent's RX interrupt reports data while
+      the consumer has its RX interrupt disabled, and asserted again when
+      uart_poll_in() finds the FIFO empty or the consumer enables its RX
+      interrupt. While that interrupt is enabled, the consumer's callback
+      reads the FIFO and RTS stays asserted. This behaves like a UART whose
+      hardware drives RTS, but reacts at interrupt latency instead of within
+      a bit time.
+
+      Choose direct receive only if the parent's FIFO can absorb the peer's
+      overshoot, the characters that arrive after the parent raises its RX
+      interrupt:
+
+        overshoot = ceil((t_detect + t_rts + t_peer) / t_char) + 1
+
+      where t_detect is the interrupt latency, t_rts the GPIO write, t_peer
+      the peer's reaction time and t_char = bits per character / baud rate
+      (10 bits for 8N1: about 87 us at 115200 baud, 10 us at 1 Mbaud), plus
+      any bytes the peer is documented to send after RTS is deasserted. A
+      parent that raises its RX interrupt only at a FIFO trigger level, or
+      after a receive timeout, has less free space left when it does: the
+      FIFO size minus the trigger level must cover the overshoot, so use a
+      low trigger level. A parent with no RX FIFO (a single receive
+      register) has no free space at all: the character the peer is sending
+      when RTS changes overruns it unless the consumer has already read the
+      previous one, so keep a buffer there unless the consumer keeps up by
+      itself. Measure the interrupt latency on the target with the rest of
+      the application running.
+
+  rx-high-watermark:
+    type: int
+    default: 80
+    description: |
+      RTS is deasserted as soon as the receive buffer fill level reaches this
+      percentage of rx-buf-size, rounded down to whole bytes but at least one
+      byte; 1 to 99. The remaining space absorbs bytes that the peer sends
+      before it reacts to RTS and bytes still queued in its transmit FIFO.
+      Pick it so that the remaining space covers that overshoot at the
+      highest baud rate in use:
+
+        overshoot = ceil((t_detect + t_rts + t_peer) / t_char) + 1
+
+      bytes, where t_detect is the latency of the parent's RX interrupt
+      (including any delay until the parent raises it, such as a FIFO
+      trigger level or receive timeout), t_rts the GPIO write, t_peer the
+      peer's reaction time and t_char = bits per character / baud rate (10
+      bits for 8N1), plus what the parent UART's RX FIFO holds before it
+      raises its RX interrupt. Not used with direct receive or the
+      asynchronous API.
+
+  rx-low-watermark:
+    type: int
+    default: 50
+    description: |
+      After RTS has been deasserted, it is asserted again once the receive
+      buffer fill level has fallen to this percentage of rx-buf-size,
+      rounded down to whole bytes; 0 to 98. Must be lower than
+      rx-high-watermark, also after rounding to bytes, so that RTS does not
+      toggle on every byte. Not used with direct receive or the asynchronous
+      API.
+
+  poll-out-timeout-us:
+    type: int
+    default: 100000
+    description: |
+      How long uart_poll_out() busy-waits for CTS, in microseconds, before
+      it drops the character. After a timeout, further characters are
+      dropped without waiting until CTS is seen asserted again, so that a
+      peer that is absent or stuck does not stall printk() and logging on
+      every character. 0 waits forever, which can hang the system in panic
+      and fault handlers. At most 10000000 (10 s). Before the kernel starts,
+      while the system timer may not run yet, characters are dropped at
+      once while CTS is deasserted.

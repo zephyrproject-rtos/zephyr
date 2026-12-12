@@ -1,0 +1,21 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/*
+ * USART1 on PC4 (TX) and PC5 (RX), with RTS on PA12 and CTS on PA11 driven
+ * as GPIOs: the pins USART1 would use for hardware flow control. The console
+ * stays on LPUART1 (ST-LINK VCOM).
+ */
+&usart1 {
+	sw_rts_cts_uart: flow-control {
+		compatible = "zephyr,uart-sw-rts-cts";
+		rts-gpios = <&gpioa 12 GPIO_ACTIVE_LOW>;
+		cts-gpios = <&gpioa 11 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		status = "okay";
+	};
+};
