@@ -33,6 +33,8 @@
 #define DWCMSHC_HOST_USE_ADMA2   BIT(0)
 #define DWCMSHC_HOST_INIT_CLOCKS BIT(1)
 
+#define DWCMSHC_CMD_INHIBIT_TIMEOUT_US 200000U
+
 /* Platform deviations from the standard SDHCI capabilities. */
 #define DWCMSHC_QUIRK_BROKEN_ADMA2 BIT(0)
 

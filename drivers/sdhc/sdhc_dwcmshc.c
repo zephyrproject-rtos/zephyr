@@ -21,7 +21,6 @@ LOG_MODULE_REGISTER(sdhc_dwcmshc, CONFIG_SDHC_LOG_LEVEL);
 
 #define DWCMSHC_RESET_TIMEOUT_US       100000U
 #define DWCMSHC_CLOCK_TIMEOUT_US       20000U
-#define DWCMSHC_CMD_INHIBIT_TIMEOUT_US 200000U
 #define DWCMSHC_XFER_TIMEOUT_US        10000000U
 #define DWCMSHC_READ_STATUS_TIMEOUT_US 1000000U
 #define DWCMSHC_STOP_TIMEOUT_MS        1000
@@ -1235,7 +1234,7 @@ int sdhc_dwcmshc_init(const struct device *dev)
 	uint8_t power = 0U;
 	int ret;
 
-	DEVICE_MMIO_NAMED_MAP(dev, sdhc_base, K_MEM_CACHE_NONE | K_MEM_DIRECT_MAP);
+	DEVICE_MMIO_NAMED_MAP(dev, sdhc_base, K_MEM_CACHE_NONE);
 	k_event_init(&host->irq_event);
 	k_mutex_init(&host->lock);
 
