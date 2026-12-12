@@ -56,12 +56,15 @@ child-binding:
 
     dmas:
       required: true
+      description: |
+        DMA channel of the sub-block, used for both directions.
 
     dma-names:
-      required: true
       description: |
-        DMA channel name: "tx" or "rx", depending of expected device behavior.
-      enum: [tx, rx]
+        Directions the sub-block can be configured for. With "tx_rx" the direction is
+        the one passed to i2s_configure(). Boards can set "tx" or "rx" to allow only
+        that direction. Only one name can be given.
+      enum: [tx_rx, tx, rx]
 
     pinctrl-0:
       required: true
@@ -111,3 +114,31 @@ child-binding:
         - "1/2"
         - "3/4"
         - "full"
+
+  child-binding:
+    description: |
+      MCLK output of the SAI sub-block as a clock control provider. A
+      consumer such as an audio codec reads the actual MCLK rate through a
+      "clocks" phandle instead of assuming a fixed frequency.
+
+      The rate is known once i2s_configure() has set up the sub-block as a
+      controller with mclk-enable, so configure the SAI before its consumer
+      (e.g. before audio_codec_configure()). Until then,
+      clock_control_get_rate() returns -ENODATA and clock_control_on()
+      returns -EAGAIN.
+
+      With the MCKEN bit, MCLK can only be switched on or off while the
+      sub-block is disabled; otherwise clock_control_on() and
+      clock_control_off() return -EBUSY. Without MCKEN (F4, F7, older L4),
+      MCLK runs only while the sub-block is enabled, so clock_control_on()
+      returns -EAGAIN until then: at i2s_configure() for a free-running bit
+      clock, otherwise at START.
+
+      The clock specifier has no cells: each node is the MCLK of one
+      sub-block.
+
+    properties:
+      "#clock-cells":
+        type: int
+        const: 0
+        required: true

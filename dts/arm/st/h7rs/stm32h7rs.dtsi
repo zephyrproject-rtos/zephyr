@@ -871,25 +871,30 @@
 			ranges;
 			#address-cells = <1>;
 			#size-cells = <1>;
-			clocks = <&rcc STM32_CLOCK(APB2, 22)>,
-				 <&rcc STM32_SRC_PLL3_P SAI1_SEL(0)>;
-			clock-names = "sai_ck", "sai_ker_ck";
+			clocks = <&rcc STM32_CLOCK(APB2, 22)>;
+			clock-names = "sai_ck";
 			status = "disabled";
 
 			sai1_a: sai1a@42005804 {
 				reg = <0x42005804 0x20>;
 				dmas = <&gpdma1 1 63 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-				#address-cells = <1>;
-				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
+
+				sai1_a_mclk: mclk {
+					#clock-cells = <0>;
+				};
 			};
 
 			sai1_b: sai1b@42005824 {
 				reg = <0x42005824 0x20>;
 				dmas = <&gpdma1 0 64 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-				#address-cells = <1>;
-				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
+
+				sai1_b_mclk: mclk {
+					#clock-cells = <0>;
+				};
 			};
 		};
 
@@ -899,25 +904,30 @@
 			ranges;
 			#address-cells = <1>;
 			#size-cells = <1>;
-			clocks = <&rcc STM32_CLOCK(APB2, 23)>,
-				 <&rcc STM32_SRC_PLL1_Q SAI2_SEL(0)>;
-			clock-names = "sai_ck", "sai_ker_ck";
+			clocks = <&rcc STM32_CLOCK(APB2, 23)>;
+			clock-names = "sai_ck";
 			status = "disabled";
 
 			sai2_a: sai2a@42005c04 {
 				reg = <0x42005c04 0x20>;
 				dmas = <&gpdma1 1 65 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-				#address-cells = <1>;
-				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
+
+				sai2_a_mclk: mclk {
+					#clock-cells = <0>;
+				};
 			};
 
 			sai2_b: sai2b@42005c24 {
 				reg = <0x42005c24 0x20>;
 				dmas = <&gpdma1 0 66 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
-				#address-cells = <1>;
-				#size-cells = <0>;
+				dma-names = "tx_rx";
 				status = "disabled";
+
+				sai2_b_mclk: mclk {
+					#clock-cells = <0>;
+				};
 			};
 		};
 

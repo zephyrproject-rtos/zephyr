@@ -22,6 +22,9 @@
 };
 
 &sai1 {
+	clocks = <&rcc STM32_CLOCK(APB2, 21)>,
+		 <&rcc STM32_SRC_PLLSAI1_P SAI1_SEL(0)>;
+	clock-names = "sai_ck", "sai_ker_ck";
 	status = "okay";
 };
 
@@ -31,7 +34,6 @@
 	pinctrl-names = "default";
 	mclk-enable;
 	mclk-divider = "div-256";
-	dma-names = "tx";
 	status = "okay";
 };
 

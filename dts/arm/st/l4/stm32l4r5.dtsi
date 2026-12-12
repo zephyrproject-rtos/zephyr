@@ -27,10 +27,12 @@
 			/* L4R/S SAI DMA Request differs from L4P/Q */
 			sai1_a: sai1a@40015404 {
 				dmas = <&dmamux1 0 36 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dma-names = "tx_rx";
 			};
 
 			sai1_b: sai1b@40015424 {
 				dmas = <&dmamux1 1 37 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dma-names = "tx_rx";
 			};
 		};
 
@@ -38,10 +40,12 @@
 			/* L4R/S SAI DMA Request differs from L4P/Q */
 			sai2_a: sai2a@40015804 {
 				dmas = <&dmamux1 2 38 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dma-names = "tx_rx";
 			};
 
 			sai2_b: sai2b@40015824 {
 				dmas = <&dmamux1 3 39 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dma-names = "tx_rx";
 			};
 		};
 
