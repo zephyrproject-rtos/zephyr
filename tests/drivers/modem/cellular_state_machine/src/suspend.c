@@ -136,6 +136,40 @@ ZTEST(modem_cellular_suspend, test_resume_from_recovery)
 	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
 }
 
+/* Resume @p dev, returning how long it takes to reach the set baudrate command */
+static int64_t resume_to_set_baudrate(const struct device *dev)
+{
+	int64_t start = k_uptime_get();
+
+	zassert_ok(modem_cellular_pm_action(dev, PM_DEVICE_ACTION_RESUME), "resume failed");
+	expect_line(TEST_BACKEND_PIPE_UART, MODEM_CELLULAR_TEST_SET_BAUDRATE_CMD);
+	return k_uptime_delta(&start);
+}
+
+/* A suspend while waiting for the modem to start leaves no timer behind to cut the
+ * pulses of a resume short
+ */
+ZTEST(modem_cellular_suspend, test_resume_after_suspend_awaiting_power_on)
+{
+	int64_t resumed;
+	int64_t reference;
+
+	modem_restart(modem_slow);
+	advance_to(modem_slow, BOOT_UART_OPENED);
+	start_suspend(modem_slow);
+	finish_clean_suspend(modem_slow);
+	resumed = resume_to_set_baudrate(modem_slow);
+
+	/* The same power up, from a state that has no timer running */
+	start_suspend(modem_slow);
+	finish_clean_suspend(modem_slow);
+	reference = resume_to_set_baudrate(modem_slow);
+
+	zassert_true(resumed >= reference - 20,
+		     "power up took %lld ms after a suspend awaiting power on, %lld ms otherwise",
+		     resumed, reference);
+}
+
 ZTEST(modem_cellular_suspend, test_from_reset_pulse)
 {
 	suspend_from(BOOT_RESET_PULSE, false);
