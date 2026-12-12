@@ -803,7 +803,7 @@ static int ads1220_read(const struct device *dev, const struct adc_sequence *seq
 
 	ret = ads1220_start_read(dev, sequence);
 
-	while ((ret == 0) && k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0) {
+	while (k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0 && ret == 0) {
 		ret = ads1220_adc_perform_read(dev);
 	}
 
