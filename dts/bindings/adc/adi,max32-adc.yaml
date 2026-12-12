@@ -45,7 +45,8 @@ properties:
     description: |
       Clock source to be used by the ADC peripheral. The following options
       are available:
-      - 0: "ADI_MAX32_PRPH_CLK_SRC_PCLK" Peripheral clock
+      - 0: "ADI_MAX32_PRPH_CLK_SRC_SYSCLK" System clock (SYS_CLK). Same value as
+           "ADI_MAX32_PRPH_CLK_SRC_PCLK", which is kept for backward compatibility.
       - 1: "ADI_MAX32_PRPH_CLK_SRC_EXTCLK" External Clock
       - 2: "ADI_MAX32_PRPH_CLK_SRC_IBRO" Internal Baud Rate Oscillator
       - 3: "ADI_MAX32_PRPH_CLK_SRC_ERFO" External Radio Frequency Oscillator
