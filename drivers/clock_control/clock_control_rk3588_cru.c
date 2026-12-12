@@ -134,11 +134,12 @@ struct rk3588_cru_node {
 		.gate_shift = (_gate_shift),                                                       \
 	}
 
-#define RK3588_MUX_GATE(_id, _con, _sel_shift, _sel_width, _gate_off, _gate_shift, ...)            \
+#define RK3588_MUX_GATE_FLAGS(_id, _con, _sel_shift, _sel_width, _gate_off, _gate_shift,           \
+			      _extra_flags, ...)                                                   \
 	{                                                                                          \
 		.id = (_id),                                                                       \
 		.type = RK3588_NODE_CLKSEL,                                                        \
-		.flags = RK3588_CLK_MUX | RK3588_CLK_GATE,                                         \
+		.flags = RK3588_CLK_MUX | RK3588_CLK_GATE | (_extra_flags),                        \
 		.con = (_con),                                                                     \
 		.sel_shift = (_sel_shift),                                                         \
 		.sel_width = (_sel_width),                                                         \
@@ -147,6 +148,14 @@ struct rk3588_cru_node {
 		.gate_off = (_gate_off),                                                           \
 		.gate_shift = (_gate_shift),                                                       \
 	}
+
+#define RK3588_MUX_GATE(_id, _con, _sel_shift, _sel_width, _gate_off, _gate_shift, ...)            \
+	RK3588_MUX_GATE_FLAGS(_id, _con, _sel_shift, _sel_width, _gate_off, _gate_shift, 0U,       \
+			      __VA_ARGS__)
+
+#define RK3588_MUX_GATE_CRITICAL(_id, _con, _sel_shift, _sel_width, _gate_off, _gate_shift, ...)   \
+	RK3588_MUX_GATE_FLAGS(_id, _con, _sel_shift, _sel_width, _gate_off, _gate_shift,           \
+			      RK3588_CLK_CRITICAL, __VA_ARGS__)
 
 #define RK3588_MUX_DIV_GATE_FLAGS(_id, _con, _sel_shift, _sel_width, _div_shift, _div_width,       \
 				  _gate_off, _gate_shift, _extra_flags, ...)                       \
@@ -205,8 +214,8 @@ static const struct rk3588_cru_pll rk3588_cru_plls[] = {
 
 static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 	/*
-	 * Rate sources. Linux registers the 150 MHz and 200 MHz taps as
-	 * critical clocks: they feed many controllers and must stay enabled.
+	 * Rate sources. Linux registers the 50 MHz to 400 MHz taps as critical
+	 * clocks: they feed many controllers and must stay enabled.
 	 */
 	RK3588_FIXED(RK3588_CRU_CLK_XIN24M, RK3588_XIN24M_HZ),
 	RK3588_FIXED(RK3588_CRU_CLK_XIN32K, RK3588_XIN32K_HZ),
@@ -215,9 +224,15 @@ static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 	RK3588_PLL(PLL_GPLL),
 	RK3588_PLL(PLL_CPLL),
 	RK3588_PLL(PLL_PPLL),
+	RK3588_MUX_DIV_GATE_CRITICAL(CLK_50M_SRC, 0, 5, 1, 0, 5, RK3588_CRU_CLKGATE_CON(0), 0,
+				     PLL_GPLL, PLL_CPLL),
+	RK3588_MUX_DIV_GATE_CRITICAL(CLK_100M_SRC, 0, 11, 1, 6, 5, RK3588_CRU_CLKGATE_CON(0), 1,
+				     PLL_GPLL, PLL_CPLL),
 	RK3588_MUX_DIV_GATE_CRITICAL(CLK_150M_SRC, 1, 5, 1, 0, 5, RK3588_CRU_CLKGATE_CON(0), 2,
 				     PLL_GPLL, PLL_CPLL),
 	RK3588_MUX_DIV_GATE_CRITICAL(CLK_200M_SRC, 1, 11, 1, 6, 5, RK3588_CRU_CLKGATE_CON(0), 3,
+				     PLL_GPLL, PLL_CPLL),
+	RK3588_MUX_DIV_GATE_CRITICAL(CLK_400M_SRC, 3, 11, 1, 6, 5, RK3588_CRU_CLKGATE_CON(0), 7,
 				     PLL_GPLL, PLL_CPLL),
 
 	/* GPIO bank peripheral clocks and 24 MHz or 32 kHz debounce clocks */
@@ -238,6 +253,51 @@ static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 			RK3588_PMU1CRU_CLKGATE_CON(5), 6, RK3588_CRU_CLK_XIN24M,
 			RK3588_CRU_CLK_XIN32K),
 
+	/* I2C controllers: bus gate, and a rate mux between the fixed taps */
+	RK3588_GATE(PCLK_I2C1, RK3588_CRU_CLKGATE_CON(10), 8),
+	RK3588_GATE(PCLK_I2C2, RK3588_CRU_CLKGATE_CON(10), 9),
+	RK3588_GATE(PCLK_I2C3, RK3588_CRU_CLKGATE_CON(10), 10),
+	RK3588_GATE(PCLK_I2C4, RK3588_CRU_CLKGATE_CON(10), 11),
+	RK3588_GATE(PCLK_I2C5, RK3588_CRU_CLKGATE_CON(10), 12),
+	RK3588_GATE(PCLK_I2C6, RK3588_CRU_CLKGATE_CON(10), 13),
+	RK3588_GATE(PCLK_I2C7, RK3588_CRU_CLKGATE_CON(10), 14),
+	RK3588_GATE(PCLK_I2C8, RK3588_CRU_CLKGATE_CON(10), 15),
+	RK3588_MUX_GATE(CLK_I2C1, 38, 6, 1, RK3588_CRU_CLKGATE_CON(11), 0, CLK_200M_SRC,
+			CLK_100M_SRC),
+	RK3588_MUX_GATE(CLK_I2C2, 38, 7, 1, RK3588_CRU_CLKGATE_CON(11), 1, CLK_200M_SRC,
+			CLK_100M_SRC),
+	RK3588_MUX_GATE(CLK_I2C3, 38, 8, 1, RK3588_CRU_CLKGATE_CON(11), 2, CLK_200M_SRC,
+			CLK_100M_SRC),
+	RK3588_MUX_GATE(CLK_I2C4, 38, 9, 1, RK3588_CRU_CLKGATE_CON(11), 3, CLK_200M_SRC,
+			CLK_100M_SRC),
+	RK3588_MUX_GATE(CLK_I2C5, 38, 10, 1, RK3588_CRU_CLKGATE_CON(11), 4, CLK_200M_SRC,
+			CLK_100M_SRC),
+	RK3588_MUX_GATE(CLK_I2C6, 38, 11, 1, RK3588_CRU_CLKGATE_CON(11), 5, CLK_200M_SRC,
+			CLK_100M_SRC),
+	RK3588_MUX_GATE(CLK_I2C7, 38, 12, 1, RK3588_CRU_CLKGATE_CON(11), 6, CLK_200M_SRC,
+			CLK_100M_SRC),
+	RK3588_MUX_GATE(CLK_I2C8, 38, 13, 1, RK3588_CRU_CLKGATE_CON(11), 7, CLK_200M_SRC,
+			CLK_100M_SRC),
+
+	/* PWM controllers and their 24 MHz capture gates */
+	RK3588_GATE(PCLK_PWM1, RK3588_CRU_CLKGATE_CON(15), 3),
+	RK3588_MUX_GATE(CLK_PWM1, 59, 12, 2, RK3588_CRU_CLKGATE_CON(15), 4, CLK_100M_SRC,
+			CLK_50M_SRC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(CLK_PWM1_CAPTURE, RK3588_CRU_CLK_XIN24M, RK3588_CRU_CLKGATE_CON(15), 5),
+	RK3588_GATE(PCLK_PWM2, RK3588_CRU_CLKGATE_CON(15), 6),
+	RK3588_MUX_GATE(CLK_PWM2, 59, 14, 2, RK3588_CRU_CLKGATE_CON(15), 7, CLK_100M_SRC,
+			CLK_50M_SRC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(CLK_PWM2_CAPTURE, RK3588_CRU_CLK_XIN24M, RK3588_CRU_CLKGATE_CON(15), 8),
+	RK3588_GATE(PCLK_PWM3, RK3588_CRU_CLKGATE_CON(15), 9),
+	RK3588_MUX_GATE(CLK_PWM3, 60, 0, 2, RK3588_CRU_CLKGATE_CON(15), 10, CLK_100M_SRC,
+			CLK_50M_SRC, RK3588_CRU_CLK_XIN24M),
+	RK3588_GATE_FROM(CLK_PWM3_CAPTURE, RK3588_CRU_CLK_XIN24M, RK3588_CRU_CLKGATE_CON(15), 11),
+
+	/* SARADC controller */
+	RK3588_GATE(PCLK_SARADC, RK3588_CRU_CLKGATE_CON(11), 14),
+	RK3588_MUX_DIV_GATE(CLK_SARADC, 40, 14, 1, 6, 8, RK3588_CRU_CLKGATE_CON(11), 15, PLL_GPLL,
+			    RK3588_CRU_CLK_XIN24M),
+
 	/* SPI controllers: a mux over the fixed taps, without a divider */
 	RK3588_GATE(PCLK_SPI0, RK3588_CRU_CLKGATE_CON(14), 6),
 	RK3588_GATE(PCLK_SPI1, RK3588_CRU_CLKGATE_CON(14), 7),
@@ -254,6 +314,27 @@ static const struct rk3588_cru_node rk3588_cru_nodes[] = {
 			CLK_150M_SRC, RK3588_CRU_CLK_XIN24M),
 	RK3588_MUX_GATE(CLK_SPI4, 59, 10, 2, RK3588_CRU_CLKGATE_CON(14), 15, CLK_200M_SRC,
 			CLK_150M_SRC, RK3588_CRU_CLK_XIN24M),
+
+	/* Watchdog timer: bus clock; the timer clock is an SCMI clock */
+	RK3588_GATE(PCLK_WDT0, RK3588_CRU_CLKGATE_CON(15), 0),
+
+	/* Bus timers: a shared root mux and per-timer gates */
+	RK3588_GATE(PCLK_BUSTIMER0, RK3588_CRU_CLKGATE_CON(15), 12),
+	RK3588_GATE(PCLK_BUSTIMER1, RK3588_CRU_CLKGATE_CON(15), 13),
+	RK3588_MUX_GATE_CRITICAL(CLK_BUS_TIMER_ROOT, 60, 2, 1, RK3588_CRU_CLKGATE_CON(15), 14,
+				 RK3588_CRU_CLK_XIN24M, CLK_100M_SRC),
+	RK3588_GATE_FROM(CLK_BUSTIMER0, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(15), 15),
+	RK3588_GATE_FROM(CLK_BUSTIMER1, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 0),
+	RK3588_GATE_FROM(CLK_BUSTIMER2, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 1),
+	RK3588_GATE_FROM(CLK_BUSTIMER3, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 2),
+	RK3588_GATE_FROM(CLK_BUSTIMER4, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 3),
+	RK3588_GATE_FROM(CLK_BUSTIMER5, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 4),
+	RK3588_GATE_FROM(CLK_BUSTIMER6, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 5),
+	RK3588_GATE_FROM(CLK_BUSTIMER7, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 6),
+	RK3588_GATE_FROM(CLK_BUSTIMER8, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 7),
+	RK3588_GATE_FROM(CLK_BUSTIMER9, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 8),
+	RK3588_GATE_FROM(CLK_BUSTIMER10, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 9),
+	RK3588_GATE_FROM(CLK_BUSTIMER11, CLK_BUS_TIMER_ROOT, RK3588_CRU_CLKGATE_CON(16), 10),
 
 	/* eMMC controller: HCLK and ACLK come from unmodeled bus roots */
 	RK3588_GATE(HCLK_EMMC, RK3588_CRU_CLKGATE_CON(31), 4),
