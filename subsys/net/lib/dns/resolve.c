@@ -129,6 +129,7 @@ static inline int get_slot_by_id(struct dns_resolve_context *ctx,
 static inline void invoke_query_callback(int status,
 					 struct dns_addrinfo *info,
 					 struct dns_pending_query *pending_query);
+static inline bool query_type_is_valid(enum dns_query_type type);
 static void release_query(struct dns_pending_query *pending_query);
 static void dns_finalize_query(struct dns_resolve_context *ctx, int query_idx,
 			       int status);
@@ -2077,6 +2078,18 @@ static int dns_read(struct dns_resolve_context *ctx,
 		/* Make sure that query index is in a valid range */
 		if (query_idx >= 0 && query_idx < CONFIG_DNS_NUM_CONCUR_QUERIES) {
 			ctx->pkt_fw_cb(dns_data, data_len, ctx->queries[query_idx].user_data);
+
+			/* The resolver cannot parse the answer to a type that is
+			 * accepted only for forwarding: the forwarded reply is the
+			 * result, do not ask the other servers.
+			 */
+			if (!query_type_is_valid(ctx->queries[query_idx].query_type)) {
+				ctx->queries[query_idx].cb_called = true;
+				invoke_query_callback(DNS_EAI_ALLDONE, NULL,
+						      &ctx->queries[query_idx]);
+				release_query(&ctx->queries[query_idx]);
+				return 0;
+			}
 		}
 	}
 #endif /* CONFIG_DNS_RESOLVER_PACKET_FORWARDING */
@@ -2613,6 +2626,22 @@ static inline bool query_type_is_valid(enum dns_query_type type)
 	return valid_query_type;
 }
 
+/* With a packet forwarding callback, the application gets the raw answer and
+ * does not need the resolver to parse it: any record type can be queried.
+ */
+static inline bool query_type_is_forwarded(struct dns_resolve_context *ctx,
+					   enum dns_query_type type)
+{
+#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
+	return ctx->pkt_fw_cb != NULL && type != 0 && type != DNS_QUERY_TYPE_RESERVED;
+#else
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(type);
+
+	return false;
+#endif
+}
+
 int dns_resolve_name_internal(struct dns_resolve_context *ctx,
 			      const char *query,
 			      enum dns_query_type type,
@@ -2637,7 +2666,7 @@ int dns_resolve_name_internal(struct dns_resolve_context *ctx,
 		return -EINVAL;
 	}
 
-	if (!query_type_is_valid(type)) {
+	if (!query_type_is_valid(type) && !query_type_is_forwarded(ctx, type)) {
 		return -EINVAL;
 	}
 

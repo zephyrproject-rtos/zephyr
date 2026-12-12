@@ -1552,6 +1552,96 @@ ZTEST(dns_resolve, test_dns_query_ipv4_nodata_fallback)
 	verify_cancelled();
 }
 
+#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
+#define TEST_QTYPE_MX ((enum dns_query_type)15)
+
+static int fw_count;
+
+static void dns_fw_cb(struct net_buf *dns_data, size_t buf_len, void *user_data)
+{
+	ARG_UNUSED(dns_data);
+	ARG_UNUSED(buf_len);
+	ARG_UNUSED(user_data);
+
+	fw_count++;
+}
+
+static void check_forwarded_only_query(struct dns_resolve_context *ctx, int server,
+				       bool with_answer)
+{
+	struct observed_status observed = { 0 };
+	int ret;
+
+	fw_count = 0;
+	send_count = 0U;
+	k_sem_reset(&wait_data2);
+
+	ret = dns_resolve_name(ctx, NAME4, TEST_QTYPE_MX, &current_dns_id,
+			       dns_result_record_cb, &observed, DNS_TIMEOUT);
+	zassert_equal(ret, 0, "MX query rejected with a forwarding callback (%d)", ret);
+
+	k_yield();
+	zassert_equal(send_count, 1U, "Expected a query to the first server only");
+
+	/* The resolver cannot parse the answer to this type: the forwarded
+	 * reply ends the query, with an answer record or without (NXDOMAIN).
+	 */
+	if (with_answer) {
+		inject_success_dns_response(ctx, server, current_dns_id, NAME4,
+					    TEST_QTYPE_MX);
+	} else {
+		inject_empty_dns_response(ctx, server, current_dns_id, NAME4,
+					  TEST_QTYPE_MX);
+	}
+
+	zassert_equal(fw_count, 1, "Reply not forwarded (%d)", fw_count);
+	zassert_equal(observed.callback_count, 1, "Expected one final status, got %d",
+		      observed.callback_count);
+	zassert_equal(observed.status, DNS_EAI_ALLDONE, "Unexpected final status %d",
+		      observed.status);
+
+	/* The other server is not asked */
+	k_msleep(100);
+	zassert_equal(send_count, 1U, "Query sent to another server (%u)", send_count);
+	zassert_equal(fw_count, 1, "Unexpected forwarded reply after the end");
+
+	verify_cancelled();
+}
+#endif /* CONFIG_DNS_RESOLVER_PACKET_FORWARDING */
+
+ZTEST(dns_resolve, test_dns_query_forwarded_any_type)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_DNS_RESOLVER_PACKET_FORWARDING);
+	Z_TEST_SKIP_IFDEF(CONFIG_DNS_RESOLVER_QUERY_ALL_AVAILABLE_SERVERS);
+
+#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	struct observed_status observed = { 0 };
+	int first_server;
+	int ret;
+
+	first_server = get_active_unicast_server_idx(ctx, 0);
+	zassert_true(first_server >= 0, "Need first active DNS server");
+	zassert_true(get_active_unicast_server_idx(ctx, 1) >= 0,
+		     "Need second active DNS server");
+
+	/* Without a forwarding callback, a type the resolver cannot parse is rejected */
+	ret = dns_resolve_name(ctx, NAME4, TEST_QTYPE_MX, &current_dns_id,
+			       dns_result_record_cb, &observed, DNS_TIMEOUT);
+	zassert_equal(ret, -EINVAL, "MX query accepted without forwarding callback (%d)", ret);
+
+	dns_resolve_enable_packet_forwarding(ctx, dns_fw_cb);
+	timeout_query = false;
+	auto_response = false;
+
+	check_forwarded_only_query(ctx, first_server, true);
+	check_forwarded_only_query(ctx, first_server, false);
+
+	dns_resolve_enable_packet_forwarding(ctx, NULL);
+	auto_response = true;
+#endif /* CONFIG_DNS_RESOLVER_PACKET_FORWARDING */
+}
+
 ZTEST(dns_resolve, test_dns_query_ipv4_timeout_all_servers)
 {
 	struct dns_resolve_context *ctx = dns_resolve_get_default();

@@ -420,8 +420,7 @@ int dns_msg_pack_query(uint8_t *buf, uint16_t *len, uint16_t size,
  * @retval 0 on success
  * @retval -ENOMEM if the null label is not found after traversing the buffer
  *         or if QCLASS and QTYPE are not found.
- * @retval -EINVAL if QTYPE is not "A" (IPv4) or "AAAA" (IPv6) or if QCLASS
- *         is not "IN".
+ * @retval -EINVAL if QCLASS is not "IN".
  */
 int dns_unpack_response_query(struct dns_msg_t *dns_msg);
 
