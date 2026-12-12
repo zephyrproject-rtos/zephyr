@@ -266,6 +266,312 @@ LLL Resume
 
 .. image:: img/ctlr_exec_lll_resume_bottom.png
 
+Advertising PDU Double Buffer
+=============================
+
+The advertising roles let the Host update the advertising data, scan response data and periodic
+advertising data while the advertising set is enabled. The Upper Link Layer (ULL) writes the new
+PDUs in thread context while the Lower Link Layer (LLL) transmits the current PDUs in ISR context.
+To let both work at the same time without locks, each advertising PDU is double buffered. The
+implementation is in :zephyr_file:`subsys/bluetooth/controller/ll_sw/nordic/lll/lll_adv_pdu.h`,
+:zephyr_file:`subsys/bluetooth/controller/ll_sw/nordic/lll/lll_adv_internal.h` and
+:zephyr_file:`subsys/bluetooth/controller/ll_sw/nordic/lll/lll_adv.c`.
+
+The design has a single producer and a single consumer per double buffer:
+
+* ULL is the producer. It writes a new PDU into the slot not in use by LLL and then commits it.
+* LLL is the consumer. At the prepare of each advertising event it switches to the latest
+  committed PDU and returns the stale PDU buffers to ULL.
+* ULL only writes the ``last`` index and LLL only writes the ``first`` index, hence no locking
+  is needed between the execution contexts.
+
+Data Structures
+---------------
+
+``struct lll_adv_pdu``, declared in
+:zephyr_file:`subsys/bluetooth/controller/ll_sw/nordic/lll/lll_adv_types.h`, holds the double
+buffer:
+
+``first``
+  Index of the PDU in use by LLL. Written by LLL when it switches to a new PDU. Declared
+  ``volatile`` as ULL reads it while LLL can change it.
+
+``last``
+  Index of the PDU last committed by ULL. Written by ULL only.
+
+``pdu[DOUBLE_BUFFER_SIZE]``
+  Pointers to the two PDU buffers. ``DOUBLE_BUFFER_SIZE`` is 2. A ``NULL`` pointer means no
+  buffer is assigned to the slot.
+
+``extra_data[DOUBLE_BUFFER_SIZE]``
+  Pointers to configuration that has to change in sync with the PDU, for example the Constant
+  Tone Extension (CTE) transmit configuration and the CTEInfo field of ``AUX_SYNC_IND`` PDUs.
+  Present only with :kconfig:option:`CONFIG_BT_CTLR_ADV_EXT_PDU_EXTRA_DATA_MEMORY`.
+
+When ``first`` equals ``last`` no update is pending and LLL uses ``pdu[first]``. When they differ,
+``pdu[last]`` holds a committed update that LLL has not yet switched to.
+
+The double buffer is embedded in the LLL contexts of the advertising roles:
+
+* ``struct lll_adv``: ``adv_data`` for the primary channel PDU and ``scan_rsp`` for the scan
+  response PDU.
+* ``struct lll_adv_aux``: ``data`` for the auxiliary PDU (``AUX_ADV_IND``) of extended
+  advertising.
+* ``struct lll_adv_sync``: ``data`` for the periodic advertising PDU (``AUX_SYNC_IND``).
+
+The PDU buffers come from a static pool, ``mem_pdu``, shared by all advertising sets. Each buffer
+is ``PDU_ADV_MEM_SIZE`` bytes. With :kconfig:option:`CONFIG_BT_CTLR_ADV_PDU_LINK`, required for
+advertising data trains (``AUX_CHAIN_IND``), each buffer also has a trailing pointer to the next
+PDU of the chain, accessed with ``PDU_ADV_NEXT_PTR()``. The number of buffers in the pool depends
+on the number of advertising sets, auxiliary sets, periodic advertising sets, the maximum number
+of chained fragments and :kconfig:option:`CONFIG_BT_CTLR_ADV_DATA_BUF_MAX`.
+
+Stale PDU buffers are returned from LLL to ULL through the ``pdu_free`` memory FIFO, and the
+``sem_pdu_free`` semaphore wakes up a thread waiting for a free buffer. Extra data buffers have
+their own pool, ``mem_extra_data``, return FIFO, ``extra_data_free``, and semaphore,
+``sem_extra_data_free``.
+
+.. mermaid::
+   :caption: Advertising PDU double buffer data structures
+   :alt: The LLL contexts of legacy, auxiliary and periodic advertising each contain one or two
+         lll_adv_pdu double buffers. Each double buffer has the first and last indices and two
+         slots that point to PDU buffers from the mem_pdu pool. A PDU buffer can link to the next
+         PDU of a chain. Stale PDU buffers are returned by LLL through the pdu_free FIFO.
+
+   flowchart LR
+     subgraph ctx["LLL contexts"]
+       adv["struct lll_adv<br/>adv_data, scan_rsp"]
+       aux["struct lll_adv_aux<br/>data"]
+       sync["struct lll_adv_sync<br/>data"]
+     end
+
+     subgraph dbuf["struct lll_adv_pdu"]
+       idx["first (LLL writes)<br/>last (ULL writes)"]
+       slot0["pdu[0]"]
+       slot1["pdu[1]"]
+       ed["extra_data[0], extra_data[1]"]
+     end
+
+     subgraph pool["mem_pdu pool"]
+       pdu_a["PDU buffer"]
+       pdu_b["PDU buffer"]
+       pdu_c["Chained PDU buffer"]
+     end
+
+     fifo[("pdu_free FIFO")]
+     ed_pool["mem_extra_data pool"]
+
+     adv --> dbuf
+     aux --> dbuf
+     sync --> dbuf
+     slot0 --> pdu_a
+     slot1 --> pdu_b
+     pdu_b -- "PDU_ADV_NEXT_PTR" --> pdu_c
+     ed --> ed_pool
+     fifo -. "stale buffers reused by ULL" .-> dbuf
+
+Interfaces
+----------
+
+The interfaces are inline functions and functions in
+:zephyr_file:`subsys/bluetooth/controller/ll_sw/nordic/lll/lll_adv_pdu.h`, for use by ULL, and in
+:zephyr_file:`subsys/bluetooth/controller/ll_sw/nordic/lll/lll_adv_internal.h`, for use by LLL.
+The generic functions take a ``struct lll_adv_pdu``. Wrappers named after the PDU they access
+(``lll_adv_data_*``, ``lll_adv_scan_rsp_*``, ``lll_adv_aux_data_*`` and ``lll_adv_sync_data_*``)
+take the LLL context instead.
+
+.. list-table:: Advertising PDU double buffer interfaces
+   :header-rows: 1
+   :widths: 35 15 50
+
+   * - Function
+     - Context
+     - Description
+   * - ``lll_adv_data_init()``
+     - ULL
+     - Acquire the initial PDU buffer from the pool into slot 0.
+   * - ``lll_adv_data_reset()``
+     - ULL
+     - Reset the indices and the other slots on HCI reset, before ``lll_adv_data_init()``.
+   * - ``lll_adv_pdu_alloc()``
+     - ULL
+     - Return the PDU buffer to write the next update into and its slot index. Repeated calls
+       before the commit return the same slot.
+   * - ``lll_adv_pdu_and_extra_data_alloc()``
+     - ULL
+     - Same as ``lll_adv_pdu_alloc()`` and also allocate or free the extra data of the slot.
+   * - ``lll_adv_pdu_alloc_pdu_adv()``
+     - ULL
+     - Allocate a single PDU buffer, used for the slot and for chained PDUs.
+   * - ``lll_adv_pdu_enqueue()``
+     - ULL
+     - Commit the slot written after ``lll_adv_pdu_alloc()`` by setting ``last``.
+   * - ``*_peek()``
+     - ULL
+     - Return ``pdu[last]``, the PDU last committed by ULL.
+   * - ``lll_adv_pdu_latest_peek()``
+     - ULL
+     - Return the PDU LLL uses at its next event, without switching to it.
+   * - ``*_curr_get()``
+     - LLL
+     - Return ``pdu[first]``, the PDU in use by LLL.
+   * - ``lll_adv_pdu_latest_get()``
+     - LLL
+     - Switch to the latest committed PDU if an update is pending, return the stale PDU and its
+       chain to ULL and report the switch in ``is_modified``.
+   * - ``lll_adv_pdu_and_extra_data_latest_get()``
+     - LLL
+     - Same as ``lll_adv_pdu_latest_get()`` and also switch and return the extra data.
+   * - ``lll_adv_data_dequeue()``
+     - ULL
+     - Release ``pdu[first]`` and switch to the pending update, when LLL is not using the set.
+   * - ``lll_adv_data_release()``, ``lll_adv_and_extra_data_release()``
+     - ULL
+     - Release the buffers of both slots to the pool, when LLL is not using the set.
+   * - ``lll_adv_pdu_linked_next_get()``, ``lll_adv_pdu_linked_last_get()``,
+       ``lll_adv_pdu_linked_append()``, ``lll_adv_pdu_linked_append_end()``
+     - ULL, LLL
+     - Traverse and build PDU chains.
+   * - ``lll_adv_pdu_linked_release_all()``
+     - ULL
+     - Release a PDU and all PDUs linked to it to the pool.
+
+Dependencies
+------------
+
+The double buffer uses the following bare metal utilities and kernel services:
+
+* :zephyr_file:`subsys/bluetooth/controller/util/mem.h`: ``mem_init()``, ``mem_acquire()`` and
+  ``mem_release()`` manage the PDU and extra data pools.
+* :zephyr_file:`subsys/bluetooth/controller/util/mfifo.h`: the lock-less ``pdu_free`` and
+  ``extra_data_free`` FIFOs return the stale buffers from LLL to ULL.
+* ``k_sem``: ``sem_pdu_free`` and ``sem_extra_data_free`` block ULL until LLL returns a buffer
+  when the pool is exhausted, for at most ``PDU_FREE_TIMEOUT``.
+* :zephyr_file:`subsys/bluetooth/controller/util/mayfly.h`: with
+  :kconfig:option:`CONFIG_BT_CTLR_ZLI` LLL runs in a zero latency interrupt that cannot call
+  kernel services, so the semaphore is given from the ULL high context through a mayfly.
+* ``cpu_dmb()``: orders the memory accesses of ULL when it races with LLL switching the buffer.
+
+.. mermaid::
+   :caption: Advertising PDU double buffer dependencies
+   :alt: ULL advertising code calls the interfaces in lll_adv_pdu.h and LLL advertising code calls
+         the interfaces in lll_adv_internal.h. Both are implemented in lll_adv.c, which uses the
+         mem pools, the mfifo, kernel semaphores, mayfly and cpu_dmb.
+
+   flowchart TD
+     ull["ULL: ull_adv.c, ull_adv_aux.c, ull_adv_sync.c, ull_adv_iso.c"]
+     lll["LLL: lll_adv.c, lll_adv_aux.c, lll_adv_sync.c"]
+     api_ull["lll_adv_pdu.h"]
+     api_lll["lll_adv_internal.h"]
+     impl["lll_adv.c"]
+     mem["util/mem.h<br/>PDU and extra data pools"]
+     mfifo["util/mfifo.h<br/>pdu_free, extra_data_free"]
+     sem["k_sem<br/>sem_pdu_free, sem_extra_data_free"]
+     mayfly["util/mayfly.h<br/>CONFIG_BT_CTLR_ZLI"]
+     dmb["cpu_dmb()"]
+
+     ull --> api_ull
+     lll --> api_ull
+     lll --> api_lll
+     api_ull --> impl
+     api_lll --> impl
+     impl --> mem
+     impl --> mfifo
+     impl --> sem
+     impl --> mayfly
+     impl --> dmb
+
+Data Flow
+---------
+
+An update of an advertising PDU, for example on the HCI LE Set Advertising Data command, follows
+these steps:
+
+#. ULL calls ``lll_adv_data_peek()`` to read the fields to keep from the latest committed PDU.
+#. ULL calls ``lll_adv_data_alloc()`` to get a PDU buffer in the slot not in use by LLL. If the
+   slot has no buffer, one is taken from the ``pdu_free`` FIFO, else from the ``mem_pdu`` pool,
+   else ULL waits on ``sem_pdu_free`` for LLL to return one.
+#. ULL writes the new PDU, and appends chained PDUs if needed.
+#. ULL calls ``lll_adv_data_enqueue()`` to commit the PDU by setting ``last`` to its slot index.
+#. At the prepare of the next advertising event LLL calls ``lll_adv_data_latest_get()``. If
+   ``first`` differs from ``last``, LLL enqueues the stale PDU and its chain into the
+   ``pdu_free`` FIFO, gives ``sem_pdu_free``, sets the stale slot to ``NULL`` and advances
+   ``first``. If the FIFO is full, the PDUs not returned stay in the stale slot and are reused by
+   ULL.
+#. LLL transmits ``pdu[first]`` and uses ``*_curr_get()`` for the rest of the event.
+
+.. mermaid::
+   :caption: Advertising PDU update sequence
+   :alt: The thread calls ULL to set advertising data. ULL peeks the latest PDU, allocates the
+         free slot, takes a buffer from the pdu_free FIFO or the pool, writes the PDU and commits
+         it by setting last. At the next event prepare LLL gets the latest PDU, enqueues the
+         stale buffer into the pdu_free FIFO, gives the semaphore, advances first and transmits
+         the new PDU.
+
+   sequenceDiagram
+     participant HCI as HCI (thread)
+     participant ULL as ULL (thread)
+     participant DB as lll_adv_pdu
+     participant FIFO as pdu_free FIFO and mem_pdu pool
+     participant LLL as LLL (ISR)
+
+     HCI->>ULL: ll_adv_data_set()
+     ULL->>DB: lll_adv_data_peek()
+     DB-->>ULL: pdu[last]
+     ULL->>DB: lll_adv_data_alloc()
+     alt slot has no buffer
+       DB->>FIFO: lll_adv_pdu_alloc_pdu_adv()
+       FIFO-->>DB: free PDU buffer
+     end
+     DB-->>ULL: PDU buffer and idx
+     ULL->>ULL: write PDU
+     ULL->>DB: lll_adv_data_enqueue(idx), last = idx
+     Note over LLL: prepare of next advertising event
+     LLL->>DB: lll_adv_data_latest_get()
+     alt first != last
+       DB->>FIFO: enqueue stale pdu[first] and its chain
+       DB->>ULL: give sem_pdu_free
+       DB->>DB: pdu[first] = NULL, first = last
+     end
+     DB-->>LLL: pdu[first]
+     LLL->>LLL: radio_pkt_tx_set()
+
+ULL can update a PDU again before LLL has switched to the previous update. In that case
+``lll_adv_pdu_alloc()`` withdraws the pending update by setting ``last`` back to ``first``,
+executes a data memory barrier and reads ``first`` again:
+
+* If ``first`` has not changed, LLL has not switched and will not switch to the withdrawn
+  update. ULL reuses the slot and buffer of the withdrawn update.
+* If ``first`` has changed, LLL switched to the pending update just before it was withdrawn.
+  ULL restores ``last`` and uses the other slot, which LLL has just released.
+
+In both cases ULL never writes the slot indexed by ``first``, and LLL switches only to a fully
+written PDU, as ``last`` is set by ULL only after the PDU is written.
+
+.. mermaid::
+   :caption: Advertising PDU double buffer states
+   :alt: In the idle state first equals last. Allocation by ULL leads to the writing state.
+         Enqueue by ULL leads to the pending state, where first differs from last. LLL getting
+         the latest PDU returns to the idle state. Allocation by ULL in the pending state
+         withdraws the update and returns to the writing state.
+
+   stateDiagram-v2
+     direction LR
+     idle: Idle, first == last
+     writing: ULL writing, slot other than first
+     pending: Update pending, first != last
+
+     [*] --> idle: lll_adv_data_init()
+     idle --> writing: lll_adv_pdu_alloc()
+     writing --> pending: lll_adv_pdu_enqueue()
+     pending --> idle: lll_adv_pdu_latest_get() in LLL
+     pending --> writing: lll_adv_pdu_alloc(), update withdrawn
+
+With :kconfig:option:`CONFIG_BT_CTLR_ADV_EXT_PDU_EXTRA_DATA_MEMORY` the extra data follows the
+same flow, using ``lll_adv_pdu_and_extra_data_alloc()`` in ULL and
+``lll_adv_pdu_and_extra_data_latest_get()`` in LLL. LLL switches the PDU and the extra data
+together. If a return FIFO has no free element, the function returns ``NULL`` instead of a PDU.
+
 
 Bare metal utilities
 ********************
