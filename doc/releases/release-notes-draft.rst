@@ -401,6 +401,15 @@ Libraries / Subsystems
     callbacks can be traced with :kconfig:option:`CONFIG_TRACING_ZBUS`, and the CTF backend
     records them, see :ref:`zbus_tracing`.
 
+* zcbor
+
+  * zcbor was updated to version 0.9.3 (from 0.9.1). It fixes several issues in
+    ``zcbor_any_skip()``, which is used for example by MCUmgr to skip unknown elements in maps. The
+    recursion depth of ``zcbor_any_skip()`` is now limited: it fails with ``ZCBOR_ERR_MAX_DEPTH`` if
+    lists and maps are nested more than ``ZCBOR_MAX_SKIP_DEPTH`` (default 8) levels deep. The code
+    generator, zcbor.py, now supports cbor2 6.x and has several bug fixes. Release notes can be
+    found `here <https://github.com/nordicsemi/zcbor/blob/0.9.3/RELEASE_NOTES.md>`__.
+
 Devicetree
 **********
 
