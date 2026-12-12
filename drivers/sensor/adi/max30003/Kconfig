@@ -1,0 +1,77 @@
+# Copyright (c) 2026 Nainaiu Rakhaine
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SENSOR_MAX30003
+	bool "MAX30003 ECG analog front end"
+	default y
+	depends on DT_HAS_MAXIM_MAX30003_ENABLED
+	select SPI
+	select PWM if $(dt_compat_any_has_prop,$(DT_COMPAT_MAXIM_MAX30003),pwms)
+	select RTIO_WORKQ if SENSOR_ASYNC_API
+	help
+	  Enable the driver for the Maxim (Analog Devices) MAX30003 single-lead
+	  ECG analog front end with R-to-R (heart beat) detection.
+
+if SENSOR_MAX30003
+
+choice SENSOR_MAX30003_TRIGGER_MODE
+	prompt "Trigger mode"
+	default SENSOR_MAX30003_TRIGGER_NONE
+	help
+	  How the interrupt pin is handled.
+
+config SENSOR_MAX30003_TRIGGER_NONE
+	bool "No trigger"
+	help
+	  Do not handle the INTB pin. Read data with sensor_sample_fetch() or
+	  sensor_read().
+
+config SENSOR_MAX30003_TRIGGER_GLOBAL_THREAD
+	bool "Use global (system work queue) thread"
+	depends on GPIO
+	select SENSOR_MAX30003_TRIGGER
+	help
+	  Handle INTB and call trigger handlers from the system work queue.
+
+config SENSOR_MAX30003_TRIGGER_OWN_THREAD
+	bool "Use own thread"
+	depends on GPIO
+	select SENSOR_MAX30003_TRIGGER
+	help
+	  Handle INTB and call trigger handlers from a work queue owned by the
+	  driver, so long handlers do not delay the system work queue.
+
+endchoice
+
+config SENSOR_MAX30003_TRIGGER
+	bool
+	help
+	  Set when a trigger mode that handles the INTB pin is selected.
+
+config SENSOR_MAX30003_STREAM
+	bool "Streaming mode"
+	select GPIO
+	select SENSOR_MAX30003_TRIGGER
+	select SENSOR_ASYNC_API
+	help
+	  Stream ECG samples with sensor_stream(): on the FIFO watermark
+	  interrupt (SENSOR_TRIG_FIFO_WATERMARK) the driver reads the FIFO and
+	  the decoder reports SENSOR_CHAN_VOLTAGE for every sample. Needs
+	  int-gpios in the devicetree.
+
+config SENSOR_MAX30003_THREAD_PRIORITY
+	int "Thread priority"
+	depends on SENSOR_MAX30003_TRIGGER_OWN_THREAD
+	default 10
+	help
+	  Priority of the driver's work queue thread.
+
+config SENSOR_MAX30003_THREAD_STACK_SIZE
+	int "Thread stack size"
+	depends on SENSOR_MAX30003_TRIGGER_OWN_THREAD
+	default 1024
+	help
+	  Stack size of the driver's work queue thread. Trigger handlers run
+	  on it, so increase it for handlers that use more stack.
+
+endif # SENSOR_MAX30003
