@@ -2944,7 +2944,9 @@ Documentation Infrastructure:
     - sample.drivers.sent
 
 "Drivers: SMBus":
-  status: odd fixes
+  status: maintained
+  maintainers:
+    - ssekar15
   files:
     - drivers/smbus/
     - dts/bindings/smbus/
