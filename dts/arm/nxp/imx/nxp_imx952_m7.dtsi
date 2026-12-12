@@ -142,6 +142,11 @@
 			reg = <0x20000000 DT_SIZE_K(256)>;
 		};
 
+		/* MPU apertures, separate from application RAM and memory attributes. */
+		mpu_peripheral: peripheral@40000000 {
+			reg = <0x40000000 DT_SIZE_M(512)>;
+		};
+
 		mu7: mailbox@42050000 {
 			compatible = "nxp,mbox-imx-mu";
 			reg = <0x42050000 DT_SIZE_K(4)>;
@@ -1017,6 +1022,14 @@
 					status = "disabled";
 				};
 			};
+		};
+
+		mpu_ddr: ddr-window@80000000 {
+			reg = <0x80000000 DT_SIZE_G(1)>;
+		};
+
+		mpu_ppb: ppb@e0000000 {
+			reg = <0xe0000000 DT_SIZE_M(512)>;
 		};
 	};
 };
