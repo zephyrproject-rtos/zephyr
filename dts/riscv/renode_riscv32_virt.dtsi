@@ -61,6 +61,7 @@
 			interrupts-extended = <&hlic 4>;
 			riscv,max-priority = <1>;
 			riscv,ndev = <1023>;
+			zephyr,m-mode-hart-irq = <4>;
 		};
 
 		plic0: interrupt-controller@c000000 {

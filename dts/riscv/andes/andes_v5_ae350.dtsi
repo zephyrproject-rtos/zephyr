@@ -125,6 +125,7 @@
 			#size-cells = <0>;
 			riscv,max-priority = <255>;
 			riscv,ndev = <1023>;
+			zephyr,m-mode-hart-irq = <3>;
 
 			mbox: mbox-controller@0 {
 				compatible = "andestech,mbox-plic-sw";

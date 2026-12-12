@@ -656,6 +656,13 @@ Interrupt Controllers
   the capacity available to later requests, and retrying the same EventIDs returns ``-EBUSY``.
   Published indirect Device table pages also remain reserved after failed device setup.
 
+* The :dtcompatible:`sifive,plic-1.0.0` driver no longer takes the hart-local interrupt line of
+  the first ``interrupts-extended`` entry as the line of its M-mode contexts. It uses the
+  ``zephyr,m-mode-hart-irq`` property, which defaults to the machine external interrupt (11), and
+  ``zephyr,s-mode-hart-irq`` in S-mode, which defaults to the supervisor external interrupt (9). A
+  PLIC whose M-mode contexts are wired to another line must set ``zephyr,m-mode-hart-irq``,
+  otherwise the build fails.
+
 MFD
 ===
 
