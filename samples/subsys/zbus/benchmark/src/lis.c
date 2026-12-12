@@ -9,7 +9,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/zbus/zbus.h>
 
-#define CONSUMER_STACK_SIZE (CONFIG_IDLE_STACK_SIZE + CONFIG_BM_MESSAGE_SIZE)
+#define CONSUMER_STACK_SIZE (CONFIG_IDLE_STACK_SIZE + CONFIG_SAMPLE_BM_MESSAGE_SIZE)
 
 extern atomic_t count;
 
@@ -19,7 +19,7 @@ ZBUS_CHAN_DECLARE(bm_channel);
 
 #define SFY(i, _) s##i
 
-#define CONSUMERS_NAME_LIST LISTIFY(CONFIG_BM_ONE_TO, SFY, (, /* separator */))
+#define CONSUMERS_NAME_LIST LISTIFY(CONFIG_SAMPLE_BM_ONE_TO, SFY, (, /* separator */))
 
 #define CREATE_OBSERVER(s) ZBUS_LISTENER_DEFINE(s, s_cb)
 
@@ -34,7 +34,7 @@ FOR_EACH(CREATE_OBSERVATIONS, (;), CONSUMERS_NAME_LIST);
 static void s_cb(const struct zbus_channel *chan)
 {
 
-	if (IS_ENABLED(CONFIG_BM_FAIRPLAY)) {
+	if (IS_ENABLED(CONFIG_SAMPLE_BM_FAIRPLAY)) {
 		struct bm_msg msg_received;
 
 		memcpy(zbus_chan_msg(chan), &msg_received, chan->message_size);

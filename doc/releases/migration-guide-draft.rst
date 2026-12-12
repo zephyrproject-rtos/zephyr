@@ -1319,6 +1319,15 @@ Task Watchdog
   returns the error without leaving a channel allocated. Applications must check
   the returned errors and avoid requesting pause options their backend does not support.
 
+zbus
+====
+
+* The :zephyr:code-sample:`zbus-benchmark` sample now uses the required sample Kconfig
+  prefix. In custom configuration files or build scripts for the benchmark, replace
+  ``CONFIG_BM_*`` with ``CONFIG_SAMPLE_BM_*``. For example, use
+  ``CONFIG_SAMPLE_BM_MESSAGE_SIZE`` instead of ``CONFIG_BM_MESSAGE_SIZE``.
+  Application ``CONFIG_ZBUS_*`` settings are unchanged. (:github:`128086`)
+
 Tools
 *****
 

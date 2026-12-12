@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 struct bm_msg {
-	uint8_t bytes[CONFIG_BM_MESSAGE_SIZE];
+	uint8_t bytes[CONFIG_SAMPLE_BM_MESSAGE_SIZE];
 };
 
 #endif /* _MESSAGES_H_ */
