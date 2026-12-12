@@ -298,6 +298,13 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 
 #endif
 
+	/* Syscalls save only the live register quads of the user code to
+	 * this area and reload all of them, so it must not hold any value
+	 * of the kernel.
+	 */
+	(void)memset(current->arch.psp - sizeof(_xtensa_user_windows_t), 0,
+		     sizeof(_xtensa_user_windows_t));
+
 #ifdef CONFIG_KERNEL_COHERENCE
 	sys_cache_data_flush_and_invd_range(&header->privilege_stack[0],
 					    sizeof(header->privilege_stack));

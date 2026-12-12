@@ -1421,3 +1421,9 @@ Architectures
   is now ``cp_regs``, and ``hifi_owner`` and ``save_hifi`` in ``struct _cpu_arch`` are now
   ``cp_owner`` and ``save_cp``. Code accessing these fields must use the new names. The
   :kconfig:option:`CONFIG_XTENSA_HIFI_SHARING` options are unchanged. (:github:`120790`)
+
+* On Xtensa, user mode code passes the arguments of system calls in registers A6, A3 and A8-A11
+  instead of A6, A3, A4, A5, A8 and A9. User mode code built against an older Zephyr that issues
+  system calls inline, such as a prebuilt :ref:`LLEXT <llext>` extension running in user mode
+  that was not built with :kconfig:option:`CONFIG_XTENSA_SYSCALL_USE_HELPER_ALL`, must be
+  rebuilt.

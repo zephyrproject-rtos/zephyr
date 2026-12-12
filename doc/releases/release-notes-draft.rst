@@ -62,6 +62,12 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
     this mode.
 
+  * xtensa: syscalls no longer spill the register windows of user code to the
+    user stack. For a fault in a syscall, the coredump architecture block,
+    version 4, now carries the saved register windows of the user code, so GDB
+    can still unwind into its callers. The gdbstub coredump decoder was updated
+    accordingly.
+
 * Bluetooth
 
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service

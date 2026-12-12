@@ -75,6 +75,12 @@ GEN_OFFSET_SYM(_thread_arch_t, psp);
 GEN_OFFSET_SYM(_thread_arch_t, return_ps);
 GEN_OFFSET_SYM(_thread_t, switch_handle);
 
+GEN_ABSOLUTE_SYM(___xtensa_user_windows_t_SIZEOF, sizeof(_xtensa_user_windows_t));
+GEN_OFFSET_SYM(_xtensa_user_windows_t, windowbase);
+GEN_OFFSET_SYM(_xtensa_user_windows_t, windowstart);
+GEN_OFFSET_SYM(_xtensa_user_windows_t, a1);
+GEN_OFFSET_SYM(_xtensa_user_windows_t, ar);
+
 GEN_OFFSET_SYM(_thread_t, mem_domain_info);
 GEN_OFFSET_SYM(_mem_domain_info_t, mem_domain);
 GEN_OFFSET_SYM(k_mem_domain_t, arch);
