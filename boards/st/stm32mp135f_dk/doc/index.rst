@@ -78,6 +78,7 @@ Default Zephyr Peripheral Mapping:
 ----------------------------------
 
 - USART_4 TX/RX : PD6/PD8 (UART console)
+- SDMMC_1 CK/CMD/D0-D3 : PC12/PD2/PC8-PC11, card detect PH4 (microSD card)
 
 - USER_BUTTON : PA13
 - LED_3 : PA14

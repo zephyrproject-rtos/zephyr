@@ -469,3 +469,16 @@ csi_interface: &dcmipp {
 		reset-gpios = <&mcp23017 10 GPIO_ACTIVE_LOW>;
 	};
 };
+
+sdhc: &sdmmc1 {
+	pinctrl-0 = <&sdmmc1_d0_pc8 &sdmmc1_d1_pc9
+		     &sdmmc1_d2_pc10 &sdmmc1_d3_pc11
+		     &sdmmc1_ck_pc12 &sdmmc1_cmd_pd2>;
+	pinctrl-names = "default";
+	clocks = <&rcc STM32_CLOCK(AHB6, 16)>,
+		 <&rcc STM32_SRC_PLL4_P SDMMC1_SEL(2)>;
+	cd-gpios = <&gpioh 4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+	disk-name = "SD";
+	bus-width = <4>;
+	status = "okay";
+};
