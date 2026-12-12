@@ -124,6 +124,7 @@ ZTEST(tracing_user_callbacks, test_isr_callbacks_fire)
  * also proves each callback received the right object.
  *
  * @ingroup tracing_api_tests
+ * @verifies ZEP-SRS-10-5
  */
 ZTEST(tracing_user_callbacks, test_work_handler_callbacks_fire)
 {
