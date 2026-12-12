@@ -6,6 +6,9 @@
 
 #include <math.h>
 #include <zephyr/bluetooth/cs.h>
+#if defined(CONFIG_BT_RAS_RREQ)
+#include <zephyr/bluetooth/services/ras.h>
+#endif
 #include "distance_estimation.h"
 
 #define CS_FREQUENCY_MHZ(ch)    (2402u + 1u * (ch))
@@ -302,3 +305,82 @@ void estimate_distance(uint8_t *local_steps, uint16_t local_steps_len, uint8_t *
 		       (double)phase_slope_based_distance, context.mode_2_data_index);
 	}
 }
+
+#if defined(CONFIG_BT_RAS_RREQ)
+static bool step_pair_cb(const struct bt_le_cs_subevent_step *local,
+			 const struct bt_le_cs_subevent_step *peer, void *user_data)
+{
+	struct processing_context *context = user_data;
+	uint8_t m1 = context->mode_1_data_index;
+	uint8_t m2 = context->mode_2_data_index;
+
+	/* Local and peer steps of a pair fill the same sample slots. */
+	context->local_steps = true;
+	process_step_data((struct bt_le_cs_subevent_step *)local, context);
+
+	context->mode_1_data_index = m1;
+	context->mode_2_data_index = m2;
+	context->local_steps = false;
+	process_step_data((struct bt_le_cs_subevent_step *)peer, context);
+
+	return true;
+}
+
+void estimate_distance_ras(uint8_t *local_steps, uint16_t local_len, const uint8_t *peer_body,
+			   uint16_t peer_len, uint8_t n_ap, enum bt_conn_le_cs_role role,
+			   bool peer_pbr_sounding)
+{
+	struct net_buf_simple local_buf;
+	int err;
+
+	struct processing_context context = {
+		.local_steps = true,
+		.mode_1_data_index = 0,
+		.mode_2_data_index = 0,
+		.n_ap = n_ap,
+		.role = role,
+	};
+
+	const struct bt_ras_step_ctx step_ctx = {
+		.peer_role = (role == BT_CONN_LE_CS_ROLE_INITIATOR) ? BT_CONN_LE_CS_ROLE_REFLECTOR
+								    : BT_CONN_LE_CS_ROLE_INITIATOR,
+		.rtt_type = BT_CONN_LE_CS_RTT_TYPE_AA_ONLY,
+		.peer_pbr_sounding = peer_pbr_sounding,
+		.n_ap = n_ap,
+	};
+
+	memset(mode_1_data, 0, sizeof(mode_1_data));
+	memset(mode_2_data, 0, sizeof(mode_2_data));
+
+	net_buf_simple_init_with_data(&local_buf, local_steps, local_len);
+
+	err = bt_rreq_step_pair(&local_buf, peer_body, peer_len, &step_ctx, step_pair_cb, &context);
+	if (err == -ENODATA) {
+		printk("Peer reported an aborted CS procedure, no estimate computed.\n");
+		return;
+	} else if (err) {
+		printk("bt_rreq_step_pair() failed (err %d)\n", err);
+	}
+
+	float phase_slope_based_distance =
+		estimate_distance_using_phase_slope(mode_2_data, context.mode_2_data_index);
+
+	float rtt_based_distance =
+		estimate_distance_using_time_of_flight(context.mode_1_data_index);
+
+	if (rtt_based_distance == 0.0f && phase_slope_based_distance == 0.0f) {
+		printk("A reliable distance estimate could not be computed.\n");
+	} else {
+		printk("Estimated distance to reflector:\n");
+	}
+
+	if (rtt_based_distance != 0.0f) {
+		printk("- Round-Trip Timing method: %f meters (derived from %d samples)\n",
+		       (double)rtt_based_distance, context.mode_1_data_index);
+	}
+	if (phase_slope_based_distance != 0.0f) {
+		printk("- Phase-Based Ranging method: %f meters (derived from %d samples)\n",
+		       (double)phase_slope_based_distance, context.mode_2_data_index);
+	}
+}
+#endif

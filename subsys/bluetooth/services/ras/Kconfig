@@ -1,0 +1,102 @@
+# Ranging Service (RAS) and Ranging Profile (RAP)
+
+# Copyright (c) 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig BT_RAS
+	bool "Ranging Service (RAS) [EXPERIMENTAL]"
+	depends on BT_CHANNEL_SOUNDING
+	select EXPERIMENTAL
+	help
+	  Bluetooth SIG Ranging Service v1.0 and Ranging Profile v1.0.
+	  Only on-demand ranging data is supported.
+
+if BT_RAS
+
+config BT_RAS_FEAT_ABORT
+	bool "Abort Operation"
+	default y
+	help
+	  RRSP: set the Abort Operation bit in the RAS Features characteristic
+	  and handle the Abort Operation Control Point opcode. When disabled,
+	  the RRSP answers that opcode with Op Code Not Supported.
+	  RREQ: write Abort Operation on the On-demand Ranging Data timeouts
+	  when the server supports it.
+
+config BT_RAS_RRSP
+	bool "RAS Ranging Responder (RRSP, GATT server)"
+	help
+	  Serve the local CS step data of each procedure to a RAS client.
+
+if BT_RAS_RRSP
+
+config BT_RAS_RRSP_NUM_BUFFERS
+	int "Number of ranging data buffers"
+	default 4
+	range 1 16
+	help
+	  Number of procedures kept for retrieval, shared by all connections.
+
+config BT_RAS_RRSP_BUF_SIZE
+	int "Size of one ranging data buffer"
+	default 3000
+	range 64 65535
+	help
+	  Size in bytes of one Ranging Data Body, including the Ranging and
+	  Subevent Headers.
+
+config BT_RAS_RRSP_ACK_TIMEOUT_MS
+	int "ACK timeout in milliseconds"
+	default 5000
+	range 100 10000
+	help
+	  Time the server waits for ACK Ranging Data after Complete Ranging Data
+	  Response before it releases the buffer. The maximum is 10 seconds.
+
+endif # BT_RAS_RRSP
+
+config BT_RAS_RREQ
+	bool "RAS Ranging Requester (RREQ, GATT client)"
+	depends on BT_GATT_CLIENT
+	depends on BT_GATT_AUTO_DISCOVER_CCC
+	help
+	  Retrieve the CS step data of the peer procedures from a RAS server.
+	  The CCC handles are found with BT_GATT_AUTO_DISCOVER_CCC.
+
+if BT_RAS_RREQ
+
+config BT_RAS_RREQ_BUF_SIZE
+	int "Size of the reassembly buffer"
+	default 3000
+	range 64 65535
+	help
+	  Size in bytes of the buffer that receives one Ranging Data Body.
+
+config BT_RAS_RREQ_FIRST_SEG_TIMEOUT_MS
+	int "First segment timeout in milliseconds"
+	default 5000
+	range 100 60000
+	help
+	  RAP: time to wait for the first segment after Get Ranging Data.
+
+config BT_RAS_RREQ_SEG_TIMEOUT_MS
+	int "Segment timeout in milliseconds"
+	default 1000
+	range 100 60000
+	help
+	  RAP: time to wait for the next segment or for Complete Ranging Data
+	  Response.
+
+config BT_RAS_RREQ_PREFER_INDICATE
+	bool "Prefer indications over notifications"
+	help
+	  Subscribe with indications to the characteristics that support both
+	  notifications and indications.
+
+endif # BT_RAS_RREQ
+
+module = BT_RAS
+module-str = "Ranging Service"
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # BT_RAS
