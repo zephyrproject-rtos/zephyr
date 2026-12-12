@@ -888,8 +888,13 @@ static void uart_cdns_irq_tx_enable(const struct device *dev)
 	struct uart_cdns_dev_data_t *dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
-	sys_write32((CDNS_IXR_TTRIG | CDNS_IXR_TXEMPTY), reg_base + CDNS_IER_OFFSET);
-	if ((sys_read32(reg_base + CDNS_SR_OFFSET) & (CDNS_SR_TTRIG | CDNS_SR_TXEMPTY)) != 0) {
+	/*
+	 * Only the TX FIFO empty interrupt is used: the TX trigger interrupt
+	 * and status flag indicate that the FIFO fill level is at or *above*
+	 * the TX trigger level, i.e. that the FIFO is filling up.
+	 */
+	sys_write32(CDNS_IXR_TXEMPTY, reg_base + CDNS_IER_OFFSET);
+	if ((sys_read32(reg_base + CDNS_SR_OFFSET) & CDNS_SR_TXEMPTY) != 0) {
 		/*
 		 * Enabling TX empty interrupts does not cause an interrupt
 		 * if the FIFO is already empty.
@@ -910,13 +915,10 @@ static void uart_cdns_irq_tx_disable(const struct device *dev)
 static int uart_cdns_irq_tx_ready(const struct device *dev)
 {
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
-	uint32_t reg_val = sys_read32(reg_base + CDNS_SR_OFFSET);
+	uint32_t reg_imr = sys_read32(reg_base + CDNS_IMR_OFFSET);
+	uint32_t reg_sr = sys_read32(reg_base + CDNS_SR_OFFSET);
 
-	if ((reg_val & (CDNS_SR_TTRIG | CDNS_SR_TXEMPTY)) == 0) {
-		return 0;
-	} else {
-		return 1;
-	}
+	return ((reg_imr & CDNS_IXR_TXEMPTY) != 0) && ((reg_sr & CDNS_SR_TXFULL) == 0);
 }
 
 static int uart_cdns_irq_tx_complete(const struct device *dev)
