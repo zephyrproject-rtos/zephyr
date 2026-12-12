@@ -238,6 +238,8 @@ static int akm09918c_init(const struct device *dev)
 #ifdef CONFIG_SENSOR_ASYNC_API
 	/* init work for fetching after measurement has completed */
 	k_work_init_delayable(&data->work_ctx.async_fetch_work, akm09918_async_fetch);
+	mpsc_init(&data->pending_sqes);
+	k_work_init(&data->next_work, akm09918c_next_work_handler);
 #endif
 	return 0;
 }

@@ -34,12 +34,72 @@ static int akm09918c_flush_cqes(struct rtio *rtio_ctx)
 	return res;
 }
 
+static void akm09918c_finish(struct akm09918c_data *data, struct rtio_iodev_sqe *iodev_sqe, int rc)
+{
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	struct mpsc_node *next = mpsc_pop(&data->pending_sqes);
+
+	data->work_ctx.iodev_sqe = NULL;
+	if (next != NULL) {
+		data->active_sqe = CONTAINER_OF(next, struct rtio_iodev_sqe, q);
+	} else {
+		data->active_sqe = NULL;
+	}
+	k_spin_unlock(&data->lock, key);
+
+	if (rc == 0) {
+		rtio_iodev_sqe_ok(iodev_sqe, 0);
+	} else {
+		rtio_iodev_sqe_err(iodev_sqe, rc);
+	}
+
+	if (next != NULL) {
+		k_work_submit(&data->next_work);
+	}
+}
+
+static void akm09918c_start_read(struct akm09918c_data *data, struct rtio_iodev_sqe *iodev_sqe)
+{
+	struct rtio_sqe *writeByte_sqe = i2c_rtio_copy_reg_write_byte(
+		data->rtio_ctx, data->iodev, AKM09918C_REG_CNTL2, AKM09918C_CNTL2_SINGLE_MEASURE);
+	struct rtio_sqe *cb_sqe = rtio_sqe_acquire(data->rtio_ctx);
+
+	if (writeByte_sqe != NULL && cb_sqe != NULL) {
+		writeByte_sqe->flags |= RTIO_SQE_CHAINED;
+		rtio_sqe_prep_callback_no_cqe(cb_sqe, akm09918_after_start_cb, (void *)iodev_sqe,
+					      NULL);
+		/* The device returns to power-down mode after a single measurement */
+		data->mode = AKM09918C_CNTL2_PWR_DOWN;
+		int rc = rtio_submit(data->rtio_ctx, 0);
+
+		if (rc < 0) {
+			akm09918c_finish(data, iodev_sqe, rc);
+		}
+	} else {
+		rtio_sqe_drop_all(data->rtio_ctx);
+		akm09918c_finish(data, iodev_sqe, -ENOMEM);
+	}
+}
+
+void akm09918c_next_work_handler(struct k_work *work)
+{
+	struct akm09918c_data *data = CONTAINER_OF(work, struct akm09918c_data, next_work);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	struct rtio_iodev_sqe *iodev_sqe = data->active_sqe;
+
+	k_spin_unlock(&data->lock, key);
+	if (iodev_sqe != NULL) {
+		akm09918c_start_read(data, iodev_sqe);
+	}
+}
+
 void akm09918c_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 	struct akm09918c_data *data = dev->data;
 	const struct sensor_chan_spec *const channels = cfg->channels;
 	const size_t num_channels = cfg->count;
+	k_spinlock_key_t key;
 
 	/* Check if the requested channels are supported */
 	for (size_t i = 0; i < num_channels; i++) {
@@ -56,21 +116,18 @@ void akm09918c_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe
 			return;
 		}
 	}
-	struct rtio_sqe *writeByte_sqe = i2c_rtio_copy_reg_write_byte(
-		data->rtio_ctx, data->iodev, AKM09918C_REG_CNTL2, AKM09918C_CNTL2_SINGLE_MEASURE);
-	struct rtio_sqe *cb_sqe = rtio_sqe_acquire(data->rtio_ctx);
 
-	if (writeByte_sqe != NULL && cb_sqe != NULL) {
-		writeByte_sqe->flags |= RTIO_SQE_CHAINED;
-		rtio_sqe_prep_callback_no_cqe(cb_sqe, akm09918_after_start_cb, (void *)iodev_sqe,
-					      NULL);
-		/* The device returns to power-down mode after a single measurement */
-		data->mode = AKM09918C_CNTL2_PWR_DOWN;
-		rtio_submit(data->rtio_ctx, 0);
+	key = k_spin_lock(&data->lock);
+	if (data->active_sqe == NULL) {
+		data->active_sqe = iodev_sqe;
 	} else {
-		rtio_sqe_drop_all(data->rtio_ctx);
-		rtio_iodev_sqe_err(iodev_sqe, -ENOMEM);
+		mpsc_push(&data->pending_sqes, &iodev_sqe->q);
+		k_spin_unlock(&data->lock, key);
+		return;
 	}
+	k_spin_unlock(&data->lock, key);
+
+	akm09918c_start_read(data, iodev_sqe);
 }
 
 void akm09918_after_start_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe,
@@ -86,10 +143,16 @@ void akm09918_after_start_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe,
 	uint64_t cycles;
 	int rc;
 
+	rc = akm09918c_flush_cqes(data->rtio_ctx);
+	if (rc != 0) {
+		akm09918c_finish(data, iodev_sqe, rc);
+		return;
+	}
+
 	rc = sensor_clock_get_cycles(&cycles);
 	if (rc != 0) {
 		LOG_ERR("Failed to get sensor clock cycles");
-		rtio_iodev_sqe_err(iodev_sqe, rc);
+		akm09918c_finish(data, iodev_sqe, rc);
 		return;
 	}
 
@@ -97,17 +160,11 @@ void akm09918_after_start_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe,
 	data->work_ctx.timestamp = sensor_clock_cycles_to_ns(cycles);
 	data->work_ctx.iodev_sqe = iodev_sqe;
 
-	rc = akm09918c_flush_cqes(data->rtio_ctx);
-	if (rc != 0) {
-		rtio_iodev_sqe_err(iodev_sqe, rc);
-		return;
-	}
-
 	rc = k_work_schedule(&data->work_ctx.async_fetch_work, K_USEC(AKM09918C_MEASURE_TIME_US));
-	if (rc == 0) {
+	if (rc <= 0) {
 		LOG_ERR("The last fetch has not finished yet. "
 			"Try again later when the last sensor read operation has finished.");
-		rtio_iodev_sqe_err(iodev_sqe, -EBUSY);
+		akm09918c_finish(data, iodev_sqe, (rc == 0) ? -EBUSY : rc);
 	}
 	return;
 }
@@ -130,7 +187,7 @@ void akm09918_async_fetch(struct k_work *work)
 	rc = rtio_sqe_rx_buf(ctx->iodev_sqe, req_buf_len, req_buf_len, &buf, &buf_len);
 	if (rc != 0) {
 		LOG_ERR("Failed to get a read buffer of size %u bytes", req_buf_len);
-		rtio_iodev_sqe_err(ctx->iodev_sqe, rc);
+		akm09918c_finish(data, ctx->iodev_sqe, rc);
 		return;
 	}
 	edata = (struct akm09918c_encoded_data *)buf;
@@ -145,14 +202,17 @@ void akm09918_async_fetch(struct k_work *work)
 
 	if (burstRead_sqe == NULL || cb_sqe == NULL) {
 		rtio_sqe_drop_all(data->rtio_ctx);
-		rtio_iodev_sqe_err(ctx->iodev_sqe, -ENOMEM);
+		akm09918c_finish(data, ctx->iodev_sqe, -ENOMEM);
 		return;
 	}
 
 	rtio_sqe_prep_callback_no_cqe(cb_sqe, akm09918_complete_cb, (void *)ctx->iodev_sqe, NULL);
 
 	burstRead_sqe->flags |= RTIO_SQE_CHAINED;
-	rtio_submit(data->rtio_ctx, 0);
+	rc = rtio_submit(data->rtio_ctx, 0);
+	if (rc < 0) {
+		akm09918c_finish(data, ctx->iodev_sqe, rc);
+	}
 }
 
 void akm09918_complete_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe, int result, void *arg0)
@@ -165,10 +225,13 @@ void akm09918_complete_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe, int
 	uint32_t buf_len;
 	uint8_t *buf;
 	int rc;
+	const struct sensor_read_config *cfg = parent_iodev_sqe->sqe.iodev->data;
+	const struct device *dev = cfg->sensor;
+	struct akm09918c_data *data = dev->data;
 
 	rc = akm09918c_flush_cqes(rtio_ctx);
 	if (rc != 0) {
-		rtio_iodev_sqe_err(parent_iodev_sqe, rc);
+		akm09918c_finish(data, parent_iodev_sqe, rc);
 		return;
 	}
 
@@ -177,14 +240,14 @@ void akm09918_complete_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe, int
 	 */
 	rc = rtio_sqe_rx_buf(parent_iodev_sqe, req_buf_len, req_buf_len, &buf, &buf_len);
 	if (rc != 0) {
-		rtio_iodev_sqe_err(parent_iodev_sqe, rc);
+		akm09918c_finish(data, parent_iodev_sqe, rc);
 		return;
 	}
 	edata = (struct akm09918c_encoded_data *)buf;
 
 	if (FIELD_GET(AKM09918C_ST1_DRDY, edata->reading.st1) == 0) {
 		LOG_ERR("Data not ready, st1=0x%02x", edata->reading.st1);
-		rtio_iodev_sqe_err(parent_iodev_sqe, -EBUSY);
+		akm09918c_finish(data, parent_iodev_sqe, -EBUSY);
 		return;
 	}
 
@@ -192,5 +255,5 @@ void akm09918_complete_cb(struct rtio *rtio_ctx, const struct rtio_sqe *sqe, int
 	edata->reading.data[1] = sys_le16_to_cpu(edata->reading.data[1]);
 	edata->reading.data[2] = sys_le16_to_cpu(edata->reading.data[2]);
 
-	rtio_iodev_sqe_ok(parent_iodev_sqe, 0);
+	akm09918c_finish(data, parent_iodev_sqe, 0);
 }
