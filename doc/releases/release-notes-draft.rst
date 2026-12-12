@@ -459,6 +459,12 @@ Other notable changes
   * :kconfig:option:`CONFIG_BT_PRIVACY` can now be enabled in Broadcaster- and Observer-only builds,
     without :kconfig:option:`CONFIG_BT_SMP`.
 
+* Build system
+
+  * New ``oconfigdefault`` Kconfig keyword, a variant of ``configdefault`` that is ignored when
+    the symbol is not defined. It allows sharing default values across SDK revisions or vendor
+    configurations that do not provide the same symbols. See :ref:`kconfig_extensions`.
+
 * Hardware information
 
   * NXP RW61x hwinfo reports PM4 wakeup resets as :c:macro:`RESET_LOW_POWER_WAKE`.
