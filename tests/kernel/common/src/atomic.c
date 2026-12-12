@@ -72,6 +72,40 @@ atomic_t total_atomic;
  * atomic_nand(), atomic_test_bit(), atomic_test_and_clear_bit(),
  * atomic_test_and_set_bit(), atomic_clear_bit(), atomic_set_bit(),
  * ATOMIC_DEFINE
+ *
+ * @verifies ZEP-SRS-19-1
+ * @verifies ZEP-SRS-26-7
+ * @verifies ZEP-SRS-26-8
+ * @verifies ZEP-SRS-26-9
+ * @verifies ZEP-SRS-26-10
+ * @verifies ZEP-SRS-26-12
+ * @verifies ZEP-SRS-26-13
+ * @verifies ZEP-SRS-26-14
+ * @verifies ZEP-SRS-26-15
+ * @verifies ZEP-SRS-26-16
+ * @verifies ZEP-SRS-26-17
+ * @verifies ZEP-SRS-26-18
+ * @verifies ZEP-SRS-26-19
+ * @verifies ZEP-SRS-26-20
+ * @verifies ZEP-SRS-26-21
+ * @verifies ZEP-SRS-26-22
+ * @verifies ZEP-SRS-26-23
+ * @verifies ZEP-SRS-26-24
+ * @verifies ZEP-SRS-26-25
+ * @verifies ZEP-SRS-26-26
+ * @verifies ZEP-SRS-26-27
+ * @verifies ZEP-SRS-26-28
+ * @verifies ZEP-SRS-26-29
+ * @verifies ZEP-SRS-26-30
+ * @verifies ZEP-SRS-26-31
+ * @verifies ZEP-SRS-26-32
+ * @verifies ZEP-SRS-26-33
+ * @verifies ZEP-SRS-26-34
+ * @verifies ZEP-SRS-26-35
+ * @verifies ZEP-SRS-26-36
+ * @verifies ZEP-SRS-26-37
+ * @verifies ZEP-SRS-26-38
+ * @verifies ZEP-SRS-26-39
  */
 ZTEST_USER(atomic, test_atomic)
 {
@@ -320,6 +354,10 @@ void atomic_handler(void *p1, void *p2, void *p3)
  * - The shared atomic equals TEST_CYCLE * THREADS_NUM.
  *
  * @see atomic_inc()
+ * @verifies ZEP-SRS-19-1
+ * @verifies ZEP-SRS-26-3
+ * @verifies ZEP-SRS-26-4
+ * @verifies ZEP-SRS-26-5
  */
 ZTEST(atomic, test_threads_access_atomic)
 {
@@ -373,6 +411,7 @@ static void atomic_isr_handler(const void *param)
  *
  * @see atomic_inc()
  * @see irq_offload()
+ * @verifies ZEP-SRS-26-40
  */
 ZTEST(atomic, test_atomic_from_isr)
 {
@@ -412,6 +451,12 @@ ZTEST(atomic, test_atomic_from_isr)
  *   the expected wrapped boundary value.
  *
  * @see atomic_inc()
+ * @verifies ZEP-SRS-19-1
+ * @verifies ZEP-SRS-26-1
+ * @verifies ZEP-SRS-26-2
+ * @verifies ZEP-SRS-26-11
+ * @verifies ZEP-SRS-26-19
+ * @verifies ZEP-SRS-26-20
  */
 ZTEST(atomic, test_atomic_overflow)
 {

@@ -64,6 +64,7 @@ static void offload_function(const void *param)
  * - The sentinel global equals the value passed to irq_offload().
  *
  * @see irq_offload()
+ * @verifies ZEP-SRS-7-13
  */
 ZTEST(irq_offload, test_irq_offload)
 {

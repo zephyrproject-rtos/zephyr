@@ -68,6 +68,9 @@ SYS_INIT(record_smp, SMP, 0);
  *
  * @see SYS_INIT()
  * @see INIT_LEVEL_ORD()
+ * @verifies ZEP-SRS-12-8
+ * @verifies ZEP-SRS-12-13
+ * @verifies ZEP-SRS-12-14
  */
 ZTEST(common, test_sys_init_levels)
 {
