@@ -104,6 +104,7 @@ static void t_med_chain(void *p1, void *p2, void *p3)
  * This validates the held_mutexes chain walk in k_mutex_lock().
  *
  * @ingroup kernel_mutex_tests
+ * @verifies ZEP-SRS-6-18
  */
 ZTEST(mutex_api_1cpu, test_chain_boost_3threads)
 {
@@ -172,6 +173,7 @@ static void t_waiter(void *p1, void *p2, void *p3)
  * This validates held_mutexes_highest_waiter_prio() in k_mutex_unlock().
  *
  * @ingroup kernel_mutex_tests
+ * @verifies ZEP-SRS-6-17
  */
 ZTEST(mutex_api_1cpu, test_multi_mutex_partial_unlock_priority)
 {
@@ -435,6 +437,7 @@ ZTEST(mutex_api_1cpu, test_recursive_held_mutexes_single_entry)
  * waiter. This validates held_mutexes_highest_waiter_prio() in the timeout path.
  *
  * @ingroup kernel_mutex_tests
+ * @verifies ZEP-SRS-6-16
  */
 ZTEST(mutex_api_1cpu, test_timeout_multi_mutex_priority_down)
 {
@@ -514,6 +517,8 @@ static void t_hold_mutex_b_timeout(void *p1, void *p2, void *p3)
  * to 1 (not 3), because m2 still has W2. After unlocking m2, T must
  * drop to 7 (not 3), proving orig_prio captured the true pre-inheritance
  * priority rather than the boosted snapshot.
+ *
+ * @verifies ZEP-SRS-6-21
  */
 ZTEST(mutex_api_1cpu, test_orig_prio_floor_when_boosted_at_second_lock)
 {
@@ -636,6 +641,7 @@ ZTEST(mutex_api_1cpu, test_no_false_deadlock_finite_timeout_cycle)
  * owner's priority, modifying held_mutexes, or setting mutex_pended_on.
  *
  * @ingroup kernel_mutex_tests
+ * @verifies ZEP-SRS-6-14
  */
 ZTEST(mutex_api_1cpu, test_no_wait_no_boost_no_list)
 {
@@ -802,6 +808,7 @@ static void t_hop_anchor(void *p1, void *p2, void *p3)
  * on _current, so no deadlock assertion is expected either way.
  *
  * @ingroup kernel_mutex_tests
+ * @verifies ZEP-SRS-6-18
  */
 ZTEST(mutex_api_1cpu, test_chain_walk_hop_cap_truncates)
 {
@@ -895,6 +902,7 @@ ZTEST(mutex_api_1cpu, test_chain_walk_hop_cap_truncates)
  * the correct maximum rather than whichever it happens to see first.
  *
  * @ingroup kernel_mutex_tests
+ * @verifies ZEP-SRS-6-17
  */
 ZTEST(mutex_api_1cpu, test_held_mutexes_highest_waiter_scans_all_entries)
 {
@@ -1044,6 +1052,7 @@ ZTEST(mutex_api_1cpu, test_handoff_to_owner_already_holding_another_mutex)
  * which test_chain_boost_3threads (2 mutexes, 2 hops) cannot exercise.
  *
  * @ingroup kernel_mutex_tests
+ * @verifies ZEP-SRS-6-18
  */
 ZTEST(mutex_api_1cpu, test_chain_boost_3hops_4threads)
 {
