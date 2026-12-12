@@ -13,6 +13,7 @@
 #include <zephyr/sys/__assert.h>
 
 #include "ms5607.h"
+#include "../ms5xxx_crc4/ms5xxx_crc4.h"
 
 #define LOG_LEVEL CONFIG_SENSOR_LOG_LEVEL
 #include <zephyr/logging/log.h>
@@ -261,49 +262,31 @@ static int ms5607_init(const struct device *dev)
 		return err;
 	}
 
-	err = ms5607_read_prom(config, MS5607_CMD_CONV_READ_OFF_T1,
-			       &data->off_t1);
-	if (err < 0) {
-		return err;
+	k_sleep(K_MSEC(2));
+
+	for (unsigned int i = 0; i < ARRAY_SIZE(data->prom); i++) {
+		err = ms5607_read_prom(config, MS5607_CMD_CONV_READ_PROM(i), &data->prom[i]);
+		if (err < 0) {
+			LOG_ERR("Failed to read PROM (%d)", err);
+			return err;
+		}
 	}
 
-	LOG_DBG("OFF_T1: %d", data->off_t1);
-
-	err = ms5607_read_prom(config, MS5607_CMD_CONV_READ_SENSE_T1,
-			       &data->sens_t1);
-	if (err < 0) {
-		return err;
+	/*
+	 * Validate PROM contents using CRC-4 (MS56xx application note AN520).
+	 * The CRC nibble is stored in bits [3:0] of PROM word 7.
+	 */
+	if (!ms5xxx_prom_crc4_valid(data->prom, ARRAY_SIZE(data->prom), 7, 0)) {
+		LOG_ERR("PROM verification failed");
+		return -EIO;
 	}
 
+	LOG_HEXDUMP_DBG(data->prom, sizeof(data->prom), "PROM");
 	LOG_DBG("SENSE_T1: %d", data->sens_t1);
-
-	err = ms5607_read_prom(config, MS5607_CMD_CONV_READ_T_REF, &data->t_ref);
-	if (err < 0) {
-		return err;
-	}
-
-	LOG_DBG("T_REF: %d", data->t_ref);
-
-	err = ms5607_read_prom(config, MS5607_CMD_CONV_READ_TCO, &data->tco);
-	if (err < 0) {
-		return err;
-	}
-
-	LOG_DBG("TCO: %d", data->tco);
-
-	err = ms5607_read_prom(config, MS5607_CMD_CONV_READ_TCS, &data->tcs);
-	if (err < 0) {
-		return err;
-	}
-
+	LOG_DBG("OFF_T1: %d", data->off_t1);
 	LOG_DBG("TCS: %d", data->tcs);
-
-	err = ms5607_read_prom(config, MS5607_CMD_CONV_READ_TEMPSENS,
-			       &data->tempsens);
-	if (err < 0) {
-		return err;
-	}
-
+	LOG_DBG("TCO: %d", data->tco);
+	LOG_DBG("T_REF: %d", data->t_ref);
 	LOG_DBG("TEMPSENS: %d", data->tempsens);
 
 	return 0;
