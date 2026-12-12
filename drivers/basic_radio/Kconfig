@@ -1,0 +1,43 @@
+# Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig BASIC_RADIO
+	bool "Basic Radio Drivers [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	select POLL
+	help
+	  Vendor-agnostic API for basic radio commands
+
+if BASIC_RADIO
+
+module = BASIC_RADIO
+module-str = basic_radio
+source "subsys/logging/Kconfig.template.log_config"
+
+config BASIC_RADIO_INIT_PRIORITY
+	int "basic_radio initialization priority"
+	default 90
+	help
+	  POST_KERNEL init priority of the basic_radio drivers. Must be a
+	  higher number than the init priority of the vendor HAL they use, so
+	  they initialize after it.
+
+config BASIC_RADIO_MAX_PACKET_LEN
+	int "Maximum payload length"
+	range 1 2047
+	default 255
+	help
+	  Largest payload in bytes that the radio can send or receive, with any
+	  PHY. Some backends support less.
+
+config BASIC_RADIO_RX_BUFFER_COUNT
+	int "Number of RX buffers"
+	range 1 16
+	default 3
+	help
+	  Number of RX buffers preallocated by the backend.
+
+rsource "backends/ti/cc23x0/Kconfig"
+# add here more "backends/..."
+
+endif # BASIC_RADIO

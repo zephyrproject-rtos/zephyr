@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Common properties of a Basic Radio device. Do not use this binding
+  directly: each radio binding (for example ti,cc23x0-basic-radio.yaml)
+  includes it and adds its own properties.
+
+  The node only describes the radio hardware. The PHY (waveform and frame
+  format) is not in devicetree: it is a C object defined by the backend and
+  selected at runtime with basic_radio_config(). Each radio binding says
+  which header defines its PHY objects.
+
+include: [base.yaml]

@@ -1,0 +1,17 @@
+sample:
+  name: Basic Radio TX
+  description: Transmit packets through the basic_radio API.
+common:
+  tags:
+    - basic_radio
+  harness: console
+  harness_config:
+    type: one_line
+    regex:
+      - "TX #1: \\d+ bytes sent"
+tests:
+  sample.drivers.basic_radio.radio_tx:
+    platform_allow:
+      - lp_em_cc2340r5
+    integration_platforms:
+      - lp_em_cc2340r5
