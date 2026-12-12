@@ -745,7 +745,7 @@ static void timer_core_arm(sys_clock_ticks_t ticks)
 #endif
 }
 
-void sys_clock_set_timeout(sys_clock_ticks_t ticks, bool idle)
+void sys_clock_set_timeout(sys_clock_ticks_t ticks, bool idle) __nonblocking
 {
 	/* Deprecated: idle entry now goes through sys_clock_idle_enter(). */
 	ARG_UNUSED(idle);
@@ -758,7 +758,7 @@ void sys_clock_set_timeout(sys_clock_ticks_t ticks, bool idle)
 	timer_core_arm(ticks);
 }
 
-sys_clock_ticks_t sys_clock_elapsed(void)
+sys_clock_ticks_t sys_clock_elapsed(void) __nonblocking
 {
 	__ASSERT(sys_clock_is_locked(), "system clock lock not held");
 

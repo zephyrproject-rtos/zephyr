@@ -401,6 +401,13 @@ Libraries / Subsystems
     callbacks can be traced with :kconfig:option:`CONFIG_TRACING_ZBUS`, and the CTF backend
     records them, see :ref:`zbus_tracing`.
 
+* Toolchain
+
+  * ``__nonblocking`` marks a function that never blocks, such as code run from an interrupt.
+    With :kconfig:option:`CONFIG_FUNCTION_EFFECT_ANALYSIS` and Clang 20 or later, the build
+    reports any call from such a function to code that may block. The spinlock API,
+    :c:func:`k_sem_give` and :c:func:`k_is_in_isr` are marked.
+
 Devicetree
 **********
 
