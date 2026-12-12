@@ -1,0 +1,36 @@
+/*
+ * SPDX-FileCopyrightText: Copyright Alif Semiconductor
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * mikroBUS CS low selects I2C. AN and RST stay high.
+ * The default I2C ADD jumper ties SA0 high, giving address 0x21.
+ */
+
+#include <zephyr/dt-bindings/gpio/mikro-bus.h>
+
+/ {
+	gyro2_i2c_select: gyro2-i2c-select {
+		compatible = "regulator-fixed";
+		regulator-name = "gyro2-i2c-select";
+		enable-gpios = <&mikrobus_header MIKROBUS_CS GPIO_ACTIVE_LOW>;
+		regulator-boot-on;
+	};
+
+	gyro2_cs_strap: gyro2-cs-strap {
+		compatible = "regulator-fixed";
+		regulator-name = "gyro2-cs-strap";
+		enable-gpios = <&mikrobus_header MIKROBUS_AN GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+	};
+};
+
+&mikrobus_i2c {
+	status = "okay";
+
+	fxas21002: fxas21002@21 {
+		compatible = "nxp,fxas21002";
+		reg = <0x21>;
+		reset-gpios = <&mikrobus_header MIKROBUS_RST GPIO_ACTIVE_LOW>;
+		int1-gpios = <&mikrobus_header MIKROBUS_INT GPIO_ACTIVE_LOW>;
+	};
+};
