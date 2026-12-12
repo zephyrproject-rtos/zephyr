@@ -22,7 +22,7 @@
 LOG_MODULE_REGISTER(test);
 
 /**
- * @defgroup lib_ringbuffer_tests Ringbuffer
+ * @defgroup lib_ringbuffer_deprecated_tests Ringbuffer
  * @ingroup all_tests
  * @{
  * @}
@@ -87,7 +87,7 @@ extern void test_ringbuffer_item_stress(void);
  * Assumptions and Constraints:
  * - N/A
  *
- * @ingroup lib_ringbuffer_tests
+ * @ingroup lib_ringbuffer_deprecated_tests
  *
  * @see ring_buf_item_put, ring_buf_item_get
  */
@@ -272,7 +272,7 @@ ZTEST(deprecated_ringbuffer_api, test_ringbuffer_declare_size)
  * Assumptions and Constraints:
  * - N/A
  *
- * @ingroup lib_ringbuffer_tests
+ * @ingroup lib_ringbuffer_deprecated_tests
  *
  * @see ring_buf_item_put, ring_buf_item_get
  */
@@ -367,7 +367,7 @@ ZTEST(deprecated_ringbuffer_api, test_ringbuffer_put_get_discard)
  * Assumptions and Constraints:
  * - N/A
  *
- * @ingroup lib_ringbuffer_tests
+ * @ingroup lib_ringbuffer_deprecated_tests
  *
  * @see ring_buf_item_put, ring_buf_item_get
  */
@@ -423,7 +423,7 @@ ZTEST(deprecated_ringbuffer_api, test_ringbuffer_pow2_put_get_thread_isr)
  * Assumptions and Constraints:
  * - N/A
  *
- * @ingroup lib_ringbuffer_tests
+ * @ingroup lib_ringbuffer_deprecated_tests
  *
  * @see ring_buf_item_put, ring_buf_item_get
  */
@@ -474,7 +474,7 @@ ZTEST(deprecated_ringbuffer_api, test_ringbuffer_size_put_get_thread_isr)
  * Assumptions and Constraints:
  * - N/A
  *
- * @ingroup lib_ringbuffer_tests
+ * @ingroup lib_ringbuffer_deprecated_tests
  *
  * @see ring_buf_put, ring_buf_get
  */
@@ -807,7 +807,7 @@ static uint32_t ringbuf_stored[RINGBUFFER_SIZE];
  * Assumptions and Constraints:
  * - N/A
  *
- * @ingroup lib_ringbuffer_tests
+ * @ingroup lib_ringbuffer_deprecated_tests
  *
  * @see ring_buf_item_put, ring_buf_item_get
  */
