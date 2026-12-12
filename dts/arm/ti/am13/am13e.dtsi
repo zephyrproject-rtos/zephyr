@@ -82,6 +82,11 @@
 		fri = <&fri>;
 	};
 
+	fcc: frequency-clock-counter {
+		compatible = "ti,mspm0-fcc";
+		status = "disabled";
+	};
+
 	oscillators: oscillators {
 		hfxt: hfxt {
 			compatible = "ti,mspm0-osc";

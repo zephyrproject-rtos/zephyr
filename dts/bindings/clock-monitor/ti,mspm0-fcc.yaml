@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI MSPM0 Frequency Clock Counter (FCC).
+
+  The FCC counts the cycles of a selected target clock during a trigger
+  window of 1 to 32 LFCLK periods.
+
+compatible: "ti,mspm0-fcc"
+
+include: [base.yaml, pinctrl-device.yaml]
+
+properties:
+  ti,target-clock:
+    type: int
+    default: 0
+    description: |
+      Power-on target clock, one of the MSPM0_FCC_TARGET_* values in
+      <zephyr/dt-bindings/clock-monitor/mspm0-fcc.h>.
