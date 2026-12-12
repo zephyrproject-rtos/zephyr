@@ -445,6 +445,19 @@
 			status = "disabled";
 		};
 
+		xspi1: spi@42400000 {
+			compatible = "nxp,xspi";
+			reg = <0x42400000 DT_SIZE_K(64)>,
+			      <0x28000000 DT_SIZE_M(128)>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			reg-names = "xspi", "xspi_mmap";
+			interrupt-parent = <&irqsteer_master0>;
+			interrupts = <0 0>;
+			clocks = <&scmi_clk IMX952_CLK_XSPI1>;
+			status = "disabled";
+		};
+
 		flexcan2: can@425b0000 {
 			compatible = "nxp,flexcan-fd", "nxp,flexcan";
 			reg = <0x425b0000 DT_SIZE_K(64)>;
@@ -840,6 +853,24 @@
 				#interrupt-cells = <2>;
 				#address-cells = <0>;
 				interrupts-extended = <&nvic 233 0>;
+			};
+
+			irqsteer_master10: interrupt-controller@a {
+				compatible = "nxp,irqsteer-master";
+				reg = <10>;
+				interrupt-controller;
+				#interrupt-cells = <2>;
+				#address-cells = <0>;
+				interrupts-extended = <&nvic 234 0>;
+			};
+
+			irqsteer_master11: interrupt-controller@b {
+				compatible = "nxp,irqsteer-master";
+				reg = <11>;
+				interrupt-controller;
+				#interrupt-cells = <2>;
+				#address-cells = <0>;
+				interrupts-extended = <&nvic 235 0>;
 			};
 		};
 
