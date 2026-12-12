@@ -854,6 +854,88 @@ ZTEST_USER(msgq_api, test_msgq_peek_at)
 	k_msgq_purge(&kmsgq);
 }
 
+/** Order in which the receivers of test_msgq_waiter_order got a message. */
+static ZTEST_BMEM struct {
+	k_tid_t tid;
+	uint32_t msg;
+} rx_order[3];
+static ZTEST_BMEM atomic_t rx_count;
+
+static void receive_one_entry(void *pq, void *p2, void *p3)
+{
+	struct k_msgq *q = pq;
+	uint32_t msg;
+
+	zassert_equal(k_msgq_get(q, &msg, TIMEOUT), 0, "receiver timed out");
+
+	atomic_val_t i = atomic_inc(&rx_count);
+
+	rx_order[i].tid = k_current_get();
+	rx_order[i].msg = msg;
+}
+
+/**
+ * @brief Verify messages go to the highest-priority, longest-waiting receiver.
+ *
+ * @details
+ * When several threads wait for a message, each sent message must be
+ * delivered to the highest-priority waiter, and among waiters of equal
+ * priority to the one that has waited the longest.
+ *
+ * Test steps:
+ * - Block two equal-priority receivers on an empty queue in a known order,
+ *   then a third receiver with higher priority.
+ * - Send three distinct messages, letting each delivery finish.
+ * - Record which receiver got which message.
+ *
+ * Expected result:
+ * - The first message goes to the high-priority receiver although it
+ *   arrived last, the second to the longest-waiting equal-priority
+ *   receiver, the third to the remaining one.
+ *
+ * @see k_msgq_get()
+ * @see k_msgq_put()
+ */
+ZTEST(msgq_api_1cpu, test_msgq_waiter_order)
+{
+	uint32_t msgs[3] = {0x111, 0x222, 0x333};
+
+	k_msgq_init(&msgq1, tbuffer1, MSG_SIZE, 1);
+	atomic_clear(&rx_count);
+
+	/* Two equal-priority receivers pend first, in a known order... */
+	k_tid_t first = k_thread_create(&tdata, tstack, STACK_SIZE, receive_one_entry, &msgq1, NULL,
+					NULL, K_PRIO_PREEMPT(2), 0, K_NO_WAIT);
+	k_msleep(10);
+	k_tid_t second = k_thread_create(&tdata1, tstack1, STACK_SIZE, receive_one_entry, &msgq1,
+					 NULL, NULL, K_PRIO_PREEMPT(2), 0, K_NO_WAIT);
+	k_msleep(10);
+	/* ...then a higher-priority receiver pends last. */
+	k_tid_t highest = k_thread_create(&tdata2, tstack2, STACK_SIZE, receive_one_entry, &msgq1,
+					  NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	k_msleep(10);
+
+	for (int i = 0; i < 3; i++) {
+		zassert_equal(k_msgq_put(&msgq1, &msgs[i], K_NO_WAIT), 0);
+		k_msleep(10);
+	}
+
+	zassert_equal(k_thread_join(first, TIMEOUT), 0);
+	zassert_equal(k_thread_join(second, TIMEOUT), 0);
+	zassert_equal(k_thread_join(highest, TIMEOUT), 0);
+
+	zassert_equal(atomic_get(&rx_count), 3, "not every receiver got a message");
+
+	/* Priority wins over waiting time... */
+	zassert_equal(rx_order[0].tid, highest, "first message bypassed the priority order");
+	zassert_equal(rx_order[0].msg, msgs[0]);
+	/* ...and equal priorities are served longest-waiting first. */
+	zassert_equal(rx_order[1].tid, first, "tie not broken by waiting time");
+	zassert_equal(rx_order[1].msg, msgs[1]);
+	zassert_equal(rx_order[2].tid, second, "last message went to the wrong receiver");
+	zassert_equal(rx_order[2].msg, msgs[2]);
+}
+
 /**
  * @}
  */
