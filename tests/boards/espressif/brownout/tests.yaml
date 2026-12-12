@@ -1,0 +1,22 @@
+common:
+  tags:
+    - brownout
+  harness: ztest
+  platform_allow:
+    - esp32_devkitc/esp32/procpu
+    - esp32s2_devkitc
+    - esp32s3_devkitc/esp32s3/procpu
+    - esp32s31_function_coreboard/esp32s31/hpcore
+    - esp8684_devkitm
+    - esp32c3_devkitm
+    - esp32c5_devkitc/esp32c5/hpcore
+    - esp32c6_devkitc/esp32c6/hpcore
+    - esp32c61_devkitc
+    - esp32h2_devkitm
+    - esp32p4x_function_ev_board/esp32p4/hpcore
+tests:
+  boards.espressif.brownout:
+    extra_dtc_overlay_files:
+      - enable.overlay
+  boards.espressif.brownout.disabled:
+    build_only: true

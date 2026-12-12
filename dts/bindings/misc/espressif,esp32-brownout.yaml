@@ -1,0 +1,94 @@
+# Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Espressif VDD brown-out detector.
+
+  The threshold is the supply voltage below which the detector fires. Each
+  SoC accepts only the voltages listed for its series, and any other value
+  fails the build. The devicetree node is disabled. Enabling it programs the
+  detector and replaces the early analog reset.
+
+  The threshold on the SoC node is 2.43 V on ESP32, 2.44 V on ESP32-S2 and
+  ESP32-S3, 2.51 V on ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6 and ESP32-C61,
+  2.57 V on ESP32-H2, 2.60 V on ESP32-P4 and 2.40 V on ESP32-S31. On
+  ESP32-P4 revision 0.x the hardware ignores the programmed level and uses a
+  fixed threshold of about 2.52 V. On ESP32 revision 0.x the hardware reset
+  does not exist, so the interrupt restarts the chip. The detector does not
+  cover the ESP32-P4 VBAT monitor.
+
+  Flash suspend and RF power-down stay enabled unless the matching opt-out
+  property is set.
+
+compatible: "espressif,esp32-brownout"
+
+include: base.yaml
+
+properties:
+  brown-out-threshold-microvolt:
+    type: int
+    required: true
+    enum:
+      - 2400000
+      - 2420000
+      - 2430000
+      - 2440000
+      - 2480000
+      - 2510000
+      - 2520000
+      - 2560000
+      - 2570000
+      - 2580000
+      - 2600000
+      - 2620000
+      - 2640000
+      - 2650000
+      - 2670000
+      - 2700000
+      - 2730000
+      - 2760000
+      - 2770000
+      - 2780000
+      - 2790000
+      - 2800000
+      - 2830000
+      - 2840000
+      - 2880000
+      - 2920000
+      - 2940000
+      - 2950000
+      - 2980000
+      - 3100000
+      - 3140000
+      - 3190000
+      - 3270000
+      - 3300000
+    description: |
+      Brown-out threshold in microvolts. Each SoC supports only the values
+      listed below.
+
+      - ESP32: 2430000, 2480000, 2580000, 2620000, 2670000, 2700000,
+        2770000, 2800000
+      - ESP32-S2, ESP32-S3: 2440000, 2560000, 2670000, 2840000, 2980000,
+        3190000, 3300000
+      - ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-C61: 2510000, 2640000,
+        2760000, 2920000, 3100000, 3270000
+      - ESP32-H2: 2570000, 2620000, 2670000, 2730000, 2780000, 2830000,
+        2880000, 2940000
+      - ESP32-P4: 2420000, 2520000, 2600000
+      - ESP32-S31: 2400000, 2510000, 2650000, 2790000, 2950000, 3140000
+
+  espressif,no-flash-power-down:
+    type: boolean
+    description: |
+      Do not suspend flash when the supply drops below the threshold.
+      If this property is absent, flash is suspended.
+
+  espressif,no-rf-power-down:
+    type: boolean
+    description: |
+      Do not power down the RF when the supply drops below the threshold.
+      If this property is absent, the RF is powered down.
+
+  interrupts:
+    required: true
