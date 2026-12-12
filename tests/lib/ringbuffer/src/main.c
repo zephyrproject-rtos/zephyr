@@ -15,6 +15,10 @@
  * @brief Verify byte copy storage and retrieval, including wrap-around and reset.
  *
  * @ingroup lib_ringbuffer_tests
+ * @verifies ZEP-SRS-40-1
+ * @verifies ZEP-SRS-40-2
+ * @verifies ZEP-SRS-40-3
+ * @verifies ZEP-SRS-40-9
  */
 ZTEST(ringbuffer_api, test_ringbuffer_copy_api)
 {
@@ -70,6 +74,11 @@ ZTEST(ringbuffer_api, test_ringbuffer_copy_api)
  * @brief Verify the zero-copy pointer-based put and get operations.
  *
  * @ingroup lib_ringbuffer_tests
+ * @verifies ZEP-SRS-40-5
+ * @verifies ZEP-SRS-40-6
+ * @verifies ZEP-SRS-40-8
+ * @verifies ZEP-SRS-40-11
+ * @verifies ZEP-SRS-40-12
  */
 ZTEST(ringbuffer_api, test_ringbuffer_zero_copy)
 {
@@ -352,6 +361,7 @@ static void check_peek(struct ring_buf *rb, const uint8_t *expected, uint32_t le
  * @brief Verify peeking returns data without removing it.
  *
  * @ingroup lib_ringbuffer_tests
+ * @verifies ZEP-SRS-40-4
  */
 ZTEST(ringbuffer_api, test_ringbuffer_peek)
 {
