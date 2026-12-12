@@ -309,7 +309,10 @@ static int mipi_dbi_flexio_lcdif_configure(const struct device *dev,
 	flexioMcuLcdConfig.baudRate_Bps = dbi_config->config.frequency *
 					  lcdif_data->data_bus_width;
 
+#if !(defined(FSL_FEATURE_FLEXIO_HAS_DOZE_MODE_SUPPORT) && \
+		(FSL_FEATURE_FLEXIO_HAS_DOZE_MODE_SUPPORT == 0))
 	flexioMcuLcdConfig.enableInDoze = true;
+#endif
 
 	if (nxp_flexio_get_rate(config->flexio_dev, &clock_freq)) {
 		return -EINVAL;
