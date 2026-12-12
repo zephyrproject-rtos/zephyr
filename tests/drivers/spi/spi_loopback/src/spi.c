@@ -43,6 +43,17 @@ static struct spi_dt_spec spi_slow = SPI_DT_SPEC_GET(SPI_SLOW_DEV, SPI_OP(FRAME_
 
 static struct spi_dt_spec *loopback_specs[2] = {&spi_slow, &spi_fast};
 static char *spec_names[2] = {"SLOW", "FAST"};
+
+/*
+ * Frames clocked without transmit data carry the overrun character of the controller, or 0 when
+ * the controller does not declare one.
+ */
+#define SPI_LOOPBACK_OVERRUN(dev)                                                                  \
+	((SPI_SDO_OVERRUN_DT(DT_BUS(dev)) == SPI_SDO_OVERRUN_UNKNOWN)                              \
+		 ? 0U                                                                              \
+		 : (uint8_t)SPI_SDO_OVERRUN_DT(DT_BUS(dev)))
+static const uint8_t loopback_overrun[2] = {SPI_LOOPBACK_OVERRUN(SPI_SLOW_DEV),
+					    SPI_LOOPBACK_OVERRUN(SPI_FAST_DEV)};
 static int spec_idx;
 
 /* Driver may need to reconfigure due to different spi config for the
@@ -312,6 +323,16 @@ static void spi_loopback_compare_bufs(const uint8_t *buf1, const uint8_t *buf2, 
 	}
 }
 
+/* compare frames clocked without transmit data with the overrun character */
+static void spi_loopback_compare_overrun(const uint8_t *buf, size_t size)
+{
+	uint8_t expected[BUF_SIZE];
+
+	zassert_true(size <= sizeof(expected));
+	(void)memset(expected, loopback_overrun[spec_idx], size);
+	spi_loopback_compare_bufs(expected, buf, size, buffer_print_tx, buffer_print_rx);
+}
+
 /*
  **************
  * Test cases *
@@ -491,7 +512,6 @@ ZTEST(spi_loopback, test_spi_complete_loop_mode_3)
 ZTEST(spi_loopback, test_spi_null_tx_buf)
 {
 	struct spi_dt_spec *spec = loopback_specs[spec_idx];
-	static const uint8_t expected_nop_return_buf[BUF_SIZE] = { 0 };
 	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 1,
 							      NULL, BUF_SIZE);
 	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1,
@@ -501,8 +521,7 @@ ZTEST(spi_loopback, test_spi_null_tx_buf)
 
 	spi_loopback_transceive(spec, &tx, &rx, 2);
 
-	spi_loopback_compare_bufs(expected_nop_return_buf, buffer_rx, BUF_SIZE,
-				  buffer_print_rx, buffer_print_rx);
+	spi_loopback_compare_overrun(buffer_rx, BUF_SIZE);
 }
 
 ZTEST(spi_loopback, test_spi_rx_half_start)
@@ -595,10 +614,7 @@ ZTEST(spi_loopback, test_spi_rx_bigger_than_tx)
 	spi_loopback_compare_bufs(buffer_tx, buffer_rx, tx_buf_size,
 				  buffer_print_tx, buffer_print_rx);
 
-	static const uint8_t all_zeroes_buf[BUF_SIZE] = {0};
-
-	spi_loopback_compare_bufs(all_zeroes_buf, buffer_rx + tx_buf_size, BUF_SIZE - tx_buf_size,
-				  buffer_print_tx, buffer_print_rx);
+	spi_loopback_compare_overrun(buffer_rx + tx_buf_size, BUF_SIZE - tx_buf_size);
 }
 
 /* test transferring different buffers on the same dma channels */
@@ -619,7 +635,6 @@ ZTEST(spi_loopback, test_spi_complete_large_transfers)
 ZTEST(spi_loopback, test_spi_null_tx_buf_set)
 {
 	struct spi_dt_spec *spec = loopback_specs[spec_idx];
-	static const uint8_t expected_nop_return_buf[BUF_SIZE] = { 0 };
 	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1,
 							      buffer_rx, BUF_SIZE);
 
@@ -627,8 +642,7 @@ ZTEST(spi_loopback, test_spi_null_tx_buf_set)
 
 	spi_loopback_transceive(spec, NULL, &rx, 2);
 
-	spi_loopback_compare_bufs(expected_nop_return_buf, buffer_rx, BUF_SIZE,
-				  buffer_print_rx, buffer_print_rx);
+	spi_loopback_compare_overrun(buffer_rx, BUF_SIZE);
 }
 
 ZTEST(spi_loopback, test_spi_null_rx_buf_set)
@@ -701,9 +715,7 @@ ZTEST(spi_loopback, test_spi_same_buf_cmd)
 	spi_loopback_compare_bufs(tx_data, buffer_rx, 1,
 				  buffer_print_tx, buffer_print_rx);
 
-	static const char zeros[BUF_SIZE - 1] = {0};
-
-	zassert_ok(memcmp(buffer_rx+1, zeros, BUF_SIZE - 1));
+	spi_loopback_compare_overrun(buffer_rx + 1, BUF_SIZE - 1);
 }
 
 
