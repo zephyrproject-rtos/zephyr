@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+# Common fields for the BCM283x SDHCI controllers
+
+include: [sdhc.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  bus-width:
+    required: true
+
+  broken-cd:
+    type: boolean
+    description: The card detect signal is not usable, a card is taken as present.
+
+  cd-gpios:
+    type: phandle-array
+    description: Card detect GPIO. Without it, a removable slot assumes a card is present.
+
+  non-removable:
+    type: boolean
+    description: Permanently connected device; no card-detect GPIO is needed.
+
+  no-1-8-v:
+    type: boolean
+    description: |
+      Disable 1.8 V signalling on this slot, even when supported by the host.
+
+  vmmc-supply:
+    type: phandle
+    description: Card power regulator, switched with the bus power.
+
+  vqmmc-supply:
+    type: phandle
+    description: |
+      I/O supply regulator of the card, set to 1.8 V or 3.3 V with the signal
+      voltage. It is not enabled or disabled by the driver.
