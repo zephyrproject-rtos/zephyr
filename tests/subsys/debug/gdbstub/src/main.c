@@ -39,6 +39,10 @@ int main(void)
  * and hitting breakpoints, and single-stepping (see pytest/ and the
  * .gdbinit command files in the suite).
  *
+ * @verifies ZEP-SRS-19-12
+ * @verifies ZEP-SRS-19-23
+ * @verifies ZEP-SRS-19-24
+ *
  * @{
  * @}
  */

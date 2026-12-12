@@ -12,6 +12,7 @@
  * with the architecture-specific processor state is emitted (see the
  * suite's tests.yaml regular expressions).
  *
+ * @verifies ZEP-SRS-19-11
  * @{
  * @}
  */
