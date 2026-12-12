@@ -201,3 +201,7 @@
 &sema42 {
 	status = "okay";
 };
+
+&edma {
+	status = "okay";
+};
