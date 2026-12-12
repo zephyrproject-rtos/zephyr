@@ -36,6 +36,7 @@ enum {
 	THREAD_WAKEUP_NULL,
 	THREAD_CREATE_SUPERVISOR,
 	THREAD_CREATE_ESSENTIAL,
+	THREAD_CREATE_RESERVED,
 	THREAD_REUSE_ACTIVE_THREAD_ID
 } neg_case;
 
@@ -158,6 +159,20 @@ static void tThread_entry_negative(void *p1, void *p2, void *p3)
 			test_thread, NULL, NULL, NULL,
 			K_PRIO_PREEMPT(THREAD_TEST_PRIORITY),
 			K_USER | K_ESSENTIAL, K_NO_WAIT);
+		break;
+	case THREAD_CREATE_RESERVED:
+		/* Reserved options (K_THREAD_OPTIONS_RESERVED) fail an
+		 * assertion in supervisor context and the system call
+		 * verification in user context.
+		 */
+		if (k_is_user_context()) {
+			perm = perm | K_USER;
+		}
+		ztest_set_fault_valid(true);
+		k_thread_create(&test_tdata, test_stack, STACK_SIZE,
+			test_thread, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(THREAD_TEST_PRIORITY),
+			perm | K_THREAD_OPTIONS_RESERVED, K_NO_WAIT);
 		break;
 	case THREAD_REUSE_ACTIVE_THREAD_ID:
 		ztest_set_fault_valid(true);
@@ -636,6 +651,65 @@ ZTEST_USER(thread_error_case, test_thread_create_supervisor_denied)
 ZTEST_USER(thread_error_case, test_thread_create_essential_denied)
 {
 	create_negative_test_thread(THREAD_CREATE_ESSENTIAL);
+}
+
+/**
+ * @brief Verify that k_thread_create() asserts on reserved thread options.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * Reserved options, such as the idle thread mark, are only set by the kernel,
+ * so a supervisor caller passing K_THREAD_OPTIONS_RESERVED has a bug that
+ * must be reported instead of silently masked.
+ *
+ * This test runs in kernel mode, a worker thread arms the ztest
+ * fatal-error hook and then makes the offending call. The call must
+ * not return -- reaching the code after it fails the test -- so a pass
+ * means the error really was caught.
+ *
+ * Test steps:
+ * - Spawn a worker thread and arm the ztest fatal-error hook.
+ * - Create a thread with K_THREAD_OPTIONS_RESERVED set from that thread.
+ * - Join the worker thread.
+ *
+ * Expected result:
+ * - The call raises the expected fatal error and never returns.
+ *
+ * @see k_thread_create()
+ */
+ZTEST(thread_error_case, test_thread_create_reserved_asserts)
+{
+	create_negative_test_thread(THREAD_CREATE_RESERVED);
+}
+
+/**
+ * @brief Verify that a user thread cannot pass reserved thread options.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * Reserved options, such as the idle thread mark, are only set by the kernel.
+ * The system call handler rejects K_THREAD_OPTIONS_RESERVED from user mode.
+ *
+ * All cases in this suite share one mechanism: a worker thread, running in
+ * user mode when the test case does, arms the ztest fatal-error hook and then
+ * makes the offending call. The call must not return -- reaching the code
+ * after it fails the test -- so a pass means the error really was caught.
+ *
+ * Test steps:
+ * - Spawn a worker thread and arm the ztest fatal-error hook.
+ * - Make the offending call from that thread.
+ * - Join the worker thread.
+ *
+ * Expected result:
+ * - The call raises the expected fatal error and never returns.
+ *
+ * @see k_thread_create()
+ */
+ZTEST_USER(thread_error_case, test_thread_create_reserved_denied)
+{
+	create_negative_test_thread(THREAD_CREATE_RESERVED);
 }
 
 /* Grant the test thread access to all shared kernel objects. */
