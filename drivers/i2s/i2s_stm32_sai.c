@@ -83,7 +83,7 @@ struct stm32_sai_sub_cfg {
 	bool synchronous;
 	enum i2s_dir dir;
 
-	const struct device *controller;
+	const struct device *sai;
 };
 
 struct stm32_sai_cfg {
@@ -491,6 +491,10 @@ static int stm32_sai_clock_en(const struct device *dev)
 		return -EIO;
 	}
 
+	if (!sai_cfg->has_sai_ker_ck && !sai_cfg->has_sai_b_ker_ck) {
+		LOG_WRN("%s: SAI kernel clock not configured", dev->name);
+	}
+
 	/* Configure shared SAIn_A & SAIn_B or dedicated SAIn_A kernel clock */
 	if (sai_cfg->has_sai_ker_ck) {
 		ret = clock_control_configure(clk, (clock_control_subsys_t)&sai_cfg->sai_ker_ck,
@@ -550,7 +554,7 @@ static int sai_sub_init(const struct device *dev)
 static int stm32_sai_sub_f4_clk_src_conf(const struct device *dev)
 {
 	const struct stm32_sai_sub_cfg *sub_cfg = dev->config;
-	const struct stm32_sai_cfg *sai_cfg = sub_cfg->controller->config;
+	const struct stm32_sai_cfg *sai_cfg = sub_cfg->sai->config;
 	struct stm32_sai_sub_data *sub_data = dev->data;
 	SAI_HandleTypeDef *hsai = &sub_data->hsai;
 	uint32_t clock_source = 0U;
@@ -1174,7 +1178,7 @@ static DEVICE_API(i2s, i2s_stm32_sai_api) = {
 		.mclk_enable = DT_PROP(node, mclk_enable),                                         \
 		.mclk_div = DT_ENUM_IDX(node, mclk_divider),                                       \
 		.synchronous = DT_PROP(node, synchronous),                                         \
-		.controller = DEVICE_DT_GET(DT_PARENT(node)),                                      \
+		.sai = DEVICE_DT_GET(DT_PARENT(node)),                                             \
 		.dir = COND_CODE_1(DT_DMAS_HAS_NAME(node, tx), (I2S_DIR_TX), (I2S_DIR_RX)),        \
 	};                                                                                         \
 	DEVICE_DT_DEFINE(node, &sai_sub_init, NULL, &sub_data_##node, &sub_cfg_##node,             \

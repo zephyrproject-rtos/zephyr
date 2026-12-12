@@ -309,6 +309,11 @@ Boards
   :file:`st/n6/stm32n6_ns.dtsi`, since it only remaps peripheral and internal RAM ranges that are
   common to the whole STM32N6 family. Out-of-tree boards including it must update their include.
 
+* On :zephyr:board:`stm32n6570_dk`, the WM8904 MCLK is now read from the SAI1_A MCLK output instead
+  of a fixed 11.294117 MHz clock, so applications using the codec must enable
+  :kconfig:option:`CONFIG_I2S`. Call :c:func:`i2s_configure` on ``sai1_a`` before
+  :c:func:`audio_codec_configure`, otherwise the codec fails with ``-EAGAIN``.
+
 Device Drivers and Devicetree
 *****************************
 
@@ -590,6 +595,14 @@ I2S
 * The :zephyr:board:`litex_vexriscv` I2S nodes are now ``i2s_rx0: i2s@e000a800`` and
   ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
   names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
+
+* The kernel clock of the STM32 SAI is now chosen by the board instead of the SoC devicetree. The
+  SoC ``sai`` nodes only describe the bus clock (``sai_ck``), so boards and applications that
+  enable a SAI node must add the kernel clock (``sai_ker_ck``, and ``sai_b_ker_ck`` where the SAI
+  has a dedicated one for sub-block B) to its ``clocks`` and ``clock-names`` properties, for
+  example ``clocks = <&rcc STM32_CLOCK(APB2, 21)>, <&rcc STM32_SRC_PLLSAI1_P SAI1_SEL(0)>;``
+  and ``clock-names = "sai_ck", "sai_ker_ck";``.
+  The driver logs a warning when an enabled SAI has no kernel clock.
 
 Interrupt Controllers
 =====================
