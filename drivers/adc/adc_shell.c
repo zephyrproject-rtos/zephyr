@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/linker/section_tags.h>
 
 
 #define LOG_LEVEL CONFIG_LOG_DEFAULT_LEVEL
@@ -321,11 +322,17 @@ static struct {
 	const struct shell *sh;
 	const struct device *dev;
 	struct adc_sequence sequence;
-	union adc_sample sample;
 	k_timeout_t period;
 	bool thread_started; /* thread object has been created; needs a join before reuse */
 	atomic_t running;
 } adc_periodic;
+
+/* Drivers that use DMA (e.g. ADC_STM32_DMA) only accept sample buffers placed in non-cacheable
+ * memory, so the sample buffers cannot live on the stack. __nocache expands to nothing when
+ * CONFIG_NOCACHE_MEMORY is not enabled.
+ */
+static union adc_sample __nocache adc_read_sample;
+static union adc_sample __nocache adc_periodic_sample;
 
 static K_KERNEL_STACK_DEFINE(adc_periodic_stack, CONFIG_ADC_SHELL_PERIODIC_READ_STACK_SIZE);
 static K_SEM_DEFINE(adc_periodic_stop, 0, 1);
@@ -349,7 +356,7 @@ static void adc_periodic_read_thread(void *p1, void *p2, void *p3)
 		}
 
 		shell_print(adc_periodic.sh, "read: %d",
-			    get_sample_val(adc_periodic.sequence.resolution, adc_periodic.sample));
+			    get_sample_val(adc_periodic.sequence.resolution, adc_periodic_sample));
 	}
 
 	atomic_clear(&adc_periodic.running);
@@ -374,7 +381,6 @@ static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 	uint8_t adc_channel_id = strtol(argv[1], NULL, 10);
 	/* -1 index of adc label name */
 	struct adc_hdl *adc = get_adc(argv[-1]);
-	union adc_sample sample;
 	int retval;
 
 	if (!device_is_ready(adc->dev)) {
@@ -385,14 +391,14 @@ static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 	adc->channel_config.channel_id = adc_channel_id;
 	const struct adc_sequence sequence = {
 		.channels	= BIT(adc->channel_config.channel_id),
-		.buffer		= &sample,
-		.buffer_size	= sizeof(sample),
+		.buffer		= &adc_read_sample,
+		.buffer_size	= sizeof(adc_read_sample),
 		.resolution	= adc->resolution,
 	};
 
 	retval = adc_read(adc->dev, &sequence);
 	if (retval >= 0) {
-		shell_print(sh, "read: %d", get_sample_val(adc->resolution, sample));
+		shell_print(sh, "read: %d", get_sample_val(adc->resolution, adc_read_sample));
 	}
 
 	if (argc == 2) { /* One-time print; Non-periodic */
@@ -426,8 +432,8 @@ static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 	adc_periodic.sh = sh;
 	adc_periodic.dev = adc->dev;
 	adc_periodic.sequence = sequence;
-	adc_periodic.sequence.buffer = &adc_periodic.sample;
-	adc_periodic.sequence.buffer_size = sizeof(adc_periodic.sample);
+	adc_periodic.sequence.buffer = &adc_periodic_sample;
+	adc_periodic.sequence.buffer_size = sizeof(adc_periodic_sample);
 	adc_periodic.period = K_MSEC(period_ms);
 	k_sem_reset(&adc_periodic_stop);
 
