@@ -706,13 +706,19 @@ static int dma_mcux_edma_configure_hardware(const struct device *dev, uint32_t c
 	edma_transfer_type_t transfer_type = data->transfer_settings.transfer_type;
 	struct dma_block_config *block_config = config->head_block;
 	bool sg_mode = block_config->source_gather_en || block_config->dest_scatter_en;
+	bool request_paced_sg = false;
 	uint32_t hw_channel = dma_mcux_edma_add_channel_gap(dev, channel);
 	int ret;
+
+	/* An external DMAMUX can pace SG through a request slot without an A_ON bit. */
+#if defined(FSL_FEATURE_SOC_DMAMUX_COUNT) && FSL_FEATURE_SOC_DMAMUX_COUNT
+	request_paced_sg = sg_mode && config->dma_slot != 0U;
+#endif
 
 	dma_mcux_edma_configure_muxes(dev, channel, config);
 
 	if (transfer_type == kEDMA_MemoryToMemory && !DT_INST_PROP(0, nxp_a_on) &&
-	    (sg_mode || config->block_count > 1)) {
+	    !request_paced_sg && (sg_mode || config->block_count > 1)) {
 		LOG_WRN("mem2mem xfer scatter gather not supported");
 		return -ENOTSUP;
 	}
@@ -869,7 +875,8 @@ static inline void dma_mcux_edma_reset_channel(const struct device *dev, uint32_
 		EDMA_AbortTransfer(p_handle);
 	}
 
-	/* CreateHandle resets the TCD state  */
+	/* Creating the handle resets the TCD but leaves DONE, which blocks link setup. */
+	EDMA_ClearChannelStatusFlags(DEV_BASE(dev), hw_channel, kEDMA_DoneFlag);
 	EDMA_CreateHandle(p_handle, DEV_BASE(dev), hw_channel);
 	EDMA_SetCallback(p_handle, nxp_edma_callback, (void *)data);
 }
