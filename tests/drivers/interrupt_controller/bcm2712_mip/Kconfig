@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_BCM2712_MIP_ROUTES
+	bool "BCM2712 SoC IRQ route test"
+	help
+	  Build the BCM2712 SoC IRQ routing test instead of the MIP channel test.
+
+source "Kconfig.zephyr"

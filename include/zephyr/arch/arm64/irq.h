@@ -29,9 +29,19 @@ GTEXT(arch_irq_disable)
 GTEXT(arch_irq_is_enabled)
 #if defined(CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER)
 GTEXT(z_soc_irq_get_active)
-GTEXT(z_soc_irq_eoi)
 #endif /* CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER */
+#if defined(CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER) || defined(CONFIG_ARM64_GIC_SOC_IRQ_HOOKS)
+GTEXT(z_soc_irq_eoi)
+#endif /* CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER || CONFIG_ARM64_GIC_SOC_IRQ_HOOKS */
 #else
+
+#if defined(CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER) || defined(CONFIG_ARM64_GIC_SOC_IRQ_HOOKS)
+void z_soc_irq_enable(unsigned int irq);
+void z_soc_irq_disable(unsigned int irq);
+int z_soc_irq_is_enabled(unsigned int irq);
+void z_soc_irq_priority_set(unsigned int irq, unsigned int prio, unsigned int flags);
+void z_soc_irq_eoi(unsigned int irq);
+#endif /* CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER || CONFIG_ARM64_GIC_SOC_IRQ_HOOKS */
 
 #if !defined(CONFIG_ARM_CUSTOM_INTERRUPT_CONTROLLER)
 
@@ -56,15 +66,8 @@ extern void z_arm64_irq_priority_set(unsigned int irq, unsigned int prio,
  */
 
 void z_soc_irq_init(void);
-void z_soc_irq_enable(unsigned int irq);
-void z_soc_irq_disable(unsigned int irq);
-int z_soc_irq_is_enabled(unsigned int irq);
-
-void z_soc_irq_priority_set(
-	unsigned int irq, unsigned int prio, unsigned int flags);
 
 unsigned int z_soc_irq_get_active(void);
-void z_soc_irq_eoi(unsigned int irq);
 
 #if defined(CONFIG_ARCH_HAS_IRQ_PENDING_OPS)
 void z_soc_irq_clear_pending(unsigned int irq);
