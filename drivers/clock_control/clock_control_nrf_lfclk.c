@@ -191,7 +191,7 @@ static void lfclk_clock_event_handler(nrfx_clock_lfclk_evt_type_t event)
 		if (IS_ENABLED(CONFIG_CLOCK_CONTROL_NRF_DRIVER_CALIBRATION)) {
 			z_nrf_clock_calibration_lfclk_started();
 		}
-		common_clkstarted_handle(CLOCK_DEVICE_LFCLK);
+		common_clk_ready_handle(CLOCK_DEVICE_LFCLK);
 		break;
 #if NRF_CLOCK_HAS_CALIBRATION
 	case NRFX_CLOCK_LFCLK_EVT_CAL_DONE:
@@ -273,7 +273,7 @@ void z_nrf_clock_control_lf_on(enum nrf_lfclk_start_mode start_mode,
 	}
 	err = onoff_request(mgr, &cli);
 #else
-	err = common_async_start(CLOCK_DEVICE_LFCLK, lfclk_cb, NULL, COMMON_CTX_API);
+	err = common_async_start(CLOCK_DEVICE_LFCLK, lfclk_cb, NULL, true);
 #endif
 		__ASSERT_NO_MSG(err >= 0);
 	}

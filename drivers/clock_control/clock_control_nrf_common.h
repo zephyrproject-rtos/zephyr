@@ -13,14 +13,9 @@
 #include <zephyr/drivers/clock_control/nrf_clock_control.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
 
 #define FLAGS_COMMON_BITS 10
-
-#define COMMON_CTX_ONOFF BIT(6)
-#define COMMON_CTX_API   BIT(7)
-
-#define COMMON_STATUS_MASK       0x7
-#define COMMON_GET_STATUS(flags) (flags & COMMON_STATUS_MASK)
 
 #ifdef CONFIG_HAS_NORDIC_MULTI_OPTION_CLOCKS
 struct clock_onoff {
@@ -56,7 +51,8 @@ typedef struct {
 #endif
 	clock_control_cb_t cb;
 	void *user_data;
-	uint32_t flags;
+	atomic_t state;
+	bool api_call;
 } common_clock_data_t;
 
 typedef struct {
@@ -131,17 +127,38 @@ int api_nosys_on_off(const struct device *dev, clock_control_subsys_t sys);
 
 void common_connect_irq(void);
 
-void common_set_on_state(uint32_t *flags);
+//todo ADD COMMENT WHY ATOMIC - to be compatible with ZLI in bluetooth s
+static inline void common_set_off_state(const struct device *dev)
+{
+	atomic_set(&((common_clock_data_t *)dev->data)->state, CLOCK_CONTROL_STATUS_OFF);
+}
 
-void common_blocking_start_callback(const struct device *dev, clock_control_subsys_t subsys,
-				    void *user_data);
+static inline void common_set_starting_state(const struct device *dev)
+{
+	unsigned int key = irq_lock();
+	__ASSERT_NO_MSG(((common_clock_data_t *)dev->data)->state == CLOCK_CONTROL_STATUS_OFF);
+
+	atomic_set(&((common_clock_data_t *)dev->data)->state, CLOCK_CONTROL_STATUS_STARTING);
+	irq_unlock(key);
+}
+
+static inline void common_set_on_state(const struct device *dev)
+{
+	atomic_set(&((common_clock_data_t *)dev->data)->state, CLOCK_CONTROL_STATUS_ON);
+}
+
+static inline uint32_t common_get_state(const struct device *dev)
+{
+	return (uint32_t)atomic_get(&((common_clock_data_t *)dev->data)->state);
+}
 
 int common_async_start(const struct device *dev, clock_control_cb_t cb, void *user_data,
-		       uint32_t ctx);
+		       bool api_call);
 
-int common_stop(const struct device *dev, uint32_t ctx);
+void common_onoff_ready_callback(const struct device *dev, clock_control_subsys_t sys,
+	void *user_data);
 
-void common_clkstarted_handle(const struct device *dev);
+void common_clk_ready_handle(const struct device *dev);
 
 void common_clear_pending_irq(void);
 
@@ -163,6 +180,9 @@ int common_api_release(const struct device *dev, const struct nrf_clock_spec *sp
 
 int common_api_cancel_or_release(const struct device *dev, const struct nrf_clock_spec *spec,
 				 struct onoff_client *cli);
+
+void common_onoff_stop(struct onoff_manager *manager, onoff_notify_fn notify);
+
 #endif
 
 int common_clk_init(const struct device *dev);

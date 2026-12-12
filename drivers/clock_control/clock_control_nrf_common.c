@@ -34,9 +34,6 @@ STRUCT_CLOCK_CONFIG(generic, ONOFF_CNT_MAX);
 
 #else
 
-#define COMMON_CTX_MASK       (COMMON_CTX_ONOFF | COMMON_CTX_API)
-#define COMMON_GET_CTX(flags) (flags & COMMON_CTX_MASK)
-
 static bool irq_connected;
 
 #endif /* CONFIG_HAS_NORDIC_MULTI_OPTION_CLOCKS */
@@ -232,51 +229,7 @@ void common_connect_irq(void)
 	irq_enable(DT_IRQN(DT_INST(0, nordic_nrf_clock)));
 }
 
-static int set_off_state(uint32_t *flags, uint32_t ctx)
-{
-	int err = 0;
-	unsigned int key = irq_lock();
-	uint32_t current_ctx = COMMON_GET_CTX(*flags);
-
-	if ((current_ctx != 0) && (current_ctx != ctx)) {
-		err = -EPERM;
-	} else {
-		*flags = CLOCK_CONTROL_STATUS_OFF;
-	}
-
-	irq_unlock(key);
-
-	return err;
-}
-
-static int set_starting_state(uint32_t *flags, uint32_t ctx)
-{
-	int err = 0;
-	unsigned int key = irq_lock();
-	uint32_t current_ctx = COMMON_GET_CTX(*flags);
-
-	if ((*flags & (COMMON_STATUS_MASK)) == CLOCK_CONTROL_STATUS_OFF) {
-		*flags = CLOCK_CONTROL_STATUS_STARTING | ctx;
-	} else if (current_ctx != ctx) {
-		err = -EPERM;
-	} else {
-		err = -EALREADY;
-	}
-
-	irq_unlock(key);
-
-	return err;
-}
-
-void common_set_on_state(uint32_t *flags)
-{
-	unsigned int key = irq_lock();
-
-	*flags = CLOCK_CONTROL_STATUS_ON | COMMON_GET_CTX(*flags);
-	irq_unlock(key);
-}
-
-void common_blocking_start_callback(const struct device *dev, clock_control_subsys_t subsys,
+static void blocking_start_callback(const struct device *dev, clock_control_subsys_t subsys,
 				    void *user_data)
 {
 	struct k_sem *sem = user_data;
@@ -288,16 +241,18 @@ void common_blocking_start_callback(const struct device *dev, clock_control_subs
 }
 
 int common_async_start(const struct device *dev, clock_control_cb_t cb, void *user_data,
-		       uint32_t ctx)
+		bool api_call)
 {
 	common_clock_data_t *dev_data = dev->data;
 	const common_clock_config_t *dev_config = dev->config;
-	int err;
 
-	err = set_starting_state(&((common_clock_data_t *)dev->data)->flags, ctx);
-	if (err < 0) {
-		return err;
-	}
+	common_set_starting_state(dev);
+
+	unsigned int key = irq_lock();
+	
+	((common_clock_data_t *)dev->data)->api_call = api_call;
+
+	irq_unlock(key);
 
 	dev_data->cb = cb;
 	dev_data->user_data = user_data;
@@ -307,23 +262,22 @@ int common_async_start(const struct device *dev, clock_control_cb_t cb, void *us
 	return 0;
 }
 
-int common_stop(const struct device *dev, uint32_t ctx)
+static void common_stop(const struct device *dev, bool api_call)
 {
-	int err;
+	unsigned int key = irq_lock();
+	
+	__ASSERT_NO_MSG(api_call == ((common_clock_data_t *)dev->data)->api_call);
+	((common_clock_data_t *)dev->data)->api_call = false;
 
-	err = set_off_state(&((common_clock_data_t *)dev->data)->flags, ctx);
-	if (err < 0) {
-		return err;
-	}
+	common_set_off_state(dev);
+	irq_unlock(key);
 
 	((common_clock_config_t *)dev->config)->stop();
-
-	return 0;
 }
 
 #if CONFIG_CLOCK_CONTROL_NRF_ONOFF
 
-static void common_onoff_started_callback(const struct device *dev, clock_control_subsys_t sys,
+void common_onoff_ready_callback(const struct device *dev, clock_control_subsys_t sys,
 				   void *user_data)
 {
 	ARG_UNUSED(sys);
@@ -335,12 +289,12 @@ static void common_onoff_started_callback(const struct device *dev, clock_contro
 
 #endif
 
-void common_clkstarted_handle(const struct device *dev)
+void common_clk_ready_handle(const struct device *dev)
 {
 	clock_control_cb_t callback = ((common_clock_data_t *)dev->data)->cb;
 
 	((common_clock_data_t *)dev->data)->cb = NULL;
-	common_set_on_state(&((common_clock_data_t *)dev->data)->flags);
+	common_set_on_state(dev);
 
 	if (callback) {
 		callback(dev, NULL, ((common_clock_data_t *)dev->data)->user_data);
@@ -357,7 +311,7 @@ int common_api_start(const struct device *dev, clock_control_subsys_t subsys, cl
 {
 	ARG_UNUSED(subsys);
 
-	return common_async_start(dev, cb, user_data, COMMON_CTX_API);
+	return common_async_start(dev, cb, user_data, true);
 }
 
 int common_api_blocking_start(const struct device *dev, clock_control_subsys_t subsys)
@@ -371,7 +325,7 @@ int common_api_blocking_start(const struct device *dev, clock_control_subsys_t s
 		return -ENOTSUP;
 	}
 
-	err = common_api_start(dev, NULL, common_blocking_start_callback, &sem);
+	err = common_api_start(dev, NULL, blocking_start_callback, &sem);
 	if (err < 0) {
 		return err;
 	}
@@ -383,7 +337,9 @@ int common_api_stop(const struct device *dev, clock_control_subsys_t subsys)
 {
 	ARG_UNUSED(subsys);
 
-	return common_stop(dev, COMMON_CTX_API);
+	common_stop(dev, true);
+
+	return 0;
 }
 
 enum clock_control_status common_api_get_status(const struct device *dev,
@@ -391,7 +347,7 @@ enum clock_control_status common_api_get_status(const struct device *dev,
 {
 	ARG_UNUSED(subsys);
 
-	return COMMON_GET_STATUS(((common_clock_data_t *)dev->data)->flags);
+	return common_get_state(dev);
 }
 
 #if CONFIG_CLOCK_CONTROL_NRF_ONOFF
@@ -420,25 +376,24 @@ int common_api_cancel_or_release(const struct device *dev, const struct nrf_cloc
 				       cli);
 }
 
-static void common_onoff_start(struct onoff_manager *manager, onoff_notify_fn notify)
+static void onoff_start(struct onoff_manager *manager, onoff_notify_fn notify)
 {
 	int err;
 	common_clock_data_t *dev_data = CONTAINER_OF(manager, common_clock_data_t, mgr);
 
-	err = common_async_start(dev_data->dev, common_onoff_started_callback, notify,
-				 COMMON_CTX_ONOFF);
+	err = common_async_start(dev_data->dev, common_onoff_ready_callback, notify,
+				 false);
 	if (err < 0) {
 		notify(manager, err);
 	}
 }
 
-static void common_onoff_stop(struct onoff_manager *manager, onoff_notify_fn notify)
+void common_onoff_stop(struct onoff_manager *manager, onoff_notify_fn notify)
 {
-	int res;
 	common_clock_data_t *dev_data = CONTAINER_OF(manager, common_clock_data_t, mgr);
 
-	res = common_stop(dev_data->dev, COMMON_CTX_ONOFF);
-	notify(manager, res);
+	common_stop(dev_data->dev, false);
+	notify(manager, 0);
 }
 
 #endif /* CONFIG_CLOCK_CONTROL_NRF_ONOFF */
@@ -447,7 +402,7 @@ int common_clk_init(const struct device *dev)
 {
 #if CONFIG_CLOCK_CONTROL_NRF_ONOFF
 	int err;
-	static const struct onoff_transitions transitions = {.start = common_onoff_start,
+	static const struct onoff_transitions transitions = {.start = onoff_start,
 							     .stop = common_onoff_stop};
 #endif
 	((common_clock_data_t *)dev->data)->dev = dev;
@@ -461,7 +416,7 @@ int common_clk_init(const struct device *dev)
 	}
 #endif
 
-	((common_clock_data_t *)dev->data)->flags = CLOCK_CONTROL_STATUS_OFF;
+	common_set_off_state(dev);
 
 	return 0;
 }
