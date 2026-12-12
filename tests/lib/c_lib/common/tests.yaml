@@ -36,6 +36,20 @@ tests:
     tags: picolibc
     extra_configs:
       - CONFIG_PICOLIBC=y
+  libraries.libc.common.picolibc.xtensa_emulated_tls:
+    # The toolchain picolibc is built without native TLS, so it redirects
+    # errno to z_errno_wrap(). Zephyr provides that accessor backed by its
+    # own emulated TLS. Build-only because the target has no emulator in the
+    # Zephyr SDK used by this test.
+    platform_allow:
+      - esp32s3_devkitc/esp32s3/procpu
+    filter: CONFIG_PICOLIBC_SUPPORTED
+    build_only: true
+    tags: picolibc
+    extra_configs:
+      - CONFIG_PICOLIBC=y
+      - CONFIG_XTENSA_EMULATED_TLS=y
+      - CONFIG_THREAD_LOCAL_STORAGE=y
   libraries.libc.common.picolibc.module:
     # picolibc module lacks Hexagon support
     arch_exclude:
