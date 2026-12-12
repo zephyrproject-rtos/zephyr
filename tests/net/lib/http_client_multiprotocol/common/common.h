@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#ifndef HTTP2_CLIENT_TEST_COMMON_H_
-#define HTTP2_CLIENT_TEST_COMMON_H_
+#ifndef HTTP_CLIENT_TEST_COMMON_H_
+#define HTTP_CLIENT_TEST_COMMON_H_
 
 #include <zephyr/kernel.h>
 #include <zephyr/net/http/client_multiprotocol.h>
@@ -56,4 +56,4 @@ int test_response_cb(struct http_client *client, const struct http_client_reques
 const char *test_response_header(const struct test_response *rsp, const char *name);
 int test_response_wait(struct test_response *rsp, k_timeout_t timeout);
 
-#endif /* HTTP2_CLIENT_TEST_COMMON_H_ */
+#endif /* HTTP_CLIENT_TEST_COMMON_H_ */

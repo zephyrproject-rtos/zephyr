@@ -13,8 +13,10 @@ Overview
 The multiprotocol HTTP client sends HTTP requests and delivers the responses to
 the application through a callback, with the HTTP version chosen when the client
 is initialized. It is meant to cover HTTP/1.1, HTTP/2 and HTTP/3 behind one API
-and to replace the :ref:`HTTP client <http_client_interface>` eventually. Only
-HTTP/2 is implemented so far.
+and to replace the :ref:`HTTP client <http_client_interface>` eventually.
+HTTP/1.1 and HTTP/2 are implemented so far, each enabled with a Kconfig option
+of its own, :kconfig:option:`CONFIG_HTTP_CLIENT_VERSION_1` and
+:kconfig:option:`CONFIG_HTTP_CLIENT_VERSION_2`.
 
 Unlike the HTTP/1.1-only client, this client owns the connection: a session is
 opened once with :c:func:`http_client_connect` and carries any number of
@@ -40,8 +42,9 @@ A session is either synchronous or asynchronous, chosen in
   soon as the request is sent, and the response arrives through the callback
   from the receive context of the transport, the socket service thread for the
   TCP and TLS transports, or from the client's own work queue when a request
-  times out. Up to :kconfig:option:`CONFIG_HTTP_CLIENT_MAX_STREAMS` requests
-  can be in flight on one session.
+  times out. Over HTTP/2, up to
+  :kconfig:option:`CONFIG_HTTP_CLIENT_MAX_STREAMS` requests can be in flight on
+  one session.
 
 In both modes the response is delivered to :c:type:`http_client_response_cb_t`
 in pieces, each call carrying a :c:enum:`http_client_transaction_status`. Each
@@ -57,7 +60,7 @@ The client works with fixed buffers, sized by Kconfig options, and a response
 need not fit any of them as a whole: the body is delivered as it arrives, and a
 header block larger than :kconfig:option:`CONFIG_HTTP_CLIENT_HEADERS_BUFFER_SIZE`
 is reported in several callbacks. A single header field, however, must fit
-:kconfig:option:`CONFIG_HTTP_CLIENT_RX_BUFFER_SIZE`, once decoded
+:kconfig:option:`CONFIG_HTTP_CLIENT_RX_BUFFER_SIZE`, over HTTP/2 once decoded
 :kconfig:option:`CONFIG_HTTP_HUFFMAN_DECODE_BUFFER_SIZE`, and the headers buffer
 on its own. A field exceeding the receive buffer ends the session, one exceeding
 either of the other two only the response, all with ``-ENOBUFS``. Servers behind
@@ -71,6 +74,79 @@ window.
 
 The request target is a path, with the query if any. Absolute URLs and the
 CONNECT method are not supported.
+
+HTTP/1.1
+********
+
+An HTTP/1.1 session carries one request at a time, in either mode: requests are
+not pipelined, and :c:func:`http_client_send_request` fails with ``-EBUSY``
+while another transaction is in flight. The connection is kept open between
+requests for as long as both sides allow it. The session ends, and has to be
+opened again with :c:func:`http_client_connect` for the next request, when:
+
+* the response or the request carries ``Connection: close``, the response is an
+  HTTP/1.0 one without ``Connection: keep-alive`` or with a
+  ``Transfer-Encoding`` field, or the response body ends with the connection;
+* a transaction is aborted, as it times out, the response callback returns a
+  negative value or the response is malformed. HTTP/1.1 cannot give up a
+  single transaction, as the rest of its response would be taken for the next
+  one;
+* the response is complete before the request body is sent;
+* the server closes the connection between two requests, or sends data that
+  is no response to a request. An asynchronous session notices right away; a
+  synchronous one notices when the next request is about to be sent, which
+  then fails with ``-ENOTCONN``. A request is never sent again on its own.
+
+A request body given through a :c:type:`http_client_payload_cb_t` is sent with
+the chunked transfer coding, unless the application gives its length in a
+``Content-Length`` request header. A body that does not match that length
+fails the request with ``-EMSGSIZE``. The session ends with it, unless the
+request has no body at all and is refused before anything is sent.
+``Transfer-Encoding`` and ``Upgrade`` request headers are not sent, and neither
+pipelining nor ``Expect: 100-continue`` is supported.
+
+A request asks to switch the connection to another protocol, such as
+WebSocket, by naming it in :c:member:`http_client_request.upgrade`; the client
+sends the ``Upgrade`` and ``Connection`` header fields for it, and the
+application adds the fields the protocol itself needs. A server that agrees
+answers with a ``101`` response, which completes the transaction with its
+header fields reported as those of any other response. From then on the client
+reads nothing more from the connection and accepts no more requests on it, and
+:c:func:`http_client_detach` hands the connection over to the application: with
+the TCP and TLS transports the socket, along with any data of the new protocol
+that arrived together with the response. The client itself is free for another
+session. A server that does not switch answers as it would any other request,
+and the session carries on. A ``101`` response to a request that did not ask
+for it fails the request with ``-EPROTO``, and an upgrade that any other
+response offers is ignored.
+
+.. code-block:: c
+
+    const uint8_t *data;
+    size_t len;
+    int sock;
+
+    request.method = HTTP_GET;
+    request.url = "/chat";
+    request.upgrade = "websocket";
+
+    /* The response callback notes the status code. */
+    ret = http_client_send_request(&client, &request, 5000, NULL);
+    if (ret == 0 && status_code == 101) {
+            /* data and len describe what the server already sent in the
+             * new protocol; the rest is read from the socket.
+             */
+            sock = http_client_detach(&client, &data, &len);
+    }
+
+A response body is decoded from the chunked transfer coding only. A response
+with content in any other transfer coding, alone or on top of chunked, or with
+chunked applied more than once, fails the request with ``-ENOTSUP``.
+
+Response header names are reported in lowercase, as HTTP/2 carries them, so
+that an application reads the responses of all HTTP versions alike. A response
+header field has to fit :kconfig:option:`CONFIG_HTTP_CLIENT_RX_BUFFER_SIZE`
+together with the line break that ends it and the first byte after that.
 
 Sample usage
 ************
@@ -137,7 +213,8 @@ name. The transport negotiates the HTTP version through ALPN.
 
 A request body is given either in one piece, in which case the client sends a
 Content-Length header, or through a :c:type:`http_client_payload_cb_t` that
-hands out the body chunk by chunk. Additional request headers are given as an
+hands out the body chunk by chunk, for a body whose length is not known up
+front. Additional request headers are given as an
 array, or through a :c:type:`http_client_headers_cb_t`.
 
 See :zephyr:code-sample:`sockets-http-client-multiprotocol` for a complete
