@@ -13,6 +13,9 @@
 #include <zephyr/spinlock.h>
 #include <fsl_waketimer.h>
 
+/* Default frequency of the wake timer clock*/
+#define WAKE_TIMER_DEFAULT_FREQ_HZ 1000
+
 /*
  * The WAKETIMER is a single-instance 32-bit down-counter clocked at 1 kHz
  * (the 16 kHz source divided by a 4-bit ripple counter, enabled through
@@ -528,7 +531,7 @@ static DEVICE_API(counter, mcux_wake_timer_driver_api) = {
 	static const struct mcux_wake_timer_config mcux_wake_timer_config_##n = {	\
 		.info = {								\
 			.max_top_value = UINT32_MAX,					\
-			.freq = DT_INST_PROP_OR(n, clock_frequency, 1000),		\
+			.freq = DT_INST_PROP_OR(n, clock_frequency, WAKE_TIMER_DEFAULT_FREQ_HZ),		\
 			.flags = 0,							\
 			.channels = 1,							\
 		},									\
