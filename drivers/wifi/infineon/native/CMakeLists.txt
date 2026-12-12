@@ -7,6 +7,7 @@ zephyr_library_sources(
   airoc_boot.c
   airoc_mgmt.c
 )
+zephyr_library_sources_ifdef(CONFIG_WIFI_AIROC_AP airoc_ap.c)
 zephyr_library_sources_ifdef(CONFIG_AIROC_WIFI_BUS_SDIO airoc_sdio.c)
 zephyr_library_sources_ifdef(CONFIG_AIROC_WIFI_BUS_SPI airoc_gspi.c)
 zephyr_library_sources_ifdef(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE airoc_cache.c)

@@ -37,17 +37,12 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_EV_STATUS_NO_NETWORK  3U
 #define AIROC_EV_STATUS_UNSOLICITED 6U
 #define AIROC_EV_STATUS_PARTIAL     8U
-#define AIROC_EV_FLAG_LINK          BIT(0)
 /* Key handshake states and the reason for a handshake timeout */
 #define AIROC_SUP_KEYED            6U
 #define AIROC_SUP_TIMEOUT          7U
 #define AIROC_SUP_WAIT_M3          8U
 #define AIROC_SUP_REASON_TMO       15U
 
-#define AIROC_WSEC_TKIP     2U
-#define AIROC_WSEC_AES      4U
-#define AIROC_WPA_AUTH_PSK  0x4U
-#define AIROC_WPA2_AUTH_PSK 0x80U
 #define AIROC_WPA3_AUTH_SAE 0x40000U
 #define AIROC_AUTH_SAE      3U
 
@@ -177,7 +172,8 @@ static int airoc_scan_request(const struct device *dev, const struct airoc_scan_
 	struct airoc_scan *scan = &data->scan;
 
 	if (scan->state != AIROC_SCAN_IDLE ||
-	    (data->join.state != AIROC_JOIN_IDLE && data->join.state != AIROC_JOIN_UP)) {
+	    (data->join.state != AIROC_JOIN_IDLE && data->join.state != AIROC_JOIN_UP) ||
+	    (IS_ENABLED(CONFIG_WIFI_AIROC_AP) && airoc_ap_busy(dev))) {
 		return -EBUSY;
 	}
 	scan->cb = arg->cb;
@@ -694,7 +690,8 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	size_t key_len = p->psk_length;
 	size_t key_max = WIFI_PSK_MAX_LEN;
 
-	if (join->state != AIROC_JOIN_IDLE || data->scan.state != AIROC_SCAN_IDLE) {
+	if (join->state != AIROC_JOIN_IDLE || data->scan.state != AIROC_SCAN_IDLE ||
+	    (IS_ENABLED(CONFIG_WIFI_AIROC_AP) && airoc_ap_busy(dev))) {
 		return -EBUSY;
 	}
 	if (p->psk_is_pbkdf2 || p->ft_used || p->ssid_protection != 0U) {
@@ -1062,12 +1059,6 @@ static void airoc_join_up(const struct device *dev)
 
 /* Status */
 
-static void airoc_req_end(struct airoc_req *req, int result)
-{
-	req->result = result;
-	k_sem_give(&req->done);
-}
-
 static void airoc_status_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 {
 	struct airoc_data *data = dev->data;
@@ -1141,6 +1132,9 @@ void airoc_mgmt_request(const struct device *dev, struct airoc_req *req)
 	struct airoc_join *join = &data->join;
 	int ret = 0;
 
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP) && airoc_ap_request(dev, req)) {
+		return;
+	}
 	if (airoc_is_dead(data) && req->type != AIROC_REQ_STATUS) {
 		airoc_req_end(req, -EIO);
 		return;
@@ -1174,6 +1168,9 @@ void airoc_mgmt_event(const struct device *dev, const struct airoc_event *ev)
 {
 	struct airoc_data *data = dev->data;
 
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP) && airoc_ap_event(dev, ev)) {
+		return;
+	}
 	if (ev->type != AIROC_E_ESCAN_RESULT) {
 		airoc_join_event(dev, ev);
 	} else if (data->scan.state != AIROC_SCAN_RUN) {
@@ -1197,6 +1194,9 @@ k_timepoint_t airoc_mgmt_deadline(const struct device *dev)
 	    sys_timepoint_cmp(data->join.deadline, t) < 0) {
 		t = data->join.deadline;
 	}
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP)) {
+		t = airoc_ap_deadline(dev, t);
+	}
 
 	return t;
 }
@@ -1208,6 +1208,9 @@ void airoc_mgmt_timeout(const struct device *dev)
 	if (data->scan.state == AIROC_SCAN_RUN && sys_timepoint_expired(data->scan.deadline)) {
 		data->scan.state = AIROC_SCAN_ABORT;
 		airoc_scan_send(dev, AIROC_ESCAN_ABORT, false);
+	}
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP)) {
+		airoc_ap_timeout(dev);
 	}
 	if (!sys_timepoint_expired(data->join.deadline)) {
 		return;
@@ -1231,6 +1234,9 @@ void airoc_mgmt_dead(const struct device *dev)
 	    data->join.state == AIROC_JOIN_UP) {
 		airoc_join_leave(dev, data->join.was_up ? WIFI_REASON_DISCONN_UNSPECIFIED
 							: WIFI_STATUS_CONN_FAIL);
+	}
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_AP)) {
+		airoc_ap_dead(dev);
 	}
 }
 
@@ -1274,4 +1280,6 @@ const struct wifi_mgmt_ops airoc_mgmt_ops = {
 	.connect = airoc_mgmt_connect,
 	.disconnect = airoc_mgmt_disconnect,
 	.iface_status = airoc_mgmt_status,
+	.ap_enable = IS_ENABLED(CONFIG_WIFI_AIROC_AP) ? airoc_mgmt_ap_enable : NULL,
+	.ap_disable = IS_ENABLED(CONFIG_WIFI_AIROC_AP) ? airoc_mgmt_ap_disable : NULL,
 };

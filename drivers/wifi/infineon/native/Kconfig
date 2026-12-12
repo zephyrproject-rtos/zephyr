@@ -75,6 +75,14 @@ config WIFI_AIROC_HOST_SCAN_CACHE_TTL
 
 endif # WIFI_AIROC_HOST_SCAN_CACHE
 
+config WIFI_AIROC_AP
+	bool "Soft access point"
+	default y if WIFI_USAGE_MODE_AP || WIFI_USAGE_MODE_STA_AP
+	help
+	  Let the device run as an access point, open or with WPA2-PSK. The
+	  access point takes the place of the station on its network
+	  interface and cannot run while the station is connected.
+
 config WIFI_AIROC_NATIVE_STACK_SIZE
 	int "Driver thread stack size"
 	default 2048

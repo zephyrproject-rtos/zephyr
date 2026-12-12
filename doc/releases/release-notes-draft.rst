@@ -370,7 +370,9 @@ Libraries / Subsystems
       itself instead of through the Wi-Fi Host Driver library, and is a station with open,
       WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. Optionally, a WPA auto personal
       join scans for the network and uses the security it offers, and a connect request can
-      name the access point and channel. The driver based on the library stays the default.
+      name the access point and channel. With :kconfig:option:`CONFIG_WIFI_AIROC_AP` it also
+      runs an open or WPA2-PSK soft access point. The driver based on the library stays the
+      default.
 
   * SNMP
 
