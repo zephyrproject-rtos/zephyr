@@ -123,12 +123,7 @@ class Node:
         """
         # Converted to a property to discourage renaming -- that has to be done
         # via DT.move_node.
-        name, sep, address = self._name.partition("@")
-
-        if sep and address:  # means '@' was found
-            return f"{name}@{address.lower()}"
-        else:
-            return name
+        return _normalized_node_name(self._name)
 
     @property
     def lineno(self) -> int:
@@ -971,7 +966,7 @@ class DT:
         del node.parent.nodes[old_name]
         node._name = new_name
         node.parent = new_parent
-        new_parent.nodes[new_name] = node
+        new_parent.nodes[node.name] = node
 
     def node_iter(self) -> Iterable[Node]:
         """
@@ -1246,7 +1241,7 @@ class DT:
 
                     # Fetch the existing node if it already exists. This
                     # happens when overriding nodes.
-                    child = node.nodes.get(tok.val)
+                    child = node.nodes.get(_normalized_node_name(tok.val))
                     if child:
                         if child.name in current_child_names:
                             self._parse_error(f'{child.path}: duplicate node name')
@@ -1258,7 +1253,7 @@ class DT:
                             filename=self.filename,
                             lineno=self._lineno,
                         )
-                        current_child_names.add(tok.val)
+                        current_child_names.add(child.name)
 
                     for label in labels:
                         _append_no_dup(child.labels, label)
@@ -1293,8 +1288,9 @@ class DT:
                 tok2 = self._next_token()
                 if tok2.id != _T.PROPNODENAME:
                     self._parse_error("expected node name")
-                if tok2.val in node.nodes:
-                    node.nodes[tok2.val]._del()
+                del_name = _normalized_node_name(tok2.val)
+                if del_name in node.nodes:
+                    node.nodes[del_name]._del()
                 self._expect_token(";")
 
             elif tok.id == _T.DEL_PROP:
@@ -2200,6 +2196,14 @@ def _decode_and_escape(b):
             .encode("utf-8", "surrogateescape")
             .decode("utf-8", "backslashreplace"))
 
+def _normalized_node_name(name: str) -> str:
+    # Returns 'name' as Node.name has it: the unit address in lowercase
+
+    node_name, sep, address = name.partition("@")
+    if sep and address:
+        return f"{node_name}@{address.lower()}"
+    return node_name
+
 def _root_and_path_to_node(cur, path, fullpath):
     # Returns the node pointed at by 'path', relative to the Node 'cur'. For
     # example, if 'cur' has path /foo/bar, and 'path' is "baz/qaz", then the
@@ -2211,11 +2215,8 @@ def _root_and_path_to_node(cur, path, fullpath):
         if not component:
             continue
 
-        name, sep, address = component.partition("@")
-        if sep:
-            component = f"{name}@{address.lower()}"
-        else:
-            component = name
+        name = component.partition("@")[0]
+        component = _normalized_node_name(component)
 
         if component not in cur.nodes:
             prefix = f"{name}@"
