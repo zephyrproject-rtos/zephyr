@@ -152,6 +152,7 @@ tests:
     filter: dt_compat_enabled("infineon,mxcryptolite")
     integration_platforms:
       - kit_psc3m6_eval/psc3m6ges3ahq1
+      - kit_psc3m8_evk/psc3m8gfs3pahq1/main
     harness: console
     harness_config:
       type: multi_line
