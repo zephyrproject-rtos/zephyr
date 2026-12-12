@@ -189,6 +189,7 @@ static void realloc_handler(void *p1, void *p2, void *p3)
  * allocated from the heap memory.
  *
  * @see k_malloc()
+ * @verifies ZEP-SRS-9-11
  */
 ZTEST(mheap_api, test_mheap_malloc_free)
 {
@@ -217,6 +218,7 @@ ZTEST(mheap_api, test_mheap_malloc_free)
  * contents are preserved and that allocation back to the system heap works.
  *
  * @see k_realloc()
+ * @verifies ZEP-SRS-9-11
  */
 ZTEST(mheap_api, test_mheap_realloc)
 {
@@ -247,6 +249,9 @@ ZTEST(mheap_api, test_mheap_realloc)
  * teared up by freeing all the blocks allocated.
  *
  * @see k_calloc()
+ * @verifies ZEP-SRS-9-11
+ * @verifies ZEP-SRS-9-46
+ * @verifies ZEP-SRS-9-47
  */
 ZTEST(mheap_api, test_mheap_calloc)
 {
@@ -282,6 +287,7 @@ ZTEST(mheap_api, test_mheap_calloc)
  * the requested alignment before freeing it.
  *
  * @see k_aligned_alloc()
+ * @verifies ZEP-SRS-9-11
  */
 ZTEST(mheap_api, test_k_aligned_alloc)
 {
@@ -326,6 +332,7 @@ ZTEST(mheap_api, test_k_aligned_alloc)
  * @see k_thread_system_pool_assign()
  * @see z_thread_malloc()
  * @see k_free()
+ * @verifies ZEP-SRS-9-11
  */
 ZTEST(mheap_api, test_sys_heap_mem_pool_assign)
 {
@@ -356,6 +363,7 @@ ZTEST(mheap_api, test_sys_heap_mem_pool_assign)
  *
  * @see z_thread_malloc()
  * @see k_free()
+ * @verifies ZEP-SRS-9-11
  */
 ZTEST(mheap_api, test_malloc_in_isr)
 {
@@ -375,6 +383,7 @@ ZTEST(mheap_api, test_malloc_in_isr)
  * @ingroup k_heap_api_tests
  *
  * @see z_thread_malloc()
+ * @verifies ZEP-SRS-9-11
  */
 ZTEST(mheap_api, test_malloc_in_thread)
 {
@@ -417,6 +426,12 @@ void *multi_heap_choice(struct sys_multi_heap *mheap, void *cfg,
  * @see sys_multi_heap_init()
  * @see sys_multi_heap_add_heap()
  * @see sys_multi_heap_aligned_alloc()
+ * @verifies ZEP-SRS-9-30
+ * @verifies ZEP-SRS-9-31
+ * @verifies ZEP-SRS-9-32
+ * @verifies ZEP-SRS-9-33
+ * @verifies ZEP-SRS-9-34
+ * @verifies ZEP-SRS-9-35
  */
 ZTEST(mheap_api, test_multi_heap)
 {

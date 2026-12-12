@@ -171,6 +171,8 @@ static void log_result(size_t sz, struct z_heap_stress_result *r)
  *
  * @ingroup lib_heap_tests
  * @see sys_heap_usable_size()
+ * @verifies ZEP-SRS-9-22
+ * @verifies ZEP-SRS-9-50
  */
 ZTEST(lib_heap, test_small_heap)
 {
@@ -228,6 +230,8 @@ ZTEST(lib_heap, test_fragmentation)
  *
  * @ingroup lib_heap_tests
  * @see sys_heap_usable_size()
+ * @verifies ZEP-SRS-9-22
+ * @verifies ZEP-SRS-9-50
  */
 ZTEST(lib_heap, test_big_heap)
 {
@@ -406,6 +410,9 @@ static void heap_free_cb(uintptr_t heap_id, void *mem, size_t bytes)
  * @ingroup lib_heap_tests
  * @see heap_listener_register()
  * @see heap_listener_unregister()
+ * @verifies ZEP-SRS-9-23
+ * @verifies ZEP-SRS-9-24
+ * @verifies ZEP-SRS-9-25
  */
 ZTEST(lib_heap, test_heap_listeners)
 {
@@ -549,6 +556,7 @@ ZTEST(lib_heap, test_heap_overhead)
  *
  * @ingroup lib_heap_tests
  * @see sys_heap_get_largest_free_block()
+ * @verifies ZEP-SRS-9-21
  */
 ZTEST(lib_heap, test_largest_free_block)
 {
@@ -609,6 +617,8 @@ ZTEST(lib_heap, test_largest_free_block)
  * @ingroup lib_heap_tests
  * @see sys_heap_runtime_stats_get()
  * @see sys_heap_runtime_stats_reset_max()
+ * @verifies ZEP-SRS-9-19
+ * @verifies ZEP-SRS-9-20
  */
 ZTEST(lib_heap, test_runtime_stats)
 {
@@ -686,6 +696,7 @@ static uint8_t corrupt_heap_mem[512] __aligned(8);
  *
  * @ingroup lib_heap_tests
  * @see sys_heap_free()
+ * @verifies ZEP-SRS-9-27
  */
 ZTEST(lib_heap, test_heap_corrupt_metadata)
 {
@@ -728,6 +739,7 @@ ZTEST(lib_heap, test_heap_corrupt_metadata)
  *
  * @ingroup lib_heap_tests
  * @see sys_heap_free()
+ * @verifies ZEP-SRS-9-28
  */
 ZTEST(lib_heap, test_heap_overflow_canary)
 {

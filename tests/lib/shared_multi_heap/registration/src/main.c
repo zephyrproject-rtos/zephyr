@@ -19,6 +19,7 @@
  *
  * @ingroup shared_multi_heap_tests
  * @see shared_multi_heap_add()
+ * @verifies ZEP-SRS-9-37
  */
 ZTEST(shared_multi_heap_registration, test_total_capacity)
 {

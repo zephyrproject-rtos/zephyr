@@ -136,6 +136,8 @@ static void *shared_multi_heap_setup(void)
  * @ingroup shared_multi_heap_tests
  * @see shared_multi_heap_pool_init()
  * @see shared_multi_heap_alloc()
+ * @verifies ZEP-SRS-9-36
+ * @verifies ZEP-SRS-9-38
  */
 ZTEST(shared_multi_heap, test_shared_multi_heap)
 {
@@ -225,6 +227,9 @@ ZTEST(shared_multi_heap, test_shared_multi_heap)
  * @see shared_multi_heap_aligned_alloc()
  * @see shared_multi_heap_realloc()
  * @see shared_multi_heap_free()
+ * @verifies ZEP-SRS-9-39
+ * @verifies ZEP-SRS-9-40
+ * @verifies ZEP-SRS-9-41
  */
 ZTEST(shared_multi_heap, test_shared_multi_heap_realloc)
 {
