@@ -3,6 +3,10 @@
 
 if SOC_FAMILY_MCXN
 
+configdefault MCUX_CORE_SUFFIX
+	default "_cm33_core0" if SOC_FAMILY_MCXN_DUAL_CORE_CPU0
+	default "_cm33_core1" if SOC_FAMILY_MCXN_DUAL_CORE_CPU1
+
 # Ensure SysTick is not enabled by default if another system timer is selected.
 configdefault CORTEX_M_SYSTICK
 	default n if (MCUX_LPTMR_TIMER || MCUX_OS_TIMER)
