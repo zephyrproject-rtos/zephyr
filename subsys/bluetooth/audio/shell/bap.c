@@ -54,6 +54,7 @@
 #include <zephyr/toolchain.h>
 
 #include "audio.h"
+#include "bap_audio.h"
 #include "common/bt_shell_private.h"
 #include "host/shell/bt.h"
 
@@ -194,6 +195,49 @@ static const struct named_lc3_preset lc3_broadcast_presets[] = {
 };
 
 static bool initialized;
+static const struct bt_shell_audio_ops *audio_ops;
+static bool audio_ready;
+
+int bt_shell_audio_register(const struct bt_shell_audio_ops *ops)
+{
+	if (initialized || audio_ready) {
+		return -EBUSY;
+	}
+	if (ops == NULL || ops->init == NULL || ops->sink_cap == NULL || ops->source_cap == NULL ||
+	    ops->config == NULL || ops->qos == NULL || ops->start == NULL || ops->stop == NULL ||
+	    ops->release == NULL || ops->recv == NULL || ops->volume_changed == NULL) {
+		return -EINVAL;
+	}
+	if (audio_ops != NULL) {
+		return -EALREADY;
+	}
+
+	audio_ops = ops;
+	return 0;
+}
+
+int bt_shell_audio_init(void)
+{
+	int err;
+
+	if (audio_ops == NULL || audio_ready) {
+		return 0;
+	}
+
+	err = audio_ops->init();
+	if (err == 0) {
+		audio_ready = true;
+	}
+	return err;
+}
+
+void bt_shell_audio_volume_changed(uint8_t volume, bool mute)
+{
+	if (audio_ops != NULL) {
+		audio_ops->volume_changed(volume, mute);
+	}
+}
+
 static size_t bap_stats_interval = 1000U;
 
 __maybe_unused static bool should_print_by_stats(size_t counter)
@@ -479,7 +523,7 @@ static void lc3_audio_send_data(struct shell_stream *sh_stream)
 	struct net_buf *buf;
 	int err;
 
-	if (!sh_stream->is_tx || !sh_stream->tx.active) {
+	if (!sh_stream->is_tx || !sh_stream->tx.active || sh_stream->external_audio) {
 		/* TX has been aborted */
 		return;
 	}
@@ -537,7 +581,7 @@ static void lc3_sent_cb(struct bt_bap_stream *bap_stream)
 {
 	struct shell_stream *sh_stream = shell_stream_from_bap_stream(bap_stream);
 
-	if (!sh_stream->is_tx) {
+	if (!sh_stream->is_tx || sh_stream->external_audio) {
 		return;
 	}
 
@@ -864,6 +908,13 @@ static bool bap_supported_lc3_config_data(enum bt_audio_dir dir,
 							? supported_sink_audio_location
 							: supported_source_audio_location;
 
+	if (audio_ops != NULL) {
+		const struct bt_audio_codec_cap *cap =
+			dir == BT_AUDIO_DIR_SINK ? audio_ops->sink_cap : audio_ops->source_cap;
+
+		return supported_lc3_config(cap, location, codec_cfg);
+	}
+
 	if (IS_ENABLED(CONFIG_BT_GMAP) && gmap_supported_lc3_config_data(dir, codec_cfg)) {
 		return true;
 	}
@@ -902,6 +953,17 @@ static int lc3_config(struct bt_conn *conn, const struct bt_bap_ep *ep, enum bt_
 
 	bt_shell_print("ASE Codec Config stream %p", *stream);
 
+	if (audio_ops != NULL) {
+		int err = audio_ops->config(*stream, dir, codec_cfg);
+
+		if (err != 0) {
+			*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CONF_UNSUPPORTED,
+					       BT_BAP_ASCS_REASON_CODEC_DATA);
+			return err;
+		}
+		shell_stream_from_bap_stream(*stream)->external_audio = true;
+	}
+
 	set_unicast_stream(*stream);
 
 	*pref = qos_pref;
@@ -928,6 +990,17 @@ static int lc3_reconfig(struct bt_bap_stream *stream, enum bt_audio_dir dir,
 		return -ENOTSUP;
 	}
 
+	if (audio_ops != NULL) {
+		int err = audio_ops->config(stream, dir, codec_cfg);
+
+		if (err != 0) {
+			*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CONF_UNSUPPORTED,
+					       BT_BAP_ASCS_REASON_CODEC_DATA);
+			return err;
+		}
+		shell_stream_from_bap_stream(stream)->external_audio = true;
+	}
+
 	if (default_stream == NULL) {
 		set_unicast_stream(stream);
 	}
@@ -952,6 +1025,10 @@ static int lc3_qos(struct bt_bap_stream *stream, const struct bt_bap_qos_cfg *qo
 	bt_shell_print("QoS: stream %p %p", stream, qos);
 
 	print_qos(qos);
+
+	if (shell_stream_from_bap_stream(stream)->external_audio) {
+		return audio_ops->qos(stream, qos, rsp);
+	}
 
 	if (IS_ENABLED(CONFIG_LIBLC3)) {
 		/* We only support unframed for LIBLC3 */
@@ -2862,6 +2939,11 @@ void bap_stream_recv_cb(struct bt_bap_stream *stream, const struct bt_iso_recv_i
 
 	(void)memcpy(&sh_stream->rx.last_info, info, sizeof(sh_stream->rx.last_info));
 
+	if (sh_stream->external_audio) {
+		audio_ops->recv(stream, info, buf);
+		return;
+	}
+
 #if defined(CONFIG_LIBLC3)
 	if (sh_stream->rx.lc3_decoder != NULL) {
 		const uint8_t frame_blocks_per_sdu = sh_stream->lc3_frame_blocks_per_sdu;
@@ -2981,10 +3063,20 @@ void bap_stream_started_cb(struct bt_bap_stream *bap_stream)
 	sh_stream->is_rx = info.can_recv;
 	sh_stream->is_tx = info.can_send;
 
+	if (sh_stream->external_audio) {
+		ret = audio_ops->start(bap_stream);
+		if (ret != 0) {
+			bt_shell_error("Board audio start failed: %d", ret);
+			sh_stream->is_rx = false;
+			sh_stream->is_tx = false;
+			return;
+		}
+	}
+
 #if defined(CONFIG_LIBLC3)
 	const struct bt_audio_codec_cfg *codec_cfg = bap_stream->codec_cfg;
 
-	if (codec_cfg->id == BT_HCI_CODING_FORMAT_LC3) {
+	if (!sh_stream->external_audio && codec_cfg->id == BT_HCI_CODING_FORMAT_LC3) {
 
 		ret = bt_audio_codec_cfg_get_freq(codec_cfg);
 		if (ret >= 0) {
@@ -3182,6 +3274,10 @@ static void update_usb_streams(struct shell_stream *sh_stream)
 
 static void clear_stream_data(struct shell_stream *sh_stream)
 {
+	if (sh_stream->external_audio) {
+		audio_ops->stop(bap_stream_from_shell_stream(sh_stream));
+	}
+
 #if defined(CONFIG_BT_AUDIO_RX)
 	if (sh_stream->is_rx) {
 		rx_streaming_cnt--;
@@ -3278,6 +3374,10 @@ static void stream_released_cb(struct bt_bap_stream *stream)
 #endif /* CONFIG_BT_BAP_UNICAST_CLIENT */
 
 	clear_stream_data(sh_stream);
+	if (sh_stream->external_audio) {
+		audio_ops->release(stream);
+		sh_stream->external_audio = false;
+	}
 }
 #endif /* CONFIG_BT_BAP_UNICAST */
 
@@ -3652,6 +3752,12 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 		return SHELL_CMD_HELP_PRINTED;
 	}
 
+	err = bt_shell_audio_init();
+	if (err != 0) {
+		shell_error(sh, "Board audio initialization failed: %d", err);
+		return err;
+	}
+
 	if (IS_ENABLED(CONFIG_BT_PACS)) {
 		const struct bt_pacs_register_param pacs_param = {
 			IF_ENABLED(CONFIG_BT_PAC_SNK, (.snk_pac = true,))
@@ -3666,6 +3772,11 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 			.codec_cap = &bap_lc3_codec_cap,
 		};
 
+		if (audio_ops != NULL) {
+			cap_sink.codec_cap = audio_ops->sink_cap;
+			cap_source.codec_cap = audio_ops->source_cap;
+		}
+
 		err = bt_pacs_register(&pacs_param);
 		__ASSERT(err == 0, "Failed to register PACS: %d", err);
 
@@ -3673,10 +3784,13 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 			err = bt_pacs_cap_register(BT_AUDIO_DIR_SINK, &cap_sink);
 			__ASSERT(err == 0, "Failed to register sink capabilities: %d", err);
 
-			err = bt_pacs_set_supported_contexts(BT_AUDIO_DIR_SINK, DEFAULT_CONTEXT);
+			const enum bt_audio_context contexts =
+				audio_ops != NULL ? audio_ops->sink_contexts : DEFAULT_CONTEXT;
+
+			err = bt_pacs_set_supported_contexts(BT_AUDIO_DIR_SINK, contexts);
 			__ASSERT(err == 0, "Failed to set sink supported contexts: %d", err);
 
-			err = bt_pacs_set_available_contexts(BT_AUDIO_DIR_SINK, DEFAULT_CONTEXT);
+			err = bt_pacs_set_available_contexts(BT_AUDIO_DIR_SINK, contexts);
 			__ASSERT(err == 0, "Failed to set sink available contexts: %d", err);
 		}
 
@@ -3690,10 +3804,13 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 			err = bt_pacs_cap_register(BT_AUDIO_DIR_SOURCE, &cap_source);
 			__ASSERT(err == 0, "Failed to register source capabilities: %d", err);
 
-			err = bt_pacs_set_supported_contexts(BT_AUDIO_DIR_SOURCE, DEFAULT_CONTEXT);
+			const enum bt_audio_context contexts =
+				audio_ops != NULL ? audio_ops->source_contexts : DEFAULT_CONTEXT;
+
+			err = bt_pacs_set_supported_contexts(BT_AUDIO_DIR_SOURCE, contexts);
 			__ASSERT(err == 0, "Failed to set source supported contexts: %d", err);
 
-			err = bt_pacs_set_available_contexts(BT_AUDIO_DIR_SOURCE, DEFAULT_CONTEXT);
+			err = bt_pacs_set_available_contexts(BT_AUDIO_DIR_SOURCE, contexts);
 			__ASSERT(err == 0, "Failed to set source available contexts: %d", err);
 		}
 
@@ -3827,6 +3944,11 @@ static int cmd_send(const struct shell *sh, size_t argc, char *argv[])
 		return -ENOEXEC;
 	}
 
+	if (shell_stream_from_bap_stream(default_stream)->external_audio) {
+		shell_error(sh, "Stream is owned by board audio");
+		return -EBUSY;
+	}
+
 	if (argc > 1) {
 		len = hex2bin(argv[1], strlen(argv[1]), data, sizeof(data));
 		if (len > default_stream->qos->sdu) {
@@ -3866,6 +3988,11 @@ static void start_sine_stream_cb(struct shell_stream *sh_stream, void *user_data
 		struct bt_bap_stream *bap_stream = bap_stream_from_shell_stream(sh_stream);
 		const struct shell *sh = user_data;
 		int err;
+
+		if (sh_stream->external_audio) {
+			shell_error(sh, "Stream is owned by board audio");
+			return;
+		}
 
 		err = init_lc3_encoder(sh_stream);
 		if (err != 0) {
@@ -3911,6 +4038,11 @@ static void stop_sine_stream_cb(struct shell_stream *sh_stream, void *user_data)
 	if (sh_stream->is_tx) {
 		struct bt_bap_stream *bap_stream = bap_stream_from_shell_stream(sh_stream);
 		const struct shell *sh = user_data;
+
+		if (sh_stream->external_audio) {
+			shell_error(sh, "Stream is owned by board audio");
+			return;
+		}
 
 		shell_print(sh, "Stopped transmitting on stream %p", bap_stream);
 

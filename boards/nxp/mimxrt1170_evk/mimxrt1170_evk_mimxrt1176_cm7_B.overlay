@@ -15,6 +15,7 @@
 	aliases {
 		/delete-property/ magn0;
 		/delete-property/ accel0;
+		i2s-rx0 = &sai1;
 		i2s-tx0 = &sai1;
 	};
 };

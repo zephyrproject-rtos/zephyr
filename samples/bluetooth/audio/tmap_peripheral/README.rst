@@ -87,9 +87,59 @@ in :file:`prj.conf`.
 
 When the peer adjusts volume through the Volume Control Service (VCS), the
 sample maps the 0..255 VCS volume linearly onto the codec output volume and
-applies mute. Codec volume registers are device-specific, so set
-``CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN`` and
+applies mute. VCS volume zero also mutes the output. Codec volume registers are
+device-specific, so set ``CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MIN`` and
 ``CONFIG_SAMPLE_BT_AUDIO_PLAYBACK_CODEC_VOL_MAX`` to your codec's range in the
-board :file:`.conf` (for example ``0`` and ``127`` for the WM8962 register).
+board :file:`.conf` (for example ``91`` and ``121`` for WM8962 headphone gain).
+
+RT1170 audio input and output
+*****************************
+
+The revision B Cortex-M7 configuration of :zephyr:board:`mimxrt1170_evk` uses the WM8962
+codec for headphone playback and microphone capture. It retains the board's Bluetooth
+controller configuration; the controller and its firmware must support LE isochronous channels.
+
+Enable the ``liblc3`` west module and build::
+
+   west update liblc3
+   west build -b mimxrt1170_evk/mimxrt1176/cm7 samples/bluetooth/audio/tmap_peripheral
+
+Revision B is the default. The board provides both ``i2s-rx0`` and
+``i2s-tx0`` aliases; no sample audio overlay is needed.
+
+Nonzero VCS volume maps to the WM8962 headphone gain range from -30 dB to 0 dB.
+The default VCS volume of 100 maps to register value 102 (-19 dB). Volume zero
+and the VCS mute state silence the output without stopping microphone capture.
+
+An external Bluetooth controller can be selected using a controller snippet or an
+additional devicetree overlay. It must set ``zephyr,bt-hci`` to the external HCI device,
+disable the unused default HCI device, and configure its transport and flow control.
+The audio configuration does not depend on the controller vendor or HCI transport.
+
+The codec supplies the bit and frame clocks. Both I2S directions use 48 kHz stereo PCM,
+including when only the microphone source is streaming. Incoming mono LC3 is duplicated
+to both headphone channels; stereo is played directly. Playback accepts 16, 32, and 48 kHz
+LC3 with 10 ms frames and upsamples lower rates to 48 kHz without changing the capture clocks.
+The microphone source accepts 32 kHz mono LC3 with 10 ms frames. Both directions support
+one frame block per SDU and 30 to 155 octets per LC3 frame.
+
+Microphone input
+================
+
+Capture uses the onboard microphone P2, connected to the codec's IN3R input.
+With the WM8962 driver's default routing, these samples occupy the right I2S slot.
+The sample encodes that input as a mono LC3 stream; the slot describes the local
+codec transport, not the Bluetooth stream's left/right location.
+
+J101 provides headphone output and plug detection, but has no microphone input
+connection. A wired headset can be used for playback; its microphone cannot be
+captured through J101.
+
+Disable ``CONFIG_SAMPLE_TMAP_AUDIO_CAPTURE`` for playback without capture.
+The automatic call/media control demo is disabled so the peer controls streaming.
+
+The codec is configured once at boot and capture continues between connections,
+discarding PCM when no source stream is active. Playback start, stop, and codec
+reconfiguration do not reprogram the shared audio interface.
 
 See :zephyr:code-sample-category:`bluetooth` samples for details.

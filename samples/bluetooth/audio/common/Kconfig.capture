@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SAMPLE_TMAP_AUDIO_CAPTURE
+	bool "Send I2S microphone audio on the unicast source"
+	depends on SAMPLE_BT_AUDIO_PLAYBACK_SINK_I2S
+	depends on SAMPLE_BT_AUDIO_PLAYBACK_48KHZ
+	depends on SAMPLE_BT_AUDIO_PLAYBACK_CODEC_CLOCK_CONTROLLER
+	depends on $(dt_alias_enabled,i2s-rx0)
+	depends on BT_ASCS_MAX_ASE_SRC_COUNT = 1
+	select SAMPLE_BT_AUDIO_PLAYBACK_FULL_DUPLEX
+	help
+	  Capture 48 kHz stereo PCM and encode the onboard microphone as a 32 kHz,
+	  10 ms mono LC3 source. Playback and capture share the codec clocks
+	  and use a fixed 48 kHz PCM format. Playback accepts 10 ms frames.
