@@ -1,0 +1,14 @@
+identifier: jc3248w535en/esp32s3/procpu
+name: Guition JC3248W535EN
+type: mcu
+arch: xtensa
+toolchain:
+  - zephyr
+supported:
+  - uart
+  - gpio
+  - spi
+  - i2c
+  - counter
+  - entropy
+vendor: guition

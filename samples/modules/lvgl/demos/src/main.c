@@ -6,6 +6,9 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/display.h>
+#ifdef CONFIG_AXS15231B
+#include <zephyr/drivers/led.h>
+#endif
 #include <lvgl.h>
 #include <lvgl_mem.h>
 #include <lvgl_zephyr.h>
@@ -67,6 +70,14 @@ int main(void)
 		LOG_ERR("Failed to turn blanking off (error %d)", ret);
 		return 0;
 	}
+
+#ifdef CONFIG_AXS15231B
+	const struct device *backlight = DEVICE_DT_GET(DT_PARENT(DT_ALIAS(pwm_led0)));
+
+	if (!device_is_ready(backlight) || led_set_brightness(backlight, 0U, 30) != 0) {
+		LOG_WRN("backlight brightness not set via LED API");
+	}
+#endif
 
 #ifdef CONFIG_LV_Z_MEM_POOL_SYS_HEAP
 	lvgl_print_heap_info(false);

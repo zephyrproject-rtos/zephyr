@@ -14,6 +14,10 @@
 #include <zephyr/kernel.h>
 #include <lvgl_input_device.h>
 
+#ifdef CONFIG_AXS15231B
+#include <zephyr/drivers/led.h>
+#endif
+
 #define LOG_LEVEL CONFIG_LOG_DEFAULT_LEVEL
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(app);
@@ -148,6 +152,11 @@ int main(void)
 		LOG_ERR("Failed to turn blanking off (error %d)", ret);
 		return 0;
 	}
+
+#ifdef CONFIG_AXS15231B
+	const struct device *backlight = DEVICE_DT_GET(DT_PARENT(DT_ALIAS(pwm_led0)));
+	led_set_brightness(backlight, 0U, 30);
+#endif
 
 	while (1) {
 		if ((count % 100) == 0U) {
