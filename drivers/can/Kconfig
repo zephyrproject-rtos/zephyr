@@ -121,6 +121,7 @@ config CAN_QEMU_IFACE_NAME
 rsource "transceiver/Kconfig"
 
 # zephyr-keep-sorted-start
+rsource "Kconfig.ameba"
 rsource "Kconfig.bflb"
 rsource "Kconfig.esp32"
 rsource "Kconfig.fake"
