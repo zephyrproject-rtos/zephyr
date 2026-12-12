@@ -25,7 +25,8 @@ static int ntc_fixp_linear_interpolate(int x0, int y0, int x1, int y1, int x)
 		return y1;
 	}
 
-	return y0 + ((y1 - y0) * (x - x0) / (x1 - x0));
+	/* Use 64-bit intermediate: (y1 - y0) * (x - x0) can exceed INT32 range */
+	return y0 + (int)((int64_t)(y1 - y0) * (x - x0) / (x1 - x0));
 }
 
 /**
