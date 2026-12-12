@@ -1,0 +1,51 @@
+/*
+ * Copyright (c) 2026 GigaDevice Semiconductor Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+#include <gd/gd32h73x_75x/gd32h73x_75x.dtsi>
+
+/ {
+	soc {
+		timer30: timer@4000e800 {
+			compatible = "gd,gd32-timer";
+			reg = <0x4000e800 0x400>;
+			interrupts = <163 0>;
+			interrupt-names = "global";
+			clocks = <&cctl GD32_CLOCK_TIMER30>;
+			resets = <&rctl GD32_RESET_TIMER30>;
+			channels = <4>;
+			status = "disabled";
+
+			pwm {
+				compatible = "gd,gd32-pwm";
+				#pwm-cells = <3>;
+				status = "disabled";
+			};
+		};
+
+		timer31: timer@4000ec00 {
+			compatible = "gd,gd32-timer";
+			reg = <0x4000ec00 0x400>;
+			interrupts = <164 0>;
+			interrupt-names = "global";
+			clocks = <&cctl GD32_CLOCK_TIMER31>;
+			resets = <&rctl GD32_RESET_TIMER31>;
+			channels = <4>;
+			status = "disabled";
+
+			pwm {
+				compatible = "gd,gd32-pwm";
+				#pwm-cells = <3>;
+				status = "disabled";
+			};
+		};
+	};
+};
+
+&flash0 {
+	reg = <0x08000000 DT_SIZE_K(3840)>;
+	ranges = <0x0 0x08000000 DT_SIZE_K(3840)>;
+};
