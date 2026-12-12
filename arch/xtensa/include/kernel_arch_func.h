@@ -29,6 +29,11 @@ K_KERNEL_STACK_ARRAY_DECLARE(z_interrupt_stacks, CONFIG_MP_MAX_NUM_CPUS,
 void xtensa_xclib_init(void);
 #endif
 
+#if XTENSA_HPINT_LEVELS > 0
+/* Point every CPU at its stacks for the interrupt levels above XCHAL_EXCM_LEVEL */
+void xtensa_hpint_stacks_init(void);
+#endif
+
 static ALWAYS_INLINE void arch_kernel_init(void)
 {
 #if defined(CONFIG_XTENSA_LIBC)

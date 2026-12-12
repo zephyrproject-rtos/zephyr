@@ -599,27 +599,57 @@ __unused static void xtensa_handle_irq_lvl(int irq_lvl)
 		return return_to(interrupted_stack);                                               \
 	}
 
-#if MAX_INTR_LEVEL >= 2 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 2)
+/**
+ * @brief Define the C handler xtensa_int\<l\>_c() of a level @p l above XCHAL_EXCM_LEVEL.
+ *
+ * It only dispatches the ISRs of the level. irq_lock() does not mask these
+ * levels, so their ISRs must not call kernel APIs.
+ *
+ * @param l Interrupt level.
+ */
+#define DEF_HPINT_C_HANDLER(l)                                                                     \
+	__unused void xtensa_int##l##_c(void)                                                      \
+	{                                                                                          \
+		xtensa_handle_irq_lvl(l);                                                          \
+	}
+
+/* Level l has a C handler: it exists and is not the NMI level */
+#define INT_C_HANDLER_LEVEL(l)                                                                     \
+	((MAX_INTR_LEVEL >= (l)) && (!XCHAL_HAVE_NMI || (XCHAL_NMILEVEL != (l))))
+
+#if INT_C_HANDLER_LEVEL(2) && XTENSA_HPINT_LEVEL(2)
+DEF_HPINT_C_HANDLER(2)
+#elif INT_C_HANDLER_LEVEL(2)
 DEF_INT_C_HANDLER(2)
 #endif
 
-#if MAX_INTR_LEVEL >= 3 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 3)
+#if INT_C_HANDLER_LEVEL(3) && XTENSA_HPINT_LEVEL(3)
+DEF_HPINT_C_HANDLER(3)
+#elif INT_C_HANDLER_LEVEL(3)
 DEF_INT_C_HANDLER(3)
 #endif
 
-#if MAX_INTR_LEVEL >= 4 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 4)
+#if INT_C_HANDLER_LEVEL(4) && XTENSA_HPINT_LEVEL(4)
+DEF_HPINT_C_HANDLER(4)
+#elif INT_C_HANDLER_LEVEL(4)
 DEF_INT_C_HANDLER(4)
 #endif
 
-#if MAX_INTR_LEVEL >= 5 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 5)
+#if INT_C_HANDLER_LEVEL(5) && XTENSA_HPINT_LEVEL(5)
+DEF_HPINT_C_HANDLER(5)
+#elif INT_C_HANDLER_LEVEL(5)
 DEF_INT_C_HANDLER(5)
 #endif
 
-#if MAX_INTR_LEVEL >= 6 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 6)
+#if INT_C_HANDLER_LEVEL(6) && XTENSA_HPINT_LEVEL(6)
+DEF_HPINT_C_HANDLER(6)
+#elif INT_C_HANDLER_LEVEL(6)
 DEF_INT_C_HANDLER(6)
 #endif
 
-#if MAX_INTR_LEVEL >= 7 && (!XCHAL_HAVE_NMI || XCHAL_NMILEVEL != 7)
+#if INT_C_HANDLER_LEVEL(7) && XTENSA_HPINT_LEVEL(7)
+DEF_HPINT_C_HANDLER(7)
+#elif INT_C_HANDLER_LEVEL(7)
 DEF_INT_C_HANDLER(7)
 #endif
 
@@ -627,16 +657,48 @@ DEF_INT_C_HANDLER(7)
 /**
  * @brief C handler for the non-maskable interrupt.
  *
- * @param interrupted_stack Interrupt stack frame of the interrupted context.
- *
- * @return Switch handle of the context to return to.
+ * The NMI cannot be masked, so its ISR must not call kernel APIs.
  */
-__unused void *xtensa_nmi_c(void *interrupted_stack)
+__unused void xtensa_nmi_c(void)
 {
-	usage_stop();
 	_sw_isr_table[XCHAL_NMI_INTERRUPT].isr(
 		_sw_isr_table[XCHAL_NMI_INTERRUPT].arg);
-	return return_to(interrupted_stack);
+}
+#endif
+
+#if XTENSA_HPINT_LEVELS > 0
+/* Stack the C handler of a level above EXCM needs below the saved frame */
+#define HPINT_C_STACK_MIN 128
+
+BUILD_ASSERT((CONFIG_XTENSA_HPINT_STACK_SIZE % ARCH_STACK_PTR_ALIGN) == 0,
+	     "CONFIG_XTENSA_HPINT_STACK_SIZE must be a multiple of the stack alignment");
+BUILD_ASSERT(CONFIG_XTENSA_HPINT_STACK_SIZE >= (sizeof(_xtensa_hpint_frame_t) + HPINT_C_STACK_MIN),
+	     "CONFIG_XTENSA_HPINT_STACK_SIZE too small for the saved registers");
+
+K_KERNEL_STACK_ARRAY_DEFINE(z_xtensa_hpint_stacks, CONFIG_MP_MAX_NUM_CPUS * XTENSA_HPINT_LEVELS,
+			    CONFIG_XTENSA_HPINT_STACK_SIZE);
+
+void xtensa_hpint_stacks_init(void)
+{
+	for (int cpu = 0; cpu < CONFIG_MP_MAX_NUM_CPUS; cpu++) {
+		int slot = 0;
+
+		for (int l = XCHAL_EXCM_LEVEL + 1; l <= XTENSA_HPINT_MAX_LEVEL; l++) {
+			int n = (cpu * XTENSA_HPINT_LEVELS) + slot;
+			char *frame;
+
+			if (!XTENSA_HPINT_LEVEL(l)) {
+				continue;
+			}
+
+			frame = K_KERNEL_STACK_BUFFER(z_xtensa_hpint_stacks[n]) +
+				K_KERNEL_STACK_SIZEOF(z_xtensa_hpint_stacks[n]) -
+				sizeof(_xtensa_hpint_frame_t);
+			_kernel.cpus[cpu].arch.hpint_ar[slot] =
+				(uintptr_t *)(frame + offsetof(_xtensa_hpint_frame_t, ar));
+			slot++;
+		}
+	}
 }
 #endif
 
