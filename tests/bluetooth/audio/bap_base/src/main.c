@@ -15,6 +15,7 @@
 #include <zephyr/bluetooth/audio/audio.h>
 #include <zephyr/bluetooth/audio/bap.h>
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/data.h>
 #include <zephyr/toolchain.h>
 #include <zephyr/ztest_assert.h>
 #include <zephyr/ztest_test.h>
@@ -168,6 +169,60 @@ ZTEST_F(bap_base_test_suite, test_base_get_base_from_ad_inval_param_uuid)
 	zassert_is_null(base);
 }
 
+/* Test that the same BIS index in a subgroup returns invalid BASE */
+static ZTEST_F(bap_base_test_suite, test_base_get_base_from_ad_inval_dup_bis_index_in_subgroup)
+{
+	const uint8_t inval_base_data[] = {
+		0x51U, 0x18U,                      /* uuid */
+		0x40U, 0x9CU, 0x00U,               /* pd */
+		0x01U,                             /* subgroup count */
+		0x02U,                             /* Subgroup 1: bis count */
+		0x06U, 0x00U, 0x00U, 0x00U, 0x00U, /* LC3 codec_id */
+		0x00U,                             /* cc length */
+		0x00U,                             /* meta length */
+		0x01U,                             /* bis index */
+		0x00U,                             /* bis cc length */
+		0x01U,                             /* duplicated bis index */
+		0x00U,                             /* bis cc length */
+	};
+	const struct bt_data ad = {
+		.type = 0x16U, /* service data */
+		.data_len = sizeof(inval_base_data),
+		.data = inval_base_data,
+	};
+
+	zassert_is_null(bt_bap_base_get_base_from_ad(&ad));
+}
+
+/* Test that the same BIS index in multiple subgroups returns invalid BASE */
+static ZTEST_F(bap_base_test_suite, test_base_get_base_from_ad_inval_dup_bis_index_in_base)
+{
+	const uint8_t inval_base_data[] = {
+		0x51U, 0x18U,                      /* uuid */
+		0x40U, 0x9CU, 0x00U,               /* pd */
+		0x02U,                             /* subgroup count */
+		0x01U,                             /* Subgroup 1: bis count */
+		0x06U, 0x00U, 0x00U, 0x00U, 0x00U, /* LC3 codec_id */
+		0x00U,                             /* cc length */
+		0x00U,                             /* meta length */
+		0x01U,                             /* bis index */
+		0x00U,                             /* bis cc length */
+		0x01U,                             /* Subgroup 2: bis count */
+		0x06U, 0x00U, 0x00U, 0x00U, 0x00U, /* LC3 codec_id */
+		0x00U,                             /* cc length */
+		0x00U,                             /* meta length */
+		0x01U,                             /* bis index */
+		0x00U,                             /* bis cc length */
+	};
+	const struct bt_data ad = {
+		.type = 0x16U, /* service data */
+		.data_len = sizeof(inval_base_data),
+		.data = inval_base_data,
+	};
+
+	zassert_is_null(bt_bap_base_get_base_from_ad(&ad));
+}
+
 ZTEST_F(bap_base_test_suite, test_base_get_size)
 {
 	const struct bt_bap_base *base = bt_bap_base_get_base_from_ad(&fixture->valid_base_ad);
@@ -302,6 +357,66 @@ ZTEST_F(bap_base_test_suite, test_base_foreach_subgroup_inval_param_null_cb)
 
 	ret = bt_bap_base_foreach_subgroup(base, NULL, NULL);
 	zassert_equal(ret, -EINVAL, "Unexpected return value: %d", ret);
+}
+
+/* Verify that a subgroup with multiple non-unique BIS indexes are rejected by
+ * bt_bap_base_foreach_subgroup
+ */
+static ZTEST_F(bap_base_test_suite, test_base_foreach_subgroup_inval_dup_bis_index_in_subgroup)
+{
+	const uint8_t inval_base_data[] = {
+		0x51U, 0x18U,                      /* uuid */
+		0x40U, 0x9CU, 0x00U,               /* pd */
+		0x01U,                             /* subgroup count */
+		0x02U,                             /* Subgroup 1: bis count */
+		0x06U, 0x00U, 0x00U, 0x00U, 0x00U, /* LC3 codec_id */
+		0x00U,                             /* cc length */
+		0x00U,                             /* meta length */
+		0x01U,                             /* bis index */
+		0x00U,                             /* bis cc length */
+		0x01U,                             /* duplicated bis index */
+		0x00U,                             /* bis cc length */
+	};
+	const struct bt_bap_base *base =
+		(struct bt_bap_base *)&inval_base_data[2]; /* data after the UUID */
+	size_t count = 0U;
+	int ret;
+
+	ret = bt_bap_base_foreach_subgroup(base, test_base_foreach_subgroup_cb, &count);
+	zassert_equal(ret, -EINVAL, "Unexpected return value: %d", ret);
+	zassert_equal(count, 0x00U, "Unexpected subgroup count value: %u", count);
+}
+
+/* Verify that a base with multiple subgroup with non-unique BIS indexes are rejected by
+ * bt_bap_base_foreach_subgroup
+ */
+static ZTEST_F(bap_base_test_suite, test_base_foreach_subgroup_inval_dup_bis_index_in_base)
+{
+	const uint8_t inval_base_data[] = {
+		0x51U, 0x18U,                      /* uuid */
+		0x40U, 0x9CU, 0x00U,               /* pd */
+		0x02U,                             /* subgroup count */
+		0x01U,                             /* Subgroup 1: bis count */
+		0x06U, 0x00U, 0x00U, 0x00U, 0x00U, /* LC3 codec_id */
+		0x00U,                             /* cc length */
+		0x00U,                             /* meta length */
+		0x01U,                             /* bis index */
+		0x00U,                             /* bis cc length */
+		0x01U,                             /* Subgroup 2: bis count */
+		0x06U, 0x00U, 0x00U, 0x00U, 0x00U, /* LC3 codec_id */
+		0x00U,                             /* cc length */
+		0x00U,                             /* meta length */
+		0x01U,                             /* bis index */
+		0x00U,                             /* bis cc length */
+	};
+	const struct bt_bap_base *base =
+		(struct bt_bap_base *)&inval_base_data[2]; /* data after the UUID */
+	size_t count = 0U;
+	int ret;
+
+	ret = bt_bap_base_foreach_subgroup(base, test_base_foreach_subgroup_cb, &count);
+	zassert_equal(ret, -EINVAL, "Unexpected return value: %d", ret);
+	zassert_equal(count, 0x01U, "Unexpected subgroup count value: %u", count);
 }
 
 static bool test_base_get_subgroup_codec_id_cb(const struct bt_bap_base_subgroup *subgroup,
