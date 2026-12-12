@@ -20,4 +20,5 @@ supported:
   - pinctrl
   - spi
   - watchdog
+  - rtc
 vendor: infineon
