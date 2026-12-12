@@ -3080,9 +3080,18 @@ static int smp_send_security_req(struct bt_conn *conn)
 
 	atomic_set_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_REQ);
 
-	/* SMP timer is not restarted for SecRequest so don't use smp_send */
+	/* Core 7.0 Vol 3 Part H 3.4: transmitting the Security Request
+	 * restarts the Security Manager Timer, so that the procedure fails
+	 * if the Central never answers. Start it before sending: the answer
+	 * can complete the procedure, which stops the timer, before
+	 * bt_l2cap_send_pdu() returns.
+	 */
+	err = bt_work_reschedule(&smp->work, SMP_TIMEOUT);
+	__ASSERT(err >= 0, "SMP timer not started (err %d)", err);
+
 	err = bt_l2cap_send_pdu(&smp->chan, req_buf, NULL, NULL);
 	if (err) {
+		(void)k_work_cancel_delayable(&smp->work);
 		net_buf_unref(req_buf);
 		atomic_clear_bit(smp->flags, SMP_FLAG_SEC_REQ);
 		atomic_clear_bit(smp->allowed_cmds, BT_SMP_CMD_PAIRING_REQ);
@@ -4958,6 +4967,13 @@ static void bt_smp_encrypt_change(struct bt_l2cap_chan *chan,
 			/* Fail as if it happened during key distribution */
 			atomic_set_bit(smp->flags, SMP_FLAG_KEYS_DISTR);
 			smp_pairing_complete(smp, smp_err);
+		} else {
+			/* An encryption with existing keys failed, and
+			 * bt_conn_security_changed(), which this runs from,
+			 * reports it. As after one that succeeds, nothing of
+			 * the procedure that started it is pending any more.
+			 */
+			smp_reset(smp);
 		}
 
 		return;
