@@ -114,9 +114,13 @@ static void dyn_cb(const struct k_thread *thread, void *user_data)
 {
 	struct dyn_cb_data *const data = (struct dyn_cb_data *)user_data;
 
-	if (data->stack == (k_thread_stack_t *)thread->stack_info.start) {
+	/* Compare the stack object itself: stack_info.start is the start of the
+	 * thread-writable area, which is past any reserved area or guard, and is
+	 * a virtual address with memory mapped stacks.
+	 */
+	if (data->stack == thread->stack_obj) {
 		__ASSERT(data->tid == NULL, "stack %p is associated with more than one thread!",
-			 (void *)thread->stack_info.start);
+			 (void *)data->stack);
 		data->tid = (k_tid_t)thread;
 	}
 }
