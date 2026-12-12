@@ -34,6 +34,7 @@ K_SEM_DEFINE(sem, 0, 1);
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST(queue_api_1cpu, test_queue_get_fail)
 {
@@ -70,6 +71,9 @@ static void tThread_entry(void *p1, void *p2, void *p3)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_append_list()
+ * @verifies ZEP-SRS-20-11
+ * @verifies ZEP-SRS-20-25
+ * @verifies ZEP-SRS-20-26
  */
 ZTEST(queue_api, test_queue_append_list_error)
 {
@@ -116,6 +120,8 @@ ZTEST(queue_api, test_queue_append_list_error)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_merge_slist()
+ * @verifies ZEP-SRS-20-12
+ * @verifies ZEP-SRS-20-26
  */
 ZTEST(queue_api, test_queue_merge_list_error)
 {
@@ -148,6 +154,7 @@ ZTEST(queue_api, test_queue_merge_list_error)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_init()
+ * @verifies ZEP-SRS-20-2
  */
 ZTEST_USER(queue_api, test_queue_init_null)
 {
@@ -164,6 +171,7 @@ ZTEST_USER(queue_api, test_queue_init_null)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_alloc_append()
+ * @verifies ZEP-SRS-20-14
  */
 ZTEST_USER(queue_api, test_queue_alloc_append_null)
 {
@@ -183,6 +191,7 @@ ZTEST_USER(queue_api, test_queue_alloc_append_null)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_alloc_prepend()
+ * @verifies ZEP-SRS-20-14
  */
 ZTEST_USER(queue_api, test_queue_alloc_prepend_null)
 {
@@ -202,6 +211,7 @@ ZTEST_USER(queue_api, test_queue_alloc_prepend_null)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-6
  */
 ZTEST_USER(queue_api, test_queue_get_null)
 {
@@ -218,6 +228,7 @@ ZTEST_USER(queue_api, test_queue_get_null)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_is_empty()
+ * @verifies ZEP-SRS-20-7
  */
 ZTEST_USER(queue_api, test_queue_is_empty_null)
 {

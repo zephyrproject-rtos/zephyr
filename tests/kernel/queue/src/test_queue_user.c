@@ -84,6 +84,12 @@ void child_thread_get(void *p1, void *p2, void *p3)
  * @see k_queue_cancel_wait()
  * @see k_queue_peek_head()
  * @see k_queue_peek_tail()
+ * @verifies ZEP-SRS-20-3
+ * @verifies ZEP-SRS-20-6
+ * @verifies ZEP-SRS-20-8
+ * @verifies ZEP-SRS-20-9
+ * @verifies ZEP-SRS-20-15
+ * @verifies ZEP-SRS-20-27
  */
 ZTEST(queue_api_1cpu, test_queue_supv_to_user)
 {
@@ -152,6 +158,7 @@ ZTEST(queue_api_1cpu, test_queue_supv_to_user)
  *
  * @see k_queue_alloc_prepend()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-14
  */
 ZTEST_USER(queue_api, test_queue_alloc_prepend_user)
 {
@@ -194,6 +201,7 @@ ZTEST_USER(queue_api, test_queue_alloc_prepend_user)
  *
  * @see k_queue_alloc_append()
  * @see k_queue_get()
+ * @verifies ZEP-SRS-20-14
  */
 ZTEST_USER(queue_api, test_queue_alloc_append_user)
 {
@@ -236,6 +244,8 @@ ZTEST_USER(queue_api, test_queue_alloc_append_user)
  * @ingroup tests_kernel_queue
  *
  * @see k_queue_alloc_append()
+ * @verifies ZEP-SRS-20-14
+ * @verifies ZEP-SRS-20-22
  */
 ZTEST(queue_api, test_auto_free)
 {
