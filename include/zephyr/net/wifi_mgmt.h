@@ -1408,7 +1408,11 @@ struct wifi_11k_params {
 };
 
 /** Max regulatory channel number */
+#ifdef CONFIG_WIFI_HAS_6_GHZ
+#define MAX_REG_CHAN_NUM  67
+#else
 #define MAX_REG_CHAN_NUM  42
+#endif
 
 /** @brief Per-channel regulatory attributes */
 struct wifi_reg_chan_info {
