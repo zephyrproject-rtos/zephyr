@@ -13,6 +13,7 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/clock_control.h>
+#include <zephyr/drivers/clock_control/rockchip_rk3588.h>
 #include <zephyr/dt-bindings/clock/rk3588-cru.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -1275,11 +1276,65 @@ static int clock_control_rk3588_set_rate(const struct device *dev, clock_control
 	return ret;
 }
 
+static int clock_control_rk3588_configure(const struct device *dev, clock_control_subsys_t sys,
+					  void *data)
+{
+	const struct rk3588_cru_clk_sel *sel_cfg = data;
+	struct clock_control_rk3588_data *priv = dev->data;
+	const struct rk3588_cru_node *node = rk3588_cru_subsys_lookup(sys);
+	const struct rk3588_cru_node *parent;
+	uint32_t parent_id;
+	k_spinlock_key_t key;
+	uint32_t sel;
+	int ret = 0;
+
+	if (node == NULL) {
+		return -EINVAL;
+	}
+	if ((node->flags & RK3588_CLK_MUX) == 0U) {
+		return -ENOTSUP;
+	}
+	if ((sel_cfg == NULL) || (sel_cfg->clock_id != (uint32_t)(uintptr_t)sys)) {
+		return -EINVAL;
+	}
+
+	parent_id = sel_cfg->parent_id;
+
+	for (sel = 0U; sel < node->num_parents; sel++) {
+		if (node->parents[sel] == parent_id) {
+			break;
+		}
+	}
+	if (sel == node->num_parents) {
+		return -EINVAL;
+	}
+
+	parent = rk3588_cru_node_lookup(node->parents[sel]);
+	if (parent == NULL) {
+		return -ENOTSUP;
+	}
+
+	key = k_spin_lock(&priv->lock);
+	if (rk3588_cru_gate_is_enabled(DEVICE_MMIO_GET(dev), node)) {
+		ret = rk3588_cru_node_enable(DEVICE_MMIO_GET(dev), parent);
+	}
+	if (ret == 0) {
+		uint32_t mask = GENMASK(node->sel_width - 1U, 0U) << node->sel_shift;
+
+		sys_write32((mask << 16) | (sel << node->sel_shift),
+			    DEVICE_MMIO_GET(dev) + RK3588_CRU_CLKSEL_CON(node->con));
+	}
+	k_spin_unlock(&priv->lock, key);
+
+	return ret;
+}
+
 static DEVICE_API(clock_control, clock_control_rk3588_api) = {
 	.on = clock_control_rk3588_on,
 	.off = clock_control_rk3588_off,
 	.get_rate = clock_control_rk3588_get_rate,
 	.set_rate = clock_control_rk3588_set_rate,
+	.configure = clock_control_rk3588_configure,
 };
 
 static struct clock_control_rk3588_data rk3588_cru_data;
