@@ -106,7 +106,7 @@ struct i2c_enhance_config {
 	uint8_t prescale_scl_low;
 	uint8_t data_hold_time;
 	uint32_t clock_gate_offset;
-	int transfer_timeout_ms;
+	k_timeout_t transfer_timeout;
 	uint32_t scl_sda_low_timeout_ms;
 	bool target_enable;
 	bool target_pio_mode;
@@ -765,7 +765,7 @@ static int i2c_enhance_pio_transfer(const struct device *dev,
 			irq_enable(config->i2c_irq_base);
 		}
 		/* Wait for the transfer to complete */
-		res = k_sem_take(&data->device_sync_sem, K_MSEC(config->transfer_timeout_ms));
+		res = k_sem_take(&data->device_sync_sem, config->transfer_timeout);
 		/*
 		 * The irq will be enabled at the condition of start or
 		 * repeat start of I2C. If timeout occurs without being
@@ -983,7 +983,7 @@ static int i2c_enhance_cq_transfer(const struct device *dev,
 		irq_enable(config->i2c_irq_base);
 	}
 	/* Wait for the transfer to complete */
-	res = k_sem_take(&data->device_sync_sem, K_MSEC(config->transfer_timeout_ms));
+	res = k_sem_take(&data->device_sync_sem, config->transfer_timeout);
 
 	irq_disable(config->i2c_irq_base);
 
@@ -1777,7 +1777,7 @@ static DEVICE_API(i2c, i2c_enhance_driver_api) = {
 		.prescale_scl_low = DT_INST_PROP_OR(inst, prescale_scl_low, 0), \
 		.data_hold_time = DT_INST_PROP_OR(inst, data_hold_time, 0),     \
 		.clock_gate_offset = DT_INST_PROP(inst, clock_gate_offset),     \
-		.transfer_timeout_ms = I2C_DT_INST_TRANSFER_TIMEOUT_MS(inst),   \
+		.transfer_timeout = I2C_DT_INST_TRANSFER_TIMEOUT(inst),         \
 		.scl_sda_low_timeout_ms =                                       \
 			DT_INST_PROP_OR(inst,                                   \
 					scl_sda_low_timeout,                    \
