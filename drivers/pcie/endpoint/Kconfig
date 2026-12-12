@@ -1,6 +1,7 @@
 # PCIe Endpoint configuration options
 
-# Copyright 2020 Broadcom
+# SPDX-FileCopyrightText: Copyright 2020 Broadcom
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
 menuconfig PCIE_ENDPOINT
@@ -16,6 +17,28 @@ source "subsys/logging/Kconfig.template.log_config"
 
 comment "PCIe Endpoint Drivers"
 
+menuconfig PCIE_EPC
+	bool "PCI Endpoint Controller (EPC) framework"
+	help
+	  Enable the PCI endpoint controller (EPC) and endpoint function
+	  (EPF) framework. The framework splits endpoint support into
+	  endpoint controller drivers, which program the endpoint hardware,
+	  and endpoint function, which implement the behavior of a PCI
+	  function exposed to the host.
+
+if PCIE_EPC
+
+config PCIE_EPC_INIT_PRIORITY
+	int "PCI EPC driver init priority"
+	default 80
+	help
+	  Initialization priority of the PCI EPC drivers. It must be larger
+	  than the initialization priority of the PCIe host controller the
+	  EPC device is attached to, if any.
+
+endif # PCIE_EPC
+
 source "drivers/pcie/endpoint/Kconfig.iproc"
+source "drivers/pcie/endpoint/Kconfig.qemu"
 
 endif # PCIE_ENDPOINT
