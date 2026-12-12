@@ -28,6 +28,30 @@ config MCUX_DCNANO_LCDIF_FB_NUM
 	  implements double framebuffering by always calling display_write with
 	  a buffer equal in size to the connected panel.
 
+config MCUX_DCNANO_LCDIF_PLANE_NUM
+	int "Overlay planes"
+	default 0
+	range 0 2 if $(dt_compat_any_has_prop,$(DT_COMPAT_NXP_DCNANO_LCDIF),version,DC8000)
+	range 0 0
+	help
+	  Number of overlay planes exposed above plane 0, the video layer:
+	  0 to 2 on the DC8000, which has two overlay layers, and 0 on the
+	  DCnano, which has none. The display reports 1 + this number of
+	  planes.
+
+	  display_set_plane() copies a plane whose buffer the layer cannot
+	  read in place, a line stride that is not a multiple of 64 bytes or
+	  an unaligned address, to a buffer of the driver: plane 0 to a
+	  driver framebuffer, an overlay plane to one of its own
+	  MCUX_DCNANO_LCDIF_FB_NUM plane buffers. A plane buffer has the size
+	  of a driver framebuffer and is placed in the same memory: the
+	  ext-ram region when the LCDIF node sets it, else the default RAM.
+	  The driver allocates FB_NUM * (PLANE_NUM + 1) buffers:
+
+	  - FB_NUM 1, PLANE_NUM 1: 1 framebuffer and 1 plane buffer, 2 in total.
+	  - FB_NUM 2, PLANE_NUM 1: 2 framebuffers and 2 plane buffers, 4 in total.
+	  - FB_NUM 2, PLANE_NUM 2: 2 framebuffers and 2 * 2 plane buffers,
+	    6 in total.
 
 config MCUX_DCNANO_LCDIF_MAINTAIN_CACHE
 	bool "Maintain cache coherency"
@@ -36,5 +60,16 @@ config MCUX_DCNANO_LCDIF_MAINTAIN_CACHE
 	  Maintain cache coherency for LCDIF framebuffer. This is generally
 	  required, unless an external framebuffer is utilized with custom
 	  caching settings, or caching is disabled.
+
+config MCUX_DCNANO_LCDIF_START_ON_INIT
+	bool "Start the DCNano LCDIF display driver during initialization"
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_NXP_DCNANO_LCDIF),version,dc8000)
+	help
+	  Start the display at initialization instead of at the first
+	  display_write() or display_commit(). Panel controllers that need the
+	  pixel stream before they accept commands, such as MIPI DSI panels in
+	  video mode, require it. The first driver framebuffer is shown when
+	  there is one; without one the display shows its background color
+	  until the first write.
 
 endif # DISPLAY_MCUX_DCNANO_LCDIF

@@ -24,9 +24,56 @@ LOG_MODULE_REGISTER(display_mcux_dcnano_lcdif, CONFIG_DISPLAY_LOG_LEVEL);
 
 #if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
 #define MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN (64)
+
+#define MCUX_DCNANO_LCDIF_FORMATS                                                                  \
+	(PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_ARGB_8888 | PIXEL_FORMAT_RGB_888 |                    \
+	 PIXEL_FORMAT_BGR_888 | PIXEL_FORMAT_ABGR_8888 | PIXEL_FORMAT_RGBA_8888 |                  \
+	 PIXEL_FORMAT_BGRA_8888)
+
+#define MCUX_DCNANO_LCDIF_BLEND_MODES                                                              \
+	(DISPLAY_BLEND_NONE | DISPLAY_BLEND_COVERAGE | DISPLAY_BLEND_PREMULTIPLIED)
 #else
 #define MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN (1)
+
+#define MCUX_DCNANO_LCDIF_FORMATS (PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_ARGB_8888)
+
+#define MCUX_DCNANO_LCDIF_BLEND_MODES 0U
 #endif
+
+/* The video layer, plane 0, then the overlays stacked in this order over the background */
+#define MCUX_DCNANO_LCDIF_NUM_PLANES (1U + CONFIG_MCUX_DCNANO_LCDIF_PLANE_NUM)
+
+/* Layer size and position fields are 12-bit, the stride 17-bit */
+#define MCUX_DCNANO_LCDIF_MAX_DIM    0xFFFU
+#define MCUX_DCNANO_LCDIF_MAX_STRIDE 0x1FFFFU
+
+/*
+ * Bytes of a driver framebuffer or plane buffer of @p w x @p h pixels: 4 bytes
+ * per pixel, the largest format, and lines aligned for the layers
+ */
+#define MCUX_DCNANO_LCDIF_BUF_BYTES(w, h)                                                          \
+	((h) * ROUND_UP((w) * 4U, MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN))
+
+/* Longer than any frame: a frame done that does not come means the display is not running */
+#define MCUX_DCNANO_LCDIF_FRAME_TIMEOUT K_MSEC(200)
+
+/*
+ * State of one hardware layer. Staging a layer only updates the staged
+ * configuration and sets dirty; the commit programs the dirty layers
+ * and, once the frame done shows the hardware loaded them, moves the staged
+ * buffer to held.
+ */
+struct mcux_dcnano_lcdif_plane {
+	/* Configuration the next commit programs; a NULL buf disables the layer */
+	struct display_plane_config staged;
+	/*
+	 * Buffer the layer reads now. It must stay valid until a later commit
+	 * replaces it; display_get_framebuffer() returns it for plane 0.
+	 */
+	const void *held;
+	/* staged differs from what the hardware has; the next commit programs it */
+	bool dirty;
+};
 
 struct mcux_dcnano_lcdif_config {
 	LCDIF_Type *base;
@@ -41,10 +88,12 @@ struct mcux_dcnano_lcdif_config {
 };
 
 struct mcux_dcnano_lcdif_data {
-	/* Pointer to active framebuffer */
-	const uint8_t *active_fb;
+	/* Pixel format */
+	pixel_format_t format;
 	uint8_t *fb[CONFIG_MCUX_DCNANO_LCDIF_FB_NUM];
 	lcdif_fb_config_t fb_config;
+	/* Pixel format of the driver framebuffers and of display_write() */
+	pixel_format_t pixel_format;
 	uint8_t pixel_bytes;
 	uint16_t pitch_bytes;
 	struct k_sem sem;
@@ -54,6 +103,9 @@ struct mcux_dcnano_lcdif_data {
 	uint8_t next_idx;
 	/* The next framebuffer contains an unfinished partial update. */
 	bool draw_pending;
+	struct mcux_dcnano_lcdif_plane planes[MCUX_DCNANO_LCDIF_NUM_PLANES];
+	/* Serializes writes, staging and commits across the threads driving the planes */
+	struct k_mutex lock;
 };
 
 static void mcux_dcnano_lcdif_flush_rows(uint8_t *row, size_t row_bytes, size_t pitch_bytes,
@@ -67,46 +119,446 @@ static void mcux_dcnano_lcdif_flush_rows(uint8_t *row, size_t row_bytes, size_t 
 #endif
 }
 
-static int mcux_dcnano_lcdif_write(const struct device *dev, const uint16_t x,
-			     const uint16_t y,
-			     const struct display_buffer_descriptor *desc,
-			     const void *buf)
+static int mcux_dcnano_lcdif_hal_format(pixel_format_t fmt, lcdif_fb_config_t *fb)
+{
+	switch (fmt) {
+	case PIXEL_FORMAT_RGB_565:
+		fb->format = kLCDIF_PixelFormatRGB565;
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+		fb->inOrder = kLCDIF_PixelInputOrderARGB;
+#endif
+		break;
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+	case PIXEL_FORMAT_RGB_888:
+		fb->format = kLCDIF_PixelFormatRGB888;
+		fb->inOrder = kLCDIF_PixelInputOrderARGB;
+		break;
+	case PIXEL_FORMAT_BGR_888:
+		fb->format = kLCDIF_PixelFormatRGB888;
+		fb->inOrder = kLCDIF_PixelInputOrderABGR;
+		break;
+	case PIXEL_FORMAT_ARGB_8888:
+		fb->format = kLCDIF_PixelFormatARGB8888;
+		fb->inOrder = kLCDIF_PixelInputOrderARGB;
+		break;
+	case PIXEL_FORMAT_ABGR_8888:
+		fb->format = kLCDIF_PixelFormatARGB8888;
+		fb->inOrder = kLCDIF_PixelInputOrderABGR;
+		break;
+	case PIXEL_FORMAT_RGBA_8888:
+		fb->format = kLCDIF_PixelFormatARGB8888;
+		fb->inOrder = kLCDIF_PixelInputOrderRGBA;
+		break;
+	case PIXEL_FORMAT_BGRA_8888:
+		fb->format = kLCDIF_PixelFormatARGB8888;
+		fb->inOrder = kLCDIF_PixelInputOrderBGRA;
+		break;
+#else
+	case PIXEL_FORMAT_ARGB_8888:
+		/* The legacy layer ignores the alpha byte */
+		fb->format = kLCDIF_PixelFormatXRGB8888;
+		break;
+#endif
+	default:
+		return -ENOTSUP;
+	}
+
+	return 0;
+}
+
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+/*
+ * Map the blend mode and plane alpha of an overlay onto the layer blend,
+ * C = Fs x Cs + Fd x Cd, where the upper layer is the source:
+ * - opaque: Fs = Ag, Fd = 1 - Ag, or no blend at all when Ag is 255;
+ * - straight alpha: As'' = As x Ag, Fs = As'', Fd = 1 - As'';
+ * - premultiplied: Fs = 1, Fd = 1 - As. The layer has one modified alpha for
+ *   both factors, so a plane alpha below 255 cannot scale it.
+ */
+static int mcux_dcnano_lcdif_blend_config(const struct display_plane_config *cfg,
+					  lcdif_layer_alpha_blend_config_t *blend)
+{
+	*blend = (lcdif_layer_alpha_blend_config_t){0};
+
+	switch (cfg->blend_mode) {
+	case DISPLAY_BLEND_NONE:
+		if (cfg->alpha == 255U) {
+			return 0;
+		}
+		blend->srcGlobalAlphaMode = kLCDIF_AlphaGlobal;
+		break;
+	case DISPLAY_BLEND_COVERAGE:
+		blend->srcGlobalAlphaMode = kLCDIF_AlphaScaled;
+		break;
+	case DISPLAY_BLEND_PREMULTIPLIED:
+		if (cfg->alpha != 255U) {
+			return -ENOTSUP;
+		}
+		blend->enable = 1U;
+		blend->srcGlobalAlphaMode = kLCDIF_AlphaLocal;
+		blend->srcFactorMode = kLCDIF_AlphaFactorOne;
+		blend->dstFactorMode = kLCDIF_AlphaFactorInversed;
+		blend->useSrcAlpha = 1U;
+		blend->srcGlobalAlpha = 255U;
+		return 0;
+	default:
+		return -ENOTSUP;
+	}
+
+	blend->enable = 1U;
+	blend->srcAlphaMode = kLCDIF_AlphaStraight;
+	blend->srcFactorMode = kLCDIF_AlphaFactorStraight;
+	blend->useSrcAlpha = 1U;
+	blend->dstFactorMode = kLCDIF_AlphaFactorInversed;
+	blend->useDstAlpha = 0U;
+	blend->srcGlobalAlpha = cfg->alpha;
+
+	return 0;
+}
+#endif
+
+/*
+ * Write the staged configuration of a plane to its layer registers: plane 0
+ * is the video layer, plane N (N >= 1) the overlay layer N - 1 of the HAL,
+ * whose overlay index starts at 0. A NULL buffer disables the layer. On the
+ * DC8000 the registers are shadowed: the layer changes only at the frame
+ * start after LCDIF_SetUpdateReady(), so a commit programs all dirty layers
+ * first and they switch together.
+ */
+static void mcux_dcnano_lcdif_program_layer(const struct device *dev, uint8_t plane)
+{
+	const struct mcux_dcnano_lcdif_config *config = dev->config;
+	struct mcux_dcnano_lcdif_data *data = dev->data;
+	const struct display_plane_config *cfg = &data->planes[plane].staged;
+	lcdif_fb_config_t fb_config = {0};
+	uint32_t stride = 0U;
+
+	if (cfg->buf != NULL) {
+		(void)mcux_dcnano_lcdif_hal_format(cfg->pixel_format, &fb_config);
+		fb_config.enable = true;
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+		if (plane != 0U) {
+			(void)mcux_dcnano_lcdif_blend_config(cfg, &fb_config.alpha);
+		}
+		fb_config.rotateFlipMode = kLCDIF_Rotate0;
+		fb_config.topLeftX = cfg->x;
+		fb_config.topLeftY = cfg->y;
+		fb_config.width = cfg->desc.width;
+		fb_config.height = cfg->desc.height;
+#endif
+		stride =
+			cfg->desc.pitch * DISPLAY_BITS_PER_PIXEL(cfg->pixel_format) / BITS_PER_BYTE;
+#if defined(CONFIG_HAS_MCUX_CACHE) && defined(CONFIG_MCUX_DCNANO_LCDIF_MAINTAIN_CACHE)
+		CACHE64_CleanCacheByRange((uint32_t)cfg->buf, cfg->desc.buf_size);
+#endif
+	}
+
+	if (plane == 0U) {
+		if (cfg->buf != NULL) {
+			LCDIF_SetFrameBufferStride(config->base, 0, stride);
+			LCDIF_SetFrameBufferAddr(config->base, 0, (uint32_t)cfg->buf);
+		}
+		LCDIF_SetFrameBufferConfig(config->base, 0, &fb_config);
+	} else {
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+		if (cfg->buf != NULL) {
+			LCDIF_SetOverlayLayerStride(config->base, 0, stride, plane - 1U);
+			LCDIF_SetOverlayLayerAddr(config->base, 0, (uint32_t)cfg->buf, plane - 1U);
+		}
+		LCDIF_SetOverlayLayerConfig(config->base, 0, &fb_config, plane - 1U);
+#endif
+	}
+}
+
+/*
+ * Program every dirty layer and wait for the end of the frame that loads
+ * them: from then on the new buffers are read and the previous ones are free.
+ * On the DC8000 the shadow registers are marked valid so that all layers load
+ * at the same frame start.
+ */
+static int mcux_dcnano_lcdif_commit_locked(const struct device *dev)
+{
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+	const struct mcux_dcnano_lcdif_config *config = dev->config;
+#endif
+	struct mcux_dcnano_lcdif_data *data = dev->data;
+	bool any = false;
+	int ret = 0;
+
+	for (uint8_t i = 0; i < MCUX_DCNANO_LCDIF_NUM_PLANES; i++) {
+		if (data->planes[i].dirty) {
+			mcux_dcnano_lcdif_program_layer(dev, i);
+			any = true;
+		}
+	}
+	if (!any) {
+		return 0;
+	}
+
+	k_sem_reset(&data->sem);
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+	LCDIF_Start(config->base);
+	LCDIF_SetUpdateReady(config->base);
+#endif
+
+	if (k_sem_take(&data->sem, MCUX_DCNANO_LCDIF_FRAME_TIMEOUT) != 0) {
+		LOG_ERR("No frame done: display not running");
+		ret = -EIO;
+	}
+
+	for (uint8_t i = 0; i < MCUX_DCNANO_LCDIF_NUM_PLANES; i++) {
+		struct mcux_dcnano_lcdif_plane *plane = &data->planes[i];
+
+		if (plane->dirty) {
+			plane->held = plane->staged.buf;
+			plane->dirty = false;
+		}
+	}
+
+	return ret;
+}
+
+/*
+ * Pixels per line that make a line a multiple of MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN
+ * bytes, the stride the layers read
+ */
+static uint8_t mcux_dcnano_lcdif_width_align(pixel_format_t fmt)
+{
+	uint8_t bytes = DISPLAY_BITS_PER_PIXEL(fmt) / BITS_PER_BYTE;
+	uint8_t lowest_bit = bytes & (uint8_t)(~bytes + 1U);
+
+	return (uint8_t)MAX(1U, (uint32_t)MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN / lowest_bit);
+}
+
+/* Bytes of each driver buffer, the size MCUX_DCNANO_LCDIF_FRAMEBUFFER_DECL() gives them */
+static uint32_t mcux_dcnano_lcdif_plane_buf_bytes(const struct mcux_dcnano_lcdif_config *config)
+{
+	return MCUX_DCNANO_LCDIF_BUF_BYTES(config->dpi_config.panelWidth,
+					   config->dpi_config.panelHeight);
+}
+
+/*
+ * Driver buffer @p idx of @p plane, below CONFIG_MCUX_DCNANO_LCDIF_FB_NUM: a
+ * driver framebuffer for plane 0, else one of the plane buffers of the overlay
+ */
+static uint8_t *mcux_dcnano_lcdif_drv_buf(const struct device *dev, uint8_t plane, uint32_t idx)
+{
+	const struct mcux_dcnano_lcdif_config *config = dev->config;
+	struct mcux_dcnano_lcdif_data *data = dev->data;
+
+	if (plane == 0U) {
+		return data->fb[idx];
+	}
+
+	return config->fb_ptr + ((((uint32_t)plane * CONFIG_MCUX_DCNANO_LCDIF_FB_NUM) + idx) *
+				 mcux_dcnano_lcdif_plane_buf_bytes(config));
+}
+
+/*
+ * Copy the pixels of @p cfg to @p dst with a line stride the layers can read,
+ * and point @p staged at the copy
+ */
+static void mcux_dcnano_lcdif_copy_plane(uint8_t *dst, uint16_t dst_pitch,
+					 const struct display_plane_config *cfg,
+					 struct display_plane_config *staged)
+{
+	const uint8_t bytes = DISPLAY_BITS_PER_PIXEL(cfg->pixel_format) / BITS_PER_BYTE;
+	const uint8_t *src = cfg->buf;
+	const size_t src_stride = (size_t)cfg->desc.pitch * bytes;
+	const size_t dst_stride = (size_t)dst_pitch * bytes;
+	const size_t line_bytes = (size_t)cfg->desc.width * bytes;
+
+	for (uint16_t h = 0U; h < cfg->desc.height; h++) {
+		memcpy(dst + (h * dst_stride), src + (h * src_stride), line_bytes);
+	}
+
+	*staged = *cfg;
+	staged->buf = dst;
+	staged->desc.pitch = dst_pitch;
+	staged->desc.buf_size = dst_stride * cfg->desc.height;
+}
+
+static int mcux_dcnano_lcdif_get_plane_capabilities(const struct device *dev, uint8_t plane,
+						    struct display_plane_capabilities *caps)
+{
+	const struct mcux_dcnano_lcdif_config *config = dev->config;
+
+	if (plane >= MCUX_DCNANO_LCDIF_NUM_PLANES) {
+		return -EINVAL;
+	}
+
+	caps->supported_pixel_formats = MCUX_DCNANO_LCDIF_FORMATS;
+	caps->supported_blend_modes = (plane == 0U) ? 0U : MCUX_DCNANO_LCDIF_BLEND_MODES;
+	caps->max_width = config->dpi_config.panelWidth;
+	caps->max_height = config->dpi_config.panelHeight;
+	/*
+	 * A plane whose lines the layer cannot read is copied to a driver buffer.
+	 * Without one, the worst case over the formats: a 3-byte pixel needs the
+	 * most pixels per line.
+	 */
+	caps->width_align = (CONFIG_MCUX_DCNANO_LCDIF_FB_NUM > 0)
+				    ? 1U
+				    : mcux_dcnano_lcdif_width_align(PIXEL_FORMAT_RGB_888);
+
+	return 0;
+}
+
+static int mcux_dcnano_lcdif_set_plane(const struct device *dev, uint8_t plane,
+				       const struct display_plane_config *cfg)
+{
+	const struct mcux_dcnano_lcdif_config *config = dev->config;
+	struct mcux_dcnano_lcdif_data *data = dev->data;
+	const struct display_buffer_descriptor *desc = &cfg->desc;
+	const bool has_layers = DT_INST_ENUM_HAS_VALUE(0, version, dc8000);
+	lcdif_fb_config_t fb_config;
+	bool in_place = true;
+	uint16_t copy_pitch = 0U;
+	uint32_t copy_bytes = 0U;
+	uint32_t idx = 0U;
+	uint32_t stride;
+	int ret = 0;
+
+	if (plane >= MCUX_DCNANO_LCDIF_NUM_PLANES) {
+		LOG_WRN("Plane %u not supported (%u planes)", plane, MCUX_DCNANO_LCDIF_NUM_PLANES);
+		return -EINVAL;
+	}
+
+	if (cfg->buf != NULL) {
+		if (mcux_dcnano_lcdif_hal_format(cfg->pixel_format, &fb_config) != 0) {
+			return -ENOTSUP;
+		}
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+		if (plane != 0U && mcux_dcnano_lcdif_blend_config(cfg, &fb_config.alpha) != 0) {
+			return -ENOTSUP;
+		}
+#endif
+
+		stride = (uint32_t)desc->pitch * DISPLAY_BITS_PER_PIXEL(cfg->pixel_format) /
+			 BITS_PER_BYTE;
+		if (desc->width == 0U || desc->height == 0U || desc->pitch < desc->width ||
+		    desc->width > MCUX_DCNANO_LCDIF_MAX_DIM ||
+		    desc->height > MCUX_DCNANO_LCDIF_MAX_DIM ||
+		    cfg->x + desc->width > config->dpi_config.panelWidth ||
+		    cfg->y + desc->height > config->dpi_config.panelHeight ||
+		    desc->buf_size < stride * desc->height) {
+			return -EINVAL;
+		}
+
+		/* The layer reads lines of a multiple of 64 bytes from an aligned address */
+		in_place = stride <= MCUX_DCNANO_LCDIF_MAX_STRIDE &&
+			   (stride % MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN) == 0U &&
+			   ((uintptr_t)cfg->buf % LCDIF_FB_ALIGN) == 0U;
+		if (!in_place) {
+			if (CONFIG_MCUX_DCNANO_LCDIF_FB_NUM == 0) {
+				return -EINVAL;
+			}
+			copy_pitch = ROUND_UP(desc->width,
+					      mcux_dcnano_lcdif_width_align(cfg->pixel_format));
+			copy_bytes = (uint32_t)copy_pitch *
+				     DISPLAY_BITS_PER_PIXEL(cfg->pixel_format) / BITS_PER_BYTE *
+				     desc->height;
+		}
+
+		/* The legacy layer has no position or size: it covers the panel */
+		if (!has_layers &&
+		    (cfg->x != 0U || cfg->y != 0U || desc->width != config->dpi_config.panelWidth ||
+		     desc->height != config->dpi_config.panelHeight)) {
+			return -EINVAL;
+		}
+	}
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+	if (in_place) {
+		data->planes[plane].staged = *cfg;
+		data->planes[plane].dirty = true;
+	} else if (copy_bytes >
+		   ((plane == 0U) ? data->fb_bytes : mcux_dcnano_lcdif_plane_buf_bytes(config))) {
+		ret = -EINVAL;
+	} else {
+		/* A buffer the layer does not read, else the one it reads: the copy can tear */
+		for (uint32_t i = 0U; i < CONFIG_MCUX_DCNANO_LCDIF_FB_NUM; i++) {
+			if (mcux_dcnano_lcdif_drv_buf(dev, plane, i) != data->planes[plane].held) {
+				idx = i;
+				break;
+			}
+		}
+		mcux_dcnano_lcdif_copy_plane(mcux_dcnano_lcdif_drv_buf(dev, plane, idx), copy_pitch,
+					     cfg, &data->planes[plane].staged);
+		data->planes[plane].dirty = true;
+		if (plane == 0U && CONFIG_MCUX_DCNANO_LCDIF_FB_NUM == 2) {
+			/* The next partial write goes to the other framebuffer */
+			data->next_idx = (idx == 0U) ? 1U : 0U;
+		}
+	}
+	k_mutex_unlock(&data->lock);
+
+	return ret;
+}
+
+static int mcux_dcnano_lcdif_commit(const struct device *dev)
+{
+	struct mcux_dcnano_lcdif_data *data = dev->data;
+	int ret;
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+	ret = mcux_dcnano_lcdif_commit_locked(dev);
+	k_mutex_unlock(&data->lock);
+
+	return ret;
+}
+
+/* A write stages plane 0 over the whole panel and commits it with the other staged planes */
+static int mcux_dcnano_lcdif_write(const struct device *dev, const uint16_t x, const uint16_t y,
+				   const struct display_buffer_descriptor *desc, const void *buf)
 {
 	const struct mcux_dcnano_lcdif_config *config = dev->config;
 	struct mcux_dcnano_lcdif_data *data = dev->data;
 	uint32_t h_idx;
+	struct mcux_dcnano_lcdif_plane *plane0 = &data->planes[0];
 	const uint8_t *src;
 	uint8_t *dst;
 	uint8_t *row;
+	int ret;
 
-	__ASSERT((data->pixel_bytes * desc->pitch * desc->height) <=
-		desc->buf_size, "Input buffer too small");
+	__ASSERT((data->pixel_bytes * desc->pitch * desc->height) <= desc->buf_size,
+		 "Input buffer too small");
 
 	LOG_DBG("W=%d, H=%d @%d,%d", desc->width, desc->height, x, y);
 
+	k_mutex_lock(&data->lock, K_FOREVER);
+
+	plane0->staged = (struct display_plane_config){
+		.desc = {.buf_size = data->fb_bytes,
+			 .width = config->dpi_config.panelWidth,
+			 .height = config->dpi_config.panelHeight,
+			 .pitch = data->pitch_bytes / data->pixel_bytes},
+		.pixel_format = data->pixel_format,
+		.alpha = 255,
+		.blend_mode = DISPLAY_BLEND_NONE,
+	};
+
 	if ((x == 0) && (y == 0) && (desc->width == config->dpi_config.panelWidth) &&
 	    (desc->height == config->dpi_config.panelHeight) && (desc->pitch == desc->width) &&
-	    ((data->pixel_bytes * desc->pitch) == data->pitch_bytes)) {
+	    ((data->pixel_bytes * desc->pitch) == data->pitch_bytes) &&
+	    (((uintptr_t)buf % LCDIF_FB_ALIGN) == 0U)) {
 		/* We can use the display buffer directly, without copying */
-		LOG_DBG("Setting FB from %p->%p",
-			(void *)data->active_fb, (void *)buf);
-		data->active_fb = buf;
+		LOG_DBG("Setting FB from %p->%p", (void *)plane0->held, (void *)buf);
+		plane0->staged.buf = buf;
+		plane0->staged.desc.buf_size = desc->buf_size;
 		data->draw_pending = false;
-
-#if defined(CONFIG_HAS_MCUX_CACHE) && defined(CONFIG_MCUX_DCNANO_LCDIF_MAINTAIN_CACHE)
-		CACHE64_CleanCacheByRange((uint32_t)data->active_fb, data->fb_bytes);
-#endif
 	} else {
 		/* We must use partial framebuffer copy */
-		if (CONFIG_MCUX_DCNANO_LCDIF_FB_NUM == 0)  {
-			LOG_ERR("Partial display refresh requires driver framebuffers");
+		if (CONFIG_MCUX_DCNANO_LCDIF_FB_NUM == 0) {
+			LOG_ERR("Partial or unaligned refresh requires driver framebuffers");
+			k_mutex_unlock(&data->lock);
 			return -ENOTSUP;
-		} else if (!data->draw_pending && (data->active_fb != data->fb[data->next_idx])) {
+		} else if (!data->draw_pending && (plane0->held != NULL) &&
+			   (plane0->held != data->fb[data->next_idx])) {
 			/*
 			 * Copy the entirety of the current framebuffer to new
 			 * buffer, since we are changing the active buffer address
 			 */
-			src = data->active_fb;
+			src = plane0->held;
 			dst = data->fb[data->next_idx];
 			memcpy(dst, src, data->fb_bytes);
 
@@ -131,36 +583,26 @@ static int mcux_dcnano_lcdif_write(const struct device *dev, const uint16_t x,
 
 		data->draw_pending = desc->frame_incomplete;
 		if (data->draw_pending) {
+			k_mutex_unlock(&data->lock);
 			return 0;
 		}
 
-		LOG_DBG("Setting FB from %p->%p", (void *) data->active_fb,
-			(void *) data->fb[data->next_idx]);
+		LOG_DBG("Setting FB from %p->%p", (void *)plane0->held,
+			(void *)data->fb[data->next_idx]);
 		/* Set new active framebuffer */
-		data->active_fb = data->fb[data->next_idx];
+		plane0->staged.buf = data->fb[data->next_idx];
 	}
-
-	k_sem_reset(&data->sem);
-
-	/* Set new framebuffer */
-	LCDIF_SetFrameBufferStride(config->base, 0, data->pitch_bytes);
-	LCDIF_SetFrameBufferAddr(config->base, 0,
-		(uint32_t)data->active_fb);
-	LCDIF_SetFrameBufferConfig(config->base, 0, &data->fb_config);
-
-#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
-	LCDIF_Start(config->base);
-	LCDIF_SetUpdateReady(config->base);
-#endif
+	plane0->dirty = true;
 
 #if CONFIG_MCUX_DCNANO_LCDIF_FB_NUM != 0
 	/* Update index of active framebuffer */
 	data->next_idx = (data->next_idx + 1) % CONFIG_MCUX_DCNANO_LCDIF_FB_NUM;
 #endif
-	/* Wait for frame to complete */
-	k_sem_take(&data->sem, K_FOREVER);
 
-	return 0;
+	ret = mcux_dcnano_lcdif_commit_locked(dev);
+	k_mutex_unlock(&data->lock);
+
+	return ret;
 }
 
 static const pixel_format_t mcux_dcnano_lcdif_supported_pixel_formats[] = {
@@ -185,61 +627,16 @@ static void mcux_dcnano_lcdif_get_capabilities(const struct device *dev,
 	capabilities->y_resolution = config->dpi_config.panelHeight;
 	capabilities->x_resolution = config->dpi_config.panelWidth;
 	capabilities->supported_pixel_formats = mcux_dcnano_lcdif_supported_pixel_formats;
+	capabilities->current_pixel_format = data->pixel_format;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
-
-	switch (data->fb_config.format) {
-	case kLCDIF_PixelFormatRGB565:
-		capabilities->current_pixel_format = PIXEL_FORMAT_RGB_565;
-		break;
-#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
-	case kLCDIF_PixelFormatRGB888:
-		switch (data->fb_config.inOrder) {
-		case kLCDIF_PixelInputOrderARGB:
-			capabilities->current_pixel_format = PIXEL_FORMAT_RGB_888;
-			break;
-		case kLCDIF_PixelInputOrderABGR:
-			capabilities->current_pixel_format = PIXEL_FORMAT_BGR_888;
-			break;
-		default:
-			/* Other LCDIF formats don't have a Zephyr enum yet */
-			break;
-		}
-		break;
-	case kLCDIF_PixelFormatARGB8888:
-		switch (data->fb_config.inOrder) {
-		case kLCDIF_PixelInputOrderARGB:
-			capabilities->current_pixel_format = PIXEL_FORMAT_ARGB_8888;
-			break;
-		case kLCDIF_PixelInputOrderABGR:
-			capabilities->current_pixel_format = PIXEL_FORMAT_ABGR_8888;
-			break;
-		case kLCDIF_PixelInputOrderRGBA:
-			capabilities->current_pixel_format = PIXEL_FORMAT_RGBA_8888;
-			break;
-		case kLCDIF_PixelInputOrderBGRA:
-			capabilities->current_pixel_format = PIXEL_FORMAT_BGRA_8888;
-			break;
-		default:
-			/* Other LCDIF formats don't have a Zephyr enum yet */
-			break;
-		}
-		break;
-#else
-	case kLCDIF_PixelFormatXRGB8888:
-		capabilities->current_pixel_format = PIXEL_FORMAT_ARGB_8888;
-		break;
-#endif
-	default:
-		/* Other LCDIF formats don't have a Zephyr enum yet */
-		return;
-	}
+	capabilities->num_planes = MCUX_DCNANO_LCDIF_NUM_PLANES;
 }
 
 static void *mcux_dcnano_lcdif_get_framebuffer(const struct device *dev)
 {
 	struct mcux_dcnano_lcdif_data *data = dev->data;
 
-	return (void *)data->active_fb;
+	return (void *)data->planes[0].held;
 }
 
 static int mcux_dcnano_lcdif_display_blanking_off(const struct device *dev)
@@ -261,58 +658,26 @@ static int mcux_dcnano_lcdif_set_pixel_format(const struct device *dev,
 {
 	struct mcux_dcnano_lcdif_data *data = dev->data;
 	const struct mcux_dcnano_lcdif_config *config = dev->config;
+	uint8_t lowest_bit;
+	uint32_t align_px;
 
-	switch (pixel_format) {
-	case PIXEL_FORMAT_RGB_565:
-		data->fb_config.format = kLCDIF_PixelFormatRGB565;
-		data->pixel_bytes = 2;
-		break;
-	case PIXEL_FORMAT_ARGB_8888:
-#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
-		data->fb_config.format = kLCDIF_PixelFormatARGB8888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderARGB;
-#else
-		data->fb_config.format = kLCDIF_PixelFormatXRGB8888;
-#endif
-		data->pixel_bytes = 4;
-		break;
-#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
-	case PIXEL_FORMAT_RGB_888:
-		data->fb_config.format = kLCDIF_PixelFormatRGB888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderARGB;
-		data->pixel_bytes = 3;
-		break;
-	case PIXEL_FORMAT_BGR_888:
-		data->fb_config.format = kLCDIF_PixelFormatRGB888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderABGR;
-		data->pixel_bytes = 3;
-		break;
-	case PIXEL_FORMAT_ABGR_8888:
-		data->fb_config.format = kLCDIF_PixelFormatARGB8888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderABGR;
-		data->pixel_bytes = 4;
-		break;
-	case PIXEL_FORMAT_RGBA_8888:
-		data->fb_config.format = kLCDIF_PixelFormatARGB8888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderRGBA;
-		data->pixel_bytes = 4;
-		break;
-	case PIXEL_FORMAT_BGRA_8888:
-		data->fb_config.format = kLCDIF_PixelFormatARGB8888;
-		data->fb_config.inOrder = kLCDIF_PixelInputOrderBGRA;
-		data->pixel_bytes = 4;
-		break;
-#endif
-	default:
+	if (mcux_dcnano_lcdif_hal_format(pixel_format, &data->fb_config) != 0) {
 		return -ENOTSUP;
 	}
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+
+	data->pixel_format = pixel_format;
+	data->pixel_bytes = DISPLAY_BITS_PER_PIXEL(pixel_format) / BITS_PER_BYTE;
 
 	/*
 	 * Update the pitch bytes and framebuffer size based on new pixel format,
 	 * they will be used in pixel write.
 	 */
-	data->pitch_bytes = ROUND_UP((config->dpi_config.panelWidth * data->pixel_bytes),
-						MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN);
+	/* A whole number of pixels per line, as plane 0 takes its pitch in pixels */
+	lowest_bit = data->pixel_bytes & (uint8_t)(~data->pixel_bytes + 1U);
+	align_px = MAX(1U, MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN / lowest_bit);
+	data->pitch_bytes = ROUND_UP(config->dpi_config.panelWidth, align_px) * data->pixel_bytes;
 	data->fb_bytes = data->pitch_bytes * config->dpi_config.panelHeight;
 
 	/* Update frame buffer pointer. */
@@ -320,11 +685,13 @@ static int mcux_dcnano_lcdif_set_pixel_format(const struct device *dev,
 		/* Record pointers to each driver framebuffer */
 		data->fb[i] = config->fb_ptr + (data->fb_bytes * i);
 	}
-	data->active_fb = config->fb_ptr;
+	data->planes[0].held = (CONFIG_MCUX_DCNANO_LCDIF_FB_NUM != 0) ? data->fb[0] : NULL;
 	data->draw_pending = false;
 
 	/* Clear the framebuffer since the frame size may be larger. */
 	memset(config->fb_ptr, 0, data->fb_bytes * CONFIG_MCUX_DCNANO_LCDIF_FB_NUM);
+
+	k_mutex_unlock(&data->lock);
 
 	return 0;
 }
@@ -377,8 +744,10 @@ static int mcux_dcnano_lcdif_init(const struct device *dev)
 		}
 	}
 
+	k_mutex_init(&data->lock);
+
 	/* Convert pixel format from devicetree to the format used by HAL */
-	ret = mcux_dcnano_lcdif_set_pixel_format(dev, data->fb_config.format);
+	ret = mcux_dcnano_lcdif_set_pixel_format(dev, data->format);
 	if (ret) {
 		return ret;
 	}
@@ -397,16 +766,33 @@ static int mcux_dcnano_lcdif_init(const struct device *dev)
 	LCDIF_EnableInterrupts(config->base, kLCDIF_Display0FrameDoneInterrupt);
 	config->irq_config_func(dev);
 
-	for (int i = 0; i < CONFIG_MCUX_DCNANO_LCDIF_FB_NUM; i++) {
-		/* Record pointers to each driver framebuffer */
-		data->fb[i] = config->fb_ptr + (data->fb_bytes * i);
-	}
-	data->active_fb = config->fb_ptr;
-
 	k_sem_init(&data->sem, 1, 1);
 
-	/* Clear external memory, as it is uninitialized */
-	memset(config->fb_ptr, 0, data->fb_bytes * CONFIG_MCUX_DCNANO_LCDIF_FB_NUM);
+#if CONFIG_MCUX_DCNANO_LCDIF_FB_NUM != 0
+	/* Without a driver framebuffer the layer has no address yet: the first write enables it */
+	data->planes[0].staged = (struct display_plane_config){
+		.buf = data->fb[0],
+		.desc = {.buf_size = data->fb_bytes,
+			 .width = config->dpi_config.panelWidth,
+			 .height = config->dpi_config.panelHeight,
+			 .pitch = data->pitch_bytes / data->pixel_bytes},
+		.pixel_format = data->pixel_format,
+		.alpha = 255,
+		.blend_mode = DISPLAY_BLEND_NONE,
+	};
+	mcux_dcnano_lcdif_program_layer(dev, 0);
+	data->planes[0].held = data->fb[0];
+#endif
+
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+	/* With no layer enabled the display scans out its background color */
+	if (IS_ENABLED(CONFIG_MCUX_DCNANO_LCDIF_START_ON_INIT)) {
+		LCDIF_Start(config->base);
+		if (CONFIG_MCUX_DCNANO_LCDIF_FB_NUM != 0) {
+			LCDIF_SetUpdateReady(config->base);
+		}
+	}
+#endif
 
 	return 0;
 }
@@ -418,6 +804,9 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 	.write = mcux_dcnano_lcdif_write,
 	.get_capabilities = mcux_dcnano_lcdif_get_capabilities,
 	.get_framebuffer = mcux_dcnano_lcdif_get_framebuffer,
+	.get_plane_capabilities = mcux_dcnano_lcdif_get_plane_capabilities,
+	.set_plane = mcux_dcnano_lcdif_set_plane,
+	.commit = mcux_dcnano_lcdif_commit,
 };
 
 /*
@@ -439,11 +828,18 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 	())
 
 /* Use 4 Bpp to calculate the largest possible framebuffer size. */
-#define MCUX_DCNANO_LCDIF_FRAMEBUFFER_DECL(n)					\
-	MCUX_DCNANO_LCDIF_FB_PLACEMENT(n) static uint8_t			\
-	__aligned(LCDIF_FB_ALIGN) mcux_dcnano_lcdif_frame_buffer_##n		\
-	[CONFIG_MCUX_DCNANO_LCDIF_FB_NUM * DT_INST_PROP(n, height) *		\
-	ROUND_UP((DT_INST_PROP(n, width) * 4U), MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN)]
+#define MCUX_DCNANO_LCDIF_BUF_MAX_BYTES(n)                                                         \
+	MCUX_DCNANO_LCDIF_BUF_BYTES(DT_INST_PROP(n, width), DT_INST_PROP(n, height))
+
+/*
+ * CONFIG_MCUX_DCNANO_LCDIF_FB_NUM driver buffers per plane, back to back.
+ */
+#define MCUX_DCNANO_LCDIF_FRAMEBUFFER_DECL(n)                                                      \
+	MCUX_DCNANO_LCDIF_FB_PLACEMENT(n)                                                          \
+	static uint8_t __aligned(LCDIF_FB_ALIGN)                                                   \
+	mcux_dcnano_lcdif_frame_buffer_##n[MCUX_DCNANO_LCDIF_NUM_PLANES *                          \
+					   CONFIG_MCUX_DCNANO_LCDIF_FB_NUM *                       \
+					   MCUX_DCNANO_LCDIF_BUF_MAX_BYTES(n)]
 
 #define MCUX_DCNANO_LCDIF_FRAMEBUFFER(n) mcux_dcnano_lcdif_frame_buffer_##n
 
@@ -459,14 +855,12 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 			.topLeftY = 0U,						\
 			.width = DT_INST_PROP(n, width),			\
 			.height = DT_INST_PROP(n, height),			\
-			.format = DT_INST_PROP(n, pixel_format),		\
 		},
 #else
 #define MCUX_DCNANO_LCDIF_FB_CONFIG(n)						\
 		.fb_config = {							\
 			.enable = true,						\
 			.enableGamma = false,					\
-			.format = DT_INST_PROP(n, pixel_format),		\
 		},
 #endif
 
@@ -483,6 +877,7 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 	MCUX_DCNANO_LCDIF_FRAMEBUFFER_DECL(n);					\
 	struct mcux_dcnano_lcdif_data mcux_dcnano_lcdif_data_##n = {		\
 		MCUX_DCNANO_LCDIF_FB_CONFIG(n)					\
+		.format = DT_INST_PROP(n, pixel_format),			\
 		.next_idx = 0,							\
 		.pixel_bytes = MCUX_DCNANO_LCDIF_PIXEL_BYTES(n),		\
 		.pitch_bytes = MCUX_DCNANO_LCDIF_PITCH_BYTES(n),\
