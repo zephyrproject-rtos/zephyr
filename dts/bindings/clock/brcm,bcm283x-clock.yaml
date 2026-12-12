@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+title: Broadcom BCM283x Clock Manager
+
+description: |
+  Clock manager of the BCM283x: the clock generators of the
+  peripherals, each a divider behind a source selector.
+
+  The clock specifier is one of the identifiers of
+  include/zephyr/dt-bindings/clock/bcm283x-clock.h. The rate of a clock is
+  known when it runs from the oscillator or from a channel of PLLA, PLLC or
+  PLLD: the core channel for the VPU clock, the peripheral channel for the
+  others.
+
+compatible: "brcm,bcm283x-clock"
+
+include: [base.yaml, clock-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    description: Oscillator of the SoC, a fixed clock.
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - id

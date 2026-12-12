@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+title: Broadcom BCM2711 Clock Manager
+
+description: |
+  Clock manager of the BCM2711. See brcm,bcm283x-clock: the PLLs of the
+  BCM2711 have no feedback pre-divider.
+
+compatible: "brcm,bcm2711-clock"
+
+include: brcm,bcm283x-clock.yaml
