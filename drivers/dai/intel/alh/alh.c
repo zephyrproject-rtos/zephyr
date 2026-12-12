@@ -45,11 +45,24 @@ static int dai_alh_set_config_tplg(struct dai_intel_alh *dp, const void *spec_co
 }
 
 static int dai_alh_set_config_blob(struct dai_intel_alh *dp, const struct dai_config *cfg,
-				   const void *spec_config)
+				   const void *spec_config, size_t size)
 {
 	struct dai_intel_alh_pdata *alh = dai_get_drvdata(dp);
 	const struct dai_intel_ipc4_alh_configuration_blob *blob = spec_config;
-	const struct ipc4_alh_multi_gtw_cfg *alh_cfg = &blob->alh_cfg;
+	const struct ipc4_alh_multi_gtw_cfg *alh_cfg;
+
+	/* the blob is caller supplied, validate it before walking mapping[] */
+	if (!spec_config || size < sizeof(*blob)) {
+		LOG_ERR("invalid blob size %zu", size);
+		return -EINVAL;
+	}
+
+	alh_cfg = &blob->alh_cfg;
+
+	if (alh_cfg->count > IPC4_ALH_MAX_NUMBER_OF_GTW) {
+		LOG_ERR("invalid ALH mapping count %u", alh_cfg->count);
+		return -EINVAL;
+	}
 
 	alh->params.rate = cfg->rate;
 
@@ -132,10 +145,13 @@ static int dai_alh_config_set(const struct device *dev, const struct dai_config 
 
 	LOG_DBG("%s", __func__);
 
-	if (cfg->type == DAI_INTEL_ALH) {
+	switch (cfg->type) {
+	case DAI_INTEL_ALH:
 		return dai_alh_set_config_tplg(dp, bespoke_cfg);
-	} else {
-		return dai_alh_set_config_blob(dp, cfg, bespoke_cfg);
+	case DAI_INTEL_ALH_NHLT:
+		return dai_alh_set_config_blob(dp, cfg, bespoke_cfg, size);
+	default:
+		return -EINVAL;
 	}
 }
 
