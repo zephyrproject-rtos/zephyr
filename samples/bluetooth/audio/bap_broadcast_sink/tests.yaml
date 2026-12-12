@@ -2,6 +2,58 @@ sample:
   description: Bluetooth Low Energy Audio Broadcast Sink sample
   name: Bluetooth Low Energy Audio Broadcast Sink sample
 tests:
+  sample.bluetooth.audio.bap_broadcast_sink.playback.native:
+    build_only: true
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-native.conf
+      - EXTRA_DTC_OVERLAY_FILE=playback.overlay
+    extra_configs:
+      - CONFIG_ENABLE_LC3=y
+      - CONFIG_FPU=y
+      - CONFIG_I2S=y
+      - CONFIG_AUDIO=y
+      - CONFIG_AUDIO_CODEC=y
+    tags: bluetooth
+  sample.bluetooth.audio.bap_broadcast_sink.playback.mpipe:
+    build_only: true
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-mpipe.conf
+      - EXTRA_DTC_OVERLAY_FILE=playback.overlay
+    extra_configs:
+      - CONFIG_ENABLE_LC3=y
+      - CONFIG_FPU=y
+      - CONFIG_I2S=y
+      - CONFIG_AUDIO=y
+      - CONFIG_AUDIO_CODEC=y
+    tags: bluetooth
+  sample.bluetooth.audio.bap_broadcast_sink.nxp_m2_2el_wifi_bt.mpipe.no_blobs:
+    build_only: true
+    platform_allow:
+      - mimxrt1060_evk@C/mimxrt1062/qspi
+    extra_args:
+      - SHIELD=nxp_m2_2el_wifi_bt
+      - EXTRA_CONF_FILE=overlay-mpipe.conf
+    extra_configs:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    tags: bluetooth
+  sample.bluetooth.audio.bap_broadcast_sink.nxp_m2_2el_wifi_bt.native.no_blobs:
+    build_only: true
+    platform_allow:
+      - mimxrt1060_evk@C/mimxrt1062/qspi
+    extra_args:
+      - SHIELD=nxp_m2_2el_wifi_bt
+      - EXTRA_CONF_FILE=overlay-native.conf
+    extra_configs:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    tags: bluetooth
   sample.bluetooth.audio.bap_broadcast_sink:
     harness: bluetooth
     platform_allow:

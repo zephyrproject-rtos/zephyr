@@ -181,6 +181,11 @@ static int worker_write(void *block)
 
 static void playback_worker(void *a, void *b, void *c)
 {
+	uint32_t decoded_blocks = 0U;
+	uint32_t plc_blocks = 0U;
+	uint32_t silence_blocks = 0U;
+	int64_t next_report_ms = 0;
+
 	ARG_UNUSED(a);
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);
@@ -214,17 +219,42 @@ static void playback_worker(void *a, void *b, void *c)
 		 */
 		item = k_fifo_get(&sdu_fifo, K_NO_WAIT);
 		if (item == NULL) {
+			silence_blocks++;
+			LOG_WRN_RATELIMIT("Native SDU queue empty; feeding silence (total %u)",
+					 silence_blocks);
 			(void)memset(silence, 0, pcm_block_bytes);
 			(void)worker_write(silence);
 			continue;
 		}
 
 		for (uint8_t blk = 0U; blk < active_cfg.frame_blocks_per_sdu; blk++) {
+			uint32_t decode_start = k_cycle_get_32();
+			uint32_t decode_us;
+			int64_t now_ms;
+
 			if (!sample_bt_audio_lc3_decode_block(
 				    item->buf, active_cfg.octets_per_frame,
 				    active_cfg.chan_cnt, samples_per_frame,
 				    item->do_plc, pcm)) {
 				break;
+			}
+			decode_us = k_cyc_to_us_floor32(k_cycle_get_32() - decode_start);
+			decoded_blocks++;
+			plc_blocks += item->do_plc;
+			now_ms = k_uptime_get();
+			if (now_ms >= next_report_ms) {
+				uint32_t peak = 0U;
+
+				for (size_t i = 0U; i < pcm_block_bytes / sizeof(pcm[0]); i++) {
+					int32_t sample = pcm[i];
+					uint32_t magnitude = sample < 0 ? -sample : sample;
+
+					peak = MAX(peak, magnitude);
+				}
+				LOG_INF("Native PCM: blocks %u PLC %u silence %u "
+					"peak %u decode %u us", decoded_blocks, plc_blocks,
+					silence_blocks, peak, decode_us);
+				next_report_ms = now_ms + 5000;
 			}
 			if (worker_write(pcm) < 0) {
 				break;
@@ -407,8 +437,9 @@ static void bringup_work_handler(struct k_work *work)
 	(void)atomic_set(&running, 1);
 	k_sem_give(&resume_sem);
 
-	LOG_INF("%u Hz, %u ch, %u us frame, %u B/frame", cfg->freq_hz, cfg->chan_cnt,
-		cfg->frame_duration_us, cfg->octets_per_frame);
+	LOG_INF("Native playback ready: %u Hz, %u ch, %u us, %u B/frame -> %u B PCM",
+		cfg->freq_hz, cfg->chan_cnt, cfg->frame_duration_us, cfg->octets_per_frame,
+		pcm_block_bytes);
 }
 
 void sample_bt_audio_playback_stop(void)
@@ -469,6 +500,7 @@ static void teardown_session(void)
 	 */
 	if (was_running) {
 		sample_bt_audio_pcm_sink_stop();
+		LOG_INF("Native playback stopped");
 	}
 }
 
@@ -517,7 +549,7 @@ void sample_bt_audio_playback_recv(const struct bt_iso_recv_info *info, struct n
 		 * context; the worker will catch up.
 		 */
 		pending_lock_give();
-		LOG_DBG("sdu_slab empty, dropping SDU");
+		LOG_WRN_RATELIMIT("Native SDU queue full, dropping seq %u", info->seq_num);
 		return;
 	}
 
@@ -529,6 +561,10 @@ void sample_bt_audio_playback_recv(const struct bt_iso_recv_info *info, struct n
 	 * The heavy LC3 decode itself runs on the worker, not this BT RX context.
 	 */
 	item->do_plc = (info->flags & BT_ISO_FLAGS_VALID) == 0U || buf->len != expected;
+	if (item->do_plc) {
+		LOG_WRN_RATELIMIT("Native PLC: seq %u flags 0x%02x len %u expected %u",
+				 info->seq_num, info->flags, buf->len, expected);
+	}
 	item->buf = net_buf_ref(buf);
 
 	k_fifo_put(&sdu_fifo, item);
