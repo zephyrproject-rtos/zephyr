@@ -2499,37 +2499,31 @@ static int set_flow_control(void)
 
 static void unpair(uint8_t id, const bt_addr_le_t *addr)
 {
-	struct bt_keys *keys = NULL;
 	struct bt_conn *conn = bt_conn_lookup_addr_le(id, addr);
+	bt_addr_le_t keys_addr;
+	uint8_t keys_id = id;
 	bool was_bonded = false;
 
-	if (conn) {
-		/* Clear the conn->le.keys pointer since we'll invalidate it,
-		 * and don't want any subsequent code (like disconnected
-		 * callbacks) accessing it.
+	bt_addr_le_copy(&keys_addr, addr);
+
+	if (conn != NULL) {
+		/* A pairing in progress on the link finds its keys deleted while the link is
+		 * disconnected. The clear below points conn->le.keys to the entry again if the
+		 * link keeps it.
 		 */
-		if (bt_conn_is_le(conn)) {
-			keys = conn->le.keys;
-			conn->le.keys = NULL;
+		if (IS_ENABLED(CONFIG_BT_SMP)) {
+			bt_keys_take_conn(conn, &keys_id, &keys_addr);
 		}
 
 		bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
-		bt_conn_unref(conn);
 	}
 
 	if (IS_ENABLED(CONFIG_BT_SMP)) {
-		if (!keys) {
-			keys = bt_keys_find_addr(id, addr);
-		}
+		was_bonded = bt_keys_clear_peer(keys_id, &keys_addr, conn);
+	}
 
-		if (keys) {
-			/* A bond existed if any keys were present. */
-			if (keys->keys != 0) {
-				was_bonded = true;
-			}
-
-			bt_keys_clear(keys);
-		}
+	if (conn != NULL) {
+		bt_conn_unref(conn);
 	}
 
 	bt_gatt_le_bond_deleted(id, addr);

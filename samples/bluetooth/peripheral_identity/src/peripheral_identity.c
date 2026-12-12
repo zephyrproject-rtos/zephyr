@@ -31,6 +31,34 @@ static const struct bt_data sd[] = {
 	BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME, sizeof(CONFIG_BT_DEVICE_NAME) - 1),
 };
 
+struct id_check {
+	uint8_t id;
+	bool connected;
+};
+
+static void id_check_conn(struct bt_conn *conn, void *data)
+{
+	struct id_check *check = data;
+	struct bt_conn_info info;
+
+	if ((bt_conn_get_info(conn, &info) == 0) && (info.id == check->id) &&
+	    (info.state == BT_CONN_STATE_CONNECTED)) {
+		check->connected = true;
+	}
+}
+
+static bool id_connected(uint8_t id)
+{
+	struct id_check check = {
+		.id = id,
+		.connected = false,
+	};
+
+	bt_conn_foreach(BT_CONN_TYPE_LE, id_check_conn, &check);
+
+	return check.connected;
+}
+
 static void adv_start(struct k_work *work)
 {
 	struct bt_le_adv_param adv_param = {
@@ -46,6 +74,19 @@ static void adv_start(struct k_work *work)
 	int err;
 
 	bt_id_get(NULL, &id_count);
+
+	/* Skip the identities that have a connection, since the central does not
+	 * connect to them again. An identity whose connection was lost is then
+	 * advertised next, not after the identity rotation in init_peripheral().
+	 */
+	for (uint8_t i = 0U;
+	     (i < conn_count_max) && (id_current < id_count) && id_connected(id_current); i++) {
+		id_current++;
+		if (id_current == conn_count_max) {
+			id_current = 0U;
+		}
+	}
+
 	if (id_current == id_count) {
 		int id;
 

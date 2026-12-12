@@ -201,6 +201,61 @@ void bt_keys_add_type(struct bt_keys *keys, enum bt_keys_type type);
  */
 void bt_keys_clear(struct bt_keys *keys);
 
+/**
+ * @brief Detach an LE connection from its entry without freeing the entry
+ *
+ * @param conn LE connection.
+ * @param id Set to the identity of the entry, if conn->le.keys points to one.
+ * @param addr Set to the address of the entry, if conn->le.keys points to one.
+ */
+void bt_keys_take_conn(struct bt_conn *conn, uint8_t *id, bt_addr_le_t *addr);
+
+/**
+ * @brief Clear the keys of a peer
+ *
+ * An encrypted LE link keeps its entry, with the identity and address of the
+ * peer and conn->le.keys pointing to it, until bt_keys_detach_conn() releases
+ * it, so that encrypted links do not outnumber CONFIG_BT_MAX_PAIRED. Otherwise
+ * the entry is freed and conn->le.keys no longer points to it.
+ *
+ * @param id Identity of the peer.
+ * @param addr Address of the peer.
+ * @param conn LE connection with the peer, or NULL. Its entry is the one cleared
+ *             when it has one.
+ *
+ * @return Whether the entry held keys.
+ */
+bool bt_keys_clear_peer(uint8_t id, const bt_addr_le_t *addr, struct bt_conn *conn);
+
+/**
+ * @brief Clear the keys of an LE connection
+ *
+ * Clears the entry conn->le.keys points to, as bt_keys_clear_peer() does.
+ *
+ * @param conn LE connection.
+ */
+void bt_keys_clear_conn(struct bt_conn *conn);
+
+/**
+ * @brief Release the entry of an LE connection unless it holds a bond
+ *
+ * Detaches conn->le.keys from an entry that holds no bond, and frees the entry
+ * unless another LE connection with the peer uses it.
+ *
+ * @param conn LE connection that is torn down.
+ */
+void bt_keys_release_conn(struct bt_conn *conn);
+
+/**
+ * @brief Detach an LE connection from its entry
+ *
+ * Detaches conn->le.keys from its entry, and frees an entry that holds no bond
+ * unless another LE connection with the peer uses it.
+ *
+ * @param conn LE connection that is torn down.
+ */
+void bt_keys_detach_conn(struct bt_conn *conn);
+
 #if defined(CONFIG_BT_SETTINGS)
 
 /**

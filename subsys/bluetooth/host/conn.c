@@ -2726,8 +2726,8 @@ static void deferred_work(struct k_work *work)
 		/* The application can keep this object, while the keys can be cleared and their
 		 * slot reused for another peer.
 		 */
-		if (bt_conn_is_le(conn)) {
-			conn->le.keys = NULL;
+		if (IS_ENABLED(CONFIG_BT_SMP) && bt_conn_is_le(conn)) {
+			bt_keys_detach_conn(conn);
 		}
 
 		/* Release the reference we took for the very first
