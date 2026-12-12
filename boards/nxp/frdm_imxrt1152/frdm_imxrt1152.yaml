@@ -16,10 +16,14 @@ toolchain:
 supported:
   - adc
   - comparator
+  - counter
   - dma
   - gpio
   - hwinfo
   - i2c
+  - pwm
+  - rtc
   - spi
   - uart
+  - watchdog
 vendor: nxp
