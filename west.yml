@@ -146,6 +146,10 @@ manifest:
       path: modules/fs/fatfs
       groups:
         - fs
+    - name: h264swdec
+      url: https://github.com/chemag/h264swdec
+      revision: ccc0685134653cf206b5b22f1a47da01b48c3303
+      path: modules/lib/h264swdec
     - name: hal_adi
       revision: a57e2443c2b3d0f664c2e2fb13576b8072460ab9
       path: modules/hal/adi
@@ -307,6 +311,12 @@ manifest:
       path: modules/hal/libmetal
       groups:
         - hal
+    - name: libpeer
+      url: https://github.com/chemag/libpeer
+      revision: b5b0e0448c90089c6e29e2cf078f6da591237e4c
+      path: modules/lib/libpeer
+      submodules:
+        - path: third_party/libsrtp
     - name: libsbc
       revision: 8e1beda02acb8972e29e6edbb423f7cafe16e445
       path: modules/lib/libsbc
@@ -334,6 +344,10 @@ manifest:
       path: bootloader/mcuboot
       groups:
         - bootloader
+    - name: minih264
+      url: https://github.com/chemag/minih264
+      revision: bf287ee225e6bdc0ee4feb13e24293fbff8f3c11
+      path: modules/lib/minih264
     - name: mipi-sys-t
       path: modules/debug/mipi-sys-t
       groups:
