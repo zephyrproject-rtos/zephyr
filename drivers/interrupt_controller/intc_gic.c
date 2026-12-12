@@ -97,6 +97,12 @@ void arm_gic_irq_disable(unsigned int irq)
 	int_off = irq % 32;
 
 	sys_write32((1 << int_off), (GICD_ICENABLERn + int_grp * 4));
+	/* The distributor is mapped as Device memory, so the write can be
+	 * buffered. Read the register back so that the line is disabled
+	 * when this function returns.
+	 */
+	(void)sys_read32(GICD_ICENABLERn + int_grp * 4);
+	barrier_dsync_fence_full();
 }
 
 bool arm_gic_irq_is_enabled(unsigned int irq)
@@ -161,14 +167,26 @@ void arm_gic_irq_set_priority(
 	if (int_grp != 0) {
 		static struct k_spinlock icfgr_lock;
 		k_spinlock_key_t key = k_spin_lock(&icfgr_lock);
-		uint32_t val = sys_read32(GICD_ICFGRn + int_grp);
+		uint32_t old = sys_read32(GICD_ICFGRn + int_grp);
+		/*
+		 * Touch only the trigger-mode bit. The low bit of each
+		 * two-bit field is implementation-defined and reads as one on
+		 * some GICs (for example GIC-400 SPIs); masking it in would
+		 * make the value always differ from the readback and defeat
+		 * the unchanged-write skip below.
+		 */
+		uint32_t val = old & ~(GICD_ICFGR_TYPE << int_off);
 
-		val &= ~(GICD_ICFGR_MASK << int_off);
 		if (flags & IRQ_TYPE_EDGE) {
 			val |= (GICD_ICFGR_TYPE << int_off);
 		}
 
-		sys_write32(val, GICD_ICFGRn + int_grp);
+		/* Skip the write when nothing changes: another core may do its own
+		 * read-modify-write of this word, which no local lock covers.
+		 */
+		if (val != old) {
+			sys_write32(val, GICD_ICFGRn + int_grp);
+		}
 		k_spin_unlock(&icfgr_lock, key);
 	}
 }
@@ -195,6 +213,16 @@ unsigned int arm_gic_get_active(void)
 void arm_gic_eoi(unsigned int irq)
 {
 	/*
+	 * Special INTIDs 1020-1023 are not real interrupts (spurious reads or
+	 * group acknowledges). The architecture requires no end-of-interrupt
+	 * for them, and reserved IDs 1020-1021 must not be written to
+	 * GICC_EOIR, so drop out before touching the CPU interface.
+	 */
+	if (irq >= 1020) {
+		return;
+	}
+
+	/*
 	 * Ensure the write to peripheral registers are *complete* before the write
 	 * to GIC_EOIR.
 	 *
@@ -206,6 +234,16 @@ void arm_gic_eoi(unsigned int irq)
 
 	/* set to inactive */
 	sys_write32(irq, GICC_EOIR);
+
+	/*
+	 * Order the priority drop before the next GICC_IAR read so the
+	 * running priority is up to date when the next interrupt is
+	 * acknowledged. On a posted-write interconnect the GICC_EOIR write
+	 * can otherwise still be in flight when the handler returns, leaving
+	 * the next same- or lower-priority interrupt masked by the stale
+	 * running priority.
+	 */
+	barrier_dsync_fence_full();
 }
 
 void gic_raise_sgi(unsigned int sgi_id, uint64_t target_aff,
@@ -287,6 +325,22 @@ static void gic_dist_init(void)
 	}
 
 	/*
+	 * Disable all SPIs and clear any active or pending state left by the
+	 * boot loader or a previous image before reconfiguring them. Changing
+	 * the trigger mode of an enabled interrupt is unpredictable, and a
+	 * stale pending line would be delivered as soon as a driver enables
+	 * it. Leave the PPI and SGIs alone as these enables are banked
+	 * registers.
+	 */
+	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 32) {
+#ifndef CONFIG_GIC_V1
+		sys_write32(0xffffffffU, GICD_ICACTIVERn + i / 8);
+#endif
+		sys_write32(0xffffffffU, GICD_ICENABLERn + i / 8);
+		sys_write32(0xffffffffU, GICD_ICPENDRn + i / 8);
+	}
+
+	/*
 	 * Set all global interrupts to be level triggered, active low.
 	 */
 	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 16) {
@@ -301,17 +355,6 @@ static void gic_dist_init(void)
 	/* Set all interrupts to group 0 */
 	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 32) {
 		sys_write32(0, GICD_IGROUPRn + i / 8);
-	}
-
-	/*
-	 * Disable all interrupts.  Leave the PPI and SGIs alone
-	 * as these enables are banked registers.
-	 */
-	for (i = GIC_SPI_INT_BASE; i < gic_irqs; i += 32) {
-#ifndef CONFIG_GIC_V1
-		sys_write32(0xffffffff, GICD_ICACTIVERn + i / 8);
-#endif
-		sys_write32(0xffffffff, GICD_ICENABLERn + i / 8);
 	}
 
 	/*
@@ -334,6 +377,7 @@ static void gic_cpu_init(void)
 	sys_write32(0xffffffff, GICD_ICACTIVERn);
 #endif
 	sys_write32(0xffff0000, GICD_ICENABLERn);
+	sys_write32(0xffff0000U, GICD_ICPENDRn); /* stale PPI pending state */
 	sys_write32(0x0000ffff, GICD_ISENABLERn);
 
 	/*
