@@ -7,7 +7,7 @@
 
 if BT_AUDIO
 
-config BT_CCP_CALL_CONTROL_CLIENT
+menuconfig BT_CCP_CALL_CONTROL_CLIENT
 	bool "Call Control Profile Client Support"
 	depends on BT_EXT_ADV
 	depends on BT_TBS_CLIENT
@@ -37,7 +37,7 @@ source "subsys/logging/Kconfig.template.log_config"
 
 endif # BT_CCP_CALL_CONTROL_CLIENT
 
-config BT_CCP_CALL_CONTROL_SERVER
+menuconfig BT_CCP_CALL_CONTROL_SERVER
 	bool "Call Control Profile Call Control Server Support"
 	depends on BT_EXT_ADV
 	depends on BT_TBS
