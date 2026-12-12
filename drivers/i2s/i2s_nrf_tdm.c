@@ -108,6 +108,7 @@ struct tdm_drv_cfg {
 	tdm_ctrl_t *control_data;
 	uint32_t mck_frequency;
 	uint32_t pclk_frequency;
+	uint16_t max_block_size;
 	enum clock_source {
 		PCLK,
 		ACLK
@@ -502,6 +503,11 @@ static int tdm_nrf_configure(const struct device *dev, enum i2s_dir dir,
 		tdm_cfg->block_size <= NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED) {
 		LOG_ERR("This device can only transmit full 32-bit words greater than %u bytes.",
 			NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED);
+		return -EINVAL;
+	}
+	if (tdm_cfg->block_size > drv_cfg->max_block_size) {
+		LOG_ERR("Block size too large: %zu > %u", tdm_cfg->block_size,
+			drv_cfg->max_block_size);
 		return -EINVAL;
 	}
 
@@ -1256,6 +1262,7 @@ static DEVICE_API(i2s, tdm_nrf_drv_api) = {
 		.mck_src = TDM_MCK_CLK_SRC(idx),                                                   \
 		.mck_frequency = DT_PROP_OR(TDM(idx), mck_frequency, 0),                           \
 		.pclk_frequency = DT_PROP(PCLK_NODE(idx), clock_frequency),                        \
+		.max_block_size = BIT_MASK(DT_PROP(TDM(idx), easydma_maxcnt_bits)),               \
 		.p_reg = NRF_TDM##idx,                                                             \
 		.control_data = &tdm##idx##data,                                                   \
 		.mem_reg = DMM_DEV_TO_REG(TDM(idx)),                                               \
