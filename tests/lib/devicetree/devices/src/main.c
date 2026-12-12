@@ -94,6 +94,9 @@ static const struct device *const comma_inst_devs[] = {
  * @ingroup kernel_device_tests
  * @see DEVICE_INIT_DT_GET()
  * @see DEVICE_DT_GET()
+ * @verifies ZEP-SRS-14-5
+ * @verifies ZEP-SRS-14-13
+ * @verifies ZEP-SRS-14-15
  */
 ZTEST(devicetree_devices, test_init_get)
 {
@@ -160,6 +163,7 @@ ZTEST(devicetree_devices, test_init_get)
  *
  * @ingroup kernel_device_tests
  * @see device_handle_get()
+ * @verifies ZEP-SRS-14-21
  */
 ZTEST(devicetree_devices, test_init_order)
 {
@@ -225,6 +229,7 @@ static int device_visitor(const struct device *dev,
  * @ingroup kernel_device_tests
  * @see device_required_handles_get()
  * @see device_required_foreach()
+ * @verifies ZEP-SRS-14-11
  */
 ZTEST(devicetree_devices, test_requires)
 {
@@ -381,6 +386,7 @@ ZTEST(devicetree_devices, test_get_or_null)
  * @ingroup kernel_device_tests
  * @see device_supported_handles_get()
  * @see device_supported_foreach()
+ * @verifies ZEP-SRS-14-20
  */
 ZTEST(devicetree_devices, test_supports)
 {
