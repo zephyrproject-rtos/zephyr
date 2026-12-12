@@ -1,0 +1,225 @@
+/*
+ * Copyright (c) 2026 Analog Devices, Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Application overlay for testing driver builds
+ *
+ * Names in this file should be chosen in a way that won't conflict
+ * with real-world devicetree nodes, to allow these tests to run on
+ * (and be extended to test) real hardware.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	test {
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		test_i2c: i2c@11112222 {
+			compatible = "vnd,i2c";
+			reg = <0x11112222 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <100000>;
+			status = "okay";
+
+			test_cdce913: cdce913@64 {
+				compatible = "ti,cdce913";
+				reg = <0x64>;
+				input-clock-type = "vcxo";
+				input-frequency = <27000000>;
+
+				pll1 {
+					clock-mult = <10>;
+					clock-div = <2>;
+					ssc = "center-0.25";
+					first-divider = <10>;
+					second-divider = <5>;
+				};
+			};
+
+			test_cdce925: cdce925@65 {
+				compatible = "ti,cdce925";
+				reg = <0x65>;
+				input-clock-type = "crystal";
+				input-frequency = <25000000>;
+				xtal-load-pf = <18>;
+				keep-y1-enabled;
+				pdiv1 = <1>;
+
+				pll1 {
+					clock-mult = <4>;
+					clock-div = <1>;
+					first-divider = <4>;
+				};
+
+				pll2 {
+					clock-mult = <8>;
+					clock-div = <1>;
+					ssc = "down-1";
+					second-divider = <2>;
+				};
+			};
+
+			test_cdce937: cdce937@66 {
+				compatible = "ti,cdce937";
+				reg = <0x66>;
+				input-clock-type = "lvcmos";
+				input-frequency = <100000000>;
+				pdiv1 = <10>;
+
+				pll1 {
+					clock-mult = <2>;
+					clock-div = <1>;
+					first-divider = <2>;
+				};
+
+				pll2 {
+					clock-mult = <3>;
+					clock-div = <2>;
+					second-divider = <3>;
+				};
+
+				pll3 {
+					clock-mult = <9>;
+					clock-div = <5>;
+					first-divider = <6>;
+					second-divider = <12>;
+				};
+			};
+
+			test_cdce949: cdce949@67 {
+				compatible = "ti,cdce949";
+				reg = <0x67>;
+				input-clock-type = "vcxo";
+				input-frequency = <27000000>;
+
+				pll1 {
+					clock-mult = <5>;
+					clock-div = <1>;
+					first-divider = <5>;
+				};
+
+				pll2 {
+					clock-mult = <6>;
+					clock-div = <1>;
+					second-divider = <6>;
+				};
+
+				pll3 {
+					clock-mult = <7>;
+					clock-div = <1>;
+					first-divider = <7>;
+				};
+
+				pll4 {
+					clock-mult = <8>;
+					clock-div = <1>;
+					ssc = "down-2";
+					first-divider = <8>;
+					second-divider = <16>;
+				};
+			};
+		};
+
+		test_spi: spi@33334444 {
+			compatible = "vnd,spi";
+			reg = <0x33334444 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <2000000>;
+			status = "okay";
+
+			/* PLL2 configured with explicit dividers */
+			test_ad9523_explicit: ad9523@0 {
+				compatible = "adi,ad9523-1";
+				reg = <0x0>;
+				spi-max-frequency = <1000000>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				#clock-cells = <1>;
+				sync-gpios = <&test_gpio 0 GPIO_ACTIVE_LOW>;
+				adi,spi-3wire-enable;
+				adi,vcxo-freq = <125000000>;
+				adi,refa-r-divider = <1>;
+				adi,pll1-feedback-divider = <4>;
+				adi,ref-mode = <2>;
+				adi,refa-diff-rcv-enable;
+				adi,osc-in-diff-enable;
+				adi,pll2-charge-pump-current-na = <413000>;
+				adi,pll2-freq-doubler-enable;
+				adi,pll2-r2-div = <1>;
+				adi,pll2-ndiv-a-cnt = <0>;
+				adi,pll2-ndiv-b-cnt = <3>;
+				adi,pll2-vco-div-m1 = <3>;
+				adi,pll2-vco-div-m2 = <3>;
+				adi,rpole2 = <0>;
+				adi,rzero = <7>;
+				adi,cpole1 = <2>;
+
+				clk@0 {
+					reg = <0>;
+					adi,channel-divider = <1>;
+					adi,driver-mode = <1>;
+					adi,extended-name = "TEST_CLK0";
+					adi,use-alt-clock-src;
+				};
+
+				clk@4 {
+					reg = <4>;
+					adi,channel-divider = <8>;
+					adi,driver-mode = <3>;
+					adi,divider-phase = <1>;
+					adi,sync-ignore-enable;
+					adi,low-power-mode-enable;
+					adi,divider-output-invert-enable;
+				};
+
+				clk@13 {
+					reg = <13>;
+					adi,channel-divider = <1024>;
+					adi,output-dis;
+				};
+			};
+
+			/* PLL2 dividers derived from a target VCO1 frequency */
+			test_ad9523_derive: ad9523@1 {
+				compatible = "adi,ad9523-1";
+				reg = <0x1>;
+				spi-max-frequency = <1000000>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				#clock-cells = <1>;
+				adi,vcxo-freq = <122880000>;
+				adi,pll1-bypass-enable;
+				adi,pll2-charge-pump-current-na = <420000>;
+				adi,pll2-m1-freq = <1000000000>;
+				adi,rzero-bypass-enable;
+
+				clk@1 {
+					reg = <1>;
+					adi,channel-divider = <4>;
+				};
+			};
+		};
+
+		test_axi_clkgen: clock-controller@44440000 {
+			compatible = "adi,axi-clkgen";
+			reg = <0x44440000 0x10000>;
+			clock-frequency = <100000000>;
+			#clock-cells = <0>;
+		};
+
+		test_gpio: gpio@deadbeef {
+			compatible = "vnd,gpio";
+			reg = <0xdeadbeef 0x1000>;
+			gpio-controller;
+			#gpio-cells = <0x2>;
+			status = "okay";
+		};
+	};
+};
