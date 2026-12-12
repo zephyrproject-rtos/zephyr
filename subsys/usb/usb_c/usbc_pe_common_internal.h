@@ -108,6 +108,8 @@ enum usbc_pe_state {
 	PE_DRS_SEND_SWAP,
 	/** PE_Get_Sink_Cap */
 	PE_GET_SINK_CAP,
+	/** PE_RESP_VDM, the responder to every VDM. Not part of the PD specification. */
+	PE_RESP_VDM,
 
 	/** PE_Suspend. Not part of the PD specification. */
 	PE_SUSPEND,
