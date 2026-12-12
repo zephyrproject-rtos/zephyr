@@ -942,6 +942,8 @@ static void frame_timeout_shorts_enable(NRF_UARTE_Type *uarte)
 }
 #endif
 
+static void rx_stopped_event_report_pending(const struct device *dev);
+
 static void rx_disable_finalize(const struct device *dev)
 {
 	const struct uarte_nrfx_config *cfg = dev->config;
@@ -959,6 +961,7 @@ static void rx_disable_finalize(const struct device *dev)
 
 	async_rx->enabled = false;
 	nrf_uarte_int_disable(get_uarte_instance(dev), rx_int_mask);
+	rx_stopped_event_report_pending(dev);
 
 	if (LOW_POWER_ENABLED(cfg)) {
 		uint32_t key = irq_lock();
@@ -1632,7 +1635,7 @@ static void cbwt_rx_enable(const struct device *dev, bool with_timeout)
 	struct uarte_async_rx_cbwt *cbwt_data = cfg->cbwt_data;
 	uint32_t rem_data;
 	uint32_t len = async_rx->buf_len;
-	uint32_t rx_int_mask = NRF_UARTE_INT_RXTO_MASK |
+	uint32_t rx_int_mask = NRF_UARTE_INT_ERROR_MASK | NRF_UARTE_INT_RXTO_MASK |
 			       (with_timeout ? NRF_UARTE_INT_RXDRDY_MASK : 0);
 
 	if (cbwt_data->discard_fifo) {
@@ -1656,6 +1659,11 @@ static void cbwt_rx_enable(const struct device *dev, bool with_timeout)
 
 	prepare_bounce_buf(dev, cfg->bounce_buf[0], get_swap_len(dev), cfg->bounce_buf_len);
 
+	unsigned int key = irq_lock();
+
+	/* Errors accumulated while RX was disabled do not belong to this reception. */
+	nrf_uarte_event_clear(cfg->uarte_regs, NRF_UARTE_EVENT_ERROR);
+	(void)nrf_uarte_errorsrc_get_and_clear(cfg->uarte_regs);
 	cbwt_data->last_cnt = 0;
 	cbwt_data->bounce_off = 0;
 	cbwt_data->bounce_idx = 0;
@@ -1682,9 +1690,10 @@ static void cbwt_rx_enable(const struct device *dev, bool with_timeout)
 	nrf_timer_cc_set(cfg->timer_regs, UARTE_TIMER_USR_CNT_CH, len);
 
 	atomic_or(&data->flags, UARTE_FLAG_RX_BUF_REQ);
-	nrf_uarte_task_trigger(cfg->uarte_regs, NRF_UARTE_TASK_STARTRX);
 	async_rx->enabled = true;
+	nrf_uarte_task_trigger(cfg->uarte_regs, NRF_UARTE_TASK_STARTRX);
 	NRFX_IRQ_PENDING_SET(cfg->timer_irqn);
+	irq_unlock(key);
 }
 
 static int cbwt_uarte_async_init(const struct device *dev)
@@ -2034,9 +2043,15 @@ static int uarte_nrfx_rx_enable(const struct device *dev, uint8_t *buf,
 		frame_timeout_shorts_enable(uarte);
 	}
 #endif
-	nrf_uarte_int_enable(uarte, rx_int_mask);
+	unsigned int key = irq_lock();
+
+	/* Errors accumulated while RX was disabled do not belong to this reception. */
+	nrf_uarte_event_clear(uarte, NRF_UARTE_EVENT_ERROR);
+	(void)nrf_uarte_errorsrc_get_and_clear(uarte);
 	async_rx->enabled = true;
 	nrf_uarte_task_trigger(uarte, NRF_UARTE_TASK_STARTRX);
+	nrf_uarte_int_enable(uarte, rx_int_mask);
+	irq_unlock(key);
 
 	return 0;
 }
@@ -2223,6 +2238,26 @@ static void rx_timeout(struct k_timer *timer)
 	 : (mask) & NRF_UARTE_ERROR_FRAMING_MASK ? UART_ERROR_FRAMING	\
 	 : (mask) & NRF_UARTE_ERROR_BREAK_MASK ? UART_BREAK		\
 	 : 0)
+
+static void rx_stopped_event_report_pending(const struct device *dev)
+{
+	NRF_UARTE_Type *uarte = get_uarte_instance(dev);
+	uint32_t err = nrf_uarte_errorsrc_get(uarte);
+
+	if (err != 0U) {
+		struct uart_event evt = {
+			.type = UART_RX_STOPPED,
+			.data.rx_stop.reason = UARTE_ERROR_FROM_MASK(err),
+		};
+
+		nrf_barrier_r();
+		nrf_uarte_errorsrc_clear(uarte, err);
+		nrf_uarte_event_clear(uarte, NRF_UARTE_EVENT_ERROR);
+		user_callback(dev, &evt);
+	} else {
+		nrf_uarte_event_clear(uarte, NRF_UARTE_EVENT_ERROR);
+	}
+}
 
 static void error_isr(const struct device *dev)
 {
