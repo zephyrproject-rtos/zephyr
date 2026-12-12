@@ -201,13 +201,13 @@ ZTEST(lorawan_au915_region, test_unusable_uplink_datarates_rejected)
 	int8_t power;
 
 	for (uint8_t dr = 0; dr <= AU915_UL_DR_MAX; dr++) {
-		zassert_ok(au915->validate_dr(dr), "DR%u", dr);
+		zassert_ok(lwan_region_validate_dr(au915, dr), "DR%u", dr);
 	}
 
 	for (uint8_t dr = AU915_UL_DR_MAX + 1; dr <= 15; dr++) {
 		zassert_equal(au915->get_tx_params(dr, 0, &p, &power), -EINVAL, "DR%u", dr);
 		zassert_equal(au915->get_dwell_tx_params(dr, 0, &p, &power), -EINVAL, "DR%u", dr);
-		zassert_equal(au915->validate_dr(dr), -EINVAL, "DR%u", dr);
+		zassert_equal(lwan_region_validate_dr(au915, dr), -EINVAL, "DR%u", dr);
 	}
 }
 
@@ -218,12 +218,12 @@ ZTEST(lorawan_au915_region, test_tx_power_table)
 	int8_t power;
 
 	for (uint8_t idx = 0; idx <= AU915_MAX_TX_POWER_IDX; idx++) {
-		zassert_ok(au915->validate_tx_power(idx), "index %u", idx);
+		zassert_ok(lwan_region_validate_tx_power(au915, idx), "index %u", idx);
 		zassert_ok(au915->get_tx_params(AU915_UL_DR_125, idx, &p, &power), "index %u", idx);
 		zassert_equal(power, AU915_MAX_EIRP_DBM - 2 * idx, "index %u", idx);
 	}
 
-	zassert_equal(au915->validate_tx_power(AU915_MAX_TX_POWER_IDX + 1), -EINVAL);
+	zassert_equal(lwan_region_validate_tx_power(au915, AU915_MAX_TX_POWER_IDX + 1), -EINVAL);
 }
 
 /* 3.8.7 makes RX1 a function of the uplink channel alone. */
@@ -294,7 +294,7 @@ ZTEST(lorawan_au915_region, test_rx1_datarate_mapping)
 			 * The table gives a downlink datarate, so compare
 			 * against what RX2 reports for that same index.
 			 */
-			zassert_ok(au915->get_rx2_params(expect[dr][off], &freq, &rx2));
+			zassert_ok(lwan_region_rx2_params(au915, expect[dr][off], &freq, &rx2));
 			zassert_equal(rx1.sf, rx2.sf, "DR%u offset %u", dr, off);
 			zassert_equal(rx1.bw, rx2.bw, "DR%u offset %u", dr, off);
 			zassert_equal(rx1.max_payload, rx2.max_payload, "DR%u offset %u", dr, off);
@@ -312,8 +312,8 @@ ZTEST(lorawan_au915_region, test_rx1_rejects_reserved_offsets)
 		zassert_equal(au915->get_rx1_params(AU915_UL_125_BASE_HZ, AU915_UL_DR_125, off,
 						    &freq, &p),
 			      -EINVAL, "offset %u", off);
-		zassert_equal(au915->validate_dl_settings(off, AU915_RX2_DR), -EINVAL, "offset %u",
-			      off);
+		zassert_equal(lwan_region_validate_dl_settings(au915, off, AU915_RX2_DR), -EINVAL,
+			      "offset %u", off);
 	}
 }
 
@@ -326,7 +326,7 @@ ZTEST(lorawan_au915_region, test_rx2_params)
 	uint32_t freq;
 
 	for (uint8_t dr = AU915_DL_DR_MIN; dr <= AU915_DL_DR_MAX; dr++) {
-		zassert_ok(au915->get_rx2_params(dr, &freq, &p), "DR%u", dr);
+		zassert_ok(lwan_region_rx2_params(au915, dr, &freq, &p), "DR%u", dr);
 		zassert_equal(freq, AU915_DL_BASE_HZ, "DR%u", dr);
 		zassert_equal(p.sf, expect[dr - AU915_DL_DR_MIN], "DR%u", dr);
 		zassert_equal(p.bw, BW_500_KHZ, "DR%u", dr);
@@ -340,13 +340,13 @@ ZTEST(lorawan_au915_region, test_rx2_rejects_uplink_datarate_space)
 	uint32_t freq;
 
 	for (uint8_t dr = 0; dr < AU915_DL_DR_MIN; dr++) {
-		zassert_equal(au915->get_rx2_params(dr, &freq, &p), -EINVAL, "DR%u", dr);
-		zassert_equal(au915->validate_dl_settings(0, dr), -EINVAL, "DR%u", dr);
+		zassert_equal(lwan_region_rx2_params(au915, dr, &freq, &p), -EINVAL, "DR%u", dr);
+		zassert_equal(lwan_region_validate_dl_settings(au915, 0, dr), -EINVAL, "DR%u", dr);
 	}
 
 	for (uint8_t dr = AU915_DL_DR_MAX + 1; dr <= 15; dr++) {
-		zassert_equal(au915->get_rx2_params(dr, &freq, &p), -EINVAL, "DR%u", dr);
-		zassert_equal(au915->validate_dl_settings(0, dr), -EINVAL, "DR%u", dr);
+		zassert_equal(lwan_region_rx2_params(au915, dr, &freq, &p), -EINVAL, "DR%u", dr);
+		zassert_equal(lwan_region_validate_dl_settings(au915, 0, dr), -EINVAL, "DR%u", dr);
 	}
 }
 

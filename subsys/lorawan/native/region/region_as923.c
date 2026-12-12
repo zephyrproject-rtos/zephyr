@@ -8,10 +8,8 @@
  */
 
 #include <zephyr/kernel.h>
-#include <zephyr/random/random.h>
-#include <zephyr/sys/byteorder.h>
 
-#include "region.h"
+#include "dynamic_plan.h"
 #include <lorawan.h>
 
 #include <zephyr/logging/log.h>
@@ -144,12 +142,9 @@ static const uint8_t as923_dl_dwell_rx1_dr[AS923_DR_COUNT][AS923_MAX_RX1_DR_OFFS
  */
 #define AS923_DUTY_CYCLE_INV 100
 
-static int64_t as923_available_at;
-
-static bool as923_band_available(void)
-{
-	return as923_available_at <= k_uptime_get();
-}
+static struct lwan_band_duty_cycle as923_band = {
+	.cycle_inv = AS923_DUTY_CYCLE_INV,
+};
 
 static int as923_get_default_channels(struct lwan_channel *ch, size_t *count)
 {
@@ -257,300 +252,29 @@ static int as923_get_dwell_rx1_params(uint32_t tx_freq, uint8_t tx_dr, uint8_t o
 	return as923_rx1_from_table(as923_dl_dwell_rx1_dr, tx_freq, tx_dr, offset, rx1_freq, p);
 }
 
-static int as923_get_rx2_params(uint8_t dr, uint32_t *freq, struct lwan_dr_params *p)
-{
-	if (dr >= AS923_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	*freq = AS923_RX2_FREQ;
-	*p = as923_dr_table[dr];
-	return 0;
-}
-
-static int as923_validate_dl_settings(uint8_t rx1_dr_offset, uint8_t rx2_datarate)
-{
-	if (rx1_dr_offset > AS923_MAX_RX1_DR_OFFSET) {
-		return -EINVAL;
-	}
-
-	if (rx2_datarate >= AS923_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
+/* 3.10.4 leaves AS923_FREQ_OFFSET_HZ off the frequencies a CFList names. */
+static const struct lwan_dynamic_plan as923_plan = {
+	.default_ch_count = AS923_DEFAULT_CH_COUNT,
+	.ch_max_dr = 5,
+};
 
 static int as923_apply_cflist(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
 			      size_t *count)
 {
-	uint8_t cflist_type;
-	size_t cflist_end;
-
-	cflist_type = cflist[LWAN_CFLIST_TYPE_OFFSET];
-
-	if (cflist_type != LWAN_CFLIST_TYPE_FREQ) {
-		LOG_WRN("Unsupported CFList type: %u", cflist_type);
-		return 0;
-	}
-
-	/*
-	 * CFList type 0: 5 frequencies encoded as 3-byte little-endian
-	 * values (in units of 100 Hz). AS923_FREQ_OFFSET_HZ is not applied
-	 * to them (3.10.4).
-	 */
-	for (int i = 0; i < LWAN_CFLIST_ENTRIES; i++) {
-		uint32_t freq;
-		size_t idx = AS923_DEFAULT_CH_COUNT + i;
-
-		if (idx >= LWAN_MAX_CHANNELS) {
-			break;
-		}
-
-		freq = sys_get_le24(&cflist[i * 3]);
-		freq *= LWAN_CFLIST_FREQ_STEP_HZ;
-
-		/*
-		 * Clear the whole descriptor: a stale frequency from an
-		 * earlier session would make the ADR channel mask treat the
-		 * slot as a channel the network knows about.
-		 */
-		if (freq == 0) {
-			ch[idx] = (struct lwan_channel){0};
-			continue;
-		}
-
-		ch[idx] = (struct lwan_channel){
-			.frequency = freq,
-			.min_dr = 0,
-			.max_dr = 5,
-			.enabled = true,
-		};
-	}
-
-	/* Extend count to cover all CFList slots so disabled entries are visible */
-	cflist_end = AS923_DEFAULT_CH_COUNT + LWAN_CFLIST_ENTRIES;
-
-	if (cflist_end > LWAN_MAX_CHANNELS) {
-		cflist_end = LWAN_MAX_CHANNELS;
-	}
-	if (*count < cflist_end) {
-		*count = cflist_end;
-	}
-
-	return 0;
-}
-
-/*
- * AS923 ChMaskCntl encoding (RP002-1.0.5, Table 71):
- *   0..4 = ChMask applies to a block of 16 channels starting at cntl * 16.
- *   5    = the 10 LSBs each switch a bank of 8 channels; the 6 MSBs are RFU.
- *   6    = all defined channels on, whatever the mask says.
- *   7    = RFU.
- */
-#define AS923_CH_MASK_CNTL_BLOCK_MAX 4
-#define AS923_CH_MASK_CNTL_BANKS     5
-#define AS923_CH_MASK_CNTL_ALL_ON    6
-
-#define AS923_CH_BLOCK_SIZE 16
-#define AS923_CH_BANK_SIZE  8
-#define AS923_CH_BANK_COUNT 10
-
-static int as923_validate_dr(uint8_t dr)
-{
-	if (dr >= AS923_DR_COUNT) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-static int as923_validate_tx_power(uint8_t tx_power_idx)
-{
-	if (tx_power_idx > AS923_MAX_TX_POWER_IDX) {
-		return -EINVAL;
-	}
-
-	return 0;
-}
-
-/* Count the channels a proposed mask would leave usable. */
-static uint8_t as923_count_enabled(const struct lwan_channel *ch, size_t count, size_t first,
-				   size_t span, uint16_t ch_mask)
-{
-	uint8_t enabled = 0;
-
-	for (size_t i = 0; i < count; i++) {
-		bool on;
-
-		if (ch[i].frequency == 0) {
-			continue;
-		}
-
-		if (i >= first && i < first + span) {
-			on = (ch_mask & BIT(i - first)) != 0;
-		} else {
-			on = ch[i].enabled;
-		}
-
-		if (on) {
-			enabled++;
-		}
-	}
-
-	return enabled;
+	return lwan_dynamic_apply_cflist(&as923_plan, cflist, ch, count);
 }
 
 static int as923_apply_adr_channel_mask(struct lwan_channel *ch, size_t count, uint8_t ch_mask_cntl,
 					uint16_t ch_mask)
 {
-	size_t first;
-	size_t span;
-
-	if (ch_mask_cntl == AS923_CH_MASK_CNTL_ALL_ON) {
-		for (size_t i = 0; i < count; i++) {
-			if (ch[i].frequency != 0) {
-				ch[i].enabled = true;
-			}
-		}
-		return 0;
-	}
-
-	if (ch_mask_cntl == AS923_CH_MASK_CNTL_BANKS) {
-		uint8_t enabled = 0;
-
-		/* The 6 MSBs are RFU and a set bit makes the command invalid. */
-		if ((ch_mask >> AS923_CH_BANK_COUNT) != 0) {
-			return -EINVAL;
-		}
-
-		for (size_t i = 0; i < count; i++) {
-			size_t bank = i / AS923_CH_BANK_SIZE;
-
-			if (ch[i].frequency == 0 || bank >= AS923_CH_BANK_COUNT) {
-				continue;
-			}
-			if (ch_mask & BIT(bank)) {
-				enabled++;
-			}
-		}
-
-		/*
-		 * The two join channels are the only way back to the network,
-		 * so refuse a request that would take one of them away.
-		 */
-		for (size_t i = 0; i < MIN(count, (size_t)AS923_DEFAULT_CH_COUNT); i++) {
-			if ((ch_mask & BIT(i / AS923_CH_BANK_SIZE)) == 0) {
-				return -EINVAL;
-			}
-		}
-
-		if (enabled == 0) {
-			return -EINVAL;
-		}
-
-		for (size_t i = 0; i < count; i++) {
-			size_t bank = i / AS923_CH_BANK_SIZE;
-
-			if (ch[i].frequency == 0 || bank >= AS923_CH_BANK_COUNT) {
-				continue;
-			}
-			ch[i].enabled = (ch_mask & BIT(bank)) != 0;
-		}
-
-		return 0;
-	}
-
-	if (ch_mask_cntl > AS923_CH_MASK_CNTL_BLOCK_MAX) {
-		return -EINVAL;
-	}
-
-	first = (size_t)ch_mask_cntl * AS923_CH_BLOCK_SIZE;
-	if (first >= count) {
-		/* The block addresses channels this device does not have. */
-		return -EINVAL;
-	}
-
-	span = MIN((size_t)AS923_CH_BLOCK_SIZE, count - first);
-
-	/* A mask that turns on a channel the device does not have is invalid. */
-	for (size_t i = 0; i < AS923_CH_BLOCK_SIZE; i++) {
-		if ((ch_mask & BIT(i)) == 0) {
-			continue;
-		}
-		if (i >= span || ch[first + i].frequency == 0) {
-			return -EINVAL;
-		}
-	}
-
-	/*
-	 * The two join channels are the only way back to the network, so
-	 * refuse a request that would take one of them away.
-	 */
-	for (size_t i = 0; i < MIN(count, (size_t)AS923_DEFAULT_CH_COUNT); i++) {
-		if (i < first || i >= first + span) {
-			continue;
-		}
-		if ((ch_mask & BIT(i - first)) == 0) {
-			return -EINVAL;
-		}
-	}
-
-	/*
-	 * Pre-count the resulting enabled channels without mutating ch[]:
-	 * we must reject a mask that leaves zero channels enabled before
-	 * committing any change.
-	 */
-	if (as923_count_enabled(ch, count, first, span, ch_mask) == 0) {
-		return -EINVAL;
-	}
-
-	/* Validated — commit. */
-	for (size_t i = 0; i < span; i++) {
-		if (ch[first + i].frequency == 0) {
-			continue;
-		}
-		ch[first + i].enabled = (ch_mask & BIT(i)) != 0;
-	}
-
-	return 0;
-}
-
-static int as923_select_channel(const struct lwan_channel *ch, size_t count, size_t limit,
-				uint8_t dr, uint32_t *freq, int32_t *delay_ms)
-{
-	uint8_t candidates[LWAN_MAX_CHANNELS];
-	uint8_t candidate_count = 0;
-
-	for (size_t i = 0; i < MIN(count, limit); i++) {
-		if (!ch[i].enabled || ch[i].frequency == 0 || dr < ch[i].min_dr ||
-		    dr > ch[i].max_dr) {
-			continue;
-		}
-
-		candidates[candidate_count++] = i;
-	}
-
-	if (candidate_count == 0) {
-		return -ENOENT;
-	}
-
-	if (!as923_band_available()) {
-		int64_t wait = as923_available_at - k_uptime_get() + 1;
-
-		*delay_ms = (wait > 0) ? (int32_t)wait : 1;
-		return -ENOBUFS;
-	}
-
-	*freq = ch[candidates[sys_rand8_get() % candidate_count]].frequency;
-
-	return 0;
+	return lwan_dynamic_apply_block_bank_mask(&as923_plan, ch, count, ch_mask_cntl, ch_mask);
 }
 
 static int as923_select_data_channel(const struct lwan_channel *ch, size_t count, uint8_t dr,
 				     uint32_t *freq, int32_t *delay_ms)
 {
-	return as923_select_channel(ch, count, LWAN_MAX_CHANNELS, dr, freq, delay_ms);
+	return lwan_dynamic_select_channel(ch, count, LWAN_MAX_CHANNELS, dr, &as923_band, freq,
+					   delay_ms);
 }
 
 static int as923_select_join_channel(const struct lwan_channel *ch, size_t count, uint32_t *freq,
@@ -562,8 +286,8 @@ static int as923_select_join_channel(const struct lwan_channel *ch, size_t count
 	 * Only the two default channels carry a Join-Request, and the slowest
 	 * datarate the range allows is DR2 (Table 66).
 	 */
-	ret = as923_select_channel(ch, count, AS923_DEFAULT_CH_COUNT, AS923_JOIN_DR, freq,
-				   delay_ms);
+	ret = lwan_dynamic_select_channel(ch, count, AS923_DEFAULT_CH_COUNT, AS923_JOIN_DR,
+					  &as923_band, freq, delay_ms);
 	if (ret != 0) {
 		return ret;
 	}
@@ -575,29 +299,26 @@ static int as923_select_join_channel(const struct lwan_channel *ch, size_t count
 
 static void as923_record_tx(uint32_t freq, uint32_t airtime_ms)
 {
-	uint32_t off_time = airtime_ms * (AS923_DUTY_CYCLE_INV - 1);
-
 	ARG_UNUSED(freq);
 
-	as923_available_at = k_uptime_get() + off_time;
-
-	LOG_DBG("Band off-time %u ms (airtime %u ms, dc 1/%u)", off_time, airtime_ms,
-		AS923_DUTY_CYCLE_INV);
+	lwan_dynamic_record_tx(&as923_band, airtime_ms);
 }
 
 const struct lwan_region_ops as923_ops = {
 	.default_rx2_dr = AS923_RX2_DR,
 	.max_eirp_dbm = AS923_MAX_EIRP_DBM,
+	.ul_dr_count = AS923_DR_COUNT,
+	.max_tx_power_idx = AS923_MAX_TX_POWER_IDX,
+	.max_rx1_dr_offset = AS923_MAX_RX1_DR_OFFSET,
+	.rx2_freq = AS923_RX2_FREQ,
+	.dl_dr_table = as923_dr_table,
+	.dl_dr_count = AS923_DR_COUNT,
 	.get_default_channels = as923_get_default_channels,
 	.get_tx_params = as923_get_tx_params,
 	.get_rx1_params = as923_get_rx1_params,
 	.get_dwell_tx_params = as923_get_dwell_tx_params,
 	.get_dwell_rx1_params = as923_get_dwell_rx1_params,
-	.get_rx2_params = as923_get_rx2_params,
-	.validate_dl_settings = as923_validate_dl_settings,
 	.apply_cflist = as923_apply_cflist,
-	.validate_dr = as923_validate_dr,
-	.validate_tx_power = as923_validate_tx_power,
 	.apply_adr_channel_mask = as923_apply_adr_channel_mask,
 	.select_join_channel = as923_select_join_channel,
 	.select_data_channel = as923_select_data_channel,

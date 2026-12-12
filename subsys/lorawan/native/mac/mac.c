@@ -168,8 +168,7 @@ int mac_do_tx_rx(struct lwan_ctx *ctx, const struct mac_tx_params *params)
 	}
 
 	/* --- RX2 window --- */
-	ret = region->get_rx2_params(ctx->session.rx2_datarate, &rx_freq,
-				       &rx_dr);
+	ret = lwan_region_rx2_params(region, ctx->session.rx2_datarate, &rx_freq, &rx_dr);
 	if (ret != 0) {
 		return ret;
 	}

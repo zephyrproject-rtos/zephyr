@@ -100,7 +100,7 @@ ZTEST(lorawan_kr920_region, test_datarates)
 	int8_t power;
 
 	for (uint8_t dr = 0; dr < KR920_DR_COUNT; dr++) {
-		zassert_ok(kr920->validate_dr(dr));
+		zassert_ok(lwan_region_validate_dr(kr920, dr));
 		zassert_ok(kr920->get_tx_params(dr, 0, &p, &power));
 		zassert_equal(p.bw, BW_125_KHZ, "every KR920 datarate is 125 kHz");
 	}
@@ -109,7 +109,7 @@ ZTEST(lorawan_kr920_region, test_datarates)
 	 * not implemented, so nothing above DR5 is accepted.
 	 */
 	for (uint8_t dr = KR920_DR_COUNT; dr < 16; dr++) {
-		zassert_equal(kr920->validate_dr(dr), -EINVAL, "DR%u accepted", dr);
+		zassert_equal(lwan_region_validate_dr(kr920, dr), -EINVAL, "DR%u accepted", dr);
 	}
 
 	zassert_ok(kr920->get_tx_params(0, 0, &p, &power));
@@ -130,13 +130,13 @@ ZTEST(lorawan_kr920_region, test_tx_power)
 
 	/* Index 0 is the band's maximum, and each step drops 2 dB. */
 	for (uint8_t idx = 0; idx <= 7; idx++) {
-		zassert_ok(kr920->validate_tx_power(idx));
+		zassert_ok(lwan_region_validate_tx_power(kr920, idx));
 		zassert_ok(kr920->get_tx_params(0, idx, &p, &power));
 		zassert_equal(power, 14 - 2 * idx, "index %u", idx);
 	}
 
 	for (uint8_t idx = 8; idx < 16; idx++) {
-		zassert_equal(kr920->validate_tx_power(idx), -EINVAL, "index %u", idx);
+		zassert_equal(lwan_region_validate_tx_power(kr920, idx), -EINVAL, "index %u", idx);
 	}
 }
 
@@ -194,22 +194,22 @@ ZTEST(lorawan_kr920_region, test_receive_windows)
 	zassert_ok(kr920->get_rx1_params(KR920_FREQ_CH1, 2, 5, &freq, &p));
 	zassert_equal(p.sf, SF_12);
 
-	zassert_ok(kr920->get_rx2_params(0, &freq, &p));
+	zassert_ok(lwan_region_rx2_params(kr920, 0, &freq, &p));
 	zassert_equal(freq, 921900000U, "RX2 is fixed at 921.9 MHz");
 	zassert_equal(p.sf, SF_12);
 
-	zassert_equal(kr920->get_rx2_params(KR920_DR_COUNT, &freq, &p), -EINVAL);
+	zassert_equal(lwan_region_rx2_params(kr920, KR920_DR_COUNT, &freq, &p), -EINVAL);
 }
 
 ZTEST(lorawan_kr920_region, test_downlink_settings)
 {
-	zassert_ok(kr920->validate_dl_settings(0, 0));
-	zassert_ok(kr920->validate_dl_settings(5, 5));
+	zassert_ok(lwan_region_validate_dl_settings(kr920, 0, 0));
+	zassert_ok(lwan_region_validate_dl_settings(kr920, 5, 5));
 
 	/* RX1DROffset above 5 is reserved and must not be taken. */
-	zassert_equal(kr920->validate_dl_settings(6, 0), -EINVAL);
-	zassert_equal(kr920->validate_dl_settings(7, 0), -EINVAL);
-	zassert_equal(kr920->validate_dl_settings(0, KR920_DR_COUNT), -EINVAL);
+	zassert_equal(lwan_region_validate_dl_settings(kr920, 6, 0), -EINVAL);
+	zassert_equal(lwan_region_validate_dl_settings(kr920, 7, 0), -EINVAL);
+	zassert_equal(lwan_region_validate_dl_settings(kr920, 0, KR920_DR_COUNT), -EINVAL);
 }
 
 ZTEST(lorawan_kr920_region, test_cflist_adds_channels)

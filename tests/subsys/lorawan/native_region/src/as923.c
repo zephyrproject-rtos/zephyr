@@ -105,7 +105,7 @@ ZTEST(lorawan_as923_region, test_datarates)
 	int8_t power;
 
 	for (uint8_t dr = 0; dr < AS923_DR_COUNT; dr++) {
-		zassert_ok(as923->validate_dr(dr));
+		zassert_ok(lwan_region_validate_dr(as923, dr));
 		zassert_ok(as923->get_tx_params(dr, 0, &p, &power));
 	}
 
@@ -114,7 +114,7 @@ ZTEST(lorawan_as923_region, test_datarates)
 	 * here, so nothing above DR6 is accepted.
 	 */
 	for (uint8_t dr = AS923_DR_COUNT; dr < 16; dr++) {
-		zassert_equal(as923->validate_dr(dr), -EINVAL, "DR%u accepted", dr);
+		zassert_equal(lwan_region_validate_dr(as923, dr), -EINVAL, "DR%u accepted", dr);
 	}
 
 	zassert_ok(as923->get_tx_params(0, 0, &p, &power));
@@ -138,13 +138,13 @@ ZTEST(lorawan_as923_region, test_tx_power)
 
 	/* Index 0 is MaxEIRP at 16 dBm and each step drops 2 dB (Table 70). */
 	for (uint8_t idx = 0; idx <= 7; idx++) {
-		zassert_ok(as923->validate_tx_power(idx));
+		zassert_ok(lwan_region_validate_tx_power(as923, idx));
 		zassert_ok(as923->get_tx_params(0, idx, &p, &power));
 		zassert_equal(power, 16 - 2 * idx, "index %u", idx);
 	}
 
 	for (uint8_t idx = 8; idx < 16; idx++) {
-		zassert_equal(as923->validate_tx_power(idx), -EINVAL, "index %u", idx);
+		zassert_equal(lwan_region_validate_tx_power(as923, idx), -EINVAL, "index %u", idx);
 	}
 }
 
@@ -186,7 +186,7 @@ ZTEST(lorawan_as923_region, test_rx2_defaults_to_dr2)
 	struct lwan_dr_params p;
 	uint32_t freq;
 
-	zassert_ok(as923->get_rx2_params(2, &freq, &p));
+	zassert_ok(lwan_region_rx2_params(as923, 2, &freq, &p));
 	zassert_equal(freq, AS923_FREQ_CH0, "RX2 is fixed at 923.2 MHz");
 	zassert_equal(p.sf, SF_10, "DR2 is SF10/125 kHz");
 
@@ -196,18 +196,18 @@ ZTEST(lorawan_as923_region, test_rx2_defaults_to_dr2)
 	 */
 	zassert_equal(as923->default_rx2_dr, 2);
 
-	zassert_equal(as923->get_rx2_params(AS923_DR_COUNT, &freq, &p), -EINVAL);
+	zassert_equal(lwan_region_rx2_params(as923, AS923_DR_COUNT, &freq, &p), -EINVAL);
 }
 
 ZTEST(lorawan_as923_region, test_downlink_settings)
 {
-	zassert_ok(as923->validate_dl_settings(0, 0));
+	zassert_ok(lwan_region_validate_dl_settings(as923, 0, 0));
 
 	/* Table 74 spans eight RX1DROffset columns, 0 through 7. */
-	zassert_ok(as923->validate_dl_settings(7, 6));
+	zassert_ok(lwan_region_validate_dl_settings(as923, 7, 6));
 
-	zassert_equal(as923->validate_dl_settings(8, 0), -EINVAL);
-	zassert_equal(as923->validate_dl_settings(0, AS923_DR_COUNT), -EINVAL);
+	zassert_equal(lwan_region_validate_dl_settings(as923, 8, 0), -EINVAL);
+	zassert_equal(lwan_region_validate_dl_settings(as923, 0, AS923_DR_COUNT), -EINVAL);
 }
 
 ZTEST(lorawan_as923_region, test_cflist_adds_channels)
@@ -321,6 +321,11 @@ ZTEST(lorawan_as923_region, test_adr_mask_banks)
 	/* The six bits above the ten bank bits are RFU. */
 	zassert_equal(as923->apply_adr_channel_mask(ch, ch_count, CH_MASK_CNTL_BANKS, 0x0400),
 		      -EINVAL);
+
+	/* Bank 1 is channels 8 to 15, none of which this plan has. */
+	zassert_equal(as923->apply_adr_channel_mask(ch, ch_count, CH_MASK_CNTL_BANKS, 0x0003),
+		      -EINVAL);
+	zassert_equal(enabled_count(), AS923_TOTAL_CH_COUNT);
 }
 
 ZTEST(lorawan_as923_region, test_adr_mask_rejects_undefined_channel)
@@ -519,7 +524,7 @@ ZTEST(lorawan_as923_region, test_downlink_payload_ignores_the_dwell_time)
 	uint32_t freq;
 
 	zassert_ok(as923->get_dwell_rx1_params(AS923_FREQ_CH1, 4, 0, &freq, &dwell));
-	zassert_ok(as923->get_rx2_params(4, &freq, &rx2));
+	zassert_ok(lwan_region_rx2_params(as923, 4, &freq, &rx2));
 	zassert_equal(dwell.max_payload, rx2.max_payload);
 }
 

@@ -133,7 +133,7 @@ static int mac_apply_dl_settings(struct lwan_ctx *ctx, uint8_t dl_settings)
 	uint8_t rx2_datarate = FIELD_GET(DL_RX2_DATARATE_MASK, dl_settings);
 	int ret;
 
-	ret = ctx->region->validate_dl_settings(rx1_dr_offset, rx2_datarate);
+	ret = lwan_region_validate_dl_settings(ctx->region, rx1_dr_offset, rx2_datarate);
 	if (ret != 0) {
 		LOG_ERR("Invalid DLSettings: RX1DRoff=%u RX2DR=%u",
 			rx1_dr_offset, rx2_datarate);
