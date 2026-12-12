@@ -95,7 +95,7 @@ tests:
         - "Coredump: (.*)"
         - "E: #CD:BEGIN#"
         - "E: #CD:410100[0-9a-fA-F]{4}"
-        - "E: #CD:060300[0-9a-fA-F]{10}"
+        - "E: #CD:060400[0-9a-fA-F]{10}"
         - "E: #CD:END#"
         - "k_sys_fatal_error_handler"
   debug.coredump.logging_backend.arm64_extra_info:

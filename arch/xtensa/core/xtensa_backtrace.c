@@ -7,10 +7,12 @@
 #include "xtensa/corebits.h"
 #include "xtensa_backtrace.h"
 #include <zephyr/arch/xtensa/xtensa_ptr.h>
+#include <zephyr/kernel.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/arch/exception.h>
 
 #include <xtensa_asm2_context.h>
+#include <xtensa_internal.h>
 #include <xtensa_stack.h>
 
 #include <zephyr/logging/log.h>
@@ -145,6 +147,13 @@ int xtensa_backtrace_print(int depth, int *interrupted_stack)
 	}
 
 	bsa = frame->ptr_to_bsa;
+
+	/* An entry from user mode keeps the callers of the user code in the
+	 * register file, not on the stack this walks.
+	 */
+	if (xtensa_user_windows_get(bsa) != NULL) {
+		return -1;
+	}
 
 	/* Initialize stk_frame with first frame of stack */
 	struct xtensa_backtrace_frame_t stk_frame;

@@ -23,7 +23,7 @@ def make_stub(xtensa, soc, toolchain, version=2, extra=b"", extra_valid=0, excca
     header = struct.pack("<BH", soc.value, version)
     if version != 1:
         header += bytes([toolchain.value])
-    if version == 3:
+    if version >= 3:
         header += struct.pack("<I", extra_valid)
     data = header + struct.pack(definition.ARCH_DATA_BLK_STRUCT_REGS, *values) + extra
     logfile = SimpleNamespace(get_arch_data=lambda: {"data": data}, get_memory_regions=list)
@@ -34,7 +34,17 @@ def make_stub(xtensa, soc, toolchain, version=2, extra=b"", extra_valid=0, excca
 @pytest.mark.parametrize("soc,toolchain", [(1, 1), (2, 1), (3, 1), (3, 2), (4, 1), (5, 1), (6, 1)])
 @pytest.mark.parametrize(
     "version,extra_valid",
-    [(1, 0), (2, 0), (3, 0), (3, 1), (3, 1 << 17), (3, (1 << 18) - 1), (3, (1 << 26) - 1)],
+    [
+        (1, 0),
+        (2, 0),
+        (3, 0),
+        (3, 1),
+        (3, 1 << 17),
+        (3, (1 << 18) - 1),
+        (3, (1 << 26) - 1),
+        (4, 0),
+        (4, (1 << 26) - 1),
+    ],
 )
 def test_registers(xtensa, soc, toolchain, version, extra_valid):
     soc = xtensa.XtensaSoc(soc)
@@ -86,6 +96,58 @@ def test_invalid_extra_length(xtensa, extra):
             extra,
             13,
         )
+
+
+@pytest.mark.parametrize("soc,toolchain", [(1, 1), (2, 1), (3, 1), (5, 1), (6, 1)])
+@pytest.mark.parametrize("extra_valid", [0, 13])
+def test_windows(xtensa, soc, toolchain, extra_valid):
+    # Version 4 appends the window state and AR registers of a syscall frame.
+    num_aregs = 32 if soc in (1, 6) else 64
+    ar = [0x1000 + index for index in range(num_aregs)]
+    extra = bytes(4 * extra_valid.bit_count())
+    windows = struct.pack(f"<{num_aregs + 2}I", 5, 0x61, *ar)
+    stub = make_stub(
+        xtensa,
+        xtensa.XtensaSoc(soc),
+        xtensa.XtensaToolchain(toolchain),
+        4,
+        extra + windows,
+        extra_valid,
+    )
+    registers = stub.gdb_reg_def.RegNum
+    assert stub.registers[registers.WINDOWBASE.value] == 5
+    assert stub.registers[registers.WINDOWSTART.value] == 0x61
+    assert stub.registers[registers.A0.value] == (6 if hasattr(registers, "SCOMPARE1") else 5)
+    for index, value in enumerate(ar):
+        assert stub.registers[stub.gdb_reg_def.AR0 + index] == value
+    packets = []
+    stub.put_gdb_packet = packets.append
+    stub.handle_register_single_read_packet(f"p{stub.gdb_reg_def.AR0 + 20:x}".encode())
+    assert packets.pop() == struct.pack("<I", ar[20]).hex().encode()
+
+
+def test_windows_xcc(xtensa):
+    # Without known AR register numbers, the synthetic window state is kept.
+    windows = struct.pack("<66I", 5, 0x61, *range(64))
+    stub = make_stub(xtensa, xtensa.XtensaSoc(3), xtensa.XtensaToolchain(2), 4, windows)
+    assert stub.windows[:2] == (5, 0x61)
+    assert stub.registers[stub.gdb_reg_def.RegNum.WINDOWBASE.value] == 0
+    assert stub.registers[stub.gdb_reg_def.RegNum.WINDOWSTART.value] == 1
+
+
+@pytest.mark.parametrize(
+    "windows",
+    [
+        bytes(4),
+        bytes(8),
+        bytes(4 * 34 + 2),
+        struct.pack("<34I", 8, 1, *range(32)),
+        struct.pack("<34I", 0, 1 << 8, *range(32)),
+    ],
+)
+def test_invalid_windows(xtensa, windows):
+    with pytest.raises(ValueError, match="Invalid Xtensa register window block"):
+        make_stub(xtensa, xtensa.XtensaSoc.DC233C, xtensa.XtensaToolchain.ZEPHYR, 4, windows)
 
 
 @pytest.mark.parametrize("bit", [26, 31])
@@ -201,7 +263,7 @@ def test_missing_extra_registers_in_gdb(xtensa, version):
     "cause,signal",
     [
         (0, 4),
-        *((cause, 7) for cause in (2, 5, 9, 12, 13)),
+        *((cause, 7) for cause in (1, 2, 4, 5, 9, 12, 13, 64)),
         *((cause, 11) for cause in (3, 8, 14, 15, 16, 17, 18, 20, 24, 25, 26, 28, 29)),
         *((cause, 8) for cause in (6, *range(32, 40))),
         (63, 6),
