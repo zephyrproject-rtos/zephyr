@@ -184,6 +184,7 @@ enum coredump_tgt_code {
 	COREDUMP_TGT_XTENSA,
 	COREDUMP_TGT_ARM64,
 	COREDUMP_TGT_HEXAGON,
+	COREDUMP_TGT_ARM_CORTEX_A_R,
 };
 
 /* Coredump header */
