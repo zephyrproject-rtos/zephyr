@@ -22,11 +22,12 @@ import os
 import sys
 import textwrap
 import traceback
+from collections.abc import Sequence
 
-from pr_checks import PullRequest, load_checks
+from pr_checks import PullRequest, PullRequestCheck, load_checks
 
 
-def parse_args(argv):
+def parse_args(argv: Sequence[str] | None) -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -52,29 +53,32 @@ def parse_args(argv):
     return parser, parser.parse_args(argv)
 
 
-def load_pull_request(path):
+def load_pull_request(path: str) -> PullRequest:
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
 
     # An event payload wraps the pull request, the REST API returns it bare.
-    data = data.get("pull_request", data)
-    if "head" not in data:
-        sys.exit(f"error: {path} does not describe a pull request")
-    return PullRequest(data)
-
-
-def run_check(check_class, pr):
-    """Runs a check on the PullRequest 'pr' and returns its failure messages."""
-    check = check_class()
+    if isinstance(data, dict):
+        data = data.get("pull_request", data)
     try:
-        check.run(pr)
+        return PullRequest.from_json(data)
+    except (KeyError, TypeError):
+        sys.exit(f"error: {path} does not describe a pull request")
+
+
+def run_check(check_class: type[PullRequestCheck], pr: PullRequest) -> list[str]:
+    """Runs a check on 'pr' and returns its failure messages."""
+    failures = []
+    try:
+        for message in check_class().run(pr):
+            failures.append(message)
     except Exception:  # noqa: BLE001
         # A broken check fails on its own and leaves the other checks running.
-        check.failure(f"The check raised an exception:\n{traceback.format_exc()}")
-    return check.failures
+        failures.append(f"The check raised an exception:\n{traceback.format_exc()}")
+    return failures
 
 
-def report(check_class, message):
+def report(check_class: type[PullRequestCheck], message: str) -> None:
     if check_class.doc:
         message += f"\nSee {check_class.doc}"
 
@@ -86,7 +90,7 @@ def report(check_class, message):
         print(textwrap.indent(message, "    "))
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser, args = parse_args(argv)
 
     checks = load_checks()
