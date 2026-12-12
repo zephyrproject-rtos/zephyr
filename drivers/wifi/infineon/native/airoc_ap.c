@@ -25,6 +25,7 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_CHSPEC_5G        0xC000U
 #define AIROC_RATE_11MBPS      22U /* in 500 kbit/s */
 #define AIROC_PMK_PASSPHRASE   1U
+#define AIROC_REASON_LEAVING   3U /* 802.11 reason: deauthenticated, leaving */
 /* Index of the AP's BSS next to the station */
 #define AIROC_AP_BSSCFG        1U
 /* Interface event data: interface index, action, flags, BSS index */
@@ -438,11 +439,50 @@ static int airoc_ap_disable(const struct device *dev, struct airoc_req *req)
 	struct airoc_data *data = dev->data;
 	struct airoc_ap *ap = &data->ap;
 
-	if (ap->state != AIROC_AP_UP) {
+	if (ap->state != AIROC_AP_UP || ap->req != NULL) {
 		return (ap->state == AIROC_AP_IDLE) ? -EALREADY : -EBUSY;
 	}
 	ap->req = req;
 	airoc_ap_stop(dev, 0);
+
+	return 0;
+}
+
+static void airoc_ap_kick_done(const struct device *dev, struct airoc_ctl *ctl)
+{
+	struct airoc_data *data = dev->data;
+
+	airoc_req_end(data->ap.req, (ctl->status == 0) ? 0 : -EIO);
+	data->ap.req = NULL;
+}
+
+/* Send a station away: a deauthentication with the reason and its address. */
+static int airoc_ap_kick(const struct device *dev, struct airoc_req *req)
+{
+	struct airoc_data *data = dev->data;
+	struct airoc_join *cfg = airoc_ap_cfg(data);
+	struct airoc_ap *ap = &data->ap;
+
+	if (ap->state != AIROC_AP_UP) {
+		return -ENOTCONN;
+	}
+	if (ap->req != NULL) {
+		return -EBUSY;
+	}
+	ap->req = req;
+	memset(&cfg->val, 0, sizeof(cfg->val));
+	cfg->val.word[0] = sys_cpu_to_le32(AIROC_REASON_LEAVING);
+	memcpy(&cfg->val.raw[4], req->arg, WIFI_MAC_ADDR_LEN);
+	cfg->ctl = (struct airoc_ctl){
+		.cmd = AIROC_C_DEAUTH,
+		.set = true,
+		.buf = cfg->val.raw,
+		/* Reason, address and the two bytes that pad them to 12 */
+		.len = sizeof(uint32_t) + WIFI_MAC_ADDR_LEN + 2U,
+		.ifidx = ap->ifidx,
+		.done = airoc_ap_kick_done,
+	};
+	airoc_ctl_submit(dev, &cfg->ctl);
 
 	return 0;
 }
@@ -493,17 +533,20 @@ bool airoc_ap_request(const struct device *dev, struct airoc_req *req)
 		airoc_ap_status(dev, req);
 		return true;
 	}
-	if (req->type != AIROC_REQ_AP_ENABLE && req->type != AIROC_REQ_AP_DISABLE) {
+	if (req->type != AIROC_REQ_AP_ENABLE && req->type != AIROC_REQ_AP_DISABLE &&
+	    req->type != AIROC_REQ_AP_KICK) {
 		return false;
 	}
 	if (airoc_is_dead(data)) {
 		ret = -EIO;
 	} else if (req->type == AIROC_REQ_AP_ENABLE) {
 		ret = airoc_ap_enable(dev, req);
+	} else if (req->type == AIROC_REQ_AP_KICK) {
+		ret = airoc_ap_kick(dev, req);
 	} else {
 		ret = airoc_ap_disable(dev, req);
 	}
-	/* A started request is answered when the AP is up or down. */
+	/* A started request is answered when it is done. */
 	if (ret != 0) {
 		airoc_req_end(req, ret);
 	}
@@ -632,4 +675,11 @@ int airoc_mgmt_ap_disable(const struct device *dev, struct net_if *iface)
 	ARG_UNUSED(iface);
 
 	return airoc_request(dev, AIROC_REQ_AP_DISABLE, NULL);
+}
+
+int airoc_mgmt_ap_kick(const struct device *dev, struct net_if *iface, const uint8_t *mac)
+{
+	ARG_UNUSED(iface);
+
+	return airoc_request(dev, AIROC_REQ_AP_KICK, (void *)mac);
 }

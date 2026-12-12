@@ -94,6 +94,7 @@ struct airoc_cdc {
 #define AIROC_C_SET_WPA_AUTH 165U
 #define AIROC_C_GET_VAR      262U
 #define AIROC_C_SET_VAR      263U
+#define AIROC_C_DEAUTH       201U
 #define AIROC_C_SET_WSEC_PMK 268U
 
 /* Firmware events */
@@ -162,6 +163,7 @@ enum airoc_req_type {
 	AIROC_REQ_AP_ENABLE,
 	AIROC_REQ_AP_DISABLE,
 	AIROC_REQ_AP_STATUS,
+	AIROC_REQ_AP_KICK,
 };
 
 /* A management request, on the caller's stack until the driver thread answers. */
@@ -609,6 +611,7 @@ void airoc_ap_dead(const struct device *dev);
 int airoc_mgmt_ap_enable(const struct device *dev, struct net_if *iface,
 			 struct wifi_connect_req_params *params);
 int airoc_mgmt_ap_disable(const struct device *dev, struct net_if *iface);
+int airoc_mgmt_ap_kick(const struct device *dev, struct net_if *iface, const uint8_t *mac);
 
 extern const struct wifi_mgmt_ops airoc_mgmt_ops;
 

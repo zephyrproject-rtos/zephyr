@@ -1287,4 +1287,5 @@ const struct wifi_mgmt_ops airoc_mgmt_ops = {
 	.iface_status = airoc_mgmt_status,
 	.ap_enable = IS_ENABLED(CONFIG_WIFI_AIROC_AP) ? airoc_mgmt_ap_enable : NULL,
 	.ap_disable = IS_ENABLED(CONFIG_WIFI_AIROC_AP) ? airoc_mgmt_ap_disable : NULL,
+	.ap_sta_disconnect = IS_ENABLED(CONFIG_WIFI_AIROC_AP) ? airoc_mgmt_ap_kick : NULL,
 };
