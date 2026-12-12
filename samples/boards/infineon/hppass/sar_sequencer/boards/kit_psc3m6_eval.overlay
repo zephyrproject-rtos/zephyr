@@ -36,10 +36,10 @@
 		zephyr,resolution = <12>;
 	};
 
-	/* Two 16-word buffers: buffer 0 interrupts at 4 words, buffer 1 is polled. */
+	/* Four 8-word buffers: buffer 0 interrupts at 4 words, 1 and 2 are polled. */
 	fifo {
 		compatible = "infineon,hppass-sar-fifo";
-		fifo-levels = <4 0>;
+		fifo-levels = <4 0 0 0>;
 	};
 
 	sequencer {
@@ -64,6 +64,28 @@
 			infineon,channel-mask = <0x2>;
 			infineon,trigger-source = <IFX_HPPASS_SAR_TRIG_15>;
 		};
+	};
+
+	/* 16-tap moving average of the potentiometer, 1/16 per tap in Q1.15. */
+	fir-0 {
+		compatible = "infineon,hppass-sar-fir";
+		infineon,input-channel = <12>;
+		infineon,coefficients = <0x0800 0x0800 0x0800 0x0800
+					 0x0800 0x0800 0x0800 0x0800
+					 0x0800 0x0800 0x0800 0x0800
+					 0x0800 0x0800 0x0800 0x0800>;
+	};
+
+	/* 4-tap moving average of channel 0, silent for its first 16 samples. */
+	fir-1 {
+		compatible = "infineon,hppass-sar-fir";
+		fifo-sel = <IFX_HPPASS_SAR_FIFO_2>;
+		infineon,input-channel = <0>;
+		infineon,coefficients = <0x2000 0x2000 0x2000 0x2000
+					 0x0000 0x0000 0x0000 0x0000
+					 0x0000 0x0000 0x0000 0x0000
+					 0x0000 0x0000 0x0000 0x0000>;
+		infineon,wait-tap-init;
 	};
 
 	channel@1 {

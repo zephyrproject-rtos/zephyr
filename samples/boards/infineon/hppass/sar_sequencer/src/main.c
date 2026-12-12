@@ -24,11 +24,16 @@
 
 #define BUF_WM     0
 #define BUF_POLL   1
+#define BUF_FIR    2
 #define WM_LEVEL   DT_PROP_BY_IDX(FIFO_NODE, fifo_levels, BUF_WM)
 /* fifo-levels splits these evenly between 1, 2 or 4 buffers. */
 #define FIFO_WORDS 32
 #define BUF_WORDS  (FIFO_WORDS / DT_PROP_LEN(FIFO_NODE, fifo_levels))
 #define POLL_COUNT 3
+
+#define FIR_IDX_0   0
+#define FIR_TAPS    16
+#define RELOAD_PASS 3
 
 /* A trigger that lands before the group finishes is dropped as a collision. */
 #define PULSE_GAP_US 20
@@ -36,6 +41,15 @@
 static const struct adc_dt_spec pot = ADC_DT_SPEC_GET_BY_IDX(USER_NODE, 0);
 static const struct adc_dt_spec wm_chan = ADC_DT_SPEC_GET_BY_IDX(USER_NODE, 1);
 static const struct adc_dt_spec poll_chan = ADC_DT_SPEC_GET_BY_IDX(USER_NODE, 2);
+
+/* Only HPPASS v1 numbers the filters as ADC channels; the M6 overlay lists no channel 30. */
+#define FIR0_AS_CHANNEL (DT_PROP_LEN(USER_NODE, io_channels) > 3)
+
+#if FIR0_AS_CHANNEL
+static const struct adc_dt_spec fir_chan = ADC_DT_SPEC_GET_BY_IDX(USER_NODE, 3);
+#endif
+
+static const int16_t fir_avg4[] = {0x2000, 0x2000, 0x2000, 0x2000};
 
 static const struct device *const mfd = DEVICE_DT_GET(DT_PARENT(ADC_NODE));
 
@@ -77,17 +91,78 @@ static void print_words(const int16_t *data, const uint8_t *ids, int count)
 	printk("\n");
 }
 
+static void poll_buffer(const struct device *adc, uint8_t buf, const char *label)
+{
+	int16_t data[BUF_WORDS];
+	uint8_t ids[BUF_WORDS];
+	uint8_t used;
+	int ret;
+
+	ret = adc_ifx_hppass_sar_fifo_get_size(adc, buf, &used);
+	if (ret == 0 && used > 0U) {
+		ret = adc_ifx_hppass_sar_fifo_read_chan_id(adc, buf, data, ids, used);
+	}
+	if (ret > 0) {
+		printk("FIFO[%u] %s: %d words, channel %u:", buf, label, ret, ids[0]);
+		print_words(data, ids, ret);
+	} else {
+		printk("FIFO[%u] %s: no data (%d)\n", buf, label, ret);
+	}
+}
+
+/* -EAGAIN until the filter has a result, and again right after a reload. */
+static void read_fir(const struct device *adc)
+{
+	int16_t value;
+	int ret;
+
+#if FIR0_AS_CHANNEL
+	struct adc_sequence sequence = {
+		.buffer = &value,
+		.buffer_size = sizeof(value),
+	};
+
+	ARG_UNUSED(adc);
+	(void)adc_sequence_init_dt(&fir_chan, &sequence);
+	ret = adc_read_dt(&fir_chan, &sequence);
+#else
+	ret = adc_ifx_hppass_sar_fir_read(adc, FIR_IDX_0, &value);
+#endif
+	if (ret == 0) {
+		printk("FIR0: %d\n", value);
+	} else {
+		printk("FIR0: no result (%d)\n", ret);
+	}
+}
+
+static void reload_fir(const struct device *adc)
+{
+	int16_t coef[FIR_TAPS];
+	int ret;
+
+	ret = adc_ifx_hppass_sar_fir_set_coefficients(adc, FIR_IDX_0, fir_avg4,
+						      ARRAY_SIZE(fir_avg4));
+	if (ret < 0) {
+		printk("FIR0 reload failed (%d)\n", ret);
+		return;
+	}
+
+	ret = adc_ifx_hppass_sar_fir_get_coefficients(adc, FIR_IDX_0, coef, FIR_TAPS);
+	if (ret == 0) {
+		printk("FIR0 reloaded, taps 0x%04x 0x%04x 0x%04x 0x%04x 0x%04x\n",
+		       (uint16_t)coef[0], (uint16_t)coef[1], (uint16_t)coef[2], (uint16_t)coef[3],
+		       (uint16_t)coef[4]);
+	}
+}
+
 int main(void)
 {
 	const struct device *adc = pot.dev;
-	int16_t poll_data[BUF_WORDS];
-	uint8_t poll_ids[BUF_WORDS];
 	uint16_t sample;
 	struct adc_sequence sequence = {
 		.buffer = &sample,
 		.buffer_size = sizeof(sample),
 	};
-	uint8_t used;
 	int ret;
 
 	if (!adc_is_ready_dt(&pot) || !device_is_ready(mfd)) {
@@ -100,6 +175,13 @@ int main(void)
 		printk("Channel setup failed\n");
 		return 0;
 	}
+
+#if FIR0_AS_CHANNEL
+	if (adc_channel_setup_dt(&fir_chan) < 0) {
+		printk("FIR0 channel setup failed\n");
+		return 0;
+	}
+#endif
 
 	ret = adc_ifx_hppass_sar_fifo_set_callback(adc, fifo_callback, NULL);
 	if (ret < 0) {
@@ -121,17 +203,10 @@ int main(void)
 		}
 
 		pulse(POLL_TRIGGER, POLL_COUNT);
-		ret = adc_ifx_hppass_sar_fifo_get_size(adc, BUF_POLL, &used);
-		if (ret == 0 && used > 0U) {
-			ret = adc_ifx_hppass_sar_fifo_read_chan_id(adc, BUF_POLL, poll_data,
-								   poll_ids, used);
-		}
-		if (ret > 0) {
-			printk("FIFO[1] polled: %d words, channel %u:", ret, poll_ids[0]);
-			print_words(poll_data, poll_ids, ret);
-		} else {
-			printk("FIFO[1] polled: no data (%d)\n", ret);
-		}
+		poll_buffer(adc, BUF_POLL, "polled");
+
+		/* FIR1 runs off group 1's channel, so it filled while the watermark did. */
+		poll_buffer(adc, BUF_FIR, "FIR1");
 
 		(void)adc_sequence_init_dt(&pot, &sequence);
 		ret = adc_read_dt(&pot, &sequence);
@@ -146,6 +221,12 @@ int main(void)
 			}
 		} else {
 			printk("adc_read failed (%d)\n", ret);
+		}
+
+		read_fir(adc);
+
+		if (pass == RELOAD_PASS) {
+			reload_fir(adc);
 		}
 
 		k_msleep(1000);
