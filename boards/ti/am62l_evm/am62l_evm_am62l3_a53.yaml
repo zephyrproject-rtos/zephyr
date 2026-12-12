@@ -8,8 +8,10 @@ toolchain:
 ram: 2048
 supported:
   - adc
+  - dma
   - gpio
   - i2c
+  - i2s
   - pwm
   - sdhc
   - uart
