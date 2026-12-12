@@ -89,6 +89,9 @@ static void after(void *data)
 	}
 
 	fixture->fs.sector_count = TEST_SECTOR_COUNT;
+#ifdef CONFIG_NVS_LOOKUP_CACHE_CUSTOM_HASH
+	fixture->fs.lookup_cache_hash = NULL;
+#endif
 }
 
 ZTEST_SUITE(nvs, NULL, setup, before, after, NULL);
@@ -1081,6 +1084,76 @@ ZTEST_F(nvs, test_nvs_cache_hash_quality)
 	zassert_between_inclusive(num, MIN_CACHE_OCCUPANCY, CONFIG_NVS_LOOKUP_CACHE_SIZE,
 				  "too low cache occupancy - poor hash quality");
 
+#endif
+}
+
+#ifdef CONFIG_NVS_LOOKUP_CACHE_CUSTOM_HASH
+static uint16_t test_identity_hash(uint16_t id)
+{
+	return id;
+}
+
+static uint16_t test_constant_hash(uint16_t id)
+{
+	ARG_UNUSED(id);
+
+	return 0;
+}
+#endif
+
+/*
+ * Test that a custom NVS lookup cache hash function is used to place entries
+ * in the cache and that NVS works correctly even with a degenerate hash.
+ */
+ZTEST_F(nvs, test_nvs_cache_custom_hash)
+{
+#ifdef CONFIG_NVS_LOOKUP_CACHE_CUSTOM_HASH
+	int err;
+	size_t num;
+	uint32_t ate_addr;
+	uint16_t id;
+	uint16_t data;
+
+	fixture->fs.sector_count = 3;
+	fixture->fs.lookup_cache_hash = test_identity_hash;
+	err = nvs_mount(&fixture->fs);
+	zassert_true(err == 0, "nvs_mount call failure: %d", err);
+
+	for (id = 0; id < CONFIG_NVS_LOOKUP_CACHE_SIZE; id++) {
+		ate_addr = fixture->fs.ate_wra;
+		data = id;
+		err = nvs_write(&fixture->fs, id, &data, sizeof(data));
+		zassert_equal(err, sizeof(data), "nvs_write call failure: %d", err);
+		zassert_equal(fixture->fs.lookup_cache[id], ate_addr,
+			      "entry not placed at custom hash position");
+	}
+
+	num = num_occupied_cache_entries(&fixture->fs);
+	zassert_equal(num, CONFIG_NVS_LOOKUP_CACHE_SIZE, "custom hash not used");
+
+	err = nvs_clear(&fixture->fs);
+	zassert_true(err == 0, "nvs_clear call failure: %d", err);
+
+	fixture->fs.lookup_cache_hash = test_constant_hash;
+	err = nvs_mount(&fixture->fs);
+	zassert_true(err == 0, "nvs_mount call failure: %d", err);
+
+	for (id = 0; id < CONFIG_NVS_LOOKUP_CACHE_SIZE; id++) {
+		data = id;
+		err = nvs_write(&fixture->fs, id, &data, sizeof(data));
+		zassert_equal(err, sizeof(data), "nvs_write call failure: %d", err);
+	}
+
+	num = num_occupied_cache_entries(&fixture->fs);
+	zassert_equal(num, 1, "custom hash not used");
+
+	for (id = 0; id < CONFIG_NVS_LOOKUP_CACHE_SIZE; id++) {
+		err = nvs_read(&fixture->fs, id, &data, sizeof(data));
+		zassert_equal(err, sizeof(data), "nvs_read call failure: %d", err);
+		zassert_equal(data, id, "incorrect data read");
+	}
+#else
+	ztest_test_skip();
 #endif
 }
 

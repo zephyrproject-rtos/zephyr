@@ -135,6 +135,17 @@ config SETTINGS_NVS_NAME_CACHE_SIZE
 	help
 	  Number of entries in Settings NVS name cache.
 
+config SETTINGS_NVS_LOOKUP_CACHE_HASH
+	bool "NVS lookup cache hash function optimized for settings"
+	depends on NVS_LOOKUP_CACHE
+	select NVS_LOOKUP_CACHE_CUSTOM_HASH
+	help
+	  Make the settings NVS backend use a lookup cache hash function that
+	  takes advantage of the NVS ID allocation scheme used by the backend.
+	  This results in the least number of lookup cache collisions and, in
+	  turn, the best NVS performance. Only the NVS file system instance used
+	  as the settings backend is affected.
+
 endif # SETTINGS_NVS
 
 config SETTINGS_RETENTION

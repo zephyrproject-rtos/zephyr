@@ -16,6 +16,12 @@ tests:
       - CONFIG_NVS_LOOKUP_CACHE=y
       - CONFIG_NVS_LOOKUP_CACHE_SIZE=64
     platform_allow: native_sim
+  keyvalstorage.nvs.cache_custom_hash:
+    extra_args:
+      - CONFIG_NVS_LOOKUP_CACHE=y
+      - CONFIG_NVS_LOOKUP_CACHE_SIZE=64
+      - CONFIG_NVS_LOOKUP_CACHE_CUSTOM_HASH=y
+    platform_allow: native_sim
   keyvalstorage.nvs.data_crc:
     extra_args:
       - CONFIG_NVS_DATA_CRC=y

@@ -41,6 +41,17 @@ extern "C" {
  */
 
 /**
+ * @brief Lookup cache hash function.
+ *
+ * Hash function used to derive a lookup cache position from an NVS ID.
+ *
+ * @param id NVS ID.
+ *
+ * @return Hash of the NVS ID.
+ */
+typedef uint16_t (*nvs_lookup_cache_hash_t)(uint16_t id);
+
+/**
  * @brief Non-volatile Storage File system structure
  */
 struct nvs_fs {
@@ -68,6 +79,12 @@ struct nvs_fs {
 	const struct flash_parameters *flash_parameters;
 #if CONFIG_NVS_LOOKUP_CACHE
 	uint32_t lookup_cache[CONFIG_NVS_LOOKUP_CACHE_SIZE];
+#endif
+#if CONFIG_NVS_LOOKUP_CACHE_CUSTOM_HASH
+	/** Lookup cache hash function. If NULL, the default hash function is used.
+	 * Must not change after nvs_mount() has been called.
+	 */
+	nvs_lookup_cache_hash_t lookup_cache_hash;
 #endif
 };
 
