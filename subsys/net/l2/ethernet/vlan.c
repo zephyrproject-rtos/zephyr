@@ -677,7 +677,7 @@ static void vlan_iface_init(struct net_if *iface)
 
 	net_virtual_set_name(iface, "not attached");
 
-	(void)net_virtual_set_flags(ctx->iface, NET_L2_MULTICAST);
+	(void)net_virtual_set_flags(ctx->iface, NET_L2_MULTICAST | NET_L2_ETHERNET_FRAMES);
 }
 
 #endif /* CONFIG_NET_VLAN_COUNT > 0 */

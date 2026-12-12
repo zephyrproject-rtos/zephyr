@@ -531,6 +531,25 @@ struct npf_test_local_in {
 /**
  * @defgroup npf_eth_cond Ethernet Filter Conditions
  * @ingroup net_pkt_filter
+ *
+ * These conditions read the Ethernet header of a received frame. Only the
+ * packets of an interface whose L2 sets @ref NET_L2_ETHERNET_FRAMES have that
+ * header: an Ethernet interface, a VLAN or bridge interface on top of one, or
+ * another interface that declares the same framing. For the packets of any
+ * other interface, such as the loopback, PPP or OpenThread one, neither the
+ * match nor the unmatch variant of a condition is true.
+ *
+ * The send rules are applied to most packets before the Ethernet L2 builds
+ * their header. Only the frame of a raw packet socket and a frame that a
+ * bridge forwards have it already. For any other packet the conditions use
+ * what the L2 will write into the header: the type of the packet, a VLAN
+ * header if the packet is tagged, its link layer source address, and the
+ * destination that the L2 maps a multicast or a broadcast packet to or that
+ * the packet already has. An IPv4 unicast packet gets its destination from
+ * ARP only after the send rules, so neither variant of a destination
+ * condition is true for it, and neither variant of any condition is true for
+ * a packet without a type, which the L2 does not send.
+ *
  * @since 3.0
  * @version 0.8.0
  * @{

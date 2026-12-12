@@ -195,6 +195,10 @@ Libraries / Subsystems
   * Ethernet interfaces can authenticate to the network with IEEE 802.1X and EAP-TLS. The
     interface stays dormant until the bridge port is authorized. See
     :ref:`ethernet_8021x_interface` and :ref:`eap_peer_interface`.
+  * An L2 or a virtual interface whose received frames start with an Ethernet header, such as an
+    L2 tunnel, declares it with the :c:enumerator:`NET_L2_ETHERNET_FRAMES` L2 flag. The Ethernet
+    conditions of the :ref:`packet filter <net_pkt_filter_interface>` read the header on such
+    interfaces only.
   * HTTP server: accepted connections now have ``TCP_NODELAY`` set, so a response
     sent in several pieces (every TLS response, every websocket frame) is no
     longer held back by the client's delayed acknowledgements. Applications that
@@ -299,6 +303,10 @@ Libraries / Subsystems
       :c:macro:`NPF_TCP_SRC_PORT_MATCH` and :c:macro:`NPF_TCP_DST_PORT_MATCH`, and TCP segments
       by the flags of their header with :c:macro:`NPF_TCP_FLAGS_MATCH`. A rule list can thus,
       for example, drop the TCP connection requests to all but some ports.
+    * The Ethernet conditions in the send rules, such as :c:macro:`NPF_ETH_TYPE_MATCH`, apply
+      to a packet whose Ethernet header the L2 has not built yet. They use the type, VLAN tag
+      and link layer addresses that the L2 writes into the header, so a send rule can, for
+      example, give PTP packets a higher priority by their Ethernet type.
     * The ``local_in`` rules are now applied to received ICMPv4, ICMPv6 and IGMP packets as
       well, see the :ref:`migration guide <migration_4.6>`. They can match them with
       :c:macro:`NPF_ICMPV4_MATCH`, :c:macro:`NPF_ICMPV6_MATCH`,
