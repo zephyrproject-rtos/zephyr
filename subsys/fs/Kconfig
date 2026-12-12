@@ -175,6 +175,21 @@ config FILE_SYSTEM_RPMSGFS_MAX_MOUNTS
 	  Specifies the maximum number of RPMsgFS file system instances that can
 	  be mounted simultaneously.
 
+config FILE_SYSTEM_RPMSGFS_TIMEOUT_MS
+	int "RPMsgFS timeout in milliseconds"
+	default -1
+	range -1 2147483647
+	help
+	  Time to wait for the reply to a request to the remote RPMsgFS
+	  server. When it expires, the operation fails with -ETIMEDOUT. The
+	  default, -1, waits forever. 0 is not allowed.
+
+	  Mount always waits until the server connects.
+
+	  After a read, write, seek or readdir timed out, the position of
+	  that file or directory is unknown. Close it and open it again;
+	  until then, calls that depend on the position fail with -EIO.
+
 endif # FILE_SYSTEM_RPMSGFS
 
 endif # FILE_SYSTEM
