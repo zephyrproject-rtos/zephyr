@@ -19,8 +19,10 @@ config CLOCK_CONTROL_NRF_ONOFF
 	  If your application does not use onoff manager,
 	  this config can be disabled to reduce image size.
 
-menuconfig CLOCK_CONTROL_NRF
-	bool "NRF Clock controller support [DEPRECATED]"
+menu "Deprecated nRF Clock controller support"
+
+config CLOCK_CONTROL_NRF
+	bool "nRF Clock controller support [DEPRECATED]"
 	depends on DT_HAS_NORDIC_NRF_CLOCK_ENABLED
 	select ONOFF
 	select NRFX_CLOCK if !CLOCK_CONTROL_NRF_FORCE_ALT
@@ -33,85 +35,161 @@ menuconfig CLOCK_CONTROL_NRF
 	select NRFX_CLOCK_XO24M if !CLOCK_CONTROL_NRF_FORCE_ALT
 	select DEPRECATED
 	help
-	  Enable support for the Nordic Semiconductor nRFxx series SoC clock
-	  driver.
+	  Enable deprecated support for the Nordic Semiconductor nRFxx series SoC clock driver.
 
-if CLOCK_CONTROL_NRF
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
+
+config CLOCK_CONTROL_NRF_K32SRC_FREQUENCY_DEPRECATED_SET
+	bool
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	default y if CLOCK_CONTROL_NRF_K32SRC_FREQUENCY != 32768
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_FREQUENCY
-	int "32k source clock frequency"
+	int "32k source clock frequency [DEPRECATED]"
 	default 32768
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_SHELL
-	bool "Shell commands"
+	bool "Shell commands [DEPRECATED]"
 	depends on SHELL
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
-choice CLOCK_CONTROL_NRF_SOURCE
-	prompt "32KHz clock source"
-	default CLOCK_CONTROL_NRF_K32SRC_XTAL
+menu "32KHz clock source"
 
 config CLOCK_CONTROL_NRF_K32SRC_RC
-	bool "RC Oscillator"
+	bool "RC Oscillator [DEPRECATED]"
 	select NRFX_CLOCK_LF_SRC_RC if !CLOCK_CONTROL_NRF_FORCE_ALT
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_XTAL
-	bool "Crystal Oscillator"
+	bool "Crystal Oscillator [DEPRECATED]"
 	select NRFX_CLOCK_LF_SRC_XTAL if !CLOCK_CONTROL_NRF_FORCE_ALT
 	select NRFX_CLOCK_LFXO_TWO_STAGE_ENABLED if (!SOC_SERIES_BSIM_NRFXX && \
 						   !CLOCK_CONTROL_NRF_FORCE_ALT)
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_SYNTH
-	bool "Synthesized from HFCLK"
+	bool "Synthesized from HFCLK [DEPRECATED]"
 	depends on !SOC_SERIES_NRF91
 	select NRFX_CLOCK_LF_SRC_SYNTH if !CLOCK_CONTROL_NRF_FORCE_ALT
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_EXT_LOW_SWING
-	bool "External low swing"
+	bool "External low swing [DEPRECATED]"
 	depends on SOC_SERIES_NRF52
 	select NRFX_CLOCK_LFXO_TWO_STAGE_ENABLED if !CLOCK_CONTROL_NRF_FORCE_ALT
 	select NRFX_CLOCK_LF_SRC_LOW_SWING if !CLOCK_CONTROL_NRF_FORCE_ALT
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_EXT_FULL_SWING
-	bool "External full swing"
+	bool "External full swing [DEPRECATED]"
 	depends on SOC_SERIES_NRF52
 	select NRFX_CLOCK_LFXO_TWO_STAGE_ENABLED if !CLOCK_CONTROL_NRF_FORCE_ALT
 	select NRFX_CLOCK_LF_SRC_FULL_SWING if !CLOCK_CONTROL_NRF_FORCE_ALT
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
-endchoice
+endmenu
 
-choice CLOCK_CONTROL_NRF_ACCURACY_PPM
-	prompt "32KHz clock accuracy"
-	default CLOCK_CONTROL_NRF_K32SRC_500PPM if CLOCK_CONTROL_NRF_K32SRC_RC && \
-		SOC_COMPATIBLE_NRF52X
-	default CLOCK_CONTROL_NRF_K32SRC_250PPM if CLOCK_CONTROL_NRF_K32SRC_RC
-	default CLOCK_CONTROL_NRF_K32SRC_50PPM
+menu "32KHz clock accuracy"
 
 config CLOCK_CONTROL_NRF_K32SRC_500PPM
-	bool "251 ppm to 500 ppm"
+	bool "251 ppm to 500 ppm [DEPRECATED]"
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_250PPM
-	bool "151 ppm to 250 ppm"
+	bool "151 ppm to 250 ppm [DEPRECATED]"
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_150PPM
-	bool "101 ppm to 150 ppm"
+	bool "101 ppm to 150 ppm [DEPRECATED]"
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_100PPM
-	bool "76 ppm to 100 ppm"
+	bool "76 ppm to 100 ppm [DEPRECATED]"
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_75PPM
-	bool "51 ppm to 75 ppm"
+	bool "51 ppm to 75 ppm [DEPRECATED]"
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_50PPM
-	bool "31 ppm to 50 ppm"
+	bool "31 ppm to 50 ppm [DEPRECATED]"
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_30PPM
-	bool "21 ppm to 30 ppm"
+	bool "21 ppm to 30 ppm [DEPRECATED]"
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
 config CLOCK_CONTROL_NRF_K32SRC_20PPM
-	bool "0 ppm to 20 ppm"
+	bool "0 ppm to 20 ppm [DEPRECATED]"
+	select DEPRECATED
+	imply CLOCK_CONTROL_NRF
+	help
+	  Configuration of nRF clocks is now done in dts instead of Kconfig, check the Zephyr
+	  4.5 migration guide for details.
 
-endchoice
+endmenu
 
+# Note: Kconfig is deprecated but is not user-configurable
 config CLOCK_CONTROL_NRF_ACCURACY
 	int
 	default 500 if CLOCK_CONTROL_NRF_K32SRC_500PPM
@@ -123,7 +201,7 @@ config CLOCK_CONTROL_NRF_ACCURACY
 	default 30 if CLOCK_CONTROL_NRF_K32SRC_30PPM
 	default 20 if CLOCK_CONTROL_NRF_K32SRC_20PPM
 
-endif # CLOCK_CONTROL_NRF
+endmenu
 
 config CLOCK_CONTROL_NRF_COMMON
 	bool
