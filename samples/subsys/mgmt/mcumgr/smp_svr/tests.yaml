@@ -248,3 +248,23 @@ tests:
     integration_platforms:
       - nrf52dk/nrf52832
       - nrf52840dk/nrf52840
+  sample.mcumgr.smp_svr.bt.nxp_rom:
+    harness: bluetooth
+    tags: bluetooth
+    extra_args:
+      - EXTRA_CONF_FILE="bt.conf"
+      - FILE_SUFFIX="nxp_rom"
+    platform_allow:
+      - frdm_mcxw71
+    integration_platforms:
+      - frdm_mcxw71
+  sample.mcumgr.smp_svr.bt.nxp_rom_no_mcuboot:
+    harness: bluetooth
+    tags: bluetooth
+    extra_args:
+      - EXTRA_CONF_FILE="bt.conf"
+      - FILE_SUFFIX="nxp_rom_no_mcuboot"
+    platform_allow:
+      - frdm_mcxw71
+    integration_platforms:
+      - frdm_mcxw71

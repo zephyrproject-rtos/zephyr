@@ -647,33 +647,35 @@ img_mgmt_state_read(struct smp_streamer *ctxt)
 
 static int img_mgmt_set_next_boot_slot_common(int slot, int active_slot, bool confirm)
 {
-	const struct flash_area *fa;
 	int area_id = img_mgmt_flash_area_id(slot);
-	int rc = 0;
+	int rc;
 
-	if (flash_area_open(area_id, &fa) != 0) {
-		return IMG_MGMT_ERR_FLASH_OPEN_FAILED;
-	}
-
-	rc = boot_set_next(fa, slot == active_slot, confirm);
+	rc = boot_set_next_slot(area_id, slot == active_slot, confirm);
 	if (rc != 0) {
 		/* Failed to set next slot for boot as desired */
-		LOG_ERR("Failed boot_set_next with code %d, for slot %d,"
+		LOG_ERR("Failed boot_set_next_slot with code %d, for slot %d,"
 			" with active slot %d and confirm %d",
 			 rc, slot, active_slot, confirm);
 
-		/* Translate from boot util error code to IMG mgmt group error code */
-		if (rc == BOOT_EFLASH) {
+		/* Translate from DFU error code to IMG mgmt group error code */
+		switch (rc) {
+		case -ENOENT:
+			rc = IMG_MGMT_ERR_FLASH_OPEN_FAILED;
+			break;
+		case -EIO:
 			rc = IMG_MGMT_ERR_FLASH_WRITE_FAILED;
-		} else if (rc == BOOT_EBADVECT) {
+			break;
+		case -EFAULT:
 			rc = IMG_MGMT_ERR_INVALID_IMAGE_VECTOR_TABLE;
-		} else if (rc == BOOT_EBADIMAGE) {
+			break;
+		case -EBADMSG:
 			rc = IMG_MGMT_ERR_INVALID_IMAGE_HEADER_MAGIC;
-		} else {
+			break;
+		default:
 			rc = IMG_MGMT_ERR_UNKNOWN;
+			break;
 		}
 	}
-	flash_area_close(fa);
 
 #if defined(CONFIG_MCUMGR_GRP_IMG_STATUS_HOOKS)
 	if (rc == 0 && slot == active_slot && confirm) {
@@ -686,6 +688,19 @@ static int img_mgmt_set_next_boot_slot_common(int slot, int active_slot, bool co
 
 		(void)mgmt_callback_notify(MGMT_EVT_OP_IMG_MGMT_DFU_CONFIRMED, &confirmed_data,
 					   sizeof(confirmed_data), &err_rc, &err_group);
+	}
+
+	if (rc == 0 && slot != active_slot) {
+		int32_t err_rc;
+		uint16_t err_group;
+		struct img_mgmt_image_scheduled scheduled_data = {
+			.image = img_mgmt_slot_to_image(slot),
+			.slot = slot,
+			.confirm = confirm,
+		};
+
+		(void)mgmt_callback_notify(MGMT_EVT_OP_IMG_MGMT_DFU_SCHEDULED, &scheduled_data,
+					   sizeof(scheduled_data), &err_rc, &err_group);
 	}
 #endif
 

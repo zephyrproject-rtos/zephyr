@@ -210,6 +210,8 @@ Please consider changing ``COMxx`` on Windows or ``ttyxx`` on Linux to the seria
 
 The NBU files can be found in : ``<zephyr workspace>/modules/hal/nxp/zephyr/blobs/mcxw72/`` folder.
 
+.. include:: ../../common/mcxw7x-nbu-rom-update.rst.inc
+
 Troubleshooting
 ===============
 

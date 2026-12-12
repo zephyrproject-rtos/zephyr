@@ -99,6 +99,62 @@ config IMG_CUSTOM_SECTOR_SIZE
 	  sector size in the MCUboot image for optimisation reasons (e.g. to reduce the size of
 	  the swap status area).
 
+config MCUBOOT_IMG_MANAGER_HOOKS
+	bool "Boot request hooks"
+	help
+	  Call the hooks registered with mcuboot_img_manager_hook_register()
+	  after boot_set_next_slot() has selected a slot for the next boot. Code
+	  that installs an image by other means than MCUboot uses this to know
+	  that a slot was requested.
+
+menuconfig MCUBOOT_IMG_MANAGER_NXP_ROM
+	bool "Install slot 1 containers with the NXP boot ROM"
+	depends on SOC_SERIES_MCXW7XX
+	depends on MCUBOOT_IMG_MANAGER_HOOKS
+	depends on REBOOT
+	depends on !BOOTLOADER_MCUBOOT || MCUBOOT_BOOTLOADER_MODE_SWAP_USING_OFFSET || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_USING_MOVE || \
+		MCUBOOT_BOOTLOADER_MODE_SWAP_SCRATCH || \
+		MCUBOOT_BOOTLOADER_MODE_OVERWRITE_ONLY
+	help
+	  Hand a firmware update staged in slot 1 to the NXP boot ROM.
+
+	  The update is a container in the format of the boot ROM, an SB3.1
+	  container on MCX W71 and MCX W72, for example the radio core firmware.
+	  It is wrapped in an MCUboot image header with imgtool (--header-size,
+	  --pad-header and --non-bootable, no signing key needed: the ROM
+	  verifies the container signature). When boot_set_next_slot() selects
+	  slot 1, the boot ROM request is written and the ROM installs the
+	  container at the next reset. The verdict of the ROM is logged at the
+	  next boot and slot 1 is cleared. Applications can also call the
+	  functions of zephyr/dfu/nxp_rom_img_install.h directly.
+
+	  Without MCUboot, slot 0 has to start where the ROM boots the vector
+	  table, so the application has no boot_partition and slot0_partition
+	  at offset 0. Every upload must then be a container, the application
+	  included.
+
+	  With MCUboot, slot 1 also takes application images, which MCUboot
+	  installs. MCUboot does not swap an image marked non-bootable, so it
+	  keeps booting slot 0 while the ROM handles the container. A container
+	  is refused while slot 0 is not confirmed.
+
+if MCUBOOT_IMG_MANAGER_NXP_ROM
+
+config MCUBOOT_IMG_MANAGER_NXP_ROM_MCUMGR
+	bool "MCUmgr upload checks"
+	default y
+	depends on MCUMGR_GRP_IMG
+	depends on MCUMGR_MGMT_NOTIFICATION_HOOKS
+	depends on MCUMGR_GRP_IMG_STATUS_HOOKS
+	depends on MCUMGR_GRP_IMG_UPLOAD_CHECK_HOOK
+	help
+	  Check the first chunk of each MCUmgr image upload with
+	  nxp_rom_img_install_check(), and drop a boot ROM request that has
+	  not run yet when a new upload starts.
+
+endif # MCUBOOT_IMG_MANAGER_NXP_ROM
+
 endif # MCUBOOT_IMG_MANAGER
 
 module = IMG_MANAGER

@@ -40,6 +40,15 @@ config NXP_MCXW7XX_BOOT_HEADER
 	  Create data structures required by the boot ROM to boot the
 	  application from flash.
 
+config SOC_SERIES_MCXW7XX_ROM_IMG_INSTALL
+	bool
+	default y
+	depends on MCUBOOT_IMG_MANAGER_NXP_ROM
+	help
+	  MCX W71 and MCX W72 backend of the NXP boot ROM image manager. It
+	  writes the OTA_CFG request of the boot ROM for an SB3.1 container in
+	  slot 1 and reports the boot ROM result at the next boot.
+
 config SOC_SERIES_MCXW7XX_SHUTDOWN_UNUSED_RAM
 	bool "Power off unused SRAM banks at init"
 	depends on PM
