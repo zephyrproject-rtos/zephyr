@@ -18,5 +18,6 @@ supported:
   - adc
   - clock
   - counter
+  - dma
   - gpio
   - watchdog

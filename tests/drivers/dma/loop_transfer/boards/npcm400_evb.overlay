@@ -1,0 +1,15 @@
+/*
+ * Copyright 2026 The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&pdma {
+	status = "okay";
+};
+
+/ {
+	zephyr,user {
+		dma-test-devs = <&pdma>;
+	};
+};

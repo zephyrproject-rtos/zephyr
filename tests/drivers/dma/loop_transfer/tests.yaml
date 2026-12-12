@@ -47,3 +47,13 @@ tests:
     platform_allow:
       - nucleo_h743zi
       - nucleo_h753zi
+  drivers.dma.npcm_pdma.loop_transfer:
+    depends_on: dma
+    tags:
+      - drivers
+      - dma
+    extra_args:
+      - DTC_OVERLAY_FILE="boards/npcm400_evb.overlay"
+      - EXTRA_CONF_FILE="boards/npcm400_evb.conf"
+    platform_allow:
+      - npcm400_evb
