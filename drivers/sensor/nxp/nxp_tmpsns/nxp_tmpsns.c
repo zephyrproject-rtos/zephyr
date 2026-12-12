@@ -75,7 +75,7 @@ static int nxp_tmpsns_init(const struct device *dev)
 #endif
 
 #define NXP_TMPSNS_DEFINE(inst)                                                                    \
-	static struct nxp_tmpsns_config nxp_tmpsns_config_##inst = {                               \
+	static const struct nxp_tmpsns_config nxp_tmpsns_config_##inst = {                         \
 		.base = NXP_TMPSNS_BASE(inst)};                                                    \
 	struct nxp_tmpsns_data nxp_tmpsns_data_##inst;                                             \
 	SENSOR_DEVICE_DT_INST_DEFINE(inst, nxp_tmpsns_init, NULL, &nxp_tmpsns_data_##inst,         \
