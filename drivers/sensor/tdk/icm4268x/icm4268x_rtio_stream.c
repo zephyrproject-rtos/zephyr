@@ -22,6 +22,12 @@ void icm4268x_submit_stream(const struct device *sensor, struct rtio_iodev_sqe *
 	struct icm4268x_dev_data *data = sensor->data;
 	struct icm4268x_cfg new_config = data->cfg;
 
+	/* Streaming needs the SPI RTIO context, which instances on I2C do not have */
+	if (data->bus.rtio.ctx == NULL) {
+		rtio_iodev_sqe_err(iodev_sqe, -ENOTSUP);
+		return;
+	}
+
 	new_config.interrupt1_drdy = false;
 	new_config.interrupt1_fifo_ths = false;
 	new_config.interrupt1_fifo_full = false;
