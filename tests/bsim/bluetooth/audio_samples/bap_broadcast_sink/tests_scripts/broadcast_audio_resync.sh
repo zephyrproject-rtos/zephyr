@@ -18,7 +18,9 @@ Execute ./bs_${BOARD_TS}_tests_bsim_bluetooth_audio_samples_bap_broadcast_sink_p
   -v=${verbosity_level} -s=${simulation_id} -d=1 -RealEncryption=1 \
   -testid=bap_broadcast_sink_resync
 
+# Keep -sim_length above RESYNC_WAIT_TIME_S (src/broadcast_sink_test.c) so
+# the verdict tick fires before the PHY stops the sim.
 Execute ./bs_2G4_phy_v1 -v=${verbosity_level} -s=${simulation_id} \
-  -D=2 -sim_length=150e6 $@
+  -D=2 -sim_length=155e6 $@
 
 wait_for_background_jobs
