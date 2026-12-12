@@ -193,6 +193,17 @@
 				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
 				status = "disabled";
 			};
+
+			unicomm0_i2c: unicomm0_i2c@40608000 {
+				compatible = "ti,unicomm-i2c";
+				reg = <0x40608000 DT_SIZE_K(4)>, <0x40610000 DT_SIZE_K(4)>;
+				reg-names = "controller", "target";
+				interrupts = <34 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		unicomm1: unicomm1@40632000 {
@@ -207,6 +218,17 @@
 				reg = <0x40601000 DT_SIZE_K(8)>;
 				interrupts = <35 0>;
 				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				status = "disabled";
+			};
+
+			unicomm1_i2c: unicomm1_i2c@40609000 {
+				compatible = "ti,unicomm-i2c";
+				reg = <0x40609000 DT_SIZE_K(4)>, <0x40611000 DT_SIZE_K(4)>;
+				reg-names = "controller", "target";
+				interrupts = <35 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				#address-cells = <1>;
+				#size-cells = <0>;
 				status = "disabled";
 			};
 		};
@@ -225,6 +247,18 @@
 				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
 				status = "disabled";
 			};
+
+			unicomm2_i2c: unicomm2_i2c@4060a000 {
+				compatible = "ti,unicomm-i2c";
+				reg = <0x4060a000 DT_SIZE_K(4)>, <0x40612000 DT_SIZE_K(4)>;
+				reg-names = "controller", "target";
+				interrupts = <36 0>;
+				unicomm-advanced-i2c;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		unicomm3: unicomm3@40670000 {
@@ -239,6 +273,17 @@
 				reg = <0x40640000 DT_SIZE_K(8)>;
 				interrupts = <37 0>;
 				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				status = "disabled";
+			};
+
+			unicomm3_i2c: unicomm3_i2c@40648000 {
+				compatible = "ti,unicomm-i2c";
+				reg = <0x40648000 DT_SIZE_K(4)>, <0x40650000 DT_SIZE_K(4)>;
+				reg-names = "controller", "target";
+				interrupts = <37 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				#address-cells = <1>;
+				#size-cells = <0>;
 				status = "disabled";
 			};
 		};
@@ -257,6 +302,17 @@
 				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
 				status = "disabled";
 			};
+
+			unicomm4_i2c: unicomm4_i2c@40649000 {
+				compatible = "ti,unicomm-i2c";
+				reg = <0x40649000 DT_SIZE_K(4)>, <0x40651000 DT_SIZE_K(4)>;
+				reg-names = "controller", "target";
+				interrupts = <38 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		unicomm5: unicomm5@40674000 {
@@ -271,6 +327,18 @@
 				reg = <0x40642000 DT_SIZE_K(8)>;
 				interrupts = <39 0>;
 				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				status = "disabled";
+			};
+
+			unicomm5_i2c: unicomm5_i2c@4064a000 {
+				compatible = "ti,unicomm-i2c";
+				reg = <0x4064a000 DT_SIZE_K(4)>, <0x40652000 DT_SIZE_K(4)>;
+				reg-names = "controller", "target";
+				interrupts = <39 0>;
+				unicomm-advanced-i2c;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				#address-cells = <1>;
+				#size-cells = <0>;
 				status = "disabled";
 			};
 		};
