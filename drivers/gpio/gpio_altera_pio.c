@@ -293,8 +293,7 @@ static DEVICE_API(gpio, gpio_altera_driver_api) = {
 
 #define GPIO_CFG_IRQ(idx, n)							\
 		IRQ_CONNECT(DT_INST_IRQ_BY_IDX(n, idx, irq),			\
-			    COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, priority), \
-				DT_INST_IRQ(n, priority), (0)), gpio_altera_irq_handler,	\
+			    DT_INST_IRQ_OR(n, priority, 0), gpio_altera_irq_handler,	\
 			    DEVICE_DT_INST_GET(n), 0);				\
 
 #define CREATE_GPIO_DEVICE(n)						\

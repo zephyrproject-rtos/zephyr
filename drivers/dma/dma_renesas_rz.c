@@ -784,15 +784,13 @@ static void rz_dma_err_isr(const struct device *dev)
 	IRQ_CONNECT(                                                                               \
 		DT_INST_IRQ_BY_NAME(inst, name, irq), DT_INST_IRQ_BY_NAME(inst, name, priority),   \
 		rz_dma_err_isr, DEVICE_DT_INST_GET(inst),                                          \
-		COND_CODE_1(DT_IRQ_HAS_CELL_AT_NAME(DT_DRV_INST(inst), name, flags),               \
-				(DT_INST_IRQ_BY_NAME(inst, name, flags)), (0)));  \
+		DT_INST_IRQ_BY_NAME_OR(inst, name, flags, 0));                                     \
 	irq_enable(DT_INST_IRQ_BY_NAME(inst, name, irq));
 
 #define RZ_DMA_IRQ_CONFIGURE(n, inst)                                                              \
 	IRQ_CONNECT(DT_INST_IRQ_BY_IDX(inst, n, irq), DT_INST_IRQ_BY_IDX(inst, n, priority),       \
 		    rz_dma_int_isr, &dma_rz_##inst##_channels[n],                                  \
-		    COND_CODE_1(DT_IRQ_HAS_CELL_AT_IDX(DT_DRV_INST(inst), n, flags),               \
-				(DT_INST_IRQ_BY_IDX(inst, n, flags)), (0)));
+		    DT_INST_IRQ_BY_IDX_OR(inst, n, flags, 0));
 
 #define RZ_DMA_CONFIGURE_ALL_IRQS(inst, n) LISTIFY(n, RZ_DMA_IRQ_CONFIGURE, (), inst)
 

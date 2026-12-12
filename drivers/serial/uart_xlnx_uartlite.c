@@ -374,9 +374,7 @@ static DEVICE_API(uart, xlnx_uartlite_driver_api) = {
 		IRQ_CONNECT(DT_INST_IRQN_BY_IDX(n, i),				\
 			DT_INST_IRQ_BY_IDX(n, i, priority),			\
 			xlnx_uartlite_isr, DEVICE_DT_INST_GET(n),		\
-			COND_CODE_1(DT_INST_IRQ_HAS_CELL_AT_IDX(n, i, flags),	\
-				(DT_INST_IRQ_BY_IDX(n, i, flags)),		\
-				(0)));						\
+			DT_INST_IRQ_BY_IDX_OR(n, i, flags, 0));			\
 										\
 		irq_enable(DT_INST_IRQN_BY_IDX(n, i));				\
 	} while (false)
