@@ -269,6 +269,32 @@
 			status = "disabled";
 		};
 
+		timer: timer@2000a500 {
+			compatible = "bflb,timer";
+			reg = <0x2000a500 0x100>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			timer0: channel@0 {
+				compatible = "bflb,timer-channel";
+				reg = <0>;
+
+				interrupts = <52 0>;
+				interrupt-parent = <&clic>;
+				status = "disabled";
+			};
+
+			timer1: channel@1 {
+				compatible = "bflb,timer-channel";
+				reg = <1>;
+
+				interrupts = <53 0>;
+				interrupt-parent = <&clic>;
+				status = "disabled";
+			};
+		};
+
 		dbi0: dbi@2000a800 {
 			compatible = "bflb,dbi";
 			reg = <0x2000a800 0x100>;
