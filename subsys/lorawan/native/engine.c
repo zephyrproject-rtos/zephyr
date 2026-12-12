@@ -57,6 +57,8 @@ static bool engine_req_needs_join(const struct lwan_req *req)
 	case LWAN_REQ_LINK_CHECK:
 		/* The forced empty uplink needs an established session */
 		return ((const struct lwan_link_check_req *)req->data)->force_request;
+	case LWAN_REQ_DEVICE_TIME:
+		return ((const struct lwan_device_time_req *)req->data)->force_request;
 	default:
 		return false;
 	}

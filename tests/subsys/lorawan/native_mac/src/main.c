@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 
 #include "lorawan.h"
@@ -14,6 +15,12 @@
 #define CID_TX_PARAM_SETUP	0x09
 #define TX_PARAM_DL_DWELL	BIT(5)
 #define TX_PARAM_UL_DWELL	BIT(4)
+
+#define CID_LINK_CHECK		0x02
+#define CID_DEVICE_TIME		0x0d
+
+/* The TS001 5.9 worked example, Friday 12 February 2016 at 14:24:31 UTC */
+#define DEVICE_TIME_GPS_S	1139322288U
 
 /*
  * A region that caps the dwell time, and one that does not. Their presence
@@ -102,7 +109,16 @@ static void feed(uint8_t param)
 {
 	uint8_t fopts[] = {CID_TX_PARAM_SETUP, param};
 
-	mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
+}
+
+static void feed_device_time(uint32_t seconds, uint8_t frac)
+{
+	uint8_t fopts[] = {CID_DEVICE_TIME, 0, 0, 0, 0, frac};
+
+	sys_put_le32(seconds, &fopts[1]);
+
+	(void)mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts));
 }
 
 static void before(void *unused)
@@ -312,6 +328,110 @@ ZTEST(lorawan_native_mac, test_lifting_a_dwell_cap_leaves_the_datarate)
 
 	zassert_equal(ctx.current_dr, LORAWAN_DR_5,
 		      "lifting the cap only widens the choice");
+}
+
+ZTEST(lorawan_native_mac, test_device_time_is_unset_before_an_answer)
+{
+	uint32_t gps_time = 0;
+
+	zassert_equal(mac_cmd_device_time_get(&ctx, &gps_time), -EAGAIN);
+}
+
+ZTEST(lorawan_native_mac, test_device_time_ans_sets_the_clock)
+{
+	uint32_t gps_time = 0;
+
+	ctx.mac.ul_tx_done_ms = k_uptime_get();
+
+	feed_device_time(DEVICE_TIME_GPS_S, 0);
+
+	zassert_ok(mac_cmd_device_time_get(&ctx, &gps_time));
+	zassert_equal(gps_time, DEVICE_TIME_GPS_S);
+}
+
+/*
+ * TS001 5.9: the answer times the end of the uplink that carried the
+ * request, so the clock reads that instant plus everything elapsed since,
+ * the 1/256 s fraction included.  Backdating the uplink by 600 ms carries
+ * the 128/256 s fraction over the next second while leaving a whole-second
+ * answer below it.
+ */
+ZTEST(lorawan_native_mac, test_device_time_counts_from_the_uplink)
+{
+	uint32_t gps_time = 0;
+
+	ctx.mac.ul_tx_done_ms = k_uptime_get() - 600;
+
+	feed_device_time(DEVICE_TIME_GPS_S, 0);
+	zassert_ok(mac_cmd_device_time_get(&ctx, &gps_time));
+	zassert_equal(gps_time, DEVICE_TIME_GPS_S);
+
+	feed_device_time(DEVICE_TIME_GPS_S, 128);
+	zassert_ok(mac_cmd_device_time_get(&ctx, &gps_time));
+	zassert_equal(gps_time, DEVICE_TIME_GPS_S + 1U);
+}
+
+/* The payload is one byte short of the five the command carries. */
+ZTEST(lorawan_native_mac, test_a_truncated_device_time_ans_is_dropped)
+{
+	uint8_t fopts[] = {CID_DEVICE_TIME, 0, 0, 0, 0};
+
+	zassert_equal(mac_cmd_process_dl_fopts(&ctx, fopts, sizeof(fopts)), 0);
+
+	zassert_false(ctx.mac.device_time_valid);
+}
+
+/* Only the answer contributes a downlink flag of its own. */
+ZTEST(lorawan_native_mac, test_the_answer_reports_the_time_update)
+{
+	uint8_t time_ans[] = {CID_DEVICE_TIME, 0, 0, 0, 0, 0};
+	uint8_t tx_param[] = {CID_TX_PARAM_SETUP, TX_PARAM_UL_DWELL | 5U};
+
+	zassert_equal(mac_cmd_process_dl_fopts(&ctx, time_ans, sizeof(time_ans)),
+		      LORAWAN_TIME_UPDATED);
+	zassert_equal(mac_cmd_process_dl_fopts(&ctx, tx_param, sizeof(tx_param)), 0);
+}
+
+ZTEST(lorawan_native_mac, test_device_time_req_rides_the_next_uplink)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	ctx.mac.device_time_pending = true;
+	zassert_equal(mac_cmd_next_ul_fopts_len(&ctx), 1);
+
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 1);
+	zassert_equal(fopts[0], CID_DEVICE_TIME);
+
+	mac_cmd_commit_ul_fopts(&ctx);
+
+	zassert_false(ctx.mac.device_time_pending);
+	zassert_equal(mac_cmd_next_ul_fopts_len(&ctx), 0);
+}
+
+ZTEST(lorawan_native_mac, test_device_time_req_survives_a_failed_uplink)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	ctx.mac.device_time_pending = true;
+	(void)mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts));
+
+	/* No commit: the transmission failed, so the request is still queued. */
+	zassert_true(ctx.mac.device_time_pending);
+	zassert_equal(mac_cmd_next_ul_fopts_len(&ctx), 1);
+}
+
+ZTEST(lorawan_native_mac, test_an_answer_and_both_requests_share_one_uplink)
+{
+	uint8_t fopts[LWAN_MAX_FOPTS_LEN];
+
+	ctx.mac.link_check_pending = true;
+	ctx.mac.device_time_pending = true;
+	feed(TX_PARAM_UL_DWELL | 5U);
+
+	zassert_equal(mac_cmd_build_ul_fopts(&ctx, fopts, sizeof(fopts)), 3);
+	zassert_equal(fopts[0], CID_TX_PARAM_SETUP, "the answer did not go first");
+	zassert_equal(fopts[1], CID_LINK_CHECK);
+	zassert_equal(fopts[2], CID_DEVICE_TIME);
 }
 
 ZTEST_SUITE(lorawan_native_mac, NULL, NULL, before, NULL, NULL);
