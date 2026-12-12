@@ -1,0 +1,35 @@
+/*
+ * Copyright (c) 2026 Renesas Electronics Corporation
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	zephyr,user {
+		io-channels = <&dac1 0>;
+		io-channel-names = "dac1";
+	};
+};
+
+&pinctrl {
+	dac1_default: dac1_default {
+		group1 {
+			/* output */
+			psels = <RX_PSEL(RX_PSEL_DAC, 4, 15)>;
+			renesas,analog-enable;
+		};
+	};
+};
+
+&dac1 {
+	pinctrl-0 = <&dac1_default>;
+	pinctrl-names = "default";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@0 {
+		reg = <0>;
+		zephyr,resolution = <12>;
+	};
+};
