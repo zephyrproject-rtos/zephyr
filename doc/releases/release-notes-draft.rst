@@ -102,6 +102,14 @@ Libraries / Subsystems
     server work on BR/EDR connections, over an ATT bearer on the ATT PSM. See
     :ref:`bt_gatt_over_br`.
 
+* Debug
+
+  * A system-wide default assertion level (``CONFIG_ASSERT_DEFAULT_LEVEL_*``) now sets the level
+    of the ``DEFAULT`` assert module and of every module generated from
+    :zephyr_file:`subsys/debug/zassert/Kconfig.template.assert`. Individual modules can still
+    override it, for example to keep assertions terse everywhere except in one module. See
+    :ref:`assert`.
+
 * Display
 
   * Display timings can be read and set at runtime with
