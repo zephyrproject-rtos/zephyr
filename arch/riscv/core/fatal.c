@@ -165,25 +165,10 @@ static bool bad_stack_pointer(struct arch_esf *esf)
 	 */
 	uintptr_t sp = (uintptr_t)esf + sizeof(struct arch_esf);
 
-#ifdef CONFIG_USERSPACE
-	if (_current->arch.priv_stack_start != 0 &&
-	    sp >= _current->arch.priv_stack_start &&
-	    sp <  _current->arch.priv_stack_start + Z_RISCV_STACK_GUARD_SIZE) {
-		return true;
-	}
-
-	if (z_stack_is_user_capable(_current->stack_obj) &&
-	    sp >= _current->stack_info.start - K_THREAD_STACK_RESERVED &&
-	    sp <  _current->stack_info.start - K_THREAD_STACK_RESERVED
-		  + Z_RISCV_STACK_GUARD_SIZE) {
-		return true;
-	}
-#endif /* CONFIG_USERSPACE */
-
 #if CONFIG_MULTITHREADING
-	if (sp >= _current->stack_info.start - K_KERNEL_STACK_RESERVED &&
-	    sp <  _current->stack_info.start - K_KERNEL_STACK_RESERVED
-		  + Z_RISCV_STACK_GUARD_SIZE) {
+	uintptr_t guard = z_riscv_pmp_stack_guard_start(_current);
+
+	if (sp >= guard && sp < guard + Z_RISCV_STACK_GUARD_SIZE) {
 		return true;
 	}
 #else

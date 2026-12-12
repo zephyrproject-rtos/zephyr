@@ -1594,6 +1594,43 @@ ZTEST_USER(userspace, test_userspace_syscall_context)
 	check_syscall_context();
 }
 
+#if defined(CONFIG_RISCV)
+void z_impl_exception_in_syscall(void)
+{
+	__asm__ volatile("unimp");
+}
+
+static inline void z_vrfy_exception_in_syscall(void)
+{
+	z_impl_exception_in_syscall();
+}
+#include <zephyr/syscalls/exception_in_syscall_mrsh.c>
+
+/**
+ * @brief Verify the reason of a CPU exception raised in a system call.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @details
+ * A fault taken while the kernel handles a system call runs on the
+ * privileged stack of the calling thread. It must be reported as a CPU
+ * exception, not mistaken for an overflow of that stack.
+ *
+ * Test steps:
+ * - Invoke a test system call whose implementation executes an illegal
+ *   instruction.
+ *
+ * Expected result:
+ * - The fault arrives as K_ERR_CPU_EXCEPTION.
+ */
+ZTEST_USER(userspace, test_userspace_syscall_exception)
+{
+	set_fault(K_ERR_CPU_EXCEPTION);
+	exception_in_syscall();
+	zassert_unreachable("System call returned after an illegal instruction");
+}
+#endif /* CONFIG_RISCV */
+
 #ifdef CONFIG_THREAD_USERSPACE_LOCAL_DATA
 static void tls_leakage_user_part(void *p1, void *p2, void *p3)
 {
