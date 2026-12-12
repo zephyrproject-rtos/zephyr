@@ -1,0 +1,76 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Devices the microchip-icicle-kit machine of QEMU does not emulate.
+ */
+
+/*
+ * The MSS PLL and the clock dividers in the system registers are stubs that
+ * read as zero, so no rate can be derived from them.
+ */
+&msspll {
+	status = "disabled";
+};
+
+&cpu_clk {
+	status = "disabled";
+};
+
+&axi_clk {
+	status = "disabled";
+};
+
+&ahb_clk {
+	status = "disabled";
+};
+
+&uart0 {
+	/delete-property/ clocks;
+	clock-frequency = <DT_FREQ_M(150)>;
+};
+
+&uart1 {
+	/delete-property/ clocks;
+	clock-frequency = <DT_FREQ_M(150)>;
+};
+
+&uart2 {
+	/delete-property/ clocks;
+	clock-frequency = <DT_FREQ_M(150)>;
+};
+
+&uart3 {
+	/delete-property/ clocks;
+	clock-frequency = <DT_FREQ_M(150)>;
+};
+
+&uart4 {
+	/delete-property/ clocks;
+	clock-frequency = <DT_FREQ_M(150)>;
+};
+
+&qspi0 {
+	status = "disabled";
+};
+
+&spi1 {
+	status = "disabled";
+};
+
+&syscontroller_qspi {
+	status = "disabled";
+};
+
+&i2c0 {
+	status = "disabled";
+};
+
+&i2c1 {
+	status = "disabled";
+};
+
+&rtc {
+	status = "disabled";
+};
