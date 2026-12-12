@@ -5,12 +5,117 @@
  */
 
 #include <zephyr/cache.h>
+#include <zephyr/device.h>
 #include <zephyr/init.h>
 #include <zephyr/pm/pm.h>
 #include <zephyr/arch/arch_interface.h>
+#include <zephyr/drivers/firmware/scmi/clk.h>
 #include <zephyr/drivers/firmware/scmi/nxp/cpu.h>
 #include <zephyr/drivers/firmware/scmi/power.h>
+#include <zephyr/drivers/firmware/scmi/util.h>
+#include <zephyr/dt-bindings/clock/imx952_clock.h>
+#include <zephyr/sys/printk.h>
 #include <soc.h>
+
+#if defined(CONFIG_I2S_MCUX_SAI) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(sai3_2))
+#define IMX952_SCMI_MISC_NODE        DT_NODELABEL(scmi_misc)
+#define IMX952_SCMI_MISC_ID          DT_REG_ADDR_RAW(IMX952_SCMI_MISC_NODE)
+#define IMX952_SCMI_MISC_VERSION     0x10001U
+#define IMX952_SCMI_MISC_CONTROL_SET 0x3U
+#define IMX952_SCMI_MISC_AUDMIX      8U
+#define IMX952_AUDMIX_BYPASS         0U
+
+DT_SCMI_PROTOCOL_DEFINE_NODEV(IMX952_SCMI_MISC_NODE, NULL, IMX952_SCMI_MISC_VERSION, NULL);
+
+static int set_sai3_audmix_bypass(void)
+{
+	/* NXP uses a fixed 100-byte payload even when the request sets one value. */
+	uint32_t payload[25] = {IMX952_SCMI_MISC_AUDMIX, 1U, IMX952_AUDMIX_BYPASS};
+	int32_t status;
+	struct scmi_message msg = {
+		.hdr = SCMI_MESSAGE_HDR_MAKE(IMX952_SCMI_MISC_CONTROL_SET, SCMI_COMMAND,
+					     IMX952_SCMI_MISC_ID, 0),
+		.len = sizeof(payload),
+		.content = payload,
+	};
+	struct scmi_message reply = {
+		.hdr = msg.hdr,
+		.len = sizeof(status),
+		.content = &status,
+	};
+	int ret;
+
+	ret = scmi_send_message(&SCMI_PROTOCOL_NAME(IMX952_SCMI_MISC_ID), &msg, &reply, true);
+
+	return ret < 0 ? ret : scmi_status_to_errno(status);
+}
+#endif
+
+#ifdef CONFIG_I2S_MCUX_SAI
+static int audio_clock_set_rate(struct scmi_protocol *proto, uint32_t id, uint32_t rate)
+{
+	struct scmi_clock_rate_config cfg = {
+		.clk_id = id,
+		.flags = SCMI_CLK_RATE_SET_FLAGS_ROUNDS_AUTO,
+		.rate = {rate, 0},
+	};
+
+	return scmi_clock_rate_set(proto, &cfg);
+}
+
+static int audio_pll_enable(struct scmi_protocol *proto, uint32_t id, uint32_t rate)
+{
+	struct scmi_clock_config cfg = {
+		.clk_id = id,
+		.attributes = SCMI_CLK_CONFIG_ENABLE_DISABLE(1),
+	};
+	int ret = audio_clock_set_rate(proto, id, rate);
+
+	return ret != 0 ? ret : scmi_clock_config_set(proto, &cfg);
+}
+
+static int sai_clock_setup(struct scmi_protocol *proto, uint32_t id)
+{
+	int ret = scmi_clock_parent_set(proto, id, IMX952_CLK_AUDIOPLL1);
+
+	return ret != 0 ? ret : audio_clock_set_rate(proto, id, 12288000U);
+}
+
+#define SAI_CLOCK_ID(node_id) DT_CLOCKS_CELL(node_id, name),
+
+static int init_sai_clocks(void)
+{
+	static const uint32_t sai_clock_ids[] = {
+		DT_FOREACH_STATUS_OKAY(nxp_mcux_i2s, SAI_CLOCK_ID)
+	};
+	const struct device *clk_dev = DEVICE_DT_GET(DT_NODELABEL(scmi_clk));
+	struct scmi_protocol *proto = clk_dev->data;
+	int ret;
+
+	if (!device_is_ready(clk_dev)) {
+		return -ENODEV;
+	}
+
+	ret = audio_pll_enable(proto, IMX952_CLK_AUDIOPLL1_VCO, 3932160000U);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = audio_pll_enable(proto, IMX952_CLK_AUDIOPLL1, 393216000U);
+	if (ret != 0) {
+		return ret;
+	}
+
+	for (size_t i = 0; i != ARRAY_SIZE(sai_clock_ids); i++) {
+		ret = sai_clock_setup(proto, sai_clock_ids[i]);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+#endif /* CONFIG_I2S_MCUX_SAI */
 
 void soc_early_init_hook(void)
 {
@@ -36,6 +141,24 @@ static int soc_init(void)
 
 	ret = scmi_nxp_cpu_sleep_mode_set(&cpu_cfg);
 #endif /* CONFIG_NXP_SCMI_CPU_DOMAIN_HELPERS */
+
+#ifdef CONFIG_I2S_MCUX_SAI
+	if (ret == 0) {
+		ret = init_sai_clocks();
+		if (ret != 0) {
+			printk("i.MX952 SAI clock setup failed: %d\n", ret);
+		}
+	}
+#endif
+
+#if defined(CONFIG_I2S_MCUX_SAI) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(sai3_2))
+	if (ret == 0) {
+		ret = set_sai3_audmix_bypass();
+		if (ret != 0) {
+			printk("i.MX952 SAI3 AUDMIX bypass failed: %d\n", ret);
+		}
+	}
+#endif
 
 	return ret;
 }
