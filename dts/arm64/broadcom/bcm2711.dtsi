@@ -9,13 +9,13 @@
 #include <freq.h>
 
 #include <arm64/armv8-a.dtsi>
+#include <zephyr/dt-bindings/clock/bcm2835-cprman.h>
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
 
 / {
 	interrupt-parent = <&gic>;
 
 	cpus {
-		clock-frequency = <DT_FREQ_M(540)>;
 		enable-method = "spin-table";
 		i-cache-line-size = <64>;
 		d-cache-line-size = <64>;
@@ -64,15 +64,15 @@
 	};
 
 	clocks {
-		clk_uart: clk-uart {
+		clk_osc: clk-osc {
 			compatible = "fixed-clock";
-			clock-frequency = <DT_FREQ_M(48)>;
+			clock-frequency = <DT_FREQ_M(54)>;
 			#clock-cells = <0>;
 		};
 
-		clk_vpu: clk-vpu {
+		clk_uart: clk-uart {
 			compatible = "fixed-clock";
-			clock-frequency = <DT_FREQ_M(500)>;
+			clock-frequency = <DT_FREQ_M(48)>;
 			#clock-cells = <0>;
 		};
 	};
@@ -112,6 +112,13 @@
 			interrupt-parent = <&gic>;
 			#mbox-cells = <1>;
 			status = "disabled";
+		};
+
+		cprman: clock-controller@fe101000 {
+			compatible = "brcm,bcm2711-cprman";
+			reg = <0xfe101000 0x2000>;
+			clocks = <&clk_osc>;
+			#clock-cells = <1>;
 		};
 
 		rng: rng@fe104000 {
@@ -209,7 +216,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -220,7 +227,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -231,7 +238,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -242,7 +249,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -253,7 +260,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 
@@ -274,7 +281,7 @@
 				      IRQ_DEFAULT_PRIORITY>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			clocks = <&clk_vpu>;
+			clocks = <&cprman BCM2835_CLOCK_VPU>;
 			status = "disabled";
 		};
 

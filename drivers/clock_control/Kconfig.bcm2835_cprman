@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+config CLOCK_CONTROL_BCM2835_CPRMAN
+	bool "BCM2835 clock manager"
+	default y
+	depends on DT_HAS_BRCM_BCM2835_CPRMAN_ENABLED || DT_HAS_BRCM_BCM2711_CPRMAN_ENABLED
+	help
+	  Enable the driver for the clock manager (CPRMAN) of the BCM283x and
+	  BCM2711.
