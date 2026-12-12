@@ -60,6 +60,30 @@ if(CONFIG_BUILD_WITH_TFM)
   )
 endif()
 
+if(CONFIG_NRF_VPR_CODE_C_ARRAY)
+  # Convert zephyr.bin to a C array, e.g. to be compiled into another image by sysbuild.
+  # Rewritten only if the content changes, so consumers are not rebuilt needlessly.
+  set(nrf_vpr_code_c_array ${PROJECT_BINARY_DIR}/include/generated/bin/image.c)
+
+  # Address of the first byte of zephyr.bin, which is where the core starts executing.
+  math(EXPR nrf_bin_start_addr "${CONFIG_SRAM_BASE_ADDRESS} + ${CONFIG_SRAM_OFFSET} + 0"
+         OUTPUT_FORMAT HEXADECIMAL)
+
+  set(nrf_vpr_code_c_array_args)
+  if(CONFIG_NRF_VPR_CODE_C_ARRAY_COMPRESS)
+    list(APPEND nrf_vpr_code_c_array_args --compress)
+  endif()
+
+  set_property(GLOBAL APPEND PROPERTY extra_post_build_commands
+    COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/common/vpr/bin2c.py
+            --file ${KERNEL_BIN_NAME}
+            --address ${nrf_bin_start_addr}
+            ${nrf_vpr_code_c_array_args}
+            --output ${nrf_vpr_code_c_array}
+  )
+  set_property(GLOBAL APPEND PROPERTY extra_post_build_byproducts ${nrf_vpr_code_c_array})
+endif()
+
 add_subdirectory(${CONFIG_SOC_SERIES})
 
 add_subdirectory(common)

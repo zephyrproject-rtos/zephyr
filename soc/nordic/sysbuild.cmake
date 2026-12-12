@@ -28,6 +28,16 @@ if(SB_CONFIG_VPR_LAUNCHER)
   string(CONCAT launcher_snippet "nordic-" ${launcher_vpr})
 
   sysbuild_cache_set(VAR ${image}_SNIPPET APPEND REMOVE_DUPLICATES ${launcher_snippet})
+
+  # A VPR image that does not execute from non-volatile memory generates a C array from its
+  # zephyr.bin. The launcher compiles it in and the VPR image is not flashed on its own.
+  include(${CMAKE_CURRENT_LIST_DIR}/common/vpr/sysbuild.cmake)
+  nrf_vpr_launcher_embed_image(LAUNCHER ${image} VPR ${DEFAULT_IMAGE})
+else()
+  # VPR images added by the application, e.g. by its sysbuild.cmake, are embedded in the
+  # application (the application is the VPR launcher).
+  include(${CMAKE_CURRENT_LIST_DIR}/common/vpr/sysbuild.cmake)
+  nrf_vpr_launcher_embed_added_images(LAUNCHER ${DEFAULT_IMAGE})
 endif()
 
 if(SB_CONFIG_NRF_GENERATE_UICR)

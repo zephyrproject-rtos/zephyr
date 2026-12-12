@@ -5,3 +5,9 @@
  */
 
 #include "nrf54h20dk_nrf54h20_cpuppr.dts"
+
+/ {
+	chosen {
+		zephyr,code-partition = &cpuppr_xip_code_partition;
+	};
+};

@@ -41,6 +41,9 @@ DT_CHOSEN_Z_CODE = zephyr,code-partition
 
 config BUILD_OUTPUT_ADJUST_LMA
 	depends on !XIP
+	# Without code partition the image is not meant to be placed in non-volatile memory
+	# of this core (e.g. it is embedded in the image launching it).
+	depends on $(dt_chosen_enabled,$(DT_CHOSEN_Z_CODE))
 	default "$(dt_chosen_partition_addr_hex,$(DT_CHOSEN_Z_CODE)) - \
 		 $(dt_chosen_reg_addr_hex,$(DT_CHOSEN_Z_SRAM))"
 
