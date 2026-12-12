@@ -446,6 +446,7 @@ static int arducam_mega_write_reg_wait(const struct spi_dt_spec *bus, uint16_t r
 	return ret;
 }
 
+/* value: VIDEO_CID_AUTO_EXPOSURE_BIAS, in 0.001 EV units, one Mega EV level per EV */
 static enum mega_ev_level arducam_mega_get_ev_level(int value)
 {
 	static const enum mega_ev_level ev_level_map[] = {
@@ -454,9 +455,9 @@ static enum mega_ev_level arducam_mega_get_ev_level(int value)
 		MEGA_EV_LEVEL_3,
 	};
 
-	int index = value + 3;
+	int index = DIV_ROUND_CLOSEST(value, 1000) + 3;
 
-	if (index >= 0 && index < ARRAY_SIZE(ev_level_map) / sizeof(ev_level_map[0])) {
+	if (index >= 0 && index < ARRAY_SIZE(ev_level_map)) {
 		return ev_level_map[index];
 	} else {
 		return MEGA_EV_LEVEL_DEFAULT;
@@ -484,12 +485,12 @@ static int arducam_mega_set_contrast(const struct device *dev, enum mega_contras
 	return arducam_mega_write_reg_wait(&cfg->bus, CAM_REG_CONTRAST_CONTROL, level, 3);
 }
 
-static int arducam_mega_set_ev(const struct device *dev, int level)
+static int arducam_mega_set_ev(const struct device *dev, int value)
 {
 	const struct arducam_mega_config *cfg = dev->config;
 
 	return arducam_mega_write_reg_wait(&cfg->bus, CAM_REG_EV_CONTROL,
-					   arducam_mega_get_ev_level(level), 3);
+					   arducam_mega_get_ev_level(value), 3);
 }
 
 static int arducam_mega_set_sharpness(const struct device *dev, enum mega_sharpness_level level)
@@ -1290,7 +1291,7 @@ static int arducam_mega_init(const struct device *dev)
 			[MEGA_CTRL_SATURATION] = {.id = VIDEO_CID_SATURATION,                      \
 				.range = {.max = 6}},                                              \
 			[MEGA_CTRL_EV] = {.id = VIDEO_CID_AUTO_EXPOSURE_BIAS,                      \
-				.range = {.max = 6}},                                              \
+				.range = {.min = -3000, .max = 3000, .step = 1000}},               \
 			[MEGA_CTRL_WHITEBAL] = {.id = VIDEO_CID_WHITE_BALANCE_TEMPERATURE,         \
 				.range = {.max = 4}},                                              \
 			[MEGA_CTRL_QUALITY] = {.id = VIDEO_CID_JPEG_COMPRESSION_QUALITY,           \
