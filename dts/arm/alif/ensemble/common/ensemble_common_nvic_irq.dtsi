@@ -197,3 +197,15 @@
 	interrupt-parent = <&nvic>;
 	interrupts = <136 0>;
 };
+
+&secpu_mhu0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <37 0>, <38 0>;
+	interrupt-names = "recv", "send";
+};
+
+&secpu_mhu1 {
+	interrupt-parent = <&nvic>;
+	interrupts = <39 0>, <40 0>;
+	interrupt-names = "recv", "send";
+};

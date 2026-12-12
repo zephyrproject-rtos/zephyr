@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Analog Devices, Inc
+# SPDX-License-Identifier: Apache-2.0
+
+config SOC_VENDOR_ALIF_SE_SERVICE
+	bool "ALIF Secure Enclave Service"
+	select MBOX
+	help
+	  Enable the ALIF Secure Enclave Service, which manages SE power
+	  profiles, and provides runtime APIs to interface with the SE.
+
+if SOC_VENDOR_ALIF_SE_SERVICE
+
+config SOC_VENDOR_ALIF_SE_SERVICE_INIT_PRIORITY
+	int "SE service init priority"
+	default 45
+	help
+	  SE service initialization priority. Runs in
+	  POST_KERNEL context.
+
+config SOC_VENDOR_ALIF_SE_SERVICE_MUTEX_TIMEOUT_MS
+	int "SE service lock timeout (ms)"
+	default 15000
+	range 0 $(INT32_MAX)
+	help
+	  Maximum time in milliseconds an SE service call waits to acquire
+	  exclusive access to the SE before failing.
+
+config SOC_VENDOR_ALIF_SE_SERVICE_MBOX_TIMEOUT_MS
+	int "SE service response timeout (ms)"
+	default 1000
+	range 0 $(INT32_MAX)
+	help
+	  Maximum time in milliseconds to wait for the SE to respond to a
+	  single request sent over the mailbox. Only applies when the caller
+	  can block; otherwise the response is not waited for.
+
+config SOC_VENDOR_ALIF_SE_SERVICE_MAX_TRIES
+	int "SE service maximum request attempts"
+	default 10
+	range 1 $(INT32_MAX)
+	help
+	  Number of times a request is sent to the SE before giving up
+
+
+# SE uses single-word MHUv2 protocol
+choice MBOX_MHUV2_PROTO
+	default MBOX_MHUV2_PROTO_SINGLE_WORD
+endchoice
+
+module = ALIF_SE
+module-str = "alif secure enclave service"
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # SOC_VENDOR_ALIF_SE_SERVICE
