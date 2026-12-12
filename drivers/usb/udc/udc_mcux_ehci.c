@@ -146,9 +146,14 @@ static int udc_mcux_ep_feed(const struct device *dev,
 	}
 
 	udc_mcux_lock(dev);
+	if (!cfg->stat.enabled ||
+	    (priv->ep_dequeue & BIT(udc_mcux_ep2bit(cfg->addr)))) {
+		udc_mcux_unlock(dev);
+		return -EACCES;
+	}
+
 	if (!udc_ep_is_busy(cfg)) {
 		udc_ep_set_busy(cfg, true);
-		udc_mcux_unlock(dev);
 
 		if (USB_EP_DIR_IS_OUT(cfg->addr)) {
 			len = net_buf_tailroom(buf);
@@ -162,7 +167,6 @@ static int udc_mcux_ep_feed(const struct device *dev,
 					cfg->addr, data, len);
 		}
 
-		udc_mcux_lock(dev);
 		if (status != kStatus_USB_Success) {
 			udc_ep_set_busy(cfg, false);
 		}
@@ -260,18 +264,19 @@ static void udc_mcux_xfer_done(const struct device *dev, struct net_buf *buf)
 {
 	struct udc_buf_info *bi = udc_get_buf_info(buf);
 	struct udc_ep_config *const cfg = udc_get_ep_cfg(dev, bi->ep);
+	const int xfer_err = bi->err;
 	int err;
 
 	udc_mcux_lock(dev);
 	udc_ep_set_busy(cfg, false);
 	udc_mcux_unlock(dev);
 
-	err = udc_submit_ep_event(dev, buf, bi->err);
+	err = udc_submit_ep_event(dev, buf, xfer_err);
 	if (unlikely(err)) {
 		udc_submit_event(dev, UDC_EVT_ERROR, err);
 	}
 
-	if (USB_EP_GET_IDX(cfg->addr) != 0) {
+	if (USB_EP_GET_IDX(cfg->addr) != 0 && xfer_err != -ECONNABORTED) {
 		udc_mcux_ep_try_feed(dev, cfg);
 	}
 }
@@ -436,6 +441,7 @@ static void udc_mcux_thread_handler(void *arg1, void *arg2, void *arg3)
 					udc_get_ep_cfg(dev, udc_mcux_bit2ep(bitpos));
 
 				udc_ep_cancel_queued(dev, ep_cfg);
+				udc_ep_set_busy(ep_cfg, false);
 				priv->ep_dequeue &= ~BIT(bitpos);
 			}
 
@@ -464,6 +470,7 @@ usb_status_t USB_DeviceNotificationTrigger(void *handle, void *msg)
 
 	switch (mcux_notify) {
 	case kUSB_DeviceNotifyBusReset:
+		udc_set_suspended(dev, false);
 		k_event_post(&priv->events, UDC_MCUX_EVT_RESET);
 		break;
 	case kUSB_DeviceNotifyError:
