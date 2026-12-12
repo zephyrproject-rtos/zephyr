@@ -1727,7 +1727,15 @@ void z_impl_k_thread_resume(k_tid_t thread)
 	}
 
 	z_mark_thread_as_not_suspended(thread);
-	z_sched_ready_locked(thread);
+
+	/* A thread suspended by the interrupt handler that interrupted it
+	 * is still the current thread of its CPU until the handler returns.
+	 * That CPU selects it again when it leaves the handler: it must not
+	 * be put in the run queue.
+	 */
+	if (z_smp_thread_active_elsewhere(thread) == NULL) {
+		z_sched_ready_locked(thread);
+	}
 
 	z_reschedule_locked(key);
 

@@ -683,7 +683,7 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 			}
 		}
 		z_smp_halt_queue_wake(thread);
-		update_cache(1);
+		update_cache(thread == _current);
 
 		if (new_state == _THREAD_SUSPENDED) {
 			z_smp_clear_halting(thread);
