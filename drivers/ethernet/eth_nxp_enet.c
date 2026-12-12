@@ -82,13 +82,26 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #define ETH_NXP_ENET_BUFFER_SIZE \
 		ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, ENET_BUFF_ALIGNMENT)
 
+/*
+ * With RACC[SHIFT16] the ENET writes two bytes before each received frame.
+ * The receive descriptor length counts them.
+ */
+#ifdef CONFIG_ETH_NXP_ENET_RX_SHIFT16
+#define NXP_ENET_RX_SHIFT 2U
+#else
+#define NXP_ENET_RX_SHIFT 0U
+#endif
+
 #ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 /* A descriptor takes one net buffer, so a frame takes this many. */
 #define NXP_ENET_RX_BUFF_SIZE CONFIG_NET_BUF_DATA_SIZE
-#define NXP_ENET_RX_FRAME_BUFS \
-	DIV_ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, NXP_ENET_RX_BUFF_SIZE)
+#define NXP_ENET_RX_FRAME_BUFS                                                                     \
+	DIV_ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN + NXP_ENET_RX_SHIFT, NXP_ENET_RX_BUFF_SIZE)
 #else
 #define NXP_ENET_RX_BUFF_SIZE ETH_NXP_ENET_BUFFER_SIZE
+/* A driver receive buffer holds the longest frame with the shift bytes. */
+BUILD_ASSERT(ETH_NXP_ENET_BUFFER_SIZE >= ETH_NXP_ENET_MAX_FRAMELEN + NXP_ENET_RX_SHIFT,
+	     "a receive buffer has to hold the longest frame and the shift bytes");
 #endif
 
 enum mac_address_source {
@@ -593,6 +606,11 @@ static int eth_nxp_enet_rx(const struct device *dev)
 		return (status == kStatus_ENET_RxFrameDrop) ? -ENOMEM : -EIO;
 	}
 
+	/* A length that is not more than the shift bytes has no frame data */
+	if (frame.totLen <= NXP_ENET_RX_SHIFT) {
+		goto drop;
+	}
+
 	pkt = net_pkt_rx_alloc_on_iface(get_iface(data), K_NO_WAIT);
 	if (pkt == NULL) {
 		err = -ENOMEM;
@@ -616,6 +634,10 @@ static int eth_nxp_enet_rx(const struct device *dev)
 
 		bufs[used].buffer = NULL;
 		net_buf_add(buf, bufs[used].length);
+		if ((NXP_ENET_RX_SHIFT > 0U) && (taken == 0U)) {
+			/* The shift bytes are at the start of the first buffer */
+			net_buf_pull(buf, NXP_ENET_RX_SHIFT);
+		}
 		net_pkt_append_buffer(pkt, buf);
 		taken += bufs[used].length;
 	}
@@ -674,15 +696,30 @@ static int eth_nxp_enet_rx(const struct device *dev)
 		goto flush;
 	}
 
-	if (frame_length > NET_ETH_MAX_FRAME_SIZE) {
-		LOG_ERR_RATELIMIT("Frame too large (%d)", frame_length);
+	if (frame_length > NET_ETH_MAX_FRAME_SIZE + NXP_ENET_RX_SHIFT) {
+		LOG_ERR_RATELIMIT("Frame too large (%u)", frame_length - NXP_ENET_RX_SHIFT);
+		goto flush;
+	}
+
+	/* A length that is not more than the shift bytes has no frame data */
+	if (frame_length <= NXP_ENET_RX_SHIFT) {
 		goto flush;
 	}
 
 	/* Using root iface. It will be updated in net_recv_data() */
-	pkt = net_pkt_rx_alloc_with_buffer(data->iface, frame_length,
-					   NET_AF_UNSPEC, 0, K_NO_WAIT);
+	pkt = net_pkt_rx_alloc_on_iface(data->iface, K_NO_WAIT);
 	if (!pkt) {
+		err = -ENOMEM;
+		goto flush;
+	}
+
+	/*
+	 * The shift bytes become headroom of the first buffer: the copy below
+	 * then has the same alignment at both ends, and the IP header in the
+	 * packet stays on a 4-byte boundary.
+	 */
+	if (net_pkt_alloc_buffer_with_reserve(pkt, frame_length - NXP_ENET_RX_SHIFT,
+					      NXP_ENET_RX_SHIFT, 0, K_NO_WAIT) < 0) {
 		err = -ENOMEM;
 		goto flush;
 	}
@@ -697,7 +734,8 @@ static int eth_nxp_enet_rx(const struct device *dev)
 		goto error;
 	}
 
-	if (net_pkt_write(pkt, data->rx_frame_buf, frame_length)) {
+	if (net_pkt_write(pkt, data->rx_frame_buf + NXP_ENET_RX_SHIFT,
+			  frame_length - NXP_ENET_RX_SHIFT)) {
 		LOG_ERR_RATELIMIT("Unable to write frame into the packet");
 		goto error;
 	}
@@ -1065,6 +1103,10 @@ static int eth_nxp_enet_init(const struct device *dev)
 			kENET_RxAccelIpCheckEnabled | kENET_RxAccelProtoCheckEnabled;
 	}
 
+	if (IS_ENABLED(CONFIG_ETH_NXP_ENET_RX_SHIFT16)) {
+		enet_config.rxAccelerConfig |= kENET_RxAccelisShift16Enabled;
+	}
+
 	enet_config.interrupt |= kENET_RxFrameInterrupt;
 	enet_config.interrupt |= kENET_RxBufferInterrupt;
 	enet_config.interrupt |= kENET_TxFrameInterrupt;
@@ -1244,9 +1286,9 @@ static DEVICE_API(ethernet, api_funcs) = {
 #define NXP_ENET_RX_FRAME_BUF_DECL(n)
 #define NXP_ENET_RX_FRAME_BUF_INIT(n)
 #else
-#define NXP_ENET_RX_FRAME_BUF_DECL(n)						\
-	static _nxp_enet_driver_buffer_section uint8_t				\
-		nxp_enet_##n##_rx_frame_buf[NET_ETH_MAX_FRAME_SIZE];
+#define NXP_ENET_RX_FRAME_BUF_DECL(n)                                                              \
+	static _nxp_enet_driver_buffer_section uint8_t __aligned(sizeof(uint32_t))                 \
+	nxp_enet_##n##_rx_frame_buf[NET_ETH_MAX_FRAME_SIZE + NXP_ENET_RX_SHIFT];
 #define NXP_ENET_RX_FRAME_BUF_INIT(n)						\
 	.rx_frame_buf = nxp_enet_##n##_rx_frame_buf,
 #endif
@@ -1283,8 +1325,8 @@ BUILD_ASSERT((NXP_ENET_RX_BUFF_SIZE % ENET_BUFF_ALIGNMENT) == 0,
 	     "alignment, or two buffers share a cache line");
 BUILD_ASSERT(CONFIG_NET_BUF_ALIGNMENT >= ENET_BUFF_ALIGNMENT,
 	     "CONFIG_NET_BUF_ALIGNMENT has to be at least the DMA alignment");
-BUILD_ASSERT(NXP_ENET_RX_BUFF_SIZE * CONFIG_ETH_NXP_ENET_RX_BUFFERS >
-	     ETH_NXP_ENET_MAX_FRAMELEN,
+BUILD_ASSERT((NXP_ENET_RX_BUFF_SIZE * CONFIG_ETH_NXP_ENET_RX_BUFFERS) >
+		     (ETH_NXP_ENET_MAX_FRAMELEN + NXP_ENET_RX_SHIFT),
 	     "the receive ring has to hold more than one whole frame");
 BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
 		     DT_NUM_INST_STATUS_OKAY(nxp_enet_mac) *
