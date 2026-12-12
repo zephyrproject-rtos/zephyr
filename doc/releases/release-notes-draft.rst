@@ -370,6 +370,13 @@ Libraries / Subsystems
   * :ref:`MQTT 5.0 <mqtt_socket_interface>` support in the MQTT client
     (:kconfig:option:`CONFIG_MQTT_VERSION_5_0`) is no longer experimental.
 
+* Serial
+
+  * The UART pipe can be paused and resumed with :c:func:`uart_pipe_pause` and
+    :c:func:`uart_pipe_resume`, to use its UART directly for a while, for example
+    to update the firmware of a modem behind a SLIP link through its UART boot
+    loader. While paused, :c:func:`uart_pipe_send` returns ``-EBUSY``.
+
 * USB Type-C
 
   * Dual-role ports can prefer the Sink role through the Try.SNK and TryWait.SRC states
