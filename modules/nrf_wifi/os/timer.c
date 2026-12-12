@@ -34,7 +34,7 @@ void init_timer(struct timer_list *timer)
 
 void mod_timer(struct timer_list *timer, int msec)
 {
-	k_work_schedule(&timer->work, K_MSEC(msec));
+	k_work_reschedule(&timer->work, K_MSEC(msec));
 }
 
 void del_timer_sync(struct timer_list *timer)
