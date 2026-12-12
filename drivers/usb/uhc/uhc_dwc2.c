@@ -65,6 +65,8 @@ enum uhc_dwc2_channel_event {
 	UHC_DWC2_CHANNEL_DO_REWIND,
 	/* The channel is periodic, active and wait for scheduling. Channel is now halted */
 	UHC_DWC2_CHANNEL_DO_WAIT_SOF,
+	/* Need to give the channel to a waiting transfer. Channel is now halted */
+	UHC_DWC2_CHANNEL_DO_PARK,
 	/* The transfer was cancelled. Channel is now halted */
 	UHC_DWC2_CHANNEL_EVENT_CANCELLED,
 };
@@ -99,8 +101,10 @@ enum uhc_dwc2_channel_event {
 
 /* TODO: rename to pipe_data and expand with udev or to move one level higher */
 struct uhc_dwc2_channel_data {
-	/* Device this endpoint state belongs to */
-	struct usb_device *udev;
+	/* The slot holds the state of an endpoint */
+	bool used;
+	/* Address of the device this endpoint state belongs to */
+	uint8_t addr;
 	/* Endpoint address this state belongs to */
 	uint8_t ep;
 	/* PID value, used for the next data stage transfer */
@@ -111,6 +115,8 @@ struct uhc_dwc2_channel_data {
 	bool periodic_started;
 	/* Periodic transfer has been scheduled and waiting for the SOF */
 	bool periodic_scheduled;
+	/* Transfer of the endpoint queued without a channel, see ch_park() */
+	struct uhc_transfer *parked;
 };
 
 struct uhc_dwc2_channel {
@@ -120,6 +126,8 @@ struct uhc_dwc2_channel {
 	uint8_t error_count;
 	/* Set while a halt was initiated to cancel the transfer. */
 	bool halt_cancel;
+	/* Set while a halt was initiated to give the channel to a waiting transfer */
+	bool halt_park;
 	/* Used to save pending completion bits, while waiting channel to be halted. */
 	uint32_t hcint_cplt_pending;
 	/* Cached pointer to channel registers */
@@ -147,8 +155,13 @@ struct uhc_dwc2_data {
 	struct uhc_dwc2_channel_data ch_data[MAX_CHANNEL_DATA];
 	/* Number of channels, available on the hardware */
 	uint32_t numhstchnl;
+	/* Largest transfer size and packet count a channel is programmed with */
+	uint32_t max_xfersize;
+	uint32_t max_pktcnt;
 	/* Number of channels currently not claimed */
 	uint32_t free_chs;
+	/* Transfers wait for a channel, see submit_pending() */
+	atomic_t waiting;
 	/* Root port does the debounce of connection/disconnection */
 	bool debouncing;
 	/* Root port has an attached device */
@@ -160,21 +173,41 @@ struct usb_dwc2_reg *uhc_dwc2_get_base(const struct device *dev)
 	return (struct usb_dwc2_reg *)DEVICE_MMIO_NAMED_GET(dev, core);
 }
 
-static struct uhc_dwc2_channel_data *ch_data_get(struct uhc_dwc2_data *priv,
-						 struct usb_device *udev,
-						 uint8_t ep)
+/*
+ * The state of an endpoint is kept by device address: the address is unique
+ * on the bus while the device is there, and a device that is gone leaves its
+ * state at an address that the next device given that address takes over
+ * (see ch_complete()). A struct usb_device can be reused for another device.
+ */
+static struct uhc_dwc2_channel_data *ch_data_find(struct uhc_dwc2_data *priv,
+						  const uint8_t addr,
+						  const uint8_t ep)
 {
-	struct uhc_dwc2_channel_data *ch_data = NULL;
-
 	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
 		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
 
-		if (data->udev == udev && data->ep == ep) {
+		if (data->used && data->addr == addr && data->ep == ep) {
 			return data;
 		}
+	}
 
-		if (data->udev == NULL && ch_data == NULL) {
-			ch_data = data;
+	return NULL;
+}
+
+static struct uhc_dwc2_channel_data *ch_data_get(struct uhc_dwc2_data *priv,
+						 const uint8_t addr,
+						 const uint8_t ep)
+{
+	struct uhc_dwc2_channel_data *ch_data = ch_data_find(priv, addr, ep);
+
+	if (ch_data != NULL) {
+		return ch_data;
+	}
+
+	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
+		if (!priv->ch_data[idx].used) {
+			ch_data = &priv->ch_data[idx];
+			break;
 		}
 	}
 
@@ -183,7 +216,8 @@ static struct uhc_dwc2_channel_data *ch_data_get(struct uhc_dwc2_data *priv,
 	}
 
 	*ch_data = (struct uhc_dwc2_channel_data) {
-		.udev = udev,
+		.used = true,
+		.addr = addr,
 		.ep = ep,
 		.next_pid = USB_DWC2_HCTSIZ_PID_DATA0,
 	};
@@ -198,18 +232,6 @@ static inline uint32_t calc_packet_count(const uint32_t size, const uint16_t mps
 	} else {
 		return DIV_ROUND_UP(size, mps);
 	}
-}
-
-static inline uint8_t calc_next_pid(const uint8_t pid, const uint32_t pkt_cnt)
-{
-	/* If amount of packets are even - do not toggle */
-	if ((pkt_cnt & BIT(0)) == 0) {
-		return pid;
-	}
-
-	return (pid == USB_DWC2_HCTSIZ_PID_DATA0) ?
-		USB_DWC2_HCTSIZ_PID_DATA1 :
-		USB_DWC2_HCTSIZ_PID_DATA0;
 }
 
 static inline bool periodic_frame_overrun(uint16_t current_frame, uint16_t scheduled_frame)
@@ -360,6 +382,7 @@ static inline int dwc2_core_init_host_gusbcfg(const struct device *dev)
 	struct usb_dwc2_reg *const base = uhc_dwc2_get_base(dev);
 	uint32_t gusbcfg = sys_read32((mem_addr_t)&base->gusbcfg);
 	uint32_t ghwcfg2 = sys_read32((mem_addr_t)&base->ghwcfg2);
+	uint32_t ghwcfg3 = sys_read32((mem_addr_t)&base->ghwcfg3);
 	uint32_t ghwcfg4 = sys_read32((mem_addr_t)&base->ghwcfg4);
 	const k_timepoint_t timepoint = sys_timepoint_calc(K_MSEC(100));
 
@@ -384,6 +407,11 @@ static inline int dwc2_core_init_host_gusbcfg(const struct device *dev)
 	if (data->numhstchnl > MAX_CHANNELS) {
 		return -EIO;
 	}
+
+	data->max_pktcnt = GHWCFG3_PKTCOUNT(usb_dwc2_get_ghwcfg3_pktsizewidth(ghwcfg3));
+	data->max_xfersize = GHWCFG3_XFERSIZE(usb_dwc2_get_ghwcfg3_xfersizewidth(ghwcfg3));
+	LOG_DBG("Max packet count %u, Max transfer size %u",
+		data->max_pktcnt, data->max_xfersize);
 
 	if (usb_dwc2_get_ghwcfg2_hsphytype(ghwcfg2) == USB_DWC2_GHWCFG2_HSPHYTYPE_NO_HS) {
 		/* Select FS PHY */
@@ -902,6 +930,7 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 					  struct uhc_dwc2_channel *const ch,
 					  uint32_t hcint)
 {
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	uint32_t ch_events = 0;
 
 	if (hcint & USB_DWC2_HCINT_CHHLTD) {
@@ -931,7 +960,17 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 				LOG_DBG("IN channel%d error, HCINT 0x%08x, retry %u",
 					ch->index, hcint, ch->error_count);
 				ch_events |= BIT(UHC_DWC2_CHANNEL_DO_REINIT);
+				ch_events |= BIT(UHC_DWC2_CHANNEL_DO_REWIND);
 			}
+		} else if ((hcint & USB_DWC2_HCINT_DTGERR) && ch->xfer->type == USB_EP_TYPE_BULK) {
+			/* The core acknowledged and dropped a repeated packet */
+			ch->error_count = 0U;
+			LOG_DBG("IN channel%d toggle error, HCINT 0x%08x", ch->index, hcint);
+			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_REINIT);
+			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_REWIND);
+		} else if (ch->halt_park) {
+			/* Halted on a NAK, the channel goes to a waiting transfer */
+			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_PARK);
 		} else {
 			/* The channel halted without reporting a reason. Fail the
 			 * transfer instead of leaving the caller waiting.
@@ -939,6 +978,18 @@ static uint32_t ch_handle_in_bulk_control(const struct device *dev,
 			LOG_ERR("IN channel%d halted, HCINT 0x%08x", ch->index, hcint);
 			ch_events |= BIT(UHC_DWC2_CHANNEL_DO_RELEASE);
 			ch_events |= BIT(UHC_DWC2_CHANNEL_EVENT_ERROR);
+		}
+	} else if ((hcint & USB_DWC2_HCINT_NAK) && ch->xfer->type == USB_EP_TYPE_BULK) {
+		/*
+		 * NAK is unmasked while transfers wait for a channel (see
+		 * submit_pending()): if they still do, halt the channel and give
+		 * it to one of them. The core retries a NAKed bulk IN by itself.
+		 */
+		sys_clear_bits((mem_addr_t)&ch->regs->hcintmsk, USB_DWC2_HCINT_NAK);
+		if (atomic_get(&priv->waiting) && !ch->halt_park) {
+			ch->halt_park = true;
+			sys_set_bits((mem_addr_t)&ch->regs->hcchar,
+				     USB_DWC2_HCCHAR_CHENA | USB_DWC2_HCCHAR_CHDIS);
 		}
 	} else if (hcint & (USB_DWC2_HCINT_ACK | USB_DWC2_HCINT_NAK | USB_DWC2_HCINT_DTGERR)) {
 		ch->error_count = 0;
@@ -1210,6 +1261,7 @@ static int ch_claim(const struct device *const dev,
 		    struct uhc_dwc2_channel **const ch_p)
 {
 	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
+	struct uhc_dwc2_channel_data *data;
 	struct uhc_dwc2_channel *ch = NULL;
 
 	/* A non-NULL xfer marks the channel as busy. Scan all channels:
@@ -1239,6 +1291,18 @@ static int ch_claim(const struct device *const dev,
 		return -EBUSY;
 	}
 
+	data = ch_data_get(priv, xfer->udev->addr, xfer->ep);
+	if (data == NULL) {
+		LOG_ERR("No channel data slot for addr %u ep 0x%02x", xfer->udev->addr, xfer->ep);
+		return -ENOMEM;
+	}
+
+	if (data->parked != NULL && data->parked != xfer) {
+		LOG_DBG("Endpoint 0x%02x on addr %u has a parked transfer",
+			xfer->ep, xfer->udev->addr);
+		return -EBUSY;
+	}
+
 	LOG_DBG("Claimed channel%d for ep 0x%02x, xfer=%p, channel=%p",
 		ch->index, xfer->ep, (void *)xfer, (void *)ch);
 
@@ -1247,16 +1311,16 @@ static int ch_claim(const struct device *const dev,
 
 	/* Save channel characteristics of the underlying channel */
 	ch->xfer = xfer;
-	ch->data = ch_data_get(priv, xfer->udev, xfer->ep);
+	ch->data = data;
 
-	if (ch->data == NULL) {
-		LOG_ERR("No channel data slot for addr %u ep 0x%02x", xfer->udev->addr, xfer->ep);
-		return -ENOMEM;
+	if (data->parked == xfer) {
+		/* Back from ch_park(), the endpoint keeps its schedule */
+		data->parked = NULL;
+	} else {
+		data->scheduled_frame = 0;
+		data->periodic_started = false;
+		data->periodic_scheduled = false;
 	}
-
-	ch->data->scheduled_frame = 0;
-	ch->data->periodic_started = false;
-	ch->data->periodic_scheduled = false;
 
 	priv->free_chs--;
 
@@ -1281,7 +1345,8 @@ static int ch_configure(const struct device *const dev, struct uhc_dwc2_channel 
 	/* Enable channel interrupt in the core */
 	sys_set_bits((mem_addr_t)&base->haintmsk, BIT(ch->index));
 
-	hcintmsk = sys_read32((mem_addr_t)&ch->regs->hcintmsk);
+	/* Nothing an earlier transfer unmasked (NAK) carries over */
+	hcintmsk = 0U;
 
 	/* Enable transfer complete and channel halted interrupts */
 	hcintmsk |= USB_DWC2_HCINT_XFERCOMPL;
@@ -1311,11 +1376,27 @@ static int ch_configure(const struct device *const dev, struct uhc_dwc2_channel 
 	return 0;
 }
 
+/*
+ * The core writes the PID of the next packet back to HCTSIZ when a channel
+ * halts, zero length packets included. Control transfers derive their PID
+ * from the stage instead.
+ */
+static void ch_save_toggle(struct uhc_dwc2_channel *const ch)
+{
+	uint32_t hctsiz;
+
+	if (ch->xfer->type == USB_EP_TYPE_CONTROL) {
+		return;
+	}
+
+	hctsiz = sys_read32((mem_addr_t)&ch->regs->hctsiz);
+	ch->data->next_pid = usb_dwc2_get_hctsiz_pid(hctsiz);
+}
+
 static void ch_complete_data(const struct device *dev, struct uhc_dwc2_channel *const ch)
 {
 	struct uhc_transfer *const xfer = ch->xfer;
 	uint32_t actual_len = ch->length;
-	uint32_t pkt_cnt;
 	uint32_t hctsiz;
 	uint32_t remaining;
 
@@ -1330,17 +1411,133 @@ static void ch_complete_data(const struct device *dev, struct uhc_dwc2_channel *
 		net_buf_add(xfer->buf, actual_len);
 	}
 
-	/* Precalculate next pid based on the packets actually transferred */
-	pkt_cnt = calc_packet_count(actual_len, xfer->mps);
-	ch->data->next_pid = calc_next_pid(ch->data->next_pid, pkt_cnt);
+	ch_save_toggle(ch);
 
 	LOG_DBG("Data on channel%u, prog=%u, act=%u, len=%u, mps=%u, next_pid=%u",
 		ch->index, ch->length, actual_len, xfer->buf->len,
 		xfer->mps, ch->data->next_pid);
 }
 
+/*
+ * Restart a halted bulk transfer where the wire left off instead of from the
+ * beginning. PKTCNT is only decremented for packets that completed their
+ * transaction, and every packet but the last one of a transfer is maximum
+ * sized, so it gives the amount of data the device has already seen.
+ */
+static void ch_rewind_bulk(struct uhc_dwc2_channel *const ch)
+{
+	struct uhc_transfer *const xfer = ch->xfer;
+	uint32_t pkt_cnt;
+	uint32_t remaining;
+	uint32_t xfered;
+
+	if (xfer->type != USB_EP_TYPE_BULK) {
+		return;
+	}
+
+	pkt_cnt = calc_packet_count(ch->length, xfer->mps);
+	remaining = usb_dwc2_get_hctsiz_pktcnt(sys_read32((mem_addr_t)&ch->regs->hctsiz));
+
+	ch_save_toggle(ch);
+
+	if (remaining > pkt_cnt) {
+		LOG_ERR("Channel%u PKTCNT %u above programmed %u",
+			ch->index, remaining, pkt_cnt);
+		return;
+	}
+
+	xfered = MIN((pkt_cnt - remaining) * xfer->mps, ch->length);
+	if (xfered == 0U) {
+		return;
+	}
+
+	LOG_DBG("Rewind channel%u, xfered=%u of %u, next_pid=%u",
+		ch->index, xfered, ch->length, ch->data->next_pid);
+
+	if (USB_EP_DIR_IS_IN(xfer->ep)) {
+		/* Keep what was received and resume into the tailroom */
+		sys_cache_data_invd_range(net_buf_tail(xfer->buf), xfered);
+		net_buf_add(xfer->buf, xfered);
+	} else {
+		net_buf_pull(xfer->buf, xfered);
+	}
+}
+
+/*
+ * Forget the state of an endpoint: back to DATA0 and no schedule. A slot that a
+ * channel or a parked transfer is using keeps its place, the others are free
+ * again.
+ */
+static void ch_data_forget(struct uhc_dwc2_data *const priv,
+			   struct uhc_dwc2_channel_data *const data)
+{
+	bool in_use = data->parked != NULL;
+
+	for (uint32_t idx = 0; idx < priv->numhstchnl; idx++) {
+		if (priv->ch[idx].data == data) {
+			in_use = true;
+		}
+	}
+
+	if (in_use) {
+		data->next_pid = USB_DWC2_HCTSIZ_PID_DATA0;
+		return;
+	}
+
+	*data = (struct uhc_dwc2_channel_data) {0};
+}
+
+/*
+ * A device returns every endpoint to DATA0 when it is configured, so the state
+ * kept for its endpoints goes with it.
+ */
+static void ch_data_drop_device(struct uhc_dwc2_data *const priv, const uint8_t addr)
+{
+	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
+		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
+
+		if (data->used && data->addr == addr && USB_EP_GET_IDX(data->ep) != 0U) {
+			ch_data_forget(priv, data);
+		}
+	}
+}
+
+/* Clearing a halt returns that endpoint to DATA0, halted or not (USB 2.0, 9.4.5) */
+static void ch_data_drop_ep(struct uhc_dwc2_data *const priv, const uint8_t addr,
+			    const uint8_t ep)
+{
+	if (USB_EP_GET_IDX(ep) == 0U) {
+		return;
+	}
+
+	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
+		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
+
+		if (data->used && data->addr == addr && data->ep == ep) {
+			ch_data_forget(priv, data);
+		}
+	}
+}
+
+/*
+ * A device given an address takes over whatever state a device that had it
+ * before left there: a device behind a hub goes without the controller knowing,
+ * and its slots are freed here at the latest.
+ */
+static void ch_data_drop_address(struct uhc_dwc2_data *const priv, const uint8_t addr)
+{
+	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
+		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
+
+		if (data->used && data->addr == addr) {
+			ch_data_forget(priv, data);
+		}
+	}
+}
+
 static void ch_complete(const struct device *dev, struct uhc_dwc2_channel *const ch)
 {
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	struct uhc_transfer *const xfer = ch->xfer;
 	const struct usb_setup_packet *setup;
 
@@ -1350,6 +1547,18 @@ static void ch_complete(const struct device *dev, struct uhc_dwc2_channel *const
 		setup = (const struct usb_setup_packet *)xfer->setup_pkt;
 		if (setup->bRequest == USB_SREQ_SET_ADDRESS) {
 			k_msleep(SET_ADDR_DELAY_MS);
+			ch_data_drop_address(priv, (uint8_t)sys_le16_to_cpu(setup->wValue));
+		}
+		if (setup->bRequest == USB_SREQ_SET_CONFIGURATION &&
+		    setup->RequestType.type == USB_REQTYPE_TYPE_STANDARD) {
+			ch_data_drop_device(priv, xfer->udev->addr);
+		}
+		if (setup->bRequest == USB_SREQ_CLEAR_FEATURE &&
+		    setup->RequestType.type == USB_REQTYPE_TYPE_STANDARD &&
+		    setup->RequestType.recipient == USB_REQTYPE_RECIPIENT_ENDPOINT &&
+		    sys_le16_to_cpu(setup->wValue) == USB_SFS_ENDPOINT_HALT) {
+			ch_data_drop_ep(priv, xfer->udev->addr,
+					(uint8_t)sys_le16_to_cpu(setup->wIndex));
 		}
 		break;
 	case USB_EP_TYPE_BULK:
@@ -1362,7 +1571,8 @@ static void ch_complete(const struct device *dev, struct uhc_dwc2_channel *const
 	}
 }
 
-static void ch_release(const struct device *dev, struct uhc_dwc2_channel *const ch)
+/* Give the channel back, the state of its endpoint stays as it is */
+static void ch_free(const struct device *dev, struct uhc_dwc2_channel *const ch)
 {
 	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	struct usb_dwc2_reg *const base = uhc_dwc2_get_base(dev);
@@ -1371,16 +1581,72 @@ static void ch_release(const struct device *dev, struct uhc_dwc2_channel *const 
 
 	/* Release channel */
 	ch->xfer = NULL;
-
-	ch->data->scheduled_frame = 0;
-	ch->data->periodic_started = false;
-	ch->data->periodic_scheduled = false;
 	ch->data = NULL;
 
 	ch->halt_cancel = false;
+	ch->halt_park = false;
 	priv->free_chs++;
 
 	LOG_DBG("Released channel%d", ch->index);
+}
+
+static void ch_release(const struct device *dev, struct uhc_dwc2_channel *const ch)
+{
+	ch->data->scheduled_frame = 0;
+	ch->data->periodic_started = false;
+	ch->data->periodic_scheduled = false;
+
+	ch_free(dev, ch);
+}
+
+/*
+ * Give the channel back while the endpoint has nothing to send. The transfer
+ * stays queued, and the state of its endpoint keeps it first in line for the
+ * endpoint and on schedule (see ch_claim()). The endpoint's transfers move to
+ * the end of the queue, behind those of the other endpoints.
+ */
+static void ch_park(const struct device *dev, struct uhc_dwc2_channel *const ch)
+{
+	struct uhc_data *const data = dev->data;
+	struct uhc_transfer *const xfer = ch->xfer;
+	const uint8_t addr = xfer->udev->addr;
+	const uint8_t ep = xfer->ep;
+	struct uhc_transfer *tmp, *next;
+	sys_dlist_t moved;
+
+	LOG_DBG("Park ep 0x%02x on addr %u, channel%d", ep, addr, ch->index);
+
+	ch->data->parked = xfer;
+	ch_free(dev, ch);
+
+	sys_dlist_init(&moved);
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, tmp, next, node) {
+		if (tmp->udev->addr == addr && tmp->ep == ep) {
+			sys_dlist_remove(&tmp->node);
+			sys_dlist_append(&moved, &tmp->node);
+		}
+	}
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&moved, tmp, next, node) {
+		sys_dlist_remove(&tmp->node);
+		sys_dlist_append(&data->ctrl_xfers, &tmp->node);
+	}
+}
+
+/* A transfer cancelled while parked: the next one of the endpoint starts afresh */
+static void ch_data_unpark(struct uhc_dwc2_data *const priv,
+			   const struct uhc_transfer *const xfer)
+{
+	for (uint8_t idx = 0; idx < ARRAY_SIZE(priv->ch_data); idx++) {
+		struct uhc_dwc2_channel_data *data = &priv->ch_data[idx];
+
+		if (data->used && data->parked == xfer) {
+			data->parked = NULL;
+			data->scheduled_frame = 0;
+			data->periodic_started = false;
+			data->periodic_scheduled = false;
+		}
+	}
 }
 
 /*
@@ -1469,6 +1735,7 @@ static void ch_start_control(const struct device *dev,
 static void ch_start_bulk(const struct device *dev,
 			  struct uhc_dwc2_channel *const ch)
 {
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	struct uhc_transfer *const xfer = ch->xfer;
 	mem_addr_t dma_addr = 0;
 	uint32_t pkt_cnt;
@@ -1491,6 +1758,9 @@ static void ch_start_bulk(const struct device *dev,
 		LOG_HEXDUMP_DBG(xfer->buf->data, ch->length, "BULK OUT");
 	}
 
+	/* A transfer longer than the channel counters hold goes on in more runs */
+	ch->length = MIN(ch->length, ROUND_DOWN(MIN(priv->max_xfersize,
+						     priv->max_pktcnt * xfer->mps), xfer->mps));
 	pkt_cnt = calc_packet_count(ch->length, xfer->mps);
 
 	hctsiz = usb_dwc2_set_hctsiz_pid(ch->data->next_pid) |
@@ -1546,6 +1816,22 @@ static void ch_schedule_interrupt(const struct device *dev,
 		ch->data->scheduled_frame = (ch->data->scheduled_frame + xfer->interval) &
 					     PERIODIC_FRAME_MASK;
 		ch->data->periodic_scheduled = true;
+	}
+}
+
+/*
+ * A parked interrupt transfer is polled at its scheduled frame, or at the next
+ * frame if that one has passed.
+ */
+static void ch_resume_interrupt(const struct device *dev,
+				struct uhc_dwc2_channel *const ch)
+{
+	struct usb_dwc2_reg *const base = uhc_dwc2_get_base(dev);
+	uint16_t frame = usb_dwc2_get_hfnum_frnum(sys_read32((mem_addr_t)&base->hfnum));
+
+	ch->data->periodic_scheduled = false;
+	if (periodic_frame_overrun(frame, ch->data->scheduled_frame)) {
+		ch->data->scheduled_frame = (frame + 1U) & PERIODIC_FRAME_MASK;
 	}
 }
 
@@ -1623,6 +1909,7 @@ static void ch_reinit(const struct device *dev,
 
 	/* Clear old channel interrupts before re-enabling. */
 	sys_write32(0xFFFFFFFFU, (mem_addr_t)&ch->regs->hcint);
+	ch->halt_park = false;
 
 	/* TODO: check, if it might be a good this to do anything before the re-init */
 
@@ -1645,6 +1932,39 @@ static void ch_reinit(const struct device *dev,
 		LOG_ERR("Reinit channel with type=%u isn't supported yet", ch->xfer->type);
 		break;
 	}
+}
+
+/*
+ * Start the next run of a bulk transfer that the last one did not finish,
+ * unless the device ended it with a short packet.
+ */
+static bool ch_continue_bulk(const struct device *dev, struct uhc_dwc2_channel *const ch)
+{
+	struct uhc_transfer *const xfer = ch->xfer;
+	uint32_t hctsiz;
+
+	if (xfer->type != USB_EP_TYPE_BULK) {
+		return false;
+	}
+
+	if (USB_EP_DIR_IS_IN(xfer->ep)) {
+		hctsiz = sys_read32((mem_addr_t)&ch->regs->hctsiz);
+		if (usb_dwc2_get_hctsiz_xfersize(hctsiz) != 0U ||
+		    ch->length == net_buf_tailroom(xfer->buf)) {
+			return false;
+		}
+	} else if (ch->length == xfer->buf->len) {
+		return false;
+	}
+
+	ch_complete_data(dev, ch);
+	if (USB_EP_DIR_IS_OUT(xfer->ep)) {
+		net_buf_pull(xfer->buf, ch->length);
+	}
+
+	ch_reinit(dev, ch);
+
+	return true;
 }
 
 static void port_start_periodic(const struct device *dev)
@@ -1964,7 +2284,11 @@ static int submit_xfer(const struct device *const dev, struct uhc_transfer *cons
 		ch_start_bulk(dev, ch);
 		break;
 	case USB_EP_TYPE_INTERRUPT:
-		ch_schedule_interrupt(dev, ch);
+		if (ch->data->periodic_started) {
+			ch_resume_interrupt(dev, ch);
+		} else {
+			ch_schedule_interrupt(dev, ch);
+		}
 		ch_start_interrupt(dev, ch);
 		break;
 	default:
@@ -1974,6 +2298,71 @@ static int submit_xfer(const struct device *const dev, struct uhc_transfer *cons
 	}
 
 	return ret;
+}
+
+/*
+ * Whether a transfer can be started now: an interrupt transfer parked by
+ * ch_park() only one frame ahead of its next poll.
+ */
+static bool xfer_is_due(const struct device *const dev, const struct uhc_transfer *const xfer)
+{
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
+	struct usb_dwc2_reg *const base = uhc_dwc2_get_base(dev);
+	struct uhc_dwc2_channel_data *data;
+	uint16_t next_frame;
+
+	if (xfer->type != USB_EP_TYPE_INTERRUPT) {
+		return true;
+	}
+
+	data = ch_data_find(priv, xfer->udev->addr, xfer->ep);
+	if (data == NULL || data->parked != xfer) {
+		return true;
+	}
+
+	next_frame = (usb_dwc2_get_hfnum_frnum(sys_read32((mem_addr_t)&base->hfnum)) + 1U) &
+		     PERIODIC_FRAME_MASK;
+
+	return periodic_frame_overrun(next_frame, data->scheduled_frame);
+}
+
+/* Whether another transfer of the endpoint is on a channel or parked */
+static bool ep_is_busy(struct uhc_dwc2_data *const priv, const struct uhc_transfer *const xfer)
+{
+	struct uhc_dwc2_channel_data *data = ch_data_find(priv, xfer->udev->addr, xfer->ep);
+
+	if (data != NULL && data->parked != NULL && data->parked != xfer) {
+		return true;
+	}
+
+	for (uint32_t idx = 0; idx < priv->numhstchnl; idx++) {
+		const struct uhc_transfer *const active = priv->ch[idx].xfer;
+
+		if (active != NULL && active->udev->addr == xfer->udev->addr &&
+		    active->ep == xfer->ep) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Transfers wait for a channel: a bulk IN endpoint that NAKs, a device with
+ * nothing to send, gives its channel back (see ch_handle_in_bulk_control()).
+ */
+static void ch_unmask_nak(const struct device *const dev)
+{
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
+
+	for (uint32_t idx = 0; idx < priv->numhstchnl; idx++) {
+		struct uhc_dwc2_channel *const ch = &priv->ch[idx];
+
+		if (ch->xfer != NULL && ch->xfer->type == USB_EP_TYPE_BULK &&
+		    USB_EP_DIR_IS_IN(ch->xfer->ep) && !ch->halt_cancel && !ch->halt_park) {
+			sys_set_bits((mem_addr_t)&ch->regs->hcintmsk, USB_DWC2_HCINT_NAK);
+		}
+	}
 }
 
 static bool xfer_is_active(struct uhc_dwc2_data *const priv,
@@ -1991,22 +2380,42 @@ static bool xfer_is_active(struct uhc_dwc2_data *const priv,
 /*
  * Walk the transfer list and start any pending transfer that can be served
  * right now. Must be called with the internal lock (uhc_lock_internal()) held.
+ *
+ * Nothing starts while no device is on the root port: the core is reset on a
+ * disconnect, and a channel started on the empty port never runs and never
+ * halts, so its transfer could not even be cancelled. The transfers wait in
+ * the list until the device that queued them is removed and dequeues them.
  */
 static void submit_pending(const struct device *const dev)
 {
 	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	struct uhc_data *const data = dev->data;
 	struct uhc_transfer *xfer, *tmp;
+	bool waiting = false;
 	int ret;
 
-	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
-		/* No channel can be claimed, stop walking the queue */
-		if (priv->free_chs == 0) {
-			break;
-		}
+	if (!priv->has_device) {
+		(void)atomic_set(&priv->waiting, false);
+		return;
+	}
 
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&data->ctrl_xfers, xfer, tmp, node) {
 		/* Skip transfers already assigned to a channel */
 		if (xfer_is_active(priv, xfer)) {
+			continue;
+		}
+
+		/* A parked interrupt transfer waits for its next poll */
+		if (!xfer_is_due(dev, xfer)) {
+			continue;
+		}
+
+		/* No channel can be claimed: does this transfer wait for one? */
+		if (priv->free_chs == 0) {
+			if (xfer->err != -ECONNRESET && !ep_is_busy(priv, xfer)) {
+				waiting = true;
+				break;
+			}
 			continue;
 		}
 
@@ -2021,6 +2430,11 @@ static void submit_pending(const struct device *const dev)
 			LOG_ERR("Dropping xfer %p, submit failed: %d", (void *)xfer, ret);
 			uhc_xfer_return(dev, xfer, ret);
 		}
+	}
+
+	(void)atomic_set(&priv->waiting, waiting);
+	if (waiting) {
+		ch_unmask_nak(dev);
 	}
 }
 
@@ -2121,9 +2535,14 @@ static void ch_handle_events(const struct device *dev, struct uhc_dwc2_channel *
 			err = -ECONNRESET;
 		} else if (events & BIT(UHC_DWC2_CHANNEL_EVENT_ERROR)) {
 			err = -EIO;
+			ch_save_toggle(ch);
 		} else if (events & BIT(UHC_DWC2_CHANNEL_EVENT_STALL)) {
 			err = -EPIPE;
 		} else if (events & BIT(UHC_DWC2_CHANNEL_EVENT_CPLT)) {
+			if (ch_continue_bulk(dev, ch)) {
+				return;
+			}
+
 			err = 0;
 			ch_complete(dev, ch);
 		} else {
@@ -2133,11 +2552,14 @@ static void ch_handle_events(const struct device *dev, struct uhc_dwc2_channel *
 		ch_release(dev, ch);
 
 		uhc_xfer_return(dev, xfer, err);
+	} else if (events & BIT(UHC_DWC2_CHANNEL_DO_PARK)) {
+		/* Keep what was received and the toggle, the transfer resumes later */
+		ch_rewind_bulk(ch);
+		ch_park(dev, ch);
 	} else {
 		/* Reinit/rewind transfer */
 		if (events & BIT(UHC_DWC2_CHANNEL_DO_REWIND)) {
-			/* TODO: Implement rewind xfer */
-			LOG_WRN("DO_REWIND not implemented yet");
+			ch_rewind_bulk(ch);
 		}
 
 		if (events & BIT(UHC_DWC2_CHANNEL_DO_REINIT)) {
@@ -2145,7 +2567,9 @@ static void ch_handle_events(const struct device *dev, struct uhc_dwc2_channel *
 		}
 
 		if (events & BIT(UHC_DWC2_CHANNEL_DO_WAIT_SOF)) {
+			/* Nothing to read: no channel until the next poll */
 			ch_schedule_interrupt(dev, ch);
+			ch_park(dev, ch);
 		}
 	}
 }
@@ -2306,6 +2730,10 @@ static void dequeue_cancelled(const struct device *dev)
 			continue;
 		}
 
+		if (ch == NULL) {
+			ch_data_unpark(priv, xfer);
+		}
+
 		/* Return pending or already-stopped transfer */
 		uhc_xfer_return(dev, xfer, -ECONNRESET);
 	}
@@ -2332,8 +2760,14 @@ static void uhc_dwc2_thread(void *arg0, void *arg1, void *arg2)
 			}
 		}
 
-		/* Cancel transfers marked for dequeue */
-		if (event_mask & BIT(UHC_DWC2_EVENT_DEQUEUE)) {
+		/*
+		 * Cancel transfers marked for dequeue. On a disconnect the
+		 * channels are released, and a halt started to cancel a
+		 * transfer never ends: return those transfers too.
+		 */
+		if (event_mask & (BIT(UHC_DWC2_EVENT_DEQUEUE) |
+				  BIT(UHC_DWC2_EVENT_PORT_DISCONNECTION) |
+				  BIT(UHC_DWC2_EVENT_PORT_ERROR))) {
 			dequeue_cancelled(dev);
 		}
 
