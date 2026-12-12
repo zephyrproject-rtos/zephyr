@@ -95,6 +95,9 @@ In order to know when a sqe has completed there is a completion
 queue (cq) with completion queue events (cqe). A sqe once completed results in
 a cqe being pushed into the cq. The ordering of cqe may not be the same order of
 sqe. A chain of sqe will however ensure ordering and failure cascading.
+When a submission in a chain fails, the ones behind it report ``-ECANCELED``
+without running, except a callback, which still runs and is given the error so
+it can clean up.
 
 Every submission reaches the completion queue, whatever its outcome. One that
 runs reports the result its iodev gave, one that fails reports the error, and
