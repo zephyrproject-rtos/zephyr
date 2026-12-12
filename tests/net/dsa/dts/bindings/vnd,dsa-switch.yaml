@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+description: DSA switch without hardware, for tests
+
+compatible: "vnd,dsa-switch"
+
+include: [dsa.yaml, base.yaml]
+
+properties:
+  tagless:
+    type: boolean
+    description: The CPU port of the switch has no tag protocol

@@ -5120,11 +5120,13 @@ Networking:
     - include/zephyr/net/dsa*.h
     - include/zephyr/dt-bindings/ethernet/dsa*.h
     - samples/net/ethernet/dsa/
+    - tests/net/dsa/
   labels:
     - "area: Networking"
     - "area: DSA"
   tests:
     - sample.net.dsa
+    - net.dsa
 
 "Networking: Ethernet":
   status: maintained

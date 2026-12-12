@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Basalte bv
+# SPDX-License-Identifier: Apache-2.0
+
+description: Ethernet controller a test uses as the conduit of a DSA switch
+
+compatible: "vnd,dsa-conduit"
+
+include: ethernet-controller.yaml

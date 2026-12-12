@@ -1,0 +1,362 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Basalte bv
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/net/dsa_core.h>
+#include <zephyr/net/dsa_tag.h>
+#include <zephyr/net/ethernet.h>
+#include <zephyr/net/net_core.h>
+#include <zephyr/net/net_if.h>
+#include <zephyr/net/net_pkt.h>
+#include <zephyr/sys/util.h>
+#include <zephyr/ztest.h>
+
+#define CONDUIT_NODE DT_NODELABEL(conduit)
+#define SWITCH_NODE  DT_PATH(switch)
+/* A switch without a tag protocol, and its conduit */
+#define TAGLESS_CONDUIT_NODE DT_NODELABEL(conduit_tagless)
+#define TAGLESS_SWITCH_NODE  DT_PATH(switch_tagless)
+
+/* The ports of the switch in the devicetree */
+#define PORT_USER_FIRST 0
+#define PORT_USER_LAST  1
+#define PORT_CPU        2
+
+#define FRAME_LEN 100U
+#define TAG_LEN   1U
+
+/*
+ * Conduit Ethernet controller, which keeps the last frame it was asked to send and the
+ * interface of its packet
+ */
+
+struct conduit_data {
+	uint8_t frame[NET_ETH_MAX_FRAME_SIZE];
+	size_t frame_len;
+	struct net_if *iface;
+};
+
+static void conduit_iface_init(struct net_if *iface)
+{
+	static const uint8_t mac[] = {0x02, 0x00, 0x5e, 0x00, 0x53, 0x01};
+
+	net_if_set_link_addr(iface, mac, sizeof(mac), NET_LINK_ETHERNET);
+	ethernet_init(iface);
+}
+
+static int conduit_send(const struct device *dev, struct net_pkt *pkt)
+{
+	struct conduit_data *data = dev->data;
+	size_t len = net_pkt_get_len(pkt);
+
+	if (len > sizeof(data->frame)) {
+		return -EMSGSIZE;
+	}
+
+	if (net_pkt_read(pkt, data->frame, len) != 0) {
+		return -EIO;
+	}
+
+	data->frame_len = len;
+	data->iface = net_pkt_iface(pkt);
+
+	return 0;
+}
+
+static enum ethernet_hw_caps conduit_get_capabilities(const struct device *dev,
+						      struct net_if *iface)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(iface);
+
+	return ETHERNET_PROMISC_MODE;
+}
+
+static int conduit_set_config(const struct device *dev, struct net_if *iface,
+			      enum ethernet_config_type type, const struct ethernet_config *config)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(iface);
+	ARG_UNUSED(config);
+
+	return (type == ETHERNET_CONFIG_TYPE_PROMISC_MODE) ? 0 : -ENOTSUP;
+}
+
+static DEVICE_API(ethernet, conduit_api) = {
+	.iface_api.init = conduit_iface_init,
+	.get_capabilities = conduit_get_capabilities,
+	.set_config = conduit_set_config,
+	.send = conduit_send,
+};
+
+static struct conduit_data conduit_sent;
+
+ETH_NET_DEVICE_DT_DEFINE(CONDUIT_NODE, NULL, NULL, &conduit_sent, NULL, CONFIG_ETH_INIT_PRIORITY,
+			 &conduit_api, NET_ETH_MTU);
+
+static struct conduit_data tagless_sent;
+
+ETH_NET_DEVICE_DT_DEFINE(TAGLESS_CONDUIT_NODE, NULL, NULL, &tagless_sent, NULL,
+			 CONFIG_ETH_INIT_PRIORITY, &conduit_api, NET_ETH_MTU);
+
+/* Tag protocol with the number of the port in one byte at the end of the frame */
+
+static struct net_pkt *test_tag_xmit(struct net_if *iface, struct net_pkt *pkt)
+{
+	const struct dsa_port_config *cfg = net_if_get_device(iface)->config;
+	struct net_buf *buf = net_buf_frag_last(pkt->buffer);
+
+	if (net_buf_tailroom(buf) < TAG_LEN) {
+		if (net_pkt_alloc_buffer_raw(pkt, TAG_LEN, K_NO_WAIT) != 0) {
+			return NULL;
+		}
+
+		buf = net_buf_frag_last(pkt->buffer);
+	}
+
+	(void)net_buf_add_u8(buf, (uint8_t)cfg->port_idx);
+	net_pkt_cursor_init(pkt);
+
+	return pkt;
+}
+
+static struct net_if *test_tag_recv(struct net_if *iface, struct net_pkt *pkt)
+{
+	const struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+	const struct dsa_switch_context *dsa_switch_ctx = eth_ctx->dsa_switch_ctx;
+	size_t len = net_pkt_get_len(pkt);
+	struct net_if *iface_user;
+	uint8_t port = 0;
+	bool read = len >= TAG_LEN;
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	if (read) {
+		read = net_pkt_skip(pkt, len - TAG_LEN) == 0;
+	}
+	if (read) {
+		read = net_pkt_read_u8(pkt, &port) == 0;
+	}
+	net_pkt_set_overwrite(pkt, false);
+	net_pkt_cursor_init(pkt);
+
+	if (!read || port >= ARRAY_SIZE(dsa_switch_ctx->iface_user)) {
+		return NULL;
+	}
+
+	iface_user = dsa_switch_ctx->iface_user[port];
+	if (iface_user != NULL) {
+		(void)net_pkt_remove_tail(pkt, TAG_LEN);
+	}
+
+	return iface_user;
+}
+
+static DSA_TAG_DEFINE(test, test_tag_recv, test_tag_xmit);
+
+/* Switches without hardware. The private data of a switch is the flag of its setup. */
+
+#define DT_DRV_COMPAT vnd_dsa_switch
+
+static bool switch_is_set_up;
+static bool tagless_is_set_up;
+
+static int test_switch_setup(const struct dsa_switch_context *dsa_switch_ctx)
+{
+	bool *is_set_up = dsa_switch_ctx->prv_data;
+
+	*is_set_up = true;
+
+	return 0;
+}
+
+static const struct dsa_api test_switch_api = {
+	.switch_setup = test_switch_setup,
+};
+
+#define TEST_PORT_INST_INIT(port, n)                                                               \
+	static const struct dsa_port_config test_port_##n##_##port##_config = {                    \
+		.mcfg = NET_ETH_MAC_DT_CONFIG_INIT(port),                                          \
+		.port_idx = DT_REG_ADDR(port),                                                     \
+		.phy_dev = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, phy_handle)),                    \
+		.phy_mode = DT_PROP_OR(port, phy_connection_type, ""),                             \
+		.tag = COND_CODE_1(DT_PROP(DT_PARENT(port), tagless), (NULL),                      \
+				   (COND_CODE_1(DT_NODE_HAS_PROP(port, ethernet),                  \
+						(DSA_TAG_GET(test)), (NULL)))),                    \
+		.ethernet_connection = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, ethernet)),          \
+	};                                                                                         \
+	DSA_PORT_INST_INIT(port, n, &test_port_##n##_##port##_config)
+
+#define TEST_SWITCH_INIT(n)                                                                        \
+	DSA_SWITCH_INST_INIT(n, &test_switch_api,                                                  \
+			     COND_CODE_1(DT_INST_PROP(n, tagless),                                 \
+					 (&tagless_is_set_up), (&switch_is_set_up)),               \
+			     TEST_PORT_INST_INIT)
+
+DT_INST_FOREACH_STATUS_OKAY(TEST_SWITCH_INIT)
+
+static struct net_if *conduit_iface(void)
+{
+	return net_if_lookup_by_dev(DEVICE_DT_GET(CONDUIT_NODE));
+}
+
+#define TEST_PORT_DEV(node, port, dev)                                                             \
+	IF_ENABLED(DT_NODE_HAS_COMPAT(node, zephyr_dsa_port), (                                    \
+		if (DT_REG_ADDR(node) == (port)) {                                                 \
+			dev = DEVICE_DT_GET(node);                                                 \
+		}))
+
+static const struct device *port_dev(uint8_t port)
+{
+	const struct device *dev = NULL;
+
+	DT_FOREACH_CHILD_STATUS_OKAY_VARGS(SWITCH_NODE, TEST_PORT_DEV, port, dev)
+
+	return dev;
+}
+
+static const struct device *tagless_port_dev(uint8_t port)
+{
+	const struct device *dev = NULL;
+
+	DT_FOREACH_CHILD_STATUS_OKAY_VARGS(TAGLESS_SWITCH_NODE, TEST_PORT_DEV, port, dev)
+
+	return dev;
+}
+
+static void fill_frame(uint8_t *frame, size_t len)
+{
+	for (size_t i = 0; i < len; i++) {
+		frame[i] = (uint8_t)i;
+	}
+
+	/* A destination address that is not a group address */
+	frame[0] = 0x02;
+}
+
+static void check_xmit(uint8_t port, size_t len)
+{
+	static uint8_t frame[NET_ETH_MAX_FRAME_SIZE];
+	const struct device *dev = port_dev(port);
+	struct net_pkt *pkt;
+
+	zassert_not_null(dev);
+	fill_frame(frame, len);
+
+	pkt = net_pkt_alloc_with_buffer(net_if_lookup_by_dev(dev), len, NET_AF_UNSPEC, 0,
+					K_NO_WAIT);
+	zassert_not_null(pkt);
+	zassert_ok(net_pkt_write(pkt, frame, len));
+
+	conduit_sent.frame_len = 0;
+	zassert_ok(dsa_xmit(dev, pkt), "frame of %zu bytes not sent", len);
+
+	zassert_equal(conduit_sent.frame_len, len + TAG_LEN, "wrong length for %zu bytes", len);
+	zassert_mem_equal(conduit_sent.frame, frame, len);
+	zassert_equal(conduit_sent.frame[len], port, "wrong tag for %zu bytes", len);
+
+	/* The packet of the sender is left as it was */
+	zassert_equal(net_pkt_get_len(pkt), len);
+
+	net_pkt_unref(pkt);
+}
+
+static struct net_pkt *recv_pkt(size_t len, uint8_t tag)
+{
+	static uint8_t frame[NET_ETH_MAX_FRAME_SIZE];
+	struct net_pkt *pkt;
+
+	fill_frame(frame, len);
+
+	pkt = net_pkt_rx_alloc_with_buffer(conduit_iface(), len + TAG_LEN, NET_AF_UNSPEC, 0,
+					   K_NO_WAIT);
+	zassert_not_null(pkt);
+	zassert_ok(net_pkt_write(pkt, frame, len));
+	zassert_ok(net_pkt_write_u8(pkt, tag));
+
+	return pkt;
+}
+
+ZTEST(net_dsa, test_switch_ports)
+{
+	struct net_if *conduit = conduit_iface();
+
+	zassert_not_null(conduit);
+	zassert_equal(net_eth_get_dsa_port_type(conduit), DSA_CONDUIT_PORT);
+
+	/* The child node that is not a port does not hold up the setup of the switch */
+	zassert_true(switch_is_set_up);
+
+	zassert_not_null(dsa_user_get_iface(conduit, PORT_USER_FIRST));
+	zassert_not_null(dsa_user_get_iface(conduit, PORT_USER_LAST));
+	zassert_is_null(dsa_user_get_iface(conduit, PORT_CPU));
+}
+
+ZTEST(net_dsa, test_xmit)
+{
+	check_xmit(PORT_USER_FIRST, FRAME_LEN);
+	check_xmit(PORT_USER_LAST, FRAME_LEN);
+	check_xmit(PORT_USER_LAST, NET_ETH_MAX_FRAME_SIZE - TAG_LEN);
+}
+
+ZTEST(net_dsa, test_recv)
+{
+	struct net_if *conduit = conduit_iface();
+	struct net_pkt *pkt = recv_pkt(FRAME_LEN, PORT_USER_LAST);
+
+	zassert_equal(dsa_recv(conduit, pkt), dsa_user_get_iface(conduit, PORT_USER_LAST));
+	zassert_equal(net_pkt_get_len(pkt), FRAME_LEN, "tag not removed");
+	net_pkt_unref(pkt);
+
+	/* The CPU port has no user interface */
+	pkt = recv_pkt(FRAME_LEN, PORT_CPU);
+	zassert_is_null(dsa_recv(conduit, pkt));
+	net_pkt_unref(pkt);
+}
+
+ZTEST(net_dsa, test_recv_stack)
+{
+	struct net_pkt *pkt = recv_pkt(FRAME_LEN, PORT_USER_FIRST);
+
+	zassert_ok(net_recv_data(conduit_iface(), pkt));
+}
+
+/* Without a tag protocol the frames are left as they are, for the conduit to handle */
+ZTEST(net_dsa, test_tagless)
+{
+	static uint8_t frame[FRAME_LEN];
+	struct net_if *conduit = net_if_lookup_by_dev(DEVICE_DT_GET(TAGLESS_CONDUIT_NODE));
+	const struct device *dev = tagless_port_dev(PORT_USER_FIRST);
+	struct net_pkt *pkt;
+
+	zassert_not_null(conduit);
+	zassert_not_null(dev);
+	zassert_true(tagless_is_set_up);
+	zassert_equal(net_eth_get_dsa_port_type(conduit), DSA_CONDUIT_PORT);
+
+	fill_frame(frame, sizeof(frame));
+	pkt = net_pkt_alloc_with_buffer(net_if_lookup_by_dev(dev), sizeof(frame), NET_AF_UNSPEC, 0,
+					K_NO_WAIT);
+	zassert_not_null(pkt);
+	zassert_ok(net_pkt_write(pkt, frame, sizeof(frame)));
+
+	/* The conduit is told the user port in the interface of the packet */
+	tagless_sent.frame_len = 0;
+	zassert_ok(dsa_xmit(dev, pkt));
+	zassert_equal(tagless_sent.frame_len, sizeof(frame));
+	zassert_mem_equal(tagless_sent.frame, frame, sizeof(frame));
+	zassert_equal(tagless_sent.iface, net_if_lookup_by_dev(dev));
+	net_pkt_unref(pkt);
+
+	pkt = net_pkt_rx_alloc_with_buffer(conduit, sizeof(frame), NET_AF_UNSPEC, 0, K_NO_WAIT);
+	zassert_not_null(pkt);
+	zassert_ok(net_pkt_write(pkt, frame, sizeof(frame)));
+	zassert_equal(dsa_recv(conduit, pkt), conduit);
+	zassert_equal(net_pkt_get_len(pkt), sizeof(frame));
+	net_pkt_unref(pkt);
+}
+
+ZTEST_SUITE(net_dsa, NULL, NULL, NULL, NULL, NULL);

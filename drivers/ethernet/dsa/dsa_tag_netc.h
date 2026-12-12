@@ -12,6 +12,9 @@ struct dsa_tag_netc_data {
 #endif
 };
 
+/* NXP NETC switch tag protocol */
+DSA_TAG_DECLARE(netc);
+
 #define NETC_SWITCH_ETHER_TYPE 0x3AFD
 
 enum netc_switch_tag_type {

@@ -69,6 +69,10 @@ struct dsa_netc_data {
 
 };
 
+#ifdef NETC_SWITCH_TAG_SUPPORT
+static void dsa_netc_tag_connect(struct dsa_switch_context *dsa_switch_ctx);
+#endif
+
 static int dsa_netc_port_init(const struct device *dev)
 {
 #ifdef DSA_NETC_IPF
@@ -100,6 +104,12 @@ static int dsa_netc_port_init(const struct device *dev)
 
 	swt_config->bridgeCfg.dVFCfg.portMembership |= (1 << cfg->port_idx);
 	swt_config->ports[cfg->port_idx].bridgeCfg.enMacStationMove = true;
+
+#ifdef NETC_SWITCH_TAG_SUPPORT
+	if (cfg->tag != NULL) {
+		dsa_netc_tag_connect(dsa_switch_ctx);
+	}
+#endif
 
 #ifdef DSA_NETC_IPF
 	/* Enable ingress port filter on user ports */
@@ -452,15 +462,10 @@ static struct dsa_tag_netc_data dsa_netc_tag_data = {
 #endif /* CONFIG_PTP_CLOCK_NXP_NETC */
 };
 
-static int dsa_netc_connect_tag_protocol(struct dsa_switch_context *dsa_switch_ctx,
-					 int tag_proto)
+/* Give the tag protocol what it needs of the switch */
+static void dsa_netc_tag_connect(struct dsa_switch_context *dsa_switch_ctx)
 {
-	if (tag_proto == DSA_TAG_PROTO_NETC) {
-		dsa_switch_ctx->tagger_data = (void *)(&dsa_netc_tag_data);
-		return 0;
-	}
-
-	return -EIO;
+	dsa_switch_ctx->tagger_data = &dsa_netc_tag_data;
 }
 #endif /* NETC_SWITCH_TAG_SUPPORT */
 
@@ -658,22 +663,34 @@ static enum ethernet_hw_caps dsa_port_get_capabilities(const struct device *dev)
 	return caps;
 }
 
-static struct dsa_api dsa_netc_api = {
+static const struct dsa_api dsa_netc_api = {
 	.port_init = dsa_netc_port_init,
 	.switch_setup = dsa_netc_switch_setup,
 	.port_phylink_change = dsa_netc_port_phylink_change,
 #ifdef CONFIG_PTP_CLOCK_NXP_NETC
 	.port_txtstamp = dsa_netc_port_txtstamp,
 #endif
-#ifdef NETC_SWITCH_TAG_SUPPORT
-	.connect_tag_protocol = dsa_netc_connect_tag_protocol,
-#endif
 	.get_capabilities = dsa_port_get_capabilities,
 	.set_config = dsa_netc_set_config,
 	.get_config = dsa_netc_get_config,
 };
 
+/* The SoC decides whether the switch has its tag protocol, dsa-tag-protocol can only agree */
+#ifdef NETC_SWITCH_TAG_SUPPORT
+#define DSA_NETC_TAG_PROTO DSA_TAG_PROTO_NETC
+#define DSA_NETC_TAG       DSA_TAG_GET(netc)
+#else
+#define DSA_NETC_TAG_PROTO DSA_TAG_PROTO_NOTAG
+#define DSA_NETC_TAG       NULL
+#endif
+
+#define DSA_NETC_PORT_TAG(port)                                                             \
+	COND_CODE_1(DT_NODE_HAS_PROP(port, ethernet), (DSA_NETC_TAG), (NULL))
+
 #define DSA_NETC_PORT_INST_INIT(port, n)                                                    \
+	BUILD_ASSERT(DT_PROP_OR(port, dsa_tag_protocol, DSA_NETC_TAG_PROTO) ==              \
+		     DSA_NETC_TAG_PROTO,                                                    \
+		     "dsa-tag-protocol is not the tag protocol of the switch of this SoC"); \
 	COND_CODE_1(DT_NUM_PINCTRL_STATES(port),                                            \
 			(PINCTRL_DT_DEFINE(port);), (EMPTY))                                \
 	struct dsa_netc_port_config dsa_netc_##n##_##port##_config = {                      \
@@ -686,7 +703,7 @@ static struct dsa_api dsa_netc_api = {
 		.port_idx = DT_REG_ADDR(port),                                              \
 		.phy_dev = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, phy_handle)),             \
 		.phy_mode = DT_PROP_OR(port, phy_connection_type, ""),                      \
-		.tag_proto = DT_PROP_OR(port, dsa_tag_protocol, DSA_TAG_PROTO_NOTAG),       \
+		.tag = DSA_NETC_PORT_TAG(port),                                             \
 		.ethernet_connection = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, ethernet)),   \
 		IF_ENABLED(CONFIG_PTP_CLOCK_NXP_NETC,				    \
 			(.ptp_clock = DEVICE_DT_GET_OR_NULL(DT_PHANDLE(port, ptp_clock)),)) \
