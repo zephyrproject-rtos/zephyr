@@ -878,3 +878,58 @@ static ZTEST(host_l2cap_le_tx, test_disconn_rsp_no_buf)
 	host_pdus_give();
 	tx_none();
 }
+
+/* A Disconnection Request whose source CID is not the peer's end of the
+ * channel is discarded, one whose destination CID names no channel is
+ * rejected, and one with both CIDs of the channel disconnects it
+ */
+static ZTEST(host_l2cap_le_tx, test_disconn_req_cids)
+{
+	static struct bt_l2cap_le_chan req_chan;
+	/* Not a CID of the other tests */
+	const uint16_t peer_cid = PEER_CID + 9U;
+	/* The last LE dynamic CID, which no channel of this suite gets */
+	const uint16_t unknown_cid = 0x007FU;
+	struct bt_l2cap_sig_hdr *sig;
+	struct net_buf *buf;
+	uint16_t rx_cid;
+
+	chan_connect(&req_chan, &chan_ops, peer_cid);
+	rx_cid = req_chan.rx.cid;
+	zassert_is_null(bt_l2cap_le_lookup_rx_cid(conn, unknown_cid));
+
+	buf = sig_cmd(BT_L2CAP_DISCONN_REQ, PEER_IDENT + 6U);
+	net_buf_add_le16(buf, rx_cid);
+	net_buf_add_le16(buf, peer_cid + 1U);
+	recv_sig(buf);
+	tx_none();
+	zassert_equal(req_chan.state, BT_L2CAP_CONNECTED);
+
+	buf = sig_cmd(BT_L2CAP_DISCONN_REQ, PEER_IDENT + 7U);
+	net_buf_add_le16(buf, unknown_cid);
+	net_buf_add_le16(buf, peer_cid);
+	recv_sig(buf);
+	buf = tx(BT_L2CAP_CID_LE_SIG);
+	sig = net_buf_pull_mem(buf, sizeof(*sig));
+	zassert_equal(sig->code, BT_L2CAP_CMD_REJECT, "code 0x%02x", sig->code);
+	zexpect_equal(net_buf_pull_le16(buf), BT_L2CAP_REJ_INVALID_CID);
+	/* The local endpoint first, which is the destination CID of the request */
+	zexpect_equal(net_buf_pull_le16(buf), unknown_cid);
+	zexpect_equal(net_buf_pull_le16(buf), peer_cid);
+	net_buf_drop(&buf);
+	zassert_equal(req_chan.state, BT_L2CAP_CONNECTED);
+
+	buf = sig_cmd(BT_L2CAP_DISCONN_REQ, PEER_IDENT + 8U);
+	net_buf_add_le16(buf, rx_cid);
+	net_buf_add_le16(buf, peer_cid);
+	recv_sig(buf);
+	buf = tx(BT_L2CAP_CID_LE_SIG);
+	sig = net_buf_pull_mem(buf, sizeof(*sig));
+	zassert_equal(sig->code, BT_L2CAP_DISCONN_RSP, "code 0x%02x", sig->code);
+	zexpect_equal(net_buf_pull_le16(buf), rx_cid);
+	zexpect_equal(net_buf_pull_le16(buf), peer_cid);
+	net_buf_drop(&buf);
+	zassert_equal(req_chan.state, BT_L2CAP_DISCONNECTED);
+
+	tx_none();
+}
