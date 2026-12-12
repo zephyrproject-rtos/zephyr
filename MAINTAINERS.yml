@@ -429,6 +429,8 @@ Allwinner Platforms:
   status: maintained
   maintainers:
     - khaidox
+  collaborators:
+    - zhenbaii
   files:
     - boards/luckfox/luckfox_lume/
     - boards/xunlong/opi_zero2w/
