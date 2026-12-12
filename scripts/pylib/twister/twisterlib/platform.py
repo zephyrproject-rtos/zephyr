@@ -6,8 +6,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
 import logging
 import os
+import re
 import shutil
 from argparse import Namespace
 from itertools import groupby
@@ -19,6 +21,23 @@ from twisterlib.constants import SUPPORTED_SIMS, ZEPHYR_BASE
 logger = logging.getLogger('twister')
 
 _PLATFORMS_CACHE: dict = {}
+_CUSTOM_REVISION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+
+
+def _is_valid_custom_revision(revision: str) -> bool:
+    """Validate a custom board revision string for safe path and CMake use."""
+    return bool(revision) and ".." not in revision and bool(_CUSTOM_REVISION_RE.match(revision))
+
+
+def split_board_revision(name: str) -> tuple[str, str] | None:
+    """Split a board@revision[/qualifiers] target into (base_target, revision)."""
+    board_part, sep, qual = name.partition("/")
+    if board_part.count("@") != 1:
+        return None
+    board_name, revision = board_part.split("@", 1)
+    if not board_name or not _is_valid_custom_revision(revision):
+        return None
+    return f"{board_name}{sep}{qual}", revision
 
 
 class Simulator:
@@ -94,6 +113,7 @@ class Platform:
         self.filter_data = dict()
         self.uart = ""
         self.resc = ""
+        self.revision_format: str | None = None
 
     def load(self, board, target, aliases, data, variant_data):
         """Load the platform data from the board data and target data
@@ -105,6 +125,7 @@ class Platform:
         """
         self.name = target
         self.aliases = aliases
+        self.revision_format = board.revision_format
 
         self.normalized_name = self.name.replace("/", "_")
         self.sysbuild = variant_data.get("sysbuild", data.get("sysbuild", self.sysbuild))
@@ -201,6 +222,25 @@ class Platform:
             return next(filter(lambda s: s.name == sim_name, iter(self.simulators)), None)
         else:
             return next(iter(self.simulators), None)
+
+    def with_revision(self, revision: str) -> "Platform":
+        """Return a cloned Platform targeting an explicit custom board revision."""
+        if self.revision_format != "custom":
+            raise ValueError(
+                f"Platform '{self.name}' does not use custom revision format"
+            )
+        if not _is_valid_custom_revision(revision):
+            raise ValueError(f"Invalid custom board revision: '{revision}'")
+
+        cloned = copy.deepcopy(self)
+        board_part, sep, qual = self.name.partition("/")
+        board_name = board_part.split("@", 1)[0]
+        cloned.name = f"{board_name}@{revision}{sep}{qual}"
+        cloned.normalized_name = cloned.name.replace("/", "_")
+        cloned.aliases = [cloned.name]
+        if board_name in self.aliases:
+            cloned.aliases.append(f"{board_name}@{revision}")
+        return cloned
 
     def __repr__(self):
         return f"<{self.name} on {self.arch}>"
