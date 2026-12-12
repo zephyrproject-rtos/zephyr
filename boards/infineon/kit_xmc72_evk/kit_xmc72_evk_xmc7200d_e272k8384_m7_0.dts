@@ -32,3 +32,25 @@
 &m7_0 {
 	status = "okay";
 };
+
+&gpio_prt14 {
+	status = "okay";
+};
+
+&peri0_group1_16bit_1 {
+	status = "okay";
+};
+
+/* I2C on the Arduino header: SDA on A1 (P14.1), SCL on A2 (P14.2) */
+i2c2: &scb2 {
+	compatible = "infineon,i2c";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clocks = <&peri0_group1_16bit_1>;
+	clock-frequency = <100000>;
+	pinctrl-0 = <&p14_2_scb2_i2c_scl &p14_1_scb2_i2c_sda>;
+	pinctrl-names = "default";
+	scl-gpios = <&gpio_prt14 2 GPIO_OPEN_DRAIN>;
+	sda-gpios = <&gpio_prt14 1 GPIO_OPEN_DRAIN>;
+	status = "okay";
+};

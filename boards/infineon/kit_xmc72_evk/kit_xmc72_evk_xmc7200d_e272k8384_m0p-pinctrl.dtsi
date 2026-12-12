@@ -19,3 +19,14 @@
 &p13_3_scb3_uart_cts {
 	input-enable;
 };
+
+/* Arduino header I2C pins */
+&p14_1_scb2_i2c_sda {
+	drive-open-drain;
+	input-enable;
+};
+
+&p14_2_scb2_i2c_scl {
+	drive-open-drain;
+	input-enable;
+};
