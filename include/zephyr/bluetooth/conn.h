@@ -1808,6 +1808,18 @@ int bt_conn_le_set_default_phy(uint8_t pref_tx_phy, uint8_t pref_rx_phy);
  *   - @ref BT_HCI_ERR_PAIRING_NOT_SUPPORTED (BR/EDR connections only)
  *   - @ref BT_HCI_ERR_UNACCEPT_CONN_PARAM
  *
+ *  For an established ACL connection the function does not wait for the
+ *  controller: a return value of zero means that the disconnect request has
+ *  been queued. The request holds its own reference to @p conn, so the caller
+ *  may release its reference as soon as the call returns. The
+ *  @ref bt_conn_cb.disconnected callback is called when the connection has
+ *  been terminated. If the controller rejects the request, a warning is
+ *  logged, the connection stays connected and the callback is not called. A
+ *  caller that waits for the callback should therefore use a timeout, and may
+ *  retry. For other connection types, and for a connection that is still
+ *  being created, the function returns the result of the request instead of
+ *  queuing it.
+ *
  *  @param conn Connection to disconnect.
  *  @param reason Reason code for the disconnection.
  *
