@@ -84,7 +84,80 @@ static bool spi_rz_rspi_transfer_ongoing(struct spi_rz_rspi_data *data)
 	}
 #endif /* CONFIG_SPI_RENESAS_RZ_RSPI_INTERRUPT */
 }
+#endif /* CONFIG_SPI_RTIO */
 
+#if defined(CONFIG_SPI_RENESAS_RZ_RSPI_DMAC) && defined(CONFIG_CACHE_MANAGEMENT) &&                \
+	defined(CONFIG_DCACHE)
+static void spi_rz_rspi_flush_range(const void *addr, size_t len)
+{
+	/* sys_cache_data_flush_range() takes a non-const void * */
+	int ret = sys_cache_data_flush_range((void *)addr, len);
+
+	if (ret < 0) {
+		LOG_ERR("D-cache flush failed: %d", ret);
+	}
+}
+
+static void spi_rz_rspi_flush_dcache(const struct device *dev)
+{
+	struct spi_rz_rspi_data *data = dev->data;
+
+#ifndef CONFIG_SPI_RTIO
+	if (data->ctx.tx_buf != NULL) {
+		spi_rz_rspi_flush_range(data->ctx.tx_buf, data->data_len * data->dfs);
+	}
+	if (data->ctx.rx_buf != NULL) {
+		spi_rz_rspi_flush_range(data->ctx.rx_buf, data->data_len * data->dfs);
+	}
+#else  /* CONFIG_SPI_RTIO */
+	struct spi_rtio *rtio_ctx = data->rtio_ctx;
+	struct rtio_sqe *sqe = &rtio_ctx->txn_curr->sqe;
+
+	switch (sqe->op) {
+	case RTIO_OP_RX:
+		if (sqe->rx.buf != NULL) {
+			spi_rz_rspi_flush_range(sqe->rx.buf, sqe->rx.buf_len);
+		}
+		break;
+	case RTIO_OP_TX:
+		if (sqe->tx.buf != NULL) {
+			spi_rz_rspi_flush_range(sqe->tx.buf, sqe->tx.buf_len);
+		}
+		break;
+	case RTIO_OP_TINY_TX:
+		spi_rz_rspi_flush_range(sqe->tiny_tx.buf, sqe->tiny_tx.buf_len);
+		break;
+	case RTIO_OP_TXRX:
+		if (sqe->txrx.tx_buf != NULL) {
+			spi_rz_rspi_flush_range(sqe->txrx.tx_buf, sqe->txrx.buf_len);
+		}
+		if (sqe->txrx.rx_buf != NULL) {
+			spi_rz_rspi_flush_range(sqe->txrx.rx_buf, sqe->txrx.buf_len);
+		}
+		break;
+	default:
+		break;
+	}
+#endif /* CONFIG_SPI_RTIO */
+}
+
+static void spi_rz_rspi_invalid_dcache(const struct device *dev)
+{
+	struct spi_rz_rspi_data *data = dev->data;
+	rspi_instance_ctrl_t *p_ctrl = (rspi_instance_ctrl_t *)(data->fsp_ctrl);
+
+	if ((p_ctrl->p_cfg->p_transfer_rx != NULL) && (p_ctrl->p_rx_data != NULL) &&
+	    (data->data_len > 0)) {
+		int ret = sys_cache_data_invd_range(p_ctrl->p_rx_data, data->data_len * data->dfs);
+
+		if (ret < 0) {
+			LOG_ERR("D-cache invalidate failed: %d", ret);
+		}
+	}
+}
+#endif /* CONFIG_SPI_RENESAS_RZ_RSPI_DMAC && CONFIG_CACHE_MANAGEMENT && CONFIG_DCACHE */
+
+#ifndef CONFIG_SPI_RTIO
 static void spi_rz_rspi_retransmit(const struct device *dev)
 {
 	struct spi_rz_rspi_data *data = dev->data;
@@ -92,16 +165,10 @@ static void spi_rz_rspi_retransmit(const struct device *dev)
 
 	data->data_len = spi_context_max_continuous_chunk(&data->ctx);
 
-#ifdef CONFIG_CACHE_MANAGEMENT
-	if (data->ctx.tx_buf == NULL) { /* If there is only the rx buffer */
-		sys_cache_data_flush_range((void *)data->ctx.rx_buf, data->data_len * data->dfs);
-	} else if (data->ctx.rx_buf == NULL) { /* If there is only the tx buffer */
-		sys_cache_data_flush_range((void *)data->ctx.tx_buf, data->data_len * data->dfs);
-	} else {
-		sys_cache_data_flush_range((void *)data->ctx.tx_buf, data->data_len * data->dfs);
-		sys_cache_data_flush_range((void *)data->ctx.rx_buf, data->data_len * data->dfs);
-	}
-#endif /* CONFIG_CACHE_MANAGEMENT */
+#if defined(CONFIG_SPI_RENESAS_RZ_RSPI_DMAC) && defined(CONFIG_CACHE_MANAGEMENT) &&                \
+	defined(CONFIG_DCACHE)
+	spi_rz_rspi_flush_dcache(dev);
+#endif /* CONFIG_SPI_RENESAS_RZ_RSPI_DMAC && CONFIG_CACHE_MANAGEMENT && CONFIG_DCACHE */
 
 	if (data->ctx.tx_buf == NULL) { /* If there is only the rx buffer */
 		config->fsp_api->read(data->fsp_ctrl, data->ctx.rx_buf, data->data_len,
@@ -147,14 +214,10 @@ static void spi_callbacks(spi_callback_args_t *p_args)
 	switch (p_args->event) {
 	case SPI_EVENT_TRANSFER_COMPLETE:
 
-#ifdef CONFIG_CACHE_MANAGEMENT
-		rspi_instance_ctrl_t *p_ctrl = (rspi_instance_ctrl_t *)(data->fsp_ctrl);
-
-		if (p_ctrl->p_rx_data && data->data_len) {
-			sys_cache_data_invd_range((void *)p_ctrl->p_rx_data,
-						  data->data_len * data->dfs);
-		}
-#endif /* CONFIG_CACHE_MANAGEMENT */
+#if defined(CONFIG_SPI_RENESAS_RZ_RSPI_DMAC) && defined(CONFIG_CACHE_MANAGEMENT) &&                \
+	defined(CONFIG_DCACHE)
+		spi_rz_rspi_invalid_dcache(dev);
+#endif /* CONFIG_SPI_RENESAS_RZ_RSPI_DMAC && CONFIG_CACHE_MANAGEMENT && CONFIG_DCACHE */
 
 #ifndef CONFIG_SPI_RTIO
 		if (data->ctx.tx_len < data->data_len) {
@@ -430,16 +493,10 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 					 : MIN(data->ctx.tx_len, data->ctx.rx_len);
 	}
 
-#ifdef CONFIG_CACHE_MANAGEMENT
-	if (data->ctx.tx_buf == NULL) { /* If there is only the rx buffer */
-		sys_cache_data_flush_range((void *)data->ctx.rx_buf, data->data_len * data->dfs);
-	} else if (data->ctx.rx_buf == NULL) { /* If there is only the tx buffer */
-		sys_cache_data_flush_range((void *)data->ctx.tx_buf, data->data_len * data->dfs);
-	} else {
-		sys_cache_data_flush_range((void *)data->ctx.tx_buf, data->data_len * data->dfs);
-		sys_cache_data_flush_range((void *)data->ctx.rx_buf, data->data_len * data->dfs);
-	}
-#endif /* CONFIG_CACHE_MANAGEMENT */
+#if defined(CONFIG_SPI_RENESAS_RZ_RSPI_DMAC) && defined(CONFIG_CACHE_MANAGEMENT) &&                \
+	defined(CONFIG_DCACHE)
+	spi_rz_rspi_flush_dcache(dev);
+#endif /* CONFIG_SPI_RENESAS_RZ_RSPI_DMAC && CONFIG_CACHE_MANAGEMENT && CONFIG_DCACHE */
 	fsp_err_t err;
 
 	if (data->ctx.tx_buf == NULL) { /* If there is only the rx buffer */
@@ -561,36 +618,10 @@ static void spi_rz_rspi_iodev_start(const struct device *dev)
 	struct rtio_sqe *sqe = &rtio_ctx->txn_curr->sqe;
 	fsp_err_t err = FSP_SUCCESS;
 
-#ifdef CONFIG_CACHE_MANAGEMENT
-	switch (sqe->op) {
-	case RTIO_OP_RX:
-		sys_cache_data_flush_range((void *)sqe->rx.buf, sqe->rx.buf_len * data->dfs);
-		break;
-	case RTIO_OP_TX:
-		sys_cache_data_flush_range((void *)sqe->tx.buf, sqe->tx.buf_len * data->dfs);
-		break;
-	case RTIO_OP_TINY_TX:
-		sys_cache_data_flush_range((void *)sqe->tiny_tx.buf,
-					   sqe->tiny_tx.buf_len * data->dfs);
-		break;
-	case RTIO_OP_TXRX:
-		if (sqe->txrx.tx_buf == NULL) { /* If there is only the rx buffer */
-			sys_cache_data_flush_range((void *)sqe->txrx.rx_buf,
-						   sqe->txrx.buf_len * data->dfs);
-		} else if (sqe->txrx.rx_buf == NULL) { /* If there is only the tx buffer */
-			sys_cache_data_flush_range((void *)sqe->txrx.tx_buf,
-						   sqe->txrx.buf_len * data->dfs);
-		} else {
-			sys_cache_data_flush_range((void *)sqe->txrx.tx_buf,
-						   sqe->txrx.buf_len * data->dfs);
-			sys_cache_data_flush_range((void *)sqe->txrx.rx_buf,
-						   sqe->txrx.buf_len * data->dfs);
-		}
-		break;
-	default:
-		break;
-	}
-#endif /* CONFIG_CACHE_MANAGEMENT */
+#if defined(CONFIG_SPI_RENESAS_RZ_RSPI_DMAC) && defined(CONFIG_CACHE_MANAGEMENT) &&                \
+	defined(CONFIG_DCACHE)
+	spi_rz_rspi_flush_dcache(dev);
+#endif /* CONFIG_SPI_RENESAS_RZ_RSPI_DMAC && CONFIG_CACHE_MANAGEMENT && CONFIG_DCACHE */
 
 	switch (sqe->op) {
 	case RTIO_OP_RX:
