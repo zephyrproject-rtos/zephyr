@@ -34,7 +34,8 @@ static inline en_clk_dst_t peri_pclk_build_en_clk_dst(uint8_t output, uint8_t gr
 	en_clk_dst_t clk_dst;
 
 	clk_dst = output;
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	/* These devices pack instance, group, and output together in the en_clk_dst_t.  Group and
 	 * Instance are used by the enable_divider and set_divider functions to determine which
 	 * clock is being referenced.
@@ -57,7 +58,8 @@ static int ifx_cat1_peri_clock_init(const struct device *dev)
 	 * specific peripheral connection is not needed in the underlying pdl enable and
 	 * clock configuration calls.
 	 */
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	clk_dst = peri_pclk_build_en_clk_dst(0, data->clock.group, data->clock.instance);
 #else
 	/* For PSOC4, clk_dst is simply 0 since we don't have instance/group fields */
@@ -127,7 +129,7 @@ static int ifx_cat1_peri_clock_init(const struct device *dev)
 		return ifx_cat1_peri_clock_init(dev);                                              \
 	}                                                                                          \
 	DEVICE_DT_INST_DEFINE(n, &ifx_cat1_peri_clock_init_##n, NULL,                              \
-		&ifx_cat1_peri_clock##n##_data, NULL, PRE_KERNEL_1,                                \
-		CONFIG_CLOCK_CONTROL_INIT_PRIORITY, NULL);
+			      &ifx_cat1_peri_clock##n##_data, NULL, PRE_KERNEL_1,                  \
+			      CONFIG_CLOCK_CONTROL_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(INFINEON_CAT1_PERI_CLOCK_INIT)

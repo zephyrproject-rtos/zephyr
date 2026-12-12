@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# Infineon PSB3 series MCUs
+config SOC_SERIES_PSB3
+	bool
+
+config SOC_SERIES
+	default "psb3" if SOC_SERIES_PSB3
+
+config SOC_DIE_PSB3XXX
+	bool
+	select SOC_FAMILY_INFINEON_CONNECT
+
+# SOC Packages for Infineon PSB3 series MCUs
+config SOC_PACKAGE_PSB3_QFN_56
+	bool
+
+config SOC_PACKAGE_PSB3_WLBGA_61
+	bool
+
+config SOC_PACKAGE_PSB3_QFN_48
+	bool
+
+config SOC_PACKAGE_PSB3_DRQFN_68
+	bool
+
+config SOC_PACKAGE_PSB3_BGA_87
+	bool
+
+# Infineon PSB3 series MPNs
+config SOC_PSB3010
+	bool
+	select SOC_PACKAGE_PSB3_QFN_56
+	select SOC_SERIES_PSB3
+	select SOC_DIE_PSB3XXX
+
+config SOC_PSB3014
+	bool
+	select SOC_PACKAGE_PSB3_BGA_87
+	select SOC_SERIES_PSB3
+	select SOC_DIE_PSB3XXX
+
+config SOC_PSB3011
+	bool
+	select SOC_PACKAGE_PSB3_WLBGA_61
+	select SOC_SERIES_PSB3
+	select SOC_DIE_PSB3XXX
+
+config SOC_PSB3213
+	bool
+	select SOC_PACKAGE_PSB3_QFN_48
+	select SOC_SERIES_PSB3
+	select SOC_DIE_PSB3XXX
+
+config SOC_PSB3112
+	bool
+	select SOC_PACKAGE_PSB3_DRQFN_68
+	select SOC_SERIES_PSB3
+	select SOC_DIE_PSB3XXX
+
+config SOC_PSB3110
+	bool
+	select SOC_PACKAGE_PSB3_QFN_56
+	select SOC_SERIES_PSB3
+	select SOC_DIE_PSB3XXX
+
+config SOC_PSB3114
+	bool
+	select SOC_PACKAGE_PSB3_BGA_87
+	select SOC_SERIES_PSB3
+	select SOC_DIE_PSB3XXX
+
+config SOC
+	default "psb3010" if SOC_PSB3010
+	default "psb3014" if SOC_PSB3014
+	default "psb3011" if SOC_PSB3011
+	default "psb3213" if SOC_PSB3213
+	default "psb3112" if SOC_PSB3112
+	default "psb3110" if SOC_PSB3110
+	default "psb3114" if SOC_PSB3114

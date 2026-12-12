@@ -127,7 +127,8 @@ struct ifx_cat1_uart_data {
 #if !defined(CONFIG_CLOCK_CONTROL_IFX_PERI_CLOCK_V2)
 	struct ifx_cat1_clock clock;
 #endif /* !CONFIG_CLOCK_CONTROL_IFX_PERI_CLOCK_V2 */
-#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) || defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+#if defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                        \
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	uint8_t clock_peri_group;
 #endif
 
@@ -373,7 +374,7 @@ cy_rslt_t ifx_cat1_uart_set_baud(const struct device *dev, uint32_t baudrate)
 #if defined(COMPONENT_CAT1A)
 	peri_frequency = Cy_SysClk_ClkPeriGetFrequency();
 #elif defined(COMPONENT_CAT1B) || defined(COMPONENT_CAT1C) ||                                      \
-	defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 	uint8_t hfclk = ifx_cat1_utils_peri_pclk_get_hfclk(data->clock_peri_group);
 
 	peri_frequency = Cy_SysClk_ClkHfGetFrequency(hfclk);
@@ -1946,7 +1947,7 @@ static DEVICE_API(uart, ifx_cat1_uart_driver_api) = {
 
 #if defined(COMPONENT_CAT1B) ||                                                                    \
 	(defined(COMPONENT_CAT1C) && !defined(CONFIG_CLOCK_CONTROL_IFX_PERI_CLOCK_V2)) ||          \
-	defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+	defined(CONFIG_INFINEON_PERI_PCLK_GROUPS)
 #define PERI_INFO(n) .clock_peri_group = DT_PROP_BY_IDX(DT_INST_PHANDLE(n, clocks), peri_group, 1),
 #else
 #define PERI_INFO(n)
