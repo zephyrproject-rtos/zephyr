@@ -40,6 +40,12 @@ set(ubx_evk_iris_w1_fidelex/rw612_DEPRECATED
 set(it515xx_evb_DEPRECATED
     it51xxx_evb/it51526aw
 )
+set(mcxw23_evk_DEPRECATED
+    mcxw23_evk/mcxw236
+)
+set(mcxw23_evk//ns_DEPRECATED
+    mcxw23_evk/mcxw236/ns
+)
 set(weact_stm32h5_core_DEPRECATED
     weact_stm32h562_core
 )

@@ -8,11 +8,9 @@ common:
 
 tests:
   drivers.interrupt_controller.intc_nxp_gint:
-    extra_args:
-      - platform:mcxw23_evk:EXTRA_DTC_OVERLAY_FILE="boards/mcxw23_evk.overlay"
     platform_allow:
       - frdm_mcxw23
-      - mcxw23_evk
+      - mcxw23_evk/mcxw236
       - lpcxpresso55s36
       - lpcxpresso51u68
       - lpcxpresso55s06
