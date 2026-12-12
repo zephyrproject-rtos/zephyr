@@ -114,9 +114,9 @@ struct npf_rule_list {
 	struct k_spinlock lock;  /**< Lock protecting the list access */
 };
 
-/** @brief  rule list applied to outgoing packets */
+/** @brief rule list applied to outgoing packets in L2 layer */
 extern struct npf_rule_list npf_send_rules;
-/** @brief rule list applied to incoming packets */
+/** @brief rule list applied to incoming packets in L2 layer */
 extern struct npf_rule_list npf_recv_rules;
 /** @brief rule list applied for local incoming packets */
 extern struct npf_rule_list npf_local_in_recv_rules;
