@@ -985,6 +985,15 @@ if(CONFIG_TIMEOUT_64BIT)
   set(SYSCALL_SPLIT_TIMEOUT_ARG --split-type k_timeout_t --split-type k_ticks_t)
 endif()
 
+if(CONFIG_USERSPACE AND NOT "${CONFIG_SYSCALL_ALLOWLIST}" STREQUAL "")
+  get_filename_component(syscall_allowlist ${CONFIG_SYSCALL_ALLOWLIST}
+                         ABSOLUTE BASE_DIR ${APPLICATION_SOURCE_DIR})
+  if(NOT EXISTS ${syscall_allowlist})
+    message(FATAL_ERROR "CONFIG_SYSCALL_ALLOWLIST: ${syscall_allowlist} not found")
+  endif()
+  set(SYSCALL_ALLOWLIST_ARG --allowlist ${syscall_allowlist})
+endif()
+
 # percepio/TraceRecorder/kernelports/Zephyr/scripts/tz_parse_syscalls.py hardcodes the path
 # to the `syscall_list.h`, make a copy of the generated file so that percepio is able to build
 if(CONFIG_LEGACY_GENERATED_INCLUDE_PATH)
@@ -1013,10 +1022,11 @@ add_custom_command(
   $<$<BOOL:${CONFIG_USERSPACE}>:--gen-mrsh-files>
   ${SYSCALL_LONG_REGISTERS_ARG}
   ${SYSCALL_SPLIT_TIMEOUT_ARG}
+  ${SYSCALL_ALLOWLIST_ARG}
   COMMAND
   ${LEGACY_SYSCALL_LIST_H_ARGS}
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-  DEPENDS ${syscalls_json} ${PARSE_SYSCALLS_TARGET}
+  DEPENDS ${syscalls_json} ${PARSE_SYSCALLS_TARGET} ${syscall_allowlist}
   )
 
 include(${ZEPHYR_BASE}/cmake/kobj.cmake)
