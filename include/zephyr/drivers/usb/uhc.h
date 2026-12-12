@@ -38,6 +38,19 @@ enum usb_device_state {
 };
 
 /**
+ * @brief USB endpoint recovery reason (host-visible)
+ *
+ * Identifies the USB-level event that required host-controller recovery
+ * for an endpoint pipe.
+ */
+enum uhc_ep_recovery_reason {
+	/** CLEAR_FEATURE(ENDPOINT_HALT) completed on the endpoint */
+	UHC_EP_RECOVERY_CLEAR_HALT,
+	/** Class transport reset completed (e.g. BOT reset) after halt clear */
+	UHC_EP_RECOVERY_TRANSPORT_RESET,
+};
+
+/**
  * @brief USB device operating speed
  */
 enum usb_device_speed {
@@ -89,6 +102,8 @@ struct usb_device {
 	uint8_t actual_cfg;
 	/** Device address */
 	uint8_t addr;
+	/** HCD opaque per-device binding; 0 until the controller claims the device */
+	uint8_t slot_id;
 	/** Pointer to actual device configuration descriptor */
 	void *cfg_desc;
 	/** Pointers to device interfaces */
@@ -174,6 +189,8 @@ enum uhc_event_type {
 	UHC_EVT_DEV_CONNECTED_FS,
 	/** High speed device connected */
 	UHC_EVT_DEV_CONNECTED_HS,
+	/** SuperSpeed device connected */
+	UHC_EVT_DEV_CONNECTED_SS,
 	/** Device (peripheral) removed */
 	UHC_EVT_DEV_REMOVED,
 	/** Bus reset operation finished */
@@ -214,6 +231,13 @@ struct uhc_event {
 	};
 	/** Pointer to controller's device struct */
 	const struct device *dev;
+	/**
+	 * Physical root hub port (1-based) for connect/remove events on this
+	 * controller. @c 0 means unknown or not applicable (legacy event
+	 * submission via :c:func:`uhc_submit_event`). The common layer does not
+	 * remap @c 0 to port 1; the USB host stack interprets unknown ports.
+	 */
+	uint8_t port;
 };
 
 /**
@@ -318,10 +342,63 @@ __subsystem struct uhc_driver_api {
 	int (*bus_suspend)(const struct device *dev);
 	int (*bus_resume)(const struct device *dev);
 
-	int (*ep_enqueue)(const struct device *dev,
-			  struct uhc_transfer *const xfer);
-	int (*ep_dequeue)(const struct device *dev,
-			  struct uhc_transfer *const xfer);
+	int (*ep_enqueue)(const struct device *dev, struct uhc_transfer *const xfer);
+	int (*ep_dequeue)(const struct device *dev, struct uhc_transfer *const xfer);
+	/**
+	 * Optional: commit active endpoint state for @a udev.
+	 *
+	 * Invoked when the host stack has finished building the active endpoint
+	 * set (for example after SET_CONFIGURATION or SET_INTERFACE). The HCD
+	 * programs hardware and must return success only when endpoints are ready
+	 * for transfer. NULL is a successful no-op for legacy HCDs.
+	 */
+	int (*endpoints_commit)(const struct device *dev, struct usb_device *udev);
+	/**
+	 * Optional: recover an endpoint after a USB-level recovery action.
+	 *
+	 * Return 0 only when @a ep is ready for a new transfer. NULL is success.
+	 */
+	int (*endpoint_recover)(const struct device *dev, struct usb_device *udev, uint8_t ep,
+				enum uhc_ep_recovery_reason reason);
+	/**
+	 * Optional: allocate controller resources for @a udev.
+	 *
+	 * Root devices: called before @ref uhc_bus_reset. Hub-tier children:
+	 * called after hub port reset (no root bus reset). NULL is success.
+	 */
+	int (*device_alloc)(const struct device *dev, struct usb_device *udev);
+	/**
+	 * Optional: perform controller-managed USB addressing.
+	 *
+	 * On success writes the wire address to @a assigned_addr. NULL returns
+	 * @c -ENOTSUP so the host stack uses Chapter 9 SET_ADDRESS.
+	 */
+	int (*device_address)(const struct device *dev, struct usb_device *udev,
+			      uint8_t *assigned_addr);
+	/**
+	 * Optional: release controller resources for @a udev (disconnect).
+	 *
+	 * No-op success when no private state exists. Must be safe to call
+	 * repeatedly.
+	 */
+	int (*device_free)(const struct device *dev, struct usb_device *udev);
+	/**
+	 * Optional: physical root-port reset for root-tier @a udev.
+	 *
+	 * Invoked only from @ref uhc_root_default_state_reset while the controller
+	 * lock is held. Must not allocate device resources or start Chapter 9
+	 * transfers. NULL with @a device_prepare also NULL uses @a bus_reset for
+	 * the full transition.
+	 */
+	int (*root_port_reset)(const struct device *dev, struct usb_device *udev);
+	/**
+	 * Optional: prepare HCD default control endpoint state for @a udev.
+	 *
+	 * Invoked only after a successful @a root_port_reset from
+	 * @ref uhc_root_default_state_reset while the controller lock is held.
+	 * Root-tier devices only; not used for hub-tier enumeration.
+	 */
+	int (*device_prepare)(const struct device *dev, struct usb_device *udev);
 };
 /**
  * @endcond
@@ -612,6 +689,123 @@ int uhc_disable(const struct device *dev);
  */
 int uhc_shutdown(const struct device *dev);
 
+/**
+ * @brief Commit active endpoint state for @a udev to the host controller
+ *
+ * Call when the host stack has completed the active USB endpoint state for
+ * @a udev (descriptors parsed for the current configuration or alternate
+ * setting). The HCD applies that state and returns only when endpoints are
+ * ready for new transfers, or returns an error.
+ *
+ * @param dev  UHC device
+ * @param udev USB device with endpoint descriptors populated
+ *
+ * @return 0 on success or if the driver has no optional hook; negative errno on failure.
+ * @retval -EINVAL @a dev or @a udev is NULL
+ * @retval -EPERM Controller is not initialized (checked under the controller lock
+ *         even when the optional hook is absent)
+ * @retval 0 Hook not implemented on an initialized controller (successful no-op)
+ * @retval negative errno HCD failure
+ */
+int uhc_endpoints_commit(const struct device *dev, struct usb_device *udev);
+/**
+ * @brief Recover an endpoint after a USB-level recovery event
+ *
+ * @param dev UHC device
+ * @param udev USB device
+ * @param ep Endpoint address affected by the recovery (0 to apply device-wide
+ *	     recovery where the HCD requires it)
+ * @param reason Host-visible recovery reason
+ *
+ * @retval 0 Endpoint ready for a new transfer, or hook not implemented (successful
+ *         no-op without taking the controller lock when the hook is NULL)
+ * @retval -EINVAL Invalid @a dev or @a udev, or unknown @a reason
+ * @retval -EPERM Controller is not initialized (hook present only)
+ * @retval -ENODEV Device disconnected (HCD)
+ * @retval -ETIMEDOUT Recovery did not complete in bounded time (HCD)
+ * @retval negative errno Endpoint cannot be reused safely (HCD)
+ *
+ * @a ep and @a reason are passed to the HCD unchanged. Endpoint address @c 0 may
+ * request device-wide recovery where the HCD requires it.
+ */
+int uhc_endpoint_recover(const struct device *dev, struct usb_device *udev, uint8_t ep,
+			 enum uhc_ep_recovery_reason reason);
+/**
+ * @brief Root default-state transition after root connect or port reset
+ *
+ * Serialize host-controller root reset and device preparation under one
+ * controller lock so no other UHC operation can interleave between physical
+ * port reset and default control-endpoint readiness.
+ *
+ * Root-tier @a udev only (@c udev->hub == NULL). Does not perform USB Chapter 9
+ * enumeration (no GET_DESCRIPTOR, SET_ADDRESS, or SET_CONFIGURATION).
+ *
+ * When both @c root_port_reset and @c device_prepare are non-NULL, they run
+ * in that order under the controller lock. If either split hook is missing
+ * but @c bus_reset is implemented, falls back to @a bus_reset only (no partial
+ * split). Hub-tier port reset is host Chapter 11 policy, not this API.
+ *
+ * @param dev UHC device
+ * @param udev Root USB device being enumerated
+ *
+ * @retval 0 Device is ready for DEFAULT-state control transfers
+ * @retval -EINVAL Invalid argument or hub-tier @a udev
+ * @retval -ENOTSUP No transition implementation on this controller
+ * @retval -EPERM Controller is not initialized
+ * @retval negative errno HCD failure from reset or preparation
+ *
+ * When a split @c root_port_reset and @c device_prepare pair runs, an error from
+ * either step is returned as-is. The wrapper does not fall back to
+ * @c bus_reset after a split step has already started.
+ */
+int uhc_root_default_state_reset(const struct device *dev, struct usb_device *udev);
+/**
+ * @brief Optional: allocate HCD resources for @a udev.
+ *
+ * Controller-private allocation state, including :c:member:`usb_device.slot_id`,
+ * is owned by the HCD. The common layer does not track allocation success.
+ *
+ * @retval 0 Success, or hook not implemented (optional no-op without invoking
+ *         the HCD or taking the controller lock)
+ * @retval -EINVAL @a dev or @a udev is NULL
+ * @retval -EPERM Controller is not initialized (hook present only)
+ * @retval negative errno HCD allocation failure
+ */
+int uhc_device_alloc(const struct device *dev, struct usb_device *udev);
+/**
+ * @brief Optional: controller-managed USB device addressing.
+ *
+ * When implemented, the HCD assigns or reports the wire address in
+ * @a assigned_addr. When the hook is unset, :c:func:`uhc_device_address`
+ * returns @c -ENOTSUP without taking the controller lock. The host stack
+ * decides whether to use Chapter 9 SET_ADDRESS; this UHC layer does not
+ * perform SET_ADDRESS.
+ *
+ * @param dev UHC controller device
+ * @param udev USB device whose address is assigned
+ * @param assigned_addr Output USB address (1–127) on success only
+ *
+ * @retval 0 Address assigned; @a assigned_addr is valid
+ * @retval -EINVAL @a dev, @a udev, or @a assigned_addr is NULL
+ * @retval -ENOTSUP Hook not implemented (use CH9 SET_ADDRESS; lock not taken)
+ * @retval -EPERM Controller is not initialized (hook present)
+ * @retval negative errno HCD failure (no silent CH9 fallback)
+ *
+ * @note @a assigned_addr is valid only when this function returns @c 0.
+ *       On non-zero return, callers must not rely on @a assigned_addr.
+ */
+int uhc_device_address(const struct device *dev, struct usb_device *udev, uint8_t *assigned_addr);
+/**
+ * @brief Release HCD resources for @a udev on disconnect.
+ *
+ * When the optional hook is implemented, the HCD must tolerate repeated calls.
+ *
+ * @retval 0 Success, hook not implemented, or controller uninitialized (hook
+ *         skipped to permit teardown after controller shutdown)
+ * @retval -EINVAL @a dev or @a udev is NULL
+ * @retval negative errno HCD teardown failure
+ */
+int uhc_device_free(const struct device *dev, struct usb_device *udev);
 /**
  * @brief Get USB host controller capabilities
  *

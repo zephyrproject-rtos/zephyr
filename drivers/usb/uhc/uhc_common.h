@@ -97,7 +97,10 @@ int uhc_xfer_append(const struct device *dev,
 /**
  * @brief Helper function to send UHC event to a higher level.
  *
- * The callback would typically sends UHC even to a message queue (k_msgq).
+ * HCD-internal helper (not part of the application-facing UHC API). The event
+ * is built in stack-local storage and passed to the registered callback. The
+ * callback must copy or queue the event before returning if it must retain it
+ * (for example via :c:func:`k_msgq_put`).
  *
  * @param[in] dev    Pointer to device struct of the driver instance
  * @param[in] type   Event type
@@ -109,5 +112,20 @@ int uhc_xfer_append(const struct device *dev,
 int uhc_submit_event(const struct device *dev,
 		     const enum uhc_event_type type,
 		     const int status);
+
+/**
+ * @brief Submit a UHC event with an explicit root hub port identifier.
+ *
+ * HCD-internal helper (not part of the application-facing UHC API).
+ *
+ * @param port Physical root port passed through unchanged; @c 1 when known.
+ *             @c 0 means unknown (legacy via :c:func:`uhc_submit_event`).
+ *             The common layer does not validate against a controller port count.
+ *
+ * The event is delivered through a stack-local :c:struct:`uhc_event`. The
+ * callback must copy or queue the event before returning if it must retain it.
+ */
+int uhc_submit_event_port(const struct device *dev, const enum uhc_event_type type,
+			  const int status, uint8_t port);
 
 #endif /* ZEPHYR_INCLUDE_UHC_COMMON_H */
