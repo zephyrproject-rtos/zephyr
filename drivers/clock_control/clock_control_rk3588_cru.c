@@ -962,7 +962,8 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 
 	for (uint32_t sel = 0U; sel < node->num_parents; sel++) {
 		const struct rk3588_cru_node *parent = rk3588_cru_node_lookup(node->parents[sel]);
-		uint32_t parent_rate;
+		uint64_t parent_num;
+		uint64_t parent_den;
 		uint32_t div_max = 1U;
 		uint64_t divisor;
 		uint32_t candidate_rate;
@@ -970,20 +971,38 @@ static int rk3588_cru_node_set_rate(mm_reg_t base, const struct rk3588_cru_node 
 		if (parent == NULL) {
 			continue;
 		}
-		if ((rk3588_cru_node_get_rate(base, parent, &parent_rate) != 0) ||
-		    (parent_rate == 0U)) {
+		if ((rk3588_cru_node_get_rate_frac(base, parent, &parent_num, &parent_den) != 0) ||
+		    (parent_num == 0U) || (parent_den == 0U)) {
 			continue;
 		}
 		if ((node->flags & RK3588_CLK_DIV) != 0U) {
 			div_max = BIT(node->div_width);
 		}
 
-		divisor = DIV_ROUND_UP((uint64_t)parent_rate, (uint64_t)rate);
-		if (divisor > div_max) {
+		if (parent_den > (UINT64_MAX / (uint64_t)rate)) {
+			divisor = 1U;
+		} else {
+			uint64_t scaled_rate = parent_den * (uint64_t)rate;
+
+			if (parent_num <= scaled_rate) {
+				divisor = 1U;
+			} else {
+				divisor = parent_num / scaled_rate;
+				if ((divisor == 0U) || (parent_den > (UINT64_MAX / divisor)) ||
+				    (rk3588_cru_round_rate(parent_num, parent_den * divisor,
+							   &candidate_rate) != 0) ||
+				    (candidate_rate > rate)) {
+					divisor = DIV_ROUND_UP(parent_num, scaled_rate);
+				}
+			}
+		}
+		if ((divisor > div_max) || (parent_den > (UINT64_MAX / divisor))) {
 			continue;
 		}
 
-		candidate_rate = (uint32_t)(parent_rate / divisor);
+		if (rk3588_cru_round_rate(parent_num, parent_den * divisor, &candidate_rate) != 0) {
+			continue;
+		}
 		if ((candidate_rate <= best_rate) || (candidate_rate > rate)) {
 			continue;
 		}
