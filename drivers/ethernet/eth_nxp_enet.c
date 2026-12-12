@@ -260,35 +260,65 @@ static inline struct net_if *get_iface(struct nxp_enet_mac_data *data)
 }
 
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET)
+/*
+ * Only a timestamped frame carries its packet as the frame context, with a
+ * reference eth_nxp_enet_tx() took for this handler to drop. Every other
+ * frame has a NULL context: the SDK hands back a context for every frame,
+ * and nothing holds an untimestamped packet once it has been sent.
+ */
 static inline void ts_register_tx_event(const struct device *dev,
 					 enet_frame_info_t *frameinfo)
 {
+	const struct nxp_enet_mac_config *config = dev->config;
 	struct nxp_enet_mac_data *data = dev->data;
 	struct net_pkt *pkt = frameinfo->context;
+	struct net_ptp_time now;
 
-	if (pkt && atomic_get(&pkt->atomic_ref) > 0) {
-		if (net_pkt_is_tx_timestamping(pkt) && frameinfo->isTsAvail) {
-			/* Timestamp is written to packet in ISR.
-			 * Semaphore ensures sequential execution of writing
-			 * the timestamp here and subsequently reading the timestamp
-			 * after waiting for the semaphore in eth_wait_for_ptp_ts().
-			 */
-
-			pkt->timestamp.nanosecond = frameinfo->timeStamp.nanosecond;
-			pkt->timestamp.second = frameinfo->timeStamp.second;
-
-			net_if_add_tx_timestamp(pkt);
-			k_sem_give(&data->ptp.ptp_ts_sem);
-		}
-		net_pkt_unref(pkt);
+	if (pkt == NULL) {
+		return;
 	}
+
+	if (frameinfo->isTsAvail) {
+		/* Timestamp is written to packet in ISR.
+		 * Semaphore ensures sequential execution of writing
+		 * the timestamp here and subsequently reading the timestamp
+		 * after waiting for the semaphore in eth_wait_for_ptp_ts().
+		 */
+
+		/* The descriptor holds only nanoseconds, and the SDK adds the
+		 * seconds counter as it is at reclaim, not at transmit. A
+		 * frame sent just before a second boundary and reclaimed
+		 * after the timer wrap was handled is stamped a second late,
+		 * and one reclaimed after the wrap but before it was handled
+		 * a second early. Take the seconds from the current time
+		 * instead, which accounts for a pending wrap, as the receive
+		 * path does: a frame timestamp ahead of the current
+		 * nanoseconds was taken in the previous second.
+		 */
+		ptp_clock_get(config->ptp_clock, &now);
+		if (now.nanosecond < frameinfo->timeStamp.nanosecond) {
+			now.second--;
+		}
+
+		pkt->timestamp.nanosecond = frameinfo->timeStamp.nanosecond;
+		pkt->timestamp.second = now.second;
+
+		net_if_add_tx_timestamp(pkt);
+	}
+
+	/* Release the sender even without a timestamp, which it would
+	 * otherwise wait for forever.
+	 */
+	k_sem_give(&data->ptp.ptp_ts_sem);
+	net_pkt_unref(pkt);
 }
 
 static inline void eth_wait_for_ptp_ts(const struct device *dev, struct net_pkt *pkt)
 {
 	struct nxp_enet_mac_data *data = dev->data;
 
-	net_pkt_ref(pkt);
+	ARG_UNUSED(pkt);
+
 	while (k_sem_take(&data->ptp.ptp_ts_sem, K_MSEC(200)) != 0) {
 		LOG_ERR("error on take PTP semaphore");
 	}
@@ -453,11 +483,23 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	frame_is_timestamped = frame_is_timestamped && data->ptp.ptp_running;
 #endif
 
+	/*
+	 * Take the TX completion's reference before the frame is queued: the
+	 * completion can run before ENET_SendFrame() returns. See
+	 * ts_register_tx_event().
+	 */
+	if (frame_is_timestamped) {
+		net_pkt_ref(pkt);
+	}
+
 	ret = ENET_SendFrame(data->base, &data->enet_handle, data->tx_frame_buf, total_len, RING_ID,
-			     frame_is_timestamped, pkt);
+			     frame_is_timestamped, frame_is_timestamped ? pkt : NULL);
 
 	if (ret != kStatus_Success) {
 		LOG_ERR("ENET_SendFrame error: %d", ret);
+		if (frame_is_timestamped) {
+			net_pkt_unref(pkt);
+		}
 		ENET_ReclaimTxDescriptor(data->base, &data->enet_handle, RING_ID);
 		return -EIO;
 	}
