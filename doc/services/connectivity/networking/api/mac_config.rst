@@ -125,6 +125,8 @@ When no MAC-related properties are present, :c:func:`net_eth_mac_load` returns `
 the driver is expected to use its existing mechanism (for example, reading the hardware registers or
 using a build-time constant).
 
+.. _ethernet_runtime_mac_change:
+
 Changing the MAC address at runtime
 ===================================
 
@@ -133,6 +135,20 @@ from a management interface) need to enable the networking management API with
 :kconfig:option:`CONFIG_NET_MGMT` and use :c:macro:`net_mgmt` with
 :c:macro:`NET_REQUEST_ETHERNET_SET_MAC_ADDRESS`.
 The request internally calls the driver's :c:func:`ethernet_driver_api.set_config` implementation.
+
+By default, MAC address requests require an administratively down interface.
+Drivers advertising :c:enumerator:`ETHERNET_HW_LIVE_MAC_ADDR_CHANGE` allow
+admin-up requests to reach their ``set_config()`` callback; otherwise, the
+admin-up policy returns ``-EACCES``. The driver may reject unsupported addresses
+or conditions. The :c:func:`net_if_set_link_addr` restriction on running interfaces
+still applies. The request never implicitly brings the interface down and back up.
+
+.. note::
+
+   Applications must serialize requests and interface state changes, including
+   interfaces sharing a device. When IPv6 EUI-64 cleanup is enabled, the old
+   matching address is removed only after driver and common MAC updates succeed.
+   Successful changes do not automatically reconfigure IP state.
 
 .. code-block:: c
 
@@ -143,7 +159,7 @@ The request internally calls the driver's :c:func:`ethernet_driver_api.set_confi
            .mac_address = { { 0x02, 0x00, 0x5E, 0x01, 0x02, 0x03 } },
        };
 
-       /* Make sure the iface is down */
+       /* The caller must ensure the iface is administratively down. */
 
        return net_mgmt(NET_REQUEST_ETHERNET_SET_MAC_ADDRESS, iface,
                        &params, sizeof(params));

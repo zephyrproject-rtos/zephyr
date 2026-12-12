@@ -207,6 +207,11 @@ enum ethernet_hw_caps {
 	 *  @ref ethernet_stp_port_state.
 	 */
 	ETHERNET_HW_STP_PORT_STATE	= BIT(22),
+
+	/** Allow admin-up MAC address requests to reach set_config().
+	 * Running interfaces are rejected before set_config() is called.
+	 */
+	ETHERNET_HW_LIVE_MAC_ADDR_CHANGE = BIT(23),
 };
 
 /** DSA port type of an Ethernet interface */

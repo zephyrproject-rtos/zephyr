@@ -270,6 +270,10 @@ Libraries / Subsystems
     :ref:`ocpp_basic_auth`.
   * mDNS: Reverse lookups are now answered.
 
+  * Applications can :ref:`change the MAC address <ethernet_runtime_mac_change>` of an
+    administratively up interface that is not running, such as a disconnected Wi-Fi interface,
+    if its driver advertises :c:enumerator:`ETHERNET_HW_LIVE_MAC_ADDR_CHANGE`.
+
   * Ethernet bridge
 
     * The bridge learns the port of each source MAC address into its FDB

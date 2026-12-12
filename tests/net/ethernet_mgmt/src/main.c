@@ -1,10 +1,13 @@
 /*
  * Copyright (c) 2018 Intel Corporation.
+ * Copyright (c) 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
 #define NET_LOG_LEVEL CONFIG_NET_L2_ETHERNET_LOG_LEVEL
+
+#include <errno.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(net_test, NET_LOG_LEVEL);
@@ -33,6 +36,10 @@ static const uint8_t mac_addr_change[6] = {0x00, 0x00, 0x5e, 0x00, 0x53, 0x01};
 struct eth_fake_context {
 	struct net_if *iface;
 	uint8_t mac_address[6];
+	bool live_mac_change;
+	unsigned int mac_set_calls;
+	uint32_t start_stop_calls;
+	int mac_set_ret;
 
 	bool promisc_mode;
 	struct {
@@ -87,6 +94,14 @@ static void eth_fake_iface_init(struct net_if *iface)
 	ethernet_init(iface);
 }
 
+static int eth_fake_start_stop(const struct device *dev, struct net_if *iface __unused)
+{
+	struct eth_fake_context *ctx = dev->data;
+
+	ctx->start_stop_calls++;
+	return 0;
+}
+
 static int eth_fake_send(const struct device *dev,
 			 struct net_pkt *pkt)
 {
@@ -96,12 +111,19 @@ static int eth_fake_send(const struct device *dev,
 	return 0;
 }
 
-static enum ethernet_hw_caps eth_fake_get_capabilities(const struct device *dev __unused,
+static enum ethernet_hw_caps eth_fake_get_capabilities(const struct device *dev,
 						       struct net_if *iface __unused)
 {
-	return  ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE | ETHERNET_QAV |
-		ETHERNET_PROMISC_MODE | ETHERNET_PRIORITY_QUEUES |
+	struct eth_fake_context *ctx = dev->data;
+	enum ethernet_hw_caps caps = ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE |
+		ETHERNET_QAV | ETHERNET_PROMISC_MODE | ETHERNET_PRIORITY_QUEUES |
 		ETHERNET_QBV | ETHERNET_QBU | ETHERNET_TXTIME;
+
+	if (ctx->live_mac_change) {
+		caps |= ETHERNET_HW_LIVE_MAC_ADDR_CHANGE;
+	}
+
+	return caps;
 }
 
 static int eth_fake_get_total_bandwidth(struct eth_fake_context *ctx)
@@ -157,7 +179,13 @@ static int eth_fake_set_config(const struct device *dev,
 
 	switch (type) {
 	case ETHERNET_CONFIG_TYPE_MAC_ADDRESS:
-		memcpy(ctx->mac_address, config->mac_address.addr, 6);
+		ctx->mac_set_calls++;
+		if (ctx->mac_set_ret < 0) {
+			return ctx->mac_set_ret;
+		}
+
+		memcpy(ctx->mac_address, config->mac_address.addr,
+		       sizeof(ctx->mac_address));
 		break;
 	case ETHERNET_CONFIG_TYPE_QAV_PARAM:
 		queue_id = config->qav_param.queue_id;
@@ -463,6 +491,8 @@ static struct net_stats_eth *eth_fake_get_stats(const struct device *dev __unuse
 static DEVICE_API(ethernet, eth_fake_api_funcs) = {
 	.iface_api.init = eth_fake_iface_init,
 
+	.start = eth_fake_start_stop,
+	.stop = eth_fake_start_stop,
 	.get_capabilities = eth_fake_get_capabilities,
 	.set_config = eth_fake_set_config,
 	.get_config = eth_fake_get_config,
@@ -540,50 +570,218 @@ static void *ethernet_mgmt_setup(void)
 	return NULL;
 }
 
-static void change_mac_when_up(void)
+static struct {
+	struct net_linkaddr link_addr;
+	struct net_in6_addr ipv6_addr;
+	uint8_t mac_address[6];
+	bool admin_up;
+	bool carrier;
+	bool dormant;
+	bool ipv6_addr_added;
+	bool saved;
+} mac_test_state;
+
+static void ethernet_mac_before(void *data __unused)
 {
-	struct net_if *iface = default_iface;
-	struct ethernet_req_params params;
+	struct eth_fake_context *ctx = &eth_fake_data;
 	int ret;
 
-	memcpy(params.mac_address.addr, mac_addr_change, 6);
+	mac_test_state.saved = false;
+	zassert_not_null(default_iface);
 
-	net_if_up(iface);
+	mac_test_state.link_addr = *net_if_get_link_addr(default_iface);
+	memcpy(mac_test_state.mac_address, ctx->mac_address, sizeof(ctx->mac_address));
+	mac_test_state.admin_up = net_if_is_admin_up(default_iface);
+	mac_test_state.carrier = net_if_is_carrier_ok(default_iface);
+	mac_test_state.dormant = net_if_is_dormant(default_iface);
+	mac_test_state.ipv6_addr_added = false;
+	mac_test_state.saved = true;
 
-	ret = net_mgmt(NET_REQUEST_ETHERNET_SET_MAC_ADDRESS, iface,
-		       &params, sizeof(struct ethernet_req_params));
+	ctx->live_mac_change = false;
+	ctx->mac_set_calls = 0;
+	ctx->mac_set_ret = 0;
 
-	zassert_not_equal(ret, 0,
-			  "mac address change should not be possible");
+	ret = net_if_down(default_iface);
+	zassert_true(ret == 0 || ret == -EALREADY);
+	net_if_carrier_off(default_iface);
+	net_if_dormant_off(default_iface);
+	zassert_false(net_if_is_admin_up(default_iface));
+	zassert_false(net_if_flag_is_set(default_iface, NET_IF_RUNNING));
+
+	memcpy(ctx->mac_address, mac_addr_init, sizeof(ctx->mac_address));
+	zassert_equal(net_if_set_link_addr(default_iface, mac_addr_init,
+					 sizeof(mac_addr_init), NET_LINK_ETHERNET), 0);
 }
 
-static void change_mac_when_down(void)
+static void ethernet_mac_after(void *data __unused)
+{
+	struct eth_fake_context *ctx = &eth_fake_data;
+	int down_ret;
+	int mac_ret;
+	int up_ret = 0;
+
+	/* The before hook may have failed before saving the interface. */
+	if (!mac_test_state.saved) {
+		return;
+	}
+
+	ctx->live_mac_change = false;
+	ctx->mac_set_calls = 0;
+	ctx->mac_set_ret = 0;
+
+	if (mac_test_state.ipv6_addr_added) {
+		(void)net_if_ipv6_addr_rm(default_iface, &mac_test_state.ipv6_addr);
+	}
+
+	net_if_carrier_off(default_iface);
+	down_ret = net_if_down(default_iface);
+	memcpy(ctx->mac_address, mac_test_state.mac_address, sizeof(ctx->mac_address));
+	mac_ret = net_if_set_link_addr(default_iface, mac_test_state.link_addr.addr,
+				      mac_test_state.link_addr.len, mac_test_state.link_addr.type);
+
+	if (mac_test_state.dormant) {
+		net_if_dormant_on(default_iface);
+	} else {
+		net_if_dormant_off(default_iface);
+	}
+	if (mac_test_state.carrier) {
+		net_if_carrier_on(default_iface);
+	}
+	if (mac_test_state.admin_up) {
+		up_ret = net_if_up(default_iface);
+	}
+	mac_test_state.saved = false;
+
+	/* Finish restoration even if one cleanup operation failed. */
+	zexpect_true(down_ret == 0 || down_ret == -EALREADY);
+	zexpect_equal(mac_ret, 0);
+	zexpect_equal(up_ret, 0);
+}
+
+static void check_mac_request(const uint8_t *mac, int expected_ret,
+			      unsigned int expected_calls)
 {
 	struct net_if *iface = default_iface;
-	struct ethernet_req_params params;
+	struct ethernet_req_params params = {0};
+	uint8_t old_mac[sizeof(mac_addr_init)];
+	const uint8_t *expected_mac;
+	unsigned int old_calls = eth_fake_data.mac_set_calls;
+	uint32_t old_start_stop_calls = eth_fake_data.start_stop_calls;
+	bool admin_up = net_if_is_admin_up(iface);
+	bool running = net_if_flag_is_set(iface, NET_IF_RUNNING);
 	int ret;
 
-	memcpy(params.mac_address.addr, mac_addr_change, 6);
+	memcpy(old_mac, eth_fake_data.mac_address, sizeof(old_mac));
+	expected_mac = expected_ret == 0 ? mac : old_mac;
+	memcpy(params.mac_address.addr, mac, sizeof(params.mac_address.addr));
+	ret = net_mgmt(NET_REQUEST_ETHERNET_SET_MAC_ADDRESS, iface, &params, sizeof(params));
 
-	net_if_down(iface);
-
-	ret = net_mgmt(NET_REQUEST_ETHERNET_SET_MAC_ADDRESS, iface,
-		       &params, sizeof(struct ethernet_req_params));
-
-	zassert_equal(ret, 0, "unable to change mac address");
-
-	ret = memcmp(net_if_get_link_addr(iface)->addr, mac_addr_change,
-		     sizeof(mac_addr_change));
-
-	zassert_equal(ret, 0, "invalid mac address change");
-
-	net_if_up(iface);
+	zassert_equal(ret, expected_ret, "Unexpected MAC request result (%d)", ret);
+	zassert_equal(eth_fake_data.mac_set_calls, old_calls + expected_calls);
+	zassert_equal(eth_fake_data.start_stop_calls, old_start_stop_calls,
+		      "MAC request started or stopped the interface");
+	zassert_mem_equal(eth_fake_data.mac_address, expected_mac, sizeof(old_mac));
+	zassert_equal(net_if_get_link_addr(iface)->len, sizeof(mac_addr_init));
+	zassert_mem_equal(net_if_get_link_addr(iface)->addr, expected_mac, sizeof(old_mac));
+	zassert_equal(net_if_is_admin_up(iface), admin_up);
+	zassert_equal(net_if_flag_is_set(iface, NET_IF_RUNNING), running);
 }
 
-ZTEST(net_ethernet_mgmt, test_change_mac)
+static void add_old_ipv6_addr(void)
 {
-	change_mac_when_up();
-	change_mac_when_down();
+	struct net_if_addr *ifaddr;
+
+	net_ipv6_addr_create_iid(&mac_test_state.ipv6_addr, net_if_get_link_addr(default_iface));
+
+	/* add() reuses an existing entry without changing its address type. */
+	(void)net_if_ipv6_addr_rm(default_iface, &mac_test_state.ipv6_addr);
+	ifaddr = net_if_ipv6_addr_add(default_iface, &mac_test_state.ipv6_addr,
+				     NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr);
+	mac_test_state.ipv6_addr_added = true;
+	zassert_equal(ifaddr->addr_type, NET_ADDR_MANUAL);
+}
+
+static void mac_iface_up_non_running(void)
+{
+	zassert_equal(net_if_up(default_iface), 0);
+	zassert_true(net_if_is_admin_up(default_iface));
+	zassert_false(net_if_flag_is_set(default_iface, NET_IF_RUNNING));
+}
+
+ZTEST(net_ethernet_mgmt_mac, test_change_mac)
+{
+	mac_iface_up_non_running();
+	check_mac_request(mac_addr_change, -EACCES, 0);
+
+	zassert_equal(net_if_down(default_iface), 0);
+	zassert_false(net_if_is_admin_up(default_iface));
+	zassert_false(net_if_flag_is_set(default_iface, NET_IF_RUNNING));
+	check_mac_request(mac_addr_change, 0, 1);
+}
+
+ZTEST(net_ethernet_mgmt_mac, test_change_mac_live)
+{
+	/* A locally administered unicast address is valid too. */
+	static const uint8_t mac_addr_local[6] = {0x02, 0x00, 0x5e, 0x00, 0x53, 0x01};
+
+	eth_fake_data.live_mac_change = true;
+	net_if_dormant_on(default_iface);
+	net_if_carrier_on(default_iface);
+	mac_iface_up_non_running();
+	zassert_equal(net_if_oper_state(default_iface), NET_IF_OPER_DORMANT);
+	add_old_ipv6_addr();
+
+	check_mac_request(mac_addr_local, 0, 1);
+	zassert_equal(net_if_oper_state(default_iface), NET_IF_OPER_DORMANT);
+	zassert_is_null(net_if_ipv6_addr_lookup_by_iface(default_iface, &mac_test_state.ipv6_addr));
+}
+
+ZTEST(net_ethernet_mgmt_mac, test_change_mac_when_running)
+{
+	zassert_equal(net_if_up(default_iface), 0);
+	zassert_true(net_if_is_admin_up(default_iface));
+	net_if_carrier_on(default_iface);
+	zassert_true(net_if_flag_is_set(default_iface, NET_IF_RUNNING));
+
+	check_mac_request(mac_addr_change, -EACCES, 0);
+
+	eth_fake_data.live_mac_change = true;
+	check_mac_request(mac_addr_change, -EPERM, 0);
+}
+
+ZTEST(net_ethernet_mgmt_mac, test_change_mac_invalid)
+{
+	static const uint8_t invalid_macs[][6] = {
+		{0},
+		{0x01, 0x00, 0x5e, 0x00, 0x53, 0x01},
+		{0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+	};
+	size_t i;
+
+	eth_fake_data.live_mac_change = true;
+	mac_iface_up_non_running();
+
+	for (i = 0; i < ARRAY_SIZE(invalid_macs); i++) {
+		check_mac_request(invalid_macs[i], -EINVAL, 0);
+	}
+
+	zassert_equal(net_if_down(default_iface), 0);
+	check_mac_request(invalid_macs[0], -EINVAL, 0);
+}
+
+ZTEST(net_ethernet_mgmt_mac, test_change_mac_driver_error)
+{
+	eth_fake_data.live_mac_change = true;
+	mac_iface_up_non_running();
+	add_old_ipv6_addr();
+	eth_fake_data.mac_set_ret = -EIO;
+
+	zassert_not_null(net_if_ipv6_addr_lookup_by_iface(default_iface,
+						  &mac_test_state.ipv6_addr));
+	check_mac_request(mac_addr_change, -EIO, 1);
+	zassert_not_null(net_if_ipv6_addr_lookup_by_iface(default_iface,
+						  &mac_test_state.ipv6_addr));
 }
 
 ZTEST(net_ethernet_mgmt, test_change_qav_params)
@@ -1449,3 +1647,6 @@ ZTEST(net_ethernet_mgmt, test_l3_handler_chain)
 }
 
 ZTEST_SUITE(net_ethernet_mgmt, NULL, ethernet_mgmt_setup, NULL, NULL, NULL);
+
+ZTEST_SUITE(net_ethernet_mgmt_mac, NULL, ethernet_mgmt_setup,
+	    ethernet_mac_before, ethernet_mac_after, NULL);
