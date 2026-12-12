@@ -30,6 +30,8 @@ tests:
   # future.
   llext.loader_build:
     build_only: true
+    # MIPS missing endianness and float ABI, native missing 32-bit flags
+    filter: not CONFIG_MIPS and not CONFIG_ARCH_POSIX
 
   # Run the suite with all combinations of core Kconfig options for the LLEXT
   # subsystem (storage type, ELF type, MPU/MMU etc). To focus on LLEXT issues,

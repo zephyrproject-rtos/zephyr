@@ -154,15 +154,13 @@ if(CONFIG_ARM64 AND CONFIG_THREAD_LOCAL_STORAGE)
   )
 endif()
 
-if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT)
-  add_llext_target(multi_file_ext
-    OUTPUT  ${PROJECT_BINARY_DIR}/llext/multi_file.llext
-    SOURCES ${PROJECT_SOURCE_DIR}/src/multi_file_ext1.c ${PROJECT_SOURCE_DIR}/src/multi_file_ext2.c
-  )
-  generate_inc_file_for_target(app ${PROJECT_BINARY_DIR}/llext/multi_file.llext
-    ${ZEPHYR_BINARY_DIR}/include/generated/multi_file.inc
-  )
-endif()
+add_llext_target(multi_file_ext
+  OUTPUT  ${PROJECT_BINARY_DIR}/llext/multi_file.llext
+  SOURCES ${PROJECT_SOURCE_DIR}/src/multi_file_ext1.c ${PROJECT_SOURCE_DIR}/src/multi_file_ext2.c
+)
+generate_inc_file_for_target(app ${PROJECT_BINARY_DIR}/llext/multi_file.llext
+  ${ZEPHYR_BINARY_DIR}/include/generated/multi_file.inc
+)
 
 get_property(TOPT GLOBAL PROPERTY TOPT)
 get_property(COMPILER_TOPT TARGET compiler PROPERTY linker_script)
@@ -198,7 +196,7 @@ if(CONFIG_LLEXT_TYPE_ELF_RELOCATABLE AND CONFIG_XTENSA)
   )
 endif()
 
-if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND CONFIG_RISCV AND CONFIG_RISCV_ISA_EXT_C)
+if(CONFIG_RISCV AND CONFIG_RISCV_ISA_EXT_C)
   add_llext_target(riscv_edge_case_cb_type_ext
     OUTPUT  ${PROJECT_BINARY_DIR}/llext/riscv_edge_case_cb_type_ext.llext
     SOURCES ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_cb_type.c ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_cb_type_trigger.S
@@ -208,7 +206,7 @@ if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND CONFIG_RISCV AND CONFIG_RISCV_ISA_EXT_C)
   )
 endif()
 
-if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND CONFIG_RISCV)
+if(CONFIG_RISCV)
   add_llext_target(riscv_edge_case_non_paired_hi20_lo12_ext
     OUTPUT  ${PROJECT_BINARY_DIR}/llext/riscv_edge_case_non_paired_hi20_lo12_ext.llext
     SOURCES ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_non_paired_hi20_lo12.c ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_non_paired_hi20_lo12_trigger.S
