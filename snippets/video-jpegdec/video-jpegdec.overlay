@@ -1,0 +1,14 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,videodec = &video_jpegdec;
+	};
+
+	video_jpegdec: video-jpegdec {
+		compatible = "zephyr,video-jpegdec";
+	};
+};

@@ -1,0 +1,6 @@
+name: video-jpegdec
+description: |
+  Instantiates the JPEGDEC software JPEG decoder as the zephyr,videodec
+  chosen node.
+append:
+  EXTRA_DTC_OVERLAY_FILE: video-jpegdec.overlay
