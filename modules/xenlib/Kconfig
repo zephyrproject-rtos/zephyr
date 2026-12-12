@@ -78,6 +78,7 @@ config PARTIAL_DEVICE_TREE_SIZE
 
 config XEN_DOMAIN_MANAGEMENT
 	bool "Xen Domain Management"
+	select CACHE_MANAGEMENT if DCACHE
 	help
 	  Enable domain management library. This library allows you
 	  to create, destroy and manage xen domains.
