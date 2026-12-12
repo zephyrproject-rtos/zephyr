@@ -420,6 +420,7 @@ static void notify_pm_state_exit(enum pm_state state)
  * @see pm_policy_next_state()
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-41
  */
 ZTEST(power_management_1cpu, test_power_idle)
 {
@@ -527,6 +528,8 @@ static struct pm_notifier notifier = {
  * @see pm_notify_pm_state_entry(), pm_notify_pm_state_exit()
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-1
+ * @verifies ZEP-SRS-13-5
  */
 ZTEST(power_management_1cpu, test_power_state_trans)
 {
@@ -594,6 +597,12 @@ ZTEST(power_management_1cpu, test_timer_resume_order)
  *      pm_device_action_run(), pm_device_state_get()
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-3
+ * @verifies ZEP-SRS-13-13
+ * @verifies ZEP-SRS-13-29
+ * @verifies ZEP-SRS-13-30
+ * @verifies ZEP-SRS-13-31
+ * @verifies ZEP-SRS-13-32
  */
 ZTEST(power_management_1cpu, test_power_state_notification)
 {
@@ -682,6 +691,7 @@ ZTEST(power_management_1cpu, test_empty_states)
  * @see pm_state_force()
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-7
  */
 ZTEST(power_management_1cpu, test_force_state)
 {
@@ -729,6 +739,8 @@ DEVICE_DEFINE(errdev, "errdev_pm", NULL, PM_DEVICE_GET(errdev), NULL, NULL,
  * @see pm_device_action_run()
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-33
+ * @verifies ZEP-SRS-13-34
  */
 ZTEST(power_management_1cpu, test_device_action_run_errors)
 {

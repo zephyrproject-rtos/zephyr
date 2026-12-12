@@ -27,6 +27,8 @@ void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
  * CONFIG_PM_POLICY_DEFAULT=y.
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-6
+ * @verifies ZEP-SRS-13-41
  */
 ZTEST(policy_api, test_pm_policy_next_state_default)
 {
@@ -107,6 +109,9 @@ ZTEST(policy_api, test_pm_policy_state_all_lock)
  * states are allowed/disallowed and CONFIG_PM_POLICY_DEFAULT=y.
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-8
+ * @verifies ZEP-SRS-13-23
+ * @verifies ZEP-SRS-13-24
  */
 ZTEST(policy_api, test_pm_policy_next_state_default_allowed)
 {
@@ -198,6 +203,11 @@ static void on_pm_policy_latency_changed(int32_t latency)
  * latency requirements are imposed and CONFIG_PM_POLICY_DEFAULT=y.
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-9
+ * @verifies ZEP-SRS-13-25
+ * @verifies ZEP-SRS-13-26
+ * @verifies ZEP-SRS-13-27
+ * @verifies ZEP-SRS-13-28
  */
 ZTEST(policy_api, test_pm_policy_next_state_default_latency)
 {
@@ -311,6 +321,7 @@ ZTEST(policy_api, test_pm_policy_next_state_default_latency)
  * @brief Verify a NULL callback disables a latency change subscription.
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-28
  */
 ZTEST(policy_api, test_pm_policy_latency_subscribe_null_disables)
 {
@@ -526,6 +537,7 @@ const struct pm_state_info *pm_policy_next_state(uint8_t cpu, int32_t ticks)
  * CONFIG_PM_POLICY_CUSTOM=y.
  *
  * @ingroup power_tests
+ * @verifies ZEP-SRS-13-22
  */
 ZTEST(policy_api, test_pm_policy_next_state_custom)
 {
