@@ -87,6 +87,12 @@
 			clock-frequency = <DT_FREQ_M(250)>;
 			#clock-cells = <0>;
 		};
+
+		clk_emmc: clk-emmc {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(200)>;
+			#clock-cells = <0>;
+		};
 	};
 
 	soc {
@@ -200,6 +206,17 @@
 			reg-shift = <2>;
 			interrupts = <BCM2835_IRQ_AUX IRQ_TYPE_LEVEL 0>;
 			clock-frequency = <DT_FREQ_M(250)>;
+			status = "disabled";
+		};
+
+		sdhci: mmc@3f300000 {
+			compatible = "brcm,bcm2835-sdhci";
+			reg = <0x3f300000 0x100>;
+			interrupts = <BCM2835_IRQ_ARASAN_SDIO IRQ_TYPE_LEVEL 0>;
+			clocks = <&clk_emmc>;
+			dmas = <&dma 11>;
+			dma-names = "rx-tx";
+			max-bus-freq = <DT_FREQ_M(50)>;
 			status = "disabled";
 		};
 
