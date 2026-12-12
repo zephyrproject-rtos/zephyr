@@ -24,6 +24,10 @@ Requirements
 RAK12022 requires a WisBlock Base Board and a WisBlock Core module. It mounts on the
 WisBlock IO slot, so the base board shield must be listed first.
 
+``rak3372`` and ``rak11722`` do not bring IO6 out to the connector. A board
+overlay leaves ``drdy-gpios`` out on both, and the driver waits out the
+conversion time the datasheet gives instead of waiting on the pin.
+
 Pin Assignments
 ***************
 

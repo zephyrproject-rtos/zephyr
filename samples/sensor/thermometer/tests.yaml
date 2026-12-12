@@ -30,6 +30,8 @@ tests:
     extra_args: SHIELD="rakwireless_rak19007;rakwireless_rak12022_3wire"
     platform_allow:
       - rak4631/nrf52840
+      - rak3372
+      - rak11722
     integration_platforms:
       - rak4631/nrf52840
     build_only: true
