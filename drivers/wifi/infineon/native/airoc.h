@@ -185,7 +185,19 @@ enum airoc_join_state {
 	AIROC_JOIN_UP,
 	AIROC_JOIN_ABORT, /* waits for the request in flight, then leaves */
 	AIROC_JOIN_LEAVE, /* disconnect sent */
+	AIROC_JOIN_SCAN,  /* WPA auto: looks for the network to learn its security */
 };
+
+/* Access points of one security found by the scan of an auto join, and the strongest */
+struct airoc_auto_bss {
+	uint8_t count;
+	int8_t rssi;
+	uint8_t channel;
+	uint8_t band;
+	uint8_t bssid[WIFI_MAC_ADDR_LEN];
+};
+
+#define AIROC_AUTO_SECS 3U /* WPA-PSK, WPA2-PSK and WPA3-SAE */
 
 struct airoc_join {
 	enum airoc_join_state state;
@@ -207,6 +219,8 @@ struct airoc_join {
 	union {
 		uint32_t word[2];
 		uint8_t raw[WIFI_SAE_PSWD_MAX_LEN + 4];
+		/* While an auto join scans, no setting is in flight. */
+		struct airoc_auto_bss found[AIROC_AUTO_SECS];
 	} val;
 };
 

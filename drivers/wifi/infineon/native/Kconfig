@@ -20,6 +20,14 @@ config WIFI_AIROC_FW_ROAMING
 	  on its own while connected, and move to it. Off, the firmware stays
 	  with the access point it joined.
 
+config WIFI_AIROC_HOST_WPA_AUTO
+	bool "WPA auto personal security"
+	help
+	  Accept joins with WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL. The driver
+	  scans for the network first and joins with the security most of
+	  its access points advertise: WPA3-SAE (not on CYW55500), WPA2-PSK
+	  or WPA-PSK. Without it such a join fails with -ENOTSUP.
+
 config WIFI_AIROC_NATIVE_STACK_SIZE
 	int "Driver thread stack size"
 	default 2048
