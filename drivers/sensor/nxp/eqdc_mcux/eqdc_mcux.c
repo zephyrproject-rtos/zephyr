@@ -63,8 +63,8 @@ struct eqdc_mcux_data {
 static int eqdc_mcux_check_channel(enum sensor_channel ch)
 {
 	if (ch != SENSOR_CHAN_ALL && ch != SENSOR_CHAN_ROTATION &&
-		ch != SENSOR_CHAN_ENCODER_COUNT && ch != SENSOR_CHAN_RPM &&
-		ch != SENSOR_CHAN_ENCODER_REVOLUTIONS) {
+	    ch != SENSOR_CHAN_ENCODER_COUNT && ch != SENSOR_CHAN_RPM &&
+	    ch != SENSOR_CHAN_ENCODER_REVOLUTIONS) {
 		return -ENOTSUP;
 	}
 
@@ -145,9 +145,9 @@ static int eqdc_mcux_sample_fetch(const struct device *dev, enum sensor_channel 
 	 */
 	data->revolution_count = (int16_t)EQDC_GetHoldRevolution(config->base);
 
-	LOG_DBG("Current position value: %d, position difference: %d,"
-		"position difference period: %d.", data->position, data->position_diff,
-		data->position_diff_period);
+	LOG_DBG("Current position value: %d, position difference: %d, "
+		"position difference period: %d.",
+		data->position, data->position_diff, data->position_diff_period);
 
 	return 0;
 }
@@ -183,7 +183,7 @@ static int eqdc_mcux_channel_get(const struct device *dev, enum sensor_channel c
 	case SENSOR_CHAN_RPM:
 		/* Calculate revolutions per minute, in RPM */
 		if (data->counts_per_revolution > 0 && data->position_diff_period > 0 &&
-			data->position_diff_period != UINT16_MAX && data->position_diff != 0) {
+		    data->position_diff_period != UINT16_MAX && data->position_diff != 0) {
 			/*
 			 * Convert the held position difference into RPM: the
 			 * counts moved over counts-per-revolution give revolutions,
@@ -196,11 +196,11 @@ static int eqdc_mcux_channel_get(const struct device *dev, enum sensor_channel c
 			/* Calculate RPM using 64-bit arithmetic to avoid overflow */
 			rpm_calc = ((uint64_t)abs(data->position_diff)) * prescaled_freq * 60;
 			rpm_calc = rpm_calc / ((uint64_t)data->position_diff_period *
-								data->counts_per_revolution);
+					       data->counts_per_revolution);
 
 			/* Handle direction (negative position_diff means reverse) */
-			val->val1 = (data->position_diff < 0) ? -(int32_t)rpm_calc :
-				(int32_t)rpm_calc;
+			val->val1 =
+				(data->position_diff < 0) ? -(int32_t)rpm_calc : (int32_t)rpm_calc;
 			val->val2 = 0;
 		} else {
 			val->val1 = 0;
@@ -233,8 +233,7 @@ static void eqdc_mcux_trigger_work_handler(struct k_work *work)
 	}
 }
 
-static int eqdc_mcux_trigger_set(const struct device *dev,
-				 const struct sensor_trigger *trig,
+static int eqdc_mcux_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				 sensor_trigger_handler_t handler)
 {
 	const struct eqdc_mcux_config *config = dev->config;
@@ -353,8 +352,8 @@ static int eqdc_mcux_init(const struct device *dev)
 		return ret;
 	}
 
-	if (clock_control_get_rate(config->clock_dev, config->clock_subsys,
-				   &data->clock_freq) || data->clock_freq == 0U) {
+	if (clock_control_get_rate(config->clock_dev, config->clock_subsys, &data->clock_freq) ||
+	    data->clock_freq == 0U) {
 		LOG_ERR("Could not get clock frequency");
 		return -EINVAL;
 	}
@@ -391,13 +390,13 @@ static int eqdc_mcux_init(const struct device *dev)
 	return 0;
 }
 
-#define EQDC_MCUX_MUX_ENTRY(node_id, prop, idx)						\
-	{										\
-		.dev   = MUX_STATE_DT_DEV_GET_BY_IDX(node_id, idx),			\
-		.state = MUX_STATE_DT_GET_BY_IDX(node_id, idx),				\
+#define EQDC_MCUX_MUX_ENTRY(node_id, prop, idx)                                                    \
+	{                                                                                          \
+		.dev = MUX_STATE_DT_DEV_GET_BY_IDX(node_id, idx),                                  \
+		.state = MUX_STATE_DT_GET_BY_IDX(node_id, idx),                                    \
 	}
 
-#define EQDC_MCUX_INPUTMUX_DEFINE(n)							\
+#define EQDC_MCUX_INPUTMUX_DEFINE(n)                                                               \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, mux_states),				\
 		    (MUX_STATE_DT_INST_SPEC_DEFINE_ALL(n);				\
 		     static const struct eqdc_mcux_mux_entry				\
@@ -406,20 +405,20 @@ static int eqdc_mcux_init(const struct device *dev)
 							  EQDC_MCUX_MUX_ENTRY, (,))};	\
 		    ), ())
 
-#define EQDC_MCUX_INPUTMUX_INIT(n)							\
+#define EQDC_MCUX_INPUTMUX_INIT(n)                                                                 \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, mux_states),				\
 		    (.mux_entries = eqdc_mcux_mux_entries_##n,				\
 		     .mux_entries_count = ARRAY_SIZE(eqdc_mcux_mux_entries_##n),),	\
 		    ())
 
 #ifdef CONFIG_EQDC_MCUX_TRIGGER
-#define EQDC_MCUX_IRQ_CONFIG(inst)						\
-	static void eqdc_mcux_irq_config_##inst(const struct device *dev)	\
-	{									\
-		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(inst, index, irq),		\
-			    DT_INST_IRQ_BY_NAME(inst, index, priority),		\
-			    eqdc_mcux_isr, DEVICE_DT_INST_GET(inst), 0);	\
-		irq_enable(DT_INST_IRQ_BY_NAME(inst, index, irq));		\
+#define EQDC_MCUX_IRQ_CONFIG(inst)                                                                 \
+	static void eqdc_mcux_irq_config_##inst(const struct device *dev)                          \
+	{                                                                                          \
+		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(inst, index, irq),                                 \
+			    DT_INST_IRQ_BY_NAME(inst, index, priority), eqdc_mcux_isr,             \
+			    DEVICE_DT_INST_GET(inst), 0);                                          \
+		irq_enable(DT_INST_IRQ_BY_NAME(inst, index, irq));                                 \
 	}
 
 #define EQDC_MCUX_IRQ_CONFIG_FUNC(inst) .irq_config_func = eqdc_mcux_irq_config_##inst,
@@ -434,43 +433,36 @@ static int eqdc_mcux_init(const struct device *dev)
  */
 #define EQDC_MCUX_MULT(inst) (DT_INST_PROP(inst, single_phase_mode) ? 1U : 4U)
 
-#define EQDC_MCUX_DEVICE_INIT(inst)						\
-										\
-	EQDC_MCUX_IRQ_CONFIG(inst)						\
-										\
-	EQDC_MCUX_INPUTMUX_DEFINE(inst)						\
-										\
-	static struct eqdc_mcux_data eqdc_mcux_data_##inst = {			\
-		.counts_per_revolution = DT_INST_PROP(inst, counts_per_revolution)	\
-					 * EQDC_MCUX_MULT(inst),		\
-	};									\
-										\
-	PINCTRL_DT_INST_DEFINE(inst);						\
-										\
-	static const struct eqdc_mcux_config eqdc_mcux_config_##inst = {	\
-		.base = (EQDC_Type *)DT_INST_REG_ADDR(inst),			\
-		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),			\
-		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),		\
-		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(inst, name),\
-		.reverse_direction = DT_INST_PROP(inst, reverse_direction),	\
-		.single_phase_mode = DT_INST_PROP(inst, single_phase_mode),	\
-		.count_multiplier = EQDC_MCUX_MULT(inst),			\
-		.revolution_count_mode = (eqdc_revolution_count_condition_t)DT_INST_PROP(	\
-			inst, revolution_count_mode),	\
-		.prescaler = DT_INST_PROP_OR(inst, prescaler, 0),	\
-		.input_filter_period = DT_INST_PROP(inst, input_filter_period),	\
-		.input_filter_count = DT_INST_PROP(inst, input_filter_count),	\
-		EQDC_MCUX_INPUTMUX_INIT(inst)					\
-		EQDC_MCUX_IRQ_CONFIG_FUNC(inst)					\
-	};									\
-										\
-	SENSOR_DEVICE_DT_INST_DEFINE(inst,					\
-				     eqdc_mcux_init,				\
-				     NULL,					\
-				     &eqdc_mcux_data_##inst,			\
-				     &eqdc_mcux_config_##inst,			\
-				     POST_KERNEL,				\
-				     CONFIG_SENSOR_INIT_PRIORITY,		\
-				     &eqdc_mcux_api);
+#define EQDC_MCUX_DEVICE_INIT(inst)                                                                \
+                                                                                                   \
+	EQDC_MCUX_IRQ_CONFIG(inst)                                                                 \
+                                                                                                   \
+	EQDC_MCUX_INPUTMUX_DEFINE(inst)                                                            \
+                                                                                                   \
+	static struct eqdc_mcux_data eqdc_mcux_data_##inst = {                                     \
+		.counts_per_revolution =                                                           \
+			DT_INST_PROP(inst, counts_per_revolution) * EQDC_MCUX_MULT(inst),          \
+	};                                                                                         \
+                                                                                                   \
+	PINCTRL_DT_INST_DEFINE(inst);                                                              \
+                                                                                                   \
+	static const struct eqdc_mcux_config eqdc_mcux_config_##inst = {                           \
+		.base = (EQDC_Type *)DT_INST_REG_ADDR(inst),                                       \
+		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                    \
+		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),                             \
+		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(inst, name),           \
+		.reverse_direction = DT_INST_PROP(inst, reverse_direction),                        \
+		.single_phase_mode = DT_INST_PROP(inst, single_phase_mode),                        \
+		.count_multiplier = EQDC_MCUX_MULT(inst),                                          \
+		.revolution_count_mode = (eqdc_revolution_count_condition_t)DT_INST_PROP(          \
+			inst, revolution_count_mode),                                              \
+		.prescaler = DT_INST_PROP_OR(inst, prescaler, 0),                                  \
+		.input_filter_period = DT_INST_PROP(inst, input_filter_period),                    \
+		.input_filter_count = DT_INST_PROP(inst, input_filter_count),                      \
+		EQDC_MCUX_INPUTMUX_INIT(inst) EQDC_MCUX_IRQ_CONFIG_FUNC(inst)};                    \
+                                                                                                   \
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, eqdc_mcux_init, NULL, &eqdc_mcux_data_##inst,           \
+				     &eqdc_mcux_config_##inst, POST_KERNEL,                        \
+				     CONFIG_SENSOR_INIT_PRIORITY, &eqdc_mcux_api);
 
 DT_INST_FOREACH_STATUS_OKAY(EQDC_MCUX_DEVICE_INIT)
