@@ -115,7 +115,15 @@ void bma400_submit_stream(const struct device *sensor, struct rtio_iodev_sqe *io
 		rtio_iodev_sqe_err(canceled_sqe, -ECANCELED);
 	}
 
-	reconfigure = owns_service || new_config.fifo_wm_en != data->cfg.fifo_wm_en ||
+	/*
+	 * A stopped FIFO can keep INT1 asserted. Flush it on a fresh stream so
+	 * the next watermark produces an edge. RTIO resubmits each successful
+	 * capture while stream_busy is still set, before service completion.
+	 */
+	reconfigure = owns_service ||
+		      ((new_config.fifo_wm_en || new_config.fifo_full_en) &&
+		       atomic_get(&data->stream_busy) == 0) ||
+		      new_config.fifo_wm_en != data->cfg.fifo_wm_en ||
 		      new_config.fifo_full_en != data->cfg.fifo_full_en ||
 		      new_config.motion_detection_en != data->cfg.motion_detection_en;
 
