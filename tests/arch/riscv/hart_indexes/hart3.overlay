@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Boot on QEMU hart 3, which uses register slot 3 in both banks. */
+&clint {
+	interrupts-extended = <&hlic0 3 &hlic3 3>;
+};
+
+&mtimer {
+	interrupts-extended = <&hlic0 7 &hlic3 7>;
+};

@@ -1,0 +1,37 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Boot on hart 4 and start hart 1. Both register banks begin at hart 1.
+ * Skip the two intervening registers without listing dummy targets.
+ */
+&{/cpus/cpu@0} {
+	status = "disabled";
+};
+
+&{/cpus/cpu@2} {
+	status = "disabled";
+};
+
+&{/cpus/cpu@3} {
+	status = "disabled";
+};
+
+/delete-node/ &clint;
+
+&{/soc} {
+	clint: clint@2000004 {
+		compatible = "sifive,clint0";
+		reg = <0x2000004 0x10>;
+		interrupts-extended = <&hlic1 3 &hlic1 7 &hlic4 3 &hlic4 7>;
+		riscv,hart-indexes = <0 0 3 3>;
+	};
+};
+
+&mtimer {
+	reg = <0x200bff8 0x8 0x2004008 0x20>;
+	interrupts-extended = <&hlic4 7 &hlic1 7>;
+	riscv,hart-indexes = <3 0>;
+};

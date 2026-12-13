@@ -1,0 +1,34 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Run on harts 3 and 1, in that order. Expose the local interrupt registers
+ * starting at hart 1. Hart 2 still occupies a slot even though it is disabled.
+ * Logical CPUs 0 and 1 must therefore use register indices 2 and 0.
+ */
+&{/cpus/cpu@0} {
+	status = "disabled";
+};
+
+&{/cpus/cpu@2} {
+	status = "disabled";
+};
+
+/delete-node/ &clint;
+
+&{/soc} {
+	clint: clint@2000004 {
+		compatible = "sifive,clint0";
+		reg = <0x2000004 0xc>;
+		interrupts-extended = <&hlic1 3 &hlic1 7
+				       &hlic2 3 &hlic2 7
+				       &hlic3 3 &hlic3 7>;
+	};
+};
+
+&mtimer {
+	reg = <0x200bff8 0x8 0x2004008 0x18>;
+	interrupts-extended = <&hlic1 7 &hlic2 7 &hlic3 7>;
+};

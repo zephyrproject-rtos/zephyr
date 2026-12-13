@@ -1,0 +1,21 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Only hart 1 runs Zephyr. Keep hart 0's controller for PLIC context 0. */
+&{/cpus/cpu@0} {
+	status = "disabled";
+};
+
+/* Absent supervisor contexts must leave hart 1 at machine context 2. */
+&plic {
+	interrupts-extended = <&hlic0 11>, <&hlic0 0xffffffff>,
+			      <&hlic1 11>, <&hlic1 0xffffffff>,
+			      <&hlic2 11>, <&hlic2 0xffffffff>,
+			      <&hlic3 11>, <&hlic3 0xffffffff>,
+			      <&hlic4 11>, <&hlic4 0xffffffff>,
+			      <&hlic5 11>, <&hlic5 0xffffffff>,
+			      <&hlic6 11>, <&hlic6 0xffffffff>,
+			      <&hlic7 11>, <&hlic7 0xffffffff>;
+};

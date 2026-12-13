@@ -61,10 +61,8 @@ LOG_MODULE_REGISTER(intc_plic, CONFIG_LOG_DEFAULT_LEVEL);
 #define PLIC_REG_MASK BIT_MASK(LOG2(PLIC_REG_SIZE))
 
 #ifdef CONFIG_TEST_INTC_PLIC
-#define INTC_PLIC_STATIC
 #define INTC_PLIC_STATIC_INLINE
 #else
-#define INTC_PLIC_STATIC static
 #define INTC_PLIC_STATIC_INLINE static inline
 #endif /* CONFIG_TEST_INTC_PLIC */
 
@@ -148,7 +146,7 @@ static inline uint32_t get_plic_enabled_size(const struct device *dev)
 	return local_irq_to_reg_index(config->nr_irqs) + 1;
 }
 
-static inline uint32_t get_hart_context(const struct device *dev, uint32_t hartid)
+INTC_PLIC_STATIC_INLINE uint32_t get_hart_context(const struct device *dev, uint32_t hartid)
 {
 	const struct plic_config *config = dev->config;
 
@@ -1019,7 +1017,7 @@ SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 #define PLIC_HART_CONTEXT_DECLARE(n)                                                               \
 	BUILD_ASSERT(DT_INST_IRQ(n, irq) != UINT32_MAX,                                            \
 		     "PLIC context 0 must specify a valid parent interrupt");                      \
-	INTC_PLIC_STATIC const uint32_t plic_hart_contexts_##n[DT_CHILD_NUM(DT_PATH(cpus))] = {    \
+	static const uint32_t plic_hart_contexts_##n[DT_CHILD_NUM(DT_PATH(cpus))] = {              \
 		LISTIFY(DT_INST_NUM_IRQS(n), HART_CONTEXTS, (), n, PLIC_HART_IRQ(n))}
 
 #define PLIC_INTC_CONFIG_INIT(n)                                                                   \

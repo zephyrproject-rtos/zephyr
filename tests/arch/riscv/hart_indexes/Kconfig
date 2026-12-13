@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_RISCV_HART_MASK
+	bool "Emulate a platform that masks the boot hart ID"
+
+config RISCV_HART_MASK
+	default 1 if TEST_RISCV_HART_MASK
+
+source "Kconfig"

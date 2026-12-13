@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags: riscv
+  platform_allow:
+    - qemu_riscv32
+    - qemu_riscv64
+tests:
+  arch.riscv.hart_indexes: {}
+  arch.riscv.hart_indexes.non_contiguous_ids:
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=sparse.overlay
+  arch.riscv.hart_indexes.masked_boot_hart:
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=hart3.overlay
+      - QEMU_SMP_FLAGS=-smp;cpus=4
+    extra_configs:
+      - CONFIG_RV_BOOT_HART=3
+      - CONFIG_TEST_RISCV_HART_MASK=y
+      - CONFIG_WARN_DEPRECATED=n
+  arch.riscv.hart_indexes.multicpu:
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=hart3.overlay
+      - QEMU_SMP_FLAGS=-smp;cpus=4
+    extra_configs:
+      - CONFIG_RV_BOOT_HART=3
+      - CONFIG_MP_MAX_NUM_CPUS=2
+      - CONFIG_SMP=n

@@ -17,6 +17,34 @@ tests:
     extra_configs:
       - CONFIG_MINIMAL_LIBC=y
 
+  kernel.multiprocessing.smp.riscv_sparse_harts:
+    tags:
+      - kernel
+      - smp
+      - riscv
+    ignore_faults: true
+    platform_allow: qemu_riscv64/qemu_virt_riscv64/smp
+    extra_args:
+      - DTC_OVERLAY_FILE=boards/sparse_harts.overlay
+      - QEMU_SMP_FLAGS=-smp;cpus=4
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=2
+      - CONFIG_RV_BOOT_HART=3
+
+  kernel.multiprocessing.smp.riscv_hart_indexes:
+    tags:
+      - kernel
+      - smp
+      - riscv
+    ignore_faults: true
+    platform_allow: qemu_riscv64/qemu_virt_riscv64/smp
+    extra_args:
+      - DTC_OVERLAY_FILE=boards/hart_indexes.overlay
+      - QEMU_SMP_FLAGS=-smp;cpus=5
+    extra_configs:
+      - CONFIG_MP_MAX_NUM_CPUS=2
+      - CONFIG_RV_BOOT_HART=4
+
   kernel.multiprocessing.smp.custom_rom_offset:
     tags:
       - kernel

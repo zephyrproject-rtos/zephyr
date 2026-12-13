@@ -1,0 +1,16 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* QEMU runs only hart 0. Check the second target without accessing its registers. */
+&clint {
+	interrupts-extended = <&hlic0 3 &hlic1 3>;
+	riscv,hart-indexes = <0 3>;
+};
+
+&mtimer {
+	reg = <0x200bff8 0x8 0x2004000 0x20>;
+	interrupts-extended = <&hlic0 7 &hlic1 7>;
+	riscv,hart-indexes = <0 3>;
+};

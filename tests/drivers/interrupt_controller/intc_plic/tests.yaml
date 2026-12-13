@@ -7,6 +7,15 @@ common:
 
 tests:
   drivers.interrupt_controller.intc_plic: {}
+  drivers.interrupt_controller.intc_plic.sparse_hart_ids:
+    extra_args:
+      DTC_OVERLAY_FILE="./sparse_hart_ids.overlay"
+  drivers.interrupt_controller.intc_plic.absent_contexts:
+    extra_args:
+      - DTC_OVERLAY_FILE=absent_contexts.overlay
+      - QEMU_SMP_FLAGS=-smp;cpus=2
+    extra_configs:
+      - CONFIG_RV_BOOT_HART=1
   drivers.interrupt_controller.intc_plic.alt_mapping:
     extra_args:
       DTC_OVERLAY_FILE="./alt_mapping.overlay"
