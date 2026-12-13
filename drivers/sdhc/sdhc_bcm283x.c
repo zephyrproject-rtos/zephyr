@@ -1,5 +1,6 @@
 /*
  * SPDX-FileCopyrightText: Copyright (c) 2026 Jonathan Elliot Peace <jep@alphabetiq.com>
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
  * SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -20,6 +21,19 @@ LOG_MODULE_REGISTER(sdhc_bcm283x, CONFIG_SDHC_LOG_LEVEL);
 /* One descriptor line covers up to 64 KiB */
 #define BCM283X_SDHCI_ADMA2_LINES 64U
 
+/* Configuration registers of the BCM2712 controller */
+#define BCM2712_CFG_CTRL                0x00U
+#define BCM2712_CFG_CTRL_CD_TEST_ENABLE BIT(31)
+#define BCM2712_CFG_CTRL_CD_TEST_LEVEL  BIT(30)
+#define BCM2712_CFG_PIN_SELECT          0x44U
+#define BCM2712_CFG_PIN_SELECT_MASK     GENMASK(1, 0)
+#define BCM2712_CFG_PIN_SELECT_SD       BIT(1)
+#define BCM2712_CFG_CQ_CAP              0x4cU
+#define BCM2712_CFG_CQ_CAP_TIMER_MULT   (3U << 12)
+#define BCM2712_CFG_MAX_50MHZ           0x1acU
+#define BCM2712_CFG_MAX_50MHZ_OVERRIDE  BIT(31)
+#define BCM2712_CFG_MAX_50MHZ_ENABLE    BIT(0)
+
 struct bcm283x_sdhci_config {
 	struct sdhc_standard_host_common_config common;
 	void (*irq_config)(void);
@@ -27,6 +41,10 @@ struct bcm283x_sdhci_config {
 	clock_control_subsys_t clock_id;
 	bool broken_cd;
 	bool no_1_8_v;
+#if DT_HAS_COMPAT_STATUS_OKAY(brcm_bcm2712_sdhci)
+	uintptr_t cfg_addr;
+	size_t cfg_size;
+#endif
 #ifdef CONFIG_GPIO
 	struct gpio_dt_spec cd_gpio;
 #endif
@@ -46,6 +64,9 @@ struct bcm283x_sdhci_config {
 
 struct bcm283x_sdhci_data {
 	struct sdhc_standard_host_common_data common;
+#if DT_HAS_COMPAT_STATUS_OKAY(brcm_bcm2712_sdhci)
+	mm_reg_t cfg_base;
+#endif
 	uint8_t adma2_table[BCM283X_SDHCI_ADMA2_LINES * sizeof(struct sdhc_adma2_desc)]
 		__aligned(sizeof(uint32_t));
 #ifdef CONFIG_SDHC_STANDARD_CORE_EXTERNAL_DMA
@@ -421,6 +442,74 @@ static int bcm2711_sdhci_init(const struct device *dev)
 }
 #endif /* DT_HAS_COMPAT_STATUS_OKAY(brcm_bcm2711_emmc2) */
 
+#if DT_HAS_COMPAT_STATUS_OKAY(brcm_bcm2712_sdhci)
+static void bcm2712_sdhci_setup(const struct device *dev)
+{
+	const struct bcm283x_sdhci_config *config = dev->config;
+	struct bcm283x_sdhci_data *data = dev->data;
+	uint32_t val;
+
+	val = sys_read32(data->cfg_base + BCM2712_CFG_PIN_SELECT);
+	val &= ~BCM2712_CFG_PIN_SELECT_MASK;
+	val |= BCM2712_CFG_PIN_SELECT_SD;
+	sys_write32(val, data->cfg_base + BCM2712_CFG_PIN_SELECT);
+
+	/* The card detect input is not wired: hold it at card inserted */
+	val = sys_read32(data->cfg_base + BCM2712_CFG_CTRL);
+	val &= ~BCM2712_CFG_CTRL_CD_TEST_LEVEL;
+	val |= BCM2712_CFG_CTRL_CD_TEST_ENABLE;
+	sys_write32(val, data->cfg_base + BCM2712_CFG_CTRL);
+
+	/* Rate of the input clock in MHz, for the timers of the controller */
+	sys_write32(BCM2712_CFG_CQ_CAP_TIMER_MULT | MAX(data->common.base_clock_hz / MHZ(1), 1U),
+		    data->cfg_base + BCM2712_CFG_CQ_CAP);
+
+	if (!config->no_1_8_v) {
+		/* Above high speed the clock goes through the delay line */
+		val = sys_read32(data->cfg_base + BCM2712_CFG_MAX_50MHZ);
+		val &= ~BCM2712_CFG_MAX_50MHZ_ENABLE;
+		val |= BCM2712_CFG_MAX_50MHZ_OVERRIDE;
+		sys_write32(val, data->cfg_base + BCM2712_CFG_MAX_50MHZ);
+	}
+}
+
+static int bcm2712_sdhci_reset(const struct device *dev)
+{
+	int ret;
+
+	ret = sdhc_standard_reset(dev);
+	if (ret == 0) {
+		bcm2712_sdhci_setup(dev);
+	}
+
+	return ret;
+}
+
+static int bcm2712_sdhci_init(const struct device *dev)
+{
+	const struct bcm283x_sdhci_config *config = dev->config;
+	struct bcm283x_sdhci_data *data = dev->data;
+	int ret;
+
+	ret = bcm283x_sdhci_host_init(dev);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = sdhc_standard_init(dev);
+	if (ret != 0) {
+		return ret;
+	}
+
+	device_map(&data->cfg_base, config->cfg_addr, config->cfg_size, K_MEM_CACHE_NONE);
+	bcm2712_sdhci_setup(dev);
+
+	config->irq_config();
+
+	return 0;
+}
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(brcm_bcm2712_sdhci) */
+
 #define BCM283X_SDHCI_INIT(node_id, init_fn, reset_fn, set_io_fn)                                  \
 	IF_ENABLED(DT_PINCTRL_HAS_IDX(node_id, 0), (PINCTRL_DT_DEFINE(node_id);))                  \
                                                                                                    \
@@ -442,6 +531,9 @@ static int bcm2711_sdhci_init(const struct device *dev)
 		.clock_dev = DEVICE_DT_GET(DT_CLOCKS_CTLR(node_id)),                               \
 		IF_ENABLED(DT_PHA_HAS_CELL_AT_IDX(node_id, clocks, 0, id),                         \
 			   (.clock_id = (clock_control_subsys_t)DT_CLOCKS_CELL(node_id, id),))     \
+		IF_ENABLED(DT_NODE_HAS_COMPAT(node_id, brcm_bcm2712_sdhci),                        \
+			   (.cfg_addr = DT_REG_ADDR_BY_NAME(node_id, cfg),                         \
+			    .cfg_size = DT_REG_SIZE_BY_NAME(node_id, cfg),))                       \
 		IF_ENABLED(CONFIG_GPIO,                                                            \
 			   (.cd_gpio = GPIO_DT_SPEC_GET_OR(node_id, cd_gpios, {0}),))              \
 		IF_ENABLED(DT_PINCTRL_HAS_IDX(node_id, 0),                                         \
@@ -479,3 +571,5 @@ DT_FOREACH_STATUS_OKAY_VARGS(brcm_bcm2835_sdhci, BCM283X_SDHCI_INIT, bcm2835_sdh
 			     sdhc_standard_reset, bcm2835_sdhci_set_io)
 DT_FOREACH_STATUS_OKAY_VARGS(brcm_bcm2711_emmc2, BCM283X_SDHCI_INIT, bcm2711_sdhci_init,
 			     sdhc_standard_reset, bcm283x_sdhci_set_io)
+DT_FOREACH_STATUS_OKAY_VARGS(brcm_bcm2712_sdhci, BCM283X_SDHCI_INIT, bcm2712_sdhci_init,
+			     bcm2712_sdhci_reset, bcm283x_sdhci_set_io)
