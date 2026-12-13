@@ -217,24 +217,21 @@ static void mctp_uart_consume(struct mctp_binding_uart *uart, uint8_t c)
 		MCTP_STATE_STRING[uart->rx_state], c);
 }
 
-static void mctp_uart_notify_tx_done(const struct device *dev)
+/*
+ * The UART callback belongs to whichever binding set it last, so the completion is
+ * reported to every binding on the device. Only the one transmitting is waiting for it,
+ * and the others reset their semaphore before their own next transfer.
+ */
+static void mctp_uart_notify_tx_done(const struct device *dev, int res)
 {
-	struct mctp_binding_uart *binding, *tmp;
-	sys_snode_t *prev = NULL;
+	struct mctp_binding_uart *binding;
 
-	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&mctp_uart_bindings, binding, tmp, node) {
-		if (binding->dev == dev && binding->waiting) {
+	SYS_SLIST_FOR_EACH_CONTAINER(&mctp_uart_bindings, binding, node) {
+		if (binding->dev == dev) {
+			binding->tx_res = res;
 			k_sem_give(&binding->tx_done);
 		}
-		prev = &binding->node;
 	}
-}
-
-static void mctp_uart_wait_tx_done(struct mctp_binding_uart *binding)
-{
-	binding->waiting = true;
-	k_sem_take(&binding->tx_done, K_FOREVER);
-	binding->waiting = false;
 }
 
 static void mctp_uart_callback(const struct device *dev, struct uart_event *evt, void *userdata)
@@ -243,12 +240,10 @@ static void mctp_uart_callback(const struct device *dev, struct uart_event *evt,
 
 	switch (evt->type) {
 	case UART_TX_DONE:
-		binding->tx_res = 0;
-		mctp_uart_notify_tx_done(dev);
+		mctp_uart_notify_tx_done(dev, 0);
 		break;
 	case UART_TX_ABORTED:
-		binding->tx_res = -EIO;
-		mctp_uart_notify_tx_done(dev);
+		mctp_uart_notify_tx_done(dev, -EIO);
 		break;
 	case UART_RX_RDY:
 		/* buffer being read into is ready */
@@ -355,6 +350,9 @@ int mctp_uart_tx(struct mctp_binding *b, struct mctp_pktbuf *pkt)
 
 	len += sizeof(*hdr) + sizeof(*tlr);
 
+	/* Drop completions of earlier transfers, possibly by another binding on this UART */
+	k_sem_reset(&uart->tx_done);
+
 	int res = uart_tx(uart->dev, (const uint8_t *)uart->tx_buf, len, SYS_FOREVER_US);
 
 	if (res != 0) {
@@ -364,9 +362,10 @@ int mctp_uart_tx(struct mctp_binding *b, struct mctp_pktbuf *pkt)
 
 	/* As libmctp will call this method in sequence to send multiple packets, and uart_tx
 	 * is asynchronous, we need to wait for the current packet to be sent before returning,
-	 * otherwise the next call to uart_tx will fail with -EBUSY.
+	 * otherwise the next call to uart_tx will fail with -EBUSY. The completion may already
+	 * have been signaled by the time we get here, which the semaphore keeps track of.
 	 */
-	mctp_uart_wait_tx_done(uart);
+	k_sem_take(&uart->tx_done, K_FOREVER);
 
 	return uart->tx_res;
 }
