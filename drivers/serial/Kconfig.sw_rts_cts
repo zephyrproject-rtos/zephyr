@@ -1,0 +1,70 @@
+# Software-managed RTS/CTS flow control
+
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config UART_SW_RTS_CTS
+	bool "Software-managed RTS/CTS flow control"
+	default y
+	depends on DT_HAS_ZEPHYR_UART_SW_RTS_CTS_ENABLED
+	depends on GPIO
+	select SERIAL_HAS_DRIVER
+	select SERIAL_SUPPORT_INTERRUPT
+	select SERIAL_HAS_POST_KERNEL_INIT if UART_SW_RTS_CTS_INIT_POST_KERNEL
+	select UART_INTERRUPT_DRIVEN
+	select SERIAL_SUPPORT_ASYNC
+	help
+	  Enable RTS/CTS flow control on UARTs that cannot manage these lines
+	  in hardware. RTS and CTS are driven and sampled as GPIOs by a UART
+	  device that sits on top of the physical UART. Receive buffering,
+	  watermarks and the uart_poll_out() timeout are configured per
+	  instance in devicetree; see the zephyr,uart-sw-rts-cts binding.
+
+	  Each instance uses its parent through the interrupt-driven or the
+	  asynchronous API, whichever the parent supports. The asynchronous
+	  API is available when CONFIG_UART_ASYNC_API is enabled, together
+	  with any per-instance option the parent's driver has for it.
+
+if UART_SW_RTS_CTS
+
+choice UART_SW_RTS_CTS_INIT_LEVEL
+	prompt "Init level"
+	default UART_SW_RTS_CTS_INIT_POST_KERNEL
+	help
+	  Init level of the zephyr,uart-sw-rts-cts devices. The parent UART
+	  and the GPIO controllers of the RTS and CTS lines must initialize
+	  before them: at the same level with a lower priority than
+	  CONFIG_UART_SW_RTS_CTS_INIT_PRIORITY, or at an earlier level.
+	  CONFIG_CHECK_INIT_PRIORITIES fails the build if one of them
+	  initializes later.
+
+config UART_SW_RTS_CTS_INIT_PRE_KERNEL_1
+	bool "PRE_KERNEL_1"
+	help
+	  Initialize at PRE_KERNEL_1, so that the console and early printk()
+	  can use an instance from boot. Requires the parent UART and the RTS
+	  and CTS GPIO controllers to initialize at PRE_KERNEL_1 too, which
+	  is not the case for every GPIO driver. Until the kernel starts,
+	  uart_poll_out() does not wait for CTS: while CTS is deasserted it
+	  drops the character.
+
+config UART_SW_RTS_CTS_INIT_POST_KERNEL
+	bool "POST_KERNEL"
+	help
+	  Initialize at POST_KERNEL, after all GPIO drivers. The console and
+	  early printk() cannot use an instance before then.
+
+endchoice
+
+config UART_SW_RTS_CTS_INIT_PRIORITY
+	int "Init priority"
+	default 55
+	help
+	  Device init priority, at the level chosen by
+	  UART_SW_RTS_CTS_INIT_LEVEL. Must be lower (later) than the
+	  priorities of the parent UART and of the GPIO controllers that the
+	  RTS and CTS lines are on, if they initialize at the same level. The
+	  default runs after CONFIG_SERIAL_INIT_PRIORITY and
+	  CONFIG_GPIO_INIT_PRIORITY and before the console.
+
+endif # UART_SW_RTS_CTS
