@@ -2,6 +2,7 @@
  * Bosch BMA400 3-axis accelerometer driver
  * SPDX-FileCopyrightText: Copyright 2026 Luca Gessi lucagessi90@gmail.com
  * SPDX-FileCopyrightText: Copyright 2026 The Zephyr Project Contributors
+ * SPDX-FileCopyrightText: Copyright 2026 RASNA
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -13,15 +14,18 @@
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/gpio.h>
 #include "bma400_defs.h"
+#include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/spi.h>
 
 /*
  * Types
  */
 
+#define BMA400_BUS_I2C 0
 #define BMA400_BUS_SPI 1
 
 union bma400_bus_cfg {
+	struct i2c_dt_spec i2c;
 	struct spi_dt_spec spi;
 };
 
@@ -118,6 +122,16 @@ static inline int bma400_accel_reg_to_hz(uint8_t odr, struct sensor_value *out)
  * @retval -errdev Error
  */
 int bma400_spi_init(const struct device *dev);
+
+/**
+ * @brief Initialize the I2C bus
+ *
+ * @param dev bma400 device pointer
+ *
+ * @retval 0 success
+ * @retval -ENODEV I2C bus is not ready
+ */
+int bma400_i2c_init(const struct device *dev);
 
 /**
  * @brief (Re)Configure the sensor for streaming with the given configuration
