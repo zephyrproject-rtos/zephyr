@@ -91,7 +91,10 @@ static DEVICE_API(sensor, ntc_thermistor_driver_api) = {
 static int ntc_thermistor_init(const struct device *dev)
 {
 	const struct ntc_thermistor_config *cfg = dev->config;
+	struct ntc_thermistor_data *data = dev->data;
 	int err;
+
+	k_mutex_init(&data->mutex);
 
 	if (!adc_is_ready_dt(&cfg->adc_channel)) {
 		LOG_ERR_DEVICE_NOT_READY(cfg->adc_channel.dev);
