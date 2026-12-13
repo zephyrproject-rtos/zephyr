@@ -1,0 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Anastasios Kaltakis
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Applied after the board overlay: the same socket with one data line and no card detect */
+
+#include <zephyr/dt-bindings/pinctrl/rpi-pico-rp2350a-pinctrl.h>
+
+&sdhc0_default {
+	dat-pins {
+		pinmux = <PIO0_P12>;
+	};
+};
+
+&sdhc0 {
+	bus-width = <1>;
+	/delete-property/ cd-gpios;
+};
