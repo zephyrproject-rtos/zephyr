@@ -1252,18 +1252,19 @@ static void modem_cmux_on_dlci_frame_ua(struct modem_cmux_dlci *dlci)
 		dlci->state = MODEM_CMUX_DLCI_STATE_OPEN;
 		dlci->flow_control = false;
 		dlci->rx_full = false;
-		modem_pipe_notify_opened(&dlci->pipe);
 		k_work_cancel_delayable(&dlci->open_work);
 		k_mutex_lock(&dlci->receive_rb_lock, K_FOREVER);
 		ring_buf_reset(&dlci->receive_rb);
 		k_mutex_unlock(&dlci->receive_rb_lock);
 		dlci->rx_full = false;
+		/* MSC shall be sent prior to any user data after DLC creation */
 		if (dlci->cmux->initiator) {
 			modem_cmux_send_msc(dlci->cmux, dlci);
 			dlci->msc_sent = true;
 		} else {
 			dlci->msc_sent = false;
 		}
+		modem_pipe_notify_opened(&dlci->pipe);
 		break;
 
 	case MODEM_CMUX_DLCI_STATE_CLOSING:
@@ -1338,7 +1339,6 @@ static void modem_cmux_on_dlci_frame_sabm(struct modem_cmux_dlci *dlci)
 	dlci->msc_sent = false;
 	dlci->flow_control = false;
 	dlci->rx_full = false;
-	modem_pipe_notify_opened(&dlci->pipe);
 	k_mutex_lock(&dlci->receive_rb_lock, K_FOREVER);
 	ring_buf_reset(&dlci->receive_rb);
 	k_mutex_unlock(&dlci->receive_rb_lock);
@@ -1348,6 +1348,7 @@ static void modem_cmux_on_dlci_frame_sabm(struct modem_cmux_dlci *dlci)
 		modem_cmux_send_msc(cmux, dlci);
 		dlci->msc_sent = true;
 	}
+	modem_pipe_notify_opened(&dlci->pipe);
 }
 
 static void modem_cmux_on_dlci_frame_disc(struct modem_cmux_dlci *dlci)

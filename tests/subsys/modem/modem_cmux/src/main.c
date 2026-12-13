@@ -456,6 +456,12 @@ static void test_modem_cmux_before(void *f)
 	k_event_set(&bus_mock_pipe->event, PIPE_EVENT_OPENED_BIT);
 }
 
+static void test_modem_cmux_after(void *f)
+{
+	/* Restore the DLCI1 callback a test may have replaced */
+	modem_pipe_attach(dlci1_pipe, test_modem_dlci1_pipe_callback, NULL);
+}
+
 ZTEST(modem_cmux, test_modem_cmux_receive_dlci2_at)
 {
 	int ret;
@@ -1319,6 +1325,73 @@ ZTEST(modem_cmux, test_modem_cmux_dlci_peer_sabm)
 	k_msleep(CONFIG_MODEM_CMUX_T1_TIMEOUT + TRANSMISSION_DELAY_MS);
 	ret = modem_backend_mock_get(&bus_mock, buffer1, sizeof(buffer1));
 	zassert_equal(ret, 0, "Unexpected data sent after open");
+}
+
+/* Transmit user data on DLCI1 as soon as it is opened */
+static void test_modem_dlci1_transmit_on_open_callback(struct modem_pipe *pipe,
+						       enum modem_pipe_event event, void *user_data)
+{
+	if (event == MODEM_PIPE_EVENT_OPENED) {
+		modem_pipe_transmit(pipe, cmux_frame_data_dlci1_at_at,
+				    sizeof(cmux_frame_data_dlci1_at_at));
+	}
+
+	test_modem_dlci1_pipe_callback(pipe, event, user_data);
+}
+
+static void test_modem_cmux_dlci1_close(void)
+{
+	uint32_t events;
+
+	k_event_clear(&cmux_event, EVENT_CMUX_DLCI1_CLOSED);
+	zassert_ok(modem_pipe_close_async(dlci1_pipe));
+	k_msleep(TRANSMISSION_DELAY_MS);
+	modem_backend_mock_get(&bus_mock, buffer1, sizeof(buffer1));
+	modem_backend_mock_put(&bus_mock, cmux_frame_dlci1_ua_ack, sizeof(cmux_frame_dlci1_ua_ack));
+	events = k_event_wait(&cmux_event, EVENT_CMUX_DLCI1_CLOSED, false, K_MSEC(100));
+	zassert_equal(events, EVENT_CMUX_DLCI1_CLOSED, "DLCI1 not closed");
+}
+
+ZTEST(modem_cmux, test_modem_cmux_dlci_msc_before_data_on_open)
+{
+	uint32_t events;
+	int ret;
+
+	modem_pipe_attach(dlci1_pipe, test_modem_dlci1_transmit_on_open_callback, NULL);
+
+	/* Opened by our SABM */
+	test_modem_cmux_dlci1_close();
+	k_event_clear(&cmux_event, EVENT_CMUX_DLCI1_OPEN);
+	zassert_ok(modem_pipe_open_async(dlci1_pipe));
+	k_msleep(TRANSMISSION_DELAY_MS);
+	modem_backend_mock_get(&bus_mock, buffer1, sizeof(buffer1));
+	modem_backend_mock_put(&bus_mock, cmux_frame_dlci1_ua_ack, sizeof(cmux_frame_dlci1_ua_ack));
+	events = k_event_wait(&cmux_event, EVENT_CMUX_DLCI1_OPEN, false, K_MSEC(100));
+	zassert_equal(events, EVENT_CMUX_DLCI1_OPEN, "DLCI1 not opened");
+	k_msleep(TRANSMISSION_DELAY_MS);
+	ret = modem_backend_mock_get(&bus_mock, buffer1, sizeof(buffer1));
+	zassert_equal(ret, sizeof(cmux_frame_dlci1_msc_cmd) + sizeof(cmux_frame_dlci1_at_at),
+		      "MSC and data not sent");
+	zassert_mem_equal(buffer1, cmux_frame_dlci1_msc_cmd, sizeof(cmux_frame_dlci1_msc_cmd),
+			  "MSC not sent before data");
+	zassert_mem_equal(&buffer1[sizeof(cmux_frame_dlci1_msc_cmd)], cmux_frame_dlci1_at_at,
+			  sizeof(cmux_frame_dlci1_at_at), "Incorrect data sent");
+
+	/* Opened by the peer's SABM */
+	test_modem_cmux_dlci1_close();
+	k_event_clear(&cmux_event, EVENT_CMUX_DLCI1_OPEN);
+	modem_backend_mock_put(&bus_mock, cmux_frame_dlci1_peer_sabm_cmd,
+			       sizeof(cmux_frame_dlci1_peer_sabm_cmd));
+	events = k_event_wait(&cmux_event, EVENT_CMUX_DLCI1_OPEN, false, K_MSEC(100));
+	zassert_equal(events, EVENT_CMUX_DLCI1_OPEN, "DLCI1 not opened");
+	k_msleep(TRANSMISSION_DELAY_MS);
+	ret = modem_backend_mock_get(&bus_mock, buffer1, sizeof(buffer1));
+	zassert_equal(ret,
+		      sizeof(cmux_frame_dlci1_peer_ua_rsp) + sizeof(cmux_frame_dlci1_msc_cmd) +
+			      sizeof(cmux_frame_dlci1_at_at),
+		      "UA, MSC and data not sent");
+	zassert_mem_equal(&buffer1[sizeof(cmux_frame_dlci1_peer_ua_rsp)], cmux_frame_dlci1_msc_cmd,
+			  sizeof(cmux_frame_dlci1_msc_cmd), "MSC not sent before data");
 }
 
 /*
@@ -2313,4 +2386,5 @@ ZTEST(modem_cmux, test_modem_cmux_power_save_disconnect)
 	k_work_cancel_delayable(&cmux.runtime_pm_work);
 }
 
-ZTEST_SUITE(modem_cmux, NULL, test_modem_cmux_setup, test_modem_cmux_before, NULL, NULL);
+ZTEST_SUITE(modem_cmux, NULL, test_modem_cmux_setup, test_modem_cmux_before, test_modem_cmux_after,
+	    NULL);
