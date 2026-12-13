@@ -85,6 +85,50 @@ on top of an iterable section; a table over the network interfaces would enumera
 The registry is not sorted. Every request scans all registered objects, which is cheap for the
 tens of objects a device typically exposes but grows linearly with their number.
 
+Notifications
+*************
+
+With :kconfig:option:`CONFIG_SNMP_NOTIFICATIONS` the application registers receivers with
+:c:func:`snmp_agent_add_notification_target`, each described by a
+:c:struct:`snmp_notification_target` with its own protocol version and community.
+The agent sends coldStart when it starts, so receivers that should see it are added before
+:c:func:`snmp_agent_start`, and authenticationFailure when it drops a request with an unknown
+community, as long as ``snmpEnableAuthenTraps`` permits. The application sends its own
+notifications with :c:func:`snmp_agent_notify`, passing the instances of the notification's
+OBJECTS clause as :c:struct:`snmp_varbind` bindings. Version 2c receivers get an SNMPv2-Trap-PDU
+with ``sysUpTime.0``, ``snmpTrapOID.0`` and the bindings; version 1 receivers get a Trap-PDU
+translated as :rfc:`3584` section 3.2 describes, carrying the same bindings, except that a
+notification with a Counter64 value cannot be expressed in version 1 and is not sent to them.
+There are no informs.
+
+Storage
+*******
+
+The agent keeps no copy of the objects a manager can change, ``sysName``, ``sysContact``,
+``sysLocation`` and ``snmpEnableAuthenTraps``. It reads them from a :c:struct:`snmp_storage`
+whenever a request or the agent itself needs one, and writes them there on a SET and in the
+application's setters. An item nothing is stored for has its initial value. One that cannot be
+loaded, or whose stored value is not a value of its object, is an error: a request that reads the
+object is answered with genErr, and no authenticationFailure notification is sent while
+``snmpEnableAuthenTraps`` cannot be read. With :kconfig:option:`CONFIG_SNMP_STORAGE_RAM`, the
+default, the agent has a storage in RAM, so the values last until a reset. An application that wants
+them to survive one, or that holds them elsewhere already, registers its own storage with
+:c:func:`snmp_agent_set_storage` while the agent is stopped: two callbacks that read and write one
+item each, backed by whatever the application uses. The read callback is called for every read, so
+a storage on a slow medium should cache the items. A SET is acknowledged only once the storage
+accepted the value; a failed write is reported to the manager as commitFailed, or as undoFailed when
+another binding of the same request was already committed, and to the application as an error.
+Community strings and notification receivers are not kept in the storage; they stay with the
+application.
+
+MIB-2 snmp group
+****************
+
+The agent always implements the snmp group of :rfc:`3418`: it counts every received message
+and the reasons it discards or refuses one. ``snmpEnableAuthenTraps`` is writable by managers
+and through :c:func:`snmp_mib2_snmp_set_authen_traps`. The agent also provides
+``snmpSetSerialNo``, the advisory lock managers use to coordinate SET requests.
+
 MIB-2 system group
 ******************
 
@@ -108,50 +152,6 @@ The strings ``sysDescr``, ``sysName``, ``sysContact`` and ``sysLocation`` deviat
 agent accepts bytes above 127 as well, so that a value can be UTF-8. And the syntax allows NUL,
 but the agent rejects it: a SET with a NUL is answered with ``wrongValue``. For maximum
 compatibility with managers, use only ASCII in these strings.
-
-Notifications
-*************
-
-With :kconfig:option:`CONFIG_SNMP_NOTIFICATIONS` the application registers receivers with
-:c:func:`snmp_agent_add_notification_target`, each described by a
-:c:struct:`snmp_notification_target` with its own protocol version and community.
-The agent sends coldStart when it starts, so receivers that should see it are added before
-:c:func:`snmp_agent_start`, and authenticationFailure when it drops a request with an unknown
-community, as long as ``snmpEnableAuthenTraps`` permits. The application sends its own
-notifications with :c:func:`snmp_agent_notify`, passing the instances of the notification's
-OBJECTS clause as :c:struct:`snmp_varbind` bindings. Version 2c receivers get an SNMPv2-Trap-PDU
-with ``sysUpTime.0``, ``snmpTrapOID.0`` and the bindings; version 1 receivers get a Trap-PDU
-translated as :rfc:`3584` section 3.2 describes, carrying the same bindings, except that a
-notification with a Counter64 value cannot be expressed in version 1 and is not sent to them.
-There are no informs.
-
-MIB-2 snmp group
-****************
-
-The agent always implements the snmp group of :rfc:`3418`: it counts every received message
-and the reasons it discards or refuses one. ``snmpEnableAuthenTraps`` is writable by managers
-and through :c:func:`snmp_mib2_snmp_set_authen_traps`. The agent also provides
-``snmpSetSerialNo``, the advisory lock managers use to coordinate SET requests.
-
-Storage
-*******
-
-The agent keeps no copy of the objects a manager can change, ``sysName``, ``sysContact``,
-``sysLocation`` and ``snmpEnableAuthenTraps``. It reads them from a :c:struct:`snmp_storage`
-whenever a request or the agent itself needs one, and writes them there on a SET and in the
-application's setters. An item nothing is stored for has its initial value. One that cannot be
-loaded, or whose stored value is not a value of its object, is an error: a request that reads the
-object is answered with genErr, and no authenticationFailure notification is sent while
-``snmpEnableAuthenTraps`` cannot be read. With :kconfig:option:`CONFIG_SNMP_STORAGE_RAM`, the
-default, the agent has a storage in RAM, so the values last until a reset. An application that wants
-them to survive one, or that holds them elsewhere already, registers its own storage with
-:c:func:`snmp_agent_set_storage` while the agent is stopped: two callbacks that read and write one
-item each, backed by whatever the application uses. The read callback is called for every read, so
-a storage on a slow medium should cache the items. A SET is acknowledged only once the storage
-accepted the value; a failed write is reported to the manager as commitFailed, or as undoFailed when
-another binding of the same request was already committed, and to the application as an error.
-Community strings and notification receivers are not kept in the storage; they stay with the
-application.
 
 Sample
 ******
