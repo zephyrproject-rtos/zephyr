@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config MFD_RK8XX
+	bool "Rockchip RK8xx PMIC"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK806_ENABLED
+	# using select SPI at this point introduces a cyclic dependency
+	depends on SPI
+	help
+	  Register access core for Rockchip RK8xx PMICs.
+	  Currently supports the RK806 connected over SPI.
