@@ -244,7 +244,7 @@ static int tgpio_init(const struct device *dev)
 	static struct tgpio_runtime tgpio_##n##_runtime;		       \
 									       \
 	DEVICE_DT_INST_DEFINE(n,					       \
-			      &tgpio_init,				       \
+			      tgpio_init,				       \
 			      NULL,					       \
 			      &tgpio_##n##_runtime,			       \
 			      &tgpio_##n##_cfg,			       \
