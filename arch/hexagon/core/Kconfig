@@ -23,6 +23,14 @@ config MAIN_STACK_SIZE
 config GDBSTUB_BUF_SZ
 	default 1024 if GDBSTUB
 
+config HEXAGON_GDBSTUB_HW_STEP
+	bool "Single-step with GSR.SS"
+	depends on GDBSTUB
+	default y
+	help
+	  Step packets with GSR.SS instead of temporary breakpoints. Say n if
+	  the hypervisor does not raise the debug event.
+
 config HEXAGON_GDBSTUB_WATCH
 	def_bool y
 	depends on GDBSTUB && HEXAGON_MMU && !USERSPACE && !DEMAND_PAGING
