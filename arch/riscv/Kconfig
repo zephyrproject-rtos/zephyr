@@ -506,10 +506,20 @@ config RISCV_HART_MASK
 	int
 	default -1
 	help
-	  Configures the mask for the HART ID.
-	  For RISC-V systems with HART ID starting from non-zero value,
-	  i.e. 128, 129, ..(0x80, 8x81, ..), this can be configured to 63 (0x7f)
-	  such that we can extract the bits that start from 0.
+	  Deprecated. This mask applies to the value returned by arch_proc_id()
+	  in machine mode. Leave it at -1 to preserve the hardware hart ID.
+
+	  Use the hardware hart IDs in CPU reg properties and describe interrupt
+	  targets in interrupts-extended. If the machine timer or CLINT register
+	  bank has gaps, specify riscv,hart-indexes on that device.
+
+config RISCV_HART_MASK_DEPRECATED_SET
+	bool
+	default y if RISCV_HART_MASK != -1
+	select DEPRECATED
+	help
+	  Indicates that the platform overrides the deprecated RISCV_HART_MASK
+	  to change the processor ID reported by arch_proc_id().
 
 config RISCV_USER_COUNTER_ACCESS
 	bool

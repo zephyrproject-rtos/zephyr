@@ -1380,6 +1380,16 @@ Architectures
   :file:`include/zephyr/arch/pmu.h` is now :file:`include/zephyr/arch/perf_counter.h`, and its
   ``pmu_*`` functions and types gained a ``perf_counter_`` prefix. (:github:`125939`)
 
+* :kconfig:option:`CONFIG_RISCV_HART_MASK` is deprecated. The RISC-V PLIC, machine timer
+  and CLINT drivers now match interrupt targets using hardware hart IDs, even when the mask
+  is set. Use the full hart ID in each CPU node's ``reg`` property and list targets in
+  ``interrupts-extended`` in hardware order. For example, harts 0x80 and 0x81 can use
+  timer comparators 0 and 1 by listing their timer interrupts in that order. For gaps in
+  a timer or CLINT register bank, see :ref:`riscv-hart-ids`.
+
+  The mask still affects :c:func:`arch_proc_id` in machine mode. Before removing a platform's
+  mask override, check other users of this function for assumptions about register numbering.
+
 * On Xtensa, the HiFi register sharing code was generalized to any coprocessor, and the fields
   it adds to the architecture structures were renamed: ``hifi_regs`` in ``struct _thread_arch``
   is now ``cp_regs``, and ``hifi_owner`` and ``save_hifi`` in ``struct _cpu_arch`` are now

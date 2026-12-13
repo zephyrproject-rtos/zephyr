@@ -165,6 +165,7 @@ struct z_riscv_hart_target {
  *
  * Use the target CPU's hart ID when sending an IPI to another CPU.
  * On builds without per-CPU hart IDs, the only CPU is the caller.
+ * Use the unmasked ID to match the CPU node's `reg` property.
  *
  * @param cpu Logical CPU number from 0 to `arch_num_cpus() - 1`.
  * @return Hardware hart ID of @p cpu.
@@ -175,7 +176,7 @@ static inline uint32_t z_riscv_cpu_hart_id(uint32_t cpu)
 	return _kernel.cpus[cpu].arch.hartid;
 #else
 	ARG_UNUSED(cpu);
-	return arch_proc_id();
+	return z_riscv_current_hart_id();
 #endif
 }
 

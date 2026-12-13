@@ -38,7 +38,7 @@ static uintptr_t get_hart_mtimecmp(void)
 #if Z_RISCV_HART_MAP_REQUIRED(DT_DRV_INST(0))
 	uint32_t index = mtimecmp_index[arch_curr_cpu()->id];
 #else
-	uint32_t index = arch_proc_id();
+	uint32_t index = z_riscv_current_hart_id();
 #endif
 
 	return MTIMECMP_REG + index * sizeof(uint64_t);
