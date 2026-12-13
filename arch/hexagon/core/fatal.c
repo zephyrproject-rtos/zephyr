@@ -17,6 +17,7 @@
 #include <kswap.h>
 #include <hexagon_vm.h>
 #include <hexagon_fatal.h>
+#include <hexagon_gdbstub.h>
 #include <irq.h>
 #include <kernel_internal.h>
 
@@ -267,6 +268,10 @@ FUNC_NORETURN void z_hexagon_fatal_error(unsigned int reason)
 
 	/* Entered by a call, not a trap: interrupts can still be enabled. */
 	(void)arch_irq_lock();
+
+	if (IS_ENABLED(CONFIG_GDBSTUB)) {
+		z_hexagon_gdb_abort(reason);
+	}
 
 	z_hexagon_get_current_esf(&esf);
 	esf.r31_lr = (uint32_t)(uintptr_t)__builtin_return_address(0);
