@@ -4,7 +4,7 @@
 
 if WIFI_AIROC_NATIVE
 
-config WIFI_AIROC_NATIVE_COUNTRY
+config WIFI_AIROC_COUNTRY
 	string "Regulatory country code"
 	default "US"
 	help

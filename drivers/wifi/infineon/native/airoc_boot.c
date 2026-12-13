@@ -421,8 +421,8 @@ int airoc_setup(const struct device *dev)
 	 * order, with reorder data in the BDC header that this driver skips.
 	 */
 	(void)airoc_set(dev, "ampdu_hostreorder", &val, sizeof(val));
-	strncpy(country.abbrev, CONFIG_WIFI_AIROC_NATIVE_COUNTRY, sizeof(country.abbrev) - 1U);
-	strncpy(country.code, CONFIG_WIFI_AIROC_NATIVE_COUNTRY, sizeof(country.code) - 1U);
+	strncpy(country.abbrev, CONFIG_WIFI_AIROC_COUNTRY, sizeof(country.abbrev) - 1U);
+	strncpy(country.code, CONFIG_WIFI_AIROC_COUNTRY, sizeof(country.code) - 1U);
 	ret = airoc_set(dev, "country", &country, sizeof(country));
 	if (ret != 0) {
 		LOG_WRN("country %s refused", country.code);
