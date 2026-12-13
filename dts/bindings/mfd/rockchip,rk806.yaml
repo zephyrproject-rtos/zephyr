@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Rockchip RK806 power management IC connected over SPI.
+
+  The controller must support keeping chip select asserted between a
+  command and a receive-only transfer. The driver manages chip select
+  across these phases. The rk806 bus identifies the PMIC's child devices.
+
+  Example:
+
+    &spi2 {
+        status = "okay";
+
+        pmic@0 {
+            compatible = "rockchip,rk806";
+            reg = <0>;
+            spi-max-frequency = <1000000>;
+        };
+    };
+
+compatible: "rockchip,rk806"
+
+include: spi-device.yaml
+
+bus: rk806
