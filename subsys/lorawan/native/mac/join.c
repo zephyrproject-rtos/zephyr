@@ -433,6 +433,16 @@ static void join_destroy_keys(struct join_state *state)
 	psa_destroy_key(state->rx_ctx.nwk_ecb);
 }
 
+/*
+ * The join accept windows use the region's default RX1DROffset and RX2
+ * datarate, not the ones a previous session's join accept set.
+ */
+static void join_reset_session_defaults(struct lwan_ctx *ctx)
+{
+	ctx->session.rx1_dr_offset = 0;
+	ctx->session.rx2_datarate = ctx->region->default_rx2_dr;
+}
+
 void mac_do_join(struct lwan_ctx *ctx, const struct lwan_req *req)
 {
 	const struct lwan_join_req *join_req = req->data;
@@ -441,6 +451,7 @@ void mac_do_join(struct lwan_ctx *ctx, const struct lwan_req *req)
 
 	/* Clear the JOINED flag as we are now clearing session state */
 	atomic_clear_bit(ctx->flags, LWAN_FLAG_JOINED);
+	join_reset_session_defaults(ctx);
 
 	join_state_init(&state, join_req);
 
