@@ -40,6 +40,16 @@ Supported Features
 
 The onboard Ethernet interface is not currently supported by Zephyr.
 
+Power management
+================
+
+The RK806 PMIC on SPI2 supplies the microSD I/O voltage through PLDO5
+(``vccio_sd_s0``). Applications using this supply through the regulator API
+must enable :kconfig:option:`CONFIG_CLOCK_CONTROL` and
+:kconfig:option:`CONFIG_REGULATOR` (which automatically selects
+:kconfig:option:`CONFIG_SPI` and :kconfig:option:`CONFIG_MFD`).
+Coordinate voltage changes with the SD host controller.
+
 Serial Port
 ===========
 

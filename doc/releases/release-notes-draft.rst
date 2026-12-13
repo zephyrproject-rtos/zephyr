@@ -595,6 +595,9 @@ Other notable changes
 
 * Boards
 
+  * On :zephyr:board:`rock_5b`, applications can control the microSD I/O supply
+    through the regulator API using the RK806 PMIC on SPI2.
+
   * :zephyr:board:`STM32L496G-DISCO <stm32l496g_disco>` supports the 1.54 inch 240x240 ST7789V TFT
     display, connected over the FMC parallel interface, and its capacitive touch panel. The display
     accepts RGB565 pixels only; other pixel formats are not supported on this interface yet.
