@@ -23,6 +23,14 @@ config MAIN_STACK_SIZE
 config GDBSTUB_BUF_SZ
 	default 1024 if GDBSTUB
 
+config HEXAGON_GDBSTUB_WATCH
+	def_bool y
+	depends on GDBSTUB && HEXAGON_MMU && !USERSPACE && !DEMAND_PAGING
+	select THREAD_MONITOR
+	help
+	  Emulate watchpoints by removing R or W from the watched kernel pages.
+	  The thread list finds the pages that events use.
+
 config PRIVILEGED_STACK_SIZE
 	# Sizes thread->arch.priv_stack, the kernel-side stack each K_USER
 	# thread uses for event/syscall handling (see arch_user_mode_enter()).
