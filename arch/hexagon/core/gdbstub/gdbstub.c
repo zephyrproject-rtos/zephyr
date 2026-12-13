@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/debug/gdbstub.h>
@@ -44,12 +46,15 @@ struct hexagon_gdb_bp {
 	bool inserted;
 };
 
+/* Excluded from watched pages as a whole, see hexagon_gdb_state_overlaps() */
 static struct {
 	struct gdb_ctx ctx;
 	struct hexagon_gdb_bp bps[MAX_BREAKPOINTS];
 	struct hexagon_gdb_bp step_bps[HEXAGON_GDB_MAX_STEP_TARGETS];
 	size_t step_bp_count;
 	uint32_t step_saved_ie;
+	/* The watchpoint reported by the current stop */
+	struct hexagon_gdb_wp stop_wp;
 	/* Signal of the last resume packet */
 	uint8_t resume_sig;
 	bool step_pending;
@@ -81,6 +86,11 @@ BUILD_ASSERT(offsetof(struct event_context, pred_regs) == (HEXAGON_GDB_R16 * siz
 BUILD_ASSERT(sizeof(((struct event_context *)0)->r16_r27) ==
 	     ((HEXAGON_GDB_R28 - HEXAGON_GDB_R16) * sizeof(uint32_t)));
 
+bool hexagon_gdb_state_overlaps(uintptr_t start, size_t size)
+{
+	return (start < ((uintptr_t)&stub + sizeof(stub))) && ((uintptr_t)&stub < (start + size));
+}
+
 /* Registers up to CS1 are written back, except the user SP, kept in GOSP. */
 static bool reg_writable(uint32_t regno)
 {
@@ -103,6 +113,13 @@ static void text_set_writable(bool writable)
 	if (IS_ENABLED(CONFIG_HEXAGON_MMU) && (writable != stub.text_writable)) {
 		hexagon_gdb_text_perm_set(writable);
 		stub.text_writable = writable;
+	}
+}
+
+static void watch_arm(bool armed)
+{
+	if (IS_ENABLED(CONFIG_HEXAGON_GDBSTUB_WATCH)) {
+		hexagon_gdb_watch_arm(armed);
 	}
 }
 
@@ -318,7 +335,11 @@ static void regs_to_ctx(struct event_context *ctx)
 /* Report a stop at pc and run the debugger loop */
 static void gdb_enter(struct event_context *ctx, uint32_t pc, unsigned int sig)
 {
+	uint32_t stop_pc = pc;
+	bool watch_defer;
+
 	stub.in_stub = true;
+	watch_arm(false);
 	text_set_writable(true);
 	step_disarm(ctx);
 	bps_remove();
@@ -331,12 +352,16 @@ static void gdb_enter(struct event_context *ctx, uint32_t pc, unsigned int sig)
 	regs_to_ctx(ctx);
 	pc = stub.ctx.regs[HEXAGON_GDB_PC];
 
-	if (stub.step_pending || (bp_at(stub.bps, ARRAY_SIZE(stub.bps), pc, false) != NULL)) {
+	/* Resuming at a watchpoint hit steps over the access first. */
+	watch_defer = (stub.stop_wp.len != 0U) && (pc == stop_pc);
+	if (stub.step_pending || watch_defer ||
+	    (bp_at(stub.bps, ARRAY_SIZE(stub.bps), pc, false) != NULL)) {
 		stub.step_silent = step_arm(ctx, pc) && !stub.step_pending;
 	}
 
 	bps_insert(pc);
 	text_set_writable(false);
+	watch_arm(!watch_defer);
 	stub.in_stub = false;
 }
 
@@ -346,7 +371,21 @@ static void step_over_done(struct event_context *ctx, uint32_t pc)
 	step_disarm(ctx);
 	bps_insert(0U);
 	text_set_writable(false);
+	watch_arm(true);
 	ctx->gelr = pc;
+}
+
+/* Step over an access to a watched page that hits no watchpoint */
+static void watch_step_over(struct event_context *ctx)
+{
+	uint32_t pc = ctx->gelr;
+
+	watch_arm(false);
+	if (stub.step_bp_count == 0U) {
+		regs_from_ctx(ctx, pc);
+		stub.step_silent = step_arm(ctx, pc);
+	}
+	text_set_writable(false);
 }
 
 bool z_hexagon_gdb_trap(struct event_context *ctx)
@@ -420,13 +459,27 @@ static unsigned int fault_signal(unsigned int event_num, uint32_t cause)
 bool z_hexagon_gdb_fault(unsigned int event_num, struct event_context *ctx)
 {
 	uint32_t cause = FIELD_GET(GSR_CAUSE, ctx->gsr);
+	unsigned int sig;
 
 	if (!stub.ready || stub.in_stub) {
 		return false;
 	}
 
+	sig = fault_signal(event_num, cause);
+	if (IS_ENABLED(CONFIG_HEXAGON_GDBSTUB_WATCH) &&
+	    (event_num == HEXAGON_EVENT_GENERAL_EXCEPTION) &&
+	    hexagon_gdb_watch_fault(cause, ctx->badva, &stub.stop_wp)) {
+		if (stub.stop_wp.len == 0U) {
+			watch_step_over(ctx);
+			return true;
+		}
+
+		sig = GDB_EXCEPTION_BREAKPOINT;
+	}
+
 	/* Resuming with a signal takes the fatal path */
-	gdb_enter(ctx, ctx->gelr, fault_signal(event_num, cause));
+	gdb_enter(ctx, ctx->gelr, sig);
+	stub.stop_wp.len = 0U;
 
 	return stub.resume_sig == 0U;
 }
@@ -519,7 +572,14 @@ static int bp_update(uint8_t type, uintptr_t addr, uint32_t kind, bool add)
 	uint32_t patch;
 	uint8_t align;
 
-	ARG_UNUSED(kind);
+	if ((type >= HEXAGON_GDB_WP_WRITE) && (type <= HEXAGON_GDB_WP_ACCESS)) {
+		if (!IS_ENABLED(CONFIG_HEXAGON_GDBSTUB_WATCH)) {
+			return HEXAGON_GDB_BP_UNSUPPORTED;
+		}
+
+		return add ? hexagon_gdb_watch_add(type, addr, kind)
+			   : hexagon_gdb_watch_remove(type, addr, kind);
+	}
 
 	/* HVM has no debug registers, so hardware breakpoints are software ones */
 	if ((type != HEXAGON_GDB_BP_SW) && (type != HEXAGON_GDB_BP_HW)) {
@@ -578,7 +638,35 @@ void arch_gdb_post_memory_write(uintptr_t addr, size_t len, uint8_t align)
 	(void)hexagon_vm_cache_idsync(addr, len);
 }
 
+uint32_t arch_gdb_num_watchpoints(void)
+{
+	return IS_ENABLED(CONFIG_HEXAGON_GDBSTUB_WATCH) ? HEXAGON_GDB_MAX_WATCHPOINTS : 0U;
+}
+
+size_t arch_gdb_stop_info(struct gdb_ctx *ctx, char *buf, size_t buflen)
+{
+	static const char *const keys[] = {
+		[HEXAGON_GDB_WP_WRITE] = "watch",
+		[HEXAGON_GDB_WP_READ] = "rwatch",
+		[HEXAGON_GDB_WP_ACCESS] = "awatch",
+	};
+
+	ARG_UNUSED(ctx);
+
+	if (stub.stop_wp.len == 0U) {
+		return 0;
+	}
+
+	return hexagon_gdb_fmt_len(snprintf(buf, buflen, "%s:%08" PRIx32 ";",
+					    keys[stub.stop_wp.type], stub.stop_wp.addr),
+				   buflen);
+}
+
 void arch_gdb_detach(void)
 {
 	memset(stub.bps, 0, sizeof(stub.bps));
+
+	if (IS_ENABLED(CONFIG_HEXAGON_GDBSTUB_WATCH)) {
+		hexagon_gdb_watch_forget();
+	}
 }

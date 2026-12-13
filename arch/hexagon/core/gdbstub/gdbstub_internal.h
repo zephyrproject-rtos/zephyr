@@ -16,6 +16,7 @@
 #define HEXAGON_GDB_MAX_PACKET_WORDS 4U
 /* Fall-through, two loop ends, three words and a duplex */
 #define HEXAGON_GDB_MAX_STEP_TARGETS 8U
+#define HEXAGON_GDB_MAX_WATCHPOINTS  4U
 
 /* Breakpoint types of the Z and z packets */
 enum hexagon_gdb_bp_type {
@@ -30,6 +31,13 @@ enum hexagon_gdb_bp_type {
 #define HEXAGON_GDB_BP_OK          0
 #define HEXAGON_GDB_BP_ERROR       (-1)
 #define HEXAGON_GDB_BP_UNSUPPORTED (-2)
+
+/* A len of 0 is a free slot */
+struct hexagon_gdb_wp {
+	uint32_t addr;
+	uint32_t len;
+	uint8_t type;
+};
 
 static inline bool hexagon_gdb_is_text(uint32_t addr)
 {
@@ -59,5 +67,26 @@ size_t hexagon_gdb_step_targets(const uint32_t *regs, uint32_t pc, const uint32_
 
 /* Add or remove W on kernel text */
 void hexagon_gdb_text_perm_set(bool writable);
+
+/* Watchpoints, watch.c with HEXAGON_GDBSTUB_WATCH */
+
+int hexagon_gdb_watch_add(uint8_t type, uint32_t addr, uint32_t len);
+int hexagon_gdb_watch_remove(uint8_t type, uint32_t addr, uint32_t len);
+void hexagon_gdb_watch_forget(void);
+
+/* Protect or restore the watched pages */
+void hexagon_gdb_watch_arm(bool armed);
+
+/* Whether a fault is on an armed watched page; hit is the watchpoint hit, if any */
+bool hexagon_gdb_watch_fault(uint32_t cause, uint32_t badva, struct hexagon_gdb_wp *hit);
+
+/* Whether [start, start + size) holds stub state used on events, gdbstub.c */
+bool hexagon_gdb_state_overlaps(uintptr_t start, size_t size);
+
+/* snprintf() result as a length, 0 if it failed or was truncated */
+static inline size_t hexagon_gdb_fmt_len(int len, size_t buflen)
+{
+	return ((len < 0) || ((size_t)len >= buflen)) ? 0U : (size_t)len;
+}
 
 #endif /* ZEPHYR_ARCH_HEXAGON_CORE_GDBSTUB_GDBSTUB_INTERNAL_H_ */
