@@ -25,6 +25,15 @@ batch using :c:func:`fuel_gauge_set_props`. Buffer properties, e.g. a battery co
 are set by using :c:func:`fuel_gauge_set_buffer_prop`.
 
 
+.. _fuel_gauge_capacity_units:
+
+Capacity Units
+==============
+
+Charge and energy use separate properties with fixed units. Full and remaining charge are
+reported in uAh, and design charge in mAh. Full, remaining, and design energy are reported in
+units of 10 uWh. See the :ref:`fuel_gauge_api_reference` for property and field definitions.
+
 Battery Cutoff
 ==============
 

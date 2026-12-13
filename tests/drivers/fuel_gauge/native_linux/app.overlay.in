@@ -7,3 +7,23 @@
 	path = "@CMAKE_CURRENT_SOURCE_DIR@/power_supply/BAT0";
 	status = "okay";
 };
+
+/ {
+	fuel_gauge_bad: fuel-gauge-bad {
+		compatible = "zephyr,native-linux-fuel-gauge";
+		path = "@CMAKE_CURRENT_SOURCE_DIR@/power_supply/BAT_BAD";
+		status = "okay";
+	};
+
+	fuel_gauge_limits: fuel-gauge-limits {
+		compatible = "zephyr,native-linux-fuel-gauge";
+		path = "@CMAKE_CURRENT_SOURCE_DIR@/power_supply/BAT_LIMITS";
+		status = "okay";
+	};
+
+	fuel_gauge_charge_only: fuel-gauge-charge-only {
+		compatible = "zephyr,native-linux-fuel-gauge";
+		path = "@CMAKE_CURRENT_SOURCE_DIR@/power_supply/BAT_CHARGE_ONLY";
+		status = "okay";
+	};
+};

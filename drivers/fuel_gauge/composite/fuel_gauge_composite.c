@@ -191,16 +191,16 @@ static int composite_get_prop(const struct device *dev, fuel_gauge_prop_t prop,
 			rc = 0;
 		}
 		break;
-	case FUEL_GAUGE_DESIGN_CAPACITY:
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH:
 		rc = composite_channel_get(dev, SENSOR_CHAN_GAUGE_FULL_CHARGE_CAPACITY,
 					   &sensor_val);
 		if (rc == 0) {
-			val->design_cap = sensor_val.val1;
+			val->design_cap_mah = sensor_val.val1;
 		} else if (rc == -ENOTSUP) {
 			if (config->charge_capacity_microamp_hours == 0) {
 				return -ENOTSUP;
 			}
-			val->design_cap = config->charge_capacity_microamp_hours / 1000;
+			val->design_cap_mah = config->charge_capacity_microamp_hours / 1000;
 			rc = 0;
 		}
 		break;

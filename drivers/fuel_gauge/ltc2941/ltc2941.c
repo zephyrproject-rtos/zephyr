@@ -254,12 +254,12 @@ static int ltc2941_get_prop_locked(const struct device *dev, fuel_gauge_prop_t p
 		}
 		ret = 0;
 		break;
-	case FUEL_GAUGE_DESIGN_CAPACITY:
+	case FUEL_GAUGE_DESIGN_CAPACITY_MAH:
 		if (cfg->design_capacity_uah == 0U) {
 			return -ENOTSUP;
 		}
 
-		val->design_cap = (uint16_t)(cfg->design_capacity_uah / 1000U);
+		val->design_cap_mah = (uint16_t)(cfg->design_capacity_uah / 1000U);
 		ret = 0;
 		break;
 	case FUEL_GAUGE_ABSOLUTE_STATE_OF_CHARGE_PCT:

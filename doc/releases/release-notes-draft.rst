@@ -152,6 +152,13 @@ Libraries / Subsystems
   * Added a PSA Protected Storage backend, enabled with
     :kconfig:option:`CONFIG_FIDO2_STORAGE_PSA_PROTECTED_STORAGE`.
 
+* Fuel Gauge
+
+  * Applications can request charge and energy capacity separately with fixed units, without
+    interpreting a capacity value according to the battery mode. SBS, BQ40Z50, and native Linux
+    support the energy interface. See :ref:`fuel_gauge_capacity_units` and the
+    :ref:`migration guide <migration_4.6>`.
+
 * I2S
 
   * Added :c:func:`i2s_get_state`, which reports the current state of an I2S stream.
