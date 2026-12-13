@@ -87,7 +87,10 @@ static const struct sensor_driver_api ntc_thermistor_driver_api = {
 static int ntc_thermistor_init(const struct device *dev)
 {
 	const struct ntc_thermistor_config *cfg = dev->config;
+	struct ntc_thermistor_data *data = dev->data;
 	int err;
+
+	k_mutex_init(&data->mutex);
 
 	if (!adc_is_ready_dt(&cfg->adc_channel)) {
 		LOG_ERR("ADC controller device is not ready\n");
