@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Regulators of the Rockchip RK806 PMIC.
+
+  The regulators node uses this compatible to bind the Zephyr regulator
+  driver. Each enabled child represents one output. The node name selects
+  the hardware output: dcdc-reg1 through dcdc-reg10, nldo-reg1 through
+  nldo-reg5 or pldo-reg1 through pldo-reg6.
+
+  Example:
+
+    regulators {
+        compatible = "rockchip,rk806-regulator";
+
+        vccio_sd: pldo-reg5 {
+            regulator-name = "vccio_sd";
+            regulator-min-microvolt = <1800000>;
+            regulator-max-microvolt = <3300000>;
+            regulator-always-on;
+        };
+    };
+
+compatible: "rockchip,rk806-regulator"
+
+on-bus: rk806
+
+include: base.yaml
+
+child-binding:
+  include:
+    - name: regulator.yaml
+      property-allowlist:
+        - regulator-name
+        - regulator-init-microvolt
+        - regulator-min-microvolt
+        - regulator-max-microvolt
+        - regulator-always-on
+        - regulator-boot-on
+        - regulator-boot-off
+        - startup-delay-us
+        - off-on-delay-us

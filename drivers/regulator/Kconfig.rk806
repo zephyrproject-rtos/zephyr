@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config REGULATOR_RK806
+	bool "Rockchip RK806 regulators"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK806_REGULATOR_ENABLED
+	depends on MFD_RK806
+	help
+	  Enable the buck and LDO regulators of the Rockchip RK806 PMIC.
+
+config REGULATOR_RK806_INIT_PRIORITY
+	int "RK806 regulator initialization priority"
+	default 84
+	depends on REGULATOR_RK806
+	help
+	  Must be greater than MFD_INIT_PRIORITY and lower than the
+	  initialization priority of devices using these supplies.
