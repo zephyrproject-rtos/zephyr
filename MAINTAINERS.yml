@@ -3619,6 +3619,7 @@ Hexagon arch:
     - cmake/compiler/clang/target_hexagon.cmake
     - cmake/toolchain/hexagon/
     - doc/develop/toolchains/hexagon_llvm.rst
+    - doc/hardware/arch/hexagon.rst
     - drivers/*/hexagon_*.c
     - drivers/*/hexagon_*.h
     - soc/qemu/hexagon/
