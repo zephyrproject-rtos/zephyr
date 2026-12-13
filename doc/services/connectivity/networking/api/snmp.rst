@@ -104,22 +104,25 @@ There are no informs.
 Storage
 *******
 
-The agent keeps no copy of the objects a manager can change, ``sysName``, ``sysContact``,
-``sysLocation`` and ``snmpEnableAuthenTraps``. It reads them from a :c:struct:`snmp_storage`
-whenever a request or the agent itself needs one, and writes them there on a SET and in the
-application's setters. An item nothing is stored for has its initial value. One that cannot be
-loaded, or whose stored value is not a value of its object, is an error: a request that reads the
-object is answered with genErr, and no authenticationFailure notification is sent while
-``snmpEnableAuthenTraps`` cannot be read. With :kconfig:option:`CONFIG_SNMP_STORAGE_RAM`, the
-default, the agent has a storage in RAM, so the values last until a reset. An application that wants
-them to survive one, or that holds them elsewhere already, registers its own storage with
-:c:func:`snmp_agent_set_storage` while the agent is stopped: two callbacks that read and write one
-item each, backed by whatever the application uses. The read callback is called for every read, so
-a storage on a slow medium should cache the items. A SET is acknowledged only once the storage
-accepted the value; a failed write is reported to the manager as commitFailed, or as undoFailed when
-another binding of the same request was already committed, and to the application as an error.
-Community strings and notification receivers are not kept in the storage; they stay with the
-application.
+The agent holds no copy of the objects a manager can change. It reads each one from a
+:c:struct:`snmp_storage` whenever a request or the agent itself needs it, and writes it there
+when it changes, on a SET or in one of the application's setters. MIB modules can keep values
+of their own in the storage as well, as their sections below describe. The items are listed in
+:c:enum:`snmp_storage_item`.
+
+An object nothing is stored for has its initial value. One that cannot be loaded, or whose
+stored value is not one of its values, is an error: a request that reads it is answered with
+genErr. A SET is acknowledged only once the storage accepted the value; a failed write is
+reported to the manager as commitFailed, or as undoFailed when another binding of the same
+request was already committed, and to the application as an error.
+
+With :kconfig:option:`CONFIG_SNMP_STORAGE_RAM`, the default, the agent has a storage in RAM, so
+the values last until a reset. An application that wants them to survive one, or that holds
+them elsewhere already, registers its own storage with :c:func:`snmp_agent_set_storage` while
+the agent is stopped: two callbacks that read and write one item each, backed by whatever the
+application uses. The read callback is called for every read, so a storage on a slow medium
+should cache the items. What the application configures itself, such as the community strings
+and the notification receivers, is not kept in the storage.
 
 MIB-2 snmp group
 ****************
