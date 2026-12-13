@@ -306,6 +306,12 @@ struct arm_mmu_ptables {
 /* Execution-allowed attributes */
 #define K_MEM_PARTITION_P_RX_U_RX ((k_mem_partition_attr_t) \
 			{MT_P_RX_U_RX})
+
+#define K_MEM_PARTITION_IS_WRITABLE(attr) (((attr).attrs & MT_RW) != 0U)
+#define K_MEM_PARTITION_IS_EXECUTABLE(attr) \
+	(((attr).attrs & (MT_P_EXECUTE_NEVER | MT_U_EXECUTE_NEVER)) != \
+	 (MT_P_EXECUTE_NEVER | MT_U_EXECUTE_NEVER))
+
 /* Typedef for the k_mem_partition attribute */
 typedef struct { uint32_t attrs; } k_mem_partition_attr_t;
 
