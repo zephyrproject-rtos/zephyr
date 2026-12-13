@@ -230,6 +230,7 @@ static int max30210_attr_set_threshold(const struct device *dev, const struct se
 static int max30210_attr_set_sampling_frequency(const struct device *dev,
 						const struct sensor_value *val)
 {
+	struct max30210_data *data = dev->data;
 	int ret;
 
 	if (val->val1 < 0 || val->val1 > 8) {
@@ -299,7 +300,7 @@ static int max30210_attr_set_sampling_frequency(const struct device *dev,
 		return ret;
 	}
 
-	((struct max30210_data *)dev->data)->sampling_rate = sampling_rate;
+	data->sampling_rate = sampling_rate;
 	return 0;
 }
 
@@ -885,17 +886,11 @@ static int max30210_init(const struct device *dev)
 	uint8_t status;
 	int ret;
 
-	if (config->external_conversion && config->init_start) {
-		LOG_ERR("External and continuous conversion modes are mutually exclusive");
-		return -EINVAL;
-	}
-
 	if (!i2c_is_ready_dt(&config->i2c)) {
 		return -ENODEV;
 	}
 
-#ifdef CONFIG_GPIO
-	if (config->pdb_gpio.port != NULL) {
+	if (IS_ENABLED(CONFIG_GPIO) && config->pdb_gpio.port != NULL) {
 		if (!gpio_is_ready_dt(&config->pdb_gpio)) {
 			LOG_ERR("PDB GPIO controller is not ready");
 			return -ENODEV;
@@ -910,8 +905,6 @@ static int max30210_init(const struct device *dev)
 		/* The sensor requires 700 us after leaving power-down before I2C access. */
 		k_busy_wait(MAX30210_POWER_UP_DELAY_US);
 	}
-#endif
-
 	/* Check PART_ID */
 	ret = max30210_reg_read(dev, PART_ID, &part_id, 1);
 
@@ -962,10 +955,6 @@ static int max30210_pm_action(const struct device *dev, enum pm_device_action ac
 
 	switch (action) {
 	case PM_DEVICE_ACTION_SUSPEND:
-		if (data->pm_suspended) {
-			return 0;
-		}
-
 		ret = max30210_reg_read(dev, TEMP_CONVERT, &data->pm_temp_convert, 1);
 		if (ret < 0) {
 			LOG_ERR("Failed to read conversion mode before suspend: %d", ret);
@@ -1005,14 +994,9 @@ static int max30210_pm_action(const struct device *dev, enum pm_device_action ac
 			return ret;
 		}
 
-		data->pm_suspended = true;
 		return 0;
 
 	case PM_DEVICE_ACTION_RESUME:
-		if (!data->pm_suspended) {
-			return 0;
-		}
-
 		ret = max30210_reg_write(dev, PIN_CONFIG, data->pm_pin_config);
 		if (ret < 0) {
 			LOG_ERR("Failed to restore pin configuration: %d", ret);
@@ -1034,7 +1018,6 @@ static int max30210_pm_action(const struct device *dev, enum pm_device_action ac
 			return ret;
 		}
 
-		data->pm_suspended = false;
 		return 0;
 
 	default:
@@ -1045,10 +1028,11 @@ static int max30210_pm_action(const struct device *dev, enum pm_device_action ac
 
 #define MAX30210_CONFIG(inst)                                                                \
 	.pdb_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, pdb_gpios, {0}),                                \
-	.external_conversion = DT_INST_PROP_OR(inst, external_conversion, false),                  \
+	.external_conversion = DT_INST_PROP(inst, external_conversion),                            \
 	.external_conversion_edge =                                                               \
 		DT_INST_ENUM_IDX_OR(inst, external_conversion_active_edge, 0),                    \
-	.fifo_watermark = DT_INST_PROP_OR(inst, fifo_watermark, 32),                             \
+	IF_ENABLED(CONFIG_SENSOR_MAX30210_STREAM,                                                \
+		   (.fifo_watermark = DT_INST_PROP(inst, fifo_watermark),))                        \
 	.sampling_rate = DT_INST_PROP_OR(inst, sampling_rate, 0),                                  \
 	.hi_trip_count = DT_INST_PROP(inst, hi_trip_count),                                        \
 	.lo_trip_count = DT_INST_PROP(inst, lo_trip_count),                                        \
@@ -1074,6 +1058,9 @@ static DEVICE_API(sensor, max30210_driver_api) = {
 };
 
 #define MAX30210_DEFINE(inst)                                                                      \
+	BUILD_ASSERT(!(DT_INST_PROP(inst, external_conversion) &&                                 \
+		       DT_INST_PROP(inst, start_continuous_conversion)),                          \
+		     "External and continuous conversion modes are mutually exclusive");         \
 	static struct max30210_data max30210_prv_data_##inst = {                                  \
 		.sampling_rate = DT_INST_PROP_OR(inst, sampling_rate, 0),                          \
 	};                                                                                         \

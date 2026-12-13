@@ -34,7 +34,6 @@ void max30210_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 		(const struct sensor_read_config *)iodev_sqe->sqe.iodev->data;
 	const struct max30210_config *config = dev->config;
 	struct max30210_data *data = dev->data;
-	bool has_fifo_trigger = false;
 	bool has_watermark_trigger = false;
 	int ret;
 
@@ -69,10 +68,9 @@ void max30210_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 			rtio_iodev_sqe_err(iodev_sqe, -EINVAL);
 			return;
 		}
-		has_fifo_trigger = true;
 	}
 
-	if (!has_fifo_trigger) {
+	if (read_config->count == 0) {
 		rtio_iodev_sqe_err(iodev_sqe, -EINVAL);
 		return;
 	}
@@ -90,6 +88,7 @@ void max30210_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 
 	uint8_t status;
 
+	/* Preserve all read-to-clear flags for the trigger worker. */
 	ret = max30210_reg_read(dev, STATUS, &status, 1);
 	if (ret < 0) {
 		LOG_ERR("Failed to clear FIFO status before streaming: %d", ret);
@@ -103,6 +102,7 @@ void max30210_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 	if (ret < 0) {
 		LOG_ERR("Failed to enable FIFO interrupt: %d", ret);
 		max30210_stream_error(dev, ret);
+		max30210_defer_status(dev, status);
 		return;
 	}
 
@@ -111,6 +111,8 @@ void max30210_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 		LOG_ERR("Failed to enable FIFO GPIO interrupt: %d", ret);
 		max30210_stream_error(dev, ret);
 	}
+
+	max30210_defer_status(dev, status);
 }
 
 void max30210_stream_process(const struct device *dev, uint8_t status)

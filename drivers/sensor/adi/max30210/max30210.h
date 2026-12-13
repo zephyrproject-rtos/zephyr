@@ -18,6 +18,7 @@
 #include <zephyr/sys/byteorder.h>
 #ifdef CONFIG_SENSOR_MAX30210_STREAM
 #include <zephyr/rtio/rtio.h>
+#include <zephyr/sys/atomic.h>
 #endif
 
 /** Register addresses */
@@ -198,7 +199,9 @@ struct max30210_config {
 	struct gpio_dt_spec pdb_gpio;
 	bool external_conversion;
 	uint8_t external_conversion_edge;
+#ifdef CONFIG_SENSOR_MAX30210_STREAM
 	uint8_t fifo_watermark;
+#endif
 
 #if defined(CONFIG_MAX30210_TRIGGER)
 	struct gpio_dt_spec interrupt_gpio; /* GPIO for interrupt */
@@ -224,7 +227,6 @@ struct max30210_data {
 #ifdef CONFIG_PM_DEVICE
 	uint8_t pm_temp_convert;
 	uint8_t pm_pin_config;
-	bool pm_suspended;
 #endif
 
 	/** Temperature Configuration */
@@ -265,6 +267,7 @@ struct max30210_data {
 
 #ifdef CONFIG_SENSOR_MAX30210_STREAM
 	struct rtio_iodev_sqe *stream_sqe;
+	atomic_t pending_status;
 #endif
 
 #endif /* CONFIG_MAX30210_TRIGGER */
@@ -283,6 +286,7 @@ int max30210_get_decoder(const struct device *dev, const struct sensor_decoder_a
 #ifdef CONFIG_SENSOR_MAX30210_STREAM
 void max30210_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe);
 void max30210_stream_process(const struct device *dev, uint8_t status);
+void max30210_defer_status(const struct device *dev, uint8_t status);
 #endif
 
 #ifdef CONFIG_MAX30210_TRIGGER
