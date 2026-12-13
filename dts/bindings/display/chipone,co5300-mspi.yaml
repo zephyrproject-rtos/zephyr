@@ -16,6 +16,7 @@ properties:
     enum:
       - "bgr24"
       - "rgb565"
+      - "rgb565x"
 
   chunk-size:
     type: int

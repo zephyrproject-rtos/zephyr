@@ -32,3 +32,19 @@ properties:
       Some panel variants require the red and blue color channels to be swapped.
       Enable this property when the panel controller expects BGR color channel
       order instead of RGB.
+
+  x-offset:
+    type: int
+    default: 6
+    description: |
+      Column offset in pixels between the visible area and the controller memory.
+      The default matches the 466x466 circular panels, whose first 6 columns are cut off
+      physically. Panels that use the whole controller memory need 0.
+
+  mdac:
+    type: int
+    default: 0
+    description: |
+      Extra bits to set in the Memory Data Access Control register (0x36), for example the
+      row/column exchange (0x20) or the vertical refresh order (0x10) bits. The color order
+      bit is handled separately, see red-blue-swap.

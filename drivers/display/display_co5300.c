@@ -75,6 +75,8 @@ struct co5300_config {
 	const struct gpio_dt_spec backlight_gpios;
 	uint16_t panel_width;
 	uint16_t panel_height;
+	uint16_t x_offset;
+	uint8_t mdac;
 	bool red_blue_swap;
 };
 
@@ -96,8 +98,8 @@ static int co5300_set_window(const struct device *dev, const uint16_t x, const u
 	uint16_t cmd[2];
 	int ret;
 
-	cmd[0] = sys_cpu_to_be16(x + 6U);
-	cmd[1] = sys_cpu_to_be16(x + 6U + desc->width - 1U);
+	cmd[0] = sys_cpu_to_be16(x + config->x_offset);
+	cmd[1] = sys_cpu_to_be16(x + config->x_offset + desc->width - 1U);
 
 	ret = config->cmd_write(dev, MIPI_DCS_SET_COLUMN_ADDRESS, (uint8_t *)cmd, 4U);
 	if (ret < 0) {
@@ -418,6 +420,9 @@ static int co5300_set_brightness(const struct device *dev, const uint8_t contras
 
 static const pixel_format_t co5300_supported_pixel_formats[] = {
 	PIXEL_FORMAT_RGB_565,
+#if DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi) || DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+	PIXEL_FORMAT_RGB_565X,
+#endif
 	PIXEL_FORMAT_RGB_888,
 	0,
 };
@@ -447,13 +452,18 @@ static int co5300_set_pixel_format(const struct device *dev,
 
 	switch (pixel_format) {
 	case PIXEL_FORMAT_RGB_565:
+#if DT_ANY_INST_ON_BUS_STATUS_OKAY(mspi) || DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+	case PIXEL_FORMAT_RGB_565X:
+#endif
 		bytes_per_pixel = 2U;
-		cmd_params[0] = config->red_blue_swap ? 0 : MIPI_DCS_ADDRESS_MODE_BGR;
+		cmd_params[0] =
+			(config->red_blue_swap ? 0 : MIPI_DCS_ADDRESS_MODE_BGR) | config->mdac;
 		cmd_params[1] = MIPI_DCS_PIXEL_FORMAT_16BIT;
 		break;
 	case PIXEL_FORMAT_RGB_888:
 		bytes_per_pixel = 3U;
-		cmd_params[0] = config->red_blue_swap ? MIPI_DCS_ADDRESS_MODE_BGR : 0;
+		cmd_params[0] =
+			(config->red_blue_swap ? MIPI_DCS_ADDRESS_MODE_BGR : 0) | config->mdac;
 		cmd_params[1] = MIPI_DCS_PIXEL_FORMAT_24BIT;
 		break;
 	default:
@@ -740,6 +750,8 @@ static DEVICE_API(display, co5300_api) = {
 	.tear_effect_gpios = GPIO_DT_SPEC_INST_GET_OR(node_id, tear_effect_gpios, {0}),		\
 	.panel_width = DT_INST_PROP(node_id, width),						\
 	.panel_height = DT_INST_PROP(node_id, height),						\
+	.x_offset = DT_INST_PROP(node_id, x_offset),						\
+	.mdac = DT_INST_PROP(node_id, mdac),							\
 	.red_blue_swap = DT_INST_PROP(node_id, red_blue_swap)
 
 #define CO5300_CONFIG_SPI(node_id)								\
