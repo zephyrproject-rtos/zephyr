@@ -1672,6 +1672,13 @@ out:
 	ret = wait_for_disconnect_complete(iface);
 #ifdef CONFIG_AP
 	if (is_ap) {
+		/* Restore ap_scan to default value before notifying, as a handler can
+		 * enable the AP again.
+		 */
+		k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
+		wpa_s->conf->ap_scan = 1;
+		k_mutex_unlock(&wpa_supplicant_mutex);
+
 		supplicant_send_wifi_mgmt_ap_status(wpa_s,
 			NET_EVENT_WIFI_CMD_AP_DISABLE_RESULT,
 			ret == 0 ? WIFI_STATUS_AP_SUCCESS : WIFI_STATUS_AP_FAIL);
@@ -2814,25 +2821,22 @@ int supplicant_ap_disable(const struct device *dev __unused, struct net_if *ifac
 	int ret = -1;
 
 	k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
-
 	wpa_s = get_wpa_s_handle(iface);
+	k_mutex_unlock(&wpa_supplicant_mutex);
 	if (!wpa_s) {
-		ret = -1;
-		goto out;
+		return -1;
 	}
 
+	/* Must be called without the mutex held: it synchronously flushes the
+	 * status work, which itself takes the mutex.
+	 */
 	ret = wpas_disconnect_network(iface, WPAS_MODE_AP);
 	if (ret) {
 		wpa_printf(MSG_ERROR, "Failed to disconnect from network");
-		goto out;
+		return ret;
 	}
 
-	/* Restore ap_scan to default value */
-	wpa_s->conf->ap_scan = 1;
-
-out:
-	k_mutex_unlock(&wpa_supplicant_mutex);
-	return ret;
+	return 0;
 }
 
 int supplicant_ap_sta_disconnect(const struct device *dev __unused,
