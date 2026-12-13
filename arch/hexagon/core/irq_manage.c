@@ -66,6 +66,13 @@ void z_hexagon_event_handler(unsigned int event_num, struct event_context *ctx)
 #endif
 	}
 
+	/* Faults stop in the GDB stub, which may resume elsewhere */
+	if (IS_ENABLED(CONFIG_GDBSTUB) &&
+	    ((event_num == HEXAGON_EVENT_MACHINE_CHECK) || (event_num == HEXAGON_EVENT_DEBUG)) &&
+	    z_hexagon_gdb_fault(event_num, ctx)) {
+		return;
+	}
+
 	switch (event_num) {
 	case HEXAGON_EVENT_MACHINE_CHECK:
 		z_hexagon_fatal_error_ctx(K_ERR_CPU_EXCEPTION, event_num, ctx);
@@ -180,6 +187,10 @@ static void z_hexagon_exception_handler(unsigned int event_num,
 	if (IS_ENABLED(CONFIG_DEMAND_PAGING) &&
 	    hexagon_mmu_page_fault(ctx->badva, cause, (ctx->gsr & BIT(HEXAGON_VM_GSR_UM_BIT)) != 0U,
 				   (ctx->gsr & BIT(HEXAGON_VM_GSR_IE_BIT)) != 0U)) {
+		return;
+	}
+
+	if (IS_ENABLED(CONFIG_GDBSTUB) && z_hexagon_gdb_fault(event_num, ctx)) {
 		return;
 	}
 

@@ -18,8 +18,20 @@
 #define GSR_IE    BIT(HEXAGON_VM_GSR_IE_BIT)
 #define GSR_UM    BIT(HEXAGON_VM_GSR_UM_BIT)
 
-/* trap0 immediate of lldb breakpoints */
+/* HVM general exception causes, GSR.CAUSE, besides those of hexagon_vm.h */
+#define CAUSE_BUS_ERROR     0x01U
+#define CAUSE_FETCH_NO_X    0x11U
+#define CAUSE_FETCH_NO_UX   0x12U
+#define CAUSE_PC_MISALIGNED 0x1eU
+#define CAUSE_MISALIGNED_LD 0x20U
+#define CAUSE_MISALIGNED_ST 0x21U
+#define CAUSE_NO_UREAD      0x24U
+#define CAUSE_NO_UWRITE     0x25U
+
+/* trap0 immediates of lldb breakpoints and fatal error stops */
 #define BREAK_CAUSE 0xdbU
+#define ABORT_CAUSE 0xdcU
+#define GDB_SIGABRT 6U
 
 #define MAX_BREAKPOINTS 8U
 
@@ -35,9 +47,13 @@ static struct {
 	struct hexagon_gdb_bp step_bps[HEXAGON_GDB_MAX_STEP_TARGETS];
 	size_t step_bp_count;
 	uint32_t step_saved_ie;
+	/* Signal of the last resume packet */
+	uint8_t resume_sig;
 	bool step_pending;
 	/* Stopped in user mode, with the SP in GOSP */
 	bool stop_user;
+	/* arch_gdb_init() has run */
+	bool ready;
 	bool text_writable;
 } stub;
 
@@ -260,13 +276,13 @@ static void regs_to_ctx(struct event_context *ctx)
 }
 
 /* Report a stop at pc and run the debugger loop */
-static void gdb_enter(struct event_context *ctx, uint32_t pc)
+static void gdb_enter(struct event_context *ctx, uint32_t pc, unsigned int sig)
 {
 	text_set_writable(true);
 	step_disarm(ctx);
 	regs_from_ctx(ctx, pc);
 
-	stub.ctx.exception = GDB_EXCEPTION_BREAKPOINT;
+	stub.ctx.exception = sig;
 	stub.step_pending = false;
 	(void)z_gdb_main_loop(&stub.ctx);
 
@@ -282,10 +298,17 @@ static void gdb_enter(struct event_context *ctx, uint32_t pc)
 
 bool z_hexagon_gdb_trap(struct event_context *ctx)
 {
+	uint32_t cause = FIELD_GET(GSR_CAUSE, ctx->gsr);
 	uint32_t pc = ctx->gelr;
 	uint32_t trap_pc = pc - sizeof(uint32_t);
 
-	if (FIELD_GET(GSR_CAUSE, ctx->gsr) != BREAK_CAUSE) {
+	/* Fatal errors trap from the kernel, see z_hexagon_gdb_abort() */
+	if ((cause == ABORT_CAUSE) && ((ctx->gsr & GSR_UM) == 0U)) {
+		gdb_enter(ctx, pc, GDB_SIGABRT);
+		return true;
+	}
+
+	if (cause != BREAK_CAUSE) {
 		return false;
 	}
 
@@ -294,13 +317,74 @@ bool z_hexagon_gdb_trap(struct event_context *ctx)
 		pc = trap_pc;
 	}
 
-	gdb_enter(ctx, pc);
+	gdb_enter(ctx, pc, GDB_EXCEPTION_BREAKPOINT);
 
 	return true;
 }
 
+static unsigned int fault_signal(unsigned int event_num, uint32_t cause)
+{
+	if (event_num == HEXAGON_EVENT_MACHINE_CHECK) {
+		return GDB_EXCEPTION_MEMORY_FAULT;
+	}
+
+	if (event_num == HEXAGON_EVENT_DEBUG) {
+		return GDB_EXCEPTION_BREAKPOINT;
+	}
+
+	switch (cause) {
+	case CAUSE_BUS_ERROR:
+	case CAUSE_PC_MISALIGNED:
+	case CAUSE_MISALIGNED_LD:
+	case CAUSE_MISALIGNED_ST:
+		return GDB_EXCEPTION_MEMORY_FAULT;
+	case CAUSE_FETCH_NO_X:
+	case CAUSE_FETCH_NO_UX:
+	case HEXAGON_CAUSE_PAGE_FAULT:
+	case HEXAGON_CAUSE_NO_WRITE:
+	case CAUSE_NO_UREAD:
+	case CAUSE_NO_UWRITE:
+	case HEXAGON_CAUSE_STACK_LIMIT:
+		return GDB_EXCEPTION_INVALID_MEMORY;
+	default:
+		/* Invalid packet, privilege and unknown causes */
+		return GDB_EXCEPTION_INVALID_INSTRUCTION;
+	}
+}
+
+bool z_hexagon_gdb_fault(unsigned int event_num, struct event_context *ctx)
+{
+	uint32_t cause = FIELD_GET(GSR_CAUSE, ctx->gsr);
+
+	if (!stub.ready) {
+		return false;
+	}
+
+	/* Resuming with a signal takes the fatal path */
+	gdb_enter(ctx, ctx->gelr, fault_signal(event_num, cause));
+
+	return stub.resume_sig == 0U;
+}
+
+void z_hexagon_gdb_abort(unsigned int reason)
+{
+	register uint32_t r0 __asm__("r0") = reason;
+
+	if (stub.ready) {
+		__asm__ volatile("trap0(#%1)" : : "r"(r0), "i"(ABORT_CAUSE) : "memory");
+	}
+}
+
+void arch_gdb_resume_signal(struct gdb_ctx *ctx, uint8_t sig)
+{
+	ARG_UNUSED(ctx);
+
+	stub.resume_sig = sig;
+}
+
 void arch_gdb_init(void)
 {
+	stub.ready = true;
 	__asm__ volatile("trap0(#%0)" : : "i"(BREAK_CAUSE) : "memory");
 }
 
