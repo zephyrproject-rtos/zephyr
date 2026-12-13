@@ -3,10 +3,10 @@
 
 config HEXAGON_EVENT_SAVE_CALLEE_REGS
 	bool
-	default y if DEBUG_COREDUMP || EXTRA_EXCEPTION_INFO
+	default y if DEBUG_COREDUMP || EXTRA_EXCEPTION_INFO || GDBSTUB
 	help
 	  Save r16-r27 in the event frame of fault events, for the coredump
-	  and the fault register dump.
+	  and the fault register dump. The GDB stub adds trap0 events.
 
 config TEST_EXTRA_STACK_SIZE
 	default 2048
@@ -19,6 +19,9 @@ config IDLE_STACK_SIZE
 config MAIN_STACK_SIZE
 	default 4096 if COVERAGE_GCOV
 	default 2048
+
+config GDBSTUB_BUF_SZ
+	default 352 if GDBSTUB
 
 config PRIVILEGED_STACK_SIZE
 	# Sizes thread->arch.priv_stack, the kernel-side stack each K_USER

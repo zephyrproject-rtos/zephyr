@@ -55,6 +55,11 @@
 #define EVENT_CTX_R24_R25   0x98
 #define EVENT_CTX_R26_R27   0xA0
 #define EVENT_CTX_SIZE      0xA8  /* 8-byte aligned */
+#ifdef CONFIG_GDBSTUB
+#define EVENT_CALLEE_SAVE_MAX HEXAGON_EVENT_TRAP0
+#else
+#define EVENT_CALLEE_SAVE_MAX HEXAGON_EVENT_DEBUG
+#endif
 #else
 #define EVENT_CTX_SIZE      0x78  /* 8-byte aligned */
 #endif
@@ -218,7 +223,7 @@ GDATA(_kernel)
 	memw(r29+#EVENT_CTX_R28) = r28
 
 #ifdef CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS
-.if \event_num <= HEXAGON_EVENT_DEBUG
+.if \event_num <= EVENT_CALLEE_SAVE_MAX
 	/*
 	 * For the coredump or fault dump. C handlers preserve them, so
 	 * EVENT_EXIT has nothing to restore.

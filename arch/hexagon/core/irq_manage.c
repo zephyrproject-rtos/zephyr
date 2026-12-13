@@ -13,6 +13,7 @@
 #include <hexagon_vm.h>
 #include <hexagon_intc.h>
 #include <hexagon_fatal.h>
+#include <hexagon_gdbstub.h>
 #include <irq.h>
 #include <kernel_arch_func.h>
 #include <event_context.h>
@@ -39,6 +40,12 @@ void z_hexagon_event_handler(unsigned int event_num, struct event_context *ctx)
 	/* We're in kernel mode now; clear so arch_is_user_context()=false. */
 	_hexagon_user_mode_active = 0;
 #endif
+
+	/* Breakpoints run the stub with interrupts still disabled. */
+	if (IS_ENABLED(CONFIG_GDBSTUB) && (event_num == HEXAGON_EVENT_TRAP0) &&
+	    z_hexagon_gdb_trap(ctx)) {
+		return;
+	}
 
 	/*
 	 * Re-enable guest interrupts for syscall handling: H2 disables IE on
