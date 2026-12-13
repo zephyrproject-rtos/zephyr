@@ -10,8 +10,9 @@ config CLOCK_CONTROL
 
 endif # BOARD_KIT_PSE84_AI_PSE846GPS2DBZC4A_M55
 
-if BT
+if WIFI || BT
 
+# Select AIROC part and module
 choice AIROC_PART
 	default CYW55500
 endchoice
@@ -20,23 +21,14 @@ choice CYW55500_MODULE
 	default CYW55513_MURATA_2FY
 endchoice
 
+endif # WIFI || BT
+
+if BT
+
 config MAIN_STACK_SIZE
 	default 2048 if BT_HCI
 
 endif # BT
-
-if WIFI
-
-# Select AIROC part and module
-choice AIROC_PART
-	default CYW55500
-endchoice
-
-choice CYW55500_MODULE
-	default CYW55513_MURATA_2FY_SM
-endchoice
-
-endif # WIFI
 
 config FLASH_FILL_BUFFER_SIZE
 	default 16 if FLASH

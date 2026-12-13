@@ -963,6 +963,12 @@ Wi-Fi
   it lose 6 GHz scanning and association. Out-of-tree Wi-Fi drivers must select the
   ``CONFIG_WIFI_HAS_*`` symbols for every band their hardware supports.
 
+* Infineon AIROC: :kconfig:option:`CONFIG_CYW55513_MURATA_2FY_SM` has been deprecated in favor of
+  :kconfig:option:`CONFIG_CYW55513_MURATA_2FY`, which is now shared across both the Bluetooth and
+  Wi-Fi stacks under a single ``choice CYW55500_MODULE`` definition. Applications and boards
+  selecting the Murata Type 2FY module should use :kconfig:option:`CONFIG_CYW55513_MURATA_2FY`.
+  (:github:`129212`)
+
 .. zephyr-keep-sorted-stop
 
 Bluetooth
