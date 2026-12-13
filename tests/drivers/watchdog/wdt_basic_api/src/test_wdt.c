@@ -146,6 +146,15 @@
 #define WDT_TEST_MAX_WINDOW 3000U
 #define WDT_OPT_PAUSE_IN_SLEEP_SUPPORTED 0
 #endif
+#if DT_NODE_HAS_COMPAT(WDT_NODE, ti_j7_rti_wdt)
+#if defined(CONFIG_SOC_SERIES_AM62LX)
+#define WDT_TEST_MIN_WINDOW 700U
+#define WDT_TEST_MAX_WINDOW 1400U
+#else
+#define WDT_TEST_MIN_WINDOW 600U
+#define WDT_TEST_MAX_WINDOW 1200U
+#endif
+#endif
 
 #define WDT_TEST_STATE_IDLE        0
 #define WDT_TEST_STATE_CHECK_RESET 1
@@ -159,6 +168,13 @@
 #ifndef WDT_TEST_MAX_WINDOW
 #define WDT_TEST_MAX_WINDOW 2000U
 #endif
+
+#ifndef WDT_TEST_MIN_WINDOW
+#define WDT_TEST_MIN_WINDOW 0U
+#endif
+
+#define WDT_TEST_FEED_SETTLE_MS  1U
+#define WDT_TEST_ALIVE_MARGIN_MS 100U
 
 #ifndef TIMEOUTS
 #define TIMEOUTS 1
@@ -259,6 +275,7 @@ static void wdt_int_cb1(const struct device *wdt_dev, int channel_id)
 static int test_wdt_no_callback(void)
 {
 	int err;
+	int channel_id;
 	const struct device *const wdt = DEVICE_DT_GET(WDT_NODE);
 
 	TC_PRINT("Testcase: %s\n", __func__);
@@ -277,9 +294,10 @@ static int test_wdt_no_callback(void)
 
 	m_cfg_wdt0.callback = NULL;
 	m_cfg_wdt0.flags = WDT_FLAG_RESET_SOC;
+	m_cfg_wdt0.window.min = WDT_TEST_MIN_WINDOW;
 	m_cfg_wdt0.window.max = WDT_TEST_MAX_WINDOW;
-	err = wdt_install_timeout(wdt, &m_cfg_wdt0);
-	if (err < 0) {
+	channel_id = wdt_install_timeout(wdt, &m_cfg_wdt0);
+	if (channel_id < 0) {
 		TC_PRINT("Watchdog install error\n");
 		return TC_FAIL;
 	}
@@ -293,6 +311,20 @@ static int test_wdt_no_callback(void)
 		TC_PRINT("Watchdog setup error\n");
 		return TC_FAIL;
 	}
+
+#if WDT_TEST_MIN_WINDOW > 0
+	k_msleep((int32_t)WDT_TEST_MIN_WINDOW);
+	err = wdt_feed(wdt, channel_id);
+	if (err < 0) {
+		TC_PRINT("Watchdog feed error\n");
+		return TC_FAIL;
+	}
+	k_msleep((int32_t)WDT_TEST_FEED_SETTLE_MS);
+	TC_PRINT("Feed at window.min accepted\n");
+
+	k_msleep((int32_t)(WDT_TEST_MAX_WINDOW - WDT_TEST_ALIVE_MARGIN_MS));
+	TC_PRINT("Alive before window.max\n");
+#endif
 
 	TC_PRINT("Waiting to restart MCU\n");
 	m_testvalue = 0U;
