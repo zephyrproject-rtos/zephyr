@@ -571,13 +571,14 @@ static int as923_select_join_channel(const struct lwan_channel *ch, size_t count
 	 */
 	ret = as923_select_channel(ch, count, AS923_DEFAULT_CH_COUNT, AS923_JOIN_DR, freq,
 				   delay_ms);
-	if (ret != 0) {
+	if (ret != 0 && ret != -ENOBUFS) {
 		return ret;
 	}
 
+	/* The datarate is reported while the band is in its off-time too */
 	*dr = AS923_JOIN_DR;
 
-	return 0;
+	return ret;
 }
 
 static void as923_record_tx(uint32_t freq, uint32_t airtime_ms)
