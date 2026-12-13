@@ -5,8 +5,15 @@ arch: xtensa
 toolchain:
   - zephyr
 supported:
+  - adc
   - entropy
   - gpio
+  - i2c
+  - input
+  - rtc
+  - sdhc
+  - sensor
+  - spi
   - uart
   - watchdog
 vendor: waveshare

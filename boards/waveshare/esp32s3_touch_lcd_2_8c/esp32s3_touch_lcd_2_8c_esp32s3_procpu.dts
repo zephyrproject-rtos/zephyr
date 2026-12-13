@@ -15,6 +15,11 @@
 	model = "ESP32-S3-Touch-LCD-2.8C PROCPU";
 
 	aliases {
+		accel0 = &qmi8658a;
+		buzzer0 = &buzzer;
+		i2c-0 = &i2c0;
+		rtc = &rtc0;
+		sdhc0 = &sdcard0;
 		sw0 = &button0;
 		uart-0 = &uart0;
 		watchdog0 = &wdt0;
@@ -36,6 +41,19 @@
 			label = "BOOT Button";
 			zephyr,code = <INPUT_KEY_0>;
 		};
+	};
+
+	buzzer: buzzer {
+		compatible = "gpio-buzzer";
+		gpios = <&exio 7 GPIO_ACTIVE_HIGH>;
+	};
+
+	vbatt: vbatt {
+		compatible = "voltage-divider";
+		io-channels = <&adc0 3>;
+		output-ohms = <100000>;
+		full-ohms = <(200000 + 100000)>;
+		skip-calibration;
 	};
 };
 
@@ -77,4 +95,63 @@
 
 &wifi {
 	status = "okay";
+};
+
+&i2c0 {
+	clock-frequency = <I2C_BITRATE_FAST>;
+	pinctrl-0 = <&i2c0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	exio: gpio@20 {
+		compatible = "ti,tca9554";
+		reg = <0x20>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <8>;
+	};
+
+	rtc0: rtc@51 {
+		compatible = "nxp,pcf85063a";
+		reg = <0x51>;
+	};
+
+	qmi8658a: qmi8658a@6b {
+		compatible = "qst,qmi8658a";
+		reg = <0x6b>;
+	};
+};
+
+&spi2 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&spim2_default>;
+	pinctrl-names = "default";
+	cs-gpios = <&exio 3 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	sdcard0: sdhc@0 {
+		compatible = "zephyr,sdhc-spi-slot";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(20)>;
+
+		mmc {
+			compatible = "zephyr,sdmmc-disk";
+			disk-name = "SD";
+		};
+	};
+};
+
+&adc0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@3 {
+		reg = <3>;
+		zephyr,gain = "ADC_GAIN_1_4";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
 };
