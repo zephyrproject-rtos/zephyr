@@ -392,8 +392,8 @@ static int np_uart_tx_abort(const struct device *dev)
 	data->async.tx_buf = NULL;
 	irq_unlock(key);
 
-	/* Generate TX_DONE event with number of bytes transmitted */
-	evt.type = UART_TX_DONE;
+	/* Nothing has been written to the host yet */
+	evt.type = UART_TX_ABORTED;
 	evt.data.tx.len = 0;
 	if (data->async.user_callback) {
 		data->async.user_callback(data->async.dev, &evt, data->async.user_data);
