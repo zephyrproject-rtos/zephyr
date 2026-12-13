@@ -1,0 +1,15 @@
+common:
+  tags:
+    - drivers
+    - uart
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+  harness: ztest
+tests:
+  drivers.uart.sw_rts_cts.default: {}
+  drivers.uart.sw_rts_cts.irq_only:
+    extra_configs:
+      - CONFIG_UART_ASYNC_API=n
