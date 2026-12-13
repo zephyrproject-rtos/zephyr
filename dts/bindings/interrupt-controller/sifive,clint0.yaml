@@ -10,3 +10,14 @@ include: base.yaml
 properties:
   reg:
     required: true
+
+  riscv,hart-indexes:
+    type: array
+    description: |
+      Zero-based register index for each interrupts-extended entry, in
+      the same order. Each hart and each index must be unique within
+      one interrupt bank. For example, a hart can use slot 3 for both
+      its software and timer interrupts. Specify 3 for each entry.
+      If omitted, software interrupt targets use consecutive MSIP
+      registers starting at zero. Omit unused slots from both lists.
+      A missing interrupt number (0xffffffff) cannot identify the bank.

@@ -59,7 +59,8 @@ Libraries / Subsystems
 
   * The RISC-V PLIC, machine timer and CLINT IPI drivers support
     :ref:`non-contiguous hart IDs <riscv-hart-ids>` using the interrupt targets
-    in devicetree.
+    in devicetree. The timer and CLINT also accept ``riscv,hart-indexes``
+    for register banks with gaps.
 
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling

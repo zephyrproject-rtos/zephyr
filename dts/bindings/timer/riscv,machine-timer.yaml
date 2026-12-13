@@ -21,6 +21,15 @@ properties:
   interrupts-extended:
     required: true
 
+  riscv,hart-indexes:
+    type: array
+    description: |
+      Zero-based MTIMECMP register index for each interrupts-extended
+      entry, in the same order. Use this when the register bank has gaps.
+      Each hart and each index must occur only once. Omit unused slots
+      from both lists. A missing interrupt number (0xffffffff) is invalid.
+      If omitted, timer targets use consecutive registers starting at zero.
+
   32bit-mmio-mtimecmp:
     type: boolean
     description: |

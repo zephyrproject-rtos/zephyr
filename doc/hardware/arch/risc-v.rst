@@ -40,7 +40,7 @@ images.
 Timer and software interrupts
 =============================
 
-The machine timer and CLINT count their own interrupt targets separately.
+By default, the machine timer and CLINT count their own interrupt targets separately.
 List the targets in register order in ``interrupts-extended``, including
 disabled harts if they occupy register slots.
 
@@ -56,6 +56,39 @@ MTIMECMP register bank starts at hart 1, the timer node looks like this.
 Hart 3 uses comparator 2 even when it boots as logical CPU 0. For a CLINT
 that lists both software and timer interrupts, only the software interrupts
 count toward the MSIP register index.
+
+Register banks with gaps
+========================
+
+If some registers have no corresponding hart, specify ``riscv,hart-indexes``
+on each affected device. Give one zero-based register index per
+``interrupts-extended`` entry, in the same order. For example, suppose
+``hlic0`` and ``hlic123`` are the interrupt controllers of harts 0 and
+0x123. Both devices use slots 0 and 3, with no targets for slots 1 and 2.
+
+.. code-block:: devicetree
+
+   &mtimer {
+           interrupts-extended = <&hlic0 7>, <&hlic123 7>;
+           riscv,hart-indexes = <0 3>;
+   };
+
+   &clint {
+           interrupts-extended = <&hlic0 3>, <&hlic0 7>,
+                                 <&hlic123 3>, <&hlic123 7>;
+           riscv,hart-indexes = <0 0 3 3>;
+   };
+
+The CLINT needs four indexes because it lists two interrupts per hart.
+The MSIP driver uses the first and third entries. The timer driver uses
+the indexes on ``mtimer`` independently. Hart 0x123 therefore uses MSIP
+at byte offset 0xc and MTIMECMP at byte offset 0x18 from their respective
+bases. The ``reg`` ranges must cover these registers.
+
+Each hart and each index may occur only once per interrupt bank.
+Omit unused slots from both lists. The PLIC convention of marking an
+absent context with ``0xffffffff`` cannot identify which CLINT register
+bank has a gap.
 
 .. _riscv-boot-image:
 

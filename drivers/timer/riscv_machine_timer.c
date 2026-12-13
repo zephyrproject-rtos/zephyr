@@ -26,6 +26,9 @@
 const int32_t z_sys_timer_irq_for_test = TIMER_IRQN;
 #endif
 
+Z_RISCV_CHECK_HART_INDEXES(DT_DRV_INST(0), TIMER_IRQN,
+			   DT_INST_REG_SIZE_BY_NAME(0, mtimecmp) / sizeof(uint64_t));
+
 #if Z_RISCV_HART_MAP_REQUIRED(DT_DRV_INST(0))
 static uint32_t mtimecmp_index[CONFIG_MP_MAX_NUM_CPUS];
 #endif

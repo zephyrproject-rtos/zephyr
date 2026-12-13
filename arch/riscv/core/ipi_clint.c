@@ -15,6 +15,14 @@
 #endif
 #define MSIP_BASE DT_REG_ADDR_RAW(CLINT_NODE)
 
+/*
+ * A SiFive CLINT has up to 4095 MSIP registers. The last word before
+ * MTIMECMP at offset 0x4000 is reserved. Some nodes expose only MSIP.
+ */
+#define CLINT_MSIP_COUNT MIN(DT_REG_SIZE(CLINT_NODE) / sizeof(uint32_t), 4095U)
+
+Z_RISCV_CHECK_HART_INDEXES(CLINT_NODE, RISCV_IRQ_MSOFT, CLINT_MSIP_COUNT);
+
 #if Z_RISCV_HART_MAP_REQUIRED(CLINT_NODE)
 static uint32_t msip_index[CONFIG_MP_MAX_NUM_CPUS];
 
