@@ -57,6 +57,10 @@ Libraries / Subsystems
     its version and supported extensions, including when using Zephyr's
     built-in machine-mode runtime.
 
+  * The RISC-V PLIC, machine timer and CLINT IPI drivers support
+    :ref:`non-contiguous hart IDs <riscv-hart-ids>` using the interrupt targets
+    in devicetree.
+
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in

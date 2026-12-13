@@ -12,6 +12,51 @@ litex_vexriscv.
 Zephyr support includes PMP, MMU, :ref:`user mode<usermode_api>`, several
 ISA extensions as well as :ref:`semihosting<semihost_guide>`.
 
+.. _riscv-hart-ids:
+
+Hart IDs and interrupt targets
+******************************
+
+Use each hart's hardware ID in the CPU node's ``reg`` property, even when the IDs
+are non-contiguous. Zephyr assigns logical CPU numbers starting at zero. The
+boot hart is logical CPU 0.
+
+PLIC contexts
+=============
+
+List PLIC targets in hardware context order in ``interrupts-extended``.
+The position of each entry selects the context for that hart and privilege
+mode. Use ``0xffffffff`` as the interrupt number for an absent context to
+preserve the positions of later entries. The first entry also identifies the
+parent interrupt and must be valid. If its hart belongs to another image,
+disable the CPU node but keep its local interrupt controller in the list.
+
+Interrupt priorities are shared across PLIC contexts. By default, the driver
+clears all source priorities during initialization. If another image has
+already initialized the PLIC, enable :kconfig:option:`CONFIG_PLIC_WARM_BOOT`
+in the later image to skip that step. Coordinate source priorities between
+images.
+
+Timer and software interrupts
+=============================
+
+The machine timer and CLINT count their own interrupt targets separately.
+List the targets in register order in ``interrupts-extended``, including
+disabled harts if they occupy register slots.
+
+For example, consider harts with IDs 1, 2 and 3, with hart 2 disabled. If the
+MTIMECMP register bank starts at hart 1, the timer node looks like this.
+
+.. code-block:: devicetree
+
+   &mtimer {
+           interrupts-extended = <&hlic1 7 &hlic2 7 &hlic3 7>;
+   };
+
+Hart 3 uses comparator 2 even when it boots as logical CPU 0. For a CLINT
+that lists both software and timer interrupts, only the software interrupts
+count toward the MSIP register index.
+
 .. _riscv-boot-image:
 
 RV64 boot image

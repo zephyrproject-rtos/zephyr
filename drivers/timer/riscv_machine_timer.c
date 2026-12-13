@@ -11,6 +11,7 @@
 #include <zephyr/sys/clock.h>
 #include <zephyr/irq.h>
 #include <zephyr/arch/riscv/csr.h>
+#include <zephyr/arch/riscv/hart.h>
 
 #define DT_DRV_COMPAT riscv_machine_timer
 
@@ -25,9 +26,19 @@
 const int32_t z_sys_timer_irq_for_test = TIMER_IRQN;
 #endif
 
+#if Z_RISCV_HART_MAP_REQUIRED(DT_DRV_INST(0))
+static uint32_t mtimecmp_index[CONFIG_MP_MAX_NUM_CPUS];
+#endif
+
 static uintptr_t get_hart_mtimecmp(void)
 {
-	return MTIMECMP_REG + (arch_proc_id() * 8);
+#if Z_RISCV_HART_MAP_REQUIRED(DT_DRV_INST(0))
+	uint32_t index = mtimecmp_index[arch_curr_cpu()->id];
+#else
+	uint32_t index = arch_proc_id();
+#endif
+
+	return MTIMECMP_REG + index * sizeof(uint64_t);
 }
 
 static void set_mtimecmp(uint64_t time)
@@ -151,6 +162,14 @@ static void timer_isr(const void *arg)
 
 static int sys_clock_driver_init(void)
 {
+#if Z_RISCV_HART_MAP_REQUIRED(DT_DRV_INST(0))
+	static const struct z_riscv_hart_target targets[] = {
+		Z_RISCV_HART_TARGETS(DT_DRV_INST(0), TIMER_IRQN)
+	};
+
+	z_riscv_hart_map_init(mtimecmp_index, targets, ARRAY_SIZE(targets));
+#endif
+
 	IRQ_CONNECT(TIMER_IRQN, 0, timer_isr, NULL, 0);
 	timer_core_init();
 	irq_enable(TIMER_IRQN);

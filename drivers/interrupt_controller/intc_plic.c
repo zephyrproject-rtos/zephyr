@@ -20,7 +20,9 @@
 #include <zephyr/debug/symtab.h>
 #include <zephyr/kernel.h>
 #include <zephyr/arch/cpu.h>
+#include <zephyr/arch/riscv/hart.h>
 #include <zephyr/device.h>
+#include <zephyr/devicetree/cpu.h>
 #include <zephyr/devicetree/interrupt_controller.h>
 #include <zephyr/shell/shell.h>
 
@@ -105,8 +107,16 @@ struct plic_stats {
 	const int irq_count_len;
 };
 
+/* The context table is indexed by /cpus child position, including disabled CPUs. */
+#define PLIC_HART_IS_INDEX(cpu) (DT_REG_ADDR(cpu) == DT_NODE_CHILD_IDX(cpu))
+#define PLIC_DIRECT_INDEX (DT_FOREACH_CPU_SEP(PLIC_HART_IS_INDEX, (&&)))
+#define PLIC_HART_ENTRY(cpu) {DT_REG_ADDR(cpu), DT_NODE_CHILD_IDX(cpu)},
+
 struct plic_data {
 	struct k_spinlock lock;
+#if !PLIC_DIRECT_INDEX
+	uint32_t cpu_context[CONFIG_MP_MAX_NUM_CPUS];
+#endif
 
 #ifdef CONFIG_PLIC_SHELL_IRQ_COUNT
 	struct plic_stats stats;
@@ -138,11 +148,20 @@ static inline uint32_t get_plic_enabled_size(const struct device *dev)
 	return local_irq_to_reg_index(config->nr_irqs) + 1;
 }
 
-static ALWAYS_INLINE uint32_t get_hart_context(const struct device *dev, uint32_t hartid)
+static inline uint32_t get_hart_context(const struct device *dev, uint32_t hartid)
 {
 	const struct plic_config *config = dev->config;
 
+#if PLIC_DIRECT_INDEX
 	return config->hart_context[hartid];
+#else
+	static const struct z_riscv_hart_target harts[] = {
+		DT_FOREACH_CPU(PLIC_HART_ENTRY)
+	};
+	uint32_t index = z_riscv_hart_index(harts, ARRAY_SIZE(harts), hartid);
+
+	return config->hart_context[index];
+#endif
 }
 
 static ALWAYS_INLINE uint32_t get_irq_cpumask(const struct device *dev, uint32_t local_irq)
@@ -159,44 +178,34 @@ static ALWAYS_INLINE uint32_t get_irq_cpumask(const struct device *dev, uint32_t
 #endif /* CONFIG_PLIC_IRQ_AFFINITY */
 }
 
+static inline uint32_t get_cpu_context(const struct device *dev, uint32_t cpu_num)
+{
+#if PLIC_DIRECT_INDEX
+	return get_hart_context(dev, z_riscv_cpu_hart_id(cpu_num));
+#else
+	const struct plic_data *data = dev->data;
+
+	return data->cpu_context[cpu_num];
+#endif
+}
+
 static inline mem_addr_t get_context_en_addr(const struct device *dev, uint32_t cpu_num)
 {
 	const struct plic_config *config = dev->config;
-	uint32_t hartid;
-	/*
-	 * We want to return the irq_en address for the context of given hart.
-	 */
-#if CONFIG_MP_MAX_NUM_CPUS > 1
-	hartid = _kernel.cpus[cpu_num].arch.hartid;
-#else
-	hartid = arch_proc_id();
-#endif
-	return config->irq_en + get_hart_context(dev, hartid) * CONTEXT_ENABLE_SIZE;
-}
 
-static inline mem_addr_t get_claim_complete_addr(const struct device *dev)
-{
-	const struct plic_config *config = dev->config;
-
-	/*
-	 * We want to return the claim complete addr for the hart's context.
-	 */
-
-	return config->reg + get_hart_context(dev, arch_proc_id()) * CONTEXT_SIZE + CONTEXT_CLAIM;
+	return config->irq_en + get_cpu_context(dev, cpu_num) * CONTEXT_ENABLE_SIZE;
 }
 
 static inline mem_addr_t get_threshold_priority_addr(const struct device *dev, uint32_t cpu_num)
 {
 	const struct plic_config *config = dev->config;
-	uint32_t hartid;
 
-#if CONFIG_MP_MAX_NUM_CPUS > 1
-	hartid = _kernel.cpus[cpu_num].arch.hartid;
-#else
-	hartid = arch_proc_id();
-#endif
+	return config->reg + get_cpu_context(dev, cpu_num) * CONTEXT_SIZE;
+}
 
-	return config->reg + (get_hart_context(dev, hartid) * CONTEXT_SIZE);
+static inline mem_addr_t get_claim_complete_addr(const struct device *dev)
+{
+	return get_threshold_priority_addr(dev, arch_curr_cpu()->id) + CONTEXT_CLAIM;
 }
 
 #ifdef CONFIG_PLIC_SUPPORTS_SOFT_INTERRUPT
@@ -647,6 +656,12 @@ static int plic_init(const struct device *dev)
 
 	/* Iterate through each of the contexts, HART + PRIV */
 	for (uint32_t cpu_num = 0; cpu_num < arch_num_cpus(); cpu_num++) {
+#if !PLIC_DIRECT_INDEX
+		/* Keep the hart search out of the interrupt handler. */
+		struct plic_data *data = dev->data;
+
+		data->cpu_context[cpu_num] = get_hart_context(dev, z_riscv_cpu_hart_id(cpu_num));
+#endif
 		en_addr = get_context_en_addr(dev, cpu_num);
 		thres_prio_addr = get_threshold_priority_addr(dev, cpu_num);
 
@@ -981,8 +996,8 @@ SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 #define PLIC_HART_IRQ(n) DT_INST_IRQN(n)
 #endif /* CONFIG_RISCV_S_MODE */
 
-/* Hart ID of the CPU whose HLIC entry @p i of `interrupts-extended` targets */
-#define PLIC_HART_ID_BY_IDX(n, i) DT_REG_ADDR(DT_PARENT(DT_INST_IRQ_INTC_BY_IDX(n, i)))
+/* Child index of the CPU targeted by entry i of interrupts-extended. */
+#define PLIC_CPU_IDX(n, i) DT_NODE_CHILD_IDX(DT_PARENT(DT_INST_IRQ_INTC_BY_IDX(n, i)))
 
 #define PLIC_INTC_IRQ_FUNC_DECLARE(n) static void plic_irq_config_func_##n(void)
 
@@ -994,14 +1009,16 @@ SHELL_CMD_REGISTER(plic, &plic_cmds, "PLIC shell commands", NULL);
 	}
 
 /*
- * Context of each hart, indexed by hart ID. A hart without a context on @p hart_irq, such as
- * the monitor core of the FU540 in S-mode, leaves its slot unset. @p hart_irq is an argument
- * because PLIC_HART_IRQ() uses LISTIFY(), which does not expand inside another LISTIFY().
+ * A hart without a context on @p hart_irq, such as the monitor core of the FU540 in
+ * S-mode, leaves its slot unset. @p hart_irq is an argument because PLIC_HART_IRQ()
+ * uses LISTIFY(), which does not expand inside another LISTIFY().
  */
 #define HART_CONTEXTS(i, n, hart_irq)                                                              \
 	IF_ENABLED(IS_EQ(DT_INST_IRQN_BY_IDX(n, i), hart_irq),                                     \
-		   ([PLIC_HART_ID_BY_IDX(n, i)] = i,))
+		   ([PLIC_CPU_IDX(n, i)] = i,))
 #define PLIC_HART_CONTEXT_DECLARE(n)                                                               \
+	BUILD_ASSERT(DT_INST_IRQ(n, irq) != UINT32_MAX,                                            \
+		     "PLIC context 0 must specify a valid parent interrupt");                      \
 	INTC_PLIC_STATIC const uint32_t plic_hart_contexts_##n[DT_CHILD_NUM(DT_PATH(cpus))] = {    \
 		LISTIFY(DT_INST_NUM_IRQS(n), HART_CONTEXTS, (), n, PLIC_HART_IRQ(n))}
 

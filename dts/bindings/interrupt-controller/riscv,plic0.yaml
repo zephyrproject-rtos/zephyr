@@ -9,6 +9,28 @@ properties:
   reg:
     required: true
 
+  interrupts-extended:
+    description: |
+      List interrupt targets in PLIC context order. Each entry contains
+      the phandle of a hart's local interrupt controller and the external
+      interrupt number for the privilege mode (11 for machine mode or
+      9 for supervisor mode). The zero-based position of the entry is
+      the hardware context number.
+
+      For an absent context, keep the phandle and use 0xffffffff (-1)
+      as the interrupt number. This preserves the context numbers of
+      subsequent entries. For example, the following list assigns
+      machine-mode contexts 0 and 2 to the two harts.
+
+        interrupts-extended = <&hlic0 11>,
+                              <&hlic0 0xffffffff>,
+                              <&hlic1 11>;
+
+      Zephyr uses the first entry to identify the PLIC's parent interrupt,
+      so context 0 must have a valid interrupt number. If its hart is
+      disabled, retain the CPU node and its local interrupt controller
+      so the first entry can still reference it.
+
   riscv,max-priority:
     type: int
     description: maximum interrupt priority
