@@ -179,6 +179,7 @@ static int wait_for_disconnect_complete(struct net_if *iface)
 	int ret = 0;
 	int attempts = 0;
 	struct wpa_supplicant *wpa_s = get_wpa_s_handle(iface);
+	enum wpa_states state;
 	unsigned int max_attempts = DISCONNECT_TIMEOUT_MS / WPA_SUPP_STATE_POLLING_MS;
 
 	if (!wpa_s) {
@@ -187,7 +188,17 @@ static int wait_for_disconnect_complete(struct net_if *iface)
 		goto out;
 	}
 
-	while (wpa_s->wpa_state != WPA_DISCONNECTED) {
+	while (true) {
+		/* The interface can be removed while waiting, which frees wpa_s */
+		k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
+		wpa_s = get_wpa_s_handle(iface);
+		state = (wpa_s != NULL) ? wpa_s->wpa_state : WPA_INTERFACE_DISABLED;
+		k_mutex_unlock(&wpa_supplicant_mutex);
+
+		/* Removing the interface also ends the connection */
+		if ((state == WPA_DISCONNECTED) || (state == WPA_INTERFACE_DISABLED)) {
+			break;
+		}
 		if (attempts++ > max_attempts) {
 			ret = -ETIMEDOUT;
 			wpa_printf(MSG_WARNING, "Failed to disconnect from network");
@@ -1670,31 +1681,44 @@ out:
 	wpa_supp_restart_status_work();
 
 	ret = wait_for_disconnect_complete(iface);
-#ifdef CONFIG_AP
-	if (is_ap) {
+
+	k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
+
+	/* The interface can be removed from the supplicant while waiting (e.g. it was
+	 * brought down), which frees wpa_s and its control connection.
+	 */
+	wpa_s = get_wpa_s_handle(iface);
+	if (wpa_s != NULL) {
+#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
+		wpas_remove_certs(wpa_s);
+#endif
+
+		if (!wpa_cli_cmd_v("remove_network all")) {
+			wpa_printf(MSG_ERROR, "Failed to remove all networks");
+		}
+
 		/* Restore ap_scan to default value before notifying, as a handler can
 		 * enable the AP again.
 		 */
-		k_mutex_lock(&wpa_supplicant_mutex, K_FOREVER);
-		wpa_s->conf->ap_scan = 1;
-		k_mutex_unlock(&wpa_supplicant_mutex);
+		if (is_ap) {
+			wpa_s->conf->ap_scan = 1;
+		}
+	}
 
-		supplicant_send_wifi_mgmt_ap_status(wpa_s,
-			NET_EVENT_WIFI_CMD_AP_DISABLE_RESULT,
-			ret == 0 ? WIFI_STATUS_AP_SUCCESS : WIFI_STATUS_AP_FAIL);
+	k_mutex_unlock(&wpa_supplicant_mutex);
+
+	/* Notify without the mutex held, as event handlers can call back into the
+	 * supplicant, which flushes the status work that takes the mutex.
+	 */
+#ifdef CONFIG_AP
+	if (is_ap) {
+		wifi_mgmt_raise_ap_disable_result_event(iface, ret == 0 ? WIFI_STATUS_AP_SUCCESS
+									: WIFI_STATUS_AP_FAIL);
 	} else {
 #else
 	{
 #endif /* CONFIG_AP */
 		wifi_mgmt_raise_disconnect_complete_event(iface, ret);
-	}
-
-#ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
-	wpas_remove_certs(wpa_s);
-#endif
-
-	if (!wpa_cli_cmd_v("remove_network all")) {
-		wpa_printf(MSG_ERROR, "Failed to remove all networks");
 	}
 
 	return ret;
