@@ -40,6 +40,22 @@
 					regulator-initial-mode = <TLE927X_VCC2_MODE_NORMAL_STOP>;
 				};
 			};
+
+			pmic@1 {
+				compatible = "rockchip,rk806";
+				reg = <1>;
+				spi-max-frequency = <1000000>;
+
+				regulators {
+					compatible = "rockchip,rk806-regulator";
+
+					dcdc-reg10 {};
+
+					nldo-reg5 {};
+
+					pldo-reg6 {};
+				};
+			};
 		};
 
 		test_gpio: gpio@deadbeef {
