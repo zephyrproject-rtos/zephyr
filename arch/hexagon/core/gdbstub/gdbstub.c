@@ -17,6 +17,7 @@
 #include "gdbstub_internal.h"
 
 #define GSR_CAUSE GSR_CAUSE_MASK
+#define GSR_SS    BIT(29)
 #define GSR_IE    BIT(HEXAGON_VM_GSR_IE_BIT)
 #define GSR_UM    BIT(HEXAGON_VM_GSR_UM_BIT)
 
@@ -58,6 +59,8 @@ static struct {
 	/* Signal of the last resume packet */
 	uint8_t resume_sig;
 	bool step_pending;
+	/* The step in progress uses GSR.SS */
+	bool step_hw;
 	/* The step only steps over a breakpoint */
 	bool step_silent;
 	/* Stopped in user mode, with the SP in GOSP */
@@ -248,20 +251,30 @@ static bool step_arm(struct event_context *ctx, uint32_t pc)
 	uint32_t words[HEXAGON_GDB_MAX_PACKET_WORDS];
 	size_t n = hexagon_gdb_packet_read(pc, words);
 	bool traps = hexagon_gdb_packet_traps(words, n);
+	bool stops;
 
-	if (step_insert(pc, words, n) && !traps) {
+	if (IS_ENABLED(CONFIG_HEXAGON_GDBSTUB_HW_STEP) && !traps) {
+		ctx->gsr |= GSR_SS;
+		stub.step_hw = true;
+		stops = true;
+	} else {
+		stops = step_insert(pc, words, n);
+	}
+
+	if (stops && !traps) {
 		stub.step_saved_ie = ctx->gsr & GSR_IE;
 		ctx->gsr &= ~GSR_IE;
 	}
 
-	return stub.step_bp_count > 0U;
+	return stub.step_hw || (stub.step_bp_count > 0U);
 }
 
 static void step_disarm(struct event_context *ctx)
 {
 	step_remove();
-	ctx->gsr |= stub.step_saved_ie;
+	ctx->gsr = (ctx->gsr & ~GSR_SS) | stub.step_saved_ie;
 	stub.step_saved_ie = 0U;
+	stub.step_hw = false;
 	stub.step_silent = false;
 }
 
@@ -381,9 +394,13 @@ static void watch_step_over(struct event_context *ctx)
 	uint32_t pc = ctx->gelr;
 
 	watch_arm(false);
-	if (stub.step_bp_count == 0U) {
+	if (stub.step_hw) {
+		ctx->gsr |= GSR_SS;
+	} else if (stub.step_bp_count == 0U) {
 		regs_from_ctx(ctx, pc);
 		stub.step_silent = step_arm(ctx, pc);
+	} else {
+		/* The step breakpoints are still inserted */
 	}
 	text_set_writable(false);
 }
@@ -463,6 +480,12 @@ bool z_hexagon_gdb_fault(unsigned int event_num, struct event_context *ctx)
 
 	if (!stub.ready || stub.in_stub) {
 		return false;
+	}
+
+	/* GELR is the next packet */
+	if ((event_num == HEXAGON_EVENT_DEBUG) && stub.step_hw && stub.step_silent) {
+		step_over_done(ctx, ctx->gelr);
+		return true;
 	}
 
 	sig = fault_signal(event_num, cause);
