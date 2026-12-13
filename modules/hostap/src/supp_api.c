@@ -386,6 +386,14 @@ static int wpa_supp_band_chan_compat(struct wpa_supplicant *wpa_s, uint8_t band,
 
 static inline void wpa_supp_restart_status_work(void)
 {
+	/* Serializes users of the shared flush sync object. Callers may run
+	 * concurrently (e.g. a STA disconnect and an AP disable), and must not
+	 * hold wpa_supplicant_mutex as the status work takes it.
+	 */
+	static K_MUTEX_DEFINE(restart_lock);
+
+	k_mutex_lock(&restart_lock, K_FOREVER);
+
 	/* Terminate synchronously */
 	wpas_api_ctrl.terminate = true;
 	k_work_flush_delayable(&wpa_supp_status_work, &wpas_api_ctrl.sync);
@@ -393,6 +401,8 @@ static inline void wpa_supp_restart_status_work(void)
 
 	/* Start afresh */
 	k_work_reschedule_for_queue(get_workq(), &wpa_supp_status_work, K_MSEC(10));
+
+	k_mutex_unlock(&restart_lock);
 }
 
 static inline int chan_to_freq(int chan)
