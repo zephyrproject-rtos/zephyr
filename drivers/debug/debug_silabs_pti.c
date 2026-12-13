@@ -75,7 +75,7 @@ int silabs_pti_init(const struct device *dev)
 		.baud = DT_INST_PROP(idx, clock_frequency),                                        \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(idx, &silabs_pti_init, NULL, NULL, &silabs_pti_config_##idx,         \
+	DEVICE_DT_INST_DEFINE(idx, silabs_pti_init, NULL, NULL, &silabs_pti_config_##idx,          \
 			      POST_KERNEL, CONFIG_DEBUG_DRIVER_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(SILABS_PTI_INIT)
