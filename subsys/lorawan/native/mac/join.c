@@ -443,6 +443,15 @@ static void join_reset_session_defaults(struct lwan_ctx *ctx)
 	ctx->session.rx2_datarate = ctx->region->default_rx2_dr;
 }
 
+/* A TxParamSetupReq applies to the session it arrived in */
+static void join_reset_tx_params(struct lwan_ctx *ctx)
+{
+	ctx->mac.ul_dwell_time = ctx->region->default_ul_dwell_time;
+	ctx->mac.dl_dwell_time = false;
+	ctx->mac.max_eirp_dbm = 0;
+	ctx->mac.tx_param_setup_ans_pending = false;
+}
+
 void mac_do_join(struct lwan_ctx *ctx, const struct lwan_req *req)
 {
 	const struct lwan_join_req *join_req = req->data;
@@ -452,6 +461,7 @@ void mac_do_join(struct lwan_ctx *ctx, const struct lwan_req *req)
 	/* Clear the JOINED flag as we are now clearing session state */
 	atomic_clear_bit(ctx->flags, LWAN_FLAG_JOINED);
 	join_reset_session_defaults(ctx);
+	join_reset_tx_params(ctx);
 
 	join_state_init(&state, join_req);
 
