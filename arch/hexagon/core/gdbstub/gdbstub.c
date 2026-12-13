@@ -16,6 +16,7 @@
 
 #define GSR_CAUSE GSR_CAUSE_MASK
 #define GSR_IE    BIT(HEXAGON_VM_GSR_IE_BIT)
+#define GSR_UM    BIT(HEXAGON_VM_GSR_UM_BIT)
 
 /* trap0 immediate of lldb breakpoints */
 #define BREAK_CAUSE 0xdbU
@@ -35,6 +36,8 @@ static struct {
 	size_t step_bp_count;
 	uint32_t step_saved_ie;
 	bool step_pending;
+	/* Stopped in user mode, with the SP in GOSP */
+	bool stop_user;
 	bool text_writable;
 } stub;
 
@@ -55,14 +58,17 @@ BUILD_ASSERT(offsetof(struct event_context, pred_regs) == (HEXAGON_GDB_R16 * siz
 BUILD_ASSERT(sizeof(((struct event_context *)0)->r16_r27) ==
 	     ((HEXAGON_GDB_R28 - HEXAGON_GDB_R16) * sizeof(uint32_t)));
 
-/* EVENT_EXIT restores r0-r15, r28, r31 and the saved control registers. */
+/* All registers are written back, except the user SP, kept in GOSP. */
 static bool reg_writable(uint32_t regno)
 {
-	return (regno < HEXAGON_GDB_R16) || (regno == HEXAGON_GDB_R28) ||
-	       ((regno >= HEXAGON_GDB_LR) && (regno <= HEXAGON_GDB_USR));
+	if ((regno == HEXAGON_GDB_SP) && stub.stop_user) {
+		return false;
+	}
+
+	return (regno < HEXAGON_GDB_NUM_REGS);
 }
 
-/* FP and LR as pushed by EVENT_ENTRY */
+/* FP and LR as pushed by EVENT_ENTRY, and popped by EVENT_EXIT */
 static uint32_t *event_frame(const struct event_context *ctx)
 {
 	return (uint32_t *)((uintptr_t)ctx + EVENT_CTX_SIZE);
@@ -195,9 +201,11 @@ static void regs_from_ctx(const struct event_context *ctx, uint32_t pc)
 	memcpy(regs, ctx, HEXAGON_GDB_R16 * sizeof(uint32_t));
 	memcpy(&regs[HEXAGON_GDB_R16], ctx->r16_r27, sizeof(ctx->r16_r27));
 	regs[HEXAGON_GDB_R28] = ctx->r28;
-	regs[HEXAGON_GDB_SP] = (uint32_t)(uintptr_t)frame + EVENT_ENTRY_ALLOCFRAME_OVERHEAD;
+
+	stub.stop_user = (ctx->gsr & GSR_UM) != 0U;
+	regs[HEXAGON_GDB_SP] = stub.stop_user ? ctx->gosp : ctx->sp;
 	regs[HEXAGON_GDB_FP] = frame[0];
-	regs[HEXAGON_GDB_LR] = ctx->link_reg;
+	regs[HEXAGON_GDB_LR] = frame[1];
 	regs[HEXAGON_GDB_PC] = pc;
 	regs[HEXAGON_GDB_P3_0] = ctx->pred_regs;
 	regs[HEXAGON_GDB_SA0] = ctx->sa0;
@@ -214,10 +222,17 @@ static void regs_from_ctx(const struct event_context *ctx, uint32_t pc)
 static void regs_to_ctx(struct event_context *ctx)
 {
 	const uint32_t *regs = stub.ctx.regs;
+	uint32_t *frame = event_frame(ctx);
+	uint64_t ctrl;
 
 	memcpy(ctx, regs, HEXAGON_GDB_R16 * sizeof(uint32_t));
+	memcpy(ctx->r16_r27, &regs[HEXAGON_GDB_R16], sizeof(ctx->r16_r27));
 	ctx->r28 = regs[HEXAGON_GDB_R28];
-	ctx->link_reg = regs[HEXAGON_GDB_LR];
+	if (!stub.stop_user) {
+		ctx->sp = regs[HEXAGON_GDB_SP];
+	}
+	frame[0] = regs[HEXAGON_GDB_FP];
+	frame[1] = regs[HEXAGON_GDB_LR];
 	ctx->gelr = regs[HEXAGON_GDB_PC];
 	ctx->pred_regs = regs[HEXAGON_GDB_P3_0];
 	ctx->sa0 = regs[HEXAGON_GDB_SA0];
@@ -227,6 +242,8 @@ static void regs_to_ctx(struct event_context *ctx)
 	ctx->m0 = regs[HEXAGON_GDB_M0];
 	ctx->m1 = regs[HEXAGON_GDB_M1];
 	ctx->usr = regs[HEXAGON_GDB_USR];
+	memcpy(&ctrl, &regs[HEXAGON_GDB_UGP], sizeof(ctrl));
+	__asm__ volatile("c11:10 = %0" : : "r"(ctrl));
 }
 
 /* Report a stop at pc and run the debugger loop */
