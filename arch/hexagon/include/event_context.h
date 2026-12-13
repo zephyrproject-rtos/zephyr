@@ -40,7 +40,9 @@
  *
  * With CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS, fault events (machine
  * check, exception, debug) also save r16-r27 at 0x78-0xa7, for a total
- * size of 0xa8. With CONFIG_GDBSTUB, trap0 events save them too.
+ * size of 0xa8.
+ * With CONFIG_GDBSTUB, trap0 events save them too, then the SP, for a
+ * total size of 0xb0.
  */
 
 #ifndef ZEPHYR_ARCH_HEXAGON_INCLUDE_EVENT_CONTEXT_H_
@@ -78,13 +80,19 @@ struct event_context {
 #ifdef CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS
 	uint32_t r16_r27[12];      /**< r16-r27, see EVENT_ENTRY */
 #endif
+#ifdef CONFIG_GDBSTUB
+	uint32_t sp;               /**< SP before the event */
+	uint32_t pad;
+#endif
 };
 
 /** @brief Size of struct event_context in bytes (must equal EVENT_CTX_SIZE). */
 #define EVENT_CTX_SIZE_C sizeof(struct event_context)
 
 /* EVENT_CTX_SIZE must match the save layout in event_handlers.S. */
-#ifdef CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS
+#if defined(CONFIG_GDBSTUB)
+#define EVENT_CTX_SIZE 0xb0
+#elif defined(CONFIG_HEXAGON_EVENT_SAVE_CALLEE_REGS)
 #define EVENT_CTX_SIZE 0xa8
 #else
 #define EVENT_CTX_SIZE 0x78
