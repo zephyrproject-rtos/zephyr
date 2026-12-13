@@ -42,3 +42,7 @@
 		status = "okay";
 	};
 };
+
+&m2mem_xspi {
+	st,csbound = <0>;
+};
