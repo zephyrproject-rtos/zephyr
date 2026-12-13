@@ -85,6 +85,9 @@ struct co5300_config {
 	const pixel_format_t *pixel_formats;
 	uint16_t panel_width;
 	uint16_t panel_height;
+	uint16_t x_offset;
+	bool swap_xy;
+	bool v_mirror;
 	bool red_blue_swap;
 };
 
@@ -107,19 +110,22 @@ static int co5300_set_window(const struct device *dev, const uint16_t x, const u
 			     const struct display_buffer_descriptor *desc)
 {
 	const struct co5300_config *config = dev->config;
+	/* With rows and columns exchanged, the hidden columns of the panel are rows */
+	const uint16_t x_start = x + (config->swap_xy ? 0U : config->x_offset);
+	const uint16_t y_start = y + (config->swap_xy ? config->x_offset : 0U);
 	uint16_t cmd[2];
 	int ret;
 
-	cmd[0] = sys_cpu_to_be16(x + 6U);
-	cmd[1] = sys_cpu_to_be16(x + 6U + desc->width - 1U);
+	cmd[0] = sys_cpu_to_be16(x_start);
+	cmd[1] = sys_cpu_to_be16(x_start + desc->width - 1U);
 
 	ret = config->cmd_write(dev, MIPI_DCS_SET_COLUMN_ADDRESS, (uint8_t *)cmd, 4U);
 	if (ret < 0) {
 		return ret;
 	}
 
-	cmd[0] = sys_cpu_to_be16(y);
-	cmd[1] = sys_cpu_to_be16(y + desc->height - 1U);
+	cmd[0] = sys_cpu_to_be16(y_start);
+	cmd[1] = sys_cpu_to_be16(y_start + desc->height - 1U);
 
 	ret = config->cmd_write(dev, MIPI_DCS_SET_PAGE_ADDRESS, (uint8_t *)cmd, 4U);
 	if (ret < 0) {
@@ -350,6 +356,11 @@ static int co5300_set_pixel_format(const struct device *dev,
 	uint8_t cmd_params[2];
 	int ret;
 	uint8_t bytes_per_pixel;
+	/* The color order of the 16-bit formats is the other way round */
+	const bool bgr = (pixel_format == PIXEL_FORMAT_RGB_888) == config->red_blue_swap;
+	const uint8_t madctl = (bgr ? MIPI_DCS_ADDRESS_MODE_BGR : 0U) |
+			       (config->swap_xy ? MIPI_DCS_ADDRESS_MODE_SWAP_XY : 0U) |
+			       (config->v_mirror ? MIPI_DCS_ADDRESS_MODE_MIRROR_Y : 0U);
 
 	co5300_get_capabilities(dev, &capabilities);
 	if (!display_is_pixel_format_supported(&capabilities, pixel_format)) {
@@ -360,12 +371,12 @@ static int co5300_set_pixel_format(const struct device *dev,
 	case PIXEL_FORMAT_RGB_565:
 	case PIXEL_FORMAT_RGB_565X:
 		bytes_per_pixel = 2U;
-		cmd_params[0] = config->red_blue_swap ? 0 : MIPI_DCS_ADDRESS_MODE_BGR;
+		cmd_params[0] = madctl;
 		cmd_params[1] = MIPI_DCS_PIXEL_FORMAT_16BIT;
 		break;
 	case PIXEL_FORMAT_RGB_888:
 		bytes_per_pixel = 3U;
-		cmd_params[0] = config->red_blue_swap ? MIPI_DCS_ADDRESS_MODE_BGR : 0;
+		cmd_params[0] = madctl;
 		cmd_params[1] = MIPI_DCS_PIXEL_FORMAT_24BIT;
 		break;
 	default:
@@ -647,6 +658,9 @@ static DEVICE_API(display, co5300_api) = {
 	.tear_effect_gpios = GPIO_DT_SPEC_INST_GET_OR(node_id, tear_effect_gpios, {0}),		\
 	.panel_width = DT_INST_PROP(node_id, width),						\
 	.panel_height = DT_INST_PROP(node_id, height),						\
+	.x_offset = DT_INST_PROP(node_id, x_offset),						\
+	.swap_xy = DT_INST_PROP(node_id, swap_xy),						\
+	.v_mirror = DT_INST_PROP(node_id, v_mirror),						\
 	.red_blue_swap = DT_INST_PROP(node_id, red_blue_swap)
 
 #define CO5300_CONFIG_SPI(node_id)								\
