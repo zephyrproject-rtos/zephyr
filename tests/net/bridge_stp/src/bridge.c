@@ -63,6 +63,8 @@ struct fake_port {
 	size_t last_bpdu_len;
 	/* Report ETHERNET_HW_PORT_FORWARDING */
 	bool hw_forwarding;
+	/* Report ETHERNET_HW_BRIDGE_OFFLOAD */
+	bool hw_offload;
 	/* Report ETHERNET_HW_STP_PORT_STATE */
 	bool hw_stp;
 	/* Last ETHERNET_CONFIG_TYPE_STP_PORT_STATE value, -1 for none */
@@ -197,6 +199,7 @@ static enum ethernet_hw_caps fake_get_capabilities(const struct device *dev, str
 
 	return ETHERNET_PROMISC_MODE | ETHERNET_LINK_100BASE |
 	       (fake_of(dev)->hw_forwarding ? ETHERNET_HW_PORT_FORWARDING : 0) |
+	       (fake_of(dev)->hw_offload ? ETHERNET_HW_BRIDGE_OFFLOAD : 0) |
 	       (fake_of(dev)->hw_stp ? ETHERNET_HW_STP_PORT_STATE : 0);
 }
 
@@ -748,6 +751,22 @@ ZTEST(rstp_bridge, test_hw_forwarding_port)
 
 	fake[HOST].hw_forwarding = false;
 	zassert_ok(eth_bridge_stp_enable(bridges[0], true));
+	k_sleep(RECONVERGE_TIME);
+
+	expect_ring_converged();
+}
+
+/* A port that can be offloaded to a hardware bridge is treated like one that
+ * forwards in hardware: the protocol cannot block it.
+ */
+ZTEST(rstp_bridge, test_hw_offload_port)
+{
+	zassert_ok(eth_bridge_iface_remove(bridges[0], fake[HOST].iface));
+	fake[HOST].hw_offload = true;
+	zexpect_equal(eth_bridge_iface_add(bridges[0], fake[HOST].iface), -ENOTSUP);
+
+	fake[HOST].hw_offload = false;
+	zassert_ok(eth_bridge_iface_add(bridges[0], fake[HOST].iface));
 	k_sleep(RECONVERGE_TIME);
 
 	expect_ring_converged();
