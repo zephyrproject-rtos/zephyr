@@ -1,0 +1,29 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/*
+ * An emulated UART with the flow control node on top of it. RTS and CTS are
+ * lines of the emulated GPIO controller; src/emul_peer.c plays the peer.
+ */
+/ {
+	euart0: uart-emul {
+		compatible = "zephyr,uart-emul";
+		current-speed = <115200>;
+		/* Room for the line the peer sends after the application paused */
+		rx-fifo-size = <64>;
+		tx-fifo-size = <256>;
+		status = "okay";
+
+		sw_rts_cts_uart: flow-control {
+			compatible = "zephyr,uart-sw-rts-cts";
+			rts-gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
+			cts-gpios = <&gpio0 11 GPIO_ACTIVE_LOW>;
+			status = "okay";
+		};
+	};
+};

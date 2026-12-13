@@ -92,6 +92,9 @@ RTS and CTS are active low on the wire, so describe them with ``GPIO_ACTIVE_LOW`
 must not enable its own hardware flow control, the CTS GPIO must support interrupts on both
 edges, and both GPIOs must be usable from interrupt context.
 
+The :zephyr:code-sample:`uart-sw-rts-cts-echo` sample shows an application that pauses the
+peer with RTS while it cannot take more data.
+
 Configuration
 =============
 
