@@ -1,0 +1,55 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Analog card-presence detector on the DLP Design DLP-7970ABP BoosterPack
+  sold by Texas Instruments. Revision 4.7 uses D6, C27, R13, R15, and R16
+  to produce an analog RF envelope on BoosterPack pin 2.
+
+  The detector is external to the TRF7970A. Its output is an analog voltage,
+  not the transceiver's IRQ or a digital card-present signal. Firmware
+  can sample it with an ADC or measure its decay using a comparator and
+  timing resource after a short RF burst. Detection thresholds require
+  calibration; an analog response alone does not identify a card.
+
+  The connector reference and physical pin number describe the shield's
+  output without assuming MCU pin mux, ADC, or comparator input numbering.
+  Keep this node disabled until the host analog input is configured.
+  No detection algorithm is implied by this binding.
+
+compatible: "ti,dlp-7970abp-ulp"
+
+include: base.yaml
+
+properties:
+  transceiver:
+    type: phandle
+    required: true
+    description: TRF7970A connected to the antenna monitored by the detector.
+
+  output-connector:
+    type: phandle
+    required: true
+    description: TI BoosterPack connector carrying the detector's analog output.
+
+  output-pin:
+    type: int
+    required: true
+    const: 2
+    description: |
+      Physical pin number on the BoosterPack connector. This is not an
+      MCU GPIO number, ADC channel, or comparator input selector.
+
+  comparator:
+    type: phandle
+    description: |
+      Host comparator receiving the analog output. Its input selection,
+      reference voltage, and pin mux must be configured for the host board.
+
+  io-channels:
+    type: phandle-array
+    description: |
+      Host ADC input sampling the analog envelope, as an alternative to
+      comparator timing. Configure the channel and acquisition time for
+      the host. Input loading affects this high-impedance signal; the
+      shield circuit does not provide a dedicated clamp to the host supply.

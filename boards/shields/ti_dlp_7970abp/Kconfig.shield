@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SHIELD_TI_DLP_7970ABP
+	def_bool $(shields_list_contains,ti_dlp_7970abp)
