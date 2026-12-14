@@ -1013,6 +1013,154 @@ ZTEST(zvfs_mmap, test_zvfs_mmap_process_exit)
 
 	zassert_ok(zvfs_close(fd));
 }
+#ifdef CONFIG_ZVFS_RLIMIT_AS
+#define AS_INF ZVFS_RLIM_INFINITY
+
+ZTEST_USER(zvfs_mmap, test_zvfs_getrlimit)
+{
+	struct zvfs_rlimit rl = {1, 1};
+	size_t def = (CONFIG_ZVFS_RLIMIT_AS_DEFAULT == 0) ? AS_INF : CONFIG_ZVFS_RLIMIT_AS_DEFAULT;
+
+	/* the build's default, soft equal to hard */
+	zassert_ok(zvfs_getrlimit(ZVFS_RLIMIT_AS, &rl), "errno %d", errno);
+	zassert_equal(rl.cur, def);
+	zassert_equal(rl.max, def);
+	errno = 0;
+	zassert_equal(zvfs_getrlimit(ZVFS_RLIMIT_AS + 1, &rl), -1);
+	zassert_equal(errno, EINVAL);
+	if (!k_is_user_context()) {
+		errno = 0;
+		zassert_equal(zvfs_getrlimit(ZVFS_RLIMIT_AS, NULL), -1);
+		zassert_equal(errno, EINVAL);
+	}
+}
+
+/* a soft limit above the hard one, an unknown resource: refused and not in force */
+static void setrlimit_invalid(void)
+{
+	struct zvfs_rlimit was, rl;
+
+	zassert_ok(zvfs_getrlimit(ZVFS_RLIMIT_AS, &was));
+	rl.cur = 2;
+	rl.max = 1;
+	errno = 0;
+	zassert_equal(zvfs_setrlimit(ZVFS_RLIMIT_AS, &rl), -1);
+	zassert_equal(errno, EINVAL);
+	errno = 0;
+	zassert_equal(zvfs_setrlimit(ZVFS_RLIMIT_AS + 1, &was), -1);
+	zassert_equal(errno, EINVAL);
+	if (!k_is_user_context()) {
+		errno = 0;
+		zassert_equal(zvfs_setrlimit(ZVFS_RLIMIT_AS, NULL), -1);
+		zassert_equal(errno, EINVAL);
+	}
+	zassert_ok(zvfs_getrlimit(ZVFS_RLIMIT_AS, &rl));
+	zassert_equal(rl.cur, was.cur);
+	zassert_equal(rl.max, was.max);
+}
+
+/* the soft limit bounds the bytes the caller maps, in force at once */
+static void setrlimit_bound(void)
+{
+	struct zvfs_rlimit was, rl, got;
+	void *p = NULL;
+	void *q = NULL;
+
+	zassert_ok(zvfs_getrlimit(ZVFS_RLIMIT_AS, &was));
+	rl = was;
+	rl.cur = 2 * PAGE;
+	zassert_ok(zvfs_setrlimit(ZVFS_RLIMIT_AS, &rl), "errno %d", errno);
+	zassert_ok(zvfs_getrlimit(ZVFS_RLIMIT_AS, &got));
+	zassert_equal(got.cur, 2 * PAGE);
+	zassert_equal(got.max, was.max);
+	p = map(PAGE, RW, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+	/* the mapping that would cross the limit fails whole */
+	errno = 0;
+	zassert_equal(zvfs_mmap(2 * PAGE, RW, ZVFS_MAP_SHARED | ZVFS_MAP_ANONYMOUS, -1, 0, &q), -1);
+	zassert_equal(errno, ENOMEM);
+	q = map(PAGE, RW, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+	/* releasing one makes room again */
+	zassert_ok(zvfs_munmap(p, PAGE));
+	p = map(PAGE, RW, ZVFS_MAP_SHARED | ZVFS_MAP_ANONYMOUS, -1, 0);
+	zassert_ok(zvfs_munmap(p, PAGE));
+	zassert_ok(zvfs_munmap(q, PAGE));
+	/* the limit is on bytes, not mappings: one that fits exactly */
+	p = map(2 * PAGE, RW, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0);
+	zassert_ok(zvfs_munmap(p, 2 * PAGE));
+	zassert_ok(zvfs_setrlimit(ZVFS_RLIMIT_AS, &was));
+}
+
+#ifdef CONFIG_SYS_PROCESS
+static void rlimit_child(void *p1, void *p2, void *p3)
+{
+	struct zvfs_rlimit rl;
+	struct zvfs_rlimit low = {.cur = 2 * PAGE, .max = 2 * PAGE};
+	void *p = NULL;
+	int seen = 0;
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+	/* the parent's limits at the clone */
+	seen += (zvfs_getrlimit(ZVFS_RLIMIT_AS, &rl) == 0) && (rl.cur == 4 * PAGE) &&
+		(rl.max == AS_INF);
+	/* lowering the hard limit is the process's to do ... */
+	seen += (zvfs_setrlimit(ZVFS_RLIMIT_AS, &low) == 0);
+	/* ... and final: no privilege raises it again */
+	low.cur = 3 * PAGE;
+	low.max = 3 * PAGE;
+	seen += (zvfs_setrlimit(ZVFS_RLIMIT_AS, &low) == -1) && (errno == EPERM);
+	seen += (zvfs_mmap(3 * PAGE, RW, ZVFS_MAP_PRIVATE | ZVFS_MAP_ANONYMOUS, -1, 0, &p) == -1) &&
+		(errno == ENOMEM);
+	k_exit(seen);
+}
+
+/* the limits are each process's own: the parent's at the clone, lowered for itself alone */
+static void setrlimit_process(void)
+{
+	struct zvfs_rlimit was, rl;
+	k_pid_t child = NULL;
+	int wstatus = -1;
+	struct sys_clone_args args = {
+		.entry = rlimit_child,
+		.thread = &child_thread,
+		.stack = child_stack,
+		.stack_size = K_THREAD_STACK_SIZEOF(child_stack),
+		.prio = K_PRIO_PREEMPT(0),
+	};
+	int ret;
+
+	zassert_ok(zvfs_getrlimit(ZVFS_RLIMIT_AS, &was));
+	zassert_equal(was.max, AS_INF, "the scenario's default");
+	rl = was;
+	rl.cur = 4 * PAGE;
+	zassert_ok(zvfs_setrlimit(ZVFS_RLIMIT_AS, &rl));
+	ret = sys_clone(&args, &child);
+	zassert_ok(ret, "sys_clone failed: %d", ret);
+	ret = k_waitpid(child, NULL, &wstatus, 0, K_FOREVER);
+	zassert_ok(ret, "k_waitpid failed: %d", ret);
+	zassert_true(K_WIFEXITED(wstatus), "wait status 0x%x", wstatus);
+	zassert_equal(K_WEXITSTATUS(wstatus), 4, "the child saw %d of 4", K_WEXITSTATUS(wstatus));
+	/* the child's hard limit was the child's */
+	zassert_ok(zvfs_getrlimit(ZVFS_RLIMIT_AS, &rl));
+	zassert_equal(rl.cur, 4 * PAGE);
+	zassert_equal(rl.max, was.max);
+	zassert_ok(zvfs_setrlimit(ZVFS_RLIMIT_AS, &was));
+}
+#endif /* CONFIG_SYS_PROCESS */
+
+ZTEST_USER(zvfs_mmap, test_zvfs_setrlimit)
+{
+	setrlimit_invalid();
+	setrlimit_bound();
+#ifdef CONFIG_SYS_PROCESS
+	if (!k_is_user_context()) {
+		setrlimit_process();
+	}
+#endif /* CONFIG_SYS_PROCESS */
+}
+#endif /* CONFIG_ZVFS_RLIMIT_AS */
+
 #endif /* CONFIG_PROCESS */
 
 #ifdef CONFIG_PROCESS_VM

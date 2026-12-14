@@ -16,6 +16,7 @@
 
 #include <stdarg.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <sys/types.h>
 #include <time.h>
 
@@ -326,6 +327,57 @@ __syscall int zvfs_mlock(const void *addr, size_t len, int flags);
  * @return 0 on success, or -1 on error (errno is set).
  */
 __syscall int zvfs_munlock(const void *addr, size_t len, int flags);
+
+/**
+ * @name Resource limits
+ * @{
+ */
+/** No limit */
+#define ZVFS_RLIM_INFINITY SIZE_MAX
+/** The bytes the calling process's mappings cover; needs CONFIG_ZVFS_RLIMIT_AS */
+#define ZVFS_RLIMIT_AS     0
+/** @} */
+
+/** A limit of a process: the soft limit in force, within the hard limit */
+struct zvfs_rlimit {
+	/** The soft limit, which the process may set anywhere up to the hard limit */
+	size_t cur;
+	/** The hard limit, which the process may lower but never raise */
+	size_t max;
+};
+
+/**
+ * @brief Read a limit of the calling process.
+ *
+ * A child process starts with its parent's limits and keeps them across a new
+ * image; every process starts with CONFIG_ZVFS_RLIMIT_AS_DEFAULT, or with
+ * ZVFS_RLIM_INFINITY when that is 0.
+ *
+ * @param resource ZVFS_RLIMIT_AS.
+ * @param[out] rlim The limits.
+ *
+ * @return 0 on success, or -1 on error (errno is set): EINVAL for a resource
+ *         not known.
+ */
+__syscall int zvfs_getrlimit(int resource, struct zvfs_rlimit *rlim);
+
+/**
+ * @brief Set a limit of the calling process.
+ *
+ * With ZVFS_RLIMIT_AS, a mapping that would take the bytes the process's
+ * mappings cover past the soft limit fails with ENOMEM; a ZVFS_MAP_FIXED
+ * mapping replaces as much of its reservation as it covers and is not counted
+ * against it.
+ *
+ * @param resource ZVFS_RLIMIT_AS.
+ * @param rlim The limits: the soft limit at most the hard one, the hard limit
+ *             at most the one in force.
+ *
+ * @return 0 on success, or -1 on error (errno is set): EINVAL for a resource
+ *         not known or a soft limit above the hard one, EPERM for a hard
+ *         limit above the one in force.
+ */
+__syscall int zvfs_setrlimit(int resource, const struct zvfs_rlimit *rlim);
 
 #ifdef __cplusplus
 }
