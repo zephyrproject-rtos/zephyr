@@ -399,6 +399,14 @@ static void hub_port_process(struct usbh_hub_data *const hub_data,
 				return;
 			}
 
+			/*
+			 * USB 2.0 §7.1.7.5 TRSTRCY: first request only after reset
+			 * recovery (CONFIG_USBH_HUB_POST_PORT_RESET_MS).
+			 */
+			if (CONFIG_USBH_HUB_POST_PORT_RESET_MS > 0) {
+				k_sleep(K_MSEC(CONFIG_USBH_HUB_POST_PORT_RESET_MS));
+			}
+
 			ret = enumerate_port_device(hub_data, port_instance, port_num,
 						    &port_sts);
 			if (ret != 0) {
