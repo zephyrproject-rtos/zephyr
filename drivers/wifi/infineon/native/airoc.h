@@ -96,6 +96,7 @@ struct airoc_cdc {
 
 /* Firmware events */
 #define AIROC_E_SET_SSID     0U
+#define AIROC_E_AUTH         3U
 #define AIROC_E_DEAUTH       5U
 #define AIROC_E_DEAUTH_IND   6U
 #define AIROC_E_DISASSOC     11U

@@ -397,8 +397,9 @@ int airoc_setup(const struct device *dev)
 {
 	struct airoc_data *data = dev->data;
 	static const uint8_t events[] = {
-		AIROC_E_SET_SSID,     AIROC_E_DEAUTH, AIROC_E_DEAUTH_IND, AIROC_E_DISASSOC,
-		AIROC_E_DISASSOC_IND, AIROC_E_LINK,   AIROC_E_PSK_SUP,    AIROC_E_ESCAN_RESULT,
+		AIROC_E_SET_SSID, AIROC_E_AUTH,         AIROC_E_DEAUTH,  AIROC_E_DEAUTH_IND,
+		AIROC_E_DISASSOC, AIROC_E_DISASSOC_IND, AIROC_E_LINK,    AIROC_E_PSK_SUP,
+		AIROC_E_ESCAN_RESULT,
 	};
 	/* Country abbreviation, revision (-1: default) and code */
 	struct {
