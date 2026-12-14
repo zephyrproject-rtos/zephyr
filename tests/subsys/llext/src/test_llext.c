@@ -695,6 +695,101 @@ ZTEST(llext, test_inter_ext)
 	llext_unload(&ext_dependent);
 	llext_unload(&ext_dependency);
 }
+
+#define DEP_PROVIDER_COUNT 9
+BUILD_ASSERT(DEP_PROVIDER_COUNT > LLEXT_MAX_DEPENDENCIES);
+
+static LLEXT_CONST uint8_t dep_provider_0_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_0.inc"
+};
+static LLEXT_CONST uint8_t dep_provider_1_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_1.inc"
+};
+static LLEXT_CONST uint8_t dep_provider_2_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_2.inc"
+};
+static LLEXT_CONST uint8_t dep_provider_3_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_3.inc"
+};
+static LLEXT_CONST uint8_t dep_provider_4_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_4.inc"
+};
+static LLEXT_CONST uint8_t dep_provider_5_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_5.inc"
+};
+static LLEXT_CONST uint8_t dep_provider_6_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_6.inc"
+};
+static LLEXT_CONST uint8_t dep_provider_7_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_7.inc"
+};
+static LLEXT_CONST uint8_t dep_provider_8_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_provider_8.inc"
+};
+static LLEXT_CONST uint8_t dep_consumer_ext[] LLEXT_SECT ELF_ALIGN = {
+	#include "dep_consumer.inc"
+};
+
+/*
+ * A consumer that needs more providers than LLEXT_MAX_DEPENDENCIES must fail
+ * to load, and must leave no reference on the providers it did resolve.
+ */
+ZTEST(llext, test_dependency_limit)
+{
+	static const struct {
+		const uint8_t *buf;
+		size_t len;
+	} provider_bufs[DEP_PROVIDER_COUNT] = {
+		{dep_provider_0_ext, sizeof(dep_provider_0_ext)},
+		{dep_provider_1_ext, sizeof(dep_provider_1_ext)},
+		{dep_provider_2_ext, sizeof(dep_provider_2_ext)},
+		{dep_provider_3_ext, sizeof(dep_provider_3_ext)},
+		{dep_provider_4_ext, sizeof(dep_provider_4_ext)},
+		{dep_provider_5_ext, sizeof(dep_provider_5_ext)},
+		{dep_provider_6_ext, sizeof(dep_provider_6_ext)},
+		{dep_provider_7_ext, sizeof(dep_provider_7_ext)},
+		{dep_provider_8_ext, sizeof(dep_provider_8_ext)},
+	};
+	const struct llext_load_param ldr_parm = LLEXT_LOAD_PARAM_DEFAULT;
+	struct llext *providers[DEP_PROVIDER_COUNT] = {NULL};
+	struct llext_buf_loader buf_loader =
+		LLEXT_BUF_LOADER(dep_consumer_ext, sizeof(dep_consumer_ext));
+	struct llext *consumer = NULL;
+	char name[16];
+	size_t loaded;
+	int ret;
+
+	for (loaded = 0; loaded < DEP_PROVIDER_COUNT; loaded++) {
+		struct llext_buf_loader pldr =
+			LLEXT_BUF_LOADER(provider_bufs[loaded].buf, provider_bufs[loaded].len);
+
+		snprintk(name, sizeof(name), "dep_provider_%zu", loaded);
+		ret = llext_load(&pldr.loader, name, &providers[loaded], &ldr_parm);
+		if (ret != 0) {
+			break;
+		}
+	}
+
+	if (loaded == DEP_PROVIDER_COUNT) {
+		ret = llext_load(&buf_loader.loader, "dep_consumer", &consumer, &ldr_parm);
+	}
+
+	for (size_t i = 0; i < loaded; i++) {
+		unsigned int use_count = providers[i]->use_count;
+
+		while (llext_unload(&providers[i]) > 0) {
+		}
+		zassert_equal(use_count, 1, "provider %zu use count %u", i, use_count);
+	}
+
+	/* Page-granular regions may not fit nine providers in the heap */
+	zassert_true(loaded == DEP_PROVIDER_COUNT || ret == -ENOMEM,
+		     "provider load failed: %d", ret);
+	zassume_equal(loaded, DEP_PROVIDER_COUNT, "out of llext heap");
+	zassert_equal(ret, -ENOSPC, "consumer load should fail with -ENOSPC, got %d", ret);
+	zassert_is_null(consumer);
+	zassert_is_null(llext_by_name("dep_consumer"));
+}
 #endif
 
 #if defined(CONFIG_LLEXT_TYPE_ELF_RELOCATABLE) && defined(CONFIG_XTENSA) &&                        \

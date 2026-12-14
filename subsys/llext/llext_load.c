@@ -1164,6 +1164,7 @@ out:
 		 * were allocated for the lifetime of the extension as well,
 		 * such as regions and exported symbols.
 		 */
+		llext_dependency_remove_all(ext);
 		llext_free_regions(ext);
 		llext_free_metadata(ext->exp_tab.syms);
 		ext->exp_tab.sym_cnt = 0;

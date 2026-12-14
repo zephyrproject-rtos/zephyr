@@ -25,6 +25,7 @@ set(ext_names
   threads_kernel_objects
   export_dependent
   export_dependency
+  dep_consumer
   align
 )
 
@@ -63,6 +64,19 @@ foreach(ext_name ${ext_names})
     SOURCES ${ext_src}
   )
   generate_inc_file_for_target(app ${ext_bin} ${ext_inc})
+endforeach()
+
+# One more provider than LLEXT_MAX_DEPENDENCIES, all for dep_consumer
+foreach(dep_id RANGE 8)
+  set(ext_bin ${PROJECT_BINARY_DIR}/llext/dep_provider_${dep_id}.llext)
+  add_llext_target(dep_provider_${dep_id}_ext
+    OUTPUT  ${ext_bin}
+    SOURCES ${PROJECT_SOURCE_DIR}/src/dep_provider_ext.c
+  )
+  llext_compile_definitions(dep_provider_${dep_id}_ext DEP_PROVIDER_ID=${dep_id})
+  generate_inc_file_for_target(app ${ext_bin}
+    ${ZEPHYR_BINARY_DIR}/include/generated/dep_provider_${dep_id}.inc
+  )
 endforeach()
 
 if(CONFIG_LLEXT_VENEERS)

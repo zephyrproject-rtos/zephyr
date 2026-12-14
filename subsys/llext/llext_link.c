@@ -135,7 +135,7 @@ static int llext_dependency_add(struct llext *ext, struct llext *dependency)
 		}
 	}
 
-	return -ENOENT;
+	return -ENOSPC;
 }
 
 void llext_dependency_remove_all(struct llext *ext)
@@ -183,6 +183,46 @@ static const void *llext_find_extension_sym(const char *sym_name, struct llext *
 	}
 
 	return se.addr;
+}
+
+/*
+ * Resolve an undefined global symbol from the built-in export table, then
+ * from the extension's own symbols if search_own is set, then from other
+ * loaded extensions. A provider extension is recorded as a dependency, so it cannot
+ * be unloaded while this extension uses it.
+ */
+static int llext_resolve_undefined(struct llext *ext, const char *name, const elf_sym_t *sym,
+				   bool search_own, const void **addr)
+{
+	struct llext *dep;
+	int ret;
+
+	*addr = llext_find_sym(NULL, SYM_NAME_OR_SLID(name, sym->st_value));
+	if (*addr != NULL) {
+		return 0;
+	}
+
+	if (search_own) {
+		*addr = llext_find_sym(&ext->sym_tab, name);
+		if (*addr != NULL) {
+			return 0;
+		}
+	}
+
+	*addr = llext_find_extension_sym(name, &dep);
+	if (*addr == NULL) {
+		return -ENOENT;
+	}
+
+	ret = llext_dependency_add(ext, dep);
+	if (ret != 0) {
+		LOG_ERR("Cannot depend on %s for symbol %s: limit of %d providers reached",
+			dep->name, name, LLEXT_MAX_DEPENDENCIES);
+		*addr = NULL;
+		return ret;
+	}
+
+	return 0;
 }
 
 /*
@@ -234,17 +274,14 @@ int llext_lookup_symbol(struct llext_loader *ldr, struct llext *ext, uintptr_t *
 		*link_addr = 0;
 	} else if (sym->st_shndx == SHN_UNDEF) {
 		/* If symbol is undefined, then we need to look it up */
-		*link_addr = (uintptr_t)llext_find_sym(NULL, SYM_NAME_OR_SLID(name, sym->st_value));
+		const void *addr;
+		int ret = llext_resolve_undefined(ext, name, sym, false, &addr);
 
-		if (*link_addr == 0) {
-			/* Try loaded tables */
-			struct llext *dep;
-
-			*link_addr = (uintptr_t)llext_find_extension_sym(name, &dep);
-			if (*link_addr) {
-				llext_dependency_add(ext, dep);
-			}
+		if (ret != 0 && ret != -ENOENT) {
+			return ret;
 		}
+
+		*link_addr = (uintptr_t)addr;
 
 		/* An unresolved weak import of a shared library stays NULL. */
 		if (*link_addr == 0 && llext_has_et_dyn_image(ext) &&
@@ -463,23 +500,12 @@ static int llext_link_plt(struct llext_loader *ldr, struct llext *ext, elf_shdr_
 
 		switch (stb) {
 		case STB_GLOBAL:
-			/* First try the global symbol table */
-			link_addr = llext_find_sym(NULL,
-				SYM_NAME_OR_SLID(name, sym.st_value));
-
-			if (!link_addr) {
-				/* Next try internal tables */
-				link_addr = llext_find_sym(&ext->sym_tab, name);
-			}
-
-			if (!link_addr) {
-				/* Finally try any loaded tables */
-				struct llext *dep;
-
-				link_addr = llext_find_extension_sym(name, &dep);
-				if (link_addr) {
-					llext_dependency_add(ext, dep);
+			ret = llext_resolve_undefined(ext, name, &sym, true, &link_addr);
+			if (ret != 0 && ret != -ENOENT) {
+				if (!link_err) {
+					link_err = ret;
 				}
+				break;
 			}
 
 			if (!link_addr) {
