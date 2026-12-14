@@ -51,6 +51,18 @@ config USBH_HUB_PORT_RESET_POLL_MS
 	help
 	  Interval between GET_STATUS polls while waiting for C_PORT_RESET.
 
+config USBH_HUB_POST_PORT_RESET_MS
+	int "Post hub-port-reset recovery delay (ms)"
+	default 50
+	range 10 500
+	help
+	  Delay after the hub port is reset and enabled, before starting
+	  downstream enumeration (Address Device / GET_DESCRIPTOR).
+	  USB 2.0 §7.1.7.5 requires TRSTRCY of 10 ms; the 50 ms default matches
+	  common host practice (TRSTRCY plus margin) after hub_port_reset.
+	  Nested-hub EP0 COMP=4 on first GET_DESCRIPTOR/64 is observed when this
+	  interval is skipped and a peer device's MSC EP0 runs on another thread.
+
 config USBH_HUB_STACK_SIZE
 	int "USB host hub workqueue stack size"
 	default USBH_STACK_SIZE
