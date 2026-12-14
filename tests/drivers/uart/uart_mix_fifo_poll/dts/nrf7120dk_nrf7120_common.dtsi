@@ -39,5 +39,10 @@ counter_dev: &timer00 {
 };
 
 &grtc {
+#ifdef USE_NON_SECURE_ADDRESS_MAP
+	/* TF-M sets AIRCR.PRIS, which merges NS priorities 1 and 2 into one level. */
+	interrupts = <227 3>;
+#else
 	interrupts = <228 2>;
+#endif
 };
