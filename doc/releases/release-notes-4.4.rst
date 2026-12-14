@@ -42,6 +42,313 @@ Issues fixed
 
 The following issues are addressed by this release:
 
+* :github:`87581` - GPIO: PCAL6534 expander lacks support for last 2 channels
+* :github:`99527` - subsys: net/lib/ptp: wrong use of CONTAINER_OF with struct ptp_tlv_mgmt *
+* :github:`106164` - drivers: video: emul_imager: fake_regs buffer overflow causes kernel panic in test_video_format
+* :github:`106653` - kernel: SMP thread timeout handler race issue
+* :github:`108246` - stm32wba with BT/IEEE802154 fail to build
+* :github:`110548` - zephyr/drivers/i2c/target/eeprom_target.c array index out of bounds at eeprom_target_buf_read_requested
+* :github:`112743` - drivers: dai: intel: alh: get_properties reads out of bounds for an invalid stream_id
+* :github:`113143` - kernel: timeout: cancelling/freeing a timeout does not wait for an in-flight handler (use-after-free)
+* :github:`113175` - Bluetooth: Mesh: delayable_msg: NULL dereference + unsynchronized cross-thread access cause hard fault during node configuration
+* :github:`113295` - settings: nvs: NUL terminator is written past the end of the name buffer
+* :github:`113403` - PR Metadata Check times out (shows as "cancelled") on every bot-created backport PR
+* :github:`113559` - arch: arm64: Missing TLB invalidation on ASID reuse in arch_mem_domain_deinit()
+* :github:`113690` - update Mbed TLS to v4.1.1/v3.6.7 and TF-PSA-Crypto to v1.1.1
+* :github:`113692` - Flash base address inconsistency when using ram load (with revert)
+* :github:`114856` - obj_core: stack-local k_sem leaves dangling list tail (UAF on next k_sem_init)
+* :github:`114857` - bluetooth: stm32wb: any BT_STM32_IPM application fails to build for stm32wb5mmg — IPCC IRQs invisible to automatic NUM_IRQS computation
+* :github:`115075` - net: coap client: Using address of incoming packet breaks with protocols not supporting an address(e.g. TLS sockets)
+* :github:`115149` - drivers: virtio: virtio_mmio_reset() never waits for the device (register offset passed as bit number)
+* :github:`115150` - drivers: virtio: virtio_mmio_write_driver_feature_bit() does RMW on write-only register, erasing previously negotiated feature bits
+* :github:`115220` - bluetooth: classic: a2dp: codec IE length is stored unclamped while the copy is truncated
+* :github:`115223` - net: lwm2m: NULL dereference in parse_write_op() when the block1 context pool is exhausted
+* :github:`115285` - tests: tests/drivers/adc/adc_api: frdm_ke15z/mke15z7: failed: Testsuite failed
+* :github:`115320` - IP_MULTICAST_LOOP has no effect on an Ethernet interface
+* :github:`115391` - Possible integer underflow in IEEE 802.15.4 frame decryption
+* :github:`115460` - net: ptp: Announce messages advertise the Sync interval as logMessageInterval
+* :github:`115575` - drivers: i3c: do_ccc syscall handler does not validate the per-target CCC data buffers
+* :github:`115591` - drivers: entropy: mcux_trng: buffer overflow for non-word-multiple lengths with TRNG_SW_HEALTH_TESTS
+* :github:`115719` - drivers: i2s: esp32: trigger on an unsupported direction dereferences a NULL stream
+* :github:`115756` - kernel: z_waitq_head() is often used incorrectly leading to race conditions on SMP
+* :github:`115764` - drivers: adc: GAU ADC write samples past the end of the adc_sequence buffer
+* :github:`115775` - modules: lvgl: function DEMO_CleanInvalidateCacheByAddr() corrupts pixels when PXP is used
+* :github:`115879` - Bluetooth: Host: ATT Signed Writes stop working after reboot when using CONFIG_BT_SETTINGS
+* :github:`116030` - drivers: i2s: four drivers map SYS_FOREVER_MS to K_NO_WAIT instead of K_FOREVER
+* :github:`116169` - cmake: dts changes do not cause Kconfig .config file to be updated
+* :github:`116321` - arch: arc: mpu: holes in memory domain partitions[] make valid partitions behind them inaccessible
+* :github:`116365` - Bluetooth: BAP: broadcast sink copies BASE subgroups and metadata into the receive state without bounds checks
+* :github:`116387` - kernel: userspace: dynamic object allocation size arithmetic wraps on large sizes
+* :github:`116388` - kernel: device: device_deinit() syscall accepts any kernel object type
+* :github:`116413` - ec_host_cmd: shi_ite: unvalidated request header is written into in_msg before the length check
+* :github:`116414` - drivers: input: gt911: reported touch point count is not bounded by the point array size
+* :github:`116419` - net: ipv6: route: net_route_ipv6_packet() indexes the neighbor lladdr table with NET_NBR_LLADDR_UNKNOWN
+* :github:`116420` - drivers: fuel_gauge: syscall verifiers allocate unbounded VLAs sized by the caller-supplied len
+* :github:`116494` - drivers: ethernet: phy: lan8742: will fail to configure link if link is already up
+* :github:`116509` - Bluetooth: Controller: LLCP invalid-PDU paths leak the retained RX node
+* :github:`116523` - Bluetooth: Host: L2CAP dynamic channel RX work is not canceled when the channel is destroyed
+* :github:`116526` - modules: openthread: Joiner PSKd defaults to the publicly documented "J01NME" value
+* :github:`116527` - net: IPv6 IID and TCP ISN secret keys can be derived from non-random data
+* :github:`116631` - Bluetooth: ISO: Missing SDU len checks
+* :github:`116687` - Bluetooth: Classic: AVDTP: disconnect leaves session->timeout_work armed
+* :github:`116732` - Bluetooth: CAP: Wrong bt_bap_unicast_group_stream_param array size
+* :github:`116738` - Bluetooth: CAP: bt_cap_unicast_group_create does not output NULL group on failure
+* :github:`116859` - Bluetooth: Classic: HFP AG: ongoing_call_work and slc_work survive disconnect and are wiped by slot reuse
+* :github:`116864` - drivers: ieee802154: cc1200, kw41z, stm32wba: radio-reported RX frame length is used unbounded
+* :github:`116872` - net: l2: ethernet: VLAN header read and pulled without checking the frame is long enough
+* :github:`116884` - mgmt: osdp: CP reply parser copies unbounded KEYPAD/RAW payloads into 64-byte event buffers
+* :github:`116891` - drivers: peci: transfer verifier does not check the buffer pointers embedded in peci_msg
+* :github:`116895` - mgmt: updatehub: probe metadata without a sha256sum dereferences NULL
+* :github:`117018` - Bluetooth: OTS: Client: Missing call to callback ``obj_checksum_calculated``
+* :github:`117045` - bluetooth: classic: rfcomm: MCC handlers read past the received buffer on short frames
+* :github:`117049` - rtio: syscalls: mempool buffer out-params are validated for read instead of write
+* :github:`117056` - bluetooth: classic: hfp_hf: disconnect leaks queued TX buffers and leaves the HF object unsafe to reuse
+* :github:`117059` - drivers: charger: charger_get_prop() handler copies an uninitialized temporary back to the caller
+* :github:`117105` - pm: device_runtime: ``put_async`` with ``get`` invalid power domain state
+* :github:`117111` - Openthread RCP broken since switch to PSA crypto
+* :github:`117129` - mcumgr: serial transport reads the frame header unaligned, faults on ARMv8-M Baseline
+* :github:`117207` - mgmt: mcumgr: os: echo command replies to a request that carries no "d" key with a NULL-backed string
+* :github:`117253` - drivers: sensor: afbr_s50: data-ready handler completes the same RTIO submission twice on evaluation error
+* :github:`117347` - Bluetooth: HCI: psoc6_bless: TX packet descriptor is shared state populated outside the lock
+* :github:`117353` - pmci: mctp: I2C+GPIO target dereferences a NULL packet when a controller reads at the wrong time
+* :github:`117360` - drivers: devmux: user-mode syscall verifiers perform no permission check
+* :github:`117495` - drivers: sensor: adxl345: streaming FIFO read loop ignores the clamped buffer length
+* :github:`117499` - usb: device_next: bt_hci: HCI packets larger than the endpoint MPS overflow the transfer buffer
+* :github:`117500` - net: dhcpv4: transaction identifier changes on every message instead of once per transaction
+* :github:`117501` - net: dns: resolver reuses one UDP source port for the life of the context
+* :github:`117502` - Bluetooth: Host: connection complete can consume another advertising set's reserved bt_conn
+* :github:`117515` - Bluetooth: OTS: OACP checksum response pulls four bytes from an empty buffer on every error path
+* :github:`117579` - Bluetooth: Classic: SDP: client attribute ID list length wraps and overflows the request PDU
+* :github:`117587` - Bluetooth: Host: Periodic advertising report length not validated against event payload
+* :github:`117596` - net: if: lock inversion between address lifetime timeout and net_if_up
+* :github:`117703` - drivers: can: mcan: RX frame flags not always cleared
+* :github:`117777` - drivers: serial: ns16550: DW8250 fifo_fill overflows the TX FIFO and loses bytes
+* :github:`117779` - subsys: fs: ext2: validate on-disk metadata before directory and block access
+* :github:`117807` - Zephyr HTTP debug logging can read past parser-provided header slices
+* :github:`117811` - Zephyr SOCKS5 client can read out of bounds when proxy and destination use different address families
+* :github:`117856` - Bluetooth: Classic: HFP HF: slc_work is left queued when the HF object is released
+* :github:`117860` - Bluetooth: Classic: HFP: connect failure wipes an object with an outstanding SDP discovery
+* :github:`117861` - drivers: crypto: esp32: AES key is programmed outside aes_lock, so concurrent sessions use each other's keys
+* :github:`117862` - drivers: gpio: an out of range pin aliases a supported one and reaches the driver unchecked
+* :github:`117863` - net: ethernet: header is pushed into headroom that forwarded packets do not have
+* :github:`117883` - net: http: server: HTTP/2 static filesystem handler overwrites the connection RX length
+* :github:`117884` - net: http: server: HTTP/2 static filesystem response fails when no compressed variant is served
+* :github:`118013` - net: wireguard: peer endpoint is overwritten by a transport data message that cannot be verified
+* :github:`118137` - subsys: fs: ext2: release temporary blocks on metadata write failure
+* :github:`118138` - subsys: fs: ext2: handle allocation errors safely during format
+* :github:`118139` - subsys: fs: ext2: roll back inode allocation when creation fails
+* :github:`118140` - subsys: fs: ext2: do not skip inodes while unmounting
+* :github:`118141` - subsys: fs: ext2: define cleanup semantics after failed close
+* :github:`118142` - subsys: fs: ext2: preserve partial I/O results after block errors
+* :github:`118287` - LVGL: flush events not properly handled with multiple displays
+* :github:`118521` - arch: riscv: stacktrace: bogus frame in non-leaf function
+* :github:`118547` - CAN mcp251xfd driver FD mode disabled overflow
+* :github:`118640` - net: ptp: timer timeout path performs eventfd write from ISR context
+* :github:`118805` - bluetooth: hci_stm32wba: flow control host/link layer cases
+* :github:`118833` - net: http: server: NULL dereference on HTTP/2 CONTINUATION frames
+* :github:`118834` - net: ipv4: fragment reassembly leaks packets on net_pkt_get_data() failure
+* :github:`118948` - pmci: mctp_usb: disable path frees the RX packet while the OUT work handler is still running
+* :github:`118950` - Bluetooth: Classic: AVRCP: TG vendor dependent response TX stalls permanently after a mid-transfer disconnect
+* :github:`118952` - Bluetooth: Classic: AVDTP/A2DP: session reuse re-initializes a still-queued release work item
+* :github:`118955` - drivers: can: RX filter keeps using a message queue after user mode frees it
+* :github:`118959` - Bluetooth: GATT: notification values longer than the maximum attribute length are delivered to subscribers
+* :github:`119035` - Bluetooth: Controller: received PDU length is not checked against the configured maximum receive length
+* :github:`119039` - rtio: syscall verifiers accept inaccessible buffers and unowned SQE handles
+* :github:`119046` - drivers: i3c: i3c_transfer() handler validates target->bus but dispatches on a value it re-reads
+* :github:`119089` - drivers: i2s: unvalidated mem_slab pointer reaches the driver when frame_clk_freq is 0
+* :github:`119091` - net: ptp: Delay_Resp logMessageInterval is adopted without range checking
+* :github:`119095` - random, crypto: uninitialized random output and leaked PSA operation state on error paths
+* :github:`119097` - drivers: serial: uart_renesas_ra_sci: ERI ISR does not acknowledge the interrupt when no callback is registered
+* :github:`119098` - kernel: memory mapped thread stack is leaked when a thread is aborted by another thread
+* :github:`119107` - usb: host: device init returns success for a device with no configurations
+* :github:`119144` - net: ip: ipv6: Fix integer underflow in ext hdr option check
+* :github:`119364` - drivers: serial: esp32: uart_err_check() never reports line errors on v4.4-branch
+* :github:`119366` - xtensa: thread->arch.ptables is left uninitialized for new threads, causing a bogus page-table walk
+* :github:`119378` - drivers: ethernet: nxp_enet_qos: RX stops after a dropped frame and TX stops after a link drop
+* :github:`119386` - drivers: serial: u16 syscall verifiers check the 8-bit driver op
+* :github:`119396` - net: ptp: Sync logMessageInterval is adopted without range checking
+* :github:`119410` - drivers: eeprom: simulator: range check accepts negative offsets
+* :github:`119442` - net: if: refused net_if_ipv4_addr_rm() leaves the address PREFERRED, and a repeat call consumes another holder's reference
+* :github:`119443` - net: ipv6: nbr: NS reply timeout re-queues a pending packet without dropping the queue's reference (TX net_pkt leak)
+* :github:`119445` - net: ethernet: arp: failed ARP request after NET_ARP_PKT_REPLACED unrefs the original packet twice
+* :github:`119498` - net: ipv6: Valid NA/RA packets with no options are dropped
+* :github:`119602` - net: ipv6: Retrans Timer from a Router Advertisement is stored byte-swapped
+* :github:`119632` - zms: silent mount failure, data corruption
+* :github:`119676` - drivers: mipi_dbi: rpi_pico_pio: the transfer mutex is never initialised
+* :github:`119677` - drivers: mipi_dbi: rpi_pico_pio: a DMA error is reported as the channel number
+* :github:`119689` - net: if: net_if_try_send_data() reads the packet after a prepare_for_send() handed it away (use after free)
+* :github:`119748` - mgmt: mcumgr: os_mgmt: MPSTAT command lacks ``mpools`` grouping
+* :github:`119812` - net: mqtt_sn: Check remaining length before the extended length field
+* :github:`119982` - net: virtual: virtual_recv() invokes dev->api->recv on non-virtual interfaces
+* :github:`119986` - drivers: charger: syscall verifiers ignore ``prop`` and copy out an uninitialized propval union
+* :github:`119990` - Bluetooth: Classic: AVCTP/AVRCP RX buffer allocations block the Bluetooth RX workqueue forever
+* :github:`119992` - mgmt: ec_host_cmd: shi_ite: SPI interrupt is unmasked before the rx context is assigned
+* :github:`119998` - bluetooth: classic: sdp: PDU allocation blocks the Bluetooth workqueue forever when sdp_pool is empty
+* :github:`120002` - net: websocket: Sec-WebSocket-Accept is accepted on a prefix match, and logged as an unterminated string
+* :github:`120008` - bluetooth: host: att: bt_att_find_req_by_user_data() dereferences an idle channel's NULL req
+* :github:`120009` - drivers: i3c: dw: unsigned get_free_pos() makes the full-DAT check dead code
+* :github:`120044` - drivers: ethernet: smsc911x: out-of-bounds writes and reads on the TX staging buffer
+* :github:`120072` - net: ip: Fragment reassembly races with the reassembly timeout handler
+* :github:`120092` - boards: m5stack_core2: GPIO hogs on axp192_gpio fail with "not ready"
+* :github:`120157` - dfu: img_util: flash_img picks the wrong upload slot in RAM load with revert mode
+* :github:`120210` - DNS queries fail to get cancelled after CNAME hops. Leads to use-after-return bug.
+* :github:`120331` - mgmt: mcumgr: transport: serial (raw): Buffer size not checked before appending
+* :github:`120385` - Uninitialized Stack Variable in ``can_sock_setsockopt_vmeth`` Leads to Arbitrary vTable Hijacking
+* :github:`120388` - drivers: cache: stm32: range invalidate also invalidates the line after the range
+* :github:`120419` - k_condvar_wait() does not re-acquire mutex after timeout on v4.4
+* :github:`120516` - net: ethernet: Broadcast frames with unicast IPv4 destination not dropped
+* :github:`120698` - JESD216 flash sample does not work on nrf7120dk/nrf7120/cpuapp
+* :github:`120842` - net: tcp: tcp_pkt_linearize() frees the rest of the fragment chain when the TCP header is split
+* :github:`120843` - bluetooth: audio: LE Audio connection callbacks handle BR/EDR connections and crash on dual-mode builds
+* :github:`120845` - drivers: i2c_sedi: stale completion after a transfer timeout lets the next transfer return early
+* :github:`120920` - net: tftp: client accepts the first reply from any source address
+* :github:`120937` - drivers: dma: stm32u5: build fails with LPDMA1 on STM32WBA23/WBA25
+* :github:`120967` - Bluetooth: Mesh: First Index not validated in Firmware Distribution Receivers Get
+* :github:`121044` - usb: host: usbh_req_setup() returns while the controller still owns the transfer
+* :github:`121060` - net: ethernet: bridge: FDB keeps entries of removed ports and echoes frames to the ingress port
+* :github:`121061` - mbedtls: MBEDTLS_ECP_NIST_OPTIM defaults to n in v4.4, NIST-curve ECC several times slower
+* :github:`121147` - drivers: smbus: block read calls write past the caller's receive buffer
+* :github:`121149` - drivers: pwm: pwm_capture_cycles() falls through on K_NO_WAIT and leaves the capture armed
+* :github:`121150` - drivers: sensor: grow_r502a: UART RX path writes past the caller's packet buffer
+* :github:`121151` - drivers: i3c: dw: dw_i3c_do_ccc() dereferences a NULL CCC buffer when data_len is non-zero
+* :github:`121152` - kernel: k_thread_stack_space_get() verifier ignores a failed object check under CONFIG_NO_RUNTIME_CHECKS
+* :github:`121153` - mgmt: mcumgr: smp_client: response matched to the wrong pending command
+* :github:`121154` - posix: fs: readdir() copies long file names past the end of d_name
+* :github:`121155` - drivers: i3c: dw: direct CCC with more than 16 targets writes past the command array
+* :github:`121156` - net: tftp: client passes an unterminated ERROR message to the callback
+* :github:`121157` - net: ieee802154: 6LoWPAN reassembly timeout handler races the RX path on the fragment cache
+* :github:`121158` - drivers: ethernet: stm32: RX stalls permanently after a frame is dropped (HAL API v2)
+* :github:`121159` - usb: device_next: class to-device handlers dereference NULL buf on requests without a data stage
+* :github:`121160` - net: sockets: getsockopt() user-mode verifier dereferences optlen without validation
+* :github:`121161` - drivers: bbram: bbram_read()/bbram_write() from user mode accept a wrapping offset and access memory below the BBRAM region
+* :github:`121162` - Bluetooth: Classic: BR/EDR SDU reassembly is unbounded and GOEP RX allocation blocks the RX workqueue
+* :github:`121336` - drivers: serial: esp32: async RX leaves RXFIFO interrupts enabled after RX stops, causing an interrupt storm
+* :github:`121339` - net: dns: A/AAAA query accepts a PTR answer and returns an AF_LOCAL result with an oversized ai_addrlen
+* :github:`121352` - drivers: pwm: esp32: MCPWM set_cycles() does not validate the channel index, and programs the prescaler off by one
+* :github:`121376` - lib: websocket refcount underflow on double disconnect; SYS_FOREVER ops ignore socket timeouts; mqtt_ws returns -errno for coded errors
+* :github:`121845` - drivers: can: mcan: NULL Tx callback called when bus-off and a Tx event are handled together
+* :github:`121900` - net: l2: ieee802154: 6LoWPAN fragments with unsupported dispatch values bypass the header length check
+* :github:`121905` - net: tcp: out-of-order receive queue trims the wrong fragment
+* :github:`121921` - net: tftp: oversized filename or mode overflows the request buffer
+* :github:`122005` - net: ptp: PTP thread blocks forever when the message or TLV pool is empty
+* :github:`122050` - drivers: clock_control: stm32u3: build warning without MSIK
+* :github:`122055` - net: tcp: RFC 6528 ISN hash uses a 16-byte buffer for SHA-256 and ignores the PSA status
+* :github:`122059` - drivers: wifi: winc1500: socket IDs from the module index socket_data[] without a bounds check
+* :github:`122064` - net: lwm2m: JSON/SenML write records bypass access checks on payload paths
+* :github:`122070` - net: lib: coap: client: one malformed datagram cancels all ongoing requests
+* :github:`122084` - net: ptp: a single invalid received message faults and re-initializes the port
+* :github:`122085` - ec_host_cmd: spi_stm32: CS toggle while busy re-arms RX DMA over the request being processed
+* :github:`122086` - net: ipv6: nbr: neighbor interface read after the neighbor lock is released can be NULL
+* :github:`122087` - ec_host_cmd: request length check wraps at 16 bits and malformed requests are logged before verification
+* :github:`122088` - drivers: hwinfo: reset-cause syscalls copy uninitialized stack data to user mode
+* :github:`122092` - Bluetooth: Host: TX processor deadlocks and asserts when the HCI driver fails to send data
+* :github:`122233` - drivers: i2c: target register/unregister syscall verifiers check the wrong device type
+* :github:`122234` - drivers: i3c: do_ccc syscall handler accepts a NULL CCC buffer with a nonzero length
+* :github:`122235` - drivers: modem: quectel-bg9x: ICCID prefix strip copies the whole line length, overrunning mdm_iccid
+* :github:`122659` - Bluetooth: Mesh: BLOB Transfer Client faults on BLOB Block Status received before first procedure
+* :github:`122766` - Shell does not honor obscured input when redrawing prompt after hitting Ctrl-L
+* :github:`122777` - Bluetooth: Controller: nRF: Preempted ECB calls with EasyVDMA can return incorrect results or fault
+* :github:`122778` - drivers: ethernet: virtio: frame buffers are too small for VLAN-tagged frames
+* :github:`122779` - Bluetooth: Controller: Assertion when stopping continuous scanning due to missing completion semaphore
+* :github:`122790` - drivers: ethernet: virtio: TX buffer overrun for oversized frames
+* :github:`122956` - Bluetooth: H4 HCI driver: rx_thread/ISR race delivers an ACL packet one byte short and leaks an RX buffer
+* :github:`123073` - Bluetooth: Host: hci_cmd_done() copies a long command response past the end of the command buffer
+* :github:`123074` - drivers: usb: udc: rpi_pico/renesas_ra hand a still-queued buffer back to the stack when starting a transfer fails
+* :github:`123075` - net: ip: NET_CMSG_NXTHDR() does not stop at a control message header with an invalid length
+* :github:`123076` - net: ipv6: Host re-sends unicast packets not addressed to it, without decrementing the hop limit
+* :github:`123094` - drivers: led: led_write_channels() syscall accepts a start_channel that wraps the channel range
+* :github:`123095` - Bluetooth: Classic: RFCOMM: RTX timer left armed when bt_rfcomm_dlc_connect() fails
+* :github:`123096` - Bluetooth: Classic: L2CAP: buffer freed while a recv() returning -EINPROGRESS still owns it
+* :github:`123097` - Bluetooth: Controller: ISO Rx buffers leak on each BIG sync terminate
+* :github:`123180` - Bluetooth: Controller: ticker start lost when ticker job is preempted by a ticker user
+* :github:`123345` - kernel: stack: k_stack_push() writes past the buffer when runtime error checks are disabled
+* :github:`123346` - net: ethernet: bridge: frame is leaked when no other bridge port is up
+* :github:`123347` - canbus: isotp: short consecutive frame writes past the receive buffers
+* :github:`123349` - drivers: usb: udc_max32: buffer handed to the stack while still queued when a transfer fails to start
+* :github:`123350` - bluetooth: mesh: blob_cli: division by zero on BLOB Block Status with Chunk Size 0
+* :github:`123356` - Bluetooth: L2CAP: TX stalls behind a channel that has no credits for a new K-frame
+* :github:`123359` - net: if: net_if_add_tx_timestamp() takes its packet reference after queueing, freeing a packet still in use
+* :github:`123362` - Bluetooth: GATT: Multiple Handle Value Notification frees a failed batch twice and undercounts the PDU length
+* :github:`123364` - Bluetooth: ATT: queued request too large for a bearer stalls all later requests
+* :github:`123369` - Bluetooth: Controller: extended advertising parsers walk an extended header without checking its length
+* :github:`123386` - net: context: net_context_packet_received() can call a NULL recv_cb after unlocking
+* :github:`123387` - net: utils: net_addr_ntop() from user mode copies uninitialized bytes past the terminator
+* :github:`123538` - drivers: pwm: nrf_sw: build error with more than one channel-gpios entry (missing comma in GPIOTE_AND_COMMA)
+* :github:`123592` - Bluetooth: Mesh: BLOB Cli: Block Status Chunk Size can exceed missing chunks bitfield
+* :github:`123669` - Bluetooth: Controller: Incorrect auxiliary offset during extended scanning
+* :github:`123740` - cy8ckit_041s_max: west flash loads the wrong psoc4.cfg
+* :github:`123788` - Bluetooth: Mesh: BLOB Cli: Partial Block Report chunk indexes are not bounds checked
+* :github:`123933` - net: ipv4: Header length not checked against the packet length
+* :github:`124107` - drivers: espi: syscall verifiers check the caller's packet instead of the copy passed to the driver
+* :github:`124111` - arch: xtensa: lazy HiFi sharing leaves HiFi enabled across interrupt-driven thread switches
+* :github:`124116` - net: dhcpv4: replies the state machine ignores still change the gateway, DNS and lease
+* :github:`124139` - drivers: udc: mcux: ep_enqueue returns an error after queueing the buffer, so callers free a buffer still linked in the endpoint queue
+* :github:`124142` - drivers: bluetooth: h5: zero-length event packet passes a NULL buffer to the HCI receive path
+* :github:`124321` - net: wireguard: memory leak on spotty connection
+* :github:`124332` - Bluetooth: VOCS: ``bt_vocs_server.description`` may have 0 length
+* :github:`124333` - Bluetooth: AICS: bt_aics_server.description may have 0 length
+* :github:`124425` - Bluetooth: BAP: SD: Assert in set_receive_state_changed_cb
+* :github:`124548` - Rust support broken in CI
+* :github:`124582` - net: sockets: tls: handshake inside accept() blocks a single-threaded server such as http_server
+* :github:`124628` - drivers: ieee802154: rf2xx: received PHR length is not bounded, frame read overruns rx_buf
+* :github:`124629` - net: sockets: stream recv() with MSG_WAITALL spins forever on a partial non-blocking read
+* :github:`124639` - Bluetooth: Host: sending on L2CAP/ATT while the connection is lost uses freed or cleared channel state
+* :github:`124641` - smbus: block read/pcall receive count is used in place in caller memory
+* :github:`124660` - Bluetooth: AICS: client read callbacks dereference empty or short values
+* :github:`124661` - Bluetooth: VOCS: client leaks the connection on disconnect and stays busy after a failed subscription
+* :github:`124857` - ci: macOS 14 github runners are retiring
+* :github:`124868` - net: http: server: Fallback resource returned for a request of another type
+* :github:`124877` - net: http: server: Fragment in the request URL is treated as part of the path
+* :github:`124945` - bluetooth: mesh: blob_cli: BLOB Transfer Status parsing hands xfer_progress a pointer past the message
+* :github:`124946` - net: ocpp: session can be freed while the meter-values loop or the response handler still uses it
+* :github:`124948` - net: pkt: net_pkt_pull() frees the wrong buffer when the cursor is not at the packet start
+* :github:`125308` - drivers: bluetooth: hci: silabs: EFR32 driver does not bounds-check received HCI packets
+* :github:`125345` - mgmt: mcumgr: settings_mgmt_read() leaks value buffer on allocation failure
+* :github:`125486` - drivers: dma: mcux_edma: a block needing more than 0x7FFF major loops never completes
+* :github:`125489` - xtensa: userspace: interrupt during window spill in xtensa_userspace_enter() corrupts the stack
+* :github:`125498` - drivers: modem: hl78xx: close() leaks the socket slot of an unconnected stream socket, and failure paths free a slot the application still holds
+* :github:`125499` - drivers: spi: lpspi: bus lock released from the ISR lets the next caller take a pending completion and return before its transfer ends
+* :github:`125777` - mgmt: hawkbit: response buffer size is updated before realloc, so a failed realloc leads to writes past the buffer
+* :github:`125815` - net: sockets: recvmsg() with MSG_WAITALL overwrites earlier data in an iovec
+* :github:`125874` - mgmt: mcumgr: smp_client: smp_client_send_cmd() reads the SMP header before checking the buffer length
+* :github:`126127` - Bluetooth: Mesh: GATT writes on links not accepted by the Proxy or PB-GATT server dereference NULL
+* :github:`126181` - net: sockets: TLS and websocket poll offload wrappers do not bound nfds
+* :github:`126182` - drivers: i2s: silabs_siwx91x: zero-sized block writes before the DMA descriptor array
+* :github:`126308` - drivers: serial: uart_renesas_ra8_sci_b: ERI never clears without a callback, CPU locks up in an interrupt storm (ek_ra8m1)
+* :github:`126679` - net: sockets: tls: close() or SHUT_RD while another thread is blocked in recv()
+* :github:`126755` - Bluetooth: HCI: RX buffer length checks in the stm32wba, spi_st, da1469x, sf32lb and ameba drivers
+* :github:`126770` - drivers: mbox: ra: events received while channel disabled are dropped
+* :github:`126772` - mgmt: mcumgr: transport: udp: DTLS replies fail with ENOTCONN due to oversized address length
+* :github:`126782` - mgmt: mcumgr: transport: udp: smp_udp_ud_init() can read past the client host address
+* :github:`126854` - kernel: userspace: k_object_alloc() hands out driver-typed objects backed by uninitialised memory
+* :github:`127005` - dt-bindings: gpio: renesas: Undefine the RA drive-strength macros
+* :github:`127044` - unbounded ARP pending queue starves the shared TX net_pkt pool
+* :github:`127225` - net: sockets: tcp: races between receiving data, accept() and close() crash or lose data
+* :github:`127584` - Bluetooth: Host: auto PHY update runs on connections already on the Coded PHY
+* :github:`127741` - net: sockets: recvfrom(), recvmsg() and getsockopt() do not honour the caller's buffer lengths
+* :github:`127743` - drivers: flash: soc_flash_lpc: read and write do not check the offset and length
+* :github:`127744` - net: conn: closing a socket while multicast, raw or packet traffic is delivered to it deadlocks the RX thread
+* :github:`127756` - modbus: serial: ASCII mode writes past uart_buf for responses longer than about 123 bytes
+* :github:`127900` - Bluetooth: Host: a kept disconnected connection object still points at reused key slots
+* :github:`127901` - modbus: server: read responses overflow tx_adu.data when CONFIG_MODBUS_BUFFER_SIZE is below 255
+* :github:`127902` - net: http: server: h2c and WebSocket upgrade requests with a body are answered repeatedly and loop on the same bytes
+* :github:`127910` - drivers: bluetooth: hci: silabs: link layer stalls and connections drop silently when the Host RX path falls behind
+* :github:`127923` - net: lib: coap: client: Echo retry rebuilds the original request instead of repeating the challenged one
+* :github:`127994` - net: ipv6: Router Advertisement with a zero lifetime adds a router
+* :github:`128008` - net: sockets: sendmsg() on an unbound UDP socket asserts, crashes or loses the reply
+* :github:`128024` - net: pkt_filter: source address allow/blocklist reads its list with the wrong address size for a packet of the other family
+* :github:`128025` - drivers: ethernet: stm32: TX context keeps a packet pointer after the caller drops the packet
+* :github:`128026` - drivers: modem: sim7080: SMS PDU decoding writes past the data field and reads past the PDU buffer
+* :github:`128033` - drivers: video: stm32_venc: EWL chunk table overflows after a few encoder sessions
+* :github:`128034` - net: gptp: Pdelay requester passes a NULL packet to the response handlers
+* :github:`128037` - drivers: spi: nxp_lpspi: transfer with word size 0 divides by zero instead of returning -EINVAL
+* :github:`128209` - drivers: i2s: stream keeps using a memory slab after user mode frees it
+* :github:`128549` - drivers: ethernet: lan9250: TX and RX paths do not bound the frame length
+* :github:`128551` - Bluetooth: OTS: one client's disconnection or selection breaks another client's object transfer
+* :github:`128568` - net: sockets: can: recvfrom() overruns short buffers and frees packets left queued by MSG_PEEK
+* :github:`128775` - Bluetooth: SMP: any encryption of the link during pairing ends phase 2
+* :github:`128877` - drivers: adc: hppass_sar: sequence buffer size check ignores extra samplings
+* :github:`128884` - net: sockets: zsock_fcntl_impl() verifier passes any cmd through to the socket ioctl method
 
 Mbed TLS / TF-PSA-Crypto
 ************************
