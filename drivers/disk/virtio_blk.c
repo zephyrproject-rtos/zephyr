@@ -16,20 +16,31 @@
 #define VIRTIO_BLK_QUEUE_IDX 0
 
 /*
- * The single request virtqueue holds one descriptor for the request header, up
- * to VIRTIO_BLK_MAX_DATA_SEGS scatter-gather data descriptors, and one for the
- * status byte.  VIRTIO_BLK_MAX_DATA_SEGS also bounds the size of the on-stack
- * scatter-gather segment array.
+ * The request virtqueue holds one descriptor for the request header, up to
+ * VIRTIO_BLK_MAX_DATA_SEGS scatter-gather data descriptors and one for the
+ * status byte, for up to VIRTIO_BLK_MAX_INFLIGHT requests. The segment count
+ * also bounds the on-stack scatter-gather array.
+ *
+ * The request queue is limited to 256 entries, and MAX_SEGMENTS alone is
+ * allowed to reach 254. Keep the configured in-flight count when it fits and
+ * lower it otherwise, so any MAX_SEGMENTS value still builds; one request
+ * always fits because MAX_SEGMENTS <= 254 leaves room for the header and the
+ * status byte.
  */
 #if defined(CONFIG_MMU)
 #define VIRTIO_BLK_MAX_DATA_SEGS CONFIG_DISK_VIRTIO_BLK_MAX_SEGMENTS
 #else
 #define VIRTIO_BLK_MAX_DATA_SEGS 1
 #endif
-#define VIRTIO_BLK_REQUEST_QUEUE_SIZE Z_POW2_CEIL(VIRTIO_BLK_MAX_DATA_SEGS + 2)
+#define VIRTIO_BLK_MAX_INFLIGHT_CAP (256U / ((uint32_t)VIRTIO_BLK_MAX_DATA_SEGS + 2U))
+#define VIRTIO_BLK_MAX_INFLIGHT                                                                    \
+	(((uint32_t)CONFIG_DISK_VIRTIO_BLK_MAX_INFLIGHT < VIRTIO_BLK_MAX_INFLIGHT_CAP)             \
+		 ? (uint32_t)CONFIG_DISK_VIRTIO_BLK_MAX_INFLIGHT                                   \
+		 : VIRTIO_BLK_MAX_INFLIGHT_CAP)
+#define VIRTIO_BLK_REQUEST_QUEUE_SIZE                                                              \
+	Z_POW2_CEIL(((uint32_t)VIRTIO_BLK_MAX_DATA_SEGS + 2U) * VIRTIO_BLK_MAX_INFLIGHT)
 
-BUILD_ASSERT(VIRTIO_BLK_REQUEST_QUEUE_SIZE <= 256,
-	     "VIRTIO block request virtqueue must not exceed 256 entries");
+BUILD_ASSERT(VIRTIO_BLK_REQUEST_QUEUE_SIZE <= 256, "the request queue must not exceed 256 entries");
 
 /* Feature bits from VirtIO 1.3, section 5.2.3 */
 #define VIRTIO_BLK_F_SIZE_MAX     1
@@ -100,20 +111,29 @@ struct virtio_blk_drv_config {
 	const char *disk_name;
 };
 
+struct virtio_blk_request {
+	struct virtio_blk_req_hdr hdr;
+	uint8_t status;
+	struct k_sem sem;
+};
+
 struct virtio_blk_data {
 	const struct device *vdev;
 	struct virtq vq;
 	struct disk_info info;
-	struct k_sem sem;
-	struct k_mutex lock;
+	struct virtio_blk_request requests[VIRTIO_BLK_MAX_INFLIGHT];
+	stack_data_t free_idx[VIRTIO_BLK_MAX_INFLIGHT];
+	struct k_stack free_slots;
+	struct k_mutex sync_lock;
+	struct k_condvar sync_cond;
+	uint32_t inflight_writes;
+	uint32_t pending_syncs;
 	uint64_t capacity;
 	uint32_t sector_size;
 	uint32_t sectors_per_block;
 	uint16_t max_data_segs;
 	bool read_only;
 	bool flush;
-	uint8_t status;
-	struct virtio_blk_req_hdr req_hdr;
 };
 
 /*
@@ -131,11 +151,33 @@ static const struct disk_operations virtio_blk_ops;
 
 static void virtio_blk_complete(void *priv, uint32_t used_len)
 {
-	struct virtio_blk_data *data = priv;
+	struct virtio_blk_request *req = priv;
 
 	ARG_UNUSED(used_len);
 
-	k_sem_give(&data->sem);
+	k_sem_give(&req->sem);
+}
+
+static void virtio_blk_request_get(struct virtio_blk_data *data, struct virtio_blk_request **req)
+{
+	stack_data_t idx;
+	int ret = k_stack_pop(&data->free_slots, &idx, K_FOREVER);
+
+	/* The pool has one slot per request, so a pop cannot fail. */
+	__ASSERT_NO_MSG(ret == 0);
+	ARG_UNUSED(ret);
+
+	*req = &data->requests[idx];
+}
+
+static void virtio_blk_request_put(struct virtio_blk_data *data, struct virtio_blk_request *req)
+{
+	stack_data_t idx = (stack_data_t)(req - data->requests);
+	int ret = k_stack_push(&data->free_slots, idx);
+
+	/* Every slot is returned exactly once, so the push cannot fail. */
+	__ASSERT_NO_MSG(ret == 0);
+	ARG_UNUSED(ret);
 }
 
 /*
@@ -172,10 +214,10 @@ static int virtio_blk_negotiate_feature(const struct device *vdev, int bit, bool
 }
 
 /*
- * Submit a single descriptor chain: request header, zero or more caller data
- * segments, and the status byte.  Serialized by data->lock because req_hdr,
- * status and the completion semaphore are shared per device (single in-flight
- * request); disk_access does not serialize concurrent read/write callers.
+ * Submit one descriptor chain: request header, zero or more caller data
+ * segments, and the status byte. Each in-flight request has its own header,
+ * status byte and completion semaphore, so concurrent callers do not share
+ * state. The slot is recycled only after the waiter has read the status.
  *
  * sector is expressed in 512-byte VirtIO sectors, as required by the protocol.
  */
@@ -184,31 +226,30 @@ static int virtio_blk_submit(struct virtio_blk_data *data, uint32_t type, uint64
 {
 	struct virtq *vq = &data->vq;
 	struct virtq_buf bufs[VIRTIO_BLK_MAX_DATA_SEGS + 2];
+	struct virtio_blk_request *req;
 	uint16_t dev_readable_count;
 	uint16_t bufs_count = 0;
 	uint8_t status;
 	int ret;
 
-	if (vq == NULL) {
-		return -ENODEV;
-	}
+	virtio_blk_request_get(data, &req);
 
-	k_mutex_lock(&data->lock, K_FOREVER);
-	data->req_hdr.type = sys_cpu_to_le32(type);
-	data->req_hdr.reserved = 0;
-	data->req_hdr.sector = sys_cpu_to_le64(sector);
-	data->status = 0xff;
+	req->hdr.type = sys_cpu_to_le32(type);
+	req->hdr.reserved = 0;
+	req->hdr.sector = sys_cpu_to_le64(sector);
+	req->status = 0xff;
+	k_sem_reset(&req->sem);
 
-	bufs[bufs_count].addr = &data->req_hdr;
-	bufs[bufs_count].len = sizeof(data->req_hdr);
+	bufs[bufs_count].addr = &req->hdr;
+	bufs[bufs_count].len = sizeof(req->hdr);
 	bufs_count++;
 
 	for (uint16_t i = 0; i < n_segs; i++) {
 		bufs[bufs_count++] = data_segs[i];
 	}
 
-	bufs[bufs_count].addr = &data->status;
-	bufs[bufs_count].len = sizeof(data->status);
+	bufs[bufs_count].addr = &req->status;
+	bufs[bufs_count].len = sizeof(req->status);
 	bufs_count++;
 
 	/*
@@ -218,25 +259,24 @@ static int virtio_blk_submit(struct virtio_blk_data *data, uint32_t type, uint64
 	dev_readable_count = is_write ? (uint16_t)(1U + n_segs) : 1U;
 
 	ret = virtq_add_buffer_chain(vq, bufs, bufs_count, dev_readable_count, virtio_blk_complete,
-				     data, K_FOREVER);
+				     req, K_FOREVER);
 	if (ret != 0) {
 		LOG_ERR("failed to submit request: %d", ret);
-		k_mutex_unlock(&data->lock);
+		virtio_blk_request_put(data, req);
 		return ret;
 	}
 
 	virtio_notify_virtqueue(data->vdev, VIRTIO_BLK_QUEUE_IDX);
-	k_sem_take(&data->sem, K_FOREVER);
+	k_sem_take(&req->sem, K_FOREVER);
 
-	if (data->status != VIRTIO_BLK_S_OK) {
-		status = data->status;
-		k_mutex_unlock(&data->lock);
+	status = req->status;
+	virtio_blk_request_put(data, req);
+
+	if (status != VIRTIO_BLK_S_OK) {
 		LOG_ERR("request failed, status=%u", status);
 
 		return (status == VIRTIO_BLK_S_UNSUPP) ? -ENOTSUP : -EIO;
 	}
-
-	k_mutex_unlock(&data->lock);
 
 	return 0;
 }
@@ -418,10 +458,20 @@ static int virtio_blk_transfer_mmu(struct virtio_blk_data *data, uint32_t type,
 	struct virtq_buf segs[VIRTIO_BLK_MAX_DATA_SEGS];
 	uint32_t sector_size = data->sector_size;
 	uint16_t max_data_descs;
+	uint64_t total_len = (uint64_t)num_sector * sector_size;
 	uint32_t done = 0;
 
-	if (vq == NULL) {
-		return -ENODEV;
+	/* Leave room for the header and status in the 4 GiB descriptor chain. */
+	if (total_len <= (uint64_t)UINT32_MAX - sizeof(struct virtio_blk_req_hdr) &&
+	    virtio_buf_is_in_linear_mapping(buf, (size_t)total_len)) {
+		struct virtq_buf seg = {
+			.addr = (void *)buf,
+			.len = (uint32_t)total_len,
+		};
+
+		return virtio_blk_submit(data, type,
+					 (uint64_t)start_sector * data->sectors_per_block, &seg, 1U,
+					 is_write);
 	}
 
 	/* Reserve one descriptor for the header and one for the status byte. */
@@ -504,8 +554,14 @@ static int virtio_blk_dev_init(const struct device *dev)
 	data->info.name = cfg->disk_name;
 	data->info.ops = &virtio_blk_ops;
 	data->info.dev = dev;
-	k_sem_init(&data->sem, 0, 1);
-	k_mutex_init(&data->lock);
+	k_stack_init(&data->free_slots, data->free_idx, (uint32_t)ARRAY_SIZE(data->free_idx));
+	for (size_t i = 0; i < ARRAY_SIZE(data->free_idx); i++) {
+		k_sem_init(&data->requests[i].sem, 0, 1);
+		ret = k_stack_push(&data->free_slots, (stack_data_t)i);
+		__ASSERT_NO_MSG(ret == 0);
+	}
+	k_mutex_init(&data->sync_lock);
+	k_condvar_init(&data->sync_cond);
 
 	/*
 	 * Negotiate feature bits before committing them; the device-specific
@@ -652,10 +708,60 @@ static int virtio_blk_disk_read(struct disk_info *disk, uint8_t *data_buf, uint3
 				   false);
 }
 
+static void virtio_blk_write_enter(struct virtio_blk_data *data)
+{
+	k_mutex_lock(&data->sync_lock, K_FOREVER);
+	while (data->pending_syncs > 0U) {
+		k_condvar_wait(&data->sync_cond, &data->sync_lock, K_FOREVER);
+	}
+	data->inflight_writes++;
+	k_mutex_unlock(&data->sync_lock);
+}
+
+static void virtio_blk_write_exit(struct virtio_blk_data *data)
+{
+	k_mutex_lock(&data->sync_lock, K_FOREVER);
+	data->inflight_writes--;
+	if (data->inflight_writes == 0U && data->pending_syncs > 0U) {
+		k_condvar_broadcast(&data->sync_cond);
+	}
+	k_mutex_unlock(&data->sync_lock);
+}
+
+/*
+ * VirtIO 1.3 section 5.2.6.2 only guarantees durability for writes that
+ * completed before VIRTIO_BLK_T_FLUSH is submitted. Gate new writes and wait
+ * for all previously admitted writes to finish before submitting the flush
+ * (or returning on a writethrough device).
+ */
+static int virtio_blk_sync(struct virtio_blk_data *data)
+{
+	int ret;
+
+	k_mutex_lock(&data->sync_lock, K_FOREVER);
+	data->pending_syncs++;
+	while (data->inflight_writes > 0U) {
+		k_condvar_wait(&data->sync_cond, &data->sync_lock, K_FOREVER);
+	}
+	k_mutex_unlock(&data->sync_lock);
+
+	ret = data->flush ? virtio_blk_submit(data, VIRTIO_BLK_T_FLUSH, 0, NULL, 0, false) : 0;
+
+	k_mutex_lock(&data->sync_lock, K_FOREVER);
+	data->pending_syncs--;
+	if (data->pending_syncs == 0U) {
+		k_condvar_broadcast(&data->sync_cond);
+	}
+	k_mutex_unlock(&data->sync_lock);
+
+	return ret;
+}
+
 static int virtio_blk_disk_write(struct disk_info *disk, const uint8_t *data_buf,
 				 uint32_t start_sector, uint32_t num_sector)
 {
 	struct virtio_blk_data *data = CONTAINER_OF(disk, struct virtio_blk_data, info);
+	int ret;
 
 	if (data->read_only) {
 		return -EROFS;
@@ -665,8 +771,11 @@ static int virtio_blk_disk_write(struct disk_info *disk, const uint8_t *data_buf
 		return -EINVAL;
 	}
 
-	return virtio_blk_transfer(data, VIRTIO_BLK_T_OUT, start_sector, data_buf, num_sector,
-				   true);
+	virtio_blk_write_enter(data);
+	ret = virtio_blk_transfer(data, VIRTIO_BLK_T_OUT, start_sector, data_buf, num_sector, true);
+	virtio_blk_write_exit(data);
+
+	return ret;
 }
 
 static int virtio_blk_disk_ioctl(struct disk_info *disk, uint8_t cmd, void *buff)
@@ -700,15 +809,12 @@ static int virtio_blk_disk_ioctl(struct disk_info *disk, uint8_t cmd, void *buff
 		break;
 	case DISK_IOCTL_CTRL_SYNC:
 		/*
-		 * Only issue a flush when the device advertised a writeback cache via
-		 * VIRTIO_BLK_F_FLUSH.  Without it, there is nothing to flush; per
-		 * VirtIO 1.3 §5.2.5.1 we may assume a writethrough cache and report
-		 * success without sending a FLUSH request.
+		 * Drain previously admitted writes before issuing a flush when
+		 * VIRTIO_BLK_F_FLUSH was negotiated. Without it, per VirtIO 1.3
+		 * section 5.2.5.1 we may assume a writethrough cache and report
+		 * success once in-flight writes have completed.
 		 */
-		if (!data->flush) {
-			return 0;
-		}
-		return virtio_blk_submit(data, VIRTIO_BLK_T_FLUSH, 0, NULL, 0, false);
+		return virtio_blk_sync(data);
 	default:
 		return -EINVAL;
 	}
