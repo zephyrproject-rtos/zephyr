@@ -171,7 +171,7 @@
 			reg-names = "ctrl", "nor";
 			clocks = <&rcc_clk SF32LB52X_CLOCK_MPI1>;
 			#address-cells = <1>;
-			#size-cells = <0>;
+			#size-cells = <1>;
 			status = "disabled";
 		};
 
@@ -183,7 +183,7 @@
 			reg = <0x50042000 0x1000>, <0x12000000 DT_SIZE_M(224)>;
 			reg-names = "ctrl", "nor";
 			#address-cells = <1>;
-			#size-cells = <0>;
+			#size-cells = <1>;
 			clocks = <&rcc_clk SF32LB52X_CLOCK_MPI2>;
 			status = "disabled";
 		};
