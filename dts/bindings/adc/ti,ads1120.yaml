@@ -1,0 +1,44 @@
+# Copyright (c) 2026 A-Eberle <Daniel.Kampert@a-eberle.de>
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments ADS1120 16-bit, 4-channel, low-power Delta-Sigma ADC
+  with integrated PGA, VREF, SPI interface, and two IDACs.
+
+  The ADS1120 is the 16-bit variant of the ADS1220, the channels are
+  configured the same way (see ti,ads1220). The results are 16 bit values
+  in int16_t, zephyr,resolution is 16.
+
+  Example:
+
+    #include <zephyr/dt-bindings/adc/ads1x20-adc.h>
+
+    &spi0 {
+            adc@0 {
+                    compatible = "ti,ads1120";
+                    reg = <0>;
+                    spi-max-frequency = <DT_FREQ_M(4)>;
+                    #io-channel-cells = <1>;
+                    #address-cells = <1>;
+                    #size-cells = <0>;
+                    idac-magnitude-microamp = <500>;
+                    rejection-filter = "50-60hz";
+
+                    /* Ratiometric 3-wire RTD */
+                    channel@0 {
+                            reg = <0>;
+                            zephyr,gain = "ADC_GAIN_8";
+                            zephyr,reference = "ADC_REF_EXTERNAL0";
+                            zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+                            zephyr,resolution = <16>;
+                            zephyr,differential;
+                            zephyr,input-positive = <ADS1X20_AIN0>;
+                            zephyr,input-negative = <ADS1X20_AIN1>;
+                            zephyr,current-source-pin = [03 04];
+                    };
+            };
+    };
+
+compatible: "ti,ads1120"
+
+include: ti,ads1x20-base.yaml

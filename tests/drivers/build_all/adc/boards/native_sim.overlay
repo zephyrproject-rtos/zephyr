@@ -12,11 +12,14 @@
 
 #include <zephyr/dt-bindings/adc/adc.h>
 #include <zephyr/dt-bindings/adc/ad7794-adc.h>
+#include <zephyr/dt-bindings/adc/ads1x20-adc.h>
 #include <zephyr/dt-bindings/adc/ads1x2s14-adc.h>
 
 #define TEST_ADS112S14_ACQ_TIME                                                                    \
 	ADC_ACQ_TIME(ADC_ACQ_TIME_TICKS,                                                           \
 		     ADS1X2S14_DATA_RATE(ADS1X2S14_SPEED_MODE_2, ADS1X2S14_DR_20SPS))
+
+#define TEST_ADS1120_ACQ_TIME ADS1X20_ACQ_TIME(ADS1X20_DR_1000, ADS1X20_MODE_TURBO)
 
 / {
 	test {
@@ -761,6 +764,41 @@
 				reg = <0x3c>;
 				spi-max-frequency = <0>;
 				#io-channel-cells = <1>;
+			};
+
+			test_spi_ads1120: ads1120@3e {
+				compatible = "ti,ads1120";
+				reg = <0x3e>;
+				spi-max-frequency = <0>;
+				#io-channel-cells = <1>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				idac-magnitude-microamp = <500>;
+				rejection-filter = "50-60hz";
+				pga-bypass;
+				continuous-convert;
+				power-up-time-ms = <100>;
+				settling-time-us = <1000>;
+				ti,majority-read;
+
+				channel@0 {
+					reg = <0>;
+					zephyr,gain = "ADC_GAIN_8";
+					zephyr,reference = "ADC_REF_EXTERNAL0";
+					zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+					zephyr,differential;
+					zephyr,input-positive = <ADS1X20_AIN0>;
+					zephyr,input-negative = <ADS1X20_AIN1>;
+					zephyr,current-source-pin = [03 04];
+				};
+
+				channel@1 {
+					reg = <1>;
+					zephyr,gain = "ADC_GAIN_1";
+					zephyr,reference = "ADC_REF_INTERNAL";
+					zephyr,acquisition-time = <TEST_ADS1120_ACQ_TIME>;
+					zephyr,input-positive = <ADS1X20_SUPPLY_MONITOR>;
+				};
 			};
 		};
 
