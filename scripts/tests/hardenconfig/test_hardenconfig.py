@@ -92,6 +92,26 @@ def test_marker_selects_honor_condition(marker_kconf):
     assert "MAYBE_EXPERIMENTAL" in flagged()
 
 
+def test_value_list_accepts_marker(marker_kconf):
+    rules = {
+        "ALWAYS_EXPERIMENTAL": {
+            "value": ["y", "n"],
+            "min": None,
+            "max": None,
+            "rationale": "Accepted for now.",
+            "references": [],
+            "profiles": ["base"],
+            "source": "extra.yaml",
+        }
+    }
+    report = hardenconfig.build_report(marker_kconf, rules, "strict")
+    options = {opt.name: opt for opt in report.options}
+    assert options["ALWAYS_EXPERIMENTAL"].origin == "database"
+    assert options["ALWAYS_EXPERIMENTAL"].recommended == "y or n"
+    assert options["ALWAYS_EXPERIMENTAL"].result == "PASS"
+    assert not report.failures
+
+
 RULE_KCONFIG = """
     config EXPERIMENTAL
         bool

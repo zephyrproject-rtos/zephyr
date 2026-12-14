@@ -133,6 +133,33 @@ def test_load_valid_database(tmp_path):
         """
         {}
         """,
+        # empty value list
+        """
+        profiles:
+          base: {description: d}
+        rules:
+          FOO:
+            value: []
+            rationale: r
+        """,
+        # value twice in the list
+        """
+        profiles:
+          base: {description: d}
+        rules:
+          FOO:
+            value: [y, y]
+            rationale: r
+        """,
+        # nested list
+        """
+        profiles:
+          base: {description: d}
+        rules:
+          FOO:
+            value: [[y]]
+            rationale: r
+        """,
     ],
 )
 def test_schema_rejects(tmp_path, content):
@@ -182,6 +209,34 @@ def test_value_normalization(tmp_path, value, expected):
                 rules:
                   FOO:
                     value: {yaml_value}
+                    rationale: r
+                """,
+            )
+        ]
+    )
+    assert db["rules"]["FOO"]["value"] == expected
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("[y, false, 100]", ["y", "n", "100"]),
+        # different spellings of the same value
+        ("[y, true]", ["y"]),
+        ('[1, "1", 2]', ["1", "2"]),
+    ],
+)
+def test_value_list_normalization(tmp_path, value, expected):
+    db = hardeninglib.load_database(
+        [
+            write_db(
+                tmp_path,
+                f"""
+                profiles:
+                  base: {{description: d}}
+                rules:
+                  FOO:
+                    value: {value}
                     rationale: r
                 """,
             )
@@ -414,6 +469,7 @@ def test_recommended_str():
     assert hardeninglib.recommended_str(rule(min=100)) == ">=100"
     assert hardeninglib.recommended_str(rule(max=5)) == "<=5"
     assert hardeninglib.recommended_str(rule(min=1, max=5)) == ">=1, <=5"
+    assert hardeninglib.recommended_str(rule(value=["y", "n"])) == "y or n"
 
 
 @pytest.fixture(scope="module")
@@ -474,6 +530,14 @@ def kconf(tmp_path_factory):
         # non-numeric current value on a constraint rule
         ("BOOL_ON", {"min": 1}, "FAIL"),
         (None, {"value": "y"}, "NA"),
+        # a value list passes for each of its values
+        ("BOOL_ON", {"value": ["y", "n"]}, "PASS"),
+        ("BOOL_OFF", {"value": ["y", "n"]}, "PASS"),
+        ("BOOL_OFF", {"value": ["y"]}, "FAIL"),
+        ("INT_100", {"value": [1, 100]}, "PASS"),
+        ("INT_100", {"value": [1, 2]}, "FAIL"),
+        ("HEX_100", {"value": [1, "0x64"]}, "PASS"),
+        (None, {"value": ["y", "n"]}, "NA"),
     ],
 )
 def test_evaluate_rule(kconf, symbol, rule, expected):
