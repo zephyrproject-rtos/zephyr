@@ -6,6 +6,10 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
 #include <zephyr/pm/pm.h>
+#if defined(CONFIG_PM_POLICY_CUSTOM)
+#include <zephyr/pm/policy.h>
+#include <zephyr/pm/device.h>
+#endif
 #include <zephyr/arch/arch_interface.h>
 #include <fsl_cmc.h>
 #include <fsl_spc.h>
@@ -14,6 +18,11 @@
 #endif
 
 #include <zephyr/logging/log.h>
+
+#if defined(CONFIG_SOC_VENDOR_NXP_NBU_DEBUG)
+#include "fwk_nbu_dbg.h"
+#include "soc_common.h"
+#endif
 
 LOG_MODULE_DECLARE(soc, CONFIG_SOC_LOG_LEVEL);
 
@@ -168,6 +177,58 @@ static void mcxw70_radio_lp_exit(void)
 		~(RFMC_RF2P4GHZ_CTRL_LP_MODE_MASK | RFMC_RF2P4GHZ_CTRL_LP_ENTER_MASK);
 }
 #endif /* MCXW70_HOST_RADIO_LP */
+
+#if defined(CONFIG_PM_POLICY_CUSTOM)
+/*
+ * Same selection as the default policy, preceded by a non-blocking NBU state
+ * register check; when a fault, assert or warning report is scheduled, low
+ * power is skipped for this idle period.
+ */
+const struct pm_state_info *pm_policy_next_state(uint8_t cpu, int32_t ticks)
+{
+	uint8_t num_cpu_states;
+	const struct pm_state_info *cpu_states;
+	const struct pm_state_info *out_state = NULL;
+
+#if defined(CONFIG_SOC_VENDOR_NXP_NBU_DEBUG)
+	/* NBU report scheduled one tick ahead: stay in the active state. */
+	NBUDBG_StateCheck();
+	if (nxp_nbu_dbg_report_pending()) {
+		return NULL;
+	}
+#endif
+
+#ifdef CONFIG_PM_NEED_ALL_DEVICES_IDLE
+	if (pm_device_is_any_busy()) {
+		return NULL;
+	}
+#endif
+
+	num_cpu_states = pm_state_cpu_get_all(cpu, &cpu_states);
+
+	for (uint32_t i = 0U; i < num_cpu_states; i++) {
+		const struct pm_state_info *state = &cpu_states[i];
+		uint32_t min_residency_ticks = 0U;
+		uint32_t min_residency_us = state->min_residency_us + state->exit_latency_us;
+
+		if (min_residency_us > 0U) {
+			min_residency_ticks = k_us_to_ticks_ceil32(min_residency_us);
+		}
+
+		if (ticks < min_residency_ticks) {
+			break;
+		}
+
+		if (!pm_policy_state_is_available(state->state, state->substate_id)) {
+			continue;
+		}
+
+		out_state = state;
+	}
+
+	return out_state;
+}
+#endif /* CONFIG_PM_POLICY_CUSTOM */
 
 /* Invoke Low Power/System Off specific Tasks */
 __weak void pm_state_set(enum pm_state state, uint8_t substate_id)

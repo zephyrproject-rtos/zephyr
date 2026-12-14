@@ -22,6 +22,12 @@
 
 LOG_MODULE_REGISTER(soc, CONFIG_SOC_LOG_LEVEL);
 
+#if defined(CONFIG_SOC_VENDOR_NXP_NBU_DEBUG) && defined(CONFIG_ARM_ON_ENTER_CPU_IDLE_HOOK) &&      \
+	!defined(CONFIG_PM)
+#include "fwk_nbu_dbg.h"
+#include "soc_common.h"
+#endif
+
 #define MCXW7_CMC_ADDR (CMC_Type *)DT_REG_ADDR(DT_INST(0, nxp_cmc))
 #define MCXW7_SPC_ADDR (SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc))
 
@@ -215,3 +221,25 @@ static int soc_nbu_init(void)
  * (available by early PRE_KERNEL_2).
  */
 SYS_INIT(soc_nbu_init, PRE_KERNEL_2, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT);
+
+/*
+ * With CONFIG_PM, pm_policy_next_state() (power.c) already checks the NBU
+ * state on each idle entry, including the k_cpu_idle() fallback taken when
+ * it returns no state, so the idle hook is only needed without PM.
+ * A state forced with pm_state_force() skips the policy and the NBU check.
+ */
+
+/*
+ * Called by k_cpu_idle() / k_cpu_atomic_idle() before WFI. Check the NBU
+ * state (fault, assert, warning) register only; a report, if any, is
+ * deferred to a work item. Skip WFI when a report was scheduled.
+ */
+#if defined(CONFIG_SOC_VENDOR_NXP_NBU_DEBUG) && defined(CONFIG_ARM_ON_ENTER_CPU_IDLE_HOOK) &&      \
+	!defined(CONFIG_PM)
+bool z_arm_on_enter_cpu_idle(void)
+{
+	NBUDBG_StateCheck();
+
+	return !nxp_nbu_dbg_report_pending();
+}
+#endif /* CONFIG_SOC_VENDOR_NXP_NBU_DEBUG && CONFIG_ARM_ON_ENTER_CPU_IDLE_HOOK && !CONFIG_PM */
