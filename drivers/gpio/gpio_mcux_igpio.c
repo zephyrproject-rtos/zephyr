@@ -371,7 +371,7 @@ static void mcux_igpio_port_isr(const struct device *dev)
 	GPIO_Type *base = get_base(dev);
 	uint32_t int_flags;
 
-	int_flags = base->ISR;
+	int_flags = base->ISR & base->IMR;
 	base->ISR = int_flags;
 
 	gpio_fire_callbacks(&data->callbacks, dev, int_flags);
