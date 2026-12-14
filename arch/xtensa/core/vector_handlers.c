@@ -450,6 +450,29 @@ void arch_ipi_lazy_coprocessors_save(void)
 #endif
 }
 
+#if defined(CONFIG_XTENSA_LAZY_CP_SHARING) && defined(CONFIG_PM_S2RAM)
+void xtensa_cp_owners_flush(void)
+{
+	struct k_thread *owner = (struct k_thread *)atomic_ptr_get(&arch_curr_cpu()->arch.cp_owner);
+	unsigned int cp;
+
+	if (owner == NULL) {
+		return;
+	}
+
+	__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
+	cp |= BIT(XTENSA_CP_ID);
+	__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
+
+	xtensa_lazy_cp_save(owner->arch.cp_regs);
+
+	cp &= ~BIT(XTENSA_CP_ID);
+	__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
+
+	atomic_ptr_set(&arch_curr_cpu()->arch.cp_owner, NULL);
+}
+#endif
+
 
 #if XCHAL_NUM_INTERRUPTS <= 32
 #define DECLARE_IRQ(lvl)                                                                           \
