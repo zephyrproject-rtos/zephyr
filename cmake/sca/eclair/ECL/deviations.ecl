@@ -513,11 +513,27 @@ in assignments; (5) as initializers, possibly designated, in initializer lists;
 {safe, "context(skip(parent(__expr_non_syntactic_contexts), is(lower||upper)&&parent(node(case_stmt))))"}
 -doc_end
 
--doc_begin="Violations involving the __config_enabled macros cannot be fixed without
-breaking the macro's logic; furthermore, the macro is only ever used in the context
-of the IS_ENABLED or STATIC_IF/STATIC_IF_NOT macros, so it always receives a literal
-0 or 1 as input, posing no risk to safety."
--config=MC3A2.R20.7,reports+={safe, "any_area(any_loc(any_exp(macro(^___config_enabled$))))"}
+-doc_begin="Z_IS_ENABLED3 selects the literal 0 or 1 that IS_ENABLED() expands to.
+COND_CODE_1() and related macros paste that result to another token, so it cannot
+be enclosed in parentheses, and a single integer literal poses no operator
+precedence risk."
+-config=MC3A2.R20.7,macros+={safe, "^Z_IS_ENABLED3$"}
+-doc_end
+
+-doc_begin="The following macros implement conditional expansion and iteration in
+the preprocessor (COND_CODE_1(), FOR_EACH() and related). Their parameters are
+arbitrary token sequences, such as code fragments, declarations or the names of
+other macros, that are forwarded unchanged and are not necessarily expressions:
+enclosing them in parentheses would change or break the expansion."
+-config=MC3A2.R20.7,macros+={deliberate, "^(COND_CODE_[01]|Z_COND_CODE_[01]|__COND_CODE|__GET_ARG2_DEBRACKET)$"}
+-config=MC3A2.R20.7,macros+={deliberate, "^(Z_GET_ARG_[0-9]+|UTIL_CHECK_N|NUM_VA_ARGS_LESS_1_IMPL|Z_BYPASS)$"}
+-config=MC3A2.R20.7,macros+={deliberate, "^(Z_FOR_LOOP_[0-9]+|Z_FOR_EACH_ENGINE|Z_FOR_EACH_(IDX_|FIXED_ARG_)?EXEC|(Z_)?FOR_EACH_FIXED_ARG)$"}
+-doc_end
+
+-doc_begin="The fn argument of the devicetree FOREACH macros is the name of a
+function-like macro that is invoked for each node, property or instance.
+Enclosing it in parentheses would prevent its expansion."
+-config=MC3A2.R20.7,macros+={deliberate, "^DT_.*FOREACH.*$"}
 -doc_end
 
 -doc_begin="To avoid compromising readability, the macros alternative_(v)?call[0-9] are allowed
