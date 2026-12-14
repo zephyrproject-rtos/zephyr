@@ -1254,6 +1254,7 @@ int nrf_wifi_if_set_config_zep(const struct device *dev,
 	if (!rpu_ctx_zep || !rpu_ctx_zep->rpu_ctx) {
 		LOG_DBG("%s: rpu_ctx_zep or rpu_ctx is NULL",
 			__func__);
+		ret = -ENODEV;
 		goto unlock;
 	}
 
@@ -1262,6 +1263,7 @@ int nrf_wifi_if_set_config_zep(const struct device *dev,
 	if (!sys_dev_ctx) {
 		LOG_ERR("%s: sys_dev_ctx is NULL",
 			__func__);
+		ret = -ENODEV;
 		goto unlock;
 	}
 
@@ -1469,11 +1471,13 @@ int nrf_wifi_stats_get(const struct device *dev,
 	if (!rpu_ctx_zep || !rpu_ctx_zep->rpu_ctx) {
 		LOG_DBG("%s: rpu_ctx_zep or rpu_ctx is NULL",
 			__func__);
+		ret = -ENODEV;
 		goto unlock;
 	}
 	sys_dev_ctx = wifi_dev_priv(rpu_ctx_zep->rpu_ctx);
 	if (!sys_dev_ctx) {
 		LOG_ERR("%s: sys_dev_ctx is NULL", __func__);
+		ret = -ENODEV;
 		goto unlock;
 	}
 
@@ -1550,6 +1554,7 @@ int nrf_wifi_stats_reset(const struct device *dev,
 	if (!rpu_ctx_zep || !rpu_ctx_zep->rpu_ctx) {
 		LOG_DBG("%s: rpu_ctx_zep or rpu_ctx is NULL",
 			__func__);
+		ret = -ENODEV;
 		goto unlock;
 	}
 
