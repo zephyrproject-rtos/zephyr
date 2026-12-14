@@ -17,3 +17,7 @@ tests:
   net.ipv4.fragment.with_pmtu:
     extra_configs:
       - CONFIG_NET_IPV4_PMTU=y
+  net.ipv4.fragment.udp_options:
+    extra_configs:
+      - CONFIG_NET_IPV4_PMTU=n
+      - CONFIG_NET_UDP_OPTIONS=y
