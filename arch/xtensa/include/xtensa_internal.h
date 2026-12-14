@@ -91,6 +91,18 @@ void xtensa_exc_itlb_multihit_handle(void *vaddr);
  */
 bool xtensa_exc_load_store_ring_error_check(void *bsa_p);
 
+#if defined(CONFIG_XTENSA_LAZY_CP_SHARING) && defined(CONFIG_PM_S2RAM)
+/**
+ * @brief Save the live coprocessor registers of their owners.
+ *
+ * Saves the live registers of each shared coprocessor to the thread that owns
+ * it, if any, clears the owner and leaves the coprocessor disabled, so that
+ * the thread reloads them on its next use. Only lazy sharing has owners.
+ * Called with interrupts locked before the power of the CPU is cut.
+ */
+void xtensa_cp_owners_flush(void);
+#endif
+
 #ifdef CONFIG_USERSPACE
 /**
  * @brief Check if a memory region is readable in privileged (kernel) mode.

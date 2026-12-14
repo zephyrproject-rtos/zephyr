@@ -76,6 +76,9 @@ Libraries / Subsystems
     :c:func:`barrier_isync_fence_full` ``ISYNC``, and the barrier API emits
     fences with XCC too.
 
+  * xtensa: Suspend-to-RAM (:kconfig:option:`CONFIG_PM_S2RAM`) is now supported on
+    single-core Xtensa targets that build the Zephyr reset vector.
+
 * Bluetooth
 
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service

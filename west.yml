@@ -289,7 +289,7 @@ manifest:
       groups:
         - hal
     - name: hal_xtensa
-      revision: 60224c27bed1466287f0246ac04c902b92331c29
+      revision: 1a141d57d7d9e1895c4e397277905a1d46200c7c
       path: modules/hal/xtensa
       groups:
         - hal
