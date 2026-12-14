@@ -802,7 +802,7 @@ static int hx8394_init(const struct device *dev)
 		.channel = DT_INST_REG_ADDR(id),				\
 	};									\
 	DEVICE_DT_INST_DEFINE(id,						\
-			    &hx8394_init,					\
+			    hx8394_init,					\
 			    NULL,						\
 			    NULL,						\
 			    &hx8394_config_##id,				\

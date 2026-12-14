@@ -598,7 +598,7 @@ static DEVICE_API(display, mcux_elcdif_api) = {
 		.next_idx = 0,                                                                     \
 		.pixel_format = DT_INST_PROP(id, pixel_format),                                    \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, &mcux_elcdif_init, NULL, &mcux_elcdif_data_##id,                 \
+	DEVICE_DT_INST_DEFINE(id, mcux_elcdif_init, NULL, &mcux_elcdif_data_##id,                  \
 			      &mcux_elcdif_config_##id, POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, \
 			      &mcux_elcdif_api);                                                   \
 	static void mcux_elcdif_config_func_##id(const struct device *dev)                         \

@@ -181,7 +181,7 @@ static DEVICE_API(display, rpi_bcm2711_fb_api) = {
                                                                                                    \
 	static struct rpi_bcm2711_fb_data rpi_bcm2711_fb_data_##n;                                 \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &rpi_bcm2711_fb_init, NULL, &rpi_bcm2711_fb_data_##n,             \
+	DEVICE_DT_INST_DEFINE(n, rpi_bcm2711_fb_init, NULL, &rpi_bcm2711_fb_data_##n,              \
 			      &rpi_bcm2711_fb_config_##n, POST_KERNEL,                             \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &rpi_bcm2711_fb_api);
 

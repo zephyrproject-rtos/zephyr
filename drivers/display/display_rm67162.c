@@ -1085,7 +1085,7 @@ static DEVICE_API(display, rm67162_api) = {
 	};                                                                                         \
 	static struct rm67162_data rm67162_data_##id;                                              \
 	PM_DEVICE_DT_INST_DEFINE(id, rm67162_dsi_pm_action);                                       \
-	DEVICE_DT_INST_DEFINE(id, &rm67162_dsi_init, PM_DEVICE_DT_INST_GET(id),                    \
+	DEVICE_DT_INST_DEFINE(id, rm67162_dsi_init, PM_DEVICE_DT_INST_GET(id),                     \
 			      &rm67162_data_##id, &rm67162_config_##id, POST_KERNEL,               \
 			      CONFIG_APPLICATION_INIT_PRIORITY, &rm67162_api);
 
@@ -1113,7 +1113,7 @@ static DEVICE_API(display, rm67162_api) = {
 		.bus.dbi.te_delay = DT_INST_PROP(id, te_delay),                                    \
 	};                                                                                         \
 	static struct rm67162_data rm67162_data_##id;                                              \
-	DEVICE_DT_INST_DEFINE(id, &rm67162_dbi_init, NULL, &rm67162_data_##id,                     \
+	DEVICE_DT_INST_DEFINE(id, rm67162_dbi_init, NULL, &rm67162_data_##id,                      \
 			      &rm67162_config_##id, POST_KERNEL, CONFIG_APPLICATION_INIT_PRIORITY, \
 			      &rm67162_api);
 

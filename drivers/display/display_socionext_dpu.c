@@ -387,7 +387,7 @@ static DEVICE_API(display, dpu_api) = {
 			},                                                                         \
 		.irq_config_func = dpu_config_func_##id,                                           \
 		.fb_ptr = DPU_FRAMEBUFFER(id)};                                                    \
-	DEVICE_DT_INST_DEFINE(id, &dpu_init, NULL, &dpu_data_##id, &dpu_config_##id, POST_KERNEL,  \
+	DEVICE_DT_INST_DEFINE(id, dpu_init, NULL, &dpu_data_##id, &dpu_config_##id, POST_KERNEL,   \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &dpu_api);
 
 DT_INST_FOREACH_STATUS_OKAY(DPU_DEVICE_INIT)

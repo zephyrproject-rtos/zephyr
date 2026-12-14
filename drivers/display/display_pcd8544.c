@@ -303,7 +303,7 @@ static DEVICE_API(display, pcd8544_api) = {
 		.vop = DT_INST_PROP(inst, vop),                                                    \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &pcd8544_init, NULL, NULL,                    \
+	DEVICE_DT_INST_DEFINE(inst, pcd8544_init, NULL, NULL,                     \
 			      &pcd8544_config_##inst, POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY,   \
 			      &pcd8544_api);
 

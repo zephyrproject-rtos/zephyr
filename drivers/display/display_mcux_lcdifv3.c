@@ -460,7 +460,7 @@ static DEVICE_API(display, mcux_lcdifv3_api) = {
 			},                                                                         \
 		.fb_ptr = MCUX_LCDIFV3_FRAMEBUFFER(id),                                            \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, &mcux_lcdifv3_init, NULL, &mcux_lcdifv3_data_##id,               \
+	DEVICE_DT_INST_DEFINE(id, mcux_lcdifv3_init, NULL, &mcux_lcdifv3_data_##id,                \
 			      &mcux_lcdifv3_config_##id, POST_KERNEL,                              \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &mcux_lcdifv3_api);
 

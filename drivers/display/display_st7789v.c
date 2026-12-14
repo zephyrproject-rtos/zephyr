@@ -531,7 +531,7 @@ static DEVICE_API(display, st7789v_api) = {
 											\
 	PM_DEVICE_DT_INST_DEFINE(inst, st7789v_pm_action);				\
 											\
-	DEVICE_DT_INST_DEFINE(inst, &st7789v_init, PM_DEVICE_DT_INST_GET(inst),		\
+	DEVICE_DT_INST_DEFINE(inst, st7789v_init, PM_DEVICE_DT_INST_GET(inst),		\
 			&st7789v_data_ ## inst, &st7789v_config_ ## inst,		\
 			POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY,			\
 			&st7789v_api);
