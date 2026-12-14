@@ -827,10 +827,80 @@ static inline bool port_in_use(uint16_t proto, uint16_t port, const struct net_i
 }
 #endif /* CONFIG_NET_TEST */
 
+/* Where the records of an answer start: right after the header, or after the
+ * question that the caller wrote there for a legacy unicast query.
+ */
+static uint16_t records_offset(const struct dns_sd_legacy_query *legacy)
+{
+	return sizeof(struct dns_header) + (legacy != NULL ? legacy->question_len : 0U);
+}
+
+/* RFC 6762 6.7 and 10.2: a legacy querier would read the cache flush bit as
+ * part of the class, and keeps what it caches for as long as the record says,
+ * since it hears no announcement that would correct it. Each of the count
+ * records between offset and end gets a plain class and a time to live of at
+ * most DNS_SD_LEGACY_TTL seconds.
+ */
+static void make_records_legacy(uint8_t *buf, uint16_t offset, uint16_t end, uint16_t count)
+{
+	struct dns_rr *rr;
+	uint8_t label;
+
+	while (count-- > 0U) {
+		/* The owner name: labels up to the root label, or up to a pointer */
+		do {
+			if (offset >= end) {
+				return;
+			}
+
+			label = buf[offset];
+			if ((label & NS_CMPRSFLGS) == NS_CMPRSFLGS) {
+				offset += DNS_POINTER_SIZE;
+				break;
+			}
+
+			offset += DNS_LABEL_LEN_SIZE + label;
+		} while (label != 0U);
+
+		if (offset > end || end - offset < sizeof(*rr)) {
+			return;
+		}
+
+		rr = (struct dns_rr *)&buf[offset];
+		rr->class_ = net_htons(net_ntohs(rr->class_) & ~DNS_CLASS_FLUSH);
+		if (net_ntohl(rr->ttl) > DNS_SD_LEGACY_TTL) {
+			rr->ttl = net_htonl(DNS_SD_LEGACY_TTL);
+		}
+
+		offset += sizeof(*rr) + net_ntohs(rr->rdlength);
+	}
+}
+
+/* Gives an answer whose header and records are written, up to end, the form of
+ * the query it answers. A multicast answer keeps identifier zero and no
+ * question, RFC 6762 18.1. An answer to a legacy unicast query repeats its
+ * identifier and the question the caller wrote, and its records take the form
+ * make_records_legacy() gives them.
+ */
+static void finish_answer(uint8_t *buf, uint16_t end, const struct dns_sd_legacy_query *legacy)
+{
+	struct dns_header *rsp = (struct dns_header *)buf;
+
+	if (legacy == NULL) {
+		return;
+	}
+
+	rsp->id = net_htons(legacy->id);
+	rsp->qdcount = net_htons(1U);
+
+	make_records_legacy(buf, records_offset(legacy), end,
+			    net_ntohs(rsp->ancount) + net_ntohs(rsp->arcount));
+}
 
 int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
 			    const struct net_in_addr *addr4, const struct net_in6_addr *addr6,
-			    uint8_t *buf, uint16_t buf_size, bool announce)
+			    uint8_t *buf, uint16_t buf_size, bool announce,
+			    const struct dns_sd_legacy_query *legacy)
 {
 	/*
 	 * RFC 6763 Section 12.1
@@ -859,7 +929,7 @@ int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
 	uint16_t domain_offset;
 	uint16_t host_offset;
 	uint16_t proto;
-	uint16_t offset = sizeof(struct dns_header);
+	uint16_t offset = records_offset(legacy);
 	struct dns_header *rsp = (struct dns_header *)buf;
 	/* Additional records for a direct query response; part of the Answer
 	 * section instead when this packet is an unsolicited announcement.
@@ -978,20 +1048,22 @@ int dns_sd_handle_ptr_query(struct net_if *iface, const struct dns_sd_rec *inst,
 	rsp->ancount = net_htons(rsp->ancount);
 	rsp->arcount = net_htons(rsp->arcount);
 
+	finish_answer(buf, offset, legacy);
+
 	return offset;
 }
 
 int dns_sd_handle_service_type_enum(const struct dns_sd_rec *inst, const struct net_in_addr *addr4,
 				    const struct net_in6_addr *addr6, uint8_t *buf,
-				    uint16_t buf_size)
+				    uint16_t buf_size, const struct dns_sd_legacy_query *legacy)
 {
 	static const char query[] = { "\x09_services\x07_dns-sd\x04_udp\x05local" };
-	/* offset of '.local' in the above */
-	uint16_t domain_offset = DNS_SD_PTR_MASK | 35;
+	uint16_t offset = records_offset(legacy);
+	/* offset of '.local' in the above, once written at offset */
+	uint16_t domain_offset = DNS_SD_PTR_MASK | (offset + sizeof(query) - sizeof("\x05local"));
 	uint16_t proto;
 	int name_size;
 	uint16_t service_size;
-	uint16_t offset = sizeof(struct dns_header);
 	struct dns_rr *rr;
 	struct dns_header *const rsp = (struct dns_header *)buf;
 
@@ -1066,6 +1138,8 @@ int dns_sd_handle_service_type_enum(const struct dns_sd_rec *inst, const struct 
 	rsp->flags = net_htons(BIT(15) | BIT(10));
 	rsp->ancount = net_htons(1);
 
+	finish_answer(buf, offset, legacy);
+
 	return offset;
 }
 
@@ -1139,14 +1213,15 @@ static int add_instance_name(const struct dns_sd_rec *inst, uint8_t *buf,
 int dns_sd_handle_srv_query(struct net_if *iface, const struct dns_sd_rec *inst,
 			    const struct net_in_addr *addr4,
 			    const struct net_in6_addr *addr6,
-			    uint8_t *buf, uint16_t buf_size)
+			    uint8_t *buf, uint16_t buf_size,
+			    const struct dns_sd_legacy_query *legacy)
 {
 	struct dns_header *rsp = (struct dns_header *)buf;
 	struct dns_srv_rdata *rdata;
 	struct dns_rr *rr;
 	uint16_t domain_offset;
 	uint16_t host_offset;
-	uint16_t offset = sizeof(*rsp);
+	uint16_t offset = records_offset(legacy);
 	uint16_t additional_count = 0U;
 	uint16_t compressed_domain;
 	size_t instance_size;
@@ -1236,17 +1311,20 @@ int dns_sd_handle_srv_query(struct net_if *iface, const struct dns_sd_rec *inst,
 	rsp->ancount = net_htons(1U);
 	rsp->arcount = net_htons(additional_count);
 
+	finish_answer(buf, offset, legacy);
+
 	return offset;
 }
 
 int dns_sd_handle_txt_query(const struct dns_sd_rec *inst,
 			    const struct net_in_addr *addr4,
 			    const struct net_in6_addr *addr6,
-			    uint8_t *buf, uint16_t buf_size)
+			    uint8_t *buf, uint16_t buf_size,
+			    const struct dns_sd_legacy_query *legacy)
 {
 	struct dns_header *rsp = (struct dns_header *)buf;
 	struct dns_rr *rr;
-	uint16_t offset = sizeof(*rsp);
+	uint16_t offset = records_offset(legacy);
 	size_t record_size;
 	int ret;
 
@@ -1280,6 +1358,8 @@ int dns_sd_handle_txt_query(const struct dns_sd_rec *inst,
 
 	rsp->flags = net_htons(BIT(15) | BIT(10));
 	rsp->ancount = net_htons(1U);
+
+	finish_answer(buf, offset, legacy);
 
 	return offset;
 }
