@@ -178,6 +178,11 @@
 		#size-cells = <1>;
 		zephyr,memory-region = "STCM_SHARED";
 
+		/* NBU debug structure written by the NBU fault handlers (nbu_debug_struct_t) */
+		shmem_nbu_dbg: memory@0 {
+			reg = <0x0 0x200>;
+		};
+
 		shmem_fwk: memory@200 {
 			reg = <0x200 0x100>;
 		};
