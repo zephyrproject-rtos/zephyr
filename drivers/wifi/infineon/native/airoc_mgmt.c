@@ -34,9 +34,10 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_SEEN_KEYS BIT(1)
 #define AIROC_SEEN_SSID BIT(2) /* the firmware reports the join done */
 
-#define AIROC_EV_STATUS_NO_NETWORK 3U
-#define AIROC_EV_STATUS_PARTIAL    8U
-#define AIROC_EV_FLAG_LINK         BIT(0)
+#define AIROC_EV_STATUS_NO_NETWORK  3U
+#define AIROC_EV_STATUS_UNSOLICITED 6U
+#define AIROC_EV_STATUS_PARTIAL     8U
+#define AIROC_EV_FLAG_LINK          BIT(0)
 /* Key handshake states and the reason for a handshake timeout */
 #define AIROC_SUP_KEYED            6U
 #define AIROC_SUP_TIMEOUT          7U
@@ -613,6 +614,11 @@ static void airoc_join_event(const struct device *dev, const struct airoc_event 
 			       (ev->status == AIROC_SUP_TIMEOUT ||
 				ev->reason == AIROC_SUP_REASON_TMO);
 		}
+		break;
+	case AIROC_E_AUTH:
+		/* The access point refused us; unsolicited frames say nothing. */
+		lost = join->state != AIROC_JOIN_UP && ev->status != 0U &&
+		       ev->status != AIROC_EV_STATUS_UNSOLICITED;
 		break;
 	case AIROC_E_ROAM:
 		/* The firmware moved the station to another access point of the network. */
