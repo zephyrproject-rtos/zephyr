@@ -66,6 +66,24 @@ LOG_MODULE_REGISTER(dma_ifx_dw, CONFIG_DMA_LOG_LEVEL);
 #define DW_TRIG_DESCR        2U
 #define DW_TRIG_DESCR_CHAIN  3U
 
+/*
+ * Trigger groups of the trigger multiplexer: one TR_CTL register per output,
+ * groups of 0x400 bytes, one-to-one group n at group 16 + n.
+ */
+#define TRIG_GROUP_SIZE      0x400U
+#define TRIG_1TO1_GROUP      16U
+#define TRIG_CTL_SEL_MASK    GENMASK(7, 0)
+#define TRIG_CTL_INV         BIT(8)
+#define TRIG_CTL_EDGE        BIT(9)
+#define TRIG_CTL_1TO1_ENABLE BIT(0)
+
+/* Cells of one infineon,trigger-routes entry and their positions */
+#define TRIG_ROUTE_CELLS         4U
+#define TRIG_ROUTE_GROUP         0U
+#define TRIG_ROUTE_FIRST_OUTPUT  1U
+#define TRIG_ROUTE_FIRST_CHANNEL 2U
+#define TRIG_ROUTE_COUNT         3U
+
 #define DW_DESCR_LOOP(src_incr, dst_incr, count)                                                   \
 	(FIELD_PREP(DW_DESCR_SRC_INCR, src_incr) | FIELD_PREP(DW_DESCR_DST_INCR, dst_incr) |       \
 	 FIELD_PREP(DW_DESCR_COUNT, count))
@@ -92,8 +110,12 @@ struct ifx_dw_dma_config {
 	mm_reg_t base;
 	void (*irq_configure)(void);
 	struct ifx_dw_dma_descr (*descr)[CONFIG_DMA_INFINEON_DESCRIPTOR_COUNT];
+	/* Trigger multiplexer and infineon,trigger-routes cells */
+	mm_reg_t trig_base;
+	const uint8_t *trig_routes;
 	uint16_t irq;
 	uint8_t num_channels;
+	uint8_t num_trig_route_cells;
 	bool enable_chaining;
 };
 
@@ -136,6 +158,44 @@ static uint32_t ifx_dw_dma_descr_count(const struct ifx_dw_dma_descr *descr)
 	}
 
 	return count;
+}
+
+/*
+ * Connect the trigger multiplexer output that drives the trigger input of the
+ * channel. Multiplexer groups select input sel, one-to-one groups only enable
+ * their fixed input. The routes are lost when the peripheral power domain is
+ * off, so this is redone on each configuration.
+ */
+static int ifx_dw_dma_connect_trigger(const struct ifx_dw_dma_config *config, uint32_t channel,
+				      uint8_t sel, bool edge)
+{
+	for (size_t i = 0; i < config->num_trig_route_cells; i += TRIG_ROUTE_CELLS) {
+		const uint8_t *route = &config->trig_routes[i];
+		uint32_t first_channel = route[TRIG_ROUTE_FIRST_CHANNEL];
+		uint32_t group = route[TRIG_ROUTE_GROUP];
+		uint32_t output;
+		uint32_t ctl;
+		mm_reg_t tr_ctl;
+
+		if ((channel < first_channel) ||
+		    (channel >= (first_channel + route[TRIG_ROUTE_COUNT]))) {
+			continue;
+		}
+
+		output = route[TRIG_ROUTE_FIRST_OUTPUT] + (channel - first_channel);
+		tr_ctl = config->trig_base + (group * TRIG_GROUP_SIZE) +
+			 (output * sizeof(uint32_t));
+		ctl = (group >= TRIG_1TO1_GROUP) ? TRIG_CTL_1TO1_ENABLE : sel;
+		ctl |= edge ? TRIG_CTL_EDGE : 0U;
+
+		sys_write32((sys_read32(tr_ctl) &
+			     ~(TRIG_CTL_SEL_MASK | TRIG_CTL_INV | TRIG_CTL_EDGE)) | ctl,
+			    tr_ctl);
+
+		return 0;
+	}
+
+	return (config->num_trig_route_cells == 0U) ? 0 : -EINVAL;
 }
 
 static int ifx_dw_dma_config(const struct device *dev, uint32_t channel, struct dma_config *cfg)
@@ -185,6 +245,21 @@ static int ifx_dw_dma_config(const struct device *dev, uint32_t channel, struct 
 	if (count > CONFIG_DMA_INFINEON_DESCRIPTOR_COUNT) {
 		LOG_ERR("Not enough descriptors");
 		return -ENOMEM;
+	}
+
+	/*
+	 * A request that moves one element per trigger is level-sensitive. One that
+	 * moves a whole descriptor is edge-sensitive, so the request still active
+	 * after the transfer does not trigger the next descriptor.
+	 */
+	if (cfg->channel_direction != MEMORY_TO_MEMORY) {
+		int ret = ifx_dw_dma_connect_trigger(config, channel, cfg->dma_slot,
+						     cfg->source_burst_length != 1U);
+
+		if (ret < 0) {
+			LOG_ERR("No trigger route drives channel %u", channel);
+			return ret;
+		}
 	}
 
 	burst >>= size >> 1;
@@ -482,10 +557,21 @@ static DEVICE_API(dma, ifx_dw_dma_api) = {
 	IRQ_CONNECT(DT_INST_IRQN_BY_IDX(n, i), DT_INST_IRQ_BY_IDX(n, i, priority),                 \
 		    ifx_dw_dma_isr_##n, (const void *)(uintptr_t)i, 0)
 
+#define IFX_DW_DMA_HAS_TRIG_ROUTES(n) DT_INST_NODE_HAS_PROP(n, infineon_trigger_routes)
+
 #define IFX_DW_DMA_INIT(n)                                                                         \
 	BUILD_ASSERT(DT_INST_PROP(n, dma_channels) == DT_NUM_IRQS(DT_DRV_INST(n)),                 \
 		     "dma-channels must match the number of interrupts");                          \
 	LISTIFY(DT_NUM_IRQS(DT_DRV_INST(n)), IFX_DW_DMA_IRQ_CHECK, (;), n);                        \
+	BUILD_ASSERT((DT_INST_PROP_LEN_OR(n, infineon_trigger_routes, 0) % TRIG_ROUTE_CELLS) == 0, \
+		     "infineon,trigger-routes needs groups of four cells");                        \
+	BUILD_ASSERT(!IFX_DW_DMA_HAS_TRIG_ROUTES(n) ||                                             \
+			     DT_INST_NODE_HAS_PROP(n, infineon_trigger_mux),                       \
+		     "infineon,trigger-routes needs infineon,trigger-mux");                        \
+                                                                                                   \
+	IF_ENABLED(IFX_DW_DMA_HAS_TRIG_ROUTES(n),                                                  \
+		   (static const uint8_t ifx_dw_dma_trig_routes_##n[] =                            \
+			    DT_INST_PROP(n, infineon_trigger_routes);))                            \
                                                                                                    \
 	static void ifx_dw_dma_isr_##n(const void *arg)                                            \
 	{                                                                                          \
@@ -505,8 +591,14 @@ static DEVICE_API(dma, ifx_dw_dma_api) = {
 		.base = DT_INST_REG_ADDR(n),                                                       \
 		.irq_configure = ifx_dw_dma_irq_configure_##n,                                     \
 		.descr = ifx_dw_dma_descr_##n,                                                     \
+		.trig_base = COND_CODE_1(IFX_DW_DMA_HAS_TRIG_ROUTES(n),                            \
+					 (DT_REG_ADDR(DT_INST_PHANDLE(n, infineon_trigger_mux))),  \
+					 (0)),                                                     \
+		.trig_routes = COND_CODE_1(IFX_DW_DMA_HAS_TRIG_ROUTES(n),                          \
+					   (ifx_dw_dma_trig_routes_##n), (NULL)),                  \
 		.irq = DT_INST_IRQN(n),                                                            \
 		.num_channels = DT_INST_PROP(n, dma_channels),                                     \
+		.num_trig_route_cells = DT_INST_PROP_LEN_OR(n, infineon_trigger_routes, 0),        \
 		.enable_chaining = DT_INST_PROP(n, enable_chaining),                               \
 	};                                                                                         \
                                                                                                    \
