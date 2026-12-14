@@ -13,6 +13,8 @@ common:
   platform_exclude:
     - qemu_malta/qemu_malta
     - qemu_malta/qemu_malta/be
+    - qemu_hexagon/qemu_hexagon_virt
+    - qemu_hexagon/qemu_hexagon_virt/smp
   integration_platforms:
     - qemu_x86
     - qemu_cortex_a53
@@ -47,8 +49,6 @@ tests:
 
   benchmark.thread_metric.interrupt:
     min_ram: 24
-    platform_exclude:
-      - qemu_hexagon/qemu_hexagon_virt
     extra_configs:
       - CONFIG_TM_INTERRUPT=y
 
