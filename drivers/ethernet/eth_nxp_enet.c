@@ -429,6 +429,8 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	struct nxp_enet_mac_data *data = dev->data;
 	uint16_t total_len = net_pkt_get_len(pkt);
 	bool frame_is_timestamped;
+	const bool lock_tx = IS_ENABLED(CONFIG_SMP) || (CONFIG_ETH_NXP_ENET_TX_BUFFERS > 1);
+	unsigned int irq_lock_key = 0U;
 	status_t ret;
 
 	/* Wait for a TX buffer descriptor to be available */
@@ -458,8 +460,31 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 	 * timestamped frame gets a reference for it, in eth_wait_for_ptp_ts(), so
 	 * only that frame carries the packet.
 	 */
+
+	/*
+	 * With TX reclaim, the TX interrupt changes the same SDK ring state
+	 * (used descriptor count, frame info ring, ring full flag) as
+	 * ENET_SendFrame(), which masks interrupts only around a part of its
+	 * update and only on the local CPU. The interrupt handler runs with
+	 * irq_lock() held, so take the same lock here (k_irq_lock() is its
+	 * namespaced name): it is a global lock on SMP, and it keeps the
+	 * interrupt out of the whole update. A spinlock taken only here would
+	 * not keep the interrupt out. The SDK copies the frame into the TX
+	 * buffer inside ENET_SendFrame(), so the copy is in the locked region.
+	 *
+	 * With one TX buffer on one CPU, no lock is necessary: the previous
+	 * frame is reclaimed before its token comes back, so the interrupt has
+	 * nothing to reclaim during the update, and the DMA starts the new
+	 * frame only at the TDAR write, after the update.
+	 */
+	if (lock_tx) {
+		irq_lock_key = k_irq_lock();
+	}
 	ret = ENET_SendFrame(data->base, &data->enet_handle, data->tx_frame_buf, total_len, RING_ID,
 			     frame_is_timestamped, frame_is_timestamped ? pkt : NULL);
+	if (lock_tx) {
+		k_irq_unlock(irq_lock_key);
+	}
 
 	if (ret != kStatus_Success) {
 		LOG_ERR("ENET_SendFrame error: %d", ret);
