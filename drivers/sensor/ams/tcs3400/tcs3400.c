@@ -90,6 +90,8 @@ static void tcs3400_gpio_callback(const struct device *dev,
 static int tcs3400_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tcs3400_config *cfg = dev->config;
 	struct tcs3400_data *data = dev->data;
 	int ret;
@@ -144,6 +146,8 @@ static int tcs3400_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tcs3400_data *data = dev->data;
 
 	switch (chan) {
@@ -175,6 +179,8 @@ static int tcs3400_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tcs3400_config *cfg = dev->config;
 	int ret;
 	uint8_t reg_val;

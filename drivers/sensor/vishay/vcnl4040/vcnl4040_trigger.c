@@ -115,6 +115,8 @@ int vcnl4040_attr_set(const struct device *dev,
 		      enum sensor_attribute attr,
 		      const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, vishay_vcnl4040);
+
 	struct vcnl4040_data *data = dev->data;
 	const struct vcnl4040_config *config = dev->config;
 	int ret = 0;
@@ -182,6 +184,8 @@ int vcnl4040_trigger_set(const struct device *dev,
 			 const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, vishay_vcnl4040);
+
 	const struct vcnl4040_config *config = dev->config;
 	struct vcnl4040_data *data = dev->data;
 	uint16_t conf;

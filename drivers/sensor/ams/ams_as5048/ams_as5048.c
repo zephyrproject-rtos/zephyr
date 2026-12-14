@@ -49,6 +49,8 @@ static uint16_t as5048_build_read_command(uint16_t reg)
 
 static int as5048_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct as5048_data *data = dev->data;
 	const struct as5048_config *cfg = dev->config;
 	uint16_t tx_buf[2];
@@ -116,6 +118,8 @@ static int as5048_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct as5048_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_ROTATION) {
@@ -132,6 +136,8 @@ static int as5048_channel_get(const struct device *dev,
 
 static int as5048_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct as5048_config *cfg = dev->config;
 
 	if (!spi_is_ready_dt(&cfg->spi)) {

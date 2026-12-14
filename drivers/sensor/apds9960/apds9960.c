@@ -169,6 +169,8 @@ static int apds9960_gesture_fetch(const struct device *dev)
 static int apds9960_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apds9960_config *config = dev->config;
 	struct apds9960_data *data = dev->data;
 	uint8_t tmp;
@@ -268,6 +270,8 @@ static int apds9960_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct apds9960_data *data = dev->data;
 
 	switch (chan) {
@@ -649,6 +653,8 @@ static int apds9960_pm_action(const struct device *dev,
 
 static int apds9960_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apds9960_config *config = dev->config;
 	struct apds9960_data *data = dev->data;
 

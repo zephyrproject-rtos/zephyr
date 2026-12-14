@@ -570,6 +570,8 @@ int scd4x_factory_reset(const struct device *dev)
 
 static int scd4x_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, sensirion_scd40, sensirion_scd41);
+
 	const struct scd4x_config *cfg = dev->config;
 	bool is_data_ready;
 	int ret;
@@ -629,6 +631,8 @@ static int scd4x_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int scd4x_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, sensirion_scd40, sensirion_scd41);
+
 	const struct scd4x_data *data = dev->data;
 	int64_t tmp_val;
 
@@ -658,6 +662,8 @@ static int scd4x_channel_get(const struct device *dev, enum sensor_channel chan,
 int scd4x_attr_set(const struct device *dev, enum sensor_channel chan, enum sensor_attribute attr,
 		   const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, sensirion_scd40, sensirion_scd41);
+
 	const struct scd4x_config *cfg = dev->config;
 	bool stopped = false;
 	int ret;
@@ -780,6 +786,8 @@ out:
 static int scd4x_attr_get(const struct device *dev, enum sensor_channel chan,
 			  enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, sensirion_scd40, sensirion_scd41);
+
 	const struct scd4x_config *cfg = dev->config;
 	bool stopped = false;
 	int ret;
@@ -873,6 +881,8 @@ out:
 
 static int scd4x_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, sensirion_scd40, sensirion_scd41);
+
 	const struct scd4x_config *cfg = dev->config;
 	int ret;
 

@@ -259,6 +259,8 @@ check_next:
 
 void bmi323_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmi323);
+
 	struct bosch_bmi323_data *data = dev->data;
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 

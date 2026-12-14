@@ -46,6 +46,8 @@ static int si7060_reg_write(const struct device *dev, uint8_t reg, uint8_t val)
 static int si7060_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct si7060_data *drv_data = dev->data;
 
 	if (si7060_reg_write(dev, SI7060_REG_CONFIG,
@@ -81,6 +83,8 @@ static int si7060_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct si7060_data *drv_data = dev->data;
 	int32_t uval;
 
@@ -126,6 +130,8 @@ static int si7060_chip_init(const struct device *dev)
 
 static int si7060_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (si7060_chip_init(dev) < 0) {
 		return -EINVAL;
 	}

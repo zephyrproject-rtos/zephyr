@@ -45,6 +45,8 @@ struct tach_xec_data {
 
 static int tach_xec_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(chan);
 
 	const struct tach_xec_config * const cfg = dev->config;
@@ -86,6 +88,8 @@ static int tach_xec_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tach_xec_data * const data = dev->data;
 
 	if (chan != SENSOR_CHAN_RPM) {
@@ -144,6 +148,8 @@ static int tach_xec_pm_action(const struct device *dev, enum pm_device_action ac
 
 static int tach_xec_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_xec_config * const cfg = dev->config;
 	struct tach_regs * const tach = cfg->regs;
 

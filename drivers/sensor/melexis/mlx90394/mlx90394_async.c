@@ -96,6 +96,8 @@ void mlx90394_async_fetch(struct k_work *work)
 
 void mlx90394_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 	struct mlx90394_data *data = dev->data;

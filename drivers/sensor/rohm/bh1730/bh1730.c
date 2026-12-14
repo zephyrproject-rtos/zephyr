@@ -192,6 +192,8 @@ static uint32_t bh1730_calculate_lux(uint16_t data0, uint16_t data1, uint8_t iti
 
 static int bh1730_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bh1730_data *data = dev->data;
 	const struct bh1730_config *cfg = dev->config;
 
@@ -226,6 +228,8 @@ static int bh1730_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int bh1730_sample_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bh1730_data *data = dev->data;
 	const struct bh1730_config *cfg = dev->config;
 
@@ -243,6 +247,8 @@ static int bh1730_sample_get(const struct device *dev, enum sensor_channel chan,
 
 static int bh1730_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct bh1730_config *cfg = dev->config;
 	int ret = 0;
 

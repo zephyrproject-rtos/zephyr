@@ -31,6 +31,8 @@ static int hts221_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hts221_data *data = dev->data;
 	int32_t conv_val;
 
@@ -66,6 +68,8 @@ static int hts221_channel_get(const struct device *dev,
 static int hts221_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hts221_data *data = dev->data;
 	const struct hts221_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
@@ -125,6 +129,8 @@ static DEVICE_API(sensor, hts221_driver_api) = {
 
 int hts221_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct hts221_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
 	uint8_t id, idx;

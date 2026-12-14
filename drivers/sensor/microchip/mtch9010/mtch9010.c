@@ -304,6 +304,8 @@ static int mtch9010_configure_device(const struct device *dev)
 
 static int mtch9010_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mtch9010_config *config = dev->config;
 	struct mtch9010_data *data = dev->data;
 	const struct device *uart_dev = config->uart_dev;
@@ -707,6 +709,8 @@ static int mtch9010_update_heartbeat(const struct device *dev)
 
 static int mtch9010_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mtch9010_config *config = dev->config;
 	struct mtch9010_data *data = dev->data;
 
@@ -822,6 +826,8 @@ static int mtch9010_sample_fetch(const struct device *dev, enum sensor_channel c
 static int mtch9010_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mtch9010_data *data = dev->data;
 	const struct mtch9010_config *config = dev->config;
 

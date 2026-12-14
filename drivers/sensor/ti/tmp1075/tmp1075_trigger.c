@@ -125,6 +125,8 @@ int tmp1075_setup_trigger(const struct device *dev)
 int tmp1075_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_tmp1075);
+
 	if (!device_is_ready(dev)) {
 		return -ENODEV;
 	}

@@ -676,6 +676,8 @@ static int max30210_attr_set_alert_mode(const struct device *dev, const struct s
 static int max30210_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch ((int)attr) {
 	case SENSOR_ATTR_MAX30210_CONTINUOUS_CONVERSION_MODE:
 		return max30210_attr_set_continuous_conversion_mode(dev);
@@ -724,6 +726,8 @@ static int max30210_attr_set(const struct device *dev, enum sensor_channel chan,
  */
 static int max30210_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max30210_data *data = dev->data;
 	uint8_t temp_data[2];
 	uint8_t convert;
@@ -790,6 +794,8 @@ static int max30210_sample_fetch(const struct device *dev, enum sensor_channel c
 static int max30210_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max30210_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {

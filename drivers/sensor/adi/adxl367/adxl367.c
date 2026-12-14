@@ -888,6 +888,8 @@ static int adxl367_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adxl367, adi_adxl366);
+
 	switch (attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		return adxl367_attr_set_odr(dev, chan, attr, val);
@@ -902,6 +904,8 @@ static int adxl367_attr_set(const struct device *dev,
 static int adxl367_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adxl367, adi_adxl366);
+
 	struct adxl367_data *data = dev->data;
 	int ret;
 
@@ -950,6 +954,8 @@ static int adxl367_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adxl367, adi_adxl366);
+
 	struct adxl367_data *data = dev->data;
 
 	switch (chan) {
@@ -1102,6 +1108,8 @@ if (IS_ENABLED(CONFIG_ADXL367_TRIGGER)) {
 
 static int adxl367_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adxl367, adi_adxl366);
+
 	int ret;
 	const struct adxl367_dev_config *cfg = dev->config;
 

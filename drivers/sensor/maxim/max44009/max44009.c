@@ -74,6 +74,8 @@ static int max44009_attr_set(const struct device *dev,
 			     enum sensor_attribute attr,
 			     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t value;
 	uint32_t cr;
 
@@ -114,6 +116,8 @@ static int max44009_attr_set(const struct device *dev,
 static int max44009_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max44009_data *drv_data = dev->data;
 	uint8_t val_h, val_l;
 
@@ -141,6 +145,8 @@ static int max44009_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct max44009_data *drv_data = dev->data;
 	uint32_t uval;
 
@@ -173,6 +179,8 @@ static DEVICE_API(sensor, max44009_driver_api) = {
 
 int max44009_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct max44009_config *config = dev->config;
 
 	if (!device_is_ready(config->i2c.bus)) {

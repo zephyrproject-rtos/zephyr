@@ -82,6 +82,8 @@ static int lsm6dsvxxx_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm6dsv320x, st_lsm6dsv80x, st_ism6hg256x);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
 		return lsm6dsvxxx_accel_config(dev, chan, attr, val);
@@ -138,6 +140,8 @@ static int lsm6dsvxxx_gyro_get_config(const struct device *dev,
 static int lsm6dsvxxx_attr_get(const struct device *dev, enum sensor_channel chan,
 			       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm6dsv320x, st_lsm6dsv80x, st_ism6hg256x);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
 		return lsm6dsvxxx_accel_get_config(dev, chan, attr, val);
@@ -317,6 +321,8 @@ static void lsm6dsvxxx_submit_one_shot(const struct device *dev, struct rtio_iod
 
 void lsm6dsvxxx_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm6dsv320x, st_lsm6dsv80x, st_ism6hg256x);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {
@@ -339,6 +345,8 @@ static DEVICE_API(sensor, lsm6dsvxxx_driver_api) = {
 
 static int lsm6dsvxxx_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lsm6dsv320x, st_lsm6dsv80x, st_ism6hg256x);
+
 	const struct lsm6dsvxxx_config *cfg = dev->config;
 	struct lsm6dsvxxx_data *data = dev->data;
 

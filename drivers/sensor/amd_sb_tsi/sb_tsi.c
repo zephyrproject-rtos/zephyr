@@ -28,6 +28,8 @@ struct sb_tsi_config {
 static int sb_tsi_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sb_tsi_data *data = dev->data;
 	const struct sb_tsi_config *config = dev->config;
 	int res;
@@ -57,6 +59,8 @@ static int sb_tsi_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sb_tsi_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
@@ -77,6 +81,8 @@ static DEVICE_API(sensor, sb_tsi_driver_api) = {
 
 static int sb_tsi_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sb_tsi_config *config = dev->config;
 	int res = 0;
 

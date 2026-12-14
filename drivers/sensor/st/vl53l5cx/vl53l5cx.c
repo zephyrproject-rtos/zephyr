@@ -32,6 +32,8 @@ LOG_MODULE_REGISTER(vl53l5cx, CONFIG_SENSOR_LOG_LEVEL);
 static int vl53l5cx_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l5cx_data *data = dev->data;
 	uint8_t param;
 	uint8_t hal_ret;
@@ -76,6 +78,8 @@ static int vl53l5cx_attr_set(const struct device *dev, enum sensor_channel chan,
 static int vl53l5cx_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l5cx_data *data = dev->data;
 	uint8_t param;
 	uint8_t hal_ret;
@@ -111,6 +115,8 @@ static int vl53l5cx_attr_get(const struct device *dev, enum sensor_channel chan,
 
 static int vl53l5cx_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l5cx_data *data = dev->data;
 	uint32_t start_tick;
 	uint8_t ready = 0;
@@ -157,6 +163,8 @@ out:
 static int vl53l5cx_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l5cx_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_DIE_TEMP) {
@@ -181,6 +189,8 @@ static DEVICE_API(sensor, vl53l5cx_driver_api) = {
 
 static int vl53l5cx_dev_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct vl53l5cx_data *data = dev->data;
 	uint8_t hal_ret;
 

@@ -192,6 +192,8 @@ static int ina7xx_trigger_measurement(const struct device *dev)
 
 static int ina7xx_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ina7xx_config *cfg = dev->config;
 	struct ina7xx_data *data = dev->data;
 	int rc = 0;
@@ -259,6 +261,8 @@ static int ina7xx_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int ina7xx_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ina7xx_data *data = dev->data;
 	int16_t signed_current;
 	int16_t signed_die_temp;
@@ -311,6 +315,8 @@ static int ina7xx_channel_get(const struct device *dev, enum sensor_channel chan
 
 static int ina7xx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ina7xx_config *cfg = dev->config;
 	struct ina7xx_data *data = dev->data;
 	int rc;

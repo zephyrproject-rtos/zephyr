@@ -81,6 +81,8 @@ int bmp388_trigger_set(
 	const struct sensor_trigger *trig,
 	sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmp388, bosch_bmp390);
+
 	struct bmp388_data *data = dev->data;
 
 	if (trig->type != SENSOR_TRIG_DATA_READY) {

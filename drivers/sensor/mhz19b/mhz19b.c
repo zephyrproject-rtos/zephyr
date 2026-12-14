@@ -152,6 +152,8 @@ static inline int mhz19b_poll_data(const struct device *dev, enum mhz19b_cmd_idx
 static int mhz19b_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mhz19b_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_CO2) {
@@ -195,6 +197,8 @@ static int mhz19b_attr_abc_cfg(const struct device *dev, bool on)
 static int mhz19b_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_CO2) {
 		return -ENOTSUP;
 	}
@@ -214,6 +218,8 @@ static int mhz19b_attr_set(const struct device *dev, enum sensor_channel chan,
 static int mhz19b_attr_get(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mhz19b_data *data = dev->data;
 	int ret;
 
@@ -240,6 +246,8 @@ static int mhz19b_attr_get(const struct device *dev, enum sensor_channel chan,
 
 static int mhz19b_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan == SENSOR_CHAN_CO2 || chan == SENSOR_CHAN_ALL) {
 		return mhz19b_poll_data(dev, MHZ19B_CMD_IDX_GET_CO2);
 	}
@@ -298,6 +306,8 @@ static void mhz19b_uart_isr(const struct device *uart_dev, void *user_data)
 
 static int mhz19b_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mhz19b_data *data = dev->data;
 	const struct mhz19b_cfg *cfg = dev->config;
 	int ret;

@@ -37,6 +37,8 @@ struct qdec_tpm_data {
 static int qdec_tpm_attr_set(const struct device *dev, enum sensor_channel ch,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_tpm_data *data = dev->data;
 
 	if (ch != SENSOR_CHAN_ROTATION) {
@@ -55,6 +57,8 @@ static int qdec_tpm_attr_set(const struct device *dev, enum sensor_channel ch,
 static int qdec_tpm_attr_get(const struct device *dev, enum sensor_channel ch,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_tpm_data *data = dev->data;
 
 	if (ch != SENSOR_CHAN_ROTATION) {
@@ -72,6 +76,8 @@ static int qdec_tpm_attr_get(const struct device *dev, enum sensor_channel ch,
 
 static int qdec_tpm_fetch(const struct device *dev, enum sensor_channel ch)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qdec_tpm_config *config = dev->config;
 	struct qdec_tpm_data *data = dev->data;
 
@@ -90,6 +96,8 @@ static int qdec_tpm_fetch(const struct device *dev, enum sensor_channel ch)
 static int qdec_tpm_ch_get(const struct device *dev, enum sensor_channel ch,
 			   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_tpm_data *data = dev->data;
 	double rotation = (data->count * M_PI) / (data->micro_ticks_per_rev);
 
@@ -106,6 +114,8 @@ static int qdec_tpm_ch_get(const struct device *dev, enum sensor_channel ch,
 
 static int qdec_tpm_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qdec_tpm_config *config = dev->config;
 	tpm_config_t tpm_config;
 	int err;

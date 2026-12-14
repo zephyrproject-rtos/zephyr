@@ -148,6 +148,8 @@ static int vcnl36825t_pm_action(const struct device *dev, enum pm_device_action 
 
 static int vcnl36825t_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vcnl36825t_config *config = dev->config;
 	struct vcnl36825t_data *data = dev->data;
 	int rc;
@@ -188,6 +190,8 @@ static int vcnl36825t_sample_fetch(const struct device *dev, enum sensor_channel
 static int vcnl36825t_channel_get(const struct device *dev, enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vcnl36825t_config *config = dev->config;
 	struct vcnl36825t_data *data = dev->data;
 
@@ -211,6 +215,8 @@ static int vcnl36825t_channel_get(const struct device *dev, enum sensor_channel 
 static int vcnl36825t_attr_set(const struct device *dev, enum sensor_channel chan,
 			       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	CHECKIF(dev == NULL) {
 		LOG_ERR("dev: NULL");
 		return -EINVAL;
@@ -484,6 +490,8 @@ static int vcnl36825t_init_registers(const struct device *dev)
 
 static int vcnl36825t_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct vcnl36825t_config *config = dev->config;
 	int rc;
 

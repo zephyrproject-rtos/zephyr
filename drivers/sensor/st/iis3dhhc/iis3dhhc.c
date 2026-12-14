@@ -23,6 +23,8 @@ LOG_MODULE_REGISTER(IIS3DHHC, CONFIG_SENSOR_LOG_LEVEL);
 static int iis3dhhc_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iis3dhhc_data *data = dev->data;
 	const struct iis3dhhc_config *cfg = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&cfg->ctx;
@@ -85,6 +87,8 @@ static int iis3dhhc_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_X:
 	case SENSOR_CHAN_ACCEL_Y:
@@ -131,6 +135,8 @@ static int iis3dhhc_attr_set(const struct device *dev,
 			     enum sensor_attribute attr,
 			     const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL) {
 		LOG_WRN("attr_set() not supported on this channel.");
 		return -ENOTSUP;
@@ -198,6 +204,8 @@ static int iis3dhhc_init_chip(const struct device *dev)
 
 static int iis3dhhc_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct iis3dhhc_config * const config = dev->config;
 
 	if (!spi_is_ready_dt(&config->stmemsc_cfg.spi)) {

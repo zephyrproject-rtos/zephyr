@@ -87,6 +87,8 @@ static void tach_rts5912_timeout_handler(struct k_work *work)
 
 static void tach_rts5912_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_rts5912_config *const cfg = dev->config;
 	struct tach_rts5912_data *const data = dev->data;
 	volatile struct tacho_regs *const tach = cfg->regs;
@@ -119,6 +121,8 @@ static void tach_rts5912_isr(const struct device *dev)
 
 static int tach_rts5912_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_rts5912_config *const cfg = dev->config;
 	struct tach_rts5912_data *const data = dev->data;
 	volatile struct tacho_regs *const tach = cfg->regs;
@@ -155,6 +159,8 @@ static int tach_rts5912_sample_fetch(const struct device *dev, enum sensor_chann
 static int tach_rts5912_channel_get(const struct device *dev, enum sensor_channel chan,
 				    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_rts5912_config *const cfg = dev->config;
 	struct tach_rts5912_data *const data = dev->data;
 	uint16_t count = data->count;
@@ -178,6 +184,8 @@ static int tach_rts5912_channel_get(const struct device *dev, enum sensor_channe
 
 static int tach_rts5912_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_rts5912_config *const cfg = dev->config;
 	struct tach_rts5912_data *const data = dev->data;
 	volatile struct tacho_regs *const tach = cfg->regs;

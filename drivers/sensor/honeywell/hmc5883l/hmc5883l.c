@@ -35,6 +35,8 @@ static int hmc5883l_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hmc5883l_data *drv_data = dev->data;
 
 	if (chan == SENSOR_CHAN_MAGN_X) {
@@ -63,6 +65,8 @@ static int hmc5883l_channel_get(const struct device *dev,
 static int hmc5883l_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hmc5883l_data *drv_data = dev->data;
 	const struct hmc5883l_config *config = dev->config;
 	int16_t buf[3];
@@ -93,6 +97,8 @@ static DEVICE_API(sensor, hmc5883l_driver_api) = {
 
 int hmc5883l_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hmc5883l_data *drv_data = dev->data;
 	const struct hmc5883l_config *config = dev->config;
 	uint8_t chip_cfg[4], id[3], idx;

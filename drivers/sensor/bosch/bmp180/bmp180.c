@@ -103,6 +103,8 @@ static int bmp180_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr,
 			   const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	switch (attr) {
@@ -238,6 +240,8 @@ static int read_raw_pressure(const struct device *dev)
 static int bmp180_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = 0;
 
 	__ASSERT_NO_MSG(chan == SENSOR_CHAN_ALL);
@@ -353,6 +357,8 @@ static int bmp180_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_PRESS:
 		bmp180_press_channel_get(dev, val);
@@ -413,6 +419,8 @@ static DEVICE_API(sensor, bmp180_api) = {
 
 static int bmp180_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t val = 0U;
 
 	if (bmp180_bus_check(dev) < 0) {

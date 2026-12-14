@@ -433,6 +433,8 @@ static int adxl345_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (attr) {
 	case SENSOR_ATTR_SAMPLING_FREQUENCY:
 		return adxl345_attr_set_odr(dev, chan, attr, val);
@@ -452,6 +454,8 @@ static int adxl345_attr_get(const struct device *dev,
 			    enum sensor_attribute attr,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t thresh;
 	int ret;
 
@@ -534,6 +538,8 @@ static void adxl345_accel_convert(struct sensor_value *val, int16_t sample,
 static int adxl345_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adxl345_dev_data *data = dev->data;
 	struct adxl345_sample sample;
 	int rc;
@@ -554,6 +560,8 @@ static int adxl345_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct adxl345_dev_data *data = dev->data;
 
 	switch (chan) {
@@ -602,6 +610,8 @@ static DEVICE_API(sensor, adxl345_api_funcs) = {
 
 static int adxl345_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 	struct adxl345_dev_data *data = dev->data;
 	const struct adxl345_dev_config *cfg = dev->config;

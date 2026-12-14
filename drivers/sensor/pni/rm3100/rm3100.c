@@ -125,6 +125,8 @@ static void rm3100_submit_one_shot(const struct device *dev, struct rtio_iodev_s
 
 static void rm3100_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {
@@ -146,6 +148,8 @@ static DEVICE_API(sensor, rm3100_driver_api) = {
 
 static int rm3100_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rm3100_data *data = dev->data;
 	uint8_t val;
 	int err;

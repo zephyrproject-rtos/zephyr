@@ -124,6 +124,8 @@ static int stcc4_read_sample(const struct device *dev)
 
 static int stcc4_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stcc4_config *cfg = dev->config;
 	int ret;
 
@@ -164,6 +166,8 @@ static int stcc4_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int stcc4_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stcc4_data *data = dev->data;
 	int64_t tmp;
 
@@ -194,6 +198,8 @@ static int stcc4_channel_get(const struct device *dev, enum sensor_channel chan,
 
 static int stcc4_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stcc4_config *cfg = dev->config;
 	uint8_t rx_buf[STCC4_RX_BUF_LEN];
 	uint16_t id_hi;

@@ -34,6 +34,8 @@ struct sf32lb_tsen_data {
 
 static int sf32lb_tsen_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sf32lb_tsen_config *config = dev->config;
 	struct sf32lb_tsen_data *data = dev->data;
 
@@ -55,6 +57,8 @@ static int sf32lb_tsen_sample_fetch(const struct device *dev, enum sensor_channe
 static int sf32lb_tsen_channel_get(const struct device *dev, enum sensor_channel chan,
 				   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sf32lb_tsen_data *data = dev->data;
 	float temp;
 
@@ -74,6 +78,8 @@ static DEVICE_API(sensor, sf32lb_tsen_driver_api) = {
 
 static int sf32lb_tsen_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sf32lb_tsen_config *config = dev->config;
 	struct sf32lb_tsen_data *data = dev->data;
 	int ret;

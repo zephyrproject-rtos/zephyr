@@ -12,6 +12,8 @@ LOG_MODULE_DECLARE(MAX30009);
 
 void max30009_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_max30009);
+
 	const struct sensor_read_config *cfg =
 		(const struct sensor_read_config *)iodev_sqe->sqe.iodev->data;
 

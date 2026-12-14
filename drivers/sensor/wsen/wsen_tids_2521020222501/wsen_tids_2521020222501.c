@@ -24,6 +24,8 @@ static const struct sensor_value tids_2521020222501_odr_list[] = {{.val1 = 0, .v
 
 static int tids_2521020222501_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tids_2521020222501_data *data = dev->data;
 	int16_t raw_temperature;
 
@@ -71,6 +73,8 @@ static int tids_2521020222501_sample_fetch(const struct device *dev, enum sensor
 static int tids_2521020222501_channel_get(const struct device *dev, enum sensor_channel chan,
 					  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tids_2521020222501_data *data = dev->data;
 
 	switch (chan) {
@@ -180,6 +184,7 @@ static int tids_2521020222501_odr_get(const struct device *dev, struct sensor_va
 static int tids_2521020222501_attr_set(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	switch (chan) {
 	case SENSOR_CHAN_ALL:
@@ -209,6 +214,7 @@ static int tids_2521020222501_attr_set(const struct device *dev, enum sensor_cha
 static int tids_2521020222501_attr_get(const struct device *dev, enum sensor_channel chan,
 				       enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	if (val == NULL) {
 		LOG_WRN("address of passed value is NULL.");
@@ -253,6 +259,8 @@ static DEVICE_API(sensor, tids_2521020222501_driver_api) = {
 
 static int tids_2521020222501_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tids_2521020222501_config *const config = dev->config;
 	struct tids_2521020222501_data *data = dev->data;
 	uint8_t device_id;

@@ -33,6 +33,8 @@ struct rv3032_temp_data {
 
 static int rv3032_temp_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rv3032_temp_data *data = dev->data;
 	const struct rv3032_temp_config *config = dev->config;
 	uint8_t temp[2];
@@ -54,6 +56,8 @@ static int rv3032_temp_sample_fetch(const struct device *dev, enum sensor_channe
 static int rv3032_temp_channel_get(const struct device *dev, enum sensor_channel chan,
 					struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rv3032_temp_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DIE_TEMP) {
@@ -69,6 +73,8 @@ static int rv3032_temp_channel_get(const struct device *dev, enum sensor_channel
 static int rv3032_temp_attr_set(const struct device *dev, enum sensor_channel chan,
 				enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv3032_temp_config *config = dev->config;
 
 	if (chan != SENSOR_CHAN_ALL && chan != SENSOR_CHAN_DIE_TEMP) {
@@ -96,6 +102,8 @@ static int rv3032_temp_attr_set(const struct device *dev, enum sensor_channel ch
 static int rv3032_temp_attr_get(const struct device *dev, enum sensor_channel chan,
 				enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rv3032_temp_data *data = dev->data;
 	const struct rv3032_temp_config *config = dev->config;
 
@@ -134,6 +142,8 @@ static void rv3032_temp_isr(const struct device *dev)
 static int rv3032_temp_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				   sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct rv3032_temp_config *config = dev->config;
 	struct rv3032_temp_data *data = dev->data;
 	uint8_t low, high, ctrl;
@@ -185,6 +195,8 @@ static DEVICE_API(sensor, rv3032_temp_driver_api) = {
 
 static int rv3032_temp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rv3032_temp_data *data = dev->data;
 	const struct rv3032_temp_config *config = dev->config;
 

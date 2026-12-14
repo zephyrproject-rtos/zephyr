@@ -51,6 +51,8 @@ struct qdec_stm32_dev_data {
 
 static int qdec_stm32_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_stm32_dev_data *dev_data = dev->data;
 	const struct qdec_stm32_dev_cfg *dev_cfg = dev->config;
 	uint32_t total_counter_value;
@@ -79,6 +81,8 @@ static int qdec_stm32_fetch(const struct device *dev, enum sensor_channel chan)
 static int qdec_stm32_get(const struct device *dev, enum sensor_channel chan,
 			  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_stm32_dev_data *const dev_data = dev->data;
 
 	if (chan == SENSOR_CHAN_ROTATION) {
@@ -109,6 +113,8 @@ static void qdec_stm32_initialize_channel(const struct device *dev, uint32_t ll_
 
 static int qdec_stm32_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qdec_stm32_dev_cfg *const dev_cfg = dev->config;
 	int retval;
 	uint32_t max_counter_value;

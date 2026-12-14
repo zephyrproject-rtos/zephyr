@@ -560,6 +560,8 @@ static int write_config_file(const struct device *dev)
 
 static int bmi270_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmi270_data *data = dev->data;
 	uint8_t buf[12];
 	int ret;
@@ -603,6 +605,8 @@ static int bmi270_sample_fetch(const struct device *dev, enum sensor_channel cha
 static int bmi270_channel_get(const struct device *dev, enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bmi270_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_ACCEL_X) {
@@ -694,6 +698,8 @@ static int bmi270_write_anymo_duration(const struct device *dev, uint32_t ms)
 static int bmi270_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = -ENOTSUP;
 
 	if ((chan == SENSOR_CHAN_ACCEL_X) || (chan == SENSOR_CHAN_ACCEL_Y)
@@ -741,6 +747,8 @@ static int bmi270_attr_set(const struct device *dev, enum sensor_channel chan,
 
 static int bmi270_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	struct bmi270_data *data = dev->data;
 	uint8_t chip_id;

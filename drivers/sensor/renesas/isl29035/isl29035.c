@@ -22,6 +22,8 @@ LOG_MODULE_REGISTER(ISL29035, CONFIG_SENSOR_LOG_LEVEL);
 static int isl29035_sample_fetch(const struct device *dev,
 				 enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct isl29035_driver_data *drv_data = dev->data;
 	const struct isl29035_config *config = dev->config;
 	uint8_t msb, lsb;
@@ -47,6 +49,8 @@ static int isl29035_channel_get(const struct device *dev,
 				enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct isl29035_driver_data *drv_data = dev->data;
 	uint64_t tmp;
 

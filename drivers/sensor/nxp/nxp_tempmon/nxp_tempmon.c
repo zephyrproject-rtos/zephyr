@@ -33,6 +33,8 @@ struct nxp_tempmon_config {
 
 static int nxp_tempmon_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_tempmon_data *data = dev->data;
 	const struct nxp_tempmon_config *cfg = dev->config;
 
@@ -58,6 +60,8 @@ static int nxp_tempmon_sample_fetch(const struct device *dev, enum sensor_channe
 static int nxp_tempmon_channel_get(const struct device *dev, enum sensor_channel chan,
 				   struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_tempmon_data *data = dev->data;
 	float temp;
 
@@ -79,6 +83,8 @@ static DEVICE_API(sensor, nxp_tempmon_driver_api) = {
 
 static int nxp_tempmon_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_tempmon_data *data = dev->data;
 	const struct nxp_tempmon_config *cfg = dev->config;
 	uint32_t ocotp_ana1;

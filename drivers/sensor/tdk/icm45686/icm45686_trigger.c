@@ -76,6 +76,9 @@ static void icm45686_work_handler(struct k_work *work)
 int icm45686_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_icm45686, invensense_icm45605, invensense_icm45605s,
+			     invensense_icm45686s, invensense_icm45688p);
+
 	int err = 0;
 	struct icm45686_data *data = dev->data;
 	inv_imu_int_state_t int_config;

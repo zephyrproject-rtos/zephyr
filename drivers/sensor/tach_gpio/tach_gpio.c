@@ -58,6 +58,8 @@ static void tach_gpio_cb(const struct device *port, struct gpio_callback *cb, gp
 
 static int tach_gpio_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct tach_gpio_config *config = dev->config;
 	struct tach_gpio_data *data = dev->data;
 	int ret;
@@ -89,6 +91,8 @@ static int tach_gpio_fetch(const struct device *dev, enum sensor_channel chan)
 static int tach_gpio_get(const struct device *dev, enum sensor_channel chan,
 			 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct tach_gpio_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_RPM) {

@@ -18,6 +18,8 @@ int ccs811_attr_set(const struct device *dev,
 		    enum sensor_attribute attr,
 		    const struct sensor_value *thr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ccs811_data *drv_data = dev->data;
 	const struct ccs811_config *config = dev->config;
 	int rc;
@@ -125,6 +127,8 @@ int ccs811_trigger_set(const struct device *dev,
 		       const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ccs811_data *drv_data = dev->data;
 	const struct ccs811_config *config = dev->config;
 	uint8_t drdy_thresh = CCS811_MODE_THRESH | CCS811_MODE_DATARDY;

@@ -45,6 +45,8 @@ static const uint16_t sts35_meas_duration_ms[] = {
 
 static int sts35_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sts35_config *cfg = dev->config;
 	struct sts35_data *data = dev->data;
 	uint8_t cmd[2];
@@ -84,6 +86,8 @@ static int sts35_sample_fetch(const struct device *dev, enum sensor_channel chan
 static int sts35_channel_get(const struct device *dev, enum sensor_channel chan,
 			     struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sts35_data *data = dev->data;
 	int64_t temp_micro_c;
 
@@ -99,6 +103,8 @@ static int sts35_channel_get(const struct device *dev, enum sensor_channel chan,
 
 static int sts35_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sts35_config *cfg = dev->config;
 	uint8_t cmd[2];
 	int ret;

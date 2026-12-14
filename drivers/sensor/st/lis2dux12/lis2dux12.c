@@ -151,6 +151,8 @@ static int lis2dux12_accel_config(const struct device *dev, enum sensor_channel 
 static int lis2dux12_attr_set(const struct device *dev, enum sensor_channel chan,
 			      enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lis2dux12, st_lis2duxs12);
+
 	switch (chan) {
 	case SENSOR_CHAN_ACCEL_XYZ:
 		return lis2dux12_accel_config(dev, chan, attr, val);
@@ -164,6 +166,8 @@ static int lis2dux12_attr_set(const struct device *dev, enum sensor_channel chan
 
 static int lis2dux12_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lis2dux12, st_lis2duxs12);
+
 	const struct lis2dux12_config *const cfg = dev->config;
 	const struct lis2dux12_chip_api *chip_api = cfg->chip_api;
 	int ret;
@@ -237,6 +241,8 @@ static inline int lis2dux12_get_channel(enum sensor_channel chan, struct sensor_
 static int lis2dux12_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_lis2dux12, st_lis2duxs12);
+
 	struct lis2dux12_data *data = dev->data;
 
 	return lis2dux12_get_channel(chan, val, data, data->gain);

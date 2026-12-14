@@ -508,6 +508,8 @@ static int adltc2990_sample_fetch_ambient_temp(const struct device *dev,
 
 static int adltc2990_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adltc2990_config *cfg = dev->config;
 	enum adltc2990_monitoring_type mode_v1_v2 = adltc2990_get_v1_v2_measurement_modes(
 		cfg->measurement_mode[1], cfg->measurement_mode[0]);
@@ -559,6 +561,8 @@ static int adltc2990_sample_fetch(const struct device *dev, enum sensor_channel 
 static int adltc2990_channel_get(const struct device *dev, enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (val == NULL) {
 		LOG_ERR("Argument of type sensor_value* cannot be null ");
 		return -EINVAL;
@@ -646,6 +650,8 @@ static int adltc2990_channel_get(const struct device *dev, enum sensor_channel c
 
 static int adltc2990_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct adltc2990_config *cfg = dev->config;
 	struct adltc2990_data *data = dev->data;
 	int err;

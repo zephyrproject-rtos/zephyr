@@ -236,6 +236,8 @@ static void ictx53xx_submit_pulsed(const struct device *dev, struct rtio_iodev_s
 
 void ictx53xx_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, invensense_ictx53xx);
+
 	struct ictx53xx_data *data = (struct ictx53xx_data *)dev->data;
 
 	if (data->mode == INV_ICT_MODE_CTRL_REG_MODE_PULSED) {

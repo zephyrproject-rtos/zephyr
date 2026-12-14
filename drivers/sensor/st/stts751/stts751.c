@@ -32,6 +32,8 @@ static inline int stts751_set_odr_raw(const struct device *dev, uint8_t odr)
 static int stts751_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stts751_data *data = dev->data;
 	int16_t raw_temp;
 
@@ -58,6 +60,8 @@ static int stts751_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct stts751_data *data = dev->data;
 
 	if (chan == SENSOR_CHAN_AMBIENT_TEMP) {
@@ -115,6 +119,8 @@ static int stts751_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (chan != SENSOR_CHAN_ALL) {
 		LOG_WRN("attr_set() not supported on this channel.");
 		return -ENOTSUP;
@@ -170,6 +176,8 @@ static int stts751_init_chip(const struct device *dev)
 
 static int stts751_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct stts751_config * const config = dev->config;
 	struct stts751_data *data = dev->data;
 

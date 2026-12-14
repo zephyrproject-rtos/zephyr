@@ -120,6 +120,8 @@ int tmp108_setup_trigger(const struct device *dev)
 int tmp_108_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ti_tmp108, ams_as6212, ams_as6221);
+
 	struct tmp108_data *drv_data = dev->data;
 
 	if (trig->type == SENSOR_TRIG_THRESHOLD) {

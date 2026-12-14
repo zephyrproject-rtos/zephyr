@@ -47,6 +47,8 @@ static enc_decoder_work_mode_t int_to_work_mode(int32_t val)
 static int qdec_mcux_attr_set(const struct device *dev, enum sensor_channel ch,
 			      enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qdec_mcux_config *config = dev->config;
 	struct qdec_mcux_data *data = dev->data;
 
@@ -74,6 +76,8 @@ static int qdec_mcux_attr_set(const struct device *dev, enum sensor_channel ch,
 static int qdec_mcux_attr_get(const struct device *dev, enum sensor_channel ch,
 			      enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_mcux_data *data = dev->data;
 
 	if (ch != SENSOR_CHAN_ROTATION) {
@@ -97,6 +101,8 @@ static int qdec_mcux_attr_get(const struct device *dev, enum sensor_channel ch,
 
 static int qdec_mcux_fetch(const struct device *dev, enum sensor_channel ch)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct qdec_mcux_config *config = dev->config;
 	struct qdec_mcux_data *data = dev->data;
 
@@ -114,6 +120,8 @@ static int qdec_mcux_fetch(const struct device *dev, enum sensor_channel ch)
 static int qdec_mcux_ch_get(const struct device *dev, enum sensor_channel ch,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct qdec_mcux_data *data = dev->data;
 
 	switch (ch) {

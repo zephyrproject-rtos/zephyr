@@ -77,6 +77,8 @@ static int qdec_bee_get_axis_idx(const struct qdec_bee_config *config, enum sens
 
 static int qdec_bee_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, realtek_bee_basic_qdec, realtek_bee_aon_qdec);
+
 	const struct qdec_bee_config *config = dev->config;
 	struct qdec_bee_data *data = dev->data;
 	const struct bee_qdec_ops *ops = data->ops;
@@ -109,6 +111,8 @@ static int qdec_bee_sample_fetch(const struct device *dev, enum sensor_channel c
 static int qdec_bee_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, realtek_bee_basic_qdec, realtek_bee_aon_qdec);
+
 	const struct qdec_bee_config *config = dev->config;
 	struct qdec_bee_data *data = dev->data;
 	int axis_idx = -1;
@@ -128,6 +132,8 @@ static int qdec_bee_channel_get(const struct device *dev, enum sensor_channel ch
 static int qdec_bee_trigger_set(const struct device *dev, const struct sensor_trigger *trig,
 				sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, realtek_bee_basic_qdec, realtek_bee_aon_qdec);
+
 	const struct qdec_bee_config *config = dev->config;
 	struct qdec_bee_data *data = dev->data;
 	const struct bee_qdec_ops *ops = data->ops;
@@ -204,6 +210,8 @@ static void qdec_bee_isr(void *arg)
 {
 	const struct device *dev = (const struct device *)arg;
 
+	DEVICE_DT_ASSUME_ANY(dev, realtek_bee_basic_qdec, realtek_bee_aon_qdec);
+
 	for (int i = 0; i < QDEC_AXIS_COUNT; i++) {
 		qdec_bee_isr_handle_axis(dev, i);
 	}
@@ -211,6 +219,8 @@ static void qdec_bee_isr(void *arg)
 
 static int qdec_bee_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, realtek_bee_basic_qdec, realtek_bee_aon_qdec);
+
 	struct qdec_bee_data *data = dev->data;
 	const struct qdec_bee_config *config = dev->config;
 	int ret;

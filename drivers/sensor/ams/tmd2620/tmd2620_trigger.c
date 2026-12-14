@@ -35,6 +35,8 @@ void tmd2620_work_cb(struct k_work *work)
 int tmd2620_attr_set(const struct device *dev, enum sensor_channel chan, enum sensor_attribute attr,
 		     const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ams_tmd2620);
+
 	LOG_DBG("Setting sensor attributes.");
 
 	const struct tmd2620_config *config = dev->config;
@@ -62,6 +64,8 @@ int tmd2620_attr_set(const struct device *dev, enum sensor_channel chan, enum se
 int tmd2620_trigger_set(const struct device *dev, const struct sensor_trigger *trigg,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, ams_tmd2620);
+
 	LOG_DBG("Setting trigger handler.");
 
 	const struct tmd2620_config *config = dev->config;

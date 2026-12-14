@@ -344,6 +344,8 @@ int bmi270_trigger_set(const struct device *dev,
 		       const struct sensor_trigger *trig,
 		       sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, bosch_bmi270);
+
 	struct bmi270_data *data = dev->data;
 	const struct bmi270_config *cfg = dev->config;
 

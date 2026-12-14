@@ -134,6 +134,8 @@ static int hp206c_attr_set(const struct device *dev, enum sensor_channel chan,
 			   enum sensor_attribute attr,
 			   const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_HP206C_OSR_RUNTIME
 	if (attr == SENSOR_ATTR_OVERSAMPLING) {
 		return hp206c_osr_set(dev, val->val1);
@@ -175,6 +177,8 @@ static int hp206c_wait_dev_ready(const struct device *dev,
 static int hp206c_adc_acquire(const struct device *dev,
 			      enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hp206c_device_data *hp206c = dev->data;
 
 	if (hp206c_cmd_send(dev, HP206C_CMD_ADC_CVT | (hp206c->osr << 2)) < 0) {
@@ -250,6 +254,8 @@ static int hp206c_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (chan) {
 	case SENSOR_CHAN_AMBIENT_TEMP:
 		return hp206c_temperature_get(dev, val);
@@ -275,6 +281,8 @@ static DEVICE_API(sensor, hp206c_api) = {
 
 static int hp206c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct hp206c_device_data *hp206c = dev->data;
 	const struct hp206c_device_config *cfg = dev->config;
 

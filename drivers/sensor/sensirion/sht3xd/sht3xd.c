@@ -75,6 +75,8 @@ int sht3xd_write_reg(const struct device *dev, uint16_t cmd, uint16_t val)
 static int sht3xd_sample_fetch(const struct device *dev,
 			       enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sht3xd_config *config = dev->config;
 	struct sht3xd_data *data = dev->data;
 	uint8_t rx_buf[6];
@@ -131,6 +133,8 @@ static int sht3xd_channel_get(const struct device *dev,
 			      enum sensor_channel chan,
 			      struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sht3xd_data *data = dev->data;
 	uint64_t tmp;
 
@@ -167,6 +171,8 @@ static DEVICE_API(sensor, sht3xd_driver_api) = {
 
 static int sht3xd_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sht3xd_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->bus.bus)) {

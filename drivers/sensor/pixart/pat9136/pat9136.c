@@ -198,6 +198,8 @@ static void pat9136_submit_one_shot(const struct device *dev, struct rtio_iodev_
 
 static void pat9136_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 
 	if (!cfg->is_streaming) {
@@ -399,6 +401,8 @@ static int pat9136_configure(const struct device *dev)
 
 static int pat9136_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	uint8_t val;
 

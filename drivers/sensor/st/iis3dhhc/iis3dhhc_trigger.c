@@ -42,6 +42,8 @@ int iis3dhhc_trigger_set(const struct device *dev,
 			 const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iis3dhhc_data *iis3dhhc = dev->data;
 	const struct iis3dhhc_config *config = dev->config;
 	stmdev_ctx_t *ctx = (stmdev_ctx_t *)&config->ctx;

@@ -58,6 +58,8 @@ int isl29035_attr_set(const struct device *dev,
 		      enum sensor_attribute attr,
 		      const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct isl29035_config *config = dev->config;
 	uint8_t lsb_reg, msb_reg;
 	uint16_t raw_val;
@@ -150,6 +152,8 @@ int isl29035_trigger_set(const struct device *dev,
 			 const struct sensor_trigger *trig,
 			 sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct isl29035_driver_data *drv_data = dev->data;
 	const struct isl29035_config *config = dev->config;
 

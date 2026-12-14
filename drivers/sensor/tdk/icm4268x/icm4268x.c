@@ -97,6 +97,8 @@ int icm4268x_channel_parse_readings(enum sensor_channel chan, int16_t readings[7
 static int icm4268x_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct icm4268x_dev_data *data = dev->data;
 
 	return icm4268x_channel_parse_readings(chan, data->readings, &data->cfg, val);
@@ -104,6 +106,8 @@ static int icm4268x_channel_get(const struct device *dev, enum sensor_channel ch
 
 static int icm4268x_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t status;
 	struct icm4268x_dev_data *data = dev->data;
 	const struct icm4268x_dev_cfg *cfg = dev->config;
@@ -136,6 +140,8 @@ static int icm4268x_sample_fetch(const struct device *dev, enum sensor_channel c
 static int icm4268x_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm4268x_dev_data *data = dev->data;
 	struct icm4268x_cfg new_config = data->cfg;
 	int res = 0;
@@ -220,6 +226,8 @@ static int icm4268x_attr_set(const struct device *dev, enum sensor_channel chan,
 static int icm4268x_attr_get(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct icm4268x_dev_data *data = dev->data;
 	const struct icm4268x_cfg *cfg = &data->cfg;
 	int res = 0;
@@ -291,6 +299,8 @@ static DEVICE_API(sensor, icm4268x_driver_api) = {
 
 int icm4268x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct icm4268x_dev_data *data = dev->data;
 	const struct icm4268x_dev_cfg *cfg = dev->config;
 	int res;

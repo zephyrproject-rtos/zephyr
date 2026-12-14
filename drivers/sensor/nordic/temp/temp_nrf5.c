@@ -45,6 +45,8 @@ static void hfclk_on_callback(struct onoff_manager *mgr,
 static int temp_nrf5_sample_fetch(const struct device *dev,
 				  enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct temp_nrf5_data *data = dev->data;
 	struct onoff_client cli;
 	int r;
@@ -94,6 +96,8 @@ static int temp_nrf5_channel_get(const struct device *dev,
 				 enum sensor_channel chan,
 				 struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct temp_nrf5_data *data = dev->data;
 	int32_t uval;
 
@@ -114,6 +118,9 @@ static int temp_nrf5_channel_get(const struct device *dev,
 static void temp_nrf5_isr(const void *arg)
 {
 	const struct device *dev = (const struct device *)arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct temp_nrf5_data *data = dev->data;
 
 	nrf_temp_event_clear(NRF_TEMP, NRF_TEMP_EVENT_DATARDY);
@@ -127,6 +134,8 @@ static DEVICE_API(sensor, temp_nrf5_driver_api) = {
 
 static int temp_nrf5_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct temp_nrf5_data *data = dev->data;
 
 #if defined(CONFIG_CLOCK_CONTROL_NRF)

@@ -52,6 +52,8 @@ static uint32_t get_value_from_buf(int idx, const uint8_t *buf)
 
 static int apds9253_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apds9253_config *config = dev->config;
 	struct apds9253_data *data = dev->data;
 	uint8_t tmp;
@@ -97,6 +99,8 @@ static int apds9253_sample_fetch(const struct device *dev, enum sensor_channel c
 static int apds9253_channel_get(const struct device *dev, enum sensor_channel chan,
 				struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct apds9253_data *data = dev->data;
 
 	val->val2 = 0;
@@ -195,6 +199,8 @@ static int apds9253_attr_set_sampl_freq(const struct device *dev,
 static int apds9253_attr_set(const struct device *dev, enum sensor_channel chan,
 			     enum sensor_attribute attr, const struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (attr) {
 	case SENSOR_ATTR_GAIN:
 		return apds9253_attr_set_gain(dev, val->val1);
@@ -294,6 +300,8 @@ static int apds9253_init_interrupt(const struct device *dev)
 
 static int apds9253_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apds9253_config *config = dev->config;
 
 	/* Initialize time 500 us */

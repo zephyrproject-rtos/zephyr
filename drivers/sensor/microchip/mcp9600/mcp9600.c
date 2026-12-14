@@ -86,6 +86,8 @@ static int mcp9600_reg_write(const struct device *dev, uint8_t start, uint8_t *b
 static int mcp9600_attr_set(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, const struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__ASSERT(chan == SENSOR_CHAN_ALL, "Attribute set is only supported for SENSOR_CHAN_ALL");
 	uint8_t register_value = 0;
 	int rc = 0;
@@ -143,6 +145,8 @@ static int mcp9600_attr_set(const struct device *dev, enum sensor_channel chan,
 static int mcp9600_attr_get(const struct device *dev, enum sensor_channel chan,
 			    enum sensor_attribute attr, struct sensor_value *value)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint8_t register_value[2];
 	int rc = -1;
 	uint32_t attribute_id = attr;
@@ -195,6 +199,8 @@ static int mcp9600_attr_get(const struct device *dev, enum sensor_channel chan,
 
 static int mcp9600_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcp9600_data *data = dev->data;
 	uint8_t buf[9];
 	uint8_t start_register_address;
@@ -290,6 +296,8 @@ static int mcp9600_sample_fetch(const struct device *dev, enum sensor_channel ch
 static int mcp9600_channel_get(const struct device *dev, enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcp9600_data *data = dev->data;
 
 	switch ((uint32_t)chan) {
@@ -340,6 +348,8 @@ static DEVICE_API(sensor, mcp9600_api) = {
 
 static int mcp9600_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcp9600_config *cfg = dev->config;
 	uint8_t buf[2];
 	uint8_t thermocouple_config_reg_value;

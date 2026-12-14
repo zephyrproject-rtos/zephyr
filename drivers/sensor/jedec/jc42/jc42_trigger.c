@@ -19,6 +19,8 @@ int jc42_attr_set(const struct device *dev, enum sensor_channel chan,
 		     enum sensor_attribute attr,
 		     const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, jedec_jc_42_4_temp);
+
 	const struct jc42_config *cfg = dev->config;
 	uint8_t reg_addr;
 	int temp;
@@ -91,6 +93,8 @@ int jc42_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_ASSUME_ANY(dev, jedec_jc_42_4_temp);
+
 	struct jc42_data *data = dev->data;
 	const struct jc42_config *cfg = dev->config;
 	int rv = 0;

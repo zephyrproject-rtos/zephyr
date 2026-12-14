@@ -125,6 +125,8 @@ static int o2smpb_02e_read_coefficients(const struct device *dev)
 
 static int o2smpb_02e_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct o2smpb_02e_data *data = dev->data;
 	const struct o2smpb_02e_config *config = dev->config;
 
@@ -159,6 +161,8 @@ static int o2smpb_02e_sample_fetch(const struct device *dev, enum sensor_channel
 static int o2smpb_02e_channel_get(const struct device *dev, enum sensor_channel chan,
 				  struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct o2smpb_02e_data *data = dev->data;
 
 	switch (chan) {
@@ -192,6 +196,8 @@ static int o2smpb_02e_channel_get(const struct device *dev, enum sensor_channel 
 
 static int o2smpb_02e_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct o2smpb_02e_config *config = dev->config;
 	uint8_t chip_id;
 

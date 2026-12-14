@@ -184,6 +184,8 @@ static int adt7420_attr_set(const struct device *dev,
 			    enum sensor_attribute attr,
 			    const struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adt7410, adi_adt7420, adi_adt7422);
+
 	if (chan != SENSOR_CHAN_AMBIENT_TEMP) {
 		LOG_DBG("Invalid channel");
 		return -ENOTSUP;
@@ -335,6 +337,8 @@ static int adt7420_attr_get(const struct device *dev,
 			    enum sensor_attribute attr,
 			    struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adt7410, adi_adt7420, adi_adt7422);
+
 	if (val == NULL) {
 		LOG_DBG("sensor value is null!");
 		return -EINVAL;
@@ -368,6 +372,8 @@ static int adt7420_attr_get(const struct device *dev,
 static int adt7420_sample_fetch(const struct device *dev,
 				enum sensor_channel chan)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adt7410, adi_adt7420, adi_adt7422);
+
 	struct adt7420_data *drv_data = dev->data;
 	int16_t value;
 
@@ -387,6 +393,8 @@ static int adt7420_channel_get(const struct device *dev,
 			       enum sensor_channel chan,
 			       struct sensor_value *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adt7410, adi_adt7420, adi_adt7422);
+
 	struct adt7420_data *drv_data = dev->data;
 	int64_t value;
 
@@ -548,6 +556,8 @@ static int adt7420_pm_action(const struct device *dev, enum pm_device_action act
 
 static int adt7420_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adt7410, adi_adt7420, adi_adt7422);
+
 	const struct adt7420_dev_config *cfg = dev->config;
 
 	if (!device_is_ready(cfg->i2c.bus)) {

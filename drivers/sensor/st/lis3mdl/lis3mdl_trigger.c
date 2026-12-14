@@ -21,6 +21,8 @@ int lis3mdl_trigger_set(const struct device *dev,
 			const struct sensor_trigger *trig,
 			sensor_trigger_handler_t handler)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lis3mdl_data *drv_data = dev->data;
 	const struct lis3mdl_config *config = dev->config;
 	int16_t buf[3];

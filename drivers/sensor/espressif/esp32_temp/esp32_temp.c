@@ -28,6 +28,8 @@ struct esp32_temp_data {
 
 static int esp32_temp_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct esp32_temp_data *data = dev->data;
 	int rc = 0;
 
@@ -42,6 +44,8 @@ static int esp32_temp_sample_fetch(const struct device *dev, enum sensor_channel
 static int esp32_temp_channel_get(const struct device *dev, enum sensor_channel chan,
 					struct sensor_value *val)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct esp32_temp_data *data = dev->data;
 
 	if (chan != SENSOR_CHAN_DIE_TEMP) {
@@ -58,6 +62,8 @@ static DEVICE_API(sensor, esp32_temp_driver_api) = {
 
 static int esp32_temp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct esp32_temp_data *data = dev->data;
 
 #if CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP &&                         \
