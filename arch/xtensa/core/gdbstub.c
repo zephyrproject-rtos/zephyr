@@ -11,6 +11,7 @@
 #include <zephyr/debug/gdbstub.h>
 
 #include <xtensa_asm2_context.h>
+#include <xtensa_internal.h>
 #include <xtensa/corebits.h>
 
 static bool not_first_break;
@@ -424,6 +425,57 @@ static unsigned int get_gdb_exception_reason(unsigned int reason)
 	return exception;
 }
 
+#if XCHAL_HAVE_WINDOWED
+/**
+ * Report the register windows of user code saved on syscall entry.
+ *
+ * The frames of the callers of the user code are live in the saved
+ * register file, not spilled to the user stack. Report the physical
+ * registers with the actual WINDOWBASE and WINDOWSTART, so GDB can
+ * unwind into them. The logical registers A0-A3 must already be set.
+ *
+ * @param ctx  GDB context
+ * @param uwin Saved user register windows
+ */
+static void copy_user_windows_to_ctx(struct gdb_ctx *ctx, const _xtensa_user_windows_t *uwin)
+{
+	struct xtensa_register *reg;
+	uint32_t base = uwin->windowbase * 4U;
+	uint32_t idx;
+
+	for (idx = 0U; idx < XCHAL_NUM_AREGS; idx++) {
+		uint32_t ar = (base + idx) % XCHAL_NUM_AREGS;
+
+		reg = &xtensa_gdb_ctx.regs[xtensa_gdb_ctx.ar_idx + ar];
+
+		if (idx < 4U) {
+			reg->val = xtensa_gdb_ctx.regs[xtensa_gdb_ctx.a0_idx + idx].val;
+		} else {
+			reg->val = uwin->ar[idx - 4U];
+		}
+		reg->seqno = ctx->seqno;
+	}
+
+	for (idx = 0U; idx < xtensa_gdb_ctx.num_regs; idx++) {
+		reg = &xtensa_gdb_ctx.regs[idx];
+
+		if (!gdb_xtensa_is_special_reg(reg)) {
+			continue;
+		}
+
+		if ((reg->regno & 0xFF) == WINDOWBASE) {
+			reg->val = uwin->windowbase;
+			reg->seqno = ctx->seqno;
+		} else if ((reg->regno & 0xFF) == WINDOWSTART) {
+			reg->val = uwin->windowstart;
+			reg->seqno = ctx->seqno;
+		} else {
+			/* Not a window register */
+		}
+	}
+}
+#endif /* XCHAL_HAVE_WINDOWED */
+
 /**
  * Copy debug information from stack into GDB context.
  *
@@ -449,8 +501,9 @@ static void copy_to_ctx(struct gdb_ctx *ctx, const struct arch_esf *stack)
 			 : "=r"(a0save));
 
 	const uint32_t *bsa = *(const int **)stack;
+	const _xtensa_user_windows_t *uwin = xtensa_user_windows_get((const void *)bsa);
 
-	if (bsa - (const uint32_t *)stack > 12) {
+	if ((uwin != NULL) || (bsa - (const uint32_t *)stack > 12)) {
 		num_laddr_regs = 16;
 	} else if (bsa - (const uint32_t *)stack > 8) {
 		num_laddr_regs = 12;
@@ -464,9 +517,14 @@ static void copy_to_ctx(struct gdb_ctx *ctx, const struct arch_esf *stack)
 	for (idx = 0; idx < num_laddr_regs; idx++) {
 		reg = &xtensa_gdb_ctx.regs[xtensa_gdb_ctx.a0_idx + idx];
 
-		if (reg->regno == SOC_GDB_REGNO_A1) {
+		if ((reg->regno == SOC_GDB_REGNO_A1) && (uwin != NULL)) {
+			reg->val = uwin->a1;
+		} else if (reg->regno == SOC_GDB_REGNO_A1) {
 			/* A1 is calculated */
 			reg->val = POINTER_TO_UINT(((char *)bsa) + sizeof(_xtensa_irq_bsa_t));
+		} else if ((uwin != NULL) && (idx >= 4)) {
+			/* Entry from user mode: A4-A15 are with the user windows */
+			reg->val = uwin->ar[idx - 4];
 		} else {
 			reg->val = bsa[reg->stack_offset / 4];
 		}
@@ -501,6 +559,11 @@ static void copy_to_ctx(struct gdb_ctx *ctx, const struct arch_esf *stack)
 		xtensa_gdb_ctx.regs[ar_idx].val = xtensa_gdb_ctx.regs[a0_idx].val;
 		xtensa_gdb_ctx.regs[ar_idx].seqno = xtensa_gdb_ctx.regs[a0_idx].seqno;
 	}
+
+	if (uwin != NULL) {
+		/* Entry from user mode: the whole register file is saved */
+		copy_user_windows_to_ctx(ctx, uwin);
+	}
 #endif
 
 	/* Disable stepping */
@@ -508,6 +571,52 @@ static void copy_to_ctx(struct gdb_ctx *ctx, const struct arch_esf *stack)
 	set_one_sreg(ICOUNTLEVEL, 0);
 	__asm__ volatile("isync");
 }
+
+#if XCHAL_HAVE_WINDOWED
+/**
+ * Write the register windows of user code back to the syscall frame.
+ *
+ * GDB changes a register of a caller of the user code through its
+ * physical register, and one of the interrupted frame through either its
+ * logical or its physical register. A logical register different from
+ * the saved value was changed, and takes precedence over the physical
+ * register it maps to.
+ *
+ * @param uwin Saved user register windows
+ * @param bsa  Base save area of the syscall frame
+ */
+static void restore_user_windows_from_ctx(_xtensa_user_windows_t *uwin, _xtensa_irq_bsa_t *bsa)
+{
+	struct xtensa_register *reg;
+	uint32_t base = uwin->windowbase * 4U;
+	uintptr_t *slot;
+	uintptr_t val;
+	uint32_t idx;
+
+	for (idx = 0U; idx < XCHAL_NUM_AREGS; idx++) {
+		uint32_t ar = (base + idx) % XCHAL_NUM_AREGS;
+
+		val = xtensa_gdb_ctx.regs[xtensa_gdb_ctx.ar_idx + ar].val;
+
+		if (idx >= 16U) {
+			uwin->ar[idx - 4U] = val;
+			continue;
+		}
+
+		reg = &xtensa_gdb_ctx.regs[xtensa_gdb_ctx.a0_idx + idx];
+		if (reg->regno == SOC_GDB_REGNO_A1) {
+			/* Shouldn't be changing stack pointer */
+			continue;
+		} else if (idx >= 4U) {
+			slot = &uwin->ar[idx - 4U];
+		} else {
+			slot = &((uintptr_t *)bsa)[reg->stack_offset / 4];
+		}
+
+		*slot = (reg->val != *slot) ? reg->val : val;
+	}
+}
+#endif /* XCHAL_HAVE_WINDOWED */
 
 /**
  * Restore debug information from stack into GDB context.
@@ -525,6 +634,7 @@ static void restore_from_ctx(struct gdb_ctx *ctx, const struct arch_esf *stack)
 	int idx, num_laddr_regs;
 
 	_xtensa_irq_bsa_t *bsa = (void *)*(const int **)stack;
+	_xtensa_user_windows_t *uwin = xtensa_user_windows_get(bsa);
 
 	if ((uint32_t *)bsa - (const uint32_t *)stack > 12) {
 		num_laddr_regs = 16;
@@ -535,6 +645,14 @@ static void restore_from_ctx(struct gdb_ctx *ctx, const struct arch_esf *stack)
 	} else {
 		num_laddr_regs = 4;
 	}
+
+#if XCHAL_HAVE_WINDOWED
+	if (uwin != NULL) {
+		/* Entry from user mode: the whole register file is saved */
+		restore_user_windows_from_ctx(uwin, bsa);
+		num_laddr_regs = 0;
+	}
+#endif
 
 	/*
 	 * Note that we don't need to copy AR* back to A* for

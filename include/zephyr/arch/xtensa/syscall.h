@@ -82,11 +82,13 @@ uintptr_t xtensa_syscall_helper_args_0(uintptr_t call_id);
 #endif /* CONFIG_XTENSA_SYSCALL_USE_HELPER_ALL */
 
 /**
- * We are following Linux Xtensa syscall ABI:
+ * The arguments are passed where the kernel finds them as the arguments
+ * of the CALL4 to the syscall handler (A6-A11), except for the second
+ * one: A7 can be the frame pointer, so it is passed in A3.
  *
  *  syscall number     arg1, arg2, arg3, arg4, arg5, arg6
  *  --------------     ----------------------------------
- *  a2                 a6,   a3,   a4,   a5,   a8,   a9
+ *  a2                 a6,   a3,   a8,   a9,   a10,  a11
  *
  **/
 
@@ -102,15 +104,15 @@ static SYSINL uintptr_t arch_syscall_invoke6(uintptr_t arg1, uintptr_t arg2,
 	register uintptr_t a2 __asm__("%a2") = call_id;
 	register uintptr_t a6 __asm__("%a6") = arg1;
 	register uintptr_t a3 __asm__("%a3") = arg2;
-	register uintptr_t a4 __asm__("%a4") = arg3;
-	register uintptr_t a5 __asm__("%a5") = arg4;
-	register uintptr_t a8 __asm__("%a8") = arg5;
-	register uintptr_t a9 __asm__("%a9") = arg6;
+	register uintptr_t a8 __asm__("%a8") = arg3;
+	register uintptr_t a9 __asm__("%a9") = arg4;
+	register uintptr_t a10 __asm__("%a10") = arg5;
+	register uintptr_t a11 __asm__("%a11") = arg6;
 
 	__asm__ volatile(XTENSA_SYSCALL_ASM
 			 : "=r" (a2)
-			 : "r" (a2), "r" (a6), "r" (a3), "r" (a4),
-			   "r" (a5), "r" (a8), "r" (a9)
+			 : "r" (a2), "r" (a6), "r" (a3), "r" (a8),
+			   "r" (a9), "r" (a10), "r" (a11)
 			 : "memory");
 
 	return a2;
@@ -127,14 +129,14 @@ static SYSINL uintptr_t arch_syscall_invoke5(uintptr_t arg1, uintptr_t arg2,
 	register uintptr_t a2 __asm__("%a2") = call_id;
 	register uintptr_t a6 __asm__("%a6") = arg1;
 	register uintptr_t a3 __asm__("%a3") = arg2;
-	register uintptr_t a4 __asm__("%a4") = arg3;
-	register uintptr_t a5 __asm__("%a5") = arg4;
-	register uintptr_t a8 __asm__("%a8") = arg5;
+	register uintptr_t a8 __asm__("%a8") = arg3;
+	register uintptr_t a9 __asm__("%a9") = arg4;
+	register uintptr_t a10 __asm__("%a10") = arg5;
 
 	__asm__ volatile(XTENSA_SYSCALL_ASM
 			 : "=r" (a2)
-			 : "r" (a2), "r" (a6), "r" (a3), "r" (a4),
-			   "r" (a5), "r" (a8)
+			 : "r" (a2), "r" (a6), "r" (a3), "r" (a8),
+			   "r" (a9), "r" (a10)
 			 : "memory");
 
 	return a2;
@@ -151,13 +153,13 @@ static SYSINL uintptr_t arch_syscall_invoke4(uintptr_t arg1, uintptr_t arg2,
 	register uintptr_t a2 __asm__("%a2") = call_id;
 	register uintptr_t a6 __asm__("%a6") = arg1;
 	register uintptr_t a3 __asm__("%a3") = arg2;
-	register uintptr_t a4 __asm__("%a4") = arg3;
-	register uintptr_t a5 __asm__("%a5") = arg4;
+	register uintptr_t a8 __asm__("%a8") = arg3;
+	register uintptr_t a9 __asm__("%a9") = arg4;
 
 	__asm__ volatile(XTENSA_SYSCALL_ASM
 			 : "=r" (a2)
-			 : "r" (a2), "r" (a6), "r" (a3), "r" (a4),
-			   "r" (a5)
+			 : "r" (a2), "r" (a6), "r" (a3), "r" (a8),
+			   "r" (a9)
 			 : "memory");
 
 	return a2;
@@ -173,11 +175,11 @@ static inline uintptr_t arch_syscall_invoke3(uintptr_t arg1, uintptr_t arg2,
 	register uintptr_t a2 __asm__("%a2") = call_id;
 	register uintptr_t a6 __asm__("%a6") = arg1;
 	register uintptr_t a3 __asm__("%a3") = arg2;
-	register uintptr_t a4 __asm__("%a4") = arg3;
+	register uintptr_t a8 __asm__("%a8") = arg3;
 
 	__asm__ volatile(XTENSA_SYSCALL_ASM
 			 : "=r" (a2)
-			 : "r" (a2), "r" (a6), "r" (a3), "r" (a4)
+			 : "r" (a2), "r" (a6), "r" (a3), "r" (a8)
 			 : "memory");
 
 	return a2;

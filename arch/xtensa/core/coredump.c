@@ -8,10 +8,11 @@
 #include <zephyr/kernel.h>
 #include <zephyr/debug/coredump.h>
 #include <xtensa_asm2_context.h>
+#include <xtensa_internal.h>
 #include <zephyr/offsets.h>
 
 #define ARCH_HDR_VER			1
-#define XTENSA_BLOCK_HDR_VER		3
+#define XTENSA_BLOCK_HDR_VER            4
 
 #if defined(CONFIG_EXTRA_EXCEPTION_INFO)
 /* Slot order matches EXTRA_REGISTERS in scripts/coredump/gdbstubs/arch/xtensa.py. */
@@ -139,6 +140,21 @@ struct xtensa_arch_block {
 #endif
 } __packed;
 
+/**
+ * @brief Register windows of user code, appended to the architecture block.
+ *
+ * Present (version 4) only when the fault is in a syscall frame, where the
+ * frames of the callers of the user code stay in the register file instead
+ * of being spilled to the user stack.
+ */
+struct xtensa_arch_windows {
+	uint32_t windowbase;
+	uint32_t windowstart;
+
+	/* Physical address registers AR0 to AR<XCHAL_NUM_AREGS - 1> */
+	uint32_t ar[XCHAL_NUM_AREGS];
+} __packed;
+
 /*
  * This might be too large for stack space if defined
  * inside function. So do it here.
@@ -236,11 +252,33 @@ void arch_coredump_info_dump(const struct arch_esf *esf)
 		arch_blk.r.a14 = frame->blks[regs_blk_remaining].r2;
 		arch_blk.r.a15 = frame->blks[regs_blk_remaining].r3;
 	}
-	#if XCHAL_HAVE_LOOPS
+
+	_xtensa_user_windows_t *uwin = xtensa_user_windows_get(bsa);
+
+	if (uwin != NULL) {
+		/* Entry from user mode: the interrupted frame keeps its stack
+		 * pointer and high registers with the user register windows.
+		 */
+		arch_blk.r.a1 = uwin->a1;
+		arch_blk.r.a4 = uwin->ar[0];
+		arch_blk.r.a5 = uwin->ar[1];
+		arch_blk.r.a6 = uwin->ar[2];
+		arch_blk.r.a7 = uwin->ar[3];
+		arch_blk.r.a8 = uwin->ar[4];
+		arch_blk.r.a9 = uwin->ar[5];
+		arch_blk.r.a10 = uwin->ar[6];
+		arch_blk.r.a11 = uwin->ar[7];
+		arch_blk.r.a12 = uwin->ar[8];
+		arch_blk.r.a13 = uwin->ar[9];
+		arch_blk.r.a14 = uwin->ar[10];
+		arch_blk.r.a15 = uwin->ar[11];
+	}
+
+#if XCHAL_HAVE_LOOPS
 	arch_blk.r.lbeg = bsa->lbeg;
 	arch_blk.r.lend = bsa->lend;
 	arch_blk.r.lcount = bsa->lcount;
-	#endif
+#endif
 
 #if defined(CONFIG_EXTRA_EXCEPTION_INFO)
 #define SAVE_EXTRA_REGISTER(reg) \
@@ -318,9 +356,33 @@ void arch_coredump_info_dump(const struct arch_esf *esf)
 			packed_count * sizeof(arch_blk.extra[0]);
 #endif /* CONFIG_EXTRA_EXCEPTION_INFO */
 
+	static struct xtensa_arch_windows arch_win;
+	size_t blk_bytes = hdr.num_bytes;
+	bool with_windows = IS_ENABLED(CONFIG_USERSPACE) && (uwin != NULL);
+
+	if (with_windows) {
+		/* The callers of the user code are only in the register file */
+		uint32_t base = uwin->windowbase * 4U;
+
+		arch_win.windowbase = uwin->windowbase;
+		arch_win.windowstart = uwin->windowstart;
+		arch_win.ar[base % XCHAL_NUM_AREGS] = bsa->a0;
+		arch_win.ar[(base + 1U) % XCHAL_NUM_AREGS] = uwin->a1;
+		arch_win.ar[(base + 2U) % XCHAL_NUM_AREGS] = bsa->a2;
+		arch_win.ar[(base + 3U) % XCHAL_NUM_AREGS] = bsa->a3;
+		for (uint32_t i = 4U; i < XCHAL_NUM_AREGS; i++) {
+			arch_win.ar[(base + i) % XCHAL_NUM_AREGS] = uwin->ar[i - 4U];
+		}
+
+		hdr.num_bytes += sizeof(arch_win);
+	}
+
 	/* Send for output */
 	coredump_buffer_output((uint8_t *)&hdr, sizeof(hdr));
-	coredump_buffer_output((uint8_t *)&arch_blk, hdr.num_bytes);
+	coredump_buffer_output((uint8_t *)&arch_blk, blk_bytes);
+	if (with_windows) {
+		coredump_buffer_output((uint8_t *)&arch_win, sizeof(arch_win));
+	}
 }
 
 uint16_t arch_coredump_tgt_code_get(void)
