@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "TMC5241 stepper sample"
+
+config STEPS_PER_REV
+	int "Steps per revolution"
+	default 200
+
+config PING_PONG_N_REV
+	int "Change direction every N revolutions"
+	default 1
+
+config MAX_VELOCITY_MULTIPLIER
+	int "Max velocity multiplier"
+	default 1
+	help
+	  Multiplier applied to the vmax devicetree property when the maximum
+	  velocity is changed at runtime.
+
+config STALLGUARD_THRESHOLD_VELOCITY
+	int "StallGuard stop arm velocity"
+	default 200000
+	help
+	  Velocity, in the chip's velocity units, above which the StallGuard stall
+	  stop is armed.
+
+source "Kconfig.zephyr"
