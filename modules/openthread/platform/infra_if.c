@@ -136,7 +136,13 @@ otError otPlatGetInfraIfLinkLayerAddress(otInstance *aInstance, uint32_t aIfInde
 {
 	OT_UNUSED_VARIABLE(aInstance);
 	struct net_if *iface = net_if_get_by_index(aIfIndex);
-	struct net_linkaddr *link_addr = net_if_get_link_addr(iface);
+	struct net_linkaddr *link_addr;
+
+	if (iface == NULL) {
+		return OT_ERROR_FAILED;
+	}
+
+	link_addr = net_if_get_link_addr(iface);
 
 	aInfraIfLinkLayerAddress->mLength = link_addr->len;
 	memcpy(aInfraIfLinkLayerAddress->mAddress, link_addr->addr, link_addr->len);
