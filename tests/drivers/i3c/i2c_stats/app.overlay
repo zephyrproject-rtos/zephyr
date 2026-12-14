@@ -1,0 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	test_i3c: test-i3c {
+		compatible = "vnd,i3c";
+		#address-cells = <3>;
+		#size-cells = <0>;
+	};
+};

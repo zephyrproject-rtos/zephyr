@@ -32,7 +32,20 @@ static int vnd_i3c_recover_bus(const struct device *dev)
 	return -ENOTSUP;
 }
 
+static int vnd_i3c_i2c_configure(const struct device *dev, uint32_t dev_config)
+{
+	return -ENOTSUP;
+}
+
+static int vnd_i3c_i2c_transfer(const struct device *dev, struct i2c_msg *msgs,
+				uint8_t num_msgs, uint16_t addr)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(i3c, vnd_i3c_api) = {
+	.i2c_api.configure = vnd_i3c_i2c_configure,
+	.i2c_api.transfer = vnd_i3c_i2c_transfer,
 	.configure = vnd_i3c_configure,
 	.config_get = vnd_i3c_config_get,
 	.recover_bus = vnd_i3c_recover_bus,
