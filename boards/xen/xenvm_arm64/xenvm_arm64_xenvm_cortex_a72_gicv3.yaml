@@ -1,4 +1,4 @@
-identifier: xenvm/xenvm/gicv3
+identifier: xenvm_arm64/xenvm_cortex_a72/gicv3
 name: ARMv8 Xen Virtual Machine With GICv3
 type: mcu
 arch: arm64
