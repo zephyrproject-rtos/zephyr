@@ -30,4 +30,6 @@ rsource "bas/Kconfig.bas"
 
 rsource "hids/Kconfig"
 
+rsource "ras/Kconfig"
+
 endmenu
