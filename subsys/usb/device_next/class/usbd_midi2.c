@@ -156,6 +156,7 @@ struct usbd_midi_data {
 	struct ring_buf tx_queue;
 	uint8_t altsetting;
 	struct usbd_midi_ops ops;
+	struct k_spinlock send_lock;
 };
 
 static void usbd_midi2_recv(const struct device *dev, struct net_buf *const buf)
@@ -490,8 +491,9 @@ int usbd_midi_send(const struct device *dev, const struct midi_ump ump)
 {
 	struct usbd_midi_data *data = dev->data;
 	size_t words = UMP_NUM_WORDS(ump);
-	size_t buflen = 4 * words;
-	uint32_t word;
+	uint8_t ump_le[sizeof(ump.data)];
+	size_t len = 4 * words;
+	k_spinlock_key_t key;
 
 	LOG_DBG("Send MT=%X group=%X", UMP_MT(ump), UMP_GROUP(ump));
 	if (data->altsetting != MIDI2_ALTERNATE) {
@@ -499,15 +501,21 @@ int usbd_midi_send(const struct device *dev, const struct midi_ump ump)
 		return -EIO;
 	}
 
-	if (buflen > ring_buf_space_get(&data->tx_queue)) {
+	key = k_spin_lock(&data->send_lock);
+	if (len > ring_buf_space_get(&data->tx_queue)) {
+		k_spin_unlock(&data->send_lock, key);
 		LOG_WRN("Not enough space in tx queue");
 		return -ENOBUFS;
 	}
 
 	for (size_t i = 0; i < words; i++) {
-		word = sys_cpu_to_le32(ump.data[i]);
-		ring_buf_put(&data->tx_queue, (const uint8_t *)&word, 4);
+		sys_put_le32(ump.data[i], &ump_le[4 * i]);
 	}
+
+	ring_buf_put(&data->tx_queue, ump_le, len);
+
+	k_spin_unlock(&data->send_lock, key);
+
 	k_work_submit(&data->tx_work);
 
 	return 0;
