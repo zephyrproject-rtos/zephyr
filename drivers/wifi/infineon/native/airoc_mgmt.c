@@ -641,6 +641,9 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	if (join->state != AIROC_JOIN_IDLE || data->scan.state != AIROC_SCAN_IDLE) {
 		return -EBUSY;
 	}
+	if (p->psk_is_pbkdf2 || p->ft_used || p->ssid_protection != 0U) {
+		return -ENOTSUP;
+	}
 	switch (p->security) {
 	case WIFI_SECURITY_TYPE_NONE:
 		key_len = 0;
