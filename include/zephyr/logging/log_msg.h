@@ -964,6 +964,11 @@ static inline void *log_msg_get_tid(struct log_msg *msg)
 
 /** @brief Get Core ID.
  *
+ * When @kconfig{CONFIG_LOG_CORE_ID_PREFIX} is enabled, returns the logical CPU
+ * ID (0 .. CONFIG_MP_MAX_NUM_CPUS - 1) of the core that created the message on
+ * SMP systems, or the low 8 bits of arch_proc_id() on non-SMP builds. Returns
+ * 0 when @kconfig{CONFIG_LOG_CORE_ID_PREFIX} is disabled.
+ *
  * @param msg Log message.
  *
  * @return Core ID.

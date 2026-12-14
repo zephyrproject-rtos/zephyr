@@ -41,6 +41,29 @@ BUILD_ASSERT(sizeof(struct log_msg_desc) == sizeof(uint32_t),
 BUILD_ASSERT(!IS_ENABLED(CONFIG_LOG_SIMPLE_MSG_OPTIMIZE) ||
 	     (IS_ENABLED(CONFIG_LOG_SIMPLE_MSG_OPTIMIZE) && (CBPRINTF_DESC_SIZE32 == 1)));
 
+#if defined(CONFIG_LOG_CORE_ID_PREFIX)
+#if defined(CONFIG_SMP)
+BUILD_ASSERT(CONFIG_MP_MAX_NUM_CPUS <= (UINT8_MAX + 1U),
+	     "CONFIG_MP_MAX_NUM_CPUS exceeds uint8_t core_id range");
+#endif
+
+static inline uint8_t log_msg_curr_core_id(void)
+{
+#if defined(CONFIG_SMP)
+	/*
+	 * During EARLY init, arch_kernel_init() has not yet initialized the
+	 * per-CPU register used by arch_curr_cpu() on some architectures (e.g.
+	 * RISC-V mscratch). Secondary CPUs are only started after
+	 * k_is_pre_kernel() becomes false, so pre-kernel code always runs on
+	 * logical CPU 0.
+	 */
+	return k_is_pre_kernel() ? 0U : (uint8_t)arch_curr_cpu()->id;
+#else
+	return (uint8_t)arch_proc_id();
+#endif
+}
+#endif
+
 /* Get the start of the log string section. */
 TYPE_SECTION_START_EXTERN(const char *, log_strings);
 TYPE_SECTION_END_EXTERN(const char *, log_strings);
@@ -65,8 +88,8 @@ void z_log_msg_finalize(struct log_msg *msg, const void *source,
 #if CONFIG_LOG_THREAD_ID_PREFIX
 	msg->hdr.tid = (k_is_in_isr() || k_is_pre_kernel()) ? NULL : k_current_get();
 #endif
-#if CONFIG_LOG_CORE_ID_PREFIX
-	msg->hdr.core_id = arch_proc_id();
+#if defined(CONFIG_LOG_CORE_ID_PREFIX)
+	msg->hdr.core_id = log_msg_curr_core_id();
 #endif
 	z_log_msg_commit(msg);
 }
@@ -183,8 +206,8 @@ static void z_log_msg_simple_create(const void *source, uint32_t level, uint32_t
 #if CONFIG_LOG_THREAD_ID_PREFIX
 			msg.tid = (k_is_in_isr() || k_is_pre_kernel()) ? NULL : k_current_get();
 #endif
-#if CONFIG_LOG_CORE_ID_PREFIX
-			msg.core_id = arch_proc_id();
+#if defined(CONFIG_LOG_CORE_ID_PREFIX)
+			msg.core_id = log_msg_curr_core_id();
 #endif
 			if (len > 1) {
 				msg.arg0 = data[1];
