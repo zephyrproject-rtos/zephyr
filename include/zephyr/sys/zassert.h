@@ -133,23 +133,22 @@ static inline __printf_like(1, 2) void zassert_print(const char *fmt, ...)
 #define ZASSERT_IMPL(_level, _test, ...)
 #define ZASSERT_IMPL_MODULE(...)
 #else
+/*
+ * Every user of ZASSERT_IMPL() checks at build time that the level is one of
+ * the ZASSERT_LEVEL_* values, so past ZASSERT_LEVEL_OFF, ZASSERT_LEVEL_VERBOSE
+ * and ZASSERT_LEVEL_NORMAL the last branch is ZASSERT_LEVEL_TERSE.
+ */
 #define ZASSERT_IMPL(_level, _test, ...)						\
 	do {										\
 		if ((_level) != ZASSERT_LEVEL_OFF && unlikely(!(_test))) {		\
-			switch ((_level)) {						\
-			case ZASSERT_LEVEL_VERBOSE:					\
+			if ((_level) == ZASSERT_LEVEL_VERBOSE) {			\
 				zassert_fail(Z_STRINGIFY(_test), __FILE__, __LINE__,	\
 					     COND_CODE_1(IS_EMPTY(__VA_ARGS__),		\
 							 (NULL), (__VA_ARGS__)));	\
-				break;							\
-			case ZASSERT_LEVEL_NORMAL:					\
+			} else if ((_level) == ZASSERT_LEVEL_NORMAL) {			\
 				zassert_fail(NULL, __FILE__, __LINE__, NULL);		\
-				break;							\
-			case ZASSERT_LEVEL_TERSE:					\
+			} else {							\
 				zassert_fail(NULL, NULL, 0, NULL);			\
-				break;							\
-			default: /* ZASSERT_LEVEL_OFF */				\
-				break;							\
 			}								\
 		}									\
 	} while (false)
