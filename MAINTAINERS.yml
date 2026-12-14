@@ -1262,6 +1262,7 @@ Continuous Integration:
     - scripts/gitlint/
     - scripts/ci/set_assignees.py
     - scripts/footprint/
+    - scripts/tests/ci/
   labels:
     - "area: Continuous Integration"
 
