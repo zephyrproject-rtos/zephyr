@@ -483,7 +483,7 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 
 #if Z_MUTEX_PI_ENABLED
 	/* Remove this mutex from the owner's list of held mutexes */
-	sys_slist_find_and_remove(&_current->held_mutexes, &mutex->held_node);
+	(void)sys_slist_find_and_remove(&_current->held_mutexes, &mutex->held_node);
 
 	/*
 	 * If the thread's priority was boosted, recalculate it by scanning
@@ -494,7 +494,7 @@ int z_impl_k_mutex_unlock(struct k_mutex *mutex)
 		int32_t new_prio = held_mutexes_highest_waiter_prio(
 					_current, _current->orig_prio);
 
-		adjust_owner_prio(mutex, new_prio);
+		(void)adjust_owner_prio(mutex, new_prio);
 	}
 #endif
 

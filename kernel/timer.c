@@ -149,8 +149,7 @@ void z_timer_expiration_handler(struct _timeout *t)
 		 */
 		next = K_TIMEOUT_ABS_TICKS(k_uptime_ticks() + next.ticks);
 #endif /* CONFIG_TIMEOUT_64BIT */
-		z_add_timeout(&timer->timeout, z_timer_expiration_handler,
-			      next);
+		(void)z_add_timeout(&timer->timeout, z_timer_expiration_handler, next);
 	} else {
 		timer_disarm(timer);
 	}
@@ -315,7 +314,7 @@ void z_impl_k_timer_start(struct k_timer *timer, k_timeout_t duration,
 	timer->period = period;
 	timer_arm(timer);
 
-	z_add_timeout(&timer->timeout, z_timer_expiration_handler, duration);
+	(void)z_add_timeout(&timer->timeout, z_timer_expiration_handler, duration);
 
 	z_timer_observer_on_start(timer, duration, period);
 

@@ -190,7 +190,7 @@ void z_thread_halt(struct k_thread *thread, k_spinlock_key_t key,
 				k_panic();
 				key = z_sched_spinlock_lock();
 			}
-			z_swap_locked(key);
+			(void)z_swap_locked(key);
 			__ASSERT(!terminate, "aborted _current back from dead");
 		} else {
 			z_sched_spinlock_unlock(key);
@@ -230,7 +230,7 @@ static inline bool need_swap(void)
 static void reschedule(struct k_spinlock *lock, k_spinlock_key_t key)
 {
 	if (resched(key.key) && need_swap()) {
-		z_swap(lock, key);
+		(void)z_swap(lock, key);
 	} else {
 		signal_pending_ipi();
 		k_spin_unlock(lock, key);
@@ -257,7 +257,7 @@ void z_sched_yield(void)
 
 	runq_yield();
 	update_cache(1);
-	z_swap_locked(key);
+	(void)z_swap_locked(key);
 }
 
 /* The scheduler's spinlock must be held */
@@ -287,7 +287,7 @@ static void pend_locked(struct k_thread *thread, _wait_q_t *wait_q, k_timeout_t 
 	__ASSERT_NO_MSG(wait_q == NULL || sys_cache_is_mem_coherent(wait_q));
 #endif /* CONFIG_KERNEL_COHERENCE */
 	add_to_waitq_locked(thread, wait_q);
-	z_add_thread_timeout(thread, handler, timeout);
+	(void)z_add_thread_timeout(thread, handler, timeout);
 }
 
 void z_pend_thread(struct k_thread *thread, _wait_q_t *wait_q,
@@ -491,7 +491,7 @@ void z_reschedule_locked(k_spinlock_key_t key) ALIAS_OF(reschedule_locked);
 void z_reschedule_irqlock(uint32_t key)
 {
 	if (resched(key) && need_swap()) {
-		z_swap_irqlock(key);
+		(void)z_swap_irqlock(key);
 	} else {
 		signal_pending_ipi();
 		irq_unlock(key);
@@ -707,7 +707,7 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 			return;
 		}
 
-		arch_coprocessors_disable(thread);
+		(void)arch_coprocessors_disable(thread);
 
 		SYS_PORT_TRACING_FUNC(k_thread, sched_abort, thread);
 
@@ -761,5 +761,5 @@ void z_thread_suspend_current(struct k_thread *thread)
 	z_metairq_preempted_clear(thread);
 	dequeue_thread(thread);
 	update_cache(1);
-	z_swap_locked(key);
+	(void)z_swap_locked(key);
 }
