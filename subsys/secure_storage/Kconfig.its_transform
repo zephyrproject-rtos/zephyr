@@ -42,6 +42,9 @@ config SECURE_STORAGE_ITS_TRANSFORM_AEAD_CRYPT_DRIVER_WRAPPER
 	  returned by the key provider (SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER).
 	  This is required when PSA Crypto stores its own persistent keys through this ITS.
 
+config SECURE_STORAGE_ITS_TRANSFORM_AEAD_CRYPT_NONE
+	bool "No implementation"
+
 config SECURE_STORAGE_ITS_TRANSFORM_AEAD_CRYPT_DERIVED_KEY
 	bool "PSA Crypto API with a derived key"
 	depends on !MBEDTLS_PSA_CRYPTO_C
