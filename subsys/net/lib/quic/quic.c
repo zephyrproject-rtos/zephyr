@@ -6125,54 +6125,67 @@ struct quic_endpoint *endpoint_alloc_from_slab(struct k_mem_slab *slab,
 #endif
 }
 
-static struct quic_endpoint *alloc_endpoint(struct quic_context *ctx,
-					    const struct net_sockaddr *remote_addr,
-					    const struct net_sockaddr *local_addr,
-					    k_timeout_t timeout)
+static void endpoint_free_uninitialized(struct quic_endpoint *ep)
+{
+	/* The endpoint never went through quic_endpoint_init(), so it has no
+	 * references or socket to tear down. Clear the reference count so the
+	 * endpoint scans skip the freed slot, as they do after the normal free
+	 * path, and leave the endpoints[] slot populated; endpoint_alloc()
+	 * reuses it when the slab block is allocated again.
+	 */
+	atomic_set(&ep->refcount, 0);
+	k_mem_slab_free(ep->slab, ep);
+}
+
+static int alloc_endpoint(struct quic_context *ctx,
+			  const struct net_sockaddr *remote_addr,
+			  const struct net_sockaddr *local_addr,
+			  k_timeout_t timeout,
+			  struct quic_endpoint **ep_out)
 {
 	struct quic_endpoint *ep;
+	int ret;
+
+	*ep_out = NULL;
 
 	k_mutex_lock(&endpoints_lock, K_FOREVER);
 
 	ep = endpoint_alloc_from_slab(&endpoints_slab, timeout);
 	if (ep == NULL) {
 		NET_ERR("No free endpoint available");
-		k_mutex_unlock(&endpoints_lock);
-		return NULL;
+		ret = -ENOMEM;
+		goto out;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_IPV4) && remote_addr->sa_family == NET_AF_INET) {
-		struct net_sockaddr_in *raddr_in =
-			net_sin(net_sad(&ep->remote_addr));
+	ret = net_sockaddr_copy(&ep->remote_addr, remote_addr);
+	if (ret < 0) {
+		goto free_ep;
+	}
+
+	if (local_addr != NULL) {
+		ret = net_sockaddr_copy(&ep->local_addr, local_addr);
+		if (ret < 0) {
+			goto free_ep;
+		}
+
+		if (ep->local_addr.ss_family != ep->remote_addr.ss_family) {
+			ret = -EAFNOSUPPORT;
+			goto free_ep;
+		}
+	} else if (remote_addr->sa_family == NET_AF_INET) {
 		struct net_sockaddr_in *laddr_in =
 			net_sin(net_sad(&ep->local_addr));
 
-		memcpy(raddr_in, remote_addr, sizeof(struct net_sockaddr_in));
-
-		if (local_addr != NULL) {
-			memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in));
-		} else {
-			laddr_in->sin_family = NET_AF_INET;
-			laddr_in->sin_port = 0;
-			laddr_in->sin_addr.s_addr = NET_INADDR_ANY;
-		}
-	}
-
-	if (IS_ENABLED(CONFIG_NET_IPV6) && remote_addr->sa_family == NET_AF_INET6) {
-		struct net_sockaddr_in6 *raddr_in =
-			net_sin6(net_sad(&ep->remote_addr));
+		laddr_in->sin_family = NET_AF_INET;
+		laddr_in->sin_port = 0;
+		laddr_in->sin_addr.s_addr = NET_INADDR_ANY;
+	} else if (remote_addr->sa_family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *laddr_in =
 			net_sin6(net_sad(&ep->local_addr));
 
-		memcpy(raddr_in, remote_addr, sizeof(struct net_sockaddr_in6));
-
-		if (local_addr != NULL) {
-			memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in6));
-		} else {
-			laddr_in->sin6_family = NET_AF_INET6;
-			laddr_in->sin6_port = 0;
-			net_ipaddr_copy(&laddr_in->sin6_addr, &net_in6addr_any);
-		}
+		laddr_in->sin6_family = NET_AF_INET6;
+		laddr_in->sin6_port = 0;
+		net_ipaddr_copy(&laddr_in->sin6_addr, &net_in6addr_any);
 	}
 
 	if (ctx != NULL) {
@@ -6185,15 +6198,24 @@ static struct quic_endpoint *alloc_endpoint(struct quic_context *ctx,
 
 	quic_endpoint_init(ep);
 
+	*ep_out = ep;
+
 	k_mutex_unlock(&endpoints_lock);
 
-	return ep;
+	return 0;
+
+free_ep:
+	endpoint_free_uninitialized(ep);
+out:
+	k_mutex_unlock(&endpoints_lock);
+	return ret;
 }
 
 /* Create a server connection endpoint for the listener ep. The new endpoint
  * is returned in created with a reference that the caller must release.
- * Returns -ESHUTDOWN if the listening socket of ep is closed and -ENOMEM if
- * no endpoint is free.
+ * Returns -ESHUTDOWN if the listening socket of ep is closed, -ENOMEM if no
+ * endpoint is free, or -EAFNOSUPPORT if the remote address family does not
+ * match the listener or is not supported by the build.
  */
 static int quic_endpoint_create(struct quic_endpoint *ep,
 				const struct net_sockaddr *remote_addr,
@@ -6241,8 +6263,9 @@ static int quic_endpoint_create(struct quic_endpoint *ep,
 	 * free while this waits. Waiting would only stall the receive path
 	 * and everything else that needs the lock.
 	 */
-	new_ep = alloc_endpoint(ctx, remote_addr, net_sad(&ep->local_addr), K_NO_WAIT);
-	if (new_ep != NULL) {
+	ret = alloc_endpoint(ctx, remote_addr, net_sad(&ep->local_addr), K_NO_WAIT,
+			     &new_ep);
+	if (ret == 0) {
 		if (peer_cid != NULL && peer_cid_len > 0 &&
 		    peer_cid_len <= MAX_CONN_ID_LEN) {
 			new_ep->peer_cid_len = peer_cid_len;
@@ -6309,7 +6332,6 @@ static int quic_endpoint_create(struct quic_endpoint *ep,
 			new_ep, quic_get_by_ep(new_ep), new_ep->sock, quic_get_by_ep(ep), ep);
 	} else {
 		NET_DBG("[EP:%p/%d] Cannot allocate new endpoint", ep, quic_get_by_ep(ep));
-		ret = -ENOMEM;
 	}
 
 	k_mutex_unlock(&contexts_lock);
@@ -6319,40 +6341,39 @@ static int quic_endpoint_create(struct quic_endpoint *ep,
 	return ret;
 }
 
-static struct quic_endpoint *alloc_local_endpoint(struct quic_context *ctx,
-						  const struct net_sockaddr *local_addr)
+static int alloc_local_endpoint(struct quic_context *ctx,
+				const struct net_sockaddr *local_addr,
+				struct quic_endpoint **ep_out)
 {
 	struct quic_endpoint *ep;
+	int ret;
+
+	*ep_out = NULL;
 
 	k_mutex_lock(&endpoints_lock, K_FOREVER);
 
 	ep = endpoint_alloc_from_slab(&endpoints_slab, SLAB_ALLOC_TIMEOUT);
 	if (ep == NULL) {
 		NET_ERR("No free endpoint available");
-		k_mutex_unlock(&endpoints_lock);
-		return NULL;
+		ret = -ENOMEM;
+		goto out;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_IPV4) && local_addr->sa_family == NET_AF_INET) {
+	ret = net_sockaddr_copy(&ep->local_addr, local_addr);
+	if (ret < 0) {
+		goto free_ep;
+	}
+
+	if (local_addr->sa_family == NET_AF_INET) {
 		struct net_sockaddr_in *raddr_in =
 			net_sin(net_sad(&ep->remote_addr));
-		struct net_sockaddr_in *laddr_in =
-			net_sin(net_sad(&ep->local_addr));
-
-		memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in));
 
 		raddr_in->sin_family = NET_AF_INET;
 		raddr_in->sin_port = 0;
 		raddr_in->sin_addr.s_addr = NET_INADDR_ANY;
-	}
-
-	if (IS_ENABLED(CONFIG_NET_IPV6) && local_addr->sa_family == NET_AF_INET6) {
+	} else if (local_addr->sa_family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *raddr_in =
 			net_sin6(net_sad(&ep->remote_addr));
-		struct net_sockaddr_in6 *laddr_in =
-			net_sin6(net_sad(&ep->local_addr));
-
-		memcpy(laddr_in, local_addr, sizeof(struct net_sockaddr_in6));
 
 		raddr_in->sin6_family = NET_AF_INET6;
 		raddr_in->sin6_port = 0;
@@ -6364,9 +6385,17 @@ static struct quic_endpoint *alloc_local_endpoint(struct quic_context *ctx,
 
 	quic_endpoint_init(ep);
 
+	*ep_out = ep;
+
 	k_mutex_unlock(&endpoints_lock);
 
-	return ep;
+	return 0;
+
+free_ep:
+	endpoint_free_uninitialized(ep);
+out:
+	k_mutex_unlock(&endpoints_lock);
+	return ret;
 }
 
 static int endpoint_socket_create(struct quic_endpoint *ep)

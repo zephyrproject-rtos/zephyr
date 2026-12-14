@@ -831,6 +831,30 @@ ZTEST(net_socket_quic, test_010_open_connection_and_close)
 		      "Invalid refcount %d after close", (int)atomic_get(&ctx->refcount));
 }
 
+ZTEST(net_socket_quic, test_011_open_connection_family_mismatch)
+{
+	int ret;
+
+	/* A local address of a different family than the remote cannot be
+	 * used for the endpoint. Repeat past the sizes of the endpoint and
+	 * context pools: every failed open must return its slab block and
+	 * context, otherwise a later valid open fails with -ENOMEM.
+	 */
+	for (int i = 0; i < CONFIG_QUIC_MAX_ENDPOINTS + 1; i++) {
+		ret = quic_connection_open((struct net_sockaddr *)&remote_addr_ipv4,
+					   (struct net_sockaddr *)&local_addr_ipv6);
+		zassert_equal(ret, -EAFNOSUPPORT,
+			      "Expected -EAFNOSUPPORT, got %d", ret);
+	}
+
+	/* The pools were not leaked, so a valid open still works. */
+	ret = quic_connection_open((struct net_sockaddr *)&remote_addr_ipv4,
+				   (struct net_sockaddr *)&local_addr_ipv4);
+	zassert_true(ret >= 0, "Failed to open QUIC connection (%d)", ret);
+	zassert_equal(0, quic_connection_close(ret),
+		      "Failed to close QUIC connection");
+}
+
 ZTEST(net_socket_quic, test_015_alpn_list_must_leave_room_for_terminator)
 {
 	/* One more protocol than alpn_list can hold together with its NULL
