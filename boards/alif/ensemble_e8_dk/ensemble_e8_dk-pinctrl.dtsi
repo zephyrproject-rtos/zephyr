@@ -80,6 +80,25 @@
 		};
 	};
 
+	i2c2_default: i2c2_default {
+		group0 {
+			pinmux = <PIN_P5_0__I2C2_SDA_B>,
+				 <PIN_P5_1__I2C2_SCL_B>;
+			input-enable;
+			drive-strength = <12>;
+		};
+	};
+
+	i2c3_default: i2c3_default {
+		group0 {
+			/* P9_6/P9_7 are also OSPI1 D1/D2 */
+			pinmux = <PIN_P9_6__I2C3_SDA_B>,
+				 <PIN_P9_7__I2C3_SCL_B>;
+			input-enable;
+			drive-strength = <12>;
+		};
+	};
+
 	eth_default: eth_default {
 		group0 {
 			/* RMII transmit and MDIO clock to the RTL8201FR PHY */
