@@ -33,10 +33,11 @@ properties:
   dmas:
     description: |
       DMA specifier which includes the phandle reference to the
-      DMA controller and the channel number.
+      DMA controller, the channel number and the trigger multiplexer
+      input of the receive request of all enabled PDM channels.
 
       Example:
-        dmas = <&dma0 0>;
+        dmas = <&dma0 0 IFX_PSE84_DW_TRIG_PDM_TR_RX_REQ_ALL>;
     required: true
 
   dma-names:

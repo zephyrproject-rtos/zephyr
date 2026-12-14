@@ -54,7 +54,7 @@
 		dma0: dw@52270000 {
 			compatible = "infineon,datawire-dma";
 			reg = <0x52270000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
 			interrupts = <82 4>, /* CH0 */
 				     <83 4>, /* CH1 */
@@ -78,7 +78,7 @@
 		dma1: dw@52280000 {
 			compatible = "infineon,datawire-dma";
 			reg = <0x52280000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
 			interrupts = <181 4>, /* CH0 */
 				     <182 4>, /* CH1 */
