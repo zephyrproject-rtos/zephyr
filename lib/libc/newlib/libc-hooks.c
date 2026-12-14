@@ -312,7 +312,7 @@ void *_sbrk(intptr_t count)
 
 	ptr = ((char *)HEAP_BASE) + heap_sz;
 
-	if ((heap_sz + count) < MAX_HEAP_SIZE) {
+	if ((heap_sz + count) <= MAX_HEAP_SIZE) {
 		heap_sz += count;
 		ret = ptr;
 
