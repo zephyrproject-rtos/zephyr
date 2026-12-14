@@ -27,13 +27,18 @@ if SOC_SERIES_RA8M1
 
 config RENESAS_PN_PACKAGE_TYPE
 	int
-	range 1 4
-	default 1 if SOC_R7FA8M1AHECBD
+	range 1 5
+	default 1 if SOC_R7FA8M1AHECBD || SOC_R7FA8M1AFECBD
+	default 2 if SOC_R7FA8M1AHECAM || SOC_R7FA8M1AFECAM
+	default 3 if SOC_R7FA8M1AHECFC || SOC_R7FA8M1AFECFC
+	default 4 if SOC_R7FA8M1AHECFB || SOC_R7FA8M1AFECFB
+	default 5 if SOC_R7FA8M1AHECFP || SOC_R7FA8M1AFECFP
 	help
 	  Package type:
 	  1 -> BD: FBGA 224 pins
-	  2 -> FC: LQFP 176 pins
-	  3 -> FB: LQFP 144 pins
-	  4 -> FP: LQFP 100 pins
+	  2 -> AM: FBGA 169 pins
+	  3 -> FC: LQFP 176 pins
+	  4 -> FB: LQFP 144 pins
+	  5 -> FP: LQFP 100 pins
 
 endif # SOC_SERIES_RA8M1
