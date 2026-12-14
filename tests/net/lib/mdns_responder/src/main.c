@@ -993,6 +993,124 @@ ZTEST(test_mdns_responder, test_legacy_unicast_query)
 		     "knows nothing of multicast DNS", net_ntohl(resp_record.ttl));
 }
 
+/* RFC 6762 6.7 and 10.2: an answer to a legacy unicast query for a DNS-SD name
+ * repeats the query's identifier and question, and none of its records carries
+ * the cache flush bit or lives longer than ten seconds, just as for the
+ * hostname. The query's question is its bytes after the header.
+ */
+static void check_legacy_dns_sd_resp(const uint8_t *query, size_t query_len, uint16_t ancount,
+				     uint16_t arcount)
+{
+	const size_t question_len = query_len - sizeof(struct dns_header);
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+	uint8_t question[64];
+	struct net_pkt *pkt;
+
+	zassert_true(question_len <= sizeof(question), "Question too long for the test");
+
+	send_msg_from_port(query, query_len, 45678);
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Did not receive a response");
+
+	pkt = response_pkts[0];
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zassert_mem_equal(&resp_header.id, query, sizeof(resp_header.id),
+			  "Answer does not repeat the identifier");
+	zassert_equal(net_ntohs(resp_header.qdcount), 1, "Answer does not repeat the question");
+	zassert_equal(net_ntohs(resp_header.ancount), ancount, "Invalid answer count");
+	zassert_equal(net_ntohs(resp_header.arcount), arcount, "Invalid additional record count");
+
+	zassert_ok(net_pkt_read(pkt, question, question_len), "net_pkt read failed");
+	zassert_mem_equal(question, &query[sizeof(resp_header)], question_len,
+			  "Repeated question differs from the query's");
+
+	for (int i = 0; i < ancount + arcount; i++) {
+		skip_labels(pkt);
+		zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)),
+			   "net_pkt read failed");
+		zassert_equal(net_ntohs(resp_record.class_), DNS_CLASS_IN,
+			      "Record %d of type %u has class 0x%04x", i,
+			      net_ntohs(resp_record.type), net_ntohs(resp_record.class_));
+		zassert_true(net_ntohl(resp_record.ttl) <= 10, "Record %d of type %u has TTL %u", i,
+			     net_ntohs(resp_record.type), net_ntohl(resp_record.ttl));
+		zassert_ok(net_pkt_skip(pkt, net_ntohs(resp_record.rdlength)),
+			   "net_pkt skip failed");
+	}
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_ptr_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x7e, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _foo._udp.local */
+		0x04, 0x5f, 0x66, 0x6f, 0x6f, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05, 0x6c,
+		0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+
+	/* PTR, with TXT, SRV and two AAAA as additional records */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 4U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_srv_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x7f, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr._foo._udp.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72,
+		0x04, 0x5f, 0x66, 0x6f, 0x6f,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* SRV record */
+		0x00, 0x21, 0x00, 0x01,
+	};
+
+	/* SRV, with two AAAA as additional records */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 2U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_txt_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr._foo._udp.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72,
+		0x04, 0x5f, 0x66, 0x6f, 0x6f,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* TXT record */
+		0x00, 0x10, 0x00, 0x01,
+	};
+
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 0U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_service_type_enum)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x81, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _services._dns-sd._udp.local */
+		0x09, 0x5f, 0x73, 0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x73,
+		0x07, 0x5f, 0x64, 0x6e, 0x73, 0x2d, 0x73, 0x64,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+
+	/* The first service type, one answer per packet */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 0U);
+}
+
 static void check_basic_dns_sd_query_resp(struct net_pkt *pkt)
 {
 	struct dns_header resp_header;
