@@ -815,6 +815,30 @@ static int arducam_mega_check_connection(const struct device *dev)
 	return ret;
 }
 
+/* fmts[] lists the sizes of each format by size, not by register value */
+static enum mega_resolution arducam_mega_resolution(const struct device *dev, size_t index)
+{
+	static const enum mega_resolution res[] = {
+		MEGA_RESOLUTION_96X96,   MEGA_RESOLUTION_128X128, MEGA_RESOLUTION_QVGA,
+		MEGA_RESOLUTION_320X320, MEGA_RESOLUTION_VGA,     MEGA_RESOLUTION_HD,
+		MEGA_RESOLUTION_UXGA,    MEGA_RESOLUTION_FHD,
+	};
+	const struct arducam_mega_data *drv_data = dev->data;
+
+	if (index < ARRAY_SIZE(res)) {
+		return res[index];
+	}
+
+	/* The last size is the full resolution of the sensor */
+	switch (drv_data->camera_id) {
+	case ARDUCAM_SENSOR_3MP_1:
+	case ARDUCAM_SENSOR_3MP_2:
+		return MEGA_RESOLUTION_QXGA;
+	default:
+		return MEGA_RESOLUTION_WQXGA2;
+	}
+}
+
 static int arducam_mega_set_fmt(const struct device *dev, struct video_format *fmt)
 {
 	struct arducam_mega_data *drv_data = dev->data;
@@ -844,7 +868,16 @@ static int arducam_mega_set_fmt(const struct device *dev, struct video_format *f
 		return ret;
 	}
 
-	ret = arducam_mega_set_resolution(dev, i % SUPPORT_RESOLUTION_NUM);
+	/* The camera takes the JPEG quality in JPEG mode only: the control's value now */
+	if (fmt->pixelformat == VIDEO_PIX_FMT_JPEG) {
+		ret = arducam_mega_set_jpeg_quality(dev, drv_data->ctrls[MEGA_CTRL_QUALITY].val);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	ret = arducam_mega_set_resolution(dev,
+					  arducam_mega_resolution(dev, i % SUPPORT_RESOLUTION_NUM));
 	if (ret < 0) {
 		return ret;
 	}
@@ -1086,7 +1119,8 @@ static int arducam_mega_set_ctrl(const struct device *dev, uint32_t id)
 
 	switch (id) {
 	case VIDEO_CID_EXPOSURE_AUTO:
-		return arducam_mega_set_exposure_enable(dev, ctrls[MEGA_CTRL_EXP_AUTO].val);
+		return arducam_mega_set_exposure_enable(
+			dev, ctrls[MEGA_CTRL_EXP_AUTO].val == VIDEO_EXPOSURE_AUTO);
 	case VIDEO_CID_EXPOSURE:
 		return arducam_mega_set_exposure(dev, ctrls[MEGA_CTRL_EXPOSURE].val);
 	case VIDEO_CID_AUTOGAIN:
@@ -1183,6 +1217,52 @@ static int arducam_mega_init_controls(const struct device *dev)
 	return 0;
 }
 
+/*
+ * The camera starts with its own settings, unknown to the control framework,
+ * which skips a value equal to the one it has cached: write the controls'
+ * values, so that the camera and the framework agree. The manual exposure and
+ * gain apply in manual mode only, the JPEG quality in JPEG mode only
+ * (arducam_mega_set_fmt()).
+ */
+static int arducam_mega_write_ctrls(const struct device *dev)
+{
+	static const uint32_t ids[] = {
+		VIDEO_CID_BRIGHTNESS,
+		VIDEO_CID_CONTRAST,
+		VIDEO_CID_SATURATION,
+		VIDEO_CID_AUTO_EXPOSURE_BIAS,
+		VIDEO_CID_WHITE_BALANCE_TEMPERATURE,
+		VIDEO_CID_AUTO_WHITE_BALANCE,
+		VIDEO_CID_AUTOGAIN,
+		VIDEO_CID_EXPOSURE_AUTO,
+	};
+	struct arducam_mega_data *drv_data = dev->data;
+	int ret;
+
+	for (size_t i = 0; i < ARRAY_SIZE(ids); i++) {
+		ret = arducam_mega_set_ctrl(dev, ids[i]);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	if (drv_data->features & MEGA_HAS_SHARPNESS) {
+		ret = arducam_mega_set_ctrl(dev, VIDEO_CID_SHARPNESS);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	if (drv_data->features & MEGA_HAS_COLORFX) {
+		ret = arducam_mega_set_ctrl(dev, VIDEO_CID_COLORFX);
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	return 0;
+}
+
 static int arducam_mega_init(const struct device *dev)
 {
 	const struct arducam_mega_config *cfg = dev->config;
@@ -1270,6 +1350,13 @@ static int arducam_mega_init(const struct device *dev)
 		LOG_ERR("Unable to initialize controls");
 		return ret;
 	}
+
+	ret = arducam_mega_write_ctrls(dev);
+	if (ret < 0) {
+		LOG_ERR("Unable to write the controls to the camera");
+		return ret;
+	}
+
 	return 0;
 }
 
@@ -1294,16 +1381,19 @@ static int arducam_mega_init(const struct device *dev)
 			[MEGA_CTRL_WHITEBAL] = {.id = VIDEO_CID_WHITE_BALANCE_TEMPERATURE,         \
 				.range = {.max = 4}},                                              \
 			[MEGA_CTRL_QUALITY] = {.id = VIDEO_CID_JPEG_COMPRESSION_QUALITY,           \
-				.range = {.max = 65535}},                                          \
+				.range = {.max = 65535, .def = DEFAULT_QUALITY}},                  \
 			[MEGA_CTRL_LOWPOWER] = {.id = VIDEO_CID_ARDUCAM_LOWPOWER,                  \
 				.range = {.max = 65535}},                                          \
-			[MEGA_CTRL_WHITEBALAUTO] = {.id = VIDEO_CID_AUTO_WHITE_BALANCE},           \
+			[MEGA_CTRL_WHITEBALAUTO] = {.id = VIDEO_CID_AUTO_WHITE_BALANCE,            \
+				.range = {.def = 1}},                                              \
 			[MEGA_CTRL_EXP_AUTO] = {.id = VIDEO_CID_EXPOSURE_AUTO,                     \
-				.range = {.max = 1}},                                              \
+				.range = {.min = VIDEO_EXPOSURE_AUTO,                              \
+					  .max = VIDEO_EXPOSURE_MANUAL,                            \
+					  .def = VIDEO_EXPOSURE_AUTO}},                            \
 			[MEGA_CTRL_EXPOSURE] = {.id = VIDEO_CID_EXPOSURE,                          \
 				.range = {.max = 30000}},                                          \
 			[MEGA_CTRL_GAIN] = {.id = VIDEO_CID_GAIN, .range = {.max = 1023}},         \
-			[MEGA_CTRL_GAIN_AUTO] = {.id = VIDEO_CID_AUTOGAIN},                        \
+			[MEGA_CTRL_GAIN_AUTO] = {.id = VIDEO_CID_AUTOGAIN, .range = {.def = 1}},   \
 			[MEGA_CTRL_LINKFREQ] = {.id = VIDEO_CID_LINK_FREQ,                         \
 				.flags = VIDEO_CTRL_FLAG_READ_ONLY,                                \
 				.range = {.max = ARRAY_SIZE(arducam_mega_link_frequency) - 1,      \
