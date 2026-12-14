@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Xiaomi Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  bluetooth.classic.bumble.hfp_ag_native_cc:
+    tags:
+      - bluetooth
+    platform_allow:
+      - native_sim
+    harness: ztest
+    timeout: 120
+    sidecar: bumble
+    sidecar_config:
+      bumble:
+        addresses:
+          - "00:00:01:00:00:01"
+          - "00:00:01:00:00:02"
+        devices:
+          - '--peer_bd_address={addr1} -test=hfp_ag::*'
+          - '--peer_bd_address={addr0} -test=hfp_hf::*'
