@@ -18,7 +18,7 @@
 
 LOG_MODULE_DECLARE(ADT7420, CONFIG_SENSOR_LOG_LEVEL);
 
-#define ADT7420_NUM_REGS ADT7420_REG_RESET + 1
+#define ADT7420_NUM_REGS (ADT7420_REG_RESET + 1)
 
 struct adt7420_emul_data {
 	uint8_t regs[ADT7420_NUM_REGS];
@@ -30,7 +30,7 @@ void adt7420_emul_set_reg(const struct emul *target, uint8_t reg,
 {
 	struct adt7420_emul_data *data = target->data;
 
-	__ASSERT_NO_MSG(reg <= ADT7420_NUM_REGS);
+	__ASSERT_NO_MSG(reg < ADT7420_NUM_REGS);
 	memcpy(&data->regs[reg], val, 1);
 }
 
@@ -38,7 +38,7 @@ void adt7420_emul_get_reg(const struct emul *target, uint8_t reg, uint8_t *val)
 {
 	struct adt7420_emul_data *data = target->data;
 
-	__ASSERT_NO_MSG(reg <= ADT7420_NUM_REGS);
+	__ASSERT_NO_MSG(reg < ADT7420_NUM_REGS);
 	memcpy(val, &data->regs[reg], 1);
 }
 
@@ -54,7 +54,8 @@ static int adt7420_emul_transfer_i2c(const struct emul *target, struct i2c_msg *
 				     int addr)
 {
 	struct adt7420_emul_data *data = target->data;
-	uint8_t regn = msgs->buf[0];
+	uint8_t regn;
+	uint32_t count;
 
 	/* Dump into log */
 	i2c_dump_msgs_rw(target->dev, msgs, num_msgs, addr, false);
@@ -70,14 +71,33 @@ static int adt7420_emul_transfer_i2c(const struct emul *target, struct i2c_msg *
 		return -EIO;
 	}
 
+	regn = msgs->buf[0];
+
 	/* identify transaction type for MSG0 */
 	bool is_read = FIELD_GET(I2C_MSG_READ, msgs->flags) == 1;
 	bool is_stop = FIELD_GET(I2C_MSG_STOP, msgs->flags) == 1;
 
 	if (!is_stop && !is_read) {
+		if (num_msgs < 2) {
+			LOG_ERR("Missing message after write without STOP");
+			return -EIO;
+		}
+
 		msgs++;
 		is_read = FIELD_GET(I2C_MSG_READ, msgs->flags) == 1;
 		is_stop = FIELD_GET(I2C_MSG_STOP, msgs->flags) == 1;
+	}
+
+	/* For a write, the first byte is the register address, not data */
+	if (is_read) {
+		count = msgs->len;
+	} else {
+		count = (msgs->len > 0U) ? (msgs->len - 1U) : 0U;
+	}
+
+	if ((regn >= ADT7420_NUM_REGS) || (count > (ADT7420_NUM_REGS - regn))) {
+		LOG_ERR("Register access out of range: reg 0x%02x, len %u", regn, count);
+		return -EIO;
 	}
 
 	/* Perform transaction into mock registers */
