@@ -736,7 +736,8 @@ static void send_sd_response(int sock,
 			     size_t addrlen,
 			     struct net_buf *result,
 			     struct net_if *recv_if,
-			     enum dns_rr_type qtype)
+			     enum dns_rr_type qtype,
+			     uint16_t dns_id)
 {
 	struct net_if *iface;
 	net_socklen_t dst_len;
@@ -765,6 +766,8 @@ static void send_sd_response(int sock,
 	size_t n = ARRAY_SIZE(label);
 	size_t rec_num;
 	size_t ext_rec_num;
+	struct dns_sd_legacy_query legacy_query;
+	const struct dns_sd_legacy_query *legacy = NULL;
 	COND_CODE_1(IS_ENABLED(CONFIG_NET_IPV6),
 		    (struct net_sockaddr_in6), (struct net_sockaddr_in)) dst;
 
@@ -855,6 +858,25 @@ static void send_sd_response(int sock,
 		service_type_enum = true;
 	}
 
+	/* An answer to a legacy unicast query repeats the question, RFC 6762
+	 * 6.7. Its name, now extracted, is encoded right after the header, where
+	 * every answer below keeps it and puts its records after it.
+	 */
+	if (is_legacy_query(src_addr)) {
+		ret = init_name_labels(result);
+		if (ret < 0) {
+			NET_DBG("unable to repeat the question (%d)", ret);
+			return;
+		}
+
+		net_buf_add_be16(result, qtype);
+		net_buf_add_be16(result, DNS_CLASS_IN);
+
+		legacy_query.id = dns_id;
+		legacy_query.question_len = result->len - DNS_MSG_HEADER_SIZE;
+		legacy = &legacy_query;
+	}
+
 	/* Each response is encoded from result->data over the extracted query,
 	 * so the whole area behind the data pointer is available to it.
 	 */
@@ -892,16 +914,18 @@ static void send_sd_response(int sock,
 			/* Construct the response */
 			if (service_type_enum) {
 				ret = dns_sd_handle_service_type_enum(record, addr4, addr6,
-								      result->data, result_size);
+								      result->data, result_size,
+								      legacy);
 			} else if (qtype == DNS_RR_TYPE_PTR) {
 				ret = dns_sd_handle_ptr_query(iface, record, addr4, addr6,
-							      result->data, result_size, false);
+							      result->data, result_size, false,
+							      legacy);
 			} else if (qtype == DNS_RR_TYPE_SRV) {
 				ret = dns_sd_handle_srv_query(iface, record, addr4, addr6,
-							      result->data, result_size);
+							      result->data, result_size, legacy);
 			} else if (qtype == DNS_RR_TYPE_TXT) {
 				ret = dns_sd_handle_txt_query(record, addr4, addr6,
-							      result->data, result_size);
+							      result->data, result_size, legacy);
 			} else {
 				continue;
 			}
@@ -1088,7 +1112,7 @@ static int dns_read(int sock,
 				   (qtype == DNS_RR_TYPE_PTR || qtype == DNS_RR_TYPE_SRV ||
 				    qtype == DNS_RR_TYPE_TXT)) {
 				send_sd_response(sock, family, src_addr, addrlen, result, recv_if,
-						 qtype);
+						 qtype, dns_id);
 			}
 		} else if (qtype == DNS_RR_TYPE_PTR && is_own_reverse_name(result->data, recv_if)) {
 			send_response(sock, family, src_addr, addrlen, result, qtype, recv_if,
@@ -2493,7 +2517,7 @@ static void send_dns_sd_announce(struct net_if *iface, int sock, net_sa_family_t
 		}
 
 		ret = dns_sd_handle_ptr_query(iface, record, addr4, addr6, answer->data,
-					      answer_size, true);
+					      answer_size, true, NULL);
 		if (ret < 0) {
 			continue;
 		}
