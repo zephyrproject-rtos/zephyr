@@ -18,6 +18,7 @@ common:
     - nrf7120dk/nrf7120/cpuapp
     - nrf7120dk/nrf7120e/cpuapp
     - nrf7120dk/nrf7120/cpuapp/ns
+    - nrf7120dk/nrf7120e/cpuapp/ns
     - ophelia4ev/nrf54l15/cpuapp
   harness_config:
     fixture: gpio_loopback
