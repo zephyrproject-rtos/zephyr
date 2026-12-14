@@ -1100,7 +1100,7 @@ static DEVICE_API(display, stm32_ltdc_display_api) = {
 			DT_INST_PHANDLE(inst, display_controller)),				\
 	};											\
 	DEVICE_DT_INST_DEFINE(inst,								\
-			&stm32_ltdc_init,							\
+			stm32_ltdc_init,							\
 			PM_DEVICE_DT_INST_GET(inst),						\
 			&stm32_ltdc_data_##inst,						\
 			&stm32_ltdc_config_##inst,						\

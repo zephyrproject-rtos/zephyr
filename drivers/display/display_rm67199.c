@@ -471,7 +471,7 @@ static DEVICE_API(display, rm67199_api) = {
 	static struct rm67199_data rm67199_data_##id = {                                           \
 		.pixel_format = DT_INST_PROP(id, pixel_format),                                    \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, &rm67199_init, NULL, &rm67199_data_##id, &rm67199_config_##id,   \
+	DEVICE_DT_INST_DEFINE(id, rm67199_init, NULL, &rm67199_data_##id, &rm67199_config_##id,    \
 			      POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, &rm67199_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RM67199_CONTROLLER)

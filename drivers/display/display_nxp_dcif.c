@@ -548,7 +548,7 @@ static DEVICE_API(display, nxp_dcif_api) = {
 		},										\
 		.fb_ptr = NXP_DCIF_FRAMEBUFFER(n),						\
 	};											\
-	DEVICE_DT_INST_DEFINE(n, &nxp_dcif_init, NULL, &nxp_dcif_data_##n,			\
+	DEVICE_DT_INST_DEFINE(n, nxp_dcif_init, NULL, &nxp_dcif_data_##n,			\
 			      &nxp_dcif_config_##n, POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY,	\
 			      &nxp_dcif_api);
 

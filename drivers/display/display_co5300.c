@@ -789,7 +789,7 @@ static DEVICE_API(display, co5300_api) = {
 	};											\
 												\
 	DEVICE_DT_INST_DEFINE(node_id,								\
-			    &co5300_init,							\
+			    co5300_init,							\
 			    0,									\
 			    &co5300_data_##node_id,						\
 			    &co5300_config_##node_id,						\

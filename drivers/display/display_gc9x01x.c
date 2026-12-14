@@ -641,7 +641,7 @@ static DEVICE_API(display, gc9x01x_api) = {
 	};                                                                                         \
 	static struct gc9x01x_data gc9x01x_data_##inst;                                            \
 	PM_DEVICE_DT_INST_DEFINE(inst, gc9x01x_pm_action);                                         \
-	DEVICE_DT_INST_DEFINE(inst, &gc9x01x_init, PM_DEVICE_DT_INST_GET(inst),                    \
+	DEVICE_DT_INST_DEFINE(inst, gc9x01x_init, PM_DEVICE_DT_INST_GET(inst),                     \
 			      &gc9x01x_data_##inst, &gc9x01x_config_##inst, POST_KERNEL,           \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &gc9x01x_api);
 
