@@ -1758,10 +1758,8 @@ static int flash_stm32_qspi_init(const struct device *dev)
 				   DT_PHANDLE_BY_NAME(node, dmas, dir)),\
 	.cfg = {							\
 		.dma_slot = DT_DMAS_CELL_BY_NAME(node, dir, slot),	\
-		.source_data_size = STM32_DMA_CONFIG_PERIPHERAL_DATA_SIZE( \
-					DMA_CHANNEL_CONFIG(node, dir)), \
-		.dest_data_size = STM32_DMA_CONFIG_MEMORY_DATA_SIZE(    \
-					DMA_CHANNEL_CONFIG(node, dir)), \
+		.source_data_size = 1U,					\
+		.dest_data_size = 1U,					\
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(		\
 					DMA_CHANNEL_CONFIG(node, dir)), \
 		.dma_callback = qspi_dma_callback,			\

@@ -1510,10 +1510,8 @@ static int mspi_stm32_ospi_pm_action(const struct device *dev, enum pm_device_ac
 	.phys_addr = DT_REG_ADDR(DT_DMAS_CTLR(node)),                                              \
 	.cfg = {                                                                                   \
 		.dma_slot = DT_DMAS_CELL_BY_NAME(node, dir, slot),                                 \
-		.source_data_size =                                                                \
-			STM32_DMA_CONFIG_PERIPHERAL_DATA_SIZE(DMA_CHANNEL_CONFIG(node, dir)),      \
-		.dest_data_size =                                                                  \
-			STM32_DMA_CONFIG_MEMORY_DATA_SIZE(DMA_CHANNEL_CONFIG(node, dir)),          \
+		.source_data_size = 1U,                                                            \
+		.dest_data_size = 1U,                                                              \
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(DMA_CHANNEL_CONFIG(node, dir)),      \
 		.dma_callback = mspi_stm32_ospi_dma_callback,                                      \
 	},

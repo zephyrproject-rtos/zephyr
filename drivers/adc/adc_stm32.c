@@ -3011,15 +3011,11 @@ static int adc_stm32_get_decoder(const struct device *dev, const struct adc_deco
 		.dma_cfg = {								\
 			.dma_slot = STM32_DT_DMA_SLOT_BY_IDX(node_id, 0),		\
 			.channel_direction = src_dev##_TO_##dest_dev,			\
-			.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
-				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
-			.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
-				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
+			.source_data_size = sizeof(uint32_t),				\
+			.dest_data_size = sizeof(uint32_t),				\
 			/* single transfers (burst length = data size) */		\
-			.source_burst_length = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
-				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
-			.dest_burst_length = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
-				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
+			.source_burst_length = sizeof(uint32_t),			\
+			.dest_burst_length = sizeof(uint32_t),				\
 			.channel_priority = STM32_DMA_CONFIG_PRIORITY(			\
 				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
 			.dma_callback = dma_callback,					\
