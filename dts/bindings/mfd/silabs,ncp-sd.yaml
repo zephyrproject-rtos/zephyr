@@ -29,11 +29,13 @@ compatible: "silabs,ncp"
 include: sd-device.yaml
 
 properties:
-  wake-gpios:
+  device-wake-gpios:
     type: phandle-array
     description: |
-      Optional wake line driven by the host to wake the co-processor from
-      sleep before a transaction.
+      Optional wake line driven by the host. Without it, the co-processor
+      never enters its deep sleep. With it, the host asserts the line to wake
+      the co-processor before a transaction and releases it once it has
+      nothing more to send, which lets the co-processor sleep again.
 
   reset-gpios:
     type: phandle-array

@@ -710,7 +710,7 @@ static int ncp_spi_init(const struct device *dev)
 		.spi = SPI_DT_SPEC_INST_GET(inst, SPI_OP_MODE_CONTROLLER | SPI_WORD_SET(8) |     \
 					    SPI_TRANSFER_MSB),                                 \
 		.irq = GPIO_DT_SPEC_INST_GET(inst, irq_gpios),                                     \
-		.wake = GPIO_DT_SPEC_INST_GET_OR(inst, wake_gpios, {0}),                           \
+		.wake = GPIO_DT_SPEC_INST_GET_OR(inst, device_wake_gpios, {0}),                    \
 		.reset = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),                         \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, ncp_spi_init, NULL, &ncp_spi_data_##inst,                     \

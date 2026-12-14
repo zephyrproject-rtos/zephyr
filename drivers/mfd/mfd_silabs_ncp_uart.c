@@ -688,7 +688,7 @@ static int ncp_uart_init(const struct device *dev)
 	static struct ncp_uart_data ncp_uart_data_##inst;                                          \
 	static const struct ncp_uart_config ncp_uart_config_##inst = {                             \
 		.uart = DEVICE_DT_GET(DT_INST_BUS(inst)),                                          \
-		.wake = GPIO_DT_SPEC_INST_GET_OR(inst, wake_gpios, {0}),                           \
+		.wake = GPIO_DT_SPEC_INST_GET_OR(inst, device_wake_gpios, {0}),                    \
 		.reset = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),                         \
 		.tx_buf = ncp_uart_tx_buf_##inst,                                                  \
 		.rx_bufs = {ncp_uart_rx_bufs_##inst[0], ncp_uart_rx_bufs_##inst[1]},               \

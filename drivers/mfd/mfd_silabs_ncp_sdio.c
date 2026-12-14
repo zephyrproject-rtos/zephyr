@@ -662,7 +662,7 @@ static int ncp_sdio_init(const struct device *dev)
 	static struct ncp_sdio_data ncp_sdio_data_##inst;                                          \
 	static const struct ncp_sdio_config ncp_sdio_config_##inst = {                             \
 		.sdhc = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                       \
-		.wake = GPIO_DT_SPEC_INST_GET_OR(inst, wake_gpios, {0}),                           \
+		.wake = GPIO_DT_SPEC_INST_GET_OR(inst, device_wake_gpios, {0}),                    \
 		.reset = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),                         \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, ncp_sdio_init, NULL, &ncp_sdio_data_##inst,                   \
