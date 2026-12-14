@@ -1,5 +1,6 @@
 tests:
   pm.soc:
+    min_ram: 8
     platform_allow:
       - cc26x2r1_launchxl
       - cc1352r1_launchxl
