@@ -725,6 +725,8 @@ static int phy_mc_vsc8541_init(const struct device *dev)
 #define MICROCHIP_VSC8541_INIT(n)                                                                 \
 	BUILD_ASSERT(VSC8541_INST_EDGE_RATE(n) >= 0,                                              \
 		     "Invalid vsc8531,edge-slowdown for vsc8531,vddmac");                         \
+	BUILD_ASSERT(DT_INST_ENUM_IDX(n, microchip_interface_type) <= VSC8541_RGMII,              \
+		     "Invalid PHY connection");                                                   \
 	static const struct mc_vsc8541_config mc_vsc8541_##n##_config = {                         \
 		.addr = DT_INST_REG_ADDR(n),                                                      \
 		.mdio_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),                                     \
