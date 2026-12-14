@@ -937,6 +937,7 @@ static int ifx_cat1_spi_pm_action(const struct device *dev, enum pm_device_actio
 	.dev_dma = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(index, dir)),                           \
 	.dma_channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),                             \
 	.dma_cfg = {                                                                               \
+		.dma_slot = DT_INST_PHA_BY_NAME_OR(index, dmas, dir, slot, 0),                     \
 		.channel_direction = ch_dir,                                                       \
 		.source_data_size = src_data_size,                                                 \
 		.dest_data_size = dst_data_size,                                                   \
