@@ -175,7 +175,7 @@ static int bt_spi_get_header(uint8_t op, uint16_t *size)
 	return ret;
 }
 
-static struct net_buf *bt_spi_rx_buf_construct(uint8_t *msg)
+static struct net_buf *bt_spi_rx_buf_construct(uint8_t *msg, uint16_t size)
 {
 	bool discardable = false;
 	k_timeout_t timeout = K_FOREVER;
@@ -185,10 +185,16 @@ static struct net_buf *bt_spi_rx_buf_construct(uint8_t *msg)
 
 	switch (msg[PACKET_TYPE]) {
 	case BT_HCI_H4_EVT:
+		len = sizeof(struct bt_hci_evt_hdr) + msg[EVT_HEADER_SIZE];
+		if (len > (int)size - 1) {
+			LOG_ERR("Event longer than the SPI transfer: %d > %d", len, (int)size - 1);
+			return NULL;
+		}
+
 		switch (msg[EVT_HEADER_EVENT]) {
 		case BT_HCI_EVT_VENDOR:
 			/* Run event through interface handler */
-			if (bt_spi_handle_vendor_evt(msg)) {
+			if (msg[EVT_HEADER_SIZE] >= 2 && bt_spi_handle_vendor_evt(msg)) {
 				return NULL;
 			}
 			/* Event has not yet been handled */
@@ -207,7 +213,6 @@ static struct net_buf *bt_spi_rx_buf_construct(uint8_t *msg)
 			}
 		}
 
-		len = sizeof(struct bt_hci_evt_hdr) + msg[EVT_HEADER_SIZE];
 		if (len > net_buf_tailroom(buf)) {
 			LOG_ERR("Event too long: %d", len);
 			net_buf_unref(buf);
@@ -216,9 +221,14 @@ static struct net_buf *bt_spi_rx_buf_construct(uint8_t *msg)
 		net_buf_add_mem(buf, &msg[1], len);
 		break;
 	case BT_HCI_H4_ACL:
-		buf = bt_buf_get_rx(BT_BUF_ACL_IN, K_FOREVER);
 		memcpy(&acl_hdr, &msg[1], sizeof(acl_hdr));
 		len = sizeof(acl_hdr) + sys_le16_to_cpu(acl_hdr.len);
+		if (len > (int)size - 1) {
+			LOG_ERR("ACL longer than the SPI transfer: %d > %d", len, (int)size - 1);
+			return NULL;
+		}
+
+		buf = bt_buf_get_rx(BT_BUF_ACL_IN, K_FOREVER);
 		if (len > net_buf_tailroom(buf)) {
 			LOG_ERR("ACL too long: %d", len);
 			net_buf_unref(buf);
@@ -286,7 +296,7 @@ static void bt_spi_rx_thread(void *p1, void *p2, void *p3)
 		LOG_HEXDUMP_DBG(rxmsg, size, "SPI RX");
 
 		/* Construct net_buf from SPI data */
-		buf = bt_spi_rx_buf_construct(rxmsg);
+		buf = bt_spi_rx_buf_construct(rxmsg, size);
 		if (buf) {
 			/* Handle the received HCI data */
 			bt_hci_recv(dev, buf);

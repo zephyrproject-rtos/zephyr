@@ -10,12 +10,16 @@ supported:
   - arduino_i2c
   - arduino_serial
   - arduino_spi
+  - crc
   - crypto
+  - entropy
   - gpio
   - i2c
+  - rtc
   - spi
   - uart
   - usbd
+  - watchdog
 ram: 64
 flash: 256
 vendor: st

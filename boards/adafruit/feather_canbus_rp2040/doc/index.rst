@@ -113,7 +113,7 @@ To run the :zephyr:code-sample:`can-counter` CAN sample:
    :zephyr-app: samples/drivers/can/counter
    :board: adafruit_feather_canbus_rp2040
    :goals: build flash
-   :build-args: -DCONFIG_LOOPBACK_MODE=n
+   :build-args: -DCONFIG_SAMPLE_LOOPBACK_MODE=n
 
 Connect the other end of the CAN cable to a CAN interface connected to your laptop.
 If you are using a Linux laptop, receive the CAN frames by::

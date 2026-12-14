@@ -610,7 +610,9 @@ static bool broadcast_source_found(struct bt_data *data, void *user_data)
 			return true;
 		}
 
-		utf8_lcpy(sr_info->broadcast_name, (const char *)data->data, (data->data_len) + 1);
+		(void)memcpy(sr_info->broadcast_name, data->data, data->data_len);
+		sr_info->broadcast_name[data->data_len] = '\0';
+
 		return true;
 	default:
 		return true;

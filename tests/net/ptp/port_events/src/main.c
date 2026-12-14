@@ -450,6 +450,7 @@ static void init_rx_msg(enum ptp_msg_type type, uint8_t sender_id)
 	memset(&scripted_rx_msg, 0, sizeof(scripted_rx_msg));
 	scripted_rx_msg.header.type_major_sdo_id = type;
 	scripted_rx_msg.header.version = PTP_VERSION;
+	scripted_rx_msg.header.domain_number = fake_default_ds.domain;
 	scripted_rx_msg.header.src_port_id.port_number = 2;
 	set_clk_id(&scripted_rx_msg.header.src_port_id.clk_id, sender_id);
 
@@ -669,6 +670,25 @@ ZTEST(ptp_port_events, test_event_gen_ignores_self_originated_message)
 	zassert_equal(ptp_port_event_gen(&port, PTP_SOCKET_EVENT), PTP_EVT_NONE,
 		      "self-originated message should be ignored");
 	zassert_equal(msg_unref_calls, 1, "message should be unreferenced");
+}
+
+ZTEST(ptp_port_events, test_event_gen_ignores_foreign_domain)
+{
+	struct ptp_port port;
+	enum ptp_port_event event;
+	bool foreign_list_empty;
+
+	init_port(&port, PTP_PS_LISTENING);
+	init_rx_msg(PTP_MSG_ANNOUNCE, 0x20);
+	scripted_rx_msg.header.domain_number = 0U;
+
+	event = ptp_port_event_gen(&port, PTP_SOCKET_GENERAL);
+	foreign_list_empty = sys_slist_is_empty(&port.foreign_list);
+	stop_port_timers(&port);
+	ptp_port_free_foreign_tts(&port);
+
+	zassert_equal(event, PTP_EVT_NONE, "foreign domain should not generate an event");
+	zassert_true(foreign_list_empty, "foreign domain should not add a clock candidate");
 }
 
 ZTEST(ptp_port_events, test_event_gen_announce_threshold_requests_state_decision)

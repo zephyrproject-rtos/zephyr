@@ -52,6 +52,9 @@ LOG_MODULE_REGISTER(flash_mcux);
 #else
 #include "fsl_romapi.h"
 #endif
+#ifdef CONFIG_HAS_MCUX_SYSCON_LPCAC
+#include <fsl_cache_lpcac.h>
+#endif
 #define FLASH_Erase   FLASH_EraseSector
 #define FLASH_Program FLASH_ProgramPhrase
 #elif defined(CONFIG_MCUX_FLASH_K4_API)
@@ -169,6 +172,9 @@ static void clear_flash_caches(void)
 static void clear_flash_caches(void)
 {
 	SYSCON->LPCAC_CTRL |= SYSCON_LPCAC_CTRL_DIS_LPCAC(1U);
+#ifdef CONFIG_HAS_MCUX_SYSCON_LPCAC
+	L1CACHE_InvalidateCodeCache();
+#endif
 }
 #elif defined(CONFIG_CACHE_NXP_LMEM_CACHE)
 static void clear_flash_caches(void)

@@ -5,6 +5,7 @@
  */
 
 #include <mem.h>
+#include <zephyr/dt-bindings/wuc/wuc_nxp_s32_wkpu.h>
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 
 / {
@@ -74,6 +75,20 @@
 };
 
 #include <nxp/mcx/mcxe/nxp_mcxe31x_common.dtsi>
+
+&rtc {
+	wakeup-source;
+	wakeup-ctrls = <&wkpu_wuc NXP_S32_WKPU_SOURCE(1, NXP_S32_WKPU_EDGE_RISING)>,
+		       <&wkpu_wuc NXP_S32_WKPU_SOURCE(0, NXP_S32_WKPU_EDGE_RISING)>;
+};
+
+&wkpu {
+	wkpu_wuc: wakeup-controller {
+		compatible = "nxp,s32-wkpu-wuc";
+		#wakeup-ctrl-cells = <1>;
+		status = "disabled";
+	};
+};
 
 &eim0_channel0 {
 	start-address = <0x20408000>;

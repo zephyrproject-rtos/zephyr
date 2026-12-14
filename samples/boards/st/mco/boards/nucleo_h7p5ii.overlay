@@ -1,0 +1,31 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 STMicroelectronics
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Ensure the clock sources we want to output are enabled */
+&clk_hse {
+	status = "okay";
+};
+
+&mco1 {
+	clocks = <&rcc STM32_SRC_HSE MCO1_SEL(MCO1_SEL_HSE)>;
+	prescaler = <MCO1_PRE(MCO_PRE_DIV_1)>;
+	pinctrl-0 = <&rcc_mco1_pb9>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&mco2 {
+	/*
+	 * Maximum I/O speed is 200 MHz in best conditions,
+	 * so outputting sys_ck @ 520 MHz is not possible.
+	 * Dividing by 10 yields a round value (f=52 MHz)
+	 * and ensures 50% duty cycle (as 10 is even).
+	 */
+	clocks = <&rcc STM32_SRC_SYSCLK MCO2_SEL(MCO2_SEL_SYSCLK)>;
+	prescaler = <MCO2_PRE(MCO_PRE_DIV_10)>;
+	pinctrl-0 = <&rcc_mco2_pb14>;
+	pinctrl-names = "default";
+	status = "okay";
+};

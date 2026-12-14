@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <string.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(conn_mgr_conn, CONFIG_NET_CONNECTION_MANAGER_LOG_LEVEL);
 
@@ -14,6 +15,97 @@ LOG_MODULE_REGISTER(conn_mgr_conn, CONFIG_NET_CONNECTION_MANAGER_LOG_LEVEL);
 #include <zephyr/net/conn_mgr_connectivity.h>
 #include <zephyr/net/conn_mgr_connectivity_impl.h>
 #include "conn_mgr_private.h"
+
+/* Events of a bound iface that the connection manager acts on */
+enum conn_mgr_conn_event {
+	/* The iface went admin-up */
+	CONN_MGR_CONN_EVENT_ADMIN_UP,
+	/* The iface went admin-down */
+	CONN_MGR_CONN_EVENT_ADMIN_DOWN,
+	/* The iface went oper-up */
+	CONN_MGR_CONN_EVENT_IF_UP,
+	/* The iface lost oper-up state */
+	CONN_MGR_CONN_EVENT_IF_DOWN,
+	/* The connectivity implementation timed out or hit a fatal error */
+	CONN_MGR_CONN_EVENT_GIVE_UP,
+	/* The iface was idle for its idle timeout */
+	CONN_MGR_CONN_EVENT_IDLE,
+	/* The iface was asked to connect */
+	CONN_MGR_CONN_EVENT_CONNECT,
+
+	CONN_MGR_CONN_NUM_EVENTS,
+};
+
+#if defined(CONFIG_NET_MGMT_EVENT_DIRECT)
+BUILD_ASSERT(CONN_MGR_CONN_NUM_EVENTS == CONN_MGR_CONN_PENDING_EVENTS_MAX,
+	     "Each event needs a slot in the pending events of a binding");
+
+/* For each event, the events that skip acting on it when they occur after it. An event is
+ * acted on only if nothing that happened since makes its action wrong or redundant. Only an
+ * application action (the iface going admin-up or a connect request) skips taking the iface
+ * down, so that a link that goes down and comes back up is handled the same way however
+ * quickly it comes back.
+ */
+static const uint8_t conn_mgr_conn_skipped_by[CONN_MGR_CONN_NUM_EVENTS] = {
+	[CONN_MGR_CONN_EVENT_ADMIN_UP] = BIT(CONN_MGR_CONN_EVENT_ADMIN_DOWN) |
+					 BIT(CONN_MGR_CONN_EVENT_GIVE_UP) |
+					 BIT(CONN_MGR_CONN_EVENT_CONNECT),
+	[CONN_MGR_CONN_EVENT_IF_UP] = BIT(CONN_MGR_CONN_EVENT_ADMIN_DOWN) |
+				      BIT(CONN_MGR_CONN_EVENT_IF_DOWN) |
+				      BIT(CONN_MGR_CONN_EVENT_GIVE_UP),
+	[CONN_MGR_CONN_EVENT_IF_DOWN] = BIT(CONN_MGR_CONN_EVENT_ADMIN_UP) |
+					BIT(CONN_MGR_CONN_EVENT_CONNECT),
+	[CONN_MGR_CONN_EVENT_GIVE_UP] = BIT(CONN_MGR_CONN_EVENT_ADMIN_UP) |
+					BIT(CONN_MGR_CONN_EVENT_CONNECT),
+	[CONN_MGR_CONN_EVENT_IDLE] = BIT(CONN_MGR_CONN_EVENT_ADMIN_UP) |
+				     BIT(CONN_MGR_CONN_EVENT_ADMIN_DOWN) |
+				     BIT(CONN_MGR_CONN_EVENT_CONNECT),
+};
+
+/* Protects the pending events of all bindings */
+static struct k_spinlock conn_mgr_conn_pending_lock;
+
+/**
+ * @brief Record an event of a bound iface for the work queue to act on.
+ *
+ * An earlier record of the same event is dropped, so that the record holds each event once, in
+ * the order of its latest occurrence. The actions are idempotent, so acting on the latest
+ * occurrence has the effect of acting on each.
+ *
+ * @param binding - The binding of the iface.
+ * @param event - The event.
+ */
+static void conn_mgr_conn_record_event(struct conn_mgr_conn_binding *binding,
+				       enum conn_mgr_conn_event event)
+{
+	k_spinlock_key_t key = k_spin_lock(&conn_mgr_conn_pending_lock);
+	uint8_t count = binding->pending_count;
+
+	for (uint8_t i = 0U; i < count; i++) {
+		if (binding->pending_events[i] == (uint8_t)event) {
+			memmove(&binding->pending_events[i], &binding->pending_events[i + 1U],
+				count - i - 1U);
+			count--;
+			break;
+		}
+	}
+
+	binding->pending_events[count] = (uint8_t)event;
+	binding->pending_count = count + 1U;
+
+	k_spin_unlock(&conn_mgr_conn_pending_lock, key);
+}
+#else
+/* With queued event delivery, the events are acted on in the order they are delivered and
+ * nothing is recorded.
+ */
+static void conn_mgr_conn_record_event(struct conn_mgr_conn_binding *binding,
+				       enum conn_mgr_conn_event event)
+{
+	ARG_UNUSED(binding);
+	ARG_UNUSED(event);
+}
+#endif /* CONFIG_NET_MGMT_EVENT_DIRECT */
 
 int conn_mgr_if_connect(struct net_if *iface)
 {
@@ -51,6 +143,11 @@ int conn_mgr_if_connect(struct net_if *iface)
 	}
 
 	conn_mgr_if_set_flag(iface, CONN_MGR_IF_DISCONNECTING, false);
+
+	/* A connect request skips acting on earlier events that would take the iface down or
+	 * connect it again. The request is acted on here, so the work queue is not woken up.
+	 */
+	conn_mgr_conn_record_event(binding, CONN_MGR_CONN_EVENT_CONNECT);
 
 	status = api->connect(binding);
 
@@ -311,6 +408,11 @@ static void conn_mgr_conn_handle_iface_admin_up(struct net_if *iface)
 		return;
 	}
 
+	/* Ignore ifaces taken admin-down since the event: connecting would take them up again */
+	if (!net_if_is_admin_up(iface)) {
+		return;
+	}
+
 	/* Otherwise, automatically instruct the iface to connect */
 	err = conn_mgr_if_connect(iface);
 	if (err < 0) {
@@ -403,6 +505,120 @@ static void conn_mgr_conn_handle_iface_down(struct net_if *iface)
 	conn_mgr_conn_if_auto_admin_down(iface);
 }
 
+static void conn_mgr_conn_handle_event(struct net_if *iface, enum conn_mgr_conn_event event)
+{
+	switch (event) {
+	case CONN_MGR_CONN_EVENT_ADMIN_UP:
+		conn_mgr_conn_handle_iface_admin_up(iface);
+		break;
+	case CONN_MGR_CONN_EVENT_IF_UP:
+		conn_mgr_conn_handle_iface_up(iface);
+		break;
+	case CONN_MGR_CONN_EVENT_IF_DOWN:
+		conn_mgr_conn_handle_iface_down(iface);
+		break;
+	case CONN_MGR_CONN_EVENT_GIVE_UP:
+		/* If a timeout or fatal error occurs, we do not expect the iface to try to
+		 * reconnect, so call conn_mgr_conn_if_auto_admin_down.
+		 */
+		conn_mgr_conn_if_auto_admin_down(iface);
+		break;
+	case CONN_MGR_CONN_EVENT_IDLE:
+		/* Interface is idle, disconnect */
+		LOG_DBG("iface %d (%p) idle", net_if_get_by_iface(iface), iface);
+		conn_mgr_if_disconnect_internal(iface, true);
+		break;
+	default:
+		/* Admin-down and connect requests only skip acting on earlier events */
+		break;
+	}
+}
+
+#if defined(CONFIG_NET_MGMT_EVENT_DIRECT)
+#if defined(CONFIG_NET_TC_THREAD_COOPERATIVE)
+#define CONN_MGR_CONN_THREAD_PRIORITY K_PRIO_COOP(CONFIG_NUM_COOP_PRIORITIES - 1)
+#else
+#define CONN_MGR_CONN_THREAD_PRIORITY K_PRIO_PREEMPT(7)
+#endif
+
+static void conn_mgr_conn_work_fn(struct k_work *work);
+
+static K_KERNEL_STACK_DEFINE(conn_mgr_conn_stack,
+			     CONFIG_NET_CONNECTION_MANAGER_CONNECTIVITY_STACK_SIZE);
+static struct k_work_q conn_mgr_conn_workq;
+static K_WORK_DEFINE(conn_mgr_conn_work, conn_mgr_conn_work_fn);
+
+/**
+ * @brief Act on the recorded events of a binding, in the order they were recorded.
+ *
+ * Events that an event recorded after them skips are not acted on.
+ *
+ * @param binding - The binding whose events to act on.
+ */
+static void conn_mgr_conn_handle_pending(struct conn_mgr_conn_binding *binding)
+{
+	uint8_t events[CONN_MGR_CONN_NUM_EVENTS];
+	bool skip[CONN_MGR_CONN_NUM_EVENTS];
+	k_spinlock_key_t key;
+	uint8_t later = 0U;
+	uint8_t count;
+
+	key = k_spin_lock(&conn_mgr_conn_pending_lock);
+	count = binding->pending_count;
+	memcpy(events, binding->pending_events, count);
+	binding->pending_count = 0U;
+	k_spin_unlock(&conn_mgr_conn_pending_lock, key);
+
+	for (int i = count - 1; i >= 0; i--) {
+		skip[i] = (conn_mgr_conn_skipped_by[events[i]] & later) != 0U;
+		later |= BIT(events[i]);
+	}
+
+	for (uint8_t i = 0U; i < count; i++) {
+		if (!skip[i]) {
+			conn_mgr_conn_handle_event(binding->iface, events[i]);
+		}
+	}
+}
+
+/* The handlers only record the events, and the events are acted on in a work queue of the
+ * connection manager. With direct event delivery, a handler runs in the thread raising the
+ * event, which holds the event callback lock and may hold the iface lock while it does.
+ * Acting on an event takes the binding lock and calls into the connectivity implementation,
+ * which changes the iface state with the binding locked and so takes those locks in the other
+ * order.
+ */
+static void conn_mgr_conn_work_fn(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	STRUCT_SECTION_FOREACH(conn_mgr_conn_binding, binding) {
+		if (binding->impl->api != NULL) {
+			conn_mgr_conn_handle_pending(binding);
+		}
+	}
+}
+
+static void conn_mgr_conn_post_event(struct net_if *iface, enum conn_mgr_conn_event event)
+{
+	struct conn_mgr_conn_binding *binding = conn_mgr_if_get_binding(iface);
+
+	/* Ignore ifaces that don't have connectivity implementations */
+	if (binding == NULL) {
+		return;
+	}
+
+	conn_mgr_conn_record_event(binding, event);
+	(void)k_work_submit_to_queue(&conn_mgr_conn_workq, &conn_mgr_conn_work);
+}
+
+#else
+static void conn_mgr_conn_post_event(struct net_if *iface, enum conn_mgr_conn_event event)
+{
+	conn_mgr_conn_handle_event(iface, event);
+}
+#endif /* CONFIG_NET_MGMT_EVENT_DIRECT */
+
 static struct net_mgmt_event_callback conn_mgr_conn_iface_cb;
 static void conn_mgr_conn_iface_handler(struct net_mgmt_event_callback *cb, uint64_t mgmt_event,
 					struct net_if *iface)
@@ -412,14 +628,19 @@ static void conn_mgr_conn_iface_handler(struct net_mgmt_event_callback *cb, uint
 	}
 
 	switch (mgmt_event) {
+	case NET_EVENT_IF_ADMIN_UP:
+		conn_mgr_conn_post_event(iface, CONN_MGR_CONN_EVENT_ADMIN_UP);
+		break;
+	case NET_EVENT_IF_ADMIN_DOWN:
+		conn_mgr_conn_post_event(iface, CONN_MGR_CONN_EVENT_ADMIN_DOWN);
+		break;
 	case NET_EVENT_IF_UP:
-		conn_mgr_conn_handle_iface_up(iface);
+		conn_mgr_conn_post_event(iface, CONN_MGR_CONN_EVENT_IF_UP);
 		break;
 	case NET_EVENT_IF_DOWN:
-		conn_mgr_conn_handle_iface_down(iface);
+		conn_mgr_conn_post_event(iface, CONN_MGR_CONN_EVENT_IF_DOWN);
 		break;
-	case NET_EVENT_IF_ADMIN_UP:
-		conn_mgr_conn_handle_iface_admin_up(iface);
+	default:
 		break;
 	}
 }
@@ -445,17 +666,14 @@ static void conn_mgr_conn_self_handler(struct net_mgmt_event_callback *cb, uint6
 		}
 	__fallthrough;
 	case NET_EVENT_CONN_CMD_IF_TIMEOUT:
-		/* If a timeout or fatal error occurs, we do not expect the iface to try to
-		 * reconnect, so call conn_mgr_conn_if_auto_admin_down.
-		 */
-		conn_mgr_conn_if_auto_admin_down(iface);
+		conn_mgr_conn_post_event(iface, CONN_MGR_CONN_EVENT_GIVE_UP);
 		break;
 	case NET_EVENT_CONN_CMD_IF_IDLE_TIMEOUT:
-		/* Interface is idle, disconnect */
-		LOG_DBG("iface %d (%p) idle", net_if_get_by_iface(iface), iface);
-		conn_mgr_if_disconnect_internal(iface, true);
+		conn_mgr_conn_post_event(iface, CONN_MGR_CONN_EVENT_IDLE);
 		break;
 	case NET_EVENT_CONN_CMD_IF_NO_CONFIGURATION:
+		break;
+	default:
 		break;
 	}
 }
@@ -472,6 +690,16 @@ static void conn_mgr_iface_idle_fn(struct k_work *work)
 
 void conn_mgr_conn_init(void)
 {
+#if defined(CONFIG_NET_MGMT_EVENT_DIRECT)
+	struct k_work_queue_config workq_cfg = {
+		.name = "conn_mgr_conn",
+	};
+
+	k_work_queue_start(&conn_mgr_conn_workq, conn_mgr_conn_stack,
+			   K_KERNEL_STACK_SIZEOF(conn_mgr_conn_stack),
+			   CONN_MGR_CONN_THREAD_PRIORITY, &workq_cfg);
+#endif /* CONFIG_NET_MGMT_EVENT_DIRECT */
+
 	/* Initialize connectivity bindings. */
 	STRUCT_SECTION_FOREACH(conn_mgr_conn_binding, binding) {
 		if (!(binding->impl->api)) {
@@ -514,7 +742,8 @@ void conn_mgr_conn_init(void)
 			 * the event callback that typically handles this.
 			 */
 			if (net_if_is_admin_up(binding->iface)) {
-				conn_mgr_conn_handle_iface_admin_up(binding->iface);
+				conn_mgr_conn_post_event(binding->iface,
+							 CONN_MGR_CONN_EVENT_ADMIN_UP);
 			}
 		}
 	}

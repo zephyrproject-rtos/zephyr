@@ -1,0 +1,182 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+#include <freq.h>
+#include <arm/armv7-r.dtsi>
+#include <zephyr/dt-bindings/interrupt-controller/ti-vim.h>
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-r5f";
+			reg = <0>;
+			device_type = "cpu";
+			clock-frequency = <DT_FREQ_M(500)>;
+		};
+	};
+
+	xtal_clk: xtal-clk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <DT_FREQ_M(25)>;
+	};
+
+	/* R5FSS ATCM, local to each core in dual-core mode */
+	atcm: memory@0 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x0 DT_SIZE_K(128)>;
+		device_type = "memory";
+		zephyr,memory-region = "ATCM";
+		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		vim: interrupt-controller@50f00000 {
+			compatible = "ti,vim";
+			reg = <0x50f00000 DT_SIZE_K(16)>;
+			#address-cells = <1>;
+			interrupt-controller;
+			#interrupt-cells = <4>; /* {IRQ/FIQ, IRQ_NUM, IRQ_TYPE, IRQ_PRIO} */
+		};
+
+		rti0: timer@52180000 {
+			compatible = "ti,am26-rtitimer";
+			reg = <0x52180000 0x100>;
+			interrupts = <0 124 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		rti1: timer@52181000 {
+			compatible = "ti,am26-rtitimer";
+			reg = <0x52181000 0x100>;
+			interrupts = <0 130 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		rti2: timer@52182000 {
+			compatible = "ti,am26-rtitimer";
+			reg = <0x52182000 0x100>;
+			interrupts = <0 136 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		rti3: timer@52183000 {
+			compatible = "ti,am26-rtitimer";
+			reg = <0x52183000 0x100>;
+			interrupts = <0 142 IRQ_TYPE_EDGE IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		uart0: uart@52300000 {
+			compatible = "ns16550";
+			reg = <0x52300000 0x200>;
+			clock-frequency = <DT_FREQ_M(160)>;
+			reg-shift = <2>;
+			interrupts = <0 73 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		uart1: uart@52301000 {
+			compatible = "ns16550";
+			reg = <0x52301000 0x200>;
+			clock-frequency = <DT_FREQ_M(160)>;
+			reg-shift = <2>;
+			interrupts = <0 74 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		uart2: uart@52302000 {
+			compatible = "ns16550";
+			reg = <0x52302000 0x200>;
+			clock-frequency = <DT_FREQ_M(160)>;
+			reg-shift = <2>;
+			interrupts = <0 75 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		uart3: uart@52303000 {
+			compatible = "ns16550";
+			reg = <0x52303000 0x200>;
+			clock-frequency = <DT_FREQ_M(160)>;
+			reg-shift = <2>;
+			interrupts = <0 76 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		uart4: uart@52304000 {
+			compatible = "ns16550";
+			reg = <0x52304000 0x200>;
+			clock-frequency = <DT_FREQ_M(160)>;
+			reg-shift = <2>;
+			interrupts = <0 77 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		uart5: uart@52305000 {
+			compatible = "ns16550";
+			reg = <0x52305000 0x200>;
+			clock-frequency = <DT_FREQ_M(160)>;
+			reg-shift = <2>;
+			interrupts = <0 78 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+			interrupt-parent = <&vim>;
+			status = "disabled";
+		};
+
+		iomux: syscon@53100000 {
+			compatible = "ti,control-module";
+			reg = <0x53100000 DT_SIZE_K(4)>;
+			ranges = <0x0 0x53100000 DT_SIZE_K(4)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ti,unlock-offsets = <0x2a4>;
+			ti,unlock-keys = <0x83e70b13 0x95a4f1e0>;
+
+			pinctrl: pinctrl@0 {
+				compatible = "ti,k3-pinctrl";
+				reg = <0x0 0x2a0>;
+				status = "disabled";
+			};
+		};
+
+		mss_rcm: syscon@53208000 {
+			compatible = "ti,control-module";
+			reg = <0x53208000 DT_SIZE_K(8)>;
+			ti,unlock-offsets = <0x1008>;
+			ti,unlock-keys = <0x01234567 0x0fedcba8>;
+		};
+	};
+
+	/* R5FSS BTCM, local to each core in dual-core mode */
+	btcm: memory@80000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x80000 DT_SIZE_K(128)>;
+		device_type = "memory";
+		zephyr,memory-region = "BTCM";
+		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
+	};
+};

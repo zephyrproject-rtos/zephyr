@@ -65,19 +65,19 @@ static int bandwidth_to_hz(enum lora_signal_bandwidth bw, uint32_t *bw_hz)
 {
 	switch (bw) {
 	case BW_10_KHZ:
-		*bw_hz = 10420;
+		*bw_hz = 10417;
 		return 0;
 	case BW_15_KHZ:
-		*bw_hz = 15630;
+		*bw_hz = 15625;
 		return 0;
 	case BW_20_KHZ:
-		*bw_hz = 20830;
+		*bw_hz = 20833;
 		return 0;
 	case BW_31_KHZ:
 		*bw_hz = 31250;
 		return 0;
 	case BW_41_KHZ:
-		*bw_hz = 41670;
+		*bw_hz = 41667;
 		return 0;
 	case BW_62_KHZ:
 		*bw_hz = 62500;

@@ -87,6 +87,10 @@ Libraries / Subsystems
     or discarded after a write failed.
   * Added experimental support for Decision-Based Advertising Filtering
     (:kconfig:option:`CONFIG_BT_DECISION_BASED_ADV_FILTERING`), see :c:group:`bt_le_decision`.
+  * The Host supports the non-paired security model of Bluetooth Core Specification 7.0
+    (:kconfig:option:`CONFIG_BT_TAK`): an application that authenticates the peer itself encrypts
+    the connection with its own key, without pairing and without
+    :kconfig:option:`CONFIG_BT_SMP`. See :ref:`bluetooth_le_host`.
   * The ``bt_mcp_media_control_server_`` API controls the local media player and
     replaces the removed ``media_proxy_`` API, see the :ref:`migration guide
     <migration_4.6>`.
@@ -156,6 +160,11 @@ Libraries / Subsystems
     (:kconfig:option:`CONFIG_MCUMGR_TRANSPORT_UDP_DTLS_CLIENT_AUTH`), so that only clients
     signed by the CA the application provides can send SMP commands.
 
+* Management
+
+  * MCUmgr: an application can connect a bridge between two SMP transports with
+    :c:func:`transport_mgmt_connect_bridge`, as the transport management connect command does.
+
 * Mbed TLS
 
   * :kconfig:option:`CONFIG_MBEDTLS_SSL_CLI_C`
@@ -179,6 +188,11 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_NET_ARP_PENDING_MAX` (default 3). When the queue is full,
     the oldest queued packet is dropped, so an unreachable neighbour can no longer
     exhaust the global TX net_pkt pool.
+  * IPv6 Neighbor Discovery: the number of packets queued for an unresolved
+    neighbour is now bounded by
+    :kconfig:option:`CONFIG_NET_IPV6_ND_PENDING_MAX` (default 3). When the
+    queue is full, the oldest queued packet is dropped, so an unreachable
+    neighbour can no longer exhaust the global TX net_pkt pool.
   * :kconfig:option:`CONFIG_NET_DHCPV6_START_ON_RA` starts the DHCPv6 client
     automatically from the M and O flags of received Router Advertisements, in
     stateful mode with the M flag and in stateless mode (Information-request
@@ -194,6 +208,9 @@ Libraries / Subsystems
   * HTTP server: HTTPS services no longer run the TLS handshake inside ``accept()``. A client that
     opens a connection and then stalls its handshake used to stop the whole server, HTTP services
     included, for up to :kconfig:option:`CONFIG_NET_SOCKETS_TLS_CONNECT_TIMEOUT` per connection.
+  * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
+    filters received messages by domain number. PTP instances using different domain numbers can
+    share a network.
   * The native network stack runs its protocol timers and deferred work on a dedicated work queue
     instead of the system work queue, so that a slow system work queue item no longer delays DHCP,
     Neighbor Discovery, address conflict detection or DNS timeouts, and the stack no longer holds
@@ -337,6 +354,17 @@ Libraries / Subsystems
       :c:enumerator:`WIFI_STATUS_CONN_TIMEOUT`. The supplicant's own reconnect attempts no
       longer report AP not found after every scan. Connect requests without a timeout are not
       affected. (:github:`127474`)
+
+    * Added an experimental native driver for the Infineon AIROC CYW43439 and CYW55500, enabled
+      with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device over SDIO or gSPI
+      itself instead of through the Wi-Fi Host Driver library, and is a station with open,
+      WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. The driver based on the library
+      stays the default.
+
+  * SNMP
+
+    * New :ref:`SNMPv1 and SNMPv2c agent <snmp_interface>` (:kconfig:option:`CONFIG_SNMP`)
+      with build-time registration of managed objects.
 
 * PTP Clock
 

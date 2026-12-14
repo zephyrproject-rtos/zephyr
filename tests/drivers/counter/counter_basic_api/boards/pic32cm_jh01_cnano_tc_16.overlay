@@ -1,0 +1,69 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* tc@42003000 */
+&tc0 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tc@42003400 */
+&tc1 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tc@42003800 */
+&tc2 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tc@42003c00 */
+&tc3 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tc@42004000 */
+&tc4 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tc@43000800 */
+&tc5 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tc@43000c00 */
+&tc6 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};
+
+/* tc@43001000 */
+&tc7 {
+	compatible = "microchip,tc-g1-counter";
+	max-bit-width = <16>;
+	prescaler = <64>;
+	status = "okay";
+};

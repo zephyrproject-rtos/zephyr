@@ -40,6 +40,7 @@ struct dma_stm32_config {
 	bool support_m2m;
 	uint32_t base;
 	uint32_t max_streams;
+	const uint16_t *irq_numbers;
 #ifdef CONFIG_DMAMUX_STM32
 	uint8_t offset; /* position in the list of dmamux channel list */
 #endif
@@ -99,7 +100,6 @@ bool stm32_dma_is_enabled_stream(DMA_TypeDef *dma, uint32_t id);
 int stm32_dma_disable_stream(DMA_TypeDef *dma, uint32_t id);
 
 #ifdef CONFIG_DMA_STM32_V1
-void stm32_dma_disable_fifo_irq(DMA_TypeDef *dma, uint32_t id);
 bool stm32_dma_check_fifo_mburst(uint32_t msize, uint32_t mburst, uint32_t fifo_level);
 uint32_t stm32_dma_get_fifo_threshold(uint16_t fifo_mode_control);
 uint32_t stm32_dma_get_mburst(struct dma_config *config, bool source_periph);

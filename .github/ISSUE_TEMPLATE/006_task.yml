@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright 2026 Arm Limited and/or its affiliates
+# <open-source-office@arm.com>
+# SPDX-License-Identifier: Apache-2.0
+
+name: Task
+description: Track process, infrastructure or maintenance work
+type: Task
+body:
+  - type: textarea
+    id: task-description
+    attributes:
+      label: Task description
+      placeholder: What needs doing, and how will we know it is done?
+    validations:
+      required: false

@@ -265,6 +265,7 @@ BT_GATT_SERVICE_DEFINE(
 /* Helper to notify a single category */
 static int notify_new_alert_category(struct bt_conn *conn, uint8_t cat)
 {
+	struct new_alert *alert;
 	int rc;
 	int ret;
 
@@ -274,8 +275,11 @@ static int notify_new_alert_category(struct bt_conn *conn, uint8_t cat)
 		return -EAGAIN;
 	}
 
-	rc = bt_gatt_notify_uuid(conn, BT_UUID_GATT_NALRT, ans_svc.attrs, &new_alerts[cat],
-				 sizeof(struct new_alert));
+	alert = &new_alerts[cat];
+
+	rc = bt_gatt_notify_uuid(conn, BT_UUID_GATT_NALRT, ans_svc.attrs, alert,
+				 sizeof(alert->category_id) + sizeof(alert->num_new_alerts) +
+					 strlen(alert->text_string));
 
 	ret = k_mutex_unlock(&new_alert_mutex);
 	__ASSERT(ret == 0, "Unable to unlock mutex (err: %d)", ret);

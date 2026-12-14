@@ -45,6 +45,8 @@ config WIFI_NM_WPA_SUPPLICANT_GLOBAL_HEAP
 	help
 	  Enable this option to use K_HEAP for memory allocations in supplicant.
 
+HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE = 1368
+
 if !WIFI_NM_WPA_SUPPLICANT_GLOBAL_HEAP
 config WIFI_NM_WPA_SUPPLICANT_HEAP
 	int "Dedicated memory pool for wpa_supplicant"
@@ -56,7 +58,13 @@ config WIFI_NM_WPA_SUPPLICANT_HEAP
 	def_int 72000 if WIFI_USAGE_MODE_STA_AP && WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 	def_int 60000 if WIFI_USAGE_MODE_STA_AP
 	def_int 67000 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
-	def_int 41808 if WIFI_NM_WPA_SUPPLICANT_AP
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 1)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP && WIFI_MGMT_AP_MAX_NUM_STA <= 1
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 4)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP && WIFI_MGMT_AP_MAX_NUM_STA <= 4
+	# More than 8 stations need a larger CONFIG_WIFI_NM_WPA_SUPPLICANT_HEAP
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 8)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP
 	def_int 40000 if WIFI_NM_MAX_MANAGED_INTERFACES=2
 	# 30K is mandatory, but might need more for long duration use cases
 	def_int 30000
@@ -68,7 +76,13 @@ config HEAP_MEM_POOL_ADD_SIZE_HOSTAP
 	def_int 60000 if WIFI_USAGE_MODE_STA_AP
 	def_int 55000 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 	def_int 80000 if WIFI_NM_WPA_SUPPLICANT_P2P
-	def_int 41808 if WIFI_NM_WPA_SUPPLICANT_AP
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 1)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP && WIFI_MGMT_AP_MAX_NUM_STA <= 1
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 4)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP && WIFI_MGMT_AP_MAX_NUM_STA <= 4
+	# More than 8 stations need a larger CONFIG_HEAP_MEM_POOL_SIZE
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 8)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP
 	# 30K is mandatory, but might need more for long duration use cases
 	def_int 30000
 
@@ -196,10 +210,11 @@ config WIFI_NM_WPA_SUPPLICANT_WNM
 	bool "Wireless Network Management support"
 	default y
 
-config WIFI_NM_WPA_SUPPLICANT_RRM
-	bool "Radio Resource Management support"
-	default y
 endif
+
+config WIFI_NM_WPA_SUPPLICANT_RRM
+	bool "Radio Resource Management support" if WIFI_NM_WPA_SUPPLICANT_ADVANCED_FEATURES
+	default y if WIFI_NM_WPA_SUPPLICANT_ADVANCED_FEATURES
 
 config WIFI_NM_WPA_SUPPLICANT_NO_6GHZ
 	bool "Disable 6 GHz band support"
@@ -595,6 +610,7 @@ config WIFI_NM_WPA_SUPPLICANT_DPP
 config WIFI_NM_WPA_SUPPLICANT_NAN
 	bool "NAN (Neighbor Awareness Networking) support"
 	depends on !WIFI_NM_WPA_SUPPLICANT_CRYPTO_NONE
+	select WIFI_NM_WPA_SUPPLICANT_RRM
 
 config WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE
 	bool "Dedicated NAN management interface"

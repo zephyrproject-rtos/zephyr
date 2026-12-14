@@ -13,11 +13,14 @@ on:
       - 'scripts/checkpatch.pl'
       - 'scripts/checkpatch/**'
       - 'scripts/ci/check_compliance.py'
+      - 'scripts/ci/check_pr.py'
+      - 'scripts/ci/pr_checks/**'
       - 'scripts/cmake/**'
       - 'scripts/coding_guidelines/**'
       - 'scripts/coredump/**'
       - 'scripts/kconfig/**'
       - 'scripts/schemas/hardening-schema.yaml'
+      - 'scripts/tests/ci/test_check_pr.py'
       - 'scripts/tests/compliance/**'
       - 'scripts/tests/hardenconfig/**'
       - 'samples/net/zperf/scripts/**'
@@ -31,11 +34,14 @@ on:
       - 'scripts/checkpatch.pl'
       - 'scripts/checkpatch/**'
       - 'scripts/ci/check_compliance.py'
+      - 'scripts/ci/check_pr.py'
+      - 'scripts/ci/pr_checks/**'
       - 'scripts/cmake/**'
       - 'scripts/coding_guidelines/**'
       - 'scripts/coredump/**'
       - 'scripts/kconfig/**'
       - 'scripts/schemas/hardening-schema.yaml'
+      - 'scripts/tests/ci/test_check_pr.py'
       - 'scripts/tests/compliance/**'
       - 'scripts/tests/hardenconfig/**'
       - 'samples/net/zperf/scripts/**'
@@ -97,4 +103,5 @@ jobs:
           echo "Run script tests"
           pytest ./scripts/build ./scripts/checkpatch ./scripts/cmake ./scripts/coredump/tests \
               ./scripts/kconfig ./scripts/tests/hardenconfig ./samples/net/zperf/scripts \
-              ./scripts/tests/compliance ./scripts/coding_guidelines
+              ./scripts/tests/compliance ./scripts/coding_guidelines \
+              ./scripts/tests/ci/test_check_pr.py

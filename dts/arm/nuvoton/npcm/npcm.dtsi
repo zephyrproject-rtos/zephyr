@@ -277,6 +277,16 @@
 			reg-io-width = <1>;
 		};
 
+		dsadc: adc@400d1100 {
+			compatible = "nuvoton,npcm-adc";
+			reg = <0x400d1100 0xf00>;
+			interrupts = <21 3>;
+			clocks = <&pcc NPCM_CLOCK_ADC>;
+			vref-mv = <4096>;
+			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
 		twd0: watchdog@400d8000 {
 			compatible = "nuvoton,npcm-watchdog";
 			reg = <0x400d8000 0x20>;

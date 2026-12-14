@@ -323,7 +323,7 @@ static DEVICE_API(counter, xlnx_axi_timer_driver_api) = {
 #define XLNX_AXI_TIMER_INIT(n)						\
 	static void xlnx_axi_timer_config_func_##n(const struct device *dev); \
 									\
-	static struct xlnx_axi_timer_config xlnx_axi_timer_config_##n = { \
+	static const struct xlnx_axi_timer_config xlnx_axi_timer_config_##n = { \
 		.info = {						\
 			.max_top_value =				\
 			GENMASK(DT_INST_PROP(n, xlnx_count_width) - 1, 0), \

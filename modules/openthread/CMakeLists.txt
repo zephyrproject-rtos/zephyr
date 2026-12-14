@@ -310,4 +310,4 @@ if(CONFIG_OPENTHREAD_SETTINGS_RAM OR CONFIG_OPENTHREAD_RADIO_VENDOR_IMPLEMENTATI
   endif()
 endif()
 
-zephyr_link_libraries(${ot_libs})
+target_link_libraries(openthread_platform PUBLIC ${ot_libs})

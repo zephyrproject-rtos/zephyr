@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config SPI_ROCKCHIP
+	bool "Rockchip RK3588 SPI controller"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK3588_SPI_ENABLED
+	depends on CLOCK_CONTROL
+	select PINCTRL
+	select RESET
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_ROCKCHIP_RK3588_SPI),cs-gpios)
+	help
+	  Enable the Rockchip RK3588 SPI controller driver. Supports
+	  interrupt-driven PIO transfers, polling fallback, native/GPIO chip
+	  select, 4/8/16-bit words, CPOL/CPHA, LSB-first, async, and RTIO SPI
+	  APIs.
+
+config SPI_ROCKCHIP_ASYNC_STACK_SIZE
+	int "Stack size for Rockchip SPI completion threads"
+	depends on SPI_ROCKCHIP && SPI_ASYNC
+	default 2048
+	help
+	  Stack size in bytes per controller. The completion thread handles
+	  timeouts, chip-select cleanup and asynchronous callbacks. Include
+	  the application's callback stack requirements when sizing it.

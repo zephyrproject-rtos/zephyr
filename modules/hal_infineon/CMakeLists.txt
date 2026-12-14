@@ -65,6 +65,7 @@ if(CONFIG_SOC_FAMILY_INFINEON_EDGE)
   if(CONFIG_CPU_CORTEX_M33 AND CONFIG_TRUSTED_EXECUTION_SECURE)
     # Use secure device in cy_device_headers
     zephyr_library_compile_definitions(COMPONENT_SECURE_DEVICE)
+    add_subdirectory(se-rt-services-utils)
   endif()
 
   if(CONFIG_CPU_CORTEX_M33 AND CONFIG_TRUSTED_EXECUTION_NONSECURE)
@@ -139,7 +140,7 @@ if(CONFIG_SOC_DIE_PSC3M8)
 endif()
 
 ## Add Wi-Fi assets for AIROC devices
-if(CONFIG_WIFI_AIROC)
+if(CONFIG_WIFI_AIROC_WHD)
   add_subdirectory(whd-expansion)
 
   if(NOT CONFIG_SOC_FAMILY_INFINEON_CAT1

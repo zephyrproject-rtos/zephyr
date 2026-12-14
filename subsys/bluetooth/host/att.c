@@ -2663,11 +2663,16 @@ static uint8_t att_exec_write_rsp(struct bt_att_chan *chan, uint8_t flags)
 		LOG_DBG("buf %p handle 0x%04x offset %u", buf, handle, data->offset);
 
 		net_buf_simple_reset(&reassembled_data);
-		net_buf_simple_add_mem(&reassembled_data, buf->data, buf->len);
 
-		err = exec_write_reassemble(handle, data->offset,
-					    &chan->att->prep_queue,
-					    &reassembled_data);
+		if (buf->len > net_buf_simple_tailroom(&reassembled_data)) {
+			err = BT_ATT_ERR_INVALID_ATTRIBUTE_LEN;
+		} else {
+			(void)net_buf_simple_add_mem(&reassembled_data, buf->data, buf->len);
+
+			err = exec_write_reassemble(handle, data->offset, &chan->att->prep_queue,
+						    &reassembled_data);
+		}
+
 		if (err != BT_ATT_ERR_SUCCESS) {
 			/* Discard queued buffers */
 			net_buf_unref(buf);
@@ -3183,6 +3188,20 @@ static att_type_t att_op_get_type(uint8_t op)
 	return ATT_UNKNOWN;
 }
 
+/* Largest ATT PDU accepted on a bearer. A PDU is at most ATT_MTU octets long,
+ * which is at most the local Rx MTU that the bearer may negotiate. L2CAP Basic
+ * mode on the unenhanced LE bearer does not enforce any MTU, so this is also
+ * the bound on what is copied out of a received PDU into the ATT buffers.
+ */
+static uint16_t att_chan_max_rx_pdu(struct bt_att_chan *att_chan)
+{
+	if (bt_att_is_enhanced(att_chan) || att_chan_is_br(att_chan)) {
+		return att_chan_get_rx_mtu(att_chan);
+	}
+
+	return BT_LOCAL_ATT_MTU_UATT;
+}
+
 static int bt_att_recv(struct bt_l2cap_chan *chan, struct net_buf *buf)
 {
 	struct bt_att_chan *att_chan = ATT_CHAN(chan);
@@ -3230,6 +3249,10 @@ static int bt_att_recv(struct bt_l2cap_chan *chan, struct net_buf *buf)
 
 	if (buf->len < handler->expect_len) {
 		LOG_ERR("Invalid len %u for code 0x%02x", buf->len, hdr->code);
+		err = BT_ATT_ERR_INVALID_PDU;
+	} else if (buf->len + sizeof(*hdr) > att_chan_max_rx_pdu(att_chan)) {
+		LOG_WRN("Too long ATT PDU (%zu) received for code 0x%02x",
+			buf->len + sizeof(*hdr), hdr->code);
 		err = BT_ATT_ERR_INVALID_PDU;
 	} else {
 		err = handler->func(att_chan, buf);

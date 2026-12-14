@@ -40,7 +40,7 @@ struct ptp_default_ds {
 	uint8_t		       priority1;
 	/** Parameter used in the execution BTCA. */
 	uint8_t		       priority2;
-	/** ID number of the instance in a domain. */
+	/** Domain number of the PTP instance. */
 	uint8_t		       domain;
 	/** sdoId attribute. */
 	uint16_t	       sdo_id: 12;

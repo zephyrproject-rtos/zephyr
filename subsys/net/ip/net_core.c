@@ -375,7 +375,7 @@ static inline int check_ip(struct net_pkt *pkt)
 		if (net_ipv4_is_addr_loopback_raw(NET_IPV4_HDR(pkt)->dst) ||
 		    (net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt),
 						NET_IPV4_HDR(pkt)->dst) == false &&
-		     net_ipv4_is_my_addr_raw(NET_IPV4_HDR(pkt)->dst))) {
+		     net_if_ipv4_addr_lookup_raw(NET_IPV4_HDR(pkt)->dst, NULL) != NULL)) {
 			struct net_in_addr addr;
 
 			/* Swap the addresses so that in receiving side

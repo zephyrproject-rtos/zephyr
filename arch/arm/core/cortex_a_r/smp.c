@@ -93,7 +93,7 @@ static uint32_t cpu_map[CONFIG_MP_MAX_NUM_CPUS] = {
 
 #ifdef CONFIG_ARM_MPU
 extern int z_arm_mpu_init(void);
-extern void z_arm_configure_static_mpu_regions(void);
+extern int z_arm_configure_static_mpu_regions(void);
 #elif defined(CONFIG_ARM_AARCH32_MMU)
 extern int z_arm_mmu_init(bool is_primary_core);
 #endif
@@ -213,8 +213,13 @@ void arch_secondary_cpu_init(void)
 	/*! TODO: Unify mpu and mmu initialization function
 	 *  \todo Unify mpu and mmu initialization function
 	 */
-	z_arm_mpu_init();
-	z_arm_configure_static_mpu_regions();
+	if (z_arm_mpu_init() != 0) {
+		/* Do not enable an invalid MPU configuration. */
+		k_fatal_halt(K_ERR_KERNEL_PANIC);
+	}
+	if (z_arm_configure_static_mpu_regions() != 0) {
+		k_fatal_halt(K_ERR_KERNEL_PANIC);
+	}
 #elif defined(CONFIG_ARM_AARCH32_MMU)
 	z_arm_mmu_init(false);
 #endif

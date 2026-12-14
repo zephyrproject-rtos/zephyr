@@ -24,9 +24,9 @@ LOG_MODULE_REGISTER(gpio_aw9523b, CONFIG_GPIO_LOG_LEVEL);
 #define AW9523B_REG_OUTPUT(n)     (AW9523B_REG_OUTPUT0 + n)
 
 enum read_write_toggle_t {
-	READ,
-	WRITE,
-	TOGGLE,
+	AW9523B_READ,
+	AW9523B_WRITE,
+	AW9523B_TOGGLE,
 };
 
 struct gpio_aw9523b_config {
@@ -175,13 +175,13 @@ static int gpio_aw9523b_port_read_write_toggle(const struct device *dev, gpio_po
 		goto end;
 	}
 
-	if (mode == READ) {
+	if (mode == AW9523B_READ) {
 		goto end;
 	}
 
 	old_value = sys_get_le16(buf);
 
-	if (mode == WRITE) {
+	if (mode == AW9523B_WRITE) {
 		new_value = (old_value & ~mask) | (*value & mask);
 	} else {
 		new_value = (old_value & ~mask) | (~old_value & mask);
@@ -202,7 +202,7 @@ static int gpio_aw9523b_port_read_write_toggle(const struct device *dev, gpio_po
 end:
 	k_sem_give(aw9523b_get_lock(config->mfd_dev));
 
-	if (err == 0 && mode == READ) {
+	if (err == 0 && mode == AW9523B_READ) {
 		*value = sys_get_le16(buf);
 	}
 
@@ -211,18 +211,18 @@ end:
 
 static int gpio_aw9523b_port_get_raw(const struct device *dev, gpio_port_value_t *value)
 {
-	return gpio_aw9523b_port_read_write_toggle(dev, UINT16_MAX, value, READ);
+	return gpio_aw9523b_port_read_write_toggle(dev, UINT16_MAX, value, AW9523B_READ);
 }
 
 static int gpio_aw9523b_port_set_masked_raw(const struct device *dev, gpio_port_pins_t mask,
 					    gpio_port_value_t value)
 {
-	return gpio_aw9523b_port_read_write_toggle(dev, mask, &value, WRITE);
+	return gpio_aw9523b_port_read_write_toggle(dev, mask, &value, AW9523B_WRITE);
 }
 
 static int gpio_aw9523b_port_set_bits_raw(const struct device *dev, gpio_port_pins_t pins)
 {
-	return gpio_aw9523b_port_read_write_toggle(dev, pins, &pins, WRITE);
+	return gpio_aw9523b_port_read_write_toggle(dev, pins, &pins, AW9523B_WRITE);
 }
 
 static int gpio_aw9523b_port_clear_bits_raw(const struct device *dev, gpio_port_pins_t pins)
@@ -230,12 +230,13 @@ static int gpio_aw9523b_port_clear_bits_raw(const struct device *dev, gpio_port_
 	const gpio_port_value_t zero = 0;
 
 	/* If WRITE is specified, this pointer is used for reading only. It can cast. */
-	return gpio_aw9523b_port_read_write_toggle(dev, pins, (gpio_port_value_t *)&zero, WRITE);
+	return gpio_aw9523b_port_read_write_toggle(dev, pins, (gpio_port_value_t *)&zero,
+						   AW9523B_WRITE);
 }
 
 static int gpio_aw9523b_port_toggle_bits(const struct device *dev, gpio_port_pins_t pins)
 {
-	return gpio_aw9523b_port_read_write_toggle(dev, pins, NULL, TOGGLE);
+	return gpio_aw9523b_port_read_write_toggle(dev, pins, NULL, AW9523B_TOGGLE);
 }
 
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios)

@@ -13,10 +13,11 @@
 #define HEXAGON_HVX_VLEN 128U
 
 /*
- * Cause 0x16 handler. Returns true if the faulting packet can run again,
+ * Cause 0x16 handler. @p irqs_enabled tells whether the trapping code had
+ * interrupts enabled. Returns true if the faulting packet can run again,
  * false if HVX can't be used here and the exception is fatal.
  */
-bool z_hexagon_hvx_trap(void);
+bool z_hexagon_hvx_trap(bool irqs_enabled);
 
 /* Free @p thread's context and saved state, interrupts must be locked */
 void z_hexagon_hvx_thread_release(struct k_thread *thread);

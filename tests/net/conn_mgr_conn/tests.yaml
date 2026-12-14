@@ -6,3 +6,9 @@ tests:
     tags:
       - net
       - iface
+  net.conn_mgr.conn.direct_events:
+    extra_configs:
+      - CONFIG_NET_MGMT_EVENT_DIRECT=y
+    tags:
+      - net
+      - iface

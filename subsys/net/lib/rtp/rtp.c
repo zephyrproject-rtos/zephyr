@@ -18,6 +18,9 @@ LOG_MODULE_REGISTER(rtp, CONFIG_RTP_LOG_LEVEL);
 
 #define API_LOCK_TIMEOUT K_MSEC(100)
 
+/* DSCP is a 6-bit field */
+#define RTP_DSCP_MAX 63U
+
 static int rtp_session_start_rx(struct rtp_session *session)
 {
 	int ret;
@@ -315,6 +318,7 @@ int rtp_session_init(struct rtp_session *session, struct net_if *iface,
 	memcpy(&rtp_context->sock_addr, sock_addr, addr_size);
 	rtp_context->role = role;
 	rtp_context->payload_type = payload_type;
+	rtp_context->dscp = 0;
 	rtp_context->callback = callback;
 	rtp_context->user_data = user_data;
 
@@ -491,6 +495,30 @@ unlock:
 	(void)k_mutex_unlock(&session->lock);
 	return ret;
 #endif /* CONFIG_RTP_MAX_CSRC_COUNT == 0 */
+}
+
+int rtp_session_set_dscp(struct rtp_session *session, uint8_t dscp)
+{
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_NET_IP_DSCP_ECN)) {
+		return -ENOTSUP;
+	}
+
+	if (session == NULL || dscp > RTP_DSCP_MAX) {
+		return -EINVAL;
+	}
+
+	ret = k_mutex_lock(&session->lock, API_LOCK_TIMEOUT);
+	if (ret < 0) {
+		NET_DBG("Failed to take session lock (%d)", ret);
+		return ret;
+	}
+
+	session->rtp_context.dscp = dscp;
+
+	(void)k_mutex_unlock(&session->lock);
+	return 0;
 }
 
 int rtp_session_send(struct rtp_session *session, void *data, size_t len, uint32_t delta_ts,

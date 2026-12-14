@@ -23,6 +23,7 @@
 		zephyr,flash = &flash0;
 		zephyr,code-partition = &slot0_partition;
 		zephyr,canbus = &twai0;
+		zephyr,ieee802154 = &ieee802154;
 	};
 
 	aliases {
@@ -113,6 +114,10 @@
 };
 
 &wifi {
+	status = "okay";
+};
+
+&ieee802154 {
 	status = "okay";
 };
 

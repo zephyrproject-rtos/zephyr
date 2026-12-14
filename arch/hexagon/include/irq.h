@@ -7,8 +7,10 @@
 #ifndef ZEPHYR_ARCH_HEXAGON_INCLUDE_IRQ_H_
 #define ZEPHYR_ARCH_HEXAGON_INCLUDE_IRQ_H_
 
+#ifndef _ASMLANGUAGE
 #include <zephyr/irq.h>
 #include <zephyr/sw_isr_table.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +29,15 @@ extern "C" {
 /* Interrupt priority levels (0-63, 0 is highest) */
 #define HEXAGON_IRQ_PRIORITY_HIGHEST 0
 #define HEXAGON_IRQ_PRIORITY_LOWEST  63
+
+/*
+ * Software trigger for irq_offload. The lowest device IRQ is the timer at
+ * 0x0c, so IRQ 0 is free.
+ */
+#define HEXAGON_IRQ_OFFLOAD_LINE 0
+
+/* The scheduler IPI of CPU n is IRQ HEXAGON_IPI_IRQ_BASE + n */
+#define HEXAGON_IPI_IRQ_BASE 26
 
 #ifndef _ASMLANGUAGE
 

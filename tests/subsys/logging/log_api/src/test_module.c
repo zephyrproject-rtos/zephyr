@@ -20,3 +20,9 @@ void test_func(void)
 	LOG_DBG(TEST_DBG_MSG);
 	LOG_ERR(TEST_ERR_MSG);
 }
+
+/* Never called, so the linker drops it. Its log string must be dropped too. */
+void test_func_unused(void)
+{
+	LOG_ERR(TEST_UNUSED_MSG);
+}

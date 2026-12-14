@@ -17,6 +17,21 @@ tests:
     extra_args:
       - platform:ek_ra8m1/r7fa8m1ahecbd:SHIELD=pmod_sd
       - platform:ek_ra8p1/r7ka8p1kflcac/cm85:SHIELD=pmod_sd
+  drivers.disk.disk_performance.stm32_sdmmc_legacy:
+    harness_config:
+      fixture: fixture_sdhc
+    tags: sdhc
+    extra_configs:
+      - CONFIG_SDMMC_STM32=y
+      - CONFIG_SDMMC_STM32_CLOCK_CHECK=n
+      - CONFIG_SDMMC_SUBSYS=n
+    platform_allow:
+      - stm32h573i_dk/stm32h573xx
+      - stm32h7s78_dk/stm32h7s7xx
+      - stm32l562e_dk/stm32l562xx
+      - stm32n6570_dk/stm32n657xx/sb
+      - stm32h5f5j_dk/stm32h5f5xx
+      - stm32h747i_disco/stm32h747xx/m7
   drivers.disk.disk_performance.disk.nvme:
     platform_allow: qemu_x86_64
   drivers.disk.disk_performance.disk.memc_ram:

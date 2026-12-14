@@ -7,6 +7,8 @@
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/net_context.h>
+#include <zephyr/net/net_pkt.h>
+#include <zephyr/net/net_pkt_filter.h>
 #include <zephyr/net/rtp.h>
 #ifdef CONFIG_SRTP
 #include <zephyr/net/srtp.h>
@@ -81,10 +83,33 @@ static bool header_extension;
 static bool marker;
 static bool zero_payload;
 
+static uint8_t expected_dscp;
+static uint8_t received_dscp = UINT8_MAX;
+static uint8_t received_priority = UINT8_MAX;
+
+static bool capture_dscp(struct net_pkt *pkt, void *user_data)
+{
+	ARG_UNUSED(user_data);
+
+	received_dscp = net_pkt_ip_dscp(pkt);
+	/* The loopback interface keeps the priority the packet was sent with */
+	received_priority = net_pkt_priority(pkt);
+
+	return true;
+}
+
+static NPF_LOCAL_IN_MATCH(dscp_capture, capture_dscp, NULL);
+static NPF_RULE(capture_dscp_rule, NET_OK, dscp_capture);
+
 static void rtp_cb(struct rtp_session *session, struct rtp_packet *packet, void *user_data)
 {
 	ARG_UNUSED(session);
 	ARG_UNUSED(user_data);
+
+	zassert_equal(received_dscp, expected_dscp);
+	zassert_equal(received_priority, expected_dscp >> 3);
+	received_dscp = UINT8_MAX;
+	received_priority = UINT8_MAX;
 
 	if (!first_packet) {
 		zassert_equal(packet->header.seq - 1, prev_seq_num);
@@ -138,6 +163,10 @@ ZTEST(rtp_tests, test_api)
 	zassert_not_ok(rtp_session_stop(NULL));
 	zassert_not_ok(rtp_session_send(NULL, NULL, 0, 0, 0, 0, NULL, NULL));
 	zassert_not_ok(rtp_session_send_simple(NULL, NULL, 0, 0));
+	zassert_not_ok(rtp_session_set_dscp(NULL, 0));
+
+	/* DSCP is a 6-bit field */
+	zassert_not_ok(rtp_session_set_dscp(&test_rtp_session, 64));
 
 	/* Initialise header extension with data not aligned to uint32_t */
 	zassert_not_ok(rtp_init_header_extension(&x_hdr, 0xBEEF, x_data, 1));
@@ -207,6 +236,28 @@ ZTEST(rtp_tests, test_loopback)
 	zero_payload = true;
 	zassert_ok(rtp_session_send(&test_rtp_session, NULL, 0, 0, N_PADDING, RTP_MARKER, &x_hdr,
 				    NULL));
+	zassert_ok(k_sem_take(&rtp_rx_sem, RX_TIMEOUT));
+}
+
+ZTEST(rtp_tests, test_loopback_dscp)
+{
+	k_sem_reset(&rtp_rx_sem);
+	first_packet = true;
+	padding = false;
+	header_extension = false;
+	marker = false;
+	zero_payload = false;
+
+	/* Expedited Forwarding */
+	expected_dscp = 46;
+	zassert_ok(rtp_session_set_dscp(&test_rtp_session, expected_dscp));
+	zassert_ok(rtp_session_start(&test_rtp_session));
+
+#if CONFIG_RTP_MAX_CSRC_COUNT > 0
+	zassert_ok(rtp_session_add_csrc(&test_rtp_session, CSRC));
+#endif
+
+	zassert_ok(rtp_session_send_simple(&test_rtp_session, payload, payload_len, DELTA_TS));
 	zassert_ok(k_sem_take(&rtp_rx_sem, RX_TIMEOUT));
 }
 
@@ -385,6 +436,8 @@ static void *rtp_tests_setup(void)
 		sockaddr_in6->sin6_port = net_htons(RTP_PORT);
 	}
 
+	npf_append_local_in_recv_rule(&capture_dscp_rule);
+
 	test_session_init();
 
 	return NULL;
@@ -395,6 +448,10 @@ static void rtp_tests_after(void *f)
 	ARG_UNUSED(f);
 
 	zassert_ok(rtp_session_stop(&test_rtp_session));
+
+	/* Back to the default DSCP for the next test, also when this one failed */
+	expected_dscp = 0;
+	zassert_ok(rtp_session_set_dscp(&test_rtp_session, expected_dscp));
 }
 
 ZTEST_SUITE(rtp_tests, NULL, rtp_tests_setup, NULL, rtp_tests_after, NULL);

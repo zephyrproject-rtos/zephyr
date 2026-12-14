@@ -1938,7 +1938,8 @@ enum ptp_port_event ptp_port_event_gen(struct ptp_port *port, int idx)
 		return PTP_EVT_NONE;
 	}
 
-	if (ptp_port_id_eq(&msg->header.src_port_id, &port->port_ds.id)) {
+	if ((msg->header.domain_number != ptp_clock_default_ds()->domain) ||
+	    ptp_port_id_eq(&msg->header.src_port_id, &port->port_ds.id)) {
 		ptp_msg_unref(msg);
 		return PTP_EVT_NONE;
 	}

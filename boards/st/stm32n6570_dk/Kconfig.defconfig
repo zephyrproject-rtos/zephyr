@@ -8,6 +8,9 @@ if BOARD_STM32N6570_DK
 configdefault ETH_DRIVER
 	default y
 
+configdefault SDMMC_STM32
+	default n
+
 configdefault OTP
 	default y if ETH_STM32_HAL && NVMEM
 

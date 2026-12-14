@@ -41,6 +41,10 @@ endif
 config FLASH_FILL_BUFFER_SIZE
 	default 16 if FLASH
 
+# storage_partition_rram has a 16-byte erase block; use 4 KiB NVS sectors.
+configdefault SETTINGS_NVS_SECTOR_SIZE_MULT
+	default 256 if BOARD_KIT_PSE84_EVAL_PSE846GPS2DBZC4A_M33
+
 # The extended boot of PSE84 validates a 0x400-byte MCUBoot-format header
 # at the start of the first image. ROM_START_OFFSET reserves space in the
 # ELF for imgtool to write the header into during signing. TF-M also reserves

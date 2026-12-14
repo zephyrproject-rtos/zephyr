@@ -186,7 +186,7 @@ static int wdt_npm6001_init(const struct device *dev)
 		.bus = I2C_DT_SPEC_GET(DT_INST_PARENT(n)),                     \
 	};                                                                     \
                                                                                \
-	DEVICE_DT_INST_DEFINE(n, &wdt_npm6001_init, NULL, NULL,                \
+	DEVICE_DT_INST_DEFINE(n, wdt_npm6001_init, NULL, NULL,                 \
 			      &wdt_npm6001_config##n, POST_KERNEL,             \
 			      CONFIG_WDT_NPM6001_INIT_PRIORITY,                \
 			      &wdt_npm6001_api);

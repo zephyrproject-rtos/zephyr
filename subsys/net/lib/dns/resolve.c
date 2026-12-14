@@ -105,7 +105,10 @@ static inline unsigned int dns_query_type_raw(enum dns_query_type type)
 }
 
 static K_MUTEX_DEFINE(lock);
-static struct dns_resolve_context dns_default_ctx;
+/* The lock is valid from boot, the context can be used before it is set up */
+static struct dns_resolve_context dns_default_ctx = {
+	.lock = Z_MUTEX_INITIALIZER(dns_default_ctx.lock),
+};
 
 /* Must be invoked with context lock held */
 static int dns_write(struct dns_resolve_context *ctx,

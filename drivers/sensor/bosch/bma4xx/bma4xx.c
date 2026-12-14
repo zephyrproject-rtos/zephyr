@@ -277,18 +277,18 @@ static int bma4xx_chip_init(const struct device *dev)
 	LOG_DBG("chip_id is 0x%02x", bma4xx->chip_id);
 
 	switch (bma4xx->chip_id) {
-	case BMA4XX_CHIP_ID_BMA423:
-		LOG_WRN("Driver tested for BMA422/BMA400. Check for unintended operation.");
-	case BMA4XX_CHIP_ID_BMA400:
 	case BMA4XX_CHIP_ID_BMA422:
 		break;
+	case BMA4XX_CHIP_ID_BMA423:
+		LOG_WRN("Driver tested for BMA422. Check for unintended operation.");
+		break;
+	case BMA4XX_CHIP_ID_BMA400:
+		/* The BMA400 has a completely different register map */
+		LOG_ERR("BMA400 not supported by this driver, use compatible \"bosch,bma400\"");
+		return -ENODEV;
 	default:
 		LOG_ERR("Chip id (0x%02X) not supported", bma4xx->chip_id);
 		return -ENODEV;
-	}
-
-	if (bma4xx->chip_id != BMA4XX_CHIP_ID_BMA422) {
-		LOG_WRN("Driver tested for BMA422. Check for unintended operation.");
 	}
 
 	/* Issue soft reset command */

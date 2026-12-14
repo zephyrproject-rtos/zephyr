@@ -405,13 +405,14 @@ static int dma_xilinx_adma_stop(const struct device *dev, uint32_t channel)
 static int dma_xilinx_adma_get_status(const struct device *dev, uint32_t channel,
 				      struct dma_status *stat)
 {
+	const struct dma_xilinx_adma_config *cfg = dev->config;
 	struct dma_xilinx_adma_data *data = dev->data;
 	volatile struct dma_xilinx_adma_registers *reg =
 		(struct dma_xilinx_adma_registers *)DEVICE_MMIO_GET(dev);
 	k_spinlock_key_t key;
 	uint32_t status;
 
-	if (!stat) {
+	if (channel != cfg->channel_id || !stat) {
 		return -EINVAL;
 	}
 

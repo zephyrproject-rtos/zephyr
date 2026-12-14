@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 description: |
-  Bosch BMA4xx 3-axis acceleration sensors in SPI mode.  See more info at:
+  Bosch BMA42x 3-axis acceleration sensors in SPI mode.  See more info at:
   https://www.bosch-sensortec.com/products/motion-sensors/accelerometers/
+
+  This binding is for the BMA42x family (e.g. BMA422, BMA423). The BMA400
+  has a different register map and is NOT supported: use the
+  "bosch,bma400" compatible instead.
 
   SPI mode is currently NOT supported in the driver but is specified in the
   bindings for ease of future expansion.

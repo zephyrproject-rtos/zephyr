@@ -269,7 +269,7 @@ static DEVICE_API(wdt, siwx91x_wdt_driver_api) = {
 		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(inst, clkid),          \
 		.irq_config = siwx91x_wdt_irq_configure_##inst,                                    \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &siwx91x_wdt_init, NULL, &siwx91x_wdt_data_##inst,             \
+	DEVICE_DT_INST_DEFINE(inst, siwx91x_wdt_init, NULL, &siwx91x_wdt_data_##inst,              \
 			      &siwx91x_wdt_config_##inst, PRE_KERNEL_1,                            \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &siwx91x_wdt_driver_api);
 

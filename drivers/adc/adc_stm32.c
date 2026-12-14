@@ -835,6 +835,14 @@ static int adc_stm32_enable(ADC_TypeDef *adc)
 	LL_ADC_Enable(adc);
 #endif
 
+#ifdef LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US
+	if ((LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc)) &
+	     LL_ADC_PATH_INTERNAL_TEMPSENSOR) != 0U) {
+		/* The temperature sensor buffer needs to stabilize after enabling the ADC. */
+		k_busy_wait(LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US);
+	}
+#endif
+
 	return 0;
 }
 
@@ -2610,7 +2618,7 @@ static void adc_stm32_disable_analog_supply(void)
 }
 #endif
 
-static int adc_sub_stm32_init(const struct device *dev)
+static int adc_sub_stm32_init_internal(const struct device *dev, bool wakeup)
 {
 	struct adc_sub_stm32_data *data = dev->data;
 	const struct adc_sub_stm32_cfg *config = dev->config;
@@ -2726,7 +2734,7 @@ static int adc_sub_stm32_init(const struct device *dev)
 #endif /* HAS_CALIBRATION */
 
 #ifdef CONFIG_ADC_STM32_VREFINT_CALIBRATE
-	if (adc_stm32_is_vrefint_owner(dev)) {
+	if (adc_stm32_is_vrefint_owner(dev) && !wakeup) {
 		int merr = adc_stm32_vrefint_measure(dev);
 
 		if (merr != 0) {
@@ -2750,6 +2758,16 @@ static int adc_sub_stm32_init(const struct device *dev)
 #endif /* CONFIG_ADC_STM32_INJECTED_CHANNELS */
 
 	return 0;
+}
+
+static int adc_sub_stm32_init(const struct device *dev)
+{
+	return adc_sub_stm32_init_internal(dev, false);
+}
+
+static inline int adc_sub_stm32_resume(const struct device *dev)
+{
+	return adc_sub_stm32_init_internal(dev, true);
 }
 
 static int adc_stm32_init(const struct device *dev)
@@ -2842,7 +2860,7 @@ static int adc_stm32_pm_action(const struct device *dev,
 			return err;
 		}
 
-		return adc_sub_stm32_init(dev);
+		return adc_sub_stm32_resume(dev);
 	case PM_DEVICE_ACTION_SUSPEND:
 		return adc_stm32_suspend_setup(dev);
 	default:

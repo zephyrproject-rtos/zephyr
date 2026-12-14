@@ -16,6 +16,8 @@
 /* System Level Control Registers (SLCR) */
 #define SLCR_UNLOCK     0x0008
 #define SLCR_UNLOCK_KEY 0xdf0d
+#define SLCR_PSS_RST_CTRL 0x0200
+#define SLCR_SOFT_RST     BIT(0)
 #define AXI_GPIO_MMU_ENTRY(id)\
 	MMU_REGION_FLAT_ENTRY("axigpio",\
 			      DT_REG_ADDR(id),\
@@ -38,6 +40,12 @@ static const struct arm_mmu_region mmu_regions[] = {
 			      MT_STRONGLY_ORDERED | MPERM_R | MPERM_W),
 	/* ARM Arch timer, GIC are covered by the MPCore mapping */
 
+#if defined(CONFIG_REBOOT) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(slcr))
+	MMU_REGION_FLAT_ENTRY("slcr",
+			      DT_REG_ADDR(DT_NODELABEL(slcr)),
+			      DT_REG_SIZE(DT_NODELABEL(slcr)),
+			      MT_STRONGLY_ORDERED | MPERM_R | MPERM_W),
+#endif
 DT_FOREACH_STATUS_OKAY(xlnx_xps_gpio_1_00_a, AXI_GPIO_MMU_ENTRY)
 
 };
@@ -46,6 +54,19 @@ const struct arm_mmu_config mmu_config = {
 	.num_regions = ARRAY_SIZE(mmu_regions),
 	.mmu_regions = mmu_regions,
 };
+
+#if defined(CONFIG_REBOOT) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(slcr))
+void sys_arch_reboot(int type)
+{
+	mm_reg_t base = DT_REG_ADDR(DT_NODELABEL(slcr));
+
+	/* Both reboot types use the processing system software reset. */
+	ARG_UNUSED(type);
+	sys_write32(SLCR_UNLOCK_KEY, base + SLCR_UNLOCK);
+	sys_write32(SLCR_SOFT_RST, base + SLCR_PSS_RST_CTRL);
+	__DSB();
+}
+#endif
 
 /* Platform-specific early initialization */
 

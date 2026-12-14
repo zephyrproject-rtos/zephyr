@@ -1186,7 +1186,11 @@ static const struct dma_mcux_lpc_config dma_##n##_config = {		\
 		dma_##n##_channel_index_arr				\
 				[DT_INST_PROP(n, dma_channels)] = {0};	\
 									\
+	static ATOMIC_DEFINE(dma_##n##_channels_atomic,			\
+			     DT_INST_PROP(n, dma_channels));		\
+									\
 	static struct dma_mcux_lpc_dma_data dma_data_##n = {		\
+		.ctx.atomic = dma_##n##_channels_atomic,		\
 		.channel_data = dma_##n##_channel_data_arr,		\
 		.channel_index = dma_##n##_channel_index_arr,		\
 		.otrig_array = dma_##n##_otrig_arr,			\

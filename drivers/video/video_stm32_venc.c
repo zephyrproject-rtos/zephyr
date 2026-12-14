@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <stdlib.h>
+#include <stm32_ll_rcc.h>
 
 #include <zephyr/cache.h>
 #include <zephyr/drivers/video.h>
@@ -465,6 +466,16 @@ static int stm32_venc_enable_clock(const struct device *dev)
 	if (clock_control_on(clk, (clock_control_subsys_t)&config->pclken) != 0) {
 		return -EIO;
 	}
+
+#if defined(CONFIG_SOC_SERIES_STM32N6X)
+	/*
+	 * Workaround for erratum "Unable to enable VENC clock independently":
+	 * the APB5 clock must be explicitly enabled in addition to VENCEN bit.
+	 * Refer to the STM32N6xxxx device Errata Sheet for details (ES0620).
+	 */
+	LL_BUS_EnableClock(LL_APB5);
+	LL_BUS_EnableClockLowPower(LL_APB5);
+#endif
 
 	return 0;
 }

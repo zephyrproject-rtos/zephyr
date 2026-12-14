@@ -20,6 +20,9 @@ config PTP_PRIORITY1
 config PTP_PRIORITY2
 	default 128
 
+configdefault PTP_DOMAIN_NUMBER
+	default 0
+
 config PRECISION_TIMING_PI_KP
 	default 700
 
@@ -37,5 +40,11 @@ config PTP_PEER_DELAY_MAX_NS
 
 config PTP_SYNC_LOG_INTERVAL
 	default 0
+
+if !PTP
+
+source "subsys/net/lib/ptp/Kconfig.domain"
+
+endif # !PTP
 
 source "Kconfig.zephyr"

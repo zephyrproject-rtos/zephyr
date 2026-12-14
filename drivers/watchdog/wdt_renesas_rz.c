@@ -449,7 +449,7 @@ static DEVICE_API(wdt, wdt_rz_api) = {
 		return 0;                                                                          \
 	}                                                                                          \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &wdt_rz_init_##inst, NULL, &wdt_rz_data_##inst,                \
+	DEVICE_DT_INST_DEFINE(inst, wdt_rz_init_##inst, NULL, &wdt_rz_data_##inst,                 \
 			      &wdt_rz_config_##inst, POST_KERNEL,                                  \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &wdt_rz_api);
 

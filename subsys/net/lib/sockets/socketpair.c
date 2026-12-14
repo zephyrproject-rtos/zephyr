@@ -1275,17 +1275,50 @@ static ssize_t spair_recvfrom(void *obj, void *buf, size_t max_len,
 	return spair_read(obj, buf, max_len);
 }
 
+static int spair_get_int_opt(void *optval, net_socklen_t *optlen, int value)
+{
+	if (optval == NULL) {
+		errno = EFAULT;
+		return -1;
+	}
+
+	if (optlen == NULL || *optlen != sizeof(int)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	*(int *)optval = value;
+
+	return 0;
+}
+
 static int spair_getsockopt(void *obj, int level, int optname,
 			    void *optval, net_socklen_t *optlen)
 {
 	ARG_UNUSED(obj);
-	ARG_UNUSED(level);
-	ARG_UNUSED(optname);
-	ARG_UNUSED(optval);
-	ARG_UNUSED(optlen);
 
-	errno = ENOPROTOOPT;
-	return -1;
+	if (level != ZSOCK_SOL_SOCKET) {
+		errno = ENOPROTOOPT;
+		return -1;
+	}
+
+	switch (optname) {
+	case ZSOCK_SO_TYPE:
+		return spair_get_int_opt(optval, optlen, NET_SOCK_STREAM);
+
+	case ZSOCK_SO_ERROR:
+		return spair_get_int_opt(optval, optlen, 0);
+
+	case ZSOCK_SO_PROTOCOL:
+		return spair_get_int_opt(optval, optlen, 0);
+
+	case ZSOCK_SO_DOMAIN:
+		return spair_get_int_opt(optval, optlen, NET_AF_UNIX);
+
+	default:
+		errno = ENOPROTOOPT;
+		return -1;
+	}
 }
 
 static int spair_setsockopt(void *obj, int level, int optname,

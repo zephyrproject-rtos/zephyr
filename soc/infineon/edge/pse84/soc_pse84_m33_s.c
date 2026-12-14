@@ -12,6 +12,7 @@
 #include <zephyr/device.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 
 #include "soc.h"
 #include <cy_sysint.h>
@@ -19,6 +20,9 @@
 #include <cy_pdl.h>
 
 #include <pse84_boot.h>
+#include <pse84_s_mpc.h>
+
+LOG_MODULE_REGISTER(soc, CONFIG_SOC_LOG_LEVEL);
 
 static void systeminit_enable_clocks(void)
 {
@@ -98,8 +102,15 @@ void soc_late_init_hook(void)
  * because it will handle the SAU initialization itself.
  */
 #if !defined(CONFIG_MCUBOOT)
+	int err;
+
 	/* SAU Init */
 	cy_sau_init();
+
+	err = mpc_rram_init();
+	if (err != 0) {
+		LOG_ERR("RRAM MPC configuration failed (%d)", err);
+	}
 #endif
 
 #if defined(CONFIG_SOC_PSE84_M55_ENABLE)

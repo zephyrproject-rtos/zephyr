@@ -111,16 +111,16 @@ struct flash_andes_qspi_xip_data {
 #endif
 };
 
-#define flash_andes_qspi_xip_cmd_read(dev, opcode, dest, length)                                   \
-	flash_andes_qspi_xip_access(dev, opcode, 0, 0, dest, length)
-#define flash_andes_qspi_xip_cmd_write_data(dev, opcode, src, length)                              \
-	flash_andes_qspi_xip_access(dev, opcode, ANDES_ACCESS_WRITE, 0, src, length)
-#define flash_andes_qspi_xip_cmd_write(dev, opcode)                                                \
-	flash_andes_qspi_xip_access(dev, opcode, ANDES_ACCESS_WRITE, 0, NULL, 0)
-#define flash_andes_qspi_xip_cmd_addr_read(dev, opcode, addr, dest, length)                        \
-	flash_andes_qspi_xip_access(dev, opcode, ANDES_ACCESS_ADDRESSED, addr, dest, length)
-#define flash_andes_qspi_xip_cmd_addr_write(dev, opcode, addr, src, length)                        \
-	flash_andes_qspi_xip_access(dev, opcode, ANDES_ACCESS_WRITE | ANDES_ACCESS_ADDRESSED,      \
+#define flash_andes_qspi_xip_cmd_read(regs, opcode, dest, length)                                  \
+	flash_andes_qspi_xip_access(regs, opcode, 0, 0, dest, length)
+#define flash_andes_qspi_xip_cmd_write_data(regs, opcode, src, length)                             \
+	flash_andes_qspi_xip_access(regs, opcode, ANDES_ACCESS_WRITE, 0, src, length)
+#define flash_andes_qspi_xip_cmd_write(regs, opcode)                                               \
+	flash_andes_qspi_xip_access(regs, opcode, ANDES_ACCESS_WRITE, 0, NULL, 0)
+#define flash_andes_qspi_xip_cmd_addr_read(regs, opcode, addr, dest, length)                       \
+	flash_andes_qspi_xip_access(regs, opcode, ANDES_ACCESS_ADDRESSED, addr, dest, length)
+#define flash_andes_qspi_xip_cmd_addr_write(regs, opcode, addr, src, length)                       \
+	flash_andes_qspi_xip_access(regs, opcode, ANDES_ACCESS_WRITE | ANDES_ACCESS_ADDRESSED,     \
 				    addr, (void *)src, length)
 
 #define STAT_TXFULL    BIT(23)
@@ -153,7 +153,7 @@ static __ramfunc void handle_data_transfer(bool is_write, uint8_t *data, size_t 
 /*
  * @brief Send an SPI command
  *
- * @param dev Device struct
+ * @param regs Pointer to ATCSPI200 registers
  * @param opcode The command to send
  * @param access flags that determine how the command is constructed.
  * @param addr The address to send
@@ -161,12 +161,10 @@ static __ramfunc void handle_data_transfer(bool is_write, uint8_t *data, size_t 
  * @param length The size of the buffer
  * @return 0 on success
  */
-static __ramfunc int flash_andes_qspi_xip_access(const struct device *const dev, uint8_t opcode,
+static __ramfunc int flash_andes_qspi_xip_access(struct atcspi200_regs *regs, uint8_t opcode,
 						 uint8_t access, off_t addr, void *data,
 						 size_t length)
 {
-	const struct flash_andes_qspi_xip_config *config = dev->config;
-	struct atcspi200_regs *regs = config->regs;
 	bool is_write = (access & ANDES_ACCESS_WRITE) != 0;
 	uint32_t tctrl;
 	uint32_t tfmat;
@@ -234,16 +232,16 @@ static __ramfunc int flash_andes_qspi_xip_access(const struct device *const dev,
 /**
  * @brief Wait until the flash is ready
  *
- * @param dev The device structure
+ * @param regs Pointer to ATCSPI200 registers
  * @return 0 on success, negative errno code otherwise
  */
-static __ramfunc int flash_andes_qspi_xip_wait_until_ready(const struct device *dev)
+static __ramfunc int flash_andes_qspi_xip_wait_until_ready(struct atcspi200_regs *regs)
 {
 	int ret;
 	uint8_t reg;
 
 	do {
-		ret = flash_andes_qspi_xip_cmd_read(dev, FLASH_ANDES_CMD_RDSR, &reg, 1);
+		ret = flash_andes_qspi_xip_cmd_read(regs, FLASH_ANDES_CMD_RDSR, &reg, 1);
 	} while (!ret && (reg & FLASH_ANDES_WIP_BIT));
 
 	return ret;
@@ -252,13 +250,13 @@ static __ramfunc int flash_andes_qspi_xip_wait_until_ready(const struct device *
 /**
  * @brief Set write protection
  *
- * @param dev The device structure
+ * @param regs Pointer to ATCSPI200 registers
  * @return 0 on success, negative errno code otherwise
  */
-static __ramfunc int write_protection_set(const struct device *dev, bool write_protect)
+static __ramfunc int write_protection_set(struct atcspi200_regs *regs, bool write_protect)
 {
-	return flash_andes_qspi_xip_cmd_write(dev, (write_protect) ? FLASH_ANDES_CMD_WRDI
-								   : FLASH_ANDES_CMD_WREN);
+	return flash_andes_qspi_xip_cmd_write(regs, (write_protect) ? FLASH_ANDES_CMD_WRDI
+								    : FLASH_ANDES_CMD_WREN);
 }
 
 static unsigned int prepare_for_ramfunc(void)
@@ -277,10 +275,8 @@ static void cleanup_after_ramfunc(unsigned int key)
 	irq_unlock(key);
 }
 
-static __ramfunc void prepare_for_flashing(const struct device *dev)
+static __ramfunc void prepare_for_flashing(struct atcspi200_regs *regs)
 {
-	const struct flash_andes_qspi_xip_config *config = dev->config;
-	struct atcspi200_regs *regs = config->regs;
 	uint32_t memctrl;
 
 	/* Make sure a previous SPI transfer is finished. */
@@ -294,16 +290,18 @@ static __ramfunc void prepare_for_flashing(const struct device *dev)
 	}
 }
 
-static __ramfunc void cleanup_after_flashing(const struct device *dev, off_t addr, size_t size)
+static __ramfunc void cleanup_after_flashing(uint32_t mapped_base, off_t addr, size_t size)
 {
 #ifdef CONFIG_CACHE_MANAGEMENT
 	if (size > 0) {
-		const struct flash_andes_qspi_xip_config *config = dev->config;
-
 		/* Invalidate modified flash memory. */
-		cache_data_invd_range((void *)((ptrdiff_t)addr + config->mapped_base), size);
-		cache_instr_invd_range((void *)((ptrdiff_t)addr + config->mapped_base), size);
+		cache_data_invd_range((void *)((ptrdiff_t)addr + mapped_base), size);
+		cache_instr_invd_range((void *)((ptrdiff_t)addr + mapped_base), size);
 	}
+#else
+	ARG_UNUSED(mapped_base);
+	ARG_UNUSED(addr);
+	ARG_UNUSED(size);
 #endif /* CONFIG_CACHE_MANAGEMENT */
 }
 
@@ -326,26 +324,27 @@ static int flash_andes_qspi_xip_read(const struct device *dev, off_t addr, void 
 	return 0;
 }
 
-static __ramfunc int do_write(const struct device *dev, off_t addr, const void *src, size_t size)
+static __ramfunc int do_write(struct atcspi200_regs *regs, uint32_t mapped_base, off_t addr,
+			      const void *src, size_t size)
 {
 	int ret = 0;
 	size_t to_write;
 	off_t addr_curr = addr;
 	size_t size_remainig = size;
 
-	prepare_for_flashing(dev);
+	prepare_for_flashing(regs);
 
 	while (size_remainig > 0) {
-		ret = write_protection_set(dev, false);
+		ret = write_protection_set(regs, false);
 		if (ret != 0) {
 			break;
 		}
 
 		/* Get the adequate size to send*/
 		to_write = MIN(ANDES_PAGE_SIZE - (addr_curr % ANDES_PAGE_SIZE), size_remainig);
-		ret = flash_andes_qspi_xip_cmd_addr_write(dev, SPI_NOR_CMD_PP_1_1_4, addr_curr, src,
-							  to_write);
-		flash_andes_qspi_xip_wait_until_ready(dev);
+		ret = flash_andes_qspi_xip_cmd_addr_write(regs, SPI_NOR_CMD_PP_1_1_4, addr_curr,
+							  src, to_write);
+		flash_andes_qspi_xip_wait_until_ready(regs);
 
 		if (ret != 0) {
 			break;
@@ -357,13 +356,13 @@ static __ramfunc int do_write(const struct device *dev, off_t addr, const void *
 	}
 
 	/* Make sure write protection is enabled at the end of write. */
-	int ret2 = write_protection_set(dev, true);
+	int ret2 = write_protection_set(regs, true);
 
 	if (!ret) {
 		ret = ret2;
 	}
 
-	cleanup_after_flashing(dev, addr, size);
+	cleanup_after_flashing(mapped_base, addr, size);
 
 	return ret;
 }
@@ -372,6 +371,8 @@ static int flash_andes_qspi_xip_write(const struct device *dev, off_t addr, cons
 				      size_t size)
 {
 	const struct flash_andes_qspi_xip_config *config = dev->config;
+	struct atcspi200_regs *regs = config->regs;
+	uint32_t mapped_base = config->mapped_base;
 	int ret = 0;
 	unsigned int key;
 
@@ -390,30 +391,31 @@ static int flash_andes_qspi_xip_write(const struct device *dev, off_t addr, cons
 	 */
 	key = prepare_for_ramfunc();
 
-	ret = do_write(dev, addr, src, size);
+	ret = do_write(regs, mapped_base, addr, src, size);
 
 	cleanup_after_ramfunc(key);
 
 	return ret;
 }
 
-static __ramfunc int do_erase(const struct device *dev, off_t addr, size_t size)
+static __ramfunc int do_erase(struct atcspi200_regs *regs, uint32_t mapped_base, off_t addr,
+			      size_t size)
 {
 	int ret = 0;
 	off_t addr_curr = addr;
 	size_t size_remainig = size;
 
-	prepare_for_flashing(dev);
+	prepare_for_flashing(regs);
 
 	while (size_remainig > 0) {
-		ret = write_protection_set(dev, false);
+		ret = write_protection_set(regs, false);
 		if (ret != 0) {
 			break;
 		}
 
 		/* Use the smallest erase unit not to hold CPU for long. */
-		ret = flash_andes_qspi_xip_cmd_addr_write(dev, SPI_NOR_CMD_SE, addr_curr, NULL, 0);
-		flash_andes_qspi_xip_wait_until_ready(dev);
+		ret = flash_andes_qspi_xip_cmd_addr_write(regs, SPI_NOR_CMD_SE, addr_curr, NULL, 0);
+		flash_andes_qspi_xip_wait_until_ready(regs);
 		if (ret != 0) {
 			break;
 		}
@@ -422,13 +424,13 @@ static __ramfunc int do_erase(const struct device *dev, off_t addr, size_t size)
 	}
 
 	/* Make sure write protection is enabled at the end of erase. */
-	int ret2 = write_protection_set(dev, true);
+	int ret2 = write_protection_set(regs, true);
 
 	if (!ret) {
 		ret = ret2;
 	}
 
-	cleanup_after_flashing(dev, addr, size);
+	cleanup_after_flashing(mapped_base, addr, size);
 
 	return ret;
 }
@@ -436,6 +438,8 @@ static __ramfunc int do_erase(const struct device *dev, off_t addr, size_t size)
 static int flash_andes_qspi_xip_erase(const struct device *dev, off_t addr, size_t size)
 {
 	const struct flash_andes_qspi_xip_config *config = dev->config;
+	struct atcspi200_regs *regs = config->regs;
+	uint32_t mapped_base = config->mapped_base;
 	int ret = 0;
 	unsigned int key;
 
@@ -464,27 +468,24 @@ static int flash_andes_qspi_xip_erase(const struct device *dev, off_t addr, size
 	 */
 	key = prepare_for_ramfunc();
 
-	do_erase(dev, addr, size);
+	ret = do_erase(regs, mapped_base, addr, size);
 
 	cleanup_after_ramfunc(key);
 
 	return ret;
 }
 
-static __ramfunc void flash_andes_qspi_xip_set_iftim(const struct device *dev, uint32_t iftim)
+static __ramfunc void flash_andes_qspi_xip_set_iftim(struct atcspi200_regs *regs, uint32_t iftim)
 {
-	const struct flash_andes_qspi_xip_config *config = dev->config;
-	struct atcspi200_regs *regs = config->regs;
-
 	/* Exit memory-mapped mode. */
-	prepare_for_flashing(dev);
+	prepare_for_flashing(regs);
 
 	regs->IFTIM = iftim;
 	/* Make sure changes are applied before exiting the RAM function. */
 	while (regs->MEMCTRL & MEMCTRL_CHG) {
 	}
 
-	cleanup_after_flashing(dev, 0, 0);
+	cleanup_after_flashing(0, 0, 0);
 }
 
 static int flash_andes_qspi_xip_init(const struct device *dev)
@@ -522,7 +523,7 @@ static int flash_andes_qspi_xip_init(const struct device *dev)
 			/* The memory-mapped read accesses should not be on-going while programming
 			 * the IFTIM register.
 			 */
-			flash_andes_qspi_xip_set_iftim(dev, iftim);
+			flash_andes_qspi_xip_set_iftim(regs, iftim);
 
 			cleanup_after_ramfunc(key);
 		}
@@ -551,32 +552,32 @@ static void flash_andes_qspi_xip_pages_layout(const struct device *dev,
 #endif
 
 #ifdef CONFIG_FLASH_EX_OP_ENABLED
-static __ramfunc int flash_andes_qspi_xip_get_status(const struct device *dev,
+static __ramfunc int flash_andes_qspi_xip_get_status(struct atcspi200_regs *regs,
 						     struct andes_xip_ex_ops_get_out *op_out)
 {
 	int ret = 0;
 
-	prepare_for_flashing(dev);
+	prepare_for_flashing(regs);
 
-	ret = flash_andes_qspi_xip_cmd_read(dev, SPI_NOR_CMD_RDSR, &op_out->regs[0], 1);
+	ret = flash_andes_qspi_xip_cmd_read(regs, SPI_NOR_CMD_RDSR, &op_out->regs[0], 1);
 	if (ret) {
 		goto cleanup;
 	}
 
-	ret = flash_andes_qspi_xip_cmd_read(dev, SPI_NOR_CMD_RDSR2, &op_out->regs[1], 1);
+	ret = flash_andes_qspi_xip_cmd_read(regs, SPI_NOR_CMD_RDSR2, &op_out->regs[1], 1);
 	if (ret) {
 		goto cleanup;
 	}
 
-	ret = flash_andes_qspi_xip_cmd_read(dev, SPI_NOR_CMD_RDSR3, &op_out->regs[2], 1);
+	ret = flash_andes_qspi_xip_cmd_read(regs, SPI_NOR_CMD_RDSR3, &op_out->regs[2], 1);
 
 cleanup:
-	cleanup_after_flashing(dev, 0, 0);
+	cleanup_after_flashing(0, 0, 0);
 
 	return ret;
 }
 
-static __ramfunc int write_status_register(const struct device *dev, uint8_t sr, uint8_t mask,
+static __ramfunc int write_status_register(struct atcspi200_regs *regs, uint8_t sr, uint8_t mask,
 					   uint8_t op_read, uint8_t op_write, bool volatile_write)
 {
 	uint8_t sr_curr;
@@ -587,22 +588,22 @@ static __ramfunc int write_status_register(const struct device *dev, uint8_t sr,
 		return 0;
 	}
 
-	ret = flash_andes_qspi_xip_cmd_read(dev, op_read, &sr_curr, 1);
+	ret = flash_andes_qspi_xip_cmd_read(regs, op_read, &sr_curr, 1);
 	if (ret) {
 		return ret;
 	}
 	sr_new = (sr_curr & ~mask) | sr;
 	if (sr_new != sr_curr) {
 		if (volatile_write) {
-			ret = flash_andes_qspi_xip_cmd_write(dev, FLASH_ANDES_CMD_VOL_SR);
+			ret = flash_andes_qspi_xip_cmd_write(regs, FLASH_ANDES_CMD_VOL_SR);
 		} else {
-			ret = write_protection_set(dev, false);
+			ret = write_protection_set(regs, false);
 		}
 		if (ret != 0) {
 			return ret;
 		}
-		ret = flash_andes_qspi_xip_cmd_write_data(dev, op_write, &sr_new, 1);
-		ret2 = flash_andes_qspi_xip_wait_until_ready(dev);
+		ret = flash_andes_qspi_xip_cmd_write_data(regs, op_write, &sr_new, 1);
+		ret2 = flash_andes_qspi_xip_wait_until_ready(regs);
 	}
 
 	if (!ret) {
@@ -612,73 +613,64 @@ static __ramfunc int write_status_register(const struct device *dev, uint8_t sr,
 	return ret;
 }
 
-static __ramfunc int flash_andes_qspi_xip_set_status(const struct device *dev,
-						     struct andes_xip_ex_ops_set_in *op_out)
+static __ramfunc int flash_andes_qspi_xip_set_status(struct atcspi200_regs *regs,
+						     const struct flash_andes_qspi_xip_data *data,
+						     const struct andes_xip_ex_ops_set_in *op_in)
 {
 	int ret;
-	struct flash_andes_qspi_xip_data *data = dev->data;
 
 	if (data->status_lock) {
 		return -EPERM;
 	}
 
-	prepare_for_flashing(dev);
+	prepare_for_flashing(regs);
 
-	ret = write_status_register(dev, op_out->regs[0], op_out->masks[0], SPI_NOR_CMD_RDSR,
-				    SPI_NOR_CMD_WRSR, op_out->volatile_write);
+	ret = write_status_register(regs, op_in->regs[0], op_in->masks[0], SPI_NOR_CMD_RDSR,
+				    SPI_NOR_CMD_WRSR, op_in->volatile_write);
 	if (ret) {
 		goto cleanup;
 	}
 
-	ret = write_status_register(dev, op_out->regs[1], op_out->masks[1], SPI_NOR_CMD_RDSR2,
-				    SPI_NOR_CMD_WRSR2, op_out->volatile_write);
+	ret = write_status_register(regs, op_in->regs[1], op_in->masks[1], SPI_NOR_CMD_RDSR2,
+				    SPI_NOR_CMD_WRSR2, op_in->volatile_write);
 	if (ret) {
 		goto cleanup;
 	}
 
-	ret = write_status_register(dev, op_out->regs[2], op_out->masks[2], SPI_NOR_CMD_RDSR3,
-				    SPI_NOR_CMD_WRSR3, op_out->volatile_write);
+	ret = write_status_register(regs, op_in->regs[2], op_in->masks[2], SPI_NOR_CMD_RDSR3,
+				    SPI_NOR_CMD_WRSR3, op_in->volatile_write);
 
 cleanup:
-	cleanup_after_flashing(dev, 0, 0);
+	cleanup_after_flashing(0, 0, 0);
 
 	return ret;
 }
 
-static __ramfunc int flash_andes_qspi_xip_lock(const struct device *dev,
-					       struct andes_xip_ex_ops_lock_in *op_in)
+static __ramfunc int flash_andes_qspi_xip_lock(struct flash_andes_qspi_xip_data *data, bool enable)
 {
-	struct flash_andes_qspi_xip_data *data = dev->data;
-
-	data->status_lock = op_in->enable;
+	data->status_lock = enable;
 
 	return 0;
 }
 
-static __ramfunc int flash_andes_qspi_xip_lock_state(const struct device *dev,
+static __ramfunc int flash_andes_qspi_xip_lock_state(const struct flash_andes_qspi_xip_data *data,
 						     struct andes_xip_ex_ops_lock_state_out *op_out)
 {
-	struct flash_andes_qspi_xip_data *data = dev->data;
-
 	op_out->state = data->status_lock;
 
 	return 0;
 }
 
-static __ramfunc int
-flash_andes_qspi_xip_set_memrdcmd(const struct device *dev,
-				  struct andes_xip_ex_ops_mem_read_cmd_in *op_in)
+static __ramfunc int flash_andes_qspi_xip_set_memrdcmd(struct atcspi200_regs *regs,
+						       enum flash_andes_xip_mem_rd_cmd cmd)
 {
-	const struct flash_andes_qspi_xip_config *config = dev->config;
-	struct atcspi200_regs *regs = config->regs;
+	prepare_for_flashing(regs);
 
-	prepare_for_flashing(dev);
-
-	regs->MEMCTRL = (uint32_t)op_in->cmd;
+	regs->MEMCTRL = (uint32_t)cmd;
 	while (regs->MEMCTRL & MEMCTRL_CHG) {
 	}
 
-	cleanup_after_flashing(dev, 0, 0);
+	cleanup_after_flashing(0, 0, 0);
 
 	return 0;
 }
@@ -686,6 +678,9 @@ flash_andes_qspi_xip_set_memrdcmd(const struct device *dev,
 static int flash_andes_qspi_xip_ex_op(const struct device *dev, uint16_t code, const uintptr_t in,
 				      void *out)
 {
+	const struct flash_andes_qspi_xip_config *config = dev->config;
+	struct atcspi200_regs *regs = config->regs;
+	struct flash_andes_qspi_xip_data *data = dev->data;
 #ifdef CONFIG_USERSPACE
 	bool syscall_trap = z_syscall_trap();
 #endif
@@ -702,7 +697,7 @@ static int flash_andes_qspi_xip_ex_op(const struct device *dev, uint16_t code, c
 		}
 #endif
 		key = prepare_for_ramfunc();
-		ret = flash_andes_qspi_xip_get_status(dev, op_out);
+		ret = flash_andes_qspi_xip_get_status(regs, op_out);
 		cleanup_after_ramfunc(key);
 #ifdef CONFIG_USERSPACE
 		if (ret == 0 && syscall_trap) {
@@ -712,31 +707,45 @@ static int flash_andes_qspi_xip_ex_op(const struct device *dev, uint16_t code, c
 		break;
 	}
 	case FLASH_ANDES_XIP_EX_OP_SET_STATUS_REGS: {
-		struct andes_xip_ex_ops_set_in *op_in = (struct andes_xip_ex_ops_set_in *)in;
-#ifdef CONFIG_USERSPACE
+		const struct andes_xip_ex_ops_set_in *op_in =
+			(const struct andes_xip_ex_ops_set_in *)in;
 		struct andes_xip_ex_ops_set_in copy_in;
-
+#ifdef CONFIG_USERSPACE
 		if (syscall_trap) {
 			K_OOPS(k_usermode_from_copy(&copy_in, op_in, sizeof(copy_in)));
-			op_in = &copy_in;
+		} else {
+			if (data->status_lock) {
+				ret = -EPERM;
+				break;
+			}
+			copy_in = *op_in;
 		}
+#else
+		if (data->status_lock) {
+			ret = -EPERM;
+			break;
+		}
+		copy_in = *op_in;
 #endif
 		key = prepare_for_ramfunc();
-		ret = flash_andes_qspi_xip_set_status(dev, op_in);
+		ret = flash_andes_qspi_xip_set_status(regs, data, &copy_in);
 		cleanup_after_ramfunc(key);
 		break;
 	}
 	case FLASH_ANDES_XIP_EX_OP_LOCK: {
-		struct andes_xip_ex_ops_lock_in *op_in = (struct andes_xip_ex_ops_lock_in *)in;
-#ifdef CONFIG_USERSPACE
+		const struct andes_xip_ex_ops_lock_in *op_in =
+			(const struct andes_xip_ex_ops_lock_in *)in;
 		struct andes_xip_ex_ops_lock_in copy_in;
-
+#ifdef CONFIG_USERSPACE
 		if (syscall_trap) {
 			K_OOPS(k_usermode_from_copy(&copy_in, op_in, sizeof(copy_in)));
-			op_in = &copy_in;
+		} else {
+			copy_in = *op_in;
 		}
+#else
+		copy_in = *op_in;
 #endif
-		ret = flash_andes_qspi_xip_lock(dev, op_in);
+		ret = flash_andes_qspi_xip_lock(data, copy_in.enable);
 		break;
 	}
 	case FLASH_ANDES_XIP_EX_OP_LOCK_STATE: {
@@ -750,7 +759,7 @@ static int flash_andes_qspi_xip_ex_op(const struct device *dev, uint16_t code, c
 		}
 #endif
 		key = prepare_for_ramfunc();
-		ret = flash_andes_qspi_xip_lock_state(dev, op_out);
+		ret = flash_andes_qspi_xip_lock_state(data, op_out);
 		cleanup_after_ramfunc(key);
 #ifdef CONFIG_USERSPACE
 		if (ret == 0 && syscall_trap) {
@@ -760,18 +769,20 @@ static int flash_andes_qspi_xip_ex_op(const struct device *dev, uint16_t code, c
 		break;
 	}
 	case FLASH_ANDES_XIP_EX_OP_MEM_READ_CMD: {
-		struct andes_xip_ex_ops_mem_read_cmd_in *op_in =
-			(struct andes_xip_ex_ops_mem_read_cmd_in *)in;
-#ifdef CONFIG_USERSPACE
+		const struct andes_xip_ex_ops_mem_read_cmd_in *op_in =
+			(const struct andes_xip_ex_ops_mem_read_cmd_in *)in;
 		struct andes_xip_ex_ops_mem_read_cmd_in copy_in;
-
+#ifdef CONFIG_USERSPACE
 		if (syscall_trap) {
 			K_OOPS(k_usermode_from_copy(&copy_in, op_in, sizeof(copy_in)));
-			op_in = &copy_in;
+		} else {
+			copy_in = *op_in;
 		}
+#else
+		copy_in = *op_in;
 #endif
 		key = prepare_for_ramfunc();
-		ret = flash_andes_qspi_xip_set_memrdcmd(dev, op_in);
+		ret = flash_andes_qspi_xip_set_memrdcmd(regs, copy_in.cmd);
 		cleanup_after_ramfunc(key);
 		break;
 	}

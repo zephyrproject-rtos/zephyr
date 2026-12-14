@@ -402,3 +402,18 @@ The maximum number of paired devices is set using :kconfig:option:`CONFIG_BT_MAX
 remove a paired device using
 :code:`bt clear <address: P:XX:XX:XX:XX:XX:XX or R:XX:XX:XX:XX:XX:XX>`
 or remove all paired devices with the command :code:`bt clear all`.
+
+Encryption without pairing
+==========================
+
+With :kconfig:option:`CONFIG_BT_TAK`, two devices that share a key can encrypt the connection
+without pairing (see :ref:`bluetooth_le_host`). Once connected, run :code:`bt tak-mode` on both
+devices, then :code:`bt tak` with the same 32 hexadecimal digits, on the Peripheral first since the
+command of the Central starts encryption:
+
+.. code-block:: console
+
+        uart:~$ bt tak-mode
+        uart:~$ bt tak 000102030405060708090a0b0c0d0e0f
+
+Both devices then print a :code:`Security changed` line with level 2 and :code:`(TAK)`.

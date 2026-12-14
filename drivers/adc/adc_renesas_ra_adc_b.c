@@ -1236,6 +1236,7 @@ static void renesas_ra_adc_callback(adc_callback_args_t *p_args)
 #define ADC_RA_UNIT_CALEND_WIRE(node_id)                                                           \
 	R_ICU->IELSR[DT_IRQ_BY_NAME(node_id, calend, irq)] =                                       \
 		EVENT_ADC_CAL_END(DT_PROP(node_id, unit_id));                                      \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_ADC_CAL_END(DT_PROP(node_id, unit_id)));            \
 	IRQ_CONNECT(DT_IRQ_BY_NAME(node_id, calend, irq),                                          \
 		    DT_IRQ_BY_NAME(node_id, calend, priority),                                     \
 		    ADC_B_CAL_END_ISR(DT_PROP(node_id, unit_id)), NULL, 0);                        \
@@ -1244,6 +1245,7 @@ static void renesas_ra_adc_callback(adc_callback_args_t *p_args)
 #define ADC_RA_SG_IRQ_WIRE_NODE(node_id)                                                           \
 	R_ICU->IELSR[DT_IRQ_BY_NAME(node_id, scanend, irq)] =                                      \
 		EVENT_ADC_SCAN_END(DT_REG_ADDR_RAW(node_id));                                      \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_ADC_SCAN_END(DT_REG_ADDR_RAW(node_id)));            \
 	IRQ_CONNECT(DT_IRQ_BY_NAME(node_id, scanend, irq),                                         \
 		    DT_IRQ_BY_NAME(node_id, scanend, priority),                                    \
 		    ADC_B_SCAN_END_ISR(DT_REG_ADDR_RAW(node_id)), NULL, 0);                        \
@@ -1266,6 +1268,7 @@ SYS_INIT(adc_ra_adc_b_global_init, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY);
 	{                                                                                          \
 		R_ICU->IELSR[DT_INST_IRQ_BY_NAME(idx, convserr, irq)] =                            \
 			EVENT_ADC_CONV_ERR(DT_INST_PROP(idx, unit_id));                            \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_ADC_CONV_ERR(DT_INST_PROP(idx, unit_id)));  \
                                                                                                    \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(idx, convserr, irq),                               \
 			    DT_INST_IRQ_BY_NAME(idx, convserr, priority),                          \

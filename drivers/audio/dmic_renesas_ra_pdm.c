@@ -542,11 +542,13 @@ static DEVICE_API(dmic, dmic_ra_pdm_driver_api) = {
 	{                                                                                          \
 		R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, dat, irq)] =                               \
 			EVENT_PDM_DAT(DT_INST_PROP(index, channel));                               \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_PDM_DAT(DT_INST_PROP(index, channel)));     \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, dat, irq),                                  \
 			    DT_INST_IRQ_BY_NAME(index, dat, priority), pdm_dat_isr, NULL, 0);      \
                                                                                                    \
 		R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, err, irq)] =                               \
 			EVENT_PDM_ERR(DT_INST_PROP(index, channel));                               \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_PDM_ERR(DT_INST_PROP(index, channel)));     \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, err, irq),                                  \
 			    DT_INST_IRQ_BY_NAME(index, err, priority), pdm_err_isr, NULL, 0);      \
 	}                                                                                          \

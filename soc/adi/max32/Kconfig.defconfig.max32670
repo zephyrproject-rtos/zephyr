@@ -6,6 +6,6 @@
 if SOC_MAX32670
 
 config SYS_CLOCK_HW_CYCLES_PER_SEC
-	default $(dt_node_int_prop_int,/clocks/clk_ipo,clock-frequency)
+	default $(div,$(dt_node_int_prop_int,/clocks/clk_ipo,clock-frequency),$(max,1,$(dt_nodelabel_int_prop,gcr,ipo-prescaler)))
 
 endif # SOC_MAX32670

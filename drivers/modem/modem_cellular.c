@@ -3503,7 +3503,7 @@ static void modem_cellular_init_apn(struct modem_cellular_data *data)
 #endif
 
 	modem_chat_script_init(&data->apn_script);
-	modem_chat_script_set_name(&data->apn_script, "modem_celullar_set_apn");
+	modem_chat_script_set_name(&data->apn_script, "modem_cellular_set_apn");
 	modem_chat_script_set_abort_matches(&data->apn_script,
 					    abort_matches,
 					    ARRAY_SIZE(abort_matches));

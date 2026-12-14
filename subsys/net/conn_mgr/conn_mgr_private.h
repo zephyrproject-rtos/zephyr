@@ -8,6 +8,7 @@
 #define __CONN_MGR_PRV_H__
 
 #include <zephyr/net/conn_mgr_connectivity.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/iterable_sections.h>
 
 #if defined(CONFIG_NET_IPV6) && defined(CONFIG_NET_IPV4)
@@ -40,6 +41,7 @@
 					 NET_EVENT_IF_UP)
 
 #define CONN_MGR_CONN_IFACE_EVENTS_MASK	(NET_EVENT_IF_ADMIN_UP		|\
+					 NET_EVENT_IF_ADMIN_DOWN	|\
 					 NET_EVENT_IF_UP		|\
 					 NET_EVENT_IF_DOWN)
 
@@ -67,11 +69,20 @@ extern struct k_mutex conn_mgr_mon_lock;
 /* Cause conn_mgr_connectivity to Initialize all connectivity implementation bindings */
 void conn_mgr_conn_init(void);
 
-/* Retrieve the raw pointer to the state array of size CONN_MGR_IFACE_MAX */
-uint16_t *conn_mgr_if_state_internal(void);
-
 /* Index of the iface in the state array, -ENOENT if the iface is not tracked */
 int conn_mgr_get_index_for_if(struct net_if *iface);
+
+/* Changes recorded by the event handlers for the monitor thread to apply */
+#define CONN_MGR_MON_UP_CHANGED		BIT(0)	/* Read the oper-up state again */
+#define CONN_MGR_MON_IPV6_GAINED	BIT(1)	/* Set IPv6 if a global address is preferred */
+#define CONN_MGR_MON_IPV6_LOST		BIT(2)	/* Clear IPv6 if no global address is */
+#define CONN_MGR_MON_IPV4_GAINED	BIT(3)	/* Set IPv4 if a global address is preferred */
+#define CONN_MGR_MON_IPV4_LOST		BIT(4)	/* Clear IPv4 if no global address is */
+
+/* Record changes of the iface at idx and wake the monitor thread. Takes no lock, so it can be
+ * called from an event handler.
+ */
+void conn_mgr_mon_iface_changed(int idx, atomic_val_t changes);
 
 /* Internal helper function to allow the shell net cm command to safely read conn_mgr state. */
 uint16_t conn_mgr_if_state(struct net_if *iface);

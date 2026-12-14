@@ -40,6 +40,7 @@ tests:
       - esp32_devkitc/esp32/procpu
       - esp32s2_devkitc
       - esp32c3_devkitc
+      - esp_sensairshuttle/esp32c5/hpcore
       - gd32l233r_eval
       - lpcxpresso55s06
       - lpcxpresso55s16
@@ -73,6 +74,7 @@ tests:
       - kit_psc3m6_eval/psc3m6ges3ahq1
       - kit_psc3m5_evk/psc3m5fds2afq1
       - flipper_zero
+      - mimxrt2660_evk/mimxrt2663/cm85
     integration_platforms:
       - nucleo_l073rz
       - nrf52840dk/nrf52840

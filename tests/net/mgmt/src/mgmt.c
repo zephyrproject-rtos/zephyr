@@ -18,6 +18,8 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_MGMT_EVENT_LOG_LEVEL);
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/ztest.h>
 
+#include "net_private.h"
+
 #define THREAD_SLEEP 50 /* ms */
 #define TEST_INFO_STRING "mgmt event info"
 
@@ -474,6 +476,169 @@ ZTEST(mgmt_fn_test_suite, test_mgmt_duplicate_handler)
 	zassert_equal(ret, 0, "Event is not processed");
 
 	net_mgmt_del_event_callback(&cb);
+}
+
+/* Each test waits on its own command bit, so an event left over from one test
+ * cannot wake the waiter of the next.
+ */
+#define TEST_WAIT_EVENT(cmd)						\
+	(NET_MGMT_EVENT_BIT | NET_MGMT_LAYER(NET_MGMT_LAYER_L3) |	\
+	 NET_MGMT_LAYER_CODE(0x7d) | BIT64(cmd))
+#define TEST_OTHER_EVENT						\
+	(NET_MGMT_EVENT_BIT | NET_MGMT_LAYER(NET_MGMT_LAYER_L3) |	\
+	 NET_MGMT_LAYER_CODE(0x7c) | BIT64(0))
+
+static const char wait_info_first[] = "event A";
+static const char wait_info_second[] = "event B";
+static uint64_t wait_event;
+static struct net_mgmt_event_callback other_cb;
+static bool add_other_cb;
+static K_SEM_DEFINE(other_cb_called, 0, 1);
+
+static void other_event_handler(struct net_mgmt_event_callback *cb,
+				uint64_t mgmt_event, struct net_if *iface)
+{
+	ARG_UNUSED(cb);
+	ARG_UNUSED(iface);
+
+	if (mgmt_event == TEST_OTHER_EVENT) {
+		k_sem_give(&other_cb_called);
+	}
+}
+
+static void wait_notify_work(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	if (add_other_cb) {
+		net_mgmt_add_event_callback(&other_cb);
+	}
+
+	/* Both events are queued before the worker runs, so the worker reuses
+	 * its copy of the first event while the waiter is still asleep.
+	 */
+	net_mgmt_event_notify_with_info(wait_event, NULL, wait_info_first,
+					sizeof(wait_info_first));
+	net_mgmt_event_notify_with_info(wait_event, NULL, wait_info_second,
+					sizeof(wait_info_second));
+}
+
+static K_WORK_DELAYABLE_DEFINE(wait_notify, wait_notify_work);
+
+static void schedule_wait_notify(uint64_t event, bool add_other)
+{
+	wait_event = event;
+	add_other_cb = add_other;
+	zassert_true(k_work_schedule(&wait_notify, K_MSEC(THREAD_SLEEP)) >= 0,
+		     "Cannot schedule the notifier");
+}
+
+static void flush_wait_notify(void)
+{
+	struct k_work_sync sync;
+
+	(void)k_work_flush_delayable(&wait_notify, &sync);
+}
+
+ZTEST(mgmt_fn_test_suite, test_mgmt_wait_info)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	char got[sizeof(wait_info_first)] = { 0 };
+	const void *info = NULL;
+	size_t length = 0U;
+	uint64_t event = 0U;
+	int ret;
+
+	/* Run below the worker, so it handles the second event before the
+	 * waiter reads the info of the first one.
+	 */
+	k_thread_priority_set(k_current_get(), K_LOWEST_APPLICATION_THREAD_PRIO);
+	schedule_wait_notify(TEST_WAIT_EVENT(0), false);
+	ret = net_mgmt_event_wait(TEST_WAIT_EVENT(0), &event, NULL, &info, &length,
+				  K_SECONDS(1));
+	if (info != NULL) {
+		(void)memcpy(got, info, MIN(length, sizeof(got)));
+	}
+
+	k_thread_priority_set(k_current_get(), prio);
+	flush_wait_notify();
+	zassert_ok(ret, "Wait failed (%d)", ret);
+	zexpect_equal(event, TEST_WAIT_EVENT(0));
+
+	if (IS_ENABLED(CONFIG_NET_MGMT_EVENT_QUEUE)) {
+		/* The worker's copy of the event is not kept for the waiter */
+		zexpect_is_null(info);
+		zexpect_equal(length, 0U);
+	} else {
+		zexpect_equal_ptr(info, wait_info_first);
+		zexpect_equal(length, sizeof(wait_info_first));
+	}
+
+	if (info != NULL) {
+		zexpect_mem_equal(got, wait_info_first, sizeof(wait_info_first),
+				  "Waiter got the info of another event");
+	}
+}
+
+static void wait_copy(uint64_t event, size_t buf_len)
+{
+	int prio = k_thread_priority_get(k_current_get());
+	uint8_t buf[sizeof(wait_info_first) + 4];
+	uint64_t raised_event = 0U;
+	size_t length = buf_len;
+	int ret;
+
+	memset(buf, 0x5a, sizeof(buf));
+
+	/* Run below the worker, so it handles the second event before the
+	 * waiter looks at the info of the first one.
+	 */
+	k_thread_priority_set(k_current_get(), K_LOWEST_APPLICATION_THREAD_PRIO);
+	schedule_wait_notify(event, false);
+	ret = net_mgmt_event_wait_copy(NULL, event, &raised_event, NULL, buf, &length,
+				       K_SECONDS(1));
+	k_thread_priority_set(k_current_get(), prio);
+	flush_wait_notify();
+
+	zassert_ok(ret, "Wait failed (%d)", ret);
+	zexpect_equal(raised_event, event);
+	zexpect_equal(length, sizeof(wait_info_first), "Length %zu", length);
+	zexpect_mem_equal(buf, wait_info_first, MIN(buf_len, sizeof(wait_info_first)),
+			  "Waiter got the info of another event");
+
+	for (size_t i = MIN(buf_len, sizeof(wait_info_first)); i < sizeof(buf); i++) {
+		zexpect_equal(buf[i], 0x5a, "Byte %zu past the copy was written", i);
+	}
+}
+
+ZTEST(mgmt_fn_test_suite, test_mgmt_wait_copy_info)
+{
+	wait_copy(TEST_WAIT_EVENT(1), sizeof(wait_info_first) + 4);
+
+	/* A short buffer gets what fits and the full length */
+	wait_copy(TEST_WAIT_EVENT(2), 3);
+}
+
+ZTEST(mgmt_fn_test_suite, test_mgmt_wait_keeps_other_callbacks)
+{
+	int ret;
+
+	net_mgmt_init_event_callback(&other_cb, other_event_handler, TEST_OTHER_EVENT);
+	k_sem_reset(&other_cb_called);
+
+	/* other_cb is added after the waiter, so it is before the waiter in
+	 * the callback list and is skipped when the waited event is delivered.
+	 */
+	schedule_wait_notify(TEST_WAIT_EVENT(3), true);
+	ret = net_mgmt_event_wait(TEST_WAIT_EVENT(3), NULL, NULL, NULL, NULL, K_SECONDS(1));
+	flush_wait_notify();
+	zassert_ok(ret, "Wait failed (%d)", ret);
+
+	net_mgmt_event_notify(TEST_OTHER_EVENT, NULL);
+	zexpect_ok(k_sem_take(&other_cb_called, K_SECONDS(1)),
+		   "Callback was dropped when the waiter was woken");
+
+	net_mgmt_del_event_callback(&other_cb);
 }
 
 ZTEST_SUITE(mgmt_fn_test_suite, NULL, NULL, NULL, NULL, NULL);

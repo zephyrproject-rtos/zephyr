@@ -71,6 +71,16 @@ union net_mgmt_events {
 
 #include "connection.h"
 
+/*
+ * Wait for an event like net_mgmt_event_wait() or, when iface is not NULL,
+ * net_mgmt_event_wait_on_iface(), and copy the event info to buf before the
+ * waiter is woken. On input *length is the size of buf, on output the length
+ * of the event info, which can be larger than the part copied to buf.
+ */
+int net_mgmt_event_wait_copy(struct net_if *iface, uint64_t mgmt_event_mask, uint64_t *raised_event,
+			     struct net_if **event_iface, void *buf, size_t *length,
+			     k_timeout_t timeout);
+
 extern void net_if_init(void);
 extern void net_if_post_init(void);
 extern void net_if_stats_reset(struct net_if *iface);
@@ -427,6 +437,23 @@ struct sock_obj {
 #if defined(CONFIG_NET_NATIVE_IPV6)
 /* Make the lifetime of an IPv6 address infinite and stop its lifetime timer. */
 void net_if_ipv6_addr_infinite_lifetime(struct net_if_addr *ifaddr);
+
+/* Deprecate an IPv6 address when its preferred lifetime ends, or make it
+ * preferred again when it gets a new one. The address keeps its valid lifetime.
+ */
+void net_if_ipv6_addr_set_deprecated(struct net_if_addr *ifaddr, bool deprecated);
+
+/* Same as net_if_ipv6_addr_set_deprecated() for a caller that already holds
+ * the lock of the interface owning the address.
+ */
+void net_if_ipv6_addr_set_deprecated_locked(struct net_if *iface, struct net_if_addr *ifaddr,
+					    bool deprecated);
+
+/* Time out an IPv6 prefix of the interface if it is there, the addresses with
+ * the prefix are left alone.
+ */
+void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr *prefix,
+				uint8_t len);
 #endif
 
 #if defined(CONFIG_NET_IPV6_PE)

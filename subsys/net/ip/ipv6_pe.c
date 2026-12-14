@@ -179,39 +179,22 @@ static bool ipv6_pe_prefix_already_exists(struct net_if_ipv6 *ipv6,
 	return false;
 }
 
-static int ipv6_pe_prefix_remove(struct net_if *iface,
-				 struct net_if_ipv6 *ipv6,
-				 const struct net_in6_addr *prefix)
-{
-	int count = 0;
-
-	ARRAY_FOR_EACH(ipv6->unicast, i) {
-		if (ipv6->unicast[i].is_used &&
-		    ipv6->unicast[i].address.family == NET_AF_INET6 &&
-		    ipv6->unicast[i].is_temporary &&
-		    net_ipv6_is_prefix(
-			    (uint8_t *)&ipv6->unicast[i].address.in6_addr,
-			    (uint8_t *)prefix, 64)) {
-			net_if_ipv6_addr_rm(iface,
-					    &ipv6->unicast[i].address.in6_addr);
-			count++;
-		}
-	}
-
-	return count;
-}
-
-static bool ipv6_pe_prefix_update_lifetimes(struct net_if_ipv6 *ipv6,
+static void ipv6_pe_prefix_update_lifetimes(struct net_if *iface,
+					    struct net_if_ipv6 *ipv6,
 					    const struct net_in6_addr *prefix,
-					    uint32_t vlifetime)
+					    uint32_t vlifetime,
+					    uint32_t preferred_lifetime)
 {
 	uint32_t lifetime, age;
 
+	/* An address still in DAD is updated too, it is the one that
+	 * ipv6_pe_prefix_already_exists() found.
+	 */
 	ARRAY_FOR_EACH(ipv6->unicast, i) {
 		if (!(ipv6->unicast[i].is_used &&
 		      ipv6->unicast[i].address.family == NET_AF_INET6 &&
 		      ipv6->unicast[i].is_temporary &&
-		      ipv6->unicast[i].addr_state == NET_ADDR_PREFERRED &&
+		      ipv6->unicast[i].addr_state != NET_ADDR_DEPRECATED &&
 		      net_ipv6_is_prefix(
 			      (uint8_t *)&ipv6->unicast[i].address.in6_addr,
 			      (uint8_t *)prefix, 64))) {
@@ -222,31 +205,34 @@ static bool ipv6_pe_prefix_update_lifetimes(struct net_if_ipv6 *ipv6,
 		 * in RFC 4862, which limits how far a short Valid Lifetime
 		 * shortens the lifetime of an address.
 		 */
-		if (!net_ipv6_slaac_valid_lifetime(&ipv6->unicast[i], vlifetime, &lifetime)) {
-			break;
-		}
-
-		/* RFC 8981 ch 3.4 step 2, the address expires at the earlier of
-		 * that lifetime and TEMP_VALID_LIFETIME after its creation.
-		 */
 		age = k_uptime_seconds() - ipv6->unicast[i].addr_create_time;
-		if (age >= TEMP_VALID_LIFETIME) {
-			break;
+		if (net_ipv6_slaac_valid_lifetime(&ipv6->unicast[i], vlifetime, &lifetime) &&
+		    age < TEMP_VALID_LIFETIME) {
+			/* RFC 8981 ch 3.4 step 2, the address expires at the
+			 * earlier of that lifetime and TEMP_VALID_LIFETIME
+			 * after its creation.
+			 */
+			lifetime = MIN(lifetime, TEMP_VALID_LIFETIME - age);
+
+			net_if_ipv6_addr_update_lifetime_locked(&ipv6->unicast[i], lifetime);
 		}
 
-		lifetime = MIN(lifetime, TEMP_VALID_LIFETIME - age);
-
-		net_if_ipv6_addr_update_lifetime_locked(&ipv6->unicast[i], lifetime);
+		/* RFC 4862 ch 5.5.3 e), a zero Preferred Lifetime deprecates
+		 * the address whatever happens to its valid lifetime. A new
+		 * temporary address is created once the prefix is preferred
+		 * again, RFC 8981 ch 3.4 step 3.
+		 */
+		if (preferred_lifetime == 0U) {
+			net_if_ipv6_addr_set_deprecated_locked(iface, &ipv6->unicast[i], true);
+		}
 
 		/* RFC 8981 ch 3.5, "... at most one temporary address per
 		 * prefix should be in a non-deprecated state at any given
 		 * time on a given interface."
 		 * Because of this there is no need to continue the loop.
 		 */
-		return true;
+		return;
 	}
-
-	return false;
 }
 
 /* RFC 8981 ch 3.3.2 requires a secret distinct from the stable IID one */
@@ -323,7 +309,7 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 	struct net_if_addr *ifaddr;
 	struct net_if_ipv6 *ipv6;
 	struct net_in6_addr addr;
-	int i, ret, dad_count = 1;
+	int ret, dad_count = 1;
 	uint32_t desync, regen;
 	int32_t lifetime;
 	bool valid = false;
@@ -350,15 +336,7 @@ void net_ipv6_pe_start(struct net_if *iface, const struct net_in6_addr *prefix,
 	 * deprecated, then we do not try to add it again.
 	 */
 	if (ipv6_pe_prefix_already_exists(ipv6, prefix)) {
-		if (vlifetime == 0) {
-			i = ipv6_pe_prefix_remove(iface, ipv6, prefix);
-
-			NET_DBG("Removed %d addresses using prefix %s/64",
-				i, net_sprint_ipv6_addr(prefix));
-		} else {
-			ipv6_pe_prefix_update_lifetimes(ipv6, prefix, vlifetime);
-		}
-
+		ipv6_pe_prefix_update_lifetimes(iface, ipv6, prefix, vlifetime, preferred_lifetime);
 		goto out;
 	}
 

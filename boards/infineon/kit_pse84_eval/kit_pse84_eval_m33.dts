@@ -29,6 +29,7 @@
 		zephyr,code-partition = &m33s_xip;
 		zephyr,console = &uart2;
 		zephyr,flash-controller = &flash_controller;
+		zephyr,settings-partition = &storage_partition_rram;
 		zephyr,shell-uart = &uart2;
 		zephyr,bt-hci = &bt_hci_uart;
 		zephyr,entropy = &mxcrypto_trng;
@@ -51,6 +52,16 @@
 
 		slot1_partition: partition@700000 {};
 	};
+};
+
+/* Secure aliases: the RRAM MPC marks storage_partition_rram as secure */
+&rram_controller {
+	reg = <0x52200000 0x10000>;
+};
+
+&rram0 {
+	reg = <0x32000000 DT_SIZE_K(512)>;
+	ranges = <0x0 0x32000000 DT_SIZE_K(512)>;
 };
 
 &mcwdt0 {

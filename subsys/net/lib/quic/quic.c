@@ -6419,10 +6419,21 @@ void quic_test_streams_lock(bool lock)
 #endif /* CONFIG_NET_TEST */
 
 #if defined(CONFIG_NET_TEST)
-/* Let tests take an endpoint from the pool, as a connection would */
+/* Let tests take an endpoint from the pool, set up as a connection would */
 struct quic_endpoint *quic_test_endpoint_alloc(void)
 {
-	return endpoint_alloc_from_slab(&endpoints_slab, K_NO_WAIT);
+	struct quic_endpoint *ep;
+
+	k_mutex_lock(&endpoints_lock, K_FOREVER);
+
+	ep = endpoint_alloc_from_slab(&endpoints_slab, K_NO_WAIT);
+	if (ep != NULL) {
+		quic_endpoint_init(ep);
+	}
+
+	k_mutex_unlock(&endpoints_lock);
+
+	return ep;
 }
 
 /* Let tests drop a reference, which frees the endpoint with the last one */

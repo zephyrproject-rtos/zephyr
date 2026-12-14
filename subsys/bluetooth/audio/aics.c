@@ -274,9 +274,10 @@ static uint8_t valid_control_point_write(uint16_t len, uint16_t offset,
 		return BT_AICS_ERR_OP_NOT_SUPPORTED;
 	}
 
-	if ((len < AICS_CP_LEN) ||
-	    (len == AICS_CP_SET_GAIN_LEN && cp->cp.opcode != BT_AICS_OPCODE_SET_GAIN) ||
-	    (len > AICS_CP_SET_GAIN_LEN)) {
+	const uint16_t expected_len =
+		(cp->cp.opcode == BT_AICS_OPCODE_SET_GAIN) ? AICS_CP_SET_GAIN_LEN : AICS_CP_LEN;
+
+	if (len != expected_len) {
 		LOG_DBG("Invalid length: %u", len);
 		return BT_ATT_ERR_INVALID_ATTRIBUTE_LEN;
 	}

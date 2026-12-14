@@ -30,7 +30,8 @@ Key Features
 
  - USB with Micro-AB
  - Ethernet RJ45 (depending on STM32 support)
- - SWDST Zio connector including Arduino* Uno V3ST
+ - SWD
+ - ST Zio connector including Arduino* Uno V3
  - ST morpho expansion
 
 - Flexible power-supply options: ST-LINK USB VBUS or external sources

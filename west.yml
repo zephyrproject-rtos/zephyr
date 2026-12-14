@@ -147,7 +147,7 @@ manifest:
       groups:
         - fs
     - name: hal_adi
-      revision: 0539232f45cfb547e2299e095d0c0806419cd8e6
+      revision: a57e2443c2b3d0f664c2e2fb13576b8072460ab9
       path: modules/hal/adi
       groups:
         - hal
@@ -172,7 +172,7 @@ manifest:
       groups:
         - hal
     - name: hal_espressif
-      revision: b8593ff2b93c67abc2e0b1ae8e39276a846e8df9
+      revision: 52bbe38ab5b999147169d83eb50a6a0a6d02b84e
       path: modules/hal/espressif
       west-commands: west/west-commands.yml
       groups:
@@ -203,7 +203,7 @@ manifest:
       groups:
         - hal
     - name: hal_nordic
-      revision: ab12c8b987bc0d4f28c14338891c1657490c24cb
+      revision: c1bfb432aceee01ca29f6f4993ed37e16e6be066
       path: modules/hal/nordic
       groups:
         - hal
@@ -213,7 +213,7 @@ manifest:
       groups:
         - hal
     - name: hal_nxp
-      revision: 76ba66a66edccd8b15a47ed371bb12625a4e3128
+      revision: c73f19e0aa1cf607883873ad5db7ccb8d59d1eff
       path: modules/hal/nxp
       groups:
         - hal
@@ -259,7 +259,7 @@ manifest:
       groups:
         - hal
     - name: hal_stm32
-      revision: 5aee29b8a7597b3208e141f6c5b1831a2132e3a6
+      revision: 3b74963cff00d81a1705fd7ba80bba54cfbc853c
       path: modules/hal/stm32
       groups:
         - hal
@@ -414,7 +414,7 @@ manifest:
       revision: ba7a3b7139e6a3d24513384b58fe8bfd6894f2a8
       path: modules/lib/zcbor
     - name: zephyr-xenlib
-      revision: 8b13d0b709314b7de6cb5877c286d52e71095cc8
+      revision: 41960c80282d4cf86600bdd43f20cf1b13ed5001
       path: modules/lib/zephyr-xenlib
   # zephyr-keep-sorted-stop
 

@@ -40,6 +40,7 @@
 	aliases {
 		die-temp0 = &die_temp;
 		ext-nor0 = &ext_flash_ctrl;
+		sdhc0 = &sdhc;
 		volt-sensor0 = &vref;
 		volt-sensor1 = &vbat;
 	};
@@ -329,7 +330,7 @@ zephyr_udc0: &usb {
 	status = "okay";
 };
 
-&sdmmc1 {
+sdhc: &sdmmc1 {
 	disk-name = "SD";
 	pinctrl-0 = <&sdmmc1_d0_pc8
 		     &sdmmc1_d1_pc9
@@ -341,7 +342,19 @@ zephyr_udc0: &usb {
 	pinctrl-names = "default";
 	idma;
 	cd-gpios = <&gpiof 2 GPIO_ACTIVE_LOW>;
+	bus-width = <4>;
+	/* 48MHz / (2 * 1) = 24MHz bus clock for the legacy driver */
+	clk-div = <1>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
 	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &vref {

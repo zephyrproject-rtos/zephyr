@@ -33,9 +33,24 @@
 /** @} */
 
 /** @cond INTERNAL_HIDDEN */
+#define SDHC_COMMON_SD_UHS_MODE_DT(node_id, mode, bit)                                             \
+	(DT_ENUM_HAS_VALUE(node_id, sd_uhs_modes, mode) ? (bit) : 0)
 #define SDHC_COMMON_SD_UHS_MODE_DT_INST(n, mode, bit)                                              \
-	(DT_INST_ENUM_HAS_VALUE(n, sd_uhs_modes, mode) ? (bit) : 0)
+	SDHC_COMMON_SD_UHS_MODE_DT(DT_DRV_INST(n), mode, bit)
 /** @endcond */
+
+/**
+ * @brief UHS-I bus speed modes allowed by the sd-uhs-modes property of a node
+ *
+ * @param node_id DT node identifier.
+ * @return Bitmask of SDHC_COMMON_SD_UHS_* values, all modes if the property is absent.
+ */
+#define SDHC_COMMON_SD_UHS_MODES_DT(node_id)                                                       \
+	COND_CODE_1(DT_NODE_HAS_PROP(node_id, sd_uhs_modes),                                       \
+		    ((SDHC_COMMON_SD_UHS_MODE_DT(node_id, sdr50, SDHC_COMMON_SD_UHS_SDR50) |       \
+		      SDHC_COMMON_SD_UHS_MODE_DT(node_id, ddr50, SDHC_COMMON_SD_UHS_DDR50) |       \
+		      SDHC_COMMON_SD_UHS_MODE_DT(node_id, sdr104, SDHC_COMMON_SD_UHS_SDR104))),    \
+		    (SDHC_COMMON_SD_UHS_ALL))
 
 /**
  * @brief UHS-I bus speed modes allowed by the sd-uhs-modes property of an instance
@@ -43,12 +58,7 @@
  * @param n DT instance number.
  * @return Bitmask of SDHC_COMMON_SD_UHS_* values, all modes if the property is absent.
  */
-#define SDHC_COMMON_SD_UHS_MODES_DT_INST(n)                                                        \
-	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, sd_uhs_modes),                                        \
-		    ((SDHC_COMMON_SD_UHS_MODE_DT_INST(n, sdr50, SDHC_COMMON_SD_UHS_SDR50) |       \
-		      SDHC_COMMON_SD_UHS_MODE_DT_INST(n, ddr50, SDHC_COMMON_SD_UHS_DDR50) |       \
-		      SDHC_COMMON_SD_UHS_MODE_DT_INST(n, sdr104, SDHC_COMMON_SD_UHS_SDR104))),    \
-		    (SDHC_COMMON_SD_UHS_ALL))
+#define SDHC_COMMON_SD_UHS_MODES_DT_INST(n) SDHC_COMMON_SD_UHS_MODES_DT(DT_DRV_INST(n))
 
 /**
  * @brief SD host controller common configuration
@@ -68,22 +78,27 @@ struct sdhc_common_config {
 };
 
 /**
+ * @brief SD host controller common configuration initialization for node
+ */
+#define SDHC_COMMON_CONFIG_DT_INIT(node_id)                                                        \
+	{                                                                                          \
+		.max_current_330 = DT_PROP(node_id, max_current_330),                              \
+		.max_current_300 = DT_PROP(node_id, max_current_300),                              \
+		.max_current_180 = DT_PROP(node_id, max_current_180),                              \
+		.min_bus_freq = DT_PROP(node_id, min_bus_freq),                                    \
+		.max_bus_freq = DT_PROP(node_id, max_bus_freq),                                    \
+		.power_delay_ms = DT_PROP(node_id, power_delay_ms),                                \
+		.bus_width = DT_PROP_OR(node_id, bus_width, 1),                                    \
+		.sd_uhs_modes = SDHC_COMMON_SD_UHS_MODES_DT(node_id),                              \
+		.mmc_hs200_1_8v = DT_PROP(node_id, mmc_hs200_1_8v),                                \
+		.mmc_hs400_1_8v = DT_PROP(node_id, mmc_hs400_1_8v),                                \
+		.mmc_hs400_enhanced_strobe = DT_PROP(node_id, mmc_hs400_enhanced_strobe),          \
+	}
+
+/**
  * @brief SD host controller common configuration initialization for instance
  */
-#define SDHC_COMMON_CONFIG_DT_INST_INIT(n) \
-	{ \
-		.max_current_330 = DT_INST_PROP(n, max_current_330),                     \
-		.max_current_300 = DT_INST_PROP(n, max_current_300),                     \
-		.max_current_180 = DT_INST_PROP(n, max_current_180),                     \
-		.min_bus_freq = DT_INST_PROP(n, min_bus_freq),                           \
-		.max_bus_freq = DT_INST_PROP(n, max_bus_freq),                           \
-		.power_delay_ms = DT_INST_PROP(n, power_delay_ms),                       \
-		.bus_width = DT_INST_PROP_OR(n, bus_width, 1),                           \
-		.sd_uhs_modes = SDHC_COMMON_SD_UHS_MODES_DT_INST(n),                     \
-		.mmc_hs200_1_8v = DT_INST_PROP(n, mmc_hs200_1_8v),                       \
-		.mmc_hs400_1_8v = DT_INST_PROP(n, mmc_hs400_1_8v),                       \
-		.mmc_hs400_enhanced_strobe = DT_INST_PROP(n, mmc_hs400_enhanced_strobe), \
-	}
+#define SDHC_COMMON_CONFIG_DT_INST_INIT(n) SDHC_COMMON_CONFIG_DT_INIT(DT_DRV_INST(n))
 
 /**
  * @brief Convert enum sd_voltage to a human-readable string

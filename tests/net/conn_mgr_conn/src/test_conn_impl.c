@@ -110,6 +110,11 @@ static int test_connect(struct conn_mgr_conn_binding *const binding, bool a)
 		return 0;
 	}
 
+	/* Block before succeeding if requested */
+	if (data->connect_block != NULL) {
+		(void)k_sem_take(data->connect_block, K_SECONDS(5));
+	}
+
 	/* Succeed otherwise */
 
 	data->conn_bal += 1;

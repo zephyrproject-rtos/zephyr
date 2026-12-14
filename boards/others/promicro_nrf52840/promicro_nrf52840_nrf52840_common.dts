@@ -9,6 +9,7 @@
 /dts-v1/;
 #include <nordic/nrf52840_qiaa.dtsi>
 #include "promicro_nrf52840-pinctrl.dtsi"
+#include <zephyr/dt-bindings/battery/battery.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
@@ -39,6 +40,20 @@
 		};
 	};
 
+	vbatt: vbatt {
+		compatible = "voltage-divider";
+		io-channels = <&adc 0>;
+		output-ohms = <1>;
+		full-ohms = <5>;
+	};
+
+	fuel_gauge: fuel-gauge {
+		compatible = "zephyr,fuel-gauge-composite";
+		source-primary = <&vbatt>;
+		device-chemistry = "lithium-ion-polymer";
+		ocv-capacity-table-0 = <BATTERY_OCV_CURVE_LITHIUM_ION_POLYMER_DEFAULT>;
+	};
+
 	aliases {
 		led0 = &led0;
 		pwm-led0 = &red_pwm_led;
@@ -46,11 +61,22 @@
 		mcuboot-led0 = &led0;
 		spi = &spi2;
 		watchdog0 = &wdt0;
+		fuel-gauge0 = &fuel_gauge;
 	};
 };
 
 &adc {
 	status = "okay";
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_2";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,vref-mv = <600>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+		zephyr,input-positive = <NRF_SAADC_VDDHDIV5>;
+	};
 };
 
 &gpiote {

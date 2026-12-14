@@ -34,7 +34,7 @@
 
 		button_user2: button2 {
 			label = "User 2";
-			gpios = <&gpiof 7 GPIO_ACTIVE_LOW>;
+			gpios = <&gpiof 7 GPIO_ACTIVE_HIGH>;
 			zephyr,code = <INPUT_KEY_0>;
 		};
 	};

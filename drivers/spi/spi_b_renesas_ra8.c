@@ -695,6 +695,8 @@ static void ra_spi_eri_isr(const struct device *dev)
 		/* Enable DMAC interrupt instead of TXI/RXI for DMA transfers */                   \
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, rx),                                      \
 		(                                                                                  \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				EVENT_DMAC_INT(DT_INST_DMAS_CELL_BY_NAME(index, rx, channel)));    \
 			R_ICU->IELSR[SPI_B_DMAC_IRQ(index, rx)] = EVENT_DMAC_INT(                  \
 					DT_INST_DMAS_CELL_BY_NAME(index, rx, channel));            \
 			IRQ_CONNECT(SPI_B_DMAC_IRQ(index, rx),                                     \
@@ -703,6 +705,8 @@ static void ra_spi_eri_isr(const struct device *dev)
 			irq_enable(SPI_B_DMAC_IRQ(index, rx));                                     \
 		),                                                                                 \
 		(                                                                                  \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				EVENT_SPI_RXI(DT_INST_PROP(index, channel)));                      \
 			R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, rxi, irq)] =                       \
 				EVENT_SPI_RXI(DT_INST_PROP(index, channel));                       \
                                                                                                    \
@@ -714,6 +718,8 @@ static void ra_spi_eri_isr(const struct device *dev)
                                                                                                    \
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, tx),                                      \
 		(                                                                                  \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				EVENT_DMAC_INT(DT_INST_DMAS_CELL_BY_NAME(index, tx, channel)));    \
 			R_ICU->IELSR[SPI_B_DMAC_IRQ(index, tx)] = EVENT_DMAC_INT(                  \
 					DT_INST_DMAS_CELL_BY_NAME(index, tx, channel));            \
 			IRQ_CONNECT(SPI_B_DMAC_IRQ(index, tx),                                     \
@@ -722,6 +728,8 @@ static void ra_spi_eri_isr(const struct device *dev)
 			irq_enable(SPI_B_DMAC_IRQ(index, tx));                                     \
 		),                                                                                 \
 		(                                                                                  \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				EVENT_SPI_TXI(DT_INST_PROP(index, channel)));                      \
 			R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, txi, irq)] =                       \
 				EVENT_SPI_TXI(DT_INST_PROP(index, channel));                       \
                                                                                                    \
@@ -736,8 +744,6 @@ static void ra_spi_eri_isr(const struct device *dev)
 		R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, eri, irq)] =                               \
 			EVENT_SPI_ERI(DT_INST_PROP(index, channel));                               \
                                                                                                    \
-		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SPI_RXI(DT_INST_PROP(index, channel)));     \
-		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SPI_TXI(DT_INST_PROP(index, channel)));     \
 		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SPI_TEI(DT_INST_PROP(index, channel)));     \
 		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SPI_ERI(DT_INST_PROP(index, channel)));     \
                                                                                                    \

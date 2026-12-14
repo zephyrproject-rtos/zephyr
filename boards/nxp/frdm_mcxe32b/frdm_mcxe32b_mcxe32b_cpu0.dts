@@ -27,6 +27,7 @@
 		die-temp0 = &tempsense;
 		accel0 = &fxls8974;
 		i2s-node0 = &sai_0;
+		watchdog0 = &swt_0;
 	};
 
 	chosen {
@@ -350,5 +351,13 @@
 &lpspi_0 {
 	pinctrl-0 = <&pinmux_lpspi_0>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&pit_0 {
+	status = "okay";
+};
+
+&swt_0 {
 	status = "okay";
 };

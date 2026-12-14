@@ -127,6 +127,8 @@ static const char *phy2str(uint8_t phy)
 		return "LE 2M";
 	case BT_GAP_LE_PHY_CODED:
 		return "LE Coded";
+	case BT_GAP_LE_PHY_HDT:
+		return "LE HDT";
 	default:
 		return "Unknown";
 	}
@@ -277,6 +279,7 @@ static uint8_t bt_shell_ead_session_key[BT_EAD_KEY_SIZE] = {0xC0, 0xC1, 0xC2, 0x
 							    0xCC, 0xCD, 0xCE, 0xCF};
 static uint8_t bt_shell_ead_iv[BT_EAD_IV_SIZE] = {0xFB, 0x56, 0xE1, 0xDA, 0xDC, 0x7E, 0xAD, 0xF5};
 
+#if defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_EXT_ADV)
 /* this is the number of ad struct allowed */
 #define BT_SHELL_EAD_MAX_AD 10
 static size_t bt_shell_ead_ad_len;
@@ -291,6 +294,7 @@ static size_t bt_shell_ead_data_size;
 static uint8_t bt_shell_ead_data[BT_SHELL_EAD_DATA_MAX_SIZE] = {0};
 
 int ead_update_ad(void);
+#endif /* CONFIG_BT_BROADCASTER && CONFIG_BT_EXT_ADV */
 #endif
 
 static bool bt_shell_ead_decrypt_scan;
@@ -837,7 +841,7 @@ static void identity_resolved(struct bt_conn *conn, const bt_addr_le_t *rpa,
 }
 #endif
 
-#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
+#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_TAK) || defined(CONFIG_BT_CLASSIC)
 static const char *security_err_str(enum bt_security_err err)
 {
 	switch (err) {
@@ -868,7 +872,12 @@ static void security_changed(struct bt_conn *conn, bt_security_t level,
 			     enum bt_security_err err)
 {
 	if (!err) {
-		bt_shell_print("Security changed: %s level %u", bt_conn_dst_str(conn), level);
+		struct bt_conn_info info;
+		bool is_tak = bt_conn_get_info(conn, &info) == 0 &&
+			      (info.security.flags & BT_SECURITY_FLAG_TAK) != 0U;
+
+		bt_shell_print("Security changed: %s level %u%s", bt_conn_dst_str(conn), level,
+			       is_tak ? " (TAK)" : "");
 	} else {
 		bt_shell_print("Security failed: %s level %u reason: %s (%d)",
 			       bt_conn_dst_str(conn), level, security_err_str(err), err);
@@ -1216,7 +1225,7 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 #if defined(CONFIG_BT_SMP)
 	.identity_resolved = identity_resolved,
 #endif
-#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
+#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_TAK) || defined(CONFIG_BT_CLASSIC)
 	.security_changed = security_changed,
 #endif
 #if defined(CONFIG_BT_REMOTE_INFO)
@@ -4790,6 +4799,47 @@ static int cmd_clear(const struct shell *sh, size_t argc, char *argv[])
 
 	return err;
 }
+#if defined(CONFIG_BT_TAK)
+static int cmd_tak_mode(const struct shell *sh, size_t argc, char *argv[])
+{
+	int err;
+
+	if (default_conn == NULL) {
+		shell_error(sh, "Not connected");
+		return -ENOEXEC;
+	}
+
+	err = bt_conn_le_non_paired_set(default_conn);
+	if (err != 0) {
+		shell_error(sh, "Failed to use the non-paired security model (err %d)", err);
+	}
+
+	return err;
+}
+
+static int cmd_tak(const struct shell *sh, size_t argc, char *argv[])
+{
+	uint8_t tak[BT_CONN_LE_TAK_SIZE];
+	int err;
+
+	if (default_conn == NULL) {
+		shell_error(sh, "Not connected");
+		return -ENOEXEC;
+	}
+
+	if (hex2bin(argv[1], strlen(argv[1]), tak, sizeof(tak)) != sizeof(tak)) {
+		shell_error(sh, "The key is %u hexadecimal digits", 2U * BT_CONN_LE_TAK_SIZE);
+		return -ENOEXEC;
+	}
+
+	err = bt_conn_le_tak_set(default_conn, tak);
+	if (err != 0) {
+		shell_error(sh, "Failed to set the key (err %d)", err);
+	}
+
+	return err;
+}
+#endif /* CONFIG_BT_TAK */
 #endif /* CONFIG_BT_CONN */
 
 #if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
@@ -5636,6 +5686,7 @@ static int cmd_encrypted_ad_set_keys(const struct shell *sh, size_t argc, char *
 	return 0;
 }
 
+#if defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_EXT_ADV)
 int encrypted_ad_store_ad(const struct shell *sh, uint8_t type, const uint8_t *data,
 			  uint8_t data_len)
 {
@@ -5851,6 +5902,7 @@ static int cmd_encrypted_ad_commit_ad(const struct shell *sh, size_t argc, char 
 {
 	return ead_update_ad();
 }
+#endif /* CONFIG_BT_BROADCASTER && CONFIG_BT_EXT_ADV */
 
 static int cmd_encrypted_ad_decrypt_scan(const struct shell *sh, size_t argc, char *argv[])
 {
@@ -5940,10 +5992,12 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	bt_encrypted_ad_cmds,
 	SHELL_CMD_ARG(set-keys, NULL, "<session key> <init vector>", cmd_encrypted_ad_set_keys, 3,
 		      0),
+#if defined(CONFIG_BT_BROADCASTER) && defined(CONFIG_BT_EXT_ADV)
 	SHELL_CMD_ARG(add-ead, NULL, "<advertising data>", cmd_encrypted_ad_add_ead, 2, 0),
 	SHELL_CMD_ARG(add-ad, NULL, "<advertising data>", cmd_encrypted_ad_add_ad, 2, 0),
 	SHELL_CMD(clear-ad, NULL, HELP_NONE, cmd_encrypted_ad_clear_ad),
 	SHELL_CMD(commit-ad, NULL, HELP_NONE, cmd_encrypted_ad_commit_ad),
+#endif /* CONFIG_BT_BROADCASTER && CONFIG_BT_EXT_ADV */
 	SHELL_CMD_ARG(decrypt-scan, NULL, HELP_ONOFF, cmd_encrypted_ad_decrypt_scan, 2, 0),
 	SHELL_SUBCMD_SET_END);
 #endif
@@ -6144,6 +6198,10 @@ SHELL_STATIC_SUBCMD_SET_CREATE(bt_cmds,
 #endif /* CONFIG_BT_CENTRAL */
 	SHELL_CMD_ARG(oob, NULL, HELP_NONE, cmd_oob, 1, 0),
 	SHELL_CMD_ARG(clear, NULL, "[all] ["HELP_ADDR_LE"]", cmd_clear, 2, 0),
+#if defined(CONFIG_BT_TAK)
+	SHELL_CMD_ARG(tak-mode, NULL, HELP_NONE, cmd_tak_mode, 1, 0),
+	SHELL_CMD_ARG(tak, NULL, "<key: 32 hexadecimal digits>", cmd_tak, 2, 0),
+#endif /* CONFIG_BT_TAK */
 #if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
 	SHELL_CMD_ARG(security, NULL, "<security level BR/EDR: 0 - 4, "
 				      "LE: 1 - 4> [force-pair]",

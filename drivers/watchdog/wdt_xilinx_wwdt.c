@@ -274,7 +274,7 @@ static DEVICE_API(wdt, wdt_xilinx_wwdt_api) = {
 		.wdt_clock_freq = DT_INST_PROP_BY_PHANDLE(inst, clocks, clock_frequency),	\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(inst, &wdt_xilinx_wwdt_init, NULL,				\
+	DEVICE_DT_INST_DEFINE(inst, wdt_xilinx_wwdt_init, NULL,					\
 				&wdt_xilinx_wwdt_##inst##_dev_data,				\
 				&wdt_xilinx_wwdt_##inst##_cfg, PRE_KERNEL_1,			\
 				CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &wdt_xilinx_wwdt_api);
