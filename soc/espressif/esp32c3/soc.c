@@ -10,6 +10,7 @@
 #include <soc_init.h>
 #include <flash_init.h>
 #include <esp_private/cache_utils.h>
+#include <esp_private/spi_flash_os.h>
 #include <esp_private/system_internal.h>
 #include <esp_timer.h>
 #include <efuse_virtual.h>
@@ -27,6 +28,7 @@ void IRAM_ATTR __esp_platform_app_start(void)
 	esp_timer_early_init();
 
 	esp_flash_config();
+	esp_mspi_pin_reserve();
 
 	esp_efuse_init_virtual();
 
