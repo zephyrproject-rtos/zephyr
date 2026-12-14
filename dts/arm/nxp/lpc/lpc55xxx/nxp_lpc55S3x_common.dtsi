@@ -551,6 +551,17 @@
 		status = "disabled";
 	};
 
+	flexspi: spi@c0000 {
+		compatible = "nxp,imx-flexspi";
+		reg = <0xc0000 0x1000>, <0x18000000 DT_SIZE_M(128)>;
+		reg-names = "reg_base", "ahb";
+		interrupts = <39 0>;
+		clocks = <&syscon MCUX_FLEXSPI_CLK>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
 	can0: can@4009d000 {
 		compatible = "nxp,lpc-mcan";
 		reg = <0x4009d000 0x1000>;
