@@ -15,6 +15,10 @@
 	compatible = "nxp,navq95";
 	model = "NXP MR-NavQ95B";
 
+	aliases {
+		watchdog0 = &wdog5;
+	};
+
 	chosen {
 		/* TCM */
 		zephyr,flash = &itcm;
@@ -258,5 +262,9 @@
 &enetc2_vsi1 {
 	zephyr,random-mac-address;
 	zephyr,mac-address-prefix = [00 04 9f];
+	status = "okay";
+};
+
+&wdog5 {
 	status = "okay";
 };
