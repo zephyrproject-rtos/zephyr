@@ -572,12 +572,21 @@ static void airoc_join_retry(const struct device *dev, int status)
 {
 	struct airoc_data *data = dev->data;
 	struct airoc_join *join = &data->join;
+	bool last = false;
 
-	if (++join->tries >= AIROC_JOIN_TRIES) {
-		airoc_join_leave(dev, status);
+	/* The end of the join cutting an attempt short says less than an earlier failure. */
+	if (status != WIFI_STATUS_CONN_TIMEOUT) {
+		join->status = status;
+	}
+	if (join->tries_left > 0U) {
+		join->tries_left--;
+		last = join->tries_left == 0U;
+	}
+	if (sys_timepoint_expired(join->end) || last) {
+		airoc_join_leave(dev, join->status);
 		return;
 	}
-	LOG_DBG("join attempt %u failed: %d", join->tries, status);
+	LOG_DBG("join attempt failed: %d", status);
 	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE) && join->cached) {
 		/*
 		 * The cache was wrong or old: scan, then send every setting again. The
@@ -612,6 +621,9 @@ static void airoc_join_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 			join->seen = 0;
 			join->state = AIROC_JOIN_ASSOC;
 			join->deadline = sys_timepoint_calc(AIROC_JOIN_TIMEOUT);
+			if (sys_timepoint_cmp(join->end, join->deadline) < 0) {
+				join->deadline = join->end;
+			}
 		}
 		break;
 	case AIROC_JOIN_RETRY:
@@ -667,7 +679,7 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	if (p->psk_is_pbkdf2 || p->ft_used || p->ssid_protection != 0U) {
 		return -ENOTSUP;
 	}
-	if (p->mfp > WIFI_MFP_REQUIRED) {
+	if ((p->timeout < 0 && p->timeout != SYS_FOREVER_MS) || p->mfp > WIFI_MFP_REQUIRED) {
 		return -EINVAL;
 	}
 	/* No MFP without CCMP */
@@ -735,7 +747,14 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	}
 	join->step = AIROC_STEP_INFRA;
 	join->mfp = p->mfp;
-	join->tries = 0;
+	/*
+	 * Without a timeout, three attempts; with one, as many as fit. With
+	 * SYS_FOREVER_MS they repeat until a disconnect request, so a join to a
+	 * network that is not there never reports a failure.
+	 */
+	join->tries_left = (p->timeout == 0) ? AIROC_JOIN_TRIES : 0U;
+	join->end = sys_timepoint_calc((p->timeout > 0) ? K_SECONDS(p->timeout) : K_FOREVER);
+	join->status = WIFI_STATUS_CONN_TIMEOUT;
 	join->was_up = false;
 	join->user_left = false;
 	/* A scan of an earlier join may have pinned the last access point. */

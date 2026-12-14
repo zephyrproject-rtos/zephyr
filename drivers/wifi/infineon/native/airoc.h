@@ -225,14 +225,15 @@ void airoc_cache_drop(const struct device *dev);
 struct airoc_join {
 	enum airoc_join_state state;
 	uint8_t step; /* setting being sent in AIROC_JOIN_CONFIG */
-	uint8_t tries;
-	uint8_t mfp;  /* asked for, enum wifi_mfp_options */
+	uint8_t tries_left; /* 0: no limit but end */
+	uint8_t mfp;        /* asked for, enum wifi_mfp_options */
 	uint8_t seen; /* AIROC_SEEN_* events of this attempt */
 	bool was_up;
 	bool user_left; /* a disconnect request ends this join */
 	bool cached;    /* WPA auto: the join took the scan cache instead of a scan */
 	int status;     /* reported when the join ends */
-	k_timepoint_t deadline;
+	k_timepoint_t deadline; /* of the step that waits */
+	k_timepoint_t end;      /* of the whole join */
 	struct airoc_ctl ctl;
 	enum wifi_security_type security;
 	uint8_t ssid_len;
