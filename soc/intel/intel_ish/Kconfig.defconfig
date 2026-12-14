@@ -30,7 +30,7 @@ config X86_PC_COMPATIBLE
 
 if APIC_TIMER_TSC
 
-config DYNAMIC_INTERRUPTS
+configdefault DYNAMIC_INTERRUPTS
 	default y
 
 if SOC_INTEL_ISH_5_4_1
