@@ -8,4 +8,5 @@ tests:
       - sensor
       - subsys
     platform_allow:
-      - vmu_rt1170/mimxrt1176/cm7
+      - vmu_rt1170@0/mimxrt1176/cm7
+      - vmu_rt1170@1/mimxrt1176/cm7
