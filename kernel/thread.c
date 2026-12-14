@@ -1484,7 +1484,7 @@ static void unmap_thread_stack(void *addr, size_t sz)
 }
 #endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
 
-void defer_thread_cleanup(struct k_thread *thread)
+static void defer_thread_cleanup(struct k_thread *thread)
 {
 	/* Note when adding new deferred cleanup steps:
 	 * - The thread object may have been overwritten by the time
@@ -1516,7 +1516,7 @@ void defer_thread_cleanup(struct k_thread *thread)
 #endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
 }
 
-void do_deferred_thread_cleanup(void)
+static void do_deferred_thread_cleanup(void)
 {
 	/* Note when adding new actual cleanup steps:
 	 * - The thread object may have been overwritten when this is
@@ -1532,7 +1532,7 @@ void do_deferred_thread_cleanup(void)
 #endif /* CONFIG_THREAD_STACK_MEM_MAPPED */
 }
 
-void do_thread_cleanup(struct k_thread *thread)
+static void do_thread_cleanup(struct k_thread *thread)
 {
 	/* This is only for threads which are no longer running and are not
 	 * the current thread, so the thread object is still valid here and
