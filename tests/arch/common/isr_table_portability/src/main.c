@@ -117,7 +117,7 @@ static struct _isr_table_entry read_entry(uint32_t irq)
 	return entry;
 }
 
-static void assert_entry(uint32_t irq, void (*handler)(const void *), const void *argument)
+static void assert_entry(uint32_t irq, void (*handler)(const void *arg), const void *argument)
 {
 	struct _isr_table_entry entry = read_entry(irq);
 
@@ -182,8 +182,8 @@ static void assert_empty_shared_slot(uint32_t irq)
 	}
 }
 
-static void assert_shared_pair(uint32_t irq, void (*first)(const void *), const void *first_arg,
-			       void (*second)(const void *), const void *second_arg)
+static void assert_shared_pair(uint32_t irq, void (*first)(const void *arg), const void *first_arg,
+			       void (*second)(const void *arg), const void *second_arg)
 {
 	const struct z_shared_isr_table_entry *slot = shared_slot(irq);
 	bool found_first = false;
