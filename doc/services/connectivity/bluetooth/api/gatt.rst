@@ -194,6 +194,15 @@ Compared to LE:
   public address shares this state between its LE and BR/EDR connections, and it is kept until
   both bonds are removed.
 
+Every primary service of the local GATT server is available on the BR/EDR bearer, so the GATT
+server publishes an SDP record for each one, as required for a service supported on BR/EDR (Core
+Vol 3, Part C, 15.4). This includes the services whose specification is used on LE only. A record
+has the service UUID, the ATT PSM and the service handle range (Core Vol 3, Part G, 9). The
+records are updated when services are registered or unregistered. While a peer has an SDP session
+open, the update waits until the session is closed. :kconfig:option:`CONFIG_BT_ATT_BR_SDP_RECORDS`
+sets the maximum number of records, including the ones of the GAP and GATT services. A service
+beyond this number has no record, and a warning is logged.
+
 The Enhanced ATT bearer is not supported on BR/EDR.
 
 API Reference
