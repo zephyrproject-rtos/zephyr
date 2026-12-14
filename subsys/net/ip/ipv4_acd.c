@@ -109,6 +109,10 @@ static void ipv4_acd_send_probe(struct net_if_addr *ifaddr)
 	struct net_in_addr unspecified = { 0 };
 	struct net_pkt *pkt;
 
+	if (iface == NULL) {
+		return;
+	}
+
 	pkt = ipv4_acd_prepare_arp(iface, &unspecified, &ifaddr->address.in_addr);
 	if (!pkt) {
 		NET_DBG("Failed to prepare probe %p", iface);
@@ -124,6 +128,10 @@ static void ipv4_acd_send_announcement(struct net_if_addr *ifaddr)
 {
 	struct net_if *iface = net_if_get_by_index(ifaddr->ifindex);
 	struct net_pkt *pkt;
+
+	if (iface == NULL) {
+		return;
+	}
 
 	pkt = ipv4_acd_prepare_arp(iface, &ifaddr->address.in_addr,
 				   &ifaddr->address.in_addr);
