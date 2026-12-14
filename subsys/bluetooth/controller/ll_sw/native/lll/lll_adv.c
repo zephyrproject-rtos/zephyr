@@ -56,6 +56,7 @@ static void isr_tx(const struct lll_radio_evt *e, void *param);
 static struct {
 	struct nbr_pkt_cfg cfg;
 	const struct lll_filter *filter;
+	bool resolve;
 	uint32_t ticks_ref;
 } evt;
 
@@ -86,7 +87,8 @@ static void event_close_all(struct lll_adv *lll)
 	LL_ASSERT_ERR(ret == 0U);
 }
 
-static int connect_ind_report(struct lll_adv *lll, const struct lll_radio_evt *e)
+static int connect_ind_report(struct lll_adv *lll, const struct lll_radio_evt *e,
+			      const struct lll_addr_match *match, uint8_t rl_idx)
 {
 	struct node_rx_ftr *ftr;
 	struct node_rx_pdu *rx;
@@ -115,6 +117,12 @@ static int connect_ind_report(struct lll_adv *lll, const struct lll_radio_evt *e
 	ftr->ticks_anchor = evt.ticks_ref;
 	ftr->radio_end_us = e->ts_end - HAL_TICKER_TICKS_TO_US(evt.ticks_ref);
 
+#if defined(CONFIG_BT_CTLR_PRIVACY)
+	ftr->rl_idx = (match->irkmatch_ok != 0U) ? rl_idx : FILTER_IDX_NONE;
+#else /* !CONFIG_BT_CTLR_PRIVACY */
+	ARGS_UNUSED(match, rl_idx);
+#endif /* !CONFIG_BT_CTLR_PRIVACY */
+
 	if (IS_ENABLED(CONFIG_BT_CTLR_CHAN_SEL_2)) {
 		ftr->extra = ull_pdu_rx_alloc();
 	}
@@ -125,7 +133,7 @@ static int connect_ind_report(struct lll_adv *lll, const struct lll_radio_evt *e
 }
 #endif /* CONFIG_BT_PERIPHERAL */
 
-static int scan_req_report(struct lll_adv *lll, const struct lll_radio_evt *e)
+static int scan_req_report(struct lll_adv *lll, const struct lll_radio_evt *e, uint8_t rl_idx)
 {
 	struct node_rx_pdu *node_rx;
 
@@ -140,6 +148,12 @@ static int scan_req_report(struct lll_adv *lll, const struct lll_radio_evt *e)
 	node_rx->hdr.handle = ull_adv_lll_handle_get(lll);
 
 	node_rx->rx_ftr.rssi = lll_rssi_get(e->rssi);
+
+#if defined(CONFIG_BT_CTLR_PRIVACY)
+	node_rx->rx_ftr.rl_idx = rl_idx;
+#else /* !CONFIG_BT_CTLR_PRIVACY */
+	ARG_UNUSED(rl_idx);
+#endif /* !CONFIG_BT_CTLR_PRIVACY */
 
 	ull_rx_put_sched(node_rx->hdr.link, node_rx);
 
@@ -169,7 +183,14 @@ static void chan_tx(struct lll_adv *lll, uint32_t at)
 		/* Also picks up an update of the scan response */
 		scan_pdu = lll_adv_scan_rsp_latest_get(lll, &upd);
 		LL_ASSERT_DBG(scan_pdu != NULL);
-		ARG_UNUSED(scan_pdu);
+
+		/* A new advertising or scan response PDU gets the AdvA of the
+		 * advertising PDU, which can be a new resolvable private address.
+		 */
+		if (IS_ENABLED(CONFIG_BT_CTLR_PRIVACY) && (upd != 0U)) {
+			(void)memcpy(&scan_pdu->scan_rsp.addr[0], &pdu->adv_ind.addr[0],
+				     BDADDR_SIZE);
+		}
 	}
 
 	lll_radio_tx(&evt.cfg, at, pdu, isr_tx, lll);
@@ -243,7 +264,12 @@ static int isr_rx_pdu(struct lll_adv *lll, const struct lll_radio_evt *e, struct
 	uint8_t rl_idx;
 	uint8_t *addr;
 
-	rl_idx = FILTER_IDX_NONE;
+	/* An IRK match implies address resolution enabled */
+	if (IS_ENABLED(CONFIG_BT_CTLR_PRIVACY) && (match->irkmatch_ok != 0U)) {
+		rl_idx = ull_filter_lll_rl_irk_idx(match->irkmatch_id);
+	} else {
+		rl_idx = FILTER_IDX_NONE;
+	}
 
 	adv_pdu = lll_adv_data_curr_get(lll);
 
@@ -265,7 +291,7 @@ static int isr_rx_pdu(struct lll_adv *lll, const struct lll_radio_evt *e, struct
 			int err;
 
 			/* Without a report, the scan response is not transmitted */
-			err = scan_req_report(lll, e);
+			err = scan_req_report(lll, e, rl_idx);
 			if (err != 0) {
 				return err;
 			}
@@ -290,7 +316,7 @@ static int isr_rx_pdu(struct lll_adv *lll, const struct lll_radio_evt *e, struct
 				      match->devmatch_ok, &rl_idx)) {
 		int err;
 
-		err = connect_ind_report(lll, e);
+		err = connect_ind_report(lll, e, match, rl_idx);
 		if (err != 0) {
 			return err;
 		}
@@ -318,7 +344,7 @@ static void isr_rx(const struct lll_radio_evt *e, void *param)
 		LL_ASSERT_DBG(node_rx != NULL);
 
 		pdu_rx = (void *)node_rx->pdu;
-		lll_addr_match(pdu_rx, evt.filter, &match);
+		lll_addr_match(pdu_rx, evt.filter, evt.resolve, &match);
 
 		err = isr_rx_pdu(lll, e, pdu_rx, &match);
 		if (err == 0) {
@@ -388,9 +414,19 @@ static int prepare_cb(struct lll_prepare_param *p)
 	evt.cfg.tx_power = RADIO_TXP_DEFAULT;
 #endif /* !CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL */
 
+	/* With address resolution enabled, the filter has the identity
+	 * addresses of the resolving list, or of the Filter Accept List when
+	 * it is used.
+	 */
 	evt.filter = NULL;
-	if (IS_ENABLED(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST) && (lll->filter_policy != 0U)) {
+	evt.resolve = false;
+	if (IS_ENABLED(CONFIG_BT_CTLR_PRIVACY) && ull_filter_lll_rl_enabled()) {
+		evt.filter = ull_filter_lll_get(lll->filter_policy != 0U);
+		evt.resolve = true;
+	} else if (IS_ENABLED(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST) && (lll->filter_policy != 0U)) {
 		evt.filter = ull_filter_lll_get(true);
+	} else {
+		/* No filter */
 	}
 
 	start_us = lll_event_start_get(p, &evt.ticks_ref);
