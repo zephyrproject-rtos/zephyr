@@ -20,6 +20,8 @@
 struct bt_shell_audio_ops {
 	const struct bt_audio_codec_cap *sink_cap;
 	const struct bt_audio_codec_cap *source_cap;
+	/* Optional backend preferences; NULL retains the shell defaults. */
+	const struct bt_bap_qos_cfg_pref *qos_pref;
 	enum bt_audio_context sink_contexts;
 	enum bt_audio_context source_contexts;
 	int (*init)(void);

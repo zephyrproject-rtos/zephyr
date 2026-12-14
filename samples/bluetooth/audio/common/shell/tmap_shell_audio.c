@@ -44,6 +44,10 @@ static const struct bt_audio_codec_cap source_cap =
 			       BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(1U), 30U,
 			       AUDIO_CAPTURE_MAX_OCTETS, 1U, SOURCE_CONTEXTS);
 
+static const struct bt_bap_qos_cfg_pref tmap_qos_pref =
+	BT_BAP_QOS_CFG_PREF(true, BT_GAP_LE_PHY_2M, 2U, 10U,
+			    20000U, 40000U, 20000U, 40000U);
+
 static void audio_lock_take(void)
 {
 	__maybe_unused int err = k_mutex_lock(&audio_lock, K_FOREVER);
@@ -277,6 +281,7 @@ static int board_audio_init(void)
 static const struct bt_shell_audio_ops audio_ops = {
 	.sink_cap = &sink_cap,
 	.source_cap = &source_cap,
+	.qos_pref = &tmap_qos_pref,
 	.sink_contexts = SINK_CONTEXTS,
 	.source_contexts = SOURCE_CONTEXTS,
 	.init = board_audio_init,

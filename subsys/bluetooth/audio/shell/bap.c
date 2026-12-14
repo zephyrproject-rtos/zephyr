@@ -973,7 +973,7 @@ static int lc3_config(struct bt_conn *conn, const struct bt_bap_ep *ep, enum bt_
 
 	set_unicast_stream(*stream);
 
-	*pref = qos_pref;
+	*pref = audio_ops != NULL && audio_ops->qos_pref != NULL ? *audio_ops->qos_pref : qos_pref;
 
 	return 0;
 }
@@ -1012,7 +1012,7 @@ static int lc3_reconfig(struct bt_bap_stream *stream, enum bt_audio_dir dir,
 		set_unicast_stream(stream);
 	}
 
-	*pref = qos_pref;
+	*pref = audio_ops != NULL && audio_ops->qos_pref != NULL ? *audio_ops->qos_pref : qos_pref;
 
 	return 0;
 }
