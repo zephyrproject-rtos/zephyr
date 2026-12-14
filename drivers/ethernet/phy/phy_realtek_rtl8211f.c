@@ -751,7 +751,7 @@ static DEVICE_API(ethphy, rt_rtl8211f_phy_api) = {
 										\
 	static struct rt_rtl8211f_data rt_rtl8211f_##n##_data;			\
 										\
-	DEVICE_DT_INST_DEFINE(n, &phy_rt_rtl8211f_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(n, phy_rt_rtl8211f_init, NULL,			\
 			&rt_rtl8211f_##n##_data, &rt_rtl8211f_##n##_config,	\
 			POST_KERNEL, CONFIG_PHY_INIT_PRIORITY,			\
 			&rt_rtl8211f_phy_api);
