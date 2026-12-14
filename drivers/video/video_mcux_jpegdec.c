@@ -232,6 +232,15 @@ static int mcux_jpegdec_set_fmt(const struct device *dev, struct video_format *f
 			return ret;
 		}
 
+		if (fmt->pixelformat == VIDEO_PIX_FMT_NV12) {
+			/*
+			 * For NV12 format, the pitch for UV plane that the decoder generates
+			 * is the same as the Y plane, with upper half of each line being
+			 * padded with 0. So the size is twice the pitch x height.
+			 */
+			fmt->size = fmt->pitch * fmt->height * 2U;
+		}
+
 		*current_format = *fmt;
 	} else {
 		if ((fmt->pixelformat != current_format->pixelformat) ||
