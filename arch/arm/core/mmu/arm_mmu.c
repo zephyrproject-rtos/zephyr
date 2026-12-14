@@ -122,6 +122,23 @@ static const struct arm_mmu_flat_range mmu_zephyr_ranges[] = {
 #endif
 };
 
+#if DT_HAS_COMPAT_STATUS_OKAY(arm_gic)
+#define GIC_MMU_REGION_ENTRY_BY_IDX(idx, node_id)					\
+	MMU_REGION_FLAT_ENTRY("gic", DT_REG_ADDR_BY_IDX(node_id, idx),			\
+			      DT_REG_SIZE_BY_IDX(node_id, idx),				\
+			      MT_DEVICE | MATTR_SHARED | MPERM_R | MPERM_W)
+
+/*
+ * The interrupt controller driver accesses the GIC at its physical addresses
+ * before any driver can map it, so every reg bank of the GIC node is mapped
+ * here.
+ */
+static const struct arm_mmu_region mmu_gic_regions[] = {
+	LISTIFY(DT_NUM_REGS(DT_INST(0, arm_gic)), GIC_MMU_REGION_ENTRY_BY_IDX, (,),
+		DT_INST(0, arm_gic))
+};
+#endif
+
 static bool arm_mmu_l2_map_page(uint32_t va, uint32_t pa,
 				struct arm_mmu_perms_attrs perms_attrs);
 
@@ -791,17 +808,66 @@ static uint32_t arm_mmu_get_pt_attrs(void)
 }
 
 /**
+ * @brief Maps a table of memory regions at boot time
+ *
+ * @param regions Regions to map.
+ * @param num_regions Number of entries in the table.
+ */
+static void arm_mmu_map_regions(const struct arm_mmu_region *regions, uint32_t num_regions)
+{
+	uint32_t pa;
+	uint32_t va;
+	uint32_t attrs;
+	uint32_t rem_size;
+	struct arm_mmu_perms_attrs perms_attrs;
+
+	for (uint32_t mem_range = 0; mem_range < num_regions; mem_range++) {
+		pa          = (uint32_t)(regions[mem_range].base_pa);
+		va          = (uint32_t)(regions[mem_range].base_va);
+		rem_size    = (uint32_t)(regions[mem_range].size);
+		attrs       = regions[mem_range].attrs;
+		perms_attrs = arm_mmu_convert_attr_flags(attrs);
+
+		while (rem_size > 0) {
+			if (rem_size >= MB(1) &&
+			    (pa & 0xFFFFF) == 0 &&
+			    (va & 0xFFFFF) == 0 &&
+			    pa == va &&
+			    (attrs & MATTR_MAY_MAP_L1_SECTION)) {
+				/*
+				 * Remaining area size > 1 MB & matching alignment
+				 * -> map a 1 MB section instead of individual 4 kB
+				 * pages with identical configuration.
+				 */
+				arm_mmu_l1_map_section(va, pa, perms_attrs);
+				rem_size -= MB(1);
+				va += MB(1);
+				pa += MB(1);
+			} else {
+				bool success = arm_mmu_l2_map_page(va, pa, perms_attrs);
+
+				__ASSERT(success, "Cannot map VA 0x%08X at boot time", va);
+				ARG_UNUSED(success);
+
+				rem_size -= (rem_size >= KB(4)) ? KB(4) : rem_size;
+				va += KB(4);
+				pa += KB(4);
+			}
+		}
+	}
+}
+
+/**
  * @brief Build the shared MMU page tables
  * Populates the globally shared L1/L2 page tables with the memory regions
- * pre-defined by the Zephyr image (mmu_zephyr_ranges[]) and the regions
- * defined at the SoC level (mmu_config). It is called exactly once, by the
+ * pre-defined by the Zephyr image (mmu_zephyr_ranges[]), the GIC and the
+ * regions defined at the SoC level (mmu_config). It is called exactly once, by the
  * primary core; all secondary cores reuse the tables it builds.
  */
 static void arm_mmu_setup_ptables(void)
 {
 	uint32_t mem_range;
 	uint32_t pa;
-	uint32_t va;
 	uint32_t attrs;
 	uint32_t rem_size;
 	struct arm_mmu_perms_attrs perms_attrs;
@@ -840,41 +906,12 @@ static void arm_mmu_setup_ptables(void)
 		}
 	}
 
-	/* Set up the memory regions defined at the SoC level */
-	for (mem_range = 0; mem_range < mmu_config.num_regions; mem_range++) {
-		pa          = (uint32_t)(mmu_config.mmu_regions[mem_range].base_pa);
-		va          = (uint32_t)(mmu_config.mmu_regions[mem_range].base_va);
-		rem_size    = (uint32_t)(mmu_config.mmu_regions[mem_range].size);
-		attrs       = mmu_config.mmu_regions[mem_range].attrs;
-		perms_attrs = arm_mmu_convert_attr_flags(attrs);
+#if DT_HAS_COMPAT_STATUS_OKAY(arm_gic)
+	arm_mmu_map_regions(mmu_gic_regions, ARRAY_SIZE(mmu_gic_regions));
+#endif
 
-		while (rem_size > 0) {
-			if (rem_size >= MB(1) &&
-			    (pa & 0xFFFFF) == 0 &&
-			    (va & 0xFFFFF) == 0 &&
-			    pa == va &&
-			    (attrs & MATTR_MAY_MAP_L1_SECTION)) {
-				/*
-				 * Remaining area size > 1 MB & matching alignment
-				 * -> map a 1 MB section instead of individual 4 kB
-				 * pages with identical configuration.
-				 */
-				arm_mmu_l1_map_section(va, pa, perms_attrs);
-				rem_size -= MB(1);
-				va += MB(1);
-				pa += MB(1);
-			} else {
-				bool success = arm_mmu_l2_map_page(va, pa, perms_attrs);
-
-				__ASSERT(success, "Cannot map VA 0x%08X at boot time", va);
-				ARG_UNUSED(success);
-
-				rem_size -= (rem_size >= KB(4)) ? KB(4) : rem_size;
-				va += KB(4);
-				pa += KB(4);
-			}
-		}
-	}
+	/* Set up the memory regions defined at the SoC level, which override the above */
+	arm_mmu_map_regions(mmu_config.mmu_regions, mmu_config.num_regions);
 }
 
 /**
