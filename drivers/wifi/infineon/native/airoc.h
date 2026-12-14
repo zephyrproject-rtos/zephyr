@@ -226,6 +226,7 @@ struct airoc_join {
 	enum airoc_join_state state;
 	uint8_t step; /* setting being sent in AIROC_JOIN_CONFIG */
 	uint8_t tries;
+	uint8_t mfp;  /* asked for, enum wifi_mfp_options */
 	uint8_t seen; /* AIROC_SEEN_* events of this attempt */
 	bool was_up;
 	bool user_left; /* a disconnect request ends this join */

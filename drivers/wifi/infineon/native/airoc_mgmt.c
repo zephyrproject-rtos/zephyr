@@ -49,7 +49,6 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_WPA2_AUTH_PSK 0x80U
 #define AIROC_WPA3_AUTH_SAE 0x40000U
 #define AIROC_AUTH_SAE      3U
-#define AIROC_MFP_REQUIRED  2U
 
 /* Scan request fields */
 #define AIROC_ESCAN_VERSION  0U
@@ -396,6 +395,30 @@ enum airoc_join_step {
 };
 
 /*
+ * The MFP setting of a join, in the values of enum wifi_mfp_options, which the
+ * firmware takes too. SAE needs MFP, and WPA-PSK and open joins cannot have it.
+ */
+static uint8_t airoc_join_mfp(const struct airoc_join *join)
+{
+	if (join->security == WIFI_SECURITY_TYPE_SAE) {
+		return WIFI_MFP_REQUIRED;
+	}
+	if (join->security == WIFI_SECURITY_TYPE_NONE ||
+	    join->security == WIFI_SECURITY_TYPE_WPA_PSK) {
+		return WIFI_MFP_DISABLE;
+	}
+	/*
+	 * With MFP capable, the CYW55500 firmware often stalls a join until it is
+	 * retried. Why is not known, so optional stays off there.
+	 */
+	if (IS_ENABLED(CONFIG_CYW55500) && join->mfp == WIFI_MFP_OPTIONAL) {
+		return WIFI_MFP_DISABLE;
+	}
+
+	return join->mfp;
+}
+
+/*
  * Fill in setting number step of a join. Returns false for a setting the
  * security type does not need.
  */
@@ -482,7 +505,7 @@ static bool airoc_join_setting(struct airoc_join *join, uint32_t *cmd, const cha
 	case AIROC_STEP_MFP:
 		/* Sent on every join, so an earlier SAE join does not leave it required. */
 		*iovar = "mfp";
-		val = sae ? AIROC_MFP_REQUIRED : 0U;
+		val = airoc_join_mfp(join);
 		break;
 	case AIROC_STEP_WPA_AUTH:
 		*cmd = AIROC_C_SET_WPA_AUTH;
@@ -578,9 +601,9 @@ static void airoc_join_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 
 	switch (join->state) {
 	case AIROC_JOIN_CONFIG:
-		/* Not every firmware has the handshake timeout, or MFP for a join without SAE. */
+		/* Not every firmware has the handshake timeout, or MFP. Some joins need MFP. */
 		if (ctl->status != 0 && join->step != AIROC_STEP_SUP_TMO &&
-		    (join->step != AIROC_STEP_MFP || join->security == WIFI_SECURITY_TYPE_SAE)) {
+		    (join->step != AIROC_STEP_MFP || airoc_join_mfp(join) == WIFI_MFP_REQUIRED)) {
 			airoc_join_disassoc(dev, WIFI_STATUS_CONN_FAIL);
 		} else if (join->step < AIROC_STEP_SSID) {
 			join->step++;
@@ -644,6 +667,14 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	if (p->psk_is_pbkdf2 || p->ft_used || p->ssid_protection != 0U) {
 		return -ENOTSUP;
 	}
+	if (p->mfp > WIFI_MFP_REQUIRED) {
+		return -EINVAL;
+	}
+	/* No MFP without CCMP */
+	if (p->mfp == WIFI_MFP_REQUIRED &&
+	    (p->security == WIFI_SECURITY_TYPE_NONE || p->security == WIFI_SECURITY_TYPE_WPA_PSK)) {
+		return -ENOTSUP;
+	}
 	switch (p->security) {
 	case WIFI_SECURITY_TYPE_NONE:
 		key_len = 0;
@@ -703,6 +734,7 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 		memcpy(join->key, key, key_len);
 	}
 	join->step = AIROC_STEP_INFRA;
+	join->mfp = p->mfp;
 	join->tries = 0;
 	join->was_up = false;
 	join->user_left = false;
@@ -782,14 +814,18 @@ void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_resul
 /*
  * Access points with the same name can differ. Pick the security most of them
  * take, the stronger one on a tie, and return the strongest access point with
- * it, or NULL when none takes a security the driver can use.
+ * it, or NULL when none takes a security the driver can use. WPA-PSK cannot
+ * have the MFP a join requires.
  */
 static const struct airoc_auto_bss *airoc_auto_pick(const struct airoc_auto_bss *found,
-						    enum wifi_security_type *security)
+						    uint8_t mfp, enum wifi_security_type *security)
 {
 	const struct airoc_auto_bss *best = NULL;
 
 	for (size_t i = 0; i < AIROC_AUTO_SECS; i++) {
+		if (mfp == WIFI_MFP_REQUIRED && airoc_auto_sec[i] == WIFI_SECURITY_TYPE_WPA_PSK) {
+			continue;
+		}
 		if (found[i].count > 0U && (best == NULL || found[i].count >= best->count)) {
 			best = &found[i];
 			*security = airoc_auto_sec[i];
@@ -827,7 +863,7 @@ static void airoc_join_scanned(const struct device *dev, int status)
 		/* A disconnect request ended the join. */
 		return;
 	}
-	best = airoc_auto_pick(join->val.found, &join->security);
+	best = airoc_auto_pick(join->val.found, join->mfp, &join->security);
 	if (status == 0 && best != NULL) {
 		/* Join the strongest access point with that security. */
 		memcpy(join->bssid, best->bssid, sizeof(join->bssid));
@@ -1007,8 +1043,7 @@ static void airoc_status_request(const struct device *dev, struct airoc_req *req
 	}
 	out->state = WIFI_STATE_COMPLETED;
 	out->security = join->security;
-	out->mfp =
-		(join->security == WIFI_SECURITY_TYPE_SAE) ? WIFI_MFP_REQUIRED : WIFI_MFP_DISABLE;
+	out->mfp = airoc_join_mfp(join);
 	out->ssid_len = join->ssid_len;
 	memcpy(out->ssid, join->ssid, join->ssid_len);
 	memcpy(out->bssid, join->bssid, sizeof(join->bssid));
