@@ -204,11 +204,6 @@ static int tmc5241_stepper_driver_init(const struct device *dev)
 		}
 	}
 
-	if (!IN_RANGE(config->sg_threshold, TMC5XXX_SG_MIN_VALUE, TMC5XXX_SG_MAX_VALUE)) {
-		LOG_ERR("Stallguard threshold out of range");
-		return -EINVAL;
-	}
-
 	int32_t stall_guard_threshold = (int32_t)config->sg_threshold;
 
 	err = tmc5241_write(controller, TMC5241_COOLCONF,
