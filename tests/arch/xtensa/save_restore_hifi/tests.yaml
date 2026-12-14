@@ -15,3 +15,13 @@ tests:
     ignore_faults: true
     extra_configs:
       - CONFIG_XTENSA_LAZY_HIFI_SHARING=y
+  arch.xtensa.save_restore_hifi.generic_lazy.ptl:
+    platform_allow:
+      - intel_adsp/ace30/ptl
+    tags:
+      - kernel
+    ignore_faults: true
+    extra_configs:
+      - CONFIG_XTENSA_HIFI_SHARING=n
+      - CONFIG_XTENSA_CP1_SHARING=y
+      - CONFIG_XTENSA_CP_SHARING_MODEL_LAZY=y
