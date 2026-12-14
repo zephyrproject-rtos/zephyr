@@ -28,6 +28,13 @@
  *    that microsecond, so that the CPU had a chance to abort first.
  *  - An address match is answered at the device time the address ended.
  *  - The received bytes reach the embedded software when the packet ended.
+ *
+ * A Coded PHY packet is two Phy requests back to back, as libPhyCom documents
+ * for packets in more than one modulation or coding: the FEC1 block
+ * (preamble, access address, coding indicator and TERM1) at S=8, and the FEC2
+ * block (PDU, CRC and TERM2) at the coding that the coding indicator gives.
+ * The Phy is not busy between the two, and the FEC2 request is issued from
+ * the Phy timer in the microsecond after the FEC1 block.
  */
 
 #include <stdbool.h>
@@ -59,6 +66,19 @@
 #define NBR_PDU_LEN_MAX    (NBR_PDU_HEADER_LEN + 255U)
 #define NBR_PKT_LEN_MAX    (NBR_PDU_LEN_MAX + NBR_CRC_LEN)
 
+/* Coded PHY (Core Spec Vol 6, Part B, Section 2.2): durations of the FEC1
+ * block at S=8, the coding indicator values and the coding rates (S)
+ */
+#define NBR_CODED_PREAMBLE_US 80U
+#define NBR_CODED_AA_US       256U
+#define NBR_CODED_CI_US       16U
+#define NBR_CODED_TERM1_US    24U
+#define NBR_CODED_TERM2_BITS  3U
+#define NBR_CODED_CI_S8       0U
+#define NBR_CODED_CI_S2       1U
+#define NBR_CODED_RATE_S8     8U
+#define NBR_CODED_RATE_S2     2U
+
 enum op_state {
 	OP_IDLE,
 	OP_WAIT_START, /* Waiting for the start time to issue the Phy request */
@@ -71,6 +91,7 @@ enum nbr_phy_wait {
 	PHY_WAIT_NONE,
 	PHY_WAIT_REEVAL,  /* Phy waits for an abort reevaluation response */
 	PHY_WAIT_ADDRESS, /* Phy waits for an address found response */
+	PHY_WAIT_FEC2,    /* Phy idle, the FEC2 request of a Coded PHY packet is due */
 };
 
 struct nbr_op {
@@ -78,6 +99,7 @@ struct nbr_op {
 	enum nbr_phy_wait phy_wait;
 	bool is_rx;
 	bool aborted;
+	bool in_fec2; /* The Phy request is the FEC2 block of a Coded PHY packet */
 	uint32_t id;
 	struct nbr_pkt_cfg cfg;
 	bs_time_t start; /* Device time of the first preamble bit */
@@ -86,6 +108,8 @@ struct nbr_op {
 	union {
 		struct {
 			const uint8_t *pdu; /* Embedded side PDU, read at the start */
+			uint8_t pkt[NBR_PKT_LEN_MAX]; /* PDU and CRC as sent */
+			uint16_t pkt_len;
 			p2G4_txv2_t req;
 			p2G4_tx_done_t done;
 		} tx;
@@ -93,6 +117,10 @@ struct nbr_op {
 			uint8_t *buf; /* Embedded side buffer */
 			uint32_t window_us;
 			uint8_t len; /* Payload length to hand over at the end */
+			/* Coding rate (S) of the FEC2 block, from the coding indicator */
+			uint8_t coded_rate;
+			bool fec1_err;   /* Errors in the FEC1 block */
+			bool hdr_rcvd;   /* The Phy delivered a PDU header */
 			p2G4_rxv2_t req;
 			p2G4_rxv2_done_t done;
 		} rx;
@@ -140,6 +168,11 @@ static void radio_timer_update(void)
 	nsi_hws_find_next_event();
 }
 
+static bool phy_is_coded(uint8_t phy)
+{
+	return (phy == NBR_PHY_CODED_S8) || (phy == NBR_PHY_CODED_S2);
+}
+
 static void radio_params_set(p2G4_radioparams_t *params, const struct nbr_pkt_cfg *cfg)
 {
 	p2G4_freq_t freq;
@@ -148,17 +181,38 @@ static void radio_params_set(p2G4_radioparams_t *params, const struct nbr_pkt_cf
 	(void)p2G4_freq_from_d((double)cfg->freq_mhz - 2400.0, 1, &freq);
 
 	params->center_freq = freq;
-	params->modulation = (cfg->phy == NBR_PHY_2M) ? P2G4_MOD_BLE2M : P2G4_MOD_BLE;
+
+	if (cfg->phy == NBR_PHY_2M) {
+		params->modulation = P2G4_MOD_BLE2M;
+	} else if (phy_is_coded(cfg->phy)) {
+		params->modulation = P2G4_MOD_BLE_CODED;
+	} else {
+		params->modulation = P2G4_MOD_BLE;
+	}
 }
 
 static uint32_t pream_and_addr_us(uint8_t phy)
 {
-	return (phy == NBR_PHY_2M) ? ((2U + NBR_AA_LEN) * 8U / 2U) : ((1U + NBR_AA_LEN) * 8U);
+	if (phy == NBR_PHY_2M) {
+		return (2U + NBR_AA_LEN) * 8U / 2U;
+	}
+
+	if (phy_is_coded(phy)) {
+		return NBR_CODED_PREAMBLE_US + NBR_CODED_AA_US;
+	}
+
+	return (1U + NBR_AA_LEN) * 8U;
 }
 
 static uint32_t bytes_us(uint8_t phy, uint32_t bytes)
 {
 	return (phy == NBR_PHY_2M) ? (bytes * 4U) : (bytes * 8U);
+}
+
+/* Duration of the FEC2 block: the bytes and TERM2, each bit S symbols of 1 us */
+static uint32_t coded_fec2_us(uint8_t rate, uint32_t bytes)
+{
+	return ((bytes * 8U) + NBR_CODED_TERM2_BITS) * rate;
 }
 
 static bool crc_ok(const uint8_t *pkt, uint16_t size, uint32_t crc_init)
@@ -260,8 +314,39 @@ static void tx_response_handle(struct nbr_op *op, int ret)
 	bs_time_t end = hwll_dev_time_from_phy(op->tx.done.end_time);
 
 	phy_sync_ctrl_set_last_phy_sync_time(end);
+
+	if (phy_is_coded(op->cfg.phy) && !op->in_fec2 && !op->aborted) {
+		phy_wait_set(op, PHY_WAIT_FEC2, end + 1U);
+		return;
+	}
+
 	op->res.status = NBR_STATUS_OK;
 	phy_op_ended(op, end + 1);
+}
+
+/* The Phy delivers a packet with its address, and the packet of the FEC1 block
+ * is the coding indicator. The end of a block with errors has no packet.
+ */
+static void rx_fec1_addr_handle(struct nbr_op *op)
+{
+	/* Without the byte of the coding indicator, S=8 is assumed */
+	uint8_t ci = (op->rx.done.packet_size >= 1U) ? (phy_rx_buf[0] & 0x03U) : NBR_CODED_CI_S8;
+
+	op->rx.fec1_err = (op->rx.done.packet_size < 1U) || (ci > NBR_CODED_CI_S2);
+	op->rx.coded_rate = ((ci & 0x01U) == NBR_CODED_CI_S2) ? NBR_CODED_RATE_S2
+								: NBR_CODED_RATE_S8;
+}
+
+static void rx_fec1_end_handle(struct nbr_op *op, bs_time_t end)
+{
+	/* With errors in the FEC1 block, the FEC2 block is received as the
+	 * coding indicator tells, and the packet ends with a CRC error.
+	 */
+	if (op->rx.done.status != P2G4_RXSTATUS_OK) {
+		op->rx.fec1_err = true;
+	}
+
+	phy_wait_set(op, PHY_WAIT_FEC2, end + 1U);
 }
 
 static void rx_end_handle(struct nbr_op *op)
@@ -272,20 +357,46 @@ static void rx_end_handle(struct nbr_op *op)
 
 	phy_sync_ctrl_set_last_phy_sync_time(end);
 
+	if (phy_is_coded(op->cfg.phy) && !op->in_fec2 && !op->aborted &&
+	    (op->rx.done.status != P2G4_RXSTATUS_NOSYNC)) {
+		rx_fec1_end_handle(op, end);
+		return;
+	}
+
 	switch (op->rx.done.status) {
 	case P2G4_RXSTATUS_OK:
 		status = NBR_STATUS_OK;
 		break;
 	case P2G4_RXSTATUS_NOSYNC:
-		status = NBR_STATUS_NO_SYNC;
+		if (op->in_fec2) {
+			/* The transmitter stopped after the FEC1 block. The
+			 * reception ends as that of an empty PDU would.
+			 */
+			uint32_t empty_us = coded_fec2_us(op->rx.coded_rate,
+							  NBR_PDU_HEADER_LEN + NBR_CRC_LEN);
+
+			end = hwll_dev_time_from_phy(op->rx.req.start_time + empty_us - 1U);
+			status = NBR_STATUS_CRC_ERR;
+		} else {
+			status = NBR_STATUS_NO_SYNC;
+		}
 		break;
 	default:
 		status = NBR_STATUS_CRC_ERR;
 		break;
 	}
 
+	if (op->in_fec2 && op->rx.fec1_err) {
+		status = NBR_STATUS_CRC_ERR;
+	}
+
 	if (status != NBR_STATUS_NO_SYNC) {
 		uint16_t size = op->rx.done.packet_size;
+
+		if (!op->rx.hdr_rcvd) {
+			/* No header received: hand over an empty PDU */
+			(void)memset(phy_rx_buf, 0, NBR_PDU_HEADER_LEN);
+		}
 
 		/* The Phy only reports bit errors, verify the CRC ourselves so
 		 * that CRC init mismatches are detected too.
@@ -334,8 +445,19 @@ static void rx_response_handle(struct nbr_op *op, int ret)
 		bs_time_t aa_last = hwll_dev_time_from_phy(op->rx.done.rx_time_stamp);
 
 		phy_sync_ctrl_set_last_phy_sync_time(aa_last);
-		op->res.ts_aa_end = aa_last + 1;
-		op->res.ts_start = aa_last + 1 - pream_and_addr_us(op->cfg.phy);
+
+		/* For Coded the access address was in the FEC1 block */
+		if (!op->in_fec2) {
+			op->res.ts_aa_end = aa_last + 1;
+			op->res.ts_start = aa_last + 1 - pream_and_addr_us(op->cfg.phy);
+		}
+
+		if (phy_is_coded(op->cfg.phy) && !op->in_fec2) {
+			rx_fec1_addr_handle(op);
+		} else {
+			op->rx.hdr_rcvd = (op->rx.done.packet_size >= NBR_PDU_HEADER_LEN);
+		}
+
 		phy_wait_set(op, PHY_WAIT_ADDRESS, aa_last);
 		return;
 	}
@@ -347,27 +469,39 @@ static void rx_response_handle(struct nbr_op *op, int ret)
 static void tx_start(struct nbr_op *op)
 {
 	p2G4_txv2_t *req = &op->tx.req;
-	uint8_t pkt[NBR_PKT_LEN_MAX];
-	uint16_t pkt_len;
+	uint8_t *pkt;
 	uint32_t dur;
 	uint8_t len;
+	uint8_t ci;
 	int ret;
 
 	/* The PDU is read when the transmission starts */
 	len = op->tx.pdu[1];
-	(void)memcpy(pkt, op->tx.pdu, NBR_PDU_HEADER_LEN + len);
+	(void)memcpy(op->tx.pkt, op->tx.pdu, NBR_PDU_HEADER_LEN + len);
 
-	pkt_len = NBR_PDU_HEADER_LEN + len + NBR_CRC_LEN;
-	hwm_crc_append_ble24(pkt, NBR_PDU_HEADER_LEN + len, op->cfg.crc_init);
-
-	dur = pream_and_addr_us(op->cfg.phy) + bytes_us(op->cfg.phy, pkt_len);
+	op->tx.pkt_len = NBR_PDU_HEADER_LEN + len + NBR_CRC_LEN;
+	hwm_crc_append_ble24(op->tx.pkt, NBR_PDU_HEADER_LEN + len, op->cfg.crc_init);
 
 	(void)memset(req, 0, sizeof(*req));
 	radio_params_set(&req->radio_params, &op->cfg);
 	req->phy_address = op->cfg.aa;
 	req->power_level = p2G4_power_from_d(op->cfg.tx_power);
-	req->packet_size = pkt_len;
-	req->coding_rate = 0;
+
+	if (phy_is_coded(op->cfg.phy)) {
+		/* The FEC1 block, which carries the coding indicator */
+		ci = (op->cfg.phy == NBR_PHY_CODED_S2) ? NBR_CODED_CI_S2 : NBR_CODED_CI_S8;
+		pkt = &ci;
+		req->packet_size = 1U;
+		req->coding_rate = P2G4_CODRATE_BLE_S8;
+		dur = NBR_CODED_PREAMBLE_US + NBR_CODED_AA_US + NBR_CODED_CI_US +
+		      NBR_CODED_TERM1_US;
+	} else {
+		pkt = op->tx.pkt;
+		req->packet_size = op->tx.pkt_len;
+		req->coding_rate = 0;
+		dur = pream_and_addr_us(op->cfg.phy) + bytes_us(op->cfg.phy, op->tx.pkt_len);
+	}
+
 	req->start_tx_time = hwll_phy_time_from_dev(op->start);
 	req->start_packet_time = req->start_tx_time;
 	req->end_tx_time = req->start_tx_time + dur - 1;
@@ -378,6 +512,34 @@ static void tx_start(struct nbr_op *op)
 	nbr.phy_op = op;
 
 	ret = p2G4_dev_req_txv2_nc_b(req, pkt, &op->tx.done);
+	tx_response_handle(op, ret);
+}
+
+static void tx_fec2_start(struct nbr_op *op)
+{
+	p2G4_txv2_t *req = &op->tx.req;
+	bool s2 = (op->cfg.phy == NBR_PHY_CODED_S2);
+	uint8_t rate = s2 ? NBR_CODED_RATE_S2 : NBR_CODED_RATE_S8;
+	int ret;
+
+	/* An invalid access address, so that no receiver syncs to the FEC2
+	 * block alone
+	 */
+	req->phy_address = 0U;
+	req->packet_size = op->tx.pkt_len;
+	req->coding_rate = s2 ? P2G4_CODRATE_BLE_S2 : P2G4_CODRATE_BLE_S8;
+	/* In the Phy microsecond after the FEC1 block, which a conversion
+	 * from device time could miss by rounding
+	 */
+	req->start_tx_time = op->tx.done.end_time + 1U;
+	req->start_packet_time = req->start_tx_time;
+	req->end_tx_time = req->start_tx_time + coded_fec2_us(rate, op->tx.pkt_len) - 1U;
+	req->end_packet_time = req->end_tx_time;
+	abort_struct_update(op, &req->abort);
+
+	op->in_fec2 = true;
+
+	ret = p2G4_dev_req_txv2_nc_b(req, op->tx.pkt, &op->tx.done);
 	tx_response_handle(op, ret);
 }
 
@@ -393,11 +555,23 @@ static void rx_start(struct nbr_op *op)
 	/* The access address must have ended by start + window_us */
 	req->scan_duration = (op->rx.window_us != 0U) ? (op->rx.window_us + 1U) : UINT32_MAX;
 	req->forced_packet_duration = UINT32_MAX;
-	req->error_calc_rate = (op->cfg.phy == NBR_PHY_2M) ? 2000000U : 1000000U;
 	req->antenna_gain = 0;
-	req->coding_rate = 0;
 	req->pream_and_addr_duration = pream_and_addr_us(op->cfg.phy);
-	req->header_duration = bytes_us(op->cfg.phy, NBR_PDU_HEADER_LEN);
+	op->rx.hdr_rcvd = false;
+
+	if (phy_is_coded(op->cfg.phy)) {
+		/* The FEC1 block, whose payload is the coding indicator */
+		req->error_calc_rate = 1000000U / NBR_CODED_RATE_S8;
+		req->coding_rate = P2G4_CODRATE_BLE_S8;
+		req->header_duration = NBR_CODED_CI_US;
+		op->rx.fec1_err = false;
+		op->rx.coded_rate = NBR_CODED_RATE_S8;
+	} else {
+		req->error_calc_rate = (op->cfg.phy == NBR_PHY_2M) ? 2000000U : 1000000U;
+		req->coding_rate = 0;
+		req->header_duration = bytes_us(op->cfg.phy, NBR_PDU_HEADER_LEN);
+	}
+
 	req->header_threshold = 0xFFFF;
 	req->sync_threshold = 2;
 	req->acceptable_pre_truncation = 0;
@@ -410,6 +584,33 @@ static void rx_start(struct nbr_op *op)
 	nbr.phy_op = op;
 
 	ret = p2G4_dev_req_rxv2_nc_b(req, &addr, &op->rx.done, &phy_rx_buf, sizeof(phy_rx_buf_mem));
+	rx_response_handle(op, ret);
+}
+
+static void rx_fec2_start(struct nbr_op *op)
+{
+	p2G4_rxv2_t *req = &op->rx.req;
+	uint8_t rate = op->rx.coded_rate;
+	int ret;
+
+	/* Continue with the transmitter of the FEC1 block, at the coding its
+	 * coding indicator gave, in the Phy microsecond after that block
+	 */
+	req->start_time = op->rx.done.end_time + 1U;
+	req->prelocked_tx = true;
+	req->n_addr = 0U;
+	req->scan_duration = 1U;
+	req->pream_and_addr_duration = 0U;
+	req->sync_threshold = UINT16_MAX;
+	req->acceptable_pre_truncation = 0U;
+	req->error_calc_rate = 1000000U / rate;
+	req->coding_rate = (rate == NBR_CODED_RATE_S2) ? P2G4_CODRATE_BLE_S2 : P2G4_CODRATE_BLE_S8;
+	req->header_duration = NBR_PDU_HEADER_LEN * 8U * rate;
+	abort_struct_update(op, &req->abort);
+
+	op->in_fec2 = true;
+
+	ret = p2G4_dev_req_rxv2_nc_b(req, NULL, &op->rx.done, &phy_rx_buf, sizeof(phy_rx_buf_mem));
 	rx_response_handle(op, ret);
 }
 
@@ -431,6 +632,15 @@ static void phy_respond(struct nbr_op *op)
 		abort_struct_update(op, &op->rx.req.abort);
 		ret = p2G4_dev_rxv2_cont_after_addr_nc_b(true, &op->rx.req.abort);
 		rx_response_handle(op, ret);
+		return;
+	}
+
+	if (wait == PHY_WAIT_FEC2) {
+		if (op->is_rx) {
+			rx_fec2_start(op);
+		} else {
+			tx_fec2_start(op);
+		}
 		return;
 	}
 
@@ -545,6 +755,7 @@ static struct nbr_op *op_request(const struct nbr_pkt_cfg *cfg, bs_time_t start,
 	op->phy_wait = PHY_WAIT_NONE;
 	op->is_rx = is_rx;
 	op->aborted = false;
+	op->in_fec2 = false;
 	op->cfg = *cfg;
 	op->start = start;
 	nbr.last_id++;
@@ -606,6 +817,15 @@ void nbr_abort(void)
 		op_free(op);
 		break;
 	case OP_IN_PHY:
+		if (op->phy_wait == PHY_WAIT_FEC2) {
+			/* Between the two blocks of a Coded PHY packet, the
+			 * Phy is not busy with the operation.
+			 */
+			timer_phy = TIME_NEVER;
+			op_free(op);
+			break;
+		}
+
 		/* The abort is given to the Phy when it is next answered,
 		 * which is at the latest at the time of the next HW event of
 		 * this device.
