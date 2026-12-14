@@ -4299,12 +4299,14 @@ MIDI:
     - subsys/usb/device_next/class/usbd_midi1.*
     - subsys/usb/device_next/class/usbd_midi2.c
     - tests/lib/midi2/
+    - tests/subsys/usb/midi2/
   labels:
     - "area: MIDI"
   tests:
     - libraries.midi2
     - sample.net.midi2
     - sample.usb.usb_device_next.midi
+    - usb.midi2
 
 MIPS arch:
   status: odd fixes
