@@ -26,9 +26,14 @@
 extern "C" {
 #endif
 
-/* Supported PHYs */
-#define NBR_PHY_1M 1U
-#define NBR_PHY_2M 2U
+/* Supported PHYs. The coding of the Coded PHY only matters for Tx: an Rx on
+ * the Coded PHY receives packets of either coding, as their coding indicator
+ * tells.
+ */
+#define NBR_PHY_1M       1U
+#define NBR_PHY_2M       2U
+#define NBR_PHY_CODED_S8 3U
+#define NBR_PHY_CODED_S2 4U
 
 /* Packet configuration, common to Tx and Rx */
 struct nbr_pkt_cfg {
