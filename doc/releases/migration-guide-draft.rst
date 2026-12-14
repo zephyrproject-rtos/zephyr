@@ -737,6 +737,17 @@ I2S
   ``i2s_tx0: i2s@e000b000``, replacing the ``i2s_rx`` and ``i2s_tx`` node labels and node
   names. Use the new labels with :c:macro:`DEVICE_DT_GET` instead of the old device names.
 
+I3C
+===
+
+* I3C controller drivers should define their devices with
+  :c:macro:`I3C_CONTROLLER_DT_INST_DEFINE` or :c:macro:`I3C_CONTROLLER_DT_DEFINE` (or their
+  ``_DEINIT_`` variants) instead of :c:macro:`DEVICE_DT_INST_DEFINE` or
+  :c:macro:`DEVICE_DT_DEFINE`. When :kconfig:option:`CONFIG_I2C_STATS` is enabled, an I2C
+  transfer through a controller defined with :c:macro:`DEVICE_DT_INST_DEFINE` or
+  :c:macro:`DEVICE_DT_DEFINE` writes the I2C statistics past its device state, into the memory
+  that follows it. The in-tree I3C controller drivers have been converted.
+
 Input
 =====
 

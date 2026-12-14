@@ -2006,9 +2006,10 @@ static DEVICE_API(i3c, max32_i3c_driver_api) = {
 		.common.ctrl_config.scl.i2c = DT_INST_PROP_OR(id, i2c_scl_hz, 0),                  \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(id, max32_i3c_pm_action);                                         \
-	DEVICE_DT_INST_DEFINE(id, max32_i3c_init, PM_DEVICE_DT_INST_GET(id), &max32_i3c_data_##id, \
-			      &max32_i3c_config_##id, POST_KERNEL,                                 \
-			      CONFIG_I3C_CONTROLLER_INIT_PRIORITY, &max32_i3c_driver_api);         \
+	I3C_CONTROLLER_DT_INST_DEFINE(id, max32_i3c_init, PM_DEVICE_DT_INST_GET(id),               \
+				      &max32_i3c_data_##id, &max32_i3c_config_##id, POST_KERNEL,   \
+				      CONFIG_I3C_CONTROLLER_INIT_PRIORITY,                         \
+				      &max32_i3c_driver_api);                                      \
 	static void max32_i3c_config_func_##id(const struct device *dev)                           \
 	{                                                                                          \
 		IRQ_CONNECT(DT_INST_IRQN(id), DT_INST_IRQ(id, priority), max32_i3c_isr,            \
