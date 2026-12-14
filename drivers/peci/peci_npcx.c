@@ -178,6 +178,12 @@ static int peci_npcx_transfer(const struct device *dev, struct peci_msg *msg)
 		}
 	}
 
+	/*
+	 * Reset semaphore before waiting to clear any stale give left behind
+	 * if the completion ISR fired after a previous transaction timed out.
+	 */
+	k_sem_reset(&data->trans_sync_sem);
+
 	/* Enable PECI transaction done interrupt */
 	reg->PECI_CTL_STS |= BIT(NPCX_PECI_CTL_STS_DONE_EN);
 	/* Start PECI transaction */
