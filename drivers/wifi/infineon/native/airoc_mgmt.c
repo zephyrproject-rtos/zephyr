@@ -41,6 +41,7 @@ LOG_MODULE_DECLARE(airoc, CONFIG_WIFI_LOG_LEVEL);
 /* Key handshake states and the reason for a handshake timeout */
 #define AIROC_SUP_KEYED            6U
 #define AIROC_SUP_TIMEOUT          7U
+#define AIROC_SUP_WAIT_M3          8U
 #define AIROC_SUP_REASON_TMO       15U
 
 #define AIROC_WSEC_TKIP     2U
@@ -582,7 +583,9 @@ static void airoc_join_retry(const struct device *dev, int status)
 		join->tries_left--;
 		last = join->tries_left == 0U;
 	}
-	if (sys_timepoint_expired(join->end) || last) {
+	/* A retry does not fix a wrong passphrase or find a missing access point asked for. */
+	if (sys_timepoint_expired(join->end) || status == WIFI_STATUS_CONN_WRONG_PASSWORD ||
+	    (join->pin_asked && status == WIFI_STATUS_CONN_AP_NOT_FOUND) || last) {
 		airoc_join_leave(dev, join->status);
 		return;
 	}
@@ -971,7 +974,9 @@ static void airoc_join_event(const struct device *dev, const struct airoc_event 
 	if (lost) {
 		int status = WIFI_STATUS_CONN_FAIL;
 
-		if (ev->type == AIROC_E_PSK_SUP) {
+		/* No third handshake message: the access point did not take the key. */
+		if (ev->type == AIROC_E_PSK_SUP && ev->status == AIROC_SUP_WAIT_M3 &&
+		    ev->reason == AIROC_SUP_REASON_TMO) {
 			status = WIFI_STATUS_CONN_WRONG_PASSWORD;
 		} else if (ev->status == AIROC_EV_STATUS_NO_NETWORK) {
 			status = WIFI_STATUS_CONN_AP_NOT_FOUND;
