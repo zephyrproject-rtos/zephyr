@@ -445,7 +445,9 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 		ret = wreq->cb(fd, &req, user_data);
 		if (ret < 0) {
 			NET_DBG("[%p] Connection aborted (%d)", ctx, ret);
-			goto out;
+			/* Closing the websocket releases the context */
+			(void)zsock_close(fd);
+			return ret;
 		}
 	}
 
@@ -465,10 +467,6 @@ int websocket_connect(int sock, struct websocket_request *wreq,
 	return fd;
 
 out:
-	if (fd >= 0) {
-		(void)zsock_close(fd);
-	}
-
 	websocket_context_unref(ctx);
 	return ret;
 }
