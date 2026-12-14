@@ -67,6 +67,19 @@ tests:
       - i3c_cdns
       - i3c_dw
     extra_args: "CONFIG_I3C_DUAL_ROLE=y CONFIG_I3C_RTIO=y CONFIG_PM_DEVICE=y"
+  drivers.i3c.build.i2c_stats:
+    # cdns and dw on qemu_cortex_m3, stm32 on nucleo_u385rg_q
+    platform_allow:
+      - qemu_cortex_m3
+      - nucleo_u385rg_q
+    tags:
+      - i3c_cdns
+      - i3c_dw
+    extra_args: "CONFIG_I3C_DUAL_ROLE=y CONFIG_I3C_RTIO=y"
+    extra_configs:
+      - CONFIG_I2C=y
+      - CONFIG_STATS=y
+      - CONFIG_I2C_STATS=y
   drivers.i3c.build.stm32:
     platform_allow:
       - nucleo_c5a3zg
