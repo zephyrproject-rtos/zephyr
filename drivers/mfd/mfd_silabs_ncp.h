@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include <zephyr/device.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/mfd/silabs_ncp.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
@@ -27,6 +28,18 @@
 #include "sli_cpc_frame_list.h"
 #include "sli_cpc_hdr.h"
 #include "sli_cpc_memory.h"
+
+/* Wake line of the co-processor, driven by the host (device-wake-gpios) */
+struct mfd_silabs_ncp_wake_config {
+	/* Unset (NULL port) when the device has no wake line */
+	struct gpio_dt_spec gpio;
+};
+
+/* Initializer of the wake configuration of a "silabs,ncp" instance */
+#define MFD_SILABS_NCP_WAKE_CONFIG_INST(inst)                                                      \
+	{                                                                                          \
+		.gpio = GPIO_DT_SPEC_INST_GET_OR(inst, device_wake_gpios, {0}),                    \
+	}
 
 /*
  * Data shared by the transports. Must be the first member of the data of every
@@ -95,6 +108,22 @@ static inline int mfd_silabs_ncp_schedule(struct mfd_silabs_ncp_transport *xport
 static inline void mfd_silabs_ncp_wakeup(struct mfd_silabs_ncp_transport *xport)
 {
 	mfd_silabs_ncp_reschedule(xport, K_NO_WAIT);
+}
+
+/*
+ * Take the wake line of the co-processor and keep it asserted. Called by the
+ * transports before they reset or enumerate the co-processor.
+ */
+static inline int mfd_silabs_ncp_wake_init(struct mfd_silabs_ncp_transport *xport,
+					   const struct mfd_silabs_ncp_wake_config *cfg)
+{
+	ARG_UNUSED(xport);
+
+	if (!cfg->gpio.port) {
+		return 0;
+	}
+
+	return gpio_pin_configure_dt(&cfg->gpio, GPIO_OUTPUT_ACTIVE);
 }
 
 /*

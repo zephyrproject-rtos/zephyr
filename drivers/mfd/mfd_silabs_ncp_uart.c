@@ -65,7 +65,7 @@ enum ncp_uart_rx_state {
 
 struct ncp_uart_config {
 	const struct device *uart;
-	struct gpio_dt_spec wake;
+	struct mfd_silabs_ncp_wake_config wake;
 	struct gpio_dt_spec reset;
 	/* NCP_UART_MAX_FRAME bytes, usable by the UART DMA */
 	uint8_t *tx_buf;
@@ -652,12 +652,9 @@ static int ncp_uart_init(const struct device *dev)
 		}
 	}
 
-	if (cfg->wake.port) {
-		/* Keep the co-processor awake for now */
-		ret = gpio_pin_configure_dt(&cfg->wake, GPIO_OUTPUT_ACTIVE);
-		if (ret < 0) {
-			return ret;
-		}
+	ret = mfd_silabs_ncp_wake_init(&data->xport, &cfg->wake);
+	if (ret < 0) {
+		return ret;
 	}
 
 	/* Listen before the reset so the first frame of the co-processor is not
@@ -688,7 +685,7 @@ static int ncp_uart_init(const struct device *dev)
 	static struct ncp_uart_data ncp_uart_data_##inst;                                          \
 	static const struct ncp_uart_config ncp_uart_config_##inst = {                             \
 		.uart = DEVICE_DT_GET(DT_INST_BUS(inst)),                                          \
-		.wake = GPIO_DT_SPEC_INST_GET_OR(inst, device_wake_gpios, {0}),                    \
+		.wake = MFD_SILABS_NCP_WAKE_CONFIG_INST(inst),                                     \
 		.reset = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),                         \
 		.tx_buf = ncp_uart_tx_buf_##inst,                                                  \
 		.rx_bufs = {ncp_uart_rx_bufs_##inst[0], ncp_uart_rx_bufs_##inst[1]},               \
