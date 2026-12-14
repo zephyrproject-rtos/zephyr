@@ -1,7 +1,4 @@
-.. _omnimo_nrf52840:
-
-Omnimo nRF52840
-###############
+.. zephyr:board:: omnimo_nrf52840
 
 Overview
 ********
