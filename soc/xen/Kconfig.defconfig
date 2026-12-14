@@ -1,7 +1,7 @@
-# Copyright 2020 EPAM Systems
+# SPDX-FileCopyrightText: Copyright 2020 EPAM Systems
 # SPDX-License-Identifier: Apache-2.0
 
-if SOC_XENVM
+if SOC_XENVM_CORTEX_A72
 
 config NUM_IRQS
 	default 500

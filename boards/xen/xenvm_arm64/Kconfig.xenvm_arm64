@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright (c) 2020 EPAM Systems
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_XENVM_ARM64
+	select SOC_XENVM_CORTEX_A72
