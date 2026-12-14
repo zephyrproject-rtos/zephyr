@@ -38,7 +38,7 @@ static bs_time_t phy_sync_ctrl_event_timer = TIME_NEVER;
 static bs_time_t last_resync_time;
 
 #ifdef PB_WAITV2_WAKEABLE
-static void psc_sideband_check(bs_time_t time);
+static void psc_sideband_check(bs_time_t event_time);
 #endif
 
 static void psc_program_next_event(void)
@@ -140,16 +140,16 @@ static bool psc_sideband_ready(void)
 	return (input.revents & (POLLIN | POLLHUP | POLLERR)) != 0;
 }
 
-static void psc_sideband_schedule(bs_time_t time)
+static void psc_sideband_schedule(bs_time_t event_time)
 {
-	sideband_timer = time;
+	sideband_timer = event_time;
 	nsi_hws_find_next_event();
 }
 
-static void psc_sideband_check(bs_time_t time)
+static void psc_sideband_check(bs_time_t event_time)
 {
 	if (sideband_timer == TIME_NEVER && psc_sideband_ready()) {
-		psc_sideband_schedule(time);
+		psc_sideband_schedule(event_time);
 	}
 }
 
@@ -169,10 +169,10 @@ NSI_HW_EVENT(sideband_timer, psc_sideband_event, 899);
 static void psc_sideband_align(void)
 {
 	bs_time_t now = nsi_hws_get_time();
-	bs_time_t time = hwll_phy_time_from_dev(now);
+	bs_time_t phy_time = hwll_phy_time_from_dev(now);
 
-	if (hwll_get_last_phy_time() < time) {
-		hwll_wait_for_phy_simu_time(time);
+	if (hwll_get_last_phy_time() < phy_time) {
+		hwll_wait_for_phy_simu_time(phy_time);
 		phy_sync_ctrl_set_last_phy_sync_time(now);
 	}
 }

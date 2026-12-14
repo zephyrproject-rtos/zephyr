@@ -120,17 +120,17 @@ uint64_t nsi_hws_get_next_event_time(void)
 /* Include the end of the simulation when finding a safe deadline. */
 uint64_t nsi_hws_get_next_event_time_excluding(const uint64_t *excluded)
 {
-	uint64_t time = end_of_time;
+	uint64_t event_time = end_of_time;
 
 	for (unsigned int i = 0; i < number_of_events; i++) {
 		const uint64_t *timer = __nsi_hw_events_start[i].timer;
 
-		if (timer != excluded && *timer < time) {
-			time = *timer;
+		if (timer != excluded && *timer < event_time) {
+			event_time = *timer;
 		}
 	}
 
-	return time;
+	return event_time;
 }
 
 void nsi_hws_set_before_event_hook(void (*hook)(void))
