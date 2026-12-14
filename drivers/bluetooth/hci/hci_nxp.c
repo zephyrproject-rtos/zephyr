@@ -467,15 +467,14 @@ static struct net_buf *bt_evt_recv(uint8_t *data, size_t len)
 	bool discardable_evt;
 	size_t space_in_buffer;
 
-	payload_len = data[1];
-	evt_hdr = data[0];
-	discardable_evt = false;
-
 	/* Data Check */
 	if (len < BT_HCI_EVT_HDR_SIZE) {
 		LOG_ERR("Event header is missing");
 		return NULL;
 	}
+	payload_len = data[1];
+	evt_hdr = data[0];
+
 	if ((len - BT_HCI_EVT_HDR_SIZE) != payload_len) {
 		LOG_ERR("Event payload length is incorrect");
 		return NULL;
