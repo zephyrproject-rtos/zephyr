@@ -23,14 +23,15 @@ LOG_MODULE_REGISTER(sdhc_bcm2712, CONFIG_SDHC_LOG_LEVEL);
 
 /* Normal/error status and enables are accessed together as 32-bit words. */
 #define SDHC_ERR_TIMEOUT                                                                           \
-	((SDHC_ERROR_INT_STAT_CMD_TIMEOUT | SDHC_ERROR_INT_STAT_DATA_TIMEOUT) << 16)
-#define SDHC_ERR_CRC      ((SDHC_ERROR_INT_STAT_CMD_CRC | SDHC_ERROR_INT_STAT_DATA_CRC) << 16)
-#define SDHC_ERR_AUTO_CMD (SDHC_ERROR_INT_STAT_AUTO_CMD << 16)
-#define SDHC_ERR_MASK     (SDHC_ERROR_INT_STAT_MASK << 16)
+	((SDHC_REG_ERROR_INT_STAT_CMD_TIMEOUT | SDHC_REG_ERROR_INT_STAT_DATA_TIMEOUT) << 16)
+#define SDHC_ERR_CRC                                                                               \
+	((SDHC_REG_ERROR_INT_STAT_CMD_CRC | SDHC_REG_ERROR_INT_STAT_DATA_CRC) << 16)
+#define SDHC_ERR_AUTO_CMD (SDHC_REG_ERROR_INT_STAT_AUTO_CMD << 16)
+#define SDHC_ERR_MASK     (SDHC_REG_ERROR_INT_STAT_MASK << 16)
 #define SDHC_STATUS_MASK                                                                           \
-	(SDHC_NORMAL_INT_STAT_CMD_COMPLETE | SDHC_NORMAL_INT_STAT_TRANSFER_COMPLETE |              \
-	 SDHC_NORMAL_INT_STAT_BUF_WRITE_READY | SDHC_NORMAL_INT_STAT_BUF_READ_READY |              \
-	 SDHC_NORMAL_INT_STAT_RETUNING_EVENT | SDHC_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK)
+	(SDHC_REG_NORMAL_INT_STAT_CMD_COMPLETE | SDHC_REG_NORMAL_INT_STAT_TRANSFER_COMPLETE |      \
+	 SDHC_REG_NORMAL_INT_STAT_BUF_WRITE_READY | SDHC_REG_NORMAL_INT_STAT_BUF_READ_READY |      \
+	 SDHC_REG_NORMAL_INT_STAT_RETUNING_EVENT | SDHC_REG_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK)
 
 struct sdhc_adma2_config {
 	/* Map a contiguous CPU buffer to a DMA bus address, or return an error. */
@@ -201,15 +202,15 @@ static int set_io_voltage(const struct device *dev, enum sd_voltage signal_volta
 	}
 
 	control = sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2);
-	control &= ~SDHC_HOST_CTRL2_V18;
+	control &= ~SDHC_REG_HOST_CTRL2_18V_SIG_EN;
 	if (signal_voltage == SD_VOL_1_8_V) {
-		control |= SDHC_HOST_CTRL2_V18;
+		control |= SDHC_REG_HOST_CTRL2_18V_SIG_EN;
 	}
 	sdhc_standard_write16(dev, SDHC_REG_HOST_CTRL2, control);
 	k_msleep(5);
 
-	if ((sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2) & SDHC_HOST_CTRL2_V18) !=
-	    (control & SDHC_HOST_CTRL2_V18)) {
+	if ((sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2) & SDHC_REG_HOST_CTRL2_18V_SIG_EN) !=
+	    (control & SDHC_REG_HOST_CTRL2_18V_SIG_EN)) {
 		host->failed = true;
 		return -EIO;
 	}
@@ -274,21 +275,21 @@ static int bcm2712_set_timing(const struct device *dev, const struct sdhc_io *io
 			return -EINVAL;
 		}
 		/* BCM2712 also uses SDR25 for 3.3 V HS. */
-		mode = SDHC_HOST_CTRL2_UHS_SDR25;
+		mode = SDHC_REG_HOST_CTRL2_UHS_SDR25;
 		max_clock = SD_CLOCK_50MHZ;
 		break;
 	case SDHC_TIMING_SDR50:
 		if (host->host.props.host_caps.sdr50_support == 0U) {
 			return -EINVAL;
 		}
-		mode = SDHC_HOST_CTRL2_UHS_SDR50;
+		mode = SDHC_REG_HOST_CTRL2_UHS_SDR50;
 		max_clock = SD_CLOCK_100MHZ;
 		break;
 	case SDHC_TIMING_SDR104:
 		if (host->host.props.host_caps.sdr104_support == 0U) {
 			return -EINVAL;
 		}
-		mode = SDHC_HOST_CTRL2_UHS_SDR104;
+		mode = SDHC_REG_HOST_CTRL2_UHS_SDR104;
 		max_clock = SD_CLOCK_208MHZ;
 		break;
 	default:
@@ -301,23 +302,23 @@ static int bcm2712_set_timing(const struct device *dev, const struct sdhc_io *io
 	}
 
 	control = sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2);
-	control &= ~SDHC_HOST_CTRL2_UHS_MASK;
+	control &= ~SDHC_REG_HOST_CTRL2_UHS_MASK;
 	control |= mode;
 
 	if (io->clock != previous_io->clock || io->timing != previous_io->timing ||
 	    io->signal_voltage != previous_io->signal_voltage ||
 	    io->bus_width != previous_io->bus_width || io->power_mode == SDHC_POWER_OFF) {
-		control &= ~(SDHC_HOST_CTRL2_EXEC_TUNING | SDHC_HOST_CTRL2_TUNED |
-			     SDHC_HOST_CTRL2_PRESET);
+		control &= ~(SDHC_REG_HOST_CTRL2_EXEC_TUNING | SDHC_REG_HOST_CTRL2_SAMP_CLK_SEL |
+			     SDHC_REG_HOST_CTRL2_PRESET);
 		host->tuned = false;
 		host->retune_deadline = sys_timepoint_calc(K_FOREVER);
 	}
 	sdhc_standard_write16(dev, SDHC_REG_HOST_CTRL2, control);
 
 	control1 = sdhc_standard_read8(dev, SDHC_REG_HOST_CTRL1);
-	control1 &= ~SDHC_HOST_CTRL1_HIGH_SPEED;
+	control1 &= ~SDHC_REG_HOST_CTRL1_HIGH_SPEED;
 	if (io->timing != SDHC_TIMING_LEGACY && io->timing != SDHC_TIMING_SDR12) {
-		control1 |= SDHC_HOST_CTRL1_HIGH_SPEED;
+		control1 |= SDHC_REG_HOST_CTRL1_HIGH_SPEED;
 	}
 	sdhc_standard_write8(dev, SDHC_REG_HOST_CTRL1, control1);
 
@@ -547,11 +548,11 @@ static void select_dma_mode(const struct device *dev, bool dma)
 	const struct bcm2712_data *host = dev->data;
 	uint8_t control = sdhc_standard_read8(dev, SDHC_REG_HOST_CTRL1);
 
-	control &= ~SDHC_HOST_CTRL1_DMA_MASK;
+	control &= ~SDHC_REG_HOST_CTRL1_DMA_SEL_MASK;
 
 	if (dma && host->dma_enabled) {
-		control |= config->adma2->dma64 ? SDHC_HOST_CTRL1_DMA_ADMA2_64
-						: SDHC_HOST_CTRL1_DMA_ADMA2;
+		control |= config->adma2->dma64 ? SDHC_REG_HOST_CTRL1_DMA_SEL_ADMA2_64
+						: SDHC_REG_HOST_CTRL1_DMA_SEL_ADMA2_32;
 	}
 
 	sdhc_standard_write8(dev, SDHC_REG_HOST_CTRL1, control);
@@ -562,9 +563,9 @@ static void set_status_mask(const struct device *dev, uint32_t mask)
 {
 	struct bcm2712_data *data = dev->data;
 
-	mask &= ~SDHC_NORMAL_INT_STAT_CARD;
+	mask &= ~SDHC_REG_NORMAL_INT_STAT_CARD;
 	if (data->card_irq_enabled && !data->card_irq_pending) {
-		mask |= SDHC_NORMAL_INT_STAT_CARD;
+		mask |= SDHC_REG_NORMAL_INT_STAT_CARD;
 	}
 
 	data->status_enable = mask;
@@ -577,14 +578,14 @@ static void set_irq_mask(const struct device *dev, uint32_t mask)
 	struct bcm2712_data *data = dev->data;
 	uint32_t card_enable = 0U;
 
-	data->irq_mask = mask & ~SDHC_NORMAL_INT_STAT_CARD;
+	data->irq_mask = mask & ~SDHC_REG_NORMAL_INT_STAT_CARD;
 	/* Card interrupts remain enabled between requests, unlike completion signals. */
 	if (data->card_irq_enabled && !data->card_irq_pending) {
-		card_enable = SDHC_NORMAL_INT_STAT_CARD;
+		card_enable = SDHC_REG_NORMAL_INT_STAT_CARD;
 	}
 
 	/* Like sdhci_enable_sdio_irq_nolock(), gate the level in both enable registers. */
-	if ((data->status_enable & SDHC_NORMAL_INT_STAT_CARD) != card_enable) {
+	if ((data->status_enable & SDHC_REG_NORMAL_INT_STAT_CARD) != card_enable) {
 		set_status_mask(dev, data->status_enable);
 	}
 
@@ -613,7 +614,7 @@ static void begin_request(const struct device *dev)
 	set_irq_mask(dev, 0U);
 	(void)sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_SIG_EN);
 	if ((sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_STAT) &
-	     SDHC_NORMAL_INT_STAT_RETUNING_EVENT) != 0U) {
+	     SDHC_REG_NORMAL_INT_STAT_RETUNING_EVENT) != 0U) {
 		atomic_set(&data->retune_needed, 1);
 	}
 
@@ -624,10 +625,10 @@ static void begin_request(const struct device *dev)
 
 	if (config->irq_config_func != NULL) {
 		data->accepting_irq = true;
-		set_irq_mask(dev, SDHC_NORMAL_INT_STAT_CMD_COMPLETE |
-					  SDHC_NORMAL_INT_STAT_TRANSFER_COMPLETE |
-					  SDHC_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK |
-					  SDHC_NORMAL_INT_STAT_RETUNING_EVENT);
+		set_irq_mask(dev, SDHC_REG_NORMAL_INT_STAT_CMD_COMPLETE |
+					  SDHC_REG_NORMAL_INT_STAT_TRANSFER_COMPLETE |
+					  SDHC_REG_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK |
+					  SDHC_REG_NORMAL_INT_STAT_RETUNING_EVENT);
 	}
 
 	k_spin_unlock(&data->irq_lock, key);
@@ -641,7 +642,7 @@ static void __unused bcm2712_isr(const struct device *dev)
 	void *user_data = NULL;
 	uint32_t status = sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_STAT);
 
-	if ((status & SDHC_NORMAL_INT_STAT_CARD) != 0U && data->card_irq_enabled &&
+	if ((status & SDHC_REG_NORMAL_INT_STAT_CARD) != 0U && data->card_irq_enabled &&
 	    !data->card_irq_pending) {
 		/* The ISR callback must defer blocking work and rearm after servicing the card. */
 		data->card_irq_pending = true;
@@ -653,7 +654,7 @@ static void __unused bcm2712_isr(const struct device *dev)
 	status &= SDHC_STATUS_MASK;
 
 	if (!data->accepting_irq) {
-		if ((status & SDHC_NORMAL_INT_STAT_RETUNING_EVENT) != 0U) {
+		if ((status & SDHC_REG_NORMAL_INT_STAT_RETUNING_EVENT) != 0U) {
 			atomic_set(&data->retune_needed, 1);
 		}
 
@@ -671,17 +672,18 @@ static void __unused bcm2712_isr(const struct device *dev)
 
 	if (status != 0U) {
 		/* The thread services the FIFO before rearming either ready signal. */
-		set_irq_mask(dev,
-			     data->irq_mask & ~(status & (SDHC_NORMAL_INT_STAT_BUF_READ_READY |
-							  SDHC_NORMAL_INT_STAT_BUF_WRITE_READY)));
+		set_irq_mask(dev, data->irq_mask &
+					  ~(status & (SDHC_REG_NORMAL_INT_STAT_BUF_READ_READY |
+						      SDHC_REG_NORMAL_INT_STAT_BUF_WRITE_READY)));
 		data->irq_status |= status;
 
-		if ((status & SDHC_NORMAL_INT_STAT_RETUNING_EVENT) != 0U) {
+		if ((status & SDHC_REG_NORMAL_INT_STAT_RETUNING_EVENT) != 0U) {
 			atomic_set(&data->retune_needed, 1);
-			set_irq_mask(dev, data->irq_mask & ~SDHC_NORMAL_INT_STAT_RETUNING_EVENT);
+			set_irq_mask(dev,
+				     data->irq_mask & ~SDHC_REG_NORMAL_INT_STAT_RETUNING_EVENT);
 		}
 
-		if ((status & (SDHC_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK)) != 0U) {
+		if ((status & (SDHC_REG_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK)) != 0U) {
 			data->adma_error = sdhc_standard_read32(dev, SDHC_REG_ADMA_ERR_STAT);
 		}
 
@@ -734,7 +736,7 @@ static int bcm2712_reset(const struct device *dev)
 	(void)sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_SIG_EN);
 	k_spin_unlock(&data->irq_lock, key);
 
-	ret = reset_lines(dev, SDHC_SW_RESET_ALL);
+	ret = reset_lines(dev, SDHC_REG_SW_RESET_ALL);
 	if (ret != 0) {
 		goto out;
 	}
@@ -747,7 +749,7 @@ static int bcm2712_reset(const struct device *dev)
 	set_irq_mask(dev, 0U);
 	k_spin_unlock(&data->irq_lock, key);
 	sdhc_standard_write32(dev, SDHC_REG_NORMAL_INT_STAT, SDHC_STATUS_MASK);
-	sdhc_standard_write8(dev, SDHC_REG_TIMEOUT_CTRL, SDHC_TIMEOUT_CTRL_MAX);
+	sdhc_standard_write8(dev, SDHC_REG_TIMEOUT_CTRL, SDHC_REG_TIMEOUT_CTRL_MAX);
 
 #ifdef CONFIG_SDHC_BCM2712_DMA
 	ret = bcm2712_adma2_abort(&data->adma2);
@@ -770,7 +772,7 @@ out:
 
 static int status_error(uint32_t status)
 {
-	if ((status & (SDHC_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK)) == 0U) {
+	if ((status & (SDHC_REG_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK)) == 0U) {
 		return 0;
 	}
 
@@ -797,7 +799,7 @@ static int wait_status(const struct device *dev, uint32_t wanted, k_timepoint_t 
 
 	if (config->irq_config_func != NULL) {
 		uint32_t events = k_event_wait_safe(
-			&data->irq_event, wanted | SDHC_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK,
+			&data->irq_event, wanted | SDHC_REG_NORMAL_INT_STAT_ERROR | SDHC_ERR_MASK,
 			false, sys_timepoint_timeout(deadline));
 
 		status = read_status(dev);
@@ -845,7 +847,7 @@ static int wait_busy(const struct device *dev, k_timepoint_t deadline, uint32_t 
 	 * Wait for the controller event, without sampling DAT0. BCM2712 CMD12
 	 * can report Transfer Complete alongside Command Complete.
 	 */
-	return wait_status(dev, SDHC_NORMAL_INT_STAT_TRANSFER_COMPLETE, deadline, observed);
+	return wait_status(dev, SDHC_REG_NORMAL_INT_STAT_TRANSFER_COMPLETE, deadline, observed);
 }
 
 static int wait_idle(const struct device *dev, uint32_t mask, k_timepoint_t deadline)
@@ -881,7 +883,7 @@ static int command_flags(const struct sdhc_command *cmd, bool has_data)
 	case SD_RSP_TYPE_NONE:
 		break;
 	case SD_RSP_TYPE_R2:
-		flags |= 1U | SDHC_COMMAND_CRC;
+		flags |= 1U | SDHC_REG_COMMAND_CRC_CHECK_EN;
 		break;
 	case SD_RSP_TYPE_R3:
 	case SD_RSP_TYPE_R4:
@@ -889,24 +891,24 @@ static int command_flags(const struct sdhc_command *cmd, bool has_data)
 		break;
 	case SD_RSP_TYPE_R1b:
 	case SD_RSP_TYPE_R5b:
-		flags |= 3U | SDHC_COMMAND_CRC | SDHC_COMMAND_INDEX;
+		flags |= 3U | SDHC_REG_COMMAND_CRC_CHECK_EN | SDHC_REG_COMMAND_INDEX_CHECK_EN;
 		break;
 	case SD_RSP_TYPE_R1:
 	case SD_RSP_TYPE_R5:
 	case SD_RSP_TYPE_R6:
 	case SD_RSP_TYPE_R7:
-		flags |= 2U | SDHC_COMMAND_CRC | SDHC_COMMAND_INDEX;
+		flags |= 2U | SDHC_REG_COMMAND_CRC_CHECK_EN | SDHC_REG_COMMAND_INDEX_CHECK_EN;
 		break;
 	default:
 		return -EINVAL;
 	}
 
 	if (has_data) {
-		flags |= SDHC_COMMAND_DATA;
+		flags |= SDHC_REG_COMMAND_DATA_PRESENT;
 	}
 
 	if (cmd->opcode == SD_STOP_TRANSMISSION) {
-		flags |= SDHC_COMMAND_ABORT;
+		flags |= SDHC_REG_COMMAND_ABORT;
 	}
 
 	return (int)flags;
@@ -948,17 +950,17 @@ static int bcm2712_tune(const struct device *dev)
 	}
 
 	key = k_spin_lock(&host->irq_lock);
-	status_enable = host->status_enable & ~SDHC_NORMAL_INT_STAT_CARD;
+	status_enable = host->status_enable & ~SDHC_REG_NORMAL_INT_STAT_CARD;
 	k_spin_unlock(&host->irq_lock, key);
 
 	stop_irq(dev);
 	select_dma_mode(dev, false);
 	control = sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2);
-	control |= SDHC_HOST_CTRL2_EXEC_TUNING;
+	control |= SDHC_REG_HOST_CTRL2_EXEC_TUNING;
 	sdhc_standard_write16(dev, SDHC_REG_HOST_CTRL2, control);
 
 	for (uint32_t attempt = 0U; attempt < SDHC_TUNING_ATTEMPTS; attempt++) {
-		ret = wait_idle(dev, SDHC_PRESENT_STATE_CMD_INHIBIT, deadline);
+		ret = wait_idle(dev, SDHC_REG_PRESENT_STATE_CMD_INHIBIT, deadline);
 
 		if (ret != 0) {
 			break;
@@ -967,10 +969,10 @@ static int bcm2712_tune(const struct device *dev)
 		begin_request(dev);
 		/* Tuning emits Buffer Read Ready, without ordinary command/data completion. */
 		key = k_spin_lock(&host->irq_lock);
-		set_status_mask(dev, SDHC_NORMAL_INT_STAT_BUF_READ_READY);
+		set_status_mask(dev, SDHC_REG_NORMAL_INT_STAT_BUF_READ_READY);
 
 		if (config->irq_config_func != NULL) {
-			set_irq_mask(dev, SDHC_NORMAL_INT_STAT_BUF_READ_READY);
+			set_irq_mask(dev, SDHC_REG_NORMAL_INT_STAT_BUF_READ_READY);
 		}
 		k_spin_unlock(&host->irq_lock, key);
 
@@ -979,14 +981,15 @@ static int bcm2712_tune(const struct device *dev)
 		sdhc_standard_write32(dev, SDHC_REG_ARGUMENT1, 0U);
 		sdhc_standard_write32(dev, SDHC_REG_TRANSFER_MODE,
 				      ((uint32_t)command_flags(&cmd, true) << 16) |
-					      SDHC_TRANSFER_MODE_READ);
+					      SDHC_REG_TRANSFER_MODE_DTD_READ);
 		k_timepoint_t read_deadline = sys_timepoint_calc(K_MSEC(50));
 
 		if (sys_timepoint_cmp(read_deadline, deadline) > 0) {
 			read_deadline = deadline;
 		}
 
-		ret = wait_status(dev, SDHC_NORMAL_INT_STAT_BUF_READ_READY, read_deadline, NULL);
+		ret = wait_status(dev, SDHC_REG_NORMAL_INT_STAT_BUF_READ_READY, read_deadline,
+				  NULL);
 		stop_irq(dev);
 
 		if (ret != 0) {
@@ -995,8 +998,8 @@ static int bcm2712_tune(const struct device *dev)
 
 		control = sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2);
 
-		if ((control & SDHC_HOST_CTRL2_EXEC_TUNING) == 0U) {
-			ret = (control & SDHC_HOST_CTRL2_TUNED) != 0U ? 0 : -EIO;
+		if ((control & SDHC_REG_HOST_CTRL2_EXEC_TUNING) == 0U) {
+			ret = (control & SDHC_REG_HOST_CTRL2_SAMP_CLK_SEL) != 0U ? 0 : -EIO;
 			break;
 		}
 
@@ -1026,9 +1029,9 @@ static int bcm2712_tune(const struct device *dev)
 		}
 	} else {
 		control = sdhc_standard_read16(dev, SDHC_REG_HOST_CTRL2);
-		control &= ~(SDHC_HOST_CTRL2_EXEC_TUNING | SDHC_HOST_CTRL2_TUNED);
+		control &= ~(SDHC_REG_HOST_CTRL2_EXEC_TUNING | SDHC_REG_HOST_CTRL2_SAMP_CLK_SEL);
 		sdhc_standard_write16(dev, SDHC_REG_HOST_CTRL2, control);
-		int recovery = reset_lines(dev, (SDHC_SW_RESET_CMD | SDHC_SW_RESET_DATA));
+		int recovery = reset_lines(dev, (SDHC_REG_SW_RESET_CMD | SDHC_REG_SW_RESET_DAT));
 
 		if (recovery != 0) {
 			host->failed = true;
@@ -1086,9 +1089,10 @@ static int wait_buffer_ready(const struct device *dev, bool read, k_timepoint_t 
 {
 	const struct bcm2712_config *config = dev->config;
 	struct bcm2712_data *data = dev->data;
-	uint32_t ready =
-		read ? SDHC_NORMAL_INT_STAT_BUF_READ_READY : SDHC_NORMAL_INT_STAT_BUF_WRITE_READY;
-	uint32_t enabled = read ? SDHC_PRESENT_STATE_READ_ENABLE : SDHC_PRESENT_STATE_WRITE_ENABLE;
+	uint32_t ready = read ? SDHC_REG_NORMAL_INT_STAT_BUF_READ_READY
+			      : SDHC_REG_NORMAL_INT_STAT_BUF_WRITE_READY;
+	uint32_t enabled = read ? SDHC_REG_PRESENT_STATE_BUF_READ_EN
+				: SDHC_REG_PRESENT_STATE_BUF_WRITE_EN;
 	int ret;
 
 	if (config->irq_config_func == NULL) {
@@ -1168,13 +1172,13 @@ static int pio_transfer(const struct device *dev, struct sdhc_data *data, bool r
 		data->bytes_xfered += data->block_size;
 	}
 
-	ret = wait_status(dev, SDHC_NORMAL_INT_STAT_TRANSFER_COMPLETE, deadline, NULL);
+	ret = wait_status(dev, SDHC_REG_NORMAL_INT_STAT_TRANSFER_COMPLETE, deadline, NULL);
 
 	if (ret != 0) {
 		return ret;
 	}
 
-	return wait_idle(dev, SDHC_PRESENT_STATE_DAT_INHIBIT, deadline);
+	return wait_idle(dev, SDHC_REG_PRESENT_STATE_DAT_INHIBIT, deadline);
 }
 
 static int request_once(const struct device *dev, struct sdhc_command *cmd, struct sdhc_data *data,
@@ -1192,7 +1196,7 @@ static int request_once(const struct device *dev, struct sdhc_command *cmd, stru
 			    : cmd->opcode != SD_WRITE_SINGLE_BLOCK &&
 				      cmd->opcode != SD_WRITE_MULTIPLE_BLOCK;
 	uint32_t transfer = 0U;
-	uint32_t inhibit = SDHC_PRESENT_STATE_CMD_INHIBIT;
+	uint32_t inhibit = SDHC_REG_PRESENT_STATE_CMD_INHIBIT;
 	uint32_t command_status;
 	uint32_t busy_status;
 	int ret;
@@ -1200,7 +1204,7 @@ static int request_once(const struct device *dev, struct sdhc_command *cmd, stru
 	*submitted = false;
 
 	if ((data != NULL || busy) && cmd->opcode != SD_STOP_TRANSMISSION) {
-		inhibit |= SDHC_PRESENT_STATE_DAT_INHIBIT;
+		inhibit |= SDHC_REG_PRESENT_STATE_DAT_INHIBIT;
 	}
 
 	ret = wait_idle(dev, inhibit, deadline);
@@ -1232,24 +1236,25 @@ static int request_once(const struct device *dev, struct sdhc_command *cmd, stru
 
 #endif
 
-		transfer = SDHC_TRANSFER_MODE_COUNT | (read ? SDHC_TRANSFER_MODE_READ : 0U) |
-			   (dma ? SDHC_TRANSFER_MODE_DMA_EN : 0U);
+		transfer = SDHC_REG_TRANSFER_MODE_BLK_CNT_EN |
+			   (read ? SDHC_REG_TRANSFER_MODE_DTD_READ : 0U) |
+			   (dma ? SDHC_REG_TRANSFER_MODE_DMA_EN : 0U);
 
 		select_dma_mode(dev, dma);
 
 		if (is_sd_memory_multiblock(cmd)) {
-			transfer |= SDHC_TRANSFER_MODE_MULTI;
+			transfer |= SDHC_REG_TRANSFER_MODE_MULTI_BLK_SEL;
 
 			/* SDR104 uses predefined-count transfers; the card must support CMD23. */
 			if (host->io.timing == SDHC_TIMING_SDR104) {
 				sdhc_standard_write32(dev, SDHC_REG_SDMA_SYS_ADDR_ARG2,
 						      data->blocks);
-				transfer |= SDHC_TRANSFER_MODE_AUTO_CMD23;
+				transfer |= SDHC_REG_TRANSFER_MODE_AUTO_CMD23;
 			} else {
-				transfer |= SDHC_TRANSFER_MODE_AUTO_CMD12;
+				transfer |= SDHC_REG_TRANSFER_MODE_AUTO_CMD12;
 			}
 		} else if (cmd->opcode == SDIO_RW_EXTENDED && data->blocks > 1U) {
-			transfer |= SDHC_TRANSFER_MODE_MULTI;
+			transfer |= SDHC_REG_TRANSFER_MODE_MULTI_BLK_SEL;
 		} else {
 			/* Single-block requests need no multi-block transfer flags. */
 		}
@@ -1263,7 +1268,7 @@ static int request_once(const struct device *dev, struct sdhc_command *cmd, stru
 	/* A single write submits the command with its transfer mode. */
 	sdhc_standard_write32(dev, SDHC_REG_TRANSFER_MODE, (flags << 16) | transfer);
 	*submitted = true;
-	ret = wait_status(dev, SDHC_NORMAL_INT_STAT_CMD_COMPLETE, deadline, &command_status);
+	ret = wait_status(dev, SDHC_REG_NORMAL_INT_STAT_CMD_COMPLETE, deadline, &command_status);
 
 	if (ret != 0) {
 		return ret;
@@ -1276,11 +1281,12 @@ static int request_once(const struct device *dev, struct sdhc_command *cmd, stru
 		if (dma) {
 			k_timepoint_t data_deadline = timeout_ms_to_timepoint(data->timeout_ms);
 
-			ret = wait_status(dev, SDHC_NORMAL_INT_STAT_TRANSFER_COMPLETE,
+			ret = wait_status(dev, SDHC_REG_NORMAL_INT_STAT_TRANSFER_COMPLETE,
 					  data_deadline, NULL);
 
 			if (ret == 0) {
-				ret = wait_idle(dev, SDHC_PRESENT_STATE_DAT_INHIBIT, data_deadline);
+				ret = wait_idle(dev, SDHC_REG_PRESENT_STATE_DAT_INHIBIT,
+						data_deadline);
 			}
 
 			return ret == 0 ? bcm2712_adma2_complete(&host->adma2, data) : ret;
@@ -1350,7 +1356,7 @@ static int bcm2712_recover_card(const struct device *dev, bool multiblock, bool 
 				return ret;
 			}
 			/* Auto stop may already have returned the card to TRAN. */
-			ret = reset_lines(dev, (SDHC_SW_RESET_CMD | SDHC_SW_RESET_DATA));
+			ret = reset_lines(dev, (SDHC_REG_SW_RESET_CMD | SDHC_REG_SW_RESET_DAT));
 			if (ret != 0) {
 				return ret;
 			}
@@ -1396,15 +1402,15 @@ static int bcm2712_recover_card(const struct device *dev, bool multiblock, bool 
 				ret = bcm2712_stop_transfer(
 					dev, (int32_t)DIV_ROUND_UP(remaining_ms, 2U));
 				if (ret != 0) {
-					ret = reset_lines(dev,
-							  SDHC_SW_RESET_CMD | SDHC_SW_RESET_DATA);
+					ret = reset_lines(dev, SDHC_REG_SW_RESET_CMD |
+								       SDHC_REG_SW_RESET_DAT);
 				}
 			} else if (state != SDMMC_R1_TRANSFER && state != SDMMC_R1_PROGRAM) {
 				return -EIO;
 			}
 		} else if (!sys_timepoint_expired(deadline)) {
 			/* CMD13 has no data phase or card-side state change. */
-			ret = reset_lines(dev, SDHC_SW_RESET_CMD);
+			ret = reset_lines(dev, SDHC_REG_SW_RESET_CMD);
 		}
 
 		if (ret != 0) {
@@ -1478,7 +1484,7 @@ static int bcm2712_request(const struct device *dev, struct sdhc_command *cmd,
 
 		if (tune && (!host->tuned || atomic_get(&host->retune_needed) != 0 ||
 			     (sdhc_standard_read32(dev, SDHC_REG_NORMAL_INT_STAT) &
-			      SDHC_NORMAL_INT_STAT_RETUNING_EVENT) != 0U ||
+			      SDHC_REG_NORMAL_INT_STAT_RETUNING_EVENT) != 0U ||
 			     sys_timepoint_expired(host->retune_deadline))) {
 			ret = bcm2712_tune(dev);
 			if (ret != 0) {
@@ -1504,7 +1510,7 @@ static int bcm2712_request(const struct device *dev, struct sdhc_command *cmd,
 			LOG_ERR("Auto CMD23 failed: 0x%04x",
 				sdhc_standard_read16(dev, SDHC_REG_AUTO_CMD_ERR_STAT));
 		}
-		if ((status & SDHC_NORMAL_INT_STAT_RETUNING_EVENT) != 0U ||
+		if ((status & SDHC_REG_NORMAL_INT_STAT_RETUNING_EVENT) != 0U ||
 		    (ret == -EILSEQ && bcm2712_timing_requires_tuning(host))) {
 			(void)atomic_set(&host->retune_needed, 1);
 		}
@@ -1515,7 +1521,7 @@ static int bcm2712_request(const struct device *dev, struct sdhc_command *cmd,
 
 		LOG_DBG("CMD%u failed: %d, status 0x%08x, ADMA error 0x%08x", cmd->opcode, ret,
 			status, host->adma_error);
-		recovery = reset_lines(dev, (SDHC_SW_RESET_CMD | SDHC_SW_RESET_DATA));
+		recovery = reset_lines(dev, (SDHC_REG_SW_RESET_CMD | SDHC_REG_SW_RESET_DAT));
 		sdhc_standard_write32(dev, SDHC_REG_NORMAL_INT_STAT, SDHC_STATUS_MASK);
 
 		if (recovery != 0) {
@@ -1593,26 +1599,26 @@ static int set_clock(const struct device *dev, uint32_t rate)
 	}
 
 	control = sdhc_standard_read16(dev, SDHC_REG_CLOCK_CTRL);
-	control &= ~(SDHC_CLOCK_CONTROL_CARD | SDHC_CLOCK_CONTROL_INTERNAL |
-		     SDHC_CLOCK_CONTROL_DIV_MASK);
+	control &= ~(SDHC_REG_CLOCK_CTRL_SD_CLK_EN | SDHC_REG_CLOCK_CTRL_INT_CLK_EN |
+		     SDHC_REG_CLOCK_CTRL_DIV_MASK);
 	sdhc_standard_write16(dev, SDHC_REG_CLOCK_CTRL, control);
-	sdhc_standard_write8(dev, SDHC_REG_TIMEOUT_CTRL, SDHC_TIMEOUT_CTRL_MAX);
+	sdhc_standard_write8(dev, SDHC_REG_TIMEOUT_CTRL, SDHC_REG_TIMEOUT_CTRL_MAX);
 
 	if (rate == 0U) {
 		return 0;
 	}
 
 	control |= ((divisor & 0xffU) << 8) | ((divisor & 0x300U) >> 2);
-	control |= SDHC_CLOCK_CONTROL_INTERNAL;
+	control |= SDHC_REG_CLOCK_CTRL_INT_CLK_EN;
 	sdhc_standard_write16(dev, SDHC_REG_CLOCK_CTRL, control);
 	if (!WAIT_FOR((sdhc_standard_read16(dev, SDHC_REG_CLOCK_CTRL) &
-		       SDHC_CLOCK_CONTROL_STABLE) != 0U,
+		       SDHC_REG_CLOCK_CTRL_INT_CLK_STABLE) != 0U,
 		      100000U, k_usleep(100))) {
 		host->failed = true;
 		return -ETIMEDOUT;
 	}
 
-	sdhc_standard_write16(dev, SDHC_REG_CLOCK_CTRL, control | SDHC_CLOCK_CONTROL_CARD);
+	sdhc_standard_write16(dev, SDHC_REG_CLOCK_CTRL, control | SDHC_REG_CLOCK_CTRL_SD_CLK_EN);
 
 	return 0;
 }
@@ -1662,16 +1668,17 @@ static int bcm2712_set_io(const struct device *dev, struct sdhc_io *io)
 	}
 
 	control = sdhc_standard_read8(dev, SDHC_REG_HOST_CTRL1);
-	control &= ~(SDHC_HOST_CTRL1_WIDTH4 | SDHC_HOST_CTRL1_WIDTH8 | SDHC_HOST_CTRL1_DMA_MASK);
+	control &= ~(SDHC_REG_HOST_CTRL1_4BIT_BUS | SDHC_REG_HOST_CTRL1_8BIT_BUS |
+		     SDHC_REG_HOST_CTRL1_DMA_SEL_MASK);
 
 	if (io->bus_width == SDHC_BUS_WIDTH4BIT) {
-		control |= SDHC_HOST_CTRL1_WIDTH4;
+		control |= SDHC_REG_HOST_CTRL1_4BIT_BUS;
 	}
 
 	sdhc_standard_write8(dev, SDHC_REG_HOST_CTRL1, control);
 	sdhc_standard_write8(dev, SDHC_REG_POWER_CTRL,
 			     io->power_mode == SDHC_POWER_ON
-				     ? SDHC_POWER_CTRL_BUS_POWER | SDHC_POWER_CTRL_VOLTAGE_330
+				     ? SDHC_REG_POWER_CTRL_BUS_POWER | SDHC_REG_POWER_CTRL_VOLT_330
 				     : 0U);
 	host->io.bus_width = io->bus_width;
 	host->io.bus_mode = io->bus_mode;
@@ -1703,7 +1710,8 @@ out:
 
 static int host_card_busy(const struct device *dev)
 {
-	return (sdhc_standard_read32(dev, SDHC_REG_PRESENT_STATE) & SDHC_PRESENT_STATE_DAT0) == 0U;
+	return (sdhc_standard_read32(dev, SDHC_REG_PRESENT_STATE) &
+		SDHC_REG_PRESENT_STATE_DAT0_LEVEL) == 0U;
 }
 
 static int host_props(const struct device *dev, struct sdhc_host_props *props)
