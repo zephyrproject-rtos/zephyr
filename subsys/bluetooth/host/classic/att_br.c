@@ -68,6 +68,8 @@ int bt_att_br_disconnect(struct bt_conn *conn)
 /* SDP record of a primary service, Core v7.0 Vol 3 Part G 9 and Part C 15.4:
  * ServiceClassIDList with the service UUID, ProtocolDescriptorList with
  * L2CAP (ATT PSM) and ATT (service handle range), and the public browse group.
+ * Every primary service is available on the BR/EDR bearer, so each one shall
+ * exist in the SDP server too (Part C 15.4).
  */
 struct att_br_sdp_record {
 	struct bt_sdp_record record;
@@ -83,10 +85,13 @@ struct att_br_sdp_record {
 		uint32_t u32;
 		uint8_t u128[BT_UUID_SIZE_128];
 	} uuid;
+	bool registered;
 };
 
-/* The GAP and GATT services */
-static struct att_br_sdp_record sdp_records[2];
+static struct att_br_sdp_record sdp_records[CONFIG_BT_ATT_BR_SDP_RECORDS];
+
+/* How long to wait for an open SDP session to close before the next rebuild */
+#define SDP_UPDATE_RETRY K_SECONDS(1)
 
 static void sdp_record_init(struct att_br_sdp_record *rec, const struct bt_uuid *uuid,
 			    uint16_t handle)
@@ -172,6 +177,9 @@ static bool sdp_service_gap_or_gatt(const struct bt_uuid *uuid)
 struct sdp_build_data {
 	struct att_br_sdp_record *cur;
 	size_t count;
+	size_t dropped;
+	/* Build the GAP and GATT records first, so that they always fit */
+	bool gap_gatt;
 };
 
 static uint8_t sdp_build_cb(const struct bt_gatt_attr *attr, uint16_t handle, void *user_data)
@@ -181,8 +189,12 @@ static uint8_t sdp_build_cb(const struct bt_gatt_attr *attr, uint16_t handle, vo
 	if (bt_uuid_cmp(attr->uuid, BT_UUID_GATT_PRIMARY) == 0) {
 		data->cur = NULL;
 
-		if (!sdp_service_gap_or_gatt(attr->user_data) ||
-		    (data->count == ARRAY_SIZE(sdp_records))) {
+		if (sdp_service_gap_or_gatt(attr->user_data) != data->gap_gatt) {
+			return BT_GATT_ITER_CONTINUE;
+		}
+
+		if (data->count == ARRAY_SIZE(sdp_records)) {
+			data->dropped++;
 			return BT_GATT_ITER_CONTINUE;
 		}
 
@@ -206,24 +218,50 @@ static uint8_t sdp_build_cb(const struct bt_gatt_attr *attr, uint16_t handle, vo
 	return BT_GATT_ITER_CONTINUE;
 }
 
-static void sdp_publish(void)
+static void sdp_update_handler(struct k_work *work)
 {
-	static bool sdp_published;
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct sdp_build_data data = {0};
 
-	/* bt_disable() keeps the SDP database, so the records exist after the
-	 * first bt_enable()
-	 */
-	if (sdp_published) {
-		return;
+	/* Records are only rebuilt once none of them is in the SDP database */
+	ARRAY_FOR_EACH_PTR(sdp_records, rec) {
+		int err;
+
+		if (!rec->registered) {
+			continue;
+		}
+
+		err = bt_sdp_unregister_service(&rec->record);
+		if (err == -EBUSY) {
+			/* Retry once the SDP session has been closed */
+			(void)bt_work_reschedule(dwork, SDP_UPDATE_RETRY);
+			return;
+		}
+
+		rec->registered = false;
 	}
 
-	sdp_published = true;
-
+	/* bt_gatt_service_register() and bt_gatt_service_unregister() change the
+	 * attribute database under the host lock
+	 */
 	bt_dev_lock();
+
+	data.gap_gatt = true;
 	bt_gatt_foreach_attr(BT_ATT_FIRST_ATTRIBUTE_HANDLE, BT_ATT_LAST_ATTRIBUTE_HANDLE,
 			     sdp_build_cb, &data);
+
+	data.gap_gatt = false;
+	data.cur = NULL;
+	bt_gatt_foreach_attr(BT_ATT_FIRST_ATTRIBUTE_HANDLE, BT_ATT_LAST_ATTRIBUTE_HANDLE,
+			     sdp_build_cb, &data);
+
 	bt_dev_unlock();
+
+	if (data.dropped > 0U) {
+		LOG_WRN("%zu of %zu services not published in SDP, increase "
+			"CONFIG_BT_ATT_BR_SDP_RECORDS",
+			data.dropped, data.count + data.dropped);
+	}
 
 	for (size_t i = 0U; i < data.count; i++) {
 		struct att_br_sdp_record *rec = &sdp_records[i];
@@ -236,9 +274,18 @@ static void sdp_publish(void)
 			continue;
 		}
 
+		rec->registered = true;
+
 		LOG_DBG("SDP record 0x%08x for handles 0x%04x-0x%04x", rec->record_handle,
 			rec->start_handle, rec->end_handle);
 	}
+}
+
+void bt_att_br_db_changed(void)
+{
+	static K_WORK_DELAYABLE_DEFINE(sdp_update_work, sdp_update_handler);
+
+	(void)bt_work_reschedule(&sdp_update_work, K_NO_WAIT);
 }
 
 void bt_att_br_init(void)
@@ -254,5 +301,6 @@ void bt_att_br_init(void)
 		return;
 	}
 
-	sdp_publish();
+	/* Like the later rebuilds, so that they never run concurrently */
+	bt_att_br_db_changed();
 }
