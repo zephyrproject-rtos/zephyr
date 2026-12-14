@@ -79,10 +79,19 @@ static inline uint16_t lll_radio_freq_get(uint8_t chan)
 	}
 }
 
-/* Legacy PDUs (PHY_LEGACY) are on the 1M PHY */
-static inline uint8_t lll_radio_phy(uint8_t phy)
+/* Legacy PDUs (PHY_LEGACY) are on the 1M PHY. flags (PHY_FLAGS_*) selects the
+ * coding of a Tx on the Coded PHY; an Rx on the Coded PHY receives either.
+ */
+static inline uint8_t lll_radio_phy(uint8_t phy, uint8_t flags)
 {
-	return (phy == PHY_2M) ? NBR_PHY_2M : NBR_PHY_1M;
+	switch (phy) {
+	case PHY_2M:
+		return NBR_PHY_2M;
+	case PHY_CODED:
+		return ((flags & PHY_FLAGS_S8) != 0U) ? NBR_PHY_CODED_S8 : NBR_PHY_CODED_S2;
+	default:
+		return NBR_PHY_1M;
+	}
 }
 
 /* The response to a PDU may start up to the active clock jitter early or late
