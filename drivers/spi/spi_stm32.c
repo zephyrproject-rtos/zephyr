@@ -343,6 +343,16 @@ static uint8_t bits2bytes(spi_operation_t operation)
  */
 static __aligned(32) uint32_t dummy_rx_tx_buffer __nocache;
 
+static void spi_stm32_dma_set_size(struct spi_stm32_data *data, uint8_t dfs)
+{
+	struct dma_config *rx_cfg = &data->dma_rx.dma_cfg, *tx_cfg = &data->dma_tx.dma_cfg;
+
+	rx_cfg->source_data_size = rx_cfg->source_burst_length = dfs;
+	rx_cfg->dest_data_size   = rx_cfg->dest_burst_length   = dfs;
+	tx_cfg->source_data_size = tx_cfg->source_burst_length = dfs;
+	tx_cfg->dest_data_size   = tx_cfg->dest_burst_length   = dfs;
+}
+
 static int spi_stm32_dma_tx_load(const struct device *dev, const uint8_t *buf, size_t len)
 {
 	const struct spi_stm32_config *cfg = dev->config;
@@ -1074,13 +1084,7 @@ static void spi_stm32_iodev_msg_start(const struct device *dev, struct spi_confi
 		size_t dma_len;
 		int ret = 0;
 
-		struct dma_config *rx_cfg = &data->dma_rx.dma_cfg;
-		struct dma_config *tx_cfg = &data->dma_tx.dma_cfg;
-
-		rx_cfg->source_data_size = rx_cfg->source_burst_length = dfs;
-		rx_cfg->dest_data_size   = rx_cfg->dest_burst_length   = dfs;
-		tx_cfg->source_data_size = tx_cfg->source_burst_length = dfs;
-		tx_cfg->dest_data_size   = tx_cfg->dest_burst_length   = dfs;
+		spi_stm32_dma_set_size(data, dfs);
 
 		spi_dma_enable_requests(spi);
 		spi_stm32_cs_control(dev, true);
@@ -2214,7 +2218,6 @@ static int transceive_dma(const struct device *dev,
 	const struct spi_stm32_config *cfg = dev->config;
 	struct spi_stm32_data *data = dev->data;
 	SPI_TypeDef *spi = cfg->spi;
-	struct dma_config *rx_cfg = &data->dma_rx.dma_cfg, *tx_cfg = &data->dma_tx.dma_cfg;
 	uint32_t transfer_dir = ll_get_transfer_direction(spi);
 	int ret;
 	int err;
@@ -2222,10 +2225,7 @@ static int transceive_dma(const struct device *dev,
 
 	k_sem_reset(&data->status_sem);
 
-	rx_cfg->source_data_size = rx_cfg->source_burst_length = dfs;
-	rx_cfg->dest_data_size = rx_cfg->dest_burst_length = dfs;
-	tx_cfg->source_data_size = tx_cfg->source_burst_length = dfs;
-	tx_cfg->dest_data_size = tx_cfg->dest_burst_length = dfs;
+	spi_stm32_dma_set_size(data, dfs);
 
 #ifdef CONFIG_SPI_STM32_DMA_RX_AUTO_SUSPEND
 	/*
