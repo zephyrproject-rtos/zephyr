@@ -22,6 +22,9 @@ stop and disable.
 The sample also has a monitor thread that prints the actual position of the stepper motor every
 :kconfig:option:`CONFIG_MONITOR_THREAD_TIMEOUT_MS` milliseconds.
 
+The ``nucleo_h563zi`` board files in the ``boards`` directory run the sample with a TMC2241-EVKIT
+(``adi,tmc2241``) driven over SPI, with STEP and DIR generated from GPIOs.
+
 Building and Running
 ********************
 
