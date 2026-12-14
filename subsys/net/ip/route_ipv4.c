@@ -131,6 +131,11 @@ int net_route_ipv4_del_by_nexthop(struct net_if *iface,
 	return net_route_table_del_by_nexthop(&route_ipv4_table, iface, &addr);
 }
 
+int net_route_ipv4_del_by_iface(struct net_if *iface)
+{
+	return net_route_table_del_by_iface(&route_ipv4_table, iface);
+}
+
 void net_route_ipv4_update_lifetime(struct net_route_entry *route,
 				    uint32_t lifetime)
 {

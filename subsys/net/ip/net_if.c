@@ -4805,6 +4805,10 @@ static void ipv4_config_cleanup(struct net_if *iface, struct net_if_ipv4 *ipv4)
 
 	iface_router_rm_all(iface, NET_AF_INET);
 
+	if (IS_ENABLED(CONFIG_NET_IPV4_ROUTE)) {
+		(void)net_route_ipv4_del_by_iface(iface);
+	}
+
 	ipv4->gw.s_addr = 0;
 
 	ipv4_config_defaults_set(ipv4);
