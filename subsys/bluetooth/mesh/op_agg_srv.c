@@ -68,6 +68,11 @@ static int handle_sequence(const struct bt_mesh_model *model,
 				err);
 			return err;
 		}
+
+		if (msg.len == 0) {
+			LOG_ERR("Empty item in Opcodes Aggregator Sequence message");
+			return -EINVAL;
+		}
 	}
 	net_buf_simple_restore(buf, &state);
 
