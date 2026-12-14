@@ -91,19 +91,14 @@ static struct dai_intel_ssp_plat_data ssp_plat_data_table[] = {
 	DT_FOREACH_STATUS_OKAY(intel_ssp, INTEL_SSP_INST_DEFINE)
 };
 
-
-static uint32_t ssp_get_instance_count(void)
-{
-	return ARRAY_SIZE(ssp_plat_data_table);
-}
-
+#define DAI_INTEL_SSP_NUM_INST	DT_NUM_INST_STATUS_OKAY(intel_ssp)
+BUILD_ASSERT(DAI_INTEL_SSP_NUM_INST == ARRAY_SIZE(ssp_plat_data_table));
 
 static struct dai_intel_ssp_plat_data *ssp_get_device_instance(uint32_t ssp_index)
 {
-	uint32_t ssp_instance = ssp_get_instance_count();
 	uint32_t i;
 
-	for (i = 0; i < ssp_instance; i++) {
+	for (i = 0; i < DAI_INTEL_SSP_NUM_INST; i++) {
 		if (ssp_plat_data_table[i].ssp_index == ssp_index) {
 			return &ssp_plat_data_table[i];
 		}
