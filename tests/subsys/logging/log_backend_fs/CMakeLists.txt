@@ -4,7 +4,11 @@ cmake_minimum_required(VERSION 3.28.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(log_backend_fs_test)
 
-FILE(GLOB app_sources src/*.c)
+if(CONFIG_TEST_LOG_BACKEND_FS_STARTUP)
+  set(app_sources src/log_fs_startup_test.c)
+else()
+  set(app_sources src/log_fs_test.c)
+endif()
 target_sources(app PRIVATE
   ${ZEPHYR_BASE}/subsys/logging/backends/log_backend_fs.c
   ${app_sources}
