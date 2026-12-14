@@ -2860,6 +2860,10 @@ static struct net_if *get_route_iface(struct net_if *iface, net_sa_family_t fami
 static struct net_if *get_gateway_iface(net_sa_family_t family, const void *dst)
 {
 	STRUCT_SECTION_FOREACH(net_if, tmp) {
+		if (!net_if_is_registered(tmp)) {
+			continue;
+		}
+
 		if (has_gateway(tmp, family, dst)) {
 			return tmp;
 		}
