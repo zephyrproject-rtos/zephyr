@@ -168,7 +168,7 @@ static int dw_ace_init(const struct device *dev)
 	return 0;
 }
 
-static const struct dw_ace_v1_ictl_driver_api dw_ictl_ace_v1x_apis = {
+static DEVICE_API(dw_ace_v1_ictl, dw_ictl_ace_v1x_apis) = {
 	.intr_enable = dw_ace_irq_enable,
 	.intr_disable = dw_ace_irq_disable,
 	.intr_is_enabled = dw_ace_irq_is_enabled,
