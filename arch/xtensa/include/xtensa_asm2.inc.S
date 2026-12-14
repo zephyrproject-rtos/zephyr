@@ -11,9 +11,10 @@
 #include "xtensa_asm2_context.h"
 
 /* Leave the debug level unmasked for hardware debuggers, except with
- * GDBSTUB, which handles debug exceptions in this code.
+ * GDBSTUB or the DBREAK stack guard, which handle debug exceptions in
+ * this code.
  */
-#ifdef CONFIG_GDBSTUB
+#if defined(CONFIG_GDBSTUB) || defined(CONFIG_XTENSA_DBREAK_STACK_GUARD)
 #define EXCINT_MASK_LEVEL 0xf
 #else
 #define EXCINT_MASK_LEVEL ZSR_RFI_LEVEL
@@ -450,6 +451,11 @@ _xstack_returned_\@:
 	 */
 	s32i a2, a1, ___xtensa_irq_bsa_t_scratch_OFFSET
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+	addi a0, a1, ___xtensa_irq_bsa_t_SIZEOF
+	s32i a0, a1, ___xtensa_irq_bsa_t_sp_OFFSET
+#endif
+
 #ifdef CONFIG_USERSPACE
 	/* When restoring context via xtensa_switch and
 	 * returning from non-nested interrupts, we will be
@@ -670,10 +676,22 @@ _restore_\@:
  */
 .macro DEF_EXCINT LVL, ENTRY_SYM, C_HANDLER_SYM
 #if defined(CONFIG_XTENSA_SMALL_VECTOR_TABLE_ENTRY)
+.set _excint_helper\LVL, 1
+#else
+.set _excint_helper\LVL, 0
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+/* The stack guard's debug vector does not fit every vector slot */
+.if \LVL == XCHAL_DEBUGLEVEL
+.set _excint_helper\LVL, 1
+.endif
+#endif
+#endif
+
+.if _excint_helper\LVL
 .pushsection .iram.text, "ax"
 .global _Level\LVL\()VectorHelper
 _Level\LVL\()VectorHelper :
-#else
+.else
 .if \LVL == 1
 .pushsection .iram0.text, "ax"
 .elseif \LVL == XCHAL_DEBUGLEVEL
@@ -685,7 +703,7 @@ _Level\LVL\()VectorHelper :
 .endif
 .global _Level\LVL\()Vector
 _Level\LVL\()Vector:
-#endif
+.endif
 
 #ifdef CONFIG_XTENSA_MMU
 .if \LVL == 1
@@ -737,6 +755,18 @@ _not_triple_fault:
 .endif
 #endif
 
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+.if \LVL == XCHAL_DEBUGLEVEL
+	/* Switch SP to this CPU's debug stack: the interrupted stack may be
+	 * overflowed, and the interrupted context is never resumed. DBREAKA0
+	 * keeps the interrupted SP for xtensa_debugint_c().
+	 */
+	wsr.dbreaka0 a1
+	rsr.ZSR_CPU a1
+	l32i a1, a1, ___cpu_t_dbreak_stack_top_OFFSET
+.endif
+#endif
+
 	addi a1, a1, -___xtensa_irq_bsa_t_SIZEOF
 
 #ifdef CONFIG_XTENSA_MMU
@@ -756,6 +786,17 @@ _not_triple_fault:
 	s32i a0, a1, ___xtensa_irq_bsa_t_a0_OFFSET
 	s32i a2, a1, ___xtensa_irq_bsa_t_a2_OFFSET
 	s32i a3, a1, ___xtensa_irq_bsa_t_a3_OFFSET
+
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+.if \LVL == XCHAL_DEBUGLEVEL
+	/* Disarm DBREAK0, whose address register now holds the interrupted
+	 * SP. The guard is armed again on the next thread switch.
+	 */
+	movi a0, 0
+	wsr.dbreakc0 a0
+	dsync
+.endif
+#endif
 
 #ifndef CONFIG_XTENSA_MMU
 .if \LVL == 1
@@ -838,7 +879,7 @@ _after_imms\LVL:
 	jx a0
 .popsection
 
-#if defined(CONFIG_XTENSA_SMALL_VECTOR_TABLE_ENTRY)
+.if _excint_helper\LVL
 .if \LVL == 1
 .pushsection .iram0.text, "ax"
 .elseif \LVL == XCHAL_DEBUGLEVEL
@@ -852,7 +893,7 @@ _after_imms\LVL:
 _Level\LVL\()Vector :
 j _Level\LVL\()VectorHelper
 .popsection
-#endif
+.endif
 
 .endm
 

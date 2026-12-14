@@ -89,6 +89,11 @@ char *xtensa_exccause(unsigned int cause_code)
 
 void xtensa_fatal_error(unsigned int reason, const struct arch_esf *esf)
 {
+#ifdef CONFIG_XTENSA_DBREAK_STACK_GUARD
+	/* A RAM coredump reads through the current thread's stack guard. */
+	__asm__ volatile("wsr.dbreakc0 %0; dsync" : : "r"(0U) : "memory");
+#endif
+
 #ifdef CONFIG_EXCEPTION_DEBUG
 	if (esf != NULL) {
 		/* Don't want to get elbowed by xtensa_switch

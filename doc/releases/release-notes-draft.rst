@@ -54,6 +54,13 @@ Libraries / Subsystems
     application provides one, as the Cadence XTOS reset vector does, instead of
     always setting up the default map.
 
+  * xtensa: :kconfig:option:`CONFIG_HW_STACK_PROTECTION` is supported on cores with a DBREAK
+    data breakpoint register, including cores without an MPU or MMU. Data breakpoint DBREAK0
+    watches a guard (64 bytes by default) below the stack of the running thread. Each stack
+    reserves the guard, and each CPU has a debug stack for the exception
+    (:kconfig:option:`CONFIG_XTENSA_DBREAK_STACK_GUARD_STACK_SIZE`). Userspace and the GDB stub
+    are not supported with it.
+
   * RV64 RAM images can carry a :ref:`RISC-V boot Image header <riscv-boot-image>`
     for loaders such as Xen.
 

@@ -9,6 +9,17 @@ Overview
 This page contains information on certain aspects when developing for
 Xtensa-based platforms.
 
+Stack protection
+****************
+
+On SoCs that select :kconfig:option:`CONFIG_XTENSA_CPU_HAS_DBREAK`,
+:kconfig:option:`CONFIG_HW_STACK_PROTECTION` uses ``DBREAK0`` to watch a guard
+below the running thread's stack. A read or write to the guard triggers a
+stack overflow fault.
+
+Interrupt stacks are not guarded. This protection is unavailable with
+:kconfig:option:`CONFIG_USERSPACE` or :kconfig:option:`CONFIG_GDBSTUB`.
+
 HiFi Audio Engine DSP
 *********************
 
