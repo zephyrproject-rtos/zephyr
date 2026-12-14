@@ -34,6 +34,23 @@ config USBH_HUB_PORT_RESET_DELAY_MS
 	  Time the port reset signalling is driven. The USB specification
 	  requires 10-20ms; default to 20ms for worst-case compatibility.
 
+config USBH_HUB_PORT_RESET_TIMEOUT_MS
+	int "Hub port reset completion timeout (ms)"
+	default 800
+	range 50 5000
+	help
+	  Maximum time to wait for C_PORT_RESET after reset signalling starts.
+	  USB 2.0 Chapter 11 reports completion via C_PORT_RESET; under load a
+	  single sample at TDRST is not enough, so the host polls until this
+	  deadline before treating the attempt as failed.
+
+config USBH_HUB_PORT_RESET_POLL_MS
+	int "Hub port reset status poll interval (ms)"
+	default 10
+	range 1 50
+	help
+	  Interval between GET_STATUS polls while waiting for C_PORT_RESET.
+
 config USBH_HUB_STACK_SIZE
 	int "USB host hub workqueue stack size"
 	default USBH_STACK_SIZE
