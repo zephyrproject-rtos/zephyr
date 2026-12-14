@@ -101,6 +101,7 @@ struct airoc_cdc {
 #define AIROC_E_DISASSOC     11U
 #define AIROC_E_DISASSOC_IND 12U
 #define AIROC_E_LINK         16U
+#define AIROC_E_ROAM         19U
 #define AIROC_E_PSK_SUP      46U
 #define AIROC_E_ESCAN_RESULT 69U
 #define AIROC_E_MASK_LEN     24U
