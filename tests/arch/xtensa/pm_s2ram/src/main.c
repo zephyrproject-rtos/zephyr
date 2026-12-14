@@ -276,8 +276,8 @@ ZTEST(xtensa_pm_s2ram, test_early_exit_keeps_cpenable)
 	uint32_t saved, after;
 
 #ifdef CONFIG_XTENSA_EAGER_CP_SHARING
-	/* Eager sharing saves the shared coprocessor on every interrupt */
-	cpenable = BIT(XTENSA_CP_ID);
+	/* Eager sharing saves the shared coprocessors on every interrupt */
+	cpenable = XTENSA_CP_MASK;
 #endif
 	__asm__ volatile("rsr.cpenable %0" : "=a"(saved));
 	__asm__ volatile("wsr.cpenable %0; rsync" : : "a"(cpenable));

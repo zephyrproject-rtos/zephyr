@@ -66,6 +66,12 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_RISCV_CUSTOM_ESPRESSIF_PIE_SHARING` is enabled. Both are enabled
     for a thread on its first use, and PIE registers are switched lazily between threads.
 
+  * xtensa: Context switches can now preserve the registers of any of coprocessors 1 to 7, not
+    only the HiFi unit, and of several at once, with :kconfig:option:`CONFIG_XTENSA_CP1_SHARING`
+    to :kconfig:option:`CONFIG_XTENSA_CP7_SHARING`, either eagerly or lazily
+    (:kconfig:option:`CONFIG_XTENSA_CP_SHARING_MODEL_EAGER`,
+    :kconfig:option:`CONFIG_XTENSA_CP_SHARING_MODEL_LAZY`).
+
   * xtensa: Thread-local storage can now be used on cores without a THREADPTR
     register, such as sample_controller32, by enabling
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
