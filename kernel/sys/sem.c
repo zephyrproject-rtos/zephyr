@@ -9,9 +9,7 @@
 int sys_sem_init(struct sys_sem *sem, unsigned int initial_count,
 		 unsigned int limit)
 {
-	k_sem_init(&sem->kernel_sem, initial_count, limit);
-
-	return 0;
+	return k_sem_init(&sem->kernel_sem, initial_count, limit);
 }
 
 int sys_sem_give(struct sys_sem *sem)
