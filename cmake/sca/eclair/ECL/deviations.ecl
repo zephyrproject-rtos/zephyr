@@ -49,6 +49,13 @@ they are not instances of commented-out code."
 -config=MC3A2.R3.1,reports+={safe, "first_area(text(^.*https?://.*$))"}
 -doc_end
 
+-doc_begin="A '//' on a continuation line of a block comment annotates a usage
+example in the API documentation, typically with the value that an expression
+expands to. The comment is delimited by '/*' and '*/', so the sequence neither
+starts a comment nor hides code."
+-config=MC3A2.R3.1,reports+={safe, "first_area(^.*//.*$&&text(^\\s*\\*.*//.*$))"}
+-doc_end
+
 #
 # Series 4.
 #
