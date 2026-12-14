@@ -480,6 +480,33 @@ Display
   dithering helper must add ``COLOR_DITHER_SUPPORTED_FORMATS`` to their supported pixel format
   table, before the terminating ``0``.
 
+DMA
+===
+
+* The DataWire controllers of PSOC Control C3 and PSOC Edge E84 use the
+  :dtcompatible:`infineon,datawire-dma` compatible and its register-level driver instead of
+  :dtcompatible:`infineon,dma` and the PDL based driver. The ``CONFIG_DMA_INFINEON_CAT1_PDL`` and
+  ``CONFIG_INFINEON_DESCRIPTOR_POOL_SIZE`` options no longer apply to these SoCs.
+
+* DMA specifiers of :dtcompatible:`infineon,datawire-dma` controllers have a second cell, the
+  trigger multiplexer input of the peripheral request. The DMA driver connects the trigger route
+  of the channel to that input, which the UART, SPI and PDM drivers no longer do themselves. Add
+  the input to every specifier, named by the ``infineon-<die>-trigmux-group<n>.h`` header in
+  :zephyr_file:`include/zephyr/dt-bindings/mux` of the trigger multiplexer group that drives the
+  channel. Use ``0`` for channels triggered only by software and for channels whose trigger input
+  is wired to a fixed request:
+
+  .. code-block:: devicetree
+
+     #include <zephyr/dt-bindings/mux/infineon-pse84-peri0-trigmux-group0.h>
+
+     &scb2 {
+         /* was: dmas = <&dma0 0>, <&dma0 1>; */
+         dmas = <&dma0 0 IFX_PSE84_PERI0_TRIGMUX_GROUP0_SCB2_TR_TX_REQ>,
+                <&dma0 1 IFX_PSE84_PERI0_TRIGMUX_GROUP0_SCB2_TR_RX_REQ>;
+         dma-names = "tx", "rx";
+     };
+
 Entropy
 =======
 

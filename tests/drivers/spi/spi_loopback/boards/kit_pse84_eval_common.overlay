@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <zephyr/dt-bindings/mux/infineon-pse84-peri0-trigmux-group0.h>
+
 spi1: &scb10 {
 	compatible = "infineon,spi";
 	#address-cells = <1>;
@@ -16,7 +18,8 @@ spi1: &scb10 {
 
 	clocks = <&peri0_group1_16bit_2>;
 
-	dmas = <&dma0 0>, <&dma0 1>;
+	dmas = <&dma0 0 IFX_PSE84_PERI0_TRIGMUX_GROUP0_SCB10_TR_TX_REQ>,
+	       <&dma0 1 IFX_PSE84_PERI0_TRIGMUX_GROUP0_SCB10_TR_RX_REQ>;
 	dma-names = "tx", "rx";
 	status = "okay";
 

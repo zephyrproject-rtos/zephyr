@@ -39,7 +39,7 @@
 	pinctrl-0 = <&p21_3_tdm_i2s0_tx_mck &p21_2_tdm_i2s0_tx_sck
 		     &p21_1_tdm_i2s0_tx_sd &p12_3_tdm_i2s0_tx_fsync>;
 	pinctrl-names = "default";
-	dmas = <&dma0 0>, <&dma0 1>;
+	dmas = <&dma0 0 0>, <&dma0 1 0>;
 	dma-names = "tx", "rx";
 	clocks = <&peri1_group1_16_5bit_0>;
 	status = "okay";
