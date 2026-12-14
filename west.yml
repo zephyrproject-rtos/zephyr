@@ -137,7 +137,8 @@ manifest:
       revision: 0e083ded62b911dc1eca1ee99176342541af95c5
       path: modules/lib/dhara
     - name: edtt
-      revision: c282625e694f0b53ea53e13231ea6d2f49411768
+      url: https://github.com/LingaoM/edtt-upstream
+      revision: refs/heads/edtt-event-driven
       path: tools/edtt
       groups:
         - tools
@@ -348,7 +349,8 @@ manifest:
       groups:
         - tools
     - name: nrf_hw_models
-      revision: 0569cfac3d8dd9c69f959dbc877f386139ebffcf
+      url: https://github.com/LingaoM/ext_nRF_hw_models
+      revision: refs/heads/edtt-radio-wake
       path: modules/bsim_hw_models/nrf_hw_models
     - name: nrf_wifi
       revision: 45cb18fd563d7212d2a828da94d1a16455ec80e5

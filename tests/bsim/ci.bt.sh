@@ -13,3 +13,7 @@ set -uex
 TWISTER_OPTIONS="-vv --fixture bsim_multi_test --no-clean --force-color --inline-logs"
 
 ${ZEPHYR_BASE}/scripts/twister ${TWISTER_OPTIONS} -T tests/bsim/bluetooth/ -O twister-out-bt
+
+# Also exercise the event-driven EDTT transport on the board that supports its wake IRQ.
+EDTT_EVENT_DRIVEN=1 ${ZEPHYR_BASE}/scripts/twister ${TWISTER_OPTIONS} \
+    -p nrf52_bsim/native -T tests/bsim/bluetooth/ll/edtt -O twister-out-bt-edtt-wake
