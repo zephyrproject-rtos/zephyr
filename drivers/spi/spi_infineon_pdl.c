@@ -29,7 +29,6 @@ LOG_MODULE_REGISTER(cat1_spi, CONFIG_SPI_LOG_LEVEL);
 #endif
 
 #include <cy_scb_spi.h>
-#include <cy_trigmux.h>
 
 #define IFX_SPI_OVERSAMPLE_MIN 4
 #define IFX_SPI_OVERSAMPLE_MAX 16
@@ -447,28 +446,6 @@ static void dma_callback(const struct device *dma_dev, void *arg, uint32_t chann
 		LOG_ERR("Unknown\n");
 	}
 }
-
-/* Route the SCB DMA triggers; must be redone after power loss. */
-static void ifx_cat1_spi_dma_trigmux_connect(const struct device *dev)
-{
-#if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
-	struct ifx_cat1_spi_data *const data = dev->data;
-
-	if (data->dma_rx.dev_dma != NULL) {
-		Cy_TrigMux_Connect(PERI_0_TRIG_IN_MUX_0_SCB_RX_TR_OUT0 + data->resource.block_num,
-				   PERI_0_TRIG_OUT_MUX_0_PDMA0_TR_IN0 + data->dma_rx.dma_channel,
-				   false, TRIGGER_TYPE_LEVEL);
-	}
-
-	if (data->dma_tx.dev_dma != NULL) {
-		Cy_TrigMux_Connect(PERI_0_TRIG_IN_MUX_0_SCB_TX_TR_OUT0 + data->resource.block_num,
-				   PERI_0_TRIG_OUT_MUX_0_PDMA0_TR_IN0 + data->dma_tx.dma_channel,
-				   false, TRIGGER_TYPE_EDGE);
-	}
-#else
-	ARG_UNUSED(dev);
-#endif
-}
 #endif
 
 int spi_config(const struct device *dev, const struct spi_config *spi_cfg)
@@ -803,8 +780,6 @@ static int ifx_cat1_spi_init(const struct device *dev)
 		data->dma_tx.dma_cfg.dma_callback = dma_callback;
 		data->dma_tx.dma_cfg.source_handshake = 1;
 	}
-
-	ifx_cat1_spi_dma_trigmux_connect(dev);
 #endif
 
 	/* Configure dt provided device signals when available */
@@ -905,11 +880,6 @@ static int ifx_cat1_spi_pm_action(const struct device *dev, enum pm_device_actio
 		}
 
 		config->irq_config_func(dev);
-
-#if defined(CONFIG_SPI_INFINEON_DMA)
-		/* DMA trigger routing is lost with power; reconnect it. */
-		ifx_cat1_spi_dma_trigmux_connect(dev);
-#endif
 
 		/* Replay the cached config; NULL clear defeats the no-op short-circuit. */
 		if (data->ctx.config != NULL) {
