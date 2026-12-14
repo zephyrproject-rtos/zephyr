@@ -49,6 +49,7 @@ static int adc_nrfx_channel_setup(const struct device *dev,
 {
 	uint8_t channel_id = channel_cfg->channel_id;
 	nrf_adc_config_t *config = &m_channels[channel_id].config;
+	bool vdd_input = (channel_cfg->input_positive == NRF_ADC_VDD);
 
 	if (channel_id >= CONFIG_ADC_NRFX_ADC_CHANNEL_COUNT) {
 		return -EINVAL;
@@ -66,12 +67,20 @@ static int adc_nrfx_channel_setup(const struct device *dev,
 
 	switch (channel_cfg->gain) {
 	case ADC_GAIN_1_3:
-		config->scaling = NRF_ADC_CONFIG_SCALING_INPUT_ONE_THIRD;
+		config->scaling = vdd_input
+			? NRF_ADC_CONFIG_SCALING_SUPPLY_ONE_THIRD
+			: NRF_ADC_CONFIG_SCALING_INPUT_ONE_THIRD;
 		break;
 	case ADC_GAIN_2_3:
-		config->scaling = NRF_ADC_CONFIG_SCALING_INPUT_TWO_THIRDS;
+		config->scaling = vdd_input
+			? NRF_ADC_CONFIG_SCALING_SUPPLY_TWO_THIRDS
+			: NRF_ADC_CONFIG_SCALING_INPUT_TWO_THIRDS;
 		break;
 	case ADC_GAIN_1:
+		if (vdd_input) {
+			LOG_ERR("Selected ADC gain is not valid for VDD input");
+			return -EINVAL;
+		}
 		config->scaling = NRF_ADC_CONFIG_SCALING_INPUT_FULL_SCALE;
 		break;
 	default:
@@ -105,7 +114,9 @@ static int adc_nrfx_channel_setup(const struct device *dev,
 		return -EINVAL;
 	}
 
-	config->input = channel_cfg->input_positive;
+	/* Disable external input pin selection when sampling internal VDD. */
+	config->input = vdd_input ? NRF_ADC_CONFIG_INPUT_DISABLED
+				  : channel_cfg->input_positive;
 
 	config->resolution = NRF_ADC_CONFIG_RES_8BIT;
 
