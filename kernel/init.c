@@ -354,7 +354,7 @@ static void init_idle_thread(int i)
 	char tname[8];
 	snprintk(tname, 8, "idle %02d", i);
 #else
-	char *tname = "idle";
+	const char *tname = "idle";
 #endif /* CONFIG_MP_MAX_NUM_CPUS */
 
 #else
