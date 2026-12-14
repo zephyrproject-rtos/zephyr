@@ -206,7 +206,7 @@ mr_mcxn_t1_flexio_adc: &lpadc1 {};
 		 */
 		boot_partition: partition@0 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x00000000 DT_SIZE_K(80)>;
+			reg = <0x00000000 DT_SIZE_K(112)>;
 			label = "mcuboot";
 		};
 
@@ -214,15 +214,15 @@ mr_mcxn_t1_flexio_adc: &lpadc1 {};
 		 * slot0 and slot1 partitions must be equal in size
 		 * for MCUboot swap upgrades.
 		 */
-		slot0_partition: partition@14000 {
+		slot0_partition: partition@1c000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x00014000 DT_SIZE_K(968)>;
+			reg = <0x0001c000 DT_SIZE_K(952)>;
 			label = "image-0";
 		};
 
-		slot1_partition: partition@106000 {
+		slot1_partition: partition@10a000 {
 			compatible = "zephyr,mapped-partition";
-			reg = <0x00106000 DT_SIZE_K(968)>;
+			reg = <0x0010a000 DT_SIZE_K(952)>;
 			label = "image-1";
 		};
 
