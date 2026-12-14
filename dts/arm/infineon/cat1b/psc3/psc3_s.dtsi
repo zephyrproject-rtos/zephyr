@@ -12,7 +12,7 @@
 / {
 	soc {
 		dma0: dw@52180000 {
-			compatible = "infineon,dma";
+			compatible = "infineon,datawire-dma";
 			reg = <0x52180000 0x10000>;
 			#dma-cells = <1>;
 			dma-channels = <16>;
@@ -36,7 +36,7 @@
 		};
 
 		dma1: dw@52190000 {
-			compatible = "infineon,dma";
+			compatible = "infineon,datawire-dma";
 			reg = <0x52190000 0x10000>;
 			#dma-cells = <1>;
 			dma-channels = <16>;
