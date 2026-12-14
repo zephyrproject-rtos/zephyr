@@ -45,6 +45,7 @@ tests:
     extra_configs:
       - CONFIG_PROCESS=y
       - CONFIG_SYS_PROCESS=y
+      - CONFIG_ZVFS_RLIMIT_AS=y
   libraries.zvfs_mmap.process.userspace:
     filter: CONFIG_ARCH_HAS_USERSPACE
     tags: userspace
@@ -55,6 +56,7 @@ tests:
       - CONFIG_USERSPACE=y
       - CONFIG_PROCESS=y
       - CONFIG_SYS_PROCESS=y
+      - CONFIG_ZVFS_RLIMIT_AS=y
       - CONFIG_MAX_THREAD_BYTES=3
   libraries.zvfs_mmap.process.vm:
     # the fork test: a child with a copy of the address space

@@ -291,6 +291,23 @@ config ZVFS_MLOCK
 	  keeps pages resident under CONFIG_DEMAND_PAGING; without it every page
 	  is resident already and the calls succeed without effect.
 
+config ZVFS_RLIMIT_AS
+	bool "Per-process bound on the mapped address space"
+	depends on PROCESS
+	help
+	  Each process carries a soft and a hard limit on the bytes its
+	  mappings cover, read with zvfs_getrlimit(ZVFS_RLIMIT_AS) and set
+	  with zvfs_setrlimit(): a mapping that would take the total past the
+	  soft limit fails with ENOMEM. A child starts with its parent's
+	  limits and a new image keeps them. Selected by its consumers.
+
+config ZVFS_RLIMIT_AS_DEFAULT
+	int "Default bound on the mapped address space, in bytes"
+	depends on ZVFS_RLIMIT_AS
+	default 0
+	help
+	  The soft and the hard limit every process starts with; 0 is no bound.
+
 endif # ZVFS_MMAP
 
 config ZVFS_SHM

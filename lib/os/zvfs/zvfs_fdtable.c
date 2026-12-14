@@ -33,6 +33,7 @@
 #include <zephyr/sys/speculation.h>
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/zvfs.h>
 #ifdef CONFIG_ZVFS_RESERVE_STDIO_FDS
 static const struct fd_op_vtable stdinout_fd_op_vtable;
 BUILD_ASSERT(ZVFS_OPEN_SIZE >= 3, "ZVFS_OPEN_SIZE >= 3 to reserve stdin/stdout/stderr fds");
@@ -108,6 +109,10 @@ struct zvfs_proc_fds {
 	/* zvfs_mlock(ZVFS_MLOCK_FUTURE) is in force: new mappings are locked */
 	bool mlock_future;
 #endif /* CONFIG_ZVFS_MLOCK */
+#ifdef CONFIG_ZVFS_RLIMIT_AS
+	/* the bound on the bytes the process's mappings cover, a copy of its parent's at clone */
+	struct zvfs_rlimit rlimit_as;
+#endif /* CONFIG_ZVFS_RLIMIT_AS */
 };
 
 static struct k_spinlock fds_graveyard_lock;
@@ -142,6 +147,24 @@ bool *z_zvfs_proc_mlock_future(void)
 	return &boot_mlock_future;
 }
 #endif /* CONFIG_ZVFS_MLOCK */
+
+#ifdef CONFIG_ZVFS_RLIMIT_AS
+#define RLIMIT_AS_DEFAULT                                                                          \
+	((CONFIG_ZVFS_RLIMIT_AS_DEFAULT == 0) ? ZVFS_RLIM_INFINITY                                 \
+					      : (size_t)CONFIG_ZVFS_RLIMIT_AS_DEFAULT)
+
+static struct zvfs_rlimit boot_rlimit_as = {RLIMIT_AS_DEFAULT, RLIMIT_AS_DEFAULT};
+
+struct zvfs_rlimit *z_zvfs_proc_rlimit_as(void)
+{
+	struct k_process *proc = k_current_get()->process;
+
+	if ((proc != NULL) && (proc->fds != NULL)) {
+		return &((struct zvfs_proc_fds *)proc->fds)->rlimit_as;
+	}
+	return &boot_rlimit_as;
+}
+#endif /* CONFIG_ZVFS_RLIMIT_AS */
 
 /* the calling thread's descriptor table */
 static struct fd_slot *fd_slots_n(int *n)
@@ -783,6 +806,9 @@ int z_zvfs_fds_clone(struct k_process *child, k_tid_t leader)
 #ifdef CONFIG_ZVFS_FS
 	z_zvfs_cwd_copy(t->cwd, sizeof(t->cwd));
 #endif /* CONFIG_ZVFS_FS */
+#ifdef CONFIG_ZVFS_RLIMIT_AS
+	t->rlimit_as = *z_zvfs_proc_rlimit_as();
+#endif /* CONFIG_ZVFS_RLIMIT_AS */
 
 	(void)k_mutex_lock(&fdtable_lock, K_FOREVER);
 	parent = fd_slots_n(&n);

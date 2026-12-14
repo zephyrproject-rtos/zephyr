@@ -105,6 +105,20 @@ Ownership
    new image has no mappings. Mapping operations only reach the caller's own
    process's mappings.
 
+Resource limits
+   With :kconfig:option:`CONFIG_ZVFS_RLIMIT_AS` each process carries a soft and
+   a hard limit on the bytes its mappings cover, read and set with
+   ``zvfs_getrlimit()`` and ``zvfs_setrlimit()`` as ``ZVFS_RLIMIT_AS``: a
+   mapping that would take the total past the soft limit fails with
+   ``ENOMEM``; a ``ZVFS_MAP_FIXED`` mapping replaces as much of its reservation
+   as it covers and is not counted against it; the mappings a loader places for
+   a process count, but are placed regardless. A process may lower either limit
+   and raise the soft limit up to the hard one; raising the hard limit fails
+   with ``EPERM``. A child starts with its parent's limits, a new image keeps
+   them, and every process starts at
+   :kconfig:option:`CONFIG_ZVFS_RLIMIT_AS_DEFAULT`, 0 for no bound. Kernel
+   processes, which share the boot descriptor table, share one pair of limits.
+
 ``zvfs_munmap()`` of part of a mapping trims it or splits it into two pieces
 that share the original's storage, which is released with the last piece.
 A mapping shared with forked copies keeps its shape, as does a mapping granted

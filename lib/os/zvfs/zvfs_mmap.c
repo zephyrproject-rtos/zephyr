@@ -66,6 +66,7 @@
 #include <zephyr/sys/internal/fdtable_priv.h>
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/sys/zvfs.h>
 
 #include <kernel_internal.h>
 #include <mmu.h>
@@ -2550,6 +2551,96 @@ static void pages_lock(uintptr_t start, uintptr_t end, bool lock)
 }
 #endif /* CONFIG_ZVFS_MLOCK */
 
+#ifdef CONFIG_ZVFS_RLIMIT_AS
+/* the bytes the caller's mappings cover; mmap_lock held */
+static size_t as_used(void)
+{
+	struct k_process *self = owner_self();
+	struct zvfs_mapping *m;
+	size_t used = 0;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, m, node) {
+		if (m->owner == self) {
+			used += m->len;
+		}
+	}
+	return used;
+}
+
+/* @a len more bytes stay within the caller's soft limit; mmap_lock held */
+static bool as_room(size_t len)
+{
+	size_t cur = z_zvfs_proc_rlimit_as()->cur;
+	size_t used;
+
+	if (cur == ZVFS_RLIM_INFINITY) {
+		return true;
+	}
+	used = as_used();
+	return (used <= cur) && (len <= cur - used);
+}
+
+int z_impl_zvfs_getrlimit(int resource, struct zvfs_rlimit *rlim)
+{
+	if ((resource != ZVFS_RLIMIT_AS) || (rlim == NULL)) {
+		errno = EINVAL;
+		return -1;
+	}
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	*rlim = *z_zvfs_proc_rlimit_as();
+	k_mutex_unlock(&mmap_lock);
+	return 0;
+}
+
+#ifdef CONFIG_USERSPACE
+static int z_vrfy_zvfs_getrlimit(int resource, struct zvfs_rlimit *rlim)
+{
+	K_OOPS(K_SYSCALL_MEMORY_WRITE(rlim, sizeof(*rlim)));
+	return z_impl_zvfs_getrlimit(resource, rlim);
+}
+#include <zephyr/syscalls/zvfs_getrlimit_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+
+int z_impl_zvfs_setrlimit(int resource, const struct zvfs_rlimit *rlim)
+{
+	struct zvfs_rlimit *as;
+	int ret = 0;
+
+	if ((resource != ZVFS_RLIMIT_AS) || (rlim == NULL) || (rlim->cur > rlim->max)) {
+		errno = EINVAL;
+		return -1;
+	}
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	as = z_zvfs_proc_rlimit_as();
+	/* no privilege raises a hard limit */
+	if (rlim->max > as->max) {
+		errno = EPERM;
+		ret = -1;
+	} else {
+		*as = *rlim;
+	}
+	k_mutex_unlock(&mmap_lock);
+	return ret;
+}
+
+#ifdef CONFIG_USERSPACE
+static int z_vrfy_zvfs_setrlimit(int resource, const struct zvfs_rlimit *rlim)
+{
+	struct zvfs_rlimit copy;
+
+	K_OOPS(k_usermode_from_copy(&copy, rlim, sizeof(copy)));
+	return z_impl_zvfs_setrlimit(resource, &copy);
+}
+#include <zephyr/syscalls/zvfs_setrlimit_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+#else
+static inline bool as_room(size_t len)
+{
+	ARG_UNUSED(len);
+	return true;
+}
+#endif /* CONFIG_ZVFS_RLIMIT_AS */
+
 #ifdef CONFIG_ZVFS_MMAP_FIXED
 static int mapping_unmap_part(struct zvfs_mapping *m, size_t lo, size_t hi);
 
@@ -2599,8 +2690,8 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 	void *obj = NULL;
 	bool shared = (flags & ZVFS_MAP_SHARED) != 0;
 	bool anon = (flags & ZVFS_MAP_ANONYMOUS) != 0;
+	bool fixed = IS_ENABLED(CONFIG_ZVFS_MMAP_FIXED) && ((flags & ZVFS_MAP_FIXED) != 0);
 #ifdef CONFIG_ZVFS_MMAP_FIXED
-	bool fixed = (flags & ZVFS_MAP_FIXED) != 0;
 	struct zvfs_mapping *root = NULL;
 	uintptr_t want = fixed ? (uintptr_t)*addr : 0;
 	uintptr_t want_end;
@@ -2649,6 +2740,12 @@ int z_impl_zvfs_mmap(size_t len, int prot, int flags, int fd, size_t off, void *
 
 	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
 	orphans_release();
+	/* a fixed mapping replaces as much of a reservation as it covers */
+	if (!fixed && !as_room((size_t)end)) {
+		errno = ENOMEM;
+		ret = -1;
+		goto unlock;
+	}
 
 #ifdef CONFIG_ZVFS_MMAP_FIXED
 	if (fixed) {

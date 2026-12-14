@@ -119,6 +119,12 @@ static inline void zvfs_fds_cloexec(void)
 bool *z_zvfs_proc_mlock_future(void);
 #endif
 
+#ifdef CONFIG_ZVFS_RLIMIT_AS
+struct zvfs_rlimit;
+/* the caller's bound on the bytes its mappings cover: per process, one for the kernel's own */
+struct zvfs_rlimit *z_zvfs_proc_rlimit_as(void);
+#endif
+
 struct k_mem_domain;
 
 #if defined(CONFIG_ZVFS_MMAP) && defined(CONFIG_PROCESS_VM)
