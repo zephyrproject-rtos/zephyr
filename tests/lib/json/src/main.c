@@ -3478,6 +3478,85 @@ ZTEST(lib_json_test, test_json_obj_walk_interleaved_mismatch)
 	zassert_true(json_obj_next_key_value(&obj, &kv) < 0, "'[{]}' must fail");
 }
 
+struct string_escape_test {
+	const char *str;
+	char str_buf[64];
+};
+
+static const struct json_obj_descr string_escape_descr[] = {
+	JSON_OBJ_DESCR_PRIM(struct string_escape_test, str, JSON_TOK_STRING),
+	JSON_OBJ_DESCR_PRIM(struct string_escape_test, str_buf, JSON_TOK_STRING_BUF),
+};
+
+/* Every escape sequence the parser accepts except \uXXXX, and its decoded form */
+#define ESCAPED_JSON_STRING "q\\\" b\\\\ s\\/ b\\b f\\f n\\n r\\r t\\t"
+#define UNESCAPED_STRING    "q\" b\\ s/ b\b f\f n\n r\r t\t"
+
+ZTEST(lib_json_test, test_json_string_unescape)
+{
+	char json[] = "{\"str\":\"" ESCAPED_JSON_STRING "\","
+		      "\"str_buf\":\"" ESCAPED_JSON_STRING "\"}";
+	struct string_escape_test ts = {0};
+	int64_t ret;
+
+	ret = json_obj_parse(json, sizeof(json) - 1, string_escape_descr,
+			     ARRAY_SIZE(string_escape_descr), &ts);
+	zassert_equal(ret, BIT64_MASK(ARRAY_SIZE(string_escape_descr)), "Decoding failed");
+
+	zassert_str_equal(ts.str, UNESCAPED_STRING, "String not unescaped");
+	zassert_str_equal(ts.str_buf, UNESCAPED_STRING, "String buffer not unescaped");
+}
+
+ZTEST(lib_json_test, test_json_string_escape_round_trip)
+{
+	/* {"str":"\"","str_buf":"\""} */
+	static const char original[] = "{\"str\":\"\\\"\",\"str_buf\":\"\\\"\"}";
+	char json[128];
+	char encoded[128];
+
+	strcpy(json, original);
+
+	for (int cycle = 0; cycle < 3; cycle++) {
+		struct string_escape_test ts = {0};
+		int64_t ret;
+
+		ret = json_obj_parse(json, strlen(json), string_escape_descr,
+				     ARRAY_SIZE(string_escape_descr), &ts);
+		zassert_equal(ret, BIT64_MASK(ARRAY_SIZE(string_escape_descr)),
+			      "Decoding failed in cycle %d", cycle);
+		zassert_str_equal(ts.str, "\"", "String decoded as '%s' in cycle %d", ts.str,
+				  cycle);
+
+		ret = json_obj_encode_buf(string_escape_descr, ARRAY_SIZE(string_escape_descr), &ts,
+					  encoded, sizeof(encoded));
+		zassert_equal(ret, 0, "Encoding failed in cycle %d", cycle);
+		zassert_str_equal(encoded, original, "Encoded as '%s' in cycle %d", encoded, cycle);
+
+		strcpy(json, encoded);
+	}
+}
+
+struct mixed_arr_string {
+	const char *str;
+	size_t count;
+};
+
+static const struct json_mixed_arr_descr mixed_arr_string_descr[] = {
+	JSON_MIXED_ARR_DESCR_PRIM(struct mixed_arr_string, str, JSON_TOK_STRING, count),
+};
+
+ZTEST(lib_json_test, test_json_mixed_arr_string_unescape)
+{
+	char json[] = "[\"" ESCAPED_JSON_STRING "\"]";
+	struct mixed_arr_string arr = {0};
+	int ret;
+
+	ret = json_mixed_arr_parse(json, sizeof(json) - 1, mixed_arr_string_descr,
+				   ARRAY_SIZE(mixed_arr_string_descr), &arr);
+	zassert_equal(ret, 1, "Decoding failed (%d)", ret);
+	zassert_str_equal(arr.str, UNESCAPED_STRING, "String not unescaped");
+}
+
 struct raw_obj_array_test {
 	int32_t before;
 	struct json_obj_token arr;
@@ -3502,6 +3581,46 @@ ZTEST(lib_json_test, test_json_obj_array_raw_escaped_quote)
 	zassert_equal(ts.arr.length, strlen(expected_arr), "Array length is %zu", ts.arr.length);
 	zassert_mem_equal(ts.arr.start, expected_arr, strlen(expected_arr), "Array not decoded");
 	zassert_equal(ts.before, 7, "Field before the array not decoded");
+}
+
+ZTEST(lib_json_test, test_json_string_trailing_escaped_backslash)
+{
+	/* {"str":"q\\","str_buf":"q\\"} */
+	static const char original[] = "{\"str\":\"q\\\\\",\"str_buf\":\"q\\\\\"}";
+	/* {"before":7,"arr":[{"s":"q\\"},{"s":"]"}]} */
+	char raw_arr_json[] = "{\"before\":7,\"arr\":[{\"s\":\"q\\\\\"},{\"s\":\"]\"}]}";
+	const char *expected_arr = "[{\"s\":\"q\\\\\"},{\"s\":\"]\"}]";
+	char mixed_json[] = "[\"q\\\\\"]";
+	struct string_escape_test ts = {0};
+	struct raw_obj_array_test raw = {0};
+	struct mixed_arr_string arr = {0};
+	char json[sizeof(original)];
+	char encoded[sizeof(original)];
+	int64_t ret;
+
+	strcpy(json, original);
+	ret = json_obj_parse(json, strlen(json), string_escape_descr,
+			     ARRAY_SIZE(string_escape_descr), &ts);
+	zassert_equal(ret, BIT64_MASK(ARRAY_SIZE(string_escape_descr)), "Decoding failed");
+	zassert_str_equal(ts.str, "q\\", "String decoded as '%s'", ts.str);
+	zassert_str_equal(ts.str_buf, "q\\", "String buffer decoded as '%s'", ts.str_buf);
+
+	ret = json_obj_encode_buf(string_escape_descr, ARRAY_SIZE(string_escape_descr), &ts,
+				  encoded, sizeof(encoded));
+	zassert_equal(ret, 0, "Encoding failed");
+	zassert_str_equal(encoded, original, "Encoded as '%s'", encoded);
+
+	ret = json_mixed_arr_parse(mixed_json, sizeof(mixed_json) - 1, mixed_arr_string_descr,
+				   ARRAY_SIZE(mixed_arr_string_descr), &arr);
+	zassert_equal(ret, 1, "Mixed array decoding failed (%lld)", ret);
+	zassert_str_equal(arr.str, "q\\", "Mixed array string decoded as '%s'", arr.str);
+
+	/* The quote after an escaped backslash still ends the string */
+	ret = json_obj_parse(raw_arr_json, sizeof(raw_arr_json) - 1, raw_obj_array_descr,
+			     ARRAY_SIZE(raw_obj_array_descr), &raw);
+	zassert_equal(ret, 0x3, "Not all fields decoded correctly (%lld)", ret);
+	zassert_equal(raw.arr.length, strlen(expected_arr), "Array length is %zu", raw.arr.length);
+	zassert_mem_equal(raw.arr.start, expected_arr, strlen(expected_arr), "Array not decoded");
 }
 
 ZTEST_SUITE(lib_json_test, NULL, NULL, NULL, NULL, NULL);
