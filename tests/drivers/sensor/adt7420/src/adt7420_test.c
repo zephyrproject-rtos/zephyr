@@ -7,6 +7,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/emul_sensor.h>
 #include <zephyr/drivers/emul.h>
+#include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/i2c_emul.h>
 #include <zephyr/drivers/sensor/adt7420.h>
 #include <zephyr/ztest.h>
@@ -342,4 +343,21 @@ ZTEST_F(adt7420, test_fetch_negative_temp_16_bit)
 	zassert_equal(-25, sensor_val.val1, "Expected -25 C, got %d", sensor_val.val1);
 	zassert_within(-500000, sensor_val.val2, ADT7420_TEST_RESOLUTION_16_BIT_MICRO_C,
 		       "Expected val2 near 500000, got %d", sensor_val.val2);
+}
+
+/* Register accesses outside the emulated register map must be rejected */
+ZTEST(adt7420, test_out_of_range_register_access)
+{
+	const struct i2c_dt_spec i2c = I2C_DT_SPEC_GET(DT_ALIAS(adt7420));
+	uint8_t past_end[2] = {0xF0U, 0xAAU};
+	uint8_t across_end[3] = {ADT7420_REG_RESET, 0x00U, 0x00U};
+	uint8_t reg = ADT7420_REG_RESET;
+	uint8_t val[2];
+
+	zassert_equal(-EIO, i2c_write_dt(&i2c, past_end, sizeof(past_end)));
+	zassert_equal(-EIO, i2c_write_dt(&i2c, across_end, sizeof(across_end)));
+	zassert_equal(-EIO, i2c_write_read_dt(&i2c, &reg, 1, val, sizeof(val)));
+
+	/* The last register itself is still accessible */
+	zassert_ok(i2c_write_read_dt(&i2c, &reg, 1, val, 1));
 }
