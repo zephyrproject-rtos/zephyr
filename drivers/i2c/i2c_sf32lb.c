@@ -772,8 +772,8 @@ static int i2c_sf32lb_init(const struct device *dev)
 		.dma_tx = SF32LB_DMA_DT_INST_SPEC_GET_BY_NAME_OR(n, tx, {}),                       \
 		.dma_rx = SF32LB_DMA_DT_INST_SPEC_GET_BY_NAME_OR(n, rx, {}),                       \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, i2c_sf32lb_init, NULL, &i2c_sf32lb_data_##n,                      \
-			      &i2c_sf32lb_config_##n, POST_KERNEL, CONFIG_I2C_INIT_PRIORITY,       \
-			      &i2c_sf32lb_driver_api);
+	I2C_DEVICE_DT_INST_DEFINE(n, i2c_sf32lb_init, NULL, &i2c_sf32lb_data_##n,                  \
+				  &i2c_sf32lb_config_##n, POST_KERNEL, CONFIG_I2C_INIT_PRIORITY,   \
+				  &i2c_sf32lb_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(I2C_SF32LB_DEFINE)
