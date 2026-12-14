@@ -48,3 +48,8 @@
 	interrupt-parent = <&nvic>;
 	interrupts = <473 0>;
 };
+
+&lprtc {
+	interrupt-parent = <&nvic>;
+	interrupts = <350 0>;
+};

@@ -178,6 +178,19 @@
 		};
 
 		/*
+		 * One LPRTC. The counter ticks from S32K. The APB port is
+		 * the register interface. NVIC 58 is the local input wired
+		 * to the EWIC.
+		 */
+		lprtc: lprtc@42000000 {
+			compatible = "snps,dw-apb-rtc";
+			reg = <0x42000000 0x1000>;
+			clocks = <&clockctrl ALIF_LPRTC_S32K_CLK>;
+			interrupts = <58 0>;
+			status = "disabled";
+		};
+
+		/*
 		 * LPTIMER channels. Both channels share one 4 KB register block
 		 * at 0x42001000, each occupying a 0x14 byte slice of it.
 		 * The LPTIMER interrupts reach the NVIC twice: directly on
