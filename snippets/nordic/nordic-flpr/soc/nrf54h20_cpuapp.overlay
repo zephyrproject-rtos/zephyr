@@ -3,6 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+&cpuflpr_vpr {
+	c-array;
+};
+
 &uart120 {
 	interrupt-parent = <&cpuflpr_clic>;
 	status = "reserved";
