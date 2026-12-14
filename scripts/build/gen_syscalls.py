@@ -504,6 +504,14 @@ def parse_args():
         action="store_true",
         help="Only generate the userspace path of wrappers",
     )
+    parser.add_argument(
+        "-a",
+        "--allowlist",
+        help="File listing the system calls user threads may invoke, one name per "
+        "line ('#' starts a comment). Dispatch table entries of all other system "
+        "calls point to handler_no_syscall, so their handlers can be discarded "
+        "by the linker.",
+    )
     args = parser.parse_args()
 
 
@@ -533,6 +541,15 @@ def main():
         "K_SYSCALL_" + typename_split(mg[0])[1].upper() for mg, _f, emit in syscalls if emit
     }
 
+    allowlist = None
+    if args.allowlist:
+        with open(args.allowlist) as fd:
+            allowlist = {line.split("#")[0].strip() for line in fd} - {""}
+        known = {typename_split(mg[0])[1] for mg, _f, _emit in syscalls}
+        unknown = sorted(allowlist - known)
+        if unknown:
+            sys.exit(f"{args.allowlist}: unknown system calls: {', '.join(unknown)}")
+
     for match_group, fn, to_emit in syscalls:
         handler, inv, mrsh, sys_id, entry = analyze_fn(match_group, fn, args.userspace_only)
 
@@ -547,6 +564,8 @@ def main():
 
         if to_emit:
             ids_emit.append(sys_id)
+            if allowlist is not None and handler.removeprefix("z_mrsh_") not in allowlist:
+                entry = f"[{sys_id}] = handler_no_syscall"
             table_entries.append(entry)
             emit_list.append(handler)
             exported.append(handler.replace("z_mrsh_", "z_impl_"))

@@ -1,0 +1,10 @@
+tests:
+  kernel.memory_protection.syscall_allowlist:
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    ignore_faults: true
+    arch_exclude:
+      - posix
+    tags:
+      - kernel
+      - security
+      - userspace
