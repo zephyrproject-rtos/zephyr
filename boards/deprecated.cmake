@@ -148,3 +148,15 @@ set(rak11160/stm32wle5xx_DEPRECATED
 set(rak11160_DEPRECATED
     rak11162
 )
+set(xenvm_DEPRECATED
+    xenvm_arm64
+)
+set(xenvm/xenvm_DEPRECATED
+    xenvm_arm64
+)
+set(xenvm//gicv3_DEPRECATED
+    xenvm_arm64/xenvm_cortex_a72/gicv3
+)
+set(xenvm/xenvm/gicv3_DEPRECATED
+    xenvm_arm64/xenvm_cortex_a72/gicv3
+)
