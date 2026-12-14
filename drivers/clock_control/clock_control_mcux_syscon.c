@@ -1064,7 +1064,9 @@ static int mcux_lpc_syscon_clock_control_get_subsys_rate(const struct device *de
 #endif
 #if defined(CONFIG_MEMC_MCUX_FLEXSPI)
 	case MCUX_FLEXSPI_CLK:
-#if (FSL_FEATURE_SOC_FLEXSPI_COUNT == 1)
+#if defined(CONFIG_SOC_LPC55S36)
+		*rate = CLOCK_GetFlexSpiClkFreq();
+#elif (FSL_FEATURE_SOC_FLEXSPI_COUNT == 1)
 		*rate = CLOCK_GetFlexspiClkFreq();
 #else
 		*rate = CLOCK_GetFlexspiClkFreq(0);
