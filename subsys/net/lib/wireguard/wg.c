@@ -1413,6 +1413,11 @@ static int interface_send(struct net_if *iface, struct net_pkt *pkt)
 	} else {
 		iface = net_if_get_by_index(ctx->wg_ctx->ifindex);
 
+		if (iface == NULL) {
+			net_buf_unref(buf);
+			return -ENODEV;
+		}
+
 		if (IS_ENABLED(CONFIG_NET_IPV6) && peer->endpoint.ss_family == NET_AF_INET6) {
 			const struct net_in6_addr *src;
 
