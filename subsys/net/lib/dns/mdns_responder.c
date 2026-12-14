@@ -517,11 +517,12 @@ struct answer_ctx {
 	enum dns_rr_type qtype;
 	int answer_count;
 	uint16_t name_offset;
+	uint16_t name_len;
 	bool legacy;
 };
 
-static bool add_answer_common(struct answer_ctx *ctx, uint32_t ttl, size_t addr_len,
-			      bool include_name_ptr)
+static bool add_answer_common(struct answer_ctx *ctx, enum dns_rr_type type, uint32_t ttl,
+			      size_t addr_len, bool include_name_ptr)
 {
 	uint16_t name_len = 0;
 
@@ -540,7 +541,7 @@ static bool add_answer_common(struct answer_ctx *ctx, uint32_t ttl, size_t addr_
 		net_buf_add_u8(ctx->query, ctx->name_offset & 0xff);
 	}
 
-	net_buf_add_be16(ctx->query, ctx->qtype);
+	net_buf_add_be16(ctx->query, type);
 
 	/* The cache flush bit tells a multicast DNS cache to drop what it
 	 * held for this name. It must not be set in an answer to a legacy
@@ -566,7 +567,7 @@ static void add_hostname_answer(struct answer_ctx *ctx, uint32_t ttl,
 	/* hostname + suffix + one prefix byte each + null terminator (sizeof) */
 	int record_len = hostname_len + sizeof(HOSTNAME_SUFFIX) + 2;
 
-	if (!add_answer_common(ctx, ttl, record_len, include_name_ptr)) {
+	if (!add_answer_common(ctx, ctx->qtype, ttl, record_len, include_name_ptr)) {
 		return;
 	}
 
@@ -581,7 +582,7 @@ static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
 			      uint16_t addr_len, const uint8_t *addr,
 			      bool include_name_ptr)
 {
-	if (!add_answer_common(ctx, ttl, addr_len, include_name_ptr)) {
+	if (!add_answer_common(ctx, ctx->qtype, ttl, addr_len, include_name_ptr)) {
 		return;
 	}
 
@@ -624,6 +625,69 @@ static void answer_addr_cb(struct net_if *iface, struct net_if_addr *ifaddr,
 			  addr_len, addr, include_name_ptr);
 }
 
+static void count_addr_cb(struct net_if *iface, struct net_if_addr *ifaddr,
+			  void *user_data)
+{
+	ARG_UNUSED(iface);
+
+	if (ifaddr->addr_state == NET_ADDR_PREFERRED ||
+	    ifaddr->addr_state == NET_ADDR_DEPRECATED) {
+		(*(int *)user_data)++;
+	}
+}
+
+static void nsec_bitmap_set(uint8_t *bitmap, size_t *len, enum dns_rr_type type)
+{
+	bitmap[type / 8] |= BIT(7 - (type % 8));
+	*len = MAX(*len, (size_t)(type / 8) + 1);
+}
+
+/* RFC 6762 6.1: assert that the queried type does not exist. The next domain
+ * name is not compressed for legacy queriers, which don't decompress NSEC rdata.
+ */
+static void add_nsec_answer(struct answer_ctx *ctx, struct net_if *iface)
+{
+	uint8_t bitmap[(DNS_RR_TYPE_AAAA / 8) + 1] = { 0 };
+	size_t bitmap_len = 0;
+	uint16_t next_len = ctx->legacy ? ctx->name_len : DNS_POINTER_SIZE;
+	int count = 0;
+
+	if (IS_ENABLED(CONFIG_NET_IPV4)) {
+		net_if_ipv4_addr_foreach(iface, count_addr_cb, &count);
+		if (count > 0) {
+			nsec_bitmap_set(bitmap, &bitmap_len, DNS_RR_TYPE_A);
+		}
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6)) {
+		count = 0;
+		net_if_ipv6_addr_foreach(iface, count_addr_cb, &count);
+		if (count > 0) {
+			nsec_bitmap_set(bitmap, &bitmap_len, DNS_RR_TYPE_AAAA);
+		}
+	}
+
+	if (bitmap_len == 0) {
+		return;
+	}
+
+	if (!add_answer_common(ctx, DNS_RR_TYPE_NSEC, ctx->legacy ? MDNS_LEGACY_TTL : MDNS_TTL,
+			       next_len + 2 + bitmap_len, ctx->legacy)) {
+		return;
+	}
+
+	if (ctx->legacy) {
+		net_buf_add_mem(ctx->query, ctx->query->data + ctx->name_offset, ctx->name_len);
+	} else {
+		net_buf_add_u8(ctx->query, NS_CMPRSFLGS | ((ctx->name_offset >> 8) & 0x3f));
+		net_buf_add_u8(ctx->query, ctx->name_offset & 0xff);
+	}
+
+	net_buf_add_u8(ctx->query, 0); /* Window block 0 */
+	net_buf_add_u8(ctx->query, bitmap_len);
+	net_buf_add_mem(ctx->query, bitmap, bitmap_len);
+}
+
 static int create_answer(struct net_buf *query, enum dns_rr_type qtype,
 			 struct net_if *iface, bool legacy, uint16_t dns_id)
 {
@@ -640,6 +704,8 @@ static int create_answer(struct net_buf *query, enum dns_rr_type qtype,
 		return ret;
 	}
 
+	ctx.name_len = query->len - DNS_MSG_HEADER_SIZE;
+
 	if (legacy) {
 		/* Repeat the question, RFC 6762 6.7. The name is already
 		 * there, written by init_name_labels() at the offset the
@@ -651,14 +717,20 @@ static int create_answer(struct net_buf *query, enum dns_rr_type qtype,
 		net_buf_add_be16(query, DNS_CLASS_IN);
 	}
 
-	if ((qtype == DNS_RR_TYPE_A) && IS_ENABLED(CONFIG_NET_IPV4)) {
-		net_if_ipv4_addr_foreach(iface, answer_addr_cb, &ctx);
-	} else if ((qtype == DNS_RR_TYPE_AAAA) && IS_ENABLED(CONFIG_NET_IPV6)) {
-		net_if_ipv6_addr_foreach(iface, answer_addr_cb, &ctx);
-	} else if (qtype == DNS_RR_TYPE_PTR) {
+	if (qtype == DNS_RR_TYPE_PTR) {
 		add_hostname_answer(&ctx, legacy ? MDNS_LEGACY_TTL : MDNS_TTL, legacy);
-	} else {
+	} else if (qtype == DNS_RR_TYPE_ANY) {
 		return -EINVAL;
+	} else {
+		if ((qtype == DNS_RR_TYPE_A) && IS_ENABLED(CONFIG_NET_IPV4)) {
+			net_if_ipv4_addr_foreach(iface, answer_addr_cb, &ctx);
+		} else if ((qtype == DNS_RR_TYPE_AAAA) && IS_ENABLED(CONFIG_NET_IPV6)) {
+			net_if_ipv6_addr_foreach(iface, answer_addr_cb, &ctx);
+		}
+
+		if (ctx.answer_count == 0) {
+			add_nsec_answer(&ctx, iface);
+		}
 	}
 
 	if (ctx.answer_count == 0) {
@@ -931,11 +1003,6 @@ static int send_response(int sock,
 		iface = net_if_ipv6_select_src_iface(&net_sin6(src_addr)->sin6_addr);
 	} else {
 		iface = net_if_ipv4_select_src_iface(&net_sin(src_addr)->sin_addr);
-	}
-
-	if ((qtype == DNS_RR_TYPE_A && !IS_ENABLED(CONFIG_NET_IPV4)) ||
-	    (qtype == DNS_RR_TYPE_AAAA && !IS_ENABLED(CONFIG_NET_IPV6))) {
-		return -EINVAL;
 	}
 
 	ret = create_answer(query, qtype, iface, is_legacy_query(src_addr), dns_id);

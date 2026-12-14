@@ -369,6 +369,8 @@ Libraries / Subsystems
   * mDNS: :c:func:`mdns_responder_foreach_ext_record` walks the records registered with
     :c:func:`mdns_responder_set_ext_records`, and the ``net dns list`` shell command lists them
     next to the static DNS-SD records.
+  * mDNS: A question about the host name for a record type it does not have, such as AAAA
+    without IPv6, is answered with an NSEC record, so the querier stops waiting at once.
   * CoAP server: a resource can require OSCORE on a service that also serves requests
     without it, with :c:member:`coap_resource.oscore_required`. A resource handler gets the
     OSCORE context of a protected request in :c:member:`coap_packet.oscore_ctx`. An OSCORE
