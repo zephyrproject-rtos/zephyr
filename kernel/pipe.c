@@ -196,6 +196,8 @@ int z_impl_k_pipe_write(struct k_pipe *pipe, const uint8_t *data, size_t len, k_
 					rc = written;
 					break;
 				}
+			} else {
+				/* No thread is waiting on the pipe. */
 			}
 		}
 
