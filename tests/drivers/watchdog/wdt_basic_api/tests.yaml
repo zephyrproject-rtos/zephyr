@@ -244,9 +244,10 @@ tests:
     build_only: true
     filter: dt_compat_enabled("xen,watchdog")
     platform_allow:
-      - xenvm
+      - xenvm_arm64
+      - xenvm_arm64/xenvm_cortex_a72/gicv3
     extra_args:
-      - EXTRA_DTC_OVERLAY_FILE="boards/xenvm.overlay"
+      - EXTRA_DTC_OVERLAY_FILE="boards/xen_domain.overlay"
   drivers.watchdog.esp32_rtc_wdt:
     filter: dt_compat_enabled("espressif,esp32-rtc-wdt")
     platform_allow:

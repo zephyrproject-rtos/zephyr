@@ -1,14 +1,16 @@
-.. zephyr:board:: xenvm
+.. zephyr:board:: xenvm_arm64
 
-ARMv8 Xen Virtual Machine Example
-#################################
+Arm64 Xen Virtual Machine
+#########################
 
 Overview
 ********
 
-This board allows to run Zephyr as Xen guest on any ARMv8 board that supports
-ARM Virtualization Extensions. This is example configuration, as almost any VM
-configuration is unique in many aspects.
+For x86-64 PVH guests, see :zephyr:board:`xenvm_x86_64`.
+
+The Arm targets run Zephyr as a Xen guest on ARMv8 boards that support the Arm
+Virtualization Extensions. Adapt the example configuration to the devices and memory
+assigned to your guest.
 
 It provides minimal set of devices:
 
@@ -43,8 +45,8 @@ Interrupt Controller
 Depending on the version of the GIC on your hardware, you may choose one of the
 following board configuration variants:
 
-- ``xenvm`` selects GICv2
-- ``xenvm//gicv3`` selects GICv3
+- ``xenvm_arm64`` selects GICv2
+- ``xenvm_arm64//gicv3`` selects GICv3
 
 CPU Core type
 -------------
@@ -93,15 +95,17 @@ guest, for example, with the :zephyr:code-sample:`synchronization` sample:
 
 - if your hardware is based on GICv2:
 
-.. code-block::
-
-   $ west build -b xenvm samples/synchronization
+.. zephyr-app-commands::
+   :zephyr-app: samples/synchronization
+   :board: xenvm_arm64
+   :goals: build
 
 - if your hardware is based on GICv3:
 
-.. code-block::
-
-   $ west build -b xenvm//gicv3 samples/synchronization
+.. zephyr-app-commands::
+   :zephyr-app: samples/synchronization
+   :board: xenvm_arm64//gicv3
+   :goals: build
 
 This will build an image with the synchronization sample app. Next, you need to
 create guest configuration file :code:`zephyr.conf`. There is example:
@@ -115,7 +119,7 @@ create guest configuration file :code:`zephyr.conf`. There is example:
    gic_version="v2"
    on_crash="preserve"
 
-When using ``xenvm//gicv3`` configuration, you need to remove the ``gic_version``
+When using ``xenvm_arm64//gicv3`` configuration, you need to remove the ``gic_version``
 parameter or set it to ``"v3"``.
 
 You need to upload both :code:`zephyr.bin` and :code:`zephyr.conf` to your Dom0
@@ -141,12 +145,12 @@ You will see Zephyr output:
 
 .. code-block:: console
 
-   *** Booting Zephyr OS build zephyr-v2.4.0-1137-g5803ee1e8183  ***
-   thread_a: Hello World from cpu 0 on xenvm!
-   thread_b: Hello World from cpu 0 on xenvm!
-   thread_a: Hello World from cpu 0 on xenvm!
-   thread_b: Hello World from cpu 0 on xenvm!
-   thread_a: Hello World from cpu 0 on xenvm!
+   *** Booting Zephyr OS build v4.5.0-8096-gdcc5e3915d42 ***
+   thread_a: Hello World from cpu 0 on xenvm_arm64!
+   thread_b: Hello World from cpu 0 on xenvm_arm64!
+   thread_a: Hello World from cpu 0 on xenvm_arm64!
+   thread_b: Hello World from cpu 0 on xenvm_arm64!
+   thread_a: Hello World from cpu 0 on xenvm_arm64!
 
 Exit xen virtual console by pressing :kbd:`CTRL+]`
 
@@ -172,7 +176,7 @@ environment variable, like so:
 Then, generated "domu-libxl.dtb" file can be de-compiled using "dtc" tool.
 
 Use information from de-compiled DTB file to update all related entries in
-provided "xenvm.dts" file. If memory layout is also changed, you may need to
+provided ``xenvm_arm64.dts`` file. If memory layout is also changed, you may need to
 update :code:`CONFIG_SRAM_BASE_ADDRESS` as well.
 
 References

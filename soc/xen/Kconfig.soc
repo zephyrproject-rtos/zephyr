@@ -1,8 +1,8 @@
-# Copyright 2020 EPAM Systems
+# SPDX-FileCopyrightText: Copyright 2020 EPAM Systems
 # SPDX-License-Identifier: Apache-2.0
 
-config SOC_XENVM
+config SOC_XENVM_CORTEX_A72
 	bool
 
 config SOC
-	default "xenvm" if SOC_XENVM
+	default "xenvm_cortex_a72" if SOC_XENVM_CORTEX_A72
