@@ -11,6 +11,8 @@ toolchain:
 supported:
   - crc
   - gpio
+  - i2c
   - i3c
+  - input
   - netif:eth
   - ptp_clock
