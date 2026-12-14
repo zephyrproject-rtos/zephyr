@@ -1365,8 +1365,6 @@ void z_mem_manage_init(void)
 
 	free_page_frame_list_init();
 
-	ARG_UNUSED(addr);
-
 #ifdef CONFIG_ARCH_HAS_RESERVED_PAGE_FRAMES
 	/* If some page frames are unavailable for use as memory, arch
 	 * code will mark K_MEM_PAGE_FRAME_RESERVED in their flags
