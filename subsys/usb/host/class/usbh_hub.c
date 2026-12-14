@@ -308,18 +308,43 @@ static void hub_port_process(struct usbh_hub_data *const hub_data,
 			k_sleep(K_MSEC(CONFIG_USBH_HUB_PORT_RESET_DELAY_MS));
 			continue;
 
-		case PORT_STATE_RESETTING:
-			ret = usbh_req_get_port_status(hub_data->udev, port_num,
-						       &port_status, &port_change);
-			if (ret != 0) {
-				LOG_ERR("Failed to get port status for reset check: %d", ret);
-				goto error_recovery;
-			}
+		case PORT_STATE_RESETTING: {
+			const int64_t reset_deadline =
+				k_uptime_get() + CONFIG_USBH_HUB_PORT_RESET_TIMEOUT_MS;
+			bool reset_done = false;
 
-			port_sts.wPortStatus = port_status;
-			port_sts.wPortChange = port_change;
+			/*
+			 * USB 2.0 §11.5.1.10 / Table 11-22: C_PORT_RESET is set when
+			 * reset signalling completes. TDRST (PORT_RESET_DELAY_MS) is only
+			 * the minimum drive time — completion may land later under TT/load.
+			 * Poll until C_PORT_RESET or timeout; do not re-issue PORT_RESET
+			 * while the current attempt may still be finishing.
+			 */
+			do {
+				ret = usbh_req_get_port_status(hub_data->udev, port_num,
+							       &port_status, &port_change);
+				if (ret != 0) {
+					LOG_ERR("Failed to get port status for reset check: %d",
+						ret);
+					goto error_recovery;
+				}
 
-			if ((port_sts.wPortChange & USB_PORT_STAT_C_RESET) == 0) {
+				port_sts.wPortStatus = port_status;
+				port_sts.wPortChange = port_change;
+
+				if ((port_sts.wPortChange & USB_PORT_STAT_C_RESET) != 0) {
+					reset_done = true;
+					break;
+				}
+
+				if (k_uptime_get() >= reset_deadline) {
+					break;
+				}
+
+				k_sleep(K_MSEC(CONFIG_USBH_HUB_PORT_RESET_POLL_MS));
+			} while (true);
+
+			if (!reset_done) {
 				if (port_instance->reset_count > 0) {
 					LOG_WRN("Port %d reset timeout, retrying (%d left)",
 						port_num, port_instance->reset_count);
@@ -393,6 +418,7 @@ static void hub_port_process(struct usbh_hub_data *const hub_data,
 			port_instance->state = PORT_STATE_ENABLED;
 			port_instance->reset_count = CONFIG_USBH_HUB_PORT_RESET_TIMES;
 			return;
+		}
 
 		default:
 			LOG_ERR("Port %d in unsupported state: %d", port_num,
