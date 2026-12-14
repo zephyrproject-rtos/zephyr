@@ -74,6 +74,10 @@ static void reset_all(void)
 
 static void *setup(void)
 {
+	if (!RETUNE_TEST_SUPPORTED) {
+		return NULL;
+	}
+
 	dev = DEVICE_DT_GET_OR_NULL(DEV_NODE);
 	zassert_not_null(dev);
 	zassert_true(device_is_ready(dev));
@@ -92,7 +96,9 @@ static void before(void *fixture)
 static void after(void *fixture)
 {
 	ARG_UNUSED(fixture);
-	reset_all();
+	if (RETUNE_TEST_SUPPORTED) {
+		reset_all();
+	}
 }
 
 ZTEST(retune, test_idle_peer_is_invalidated_and_purged)
