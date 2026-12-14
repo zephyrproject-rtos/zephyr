@@ -18,4 +18,7 @@
 #define NRF_ADC_AIN6 BIT(6)
 #define NRF_ADC_AIN7 BIT(7)
 
+/* Define synthetic input value selecting the internal VDD supply channel. */
+#define NRF_ADC_VDD 255
+
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_ADC_NRF_ADC_H_ */
