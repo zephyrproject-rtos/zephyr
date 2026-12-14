@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  QEMU PCI endpoint controller (EPC) device.
+
+  The device is provided by the out-of-tree QEMU PCI endpoint controller
+  emulation and shows up on the guest PCI bus with vendor ID 0x1b36 and
+  device ID 0x0015. It forwards endpoint operations performed by the guest
+  to a PCI endpoint device model on another QEMU instance.
+
+  The QEMU patches providing this device are taken from
+  https://github.com/soburi/linux-epf-autotest, which updates the
+  outdated https://github.com/ShunsukeMie/linux-epf-autotest used by
+  NuttX.
+
+compatible: "qemu,pcie-epc"
+
+include: [pcie-epc.yaml, pcie-device.yaml]

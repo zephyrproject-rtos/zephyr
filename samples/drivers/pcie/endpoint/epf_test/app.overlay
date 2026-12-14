@@ -1,0 +1,18 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 TOKITA Hiroshi
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	pcie0 {
+		epc0: epc {
+			compatible = "qemu,pcie-epc";
+			max-functions = <1>;
+
+			vendor-id = <0x1b36>;
+			device-id = <0x0015>;
+
+			status = "okay";
+		};
+	};
+};

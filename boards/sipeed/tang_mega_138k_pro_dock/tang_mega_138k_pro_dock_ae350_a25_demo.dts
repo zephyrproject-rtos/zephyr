@@ -9,12 +9,16 @@
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
+/delete-node/ &boot_rom;
+
 / {
 	compatible = "sipeed,tang-mega-138k-pro-dock-ae350-demo";
 	model = "Sipeed Tang Mega 138K Pro Dock AE350 Demo";
 
 	chosen {
 		zephyr,sram = &dram;
+		zephyr,code-partition = &code_partition;
+		zephyr,flash = &spiflash;
 	};
 
 	aliases {
@@ -66,11 +70,43 @@
 			zephyr,code = <INPUT_KEY_2>;
 		};
 	};
+
+	flash-controller@80000000 {
+		reg = <0x80000000 DT_SIZE_M(10)>;
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		spiflash: flash@80000000 {
+			compatible = "soc-nv-flash";
+			reg = <0x80000000 DT_SIZE_M(10)>;
+			ranges = <0x0 0x80000000 DT_SIZE_M(10)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partitions {
+				ranges;
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				code_partition: partition@0 {
+					compatible = "zephyr,mapped-partition";
+					reg = <0x0 DT_SIZE_M(10)>;
+					label = "code";
+					read-only;
+				};
+			};
+		};
+	};
 };
 
 &dram {
 	reg = <0x00000000 DT_SIZE_M(256)>;
 	status = "okay";
+};
+
+&dlm {
+	status = "disabled";
 };
 
 &uart1 {
