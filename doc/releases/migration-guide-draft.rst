@@ -1316,6 +1316,14 @@ Modbus
   :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE_STACK_SIZE`, provided by the common dedicated
   workqueue template. Update application configuration files to use the new options.
 
+Secure Storage
+==============
+
+* ``secure_storage_its_transform_aead_get_key()`` has been renamed to
+  :c:func:`secure_storage_its_transform_aead_get_key_material()`. Custom key providers
+  (:kconfig:option:`CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER_CUSTOM`) must rename
+  their implementation. (:github:`129448`)
+
 Shell
 =====
 
