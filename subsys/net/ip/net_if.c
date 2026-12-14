@@ -3383,9 +3383,15 @@ static void remove_prefix_addresses(struct net_if *iface,
 
 static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 {
+	struct net_if *iface = ifprefix->iface;
 	bool expired;
 
-	net_if_lock(ifprefix->iface);
+	/* The interface is cleared when its config is released */
+	if (iface == NULL) {
+		return;
+	}
+
+	net_if_lock(iface);
 
 	/* The prefix can be removed, replaced or refreshed after its timer
 	 * expired. All of them clear lifetime_expired, so only a prefix that
@@ -3417,15 +3423,15 @@ static void prefix_lifetime_expired(struct net_if_ipv6_prefix *ifprefix)
 		info.lifetime = 0;
 
 		net_mgmt_event_notify_with_info(NET_EVENT_IPV6_PREFIX_DEL,
-						ifprefix->iface,
+						iface,
 						(const void *) &info,
 						sizeof(struct net_event_ipv6_prefix));
 	} else {
-		net_mgmt_event_notify(NET_EVENT_IPV6_PREFIX_DEL, ifprefix->iface);
+		net_mgmt_event_notify(NET_EVENT_IPV6_PREFIX_DEL, iface);
 	}
 
 out:
-	net_if_unlock(ifprefix->iface);
+	net_if_unlock(iface);
 }
 
 static void prefix_timer_remove(struct net_if_ipv6_prefix *ifprefix)
