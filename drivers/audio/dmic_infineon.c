@@ -799,7 +799,8 @@ static DEVICE_API(dmic, dmic_ops) = {
 #define DMIC_DMA_CHANNEL_INIT(index)                                                               \
 	.dev_dma = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(index, rx)),                            \
 	.channel_num = DT_INST_DMAS_CELL_BY_NAME(index, rx, channel),                              \
-	.dma_cfg = {.channel_direction = PERIPHERAL_TO_MEMORY,                                     \
+	.dma_cfg = {.dma_slot = DT_INST_PHA_BY_NAME_OR(index, dmas, rx, slot, 0),                  \
+		    .channel_direction = PERIPHERAL_TO_MEMORY,                                     \
 		    .source_burst_length = 0,                                                      \
 		    .dest_burst_length = 0,                                                        \
 		    .block_count = 1,                                                              \
