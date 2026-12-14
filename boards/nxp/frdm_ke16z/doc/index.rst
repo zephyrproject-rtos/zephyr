@@ -44,6 +44,17 @@ Serial Port
 
 The KE16 SoC has three UARTs. UART0 (PTB1, PTB0) is configured for the console.
 
+Power Management
+================
+
+SysTick is the system timer during normal operation. LPTMR can act as its
+low-power companion for wakeup and elapsed-time compensation. LPTMR uses
+the internal 128 kHz LPO.
+
+The ``tests/subsys/pm/power_mgmt_soc`` test provides the counter configuration and
+devicetree overlay for testing WAIT, STOP, and partial STOP modes.
+Its overlay combines SRAM_L and SRAM_U into one 8 KB region for the test image.
+
 Programming and Debugging
 *************************
 
