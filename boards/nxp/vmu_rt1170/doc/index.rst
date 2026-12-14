@@ -45,8 +45,6 @@ Hardware
   - BMM150 Magnetometer
   - Dual BMP388 Barometer
   - Dual ICM-42688 6-axis IMU
-  - IST8310 3-axis Magnetometer
-  - U-blox NEO-M8N GNSS module
 
 - UART JST-GH connectors
 
