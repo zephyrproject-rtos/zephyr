@@ -26,6 +26,7 @@ import pickle
 import re
 import sys
 
+from elftools.elf.constants import SH_FLAGS
 from elftools.elf.elffile import ELFFile
 from elftools.elf.relocation import RelocationSection
 from elftools.elf.sections import SymbolTableSection
@@ -172,6 +173,7 @@ class ZephyrInitLevels:
                     sym.name
                     and sym.entry.st_size > 0
                     and sym.entry.st_info.type in ["STT_OBJECT", "STT_FUNC"]
+                    and self._in_alloc_section(sym)
                 ):
                     addr = self._sym_addr(sym)
                     self._objects[addr] = (
@@ -180,6 +182,18 @@ class ZephyrInitLevels:
                         sym.entry.st_shndx,
                     )
                     self._object_addr[sym.name] = addr
+
+    def _in_alloc_section(self, sym):
+        """Return True if a symbol is defined in a section loaded in memory.
+
+        The value of a symbol in a section that is not, such as the LLVM
+        coverage mapping, is an offset in that section and can be equal to the
+        address of an unrelated symbol.
+        """
+        shndx = sym.entry.st_shndx
+        if not isinstance(shndx, int):
+            return False
+        return bool(self._elf.get_section(shndx).header.sh_flags & SH_FLAGS.SHF_ALLOC)
 
     def _load_level_addr(self):
         """Find the address associated with known init levels."""
