@@ -274,7 +274,7 @@ static void hs_server_start(struct net_sockaddr_in6 *addr)
 }
 
 /* Run one handshake and report what websocket_connect() made of it */
-static int do_handshake(enum accept_mode mode)
+static int do_handshake_cb(enum accept_mode mode, websocket_connect_cb_t cb)
 {
 	struct websocket_request wreq = { 0 };
 	struct net_sockaddr_in6 addr;
@@ -295,15 +295,37 @@ static int do_handshake(enum accept_mode mode)
 	wreq.url = "/ws";
 	wreq.tmp_buf = tmp_buf;
 	wreq.tmp_buf_len = sizeof(tmp_buf);
+	wreq.cb = cb;
 
 	ret = websocket_connect(hs_client_sock, &wreq, CONNECT_TIMEOUT_MS,
 				NULL);
+	if (ret < 0) {
+		/* Let the server thread see the end of the stream also when
+		 * websocket_connect() gave up before sending the request.
+		 */
+		(void)zsock_close(hs_client_sock);
+		hs_client_sock = -1;
+	}
 
 	zassert_equal(k_sem_take(&hs_done, HS_DONE_TIMEOUT), 0,
 		      "server thread did not finish");
 	zexpect_true(hs_saw_request, "server never saw the request");
 
 	return ret;
+}
+
+static int do_handshake(enum accept_mode mode)
+{
+	return do_handshake_cb(mode, NULL);
+}
+
+static int refuse_connection(int ws_sock, struct http_request *req, void *user_data)
+{
+	ARG_UNUSED(ws_sock);
+	ARG_UNUSED(req);
+	ARG_UNUSED(user_data);
+
+	return -ECONNREFUSED;
 }
 
 static void expect_rejected(int ws, const char *what)
@@ -399,6 +421,27 @@ static void hs_after(void *arg)
 	}
 
 	(void)k_thread_join(&hs_thread, K_SECONDS(1));
+}
+
+/* A connection the application refuses in its connect callback gives its
+ * context back, so that as many connections can be made afterwards as before.
+ */
+ZTEST(net_websocket_handshake, test_refused_by_callback)
+{
+	int ws;
+
+	for (size_t i = 0; i < CONFIG_WEBSOCKET_MAX_CONTEXTS; i++) {
+		ws = do_handshake_cb(ACCEPT_CORRECT, refuse_connection);
+		zassert_equal(ws, -ECONNREFUSED, "refused handshake returned %d", ws);
+
+		hs_after(NULL);
+		hs_before(NULL);
+	}
+
+	ws = do_handshake(ACCEPT_CORRECT);
+	zassert_true(ws >= 0, "no context left after a refused connection (%d)", ws);
+
+	(void)websocket_disconnect(ws);
 }
 
 static void *hs_setup(void)
