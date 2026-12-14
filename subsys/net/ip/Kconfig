@@ -1079,12 +1079,13 @@ config NET_INTERFACE_NAME_LEN
 
 config NET_HOTPLUG
 	bool "Network interface hotplug support [EXPERIMENTAL]"
+	depends on NET_MGMT_EVENT && !NET_MGMT_EVENT_DIRECT
 	select EXPERIMENTAL
-	select NET_MGMT
-	select NET_MGMT_EVENT
 	help
 	  Allow network interfaces that are created with NET_IF_HOTPLUGGABLE()
-	  to be registered at run time with net_if_register().
+	  to be registered at run time with net_if_register(). The stack brings
+	  a registered interface up when it handles NET_EVENT_IF_REGISTERED, so
+	  the events must be delivered from a thread or the system work queue.
 
 config NET_PKT_TIMESTAMP
 	bool "Network packet timestamp support"

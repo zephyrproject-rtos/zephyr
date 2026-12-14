@@ -8136,11 +8136,35 @@ int net_if_register(struct net_if *iface)
 
 	net_if_flag_clear(iface, NET_IF_UNREGISTERED);
 
+	net_mgmt_event_notify(NET_EVENT_IF_REGISTERED, iface);
+
 out:
 	k_mutex_unlock(&registration_lock);
 
 	return ret;
 }
+
+/* The driver does not decide when its interface goes up. The stack does it
+ * after the event is delivered, as net_if_post_init() does at boot. An
+ * interface that was unregistered in the meantime stays down.
+ */
+static void if_registered_handler(uint64_t event, struct net_if *iface,
+				  void *info, size_t info_length, void *user_data)
+{
+	ARG_UNUSED(event);
+	ARG_UNUSED(info);
+	ARG_UNUSED(info_length);
+	ARG_UNUSED(user_data);
+
+	if (net_if_flag_is_set(iface, NET_IF_NO_AUTO_START)) {
+		return;
+	}
+
+	(void)net_if_up(iface);
+}
+
+NET_MGMT_REGISTER_EVENT_HANDLER(if_registered, NET_EVENT_IF_REGISTERED,
+				if_registered_handler, NULL);
 
 /* Detach what is attached to the interface and what it is attached to */
 static void iface_detach(struct net_if *iface)
@@ -8198,6 +8222,8 @@ int net_if_unregister(struct net_if *iface)
 	net_if_lock(iface);
 	net_if_flag_set(iface, NET_IF_UNREGISTERED);
 	net_if_unlock(iface);
+
+	net_mgmt_event_notify(NET_EVENT_IF_UNREGISTERING, iface);
 
 	if (IS_ENABLED(CONFIG_NET_DHCPV4)) {
 		net_dhcpv4_iface_removed(iface);

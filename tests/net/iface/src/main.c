@@ -2058,13 +2058,15 @@ ZTEST(net_iface, test_hotpluggable)
 
 	zassert_equal(net_if_unregister(hotplug), -EALREADY, "Unregistered twice");
 
+	net_if_flag_set(hotplug, NET_IF_NO_AUTO_START);
+
 	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
 	zassert_equal(hotplug_init_count, 1, "Driver init did not run once");
 	zassert_true(net_if_is_registered(hotplug), "Interface is not registered");
 	zassert_equal(net_if_get_by_index(net_if_get_by_iface(hotplug)), hotplug,
 		      "Lookup did not return the registered interface");
 	zassert_not_equal(net_if_get_config(hotplug)->name[0], '\0', "No name");
-	zassert_false(net_if_is_admin_up(hotplug), "Interface is up after register");
+	zassert_false(net_if_is_admin_up(hotplug), "Interface is up without auto start");
 
 	count = 0;
 	net_if_foreach(count_ifaces, &count);
@@ -2080,10 +2082,14 @@ ZTEST(net_iface, test_hotpluggable)
 			"Lookup returned the unregistered interface");
 	zassert_equal(net_if_get_config(hotplug)->name[0], '\0', "Interface has a name");
 
+	net_if_flag_clear(hotplug, NET_IF_NO_AUTO_START);
+
 	zassert_equal(net_if_register(hotplug), 0, "Cannot register again");
 	zassert_equal(hotplug_init_count, 2, "Driver init did not run again");
-	zassert_equal(net_if_up(hotplug), 0, "Cannot take the interface up");
-	zassert_true(net_if_is_admin_up(hotplug), "Interface is not up");
+
+	/* The stack brings the interface up when it handles the registered event */
+	zassert_equal(net_mgmt_event_barrier(), 0, "Events not delivered");
+	zassert_true(net_if_is_admin_up(hotplug), "Interface is not up with auto start");
 
 	hotplug_stop_status = -EIO;
 
@@ -2092,6 +2098,74 @@ ZTEST(net_iface, test_hotpluggable)
 	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
 
 	hotplug_stop_status = 0;
+}
+
+static uint64_t hotplug_events[8];
+static size_t hotplug_event_count;
+
+static void hotplug_event_handler(struct net_mgmt_event_callback *cb,
+				  uint64_t event, struct net_if *iface)
+{
+	if (iface != NET_IF_GET(hotplug_dev, 0) ||
+	    hotplug_event_count >= ARRAY_SIZE(hotplug_events)) {
+		return;
+	}
+
+	hotplug_events[hotplug_event_count++] = event;
+}
+
+static void hotplug_events_check(const uint64_t *expected, size_t count)
+{
+	zassert_equal(hotplug_event_count, count, "Wrong number of events");
+
+	for (size_t i = 0; i < count; i++) {
+		zassert_equal(hotplug_events[i], expected[i], "Wrong event %zu", i);
+	}
+}
+
+ZTEST(net_iface, test_hotpluggable_events)
+{
+	static const uint64_t no_auto_start[] = {
+		NET_EVENT_IF_REGISTERED,
+		NET_EVENT_IF_UNREGISTERING,
+	};
+	static const uint64_t auto_start[] = {
+		NET_EVENT_IF_REGISTERED,
+		NET_EVENT_IF_ADMIN_UP,
+		NET_EVENT_IF_UNREGISTERING,
+		NET_EVENT_IF_ADMIN_DOWN,
+	};
+	static struct net_mgmt_event_callback hotplug_event_cb;
+	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
+
+	zassert_false(net_if_is_registered(hotplug), "Interface is registered");
+
+	net_mgmt_init_event_callback(&hotplug_event_cb, hotplug_event_handler,
+				     NET_EVENT_IF_REGISTERED |
+				     NET_EVENT_IF_UNREGISTERING |
+				     NET_EVENT_IF_ADMIN_UP |
+				     NET_EVENT_IF_ADMIN_DOWN);
+	net_mgmt_add_event_callback(&hotplug_event_cb);
+
+	/* The interface is never up, so unregistering raises no down event */
+	hotplug_event_count = 0;
+	net_if_flag_set(hotplug, NET_IF_NO_AUTO_START);
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+
+	hotplug_events_check(no_auto_start, ARRAY_SIZE(no_auto_start));
+
+	hotplug_event_count = 0;
+	net_if_flag_clear(hotplug, NET_IF_NO_AUTO_START);
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(net_mgmt_event_barrier(), 0, "Events not delivered");
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+
+	hotplug_events_check(auto_start, ARRAY_SIZE(auto_start));
+
+	net_mgmt_del_event_callback(&hotplug_event_cb);
 }
 
 static struct net_pkt *alloc_rx_pkt(void)

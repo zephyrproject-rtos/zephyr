@@ -3645,7 +3645,10 @@ void net_if_foreach(net_if_cb_t cb, void *user_data);
  *
  * Run the driver init of an interface created with NET_IF_HOTPLUGGABLE(),
  * give it a default name and make it visible to lookups and iterators.
- * The interface stays down, use net_if_up() to bring it up.
+ * Raise NET_EVENT_IF_REGISTERED. The stack brings the interface up when it
+ * handles this event, unless NET_IF_NO_AUTO_START is set. The interface is
+ * not up yet when this function returns. A failure to bring it up is not
+ * reported, use net_if_up() to try again.
  *
  * The device must be initialized and the network stack must be running.
  * The interface is not registered while the driver init runs, so the init
@@ -3685,7 +3688,8 @@ int net_if_register(struct net_if *iface);
  * and wait until no thread uses the interface any more. The interface can
  * be registered again afterwards. If it was the default interface, the
  * default falls back to the first registered interface and is not restored
- * by net_if_register().
+ * by net_if_register(). NET_EVENT_IF_UNREGISTERING is raised before the
+ * interface is torn down.
  *
  * The interface goes down even if the L2 fails to disable the device.
  * The driver de-initializes the device after this function returns.
