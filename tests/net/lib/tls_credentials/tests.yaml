@@ -20,7 +20,7 @@ tests:
     tags:
       - tfm
   net.tls_credentials.protected_storage.secure_storage:
-    filter: CONFIG_SECURE_STORAGE and not CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_NONE
+    filter: CONFIG_SECURE_STORAGE_PS_IMPLEMENTED
     extra_args: EXTRA_CONF_FILE="ps_secure_storage.conf"
     platform_exclude: &secure_storage_platform_exclude
       - qemu_x86/atom # storing 1324 bytes fails
@@ -28,7 +28,7 @@ tests:
     tags:
       - secure_storage.psa
   net.tls_credentials.protected_storage.secure_storage.parse_crt:
-    filter: CONFIG_SECURE_STORAGE and not CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_NONE
+    filter: CONFIG_SECURE_STORAGE_PS_IMPLEMENTED
     extra_args: EXTRA_CONF_FILE="ps_secure_storage.conf;parse_crt.conf"
     platform_exclude: *secure_storage_platform_exclude
     tags:
