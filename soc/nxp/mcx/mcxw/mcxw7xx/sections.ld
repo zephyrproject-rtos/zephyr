@@ -16,6 +16,15 @@
 /* NOINIT section for shared memory */
 .noinit_shared_mem (NOLOAD) : ALIGN(4)
 {
+#if DT_NODE_HAS_STATUS(DT_NODELABEL(shmem_nbu_dbg), okay)
+    /* NBU debug structure filled by the NBU, read by the host nbu_dbg service */
+    . = DT_REG_ADDR(DT_NODELABEL(shmem_nbu_dbg)) - DT_REG_ADDR(DT_NODELABEL(SHARED_MEM_LABEL));
+    PROVIDE(m_sqram_debug_start = .);
+    . += DT_REG_SIZE(DT_NODELABEL(shmem_nbu_dbg));
+    /* External RAM log is not supported: empty region */
+    PROVIDE(dbg_ext_logging_start = .);
+    PROVIDE(dbg_ext_logging_end = .);
+#endif
 #if DT_NODE_HAS_STATUS(DT_NODELABEL(shmem_fwk), okay)
     . = DT_REG_ADDR(DT_NODELABEL(shmem_fwk)) - DT_REG_ADDR(DT_NODELABEL(SHARED_MEM_LABEL));
     PROVIDE(m_sfc_log_start = .);

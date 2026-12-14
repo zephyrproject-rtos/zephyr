@@ -51,6 +51,21 @@ if(CONFIG_SOC_SERIES_MCXW7XX)
     set_variable_ifdef(CONFIG_SOC_MCXW727C CONFIG_MCUX_COMPONENT_middleware.wireless.framework.platform.kw47_mcxw72)
     set_variable_ifdef(CONFIG_SOC_MCXW716C CONFIG_MCUX_COMPONENT_middleware.wireless.framework.platform.kw45_k32w1_mcxw71)
     set_variable_ifdef(CONFIG_SOC_MCXW70AC CONFIG_MCUX_COMPONENT_middleware.wireless.framework.platform.kw43_mcxw70)
+    if(CONFIG_SOC_VENDOR_NXP_NBU_DEBUG)
+      # NBU debug structure definition and platform fault/warning accessors.
+      set(CONFIG_MCUX_COMPONENT_middleware.wireless.framework.dbg.nbu_debug.dbg_struct ON)
+      set(CONFIG_MCUX_COMPONENT_middleware.wireless.framework.platform.dbg ON)
+      set(CONFIG_MCUX_COMPONENT_middleware.wireless.framework.dbg.nbu_debug_on_host ON)
+      # Zephyr low power timestamp services used by PLATFORM_IsNbuStuck().
+      zephyr_library_sources(
+        ${CMAKE_CURRENT_LIST_DIR}/mcuxsdk-middleware-connectivity-framework/platform/wireless_mcu/fwk_platform_lowpower_timer.c
+      )
+      zephyr_compile_definitions(
+        # Enable kMCMGR_RemoteApplicationEvent1 used by PLATFORM_TryForceNbuFault()
+        # (nbu_dbg force_fault). Must match the NBU firmware configuration.
+        MCMGR_REMOTE_APP_EVENT_COUNT=2
+      )
+    endif()
     zephyr_compile_definitions(
       gPlatformIcsUseWorkqueueRxProcessing_d=0
       gPlatformUseTimerManager_d=0
