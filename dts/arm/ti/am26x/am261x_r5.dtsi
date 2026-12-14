@@ -7,6 +7,7 @@
 #include <mem.h>
 #include <freq.h>
 #include <arm/armv7-r.dtsi>
+#include <zephyr/dt-bindings/clock/ti_am261x_clock.h>
 #include <zephyr/dt-bindings/interrupt-controller/ti-vim.h>
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 
@@ -23,13 +24,68 @@
 			reg = <0>;
 			device_type = "cpu";
 			clock-frequency = <DT_FREQ_M(500)>;
+			clocks = <&r5ss_clk>;
 		};
 	};
 
-	xtal_clk: xtal-clk {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <DT_FREQ_M(25)>;
+	clocks {
+		xtal_clk: xtal-clk {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <DT_FREQ_M(25)>;
+		};
+
+		/* EXT_REFCLK0 pad, boards set the frequency and enable it */
+		ext_refclk: ext-refclk {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <0>;
+			status = "disabled";
+		};
+
+		/* Wake-up CPU clock, the crystal oscillator clock */
+		wucpu_clk: wucpu-clk {
+			compatible = "fixed-factor-clock";
+			#clock-cells = <0>;
+			clocks = <&xtal_clk>;
+			clock-div = <1>;
+			clock-mult = <1>;
+		};
+
+		rcclk10m: rcclk10m {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <DT_FREQ_M(10)>;
+		};
+
+		rcclk32k: rcclk32k {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <32000>;
+		};
+
+		r5ss_clk: r5ss-clk {
+			compatible = "ti,am261x-clk";
+			#clock-cells = <0>;
+			clocks = <&pll_core 0>; /* 500 MHz */
+		};
+
+		sys_clk: sys-clk {
+			compatible = "ti,am261x-clk";
+			#clock-cells = <0>;
+			clocks = <&r5ss_clk>;
+			clock-div = <2>; /* 250 MHz */
+		};
+	};
+
+	rcm: clock-controller {
+		compatible = "ti,am261x-rcm";
+		#clock-cells = <1>;
+		clocks = <&xtal_clk>, <&ext_refclk>, <&wucpu_clk>, <&rcclk10m>, <&rcclk32k>,
+			 <&r5ss_clk>, <&sys_clk>;
+		clock-names = "xtal", "ext_ref", "wucpu", "rc10m", "rc32k", "r5ss", "sys";
+		ti,top-rcm = <&top_rcm>;
+		ti,mss-rcm = <&mss_rcm>;
 	};
 
 	/* R5FSS ATCM, local to each core in dual-core mode */
@@ -90,7 +146,7 @@
 		uart0: uart@52300000 {
 			compatible = "ns16550";
 			reg = <0x52300000 0x200>;
-			clock-frequency = <DT_FREQ_M(160)>;
+			clocks = <&rcm AM261X_CLK(UART0, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
 			interrupts = <0 73 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 			interrupt-parent = <&vim>;
@@ -100,7 +156,7 @@
 		uart1: uart@52301000 {
 			compatible = "ns16550";
 			reg = <0x52301000 0x200>;
-			clock-frequency = <DT_FREQ_M(160)>;
+			clocks = <&rcm AM261X_CLK(UART1, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
 			interrupts = <0 74 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 			interrupt-parent = <&vim>;
@@ -110,7 +166,7 @@
 		uart2: uart@52302000 {
 			compatible = "ns16550";
 			reg = <0x52302000 0x200>;
-			clock-frequency = <DT_FREQ_M(160)>;
+			clocks = <&rcm AM261X_CLK(UART2, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
 			interrupts = <0 75 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 			interrupt-parent = <&vim>;
@@ -120,7 +176,7 @@
 		uart3: uart@52303000 {
 			compatible = "ns16550";
 			reg = <0x52303000 0x200>;
-			clock-frequency = <DT_FREQ_M(160)>;
+			clocks = <&rcm AM261X_CLK(UART3, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
 			interrupts = <0 76 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 			interrupt-parent = <&vim>;
@@ -130,7 +186,7 @@
 		uart4: uart@52304000 {
 			compatible = "ns16550";
 			reg = <0x52304000 0x200>;
-			clock-frequency = <DT_FREQ_M(160)>;
+			clocks = <&rcm AM261X_CLK(UART4, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
 			interrupts = <0 77 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 			interrupt-parent = <&vim>;
@@ -140,7 +196,7 @@
 		uart5: uart@52305000 {
 			compatible = "ns16550";
 			reg = <0x52305000 0x200>;
-			clock-frequency = <DT_FREQ_M(160)>;
+			clocks = <&rcm AM261X_CLK(UART5, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
 			interrupts = <0 78 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 			interrupt-parent = <&vim>;
@@ -163,8 +219,48 @@
 			};
 		};
 
+		top_rcm: syscon@53200000 {
+			compatible = "ti,control-module", "syscon";
+			reg = <0x53200000 DT_SIZE_K(8)>;
+			ti,unlock-offsets = <0x1008>;
+			ti,unlock-keys = <0x01234567 0x0fedcba8>;
+		};
+
+		/* 500 MHz */
+		pll_core: pll@53200400 {
+			compatible = "ti,am261x-pll";
+			reg = <0x53200400 0x44>;
+			#clock-cells = <1>;
+			clocks = <&xtal_clk>;
+			ti,mult = <200>;
+			ti,prediv = <10>;
+			ti,hsdiv = <1 1 1 3>; /* 500, 500, 500, 166.67 MHz */
+		};
+
+		/* 960 MHz */
+		pll_per: pll@53200800 {
+			compatible = "ti,am261x-pll";
+			reg = <0x53200800 0x44>;
+			#clock-cells = <1>;
+			clocks = <&xtal_clk>;
+			ti,mult = <384>;
+			ti,prediv = <10>;
+			ti,hsdiv = <4 0 6 0>; /* 240, -, 160, - MHz */
+		};
+
+		/* 900 MHz */
+		pll_eth: pll@53200900 {
+			compatible = "ti,am261x-pll";
+			reg = <0x53200900 0x44>;
+			#clock-cells = <1>;
+			clocks = <&xtal_clk>;
+			ti,mult = <360>;
+			ti,prediv = <10>;
+			ti,hsdiv = <2 0 0 0>; /* 450 MHz */
+		};
+
 		mss_rcm: syscon@53208000 {
-			compatible = "ti,control-module";
+			compatible = "ti,control-module", "syscon";
 			reg = <0x53208000 DT_SIZE_K(8)>;
 			ti,unlock-offsets = <0x1008>;
 			ti,unlock-keys = <0x01234567 0x0fedcba8>;
