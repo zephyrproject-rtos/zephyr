@@ -589,6 +589,12 @@ static void airoc_join_event(const struct device *dev, const struct airoc_event 
 				ev->reason == AIROC_SUP_REASON_TMO);
 		}
 		break;
+	case AIROC_E_ROAM:
+		/* The firmware moved the station to another access point of the network. */
+		if (join->state == AIROC_JOIN_UP && ev->status == 0U) {
+			memcpy(join->bssid, ev->addr, sizeof(join->bssid));
+		}
+		break;
 	case AIROC_E_DEAUTH_IND:
 	case AIROC_E_DISASSOC_IND:
 		lost = true;

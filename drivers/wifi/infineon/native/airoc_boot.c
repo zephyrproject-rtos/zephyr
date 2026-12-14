@@ -435,6 +435,9 @@ int airoc_setup(const struct device *dev)
 	for (size_t i = 0; i < ARRAY_SIZE(events); i++) {
 		mask[events[i] / 8U] |= BIT(events[i] % 8U);
 	}
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_FW_ROAMING)) {
+		mask[AIROC_E_ROAM / 8U] |= BIT(AIROC_E_ROAM % 8U);
+	}
 	ret = airoc_set(dev, "event_msgs", mask, sizeof(mask));
 	if (ret == 0) {
 		ret = airoc_ctl_sync(dev, 0, "cur_etheraddr", false, data->mac, sizeof(data->mac),
