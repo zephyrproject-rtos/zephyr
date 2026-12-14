@@ -1125,7 +1125,10 @@ static int arr_data_parse(struct json_obj *obj, struct json_obj_token *val)
 
 	while (obj->lex.pos != obj->lex.end) {
 		if (string_state) {
-			if (*obj->lex.pos == JSON_TOK_STRING) {
+			if (*obj->lex.pos == '\\' && obj->lex.pos + 1 != obj->lex.end) {
+				/* Skip the escaped character, which may be a quote */
+				obj->lex.pos++;
+			} else if (*obj->lex.pos == JSON_TOK_STRING) {
 				string_state = false;
 			}
 		} else {

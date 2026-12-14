@@ -3479,4 +3479,30 @@ ZTEST(lib_json_test, test_json_obj_walk_interleaved_mismatch)
 	zassert_true(json_obj_next_key_value(&obj, &kv) < 0, "'[{]}' must fail");
 }
 
+struct raw_obj_array_test {
+	int32_t before;
+	struct json_obj_token arr;
+};
+
+static const struct json_obj_descr raw_obj_array_descr[] = {
+	JSON_OBJ_DESCR_PRIM(struct raw_obj_array_test, before, JSON_TOK_NUMBER),
+	JSON_OBJ_DESCR_PRIM(struct raw_obj_array_test, arr, JSON_TOK_OBJ_ARRAY),
+};
+
+ZTEST(lib_json_test, test_json_obj_array_raw_escaped_quote)
+{
+	char encoded[] = "{\"before\":7,\"arr\":[{\"s\":\"q\\\"]\"}]}";
+	const char *expected_arr = "[{\"s\":\"q\\\"]\"}]";
+	struct raw_obj_array_test ts = {0};
+	int64_t ret;
+
+	ret = json_obj_parse(encoded, sizeof(encoded) - 1, raw_obj_array_descr,
+			     ARRAY_SIZE(raw_obj_array_descr), &ts);
+
+	zassert_equal(ret, 0x3, "Not all fields decoded correctly (%lld)", ret);
+	zassert_equal(ts.arr.length, strlen(expected_arr), "Array length is %zu", ts.arr.length);
+	zassert_mem_equal(ts.arr.start, expected_arr, strlen(expected_arr), "Array not decoded");
+	zassert_equal(ts.before, 7, "Field before the array not decoded");
+}
+
 ZTEST_SUITE(lib_json_test, NULL, NULL, NULL, NULL, NULL);
