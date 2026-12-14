@@ -607,6 +607,21 @@ ZTEST(net_content_json, test_get_string_utf8)
 	zassert_equal(ret, -ENOMEM);
 }
 
+ZTEST(net_content_json, test_get_string_escaped)
+{
+	int ret;
+	const char *payload = TEST_PAYLOAD(TEST_RES_STRING, "sv", "\"q\\\"b\\\\s\\/\"");
+	static const char expected_value[] = "q\"b\\s/";
+
+	test_msg.path.res_id = TEST_RES_STRING;
+
+	test_payload_set(payload);
+
+	ret = do_write_op_json(&test_msg);
+	zassert_true(ret >= 0, "Error reported");
+	zassert_str_equal(test_string, expected_value, "Invalid value parsed");
+}
+
 ZTEST(net_content_json_nodata, test_get_string_nodata)
 {
 	int ret;
