@@ -17,7 +17,7 @@ menuconfig NRF_GRTC_TIMER
 if NRF_GRTC_TIMER
 
 config NRF_GRTC_ALWAYS_ON
-	bool
+	bool "Keep SYSCOUNTER active even in sleep mode"
 	help
 	  Always keep the SYSCOUNTER active even if the CPU is in sleep mode.
 
