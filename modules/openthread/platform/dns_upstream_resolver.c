@@ -68,6 +68,7 @@ void otPlatDnsStartUpstreamQuery(otInstance *aInstance, otPlatDnsUpstreamQuery *
 	(void)memset(result->data, 0, net_buf_tailroom(result));
 	result->len = 0U;
 
+	VerifyOrExit(length <= sizeof(buffer), error = OT_ERROR_FAILED);
 	VerifyOrExit(otMessageRead(aQuery, 0, buffer, length) == length);
 	msg.msg = buffer;
 	msg.msg_size = length;
