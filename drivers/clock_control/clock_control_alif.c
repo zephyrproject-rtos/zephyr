@@ -543,6 +543,10 @@ static int alif_clock_control_set_rate(const struct device *dev,
 	uint32_t input_clk, div_mask, div_off, clk_div, reg;
 	mem_addr_t reg_addr;
 
+	if (req_rate == 0U) {
+		return -EINVAL;
+	}
+
 	/*
 	 * Check current rate first. We ignore the return because
 	 * the divider might not be programmed at boot.
@@ -562,6 +566,11 @@ static int alif_clock_control_set_rate(const struct device *dev,
 	input_clk = alif_get_input_clock_freq(clk_id);
 
 	clk_div = DIV_ROUND_CLOSEST(input_clk, req_rate);
+	if ((clk_div == 0U) || (clk_div > (div_mask >> div_off))) {
+		LOG_ERR("Rate %u Hz out of range for a %u Hz source", req_rate, input_clk);
+		return -ENOTSUP;
+	}
+
 	reg = sys_read32(reg_addr);
 	reg &= ~div_mask;
 	reg |= (clk_div << div_off) & div_mask;
