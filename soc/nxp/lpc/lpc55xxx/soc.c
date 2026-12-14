@@ -181,6 +181,11 @@ __weak void clock_init(void)
 	/* Set up dividers */
 	CLOCK_SetClkDiv(kCLOCK_DivAhbClk, 1U, false);
 
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(flexspi))
+	CLOCK_AttachClk(kMAIN_CLK_to_FLEXSPI);
+	CLOCK_SetClkDiv(kCLOCK_DivFlexSpiClk, DIV_ROUND_UP(SystemCoreClock, MHZ(48)), true);
+#endif
+
 	/* Enables the clock for the I/O controller.: Enable Clock. */
 	CLOCK_EnableClock(kCLOCK_Iocon);
 
