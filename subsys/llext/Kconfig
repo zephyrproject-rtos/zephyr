@@ -335,6 +335,13 @@ config LLEXT_EXPORT_SYMBOL_GROUP_DEVICE_API
 	  When enabled, all Zephyr device API structures are made available
 	  to llexts via the standard DEVICE_API_GET macro.
 
+config LLEXT_EXPORT_GROUP_TAGS
+	bool
+	help
+	  Record the export group of each exported built-in symbol in a
+	  read-only table keyed by symbol address, so the group can be
+	  checked when an extension is linked.
+
 endmenu
 
 module = LLEXT
