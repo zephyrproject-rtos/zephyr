@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+title: Infineon trigger multiplexer
+
+description: |
+  Trigger multiplexer of the Infineon PERI block. Each output has a trigger
+  control register; outputs are grouped in multiplexer groups, which select
+  one of their inputs, followed by one-to-one groups, which enable a fixed
+  input.
+
+compatible: "infineon,trigmux"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
