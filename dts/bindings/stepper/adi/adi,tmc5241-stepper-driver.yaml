@@ -51,3 +51,5 @@ properties:
       datasheet suggests roughly 1 revolution per second or more. Requires
       tcoolthrs to be >= TSTEP at that speed. 0 leaves the register at its
       reset value.
+    min: 0
+    max: 255
