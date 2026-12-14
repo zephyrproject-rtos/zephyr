@@ -462,6 +462,14 @@ static bool alif_clock_control_get_div_info(uint32_t clk_id,
 		*div_mask = GENMASK(24, 16);
 		*div_off = 16;
 		return true;
+	case ALIF_I2S0_76M8_CLK:
+	case ALIF_I2S1_76M8_CLK:
+	case ALIF_I2S2_76M8_CLK:
+	case ALIF_I2S3_76M8_CLK:
+	case ALIF_LPI2S_76M8_CLK:
+		*div_mask = GENMASK(9, 0);
+		*div_off = 0;
+		return true;
 #endif
 	/* Add cases for specific clock IDs if needed */
 	default:
