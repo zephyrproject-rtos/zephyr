@@ -180,6 +180,7 @@ static int gpio_npcx_pin_get_config(const struct device *port, gpio_pin_t pin,
 				    gpio_flags_t *out_flags)
 {
 	const struct gpio_npcx_config *const config = port->config;
+	struct gpio_npcx_data *data = port->data;
 	const struct npcx_lvol *lvol = &config->lvol_maps[pin];
 	struct gpio_reg *const inst = HAL_INSTANCE(port);
 	uint32_t mask = BIT(pin);
@@ -219,6 +220,12 @@ static int gpio_npcx_pin_get_config(const struct device *port, gpio_pin_t pin,
 		npcx_lvol_get_detect_level(lvol->ctrl, lvol->bit)) {
 		flags |= NPCX_GPIO_VOLTAGE_1P8;
 	};
+
+	if (data->common.invert & mask) {
+		flags |= GPIO_ACTIVE_LOW;
+	} else {
+		flags |= GPIO_ACTIVE_HIGH;
+	}
 
 	*out_flags = flags;
 
