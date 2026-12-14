@@ -4099,20 +4099,42 @@ static uint8_t smp_id_add_replace(struct bt_smp *smp, struct bt_keys *new_bond)
 struct addr_match {
 	const bt_addr_le_t *rpa;
 	const bt_addr_le_t *id_addr;
-	struct bt_keys *keys;
 };
+
+static bool pairing_in_key_distribution(struct bt_conn *conn)
+{
+	struct bt_smp *smp = smp_chan_get(conn);
+
+	return (smp != NULL) && atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR);
+}
 
 static void convert_to_id_on_match(struct bt_conn *conn, void *data)
 {
 	struct addr_match *addr_match = data;
 
-	if (bt_addr_le_eq(&conn->le.dst, addr_match->rpa)) {
-		bt_addr_le_copy(&conn->le.dst, addr_match->id_addr);
-
-		if (conn->le.keys && conn->le.keys != addr_match->keys) {
-			bt_addr_le_copy(&conn->le.keys->addr, addr_match->id_addr);
-		}
+	if (!bt_addr_le_eq(&conn->le.dst, addr_match->rpa)) {
+		return;
 	}
+
+	if (conn->le.keys == NULL) {
+		bt_addr_le_copy(&conn->le.dst, addr_match->id_addr);
+		return;
+	}
+
+	/* The key entry moves with the peer address, in RAM only. That suits
+	 * the entry of a pairing in key distribution, which bt_smp_update_keys()
+	 * created at the encryption change and smp_pairing_complete() stores.
+	 * An entry of an earlier bond would keep its record under the RPA, and
+	 * an entry for the identity address may exist already: such a
+	 * connection keeps the RPA.
+	 */
+	if (!pairing_in_key_distribution(conn) ||
+	    (bt_keys_find_addr(conn->id, addr_match->id_addr) != NULL)) {
+		return;
+	}
+
+	bt_addr_le_copy(&conn->le.dst, addr_match->id_addr);
+	bt_addr_le_copy(&conn->le.keys->addr, addr_match->id_addr);
 }
 
 static uint8_t smp_ident_addr_info(struct bt_smp *smp, struct net_buf *buf)
@@ -4176,16 +4198,20 @@ static uint8_t smp_ident_addr_info(struct bt_smp *smp, struct net_buf *buf)
 			 * present before ie. due to re-pairing.
 			 */
 			if (!bt_addr_le_is_identity(&conn->le.dst)) {
+				bt_addr_le_t rpa;
 				struct addr_match addr_match = {
-					.rpa = &conn->le.dst,
+					.rpa = &rpa,
 					.id_addr = &req->addr,
-					.keys = keys,
 				};
 
+				bt_addr_le_copy(&rpa, &conn->le.dst);
+				bt_addr_le_copy(&conn->le.dst, &req->addr);
+				bt_addr_le_copy(&keys->addr, &req->addr);
+
+				/* Other connections to the same RPA */
 				bt_conn_foreach(BT_CONN_TYPE_LE,
 						convert_to_id_on_match,
 						&addr_match);
-				bt_addr_le_copy(&keys->addr, &req->addr);
 
 				bt_conn_identity_resolved(conn);
 			}
