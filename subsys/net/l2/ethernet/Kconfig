@@ -25,6 +25,13 @@ config NET_L2_ETHERNET_RESERVE_HEADER
 	  header in a separate net_buf. In RX side the Ethernet header
 	  is always part of the first net_buf.
 
+	  The separate net_buf costs one more buffer allocation for each
+	  TX packet; with NET_BUF_FIXED_DATA_SIZE it takes a whole data
+	  buffer. This cost is significant for small packets. With this
+	  option, the first net_buf keeps room for the Ethernet header (and
+	  a VLAN tag when NET_VLAN is enabled), so it holds that much less
+	  payload.
+
 config NET_L2_ETHERNET_EXTRA_TX_PKT_HEADROOM
 	bool "Reserve extra space in first net_buf in TX"
 	select NET_L2_ETHERNET_RESERVE_HEADER
