@@ -11,6 +11,8 @@ family:
     - name: sf32lb525uc6
     - name: sf32lb527ud6
     - name: sf32lb52bu36
+    - name: sf32lb52bu56
+    - name: sf32lb52dub6
     - name: sf32lb52eub6
     - name: sf32lb52guc6
     - name: sf32lb52jud6
