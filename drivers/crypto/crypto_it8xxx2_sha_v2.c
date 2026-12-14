@@ -155,8 +155,9 @@ static int it8xxx2_hash_handler(struct hash_ctx *ctx, struct hash_pkt *pkt,
 	int ret;
 
 	while (rem_len) {
-		/* Data length >= 1KB */
-		if (rem_len >= SHA_SHA256_SRAM_BUF) {
+		/* Use 1KB fast path only when buffer is empty */
+		if (chip_ctx.w_input_index == 0 &&
+		    rem_len >= SHA_SHA256_SRAM_BUF) {
 			rem_len = rem_len - SHA_SHA256_SRAM_BUF;
 
 			for (i = 0; i < SHA_SHA256_SRAM_BUF; i++) {
@@ -173,7 +174,7 @@ static int it8xxx2_hash_handler(struct hash_ctx *ctx, struct hash_pkt *pkt,
 				return ret;
 			}
 		} else {
-			/* 0 <= Data length < 1KB */
+			/* Process in 64-byte blocks */
 			while (rem_len) {
 				rem_len--;
 				chip_ctx.w_input[chip_ctx.w_input_index++] =
