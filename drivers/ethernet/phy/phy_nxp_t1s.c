@@ -234,7 +234,7 @@ static DEVICE_API(ethphy, nxp_t1s_phy_api) = {
                                                                     \
 	static struct nxp_t1s_data nxp_t1s_##n##_data;                  \
                                                                     \
-	DEVICE_DT_INST_DEFINE(n, &phy_nxp_t1s_init, NULL,               \
+	DEVICE_DT_INST_DEFINE(n, phy_nxp_t1s_init, NULL,                \
 							&nxp_t1s_##n##_data,                    \
 							&nxp_t1s_##n##_config,                  \
 							POST_KERNEL,                            \

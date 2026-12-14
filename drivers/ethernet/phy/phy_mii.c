@@ -569,7 +569,7 @@ static struct phy_mii_dev_data phy_mii_dev_data_##n;
 	PHY_MII_CONFIG(n);						\
 	PHY_MII_DATA(n);						\
 	DEVICE_DT_INST_DEFINE(n,					\
-			      &phy_mii_init,				\
+			      phy_mii_init,				\
 			      NULL,					\
 			      &phy_mii_dev_data_##n,			\
 			      &phy_mii_dev_config_##n, POST_KERNEL,	\
