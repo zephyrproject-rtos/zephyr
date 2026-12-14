@@ -54,6 +54,7 @@ This script can generate five different output files:
 import argparse
 import json
 import math
+import multiprocessing
 import os
 import struct
 import sys
@@ -68,6 +69,7 @@ if version.parse(elftools.__version__) < version.parse('0.32'):
     sys.exit("pyelftools is out of date, need version 0.32 or later")
 
 from collections import OrderedDict
+from itertools import islice
 
 from elftools.dwarf.typeunit import TypeUnit
 
@@ -423,6 +425,8 @@ def die_resolve_ref(die, attribute):
 
 
 def die_get_type_offset(die):
+    global _cross_unit_ref
+
     if 'DW_AT_type' not in die.attributes:
         die = die_get_spec(die)
         if not die:
@@ -439,6 +443,9 @@ def die_get_type_offset(die):
         else:
             name = die_get_name(type_die) or "<anon>"
             debug(f"unresolved DW_AT_signature for type '{name}'")
+
+    if type_die.cu is not die.cu and not isinstance(type_die.cu, TypeUnit):
+        _cross_unit_ref = True
 
     return die_key(type_die)
 
@@ -598,14 +605,105 @@ def device_get_api_addr(elf, addr):
     return addr_deref(elf, addr + offset)
 
 
-def iter_units(di):
-    while True:
-        known = len(type_env)
-        yield from di.iter_TUs()
-        if len(type_env) == known:
-            break
+def analyze_type_die(die):
+    # Unions are disregarded, kernel objects should never be union
+    # members since the memory is not dedicated to that object and
+    # could be something else
+    if die.tag == "DW_TAG_structure_type":
+        analyze_die_struct(die)
+    elif die.tag == "DW_TAG_const_type":
+        analyze_die_const(die)
+    elif die.tag == "DW_TAG_array_type":
+        analyze_die_array(die)
+    elif die.tag == "DW_TAG_typedef":
+        analyze_typedef(die)
 
-    yield from di.iter_CUs()
+
+def candidate_variable(index, die):
+    """Return (compile unit index, DIE offset, type key) for a variable that
+    may be a kernel object, or None for one that cannot be.
+
+    The type key is None if it is not known before the variables are examined
+    in find_kobjects(), which is the case if the type is only known through a
+    DW_AT_specification.
+    """
+    attributes = die.attributes
+
+    if "DW_AT_specification" not in attributes and (
+        "DW_AT_type" not in attributes or "DW_AT_name" not in attributes
+    ):
+        # The name and type could only be found through a DW_AT_specification
+        return None
+
+    type_key = die_get_type_offset(die) if "DW_AT_type" in attributes else None
+    return (index, die.offset, type_key)
+
+
+# The compile units which are analyzed by analyze_compile_unit(), set before the
+# worker processes are created to be inherited by them
+_compile_units = []
+
+# Set if a type refers to a DIE in another compile unit, see die_get_type_offset()
+_cross_unit_ref = False
+
+
+def analyze_compile_unit(index):
+    """Analyze the types and variables of a compile unit.
+
+    The types are only seen by the compile unit itself, so the result does not
+    depend on which compile units were analyzed before in the process. Returns
+    the new type_env items, the variables, and whether a type refers into
+    another compile unit, in which case the result is incomplete.
+    """
+    global _cross_unit_ref
+
+    _cross_unit_ref = False
+    known = len(type_env)
+    variables = []
+
+    for die in _compile_units[index].iter_DIEs():
+        if die.tag == "DW_TAG_variable":
+            variable = candidate_variable(index, die)
+            if variable is not None:
+                variables.append(variable)
+        else:
+            analyze_type_die(die)
+
+    new_items = list(islice(type_env.items(), known, None))
+    for key, _ in new_items:
+        del type_env[key]
+
+    return new_items, variables, _cross_unit_ref
+
+
+def analyze_compile_unit_indexed(index):
+    return index, analyze_compile_unit(index)
+
+
+def analyze_compile_units(compile_units, jobs):
+    """Analyze the compile units in worker processes. Returns the results of
+    analyze_compile_unit() in order, or None if that is not possible."""
+    global _compile_units
+
+    if jobs <= 1 or len(compile_units) <= 1:
+        return None
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        return None
+
+    # Forked processes inherit the compile units and the state of the script
+    _compile_units = compile_units
+    results = [None] * len(compile_units)
+    with multiprocessing.get_context("fork").Pool(min(jobs, len(compile_units))) as pool:
+        for index, result in pool.imap_unordered(
+            analyze_compile_unit_indexed, range(len(compile_units))
+        ):
+            if result[2]:
+                # Leaving the with block terminates the remaining workers
+                return None
+            results[index] = result
+
+    return results
 
 
 def find_kobjects(elf, syms):
@@ -629,24 +727,39 @@ def find_kobjects(elf, syms):
 
     di = elf.get_dwarf_info()
 
+    # DIEs of variables in type units, and (compile unit index, DIE offset, type
+    # key) of the variables in compile units, see candidate_variable()
     variables = []
 
-    # Step 1: collect all type information.
-    for unit in iter_units(di):
-        for die in unit.iter_DIEs():
-            # Unions are disregarded, kernel objects should never be union
-            # members since the memory is not dedicated to that object and
-            # could be something else
-            if die.tag == "DW_TAG_structure_type":
-                analyze_die_struct(die)
-            elif die.tag == "DW_TAG_const_type":
-                analyze_die_const(die)
-            elif die.tag == "DW_TAG_array_type":
-                analyze_die_array(die)
-            elif die.tag == "DW_TAG_typedef":
-                analyze_typedef(die)
-            elif die.tag == "DW_TAG_variable":
-                variables.append(die)
+    # Step 1: collect all type information. Type units can refer to ones
+    # after them, so scan them again until no new type appears.
+    while True:
+        known = len(type_env)
+        for unit in di.iter_TUs():
+            for die in unit.iter_DIEs():
+                if die.tag == "DW_TAG_variable":
+                    variables.append(die)
+                else:
+                    analyze_type_die(die)
+        if len(type_env) == known:
+            break
+
+    compile_units = list(di.iter_CUs())
+    results = analyze_compile_units(compile_units, args.jobs)
+    if results is not None:
+        for new_items, cu_variables, _ in results:
+            type_env.update(new_items)
+            variables.extend(cu_variables)
+    else:
+        # A compile unit can see the types of the ones before it
+        for index, unit in enumerate(compile_units):
+            for die in unit.iter_DIEs():
+                if die.tag == "DW_TAG_variable":
+                    variable = candidate_variable(index, die)
+                    if variable is not None:
+                        variables.append(variable)
+                else:
+                    analyze_type_die(die)
 
     # Step 2: filter type_env to only contain kernel objects, or structs
     # and arrays of kernel objects
@@ -662,7 +775,15 @@ def find_kobjects(elf, syms):
     # all variables
     all_objs = {}
 
-    for die in variables:
+    for variable in variables:
+        if isinstance(variable, tuple):
+            index, die_offset, scanned_type_key = variable
+            if scanned_type_key is not None and scanned_type_key not in type_env:
+                continue
+            die = compile_units[index].get_DIE_from_refaddr(die_offset)
+        else:
+            die = variable
+
         name = die_get_name(die)
         if not name:
             continue
@@ -1114,6 +1235,13 @@ def parse_args():
 
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="Print extra debugging information"
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=1,
+        help="Number of processes to analyze the DWARF compile units with, default is 1",
     )
     args = parser.parse_args()
     if "VERBOSE" in os.environ:
