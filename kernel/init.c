@@ -166,9 +166,6 @@ extern volatile uintptr_t __stack_chk_guard;
 
 bool z_sys_post_kernel;
 
-/* defined in device.c */
-extern int do_device_init(const struct device *dev);
-
 /**
  * @brief Initialize state for all static devices.
  *

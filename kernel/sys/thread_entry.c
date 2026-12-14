@@ -13,6 +13,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/arch/cfi.h>
+#include <kernel_internal.h>
 
 #ifdef CONFIG_CURRENT_THREAD_USE_TLS
 Z_THREAD_LOCAL k_tid_t z_tls_current;

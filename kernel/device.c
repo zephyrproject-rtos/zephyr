@@ -14,6 +14,7 @@
 #include <zephyr/internal/syscall_handler.h>
 #include <zephyr/toolchain.h>
 #include <zephyr/pm/device_runtime.h>
+#include <kernel_internal.h>
 
 int do_device_init(const struct device *dev)
 {
