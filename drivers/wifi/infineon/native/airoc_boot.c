@@ -28,10 +28,12 @@ static const uint8_t airoc_clm[] = {
 
 /*
  * CYW55500 has a bootloader that checks the image and starts it. On CYW43439
- * the host holds the CPU in reset while it writes the image to RAM.
+ * and CYW4343W the host holds the CPU in reset while it writes the image to
+ * RAM. The two have the same cores and RAM; CYW4343W reports chip 43430.
  */
 #define AIROC_BOOTLOADER  IS_ENABLED(CONFIG_CYW55500)
-#define AIROC_CHIP_ID     COND_CODE_1(CONFIG_CYW55500, (55500U), (43439U))
+#define AIROC_CHIP_ID                                                                              \
+	COND_CODE_1(CONFIG_CYW55500, (55500U), (COND_CODE_1(CONFIG_CYW4343W, (43430U), (43439U))))
 /* The image of CYW55500 starts with a 32 byte header placed just below the RAM. */
 #define AIROC_FW_ADDR     COND_CODE_1(CONFIG_CYW55500, (0x3A1000U), (0U))
 #define AIROC_RAM_END     COND_CODE_1(CONFIG_CYW55500, (0x480000U), (0x80000U))

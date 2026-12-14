@@ -166,6 +166,7 @@ tests:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
     platform_allow:
       - cy8ckit_062s2_ai
+      - cy8cproto_062_4343w
       - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
       - kit_pse84_eval/pse846gps2dbzc4a/m55
       - rpi_pico2/rp2350a/m33_0/w
