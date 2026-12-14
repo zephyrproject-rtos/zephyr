@@ -5,4 +5,6 @@ description: Winbond W25H512NW Dual/Quad SPI NOR flash
 
 compatible: "winbond,w25h512nw"
 
-include: soc-nv-flash.yaml
+include:
+  - soc-nv-flash.yaml
+  - jedec,spi-nor-common.yaml
