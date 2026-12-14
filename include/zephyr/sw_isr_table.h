@@ -39,7 +39,7 @@ void z_irq_spurious(const void *unused);
  */
 struct _isr_table_entry {
 	const void *arg;
-	void (*isr)(const void *);
+	void (*isr)(const void *arg);
 };
 
 #if defined(CONFIG_GEN_SW_ISR_TABLE_ARRAY)
@@ -428,7 +428,7 @@ z_isr_vector_owner:                                                         \
 #define Z_ISR_DECLARE(irq, flags, func, param) \
 	static Z_DECL_ALIGN(struct _isr_list) Z_GENERIC_SECTION(.intList) \
 		__used _MK_ISR_NAME(func, __COUNTER__) = \
-			{irq, flags, (void *)&func, (const void *)param}
+			{irq, flags, (void *)&(func), (const void *)(param)}
 
 /* The version of the Z_ISR_DECLARE that should be used for direct ISR declaration.
  * It is here for the API match the version with CONFIG_ISR_TABLES_LOCAL_DECLARATION enabled.
