@@ -97,6 +97,9 @@
 /** LPTIMER clock select register offset in VBAT */
 #define ALIF_TIMER_CLKSEL_REG		0x04U
 
+/** LPRTC clock enable register offset in VBAT */
+#define ALIF_RTCA_CLK_EN_REG		0x10U
+
 /** @} */
 
 /**
@@ -160,6 +163,21 @@
 /** LPTIMER1 clock sourced from 128K_CLK */
 #define ALIF_LPTIMER1_128K_CLK      \
 	ALIF_CLK_CFG(VBAT, TIMER_CLKSEL, 0U, 0U, 1U, 2U, 4U, ALIF_PARENT_CLK_128K)
+
+/** @} */
+
+/**
+ * @name LPRTC peripheral clock
+ *
+ * One counter. RTCA_CLK_EN gates S32K into it. The APB clock is the
+ * register port and is not selected here.
+ *
+ * @{
+ */
+
+/** LPRTC counter clock sourced from S32K_CLK */
+#define ALIF_LPRTC_S32K_CLK         \
+	ALIF_CLK_CFG(VBAT, RTCA_CLK_EN, 0U, 1U, 0U, 0U, 0U, ALIF_PARENT_CLK_S32K)
 
 /** @} */
 
