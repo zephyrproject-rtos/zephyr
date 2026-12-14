@@ -21,6 +21,7 @@ static const uint8_t airoc_fw[] = {
 static const uint8_t airoc_nvram[] = {
 #include "airoc_nvram.inc"
 };
+BUILD_ASSERT(sizeof(airoc_nvram) % 4U == 0U, "NVRAM must be padded to whole words");
 static const uint8_t airoc_clm[] = {
 #include "airoc_clm.inc"
 };
@@ -138,105 +139,18 @@ static int airoc_h2d(const struct device *dev, uint8_t flag, uint8_t wait)
 	return ret;
 }
 
-static bool airoc_nv_space(uint8_t c)
-{
-	return c == ' ' || c == '\t' || c == '\r';
-}
-
-/* Next NVRAM entry from *pos: a line that is not blank and not a comment. */
-static size_t airoc_nv_entry(size_t *pos, const uint8_t **entry)
-{
-	while (*pos < sizeof(airoc_nvram)) {
-		size_t start = *pos;
-		size_t end = start;
-
-		while (end < sizeof(airoc_nvram) && airoc_nvram[end] != '\n') {
-			end++;
-		}
-		*pos = end + 1U;
-		while (start < end && airoc_nv_space(airoc_nvram[start])) {
-			start++;
-		}
-		while (end > start && airoc_nv_space(airoc_nvram[end - 1U])) {
-			end--;
-		}
-		if (end > start && airoc_nvram[start] != '#') {
-			*entry = &airoc_nvram[start];
-			return end - start;
-		}
-	}
-
-	return 0;
-}
-
-/* Collect NVRAM bytes, zeros if p is NULL, in the idle receive buffer and write it when full. */
-static int airoc_nv_put(const struct device *dev, uint32_t *addr, size_t *fill, const uint8_t *p,
-			size_t len)
-{
-	struct airoc_data *data = dev->data;
-	int ret = 0;
-
-	while (len > 0U && ret == 0) {
-		size_t n = MIN(len, AIROC_FRAME_MAX - *fill);
-
-		if (p != NULL) {
-			memcpy(&data->rx_buf[*fill], p, n);
-			p += n;
-		} else {
-			memset(&data->rx_buf[*fill], 0, n);
-		}
-		*fill += n;
-		len -= n;
-		if (*fill == AIROC_FRAME_MAX) {
-			ret = airoc_bp_write(dev, *addr, data->rx_buf, *fill);
-			*addr += *fill;
-			*fill = 0;
-		}
-	}
-
-	return ret;
-}
-
 /*
- * The firmware finds the NVRAM at the end of its RAM: the entries, each
- * ended by a zero, one more zero, padding to whole words, then a word with
- * the length in words and its complement.
+ * The firmware finds the NVRAM at the end of its RAM: the entries packed at
+ * build time, then a word with the length in words and its complement.
  */
 static int airoc_nvram_write(const struct device *dev)
 {
-	struct airoc_data *data = dev->data;
-	const uint8_t *entry;
-	uint8_t token[4];
-	size_t pos = 0;
-	size_t len = 1;
-	size_t fill = 0;
-	size_t n;
-	uint32_t addr, words;
-	int ret = 0;
+	uint32_t words = sizeof(airoc_nvram) / 4U;
+	int ret = airoc_bp_write(dev, AIROC_RAM_END - 4U - sizeof(airoc_nvram), airoc_nvram,
+				 sizeof(airoc_nvram));
 
-	while ((n = airoc_nv_entry(&pos, &entry)) > 0U) {
-		len += n + 1U;
-	}
-	words = DIV_ROUND_UP(len, 4U);
-	addr = AIROC_RAM_END - 4U - 4U * words;
-	len = 4U * words;
-	pos = 0;
-	while (ret == 0 && (n = airoc_nv_entry(&pos, &entry)) > 0U) {
-		ret = airoc_nv_put(dev, &addr, &fill, entry, n);
-		if (ret == 0) {
-			ret = airoc_nv_put(dev, &addr, &fill, NULL, 1);
-		}
-		len -= n + 1U;
-	}
 	if (ret == 0) {
-		ret = airoc_nv_put(dev, &addr, &fill, NULL, len);
-	}
-	sys_put_le32((~words << 16) | (words & 0xFFFFU), token);
-	if (ret == 0) {
-		ret = airoc_nv_put(dev, &addr, &fill, token, sizeof(token));
-	}
-	if (ret == 0 && fill > 0U) {
-		ret = airoc_bp_write(dev, addr, data->rx_buf, fill);
+		ret = airoc_bp_write32(dev, AIROC_RAM_END - 4U, (~words << 16) | (words & 0xFFFFU));
 	}
 
 	return ret;
