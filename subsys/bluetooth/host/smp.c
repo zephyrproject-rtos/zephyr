@@ -44,6 +44,7 @@
 #include "hci_core.h"
 #include "keys.h"
 #include "l2cap_internal.h"
+#include "settings.h"
 #include "smp.h"
 
 #define LOG_LEVEL CONFIG_BT_SMP_LOG_LEVEL
@@ -4108,6 +4109,29 @@ static bool pairing_in_key_distribution(struct bt_conn *conn)
 	return (smp != NULL) && atomic_test_bit(smp->flags, SMP_FLAG_KEYS_DISTR);
 }
 
+/* Until the peer's Identity Address Information, the key entry of a pairing
+ * is keyed by the peer's RPA, and a store of it after the encryption change,
+ * for example by bt_keys_update_usage(), writes a record under the RPA.
+ * Called once the entry of conn has moved to the identity address, to delete
+ * that record: smp_pairing_complete() stores the entry under the identity
+ * address. Only a pairing in key distribution qualifies: at its encryption
+ * change, bt_smp_update_keys() cleared the previous entry of conn with that
+ * entry's record, so a record under the RPA is not one of an earlier bond.
+ */
+static void delete_rpa_keys_of_pairing(struct bt_conn *conn, const bt_addr_le_t *rpa)
+{
+	int err;
+
+	if (!IS_ENABLED(CONFIG_BT_SETTINGS) || !pairing_in_key_distribution(conn)) {
+		return;
+	}
+
+	err = bt_settings_delete_keys(conn->id, rpa);
+	if (err != 0) {
+		LOG_ERR("Unable to delete keys of %s (err %d)", bt_addr_le_str(rpa), err);
+	}
+}
+
 static void convert_to_id_on_match(struct bt_conn *conn, void *data)
 {
 	struct addr_match *addr_match = data;
@@ -4135,6 +4159,7 @@ static void convert_to_id_on_match(struct bt_conn *conn, void *data)
 
 	bt_addr_le_copy(&conn->le.dst, addr_match->id_addr);
 	bt_addr_le_copy(&conn->le.keys->addr, addr_match->id_addr);
+	delete_rpa_keys_of_pairing(conn, addr_match->rpa);
 }
 
 static uint8_t smp_ident_addr_info(struct bt_smp *smp, struct net_buf *buf)
@@ -4204,9 +4229,20 @@ static uint8_t smp_ident_addr_info(struct bt_smp *smp, struct net_buf *buf)
 					.id_addr = &req->addr,
 				};
 
+				/* The deletes of records under the RPA can block. The
+				 * peer address of a connection and the address of its
+				 * key entry change together, before the delete for that
+				 * entry: while a delete blocks, key_is_in_use() finds
+				 * the entries of these connections in use, and
+				 * smp_check_complete() completing this pairing stores
+				 * its entry under the identity address. The delete for
+				 * this pairing comes first, as that completion clears
+				 * SMP_FLAG_KEYS_DISTR.
+				 */
 				bt_addr_le_copy(&rpa, &conn->le.dst);
 				bt_addr_le_copy(&conn->le.dst, &req->addr);
 				bt_addr_le_copy(&keys->addr, &req->addr);
+				delete_rpa_keys_of_pairing(conn, &rpa);
 
 				/* Other connections to the same RPA */
 				bt_conn_foreach(BT_CONN_TYPE_LE,
