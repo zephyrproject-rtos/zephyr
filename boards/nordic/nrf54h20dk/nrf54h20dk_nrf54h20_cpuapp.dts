@@ -211,12 +211,10 @@ slot3_partition: &cpurad_slot1_partition {
 
 &cpuppr_vpr {
 	execution-memory = <&cpuppr_code_data>;
-	source-memory = <&cpuppr_code_partition>;
 };
 
 &cpuflpr_vpr {
 	execution-memory = <&cpuflpr_code_data>;
-	source-memory = <&cpuflpr_code_partition>;
 };
 
 &nfct {
