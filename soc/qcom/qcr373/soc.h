@@ -14,6 +14,11 @@
 #define QCR373_CORE_NP  1U
 #define QCR373_CORE_MAX 2U
 
+#define QCR373_FLASH_XIP_BASE  0xb0000000U
+#define QCR373_FLASH_XIP_END   0xb4000000U
+#define QCR373_FLASH2_XIP_BASE 0xb4000000U
+#define SF_CTRL_BUF_BASE       0x20082600U
+
 /**
  * Get the type of the CPU core executing this code.
  *

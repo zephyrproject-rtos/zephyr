@@ -5,6 +5,36 @@
 
 #include "qcr373_evk_qcr373.dts"
 
+/ {
+	chosen {
+		zephyr,flash-controller = &sf_bank1;
+	};
+
+	clocks {
+		clk_flash: clk-flash {
+			compatible = "bflb,flash-clk";
+			#clock-cells = <0>;
+			clocks = <&clk_crystal>;
+			divider = <1>;
+		};
+	};
+};
+
 &sram0 {
 	reg = <0xa1000000 DT_SIZE_K(320)>;
+};
+
+&sf_ctrl {
+	status = "okay";
+};
+
+&sf_bank1 {
+	boot_flash: flash@0 {
+		compatible = "bflb,sf-flash", "soc-nv-flash";
+		reg = <0 DT_SIZE_M(8)>;
+		erase-block-size = <DT_SIZE_K(4)>;
+		write-block-size = <1>;
+		spi-bus-mode = <1>;
+		sf-pad = <1>;
+	};
 };

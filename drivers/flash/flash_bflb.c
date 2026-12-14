@@ -96,6 +96,13 @@ LOG_MODULE_REGISTER(flash_bflb, CONFIG_FLASH_LOG_LEVEL);
 #define BFLB_SF_CLK_REG_OFF	GLB_SF_CFG0_OFFSET
 #define BFLB_HAS_IF2		1
 #define BFLB_HAS_32B		1
+#elif defined(CONFIG_SOC_QCR373)
+#define BFLB_XIP_BASE_BANK1	QCR373_FLASH_XIP_BASE
+#define BFLB_XIP_BASE_BANK2	QCR373_FLASH2_XIP_BASE
+#define BFLB_XIP_SIZE		(QCR373_FLASH_XIP_END - QCR373_FLASH_XIP_BASE)
+#define BFLB_SF_CLK_REG_OFF	GLB_SF_CFG0_OFFSET
+#define BFLB_HAS_IF2		1
+#define BFLB_HAS_32B		1
 #endif
 
 /* 'Roughly' x ms */
@@ -387,7 +394,7 @@ static __ramfunc void flash_bflb_l1c_wrap(bool enable)
 
 
 #elif defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) \
-	|| defined(CONFIG_SOC_SERIES_BL616CL)
+	|| defined(CONFIG_SOC_SERIES_BL616CL) || defined(CONFIG_SOC_QCR373)
 
 static __ramfunc void flash_bflb_l1c_wrap(bool enable)
 {
@@ -516,7 +523,7 @@ static __ramfunc void flash_bflb_release_sahb(struct flash_bflb_bank_data *data)
 #endif
 
 #if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) \
-	|| defined(CONFIG_SOC_SERIES_BL616CL)
+	|| defined(CONFIG_SOC_SERIES_BL616CL) || defined(CONFIG_SOC_QCR373)
 
 static __ramfunc void flash_bflb_select_pads(struct flash_bflb_bank_data *data,
 					      enum flash_bflb_pad bank1, enum flash_bflb_pad bank2)
@@ -2931,7 +2938,10 @@ static __ramfunc int flash_bflb_init(const struct device *dev)
 	 */
 	locker = irq_lock();
 
-	flash_bflb_apply_pads(data);
+	/* QCR373 keeps the flash pad routing set at boot. */
+	if (!IS_ENABLED(CONFIG_SOC_QCR373)) {
+		flash_bflb_apply_pads(data);
+	}
 
 	flash_bflb_configure_timings(data);
 

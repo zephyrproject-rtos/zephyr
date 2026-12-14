@@ -212,6 +212,23 @@
 			status = "disabled";
 		};
 
+		sf_ctrl: sf@20082000 {
+			compatible = "bflb,sf-controller";
+			reg = <0x20082000 0x1000>;
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			sf_bank1: flash-controller@b0000000 {
+				compatible = "bflb,sf-bank";
+				reg = <0xb0000000 DT_SIZE_M(64)>;
+				ranges = <0x0 0xb0000000 DT_SIZE_M(64)>;
+				#address-cells = <1>;
+				#size-cells = <1>;
+			};
+		};
+
 		efuse: efuse@2000c000 {
 			compatible = "syscon";
 			reg = <0x2000c000 0x904>;

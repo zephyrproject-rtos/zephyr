@@ -1,0 +1,22 @@
+/*
+ * Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&app_xip {
+	/* Keep the last 64 KiB out of the test image. */
+	reg = <0xb0000000 0x7ef000>;
+};
+
+&boot_flash {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		storage_partition: partition@7f0000 {
+			label = "storage";
+			reg = <0x7f0000 0x10000>;
+		};
+	};
+};

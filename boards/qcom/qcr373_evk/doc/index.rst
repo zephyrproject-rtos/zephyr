@@ -52,14 +52,18 @@ To use a different installation, configure the build with
 ``-DQCR373_QCONN_SECURE=<executable>``. Without QConn Secure, the build produces only the raw
 application binary.
 
-The application XIP region is defined by the board's ``app_xip`` devicetree node. Its default size
-is 8 MiB minus the 4 KiB boot header region. For a board with a different flash size, override this
-node's ``reg`` in a devicetree overlay. For example, for a board with 4 MiB of flash:
+The default flash size is 8 MiB. The application XIP region excludes the 4 KiB boot header.
+For a 4 MiB flash, override ``app_xip`` in a devicetree overlay. On ``qcr373_evk/qcr373/ap``,
+also set ``boot_flash`` to the full physical size, including the header.
 
 .. code-block:: devicetree
 
    &app_xip {
-           reg = <0xb0000000 0x003ff000>;
+           reg = <0xb0000000 (DT_SIZE_M(4) - DT_SIZE_K(4))>;
+   };
+
+   &boot_flash {
+           reg = <0 DT_SIZE_M(4)>;
    };
 
 The runner uses QConn Flash v2.0.7 from ``hal_qualcomm`` to program the board through its
