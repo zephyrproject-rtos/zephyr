@@ -385,6 +385,17 @@ therefore have the same behavior of a boolean"
 -doc_end
 
 #
+# Series 15.
+#
+
+-doc_begin="Z_CBPRINTF_PACK_ARG2 terminates its if ... else if chains with an else
+clause that only holds a comment saying why no action is taken. A comment in a
+macro definition is not part of the expansion, so the clause is reported as
+having no effect at every use of the macro although it complies with the rule."
+-config=MC3A2.R15.7,reports+={safe, "any_area(^.*has no effect.*$&&any_loc(any_exp(macro(^Z_CBPRINTF_PACK_ARG2$))))"}
+-doc_end
+
+#
 # Series 16.
 #
 
