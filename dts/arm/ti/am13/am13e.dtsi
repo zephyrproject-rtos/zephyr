@@ -11,6 +11,42 @@
 
 / {
 	soc {
+		adc0: adc@40000000 {
+			compatible = "ti,mspm33-hsadc";
+			reg = <0x40000000 0x2000>, <0x4000a000 0x1000>;
+			reg-names = "ctrl", "result";
+			interrupts = <8 0>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK>;
+			#io-channel-cells = <1>;
+			ti,num-channels = <32>;
+			ti,clk-prescale = <2>;
+			status = "disabled";
+		};
+
+		adc1: adc@40002000 {
+			compatible = "ti,mspm33-hsadc";
+			reg = <0x40002000 0x2000>, <0x4000b000 0x1000>;
+			reg-names = "ctrl", "result";
+			interrupts = <13 0>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK>;
+			#io-channel-cells = <1>;
+			ti,num-channels = <32>;
+			ti,clk-prescale = <2>;
+			status = "disabled";
+		};
+
+		adc2: adc@40004000 {
+			compatible = "ti,mspm33-hsadc";
+			reg = <0x40004000 0x2000>, <0x4000c000 0x1000>;
+			reg-names = "ctrl", "result";
+			interrupts = <18 0>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK>;
+			#io-channel-cells = <1>;
+			ti,num-channels = <32>;
+			ti,clk-prescale = <2>;
+			status = "disabled";
+		};
+
 		pinctrl: pin-controller@400cc000 {
 			compatible = "ti,mspm0-pinctrl";
 			reg = <0x400cc000 0x400>;
