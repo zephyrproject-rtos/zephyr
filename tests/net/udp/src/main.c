@@ -139,11 +139,12 @@ static enum net_verdict test_ok(struct net_conn *conn,
 				union net_proto_header *proto_hdr,
 				void *user_data)
 {
-	k_sem_give(&recv_lock);
-
 	fail = false;
 
 	returned_ud = user_data;
+
+	/* Wake the test thread only after the results are set */
+	k_sem_give(&recv_lock);
 
 	net_pkt_unref(pkt);
 
