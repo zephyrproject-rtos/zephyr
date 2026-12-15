@@ -95,9 +95,11 @@ __syscall k_ticks_t k_sleep_ticks(k_timeout_t timeout);
 /* Past the clamp, ceil(t * to_hz / hz) without exceeding 32 bits: split the
  * division so the whole seconds are scaled separately from the remainder.
  */
-#define Z_SLEEP_SPLIT(t, to_hz)                                             \
-	(((t) / Z_SLEEP_TICK_HZ) * (to_hz) +                                \
-	 DIV_ROUND_UP(((t) % Z_SLEEP_TICK_HZ) * (to_hz), Z_SLEEP_TICK_HZ))
+static ALWAYS_INLINE uint32_t z_sleep_ticks_split(uint32_t t, uint32_t to_hz)
+{
+	return ((t / Z_SLEEP_TICK_HZ) * to_hz) +
+	       DIV_ROUND_UP((t % Z_SLEEP_TICK_HZ) * to_hz, Z_SLEEP_TICK_HZ);
+}
 
 static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_ms(k_ticks_t ticks)
 {
@@ -128,7 +130,7 @@ static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_ms(k_ticks_t ticks)
 	}
 
 	if (Z_SLEEP_NO_OVERFLOW(MSEC_PER_SEC)) {
-		ms = Z_SLEEP_SPLIT(t, MSEC_PER_SEC);
+		ms = z_sleep_ticks_split(t, MSEC_PER_SEC);
 		return (int32_t)ms;
 	}
 
@@ -185,7 +187,7 @@ static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_us(k_ticks_t ticks)
 	}
 
 	if (Z_SLEEP_NO_OVERFLOW(USEC_PER_SEC)) {
-		us = Z_SLEEP_SPLIT(t, USEC_PER_SEC);
+		us = z_sleep_ticks_split(t, USEC_PER_SEC);
 		return (int32_t)us;
 	}
 
