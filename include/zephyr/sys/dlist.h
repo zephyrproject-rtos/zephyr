@@ -75,8 +75,8 @@ typedef struct _dnode sys_dnode_t;
  * @param __dn A sys_dnode_t pointer to peek each node of the list
  */
 #define SYS_DLIST_FOR_EACH_NODE(__dl, __dn)				\
-	for (__dn = sys_dlist_peek_head(__dl); __dn != NULL;		\
-	     __dn = sys_dlist_peek_next(__dl, __dn))
+	for ((__dn) = sys_dlist_peek_head(__dl); (__dn) != NULL;	\
+	     (__dn) = sys_dlist_peek_next(__dl, __dn))
 
 /**
  * @brief Provide the primitive to iterate on a list, from a node in the list
@@ -99,10 +99,10 @@ typedef struct _dnode sys_dnode_t;
  *             it contains the starting node, or NULL to start from the head
  */
 #define SYS_DLIST_ITERATE_FROM_NODE(__dl, __dn) \
-	for (__dn = __dn ? sys_dlist_peek_next_no_check(__dl, __dn) \
-			 : sys_dlist_peek_head(__dl); \
-	     __dn != NULL; \
-	     __dn = sys_dlist_peek_next(__dl, __dn))
+	for ((__dn) = (__dn) ? sys_dlist_peek_next_no_check(__dl, __dn) \
+			     : sys_dlist_peek_head(__dl); \
+	     (__dn) != NULL; \
+	     (__dn) = sys_dlist_peek_next(__dl, __dn))
 
 /**
  * @brief Provide the primitive to safely iterate on a list
