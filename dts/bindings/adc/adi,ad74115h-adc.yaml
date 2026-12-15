@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Analog Devices AD74115H ADC
+
+  Child node of an "adi,ad74115h" node. ADC channel 0 is the primary ADC
+  conversion. With the voltage input channel function it measures 0 V to
+  12 V with 16-bit resolution, so its channel node uses
+  zephyr,reference = "ADC_REF_INTERNAL", zephyr,vref-mv = <12000> and
+  zephyr,resolution = <16>.
+
+compatible: "adi,ad74115h-adc"
+
+include: adc-controller.yaml
+
+properties:
+  "#io-channel-cells":
+    const: 1
+
+io-channel-cells:
+  - input
