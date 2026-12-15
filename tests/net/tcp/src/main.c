@@ -137,6 +137,7 @@ static enum test_case_no {
 	TEST_CLIENT_RTT = 34,
 	TEST_SERVER_RTT = 35,
 	TEST_CLIENT_SACK = 36,
+	TEST_CLIENT_CWND = 37,
 } test_case_no;
 
 static enum test_state t_state;
@@ -324,6 +325,9 @@ static uint8_t tcp_sack_syn_options[8] = {
 	0x01, 0x01, /* NOP, NOP */
 	0x04, 0x02 /* SACK permitted */ };
 
+/* Options on the SYN-ACK of the congestion window tests: no SACK */
+static uint8_t tcp_mss_syn_options[4] = {0x02, 0x04, 0x00, TESTER_SACK_MSS /* Max segment */};
+
 /* Options on the other segments of the SACK tests */
 static uint8_t tester_sack_opts[4 + (NET_TCP_SACK_MAX_BLOCKS * NET_TCP_SACK_BLOCK_SIZE)];
 static uint8_t tester_sack_opts_len;
@@ -375,6 +379,12 @@ static uint8_t tester_options(uint8_t flags, const uint8_t **opts)
 
 		*opts = tester_sack_opts;
 		return tester_sack_opts_len;
+	case TEST_CLIENT_CWND:
+		if ((flags & SYN) != 0) {
+			*opts = tcp_mss_syn_options;
+			return sizeof(tcp_mss_syn_options);
+		}
+		break;
 	default:
 		break;
 	}
@@ -835,6 +845,7 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 		break;
 	case TEST_CLIENT_RTT:
 	case TEST_CLIENT_SACK:
+	case TEST_CLIENT_CWND:
 		handle_rtt_client(pkt, &th);
 		break;
 	case TEST_SERVER_RTT:
@@ -3209,6 +3220,105 @@ ZTEST(net_tcp, test_client_zero_window_reopen_after_close)
 	zassert_not_null(reply, "Failed to prepare RST");
 	zassert_ok(net_recv_data(net_iface, reply), "Failed to send RST");
 	k_msleep(10);
+}
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+/* Full-sized segments in flight in the congestion window test */
+#define CWND_TEST_SEGMENTS 6U
+
+/* Run the losses of test_client_cwnd_rto_in_fast_recovery on a new
+ * connection. The first segment and segment acked_segs are lost.
+ */
+static void cwnd_rto_in_fast_recovery(uint32_t acked_segs)
+{
+	static const uint8_t data[TESTER_SACK_MSS];
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t mss;
+	uint32_t base;
+	int ret;
+
+	tester_win = NET_IPV6_MTU;
+	ctx = rtt_connect_as(TEST_CLIENT_CWND, 70U, false);
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	zassert_equal(mss, TESTER_SACK_MSS, "MSS %u", mss);
+	zassert_false(conn->sack_perm, "SACK negotiated");
+
+	/* Open the congestion window, so that all segments are sent at once */
+	conn->ca.cwnd = 16U * mss;
+	conn->ca.ssthresh = conn->ca.cwnd;
+
+	base = conn->seq;
+	rtt_hold = true;
+	rtt_segments = 0U;
+	for (uint32_t i = 0U; i < CWND_TEST_SEGMENTS; i++) {
+		ret = net_context_send(ctx, data, mss, NULL, K_NO_WAIT, NULL);
+		zassert_equal(ret, (int)mss, "Failed to send data (%d)", ret);
+	}
+
+	zassert_equal(rtt_segments, CWND_TEST_SEGMENTS, "%u segments sent", rtt_segments);
+
+	/* The segments after the first loss bring three duplicate ACKs */
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base);
+	}
+
+	zassert_equal(rtt_segments, CWND_TEST_SEGMENTS + 1U, "No fast retransmit");
+	zassert_equal(rtt_last_seq, base, "Fast retransmit of %u", rtt_last_seq - base);
+	zexpect_equal(conn->ca.pending_fast_retransmit_bytes, CWND_TEST_SEGMENTS * mss,
+		      "Not in fast recovery (%u bytes)", conn->ca.pending_fast_retransmit_bytes);
+
+	/* The fast retransmit is lost. One RTO, the next one comes after
+	 * 1.5 times as long.
+	 */
+	k_msleep((net_tcp_get_rto(conn) * 5U) / 4U);
+	zassert_equal(rtt_segments, CWND_TEST_SEGMENTS + 2U, "No retransmission after the RTO");
+	zexpect_equal(rtt_last_seq, base, "Retransmission of %u", rtt_last_seq - base);
+	zexpect_equal(conn->ca.cwnd, mss, "cwnd %u after the RTO", conn->ca.cwnd);
+
+	/* The retransmission arrives, the next loss stops the ACK */
+	rtt_segments = 0U;
+	rtt_inject_ack(base + (acked_segs * mss));
+
+	zexpect_equal(conn->ca.pending_fast_retransmit_bytes, 0U,
+		      "Fast recovery kept across the RTO (%u bytes)",
+		      conn->ca.pending_fast_retransmit_bytes);
+	zexpect_equal(conn->ca.cwnd, 2U * mss, "cwnd %u, expected %u", conn->ca.cwnd, 2U * mss);
+	zexpect_equal(rtt_segments, 2U, "%u segments sent after the ACK of %u", rtt_segments,
+		      acked_segs);
+	if (rtt_segments > 0U) {
+		zexpect_equal(rtt_tx_seq[0], base + (acked_segs * mss), "Sent %u",
+			      rtt_tx_seq[0] - base);
+	}
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+#endif /* CONFIG_NET_TCP_FAST_RETRANSMIT && CONFIG_NET_TCP_CONGESTION_AVOIDANCE */
+
+/* Test case scenario IPv4, the peer does not offer SACK
+ *   send 6 segments, the first one is lost,
+ *   the segments after it bring three duplicate ACKs,
+ *   expect a fast retransmit of the first segment, which is lost too,
+ *   expect the first segment again after the RTO,
+ *   the peer acknowledges the segments up to a second loss,
+ *   expect the RTO to have ended the fast recovery (RFC 6582 section 3.2,
+ *   step 4: exit the fast recovery procedure), so that cwnd starts again
+ *   from the loss window of 1 MSS (RFC 5681 section 3.1) and the ACK adds
+ *   1 MSS: a cwnd of 2 MSS and two segments sent.
+ *   Run it with the second loss right after the first segment (an ACK of
+ *   one segment) and one segment later (an ACK of two segments).
+ */
+ZTEST(net_tcp, test_client_cwnd_rto_in_fast_recovery)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_CONGESTION_AVOIDANCE);
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+	cwnd_rto_in_fast_recovery(1U);
+	cwnd_rto_in_fast_recovery(2U);
+#endif
 }
 
 #if defined(CONFIG_NET_TCP_SACK_RECV) || defined(CONFIG_NET_TCP_SACK_SEND)
