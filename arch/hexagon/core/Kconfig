@@ -116,7 +116,8 @@ config HEXAGON_MMU_DEVICE_L2_TABLES
 	  L2 tables for device mappings outside KERNEL_VM, one per 4MB slot that
 	  holds devices. A mapping covering a whole free slot uses a 4MB block
 	  instead. Set it to 0 with HEXAGON_MMU_DEVICE_BLOCK_FALLBACK to map
-	  devices with 4MB blocks only.
+	  devices with 4MB blocks only. Raise it if HEXAGON_MMU_TABLE_STATS
+	  reports fallback blocks.
 
 choice HEXAGON_MMU_DEVICE_PAGE
 	prompt "Page size of device L2 tables"
@@ -184,5 +185,13 @@ config HEXAGON_MMU_DOMAIN_L2_TABLES
 	  and keeps it until the domain is deinitialized. Raise it if adding a
 	  partition or thread to a domain fails with -ENOMEM. It never runs out
 	  at HEXAGON_MAX_MEM_DOMAINS times KERNEL_VM_SIZE / 4MB tables.
+	  HEXAGON_MMU_TABLE_STATS shows the peak.
+
+config HEXAGON_MMU_TABLE_STATS
+	bool "Page table statistics"
+	depends on HEXAGON_MMU
+	help
+	  Track page table pool usage, read with hexagon_mmu_table_stats_get().
+	  Enable it to size HEXAGON_MAX_MEM_DOMAINS and the L2 table pools.
 
 endif # CPU_HAS_MMU

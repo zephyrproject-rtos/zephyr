@@ -21,6 +21,7 @@
 #include <zephyr/kernel/mm.h>
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/arch/hexagon/mmu.h>
 #include <kernel_internal.h>
 #include <mmu.h>
 #include <hexagon_vm.h>
@@ -67,7 +68,17 @@ uint32_t hexagon_kernel_l1[HEXAGON_MMU_L1_ENTRIES] __aligned(HEXAGON_MMU_L1_TABL
 
 hexagon_kernel_vm_l2_t hexagon_kernel_vm_l2 __aligned(HEXAGON_MMU_L2_TABLE_SIZE);
 
-/* Identity map [start, end), keeping pages already mapped by an earlier region */
+/* Updated under the pool locks */
+struct hexagon_mmu_table_stats hexagon_stats;
+
+#ifdef CONFIG_HEXAGON_MMU_TABLE_STATS
+void hexagon_mmu_table_stats_get(struct hexagon_mmu_table_stats *stats)
+{
+	*stats = hexagon_stats;
+}
+#endif
+
+/* Pages an earlier region already mapped are kept */
 static void hexagon_kernel_map_pages(uintptr_t start, uintptr_t end, uint32_t perms)
 {
 	for (uintptr_t va = ROUND_DOWN(start, CONFIG_MMU_PAGE_SIZE); va < end;
@@ -205,6 +216,9 @@ static uint32_t *hexagon_device_l2_alloc(void)
 #if CONFIG_HEXAGON_MMU_DEVICE_L2_TABLES > 0
 	if (hexagon_device_l2_used < CONFIG_HEXAGON_MMU_DEVICE_L2_TABLES) {
 		hexagon_device_l2_used++;
+		if (IS_ENABLED(CONFIG_HEXAGON_MMU_TABLE_STATS)) {
+			hexagon_stats.device_l2_tables = hexagon_device_l2_used;
+		}
 		return hexagon_device_l2[hexagon_device_l2_used - 1U];
 	}
 #endif
@@ -291,6 +305,9 @@ static int hexagon_device_map(uintptr_t va, size_t size, uint32_t perms, uint32_
 			bool whole = (page == slot) && (slot_end == (slot + HEXAGON_MMU_L1_SIZE));
 
 			l2 = whole ? NULL : hexagon_device_l2_alloc();
+			if (!whole && (l2 == NULL) && IS_ENABLED(CONFIG_HEXAGON_MMU_TABLE_STATS)) {
+				hexagon_stats.device_fallback_blocks++;
+			}
 			*pde = (l2 == NULL) ? HEXAGON_BLOCK_PDE((uint32_t)slot, perms, cache_attr)
 					    : hexagon_l2_to_pde_sized(l2, HEXAGON_DEVICE_PDE_S);
 		}
