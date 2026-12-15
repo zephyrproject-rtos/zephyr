@@ -170,6 +170,12 @@ static void z_hexagon_exception_handler(unsigned int event_num,
 		return;
 	}
 
+	if (IS_ENABLED(CONFIG_DEMAND_PAGING) &&
+	    hexagon_mmu_page_fault(ctx->badva, cause, (ctx->gsr & BIT(HEXAGON_VM_GSR_UM_BIT)) != 0U,
+				   (ctx->gsr & BIT(HEXAGON_VM_GSR_IE_BIT)) != 0U)) {
+		return;
+	}
+
 	LOG_ERR("exception: cause=0x%x pc=0x%x", cause, ctx->gelr);
 
 	if ((cause == (uint32_t)HEXAGON_CAUSE_STACK_LIMIT) ||

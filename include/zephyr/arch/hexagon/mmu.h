@@ -17,6 +17,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/sys/util_macro.h>
+
+/* arch_page_info_get() flags */
+#define ARCH_DATA_PAGE_LOADED     BIT(0)
+#define ARCH_DATA_PAGE_ACCESSED   BIT(1)
+#define ARCH_DATA_PAGE_DIRTY      BIT(2)
+#define ARCH_DATA_PAGE_NOT_MAPPED BIT(3)
+
+/* Backing store locations of anonymous pages never paged in */
+#define ARCH_UNPAGED_ANON_ZERO   0xFFFFF000U
+#define ARCH_UNPAGED_ANON_UNINIT 0xFFFFE000U
 
 /** @brief Page table usage, see CONFIG_HEXAGON_MMU_TABLE_STATS. */
 struct hexagon_mmu_table_stats {
