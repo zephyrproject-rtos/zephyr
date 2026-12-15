@@ -2507,4 +2507,43 @@ ZTEST(net_iface, test_hotpluggable_callback)
 	net_mgmt_del_event_callback(&hotplug_deadlock_cb);
 }
 
+static int hotplug_recv_status;
+static struct net_pkt *hotplug_recv_pkt;
+
+static void hotplug_recv_cb(struct net_context *context, struct net_pkt *pkt,
+			    union net_ip_header *ip_hdr,
+			    union net_proto_header *proto_hdr,
+			    int status, void *user_data)
+{
+	hotplug_recv_status = status;
+	hotplug_recv_pkt = pkt;
+	k_sem_give(&hotplug_called);
+}
+
+ZTEST(net_iface, test_hotpluggable_context_wakeup)
+{
+	struct net_if *hotplug = NET_IF_GET(hotplug_dev, 0);
+	struct net_context *context;
+
+	zassert_equal(net_if_register(hotplug), 0, "Cannot register");
+	zassert_equal(net_context_get(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &context),
+		      0, "Cannot get a context");
+	net_context_bind_iface(context, hotplug);
+	zassert_equal(net_context_recv(context, hotplug_recv_cb, K_NO_WAIT, NULL), 0,
+		      "Cannot receive");
+
+	hotplug_recv_status = 0;
+	hotplug_recv_pkt = NULL;
+	k_sem_reset(&hotplug_called);
+
+	zassert_equal(net_if_unregister(hotplug), 0, "Cannot unregister");
+
+	zassert_equal(k_sem_take(&hotplug_called, K_MSEC(WAIT_TIME)), 0,
+		      "The receive callback did not run");
+	zassert_equal(hotplug_recv_status, -ENODEV, "Wrong status (%d)", hotplug_recv_status);
+	zassert_is_null(hotplug_recv_pkt, "The callback got a packet");
+
+	net_context_put(context);
+}
+
 ZTEST_SUITE(net_iface, NULL, iface_setup, NULL, NULL, iface_teardown);

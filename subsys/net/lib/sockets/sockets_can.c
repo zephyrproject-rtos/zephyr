@@ -100,6 +100,33 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 	struct net_pkt *clone = NULL;
 	int i;
 
+	if (pkt == NULL) {
+		if (!net_context_is_used(ctx)) {
+			return;
+		}
+
+		/* The interface of this context was removed. The context
+		 * itself is meant here, as no frame selects a receiver.
+		 */
+		if (ctx->cond.lock != NULL) {
+			(void)k_mutex_lock(ctx->cond.lock, K_FOREVER);
+		}
+
+		if (status < 0) {
+			sock_set_error(ctx, -status);
+		}
+
+		k_fifo_cancel_wait(&ctx->recv_q);
+
+		if (ctx->cond.lock != NULL) {
+			(void)k_mutex_unlock(ctx->cond.lock);
+		}
+
+		k_condvar_signal(&ctx->cond.recv);
+
+		return;
+	}
+
 	for (i = 0; i < ARRAY_SIZE(receivers); i++) {
 		struct can_frame *zframe =
 			(struct can_frame *)net_pkt_data(pkt);
@@ -305,6 +332,12 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 		return -1;
 	}
 
+	/* The queued frames are read first, then the error is reported */
+	if (sock_is_error(ctx) && k_fifo_is_empty(&ctx->recv_q)) {
+		errno = sock_get_error(ctx);
+		return -1;
+	}
+
 	if (flags & ZSOCK_MSG_PEEK) {
 		int ret;
 
@@ -333,7 +366,7 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 	}
 
 	if (!pkt) {
-		errno = EAGAIN;
+		errno = sock_is_error(ctx) ? sock_get_error(ctx) : EAGAIN;
 		return -1;
 	}
 

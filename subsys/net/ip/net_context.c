@@ -6428,9 +6428,16 @@ static bool context_is_pinned(struct net_context *context)
 	return IS_ENABLED(CONFIG_NET_SOCKETS_CAN) && family == NET_AF_CAN;
 }
 
+struct iface_removed {
+	struct net_if *iface;
+	/* The contexts whose readers have to be woken */
+	ATOMIC_DEFINE(wake, NET_MAX_CONTEXT);
+};
+
 static void context_iface_removed(struct net_context *context, void *user_data)
 {
-	struct net_if *iface = user_data;
+	struct iface_removed *removed = user_data;
+	struct net_if *iface = removed->iface;
 	net_sa_family_t family = net_context_get_family(context);
 	struct net_if *def;
 
@@ -6440,6 +6447,13 @@ static void context_iface_removed(struct net_context *context, void *user_data)
 
 	if (context_is_pinned(context)) {
 		context->flags |= NET_CONTEXT_IFACE_REMOVED;
+
+		/* The TCP contexts were closed before, and that wakes them */
+		if (context->recv_cb != NULL &&
+		    net_context_get_type(context) != NET_SOCK_STREAM) {
+			atomic_set_bit(removed->wake, context - contexts);
+		}
+
 		return;
 	}
 
@@ -6456,9 +6470,42 @@ static void context_iface_removed(struct net_context *context, void *user_data)
 
 void net_context_iface_removed(struct net_if *iface)
 {
+	struct iface_removed removed = { .iface = iface };
+
 	net_tcp_close_all_for_iface(iface);
 
-	net_context_foreach(context_iface_removed, iface);
+	net_context_foreach(context_iface_removed, &removed);
+
+	/* A thread may be blocked in recv() or poll() on a context that was
+	 * flagged. A call with no packet and an error wakes it. The receive
+	 * callback of a socket takes the lock of the socket, and a socket call
+	 * takes that lock before the lock of the context. So call it with no
+	 * context lock held, as the RX path does.
+	 */
+	for (int i = 0; i < NET_MAX_CONTEXT; i++) {
+		struct net_context *context = &contexts[i];
+		net_context_recv_cb_t recv_cb = NULL;
+		void *user_data = NULL;
+
+		if (!atomic_test_bit(removed.wake, i)) {
+			continue;
+		}
+
+		k_mutex_lock(&context->lock, K_FOREVER);
+
+		if (net_context_is_used(context) &&
+		    (context->flags & NET_CONTEXT_IFACE_REMOVED) != 0U &&
+		    net_context_get_iface(context) == iface) {
+			recv_cb = context->recv_cb;
+			user_data = context->user_data;
+		}
+
+		k_mutex_unlock(&context->lock);
+
+		if (recv_cb != NULL) {
+			recv_cb(context, NULL, NULL, NULL, -ENODEV, user_data);
+		}
+	}
 }
 
 const char *net_context_state(struct net_context *context)
