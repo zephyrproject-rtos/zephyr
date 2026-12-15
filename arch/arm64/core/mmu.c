@@ -1273,7 +1273,7 @@ void z_arm64_mm_init(bool is_primary_core)
 {
 	unsigned int flags = 0U;
 
-	__ASSERT(GET_EL(read_currentel()) == MODE_EL1,
+	__ASSERT(get_current_el() == MODE_EL1,
 		 "Exception level not EL1, MMU not enabled!\n");
 
 	/* Ensure that MMU is already not enabled */
@@ -1441,7 +1441,7 @@ int arch_mem_unmap(void *addr, size_t size)
 int arch_page_phys_get(void *virt, uintptr_t *phys)
 {
 	uint64_t par;
-	int key;
+	unsigned int key;
 
 	key = arch_irq_lock();
 	/* Translate for an EL1 read, the result goes to PAR_EL1. */
