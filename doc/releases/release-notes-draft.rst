@@ -79,6 +79,11 @@ Libraries / Subsystems
   * xtensa: Suspend-to-RAM (:kconfig:option:`CONFIG_PM_S2RAM`) is now supported on
     single-core Xtensa targets that build the Zephyr reset vector.
 
+* Base64
+
+  * :c:func:`base64url_encode` and :c:func:`base64url_decode` for the URL and filename safe
+    alphabet of RFC 4648 section 5.
+
 * Bluetooth
 
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service
