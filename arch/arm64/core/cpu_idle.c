@@ -20,6 +20,7 @@ void arch_cpu_idle(void)
 	sys_trace_idle();
 #endif
 
+	/* Complete all memory accesses before entering the low-power state. */
 	__asm__ volatile("dsb sy" : : : "memory");
 	wfi();
 
@@ -40,6 +41,7 @@ void arch_cpu_atomic_idle(unsigned int key)
 
 	disable_irq();
 
+	/* Make sure that the interrupt mask is in effect before waiting. */
 	__asm__ volatile("isb" : : : "memory");
 	wfe();
 
