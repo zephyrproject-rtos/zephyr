@@ -534,7 +534,7 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 		.fb_ptr = MCUX_DCNANO_LCDIF_FRAMEBUFFER(n),			\
 	};									\
 	DEVICE_DT_INST_DEFINE(n,						\
-		&mcux_dcnano_lcdif_init,					\
+		mcux_dcnano_lcdif_init,						\
 		NULL,								\
 		&mcux_dcnano_lcdif_data_##n,					\
 		&mcux_dcnano_lcdif_config_##n,					\

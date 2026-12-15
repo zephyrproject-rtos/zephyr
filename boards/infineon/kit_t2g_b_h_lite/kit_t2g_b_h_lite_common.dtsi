@@ -54,8 +54,7 @@
 	};
 };
 
-uart0: &scb0 {
-	compatible = "infineon,uart";
+uart0: &scb0_uart {
 	current-speed = <115200>;
 
 	/* UART pins */

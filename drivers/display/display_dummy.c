@@ -128,7 +128,7 @@ static DEVICE_API(display, dummy_display_api) = {
 									\
 	static struct dummy_display_data dd_data_##n;			\
 									\
-	DEVICE_DT_INST_DEFINE(n, &dummy_display_init, NULL,		\
+	DEVICE_DT_INST_DEFINE(n, dummy_display_init, NULL,		\
 			      &dd_data_##n,				\
 			      &dd_config_##n,				\
 			      POST_KERNEL,				\

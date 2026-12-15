@@ -1297,6 +1297,12 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv4_fragments)
 
 	local_in_test_start(&match_echo_request.test);
 
+	/* The fragments are given to the IP input, so the reassembled packet is
+	 * all that the receive rules could get. They are for frames with their
+	 * link layer header, which it does not have, and must not see it.
+	 */
+	npf_append_recv_rule(&npf_default_drop);
+
 	/* The first fragment holds the ICMP header but must not be filtered */
 	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, NET_IPV4_MORE_FRAG_MASK, msg,
 			   TEST_ICMP_MSG_LEN);
@@ -1308,9 +1314,10 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv4_fragments)
 	local_in_test_input(NET_AF_INET, data, len, len);
 
 	/* The reassembled packet is given to the IP input by the RX thread */
-	zassert_true(WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U,
-			      USEC_PER_SEC, k_msleep(1)));
+	(void)WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U, USEC_PER_SEC,
+		       k_msleep(1));
 
+	zassert_true(npf_remove_recv_rule(&npf_default_drop));
 	result = local_in_test_stop();
 	zassert_local_in_matched(result);
 }
@@ -1404,6 +1411,12 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
 
 	local_in_test_start(&match_echo_request.test);
 
+	/* The fragments are given to the IP input, so the reassembled packet is
+	 * all that the receive rules could get. They are for frames with their
+	 * link layer header, which it does not have, and must not see it.
+	 */
+	npf_append_recv_rule(&npf_default_drop);
+
 	/* The first fragment holds the ICMPv6 header but must not be filtered */
 	memcpy(data, &hdr, sizeof(hdr));
 	memcpy(&data[sizeof(hdr)], frag_hdr, sizeof(frag_hdr));
@@ -1418,9 +1431,10 @@ ZTEST(net_pkt_filter_test_suite, test_npf_icmpv6_fragments)
 	local_in_test_input(NET_AF_INET6, data, len, len);
 
 	/* The reassembled packet is given to the IP input by the RX thread */
-	zassert_true(WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U,
-			      USEC_PER_SEC, k_msleep(1)));
+	(void)WAIT_FOR(local_in_result.matched + local_in_result.unmatched > 0U, USEC_PER_SEC,
+		       k_msleep(1));
 
+	zassert_true(npf_remove_recv_rule(&npf_default_drop));
 	result = local_in_test_stop();
 	zassert_local_in_matched(result);
 }

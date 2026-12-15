@@ -52,12 +52,21 @@ void riscv_aia_irq_enable(uint32_t irq)
 
 	__ASSERT_NO_MSG(riscv_aia_src_is_valid(aplic, src));
 
+	/*
+	 * The identity is enabled in the interrupt file of the hart that runs
+	 * this code, so that is the hart the source must be routed to. Keep the
+	 * thread on that hart between the two steps.
+	 */
+	unsigned int key = arch_irq_lock();
+
 #ifdef CONFIG_RISCV_IMSIC
 	riscv_imsic_enable_eiid(src);
 #endif
 #ifdef CONFIG_RISCV_APLIC_MSI
-	riscv_aplic_msi_route(aplic, src, 0, src);
+	riscv_aplic_msi_route(aplic, src, arch_curr_cpu()->id, src);
 #endif
+
+	arch_irq_unlock(key);
 
 	riscv_aplic_enable_src(aplic, src, true);
 }
@@ -82,11 +91,11 @@ int riscv_aia_irq_is_enabled(uint32_t irq)
 
 	__ASSERT_NO_MSG(riscv_aia_src_is_valid(riscv_aplic_get_dev(), src));
 
-#ifdef CONFIG_RISCV_IMSIC
-	return riscv_imsic_is_enabled(src);
-#else
+	/*
+	 * All harts share the enable bit of the source in the APLIC, while the
+	 * one of the identity in the IMSIC belongs to the hart that enabled it.
+	 */
 	return riscv_aplic_is_enabled(src);
-#endif
 }
 
 void riscv_aia_set_priority(uint32_t irq, uint32_t prio)

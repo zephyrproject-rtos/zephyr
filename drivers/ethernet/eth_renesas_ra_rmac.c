@@ -593,7 +593,7 @@ static struct eswm_renesas_ra_config eswm_config = {
 	.ethphyclk_enable =
 		DT_INST_FOREACH_CHILD_STATUS_OKAY_SEP(0, ETH_USE_INTERNAL_PHY_CLK, (||)),
 	.pin_cfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),
-	.en_irq = &renesas_ra_eswm_init_irq,
+	.en_irq = renesas_ra_eswm_init_irq,
 };
 DEVICE_DT_INST_DEFINE(0, renesas_ra_eswm_init, NULL, &eswm_data, &eswm_config, POST_KERNEL,
 		      CONFIG_ETH_INIT_PRIORITY, NULL);

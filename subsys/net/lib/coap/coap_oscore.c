@@ -408,6 +408,28 @@ static int discard_outer_class_e_options(uint8_t *msg, uint32_t *msg_len)
 	return 0;
 }
 
+/* RFC 8613 Section 8.2, step 2: the context is found by the 'kid',
+ * "additionally using the 'kid context', if present".
+ */
+static bool context_has_identity(const struct coap_oscore_context *ctx, const uint8_t *kid,
+				 uint8_t kid_len, const uint8_t *id_context, uint8_t id_context_len)
+{
+	if (ctx->recipient_id_len != kid_len) {
+		return false;
+	}
+
+	if (kid_len > 0U && memcmp(ctx->recipient_id, kid, kid_len) != 0) {
+		return false;
+	}
+
+	if (id_context_len == 0U) {
+		return true;
+	}
+
+	return ctx->id_context_len == id_context_len &&
+	       memcmp(ctx->id_context, id_context, id_context_len) == 0;
+}
+
 int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 		       uint32_t oscore_msg_len, uint8_t *coap_msg, uint32_t *coap_msg_len,
 		       struct coap_oscore_context **ctx, uint8_t *error_code,
@@ -486,11 +508,8 @@ int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 			continue;
 		}
 
-		if (oscore_ctx_pool[i].recipient_id_len == kid_len &&
-		    oscore_ctx_pool[i].id_context_len == id_context_len &&
-		    (kid_len == 0U || memcmp(oscore_ctx_pool[i].recipient_id, kid, kid_len) == 0) &&
-		    (id_context_len == 0U ||
-		     memcmp(oscore_ctx_pool[i].id_context, id_context, id_context_len) == 0)) {
+		if (context_has_identity(&oscore_ctx_pool[i], kid, kid_len, id_context,
+					 id_context_len)) {
 			identity_match_found = true;
 			context_candidates[i] = true;
 		} else {

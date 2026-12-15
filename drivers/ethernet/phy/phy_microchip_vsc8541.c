@@ -723,7 +723,7 @@ static int phy_mc_vsc8541_init(const struct device *dev)
                                                                                                   \
 	static struct mc_vsc8541_data mc_vsc8541_##n##_data;                                      \
                                                                                                   \
-	DEVICE_DT_INST_DEFINE(n, &phy_mc_vsc8541_init, NULL, &mc_vsc8541_##n##_data,              \
+	DEVICE_DT_INST_DEFINE(n, phy_mc_vsc8541_init, NULL, &mc_vsc8541_##n##_data,               \
 			      &mc_vsc8541_##n##_config, POST_KERNEL, CONFIG_PHY_INIT_PRIORITY,    \
 			      &mc_vsc8541_phy_api);
 

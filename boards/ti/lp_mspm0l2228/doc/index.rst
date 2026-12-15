@@ -53,7 +53,7 @@ Features:
 - Temperature sensor circuit
 - Light sensor circuit
 - External OPA2365 (default buffer mode) for ADC (up to 4 Msps) evaluation
-- Onboard 32.768-kHz and 40-MHz crystals
+- Onboard 32.768-kHz and 32-MHz crystals
 - RC filter for ADC input (unpopulated by default)
 
 Details on the MSPM0L2228 LaunchPad can be found on the `TI LP_MSPM0L2228 Product Page`_.
@@ -84,8 +84,8 @@ MSPM0L2228 LaunchPad using the steps mentioned below.
 Flashing
 ========
 
-Open OCD is used to program the flash memory on the devices. It may be necessary in
-earlier versions to use a branch of open OCD onto the device.
+OpenOCD is used to program the flash memory on the devices. It may be necessary in
+earlier versions to use a branch of OpenOCD onto the device.
 
 Before OpenOCD is public, one can clone `This Repo <https://github.com/openocd-org/openocd.git>`_,
 and then this can be built with

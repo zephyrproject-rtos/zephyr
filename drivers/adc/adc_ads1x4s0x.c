@@ -1183,7 +1183,7 @@ static int ads1x4s0x_read(const struct device *dev, const struct adc_sequence *s
 	adc_context_lock(&data->ctx, false, NULL);
 	result = ads1x4s0x_adc_start_read(dev, sequence, false);
 
-	while (result == 0 && k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0) {
+	while (k_sem_take(&data->ctx.sync, K_NO_WAIT) != 0 && result == 0) {
 		result = ads1x4s0x_adc_perform_read(dev);
 	}
 

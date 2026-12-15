@@ -242,6 +242,11 @@ static int spi_bflb_configure_freqs(const struct device *dev, const struct spi_c
 	uint32_t tmp;
 	uint32_t tmpb;
 	uint32_t clkdiv = 0;
+
+	if (config->frequency == 0U) {
+		return -EINVAL;
+	}
+
 #if defined(CONFIG_SOC_SERIES_BL616CL)
 	const struct device *clock_ctrl =  DEVICE_DT_GET_ANY(bflb_clock_controller);
 

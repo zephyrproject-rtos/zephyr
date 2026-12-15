@@ -430,6 +430,8 @@ static DEVICE_API(i2c, i2c_ambiq_driver_api) = {
 #ifdef CONFIG_PM_DEVICE
 static int i2c_ambiq_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_ambiq_config *config = dev->config;
 	struct i2c_ambiq_data *data = dev->data;
 	int ret;

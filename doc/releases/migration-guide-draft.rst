@@ -320,6 +320,24 @@ Boards
   * ``ubx_evk_iris_w1_fidelex/rw612`` → ``ubx_evk_iris_w1@fidelix/rw612``
   * ``weact_stm32h5_core`` → ``weact_stm32h562_core``
 
+* The in-tree Infineon boards now select the mode of a Serial Communication Block (SCB) by
+  enabling one of its mode children, :dtcompatible:`infineon,scb-uart`,
+  :dtcompatible:`infineon,scb-i2c` or :dtcompatible:`infineon,scb-spi`, instead of overriding
+  ``compatible`` on the SCB node. The boards' labels, such as ``uart3`` or ``i2c0``, now name the
+  child that holds the mode configuration, and so do the chosen nodes that use them. Application
+  overlays that reference the SCB node directly must be updated:
+
+  * Properties of the mode, such as ``current-speed``, ``pinctrl-0``, ``clocks`` or ``dmas``,
+    go on the board's label or on the child (``&scb3_uart``), not on ``&scb3``.
+  * Enable the child, not the SCB node: ``&scb3_uart { status = "okay"; };``.
+  * Do not give ``&scb3`` a board label that now belongs to the child, as in
+    ``uart3: &scb3 { ... };``.
+  * Do not override ``compatible`` on an SCB whose mode child the board already enables. To use
+    that SCB in another mode, disable the board's child and enable the one for the other mode.
+
+  The drivers report an enabled SCB without an enabled mode child, ``clocks`` or ``dmas`` on an
+  SCB node, and a legacy compatible on an SCB with an enabled child at build time.
+
 Device Drivers and Devicetree
 *****************************
 
@@ -576,6 +594,37 @@ Hardware Information
   :kconfig:option:`CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_KEY_PROVIDER_DEVICE_ID_HASH` can no
   longer be read.
 
+I2C
+===
+
+* The devicetree compatible ``infineon,i2c`` is deprecated and will be removed in a future
+  release. A board selected I2C mode on an Infineon Serial Communication Block (SCB) by
+  overriding ``compatible`` on the SCB node, which dropped the SCB's own compatible and the IP
+  revision alongside it. The mode is now a child node of the SCB, with compatible
+  :dtcompatible:`infineon,scb-i2c`, and the SoC devicetrees provide one on every SCB. Enable
+  the child instead of overriding the compatible:
+
+  .. code-block:: devicetree
+
+     /* Before */
+     i2c3: &scb3 {
+             compatible = "infineon,i2c";
+             clock-frequency = <I2C_BITRATE_STANDARD>;
+             status = "okay";
+     };
+
+     /* After */
+     i2c3: &scb3_i2c {
+             clock-frequency = <I2C_BITRATE_STANDARD>;
+             status = "okay";
+     };
+
+  ``infineon,scb-i2c`` is only accepted on a child of an SCB, and only one mode child of an SCB
+  may be enabled, since the block is a single piece of hardware. The drivers check both at build
+  time. A board that still uses ``infineon,i2c`` gets a build warning. Anything keyed off
+  :kconfig:option:`DT_HAS_INFINEON_I2C_ENABLED` must use
+  :kconfig:option:`DT_HAS_INFINEON_SCB_I2C_ENABLED` instead.
+
 I2S
 ===
 
@@ -751,6 +800,24 @@ PCIe
   mastering; dependent drivers such as NVMe, ivshmem and IGC fail to initialize. This is
   intentional: use a 64-bit MSI capability or a target address below 4 GiB. (:github:`124156`)
 
+Pin Control
+===========
+
+* The Renesas RZ ``pinctrl-rz*-common.h`` devicetree binding headers now only hold the helper
+  macros shared by an RZ series. The port and dedicated-pin definitions moved to a header per
+  SoC, which includes the common header. Out-of-tree boards must include the header of their
+  SoC instead:
+
+  * RZ/A3UL: :zephyr_file:`include/zephyr/dt-bindings/pinctrl/renesas/pinctrl-rza3ul.h`
+    instead of ``pinctrl-rza-common.h``.
+  * RZ/G2L, RZ/G2LC and RZ/G2UL:
+    :zephyr_file:`include/zephyr/dt-bindings/pinctrl/renesas/pinctrl-rzg2.h` instead of
+    ``pinctrl-rzg2-common.h``, which is removed.
+  * RZ/G3S: :zephyr_file:`include/zephyr/dt-bindings/pinctrl/renesas/pinctrl-rzg3s.h`
+    instead of ``pinctrl-rzg-common.h``.
+  * RZ/V2L: :zephyr_file:`include/zephyr/dt-bindings/pinctrl/renesas/pinctrl-rzv2l.h`
+    instead of ``pinctrl-rzv-common.h``.
+
 Power Management
 ================
 
@@ -833,6 +900,34 @@ Serial
   every enabled devicetree node. The TX watermark interrupt fires when the TX FIFO is empty and
   the RX watermark interrupt fires as soon as the RX FIFO holds a character. (:github:`122450`)
 
+* The devicetree compatible ``infineon,uart`` is deprecated and will be removed in a future
+  release. A board selected UART mode on an Infineon Serial Communication Block (SCB) by
+  overriding ``compatible`` on the SCB node, which dropped the SCB's own compatible and the IP
+  revision alongside it. The mode is now a child node of the SCB, with compatible
+  :dtcompatible:`infineon,scb-uart`, and the SoC devicetrees provide one on every SCB. Enable
+  the child instead of overriding the compatible:
+
+  .. code-block:: devicetree
+
+     /* Before */
+     uart2: &scb2 {
+             compatible = "infineon,uart";
+             current-speed = <115200>;
+             status = "okay";
+     };
+
+     /* After */
+     uart2: &scb2_uart {
+             current-speed = <115200>;
+             status = "okay";
+     };
+
+  ``infineon,scb-uart`` is only accepted on a child of an SCB, and only one mode child of an SCB
+  may be enabled, since the block is a single piece of hardware. The drivers check both at build
+  time. A board that still uses ``infineon,uart`` gets a build warning. Anything keyed off
+  :kconfig:option:`DT_HAS_INFINEON_UART_ENABLED` must use
+  :kconfig:option:`DT_HAS_INFINEON_SCB_UART_ENABLED` instead.
+
 SPI
 ===
 
@@ -851,6 +946,36 @@ SPI
   copied through bounce buffers and sent in chunks of
   :kconfig:option:`CONFIG_SPI_ESP32_DMA_BUF_SIZE` bytes, while 8-bit words keep zero-copy DMA.
   (:github:`127367`)
+
+* The devicetree compatible ``infineon,spi`` is deprecated and will be removed in a future
+  release. A board selected SPI mode on an Infineon Serial Communication Block (SCB) by
+  overriding ``compatible`` on the SCB node, which dropped the SCB's own compatible and the IP
+  revision alongside it. The mode is now a child node of the SCB, with compatible
+  :dtcompatible:`infineon,scb-spi`, and the SoC devicetrees provide one on every SCB. Enable
+  the child instead of overriding the compatible:
+
+  .. code-block:: devicetree
+
+     /* Before */
+     spi1: &scb1 {
+             compatible = "infineon,spi";
+             #address-cells = <1>;
+             #size-cells = <0>;
+             status = "okay";
+     };
+
+     /* After */
+     spi1: &scb1_spi {
+             #address-cells = <1>;
+             #size-cells = <0>;
+             status = "okay";
+     };
+
+  ``infineon,scb-spi`` is only accepted on a child of an SCB, and only one mode child of an SCB
+  may be enabled, since the block is a single piece of hardware. The drivers check both at build
+  time. A board that still uses ``infineon,spi`` gets a build warning. Anything keyed off
+  :kconfig:option:`DT_HAS_INFINEON_SPI_ENABLED` must use
+  :kconfig:option:`DT_HAS_INFINEON_SCB_SPI_ENABLED` instead.
 
 STM32
 =====
@@ -921,6 +1046,14 @@ Video
   ``video_register_ctrls()``. The control fields (``id``, ``type``, ``flags``, ``range``,
   ``menu``) are now set directly on the :c:struct:`video_ctrl` before registering it, usually at
   compile time in the driver data. (:github:`96393`)
+
+* The video pixel formats have moved to the shared pixel format headers
+  :zephyr_file:`include/zephyr/pixel/format_defs.h` and
+  :zephyr_file:`include/zephyr/pixel/formats.h`. The
+  ``VIDEO_PIX_FMT_*``, ``VIDEO_FOURCC*()``, ``VIDEO_FOREACH_*()`` and ``VIDEO_FMT_IS_*()`` macros
+  and :c:func:`video_bits_per_pixel` in :zephyr_file:`include/zephyr/video/formats.h` are
+  deprecated and map to their ``PIX_FMT_*``, ``PIX_FMT_FOURCC*()``, ``PIX_FMT_FOREACH_*()``,
+  ``PIX_FMT_IS_*()`` and ``pix_fmt_bits_per_pixel()`` replacements.
 
 W1
 ==
@@ -1023,6 +1156,12 @@ Bluetooth HCI
 
 Bluetooth Host
 ==============
+
+* :c:func:`bt_gatt_service_unregister` now returns ``-EBUSY`` and leaves the service registered
+  while the stack is calling back for an attribute of the service in another thread. Once it
+  returns 0, the memory of the service can be freed or reused, once the calling thread has returned
+  from any such callback that it is in itself, and unless the application still uses it. Applications
+  have to handle ``-EBUSY`` by trying again later, for instance from a work item.
 
 * The ATT prepare write buffers (:kconfig:option:`CONFIG_BT_ATT_PREPARE_COUNT`) are now shared
   equally between connections: a single connection holds at most

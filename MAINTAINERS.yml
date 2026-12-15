@@ -790,6 +790,7 @@ Bluetooth Host:
     - subsys/bluetooth/crypto/
     - subsys/bluetooth/host/
     - subsys/bluetooth/lib/
+    - subsys/bluetooth/profiles/
     - subsys/bluetooth/services/
     - subsys/bluetooth/CMakeLists.txt
     - subsys/bluetooth/Kconfig*
@@ -1262,6 +1263,7 @@ Continuous Integration:
     - scripts/gitlint/
     - scripts/ci/set_assignees.py
     - scripts/footprint/
+    - scripts/tests/ci/
   labels:
     - "area: Continuous Integration"
 
@@ -5643,6 +5645,23 @@ Peregrine Platforms:
   labels:
     - "platform: Peregrine"
 
+Pixel formats:
+  status: maintained
+  maintainers:
+    - avolmat-st
+  collaborators:
+    - JarmouniA
+    - josuah
+    - ngphibang
+  files:
+    - include/zephyr/pixel/
+    - tests/pixel/
+  labels:
+    - "area: Display"
+    - "area: Video"
+  tests:
+    - pixel.formats
+
 Power management:
   status: maintained
   maintainers:
@@ -5874,6 +5893,7 @@ Raspberry Pi Pico Platforms:
     - boards/adafruit/kb2040/
     - boards/adafruit/macropad_rp2040/
     - boards/adafruit/qt_py_rp2040/
+    - boards/pimoroni/pico_lipo2xl_w/
     - boards/pimoroni/pico_plus2/
     - boards/seeed/xiao_rp2040/
     - boards/seeed/xiao_rp2350/

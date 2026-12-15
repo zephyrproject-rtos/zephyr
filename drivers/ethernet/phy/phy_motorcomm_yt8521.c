@@ -623,7 +623,7 @@ static DEVICE_API(ethphy, mc_ytphy_driver_api) = {
 		.sem = Z_SEM_INITIALIZER(mc_ytphy_data_##n.sem, 1, 1),                             \
 	};
 
-#define MC_YTPHY_INIT &mc_ytphy_initialize_dynamic_link
+#define MC_YTPHY_INIT mc_ytphy_initialize_dynamic_link
 
 #define MC_YTPHY_DEVICE(n)                                                                         \
 	MC_YTPHY_CONFIG(n)                                                                         \

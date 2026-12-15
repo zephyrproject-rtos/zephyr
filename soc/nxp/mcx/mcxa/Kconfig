@@ -87,6 +87,29 @@ config SOC_MCXA577
 
 if SOC_FAMILY_MCXA
 
+if SOC_MCXA577
+
+menuconfig SOC_MCXA577_FLEXSPI_BOOT_HEADER
+	bool "Boot header for FlexSPI on MCXA577"
+	default y if FLASH_MCUX_FLEXSPI_XIP && !BOOTLOADER_MCUBOOT
+	help
+	  Include the data structures required by the boot ROM to boot
+	  directly from FlexSPI NOR flash.
+
+if SOC_MCXA577_FLEXSPI_BOOT_HEADER
+
+config SOC_MCXA577_FLEXSPI_BOOT_HEADER_FCB_OFFSET
+	hex
+	default 0x400
+	help
+	  Offset of the FlexSPI configuration block required by the boot ROM.
+
+endif # SOC_MCXA577_FLEXSPI_BOOT_HEADER
+
+rsource "../../common/Kconfig.flexspi_xip"
+
+endif
+
 config SOC_FAMILY_MCXA_DEBUG_IN_LOW_POWER
 	bool "Keep the debug logic enabled in low power modes"
 	depends on PM

@@ -250,7 +250,7 @@ static int shtcx_init(const struct device *dev)
 
 #define SHTCX_DEFINE(inst)						\
 	static struct shtcx_data shtcx_data_##inst;			\
-	static struct shtcx_config shtcx_config_##inst =		\
+	static const struct shtcx_config shtcx_config_##inst =		\
 		SHTCX_CONFIG(inst);					\
 	SENSOR_DEVICE_DT_INST_DEFINE(inst,				\
 			      shtcx_init,				\

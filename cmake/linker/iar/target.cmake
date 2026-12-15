@@ -50,7 +50,7 @@ macro(configure_linker_script linker_script_gen linker_pass_define)
     DEPENDS
       ${extra_dependencies}
       ${cmake_linker_script_settings}
-      ${DEVICE_API_LD_TARGET}
+      device_api_ld_target
     COMMAND
       ${CMAKE_COMMAND}
       -C ${cmake_linker_script_settings}
@@ -108,7 +108,7 @@ function(toolchain_ld_link_elf)
 
     ${whole_libs}
     ${NO_WHOLE_ARCHIVE_LIBS}
-    $<TARGET_OBJECTS:${OFFSETS_LIB}>
+    $<TARGET_OBJECTS:offsets>
     --entry=$<TARGET_PROPERTY:linker,ENTRY>
 
     ${ILINK_SEMIHOSTING}

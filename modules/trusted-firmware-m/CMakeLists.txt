@@ -521,7 +521,7 @@ if(CONFIG_BUILD_WITH_TFM)
 
   # Ensure that the generated syscall include headers of Zephyr are available to TF-M
   # because some platforms might use the same source files for both builds.
-  add_dependencies(tfm ${SYSCALL_LIST_H_TARGET})
+  add_dependencies(tfm syscall_list_h_target)
 
   # To ensure that generated include files are created before they are used.
   add_dependencies(zephyr_interface tfm)

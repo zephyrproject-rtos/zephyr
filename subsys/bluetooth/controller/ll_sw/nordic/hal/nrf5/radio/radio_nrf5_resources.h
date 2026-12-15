@@ -18,7 +18,6 @@
  * or reception of a PDU on air. In case of regular PDU it is generated when last bit of CRC is
  * received or transmitted.
  */
-#define HAL_RADIO_TRX_EVENTS_END    HAL_RADIO_EVENTS_END
 #define HAL_NRF_RADIO_TRX_EVENT_END HAL_NRF_RADIO_EVENT_END
 #define HAL_RADIO_IFS_EVENTS_END    HAL_RADIO_EVENTS_END
 
@@ -88,7 +87,6 @@
  * including CTE EVENTS_PHYEND event is generated at very end of a PDU. In case there is no CTE in
  * a PDU the EVENTS_PHYEND event is generated in the same instant as EVENTS_END event.
  */
-#define HAL_RADIO_TRX_EVENTS_END    HAL_RADIO_EVENTS_PHYEND
 #define HAL_NRF_RADIO_TRX_EVENT_END HAL_NRF_RADIO_EVENT_PHYEND
 #define HAL_RADIO_IFS_EVENTS_END    HAL_RADIO_EVENTS_PHYEND
 
@@ -113,7 +111,6 @@
  * or reception of a PDU on air. In case of regular PDU it is generated when last bit of CRC is
  * received or transmitted.
  */
-#define HAL_RADIO_TRX_EVENTS_END    HAL_RADIO_EVENTS_END
 #define HAL_NRF_RADIO_TRX_EVENT_END HAL_NRF_RADIO_EVENT_END
 #define HAL_RADIO_IFS_EVENTS_END    HAL_RADIO_EVENTS_END
 
@@ -178,7 +175,6 @@
  * including CTE EVENTS_PHYEND event is generated at very end of a PDU. In case there is no CTE in
  * a PDU the EVENTS_PHYEND event is generated in the same instant as EVENTS_END event.
  */
-#define HAL_RADIO_TRX_EVENTS_END    HAL_RADIO_EVENTS_END
 #define HAL_NRF_RADIO_TRX_EVENT_END HAL_NRF_RADIO_EVENT_END
 #define HAL_RADIO_IFS_EVENTS_END    HAL_RADIO_EVENTS_PHYEND
 
@@ -203,7 +199,6 @@
  * or reception of a PDU on air. In case of regular PDU it is generated when last bit of CRC is
  * received or transmitted.
  */
-#define HAL_RADIO_TRX_EVENTS_END    HAL_RADIO_EVENTS_END
 #define HAL_NRF_RADIO_TRX_EVENT_END HAL_NRF_RADIO_EVENT_END
 #define HAL_RADIO_IFS_EVENTS_END    HAL_RADIO_EVENTS_END
 

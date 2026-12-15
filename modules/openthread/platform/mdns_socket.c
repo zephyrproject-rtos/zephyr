@@ -500,8 +500,8 @@ void mdns_plat_monitor_interface(struct net_if *ail_iface)
 		otPlatMdnsHandleHostAddressEvent(ot_instance_ptr, &ip6_addr, true,
 						 ail_iface_index);
 	}
-	if (IS_ENABLED(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4) &&
-	    IS_ENABLED(CONFIG_NET_IPV4_MAPPING_TO_IPV6) &&
+#if defined(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4)
+	if (IS_ENABLED(CONFIG_NET_IPV4_MAPPING_TO_IPV6) &&
 	    openthread_border_router_has_ipv4_connectivity()) {
 		struct net_if_ipv4 *ipv4 = NULL;
 		otIp4Address ip4_addr = {0};
@@ -520,6 +520,7 @@ void mdns_plat_monitor_interface(struct net_if *ail_iface)
 							 ail_iface_index);
 		}
 	}
+#endif /* CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4 */
 
 	net_if_unlock(ail_iface);
 }

@@ -6,6 +6,7 @@
 
 zephyr_library()
 zephyr_include_directories(.)
+zephyr_sources_ifdef(CONFIG_ARM_MPU mpu_regions.c)
 
 # Boot data the ROM reads before the image runs: the flash configuration block
 # for the NOR and the external memory configuration data that brings up the
@@ -13,3 +14,6 @@ zephyr_include_directories(.)
 if(CONFIG_NXP_IMXRT_BOOT_HEADER)
   zephyr_library_sources(xip/mimxrt2660_evk_xspi_nor_config.c)
 endif()
+
+# A chosen system SRAM and its named bank sections share physical storage.
+zephyr_linker_sources(SECTIONS sys_sram.ld)

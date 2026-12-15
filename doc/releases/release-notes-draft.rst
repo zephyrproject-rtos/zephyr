@@ -62,6 +62,10 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_XTENSA_EMULATED_TLS`. Userspace is not supported in
     this mode.
 
+  * xtensa: :c:func:`barrier_dsync_fence_full` now emits ``EXTW`` and
+    :c:func:`barrier_isync_fence_full` ``ISYNC``, and the barrier API emits
+    fences with XCC too.
+
 * Bluetooth
 
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service
@@ -70,6 +74,10 @@ Libraries / Subsystems
     :c:func:`bt_hids_protocol_mode_get` and :c:func:`bt_hids_suspend_state_get`,
     and has the Boot Keyboard and Boot Mouse Reports, which the HID Service makes
     mandatory for a keyboard and for a mouse.
+  * Added the HID Host of the HID over GATT Profile
+    (:kconfig:option:`CONFIG_BT_HOGP_HOST`), for now part of the Report Host
+    role: it discovers the HID Service of a HID Device, receives its Input
+    Reports and reads and writes its Reports.
   * :c:func:`bt_addr_matches_irk` is now public, so a scanner can check whether a
     resolvable private address was generated from an IRK it holds.
   * PACS exposes the audio locations through :c:func:`bt_pacs_get_location` and
@@ -274,6 +282,12 @@ Libraries / Subsystems
     whitepaper. Their ``AuthorizationKey`` configuration key is not implemented, see
     :ref:`ocpp_basic_auth`.
   * mDNS: Reverse lookups are now answered.
+  * CoAP server: a resource can require OSCORE on a service that also serves requests
+    without it, with :c:member:`coap_resource.oscore_required`. A resource handler gets the
+    OSCORE context of a protected request in :c:member:`coap_packet.oscore_ctx`. An OSCORE
+    request without ``kid context`` is matched to a context that has an ID Context.
+  * CoAP server: with :kconfig:option:`CONFIG_COAP_OSCORE`, a resource handler that returns
+    ``-EACCES`` is now answered with 4.01 (Unauthorized). Such a request got no reply before.
 
   * Ethernet bridge
 
@@ -434,6 +448,16 @@ Devicetree
     The :ref:`TLS credentials shell <tls_credentials_shell>` has the new ``cred keygen``,
     ``cred keydel``, ``cred csr`` and ``cred pubkey`` commands, and the
     :zephyr:code-sample:`tls-keygen` sample shows the full flow.
+
+* Infineon Serial Communication Block (SCB) nodes now name the SCB IP revision the part
+  implements, ahead of the generic :dtcompatible:`infineon,scb` compatible, for example
+  ``compatible = "infineon,mxscb-4.5", "infineon,scb";``. The new compatibles are
+  :dtcompatible:`infineon,m0s8scb-2.0`, :dtcompatible:`infineon,mxscb-1.0`,
+  :dtcompatible:`infineon,mxscb-2.0`, :dtcompatible:`infineon,mxscb-3.0`,
+  :dtcompatible:`infineon,mxscb-4.0`, :dtcompatible:`infineon,mxscb-4.2`,
+  :dtcompatible:`infineon,mxscb-4.4`, :dtcompatible:`infineon,mxscb-4.5` and
+  :dtcompatible:`infineon,mxs22scb-1.0`. The register map differs between revisions, so a driver
+  can match on these instead of inferring the revision from the SoC.
 
 * ESP32 SDHC slots support GPIO-based card detection, including GPIOs on external expanders.
   Configure the optional ``cd-gpios`` property in :dtcompatible:`espressif,esp32-sdhc-slot`.

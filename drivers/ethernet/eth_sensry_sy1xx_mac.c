@@ -579,7 +579,7 @@ DEVICE_API(ethernet, sy1xx_mac_driver_api) = {
 		.dma_buffers = &sy1xx_mac_dma_buffers_##n,                                         \
 	};                                                                                         \
                                                                                                    \
-	ETH_NET_DEVICE_DT_INST_DEFINE(n, &sy1xx_mac_initialize, NULL, &sy1xx_mac_dev_data##n,      \
+	ETH_NET_DEVICE_DT_INST_DEFINE(n, sy1xx_mac_initialize, NULL, &sy1xx_mac_dev_data##n,       \
 				      &sy1xx_mac_dev_config_##n, CONFIG_ETH_INIT_PRIORITY,         \
 				      &sy1xx_mac_driver_api, NET_ETH_MTU);
 

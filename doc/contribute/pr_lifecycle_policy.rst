@@ -34,6 +34,38 @@ Stalled pull request
 Closed inactive pull request
   A pull request closed due to inactivity, supersession, or no clear merge path.
 
+.. _pr_limit:
+
+Limit on Open Pull Requests
+***************************
+
+In the main Zephyr repository, a contributor can have at most 3 pull requests open at the same
+time. Draft pull requests count toward the limit. GitHub enforces the limit when a pull request
+is created:
+
+* When the limit is reached, a new pull request cannot be opened until one of the open pull
+  requests is merged or closed.
+* Pull requests that are already open are not affected. They can still be updated, reviewed and
+  merged.
+
+The limit does not apply to:
+
+* Contributors who have had at least 10 pull requests merged in the repository. GitHub counts
+  the merged pull requests of the account that opens the pull request.
+* :ref:`Collaborators <collaborator>` and :ref:`Maintainers <maintainer>`, who have write access
+  to the repository.
+
+Review capacity is limited. While a contributor is building a track record in the project, the
+limit favors bringing open pull requests to merge over opening new ones.
+
+When you reach the limit:
+
+* Bring your open pull requests to a mergeable state: address review feedback, fix CI failures
+  and follow the advice in :ref:`contributor-expectations` to get them reviewed.
+* Close pull requests you are no longer pursuing, including drafts that are not progressing.
+* Keep further work on a branch in your fork until one of your pull requests is merged or
+  closed.
+
 Draft Pull Request Expectations
 *******************************
 

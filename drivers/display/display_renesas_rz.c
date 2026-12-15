@@ -485,7 +485,7 @@ static int display_init(const struct device *dev)
 		.height = DT_INST_PROP(id, height),                                                \
 		.width = DT_INST_PROP(id, width)};                                                 \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(id, &display_init, NULL, &rz_data##id, &rz_config##id, POST_KERNEL,  \
+	DEVICE_DT_INST_DEFINE(id, display_init, NULL, &rz_data##id, &rz_config##id, POST_KERNEL,   \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &display_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RENESAS_RZ_DEVICE_INIT)
