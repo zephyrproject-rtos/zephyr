@@ -49,6 +49,7 @@
 
 /* GSR fields of a guest event */
 #define HEXAGON_VM_GSR_IE_BIT 30
+#define HEXAGON_VM_GSR_UM_BIT 31
 #define GSR_CAUSE_MASK        0xff
 
 /* GSR.CAUSE of a stack-limit exception */
