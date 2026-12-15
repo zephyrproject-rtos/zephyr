@@ -91,25 +91,26 @@ jobs:
           #  -xECLAIR_RULESET_ZEPHYR_GUIDELINES=ON \
           #  -xECLAIR_RULESET_FIRST_ANALYSIS=OFF
 
-          # Initially we use west to build just one single application on one
-          # platform and address rules with large number of findings. This is
-          # to make sure we can complete the scan within the time limit of
-          # GitHub Actions and also to make sure we can get the results in
-          # SARIF format without running into any issues. Once we have that
-          # working, we can expand the scan to cover more applications and
-          # platforms and start posting findings to GitHub Security tab.
+          # Build one application on one 32-bit and one 64-bit SMP board: each
+          # reaches architecture code and type conversions that the other one
+          # does not. The boards are built one after the other, they share the
+          # ECLAIR license of this job.
           export ZEPHYR_BASE=${PWD}
-          west -v build -p -b qemu_cortex_a53/qemu_cortex_a53/smp tests/integration/kernel/ -- \
-            -DZEPHYR_SCA_VARIANT=eclair \
-            -DUSE_CCACHE=0 \
-            -DECLAIR_REPORTS_SARIF=1 \
-            -DECLAIR_RULESET_ZEPHYR_GUIDELINES=ON \
-            -DECLAIR_RULESET_FIRST_ANALYSIS=OFF
+          reports=
+          for board in qemu_x86 qemu_cortex_a53/qemu_cortex_a53/smp; do
+            name=${board%%/*}
+            west -v build -p -b ${board} -d build/${name} tests/integration/kernel/ -- \
+              -DZEPHYR_SCA_VARIANT=eclair \
+              -DUSE_CCACHE=0 \
+              -DECLAIR_REPORTS_SARIF=1 \
+              -DECLAIR_RULESET_ZEPHYR_GUIDELINES=ON \
+              -DECLAIR_RULESET_FIRST_ANALYSIS=OFF
+            cp build/${name}/sca/eclair/DIAGNOSTIC.txt DIAGNOSTIC_${name}.txt
+            reports="${reports} ${name}=build/${name}/sca/eclair/reports.sarif"
+          done
 
-          cp build/sca/eclair/reports.sarif .
-          cp build/sca/eclair/DIAGNOSTIC.txt .
-
-          jq -s '{ "$schema": "https://json.schemastore.org/sarif-2.1.0", "version": "2.1.0", "runs": map(.runs) | add }'  $(find build -name "reports.sarif")  > results.sarif
+          # Merge the reports into one that holds each finding once.
+          python3 scripts/ci/eclair_sarif.py -o results.sarif ${reports}
           cp results.sarif results_${GITHUB_SHA}.sarif
           jq --arg basepath "file://${GITHUB_WORKSPACE}/" '
             .runs[].results[] |= (
@@ -143,7 +144,7 @@ jobs:
           name: sarif
           if-no-files-found: ignore
           path: |
-            DIAGNOSTIC.txt
+            DIAGNOSTIC_*.txt
             results_*.sarif
 
       - name: Summarize SARIF results
