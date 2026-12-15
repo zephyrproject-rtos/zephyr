@@ -58,6 +58,7 @@ struct sdma_dev_data {
 	struct sdma_channel_data chan[FSL_FEATURE_SDMA_MODULE_CHANNEL];
 	sdma_buffer_descriptor_t bd_pool[FSL_FEATURE_SDMA_MODULE_CHANNEL][DMA_NXP_SDMA_BD_COUNT]
 		__aligned(64);
+	struct k_spinlock ch0_lock;
 };
 
 static int dma_nxp_sdma_init_stat(struct sdma_channel_data *chan_data)
@@ -397,7 +398,10 @@ static int dma_nxp_sdma_config(const struct device *dev, uint32_t channel,
 	 */
 	chan_data->transfer_cfg.isEventIgnore = false;
 	chan_data->transfer_cfg.isSoftTriggerIgnore = false;
+
+	key = k_spin_lock(&dev_data->ch0_lock);
 	SDMA_SubmitTransfer(&chan_data->handle, &chan_data->transfer_cfg);
+	k_spin_unlock(&dev_data->ch0_lock, key);
 
 	return 0;
 }
