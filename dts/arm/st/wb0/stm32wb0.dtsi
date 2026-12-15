@@ -246,6 +246,9 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 14)>;
 			interrupts = <7 0>;
 			st,spi-data-width = "full-4-to-16-bit";
+			dmas = <&dmamux1 0 3 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
+			       <&dmamux1 1 2 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+			dma-names = "tx", "rx";
 			status = "disabled";
 		};
 
