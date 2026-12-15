@@ -2,3 +2,4 @@ series:
 - name: xenvm
   socs:
   - name: xenvm_cortex_a72
+  - name: xenvm_x86_64
