@@ -816,7 +816,7 @@ static DEVICE_API(dma, dma_bee_driver_api) = {
 		.channels = dma_bee_##index##_channels,                                            \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &dma_bee_init, NULL, &dma_bee_##index##_data,                 \
+	DEVICE_DT_INST_DEFINE(index, dma_bee_init, NULL, &dma_bee_##index##_data,                  \
 			      &dma_bee_##index##_config, PRE_KERNEL_1, CONFIG_DMA_INIT_PRIORITY,   \
 			      &dma_bee_driver_api);
 
