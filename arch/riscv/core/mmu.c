@@ -785,6 +785,42 @@ static pte_t partition_attr_to_pte(k_mem_partition_attr_t attr)
 /* Each L1 table entry maps 2^RISCV_PGLEVEL_SHIFT(1) bytes */
 #define L1_MAP_SIZE BIT(RISCV_PGLEVEL_SHIFT(1))
 
+/* Replace a copied parent entry with a private copy of its child table. */
+static uint64_t *clone_domain_child_table(uint64_t *parent, unsigned int index)
+{
+	const uint64_t *shared = (const uint64_t *)pte_to_phys(parent[index]);
+	uint64_t *private = new_table();
+
+	if (private == NULL) {
+		return NULL;
+	}
+
+	inc_table_ref(private);
+	memcpy(private, shared, PAGE_SIZE);
+	parent[index] = pte_create((uintptr_t)private, PTE_TYPE_TABLE);
+
+	return private;
+}
+
+/* Count the copied PTEs and grant user access to kernel text and rodata. */
+static void init_private_kernel_leaf_table(uint64_t *table, uintptr_t base, uintptr_t text_start,
+					   uintptr_t rom_end)
+{
+	for (unsigned int i = 0; i < RISCV_PGTABLE_ENTRIES; i++) {
+		uintptr_t page_va = base + ((uintptr_t)i << PAGE_SIZE_SHIFT);
+		pte_t pte = table[i];
+
+		if (!pte_is_valid(pte)) {
+			continue;
+		}
+
+		inc_pte_count(table);
+		if (pte_is_leaf(pte) && page_va >= text_start && page_va < rom_end) {
+			table[i] = pte | PTE_USER;
+		}
+	}
+}
+
 /*
  * Privatize the L1/L2 page tables that cover the kernel .text/.rodata
  * region for a domain page table, then add PTE_USER to pages in
@@ -821,13 +857,10 @@ static int domain_privatize_kernel_text(uint64_t *domain_root)
 	 * leaf PTEs do not affect the kernel page tables (which share the
 	 * same L1 via the root-table memcpy in arch_mem_domain_init).
 	 */
-	private_l1 = new_table();
-	if (!private_l1) {
+	private_l1 = clone_domain_child_table(domain_root, l0_idx);
+	if (private_l1 == NULL) {
 		return -ENOMEM;
 	}
-	inc_table_ref(private_l1);
-	memcpy(private_l1, (void *)pte_to_phys(l0_pte), PAGE_SIZE);
-	domain_root[l0_idx] = pte_create((uintptr_t)private_l1, PTE_TYPE_TABLE);
 
 	/*
 	 * Walk ALL valid intermediate L1 entries and privatize their L2
@@ -842,29 +875,14 @@ static int domain_privatize_kernel_text(uint64_t *domain_root)
 	for (unsigned int l1_idx = 0; l1_idx < RISCV_PGTABLE_ENTRIES; l1_idx++) {
 		pte_t l1_pte = private_l1[l1_idx];
 		uint64_t *private_l2;
-		unsigned int i;
 
 		if (!pte_is_valid(l1_pte) || pte_is_leaf(l1_pte)) {
 			continue;
 		}
 
-		private_l2 = new_table();
-		if (!private_l2) {
+		private_l2 = clone_domain_child_table(private_l1, l1_idx);
+		if (private_l2 == NULL) {
 			return -ENOMEM;
-		}
-		inc_table_ref(private_l2);
-		memcpy(private_l2, (void *)pte_to_phys(l1_pte), PAGE_SIZE);
-		private_l1[l1_idx] = pte_create((uintptr_t)private_l2, PTE_TYPE_TABLE);
-
-		/*
-		 * Initialize the PTE count to match the entries we copied
-		 * so that dec_pte_count() stays balanced when partitions
-		 * are unmapped later.
-		 */
-		for (i = 0; i < RISCV_PGTABLE_ENTRIES; i++) {
-			if (pte_is_valid(private_l2[i])) {
-				adjust_table_usage(private_l2, 1);
-			}
 		}
 
 		l1_base = ((uintptr_t)l0_idx << RISCV_PGLEVEL_SHIFT(0)) |
@@ -872,62 +890,40 @@ static int domain_privatize_kernel_text(uint64_t *domain_root)
 
 #if PGTABLE_LEVELS == 4
 		/*
+		 * Initialize the PTE count to match the entries we copied
+		 * so that dec_pte_count() stays balanced when partitions
+		 * are unmapped later.
+		 */
+		for (unsigned int i = 0; i < RISCV_PGTABLE_ENTRIES; i++) {
+			if (pte_is_valid(private_l2[i])) {
+				inc_pte_count(private_l2);
+			}
+		}
+
+		/*
 		 * Sv48: L2 entries are still intermediate nodes (VPN[1]).
 		 * Descend one more level: privatise each L2→L3 table and
 		 * stamp PTE_USER on the L3 leaf PTEs that cover kernel text.
 		 */
-		for (i = 0; i < RISCV_PGTABLE_ENTRIES; i++) {
+		for (unsigned int i = 0; i < RISCV_PGTABLE_ENTRIES; i++) {
 			pte_t l2_pte = private_l2[i];
 			uint64_t *private_l3;
-			unsigned int j;
 			uintptr_t l2_base;
 
 			if (!pte_is_valid(l2_pte) || pte_is_leaf(l2_pte)) {
 				continue;
 			}
 
-			private_l3 = new_table();
-			if (!private_l3) {
+			private_l3 = clone_domain_child_table(private_l2, i);
+			if (private_l3 == NULL) {
 				return -ENOMEM;
-			}
-			inc_table_ref(private_l3);
-			memcpy(private_l3, (void *)pte_to_phys(l2_pte), PAGE_SIZE);
-			private_l2[i] = pte_create((uintptr_t)private_l3, PTE_TYPE_TABLE);
-
-			for (j = 0; j < RISCV_PGTABLE_ENTRIES; j++) {
-				if (pte_is_valid(private_l3[j])) {
-					adjust_table_usage(private_l3, 1);
-				}
 			}
 
 			l2_base = l1_base | ((uintptr_t)i << RISCV_PGLEVEL_SHIFT(2));
-
-			for (j = 0; j < RISCV_PGTABLE_ENTRIES; j++) {
-				uintptr_t page_va =
-					l2_base + ((uintptr_t)j << PAGE_SIZE_SHIFT);
-				pte_t pte = private_l3[j];
-
-				if (!pte_is_valid(pte) || !pte_is_leaf(pte)) {
-					continue;
-				}
-				if (page_va >= text_start && page_va < rom_end) {
-					private_l3[j] = pte | PTE_USER;
-				}
-			}
+			init_private_kernel_leaf_table(private_l3, l2_base, text_start, rom_end);
 		}
 #else
-		/* Sv39: L2 entries are leaf PTEs - stamp PTE_USER directly. */
-		for (i = 0; i < RISCV_PGTABLE_ENTRIES; i++) {
-			uintptr_t page_va = l1_base + ((uintptr_t)i << PAGE_SIZE_SHIFT);
-			pte_t pte = private_l2[i];
-
-			if (!pte_is_valid(pte) || !pte_is_leaf(pte)) {
-				continue;
-			}
-			if (page_va >= text_start && page_va < rom_end) {
-				private_l2[i] = pte | PTE_USER;
-			}
-		}
+		init_private_kernel_leaf_table(private_l2, l1_base, text_start, rom_end);
 #endif
 	}
 
