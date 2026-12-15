@@ -414,6 +414,7 @@ static void free_ext_record(struct dns_sd_rec *rec)
 }
 
 extern void mdns_test_reset_rate_limit(void);
+extern void mdns_test_fail_next_send(void);
 
 static void before(void *d)
 {
@@ -1120,6 +1121,189 @@ ZTEST(test_mdns_responder, test_legacy_dns_sd_service_type_enum)
 
 	/* The first service type, one answer per packet */
 	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 0U);
+}
+
+/* zephyr.local, AAAA */
+static const uint8_t rate_limit_query[] = {
+	/* Header */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* zephyr.local */
+	0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* AAAA record */
+	0x00, 0x1c, 0x00, 0x01
+};
+
+/* _foo._udp.local, PTR */
+static const uint8_t rate_limit_other_query[] = {
+	/* Header */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* _foo._udp.local */
+	0x04, 0x5f, 0x66, 0x6f, 0x6f, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05, 0x6c,
+	0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* PTR record */
+	0x00, 0x0c, 0x00, 0x01
+};
+
+/* RFC 6762 section 6: an answer is multicast on an interface at most once a
+ * second, so a query asked again within the second, here or by another host,
+ * gets no second copy; a different question still gets its answer.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_multicast_answer)
+{
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "First query not answered");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0) {
+		zassert_equal(res, -EAGAIN, "Same answer multicast twice within a second");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Another question not answered");
+
+	/* More than a second after the first answer, with the two waits above */
+	k_sleep(K_MSEC(1000));
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Query not answered again after a second");
+}
+
+/* The answer to a legacy query goes back to the querier alone, which saw no
+ * earlier answer: the limit doesn't apply to it.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_spares_legacy_queries)
+{
+	for (int i = 0; i < 2; i++) {
+		send_msg_from_port(rate_limit_query, sizeof(rate_limit_query), 45678);
+		zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Legacy query %d not answered",
+			   i + 1);
+	}
+}
+
+/* A probe for zephyr.local: a query with records in its authority section */
+static const uint8_t rate_limit_probe[] = {
+	/* Header, NSCOUNT = 1 */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+	/* zephyr.local */
+	0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* AAAA record, unicast response (a real probe asks for ANY,
+	 * which the responder doesn't answer)
+	 */
+	0x00, 0x1c, 0x80, 0x01,
+	/* Authority: zephyr.local (a pointer to the question), AAAA, the
+	 * address the prober wants
+	 */
+	0xc0, 0x0c, 0x00, 0x1c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x10,
+	0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99,
+};
+
+/* RFC 6762 section 6: an answer to a probe (a query with records in its
+ * authority section) defends a name, and may be multicast 250 ms after the
+ * same answer, not a second. It counts as multicast like any other.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_probe_answer)
+{
+	const bool limited = CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0;
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN, "Probe answered within 250 ms of the same answer");
+	} else {
+		zassert_ok(res, "Without the limit, every probe is answered");
+	}
+
+	/* More than 250 ms after the answer, with the wait above */
+	k_sleep(K_MSEC(50));
+
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Probe not answered after 250 ms");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN, "Query answered within a second of the probe's answer");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+}
+
+/* An answer whose send fails doesn't count as multicast, and doesn't erase
+ * the same answer's earlier multicast either: here a probe's answer, allowed
+ * 250 ms after the query's, fails, and the query's answer still holds back the
+ * next copy of the query for the rest of its second.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_failed_send)
+{
+	const bool limited = CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0;
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	/* More than 250 ms after the answer, so the probe's answer is allowed */
+	k_sleep(K_MSEC(300));
+
+	mdns_test_fail_next_send();
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "The probe's answer went out although its send failed");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN,
+			      "Query answered within a second of the first answer, which the "
+			      "failed send erased");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+
+	/* More than a second after the first answer, with the waits above */
+	k_sleep(K_MSEC(300));
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Query not answered again after a second");
+}
+
+/* In a table of one entry, an answer that finds no entry of its own evicts the
+ * only one. If its send fails, the evicted answer is remembered again, and the
+ * failed one leaves nothing behind.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_failed_send_evicts)
+{
+	if (CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE != 1) {
+		ztest_test_skip();
+	}
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	mdns_test_fail_next_send();
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "The other answer went out although its send failed");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "Query answered again within a second: the failed send erased the "
+		      "answer it evicted");
+
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Other question not answered after its failed send");
 }
 
 static void check_basic_dns_sd_query_resp(struct net_pkt *pkt)
