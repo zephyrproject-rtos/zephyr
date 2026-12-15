@@ -71,7 +71,7 @@ static inline void thread_schedule_new(struct k_thread *thread, k_timeout_t dela
 #endif /* CONFIG_SYS_CLOCK_EXISTS */
 }
 
-static inline int thread_is_preemptible(const struct k_thread *thread)
+static inline bool thread_is_preemptible(const struct k_thread *thread)
 {
 	/* explanation in kernel_struct.h */
 	return thread->base.preempt <= _PREEMPT_THRESHOLD;
@@ -158,7 +158,7 @@ static inline void z_mark_thread_as_queued(struct k_thread *thread)
 
 static inline void z_mark_thread_as_not_queued(struct k_thread *thread)
 {
-	thread->base.thread_state &= ~_THREAD_QUEUED;
+	thread->base.thread_state &= (uint8_t)~_THREAD_QUEUED;
 }
 
 static inline void z_mark_thread_as_suspended(struct k_thread *thread)
@@ -170,7 +170,7 @@ static inline void z_mark_thread_as_suspended(struct k_thread *thread)
 
 static inline void z_mark_thread_as_not_suspended(struct k_thread *thread)
 {
-	thread->base.thread_state &= ~_THREAD_SUSPENDED;
+	thread->base.thread_state &= (uint8_t)~_THREAD_SUSPENDED;
 
 	SYS_PORT_TRACING_FUNC(k_thread, sched_resume, thread);
 }
@@ -182,7 +182,7 @@ static inline void z_mark_thread_as_pending(struct k_thread *thread)
 
 static inline void z_mark_thread_as_not_pending(struct k_thread *thread)
 {
-	thread->base.thread_state &= ~_THREAD_PENDING;
+	thread->base.thread_state &= (uint8_t)~_THREAD_PENDING;
 }
 
 static inline bool z_is_thread_sleeping(struct k_thread *thread)
@@ -197,7 +197,7 @@ static inline void z_mark_thread_as_sleeping(struct k_thread *thread)
 
 static inline void z_mark_thread_as_not_sleeping(struct k_thread *thread)
 {
-	thread->base.thread_state &= ~_THREAD_SLEEPING;
+	thread->base.thread_state &= (uint8_t)~_THREAD_SLEEPING;
 }
 
 /*
@@ -216,7 +216,7 @@ static inline void z_thread_essential_set(struct k_thread *thread)
  */
 static inline void z_thread_essential_clear(struct k_thread *thread)
 {
-	thread->base.user_options &= ~K_ESSENTIAL;
+	thread->base.user_options &= (uint16_t)~K_ESSENTIAL;
 }
 
 /*
