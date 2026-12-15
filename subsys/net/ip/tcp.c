@@ -734,6 +734,12 @@ static void tcp_new_reno_timeout(struct tcp *conn)
 {
 	conn->ca.ssthresh = MAX(conn_mss(conn) * 2, conn->unacked_len / 2);
 	conn->ca.cwnd = conn_mss(conn);
+	/* An RTO ends the fast recovery (RFC 6582 section 3.2, step 4), so
+	 * the ACKs that follow are not partial ACKs that deflate the cwnd of
+	 * 1 MSS. Without SACK there is no "recover" point: after an RTO,
+	 * three duplicate ACKs can start a new fast recovery.
+	 */
+	conn->ca.pending_fast_retransmit_bytes = 0;
 	tcp_new_reno_log(conn, "timeout");
 }
 
