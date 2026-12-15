@@ -23,7 +23,7 @@
  * @defgroup mfd_interface_tla2528 MFD TLA2528 Interface
  * @ingroup mfd_interfaces
  * @since 4.5
- * @version 0.1.0
+ * @version 0.2.0
  * @{
  */
 
@@ -110,6 +110,18 @@ int tla2528_register_set_bits(const struct device *dev, enum tla2528_reg reg, ui
  * @retval 0 on success, negative errno code otherwise
  */
 int tla2528_register_clear_bits(const struct device *dev, enum tla2528_reg reg, uint8_t bits);
+
+/**
+ * @brief start a conversion of the selected channel
+ *
+ * Call after selecting a channel in CHANNEL_SEL and before
+ * tla2528_read_adc_data(). This sets CNVST in GENERAL_CFG.
+ *
+ * @param dev instance of TLA2528
+ *
+ * @retval 0 on success, negative errno code otherwise
+ */
+int tla2528_start_conversion(const struct device *dev);
 
 /**
  * @brief read a sample of ADC data from the TLA2528

@@ -59,8 +59,7 @@ static int tla2528_perform_read(const struct device *dev)
 			return err;
 		}
 
-		/* start conversion */
-		err = tla2528_register_set_bits(cfg->parent, TLA2528_GENERAL_CFG, TLA2528_CNVST);
+		err = tla2528_start_conversion(cfg->parent);
 		if (err != 0) {
 			LOG_ERR("failed to start conversion, %d", err);
 			return err;

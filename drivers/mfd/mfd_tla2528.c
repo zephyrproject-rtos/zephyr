@@ -74,6 +74,11 @@ int tla2528_register_clear_bits(const struct device *dev, enum tla2528_reg reg, 
 	return tla2528_i2c_write(dev, CLEAR_BIT, reg, bitmask);
 }
 
+int tla2528_start_conversion(const struct device *dev)
+{
+	return tla2528_register_set_bits(dev, TLA2528_GENERAL_CFG, TLA2528_CNVST);
+}
+
 int tla2528_read_adc_data(const struct device *dev, uint16_t *data)
 {
 	const struct mfd_tla2528_config *conf = dev->config;
