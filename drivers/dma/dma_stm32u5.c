@@ -399,6 +399,7 @@ static int dma_stm32_get_direction(enum dma_channel_direction direction,
 }
 
 #ifdef CONFIG_STM32_HAL2
+#ifdef CONFIG_USE_STM32_HAL_DMA
 int dma_stm32_configure_zcfg(const struct device *dma, const struct dma_config *zephyr_config,
 			     hal_dma_handle_t *hdma, hal_dma_src_addr_increment_t source_addr_adj,
 			     hal_dma_dest_addr_increment_t dest_addr_adj)
@@ -434,6 +435,7 @@ int dma_stm32_configure_zcfg(const struct device *dma, const struct dma_config *
 
 	return 0;
 }
+#endif /* CONFIG_USE_STM32_HAL_DMA */
 #else /* CONFIG_STM32_HAL2 */
 static int dma_stm32_hal_map_data_size(uint32_t z_size, uint32_t *hal_size, uint32_t hal_byte,
 				       uint32_t hal_halfword, uint32_t hal_word)
