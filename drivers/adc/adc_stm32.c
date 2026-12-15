@@ -3292,7 +3292,7 @@ DT_INST_FOREACH_STATUS_OKAY(ADC_STM32_DT_INST_GENERATE_ISR)
 	static struct adc_stm32_data adc_stm32_data_##inst = {					\
 	};											\
 												\
-	DEVICE_DT_INST_DEFINE(inst, &adc_stm32_init, NULL, &adc_stm32_data_##inst,		\
+	DEVICE_DT_INST_DEFINE(inst, adc_stm32_init, NULL, &adc_stm32_data_##inst,		\
 			      &adc_stm32_cfg_##inst, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY,	\
 			      NULL);								\
 	DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, ADC_SUB_STM32_DT_INIT)

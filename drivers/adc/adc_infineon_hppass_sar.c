@@ -1627,7 +1627,7 @@ static int ifx_hppass_sar_adc_pm_action(const struct device *dev, enum pm_device
 		ADC_CONTEXT_INIT_SYNC(ifx_hppass_sar_adc_data_##n, ctx),                           \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(n, ifx_hppass_sar_adc_pm_action);                                 \
-	DEVICE_DT_INST_DEFINE(n, &ifx_hppass_sar_adc_init, PM_DEVICE_DT_INST_GET(n),               \
+	DEVICE_DT_INST_DEFINE(n, ifx_hppass_sar_adc_init, PM_DEVICE_DT_INST_GET(n),                \
 			      &ifx_hppass_sar_adc_data_##n,                                        \
 			      &ifx_hppass_sar_adc_config_##n, POST_KERNEL,                         \
 			      CONFIG_ADC_INFINEON_HPPASS_SAR_INIT_PRIORITY,                        \

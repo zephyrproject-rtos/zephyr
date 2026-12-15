@@ -404,7 +404,7 @@ static DEVICE_API(adc, ifx_cat1_driver_api) = {
 		LISTIFY(DT_NUM_IRQS(DT_DRV_INST(n)), IRQ_CONFIGURE, (), n)		\
 	}										\
 											\
-	DEVICE_DT_INST_DEFINE(n, &ifx_cat1_sar_init, NULL,				\
+	DEVICE_DT_INST_DEFINE(n, ifx_cat1_sar_init, NULL,				\
 			      &ifx_cat1_sar_data_##n,					\
 			      &ifx_cat1_sar_cfg_##n,					\
 			      POST_KERNEL,						\
