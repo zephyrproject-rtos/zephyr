@@ -921,7 +921,7 @@ static inline size_t sys_count_bits(const void *value, size_t len)
 		(void)memcpy(&val, (const uint8_t *)value + i * sizeof(unsigned int),
 			     sizeof(unsigned int));
 
-		cnt += POPCOUNT(val);
+		cnt += (size_t)POPCOUNT(val);
 	}
 	i *= sizeof(unsigned int); /* convert to a uint8_t index for the remainder (if any) */
 #endif
