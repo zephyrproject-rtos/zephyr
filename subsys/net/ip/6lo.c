@@ -223,6 +223,17 @@ void net_6lo_set_context(struct net_if *iface,
 	NET_DBG("Either no free slots in the table or exceeds limit");
 }
 
+void net_6lo_iface_removed(struct net_if *iface)
+{
+	uint8_t i;
+
+	for (i = 0U; i < CONFIG_NET_MAX_6LO_CONTEXTS; i++) {
+		if (ctx_6co[i].is_used && ctx_6co[i].iface == iface) {
+			ctx_6co[i].is_used = false;
+		}
+	}
+}
+
 /* Get the context by matching cid */
 static inline struct net_6lo_context *
 get_6lo_context_by_cid(struct net_if *iface, uint8_t cid)

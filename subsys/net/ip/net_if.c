@@ -38,6 +38,7 @@ LOG_MODULE_REGISTER(net_if, CONFIG_NET_IF_LOG_LEVEL);
 #include "../l2/ethernet/arp.h"
 #include "ipv4.h"
 #include "ipv6.h"
+#include "6lo.h"
 #include "route_ipv4.h"
 #include "route_ipv6.h"
 #include "tcp_internal.h"
@@ -1489,6 +1490,10 @@ static void ipv6_config_cleanup(struct net_if *iface, struct net_if_ipv6 *ipv6)
 	ipv6_maddr_rm_all(iface, ipv6);
 
 	iface_router_rm_all(iface, NET_AF_INET6);
+
+	if (IS_ENABLED(CONFIG_NET_6LO_CONTEXT)) {
+		net_6lo_iface_removed(iface);
+	}
 
 	net_ipv6_nbr_clear_cache(iface);
 
