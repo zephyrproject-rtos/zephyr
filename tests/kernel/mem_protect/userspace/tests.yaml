@@ -25,6 +25,7 @@ tests:
       - qemu_x86
       - mps2/an385
       - qemu_arc/qemu_arc_em
+      - qemu_riscv32/qemu_virt_riscv32/smode
       - qemu_riscv32e/qemu_virt_riscv32e
       - qemu_riscv64/qemu_virt_riscv64/smode
   kernel.memory_protection.userspace.pmp_stack_guard.riscv:
