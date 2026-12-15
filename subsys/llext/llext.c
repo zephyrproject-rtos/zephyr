@@ -239,6 +239,17 @@ const void *llext_find_sym(const struct llext_symtable *sym_table, const char *s
 	return NULL;
 }
 
+void llext_publish(struct llext *ext, const char *name)
+{
+	/* The ext->name array is LLEXT_MAX_NAME_LEN + 1 bytes long */
+	strncpy(ext->name, name, LLEXT_MAX_NAME_LEN);
+	ext->name[LLEXT_MAX_NAME_LEN] = '\0';
+	ext->use_count++;
+
+	sys_slist_append(&llext_list, &ext->llext_list);
+	LOG_INF("Loaded extension %s", ext->name);
+}
+
 int llext_load(struct llext_loader *ldr, const char *name, struct llext **ext,
 	       const struct llext_load_param *ldr_parm)
 {
@@ -268,13 +279,7 @@ int llext_load(struct llext_loader *ldr, const char *name, struct llext **ext,
 		goto out;
 	}
 
-	/* The (*ext)->name array is LLEXT_MAX_NAME_LEN + 1 bytes long */
-	strncpy((*ext)->name, name, LLEXT_MAX_NAME_LEN);
-	(*ext)->name[LLEXT_MAX_NAME_LEN] = '\0';
-	(*ext)->use_count++;
-
-	sys_slist_append(&llext_list, &(*ext)->llext_list);
-	LOG_INF("Loaded extension %s", (*ext)->name);
+	llext_publish(*ext, name);
 
 out:
 	k_mutex_unlock(&llext_lock);

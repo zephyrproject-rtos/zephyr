@@ -47,6 +47,9 @@ int llext_mem_finalize(struct llext_loader *ldr, struct llext *ext,
 int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 		  const struct llext_load_param *ldr_parm);
 
+/* Name and list a loaded extension (llext.c), called with llext_lock held */
+void llext_publish(struct llext *ext, const char *name);
+
 /*
  * Relocation (llext_link.c)
  */
