@@ -340,18 +340,13 @@ static int mcux_gpt_disable_capture(const struct device *dev, uint8_t chan_id)
 static int mcux_gpt_reset(const struct device *dev)
 {
 	GPT_Type *base = get_base(dev);
-	bool was_free_run = (base->CR & GPT_CR_FRR_MASK) != 0;
-	uint32_t saved_ir;
-	bool of1_before;
+	unsigned int key = irq_lock();
+	bool was_free_run = (base->CR & GPT_CR_FRR_MASK) != 0U;
+	bool of1_before = false;
 
 	if (was_free_run) {
-		/* Snapshot the OF1 state. */
+		/* Snapshot the OF1 state before entering Restart mode. */
 		of1_before = (GPT_GetStatusFlags(base, kGPT_OutputCompare1Flag) != 0U);
-		/* Save and disable all GPT interrupts to guard against
-		 * a spurious OCR1 match during the Restart mode window.
-		 */
-		saved_ir = base->IR;
-		base->IR = 0U;
 		/* Switch to Restart mode (FRR=0) to enable the OCR1
 		 * write-reset mechanism.
 		 */
@@ -368,16 +363,16 @@ static int mcux_gpt_reset(const struct device *dev)
 		base->CR |= GPT_CR_FRR_MASK;
 
 		/* If OF1 was not set before but is set now, clear it
-		 * so it does not fire as a false alarm when IR is restored.
+		 * so it does not fire as a false alarm after unlock.
 		 */
 		if (!of1_before &&
 		    (GPT_GetStatusFlags(base, kGPT_OutputCompare1Flag) != 0U)) {
 			GPT_ClearStatusFlags(base, kGPT_OutputCompare1Flag);
 		}
-
-		/* Restore interrupts. */
-		base->IR = saved_ir;
 	}
+
+	barrier_dsync_fence_full();
+	irq_unlock(key);
 
 	return 0;
 }
