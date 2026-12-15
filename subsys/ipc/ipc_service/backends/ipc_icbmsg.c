@@ -520,27 +520,6 @@ static int heap_alloc_tx_buffer(const struct device *instance, struct ept_data *
 	return (*packet)->header.size;
 }
 
-static void msg_q_reset(const struct device *instance)
-{
-	struct icbmsg_data *data = instance->data;
-	const struct icbmsg_config *config = instance->config;
-
-	if (IS_ENABLED(CONFIG_IPC_SERVICE_BACKEND_ICBMSG_DEINIT)) {
-		data->msg_q.tx_active_count = 0;
-		data->msg_q.tx_local_cons_idx = 0;
-		data->msg_q.rx_local_prod_idx = 0;
-		data->msg_q.rx_local_hi_prio_cnt = 0;
-	}
-
-	config->tx_msg_q.prod_shmq->hdr.block_idx = 0;
-	config->tx_msg_q.prod_shmq->hdr.hi_prio_cnt = 0;
-	config->rx_msg_q.cons_shmq->hdr.block_idx = 0;
-	config->rx_msg_q.cons_shmq->hdr.hi_prio_cnt = 0;
-
-	MSG_QUEUE_CACHE_FLUSH(config->tx_msg_q.prod_shmq, config, tx);
-	MSG_QUEUE_CACHE_FLUSH(config->rx_msg_q.cons_shmq, config, rx);
-}
-
 /** @brief Consume a block from the message queue.
  *
  * Update the consumer queue and flush cache.
@@ -1079,6 +1058,42 @@ static size_t get_free_ep_slot(struct icbmsg_data *data)
 	return 0;
 }
 
+/* Reset the message queueu. If @p is false then reset is unconditional. */
+static void msg_q_reset(const struct device *instance, bool cond)
+{
+	struct icbmsg_data *data = instance->data;
+	const struct icbmsg_config *config = instance->config;
+
+	if (cond) {
+		/* Skip resetting if remote queues are aligned with local indexes which
+		 * indicates that remote did not reset the queues.
+		 */
+		msg_q_garbage_collect(instance);
+		MSG_QUEUE_CACHE_INV(config->tx_msg_q.cons_shmq, config, tx);
+		MSG_QUEUE_CACHE_INV(config->rx_msg_q.prod_shmq, config, rx);
+
+		if ((data->msg_q.tx_local_cons_idx == config->tx_msg_q.cons_shmq->hdr.block_idx) &&
+		    (data->msg_q.rx_local_prod_idx == config->rx_msg_q.prod_shmq->hdr.block_idx)) {
+			return;
+		}
+
+		if (IS_ENABLED(CONFIG_IPC_SERVICE_BACKEND_ICBMSG_DEINIT)) {
+			data->msg_q.tx_active_count = 0;
+			data->msg_q.tx_local_cons_idx = 0;
+			data->msg_q.rx_local_prod_idx = 0;
+			data->msg_q.rx_local_hi_prio_cnt = 0;
+		}
+	}
+
+	config->tx_msg_q.prod_shmq->hdr.block_idx = 0;
+	config->tx_msg_q.prod_shmq->hdr.hi_prio_cnt = 0;
+	config->rx_msg_q.cons_shmq->hdr.block_idx = 0;
+	config->rx_msg_q.cons_shmq->hdr.hi_prio_cnt = 0;
+
+	MSG_QUEUE_CACHE_FLUSH(config->tx_msg_q.prod_shmq, config, tx);
+	MSG_QUEUE_CACHE_FLUSH(config->rx_msg_q.cons_shmq, config, rx);
+}
+
 /** Backend endpoint registration. */
 static int register_ept(const struct device *instance, void **token, const struct ipc_ept_cfg *cfg)
 {
@@ -1268,7 +1283,7 @@ static int close(const struct device *instance)
 
 	LOG_DBG("Closing instance %p", instance);
 	rv = mbox_set_enabled_dt(&config->mbox_rx, false);
-	msg_q_reset(instance);
+	msg_q_reset(instance, true);
 	data->state = STATE_IDLE;
 
 	return rv;
@@ -1347,7 +1362,7 @@ static int backend_init(const struct device *instance)
 	stats_register(((struct icbmsg_config *)instance->config)->stats_name,
 		       &(data->stats.s_hdr));
 #endif
-	msg_q_reset(instance);
+	msg_q_reset(instance, false);
 
 	return 0;
 }
