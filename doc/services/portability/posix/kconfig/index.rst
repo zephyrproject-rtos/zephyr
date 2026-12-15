@@ -6,8 +6,8 @@ Additional Configuration Options
 Below is a non-exhaustive list of additional :ref:`kconfig` options relating to Zephyr's
 implementation of the POSIX API.
 
-* :kconfig:option:`CONFIG_DYNAMIC_THREAD`
-* :kconfig:option:`CONFIG_DYNAMIC_THREAD_POOL_SIZE`
+* :kconfig:option:`CONFIG_SYS_THREAD`
+* :kconfig:option:`CONFIG_SYS_THREAD_STACK_MIN`
 * :kconfig:option:`CONFIG_EVENTFD`
 * :kconfig:option:`CONFIG_GETOPT_LONG`
 * :kconfig:option:`CONFIG_MAX_PTHREAD_SPINLOCK_COUNT`

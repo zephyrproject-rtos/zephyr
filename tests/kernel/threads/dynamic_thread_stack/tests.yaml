@@ -1,3 +1,8 @@
+# Note: for dynamic stacks, x86 tends to require full guard pages for any stacks that are not
+# statically allocated. On MMU platforms, SYS_THREAD_STACK_ALLOC_ANON satisfies allocations
+# beyond the static pool (including oversized requests) with anonymous paged memory, so x86 is
+# included in the 'alloc' test configurations.
+
 common:
   tags:
     - kernel
@@ -20,8 +25,8 @@ tests:
       - qemu_riscv64/qemu_virt_riscv64/smp
     extra_configs:
       # 000
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=0
-      - CONFIG_DYNAMIC_THREAD_ALLOC=n
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=0
+      - CONFIG_SYS_THREAD_STACK_MAX=0
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user:
     tags: userspace
@@ -30,18 +35,19 @@ tests:
     # trips a build-time _Bool[0] assertion.
     platform_exclude: rpi_zero_2w
     integration_platforms: *default_platforms
+    filter: CONFIG_ARCH_HAS_USERSPACE
     extra_configs:
       # 001
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=0
-      - CONFIG_DYNAMIC_THREAD_ALLOC=n
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=0
+      - CONFIG_SYS_THREAD_STACK_MAX=0
+      - CONFIG_TEST_USERSPACE=y
       - CONFIG_USERSPACE=y
   kernel.threads.dynamic_thread.stack.no_pool.alloc.no_user:
     integration_platforms: *default_platforms
     extra_configs:
       # 010
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=0
-      - CONFIG_DYNAMIC_THREAD_ALLOC=y
-      - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=0
+      - CONFIG_SYS_THREAD_STACK_MAX=3
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.no_pool.alloc.user:
     integration_platforms: *default_platforms
@@ -51,36 +57,40 @@ tests:
     # test_dynamic_thread_stack_permission expects a kernel oops here; it
     # skips itself unless prefer_alloc, alloc and userspace are all enabled.
     ignore_faults: true
+    filter: CONFIG_ARCH_HAS_USERSPACE
     extra_configs:
       # 011
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=0
-      - CONFIG_DYNAMIC_THREAD_ALLOC=y
-      - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=0
+      - CONFIG_SYS_THREAD_STACK_MAX=3
+      - CONFIG_TEST_USERSPACE=y
       - CONFIG_USERSPACE=y
   kernel.threads.dynamic_thread.stack.pool.no_alloc.no_user:
     integration_platforms: *default_platforms
     extra_configs:
       # 100
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
-      - CONFIG_DYNAMIC_THREAD_ALLOC=n
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=2
+      - CONFIG_SYS_THREAD_STACK_MAX=2
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.pool.no_alloc.user:
     integration_platforms: *default_platforms
     tags: userspace
     # See kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user above.
     platform_exclude: rpi_zero_2w
+    # the permission test's violator is stopped by a kernel oops
+    ignore_faults: true
+    filter: CONFIG_ARCH_HAS_USERSPACE
     extra_configs:
       # 101
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
-      - CONFIG_DYNAMIC_THREAD_ALLOC=n
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=2
+      - CONFIG_SYS_THREAD_STACK_MAX=2
+      - CONFIG_TEST_USERSPACE=y
       - CONFIG_USERSPACE=y
   kernel.threads.dynamic_thread.stack.pool.alloc.no_user:
     integration_platforms: *default_platforms
     extra_configs:
       # 110
-      - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
-      - CONFIG_DYNAMIC_THREAD_ALLOC=y
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=2
+      - CONFIG_SYS_THREAD_STACK_MAX=4
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.pool.alloc.no_user.hw_stack_protection:
     # With a stack guard, the thread-writable area does not start at the
@@ -94,9 +104,8 @@ tests:
       - qemu_riscv64
       - qemu_riscv64/qemu_virt_riscv64/smp
     extra_configs:
-      - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
-      - CONFIG_DYNAMIC_THREAD_ALLOC=y
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=2
+      - CONFIG_SYS_THREAD_STACK_MAX=4
       - CONFIG_USERSPACE=n
       - CONFIG_HW_STACK_PROTECTION=y
   kernel.threads.dynamic_thread.stack.pool.alloc.user:
@@ -106,11 +115,12 @@ tests:
     # See kernel.threads.dynamic_thread.stack.no_pool.alloc.user.
     ignore_faults: true
     integration_platforms: *default_platforms
+    filter: CONFIG_ARCH_HAS_USERSPACE
     extra_configs:
       # 111
-      - CONFIG_DYNAMIC_THREAD_PREFER_ALLOC=y
-      - CONFIG_DYNAMIC_THREAD_POOL_SIZE=2
-      - CONFIG_DYNAMIC_THREAD_ALLOC=y
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=2
+      - CONFIG_SYS_THREAD_STACK_MAX=4
+      - CONFIG_TEST_USERSPACE=y
       - CONFIG_USERSPACE=y
       # On RISC-V, power-of-two PMP regions with stack guards reserve the
       # guard in user stack objects, for
@@ -118,5 +128,19 @@ tests:
       # defaults, so that 64-bit stacks fit in the heap.
       - arch:riscv:CONFIG_PMP_POWER_OF_TWO_ALIGNMENT=y
       - arch:riscv:CONFIG_HW_STACK_PROTECTION=y
-      - arch:riscv:CONFIG_DYNAMIC_THREAD_STACK_SIZE=1024
+      - arch:riscv:CONFIG_SYS_THREAD_STACK_SIZE=1024
       - arch:riscv:CONFIG_PMP_STACK_GUARD_MIN_SIZE=512
+  kernel.threads.dynamic_thread.stack.pool.alloc.user.paged:
+    tags: userspace
+    # the permission test's violator is stopped by a kernel oops
+    ignore_faults: true
+    filter: CONFIG_ARCH_HAS_USERSPACE and CONFIG_ARCH_HAS_DEMAND_PAGING
+    extra_configs:
+      # 111 + demand paging: mapped stacks must be pinned (K_MEM_MAP_LOCK)
+      - CONFIG_SYS_THREAD_STACK_MIN_ADD_TEST=2
+      - CONFIG_SYS_THREAD_STACK_MAX=4
+      - CONFIG_TEST_USERSPACE=y
+      - CONFIG_USERSPACE=y
+      - CONFIG_DEMAND_PAGING=y
+      - CONFIG_BACKING_STORE_RAM=y
+      - CONFIG_EVICTION_NRU=y

@@ -200,13 +200,13 @@ configdefault LV_Z_DRAW_BUF_ALIGN
 	default 32
 
 # Necessary for the LV_Z_USE_OSAL
-configdefault DYNAMIC_THREAD
+configdefault SYS_THREAD
 	default y
-configdefault DYNAMIC_THREAD_POOL_SIZE
+configdefault SYS_THREAD_STACK_MIN
 	default 1 if !LV_Z_USE_NEMA_GFX
 	default 2 if LV_Z_USE_NEMA_GFX
 
-config DYNAMIC_THREAD_STACK_SIZE
+config SYS_THREAD_STACK_SIZE
 	default 8192
 
 config LV_Z_USE_OSAL

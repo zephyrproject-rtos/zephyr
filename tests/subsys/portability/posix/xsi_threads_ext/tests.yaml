@@ -28,5 +28,4 @@ tests:
       - CONFIG_PICOLIBC=y
   portability.posix.xsi_threads_ext.static_stack:
     extra_configs:
-      - CONFIG_DYNAMIC_THREAD=n
-      - CONFIG_DYNAMIC_THREAD_ALLOC=n
+      - CONFIG_SYS_THREAD=n

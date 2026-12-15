@@ -89,14 +89,14 @@ ZTEST(pthread_attr, test_null_attr)
 	 * This test can only succeed when it is possible to call pthread_create() with a NULL
 	 * pthread_attr_t* (I.e. when we have the ability to allocate thread stacks dynamically).
 	 */
-	create_thread_common(NULL, IS_ENABLED(CONFIG_DYNAMIC_THREAD) ? true : false, true);
+	create_thread_common(NULL, IS_ENABLED(CONFIG_SYS_THREAD) ? true : false, true);
 }
 
 ZTEST(pthread_attr, test_pthread_attr_static_corner_cases)
 {
 	pthread_attr_t attr1;
 
-	Z_TEST_SKIP_IFDEF(CONFIG_DYNAMIC_THREAD);
+	Z_TEST_SKIP_IFDEF(CONFIG_SYS_THREAD);
 
 	/*
 	 * These tests are specifically for when dynamic thread stacks are disabled, so passing

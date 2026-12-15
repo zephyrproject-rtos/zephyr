@@ -37,8 +37,8 @@
 
 LOG_MODULE_REGISTER(pthread, CONFIG_PTHREAD_LOG_LEVEL);
 
-#ifdef CONFIG_DYNAMIC_THREAD_STACK_SIZE
-#define DYNAMIC_STACK_SIZE CONFIG_DYNAMIC_THREAD_STACK_SIZE
+#ifdef CONFIG_SYS_THREAD_STACK_SIZE
+#define DYNAMIC_STACK_SIZE CONFIG_SYS_THREAD_STACK_SIZE
 #else
 #define DYNAMIC_STACK_SIZE 0
 #endif
@@ -304,7 +304,7 @@ static bool __attr_is_runnable(const struct posix_thread_attr *attr)
 
 static bool __attr_is_initialized(const struct posix_thread_attr *attr)
 {
-	if (IS_ENABLED(CONFIG_DYNAMIC_THREAD)) {
+	if (IS_ENABLED(CONFIG_SYS_THREAD)) {
 		return __attr_is_runnable(attr);
 	}
 

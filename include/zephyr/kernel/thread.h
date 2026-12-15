@@ -369,7 +369,7 @@ struct k_thread {
 	struct _thread_stack_info stack_info;
 #endif /* CONFIG_THREAD_STACK_INFO */
 
-#if defined(CONFIG_USERSPACE) || defined(CONFIG_DYNAMIC_THREAD) || defined(CONFIG_SYS_THREAD)
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_SYS_THREAD)
 	/**
 	 * Base address of thread stack.
 	 *
@@ -377,7 +377,7 @@ struct k_thread {
 	 * is enabled, this is the physical address of the stack.
 	 */
 	k_thread_stack_t *stack_obj;
-#endif /* CONFIG_USERSPACE || CONFIG_DYNAMIC_THREAD || CONFIG_SYS_THREAD */
+#endif /* CONFIG_USERSPACE || CONFIG_SYS_THREAD */
 
 #if defined(CONFIG_USERSPACE)
 	/** memory domain info of the thread */

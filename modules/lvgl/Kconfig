@@ -219,7 +219,7 @@ config LV_Z_DRAW_DAVE2D
 
 config LV_Z_USE_OSAL
 	bool "Use OSAL enabling parallel rendering"
-	depends on DYNAMIC_THREAD
+	depends on SYS_THREAD
 	help
 	  Use the Zephyr LVGL OSAL to enable parallel rendering
 	  pipelines.
