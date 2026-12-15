@@ -22,6 +22,7 @@
 #define HEXAGON_MMU_L1_SIZE    BIT(HEXAGON_MMU_L1_SHIFT)
 #define HEXAGON_MMU_L1_ENTRIES BIT(32U - HEXAGON_MMU_L1_SHIFT)
 #define HEXAGON_MMU_L2_ENTRIES BIT(HEXAGON_MMU_L1_SHIFT - HEXAGON_MMU_PAGE_SHIFT)
+#define HEXAGON_MMU_PDE_SIZE   4U
 
 #define HEXAGON_BLOCK_PDE(base, perms, cache_attr)                                                 \
 	((base) | (perms) | ((cache_attr) << HVM_PTE_C_SHIFT) | __HVM_PDE_S_4MB)
@@ -31,6 +32,8 @@
 
 #if DT_HAS_CHOSEN(zephyr_console)
 #define HEXAGON_CONSOLE_BLOCK_BASE (HVM_CONSOLE_BASE & ~(HEXAGON_MMU_L1_SIZE - 1U))
+#define HEXAGON_CONSOLE_PDE_OFFSET                                                                 \
+	((HVM_CONSOLE_BASE >> HEXAGON_MMU_L1_SHIFT) * HEXAGON_MMU_PDE_SIZE)
 #endif
 
 #ifndef _ASMLANGUAGE
