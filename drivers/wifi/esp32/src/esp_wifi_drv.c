@@ -2545,6 +2545,7 @@ static int esp32_wifi_status(const struct device *dev __unused,
 			status->channel = conf.ap.channel;
 			status->band = wifi_utils_chan_to_band(status->channel);
 			status->beacon_interval = conf.ap.beacon_interval;
+			status->dtim_period = conf.ap.dtim_period;
 
 		} else {
 			status->iface_mode = WIFI_MODE_UNKNOWN;
