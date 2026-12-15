@@ -52,6 +52,11 @@ struct nsos_socket_poll {
 	sys_dnode_t node;
 };
 
+struct nsos_socket_wait {
+	struct nsos_socket_poll poll;
+	struct k_condvar cond;
+};
+
 struct nsos_socket {
 	int fd;
 
@@ -674,10 +679,7 @@ static int nsos_wait_for_poll(struct nsos_socket *sock, int events,
 	struct k_poll_event *pev = poll_events;
 	struct k_poll_event *pev_end = poll_events + ARRAY_SIZE(poll_events);
 	struct k_mutex *lock = NULL;
-	struct k_condvar cond;
-	struct nsos_socket_poll socket_poll = {
-		.cond = &cond,
-	};
+	struct nsos_socket_wait *wait;
 	bool lock_acquired;
 	int ret;
 
@@ -687,16 +689,23 @@ static int nsos_wait_for_poll(struct nsos_socket *sock, int events,
 	__ASSERT(lock_acquired, "zvfs_get_obj_lock_and_cond() failed");
 	__ASSERT_NO_MSG(lock != NULL);
 
-	k_condvar_init(&cond);
+	wait = nsi_host_calloc(1, sizeof(*wait));
+	if (wait == NULL) {
+		return -NSI_ERRNO_MID_ENOMEM;
+	}
+
+	k_condvar_init(&wait->cond);
+	wait->poll.cond = &wait->cond;
 
 	ret = nsos_adapt_dup(sock->poll.mid.fd);
 	if (ret < 0) {
+		nsi_host_free(wait);
 		return ret;
 	}
 
-	socket_poll.mid.fd = ret;
+	wait->poll.mid.fd = ret;
 
-	ret = nsos_poll_prepare(sock, &pfd, &pev, pev_end, &socket_poll);
+	ret = nsos_poll_prepare(sock, &pfd, &pev, pev_end, &wait->poll);
 	if (ret == -EALREADY) {
 		ret = 0;
 		goto poll_update;
@@ -704,7 +713,7 @@ static int nsos_wait_for_poll(struct nsos_socket *sock, int events,
 		goto close_dup;
 	}
 
-	ret = k_condvar_wait(&cond, lock, timeout);
+	ret = k_condvar_wait(&wait->cond, lock, timeout);
 	if (ret != 0 && ret != -EAGAIN && ret != -EINTR) {
 		goto poll_update;
 	}
@@ -713,10 +722,11 @@ static int nsos_wait_for_poll(struct nsos_socket *sock, int events,
 
 poll_update:
 	pev = poll_events;
-	nsos_poll_update(sock, &pfd, &pev, &socket_poll);
+	nsos_poll_update(sock, &pfd, &pev, &wait->poll);
 
 close_dup:
-	nsi_host_close(socket_poll.mid.fd);
+	nsi_host_close(wait->poll.mid.fd);
+	nsi_host_free(wait);
 
 	if (ret < 0) {
 		return -nsi_errno_to_mid(-ret);
