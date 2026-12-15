@@ -246,6 +246,7 @@ tests:
     platform_allow:
       - xenvm_arm64
       - xenvm_arm64/xenvm_cortex_a72/gicv3
+      - xenvm_x86_64
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE="boards/xen_domain.overlay"
   drivers.watchdog.esp32_rtc_wdt:
