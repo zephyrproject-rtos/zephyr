@@ -395,6 +395,11 @@ Libraries / Subsystems
     window. The RTO is kept between :kconfig:option:`CONFIG_NET_TCP_MIN_RTO` and
     :kconfig:option:`CONFIG_NET_TCP_MAX_RTO`. The retransmissions, and so the time until an
     unanswered connection fails with ``-ETIMEDOUT``, grow with the RTO of the connection.
+  * TCP data segments of one connection that arrive together can be merged into one packet
+    before the IP layer when the experimental :kconfig:option:`CONFIG_NET_GRO` is enabled, so
+    the IP and TCP input run once for them. Segments are merged only when they wait in an RX
+    traffic class queue together, so a lightly loaded link is not delayed. Packet capture and
+    packet sockets still see every frame.
   * TCP can send the payload of a segment from views into its send queue instead of copying it a
     second time, when :kconfig:option:`CONFIG_NET_TCP_TX_SEGMENT_VIEWS` is enabled. The option
     is disabled by default. Only interfaces whose driver allows it with
