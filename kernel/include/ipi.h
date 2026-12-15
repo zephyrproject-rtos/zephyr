@@ -26,7 +26,9 @@ void signal_pending_ipi(void);
 atomic_val_t ipi_mask_create(struct k_thread *thread);
 #else
 #define flag_ipi(ipi_mask) do { } while (false)
-#define signal_pending_ipi() do { } while (false)
+static ALWAYS_INLINE void signal_pending_ipi(void)
+{
+}
 #endif /* CONFIG_SMP */
 
 #ifdef CONFIG_IPI_OPTIMIZE_IDLE
@@ -57,9 +59,10 @@ bool ipi_idle_thread_rebind(struct k_thread *old_thread,
 			    struct k_thread *new_thread);
 #else
 #define ipi_idle_reserved_take() NULL
-#define ipi_idle_thread_unreserve(thread) do { \
-	ARG_UNUSED(thread); \
-} while (false)
+static ALWAYS_INLINE void ipi_idle_thread_unreserve(struct k_thread *thread)
+{
+	ARG_UNUSED(thread);
+}
 #define ipi_idle_thread_rebind(old_thread, new_thread) false
 #endif /* CONFIG_IPI_OPTIMIZE_IDLE */
 
