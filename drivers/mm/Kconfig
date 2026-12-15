@@ -29,21 +29,16 @@ config MM_DRV_INTEL_ADSP_TLB_REMAP_UNUSED_RAM
 	  managing memory, such as by usinga heap allocator.
 
 config MM_DRV_INTEL_ADSP_MTL_TLB
-	bool "Intel Audio DSP TLB Driver for Meteor Lake"
-	default y
-	depends on DT_HAS_INTEL_ADSP_MTL_TLB_ENABLED
-	imply SYS_MEM_BLOCKS
-	help
-	  Driver for the translation lookup buffer on
-	  Intel Audio DSP hardware (Meteor Lake).
-
-config MM_DRV_INTEL_ADSP_TLB
 	bool "Intel Audio DSP TLB Driver"
 	default y
-	depends on DT_HAS_INTEL_ADSP_TLB_ENABLED
+	depends on DT_HAS_INTEL_ADSP_MTL_TLB_ENABLED || DT_HAS_INTEL_ADSP_TLB_ENABLED
+	imply SYS_MEM_BLOCKS
 	help
-	  Driver for the translation lookup buffer on
-	  Intel Audio DSP hardware.
+	  Driver for the translation lookup buffer on Intel Audio DSP
+	  hardware, cAVS 2.5 and ACE (Meteor Lake and later). It tracks the
+	  physical L2 pages, maps a free page when no physical address is
+	  given, powers the L2 banks on and off with their first and last
+	  mapped page, and manages the virtual memory regions.
 
 config MM_DRV_INTEL_VIRTUAL_REGION_COUNT
 	int "Maximum number of regions defined in virtual memory"

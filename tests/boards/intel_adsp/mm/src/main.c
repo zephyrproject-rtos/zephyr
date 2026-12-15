@@ -30,6 +30,25 @@ struct pagemem {
  */
 uint8_t __aligned(PAGE_SZ) buf[2 * N_PAGES * PAGE_SZ];
 
+/*
+ * Unmap the mapped pages of a region. Unmapping a page that is not
+ * mapped fails with -EFAULT, as documented, so skip those.
+ */
+static void unmap_region(void *va, size_t size)
+{
+	for (size_t offset = 0; offset < size; offset += PAGE_SZ) {
+		void *page = (uint8_t *)va + offset;
+		int ret;
+
+		if (sys_mm_drv_page_phys_get(page, NULL) != 0) {
+			continue;
+		}
+
+		ret = sys_mm_drv_unmap_page(page);
+		zassert_true(ret == 0, "sys_mm_drv_unmap_page() failed (%d)", ret);
+	}
+}
+
 ZTEST(adsp_mem, test_adsp_mem_map_region)
 {
 	int ret;
@@ -85,8 +104,7 @@ ZTEST(adsp_mem, test_adsp_mem_map_region)
 	 * Need to unmap vps2 as sys_mm_drv_remap_region() checks
 	 * if the new virtual memory region is all unmapped.
 	 */
-	ret = sys_mm_drv_unmap_region(vps2, N_PAGES * PAGE_SZ);
-	zassert_true(ret == 0, "sys_mm_drv_unmap_region() failed (%d)", ret);
+	unmap_region(vps2, N_PAGES * PAGE_SZ);
 
 	ret = sys_mm_drv_remap_region(vps, N_PAGES * PAGE_SZ, vps2);
 	zassert_true(ret == 0, "sys_mm_drv_remap_region() failed (%d)", ret);
@@ -109,8 +127,7 @@ ZTEST(adsp_mem, test_adsp_mem_map_region)
 	 * Need to unmap vps3 as sys_mm_drv_remap_region() checks
 	 * if the new virtual memory region is all unmapped.
 	 */
-	ret = sys_mm_drv_unmap_region(vps3, N_PAGES * PAGE_SZ);
-	zassert_true(ret == 0, "sys_mm_drv_unmap_region() failed (%d)", ret);
+	unmap_region(vps3, N_PAGES * PAGE_SZ);
 
 	ret = sys_mm_drv_move_region(vps2, N_PAGES * PAGE_SZ,
 				     vps3, new_pages[0]);
@@ -140,8 +157,7 @@ ZTEST(adsp_mem, test_adsp_mem_map_region)
 	}
 
 	/* Unmap */
-	ret = sys_mm_drv_unmap_region(vps2, N_PAGES * PAGE_SZ);
-	zassert_true(ret == 0, "sys_mm_drv_unmap_region() failed (%d)", ret);
+	unmap_region(vps2, N_PAGES * PAGE_SZ);
 
 	/* Verify the copied region was not unmapped */
 	for (int i = 0; i < N_PAGES; i++) {
@@ -211,8 +227,7 @@ ZTEST(adsp_mem, test_adsp_mem_map_array)
 	 * Need to unmap vps2 as sys_mm_drv_remap_region() checks
 	 * if the new virtual memory region is all unmapped.
 	 */
-	ret = sys_mm_drv_unmap_region(vps2, N_PAGES * PAGE_SZ);
-	zassert_true(ret == 0, "sys_mm_drv_unmap_region() failed (%d)", ret);
+	unmap_region(vps2, N_PAGES * PAGE_SZ);
 
 	ret = sys_mm_drv_remap_region(vps, N_PAGES * PAGE_SZ, vps2);
 	zassert_true(ret == 0, "sys_mm_drv_remap_region() failed (%d)", ret);
@@ -235,8 +250,7 @@ ZTEST(adsp_mem, test_adsp_mem_map_array)
 	 * Need to unmap vps3 as sys_mm_drv_remap_region() checks
 	 * if the new virtual memory region is all unmapped.
 	 */
-	ret = sys_mm_drv_unmap_region(vps3, N_PAGES * PAGE_SZ);
-	zassert_true(ret == 0, "sys_mm_drv_unmap_region() failed (%d)", ret);
+	unmap_region(vps3, N_PAGES * PAGE_SZ);
 
 	ret = sys_mm_drv_move_array(vps2, N_PAGES * PAGE_SZ,
 				    vps3, new_pages, N_PAGES);
@@ -266,8 +280,7 @@ ZTEST(adsp_mem, test_adsp_mem_map_array)
 	}
 
 	/* Unmap */
-	ret = sys_mm_drv_unmap_region(vps2, N_PAGES * PAGE_SZ);
-	zassert_true(ret == 0, "sys_mm_drv_unmap_region() failed (%d)", ret);
+	unmap_region(vps2, N_PAGES * PAGE_SZ);
 
 	/* Verify the copied region was not unmapped */
 	for (int i = 0; i < N_PAGES; i++) {
