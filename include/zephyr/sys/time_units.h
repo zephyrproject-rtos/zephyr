@@ -212,8 +212,8 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
 #define z_tmcvt_c_div(__n, __d) ((uint64_t)(__n) / (__d))
 #define z_tmcvt_c_mod(__n, __d) ((uint64_t)(__n) % (__d))
 #define z_tmcvt_r_div(__n, __d)                                                                    \
-	z_div64_u32_const((__n), (__d), IS_ENABLED(CONFIG_SPEED_OPTIMIZATIONS))
-#define z_tmcvt_r_mod(__n, __d) ((uint64_t)z_mod64_u32_const((__n), (__d)))
+	z_div64_u32_const((uint64_t)(__n), (__d), IS_ENABLED(CONFIG_SPEED_OPTIMIZATIONS))
+#define z_tmcvt_r_mod(__n, __d) ((uint64_t)z_mod64_u32_const((uint64_t)(__n), (__d)))
 
 /*
  * Compute the offset needed to round the result correctly when
@@ -336,12 +336,12 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
 #define z_tmcvt_rt_32(__dv, __t, __from_hz, __to_hz, __const_hz, __round_up, __round_off)          \
 	((z_tmcvt_const_hz_is(__const_hz, Z_TMCVT_RT_CYC) &&                                       \
 	  !Z_DIV64_IS_CONST(__from_hz))                                                            \
-		 ? (uint32_t)z_tmcvt_cyc(__t, __to_hz, __round_up, __round_off, true)              \
+		 ? (uint32_t)z_tmcvt_cyc((uint64_t)(__t), __to_hz, __round_up, __round_off, true)  \
 		 : z_tmcvt_gen_32(__dv, __t, __from_hz, __to_hz, __round_up, __round_off))
 #define z_tmcvt_rt_64(__dv, __t, __from_hz, __to_hz, __const_hz, __round_up, __round_off)          \
 	((z_tmcvt_const_hz_is(__const_hz, Z_TMCVT_RT_CYC) &&                                       \
 	  !Z_DIV64_IS_CONST(__from_hz))                                                            \
-		 ? z_tmcvt_cyc(__t, __to_hz, __round_up, __round_off, false)                       \
+		 ? z_tmcvt_cyc((uint64_t)(__t), __to_hz, __round_up, __round_off, false)           \
 		 : z_tmcvt_gen_64_slow(__dv, __t, __from_hz, __to_hz, __round_up, __round_off))
 #else
 #define z_tmcvt_rt_32(__dv, __t, __from_hz, __to_hz, __const_hz, __round_up, __round_off)          \
