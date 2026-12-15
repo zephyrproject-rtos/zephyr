@@ -9,8 +9,9 @@
 
 /*
  * HVM VM_TRANS_TYPE_TABLE format. Each L1 entry maps a 4MB block or points to
- * an L2 table of 4KB pages, covering the whole 32-bit address space. Private to
- * the backend in mmu.c.
+ * an L2 table. An L2 table of size code s (4KB to 1MB) holds 4^(5 - s) pages of
+ * 4KB << 2s and is aligned to its size. HVM ignores the size field of L2
+ * entries. KERNEL_VM uses 4KB pages.
  */
 
 #include <zephyr/devicetree.h>
@@ -94,19 +95,49 @@ static inline uint32_t *hexagon_kernel_vm_pte(hexagon_kernel_vm_l2_t l2, uintptr
 	return &l2[(va - HEXAGON_KERNEL_VM_START) >> HEXAGON_MMU_L1_SHIFT][hexagon_l2_index(va)];
 }
 
+#define HEXAGON_PDE_L2_FLAGS_MASK 0xFU
+
+#define HEXAGON_L2_PAGE_SHIFT(s) (HEXAGON_MMU_PAGE_SHIFT + (2U * (s)))
+
+#define HEXAGON_L2_ENTRIES(s) BIT(HEXAGON_MMU_L1_SHIFT - HEXAGON_L2_PAGE_SHIFT(s))
+
+static inline bool hexagon_pde_is_table(uint32_t pde)
+{
+	return (pde & HVM_PDE_S_MASK) <= __HVM_PDE_S_1MB;
+}
+
 /* NULL for a block or an invalid entry */
 static inline uint32_t *hexagon_pde_to_l2(uint32_t pde)
 {
-	if ((pde & HVM_PDE_S_MASK) != __HVM_PDE_S_4KB) {
+	if (!hexagon_pde_is_table(pde)) {
 		return NULL;
 	}
 
-	return (uint32_t *)(uintptr_t)(pde & HEXAGON_PTE_ADDR_MASK);
+	return (uint32_t *)(uintptr_t)(pde & ~HEXAGON_PDE_L2_FLAGS_MASK);
+}
+
+/* pde must be valid */
+static inline uint32_t hexagon_pde_page_size(uint32_t pde)
+{
+	return hexagon_pde_is_table(pde) ? BIT(HEXAGON_L2_PAGE_SHIFT(pde & HVM_PDE_S_MASK))
+					 : HEXAGON_MMU_L1_SIZE;
+}
+
+static inline uint32_t hexagon_pde_l2_index(uint32_t pde, uintptr_t va)
+{
+	uint32_t size = pde & HVM_PDE_S_MASK;
+
+	return (uint32_t)(va >> HEXAGON_L2_PAGE_SHIFT(size)) & (HEXAGON_L2_ENTRIES(size) - 1U);
+}
+
+static inline uint32_t hexagon_l2_to_pde_sized(const uint32_t *l2, uint32_t size)
+{
+	return (uint32_t)(uintptr_t)l2 | size;
 }
 
 static inline uint32_t hexagon_l2_to_pde(const uint32_t *l2)
 {
-	return (uint32_t)(uintptr_t)l2 | __HVM_PDE_S_4KB;
+	return hexagon_l2_to_pde_sized(l2, __HVM_PDE_S_4KB);
 }
 
 static inline void hexagon_kernel_vm_link(uint32_t *l1, hexagon_kernel_vm_l2_t l2)
@@ -148,7 +179,7 @@ static inline uint32_t hexagon_table_pte_get(const uint32_t *l1, uintptr_t va)
 	const uint32_t *l2 = hexagon_pde_to_l2(pde);
 
 	if (l2 != NULL) {
-		return l2[hexagon_l2_index(va)];
+		return l2[hexagon_pde_l2_index(pde, va)];
 	}
 
 	return ((pde & HVM_PDE_S_MASK) == HVM_PDE_S_INVALID) ? 0U : pde;

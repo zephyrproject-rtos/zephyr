@@ -42,6 +42,7 @@ static inline bool hexagon_range_within(uintptr_t start, size_t size, uintptr_t 
  * @retval 0 Mapped.
  * @retval -EINVAL The backend cannot map va to pa.
  * @retval -ENOTSUP The backend cannot give the range these permissions.
+ * @retval -ENOMEM No translation resources left.
  */
 int hexagon_kernel_map(uintptr_t va, uintptr_t pa, size_t size, uint32_t flags);
 
