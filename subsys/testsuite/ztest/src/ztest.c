@@ -1100,6 +1100,7 @@ static void __ztest_show_suite_summary_oneline(struct ztest_suite_node *suite)
 	int expanded_pass = 0, expanded_passrate = 0;
 	int passrate_major = 0, passrate_minor = 0, passrate_tail = 0;
 	int suite_result = TC_PASS;
+	const char *result_str;
 
 	struct ztest_unit_test *test = NULL;
 	unsigned int suite_duration_worst_ms = 0;
@@ -1137,9 +1138,10 @@ static void __ztest_show_suite_summary_oneline(struct ztest_suite_node *suite)
 		}
 	}
 
+	result_str = TC_RESULT_TO_STR(suite_result);
 	TC_SUMMARY_PRINT("SUITE %s - %3d.%02d%% [%s]: pass = %d, fail = %d, "
 			 "skip = %d, total = %d duration = %u.%03u seconds\n",
-			 TC_RESULT_TO_STR(suite_result), passrate_major, passrate_minor,
+			 result_str, passrate_major, passrate_minor,
 			 suite->name, distinct_pass, distinct_fail, distinct_skip, distinct_total,
 			 suite_duration_worst_ms / 1000, suite_duration_worst_ms % 1000);
 	log_flush();
@@ -1149,6 +1151,7 @@ static void __ztest_show_suite_summary_verbose(struct ztest_suite_node *suite)
 {
 	struct ztest_unit_test *test = NULL;
 	int tc_result = TC_PASS;
+	const char *result_str;
 	int flush_frequency = 0;
 
 	if (IS_ENABLED(CONFIG_ZTEST_VERBOSE_SUMMARY) == 0) {
@@ -1169,17 +1172,18 @@ static void __ztest_show_suite_summary_verbose(struct ztest_suite_node *suite)
 			tc_result = TC_FLAKY;
 		}
 
+		result_str = TC_RESULT_TO_STR(tc_result);
 		if (tc_result == TC_FLAKY) {
 			TC_SUMMARY_PRINT(
 				" - %s - [%s.%s] - (Failed %d of %d attempts)"
 				" - duration = %u.%03u seconds\n",
-				TC_RESULT_TO_STR(tc_result), test->test_suite_name, test->name,
+				result_str, test->test_suite_name, test->name,
 				test->stats->run_count - test->stats->pass_count,
 				test->stats->run_count, test->stats->duration_worst_ms / 1000,
 				test->stats->duration_worst_ms % 1000);
 		} else {
 			TC_SUMMARY_PRINT(" - %s - [%s.%s] duration = %u.%03u seconds\n",
-					 TC_RESULT_TO_STR(tc_result), test->test_suite_name,
+					 result_str, test->test_suite_name,
 					 test->name, test->stats->duration_worst_ms / 1000,
 					 test->stats->duration_worst_ms % 1000);
 		}
