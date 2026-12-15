@@ -17,7 +17,59 @@
  * The function names come from the GCC public documentation.
  */
 
-extern void abort(void);
+/* Only compiler-generated code calls these functions: no header declares them */
+void __addtf3(long double a, long double b);
+void __addxf3(long double a, long double b);
+void __subtf3(long double a, long double b);
+void __subxf3(long double a, long double b);
+void __multf3(long double a, long double b);
+void __mulxf3(long double a, long double b);
+void __divtf3(long double a, long double b);
+void __divxf3(long double a, long double b);
+void __negtf2(long double a);
+void __negxf2(long double a);
+void __extendsftf2(float a);
+void __extendsfxf2(float a);
+void __extenddftf2(double a);
+void __extenddfxf2(double a);
+void __truncxfdf2(long double a);
+void __trunctfdf2(long double a);
+void __truncxfsf2(long double a);
+void __trunctfsf2(long double a);
+void __fixtfsi(long double a);
+void __fixxfsi(long double a);
+void __fixtfdi(long double a);
+void __fixxfdi(long double a);
+void __fixtfti(long double a);
+void __fixxfti(long double a);
+void __fixunstfsi(long double a);
+void __fixunsxfsi(long double a);
+void __fixunstfdi(long double a);
+void __fixunsxfdi(long double a);
+void __fixunstfti(long double a);
+void __fixunsxfti(long double a);
+void __floatsitf(int i);
+void __floatsixf(int i);
+void __floatditf(long i);
+void __floatdixf(long i);
+void __floattitf(long long i);
+void __floattixf(long long i);
+void __floatunsitf(unsigned int i);
+void __floatunsixf(unsigned int i);
+void __floatunditf(unsigned long i);
+void __floatundixf(unsigned long i);
+void __floatuntitf(unsigned long long i);
+void __floatuntixf(unsigned long long i);
+void __cmptf2(long double a, long double b);
+void __unordtf2(long double a, long double b);
+void __eqtf2(long double a, long double b);
+void __netf2(long double a, long double b);
+void __getf2(long double a, long double b);
+void __lttf2(long double a, long double b);
+void __letf2(long double a, long double b);
+void __gttf2(long double a, long double b);
+void __powitf2(long double a, int b);
+void __powixf2(long double a, int b);
 
 __weak void __addtf3(long double a, long double b)
 {
