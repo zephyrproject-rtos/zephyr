@@ -1470,6 +1470,12 @@ static bool tcp_options_check(struct tcp_options *recv_options, struct tcp_sack_
 
 			recv_options->mss =
 				net_ntohs(UNALIGNED_GET((uint16_t *)(options + 2)));
+			/* An MSS of 0 would leave no room for data, and the
+			 * congestion window derived from it would never open.
+			 */
+			if (recv_options->mss == 0U) {
+				recv_options->mss = 1U;
+			}
 			recv_options->mss_found = true;
 			NET_DBG("MSS=%hu", recv_options->mss);
 			break;
