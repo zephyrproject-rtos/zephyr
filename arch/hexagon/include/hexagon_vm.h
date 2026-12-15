@@ -58,6 +58,9 @@
 /* GSR.CAUSE HVM raises for an access with no translation */
 #define HEXAGON_CAUSE_PAGE_FAULT 0x22
 
+/* GSR.CAUSE of a write to a page without W */
+#define HEXAGON_CAUSE_NO_WRITE 0x23
+
 /* Max VCPUs the HVM loader gives a guest */
 #define HEXAGON_VM_MAX_VCPUS 4U
 

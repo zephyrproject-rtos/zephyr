@@ -60,6 +60,17 @@
 #define HEXAGON_PTE_ADDR_MASK GENMASK(31U, HEXAGON_MMU_PAGE_SHIFT)
 #define HEXAGON_PTE_PERM_MASK (__HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_X | __HVM_PTE_U)
 
+/*
+ * With DEMAND_PAGING a nonzero PTE with R/W/X clear is paged out. Its PPN holds
+ * the backing store location and bits 0-2, which HVM ignores, hold R/W/X. A
+ * resident page not written since page-in has W clear and SW_CLEAN set, so its
+ * first write faults and marks it dirty.
+ */
+#define HEXAGON_PTE_RWX          (__HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_X)
+#define HEXAGON_PTE_RWX_SHIFT    9U
+#define HEXAGON_PTE_SW_MASK      (HEXAGON_PTE_RWX >> HEXAGON_PTE_RWX_SHIFT)
+#define HEXAGON_PTE_SW_CLEAN     (__HVM_PTE_W >> HEXAGON_PTE_RWX_SHIFT)
+
 typedef uint32_t hexagon_kernel_vm_l2_t[HEXAGON_KERNEL_VM_L2_TABLES][HEXAGON_MMU_L2_ENTRIES];
 
 /* Domain page table, a copy of the kernel L1 */
@@ -71,6 +82,56 @@ static inline uint32_t hexagon_pte_encode(uintptr_t pa, uint32_t perms, uint32_t
 {
 	return ((uint32_t)pa & HEXAGON_PTE_ADDR_MASK) | perms |
 	       ((cache_attr & HVM_PTE_C_MASK) << HVM_PTE_C_SHIFT);
+}
+
+static inline bool hexagon_pte_is_paged_out(uint32_t pte)
+{
+	return IS_ENABLED(CONFIG_DEMAND_PAGING) && (pte != 0U) && ((pte & HEXAGON_PTE_RWX) == 0U);
+}
+
+static inline uint32_t hexagon_pte_paged_out(uint32_t pte, uintptr_t location)
+{
+	return ((uint32_t)location & HEXAGON_PTE_ADDR_MASK) |
+	       (pte & ~(HEXAGON_PTE_ADDR_MASK | HEXAGON_PTE_RWX | HEXAGON_PTE_SW_MASK)) |
+	       ((pte & HEXAGON_PTE_RWX) >> HEXAGON_PTE_RWX_SHIFT);
+}
+
+/* pte resident and dirty */
+static inline uint32_t hexagon_pte_full(uint32_t pte)
+{
+	uint32_t rwx = 0U;
+
+	if (hexagon_pte_is_paged_out(pte)) {
+		rwx = (pte & HEXAGON_PTE_SW_MASK) << HEXAGON_PTE_RWX_SHIFT;
+	} else if (IS_ENABLED(CONFIG_DEMAND_PAGING) && ((pte & HEXAGON_PTE_SW_CLEAN) != 0U)) {
+		rwx = __HVM_PTE_W;
+	} else {
+		/* Resident and dirty, or no demand paging */
+	}
+
+	return (pte | rwx) & ~HEXAGON_PTE_SW_MASK;
+}
+
+/*
+ * Keeps pte paged out or clean. With DEMAND_PAGING it never adds W the
+ * kernel PTE lacks, a write the kernel PTE can't see would not dirty the page.
+ */
+static inline uint32_t hexagon_pte_perms_set(uint32_t pte, uint32_t perms)
+{
+	uint32_t base = pte & ~(HEXAGON_PTE_PERM_MASK | HEXAGON_PTE_SW_MASK);
+
+	if (IS_ENABLED(CONFIG_DEMAND_PAGING) && ((hexagon_pte_full(pte) & __HVM_PTE_W) == 0U)) {
+		perms &= ~__HVM_PTE_W;
+	}
+	if (hexagon_pte_is_paged_out(pte)) {
+		return hexagon_pte_paged_out(base | perms, pte);
+	}
+	if (IS_ENABLED(CONFIG_DEMAND_PAGING) && ((pte & HEXAGON_PTE_SW_CLEAN) != 0U) &&
+	    ((perms & __HVM_PTE_W) != 0U)) {
+		return base | (perms & ~__HVM_PTE_W) | HEXAGON_PTE_SW_CLEAN;
+	}
+
+	return base | perms;
 }
 
 static inline bool hexagon_in_kernel_vm(uintptr_t va)
