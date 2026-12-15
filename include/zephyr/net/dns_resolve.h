@@ -555,6 +555,9 @@ struct dns_resolve_context {
 
 		/** A reply from this server is being dispatched */
 		bool in_dispatch;
+
+		/** The server is being closed, its slot is not free yet */
+		bool removing;
 /** @endcond */
 	} servers[DNS_RESOLVER_MAX_POLL]; /**< List of configured DNS servers */
 

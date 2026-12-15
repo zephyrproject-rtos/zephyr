@@ -1055,6 +1055,10 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 	for (i = 0, count = 0;
 	     i < SERVER_COUNT && ctx->servers[i].dns_server_addr.ss_family != 0; i++) {
 
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET6) {
 #if defined(CONFIG_NET_IPV6)
 			local_addr = (struct net_sockaddr *)&local_addr6;
@@ -3046,18 +3050,21 @@ int dns_resolve_name(struct dns_resolve_context *ctx,
 					 user_data, timeout, true);
 }
 
+/* ctx->lock must be held. It is released while the dispatcher is unregistered
+ * and the socket is closed, as a reply being dispatched on the socket needs the
+ * lock to finish, and it is held again on return.
+ */
 static int dns_server_close(struct dns_resolve_context *ctx,
 			    int server_idx)
 {
-	struct net_sockaddr_storage server_addr = { 0 };
+	struct dns_server_info *server = &ctx->servers[server_idx];
+	struct net_sockaddr_storage server_addr = server->dns_server_addr;
+	int closed_sock = server->sock;
 	struct net_if *iface;
-	int closed_sock;
 
-	if (ctx->servers[server_idx].sock < 0) {
+	if (closed_sock < 0) {
 		return -ENOENT;
 	}
-
-	closed_sock = ctx->servers[server_idx].sock;
 
 	ARRAY_FOR_EACH(ctx->fds, j) {
 		if (ctx->fds[j].fd == closed_sock) {
@@ -3066,14 +3073,21 @@ static int dns_server_close(struct dns_resolve_context *ctx,
 		}
 	}
 
-	(void)dns_dispatcher_unregister(&ctx->servers[server_idx].dispatcher);
+	server->sock = -1;
+	server->removing = true;
 
-	server_addr = ctx->servers[server_idx].dns_server_addr;
+	k_mutex_unlock(&ctx->lock);
+
+	(void)dns_dispatcher_unregister(&server->dispatcher);
 
 	zsock_close(closed_sock);
 
-	ctx->servers[server_idx].sock = -1;
-	ctx->servers[server_idx].dns_server_addr.ss_family = 0;
+	k_mutex_lock(&ctx->lock, K_FOREVER);
+
+	server->dns_server_addr.ss_family = 0;
+	server->removing = false;
+
+	k_mutex_unlock(&ctx->lock);
 
 	if (server_addr.ss_family == NET_AF_INET6) {
 		iface = net_if_ipv6_select_src_iface(&net_sin6(net_sad(&server_addr))->sin6_addr);
@@ -3091,6 +3105,8 @@ static int dns_server_close(struct dns_resolve_context *ctx,
 	} else {
 		net_mgmt_event_notify(NET_EVENT_DNS_SERVER_DEL, iface);
 	}
+
+	k_mutex_lock(&ctx->lock, K_FOREVER);
 
 	return 0;
 }
@@ -3111,17 +3127,6 @@ static int dns_resolve_close_locked(struct dns_resolve_context *ctx)
 	 */
 	dns_resolve_cancel_all(ctx);
 
-	/* ctx->net_ctx is never used in "deactivating" state. Additionally
-	 * following code is guaranteed to be executed only by one thread at a
-	 * time, due to required "active" -> "deactivating" state change. This
-	 * means that it is safe to put net_ctx with mutex released.
-	 *
-	 * Released mutex will prevent lower networking layers from deadlock
-	 * when calling cb_recv() (which acquires ctx->lock) just before closing
-	 * network context.
-	 */
-	k_mutex_unlock(&ctx->lock);
-
 	for (i = 0; i < SERVER_COUNT; i++) {
 		ret = dns_server_close(ctx, i);
 		if (ret < 0) {
@@ -3132,8 +3137,6 @@ static int dns_resolve_close_locked(struct dns_resolve_context *ctx)
 	if (--ctx->init_called <= 0) {
 		ctx->init_called = 0;
 	}
-
-	k_mutex_lock(&ctx->lock, K_FOREVER);
 
 	ctx->state = DNS_RESOLVE_CONTEXT_INACTIVE;
 
@@ -3385,15 +3388,7 @@ static int dns_resolve_remove_and_check_source(struct dns_resolve_context *ctx, 
 
 		ctx->servers[i].if_index = 0;
 
-		/* See comment in dns_resolve_close_locked() about
-		 * releasing the lock before closing the server socket.
-		 */
-		k_mutex_unlock(&ctx->lock);
-
 		ret = dns_server_close(ctx, i);
-
-		k_mutex_lock(&ctx->lock, K_FOREVER);
-
 		if (ret < 0) {
 			st = ret;
 		}
@@ -3436,9 +3431,7 @@ int dns_resolve_remove_server_addresses(struct dns_resolve_context *ctx,
 		if (server_idx != -1) {
 			ctx->servers[server_idx].if_index = 0;
 
-			k_mutex_unlock(&ctx->lock);
 			ret = dns_server_close(ctx, server_idx);
-			k_mutex_lock(&ctx->lock, K_FOREVER);
 		}
 		i++;
 	} while (servers_sa[i] != NULL);
