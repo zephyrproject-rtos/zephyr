@@ -55,6 +55,8 @@ extern "C" {
 #define STUN_LONG_TERM_KEY_LEN        16U
 /** Length of the key of a long-term credential with the SHA-256 password algorithm. */
 #define STUN_LONG_TERM_KEY_SHA256_LEN 32U
+/** Length of USERHASH, a SHA-256 hash (@rfc{8489,section-14.4}). */
+#define STUN_USERHASH_LEN             32U
 
 /**
  * Longest USERNAME, SOFTWARE, REALM, NONCE or ERROR-CODE reason phrase the
@@ -485,6 +487,26 @@ int stun_long_term_key(const char *username, const char *realm, const char *pass
  */
 int stun_long_term_key_sha256(const char *username, const char *realm, const char *password,
 			      uint8_t key[STUN_LONG_TERM_KEY_SHA256_LEN]);
+
+/**
+ * @brief Compute USERHASH
+ *
+ * USERHASH is SHA-256(username ":" realm) (@rfc{8489,section-14.4}), sent in
+ * place of USERNAME to a server whose nonce announces user name anonymity
+ * (@rfc{8489,section-9.2}). Takes @kconfig{CONFIG_PSA_WANT_ALG_SHA_256}.
+ *
+ * @param username User name, at most @ref STUN_USERNAME_MAX_LEN bytes, already
+ *        processed with the OpaqueString profile (@rfc{8265}).
+ * @param realm Realm the server gave in REALM, at most @ref STUN_TEXT_MAX_LEN
+ *        bytes, processed the same way.
+ * @param[out] userhash The USERHASH value.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument, or a string that is not well-formed UTF-8
+ *         (@rfc{3629,section-4}) or is longer than its limit.
+ * @retval -EIO The cryptographic backend failed, or has no SHA-256.
+ */
+int stun_userhash(const char *username, const char *realm, uint8_t userhash[STUN_USERHASH_LEN]);
 
 /**
  * @brief Verify FINGERPRINT
