@@ -174,15 +174,6 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
 	((__from_hz) > (__to_hz) && (__from_hz) % (__to_hz) == 0U)
 
 /*
- * Compute the offset needed to round the result correctly when
- * the conversion requires a simple integer division
- */
-#define z_tmcvt_off_div(__from_hz, __to_hz, __round_up, __round_off)	\
-	((__round_off) ? ((__from_hz) / (__to_hz)) / 2 :		\
-	 (__round_up) ? ((__from_hz) / (__to_hz)) - 1 :			\
-	 0)
-
-/*
  * All users of this macro MUST ensure its output is never used when a/b
  * is zero because it incorrectly but by design never returns zero.
  *
@@ -203,6 +194,18 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
  */
 #define z_tmcvt_divisor(a, b) ((a)/(b) ? (a)/(b) : 1U)
 
+/* z_tmcvt_divisor() in 64 bits, for arithmetic on 64-bit time values */
+#define z_tmcvt_divisor_64(a, b) ((((uint64_t)(a) / (b)) != 0U) ? ((uint64_t)(a) / (b)) : 1U)
+
+/*
+ * Compute the offset needed to round the result correctly when
+ * the conversion requires a simple integer division
+ */
+#define z_tmcvt_off_div(__from_hz, __to_hz, __round_up, __round_off)	\
+	((__round_off) ? z_tmcvt_divisor_64(__from_hz, __to_hz) / 2U :	\
+	 (__round_up) ? z_tmcvt_divisor_64(__from_hz, __to_hz) - 1U :	\
+	 0U)
+
 /*
  * 64-bit n / d and n % d. A conversion picks one form for all its
  * divisions, so it writes its argument once per form, not once per
@@ -220,23 +223,23 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
  * the conversion requires a full mul/div
  */
 #define z_tmcvt_off_gen(__from_hz, __to_hz, __round_up, __round_off)	\
-	((__round_off) ? (__from_hz) / 2 :				\
-	 (__round_up) ? (__from_hz) - 1 :				\
-	 0)
+	((__round_off) ? (uint64_t)(__from_hz) / 2U :			\
+	 (__round_up) ? (uint64_t)(__from_hz) - 1U :			\
+	 0U)
 
 /* Integer division 32-bit conversion */
 #define z_tmcvt_int_div_32(__dv, __t, __from_hz, __to_hz, __round_up, __round_off) \
 	((uint64_t) (__t) <= 0xffffffffU -				\
 	 z_tmcvt_off_div(__from_hz, __to_hz, __round_up, __round_off) ?	\
-	 ((uint32_t)((__t) +						\
-		     z_tmcvt_off_div(__from_hz, __to_hz,		\
+	 (((uint32_t)(__t) +						\
+	   (uint32_t)z_tmcvt_off_div(__from_hz, __to_hz,		\
 				     __round_up, __round_off)) /	\
 	  (uint32_t)z_tmcvt_divisor(__from_hz, __to_hz))		\
 	 :								\
 	 (uint32_t) __dv##_div((uint64_t) (__t) +			\
 			       z_tmcvt_off_div(__from_hz, __to_hz,	\
 					       __round_up, __round_off), \
-			       z_tmcvt_divisor(__from_hz, __to_hz))	\
+			       z_tmcvt_divisor_64(__from_hz, __to_hz))	\
 		)
 
 /* Integer multiplication 32-bit conversion */
@@ -252,7 +255,7 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
 #define z_tmcvt_int_div_64(__dv, __t, __from_hz, __to_hz, __round_up, __round_off) \
 	__dv##_div((uint64_t) (__t) + z_tmcvt_off_div(__from_hz, __to_hz, \
 						      __round_up, __round_off), \
-		   z_tmcvt_divisor(__from_hz, __to_hz))
+		   z_tmcvt_divisor_64(__from_hz, __to_hz))
 
 /* Integer multiplication 64-bit conversion */
 #define z_tmcvt_int_mul_64(__t, __from_hz, __to_hz)	\
