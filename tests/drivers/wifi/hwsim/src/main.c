@@ -12,6 +12,8 @@
 #include <zephyr/ztest.h>
 
 #include "wifi_hwsim.h"
+/* Supplicant events (modules/hostap/src), for NET_EVENT_SUPPLICANT_IFACE_ADDED */
+#include "supp_events.h"
 /* Internal header (subsys/net/ip) for net_route_ipv4_add(); the include path is
  * added in CMakeLists.txt, as the net route tests do.
  */
@@ -720,4 +722,46 @@ ZTEST(hwsim, test_10_timed_connect_late_ap)
 	zassert_equal(results.count, 1, "expected one connect result, got %d", results.count);
 	zexpect_equal(results.status[0], WIFI_STATUS_CONN_SUCCESS, "expected success, got %d",
 		      results.status[0]);
+}
+
+/*
+ * Bring the STA interface down and up again. The supplicant must remove it and
+ * add it back, also with CONFIG_NET_MGMT_EVENT_DIRECT where the handlers of the
+ * admin up and down events run with the interface lock held.
+ */
+ZTEST(hwsim, test_11_if_down_up_readds_iface)
+{
+	static struct hwsim_waiter w;
+
+	ap_stop();
+	ap_start(&default_ap_params);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_WIFI_CONNECT_RESULT);
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &default_ap_params,
+			       sizeof(default_ap_params)),
+		      0, "connect request failed");
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(CONFIG_WIFI_HWSIM_CONNECT_TIMEOUT_SEC + 2)),
+		      0, "connect result not received");
+	hwsim_waiter_cleanup(&w);
+	zassert_equal(w.status, 0, "connect failed with status %d", w.status);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_SUPPLICANT_IFACE_REMOVED);
+	zassert_equal(net_if_down(iface_sta), 0, "net_if_down failed");
+	zexpect_equal(hwsim_waiter_wait(&w, K_SECONDS(5)), 0, "STA interface not removed");
+	hwsim_waiter_cleanup(&w);
+	zexpect_equal(w.status, 0, "removing the STA interface failed with %d", w.status);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_SUPPLICANT_IFACE_ADDED);
+	zassert_equal(net_if_up(iface_sta), 0, "net_if_up failed");
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(5)), 0, "STA interface not added back");
+	hwsim_waiter_cleanup(&w);
+
+	hwsim_waiter_init(&w, iface_sta, NET_EVENT_WIFI_CONNECT_RESULT);
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &default_ap_params,
+			       sizeof(default_ap_params)),
+		      0, "connect request after adding the interface back failed");
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(CONFIG_WIFI_HWSIM_CONNECT_TIMEOUT_SEC + 2)),
+		      0, "connect result not received after adding the interface back");
+	hwsim_waiter_cleanup(&w);
+	zexpect_equal(w.status, 0, "connect failed with status %d", w.status);
 }
