@@ -94,52 +94,52 @@ static inline unsigned int z_cbprintf_cxx_is_pchar(T arg, bool const_as_fixed)
 }
 
 /* C++ version for determining if variable type is numeric and fits in 32 bit word. */
-static inline int z_cbprintf_cxx_is_word_num(char)
+static inline bool z_cbprintf_cxx_is_word_num(char)
 {
-	return 1;
+	return true;
 }
 
-static inline int z_cbprintf_cxx_is_word_num(unsigned char)
+static inline bool z_cbprintf_cxx_is_word_num(unsigned char)
 {
-	return 1;
+	return true;
 }
 
-static inline int z_cbprintf_cxx_is_word_num(short)
+static inline bool z_cbprintf_cxx_is_word_num(short)
 {
-	return 1;
+	return true;
 }
 
-static inline int z_cbprintf_cxx_is_word_num(unsigned short)
+static inline bool z_cbprintf_cxx_is_word_num(unsigned short)
 {
-	return 1;
+	return true;
 }
 
-static inline int z_cbprintf_cxx_is_word_num(int)
+static inline bool z_cbprintf_cxx_is_word_num(int)
 {
-	return 1;
+	return true;
 }
 
-static inline int z_cbprintf_cxx_is_word_num(unsigned int)
+static inline bool z_cbprintf_cxx_is_word_num(unsigned int)
 {
-	return 1;
+	return true;
 }
 
-static inline int z_cbprintf_cxx_is_word_num(long)
+static inline bool z_cbprintf_cxx_is_word_num(long)
 {
-	return (sizeof(long) <= sizeof(uint32_t)) ? 1 : 0;
+	return sizeof(long) <= sizeof(uint32_t);
 }
 
-static inline int z_cbprintf_cxx_is_word_num(unsigned long)
+static inline bool z_cbprintf_cxx_is_word_num(unsigned long)
 {
-	return (sizeof(long) <= sizeof(uint32_t)) ? 1 : 0;
+	return sizeof(long) <= sizeof(uint32_t);
 }
 
 template < typename T >
-static inline int z_cbprintf_cxx_is_word_num(T arg)
+static inline bool z_cbprintf_cxx_is_word_num(T arg)
 {
 	ARG_UNUSED(arg);
 	TOOLCHAIN_DISABLE_GCC_WARNING(TOOLCHAIN_WARNING_POINTER_ARITH);
-	return 0;
+	return false;
 	TOOLCHAIN_ENABLE_GCC_WARNING(TOOLCHAIN_WARNING_POINTER_ARITH);
 }
 
