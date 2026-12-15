@@ -308,8 +308,11 @@ __attribute_const__ struct k_thread *z_smp_current_get(void);
 #undef _current
 #define _current arch_current_thread()
 #undef z_current_thread_set
-#define z_current_thread_set(thread) \
-	arch_current_thread_set(({ _raw_current = (thread); }))
+#define z_current_thread_set(thread) do { \
+	struct k_thread *_new_current = (thread); \
+	_raw_current = _new_current; \
+	arch_current_thread_set(_new_current); \
+} while (false)
 #endif
 
 /* kernel wait queue record */
