@@ -1766,7 +1766,7 @@ out:
 }
 
 static inline void paging_stats_faults_inc(struct k_thread *faulting_thread,
-					   int key)
+					   unsigned int key)
 {
 #ifdef CONFIG_DEMAND_PAGING_STATS
 	bool is_irq_unlocked = arch_irq_unlocked(key);
