@@ -24,7 +24,7 @@ void __weak sys_arch_reboot(int type)
 		LOG_ERR("Invalid reboot type");
 		return;
 	}
-	pm_system_reset(reset_type);
+	(void)pm_system_reset(reset_type);
 }
 #else
 void __weak sys_arch_reboot(int type)
