@@ -469,7 +469,7 @@ static int alif_clock_control_get_rate(const struct device *dev,
 {
 	uint32_t clk_id = (uint32_t)sub_system;
 	int ret, clk_div = 1;
-	uint32_t div_mask, div_off;
+	uint32_t div_mask = 0U, div_off = 0U;
 
 	ret = alif_get_input_clock_freq(clk_id);
 	if (ret < 0) {
