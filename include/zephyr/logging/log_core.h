@@ -271,9 +271,9 @@ void z_log_minimal_vprintk(const char *fmt, va_list ap);
 void z_log_minimal_printk(const char *fmt, ...);
 
 #define Z_LOG_TO_PRINTK(_level, fmt, ...) do { \
-	z_log_minimal_printk("%c: " fmt "\n", \
-			     z_log_minimal_level_to_char(_level), \
-			     ##__VA_ARGS__); \
+	const char _level_char = z_log_minimal_level_to_char(_level); \
+	\
+	z_log_minimal_printk("%c: " fmt "\n", _level_char, ##__VA_ARGS__); \
 } while (false)
 
 #define Z_LOG_TO_VPRINTK(_level, fmt, valist) do { \
