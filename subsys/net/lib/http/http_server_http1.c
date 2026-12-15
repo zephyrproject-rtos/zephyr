@@ -1037,20 +1037,35 @@ static void populate_user_request_header(struct http_header_capture_ctx *ctx, co
 	ctx->count++;
 }
 
+#if defined(CONFIG_HTTP_SERVER_VERSION_2)
+static bool is_ows(char c)
+{
+	return c == ' ' || c == '\t';
+}
+#endif
+
 /* The HTTP2-Settings value is kept apart from header_buffer, which can be too
- * short for the settings a client sends.
+ * short for the settings a client sends. The value can arrive in pieces, and
+ * the parser keeps its trailing whitespace. When the buffer is full, whitespace
+ * that does not fit is dropped. Any value that follows it cannot fit either,
+ * so the header is still rejected.
  */
 static void store_http2_settings(struct http_client_ctx *ctx, const char *at, size_t length)
 {
 #if defined(CONFIG_HTTP_SERVER_VERSION_2)
-	if (length > sizeof(ctx->http2_settings) - ctx->http2_settings_len) {
-		LOG_DBG("HTTP2-Settings too long");
-		ctx->http2_settings_invalid = true;
-		return;
+	size_t room = sizeof(ctx->http2_settings) - ctx->http2_settings_len;
+	size_t copy = MIN(length, room);
+
+	for (size_t i = copy; i < length; i++) {
+		if (!is_ows(at[i])) {
+			LOG_DBG("HTTP2-Settings too long");
+			ctx->http2_settings_invalid = true;
+			return;
+		}
 	}
 
-	memcpy(ctx->http2_settings + ctx->http2_settings_len, at, length);
-	ctx->http2_settings_len += (uint8_t)length;
+	memcpy(ctx->http2_settings + ctx->http2_settings_len, at, copy);
+	ctx->http2_settings_len += (uint8_t)copy;
 #else
 	ARG_UNUSED(ctx);
 	ARG_UNUSED(at);
@@ -1065,6 +1080,7 @@ static void store_http2_settings(struct http_client_ctx *ctx, const char *at, si
 static void check_http2_upgrade_settings(struct http_client_ctx *ctx)
 {
 #if defined(CONFIG_HTTP_SERVER_VERSION_2)
+	size_t len = ctx->http2_settings_len;
 	int ret;
 
 	if (!ctx->http2_settings_present || ctx->http2_settings_invalid) {
@@ -1073,7 +1089,12 @@ static void check_http2_upgrade_settings(struct http_client_ctx *ctx)
 		return;
 	}
 
-	ret = http2_apply_upgrade_settings(ctx, ctx->http2_settings, ctx->http2_settings_len);
+	/* A field value excludes trailing whitespace (RFC 9110, Section 5.5) */
+	while (len > 0U && is_ows(ctx->http2_settings[len - 1U])) {
+		len--;
+	}
+
+	ret = http2_apply_upgrade_settings(ctx, ctx->http2_settings, len);
 	if (ret < 0) {
 		LOG_DBG("Invalid HTTP2-Settings, %s", "HTTP/2 upgrade ignored");
 		ctx->http2_upgrade = false;
