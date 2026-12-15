@@ -57,6 +57,13 @@ enum tla2528_general_cfg {
 };
 
 /**
+ * @brief Bit mapping for the SYSTEM_STATUS register of the TLA2528
+ */
+enum tla2528_system_status {
+	TLA2528_SYSTEM_STATUS_RSVD = BIT(7), /**< Reserved, always reads 1 */
+};
+
+/**
  * @brief write a specific register of the TLA2528
  *
  * @param dev instance of TLA2528

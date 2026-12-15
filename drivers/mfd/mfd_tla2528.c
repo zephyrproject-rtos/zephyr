@@ -16,6 +16,9 @@
 
 LOG_MODULE_REGISTER(TLA2528, CONFIG_MFD_LOG_LEVEL);
 
+/* Maximum time from setting the RST bit until the device accepts commands */
+#define TLA2528_RESET_TIME_MS 5
+
 enum tla2528_i2c_opcodes {
 	SINGLE_REG_READ = 0x10,
 	SINGLE_REG_WRITE = 0x08,
@@ -94,9 +97,47 @@ struct k_mutex *tla2528_get_lock(const struct device *dev)
 
 static int tla2528_init(const struct device *dev)
 {
+	const struct mfd_tla2528_config *conf = dev->config;
 	struct mfd_tla2528_data *data = dev->data;
+	uint8_t status;
+	int ret;
 
-	return k_mutex_init(&data->lock);
+	ret = k_mutex_init(&data->lock);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (!i2c_is_ready_dt(&conf->bus)) {
+		LOG_ERR("bus not ready");
+		return -ENODEV;
+	}
+
+	/*
+	 * The device keeps its configuration across a host reset when its supply stays
+	 * up, so reset it to bring all registers to their defaults.
+	 */
+	ret = tla2528_register_write(dev, TLA2528_GENERAL_CFG, TLA2528_RST);
+	if (ret != 0) {
+		LOG_ERR("failed to reset device, %d", ret);
+		return ret;
+	}
+
+	k_msleep(TLA2528_RESET_TIME_MS);
+
+	ret = tla2528_register_read(dev, TLA2528_SYSTEM_STATUS, &status);
+	if (ret != 0) {
+		LOG_ERR("failed to read system status, %d", ret);
+		return ret;
+	}
+
+	if ((status & TLA2528_SYSTEM_STATUS_RSVD) == 0U) {
+		LOG_ERR("unexpected system status 0x%02x, device not responding", status);
+		return -EIO;
+	}
+
+	LOG_DBG("system status after reset 0x%02x", status);
+
+	return 0;
 }
 
 #define MFD_TLA2528_INST_DEFINE(n)                                                                 \
