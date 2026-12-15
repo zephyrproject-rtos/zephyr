@@ -26,7 +26,7 @@
 
 #define write_sysreg(val, reg)						\
 ({									\
-	uint64_t reg_val = val;						\
+	uint64_t reg_val = (val);					\
 	__asm__ volatile ("msr " STRINGIFY(reg) ", %0"			\
 			  :: "r" (reg_val) : "memory");			\
 })
