@@ -287,6 +287,13 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 			LOG_ERR("Failed to allocate net_buf");
 			return -ENOMEM;
 		}
+	} else if (USB_EP_GET_IDX(ep) != 0U && cmd->hdr.direction == USBIP_DIR_OUT) {
+		/* An empty buffer, for the controller to send a zero-length packet */
+		buf = net_buf_alloc_len(&usbip_pool, 0, K_NO_WAIT);
+		if (buf == NULL) {
+			LOG_ERR("Failed to allocate net_buf");
+			return -ENOMEM;
+		}
 	}
 
 	if (cmd->hdr.direction == USBIP_DIR_OUT && cmd->submit.length != 0) {
