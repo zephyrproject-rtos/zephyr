@@ -23,6 +23,8 @@
 
 LOG_MODULE_REGISTER(dma_stm32_bdma, CONFIG_DMA_LOG_LEVEL);
 
+#define BDMA_STM32_DISABLE_TIMEOUT_US 1000
+
 #define DT_DRV_COMPAT st_stm32_bdma
 
 #define BDMA_STM32_0_CHANNEL_COUNT 8
@@ -712,17 +714,9 @@ int dma_stm32_zcfg_to_halcfg(const struct device *dma, const struct dma_config *
 
 static int bdma_stm32_disable_channel(BDMA_TypeDef *bdma, uint32_t id)
 {
-	int count = 0;
-
-	for (;;) {
-		if (stm32_bdma_disable_channel(bdma, id) == 0) {
-			return 0;
-		}
-		/* After trying for 5 seconds, give up */
-		if (count++ > (5 * 1000)) {
-			return -EBUSY;
-		}
-		k_sleep(K_MSEC(1));
+	if (!WAIT_FOR(stm32_bdma_disable_channel(bdma, id) == 0,
+		      BDMA_STM32_DISABLE_TIMEOUT_US, k_busy_wait(1))) {
+		return -EBUSY;
 	}
 
 	return 0;
