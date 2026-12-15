@@ -362,7 +362,7 @@ static DEVICE_API(display, dpu_api) = {
 		.next_idx = 0,                                                                     \
 		.panel_pixel_format = DT_INST_PROP(id, pixel_format),                              \
 	};                                                                                         \
-	struct dpu_config dpu_config_##id = {                                                      \
+	const struct dpu_config dpu_config_##id = {                                                \
 		.base = (DISPLAY_SEERIS_Type *)DT_INST_REG_ADDR(id),                               \
 		.display_timing =                                                                  \
 			{                                                                          \

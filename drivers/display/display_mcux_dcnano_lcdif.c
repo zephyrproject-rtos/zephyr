@@ -488,7 +488,7 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 		.pitch_bytes = MCUX_DCNANO_LCDIF_PITCH_BYTES(n),\
 		.fb_bytes = MCUX_DCNANO_LCDIF_FB_SIZE(n),			\
 	};									\
-	struct mcux_dcnano_lcdif_config mcux_dcnano_lcdif_config_##n = {	\
+	const struct mcux_dcnano_lcdif_config mcux_dcnano_lcdif_config_##n = {	\
 		.base = (LCDIF_Type *) DT_INST_REG_ADDR(n),			\
 		.irq_config_func = mcux_dcnano_lcdif_config_func_##n,		\
 		.clock_dev = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clocks),	\

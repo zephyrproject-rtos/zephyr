@@ -474,7 +474,7 @@ static int display_init(const struct device *dev)
 			.p_context = (void *)DEVICE_DT_INST_GET(id),                               \
 			.p_extend = (void *)(&display_extend_cfg##id)}};                           \
                                                                                                    \
-	static struct display_rz_config rz_config##id = {                                          \
+	static const struct display_rz_config rz_config##id = {                                    \
 		DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(vcpd, DT_DRV_INST(id)),                         \
 		DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(fcpvd, DT_DRV_INST(id)),                        \
 		DEVICE_MMIO_NAMED_ROM_INIT_BY_NAME(du, DT_DRV_INST(id)),                           \
