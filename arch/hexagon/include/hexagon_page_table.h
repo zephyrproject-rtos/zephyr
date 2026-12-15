@@ -65,11 +65,18 @@
  * the backing store location and bits 0-2, which HVM ignores, hold R/W/X. A
  * resident page not written since page-in has W clear and SW_CLEAN set, so its
  * first write faults and marks it dirty.
+ *
+ * With HEXAGON_MMU_ACCESSED, clearing the accessed state makes a resident page
+ * old. R/W/X move to bits 0-2 as when paged out, SW_OLD (the T bit, which HVM
+ * ignores) is set, the PPN stays and SW_OLD_CLEAN saves SW_CLEAN. The next
+ * access faults and makes the page young again.
  */
 #define HEXAGON_PTE_RWX          (__HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_X)
 #define HEXAGON_PTE_RWX_SHIFT    9U
 #define HEXAGON_PTE_SW_MASK      (HEXAGON_PTE_RWX >> HEXAGON_PTE_RWX_SHIFT)
 #define HEXAGON_PTE_SW_CLEAN     (__HVM_PTE_W >> HEXAGON_PTE_RWX_SHIFT)
+#define HEXAGON_PTE_SW_OLD       BIT(4)
+#define HEXAGON_PTE_SW_OLD_CLEAN __HVM_PTE_SHARED
 
 typedef uint32_t hexagon_kernel_vm_l2_t[HEXAGON_KERNEL_VM_L2_TABLES][HEXAGON_MMU_L2_ENTRIES];
 
@@ -84,9 +91,16 @@ static inline uint32_t hexagon_pte_encode(uintptr_t pa, uint32_t perms, uint32_t
 	       ((cache_attr & HVM_PTE_C_MASK) << HVM_PTE_C_SHIFT);
 }
 
+static inline bool hexagon_pte_is_old(uint32_t pte)
+{
+	return IS_ENABLED(CONFIG_HEXAGON_MMU_ACCESSED) && ((pte & HEXAGON_PTE_RWX) == 0U) &&
+	       ((pte & HEXAGON_PTE_SW_OLD) != 0U);
+}
+
 static inline bool hexagon_pte_is_paged_out(uint32_t pte)
 {
-	return IS_ENABLED(CONFIG_DEMAND_PAGING) && (pte != 0U) && ((pte & HEXAGON_PTE_RWX) == 0U);
+	return IS_ENABLED(CONFIG_DEMAND_PAGING) && (pte != 0U) && ((pte & HEXAGON_PTE_RWX) == 0U) &&
+	       !hexagon_pte_is_old(pte);
 }
 
 static inline uint32_t hexagon_pte_paged_out(uint32_t pte, uintptr_t location)
@@ -101,7 +115,10 @@ static inline uint32_t hexagon_pte_full(uint32_t pte)
 {
 	uint32_t rwx = 0U;
 
-	if (hexagon_pte_is_paged_out(pte)) {
+	if (hexagon_pte_is_old(pte)) {
+		rwx = (pte & HEXAGON_PTE_SW_MASK) << HEXAGON_PTE_RWX_SHIFT;
+		pte &= ~(HEXAGON_PTE_SW_OLD | HEXAGON_PTE_SW_OLD_CLEAN);
+	} else if (hexagon_pte_is_paged_out(pte)) {
 		rwx = (pte & HEXAGON_PTE_SW_MASK) << HEXAGON_PTE_RWX_SHIFT;
 	} else if (IS_ENABLED(CONFIG_DEMAND_PAGING) && ((pte & HEXAGON_PTE_SW_CLEAN) != 0U)) {
 		rwx = __HVM_PTE_W;
@@ -113,7 +130,7 @@ static inline uint32_t hexagon_pte_full(uint32_t pte)
 }
 
 /*
- * Keeps pte paged out or clean. With DEMAND_PAGING it never adds W the
+ * Keeps pte paged out, old or clean. With DEMAND_PAGING it never adds W the
  * kernel PTE lacks, a write the kernel PTE can't see would not dirty the page.
  */
 static inline uint32_t hexagon_pte_perms_set(uint32_t pte, uint32_t perms)
@@ -123,7 +140,7 @@ static inline uint32_t hexagon_pte_perms_set(uint32_t pte, uint32_t perms)
 	if (IS_ENABLED(CONFIG_DEMAND_PAGING) && ((hexagon_pte_full(pte) & __HVM_PTE_W) == 0U)) {
 		perms &= ~__HVM_PTE_W;
 	}
-	if (hexagon_pte_is_paged_out(pte)) {
+	if (hexagon_pte_is_paged_out(pte) || hexagon_pte_is_old(pte)) {
 		return hexagon_pte_paged_out(base | perms, pte);
 	}
 	if (IS_ENABLED(CONFIG_DEMAND_PAGING) && ((pte & HEXAGON_PTE_SW_CLEAN) != 0U) &&
@@ -132,6 +149,25 @@ static inline uint32_t hexagon_pte_perms_set(uint32_t pte, uint32_t perms)
 	}
 
 	return base | perms;
+}
+
+static inline uint32_t hexagon_pte_old(uint32_t pte)
+{
+	uint32_t clean = ((pte & HEXAGON_PTE_SW_CLEAN) != 0U) ? HEXAGON_PTE_SW_OLD_CLEAN : 0U;
+
+	return hexagon_pte_paged_out(hexagon_pte_full(pte), pte) | HEXAGON_PTE_SW_OLD | clean;
+}
+
+/* Keeps the page clean */
+static inline uint32_t hexagon_pte_young(uint32_t pte)
+{
+	uint32_t full = hexagon_pte_full(pte);
+
+	if (((pte & HEXAGON_PTE_SW_OLD_CLEAN) != 0U) && ((full & __HVM_PTE_W) != 0U)) {
+		return (full & ~__HVM_PTE_W) | HEXAGON_PTE_SW_CLEAN;
+	}
+
+	return full;
 }
 
 static inline bool hexagon_in_kernel_vm(uintptr_t va)

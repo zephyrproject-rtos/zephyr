@@ -159,8 +159,7 @@ void arch_reserved_pages_update(void)
 #endif
 }
 
-/* Memory domain tables hold copies of the kernel PTEs */
-static void hexagon_kernel_ptes_changed(uintptr_t start, size_t size, bool flush)
+void hexagon_kernel_ptes_changed(uintptr_t start, size_t size, bool flush)
 {
 	if (IS_ENABLED(CONFIG_USERSPACE)) {
 		hexagon_mem_domain_kernel_ptes_changed(start, size, flush);

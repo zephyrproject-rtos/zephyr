@@ -36,6 +36,9 @@ static inline uint32_t *hexagon_kernel_ptep(uintptr_t va)
 /* first_pte 0 clears the range, else the PPN advances per page */
 void hexagon_kernel_ptes_write(uintptr_t va, size_t size, uint32_t first_pte);
 
+/* Memory domain tables hold copies of the kernel PTEs */
+void hexagon_kernel_ptes_changed(uintptr_t start, size_t size, bool flush);
+
 /* Provided with USERSPACE, declared for IS_ENABLED() callers */
 
 /* Copy kernel PTE changes in [start, start + size) into the domain tables */
