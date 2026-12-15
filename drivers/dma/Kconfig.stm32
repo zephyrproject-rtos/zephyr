@@ -22,6 +22,7 @@ config DMA_STM32U5
 	select USE_STM32_HAL_DMA if STM32_HAL2
 	default y
 	depends on DT_HAS_ST_STM32U5_DMA_ENABLED
+	imply NOCACHE_MEMORY if CPU_HAS_DCACHE
 	help
 	  Enable DMA support mainly for stm32U5 family.
 	  It differs from the DMA driver due to the GPDMA peripheral.
