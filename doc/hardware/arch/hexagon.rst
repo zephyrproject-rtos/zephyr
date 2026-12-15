@@ -99,11 +99,11 @@ Memory management
 Without :kconfig:option:`CONFIG_HEXAGON_MMU`, Zephyr runs on the boot map HVM sets up, which is
 readable, writable and executable everywhere.
 
-With :kconfig:option:`CONFIG_HEXAGON_MMU`, the kernel replaces it with an HVM linear map
-(:zephyr_file:`arch/hexagon/core/mmu.c`) that enforces W^X on the kernel image. HVM keeps one
-identity-mapped translation, so :kconfig:option:`CONFIG_KERNEL_DIRECT_MAP` is required and the
-page size is 4 KB. The HVM kernel image stays mapped for guest mode only, at
-:kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
+With :kconfig:option:`CONFIG_HEXAGON_MMU`, the kernel replaces it with an HVM page table
+(:zephyr_file:`arch/hexagon/core/mmu.c`) that enforces W^X on the kernel image. KERNEL_VM is
+mapped in 4 KB pages, the console and the HVM kernel image in 4 MB blocks. Virtual and physical
+addresses must match, so :kconfig:option:`CONFIG_KERNEL_DIRECT_MAP` is required. The HVM kernel
+image stays mapped for guest mode only, at :kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
 
 Userspace
 *********
@@ -112,13 +112,12 @@ Userspace
 use ``trap0``. Each user thread has a privileged stack, sized by
 :kconfig:option:`CONFIG_PRIVILEGED_STACK_SIZE`, for event and system call handling.
 
-Memory domains are implemented in hardware (:zephyr_file:`arch/hexagon/core/userspace.c`).
-Each user thread gets its own HVM linear map and address space: the thread's stack first, then
-the partitions of its memory domain, then the kernel image map shared by all threads. The map
-is installed on context switch. A stack takes one map entry per aligned power-of-four block, up to
-:kconfig:option:`CONFIG_HEXAGON_USER_STACK_ENTRIES` entries. Partitions must be page aligned.
-One HVM entry carries the permissions for both modes, so a user partition can't give the kernel
-write access the user lacks; such partitions are rejected.
+Memory domains are implemented in hardware (:zephyr_file:`arch/hexagon/core/mem_domain.c`).
+Each memory domain has its own HVM page table, taken from a pool of
+:kconfig:option:`CONFIG_HEXAGON_MAX_MEM_DOMAINS`. It maps the kernel, the partitions of the domain
+and the stack of the user thread running in it, and is installed on context switch. Partitions
+must be page aligned. One page table entry carries the permissions for both modes, so a user
+partition can't give the kernel write access the user lacks; such partitions are rejected.
 
 Thread-local storage uses the ``UGP`` register, saved and restored on context switch.
 
