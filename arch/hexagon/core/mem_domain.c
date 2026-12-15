@@ -372,7 +372,6 @@ static uint32_t hexagon_domain_pte_build(struct k_mem_domain *domain,
 					 uint32_t skip_id)
 {
 	uint32_t pte = hexagon_kernel_pte_get(va);
-	uint32_t frame = pte & ~HEXAGON_PTE_PERM_MASK;
 	uint32_t remaining = (uint32_t)domain->num_partitions;
 
 	if ((pte == 0U) || !hexagon_domain_slot_is_private(domain, va)) {
@@ -380,7 +379,7 @@ static uint32_t hexagon_domain_pte_build(struct k_mem_domain *domain,
 	}
 
 	if (hexagon_domain_stack_overlaps(domain, owner, va, va + CONFIG_MMU_PAGE_SIZE)) {
-		return frame | __HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_U;
+		return hexagon_pte_perms_set(pte, __HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_U);
 	}
 
 	for (uint32_t i = 0U; (remaining > 0U) && (i < CONFIG_MAX_DOMAIN_PARTITIONS); i++) {
@@ -392,7 +391,7 @@ static uint32_t hexagon_domain_pte_build(struct k_mem_domain *domain,
 		remaining--;
 		if ((i != skip_id) && hexagon_domain_part_mapped(domain, i) &&
 		    (va >= part->start) && ((va - part->start) < part->size)) {
-			return frame | hexagon_partition_perms(part->attr);
+			return hexagon_pte_perms_set(pte, hexagon_partition_perms(part->attr));
 		}
 	}
 
@@ -452,7 +451,7 @@ static void hexagon_domain_refresh(struct k_mem_domain *domain, uintptr_t start,
 			*pte = overlaps ? hexagon_domain_pte_build(domain, owner, va, skip_id)
 					: hexagon_kernel_pte_get(va);
 			/* A copy taken after the kernel PTE changed already matches it */
-			if (kernel_flush || ((old != 0U) && (old != *pte))) {
+			if (kernel_flush || (((old & HEXAGON_PTE_RWX) != 0U) && (old != *pte))) {
 				flush_start = MIN(flush_start, va);
 				flush_end = va + CONFIG_MMU_PAGE_SIZE;
 			}
@@ -759,7 +758,7 @@ uint32_t hexagon_mmu_user_perms(const struct k_thread *thread, uintptr_t va, uin
 		pte = hexagon_domain_pte_build(domain, thread, va, HEXAGON_NO_PARTITION);
 	}
 
-	return (pte == 0U) ? 0U : (pte & HEXAGON_PTE_PERM_MASK);
+	return (pte == 0U) ? 0U : (hexagon_pte_full(pte) & HEXAGON_PTE_PERM_MASK);
 }
 
 bool hexagon_mmu_fault_is_stale(void)
@@ -771,4 +770,18 @@ bool hexagon_mmu_fault_is_stale(void)
 	}
 
 	return stale;
+}
+
+/* PTE of va in the table installed on this CPU */
+uint32_t hexagon_mem_domain_installed_pte_get(uintptr_t va)
+{
+	uint32_t pte = 0U;
+
+	K_SPINLOCK(&z_mem_domain_lock) {
+		uint32_t *l1 = hexagon_domain_l1(hexagon_mmu_cpu_get()->installed);
+
+		pte = hexagon_table_pte_get(l1, va);
+	}
+
+	return pte;
 }

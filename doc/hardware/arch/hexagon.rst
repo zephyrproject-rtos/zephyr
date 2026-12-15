@@ -41,6 +41,8 @@ Key supported features
      - Y
    * - Userspace and hardware memory domains
      - Y, with MMU
+   * - Demand paging
+     - Y, with MMU
    * - HVX
      - Y
    * - Stack walk
@@ -111,6 +113,10 @@ only, at :kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
 :kconfig:option:`CONFIG_HEXAGON_MMU_DEVICE_MAP_VIRT` they are mapped at free KERNEL_VM addresses
 instead.
 
+:kconfig:option:`CONFIG_DEMAND_PAGING` is supported. HVM page tables have no dirty bit, so pages
+are paged in read-only and the first write marks them dirty. HVM has no accessed bit either, so
+resident pages always count as accessed.
+
 Userspace
 *********
 
@@ -139,9 +145,9 @@ Stack protection
 grow below the limit. The limit is set above the stack base, which leaves room for the frame of
 the event that reports the overflow.
 
-With :kconfig:option:`CONFIG_HW_STACK_PROTECTION` and :kconfig:option:`CONFIG_HEXAGON_MMU`,
-:kconfig:option:`CONFIG_THREAD_STACK_MEM_MAPPED` adds guard pages around stacks. An access to a
-guard page is reported as a stack overflow.
+With :kconfig:option:`CONFIG_HW_STACK_PROTECTION` and :kconfig:option:`CONFIG_HEXAGON_MMU`, and
+without :kconfig:option:`CONFIG_DEMAND_PAGING`, :kconfig:option:`CONFIG_THREAD_STACK_MEM_MAPPED`
+adds guard pages around stacks. An access to a guard page is reported as a stack overflow.
 
 HVX
 ***

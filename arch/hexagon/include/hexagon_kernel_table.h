@@ -33,9 +33,15 @@ static inline uint32_t *hexagon_kernel_ptep(uintptr_t va)
 	return hexagon_kernel_vm_pte(hexagon_kernel_vm_l2, va);
 }
 
+/* first_pte 0 clears the range, else the PPN advances per page */
+void hexagon_kernel_ptes_write(uintptr_t va, size_t size, uint32_t first_pte);
+
 /* Provided with USERSPACE, declared for IS_ENABLED() callers */
 
 /* Copy kernel PTE changes in [start, start + size) into the domain tables */
 void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size, bool flush);
+
+/* PTE of va in the table installed on this CPU */
+uint32_t hexagon_mem_domain_installed_pte_get(uintptr_t va);
 
 #endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_KERNEL_TABLE_H_ */
