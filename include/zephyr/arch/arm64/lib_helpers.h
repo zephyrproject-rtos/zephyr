@@ -203,15 +203,22 @@ static inline bool is_el_implemented(unsigned int el)
 	return (((read_id_aa64pfr0_el1() >> shift) & ID_AA64PFR0_ELX_MASK) != 0U);
 }
 
+static ALWAYS_INLINE uint32_t get_current_el(void)
+{
+	uint64_t el = (read_currentel() >> MODE_EL_SHIFT) & MODE_EL_MASK;
+
+	return (uint32_t)el;
+}
+
 static inline bool is_el_highest_implemented(void)
 {
 	uint32_t el_highest;
 	uint32_t curr_el;
 
-	el_highest = read_id_aa64pfr0_el1() & 0xFFFF;
+	el_highest = (uint32_t)(read_id_aa64pfr0_el1() & 0xFFFFU);
 	el_highest = (31U - __builtin_clz(el_highest)) / 4;
 
-	curr_el = GET_EL(read_currentel());
+	curr_el = get_current_el();
 
 	if (curr_el < el_highest) {
 		return false;

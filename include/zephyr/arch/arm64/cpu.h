@@ -232,9 +232,9 @@
 	((((uint64_t) (_aff3) & SGIR_AFF_MASK) << SGIR_AFF3_SHIFT) |	\
 	 (((uint64_t) (_irm) & SGIR_IRM_MASK) << SGIR_IRM_SHIFT) |	\
 	 (((uint64_t) (_aff2) & SGIR_AFF_MASK) << SGIR_AFF2_SHIFT) |	\
-	 (((_intid) & SGIR_INTID_MASK) << SGIR_INTID_SHIFT) |		\
-	 (((_aff1) & SGIR_AFF_MASK) << SGIR_AFF1_SHIFT) |		\
-	 ((_tgt) & SGIR_TGT_MASK))
+	 (((uint64_t) (_intid) & SGIR_INTID_MASK) << SGIR_INTID_SHIFT) |	\
+	 (((uint64_t) (_aff1) & SGIR_AFF_MASK) << SGIR_AFF1_SHIFT) |	\
+	 ((uint64_t) (_tgt) & SGIR_TGT_MASK))
 
 /* Implementation defined register definitions */
 #if defined(CONFIG_CPU_CORTEX_A72)
