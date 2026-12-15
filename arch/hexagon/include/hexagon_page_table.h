@@ -62,10 +62,9 @@
 
 typedef uint32_t hexagon_kernel_vm_l2_t[HEXAGON_KERNEL_VM_L2_TABLES][HEXAGON_MMU_L2_ENTRIES];
 
-/* Domain page table, a copy of the kernel L1 with private L2 tables for KERNEL_VM */
+/* Domain page table, a copy of the kernel L1 */
 struct hexagon_domain_table {
 	uint32_t l1[HEXAGON_MMU_L1_ENTRIES];
-	hexagon_kernel_vm_l2_t l2;
 };
 
 static inline uint32_t hexagon_pte_encode(uintptr_t pa, uint32_t perms, uint32_t cache_attr)
