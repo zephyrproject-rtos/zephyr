@@ -382,7 +382,7 @@ static ALWAYS_INLINE bool z_sched_wake(_wait_q_t *wait_q, int swap_retval, void 
 		thread = z_unpend_first_thread_locked(wait_q);
 		if (thread != NULL) {
 			z_thread_return_value_set_with_data(thread,
-							    swap_retval,
+							    (unsigned int)swap_retval,
 							    swap_data);
 			z_sched_ready_locked(thread);
 			ret = true;
