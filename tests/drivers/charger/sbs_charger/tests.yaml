@@ -31,6 +31,7 @@ tests:
       - qemu_kvm_arm64
       - xenvm_arm64
       - xenvm_arm64/xenvm_cortex_a72/gicv3
+      - xenvm_x86_64
     integration_platforms:
       - qemu_cortex_a53
     extra_args:

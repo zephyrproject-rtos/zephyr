@@ -34,6 +34,7 @@ tests:
       - mec15xxevb_assy6853
       - xenvm_arm64
       - xenvm_arm64/xenvm_cortex_a72/gicv3
+      - xenvm_x86_64
     extra_configs:
       - CONFIG_PM_DEVICE=y
   kernel.device.linker_generator:

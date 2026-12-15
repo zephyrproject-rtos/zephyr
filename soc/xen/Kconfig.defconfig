@@ -15,3 +15,20 @@ config KERNEL_VM_SIZE
 	default 0x2000000
 
 endif
+
+if SOC_XENVM_X86_64
+
+config X86_PC_COMPATIBLE
+	default n
+
+config SRAM_OFFSET
+	default 0x100000
+
+config APIC_TIMER_IRQ
+	default 0
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	# Xen emulates a 10 ns APIC bus cycle.
+	default 100000000 if APIC_TIMER
+
+endif # SOC_XENVM_X86_64

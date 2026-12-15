@@ -82,6 +82,7 @@ config XEN_DMOP
 
 config XEN_REGIONS
 	bool "Xen extended regions driver"
+	depends on !X86
 	depends on DT_HAS_XEN_XEN_ENABLED && MMU
 	select SYS_MEM_BLOCKS
 	select KERNEL_DIRECT_MAP
