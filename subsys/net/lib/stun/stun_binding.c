@@ -16,10 +16,6 @@
 
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/stun.h>
-#include <zephyr/sys/byteorder.h>
-
-/* The transaction id is the last field of the header (RFC 8489 section 5). */
-#define TXID_OFFSET (STUN_HEADER_SIZE - STUN_TXID_SIZE)
 
 /* Can the transaction talk to this server? Its family has to be one this build
  * has a stack for, and it has to have a port and an address that is not the
@@ -163,21 +159,10 @@ int stun_binding_next_step(struct stun_binding *b, uint32_t now_ms, struct stun_
  */
 bool stun_binding_is_response(const struct stun_binding *b, const uint8_t *buf, size_t len)
 {
-	enum stun_class cls;
-	uint16_t type;
-
-	if (b == NULL || b->state == STUN_BINDING_IDLE || !stun_has_valid_header(buf, len)) {
+	if (b == NULL || b->state == STUN_BINDING_IDLE) {
 		return false;
 	}
-
-	type = sys_get_be16(buf);
-	cls = stun_msg_type_get_class(type);
-	if (stun_msg_type_get_method(type) != STUN_METHOD_BINDING ||
-	    (cls != STUN_CLASS_SUCCESS && cls != STUN_CLASS_ERROR)) {
-		return false;
-	}
-	/* The request holds the transaction id where the response does. */
-	return memcmp(buf + TXID_OFFSET, b->req + TXID_OFFSET, STUN_TXID_SIZE) == 0;
+	return stun_is_response(b->req, b->req_len, buf, len);
 }
 
 /* Take the answer of the server and end the transaction with its mapped address
