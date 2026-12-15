@@ -26,6 +26,7 @@ extern "C" {
 do {									\
 	register uint64_t x8 __asm__("x8") = (reason_p);			\
 									\
+	/* The exception handler reads the reason from x8 */		\
 	__asm__ volatile("svc %[id]\n"					\
 			 :						\
 			 : [id] "i" (_SVC_CALL_RUNTIME_EXCEPT),		\

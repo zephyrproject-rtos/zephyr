@@ -1168,6 +1168,7 @@ static ALWAYS_INLINE void invalidate_boot_stack(void)
 	uintptr_t sp;
 	size_t i;
 
+	/* Read the stack pointer. */
 	__asm__ volatile("mov %0, sp" : "=r"(sp));
 
 	/* sp - 1: an empty stack has sp at its slot top, i.e. the next slot's base */
@@ -1443,6 +1444,7 @@ int arch_page_phys_get(void *virt, uintptr_t *phys)
 	int key;
 
 	key = arch_irq_lock();
+	/* Translate for an EL1 read, the result goes to PAR_EL1. */
 	__asm__ volatile ("at S1E1R, %0" : : "r" (virt));
 	barrier_isync_fence_full();
 	par = read_par_el1();
