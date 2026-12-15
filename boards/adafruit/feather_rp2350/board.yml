@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Matias Lopez, Iomico
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: adafruit_feather_rp2350
+  full_name: Feather RP2350
+  vendor: adafruit
+  socs:
+  - name: rp2350a
