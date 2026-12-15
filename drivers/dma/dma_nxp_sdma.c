@@ -46,6 +46,7 @@ struct sdma_channel_data {
 	uint32_t event_source; /* DMA REQ number that trigger this channel */
 	struct dma_status stat;
 	enum sdma_channel_state state;
+	struct k_spinlock lock;
 
 	void *arg; /* argument passed to user-defined DMA callback */
 	dma_callback_t cb; /* user-defined callback for DMA transfer completion */
@@ -141,12 +142,24 @@ static void dma_nxp_sdma_isr(const void *data)
 	val = SDMA_GetChannelInterruptStatus(dev_cfg->base) >> 1U;
 	while (val) {
 		if ((val & 0x1) != 0) {
+			k_spinlock_key_t key;
+			bool notify;
+
 			chan_data = &dev_data->chan[i];
 			SDMA_ClearChannelInterruptStatus(dev_cfg->base, 1 << i);
-			SDMA_HandleIRQ(&chan_data->handle);
 
-			if (chan_data->cb)
+			key = k_spin_lock(&chan_data->lock);
+			/* config() rebuilds the ring of a CONFIGURED channel */
+			if (chan_data->state == SDMA_CHAN_STATE_STARTED ||
+			    chan_data->state == SDMA_CHAN_STATE_STOPPED) {
+				SDMA_HandleIRQ(&chan_data->handle);
+			}
+			notify = chan_data->state == SDMA_CHAN_STATE_STARTED;
+			k_spin_unlock(&chan_data->lock, key);
+
+			if (notify && chan_data->cb) {
 				chan_data->cb(chan_data->dev, chan_data->arg, i, DMA_STATUS_BLOCK);
+			}
 		}
 		i++;
 		val >>= 1;
@@ -246,7 +259,9 @@ void dma_nxp_sdma_callback(sdma_handle_t *handle, void *userData, bool TransferD
 	bd->count = xfer_size;
 	bd->status |= (uint8_t)kSDMA_BDStatusDone;
 
-	SDMA_StartChannelSoftware(dev_cfg->base, chan_data->index);
+	if (chan_data->state == SDMA_CHAN_STATE_STARTED) {
+		SDMA_StartChannelSoftware(dev_cfg->base, chan_data->index);
+	}
 }
 
 static int dma_nxp_sdma_channel_init(const struct device *dev, uint32_t channel)
@@ -314,6 +329,7 @@ static int dma_nxp_sdma_config(const struct device *dev, uint32_t channel,
 	struct sdma_channel_data *chan_data;
 	struct dma_block_config *block_cfg;
 	sdma_peripheral_t peripheral;
+	k_spinlock_key_t key;
 	int ret;
 
 	if (channel >= FSL_FEATURE_SDMA_MODULE_CHANNEL) {
@@ -333,7 +349,10 @@ static int dma_nxp_sdma_config(const struct device *dev, uint32_t channel,
 	}
 
 	chan_data = &dev_data->chan[channel];
+
+	key = k_spin_lock(&chan_data->lock);
 	chan_data->state = SDMA_CHAN_STATE_CONFIGURED;
+	k_spin_unlock(&chan_data->lock, key);
 
 	dma_nxp_sdma_channel_init(dev, channel);
 
@@ -388,6 +407,7 @@ static int dma_nxp_sdma_start(const struct device *dev, uint32_t channel)
 	const struct sdma_dev_cfg *dev_cfg = dev->config;
 	struct sdma_dev_data *dev_data = dev->data;
 	struct sdma_channel_data *chan_data;
+	k_spinlock_key_t key;
 
 	if (channel >= FSL_FEATURE_SDMA_MODULE_CHANNEL) {
 		LOG_ERR("%s: invalid channel %d", __func__, channel);
@@ -396,9 +416,11 @@ static int dma_nxp_sdma_start(const struct device *dev, uint32_t channel)
 
 	chan_data = &dev_data->chan[channel];
 
+	key = k_spin_lock(&chan_data->lock);
 	SDMA_SetChannelPriority(dev_cfg->base, channel, DMA_NXP_SDMA_CHAN_DEFAULT_PRIO);
 	chan_data->state = SDMA_CHAN_STATE_STARTED;
 	SDMA_StartChannelSoftware(dev_cfg->base, channel);
+	k_spin_unlock(&chan_data->lock, key);
 
 	return 0;
 }
@@ -407,6 +429,7 @@ static int dma_nxp_sdma_stop(const struct device *dev, uint32_t channel)
 {
 	struct sdma_dev_data *dev_data = dev->data;
 	struct sdma_channel_data *chan_data;
+	k_spinlock_key_t key;
 
 	if (channel >= FSL_FEATURE_SDMA_MODULE_CHANNEL) {
 		LOG_ERR("%s: invalid channel %d", __func__, channel);
@@ -415,8 +438,10 @@ static int dma_nxp_sdma_stop(const struct device *dev, uint32_t channel)
 
 	chan_data = &dev_data->chan[channel];
 
+	key = k_spin_lock(&chan_data->lock);
 	SDMA_StopTransfer(&chan_data->handle);
 	chan_data->state = SDMA_CHAN_STATE_STOPPED;
+	k_spin_unlock(&chan_data->lock, key);
 	return 0;
 }
 
@@ -425,7 +450,7 @@ static int dma_nxp_sdma_get_status(const struct device *dev, uint32_t channel,
 {
 	struct sdma_dev_data *dev_data = dev->data;
 	struct sdma_channel_data *chan_data;
-	unsigned int key;
+	k_spinlock_key_t key;
 
 	if (channel >= FSL_FEATURE_SDMA_MODULE_CHANNEL) {
 		LOG_ERR("%s: invalid channel %d", __func__, channel);
@@ -434,7 +459,7 @@ static int dma_nxp_sdma_get_status(const struct device *dev, uint32_t channel,
 
 	chan_data = &dev_data->chan[channel];
 
-	key = irq_lock();
+	key = k_spin_lock(&chan_data->lock);
 	stat->busy = chan_data->state == SDMA_CHAN_STATE_STARTED;
 	stat->dir = chan_data->direction;
 	stat->free = chan_data->stat.free;
@@ -442,7 +467,7 @@ static int dma_nxp_sdma_get_status(const struct device *dev, uint32_t channel,
 	stat->read_position = chan_data->stat.read_position;
 	stat->write_position = chan_data->stat.write_position;
 	stat->total_copied = chan_data->stat.total_copied;
-	irq_unlock(key);
+	k_spin_unlock(&chan_data->lock, key);
 
 	return 0;
 }
@@ -452,7 +477,7 @@ static int dma_nxp_sdma_reload(const struct device *dev, uint32_t channel, uint3
 {
 	struct sdma_dev_data *dev_data = dev->data;
 	struct sdma_channel_data *chan_data;
-	unsigned int key;
+	k_spinlock_key_t key;
 	int ret;
 
 	if (channel >= FSL_FEATURE_SDMA_MODULE_CHANNEL) {
@@ -466,13 +491,13 @@ static int dma_nxp_sdma_reload(const struct device *dev, uint32_t channel, uint3
 		return 0;
 	}
 
-	key = irq_lock();
+	key = k_spin_lock(&chan_data->lock);
 	if (chan_data->direction == MEMORY_TO_PERIPHERAL) {
 		ret = dma_nxp_sdma_produce(chan_data, size);
 	} else {
 		ret = dma_nxp_sdma_consume(chan_data, size);
 	}
-	irq_unlock(key);
+	k_spin_unlock(&chan_data->lock, key);
 
 	return ret;
 }
