@@ -4141,6 +4141,14 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf, size_t len, in
 		return -1;
 	}
 
+	if ((ctx->tx_held_len != 0U) && (len == 0U)) {
+		/* mbedtls_ssl_write() would flush the held record and return
+		 * 0, so the caller could not know that its data went out, and
+		 * would send it again. Keep the record for the real retry.
+		 */
+		return 0;
+	}
+
 	if (!is_block) {
 		timeout = K_NO_WAIT;
 	} else {
