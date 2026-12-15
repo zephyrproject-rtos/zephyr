@@ -93,7 +93,7 @@
 		(((mpidr) >> MPIDR_AFF##aff_level##_SHIFT) & MPIDR_AFFLVL_MASK)
 
 #define GET_MPIDR()		read_sysreg(mpidr_el1)
-#define MPIDR_TO_CORE(mpidr)	(mpidr & MPIDR_AFF_MASK)
+#define MPIDR_TO_CORE(mpidr)	((mpidr) & MPIDR_AFF_MASK)
 
 #define MODE_EL_SHIFT		(0x2)
 #define MODE_EL_MASK		(0x3)

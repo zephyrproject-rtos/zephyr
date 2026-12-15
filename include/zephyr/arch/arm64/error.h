@@ -24,7 +24,7 @@ extern "C" {
 
 #define ARCH_EXCEPT(reason_p)						\
 do {									\
-	register uint64_t x8 __asm__("x8") = reason_p;			\
+	register uint64_t x8 __asm__("x8") = (reason_p);			\
 									\
 	__asm__ volatile("svc %[id]\n"					\
 			 :						\
