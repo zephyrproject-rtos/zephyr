@@ -25,8 +25,12 @@
 #include <zephyr/irq.h>
 #include <zephyr/linker/sections.h>
 
-#define IS_IOAPIC_IRQ(irq)  ((irq) < z_loapic_irq_base())
 #define HARDWARE_IRQ_LIMIT ((z_loapic_irq_base() + LOAPIC_IRQ_COUNT) - 1)
+
+static ALWAYS_INLINE bool is_ioapic_irq(unsigned int irq)
+{
+	return irq < z_loapic_irq_base();
+}
 
 /**
  * @brief Program interrupt controller
@@ -54,7 +58,7 @@ void z_irq_controller_irq_config(unsigned int vector, unsigned int irq,
 {
 	__ASSERT(irq <= HARDWARE_IRQ_LIMIT, "invalid irq line");
 
-	if (IS_IOAPIC_IRQ(irq)) {
+	if (is_ioapic_irq(irq)) {
 		z_ioapic_irq_set(irq, vector, flags);
 	} else {
 		z_loapic_int_vec_set(irq - z_loapic_irq_base(), vector);
@@ -77,7 +81,7 @@ void z_irq_controller_irq_config(unsigned int vector, unsigned int irq,
  */
 void arch_irq_enable(unsigned int irq)
 {
-	if (IS_IOAPIC_IRQ(irq)) {
+	if (is_ioapic_irq(irq)) {
 		z_ioapic_irq_enable(irq);
 	} else {
 		z_loapic_irq_enable(irq - z_loapic_irq_base());
@@ -94,7 +98,7 @@ void arch_irq_enable(unsigned int irq)
  */
 void arch_irq_disable(unsigned int irq)
 {
-	if (IS_IOAPIC_IRQ(irq)) {
+	if (is_ioapic_irq(irq)) {
 		z_ioapic_irq_disable(irq);
 	} else {
 		z_loapic_irq_disable(irq - z_loapic_irq_base());
