@@ -998,6 +998,7 @@ config RISCV_MMU
 	depends on RISCV_S_MODE
 	depends on 64BIT
 	depends on CPU_HAS_MMU
+	depends on !SMP
 	select MMU
 	select KERNEL_VM_SUPPORT
 	select ARCH_HAS_USERSPACE
