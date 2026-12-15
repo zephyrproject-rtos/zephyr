@@ -342,8 +342,8 @@
  */
 static inline void sys_put_be16(uint16_t val, uint8_t dst[2])
 {
-	dst[0] = val >> 8;
-	dst[1] = val;
+	dst[0] = (uint8_t)(val >> 8);
+	dst[1] = (uint8_t)val;
 }
 
 /**
@@ -357,8 +357,8 @@ static inline void sys_put_be16(uint16_t val, uint8_t dst[2])
  */
 static inline void sys_put_be24(uint32_t val, uint8_t dst[3])
 {
-	dst[0] = val >> 16;
-	sys_put_be16(val, &dst[1]);
+	dst[0] = (uint8_t)(val >> 16);
+	sys_put_be16((uint16_t)val, &dst[1]);
 }
 
 /**
@@ -372,8 +372,8 @@ static inline void sys_put_be24(uint32_t val, uint8_t dst[3])
  */
 static inline void sys_put_be32(uint32_t val, uint8_t dst[4])
 {
-	sys_put_be16(val >> 16, dst);
-	sys_put_be16(val, &dst[2]);
+	sys_put_be16((uint16_t)(val >> 16), dst);
+	sys_put_be16((uint16_t)val, &dst[2]);
 }
 /**
  *  @brief Put a 40-bit integer as big-endian to arbitrary location.
@@ -386,8 +386,8 @@ static inline void sys_put_be32(uint32_t val, uint8_t dst[4])
  */
 static inline void sys_put_be40(uint64_t val, uint8_t dst[5])
 {
-	dst[0] = val >> 32;
-	sys_put_be32(val, &dst[1]);
+	dst[0] = (uint8_t)(val >> 32);
+	sys_put_be32((uint32_t)val, &dst[1]);
 }
 
 /**
@@ -401,8 +401,8 @@ static inline void sys_put_be40(uint64_t val, uint8_t dst[5])
  */
 static inline void sys_put_be48(uint64_t val, uint8_t dst[6])
 {
-	sys_put_be16(val >> 32, dst);
-	sys_put_be32(val, &dst[2]);
+	sys_put_be16((uint16_t)(val >> 32), dst);
+	sys_put_be32((uint32_t)val, &dst[2]);
 }
 
 /**
@@ -416,8 +416,8 @@ static inline void sys_put_be48(uint64_t val, uint8_t dst[6])
  */
 static inline void sys_put_be64(uint64_t val, uint8_t dst[8])
 {
-	sys_put_be32(val >> 32, dst);
-	sys_put_be32(val, &dst[4]);
+	sys_put_be32((uint32_t)(val >> 32), dst);
+	sys_put_be32((uint32_t)val, &dst[4]);
 }
 
 /**
@@ -431,8 +431,8 @@ static inline void sys_put_be64(uint64_t val, uint8_t dst[8])
  */
 static inline void sys_put_le16(uint16_t val, uint8_t dst[2])
 {
-	dst[0] = val;
-	dst[1] = val >> 8;
+	dst[0] = (uint8_t)val;
+	dst[1] = (uint8_t)(val >> 8);
 }
 
 /**
@@ -446,8 +446,8 @@ static inline void sys_put_le16(uint16_t val, uint8_t dst[2])
  */
 static inline void sys_put_le24(uint32_t val, uint8_t dst[3])
 {
-	sys_put_le16(val, dst);
-	dst[2] = val >> 16;
+	sys_put_le16((uint16_t)val, dst);
+	dst[2] = (uint8_t)(val >> 16);
 }
 
 /**
@@ -461,8 +461,8 @@ static inline void sys_put_le24(uint32_t val, uint8_t dst[3])
  */
 static inline void sys_put_le32(uint32_t val, uint8_t dst[4])
 {
-	sys_put_le16(val, dst);
-	sys_put_le16(val >> 16, &dst[2]);
+	sys_put_le16((uint16_t)val, dst);
+	sys_put_le16((uint16_t)(val >> 16), &dst[2]);
 }
 
 /**
@@ -476,8 +476,8 @@ static inline void sys_put_le32(uint32_t val, uint8_t dst[4])
  */
 static inline void sys_put_le40(uint64_t val, uint8_t dst[5])
 {
-	sys_put_le32(val, dst);
-	dst[4] = val >> 32;
+	sys_put_le32((uint32_t)val, dst);
+	dst[4] = (uint8_t)(val >> 32);
 }
 
 /**
@@ -491,8 +491,8 @@ static inline void sys_put_le40(uint64_t val, uint8_t dst[5])
  */
 static inline void sys_put_le48(uint64_t val, uint8_t dst[6])
 {
-	sys_put_le32(val, dst);
-	sys_put_le16(val >> 32, &dst[4]);
+	sys_put_le32((uint32_t)val, dst);
+	sys_put_le16((uint16_t)(val >> 32), &dst[4]);
 }
 
 /**
@@ -506,8 +506,8 @@ static inline void sys_put_le48(uint64_t val, uint8_t dst[6])
  */
 static inline void sys_put_le64(uint64_t val, uint8_t dst[8])
 {
-	sys_put_le32(val, dst);
-	sys_put_le32(val >> 32, &dst[4]);
+	sys_put_le32((uint32_t)val, dst);
+	sys_put_le32((uint32_t)(val >> 32), &dst[4]);
 }
 
 /**
@@ -537,7 +537,9 @@ static inline uint16_t sys_get_be16(const uint8_t src[2])
  */
 static inline uint32_t sys_get_be24(const uint8_t src[3])
 {
-	return ((uint32_t)src[0] << 16) | sys_get_be16(&src[1]);
+	const uint32_t lo = sys_get_be16(&src[1]);
+
+	return ((uint32_t)src[0] << 16) | lo;
 }
 
 /**
@@ -552,7 +554,10 @@ static inline uint32_t sys_get_be24(const uint8_t src[3])
  */
 static inline uint32_t sys_get_be32(const uint8_t src[4])
 {
-	return ((uint32_t)sys_get_be16(&src[0]) << 16) | sys_get_be16(&src[2]);
+	const uint32_t hi = sys_get_be16(&src[0]);
+	const uint32_t lo = sys_get_be16(&src[2]);
+
+	return (hi << 16) | lo;
 }
 
 /**
@@ -567,7 +572,9 @@ static inline uint32_t sys_get_be32(const uint8_t src[4])
  */
 static inline uint64_t sys_get_be40(const uint8_t src[5])
 {
-	return ((uint64_t)sys_get_be32(&src[0]) << 8) | src[4];
+	const uint64_t hi = sys_get_be32(&src[0]);
+
+	return (hi << 8) | src[4];
 }
 
 /**
@@ -582,7 +589,10 @@ static inline uint64_t sys_get_be40(const uint8_t src[5])
  */
 static inline uint64_t sys_get_be48(const uint8_t src[6])
 {
-	return ((uint64_t)sys_get_be32(&src[0]) << 16) | sys_get_be16(&src[4]);
+	const uint64_t hi = sys_get_be32(&src[0]);
+	const uint64_t lo = sys_get_be16(&src[4]);
+
+	return (hi << 16) | lo;
 }
 
 /**
@@ -597,7 +607,10 @@ static inline uint64_t sys_get_be48(const uint8_t src[6])
  */
 static inline uint64_t sys_get_be64(const uint8_t src[8])
 {
-	return ((uint64_t)sys_get_be32(&src[0]) << 32) | sys_get_be32(&src[4]);
+	const uint64_t hi = sys_get_be32(&src[0]);
+	const uint64_t lo = sys_get_be32(&src[4]);
+
+	return (hi << 32) | lo;
 }
 
 /**
@@ -627,7 +640,9 @@ static inline uint16_t sys_get_le16(const uint8_t src[2])
  */
 static inline uint32_t sys_get_le24(const uint8_t src[3])
 {
-	return ((uint32_t)src[2] << 16) | sys_get_le16(&src[0]);
+	const uint32_t lo = sys_get_le16(&src[0]);
+
+	return ((uint32_t)src[2] << 16) | lo;
 }
 
 /**
@@ -642,7 +657,10 @@ static inline uint32_t sys_get_le24(const uint8_t src[3])
  */
 static inline uint32_t sys_get_le32(const uint8_t src[4])
 {
-	return ((uint32_t)sys_get_le16(&src[2]) << 16) | sys_get_le16(&src[0]);
+	const uint32_t hi = sys_get_le16(&src[2]);
+	const uint32_t lo = sys_get_le16(&src[0]);
+
+	return (hi << 16) | lo;
 }
 
 /**
@@ -657,7 +675,9 @@ static inline uint32_t sys_get_le32(const uint8_t src[4])
  */
 static inline uint64_t sys_get_le40(const uint8_t src[5])
 {
-	return ((uint64_t)sys_get_le32(&src[1]) << 8) | src[0];
+	const uint64_t hi = sys_get_le32(&src[1]);
+
+	return (hi << 8) | src[0];
 }
 
 /**
@@ -672,7 +692,10 @@ static inline uint64_t sys_get_le40(const uint8_t src[5])
  */
 static inline uint64_t sys_get_le48(const uint8_t src[6])
 {
-	return ((uint64_t)sys_get_le32(&src[2]) << 16) | sys_get_le16(&src[0]);
+	const uint64_t hi = sys_get_le32(&src[2]);
+	const uint64_t lo = sys_get_le16(&src[0]);
+
+	return (hi << 16) | lo;
 }
 
 /**
@@ -687,7 +710,10 @@ static inline uint64_t sys_get_le48(const uint8_t src[6])
  */
 static inline uint64_t sys_get_le64(const uint8_t src[8])
 {
-	return ((uint64_t)sys_get_le32(&src[4]) << 32) | sys_get_le32(&src[0]);
+	const uint64_t hi = sys_get_le32(&src[4]);
+	const uint64_t lo = sys_get_le32(&src[0]);
+
+	return (hi << 32) | lo;
 }
 
 /**
@@ -708,8 +734,10 @@ static inline void sys_memcpy_swap(void *dst, const void *src, size_t length)
 	uint8_t *pdst = (uint8_t *)dst;
 	const uint8_t *psrc = (const uint8_t *)src;
 
-	__ASSERT(((psrc < pdst && (psrc + length) <= pdst) ||
-		  (psrc > pdst && (pdst + length) <= psrc)),
+	__ASSERT((((uintptr_t)psrc < (uintptr_t)pdst &&
+		   ((uintptr_t)psrc + length) <= (uintptr_t)pdst) ||
+		  ((uintptr_t)psrc > (uintptr_t)pdst &&
+		   ((uintptr_t)pdst + length) <= (uintptr_t)psrc)),
 		 "Source and destination buffers must not overlap");
 
 	psrc += length - 1;
