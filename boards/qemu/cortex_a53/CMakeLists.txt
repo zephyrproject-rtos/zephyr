@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Realtek Semiconductor Corp.
 # SPDX-License-Identifier: Apache-2.0
 
-if(CONFIG_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH32)
+if(CONFIG_SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH32)
   # Build the AArch64 EL3 boot shim that downgrades the CPU to AArch32 EL1 and
   # enters Zephyr (see shim/shim.S). The shim is a separate boot image with a
   # different ELF machine type than Zephyr, so it must be built out-of-band with
