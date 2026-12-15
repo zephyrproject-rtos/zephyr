@@ -76,6 +76,10 @@ Kernel
 Boards
 ******
 
+* The Arm Xen board is now :zephyr:board:`xenvm_arm64`. Replace ``xenvm`` or ``xenvm/xenvm``
+  with ``xenvm_arm64`` and replace ``xenvm//gicv3`` or ``xenvm/xenvm/gicv3`` with
+  ``xenvm_arm64//gicv3``. Rename board-specific configuration and overlay files accordingly.
+
 * RW610 and RW612 SoCs using the default ``clock_init()`` now apply SVC
   voltage settings on cold boot and PM3 recovery. Applications or board code
   that configure custom BUCK levels must account for the SVC configuration
