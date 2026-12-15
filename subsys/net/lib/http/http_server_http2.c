@@ -2192,51 +2192,15 @@ static int apply_peer_setting(struct http_client_ctx *client, uint16_t id, uint3
  */
 int http2_apply_upgrade_settings(struct http_client_ctx *client, const char *value, size_t len)
 {
-	uint8_t encoded[HTTP_SERVER_HTTP2_SETTINGS_MAX_LEN];
 	uint8_t payload[HTTP_SERVER_HTTP2_SETTINGS_MAX_LEN / 4U * 3U];
 	uint32_t initial_window_size = client->peer_initial_window_size;
-	size_t encoded_len;
 	size_t payload_len;
 	int ret;
 
 	BUILD_ASSERT((HTTP_SERVER_HTTP2_SETTINGS_MAX_LEN % 4U) == 0U);
 
-	/* A single character left over does not encode a byte */
-	if (len > sizeof(encoded) || (len % 4U) == 1U) {
-		LOG_DBG("HTTP2-Settings length %zu", len);
-		return -EBADMSG;
-	}
-
-	/* base64_decode() takes the standard alphabet, with padding */
-	for (encoded_len = 0; encoded_len < len; encoded_len++) {
-		char c = value[encoded_len];
-
-		switch (c) {
-		case '-':
-			c = '+';
-			break;
-		case '_':
-			c = '/';
-			break;
-		default:
-			/* The other characters are the same in both alphabets */
-			if (isalnum((unsigned char)c) == 0) {
-				LOG_DBG("HTTP2-Settings is not base64url");
-				return -EBADMSG;
-			}
-
-			break;
-		}
-
-		encoded[encoded_len] = (uint8_t)c;
-	}
-
-	while ((encoded_len % 4U) != 0U) {
-		encoded[encoded_len] = '=';
-		encoded_len++;
-	}
-
-	ret = base64_decode(payload, sizeof(payload), &payload_len, encoded, encoded_len);
+	ret = base64url_decode(payload, sizeof(payload), &payload_len, (const uint8_t *)value,
+			       len);
 	if (ret < 0) {
 		LOG_DBG("HTTP2-Settings is not base64url (%d)", ret);
 		return -EBADMSG;
