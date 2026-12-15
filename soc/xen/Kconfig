@@ -5,3 +5,10 @@ config SOC_XENVM_CORTEX_A72
 	select ARM64
 	select ARM_ARCH_TIMER if SYS_CLOCK_EXISTS
 	select CPU_CORTEX_A72
+
+config SOC_XENVM_X86_64
+	select X86
+	select X86_64
+	select CPU_HAS_FPU
+	select ARCH_HAS_STACK_PROTECTION
+	select ARCH_HAS_USERSPACE
