@@ -13,3 +13,7 @@ common:
 
 tests:
   bluetooth.host_br_reject: {}
+  bluetooth.host_br_reject.voice_over_hci:
+    extra_configs:
+      - CONFIG_ASSERT=y
+      - CONFIG_BT_VOICE_OVER_HCI=y
