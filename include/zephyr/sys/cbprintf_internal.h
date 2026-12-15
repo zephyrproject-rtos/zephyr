@@ -726,7 +726,7 @@ do { \
 		if (_cros_en) { \
 			if (Z_CBPRINTF_IS_X_PCHAR(arg_idx, _arg, _flags)) { \
 				if (_rws_pos_en) { \
-					_rws_buffer[_rws_pos_idx] = (arg_idx) - 1; \
+					_rws_buffer[_rws_pos_idx] = UTIL_DEC(arg_idx); \
 					_rws_pos_idx++; \
 					_rws_buffer[_rws_pos_idx] = _loc; \
 					_rws_pos_idx++; \
@@ -738,7 +738,7 @@ do { \
 				} \
 			} \
 		} else if (_rws_pos_en) { \
-			_rws_buffer[_rws_pos_idx] = (arg_idx) - 1; \
+			_rws_buffer[_rws_pos_idx] = UTIL_DEC(arg_idx); \
 			_rws_pos_idx++; \
 			_rws_buffer[_rws_pos_idx] = (uint8_t)((_idx) / sizeof(int)); \
 			_rws_pos_idx++; \
