@@ -273,11 +273,13 @@ static void hexagon_domain_refresh_stack(struct k_mem_domain *domain, const stru
 }
 
 /* Copy kernel PTE changes in [start, start + size) into the domains */
-void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size)
+void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size, bool flush)
 {
 	K_SPINLOCK(&z_mem_domain_lock) {
-		hexagon_table_invalidate(NULL, &hexagon_mmu_cpu_get()->kernel_l1_stale, start,
-					 size);
+		if (flush) {
+			hexagon_table_invalidate(NULL, &hexagon_mmu_cpu_get()->kernel_l1_stale,
+						 start, size);
+		}
 
 		ARRAY_FOR_EACH_PTR(hexagon_domain_table_owner, owner) {
 			struct k_mem_domain *domain = *owner;

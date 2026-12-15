@@ -239,18 +239,13 @@ SECTIONS
     {
         *(.noinit .noinit.*)
 #if defined(CONFIG_LLEXT) && !defined(CONFIG_LLEXT_CUSTOM_HEAP_PLACEMENT)
-        /* Kept in sync with zephyr/linker/common-noinit.ld, which this
-         * script open-codes rather than includes.  Without these the llext
-         * heaps are orphaned and the linker drops them into IDT_LIST.
-         * Page-aligned so the MMU can change their permissions.
+        /*
+         * Mirrors zephyr/linker/common-noinit.ld, which this script does not
+         * include. Without these the llext heaps are orphaned into IDT_LIST.
          */
-        MMU_PAGE_ALIGN
-        __llext_heap_region_start = .;
         *(.llext_heap)
         *(.llext_ext_heap)
         *(.llext_metadata_heap)
-        MMU_PAGE_ALIGN
-        __llext_heap_region_end = .;
 #endif
         #include <snippets-noinit.ld>
     } GROUP_LINK_IN(RAMABLE_REGION)
