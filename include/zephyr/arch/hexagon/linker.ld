@@ -17,6 +17,8 @@
 #ifdef CONFIG_MMU
 #define MMU_PAGE_ALIGN . = ALIGN(CONFIG_MMU_PAGE_SIZE);
 #define HDR_MMU_PAGE_ALIGN ALIGN(CONFIG_MMU_PAGE_SIZE)
+/* For arch/common/nocache.ld */
+#define MMU_ALIGN . = ALIGN(CONFIG_MMU_PAGE_SIZE)
 #else
 #define MMU_PAGE_ALIGN
 #define HDR_MMU_PAGE_ALIGN

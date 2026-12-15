@@ -79,14 +79,15 @@ void hexagon_mmu_table_stats_get(struct hexagon_mmu_table_stats *stats)
 #endif
 
 /* Pages an earlier region already mapped are kept */
-static void hexagon_kernel_map_pages(uintptr_t start, uintptr_t end, uint32_t perms)
+static void hexagon_kernel_map_pages(uintptr_t start, uintptr_t end, uint32_t perms,
+				     uint32_t cache_attr)
 {
 	for (uintptr_t va = ROUND_DOWN(start, CONFIG_MMU_PAGE_SIZE); va < end;
 	     va += CONFIG_MMU_PAGE_SIZE) {
 		uint32_t *pte = hexagon_kernel_ptep(va);
 
 		if (*pte == 0U) {
-			*pte = hexagon_pte_encode(va, perms, __HEXAGON_C_WB_L2);
+			*pte = hexagon_pte_encode(va, perms, cache_attr);
 		}
 	}
 }
@@ -100,11 +101,15 @@ static int hexagon_kernel_map_init(void)
 	hexagon_kernel_vm_link(hexagon_kernel_l1, hexagon_kernel_vm_l2);
 
 	hexagon_kernel_map_pages((uintptr_t)__rom_region_start, (uintptr_t)__text_region_end,
-				 __HVM_PTE_R | __HVM_PTE_X | __HVM_PTE_U);
+				 __HVM_PTE_R | __HVM_PTE_X | __HVM_PTE_U, __HEXAGON_C_WB_L2);
 	hexagon_kernel_map_pages((uintptr_t)__rodata_region_start, (uintptr_t)__rodata_region_end,
-				 __HVM_PTE_R | __HVM_PTE_U);
+				 __HVM_PTE_R | __HVM_PTE_U, __HEXAGON_C_WB_L2);
+#ifdef CONFIG_NOCACHE_MEMORY
+	hexagon_kernel_map_pages((uintptr_t)_nocache_ram_start, (uintptr_t)_nocache_ram_end,
+				 __HVM_PTE_R | __HVM_PTE_W, __HEXAGON_C_UNC);
+#endif
 	hexagon_kernel_map_pages((uintptr_t)_image_ram_start, (uintptr_t)_image_ram_end,
-				 __HVM_PTE_R | __HVM_PTE_W);
+				 __HVM_PTE_R | __HVM_PTE_W, __HEXAGON_C_WB_L2);
 
 #if DT_HAS_CHOSEN(zephyr_console)
 	hexagon_kernel_l1[hexagon_l1_index(HEXAGON_CONSOLE_BLOCK_BASE)] = HEXAGON_BLOCK_PDE(
@@ -120,10 +125,39 @@ static int hexagon_kernel_map_init(void)
 
 	hexagon_page_table_install(hexagon_kernel_l1, VM_TLB_INVALIDATE_TRUE);
 
+#ifdef CONFIG_NOCACHE_MEMORY
+	/* Not in .bss, so the reset handler skips it */
+	(void)memset(_nocache_noload_ram_start, 0, (size_t)_nocache_noload_ram_size);
+#endif
+
 	return 0;
 }
 
 SYS_INIT(hexagon_kernel_map_init, EARLY, 0);
+
+/* Only frames inside zephyr,sram are tracked */
+static void hexagon_frames_reserve(uint64_t start, uint64_t size)
+{
+	uint64_t end = MIN(start + size, (uint64_t)K_MEM_PHYS_RAM_END);
+
+	for (uint64_t pa = ROUND_DOWN(MAX(start, (uint64_t)K_MEM_PHYS_RAM_START),
+				      CONFIG_MMU_PAGE_SIZE);
+	     pa < end; pa += CONFIG_MMU_PAGE_SIZE) {
+		k_mem_page_frame_set(k_mem_phys_to_page_frame((uintptr_t)pa),
+				     K_MEM_PAGE_FRAME_RESERVED);
+	}
+}
+
+#define HEXAGON_FRAMES_RESERVE(node)                                                               \
+	COND_CODE_1(DT_NODE_HAS_PROP(node, reg),                                                   \
+		    (hexagon_frames_reserve(DT_REG_ADDR(node), DT_REG_SIZE(node));), ())
+
+void arch_reserved_pages_update(void)
+{
+#if DT_NODE_EXISTS(DT_PATH(reserved_memory))
+	DT_FOREACH_CHILD_STATUS_OKAY(DT_PATH(reserved_memory), HEXAGON_FRAMES_RESERVE)
+#endif
+}
 
 /* Memory domain tables hold copies of the kernel PTEs */
 static void hexagon_kernel_ptes_changed(uintptr_t start, size_t size, bool flush)
