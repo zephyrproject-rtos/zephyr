@@ -129,4 +129,164 @@ ZTEST(lib_base64, test_base64_codec)
 	zassert_equal(rc, -ENOMEM, "Error: dst NULL: decode test return value");
 }
 
+ZTEST(lib_base64, test_base64url_vectors)
+{
+	/* RFC 4648 section 10 test vectors, without padding */
+	static const struct {
+		const char *dec;
+		const char *enc;
+	} base64url_vectors[] = {
+		{"", ""},
+		{"f", "Zg"},
+		{"fo", "Zm8"},
+		{"foo", "Zm9v"},
+		{"foob", "Zm9vYg"},
+		{"fooba", "Zm9vYmE"},
+		{"foobar", "Zm9vYmFy"},
+	};
+	unsigned char buffer[16];
+	size_t dec_len, enc_len;
+	size_t len;
+	int rc;
+
+	for (size_t i = 0U; i < ARRAY_SIZE(base64url_vectors); i++) {
+		dec_len = strlen(base64url_vectors[i].dec);
+		enc_len = strlen(base64url_vectors[i].enc);
+
+		rc = base64url_encode(buffer, sizeof(buffer), &len,
+				      (const uint8_t *)base64url_vectors[i].dec, dec_len);
+		zassert_equal(rc, 0, "Encode %zu return value", i);
+		zassert_equal(len, enc_len, "Encode %zu length", i);
+		zassert_mem_equal(buffer, base64url_vectors[i].enc, enc_len, "Encode %zu", i);
+		/* Like base64_encode, empty input produces no terminator */
+		if (dec_len != 0U) {
+			zassert_equal(buffer[enc_len], '\0', "Encode %zu terminator", i);
+		}
+
+		rc = base64url_decode(buffer, sizeof(buffer), &len,
+				      (const uint8_t *)base64url_vectors[i].enc, enc_len);
+		zassert_equal(rc, 0, "Decode %zu return value", i);
+		zassert_equal(len, dec_len, "Decode %zu length", i);
+		zassert_mem_equal(buffer, base64url_vectors[i].dec, dec_len, "Decode %zu", i);
+	}
+}
+
+ZTEST(lib_base64, test_base64url_codec)
+{
+	unsigned char enc[128], std[128], dec[64];
+	size_t len, std_len;
+	int rc;
+
+	/* The standard encoding in the URL alphabet without padding, for every tail length */
+	for (size_t slen = 0U; slen <= 64; slen++) {
+		rc = base64_encode(std, sizeof(std), &std_len, base64_test_dec, slen);
+		zassert_equal(rc, 0);
+		while ((std_len > 0U) && (std[std_len - 1] == '=')) {
+			std_len--;
+		}
+		for (size_t i = 0U; i < std_len; i++) {
+			std[i] = (std[i] == '+') ? '-' : ((std[i] == '/') ? '_' : std[i]);
+		}
+
+		rc = base64url_encode(enc, sizeof(enc), &len, base64_test_dec, slen);
+		zassert_equal(rc, 0, "Encode %zu return value", slen);
+		zassert_equal(len, std_len, "Encode %zu length", slen);
+		zassert_mem_equal(enc, std, len, "Encode %zu", slen);
+
+		/* Required size, and the size check including the terminator */
+		rc = base64url_encode(enc, 0, &len, base64_test_dec, slen);
+		zassert_equal(rc, (slen != 0U) ? -ENOMEM : 0, "Encode %zu size query", slen);
+		zassert_equal(len, (slen != 0U) ? std_len + 1 : 0, "Encode %zu size", slen);
+		if (slen != 0U) {
+			rc = base64url_encode(enc, std_len, &len, base64_test_dec, slen);
+			zassert_equal(rc, -ENOMEM, "Encode %zu no terminator space", slen);
+		}
+
+		rc = base64url_decode(NULL, 0, &len, std, std_len);
+		zassert_equal(rc, (slen != 0U) ? -ENOMEM : 0, "Decode %zu size query", slen);
+		zassert_equal(len, slen, "Decode %zu size", slen);
+
+		rc = base64url_decode(dec, sizeof(dec), &len, std, std_len);
+		zassert_equal(rc, 0, "Decode %zu return value", slen);
+		zassert_equal(len, slen, "Decode %zu length", slen);
+		zassert_mem_equal(dec, base64_test_dec, slen, "Decode %zu", slen);
+	}
+}
+
+ZTEST(lib_base64, test_base64url_decode_padding)
+{
+	unsigned char buffer[16];
+	size_t len;
+	int rc;
+
+	/* Complete padding is accepted */
+	rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"Zg==", 4);
+	zassert_equal(rc, 0);
+	zassert_equal(len, 1);
+	zassert_equal(buffer[0], 'f');
+	rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"Zm8=", 4);
+	zassert_equal(rc, 0);
+	zassert_equal(len, 2);
+	zassert_mem_equal(buffer, "fo", 2);
+
+	/* Incomplete, excess or misplaced padding is rejected */
+	rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"Zg=", 3);
+	zassert_equal(rc, -EINVAL);
+	rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"Z===", 4);
+	zassert_equal(rc, -EINVAL);
+	rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"Zg==Zm8", 7);
+	zassert_equal(rc, -EINVAL);
+
+	/* A single character cannot form a byte */
+	rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"Zm9vY", 5);
+	zassert_equal(rc, -EINVAL);
+}
+
+ZTEST(lib_base64, test_base64url_alphabet)
+{
+	unsigned char buffer[16];
+	size_t len;
+	int rc;
+
+	/* 0xfb 0xff encodes to "-_8" in the URL alphabet, "+/8=" in the standard one */
+	rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"-_8", 3);
+	zassert_equal(rc, 0);
+	zassert_equal(len, 2);
+	zassert_equal(buffer[0], 0xfb);
+	zassert_equal(buffer[1], 0xff);
+
+	/* Each decoder rejects the other alphabet */
+	rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"+/8=", 4);
+	zassert_equal(rc, -EINVAL);
+	rc = base64_decode(buffer, sizeof(buffer), &len, (const uint8_t *)"-_8=", 4);
+	zassert_equal(rc, -EINVAL);
+}
+
+ZTEST(lib_base64, test_base64url_whitespace)
+{
+	static const char *const inputs[] = {
+		"Zm9v\nYmFy", "Zm9v\r\nYmFy", "Zm9vYmFy\n", "Zm9vYmFy   ", " Zm9vYmFy", "Zm9v YmFy",
+	};
+	unsigned char buffer[16];
+	size_t len;
+	int rc;
+
+	/* base64_decode() skips line breaks and trailing spaces */
+	rc = base64_decode(buffer, sizeof(buffer), &len, (const uint8_t *)inputs[0],
+			   strlen(inputs[0]));
+	zassert_equal(rc, 0);
+	zassert_equal(len, 6);
+	zassert_mem_equal(buffer, "foobar", 6);
+
+	/* base64url_decode() rejects them, with or without a destination buffer */
+	for (size_t i = 0U; i < ARRAY_SIZE(inputs); i++) {
+		rc = base64url_decode(buffer, sizeof(buffer), &len, (const uint8_t *)inputs[i],
+				      strlen(inputs[i]));
+		zassert_equal(rc, -EINVAL, "Input %zu", i);
+		rc = base64url_decode(NULL, 0, &len, (const uint8_t *)inputs[i],
+				      strlen(inputs[i]));
+		zassert_equal(rc, -EINVAL, "Input %zu (size check)", i);
+	}
+}
+
 ZTEST_SUITE(lib_base64, NULL, NULL, NULL, NULL, NULL);
