@@ -4661,7 +4661,7 @@ ZTEST(net_socket_tls, test_mfl_reset_to_default)
 	test_close(accepted);
 
 	/* CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN and CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN
-	 * default to 1500, which auto-derives to MFL_1024.
+	 * are set to 1500 in prj.conf, which auto-derives to MFL_1024.
 	 */
 	ssl = ztls_get_mbedtls_ssl_context(c_sock);
 	zassert_not_null(ssl, "Failed to get mbedTLS context");
