@@ -474,7 +474,7 @@ ZTEST(turn, test_credentials_refused)
 	allocate_until_authenticated(NONCE, NULL, 0U);
 	zassert_ok(deliver(&challenge));
 	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
-	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_UNAUTHORIZED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_UNAUTHENTICATED);
 	zassert_equal(alloc.error_code, 401U);
 	zassert_ok(turn_allocation_next_step(&alloc, 0U, &step));
 	zassert_equal(step.action, STUN_TXN_FAILED);

@@ -735,7 +735,7 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 		return 0;
 	}
 	if (error_code == ERROR_UNAUTHORIZED) {
-		allocation_set_failed(a, TURN_ALLOCATION_FAIL_UNAUTHORIZED, error_code);
+		allocation_set_failed(a, TURN_ALLOCATION_FAIL_UNAUTHENTICATED, error_code);
 		return 0;
 	}
 	if (error_code == ERROR_STALE_NONCE && a->signed_request) {
