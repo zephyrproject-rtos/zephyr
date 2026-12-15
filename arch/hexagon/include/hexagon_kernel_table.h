@@ -1,0 +1,38 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_KERNEL_TABLE_H_
+#define ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_KERNEL_TABLE_H_
+
+/* Kernel page table, built by mmu.c and copied into memory domain tables */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <zephyr/kernel.h>
+#include <hexagon_page_table.h>
+
+extern uint32_t hexagon_kernel_l1[HEXAGON_MMU_L1_ENTRIES];
+
+extern hexagon_kernel_vm_l2_t hexagon_kernel_vm_l2;
+
+static inline uint32_t hexagon_kernel_pte_get(uintptr_t va)
+{
+	return hexagon_table_pte_get(hexagon_kernel_l1, va);
+}
+
+/* va must be in KERNEL_VM */
+static inline uint32_t *hexagon_kernel_ptep(uintptr_t va)
+{
+	return hexagon_kernel_vm_pte(hexagon_kernel_vm_l2, va);
+}
+
+/* Provided with USERSPACE, declared for IS_ENABLED() callers */
+
+/* Copy kernel PTE changes in [start, start + size) into the domain tables */
+void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size);
+
+#endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_KERNEL_TABLE_H_ */

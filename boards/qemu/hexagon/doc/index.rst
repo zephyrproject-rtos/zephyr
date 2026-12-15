@@ -58,8 +58,10 @@ Known Problems or Limitations
 
 The following known issues apply:
 
-* Some tests that exercise ``CONFIG_USERSPACE`` code paths may crash the
-  guest VM at runtime.
+* QEMU without upstream commit f8cb32336e ("target/hexagon: bound packet lookahead to the
+  current page") mishandles instruction packets that cross a page boundary. With
+  :kconfig:option:`CONFIG_HEXAGON_MMU` tests can then time out. The
+  ``hexagon-sysemu-22-may-2026`` branch does not have the fix.
 
 Getting Started
 ***************
