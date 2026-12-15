@@ -1295,10 +1295,9 @@ config BT_CTLR_SCAN_INDICATION
 config BT_CTLR_SCAN_UNRESERVED
 	bool "Unreserved scan window"
 	depends on BT_OBSERVER && !BT_CTLR_LOW_LAT
-	default y if BT_MESH
+	default y if BT_MESH || BT_HCI_RAW
 	help
-	  Scanner will not use time space reservation for scan window when in
-	  continuous scan mode.
+	  Scanner will not use time space reservation for scan window.
 
 config BT_MAYFLY_YIELD_AFTER_CALL
 	bool "Yield from mayfly thread after first call"
