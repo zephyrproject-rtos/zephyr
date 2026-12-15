@@ -334,11 +334,11 @@ static DEVICE_API(display, dpu_api) = {
 		irq_enable(DT_INST_IRQN(id));                                                      \
 	}                                                                                          \
 	DPU_FRAMEBUFFER_DECL(id);                                                                  \
-	struct dpu_data dpu_data_##id = {                                                          \
+	static struct dpu_data dpu_data_##id = {                                                   \
 		.next_idx = 0,                                                                     \
 		.pixel_format = PIX_FMT_DT_INST(id),                                               \
 	};                                                                                         \
-	const struct dpu_config dpu_config_##id = {                                                \
+	static const struct dpu_config dpu_config_##id = {                                         \
 		.base = (DISPLAY_SEERIS_Type *)DT_INST_REG_ADDR(id),                               \
 		.display_timing =                                                                  \
 			{                                                                          \
