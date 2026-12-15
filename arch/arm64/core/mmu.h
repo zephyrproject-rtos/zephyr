@@ -116,7 +116,7 @@ static ALWAYS_INLINE bool mmu_is_enabled(void)
 
 /* Virtual Address Index within a given translation table level */
 #define XLAT_TABLE_VA_IDX(va_addr, level) \
-	((va_addr >> LEVEL_TO_VA_SIZE_SHIFT(level)) & (Ln_XLAT_NUM_ENTRIES - 1))
+	(((va_addr) >> LEVEL_TO_VA_SIZE_SHIFT(level)) & (Ln_XLAT_NUM_ENTRIES - 1))
 
 /*
  * Calculate the initial translation table level from CONFIG_ARM64_VA_BITS
@@ -128,9 +128,9 @@ static ALWAYS_INLINE bool mmu_is_enabled(void)
  * (40 <= va_bits <= 48) - base level 0
  */
 #define GET_BASE_XLAT_LEVEL(va_bits)				\
-	 ((va_bits > L0_XLAT_VA_SIZE_SHIFT) ? 0U		\
-	: (va_bits > L1_XLAT_VA_SIZE_SHIFT) ? 1U		\
-	: (va_bits > L2_XLAT_VA_SIZE_SHIFT) ? 2U : 3U)
+	 (((va_bits) > L0_XLAT_VA_SIZE_SHIFT) ? 0U		\
+	: ((va_bits) > L1_XLAT_VA_SIZE_SHIFT) ? 1U		\
+	: ((va_bits) > L2_XLAT_VA_SIZE_SHIFT) ? 2U : 3U)
 
 /* Level for the base XLAT */
 #define BASE_XLAT_LEVEL	GET_BASE_XLAT_LEVEL(CONFIG_ARM64_VA_BITS)
@@ -168,7 +168,7 @@ static ALWAYS_INLINE bool mmu_is_enabled(void)
 /*
  * Block and Page descriptor attributes fields
  */
-#define PTE_BLOCK_DESC_MEMTYPE(x)	(x << 2)
+#define PTE_BLOCK_DESC_MEMTYPE(x)	((uint64_t)(x) << 2)
 #define PTE_BLOCK_DESC_NS		(1ULL << 5)
 #define PTE_BLOCK_DESC_AP_ELx		(1ULL << 6)
 #define PTE_BLOCK_DESC_AP_EL_HIGHER	(0ULL << 6)
