@@ -121,28 +121,29 @@ extern "C" {
 #define Z_CBPRINTF_IS_PCHAR_WCHAR(flags)
 #else
 #define Z_CBPRINTF_IS_PCHAR_WCHAR(flags) \
-	wchar_t * : 1, \
-	const wchar_t * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0 : 1, \
-	volatile wchar_t * : 1, \
-	const volatile wchar_t * : 1,
+	wchar_t * : 1U, \
+	const wchar_t * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0U : 1U, \
+	volatile wchar_t * : 1U, \
+	const volatile wchar_t * : 1U,
 #endif
 
 /* NOLINTBEGIN(misc-redundant-expression) */
 #define Z_CBPRINTF_IS_PCHAR(x, flags) \
 	_Generic(Z_ARGIFY(x), \
 		/* char * */ \
-		char * : 1, \
-		const char * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0 : 1, \
-		volatile char * : 1, \
-		const volatile char * : 1, \
+		char * : 1U, \
+		const char * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0U : 1U, \
+		volatile char * : 1U, \
+		const volatile char * : 1U, \
 		/* unsigned char * */ \
-		unsigned char * : 1, \
-		const unsigned char * : ((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0 : 1, \
-		volatile unsigned char * : 1, \
-		const volatile unsigned char * : 1,\
+		unsigned char * : 1U, \
+		const unsigned char * : \
+			((flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) ? 0U : 1U, \
+		volatile unsigned char * : 1U, \
+		const volatile unsigned char * : 1U,\
 		Z_CBPRINTF_IS_PCHAR_WCHAR(flags) \
 		default : \
-			0)
+			0U)
 /* NOLINTEND(misc-redundant-expression) */
 #endif
 
@@ -533,7 +534,7 @@ extern "C" {
  */
 #define Z_CBPRINTF_IS_X_PCHAR(idx, x, flags) \
 	  ((idx) < Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(flags) ? \
-		0 : Z_CBPRINTF_IS_PCHAR(x, flags))
+		0U : Z_CBPRINTF_IS_PCHAR(x, flags))
 
 /** @brief Calculate number of char * or wchar_t * arguments in the arguments.
  *
@@ -550,7 +551,7 @@ extern "C" {
 
 #define Z_CBPRINTF_PCHAR_COUNT(flags, ...) \
 	COND_CODE_0(NUM_VA_ARGS_LESS_1(__VA_ARGS__), \
-		    (0), \
+		    (0U), \
 		    (Z_CBPRINTF_HAS_PCHAR_ARGS(flags, __VA_ARGS__)))
 
 /**
@@ -566,7 +567,7 @@ extern "C" {
 	if ((flags) & CBPRINTF_PACKAGE_ADD_RW_STR_POS) { \
 		_rv = 0; \
 	} else { \
-		_rv = Z_CBPRINTF_PCHAR_COUNT(flags, __VA_ARGS__) > 0 ? 1 : 0; \
+		_rv = Z_CBPRINTF_PCHAR_COUNT(flags, __VA_ARGS__) > 0U ? 1 : 0; \
 	} \
 	_rv; \
 })
@@ -842,7 +843,8 @@ do { \
 	uint8_t _fros_cnt = (uint8_t)Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(_flags); \
 	/* Variable holds count of non const string pointers. */ \
 	uint8_t _rws_cnt = _cros_en ? \
-		Z_CBPRINTF_PCHAR_COUNT(_flags, __VA_ARGS__) : _alls_cnt - _fros_cnt; \
+		Z_CBPRINTF_PCHAR_COUNT(_flags, __VA_ARGS__) : \
+		(uint8_t)(_alls_cnt - _fros_cnt); \
 	uint8_t _ros_cnt = _ros_pos_en ? (uint8_t)(1U + _alls_cnt - _rws_cnt) : 0U; \
 	uint8_t *_ros_pos_buf; \
 	Z_CBPRINTF_ON_STACK_ALLOC(_ros_pos_buf, _ros_cnt); \
