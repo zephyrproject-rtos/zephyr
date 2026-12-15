@@ -113,4 +113,14 @@ bool hexagon_mmu_fault_is_stale(void);
  */
 void hexagon_mmu_evict_poll(void);
 
+/* Provided with DEMAND_PAGING, declared for IS_ENABLED() callers */
+
+/**
+ * @brief Resolve a page fault at va.
+ *
+ * @retval true The faulting packet can run again.
+ * @retval false Not resolved, the fault is fatal.
+ */
+bool hexagon_mmu_page_fault(uintptr_t va, uint32_t cause, bool user, bool irqs_enabled);
+
 #endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_MMU_H_ */
