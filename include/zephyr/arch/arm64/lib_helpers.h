@@ -19,6 +19,7 @@
 #define read_sysreg(reg)						\
 ({									\
 	uint64_t reg_val;						\
+	/* Read the system register */					\
 	__asm__ volatile ("mrs %0, " STRINGIFY(reg)			\
 			  : "=r" (reg_val) :: "memory");		\
 	reg_val;							\
@@ -27,12 +28,14 @@
 #define write_sysreg(val, reg)						\
 ({									\
 	uint64_t reg_val = (val);					\
+	/* Write the value to the system register */			\
 	__asm__ volatile ("msr " STRINGIFY(reg) ", %0"			\
 			  :: "r" (reg_val) : "memory");			\
 })
 
 #define zero_sysreg(reg)						\
 ({									\
+	/* Write zero to the system register */				\
 	__asm__ volatile ("msr " STRINGIFY(reg) ", xzr"			\
 			  ::: "memory");				\
 })
