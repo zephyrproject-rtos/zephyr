@@ -32,6 +32,7 @@
 #include <stdint.h>
 
 #include <zephyr/net/net_ip.h>
+#include <zephyr/sys/util.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -67,6 +68,16 @@ extern "C" {
  * characters (@rfc{8489,section-14.8}, @rfc{8489,section-14.14}).
  */
 #define STUN_TEXT_MAX_CHARS   127U
+
+/**
+ * @brief Size an attribute takes in a message
+ *
+ * Its 4-byte header and its value padded to a multiple of 4 bytes
+ * (@rfc{8489,section-14}).
+ *
+ * @param value_len Length of the value in bytes.
+ */
+#define STUN_ATTR_SIZE(value_len) (4U + ROUND_UP(value_len, 4U))
 
 /**
  * @name Message types
