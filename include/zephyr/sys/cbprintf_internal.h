@@ -151,8 +151,8 @@ extern "C" {
  *
  * @param x Input argument.
  *
- * @retval 1 if variable is of type that fits in 32 bit word.
- * @retval 0 if variable is of different type.
+ * @retval true if variable is of type that fits in 32 bit word.
+ * @retval false if variable is of different type.
  */
 #ifdef __cplusplus
 #define Z_CBPRINTF_IS_WORD_NUM(x) \
@@ -160,16 +160,16 @@ extern "C" {
 #else
 #define Z_CBPRINTF_IS_WORD_NUM(x) \
 	_Generic(x, \
-		char : 1, \
-		unsigned char : 1, \
-		short : 1, \
-		unsigned short : 1, \
-		int : 1, \
-		unsigned int : 1, \
+		char : true, \
+		unsigned char : true, \
+		short : true, \
+		unsigned short : true, \
+		int : true, \
+		unsigned int : true, \
 		long : sizeof(long) <= 4, \
 		unsigned long : sizeof(long) <= 4, \
 		default : \
-			0)
+			false)
 #endif
 
 /** @brief Check if argument is a none character pointer.

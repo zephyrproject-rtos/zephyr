@@ -345,10 +345,10 @@ enum z_log_msg_mode {
 	COND_CODE_1(UTIL_CAT(_LOG_MSG_SIMPLE_XXXX, NUM_VA_ARGS_LESS_1(__VA_ARGS__)), (1), (0))
 
 /* Set of marcos used to determine if arguments type allows simplified message creation mode. */
-#define LOG_MSG_SIMPLE_ARG_TYPE_CHECK_0(fmt) 1
+#define LOG_MSG_SIMPLE_ARG_TYPE_CHECK_0(fmt) true
 #define LOG_MSG_SIMPLE_ARG_TYPE_CHECK_1(fmt, arg) Z_CBPRINTF_IS_WORD_NUM(arg)
 #define LOG_MSG_SIMPLE_ARG_TYPE_CHECK_2(fmt, arg0, arg1) \
-	Z_CBPRINTF_IS_WORD_NUM(arg0) && Z_CBPRINTF_IS_WORD_NUM(arg1)
+	(Z_CBPRINTF_IS_WORD_NUM(arg0) && Z_CBPRINTF_IS_WORD_NUM(arg1))
 
 /** brief Determine if string arguments types allow to use simplified message creation mode.
  *
@@ -366,13 +366,13 @@ enum z_log_msg_mode {
  *
  * @param ... String with arguments.
  *
- * @retval 1 if message qualifies.
- * @retval 0 if message does not qualify.
+ * @retval true if message qualifies.
+ * @retval false if message does not qualify.
  */
 #define LOG_MSG_SIMPLE_CHECK(...) \
-	COND_CODE_1(CONFIG_64BIT, (0), (\
+	COND_CODE_1(CONFIG_64BIT, (false), (\
 		COND_CODE_1(LOG_MSG_SIMPLE_ARG_CNT_CHECK(__VA_ARGS__), ( \
-				LOG_MSG_SIMPLE_ARG_TYPE_CHECK(__VA_ARGS__)), (0))))
+				LOG_MSG_SIMPLE_ARG_TYPE_CHECK(__VA_ARGS__)), (false))))
 
 /* Helper macro for handing log with one argument. Macro casts the first argument to uint32_t. */
 #define Z_LOG_MSG_SIMPLE_CREATE_1(_source, _level, ...) \
