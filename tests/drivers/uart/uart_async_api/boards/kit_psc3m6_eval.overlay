@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <infineon/psc3/psc3m6-dw-trigmux.h>
+
 &dma0 {
 	status = "okay";
 };
@@ -15,7 +17,8 @@ dut: &scb4 {
 	clocks = <&peri0_group4_16bit_0>;
 	pinctrl-0 = <&p4_3_scb4_uart_tx &p4_2_scb4_uart_rx>;
 	pinctrl-names = "default";
-	dmas = <&dma0 0>, <&dma0 1>;
+	dmas = <&dma0 0 IFX_PSC3M6_DW_TRIG_SCB4_TR_TX_REQ>,
+	       <&dma0 1 IFX_PSC3M6_DW_TRIG_SCB4_TR_RX_REQ>;
 	dma-names = "tx", "rx";
 	status = "okay";
 };

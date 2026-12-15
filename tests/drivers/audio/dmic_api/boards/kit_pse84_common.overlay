@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <infineon/pse84/pse84-dw-trigmux.h>
+
 / {
 	aliases {
 		dmic0 = &dmic0;
@@ -16,7 +18,7 @@
 	pinctrl-names = "default";
 	clocks = <&peri1_group1_16_5bit_2>;
 
-	dmas = <&dma0 0>;
+	dmas = <&dma0 0 IFX_PSE84_DW_TRIG_PDM_TR_RX_REQ_ALL>;
 	dma-names = "rx";
 	status = "okay";
 };

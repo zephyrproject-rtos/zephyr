@@ -158,7 +158,7 @@
 		dma0: dma-controller@40280000 {
 			compatible = "infineon,datawire-dma";
 			reg = <0x40280000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <76>;
 			interrupt-parent = <&intmux_ch4>;
 			interrupts = <296 0>,
@@ -243,7 +243,7 @@
 		dma1: dma-controller@40290000 {
 			compatible = "infineon,datawire-dma";
 			reg = <0x40290000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <84>;
 			interrupt-parent = <&intmux_ch4>;
 			interrupts = <424 0>,

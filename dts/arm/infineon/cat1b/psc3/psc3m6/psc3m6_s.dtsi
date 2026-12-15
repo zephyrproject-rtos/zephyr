@@ -12,11 +12,19 @@
 
 / {
 	soc {
+		trigmux: mux-controller@52008000 {
+			compatible = "infineon,trigmux";
+			reg = <0x52008000 0x8000>;
+		};
+
 		dma0: dw@52180000 {
-			compatible = "infineon,dma";
+			compatible = "infineon,datawire-dma";
 			reg = <0x52180000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
+			/* <group first-output first-channel count>, group 16 + n: one-to-one */
+			infineon,trigger-routes = <0 0 0 16>;
+			infineon,trigger-mux = <&trigmux>;
 			interrupts = <46 4>, /* CH0 */
 				     <47 4>, /* CH1 */
 				     <48 4>, /* CH2 */
@@ -37,10 +45,12 @@
 		};
 
 		dma1: dw@52190000 {
-			compatible = "infineon,dma";
+			compatible = "infineon,datawire-dma";
 			reg = <0x52190000 0x10000>;
-			#dma-cells = <1>;
+			#dma-cells = <2>;
 			dma-channels = <16>;
+			infineon,trigger-routes = <1 0 0 16>;
+			infineon,trigger-mux = <&trigmux>;
 			interrupts = <62 4>, /* CH0 */
 				     <63 4>, /* CH1 */
 				     <64 4>, /* CH2 */

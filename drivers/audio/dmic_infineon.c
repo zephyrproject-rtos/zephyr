@@ -23,7 +23,6 @@ LOG_MODULE_REGISTER(dmic_infineon, CONFIG_AUDIO_DMIC_LOG_LEVEL);
 
 #include <cy_pdm_pcm_v2.h>
 #include <cy_dma.h>
-#include <cy_trigmux.h>
 
 #define PDM_PCM_ERR_INTERRUPT_MASK (CY_PDM_PCM_INTR_MASK & ~CY_PDM_PCM_INTR_RX_TRIGGER)
 /* There are 6 PDM channels on the device */
@@ -647,13 +646,6 @@ static int dmic_init(const struct device *dev)
 	}
 	Cy_PDM_PCM_DeInit(config->reg_addr);
 
-	/* connect unified PDM trigger to the DMA channel. This trigger will activate
-	 * when all configured PDM channels have met their FIFO trigger threshold
-	 */
-	Cy_TrigMux_Connect(PERI_0_TRIG_IN_MUX_0_PDM_RX_REQ_ALL,
-			   PERI_0_TRIG_OUT_MUX_0_PDMA0_TR_IN0 + data->dma_rx.channel_num, false,
-			   TRIGGER_TYPE_EDGE);
-
 	/* connect channel interrupts */
 	config->irq_config_func(dev);
 
@@ -799,7 +791,8 @@ static DEVICE_API(dmic, dmic_ops) = {
 #define DMIC_DMA_CHANNEL_INIT(index)                                                               \
 	.dev_dma = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(index, rx)),                            \
 	.channel_num = DT_INST_DMAS_CELL_BY_NAME(index, rx, channel),                              \
-	.dma_cfg = {.channel_direction = PERIPHERAL_TO_MEMORY,                                     \
+	.dma_cfg = {.dma_slot = DT_INST_PHA_BY_NAME_OR(index, dmas, rx, slot, 0),                  \
+		    .channel_direction = PERIPHERAL_TO_MEMORY,                                     \
 		    .source_burst_length = 0,                                                      \
 		    .dest_burst_length = 0,                                                        \
 		    .block_count = 1,                                                              \

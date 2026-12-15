@@ -9,6 +9,21 @@ title: Infineon DataWire DMA
 description: |
   DataWire (P-DMA) controller for Infineon devices.
 
+  A DMA specifier has two cells: the channel and the slot. The slot is the
+  trigger multiplexer input of the peripheral request that triggers the
+  channel, as numbered by the trigger multiplexer that drives the channel
+  trigger inputs. It is 0 for channels that are only triggered by software
+  and for channels whose trigger input is wired to a fixed request. The
+  infineon/<soc>/<die>-dw-trigmux.h headers of the hal_infineon module
+  name the inputs of each die.
+
+  Example, channels 0 and 1 triggered by SCB2 on PSOC Edge E84:
+    #include <infineon/pse84/pse84-dw-trigmux.h>
+
+    dmas = <&dma0 0 IFX_PSE84_DW_TRIG_SCB2_TR_TX_REQ>,
+           <&dma0 1 IFX_PSE84_DW_TRIG_SCB2_TR_RX_REQ>;
+    dma-names = "tx", "rx";
+
 compatible: "infineon,datawire-dma"
 
 include: dma-controller.yaml
@@ -24,12 +39,32 @@ properties:
     required: true
 
   "#dma-cells":
-    const: 1
+    const: 2
 
   enable-chaining:
     type: boolean
     description: |
       This property can be used to enable descriptor chaining
 
+  infineon,trigger-routes:
+    type: array
+    description: |
+      Trigger multiplexer outputs that drive the channel trigger inputs, as
+      groups of four cells: <group first-output first-channel count>.
+      Channels first-channel to first-channel + count - 1 are driven by
+      outputs first-output to first-output + count - 1 of the trigger group.
+      Groups 0 to 15 are multiplexer groups, which select the input given
+      by the slot cell of the DMA specifier. Group 16 + n is one-to-one
+      group n, whose input is fixed by the hardware and only enabled. The
+      driver connects the route of a channel when it is configured for a
+      peripheral transfer.
+
+  infineon,trigger-mux:
+    type: phandle
+    description: |
+      Trigger multiplexer whose groups are named by infineon,trigger-routes.
+      Required with infineon,trigger-routes.
+
 dma-cells:
   - channel
+  - slot
