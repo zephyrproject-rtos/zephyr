@@ -27,6 +27,14 @@ LOG_MODULE_DECLARE(TLA2528, CONFIG_ADC_LOG_LEVEL);
 #define TLA2528_MAX_OVERSAMPLING        7
 #define TLA2528_CHANNEL_MASK            BIT_MASK(TLA2528_NUM_CHANNELS)
 
+/*
+ * The datasheet gives no offset calibration time, only polling for the CAL bit to clear.
+ * The busy waits alone add up to the timeout, so slow register reads cannot cut it short.
+ */
+#define TLA2528_CAL_TIMEOUT_MS 10U
+#define TLA2528_CAL_POLL_US    10U
+#define TLA2528_CAL_POLLS      (TLA2528_CAL_TIMEOUT_MS * USEC_PER_MSEC / TLA2528_CAL_POLL_US)
+
 struct adc_tla2528_config {
 	const struct device *parent;
 };
@@ -119,10 +127,71 @@ static size_t tla2528_get_min_buffersize(const struct adc_sequence *sequence)
 	return min_size;
 }
 
-static int tla2528_start_read(const struct device *dev, const struct adc_sequence *sequence)
+static int tla2528_calibrate(const struct device *dev)
+{
+	const struct adc_tla2528_config *cfg = dev->config;
+	uint8_t general_cfg;
+	int err;
+
+	err = tla2528_register_set_bits(cfg->parent, TLA2528_GENERAL_CFG, TLA2528_CAL);
+	if (err != 0) {
+		LOG_ERR("failed to start calibration, %d", err);
+		return err;
+	}
+
+	for (uint32_t i = 0U; i < TLA2528_CAL_POLLS; i++) {
+		k_busy_wait(TLA2528_CAL_POLL_US);
+
+		err = tla2528_register_read(cfg->parent, TLA2528_GENERAL_CFG, &general_cfg);
+		if (err != 0) {
+			LOG_ERR("failed to read calibration status, %d", err);
+			return err;
+		}
+
+		if ((general_cfg & TLA2528_CAL) == 0U) {
+			return 0;
+		}
+	}
+
+	LOG_ERR("calibration timed out");
+
+	return -ETIMEDOUT;
+}
+
+static int tla2528_configure(const struct device *dev, const struct adc_sequence *sequence)
 {
 	const struct adc_tla2528_config *cfg = dev->config;
 	struct adc_tla2528_data *data = dev->data;
+	struct k_mutex *lock = tla2528_get_lock(cfg->parent);
+	int err;
+
+	k_mutex_lock(lock, K_FOREVER);
+
+	if (sequence->calibrate) {
+		err = tla2528_calibrate(dev);
+		if (err != 0) {
+			goto out;
+		}
+	}
+
+	err = tla2528_register_write(cfg->parent, TLA2528_OSR_CFG, sequence->oversampling);
+	if (err != 0) {
+		LOG_ERR("failed to configure oversampling, %d", err);
+		goto out;
+	}
+
+	data->avg_en = sequence->oversampling != 0;
+
+out:
+	k_mutex_unlock(lock);
+
+	return err;
+}
+
+static int tla2528_start_read(const struct device *dev, const struct adc_sequence *sequence)
+{
+	struct adc_tla2528_data *data = dev->data;
+	int err;
 
 	if (sequence->channels & ~TLA2528_CHANNEL_MASK) {
 		LOG_ERR("unsupported channel selection: 0x%08x", sequence->channels);
@@ -146,18 +215,9 @@ static int tla2528_start_read(const struct device *dev, const struct adc_sequenc
 		return -ENOTSUP;
 	}
 
-	const int err =
-		tla2528_register_write(cfg->parent, TLA2528_OSR_CFG, sequence->oversampling);
+	err = tla2528_configure(dev, sequence);
 	if (err != 0) {
-		LOG_ERR("failed to configure oversampling, %d", err);
 		return err;
-	}
-
-	data->avg_en = sequence->oversampling != 0;
-
-	if (sequence->calibrate) {
-		LOG_ERR("calibration not implemented");
-		return -ENOSYS;
 	}
 
 	data->buffer = sequence->buffer;
@@ -248,9 +308,15 @@ static int tla2528_init(const struct device *dev)
 {
 	const struct adc_tla2528_config *cfg = dev->config;
 	struct adc_tla2528_data *data = dev->data;
+	int err;
 
 	if (!device_is_ready(cfg->parent)) {
 		return -ENODEV;
+	}
+
+	err = tla2528_calibrate(dev);
+	if (err != 0) {
+		return err;
 	}
 
 	adc_context_init(&data->ctx);
