@@ -4,7 +4,12 @@
 
 title: DSA Switch Port
 
-description: Distributed Switch Architecture (DSA) Network Switch Port
+description: |
+  Distributed Switch Architecture (DSA) Network Switch Port
+
+  A port without a MAC address of its own, from local-mac-address,
+  zephyr,random-mac-address or an NVMEM cell, takes the MAC address of the
+  conduit when it is started.
 
 compatible: "zephyr,dsa-port"
 

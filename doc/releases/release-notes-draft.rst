@@ -244,6 +244,8 @@ Libraries / Subsystems
     whitepaper. Their ``AuthorizationKey`` configuration key is not implemented, see
     :ref:`ocpp_basic_auth`.
   * mDNS: Reverse lookups are now answered.
+  * DSA: A user port without a MAC address of its own takes the one of the conduit, so that a
+    board does not have to give each port of a switch an address.
 
   * Ethernet bridge
 
