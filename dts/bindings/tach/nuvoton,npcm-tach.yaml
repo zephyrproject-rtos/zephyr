@@ -1,0 +1,47 @@
+# Copyright (c) 2024 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Nuvoton NPCM tachometer.
+
+  A 16-bit multi-function timer (MFT16) module in input capture mode. It
+  measures the time between two falling edges on its TA input pin, from which
+  the driver computes the speed of the fan in RPM.
+
+compatible: "nuvoton,npcm-tach"
+
+include: [tach.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  sample-clk:
+    type: int
+    required: true
+    description: |
+      Sampling clock frequency of the tachometer in Hz. It must be 32768
+      (NPCM_TACH_FREQ_LFCLK) when the clock controller reports the 32 kHz
+      LFCLK for the module.
+
+  pin-select:
+    type: int
+    description: |
+      TA input pin of the tachometer, one of the NPCM_TACH_PIN_SELECT_x
+      values of include/zephyr/dt-bindings/sensor/npcm_tach.h. It must match
+      the pin that pinctrl-0 routes to the module. Leave it out for a module
+      whose TA input pin is fixed.
+
+  pulses-per-round:
+    type: int
+    required: true
+    description: Number of pulses (holes) per round of the tachometer input (encoder).
