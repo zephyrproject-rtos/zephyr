@@ -894,7 +894,8 @@ static int process_vm_clone(struct k_process *parent, struct k_process *proc)
 	for (size_t i = 0; i < ARRAY_SIZE(src->partitions); i++) {
 		struct k_mem_partition *part = &src->partitions[i];
 
-		if ((part->size == 0U) || !K_MEM_PARTITION_IS_WRITABLE(part->attr)) {
+		if ((part->size == 0U) || !K_MEM_PARTITION_IS_WRITABLE(part->attr) ||
+		    z_zvfs_mmap_is_shared(part->start)) {
 			continue;
 		}
 		ret = vm_clone_range(ctx, part->start, part->size);
@@ -1076,11 +1077,21 @@ int z_sys_clone_vm_copy(const struct sys_clone_args *args, k_pid_t *child)
 		return ret;
 	}
 
+	/* and the caller's memory mappings, in the copied address space */
+	ret = z_zvfs_mmap_clone(proc, z_process_vm_domain(proc->vm));
+	if (ret < 0) {
+		fork_leader_discard(tid);
+		z_process_fds_drop(proc);
+		(void)z_process_record_free(proc);
+		return ret;
+	}
+
 #ifdef CONFIG_SIGNAL
 	/* the fork model: the child inherits every parent disposition */
 	ret = z_sig_actions_clone(parent, proc, true);
 	if (ret < 0) {
 		fork_leader_discard(tid);
+		z_process_mmap_drop(proc);
 		z_process_fds_drop(proc);
 		(void)z_process_record_free(proc);
 		return -EAGAIN;
@@ -1093,6 +1104,7 @@ int z_sys_clone_vm_copy(const struct sys_clone_args *args, k_pid_t *child)
 #ifdef CONFIG_SIGNAL
 		z_sig_process_drop(proc);
 #endif /* CONFIG_SIGNAL */
+		z_process_mmap_drop(proc);
 		z_process_fds_drop(proc);
 		(void)z_process_record_free(proc);
 		return ret;
