@@ -7884,6 +7884,7 @@ West:
   collaborators:
     - andyross
     - nashif
+    - mark-inderhees
   files:
     - modules/Kconfig.xtensa
   labels:
@@ -8376,6 +8377,7 @@ Xtensa arch:
     - andyross
     - nashif
     - ceolin
+    - mark-inderhees
   files:
     - arch/xtensa/
     - include/zephyr/arch/xtensa/
