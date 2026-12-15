@@ -95,6 +95,8 @@ jobs:
           # reaches architecture code and type conversions that the other one
           # does not. The boards are built one after the other, they share the
           # ECLAIR license of this job.
+          # The log macros use variable length arrays by default, select the
+          # variant with fixed-size arrays that CONFIG_MISRA_SANE selects too.
           export ZEPHYR_BASE=${PWD}
           reports=
           for board in qemu_x86 qemu_cortex_a53/qemu_cortex_a53/smp; do
@@ -104,7 +106,8 @@ jobs:
               -DUSE_CCACHE=0 \
               -DECLAIR_REPORTS_SARIF=1 \
               -DECLAIR_RULESET_ZEPHYR_GUIDELINES=ON \
-              -DECLAIR_RULESET_FIRST_ANALYSIS=OFF
+              -DECLAIR_RULESET_FIRST_ANALYSIS=OFF \
+              -DCONFIG_LOG_USE_VLA=n
             cp build/${name}/sca/eclair/DIAGNOSTIC.txt DIAGNOSTIC_${name}.txt
             reports="${reports} ${name}=build/${name}/sca/eclair/reports.sarif"
           done
