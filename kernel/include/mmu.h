@@ -63,7 +63,10 @@
  *
  * @return Physical address.
  */
-#define K_MEM_BOOT_VIRT_TO_PHYS(virt) ((uintptr_t)(((uint8_t *)(virt)) - K_MEM_VM_OFFSET))
+static inline uintptr_t k_mem_boot_virt_to_phys(const void *virt)
+{
+	return (uintptr_t)virt - K_MEM_VM_OFFSET;
+}
 
 /**
  * @brief Get virtual address from physical address for boot RAM mappings.
