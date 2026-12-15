@@ -6405,6 +6405,7 @@ SiFli SF32LB Platforms:
   collaborators:
     - cameled
     - ck-telecom
+    - jialonghao
   files:
     - boards/sifli/
     - drivers/*/*sf32lb*
@@ -7670,6 +7671,7 @@ West:
   collaborators:
     - cameled
     - ck-telecom
+    - jialonghao
   files:
     - modules/hal_sifli/
   labels:
