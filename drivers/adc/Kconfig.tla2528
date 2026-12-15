@@ -16,3 +16,18 @@ config ADC_TLA2528_INIT_PRIO
 	help
 	  Device driver initialization priority.
 	  Priority has to be lower (=higher value) than the TLA2528 mfd driver prio.
+
+config ADC_TLA2528_ACQUISITION_THREAD_STACK_SIZE
+	int "Stack size for the ADC data acquisition thread"
+	default 512
+	depends on ADC_TLA2528
+	help
+	  Size of the stack used for the internal data acquisition thread.
+
+config ADC_TLA2528_ACQUISITION_THREAD_PRIO
+	int "Priority for the ADC data acquisition thread"
+	default 0
+	depends on ADC_TLA2528
+	help
+	  Priority level for the internal ADC data acquisition thread. Lower
+	  values are higher priorities; 0 is the highest preemptible priority.

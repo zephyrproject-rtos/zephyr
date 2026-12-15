@@ -33,14 +33,17 @@ struct adc_tla2528_config {
 
 struct adc_tla2528_data {
 	struct adc_context ctx;
-	const struct device *dev;
+	struct k_thread thread;
+	struct k_sem acq_sem;
 	uint16_t *buffer;
 	uint16_t *repeat_buffer;
 	int channels;
 	bool avg_en;
+
+	K_KERNEL_STACK_MEMBER(stack, CONFIG_ADC_TLA2528_ACQUISITION_THREAD_STACK_SIZE);
 };
 
-static void tla2528_perform_read(const struct device *dev)
+static int tla2528_perform_read(const struct device *dev)
 {
 	const struct adc_tla2528_config *cfg = dev->config;
 	struct adc_tla2528_data *data = dev->data;
@@ -53,20 +56,20 @@ static void tla2528_perform_read(const struct device *dev)
 
 		if (err != 0) {
 			LOG_ERR("failed to select channel, %d", err);
-			return;
+			return err;
 		}
 
 		/* start conversion */
 		err = tla2528_register_set_bits(cfg->parent, TLA2528_GENERAL_CFG, TLA2528_CNVST);
 		if (err != 0) {
 			LOG_ERR("failed to start conversion, %d", err);
-			return;
+			return err;
 		}
 
 		err = tla2528_read_adc_data(cfg->parent, data->buffer);
 		if (err != 0) {
 			LOG_ERR("failed to read adc data, %d", err);
-			return;
+			return err;
 		}
 
 		if (!data->avg_en) {
@@ -82,7 +85,7 @@ static void tla2528_perform_read(const struct device *dev)
 		++data->buffer;
 	}
 
-	adc_context_on_sampling_done(&data->ctx, dev);
+	return 0;
 }
 
 static void adc_context_start_sampling(struct adc_context *ctx)
@@ -91,7 +94,8 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 
 	data->repeat_buffer = data->buffer;
 
-	tla2528_perform_read(data->dev);
+	/* bus transfers can block, so sample in the acquisition thread */
+	k_sem_give(&data->acq_sem);
 }
 
 static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repeat_sampling)
@@ -160,7 +164,7 @@ static int tla2528_start_read(const struct device *dev, const struct adc_sequenc
 	data->buffer = sequence->buffer;
 	adc_context_start_read(&data->ctx, sequence);
 
-	return 0;
+	return adc_context_wait_for_completion(&data->ctx);
 }
 
 static int tla2528_channel_setup(const struct device *dev,
@@ -194,18 +198,45 @@ static int tla2528_channel_setup(const struct device *dev,
 	return tla2528_register_clear_bits(cfg->parent, TLA2528_PIN_CFG, pin_config);
 }
 
-static int tla2528_read(const struct device *dev, const struct adc_sequence *sequence)
+static int tla2528_read_async(const struct device *dev, const struct adc_sequence *sequence,
+			      struct k_poll_signal *async)
 {
 	int ret;
 	struct adc_tla2528_data *data = dev->data;
 
-	adc_context_lock(&data->ctx, false, NULL);
+	adc_context_lock(&data->ctx, async != NULL, async);
 
 	ret = tla2528_start_read(dev, sequence);
 
 	adc_context_release(&data->ctx, ret);
 
 	return ret;
+}
+
+static int tla2528_read(const struct device *dev, const struct adc_sequence *sequence)
+{
+	return tla2528_read_async(dev, sequence, NULL);
+}
+
+static void tla2528_acquisition_thread(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	const struct device *dev = p1;
+	struct adc_tla2528_data *data = dev->data;
+
+	while (true) {
+		k_sem_take(&data->acq_sem, K_FOREVER);
+
+		const int err = tla2528_perform_read(dev);
+
+		if (err != 0) {
+			adc_context_complete(&data->ctx, err);
+		} else {
+			adc_context_on_sampling_done(&data->ctx, dev);
+		}
+	}
 }
 
 static int tla2528_init(const struct device *dev)
@@ -218,6 +249,12 @@ static int tla2528_init(const struct device *dev)
 	}
 
 	adc_context_init(&data->ctx);
+	k_sem_init(&data->acq_sem, 0, 1);
+
+	k_thread_create(&data->thread, data->stack, K_KERNEL_STACK_SIZEOF(data->stack),
+			tla2528_acquisition_thread, (void *)dev, NULL, NULL,
+			CONFIG_ADC_TLA2528_ACQUISITION_THREAD_PRIO, 0, K_NO_WAIT);
+	k_thread_name_set(&data->thread, dev->name);
 
 	adc_context_unlock_unconditionally(&data->ctx);
 
@@ -227,13 +264,16 @@ static int tla2528_init(const struct device *dev)
 static DEVICE_API(adc, adc_tla2528_api) = {
 	.channel_setup = tla2528_channel_setup,
 	.read = tla2528_read,
+#ifdef CONFIG_ADC_ASYNC
+	.read_async = tla2528_read_async,
+#endif
 	.ref_internal = TLA2528_REF_INTERNAL,
 };
 
 #define ADC_TLA2528_INST_DEFINE(n)                                                                 \
 	static const struct adc_tla2528_config config_##n = {                                      \
 		.parent = DEVICE_DT_GET(DT_INST_BUS(n))};                                          \
-	static struct adc_tla2528_data data_##n = {.dev = DEVICE_DT_INST_GET(n)};                  \
+	static struct adc_tla2528_data data_##n;                                                   \
 	DEVICE_DT_INST_DEFINE(n, tla2528_init, NULL, &data_##n, &config_##n, POST_KERNEL,          \
 			      CONFIG_ADC_TLA2528_INIT_PRIO, &adc_tla2528_api);
 
