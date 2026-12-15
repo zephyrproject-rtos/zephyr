@@ -199,6 +199,11 @@ Libraries / Subsystems
     multicast class C session started, instead of always reverting to class A.
     The current class can be read with :c:func:`lorawan_get_class`.
 
+* MBOX
+
+  * An inbound channel can be polled for a message or a signal with :c:func:`mbox_recv` or
+    :c:func:`mbox_recv_dt`, instead of registering a callback.
+
 * MCUmgr
 
   * The UDP SMP transport can require a client certificate on its DTLS connections
