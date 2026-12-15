@@ -170,6 +170,19 @@ config HEXAGON_MAX_MEM_DOMAINS
 	default 8
 	help
 	  Maximum number of memory domains alive at once, k_mem_domain_default
-	  included. Each takes a 4KB page table plus 4KB per 4MB of KERNEL_VM.
+	  included. Each takes a 4KB page table, and k_mem_domain_init() fails
+	  with -ENOMEM past the limit.
+
+config HEXAGON_MMU_DOMAIN_L2_TABLES
+	int "L2 tables for memory domains"
+	depends on HEXAGON_MMU && USERSPACE
+	range 1 4096
+	default 16
+	help
+	  L2 tables shared by all memory domains. A domain takes a private copy
+	  of a 4MB KERNEL_VM slot once a partition or user stack lands in it,
+	  and keeps it until the domain is deinitialized. Raise it if adding a
+	  partition or thread to a domain fails with -ENOMEM. It never runs out
+	  at HEXAGON_MAX_MEM_DOMAINS times KERNEL_VM_SIZE / 4MB tables.
 
 endif # CPU_HAS_MMU

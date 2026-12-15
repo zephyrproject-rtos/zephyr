@@ -50,6 +50,7 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack, char *sta
 	 */
 	thread->arch.priv_level = 0;
 	thread->arch.trap0_active = 0;
+	thread->arch.stack_domain = NULL;
 
 	if (k_thread_is_user_thread(thread)) {
 		thread->arch.user_entry = entry;
