@@ -134,6 +134,40 @@ enum stun_class {
 /** @} */
 
 /**
+ * @name Long-term credential mechanism
+ *
+ * Attribute types (@rfc{8489,section-18.3}) and password algorithms
+ * (@rfc{8489,section-18.5}) of the long-term credential mechanism
+ * (@rfc{8489,section-9.2}). The codec does not process these attributes: a
+ * caller that does lists PASSWORD-ALGORITHM and USERHASH, which are
+ * comprehension-required, in the known types of stun_unknown_attrs().
+ * @{
+ */
+/** PASSWORD-ALGORITHM. */
+#define STUN_ATTR_PASSWORD_ALGORITHM   0x001DU
+/** USERHASH. */
+#define STUN_ATTR_USERHASH             0x001EU
+/** PASSWORD-ALGORITHMS. */
+#define STUN_ATTR_PASSWORD_ALGORITHMS  0x8002U
+/** MD5 password algorithm. */
+#define STUN_PASSWORD_ALGORITHM_MD5    0x0001U
+/** SHA-256 password algorithm. */
+#define STUN_PASSWORD_ALGORITHM_SHA256 0x0002U
+/** @} */
+
+/**
+ * @name Error codes
+ *
+ * @rfc{8489,section-14.8}.
+ * @{
+ */
+/** Unauthenticated. */
+#define STUN_ERROR_UNAUTHENTICATED 401U
+/** Stale Nonce. */
+#define STUN_ERROR_STALE_NONCE     438U
+/** @} */
+
+/**
  * @brief A parsed message
  *
  * The header fields and what the parser found of the attributes it
