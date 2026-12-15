@@ -621,7 +621,12 @@ bool net_ipv4_has_next_hop(struct net_if *iface, const struct net_in_addr *src,
 		return true;
 	}
 
-	if (net_ipv4_is_addr_mcast(dst) || net_ipv4_is_addr_bcast(iface, dst)) {
+	/* A subnet broadcast address of iface is in the subnet of the iface
+	 * address that it comes from, so net_if_ipv4_addr_mask_cmp() below
+	 * accepts it. Only the limited broadcast address needs a check here.
+	 */
+	if (net_ipv4_is_addr_mcast(dst) ||
+	    net_ipv4_addr_cmp(dst, net_ipv4_broadcast_address())) {
 		return true;
 	}
 

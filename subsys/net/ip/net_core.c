@@ -370,12 +370,17 @@ static inline int check_ip(struct net_pkt *pkt)
 		}
 
 		/* If the destination address is our own, then route it
-		 * back to us.
+		 * back to us. The limited broadcast address is never our own.
+		 * The address lookup comes before the subnet broadcast check:
+		 * that check takes the interface lock, and it is necessary only
+		 * when the destination is one of our addresses.
 		 */
 		if (net_ipv4_is_addr_loopback_raw(NET_IPV4_HDR(pkt)->dst) ||
-		    (net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt),
-						NET_IPV4_HDR(pkt)->dst) == false &&
-		     net_if_ipv4_addr_lookup_raw(NET_IPV4_HDR(pkt)->dst, NULL) != NULL)) {
+		    (!net_ipv4_addr_cmp_raw(NET_IPV4_HDR(pkt)->dst,
+					    net_ipv4_broadcast_address()->s4_addr) &&
+		     net_if_ipv4_addr_lookup_raw(NET_IPV4_HDR(pkt)->dst, NULL) != NULL &&
+		     net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt),
+						NET_IPV4_HDR(pkt)->dst) == false)) {
 			struct net_in_addr addr;
 
 			/* Swap the addresses so that in receiving side

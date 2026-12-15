@@ -2754,8 +2754,13 @@ static bool is_dst_onlink(struct net_if *iface, net_sa_family_t family, const vo
 	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
 		const struct net_in_addr *dst4 = dst;
 
+		/* A subnet broadcast address matches net_if_ipv4_addr_mask_cmp() below.
+		 * The limited broadcast address is on-link only with the native IPv4
+		 * stack, as in net_ipv4_is_addr_bcast().
+		 */
 		if (net_ipv4_is_addr_mcast(dst4) || net_ipv4_is_ll_addr(dst4) ||
-		    net_ipv4_is_addr_bcast(iface, dst4)) {
+		    (IS_ENABLED(CONFIG_NET_NATIVE_IPV4) &&
+		     net_ipv4_addr_cmp(dst4, net_ipv4_broadcast_address()))) {
 			return true;
 		}
 
