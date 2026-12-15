@@ -134,7 +134,7 @@ static void *test_setup(void)
 
 	/* Wait for IPC backend connection */
 	ret = nrfs_backend_wait_for_connection(K_MSEC(IPC_BACKEND_CONNECTION_TIMEOUT_MS));
-	zassert_equal(ret, 0, "Failed to establih NRFS backend connection. err: %d", ret);
+	zassert_equal(ret, 0, "Failed to establish NRFS backend connection. err: %d", ret);
 	return NULL;
 }
 
