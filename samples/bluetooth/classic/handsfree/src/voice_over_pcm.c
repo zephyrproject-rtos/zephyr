@@ -220,6 +220,12 @@ int voice_tx(const uint8_t *data, uint32_t len)
 		return -EINVAL;
 	}
 
+	err = i2s_trigger(voice_tx_dev, I2S_DIR_TX, I2S_TRIGGER_PREPARE);
+	if (err != 0 && err != -EIO) {
+		printk("Failed to trigger tx prepare: %d\n", err);
+		return err;
+	}
+
 	err = k_mem_slab_alloc(&tx_mem_slab, &mem_block, K_NO_WAIT);
 	if (err < 0) {
 		printk("Failed to allocate TX block: %d\n", err);
