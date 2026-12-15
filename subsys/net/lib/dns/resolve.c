@@ -2007,10 +2007,20 @@ int dns_validate_msg(struct dns_resolve_context *ctx,
 		for (server_idx = 0; server_idx < dns_header_nscount(dns_msg->msg) +
 							  dns_header_arcount(dns_msg->msg);
 		     server_idx++) {
+			/* A truncated response holds fewer records than claimed */
+			if (dns_msg->answer_offset >= dns_msg->msg_size) {
+				break;
+			}
+
 			ret = dns_validate_record(ctx, dns_msg, &info, &answer_type, &ttl);
-			/* Ignore errors when parsing additional records */
 			if (ret < 0) {
-				NET_WARN("Failed to parse additional record");
+				/* Skip records we cannot use, stop at a malformed one */
+				if (dns_skip_answer(dns_msg) < 0) {
+					NET_WARN("Malformed additional record");
+					break;
+				}
+
+				NET_DBG("Skipped additional record (%d)", ret);
 				continue;
 			}
 

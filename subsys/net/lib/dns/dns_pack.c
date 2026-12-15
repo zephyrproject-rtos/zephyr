@@ -230,6 +230,34 @@ int dns_unpack_answer(struct dns_msg_t *dns_msg, int dname_ptr, uint32_t *ttl,
 	return 0;
 }
 
+int dns_skip_answer(struct dns_msg_t *dns_msg)
+{
+	uint8_t *answer = dns_msg->msg + dns_msg->answer_offset;
+	uint32_t end;
+	int dname_len;
+
+	dname_len = skip_fqdn(answer, dns_msg->msg_size - dns_msg->answer_offset);
+	if (dname_len < 0) {
+		return dname_len;
+	}
+
+	/* type + class + ttl + rdlength, see RFC-1035 4.1.3 */
+	end = dns_msg->answer_offset + dname_len + DNS_COMMON_UINT_SIZE +
+	      DNS_COMMON_UINT_SIZE + DNS_TTL_LEN + DNS_RDLENGTH_LEN;
+	if (end > dns_msg->msg_size) {
+		return -EINVAL;
+	}
+
+	end += dns_answer_rdlength(dname_len, answer);
+	if (end > dns_msg->msg_size) {
+		return -EINVAL;
+	}
+
+	dns_msg->answer_offset = (uint16_t)end;
+
+	return 0;
+}
+
 int dns_unpack_response_header(struct dns_msg_t *msg, int src_id)
 {
 	uint8_t *dns_header;
