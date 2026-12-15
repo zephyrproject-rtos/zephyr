@@ -118,6 +118,7 @@
  * - input/output enable override [ 6 : 7 ]
  * - sleep hold   [ 8 ]
  * - output invert [ 9 ]
+ * - drive strength [ 10 : 12 ]
  *
  * These values are combined into a single integer and later
  * translated into GPIO configuration flags by the driver.
@@ -139,6 +140,8 @@
 #define ESP32_PIN_SLEEP_HOLD_MASK  0x1U /**< Sleep hold mask */
 #define ESP32_PIN_OUT_INV_SHIFT    9U   /**< Output invert bit */
 #define ESP32_PIN_OUT_INV_MASK     0x1U /**< Output invert mask */
+#define ESP32_PIN_DRIVE_STRENGTH_SHIFT 10U
+#define ESP32_PIN_DRIVE_STRENGTH_MASK  0x7U
 /** @} */
 
 /**

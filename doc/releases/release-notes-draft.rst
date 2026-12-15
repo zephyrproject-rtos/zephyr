@@ -579,6 +579,9 @@ Devicetree
   Configure the optional ``cd-gpios`` property in :dtcompatible:`espressif,esp32-sdhc-slot`.
   An optional sleep pinctrl state controls the signal pins while card power is off.
 
+* :dtcompatible:`espressif,esp32-pinctrl` supports the ``drive-strength`` property (5, 10, 20 or
+  40 mA) on pins that route a peripheral output signal.
+
 * On NXP RW61x, the wakeup routes used by the PM, wireless and RD button
   samples can be configured through ``wakeup-ctrls`` using named wakeup
   source specifiers. Peripheral alarm, interrupt and pin configuration remain separate
