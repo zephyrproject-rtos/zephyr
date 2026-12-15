@@ -584,7 +584,7 @@ static void dump_ptable_walk(uintptr_t addr)
 		       (unsigned long)addr, ttbr0);
 
 	for (;;) {
-		unsigned int idx = XLAT_TABLE_VA_IDX(addr, level);
+		unsigned int idx = (unsigned int)XLAT_TABLE_VA_IDX(addr, level);
 		uint64_t pte = table[idx];
 
 		EXCEPTION_DUMP("  L%d[%03d] @ %p = 0x%016llx",
@@ -696,7 +696,7 @@ void z_arm64_sync_exc_fatal(unsigned int reason, struct arch_esf *esf)
 void z_arm64_do_kernel_oops(struct arch_esf *esf)
 {
 	/* x8 holds the exception reason */
-	unsigned int reason = esf->x8;
+	unsigned int reason = (unsigned int)esf->x8;
 
 #if defined(CONFIG_USERSPACE)
 	/*

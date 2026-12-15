@@ -132,7 +132,7 @@ static inline void dec_table_ref(uint64_t *table)
 {
 	int ref_unit = XLAT_REF_COUNT_UNIT;
 
-	table_usage(table, -ref_unit);
+	(void)table_usage(table, -ref_unit);
 }
 
 static inline bool is_table_unused(uint64_t *table)
@@ -317,13 +317,13 @@ static uint64_t *expand_to_table(uint64_t *pte, unsigned int level)
 		for (i = 0U; i < Ln_XLAT_NUM_ENTRIES; i++) {
 			table[i] = desc | ((uint64_t)i << stride_shift);
 		}
-		table_usage(table, Ln_XLAT_NUM_ENTRIES);
+		(void)table_usage(table, Ln_XLAT_NUM_ENTRIES);
 	} else {
 		/*
 		 * Adjust usage count for parent table's entry
 		 * that will no longer be free.
 		 */
-		table_usage(pte, 1);
+		(void)table_usage(pte, 1);
 	}
 
 	/* Link the new table in place of the pte it replaces */
@@ -392,7 +392,7 @@ static int set_mapping(uint64_t *top_table, uintptr_t virt, size_t size,
 
 		/* Adjust usage count for corresponding table */
 		if (is_free_desc(*pte)) {
-			table_usage(pte, 1);
+			(void)table_usage(pte, 1);
 		}
 		/* Create block/page descriptor */
 		set_pte_block_desc(pte, desc, level);
@@ -455,7 +455,7 @@ static bool del_mapping(uint64_t *table, uintptr_t virt, size_t size,
 
 		/* free this entry */
 		*pte = 0;
-		table_usage(pte, -1);
+		(void)table_usage(pte, -1);
 	}
 
 	return success;
