@@ -2638,6 +2638,27 @@ ZTEST(stun, test_add_attr)
 	zassert_ok(stun_add_attr(&b, TEST_ATTR_UNASSIGNED, NULL, 0U));
 }
 
+/* STUN_ATTR_SIZE() is the room stun_add_attr() takes for an attribute, with
+ * every amount of padding, and it sizes the buffer of the message.
+ */
+ZTEST(stun, test_attr_size)
+{
+	/* Values of 0 to 5 bytes need 0 to 3 bytes of padding. */
+	static const uint8_t value[5] = {0xa1U, 0xa2U, 0xa3U, 0xa4U, 0xa5U};
+	uint8_t msg[STUN_HEADER_SIZE + STUN_ATTR_SIZE(sizeof(value))] = {0};
+	uint8_t txid[STUN_TXID_SIZE] = {0};
+	struct stun_builder b = {0};
+
+	fill_txid(txid, TEST_TXID_FIRST);
+
+	for (size_t len = 0; len <= sizeof(value); len++) {
+		zassert_ok(stun_builder_init(&b, msg, sizeof(msg), STUN_BINDING_REQUEST, txid));
+		zassert_ok(stun_add_attr(&b, TEST_ATTR_UNASSIGNED, value, len), "length %zu", len);
+		zassert_equal(stun_builder_len(&b), (int)(STUN_HEADER_SIZE + STUN_ATTR_SIZE(len)),
+			      "length %zu", len);
+	}
+}
+
 /* stun_builder_len() gives the length of the message so far: the header
  * alone, each attribute as it is added, and the closed message, the same
  * however often it is asked. It gives -EINVAL for a NULL builder and the
