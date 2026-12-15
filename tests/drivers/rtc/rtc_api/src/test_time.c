@@ -1,5 +1,6 @@
 /*
  * Copyright 2022 Bjarki Arge Andreasen
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -22,13 +23,13 @@ ZTEST(rtc_api, test_set_get_time)
 {
 	struct rtc_time datetime_set;
 	struct rtc_time datetime_get;
+	struct tm tm_time;
 	time_t timer_get;
 	time_t timer_set = RTC_TEST_GET_SET_TIME;
 
-	gmtime_r(&timer_set, (struct tm *)(&datetime_set));
-
+	zassert_not_null(gmtime_r(&timer_set, &tm_time));
+	rtc_time_from_tm(&tm_time, &datetime_set);
 	datetime_set.tm_isdst = -1;
-	datetime_set.tm_nsec = 0;
 
 	memset(&datetime_get, 0xFF, sizeof(datetime_get));
 
@@ -63,7 +64,8 @@ ZTEST(rtc_api, test_set_get_time)
 	zassert_true((datetime_get.tm_nsec > -1) && (datetime_get.tm_nsec < 1000000000),
 		     "Invalid tm_nsec");
 
-	timer_get = timeutil_timegm((struct tm *)(&datetime_get));
+	rtc_time_to_tm(&datetime_get, &tm_time);
+	timer_get = timeutil_timegm(&tm_time);
 
 	zassert_true((timer_get >= RTC_TEST_GET_SET_TIME) &&
 		     (timer_get <= (RTC_TEST_GET_SET_TIME + RTC_TEST_GET_SET_TIME_TOL)),
