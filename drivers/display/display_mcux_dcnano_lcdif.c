@@ -481,14 +481,14 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 		irq_enable(DT_INST_IRQN(n));					\
 	}									\
 	MCUX_DCNANO_LCDIF_FRAMEBUFFER_DECL(n);					\
-	struct mcux_dcnano_lcdif_data mcux_dcnano_lcdif_data_##n = {		\
+	static struct mcux_dcnano_lcdif_data mcux_dcnano_lcdif_data_##n = {	\
 		MCUX_DCNANO_LCDIF_FB_CONFIG(n)					\
 		.next_idx = 0,							\
 		.pixel_bytes = MCUX_DCNANO_LCDIF_PIXEL_BYTES(n),		\
 		.pitch_bytes = MCUX_DCNANO_LCDIF_PITCH_BYTES(n),\
 		.fb_bytes = MCUX_DCNANO_LCDIF_FB_SIZE(n),			\
 	};									\
-	const struct mcux_dcnano_lcdif_config mcux_dcnano_lcdif_config_##n = {	\
+	static const struct mcux_dcnano_lcdif_config mcux_dcnano_lcdif_config_##n = { \
 		.base = (LCDIF_Type *) DT_INST_REG_ADDR(n),			\
 		.irq_config_func = mcux_dcnano_lcdif_config_func_##n,		\
 		.clock_dev = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clocks),	\
