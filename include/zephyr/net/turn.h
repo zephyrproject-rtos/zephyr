@@ -119,7 +119,7 @@ enum turn_allocation_fail {
 	 * holds cannot be refreshed or deleted after that: the server keeps it
 	 * until its lifetime runs out.
 	 */
-	TURN_ALLOCATION_FAIL_UNAUTHORIZED,
+	TURN_ALLOCATION_FAIL_UNAUTHENTICATED,
 	/**
 	 * Every answer to the request failed the integrity check
 	 * (@rfc{8489,section-9.2.5}) or was a 438 error that changes more than

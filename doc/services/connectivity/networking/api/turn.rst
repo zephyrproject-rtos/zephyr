@@ -251,7 +251,7 @@ called again, unless the server answered with the 437 (Allocation Mismatch)
 error: it has the allocation no longer.
 
 A Refresh transaction that failed with
-:c:enumerator:`TURN_ALLOCATION_FAIL_UNAUTHORIZED` is the other exception. The
+:c:enumerator:`TURN_ALLOCATION_FAIL_UNAUTHENTICATED` is the other exception. The
 server did not accept the password given to
 :c:func:`turn_allocation_authenticate` after a 438 error, or the password of
 the user has changed on the server. The key of an allocation cannot be replaced:
@@ -267,7 +267,7 @@ Failures
 In :c:enumerator:`TURN_ALLOCATION_FAILED` the ``fail`` member tells why and
 ``error_code`` has the code of the server's error response, if there was one. A
 second 401 error, to a request that carried credentials, is
-:c:enumerator:`TURN_ALLOCATION_FAIL_UNAUTHORIZED`: the server does not accept
+:c:enumerator:`TURN_ALLOCATION_FAIL_UNAUTHENTICATED`: the server does not accept
 the user name or the password.
 
 A request without REQUESTED-ADDRESS-FAMILY gets an IPv4 relayed address
