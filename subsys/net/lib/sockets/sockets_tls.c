@@ -4501,11 +4501,9 @@ static ssize_t tls_sendmsg_loop_and_send(struct tls_context *ctx,
 				/* Report the data already written, as send()
 				 * does, so that the caller does not write it
 				 * again. If the write stopped on WANT_WRITE,
-				 * mbed TLS holds a record of the next data.
-				 * The next write only sends that record and
-				 * returns the length that it was given, so
-				 * the next call must pass the same buffers,
-				 * advanced by the returned count.
+				 * mbed TLS holds a record of the next data,
+				 * and the next call must start with that data
+				 * (see send_tls()).
 				 * After an mbed TLS error, ctx->error makes
 				 * the next call fail. Other errors, such as
 				 * EAGAIN or an error from poll(), are not

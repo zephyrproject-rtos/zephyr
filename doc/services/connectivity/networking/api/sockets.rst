@@ -209,15 +209,17 @@ Once configured, socket can be used just like a regular TCP socket.
 
 .. note::
 
-   Due to mbed TLS internal data buffering and ``mbedtls_ssl_write()`` function
-   requirements, when a non-blocking :c:func:`zsock_send` returns ``EAGAIN``, it is
-   expected that the consecutive call to :c:func:`zsock_send` will contain the same
-   data as the original call.
-
-   A short count from :c:func:`zsock_sendmsg` can also leave data held inside
-   mbed TLS. The next call must then pass the same buffers, advanced by the
-   returned count. Do not merge the unsent buffers into one, append data to
-   them or shorten them.
+   When a send on a TLS socket stops because the socket cannot take more data
+   (``EAGAIN``, a send timeout, or a short count from :c:func:`zsock_sendmsg`),
+   Mbed TLS can hold a record of the data that was not reported as sent. The next
+   send call must pass that data again, with no change and no less of it. It can
+   pass more data after it, and it can merge the unsent buffers of
+   :c:func:`zsock_sendmsg` into one, but it must not split one buffer of the call
+   that stopped into several buffers. That call can report less data as sent than
+   it passed. A call that does not start with the data of the held record fails
+   with ``EINVAL``: the TLS session is reset, and later send and receive calls on
+   the socket fail, normally with ``ECONNABORTED``. A send of zero bytes returns 0
+   and does not send the held record.
 
 Several samples in Zephyr use secure sockets for communication. For a sample use
 see e.g. :zephyr:code-sample:`echo-server sample application <sockets-echo-server>` or
