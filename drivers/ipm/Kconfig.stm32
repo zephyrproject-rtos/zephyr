@@ -5,8 +5,10 @@ config IPM_STM32_IPCC
 	bool "STM32 IPCC controller"
 	default y
 	depends on DT_HAS_ST_STM32_IPCC_MAILBOX_ENABLED
+	depends on !MBOX_STM32_IPCC
 	help
-	  Driver for stm32 IPCC mailboxes
+	  Driver for stm32 IPCC mailboxes. Not built when the MBOX driver
+	  (MBOX_STM32_IPCC) drives the IPCC.
 
 config IPM_STM32_IPCC_PROCID
 	int "STM32 IPCC Processor ID"
