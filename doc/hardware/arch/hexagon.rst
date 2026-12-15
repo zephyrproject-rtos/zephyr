@@ -105,6 +105,12 @@ mapped in 4 KB pages, the console and the HVM kernel image in 4 MB blocks. :c:fu
 maps page frames at free KERNEL_VM addresses. The HVM kernel image stays mapped for guest mode
 only, at :kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
 
+:c:func:`device_map` maps MMIO registers at their physical address with
+:kconfig:option:`CONFIG_HEXAGON_MMU_DEVICE_MAP_DIRECT`, the default, which selects
+:kconfig:option:`CONFIG_KERNEL_DIRECT_MAP`. With
+:kconfig:option:`CONFIG_HEXAGON_MMU_DEVICE_MAP_VIRT` they are mapped at free KERNEL_VM addresses
+instead.
+
 Userspace
 *********
 
