@@ -708,9 +708,9 @@ static inline void assert_thread_coherence(struct k_thread *thread,
 	/* When dynamic thread stack is available, the stack may come from
 	 * uncached area.
 	 */
-#ifndef CONFIG_DYNAMIC_THREAD
+#ifndef CONFIG_SYS_THREAD
 	__ASSERT_NO_MSG(!sys_cache_is_mem_coherent(stack));
-#endif /* CONFIG_DYNAMIC_THREAD */
+#endif /* CONFIG_SYS_THREAD */
 #endif /* CONFIG_KERNEL_COHERENCE */
 	ARG_UNUSED(thread);
 	ARG_UNUSED(stack);
@@ -881,9 +881,9 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 
 	thread_abort_cleanup_check_reuse(new_thread);
 	init_thread_obj_core(new_thread);
-#if defined(CONFIG_USERSPACE) || defined(CONFIG_DYNAMIC_THREAD)
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_SYS_THREAD)
 	new_thread->stack_obj = stack;
-#endif /* CONFIG_USERSPACE || CONFIG_DYNAMIC_THREAD */
+#endif /* CONFIG_USERSPACE || CONFIG_SYS_THREAD */
 	z_thread_user_init(new_thread, stack, options);
 
 	z_waitq_init(&new_thread->join_queue);

@@ -485,7 +485,11 @@ static void stack_user_cb(const struct k_thread *thread, void *user_data)
 {
 	struct stack_user_cb_data *const data = (struct stack_user_cb_data *)user_data;
 
-	if (data->stack == (k_thread_stack_t *)thread->stack_info.start) {
+	/* Compare the stack object itself: stack_info.start is the start of the
+	 * thread-writable area, which is past any reserved area or guard, and is
+	 * a virtual address with memory mapped stacks.
+	 */
+	if (data->stack == thread->stack_obj) {
 		data->tid = (k_tid_t)thread;
 	}
 }
@@ -503,6 +507,10 @@ static bool stack_in_use(k_thread_stack_t *stack)
 
 int z_impl_sys_thread_stack_destroy(k_thread_stack_t *stack)
 {
+	if (stack == NULL) {
+		return -EINVAL;
+	}
+
 	if (CONFIG_SYS_THREAD_STACK_MAX == 0) {
 		LOG_WRN_ONCE("%s pool is disabled", heap_obj_str(K_OBJ_THREAD_STACK_ELEMENT));
 		return -ENOTSUP;
