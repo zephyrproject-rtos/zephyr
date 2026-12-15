@@ -12,13 +12,23 @@
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/sys/util.h>
 
+static ALWAYS_INLINE unsigned long le_ulong_to_cpu(unsigned long w)
+{
 #if ULONG_MAX > UINT32_MAX
-#define le_ulong_to_cpu(w)            sys_le64_to_cpu(w)
-#define ulong_count_trailing_zeros(w) u64_count_trailing_zeros(w)
+	return sys_le64_to_cpu(w);
 #else
-#define le_ulong_to_cpu(w)            sys_le32_to_cpu(w)
-#define ulong_count_trailing_zeros(w) u32_count_trailing_zeros(w)
+	return sys_le32_to_cpu(w);
 #endif
+}
+
+static ALWAYS_INLINE unsigned int ulong_count_trailing_zeros(unsigned long w)
+{
+#if ULONG_MAX > UINT32_MAX
+	return (unsigned int)u64_count_trailing_zeros(w);
+#else
+	return (unsigned int)u32_count_trailing_zeros(w);
+#endif
+}
 
 /* A match in the unused bits of the last byte is no match. */
 static size_t match(size_t byte, unsigned int bit, size_t num_bits)
