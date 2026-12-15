@@ -41,6 +41,7 @@ extern "C" {
 #define CCSIDR_EL1_SETS_SHIFT		13
 #define CCSIDR_EL1_SETS_MASK		BIT_MASK(15)
 
+/* Data cache maintenance operation on the line holding address val. */
 #define dc_ops(op, val)							\
 ({									\
 	__asm__ volatile ("dc " op ", %0" :: "r" (val) : "memory");	\
@@ -275,6 +276,7 @@ static ALWAYS_INLINE void arch_dcache_disable(void)
 
 #define	CTR_EL0_IMINLINE_MASK		BIT_MASK(4)
 
+/* Instruction cache maintenance operation on the line holding address val. */
 #define ic_va_ops(op, val)						\
 ({									\
 	__asm__ volatile ("ic " op ", %0" :: "r" (val) : "memory");	\
@@ -310,6 +312,7 @@ static ALWAYS_INLINE int arch_icache_flush_all(void)
 
 static ALWAYS_INLINE int arch_icache_invd_all(void)
 {
+	/* Invalidate all instruction caches in the Inner Shareable domain. */
 	__asm__ volatile ("ic ialluis" ::: "memory");
 	barrier_dsync_fence_full();
 	barrier_isync_fence_full();
