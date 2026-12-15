@@ -60,6 +60,15 @@
 			status = "disabled";
 		};
 
+		gpio0: gpio@40100 {
+			compatible = "shakti,gpio";
+			reg = <0x40100 0x100>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <32>;
+			status = "disabled";
+		};
+
 		clint: clint@2000000 {
 			compatible = "sifive,clint0";
 			reg = <0x2000000 0x10000>;
