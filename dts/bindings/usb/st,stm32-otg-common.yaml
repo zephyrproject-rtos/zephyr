@@ -33,3 +33,30 @@ properties:
     description: |
       Size of USB dedicated RAM. STM32 SOC's reference
       manual defines a shared FIFO size.
+
+  g-np-tx-fifo-size:
+    type: int
+    min: 16
+    max: 32768
+    description: |
+      TxFIFO depth of IN endpoint 0, in 32-bit words. Must be set together
+      with g-tx-fifo-size.
+
+  g-tx-fifo-size:
+    type: array
+    min: 16
+    max: 32768
+    description: |
+      TxFIFO depth of IN Endpoints 1 to (<num-bidir-endpoints> - 1),
+      in number of 32-bit words. Must contain one value per endpoint
+      and be set together with g-np-tx-fifo-size.
+
+      When this property is set, the controller's TxFIFOs are configured
+      statically during initialization with the sizes specified in this
+      property; otherwise, TxFIFOs are allocated on demand from USB SRAM
+      when an endpoint is created.
+
+      Because the on-demand allocation is conservative, IN Endpoints will
+      usually have a TxFIFO that can fit exactly one wMaxPacketSize packet,
+      which may reduce performance. This property can be used to adjust
+      the TxFIFO sizes according to the application requirements instead.
