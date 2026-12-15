@@ -272,9 +272,12 @@ static void hexagon_domain_refresh_stack(struct k_mem_domain *domain, const stru
 			       HEXAGON_NO_PARTITION);
 }
 
-/* Copy kernel PTE changes in [start, start + size) into the domains */
+/* The range is either inside KERNEL_VM or fully outside it */
 void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size, bool flush)
 {
+	uint32_t first = hexagon_l1_index(start);
+	uint32_t last = hexagon_l1_index(start + size - 1U);
+
 	K_SPINLOCK(&z_mem_domain_lock) {
 		if (flush) {
 			hexagon_table_invalidate(NULL, &hexagon_mmu_cpu_get()->kernel_l1_stale,
@@ -287,7 +290,16 @@ void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size, bool f
 			if (domain == NULL) {
 				continue;
 			}
-			hexagon_domain_refresh(domain, start, size, HEXAGON_NO_PARTITION);
+			if (hexagon_in_kernel_vm(start)) {
+				hexagon_domain_refresh(domain, start, size, HEXAGON_NO_PARTITION);
+				continue;
+			}
+			for (uint32_t j = first; j <= last; j++) {
+				domain->arch.table->l1[j] = hexagon_kernel_l1[j];
+			}
+			if (flush) {
+				hexagon_table_invalidate(domain, &domain->arch.stale, start, size);
+			}
 		}
 	}
 }
