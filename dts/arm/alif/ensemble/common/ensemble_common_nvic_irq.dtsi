@@ -197,3 +197,9 @@
 	interrupt-parent = <&nvic>;
 	interrupts = <136 0>;
 };
+
+&can0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <104 0>;
+	interrupt-names = "can_interrupt";
+};

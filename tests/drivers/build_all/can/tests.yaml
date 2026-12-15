@@ -9,6 +9,17 @@ tests:
   drivers.can.build_all.bflb_bl61x:
     platform_allow:
       - bl618g0
+  drivers.can.build_all.cast:
+    platform_allow:
+      - ensemble_e8_dk/ae402fa0e5597le0/rtss_he
+      - ensemble_e8_dk/ae402fa0e5597le0/rtss_hp
+      - ensemble_e8_dk/ae612fa0e5597ls0/rtss_he
+      - ensemble_e8_dk/ae612fa0e5597ls0/rtss_hp
+      - ensemble_e8_dk/ae822fa0e5597ls0/apss
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he/sram
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_hp
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_hp/sram
   drivers.can.build_all.esp32_twai:
     platform_allow:
       - olimex_esp32_evb/esp32/procpu
