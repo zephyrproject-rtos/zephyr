@@ -101,9 +101,9 @@ readable, writable and executable everywhere.
 
 With :kconfig:option:`CONFIG_HEXAGON_MMU`, the kernel replaces it with an HVM page table
 (:zephyr_file:`arch/hexagon/core/mmu.c`) that enforces W^X on the kernel image. KERNEL_VM is
-mapped in 4 KB pages, the console and the HVM kernel image in 4 MB blocks. Virtual and physical
-addresses must match, so :kconfig:option:`CONFIG_KERNEL_DIRECT_MAP` is required. The HVM kernel
-image stays mapped for guest mode only, at :kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
+mapped in 4 KB pages, the console and the HVM kernel image in 4 MB blocks. :c:func:`k_mem_map`
+maps page frames at free KERNEL_VM addresses. The HVM kernel image stays mapped for guest mode
+only, at :kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
 
 Userspace
 *********

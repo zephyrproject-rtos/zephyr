@@ -62,9 +62,9 @@ config HEXAGON_MMU
 	select SRAM_REGION_PERMISSIONS
 	help
 	  Map the kernel and each memory domain with an HVM page table, in 4KB
-	  pages over KERNEL_VM. Virtual and physical addresses must match, so
-	  KERNEL_DIRECT_MAP is required. Enable it for a W^X kernel image or for
-	  userspace.
+	  pages over KERNEL_VM. Enable it for a W^X kernel image, userspace and
+	  memory domains, or k_mem_map(). Without it HVM maps all guest memory
+	  RWX and stray writes go unnoticed.
 
 config HEXAGON_H2_KERNEL_BASE
 	hex "H2 hypervisor kernel image base address"
