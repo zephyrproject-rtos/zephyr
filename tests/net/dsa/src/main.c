@@ -304,6 +304,28 @@ ZTEST(net_dsa, test_port_phy_conn_type)
 	zassert_equal(cpu_config->phy_conn_type, ETHERNET_PHY_CONN_TYPE_RGMII_ID);
 }
 
+ZTEST(net_dsa, test_port_mac_address)
+{
+	struct net_if *conduit = conduit_iface();
+	struct net_linkaddr *conduit_addr = net_if_get_link_addr(conduit);
+	struct net_if *first = dsa_user_get_iface(conduit, PORT_USER_FIRST);
+	struct net_if *last = dsa_user_get_iface(conduit, PORT_USER_LAST);
+	struct net_linkaddr *first_addr = net_if_get_link_addr(first);
+	struct net_linkaddr *last_addr = net_if_get_link_addr(last);
+
+	zassert_equal(conduit_addr->len, NET_ETH_ADDR_LEN);
+
+	/* A port with an address of its own keeps it */
+	zassert_equal(first_addr->len, NET_ETH_ADDR_LEN);
+	zassert_true(net_eth_is_addr_valid((struct net_eth_addr *)first_addr->addr));
+	zassert_true(memcmp(first_addr->addr, conduit_addr->addr, NET_ETH_ADDR_LEN) != 0);
+
+	/* A port without one has the address of the conduit, and is up with it */
+	zassert_equal(last_addr->len, NET_ETH_ADDR_LEN);
+	zassert_mem_equal(last_addr->addr, conduit_addr->addr, NET_ETH_ADDR_LEN);
+	zassert_true(net_if_is_admin_up(last));
+}
+
 ZTEST(net_dsa, test_xmit)
 {
 	check_xmit(PORT_USER_FIRST, FRAME_LEN);

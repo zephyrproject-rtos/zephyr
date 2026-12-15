@@ -44,11 +44,11 @@
 			compatible = "vnd,dsa-other";
 		};
 
+		/* Without a MAC address of its own */
 		port@1 {
 			compatible = "zephyr,dsa-port";
 			reg = <1>;
 			phy-handle = <&phy1>;
-			zephyr,random-mac-address;
 		};
 
 		port@2 {
