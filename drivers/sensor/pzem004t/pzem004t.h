@@ -80,8 +80,8 @@ struct pzem004t_data {
 	int iface;                      /* Modbus interface */
 	uint8_t modbus_address;         /* Modbus address */
 	uint16_t voltage;               /* Latest voltage reading */
-	uint16_t current;               /* Latest current reading */
-	uint16_t power;                 /* Latest power reading */
+	uint32_t current;               /* Latest current reading */
+	uint32_t power;                 /* Latest power reading */
 	uint32_t energy;                /* Latest energy reading */
 	uint16_t frequency;             /* Latest frequency reading */
 	uint16_t power_factor;          /* Latest power factor reading */

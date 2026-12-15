@@ -137,14 +137,21 @@ static int pzem004t_sample_fetch(const struct device *dev, enum sensor_channel c
 	}
 
 	sensor_data->voltage = reg_buf[0];
-	sensor_data->current = ((reg_buf[2] << 16) | reg_buf[1]);
-	sensor_data->power = ((reg_buf[4] << 16) | reg_buf[3]);
-	sensor_data->energy = ((reg_buf[6] << 16) | reg_buf[5]);
+	sensor_data->current = ((uint32_t)reg_buf[2] << 16) | reg_buf[1];
+	sensor_data->power = ((uint32_t)reg_buf[4] << 16) | reg_buf[3];
+	sensor_data->energy = ((uint32_t)reg_buf[6] << 16) | reg_buf[5];
 	sensor_data->frequency = reg_buf[7];
 	sensor_data->power_factor = reg_buf[8];
 	sensor_data->alarm_status = reg_buf[9];
 
 	return 0;
+}
+
+static void pzem004t_convert(struct sensor_value *val, uint32_t raw, uint32_t scale)
+{
+	/* All register scales divide one million exactly. */
+	val->val1 = raw / scale;
+	val->val2 = (raw % scale) * (1000000U / scale);
 }
 
 static int pzem004t_channel_get(const struct device *dev, enum sensor_channel chan,
@@ -154,28 +161,22 @@ static int pzem004t_channel_get(const struct device *dev, enum sensor_channel ch
 
 	switch ((uint32_t)chan) {
 	case SENSOR_CHAN_VOLTAGE:
-		val->val1 = sensor_data->voltage / PZEM004T_VOLTAGE_SCALE;
-		val->val2 = (sensor_data->voltage % PZEM004T_VOLTAGE_SCALE);
+		pzem004t_convert(val, sensor_data->voltage, PZEM004T_VOLTAGE_SCALE);
 		break;
 	case SENSOR_CHAN_CURRENT:
-		val->val1 = sensor_data->current / PZEM004T_CURRENT_SCALE;
-		val->val2 = (sensor_data->current % PZEM004T_CURRENT_SCALE);
+		pzem004t_convert(val, sensor_data->current, PZEM004T_CURRENT_SCALE);
 		break;
 	case SENSOR_CHAN_POWER:
-		val->val1 = sensor_data->power / PZEM004T_POWER_SCALE;
-		val->val2 = (sensor_data->power % PZEM004T_POWER_SCALE);
+		pzem004t_convert(val, sensor_data->power, PZEM004T_POWER_SCALE);
 		break;
 	case (enum sensor_channel)SENSOR_CHAN_PZEM004T_ENERGY:
-		val->val1 = sensor_data->energy / PZEM004T_ENERGY_SCALE;
-		val->val2 = (sensor_data->energy % PZEM004T_ENERGY_SCALE);
+		pzem004t_convert(val, sensor_data->energy, PZEM004T_ENERGY_SCALE);
 		break;
 	case SENSOR_CHAN_FREQUENCY:
-		val->val1 = sensor_data->frequency / PZEM004T_FREQUENCY_SCALE;
-		val->val2 = (sensor_data->frequency % PZEM004T_FREQUENCY_SCALE);
+		pzem004t_convert(val, sensor_data->frequency, PZEM004T_FREQUENCY_SCALE);
 		break;
 	case (enum sensor_channel)SENSOR_CHAN_PZEM004T_POWER_FACTOR:
-		val->val1 = sensor_data->power_factor / PZEM004T_POWER_FACTOR_SCALE;
-		val->val2 = (sensor_data->power_factor % PZEM004T_POWER_FACTOR_SCALE);
+		pzem004t_convert(val, sensor_data->power_factor, PZEM004T_POWER_FACTOR_SCALE);
 		break;
 	case (enum sensor_channel)SENSOR_CHAN_PZEM004T_ALARM_STATUS:
 		val->val1 = sensor_data->alarm_status;
