@@ -140,6 +140,13 @@ const-qualified."
 -config=MC3A2.R7.4,same_pointee=false
 -doc_end
 
+-doc_begin="Z_ARGIFY() gives a cbprintf() or log argument the type it has after the
+default conversions, so that a copy of it can be measured and stored in a package.
+A string literal passed as argument, the format string included, is only read
+through that copy."
+-config=MC3A2.R7.4,reports+={safe,"any_area(any_loc(any_exp(macro(name(Z_ARGIFY)))))"}
+-doc_end
+
 #
 # Series 8.
 #
