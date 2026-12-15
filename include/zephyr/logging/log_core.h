@@ -441,7 +441,7 @@ static inline char z_log_minimal_level_to_char(int level)
 #define LOG_FRONTEND_SLOT_ID (LOG_FILTERS_NUM_OF_SLOTS - 1)
 
 /** @brief Slot mask. */
-#define LOG_FILTER_SLOT_MASK (BIT(LOG_FILTER_SLOT_SIZE) - 1U)
+#define LOG_FILTER_SLOT_MASK ((uint32_t)BIT_MASK(LOG_FILTER_SLOT_SIZE))
 
 /** @brief Bit offset of a slot.
  *
@@ -523,8 +523,8 @@ TYPE_SECTION_END_EXTERN(struct log_source_const_data, log_const);
 static inline uint32_t log_const_source_id(
 				const struct log_source_const_data *data)
 {
-	return ((const uint8_t *)data - (uint8_t *)TYPE_SECTION_START(log_const))/
-			sizeof(struct log_source_const_data);
+	return (uint32_t)(((const uint8_t *)data - (uint8_t *)TYPE_SECTION_START(log_const)) /
+			  sizeof(struct log_source_const_data));
 }
 
 /** @cond INTERNAL_HIDDEN */
@@ -554,8 +554,9 @@ TYPE_SECTION_END_EXTERN(struct log_source_dynamic_data, log_dynamic);
  */
 static inline uint32_t log_dynamic_source_id(const struct log_source_dynamic_data *data)
 {
-	return ((const uint8_t *)data - (const uint8_t *)TYPE_SECTION_START(log_dynamic))/
-			sizeof(struct log_source_dynamic_data);
+	return (uint32_t)(((const uint8_t *)data -
+			   (const uint8_t *)TYPE_SECTION_START(log_dynamic)) /
+			  sizeof(struct log_source_dynamic_data));
 }
 
 /** @brief Get pointer to the dynamic source data based on the source ID.
@@ -566,7 +567,7 @@ static inline uint32_t log_dynamic_source_id(const struct log_source_dynamic_dat
  */
 static inline struct log_source_dynamic_data *log_dynamic_source(uint32_t source_id)
 {
-	uint32_t section_count;
+	size_t section_count;
 
 	TYPE_SECTION_COUNT(struct log_source_dynamic_data, log_dynamic, &section_count);
 	__ASSERT_NO_MSG(source_id < section_count);
@@ -586,7 +587,7 @@ static inline struct log_source_dynamic_data *log_dynamic_source(uint32_t source
  */
 static inline const struct log_source_const_data *log_const_source(uint32_t source_id)
 {
-	uint32_t section_count;
+	size_t section_count;
 
 	TYPE_SECTION_COUNT(struct log_source_const_data, log_const, &section_count);
 	__ASSERT_NO_MSG(source_id < section_count);

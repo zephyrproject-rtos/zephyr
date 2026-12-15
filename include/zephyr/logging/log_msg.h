@@ -853,7 +853,7 @@ static inline bool z_log_item_is_msg(const union log_msg_generic *msg)
  */
 static inline uint32_t log_msg_get_total_wlen(const struct log_msg_desc desc)
 {
-	return Z_LOG_MSG_ALIGNED_WLEN(desc.package_len, desc.data_len);
+	return (uint32_t)Z_LOG_MSG_ALIGNED_WLEN(desc.package_len, desc.data_len);
 }
 
 /** @brief Get length of the compressed log message.
