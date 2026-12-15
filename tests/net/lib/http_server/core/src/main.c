@@ -4201,6 +4201,76 @@ ZTEST(server_function_tests, test_http1_upgrade_settings_too_long)
 		"\r\n");
 }
 
+/* The server upgrades with the given HTTP2-Settings header and serves the
+ * static resource over HTTP/2.
+ */
+static void common_verify_http1_upgrade_settings_applied(const char *settings)
+{
+	char request[256];
+	size_t offset = 0;
+	int len;
+	int ret;
+
+	len = snprintk(request, sizeof(request),
+		       "GET / HTTP/1.1\r\n"
+		       "Host: 127.0.0.1:8080\r\n"
+		       "Connection: Upgrade, HTTP2-Settings\r\n"
+		       "Upgrade: h2c\r\n"
+		       "%s"
+		       "\r\n",
+		       settings);
+	zassert_true(len > 0 && len < sizeof(request), "Request does not fit");
+
+	ret = zsock_send(client_fd, request, len, 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http1_switching_protocols(&offset);
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_headers_frame(&offset, UPGRADE_STREAM_ID, HTTP2_FLAG_END_HEADERS, NULL, 0);
+	expect_http2_data_frame(&offset, UPGRADE_STREAM_ID, TEST_STATIC_PAYLOAD,
+				strlen(TEST_STATIC_PAYLOAD), HTTP2_FLAG_END_STREAM);
+}
+
+/* Whitespace around a field value is not part of it */
+ZTEST(server_function_tests, test_http1_upgrade_settings_trailing_whitespace)
+{
+	common_verify_http1_upgrade_settings_applied(
+		"HTTP2-Settings: \t " TEST_UPGRADE_SETTING " \t \r\n");
+}
+
+/* Eight settings fill the buffer, the trailing whitespace does not fit */
+ZTEST(server_function_tests, test_http1_upgrade_settings_full_trailing_whitespace)
+{
+	common_verify_http1_upgrade_settings_applied(
+		"HTTP2-Settings: "
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		"  \r\n");
+}
+
+/* Whitespace inside the value is not base64url. Two spaces keep the length
+ * valid for base64url, so the value is rejected for the spaces themselves.
+ */
+ZTEST(server_function_tests, test_http1_upgrade_settings_inner_whitespace)
+{
+	common_verify_http1_upgrade_settings_ignored(
+		"HTTP2-Settings: " TEST_UPGRADE_SETTING "  " TEST_UPGRADE_SETTING "\r\n");
+}
+
+/* Eight settings fill the buffer, the value continues after whitespace */
+ZTEST(server_function_tests, test_http1_upgrade_settings_full_inner_whitespace)
+{
+	common_verify_http1_upgrade_settings_ignored(
+		"HTTP2-Settings: "
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		TEST_UPGRADE_SETTING TEST_UPGRADE_SETTING
+		" AA\r\n");
+}
+
 /* An h2c upgrade without "Connection: Upgrade" is ignored, and so are its
  * settings. HTTP/2 that follows on the same connection starts from the
  * default initial window, so a stream window can be raised by 1.
