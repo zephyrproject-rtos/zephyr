@@ -4,6 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/* The microphone clock and data lines are the SCK and MOSI pins of arduino_spi */
+&arduino_spi {
+	status = "disabled";
+};
+
 &arduino_i2s {
 	status = "okay";
 
