@@ -411,4 +411,15 @@ int gsc_set_vtor_ns(uint32_t vtor_ns_offset);
  */
 int gsc_ppc_privilege_access(uint32_t id, bool set_privilege);
 
+/**
+ * @brief Apply the protection policy described by the ti,am13-gsc devicetree node.
+ *
+ * Built when CONFIG_SOC_GSC_POLICY is enabled.
+ *
+ * @retval 0 on success.
+ * @retval negative errno from the first GSC call that failed. The policy is then only partly
+ *         applied.
+ */
+int gsc_policy_apply(void);
+
 #endif /* ZEPHYR_SOC_TI_MSPM_AM13_SOC_GSC_H_ */
