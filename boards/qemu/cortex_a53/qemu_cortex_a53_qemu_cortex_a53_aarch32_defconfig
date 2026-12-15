@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Platform configuration
+CONFIG_XIP=n
+
 CONFIG_ARM_ARCH_TIMER=y
 
 # Cache management

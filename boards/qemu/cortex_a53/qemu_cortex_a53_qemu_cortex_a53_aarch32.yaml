@@ -12,6 +12,5 @@ ram: 130048
 flash: 65536
 testing:
   ignore_tags:
-    - net
     - bluetooth
 vendor: qemu
