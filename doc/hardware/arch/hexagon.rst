@@ -139,6 +139,10 @@ Stack protection
 grow below the limit. The limit is set above the stack base, which leaves room for the frame of
 the event that reports the overflow.
 
+With :kconfig:option:`CONFIG_HW_STACK_PROTECTION` and :kconfig:option:`CONFIG_HEXAGON_MMU`,
+:kconfig:option:`CONFIG_THREAD_STACK_MEM_MAPPED` adds guard pages around stacks. An access to a
+guard page is reported as a stack overflow.
+
 HVX
 ***
 
