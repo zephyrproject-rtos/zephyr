@@ -94,6 +94,8 @@ struct adc_rza2m_data {
 	uint32_t configured_channels;
 	/* Buffer id */
 	uint16_t buf_id;
+	/* Buffer id at the start of the current sampling */
+	uint16_t repeat_buf_id;
 };
 
 #define ADC_RZA2M_DEFAULT_ACQ_TIME 11
@@ -431,6 +433,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	uint16_t reg_16;
 
 	data->channels = ctx->sequence.channels;
+	data->repeat_buf_id = data->buf_id;
 	/* Start conversion */
 	reg_16 = adc_rza2m_read_16(dev, RZA2M_ADCSR);
 	reg_16 |= ADCSR_ADST;
@@ -442,7 +445,7 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repe
 	struct adc_rza2m_data *data = CONTAINER_OF(ctx, struct adc_rza2m_data, ctx);
 
 	if (repeat_sampling) {
-		data->buf_id = 0;
+		data->buf_id = data->repeat_buf_id;
 	}
 }
 

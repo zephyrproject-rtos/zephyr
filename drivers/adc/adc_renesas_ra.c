@@ -84,6 +84,8 @@ struct adc_ra_data {
 	uint32_t channels;
 	/** Buffer id */
 	uint16_t buf_id;
+	/** Buffer id at the start of the current sampling */
+	uint16_t repeat_buf_id;
 	/** Calibration process semaphore */
 	struct k_sem calibrate_sem;
 };
@@ -324,6 +326,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	struct adc_ra_data *data = CONTAINER_OF(ctx, struct adc_ra_data, ctx);
 
 	data->channels = ctx->sequence.channels;
+	data->repeat_buf_id = data->buf_id;
 
 	R_ADC_ScanStart(&data->adc);
 }
@@ -333,7 +336,7 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repe
 	struct adc_ra_data *data = CONTAINER_OF(ctx, struct adc_ra_data, ctx);
 
 	if (repeat_sampling) {
-		data->buf_id = 0;
+		data->buf_id = data->repeat_buf_id;
 	}
 }
 

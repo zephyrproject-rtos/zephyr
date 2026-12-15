@@ -102,6 +102,8 @@ struct adc_rz_data {
 	uint32_t configured_channels;
 	/** Buffer id */
 	uint16_t buf_id;
+	/** Buffer id at the start of the current sampling */
+	uint16_t repeat_buf_id;
 };
 
 /**
@@ -331,6 +333,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 	const struct adc_rz_config *config = dev->config;
 
 	data->channels = ctx->sequence.channels;
+	data->repeat_buf_id = data->buf_id;
 	/** Start a scan */
 	config->fsp_api->scanStart(&data->fsp_ctrl);
 }
@@ -340,7 +343,7 @@ static void adc_context_update_buffer_pointer(struct adc_context *ctx, bool repe
 	struct adc_rz_data *data = CONTAINER_OF(ctx, struct adc_rz_data, ctx);
 
 	if (repeat_sampling) {
-		data->buf_id = 0;
+		data->buf_id = data->repeat_buf_id;
 	}
 }
 
