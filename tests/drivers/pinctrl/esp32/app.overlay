@@ -1,0 +1,58 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/pinctrl/esp-pinctrl-common.h>
+
+/ {
+	test_pinctrl: test-pinctrl {
+		compatible = "vnd,pinctrl-device";
+		pinctrl-0 = <&test_pins>;
+		pinctrl-names = "default";
+	};
+};
+
+&pinctrl {
+	test_pins: test-pins {
+		unchanged {
+			pinmux = <UART1_TX_GPIO4>;
+		};
+
+		drive-5 {
+			pinmux = <UART1_TX_GPIO4>;
+			drive-strength = <5>;
+		};
+
+		drive-10 {
+			pinmux = <UART1_TX_GPIO4>;
+			drive-strength = <10>;
+			output-invert;
+		};
+
+		drive-20 {
+			pinmux = <UART1_TX_GPIO4>;
+			drive-strength = <20>;
+		};
+
+		drive-40 {
+			pinmux = <UART1_TX_GPIO4>;
+			drive-strength = <40>;
+		};
+
+		input-only {
+			pinmux = <UART1_RX_GPIO4>;
+			drive-strength = <5>;
+		};
+
+		non-rtc-drive-5 {
+			pinmux = <UART1_TX_GPIO18>;
+			drive-strength = <5>;
+		};
+
+		non-rtc-drive-40 {
+			pinmux = <UART1_TX_GPIO18>;
+			drive-strength = <40>;
+		};
+	};
+};

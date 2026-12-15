@@ -152,6 +152,7 @@ child-binding:
           - bias-pull-up
           - drive-push-pull
           - drive-open-drain
+          - drive-strength
           - input-enable
           - output-enable
           - output-high
@@ -166,6 +167,14 @@ child-binding:
           Each array element represents pin muxing information of an individual
           pin. The array elements are pre-declared macros taken from Espressif's
           HAL.
+
+      drive-strength:
+        enum: [5, 10, 20, 40]
+        description: |
+          Approximate output pad drive capability in mA. The actual current
+          depends on the SoC and operating conditions. When omitted, the
+          current pad drive capability is preserved. The property is applied
+          only when a peripheral output signal is routed to the pin.
 
       sleep-hold-en:
         type: boolean
