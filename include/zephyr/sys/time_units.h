@@ -289,9 +289,9 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
 	(defined(CONFIG_TIMER_READS_ITS_FREQUENCY_AT_RUNTIME) ||                                   \
 	 defined(CONFIG_SYSTEM_CLOCK_HW_CYCLES_PER_SEC_RUNTIME_UPDATE))
 /* z_tmcvt_cyc() modes */
-#define Z_TMCVT_CYC_UP   1U
-#define Z_TMCVT_CYC_NEAR 2U
-#define Z_TMCVT_CYC_32   4U
+#define Z_TMCVT_CYC_UP   ((uint32_t)1U)
+#define Z_TMCVT_CYC_NEAR ((uint32_t)2U)
+#define Z_TMCVT_CYC_32   ((uint32_t)4U)
 
 /* (t * to_hz + rounding) / the cycle rate, through its reciprocal. A 64-bit
  * result takes two steps, as z_tmcvt_gen_64_slow(), with one copy of the
