@@ -413,9 +413,14 @@ static void free_ext_record(struct dns_sd_rec *rec)
 	}
 }
 
+extern void mdns_test_reset_rate_limit(void);
+
 static void before(void *d)
 {
 	ARG_UNUSED(d);
+
+	/* Tests send the same queries: each starts with no answer sent */
+	mdns_test_reset_rate_limit();
 
 	/* Re-register every time: a test may unregister the records */
 	zassert_ok(mdns_responder_set_ext_records(records, EXT_RECORDS_NUM),
@@ -625,7 +630,10 @@ ZTEST(test_mdns_responder, test_external_records)
 	/* Remove record from the middle */
 	free_ext_record(records[1]);
 
-	/* Repeat service type enumeration */
+	/* Repeat service type enumeration: the records that stay are answered
+	 * again only once the answers sent less than a second ago are forgotten
+	 */
+	mdns_test_reset_rate_limit();
 	send_msg(dns_sd_service_enumeration_query, sizeof(dns_sd_service_enumeration_query));
 
 	/* Expect 3 packets */
@@ -676,6 +684,9 @@ ZTEST(test_mdns_responder, test_external_records_clear)
 	/* Registering again brings the external record back */
 	zassert_ok(mdns_responder_set_ext_records(records, EXT_RECORDS_NUM),
 		   "Failed to register the external records");
+
+	/* The static service was answered less than a second ago */
+	mdns_test_reset_rate_limit();
 
 	send_msg(dns_sd_service_enumeration_query, sizeof(dns_sd_service_enumeration_query));
 
@@ -1383,6 +1394,9 @@ static bool responder_answers_query(void)
 	while (k_sem_take(&wait_data, K_NO_WAIT) == 0) {
 		/* drain stale responses */
 	}
+
+	/* The same query again within a second would get no answer */
+	mdns_test_reset_rate_limit();
 
 	send_msg(recovery_probe_query, sizeof(recovery_probe_query));
 
