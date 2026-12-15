@@ -336,6 +336,7 @@ static ALWAYS_INLINE unsigned int arch_irq_lock(void)
 {
 	unsigned int key;
 
+	/* Save EFLAGS, then clear the interrupt flag */
 	__asm__ volatile ("pushfl; cli; popl %0" : "=g" (key) :: "memory");
 
 	return key;

@@ -56,12 +56,14 @@ typedef struct x86_msi_vector arch_msi_vector_t;
 static ALWAYS_INLINE void arch_irq_unlock(unsigned int key)
 {
 	if ((key & 0x00000200U) != 0U) { /* 'IF' bit */
+		/* Set the interrupt flag */
 		__asm__ volatile ("sti" ::: "memory");
 	}
 }
 
 static ALWAYS_INLINE void sys_out8(uint8_t data, io_port_t port)
 {
+	/* Write a byte to the I/O port */
 	__asm__ volatile("outb %b0, %w1" :: "a"(data), "Nd"(port));
 }
 
@@ -69,6 +71,7 @@ static ALWAYS_INLINE uint8_t sys_in8(io_port_t port)
 {
 	uint8_t ret;
 
+	/* Read a byte from the I/O port */
 	__asm__ volatile("inb %w1, %b0" : "=a"(ret) : "Nd"(port));
 
 	return ret;
@@ -76,6 +79,7 @@ static ALWAYS_INLINE uint8_t sys_in8(io_port_t port)
 
 static ALWAYS_INLINE void sys_out16(uint16_t data, io_port_t port)
 {
+	/* Write a word to the I/O port */
 	__asm__ volatile("outw %w0, %w1" :: "a"(data), "Nd"(port));
 }
 
@@ -83,6 +87,7 @@ static ALWAYS_INLINE uint16_t sys_in16(io_port_t port)
 {
 	uint16_t ret;
 
+	/* Read a word from the I/O port */
 	__asm__ volatile("inw %w1, %w0" : "=a"(ret) : "Nd"(port));
 
 	return ret;
@@ -90,6 +95,7 @@ static ALWAYS_INLINE uint16_t sys_in16(io_port_t port)
 
 static ALWAYS_INLINE void sys_out32(uint32_t data, io_port_t port)
 {
+	/* Write a doubleword to the I/O port */
 	__asm__ volatile("outl %0, %w1" :: "a"(data), "Nd"(port));
 }
 
@@ -97,6 +103,7 @@ static ALWAYS_INLINE uint32_t sys_in32(io_port_t port)
 {
 	uint32_t ret;
 
+	/* Read a doubleword from the I/O port */
 	__asm__ volatile("inl %w1, %0" : "=a"(ret) : "Nd"(port));
 
 	return ret;
@@ -104,6 +111,7 @@ static ALWAYS_INLINE uint32_t sys_in32(io_port_t port)
 
 static ALWAYS_INLINE void sys_write8(uint8_t data, mm_reg_t addr)
 {
+	/* Store a byte with a single access */
 	__asm__ volatile("movb %0, %1"
 			 :
 			 : "q"(data), "m" (*(volatile uint8_t *)(uintptr_t) addr)
@@ -114,6 +122,7 @@ static ALWAYS_INLINE uint8_t sys_read8(mm_reg_t addr)
 {
 	uint8_t ret;
 
+	/* Load a byte with a single access */
 	__asm__ volatile("movb %1, %0"
 			 : "=q"(ret)
 			 : "m" (*(volatile uint8_t *)(uintptr_t) addr)
@@ -124,6 +133,7 @@ static ALWAYS_INLINE uint8_t sys_read8(mm_reg_t addr)
 
 static ALWAYS_INLINE void sys_write16(uint16_t data, mm_reg_t addr)
 {
+	/* Store a word with a single access */
 	__asm__ volatile("movw %0, %1"
 			 :
 			 : "r"(data), "m" (*(volatile uint16_t *)(uintptr_t) addr)
@@ -134,6 +144,7 @@ static ALWAYS_INLINE uint16_t sys_read16(mm_reg_t addr)
 {
 	uint16_t ret;
 
+	/* Load a word with a single access */
 	__asm__ volatile("movw %1, %0"
 			 : "=r"(ret)
 			 : "m" (*(volatile uint16_t *)(uintptr_t) addr)
@@ -144,6 +155,7 @@ static ALWAYS_INLINE uint16_t sys_read16(mm_reg_t addr)
 
 static ALWAYS_INLINE void sys_write32(uint32_t data, mm_reg_t addr)
 {
+	/* Store a doubleword with a single access */
 	__asm__ volatile("movl %0, %1"
 			 :
 			 : "r"(data), "m" (*(volatile uint32_t *)(uintptr_t) addr)
@@ -154,6 +166,7 @@ static ALWAYS_INLINE uint32_t sys_read32(mm_reg_t addr)
 {
 	uint32_t ret;
 
+	/* Load a doubleword with a single access */
 	__asm__ volatile("movl %1, %0"
 			 : "=r"(ret)
 			 : "m" (*(volatile uint32_t *)(uintptr_t) addr)
@@ -164,6 +177,7 @@ static ALWAYS_INLINE uint32_t sys_read32(mm_reg_t addr)
 
 static ALWAYS_INLINE void sys_set_bit(mem_addr_t addr, unsigned int bit)
 {
+	/* Set the bit with one read-modify-write instruction */
 	__asm__ volatile("btsl %1, %0"
 			 : "+m" (*(volatile uint8_t *) (addr))
 			 : "Ir" (bit)
@@ -172,6 +186,7 @@ static ALWAYS_INLINE void sys_set_bit(mem_addr_t addr, unsigned int bit)
 
 static ALWAYS_INLINE void sys_clear_bit(mem_addr_t addr, unsigned int bit)
 {
+	/* Clear the bit with one read-modify-write instruction */
 	__asm__ volatile("btrl %1, %0"
 			 : "+m" (*(volatile uint8_t *) (addr))
 			 : "Ir" (bit));
@@ -181,6 +196,7 @@ static ALWAYS_INLINE int sys_test_bit(mem_addr_t addr, unsigned int bit)
 {
 	int ret;
 
+	/* Copy the bit to the carry flag, then turn the flag into 0 or -1 */
 	__asm__ volatile("btl %2, %1;"
 			 "sbb %0, %0"
 			 : "=r" (ret), "+m" (*(volatile uint8_t *) (addr))
@@ -194,6 +210,7 @@ static ALWAYS_INLINE int sys_test_and_set_bit(mem_addr_t addr,
 {
 	int ret;
 
+	/* Set the bit and turn its previous value into 0 or -1 */
 	__asm__ volatile("btsl %2, %1;"
 			 "sbb %0, %0"
 			 : "=r" (ret), "+m" (*(volatile uint8_t *) (addr))
@@ -207,6 +224,7 @@ static ALWAYS_INLINE int sys_test_and_clear_bit(mem_addr_t addr,
 {
 	int ret;
 
+	/* Clear the bit and turn its previous value into 0 or -1 */
 	__asm__ volatile("btrl %2, %1;"
 			 "sbb %0, %0"
 			 : "=r" (ret), "+m" (*(volatile uint8_t *) (addr))
@@ -217,6 +235,7 @@ static ALWAYS_INLINE int sys_test_and_clear_bit(mem_addr_t addr,
 
 static ALWAYS_INLINE void sys_set_bits(mem_addr_t addr, unsigned int mask)
 {
+	/* Set the bits with one read-modify-write instruction */
 	__asm__ volatile("orl %1, %0"
 			 : "+m" (*(volatile uint32_t *) (addr))
 			 : "ir" (mask)
@@ -225,6 +244,7 @@ static ALWAYS_INLINE void sys_set_bits(mem_addr_t addr, unsigned int mask)
 
 static ALWAYS_INLINE void sys_clear_bits(mem_addr_t addr, unsigned int mask)
 {
+	/* Clear the bits with one read-modify-write instruction */
 	__asm__ volatile("andl %1, %0"
 			 : "+m" (*(volatile uint32_t *) (addr))
 			 : "ir" (~mask)
@@ -363,6 +383,7 @@ static inline uint64_t z_tsc_read(void)
 
 static ALWAYS_INLINE void arch_nop(void)
 {
+	/* Execute one instruction without effect */
 	__asm__ volatile("nop");
 }
 

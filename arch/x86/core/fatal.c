@@ -37,6 +37,7 @@ FUNC_NORETURN void arch_system_halt(unsigned int reason)
 	(void)arch_irq_lock();
 	sys_out32(reason, 0xf4);
 	for (;;) {
+		/* An NMI or an SMI ends the halt: halt again */
 		__asm__ volatile("hlt");
 	}
 }

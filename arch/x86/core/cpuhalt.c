@@ -13,6 +13,7 @@ void arch_cpu_idle(void)
 #if defined(CONFIG_SYS_IDLE_HOOKS)
 	sys_trace_idle();
 #endif
+	/* Enable interrupts and halt: no maskable interrupt is taken in between */
 	__asm__ volatile (
 	    "sti\n\t"
 	    "hlt\n\t");
@@ -50,8 +51,8 @@ void arch_cpu_atomic_idle(unsigned int key)
 	     */
 	    "hlt\n\t");
 
-	/* restore interrupt lockout state before returning to caller */
 	if ((key & 0x200U) == 0U) {
+		/* restore interrupt lockout state before returning to caller */
 		__asm__ volatile("cli");
 	}
 }
