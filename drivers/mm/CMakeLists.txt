@@ -17,3 +17,4 @@ zephyr_sources_ifdef(
 )
 
 zephyr_sources_ifdef(CONFIG_MM_TI_RAT mm_drv_ti_rat.c)
+zephyr_sources_ifdef(CONFIG_MM_ZEPHYR_MEMORY_REGIONS mm_drv_zephyr_memory_regions.c)

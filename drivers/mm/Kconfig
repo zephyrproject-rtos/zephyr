@@ -69,6 +69,17 @@ config MM_TI_RAT
 	  Enables Region based address translation support
 	  functions specific to TI SoCs.
 
+Z_MEM_REGION_COMPAT := zephyr,memory-region
+
+config MM_ZEPHYR_MEMORY_REGIONS
+	bool "Zephyr Memory Regions mapping module"
+	default y
+	depends on $(dt_compat_any_has_prop,$(Z_MEM_REGION_COMPAT),reg-names)
+	help
+	  Enables Region based address translation support
+	  functions using zephyr,memory-region nodes with a
+	  global named reg entry.
+
 endif # EXTERNAL_ADDRESS_TRANSLATION
 
 endif # MM_DRV
