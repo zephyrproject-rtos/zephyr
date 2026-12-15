@@ -24,6 +24,228 @@
   migration guide instead. (TODO: move the removed APIs section in the
   migration guide)
 
+.. _zephyr_4.5.1:
+
+Zephyr 4.5.1
+############
+
+This is a bugfix release for Zephyr 4.5.0.
+
+Security Vulnerability Related
+******************************
+
+Issues fixed
+************
+
+The following issues are addressed by this release:
+
+* :github:`87581` - GPIO: PCAL6534 expander lacks support for last 2 channels
+* :github:`117115` - Pico-W and Pico2-W GPIO Driver not reliably working due to missing second parameter
+* :github:`120349` - Bluetooth LE host qualification for 4.5 release
+* :github:`120580` - arm64: mmu: domain-private mappings ignore the kernel's existing entries
+* :github:`120935` - drivers: pwm: stm32: PWM_CAPTURE build fails on STM32WBA23/WBA25 and STM32WB0
+* :github:`120962` - drivers: i2c: sam: report receive overrun as an error
+* :github:`121177` - drivers: i2s: stm32: clock ratios above 255 are truncated, so low sample rates run too fast
+* :github:`121736` - arch: arm64: build fails without a system clock since SYS_CLOCK_HW_CYCLES_PER_SEC moved to devicetree
+* :github:`121737` - arch: arm64: coredump: SMP CPU freezing breaks the build without a system clock
+* :github:`122022` - spi: stm32: Chip Select toggles during spi_transceive
+* :github:`122028` - driver: spi: stm32: Polling mode spi_transceive broken in half duplex
+* :github:`122074` - driver: flash: stm32_ospi: 4 byte addressing mode doesn't work in any mode but OSPI_OPI_MODE
+* :github:`122109` - subsys: cdc_acm_uart shell does not show all data
+* :github:`122318` - drivers: gpio: pca_series: Polarity Inversion register is neither reset nor honored
+* :github:`122397` - kernel: k_timer_cleanup() can return while a periodic timer's expiry function is running
+* :github:`122398` - rtio: timeout iodev can queue its kernel timeout twice
+* :github:`122663` - storage: stream_flash: progressive erase wipes already-written data when stream offset is not page aligned
+* :github:`122766` - Shell does not honor obscured input when redrawing prompt after hitting Ctrl-L
+* :github:`122790` - drivers: ethernet: virtio: TX buffer overrun for oversized frames
+* :github:`122956` - Bluetooth: H4 HCI driver: rx_thread/ISR race delivers an ACL packet one byte short and leaks an RX buffer
+* :github:`123113` - drivers: pwm: esp32: mcpwm output stops after shrinking the period while running
+* :github:`123114` - drivers: pwm: esp32: mcpwm init raises a load access fault on esp32p4
+* :github:`123196` - native_sim: picolibc builds fail to link when the host compiler enables the stack protector by default
+* :github:`123223` - pm: device_runtime: concurrent gets can leave device suspended after put_async()
+* :github:`123238` - drivers: i2c: infineon_pdl: bus recovery enables a suspended SCB
+* :github:`123240` - drivers: i2c: infineon_pdl: controller transfers time out after target unregister
+* :github:`123241` - drivers: i2c: infineon_pdl: transfers keep timing out after one transfer timeout
+* :github:`123242` - drivers: i2c: infineon_pdl: transfer returns success before completing with a target registered
+* :github:`123281` - dts: nxp: mcxw70: IEEE 802.15.4 EUI-64 cell causes boot hang on provisioned boards
+* :github:`123293` - boards: shields: nxp_m2_2el_2ll_ieee802154: devicetree error on ``mimxrt1060_evk@C`` (nxp,bt-hci-uart required GPIOs)
+* :github:`123294` - Bluetooth: Classic: Kept L2CAP PDU buffer is empty or holds the next PDU
+* :github:`123301` - twister: static ZTEST() test cases are missing from the source scan
+* :github:`123414` - drivers: i2c: infineon_pdl: NACK on a held write stalls the ISR for 10 ms and the next transfer reports success
+* :github:`123423` - Bluetooth: Controller: memcpy() with NULL source in HCI extended and periodic reports
+* :github:`123518` - drivers: wifi: infineon: AIROC buffer release and duplicate-connect handling can disrupt networking
+* :github:`123521` - modem_cellular: modem fails to power down when suspended during CMUX connect or while waiting for PPP to die
+* :github:`123523` - modem: ``modem_ppp`` / ``modem_cmux`` framing, concurrency and lifecycle bugs
+* :github:`123592` - Bluetooth: Mesh: BLOB Cli: Block Status Chunk Size can exceed missing chunks bitfield
+* :github:`123653` - lib: os: clock: nanosleep remainder loses its sub-second part
+* :github:`123684` - firmware: scmi: a late reply desynchronizes every following exchange in interrupt mode
+* :github:`123740` - cy8ckit_041s_max: west flash loads the wrong psoc4.cfg
+* :github:`123788` - Bluetooth: Mesh: BLOB Cli: Partial Block Report chunk indexes are not bounds checked
+* :github:`123916` - drivers: counter: counter_k3_rtc: SYNCPEND condition checks for wrong condition
+* :github:`123933` - net: ipv4: Header length not checked against the packet length
+* :github:`123944` - boards: nxp: rw612: warning at boot - insufficient IPv6 net_if addresses for dual network interfaces
+* :github:`123946` - MCXW72: OpenThread standalone fails to initialize settings at boot
+* :github:`123998` - kvss: zms: ATEs with invalid data ranges corrupt the data write address on mount
+* :github:`124016` - drivers: net: nsos: closing a socket with a pending poll leaves it registered, crashing
+* :github:`124018` - net: dns: build fails with ``CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT=n``
+* :github:`124026` - net: ipv4_nat: clients sharing a source port or ICMP echo identifier get each other's replies
+* :github:`124106` - soc: renesas: ra: NOCP fault during RA8P1 clock initialization with -O2
+* :github:`124107` - drivers: espi: syscall verifiers check the caller's packet instead of the copy passed to the driver
+* :github:`124111` - arch: xtensa: lazy HiFi sharing leaves HiFi enabled across interrupt-driven thread switches
+* :github:`124112` - kernel: pipe: k_pipe_init() from user mode accepts a buffer_size above RING_BUFFER_MAX_SIZE
+* :github:`124114` - Bluetooth: Classic: L2CAP: Echo Request shares the signaling ident and RTX timer, which stays armed across disconnect
+* :github:`124116` - net: dhcpv4: replies the state machine ignores still change the gateway, DNS and lease
+* :github:`124139` - drivers: udc: mcux: ep_enqueue returns an error after queueing the buffer, so callers free a buffer still linked in the endpoint queue
+* :github:`124142` - drivers: bluetooth: h5: zero-length event packet passes a NULL buffer to the HCI receive path
+* :github:`124165` - lorawan: native: multiple MAC/radio state handling bugs
+* :github:`124186` - soc: espressif: ESP32-P4 crypto accelerators are not used by Mbed TLS / PSA
+* :github:`124251` - net: quic: Stream found by ID is used without a reference
+* :github:`124252` - net: quic: Stream used while its STREAM frame is delivered can be released
+* :github:`124255` - net: quic: Stream moved to an accepted connection leaves its context reference on the listener
+* :github:`124321` - net: wireguard: memory leak on spotty connection
+* :github:`124332` - Bluetooth: VOCS: ``bt_vocs_server.description`` may have 0 length
+* :github:`124333` - Bluetooth: AICS: bt_aics_server.description may have 0 length
+* :github:`124358` - mgmt: mcumgr: transport: smp_bt: bridge deadlocks MCUmgr and BT RX on disconnect
+* :github:`124359` - mgmt: mcumgr: transport: smp_bt: bridge asserts on reconnect after disconnect
+* :github:`124548` - Rust support broken in CI
+* :github:`124582` - net: sockets: tls: handshake inside accept() blocks a single-threaded server such as http_server
+* :github:`124596` - net: openthread: DNS queries to mesh-local server sent over backbone interface on Border Router
+* :github:`124628` - drivers: ieee802154: rf2xx: received PHR length is not bounded, frame read overruns rx_buf
+* :github:`124629` - net: sockets: stream recv() with MSG_WAITALL spins forever on a partial non-blocking read
+* :github:`124639` - Bluetooth: Host: sending on L2CAP/ATT while the connection is lost uses freed or cleared channel state
+* :github:`124641` - smbus: block read/pcall receive count is used in place in caller memory
+* :github:`124660` - Bluetooth: AICS: client read callbacks dereference empty or short values
+* :github:`124661` - Bluetooth: VOCS: client leaks the connection on disconnect and stays busy after a failed subscription
+* :github:`124686` - Bluetooth: Controller: chains: ASSERTION FAIL [lll_aux] in ull_scan_aux_setup() sync path
+* :github:`124701` - net: ocpp: use-after-free and unterminated string reads in OCPP client
+* :github:`124720` - drivers: counter: renesas_ra_ulpt: alarms fire with incorrect period.
+* :github:`124730` - stm32: AES crypto driver for stm32c5 does not handle 256 bit keys
+* :github:`124756` - IEEE 802.15.4 MCX-W driver — incorrect FCS handling for stripped Imm-ACKs breaks communication
+* :github:`124762` - drivers: ieee802154: mcxw: OpenThread advertises a wrong link frame counter
+* :github:`124764` - mgmt: mcumgr: Bluetooth transport executes queued requests after disconnect
+* :github:`124771` - fs: ext2: creating a file with a long name hangs because direntry_heap size does not include heap metadata
+* :github:`124854` - openthread: MLE issues breaking Thread certification on v4.5 (MLR not re-sent, Link Accept dropped)
+* :github:`124857` - ci: macOS 14 github runners are retiring
+* :github:`124868` - net: http: server: Fallback resource returned for a request of another type
+* :github:`124877` - net: http: server: Fragment in the request URL is treated as part of the path
+* :github:`124945` - bluetooth: mesh: blob_cli: BLOB Transfer Status parsing hands xfer_progress a pointer past the message
+* :github:`124947` - shell: ssh: shell thread stays blocked after the channel closes, so no further SSH shell sessions start
+* :github:`124948` - net: pkt: net_pkt_pull() frees the wrong buffer when the cursor is not at the packet start
+* :github:`124960` - drivers: serial: infineon: interrupts stay locked when uart_rx_enable() hits an error path
+* :github:`124979` - drivers: udc: rpi_pico: USB enumeration fails with SOF enabled
+* :github:`125101` - modules: lvgl: Include path missing
+* :github:`125105` - boards: seeed: xiao_stm32c5: USB CDC ACM console does not work
+* :github:`125106` - boards: seeed: xiao_stm32c5: user button polarity is inverted
+* :github:`125108` - drivers: sensor: bme680: build fails with CONFIG_SENSOR_ASYNC_API
+* :github:`125113` - scripts: reuse 6.3.0 breaks west spdx license detection and the docs licensing extension
+* :github:`125140` - Wrong PM subsystem call in STM32 LPTIM system timer driver
+* :github:`125173` - tests: subsys: pm: pm.soc test fails on max32655evkit/m4
+* :github:`125299` - net: quic: Closing one connection resets every other QUIC connection
+* :github:`125301` - net: quic: Orphaned client endpoint release frees an endpoint still in use
+* :github:`125306` - net: quic: New listening socket on the address of a closed listener has no listener
+* :github:`125308` - drivers: bluetooth: hci: silabs: EFR32 driver does not bounds-check received HCI packets
+* :github:`125312` - net: quic: Stream IDs skip numbers and late STREAM frames reopen closed streams
+* :github:`125316` - net: quic: RESET_STREAM carries a final size of 0, and sending goes on after a reset
+* :github:`125345` - mgmt: mcumgr: settings_mgmt_read() leaks value buffer on allocation failure
+* :github:`125486` - drivers: dma: mcux_edma: a block needing more than 0x7FFF major loops never completes
+* :github:`125487` - xtensa: userspace: arch_buffer_validate() accepts sizes that wrap, and syscalls return with interrupts masked
+* :github:`125488` - Bluetooth: Classic: HID: Interrupt channel rejected while Control is configuring, and device instance released with a channel still attached
+* :github:`125489` - xtensa: userspace: interrupt during window spill in xtensa_userspace_enter() corrupts the stack
+* :github:`125498` - drivers: modem: hl78xx: close() leaks the socket slot of an unconnected stream socket, and failure paths free a slot the application still holds
+* :github:`125499` - drivers: spi: lpspi: bus lock released from the ISR lets the next caller take a pending completion and return before its transfer ends
+* :github:`125632` - llext: tests fail on Xtensa platforms that use instruction local memory
+* :github:`125638` - mcuboot: Update to 2.5.1
+* :github:`125775` - Bluetooth Controller: Excess idle current after bt_disable() on nRF54L15
+* :github:`125777` - mgmt: hawkbit: response buffer size is updated before realloc, so a failed realloc leads to writes past the buffer
+* :github:`125778` - authentication: fido2: pinUvAuthParam is compared using the length supplied in the request, so a 1-byte value can match
+* :github:`125801` - drivers: i2c: esp32: stuck bus is not recovered, and RX FIFO reads can return wrong bytes
+* :github:`125815` - net: sockets: recvmsg() with MSG_WAITALL overwrites earlier data in an iovec
+* :github:`125873` - mgmt: mcumgr: smp_bt: bt_conn_le_create() failure still leaks the outgoing bridge slot
+* :github:`125874` - mgmt: mcumgr: smp_client: smp_client_send_cmd() reads the SMP header before checking the buffer length
+* :github:`126014` - llext: failed llext_load() leaks the section headers copied to the LLEXT heap
+* :github:`126058` - soc: espressif: simple boot fails when IROM and DROM share a segment
+* :github:`126100` - soc: infineon: PSC3M6 startup leaves PDL delay calibration at 48 MHz
+* :github:`126127` - Bluetooth: Mesh: GATT writes on links not accepted by the Proxy or PB-GATT server dereference NULL
+* :github:`126140` - net: wifi: Roaming candidate scan accesses band_chan past its end
+* :github:`126179` - drivers: sensor: lsm6dsvxxx: one-shot read completes the request once per channel
+* :github:`126180` - drivers: sensor: iis3dwb: multi-channel one-shot read completes the same RTIO sqe more than once
+* :github:`126181` - net: sockets: TLS and websocket poll offload wrappers do not bound nfds
+* :github:`126182` - drivers: i2s: silabs_siwx91x: zero-sized block writes before the DMA descriptor array
+* :github:`126196` - runners: dfu-util: sysbuild flash stops after the first image with DfuSe "leave"
+* :github:`126308` - drivers: serial: uart_renesas_ra8_sci_b: ERI never clears without a callback, CPU locks up in an interrupt storm (ek_ra8m1)
+* :github:`126512` - net: ocpp: charge point stays offline after reconnect, pong corrupts OCPP frames
+* :github:`126641` - drivers: sdhc: stm32: SD cards stay at 1-bit Default Speed; CMD6 and polled reads hang on STM32N6
+* :github:`126648` - drivers: sdhc: stm32: R1 card status errors are ignored for most commands
+* :github:`126679` - net: sockets: tls: close() or SHUT_RD while another thread is blocked in recv()
+* :github:`126755` - Bluetooth: HCI: RX buffer length checks in the stm32wba, spi_st, da1469x, sf32lb and ameba drivers
+* :github:`126770` - drivers: mbox: ra: events received while channel disabled are dropped
+* :github:`126772` - mgmt: mcumgr: transport: udp: DTLS replies fail with ENOTCONN due to oversized address length
+* :github:`126782` - mgmt: mcumgr: transport: udp: smp_udp_ud_init() can read past the client host address
+* :github:`126854` - kernel: userspace: k_object_alloc() hands out driver-typed objects backed by uninitialised memory
+* :github:`126965` - net: socket: service: stale poll result delivered to a reopened fd on v4.5-branch
+* :github:`126971` - net: quic: socket service handler blocks on a socket with nothing to read on v4.5-branch
+* :github:`127005` - dt-bindings: gpio: renesas: Undefine the RA drive-strength macros
+* :github:`127044` - unbounded ARP pending queue starves the shared TX net_pkt pool
+* :github:`127177` - net: quic: Stream list of a connection changed and walked without its lock
+* :github:`127225` - net: sockets: tcp: races between receiving data, accept() and close() crash or lose data
+* :github:`127322` - Bluetooth: Controller: wrong aux chain disabled when stopping scan aux chains
+* :github:`127421` - boards: espressif: devkitc sysbuild overrides the app mcuboot.conf on hardware
+* :github:`127584` - Bluetooth: Host: auto PHY update runs on connections already on the Coded PHY
+* :github:`127592` - mcuboot: Update to 2.5.2
+* :github:`127594` - net: conn: UDP options delivered as user data to multicast listeners
+* :github:`127691` - net: openthread: border router does not forward inbound multicast to MLR-registered groups on Ethernet
+* :github:`127741` - net: sockets: recvfrom(), recvmsg() and getsockopt() do not honour the caller's buffer lengths
+* :github:`127743` - drivers: flash: soc_flash_lpc: read and write do not check the offset and length
+* :github:`127745` - drivers: ethernet: mchp_gmac_g1: TX completion reclaims buffers DMA is still sending
+* :github:`127751` - [Backport v4.5-branch] Failed to backport #120926
+* :github:`127752` - logging: backend: ble: output after a disconnect passes a NULL connection to bt_gatt_get_mtu()
+* :github:`127756` - modbus: serial: ASCII mode writes past uart_buf for responses longer than about 123 bytes
+* :github:`127899` - Bluetooth: Classic: SDP: client logs treat a record handle as a UUID pointer
+* :github:`127900` - Bluetooth: Host: a kept disconnected connection object still points at reused key slots
+* :github:`127901` - modbus: server: read responses overflow tx_adu.data when CONFIG_MODBUS_BUFFER_SIZE is below 255
+* :github:`127902` - net: http: server: h2c and WebSocket upgrade requests with a body are answered repeatedly and loop on the same bytes
+* :github:`127903` - Bluetooth: Classic: L2CAP: Disconnection Response with a wrong identifier strands the channel
+* :github:`127904` - Bluetooth: Classic: rejected SCO/eSCO request leaves the peer's ACL connection object stuck
+* :github:`127910` - drivers: bluetooth: hci: silabs: link layer stalls and connections drop silently when the Host RX path falls behind
+* :github:`127923` - net: lib: coap: client: Echo retry rebuilds the original request instead of repeating the challenged one
+* :github:`127924` - kernel: userspace: releasing an uninitialized dynamic k_msgq or k_stack frees a garbage pointer
+* :github:`127972` - cmake: sysbuild fails on Windows
+* :github:`127994` - net: ipv6: Router Advertisement with a zero lifetime adds a router
+* :github:`128008` - net: sockets: sendmsg() on an unbound UDP socket asserts, crashes or loses the reply
+* :github:`128023` - kernel: userspace: dynamic thread stack records the whole allocation as its stack size
+* :github:`128024` - net: pkt_filter: source address allow/blocklist reads its list with the wrong address size for a packet of the other family
+* :github:`128025` - drivers: ethernet: stm32: TX context keeps a packet pointer after the caller drops the packet
+* :github:`128026` - drivers: modem: sim7080: SMS PDU decoding writes past the data field and reads past the PDU buffer
+* :github:`128028` - mgmt: hawkbit: failed probe closes a socket hawkBit never opened
+* :github:`128032` - Bluetooth: HCI: bflb: received ACL data is copied into the RX buffer without a size check
+* :github:`128033` - drivers: video: stm32_venc: EWL chunk table overflows after a few encoder sessions
+* :github:`128034` - net: gptp: Pdelay requester passes a NULL packet to the response handlers
+* :github:`128037` - drivers: spi: nxp_lpspi: transfer with word size 0 divides by zero instead of returning -EINVAL
+* :github:`128203` - net: quic: new server connection can be freed under the receive path when the listening socket is closed
+* :github:`128205` - net: quic: endpoint can be freed and reused while a queued packet for it is still being handled
+* :github:`128207` - Bluetooth: Controller: AUX_CONNECT_REQ rx nodes leak when the primary scan event is aborted
+* :github:`128263` - net: conn: conn_raw_socket_deliver() reads the packet length after handing the packet to the socket
+* :github:`128339` - drivers: wifi: esp_hosted_mcu: reported SSID length includes trailing NUL
+* :github:`128549` - drivers: ethernet: lan9250: TX and RX paths do not bound the frame length
+* :github:`128550` - Bluetooth: Classic: SCO lookup dereferences a NULL ACL pointer after the ACL link goes down
+* :github:`128552` - net: sockets: tls: client session cache ignores the hostname and offers a session to the wrong server
+* :github:`128558` - Bluetooth: HAS: Client: failed discovery clears subscribe params still owned by GATT, NULL notify call
+* :github:`128562` - drivers: entropy: wch: get_entropy() returns zero words and reports success when DRDY is clear
+* :github:`128564` - net: lib: coap: client: TCP client leaks its socket when closed or reconnected with an exchange pending
+* :github:`128565` - drivers: adc: adc_read() syscall verifier does not check buffer_size against the sequence
+* :github:`128568` - net: sockets: can: recvfrom() overruns short buffers and frees packets left queued by MSG_PEEK
+* :github:`128572` - Bluetooth: Host: ECRED channel and EATT bearer connect race with disconnection
+* :github:`128605` - drivers: can: renesas_ra: can_get_state() does not set the state when error-active
+* :github:`128670` - net: core: Non-IP Ethernet frames can be processed as IP
+* :github:`128758` - boards: st: stm32h745i_disco: fix illegal PLL3 config
+* :github:`128775` - Bluetooth: SMP: any encryption of the link during pairing ends phase 2
+* :github:`128870` - drivers: adc: infineon_autanalog_sar: buffer size check ignores extra samplings
+* :github:`128877` - drivers: adc: hppass_sar: sequence buffer size check ignores extra samplings
+* :github:`128884` - net: sockets: zsock_fcntl_impl() verifier passes any cmd through to the socket ioctl method
+* :github:`129027` - drivers: wifi: airoc: transmit path overruns frame_buf for frames larger than 1514 bytes
+* :github:`129032` - drivers: i3c: i3cm_it51xxx: direct CCC after a failed multi-target CCC uses a stale target index
+* :github:`129033` - drivers: adc: ad7124: channel_setup() writes past channel_setup_cfg[] for channel_id >= 16
+
 .. _zephyr_4.5:
 
 Zephyr 4.5.0
