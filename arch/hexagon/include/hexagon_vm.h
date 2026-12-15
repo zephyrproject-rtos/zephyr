@@ -19,9 +19,7 @@
 #include <zephyr/devicetree.h>
 
 #if DT_HAS_CHOSEN(zephyr_console)
-#define HVM_CONSOLE_BASE       DT_REG_ADDR(DT_CHOSEN(zephyr_console))
-#define HVM_CONSOLE_MAP_BASE   (HVM_CONSOLE_BASE & 0xffc00000)
-#define HVM_CONSOLE_PDE_OFFSET ((HVM_CONSOLE_BASE >> 22) << 2)
+#define HVM_CONSOLE_BASE DT_REG_ADDR(DT_CHOSEN(zephyr_console))
 #endif
 
 #define HEXAGON_VM_vmversion   0
