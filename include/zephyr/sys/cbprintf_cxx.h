@@ -14,81 +14,82 @@
 #ifdef __cplusplus
 
 /* C++ version for detecting a pointer to a string. */
-static inline int z_cbprintf_cxx_is_pchar(char *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(char *, bool const_as_fixed)
 {
 	ARG_UNUSED(const_as_fixed);
-	return 1;
+	return 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(const char *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(const char *, bool const_as_fixed)
 {
-	return const_as_fixed ? 0 : 1;
+	return const_as_fixed ? 0U : 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(volatile char *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(volatile char *, bool const_as_fixed)
 {
 	ARG_UNUSED(const_as_fixed);
-	return 1;
+	return 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(const volatile char *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(const volatile char *, bool const_as_fixed)
 {
 	ARG_UNUSED(const_as_fixed);
-	return 1;
+	return 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(unsigned char *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(unsigned char *, bool const_as_fixed)
 {
 	ARG_UNUSED(const_as_fixed);
-	return 1;
+	return 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(const unsigned char *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(const unsigned char *, bool const_as_fixed)
 {
-	return const_as_fixed ? 0 : 1;
+	return const_as_fixed ? 0U : 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(volatile unsigned char *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(volatile unsigned char *, bool const_as_fixed)
 {
 	ARG_UNUSED(const_as_fixed);
-	return 1;
+	return 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(const volatile unsigned char *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(const volatile unsigned char *,
+						   bool const_as_fixed)
 {
 	ARG_UNUSED(const_as_fixed);
-	return 1;
+	return 1U;
 }
-static inline int z_cbprintf_cxx_is_pchar(wchar_t *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(wchar_t *, bool const_as_fixed)
 {
 	ARG_UNUSED(const_as_fixed);
-	return 1;
-}
-
-static inline int z_cbprintf_cxx_is_pchar(const wchar_t *, bool const_as_fixed)
-{
-	return const_as_fixed ? 0 : 1;
+	return 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(volatile wchar_t *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(const wchar_t *, bool const_as_fixed)
 {
-	ARG_UNUSED(const_as_fixed);
-	return 1;
+	return const_as_fixed ? 0U : 1U;
 }
 
-static inline int z_cbprintf_cxx_is_pchar(const volatile wchar_t *, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(volatile wchar_t *, bool const_as_fixed)
 {
 	ARG_UNUSED(const_as_fixed);
-	return 1;
+	return 1U;
+}
+
+static inline unsigned int z_cbprintf_cxx_is_pchar(const volatile wchar_t *, bool const_as_fixed)
+{
+	ARG_UNUSED(const_as_fixed);
+	return 1U;
 }
 
 template < typename T >
-static inline int z_cbprintf_cxx_is_pchar(T arg, bool const_as_fixed)
+static inline unsigned int z_cbprintf_cxx_is_pchar(T arg, bool const_as_fixed)
 {
 	ARG_UNUSED(arg);
 	TOOLCHAIN_DISABLE_GCC_WARNING(TOOLCHAIN_WARNING_POINTER_ARITH);
 	ARG_UNUSED(const_as_fixed);
-	return 0;
+	return 0U;
 	TOOLCHAIN_ENABLE_GCC_WARNING(TOOLCHAIN_WARNING_POINTER_ARITH);
 }
 
