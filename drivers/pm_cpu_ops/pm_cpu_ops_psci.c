@@ -229,7 +229,7 @@ static int psci_init(const struct device *dev)
 		.method = DT_PROP(DT_DRV_INST(inst), method)		\
 	};								\
 	DEVICE_DT_INST_DEFINE(inst,					\
-			&psci_init,					\
+			psci_init,					\
 			NULL,						\
 			&psci_data,					\
 			&psci_config_##inst##ver,				\
