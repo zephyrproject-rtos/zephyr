@@ -432,12 +432,25 @@ enum z_log_msg_mode {
 		LOG_MSG_SIMPLE_FUNC(_source, _level, __VA_ARGS__); \
 	))
 
+/** @brief Check if the format string of a log message is NULL.
+ *
+ * Like is_null_no_warn(), for a pointer to constant data.
+ *
+ * @param fmt Format string.
+ *
+ * @return true if @p fmt is NULL, false otherwise.
+ */
+static ALWAYS_INLINE bool z_log_fmt_is_null(const void *fmt)
+{
+	return fmt == NULL;
+}
+
 #define Z_LOG_MSG_STACK_CREATE(_cstr_cnt, _domain_id, _source, _level, _data, _dlen, ...) \
 do { \
 	int _plen; \
 	uint32_t _options = Z_LOG_MSG_CBPRINTF_FLAGS(_cstr_cnt) | \
 			  CBPRINTF_PACKAGE_ADD_RW_STR_POS; \
-	if (is_null_no_warn((void *)GET_ARG_N(1, __VA_ARGS__))) { \
+	if (z_log_fmt_is_null((const void *)(GET_ARG_N(1, __VA_ARGS__)))) { \
 		_plen = 0; \
 	} else { \
 		CBPRINTF_STATIC_PACKAGE(NULL, 0, _plen, Z_LOG_MSG_ALIGN_OFFSET, _options, \
