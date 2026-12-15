@@ -85,8 +85,8 @@ Message integrity
 
 Long-term credentials
    :kconfig:option:`CONFIG_PSA_WANT_ALG_MD5`, off by default, for
-   :c:func:`stun_long_term_key`. :c:func:`stun_long_term_key_sha256` takes
-   :kconfig:option:`CONFIG_PSA_WANT_ALG_SHA_256`.
+   :c:func:`stun_long_term_key`. :c:func:`stun_long_term_key_sha256` and
+   :c:func:`stun_userhash` take :kconfig:option:`CONFIG_PSA_WANT_ALG_SHA_256`.
 
 Address families
    :kconfig:option:`CONFIG_NET_IPV6` for IPv6 addresses. Without it the address
@@ -246,6 +246,9 @@ Receiving a message
 
 :c:func:`stun_has_valid_header` tells a STUN message from the other protocols
 that may share its port, such as DTLS and RTP (:rfc:`7983`).
+:c:func:`stun_is_response` tells whether a datagram is the response to a request
+the application has sent, of any method, by comparing the method and the
+transaction id.
 :c:func:`stun_parse` then checks the whole message and fills a
 :c:struct:`stun_msg` with the header fields and the attributes the codec
 understands. The structure refers to the buffer that was parsed, which has to
@@ -427,9 +430,9 @@ The following is not part of the library:
   :c:func:`stun_add_xor_address` and :c:func:`stun_get_xor_address` the ones in
   the XOR-MAPPED-ADDRESS format.
 * The long-term credential mechanism. The parser limits the length of REALM and
-  NONCE, and :c:func:`stun_long_term_key` and
-  :c:func:`stun_long_term_key_sha256` compute the key; the request that answers
-  a 401 or 438 error, USERHASH, PASSWORD-ALGORITHMS and PASSWORD-ALGORITHM are
+  NONCE, :c:func:`stun_long_term_key` and :c:func:`stun_long_term_key_sha256`
+  compute the key and :c:func:`stun_userhash` the USERHASH value; the request
+  that answers a 401 or 438 error and the choice of the password algorithm are
   left to the application. The :ref:`TURN client <turn_interface>` does them
   for its requests.
 * The OpaqueString profile (:rfc:`8265`), which USERNAME and the password of a
