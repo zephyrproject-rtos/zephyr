@@ -715,7 +715,7 @@ do { \
 		(_idx) += sizeof(int); \
 		(_align_offset) += sizeof(int); \
 	} \
-	uint32_t _packed_size = Z_CBPRINTF_ARG_SIZE(_arg); \
+	int _packed_size = (int)Z_CBPRINTF_ARG_SIZE(_arg); \
 	uint8_t _loc = (uint8_t)((_idx) / sizeof(int)); \
 	if ((arg_idx) < 1 + _fros_cnt) { \
 		if (_ros_pos_en) { \
@@ -831,24 +831,24 @@ do { \
 		(__ASSERT(!((uintptr_t)(buf) & (CBPRINTF_PACKAGE_ALIGNMENT - 1)), \
 			  "Buffer must be aligned.");)) \
 	uint32_t _flags = (flags); \
-	bool _ros_pos_en = (_flags) & CBPRINTF_PACKAGE_ADD_RO_STR_POS; \
-	bool _rws_pos_en = (_flags) & CBPRINTF_PACKAGE_ADD_RW_STR_POS; \
-	bool _cros_en = (_flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO; \
+	bool _ros_pos_en = ((_flags) & CBPRINTF_PACKAGE_ADD_RO_STR_POS) != 0U; \
+	bool _rws_pos_en = ((_flags) & CBPRINTF_PACKAGE_ADD_RW_STR_POS) != 0U; \
+	bool _cros_en = ((_flags) & CBPRINTF_PACKAGE_CONST_CHAR_RO) != 0U; \
 	uint8_t *_pbuf = (buf); \
 	uint8_t _rws_pos_idx = 0; \
 	uint8_t _ros_pos_idx = 0; \
 	/* Variable holds count of all string pointer arguments. */ \
 	uint8_t _alls_cnt = Z_CBPRINTF_PCHAR_COUNT(0, __VA_ARGS__); \
-	uint8_t _fros_cnt = Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(_flags); \
+	uint8_t _fros_cnt = (uint8_t)Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET(_flags); \
 	/* Variable holds count of non const string pointers. */ \
 	uint8_t _rws_cnt = _cros_en ? \
 		Z_CBPRINTF_PCHAR_COUNT(_flags, __VA_ARGS__) : _alls_cnt - _fros_cnt; \
-	uint8_t _ros_cnt = _ros_pos_en ? (1 + _alls_cnt - _rws_cnt) : 0; \
+	uint8_t _ros_cnt = _ros_pos_en ? (uint8_t)(1U + _alls_cnt - _rws_cnt) : 0U; \
 	uint8_t *_ros_pos_buf; \
 	Z_CBPRINTF_ON_STACK_ALLOC(_ros_pos_buf, _ros_cnt); \
 	uint8_t *_rws_buffer; \
 	Z_CBPRINTF_ON_STACK_ALLOC(_rws_buffer, 2 * _rws_cnt); \
-	size_t _pmax = !is_null_no_warn(buf) ? (_inlen) : INT32_MAX; \
+	size_t _pmax = !is_null_no_warn(buf) ? (size_t)(_inlen) : (size_t)INT32_MAX; \
 	int _pkg_len = 0; \
 	int _total_len = 0; \
 	int _pkg_offset = (_align_offset); \
@@ -870,7 +870,7 @@ do { \
 	FOR_EACH_IDX(Z_CBPRINTF_PACK_ARG, (;), __VA_ARGS__);\
 	_total_len = _pkg_len; \
 	/* Append string indexes to the package. */ \
-	_total_len += _ros_cnt; \
+	_total_len += (int)_ros_cnt; \
 	_total_len += 2 * _rws_cnt; \
 	if (_pbuf != NULL) { \
 		/* Append string locations. */ \
@@ -879,7 +879,7 @@ do { \
 			*_pbuf_loc = _ros_pos_buf[_ros_idx]; \
 			_pbuf_loc++; \
 		} \
-		for (size_t _rws_idx = 0; _rws_idx < (2 * _rws_cnt); _rws_idx++) { \
+		for (size_t _rws_idx = 0; _rws_idx < ((size_t)2 * _rws_cnt); _rws_idx++) { \
 			*_pbuf_loc = _rws_buffer[_rws_idx]; \
 			_pbuf_loc++; \
 		} \
