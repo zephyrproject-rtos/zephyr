@@ -135,6 +135,8 @@ int stm32_usb_pwr_enable(void)
 	while (!LL_PWR_IsActiveFlag_USBBOOSTRDY()) {
 		/* Wait for USB OTG booster to be ready */
 	}
+#elif defined(CONFIG_SOC_SERIES_STM32G5X) && defined(PWR_USBSCR_USB33SV)
+	LL_PWR_EnableUSBSupply();
 #elif defined(PWR_USBSCR_USB33SV) || defined(PWR_SVMCR_USV)
 	/*
 	 * VDDUSB independent USB supply (PWR clock is on)
@@ -237,6 +239,8 @@ int stm32_usb_pwr_disable(void)
 
 	/* Enable VDDUSB power isolation */
 	LL_PWR_DisableVddUSB();
+#elif defined(CONFIG_SOC_SERIES_STM32G5X) && defined(PWR_USBSCR_USB33SV)
+	LL_PWR_DisableUSBSupply();
 #elif defined(PWR_USBSCR_USB33SV) || defined(PWR_SVMCR_USV)
 	/* Enable VDDUSB power isolation */
 	LL_PWR_DisableVDDUSB();
