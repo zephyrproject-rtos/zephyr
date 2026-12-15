@@ -1,0 +1,8 @@
+/*
+ * Copyright (c) 2026 Mario Paja
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Twister builds the sb variant, the default one has the same I2S2 setup */
+#include "nucleo_n657x0_q_fd.overlay"

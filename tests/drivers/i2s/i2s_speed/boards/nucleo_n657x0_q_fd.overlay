@@ -1,0 +1,29 @@
+/*
+ * Copyright (c) 2026 Mario Paja
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Full duplex on a single I2S node, used with FILE_SUFFIX=fd: I2S2 transmits
+ * and receives with I2S_DIR_BOTH. Wiring:
+ *   PD7 (I2S2_SDO, Arduino D9) -> PD11 (I2S2_SDI)
+ * The clock and word select pins (PF2, PB4) only stay inside the loopback and
+ * can be left unconnected.
+ */
+
+/ {
+	aliases {
+		i2s-rxtx0 = &i2s2;
+	};
+};
+
+&gpdma1 {
+	status = "okay";
+};
+
+&i2s2 {
+	pinctrl-0 = <&i2s2_ck_pf2 &i2s2_ws_pb4 &i2s2_sdo_pd7 &i2s2_sdi_pd11>;
+	pinctrl-names = "default";
+	status = "okay";
+};
