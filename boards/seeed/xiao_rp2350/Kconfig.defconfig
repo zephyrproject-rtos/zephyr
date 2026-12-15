@@ -4,13 +4,6 @@
 
 if BOARD_XIAO_RP2350
 
-if I2C_DW
-
-config I2C_DW_CLOCK_SPEED
-	default 150
-
-endif # I2C_DW
-
 config USB_SELF_POWERED
 	default n
 

@@ -17,7 +17,7 @@ config BUILD_OUTPUT_UF2_USE_FLASH_OFFSET
 config NUM_IRQS
 	default 52
 
-DT_CLK_SYS_PATH := $(dt_nodelabel_path,clk_sys)
+DT_CLK_SYS_FREQ := $(dt_node_int_prop_int,$(dt_nodelabel_path,clk_sys),clock-frequency)
 
 DT_COMPAT_SYSTEM_TIMER := $(DT_COMPAT_RASPBERRYPI_PICO_SYSTEM_TIMER)
 
@@ -26,7 +26,10 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 		if $(dt_nodelabel_enabled_with_compat,timer0,$(DT_COMPAT_SYSTEM_TIMER))
 	default $(dt_nodelabel_int_prop,timer1,clock-frequency) \
 		if $(dt_nodelabel_enabled_with_compat,timer1,$(DT_COMPAT_SYSTEM_TIMER))
-	default $(dt_node_int_prop_int,$(DT_CLK_SYS_PATH),clock-frequency)
+	default $(DT_CLK_SYS_FREQ)
+
+configdefault I2C_DW_CLOCK_SPEED
+	default $(div,$(add,$(DT_CLK_SYS_FREQ),999999),1000000)
 
 config CPU_HAS_CUSTOM_FIXED_SOC_MPU_REGIONS
 	default y if ARM_MPU
