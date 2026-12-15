@@ -101,6 +101,7 @@ static inline uint64_t z_x86_msr_read(unsigned int msr)
 {
 	uint64_t ret;
 
+	/* "=A" means that the value is in the edx:eax pair */
 	__asm__ volatile("rdmsr" : "=A" (ret) : "c" (msr));
 
 	return ret;

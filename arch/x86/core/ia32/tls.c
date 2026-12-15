@@ -48,6 +48,7 @@ void z_x86_early_tls_update_gdt(char *stack_ptr)
 	sd->base_mid = (POINTER_TO_UINT(self_ptr) >> 16) & 0xFFU;
 	sd->base_hi = (POINTER_TO_UINT(self_ptr) >> 24) & 0xFFU;
 
+	/* Load GS again so that it uses the updated descriptor */
 	__asm__ volatile(
 		"movl %0, %%eax;\n\t"
 		"movl %%eax, %%gs;\n\t"
