@@ -19,9 +19,19 @@
 
 #include <fsl_enet.h>
 
+#ifdef CONFIG_PTP_CLOCK_NXP_ENET_OUTPUT
+#include <zephyr/precision_timing/precision_clock_output.h>
+#endif
+
 #include "ptp_clock_nxp_enet_rate_math.h"
 
 LOG_MODULE_REGISTER(ptp_clock_nxp_enet);
+
+/* Timer channel n drives the ENET_1588_EVENTn_OUT signal */
+#define PTP_CLOCK_NXP_ENET_CHANNELS (kENET_PtpTimerChannel4 + 1)
+
+/* The channel the driver keeps for ERRATA_2579 */
+#define PTP_CLOCK_NXP_ENET_ERRATA_CHANNEL kENET_PtpTimerChannel3
 
 struct ptp_clock_nxp_enet_config {
 	const struct pinctrl_dev_config *pincfg;
@@ -38,6 +48,14 @@ struct ptp_clock_nxp_enet_data {
 	struct k_mutex ptp_mutex;
 	/* The timer is only started when its clock rate is usable */
 	bool ptp_running;
+#ifdef CONFIG_PTP_CLOCK_NXP_ENET_OUTPUT
+	/* Serializes the scheduled-output operations */
+	struct k_mutex output_lock;
+	/* Filled in when the timer starts, as the limits follow its tick */
+	struct precision_clock_output_channel_caps output_caps[PTP_CLOCK_NXP_ENET_CHANNELS];
+	struct precision_clock_output_waveform_config output_config[PTP_CLOCK_NXP_ENET_CHANNELS];
+	bool output_configured[PTP_CLOCK_NXP_ENET_CHANNELS];
+#endif
 };
 
 /* ATINC.INC holds the tick in whole nanoseconds, in 7 bits */
@@ -222,6 +240,357 @@ static int ptp_clock_nxp_enet_adjust_rate(const struct device *dev,
 	return 0;
 }
 
+#ifdef CONFIG_PTP_CLOCK_NXP_ENET_OUTPUT
+/*
+ * Scheduled output. A timer channel in TMODE 1010b sets its event output when the timer wraps
+ * at ATPER and clears it when the timer reaches the compare value. The action on the wrap needs
+ * ATCR[PINPER], ATCR[PEREN] and ATCR[EN], which ENET_Ptp1588StartTimer() sets. With ATPER at
+ * one second the channel puts out a one-second waveform whose rising edge is the second
+ * boundary and whose width is the compare value. The edges follow steps and rate changes of the
+ * clock without the channel being rearmed.
+ *
+ * Measured on an i.MX RT1176: enabling a channel drives its output to the opposite of the
+ * compare action (high for 1010b, low for set on compare), and disabling it holds the level.
+ * So start() makes the first edge with set on compare at zero, which starts low, and moves to
+ * 1010b during that first pulse, when the high level it starts at is already on the pin.
+ */
+
+/* Time kept free for programming a channel before the wrap that gives its first edge */
+#define PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS (1 * NSEC_PER_MSEC)
+
+/* High time of a period that stop() keeps clear of, to disable a channel while it is low */
+#define PTP_CLOCK_NXP_ENET_OUTPUT_LOW_MIN_NS (10 * NSEC_PER_MSEC)
+
+/* Shortest first pulse in which start() can move the channel to 1010b */
+#define PTP_CLOCK_NXP_ENET_OUTPUT_HIGH_MIN_NS (10 * NSEC_PER_MSEC)
+
+#define PTP_CLOCK_NXP_ENET_OUTPUT_DEFAULT_WIDTH_NS (NSEC_PER_SEC / 2)
+
+/* A change of TMODE takes a few 1588 clock cycles to show; bound the wait for it */
+#define PTP_CLOCK_NXP_ENET_TMODE_POLLS 1000
+
+#define PTP_CLOCK_NXP_ENET_OUTPUT_STOP_TRIES 5
+
+#define PTP_CLOCK_NXP_ENET_OUTPUT_TMODE ENET_TCSR_TMODE(kENET_PtpChannelClearCompareSetOverflow)
+
+static precision_time_t ptp_clock_nxp_enet_now_ns(struct ptp_clock_nxp_enet_data *data)
+{
+	enet_ptp_time_t enet_time;
+
+	ENET_Ptp1588GetTimer(data->base, data->enet_handle, &enet_time);
+
+	return (precision_time_t)enet_time.second * NSEC_PER_SEC + enet_time.nanosecond;
+}
+
+static void ptp_clock_nxp_enet_output_init_caps(struct ptp_clock_nxp_enet_data *data)
+{
+	precision_time_t inc = (data->base->ATINC & ENET_ATINC_INC_MASK) >> ENET_ATINC_INC_SHIFT;
+
+	for (int ch = 0; ch < PTP_CLOCK_NXP_ENET_CHANNELS; ch++) {
+		struct precision_clock_output_channel_caps *caps = &data->output_caps[ch];
+
+		caps->flags = (ch == PTP_CLOCK_NXP_ENET_ERRATA_CHANNEL)
+				      ? 0U
+				      : (PRECISION_CLOCK_OUTPUT_CAP_WAVEFORM |
+					 PRECISION_CLOCK_OUTPUT_CAP_PROGRAMMABLE_WIDTH |
+					 PRECISION_CLOCK_OUTPUT_CAP_HARDWARE_ACTIVE);
+		caps->resolution_ns = inc;
+		caps->min_lead_time_ns = PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS;
+		caps->min_period_ns = NSEC_PER_SEC;
+		caps->max_period_ns = NSEC_PER_SEC;
+		caps->min_pulse_width_ns = PTP_CLOCK_NXP_ENET_OUTPUT_HIGH_MIN_NS;
+		caps->max_pulse_width_ns = NSEC_PER_SEC - PTP_CLOCK_NXP_ENET_OUTPUT_LOW_MIN_NS;
+	}
+}
+
+/* Disable a channel and wait for the 1588 clock domain to show it, as the RM asks */
+static bool ptp_clock_nxp_enet_output_disable(ENET_Type *base, uint32_t channel)
+{
+	base->CHANNEL[channel].TCSR = 0U;
+
+	for (int i = 0; (base->CHANNEL[channel].TCSR & ENET_TCSR_TMODE_MASK) != 0U; i++) {
+		if (i == PTP_CLOCK_NXP_ENET_TMODE_POLLS) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static int ptp_clock_nxp_enet_output_get_caps(const struct device *dev,
+					      struct precision_clock_output_caps *caps)
+{
+	struct ptp_clock_nxp_enet_data *data = dev->data;
+
+	if (caps == NULL) {
+		return -EINVAL;
+	}
+
+	if (!data->ptp_running) {
+		return -ENODEV;
+	}
+
+	caps->channel_count = PTP_CLOCK_NXP_ENET_CHANNELS;
+	caps->channels = data->output_caps;
+
+	return 0;
+}
+
+static int ptp_clock_nxp_enet_output_start(const struct device *dev, uint32_t channel,
+					   const struct precision_clock_output_config *config)
+{
+	struct ptp_clock_nxp_enet_data *data = dev->data;
+	const struct precision_clock_output_waveform_config *waveform;
+	precision_time_t resolution;
+	precision_time_t width;
+	precision_time_t now;
+	unsigned int key;
+	int ret;
+
+	if (config == NULL) {
+		return -EINVAL;
+	}
+
+	if (!data->ptp_running) {
+		return -ENODEV;
+	}
+
+	if (channel >= PTP_CLOCK_NXP_ENET_CHANNELS) {
+		return -ENOTSUP;
+	}
+
+	if (channel == PTP_CLOCK_NXP_ENET_ERRATA_CHANNEL) {
+		return -EBUSY;
+	}
+
+	if (config->kind != PRECISION_CLOCK_OUTPUT_KIND_WAVEFORM) {
+		return -EINVAL;
+	}
+
+	waveform = &config->waveform;
+	resolution = data->output_caps[channel].resolution_ns;
+
+	/* The rising edge is the wrap, so the waveform can only start on a second */
+	if ((waveform->period_ns != NSEC_PER_SEC) || (waveform->first_rising_time < 0) ||
+	    ((waveform->first_rising_time % NSEC_PER_SEC) != 0)) {
+		return -ERANGE;
+	}
+
+	switch (waveform->width_policy) {
+	case PRECISION_CLOCK_OUTPUT_WIDTH_PROVIDER_DEFAULT:
+		width = (PTP_CLOCK_NXP_ENET_OUTPUT_DEFAULT_WIDTH_NS / resolution) * resolution;
+		break;
+	case PRECISION_CLOCK_OUTPUT_WIDTH_EXACT:
+		width = waveform->pulse_width_ns;
+		if ((width < data->output_caps[channel].min_pulse_width_ns) ||
+		    (width > data->output_caps[channel].max_pulse_width_ns) ||
+		    ((width % resolution) != 0)) {
+			return -ERANGE;
+		}
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&data->output_lock, K_FOREVER);
+
+	if (data->output_configured[channel]) {
+		ret = -EBUSY;
+		goto out;
+	}
+
+	/* Arm the first edge in the second before it, so that the next wrap is the first edge */
+	while (true) {
+		key = irq_lock();
+
+		now = ptp_clock_nxp_enet_now_ns(data);
+		if (waveform->first_rising_time - now < PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS) {
+			irq_unlock(key);
+			ret = -ETIME;
+			goto out;
+		}
+
+		if (waveform->first_rising_time - now <= NSEC_PER_SEC) {
+			break;
+		}
+
+		irq_unlock(key);
+
+		k_sleep(K_NSEC(waveform->first_rising_time - now - NSEC_PER_SEC +
+			       PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS));
+	}
+
+	if (!ptp_clock_nxp_enet_output_disable(data->base, channel)) {
+		irq_unlock(key);
+		ret = -EIO;
+		goto out;
+	}
+
+	/* Starts low and sets the output when the timer passes zero, at the wrap */
+	ENET_Ptp1588SetChannelCmpValue(data->base, channel, 0U);
+	data->base->CHANNEL[channel].TCSR = ENET_TCSR_TMODE(kENET_PtpChannelSetCompare);
+
+	irq_unlock(key);
+
+	/* From here the channel owns the pin: keep it, whatever happens below */
+	data->output_config[channel] = *waveform;
+	data->output_configured[channel] = true;
+
+	/* Move to 1010b during the first pulse, while the output is high */
+	while (true) {
+		k_sleep(K_NSEC(MAX(waveform->first_rising_time - now, 0) +
+			       PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS));
+
+		key = irq_lock();
+
+		now = ptp_clock_nxp_enet_now_ns(data);
+		if (now >= waveform->first_rising_time) {
+			break;
+		}
+
+		irq_unlock(key);
+	}
+
+	if ((now - waveform->first_rising_time > width - PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS) ||
+	    !ptp_clock_nxp_enet_output_disable(data->base, channel)) {
+		/*
+		 * Too late to keep the first pulse's width, or the channel did not stop. Run the
+		 * waveform anyway, from a first pulse that is too long, and leave the caller to
+		 * stop it.
+		 */
+		(void)ptp_clock_nxp_enet_output_disable(data->base, channel);
+		ENET_Ptp1588SetChannelCmpValue(data->base, channel, (uint32_t)width);
+		data->base->CHANNEL[channel].TCSR = PTP_CLOCK_NXP_ENET_OUTPUT_TMODE;
+		irq_unlock(key);
+		ret = -EINPROGRESS;
+		goto out;
+	}
+
+	ENET_Ptp1588SetChannelCmpValue(data->base, channel, (uint32_t)width);
+	data->base->CHANNEL[channel].TCSR = PTP_CLOCK_NXP_ENET_OUTPUT_TMODE;
+
+	irq_unlock(key);
+
+	ret = 0;
+
+out:
+	k_mutex_unlock(&data->output_lock);
+
+	return ret;
+}
+
+static int ptp_clock_nxp_enet_output_stop(const struct device *dev, uint32_t channel)
+{
+	struct ptp_clock_nxp_enet_data *data = dev->data;
+	uint32_t width;
+	uint32_t wake;
+	uint32_t ns;
+	unsigned int key;
+	bool disabled = false;
+	int ret = 0;
+
+	if (channel >= PTP_CLOCK_NXP_ENET_CHANNELS) {
+		return -ENOTSUP;
+	}
+
+	k_mutex_lock(&data->output_lock, K_FOREVER);
+
+	if (!data->output_configured[channel]) {
+		goto out;
+	}
+
+	width = data->base->CHANNEL[channel].TCCR;
+
+	/*
+	 * Disable the channel while its output is low, so that the output does not stay high
+	 * until the channel next runs.
+	 */
+	for (int i = 0; !disabled && (i < PTP_CLOCK_NXP_ENET_OUTPUT_STOP_TRIES); i++) {
+		key = irq_lock();
+
+		ns = (uint32_t)(ptp_clock_nxp_enet_now_ns(data) % NSEC_PER_SEC);
+		if ((ns >= width + PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS) &&
+		    (ns <= NSEC_PER_SEC - PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS)) {
+			disabled = ptp_clock_nxp_enet_output_disable(data->base, channel);
+			irq_unlock(key);
+			if (!disabled) {
+				ret = -EIO;
+				goto out;
+			}
+			break;
+		}
+
+		irq_unlock(key);
+
+		/* Sleep to just after the falling edge, of this period or the next */
+		wake = width + 2 * PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS;
+		if (ns >= width + PTP_CLOCK_NXP_ENET_OUTPUT_LEAD_NS) {
+			wake += NSEC_PER_SEC;
+		}
+
+		k_sleep(K_NSEC(wake - ns));
+	}
+
+	if (!disabled) {
+		/* The clock kept moving under the wait: stop anyway, the output may stay high */
+		LOG_WRN("Output channel %u disabled without waiting for its low time", channel);
+		if (!ptp_clock_nxp_enet_output_disable(data->base, channel)) {
+			ret = -EIO;
+			goto out;
+		}
+	}
+
+	data->output_configured[channel] = false;
+
+out:
+	k_mutex_unlock(&data->output_lock);
+
+	return ret;
+}
+
+static int ptp_clock_nxp_enet_output_get_status(const struct device *dev, uint32_t channel,
+						struct precision_clock_output_status *status)
+{
+	struct ptp_clock_nxp_enet_data *data = dev->data;
+
+	if (status == NULL) {
+		return -EINVAL;
+	}
+
+	if (channel >= PTP_CLOCK_NXP_ENET_CHANNELS) {
+		return -ENOTSUP;
+	}
+
+	k_mutex_lock(&data->output_lock, K_FOREVER);
+
+	*status = (struct precision_clock_output_status){0};
+
+	if (data->output_configured[channel]) {
+		status->configured = true;
+		status->config.kind = PRECISION_CLOCK_OUTPUT_KIND_WAVEFORM;
+		status->config.waveform = data->output_config[channel];
+	}
+
+	/* The driver's own channel runs in another mode, which says nothing about an output */
+	if (channel != PTP_CLOCK_NXP_ENET_ERRATA_CHANNEL) {
+		status->hardware_active_valid = true;
+		status->hardware_active = (data->base->CHANNEL[channel].TCSR &
+					   ENET_TCSR_TMODE_MASK) == PTP_CLOCK_NXP_ENET_OUTPUT_TMODE;
+	}
+
+	k_mutex_unlock(&data->output_lock);
+
+	return 0;
+}
+
+static const struct precision_clock_output_provider ptp_clock_nxp_enet_output = {
+	.get_caps = ptp_clock_nxp_enet_output_get_caps,
+	.start = ptp_clock_nxp_enet_output_start,
+	.stop = ptp_clock_nxp_enet_output_stop,
+	.get_status = ptp_clock_nxp_enet_output_get_status,
+};
+#endif /* CONFIG_PTP_CLOCK_NXP_ENET_OUTPUT */
+
 void nxp_enet_ptp_clock_callback(const struct device *dev,
 			enum nxp_enet_callback_reason event,
 			void *cb_data)
@@ -246,7 +615,7 @@ void nxp_enet_ptp_clock_callback(const struct device *dev,
 		ENET_AddMulticastGroup(data->base, ptp_peer_multicast);
 
 		/* only for ERRATA_2579 */
-		ptp_config.channel = kENET_PtpTimerChannel3;
+		ptp_config.channel = PTP_CLOCK_NXP_ENET_ERRATA_CHANNEL;
 
 		/* Share the mutex with mac driver */
 		ptp_data->ptp_mutex = &data->ptp_mutex;
@@ -268,12 +637,16 @@ void nxp_enet_ptp_clock_callback(const struct device *dev,
 			return;
 		}
 
-		ENET_Ptp1588SetChannelMode(data->base, kENET_PtpTimerChannel3,
+		ENET_Ptp1588SetChannelMode(data->base, PTP_CLOCK_NXP_ENET_ERRATA_CHANNEL,
 				kENET_PtpChannelPulseHighonCompare, true);
 		ENET_Ptp1588StartTimer(data->base, ptp_config.ptp1588ClockSrc_Hz);
 
 		/* Make up for the fractional part of the tick that the start above cut off */
 		ENET_Ptp1588AdjustTimer(data->base, inc_corr, cor);
+
+#ifdef CONFIG_PTP_CLOCK_NXP_ENET_OUTPUT
+		ptp_clock_nxp_enet_output_init_caps(data);
+#endif
 
 		data->ptp_running = true;
 		ptp_data->ptp_running = true;
@@ -295,6 +668,9 @@ static int ptp_clock_nxp_enet_init(const struct device *port)
 	}
 
 	k_mutex_init(&data->ptp_mutex);
+#ifdef CONFIG_PTP_CLOCK_NXP_ENET_OUTPUT
+	k_mutex_init(&data->output_lock);
+#endif
 
 	config->irq_config_func();
 
@@ -325,6 +701,9 @@ static DEVICE_API(ptp_clock, ptp_clock_nxp_enet_api) = {
 	.get = ptp_clock_nxp_enet_get,
 	.adjust = ptp_clock_nxp_enet_adjust,
 	.adjust_rate = ptp_clock_nxp_enet_adjust_rate,
+#ifdef CONFIG_PTP_CLOCK_NXP_ENET_OUTPUT
+	.output = &ptp_clock_nxp_enet_output,
+#endif
 };
 
 #define PTP_CLOCK_NXP_ENET_INIT(n)						\
