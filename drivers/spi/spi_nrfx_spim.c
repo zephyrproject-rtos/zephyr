@@ -182,6 +182,8 @@ static int driver_api_transceive(const struct device *dev,
 				 const struct spi_buf_set *tx_bufs,
 				 const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -193,6 +195,8 @@ static int driver_api_transceive_async(const struct device *dev,
 				       spi_callback_t cb,
 				       void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
@@ -200,6 +204,8 @@ static int driver_api_transceive_async(const struct device *dev,
 static int driver_api_release(const struct device *dev,
 			      const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct driver_data *dev_data = dev->data;
 
 	if (!spi_context_configured(&dev_data->ctx, spi_cfg)) {
@@ -223,6 +229,8 @@ static DEVICE_API(spi, driver_api) = {
 
 static int driver_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct driver_data *dev_data = dev->data;
 	int ret;
 
@@ -243,6 +251,8 @@ static int driver_init(const struct device *dev)
 #ifdef CONFIG_DEVICE_DEINIT_SUPPORT
 static int driver_deinit(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_nrfx_spim_common_deinit(dev);
 }
 #endif

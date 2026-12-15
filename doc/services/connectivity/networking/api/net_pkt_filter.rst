@@ -113,6 +113,17 @@ Another (less efficient) way to achieve the same result could be:
         npf_append_recv_rule(&npf_default_ok);
     }
 
+The Ethernet conditions read the Ethernet header of a received frame, which only
+the packets of an interface with the :c:enumerator:`NET_L2_ETHERNET_FRAMES` L2
+flag have. The Ethernet L2 sets it, and so do the VLAN and bridge interfaces on
+top of it. Another L2, or a virtual interface that carries Ethernet frames, such
+as an L2 tunnel, sets the flag to declare the same framing. For the packets of
+other interfaces, such as the loopback, PPP or OpenThread one, neither the match
+nor the unmatch variant of an Ethernet condition is true. The second example
+therefore accepts these packets, while the first one drops them with its default
+rule. A rule with an interface condition, such as :c:macro:`NPF_IFACE_UNMATCH`,
+can accept them in the first example.
+
 This example assigns priorities to different network traffic. It gives network
 control priority (``NET_PRIORITY_NC``) to the ``ptp`` packets, critical
 applications priority (``NET_PRIORITY_CA``) to the internet traffic of version

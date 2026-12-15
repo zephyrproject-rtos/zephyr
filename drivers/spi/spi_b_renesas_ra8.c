@@ -461,6 +461,8 @@ end:
 static int ra_spi_b_transceive(const struct device *dev, const struct spi_config *config,
 			       const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -470,12 +472,16 @@ static int ra_spi_b_transceive_async(const struct device *dev, const struct spi_
 				     const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				     void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
 
 static int ra_spi_b_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ra_spi_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -621,6 +627,8 @@ static void ra_spi_retransmit(struct ra_spi_data *data)
 
 static __maybe_unused void ra_spi_rxi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifndef CONFIG_SPI_PERIPHERAL
 	ARG_UNUSED(dev);
 	spi_b_rxi_isr();
@@ -643,6 +651,8 @@ static __maybe_unused void ra_spi_txi_isr(const struct device *dev)
 
 static void ra_spi_tei_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ra_spi_data *data = dev->data;
 
 	if (data->spi.rx_count == data->spi.count) {

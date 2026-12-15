@@ -20,13 +20,16 @@ supported:
   - arduino_spi
   - counter
   - crc
+  - dma
   - gpio
   - hwinfo
   - i2c
   - netif:eth
   - ptp_clock
   - pwm
+  - sdhc
   - spi
   - uart
+  - usbd
   - watchdog
 vendor: nxp

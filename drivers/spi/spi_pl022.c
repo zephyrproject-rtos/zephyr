@@ -715,6 +715,8 @@ static void spi_pl022_start_async_xfer(const struct device *dev)
 
 static void spi_pl022_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_pl022_cfg *cfg = dev->config;
 	struct spi_pl022_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -867,6 +869,8 @@ static int spi_pl022_transceive(const struct device *dev,
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_pl022_transceive_impl(dev, config, tx_bufs, rx_bufs, NULL, NULL);
 }
 
@@ -879,6 +883,8 @@ static int spi_pl022_transceive_async(const struct device *dev,
 				      spi_callback_t cb,
 				      void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_pl022_transceive_impl(dev, config, tx_bufs, rx_bufs, cb, userdata);
 }
 
@@ -887,6 +893,8 @@ static int spi_pl022_transceive_async(const struct device *dev,
 static int spi_pl022_release(const struct device *dev,
 			     const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_pl022_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -907,6 +915,8 @@ static DEVICE_API(spi, spi_pl022_api) = {
 
 static int spi_pl022_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* Initialize with lowest frequency */
 	const struct spi_config spicfg = {
 		.frequency = 0,

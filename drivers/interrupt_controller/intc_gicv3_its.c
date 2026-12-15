@@ -1539,7 +1539,7 @@ DEVICE_API(its, gicv3_its_api) = {
 		.itts = gicv3_its_itts##n,                                                         \
 		.device_id_bits = ITS_DEVICE_ID_BITS(n),                                           \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &gicv3_its_init, NULL, &gicv3_its_data##n, &gicv3_its_config##n,  \
+	DEVICE_DT_INST_DEFINE(n, gicv3_its_init, NULL, &gicv3_its_data##n, &gicv3_its_config##n,   \
 			      PRE_KERNEL_1, CONFIG_INTC_INIT_PRIORITY, &gicv3_its_api);
 
 DT_INST_FOREACH_STATUS_OKAY(GICV3_ITS_INIT)

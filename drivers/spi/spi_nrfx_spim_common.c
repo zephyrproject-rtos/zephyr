@@ -643,6 +643,8 @@ static int pm_resume(const struct device *dev)
 
 int spi_nrfx_spim_common_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_nrf_spim);
+
 	int ret;
 
 	switch (action) {

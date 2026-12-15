@@ -14,6 +14,7 @@ toolchain:
   - gnuarmemb
 supported:
   - dma
+  - can
   - gpio
   - uart
   - clock_control

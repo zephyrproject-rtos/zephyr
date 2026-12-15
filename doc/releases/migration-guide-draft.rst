@@ -769,6 +769,70 @@ Modem
   :c:macro:`MODEM_CELLULAR_COMMON_BAUDRATE_CHAT_SCRIPT` to define the standard baudrate script.
   (:github:`122583`)
 
+NXP
+===
+
+* The NXP MCXW23 boards ``frdm_mcxw23`` and ``mcxw23_evk`` now build a secure image by default,
+  instead of the single non-secure image they built previously. MCXW235/MCXW236 support
+  a secure/non-secure address alias split like the rest of the MCXW family, and every other
+  TrustZone-capable board in this tree already builds secure by default with an explicit ``ns``
+  variant for the non-secure image; these two boards were the exception. ``west build -b
+  frdm_mcxw23`` (and ``mcxw23_evk``) now produces an image using a new dedicated secure composer
+  DTSI (``nxp_mcxw236.dtsi``, ``peripheral@50000000``) instead of the non-secure one (
+  ``nxp_mcxw236_ns.dtsi``, ``peripheral@40000000``) it used before; build
+  ``frdm_mcxw23/mcxw236/ns`` (or ``mcxw23_evk/mcxw236/ns``) to get the previous non-secure
+  addressing. The flash/RAM partition layout is unchanged either way, so the ``ns`` variant is not
+  a reduced counterpart to the secure image, just the same single-image build compiled against the
+  other address alias. (:github:`120601`)
+
+* The NXP MCXW2xx series gained a dedicated composer DTSI pair for MCXW235 (``nxp_mcxw235.dtsi``/
+  ``nxp_mcxw235_ns.dtsi``), a real silicon part that previously had no Zephyr representation. New
+  ``SOC_PART_NUMBER`` Kconfig entries were also added for the AIHNAR/AIUKAR/BIUKAR package suffixes
+  of both MCXW235 and MCXW236 (only BIHNAR previously had an entry for each). (:github:`120601`)
+
+* The NXP MCXW7xx per-part composer DTSI files were renamed to match their HAL part number, and
+  gained siblings for real order codes that previously had no Zephyr representation. Out-of-tree
+  boards that include the old files directly must update their includes. (:github:`120601`)
+
+  ========================  ========================================
+  Old file                  New file(s)
+  ========================  ========================================
+  ``nxp_mcxw70.dtsi``        ``nxp_mcxw70ac.dtsi``, plus new
+                             ``nxp_mcxw70aa.dtsi``/``nxp_mcxw70ad.dtsi``
+  ``nxp_mcxw70_ns.dtsi``     ``nxp_mcxw70ac_ns.dtsi``, plus new
+                             ``nxp_mcxw70aa_ns.dtsi``/``nxp_mcxw70ad_ns.dtsi``
+  ``nxp_mcxw71.dtsi``        ``nxp_mcxw716c.dtsi``, plus new
+                             ``nxp_mcxw716a.dtsi``
+  ``nxp_mcxw72.dtsi``        ``nxp_mcxw727c.dtsi`` (no rev/package
+                             siblings: MCXW727A/MCXW727D have no pinctrl
+                             headers, so they are not represented)
+  ========================  ========================================
+
+  The new MCXW70AA/MCXW70AD/MCXW716A parts and their ``_ns`` composers omit the FlexCAN node that
+  MCXW70AC/MCXW716C have, confirmed via HAL COMMON.h: ``CAN_0_BASE``/``CAN0_BASE`` and the CAN
+  interrupt vector entry are absent for these order codes. No other peripheral or memory difference
+  exists between the parts in each family.
+
+  Example:
+
+  .. code-block:: dts
+
+    /* Before */
+    #include <nxp/mcx/mcxw/nxp_mcxw71.dtsi>
+
+    /* After */
+    #include <nxp/mcx/mcxw/nxp_mcxw716c.dtsi>
+
+* The NXP boards ``frdm_mcxw71``, ``frdm_mcxw72`` and ``mcxw72_evk`` gained a non-secure ``ns``
+  board variant. These boards already built ``CONFIG_TRUSTED_EXECUTION_SECURE=y`` by default with
+  no non-secure counterpart, so the new ``ns`` variant sets
+  ``CONFIG_TRUSTED_EXECUTION_NONSECURE=y`` and uses the exact same flash partitions and RAM as the
+  secure default, differing only in which address alias (secure vs non-secure) it is compiled
+  against. Their board DTSI was also split into a composer-free ``<board>_common.dtsi`` plus a thin
+  ``<board>.dts`` to let the new ``ns`` variant share the board body; out-of-tree code that
+  included the old monolithic ``<board>.dts`` directly is unaffected, since board files are not
+  meant to be included by other files. (:github:`120601`)
+
 OPAMP
 =====
 
@@ -1315,6 +1379,12 @@ Networking
   information must read it in an event callback registered with
   :c:func:`net_mgmt_add_event_callback`.
 
+* The CoAP client and the CoAP over TCP client now reject a response that carries a critical option
+  other than Block1 and Block2, as :rfc:`7252` requires for unrecognized critical options. The
+  request ends and its callback is called with ``-EBADMSG``; with the CoAP client, so does an
+  observation. Applications that handled such an option of a response in their callback no longer
+  receive the response.
+
 * Network interface driver APIs are now device API classes. Out-of-tree network drivers must define
   their API instances with :c:macro:`DEVICE_API` and use the renamed structs:
 
@@ -1390,6 +1460,16 @@ Networking
   :c:macro:`NPF_ICMPV4_MATCH`, :c:macro:`NPF_ICMPV6_MATCH` and :c:macro:`NPF_IGMP_MATCH`, see
   :ref:`net_pkt_filter_interface`. A :c:macro:`NPF_LOCAL_IN_MATCH` handler is now called for
   ICMP and IGMP packets as well.
+
+* The Ethernet conditions of the packet filter, such as :c:macro:`NPF_ETH_TYPE_UNMATCH` and
+  :c:macro:`NPF_ETH_SRC_ADDR_UNMATCH`, are no longer true for a received packet that has no
+  Ethernet header, such as one of the loopback, PPP or OpenThread interface. They read its
+  network header as an Ethernet header before, so a receive rule that drops the packets that are
+  not of an Ethernet type dropped all the traffic of these interfaces. A rule that is meant to
+  drop the packets of such an interface needs a condition on the interface, for example
+  :c:macro:`NPF_IFACE_MATCH`. The conditions read the header on the interfaces whose L2 sets
+  :c:enumerator:`NET_L2_ETHERNET_FRAMES`. An out-of-tree L2 or virtual interface that receives
+  Ethernet frames must set this flag, or its Ethernet conditions are no longer true.
 
 * ``CONFIG_HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE`` is deprecated in favor of
   :kconfig:option:`CONFIG_HTTP_HUFFMAN_DECODE_BUFFER_SIZE`, which is shared by the

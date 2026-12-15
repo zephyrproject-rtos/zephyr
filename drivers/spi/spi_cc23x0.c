@@ -68,6 +68,8 @@ struct spi_cc23x0_data {
 
 static void spi_cc23x0_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_cc23x0_config *cfg = dev->config;
 	struct spi_cc23x0_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -268,6 +270,8 @@ static int spi_cc23x0_transceive(const struct device *dev,
 				 const struct spi_buf_set *tx_bufs,
 				 const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_cc23x0_config *cfg = dev->config;
 	struct spi_cc23x0_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -411,6 +415,8 @@ ctx_release:
 static int spi_cc23x0_release(const struct device *dev,
 			      const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_cc23x0_config *cfg = dev->config;
 	struct spi_cc23x0_data *data = dev->data;
 
@@ -434,6 +440,8 @@ static DEVICE_API(spi, spi_cc23x0_driver_api) = {
 
 static int spi_cc23x0_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_cc23x0_config *cfg = dev->config;
 	struct spi_cc23x0_data *data = dev->data;
 	int ret;
@@ -467,6 +475,8 @@ static int spi_cc23x0_init(const struct device *dev)
 
 static int spi_cc23x0_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_cc23x0_config *cfg = dev->config;
 	struct spi_cc23x0_data *data = dev->data;
 

@@ -437,6 +437,8 @@ static int xlnx_quadspi_transceive_blocking(const struct device *dev,
 					    const struct spi_buf_set *tx_bufs,
 					    const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return xlnx_quadspi_transceive(dev, spi_cfg, tx_bufs, rx_bufs, false,
 				       NULL, NULL);
 }
@@ -449,6 +451,8 @@ static int xlnx_quadspi_transceive_async(const struct device *dev,
 					 spi_callback_t cb,
 					 void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return xlnx_quadspi_transceive(dev, spi_cfg, tx_bufs, rx_bufs, true,
 				       cb, userdata);
 }
@@ -457,6 +461,8 @@ static int xlnx_quadspi_transceive_async(const struct device *dev,
 static int xlnx_quadspi_release(const struct device *dev,
 				const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct xlnx_quadspi_config *config = dev->config;
 	struct xlnx_quadspi_data *data = dev->data;
 	uint32_t spicr;
@@ -476,6 +482,8 @@ static int xlnx_quadspi_release(const struct device *dev,
 
 static void xlnx_quadspi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_quadspi_data *data = dev->data;
 	uint32_t ipisr;
 

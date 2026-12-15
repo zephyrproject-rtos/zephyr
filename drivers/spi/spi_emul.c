@@ -67,6 +67,8 @@ static struct spi_emul *spi_emul_find(const struct device *dev, unsigned int chi
 static int spi_emul_io(const struct device *dev, const struct spi_config *config,
 		       const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_emul *emul;
 	const struct spi_emul_api *api;
 	int ret;
@@ -109,6 +111,8 @@ static int spi_emul_release(const struct device *dev, const struct spi_config *c
  */
 static int spi_emul_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_emul_data *data = dev->data;
 
 	sys_slist_init(&data->emuls);

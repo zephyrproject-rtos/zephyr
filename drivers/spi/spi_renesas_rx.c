@@ -646,6 +646,8 @@ end:
 static int rx_rspi_transceive(const struct device *dev, const struct spi_config *spi_cfg,
 			      const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -655,12 +657,16 @@ static int rx_rspi_transceive_async(const struct device *dev, const struct spi_c
 				    const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				    void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
 
 static int rx_rspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rx_rspi_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -775,6 +781,8 @@ static void rx_rspi_retransmit(struct rx_rspi_data *data)
 
 static void rx_rspi_spri_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rx_rspi_data *data = dev->data;
 	rx_rspi_tcb_t *rspi_tcb = &(data->tcb);
 	uint32_t *rxdata = &(data->rxdata);
@@ -843,6 +851,8 @@ static void rx_rspi_spri_isr(const struct device *dev)
 
 static void rx_rspi_spti_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rx_rspi_data *data = dev->data;
 	uint32_t *rxdata = &(data->rxdata);
 	rx_rspi_tcb_t *rspi_tcb = &(data->tcb);
@@ -903,6 +913,8 @@ static void rx_rspi_spti_isr(const struct device *dev)
 
 static void rx_rspi_spii_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rx_rspi_data *data = dev->data;
 	if (data->tcb.rx_count >= data->tcb.xfr_length) {
 		spi_context_update_rx(&data->ctx, data->dfs, data->data_len);
@@ -941,6 +953,8 @@ static void rx_rspi_spii_isr(const struct device *dev)
 
 static void rx_rspi_spei_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct rx_rspi_data *data = dev->data;
 	uint8_t status_flags = data->preg->SPSR.BYTE;
 	rspi_evt_t event = RSPI_EVT_ERR_UNDEF;
