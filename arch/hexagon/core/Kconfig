@@ -194,4 +194,15 @@ config HEXAGON_MMU_TABLE_STATS
 	  Track page table pool usage, read with hexagon_mmu_table_stats_get().
 	  Enable it to size HEXAGON_MAX_MEM_DOMAINS and the L2 table pools.
 
+config HEXAGON_MMU_ACCESSED
+	bool "Track accessed pages"
+	depends on HEXAGON_MMU && DEMAND_PAGING
+	select ARCH_SUPPORTS_EVICTION_TRACKING
+	default y
+	help
+	  Emulate the accessed bit HVM page tables lack. Clearing it revokes
+	  access to the page, so the next access faults and sets it again. Keep
+	  it for NRU or LRU eviction. Without it every resident page counts as
+	  accessed.
+
 endif # CPU_HAS_MMU
