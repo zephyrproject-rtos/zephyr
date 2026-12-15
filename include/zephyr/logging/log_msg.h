@@ -290,27 +290,27 @@ static ALWAYS_INLINE void z_log_msg_test_clear(void *ptr, size_t len)
  * to vla case, rounded to the size of the used buffer.
  */
 #define Z_LOG_MSG_ON_STACK_ALLOC(ptr, len) \
-	long long _ll_buf32[32 / sizeof(long long)]; \
-	long long _ll_buf48[48 / sizeof(long long)]; \
-	long long _ll_buf64[64 / sizeof(long long)]; \
-	long long _ll_buf128[128 / sizeof(long long)]; \
-	long long _ll_buf256[256 / sizeof(long long)]; \
-	long double _ld_buf32[32 / sizeof(long double)]; \
-	long double _ld_buf48[48 / sizeof(long double)]; \
-	long double _ld_buf64[64 / sizeof(long double)]; \
-	long double _ld_buf128[128 / sizeof(long double)]; \
-	long double _ld_buf256[256 / sizeof(long double)]; \
+	long long _ll_buf32[32U / sizeof(long long)]; \
+	long long _ll_buf48[48U / sizeof(long long)]; \
+	long long _ll_buf64[64U / sizeof(long long)]; \
+	long long _ll_buf128[128U / sizeof(long long)]; \
+	long long _ll_buf256[256U / sizeof(long long)]; \
+	long double _ld_buf32[32U / sizeof(long double)]; \
+	long double _ld_buf48[48U / sizeof(long double)]; \
+	long double _ld_buf64[64U / sizeof(long double)]; \
+	long double _ld_buf128[128U / sizeof(long double)]; \
+	long double _ld_buf256[256U / sizeof(long double)]; \
 	if (sizeof(long double) == Z_LOG_MSG_ALIGNMENT) { \
-		ptr = (len > 128) ? (struct log_msg *)_ld_buf256 : \
-			((len > 64) ? (struct log_msg *)_ld_buf128 : \
-			((len > 48) ? (struct log_msg *)_ld_buf64 : \
-			((len > 32) ? (struct log_msg *)_ld_buf48 : \
+		(ptr) = ((len) > 128U) ? (struct log_msg *)_ld_buf256 : \
+			(((len) > 64U) ? (struct log_msg *)_ld_buf128 : \
+			(((len) > 48U) ? (struct log_msg *)_ld_buf64 : \
+			(((len) > 32U) ? (struct log_msg *)_ld_buf48 : \
 				      (struct log_msg *)_ld_buf32)));\
 	} else { \
-		ptr = (len > 128) ? (struct log_msg *)_ll_buf256 : \
-			((len > 64) ? (struct log_msg *)_ll_buf128 : \
-			((len > 48) ? (struct log_msg *)_ll_buf64 : \
-			((len > 32) ? (struct log_msg *)_ll_buf48 : \
+		(ptr) = ((len) > 128U) ? (struct log_msg *)_ll_buf256 : \
+			(((len) > 64U) ? (struct log_msg *)_ll_buf128 : \
+			(((len) > 48U) ? (struct log_msg *)_ll_buf64 : \
+			(((len) > 32U) ? (struct log_msg *)_ll_buf48 : \
 				      (struct log_msg *)_ll_buf32)));\
 	} \
 	z_log_msg_test_clear((ptr), (len))
