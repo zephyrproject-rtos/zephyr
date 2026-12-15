@@ -47,7 +47,8 @@ run with ``-smp cpus=2``. HVM allows up to four CPUs. To use more than two, set
 
 The variant has the following restrictions:
 
-* :kconfig:option:`CONFIG_USERSPACE` is not supported with SMP.
+* :kconfig:option:`CONFIG_MEM_DOMAIN_ISOLATED_STACKS` is not supported, so a user thread can
+  access the stacks of the other user threads in its memory domain.
 * QEMU instruction counting is disabled, so timing is not deterministic.
 * HVM can let an idle VCPU take the interrupt meant for another one. Under host load
   this delays timer interrupts, and timing tests can fail. HVM builds that keep idle
