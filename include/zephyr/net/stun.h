@@ -277,6 +277,23 @@ struct stun_msg {
 bool stun_has_valid_header(const uint8_t *buf, size_t len);
 
 /**
+ * @brief Check that a datagram is a response to a request
+ *
+ * True if @p buf has a valid STUN header (see stun_has_valid_header()) and is
+ * a success or error response with the method and the transaction id of
+ * @p req, which has a valid header and is a request. The attributes are not
+ * parsed and the sender is not looked at.
+ *
+ * @param req The request as it was sent; NULL is no request.
+ * @param req_len Length of the request message.
+ * @param buf Datagram; NULL is no response.
+ * @param len Its length.
+ *
+ * @return true if @p buf is a response to @p req.
+ */
+bool stun_is_response(const uint8_t *req, size_t req_len, const uint8_t *buf, size_t len);
+
+/**
  * @brief Parse one datagram
  *
  * The parser applies these rules, from @rfc{8489} and, for ICE, @rfc{8445};

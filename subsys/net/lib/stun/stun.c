@@ -377,6 +377,26 @@ bool stun_has_valid_header(const uint8_t *buf, size_t len)
 	return true;
 }
 
+bool stun_is_response(const uint8_t *req, size_t req_len, const uint8_t *buf, size_t len)
+{
+	enum stun_class cls = STUN_CLASS_REQUEST;
+	uint16_t req_type = 0U;
+	uint16_t type = 0U;
+
+	if (!stun_has_valid_header(req, req_len) || !stun_has_valid_header(buf, len)) {
+		return false;
+	}
+	req_type = sys_get_be16(req);
+	type = sys_get_be16(buf);
+	cls = stun_msg_type_get_class(type);
+	if (stun_msg_type_get_class(req_type) != STUN_CLASS_REQUEST ||
+	    stun_msg_type_get_method(type) != stun_msg_type_get_method(req_type) ||
+	    (cls != STUN_CLASS_SUCCESS && cls != STUN_CLASS_ERROR)) {
+		return false;
+	}
+	return memcmp(buf + HDR_TXID_OFFSET, req + HDR_TXID_OFFSET, STUN_TXID_SIZE) == 0;
+}
+
 /* The bit that marks SOFTWARE, REALM or NONCE as seen, see
  * mark_first_occurrence(). Any other type gets SEEN_NONE: every occurrence of it
  * is then checked, rather than taken for a repeat of another type and skipped.
