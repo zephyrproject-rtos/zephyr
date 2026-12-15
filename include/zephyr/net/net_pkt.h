@@ -280,6 +280,12 @@ struct net_pkt {
 #if defined(CONFIG_NET_IPV6_NBR_CACHE)
 	uint8_t ipv6_iface_bound : 1; /* Keep explicit IPv6 interface through resolution. */
 #endif
+#if defined(CONFIG_NET_GRO)
+	uint8_t rx_chksum_ok : 1; /* The transport layer checksum of a received
+				   * packet has been verified, see
+				   * net_pkt_is_rx_chksum_ok().
+				   */
+#endif
 
 	/* bitfield byte alignment boundary */
 
@@ -763,6 +769,38 @@ static inline void net_pkt_set_chksum_done(struct net_pkt *pkt,
 					   bool is_chksum_done)
 {
 	pkt->chksum_done = is_chksum_done;
+}
+
+/**
+ * @brief Check if the transport layer checksum of a received packet is verified.
+ *
+ * Receive coalescing verifies the checksum of each segment before it merges
+ * them. The checksum field of a merged packet covers only its first segment,
+ * so the transport layer must not check it again.
+ *
+ * @param pkt Network packet
+ *
+ * @return true if the transport layer checksum has been verified.
+ */
+static inline bool net_pkt_is_rx_chksum_ok(const struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_GRO)
+	return !!(pkt->rx_chksum_ok);
+#else
+	ARG_UNUSED(pkt);
+
+	return false;
+#endif
+}
+
+static inline void net_pkt_set_rx_chksum_ok(struct net_pkt *pkt, bool is_rx_chksum_ok)
+{
+#if defined(CONFIG_NET_GRO)
+	pkt->rx_chksum_ok = is_rx_chksum_ok;
+#else
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(is_rx_chksum_ok);
+#endif
 }
 
 static inline uint8_t net_pkt_ip_hdr_len(const struct net_pkt *pkt)
