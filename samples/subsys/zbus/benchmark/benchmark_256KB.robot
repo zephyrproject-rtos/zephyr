@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2022 Rodrigo Peixoto <rodrigopex@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
 *** Settings ***
 Library             Process
 Library             String
@@ -18,7 +21,7 @@ Clear Old CSV File
     Empty Csv File    ${csv_file}
 
 Zbus Benchmark
-    FOR    ${obs_type}    IN    0    1    2
+    FOR    ${obs_type}    IN    LISTENERS    SUBSCRIBERS    MSG_SUBSCRIBERS    ASYNC_LISTENERS
         FOR    ${consumers}    IN    1    4    8
             FOR    ${msg_size}    IN    2    8    32    128    512
                 Benchmark Report For
@@ -60,33 +63,28 @@ Measure Results
 Benchmark
     [Arguments]    ${message_size}=256    ${one_to}=1    ${observer_type}=LISTENERS
     ${result}    Run Process
-    ...    west build -b ${board} -p always -- -DCONFIG_BM_MESSAGE_SIZE\=${message_size} -DCONFIG_BM_ONE_TO\=${one_to} -DCONFIG_BM_${observer_type}\=y
-    ...    shell=True
+    ...    west    build    -b    ${board}    -p    always    --
+    ...    -DCONFIG_SAMPLE_BM_MESSAGE_SIZE\=${message_size}
+    ...    -DCONFIG_SAMPLE_BM_ONE_TO\=${one_to}
+    ...    -DCONFIG_SAMPLE_BM_${observer_type}\=y
     Should Be Equal As Integers    ${result.rc}    0
     ${duration}    Measure Results
     RETURN    ${duration}
 
 Benchmark Report For
-    [Arguments]    ${message_size}=256    ${one_to}=1    ${observer_type}=0
-
-    ${obs_type_str}    Set Variable    LISTENERS
-    IF    ${observer_type} == 1
-        ${obs_type_str}    Set Variable    SUBSCRIBERS
-    ELSE IF    ${observer_type} == 2
-        ${obs_type_str}    Set Variable    MSG_SUBSCRIBERS
-    END
+    [Arguments]    ${message_size}=256    ${one_to}=1    ${observer_type}=LISTENERS
 
     ${duration}    Benchmark
     ...    message_size=${message_size}
     ...    one_to=${one_to}
-    ...    observer_type=${obs_type_str}
+    ...    observer_type=${observer_type}
 
     ${ram_amount}    Run Memory Report    ram
 
     ${rom_amount}    Run Memory Report    rom
 
     @{results}    Create List
-    ...    ${obs_type_str}
+    ...    ${observer_type}
     ...    ${one_to}
     ...    ${message_size}
     ...    ${duration}

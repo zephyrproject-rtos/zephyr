@@ -4,7 +4,8 @@
  */
 #include "messages.h"
 
-#include <zephyr/fatal.h>
+#include <string.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util_macro.h>
@@ -22,8 +23,8 @@
 
 LOG_MODULE_DECLARE(zbus, CONFIG_ZBUS_LOG_LEVEL);
 
-#define CONSUMER_STACK_SIZE (CONFIG_IDLE_STACK_SIZE + CONFIG_BM_MESSAGE_SIZE)
-#define PRODUCER_STACK_SIZE (CONFIG_MAIN_STACK_SIZE + CONFIG_BM_MESSAGE_SIZE)
+#define CONSUMER_STACK_SIZE (CONFIG_IDLE_STACK_SIZE + CONFIG_SAMPLE_BM_MESSAGE_SIZE)
+#define PRODUCER_STACK_SIZE (CONFIG_MAIN_STACK_SIZE + CONFIG_SAMPLE_BM_MESSAGE_SIZE)
 
 ZBUS_CHAN_DEFINE(bm_channel,    /* Name */
 		 struct bm_msg, /* Message type */
@@ -35,42 +36,63 @@ ZBUS_CHAN_DEFINE(bm_channel,    /* Name */
 );
 
 #define BYTES_TO_BE_SENT (256LLU * 1024LLU)
+#define BYTES_PER_PUBLISH (CONFIG_SAMPLE_BM_ONE_TO * (uint64_t)CONFIG_SAMPLE_BM_MESSAGE_SIZE)
+
+BUILD_ASSERT(BYTES_TO_BE_SENT % BYTES_PER_PUBLISH == 0U,
+	     "Message size times consumer count must divide the 256 KiB benchmark total");
+
 atomic_t count;
 
 static void producer_thread(void)
 {
 	LOG_INF("Benchmark 1 to %d using %s to transmit with message size: %u bytes",
-		CONFIG_BM_ONE_TO,
-		IS_ENABLED(CONFIG_BM_LISTENERS)
+		CONFIG_SAMPLE_BM_ONE_TO,
+		IS_ENABLED(CONFIG_SAMPLE_BM_LISTENERS)
 			? "LISTENERS"
-			: (IS_ENABLED(CONFIG_BM_SUBSCRIBERS) ? "SUBSCRIBERS" : "MSG_SUBSCRIBERS"),
-		CONFIG_BM_MESSAGE_SIZE);
+			: (IS_ENABLED(CONFIG_SAMPLE_BM_SUBSCRIBERS)
+				   ? "SUBSCRIBERS"
+				   : (IS_ENABLED(CONFIG_SAMPLE_BM_MSG_SUBSCRIBERS)
+					      ? "MSG_SUBSCRIBERS"
+					      : "ASYNC_LISTENERS")),
+		CONFIG_SAMPLE_BM_MESSAGE_SIZE);
 
 	struct bm_msg msg = {{0}};
 
-	uint16_t message_size = CONFIG_BM_MESSAGE_SIZE;
+	uint16_t message_size = CONFIG_SAMPLE_BM_MESSAGE_SIZE;
 
-	memcpy(msg.bytes, &message_size, sizeof(message_size));
+	(void)memcpy(msg.bytes, &message_size, sizeof(message_size));
 
 	uint64_t start_ns = GET_ARCH_TIME_NS();
 
-	for (uint64_t internal_count = BYTES_TO_BE_SENT / CONFIG_BM_ONE_TO; internal_count > 0;
-	     internal_count -= CONFIG_BM_MESSAGE_SIZE) {
-		zbus_chan_pub(&bm_channel, &msg, K_FOREVER);
+	for (uint64_t remaining = BYTES_TO_BE_SENT; remaining > 0U;
+	     remaining -= BYTES_PER_PUBLISH) {
+		int err = zbus_chan_pub(&bm_channel, &msg, K_FOREVER);
+
+		if (err != 0) {
+			LOG_ERR("Benchmark publish failed: %d", err);
+			return;
+		}
 	}
 
 	uint64_t end_ns = GET_ARCH_TIME_NS();
-
 	uint64_t duration_ns = end_ns - start_ns;
+	atomic_val_t received = atomic_get(&count);
 
-	if (duration_ns == 0) {
-		LOG_ERR("Something wrong. Duration is zero!\n");
-		k_oops();
+	if (received != (atomic_val_t)BYTES_TO_BE_SENT) {
+		LOG_ERR("Benchmark delivery incomplete: expected %llu bytes, received %ld",
+			BYTES_TO_BE_SENT, received);
+		return;
 	}
+
+	if (duration_ns == 0U) {
+		LOG_ERR("Benchmark duration is zero");
+		return;
+	}
+
 	uint64_t i = ((BYTES_TO_BE_SENT * NSEC_PER_SEC) / MB(1)) / duration_ns;
 	uint64_t f = ((BYTES_TO_BE_SENT * NSEC_PER_SEC * 100) / MB(1) / duration_ns) % 100;
 
-	LOG_INF("Bytes sent = %llu, received = %lu", BYTES_TO_BE_SENT, atomic_get(&count));
+	LOG_INF("Bytes sent = %llu, received = %ld", BYTES_TO_BE_SENT, received);
 	LOG_INF("Average data rate: %llu.%lluMB/s", i, f);
 	LOG_INF("Duration: %llu.%09llus", duration_ns / NSEC_PER_SEC, duration_ns % NSEC_PER_SEC);
 
