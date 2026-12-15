@@ -119,7 +119,6 @@ LOG_MODULE_REGISTER(seu, CONFIG_SEU_LOG_LEVEL);
 #define INDEX_SEU_ERROR_1 (1)
 #define INDEX_SEU_ERROR_2 (2)
 #define INDEX_SEU_ERROR_3 (3)
-#define INDEX_SEU_ERROR_4 (4)
 
 /* Command buffer size */
 #define SEU_READ_RESPONSE_SIZE (4)
@@ -174,8 +173,8 @@ LOG_MODULE_REGISTER(seu, CONFIG_SEU_LOG_LEVEL);
 #define GET_SOURCE_ID(x)                        (FIELD_GET(GENMASK(16, 10), x))
 /* get response header EMIF error type */
 #define GET_EMIF_ERROR_TYPE(x)                  (FIELD_GET(GENMASK(9, 6), x))
-/* get response header EMIF DDR LSB */
-#define GET_EMIF_DDR_LSB(x)                     (FIELD_GET(GENMASK(5, 0), x))
+/* get EMIF DDR_ADDR_MSB from error data word bits [5:0] */
+#define GET_EMIF_DDR_MSB(x)                     (FIELD_GET(GENMASK(5, 0), x))
 /* set command header frame */
 #define SET_FRAME_CMD(x)                        (FIELD_PREP(GENMASK(10, 0), x))
 /* set command header sector address */
@@ -209,8 +208,8 @@ enum seu_commands {
 struct seu_private_data {
 	/* Semaphore used to signal from callback function */
 	struct k_sem semaphore;
-	/* SEU commands */
-	enum seu_commands seu_commands;
+	/* SEU command in progress */
+	enum seu_commands command;
 	/* Error status */
 	int32_t status;
 	/* SEU statistics */
@@ -418,8 +417,7 @@ static int handle_data(uint32_t *data, uint8_t mask, struct seu_intel_socfpga_da
 		emif_data->emif_id = GET_EMIF_ID(data[INDEX_SEU_ERROR_3]);
 		emif_data->source_id = GET_SOURCE_ID(data[INDEX_SEU_ERROR_3]);
 		emif_data->emif_error_type = GET_EMIF_ERROR_TYPE(data[INDEX_SEU_ERROR_3]);
-		emif_data->ddr_addr_msb = data[INDEX_SEU_ERROR_3];
-		emif_data->ddr_addr_lsb = GET_EMIF_DDR_LSB(data[INDEX_SEU_ERROR_4]);
+		emif_data->ddr_addr_msb = GET_EMIF_DDR_MSB(data[INDEX_SEU_ERROR_3]);
 		error_data = (void *)emif_data;
 		break;
 
@@ -465,7 +463,7 @@ static void seu_callback(uint32_t c_token, struct sip_svc_response *response)
 	resp_len = response->resp_data_size >> 2;
 
 	error_code = GET_SEU_ERR_READ_RES_HEADER_ERR_CODE(resp_data[INDEX_RESPONSE_HEADER]);
-	if (priv->seu_commands == READ_SEU_ERROR) {
+	if (priv->command == READ_SEU_ERROR) {
 		response_length =
 			GET_SEU_ERR_READ_RES_HEADER_LENGTH(resp_data[INDEX_RESPONSE_HEADER]);
 		if (error_code == 0) {
@@ -474,8 +472,7 @@ static void seu_callback(uint32_t c_token, struct sip_svc_response *response)
 				priv->seu_error_count = resp_data[INDEX_SEU_ERROR_1];
 				priv->status = error_code;
 			} else {
-				/* response length can be more then 4 incase of multiple errors */
-				/* but the same is not observed while testing */
+				/* READ_SEU_ERROR payload is 3 words; accept 4 for compatibility */
 				if (response_length == 3 || response_length == 4) {
 					if (ERROR_FRAME_DETECT(resp_data[INDEX_SEU_ERROR_2]) != 0) {
 						priv->status = error_code;
@@ -499,7 +496,7 @@ static void seu_callback(uint32_t c_token, struct sip_svc_response *response)
 			priv->status = error_code;
 		}
 
-	} else if (priv->seu_commands == READ_SEU_STATS) {
+	} else if (priv->command == READ_SEU_STATS) {
 		response_length =
 			GET_SEU_ERR_READ_RES_HEADER_LENGTH(resp_data[INDEX_RESPONSE_HEADER]);
 		if (error_code == 0 && response_length == 6) {
@@ -554,7 +551,11 @@ static int seu_send_sip_svc(uint32_t *cmd_addr, uint32_t cmd_size, uint32_t *res
 	if (trans_id < 0) {
 		LOG_ERR("SiP SVC send request fail");
 		k_free(cmd_addr);
-		goto sip_svc_client_close;
+		err = svc_client_close(priv->seu_data_ptr);
+		if (err != 0) {
+			LOG_ERR("Unregistering & Closing failed");
+		}
+		return trans_id;
 	}
 
 	err = k_sem_take(&priv->semaphore, K_FOREVER);
@@ -562,16 +563,15 @@ static int seu_send_sip_svc(uint32_t *cmd_addr, uint32_t cmd_size, uint32_t *res
 		LOG_ERR("Error in taking semaphore");
 	}
 
-sip_svc_client_close:
+	k_free(cmd_addr);
+
 	err = svc_client_close(priv->seu_data_ptr);
-	if (err) {
+	if (err != 0) {
 		LOG_ERR("Unregistering & Closing failed");
 		return err;
 	}
 
-	err = priv->status;
-
-	return err;
+	return priv->status;
 }
 
 int read_seu_error(struct seu_intel_socfpga_data *const seu_data, uint32_t *seu_error_count)
@@ -579,7 +579,7 @@ int read_seu_error(struct seu_intel_socfpga_data *const seu_data, uint32_t *seu_
 	uint32_t *cmd_addr = NULL, *resp_addr = NULL;
 	uint32_t cmd_size = (sizeof(uint32_t));
 	uint32_t resp_size = (sizeof(uint32_t) * SEU_READ_RESPONSE_SIZE);
-	struct seu_private_data priv;
+	struct seu_private_data priv = { 0 };
 	int ret = 0;
 
 	resp_addr = (uint32_t *)k_malloc(resp_size);
@@ -596,12 +596,16 @@ int read_seu_error(struct seu_intel_socfpga_data *const seu_data, uint32_t *seu_
 	}
 
 	cmd_addr[INDEX_CMD_0] = SET_FRAME_CMD(READ_SEU_ERROR_CMD);
-	priv.seu_commands = READ_SEU_ERROR;
+	priv.command = READ_SEU_ERROR;
 	priv.seu_data_ptr = seu_data;
 
 	ret = seu_send_sip_svc(cmd_addr, cmd_size, resp_addr, resp_size, &priv);
 
-	*seu_error_count = priv.seu_error_count;
+	if (ret != 0) {
+		*seu_error_count = 0;
+	} else {
+		*seu_error_count = priv.seu_error_count;
+	}
 	k_free(resp_addr);
 
 	return ret;
@@ -620,6 +624,7 @@ static void seu_delayed_work(struct k_work *work)
 		ret = read_seu_error(seu_data, &seu_error_count);
 		if (ret != 0) {
 			LOG_ERR("SEU read error failed! - %x", ret);
+			break;
 		}
 	} while (seu_error_count > 1);
 
@@ -765,7 +770,7 @@ static int intel_socfpga_insert_safe_seu_error(const struct device *dev,
 				SET_NUMBER_OF_INJECTION(error_frame->number_of_injection);
 	cmd_addr[INDEX_CMD_2] =
 		SET_CRAM_SEL_O(error_frame->cram_sel_0) | SET_CRAM_SEL_1(error_frame->cram_sel_1);
-	priv.seu_commands = INSERT_SAFE_SEU_ERROR;
+	priv.command = INSERT_SAFE_SEU_ERROR;
 	priv.seu_data_ptr = seu_data;
 
 	ret = seu_send_sip_svc(cmd_addr, cmd_size, resp_addr, resp_size, &priv);
@@ -815,7 +820,7 @@ static int intel_socfpga_insert_seu_error(const struct device *dev,
 	for (int index = 0; index <= error_frame->error_inject; index++) {
 		cmd_addr[INDEX_CMD_2 + index] = error_frame->frame[index].seu_frame_data;
 	}
-	priv.seu_commands = INSERT_SEU_ERROR;
+	priv.command = INSERT_SEU_ERROR;
 	priv.seu_data_ptr = seu_data;
 
 	ret = seu_send_sip_svc(cmd_addr, cmd_size, resp_addr, resp_size, &priv);
@@ -859,7 +864,7 @@ static int intel_socfpga_insert_ecc_error(const struct device *dev,
 	cmd_addr[INDEX_CMD_1] = SET_SECTOR_ADDR(ecc_error_frame->sector_address) |
 				SET_NUMBER_OF_ECC_INJECTION(ecc_error_frame->inject_type) |
 				SET_ECC_RAM_ID(ecc_error_frame->ram_id);
-	priv.seu_commands = INSERT_ECC_ERROR;
+	priv.command = INSERT_ECC_ERROR;
 	priv.seu_data_ptr = seu_data;
 
 	ret = seu_send_sip_svc(cmd_addr, cmd_size, resp_addr, resp_size, &priv);
@@ -902,7 +907,7 @@ static int intel_socfpga_read_seu_statistics(const struct device *dev, uint8_t s
 	cmd_addr[INDEX_CMD_0] = SET_FRAME_CMD(SEU_READ_STATS_CMD) |
 				SET_SEU_HEADER_LENGTH(SEU_READ_STATISTICS_LENGTH);
 	cmd_addr[INDEX_CMD_1] = SET_SECTOR_ADDR(sector);
-	priv.seu_commands = READ_SEU_STATS;
+	priv.command = READ_SEU_STATS;
 	priv.seu_data_ptr = seu_data;
 	ret = seu_send_sip_svc(cmd_addr, cmd_size, resp_addr, resp_size, &priv);
 	memcpy(seu_statistics, &priv.seu_statistics, sizeof(struct seu_statistics_data));

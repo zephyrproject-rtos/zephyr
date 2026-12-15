@@ -220,10 +220,8 @@ struct emif_err_data {
 	uint8_t source_id: 7;
 	/** EMIF error type */
 	uint8_t emif_error_type: 4;
-	/** MSB of DDR address */
+	/** DDR address MSB from error data bits [5:0] */
 	uint8_t ddr_addr_msb: 6;
-	/** LSB of DDR address */
-	uint32_t ddr_addr_lsb;
 };
 
 /**

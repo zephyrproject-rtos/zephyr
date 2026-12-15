@@ -74,6 +74,15 @@
 		status = "disabled";
 	};
 
+	/* Single Event Upsets (SEU) */
+	/* Intel Agilex5 specific Implementation */
+	seu: seu {
+		compatible = "intel,socfpga-seu";
+		interrupts = <GIC_SPI 7 IRQ_TYPE_LEVEL
+			      IRQ_DEFAULT_PRIORITY>;
+		interrupt-parent = <&gic>;
+	};
+
 	sdmmc: sdmmc@10808000 {
 		compatible = "cdns,sdhc";
 		reg = <0x10808000 0x1000>,
@@ -438,14 +447,5 @@
 	mem0: memory@80100000 {
 		reg = <0x80100000 DT_SIZE_M(8)>;
 		device_type = "memory";
-	};
-
-	/* Single Event Upsets (SEU) */
-	/* Intel Agilex5 specific Implementation */
-	seu: seu {
-		compatible = "intel,socfpga-seu";
-		interrupts = <GIC_SPI 7 IRQ_TYPE_LEVEL
-			      IRQ_DEFAULT_PRIORITY>;
-		interrupt-parent = <&gic>;
 	};
 };
