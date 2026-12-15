@@ -193,12 +193,12 @@ static inline uint64_t *pte_desc_table(uint64_t desc)
 	return (uint64_t *)address;
 }
 
-static inline bool is_desc_block_aligned(uint64_t desc, unsigned int level_size)
+static inline bool is_desc_block_aligned(uint64_t desc, uint64_t level_size)
 {
 	bool aligned = (desc & PTE_PHYSADDR_MASK & (level_size - 1)) == 0;
 
 	if (!aligned) {
-		MMU_DEBUG("misaligned desc 0x%016llx for block size 0x%x\n",
+		MMU_DEBUG("misaligned desc 0x%016llx for block size 0x%llx\n",
 			  desc, level_size);
 	}
 
@@ -315,7 +315,7 @@ static uint64_t *expand_to_table(uint64_t *pte, unsigned int level)
 
 		stride_shift = LEVEL_TO_VA_SIZE_SHIFT(level + 1);
 		for (i = 0U; i < Ln_XLAT_NUM_ENTRIES; i++) {
-			table[i] = desc | (i << stride_shift);
+			table[i] = desc | ((uint64_t)i << stride_shift);
 		}
 		table_usage(table, Ln_XLAT_NUM_ENTRIES);
 	} else {
