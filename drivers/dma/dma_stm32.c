@@ -333,6 +333,8 @@ int dma_stm32_zcfg_to_halcfg(const struct device *dma, const struct dma_config *
 
 LOG_MODULE_REGISTER(dma_stm32, CONFIG_DMA_LOG_LEVEL);
 
+#define DMA_STM32_DISABLE_TIMEOUT_US 1000
+
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v1)
 #define DT_DRV_COMPAT st_stm32_dma_v1
 #elif DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v2)
@@ -661,17 +663,9 @@ static int dma_stm32_get_periph_increment(enum dma_addr_adj increment,
 
 static int dma_stm32_disable_stream(DMA_TypeDef *dma, uint32_t id)
 {
-	int count = 0;
-
-	for (;;) {
-		if (stm32_dma_disable_stream(dma, id) == 0) {
-			return 0;
-		}
-		/* After trying for 5 seconds, give up */
-		if (count++ > (5 * 1000)) {
-			return -EBUSY;
-		}
-		k_sleep(K_MSEC(1));
+	if (!WAIT_FOR(stm32_dma_disable_stream(dma, id) == 0,
+		      DMA_STM32_DISABLE_TIMEOUT_US, k_busy_wait(1))) {
+		return -EBUSY;
 	}
 
 	return 0;
