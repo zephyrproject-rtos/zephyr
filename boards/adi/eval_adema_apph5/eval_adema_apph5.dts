@@ -7,7 +7,6 @@
 /dts-v1/;
 #include <st/h5/stm32h573Xi.dtsi>
 #include "eval_adema_apph5-pinctrl.dtsi"
-#include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
 	compatible = "adi,eval-adema-apph5";
@@ -47,28 +46,11 @@
 		};
 	};
 
-	control_gpios {
-		compatible = "gpio-keys";
-
-		gpio_drdy: gpio_drdy {
-			gpios = <&gpiob 2 GPIO_ACTIVE_HIGH>;
-			label = "ADC DREADY";
-		};
-
-		gpio_reset: gpio_reset {
-			gpios = <&gpiod 14 GPIO_ACTIVE_HIGH>;
-			label = "ADC RESET";
-		};
-
-		gpio_amp_pd: gpio_amp_pd {
-			gpios = <&gpiod 12 GPIO_ACTIVE_HIGH>;
-			label = "AMP Power Down";
-		};
-
-		gpio_stdby: gpio_stdby {
-			gpios = <&gpiod 13 GPIO_ACTIVE_HIGH>;
-			label = "Standby";
-		};
+	zephyr,user {
+		adc-drdy-gpios = <&gpiob 2 GPIO_ACTIVE_HIGH>;
+		adc-reset-gpios = <&gpiod 14 GPIO_ACTIVE_HIGH>;
+		amp-pd-gpios = <&gpiod 12 GPIO_ACTIVE_HIGH>;
+		standby-gpios = <&gpiod 13 GPIO_ACTIVE_HIGH>;
 	};
 };
 
