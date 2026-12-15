@@ -164,7 +164,7 @@ void arch_flush_local_fpu(void)
 		barrier_dsync_fence_full();
 
 		/* release ownership */
-		atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
+		(void)atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
 		DBG("disable", owner);
 
 		/* disable FPU access */
@@ -179,12 +179,12 @@ static void flush_owned_fpu(struct k_thread *thread)
 {
 	__ASSERT(read_daif() & DAIF_IRQ_BIT, "must be called with IRQs disabled");
 
-	int i;
+	unsigned int i;
 
 	/* search all CPUs for the owner we want */
 	unsigned int num_cpus = arch_num_cpus();
 
-	for (i = 0; i < num_cpus; i++) {
+	for (i = 0U; i < num_cpus; i++) {
 		if (atomic_ptr_get(&_kernel.cpus[i].arch.fpu_owner) != thread) {
 			continue;
 		}
@@ -279,7 +279,7 @@ static bool simulate_str_q_insn(struct arch_esf *esf)
 		uint32_t pimm = (insn >> 10) & 0xfff;
 
 		/* Zero the location as the above STR would have done */
-		*(__int128 *)(sp + pimm * 16) = 0;
+		*(__int128 *)(sp + ((uintptr_t)pimm * 16U)) = 0;
 
 		/* move to the next instruction */
 		pc++;
@@ -343,7 +343,7 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 			DBG("fpu_save", owner);
 		}
 		barrier_dsync_fence_full();
-		atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
+		(void)atomic_ptr_clear(&_current_cpu->arch.fpu_owner);
 	}
 
 	if (IS_ENABLED(CONFIG_ARM64_SVE) && exception_class == 0x19 &&
@@ -374,7 +374,7 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
 #endif
 
 	/* become new owner */
-	atomic_ptr_set(&_current_cpu->arch.fpu_owner, _current);
+	(void)atomic_ptr_set(&_current_cpu->arch.fpu_owner, _current);
 
 #ifdef CONFIG_ARM64_SVE
 	if (exception_class == 0x19) {
@@ -425,7 +425,7 @@ void z_arm64_fpu_trap(struct arch_esf *esf, uint32_t exception_class)
  * If current thread doesn't own the FP regs then it will trap on its
  * first access and then the actual FPU context switching will occur.
  */
-static void fpu_access_update(unsigned int exc_update_level)
+static void fpu_access_update(int exc_update_level)
 {
 	__ASSERT(read_daif() & DAIF_IRQ_BIT, "must be called with IRQs disabled");
 
@@ -484,7 +484,7 @@ int arch_float_disable(struct k_thread *thread)
 	if (thread != NULL) {
 		unsigned int key = arch_irq_lock();
 		/* Clear FP options to indicate FPU mode is disabled */
-		thread->base.user_options &= ~K_FP_REGS;
+		thread->base.user_options &= (uint16_t)~K_FP_REGS;
 
 #ifdef CONFIG_SMP
 		flush_owned_fpu(thread);
