@@ -859,7 +859,7 @@ static int put_bool(struct lwm2m_output_context *out, struct lwm2m_obj_path *pat
 #define SEN_BASE64_SIZE_T_MAX	((size_t) -1)
 
 /*
- * Encode a buffer into base64 format
+ * Length of a buffer encoded into base64 format without padding
  */
 static size_t base64_encoded_length(size_t slen)
 {
@@ -876,7 +876,13 @@ static size_t base64_encoded_length(size_t slen)
 	}
 
 	n *= 4;
-	return  n;
+
+	if ((slen % 3) != 0) {
+		/* The one or two padding characters are omitted */
+		n -= 3 - (slen % 3);
+	}
+
+	return n;
 }
 
 static bool json_base64_encode_data(struct json_out_formatter_data *fd, const char *buf)
