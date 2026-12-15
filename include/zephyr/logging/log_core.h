@@ -80,7 +80,7 @@ extern "C" {
 	Z_LOG_RESOLVED_LEVEL1(_level, _default)
 
 #define Z_LOG_RESOLVED_LEVEL1(_level, _default) \
-	__COND_CODE(_LOG_XXXX##_level, (_level), (_default))
+	(__COND_CODE(_LOG_XXXX##_level, (_level), (_default)))
 
 #define _LOG_XXXX0  _LOG_YYYY,
 #define _LOG_XXXX1  _LOG_YYYY,
