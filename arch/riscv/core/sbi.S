@@ -44,8 +44,14 @@
 	RV_I(	op   a7, (OFF_A7)(sp)	)
 #endif
 
-/* MTIMECMP base address from devicetree (hart 0) */
+/*
+* MTIMECMP base address from devicetree (hart 0). A platform without a machine timer has
+* no TIME extension, and its S-mode system timer has to interrupt S-mode by itself.
+*/
+#if DT_HAS_COMPAT_STATUS_OKAY(riscv_machine_timer)
+#define SBI_HAS_MTIMER 1
 #define MTIMECMP0  DT_REG_ADDR_BY_NAME(DT_INST(0, riscv_machine_timer), mtimecmp)
+#endif
 
 /* QEMU virt "sifive_test" device: write here to exit or reset QEMU */
 #define QEMU_TEST_FINISHER  0x00100000
@@ -110,8 +116,10 @@ SECTION_FUNC(TEXT, __m_mode_sbi_handler)
     li t0, SBI_EXT_BASE
     beq a7, t0, m_mode_ext_base
 
+#ifdef SBI_HAS_MTIMER
     li t0, SBI_EXT_TIME
     beq a7, t0, m_mode_ext_time
+#endif
 
 #ifdef CONFIG_QEMU_TARGET
     li t0, SBI_EXT_SRST
@@ -165,8 +173,10 @@ m_mode_base_probe:
     li a1, 1
     li t0, SBI_EXT_BASE
     beq a0, t0, m_mode_success
+#ifdef SBI_HAS_MTIMER
     li t0, SBI_EXT_TIME
     beq a0, t0, m_mode_success
+#endif
 #ifdef CONFIG_QEMU_TARGET
     li t0, SBI_EXT_SRST
     beq a0, t0, m_mode_success
@@ -174,6 +184,7 @@ m_mode_base_probe:
     li a1, 0
     j m_mode_success
 
+#ifdef SBI_HAS_MTIMER
 m_mode_ext_time:
     /* Dispatch on function ID in a6 */
     li t0, SBI_EXT_TIME_SET_TIMER
@@ -199,6 +210,7 @@ m_mode_ext_time:
     csrc mip, t0
 
     li a1, 0
+#endif /* SBI_HAS_MTIMER */
 m_mode_success:
     li a0, SBI_SUCCESS
     sr a0, OFF_A0(sp)    /* update saved a0/a1 so m_mode_return restores them */
@@ -228,6 +240,7 @@ m_mode_srst_loop:
 #endif /* CONFIG_QEMU_TARGET */
 
 m_mode_handle_interrupt:
+#ifdef SBI_HAS_MTIMER
     /* Clear sign bit to get the raw interrupt cause number */
     slli t0, t0, 1
     srli t0, t0, 1
@@ -254,6 +267,7 @@ m_mode_handle_interrupt:
     csrs mip, t0
 
     j m_mode_return
+#endif /* SBI_HAS_MTIMER */
 
 m_mode_unhandled:
 	/*
