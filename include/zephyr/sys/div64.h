@@ -422,7 +422,9 @@ static inline uint32_t sys_div64_recip_mod(uint64_t n, const struct sys_div64_re
 #if defined(Z_DIV64_PLAIN_RECIP)
 	return (uint32_t)(n % r->div);
 #else
-	return (uint32_t)n - ((uint32_t)sys_div64_recip_div(n, r) * r->div);
+	uint32_t quotient = (uint32_t)sys_div64_recip_div(n, r);
+
+	return (uint32_t)n - (quotient * r->div);
 #endif
 }
 
