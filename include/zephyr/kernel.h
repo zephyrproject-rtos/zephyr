@@ -7058,8 +7058,8 @@ enum _poll_states_bits {
 #define _POLL_EVENT_NUM_UNUSED_BITS \
 	(32 - (0 \
 	       + 8 /* tag */ \
-	       + _POLL_NUM_TYPES \
-	       + _POLL_NUM_STATES \
+	       + (int)_POLL_NUM_TYPES \
+	       + (int)_POLL_NUM_STATES \
 	       + 1 /* modes */ \
 	      ))
 
