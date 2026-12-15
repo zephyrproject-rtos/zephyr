@@ -31,7 +31,7 @@ static ALWAYS_INLINE unsigned int arch_irq_lock(void)
 	 * Return the whole DAIF register as key but use DAIFSET to disable
 	 * IRQs.
 	 */
-	key = read_daif();
+	key = (unsigned int)read_daif();
 	disable_irq();
 
 	return key;
