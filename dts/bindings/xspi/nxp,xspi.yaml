@@ -5,7 +5,9 @@ description: NXP XSPI controller
 
 compatible: "nxp,xspi"
 
-include: [spi-controller.yaml, pinctrl-device.yaml]
+include: [base.yaml, pinctrl-device.yaml]
+
+bus: spi
 
 properties:
   reg:
