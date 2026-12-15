@@ -40,6 +40,30 @@ extern "C" {
  */
 int mdns_responder_set_ext_records(const struct dns_sd_rec *records, size_t count);
 
+/**
+ * @brief Callback used while iterating over the external mDNS records.
+ *
+ * @param record An external record, as registered.
+ * @param user_data The pointer given to mdns_responder_foreach_ext_record().
+ */
+typedef void (*mdns_responder_ext_record_cb_t)(const struct dns_sd_rec *record, void *user_data);
+
+/**
+ * @brief Go through the records registered with mdns_responder_set_ext_records().
+ *
+ * Other threads can't replace or unregister the records during the walk: the
+ * callback runs with the lock held that mdns_responder_set_ext_records() takes.
+ * It must not call that function itself (if it does, the walk goes on over the
+ * array it started with), and should return quickly, since queries that need
+ * the records wait for it.
+ *
+ * @param cb A callback called for each record, in the order of the array.
+ * @param user_data A pointer passed to @p cb.
+ * @return The number of records the callback was called for, or -EINVAL if
+ *         @p cb is NULL.
+ */
+int mdns_responder_foreach_ext_record(mdns_responder_ext_record_cb_t cb, void *user_data);
+
 #if defined(CONFIG_MDNS_RESPONDER_RUNTIME_IFACE_CONTROL) || defined(__DOXYGEN__)
 /**
  * @brief Enable the mDNS responder on a specific network interface at runtime.
