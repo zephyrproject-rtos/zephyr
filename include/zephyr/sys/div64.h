@@ -48,12 +48,16 @@ extern "C" {
  * constant expression when a is. The leading "0 +" keeps GCC from giving
  * -Wint-in-bool-context when the result is cast to bool and a and b are
  * both multiplies.
+ *
+ * Z_DIV64_IS_CONST(n) is the condition alone, as a Boolean.
  */
 #if HAS_BUILTIN(__builtin_constant_p) && HAS_BUILTIN(__builtin_clz) && HAS_BUILTIN(__builtin_ctz)
 #define Z_DIV64_IF_CONST(n, a, b) (0 + (__builtin_constant_p(n) ? (a) : (b)))
+#define Z_DIV64_IS_CONST(n)       (__builtin_constant_p(n) ? true : false)
 #else
 #define Z_DIV64_NO_BUILTINS
 #define Z_DIV64_IF_CONST(n, a, b) (a)
+#define Z_DIV64_IS_CONST(n)       true
 #endif
 
 /* Plain division for a constant divisor */

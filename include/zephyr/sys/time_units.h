@@ -335,12 +335,12 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
 /* With Z_TMCVT_RT_CYC, a source rate that is not constant is the cycle rate */
 #define z_tmcvt_rt_32(__dv, __t, __from_hz, __to_hz, __const_hz, __round_up, __round_off)          \
 	((z_tmcvt_const_hz_is(__const_hz, Z_TMCVT_RT_CYC) &&                                       \
-	  !Z_DIV64_IF_CONST(__from_hz, true, false))                                               \
+	  !Z_DIV64_IS_CONST(__from_hz))                                                            \
 		 ? (uint32_t)z_tmcvt_cyc(__t, __to_hz, __round_up, __round_off, true)              \
 		 : z_tmcvt_gen_32(__dv, __t, __from_hz, __to_hz, __round_up, __round_off))
 #define z_tmcvt_rt_64(__dv, __t, __from_hz, __to_hz, __const_hz, __round_up, __round_off)          \
 	((z_tmcvt_const_hz_is(__const_hz, Z_TMCVT_RT_CYC) &&                                       \
-	  !Z_DIV64_IF_CONST(__from_hz, true, false))                                               \
+	  !Z_DIV64_IS_CONST(__from_hz))                                                            \
 		 ? z_tmcvt_cyc(__t, __to_hz, __round_up, __round_off, false)                       \
 		 : z_tmcvt_gen_64_slow(__dv, __t, __from_hz, __to_hz, __round_up, __round_off))
 #else
