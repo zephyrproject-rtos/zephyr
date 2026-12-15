@@ -27,7 +27,9 @@
 /**
  * @brief Generate new object type IDs based on a 4 letter string
  */
-#define K_OBJ_TYPE_ID_GEN(s)     ((s[0] << 24) | (s[1] << 16) | (s[2] << 8) | (s[3]))
+#define K_OBJ_TYPE_ID_GEN(s)                                \
+	(((uint32_t)(s)[0] << 24) | ((uint32_t)(s)[1] << 16) | \
+	 ((uint32_t)(s)[2] << 8) | (uint32_t)(s)[3])
 
 /* Known kernel object types */
 
