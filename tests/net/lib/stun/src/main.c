@@ -397,12 +397,10 @@ static const uint8_t rfc5769_mapped_ipv6[NET_IPV6_ADDR_SIZE] = {
  */
 static const uint8_t oversized_key[PSA_BITS_TO_BYTES(PSA_MAX_KEY_BITS) + 1U] = {0};
 
-/* Attribute types the codec does not define: long-term credentials (RFC 8489
- * section 18.3), TURN (RFC 8656 section 18), NAT behavior discovery (RFC 5780
- * section 7), and a comprehension-required type nobody assigns.
+/* Attribute types the codec does not define: TURN (RFC 8656 section 18), NAT
+ * behavior discovery (RFC 5780 section 7), and a comprehension-required type
+ * nobody assigns.
  */
-#define TEST_ATTR_PASSWORD_ALGORITHM  0x001dU
-#define TEST_ATTR_USERHASH            0x001eU
 #define TEST_ATTR_XOR_PEER_ADDRESS    0x0012U
 #define TEST_ATTR_XOR_RELAYED_ADDRESS 0x0016U
 #define TEST_ATTR_RESPONSE_ORIGIN     0x802bU
@@ -2981,10 +2979,10 @@ ZTEST(stun, test_integrity_attributes_byte_exact)
 	 * USERHASH, NONCE, REALM and PASSWORD-ALGORITHM (RFC 8489 section 18.3).
 	 */
 	const uint16_t long_term_types[] = {
-		TEST_ATTR_USERHASH,
+		STUN_ATTR_USERHASH,
 		STUN_ATTR_NONCE,
 		STUN_ATTR_REALM,
-		TEST_ATTR_PASSWORD_ALGORITHM,
+		STUN_ATTR_PASSWORD_ALGORITHM,
 	};
 	/* The transaction id of sha256_both_request runs from this byte up. */
 	static const uint8_t txid_first = 0xc0U;
@@ -3612,8 +3610,8 @@ ZTEST(stun, test_integrity_sha256_rfc8489_vector)
 
 	/* The long-term attributes are the caller's. */
 	zassert_equal(stun_unknown_attrs(&m, NULL, 0U, unknown, ARRAY_SIZE(unknown)), 2);
-	zassert_equal(unknown[0], TEST_ATTR_USERHASH, "USERHASH");
-	zassert_equal(unknown[1], TEST_ATTR_PASSWORD_ALGORITHM, "PASSWORD-ALGORITHM");
+	zassert_equal(unknown[0], STUN_ATTR_USERHASH, "USERHASH");
+	zassert_equal(unknown[1], STUN_ATTR_PASSWORD_ALGORITHM, "PASSWORD-ALGORITHM");
 }
 
 /* stun_long_term_key() computes the key that signs the sample request of
