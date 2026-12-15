@@ -146,8 +146,7 @@ extern const uintptr_t _irq_vector_table[];
 #define TEST_NUM_IRQS	CONFIG_NUM_IRQS
 #endif
 
-#define TEST_IRQ_TABLE_SIZE	(IRQ_TABLE_SIZE - \
-				 (CONFIG_NUM_IRQS - TEST_NUM_IRQS))
+#define TEST_IRQ_TABLE_SIZE	(TEST_NUM_IRQS - CONFIG_GEN_IRQ_START_VECTOR)
 #define IRQ_LINE(offset)	(TEST_NUM_IRQS - ((offset) + 1))
 #define TABLE_INDEX(offset)	(TEST_IRQ_TABLE_SIZE - ((offset) + 1))
 #define TRIG_CHECK_SIZE		6

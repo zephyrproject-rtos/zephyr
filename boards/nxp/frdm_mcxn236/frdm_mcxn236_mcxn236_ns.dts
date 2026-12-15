@@ -95,6 +95,10 @@
 	};
 };
 
+&fmu {
+	status = "okay";
+};
+
 &trng {
 	/* Disable TRNG in NS to avoid auto-enabling csprng_available option */
 	status = "disabled";

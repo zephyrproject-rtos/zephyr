@@ -129,13 +129,14 @@ struct st7701_config {
 	uint8_t gip_ef_len;
 	uint8_t pvgamctrl_len;
 	uint8_t nvgamctrl_len;
+	const pixel_format_t *supported_pixel_formats;
 };
 
 struct st7701_data {
 	uint16_t xres;
 	uint16_t yres;
 	uint8_t dsi_pixel_format;
-	enum display_pixel_format pixel_format;
+	pixel_format_t pixel_format;
 	enum display_orientation orientation;
 };
 
@@ -467,7 +468,7 @@ static void st7701_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = cfg->width;
 	capabilities->y_resolution = cfg->height;
-	capabilities->supported_pixel_formats = data->pixel_format;
+	capabilities->supported_pixel_formats = cfg->supported_pixel_formats;
 	capabilities->current_pixel_format = data->pixel_format;
 	capabilities->current_orientation = data->orientation;
 }
@@ -492,9 +493,16 @@ static int st7701_pm_action(const struct device *dev, enum pm_device_action acti
 }
 #endif
 
+static int st7701_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, st7701_api) = {
 	.blanking_on = st7701_blanking_on,
 	.blanking_off = st7701_blanking_off,
+	.write = st7701_write,
 	.set_brightness = st7701_set_brightness,
 	.get_capabilities = st7701_get_capabilities,
 };
@@ -512,14 +520,14 @@ static int st7701_init(const struct device *dev)
 			return -ENODEV;
 		}
 
-		ret = gpio_pin_configure_dt(&cfg->reset, GPIO_OUTPUT_INACTIVE);
+		ret = gpio_pin_configure_dt(&cfg->reset, GPIO_OUTPUT_ACTIVE);
 		if (ret < 0) {
 			LOG_ERR("Reset display failed! (%d)", ret);
 			return ret;
 		}
 
 		k_msleep(10);
-		ret = gpio_pin_set_dt(&cfg->reset, 1);
+		ret = gpio_pin_set_dt(&cfg->reset, 0);
 		if (ret < 0) {
 			LOG_ERR("Enable display failed! (%d)", ret);
 			return ret;
@@ -595,6 +603,9 @@ static int st7701_init(const struct device *dev)
 		     "devicetree property " #prop " is too long for " #field)
 
 #define ST7701_DEVICE(inst)                                                                        \
+	static const pixel_format_t st7701_pf_##inst[] = { \
+		DT_INST_PROP(inst, pixel_format) == MIPI_DSI_PIXFMT_RGB565 ? \
+			PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888, 0}; \
 	BUILD_ASSERT((DT_INST_PROP(inst, height) % 2) == 0,                                        \
 		     "Panel height must be even for the line setting encoding");                   \
 	ST7701_ASSERT_LEN(inst, bk3_ef, bk3_ef);                                                   \
@@ -687,12 +698,13 @@ static int st7701_init(const struct device *dev)
 		.gip_ef_len = DT_INST_PROP_LEN_OR(inst, gip_ef, 0),                                \
 		.pvgamctrl_len = DT_INST_PROP_LEN_OR(inst, pvgamctrl, 0),                          \
 		.nvgamctrl_len = DT_INST_PROP_LEN_OR(inst, nvgamctrl, 0),                          \
+		.supported_pixel_formats = st7701_pf_##inst, \
 	};                                                                                         \
 	static struct st7701_data st7701_data_##inst = {                                           \
 		.dsi_pixel_format = DT_INST_PROP(inst, pixel_format),                              \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(inst, st7701_pm_action);                                          \
-	DEVICE_DT_INST_DEFINE(inst, &st7701_init, PM_DEVICE_DT_INST_GET(inst), &st7701_data_##inst,\
+	DEVICE_DT_INST_DEFINE(inst, st7701_init, PM_DEVICE_DT_INST_GET(inst), &st7701_data_##inst, \
 			      &st7701_config_##inst, POST_KERNEL,                                  \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &st7701_api);
 

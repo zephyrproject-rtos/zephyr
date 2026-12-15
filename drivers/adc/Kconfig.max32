@@ -16,5 +16,6 @@ config ADC_MAX32_STREAM
 	select ADC_ASYNC
 	depends on ADC_MAX32
 	depends on DT_HAS_ADI_MAX32_ADC_B_ME18_ENABLED
+	depends on ADC_STREAM
 	help
 	  Use this configuration option to enable streaming ADC data via RTIO.

@@ -11,13 +11,14 @@ LOG_MODULE_REGISTER(net_ethernet_mgmt, CONFIG_NET_L2_ETHERNET_LOG_LEVEL);
 
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/ethernet_8021x.h>
 #include <zephyr/net/ethernet_mgmt.h>
 
 static inline bool is_hw_caps_supported(const struct device *dev,
 					struct net_if *iface,
 					enum ethernet_hw_caps caps)
 {
-	const struct ethernet_api *api = dev->api;
+	const struct ethernet_driver_api *api = dev->api;
 
 	if (!api->get_capabilities) {
 		return false;
@@ -32,7 +33,7 @@ static int ethernet_set_config(uint64_t mgmt_request,
 {
 	struct ethernet_req_params *params = (struct ethernet_req_params *)data;
 	const struct device *dev = net_if_get_device(iface);
-	const struct ethernet_api *api;
+	const struct ethernet_driver_api *api;
 	struct ethernet_config config = { 0 };
 	enum ethernet_config_type type;
 	int ret;
@@ -40,10 +41,6 @@ static int ethernet_set_config(uint64_t mgmt_request,
 	NET_ASSERT(dev != NULL);
 
 	api = dev->api;
-
-	if (!api) {
-		return -ENOENT;
-	}
 
 	if (!api->set_config) {
 		return -ENOTSUP;
@@ -232,7 +229,7 @@ static int ethernet_get_config(uint64_t mgmt_request,
 {
 	struct ethernet_req_params *params = (struct ethernet_req_params *)data;
 	const struct device *dev = net_if_get_device(iface);
-	const struct ethernet_api *api;
+	const struct ethernet_driver_api *api;
 	struct ethernet_config config = { 0 };
 	int ret = 0;
 	enum ethernet_config_type type;
@@ -240,10 +237,6 @@ static int ethernet_get_config(uint64_t mgmt_request,
 	NET_ASSERT(dev != NULL);
 
 	api = dev->api;
-
-	if (!api) {
-		return -ENOENT;
-	}
 
 	if (!api->get_config) {
 		return -ENOTSUP;
@@ -472,6 +465,30 @@ void ethernet_mgmt_raise_carrier_on_event(struct net_if *iface)
 void ethernet_mgmt_raise_carrier_off_event(struct net_if *iface)
 {
 	net_mgmt_event_notify(NET_EVENT_ETHERNET_CARRIER_OFF, iface);
+}
+
+static void raise_8021x_event(uint64_t mgmt_event, struct net_if *iface,
+			      const struct net_eth_8021x_status *status)
+{
+#if defined(CONFIG_NET_MGMT_EVENT_INFO)
+	net_mgmt_event_notify_with_info(mgmt_event, iface, status, sizeof(*status));
+#else
+	ARG_UNUSED(status);
+
+	net_mgmt_event_notify(mgmt_event, iface);
+#endif
+}
+
+void ethernet_mgmt_raise_8021x_authorized_event(struct net_if *iface,
+						const struct net_eth_8021x_status *status)
+{
+	raise_8021x_event(NET_EVENT_ETHERNET_8021X_AUTHORIZED, iface, status);
+}
+
+void ethernet_mgmt_raise_8021x_failed_event(struct net_if *iface,
+					    const struct net_eth_8021x_status *status)
+{
+	raise_8021x_event(NET_EVENT_ETHERNET_8021X_FAILED, iface, status);
 }
 
 void ethernet_mgmt_raise_vlan_enabled_event(struct net_if *iface, uint16_t tag)

@@ -264,7 +264,7 @@ static int lvgl_allocate_rendering_buffers(lv_display_t *display)
 
 #ifdef CONFIG_LV_Z_RUN_LVGL_ON_WORKQUEUE
 
-static K_THREAD_STACK_DEFINE(lvgl_workqueue_stack, CONFIG_LV_Z_LVGL_WORKQUEUE_STACK_SIZE);
+static K_KERNEL_STACK_DEFINE(lvgl_workqueue_stack, CONFIG_LV_Z_LVGL_WORKQUEUE_STACK_SIZE);
 static struct k_work_q lvgl_workqueue;
 static atomic_t lvgl_paused;
 
@@ -352,11 +352,26 @@ void lv_mem_monitor_core(lv_mem_monitor_t *mon_p)
 
 #if CONFIG_LV_Z_MEM_POOL_SYS_HEAP
 	struct sys_memory_stats stats;
+	size_t biggest_free_block;
+	int ret;
 
-	lvgl_heap_stats(&stats);
+	ret = lvgl_heap_stats(&stats);
+	if (ret < 0) {
+		LOG_WRN("Failed to get lvgl heap stats (%d)", ret);
+		return;
+	}
+	mon_p->total_size = stats.allocated_bytes + stats.free_bytes;
 	mon_p->used_pct =
 		(stats.allocated_bytes * 100) / (stats.allocated_bytes + stats.free_bytes);
 	mon_p->max_used = stats.max_allocated_bytes;
+	mon_p->free_size = stats.free_bytes;
+	ret = lvgl_heap_get_largest_free_block(&biggest_free_block);
+	if (ret == 0) {
+		mon_p->free_biggest_size = biggest_free_block;
+		mon_p->frag_pct = stats.free_bytes
+					  ? 100 - ((biggest_free_block * 100) / stats.free_bytes)
+					  : 0;
+	}
 #else
 	LOG_WRN_ONCE("Memory statistics only supported for CONFIG_LV_Z_MEM_POOL_SYS_HEAP");
 #endif /* CONFIG_LV_Z_MEM_POOL_SYS_HEAP */
@@ -444,7 +459,7 @@ int lvgl_init(void)
 
 	k_work_queue_init(&lvgl_workqueue);
 	k_work_queue_start(&lvgl_workqueue, lvgl_workqueue_stack,
-			   K_THREAD_STACK_SIZEOF(lvgl_workqueue_stack),
+			   K_KERNEL_STACK_SIZEOF(lvgl_workqueue_stack),
 			   CONFIG_LV_Z_LVGL_WORKQUEUE_PRIORITY, &lvgl_workqueue_cfg);
 
 	k_work_submit_to_queue(&lvgl_workqueue, &lvgl_work.work);

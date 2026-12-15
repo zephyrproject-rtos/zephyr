@@ -34,7 +34,8 @@
 
 static const struct arm_mmu_region mmu_regions[] = {
 	MMU_REGION_FLAT_ENTRY("vectors", CONFIG_KERNEL_VM_BASE, 0x1000,
-			      MT_STRONGLY_ORDERED | MPERM_R | MPERM_X),
+			      MT_NORMAL | MATTR_SHARED | MPERM_R | MPERM_X |
+			      MATTR_CACHE_OUTER_WB_nWA | MATTR_CACHE_INNER_WB_nWA),
 
 	IF_ENABLED(DT_HAS_COMPAT_STATUS_OKAY(microchip_aes_g1),
 		   (MMU_REGION_FLAT_ENTRY("aes", AES_BASE_ADDRESS, 0x100,
@@ -153,6 +154,14 @@ void soc_early_init_hook(void)
 		PMC_REGS->PMC_PCR = PMC_PCR_CMD_Msk | PMC_PCR_GCLKEN_Msk | PMC_PCR_EN_Msk |
 				    PMC_PCR_GCLKDIV(4) |
 				    PMC_PCR_GCLKCSS_ETHPLL | PMC_PCR_PID(ID_GMAC0);
+	}
+
+	/* Enable generic clock for GMAC1, frequency ETHPLL / (4 + 1) = 125MHz */
+	if (DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(gmac1))) {
+		PMC_REGS->PMC_PCR = PMC_PCR_PID(ID_GMAC1);
+		PMC_REGS->PMC_PCR = PMC_PCR_CMD_Msk | PMC_PCR_GCLKEN_Msk | PMC_PCR_EN_Msk |
+				    PMC_PCR_GCLKDIV(4) |
+				    PMC_PCR_GCLKCSS_ETHPLL | PMC_PCR_PID(ID_GMAC1);
 	}
 
 	/* Enable clock for USB subsystem */

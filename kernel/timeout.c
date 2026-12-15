@@ -27,7 +27,7 @@ static uint64_t curr_tick;
 static struct k_spinlock timeout_lock;
 
 /* Ticks left to process in the currently-executing sys_clock_announce() */
-static uint32_t announce_remaining;
+static sys_clock_ticks_t announce_remaining;
 
 /* CPU id currently inside sys_clock_announce_locked()'s firing loop, or -1
  * when no CPU is. The SMP early-return below ensures at most one CPU is in
@@ -69,7 +69,7 @@ static inline void inflight_mark_superseded(void)
 					       INFLIGHT_SUPERSEDED_BIT);
 }
 
-static uint32_t elapsed(void)
+static sys_clock_ticks_t elapsed(void)
 {
 	/*
 	 * While *this* CPU is executing sys_clock_announce_locked()'s firing
@@ -123,10 +123,10 @@ static uint32_t elapsed(void)
  * backend has to reproduce it: the backend only reports the delta to its
  * earliest pending timeout via z_timeout_q_next_expiry().
  */
-static uint32_t next_timeout(uint32_t ticks_elapsed)
+static sys_clock_ticks_t next_timeout(sys_clock_ticks_t ticks_elapsed)
 {
 	k_ticks_t next = z_timeout_q_next_expiry();
-	uint32_t dticks;
+	sys_clock_ticks_t dticks;
 
 	/*
 	 * sys_clock_announce() reports the ticks elapsed since the previous
@@ -151,7 +151,7 @@ static uint32_t next_timeout(uint32_t ticks_elapsed)
 	}
 
 	/* Otherwise wait until the timeout, relative to now (0 if due). */
-	dticks = (uint32_t)next;
+	dticks = (sys_clock_ticks_t)next;
 
 	return (dticks > ticks_elapsed) ? (dticks - ticks_elapsed) : 0;
 }
@@ -163,7 +163,7 @@ static uint32_t next_timeout(uint32_t ticks_elapsed)
  * timeout queue may have just drained (abort, end of announce); the add path
  * always has a pending timeout and calls sys_clock_set_timeout() directly.
  */
-static void reprogram_next(uint32_t ticks_elapsed)
+static void reprogram_next(sys_clock_ticks_t ticks_elapsed)
 {
 	if (IS_ENABLED(CONFIG_SYSTEM_CLOCK_SLOPPY_IDLE) &&
 	    z_timeout_q_next_expiry() == K_TICKS_FOREVER) {
@@ -189,7 +189,7 @@ k_ticks_t z_add_timeout(struct _timeout *to, _timeout_func_t fn, k_timeout_t tim
 	to->fn = fn;
 
 	K_SPINLOCK(&timeout_lock) {
-		uint32_t ticks_elapsed = 0;
+		sys_clock_ticks_t ticks_elapsed = 0;
 		bool has_elapsed = false;
 		k_ticks_t dticks;
 
@@ -277,6 +277,18 @@ int z_try_abort_timeout(struct _timeout *to)
 	return ret;
 }
 
+void z_timeout_wait_inflight_spin(const struct _timeout *to)
+{
+	/* Lockless: the announcing CPU clears the slot (under timeout_lock)
+	 * once the handler has returned. A stale read only costs another
+	 * round trip through z_try_abort_timeout().
+	 */
+	while (((uintptr_t)*(struct _timeout *volatile *)&inflight_timeout &
+		~INFLIGHT_SUPERSEDED_BIT) == (uintptr_t)to) {
+		arch_nop();
+	}
+}
+
 bool z_timeout_inflight_superseded(const struct _timeout *to)
 {
 	bool superseded = false;
@@ -322,9 +334,9 @@ k_ticks_t z_timeout_expires(const struct _timeout *timeout)
 }
 EXPORT_SYMBOL(z_timeout_expires);
 
-uint32_t z_get_next_timeout_expiry(void)
+k_ticks_t z_get_next_timeout_expiry(void)
 {
-	uint32_t ret = (uint32_t)K_TICKS_FOREVER;
+	k_ticks_t ret = K_TICKS_FOREVER;
 
 	K_SPINLOCK(&timeout_lock) {
 		/*
@@ -336,15 +348,15 @@ uint32_t z_get_next_timeout_expiry(void)
 		 */
 		if (IS_ENABLED(CONFIG_SYSTEM_CLOCK_SLOPPY_IDLE) &&
 		    z_timeout_q_next_expiry() == K_TICKS_FOREVER) {
-			ret = (uint32_t)K_TICKS_FOREVER;
+			ret = K_TICKS_FOREVER;
 		} else {
-			ret = next_timeout(elapsed());
+			ret = (k_ticks_t)next_timeout(elapsed());
 		}
 	}
 	return ret;
 }
 
-void sys_clock_announce_locked(uint32_t ticks, k_spinlock_key_t key)
+void sys_clock_announce_locked(sys_clock_ticks_t ticks, k_spinlock_key_t key)
 {
 	/* We release the lock around the callbacks below, so on SMP
 	 * systems someone might be already running the loop.  Don't
@@ -470,43 +482,6 @@ static inline int64_t z_vrfy_k_uptime_ticks(void)
 }
 #include <zephyr/syscalls/k_uptime_ticks_mrsh.c>
 #endif /* CONFIG_USERSPACE */
-
-k_timepoint_t sys_timepoint_calc(k_timeout_t timeout)
-{
-	k_timepoint_t timepoint;
-
-	if (K_TIMEOUT_EQ(timeout, K_FOREVER)) {
-		timepoint.tick = UINT64_MAX;
-	} else if (K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
-		timepoint.tick = 0;
-	} else {
-		k_ticks_t dt = timeout.ticks;
-
-		if (Z_IS_TIMEOUT_RELATIVE(timeout)) {
-			timepoint.tick = sys_clock_tick_get() + max(1, dt);
-		} else {
-			timepoint.tick = Z_TICK_ABS(dt);
-		}
-	}
-
-	return timepoint;
-}
-
-k_timeout_t sys_timepoint_timeout(k_timepoint_t timepoint)
-{
-	uint64_t now, remaining;
-
-	if (timepoint.tick == UINT64_MAX) {
-		return K_FOREVER;
-	}
-	if (timepoint.tick == 0) {
-		return K_NO_WAIT;
-	}
-
-	now = sys_clock_tick_get();
-	remaining = (timepoint.tick > now) ? (timepoint.tick - now) : 0;
-	return K_TICKS(remaining);
-}
 
 #ifdef CONFIG_ZTEST
 void z_impl_sys_clock_tick_set(uint64_t tick)

@@ -2,13 +2,15 @@
 
 # Copyright (c) 2023 Cypress Semiconductor Corporation (an Infineon company) or
 # an affiliate of Cypress Semiconductor Corporation
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
 #
 # SPDX-License-Identifier: Apache-2.0
 
 config I2C_INFINEON_CAT1_HAL
 	bool "Infineon CAT1 I2C HAL based driver"
 	default y
-	depends on DT_HAS_INFINEON_I2C_ENABLED
+	depends on DT_HAS_INFINEON_SCB_I2C_ENABLED || DT_HAS_INFINEON_I2C_ENABLED
 	depends on USE_INFINEON_LEGACY_HAL
 	select USE_INFINEON_I2C
 	select PINCTRL
@@ -18,7 +20,7 @@ config I2C_INFINEON_CAT1_HAL
 config I2C_INFINEON_CAT1_PDL
 	bool "Infineon CAT1 I2C PDL based driver"
 	default y
-	depends on DT_HAS_INFINEON_I2C_ENABLED
+	depends on DT_HAS_INFINEON_SCB_I2C_ENABLED || DT_HAS_INFINEON_I2C_ENABLED
 	depends on !USE_INFINEON_LEGACY_HAL
 	select USE_INFINEON_I2C
 	select PINCTRL
@@ -30,8 +32,10 @@ config I2C_INFINEON_BUS_RECOVERY
 	bool "Bus recovery support"
 	default y
 	depends on USE_INFINEON_I2C
-	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_INFINEON_I2C),scl-gpios)
-	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_INFINEON_I2C),sda-gpios)
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_INFINEON_SCB_I2C),scl-gpios) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_INFINEON_I2C),scl-gpios)
+	depends on $(dt_compat_any_has_prop,$(DT_COMPAT_INFINEON_SCB_I2C),sda-gpios) || \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_INFINEON_I2C),sda-gpios)
 	select I2C_BITBANG
 	help
 	  Enable Infineon I2C driver bus recovery support via GPIO bitbanging.
@@ -43,3 +47,14 @@ config I2C_INFINEON_CAT1_TARGET_BUF
 	default 64
 	help
 	  Buffer to receive data as an I2C Target.
+
+config I2C_INFINEON_DEPRECATED_COMPAT
+	bool
+	default y
+	depends on DT_HAS_INFINEON_I2C_ENABLED
+	help
+	  Set automatically when a devicetree node still uses the deprecated
+	  "infineon,i2c" compatible for the Infineon SCB in I2C mode.
+	  The driver raises a build warning while this is set.
+	  Enable the SCB's "infineon,scb-i2c" child node instead. The old
+	  compatible will be removed in a future release.

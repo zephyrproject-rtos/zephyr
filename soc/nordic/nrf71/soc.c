@@ -38,12 +38,43 @@
 #include <hal/nrf_lfxo.h>
 #include <hal/nrf_gpio.h>
 
-#include <approtect_setup.h>
+#include <lfxo_pixo.h>
 #include <wicr_setup.h>
 
 LOG_MODULE_REGISTER(soc, CONFIG_SOC_LOG_LEVEL);
 
 #define LFXO_NODE DT_NODELABEL(lfxo)
+
+#if defined(__ZEPHYR__) && DT_HAS_CHOSEN(zephyr_sram)
+#define NRF71_APP_SRAM      DT_CHOSEN(zephyr_sram)
+#define NRF71_REG_END(node) (DT_REG_ADDR(node) + DT_REG_SIZE(node))
+#define NRF71_NO_OVERLAP(a, b)                                                                     \
+	((DT_REG_ADDR(a) >= NRF71_REG_END(b)) || (NRF71_REG_END(a) <= DT_REG_ADDR(b)))
+
+/* Enabled reserved RAM regions must stay outside zephyr,sram */
+#define NRF71_OUTSIDE_APP_SRAM(label)                                                              \
+	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(label)),                                  \
+		    (NRF71_NO_OVERLAP(DT_NODELABEL(label), NRF71_APP_SRAM)), (1))
+
+BUILD_ASSERT(NRF71_OUTSIDE_APP_SRAM(kmu_push_area), "zephyr,sram overlaps the KMU push area");
+BUILD_ASSERT(NRF71_OUTSIDE_APP_SRAM(ipc_shm_area_cpuapp_cpuuma),
+	     "zephyr,sram overlaps the Wi-Fi IPC shared memory");
+BUILD_ASSERT(NRF71_OUTSIDE_APP_SRAM(radio_dma_region_default),
+	     "zephyr,sram overlaps the radio DMA region");
+BUILD_ASSERT(NRF71_OUTSIDE_APP_SRAM(vtf_region_default), "zephyr,sram overlaps the VTF region");
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_pwr_antswc)
+#if NRF_ERRATA_STATIC_CHECK(71, 159)
+#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE) || !defined(__ZEPHYR__)
+#define PWR_ANTSWC_REG (0x5010F780UL)
+#else
+#define PWR_ANTSWC_REG (0x4010F780UL)
+#endif /* CONFIG_TRUSTED_EXECUTION_NONSECURE */
+
+#define PWR_ANTSWC_ENABLE (0x3UL)
+#endif /* NRF_ERRATA_STATIC_CHECK(71, 159) */
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_pwr_antswc) */
 
 #if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
 #if !defined(CONFIG_SOC_SERIES_NRF71_SKIP_PREV_IMAGE_INIT)
@@ -255,10 +286,6 @@ int nordicsemi_nrf71_init(void)
 
 #if (defined(NRF_APPLICATION) && !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)) || \
 	!defined(__ZEPHYR__)
-#if defined(CONFIG_SOC_NRF7120_APPROTECT_BOOT_WORKAROUND)
-	approtect_setup();
-#endif
-
 #if defined(CONFIG_SOC_NRF7120_WICR_SETUP)
 	int ret = wicr_setup();
 
@@ -270,7 +297,12 @@ int nordicsemi_nrf71_init(void)
 
 #if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_pwr_antswc)
 	/* Power on the antenna switch before steering it or starting the Wi-Fi core. */
-	*(volatile uint32_t *)PWR_ANTSWC_REG |= PWR_ANTSWC_ENABLE;
+#if NRF_ERRATA_STATIC_CHECK(71, 159)
+	/* Workaround for Errata 159 */
+	if (NRF_ERRATA_DYNAMIC_CHECK(71, 159)) {
+		*(volatile uint32_t *)PWR_ANTSWC_REG |= PWR_ANTSWC_ENABLE;
+	}
+#endif
 #endif
 
 #if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf71_antsw)
@@ -308,6 +340,19 @@ int nordicsemi_nrf71_init(void)
 	nrf_lfxo_cload_set(NRF_LFXO,
 			(uint8_t)(DT_PROP(LFXO_NODE, load_capacitance_femtofarad) / 1000));
 #endif
+
+#if DT_NODE_HAS_PROP(LFXO_NODE, idac_init)
+	/* Must be set before the LFXO is requested */
+	nrf_lfxo_amplitude_ctrl_t ampl_ctrl;
+
+	nrf_lfxo_amplitude_control_get(NRF_LFXO, &ampl_ctrl);
+	ampl_ctrl.idac_init = DT_PROP(LFXO_NODE, idac_init);
+	nrf_lfxo_amplitude_control_set(NRF_LFXO, &ampl_ctrl);
+#endif
+
+#if defined(CONFIG_SOC_NRF71_LFXO_PIXO)
+	nrf71_lfxo_pixo_mirror_lock();
+#endif
 #endif /* (NRF_APPLICATION && !CONFIG_TRUSTED_EXECUTION_NONSECURE) || !__ZEPHYR__  */
 
 #ifdef __ZEPHYR__
@@ -328,5 +373,14 @@ void soc_reset_hook(void)
 {
 	SystemInit();
 	nordicsemi_nrf71_init();
+}
+#endif
+
+#if defined(__ZEPHYR__) && defined(CONFIG_SOC_LATE_INIT_HOOK)
+void soc_late_init_hook(void)
+{
+#if defined(CONFIG_SOC_NRF71_LFXO_PIXO)
+	nrf71_lfxo_pixo_switch_start();
+#endif
 }
 #endif

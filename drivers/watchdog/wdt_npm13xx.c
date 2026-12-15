@@ -37,6 +37,8 @@ struct wdt_npm13xx_data {
 
 static int wdt_npm13xx_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_npm1300_wdt, nordic_npm1304_wdt);
+
 	const struct wdt_npm13xx_config *config = dev->config;
 	struct wdt_npm13xx_data *data = dev->data;
 
@@ -49,6 +51,8 @@ static int wdt_npm13xx_setup(const struct device *dev, uint8_t options)
 
 static int wdt_npm13xx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_npm1300_wdt, nordic_npm1304_wdt);
+
 	const struct wdt_npm13xx_config *config = dev->config;
 	struct wdt_npm13xx_data *data = dev->data;
 	int ret;
@@ -66,6 +70,8 @@ static int wdt_npm13xx_disable(const struct device *dev)
 static int wdt_npm13xx_install_timeout(const struct device *dev,
 				       const struct wdt_timeout_cfg *timeout)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_npm1300_wdt, nordic_npm1304_wdt);
+
 	const struct wdt_npm13xx_config *config = dev->config;
 	struct wdt_npm13xx_data *data = dev->data;
 	uint8_t mode;
@@ -113,6 +119,8 @@ static int wdt_npm13xx_install_timeout(const struct device *dev,
 
 static int wdt_npm13xx_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_npm1300_wdt, nordic_npm1304_wdt);
+
 	const struct wdt_npm13xx_config *config = dev->config;
 
 	if (channel_id != 0) {
@@ -160,7 +168,7 @@ static int wdt_npm13xx_init(const struct device *dev)
 		.reset_gpios = GPIO_DT_SPEC_INST_GET_OR(n, reset_gpios, {0}),                      \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &wdt_npm13xx_init, NULL, &wdt_##partno##_data##n,                 \
+	DEVICE_DT_INST_DEFINE(n, wdt_npm13xx_init, NULL, &wdt_##partno##_data##n,                  \
 			      &wdt_##partno##_config##n, POST_KERNEL,                              \
 			      CONFIG_WDT_NPM13XX_INIT_PRIORITY, &wdt_npm13xx_api);
 

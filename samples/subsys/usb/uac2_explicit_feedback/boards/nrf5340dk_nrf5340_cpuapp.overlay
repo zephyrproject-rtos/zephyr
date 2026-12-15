@@ -24,7 +24,7 @@
 	hfclkaudio-frequency = <12288000>;
 };
 
-i2s_tx: &i2s0 {
+i2s_tx0: &i2s0 {
 	pinctrl-0 = <&i2s0_default_alt>;
 	pinctrl-names = "default";
 	clock-source = "ACLK";

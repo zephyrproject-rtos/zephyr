@@ -10,6 +10,7 @@
 #include "frdm_imxrt1152-pinctrl.dtsi"
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
 
 / {
 	compatible = "nxp,mimxrt1152";
@@ -20,9 +21,13 @@
 		led1 = &red_led;
 		led2 = &blue_led;
 		sw0 = &user_button;
-		i2s-codec-tx = &sai1;
-		i2s-tx = &sai1;
-		i2s-node0 = &sai1;
+		die-temp0 = &tmpsns;
+		i2s-tx0 = &sai1;
+		i2s-rxtx0 = &sai1;
+		pwm-led0 = &red_pwm_led;
+		pwm-led1 = &green_pwm_led;
+		watchdog0 = &wdog1;
+		rtc = &counter_rtc;
 	};
 
 	chosen {
@@ -51,6 +56,20 @@
 		blue_led: led-3 {
 			gpios = <&gpio11 11 GPIO_ACTIVE_HIGH>;
 			label = "User LED BLUE";
+		};
+	};
+
+	pwmleds {
+		compatible = "pwm-leds";
+
+		red_pwm_led: pwm-led-1 {
+			pwms = <&flexpwm1_pwm3 0 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
+			label = "User PWM LED RED";
+		};
+
+		green_pwm_led: pwm-led-2 {
+			pwms = <&flexpwm1_pwm3 1 PWM_MSEC(20) PWM_POLARITY_NORMAL>;
+			label = "User PWM LED GREEN";
 		};
 	};
 
@@ -88,6 +107,12 @@
 	status = "okay";
 };
 
+/* Arduino D0 (RX, GPIO_AD_03) and D1 (TX, GPIO_AD_02) on J10 */
+arduino_serial: &lpuart8 {
+	pinctrl-0 = <&pinmux_lpuart8>;
+	pinctrl-names = "default";
+};
+
 &green_led {
 	status = "okay";
 };
@@ -99,10 +124,10 @@
  * SAI1_RX_DATA00 is routed to a pad.
  */
 &lpi2c4 {
-	status = "okay";
 	pinctrl-0 = <&pinmux_lpi2c4>;
 	pinctrl-names = "default";
 	clock-frequency = <I2C_BITRATE_STANDARD>;
+	status = "okay";
 
 	audio_codec: wm8962@1a {
 		compatible = "wolfson,wm8962";
@@ -113,16 +138,16 @@
 	};
 };
 
-i2s_rx: &sai1 {
-	status = "okay";
+i2s_rx0: &sai1 {
 	pinctrl-0 = <&pinmux_sai1>;
 	pinctrl-names = "default";
 	mclk-output;
-	nxp,rx-sync-mode;
 	podf = <32>;
+	nxp,rx-sync-mode;
+	status = "okay";
 };
 
-i2s_tx: &sai1 {};
+i2s_tx0: &sai1 {};
 
 &edma0 {
 	status = "okay";
@@ -173,6 +198,79 @@ i2s_tx: &sai1 {};
 };
 
 &systick {
+	status = "okay";
+};
+
+/* ADC1 CH0A (GPIO_AD_06) is on J47-8 (A3), CH3A (GPIO_AD_12) on J47-4 (A1) */
+&lpadc1 {
+	pinctrl-0 = <&pinmux_lpadc1>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&tmpsns {
+	status = "okay";
+};
+
+&edma0 {
+	status = "okay";
+};
+
+/*
+ * LPI2C1 is on the Arduino header A4 (SDA, GPIO_AD_09) / A5 (SCL,
+ * GPIO_AD_08) of J47 and also reaches the PTN5150A Type-C controller.
+ */
+arduino_i2c: &lpi2c1 {
+	pinctrl-0 = <&pinmux_lpi2c1>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* LPI2C4 serves the PCAL6524 I/O expander and the WM8962 codec */
+&lpi2c4 {
+	pinctrl-0 = <&pinmux_lpi2c4>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	gpio_exp0: pcal6524@22 {
+		compatible = "nxp,pcal6524";
+		reg = <0x22>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <24>;
+		int-gpios = <&gpio3 26 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+	};
+};
+
+/*
+ * LPSPI1 is on the Arduino header D10-D13 (J11) and the mikroBUS socket
+ * (J12). The Wi-Fi module taps the same pads only through solder jumpers
+ * that ship open.
+ */
+arduino_spi: &lpspi1 {
+	pinctrl-0 = <&pinmux_lpspi1>;
+	pinctrl-names = "default";
+	dmas = <&edma0 0 36>, <&edma0 1 37>;
+	dma-names = "rx", "tx";
+	status = "okay";
+};
+
+/* The red and green user LEDs are on FLEXPWM1 PWM3 A and B */
+&flexpwm1_pwm3 {
+	pinctrl-0 = <&pinmux_flexpwm1_pwm3>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&wdog1 {
+	status = "okay";
+};
+
+&snvs_rtc {
+	status = "okay";
+};
+
+&counter_rtc {
 	status = "okay";
 };
 

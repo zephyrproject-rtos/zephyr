@@ -454,6 +454,9 @@ SECTIONS
     *(.rodata.*)
     *(.gnu.linkonce.r.*)
     *(.rodata1)
+#if defined(CONFIG_XTENSA_LIBC)
+    *(.clib.rodata)
+#endif
 
     . = ALIGN(4);
     #include <snippets-rodata.ld>
@@ -541,6 +544,9 @@ SECTIONS
     *(.gnu.linkonce.d.*)
     KEEP(*(.gnu.linkonce.d.*personality*))
     *(.data1)
+#if defined(CONFIG_XTENSA_LIBC)
+    *(.clib.data)
+#endif
     *(.sdata)
     *(.sdata.*)
     *(.gnu.linkonce.s.*)
@@ -590,6 +596,10 @@ SECTIONS
     *(.gnu.linkonce.b.*)
     *(COMMON)
     *(.sram.bss)
+#if defined(CONFIG_XTENSA_LIBC)
+    *(.clib.bss)
+    *(.clib.percpu.bss)
+#endif
 #ifdef CONFIG_CODE_DATA_RELOCATION
 #include <linker_sram_bss_relocate.ld>
 #endif

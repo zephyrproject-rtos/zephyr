@@ -17,6 +17,8 @@ set(QEMU_BOARD_FLAGS
   -m 4G
 )
 
+set(QEMU_SMP_FLAGS -smp cpus=${CONFIG_MP_MAX_NUM_CPUS})
+
 # Hexagon boots Zephyr as an H2 hypervisor guest.  QEMU loads H2's
 # "loadlinux" as -bios; H2 then boots the Zephyr ELF placed at the
 # guest load address via -device loader.

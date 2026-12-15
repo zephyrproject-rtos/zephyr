@@ -302,24 +302,19 @@ long xtensa_semihost_write(long fd, const char *buf, long len)
  *
  * @retval 0 All bytes read.
  * @retval len Nothing read (EOF or error).
- * @return Otherwise, the host return value for a partial read.
+ * @return Otherwise, the number of bytes not read.
  */
 long xtensa_semihost_read(long fd, void *buf, long len)
 {
 	long ret;
 
+	/* The host returns the number of bytes read. */
 	ret = (long)xtensa_semihost_call_3(fd, (uintptr_t)buf, len, XTENSA_SEMIHOST_READ);
-
-	/* semihost_read assumes that all bytes were read if ret == 0.
-	 * If ret == len, it means EOF was reached.
-	 */
-	if (ret == len) {
-		return 0;
-	} else if (ret <= 0) {
+	if (ret <= 0) {
 		return len;
-	} else {
-		return ret;
 	}
+
+	return len - ret;
 }
 
 /**

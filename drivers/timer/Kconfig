@@ -88,11 +88,35 @@ config SYSTEM_CLOCK_LOCK_FREE_COUNT
 	  cycle count accessor. This is needed for instrumenting spin lock
 	  hold times.
 
+config SYSTEM_CLOCK_LONG_WAIT_CAPABLE
+	bool
+	help
+	  Selected by a timer driver whose hardware counter is wider than
+	  32 bits, so it can honor a wait longer than the 32-bit tick range
+	  in a single programming rather than having long timeouts (or idle
+	  with nothing pending) split into periodic intermediate
+	  announcements. Select it only on drivers whose deadline math has
+	  been verified overflow-safe across the full SYS_CLOCK_MAX_WAIT
+	  range.
+
+config SYSTEM_CLOCK_LONG_WAIT
+	bool "Use 64-bit ticks on the system clock interface"
+	depends on TIMEOUT_64BIT
+	default y if SYSTEM_CLOCK_LONG_WAIT_CAPABLE
+	help
+	  Widen sys_clock_ticks_t (and SYS_CLOCK_MAX_WAIT) to 64 bits so a
+	  capable driver can program long waits without forced intermediate
+	  wake-ups. A counter wide enough to select the capability above
+	  already counts ticks in 64 bits internally, so this costs it
+	  nothing beyond the interface itself, whatever the register width
+	  of the CPU.
+
 # zephyr-keep-sorted-start
 source "drivers/timer/Kconfig.ambiq"
 source "drivers/timer/Kconfig.amd_tmrctr"
 source "drivers/timer/Kconfig.arcv2"
 source "drivers/timer/Kconfig.arm_arch"
+source "drivers/timer/Kconfig.aspeed"
 source "drivers/timer/Kconfig.cavs"
 source "drivers/timer/Kconfig.cc13xx_cc26xx_rtc"
 source "drivers/timer/Kconfig.cc23x0"
@@ -101,6 +125,7 @@ source "drivers/timer/Kconfig.cortex_m_systick"
 source "drivers/timer/Kconfig.esp32"
 source "drivers/timer/Kconfig.gecko"
 source "drivers/timer/Kconfig.hexagon"
+source "drivers/timer/Kconfig.hi3861"
 source "drivers/timer/Kconfig.infineon_aurix_stm"
 source "drivers/timer/Kconfig.infineon_lp"
 source "drivers/timer/Kconfig.it51xxx"
@@ -133,6 +158,7 @@ source "drivers/timer/Kconfig.renesas_rz"
 source "drivers/timer/Kconfig.renesas_rza2m"
 source "drivers/timer/Kconfig.riscv_machine"
 source "drivers/timer/Kconfig.riscv_supervisor"
+source "drivers/timer/Kconfig.rpi_pico"
 source "drivers/timer/Kconfig.rv32m1_lptmr"
 source "drivers/timer/Kconfig.sam0_rtc"
 source "drivers/timer/Kconfig.silabs"
@@ -143,7 +169,8 @@ source "drivers/timer/Kconfig.sy1xx_sys_timer"
 source "drivers/timer/Kconfig.system_timer_lpm"
 source "drivers/timer/Kconfig.ti_dm_timer"
 source "drivers/timer/Kconfig.ti_rti_timer"
-source "drivers/timer/Kconfig.wch_ch32v00x"
+source "drivers/timer/Kconfig.wch_systick"
+source "drivers/timer/Kconfig.wch_systick_ch32v10x"
 source "drivers/timer/Kconfig.x86"
 source "drivers/timer/Kconfig.xlnx_psttc"
 source "drivers/timer/Kconfig.xtensa"

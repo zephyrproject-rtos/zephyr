@@ -21,6 +21,20 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default "$(DT_MSPM0_MCLK_CPU_FREQ)" if !SOC_SERIES_MSPM33C
 
 config SYSCON_INIT_PRIORITY
-	default 20 if CLOCK_CONTROL_MSPM0
+	default 20
+
+if CPU_HAS_ICACHE
+
+configdefault CACHE_MANAGEMENT
+	default y
+
+choice CACHE_TYPE
+	default EXTERNAL_CACHE
+endchoice
+
+endif # CPU_HAS_ICACHE
+
+config SYSCON
+	default y if PM || POWEROFF
 
 endif # SOC_FAMILY_TI_MSPM

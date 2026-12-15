@@ -22,6 +22,7 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME, LOG_LEVEL);
 #include <zephyr/net/ethernet.h>
 #include <ethernet/eth_stats.h>
 #include <zephyr/drivers/pinctrl.h>
+#include <zephyr/dt-bindings/ethernet/phy_connection_type.h>
 #include <zephyr/net/phy.h>
 #include "r_ether_api.h"
 #include "r_ether.h"
@@ -39,7 +40,9 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME, LOG_LEVEL);
 	(ETHER_EESR_EVENT_MASK_RFOF | ETHER_EESR_EVENT_MASK_RDE | ETHER_EESR_EVENT_MASK_FR |       \
 	 ETHER_EESR_EVENT_MASK_TFUF | ETHER_EESR_EVENT_MASK_TDE | ETHER_EESR_EVENT_MASK_TC)
 
-BUILD_ASSERT(DT_INST_ENUM_IDX(0, phy_connection_type) <= 1, "Invalid PHY connection setting");
+BUILD_ASSERT((DT_INST_ENUM_IDX(0, phy_connection_type) == ETHERNET_PHY_CONN_TYPE_MII) ||
+		     (DT_INST_ENUM_IDX(0, phy_connection_type) == ETHERNET_PHY_CONN_TYPE_RMII),
+	     "Invalid PHY connection setting");
 
 void renesas_ra_eth_callback(ether_callback_args_t *p_args);
 static void renesas_ra_eth_buffer_init(const struct device *dev);
@@ -192,6 +195,9 @@ static void phy_link_state_changed(const struct device *pdev, struct phy_link_st
 				   void *user_data)
 {
 	const struct device *dev = (struct device *)user_data;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct renesas_ra_eth_context *ctx = dev->data;
 	R_ETHERC0_Type *p_reg_etherc;
 
@@ -258,6 +264,9 @@ static void renesas_ra_eth_initialize(struct net_if *iface)
 {
 	fsp_err_t err;
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct renesas_ra_eth_context *ctx = dev->data;
 	const struct renesas_ra_eth_config *cfg = dev->config;
 
@@ -289,6 +298,8 @@ static void renesas_ra_eth_initialize(struct net_if *iface)
 
 static int renesas_ra_eth_tx(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct renesas_ra_eth_context *ctx = dev->data;
 	uint16_t len = net_pkt_get_len(pkt);
 	uint8_t *tx_buf;
@@ -332,12 +343,14 @@ static int renesas_ra_eth_tx(const struct device *dev, struct net_pkt *pkt)
 static const struct device *renesas_ra_eth_get_phy(const struct device *dev,
 						   struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct renesas_ra_eth_config *config = dev->config;
 
 	return config->phy_dev;
 }
 
-static const struct ethernet_api api_funcs = {
+static DEVICE_API(ethernet, api_funcs) = {
 	.iface_api.init = renesas_ra_eth_initialize,
 	.get_capabilities = renesas_ra_eth_get_capabilities,
 	.get_phy = renesas_ra_eth_get_phy,
@@ -398,6 +411,9 @@ static void renesas_ra_eth_thread(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	const struct device *dev = p1;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct net_if *iface;
 	int res;
 	struct net_pkt *pkt = NULL;
@@ -422,6 +438,8 @@ static void renesas_ra_eth_thread(void *p1, void *p2, void *p3)
 /* Bindings to the platform */
 int renesas_ra_eth_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct renesas_ra_eth_context *ctx = dev->data;
 	const struct renesas_ra_eth_config *cfg = dev->config;
 	int ret;
@@ -437,10 +455,10 @@ int renesas_ra_eth_init(const struct device *dev)
 	}
 
 	switch (DT_INST_ENUM_IDX(0, phy_connection_type)) {
-	case 0: /* mii */
+	case ETHERNET_PHY_CONN_TYPE_MII:
 		R_PMISC->PFENET = (uint8_t)(0x1 << R_PMISC_PFENET_PHYMODE0_Pos);
 		break;
-	case 1: /* rmii */
+	case ETHERNET_PHY_CONN_TYPE_RMII:
 		R_PMISC->PFENET = (uint8_t)(0x0 << R_PMISC_PFENET_PHYMODE0_Pos);
 		break;
 	default:

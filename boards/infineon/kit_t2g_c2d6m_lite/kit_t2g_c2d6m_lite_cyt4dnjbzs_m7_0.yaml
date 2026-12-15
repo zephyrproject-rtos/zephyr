@@ -15,8 +15,11 @@ toolchain:
   - gnuarmemb
 supported:
   - adc
+  - can
+  - counter
   - gpio
   - i2c
   - pwm
   - uart
+  - watchdog
 vendor: infineon

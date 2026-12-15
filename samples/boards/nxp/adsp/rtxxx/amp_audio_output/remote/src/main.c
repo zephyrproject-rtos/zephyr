@@ -65,7 +65,7 @@ int main(void)
 	struct audio_codec_cfg audio_cfg;
 	int ret;
 	uint32_t tx_idx;
-	const struct device *dev_i2s = DEVICE_DT_GET(DT_ALIAS(i2s_tx));
+	const struct device *dev_i2s = DEVICE_DT_GET(DT_ALIAS(i2s_tx0));
 	const struct device *const codec_dev = DEVICE_DT_GET(DT_NODELABEL(audio_codec));
 
 	printk("[DSP] Hello World! %s\n", CONFIG_BOARD_TARGET);

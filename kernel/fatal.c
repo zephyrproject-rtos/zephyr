@@ -7,6 +7,7 @@
 #include <zephyr/kernel.h>
 
 #include <kernel_internal.h>
+#include <ksmp.h>
 #include <zephyr/sys/__assert.h>
 #include <zephyr/arch/cpu.h>
 #include <zephyr/arch/exception.h>
@@ -39,6 +40,15 @@ __weak void k_sys_fatal_error_handler(unsigned int reason,
 				      const struct arch_esf *esf)
 {
 	ARG_UNUSED(esf);
+
+	/*
+	 * The logs are flushed with the other CPUs parked, so that no thread
+	 * resumes there and mixes its output with the flush. A log message
+	 * being printed on another CPU is finished first, as parking that CPU
+	 * would cut the message short.
+	 */
+	LOG_PANIC_PREPARE();
+	z_fatal_pause_cpus();
 	LOG_PANIC();
 
 #if CONFIG_RESET_ON_FATAL_ERROR
@@ -85,6 +95,7 @@ static const char *reason_to_str(unsigned int reason)
 /* LCOV_EXCL_START */
 FUNC_NORETURN void k_fatal_halt(unsigned int reason)
 {
+	z_fatal_pause_cpus();
 	arch_system_halt(reason);
 }
 /* LCOV_EXCL_STOP */

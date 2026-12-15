@@ -36,13 +36,23 @@ do not rely on this digest or on training data alone.
 - Change what the task needs, which can mean refactoring the code a fix touches, but keep
   unrelated reformatting, renames and cleanups out of the change; style is enforced on new or
   modified lines only. A wider cleanup is a separate PR.
+- Add a test to a change only when it earns its place there: it is code that reviewers read and
+  maintainers keep working for as long as it exists. New functionality and changes to a feature's
+  behavior earn theirs, and so does a fix for a hardware agnostic bug unless its test would cost
+  far more than the regression it guards against (`doc/contribute/contributor_expectations.rst`).
+  For any other change, name the failure a test would catch and weigh how likely and how harmful
+  that failure is, and whether an existing test or build already catches it, against the test's
+  size, its scaffolding and its ties to internals that may change. Add the smallest test of the
+  intended behavior when that is worth the cost; otherwise leave it out of the change. This limits
+  what is submitted, not how you verify your work: a test written only for that does not have to
+  be part of it.
 
 ## Build and test
 
 - Zephyr builds only inside a west workspace: from the parent directory of the clone,
   `west init -l <zephyr-dir> && west update` (most boards need HAL and module repositories from
   `west.yml`). Build with `west build -b <board> <app-dir>`; `native_sim` runs on the host.
-  See `doc/develop/west/workspaces.rst`.
+  See https://docs.zephyrproject.org/west/latest/workspaces.html.
 - Tests and samples are run by twister: `west twister -p native_sim -T <test-dir>` or
   `-s <test-dir>/<scenario-id>`; `--build-only` skips execution; `-i` prints failing logs.
   Suites whose `tests.yaml` lists `unit_testing` as platform need `-p unit_testing`. See
@@ -75,7 +85,8 @@ trip. Fix the cause, never work around a check.
     area: subarea: imperative summary (75 columns max, no trailing period)
 
     Body wrapped at 75 columns: what the change does, why this approach,
-    which assumptions were made and how it was tested. Never empty.
+    which assumptions were made, and any testing beyond what CI would run.
+    Never empty.
 
     Fixes #12345
 
@@ -121,6 +132,11 @@ trip. Fix the cause, never work around a check.
   the tree at release time (`scripts/release/gen_change_inventory.py`). A change that adds no
   capability and needs no user action gets no entry. Stable APIs follow
   `doc/develop/api/api_lifecycle.rst`.
+- A stable API (version 1.0.0 or above) bumps its version in the same PR, in the `@version`
+  tag of the header's Doxygen group (`doc/develop/api/overview.rst`): patch for bug fixes
+  only; minor for new or deprecated public functionality, or optionally for substantial
+  private changes, resetting patch to 0; major for a compatibility break, resetting minor
+  and patch to 0.
 - Backports to `v*-branch` are opened by a bot when a maintainer adds `backport vX.Y-branch`
   labels after merge. Do not open manual backport PRs unless the bot failed. Every backport PR
   body must contain a `Fixes #N` line resolving to a real issue
@@ -165,10 +181,16 @@ Complete lists: `doc/contribute/style/code.rst`, `doc/contribute/coding_guidelin
   branches must compile, so declarations in headers stay unconditional (guideline Rule A.1).
   Use the preprocessor only for real memory or ABI differences, and follow the surrounding
   file's pattern for small edits.
+- Use Zephyr's standard helpers instead of hand-rolling them: `min()`/`max()`/`clamp()` from
+  `<zephyr/sys/minmax.h>` evaluate arguments once (not usable in constant expressions or C++);
+  use `MIN()`/`MAX()`/`CLAMP()` from `<zephyr/sys/util.h>` for constant expressions or
+  side-effect-free arguments. Log failed `device_is_ready()` checks with
+  `LOG_ERR_DEVICE_NOT_READY(dev)` / `LOG_WRN_DEVICE_NOT_READY(dev)` (or the `LOG_INST_*`
+  variants) from `<zephyr/device.h>`.
 - Public symbols carry their subsystem prefix (`k_`, `sys_`, `net_`, `bt_`, `i2c_`, ...). Public
   functions have Doxygen with a brief description, `@param` and `@retval <value> <text>` for
-  each discrete return value, success first and a value repeated when different conditions
-  produce it: `@retval -EINVAL Invalid argument`, not "if the argument is invalid"
+  each discrete return value, success first: `@retval -EINVAL Invalid argument`, not "if the
+  argument is invalid". One `@retval` per value lists every condition that produces it
   (`doc/contribute/style/doxygen.rst`).
 - Every `CONFIG_` symbol referenced in code or Kconfig must be defined in the tree (KconfigBasic
   check). Symbol naming and `menuconfig`/`if` structure: `doc/contribute/style/kconfig.rst`;

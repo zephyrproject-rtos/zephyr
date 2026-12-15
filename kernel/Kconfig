@@ -96,6 +96,16 @@ config MUTEX_DEADLOCK_DETECT
 	  idle thread's priority, which disables priority inheritance (and
 	  this detection along with it).
 
+config MUTEX_VALIDATE
+	bool "Mutex initialization checks"
+	depends on ASSERT
+	depends on MULTITHREADING
+	default y if TEST && !ZTEST_BENCHMARK
+	help
+	  Add an initialization sentinel to struct k_mutex. k_mutex_lock()
+	  and k_mutex_unlock() assert if the mutex was never initialized,
+	  and k_mutex_init() asserts if the mutex is locked.
+
 config PRIORITY_CEILING
 	int "Priority inheritance ceiling"
 	default -128
@@ -1129,6 +1139,13 @@ config KERNEL_WHOLE_ARCHIVE
 	help
 	  This option forces every object file in the libkernel.a archive
 	  to be included, rather than searching the archive for required object files.
+
+config TOOLCHAIN_HAS_CRT_CTOR_MARKERS
+	bool
+	help
+	  The toolchain's crtbegin.o and crtend.o contain boundary markers
+	  in their .ctors sections. Exclude these sections when collecting
+	  callable initializers.
 
 config TOOLCHAIN_SUPPORTS_STATIC_INIT_GNU
 	# As of today, we don't know of any toolchains that don't create

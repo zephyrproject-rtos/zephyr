@@ -11,6 +11,7 @@
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/mipi_dsi.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(otm8009a, CONFIG_DISPLAY_LOG_LEVEL);
@@ -26,13 +27,14 @@ struct otm8009a_config {
 	uint16_t height;
 	uint8_t channel;
 	uint16_t rotation;
+	const pixel_format_t *supported_pixel_formats;
 };
 
 struct otm8009a_data {
 	uint16_t xres;
 	uint16_t yres;
 	uint8_t dsi_pixel_format;
-	enum display_pixel_format pixel_format;
+	pixel_format_t pixel_format;
 	enum display_orientation orientation;
 };
 
@@ -599,10 +601,30 @@ static void otm8009a_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = cfg->width;
 	capabilities->y_resolution = cfg->height;
-	capabilities->supported_pixel_formats = data->pixel_format;
+	capabilities->supported_pixel_formats = cfg->supported_pixel_formats;
 	capabilities->current_pixel_format = data->pixel_format;
 	capabilities->current_orientation = data->orientation;
 }
+
+#ifdef CONFIG_PM_DEVICE
+static int otm8009a_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	int ret;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		ret = otm8009a_dcs_write(dev, MIPI_DCS_EXIT_SLEEP_MODE, NULL, 0);
+		break;
+	case PM_DEVICE_ACTION_SUSPEND:
+		ret = otm8009a_dcs_write(dev, MIPI_DCS_ENTER_SLEEP_MODE, NULL, 0);
+		break;
+	default:
+		return -ENOTSUP;
+	}
+
+	return ret;
+}
+#endif
 
 static DEVICE_API(display, otm8009a_api) = {
 	.blanking_on = otm8009a_blanking_on,
@@ -699,6 +721,9 @@ static int otm8009a_init(const struct device *dev)
 }
 
 #define OTM8009A_DEVICE(inst)									\
+	static const pixel_format_t otm8009a_formats_##inst[] = {				\
+		(DT_INST_PROP(inst, pixel_format) == MIPI_DSI_PIXFMT_RGB565)			\
+			? PIXEL_FORMAT_RGB_565 : PIXEL_FORMAT_RGB_888, 0};			\
 	static const struct otm8009a_config otm8009a_config_##inst = {				\
 		.mipi_dsi = DEVICE_DT_GET(DT_INST_BUS(inst)),					\
 		.reset = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),			\
@@ -708,12 +733,14 @@ static int otm8009a_init(const struct device *dev)
 		.height = DT_INST_PROP(inst, height),						\
 		.channel = DT_INST_REG_ADDR(inst),						\
 		.rotation = DT_INST_PROP(inst, rotation),					\
+		.supported_pixel_formats = otm8009a_formats_##inst,				\
 	};											\
 	static struct otm8009a_data otm8009a_data_##inst = {					\
 		.dsi_pixel_format = DT_INST_PROP(inst, pixel_format),				\
 	};											\
-	DEVICE_DT_INST_DEFINE(inst, &otm8009a_init, NULL, &otm8009a_data_##inst,		\
-			      &otm8009a_config_##inst, POST_KERNEL,				\
+	PM_DEVICE_DT_INST_DEFINE(inst, otm8009a_pm_action);                                     \
+	DEVICE_DT_INST_DEFINE(inst, otm8009a_init, PM_DEVICE_DT_INST_GET(inst),			\
+			      &otm8009a_data_##inst, &otm8009a_config_##inst, POST_KERNEL,	\
 			      CONFIG_DISPLAY_OTM8009A_INIT_PRIORITY, &otm8009a_api);		\
 
 DT_INST_FOREACH_STATUS_OKAY(OTM8009A_DEVICE)

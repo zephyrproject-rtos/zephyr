@@ -37,7 +37,7 @@
 		#address-cells = <1>;
 		#size-cells = <0>;
 
-		cpu0: cpu0@0 {
+		cpu0: cpu@0 {
 			compatible = "intel,ish", "intel,x86";
 			reg = <0>;
 			device_type = "cpu";

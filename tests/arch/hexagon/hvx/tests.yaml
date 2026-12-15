@@ -1,0 +1,9 @@
+tests:
+  arch.hexagon.hvx:
+    arch_allow: hexagon
+    filter: CONFIG_CPU_HAS_HEXAGON_HVX
+    integration_platforms:
+      - qemu_hexagon/qemu_hexagon_virt
+    tags:
+      - hvx
+      - context_switch

@@ -8,13 +8,13 @@ if BT_LL_SW_SPLIT
 config BT_LLL_VENDOR_NORDIC
 	bool "Use Nordic LLL"
 	depends on SOC_COMPATIBLE_NRF
+	depends on !BT_LLL_VENDOR_BSIM
 	depends on !$(dt_nodelabel_enabled,timer0)
 	depends on !$(dt_nodelabel_enabled,rtc0)
 
 	select BT_CTLR_ENTROPY_SUPPORT
 	select ENTROPY_NRF5_RNG if BT_CTLR_ENTROPY && !SOC_COMPATIBLE_NRF54LX
 	select ENTROPY_NRF5_BIAS_CORRECTION if ENTROPY_NRF5_RNG
-	select EXPERIMENTAL if !ENTROPY_HAS_DRIVER
 
 	select BT_HAS_HCI_VS
 	select BT_HCI_VS_FATAL_ERROR_SUPPORT
@@ -101,6 +101,40 @@ config BT_LLL_VENDOR_OPENISA
 	default y
 	help
 	  Use OpenISA Lower Link Layer implementation.
+
+config BT_LLL_VENDOR_BSIM
+	bool "Use BabbleSim LLL"
+	depends on $(dt_compat_enabled,$(DT_COMPAT_ZEPHYR_BSIM_2G4_RADIO))
+	depends on ARCH_POSIX
+
+	select BT_CTLR_ENTROPY_SUPPORT
+	select BT_HAS_HCI_VS
+	select BT_CTLR_CRYPTO_SUPPORT
+	select BT_CTLR_LE_ENC_SUPPORT if BT_CTLR_CRYPTO
+	select BT_CTLR_CONN_PARAM_REQ_SUPPORT
+	select BT_CTLR_EXT_REJ_IND_SUPPORT
+	select BT_CTLR_PER_INIT_FEAT_XCHG_SUPPORT
+	select BT_CTLR_DATA_LEN_UPDATE_SUPPORT
+	select BT_CTLR_EXT_SCAN_FP_SUPPORT
+	select BT_CTLR_PHY_2M_SUPPORT
+	select BT_CTLR_PHY_UPDATE_SUPPORT
+	select BT_CTLR_CHAN_SEL_2_SUPPORT
+	select BT_CTLR_CONN_RSSI_SUPPORT
+	select BT_CTLR_XTAL_ADVANCED_SUPPORT
+	select BT_CTLR_SCHED_ADVANCED_SUPPORT
+	select BT_CTLR_ULL_LLL_PRIO_SUPPORT
+
+	select BT_TICKER_UPDATE if BT_BROADCASTER || BT_CONN
+	select BT_TICKER_NEXT_SLOT_GET if BT_CENTRAL
+	select BT_TICKER_NEXT_SLOT_GET_MATCH if BT_CENTRAL
+	select BT_TICKER_CNTR_FREE_RUNNING
+
+	help
+	  Use the BabbleSim Lower Link Layer implementation, which runs on the
+	  packet level 2.4GHz radio model of the BabbleSim boards instead of a
+	  vendor radio model, so that Link Layer features can be developed and
+	  tested in simulation without depending on a vendor LLL.
+	  Requires a "zephyr,bsim-2g4-radio" devicetree node.
 
 # BT_CTLR_DF_SUPPORT is a wrapper for all DF features. Here we select features that are supported by
 # Zephyr's Bluetooth LE Controller.
@@ -248,6 +282,16 @@ config BT_CTLR_SCAN_DATA_LEN_MAX
 	help
 	  Maximum Extended Scanning Data Length.
 
+config BT_CTLR_SCAN_TGTA_LOCAL_IRK
+	bool "Resolve TargetA without AdvA using the local IRKs"
+	depends on BT_OBSERVER && BT_CTLR_PRIVACY
+	help
+	  Resolve a TargetA that is a resolvable private address in an
+	  extended advertising PDU without AdvA with each local IRK of the
+	  resolving list. Without it, the basic scanner filter policy ignores
+	  such directed advertising. The resolution runs in the radio ISR, with
+	  one AES operation per distinct local IRK.
+
 config BT_CTLR_CHECK_SAME_PEER_SYNC
 	# Hidden Kconfig to add same peer synchronization check
 	bool
@@ -290,7 +334,6 @@ source "subsys/logging/Kconfig.template.log_config_inherit"
 config BT_CTLR_ISOAL_LOG_DBG_VERBOSE
 	bool "ISO-AL verbose debug logging"
 	depends on BT_CTLR_ISOAL_LOG_LEVEL = 4
-	default n
 	help
 	  Use this option to enable ISO-AL verbose debug logging.
 
@@ -388,6 +431,17 @@ config BT_CTLR_DATA_LENGTH_CLEAR
 	  251 byte cleartext payloads in the Controller. Encrypted connections
 	  are not supported.
 
+config BT_CTLR_DATA_HEADER_OCTET3
+	bool "Use ACL Data Header with 3 Octets" if SOC_COMPATIBLE_NRF54LX && \
+							!BT_CTLR_DF_CTE_TX && \
+							!BT_CTLR_DF_CTE_RX
+	default y if !SOC_COMPATIBLE_NRF54LX || BT_CTLR_DF_CTE_TX || BT_CTLR_DF_CTE_RX
+	help
+	  ACL Data Header assigned to Radio packet pointer takes 3 octets.
+
+	  On nRF54L SoC, applications with direction finding disabled, it is permitted to use
+	  3 octets PDU buffer overhead; this is used to build firmware with similar Tx/Rx buffer
+	  size usages.
 
 config BT_CTLR_PHY_2M_NRF
 	bool "2Mbps Nordic Semiconductor PHY Support (Cleartext only)"
@@ -956,6 +1010,17 @@ config BT_CTLR_RX_PDU_META
 	bool "RX pdu meta data"
 	help
 	  Enables vendor specific Rx PDU meta data as part of the Rx object.
+	  The PDU is placed inside the meta data at the vendor's
+	  LLL_RX_PDU_META_PDU_OFFSET, so the meta data can be the radio's own
+	  receive buffer descriptor and the radio can receive into the node.
+
+config BT_CTLR_TX_PDU_META
+	bool "TX pdu meta data"
+	help
+	  Enables vendor specific Tx PDU meta data as part of the Tx object.
+	  The PDU is placed inside the meta data at the vendor's
+	  LLL_TX_PDU_META_PDU_OFFSET, so the meta data can be the radio's own
+	  transmit buffer descriptor and the radio can transmit from the node.
 
 config BT_CTLR_NRF_GRTC
 	bool "Use nRF GRTC peripheral"

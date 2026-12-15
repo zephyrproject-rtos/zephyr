@@ -3,7 +3,7 @@
 
 source "Kconfig.zephyr"
 
-config I2S_INIT_BUFFERS
+config SAMPLE_I2S_INIT_BUFFERS
 	int "Initial count of audio data blocks"
 	default 4
 	help
@@ -17,7 +17,7 @@ config SAMPLE_FREQ
 	help
 	  Sample frequency of the system.
 
-config I2S_MCLK_FREQUENCY
+config SAMPLE_I2S_MCLK_FREQUENCY
 	int "MCLK input frequency in Hz"
 	default 0
 	help
@@ -32,7 +32,7 @@ config SAMPLE_USE_CODEC_CLOCK
 	  to generate those. If not selected, the I2S peripheral will generate
 	  them and the codec will be expected to consume them.
 
-config EXTRA_BLOCKS
+config SAMPLE_EXTRA_BLOCKS
 	int "Number of extra blocks"
 	default 32
 	help
@@ -44,18 +44,18 @@ config SAMPLE_WIDTH
 	help
 	  PCM sample bit width.
 
-config BYTES_PER_SAMPLE
+config SAMPLE_BYTES_PER_SAMPLE
 	int "Bytes per sample"
 	default 2
 	help
 	  Number of bytes per PCM sample.
 
-config USE_DMIC
+config SAMPLE_USE_DMIC
 	bool "Use DMIC as an audio input"
 
-if USE_DMIC
+if SAMPLE_USE_DMIC
 
-config DMIC_CHANNELS
+config SAMPLE_DMIC_CHANNELS
 	int "Number of DMIC channels"
 	default 1
 	help

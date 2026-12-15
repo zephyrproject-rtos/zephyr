@@ -339,11 +339,6 @@ int stm32_dma_disable_stream(DMA_TypeDef *dma, uint32_t id)
 	return 0;
 }
 
-void stm32_dma_disable_fifo_irq(DMA_TypeDef *dma, uint32_t id)
-{
-	LL_DMA_DisableIT_FE(dma, dma_stm32_id_to_stream(id));
-}
-
 uint32_t stm32_dma_get_mburst(struct dma_config *config, bool source_periph)
 {
 	uint32_t mem_data_size, mem_burst_size;
@@ -421,12 +416,8 @@ uint32_t stm32_dma_get_pburst(struct dma_config *config, bool source_periph)
  * information.
  * This function does not have the obligation of checking the parameters.
  */
-bool stm32_dma_check_fifo_mburst(LL_DMA_InitTypeDef *DMAx)
+bool stm32_dma_check_fifo_mburst(uint32_t msize, uint32_t mburst, uint32_t fifo_level)
 {
-	uint32_t msize = DMAx->MemoryOrM2MDstDataSize;
-	uint32_t fifo_level = DMAx->FIFOThreshold;
-	uint32_t mburst = DMAx->MemBurst;
-
 	switch (msize) {
 	case LL_DMA_MDATAALIGN_BYTE:
 		switch (mburst) {

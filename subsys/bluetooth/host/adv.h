@@ -21,6 +21,17 @@ int bt_le_adv_set_enable_ext(struct bt_le_ext_adv *adv,
 			 bool enable,
 			 const struct bt_le_ext_adv_start_param *param);
 int bt_le_adv_set_enable_legacy(struct bt_le_ext_adv *adv, bool enable);
+
+/* Free connection context associated with advertiser */
+#if defined(CONFIG_BT_BROADCASTER)
+void bt_le_adv_free_conn(struct bt_le_ext_adv *adv);
+#else
+static inline void bt_le_adv_free_conn(struct bt_le_ext_adv *adv)
+{
+	ARG_UNUSED(adv);
+}
+#endif /* CONFIG_BT_BROADCASTER */
+
 #if defined(CONFIG_BT_LIM_ADV)
 void bt_le_lim_adv_cancel_timeout(struct bt_le_ext_adv *adv);
 #else

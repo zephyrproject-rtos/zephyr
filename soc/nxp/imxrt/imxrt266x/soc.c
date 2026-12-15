@@ -28,6 +28,7 @@
 #include <fsl_common.h>
 #include <fsl_powercon.h>
 #include <fsl_resetcon.h>
+#include <fsl_power.h>
 
 LOG_MODULE_REGISTER(soc, CONFIG_SOC_LOG_LEVEL);
 
@@ -102,6 +103,16 @@ static void soc_llc_init(void)
 	llc->CCUCAOR = LLC_CCUCAOR_WRALLOCPARTIALEN(1U);
 }
 
+#ifdef CONFIG_NXP_NEUTRON
+static void soc_neutron_init(void)
+{
+	POWER_SetDomainRunMode(kPOWER_DomainNpu, kPDCON_EventNoneOrActive);
+
+	CLOCK_EnableClock(kCLOCK_CMPT_npu_core);
+	CLOCK_EnableClock(kCLOCK_CMPT_npu_mem);
+}
+#endif /* CONFIG_NXP_NEUTRON */
+
 /*
  * Release the sleep hold, which comes out of reset set. It pins the CMC state
  * machine at its current step, so a WFI never completes: only a debugger halt
@@ -119,10 +130,10 @@ void soc_reset_hook(void)
 	 * TCM strap, LLC and VTOR all come before z_prep_c(), which copies the
 	 * ITCM-resident clock bring-up code and its DTCM data into TCM and
 	 * initializes .data and .bss. A board placing those behind an LLC-cached
-	 * alias needs the LLC up first -- reads there return zero until it is --
-	 * so it is brought up here even though the in-tree board uses the direct
-	 * XSPI1 window. The SDK does this from BOARD_EarlyInit() inside
-	 * SystemInit(); Zephyr has no such hook, so the ordering is explicit.
+	 * alias, including the in-tree board's default PSRAM, needs the LLC up
+	 * first: reads there return zero until it is initialized. The SDK does
+	 * this from BOARD_EarlyInit() inside SystemInit(); Zephyr has no such
+	 * hook, so the ordering is explicit.
 	 */
 	SYSCON__POWERCON_SOC_CTRL->GPR_COLD[0] |= 1U;
 	soc_llc_init();
@@ -163,6 +174,9 @@ void soc_early_init_hook(void)
 	 * mediabus_rootclk. Any earlier and that write stalls the bus forever.
 	 */
 	soc_trdc_assign_masters();
+#ifdef CONFIG_NXP_NEUTRON
+	soc_neutron_init();
+#endif
 }
 
 #ifdef CONFIG_NXP_IMXRT_BOOT_HEADER

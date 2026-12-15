@@ -20,7 +20,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.base.sha }}
+          # By name: for a merged pull request from a fork, actions/checkout refuses github.sha
+          # (its merge commit), and Scorecard flags refs taken from github.event.pull_request.
+          ref: ${{ github.base_ref }}
           sparse-checkout: |
             scripts/ci/stats/merged_prs.py
             scripts/requirements-actions.txt

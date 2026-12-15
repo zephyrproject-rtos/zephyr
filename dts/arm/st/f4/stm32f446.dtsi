@@ -110,8 +110,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB2, 12)>;
 			interrupts = <35 0>;
-			dmas = <&dma2 3 3 STM32_DMA_MEM_INC STM32_DMA_FIFO_FULL>,
-			       <&dma2 2 3 STM32_DMA_MEM_INC STM32_DMA_FIFO_FULL>;
+			dmas = <&dma2 3 3 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>,
+			       <&dma2 2 3 STM32_DMA_DEFAULT STM32_DMA_FIFO_FULL>;
 			dma-names = "tx", "rx";
 			status = "disabled";
 		};
@@ -190,6 +190,11 @@
 			clocks = <&rcc STM32_CLOCK(AHB1, 29)>,
 				 <&rcc STM32_SRC_PLL_Q CK48M_SEL(0)>;
 			status = "disabled";
+
+			otghs_fs_phy: usb-phy {
+				compatible = "usb-nop-xceiv";
+				#phy-cells = <0>;
+			};
 		};
 
 		usbotg_fs: usb@50000000 {
@@ -232,10 +237,5 @@
 
 	die_temp: dietemp {
 		io-channels = <&adc1 18>;
-	};
-
-	otghs_fs_phy: otghs_fs_phy {
-		compatible = "usb-nop-xceiv";
-		#phy-cells = <0>;
 	};
 };

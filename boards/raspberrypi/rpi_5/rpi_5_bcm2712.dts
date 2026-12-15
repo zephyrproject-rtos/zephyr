@@ -9,6 +9,7 @@
 #include <broadcom/bcm2712.dtsi>
 #include <broadcom/rp1_common.dtsi>
 #include <zephyr/dt-bindings/gpio/gpio.h>
+#include "../common/rpi_common.dtsi"
 #include "rpi_5-pinctrl.dtsi"
 
 / {
@@ -19,6 +20,7 @@
 
 	aliases {
 		led0 = &led_act;
+		sdhc0 = &sdio1;
 	};
 
 	chosen {
@@ -37,6 +39,57 @@
 			label = "ACT";
 		};
 	};
+
+	reserved-memory {
+		ranges;
+		#address-cells = <2>;
+		#size-cells = <1>;
+
+		/*
+		 * Buffer for the VideoCore firmware property interface. One
+		 * MMU page, the minimum device_map() accepts.
+		 */
+		vc_mem: memory@3f800000 {
+			compatible = "zephyr,memory-region";
+			reg = <0x0 0x3f800000 0x1000>;
+			zephyr,memory-region = "VC_SHARED_RAM";
+		};
+	};
+
+	sd_vcc: regulator-sd-vcc {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc-sd";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		enable-gpios = <&gio_aon 4 GPIO_ACTIVE_HIGH>;
+	};
+
+	sd_io: regulator-sd-io {
+		compatible = "regulator-gpio";
+		regulator-name = "vdd-sd-io";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-init-microvolt = <3300000>;
+		regulator-always-on;
+		startup-delay-us = <5000>;
+		gpios = <&gio_aon 3 GPIO_ACTIVE_HIGH>;
+		states = <1800000 1>, <3300000 0>;
+	};
+};
+
+&sdio1 {
+	bus-width = <4>;
+	max-bus-freq = <50000000>;
+	no-1-8-v;
+	cd-gpios = <&gio_aon 5 GPIO_ACTIVE_LOW>;
+	vmmc-supply = <&sd_vcc>;
+	vqmmc-supply = <&sd_io>;
+	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+	};
 };
 
 &gio_aon {
@@ -51,5 +104,9 @@
 };
 
 &gpio0_0 {
+	status = "okay";
+};
+
+&mbox0 {
 	status = "okay";
 };

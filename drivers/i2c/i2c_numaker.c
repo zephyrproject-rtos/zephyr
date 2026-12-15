@@ -255,6 +255,8 @@ static void m_numaker_i2c_controller_xfer_msg_end(const struct device *dev)
 
 static int i2c_numaker_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_numaker_config *config = dev->config;
 	struct i2c_numaker_data *data = dev->data;
 	uint32_t bitrate;
@@ -310,6 +312,8 @@ done:
 
 static int i2c_numaker_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_numaker_data *data = dev->data;
 
 	if (!dev_config) {
@@ -335,6 +339,8 @@ static int i2c_numaker_get_config(const struct device *dev, uint32_t *dev_config
 static int i2c_numaker_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_numaker_config *config = dev->config;
 	struct i2c_numaker_data *data = dev->data;
 	I2C_T *i2c_base = config->i2c_base;
@@ -407,6 +413,8 @@ cleanup:
 static int i2c_numaker_target_register(const struct device *dev,
 				       struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (!target_config || !target_config->callbacks) {
 		return -EINVAL;
 	}
@@ -450,6 +458,8 @@ cleanup:
 static int i2c_numaker_target_unregister(const struct device *dev,
 					 struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_numaker_config *config = dev->config;
 	struct i2c_numaker_data *data = dev->data;
 	I2C_T *i2c_base = config->i2c_base;
@@ -494,6 +504,8 @@ cleanup:
 
 static int i2c_numaker_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_numaker_config *config = dev->config;
 	struct i2c_numaker_data *data = dev->data;
 	I2C_T *i2c_base = config->i2c_base;
@@ -508,6 +520,8 @@ static int i2c_numaker_recover_bus(const struct device *dev)
 
 static void i2c_numaker_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_numaker_config *config = dev->config;
 	struct i2c_numaker_data *data = dev->data;
 	I2C_T *i2c_base = config->i2c_base;
@@ -669,6 +683,8 @@ static void i2c_numaker_isr(const struct device *dev)
 
 static int i2c_numaker_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_numaker_config *config = dev->config;
 	struct i2c_numaker_data *data = dev->data;
 	int err = 0;

@@ -118,7 +118,7 @@
 #define conn_send_data_dump(_conn)                                             \
 	({                                                                     \
 		NET_DBG("[%p] total=%zd, unacked_len=%d, "		       \
-			"send_win=%hu, mss=%hu",                               \
+			"send_win=%u, mss=%hu",                                \
 			(_conn), net_pkt_get_len(&(_conn)->send_data),         \
 			_conn->unacked_len, _conn->send_win,                   \
 			(uint16_t)conn_mss((_conn)));                          \
@@ -206,26 +206,52 @@ union tcp_endpoint {
 #define NET_TCP_SACK_PERM_SIZE   2
 #define NET_TCP_SACK_BLOCK_SIZE  8
 
+/* Most blocks a SACK option can carry in 40 bytes of options */
+#define NET_TCP_SACK_MAX_BLOCKS  4U
+
 /* TCP Option sizes */
 #define NET_TCP_END_SIZE          1
 #define NET_TCP_NOP_SIZE          1
 #define NET_TCP_MSS_SIZE          4
 #define NET_TCP_WINDOW_SCALE_SIZE 3
 
+/* Largest window scale shift count, RFC 7323 section 2.3 */
+#define NET_TCP_MAX_WINDOW_SHIFT 14U
+
+/* Largest send or receive window this TCP can use */
+#define NET_TCP_MAX_WINDOW						\
+	(IS_ENABLED(CONFIG_NET_TCP_WINDOW_SCALE) ?			\
+	 ((uint32_t)UINT16_MAX << NET_TCP_MAX_WINDOW_SHIFT) :		\
+	 (uint32_t)UINT16_MAX)
+
 struct tcp_options {
 	uint16_t mss;
-	uint16_t window;
+	uint8_t wnd_shift;
 	bool mss_found : 1;
 	bool wnd_found : 1;
 	bool sack_perm_found : 1;
 };
 
+/* A SACK block: the peer holds the data from left up to, but not
+ * including, right.
+ */
+struct tcp_sack_block {
+	uint32_t left;
+	uint32_t right;
+};
+
+/* SACK blocks of a received segment */
+struct tcp_sack_blocks {
+	struct tcp_sack_block block[NET_TCP_SACK_MAX_BLOCKS];
+	uint8_t count;
+};
+
 #ifdef CONFIG_NET_TCP_CONGESTION_AVOIDANCE
 
 struct tcp_collision_avoidance_reno {
-	uint16_t cwnd;
-	uint16_t ssthresh;
-	uint16_t pending_fast_retransmit_bytes;
+	uint32_t cwnd;
+	uint32_t ssthresh;
+	uint32_t pending_fast_retransmit_bytes;
 };
 #endif
 
@@ -306,15 +332,47 @@ struct tcp { /* TCP connection */
 	uint32_t keep_cnt;
 	uint32_t keep_cur;
 #endif /* CONFIG_NET_TCP_KEEPALIVE */
-	uint16_t recv_win_sent;
-	uint16_t recv_win_max;
-	uint16_t recv_win;
+	uint32_t recv_win_sent;
+	uint32_t recv_win_max;
+	uint32_t recv_win;
+	uint32_t send_win_max;
+	uint32_t send_win;
+	/* Right edge of the receive window last advertised, used when the
+	 * receive window is scaled.
+	 */
+	uint32_t recv_adv_edge;
 	uint16_t recv_since_ack;
-	uint16_t send_win_max;
-	uint16_t send_win;
+	/* Window scale shift counts: send applies to the peer's window,
+	 * recv to the window we advertise (Snd.Wind.Shift and Rcv.Wind.Shift
+	 * of RFC 7323).
+	 */
+	uint8_t send_win_shift;
+	uint8_t recv_win_shift;
+	/* End of the highest sequence number sent, telling new data from
+	 * retransmitted data.
+	 */
+	uint32_t send_max;
+	/* RTT estimation of RFC 6298, in milliseconds: srtt is scaled by 8
+	 * and rttvar by 4.
+	 */
+	uint32_t srtt;
+	uint32_t rttvar;
+	/* Send time and end sequence number of the segment being timed */
+	uint32_t rtt_time;
+	uint32_t rtt_seq;
+	/* RTO derived from the RTT samples, or the initial RTO before the
+	 * first sample, without randomization and the backoff counted in
+	 * rto_backoff. After a retransmitted SYN or SYN-ACK it holds the
+	 * backed off RTO of the handshake, at least 3 seconds, until the
+	 * first sample.
+	 */
+	uint32_t rto;
 #ifdef CONFIG_NET_TCP_RANDOMIZED_RTO
-	uint16_t rto;
+	/* Randomization gain of the RTO, scaled by 512 */
+	uint16_t rto_gain;
 #endif
+	/* Number of times the RTO was backed off since the last RTT sample */
+	uint8_t rto_backoff;
 #ifdef CONFIG_NET_TCP_CONGESTION_AVOIDANCE
 	struct tcp_collision_avoidance_reno ca;
 #endif
@@ -322,17 +380,47 @@ struct tcp { /* TCP connection */
 #ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
 	uint8_t dup_ack_cnt;
 #endif
+#ifdef CONFIG_NET_TCP_SACK_SEND
+	/* SACK scoreboard of RFC 6675: the ranges the peer reported above
+	 * seq, sorted and disjoint.
+	 */
+	struct tcp_sack_block sack_ranges[CONFIG_NET_TCP_SACK_SCOREBOARD];
+	/* Loss recovery ends when seq reaches recovery_point */
+	uint32_t recovery_point;
+	/* End of the data retransmitted in this recovery (HighRxt) */
+	uint32_t high_rxt;
+	/* A rescue retransmission is allowed once seq is past rescue_rxt */
+	uint32_t rescue_rxt;
+	/* End of the highest block SACKed, also when it did not fit */
+	uint32_t sack_high;
+	uint8_t sack_count;
+#endif
 	uint8_t zwp_retries;
 	bool in_connect : 1;
+	bool connect_done : 1;
 	bool in_close : 1;
 #if defined(CONFIG_NET_TCP_KEEPALIVE)
 	bool keep_alive : 1;
 #endif /* CONFIG_NET_TCP_KEEPALIVE */
 	bool tcp_nodelay : 1;
+	/* TCP_QUICKACK set to 0: delay the ACK of data with PSH set too */
+	bool delay_psh_ack : 1;
 	bool addr_ref_done : 1;
 	bool rst_received : 1;
 	/* Both ends offered SACK during the handshake. */
 	bool sack_perm : 1;
+	/* Both ends offered window scaling during the handshake. */
+	bool win_scale : 1;
+	/* A segment is being timed for an RTT sample. */
+	bool rtt_pending : 1;
+	/* At least one RTT sample was taken. */
+	bool rtt_sampled : 1;
+#ifdef CONFIG_NET_TCP_SACK_SEND
+	/* In SACK-based loss recovery. */
+	bool sack_recovery : 1;
+	/* An RTO happened: no loss recovery before seq reaches recovery_point. */
+	bool sack_rto_hold : 1;
+#endif
 };
 
 #define _flags(_fl, _op, _mask, _cond)					\

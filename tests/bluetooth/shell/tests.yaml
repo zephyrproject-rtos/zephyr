@@ -54,6 +54,9 @@ tests:
       - native_sim
     extra_configs:
       - CONFIG_BT_FRAME_SPACE_UPDATE=y
+      - CONFIG_BT_AUTO_FRAME_SPACE_UPDATE_1M=y
+      - CONFIG_BT_AUTO_FRAME_SPACE_UPDATE_2M=y
+      - CONFIG_BT_AUTO_FRAME_SPACE_UPDATE_CODED=y
       - CONFIG_BT_LE_EXTENDED_FEAT_SET=y
       - CONFIG_BT_LL_SW_SPLIT=n
     build_only: true
@@ -62,6 +65,13 @@ tests:
       - native_sim
     extra_configs:
       - CONFIG_BT_SCAN_EXT_FILTER_POLICY=y
+      - CONFIG_BT_LL_SW_SPLIT=n
+    build_only: true
+  bluetooth.shell.decision_based_adv_filtering:
+    integration_platforms:
+      - native_sim
+    extra_configs:
+      - CONFIG_BT_DECISION_BASED_ADV_FILTERING=y
       - CONFIG_BT_LL_SW_SPLIT=n
     build_only: true
   bluetooth.shell.shorter_connection_intervals:
@@ -131,6 +141,25 @@ tests:
     integration_platforms:
       - native_sim
     build_only: true
+  bluetooth.shell.shell_br.att_br:
+    extra_configs:
+      - CONFIG_UART_NATIVE_PTY_0_ON_STDINOUT=y
+      - CONFIG_BT_ATT_BR=y
+      - CONFIG_BT_GATT_DYNAMIC_DB=y
+    extra_args: CONF_FILE="prj_br.conf"
+    platform_allow:
+      - qemu_cortex_m3
+      - qemu_x86
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+    platform_exclude: nrf52dk/nrf52810
+    harness: keyboard
+  bluetooth.shell.tak:
+    build_only: true
+    extra_configs:
+      - CONFIG_BT_TAK=y
   bluetooth.shell.no_privacy:
     integration_platforms:
       - native_sim
@@ -144,6 +173,17 @@ tests:
       - CONFIG_BT_ISO_BROADCASTER=n
       - CONFIG_BT_ISO_CENTRAL=n
       - CONFIG_BT_ISO_PERIPHERAL=n
+  bluetooth.shell.ead_without_ext_adv:
+    integration_platforms:
+      - native_sim
+    build_only: true
+    extra_configs:
+      - CONFIG_BT_EXT_ADV=n
+      - CONFIG_BT_EXT_ADV_LEGACY_SUPPORT=n
+      - CONFIG_BT_PER_ADV=n
+      - CONFIG_BT_PER_ADV_SYNC=n
+      - CONFIG_BT_ISO_BROADCASTER=n
+      - CONFIG_BT_ISO_SYNC_RECEIVER=n
   bluetooth.shell.log_defaults:
     integration_platforms:
       - native_sim
@@ -287,6 +327,7 @@ tests:
       - CONFIG_BT_BAP_UNICAST_SERVER=n
       - CONFIG_BT_BAP_UNICAST_CLIENT=n
       - CONFIG_BT_BAP_BROADCAST_SINK=n
+      - CONFIG_BT_ASCS=n
   bluetooth.audio.shell.only_broadcast_sink:
     <<: *audio_shell_config
     extra_configs:

@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon Serial Communication Blocks (SCB), MXSCB IP version 4.4.
+
+  SoC nodes for this revision list it ahead of the generic compatible, so that
+  software which does not care about the revision still matches:
+
+      scb0: scb@deadbeef {
+              compatible = "infineon,mxscb-4.4", "infineon,scb";
+      };
+
+  A superset of version 4.2: adds the timeout generation support block
+  (``TGS_CTL``, ``TGS_CNT`` and ``TGS_REL`` 0 to 2, with their own interrupt
+  group) and the ``RX_MATCH1`` and ``RX_MATCH2`` I2C target address matchers.
+  Its register window is 0xfe0 rather than 0xfd0 to fit them.
+
+  A board claims an SCB for a particular mode by enabling the matching child
+  node, which leaves this compatible in place:
+
+      &scb0_uart {
+              current-speed = <115200>;
+              status = "okay";
+      };
+
+  Only one mode child of an SCB may be enabled, since the block is one piece
+  of hardware in one mode; the drivers check that at build time.
+
+compatible: "infineon,mxscb-4.4"
+
+include: infineon,scb.yaml

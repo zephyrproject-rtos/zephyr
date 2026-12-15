@@ -7,7 +7,6 @@
 #include <zephyr/logging/log.h>
 #include <psa/crypto.h>
 #include <string.h>
-#include <mbedtls/platform_util.h>
 
 LOG_MODULE_DECLARE(secure_storage, CONFIG_SECURE_STORAGE_LOG_LEVEL);
 
@@ -90,6 +89,6 @@ static int warn_insecure_key(void)
 	LOG_WRN("%s", warning);
 	return 0;
 }
-SYS_INIT(warn_insecure_key, APPLICATION, CONFIG_SECURE_STORAGE_INIT_PRIORITY);
+SYS_INIT(warn_insecure_key, SECURE_STORAGE_INIT_LEVEL, CONFIG_SECURE_STORAGE_INIT_PRIORITY);
 
 #endif /* !CONFIG_SECURE_STORAGE_ITS_TRANSFORM_AEAD_NO_INSECURE_KEY_WARNING */

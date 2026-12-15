@@ -282,6 +282,7 @@
 		clock-names = "clksrc0";
 		clk-source = <0>;
 		number-of-mb = <96>;
+		timing-registers = "encbt";
 		status = "disabled";
 	};
 
@@ -296,6 +297,7 @@
 		clock-names = "clksrc0";
 		clk-source = <0>;
 		number-of-mb = <96>;
+		timing-registers = "encbt";
 		status = "disabled";
 	};
 
@@ -310,6 +312,7 @@
 		clock-names = "clksrc0";
 		clk-source = <0>;
 		number-of-mb = <96>;
+		timing-registers = "encbt";
 		status = "disabled";
 	};
 
@@ -324,6 +327,7 @@
 		clock-names = "clksrc0";
 		clk-source = <0>;
 		number-of-mb = <96>;
+		timing-registers = "encbt";
 		status = "disabled";
 	};
 
@@ -676,6 +680,7 @@
 		clock-names = "clksrc0";
 		clk-source = <0>;
 		number-of-mb = <96>;
+		timing-registers = "encbt";
 		status = "disabled";
 	};
 
@@ -731,6 +736,7 @@
 		its: msi-controller@48040000 {
 			compatible = "arm,gic-v3-its";
 			reg = <0x48040000 0x20000>;
+			zephyr,device-id-bits = <8>;
 			status = "okay";
 		};
 	};

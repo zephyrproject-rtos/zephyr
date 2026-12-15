@@ -33,6 +33,15 @@
 #define STM32_SRC_TIMPCLK2	(STM32_SRC_TIMPCLK1 + 1)
 #define STM32_SRC_TIMPCLK6	(STM32_SRC_TIMPCLK2 + 1)
 
+/** Bus clocks a peripheral kernel clock may be derived from. */
+#define STM32_SRC_PCLK1		(STM32_SRC_TIMPCLK6 + 1)
+#define STM32_SRC_PCLK2		(STM32_SRC_PCLK1 + 1)
+#define STM32_SRC_PCLK3		(STM32_SRC_PCLK2 + 1)
+#define STM32_SRC_PCLK4		(STM32_SRC_PCLK3 + 1)
+#define STM32_SRC_PCLK5		(STM32_SRC_PCLK4 + 1)
+#define STM32_SRC_PCLK6		(STM32_SRC_PCLK5 + 1)
+#define STM32_SRC_HCLK6		(STM32_SRC_PCLK6 + 1)
+
 /** Bus clocks */
 #define STM32_CLOCK_BUS_APB1    0x700
 #define STM32_CLOCK_BUS_APB2    0x708

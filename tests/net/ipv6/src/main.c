@@ -16,6 +16,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_IPV6_LOG_LEVEL);
 #include <errno.h>
 #include <zephyr/linker/sections.h>
 #include <zephyr/random/random.h>
+#include <zephyr/sys/byteorder.h>
 
 #include <zephyr/ztest.h>
 
@@ -24,6 +25,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_IPV6_LOG_LEVEL);
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_stats.h>
+#include <zephyr/net/net_timeout.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/dummy.h>
 #include <zephyr/net/udp.h>
@@ -544,7 +546,7 @@ out:
 /* Ethernet interface (interface under test) */
 struct net_test_ipv6 net_test_data;
 
-static const struct ethernet_api net_test_if_api = {
+static DEVICE_API(ethernet, net_test_if_api) = {
 	.iface_api.init = net_test_iface_init,
 	.send = tester_send,
 };
@@ -593,7 +595,7 @@ static int dummy_send(const struct device *dev, struct net_pkt *pkt)
 
 struct net_test_ipv6 net_dummy_data;
 
-static const struct dummy_api net_dummy_if_api = {
+static DEVICE_API(dummy, net_dummy_if_api) = {
 		.iface_api.init = net_test_iface_init,
 		.send = dummy_send,
 };
@@ -1050,6 +1052,8 @@ ZTEST(net_ipv6, test_send_neighbor_discovery)
 		.fn = expect_nd_ns,
 		.user_data = &ctx
 	};
+	struct net_stats_ip ipv6_stats_before = { 0 };
+	struct net_stats_ip ipv6_stats_after = { 0 };
 	enum net_verdict verdict;
 	struct net_nbr *nbr;
 	struct k_mem_slab *tx;
@@ -1070,6 +1074,10 @@ ZTEST(net_ipv6, test_send_neighbor_discovery)
 
 	avail_buf_count = atomic_get(&tx_data->avail_count);
 	avail_pkt_count = k_mem_slab_num_free_get(tx);
+
+	zassert_ok(net_mgmt(NET_REQUEST_STATS_GET_IPV6, NULL, &ipv6_stats_before,
+			    sizeof(ipv6_stats_before)),
+		   "Failed to retrieve stats");
 
 	verdict = send_msg(&my_addr, &test_router_addr);
 	zassert_equal(verdict, NET_OK, "Packet was dropped (%d)", verdict);
@@ -1107,6 +1115,16 @@ ZTEST(net_ipv6, test_send_neighbor_discovery)
 	/* Packet count should be 4 as we sent one more packet. */
 	zassert_equal(atomic_get(&pkt_num), 4, "Unexpected number of packets sent (%ld)",
 		      atomic_get(&pkt_num));
+
+	/* A packet that waited for the neighbor is counted once, when it is
+	 * sent, so the counter matches the packets the driver got.
+	 */
+	zassert_ok(net_mgmt(NET_REQUEST_STATS_GET_IPV6, NULL, &ipv6_stats_after,
+			    sizeof(ipv6_stats_after)),
+		   "Failed to retrieve stats");
+	zexpect_equal(ipv6_stats_after.sent - ipv6_stats_before.sent, atomic_get(&pkt_num),
+		      "IPv6 sent count %u differs from packets sent %ld",
+		      ipv6_stats_after.sent - ipv6_stats_before.sent, atomic_get(&pkt_num));
 
 	/* If there are anything pending by the NS reply timer, then
 	 * 1 is returned. A pending timer does not imply that a TX packet or
@@ -1282,15 +1300,11 @@ static void inject_ra_message(struct net_if *iface)
 	zassert_ok(net_recv_data(iface, pkt), "Data receive for RA failed.");
 }
 
-static void inject_ra_no_sllao(struct net_if *iface)
+/* Inject an RA sent by the test router. The payload is what follows the ICMPv6
+ * header: the RA header fields and the options.
+ */
+static void inject_ra_payload(struct net_if *iface, const uint8_t *payload, size_t len)
 {
-	/* RA header followed by an MTU option, as the RA handler requires at
-	 * least one option. The MTU value shows the RA was processed.
-	 */
-	static const uint8_t ra_hdr[] = { 0x40, 0x00, 0x07, 0x08, 0x00, 0x00,
-					  0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-					  0x05, 0x01, 0x00, 0x00, 0x00, 0x00,
-					  0x05, 0x78 };
 	struct net_eth_hdr hdr;
 	struct net_pkt *pkt;
 
@@ -1310,7 +1324,7 @@ static void inject_ra_no_sllao(struct net_if *iface)
 
 	zassert_ok(net_ipv6_create(pkt, &test_router_addr, &all_nodes_mcast));
 	zassert_ok(net_icmpv6_create(pkt, NET_ICMPV6_RA, 0));
-	zassert_ok(net_pkt_write(pkt, ra_hdr, sizeof(ra_hdr)));
+	zassert_ok(net_pkt_write(pkt, payload, len));
 
 	net_pkt_cursor_init(pkt);
 	net_ipv6_finalize(pkt, NET_IPPROTO_ICMPV6);
@@ -1319,6 +1333,50 @@ static void inject_ra_no_sllao(struct net_if *iface)
 
 	net_pkt_cursor_init(pkt);
 	zassert_ok(net_recv_data(iface, pkt), "Data receive for RA failed.");
+}
+
+static void inject_ra_no_sllao(struct net_if *iface)
+{
+	/* RA header followed by an MTU option, as the RA handler requires at
+	 * least one option. The MTU value shows the RA was processed.
+	 */
+	static const uint8_t ra_hdr[] = { 0x40, 0x00, 0x07, 0x08, 0x00, 0x00,
+					  0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+					  0x05, 0x01, 0x00, 0x00, 0x00, 0x00,
+					  0x05, 0x78 };
+
+	inject_ra_payload(iface, ra_hdr, sizeof(ra_hdr));
+}
+
+/* Inject an RA whose Prefix Information option has the on-link and autonomous
+ * flags set. The lifetimes are given in seconds.
+ */
+static void inject_ra_prefix(struct net_if *iface, const struct net_in6_addr *prefix,
+			     uint32_t valid_lifetime, uint32_t preferred_lifetime)
+{
+	/* RA header and SLLAO of the test router, as in icmpv6_ra[] */
+	static const uint8_t ra_hdr[] = {0x40, 0x00, 0x07, 0x08, 0x00, 0x00, 0x00,
+					 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+					 0x00, 0x60, 0x97, 0x07, 0x69, 0xea};
+	struct net_icmpv6_nd_opt_hdr opt_hdr = {
+		.type = NET_ICMPV6_ND_OPT_PREFIX_INFO,
+		.len = 4,
+	};
+	struct net_icmpv6_nd_opt_prefix_info prefix_info = {
+		.prefix_len = 64,
+		.flags = NET_ICMPV6_RA_FLAG_ONLINK | NET_ICMPV6_RA_FLAG_AUTONOMOUS,
+		.valid_lifetime = net_htonl(valid_lifetime),
+		.preferred_lifetime = net_htonl(preferred_lifetime),
+	};
+	uint8_t ra[sizeof(ra_hdr) + sizeof(opt_hdr) + sizeof(prefix_info)];
+
+	net_ipv6_addr_copy_raw(prefix_info.prefix, prefix->s6_addr);
+
+	memcpy(ra, ra_hdr, sizeof(ra_hdr));
+	memcpy(&ra[sizeof(ra_hdr)], &opt_hdr, sizeof(opt_hdr));
+	memcpy(&ra[sizeof(ra_hdr) + sizeof(opt_hdr)], &prefix_info, sizeof(prefix_info));
+
+	inject_ra_payload(iface, ra, sizeof(ra));
 }
 
 /* Two queued packets, no NA: the first NS timeout drops one packet and
@@ -1610,8 +1668,8 @@ static struct k_mutex *nbr_rm_sender_waits_on(void)
 
 /* Earlier tests take the interface down and up, which restarts duplicate
  * address detection. When it succeeds, dad_timeout() removes the neighbor
- * entry for the address on the system work queue, and the neighbor lock it
- * takes for that would be handed over ahead of the sender. Once no address
+ * entry for the address on the work queue running the stack's timers, and the
+ * neighbor lock it takes for that would be handed over ahead of the sender. Once no address
  * is tentative, that work has run.
  */
 static bool wait_for_dad_done(struct net_if *iface, int32_t timeout_ms)
@@ -1774,6 +1832,56 @@ ZTEST(net_ipv6, test_prefix_timeout)
 			net_sprint_ipv6_addr(&addr), len);
 }
 
+/* A prefix that expires after IPv6 was turned off on the interface must not
+ * leave the interface locked.
+ */
+ZTEST(net_ipv6, test_prefix_timeout_ipv6_off)
+{
+	struct net_if_ipv6_prefix *prefix;
+	struct net_in6_addr addr = { { { 0x20, 1, 0x0d, 0xb8, 44, 0, 0, 0,
+				     0, 0, 0, 0, 0, 0, 0, 0 } } };
+	struct net_if *iface = TEST_NET_IF;
+	uint32_t lifetime = 1U;
+	int len = 64;
+	int ret;
+
+	prefix = net_if_ipv6_prefix_add(iface, &addr, len, lifetime);
+	zassert_not_null(prefix, "Cannot get prefix");
+
+	net_if_ipv6_prefix_set_lf(prefix, false);
+	net_if_ipv6_prefix_set_timer(prefix, lifetime);
+
+	net_if_flag_clear(iface, NET_IF_IPV6);
+	k_sleep(K_SECONDS(lifetime * 2U));
+	net_if_flag_set(iface, NET_IF_IPV6);
+
+	ret = k_mutex_lock(&iface->lock, K_MSEC(100));
+	zassert_ok(ret, "Interface left locked after the prefix expired");
+	k_mutex_unlock(&iface->lock);
+
+	zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &addr, len),
+			"Prefix %s/%d should have expired", net_sprint_ipv6_addr(&addr), len);
+}
+
+/* The lookup finds the prefix with the given length only */
+ZTEST(net_ipv6, test_prefix_lookup_len)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4b}}};
+	struct net_in6_addr addr = prefix;
+	struct net_if *iface = TEST_NET_IF;
+
+	zassert_not_null(net_if_ipv6_prefix_add(iface, &prefix, 64, NET_IPV6_ND_INFINITE_LIFETIME),
+			 "Prefix cannot be added");
+
+	/* The bits after the prefix do not matter */
+	addr.s6_addr[15] = 1U;
+	zexpect_not_null(net_if_ipv6_prefix_lookup(iface, &addr, 64), "Prefix not found");
+	zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &prefix, 48), "Shorter length matched");
+	zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &prefix, 80), "Longer length matched");
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
 ZTEST(net_ipv6, test_prefix_timeout_long)
 {
 	struct net_if_ipv6_prefix *ifprefix;
@@ -1880,6 +1988,520 @@ static void ra_message(void)
 	zassert_mem_equal(&dns_server->sin6_addr, &dns_addr.sin6_addr,
 			  sizeof(dns_addr.sin6_addr), "Wrong DNS address set");
 	zassert_equal(dns_server->sin6_scope_id, dns_addr.sin6_scope_id);
+}
+
+/* Receive an RA with the prefix and check the lifetime of the prefix, which is
+ * the advertised one, and of its autoconfigured address.
+ * NET_IPV6_ND_INFINITE_LIFETIME stands for an infinite lifetime.
+ */
+static struct net_if_addr *check_ra_prefix_lifetime(struct net_if *iface,
+						    const struct net_in6_addr *prefix,
+						    uint32_t valid_lifetime, uint32_t addr_lifetime)
+{
+	/* The remaining lifetime may be this much below the expected one */
+	const uint32_t margin = 5U;
+	struct net_if_ipv6_prefix *ifprefix;
+	struct net_if_addr *ifaddr;
+	struct net_in6_addr addr;
+	uint32_t remaining;
+
+	net_ipv6_addr_create_iid(&addr, net_if_get_link_addr(iface));
+	memcpy(addr.s6_addr, prefix->s6_addr, 8);
+
+	inject_ra_prefix(iface, prefix, valid_lifetime, valid_lifetime);
+
+	/* The RX thread handles the RA and starts DAD for a new address */
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	ifprefix = net_if_ipv6_prefix_lookup(iface, prefix, 64);
+	zassert_not_null(ifprefix, "Prefix %s missing", net_sprint_ipv6_addr(prefix));
+	if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
+		zexpect_true(ifprefix->is_infinite, "Prefix lifetime should be infinite");
+	} else {
+		remaining = net_timeout_remaining(&ifprefix->lifetime, k_uptime_get_32());
+		zexpect_false(ifprefix->is_infinite, "Prefix lifetime should be finite");
+		zexpect_true(remaining <= valid_lifetime && (valid_lifetime - remaining) <= margin,
+			     "Wrong prefix lifetime %u for Valid Lifetime %u", remaining,
+			     valid_lifetime);
+	}
+
+	ifaddr = net_if_ipv6_addr_lookup_by_iface(iface, &addr);
+	zassert_not_null(ifaddr, "Autoconf address %s missing", net_sprint_ipv6_addr(&addr));
+	zexpect_equal(ifaddr->addr_type, NET_ADDR_AUTOCONF, "Address type should be autoconf");
+	if (addr_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
+		zexpect_true(ifaddr->is_infinite, "Address lifetime should be infinite");
+	} else {
+		remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+		zexpect_false(ifaddr->is_infinite, "Address lifetime should be finite");
+		zexpect_true(remaining <= addr_lifetime && (addr_lifetime - remaining) <= margin,
+			     "Wrong address lifetime %u for Valid Lifetime %u", remaining,
+			     valid_lifetime);
+	}
+
+	return ifaddr;
+}
+
+/* The lifetimes of a Prefix Information option are in network byte order.
+ * The values used here read differently when byte-swapped, unlike zero and
+ * the infinite lifetime.
+ *
+ * A new address takes the advertised Valid Lifetime. For an address that
+ * exists, RFC 4862 ch 5.5.3 e) has three rules:
+ * 1. A Valid Lifetime above two hours or above the remaining lifetime of the
+ *    address is taken as it is.
+ * 2. Otherwise the Valid Lifetime is ignored if the remaining lifetime of the
+ *    address is two hours at most.
+ * 3. Otherwise the lifetime of the address is reset to two hours.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x45}}};
+	struct net_if *iface = TEST_NET_IF;
+
+	/* New address */
+	(void)check_ra_prefix_lifetime(iface, &prefix, 1800U, 1800U);
+	/* Rule 2 */
+	(void)check_ra_prefix_lifetime(iface, &prefix, 600U, 1800U);
+	/* Rule 1 */
+	(void)check_ra_prefix_lifetime(iface, &prefix, 86400U, 86400U);
+	/* Rule 3 */
+	(void)check_ra_prefix_lifetime(iface, &prefix, 600U, 2U * SEC_PER_HOUR);
+
+	/* Removing the prefix removes its autoconf addresses too. */
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* The remaining lifetime of an address with an infinite lifetime is infinite,
+ * so a short Valid Lifetime resets its lifetime to two hours (rule 3).
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_infinite)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x46}}};
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+
+	ifaddr = check_ra_prefix_lifetime(iface, &prefix, NET_IPV6_ND_INFINITE_LIFETIME,
+					  NET_IPV6_ND_INFINITE_LIFETIME);
+
+	/* The lifetime timer is not used for an infinite lifetime. Clear what
+	 * a removed address may have left there, as for the first address of
+	 * an interface.
+	 */
+	net_timeout_set(&ifaddr->lifetime, 0, 0);
+
+	(void)check_ra_prefix_lifetime(iface, &prefix, 600U, 2U * SEC_PER_HOUR);
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* The on-link prefix and the address have lifetimes of their own, RFC 4861
+ * ch 6.3.5 and RFC 4862 ch 5.5.3 e). A prefix that times out leaves the
+ * address in place.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_onlink_timeout)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x49}}};
+	const uint32_t prefix_lifetime = 2U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+
+	(void)check_ra_prefix_lifetime(iface, &prefix, 3U * SEC_PER_HOUR, 3U * SEC_PER_HOUR);
+
+	/* Rule 3, the address keeps two hours while the prefix gets two seconds */
+	ifaddr = check_ra_prefix_lifetime(iface, &prefix, prefix_lifetime, 2U * SEC_PER_HOUR);
+
+	k_sleep(K_SECONDS(prefix_lifetime + 1U));
+
+	zassert_is_null(net_if_ipv6_prefix_lookup(iface, &prefix, 64), "Prefix did not time out");
+	zassert_equal_ptr(net_if_ipv6_addr_lookup_by_iface(iface, &ifaddr->address.in6_addr),
+			  ifaddr, "Address removed with the prefix");
+
+	/* The addresses are removed with a prefix, add it again for that */
+	zassert_not_null(net_if_ipv6_prefix_add(iface, &prefix, 64, NET_IPV6_ND_INFINITE_LIFETIME),
+			 "Prefix cannot be added");
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* Find the temporary address of the prefix that is not deprecated */
+static struct net_if_addr *temp_addr_lookup(struct net_if *iface, const struct net_in6_addr *prefix)
+{
+	struct net_if_ipv6 *ipv6 = iface->config.ip.ipv6;
+
+	ARRAY_FOR_EACH(ipv6->unicast, i) {
+		if (ipv6->unicast[i].is_used && ipv6->unicast[i].is_temporary &&
+		    ipv6->unicast[i].addr_state != NET_ADDR_DEPRECATED &&
+		    net_ipv6_is_prefix(ipv6->unicast[i].address.in6_addr.s6_addr, prefix->s6_addr,
+				       64)) {
+			return &ipv6->unicast[i];
+		}
+	}
+
+	return NULL;
+}
+
+/* Find the temporary address of the prefix in any state */
+static struct net_if_addr *temp_addr_lookup_any(struct net_if *iface,
+						const struct net_in6_addr *prefix)
+{
+	struct net_if_ipv6 *ipv6 = iface->config.ip.ipv6;
+
+	ARRAY_FOR_EACH(ipv6->unicast, i) {
+		if (ipv6->unicast[i].is_used && ipv6->unicast[i].is_temporary &&
+		    net_ipv6_is_prefix(ipv6->unicast[i].address.in6_addr.s6_addr, prefix->s6_addr,
+				       64)) {
+			return &ipv6->unicast[i];
+		}
+	}
+
+	return NULL;
+}
+
+/* A Valid Lifetime of zero times the prefix out at once, RFC 4861 ch 6.3.4. The
+ * rules of RFC 4862 ch 5.5.3 e) hold for its addresses: rule 3 resets their
+ * lifetime to two hours, and rule 2 ignores the option after that. The zero
+ * Preferred Lifetime deprecates them. It adds no address.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_zero)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4c}}};
+	const struct net_in6_addr unknown = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4d}}};
+	const uint32_t margin = 5U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr, *temp;
+	struct net_in6_addr addr;
+	uint32_t remaining;
+
+	ifaddr = check_ra_prefix_lifetime(iface, &prefix, 3U * SEC_PER_HOUR, 3U * SEC_PER_HOUR);
+	addr = ifaddr->address.in6_addr;
+	zexpect_equal(ifaddr->addr_state, NET_ADDR_PREFERRED, "Address not preferred");
+
+	temp = temp_addr_lookup(iface, &prefix);
+	if (IS_ENABLED(CONFIG_NET_IPV6_PE)) {
+		zassert_not_null(temp, "Temporary address missing");
+	}
+
+	for (int i = 0; i < 2; i++) {
+		inject_ra_prefix(iface, &prefix, 0U, 0U);
+		k_sleep(K_MSEC(WAIT_TIME));
+
+		zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &prefix, 64),
+				"Prefix did not time out");
+
+		zassert_equal_ptr(net_if_ipv6_addr_lookup_by_iface(iface, &addr), ifaddr,
+				  "Address removed with the prefix");
+		zexpect_equal(ifaddr->addr_state, NET_ADDR_DEPRECATED, "Address not deprecated");
+		remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+		zexpect_within(remaining, 2U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+			       remaining);
+
+		if (!IS_ENABLED(CONFIG_NET_IPV6_PE)) {
+			continue;
+		}
+
+		zassert_true(temp->is_used && temp->is_temporary,
+			     "Temporary address removed with the prefix");
+		zexpect_equal(temp->addr_state, NET_ADDR_DEPRECATED,
+			      "Temporary address not deprecated");
+		remaining = net_timeout_remaining(&temp->lifetime, k_uptime_get_32());
+		zexpect_within(remaining, 2U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+			       remaining);
+	}
+
+	/* The public address is preferred again, and a new temporary address
+	 * replaces the deprecated one, RFC 8981 ch 3.4 step 3.
+	 */
+	inject_ra_prefix(iface, &prefix, 3U * SEC_PER_HOUR, 3U * SEC_PER_HOUR);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	zexpect_equal(ifaddr->addr_state, NET_ADDR_PREFERRED, "Address not preferred again");
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, 3U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	if (IS_ENABLED(CONFIG_NET_IPV6_PE)) {
+		zexpect_equal(temp->addr_state, NET_ADDR_DEPRECATED,
+			      "Old temporary address not deprecated");
+		zexpect_not_null(temp_addr_lookup(iface, &prefix), "No new temporary address");
+	}
+
+	/* A prefix that is not known is ignored */
+	inject_ra_prefix(iface, &unknown, 0U, 0U);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	net_ipv6_addr_create_iid(&addr, net_if_get_link_addr(iface));
+	memcpy(addr.s6_addr, unknown.s6_addr, 8);
+	zexpect_is_null(net_if_ipv6_prefix_lookup(iface, &unknown, 64), "Prefix added");
+	zexpect_is_null(net_if_ipv6_addr_lookup_by_iface(iface, &addr), "Address added");
+
+	/* The addresses are removed with a prefix, add it again for that */
+	zassert_not_null(net_if_ipv6_prefix_add(iface, &prefix, 64, NET_IPV6_ND_INFINITE_LIFETIME),
+			 "Prefix cannot be added");
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* A zero Preferred Lifetime deprecates an address whatever its Valid Lifetime
+ * is, also a new one, RFC 4862 ch 5.5.3 d) and e). A later option makes it
+ * preferred again.
+ */
+ZTEST(net_ipv6, test_ra_prefix_preferred_lifetime_zero)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4e}}};
+	const uint32_t margin = 5U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+	struct net_in6_addr addr;
+	uint32_t remaining;
+
+	net_ipv6_addr_create_iid(&addr, net_if_get_link_addr(iface));
+	memcpy(addr.s6_addr, prefix.s6_addr, 8);
+
+	inject_ra_prefix(iface, &prefix, 3U * SEC_PER_HOUR, 0U);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	/* The address stays deprecated when DAD completes */
+	ifaddr = net_if_ipv6_addr_lookup_by_iface(iface, &addr);
+	zassert_not_null(ifaddr, "Autoconf address %s missing", net_sprint_ipv6_addr(&addr));
+	zexpect_equal(ifaddr->addr_state, NET_ADDR_DEPRECATED, "New address not deprecated");
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, 3U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	inject_ra_prefix(iface, &prefix, 3U * SEC_PER_HOUR, 3U * SEC_PER_HOUR);
+	k_sleep(K_MSEC(WAIT_TIME));
+	zexpect_equal(ifaddr->addr_state, NET_ADDR_PREFERRED, "Address not preferred");
+
+	/* The valid lifetime follows its own rules */
+	inject_ra_prefix(iface, &prefix, 4U * SEC_PER_HOUR, 0U);
+	k_sleep(K_MSEC(WAIT_TIME));
+	zexpect_equal(ifaddr->addr_state, NET_ADDR_DEPRECATED, "Address not deprecated");
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, 4U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* An option that arrives while DAD of the addresses is still running updates
+ * them too, the temporary one included.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_zero_in_dad)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4f}}};
+	const uint32_t margin = 5U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+	struct net_in6_addr addr;
+	uint32_t remaining;
+
+	net_ipv6_addr_create_iid(&addr, net_if_get_link_addr(iface));
+	memcpy(addr.s6_addr, prefix.s6_addr, 8);
+
+	/* DAD takes longer than handling the two options */
+	inject_ra_prefix(iface, &prefix, 3U * SEC_PER_HOUR, 3U * SEC_PER_HOUR);
+	inject_ra_prefix(iface, &prefix, 0U, 0U);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	ifaddr = net_if_ipv6_addr_lookup_by_iface(iface, &addr);
+	zassert_not_null(ifaddr, "Autoconf address %s missing", net_sprint_ipv6_addr(&addr));
+	zexpect_equal(ifaddr->addr_state, NET_ADDR_DEPRECATED, "Address not deprecated");
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, 2U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	if (IS_ENABLED(CONFIG_NET_IPV6_PE)) {
+		ifaddr = temp_addr_lookup_any(iface, &prefix);
+		zassert_not_null(ifaddr, "Temporary address missing");
+		zexpect_equal(ifaddr->addr_state, NET_ADDR_DEPRECATED,
+			      "Temporary address not deprecated");
+		remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+		zexpect_within(remaining, 2U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+			       remaining);
+	}
+
+	/* The addresses are removed with a prefix, add it again for that */
+	zassert_not_null(net_if_ipv6_prefix_add(iface, &prefix, 64, NET_IPV6_ND_INFINITE_LIFETIME),
+			 "Prefix cannot be added");
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* A lifetime that becomes infinite stops the lifetime timers of the prefix and
+ * of the address, so that neither of them expires.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_to_infinite)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4a}}};
+	const uint32_t lifetime = 2U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+
+	(void)check_ra_prefix_lifetime(iface, &prefix, lifetime, lifetime);
+	ifaddr = check_ra_prefix_lifetime(iface, &prefix, NET_IPV6_ND_INFINITE_LIFETIME,
+					  NET_IPV6_ND_INFINITE_LIFETIME);
+
+	k_sleep(K_SECONDS(lifetime + 1U));
+
+	zassert_not_null(net_if_ipv6_prefix_lookup(iface, &prefix, 64), "Prefix expired");
+	zassert_equal_ptr(net_if_ipv6_addr_lookup_by_iface(iface, &ifaddr->address.in6_addr),
+			  ifaddr, "Address expired");
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* The maximum valid lifetime of a temporary address in seconds */
+#define TEST_TEMP_VALID_LIFETIME                                                                   \
+	(COND_CODE_1(CONFIG_NET_IPV6_PE,                                                           \
+		     (CONFIG_NET_IPV6_PE_TEMP_VALID_LIFETIME), (0U)) * SEC_PER_MIN)
+
+/* RFC 8981 ch 3.4 step 1: the rules of RFC 4862 ch 5.5.3 e) for a short Valid
+ * Lifetime hold for a temporary address too.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_temporary)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x47}}};
+	const uint32_t margin = 5U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+	uint32_t remaining;
+
+	if (!IS_ENABLED(CONFIG_NET_IPV6_PE)) {
+		ztest_test_skip();
+	}
+
+	inject_ra_prefix(iface, &prefix, 3U * SEC_PER_HOUR, 3U * SEC_PER_HOUR);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	ifaddr = temp_addr_lookup(iface, &prefix);
+	zassert_not_null(ifaddr, "Temporary address missing");
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, 3U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	/* Rule 3, the lifetime is reset to two hours */
+	inject_ra_prefix(iface, &prefix, 600U, 600U);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, 2U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	/* A later RA cancels the short Valid Lifetime. The address may be valid
+	 * for longer than it is preferred, RFC 8981 ch 3.4 step 2.
+	 */
+	inject_ra_prefix(iface, &prefix, 3U * SEC_PER_HOUR, 3U * SEC_PER_HOUR);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, 3U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	/* The address is valid for TEMP_VALID_LIFETIME from its creation */
+	inject_ra_prefix(iface, &prefix, 2U * TEST_TEMP_VALID_LIFETIME, 3U * SEC_PER_HOUR);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, TEST_TEMP_VALID_LIFETIME, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* An infinite Valid Lifetime applies to the temporary addresses too. They are
+ * valid for TEMP_VALID_LIFETIME at most.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_temporary_infinite)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x4b}}};
+	const uint32_t margin = 5U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+	uint32_t remaining;
+
+	if (!IS_ENABLED(CONFIG_NET_IPV6_PE)) {
+		ztest_test_skip();
+	}
+
+	/* No temporary address is created for a zero Preferred Lifetime */
+	inject_ra_prefix(iface, &prefix, 3U * SEC_PER_HOUR, 0U);
+	k_sleep(K_MSEC(WAIT_TIME));
+	zexpect_is_null(temp_addr_lookup(iface, &prefix), "Unexpected temporary address");
+
+	/* The public address exists already, the temporary one is created */
+	inject_ra_prefix(iface, &prefix, NET_IPV6_ND_INFINITE_LIFETIME,
+			 NET_IPV6_ND_INFINITE_LIFETIME);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	ifaddr = temp_addr_lookup(iface, &prefix);
+	zassert_not_null(ifaddr, "Temporary address missing");
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, TEST_TEMP_VALID_LIFETIME, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	/* Reset to two hours, then updated */
+	inject_ra_prefix(iface, &prefix, 600U, 600U);
+	k_sleep(K_MSEC(WAIT_TIME));
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, 2U * SEC_PER_HOUR, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	inject_ra_prefix(iface, &prefix, NET_IPV6_ND_INFINITE_LIFETIME,
+			 NET_IPV6_ND_INFINITE_LIFETIME);
+	k_sleep(K_MSEC(WAIT_TIME));
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, TEST_TEMP_VALID_LIFETIME, margin, "Wrong address lifetime %u",
+		       remaining);
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
+}
+
+/* A temporary address is deprecated and replaced before the Preferred Lifetime
+ * of its prefix ends, RFC 8981 ch 3.5. The Preferred Lifetime used here is
+ * below DESYNC_FACTOR, which is not to be subtracted from it.
+ */
+ZTEST(net_ipv6, test_ra_prefix_lifetime_temporary_renew)
+{
+	const struct net_in6_addr prefix = {{{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x48}}};
+	const uint32_t preferred_lifetime = 8U;
+	const uint32_t margin = 5U;
+	struct net_if *iface = TEST_NET_IF;
+	struct net_if_addr *ifaddr;
+	struct net_in6_addr addr;
+	uint32_t remaining, expected;
+
+	if (!IS_ENABLED(CONFIG_NET_IPV6_PE)) {
+		ztest_test_skip();
+	}
+
+	inject_ra_prefix(iface, &prefix, 3U * SEC_PER_HOUR, preferred_lifetime);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	ifaddr = temp_addr_lookup(iface, &prefix);
+	zassert_not_null(ifaddr, "Temporary address missing");
+
+	for (uint32_t i = 0U; i < preferred_lifetime; i++) {
+		if (ifaddr->addr_state == NET_ADDR_DEPRECATED) {
+			break;
+		}
+
+		k_sleep(K_SECONDS(1));
+	}
+
+	zassert_equal(ifaddr->addr_state, NET_ADDR_DEPRECATED, "Temporary address not deprecated");
+	ifaddr = temp_addr_lookup(iface, &prefix);
+	zassert_not_null(ifaddr, "Temporary address not replaced");
+
+	/* The new address has the remaining valid lifetime of the prefix, which
+	 * the public address has too, RFC 8981 ch 3.4 step 4.
+	 */
+	remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+
+	net_ipv6_addr_create_iid(&addr, net_if_get_link_addr(iface));
+	memcpy(addr.s6_addr, prefix.s6_addr, 8);
+	ifaddr = net_if_ipv6_addr_lookup_by_iface(iface, &addr);
+	zassert_not_null(ifaddr, "Public address missing");
+	expected = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	zexpect_within(remaining, expected, margin, "Wrong address lifetime %u", remaining);
+
+	zassert_true(net_if_ipv6_prefix_rm(iface, &prefix, 64), "Prefix cannot be removed");
 }
 
 ZTEST(net_ipv6, test_rs_ra_message)
@@ -2057,6 +2679,51 @@ ZTEST(net_ipv6, test_rs_after_iface_up_carrier_delayed)
 ZTEST(net_ipv6, test_rs_after_carrier_toggle)
 {
 	verify_rs_on_iface_event(test_iface_carrier_off_on);
+}
+
+static bool rs_retry_tx(struct net_pkt *pkt, void *user_data)
+{
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(user_data);
+
+	/* No router answers the solicitations. */
+	return true;
+}
+
+/* Router Solicitations started on two interfaces at the same time expire in
+ * the same timer run, and both interfaces must solicit again.
+ */
+ZTEST(net_ipv6, test_rs_retry_on_every_expired_iface)
+{
+	static struct test_tx_handler handler = {
+		.fn = rs_retry_tx,
+	};
+	struct net_if *ifaces[] = {
+		TEST_NET_IF,
+		net_if_lookup_by_dev(DEVICE_GET(eth_ipv6_net_dummy)),
+	};
+
+	tx_handler = &handler;
+
+	ARRAY_FOR_EACH(ifaces, i) {
+		zassert_not_null(ifaces[i], "Interface %zu not found", i);
+		zassert_not_null(ifaces[i]->config.ip.ipv6, "Interface %zu has no IPv6", i);
+
+		net_if_stop_rs(ifaces[i]);
+		ifaces[i]->config.ip.ipv6->rs_count = 0U;
+	}
+
+	ARRAY_FOR_EACH(ifaces, i) {
+		net_if_start_rs(ifaces[i]);
+	}
+
+	k_sleep(K_MSEC(CONFIG_NET_IPV6_RS_TIMEOUT * MSEC_PER_SEC + 100));
+
+	ARRAY_FOR_EACH(ifaces, i) {
+		zexpect_equal(ifaces[i]->config.ip.ipv6->rs_count, 1U,
+			      "Interface %zu did not solicit again", i);
+		net_if_stop_rs(ifaces[i]);
+	}
 }
 
 /**
@@ -2755,6 +3422,22 @@ static int send_msg(struct net_in6_addr *src, struct net_in6_addr *dst)
 	iface = TEST_NET_IF;
 
 	pkt = setup_ipv6_udp(iface, src, dst, 4242, 4321);
+
+	return net_send_data(pkt);
+}
+
+/* Like send_msg() but with caller-chosen ports so a test can tell the
+ * queued packets apart once they are sent.
+ */
+static int send_msg_port(struct net_in6_addr *src, struct net_in6_addr *dst,
+			 uint16_t sport, uint16_t dport)
+{
+	struct net_pkt *pkt;
+	struct net_if *iface;
+
+	iface = TEST_NET_IF;
+
+	pkt = setup_ipv6_udp(iface, src, dst, sport, dport);
 
 	return net_send_data(pkt);
 }
@@ -3805,6 +4488,101 @@ ZTEST(net_ipv6, test_ra_no_options)
 	}
 }
 
+/* Receive icmpv6_ra_no_options from fe80::5:<id> with another lifetime */
+static void recv_ra_from(struct net_in6_addr *router, uint8_t id, uint16_t lifetime)
+{
+	/* 00-00-5E-00-53-xx Documentation RFC 7042 */
+	const uint8_t mac[] = { 0x00, 0x00, 0x5e, 0x00, 0x53, id };
+	struct net_linkaddr lladdr = { .type = NET_LINK_ETHERNET };
+	uint8_t ra[sizeof(icmpv6_ra_no_options)];
+	uint8_t *icmp = &ra[sizeof(struct net_ipv6_hdr)];
+	uint16_t len = sizeof(ra) - sizeof(struct net_ipv6_hdr);
+	uint32_t sum = 0U;
+
+	net_ipv6_addr_create(router, 0xfe80, 0, 0, 0, 0, 0, 5, id);
+
+	/* A known link address, so that no NS is sent for the router. That
+	 * would need a preferred link-local address.
+	 */
+	zassert_ok(net_linkaddr_set(&lladdr, mac, sizeof(mac)));
+	zassert_not_null(net_ipv6_nbr_add(TEST_NET_IF, router, &lladdr, true,
+					  NET_IPV6_NBR_STATE_REACHABLE),
+			 "Cannot add neighbor");
+
+	memcpy(ra, icmpv6_ra_no_options, sizeof(ra));
+	net_ipv6_addr_copy_raw(&ra[offsetof(struct net_ipv6_hdr, src)], router->s6_addr);
+	sys_put_be16(lifetime, &icmp[6]);
+
+	/* Checksum over the pseudo header and the message */
+	sys_put_be16(0U, &icmp[2]);
+	for (size_t i = offsetof(struct net_ipv6_hdr, src); i < sizeof(ra); i += 2U) {
+		sum += sys_get_be16(&ra[i]);
+	}
+
+	sum += len + NET_IPPROTO_ICMPV6;
+	sum = (sum & 0xffffU) + (sum >> 16);
+	sum = (sum & 0xffffU) + (sum >> 16);
+	sys_put_be16((uint16_t)~sum, &icmp[2]);
+
+	test_nd_packet_accept(ra, sizeof(ra));
+}
+
+/* RFC 4861 section 6.3.4: an entry is created in the Default Router List only
+ * when the Router Lifetime is not zero, and a zero lifetime removes the entry.
+ */
+ZTEST(net_ipv6, test_ra_zero_router_lifetime)
+{
+	struct net_if *iface = TEST_NET_IF;
+	struct net_in6_addr router_addr;
+	struct net_if_router *router;
+
+	for (int i = 0; i < 4; i++) {
+		recv_ra_from(&router_addr, 1U, 0U);
+		zexpect_is_null(net_if_ipv6_router_lookup(iface, &router_addr),
+				"Router added by RA %d with zero lifetime", i);
+	}
+
+	recv_ra_from(&router_addr, 1U, 1800U);
+	router = net_if_ipv6_router_lookup(iface, &router_addr);
+	zexpect_not_null(router, "Router not added");
+	if (router != NULL) {
+		zexpect_true(router->is_default, "Not a default router");
+	}
+
+	recv_ra_from(&router_addr, 1U, 0U);
+	zexpect_is_null(net_if_ipv6_router_lookup(iface, &router_addr), "Router not removed");
+
+	(void)net_ipv6_nbr_rm(iface, &router_addr);
+}
+
+/* Routers that are not default routers leave the room in the router list for
+ * the ones that are.
+ */
+ZTEST(net_ipv6, test_ra_zero_router_lifetime_no_room)
+{
+	struct net_if *iface = TEST_NET_IF;
+	struct net_in6_addr router_addr;
+	struct net_if_router *router;
+
+	for (uint8_t id = 1U; id <= CONFIG_NET_MAX_ROUTERS; id++) {
+		recv_ra_from(&router_addr, id, 0U);
+		(void)net_ipv6_nbr_rm(iface, &router_addr);
+	}
+
+	recv_ra_from(&router_addr, CONFIG_NET_MAX_ROUTERS + 1U, 1800U);
+	zexpect_not_null(net_if_ipv6_router_lookup(iface, &router_addr),
+			 "No room for the default router");
+	(void)net_ipv6_nbr_rm(iface, &router_addr);
+
+	for (uint8_t id = 1U; id <= CONFIG_NET_MAX_ROUTERS + 1U; id++) {
+		net_ipv6_addr_create(&router_addr, 0xfe80, 0, 0, 0, 0, 0, 5, id);
+		router = net_if_ipv6_router_lookup(iface, &router_addr);
+		if (router != NULL) {
+			(void)net_if_ipv6_router_rm(router);
+		}
+	}
+}
+
 /* Solicited NA carrying only the fixed header, RFC 4861 section 7.1.2 minimum
  * length. The Target Link-Layer Address option may be omitted when replying to
  * a unicast NS (section 4.4).
@@ -3920,6 +4698,156 @@ ZTEST(net_ipv6, test_set_base_reachable_time_clamp)
 		      "Base reachable time not clamped");
 
 	net_if_ipv6_set_base_reachable_time(iface, saved);
+}
+
+
+/* Records the destination ports of the IPv6 UDP packets the stack sends,
+ * in transmission order, so a test can assert FIFO delivery.
+ */
+struct test_tx_ports {
+	uint16_t ports[CONFIG_NET_IPV6_ND_PENDING_MAX + 4];
+	int count;
+};
+
+/* On the TX path the first fragment holds the link-layer header, so the L3/L4
+ * headers must be located past it with the packet cursor, the same way
+ * get_icmp_hdr() does for ICMPv6.
+ */
+static struct net_ipv6_hdr *get_ipv6_hdr(struct net_pkt *pkt)
+{
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv6_access, struct net_ipv6_hdr);
+	struct net_buf *bak = pkt->buffer;
+	struct net_pkt_cursor backup;
+	struct net_ipv6_hdr *hdr;
+
+	pkt->buffer = bak->frags;
+
+	net_pkt_cursor_backup(pkt, &backup);
+	net_pkt_cursor_init(pkt);
+
+	hdr = (struct net_ipv6_hdr *)net_pkt_get_data(pkt, &ipv6_access);
+
+	pkt->buffer = bak;
+	net_pkt_cursor_restore(pkt, &backup);
+
+	return hdr;
+}
+
+static struct net_udp_hdr *get_udp_hdr(struct net_pkt *pkt)
+{
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(udp_access, struct net_udp_hdr);
+	struct net_buf *bak = pkt->buffer;
+	struct net_pkt_cursor backup;
+	struct net_udp_hdr *hdr;
+
+	pkt->buffer = bak->frags;
+
+	net_pkt_cursor_backup(pkt, &backup);
+	net_pkt_cursor_init(pkt);
+
+	if (net_pkt_skip(pkt, net_pkt_ip_hdr_len(pkt) +
+			 net_pkt_ipv6_ext_len(pkt))) {
+		hdr = NULL;
+		goto out;
+	}
+
+	hdr = (struct net_udp_hdr *)net_pkt_get_data(pkt, &udp_access);
+
+out:
+	pkt->buffer = bak;
+	net_pkt_cursor_restore(pkt, &backup);
+
+	return hdr;
+}
+
+static bool record_udp_dst_port(struct net_pkt *pkt, void *user_data)
+{
+	struct test_tx_ports *ctx = user_data;
+	struct net_ipv6_hdr *ipv6 = get_ipv6_hdr(pkt);
+
+	/* The neighbor solicitation is ICMPv6, not UDP: record only the
+	 * data packets.
+	 */
+	if (ipv6 != NULL && ipv6->nexthdr == NET_IPPROTO_UDP) {
+		struct net_udp_hdr *udp = get_udp_hdr(pkt);
+
+		zassert_not_null(udp, "UDP header missing");
+		zassert_true(ctx->count < (int)ARRAY_SIZE(ctx->ports),
+			     "Too many packets sent");
+		ctx->ports[ctx->count++] = net_ntohs(udp->dst_port);
+	}
+
+	/* Consume every frame: the test only reads the recorded ports. */
+	return true;
+}
+
+/* A neighbour that never answers must not pin the whole TX packet pool:
+ * at most CONFIG_NET_IPV6_ND_PENDING_MAX packets stay queued for it, the
+ * latest ones are the ones kept, and they are delivered oldest-first.
+ */
+ZTEST(net_ipv6, test_pending_queue_bounded)
+{
+	static struct test_tx_ports ctx;
+	static struct test_tx_handler handler = {
+		.fn = record_udp_dst_port,
+		.user_data = &ctx,
+	};
+	static const uint8_t mac[] = { 0x00, 0x60, 0x97, 0x07, 0x69, 0xea };
+	struct tx_pool_snapshot before;
+	struct net_linkaddr lladdr;
+	struct net_nbr *nbr;
+	const int max = CONFIG_NET_IPV6_ND_PENDING_MAX;
+
+	(void)net_ipv6_nbr_rm(TEST_NET_IF, &test_router_addr);
+	k_sleep(K_MSEC(WAIT_TIME));
+
+	tx_pool_snapshot(&before);
+	memset(&ctx, 0, sizeof(ctx));
+	tx_handler = &handler;
+
+	/* Flood the unresolved neighbour. The first packet triggers the NS,
+	 * the rest are queued; once the queue is full the oldest ones are
+	 * dropped, keeping the latest max.
+	 */
+	for (int i = 0; i < max + 4; i++) {
+		zassert_equal(send_msg_port(&my_addr, &test_router_addr,
+					    MY_PORT, PEER_PORT + i),
+			      0, "Packet %d was dropped", i);
+	}
+
+	nbr = net_ipv6_nbr_lookup(TEST_NET_IF, &test_router_addr);
+	zassert_not_null(nbr, "Neighbor not found.");
+
+	zassert_equal(net_ipv6_nbr_data(nbr)->pending_count, max,
+		      "Pending queue holds %d packets, expected %d",
+		      net_ipv6_nbr_data(nbr)->pending_count, max);
+
+	/* Resolve the neighbour: the reply timer then sends the queued
+	 * packets in FIFO order.
+	 */
+	zassert_ok(net_linkaddr_set(&lladdr, mac, sizeof(mac)));
+	nbr = net_ipv6_nbr_add(TEST_NET_IF, &test_router_addr, &lladdr, false,
+			       NET_IPV6_NBR_STATE_STALE);
+	zassert_not_null(nbr, "Neighbor not found.");
+	zassert_not_equal(nbr->idx, NET_NBR_LLADDR_UNKNOWN,
+			  "Link address not set");
+
+	zassert_true(wait_for_pending_queue_empty(nbr, 2 * WAIT_TIME_LONG),
+		     "Pending queue not drained");
+	zassert_equal(net_ipv6_nbr_data(nbr)->pending_count, 0,
+		      "Pending counter not zero after drain");
+
+	/* Only the latest max packets survive, delivered oldest-first. */
+	zassert_equal(ctx.count, max, "Sent %d packets, expected %d",
+		      ctx.count, max);
+	for (int i = 0; i < max; i++) {
+		zassert_equal(ctx.ports[i], PEER_PORT + 4 + i,
+			      "Packet %d has wrong port %d", i, ctx.ports[i]);
+	}
+
+	tx_handler = NULL;
+	(void)net_ipv6_nbr_rm(TEST_NET_IF, &test_router_addr);
+	assert_tx_pool_restored(&before);
 }
 
 ZTEST_SUITE(net_ipv6, NULL, ipv6_setup, ipv6_before, NULL, ipv6_teardown);

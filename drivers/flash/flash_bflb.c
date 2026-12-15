@@ -34,6 +34,7 @@
 #include <zephyr/arch/common/sys_io.h>
 #include <zephyr/cache.h>
 #include <zephyr/sys/byteorder.h>
+#include <zephyr/sys/util.h>
 
 #include <soc.h>
 #include <bflb_soc.h>
@@ -44,7 +45,16 @@
 #include <zephyr/drivers/clock_control/clock_control_bflb_common.h>
 
 #include "spi_nor.h"
+
+/* The compiler MUST inline the functions in this header regardless of what it thinks is best!
+ * They are only used in no-XIP context.
+ */
+#ifdef inline
+#error "inline is already a macro here, it should not be the case"
+#endif
+#define inline ALWAYS_INLINE
 #include "jesd216.h"
+#undef inline
 
 #if defined(CONFIG_SOC_SERIES_BL60X) || defined(CONFIG_SOC_SERIES_BL70X) || \
 	defined(CONFIG_SOC_SERIES_BL70XL)
@@ -244,11 +254,11 @@ static __ramfunc bool flash_bflb_is_in_xip(struct flash_bflb_bank_data *data, vo
 static int flash_bflb_is_valid_range(struct flash_bflb_bank_data *data, off_t offset, size_t len)
 {
 	if (offset < 0) {
-		LOG_WRN("0x%lx: before start of flash", (long)offset);
+		LOG_WRN("0x%tx: before start of flash", (ptrdiff_t)offset);
 		return -EINVAL;
 	}
 	if ((data->cfg.size - offset) < len || len > data->cfg.size || offset > data->cfg.size) {
-		LOG_WRN("0x%lx: ends past the end of flash", (long)offset);
+		LOG_WRN("0x%tx: ends past the end of flash", (ptrdiff_t)offset);
 		return -EINVAL;
 	}
 
@@ -403,9 +413,6 @@ static __ramfunc void flash_bflb_if2_enable(struct flash_bflb_bank_data *data, b
 {
 	uint32_t tmp;
 
-	if (data->bank != BANK2) {
-		return;
-	}
 	if (enable) {
 		tmp = FLASH_READ32(data->reg + SF_CTRL_SF_IF2_CTRL_1_OFFSET);
 		tmp |= SF_CTRL_SF_IF2_EN_MSK;
@@ -431,6 +438,21 @@ static __ramfunc void flash_bflb_if2_enable(struct flash_bflb_bank_data *data, b
 			tmp |= SF_CTRL_SF_IF2_REPLACE_SF3_MSK;
 		}
 
+		/* Set IF2 delay here as it changes by which pad is being touched */
+		if (data->cfg.pad.manual_read_delay > 0) {
+			tmp |= SF_CTRL_SF_IF2_READ_DLY_EN_MSK;
+			tmp &= ~SF_CTRL_SF_IF2_READ_DLY_N_MSK;
+			tmp |= (data->cfg.pad.manual_read_delay - 1U)
+			       << SF_CTRL_SF_IF2_READ_DLY_N_POS;
+		} else {
+			tmp &= ~SF_CTRL_SF_IF2_READ_DLY_EN_MSK;
+		}
+		if (data->cfg.pad.manual_rx_clock_invert) {
+			tmp |= SF_CTRL_SF_CLK_SF_IF2_RX_INV_SEL_MSK;
+		} else {
+			tmp &= ~SF_CTRL_SF_CLK_SF_IF2_RX_INV_SEL_MSK;
+		}
+
 		tmp &= SF_CTRL_SF_IF2_PAD_SEL_UMSK;
 		tmp |= (data->cfg.pad.id - 1U) << SF_CTRL_SF_IF2_PAD_SEL_POS;
 
@@ -454,27 +476,17 @@ static __ramfunc void flash_bflb_if2_enable(struct flash_bflb_bank_data *data, b
 
 static __ramfunc void flash_bflb_set_sahb(struct flash_bflb_bank_data *data)
 {
-	if (data->bank == BANK2) {
-		flash_bflb_if2_enable(data, true);
-	} else {
-		flash_bflb_if2_enable(data, false);
-	}
+	flash_bflb_if2_enable(data, true);
 }
 
 static __ramfunc void flash_bflb_release_sahb(struct flash_bflb_bank_data *data)
 {
-	if (data->bank == BANK2) {
-		flash_bflb_if2_enable(data, false);
-	}
+	flash_bflb_if2_enable(data, false);
 }
 
 static __ramfunc uintptr_t flash_bflb_get_if(struct flash_bflb_bank_data *data)
 {
-	if (data->bank == BANK2) {
-		return data->reg + SF_CTRL_SF_IF2_CTRL_0_OFFSET;
-	} else {
-		return data->reg;
-	}
+	return data->reg + SF_CTRL_SF_IF2_CTRL_0_OFFSET;
 }
 
 #else
@@ -1718,7 +1730,7 @@ static __ramfunc int flash_bflb_read(const struct device *dev, off_t address, vo
 		flash_bflb_set_offset(data, 0);
 
 		/* copy data we need */
-		flash_bflb_xip_memcpy((uint8_t *)(address + data->xip_base),
+		flash_bflb_xip_memcpy((uint8_t *)((ptrdiff_t)address + data->xip_base),
 				      (uint8_t *)buffer, length);
 
 		sys_cache_data_flush_and_invd_all();
@@ -1726,7 +1738,7 @@ static __ramfunc int flash_bflb_read(const struct device *dev, off_t address, vo
 		flash_bflb_set_offset(data, img_offset);
 	} else {
 		/* copy data we need */
-		flash_bflb_xip_memcpy((uint8_t *)(address + data->xip_base - img_offset),
+		flash_bflb_xip_memcpy((uint8_t *)((ptrdiff_t)address + data->xip_base - img_offset),
 				      (uint8_t *)buffer, length);
 	}
 
@@ -1777,7 +1789,8 @@ static __ramfunc int flash_bflb_write(const struct device *dev, off_t address, c
 
 			/* copy data we need */
 			flash_bflb_xip_memcpy((uint8_t *)buffer,
-					(uint8_t *)(address + data->xip_base), length);
+					      (uint8_t *)((ptrdiff_t)address + data->xip_base),
+					      length);
 
 			sys_cache_data_flush_and_invd_all();
 
@@ -1787,7 +1800,8 @@ static __ramfunc int flash_bflb_write(const struct device *dev, off_t address, c
 		} else {
 			/* copy data we need */
 			flash_bflb_xip_memcpy((uint8_t *)buffer,
-					      (uint8_t *)(address + data->xip_base - img_offset),
+					      (uint8_t *)((ptrdiff_t)address + data->xip_base
+							  - img_offset),
 					      length);
 		}
 
@@ -2370,8 +2384,8 @@ static __ramfunc void flash_bflb_set_io_delays(struct flash_bflb_bank_data *data
 #if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) \
 	|| defined(CONFIG_SOC_SERIES_BL616CL)
 
-/* Set buffer mode and alignment ?
- * len in bytes
+/* Set buffer mode and alignment?
+ * len is the hardware index for the wrap length in bytes:
  * 0: 8
  * 1: 16
  * 2: 32
@@ -2754,6 +2768,7 @@ static __ramfunc int flash_bflb_discovery(struct flash_bflb_bank_data *data, uin
 
 #endif /* CONFIG_SOC_FLASH_BFLB_SFDP */
 
+/* For setting timing, SF and IF loses meaning */
 static __ramfunc void flash_bflb_configure_timings(struct flash_bflb_bank_data *data)
 {
 	uint32_t tmp;
@@ -2768,8 +2783,8 @@ static __ramfunc void flash_bflb_configure_timings(struct flash_bflb_bank_data *
 	flash_bflb_set_io_delays(data, data->cfg.pad.dod, data->cfg.pad.did,
 				 data->cfg.pad.oed, data->cfg.pad.csd, data->cfg.pad.clkd);
 
-	/* Set IAHB delay */
-	if (data->cfg.pad.id == PAD1) {
+	/* Set IAHB BANK1 delays */
+	if (data->bank == BANK1) {
 		tmp = FLASH_READ32(data->reg + SF_CTRL_0_OFFSET);
 		if (data->cfg.pad.read_delay > 0) {
 			tmp |= SF_CTRL_SF_IF_READ_DLY_EN_MSK;
@@ -2777,11 +2792,6 @@ static __ramfunc void flash_bflb_configure_timings(struct flash_bflb_bank_data *
 			tmp |= (data->cfg.pad.read_delay - 1U) << SF_CTRL_SF_IF_READ_DLY_N_POS;
 		} else {
 			tmp &= ~SF_CTRL_SF_IF_READ_DLY_EN_MSK;
-		}
-		if (data->cfg.pad.clock_invert) {
-			tmp &= ~SF_CTRL_SF_CLK_OUT_INV_SEL_MSK;
-		} else {
-			tmp |= SF_CTRL_SF_CLK_OUT_INV_SEL_MSK;
 		}
 		if (data->cfg.pad.rx_clock_invert) {
 			tmp |= SF_CTRL_SF_CLK_SF_RX_INV_SEL_MSK;
@@ -2791,23 +2801,28 @@ static __ramfunc void flash_bflb_configure_timings(struct flash_bflb_bank_data *
 		FLASH_WRITE32(tmp, data->reg + SF_CTRL_0_OFFSET);
 	}
 
+	if (data->cfg.pad.id == PAD1) {
+		tmp = FLASH_READ32(data->reg + SF_CTRL_0_OFFSET);
+		if (data->cfg.pad.clock_invert) {
+			tmp &= ~SF_CTRL_SF_CLK_OUT_INV_SEL_MSK;
+		} else {
+			tmp |= SF_CTRL_SF_CLK_OUT_INV_SEL_MSK;
+		}
+		FLASH_WRITE32(tmp, data->reg + SF_CTRL_0_OFFSET);
+	}
+
 #if !defined(CONFIG_SOC_SERIES_BL60X)
-	if (data->cfg.pad.id == PAD2 || data->cfg.pad.id == PAD3) {
+	if (data->bank == BANK2) {
 		tmp = FLASH_READ32(data->reg + SF_CTRL_SF_IF_IAHB_12_OFFSET);
+		/* Likely means 'use SF2 delays for bank 2' */
 		tmp |= SF_CTRL_SF2_IF_READ_DLY_SRC_MSK;
+		tmp |= SF_CTRL_SF2_CLK_SF_RX_INV_SRC_MSK;
 		if (data->cfg.pad.read_delay > 0) {
 			tmp |= SF_CTRL_SF2_IF_READ_DLY_EN_MSK;
 			tmp &= ~SF_CTRL_SF2_IF_READ_DLY_N_MSK;
 			tmp |= (data->cfg.pad.read_delay - 1U) << SF_CTRL_SF2_IF_READ_DLY_N_POS;
 		} else {
 			tmp &= ~SF_CTRL_SF2_IF_READ_DLY_EN_MSK;
-		}
-		if (data->cfg.pad.clock_invert) {
-			tmp &= ~(data->cfg.pad.id == PAD3 ?
-				SF_CTRL_SF3_CLK_OUT_INV_SEL_MSK : SF_CTRL_SF2_CLK_OUT_INV_SEL_MSK);
-		} else {
-			tmp |= (data->cfg.pad.id == PAD3 ?
-				SF_CTRL_SF3_CLK_OUT_INV_SEL_MSK : SF_CTRL_SF2_CLK_OUT_INV_SEL_MSK);
 		}
 		if (data->cfg.pad.rx_clock_invert) {
 			tmp |= SF_CTRL_SF2_CLK_SF_RX_INV_SEL_MSK;
@@ -2816,25 +2831,17 @@ static __ramfunc void flash_bflb_configure_timings(struct flash_bflb_bank_data *
 		}
 		FLASH_WRITE32(tmp, data->reg + SF_CTRL_SF_IF_IAHB_12_OFFSET);
 	}
-#endif
 
-#if BFLB_HAS_IF2
-	/* Set IF2 delay */
-	if (data->bank == BANK2) {
-		tmp = FLASH_READ32(data->reg + SF_CTRL_SF_IF2_CTRL_0_OFFSET);
-		if (data->cfg.pad.read_delay > 0) {
-			tmp |= SF_CTRL_SF_IF2_READ_DLY_EN_MSK;
-			tmp &= ~SF_CTRL_SF_IF2_READ_DLY_N_MSK;
-			tmp |= (data->cfg.pad.read_delay - 1U) << SF_CTRL_SF_IF2_READ_DLY_N_POS;
+	if (data->cfg.pad.id == PAD2 || data->cfg.pad.id == PAD3) {
+		tmp = FLASH_READ32(data->reg + SF_CTRL_SF_IF_IAHB_12_OFFSET);
+		if (data->cfg.pad.clock_invert) {
+			tmp &= ~(data->cfg.pad.id == PAD3 ?
+				SF_CTRL_SF3_CLK_OUT_INV_SEL_MSK : SF_CTRL_SF2_CLK_OUT_INV_SEL_MSK);
 		} else {
-			tmp &= ~SF_CTRL_SF_IF2_READ_DLY_EN_MSK;
+			tmp |= (data->cfg.pad.id == PAD3 ?
+				SF_CTRL_SF3_CLK_OUT_INV_SEL_MSK : SF_CTRL_SF2_CLK_OUT_INV_SEL_MSK);
 		}
-		if (data->cfg.pad.rx_clock_invert) {
-			tmp |= SF_CTRL_SF_CLK_SF_IF2_RX_INV_SEL_MSK;
-		} else {
-			tmp &= ~SF_CTRL_SF_CLK_SF_IF2_RX_INV_SEL_MSK;
-		}
-		FLASH_WRITE32(tmp, data->reg + SF_CTRL_SF_IF2_CTRL_0_OFFSET);
+		FLASH_WRITE32(tmp, data->reg + SF_CTRL_SF_IF_IAHB_12_OFFSET);
 	}
 #endif
 
@@ -2991,25 +2998,15 @@ static __ramfunc int flash_bflb_init(const struct device *dev)
 						    data->cfg.init_seq[i + 2]);
 			break;
 		}
+		if (i / 3 < data->cfg.init_seq_delays_len) {
+			flash_bflb_settle_x(BFLB_FLASH_1RUS * data->cfg.init_seq_delays[i / 3]);
+		}
 	}
 
-#if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808)
-	/* Copy what the SDK does here since the role is unclear
-	 * but effects (it breaks when this is not good values) are apparent
-	 */
-	if (data->cfg.auto_spi_mode == BUS_QIO) {
-		flash_bflb_set_cmds(data, 2, 2);
-	} else {
-		flash_bflb_set_cmds(data, 1, 6);
-	}
-/* BL616CL does not enjoy the same values despite SDK using the same */
-#elif defined(CONFIG_SOC_SERIES_BL616CL)
-	if (data->cfg.auto_spi_mode == BUS_QIO) {
-		flash_bflb_set_cmds(data, 3, 9);
-	} else {
-		/* Initial value */
-		flash_bflb_set_cmds(data, 1, 9);
-	}
+#if defined(CONFIG_SOC_SERIES_BL61X) || defined(CONFIG_SOC_SERIES_BL808) || \
+	defined(CONFIG_SOC_SERIES_BL616CL)
+	flash_bflb_set_cmds(data, (uint8_t)data->cfg.wrap_mode,
+			    (uint8_t)data->cfg.wrap_length);
 #endif
 
 exit_nxip_bad:
@@ -3083,126 +3080,150 @@ static DEVICE_API(flash, flash_bflb_api) = {
 #endif
 };
 
-#define FLASH_BFLB_DEVICE_SET_CFG(_n)							\
-	.cfg.auto_spi_mode = DT_PROP(_n, spi_bus_mode),					\
-	.cfg.manual_spi_mode = BUS_NIO,							\
-	.cfg.use_qpi = DT_PROP_OR(_n, use_qpi, false),					\
-	.cfg.cmd.auto_read = DT_PROP_OR(_n, read_command, 0),				\
-	.cfg.cmd.auto_read_dmycy = DT_PROP_OR(_n, read_dummy_cycles, 0),		\
-	.cfg.cmd.auto_write = DT_PROP_OR(_n, write_command, 0),				\
-	.cfg.cmd.auto_write_dmycy = DT_PROP_OR(_n, write_dummy_cycles, 0),		\
-	.cfg.cmd.manual_read = SPI_NOR_CMD_READ,					\
-	.cfg.cmd.manual_read_dmycy = 0,							\
-	.cfg.cmd.read_reg = { SPI_NOR_CMD_RDSR, SPI_NOR_CMD_RDSR2,			\
-			      SPI_NOR_CMD_RDSR3, 0 },					\
-	.cfg.cmd.write_reg = { SPI_NOR_CMD_WRSR, SPI_NOR_CMD_WRSR2,			\
-			      SPI_NOR_CMD_WRSR3, 0 },					\
-	.cfg.cmd.contread_on = DT_PROP_OR(_n, continuous_read_command, 0),		\
-	.cfg.cmd.contread_off = 0xff,							\
-	.cfg.cmd.burstwrap = 0,								\
-	.cfg.cmd.write_enable = SPI_NOR_CMD_WREN,					\
-	.cfg.cmd.page_program = SPI_NOR_CMD_PP,						\
-	.cfg.cmd.sector_erase = SPI_NOR_CMD_SE,						\
-	.cfg.cmd.block_erase = SPI_NOR_CMD_BE_32K,					\
-	.cfg.cmd.enter_32bits_addr = SPI_NOR_CMD_4BA,					\
-	.cfg.cmd.exit_32bits_addr = 0xe9,						\
-	.cfg.cmd.enter_qpi = DT_PROP_OR(_n, enter_qpi_command, 0),			\
-	.cfg.cmd.exit_qpi = DT_PROP_OR(_n, exit_qpi_command, 0),			\
-	.cfg.cmd.reset_enable = SPI_NOR_CMD_RESET_EN,					\
-	.cfg.cmd.reset = SPI_NOR_CMD_RESET_MEM,						\
-	.cfg.cmd.powerdown = SPI_NOR_CMD_DPD,						\
-	.cfg.cmd.release_powerdown = SPI_NOR_CMD_RDPD,					\
-	.cfg.size = DT_REG_SIZE(_n),							\
-	.cfg.page_size = DUMMY_PAGE_SIZE,						\
-	.cfg.sector_size = DT_PROP_OR(_n, erase_block_size, DUMMY_SECTOR_SIZE),		\
-	.cfg.block_size = KB(32),							\
-	.cfg.jedec_id = DT_PROP_OR(_n, jedec_id, 0),					\
-	.cfg.use_sfdp = DT_PROP_OR(_n, use_sfdp, false),				\
-	.cfg.init_seq = (uint32_t[]) DT_PROP_OR(_n, initialization_sequence, {}),	\
-	.cfg.init_seq_len = DT_PROP_LEN_OR(_n, initialization_sequence, 0),		\
-	.cfg.quirk_bytes_write = (uint8_t[]) DT_PROP_OR(_n, quirk_bytes_write, {}),	\
-	.cfg.quirk_bytes_write_len = DT_PROP_LEN_OR(_n, quirk_bytes_write, 0),		\
-	.cfg.quirk_bytes_read = (uint8_t[]) DT_PROP_OR(_n, quirk_bytes_read, {}),	\
-	.cfg.quirk_bytes_read_len = DT_PROP_LEN_OR(_n, quirk_bytes_read, 0),		\
-	.cfg.layout.pages_count = DT_REG_SIZE(_n)					\
-		/ DT_PROP_OR(_n, erase_block_size, DUMMY_SECTOR_SIZE),			\
-	.cfg.layout.pages_size = DT_PROP_OR(_n, erase_block_size,			\
-					DUMMY_SECTOR_SIZE),				\
-	.cfg.parameters.write_block_size = DT_PROP_OR(_n, write_block_size,		\
-							DUMMY_WRITE_ALIGN),		\
-	.cfg.parameters.erase_value = ERASE_VALUE,					\
-	.cfg.reg = {0}
+#define FLASH_BFLB_DEVICE_SET_CFG(_n)								\
+	.cfg.auto_spi_mode = DT_PROP(_n, spi_bus_mode),						\
+	.cfg.manual_spi_mode = BUS_NIO,								\
+	.cfg.use_qpi = DT_PROP_OR(_n, use_qpi, false),						\
+	.cfg.wrap_mode = DT_PROP(_n, wrap_mode),						\
+	.cfg.wrap_length = DT_ENUM_IDX(_n, wrap_length),					\
+	.cfg.cmd.auto_read = DT_PROP_OR(_n, read_command, 0),					\
+	.cfg.cmd.auto_read_dmycy = DT_PROP_OR(_n, read_dummy_cycles, 0),			\
+	.cfg.cmd.auto_write = DT_PROP_OR(_n, write_command, 0),					\
+	.cfg.cmd.auto_write_dmycy = DT_PROP_OR(_n, write_dummy_cycles, 0),			\
+	.cfg.cmd.manual_read = SPI_NOR_CMD_READ,						\
+	.cfg.cmd.manual_read_dmycy = 0,								\
+	.cfg.cmd.read_reg = { SPI_NOR_CMD_RDSR, SPI_NOR_CMD_RDSR2,				\
+			      SPI_NOR_CMD_RDSR3, 0 },						\
+	.cfg.cmd.write_reg = { SPI_NOR_CMD_WRSR, SPI_NOR_CMD_WRSR2,				\
+			      SPI_NOR_CMD_WRSR3, 0 },						\
+	.cfg.cmd.contread_on = DT_PROP_OR(_n, continuous_read_command, 0),			\
+	.cfg.cmd.contread_off = 0xff,								\
+	.cfg.cmd.burstwrap = 0,									\
+	.cfg.cmd.write_enable = SPI_NOR_CMD_WREN,						\
+	.cfg.cmd.page_program = SPI_NOR_CMD_PP,							\
+	.cfg.cmd.sector_erase = SPI_NOR_CMD_SE,							\
+	.cfg.cmd.block_erase = SPI_NOR_CMD_BE_32K,						\
+	.cfg.cmd.enter_32bits_addr = SPI_NOR_CMD_4BA,						\
+	.cfg.cmd.exit_32bits_addr = 0xe9,							\
+	.cfg.cmd.enter_qpi = DT_PROP_OR(_n, enter_qpi_command, 0),				\
+	.cfg.cmd.exit_qpi = DT_PROP_OR(_n, exit_qpi_command, 0),				\
+	.cfg.cmd.reset_enable = SPI_NOR_CMD_RESET_EN,						\
+	.cfg.cmd.reset = SPI_NOR_CMD_RESET_MEM,							\
+	.cfg.cmd.powerdown = SPI_NOR_CMD_DPD,							\
+	.cfg.cmd.release_powerdown = SPI_NOR_CMD_RDPD,						\
+	.cfg.size = DT_REG_SIZE(_n),								\
+	.cfg.page_size = DUMMY_PAGE_SIZE,							\
+	.cfg.sector_size = DT_PROP_OR(_n, erase_block_size, DUMMY_SECTOR_SIZE),			\
+	.cfg.block_size = KB(32),								\
+	.cfg.jedec_id = DT_PROP_OR(_n, jedec_id, 0),						\
+	.cfg.use_sfdp = DT_PROP_OR(_n, use_sfdp, false),					\
+	.cfg.init_seq = (uint32_t[]) DT_PROP_OR(_n, initialization_sequence, {}),		\
+	.cfg.init_seq_len = DT_PROP_LEN_OR(_n, initialization_sequence, 0),			\
+	.cfg.init_seq_delays = (uint32_t[]) DT_PROP_OR(_n, initialization_sequence_delays, {}),	\
+	.cfg.init_seq_delays_len = DT_PROP_LEN_OR(_n, initialization_sequence_delays, 0),	\
+	.cfg.quirk_bytes_write = (uint8_t[]) DT_PROP_OR(_n, quirk_bytes_write, {}),		\
+	.cfg.quirk_bytes_write_len = DT_PROP_LEN_OR(_n, quirk_bytes_write, 0),			\
+	.cfg.quirk_bytes_read = (uint8_t[]) DT_PROP_OR(_n, quirk_bytes_read, {}),		\
+	.cfg.quirk_bytes_read_len = DT_PROP_LEN_OR(_n, quirk_bytes_read, 0),			\
+	.cfg.layout.pages_count = DT_REG_SIZE(_n)						\
+		/ DT_PROP_OR(_n, erase_block_size, DUMMY_SECTOR_SIZE),				\
+	.cfg.layout.pages_size = DT_PROP_OR(_n, erase_block_size,				\
+					DUMMY_SECTOR_SIZE),					\
+	.cfg.parameters.write_block_size = DT_PROP_OR(_n, write_block_size,			\
+							DUMMY_WRITE_ALIGN),			\
+	.cfg.parameters.erase_value = ERASE_VALUE,						\
+	.cfg.reg.write_enable_index = DT_PROP_OR(_n, reg_write_enable_index, 0),		\
+	.cfg.reg.write_enable_bit = DT_PROP_OR(_n, reg_write_enable_bit, 0),			\
+	.cfg.reg.write_enable_read_len = DT_PROP_OR(_n, reg_write_enable_read_length, 0),	\
+	.cfg.reg.quad_enable_index = DT_PROP_OR(_n, reg_quad_enable_index, 0),			\
+	.cfg.reg.quad_enable_bit = DT_PROP_OR(_n, reg_quad_enable_bit, 0),			\
+	.cfg.reg.quad_enable_read_len = DT_PROP_OR(_n, reg_quad_enable_read_length, 0),		\
+	.cfg.reg.quad_enable_write_len = DT_PROP_OR(_n, reg_quad_enable_write_length, 0),	\
+	.cfg.reg.busy_index = DT_PROP_OR(_n, reg_busy_index, 0),				\
+	.cfg.reg.busy_bit = DT_PROP_OR(_n, reg_busy_bit, 0),					\
+	.cfg.reg.busy_read_len = DT_PROP_OR(_n, reg_busy_read_length, 0),			\
+	.cfg.reg.busy_bit_value = DT_PROP_OR(_n, reg_busy_bit_value, 0)
 
-#define FLASH_BFLB_PAD_SET_CFG(_n)							\
-	.cfg.pad.id = DT_PROP(_n, sf_pad),						\
-	.cfg.pad.is_external = DT_PROP(_n, sf_pad_is_external),				\
-	.cfg.pad.read_delay = DT_PROP(_n, read_delay),					\
-	.cfg.pad.clock_invert = DT_PROP(_n, clock_invert),				\
-	.cfg.pad.rx_clock_invert = DT_PROP(_n, rx_clock_invert),			\
-	.cfg.pad.dod = DT_PROP(_n, tune_do),						\
-	.cfg.pad.did = DT_PROP(_n, tune_di),						\
-	.cfg.pad.csd = DT_PROP(_n, tune_cs),						\
-	.cfg.pad.clkd = DT_PROP(_n, tune_clk),						\
+#define FLASH_BFLB_PAD_SET_CFG(_n)								\
+	.cfg.pad.id = DT_PROP(_n, sf_pad),							\
+	.cfg.pad.is_external = DT_PROP(_n, sf_pad_is_external),					\
+	.cfg.pad.read_delay = DT_PROP(_n, read_delay),						\
+	.cfg.pad.clock_invert = DT_PROP(_n, clock_invert),					\
+	.cfg.pad.rx_clock_invert = DT_PROP(_n, rx_clock_invert),				\
+	.cfg.pad.manual_read_delay = DT_PROP_OR(_n, manual_read_delay, DT_PROP(_n, read_delay)),\
+	.cfg.pad.manual_rx_clock_invert = DT_PROP(_n, manual_rx_clock_invert)			\
+		? !DT_PROP(_n, rx_clock_invert) : DT_PROP(_n, rx_clock_invert),			\
+	.cfg.pad.dod = DT_PROP(_n, tune_do),							\
+	.cfg.pad.did = DT_PROP(_n, tune_di),							\
+	.cfg.pad.csd = DT_PROP(_n, tune_cs),							\
+	.cfg.pad.clkd = DT_PROP(_n, tune_clk),							\
 	.cfg.pad.oed = DT_PROP(_n, tune_oe)
 
 
 #define FLASH_BFLB_BANK_IS_BANK2(_n) (DT_REG_ADDR(_n) == BFLB_XIP_BASE_BANK2)
 
-#define FLASH_BFLB_BANK_DECLARE(_n)							\
+#define FLASH_BFLB_BANK_DECLARE(_n)								\
 	static struct flash_bflb_bank_data flash_bflb_bank_data_##_n;
 
 #define FLASH_BFLB_BANK_PICKUP(_n) &flash_bflb_bank_data_##_n,
 
-#define FLASH_DEVICE_CHECK_COMPAT(_n)							\
-	BUILD_ASSERT(DT_NODE_HAS_COMPAT(_n, bflb_sf_device)				\
-		     || DT_NODE_HAS_COMPAT(_n, bflb_sf_flash),				\
+#define FLASH_DEVICE_CHECK_COMPAT(_n)								\
+	BUILD_ASSERT(DT_NODE_HAS_COMPAT(_n, bflb_sf_device)					\
+		     || DT_NODE_HAS_COMPAT(_n, bflb_sf_flash),					\
 		     "Child of bank must be a SF Device compatible");
 
-#define FLASH_BFLB_BANK_DEFINE(_n, _controller_n)					\
-	BUILD_ASSERT(DT_REG_ADDR(_n) == BFLB_XIP_BASE_BANK1				\
-		     || FLASH_BFLB_BANK_IS_BANK2(_n),					\
-		     "Device address must match one of the memory mappings");		\
-	BUILD_ASSERT(DT_REG_SIZE(_n) <= BFLB_XIP_SIZE,					\
-		     "Device size must fit in the memory mapping");			\
-	BUILD_ASSERT(DT_REG_ADDR(_n) == BFLB_XIP_BASE_BANK1				\
-		     ? DT_PROP_OR(_n, write_command, 0) == 0 : true,			\
-		     "Bank 1 does not support writing.");				\
-	BUILD_ASSERT(DT_PROP_LEN_OR(_n, initialization_sequence, 0) % 3 == 0,		\
-		     "Initialization sequence must be command data datalen triplets");	\
-	BUILD_ASSERT(DT_CHILD_NUM(_n) == 1,						\
-		     "A bank can only handle one and must have one device");		\
-	DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_DEVICE_CHECK_COMPAT);			\
-	PINCTRL_DT_DEFINE(_n);								\
-	static struct flash_bflb_bank_data flash_bflb_bank_data_##_n = {		\
-		.reg = DT_REG_ADDR(_controller_n),					\
-		.bank = (DT_REG_ADDR(_n) == BFLB_XIP_BASE_BANK1 ? BANK1 : BANK2),	\
-		.controller = &flash_bflb_controller_data_##_controller_n,		\
-		DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_BFLB_PAD_SET_CFG),		\
-		DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_BFLB_DEVICE_SET_CFG),		\
-		.xip_base = DT_REG_ADDR(_n),						\
-		.nxip_message = NXIP_MSG_NONE,						\
-		.last_flash_offset = 0,							\
-	};										\
-	struct flash_bflb_bank_config flash_bflb_bank_config_##_n = {			\
-		.pincfg = PINCTRL_DT_DEV_CONFIG_GET(_n),				\
-	};										\
-	DEVICE_DT_DEFINE(_n, flash_bflb_init, NULL,					\
-			 &flash_bflb_bank_data_##_n,					\
-			 &flash_bflb_bank_config_##_n, POST_KERNEL,			\
-			 CONFIG_FLASH_INIT_PRIORITY,					\
+#define FLASH_DEVICE_CHECK(_n)									\
+	BUILD_ASSERT(DT_PROP_LEN_OR(_n, initialization_sequence, 0) % 3 == 0,			\
+		     "Initialization sequence must be command data datalen triplets");		\
+	BUILD_ASSERT(DT_PROP_LEN_OR(_n, initialization_sequence_delays, 0) == 0			\
+		     || DT_PROP_LEN_OR(_n, initialization_sequence_delays, 0)			\
+		     == DT_PROP_LEN_OR(_n, initialization_sequence, 0) / 3,			\
+		"Initialization sequence delays must be present for each commands or absent");	\
+	BUILD_ASSERT(DT_REG_ADDR(DT_PARENT(_n)) == BFLB_XIP_BASE_BANK1				\
+		     ? DT_PROP_OR(_n, write_command, 0) == 0 : true,				\
+		     "Bank 1 does not support writing.");
+
+#define FLASH_BFLB_BANK_DEFINE(_n, _controller_n)						\
+	BUILD_ASSERT(DT_REG_ADDR(_n) == BFLB_XIP_BASE_BANK1					\
+		     || FLASH_BFLB_BANK_IS_BANK2(_n),						\
+		     "Device address must match one of the memory mappings");			\
+	BUILD_ASSERT(DT_REG_SIZE(_n) <= BFLB_XIP_SIZE,						\
+		     "Device size must fit in the memory mapping");				\
+	BUILD_ASSERT(DT_CHILD_NUM(_n) == 1,							\
+		     "A bank can only handle one and must have one device");			\
+	DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_DEVICE_CHECK_COMPAT)				\
+	DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_DEVICE_CHECK)					\
+	PINCTRL_DT_DEFINE(_n);									\
+	static struct flash_bflb_bank_data flash_bflb_bank_data_##_n = {			\
+		.reg = DT_REG_ADDR(_controller_n),						\
+		.bank = (DT_REG_ADDR(_n) == BFLB_XIP_BASE_BANK1 ? BANK1 : BANK2),		\
+		.controller = &flash_bflb_controller_data_##_controller_n,			\
+		DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_BFLB_PAD_SET_CFG),			\
+		DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_BFLB_DEVICE_SET_CFG),			\
+		.xip_base = DT_REG_ADDR(_n),							\
+		.nxip_message = NXIP_MSG_NONE,							\
+		.last_flash_offset = 0,								\
+	};											\
+	struct flash_bflb_bank_config flash_bflb_bank_config_##_n = {				\
+		.pincfg = PINCTRL_DT_DEV_CONFIG_GET(_n),					\
+	};											\
+	DEVICE_DT_DEFINE(_n, flash_bflb_init, NULL,						\
+			 &flash_bflb_bank_data_##_n,						\
+			 &flash_bflb_bank_config_##_n, POST_KERNEL,				\
+			 CONFIG_FLASH_INIT_PRIORITY,						\
 			 &flash_bflb_api);
 
-#define FLASH_BFLB_CONTROLLER_INIT(_n)							\
-	DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_BFLB_BANK_DECLARE)			\
-	static struct flash_bflb_controller_data flash_bflb_controller_data_##_n = {	\
-		.override_bank1 = DT_PROP(_n, override_bank1),				\
-		.addr_32bits = DT_PROP(_n, use_32b_addresses),				\
-		.banks = { DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_BFLB_BANK_PICKUP) },	\
-		.bank_cnt = DT_CHILD_NUM_STATUS_OKAY(_n),				\
-		.clk_divider = DT_PROP(DT_INST(0, bflb_flash_clk), divider),		\
-	};										\
-	DT_FOREACH_CHILD_STATUS_OKAY_VARGS(_n, FLASH_BFLB_BANK_DEFINE, _n)		\
-	BUILD_ASSERT(DT_CHILD_NUM(_n) <= 2, "Only 2 banks available");			\
+#define FLASH_BFLB_CONTROLLER_INIT(_n)								\
+	DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_BFLB_BANK_DECLARE)				\
+	static struct flash_bflb_controller_data flash_bflb_controller_data_##_n = {		\
+		.override_bank1 = DT_PROP(_n, override_bank1),					\
+		.addr_32bits = DT_PROP(_n, use_32b_addresses),					\
+		.banks = { DT_FOREACH_CHILD_STATUS_OKAY(_n, FLASH_BFLB_BANK_PICKUP) },		\
+		.bank_cnt = DT_CHILD_NUM_STATUS_OKAY(_n),					\
+		.clk_divider = DT_PROP(DT_INST(0, bflb_flash_clk), divider),			\
+	};											\
+	DT_FOREACH_CHILD_STATUS_OKAY_VARGS(_n, FLASH_BFLB_BANK_DEFINE, _n)			\
+	BUILD_ASSERT(DT_CHILD_NUM(_n) <= 2, "Only 2 banks available");				\
 	BUILD_ASSERT(DT_CHILD_NUM_STATUS_OKAY(_n) > 0, "Bank 1 must be configured");
 
 

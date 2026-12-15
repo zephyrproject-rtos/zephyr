@@ -18,9 +18,21 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default 16000 if MCUX_LPTMR_TIMER
 	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency) if CORTEX_M_SYSTICK
 
+config ROM_START_OFFSET
+	default 0x1000 if SOC_MCXA577_FLEXSPI_BOOT_HEADER
+
+configdefault CODE_DATA_RELOCATION_SRAM
+	default y if SOC_MCXA577 && FLASH_MCUX_FLEXSPI_XIP
+
 # Set to the minimal size of data which can be written.
 config FLASH_FILL_BUFFER_SIZE
 	default 128
+
+configdefault ZMS_CUSTOMIZE_BLOCK_SIZE
+	default y if FLASH && FLASH_FILL_BUFFER_SIZE > 32
+
+configdefault ZMS_CUSTOM_BLOCK_SIZE
+	default FLASH_FILL_BUFFER_SIZE if FLASH
 
 config RESET
 	default y if DT_HAS_NXP_MRCC_RESET_ENABLED

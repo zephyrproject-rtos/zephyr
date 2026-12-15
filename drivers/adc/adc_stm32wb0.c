@@ -396,11 +396,12 @@ static void adc_release_pm_locks(void)
 static void configure_tempsensor_calib_point(ADC_TypeDef *adc, uint32_t calib_point)
 {
 	uint16_t gain;
-#if defined(CONFIG_SOC_STM32WB09XX) || defined(CONFIG_SOC_STM32WB05XX)
-	/** RM0505/RM0529 §12.2.1 "Temperature sensor subsystem" */
+#if defined(CONFIG_SOC_STM32WB09XX) || defined(CONFIG_SOC_STM32WB05XX) ||                          \
+	defined(CONFIG_SOC_SERIES_STM32WL3X)
+	/** RM0505 Rev 5/RM0511 Rev 7/RM0529 Rev 5 §12.2.1 "Temperature sensor subsystem" */
 	gain = 0xFFF;
 #else
-	/** RM0530 §12.2.2 "Temperature sensor subsystem" */
+	/** RM0530 Rev 4 §12.2.2 "Temperature sensor subsystem" */
 	gain = LL_ADC_GET_CALIB_GAIN_FOR_VINPX_1V2();
 #endif /* CONFIG_SOC_STM32WB09XX | CONFIG_SOC_STM32WB05XX */
 
@@ -1207,8 +1208,7 @@ static struct adc_stm32wb0_data adc_data = {
 #if defined(CONFIG_ADC_STM32_DMA)
 	.dmac_config = {
 		.dma_slot = DT_INST_DMAS_CELL_BY_IDX(ADC_INSTANCE, 0, slot),
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
+		.channel_direction = PERIPHERAL_TO_MEMORY,
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(
 			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
 		.source_data_size = STM32_DMA_CONFIG_PERIPHERAL_DATA_SIZE(

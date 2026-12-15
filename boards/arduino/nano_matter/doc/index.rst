@@ -79,13 +79,8 @@ Programming and Debugging
 The Arduino Nano Matter contains an SAMD11 with CMSIS-DAP, allowing flashing, debugging, logging, etc. over
 the USB port.
 
-SDK versions before 1.0.1 require an OpenOCD version that supports the MG24 MCU. Use the version
-bundled with Arduino or install one from the `OpenOCD Arduino Fork`_. You may need to pass the
-``--openocd=/usr/local/bin/openocd`` and ``--openocd-search=/usr/local/share/openocd/scripts/``
-options to west commands.
-
-SDK version 1.0.1 and later work with the standard west commands, like ``west flash`` and
-``west debug``.
+Zephyr SDK 1.0.0 and later ship an OpenOCD that supports the MG24 MCU, so the standard ``west``
+commands, like ``west flash`` and ``west debug`` work without extra options.
 
 Flashing
 ========
@@ -120,6 +115,3 @@ Reset the board and you should see the following message in the terminal:
 
 .. _EFR32xG24 Reference Manual:
    https://www.silabs.com/documents/public/reference-manuals/brd4187c-rm.pdf
-
-.. _OpenOCD Arduino Fork:
-   https://github.com/facchinm/OpenOCD/tree/arduino-0.12.0-rtx5

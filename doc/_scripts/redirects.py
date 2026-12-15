@@ -9,11 +9,13 @@ doc directories)
 Notes:
     - Please keep this list sorted alphabetically.
     - URLs must be relative to document root (with NO leading slash), and
-      without the html extension).
+      without the html extension). A new URL may instead be an absolute
+      http(s) URL for pages moved out of this documentation set.
 """
 
 REDIRECTS = (
     # zephyr-keep-sorted-start
+    ('boards/adafruit/feather_esp32/doc/index', 'boards/adafruit/feather_esp32_v2/doc/index'),
     ('boards/aesc/elemrv/doc/index', 'boards/aesc/elemrv_flask_n/doc/index'),
     ('boards/arm/fvp_baser_aemv8r/doc/aarch32', 'boards/arm/fvp_baser_aemv8r/doc/index'),
     ('boards/arm/fvp_baser_aemv8r/doc/aarch64', 'boards/arm/fvp_baser_aemv8r/doc/index'),
@@ -22,9 +24,12 @@ REDIRECTS = (
     ('boards/phytec/mimx8mm_phyboard_polis/doc/index', 'boards/phytec/phyboard_polis/doc/index'),
     ('boards/phytec/mimx8mp_phyboard_pollux/doc/index', 'boards/phytec/phyboard_pollux/doc/index'),
     ('boards/rak/index', 'boards/rakwireless/index'),
-    ('boards/rak/rak11720/doc/index', 'boards/rakwireless/rak11720/doc/index'),
+    ('boards/rak/rak11720/doc/index', 'boards/rakwireless/rak11722/doc/index'),
     ('boards/rak/rak4631/doc/index', 'boards/rakwireless/rak4631/doc/index'),
     ('boards/rak/rak5010/doc/index', 'boards/rakwireless/rak5010/doc/index'),
+    ('boards/rakwireless/rak11720/doc/index', 'boards/rakwireless/rak11722/doc/index'),
+    ('boards/rakwireless/rak3112/doc/index', 'boards/rakwireless/rak3212/doc/index'),
+    ('boards/rakwireless/rak3172/doc/index', 'boards/rakwireless/rak3272s/doc/index'),
     ('boards/retronix/sparrowhawk_rcar_v4h/doc/sparrow_hawk_rcar_v4h_r52', 'boards/retronix/sparrowhawk_rcar_v4h/doc/index'),
     ('connectivity/bluetooth/api/att', 'services/connectivity/bluetooth/api/att'),
     ('connectivity/bluetooth/api/audio/audio', 'services/connectivity/bluetooth/api/audio/audio'),
@@ -259,8 +264,21 @@ REDIRECTS = (
     ('develop/test/pytest', 'develop/twister/pytest'),
     ('develop/test/twister', 'develop/twister/index'),
     ('develop/test/twister_statuses', 'develop/twister/twister_statuses'),
+    ('develop/west/alias', 'https://docs.zephyrproject.org/west/latest/alias.html'),
+    ('develop/west/basics', 'https://docs.zephyrproject.org/west/latest/basics.html'),
+    ('develop/west/built-in', 'https://docs.zephyrproject.org/west/latest/built-in.html'),
+    ('develop/west/config', 'https://docs.zephyrproject.org/west/latest/config.html'),
+    ('develop/west/extensions', 'https://docs.zephyrproject.org/west/latest/extensions.html'),
+    ('develop/west/install', 'https://docs.zephyrproject.org/west/latest/install.html'),
+    ('develop/west/manifest', 'https://docs.zephyrproject.org/west/latest/manifest.html'),
+    ('develop/west/release-notes', 'https://docs.zephyrproject.org/west/latest/release-notes.html'),
+    ('develop/west/troubleshooting', 'https://docs.zephyrproject.org/west/latest/troubleshooting.html'),
+    ('develop/west/west-apis', 'https://docs.zephyrproject.org/west/latest/west-apis.html'),
+    ('develop/west/why', 'https://docs.zephyrproject.org/west/latest/why.html'),
+    ('develop/west/workspaces', 'https://docs.zephyrproject.org/west/latest/workspaces.html'),
     ('hardware/peripherals/mipi_dbi', 'hardware/peripherals/display/index'),
     ('hardware/peripherals/mipi_dsi', 'hardware/peripherals/display/index'),
+    ('kernel/precision_timing', 'services/precision_timing/index'),
     ('samples/bluetooth/bap_broadcast_assistant/README', 'samples/bluetooth/audio/bap_broadcast_assistant/README'),
     ('samples/bluetooth/bap_broadcast_sink/README', 'samples/bluetooth/audio/bap_broadcast_sink/README'),
     ('samples/bluetooth/bap_broadcast_source/README', 'samples/bluetooth/audio/bap_broadcast_source/README'),
@@ -277,6 +295,7 @@ REDIRECTS = (
     ('samples/bluetooth/hap_ha/README', 'samples/bluetooth/audio/hap_ha/README'),
     ('samples/bluetooth/pbp_public_broadcast_sink/README', 'samples/bluetooth/audio/pbp_public_broadcast_sink/README'),
     ('samples/bluetooth/pbp_public_broadcast_source/README', 'samples/bluetooth/audio/pbp_public_broadcast_source/README'),
+    ('samples/bluetooth/peripheral_hids/README', 'samples/bluetooth/peripheral_hogp/README'),
     ('samples/bluetooth/peripheral_iso/README', 'samples/bluetooth/iso_peripheral/README'),
     ('samples/bluetooth/tmap_bmr/README', 'samples/bluetooth/audio/tmap_bmr/README'),
     ('samples/bluetooth/tmap_bms/README', 'samples/bluetooth/audio/tmap_bms/README'),

@@ -46,6 +46,8 @@ static struct wdt_sam_dev_data wdt_sam_data = { 0 };
 
 static void wdt_sam_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam_dev_cfg *config = dev->config;
 	uint32_t wdt_sr;
 	Wdt * const wdt = config->regs;
@@ -82,6 +84,8 @@ int wdt_sam_convert_timeout(uint32_t timeout, uint32_t sclk)
 
 static int wdt_sam_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam_dev_cfg *config = dev->config;
 
 	Wdt * const wdt = config->regs;
@@ -107,6 +111,8 @@ static int wdt_sam_disable(const struct device *dev)
 
 static int wdt_sam_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam_dev_cfg *config = dev->config;
 
 	Wdt * const wdt = config->regs;
@@ -142,6 +148,8 @@ static int wdt_sam_setup(const struct device *dev, uint8_t options)
 static int wdt_sam_install_timeout(const struct device *dev,
 				   const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t wdt_mode = 0U;
 	int timeout_value;
 
@@ -210,6 +218,8 @@ static int wdt_sam_install_timeout(const struct device *dev,
 
 static int wdt_sam_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_sam_dev_cfg *config = dev->config;
 
 	/*
@@ -245,6 +255,8 @@ static void wdt_sam_irq_config(void)
 
 static int wdt_sam_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_WDT_DISABLE_AT_BOOT
 	wdt_sam_disable(dev);
 #endif

@@ -7,6 +7,77 @@
 
 #include <mem.h>
 #include <ti/mspm0/l/mspm0l.dtsi>
+#include <ti/mspm0/l/mspm0l222x-pinctrl.dtsi>
+
+&gpioa {
+	pinmux = <&gpio_pa0>,
+		 <&gpio_pa1>,
+		 <&gpio_pa2>,
+		 <&gpio_pa3>,
+		 <&gpio_pa4>,
+		 <&gpio_pa5>,
+		 <&gpio_pa6>,
+		 <&gpio_pa7>,
+		 <&gpio_pa8>,
+		 <&gpio_pa9>,
+		 <&gpio_pa10>,
+		 <&gpio_pa11>,
+		 <&gpio_pa12>,
+		 <&gpio_pa13>,
+		 <&gpio_pa14>,
+		 <&gpio_pa15>,
+		 <&gpio_pa16>,
+		 <&gpio_pa17>,
+		 <&gpio_pa18>,
+		 <&gpio_pa19>,
+		 <&gpio_pa20>,
+		 <&gpio_pa21>,
+		 <&gpio_pa22>,
+		 <&gpio_pa23>,
+		 <&gpio_pa24>,
+		 <&gpio_pa25>,
+		 <&gpio_pa26>,
+		 <&gpio_pa27>,
+		 <&gpio_pa28>,
+		 <&gpio_pa29>,
+		 <&gpio_pa30>,
+		 <&gpio_none>;
+};
+
+&gpiob {
+	pinmux = <&gpio_pb0>,
+		 <&gpio_pb1>,
+		 <&gpio_pb2>,
+		 <&gpio_pb3>,
+		 <&gpio_pb4>,
+		 <&gpio_pb5>,
+		 <&gpio_pb6>,
+		 <&gpio_pb7>,
+		 <&gpio_pb8>,
+		 <&gpio_pb9>,
+		 <&gpio_pb10>,
+		 <&gpio_pb11>,
+		 <&gpio_pb12>,
+		 <&gpio_pb13>,
+		 <&gpio_pb14>,
+		 <&gpio_pb15>,
+		 <&gpio_pb16>,
+		 <&gpio_pb17>,
+		 <&gpio_pb18>,
+		 <&gpio_pb19>,
+		 <&gpio_pb20>,
+		 <&gpio_pb21>,
+		 <&gpio_pb22>,
+		 <&gpio_pb23>,
+		 <&gpio_pb24>,
+		 <&gpio_pb25>,
+		 <&gpio_pb26>,
+		 <&gpio_pb27>,
+		 <&gpio_pb28>,
+		 <&gpio_pb29>,
+		 <&gpio_pb30>,
+		 <&gpio_pb31>;
+};
 
 / {
 	soc {
@@ -21,6 +92,12 @@
 			status = "disabled";
 		};
 
+		lcd0: lcd@40070000 {
+			compatible = "ti,mspm0-lcd";
+			reg = <0x40070000 0x2000>;
+			status = "disabled";
+		};
+
 		timg0: timg0@40084000 {
 			compatible = "ti,mspm0-timer";
 			reg = <0x40084000 0x2000>;
@@ -28,11 +105,11 @@
 			interrupts = <21 0>;
 			ti,clk-prescaler = <255>;
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			counterg0: counterg0 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <16>;
+				channels = <2>;
 				status = "disabled";
 			};
 		};
@@ -44,11 +121,11 @@
 			interrupts = <22 0>;
 			ti,clk-prescaler = <255>;
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			counterg4: counterg4 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <16>;
+				channels = <2>;
 				status = "disabled";
 			};
 		};
@@ -60,11 +137,11 @@
 			interrupts = <23 0>;
 			ti,clk-prescaler = <255>;
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			counterg5: counterg5 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <16>;
+				channels = <2>;
 				status = "disabled";
 			};
 		};
@@ -76,13 +153,135 @@
 			interrupts = <20 0>;
 			ti,clk-prescaler = <255>;
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			counterg8: counterg8 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <16>;
+				channels = <2>;
 				status = "disabled";
 			};
+
+			pwmg8: pwmg8 {
+				compatible = "ti,mspm0-timer-pwm";
+				#pwm-cells = <3>;
+				status = "disabled";
+			};
+		};
+
+		iwdt: iwdt@40095300 {
+			compatible = "ti,mspm0-iwdt";
+			reg = <0x40095300 0x100>;
+			clock-frequency = <32768>;
+			status = "disabled";
+		};
+
+		gpioc: gpio@400a4000 {
+			compatible = "ti,mspm0-gpio";
+			reg = <0x400a4000 0x2000>;
+			interrupts = <1 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			pinmux = <&gpio_pc0>,
+				 <&gpio_pc1>,
+				 <&gpio_pc2>,
+				 <&gpio_pc3>,
+				 <&gpio_pc4>,
+				 <&gpio_pc5>,
+				 <&gpio_pc6>,
+				 <&gpio_pc7>,
+				 <&gpio_pc8>,
+				 <&gpio_pc9>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>,
+				 <&gpio_none>;
+			status = "disabled";
+		};
+
+		i2c1: i2c@400f2000 {
+			compatible = "ti,mspm0-i2c";
+			reg = <0x400f2000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			clock-frequency = <I2C_BITRATE_STANDARD>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupts = <25 0>;
+			status = "disabled";
+		};
+
+		i2c2: i2c@400f4000 {
+			compatible = "ti,mspm0-i2c";
+			reg = <0x400f4000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			clock-frequency = <I2C_BITRATE_STANDARD>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupts = <26 0>;
+			status = "disabled";
+		};
+
+		uart2: uart@40100000 {
+			compatible = "ti,mspm0-uart";
+			reg = <0x40100000 0x2000>;
+			interrupts = <13 0>;
+			current-speed = <9600>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			clk-div = <1>;
+			status = "disabled";
+		};
+
+		uart3: uart@40102000 {
+			compatible = "ti,mspm0-uart";
+			reg = <0x40102000 0x2000>;
+			interrupts = <14 0>;
+			current-speed = <9600>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			clk-div = <1>;
+			status = "disabled";
+		};
+
+		uart4: uart@40104000 {
+			compatible = "ti,mspm0-uart";
+			reg = <0x40104000 0x2000>;
+			interrupts = <3 0>;
+			current-speed = <9600>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			clk-div = <1>;
+			status = "disabled";
+		};
+
+		uart1: uart@4010a000 {
+			compatible = "ti,mspm0-uart";
+			reg = <0x4010a000 0x2000>;
+			interrupts = <16 0>;
+			current-speed = <9600>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			clk-div = <1>;
+			status = "disabled";
+		};
+
+		crc: crc@40440000 {
+			compatible = "ti,mspm0-crcp";
+			reg = <0x40440000 0x2000>;
+			status = "disabled";
 		};
 
 		trng: trng@40444000 {
@@ -106,11 +305,17 @@
 			interrupts = <18 0>;
 			ti,clk-prescaler = <255>;
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			countera0: countera0 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <16>;
+				channels = <4>;
+				status = "disabled";
+			};
+
+			pwma0: pwma0 {
+				compatible = "ti,mspm0-timer-pwm";
+				#pwm-cells = <3>;
 				status = "disabled";
 			};
 		};
@@ -122,11 +327,11 @@
 			interrupts = <2 0>;
 			ti,clk-prescaler = <0>; /* No prescaler */
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			counterg12: counterg12 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <32>;
+				channels = <2>;
 				status = "disabled";
 			};
 		};

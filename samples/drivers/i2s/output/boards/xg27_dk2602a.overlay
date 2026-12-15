@@ -15,7 +15,7 @@
 
 / {
 	aliases {
-		i2s-tx = &usart0;
+		i2s-tx0 = &usart0;
 	};
 };
 

@@ -77,6 +77,11 @@ struct sl_802154_mac_data {
 
 	uint8_t ack_key_id;
 
+	/* Bumped on each pending-data arm so a stale multi-timer callback can
+	 * tell it no longer owns the hold.
+	 */
+	uint8_t pending_data_seq;
+
 	bool em_pending_data;
 
 	bool ack_fpb;
@@ -121,6 +126,9 @@ struct sl_802154_radio_data {
 	/* Timer for energy scan operations */
 	sl_rail_multi_timer_t rail_timer;
 
+	/* Timer for the post-poll pending-data wait. */
+	sl_rail_multi_timer_t pending_data_timer;
+
 	atomic_t state;
 
 	/* The TX power in deci-dBm. */
@@ -145,9 +153,9 @@ struct sl_802154_source_match_data {
 	uint8_t ext_addrs[CONFIG_IEEE802154_SILABS_EFR32_SRC_MATCH_EXT_MAX]
 			 [IEEE802154_EXT_ADDR_LENGTH];
 
-	uint8_t short_addr_count;
+	size_t short_addr_count;
 
-	uint8_t ext_addr_count;
+	size_t ext_addr_count;
 };
 
 struct sl_802154_config {

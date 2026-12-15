@@ -15,6 +15,7 @@
 
 # zephyr-keep-sorted-start
 01space	01Space
+3dr	3DR, Inc.
 96boards	96Boards
 aaeon	AAEON Technology Inc.
 abb	ABB
@@ -112,6 +113,7 @@ bbc	BBC
 bcdevices	Blue Clover Devices
 beacon	Compass Electronics Group, LLC
 beagle	BeagleBoard.org Foundation
+bearpi	BearPi
 bflb	Bouffalo Lab (Nanjing) Co., Ltd.
 bhf	Beckhoff Automation GmbH & Co. KG
 bitmain	Bitmain Technologies
@@ -261,6 +263,7 @@ facebook	Facebook (deprecated, use meta)
 fairphone	Fairphone B.V.
 fanke	FANKE Technology Co., Ltd.
 faraday	Faraday Technology Corporation
+fastbit	Fastbit Embedded Technologies
 fastrax	Fastrax Oy
 fcs	Fairchild Semiconductor
 feixin	Shenzhen Feixin Photoelectic Co., Ltd
@@ -272,6 +275,7 @@ fintek	Feature Integration Technology Inc.
 firefly	Firefly
 fitipower	Fitipower Integrated Technology Inc.
 flextechakt	FlextechAKT
+flipper	Flipper Devices Inc.
 flysky	FlySky
 fobe	FoBE Studio
 focaltech	FocalTech Systems Co.,Ltd
@@ -511,6 +515,7 @@ netsol	Netsol, CO., LTD
 netxeon	Shenzhen Netxeon Technology CO., LTD
 neweast	Guangdong Neweast Optoelectronics CO., LTD
 newhaven	Newhaven Display International
+newvision	New Vision Display (Shenzhen) Co., Ltd.
 nexbox	Nexbox
 nextthing	Next Thing Co.
 ni	National Instruments
@@ -608,6 +613,7 @@ qorvo	Qorvo, Inc.
 qst	QST Corporation
 quectel	Quectel Wireless Solutions Co., Ltd.
 quicklogic	QuickLogic Corp.
+racyics	Racyics GmbH
 radxa	Radxa
 raidsonic	RaidSonic Technology GmbH
 rakwireless	RAKwireless Technology Limited
@@ -695,6 +701,7 @@ sis	Silicon Integrated Systems Corp.
 sitronix	Sitronix Technology Corporation
 skyworks	Skyworks Solutions, Inc.
 smartlabs	SmartLabs LLC
+smartsens	SmartSens Technology (Shanghai) Co., Ltd.
 smsc	Standard Microsystems Corporation
 snps	Synopsys, Inc.
 sochip	Shenzhen SoChip Technology Co., Ltd.
@@ -778,6 +785,7 @@ udoo	Udoo
 ugoos	Ugoos Industrial Co., Ltd.
 uiap	Umeta & Ikki Automotive Parts
 ultrachip	UltraChip Inc.
+um	Unexpected Maker
 uniwest	United Western Technologies Corp (UniWest)
 up-bridge-the-gap	UP Bridge the Gap
 upisemi	uPI Semiconductor Corp.

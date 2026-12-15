@@ -7,6 +7,8 @@
 #ifndef ZEPHYR_SIP_SVC_ID_MGR_H_
 #define ZEPHYR_SIP_SVC_ID_MGR_H_
 
+#include <stdbool.h>
+
 /**
  * @file
  * @brief Arm SiP services ID manager and ID mapping table.
@@ -29,6 +31,7 @@ struct sip_svc_id_map_item {
 	void *arg4; /* maximum resp data addr size */
 	void *arg5; /* pointer to private data */
 	void *arg6; /* client index */
+	bool async_submitted; /* true once popped from req_msgq and submitted to firmware */
 };
 
 struct sip_svc_id_map {

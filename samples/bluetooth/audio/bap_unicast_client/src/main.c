@@ -561,6 +561,13 @@ static int init(void)
 	bt_gatt_cb_register(&gatt_callbacks);
 
 	if (IS_ENABLED(CONFIG_BT_AUDIO_TX)) {
+		if (codec_configuration.qos.sdu > STREAM_TX_MAX_SDU_SIZE) {
+			printk("Unsupported SDU size %u (> %u)\n", codec_configuration.qos.sdu,
+			       STREAM_TX_MAX_SDU_SIZE);
+
+			return -EINVAL;
+		}
+
 		stream_tx_init();
 	}
 
@@ -736,6 +743,7 @@ static int create_group(void)
 	param.params = pair_params;
 	param.params_count = params_count;
 	param.packing = BT_ISO_PACKING_SEQUENTIAL;
+	param.sca = BT_GAP_SCA_UNKNOWN;
 
 	err = bt_bap_unicast_group_create(&param, &unicast_group);
 	if (err != 0) {

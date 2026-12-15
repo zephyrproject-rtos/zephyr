@@ -62,19 +62,61 @@ Serial Port
 This board configuration uses a single serial communication channel with the
 CPU's UART1 for Cortex-A55, and UART8 for Cortex-M33.
 
+Watchdog
+--------
+
+The ``watchdog0`` devicetree alias selects WDOG7 for
+``imx943_evk/mimx94398/m33``, WDOG5 for ``imx943_evk/mimx94398/m7_0``,
+and WDOG6 for ``imx943_evk/mimx94398/m7_1``. These board targets enable
+their respective watchdog instances for use with the
+:zephyr:code-sample:`watchdog` sample.
+
 Ethernet
 --------
 
-NETC driver supports to manage the Physical Station Interface (PSI), and TSN switch.
-The ENET0, ENETC1, ENETC2 ports could be enabled for M33 by west build option
+The NETC controller MAC resource is as below.
+
+.. code-block:: none
+
+          +----------------+
+          |     ENETC3     |
+          | Support 3 VSIs |
+          +--------+-------+
+                   | Internal
+                   | Connection
+   +-----------+---+---+------------+
+   |           | Port3 |            |
+   |           +-------+            |
+   |                                |
+   |         Switch Core            |
+   |                                |
+   | +-------+ +--------+ +-------+ |  +--------+ +--------+ +--------+
+   | | Port0 | | Port 1 | | Port2 | |  | ENETC0 | | ENETC1 | | ENETC2 |
+   +-+-------+-+--------+-+-------+-+  +--------+ +--------+ +--------+
+
+   Switch External MACs                ENETC External MACs
+   - 2 x 2.5G SGMII/RGMII/MII/RMII     - 3 x 1G RGMII/RMII/MII/RevMII
+   - 1 x 1G   RGMII/RMII/MII/RevMII
+
+   Switch port2 and ENETC0 are multiplexed. Only one of them can be used.
+
+
+NETC driver supports to manage the Physical Station Interface (PSI), Virtual
+Station Interface (VSI) and TSN switch.
+
+ENETC
+~~~~~
+
+For M33 and M7_0, the ENET0, ENETC1, ENETC2 ports could be enabled by west build option
 ``-DEXTRA_DTC_OVERLAY_FILE=enetc.overlay``.
 
-For A55 Core, ENET0, ENETC1, ENETC2 ports are enabled by default, so no overlay is
-needed, but NETC depends on GIC ITS, so need to make sure to allocate heap memory to
-be larger than 851968 bytes. Enabling GIC ITS raises the system heap minimum to
-that value, so no manual :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE` is needed.
+For the A55 core, ENET0, ENETC1, and ENETC2 ports are enabled by default, so no overlay
+is needed. NETC uses GIC ITS for interrupts.
 
-On the EVK board, switch port0 and port2 are connected to both SGMII port (SGMII-swp0
+Switch
+~~~~~~
+
+On the EVK board, switch port0 and port1 are connected to both SGMII port (SGMII-swp0
 and SGMII-swp1) and 100M port (swp0 and swp1), currently only 100M port (swp0 and swp1)
 is enabled, so could connect to 100M port for verify two switch ports.
 
@@ -94,6 +136,51 @@ Or for M33 Core:
    :host-os: unix
    :board: imx943_evk/mimx94398/m33/ddr
    :goals: build
+
+VSI
+~~~
+
+NXP has a multi-core demo called netc share, released in MCUX SDK and Linux BSP.
+
+- M33 runs netc share demo of MCUX SDK to configure all hardware of ENETC3 PSI and switch.
+  Also it virtualizes PCIe configure space for A core Linux to use VSIs.
+- A core runs NXP Linux BSP to probe ENETC device and create VSIs to use.
+- Both of the two cores can have network interface on ENETC3 to communicate outside through switch.
+
+Based on it, Zephyr can build one more M7_0 VSI sample which can be any Zephyr net sample, to use
+ENETC3 together with A core and M33 core. ENETC3 VSI2 could be enabled by west build option.
+``-DEXTRA_DTC_OVERLAY_FILE=enetc-vsi.overlay``.
+
+Following MCUX SDK doc, make container image flash.bin to include M7_0 image, and boot the board.
+Note, also need updated system manage image to give M7_0 access to resource in mx94evknetc.cfg.
+
+.. code-block:: console
+
+   NETC_ECAM           OWNER
+   NETC3               OWNER
+   NETC_LDID11         OWNER, sid=0x2B
+   NETC_VSI2           OWNER
+
+In Linux kernel, run below commands to bringup VSIs.
+
+.. code-block:: console
+
+   # Keep VF driver off, then create VSI0, VSI1 and VSI2.
+   echo 0 > /sys/bus/pci/devices/0000\:00\:00.0/sriov_drivers_autoprobe
+   echo 3 > /sys/bus/pci/devices/0000\:00\:00.0/sriov_numvfs
+
+   # 3 more devices will be probed under /sys/bus/pci/devices.
+   #   0000:00:08.0  0000:00:10.0  0000:00:18.0
+   #
+   # Enable VSI2 and MSIX interrupt, M7_0 will probe the interface to use.
+   setpci -s 0000:00:18.0 COMMAND=0x0006
+   setpci -s 0000:00:18.0 CAP_MSIX+2.w=0x8000:0x8000
+
+   # To use VSI0 and VSI1 in Linux, bind them to driver
+   echo 1 > /sys/bus/pci/devices/0000\:00\:00.0/sriov_drivers_autoprobe
+   echo 0000:00:08.0 > /sys/bus/pci/drivers/fsl_enetc_vf/bind
+   echo 0000:00:10.0 > /sys/bus/pci/drivers/fsl_enetc_vf/bind
+
 
 Programming and Debugging (A55)
 *******************************
@@ -503,6 +590,106 @@ and UART8, below bcu (`bcu 1.1.113 download`_) configuration is needed to use UA
 
    bcu lsftdi
    bcu set_gpio fta_jtag_host_en 0 -board=imx943evk19b1 -id=1-1
+
+Inter-core communication
+************************
+
+The :zephyr:code-sample:`openamp-rsc-table` sample supports communication
+between Linux on Cortex-A55 and Zephyr on Cortex-M7 Core0, Cortex-M7 Core1,
+or Cortex-M33 Core1 (M33S). The ``m33`` board qualifier selects M33S, not
+the Cortex-M33 Core0 running System Manager.
+
+Building
+========
+
+Build the sample for the selected remote core:
+
+.. code-block:: console
+
+   west build -b imx943_evk/mimx94398/m7_0 -d build_m70 \
+       samples/subsys/ipc/openamp_rsc_table
+   west build -b imx943_evk/mimx94398/m7_1 -d build_m71 \
+       samples/subsys/ipc/openamp_rsc_table
+   west build -b imx943_evk/mimx94398/m33 -d build_m33s \
+       samples/subsys/ipc/openamp_rsc_table
+
+Follow the sample documentation to copy the ELF to Linux and start it
+through remoteproc. Match the target's sysfs device path to ``imx943-cm70``,
+``imx943-cm71``, or ``imx943-cm33s``; remoteproc instance numbers are not
+fixed. Linux and System Manager must grant the selected core access to
+its MU and shared memory.
+
+MU and memory layout
+====================
+
+The per-core SoC DTSI files define the MU interrupts. The board's
+``imx943_evk_a55_mcore_ipc.dtsi`` declares the shared-memory and
+resource-table regions matching the Linux remoteproc layout. These
+regions are disabled by default; the sample overlays enable only the
+selected core's regions, select them through ``chosen``, and use MU
+channel 1 for both transmit and receive. The SCMI mailbox is left
+unchanged.
+
+.. list-table:: i.MX943 IPC mappings (remote-core view)
+   :header-rows: 1
+
+   * - Core
+     - MU node label
+     - MU
+     - IRQ
+     - Shared-memory base / size
+     - Resource-table base / size
+   * - M7 Core0
+     - ``mu_a55_m70_for_m70``
+     - MU11_B, ``0x42740000``
+     - 126
+     - ``0x82000000`` / 32 MiB
+     - ``0x82220000`` / 4 KiB
+   * - M7 Core1
+     - ``mu_a55_m71_for_m71``
+     - MU13_A, ``0x42ad0000``
+     - 128
+     - ``0x84000000`` / 32 MiB
+     - ``0x84220000`` / 4 KiB
+   * - M33 Core1 (M33S)
+     - ``mu_a55_m33s_for_m33s``
+     - MU15_A, ``0x42b10000``
+     - 283
+     - ``0x20800000`` / 640 KiB
+     - ``0x208a0000`` / 4 KiB
+
+The SoC linker configuration retains the ``.resource_table`` section using
+the common i.MX linker snippet. The sample copies the initial table to
+the shared address selected by ``zephyr,ipc_rsc_table`` before initializing
+OpenAMP.
+
+M33S uses 644 KiB of OCRAM in total, including the resource table. Both
+M33S shared OCRAM regions are described as non-cacheable MPU memory. The
+Zephyr NXP XCache backend does not currently perform range maintenance
+for the ``0x20800000`` OCRAM window, so cache maintenance alone cannot
+make Linux updates visible there.
+
+Both M7 configurations enable D-cache and map their respective 32 MiB
+shared regions as non-cacheable MPU memory. Each mapping also covers its
+resource table without allocating a separate MPU region. These
+non-cacheable MPU regions are enabled only when the corresponding memory
+nodes are enabled. Other memory retains its normal MPU attributes.
+
+The M7 Core1 and M33S sample configurations enable INFO logs for received
+messages and blocking RPMsg Shell transmission.
+
+M33S boot address
+=================
+
+The mainline Linux ``imx_rproc`` driver derives the M33S reset-vector
+address, ``0x0ffc0000``, from the ELF entry point by masking off its lower
+16 bits. The vector-table section retains Zephyr's ``rom_start`` name;
+no section renaming is needed.
+
+Some NXP ``linux-imx`` kernels instead search for a section named
+``.interrupts`` and return address zero when it is absent. For these
+kernels, verify the boot-vector handling of the Linux and System Manager
+versions in use; a driver update may be needed.
 
 .. _bcu 1.1.113 download:
    https://github.com/nxp-imx/bcu/releases/tag/bcu_1.1.113

@@ -175,6 +175,10 @@ static inline int adc_context_wait_for_completion(struct adc_context *ctx)
 	int status = k_sem_take(&ctx->sync, ADC_CONTEXT_WAIT_FOR_COMPLETION_TIMEOUT);
 
 	if (status != 0) {
+		if ((ctx->sequence.options != NULL) && (ctx->options.interval_us != 0U)) {
+			adc_context_disable_timer(ctx);
+		}
+
 		ctx->status = status;
 	}
 
@@ -183,6 +187,11 @@ static inline int adc_context_wait_for_completion(struct adc_context *ctx)
 
 static inline void adc_context_complete(struct adc_context *ctx, int status)
 {
+	/* If there's a running timer, disable it on error */
+	if ((status != 0) && (ctx->sequence.options != NULL) && (ctx->options.interval_us != 0U)) {
+		adc_context_disable_timer(ctx);
+	}
+
 #ifdef ADC_CONTEXT_ENABLE_ON_COMPLETE
 	adc_context_on_complete(ctx, status);
 #endif /* ADC_CONTEXT_ENABLE_ON_COMPLETE */

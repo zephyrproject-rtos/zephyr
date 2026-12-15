@@ -208,10 +208,11 @@ static void uart_ra_sci_b_poll_out(const struct device *dev, unsigned char c)
 	uart_ra_sci_b_tx_pm_policy_state_lock_get(dev);
 #endif
 
-	while (cfg->regs->CSR_b.TEND == 0U) {
+	while (cfg->regs->CSR_b.TDRE == 0U) {
 	}
 
 	cfg->regs->TDR_BY = c;
+	cfg->regs->CFCLR_b.TDREC = 1;
 
 	while (cfg->regs->CSR_b.TEND == 0U) {
 	}
@@ -237,6 +238,9 @@ static int uart_ra_sci_b_err_check(const struct device *dev)
 	if ((status & BIT(R_SCI_B0_CSR_FER_Pos)) != 0) {
 		errors |= UART_ERROR_FRAMING;
 	}
+
+	cfg->regs->CFCLR = status & (BIT(R_SCI_B0_CSR_ORER_Pos) | BIT(R_SCI_B0_CSR_PER_Pos) |
+				     BIT(R_SCI_B0_CSR_FER_Pos));
 
 	return errors;
 }
@@ -1194,6 +1198,7 @@ static void uart_ra_sci_b_eri_isr(const struct device *dev)
 #if defined(CONFIG_UART_ASYNC_API)
 	sci_b_uart_eri_isr();
 #else
+	(void)uart_ra_sci_b_err_check(dev);
 	R_BSP_IrqStatusClear(data->fsp_config.eri_irq);
 #endif
 }

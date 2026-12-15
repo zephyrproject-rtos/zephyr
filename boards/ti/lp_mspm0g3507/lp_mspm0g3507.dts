@@ -8,10 +8,10 @@
 /dts-v1/;
 
 #include <ti/mspm0/g/mspm0g3507.dtsi>
-#include <ti/mspm0/g/mspm0g1x0x_g3x0x-pinctrl.dtsi>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/pwm/pwm.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
 	compatible = "ti,mspm0g3507";
@@ -20,6 +20,10 @@
 	aliases {
 		led0 = &led0;
 		pwm-led0 = &pwm_led0;
+		watchdog0 = &wdt0;
+		rtc = &rtc;
+		sw0 = &btn0;
+		sw1 = &btn1;
 	};
 
 	chosen {
@@ -30,6 +34,7 @@
 		zephyr,code-partition = &slot0_partition;
 		zephyr,canbus = &canfd0;
 		zephyr,entropy = &trng;
+		zephyr,crc = &crc;
 	};
 
 	leds {
@@ -47,6 +52,30 @@
 		pwm_led0: pwm_led0 {
 			pwms = <&pwma0 0 PWM_MSEC(100) PWM_POLARITY_NORMAL>;
 		};
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+
+		/* S3 onboard switch */
+		btn0: btn_0 {
+			gpios = <&gpiob 21 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+			label = "S3 User Switch";
+			zephyr,code = <INPUT_KEY_0>;
+		};
+
+		/* S2 onboard switch */
+		btn1: btn_1 {
+			gpios = <&gpioa 18 GPIO_ACTIVE_HIGH>;
+			label = "S2 User Switch";
+			zephyr,code = <INPUT_KEY_1>;
+		};
+	};
+
+	zephyr,user {
+		dac = <&dac0>;
+		dac-channel-id = <0>;
+		dac-resolution = <12>;
 	};
 };
 
@@ -121,13 +150,22 @@
 	status = "okay";
 };
 
+/*
+ * Slow TIMA0 to 39,062 Hz so LED PWM periods (20 ms - 1.68 s)
+ * fit in the 16-bit counter: 80 MHz / (div=8 * (prescaler+1)=256)
+ */
+&tima0 {
+	ti,clk-div = <8>;
+	ti,clk-prescaler = <255>;
+};
+
 &pwma0 {
 
 	pinctrl-0 = <&tima0_ccp0_pa0>;
 	pinctrl-names = "default";
 	ti,cc-index = <0>;
 	ti,pwm-mode = "EDGE_ALIGN";
-	ti,period = <1000>;
+	ti,period = <3906>; /* ~100 ms at 39,062 Hz */
 	status = "okay";
 };
 
@@ -169,4 +207,22 @@
 
 &trng {
 	status = "okay";
+};
+
+&crc {
+	status = "okay";
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&rtc {
+	status = "okay";
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pa17 &i2c1_sda_pa16>;
+	pinctrl-names = "default";
+	status = "disabled";
 };

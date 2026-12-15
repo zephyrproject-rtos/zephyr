@@ -47,7 +47,8 @@ struct display_esp32_dsi_config {
 	uint8_t irq_flags;
 	uint16_t width;
 	uint16_t height;
-	uint32_t pixel_format;
+	pixel_format_t pixel_format;
+	const pixel_format_t *supported_pixel_formats;
 };
 
 struct display_esp32_dsi_data {
@@ -449,12 +450,13 @@ int display_esp32_dsi_start(const struct device *dev, uint32_t bits_per_pixel)
 
 	data->bytes_per_pixel = bits_per_pixel / 8;
 	data->fb_size = config->width * config->height * data->bytes_per_pixel;
-	data->fb_size = ROUND_UP(data->fb_size, CONFIG_ESP32_CACHE_L2_LINE_SIZE);
+	data->fb_size = ROUND_UP(data->fb_size, CONFIG_SOC_ESP32P4_CACHE_L2_LINE_SIZE);
 	data->fb_count = CONFIG_DISPLAY_ESP32_DSI_FB_NUM;
 
 	for (uint8_t i = 0; i < data->fb_count; i++) {
-		data->fb[i] = shared_multi_heap_aligned_alloc(
-			SMH_REG_ATTR_EXTERNAL, CONFIG_ESP32_CACHE_L2_LINE_SIZE, data->fb_size);
+		data->fb[i] = shared_multi_heap_aligned_alloc(SMH_REG_ATTR_EXTERNAL,
+							      CONFIG_SOC_ESP32P4_CACHE_L2_LINE_SIZE,
+							      data->fb_size);
 		if (data->fb[i] == NULL) {
 			LOG_ERR("Failed to allocate framebuffer %u (%u bytes)", i, data->fb_size);
 			for (uint8_t j = 0; j < i; j++) {
@@ -606,7 +608,7 @@ static int display_esp32_dsi_write_locked(const struct device *dev, const uint16
 		 * own instead of copying it into a driver framebuffer.
 		 */
 		if (index < 0 && desc->buf_size >= data->fb_size &&
-		    ((uintptr_t)buf % CONFIG_ESP32_CACHE_L2_LINE_SIZE) == 0) {
+		    ((uintptr_t)buf % CONFIG_SOC_ESP32P4_CACHE_L2_LINE_SIZE) == 0) {
 			int8_t ext = display_esp32_dsi_ext_claim(data, buf);
 
 			if (ext < 0) {
@@ -863,14 +865,14 @@ static void display_esp32_dsi_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = config->width;
 	capabilities->y_resolution = config->height;
-	capabilities->supported_pixel_formats = config->pixel_format;
+	capabilities->supported_pixel_formats = config->supported_pixel_formats;
 	capabilities->current_pixel_format = config->pixel_format;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 	capabilities->supported_events = DISPLAY_EVENT_VSYNC | DISPLAY_EVENT_FRAME_DONE;
 }
 
 static int display_esp32_dsi_set_pixel_format(const struct device *dev,
-					      const enum display_pixel_format pixel_format)
+					      const pixel_format_t pixel_format)
 {
 	const struct display_esp32_dsi_config *config = dev->config;
 
@@ -1022,6 +1024,8 @@ static int display_esp32_dsi_init(const struct device *dev)
 	static struct display_esp32_dsi_data display_esp32_dsi_data_##inst;                        \
 	static const struct device *const display_esp32_dsi_panels_##inst[] = {                    \
 		DISPLAY_ESP32_DSI_PANEL(inst)};                                                    \
+	static const pixel_format_t esp32_dsi_supported_formats_##inst[] = {                       \
+		DT_INST_PROP(inst, pixel_format), 0};                                              \
 	static const struct display_esp32_dsi_config display_esp32_dsi_config_##inst = {           \
 		.dma_channel = DT_INST_PROP(inst, dma_channel),                                    \
 		.irq_source = DT_INST_IRQ_BY_IDX(inst, 0, irq),                                    \
@@ -1033,6 +1037,7 @@ static int display_esp32_dsi_init(const struct device *dev)
 		.width = DT_INST_PROP(inst, width),                                                \
 		.height = DT_INST_PROP(inst, height),                                              \
 		.pixel_format = DT_INST_PROP(inst, pixel_format),                                  \
+		.supported_pixel_formats = esp32_dsi_supported_formats_##inst,                     \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, display_esp32_dsi_init, NULL, &display_esp32_dsi_data_##inst,  \
 			      &display_esp32_dsi_config_##inst, POST_KERNEL,                       \

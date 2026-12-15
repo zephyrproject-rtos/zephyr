@@ -140,13 +140,13 @@
 				pwm0_0: pwm0_0 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 
 				counter0_0: counter0_0 {
 					compatible = "infineon,tcpwm-counter";
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 			};
 
 			tcpwm0_1: tcpwm0_1@40200140 {
@@ -161,13 +161,13 @@
 				pwm0_1: pwm0_1 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 
 				counter0_1: counter0_1 {
 					compatible = "infineon,tcpwm-counter";
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 			};
 
 			tcpwm0_2: tcpwm0_2@40200180 {
@@ -182,13 +182,13 @@
 				pwm0_2: pwm0_2 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 
 				counter0_2: counter0_2 {
 					compatible = "infineon,tcpwm-counter";
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 			};
 
 			tcpwm0_3: tcpwm0_3@402001c0 {
@@ -203,13 +203,13 @@
 				pwm0_3: pwm0_3 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 
 				counter0_3: counter0_3 {
 					compatible = "infineon,tcpwm-counter";
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 			};
 
 			tcpwm0_4: tcpwm0_4@40200200 {
@@ -224,13 +224,13 @@
 				pwm0_4: pwm0_4 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 
 				counter0_4: counter0_4 {
 					compatible = "infineon,tcpwm-counter";
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 			};
 
 			tcpwm0_5: tcpwm0_5@40200240 {
@@ -245,13 +245,13 @@
 				pwm0_5: pwm0_5 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 
 				counter0_5: counter0_5 {
 					compatible = "infineon,tcpwm-counter";
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 			};
 
 			tcpwm0_6: tcpwm0_6@40200280 {
@@ -266,13 +266,13 @@
 				pwm0_6: pwm0_6 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 
 				counter0_6: counter0_6 {
 					compatible = "infineon,tcpwm-counter";
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 			};
 
 			tcpwm0_7: tcpwm0_7@402002c0 {
@@ -287,54 +287,149 @@
 				pwm0_7: pwm0_7 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 
 				counter0_7: counter0_7 {
 					compatible = "infineon,tcpwm-counter";
-					status = "disabled";
-				};
+				status = "disabled";
+			};
 			};
 		};
 
 		scb0: scb@40240000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,m0s8scb-2.0", "infineon,scb";
 			reg = <0x40240000 0xfd0>;
 			interrupts = <7 3>;
 			clk-dst = <0x0>;
 			status = "disabled";
+
+			scb0_uart: uart0 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb0_i2c: i2c0 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb0_spi: spi0 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb1: scb@40250000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,m0s8scb-2.0", "infineon,scb";
 			reg = <0x40250000 0xfd0>;
 			interrupts = <8 3>;
 			clk-dst = <0x1>;
 			status = "disabled";
+
+			scb1_uart: uart1 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb1_i2c: i2c1 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb1_spi: spi1 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb2: scb@40260000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,m0s8scb-2.0", "infineon,scb";
 			reg = <0x40260000 0xfd0>;
 			interrupts = <9 3>;
 			clk-dst = <0x2>;
 			status = "disabled";
+
+			scb2_uart: uart2 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb2_i2c: i2c2 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb2_spi: spi2 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb3: scb@40270000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,m0s8scb-2.0", "infineon,scb";
 			reg = <0x40270000 0xfd0>;
 			interrupts = <10 3>;
 			clk-dst = <0x3>;
 			status = "disabled";
+
+			scb3_uart: uart3 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb3_i2c: i2c3 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb3_spi: spi3 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb4: scb@40280000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,m0s8scb-2.0", "infineon,scb";
 			reg = <0x40280000 0xfd0>;
 			interrupts = <11 3>;
 			clk-dst = <0x4>;
 			status = "disabled";
+
+			scb4_uart: uart4 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb4_i2c: i2c4 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb4_spi: spi4 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		adc0: adc@403a0000 {

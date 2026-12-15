@@ -94,6 +94,8 @@ static const struct i2c_bitbang_io io_fns = {
 
 static int i2c_gpio_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gpio_context *context = dev->data;
 	int rc;
 
@@ -108,6 +110,8 @@ static int i2c_gpio_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_gpio_get_config(const struct device *dev, uint32_t *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gpio_context *context = dev->data;
 	int rc;
 
@@ -126,6 +130,8 @@ static int i2c_gpio_get_config(const struct device *dev, uint32_t *config)
 static int i2c_gpio_transfer(const struct device *dev, struct i2c_msg *msgs,
 				uint8_t num_msgs, uint16_t target_address)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gpio_context *context = dev->data;
 	int rc;
 
@@ -141,6 +147,8 @@ static int i2c_gpio_transfer(const struct device *dev, struct i2c_msg *msgs,
 
 static int i2c_gpio_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gpio_context *context = dev->data;
 	int rc;
 
@@ -165,6 +173,8 @@ static DEVICE_API(i2c, api) = {
 
 static int i2c_gpio_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_gpio_context *context = dev->data;
 	const struct i2c_gpio_config *config = dev->config;
 	uint32_t bitrate_cfg;

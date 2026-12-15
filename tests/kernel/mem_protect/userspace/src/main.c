@@ -247,6 +247,11 @@ ZTEST_USER(userspace, test_userspace_write_control)
 	set_fault(K_ERR_CPU_EXCEPTION);
 
 	__asm__ volatile("rsr.ps %0" : "=r" (ps));
+#elif defined(CONFIG_HEXAGON)
+	set_fault(K_ERR_CPU_EXCEPTION);
+
+	/* GSR is a guest-supervisor-only register */
+	__asm__ volatile("gsr = %0" : : "r"(0));
 #else
 #error "Not implemented for this architecture"
 	zassert_unreachable("Write to control register did not fault");
@@ -362,6 +367,11 @@ ZTEST_USER(userspace, test_userspace_disable_mmu_mpu)
 	}
 #endif
 
+#elif defined(CONFIG_HEXAGON)
+	set_fault(K_ERR_CPU_EXCEPTION);
+
+	/* GPTR (G3) holds the guest page table base */
+	__asm__ volatile("g3 = %0" : : "r"(0));
 #else
 #error "Not implemented for this architecture"
 #endif
@@ -588,6 +598,8 @@ ZTEST_USER(userspace, test_userspace_read_priv_stack)
 #elif defined(CONFIG_ARM) || defined(CONFIG_X86) || defined(CONFIG_RISCV) || \
 	defined(CONFIG_ARM64) || defined(CONFIG_XTENSA)
 	/* priv_stack_ptr set by test_main() */
+#elif defined(CONFIG_HEXAGON)
+	priv_stack_ptr = (char *)k_current_get()->arch.priv_stack;
 #else
 #error "Not implemented for this architecture"
 #endif
@@ -628,6 +640,8 @@ ZTEST_USER(userspace, test_userspace_write_priv_stack)
 #elif defined(CONFIG_ARM) || defined(CONFIG_X86) || defined(CONFIG_RISCV) || \
 	defined(CONFIG_ARM64) || defined(CONFIG_XTENSA)
 	/* priv_stack_ptr set by test_main() */
+#elif defined(CONFIG_HEXAGON)
+	priv_stack_ptr = (char *)k_current_get()->arch.priv_stack;
 #else
 #error "Not implemented for this architecture"
 #endif
@@ -1153,6 +1167,20 @@ ZTEST(userspace_domain, test_userspace_domain_add_thread_drop_to_user)
 	drop_user(&alt_bool);
 }
 
+/* Set by an add_part test that skips, so that the remove_part test relying
+ * on the partition it adds skips too.
+ */
+static bool alt_part_add_skipped;
+
+/* The default domain has no free slot for alt_part. This happens on MPU
+ * targets with few regions once another static region, such as the gcov
+ * accounting area of CONFIG_COVERAGE_GCOV, is in use.
+ */
+static bool default_domain_is_full(void)
+{
+	return (int)k_mem_domain_default.num_partitions >= arch_mem_domain_max_partitions_get();
+}
+
 /**
  * @brief Verify a partition added to a domain is visible after dropping to user.
  *
@@ -1174,6 +1202,11 @@ ZTEST(userspace_domain, test_userspace_domain_add_thread_drop_to_user)
  */
 ZTEST(userspace_domain, test_userspace_domain_add_part_drop_to_user)
 {
+	alt_part_add_skipped = default_domain_is_full();
+	if (alt_part_add_skipped) {
+		ztest_test_skip();
+	}
+
 	clear_fault();
 
 	zassert_equal(
@@ -1205,6 +1238,10 @@ ZTEST(userspace_domain, test_userspace_domain_add_part_drop_to_user)
  */
 ZTEST(userspace_domain, test_userspace_domain_remove_part_drop_to_user)
 {
+	if (alt_part_add_skipped) {
+		ztest_test_skip();
+	}
+
 	/* We added alt_part to the default domain in the previous test,
 	 * remove it, and then try to access again.
 	 */
@@ -1264,6 +1301,11 @@ ZTEST(userspace_domain_ctx, test_userspace_domain_add_thread_context_switch)
  */
 ZTEST(userspace_domain_ctx, test_userspace_domain_add_part_context_switch)
 {
+	alt_part_add_skipped = default_domain_is_full();
+	if (alt_part_add_skipped) {
+		ztest_test_skip();
+	}
+
 	clear_fault();
 
 	zassert_equal(
@@ -1295,6 +1337,10 @@ ZTEST(userspace_domain_ctx, test_userspace_domain_add_part_context_switch)
  */
 ZTEST(userspace_domain_ctx, test_userspace_domain_remove_part_context_switch)
 {
+	if (alt_part_add_skipped) {
+		ztest_test_skip();
+	}
+
 	/* We added alt_part to the default domain in the previous test,
 	 * remove it, and then try to access again.
 	 */

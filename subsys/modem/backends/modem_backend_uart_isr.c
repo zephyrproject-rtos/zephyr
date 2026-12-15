@@ -12,7 +12,6 @@
 LOG_MODULE_REGISTER(modem_backend_uart_isr, CONFIG_MODEM_MODULES_LOG_LEVEL);
 
 #include <string.h>
-#include <zephyr/drivers/gpio.h>
 
 static void modem_backend_uart_isr_flush(struct modem_backend_uart *backend)
 {
@@ -39,6 +38,7 @@ static void modem_backend_uart_isr_irq_handler_receive_ready(struct modem_backen
 		 * relatively to the (too high) baud rate and amount of incoming data.
 		 */
 		LOG_WRN("%s: Receive buffer overrun", backend->uart->name);
+		backend->receive_dropped += ring_buf_size_get(receive_rb);
 		ring_buf_reset(receive_rb);
 		size = ring_buf_put_ptr(receive_rb, &buffer, 0);
 	}

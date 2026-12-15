@@ -170,7 +170,7 @@ config OPENTHREAD_SHELL
 	bool "OpenThread shell"
 	depends on SHELL
 
-config MBEDTLS_PROMPTLESS
+config PSA_PROMPTLESS
 	default y if OPENTHREAD_SECURITY_DEFAULT_CONFIG
 
 choice OPENTHREAD_SECURITY_CONFIG
@@ -285,6 +285,8 @@ config OPENTHREAD_MBEDTLS_TLS_CONFIG
 	select MBEDTLS_ASN1_PARSE_C
 	select MBEDTLS_SSL_PROTO_TLS1_2 if OPENTHREAD_COMMISSIONER_JOINER
 	select MBEDTLS_SSL_PROTO_DTLS if OPENTHREAD_COMMISSIONER_JOINER
+	select MBEDTLS_SSL_SRV_C if OPENTHREAD_COMMISSIONER
+	select MBEDTLS_SSL_CLI_C if OPENTHREAD_JOINER
 	select MBEDTLS_KEY_EXCHANGE_ECJPAKE_ENABLED if OPENTHREAD_COMMISSIONER_JOINER
 	select MBEDTLS_X509_CRT_PARSE_C if OPENTHREAD_ECDSA
 	select MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED if OPENTHREAD_ECDSA
@@ -299,7 +301,7 @@ endif # OPENTHREAD_SECURITY_DEFAULT_CONFIG
 
 config OPENTHREAD_MBEDTLS_LIB_NAME
 	string "mbedtls lib name"
-	default "mbedtls_iface"
+	default "mbedtls tfpsacrypto"
 	help
 	  This option allows to specify one or more mbedtls library files to be
 	  linked with OpenThread. Separate multiple values with space " ".

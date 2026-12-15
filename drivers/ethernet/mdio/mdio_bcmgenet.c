@@ -86,17 +86,23 @@ release_lock:
 static int mdio_bcmgenet_read(const struct device *dev, uint8_t prtad, uint8_t regad,
 			      uint16_t *data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mdio_bcmgenet_transfer(dev, prtad, regad, false, 0, data);
 }
 
 static int mdio_bcmgenet_write(const struct device *dev, uint8_t prtad, uint8_t regad,
 			       uint16_t data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mdio_bcmgenet_transfer(dev, prtad, regad, true, data, NULL);
 }
 
 static int mdio_bcmgenet_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mdio_bcmgenet_data *data = dev->data;
 
 	k_mutex_init(&data->mdio_transfer_lock);
@@ -117,7 +123,7 @@ static DEVICE_API(mdio, mdio_bcmgenet_api) = {
 		.mdio_reg = DT_INST_REG_ADDR(n),                                                   \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &mdio_bcmgenet_init, NULL, &mdio_bcmgenet_data##n,                \
+	DEVICE_DT_INST_DEFINE(n, mdio_bcmgenet_init, NULL, &mdio_bcmgenet_data##n,                 \
 			      &mdio_bcmgenet_config_##n, POST_KERNEL, CONFIG_MDIO_INIT_PRIORITY,   \
 			      &mdio_bcmgenet_api);
 

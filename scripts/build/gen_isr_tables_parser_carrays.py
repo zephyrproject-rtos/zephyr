@@ -145,10 +145,7 @@ typedef void (* ISR)(const void *);
                     )
                 if param != 0:
                     self.__log.error(f"Direct irq {irq} declared, but has non-NULL parameter")
-                if not 0 <= irq - offset < len(vt):
-                    self.__log.error(
-                        f"IRQ {irq - offset} (offset={offset}) exceeds the maximum of {len(vt) - 1}"
-                    )
+                self.__config.check_table_index(irq - offset, offset, nvec)
                 vt[irq - offset] = func
             else:
                 # Regular interrupt
@@ -160,10 +157,7 @@ typedef void (* ISR)(const void *);
 
                 table_index = self.__config.get_swt_table_index(offset, irq)
 
-                if not 0 <= table_index < len(swt):
-                    self.__log.error(
-                        f"IRQ {table_index} (offset={offset}) exceeds the maximum of {len(swt) - 1}"
-                    )
+                self.__config.check_table_index(table_index, offset, nvec)
                 if self.__config.check_shared_interrupts():
                     lst = swt[table_index]
                     if (param, func) in lst:

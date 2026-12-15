@@ -28,6 +28,17 @@ struct twt_interval_float {
 	unsigned char exponent;
 };
 
+enum nrf_wifi_twt_state_change {
+	/* Setup request sent, waiting for the response */
+	NRF_WIFI_TWT_SETUP_INITIATED,
+	/* Setup negotiation finished and the flow was accepted */
+	NRF_WIFI_TWT_SETUP_ACCEPTED,
+	/* Setup ended without a flow: rejected by the peer or the request could not be sent */
+	NRF_WIFI_TWT_SETUP_FAILED,
+	/* Flow was torn down */
+	NRF_WIFI_TWT_TEARDOWN,
+};
+
 int nrf_wifi_set_power_save(const struct device *dev,
 			    struct net_if *iface,
 			    struct wifi_ps_params *params);
@@ -50,6 +61,8 @@ void nrf_wifi_event_proc_twt_sleep_zep(void *vif_ctx,
 
 int nrf_wifi_twt_teardown_flows(struct nrf_wifi_vif_ctx_zep *vif_ctx_zep,
 		unsigned char start_flow_id, unsigned char end_flow_id);
+
+void nrf_wifi_twt_reset_flows(struct nrf_wifi_vif_ctx_zep *vif_ctx_zep);
 
 int nrf_wifi_get_power_save_config(const struct device *dev,
 				   struct net_if *iface,

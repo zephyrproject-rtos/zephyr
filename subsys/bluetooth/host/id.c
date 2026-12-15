@@ -148,7 +148,7 @@ static int set_random_address(const bt_addr_t *addr)
 
 	net_buf_add_mem(buf, addr, sizeof(*addr));
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_RANDOM_ADDRESS, buf, NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_RANDOM_ADDRESS, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		if (err == -EACCES) {
 			/* If we are here we probably tried to set a random
@@ -207,7 +207,7 @@ int bt_id_set_adv_random_addr(struct bt_le_ext_adv *adv,
 	cp->handle = adv->handle;
 	bt_addr_copy(&cp->bdaddr, addr);
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADV_SET_RANDOM_ADDR, buf,
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADV_SET_RANDOM_ADDR, net_buf_take_plain(&buf),
 				   NULL);
 	if (err) {
 		return err;
@@ -215,6 +215,21 @@ int bt_id_set_adv_random_addr(struct bt_le_ext_adv *adv,
 
 	if (&adv->adv_addr.a != addr) {
 		bt_addr_le_copy_addr(&adv->adv_addr, addr, BT_ADDR_LE_RANDOM);
+	}
+
+	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) &&
+	    IS_ENABLED(CONFIG_BT_BROADCASTER)) {
+		err = bt_le_decision_data_refresh(adv);
+		if (err != 0) {
+			/* The caller fails without updating the set, so the flags no longer
+			 * describe the address the Controller holds. Clearing them makes the next
+			 * start write a new address instead of advertising this one.
+			 */
+			atomic_clear_bit(adv->flags, BT_ADV_RPA_VALID);
+			atomic_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED);
+		}
+
+		return err;
 	}
 
 	return 0;
@@ -327,7 +342,8 @@ static void le_rpa_timeout_update(void)
 
 		cp = net_buf_add(buf, sizeof(*cp));
 		cp->rpa_timeout = sys_cpu_to_le16(bt_dev.rpa_timeout);
-		err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_RPA_TIMEOUT, buf, NULL);
+		err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_RPA_TIMEOUT, net_buf_take_plain(&buf),
+					   NULL);
 		if (err) {
 			LOG_ERR("Failed to send HCI RPA timeout command");
 			goto submit;
@@ -343,11 +359,21 @@ submit:
 
 static void le_rpa_timeout_submit(void)
 {
+	/* Read once: bt_le_set_rpa_timeout() may change it from another thread. */
+	const uint16_t timeout = bt_dev.rpa_timeout;
+	int ret;
+
 #if defined(CONFIG_BT_RPA_TIMEOUT_DYNAMIC)
 	le_rpa_timeout_update();
 #endif
 
-	(void)bt_work_schedule(&bt_dev.rpa_update, K_SECONDS(bt_dev.rpa_timeout));
+	/* 0 means already pending: that timer keeps its recorded timeout */
+	ret = bt_work_schedule(&bt_dev.rpa_update, K_SECONDS(timeout));
+	if (ret < 0) {
+		LOG_ERR("Failed to schedule the RPA update: %d", ret);
+	} else if (ret > 0) {
+		bt_dev.rpa_update_timeout = timeout;
+	}
 }
 
 /* this function sets new RPA only if current one is no longer valid */
@@ -604,11 +630,19 @@ static void adv_enable_rpa(struct bt_le_ext_adv *adv, void *data)
 		err = bt_id_set_adv_private_addr(adv, adv->options);
 		if (err) {
 			LOG_WRN("Failed to update advertiser RPA address (%d)", err);
+
+			if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) &&
+			    IS_ENABLED(CONFIG_BT_BROADCASTER) && bt_le_decision_tag_in_use(adv)) {
+				LOG_ERR("Advertising set with a Resolvable Tag left disabled");
+				bt_le_adv_free_conn(adv);
+				return;
+			}
 		}
 
 		err = bt_le_adv_set_enable_ext(adv, true, NULL);
 		if (err) {
 			LOG_ERR("Failed to enable advertising (err %d)", err);
+			bt_le_adv_free_conn(adv);
 		}
 	}
 }
@@ -889,7 +923,7 @@ static int le_set_privacy_mode(const bt_addr_le_t *addr, uint8_t mode)
 
 	net_buf_add_mem(buf, &cp, sizeof(cp));
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PRIVACY_MODE, buf, NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PRIVACY_MODE, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
 	}
@@ -911,7 +945,7 @@ static int addr_res_enable(uint8_t enable)
 	net_buf_add_u8(buf, enable);
 
 	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADDR_RES_ENABLE,
-				    buf, NULL);
+				    net_buf_take_plain(&buf), NULL);
 }
 
 static int hci_id_add(uint8_t id, const bt_addr_le_t *addr, uint8_t peer_irk[16])
@@ -940,7 +974,7 @@ static int hci_id_add(uint8_t id, const bt_addr_le_t *addr, uint8_t peer_irk[16]
 	(void)memset(cp->local_irk, 0, 16);
 #endif
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_ADD_DEV_TO_RL, buf, NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_ADD_DEV_TO_RL, net_buf_take_plain(&buf), NULL);
 }
 
 /* Peer identities whose resolving list removal was deferred */
@@ -1211,7 +1245,7 @@ static int hci_id_del(const bt_addr_le_t *addr)
 	cp = net_buf_add(buf, sizeof(*cp));
 	bt_addr_le_copy(&cp->peer_id_addr, addr);
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_REM_DEV_FROM_RL, buf, NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_REM_DEV_FROM_RL, net_buf_take_plain(&buf), NULL);
 }
 
 static void pending_id_del_set(const bt_addr_le_t *addr, struct bt_keys *keys)
@@ -1881,6 +1915,12 @@ static uint8_t vs_read_static_addr(struct bt_hci_vs_static_addr addrs[], uint8_t
 
 int bt_setup_random_id_addr(void)
 {
+	if (!bt_dev_le_supported()) {
+		/* Random addresses exist only on LE */
+		LOG_ERR("No public address on a Controller without LE");
+		return -ENODEV;
+	}
+
 	/* Only read the addresses if the user has not already configured one or
 	 * more identities (!bt_dev.id_count).
 	 */
@@ -2076,6 +2116,25 @@ static bool is_legacy_adv_using_id_addr(void)
 			   && atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY);
 }
 
+/* A legacy advertiser that advertises with the public identity address does
+ * not set a random address, so a scanner sharing its address must use the
+ * public address too.
+ */
+static bool is_legacy_adv_using_public_addr(void)
+{
+	struct bt_le_ext_adv *adv;
+
+	if (!IS_ENABLED(CONFIG_BT_BROADCASTER) ||
+	    (IS_ENABLED(CONFIG_BT_EXT_ADV) && BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features))) {
+		return false;
+	}
+
+	adv = bt_le_adv_lookup_legacy();
+
+	return adv != NULL && atomic_test_bit(adv->flags, BT_ADV_ENABLED) &&
+	       adv->adv_addr.type == BT_ADDR_LE_PUBLIC;
+}
+
 int bt_id_set_scan_own_addr(bool active_scan, uint8_t *own_addr_type)
 {
 	int err;
@@ -2127,6 +2186,8 @@ int bt_id_set_scan_own_addr(bool active_scan, uint8_t *own_addr_type)
 				} else {
 					*own_addr_type = BT_HCI_OWN_ADDR_PUBLIC;
 				}
+			} else if (is_legacy_adv_using_public_addr()) {
+				*own_addr_type = BT_HCI_OWN_ADDR_PUBLIC;
 			} else if (is_legacy_adv_enabled()) {
 				*own_addr_type = BT_HCI_OWN_ADDR_RANDOM;
 			} else {
@@ -2346,6 +2407,14 @@ int bt_br_oob_get_local(struct bt_br_oob *oob)
 		return -EINVAL;
 	}
 
+	if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
+		return -EAGAIN;
+	}
+
+	if (!BT_FEAT_BREDR(bt_dev.features)) {
+		return -ENOTSUP;
+	}
+
 	bt_addr_copy(&oob->addr, &bt_dev.id_addr[0].a);
 
 	return 0;
@@ -2363,6 +2432,10 @@ int bt_le_oob_get_local(uint8_t id, struct bt_le_oob *oob)
 
 	if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
 		return -EAGAIN;
+	}
+
+	if (!bt_dev_le_supported()) {
+		return -ENOTSUP;
 	}
 
 	if (id >= bt_dev.id_count || bt_addr_le_eq(&bt_dev.id_addr[id], BT_ADDR_LE_ANY)) {

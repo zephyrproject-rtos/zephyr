@@ -34,7 +34,24 @@ config BT_BR_MIN_ENC_KEY_SIZE
 	range 7 16
 	help
 	  This option sets the minimum encryption key size accepted during pairing
-	  for classic.
+	  for classic. The Host also sets it in a Controller that supports the HCI Set
+	  Min Encryption Key Size command, so that the Controller does not negotiate a
+	  shorter key.
+
+config BT_BR_ALLOW_UNKNOWN_ENC_KEY_SIZE
+	bool "Accept BR/EDR encryption with an unknown key size"
+	depends on !BT_SMP_SC_ONLY
+	help
+	  Accept an encrypted BR/EDR link when the Controller does not support
+	  the HCI Read Encryption Key Size command, as some Bluetooth 2.1
+	  Controllers do not. The Host then cannot check the key size against
+	  BT_BR_MIN_ENC_KEY_SIZE: unless the Controller refuses short keys
+	  itself, an attacker can have the link encrypted with a key as short as
+	  one octet (KNOB, CVE-2019-9506). bt_conn_get_info() reports an
+	  encryption key size of 0 for such a link, and it never reaches
+	  security level 4.
+
+	  Without this option the Host disconnects such a link after encryption.
 
 config BT_MAX_SCO_CONN
 	int "Maximum number of simultaneous SCO connections"
@@ -75,6 +92,25 @@ config BT_L2CAP_RX_FLUSH_TO
 	  The flush timeout applies to all channels on the same ACL logical transport but
 	  may be overridden on a packet by packet basis by marking individual L2CAP packets
 	  as non-automatically-flushable via the Packet_Boundary_Flag in the HCI ACL Data packet.
+
+config BT_L2CAP_TX_FLUSH_TO
+	int "Bluetooth L2CAP TX flush timeout in milliseconds"
+	default 0
+	range 0 1279
+	help
+	  Flush timeout of the L2CAP channels that are flushable, see the
+	  flushable field of struct bt_l2cap_br_chan. Their configuration
+	  announces it, and once the peer accepted it the Automatic Flush
+	  Timeout of the ACL link is set to it, so that the Controller discards
+	  the PDUs of these channels it could not deliver in time instead of
+	  retransmitting them. A peer may propose another value, which is then
+	  used. The Automatic Flush Timeout applies to the whole ACL link, so
+	  the first flushable channel of a link sets it until the link is
+	  disconnected. Later flushable channels announce that value instead,
+	  and are not flushed if their peer wants another one. The PDUs of the
+	  other channels stay non-flushable. 1 means no retransmissions. 0
+	  disables flushing. Requires a Controller that supports the
+	  Non-flushable Packet Boundary Flag.
 
 config BT_L2CAP_SIG_TX_BUF_COUNT
 	int "Bluetooth L2CAP signalling channel TX buffer count"
@@ -193,6 +229,16 @@ config BT_L2CAP_BR_MONITOR_TIMEOUT
 	  a maximum of 12000 milliseconds.
 endif # BT_L2CAP_RET_FC
 
+config BT_ATT_BR
+	bool "ATT over BR/EDR [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	help
+	  Enable the Unenhanced ATT bearer over BR/EDR, an L2CAP channel on the
+	  ATT PSM (0x001F) in Basic mode. GATT client and server procedures can
+	  then be used on BR/EDR connections. The ATT_MTU is the result of the
+	  L2CAP configuration and the Exchange MTU procedure is not supported
+	  on this bearer.
+
 config BT_RFCOMM
 	bool "Bluetooth RFCOMM protocol support [EXPERIMENTAL]"
 	select EXPERIMENTAL
@@ -234,59 +280,71 @@ config BT_HFP_AG
 	  This option enables Bluetooth AG support
 
 if BT_HFP_HF
+
 config BT_HFP_HF_CLI
 	bool "CLI presentation capability for HFP HF [EXPERIMENTAL]"
 	default y
+	select EXPERIMENTAL
 	help
 	  This option enables CLI presentation capability for HFP HF
 
 config BT_HFP_HF_VOLUME
 	bool "Remote audio volume control for HFP HF [EXPERIMENTAL]"
 	default y
+	select EXPERIMENTAL
 	help
 	  This option enables Remote audio volume control for HFP HF
 
 config BT_HFP_HF_CODEC_NEG
 	bool "Codec Negotiation for HFP HF [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Codec Negotiation for HFP HF
 
 config BT_HFP_HF_ECNR
 	bool "EC and/or NR function for HFP HF [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables EC and/or NR function for HFP HF
 
 if BT_HFP_HF_CODEC_NEG
+
 config BT_HFP_HF_CODEC_MSBC
 	bool "Support Codec mSBC for HFP HF [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Codec mSBC for HFP HF
 
 config BT_HFP_HF_CODEC_LC3_SWB
 	bool "Support Codec LC3 SWB for HFP HF [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Codec LC3 SWB for HFP HF
+
 endif # BT_HFP_HF_CODEC_NEG
 
 config BT_HFP_HF_3WAY_CALL
 	bool "Three-way calling for HFP HF [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Three-way calling for HFP HF
 
 config BT_HFP_HF_ECS
 	bool "Enhanced Call Status for HFP HF [EXPERIMENTAL]"
 	default y if BT_HFP_HF_3WAY_CALL
+	select EXPERIMENTAL
 	help
 	  This option enables Enhanced Call Status for HFP HF
 
 config BT_HFP_HF_ECC
 	bool "Enhanced Call Control for HFP HF [EXPERIMENTAL]"
 	default y if BT_HFP_HF_3WAY_CALL
+	select EXPERIMENTAL
 	help
 	  This option enables Enhanced Call Control for HFP HF
 
 config BT_HFP_HF_MAX_CALLS
-	int "Maximum supported calls for HFP HF [EXPERIMENTAL]"
+	int "Maximum supported calls for HFP HF"
 	default 2 if BT_HFP_HF_3WAY_CALL
 	default 1
 	range 1 2
@@ -295,76 +353,91 @@ config BT_HFP_HF_MAX_CALLS
 
 config BT_HFP_HF_VOICE_RECG
 	bool "Voice recognition activation for HFP HF [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Voice recognition activation for HFP HF
 
 config BT_HFP_HF_ENH_VOICE_RECG
 	bool "Enhanced Voice Recognition Status for HFP HF [EXPERIMENTAL]"
 	select BT_HFP_HF_VOICE_RECG
+	select EXPERIMENTAL
 	help
 	  This option enables Enhanced Voice Recognition Status for HFP HF
 
 config BT_HFP_HF_VOICE_RECG_TEXT
 	bool "Voice Recognition Text for HFP HF [EXPERIMENTAL]"
 	select BT_HFP_HF_ENH_VOICE_RECG
+	select EXPERIMENTAL
 	help
 	  This option enables Voice Recognition Text for HFP HF
 
 config BT_HFP_HF_HF_INDICATORS
 	bool "HF Indicators for HFP HF [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables HF Indicators for HFP HF
 
 config BT_HFP_HF_HF_INDICATOR_ENH_SAFETY
 	bool "HF Indicator Enhanced Safety for HFP HF [EXPERIMENTAL]"
 	select BT_HFP_HF_HF_INDICATORS
+	select EXPERIMENTAL
 	help
 	  This option enables HF Indicator Enhanced Safety for HFP HF
 
 config BT_HFP_HF_HF_INDICATOR_BATTERY
 	bool "HF Indicator Battery level for HFP HF [EXPERIMENTAL]"
 	select BT_HFP_HF_HF_INDICATORS
+	select EXPERIMENTAL
 	help
 	  This option enables HF Indicator Battery level for HFP HF
 
 endif # BT_HFP_HF
 
 if BT_HFP_AG
+
 config BT_HFP_AG_EXT_ERR
 	bool "Extended Error Result Codes for HFP AG [EXPERIMENTAL]"
 	default y
+	select EXPERIMENTAL
 	help
 	  This option enables Extended Error Result Codes for HFP AG
 
 config BT_HFP_AG_CODEC_NEG
 	bool "Codec Negotiation for HFP AG [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Codec Negotiation for HFP AG
 
 if BT_HFP_AG_CODEC_NEG
+
 config BT_HFP_AG_CODEC_MSBC
 	bool "Support Codec mSBC for HFP AG [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Codec mSBC for HFP AG
 
 config BT_HFP_AG_CODEC_LC3_SWB
 	bool "Support Codec LC3 SWB for HFP AG [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Codec LC3 SWB for HFP AG
+
 endif # BT_HFP_AG_CODEC_NEG
 
 config BT_HFP_AG_ECNR
 	bool "EC and/or NR function for HFP AG [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables EC and/or NR function for HFP AG
 
 config BT_HFP_AG_3WAY_CALL
 	bool "Three-way calling for HFP AG [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Three-way calling for HFP AG
 
 config BT_HFP_AG_MAX_CALLS
-	int "Maximum supported calls for HFP AG [EXPERIMENTAL]"
+	int "Maximum supported calls for HFP AG"
 	default 2 if BT_HFP_AG_3WAY_CALL
 	default 1
 	range 1 2
@@ -374,17 +447,19 @@ config BT_HFP_AG_MAX_CALLS
 config BT_HFP_AG_ECS
 	bool "Enhanced call status for HFP AG [EXPERIMENTAL]"
 	default y if BT_HFP_AG_3WAY_CALL
+	select EXPERIMENTAL
 	help
 	  This option enables Enhanced call status for HFP AG
 
 config BT_HFP_AG_ECC
 	bool "Enhanced call control for HFP AG [EXPERIMENTAL]"
 	default y if BT_HFP_AG_3WAY_CALL
+	select EXPERIMENTAL
 	help
 	  This option enables Enhanced call control for HFP AG
 
 config BT_HFP_AG_TX_BUF_COUNT
-	int "Maximum number of TX buffers for HFP AG [EXPERIMENTAL]"
+	int "Maximum number of TX buffers for HFP AG"
 	default BT_RFCOMM_TX_MAX
 	range BT_RFCOMM_TX_MAX $(UINT8_MAX)
 	help
@@ -393,7 +468,7 @@ config BT_HFP_AG_TX_BUF_COUNT
 	  is equal to the number of session in the stack-internal pool.
 
 config BT_HFP_AG_OUTGOING_TIMEOUT
-	int "Call outgoing timeout value for HFP AG [EXPERIMENTAL]"
+	int "Call outgoing timeout value for HFP AG"
 	default 3
 	range 1 10
 	help
@@ -402,7 +477,7 @@ config BT_HFP_AG_OUTGOING_TIMEOUT
 	  stopped by the HFP AG. The unit is seconds.
 
 config BT_HFP_AG_INCOMING_TIMEOUT
-	int "Incoming call timeout value for HFP AG [EXPERIMENTAL]"
+	int "Incoming call timeout value for HFP AG"
 	default 3
 	range 1 10
 	help
@@ -411,7 +486,7 @@ config BT_HFP_AG_INCOMING_TIMEOUT
 	  stopped by the HFP AG. The unit is seconds.
 
 config BT_HFP_AG_ALERTING_TIMEOUT
-	int "Call alerting/ringing timeout value for HFP AG [EXPERIMENTAL]"
+	int "Call alerting/ringing timeout value for HFP AG"
 	default 60
 	range 10 60
 	help
@@ -420,14 +495,14 @@ config BT_HFP_AG_ALERTING_TIMEOUT
 	  by the HFP AG. The unit is seconds.
 
 config BT_HFP_AG_PHONE_NUMBER_MAX_LEN
-	int "Supported max length of phone number for HFP AG [EXPERIMENTAL]"
+	int "Supported max length of phone number for HFP AG"
 	default 32
 	range 1 $(UINT8_MAX)
 	help
 	  Supported max length of phone number for HFP AG.
 
 config BT_HFP_AG_RING_NOTIFY_INTERVAL
-	int "Ring notification interval [EXPERIMENTAL]"
+	int "Ring notification interval"
 	default 3
 	help
 	  Ring notification interval if the call is in alert state.
@@ -435,52 +510,60 @@ config BT_HFP_AG_RING_NOTIFY_INTERVAL
 
 config BT_HFP_AG_VOICE_RECG
 	bool "Voice recognition activation for HFP AG [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables Voice recognition activation for HFP AG
 
 config BT_HFP_AG_ENH_VOICE_RECG
 	bool "Enhanced Voice Recognition Status for HFP AG [EXPERIMENTAL]"
 	select BT_HFP_AG_VOICE_RECG
+	select EXPERIMENTAL
 	help
 	  This option enables Enhanced Voice Recognition Status for HFP AG
 
 config BT_HFP_AG_VOICE_RECG_TEXT
 	bool "Voice Recognition Text for HFP AG [EXPERIMENTAL]"
 	select BT_HFP_AG_ENH_VOICE_RECG
+	select EXPERIMENTAL
 	help
 	  This option enables Voice Recognition Text for HFP AG
 
 config BT_HFP_AG_VOICE_TAG
 	bool "Attach a phone number for a voice tag for HFP AG [EXPERIMENTAL]"
 	select BT_HFP_AG_VOICE_RECG
+	select EXPERIMENTAL
 	help
 	  This option enables Attach a phone number for a voice tag for HFP AG
 
 config BT_HFP_AG_HF_INDICATORS
 	bool "HF Indicators for HFP AG [EXPERIMENTAL]"
+	select EXPERIMENTAL
 	help
 	  This option enables HF Indicators for HFP AG
 
 config BT_HFP_AG_HF_INDICATOR_ENH_SAFETY
 	bool "HF Indicator Enhanced Safety for HFP AG [EXPERIMENTAL]"
 	select BT_HFP_AG_HF_INDICATORS
+	select EXPERIMENTAL
 	help
 	  This option enables HF Indicator Enhanced Safety for HFP AG
 
 config BT_HFP_AG_HF_INDICATOR_BATTERY
 	bool "HF Indicator Battery level for HFP AG [EXPERIMENTAL]"
 	select BT_HFP_AG_HF_INDICATORS
+	select EXPERIMENTAL
 	help
 	  This option enables HF Indicator Battery level for HFP AG
 
 config BT_HFP_AG_REJECT_CALL
 	bool "Ability to reject a call for HFP AG [EXPERIMENTAL]"
 	default y
+	select EXPERIMENTAL
 	help
 	  This option enables ability to reject a call for HFP AG
 
 config BT_HFP_AG_GET_ONGOING_CALL_TIMEOUT
-	int "Timeout after the get ongoing calls callback notified (milliseconds) [EXPERIMENTAL]"
+	int "Timeout after the get ongoing calls callback notified (milliseconds)"
 	default 10000
 	range 1000 10000
 	help
@@ -727,6 +810,12 @@ config BT_DEFAULT_ROLE_SWITCH_ENABLE
 	  This option sets the controller's default link policy to
 	  enable/disable the role switch.
 
+config BT_DEFAULT_SNIFF_MODE_ENABLE
+	bool "Default Bluetooth Sniff Mode Enable/Disable State"
+	help
+	  This option sets the controller's default link policy to
+	  enable/disable the sniff mode.
+
 config BT_POWER_MODE_CONTROL
 	bool "Bluetooth Power Mode Control(Active/Sniff)"
 	help
@@ -815,12 +904,14 @@ config BT_PBAP
 config BT_PBAP_PSE
 	bool "Bluetooth PBAP Profile Server [EXPERIMENTAL]"
 	select BT_PBAP
+	select EXPERIMENTAL
 	help
 	  This option enables the PSE
 
 config BT_PBAP_PCE
 	bool "Bluetooth PBAP Profile Client [EXPERIMENTAL]"
 	select BT_PBAP
+	select EXPERIMENTAL
 	help
 	  This option enables the PCE
 
@@ -916,6 +1007,31 @@ config BT_PBAP_PSE_REPOSITORY_FAVORITES
 
 endif # BT_PBAP_PSE
 
+config BT_OPP
+	bool
+	select BT_GOEP
+	select EXPERIMENTAL
+	help
+	  This option enables the OPP (Object Push Profile) core. [EXPERIMENTAL]
+	  Enabled automatically when BT_OPP_SERVER or BT_OPP_CLIENT is selected.
+
+config BT_OPP_SERVER
+	bool "Bluetooth OPP Push Server [EXPERIMENTAL]"
+	select BT_OPP
+	select EXPERIMENTAL
+	help
+	  Enable the OPP Push Server role. The server can receive objects (vCard,
+	  vCalendar, vNote, vMessage) from a remote OPP Push Client and optionally
+	  serve a default business card via Business Card Pull.
+
+config BT_OPP_CLIENT
+	bool "Bluetooth OPP Push Client [EXPERIMENTAL]"
+	select BT_OPP
+	select EXPERIMENTAL
+	help
+	  Enable the OPP Push Client role. The client can push objects to a remote
+	  OPP Push Server and optionally pull the server's default business card.
+
 config BT_MAP
 	bool
 	select BT_GOEP
@@ -934,6 +1050,37 @@ config BT_MAP_MSE
 	select BT_MAP
 	help
 	  This option enables the MAP profile messaging server equipment function
+
+config BT_FTP
+	bool
+	select BT_GOEP
+	select BT_OBEX_AUTH
+	help
+	  This option enables the FTP profile
+
+config BT_FTP_CLIENT
+	bool "Bluetooth FTP Profile Client [EXPERIMENTAL]"
+	select BT_FTP
+	select EXPERIMENTAL
+	help
+	  This option enables the FTP profile client function
+
+config BT_FTP_SERVER
+	bool "Bluetooth FTP Profile Server [EXPERIMENTAL]"
+	select BT_FTP
+	select EXPERIMENTAL
+	help
+	  This option enables the FTP profile server function
+
+if BT_FTP_SERVER
+
+config BT_FTP_SERVICE_NAME
+	string "Bluetooth FTP service name"
+	default "OBEX File Transfer"
+	help
+	  This option sets the Bluetooth FTP service name in the SDP record.
+
+endif # BT_FTP_SERVER
 
 endif # BT_CLASSIC
 

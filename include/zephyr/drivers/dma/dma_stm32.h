@@ -96,6 +96,13 @@
 /* priority defined on bits 16-17 as 0, 1, 2, 3 */
 #define STM32_DMA_CONFIG_PRIORITY(config)		((config >> 16) & 0x3)
 
+/*
+ * Fixed properties of a peripheral DMA stream, from the data flow: peripheral register
+ * accesses never increment the address, memory buffers always do.
+ */
+#define STM32_DMA_ADDR_INC_PERIPHERAL	0
+#define STM32_DMA_ADDR_INC_MEMORY	1
+
 /* macro for features (only for dma-v1) */
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v1)
 #define STM32_DMA_FEATURES_FIFO_THRESHOLD(features)	(features & 0x3)
@@ -121,8 +128,35 @@
 #endif
 /** @endcond */
 
-#ifndef CONFIG_STM32_HAL2
 /** @cond INTERNAL_HIDDEN */
+#ifdef CONFIG_STM32_HAL2
+#ifdef CONFIG_USE_STM32_HAL_DMA
+/**
+ * @brief Convert Zephyr DMA configuration to STM32 HAL DMA init structure.
+ *
+ * The function initializes all common hal_dma_handle_t fields that can be
+ * derived from @p zephyr_config for HAL2 consumer drivers. It then calls
+ * HAL_DMA_SetConfigDirectXfer() on behalf of the caller, which don't
+ * need to call it.
+ *
+ * @warning This function is PRIVATE and intended for STM32 drivers only.  No
+ * guarantee is provided to any external caller.
+ *
+ * @param dma Pointer to the DMA device structure
+ * @param zephyr_config Pointer to Zephyr DMA configuration
+ * @param hdma Pointer to HAL DMA handle structure
+ * @param source_addr_adj Source address adjustment option
+ * @param dest_addr_adj Destination address adjustment option
+ *
+ * @retval 0 on success
+ * @retval -EINVAL if parameters are invalid or the configuration is inconsistent
+ * @retval -EIO if HAL_DMA_SetConfigDirectXfer() fails
+ */
+int dma_stm32_configure_zcfg(const struct device *dma, const struct dma_config *zephyr_config,
+			     hal_dma_handle_t *hdma, hal_dma_src_addr_increment_t source_addr_adj,
+			     hal_dma_dest_addr_increment_t dest_addr_adj);
+#endif /* CONFIG_USE_STM32_HAL_DMA */
+#else /* CONFIG_STM32_HAL2 */
 /**
  * @brief Convert Zephyr DMA configuration to STM32 HAL DMA init structure.
  *
@@ -149,7 +183,7 @@
 int dma_stm32_zcfg_to_halcfg(const struct device *dma, const struct dma_config *zephyr_config,
 			     DMA_InitTypeDef *hal_config, uint16_t source_addr_adj,
 			     uint16_t dest_addr_adj);
-/** @endcond */
 #endif /* CONFIG_STM32_HAL2 */
+/** @endcond */
 
 #endif /* ZEPHYR_INCLUDE_DRIVERS_DMA_DMA_STM32_H_ */

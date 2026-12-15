@@ -24,7 +24,7 @@ struct service_uplink_msg {
 	bool used;
 };
 
-K_THREAD_STACK_DEFINE(thread_stack_area, CONFIG_LORAWAN_SERVICES_THREAD_STACK_SIZE);
+K_KERNEL_STACK_DEFINE(thread_stack_area, CONFIG_LORAWAN_SERVICES_THREAD_STACK_SIZE);
 
 /*
  * The services need a dedicated work queue, as the LoRaWAN stack uses the system
@@ -37,6 +37,8 @@ static struct k_work_delayable uplink_work;
 
 /* Number of active class C sessions and mutex to protect access to session info */
 static uint8_t active_class_c_sessions;
+/* device class in use before the first class C session started */
+static enum lorawan_class class_before_sessions;
 static struct k_mutex session_mutex;
 
 /* single-linked list (with pointers) and array for implementation of priority queue */
@@ -94,25 +96,18 @@ out:
 
 static inline void insert_uplink(struct service_uplink_msg *msg_new)
 {
-	struct service_uplink_msg *msg_prev;
+	struct service_uplink_msg *msg;
+	sys_snode_t *prev = NULL;
 
-	if (sys_slist_is_empty(&msg_list)) {
-		sys_slist_append(&msg_list, &msg_new->node);
-	} else {
-		int count = 0;
-
-		SYS_SLIST_FOR_EACH_CONTAINER(&msg_list, msg_prev, node) {
-			count++;
-			if (msg_prev->ticks <= msg_new->ticks) {
-				break;
-			}
+	/* Keep earliest deadlines first and preserve arrival order for equal deadlines. */
+	SYS_SLIST_FOR_EACH_CONTAINER(&msg_list, msg, node) {
+		if (msg->ticks > msg_new->ticks) {
+			break;
 		}
-		if (msg_prev != NULL) {
-			sys_slist_insert(&msg_list, &msg_prev->node, &msg_new->node);
-		} else {
-			sys_slist_append(&msg_list, &msg_new->node);
-		}
+		prev = &msg->node;
 	}
+
+	sys_slist_insert(&msg_list, prev, &msg_new->node);
 }
 
 int lorawan_services_schedule_uplink(uint8_t port, uint8_t *data, uint8_t len, uint32_t timeout)
@@ -171,6 +166,17 @@ int lorawan_services_class_c_start(void)
 	k_mutex_lock(&session_mutex, K_FOREVER);
 
 	if (active_class_c_sessions == 0) {
+		/*
+		 * Remember the class the application had selected, so that it can be
+		 * restored when the last session ends. A device already operating in
+		 * class C must not be left in class A afterwards.
+		 */
+		ret = lorawan_get_class(&class_before_sessions);
+		if (ret < 0) {
+			LOG_WRN("Failed to get device class: %d, assuming class A", ret);
+			class_before_sessions = LORAWAN_CLASS_A;
+		}
+
 		ret = lorawan_set_class(LORAWAN_CLASS_C);
 		if (ret == 0) {
 			LOG_DBG("Switched to class C");
@@ -194,9 +200,10 @@ int lorawan_services_class_c_stop(void)
 	k_mutex_lock(&session_mutex, K_FOREVER);
 
 	if (active_class_c_sessions == 1) {
-		ret = lorawan_set_class(LORAWAN_CLASS_A);
+		ret = lorawan_set_class(class_before_sessions);
 		if (ret == 0) {
-			LOG_DBG("Reverted to class A");
+			LOG_DBG("Reverted to class %c",
+				class_before_sessions == LORAWAN_CLASS_C ? 'C' : 'A');
 			active_class_c_sessions--;
 		}
 	} else if (active_class_c_sessions > 1) {
@@ -222,7 +229,7 @@ static int lorawan_services_init(void)
 
 	k_work_queue_init(&services_workq);
 	k_work_queue_start(&services_workq,
-			   thread_stack_area, K_THREAD_STACK_SIZEOF(thread_stack_area),
+			   thread_stack_area, K_KERNEL_STACK_SIZEOF(thread_stack_area),
 			   CONFIG_LORAWAN_SERVICES_THREAD_PRIORITY, NULL);
 
 	k_work_init_delayable(&uplink_work, uplink_handler);

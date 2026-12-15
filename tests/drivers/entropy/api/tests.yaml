@@ -4,6 +4,7 @@ tests:
     integration_platforms:
       - frdm_mcxn236
       - kit_psc3m6_eval/psc3m6ges3ahq1
+      - kit_psc3m8_evk/psc3m8gfs3pahq1/main
     tags:
       - drivers
       - entropy
@@ -19,8 +20,31 @@ tests:
       - driver
       - entropy
       - bluetooth
+  drivers.entropy.nrf_cracen.sync_semaphore:
+    platform_allow:
+      - nrf54l15bsim/nrf54l15/cpuapp
+      - nrf54l15dk/nrf54l15/cpuapp
+    integration_platforms:
+      - nrf54l15bsim/nrf54l15/cpuapp
+    extra_configs:
+      - CONFIG_NORDIC_CRACEN_SYNC_SEMAPHORE=y
+    tags:
+      - driver
+      - entropy
+  drivers.entropy.nrf_cracen.sync_none:
+    build_only: true
+    platform_allow:
+      - nrf54l15bsim/nrf54l15/cpuapp
+      - nrf54l15dk/nrf54l15/cpuapp
+    integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
+    extra_configs:
+      - CONFIG_NORDIC_CRACEN_SYNC_NONE=y
+    tags:
+      - driver
+      - entropy
   drivers.entropy.psa_crypto:
-    filter: CONFIG_BUILD_WITH_TFM
+    filter: CONFIG_ENTROPY_PSA_CRYPTO_RNG
     extra_args:
       - DTC_OVERLAY_FILE=./entropy_psa_crypto.overlay
       - EXTRA_CONF_FILE=./entropy_psa_crypto.conf

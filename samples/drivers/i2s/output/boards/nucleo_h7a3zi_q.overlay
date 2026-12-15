@@ -5,7 +5,7 @@
 
 / {
 	aliases {
-		i2s-tx = &sai2_a;
+		i2s-tx0 = &sai2_a;
 	};
 };
 
@@ -89,9 +89,5 @@
 	mclk-enable;
 	mclk-divider = "div-256";
 	dma-names = "tx";
-	status = "okay";
-};
-
-&dma1 {
 	status = "okay";
 };

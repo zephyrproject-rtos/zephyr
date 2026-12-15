@@ -487,7 +487,7 @@ device.
      - Sets UART device used by the :ref:`gdbstub` subsystem
    * - zephyr,hdlc-rcp-if
      - Selects the radio device used by the OpenThread HDLC RCP interface.
-       This device must have :c:struct:`hdlc_api` as its ``api``.
+       This device must have :c:struct:`hdlc_driver_api` as its ``api``.
    * - zephyr,host-cmd-espi-backend
      - Refer to :ref:`ec_host_cmd_backend_api` API documentation.
    * - zephyr,host-cmd-shi-backend
@@ -544,6 +544,13 @@ device.
    * - zephyr,ram-console
      - Selects the :dtcompatible:`RAM section <zephyr,memory-region>` in which
        the console subsystem's RAM backend should place its buffer.
+   * - zephyr,romstart
+     - Specify another memory region into which the vector(s) (usually
+       boot/exception/irq vectors) should be linked. This is usually needed when
+       there is something like a small TCM region into which the exception
+       vector must live while the code can be in another section. The
+       referrenced memory region needs to have a ``zephyr,memory-region``
+       compatible string and property
    * - zephyr,rtc
      - Sets the default RTC device (used for example by the :ref:`SNTP library <sntp_interface>` to
        set the system time when :kconfig:option:`CONFIG_NET_CONFIG_CLOCK_SNTP_SET_RTC` is enabled)

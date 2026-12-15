@@ -7,3 +7,12 @@ tests:
   drivers.otp.build:
     min_ram: 32
     min_flash: 128
+  drivers.otp.build.nxp_ocotp:
+    platform_allow:
+      - mimxrt1020_evk
+      - mimxrt700_evk/mimxrt798s/cm33_cpu0
+    integration_platforms:
+      - mimxrt1020_evk
+      - mimxrt700_evk/mimxrt798s/cm33_cpu0
+    extra_args:
+      - DTC_OVERLAY_FILE=ocotp.overlay

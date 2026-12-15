@@ -36,7 +36,8 @@
 		eeprom-0 = &eeprom0;
 		fuel-gauge0 = &fuel_gauge0;
 		i2c-0 = &i2c0;
-		i2s-node0 = &i2s_rxtx;
+		i2s-rxtx0 = &i2s_rxtx0;
+		i2s-tx0 = &i2s_tx0;
 		spi-0 = &spi0;
 		led0 = &led0;
 		rtc = &rtc;
@@ -163,6 +164,7 @@
 
 	counter0: counter {
 		compatible = "zephyr,native-sim-counter";
+		#counter-alarm-cells = <1>;
 		#counter-capture-cells = <2>;
 		status = "okay";
 	};
@@ -237,7 +239,7 @@
 		status = "okay";
 	};
 
-	i2s_rxtx: i2s_rxtx {
+	i2s_rxtx0: i2s_rxtx {
 		compatible = "zephyr,native-sim-i2s";
 		stream-direction = "both";
 		status = "okay";
@@ -291,6 +293,15 @@
 			compatible = "zephyr,native-ptp-clock";
 			status = "okay";
 		};
+	};
+
+	i2c_host: i2c {
+		compatible = "zephyr,native-linux-i2c";
+		/* Change to the i2c-dev node of the host adapter */
+		path = "/dev/i2c-0";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
 	};
 
 	i2c0: i2c@100 {

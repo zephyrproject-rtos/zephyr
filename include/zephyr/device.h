@@ -357,6 +357,70 @@ typedef int16_t device_handle_t;
  */
 #define DEVICE_DT_INST_GET_COMMA(inst) DEVICE_DT_INST_GET(inst),
 
+/** @cond INTERNAL_HIDDEN */
+
+/* One "||" term of a DEVICE_DT_ASSUME_ANY() condition. */
+#define Z_DEVICE_DT_ASSUME_TERM(node_id, dev) ((dev) == DEVICE_DT_GET(node_id)) ||
+
+/* All terms of one compatible. */
+#define Z_DEVICE_DT_ASSUME_COMPAT_TERMS(compat, dev)                                               \
+	DT_FOREACH_STATUS_OKAY_VARGS(compat, Z_DEVICE_DT_ASSUME_TERM, dev)
+
+/* Without any device object there is nothing to promise. */
+#define Z_DEVICE_DT_ASSUME(dev, terms)                                                             \
+	COND_CODE_1(IS_EMPTY(terms), ((void)(dev)), (CODE_ASSUME(terms false)))
+
+/** @endcond */
+
+/**
+ * @brief Promise the compiler that @p dev is a device of one of the given
+ * compatibles.
+ *
+ * Expands to a @ref CODE_ASSUME stating that @p dev points to the device
+ * object of one of the enabled devicetree nodes with one of the given
+ * compatibles. This is an optimizer hint only: it is never checked at run
+ * time, not even with @kconfig{CONFIG_ASSERT}.
+ *
+ * Use it as the first statement of a driver's API functions, before any
+ * declaration that reads `dev->config` or `dev->data`, since some compilers
+ * only use the promise for the code that follows it. When exactly one node is
+ * enabled, the compiler can then replace `dev->config`, `dev->data` and loads
+ * from the `const` configuration structure with constants. With several
+ * nodes it normally costs nothing.
+ *
+ * @warning If the promise does not hold, the behavior is undefined. Only use
+ * this in functions that are reached exclusively through the device objects
+ * the driver defines for the given compatibles, such as its own API
+ * functions and interrupt handlers. Every enabled node of every given compatible must result in a
+ * device object, since each of them is referenced and a missing one fails to
+ * link. Do not use it when:
+ * - the API structure is shared with another compatible or another source
+ *   file (drivers that `#undef DT_DRV_COMPAT` without listing every
+ *   compatible here, common implementations shared by several drivers),
+ * - devices for the API are also created with DEVICE_DEFINE() or outside
+ *   the driver,
+ * - the function may be called with other devices, such as a parent or bus.
+ *
+ * If there is no enabled node with any of the given compatibles, this expands
+ * to `(void)(dev)`.
+ *
+ * @param dev `const struct device *` the promise is made about
+ * @param ... one or more lowercase-and-underscores devicetree compatibles
+ */
+#define DEVICE_DT_ASSUME_ANY(dev, ...)                                                             \
+	Z_DEVICE_DT_ASSUME(                                                                        \
+		dev, FOR_EACH_FIXED_ARG(Z_DEVICE_DT_ASSUME_COMPAT_TERMS, (), dev, __VA_ARGS__))
+
+/**
+ * @brief Promise the compiler that @p dev is an instance of `DT_DRV_COMPAT`.
+ *
+ * This is equivalent to `DEVICE_DT_ASSUME_ANY(dev, DT_DRV_COMPAT)`; see
+ * that macro for the rules and caveats.
+ *
+ * @param dev `const struct device *` the promise is made about
+ */
+#define DEVICE_DT_INST_ASSUME_ANY(dev) DEVICE_DT_ASSUME_ANY(dev, DT_DRV_COMPAT)
+
 /**
  * @brief Get a @ref device reference from a devicetree compatible.
  *
@@ -498,7 +562,7 @@ struct device_state {
 	/** Indicates the device initialization function has been
 	 * invoked and succeeded.
 	 */
-	bool initialized : 1;
+	bool initialized;
 };
 
 struct pm_device_base;
@@ -990,13 +1054,17 @@ __syscall int device_init(const struct device *dev);
  * Note: this will be available if CONFIG_DEVICE_DEINIT_SUPPORT is enabled.
  *
  * @warning It is the responsibility of the caller to ensure that the device is
- * ready to be de-initialized.
+ * ready to be de-initialized. As a best-effort guard on top of that contract, a
+ * driver may reject de-initialization with -EBUSY while an operation is still in
+ * flight; this is driver-defined and is not a substitute for caller-side
+ * synchronization.
  *
  * @param dev device to be de-initialized.
  *
  * @retval 0 If successful
  * @retval -EPERM If device has not been initialized, or its initialization
  *         failed.
+ * @retval -EBUSY If the device is busy.
  * @retval -ENOTSUP If device does not support de-initialization, or if the
  *         feature is not enabled (see CONFIG_DEVICE_DEINIT_SUPPORT)
  * @retval -errno For any other errors.
@@ -1097,7 +1165,7 @@ __syscall int device_deinit(const struct device *dev);
  */
 #define Z_DEVICE_DEPS_DEFINE(node_id, dev_id, ...)                             \
 	extern Z_DEVICE_DEPS_CONST device_handle_t Z_DEVICE_DEPS_NAME(         \
-		dev_id)[];                                                     \
+		dev_id)[] Z_DEVICE_DEPS_SECTION;                               \
 	Z_DEVICE_DEPS_CONST Z_DECL_ALIGN(device_handle_t)                      \
 	Z_DEVICE_DEPS_SECTION Z_DEVICE_DEPS_EXTERN __weak                      \
 		Z_DEVICE_DEPS_NAME(dev_id)[] = {                               \
@@ -1369,6 +1437,37 @@ device_get_dt_nodelabels(const struct device *dev)
 		}
 
 /**
+ * @brief Issue an error if a device uses the API of a device class that the
+ * binding of its devicetree node does not declare.
+ *
+ * Such a device would be missing from DT_FOREACH_CLASS_STATUS_OKAY() for the
+ * class. The classes checked are the ones that the devicetree bindings
+ * declare with "class:". The check is enabled with
+ * CONFIG_DEVICE_DT_CLASS_CHECK. It needs C11 generic selection, so devices
+ * defined in C++ sources are not checked.
+ *
+ * @param node_id Devicetree node identifier.
+ * @param api Reference to device API.
+ */
+#if !defined(CONFIG_DEVICE_DT_CLASS_CHECK) || defined(__cplusplus) || !TOOLCHAIN_HAS_C_GENERIC
+#define Z_DEVICE_DT_CLASS_CHECK(node_id, api)
+#else
+/* Whether api points to the API structure of the device class _class. */
+#define Z_DEVICE_API_IS_CLASS(_class, api)                                                         \
+	_Generic((api), default : 0, const struct Z_DEVICE_API_TYPE(_class) * : 1)
+
+/* A device using the API of _class requires a node of that class. */
+#define Z_DEVICE_DT_CLASS_CHECK_ONE(_class, node_id, api)                                          \
+	BUILD_ASSERT(!Z_DEVICE_API_IS_CLASS(_class, api) || DT_NODE_HAS_CLASS(node_id, _class),    \
+		     "Device for " DT_NODE_PATH(node_id) " uses the " STRINGIFY(_class)            \
+		     " API, but the binding of the node does not declare \"class: "                \
+		     STRINGIFY(_class) "\"");
+
+#define Z_DEVICE_DT_CLASS_CHECK(node_id, api)                                                      \
+	DT_FOREACH_CLASS_VARGS_HELPER(Z_DEVICE_DT_CLASS_CHECK_ONE, node_id, api)
+#endif
+
+/**
  * @brief Define a @ref device and all other required objects.
  *
  * This is the common macro used to define @ref device objects. It can be used
@@ -1393,6 +1492,9 @@ device_get_dt_nodelabels(const struct device *dev)
 #define Z_DEVICE_DEFINE(node_id, dev_id, name, init_fn, deinit_fn, flags, pm,   \
 			data, config, level, prio, api, state, ...)             \
 	Z_DEVICE_NAME_CHECK(name);                                              \
+                                                                                \
+	IF_ENABLED(DT_NODE_EXISTS(node_id),                                     \
+		   (Z_DEVICE_DT_CLASS_CHECK(node_id, api)))                     \
                                                                                 \
 	IF_ENABLED(CONFIG_DEVICE_DEPS,                                          \
 		   (Z_DEVICE_DEPS_DEFINE(node_id, dev_id, __VA_ARGS__);))       \

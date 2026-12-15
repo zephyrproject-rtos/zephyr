@@ -10,13 +10,16 @@
 LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 
 #include <stdio.h>
+#include <zephyr/sys/fdtable.h>
 #include <zephyr/sys/sem.h>
 #include <zephyr/ztest_assert.h>
 
 #include <zephyr/net/socket.h>
 #include <zephyr/net/ethernet.h>
+#include <zephyr/net/net_context.h>
 #include <zephyr/net/net_mgmt.h>
 #include <zephyr/net/net_event.h>
+#include <zephyr/net/net_pkt.h>
 #include <zephyr/net/ptp_time.h>
 
 #include "ipv6.h"
@@ -226,6 +229,104 @@ ZTEST(net_socket_udp, test_v6_sendto_recvfrom)
 	zassert_equal(rv, 0, "close failed");
 	rv = zsock_close(server_sock);
 	zassert_equal(rv, 0, "close failed");
+}
+
+/* recvfrom() with a src_addr but no addrlen returns the data and leaves
+ * src_addr untouched, from user mode as from supervisor mode.
+ */
+ZTEST_USER(net_socket_udp, test_v4_recvfrom_null_addrlen)
+{
+	int rv;
+	int client_sock;
+	int server_sock;
+	ssize_t len;
+	struct net_sockaddr_in client_addr;
+	struct net_sockaddr_in server_addr;
+	struct net_sockaddr_in src_addr;
+	struct net_sockaddr_in unchanged;
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	rv = zsock_bind(server_sock,
+			(struct net_sockaddr *)&server_addr,
+			sizeof(server_addr));
+	zassert_equal(rv, 0, "bind failed");
+
+	len = zsock_sendto(client_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   (struct net_sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	(void)memset(&src_addr, 0xaa, sizeof(src_addr));
+	(void)memset(&unchanged, 0xaa, sizeof(unchanged));
+
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0,
+			     (struct net_sockaddr *)&src_addr, NULL);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "recvfrom failed (%d)", errno);
+	zassert_mem_equal(buf, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), "wrong data");
+	zassert_mem_equal(&src_addr, &unchanged, sizeof(src_addr), "src_addr was written");
+
+	rv = zsock_close(client_sock);
+	zassert_equal(rv, 0, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_equal(rv, 0, "close failed");
+}
+
+/* recvfrom() with an addrlen too short for the source address fails and
+ * leaves src_addr untouched.
+ */
+static void test_v4_recvfrom_short_addrlen_common(net_socklen_t addrlen)
+{
+	int rv;
+	int err;
+	int client_sock;
+	int server_sock;
+	ssize_t len;
+	struct net_sockaddr_in client_addr;
+	struct net_sockaddr_in server_addr;
+	struct net_sockaddr_in src_addr;
+	struct net_sockaddr_in unchanged;
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	rv = zsock_bind(server_sock,
+			(struct net_sockaddr *)&server_addr,
+			sizeof(server_addr));
+	zassert_equal(rv, 0, "bind failed");
+
+	len = zsock_sendto(client_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   (struct net_sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	(void)memset(&src_addr, 0xaa, sizeof(src_addr));
+	(void)memset(&unchanged, 0xaa, sizeof(unchanged));
+
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0,
+			     (struct net_sockaddr *)&src_addr, &addrlen);
+	err = errno;
+	zassert_equal(len, -1, "recvfrom should fail (was %zd)", len);
+	zassert_equal(err, EINVAL, "unexpected errno (%d)", err);
+	zassert_mem_equal(&src_addr, &unchanged, sizeof(src_addr), "src_addr was written");
+
+	rv = zsock_close(client_sock);
+	zassert_equal(rv, 0, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_equal(rv, 0, "close failed");
+}
+
+ZTEST(net_socket_udp, test_v4_recvfrom_short_addrlen)
+{
+	test_v4_recvfrom_short_addrlen_common(1U);
+	test_v4_recvfrom_short_addrlen_common(0U);
+}
+
+ZTEST_USER(net_socket_udp, test_v4_recvfrom_short_addrlen_user)
+{
+	test_v4_recvfrom_short_addrlen_common(1U);
+	test_v4_recvfrom_short_addrlen_common(0U);
 }
 
 ZTEST(net_socket_udp, test_v4_bind_sendto)
@@ -1714,6 +1815,9 @@ static ZTEST_BMEM struct sys_sem wait_data;
 static struct net_if *eth_iface;
 static struct net_if *lo0;
 static ZTEST_BMEM bool test_started;
+static bool bcast_test_started;
+static struct net_in_addr bcast_test_dst;
+static K_SEM_DEFINE(bcast_sent, 0, 1);
 static ZTEST_BMEM bool test_failed;
 static struct net_in6_addr my_addr1 = { { { 0x20, 0x01, 0x0d, 0xb8, 1, 0, 0, 0,
 					0, 0, 0, 0, 0, 0, 0, 0x1 } } };
@@ -1747,12 +1851,46 @@ static void eth_fake_iface_init(struct net_if *iface)
 	ethernet_init(iface);
 }
 
+/* Match the datagram sent by test_so_broadcast */
+static bool is_test_broadcast(struct net_pkt *pkt)
+{
+	struct {
+		struct net_eth_hdr eth;
+		struct net_ipv4_hdr ip;
+		struct net_udp_hdr udp;
+		uint8_t payload[sizeof(TEST_STR_SMALL) - 1];
+	} __packed frame;
+
+	net_pkt_cursor_init(pkt);
+
+	if (net_pkt_read(pkt, &frame, sizeof(frame)) < 0) {
+		return false;
+	}
+
+	return net_eth_is_addr_broadcast(&frame.eth.dst) &&
+	       net_ntohs(frame.eth.type) == NET_ETH_PTYPE_IP &&
+	       frame.ip.vhl == 0x45 &&
+	       frame.ip.proto == NET_IPPROTO_UDP &&
+	       net_ipv4_addr_cmp_raw(frame.ip.dst, bcast_test_dst.s4_addr) &&
+	       net_ntohs(frame.udp.dst_port) == SERVER_PORT &&
+	       net_ntohs(frame.udp.len) == sizeof(frame.udp) + sizeof(frame.payload) &&
+	       memcmp(frame.payload, TEST_STR_SMALL, sizeof(frame.payload)) == 0;
+}
+
 static int eth_fake_send(const struct device *dev, struct net_pkt *pkt)
 {
 	net_time_t txtime;
 
 	ARG_UNUSED(dev);
 	ARG_UNUSED(pkt);
+
+	if (bcast_test_started) {
+		if (is_test_broadcast(pkt)) {
+			k_sem_give(&bcast_sent);
+		}
+
+		return 0;
+	}
 
 	if (!test_started) {
 		return 0;
@@ -1770,7 +1908,7 @@ static int eth_fake_send(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
-static const struct ethernet_api eth_fake_api_funcs = {
+static DEVICE_API(ethernet, eth_fake_api_funcs) = {
 	.iface_api.init = eth_fake_iface_init,
 	.send = eth_fake_send,
 };
@@ -1792,6 +1930,268 @@ static void iface_cb(struct net_if *iface, void *user_data)
 		lo0 = iface;
 		net_if_set_default(iface);
 	}
+}
+
+enum bcast_send {
+	BCAST_SENDTO,
+	BCAST_SENDMSG,
+	BCAST_SEND_CONNECTED,
+	BCAST_SENDMSG_CONNECTED,
+};
+
+static void test_broadcast_send(int sock, enum bcast_send how, const struct net_in_addr *dst,
+				bool allowed)
+{
+	struct net_sockaddr_in bcast_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SERVER_PORT),
+		.sin_addr = *dst,
+	};
+	struct net_iovec io_vector = {
+		.iov_base = TEST_STR_SMALL,
+		.iov_len = strlen(TEST_STR_SMALL),
+	};
+	struct net_msghdr msg = {
+		.msg_iov = &io_vector,
+		.msg_iovlen = 1,
+	};
+	int rv;
+
+	bcast_test_dst = *dst;
+
+	switch (how) {
+	case BCAST_SENDTO:
+		rv = zsock_sendto(sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0,
+				  (struct net_sockaddr *)&bcast_addr, sizeof(bcast_addr));
+		break;
+	case BCAST_SENDMSG:
+		msg.msg_name = &bcast_addr;
+		msg.msg_namelen = sizeof(bcast_addr);
+		__fallthrough;
+	case BCAST_SENDMSG_CONNECTED:
+		rv = zsock_sendmsg(sock, &msg, 0);
+		break;
+	case BCAST_SEND_CONNECTED:
+		rv = zsock_send(sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
+		break;
+	default:
+		zassert_unreachable();
+		return;
+	}
+
+	if (allowed) {
+		zexpect_equal(rv, strlen(TEST_STR_SMALL), "send %d failed (%d)", how, errno);
+
+		rv = k_sem_take(&bcast_sent, WAIT_TIME);
+		zexpect_equal(rv, 0, "broadcast %d not sent to the network", how);
+	} else {
+		zexpect_equal(rv, -1, "send %d succeeded", how);
+		zexpect_equal(errno, EACCES, "wrong errno (%d)", errno);
+
+		rv = k_sem_take(&bcast_sent, K_MSEC(50));
+		zexpect_equal(rv, -EAGAIN, "broadcast %d sent to the network", how);
+	}
+}
+
+static void test_broadcast_flag(int sock, int flag)
+{
+	int optval = flag;
+	net_socklen_t optsize = sizeof(optval);
+	int rv;
+
+	rv = zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_BROADCAST, &optval,
+			      sizeof(optval));
+	zassert_equal(rv, 0, "setsockopt failed (%d)", errno);
+
+	optval = !flag;
+	rv = zsock_getsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_BROADCAST, &optval, &optsize);
+	zassert_equal(rv, 0, "getsockopt failed (%d)", errno);
+	zassert_equal(optval, flag, "broadcast flag not updated");
+}
+
+static int test_broadcast_socket(void)
+{
+	struct net_sockaddr_in bind_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_addr = my_addr2,
+	};
+	int sock, rv;
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "socket open failed");
+
+	/* Send from the Ethernet interface, loopback carries no broadcast */
+	rv = zsock_bind(sock, (struct net_sockaddr *)&bind_addr, sizeof(bind_addr));
+	zassert_equal(rv, 0, "bind failed (%d)", errno);
+
+	return sock;
+}
+
+static void test_broadcast_unconnected(const struct net_in_addr *dst)
+{
+	bool initial = IS_ENABLED(CONFIG_NET_INITIAL_SO_BROADCAST);
+	int sock = test_broadcast_socket();
+
+	test_broadcast_send(sock, BCAST_SENDTO, dst, initial);
+	test_broadcast_send(sock, BCAST_SENDMSG, dst, initial);
+
+	test_broadcast_flag(sock, 0);
+	test_broadcast_send(sock, BCAST_SENDTO, dst, false);
+	test_broadcast_send(sock, BCAST_SENDMSG, dst, false);
+
+	test_broadcast_flag(sock, 1);
+	test_broadcast_send(sock, BCAST_SENDTO, dst, true);
+	test_broadcast_send(sock, BCAST_SENDMSG, dst, true);
+
+	zassert_ok(zsock_close(sock), "close failed");
+}
+
+static void test_broadcast_connect(int sock, const struct net_in_addr *dst, int expected_errno)
+{
+	struct net_sockaddr_in bcast_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SERVER_PORT),
+		.sin_addr = *dst,
+	};
+	int rv;
+
+	rv = zsock_connect(sock, (struct net_sockaddr *)&bcast_addr, sizeof(bcast_addr));
+
+	if (expected_errno == 0) {
+		zassert_equal(rv, 0, "connect failed (%d)", errno);
+	} else {
+		zassert_equal(rv, -1, "connect succeeded");
+		zassert_equal(errno, expected_errno, "wrong errno (%d)", errno);
+	}
+}
+
+static void test_broadcast_connected(const struct net_in_addr *dst)
+{
+	int sock = test_broadcast_socket();
+
+	test_broadcast_flag(sock, 0);
+	test_broadcast_connect(sock, dst, EACCES);
+
+	test_broadcast_flag(sock, 1);
+	test_broadcast_connect(sock, dst, 0);
+	test_broadcast_send(sock, BCAST_SEND_CONNECTED, dst, true);
+	test_broadcast_send(sock, BCAST_SENDMSG_CONNECTED, dst, true);
+
+	/* The flag also applies to a socket that is already connected */
+	test_broadcast_flag(sock, 0);
+	test_broadcast_send(sock, BCAST_SEND_CONNECTED, dst, false);
+	test_broadcast_send(sock, BCAST_SENDMSG_CONNECTED, dst, false);
+
+	zassert_ok(zsock_close(sock), "close failed");
+}
+
+/* The interface of an unbound socket is not known, so the subnet broadcast
+ * address of any interface is refused.
+ */
+static void test_broadcast_unbound(const struct net_in_addr *subnet_bcast)
+{
+	int sock;
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "socket open failed");
+
+	test_broadcast_flag(sock, 0);
+	test_broadcast_connect(sock, net_ipv4_broadcast_address(), EACCES);
+	test_broadcast_connect(sock, subnet_bcast, EACCES);
+
+	zassert_ok(zsock_close(sock), "close failed");
+}
+
+/* The subnet broadcast address of the Ethernet interface is an ordinary
+ * address for a socket that sends through the loopback interface.
+ */
+static void test_broadcast_other_iface(const struct net_in_addr *subnet_bcast)
+{
+	struct net_sockaddr_in bind_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_addr = NET_INADDR_LOOPBACK_INIT,
+	};
+	int sock, rv;
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "socket open failed");
+
+	rv = zsock_bind(sock, (struct net_sockaddr *)&bind_addr, sizeof(bind_addr));
+	zassert_equal(rv, 0, "bind failed (%d)", errno);
+
+	test_broadcast_flag(sock, 0);
+	test_broadcast_connect(sock, net_ipv4_broadcast_address(), EACCES);
+	test_broadcast_connect(sock, subnet_bcast, 0);
+
+	rv = zsock_send(sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
+	zassert_equal(rv, strlen(TEST_STR_SMALL), "send failed (%d)", errno);
+
+	zassert_ok(zsock_close(sock), "close failed");
+}
+
+static void test_broadcast_mapped(const struct net_in_addr *dst)
+{
+	struct net_sockaddr_in6 mapped_addr = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(SERVER_PORT),
+	};
+	int sock, rv;
+
+	if (!IS_ENABLED(CONFIG_NET_IPV4_MAPPING_TO_IPV6)) {
+		return;
+	}
+
+	net_ipv6_addr_create_v4_mapped(dst, &mapped_addr.sin6_addr);
+
+	sock = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "socket open failed");
+
+	test_broadcast_flag(sock, 0);
+
+	rv = zsock_connect(sock, (struct net_sockaddr *)&mapped_addr, sizeof(mapped_addr));
+	zassert_equal(rv, -1, "connect succeeded");
+	zassert_equal(errno, EACCES, "wrong errno (%d)", errno);
+
+	rv = zsock_sendto(sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0,
+			  (struct net_sockaddr *)&mapped_addr, sizeof(mapped_addr));
+	zassert_equal(rv, -1, "sendto succeeded");
+	zassert_equal(errno, EACCES, "wrong errno (%d)", errno);
+
+	zassert_ok(zsock_close(sock), "close failed");
+}
+
+ZTEST(net_socket_udp, test_so_broadcast)
+{
+	/* my_addr2 has the default /24 netmask */
+	struct net_in_addr subnet_bcast = { { { 192, 0, 2, 255 } } };
+	int sock, rv;
+	int optval;
+	net_socklen_t optsize = sizeof(optval);
+
+	BUILD_ASSERT(CONFIG_NET_IPV4_DEFAULT_NETMASK == 24);
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "socket open failed");
+
+	rv = zsock_getsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_BROADCAST, &optval, &optsize);
+	zassert_equal(rv, 0, "getsockopt failed (%d)", errno);
+	zassert_equal(optval, IS_ENABLED(CONFIG_NET_INITIAL_SO_BROADCAST),
+		      "wrong broadcast flag on a new socket");
+	zassert_equal(optsize, sizeof(optval), "getsockopt got invalid size");
+
+	zassert_ok(zsock_close(sock), "close failed");
+
+	k_sem_reset(&bcast_sent);
+	bcast_test_started = true;
+
+	test_broadcast_unconnected(net_ipv4_broadcast_address());
+	test_broadcast_unconnected(&subnet_bcast);
+	test_broadcast_connected(net_ipv4_broadcast_address());
+	test_broadcast_connected(&subnet_bcast);
+	test_broadcast_unbound(&subnet_bcast);
+	test_broadcast_other_iface(&subnet_bcast);
+	test_broadcast_mapped(net_ipv4_broadcast_address());
+	test_broadcast_mapped(&subnet_bcast);
 }
 
 ZTEST_USER(net_socket_udp, test_v6_sendmsg_with_txtime)
@@ -3022,6 +3422,153 @@ ZTEST(net_socket_udp, test_v4_mcast_loop)
 	zassert_ok(ret, "Cannot close socket (%d)", -errno);
 }
 
+static void udp_opt_mcast_check_listener(int sock, const char *name, uint16_t mds_tx)
+{
+	struct net_sockaddr_in addr;
+	struct net_msghdr msg = { 0 };
+	struct net_iovec io_vector[1];
+	struct net_cmsghdr *cmsg, *prevcmsg;
+	union {
+		struct net_cmsghdr hdr;
+		unsigned char buf[NET_CMSG_SPACE(sizeof(uint16_t))];
+	} cmsgbuf;
+	uint16_t mds_rx = 0U;
+	bool found = false;
+	ssize_t recved;
+
+	io_vector[0].iov_base = rx_buf;
+	io_vector[0].iov_len = sizeof(rx_buf);
+	memset(&cmsgbuf, 0, sizeof(cmsgbuf));
+	msg.msg_name = &addr;
+	msg.msg_namelen = sizeof(addr);
+	msg.msg_iov = io_vector;
+	msg.msg_iovlen = 1;
+	msg.msg_control = &cmsgbuf.buf;
+	msg.msg_controllen = sizeof(cmsgbuf.buf);
+
+	clear_buf(rx_buf);
+	recved = zsock_recvmsg(sock, &msg, ZSOCK_MSG_DONTWAIT);
+	zexpect_equal(recved, STRLEN(TEST_STR_SMALL), "%s: wrong length %zd (%d)", name,
+		      recved, errno);
+	zexpect_mem_equal(rx_buf, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), "%s: wrong payload",
+			  name);
+
+	for (prevcmsg = NULL, cmsg = NET_CMSG_FIRSTHDR(&msg);
+	     cmsg != NULL && prevcmsg != cmsg;
+	     prevcmsg = cmsg, cmsg = NET_CMSG_NXTHDR(&msg, cmsg)) {
+		if (cmsg->cmsg_level == NET_IPPROTO_UDP &&
+		    cmsg->cmsg_type == ZSOCK_UDP_OPT_CMSG_MDS) {
+			memcpy(&mds_rx, NET_CMSG_DATA(cmsg), sizeof(mds_rx));
+			found = true;
+			break;
+		}
+	}
+
+	zexpect_true(found, "%s: missing UDP MDS control message", name);
+	zexpect_equal(mds_rx, mds_tx, "%s: UDP MDS value mismatch", name);
+}
+
+/* Every listener of a multicast datagram gets its own clone of the packet.
+ * Each clone must keep the UDP options surplus area out of the user data and
+ * still report the options.
+ */
+ZTEST(net_socket_udp, test_udp_options_mcast_each_listener)
+{
+	struct net_sockaddr_in bind_addr = { 0 };
+	struct net_sockaddr_in mcast_addr = { 0 };
+	struct net_ip_mreqn mreqn = { 0 };
+	struct net_msghdr msg = { 0 };
+	struct net_iovec io_vector[1];
+	struct net_cmsghdr *cmsg;
+	union {
+		struct net_cmsghdr hdr;
+		unsigned char buf[NET_CMSG_SPACE(sizeof(uint16_t))];
+	} cmsgbuf;
+	uint16_t mds_tx = 1200U;
+	int recv_sock[2];
+	int send_sock;
+	int loop = 1;
+	int one = 1;
+	ssize_t sent;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_UDP_OPTIONS);
+
+	memcpy(&mreqn.imr_multiaddr, &my_mcast_addr2, sizeof(mreqn.imr_multiaddr));
+	mreqn.imr_ifindex = net_if_get_by_iface(eth_iface);
+
+	mcast_addr.sin_family = NET_AF_INET;
+	mcast_addr.sin_port = net_htons(SERVER_PORT);
+	memcpy(&mcast_addr.sin_addr, &my_mcast_addr2, sizeof(mcast_addr.sin_addr));
+
+	bind_addr.sin_family = NET_AF_INET;
+	bind_addr.sin_port = net_htons(SERVER_PORT);
+	bind_addr.sin_addr.s_addr = net_htonl(NET_INADDR_ANY);
+
+	ARRAY_FOR_EACH(recv_sock, i) {
+		recv_sock[i] = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+		zassert_true(recv_sock[i] >= 0, "Cannot create socket (%d)", -errno);
+
+		ret = zsock_setsockopt(recv_sock[i], ZSOCK_SOL_SOCKET, ZSOCK_SO_REUSEPORT,
+				       &one, sizeof(one));
+		zassert_ok(ret, "Cannot set SO_REUSEPORT (%d)", -errno);
+
+		ret = zsock_bind(recv_sock[i], (struct net_sockaddr *)&bind_addr,
+				 sizeof(bind_addr));
+		zassert_ok(ret, "Cannot bind socket (%d)", -errno);
+	}
+
+	/* Group membership is per interface, so one join covers both sockets. */
+	ret = zsock_setsockopt(recv_sock[0], NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &mreqn, sizeof(mreqn));
+	zassert_ok(ret, "Cannot join multicast group (%d)", -errno);
+
+	send_sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(send_sock >= 0, "Cannot create socket (%d)", -errno);
+
+	bind_addr.sin_port = net_htons(CLIENT_PORT);
+	memcpy(&bind_addr.sin_addr, &my_addr2, sizeof(bind_addr.sin_addr));
+	ret = zsock_bind(send_sock, (struct net_sockaddr *)&bind_addr, sizeof(bind_addr));
+	zassert_ok(ret, "Cannot bind socket (%d)", -errno);
+
+	ret = zsock_setsockopt(send_sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_LOOP,
+			       &loop, sizeof(loop));
+	zassert_ok(ret, "Cannot enable multicast loop (%d)", -errno);
+
+	io_vector[0].iov_base = TEST_STR_SMALL;
+	io_vector[0].iov_len = STRLEN(TEST_STR_SMALL);
+
+	memset(&cmsgbuf, 0, sizeof(cmsgbuf));
+	msg.msg_name = &mcast_addr;
+	msg.msg_namelen = sizeof(mcast_addr);
+	msg.msg_iov = io_vector;
+	msg.msg_iovlen = 1;
+	msg.msg_control = &cmsgbuf.buf;
+	msg.msg_controllen = sizeof(cmsgbuf.buf);
+
+	cmsg = NET_CMSG_FIRSTHDR(&msg);
+	cmsg->cmsg_len = NET_CMSG_LEN(sizeof(mds_tx));
+	cmsg->cmsg_level = NET_IPPROTO_UDP;
+	cmsg->cmsg_type = ZSOCK_UDP_OPT_CMSG_MDS;
+	memcpy(NET_CMSG_DATA(cmsg), &mds_tx, sizeof(mds_tx));
+
+	sent = zsock_sendmsg(send_sock, &msg, 0);
+	zassert_equal(sent, STRLEN(TEST_STR_SMALL), "sendmsg failed (%d)", errno);
+
+	k_msleep(10);
+
+	udp_opt_mcast_check_listener(recv_sock[0], "listener 0", mds_tx);
+	udp_opt_mcast_check_listener(recv_sock[1], "listener 1", mds_tx);
+
+	ret = zsock_close(send_sock);
+	zassert_ok(ret, "Cannot close socket (%d)", -errno);
+
+	ARRAY_FOR_EACH(recv_sock, i) {
+		ret = zsock_close(recv_sock[i]);
+		zassert_ok(ret, "Cannot close socket (%d)", -errno);
+	}
+}
+
 ZTEST(net_socket_udp, test_v4_mcast_ttl)
 {
 	int ret;
@@ -3249,6 +3796,62 @@ ZTEST_USER(net_socket_udp, test_recvmsg_msg_controllen_update)
 	zassert_equal(rv, 0, "close failed");
 }
 
+/* A cmsg_len larger than the control buffer makes the stack sum up more
+ * control data than the buffer holds; recvmsg() must neither report nor
+ * copy out more than msg_controllen bytes.
+ */
+ZTEST_USER(net_socket_udp, test_recvmsg_cmsg_len_too_large)
+{
+	int rv;
+	int client_sock;
+	int server_sock;
+	ssize_t len;
+	struct net_sockaddr_in client_addr;
+	struct net_sockaddr_in server_addr;
+	struct net_msghdr msg;
+	struct net_iovec io_vector[1];
+	union {
+		struct net_cmsghdr hdr;
+		unsigned char buf[NET_CMSG_SPACE(sizeof(int))];
+	} cmsgbuf;
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	rv = zsock_bind(server_sock,
+			(struct net_sockaddr *)&server_addr,
+			sizeof(server_addr));
+	zassert_equal(rv, 0, "bind failed");
+
+	len = zsock_sendto(client_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   (struct net_sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	(void)memset(&cmsgbuf, 0, sizeof(cmsgbuf));
+	cmsgbuf.hdr.cmsg_len = 0x40000U;
+
+	io_vector[0].iov_base = buf;
+	io_vector[0].iov_len = sizeof(buf);
+
+	(void)memset(&msg, 0, sizeof(msg));
+	msg.msg_iov = io_vector;
+	msg.msg_iovlen = 1;
+	msg.msg_control = cmsgbuf.buf;
+	msg.msg_controllen = sizeof(cmsgbuf.buf);
+
+	len = zsock_recvmsg(server_sock, &msg, 0);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "recvmsg failed (%d)", errno);
+	zassert_true(msg.msg_controllen <= sizeof(cmsgbuf.buf),
+		     "msg_controllen %zu exceeds the %zu byte buffer",
+		     (size_t)msg.msg_controllen, sizeof(cmsgbuf.buf));
+
+	rv = zsock_close(client_sock);
+	zassert_equal(rv, 0, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_equal(rv, 0, "close failed");
+}
+
 ZTEST_USER(net_socket_udp, test_recvmsg_timestamping_msg_controllen_update)
 {
 	int rv;
@@ -3348,6 +3951,81 @@ ZTEST(net_socket_udp, test_v6_address_removal)
 		      iface, eth_iface);
 	zassert_is_null(ifaddr, "Address %s found",
 			net_sprint_ipv6_addr(&my_addr1));
+}
+
+static void send_recv_peer_v6(int client_sock, const struct net_sockaddr_in6 *dst, int server_sock,
+			      struct net_sockaddr_in6 *peer)
+{
+	net_socklen_t addrlen = sizeof(*peer);
+	ssize_t ret;
+
+	ret = zsock_sendto(client_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0,
+			   (const struct net_sockaddr *)dst, sizeof(*dst));
+	zassert_equal(ret, strlen(TEST_STR_SMALL), "sendto failed (%d)", errno);
+
+	k_msleep(100);
+
+	/* Poison the result, as stack garbage would be */
+	(void)memset(peer, 0xff, sizeof(*peer));
+	ret = zsock_recvfrom(server_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT,
+			     (struct net_sockaddr *)peer, &addrlen);
+	zassert_equal(ret, strlen(TEST_STR_SMALL), "recvfrom failed (%d)", errno);
+	zassert_equal(addrlen, sizeof(*peer), "unexpected addrlen");
+	zassert_equal(peer->sin6_family, NET_AF_INET6, "unexpected family");
+}
+
+ZTEST(net_socket_udp, test_v6_recvfrom_scope_id)
+{
+	const struct net_in6_addr ll_addr = {
+		{{0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5c}}};
+	const int lo_index = net_if_get_by_iface(lo0);
+	struct net_sockaddr_in6 server_addr = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(SERVER_PORT),
+		.sin6_addr = NET_IN6ADDR_ANY_INIT,
+	};
+	struct net_sockaddr_in6 dst = server_addr;
+	struct net_sockaddr_in6 peer;
+	struct net_if_addr *ifaddr;
+	int client_sock;
+	int server_sock;
+	int ret;
+
+	ifaddr = net_if_ipv6_addr_add(lo0, &ll_addr, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Cannot add %s", net_sprint_ipv6_addr(&ll_addr));
+
+	server_sock = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(server_sock >= 0, "socket open failed");
+	client_sock = zsock_socket(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(client_sock >= 0, "socket open failed");
+
+	ret = zsock_bind(server_sock, (struct net_sockaddr *)&server_addr, sizeof(server_addr));
+	zassert_equal(ret, 0, "bind failed (%d)", errno);
+
+	/* A link-local peer carries the receiving interface as its zone */
+	dst.sin6_addr = ll_addr;
+	dst.sin6_scope_id = (uint8_t)lo_index;
+	send_recv_peer_v6(client_sock, &dst, server_sock, &peer);
+	zassert_true(net_ipv6_addr_cmp(&peer.sin6_addr, &ll_addr), "unexpected peer %s",
+		     net_sprint_ipv6_addr(&peer.sin6_addr));
+	zassert_equal(peer.sin6_scope_id, lo_index,
+		      "link-local peer scope id %" PRIu8 ", expected %d", peer.sin6_scope_id,
+		      lo_index);
+
+	/* Any other peer has no zone */
+	dst.sin6_addr = (struct net_in6_addr)NET_IN6ADDR_LOOPBACK_INIT;
+	dst.sin6_scope_id = 0U;
+	send_recv_peer_v6(client_sock, &dst, server_sock, &peer);
+	zassert_true(net_ipv6_is_addr_loopback(&peer.sin6_addr), "unexpected peer %s",
+		     net_sprint_ipv6_addr(&peer.sin6_addr));
+	zassert_equal(peer.sin6_scope_id, 0U, "loopback peer scope id %" PRIu8 ", expected 0",
+		      peer.sin6_scope_id);
+
+	ret = zsock_close(client_sock);
+	zassert_equal(ret, 0, "close failed");
+	ret = zsock_close(server_sock);
+	zassert_equal(ret, 0, "close failed");
+	zassert_true(net_if_ipv6_addr_rm(lo0, &ll_addr), "Cannot remove address");
 }
 
 static void check_ipv6_address_preferences(struct net_if *iface,
@@ -3805,6 +4483,199 @@ ZTEST(net_socket_udp, test_ipv4_multicast_ifindex)
 		      ret, STRLEN(TEST_STR_SMALL), -errno);
 
 	/* Test that the sent data is received from default interface. */
+	addrlen = sizeof(saddr4);
+	ret = zsock_recvfrom(server_sock, rx_buf, sizeof(rx_buf),
+			     0, (struct net_sockaddr *)&saddr4, &addrlen);
+	zexpect_true(ret >= 0, "recvfrom fail");
+	zexpect_equal(ret, strlen(TEST_STR_SMALL),
+		      "unexpected received bytes");
+	zexpect_mem_equal(rx_buf, TEST_STR_SMALL, sizeof(TEST_STR_SMALL) - 1,
+			  "wrong data");
+
+	/* Clear multicast interface using a bare struct net_in_addr (INADDR_ANY) */
+	addr.s_addr = NET_INADDR_ANY;
+	ret = zsock_setsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &addr, sizeof(addr));
+	zexpect_equal(ret, 0, "setsockopt(IP_MULTICAST_IF, in_addr ANY) failed (%d)", errno);
+
+	optlen = sizeof(addr);
+	ret = zsock_getsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &addr, &optlen);
+	zexpect_equal(ret, 0, "getsockopt failed (%d)", errno);
+	zexpect_equal(optlen, sizeof(addr), "getsockopt optlen (%d)", optlen);
+	zexpect_equal(net_if_ipv4_addr_lookup_by_index(&addr),
+		      net_if_get_by_iface(net_if_get_default()),
+		      "expected default interface after reset");
+
+	/* Unknown address for IP_MULTICAST_IF with in_addr must return ENOENT */
+	zassert_equal(zsock_inet_pton(NET_AF_INET, "192.0.2.250", &addr), 1,
+		      "inet_pton failed");
+	ret = zsock_setsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &addr, sizeof(addr));
+	zexpect_equal(ret, -1, "expected failure for unknown in_addr");
+	zexpect_equal(errno, ENOENT, "expected ENOENT, got %d", errno);
+
+	/* Set multicast interface using a bare struct net_in_addr */
+	ifaddr = net_if_ipv4_addr_get_first_by_index(net_if_get_by_iface(net_if_get_default()));
+	zassert_not_null(ifaddr, "No address found for default interface");
+	addr.s_addr = ifaddr->address.in_addr.s_addr;
+
+	ret = zsock_setsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &addr, sizeof(addr));
+	zexpect_equal(ret, 0, "setsockopt(IP_MULTICAST_IF, in_addr) failed (%d)", errno);
+
+	optlen = sizeof(addr);
+	memset(&addr, 0, sizeof(addr));
+	ret = zsock_getsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &addr, &optlen);
+	zexpect_equal(ret, 0, "getsockopt failed (%d)", errno);
+	zexpect_equal(addr.s_addr, ifaddr->address.in_addr.s_addr,
+		      "getsockopt iface address mismatch");
+
+	/* Invalid optlen and NULL optval for IP_MULTICAST_IF must return EINVAL */
+	ret = zsock_setsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &addr, sizeof(addr) - 1);
+	zexpect_equal(ret, -1, "expected failure for short optlen");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	ret = zsock_setsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &mreqn, sizeof(mreqn) + 1);
+	zexpect_equal(ret, -1, "expected failure for oversized optlen");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	ret = zsock_setsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       NULL, sizeof(addr));
+	zexpect_equal(ret, -1, "expected failure for NULL optval");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	/* Select non-default (eth_iface) interface using a bare struct net_in_addr */
+	zassert_not_equal(eth_iface, net_if_get_default(),
+			  "eth_iface must differ from default interface");
+	ret = zsock_setsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &my_addr2, sizeof(my_addr2));
+	zexpect_equal(ret, 0, "setsockopt(IP_MULTICAST_IF, eth in_addr) failed (%d)", errno);
+
+	optlen = sizeof(addr);
+	memset(&addr, 0, sizeof(addr));
+	ret = zsock_getsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &addr, &optlen);
+	zexpect_equal(ret, 0, "getsockopt failed (%d)", errno);
+	zexpect_equal(addr.s_addr, my_addr2.s_addr,
+		      "expected eth_iface address");
+	zexpect_equal(net_if_ipv4_addr_lookup_by_index(&addr),
+		      net_if_get_by_iface(eth_iface),
+		      "expected eth_iface index");
+
+	/* Restore default interface via in_addr for the multicast traffic test below */
+	addr.s_addr = ifaddr->address.in_addr.s_addr;
+	ret = zsock_setsockopt(sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_IF,
+			       &addr, sizeof(addr));
+	zexpect_equal(ret, 0, "setsockopt(IP_MULTICAST_IF, default in_addr) failed (%d)", errno);
+
+	/* Drop and re-join my_mcast_addr2 on non-default eth_iface via ip_mreq */
+	{
+		struct net_if *mcast_iface = eth_iface;
+
+		memset(&mreq, 0, sizeof(mreq));
+		mreq.imr_multiaddr = my_mcast_addr2;
+		mreq.imr_interface = my_addr2;
+
+		ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_DROP_MEMBERSHIP,
+				       &mreq, sizeof(mreq));
+		zexpect_equal(ret, 0, "setsockopt(IP_DROP_MEMBERSHIP, eth ip_mreq) failed (%d)",
+			      errno);
+		zexpect_is_null(net_if_ipv4_maddr_lookup(&my_mcast_addr2, &mcast_iface),
+				"multicast group still present on eth_iface after drop");
+
+		ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+				       &mreq, sizeof(mreq));
+		zexpect_equal(ret, 0, "setsockopt(IP_ADD_MEMBERSHIP, eth ip_mreq) failed (%d)",
+			      errno);
+		mcast_iface = eth_iface;
+		zexpect_not_null(net_if_ipv4_maddr_lookup(&my_mcast_addr2, &mcast_iface),
+				 "multicast group not joined on eth_iface");
+	}
+
+	/* Invalid optlen and NULL optval for IP_ADD/DROP_MEMBERSHIP must return EINVAL */
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &addr, sizeof(addr));
+	zexpect_equal(ret, -1, "expected failure for in_addr optlen on IP_ADD_MEMBERSHIP");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_DROP_MEMBERSHIP,
+			       &mreq, sizeof(mreq) - 1);
+	zexpect_equal(ret, -1, "expected failure for short optlen on IP_DROP_MEMBERSHIP");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &mreqn, sizeof(mreqn) + 1);
+	zexpect_equal(ret, -1, "expected failure for oversized optlen on IP_ADD_MEMBERSHIP");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       NULL, sizeof(mreq));
+	zexpect_equal(ret, -1, "expected failure for NULL optval on IP_ADD_MEMBERSHIP");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_DROP_MEMBERSHIP,
+			       NULL, sizeof(mreq));
+	zexpect_equal(ret, -1, "expected failure for NULL optval on IP_DROP_MEMBERSHIP");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	/* Drop and re-join multicast group using struct net_ip_mreq */
+	memset(&mreq, 0, sizeof(mreq));
+	mreq.imr_multiaddr = my_mcast_addr2;
+	mreq.imr_interface.s_addr = ifaddr->address.in_addr.s_addr;
+
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_DROP_MEMBERSHIP,
+			       &mreq, sizeof(mreq));
+	zexpect_equal(ret, 0, "setsockopt(IP_DROP_MEMBERSHIP, ip_mreq) failed (%d)", errno);
+
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &mreq, sizeof(mreq));
+	zexpect_equal(ret, 0, "setsockopt(IP_ADD_MEMBERSHIP, ip_mreq) failed (%d)", errno);
+
+	/* Also verify ip_mreq with INADDR_ANY interface and invalid multiaddr */
+	mreq.imr_interface.s_addr = NET_INADDR_ANY;
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_DROP_MEMBERSHIP,
+			       &mreq, sizeof(mreq));
+	zexpect_equal(ret, 0, "setsockopt(IP_DROP_MEMBERSHIP, ip_mreq ANY) failed (%d)", errno);
+
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &mreq, sizeof(mreq));
+	zexpect_equal(ret, 0, "setsockopt(IP_ADD_MEMBERSHIP, ip_mreq ANY) failed (%d)", errno);
+
+	mreq.imr_multiaddr.s_addr = NET_INADDR_ANY;
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &mreq, sizeof(mreq));
+	zexpect_equal(ret, -1, "expected failure for INADDR_ANY multiaddr");
+	zexpect_equal(errno, EINVAL, "expected EINVAL, got %d", errno);
+
+	/* An interface address that is not local must not fall back to another interface */
+	mreq.imr_multiaddr = my_mcast_addr2;
+	zassert_equal(zsock_inet_pton(NET_AF_INET, "192.0.2.250", &mreq.imr_interface), 1,
+		      "inet_pton failed");
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &mreq, sizeof(mreq));
+	zexpect_equal(ret, -1, "expected failure for unknown interface address");
+	zexpect_equal(errno, ENODEV, "expected ENODEV, got %d", errno);
+
+	/* A nonexistent interface index must also fail with ENODEV on join */
+	memset(&mreqn_join, 0, sizeof(mreqn_join));
+	mreqn_join.imr_multiaddr = my_mcast_addr2;
+	mreqn_join.imr_ifindex = 99;
+	ret = zsock_setsockopt(server_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &mreqn_join, sizeof(mreqn_join));
+	zexpect_equal(ret, -1, "expected failure for unknown ifindex");
+	zexpect_equal(errno, ENODEV, "expected ENODEV, got %d", errno);
+
+	/* Verify multicast traffic still flows after ip_mreq join + in_addr MULTICAST_IF */
+	ret = zsock_sendto(sock, TEST_STR_SMALL, sizeof(TEST_STR_SMALL) - 1, 0,
+			   (struct net_sockaddr *)&dst_addr, sizeof(dst_addr));
+	zexpect_equal(ret, STRLEN(TEST_STR_SMALL),
+		      "invalid send len (was %d expected %zu) (%d)",
+		      ret, STRLEN(TEST_STR_SMALL), -errno);
+
 	addrlen = sizeof(saddr4);
 	ret = zsock_recvfrom(server_sock, rx_buf, sizeof(rx_buf),
 			     0, (struct net_sockaddr *)&saddr4, &addrlen);
@@ -4591,6 +5462,114 @@ ZTEST(net_socket_udp, test_ipv4_mapped_to_ipv6_sendmsg)
 	test_ipv4_mapped_to_ipv6_send_common(IPV4_MAPPED_TO_IPV6_SENDMSG);
 }
 
+/* A dual-stack socket bound to an IPv6 address other than the unspecified one
+ * has no IPv4 address to send from, so a send to an IPv4-mapped address fails.
+ */
+ZTEST(net_socket_udp, test_ipv4_mapped_to_ipv6_send_from_bound_v6)
+{
+	int off = 0;
+	int ret;
+	int err;
+	int sock_s, sock_c;
+	net_socklen_t addrlen;
+	struct net_sockaddr_in addr_s4 = { 0 };
+	struct net_sockaddr_in addr_recv = { 0 };
+	struct net_sockaddr_in6 addr_c6 = { 0 };
+	struct net_sockaddr_in6 addr_dst = { 0 };
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_IPV4_MAPPING_TO_IPV6);
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock_s, &addr_s4);
+	ret = zsock_bind(sock_s, (struct net_sockaddr *)&addr_s4, sizeof(addr_s4));
+	zassert_ok(ret, "bind failed, %d", errno);
+
+	prepare_sock_udp_v6(MY_IPV6_ADDR_ETH, CLIENT_PORT, &sock_c, &addr_c6);
+	ret = zsock_setsockopt(sock_c, NET_IPPROTO_IPV6, ZSOCK_IPV6_V6ONLY, &off, sizeof(off));
+	zassert_ok(ret, "setsockopt failed, %d", errno);
+	ret = zsock_bind(sock_c, (struct net_sockaddr *)&addr_c6, sizeof(addr_c6));
+	zassert_ok(ret, "bind failed, %d", errno);
+
+	addr_dst.sin6_family = NET_AF_INET6;
+	addr_dst.sin6_port = net_htons(SERVER_PORT);
+	ret = zsock_inet_pton(NET_AF_INET6, MY_IPV4_MAPPED_ADDR, &addr_dst.sin6_addr);
+	zassert_equal(ret, 1, "inet_pton failed");
+
+	ret = zsock_sendto(sock_c, TEST_STR_SMALL, sizeof(TEST_STR_SMALL) - 1, 0,
+			   (struct net_sockaddr *)&addr_dst, sizeof(addr_dst));
+	err = errno;
+	zexpect_equal(ret, -1, "sendto should fail (was %d)", ret);
+	zexpect_equal(err, EINVAL, "unexpected errno (%d)", err);
+
+	/* Give a datagram sent by mistake a chance to go through the net stack */
+	k_msleep(10);
+
+	addrlen = sizeof(addr_recv);
+	ret = zsock_recvfrom(sock_s, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT,
+			     (struct net_sockaddr *)&addr_recv, &addrlen);
+	zexpect_equal(ret, -1, "server received %d bytes from 0x%08x", ret,
+		      net_ntohl(addr_recv.sin_addr.s_addr));
+
+	ret = zsock_close(sock_c);
+	zassert_ok(ret, "close failed, %d", errno);
+	ret = zsock_close(sock_s);
+	zassert_ok(ret, "close failed, %d", errno);
+}
+
+/* A dual-stack socket reports an IPv4 peer as an IPv4-mapped IPv6 address,
+ * so an addrlen that only holds an IPv4 address is too short: recvfrom()
+ * fails and leaves src_addr untouched.
+ */
+ZTEST(net_socket_udp, test_ipv4_mapped_to_ipv6_recvfrom_short_addrlen)
+{
+	int off = 0;
+	int ret;
+	int err;
+	int sock_s, sock_c;
+	net_socklen_t addrlen = sizeof(struct net_sockaddr_in);
+	struct net_sockaddr_in addr_c4 = { 0 };
+	struct net_sockaddr_in addr_s4 = { 0 };
+	struct net_sockaddr_in6 addr_s6 = { 0 };
+	struct net_sockaddr_in6 addr_recv;
+	struct net_sockaddr_in6 unchanged;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_IPV4_MAPPING_TO_IPV6);
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, CLIENT_PORT, &sock_c, &addr_c4);
+	prepare_sock_udp_v6(ANY_IPV6_ADDR, SERVER_PORT, &sock_s, &addr_s6);
+
+	addr_s4.sin_family = NET_AF_INET;
+	addr_s4.sin_port = net_htons(SERVER_PORT);
+	ret = zsock_inet_pton(NET_AF_INET, MY_IPV4_ADDR, &addr_s4.sin_addr);
+	zassert_equal(ret, 1, "inet_pton failed");
+
+	ret = zsock_setsockopt(sock_s, NET_IPPROTO_IPV6, ZSOCK_IPV6_V6ONLY, &off, sizeof(off));
+	zassert_ok(ret, "setsockopt failed, %d", errno);
+	ret = zsock_bind(sock_s, (struct net_sockaddr *)&addr_s6, sizeof(addr_s6));
+	zassert_ok(ret, "bind failed, %d", errno);
+
+	ret = zsock_sendto(sock_c, TEST_STR_SMALL, sizeof(TEST_STR_SMALL) - 1, 0,
+			   (struct net_sockaddr *)&addr_s4, sizeof(addr_s4));
+	zassert_equal(ret, sizeof(TEST_STR_SMALL) - 1, "sendto failed (%d)", errno);
+
+	/* Give the packet a chance to go through the net stack */
+	k_msleep(10);
+
+	(void)memset(&addr_recv, 0xaa, sizeof(addr_recv));
+	(void)memset(&unchanged, 0xaa, sizeof(unchanged));
+
+	ret = zsock_recvfrom(sock_s, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT,
+			     (struct net_sockaddr *)&addr_recv, &addrlen);
+	err = errno;
+	zassert_equal(ret, -1, "recvfrom should fail (was %d)", ret);
+	zassert_equal(err, EINVAL, "unexpected errno (%d)", err);
+	zassert_mem_equal(&addr_recv, &unchanged, sizeof(addr_recv), "src_addr was written");
+
+	ret = zsock_close(sock_c);
+	zassert_ok(ret, "close failed, %d", errno);
+	ret = zsock_close(sock_s);
+	zassert_ok(ret, "close failed, %d", errno);
+}
+
 static void test_rebinding_common(net_sa_family_t family)
 {
 	int rv;
@@ -4670,6 +5649,8 @@ static void after(void *arg)
 {
 	ARG_UNUSED(arg);
 
+	bcast_test_started = false;
+
 	for (int i = 0; i < ZVFS_OPEN_SIZE; ++i) {
 		(void)zsock_close(i);
 	}
@@ -4719,4 +5700,275 @@ static void *setup(void)
 	return NULL;
 }
 
+/* A datagram from a socket that is neither bound nor connected comes from an
+ * ephemeral port, and the reply to that port reaches the socket.
+ */
+static void check_sendmsg_unbound(int client_sock, int server_sock,
+				  struct net_sockaddr *server_addr,
+				  net_socklen_t server_addrlen)
+{
+	struct net_sockaddr_storage client_addr = { 0 };
+	net_socklen_t client_addrlen = sizeof(client_addr);
+	struct net_iovec io_vector = {
+		.iov_base = TEST_STR_SMALL,
+		.iov_len = STRLEN(TEST_STR_SMALL),
+	};
+	struct net_msghdr msg = {
+		.msg_name = server_addr,
+		.msg_namelen = server_addrlen,
+		.msg_iov = &io_vector,
+		.msg_iovlen = 1,
+	};
+	struct zsock_pollfd pfd = {
+		.events = ZSOCK_POLLIN,
+	};
+	char buf[10];
+	ssize_t len;
+	int rv;
+
+	rv = zsock_bind(server_sock, server_addr, server_addrlen);
+	zassert_ok(rv, "server bind failed (%d)", errno);
+
+	len = zsock_sendmsg(client_sock, &msg, 0);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "sendmsg failed (%d)", errno);
+
+	pfd.fd = server_sock;
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The datagram was not received");
+
+	clear_buf(buf);
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0, net_sad(&client_addr),
+			     &client_addrlen);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zassert_mem_equal(buf, BUF_AND_SIZE(TEST_STR_SMALL), "Wrong data");
+	zassert_not_equal(net_sin(net_sad(&client_addr))->sin_port, 0,
+			  "The datagram has no source port");
+
+	len = zsock_sendto(server_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+			   net_sad(&client_addr), client_addrlen);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Reply failed (%d)", errno);
+
+	pfd.fd = client_sock;
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The reply was not received");
+
+	clear_buf(buf);
+	len = zsock_recv(client_sock, buf, sizeof(buf), 0);
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zassert_mem_equal(buf, BUF_AND_SIZE(TEST_STR_SMALL), "Wrong data");
+
+	rv = zsock_close(client_sock);
+	zassert_ok(rv, "close failed");
+	rv = zsock_close(server_sock);
+	zassert_ok(rv, "close failed");
+}
+
+ZTEST_USER(net_socket_udp, test_v4_sendmsg_unbound)
+{
+	struct net_sockaddr_in client_addr;
+	struct net_sockaddr_in server_addr;
+	int client_sock;
+	int server_sock;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	check_sendmsg_unbound(client_sock, server_sock, (struct net_sockaddr *)&server_addr,
+			      sizeof(server_addr));
+}
+
+ZTEST_USER(net_socket_udp, test_v6_sendmsg_unbound)
+{
+	struct net_sockaddr_in6 client_addr;
+	struct net_sockaddr_in6 server_addr;
+	int client_sock;
+	int server_sock;
+
+	prepare_sock_udp_v6(MY_IPV6_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v6(MY_IPV6_ADDR, SERVER_PORT, &server_sock, &server_addr);
+
+	check_sendmsg_unbound(client_sock, server_sock, (struct net_sockaddr *)&server_addr,
+			      sizeof(server_addr));
+}
+
+/* The same for a context that is used without a socket */
+static void check_context_sendto_unbound(int server_sock, const struct net_sockaddr *server_addr,
+					 net_socklen_t server_addrlen)
+{
+	struct net_sockaddr_storage client_addr = { 0 };
+	net_socklen_t client_addrlen = sizeof(client_addr);
+	struct zsock_pollfd pfd = {
+		.fd = server_sock,
+		.events = ZSOCK_POLLIN,
+	};
+	struct net_context *ctx;
+	char buf[10];
+	ssize_t len;
+	int rv;
+
+	rv = zsock_bind(server_sock, server_addr, server_addrlen);
+	zassert_ok(rv, "server bind failed (%d)", errno);
+
+	rv = net_context_get(server_addr->sa_family, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &ctx);
+	zassert_ok(rv, "Cannot get a context (%d)", rv);
+
+	rv = net_context_sendto(ctx, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), server_addr,
+				server_addrlen, NULL, K_NO_WAIT, NULL);
+	zexpect_equal(rv, STRLEN(TEST_STR_SMALL), "sendto failed (%d)", rv);
+
+	rv = zsock_poll(&pfd, 1, 1000);
+	zassert_equal(rv, 1, "The datagram was not received");
+
+	len = zsock_recvfrom(server_sock, buf, sizeof(buf), 0, net_sad(&client_addr),
+			     &client_addrlen);
+	zexpect_equal(len, STRLEN(TEST_STR_SMALL), "Invalid recv len");
+	zexpect_not_equal(net_sin(net_sad(&client_addr))->sin_port, 0,
+			  "The datagram has no source port");
+
+	rv = net_context_put(ctx);
+	zexpect_ok(rv, "Cannot release the context (%d)", rv);
+	rv = zsock_close(server_sock);
+	zexpect_ok(rv, "close failed");
+}
+
+ZTEST(net_socket_udp, test_v4_context_sendto_unbound)
+{
+	struct net_sockaddr_in server_addr;
+	int server_sock;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &server_sock, &server_addr);
+	check_context_sendto_unbound(server_sock, (struct net_sockaddr *)&server_addr,
+				     sizeof(server_addr));
+}
+
+ZTEST(net_socket_udp, test_v6_context_sendto_unbound)
+{
+	struct net_sockaddr_in6 server_addr;
+	int server_sock;
+
+	prepare_sock_udp_v6(MY_IPV6_ADDR, SERVER_PORT, &server_sock, &server_addr);
+	check_context_sendto_unbound(server_sock, (struct net_sockaddr *)&server_addr,
+				     sizeof(server_addr));
+}
+
 ZTEST_SUITE(net_socket_udp, NULL, setup, NULL, after, NULL);
+
+static K_THREAD_STACK_DEFINE(close_thread_stack, 2048);
+static struct k_thread close_thread;
+static int close_ret;
+
+static void close_thread_fn(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	close_ret = zsock_close(POINTER_TO_INT(p1));
+}
+
+/* Close a socket while a multicast packet is being delivered to it. The
+ * receive callback waits for the descriptor lock that close() holds, so
+ * delivery must not hold the connection lock that close() takes next, and
+ * the callback must drop the packet once close() has released the socket.
+ * A deadlock leaves the stack wedged, so this runs in its own suite, after
+ * the others, and leaves the sockets open when it fails.
+ */
+ZTEST(net_socket_udp_close, test_v4_mcast_close_during_delivery)
+{
+	struct net_sockaddr_in bind_addr = { 0 };
+	struct net_sockaddr_in mcast_addr = { 0 };
+	struct net_ip_mreqn mreqn = { 0 };
+	struct net_context *ctx;
+	struct k_mem_slab *rx;
+	struct k_mem_slab *tx;
+	uint32_t rx_free;
+	uint32_t tx_free;
+	int loop = 1;
+	int send_sock;
+	int recv_sock;
+	int ret;
+
+	memcpy(&mreqn.imr_multiaddr, &my_mcast_addr2, sizeof(mreqn.imr_multiaddr));
+	mreqn.imr_ifindex = net_if_get_by_iface(eth_iface);
+
+	mcast_addr.sin_family = NET_AF_INET;
+	mcast_addr.sin_port = net_htons(SERVER_PORT);
+	memcpy(&mcast_addr.sin_addr, &my_mcast_addr2, sizeof(mcast_addr.sin_addr));
+
+	recv_sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(recv_sock >= 0, "Cannot create socket (%d)", -errno);
+
+	bind_addr.sin_family = NET_AF_INET;
+	bind_addr.sin_port = net_htons(SERVER_PORT);
+	bind_addr.sin_addr.s_addr = net_htonl(NET_INADDR_ANY);
+	ret = zsock_bind(recv_sock, (struct net_sockaddr *)&bind_addr, sizeof(bind_addr));
+	zassert_ok(ret, "Cannot bind socket (%d)", -errno);
+
+	ret = zsock_setsockopt(recv_sock, NET_IPPROTO_IP, ZSOCK_IP_ADD_MEMBERSHIP,
+			       &mreqn, sizeof(mreqn));
+	zassert_ok(ret, "Cannot join multicast group (%d)", -errno);
+
+	send_sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(send_sock >= 0, "Cannot create socket (%d)", -errno);
+
+	bind_addr.sin_port = net_htons(CLIENT_PORT);
+	memcpy(&bind_addr.sin_addr, &my_addr2, sizeof(bind_addr.sin_addr));
+	ret = zsock_bind(send_sock, (struct net_sockaddr *)&bind_addr, sizeof(bind_addr));
+	zassert_ok(ret, "Cannot bind socket (%d)", -errno);
+
+	ret = zsock_setsockopt(send_sock, NET_IPPROTO_IP, ZSOCK_IP_MULTICAST_LOOP,
+			       &loop, sizeof(loop));
+	zassert_ok(ret, "Cannot enable multicast loop (%d)", -errno);
+
+	ctx = zvfs_get_fd_obj(recv_sock, NULL, 0);
+	zassert_not_null(ctx, "No context for socket %d", recv_sock);
+
+	/* The looped back copy is cloned from the TX packet, so check both
+	 * pools.
+	 */
+	k_msleep(10);
+	net_pkt_get_info(&rx, &tx, NULL, NULL);
+	rx_free = k_mem_slab_num_free_get(rx);
+	tx_free = k_mem_slab_num_free_get(tx);
+
+	/* Holding the context lock stops the closer after it has taken the
+	 * descriptor lock, with the receive callback still installed.
+	 */
+	(void)k_mutex_lock(&ctx->lock, K_FOREVER);
+
+	k_thread_create(&close_thread, close_thread_stack,
+			K_THREAD_STACK_SIZEOF(close_thread_stack), close_thread_fn,
+			INT_TO_POINTER(recv_sock), NULL, NULL,
+			K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+	k_msleep(10);
+
+	/* The RX thread delivers the looped back copy to the socket and waits
+	 * for the context lock as well.
+	 */
+	ret = zsock_sendto(send_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0,
+			   (struct net_sockaddr *)&mcast_addr, sizeof(mcast_addr));
+	zassert_equal(ret, strlen(TEST_STR_SMALL), "Cannot send (%d)", -errno);
+	k_msleep(10);
+
+	/* The RX thread has the higher priority and gets the context lock
+	 * first: it finds the callback installed and waits in it for the
+	 * descriptor lock, which the closer holds.
+	 */
+	(void)k_mutex_unlock(&ctx->lock);
+
+	ret = k_thread_join(&close_thread, K_SECONDS(1));
+	zassert_ok(ret, "close() deadlocked with multicast delivery");
+	zassert_ok(close_ret, "Cannot close socket");
+
+	ret = zsock_close(send_sock);
+	zassert_ok(ret, "Cannot close socket (%d)", -errno);
+
+	k_msleep(10);
+	zassert_equal(k_mem_slab_num_free_get(rx), rx_free,
+		      "RX packet leaked (%u free, expected %u)",
+		      k_mem_slab_num_free_get(rx), rx_free);
+	zassert_equal(k_mem_slab_num_free_get(tx), tx_free,
+		      "TX packet leaked (%u free, expected %u)",
+		      k_mem_slab_num_free_get(tx), tx_free);
+}
+
+ZTEST_SUITE(net_socket_udp_close, NULL, setup, NULL, NULL, NULL);

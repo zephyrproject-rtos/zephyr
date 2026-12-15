@@ -8,9 +8,12 @@ toolchain:
 ram: 64
 flash: 256
 supported:
-  - nvs
-  - pwm
   - can
   - counter
+  - dma
+  - gpio
+  - nvs
+  - pwm
   - spi
+  - uart
 vendor: st

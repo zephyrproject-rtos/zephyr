@@ -15,6 +15,7 @@
 	compatible = "alif,ensemble-e1c-dk-ae1c1f4051920ph0-rtss-he";
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,sram = &dtcm;
 		zephyr,console = &uart2;
@@ -106,10 +107,30 @@
 	status = "okay";
 };
 
+&gpio6 {
+	pinctrl-0 = <&gpio6_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &i2c1 {
 	pinctrl-0 = <&i2c1_default>;
 	pinctrl-names = "default";
 	status = "okay";
+};
+
+&i3c0 {
+	pinctrl-0 = <&pinctrl_i3c0>;
+	pinctrl-names = "default";
+	tcas-ps = <200000>;
+	status = "okay";
+
+	bmi323: bmi323@69000003b810431000 {
+		compatible = "bosch,bmi323";
+		reg = <0x69 0x03b8 0x10431000>;
+		assigned-address = <0xa>;
+		int-gpios = <&gpio6 6 GPIO_ACTIVE_HIGH>;
+	};
 };
 
 &lptimer0 {
@@ -121,3 +142,7 @@
 };
 
 mikrobus_i2c: &i2c1 {};
+
+&crc0 {
+	status = "okay";
+};

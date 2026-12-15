@@ -55,6 +55,24 @@
 			#clock-cells = <0>;
 		};
 
+		syst_refclk: syst-refclk {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(80)>;
+			#clock-cells = <0>;
+		};
+
+		pll_clk1: pll-clk1 {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(160)>;
+			#clock-cells = <0>;
+		};
+
+		pll_clk2: pll-clk2 {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(120)>;
+			#clock-cells = <0>;
+		};
+
 		/*
 		 * Low frequency oscillators in the always-on power domain
 		 * (PD-0). The LFXO needs a 32.768 kHz crystal fitted on the
@@ -133,6 +151,32 @@
 			reg-names = "pinctrl", "lpgpio_pinctrl";
 		};
 
+		phy_pwr: regulator@1a609008 {
+			compatible = "alif,phy-regulator";
+			reg = <0x1a609008 0x4>;
+			status = "disabled";
+
+			mipi_tx_dphy_reg: mipi-tx-dphy {
+				en-offset = <0>;
+			};
+
+			mipi_rx_dphy_reg: mipi-rx-dphy {
+				en-offset = <4>;
+			};
+
+			mipi_pll_dphy_reg: mipi-pll-dphy {
+				en-offset = <8>;
+			};
+
+			ldo_phy_reg: ldo-phy {
+				en-offset = <12>;
+			};
+
+			usb_phy_reg: usb-phy {
+				en-offset = <16>;
+			};
+		};
+
 		/*
 		 * LPTIMER channels. Both channels share one 4 KB register block
 		 * at 0x42001000, each occupying a 0x14 byte slice of it.
@@ -169,6 +213,13 @@
 			gpio-controller;
 			#gpio-cells = <2>;
 			interrupts = <171 0>, <172 0>;
+			status = "disabled";
+		};
+
+		crc0: crc@48107000 {
+			compatible = "alif,crc";
+			reg = <0x48107000 0x1000>;
+			clocks = <&clockctrl ALIF_CRC_SYST_HCLK>;
 			status = "disabled";
 		};
 
@@ -418,6 +469,18 @@
 			interrupts = <129 0>;
 			reg-shift = <2>;
 			current-speed = <115200>;
+			status = "disabled";
+		};
+
+		i3c0: i3c@49034000 {
+			compatible = "snps,designware-i3c";
+			reg = <0x49034000 0x1000>;
+			#address-cells = <3>;
+			#size-cells = <0>;
+			interrupts = <136 0>;
+			clocks = <&clockctrl ALIF_I3C0_SYST_ACLK>;
+			i3c-scl-hz = <12500000>;
+			i2c-scl-hz = <400000>;
 			status = "disabled";
 		};
 	};

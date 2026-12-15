@@ -8,6 +8,7 @@
 #include <zephyr/dt-bindings/gpio/arduino-header-r3.h>
 #include <zephyr/dt-bindings/gpio/mikro-bus.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/wuc/wuc_nxp_rw_pmu.h>
 
 / {
 	model = "nxp,frdm_rw612";
@@ -110,6 +111,7 @@
 
 &flexcomm3 {
 	compatible = "nxp,lpc-usart";
+	wakeup-ctrls = <&wuc NXP_RW_PMU_FLEXCOMM3>;
 	current-speed = <115200>;
 	pinctrl-0 = <&pinmux_flexcomm3_usart>;
 	pinctrl-names = "default";
@@ -137,13 +139,15 @@ mikrobus_serial: &flexcomm0 {};
 
 &hsgpio0 {
 	pinctrl-0 = <&pinmux_hsgpio0>;
-	pinctrl-names = "default";
+	pinctrl-1 = <&pinmux_hsgpio0_sleep>;
+	pinctrl-names = "default", "sleep";
 	status = "okay";
 };
 
 &hsgpio1 {
 	pinctrl-0 = <&pinmux_hsgpio1>;
-	pinctrl-names = "default";
+	pinctrl-1 = <&pinmux_hsgpio1_sleep>;
+	pinctrl-names = "default", "sleep";
 	status = "okay";
 };
 
@@ -336,7 +340,7 @@ mikrobus_serial: &flexcomm0 {};
 };
 
 /* OS Timer is the wakeup source for PM mode 2 */
-&os_timer {
+&ostimer0 {
 	wakeup-source;
 	deep-sleep-counter = <&rtc_highres>;
 	status = "okay";
@@ -357,6 +361,10 @@ mikrobus_serial: &flexcomm0 {};
 &sctimer {
 	pinctrl-0 = <&pinmux_pwm0>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&rtc {
 	status = "okay";
 };
 

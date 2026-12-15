@@ -1,0 +1,1048 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/logging/log.h>
+LOG_MODULE_REGISTER(net_snmp, CONFIG_SNMP_LOG_LEVEL);
+
+#include <errno.h>
+#include <stdbool.h>
+#include <string.h>
+
+#include <zephyr/kernel.h>
+#include <zephyr/net/snmp.h>
+#include <zephyr/sys/util.h>
+
+#include "snmp_agent.h"
+#include "snmp_ber.h"
+#include "snmp_notify.h"
+#include "snmp_registry.h"
+#include "snmp_varbind.h"
+
+BUILD_ASSERT(IS_ENABLED(CONFIG_SNMP_V1) || IS_ENABLED(CONFIG_SNMP_V2C),
+	     "Neither CONFIG_SNMP_V1 nor CONFIG_SNMP_V2C is enabled");
+BUILD_ASSERT(sizeof(CONFIG_SNMP_COMMUNITY_READ) - 1U <= CONFIG_SNMP_COMMUNITY_MAX_LEN,
+	     "CONFIG_SNMP_COMMUNITY_READ is longer than CONFIG_SNMP_COMMUNITY_MAX_LEN");
+BUILD_ASSERT(sizeof(CONFIG_SNMP_COMMUNITY_WRITE) - 1U <= CONFIG_SNMP_COMMUNITY_MAX_LEN,
+	     "CONFIG_SNMP_COMMUNITY_WRITE is longer than CONFIG_SNMP_COMMUNITY_MAX_LEN");
+
+/* Outcome of processing: error status and the 1-based index it refers to. */
+struct snmp_status {
+	int32_t error_status;
+	int32_t error_index;
+};
+
+struct snmp_counters snmp_stats;
+
+static char read_community[CONFIG_SNMP_COMMUNITY_MAX_LEN + 1] = CONFIG_SNMP_COMMUNITY_READ;
+static char write_community[CONFIG_SNMP_COMMUNITY_MAX_LEN + 1] = CONFIG_SNMP_COMMUNITY_WRITE;
+static K_MUTEX_DEFINE(community_lock);
+
+/*
+ * Identifiers of the request being processed: the name of the binding at hand
+ * and, with it, either the instance that follows it or an OID value to set.
+ * Requests are processed one at a time, so they are static rather than on the
+ * stack of the agent's thread, which then does not grow with
+ * CONFIG_SNMP_OID_MAX_LEN.
+ */
+static uint32_t request_name[CONFIG_SNMP_OID_MAX_LEN];
+static uint32_t request_oid[CONFIG_SNMP_OID_MAX_LEN];
+
+int snmp_agent_set_community(enum snmp_community which, const char *community)
+{
+	char *dst;
+	size_t len;
+
+	if (community == NULL) {
+		return -EINVAL;
+	}
+
+	switch (which) {
+	case SNMP_COMMUNITY_READ:
+		dst = read_community;
+		break;
+	case SNMP_COMMUNITY_WRITE:
+		dst = write_community;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	len = strlen(community);
+	if (len > CONFIG_SNMP_COMMUNITY_MAX_LEN) {
+		return -EMSGSIZE;
+	}
+
+	k_mutex_lock(&community_lock, K_FOREVER);
+	memcpy(dst, community, len + 1U);
+	k_mutex_unlock(&community_lock);
+
+	return 0;
+}
+
+static bool community_matches(const char *expected, const uint8_t *community, size_t len)
+{
+	size_t expected_len = strlen(expected);
+
+	/* An empty community grants nothing. */
+	if (expected_len == 0U || expected_len != len) {
+		return false;
+	}
+
+	return memcmp(expected, community, len) == 0;
+}
+
+static enum snmp_access community_access(const uint8_t *community, size_t len)
+{
+	enum snmp_access access = SNMP_ACCESS_NONE;
+
+	k_mutex_lock(&community_lock, K_FOREVER);
+
+	if (community_matches(write_community, community, len)) {
+		access = SNMP_ACCESS_WRITE;
+	} else if (community_matches(read_community, community, len)) {
+		access = SNMP_ACCESS_READ;
+	} else {
+		/* No access */
+	}
+
+	k_mutex_unlock(&community_lock);
+
+	return access;
+}
+
+/*
+ * Check every binding before any of them is acted on: a request that does
+ * not parse is discarded as a whole rather than answered up to the failure.
+ * A name with more than CONFIG_SNMP_OID_MAX_LEN sub-identifiers is
+ * well-formed as long as it has no more than SNMP allows. A version 1
+ * request carrying a Counter64 value is ill-formed by RFC 3584 4.2.2.1.
+ */
+static int validate_varbinds(const struct snmp_request *req)
+{
+	struct snmp_ber_reader list = req->varbinds;
+
+	while (!snmp_ber_reader_at_end(&list)) {
+		struct snmp_ber_reader vb;
+		uint32_t *name = request_name;
+		size_t name_len;
+		uint8_t tag;
+		int ret;
+
+		ret = snmp_ber_read_sequence(&list, SNMP_BER_TAG_SEQUENCE, &vb);
+		if (ret != 0) {
+			return ret;
+		}
+
+		ret = snmp_ber_read_oid(&vb, name, CONFIG_SNMP_OID_MAX_LEN, &name_len);
+		if (ret != 0 && ret != -EMSGSIZE) {
+			return -EBADMSG;
+		}
+
+		ret = snmp_ber_peek_tag(&vb, &tag);
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (req->version == SNMP_VERSION_V1 && tag == SNMP_BER_TAG_COUNTER64) {
+			return -EBADMSG;
+		}
+
+		ret = snmp_ber_skip(&vb);
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (!snmp_ber_reader_at_end(&vb)) {
+			return -EBADMSG;
+		}
+	}
+
+	return 0;
+}
+
+/* The PDU types the agent answers. Any other is dropped before its body is
+ * looked at and without being counted: it is not an encoding error, and the
+ * counter for it, snmpUnknownPDUHandlers, is not part of the snmp group.
+ */
+static bool pdu_type_answered(uint8_t pdu_type, int32_t version)
+{
+	switch (pdu_type) {
+	case SNMP_BER_TAG_GET_REQUEST:
+	case SNMP_BER_TAG_GET_NEXT_REQUEST:
+	case SNMP_BER_TAG_SET_REQUEST:
+		return true;
+	case SNMP_BER_TAG_GET_BULK_REQUEST:
+		return version != SNMP_VERSION_V1;
+	default:
+		return false;
+	}
+}
+
+int snmp_pdu_parse(struct snmp_ber_reader *msg, struct snmp_request *req)
+{
+	struct snmp_ber_reader pdu;
+	size_t pdu_len;
+	int ret;
+
+	ret = snmp_ber_read_header(msg, &req->pdu_type, &pdu_len);
+	if (ret != 0) {
+		return ret;
+	}
+
+	if (!pdu_type_answered(req->pdu_type, req->version)) {
+		return -ENOTSUP;
+	}
+
+	snmp_ber_reader_init(&pdu, &msg->data[msg->pos], pdu_len);
+	msg->pos += pdu_len;
+
+	/* Nothing follows the PDU in its message */
+	if (!snmp_ber_reader_at_end(msg)) {
+		return -EBADMSG;
+	}
+
+	ret = snmp_ber_read_int32(&pdu, &req->request_id);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = snmp_ber_read_int32(&pdu, &req->error_status);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = snmp_ber_read_int32(&pdu, &req->error_index);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = snmp_ber_read_sequence(&pdu, SNMP_BER_TAG_SEQUENCE, &req->varbinds);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Nor the bindings in the PDU */
+	if (!snmp_ber_reader_at_end(&pdu)) {
+		return -EBADMSG;
+	}
+
+	return validate_varbinds(req);
+}
+
+/*
+ * Parse the next variable binding. The value is left to
+ * snmp_varbind_decode_value() in *value unless that is NULL.
+ *
+ * A name with more than CONFIG_SNMP_OID_MAX_LEN sub-identifiers is cut to
+ * that many, which *cut reports unless it is NULL. No instance has such a
+ * name, and since none has one longer than the part that is kept, the
+ * instance that follows that part is also the one that follows the whole
+ * name.
+ */
+static int parse_varbind(struct snmp_ber_reader *list, uint32_t *name, size_t *name_len, bool *cut,
+			 struct snmp_ber_reader *value)
+{
+	struct snmp_ber_reader vb;
+	int ret;
+
+	ret = snmp_ber_read_sequence(list, SNMP_BER_TAG_SEQUENCE, &vb);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = snmp_ber_read_oid(&vb, name, CONFIG_SNMP_OID_MAX_LEN, name_len);
+	if (ret != 0 && ret != -EMSGSIZE) {
+		return -EBADMSG;
+	}
+
+	if (cut != NULL) {
+		*cut = (ret == -EMSGSIZE);
+	}
+
+	if (value == NULL) {
+		return snmp_ber_skip(&vb);
+	}
+
+	*value = vb;
+
+	return 0;
+}
+
+/* Write a binding that carries an exception under the name of the binding at
+ * the reader's position. The name is copied as it is encoded, so that one the
+ * agent had to cut is returned whole.
+ */
+static int write_exception(struct snmp_ber_writer *w, const struct snmp_ber_reader *at,
+			   uint8_t exception)
+{
+	struct snmp_ber_reader list = *at;
+	struct snmp_ber_reader vb;
+	size_t saved = w->pos;
+	const uint8_t *name;
+	size_t name_len;
+	int ret;
+
+	/* The binding was validated or written by the agent, so this cannot fail. */
+	ret = snmp_ber_read_sequence(&list, SNMP_BER_TAG_SEQUENCE, &vb);
+	if (ret == 0) {
+		ret = snmp_ber_read_octets(&vb, SNMP_BER_TAG_OID, &name, &name_len);
+	}
+
+	if (ret != 0) {
+		return -EINVAL;
+	}
+
+	ret = snmp_ber_write_header(w, SNMP_BER_TAG_SEQUENCE,
+				    snmp_ber_sizeof_octets(name_len) + snmp_ber_sizeof_empty());
+	if (ret == 0) {
+		ret = snmp_ber_write_octets(w, SNMP_BER_TAG_OID, name, name_len);
+	}
+
+	if (ret == 0) {
+		ret = snmp_ber_write_empty(w, exception);
+	}
+
+	if (ret != 0) {
+		w->pos = saved;
+	}
+
+	return ret;
+}
+
+/* Resolve the name of a request binding. A name that was cut names no
+ * instance, whatever the part that was kept resolves to.
+ */
+static enum snmp_lookup_result lookup_name(const uint32_t *name, size_t name_len, bool cut,
+					   const struct snmp_object **obj, void **row)
+{
+	enum snmp_lookup_result result = snmp_registry_lookup(name, name_len, obj, row);
+
+	return (cut && result == SNMP_LOOKUP_FOUND) ? SNMP_LOOKUP_NO_SUCH_INSTANCE : result;
+}
+
+/* Copy the request's variable bindings unchanged, as SNMPv1 errors and SET
+ * responses require.
+ */
+static int write_request_varbinds(struct snmp_ber_writer *w, const struct snmp_request *req)
+{
+	if (w->size - w->pos < req->varbinds.len) {
+		return -EMSGSIZE;
+	}
+
+	memcpy(&w->buf[w->pos], req->varbinds.data, req->varbinds.len);
+	w->pos += req->varbinds.len;
+
+	return 0;
+}
+
+/* Map an SNMPv2c error status to the SNMPv1 one, RFC 3584 section 4.4. */
+static int32_t v1_error_status(int32_t status)
+{
+	switch (status) {
+	case SNMP_ERR_WRONG_VALUE:
+	case SNMP_ERR_WRONG_ENCODING:
+	case SNMP_ERR_WRONG_TYPE:
+	case SNMP_ERR_WRONG_LENGTH:
+	case SNMP_ERR_INCONSISTENT_VALUE:
+		return SNMP_ERR_BAD_VALUE;
+	case SNMP_ERR_NO_ACCESS:
+	case SNMP_ERR_NO_CREATION:
+	case SNMP_ERR_NOT_WRITABLE:
+	case SNMP_ERR_AUTHORIZATION_ERROR:
+	case SNMP_ERR_INCONSISTENT_NAME:
+		return SNMP_ERR_NO_SUCH_NAME;
+	case SNMP_ERR_RESOURCE_UNAVAILABLE:
+	case SNMP_ERR_COMMIT_FAILED:
+	case SNMP_ERR_UNDO_FAILED:
+		return SNMP_ERR_GEN_ERR;
+	default:
+		return status;
+	}
+}
+
+/* Error status for a getter that failed. */
+static int32_t get_error_status(int ret)
+{
+	return (ret == -ENOENT) ? SNMP_ERR_NO_SUCH_NAME : SNMP_ERR_GEN_ERR;
+}
+
+/* Error status for a setter that failed its check phase. */
+static int32_t check_error_status(int ret)
+{
+	switch (ret) {
+	case -EMSGSIZE:
+		return SNMP_ERR_WRONG_LENGTH;
+	case -ERANGE:
+		return SNMP_ERR_WRONG_VALUE;
+	case -EACCES:
+		return SNMP_ERR_NOT_WRITABLE;
+	case -ENOENT:
+		return SNMP_ERR_NO_CREATION;
+	case -EBUSY:
+		return SNMP_ERR_INCONSISTENT_VALUE;
+	default:
+		return SNMP_ERR_GEN_ERR;
+	}
+}
+
+/* Status for a binding whose commit failed. Nothing is rolled back, so after
+ * another binding was committed the failure is undoFailed. The index is that
+ * of the binding here as well: the response of the version that has an
+ * undoFailed leaves it out.
+ */
+static struct snmp_status commit_failure(int ret, int32_t index)
+{
+	if (index > 1) {
+		return (struct snmp_status){SNMP_ERR_UNDO_FAILED, index};
+	}
+
+	return (struct snmp_status){(ret == -EIO) ? SNMP_ERR_COMMIT_FAILED : SNMP_ERR_GEN_ERR,
+				    index};
+}
+
+/* Read an instance: the getter fills in a value of the object's type. */
+static int get_value(const struct snmp_object *obj, void *row, struct snmp_value *val)
+{
+	val->type = obj->syntax;
+
+	return obj->get(obj, row, val);
+}
+
+/*
+ * Find the instance after oid whose getter succeeds and leave it in oid.
+ * An instance whose getter reports -ENOENT vanished between enumeration and
+ * access and is skipped; for a version 1 request Counter64 instances are not
+ * in view, RFC 3584 4.2.2.1.
+ *
+ * Returns 0, -ENOENT at the end of the view, or the getter's error.
+ */
+static int fetch_next(uint32_t *oid, size_t *oid_len, struct snmp_value *val, bool v1)
+{
+	uint32_t *next = request_oid;
+	size_t next_len;
+
+	while (true) {
+		const struct snmp_object *obj;
+		void *row;
+		int ret;
+
+		obj = snmp_registry_next(oid, *oid_len, next, &next_len, &row);
+		if (obj == NULL) {
+			return -ENOENT;
+		}
+
+		memcpy(oid, next, next_len * sizeof(uint32_t));
+		*oid_len = next_len;
+
+		ret = get_value(obj, row, val);
+		if (ret == -ENOENT) {
+			continue;
+		}
+
+		if (ret != 0) {
+			return ret;
+		}
+
+		if (v1 && val->type == SNMP_TYPE_COUNTER64) {
+			continue;
+		}
+
+		return 0;
+	}
+}
+
+static struct snmp_status process_get(const struct snmp_request *req, struct snmp_ber_writer *w)
+{
+	struct snmp_ber_reader list = req->varbinds;
+	bool v1 = (req->version == SNMP_VERSION_V1);
+	bool too_big = false;
+	int32_t index = 0;
+
+	while (!snmp_ber_reader_at_end(&list)) {
+		struct snmp_ber_reader binding = list;
+		const struct snmp_object *obj;
+		uint32_t *name = request_name;
+		size_t name_len;
+		struct snmp_value val;
+		uint8_t exception = 0U;
+		void *row;
+		bool cut;
+		int ret;
+
+		index++;
+
+		if (parse_varbind(&list, name, &name_len, &cut, NULL) != 0) {
+			return (struct snmp_status){SNMP_ERR_GEN_ERR, index};
+		}
+
+		switch (lookup_name(name, name_len, cut, &obj, &row)) {
+		case SNMP_LOOKUP_FOUND:
+			ret = get_value(obj, row, &val);
+			if (ret == 0) {
+				/* Counter64 is not in view for version 1, RFC 3584 4.2.2.1. */
+				if (v1 && val.type == SNMP_TYPE_COUNTER64) {
+					return (struct snmp_status){SNMP_ERR_NO_SUCH_NAME, index};
+				}
+
+				break;
+			}
+
+			if (v1 || ret != -ENOENT) {
+				return (struct snmp_status){get_error_status(ret), index};
+			}
+
+			exception = SNMP_BER_TAG_NO_SUCH_INSTANCE;
+			break;
+		case SNMP_LOOKUP_NO_SUCH_OBJECT:
+			if (v1) {
+				return (struct snmp_status){SNMP_ERR_NO_SUCH_NAME, index};
+			}
+
+			exception = SNMP_BER_TAG_NO_SUCH_OBJECT;
+			break;
+		case SNMP_LOOKUP_NO_SUCH_INSTANCE:
+		default:
+			if (v1) {
+				return (struct snmp_status){SNMP_ERR_NO_SUCH_NAME, index};
+			}
+
+			exception = SNMP_BER_TAG_NO_SUCH_INSTANCE;
+			break;
+		}
+
+		if (exception != 0U) {
+			ret = write_exception(w, &binding, exception);
+		} else {
+			ret = snmp_varbind_write(w, name, name_len, &val);
+		}
+
+		/* RFC 3416 4.2.1: the error of a later binding comes before
+		 * tooBig, so the remaining ones are still looked at.
+		 */
+		if (ret == -EMSGSIZE) {
+			too_big = true;
+		} else if (ret == 0) {
+			/* Answered */
+		} else {
+			return (struct snmp_status){SNMP_ERR_GEN_ERR, index};
+		}
+	}
+
+	return (struct snmp_status){too_big ? SNMP_ERR_TOO_BIG : SNMP_ERR_NO_ERROR, 0};
+}
+
+/*
+ * Answer the binding at the reader's position, which is moved past it, with
+ * the instance that follows its name. Without one, the name is answered with
+ * endOfMibView, which *end reports, unless the request is a version 1 one.
+ *
+ * Returns 0, -ENOENT at the end of the view of a version 1 request,
+ * -EMSGSIZE when the response has no room for the binding, or -EIO.
+ */
+static int write_next(struct snmp_ber_writer *w, struct snmp_ber_reader *list, bool v1, bool *end)
+{
+	struct snmp_ber_reader binding = *list;
+	uint32_t *name = request_name;
+	size_t name_len;
+	struct snmp_value val;
+	int ret;
+
+	if (parse_varbind(list, name, &name_len, NULL, NULL) != 0) {
+		return -EIO;
+	}
+
+	ret = fetch_next(name, &name_len, &val, v1);
+	if (ret != 0 && ret != -ENOENT) {
+		return -EIO;
+	}
+
+	*end = (ret == -ENOENT);
+	if (!*end) {
+		return snmp_varbind_write(w, name, name_len, &val);
+	}
+
+	return v1 ? -ENOENT : write_exception(w, &binding, SNMP_BER_TAG_END_OF_MIB_VIEW);
+}
+
+static struct snmp_status process_getnext(const struct snmp_request *req, struct snmp_ber_writer *w)
+{
+	struct snmp_ber_reader list = req->varbinds;
+	bool v1 = (req->version == SNMP_VERSION_V1);
+	bool too_big = false;
+	int32_t index = 0;
+
+	while (!snmp_ber_reader_at_end(&list)) {
+		bool end;
+		int ret;
+
+		index++;
+
+		/* As for GET, the error of a later binding comes before tooBig. */
+		ret = write_next(w, &list, v1, &end);
+		if (ret == -EMSGSIZE) {
+			too_big = true;
+		} else if (ret == 0) {
+			/* Answered */
+		} else {
+			return (struct snmp_status){
+				(ret == -ENOENT) ? SNMP_ERR_NO_SUCH_NAME : SNMP_ERR_GEN_ERR, index};
+		}
+	}
+
+	return (struct snmp_status){too_big ? SNMP_ERR_TOO_BIG : SNMP_ERR_NO_ERROR, 0};
+}
+
+/* Whether the binding at the reader's position, one of a response, is an endOfMibView. */
+static bool is_end_of_view(const struct snmp_ber_reader *at)
+{
+	struct snmp_ber_reader list = *at;
+	struct snmp_ber_reader vb;
+	uint8_t tag;
+
+	return snmp_ber_read_sequence(&list, SNMP_BER_TAG_SEQUENCE, &vb) == 0 &&
+	       snmp_ber_skip(&vb) == 0 && snmp_ber_peek_tag(&vb, &tag) == 0 &&
+	       tag == SNMP_BER_TAG_END_OF_MIB_VIEW;
+}
+
+static struct snmp_status process_getbulk(const struct snmp_request *req, struct snmp_ber_writer *w)
+{
+	struct snmp_ber_reader list = req->varbinds;
+	int32_t non_repeaters = MAX(req->error_status, 0);
+	int32_t max_repetitions = MAX(req->error_index, 0);
+	bool all_ended = false;
+	bool too_big = false;
+	size_t fit = 0;
+	int32_t index = 0;
+	bool end;
+	int ret;
+
+	/* The non-repeaters are answered like a GETNEXT request. The error of
+	 * one behind those that fit is reported like any other, so they are
+	 * all resolved.
+	 */
+	while (!snmp_ber_reader_at_end(&list) && index < non_repeaters) {
+		index++;
+
+		ret = write_next(w, &list, false, &end);
+		if (ret == -EMSGSIZE) {
+			if (!too_big) {
+				too_big = true;
+				fit = w->pos;
+			}
+		} else if (ret == 0) {
+			/* Answered */
+		} else {
+			return (struct snmp_status){SNMP_ERR_GEN_ERR, index};
+		}
+	}
+
+	if (too_big) {
+		/* A partial answer is still a valid one. It ends where the
+		 * first binding is missing.
+		 */
+		w->pos = fit;
+
+		return (struct snmp_status){SNMP_ERR_NO_ERROR, 0};
+	}
+
+	/*
+	 * The first repetition answers the rest of the request's bindings and
+	 * each further one those of the repetition before it, which it reads
+	 * back from the response: no state is kept per repeater.
+	 */
+	for (int32_t rep = 0; rep < max_repetitions && !all_ended; rep++) {
+		size_t start = w->pos;
+
+		all_ended = true;
+		index = non_repeaters;
+
+		while (!snmp_ber_reader_at_end(&list)) {
+			index++;
+
+			if (rep > 0 && is_end_of_view(&list)) {
+				/* RFC 3416 4.2.3: the name stays that of the last successor. */
+				end = true;
+				ret = write_exception(w, &list, SNMP_BER_TAG_END_OF_MIB_VIEW);
+				(void)snmp_ber_skip(&list);
+			} else {
+				ret = write_next(w, &list, false, &end);
+			}
+
+			if (ret == -EMSGSIZE) {
+				return (struct snmp_status){SNMP_ERR_NO_ERROR, 0};
+			}
+
+			if (ret != 0) {
+				return (struct snmp_status){SNMP_ERR_GEN_ERR, index};
+			}
+
+			all_ended = all_ended && end;
+		}
+
+		snmp_ber_reader_init(&list, &w->buf[start], w->pos - start);
+	}
+
+	return (struct snmp_status){SNMP_ERR_NO_ERROR, 0};
+}
+
+/*
+ * SET runs in two phases over the request, RFC 3416 4.2.5: every binding is
+ * resolved, type checked and validated by its setter first, and only then are
+ * the values committed in order. Nothing is rolled back: a commit that fails
+ * after another binding was committed is reported as undoFailed.
+ *
+ * A binding is checked in the order of that section, whose steps the comments
+ * number.
+ */
+static struct snmp_status process_set(const struct snmp_request *req, struct snmp_ber_writer *w)
+{
+	bool v1 = (req->version == SNMP_VERSION_V1);
+
+	/* The response repeats the request's bindings; RFC 3416 4.2.5 asks for
+	 * this to be checked before anything is changed.
+	 */
+	if (w->size - w->pos < req->varbinds.len) {
+		return (struct snmp_status){SNMP_ERR_TOO_BIG, 0};
+	}
+
+	for (enum snmp_set_phase phase = SNMP_SET_CHECK; phase <= SNMP_SET_COMMIT; phase++) {
+		struct snmp_ber_reader list = req->varbinds;
+		int32_t index = 0;
+
+		while (!snmp_ber_reader_at_end(&list)) {
+			const struct snmp_object *obj;
+			enum snmp_lookup_result found;
+			struct snmp_ber_reader value;
+			uint32_t *name = request_name;
+			size_t name_len;
+			struct snmp_value val;
+			void *row;
+			bool cut;
+			int ret;
+
+			index++;
+
+			if (parse_varbind(&list, name, &name_len, &cut, &value) != 0) {
+				return (struct snmp_status){SNMP_ERR_GEN_ERR, index};
+			}
+
+			/* (2): nothing of this name can be written, whatever the
+			 * value.
+			 */
+			found = lookup_name(name, name_len, cut, &obj, &row);
+			if (found == SNMP_LOOKUP_NO_SUCH_OBJECT || obj->set == NULL) {
+				return (struct snmp_status){SNMP_ERR_NOT_WRITABLE, index};
+			}
+
+			/* Counter64 is not in view for version 1, RFC 3584 4.2.2.1. */
+			if (v1 && obj->syntax == SNMP_TYPE_COUNTER64) {
+				return (struct snmp_status){SNMP_ERR_NO_SUCH_NAME, index};
+			}
+
+			/* (3): not a value of the object's type. */
+			ret = snmp_varbind_decode_value(&value, &val, request_oid);
+			if (ret == -ENOTSUP || val.type != obj->syntax) {
+				return (struct snmp_status){SNMP_ERR_WRONG_TYPE, index};
+			}
+
+			/* (4): a length no value of the type has. */
+			if (ret == -EMSGSIZE) {
+				return (struct snmp_status){SNMP_ERR_WRONG_LENGTH, index};
+			}
+
+			/* (5): the value does not decode as its tag demands, such
+			 * as an INTEGER without content.
+			 */
+			if (ret != 0) {
+				return (struct snmp_status){SNMP_ERR_WRONG_ENCODING, index};
+			}
+
+			/* (7): a row can never be created here. One that was
+			 * there for the check and is gone for the commit is a
+			 * commit that failed.
+			 */
+			if (found != SNMP_LOOKUP_FOUND) {
+				if (phase == SNMP_SET_COMMIT) {
+					return commit_failure(-EIO, index);
+				}
+
+				return (struct snmp_status){SNMP_ERR_NO_CREATION, index};
+			}
+
+			if (phase == SNMP_SET_CHECK) {
+				ret = obj->set(obj, row, &val, SNMP_SET_CHECK);
+				if (ret != 0) {
+					return (struct snmp_status){check_error_status(ret), index};
+				}
+
+				continue;
+			}
+
+			ret = obj->set(obj, row, &val, SNMP_SET_COMMIT);
+			if (ret != 0) {
+				return commit_failure(ret, index);
+			}
+		}
+	}
+
+	if (write_request_varbinds(w, req) != 0) {
+		return (struct snmp_status){SNMP_ERR_TOO_BIG, 0};
+	}
+
+	return (struct snmp_status){SNMP_ERR_NO_ERROR, 0};
+}
+
+static bool version_supported(int32_t version)
+{
+	switch (version) {
+	case SNMP_VERSION_V1:
+		return IS_ENABLED(CONFIG_SNMP_V1);
+	case SNMP_VERSION_V2C:
+		return IS_ENABLED(CONFIG_SNMP_V2C);
+	default:
+		return false;
+	}
+}
+
+static size_t count_varbinds(const struct snmp_request *req)
+{
+	struct snmp_ber_reader list = req->varbinds;
+	size_t count = 0U;
+
+	while (!snmp_ber_reader_at_end(&list) && snmp_ber_skip(&list) == 0) {
+		count++;
+	}
+
+	return count;
+}
+
+size_t snmp_pdu_head_size(const struct snmp_request *req, size_t out_size)
+{
+	return 2U * snmp_ber_sizeof_header(out_size) + snmp_ber_sizeof_int32(req->request_id) +
+	       snmp_ber_sizeof_int32(SNMP_ERR_INCONSISTENT_NAME) +
+	       snmp_ber_sizeof_int32((int32_t)count_varbinds(req));
+}
+
+/* Where the bindings of a response with this error index start. The head has
+ * room for the index of the request's last binding; a shorter one leaves the
+ * bindings that much more of the buffer.
+ */
+static size_t bindings_start(const struct snmp_request *req, size_t head, int32_t error_index)
+{
+	size_t room = snmp_ber_sizeof_int32((int32_t)count_varbinds(req));
+	size_t used = snmp_ber_sizeof_int32(error_index);
+
+	return (room > used) ? head - (room - used) : head;
+}
+
+int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, uint8_t *out,
+		     size_t out_size, size_t head, size_t *start, size_t *end)
+{
+	struct snmp_status status;
+	struct snmp_ber_writer w;
+	size_t s;
+	int ret;
+
+	/* A response without an error has index zero. A SET is checked for
+	 * the largest index instead: once its values are committed, the
+	 * response has to fit whatever the commit reports.
+	 */
+	s = (req->pdu_type == SNMP_BER_TAG_SET_REQUEST) ? head : bindings_start(req, head, 0);
+	snmp_ber_writer_init(&w, out, out_size);
+	w.pos = s;
+
+	switch (req->pdu_type) {
+	case SNMP_BER_TAG_GET_REQUEST:
+		status = process_get(req, &w);
+		break;
+	case SNMP_BER_TAG_GET_NEXT_REQUEST:
+		status = process_getnext(req, &w);
+		break;
+	case SNMP_BER_TAG_GET_BULK_REQUEST:
+		status = process_getbulk(req, &w);
+		break;
+	case SNMP_BER_TAG_SET_REQUEST:
+		if (access != SNMP_ACCESS_WRITE || !IS_ENABLED(CONFIG_SNMP_SET_ENABLE)) {
+			/* RFC 3413 3.2 step 5: the sender has no write view. */
+			snmp_stats.in_bad_community_uses++;
+			status = (struct snmp_status){SNMP_ERR_AUTHORIZATION_ERROR, 0};
+			if (req->version == SNMP_VERSION_V1 &&
+			    !snmp_ber_reader_at_end(&req->varbinds)) {
+				/* RFC 1157 4.1.5: version 1 names a binding */
+				status.error_index = 1;
+			}
+		} else {
+			status = process_set(req, &w);
+		}
+		break;
+	default:
+		/* snmp_pdu_parse() lets no other type through. */
+		return -ENOTSUP;
+	}
+
+	if (status.error_status != SNMP_ERR_NO_ERROR) {
+		if (req->version == SNMP_VERSION_V1) {
+			/* RFC 3584 4.2.2.5: with the index of the binding */
+			status.error_status = v1_error_status(status.error_status);
+		} else if (status.error_status == SNMP_ERR_UNDO_FAILED) {
+			/* RFC 3416 4.2.5 */
+			status.error_index = 0;
+		} else {
+			/* The status stands */
+		}
+
+		/* An error response repeats the request's bindings, except a
+		 * tooBig of a later version, which carries none and also
+		 * takes the place of an error response that does not fit.
+		 * Version 1 has no response without the bindings, and a
+		 * GETBULK is never answered with tooBig, RFC 3416 4.2.3.
+		 */
+		s = bindings_start(req, head, status.error_index);
+		w.pos = s;
+		if (status.error_status == SNMP_ERR_TOO_BIG && req->version != SNMP_VERSION_V1) {
+			/* No bindings */
+		} else if (write_request_varbinds(&w, req) == 0) {
+			/* The bindings are written */
+		} else if (req->version != SNMP_VERSION_V1 &&
+			   req->pdu_type != SNMP_BER_TAG_GET_BULK_REQUEST) {
+			status = (struct snmp_status){SNMP_ERR_TOO_BIG, 0};
+		} else {
+			snmp_stats.silent_drops++;
+			LOG_DBG("Dropping request whose bindings do not fit");
+			return -EMSGSIZE;
+		}
+	}
+
+	ret = snmp_ber_prepend_header(out, &s, SNMP_BER_TAG_SEQUENCE, w.pos - s);
+	if (ret == 0) {
+		ret = snmp_ber_prepend_int32(out, &s, status.error_index);
+	}
+
+	if (ret == 0) {
+		ret = snmp_ber_prepend_int32(out, &s, status.error_status);
+	}
+
+	if (ret == 0) {
+		ret = snmp_ber_prepend_int32(out, &s, req->request_id);
+	}
+
+	if (ret == 0) {
+		ret = snmp_ber_prepend_header(out, &s, SNMP_BER_TAG_RESPONSE, w.pos - s);
+	}
+
+	if (ret != 0) {
+		/* The head was sized for these headers. */
+		LOG_ERR("Response header does not fit");
+		return -EMSGSIZE;
+	}
+
+	*start = s;
+	*end = w.pos;
+
+	return 0;
+}
+
+/* A version 1 or 2c message: the community string selects the access. */
+static size_t process_community_message(struct snmp_ber_reader *msg, int32_t version, uint8_t *out,
+					size_t out_size, size_t *out_start)
+{
+	struct snmp_request req = {.version = version};
+	const uint8_t *community;
+	size_t community_len;
+	enum snmp_access access;
+	size_t head, start, end;
+	int ret;
+
+	if (snmp_ber_read_octets(msg, SNMP_BER_TAG_OCTET_STRING, &community, &community_len) != 0) {
+		snmp_stats.in_asn_parse_errs++;
+		LOG_DBG("Dropping malformed message");
+		return 0U;
+	}
+
+	/* RFC 1157 section 4.1: the community is checked before the PDU is
+	 * parsed, so nothing a sender without one supplies is decoded further.
+	 */
+	access = community_access(community, community_len);
+	if (access == SNMP_ACCESS_NONE) {
+		snmp_stats.in_bad_community_names++;
+		LOG_DBG("Dropping message with unknown community");
+		if (IS_ENABLED(CONFIG_SNMP_NOTIFICATIONS)) {
+			snmp_notify_authentication_failure();
+		}
+		return 0U;
+	}
+
+	ret = snmp_pdu_parse(msg, &req);
+	if (ret == -ENOTSUP) {
+		LOG_DBG("Dropping PDU type 0x%02x of a version %d message", req.pdu_type, version);
+		return 0U;
+	}
+
+	if (ret != 0) {
+		snmp_stats.in_asn_parse_errs++;
+		LOG_DBG("Dropping malformed message");
+		return 0U;
+	}
+
+	/* Space in front of the variable bindings for the headers that are
+	 * prepended once their content length is known.
+	 */
+	head = snmp_ber_sizeof_header(out_size) + snmp_ber_sizeof_int32(version) +
+	       snmp_ber_sizeof_octets(community_len) + snmp_pdu_head_size(&req, out_size);
+	if (head >= out_size) {
+		snmp_stats.silent_drops++;
+		return 0U;
+	}
+
+	if (snmp_pdu_respond(&req, access, out, out_size, head, &start, &end) != 0) {
+		return 0U;
+	}
+
+	ret = snmp_ber_prepend_octets(out, &start, SNMP_BER_TAG_OCTET_STRING, community,
+				      community_len);
+	if (ret == 0) {
+		ret = snmp_ber_prepend_int32(out, &start, version);
+	}
+
+	if (ret == 0) {
+		ret = snmp_ber_prepend_header(out, &start, SNMP_BER_TAG_SEQUENCE, end - start);
+	}
+
+	if (ret != 0) {
+		LOG_ERR("Response header does not fit");
+		return 0U;
+	}
+
+	*out_start = start;
+
+	return end - start;
+}
+
+size_t snmp_process_message(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_size,
+			    size_t *out_start)
+{
+	struct snmp_ber_reader outer, msg;
+	int32_t version;
+
+	snmp_stats.in_pkts++;
+
+	snmp_ber_reader_init(&outer, in, in_len);
+
+	/* The message is all that was received */
+	if (snmp_ber_read_sequence(&outer, SNMP_BER_TAG_SEQUENCE, &msg) != 0 ||
+	    !snmp_ber_reader_at_end(&outer) || snmp_ber_read_int32(&msg, &version) != 0) {
+		snmp_stats.in_asn_parse_errs++;
+		LOG_DBG("Dropping malformed message");
+		return 0U;
+	}
+
+	if (!version_supported(version)) {
+		snmp_stats.in_bad_versions++;
+		LOG_DBG("Dropping version %d message", version);
+		return 0U;
+	}
+
+	return process_community_message(&msg, version, out, out_size, out_start);
+}

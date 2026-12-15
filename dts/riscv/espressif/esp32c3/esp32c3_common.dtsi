@@ -159,6 +159,14 @@
 			ngpios = <26>;   /* 0..25 */
 		};
 
+		sdm0: sdm@60004f00 {
+			compatible = "espressif,esp32-sdm";
+			reg = <0x60004f00 0x40>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		xt_wdt: xt_wdt@60008004 {
 			compatible = "espressif,esp32-xt-wdt";
 			reg = <0x60008004 0x4>;
@@ -171,6 +179,15 @@
 		rtc_timer: rtc_timer@60008004 {
 			compatible = "espressif,esp32-rtc-timer";
 			reg = <0x60008004 0xc>;
+			clocks = <&clock ESP32_MODULE_MAX>;
+			interrupts = <RTC_CORE_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			status = "disabled";
+		};
+
+		rtc_wdt: watchdog@60008090 {
+			compatible = "espressif,esp32-rtc-wdt";
+			reg = <0x60008090 0x1c>;
 			clocks = <&clock ESP32_MODULE_MAX>;
 			interrupts = <RTC_CORE_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
@@ -270,6 +287,7 @@
 		systimer0: systimer@60023000 {
 			compatible = "espressif,esp32-systimer";
 			reg = <0x60023000 0x80>;
+			clock-frequency = <DT_FREQ_M(16)>;
 			interrupts = <SYSTIMER_TARGET0_EDGE_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
 			status = "okay";

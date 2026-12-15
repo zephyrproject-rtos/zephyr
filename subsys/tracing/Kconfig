@@ -484,9 +484,18 @@ config TRACING_NET_CORE
 
 config TRACING_GPIO
 	bool "Tracing GPIO"
-	default n
 	help
 	  Enable tracing GPIO.
+
+config TRACING_ZBUS
+	bool "Tracing zbus"
+	depends on ZBUS
+	default y
+	help
+	  Enable tracing zbus: channel publish, read, notify, claim and finish,
+	  each observer zbus notifies (including the listener callbacks),
+	  subscribers and message subscribers waiting for a notification, and
+	  async listener callbacks.
 
 config TRACING_IDLE
 	bool "Tracing Idle"

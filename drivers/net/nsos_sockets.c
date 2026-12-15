@@ -66,7 +66,7 @@ static struct k_spinlock nsos_polls_lock;
 
 static int nsos_socket_offload_init(const struct device *arg);
 
-static const struct offloaded_if_api nsos_iface_offload_api;
+static DEVICE_API(offloaded_if, nsos_iface_offload_api);
 
 NET_DEVICE_OFFLOAD_INIT(nsos_socket, "nsos_socket",
 			nsos_socket_offload_init,
@@ -625,6 +625,39 @@ static int sockaddr_from_nsos_mid(struct net_sockaddr *addr, net_socklen_t *addr
 
 		return 0;
 	}
+	case NSOS_MID_AF_UNIX: {
+		const struct nsos_mid_sockaddr_un *addr_un_mid =
+			(const struct nsos_mid_sockaddr_un *)addr_mid;
+		struct net_sockaddr_un addr_un;
+
+		memset(&addr_un, 0, sizeof(addr_un));
+		addr_un.sun_family = NET_AF_UNIX;
+		memcpy(addr_un.sun_path, addr_un_mid->sun_path,
+		       MIN(sizeof(addr_un.sun_path), sizeof(addr_un_mid->sun_path)));
+
+		memcpy(addr, &addr_un, MIN(*addrlen, sizeof(addr_un)));
+		*addrlen = sizeof(addr_un);
+
+		return 0;
+	}
+	case NSOS_MID_AF_PACKET: {
+		const struct nsos_mid_sockaddr_ll *addr_ll_mid =
+			(const struct nsos_mid_sockaddr_ll *)addr_mid;
+		struct net_sockaddr_ll addr_ll;
+
+		addr_ll.sll_family = NET_AF_PACKET;
+		addr_ll.sll_protocol = addr_ll_mid->sll_protocol;
+		addr_ll.sll_ifindex = addr_ll_mid->sll_ifindex;
+		addr_ll.sll_hatype = addr_ll_mid->sll_hatype;
+		addr_ll.sll_pkttype = addr_ll_mid->sll_pkttype;
+		addr_ll.sll_halen = addr_ll_mid->sll_halen;
+		memcpy(addr_ll.sll_addr, addr_ll_mid->sll_addr, sizeof(addr_ll.sll_addr));
+
+		memcpy(addr, &addr_ll, MIN(*addrlen, sizeof(addr_ll)));
+		*addrlen = sizeof(addr_ll);
+
+		return 0;
+	}
 	}
 
 	return -NSI_ERRNO_MID_EINVAL;
@@ -1047,7 +1080,15 @@ static ssize_t nsos_recvfrom(void *obj, void *buf, size_t len, int flags,
 		goto return_ret;
 	}
 
-	sockaddr_from_nsos_mid(addr, addrlen, addr_mid, addrlen_mid);
+	if (addr != NULL && addrlen != NULL) {
+		if (addrlen_mid == 0) {
+			*addrlen = 0;
+		} else if (sockaddr_from_nsos_mid(addr, addrlen, addr_mid, addrlen_mid) < 0) {
+			*addrlen = 0;
+		} else {
+			/* Peer address converted. */
+		}
+	}
 
 return_ret:
 	if (ret < 0) {
@@ -1060,8 +1101,75 @@ return_ret:
 
 static ssize_t nsos_recvmsg(void *obj, struct net_msghdr *msg, int flags)
 {
-	errno = ENOTSUP;
-	return -1;
+	struct nsos_socket *sock = obj;
+	struct nsos_mid_sockaddr_storage addr_storage_mid;
+	struct nsos_mid_sockaddr *addr_mid = (struct nsos_mid_sockaddr *)&addr_storage_mid;
+	struct nsos_mid_msghdr msg_mid;
+	struct nsos_mid_iovec *msg_iov;
+	int flags_mid;
+	int ret;
+
+	ret = socket_flags_to_nsos_mid(flags);
+	if (ret < 0) {
+		goto return_ret;
+	}
+
+	flags_mid = ret;
+
+	msg_iov = nsi_host_calloc(msg->msg_iovlen, sizeof(*msg_iov));
+	if (msg_iov == NULL) {
+		ret = -NSI_ERRNO_MID_ENOMEM;
+		goto return_ret;
+	}
+
+	for (size_t i = 0; i < msg->msg_iovlen; i++) {
+		msg_iov[i].iov_base = msg->msg_iov[i].iov_base;
+		msg_iov[i].iov_len = msg->msg_iov[i].iov_len;
+	}
+
+	msg_mid.msg_name = (msg->msg_name != NULL) ? addr_mid : NULL;
+	msg_mid.msg_namelen = (msg->msg_name != NULL) ? sizeof(addr_storage_mid) : 0U;
+	msg_mid.msg_iov = msg_iov;
+	msg_mid.msg_iovlen = msg->msg_iovlen;
+	msg_mid.msg_control = NULL;
+	msg_mid.msg_controllen = 0;
+	msg_mid.msg_flags = 0;
+
+	ret = nsos_poll_if_blocking(sock, ZSOCK_POLLIN, sock->recv_timeout, flags);
+	if (ret < 0) {
+		goto free_msg_iov;
+	}
+
+	ret = nsos_adapt_recvmsg(sock->poll.mid.fd, &msg_mid, flags_mid);
+	if (ret < 0) {
+		goto free_msg_iov;
+	}
+
+	if (msg->msg_name != NULL) {
+		if (msg_mid.msg_namelen == 0) {
+			msg->msg_namelen = 0;
+		} else if (sockaddr_from_nsos_mid(msg->msg_name, &msg->msg_namelen,
+						  addr_mid, msg_mid.msg_namelen) < 0) {
+			msg->msg_namelen = 0;
+		} else {
+			/* Peer address converted. */
+		}
+	}
+
+	/* No ancillary data comes from the host. */
+	msg->msg_controllen = 0;
+	msg->msg_flags = ((msg_mid.msg_flags & NSOS_MID_MSG_TRUNC) != 0) ? ZSOCK_MSG_TRUNC : 0;
+
+free_msg_iov:
+	nsi_host_free(msg_iov);
+
+return_ret:
+	if (ret < 0) {
+		errno = nsi_errno_from_mid(-ret);
+		return -1;
+	}
+
+	return ret;
 }
 
 static int socket_type_from_nsos_mid(int type_mid, int *type)
@@ -1159,8 +1267,8 @@ static int nsos_getsockopt_int(struct nsos_socket *sock, int nsos_mid_level, int
 		return -1;
 	}
 
-	err = nsos_adapt_getsockopt(sock->poll.mid.fd, NSOS_MID_SOL_SOCKET,
-				    NSOS_MID_SO_KEEPALIVE, optval, &nsos_mid_optlen);
+	err = nsos_adapt_getsockopt(sock->poll.mid.fd, nsos_mid_level,
+				    nsos_mid_optname, optval, &nsos_mid_optlen);
 	if (err) {
 		errno = nsi_errno_from_mid(-err);
 		return -1;
@@ -1286,6 +1394,10 @@ static int nsos_getsockopt(void *obj, int level, int optname,
 		case ZSOCK_SO_REUSEPORT:
 			return nsos_getsockopt_int(sock,
 						   NSOS_MID_SOL_SOCKET, NSOS_MID_SO_REUSEPORT,
+						   optval, optlen);
+		case ZSOCK_SO_BROADCAST:
+			return nsos_getsockopt_int(sock,
+						   NSOS_MID_SOL_SOCKET, NSOS_MID_SO_BROADCAST,
 						   optval, optlen);
 		case ZSOCK_SO_KEEPALIVE:
 			return nsos_getsockopt_int(sock,
@@ -1458,6 +1570,10 @@ static int nsos_setsockopt(void *obj, int level, int optname, const void *optval
 			return nsos_setsockopt_int(sock,
 						   NSOS_MID_SOL_SOCKET, NSOS_MID_SO_REUSEPORT,
 						   optval, optlen);
+		case ZSOCK_SO_BROADCAST:
+			return nsos_setsockopt_int(sock,
+						   NSOS_MID_SOL_SOCKET, NSOS_MID_SO_BROADCAST,
+						   optval, optlen);
 		case ZSOCK_SO_LINGER:
 			return nsos_setsockopt_int(sock,
 						   NSOS_MID_SOL_SOCKET, NSOS_MID_SO_LINGER,
@@ -1499,17 +1615,29 @@ static int nsos_setsockopt(void *obj, int level, int optname, const void *optval
 			return nsos_setsockopt_int(sock, NSOS_MID_IPPROTO_IP,
 						   NSOS_MID_IP_MULTICAST_LOOP, optval, optlen);
 		case ZSOCK_IP_ADD_MEMBERSHIP: {
-			const struct net_ip_mreqn *zmreqn = optval;
 			struct nsos_mid_ip_mreqn mreqn = {0};
 
-			if (optlen != sizeof(*zmreqn)) {
+			if (optval == NULL || (optlen != sizeof(struct net_ip_mreqn) &&
+					       optlen != sizeof(struct net_ip_mreq))) {
 				errno = EINVAL;
 				return -1;
 			}
 
-			memcpy(mreqn.imr_multiaddr, &zmreqn->imr_multiaddr,
-			       sizeof(mreqn.imr_multiaddr));
-			memcpy(mreqn.imr_address, &zmreqn->imr_address, sizeof(mreqn.imr_address));
+			if (optlen == sizeof(struct net_ip_mreqn)) {
+				const struct net_ip_mreqn *zmreqn = optval;
+
+				memcpy(mreqn.imr_multiaddr, &zmreqn->imr_multiaddr,
+				       sizeof(mreqn.imr_multiaddr));
+				memcpy(mreqn.imr_address, &zmreqn->imr_address,
+				       sizeof(mreqn.imr_address));
+			} else {
+				const struct net_ip_mreq *zmreq = optval;
+
+				memcpy(mreqn.imr_multiaddr, &zmreq->imr_multiaddr,
+				       sizeof(mreqn.imr_multiaddr));
+				memcpy(mreqn.imr_address, &zmreq->imr_interface,
+				       sizeof(mreqn.imr_address));
+			}
 			/* Pin the join to the represented host interface. */
 			mreqn.imr_ifindex = nsos_host_ifindex();
 
@@ -1521,7 +1649,8 @@ static int nsos_setsockopt(void *obj, int level, int optname, const void *optval
 			struct nsos_mid_ip_mreqn mreqn = {0};
 
 			if (optval == NULL || (optlen != sizeof(struct net_ip_mreqn) &&
-					       optlen != sizeof(struct net_ip_mreq))) {
+					       optlen != sizeof(struct net_ip_mreq) &&
+					       optlen != sizeof(struct net_in_addr))) {
 				errno = EINVAL;
 				return -1;
 			}
@@ -1998,7 +2127,7 @@ static int nsos_iface_enable(const struct net_if *iface, bool enabled)
 	return 0;
 }
 
-static const struct offloaded_if_api nsos_iface_offload_api = {
+static DEVICE_API(offloaded_if, nsos_iface_offload_api) = {
 	.iface_api.init = nsos_iface_api_init,
 	.enable = nsos_iface_enable,
 };

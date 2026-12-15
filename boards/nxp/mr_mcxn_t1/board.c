@@ -233,7 +233,7 @@ void board_early_init_hook(void)
 	CLOCK_AttachClk(kFRO_HF_DIV_to_FLEXCOMM9);
 #endif
 
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(os_timer))
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(ostimer0))
 	CLOCK_AttachClk(kCLK_1M_to_OSTIMER);
 #endif
 
@@ -350,11 +350,6 @@ void board_early_init_hook(void)
 	CLOCK_AttachClk(kMAIN_CLK_to_CLKOUT);
 	CLOCK_SetClkDiv(kCLOCK_DivClkOut, 25U);
 #endif
-#endif
-
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(vref))
-	CLOCK_EnableClock(kCLOCK_Vref);
-	SPC_EnableActiveModeAnalogModules(SPC0, kSPC_controlVref);
 #endif
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(lpadc0))

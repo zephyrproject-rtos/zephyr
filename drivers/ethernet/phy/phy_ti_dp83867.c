@@ -136,6 +136,8 @@ struct ti_dp83867_data {
 
 static int phy_ti_dp83867_read(const struct device *dev, uint16_t reg_addr, uint32_t *data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_dp83867_config *config = dev->config;
 	int ret;
 
@@ -152,6 +154,8 @@ static int phy_ti_dp83867_read(const struct device *dev, uint16_t reg_addr, uint
 
 static int phy_ti_dp83867_write(const struct device *dev, uint16_t reg_addr, uint32_t data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_dp83867_config *config = dev->config;
 	int ret;
 
@@ -286,6 +290,8 @@ static int phy_ti_dp83867_autonegotiate(const struct device *dev)
 
 static int phy_ti_dp83867_get_link(const struct device *dev, struct phy_link_state *state)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_dp83867_config *config = dev->config;
 	struct ti_dp83867_data *data = dev->data;
 	int ret;
@@ -416,6 +422,8 @@ done:
 static int phy_ti_dp83867_cfg_link(const struct device *dev, enum phy_link_speed speeds,
 				   enum phy_cfg_link_flag flags)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_dp83867_config *config = dev->config;
 	struct ti_dp83867_data *data = dev->data;
 	int ret;
@@ -507,6 +515,8 @@ done:
 
 static int phy_ti_dp83867_link_cb_set(const struct device *dev, phy_callback_t cb, void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ti_dp83867_data *data = dev->data;
 
 	data->cb = cb;
@@ -525,6 +535,9 @@ static void phy_ti_dp83867_monitor_work_handler(struct k_work *work)
 	struct ti_dp83867_data *data =
 		CONTAINER_OF(dwork, struct ti_dp83867_data, phy_monitor_work);
 	const struct device *dev = data->dev;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios)
 	const struct ti_dp83867_config *config = dev->config;
 #endif /* DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios) */
@@ -559,6 +572,8 @@ static void phy_ti_dp83867_monitor_work_handler(struct k_work *work)
 
 static int phy_ti_dp83867_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_dp83867_config *config = dev->config;
 	struct ti_dp83867_data *data = dev->data;
 	int ret;
@@ -712,8 +727,9 @@ static int phy_ti_dp83867_init(const struct device *dev)
 	}
 
 	ret = gpio_pin_interrupt_configure_dt(&config->interrupt_gpio, GPIO_INT_EDGE_TO_ACTIVE);
-
-	return ret;
+	if (ret < 0) {
+		return ret;
+	}
 
 skip_int_gpio:
 #endif /* DT_ANY_INST_HAS_PROP_STATUS_OKAY(int_gpios) */
@@ -760,7 +776,7 @@ static DEVICE_API(ethphy, ti_dp83867_phy_api) = {
                                                                                                    \
 	static struct ti_dp83867_data ti_dp83867_##n##_data;                                       \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &phy_ti_dp83867_init, NULL, &ti_dp83867_##n##_data,               \
+	DEVICE_DT_INST_DEFINE(n, phy_ti_dp83867_init, NULL, &ti_dp83867_##n##_data,                \
 			      &ti_dp83867_##n##_config, POST_KERNEL, CONFIG_PHY_INIT_PRIORITY,     \
 			      &ti_dp83867_phy_api);
 

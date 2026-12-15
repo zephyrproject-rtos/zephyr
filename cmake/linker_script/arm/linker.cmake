@@ -84,9 +84,15 @@ zephyr_linker_memory(NAME IDT_LIST FLAGS wx START 0xFFFF8000    SIZE 2K)
 # If ROMSTART relocation is enabled, create a *separate* load/exec memory region
 # for the vector table. This must be separate for armlink,
 # otherwise moving .rom_start changes the LR base and drags .text with it.
-if(CONFIG_ROMSTART_RELOCATION_ROM)
+dt_has_chosen(DT_CHOSEN_ROMSTART_EXISTS PROPERTY "zephyr,romstart")
+if(CONFIG_ROMSTART_DEPRECATED_SET AND CONFIG_ROMSTART_RELOCATION_ROM)
   math(EXPR _romstart_size_bytes "${CONFIG_ROMSTART_REGION_SIZE} * 1024" OUTPUT_FORMAT HEXADECIMAL)
   zephyr_linker_memory(NAME ROMSTART FLAGS rx START ${CONFIG_ROMSTART_REGION_ADDRESS} SIZE ${_romstart_size_bytes})
+elseif(DT_CHOSEN_ROMSTART_EXISTS AND CONFIG_ROMSTART_RELOCATION_ROM)
+  dt_chosen(dt_chosen_romstart_path PROPERTY "zephyr,romstart")
+  dt_reg_addr(dt_romstart_address PATH "${dt_chosen_romstart_path}")
+  dt_prop(dt_romstart_region_raw PATH "${dt_chosen_romstart_path}" PROPERTY "zephyr,memory-region")
+  zephyr_string(SANITIZE dt_romstart_region "${dt_romstart_region_raw}")
 endif()
 
 dt_comp_path(paths COMPATIBLE "zephyr,memory-region")
@@ -104,8 +110,10 @@ else()
 endif()
 
 set(ROMSTART_ADDRESS ${rom_start})
-if(CONFIG_ROMSTART_RELOCATION_ROM)
+if(CONFIG_ROMSTART_DEPRECATED_SET AND CONFIG_ROMSTART_RELOCATION_ROM)
   set(ROMSTART_ADDRESS ${CONFIG_ROMSTART_REGION_ADDRESS})
+elseif(DT_CHOSEN_ROMSTART_EXISTS AND CONFIG_ROMSTART_RELOCATION_ROM)
+  set(ROMSTART_ADDRESS ${dt_romstart_address})
 endif()
 
 set(vector_table_min_size_arg)
@@ -120,13 +128,16 @@ if(CONFIG_CORTEX_M_NULL_POINTER_EXCEPTION)
 endif()
 
 zephyr_linker_group(NAME RAM_REGION VMA RAM LMA ROM_REGION)
-if(CONFIG_ROMSTART_RELOCATION_ROM)
+zephyr_linker_group(NAME RAM_NOLOAD_REGION VMA RAM LMA RAM SYMBOL SECTION)
+if(CONFIG_ROMSTART_DEPRECATED_SET AND CONFIG_ROMSTART_RELOCATION_ROM)
   zephyr_linker_group(NAME ROMSTART_REGION VMA ROMSTART LMA ROMSTART)
+elseif(DT_CHOSEN_ROMSTART_EXISTS AND CONFIG_ROMSTART_RELOCATION_ROM)
+  zephyr_linker_group(NAME ROMSTART_REGION VMA ${dt_romstart_region} LMA ${dt_romstart_region})
 endif()
 zephyr_linker_group(NAME TEXT_REGION GROUP ROM_REGION SYMBOL SECTION)
 zephyr_linker_group(NAME RODATA_REGION GROUP ROM_REGION)
 zephyr_linker_group(NAME DATA_REGION GROUP RAM_REGION SYMBOL SECTION)
-zephyr_linker_group(NAME NOINIT_REGION GROUP RAM_REGION SYMBOL SECTION)
+zephyr_linker_group(NAME NOINIT_REGION GROUP RAM_NOLOAD_REGION SYMBOL SECTION)
 
 # should go to a relocation.cmake - from include/linker/rel-sections.ld - start
 zephyr_linker_section(NAME  .rel.plt  HIDDEN)
@@ -143,7 +154,7 @@ zephyr_linker_section_configure(SECTION /DISCARD/ INPUT ".igot.plt")
 zephyr_linker_section_configure(SECTION /DISCARD/ INPUT ".got")
 zephyr_linker_section_configure(SECTION /DISCARD/ INPUT ".igot")
 
-if(CONFIG_ROMSTART_RELOCATION_ROM)
+if(CONFIG_ROMSTART_RELOCATION_ROM AND (CONFIG_ROMSTART_DEPRECATED_SET OR DT_CHOSEN_ROMSTART_EXISTS))
   # Put vectors into their own LR/ER rooted at ROMSTART.
   # Do NOT place this in ROM_REGION, or armlink will move the whole LR base.
   zephyr_linker_section(NAME .rom_start GROUP ROMSTART_REGION NOINPUT)
@@ -202,7 +213,7 @@ if(CONFIG_USERSPACE)
   zephyr_linker_symbol(SYMBOL "_app_smem_rom_start" EXPR "@__app_smem_group_load_start@")
 
 
-  zephyr_linker_section(NAME .bss GROUP RAM_REGION TYPE BSS)
+  zephyr_linker_section(NAME .bss GROUP RAM_NOLOAD_REGION TYPE BSS)
   zephyr_linker_section_configure(SECTION .bss INPUT COMMON)
   zephyr_linker_section_configure(SECTION .bss INPUT ".kernel_bss.*")
 
@@ -222,7 +233,7 @@ include(${COMMON_ZEPHYR_LINKER_DIR}/common-ram.cmake)
 include(${COMMON_ZEPHYR_LINKER_DIR}/kobject-data.cmake)
 
 if(NOT CONFIG_USERSPACE)
-  zephyr_linker_section(NAME .bss GROUP RAM_REGION TYPE BSS)
+  zephyr_linker_section(NAME .bss GROUP RAM_NOLOAD_REGION TYPE BSS)
   zephyr_linker_section_configure(SECTION .bss INPUT COMMON)
   zephyr_linker_section_configure(SECTION .bss INPUT ".kernel_bss.*")
   # As memory is cleared in words only, it is simpler to ensure the BSS
@@ -252,6 +263,8 @@ if(CONFIG_CPU_CORTEX_M_HAS_VTOR)
   else()
     pow2round(VECTOR_ALIGN)
   endif()
+elseif(CONFIG_CPU_AARCH32_CORTEX_A OR CONFIG_CPU_AARCH32_CORTEX_R)
+  set(VECTOR_ALIGN 32)
 endif()
 
 zephyr_linker_section_configure(
@@ -285,9 +298,10 @@ if(DEFINED chosen_dtcm)
   dt_node_has_status(status_result PATH ${chosen_dtcm} STATUS okay)
   if(${status_result})
     zephyr_linker_group(NAME DTCM_REGION VMA DTCM LMA ROM_REGION)
+    zephyr_linker_group(NAME DTCM_NOLOAD_REGION VMA DTCM LMA DTCM SYMBOL SECTION)
 
-    zephyr_linker_section(NAME .dtcm_bss GROUP DTCM_REGION ALIGN 4 TYPE BSS)
-    zephyr_linker_section(NAME .dtcm_noinit GROUP DTCM_REGION ALIGN 4 TYPE NOLOAD NOINIT)
+    zephyr_linker_section(NAME .dtcm_bss GROUP DTCM_NOLOAD_REGION ALIGN 4 TYPE BSS)
+    zephyr_linker_section(NAME .dtcm_noinit GROUP DTCM_NOLOAD_REGION ALIGN 4 TYPE NOLOAD NOINIT)
     zephyr_linker_section(NAME .dtcm_data GROUP DTCM_REGION ALIGN 4)
   endif()
 endif()

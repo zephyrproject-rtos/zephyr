@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 NXP
+ * Copyright 2024, 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -7,6 +7,24 @@
 #include <nxp/mcx/mcxc/pinctrl/MCXC444VLH-pinctrl.h>
 
 &pinctrl {
+	pinmux_flexio_spi: pinmux_flexio_spi {
+		group0 {
+			pinmux = <FXIO0_D5_PTE21>,
+				 <FXIO0_D6_PTD6>,
+				 <FXIO0_D7_PTD7>;
+			drive-strength = "low";
+			slew-rate = "fast";
+		};
+	};
+
+	pinmux_flexio_pwm: pinmux_flexio_pwm {
+		group0 {
+			pinmux = <FXIO0_D2_PTD2>;
+			drive-strength = "low";
+			slew-rate = "fast";
+		};
+	};
+
 	pinmux_adc0: pinmux_adc0 {
 		group0 {
 			pinmux = <ADC0_SE0_PTE20>,
@@ -51,6 +69,14 @@
 				 <TPM0_CH5_PTD5>;
 			drive-strength = "low";
 			slew-rate = "slow";
+		};
+	};
+
+	pinmux_cmp: pinmux_cmp {
+		group0 {
+			pinmux = <CMP0_IN0_PTC6>;
+			drive-strength = "high";
+			slew-rate = "fast";
 		};
 	};
 };

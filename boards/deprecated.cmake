@@ -13,35 +13,14 @@
 # https://docs.zephyrproject.org/latest/develop/api/api_lifecycle.html#deprecated,
 # so these aliases are eventually removed
 
-set(fvp_base_revc_2xaemv8a_DEPRECATED
-    fvp_base_revc_2xaem/v8a
+set(rak3112/esp32s3/procpu_DEPRECATED
+    rak3212/esp32s3/procpu
 )
-set(fvp_base_revc_2xaemv8a/fvp_base_revc_2xaemv8a/smp_DEPRECATED
-    fvp_base_revc_2xaem/v8a/smp
-)
-set(fvp_base_revc_2xaemv8a/fvp_base_revc_2xaemv8a/smp/ns_DEPRECATED
-    fvp_base_revc_2xaem/v8a/smp/ns
-)
-set(esp32s3_devkitm/esp32s3/procpu_DEPRECATED
-    esp32s3_devkitc/esp32s3/procpu
-)
-set(esp32s3_devkitm/esp32s3/appcpu_DEPRECATED
-    esp32s3_devkitc/esp32s3/appcpu
-)
-set(ubx_evk_iris_w1_fidelex/rw612_DEPRECATED
-    ubx_evk_iris_w1@fidelix/rw612
+set(rak3112/esp32s3/appcpu_DEPRECATED
+    rak3212/esp32s3/appcpu
 )
 set(it515xx_evb_DEPRECATED
     it51xxx_evb/it51526aw
-)
-set(weact_stm32h5_core_DEPRECATED
-    weact_stm32h562_core
-)
-set(ai_m62_12f_DEPRECATED
-    ai_m62_12f_kit
-)
-set(ai_wb2_12f_DEPRECATED
-    ai_wb2_12f_kit
 )
 set(bl54l15u_dvk/nrf54l15/cpuapp_DEPRECATED
     bl54l15_dvk/nrf54l15/cpuapp
@@ -49,8 +28,20 @@ set(bl54l15u_dvk/nrf54l15/cpuapp_DEPRECATED
 set(bl54l15u_dvk/nrf54l15/cpuflpr_DEPRECATED
     bl54l15_dvk/nrf54l15/cpuflpr
 )
+set(adafruit_feather_esp32/esp32/procpu_DEPRECATED
+    adafruit_feather_esp32_v2/esp32/procpu
+)
+set(adafruit_feather_esp32/esp32/appcpu_DEPRECATED
+    adafruit_feather_esp32_v2/esp32/appcpu
+)
 set(elemrv/elemrv_n_DEPRECATED
     elemrv_flask_n
+)
+set(rak3172/stm32wle5xx_DEPRECATED
+    rak3272s/stm32wle5xx
+)
+set(rak3172_DEPRECATED
+    rak3272s
 )
 set(adafruit_metro_rp2350/rp2350b/m33_DEPRECATED
     adafruit_metro_rp2350/rp2350b/m33_0
@@ -126,4 +117,28 @@ set(kit_psc3m6_evk_DEPRECATED
 )
 set(kit_psc3m6_evk/psc3m6ges3ahq1_DEPRECATED
     kit_psc3m6_eval/psc3m6ges3ahq1
+)
+set(tang_mega_138k_pro_dock/ae350_DEPRECATED
+    tang_mega_138k_pro_dock/ae350_a25
+)
+set(tang_mega_138k_pro_dock/ae350/demo_DEPRECATED
+    tang_mega_138k_pro_dock/ae350_a25/demo
+)
+set(adp_xc7k/ae350_DEPRECATED
+    adp_xc7k/ae350_a25
+)
+set(adp_xc7k/ae350/clic_DEPRECATED
+    adp_xc7k/ae350_d23/clic
+)
+set(stm32h7_renode_reference_board_DEPRECATED
+    stm32h7_renode_reference_platform
+)
+set(stm32h7_renode_reference_board/stm32h753xx_DEPRECATED
+    stm32h7_renode_reference_platform/stm32h753xx
+)
+set(rak11720/apollo3_blue_DEPRECATED
+    rak11722/apollo3_blue
+)
+set(rak11720_DEPRECATED
+    rak11722
 )

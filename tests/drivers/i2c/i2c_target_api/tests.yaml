@@ -14,6 +14,7 @@ tests:
       - disco_l475_iot1
       - esp32h2_devkitm
       - esp32s3_devkitc/esp32s3/procpu
+      - esp32s31_function_coreboard/esp32s31/hpcore
       - mr_canhubk3
       - nucleo_c071rb
       - nucleo_c5a3zg
@@ -24,9 +25,11 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
+      - nucleo_h7p5ii
       - nucleo_l073rz
       - nucleo_l152re
       - nucleo_l476rg
@@ -44,6 +47,9 @@ tests:
       - stm32l562e_dk
       - stm32n6570_dk/stm32n657xx/sb
       - stm32u083c_dk
+      - lp_mspm0g3519
+      - lp_mspm0g3507
+      - lp_mspm0l2228
     integration_platforms:
       - nucleo_h753zi
     extra_configs:
@@ -116,6 +122,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -147,6 +154,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -181,6 +189,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -217,6 +226,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -252,6 +262,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi

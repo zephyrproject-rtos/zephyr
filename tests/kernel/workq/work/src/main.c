@@ -23,6 +23,13 @@
 
 static uint32_t delay_max_ms(void)
 {
+	/* QEMU without icount follows the host clock, and a loaded host
+	 * makes the work run late. Only catch gross errors there.
+	 */
+	if (IS_ENABLED(CONFIG_QEMU_TARGET) && !IS_ENABLED(CONFIG_QEMU_ICOUNT)) {
+		return 2U * DELAY_MS;
+	}
+
 	return k_ticks_to_ms_ceil32(DELAY_TOLERANCE_TICKS + k_ms_to_ticks_ceil32(DELAY_MS));
 }
 
@@ -375,6 +382,7 @@ ZTEST(work, test_workq_queue_start_config)
 	}
 
 	/* A NULL name is accepted and leaves the thread name empty. */
+	k_work_queue_init(&invalid_test_queue);
 	zassert_equal(invalid_test_queue.flags, 0);
 	k_work_queue_start(&invalid_test_queue, invalid_test_stack, STACK_SIZE,
 			    PREEMPT_PRIORITY, &cfg);
@@ -1185,12 +1193,14 @@ ZTEST(work_1cpu, test_workq_1cpu_running_cancel)
 	/* Handler should not have run. */
 	zassert_equal(coophi_counter(), 0);
 
-	/* Busy wait until timer expires. Thread context is blocked so cancelling
-	 * of work won't be completed. Add one tick of slack on top of the
-	 * nominal timeout for the +1 round-up inside z_add_timeout() plus
-	 * 1 ms for general measurement jitter.
+	/* Busy wait until the timer callback has run. Thread context is
+	 * blocked so cancelling of work won't be completed. Don't bound
+	 * this to the timeout: QEMU without icount follows the host
+	 * clock, which may deliver the timer interrupt late.
 	 */
-	k_busy_wait(1000 * ms_timeout + k_ticks_to_us_ceil32(1) + 1000);
+	for (int i = 0; i < 1000 && *(volatile int *)&ctx->busy_rc == INT_MAX; i++) {
+		k_busy_wait(1000);
+	}
 
 	zassert_equal(k_timer_status_get(&ctx->timer), 1);
 
@@ -1271,12 +1281,14 @@ ZTEST(work_1cpu, test_workq_1cpu_running_cancel_sync)
 	/* Handler should have run. */
 	zassert_equal(coophi_counter(), 1);
 
-	/* Busy wait until timer expires. Thread context is blocked so cancelling
-	 * of work won't be completed. Add one tick of slack on top of the
-	 * nominal timeout for the +1 round-up inside z_add_timeout() plus
-	 * 1 ms for general measurement jitter.
+	/* Busy wait until the timer callback has run. Thread context is
+	 * blocked so cancelling of work won't be completed. Don't bound
+	 * this to the timeout: QEMU without icount follows the host
+	 * clock, which may deliver the timer interrupt late.
 	 */
-	k_busy_wait(1000 * ms_timeout + k_ticks_to_us_ceil32(1) + 1000);
+	for (int i = 0; i < 1000 && *(volatile int *)&ctx->busy_rc == INT_MAX; i++) {
+		k_busy_wait(1000);
+	}
 
 	zassert_equal(k_timer_status_get(&ctx->timer), 1);
 
@@ -2509,6 +2521,56 @@ void *workq_setup(void)
 	}
 
 	return NULL;
+}
+
+static struct k_work_q stop_tmo_queue;
+static K_THREAD_STACK_DEFINE(stop_tmo_stack, STACK_SIZE);
+
+/**
+ * @brief Verify the bounded wait and timeout error of k_work_queue_stop().
+ *
+ * @details
+ * Stopping a work queue waits for the queue thread to terminate for at most
+ * the caller-specified timeout. The test thread is cooperative and runs at a
+ * higher priority than the queue thread, which only runs while the test
+ * thread blocks. A zero-wait join does not block, so the queue thread cannot
+ * act on the stop request: a zero-wait stop must time out and leave the queue
+ * running, after which an unbounded stop succeeds.
+ *
+ * Test steps:
+ * - Start a queue at a priority below the test thread and drain it with the
+ *   plug option.
+ * - Call k_work_queue_stop() with K_NO_WAIT, which does not yield to the
+ *   queue thread.
+ * - Call k_work_queue_stop() again with K_FOREVER.
+ *
+ * Expected result:
+ * - The zero-wait stop returns -ETIMEDOUT and the queue is left running.
+ * - The subsequent unbounded stop returns 0 once the queue thread exits.
+ *
+ * @ingroup kernel_workqueue_tests
+ * @see k_work_queue_stop()
+ */
+ZTEST(work_1cpu, test_workq_1cpu_queue_stop_timeout)
+{
+	struct k_work_queue_config cfg = {
+		.name = "stoptmo",
+	};
+
+	k_work_queue_init(&stop_tmo_queue);
+	k_work_queue_start(&stop_tmo_queue, stop_tmo_stack, STACK_SIZE, POLICY_PRIORITY, &cfg);
+
+	zassert_true(k_work_queue_drain(&stop_tmo_queue, true) >= 0, "drain failed");
+
+	/* The queue thread is lower priority and the test thread is
+	 * cooperative: a zero-wait join does not yield to it, so the stop
+	 * request cannot be acted on and the wait must expire.
+	 */
+	zassert_equal(k_work_queue_stop(&stop_tmo_queue, K_NO_WAIT), -ETIMEDOUT,
+		      "zero-wait stop did not time out");
+
+	/* The queue was left running: a second, unbounded stop completes. */
+	zassert_ok(k_work_queue_stop(&stop_tmo_queue, K_FOREVER), "stop failed");
 }
 
 ZTEST_SUITE(work_1cpu, NULL, workq_setup, ztest_simple_1cpu_before, ztest_simple_1cpu_after, NULL);

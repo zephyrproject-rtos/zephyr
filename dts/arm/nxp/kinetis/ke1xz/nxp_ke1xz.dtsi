@@ -1,5 +1,5 @@
 /*
- * Copyright 2024-2026 NXP
+ * SPDX-FileCopyrightText: Copyright 2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -16,6 +16,15 @@
 / {
 	chosen {
 		zephyr,flash-controller = &ftfe;
+	};
+
+	clocks {
+		osc32: osc32 {
+			compatible = "fixed-clock";
+			clock-frequency = <32768>;
+			#clock-cells = <0>;
+			status = "disabled";
+		};
 	};
 
 	cpus {
@@ -336,6 +345,22 @@
 			reg = <0x40061000 0x6>;
 			interrupts = <28 0>;
 			clk-divider = <0x0>;
+			status = "disabled";
+		};
+
+		trgmux0: trgmux@40062000 {
+			compatible = "nxp,trgmux";
+			reg = <0x40062000 0x1000>;
+			#mux-control-cells = <2>;
+			#mux-state-cells = <3>;
+			status = "disabled";
+		};
+
+		trgmux1: trgmux@40063000 {
+			compatible = "nxp,trgmux";
+			reg = <0x40063000 0x1000>;
+			#mux-control-cells = <2>;
+			#mux-state-cells = <3>;
 			status = "disabled";
 		};
 

@@ -91,12 +91,8 @@ else()
 endif()
 set(ZEPHYR_FINAL_EXECUTABLE zephyr_final)
 
-# Set some phony targets to collect dependencies
-set(SYSCALL_LIST_H_TARGET      syscall_list_h_target)
-set(DRIVER_VALIDATION_H_TARGET driver_validation_h_target)
-set(KOBJ_TYPES_H_TARGET        kobj_types_h_target)
-set(DEVICE_API_LD_TARGET       device_api_ld_target)
-set(PARSE_SYSCALLS_TARGET      parse_syscalls_target)
+find_package(Deprecated COMPONENTS target_vars)
+
 # Backward compatibility: open-amp explicitly depends on OFFSETS_H_TARGET
 # which is redundant as zephyr_generated_headers already provides this to
 # all Zephyr libraries.  Remove once open-amp drops this.
@@ -270,6 +266,11 @@ if(NOT CONFIG_ARCH_IS_SET)
 None of the CONFIG_<arch> (e.g. CONFIG_X86) symbols are set. \
 Select one of them from the SOC_SERIES_* symbol or, lacking that, from the \
 SOC_* symbol.")
+endif()
+
+if(CONFIG_LIBC_SPEED_OPTIMIZED)
+  # the driver selects the C library build by the optimization flag of the link
+  set(LINKER_OPTIMIZATION_FLAG ${LINKER_OPTIMIZE_FOR_SPEED_FLAG})
 endif()
 
 # Apply the final optimization flag(s)
@@ -549,16 +550,38 @@ if(CONFIG_INSTRUMENTATION)
   zephyr_compile_options($<$<COMPILE_LANGUAGE:C>:$<TARGET_PROPERTY:compiler,func_instrumentation>>)
   zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:$<TARGET_PROPERTY:compiler,func_instrumentation>>)
 
+  # Exclude-list flags are GCC-only; Clang clears these properties. Only apply
+  # them when the toolchain actually provides a non-empty flag value.
+  get_property(INSTR_EXCL_FUNCS TARGET compiler PROPERTY func_instrumentation_exclude_function_list)
+  get_property(INSTR_EXCL_FILES TARGET compiler PROPERTY func_instrumentation_exclude_file_list)
+
+  if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    if(CONFIG_INSTRUMENTATION_EXCLUDE_FUNCTION_LIST)
+      message(WARNING "CONFIG_INSTRUMENTATION_EXCLUDE_FUNCTION_LIST is not supported by Clang and will be ignored.")
+    endif()
+    if(CONFIG_INSTRUMENTATION_EXCLUDE_FILE_LIST)
+      message(WARNING "CONFIG_INSTRUMENTATION_EXCLUDE_FILE_LIST is not supported by Clang and will be ignored.")
+    endif()
+  endif()
+
   # @Intent: Enable function blocklist for the instrumentation subsystem
-  if(CONFIG_INSTRUMENTATION_EXCLUDE_FUNCTION_LIST)
+  if(CONFIG_INSTRUMENTATION_EXCLUDE_FUNCTION_LIST AND INSTR_EXCL_FUNCS)
     zephyr_compile_options($<$<COMPILE_LANGUAGE:C>:$<TARGET_PROPERTY:compiler,func_instrumentation_exclude_function_list>>)
     zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:$<TARGET_PROPERTY:compiler,func_instrumentation_exclude_function_list>>)
   endif()
 
   # @Intent: Enable file blocklist for the instrumentation subsystem
-  if(CONFIG_INSTRUMENTATION_EXCLUDE_FILE_LIST)
+  if(CONFIG_INSTRUMENTATION_EXCLUDE_FILE_LIST AND INSTR_EXCL_FILES)
     zephyr_compile_options($<$<COMPILE_LANGUAGE:C>:$<TARGET_PROPERTY:compiler,func_instrumentation_exclude_file_list>>)
     zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:$<TARGET_PROPERTY:compiler,func_instrumentation_exclude_file_list>>)
+  endif()
+
+  # @Intent: Never instrument the CMSIS intrinsics when the stack limit is
+  # enforced: their hooks run inside sequences that move PSPLIM and fault.
+  # Added on top of, not via, the user's exclude file list.
+  if(CONFIG_BUILTIN_STACK_GUARD)
+    zephyr_compile_options($<$<COMPILE_LANGUAGE:C>:$<TARGET_PROPERTY:compiler,func_instrumentation_exclude_cmsis>>)
+    zephyr_compile_options($<$<COMPILE_LANGUAGE:CXX>:$<TARGET_PROPERTY:compiler,func_instrumentation_exclude_cmsis>>)
   endif()
 endif()
 
@@ -930,7 +953,7 @@ add_custom_command(
 
 # The Makefile generator copies the rule above into every target that depends on its outputs.
 # Commands that read the json files also depend on this target, so the rule runs only once.
-add_custom_target(${PARSE_SYSCALLS_TARGET} DEPENDS ${syscalls_json} ${struct_tags_json})
+add_custom_target(parse_syscalls_target DEPENDS ${syscalls_json} ${struct_tags_json})
 
 # Make sure Picolibc is built before the rest of the system; there's no explicit
 # reference to any of the files as they're all picked up by various compiler
@@ -939,9 +962,9 @@ if(CONFIG_PICOLIBC_USE_MODULE)
   set(picolibc_dependency PicolibcBuild)
 endif()
 
-add_custom_target(${SYSCALL_LIST_H_TARGET} DEPENDS ${syscall_list_h} ${picolibc_dependency})
+add_custom_target(syscall_list_h_target DEPENDS ${syscall_list_h} ${picolibc_dependency})
 
-set_property(TARGET ${SYSCALL_LIST_H_TARGET}
+set_property(TARGET syscall_list_h_target
              APPEND PROPERTY
              ADDITIONAL_CLEAN_FILES
              ${CMAKE_CURRENT_BINARY_DIR}/include/generated/zephyr/syscalls
@@ -989,23 +1012,23 @@ add_custom_command(
   COMMAND
   ${LEGACY_SYSCALL_LIST_H_ARGS}
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-  DEPENDS ${syscalls_json} ${PARSE_SYSCALLS_TARGET}
+  DEPENDS ${syscalls_json} parse_syscalls_target
   )
 
 include(${ZEPHYR_BASE}/cmake/kobj.cmake)
 
 set(DRV_VALIDATION ${PROJECT_BINARY_DIR}/include/generated/zephyr/driver-validation.h)
 gen_kobject_list(
-  TARGET ${DRIVER_VALIDATION_H_TARGET}
+  TARGET driver_validation_h_target
   OUTPUTS ${DRV_VALIDATION}
   SCRIPT_ARGS --validation-output ${DRV_VALIDATION}
   INCLUDES ${struct_tags_json}
-  DEPENDS ${struct_tags_json} ${PARSE_SYSCALLS_TARGET}
+  DEPENDS ${struct_tags_json} parse_syscalls_target
   )
 
 gen_kobject_list_headers(
   INCLUDES ${struct_tags_json}
-  DEPENDS ${struct_tags_json} ${PARSE_SYSCALLS_TARGET}
+  DEPENDS ${struct_tags_json} parse_syscalls_target
   )
 
 # Generate sections for kernel device subsystems
@@ -1039,11 +1062,11 @@ add_custom_command(
   DEPENDS
     ${ZEPHYR_BASE}/scripts/build/gen_iter_sections.py
     ${struct_tags_json}
-    ${PARSE_SYSCALLS_TARGET}
+    parse_syscalls_target
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   )
 
-add_custom_target(${DEVICE_API_LD_TARGET}
+add_custom_target(device_api_ld_target
                   DEPENDS ${DEVICE_API_LD_SECTIONS}
                           ${DEVICE_API_LINKER_SECTIONS_CMAKE}
 )
@@ -1051,10 +1074,10 @@ add_custom_target(${DEVICE_API_LD_TARGET}
 zephyr_linker_include_generated(CMAKE ${DEVICE_API_LINKER_SECTIONS_CMAKE})
 
 add_dependencies(zephyr_interface
-  ${SYSCALL_LIST_H_TARGET}
-  ${DRIVER_VALIDATION_H_TARGET}
-  ${KOBJ_TYPES_H_TARGET}
-  ${DEVICE_API_LD_TARGET}
+  syscall_list_h_target
+  driver_validation_h_target
+  kobj_types_h_target
+  device_api_ld_target
   )
 
 # Generate offsets.h from arch-specific offsets.c.
@@ -1067,7 +1090,6 @@ zephyr_constants_library(
   INCLUDES ${ARCH_DIR}/common/include
   DEPENDS heap_constants
 )
-set(OFFSETS_LIB offsets)
 
 zephyr_get_include_directories_for_lang(C ZEPHYR_INCLUDES)
 
@@ -1099,7 +1121,9 @@ foreach(zephyr_lib ${ZEPHYR_LIBS_PROPERTY})
       get_property(allow_empty TARGET ${zephyr_lib} PROPERTY ALLOW_EMPTY)
       if(NOT "${allow_empty}")
         message(WARNING
-          "No SOURCES given to Zephyr library: ${zephyr_lib}\nExcluding target from build."
+          "No SOURCES given to Zephyr library: ${zephyr_lib}\n"
+          "Excluding target from build.\n"
+          "Consider zephyr_library_amend() or ZEPHYR_CURRENT_LIBRARY for out-of-tree sources.\n"
         )
       endif()
       target_sources(${zephyr_lib} PRIVATE ${ZEPHYR_BASE}/misc/empty_file.c)

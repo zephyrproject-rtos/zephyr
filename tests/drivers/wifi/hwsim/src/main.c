@@ -567,3 +567,157 @@ ZTEST(hwsim, test_08_connect_wrong_password)
 }
 
 #endif /* CONFIG_NET_IPV4 */
+
+#define CONN_RESULT_LOG_MAX 8
+
+/*
+ * Every connect result seen on the STA, in order. The waiter above only keeps
+ * the latest one, which would hide the extra results these tests look for.
+ */
+struct conn_result_log {
+	struct net_mgmt_event_callback cb;
+	int count;
+	int status[CONN_RESULT_LOG_MAX];
+	int64_t first_ms;
+};
+
+static void conn_result_handler(struct net_mgmt_event_callback *cb, uint64_t event,
+				struct net_if *iface)
+{
+	struct conn_result_log *results = CONTAINER_OF(cb, struct conn_result_log, cb);
+	int status = -1;
+
+	if (iface != iface_sta || event != NET_EVENT_WIFI_CONNECT_RESULT) {
+		return;
+	}
+
+	if (cb->info != NULL && cb->info_length >= sizeof(int)) {
+		status = *(int *)cb->info;
+	}
+
+	if (results->count == 0) {
+		results->first_ms = k_uptime_get();
+	}
+
+	if (results->count < CONN_RESULT_LOG_MAX) {
+		results->status[results->count] = status;
+	}
+
+	results->count++;
+}
+
+/* Static logs, so a failed assert cannot leave a stack object registered */
+static void conn_result_log_start(struct conn_result_log *results)
+{
+	net_mgmt_del_event_callback(&results->cb);
+	memset(results, 0, sizeof(*results));
+	net_mgmt_init_event_callback(&results->cb, conn_result_handler,
+				     NET_EVENT_WIFI_CONNECT_RESULT);
+	net_mgmt_add_event_callback(&results->cb);
+}
+
+static void conn_result_log_stop(struct conn_result_log *results)
+{
+	net_mgmt_del_event_callback(&results->cb);
+}
+
+static void ap_stop(void)
+{
+	struct hwsim_waiter w;
+
+	hwsim_waiter_init(&w, iface_ap, NET_EVENT_WIFI_AP_DISABLE_RESULT);
+	net_mgmt(NET_REQUEST_WIFI_AP_DISABLE, iface_ap, NULL, 0);
+	hwsim_waiter_wait(&w, K_SECONDS(1));
+	hwsim_waiter_cleanup(&w);
+	k_sleep(K_MSEC(100));
+}
+
+static void ap_start(struct wifi_connect_req_params *params)
+{
+	struct hwsim_waiter w;
+
+	hwsim_waiter_init(&w, iface_ap, NET_EVENT_WIFI_AP_ENABLE_RESULT);
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_AP_ENABLE, iface_ap, params, sizeof(*params)), 0,
+		      "ap_enable request failed");
+	zassert_equal(hwsim_waiter_wait(&w, K_SECONDS(2)), 0, "AP enable event not received");
+	hwsim_waiter_cleanup(&w);
+}
+
+/* Short enough to keep the suite quick, long enough for several connect scans */
+#define TIMED_CONNECT_TIMEOUT_SEC 6
+
+/*
+ * Every connect scan misses, so the request must end with a single AP not
+ * found when its timeout expires, not one result per missed scan.
+ */
+ZTEST(hwsim, test_09_timed_connect_no_ap)
+{
+	static const uint8_t ssid[] = "ZephyrNoAp";
+	struct wifi_connect_req_params params = default_ap_params;
+	static struct conn_result_log results;
+	int64_t start;
+
+	ap_stop();
+
+	params.ssid = ssid;
+	params.ssid_length = sizeof(ssid) - 1;
+	params.timeout = TIMED_CONNECT_TIMEOUT_SEC;
+
+	conn_result_log_start(&results);
+	start = k_uptime_get();
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params)), 0,
+		      "connect request failed");
+
+	/* The timeout is polled once a second, then leave room for any stray result */
+	k_sleep(K_SECONDS(TIMED_CONNECT_TIMEOUT_SEC + 4));
+	conn_result_log_stop(&results);
+
+	zassert_equal(results.count, 1, "expected one connect result, got %d", results.count);
+	zexpect_equal(results.status[0], WIFI_STATUS_CONN_AP_NOT_FOUND,
+		      "expected AP not found, got %d", results.status[0]);
+	zexpect_true(results.first_ms - start >= (TIMED_CONNECT_TIMEOUT_SEC - 1) * MSEC_PER_SEC,
+		     "AP not found reported after %lld ms, before the timeout",
+		     results.first_ms - start);
+}
+
+/*
+ * The AP only shows up after the first connect scans have missed. The request
+ * must end with a single success, with no AP not found for the early misses.
+ */
+ZTEST(hwsim, test_10_timed_connect_late_ap)
+{
+	static const uint8_t ssid[] = "ZephyrLate";
+	struct wifi_connect_req_params params = default_ap_params;
+	static struct conn_result_log results;
+	int64_t deadline;
+
+	ap_stop();
+
+	params.ssid = ssid;
+	params.ssid_length = sizeof(ssid) - 1;
+	params.timeout = CONFIG_WIFI_HWSIM_CONNECT_TIMEOUT_SEC;
+
+	conn_result_log_start(&results);
+	zassert_equal(net_mgmt(NET_REQUEST_WIFI_CONNECT, iface_sta, &params, sizeof(params)), 0,
+		      "connect request failed");
+
+	k_sleep(K_SECONDS(4));
+	zexpect_equal(results.count, 0, "connect result before the AP was up: %d",
+		      results.status[0]);
+
+	params.timeout = 0;
+	ap_start(&params);
+
+	deadline = k_uptime_get() + (CONFIG_WIFI_HWSIM_CONNECT_TIMEOUT_SEC + 2) * MSEC_PER_SEC;
+	while (results.count == 0 && k_uptime_get() < deadline) {
+		k_sleep(K_MSEC(100));
+	}
+
+	/* Anything else from this request would follow the result closely */
+	k_sleep(K_SECONDS(2));
+	conn_result_log_stop(&results);
+
+	zassert_equal(results.count, 1, "expected one connect result, got %d", results.count);
+	zexpect_equal(results.status[0], WIFI_STATUS_CONN_SUCCESS, "expected success, got %d",
+		      results.status[0]);
+}

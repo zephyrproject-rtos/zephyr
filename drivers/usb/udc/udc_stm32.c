@@ -28,6 +28,7 @@
 
 #include "udc_common.h"
 #include <stm32_usb_common.h>
+#include <usb_dwc2_hw.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(udc_stm32, CONFIG_UDC_DRIVER_LOG_LEVEL);
@@ -102,16 +103,16 @@ typedef PCD_HandleTypeDef		stm32_pcd_handle_t;
 #define STM32_PCD_PHY_EMBEDDED_HS	PCD_PHY_UTMI
 #endif /* CONFIG_STM32_HAL2 */
 
-#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_otghs)
-#define DT_DRV_COMPAT st_stm32_otghs
-#define UDC_STM32_IRQ_NAME     otghs
-#elif DT_HAS_COMPAT_STATUS_OKAY(st_stm32_otgfs)
-#define DT_DRV_COMPAT st_stm32_otgfs
-#define UDC_STM32_IRQ_NAME     otgfs
-#elif DT_HAS_COMPAT_STATUS_OKAY(st_stm32_usb)
-#define DT_DRV_COMPAT st_stm32_usb
-#define UDC_STM32_IRQ_NAME     usb
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_otghs) || DT_HAS_COMPAT_STATUS_OKAY(st_stm32_otgfs)
+#define UDC_STM32_TARGET_IP_OTG		1
+#endif /* st_stm32_otghs || st_stm32_otgfs */
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_usb)
+#define UDC_STM32_TARGET_IP_ST		1
 #endif
+
+#if defined(UDC_STM32_TARGET_IP_OTG) && defined(UDC_STM32_TARGET_IP_ST)
+#error "SoCs with both OTG and ST USB IP are not supported"
+#endif /* UDC_STM32_TARGET_IP_OTG && UDC_STM32_TARGET_IP_ST */
 
 /*
  * Returns the 'PCD_PHY_Module' value for 'usb_node', which
@@ -294,7 +295,7 @@ static stm32_status_t hal_udc_set_endpoint_receive(stm32_pcd_handle_t *hpcd, uin
 #endif /* CONFIG_STM32_HAL2 */
 }
 
-#if defined(USB) || defined(USB_DRD_FS)
+#if defined(UDC_STM32_TARGET_IP_ST)
 static stm32_status_t hal_udc_pma_config(stm32_pcd_handle_t *hpcd, uint16_t ep_addr,
 					 uint16_t ep_kind, uint32_t pma_address)
 {
@@ -304,7 +305,7 @@ static stm32_status_t hal_udc_pma_config(stm32_pcd_handle_t *hpcd, uint16_t ep_a
 	return HAL_PCDEx_PMAConfig(hpcd, ep_addr, ep_kind, pma_address);
 #endif /* CONFIG_STM32_HAL2 */
 }
-#endif /* USB || USB_DRD_FS */
+#endif /* UDC_STM32_TARGET_IP_ST */
 
 static stm32_status_t hal_udc_set_device_address(stm32_pcd_handle_t *hpcd, uint8_t address)
 {
@@ -403,6 +404,17 @@ void HAL_PCD_ResetCallback(stm32_pcd_handle_t *hpcd)
 					       STM32_PCD_EP_TYPE_CTRL);
 		__ASSERT_NO_MSG(status == HAL_OK);
 	}
+
+#if !defined(CONFIG_STM32_HAL2) && defined(UDC_STM32_TARGET_IP_OTG)
+	/*
+	 * HAL unmasks the OUT NAK IRQ on reset but never uses it. The resulting
+	 * IRQ storm can starve the threads that reply to host requests.
+	 */
+	USB_OTG_DeviceTypeDef *otg_dev =
+		(USB_OTG_DeviceTypeDef *)((uintptr_t)priv->pcd.Instance + USB_OTG_DEVICE_BASE);
+
+	stm32_reg_clear_bits(&otg_dev->DOEPMSK, USB_OTG_DOEPMSK_NAKM);
+#endif
 
 	udc_set_suspended(dev, false);
 	udc_submit_event(priv->dev, UDC_EVT_RESET, 0);
@@ -878,12 +890,7 @@ static void udc_stm32_thread_handler(void *arg1, void *arg2, void *arg3)
 	}
 }
 
-/*
- * NOTE: This will no longer work if a new SoC contains
- * both an instance of the ST USB IP and an instance of
- * of the ST OTGFS or ST OTGHS USB IPs.
- */
-#if defined(USB) || defined(USB_DRD_FS)
+#if defined(UDC_STM32_TARGET_IP_ST)
 static inline void udc_stm32_mem_init(const struct device *dev)
 {
 	struct udc_stm32_data *priv = udc_get_private(dev);
@@ -956,7 +963,7 @@ static int udc_stm32_ep_mem_config(const struct device *dev,
 
 	return 0;
 }
-#else
+#else /* UDC_STM32_TARGET_IP_ST */
 /*
  * Replacement for HAL_PCDEx_SetTxFiFo() which allows configuring
  * each endpoint's TxFIFO at an arbitrary location in USB SRAM.
@@ -1087,7 +1094,7 @@ static int udc_stm32_ep_mem_config(const struct device *dev,
 
 	return 0;
 }
-#endif
+#endif /* UDC_STM32_TARGET_IP_ST */
 
 /* Initializes ep_cfg->addr and ep_cfg->caps (except caps.mps) */
 static void udc_stm32_init_ep_addr_caps(struct udc_ep_config *ep_cfg, uint8_t ep_addr)
@@ -1106,12 +1113,12 @@ static void udc_stm32_init_ep_addr_caps(struct udc_ep_config *ep_cfg, uint8_t ep
 	if (ep_idx == 0u) {
 		ep_cfg->caps.control = 1;
 	} else {
-#if !DT_HAS_COMPAT_STATUS_OKAY(st_stm32_usb)
+#if defined(UDC_STM32_TARGET_IP_OTG)
 		/* OTG IP: non-control endpoints can be used in any mode */
 		ep_cfg->caps.bulk = 1;
 		ep_cfg->caps.interrupt = 1;
 		ep_cfg->caps.iso = 1;
-#else /* !DT_HAS_COMPAT_STATUS_OKAY(st_stm32_usb) */
+#else /* UDC_STM32_TARGET_IP_OTG */
 		/*
 		 * ST USB IP non-control endpoints allocation:
 		 *  - first ISO_OUT_EP_NUM accept isochronous OUT only
@@ -1132,7 +1139,7 @@ static void udc_stm32_init_ep_addr_caps(struct udc_ep_config *ep_cfg, uint8_t ep
 			ep_cfg->caps.bulk = 1;
 			ep_cfg->caps.interrupt = 1;
 		}
-#endif /* !DT_HAS_COMPAT_STATUS_OKAY(st_stm32_usb) */
+#endif /* UDC_STM32_TARGET_IP_OTG */
 	}
 }
 
@@ -1200,6 +1207,13 @@ int udc_stm32_init(const struct device *dev)
 		return -EIO;
 	}
 #endif /* CONFIG_STM32_HAL2 */
+
+	if (IS_ENABLED(CONFIG_UDC_STM32_OTG_ENABLE_ULPI_DELAY) &&
+	    cfg->selected_phy == STM32_PCD_PHY_EXTERNAL_ULPI) {
+		struct usb_dwc2_reg *const base = cfg->base;
+
+		stm32_reg_set_bits(&base->dcfg, USB_DWC2_DCFG_XCVRDLY);
+	}
 
 	if (HAL_PCD_Stop(&priv->pcd) != HAL_OK) {
 		return -EIO;
@@ -1365,7 +1379,7 @@ static int udc_stm32_host_wakeup(const struct device *dev)
 	}
 
 	/* Must be active from 1ms to 15ms as per reference manual. */
-	k_sleep(K_MSEC(2));
+	k_msleep(2);
 
 	status = hal_udc_remote_wakeup_stop(&priv->pcd);
 	if (status != HAL_OK) {
@@ -1539,16 +1553,14 @@ static int udc_stm32_ep_dequeue(const struct device *dev,
 	LOG_DBG("Dequeue ep 0x%02x", ep_cfg->addr);
 
 	/* TODO: abort OUT endpoints on OTG IP (needs HAL fix?) */
-	if (DT_HAS_COMPAT_STATUS_OKAY(st_stm32_usb) ||
-	    USB_EP_DIR_IS_IN(ep_cfg->addr)) {
+	if (IS_ENABLED(UDC_STM32_TARGET_IP_ST) || USB_EP_DIR_IS_IN(ep_cfg->addr)) {
 		status = hal_udc_abort_endpoint_transfer(&priv->pcd, ep_cfg->addr);
 		if (status != HAL_OK) {
 			LOG_ERR("Failed to abort endpoint 0x%02x", ep_cfg->addr);
 		}
 	}
 
-	if (DT_HAS_COMPAT_STATUS_OKAY(st_stm32_usb) ||
-	    USB_EP_DIR_IS_IN(ep_cfg->addr)) {
+	if (IS_ENABLED(UDC_STM32_TARGET_IP_ST) || USB_EP_DIR_IS_IN(ep_cfg->addr)) {
 		/*
 		 * On ST USB IP, there is no restriction on flush.
 		 * On ST OTG_FS/OTG_HS, the TxFIFOs are per-endpoint
@@ -1749,7 +1761,7 @@ static int udc_stm32_driver_preinit(const struct device *dev)
  * look similar to instance numbers so they fit nice as replacement.
  */
 #define UDC_STM32_DEFINE(node_id, phy_node, ord, _irq_name)					\
-	K_THREAD_STACK_DEFINE(CONCAT(udc, ord, _thr_stk), CONFIG_UDC_STM32_STACK_SIZE);		\
+	K_KERNEL_STACK_DEFINE(CONCAT(udc, ord, _thr_stk), CONFIG_UDC_STM32_STACK_SIZE);		\
 												\
 	static struct udc_ep_config CONCAT(udc, ord, _in_ep_cfg)				\
 		[DT_PROP(node_id, num_bidir_endpoints)];					\
@@ -1795,7 +1807,7 @@ static int udc_stm32_driver_preinit(const struct device *dev)
 		.selected_phy = UDC_STM32_NODE_PHY_ITFACE(node_id),				\
 		.selected_speed = UDC_STM32_NODE_SPEED(node_id),				\
 		.thread_stack = CONCAT(udc, ord, _thr_stk),					\
-		.thread_stack_size = K_THREAD_STACK_SIZEOF(CONCAT(udc, ord, _thr_stk)),		\
+		.thread_stack_size = K_KERNEL_STACK_SIZEOF(CONCAT(udc, ord, _thr_stk)),		\
 		.disconnect_gpio = GPIO_DT_SPEC_GET_OR(node_id, disconnect_gpios, {0}),		\
 		.ulpi_reset_gpio = GPIO_DT_SPEC_GET_OR(phy_node, reset_gpios, {0}),		\
 	};											\

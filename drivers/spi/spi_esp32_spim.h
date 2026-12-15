@@ -31,6 +31,7 @@ struct spi_esp32_config {
 	bool use_iomux;
 	bool dma_enabled;
 	int dma_host;
+	uint8_t *dma_buf;
 #if defined(SOC_GDMA_SUPPORTED)
 	const struct device *dma_dev;
 	uint8_t dma_tx_ch;
@@ -74,6 +75,7 @@ struct spi_esp32_data {
 	size_t target_rx_seg_cnt;
 #endif
 	uint8_t dfs;
+	uint8_t word_size;
 	uint32_t clock_source_hz;
 #if CONFIG_PM
 	bool pm_policy_state_on;

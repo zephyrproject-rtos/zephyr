@@ -54,8 +54,12 @@ static void icm42605_convert_gyro(struct sensor_value *val,
 static inline void icm42605_convert_temp(struct sensor_value *val,
 					 int16_t raw_val)
 {
-	val->val1 = (((int64_t)raw_val * 100) / 207) + 25;
-	val->val2 = ((((int64_t)raw_val * 100) % 207) * 1000000) / 207;
+	/* raw_val * 100 and the remainder fraction both fit in int32, so the
+	 * conversion runs without the software 64-bit division helper. The
+	 * cast keeps the math 32 bits wide on targets where int is narrower.
+	 */
+	val->val1 = (((int32_t)raw_val * 100) / 207) + 25;
+	val->val2 = ((((int32_t)raw_val * 100) % 207) * 1000000) / 207;
 
 	if (val->val2 < 0) {
 		val->val1--;

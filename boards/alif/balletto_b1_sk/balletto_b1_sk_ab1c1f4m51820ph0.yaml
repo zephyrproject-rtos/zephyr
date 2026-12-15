@@ -8,3 +8,7 @@ arch: arm
 vendor: alif
 toolchain:
   - zephyr
+supported:
+  - crc
+  - gpio
+  - i2c

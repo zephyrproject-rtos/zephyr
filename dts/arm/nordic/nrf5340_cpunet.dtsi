@@ -106,6 +106,13 @@
 			};
 		};
 
+		reset: reset@41005000 {
+			compatible = "nordic,nrf-reset", "nordic,nrf-reset-reason";
+			reg = <0x41005000 0x1000>;
+			reset-reason-available;
+			status = "disabled";
+		};
+
 		radio: radio@41008000 {
 			compatible = "nordic,nrf-radio";
 			reg = <0x41008000 0x1000>;
@@ -121,9 +128,6 @@
 				status = "disabled";
 			};
 
-			/* Note: In the nRF Connect SDK the SoftDevice Controller
-			 * is added and set as the default Bluetooth Controller.
-			 */
 			bt_hci_controller: bt_hci_controller {
 				compatible = "zephyr,bt-hci-ll-sw-split";
 				status = "okay";
@@ -249,6 +253,7 @@
 			compatible = "nordic,nrf-uarte";
 			reg = <0x41013000 0x1000>;
 			interrupts = <19 NRF_DEFAULT_IRQ_PRIORITY>;
+			current-speed-is-enum;
 			status = "disabled";
 		};
 

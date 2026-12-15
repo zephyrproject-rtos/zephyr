@@ -14,11 +14,6 @@ choice CYW55500_MODULE
 	default CYW55513_MOD_PSE84_SOM
 endchoice
 
-# Heap Pool Size
-config HEAP_MEM_POOL_ADD_SIZE_BOARD
-	int
-	default 15000
-
 endif # WIFI
 
 if BT
@@ -45,6 +40,10 @@ endif
 
 config FLASH_FILL_BUFFER_SIZE
 	default 16 if FLASH
+
+# storage_partition_rram has a 16-byte erase block; use 4 KiB NVS sectors.
+configdefault SETTINGS_NVS_SECTOR_SIZE_MULT
+	default 256 if BOARD_KIT_PSE84_EVAL_PSE846GPS2DBZC4A_M33
 
 # The extended boot of PSE84 validates a 0x400-byte MCUBoot-format header
 # at the start of the first image. ROM_START_OFFSET reserves space in the

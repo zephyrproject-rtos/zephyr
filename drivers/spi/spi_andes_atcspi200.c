@@ -656,6 +656,8 @@ int spi_atcspi200_transceive(const struct device *dev,
 			const struct spi_buf_set *tx_bufs,
 			const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -667,6 +669,8 @@ int spi_atcspi200_transceive_async(const struct device *dev,
 				spi_callback_t cb,
 				void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, config, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif
@@ -674,6 +678,7 @@ int spi_atcspi200_transceive_async(const struct device *dev,
 int spi_atcspi200_release(const struct device *dev,
 			  const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct spi_atcspi200_data * const data = dev->data;
 
@@ -688,6 +693,8 @@ int spi_atcspi200_release(const struct device *dev,
 
 int spi_atcspi200_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_atcspi200_cfg * const cfg = dev->config;
 	struct spi_atcspi200_data * const data = dev->data;
 	int err = 0;
@@ -738,6 +745,9 @@ static DEVICE_API(spi, spi_atcspi200_api) = {
 static void spi_atcspi200_irq_handler(void *arg)
 {
 	const struct device * const dev = (const struct device *) arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_atcspi200_cfg * const cfg = dev->config;
 	struct spi_atcspi200_data * const data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -884,7 +894,7 @@ static void spi_atcspi200_irq_handler(void *arg)
 #define DMA_CHANNEL_CONFIG(id, dir)						\
 		DT_INST_DMAS_CELL_BY_NAME(id, dir, channel_config)
 
-#define SPI_DMA_CHANNEL_INIT(index, dir, dir_cap, src_dev, dest_dev)		\
+#define SPI_DMA_CHANNEL_INIT(index, dir, src_dev, dest_dev)			\
 	.dma_dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(index, dir)),	\
 	.channel =								\
 		DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),			\
@@ -922,15 +932,15 @@ static void spi_atcspi200_irq_handler(void *arg)
 					DMA_CHANNEL_CONFIG(index, dir)		\
 					)
 
-#define SPI_DMA_CHANNEL(id, dir, DIR, src, dest)				\
+#define SPI_DMA_CHANNEL(id, dir, src, dest)					\
 	.dma_##dir = {								\
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(id, dir),			\
-			(SPI_DMA_CHANNEL_INIT(id, dir, DIR, src, dest)),	\
+			(SPI_DMA_CHANNEL_INIT(id, dir, src, dest)),		\
 			(NULL))							\
 		},
 
 #else
-#define SPI_DMA_CHANNEL(id, dir, DIR, src, dest)
+#define SPI_DMA_CHANNEL(id, dir, src, dest)
 #endif
 
 #define SPI_BUSY_INIT .busy = false,
@@ -957,11 +967,11 @@ static void spi_atcspi200_irq_handler(void *arg)
 		SPI_CONTEXT_INIT_SYNC(spi_atcspi200_dev_data_##n, ctx),	\
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 		SPI_BUSY_INIT						\
-		SPI_DMA_CHANNEL(n, rx, RX, PERIPHERAL, MEMORY)		\
-		SPI_DMA_CHANNEL(n, tx, TX, MEMORY, PERIPHERAL)		\
+		SPI_DMA_CHANNEL(n, rx, PERIPHERAL, MEMORY)		\
+		SPI_DMA_CHANNEL(n, tx, MEMORY, PERIPHERAL)		\
 	};								\
 	static void spi_atcspi200_cfg_##n(void);			\
-	static struct spi_atcspi200_cfg spi_atcspi200_dev_cfg_##n = {	\
+	static const struct spi_atcspi200_cfg spi_atcspi200_dev_cfg_##n = { \
 		.cfg_func = spi_atcspi200_cfg_##n,			\
 		.base = DT_INST_REG_ADDR(n),				\
 		.irq_num = DT_INST_IRQN(n),				\

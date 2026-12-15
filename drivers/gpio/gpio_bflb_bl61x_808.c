@@ -61,7 +61,6 @@ LOG_MODULE_REGISTER(gpio_bflb_bl61x_808);
 
 #define GPIO_BFLB_FIFO_THRES		32
 #define GPIO_BFLB_FIFO_THRES_MARGIN	4
-#define GPIO_BFLB_FIFO_THRES_F		(128 - GPIO_BFLB_FIFO_THRES_MARGIN * 2)
 
 #define GPIO_BFLB_COUNT_GPIOS_IMPLX(n) + DT_PROP(n, ngpios)
 #define GPIO_BFLB_COUNT_GPIOS_IMPL0(n) DT_PROP(n, ngpios)
@@ -897,9 +896,16 @@ end:
 	return ret;
 }
 
+static inline uint32_t bl61x_wo_free_margin(void)
+{
+	uint32_t freesp = bl61x_wo_free();
+
+	return freesp > GPIO_BFLB_FIFO_THRES_MARGIN ? freesp - GPIO_BFLB_FIFO_THRES_MARGIN : 0;
+}
+
 int bl61x_wo_write(const uint16_t *const data, const size_t len)
 {
-	uint32_t freesp = bl61x_wo_free() - GPIO_BFLB_FIFO_THRES_MARGIN;
+	uint32_t freesp;
 	size_t left = len;
 	int ret;
 
@@ -907,6 +913,8 @@ int bl61x_wo_write(const uint16_t *const data, const size_t len)
 	if (ret != 0) {
 		return ret;
 	}
+
+	freesp = bl61x_wo_free_margin();
 
 	/* Avoid querying the space left too often, it causes peripheral to hiccup */
 	while (left) {
@@ -917,7 +925,7 @@ int bl61x_wo_write(const uint16_t *const data, const size_t len)
 		if (left) {
 			/* Wait a fraction of the time needed to process all toggles at max speed */
 			k_busy_wait(1);
-			freesp = bl61x_wo_free() - GPIO_BFLB_FIFO_THRES_MARGIN;
+			freesp = bl61x_wo_free_margin();
 		}
 	}
 
@@ -926,17 +934,20 @@ int bl61x_wo_write(const uint16_t *const data, const size_t len)
 	return 0;
 }
 
+/* Top the FIFO up with whatever space it has. The FIFO interrupt is level
+ * triggered while more than GPIO_BFLB_FIFO_THRES entries are free, so a fill
+ * that waited for an almost empty FIFO would re-enter the ISR without writing
+ * for most of the transfer, and leave only a few entries (microseconds) of
+ * slack for interrupt latency.
+ */
 static void bl61x_wo_write_async_fill(void)
 {
-	uint32_t freesp = bl61x_wo_free() - GPIO_BFLB_FIFO_THRES_MARGIN;
+	uint32_t freesp = bl61x_wo_free_margin();
 
-	while (freesp > GPIO_BFLB_FIFO_THRES_F && wo_data.left) {
-		for (size_t i = 0; i < freesp && wo_data.left; i++) {
-			sys_write32((uint32_t)wo_data.data[wo_data.len - wo_data.left],
-				GLB_BASE + GLB_GPIO_CFG144_OFFSET);
-			wo_data.left--;
-		}
-		freesp = bl61x_wo_free() - GPIO_BFLB_FIFO_THRES_MARGIN;
+	for (size_t i = 0; i < freesp && wo_data.left; i++) {
+		sys_write32((uint32_t)wo_data.data[wo_data.len - wo_data.left],
+			    GLB_BASE + GLB_GPIO_CFG144_OFFSET);
+		wo_data.left--;
 	}
 }
 

@@ -303,6 +303,39 @@ static void bdma_stm32_clear_channel_irq(const struct device *dev, uint32_t id)
 	bdma_stm32_clear_tc(dma, id);
 	bdma_stm32_clear_ht(dma, id);
 	stm32_bdma_clear_channel_irq(dma, id);
+	k_irq_clear_pending(config->irq_numbers[id]);
+}
+
+static void bdma_stm32_enable_channel_irq(const struct device *dev, uint32_t id)
+{
+	const struct bdma_stm32_config *config = dev->config;
+	BDMA_TypeDef *bdma = (BDMA_TypeDef *)(config->base);
+	struct bdma_stm32_channel *channel = &config->channels[id];
+	uint32_t ch = bdma_stm32_id_to_channel(id);
+
+	/* Always enable the transfer error interrupt */
+	LL_BDMA_EnableIT_TE(bdma, ch);
+
+	/* Enable transfer complete ISR if in non-cyclic mode or a callback is requested */
+	if (!channel->cyclic || channel->bdma_callback != NULL) {
+		LL_BDMA_EnableIT_TC(bdma, ch);
+	}
+
+	/* Enable Half-Transfer irq if circular mode is enabled and a callback is requested */
+	if (channel->cyclic && channel->bdma_callback != NULL) {
+		LL_BDMA_EnableIT_HT(bdma, ch);
+	}
+}
+
+static void bdma_stm32_disable_channel_irq(const struct device *dev, uint32_t id)
+{
+	const struct bdma_stm32_config *config = dev->config;
+	BDMA_TypeDef *bdma = (BDMA_TypeDef *)(config->base);
+	uint32_t ch = bdma_stm32_id_to_channel(id);
+
+	LL_BDMA_DisableIT_TE(bdma, ch);
+	LL_BDMA_DisableIT_TC(bdma, ch);
+	LL_BDMA_DisableIT_HT(bdma, ch);
 }
 
 static void bdma_stm32_irq_handler(const struct device *dev, uint32_t id)
@@ -311,6 +344,7 @@ static void bdma_stm32_irq_handler(const struct device *dev, uint32_t id)
 	BDMA_TypeDef *dma = (BDMA_TypeDef *)(config->base);
 	struct bdma_stm32_channel *channel;
 	uint32_t callback_arg;
+	int status;
 
 	__ASSERT_NO_MSG(id < config->max_channels);
 
@@ -339,7 +373,7 @@ static void bdma_stm32_irq_handler(const struct device *dev, uint32_t id)
 		if (!channel->hal_override) {
 			bdma_stm32_clear_ht(dma, id);
 		}
-		channel->bdma_callback(dev, channel->user_data, callback_arg, 0);
+		status = 0;
 	} else if (stm32_bdma_is_tc_irq_active(dma, id)) {
 		/* Circular buffer never stops receiving as long as peripheral is enabled */
 		if (!channel->cyclic) {
@@ -349,14 +383,17 @@ static void bdma_stm32_irq_handler(const struct device *dev, uint32_t id)
 		if (!channel->hal_override) {
 			bdma_stm32_clear_tc(dma, id);
 		}
-		channel->bdma_callback(dev, channel->user_data, callback_arg, 0);
+		status = 0;
 	} else {
 		LOG_ERR("Transfer Error.");
 		channel->busy = false;
 		bdma_stm32_dump_channel_irq(dev, id);
 		bdma_stm32_clear_channel_irq(dev, id);
-		channel->bdma_callback(dev, channel->user_data,
-				     callback_arg, -EIO);
+		status = -EIO;
+	}
+
+	if (channel->bdma_callback != NULL) {
+		channel->bdma_callback(dev, channel->user_data, callback_arg, status);
 	}
 }
 
@@ -651,8 +688,6 @@ int dma_stm32_zcfg_to_halcfg(const struct device *dma, const struct dma_config *
 		return ret;
 	}
 
-	hal_config->SrcBurstLength = zephyr_config->source_burst_length;
-	hal_config->DestBurstLength = zephyr_config->dest_burst_length;
 	hal_config->Request = zephyr_config->dma_slot;
 
 #ifdef DMA_FIFOMODE_DISABLE
@@ -899,15 +934,10 @@ static int bdma_stm32_configure(const struct device *dev,
 #endif
 	LL_BDMA_Init(bdma, bdma_stm32_id_to_channel(id), &BDMA_InitStruct);
 
-	LL_BDMA_EnableIT_TC(bdma, bdma_stm32_id_to_channel(id));
-
-	/* Enable Half-Transfer irq if circular mode is enabled */
-	if (channel->cyclic) {
-		LL_BDMA_EnableIT_HT(bdma, bdma_stm32_id_to_channel(id));
-	}
-
 	return ret;
 }
+
+static int bdma_stm32_start(const struct device *dev, uint32_t id);
 
 static int bdma_stm32_reload(const struct device *dev, uint32_t id,
 			     uint32_t src, uint32_t dst,
@@ -949,12 +979,8 @@ static int bdma_stm32_reload(const struct device *dev, uint32_t id,
 				     size / channel->dst_size);
 	}
 
-	/* When reloading the dma, the channel is busy again before enabling */
-	channel->busy = true;
-
-	stm32_bdma_enable_channel(bdma, id);
-
-	return 0;
+	/* STM32-specific historical quirk: reload() implies start() */
+	return bdma_stm32_start(dev, id);
 }
 
 static int bdma_stm32_start(const struct device *dev, uint32_t id)
@@ -978,6 +1004,7 @@ static int bdma_stm32_start(const struct device *dev, uint32_t id)
 	channel->busy = true;
 
 	bdma_stm32_clear_channel_irq(dev, id);
+	bdma_stm32_enable_channel_irq(dev, id);
 	stm32_bdma_enable_channel(bdma, id);
 
 	return 0;
@@ -988,6 +1015,7 @@ static int bdma_stm32_stop(const struct device *dev, uint32_t id)
 	const struct bdma_stm32_config *config = dev->config;
 	struct bdma_stm32_channel *channel = &config->channels[id];
 	BDMA_TypeDef *bdma = (BDMA_TypeDef *)(config->base);
+	unsigned int key;
 
 	if (id >= config->max_channels) {
 		return -EINVAL;
@@ -998,17 +1026,15 @@ static int bdma_stm32_stop(const struct device *dev, uint32_t id)
 		return 0;
 	}
 
-	/* Repeated stop : return now if channel is already stopped */
-	if (!stm32_bdma_is_enabled_channel(bdma, id)) {
-		return 0;
-	}
-
-	/* in bdma_stm32_configure, enabling is done regardless of defines */
-	LL_BDMA_DisableIT_TC(bdma, bdma_stm32_id_to_channel(id));
-	LL_BDMA_DisableIT_HT(bdma, bdma_stm32_id_to_channel(id));
-
-	bdma_stm32_disable_channel(bdma, id);
+	key = irq_lock();
+	bdma_stm32_disable_channel_irq(dev, id);
 	bdma_stm32_clear_channel_irq(dev, id);
+	irq_unlock(key);
+
+	/* The channel is already disabled after a transfer error or a repeated stop */
+	if (stm32_bdma_is_enabled_channel(bdma, id)) {
+		bdma_stm32_disable_channel(bdma, id);
+	}
 
 	/* Finally, flag channel as free */
 	channel->busy = false;
@@ -1094,9 +1120,16 @@ static DEVICE_API(dma, dma_funcs) = {
 #define BDMA_STM32_OFFSET_INIT(index)
 #endif /* CONFIG_DMAMUX_STM32 */
 
+#define BDMA_STM32_IRQ_NUMBER(i, index) DT_INST_IRQ_BY_IDX(index, i, irq)
+
 #define BDMA_STM32_INIT_DEV(index)						\
 	static struct bdma_stm32_channel					\
 		bdma_stm32_channels_##index[BDMA_STM32_##index##_CHANNEL_COUNT];\
+										\
+	static const uint16_t bdma_stm32_irq_numbers_##index[] = {		\
+		LISTIFY(BDMA_STM32_##index##_CHANNEL_COUNT,			\
+			BDMA_STM32_IRQ_NUMBER, (,), index)			\
+	};									\
 										\
 	const struct bdma_stm32_config bdma_stm32_config_##index = {		\
 		.pclken = STM32_DT_INST_CLOCK_INFO(index),			\
@@ -1104,6 +1137,7 @@ static DEVICE_API(dma, dma_funcs) = {
 		.base = DT_INST_REG_ADDR(index),				\
 		.support_m2m = DT_INST_PROP(index, st_mem2mem),			\
 		.max_channels = BDMA_STM32_##index##_CHANNEL_COUNT,		\
+		.irq_numbers = bdma_stm32_irq_numbers_##index,			\
 		.channels = bdma_stm32_channels_##index,			\
 		BDMA_STM32_OFFSET_INIT(index)					\
 	};									\

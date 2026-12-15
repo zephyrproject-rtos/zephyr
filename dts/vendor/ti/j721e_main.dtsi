@@ -5,6 +5,7 @@
 
 / {
 	main_gpio0: main-gpio0 {
+		compatible = "ti,davinci-gpio-nexus";
 		#gpio-cells = <2>;
 		gpio-map = <0 0 &main_gpio0_0 0 0>, <1 0 &main_gpio0_0 1 0>,
 			   <2 0 &main_gpio0_0 2 0>, <3 0 &main_gpio0_0 3 0>,
@@ -75,6 +76,7 @@
 	};
 
 	main_gpio1: main-gpio1 {
+		compatible = "ti,davinci-gpio-nexus";
 		#gpio-cells = <2>;
 		gpio-map = <0 0 &main_gpio1_0 0 0>, <1 0 &main_gpio1_0 1 0>,
 			   <2 0 &main_gpio1_0 2 0>, <3 0 &main_gpio1_0 3 0>,
@@ -99,6 +101,7 @@
 	};
 
 	main_gpio2: main-gpio2 {
+		compatible = "ti,davinci-gpio-nexus";
 		#gpio-cells = <2>;
 		gpio-map = <0 0 &main_gpio2_0 0 0>, <1 0 &main_gpio2_0 1 0>,
 			   <2 0 &main_gpio2_0 2 0>, <3 0 &main_gpio2_0 3 0>,
@@ -185,6 +188,7 @@
 	};
 
 	main_gpio3: main-gpio3 {
+		compatible = "ti,davinci-gpio-nexus";
 		#gpio-cells = <2>;
 		gpio-map = <0 0 &main_gpio3_0 0 0>, <1 0 &main_gpio3_0 1 0>,
 			   <2 0 &main_gpio3_0 2 0>, <3 0 &main_gpio3_0 3 0>,
@@ -209,6 +213,7 @@
 	};
 
 	main_gpio4: main-gpio4 {
+		compatible = "ti,davinci-gpio-nexus";
 		#gpio-cells = <2>;
 		gpio-map = <0 0 &main_gpio4_0 0 0>, <1 0 &main_gpio4_0 1 0>,
 			   <2 0 &main_gpio4_0 2 0>, <3 0 &main_gpio4_0 3 0>,
@@ -279,6 +284,7 @@
 	};
 
 	main_gpio5: main-gpio5 {
+		compatible = "ti,davinci-gpio-nexus";
 		#gpio-cells = <2>;
 		gpio-map = <0 0 &main_gpio5_0 0 0>, <1 0 &main_gpio5_0 1 0>,
 			   <2 0 &main_gpio5_0 2 0>, <3 0 &main_gpio5_0 3 0>,
@@ -303,6 +309,7 @@
 	};
 
 	main_gpio6: main-gpio6 {
+		compatible = "ti,davinci-gpio-nexus";
 		#gpio-cells = <2>;
 		gpio-map = <0 0 &main_gpio6_0 0 0>, <1 0 &main_gpio6_0 1 0>,
 			   <2 0 &main_gpio6_0 2 0>, <3 0 &main_gpio6_0 3 0>,
@@ -373,6 +380,7 @@
 	};
 
 	main_gpio7: main-gpio7 {
+		compatible = "ti,davinci-gpio-nexus";
 		#gpio-cells = <2>;
 		gpio-map = <0 0 &main_gpio7_0 0 0>, <1 0 &main_gpio7_0 1 0>,
 			   <2 0 &main_gpio7_0 2 0>, <3 0 &main_gpio7_0 3 0>,
@@ -394,6 +402,11 @@
 			   <34 0 &main_gpio7_1 2 0>, <35 0 &main_gpio7_1 3 0>;
 		gpio-map-mask = <0xffff 0x0>;
 		gpio-map-pass-thru = <0x0 0x1>;
+	};
+
+	main_pinctrl: pinctrl@11c000 {
+		compatible = "ti,k3-pinctrl";
+		reg = <0x0011c000 0x2b4>;
 	};
 
 	main_gpio0_0: gpio@600010 {
@@ -609,6 +622,138 @@
 		gpio-controller;
 		#gpio-cells = <2>;
 		ngpios = <4>;
+		status = "disabled";
+	};
+
+	main_i2c0: i2c0@2000000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02000000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c1: i2c1@2010000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02010000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c2: i2c2@2020000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02020000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c3: i2c3@2030000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02030000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c4: i2c4@2040000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02040000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c5: i2c5@2050000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02050000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_i2c6: i2c@2060000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x02060000 0x1000>;
+		clock-frequency = <100000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	main_timer12: timer@24c0000 {
+		compatible = "ti,am654-timer";
+		reg = <0x24c0000 0x70>;
+		status = "disabled";
+	};
+
+	main_timer13: timer@24d0000 {
+		compatible = "ti,am654-timer";
+		reg = <0x24d0000 0x70>;
+		status = "disabled";
+	};
+
+	main_timer14: timer@24e0000 {
+		compatible = "ti,am654-timer";
+		reg = <0x24e0000 0x70>;
+		status = "disabled";
+	};
+
+	main_timer15: timer@24f0000 {
+		compatible = "ti,am654-timer";
+		reg = <0x24f0000 0x70>;
+		status = "disabled";
+	};
+
+	main_uart0: uart@2800000 {
+		compatible = "ns16550";
+		reg = <0x02800000 0x100>;
+		clock-frequency = <48000000>;
+		reg-shift = <2>;
+		status = "disabled";
+	};
+
+	main_uart1: uart@2810000 {
+		compatible = "ns16550";
+		reg = <0x02810000 0x100>;
+		clock-frequency = <48000000>;
+		reg-shift = <2>;
+		status = "disabled";
+	};
+
+	main_uart2: uart@2820000 {
+		compatible = "ns16550";
+		reg = <0x02820000 0x100>;
+		clock-frequency = <48000000>;
+		reg-shift = <2>;
+		status = "disabled";
+	};
+
+	main_mbox0: mailbox@31f80000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x31f80000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox1: mailbox@31f81000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x31f81000 0x200>;
+		#mbox-cells = <1>;
+		status = "disabled";
+	};
+
+	main_mbox2: mailbox@31f82000 {
+		compatible = "ti,omap-mailbox";
+		reg = <0x31f82000 0x200>;
+		#mbox-cells = <1>;
 		status = "disabled";
 	};
 };

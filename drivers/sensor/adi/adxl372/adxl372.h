@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2018 Analog Devices Inc.
+ * Copyright (c) 2026 Daniel Kampert
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -8,6 +9,7 @@
 #define ZEPHYR_DRIVERS_SENSOR_ADXL372_ADXL372_H_
 
 #include <zephyr/drivers/sensor.h>
+#include <zephyr/drivers/sensor/adxl372.h>
 #include <zephyr/types.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
@@ -19,15 +21,23 @@
 #include <zephyr/rtio/rtio.h>
 #endif /* CONFIG_ADXL372_STREAM */
 
-#define DT_DRV_COMPAT adi_adxl372
+#if DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(adi_adxl372, spi) || \
+	DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(adi_adxl373, spi)
+#define ADXL372_BUS_SPI
+#endif
 
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+#if DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(adi_adxl372, i2c) || \
+	DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(adi_adxl373, i2c)
+#define ADXL372_BUS_I2C
+#endif
+
+#ifdef ADXL372_BUS_SPI
 #include <zephyr/drivers/spi.h>
-#endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(spi) */
+#endif /* ADXL372_BUS_SPI */
 
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
+#ifdef ADXL372_BUS_I2C
 #include <zephyr/drivers/i2c.h>
-#endif /* DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c) */
+#endif /* ADXL372_BUS_I2C */
 
 /*
  * ADXL372 registers definition
@@ -198,13 +208,6 @@ enum adxl372_axis {
 	ADXL372_Z_AXIS
 };
 
-enum adxl372_op_mode {
-	ADXL372_STANDBY,
-	ADXL372_WAKE_UP,
-	ADXL372_INSTANT_ON,
-	ADXL372_FULL_BW_MEASUREMENT
-};
-
 enum adxl372_bandwidth {
 	ADXL372_BW_200HZ,
 	ADXL372_BW_400HZ,
@@ -236,10 +239,15 @@ enum adxl372_odr {
 	ADXL372_ODR_6400HZ
 };
 
-enum adxl372_instant_on_th_mode {
-	ADXL372_INSTANT_ON_LOW_TH,
-	ADXL372_INSTANT_ON_HIGH_TH
+/* Parts handled by this driver, used as an index into adxl372_chip_info[] */
+enum adxl372_chip_id {
+	ADXL372_CHIP_ID,
+	ADXL373_CHIP_ID,
 };
+
+/* Acceleration and activity threshold scale factor, in mg/LSB */
+#define ADXL372_SCALE_MG	100
+#define ADXL373_SCALE_MG	200
 
 enum adxl372_wakeup_rate {
 	ADXL372_WUR_52ms,
@@ -250,6 +258,25 @@ enum adxl372_wakeup_rate {
 	ADXL372_WUR_4096ms,
 	ADXL372_WUR_8192ms,
 	ADXL372_WUR_24576ms
+};
+
+/* What differs between the parts handled by this driver */
+struct adxl372_chip_info {
+	/* Output data rate in Hz, indexed by enum adxl372_odr */
+	uint16_t odr_hz[ADXL372_ODR_6400HZ + 1];
+	/* Wake-up mode period in ms, indexed by enum adxl372_wakeup_rate */
+	uint16_t wur_period_ms[ADXL372_WUR_24576ms + 1];
+	/* Acceleration and activity threshold scale factor, in mg/LSB */
+	uint16_t scale_mg;
+	/* Decoded q31 sample shift, so that the full scale fits */
+	int8_t shift;
+};
+
+extern const struct adxl372_chip_info adxl372_chip_info[];
+
+enum adxl372_instant_on_th_mode {
+	ADXL372_INSTANT_ON_LOW_TH,
+	ADXL372_INSTANT_ON_HIGH_TH
 };
 
 enum adxl372_filter_settle {
@@ -292,6 +319,7 @@ struct adxl372_xyz_accel_data {
 	uint8_t is_fifo: 1;
 	uint8_t res: 7;
 #endif /* CONFIG_ADXL372_STREAM */
+	uint8_t chip_id;
 	int16_t x;
 	int16_t y;
 	int16_t z;
@@ -314,6 +342,7 @@ struct adxl372_data {
 	struct adxl372_fifo_config fifo_config;
 	enum adxl372_act_proc_mode act_proc_mode;
 	enum adxl372_odr odr;
+	enum adxl372_op_mode op_mode;
 #ifdef CONFIG_ADXL372_TRIGGER
 	struct gpio_callback gpio_cb;
 
@@ -344,16 +373,18 @@ struct adxl372_data {
 };
 
 struct adxl372_dev_config {
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
+#ifdef ADXL372_BUS_I2C
 	struct i2c_dt_spec i2c;
 #endif
-#if DT_ANY_INST_ON_BUS_STATUS_OKAY(spi)
+#ifdef ADXL372_BUS_SPI
 	struct spi_dt_spec spi;
 #endif
 	int (*bus_init)(const struct device *dev);
 #ifdef CONFIG_ADXL372_TRIGGER
 	struct gpio_dt_spec interrupt;
 #endif
+
+	uint8_t chip_id;
 
 	enum adxl372_bandwidth bw;
 	enum adxl372_hpf_corner hpf;
@@ -387,7 +418,8 @@ struct adxl372_fifo_data {
 	uint8_t has_y: 1;
 	uint8_t has_z: 1;
 	uint8_t int_status;
-	uint16_t accel_odr: 4;
+	uint16_t accel_odr: 3;
+	uint16_t chip_id: 1;
 	uint16_t fifo_byte_count: 12;
 	uint64_t timestamp;
 } __attribute__((__packed__));
@@ -412,19 +444,20 @@ int adxl372_trigger_set(const struct device *dev,
 int adxl372_init_interrupt(const struct device *dev);
 #endif /* CONFIG_ADXL372_TRIGGER */
 
+int adxl372_set_op_mode(const struct device *dev, enum adxl372_op_mode op_mode);
+
 #ifdef CONFIG_SENSOR_ASYNC_API
 int adxl372_get_accel_data(const struct device *dev, bool maxpeak,
 			   struct adxl372_xyz_accel_data *accel_data);
 void adxl372_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe);
 int adxl372_get_decoder(const struct device *dev, const struct sensor_decoder_api **decoder);
-void adxl372_accel_convert(struct sensor_value *val, int16_t sample);
+void adxl372_accel_convert(struct sensor_value *val, int16_t sample, uint8_t chip_id);
 #endif /* CONFIG_SENSOR_ASYNC_API */
 
 #ifdef CONFIG_ADXL372_STREAM
 int adxl372_configure_fifo(const struct device *dev, enum adxl372_fifo_mode mode,
 			   enum adxl372_fifo_format format, uint16_t fifo_samples);
 size_t adxl372_get_packet_size(const struct adxl372_dev_config *cfg);
-int adxl372_set_op_mode(const struct device *dev, enum adxl372_op_mode op_mode);
 #endif /* CONFIG_ADXL372_STREAM */
 
 #endif /* ZEPHYR_DRIVERS_SENSOR_ADXL372_ADXL372_H_ */

@@ -43,4 +43,20 @@
 			input-schmitt-enable;
 		};
 	};
+
+	sf2_3_default: sf2_3_default {
+		group1 {
+			pinmux = <GPIO25_SF2_CS>,
+				 <GPIO24_SF2_D1>,
+				 <GPIO28_SF2_D0>,
+				 <GPIO27_SF2_CLK>,
+				 <GPIO35_SF3_CS>,
+				 <GPIO34_SF3_D1>,
+				 <GPIO32_SF3_D0>,
+				 <GPIO36_SF3_CLK>;
+			bias-pull-up;
+			input-schmitt-enable;
+			drive-strength = <0>;
+		};
+	};
 };

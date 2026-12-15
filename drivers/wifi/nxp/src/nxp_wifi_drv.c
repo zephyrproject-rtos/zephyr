@@ -12,6 +12,7 @@
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/dns_resolve.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/wuc.h>
 #include <soc.h>
 #include <ethernet/eth_stats.h>
 #include <zephyr/logging/log.h>
@@ -401,9 +402,16 @@ int nxp_wifi_wlan_event_callback(enum wlan_event_reason reason, void *data)
 		break;
 #endif
 	case WLAN_REASON_FW_HANG:
-	case WLAN_REASON_FW_RESET:
 		LOG_DBG("WLAN: FW hang");
 		break;
+	case WLAN_REASON_FW_RESET:
+		LOG_DBG("WLAN: FW reset");
+		break;
+#ifdef CONFIG_NXP_WIFI_BG_SCAN
+	case WLAN_REASON_BGSCAN_NETWORK_NOT_FOUND:
+		LOG_WRN("WLAN: could not find the network in background scan");
+		break;
+#endif
 	default:
 		LOG_WRN("WLAN: Unknown Event: %d", reason);
 	}
@@ -655,6 +663,7 @@ static int nxp_wifi_start_ap(const struct device *dev,
 		       strlen(NXP_WIFI_UAP_NETWORK_NAME));
 
 		memcpy(nxp_wlan_uap_network.ssid, params->ssid, params->ssid_length);
+		nxp_wlan_uap_network.ssid_protection = params->ssid_protection;
 
 		if (params->channel == WIFI_CHANNEL_ANY) {
 			nxp_wlan_uap_network.channel = 0;
@@ -1168,6 +1177,8 @@ static int nxp_wifi_connect(const struct device *dev,
 		memcpy(nxp_wlan_network.ssid, params->ssid, params->ssid_length);
 
 		nxp_wlan_network.ssid_specific = 1;
+
+		nxp_wlan_network.ssid_protection = params->ssid_protection;
 
 		if (params->channel == WIFI_CHANNEL_ANY) {
 			nxp_wlan_network.channel = 0;
@@ -2308,7 +2319,16 @@ static int nxp_wifi_dev_init(const struct device *dev)
 	IRQ_CONNECT(IMU_IRQ_N, IMU_IRQ_P, WL_MCI_WAKEUP0_DriverIRQHandler, 0, 0);
 	IRQ_CONNECT(IMU_WAKEUP_IRQ_N, IMU_WAKEUP_IRQ_P, WL_MCI_WAKEUP_DONE0_DriverIRQHandler, 0, 0);
 #if (DT_INST_PROP(0, wakeup_source))
+#if DT_INST_NODE_HAS_PROP(0, wakeup_ctrls)
+	const struct wuc_dt_spec wakeup = WUC_DT_SPEC_INST_GET(0);
+	int ret = wuc_enable_wakeup_source_dt(&wakeup);
+
+	if (ret != 0) {
+		return ret;
+	}
+#else
 	NXP_ENABLE_WAKEUP_SIGNAL(IMU_IRQ_N);
+#endif
 #endif /* DT_INST_PROP */
 #else
 #ifdef CONFIG_PM_DEVICE
@@ -2646,7 +2666,7 @@ static const struct zep_wpa_supp_dev_ops nxp_wifi_drv_ops = {
 };
 #endif
 
-static const struct net_wifi_mgmt_offload nxp_wifi_sta_apis = {
+static DEVICE_API(wifi_native, nxp_wifi_sta_apis) = {
 	.wifi_iface.iface_api.init = nxp_wifi_sta_init,
 	.wifi_iface.set_config = nxp_wifi_set_config,
 	.wifi_iface.get_config = nxp_wifi_get_config,
@@ -2692,7 +2712,7 @@ static const struct wifi_mgmt_ops nxp_wifi_uap_mgmt = {
 DEFINE_WIFI_NM_INSTANCE(wifi_sap, &nxp_wifi_uap_mgmt);
 #endif
 
-static const struct net_wifi_mgmt_offload nxp_wifi_uap_apis = {
+static DEVICE_API(wifi_native, nxp_wifi_uap_apis) = {
 	.wifi_iface.iface_api.init = nxp_wifi_uap_init,
 	.wifi_iface.set_config = nxp_wifi_set_config,
 	.wifi_iface.get_config = nxp_wifi_get_config,

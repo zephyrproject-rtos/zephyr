@@ -105,6 +105,7 @@
 			psram0: psram0 {
 				compatible = "espressif,esp32-psram";
 				size = <0x0>;
+				vin-supply = <&ldo2>;
 			};
 		};
 
@@ -628,9 +629,18 @@
 			ngpios = <23>;
 		};
 
+		sdm0: sdm@500e0f00 {
+			compatible = "espressif,esp32-sdm";
+			reg = <0x500e0f00 0x28>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		systimer0: systimer@500e2000 {
 			compatible = "espressif,esp32-systimer";
 			reg = <0x500e2000 DT_SIZE_K(4)>;
+			clock-frequency = <DT_FREQ_M(16)>;
 			interrupts = <SYSTIMER_TARGET0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
 			status = "okay";
@@ -709,6 +719,15 @@
 			status = "disabled";
 		};
 
+		rtc_wdt: watchdog@50116000 {
+			compatible = "espressif,esp32-rtc-wdt";
+			reg = <0x50116000 DT_SIZE_K(1)>;
+			clocks = <&clock ESP32_MODULE_MAX>;
+			interrupts = <LP_WDT_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			status = "disabled";
+		};
+
 		lp_uart: uart@50121000 {
 			compatible = "espressif,esp32-lpuart";
 			reg = <0x50121000 DT_SIZE_K(4)>;
@@ -729,6 +748,20 @@
 			#size-cells = <0>;
 			interrupts = <LP_I2C_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
+			status = "disabled";
+		};
+
+		lp_i2s: i2s@50125000 {
+			compatible = "espressif,esp32-lp-i2s";
+			reg = <0x50125000 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupts = <LP_I2S_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			clocks = <&clock ESP32_LP_I2S0_MODULE>;
+			bck-pin = <4>;
+			ws-pin = <5>;
+			sd-pin = <6>;
 			status = "disabled";
 		};
 

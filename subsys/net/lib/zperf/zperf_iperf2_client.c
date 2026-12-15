@@ -19,7 +19,7 @@ LOG_MODULE_DECLARE(net_zperf, CONFIG_NET_ZPERF_LOG_LEVEL);
 
 #include "zperf_internal.h"
 #include "zperf_session.h"
-#include "zperf_udp_pacing.h"
+#include "zperf_pacing.h"
 
 #if defined(CONFIG_NET_UDP)
 
@@ -172,16 +172,21 @@ static int udp_upload(int sock, int port,
 	uint32_t packet_size = param->packet_size;
 	uint32_t rate_in_kbps = param->rate_kbps;
 	uint32_t packet_duration_us = zperf_packet_duration(packet_size, rate_in_kbps);
-	struct zperf_udp_pacer pacer;
+	struct zperf_pacer pacer;
 	uint64_t data_offset = 0U;
 	uint32_t nb_packets = 0U;
 	uint64_t usecs64;
 	int64_t start_time, end_time;
+	int64_t loop_time;
 	int64_t print_time;
 	uint32_t print_period;
 	bool is_mcast_pkt = false;
+	uint8_t *buf = udp_sample_packet;
+	uint8_t block_hdr[sizeof(struct zperf_udp_datagram) +
+			  sizeof(struct zperf_client_hdr_v1)] __aligned(4);
+	uint8_t *hdr_buf = udp_sample_packet;
+	int segments;
 	int ret;
-	int compensate_delay;
 
 	if (packet_size > PACKET_SIZE_MAX) {
 		NET_WARN("Packet size too large! max size: %u", PACKET_SIZE_MAX);
@@ -191,9 +196,19 @@ static int udp_upload(int sock, int port,
 		packet_size = header_size;
 	}
 
+	segments = zperf_udp_gso_setup(sock, param, packet_size, &buf);
+	if (segments < 0) {
+		return segments;
+	}
+
+	if (segments > 1) {
+		hdr_buf = block_hdr;
+		(void)memset(buf, 'z', (size_t)segments * packet_size);
+	}
+
 	/* Start the loop */
 	start_time = k_uptime_ticks();
-	zperf_udp_pacer_init(&pacer, packet_duration_us, start_time);
+	zperf_pacer_init(&pacer, packet_duration_us, start_time);
 	end_time = start_time + k_ms_to_ticks_ceil64(duration_in_ms);
 
 	/* Print log every seconds */
@@ -203,71 +218,92 @@ static int udp_upload(int sock, int port,
 	/* Default data payload */
 	(void)memset(udp_sample_packet, 'z', sizeof(udp_sample_packet));
 
-	do {
+	while (true) {
 		struct zperf_udp_datagram *datagram;
 		struct zperf_client_hdr_v1 *hdr;
 		uint32_t secs, usecs;
-		int64_t loop_time;
-		int32_t adjust;
 
 		/* Timestamp */
 		loop_time = k_uptime_ticks();
-
-		compensate_delay = zperf_udp_pacer_next(&pacer, loop_time, &adjust);
+		if (loop_time >= end_time) {
+			break;
+		}
 
 		usecs64 = param->unix_offset_us + k_ticks_to_us_floor64(loop_time - start_time);
 		secs = usecs64 / USEC_PER_SEC;
 		usecs = usecs64 % USEC_PER_SEC;
 
-		/* Fill the packet header */
-		datagram = (struct zperf_udp_datagram *)udp_sample_packet;
+		for (int i = 0; i < segments; i++) {
+			uint8_t *pkt = buf + i * packet_size;
 
-		datagram->id = net_htonl(nb_packets + 1);
-		datagram->tv_sec = net_htonl(secs);
-		datagram->tv_usec = net_htonl(usecs);
+			zperf_pacer_next(&pacer, loop_time);
 
-		hdr = (struct zperf_client_hdr_v1 *)(udp_sample_packet +
-						     sizeof(*datagram));
-		hdr->flags = 0;
-		hdr->num_of_threads = net_htonl(1);
-		hdr->port = net_htonl(port);
-		hdr->buffer_len = sizeof(udp_sample_packet) -
-			sizeof(*datagram) - sizeof(*hdr);
-		hdr->bandwidth = net_htonl(rate_in_kbps);
-		hdr->num_of_bytes = net_htonl(packet_size);
+			/* Fill the packet header */
+			datagram = (struct zperf_udp_datagram *)hdr_buf;
 
-		/* Load custom data payload if requested */
-		if (param->data_loader != NULL) {
-			ret = param->data_loader(param->data_loader_ctx, data_offset,
-				udp_sample_packet + header_size, packet_size - header_size);
-			if (ret < 0) {
-				NET_ERR("Failed to load data for offset %llu", data_offset);
-				return ret;
+			datagram->id = net_htonl(nb_packets + i + 1);
+			datagram->tv_sec = net_htonl(secs);
+			datagram->tv_usec = net_htonl(usecs);
+
+			hdr = (struct zperf_client_hdr_v1 *)(hdr_buf + sizeof(*datagram));
+			hdr->flags = 0;
+			hdr->num_of_threads = net_htonl(1);
+			hdr->port = net_htonl(port);
+			hdr->buffer_len = sizeof(udp_sample_packet) -
+				sizeof(*datagram) - sizeof(*hdr);
+			hdr->bandwidth = net_htonl(rate_in_kbps);
+			hdr->num_of_bytes = net_htonl(packet_size);
+
+			/* A datagram of a block may start unaligned, and the
+			 * sample packet is shared with other uploads, so the
+			 * header of a block datagram is built aside and copied.
+			 */
+			if (pkt != hdr_buf) {
+				memcpy(pkt, hdr_buf, MIN(header_size, packet_size));
 			}
+
+			/* Load custom data payload if requested */
+			if (param->data_loader != NULL) {
+				ret = param->data_loader(param->data_loader_ctx, data_offset,
+							 pkt + header_size,
+							 packet_size - header_size);
+				if (ret < 0) {
+					NET_ERR("Failed to load data for offset %llu",
+						data_offset);
+					goto release;
+				}
+			}
+			data_offset += packet_size - header_size;
 		}
-		data_offset += packet_size - header_size;
 
 		/* Send the packet */
-		ret = zsock_send(sock, udp_sample_packet, packet_size, 0);
+		ret = zsock_send(sock, buf, segments * packet_size, 0);
 		if (ret < 0) {
 			NET_ERR("Failed to send the packet (%d)", errno);
-			return -errno;
+			ret = -errno;
+			goto release;
 		} else {
-			nb_packets++;
+			nb_packets += segments;
 		}
 
 		if (IS_ENABLED(CONFIG_NET_ZPERF_LOG_LEVEL_DBG)) {
-			if (print_time >= loop_time) {
-				NET_DBG("nb_packets=%u\tdelay=%u\tadjust=%d",
-					nb_packets, (unsigned int)compensate_delay,
-					(int)adjust);
-				print_time += print_period;
+			if (loop_time >= print_time) {
+				NET_DBG("nb_packets=%u", nb_packets);
+				print_time = loop_time + print_period;
 			}
 		}
 
 		/* Wait */
-		zperf_udp_pacer_wait(compensate_delay);
-	} while (pacer.last_loop_time < end_time);
+		zperf_pacer_wait(&pacer, end_time);
+	}
+
+	ret = 0;
+
+release:
+	zperf_udp_gso_release(segments);
+	if (ret < 0) {
+		return ret;
+	}
 
 	end_time = k_uptime_ticks();
 	usecs64 = param->unix_offset_us + k_ticks_to_us_floor64(end_time - start_time);

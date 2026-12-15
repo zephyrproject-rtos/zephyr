@@ -274,6 +274,16 @@ ssize_t zcan_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 	return len;
 }
 
+static void zcan_recv_finish_pkt(struct net_pkt *pkt, int flags)
+{
+	/* A peeked packet stays queued: keep its reference and rewind it */
+	if ((flags & ZSOCK_MSG_PEEK) == 0) {
+		net_pkt_unref(pkt);
+	} else {
+		net_pkt_cursor_init(pkt);
+	}
+}
+
 static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 				 size_t max_len, int flags,
 				 struct net_sockaddr *src_addr,
@@ -288,6 +298,11 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 		timeout = K_NO_WAIT;
 	} else {
 		net_context_get_option(ctx, NET_OPT_RCVTIMEO, &timeout, NULL);
+	}
+
+	if (buf == NULL || max_len < sizeof(struct socketcan_frame)) {
+		errno = EINVAL;
+		return -1;
 	}
 
 	if (flags & ZSOCK_MSG_PEEK) {
@@ -331,7 +346,7 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 	}
 
 	if (net_pkt_read(pkt, (void *)&zframe, sizeof(zframe))) {
-		net_pkt_unref(pkt);
+		zcan_recv_finish_pkt(pkt, flags);
 
 		errno = EIO;
 		return -1;
@@ -341,7 +356,7 @@ static ssize_t zcan_recvfrom_ctx(struct net_context *ctx, void *buf,
 
 	socketcan_from_can_frame(&zframe, (struct socketcan_frame *)buf);
 
-	net_pkt_unref(pkt);
+	zcan_recv_finish_pkt(pkt, flags);
 
 	return recv_len;
 }
@@ -396,7 +411,7 @@ static bool is_already_attached(struct socketcan_filter *sfilter,
 
 static int close_socket(struct net_context *ctx)
 {
-	const struct canbus_api *api;
+	const struct canbus_driver_api *api;
 	struct net_if *iface;
 	const struct device *dev;
 
@@ -404,7 +419,7 @@ static int close_socket(struct net_context *ctx)
 	dev = net_if_get_device(iface);
 	api = dev->api;
 
-	if (!api || !api->close) {
+	if (api->close == NULL) {
 		return -ENOTSUP;
 	}
 
@@ -531,7 +546,7 @@ static int can_sock_getsockopt_vmeth(void *obj, int level, int optname,
 				     void *optval, net_socklen_t *optlen)
 {
 	if (level == NET_SOL_CAN_RAW) {
-		const struct canbus_api *api;
+		const struct canbus_driver_api *api;
 		struct net_if *iface;
 		const struct device *dev;
 
@@ -550,7 +565,7 @@ static int can_sock_getsockopt_vmeth(void *obj, int level, int optname,
 
 		api = dev->api;
 
-		if (!api || !api->getsockopt) {
+		if (api->getsockopt == NULL) {
 			errno = ENOTSUP;
 			return -1;
 		}
@@ -646,7 +661,7 @@ static void can_unregister_filters(struct net_if *iface,
 static int can_sock_setsockopt_vmeth(void *obj, int level, int optname,
 				     const void *optval, net_socklen_t optlen)
 {
-	const struct canbus_api *api;
+	const struct canbus_driver_api *api;
 	struct net_if *iface;
 	const struct device *dev;
 	int ret;
@@ -678,7 +693,7 @@ static int can_sock_setsockopt_vmeth(void *obj, int level, int optname,
 
 	api = dev->api;
 
-	if (!api || !api->setsockopt) {
+	if (api->setsockopt == NULL) {
 		errno = ENOTSUP;
 		return -1;
 	}

@@ -163,7 +163,13 @@ void board_early_init_hook(void)
 	CLOCK_AttachClk(kFRO12M_to_FLEXCOMM5);
 #endif
 
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(os_timer))
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(flexcomm6))
+	/* Configure input clock to be able to reach the datasheet specified SPI band rate. */
+	CLOCK_SetClkDiv(kCLOCK_DivFlexcom6Clk, 1u);
+	CLOCK_AttachClk(kFRO_HF_DIV_to_FLEXCOMM6);
+#endif
+
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(ostimer0))
 	CLOCK_AttachClk(kCLK_1M_to_OSTIMER);
 #endif
 
@@ -219,11 +225,6 @@ void board_early_init_hook(void)
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(flexcan1))
 	CLOCK_SetClkDiv(kCLOCK_DivFlexcan1Clk, 3U);
 	CLOCK_AttachClk(kPLL0_to_FLEXCAN1);
-#endif
-
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(vref))
-	CLOCK_EnableClock(kCLOCK_Vref);
-	SPC_EnableActiveModeAnalogModules(SPC0, kSPC_controlVref);
 #endif
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(lpadc0))

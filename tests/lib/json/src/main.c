@@ -46,7 +46,7 @@ struct test_struct {
 
 struct elt {
 	const char *name;
-	const char name_buf[10];
+	char name_buf[10];
 	int height;
 };
 
@@ -719,6 +719,26 @@ ZTEST(lib_json_test, test_json_limits)
 			  "Integer limits not encoded correctly");
 	zassert_true(!memcmp(&limits, &limits_decoded, sizeof(limits)),
 		     "Integer limits not decoded correctly");
+}
+
+ZTEST(lib_json_test, test_json_signed_integer_overflow)
+{
+	const char *const cases[] = {
+		"{\"int_max\":2147483648}",          "{\"int_min\":-2147483649}",
+		"{\"int_max\":4294967296}",          "{\"int_min\":-4294967296}",
+		"{\"int8_max\":4294967297}",         "{\"int16_max\":4294967297}",
+		"{\"int_max\":9223372036854775807}", "{\"int_min\":-9223372036854775808}",
+	};
+	struct test_int_limits decoded;
+	char payload[64];
+
+	for (size_t i = 0; i < ARRAY_SIZE(cases); i++) {
+		strcpy(payload, cases[i]);
+		int64_t ret = json_obj_parse(payload, strlen(payload), obj_limits_descr,
+					     ARRAY_SIZE(obj_limits_descr), &decoded);
+
+		zexpect_equal(ret, -ERANGE, "%s returned %lld", cases[i], (long long)ret);
+	}
 }
 
 ZTEST(lib_json_test, test_json_float)
@@ -1815,7 +1835,7 @@ ZTEST(lib_json_test, test_json_2dim_obj_arr_decoding)
 ZTEST(lib_json_test, test_json_string_array_size)
 {
 	int ret;
-	struct elt elt_ts;
+	struct elt elt_ts = {0};
 	char encoded[] = "{\"name_buf\":\"a12345678\"}";
 
 	ret = json_obj_parse(encoded, sizeof(encoded),
@@ -1831,7 +1851,7 @@ ZTEST(lib_json_test, test_json_string_array_size)
 ZTEST(lib_json_test, test_json_string_array_empty)
 {
 	int ret;
-	struct elt elt_ts;
+	struct elt elt_ts = {0};
 	char encoded[] = "{\"name_buf\":\"\"}";
 
 	ret = json_obj_parse(encoded, sizeof(encoded),
@@ -1846,7 +1866,7 @@ ZTEST(lib_json_test, test_json_string_array_empty)
 ZTEST(lib_json_test, test_json_string_array_max)
 {
 	int ret;
-	struct elt elt_ts;
+	struct elt elt_ts = {0};
 	char encoded[] = "{\"name_buf\":\"a123456789\"}";
 
 	ret = json_obj_parse(encoded, sizeof(encoded),

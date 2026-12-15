@@ -18,8 +18,8 @@
 
 	chosen {
 		zephyr,sram = &ddr1;
-		zephyr,console = &uart2;
-		zephyr,shell-uart = &uart2;
+		zephyr,console = &rpmsg0;
+		zephyr,shell-uart = &rpmsg0;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
 	};
@@ -32,7 +32,7 @@
 
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox1 0>, <&mbox1 1>;
+		mboxes = <&main_mbox1 0>, <&main_mbox1 1>;
 		mbox-names = "tx", "rx";
 	};
 
@@ -64,13 +64,13 @@
 	};
 };
 
-&i2c6 {
+&main_i2c6 {
 	pinctrl-0 = <&i2c6_scl_default &i2c6_sda_default>;
 	pinctrl-names = "default";
 	status = "okay";
 };
 
-&uart2 {
+&main_uart2 {
 	pinctrl-0 = <&uart2_tx_default &uart2_rx_default>;
 	pinctrl-names = "default";
 	current-speed = <115200>;

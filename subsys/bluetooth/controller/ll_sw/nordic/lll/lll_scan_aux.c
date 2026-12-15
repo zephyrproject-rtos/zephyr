@@ -128,8 +128,10 @@ uint8_t lll_scan_aux_setup(struct pdu_adv *pdu, uint8_t pdu_phy,
 	uint16_t window_size_us;
 	uint32_t aux_offset_us;
 	uint32_t overhead_us;
+	uint32_t aa_delay_us;
 	uint8_t *pri_dptr;
 	uint32_t pdu_us;
+	uint32_t aa_us;
 	uint8_t phy;
 
 	LL_ASSERT_DBG(pdu->type == PDU_ADV_TYPE_EXT_IND);
@@ -222,13 +224,12 @@ uint8_t lll_scan_aux_setup(struct pdu_adv *pdu, uint8_t pdu_phy,
 	overhead_us += EVENT_TICKER_RES_MARGIN_US;
 	overhead_us += EVENT_JITTER_US;
 
-	/* CPU execution overhead to setup the radio for reception plus the
-	 * minimum prepare tick offset. And allow one additional event in
-	 * between as overhead (say, an advertising event in between got closed
-	 * when reception for auxiliary PDU is being setup).
+	/* CPU execution overhead to setup the radio for reception. And allow
+	 * one additional event in between as overhead (say, an advertising
+	 * event in between got closed when reception for auxiliary PDU is being
+	 * setup).
 	 */
-	overhead_us += (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US +
-			HAL_TICKER_TICKS_TO_US(HAL_TICKER_CNTR_CMP_OFFSET_MIN)) << 1;
+	overhead_us += (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US) << 1;
 
 	/* Sufficient offset to ULL schedule the auxiliary PDU scan? */
 	if (aux_offset_us > overhead_us) {
@@ -238,14 +239,16 @@ uint8_t lll_scan_aux_setup(struct pdu_adv *pdu, uint8_t pdu_phy,
 	node_rx = ull_pdu_rx_alloc_peek(1);
 	LL_ASSERT_DBG(node_rx);
 
+	aa_us = radio_tmr_aa_get();
+	aa_delay_us = radio_rx_address_delay_get(pdu_phy, pdu_phy_flags_rx);
+	aa_delay_us += addr_us_get(pdu_phy);
+	LL_ASSERT_MSG(aa_us >= aa_delay_us, "aa_us %u < aa_delay_us %u", aa_us, aa_delay_us);
+
 	/* Store the lll context, aux_ptr and start of PDU in footer */
 	ftr = &(node_rx->rx_ftr);
 	ftr->param = param;
 	ftr->aux_ptr = aux_ptr;
-	ftr->radio_end_us = radio_tmr_end_get() -
-			    radio_rx_chain_delay_get(pdu_phy,
-						     pdu_phy_flags_rx) -
-			    pdu_us;
+	ftr->radio_end_us = aa_us - aa_delay_us;
 
 	radio_isr_set(setup_cb, node_rx);
 	radio_disable();
@@ -357,17 +360,22 @@ void lll_scan_aux_isr_aux_setup(void *param)
 	 */
 	aux_start_us = ftr->radio_end_us + aux_offset_us;
 	aux_start_us -= lll_radio_rx_ready_delay_get(phy_aux, PHY_FLAGS_S8);
-	aux_start_us -= window_widening_us;
 	aux_start_us -= EVENT_JITTER_US;
+	LL_ASSERT_ERR(aux_start_us > window_widening_us);
+	aux_start_us -= window_widening_us;
 
 	start_us = radio_tmr_start_us(0, aux_start_us);
 	if (IS_ENABLED(CONFIG_BT_CTLR_PROFILE_ISR)) {
+		uint32_t aa_us;
+
 		lll_prof_cputime_capture();
+
+		aa_us = radio_tmr_aa_get();
 
 		LL_ASSERT_MSG((start_us == (aux_start_us + 1U)),
 			      "%s: Radio ISR latency: %u us, CPU usage: %u"
-			      " aux_offset %u us, start_us %u != %u",
-			      __func__, lll_prof_latency_get(), lll_prof_cputime_get(),
+			      " aa_us %u us, aux_offset %u us, start_us %u != %u",
+			      __func__, lll_prof_latency_get(), lll_prof_cputime_get(), aa_us,
 			      aux_offset_us, start_us, (aux_start_us + 1U));
 	} else {
 		LL_ASSERT_ERR(start_us == (aux_start_us + 1U));
@@ -379,13 +387,14 @@ void lll_scan_aux_isr_aux_setup(void *param)
 	hcto += window_widening_us;
 	hcto += lll_radio_rx_ready_delay_get(phy_aux, PHY_FLAGS_S8);
 	hcto += window_size_us;
-	hcto += radio_rx_chain_delay_get(phy_aux, PHY_FLAGS_S8);
+	hcto += radio_rx_address_delay_get(phy_aux, PHY_FLAGS_S8);
 	hcto += addr_us_get(phy_aux);
 	radio_tmr_hcto_configure_abs(hcto);
 
-	/* capture end of Rx-ed PDU, extended scan to schedule auxiliary
-	 * channel chaining, create connection or to create periodic sync.
-	 */
+	/* capture aa to have aux_offset calculated */
+	radio_tmr_aa_capture();
+
+	/* capture end of Rx-ed PDU, for initiator to calculate first central event */
 	radio_tmr_end_capture();
 
 	/* scanner always measures RSSI */
@@ -580,12 +589,13 @@ sync_aux_prepare_done:
 	hcto = remainder_us + lll_aux->window_size_us;
 	hcto += radio_rx_ready_delay_get(lll_aux->phy, PHY_FLAGS_S8);
 	hcto += addr_us_get(lll_aux->phy);
-	hcto += radio_rx_chain_delay_get(lll_aux->phy, PHY_FLAGS_S8);
+	hcto += radio_rx_address_delay_get(lll_aux->phy, PHY_FLAGS_S8);
 	radio_tmr_hcto_configure(hcto);
 
-	/* capture end of Rx-ed PDU, extended scan to schedule auxiliary
-	 * channel chaining, create connection or to create periodic sync.
-	 */
+	/* capture aa to have aux_offset calculated */
+	radio_tmr_aa_capture();
+
+	/* capture end of Rx-ed PDU, for initiator to calculate first central event */
 	radio_tmr_end_capture();
 
 	/* scanner always measures RSSI */
@@ -671,8 +681,23 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 	 */
 	LL_ASSERT_DBG(next != curr);
 
+#if defined(CONFIG_BT_CENTRAL)
+	struct lll_scan_aux *lll_aux;
+	uint8_t is_lll_scan;
+
+	lll_aux = curr;
+	lll = ull_scan_aux_lll_parent_get(lll_aux, &is_lll_scan);
+	if ((is_lll_scan != 0U) && (lll->conn != NULL) && (lll->conn->central.initiated != 0U)) {
+		/* If a CONNECT_REQ PDU has been enqueued for transmission then initiator shall not
+		 * abort.
+		 */
+		return 0;
+	}
+
+#endif /* CONFIG_BT_CENTRAL */
+
 	lll = ull_scan_lll_is_valid_get(next);
-	if (lll) {
+	if (lll != NULL) {
 		/* Next event is scan context, let the current auxiliary scan
 		 * continue.
 		 */
@@ -690,6 +715,50 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 
 	/* NOTE: This is not a prepare being cancelled */
 	if (!prepare_param) {
+#if defined(CONFIG_BT_CENTRAL)
+		/* If a CONNECT_REQ PDU has been enqueued for transmission and the event is being
+		 * aborted, say by scan disable, then release reserved rx nodes that would be used
+		 * for connection complete and channel selection algorithm event.
+		 */
+		struct lll_scan_aux *lll_aux;
+		struct lll_scan *lll;
+		uint8_t is_lll_scan;
+
+		lll_aux = param;
+		lll = ull_scan_aux_lll_parent_get(lll_aux, &is_lll_scan);
+		if ((is_lll_scan != 0U) && (lll->conn != NULL) &&
+		    (lll->conn->central.initiated != 0U)) {
+			struct node_rx_ftr *ftr;
+			struct node_rx_pdu *rx;
+
+			/* Use the reserved/saved node rx for connection complete, release it */
+			rx = lll_aux->node_conn_rx;
+			LL_ASSERT_DBG(rx);
+			lll_aux->node_conn_rx = NULL;
+
+			ftr = &(rx->rx_ftr);
+
+			rx->hdr.type = NODE_RX_TYPE_RELEASE;
+			ull_rx_put(rx->hdr.link, rx);
+
+			/* Use the reserved/saved node rx for CSA event, release it */
+			rx = ftr->extra;
+			LL_ASSERT_DBG(rx);
+			rx->hdr.type = NODE_RX_TYPE_RELEASE;
+			ull_rx_put_sched(rx->hdr.link, rx);
+
+			/* `abort_cb` without `is_abort_cb` call happens for scan disable, and also
+			 * for `ll_radio_state_abort()`. Unless the connection creation is being
+			 * cancelled, try again with connection initiation, as is done when the
+			 * AUX_CONNECT_RSP is not received.
+			 */
+			if (lll->conn->central.cancelled == 0U) {
+				lll->conn->central.initiated = 0U;
+				lll->is_stop = 0U;
+			}
+		}
+#endif /* CONFIG_BT_CENTRAL */
+
 		/* Perform event abort here.
 		 * After event has been cleanly aborted, clean up resources
 		 * and dispatch event done.
@@ -980,6 +1049,7 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 {
 	struct node_rx_ftr *ftr;
 
+	bool tgta_resolved = false;
 	bool dir_report = false;
 
 	if (0) {
@@ -988,11 +1058,13 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 	} else if (lll->conn && !lll->conn->central.cancelled &&
 		   (pdu->adv_ext_ind.adv_mode & BT_HCI_LE_ADV_PROP_CONN) &&
 		   lll_scan_ext_tgta_check(lll, false, true, pdu,
-					   rl_idx, NULL)) {
+					   rl_idx, NULL, NULL)) {
 		struct lll_scan_aux *lll_aux_to_use;
+		uint32_t conn_win_offset_us;
 		struct node_rx_pdu *rx;
 		struct pdu_adv *pdu_tx;
 		uint32_t conn_space_us;
+		uint32_t pdu_rx_end_us;
 		struct ull_hdr *ull;
 		uint32_t pdu_end_us;
 		uint8_t init_tx_addr;
@@ -1072,10 +1144,17 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 
 		pdu_tx = radio_pkt_scratch_get();
 
-		lll_scan_prepare_connect_req(lll, pdu_tx, phy_aux,
-					     phy_aux_flags_rx, pdu->tx_addr,
-					     pdu->adv_ext_ind.ext_hdr.data,
-					     init_tx_addr, init_addr,
+		/* The end of the received PDU on air, and the offset of the
+		 * free time space for the first connection event.
+		 */
+		pdu_rx_end_us = radio_tmr_end_get() -
+				radio_rx_chain_delay_get(phy_aux, phy_aux_flags_rx);
+		conn_win_offset_us = radio_tmr_start_latency_get() + lll->conn_win_offset_us +
+				     radio_rx_ready_delay_get(phy_aux, PHY_FLAGS_S8);
+
+		lll_scan_prepare_connect_req(lll, pdu_tx, phy_aux, pdu_rx_end_us,
+					     conn_win_offset_us, pdu->tx_addr,
+					     pdu->adv_ext_ind.ext_hdr.data, init_tx_addr, init_addr,
 					     &conn_space_us);
 
 		radio_pkt_tx_set(pdu_tx);
@@ -1187,14 +1266,14 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		    (lll->lll_aux && !lll->lll_aux->state)) &&
 		   (pdu->adv_ext_ind.adv_mode & BT_HCI_LE_ADV_PROP_SCAN) &&
 		   lll_scan_ext_tgta_check(lll, false, false, pdu, rl_idx,
-					   &dir_report)) {
+					   &dir_report, NULL)) {
 #else /* !CONFIG_BT_CENTRAL */
 	} else if (lll && lll->type &&
 		   ((lll_aux && !lll_aux->state) ||
 		    (lll->lll_aux && !lll->lll_aux->state)) &&
 		   (pdu->adv_ext_ind.adv_mode & BT_HCI_LE_ADV_PROP_SCAN) &&
 		   lll_scan_ext_tgta_check(lll, false, false, pdu, rl_idx,
-					   &dir_report)) {
+					   &dir_report, NULL)) {
 #endif /* !CONFIG_BT_CENTRAL */
 		struct node_rx_pdu *rx;
 		struct pdu_adv *pdu_tx;
@@ -1288,10 +1367,9 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 				      node_rx);
 			lll->lll_aux->state = 1U;
 		}
+
 		ftr->ticks_anchor = radio_tmr_start_get();
-		ftr->radio_end_us = radio_tmr_end_get() -
-				    radio_rx_chain_delay_get(phy_aux,
-							     phy_aux_flags_rx);
+		ftr->radio_end_us = 0U;
 		ftr->rssi = (rssi_ready) ? radio_rssi_get() :
 			    BT_HCI_LE_RSSI_NOT_AVAILABLE;
 		ftr->scan_req = 1U;
@@ -1299,6 +1377,7 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 
 #if defined(CONFIG_BT_CTLR_PRIVACY)
 		ftr->rl_idx = irkmatch_ok ? rl_idx : FILTER_IDX_NONE;
+		ftr->direct_resolved = (rl_idx != FILTER_IDX_NONE);
 #endif /* CONFIG_BT_CTLR_PRIVACY */
 
 #if defined(CONFIG_BT_CTLR_EXT_SCAN_FP)
@@ -1326,12 +1405,12 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		   ((lll_aux && lll_aux->is_chain_sched) ||
 		    (lll->lll_aux && lll->lll_aux->is_chain_sched) ||
 		    lll_scan_ext_tgta_check(lll, false, false, pdu, rl_idx,
-					    &dir_report))) {
+					    &dir_report, &tgta_resolved))) {
 #else /* !CONFIG_BT_CENTRAL */
 	} else if ((lll_aux && lll_aux->is_chain_sched) ||
 		   (lll->lll_aux && lll->lll_aux->is_chain_sched) ||
 		   lll_scan_ext_tgta_check(lll, false, false, pdu, rl_idx,
-					   &dir_report)) {
+					   &dir_report, &tgta_resolved)) {
 #endif /* !CONFIG_BT_CENTRAL */
 
 		ftr = &(node_rx->rx_ftr);
@@ -1381,9 +1460,17 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 		(void)ull_pdu_rx_alloc();
 
 		ftr->ticks_anchor = radio_tmr_start_get();
-		ftr->radio_end_us = radio_tmr_end_get() -
-				    radio_rx_chain_delay_get(phy_aux,
-							     phy_aux_flags_rx);
+
+		uint32_t aa_delay_us;
+		uint32_t aa_us;
+
+		aa_us = radio_tmr_aa_get();
+		aa_delay_us = radio_rx_address_delay_get(phy_aux, phy_aux_flags_rx);
+		aa_delay_us += addr_us_get(phy_aux);
+		LL_ASSERT_MSG(aa_us >= aa_delay_us, "aa_us %u < aa_delay_us %u", aa_us,
+			      aa_delay_us);
+
+		ftr->radio_end_us = aa_us - aa_delay_us;
 		ftr->phy_flags = phy_aux_flags_rx;
 		ftr->rssi = (rssi_ready) ? radio_rssi_get() :
 			    BT_HCI_LE_RSSI_NOT_AVAILABLE;
@@ -1391,6 +1478,7 @@ static int isr_rx_pdu(struct lll_scan *lll, struct lll_scan_aux *lll_aux,
 
 #if defined(CONFIG_BT_CTLR_PRIVACY)
 		ftr->rl_idx = irkmatch_ok ? rl_idx : FILTER_IDX_NONE;
+		ftr->direct_resolved = (rl_idx != FILTER_IDX_NONE) || tgta_resolved;
 #endif /* CONFIG_BT_CTLR_PRIVACY */
 
 #if defined(CONFIG_BT_CTLR_EXT_SCAN_FP)
@@ -1444,6 +1532,11 @@ static void isr_tx(struct lll_scan_aux *lll_aux, void (*isr)(void *arg), void *p
 		node_rx_prof = lll_prof_reserve();
 	}
 
+	/* Call to ensure packet/event timer accumulates the elapsed time
+	 * under single timer use.
+	 */
+	(void)radio_is_tx_done();
+
 	/* Clear radio tx status and events */
 	lll_isr_tx_status_reset();
 
@@ -1479,14 +1572,15 @@ static void isr_tx(struct lll_scan_aux *lll_aux, void (*isr)(void *arg), void *p
 	hcto = radio_tmr_tifs_base_get() + EVENT_IFS_US +
 	       (EVENT_CLOCK_JITTER_US << 1) + RANGE_DELAY_US +
 	       HAL_RADIO_TMR_START_DELAY_US;
-	hcto += radio_rx_chain_delay_get(lll_aux->phy, PHY_FLAGS_S8);
+	hcto += radio_rx_address_delay_get(lll_aux->phy, PHY_FLAGS_S8);
 	hcto += addr_us_get(lll_aux->phy);
 	hcto -= radio_tx_chain_delay_get(lll_aux->phy, PHY_FLAGS_S8);
 	radio_tmr_hcto_configure(hcto);
 
-	/* capture end of Rx-ed PDU, extended scan to schedule auxiliary
-	 * channel chaining.
-	 */
+	/* capture aa to have aux_offset calculated */
+	radio_tmr_aa_capture();
+
+	/* capture end of Rx-ed PDU, for initiator to calculate first central event */
 	radio_tmr_end_capture();
 
 	/* scanner always measures RSSI */
@@ -1664,10 +1758,12 @@ static void isr_rx_connect_rsp(void *param)
 isr_rx_connect_rsp_do_close:
 	ull_rx_put_sched(rx->hdr.link, rx);
 
-	/* Check if LLL scheduled auxiliary PDU reception by scan
-	 * context or auxiliary PDU reception by aux context
+	/* Flush the Auxiliary PDU list if LLL scheduled auxiliary PDU reception by scan context, or
+	 * subsequent auxiliary PDU reception by LLL aux context.
 	 */
-	if (lll->is_aux_sched) {
+	const uint8_t is_aux_sched = lll->is_aux_sched;
+
+	if (is_aux_sched != 0U) {
 		struct node_rx_pdu *node_rx;
 
 		lll->is_aux_sched = 0U;
@@ -1682,7 +1778,12 @@ isr_rx_connect_rsp_do_close:
 		node_rx->rx_ftr.lll_aux = lll->lll_aux;
 
 		ull_rx_put_sched(node_rx->hdr.link, node_rx);
+	}
 
+	/* Put back to resume state if not being stopped due to connection creation or scan
+	 * disable. Otherwise, the radio event is done.
+	 */
+	if ((is_aux_sched != 0U) && (lll->is_stop == 0U)) {
 		radio_isr_set(lll_scan_isr_resume, lll);
 	} else {
 		radio_isr_set(isr_done, lll_aux);

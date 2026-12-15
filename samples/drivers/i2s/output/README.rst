@@ -18,7 +18,7 @@ Requirements
 ************
 
 The I2S device to be used by the sample is specified by defining
-a devicetree alias named ``i2s_tx``
+a devicetree alias named ``i2s-tx0``.
 
 This sample has been tested on :zephyr:board:`mimxrt1060_evk` (mimxrt1060_evkb)
 

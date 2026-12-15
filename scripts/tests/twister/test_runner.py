@@ -263,6 +263,10 @@ TESTDATA_1_2 = [
      False, False, TwisterStatus.PASS, None, False, False),
     (1, True, 'ERROR: region `FLASH\' overflowed by 123 MB',
      True,  True, TwisterStatus.SKIP, 'FLASH overflow', True, False),
+    (1, True, 'ERROR: region `ITCM\' overflowed by 752 bytes',
+     True,  True, TwisterStatus.SKIP, 'ITCM overflow', True, False),
+    (1, True, 'ERROR: region `DTCM\' overflowed by 2668 bytes',
+     True,  True, TwisterStatus.SKIP, 'DTCM overflow', True, False),
     (1, True, 'ld: region `sram0_0_seg\' overflowed by 90576 bytes',
      True,  True, TwisterStatus.SKIP, 'sram0_0_seg overflow', True, False),
     (1, True, 'Error: Image size (99 B) + trailer (1 B) exceeds requested size',
@@ -277,7 +281,8 @@ TESTDATA_1_2 = [
     ' expected_change_skip, expected_add_missing',
     TESTDATA_1_2,
     ids=['no error, no instance run', 'no error, instance run',
-         'error - region overflow', 'error - sram segment overflow',
+         'error - region overflow', 'error - itcm overflow',
+         'error - dtcm overflow', 'error - sram segment overflow',
          'error - image size exceed', 'error']
 )
 @pytest.mark.parametrize('sys_platform', TESTDATA_1_1)
@@ -1828,7 +1833,8 @@ def test_projectbuilder_cleanup_device_testing_artifacts(
     pb.cleanup_artifacts.assert_called_once_with(
         [os.path.join('zephyr', 'file.bin'),
          os.path.join('zephyr', 'runners.yaml'),
-         os.path.join('zephyr', 'edt.pickle')]
+         os.path.join('zephyr', 'edt.pickle'),
+         os.path.join('zephyr', 'log_dictionary.json')]
     )
     pb._sanitize_files.assert_called_once()
 
@@ -1868,6 +1874,7 @@ def test_projectbuilder_cleanup_device_testing_artifacts_sysbuild(
             os.path.join('zephyr', 'file.bin'),
             os.path.join('zephyr', 'runners.yaml'),
             os.path.join('zephyr', 'edt.pickle'),
+            os.path.join('zephyr', 'log_dictionary.json'),
             'domains.yaml',
             os.path.join('main', 'build.ninja'),
             os.path.join('main', 'CMakeCache.txt'),
@@ -1876,6 +1883,7 @@ def test_projectbuilder_cleanup_device_testing_artifacts_sysbuild(
             os.path.join('main', 'zephyr', '.config'),
             os.path.join('main', 'zephyr', 'runners.yaml'),
             os.path.join('main', 'zephyr', 'edt.pickle'),
+            os.path.join('main', 'zephyr', 'log_dictionary.json'),
             os.path.join('ipc_radio', 'build.ninja'),
             os.path.join('ipc_radio', 'CMakeCache.txt'),
             os.path.join('ipc_radio', 'CMakeFiles', 'rules.ninja'),
@@ -1883,6 +1891,7 @@ def test_projectbuilder_cleanup_device_testing_artifacts_sysbuild(
             os.path.join('ipc_radio', 'zephyr', '.config'),
             os.path.join('ipc_radio', 'zephyr', 'runners.yaml'),
             os.path.join('ipc_radio', 'zephyr', 'edt.pickle'),
+            os.path.join('ipc_radio', 'zephyr', 'log_dictionary.json'),
         ]
     )
     pb._sanitize_files.assert_called_once()

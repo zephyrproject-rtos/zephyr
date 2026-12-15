@@ -10,6 +10,7 @@ config WIFI_NM_WPA_SUPPLICANT
 	select POSIX_TIMERS
 	select POSIX_SIGNALS
 	select POSIX_API
+	select NET_INTERFACE_NAME
 	select XSI_SINGLE_PROCESS
 	select NET_SOCKETS
 	select NET_SOCKETS_PACKET
@@ -31,6 +32,7 @@ config ZVFS_OPEN_ADD_SIZE_WIFI_NM_WPA_SUPPLICANT
 
 config ZVFS_EVENTFD_ADD_SIZE_WIFI_NM_WPA_SUPPLICANT
 	int "Number of eventfds needed by hostap"
+	default 11 if WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE
 	default 8
 	help
 	  The WPA supplicant and hostapd allocate several zvfs eventfds, e.g. for
@@ -43,6 +45,8 @@ config WIFI_NM_WPA_SUPPLICANT_GLOBAL_HEAP
 	help
 	  Enable this option to use K_HEAP for memory allocations in supplicant.
 
+HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE = 1368
+
 if !WIFI_NM_WPA_SUPPLICANT_GLOBAL_HEAP
 config WIFI_NM_WPA_SUPPLICANT_HEAP
 	int "Dedicated memory pool for wpa_supplicant"
@@ -54,7 +58,13 @@ config WIFI_NM_WPA_SUPPLICANT_HEAP
 	def_int 72000 if WIFI_USAGE_MODE_STA_AP && WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 	def_int 60000 if WIFI_USAGE_MODE_STA_AP
 	def_int 67000 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
-	def_int 41808 if WIFI_NM_WPA_SUPPLICANT_AP
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 1)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP && WIFI_MGMT_AP_MAX_NUM_STA <= 1
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 4)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP && WIFI_MGMT_AP_MAX_NUM_STA <= 4
+	# More than 8 stations need a larger CONFIG_WIFI_NM_WPA_SUPPLICANT_HEAP
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 8)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP
 	def_int 40000 if WIFI_NM_MAX_MANAGED_INTERFACES=2
 	# 30K is mandatory, but might need more for long duration use cases
 	def_int 30000
@@ -66,13 +76,19 @@ config HEAP_MEM_POOL_ADD_SIZE_HOSTAP
 	def_int 60000 if WIFI_USAGE_MODE_STA_AP
 	def_int 55000 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 	def_int 80000 if WIFI_NM_WPA_SUPPLICANT_P2P
-	def_int 41808 if WIFI_NM_WPA_SUPPLICANT_AP
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 1)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP && WIFI_MGMT_AP_MAX_NUM_STA <= 1
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 4)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP && WIFI_MGMT_AP_MAX_NUM_STA <= 4
+	# More than 8 stations need a larger CONFIG_HEAP_MEM_POOL_SIZE
+	def_int $(add, 47912 ,$(mul, $(HOSTAP_PER_ASSOCIATED_STA_HEAP_SIZE), 8)) \
+		if WIFI_NM_WPA_SUPPLICANT_AP
 	# 30K is mandatory, but might need more for long duration use cases
 	def_int 30000
 
 config HEAP_MEM_POOL_ADD_SIZE_HOSTAP_STA_ENTERPRISE_CREDS
 	int "Heap size for the station enterprise credential copies"
-	default 12000 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
+	default 30000 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 	default 0
 	help
 	  Heap reserved for the copies of the enterprise certificates and keys
@@ -90,10 +106,11 @@ endif # WIFI_NM_WPA_SUPPLICANT_GLOBAL_HEAP
 
 config WIFI_NM_WPA_SUPPLICANT_THREAD_STACK_SIZE
 	int "Stack size for wpa_supplicant thread"
+	# P2P channel selection and group formation need a larger stack; includes headroom.
+	default 9200 if WIFI_NM_WPA_SUPPLICANT_P2P
 	# TODO: Providing higher stack size for Enterprise mode to fix stack
 	# overflow issues. Need to identify the cause for higher stack usage.
 	default 8600 if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE || WIFI_USAGE_MODE_STA_AP
-	default 8000 if WIFI_NM_WPA_SUPPLICANT_P2P
 	default 6300
 
 config WIFI_NM_WPA_SUPPLICANT_WQ_STACK_SIZE
@@ -193,10 +210,18 @@ config WIFI_NM_WPA_SUPPLICANT_WNM
 	bool "Wireless Network Management support"
 	default y
 
-config WIFI_NM_WPA_SUPPLICANT_RRM
-	bool "Radio Resource Management support"
-	default y
 endif
+
+config WIFI_NM_WPA_SUPPLICANT_RRM
+	bool "Radio Resource Management support" if WIFI_NM_WPA_SUPPLICANT_ADVANCED_FEATURES
+	default y if WIFI_NM_WPA_SUPPLICANT_ADVANCED_FEATURES
+
+config WIFI_NM_WPA_SUPPLICANT_NO_6GHZ
+	bool "Disable 6 GHz band support"
+	default y if !WIFI_HAS_6_GHZ
+	help
+	  Disable support for operating in the 6 GHz band, for radios that
+	  only support the 2.4 GHz and 5 GHz bands.
 
 config WIFI_NM_WPA_SUPPLICANT_LEGACY_CRYPTO
 	bool "Legacy (non-FIPS) crypto for backward compatibility"
@@ -260,9 +285,9 @@ config WIFI_NM_WPA_SUPPLICANT_CRYPTO_ALT
 	select MBEDTLS_CIPHER
 	select MBEDTLS_PKCS5_C
 	select MBEDTLS_MD_C
+	select MBEDTLS_ASN1_PARSE_C
+	select MBEDTLS_PK_PARSE_C
 	select MBEDTLS_PK_WRITE_C
-	select MBEDTLS_CIPHERSUITE_TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA384
-	select MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
 	select MBEDTLS_NIST_KW_C
 	select MBEDTLS_HAVE_ASM
 	select MBEDTLS_CTR_DRBG_C
@@ -290,6 +315,7 @@ config WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
 	select PSA_CRYPTO
 	select MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 	select PSA_WANT_ALG_ECDH
+	select PSA_WANT_ECC_SECP_R1_256
 	select PSA_WANT_ALG_HMAC
 	select PSA_WANT_ALG_CCM
 	select PSA_WANT_ALG_CTR
@@ -301,15 +327,14 @@ config WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
 	select PSA_WANT_ALG_PBKDF2_HMAC
 	select PSA_WANT_ALG_CMAC
 	select PSA_WANT_ALG_PBKDF2_AES_CMAC_PRF_128
+	select PSA_WANT_ALG_CBC_NO_PADDING if WIFI_NM_WPA_SUPPLICANT_WPS || \
+		WIFI_NM_HOSTAPD_WPS || WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
+	select PSA_WANT_ALG_ECB_NO_PADDING
 	select PSA_WANT_KEY_TYPE_AES
 	select PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_IMPORT
 	select PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_EXPORT
 	select PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_GENERATE
 	select PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY
-	select PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_IMPORT
-	select PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_EXPORT
-	select PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_GENERATE
-	select PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY
 	select PSA_WANT_KEY_TYPE_DERIVE
 	select PSA_WANT_KEY_TYPE_HMAC
 	help
@@ -320,13 +345,28 @@ config WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 	select MBEDTLS_PEM_PARSE_C
 	select MBEDTLS_PEM_WRITE_C
 	select MBEDTLS_SSL_SERVER_NAME_INDICATION
+	select MBEDTLS_X509_CRT_PARSE_C
 	select MBEDTLS_X509_CRL_PARSE_C
 	select MBEDTLS_SSL_PROTO_TLS1_2
+	select MBEDTLS_SSL_CLI_C
+	select MBEDTLS_SSL_SRV_C
 	select MBEDTLS_SSL_KEYING_MATERIAL_EXPORT
 	select NOT_SECURE
 	select WIFI_CERTIFICATE_LIB
 	select MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
 	select MBEDTLS_SSL_EXTENDED_MASTER_SECRET
+	select MBEDTLS_CIPHERSUITE_TLS_ECDHE_PSK_WITH_AES_256_CBC_SHA384 if \
+		WIFI_NM_WPA_SUPPLICANT_CRYPTO_ALT
+	select MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256 if \
+		WIFI_NM_WPA_SUPPLICANT_CRYPTO_ALT
+	select PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_IMPORT if WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
+	select PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_EXPORT if WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
+	select PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_GENERATE if WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
+	select PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY if WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
+	select PSA_WANT_ALG_ECDSA if WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
+	select PSA_WANT_ALG_TLS12_PRF if WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
+	select PSA_WANT_ALG_RSA_PKCS1V15_SIGN if WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
+	select PSA_WANT_ALG_RSA_PSS if WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA
 	depends on !WIFI_NM_WPA_SUPPLICANT_CRYPTO_NONE
 	help
 	  Enable Enterprise Crypto support for WiFi. This feature
@@ -489,6 +529,12 @@ config WIFI_NM_WPA_SUPPLICANT_EAPOL
 	bool "EAPoL supplicant"
 	default y if WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
 
+config WIFI_NM_WPA_SUPPLICANT_PMKSA_CACHE
+	bool
+	depends on !WIFI_NM_WPA_SUPPLICANT_CRYPTO_NONE
+	depends on WIFI_NM_WPA_SUPPLICANT_EAPOL || WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE
+	default y if WIFI_MGMT_PMKSA_IMPORT || WIFI_MGMT_PMKSA_EXPORT
+
 config WIFI_NM_WPA_SUPPLICANT_CLI
 	bool "CLI support for wpa_supplicant"
 
@@ -558,11 +604,23 @@ config WIFI_NM_WPA_SUPPLICANT_DPP
 	select MBEDTLS_X509_CSR_WRITE_C
 	select MBEDTLS_X509_CSR_PARSE_C
 	select MBEDTLS_ECP_NIST_OPTIM
+	select PSA_WANT_ALG_ECDSA
 	select PSA_WANT_ECC_SECP_R1_384
 
 config WIFI_NM_WPA_SUPPLICANT_NAN
 	bool "NAN (Neighbor Awareness Networking) support"
 	depends on !WIFI_NM_WPA_SUPPLICANT_CRYPTO_NONE
+	select WIFI_NM_WPA_SUPPLICANT_RRM
+
+config WIFI_NM_WPA_SUPPLICANT_NAN_MGMT_IFACE
+	bool "Dedicated NAN management interface"
+	depends on WIFI_NM_WPA_SUPPLICANT_NAN
+	help
+	  Add a driver-provided, dedicated net_if for NAN management to
+	  wpa_supplicant with nan_mgmt=true (hostap's wpa_interface::nan_mgmt),
+	  instead of running the NAN Discovery Engine on the station
+	  interface. Requires a driver that exposes a separate net_if for NAN
+	  and registers it as WIFI_TYPE_NAN. If unsure, say N.
 
 config WIFI_NAN_MAX_SSI_LEN
 	int "Maximum length of NAN service specific info"
@@ -825,6 +883,9 @@ config NO_RRM
 	bool
 
 config NO_WMM_AC
+	bool
+
+config NO_6GHZ
 	bool
 
 config DPP

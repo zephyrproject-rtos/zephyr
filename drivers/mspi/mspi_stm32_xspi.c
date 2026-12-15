@@ -373,7 +373,7 @@ static int mspi_hal_init(const struct mspi_stm32_conf *dev_cfg, struct mspi_stm3
 						    : HAL_XSPI_SAMPLE_SHIFT_NONE;
 	hal_cfg.timing.hold = HAL_XSPI_DELAY_HOLD_NONE;
 	hal_cfg.timing.cs_high_time_cycle = 1U;
-	hal_cfg.timing.cs_refresh_time_cycle = 0U;
+	hal_cfg.timing.cs_refresh_time_cycle = dev_cfg->refresh;
 	hal_cfg.timing.dlyb_state = HAL_XSPI_DLYB_ON;
 
 	if (HAL_XSPI_SetConfig(&dev_data->hmspi.xspi, &hal_cfg) != HAL_OK) {
@@ -425,7 +425,8 @@ static int mspi_configure_delay_block(struct mspi_stm32_data *dev_data)
 
 static int mspi_stm32_xspi_dma_init(hal_dma_handle_t *hdma, struct stm32_stream *dma_stream)
 {
-	hal_dma_direct_xfer_config_t xfer_cfg;
+	hal_dma_src_addr_increment_t source_addr_adj;
+	hal_dma_dest_addr_increment_t dest_addr_adj;
 	int ret;
 
 	/*
@@ -453,22 +454,15 @@ static int mspi_stm32_xspi_dma_init(hal_dma_handle_t *hdma, struct stm32_stream 
 		return -EIO;
 	}
 
-	/* mspi_stm32_table_* hold LL values, which the hal_dma_* enums alias */
-	xfer_cfg.request = (hal_dma_request_source_t)dma_stream->cfg.dma_slot;
-	xfer_cfg.direction =
-		(hal_dma_direction_t)mspi_stm32_table_direction[dma_stream->cfg.channel_direction];
-	xfer_cfg.src_inc = (dma_stream->src_addr_increment) ? HAL_DMA_SRC_ADDR_INCREMENTED
-							    : HAL_DMA_SRC_ADDR_FIXED;
-	xfer_cfg.dest_inc = (dma_stream->dst_addr_increment) ? HAL_DMA_DEST_ADDR_INCREMENTED
-							     : HAL_DMA_DEST_ADDR_FIXED;
-	xfer_cfg.src_data_width = HAL_DMA_SRC_DATA_WIDTH_BYTE;
-	xfer_cfg.dest_data_width = HAL_DMA_DEST_DATA_WIDTH_BYTE;
-	xfer_cfg.priority =
-		(hal_dma_priority_t)mspi_stm32_table_priority[dma_stream->cfg.channel_priority];
+	source_addr_adj = dma_stream->src_addr_increment ?
+		HAL_DMA_SRC_ADDR_INCREMENTED : HAL_DMA_SRC_ADDR_FIXED;
+	dest_addr_adj = dma_stream->dst_addr_increment ?
+		HAL_DMA_DEST_ADDR_INCREMENTED : HAL_DMA_DEST_ADDR_FIXED;
 
-	if (HAL_DMA_SetConfigDirectXfer(hdma, &xfer_cfg) != HAL_OK) {
-		LOG_ERR("XSPI DMA config failed");
-		return -EIO;
+	ret = dma_stm32_configure_zcfg(dma_stream->dev, &dma_stream->cfg, hdma,
+				       source_addr_adj, dest_addr_adj);
+	if (ret < 0) {
+		return ret;
 	}
 
 	LOG_DBG("XSPI with DMA transfer");
@@ -739,6 +733,9 @@ static int mspi_hal_init(const struct mspi_stm32_conf *dev_cfg, struct mspi_stm3
 	hxspi->Init.ChipSelectHighTimeCycle = 1;
 	hxspi->Init.ClockMode = HAL_XSPI_CLOCK_MODE_0;
 	hxspi->Init.ChipSelectBoundary = dev_cfg->cs_boundary;
+#if defined(XSPI_DCR4_REFRESH)
+	hxspi->Init.Refresh = dev_cfg->refresh;
+#endif /* XSPI_DCR4_REFRESH */
 	hxspi->Init.MemoryMode = HAL_XSPI_SINGLE_MEM;
 	hxspi->Init.MemorySize = dev_cfg->mem_size;
 	hxspi->Init.MemoryType = dev_cfg->mem_type;
@@ -815,6 +812,27 @@ static int mspi_stm32_xspi_dma_init(DMA_HandleTypeDef *hdma, struct stm32_stream
 		return ret;
 	}
 
+#if defined(CONFIG_SOC_SERIES_STM32H7RSX)
+	/*
+	 * Assume the DMA is HPDMA because GPDMA does not have request line from XSPI.
+	 * Allocate source/destination port based on transfer direction:
+	 *  - XSPI is only accessible by HPDMA port 1
+	 *  - SRAM is only accessible by HPDMA port 0
+	 */
+	if (dma_stream->cfg.channel_direction == PERIPHERAL_TO_MEMORY) {
+		hdma->Init.TransferAllocatedPort = DMA_SRC_ALLOCATED_PORT1 |
+						   DMA_DEST_ALLOCATED_PORT0;
+	} else if (dma_stream->cfg.channel_direction == MEMORY_TO_PERIPHERAL) {
+		hdma->Init.TransferAllocatedPort = DMA_SRC_ALLOCATED_PORT0 |
+						   DMA_DEST_ALLOCATED_PORT1;
+	} else {
+		LOG_ERR("DMA direction %d is not valid", dma_stream->cfg.channel_direction);
+		return -EINVAL;
+	}
+#else /* CONFIG_SOC_SERIES_STM32H7RSX */
+	hdma->Init.TransferAllocatedPort = DMA_SRC_ALLOCATED_PORT0 |
+		DMA_DEST_ALLOCATED_PORT0;
+#endif /* CONFIG_SOC_SERIES_STM32H7RSX */
 	/*
 	 * HAL expects a valid DMA channel.
 	 * The channel is from 0 to 7 because of the STM32_DMA_STREAM_OFFSET
@@ -1060,6 +1078,7 @@ static int read_write_in_indirect_mode(const struct device *dev,
 		case MSPI_ACCESS_ASYNC:
 			hal_ret = HAL_XSPI_Receive_IT(&dev_data->hmspi.xspi, packet->data_buf);
 			break;
+#ifdef CONFIG_MSPI_DMA
 		case MSPI_ACCESS_DMA:
 			uint8_t *dma_buf = k_aligned_alloc(CONFIG_MSPI_STM32_BUFFER_ALIGNMENT,
 							   packet->num_bytes);
@@ -1081,6 +1100,7 @@ static int read_write_in_indirect_mode(const struct device *dev,
 
 			k_free(dma_buf);
 			goto end;
+#endif
 		default:
 			/* Not correct */
 			hal_ret = HAL_BUSY;
@@ -1096,9 +1116,11 @@ static int read_write_in_indirect_mode(const struct device *dev,
 		case MSPI_ACCESS_ASYNC:
 			hal_ret = HAL_XSPI_Transmit_IT(&dev_data->hmspi.xspi, packet->data_buf);
 			break;
+#ifdef CONFIG_MSPI_DMA
 		case MSPI_ACCESS_DMA:
 			hal_ret = HAL_XSPI_Transmit_DMA(&dev_data->hmspi.xspi, packet->data_buf);
 			break;
+#endif
 		default:
 			/* Not correct */
 			hal_ret = HAL_BUSY;
@@ -1133,6 +1155,10 @@ static int mspi_stm32_xspi_access(const struct device *dev, const struct mspi_xf
 {
 	int ret;
 	struct mspi_stm32_data *dev_data = dev->data;
+
+	if (access_mode == MSPI_ACCESS_MEMMAP) {
+		return read_write_in_memory_map_mode(dev, packet);
+	}
 
 	if (dev_data->memmap_cfg.enable) {
 		if ((packet->cmd == MSPI_NOR_CMD_WREN) || (packet->cmd == MSPI_NOR_OCMD_WREN) ||
@@ -1670,6 +1696,36 @@ static int mspi_stm32_xspi_get_channel_status(const struct device *controller, u
 	return 0;
 }
 
+/**
+ * Check that a MSPI_MEMMAP transfer can be serviced through the memory
+ * mapped region with the current configuration.
+ */
+static bool mspi_stm32_xspi_memmap_xfer_possible(const struct device *controller,
+						 const struct mspi_xfer *xfer)
+{
+	const struct mspi_stm32_data *dev_data = controller->data;
+
+	/* The memory mapped access completes synchronously, no callback is raised */
+	if (!dev_data->memmap_cfg.enable || xfer->async) {
+		return false;
+	}
+
+	/* Same restriction as mspi_stm32_xspi_memmap_on() */
+	if ((dev_data->dev_cfg.io_mode == MSPI_IO_MODE_SINGLE) &&
+	    (dev_data->dev_cfg.addr_length != 4U)) {
+		return false;
+	}
+
+	for (uint32_t i = 0U; i < xfer->num_packet; i++) {
+		if ((xfer->packets[i].dir == MSPI_TX) &&
+		    (dev_data->memmap_cfg.permission != MSPI_MEMMAP_READ_WRITE)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static int mspi_stm32_xspi_pio_dma_transceive(const struct device *controller,
 					      const struct mspi_xfer *xfer)
 {
@@ -1694,21 +1750,25 @@ static int mspi_stm32_xspi_pio_dma_transceive(const struct device *controller,
 	while (ctx->packets_left > 0) {
 		packet_idx = ctx->xfer.num_packet - ctx->packets_left;
 		packet = &ctx->xfer.packets[packet_idx];
-#ifdef CONFIG_MSPI_DMA
-		const struct mspi_stm32_conf *dev_cfg = controller->config;
-
-		if (dev_cfg->dma_specified) {
-			ret = mspi_stm32_xspi_access(controller, packet, MSPI_ACCESS_DMA);
+		if (ctx->xfer.xfer_mode == MSPI_MEMMAP) {
+			ret = mspi_stm32_xspi_access(controller, packet, MSPI_ACCESS_MEMMAP);
 		} else {
-			LOG_ERR("DMA configuration is missing from the device tree");
-			ret = -EIO;
-			goto end;
-		}
+#ifdef CONFIG_MSPI_DMA
+			const struct mspi_stm32_conf *dev_cfg = controller->config;
+
+			if (dev_cfg->dma_specified) {
+				ret = mspi_stm32_xspi_access(controller, packet, MSPI_ACCESS_DMA);
+			} else {
+				LOG_ERR("DMA configuration is missing from the device tree");
+				ret = -EIO;
+				goto end;
+			}
 #else
-		ret = mspi_stm32_xspi_access(controller, packet,
-					     ctx->xfer.async ? MSPI_ACCESS_ASYNC :
-							       MSPI_ACCESS_SYNC);
+			ret = mspi_stm32_xspi_access(controller, packet,
+						     ctx->xfer.async ? MSPI_ACCESS_ASYNC
+								     : MSPI_ACCESS_SYNC);
 #endif
+		}
 
 		ctx->packets_left--;
 		if (ret != 0) {
@@ -1742,6 +1802,12 @@ static int mspi_stm32_xspi_transceive(const struct device *controller,
 	if (dev_id != dev_data->dev_id) {
 		LOG_ERR("transceive : dev_id don't match");
 		return -ESTALE;
+	}
+
+	if ((xfer->xfer_mode == MSPI_MEMMAP) &&
+	    !mspi_stm32_xspi_memmap_xfer_possible(controller, xfer)) {
+		LOG_DBG("transceive : memory mapped transfer not possible");
+		return -ENOTSUP;
 	}
 
 	/* Need to map the xfer to the data context */
@@ -2016,29 +2082,27 @@ static int mspi_stm32_xspi_pm_action(const struct device *dev, enum pm_device_ac
 #ifdef CONFIG_MSPI_DMA
 #define DMA_CHANNEL_CONFIG(node, dir) DT_DMAS_CELL_BY_NAME(node, dir, channel_config)
 
-#define XSPI_DMA_CHANNEL_INIT(node, dir, dir_cap, src_dev, dest_dev)                              \
+#define XSPI_DMA_CHANNEL_INIT(node, dir, src_dev, dest_dev)                                       \
 	.dev = DEVICE_DT_GET(DT_DMAS_CTLR(node)),                                                 \
 	.channel = DT_DMAS_CELL_BY_NAME(node, dir, channel),                                      \
-	.phys_addr = DT_REG_ADDR(DT_DMAS_CTLR(node)),                                              \
+	.phys_addr = DT_REG_ADDR(DT_DMAS_CTLR(node)),                                             \
 	.cfg = {                                                                                  \
 		.dma_slot = DT_DMAS_CELL_BY_NAME(node, dir, slot),                                \
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(DMA_CHANNEL_CONFIG(node, dir)),   \
+		.channel_direction = src_dev##_TO_##dest_dev,                                     \
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(DMA_CHANNEL_CONFIG(node, dir)),     \
 		.dma_callback = mspi_stm32_xspi_dma_callback,                                     \
 	},                                                                                        \
-	.src_addr_increment =                                                                     \
-		STM32_DMA_CONFIG_##src_dev##_ADDR_INC(DMA_CHANNEL_CONFIG(node, dir)),             \
-	.dst_addr_increment =                                                                     \
-		STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(DMA_CHANNEL_CONFIG(node, dir)),
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,                                       \
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,
 
-#define XSPI_DMA_CHANNEL(node, dir, DIR, src, dest)                                               \
+#define XSPI_DMA_CHANNEL(node, dir, src, dest)                                                    \
 	.dma_##dir = {                                                                            \
 		COND_CODE_1(DT_DMAS_HAS_NAME(node, dir),                                          \
-			(XSPI_DMA_CHANNEL_INIT(node, dir, DIR, src, dest)),                       \
+			(XSPI_DMA_CHANNEL_INIT(node, dir, src, dest)),                            \
 			(NULL))                                                                   \
 	},
 #else
-#define XSPI_DMA_CHANNEL(node, dir, DIR, src, dest)
+#define XSPI_DMA_CHANNEL(node, dir, src, dest)
 #endif /* CONFIG_MSPI_DMA */
 
 /* MSPI control config */
@@ -2080,6 +2144,7 @@ static int mspi_stm32_xspi_pm_action(const struct device *dev, enum pm_device_ac
 		.mspicfg.num_ce_gpios = ARRAY_SIZE(ce_gpios##index),                              \
 		.dma_specified = DT_INST_NODE_HAS_PROP(index, dmas),                              \
 		.cs_boundary = DT_INST_PROP(index, st_csbound),                                   \
+		.refresh = DT_INST_PROP(index, st_refresh),                                       \
 		.ssht_enable = DT_INST_PROP(index, st_ssht_enable),                               \
 		.mem_size = MSPI_STM32_INST_MEM_ADDR_BITS(index, 26) - 1,                         \
 		.mem_type = MSPI_STM32_HAL_MEMTYPE(index),                                        \
@@ -2091,8 +2156,8 @@ static int mspi_stm32_xspi_pm_action(const struct device *dev, enum pm_device_ac
 		.dev_cfg = {0},                                                                   \
 		.memmap_cfg = {0},                                                                \
 		.ctx.lock = Z_SEM_INITIALIZER(mspi_stm32_dev_data_##index.ctx.lock, 0, 1),        \
-		XSPI_DMA_CHANNEL(DT_DRV_INST(index), tx, TX, MEMORY, PERIPHERAL)                  \
-		XSPI_DMA_CHANNEL(DT_DRV_INST(index), rx, RX, PERIPHERAL, MEMORY)                  \
+		XSPI_DMA_CHANNEL(DT_DRV_INST(index), tx, MEMORY, PERIPHERAL)                      \
+		XSPI_DMA_CHANNEL(DT_DRV_INST(index), rx, PERIPHERAL, MEMORY)                      \
 	};                                                                                        \
                                                                                                   \
 	PM_DEVICE_DT_INST_DEFINE(index, mspi_stm32_xspi_pm_action);                               \

@@ -13,6 +13,7 @@
 #include <ethernet/eth_stats.h>
 #include "eth_renesas_ra_rmac.h"
 #include <zephyr/drivers/pinctrl.h>
+#include <zephyr/dt-bindings/ethernet/phy_connection_type.h>
 #include <zephyr/net/phy.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/logging/log.h>
@@ -102,6 +103,9 @@ extern fsp_err_t rmac_do_link(rmac_instance_ctrl_t *const p_instance_ctrl,
 static void phy_link_cb(const struct device *phy_dev, struct phy_link_state *state, void *eth_dev)
 {
 	const struct device *dev = (struct device *)eth_dev;
+
+	DEVICE_DT_ASSUME_ANY(dev, renesas_ra_ethernet_rmac);
+
 	struct eth_renesas_ra_data *data = dev->data;
 	fsp_err_t fsp_err = FSP_SUCCESS;
 
@@ -198,7 +202,7 @@ static void phy_type_setting(const struct device *dev)
 	volatile uint32_t *p_miicr_register;
 
 	/* Configure pins for MII or RMII. Set PHYMODE0 if MII is selected. */
-	R_PMISC->PFENET = (uint8_t)((0 == config->phy_conn_type)
+	R_PMISC->PFENET = (uint8_t)((ETHERNET_PHY_CONN_TYPE_MII == config->phy_conn_type)
 				    << (R_PMISC_PFENET_PHYMODE0_Pos + data->fsp_cfg.channel));
 
 	/* Get pointer to a MIICRn register. */
@@ -206,11 +210,11 @@ static void phy_type_setting(const struct device *dev)
 
 	/* Configure ESWM as MII, RMII, or RGMII. */
 	switch (config->phy_conn_type) {
-	case 1: /* RMII */
+	case ETHERNET_PHY_CONN_TYPE_RMII:
 		*p_miicr_register = 2;
 		break;
 
-	case 3: /* RGMII */
+	case ETHERNET_PHY_CONN_TYPE_RGMII:
 		*p_miicr_register = (R_ESWM_MIICR0_TXCIDE_Msk | 1);
 
 		/* Enable TXC generation.  */
@@ -298,6 +302,9 @@ rx_end:
 static void eth_rx_thread(void *arg1, void *unused1, void *unused2)
 {
 	const struct device *dev = (const struct device *)arg1;
+
+	DEVICE_DT_ASSUME_ANY(dev, renesas_ra_ethernet_rmac);
+
 	struct eth_renesas_ra_data *data = dev->data;
 
 	ARG_UNUSED(unused1);
@@ -313,6 +320,9 @@ static void eth_rx_thread(void *arg1, void *unused1, void *unused2)
 static void eth_renesas_ra_init_iface(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_ASSUME_ANY(dev, renesas_ra_ethernet_rmac);
+
 	struct eth_renesas_ra_data *data = dev->data;
 	const struct eth_renesas_ra_config *config = dev->config;
 
@@ -345,6 +355,8 @@ static void eth_renesas_ra_init_iface(struct net_if *iface)
 static struct net_stats_eth *eth_renesas_ra_get_stats(const struct device *dev,
 						      struct net_if *iface __unused)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_ra_ethernet_rmac);
+
 	struct eth_renesas_ra_data *data = dev->data;
 
 	return &data->stats;
@@ -354,6 +366,8 @@ static struct net_stats_eth *eth_renesas_ra_get_stats(const struct device *dev,
 
 const struct device *eth_renesas_ra_get_phy(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_ra_ethernet_rmac);
+
 	const struct eth_renesas_ra_config *config = dev->config;
 
 	return config->phy_dev;
@@ -361,6 +375,8 @@ const struct device *eth_renesas_ra_get_phy(const struct device *dev, struct net
 
 static int eth_renesas_ra_tx(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_ra_ethernet_rmac);
+
 	struct eth_renesas_ra_data *data = dev->data;
 	size_t len = net_pkt_get_len(pkt);
 	fsp_err_t fsp_err = FSP_ERR_NOT_INITIALIZED;
@@ -412,6 +428,8 @@ tx_end:
 
 static int renesas_ra_eswm_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_ra_eswm);
+
 	struct eswm_renesas_ra_data *data = dev->data;
 	const struct eswm_renesas_ra_config *config = dev->config;
 	uint32_t gwcaclk, pclk, eswclk, eswphyclk, ethphyclk, phy_ref_rate;
@@ -468,6 +486,8 @@ static int renesas_ra_eswm_init(const struct device *dev)
 
 static int renesas_ra_eth_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_ra_ethernet_rmac);
+
 	struct eth_renesas_ra_data *data = dev->data;
 	const struct eth_renesas_ra_config *config = dev->config;
 	fsp_err_t fsp_err = FSP_SUCCESS;
@@ -509,7 +529,7 @@ static int renesas_ra_eth_init(const struct device *dev)
 	return 0;
 }
 
-static const struct ethernet_api eth_renesas_ra_api = {
+static DEVICE_API(ethernet, eth_renesas_ra_api) = {
 	.iface_api.init = eth_renesas_ra_init_iface,
 #if defined(CONFIG_NET_STATISTICS_ETHERNET)
 	.get_stats = eth_renesas_ra_get_stats,
@@ -531,6 +551,7 @@ static void renesas_ra_eswm_init_irq(void)
 {
 	R_ICU->IELSR_b[DT_INST_IRQ_BY_NAME(0, gwdi, irq)].IELS =
 		BSP_PRV_IELS_ENUM(EVENT_ETHER_GWDI0);
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_ETHER_GWDI0));
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(0, gwdi, irq), DT_INST_IRQ_BY_NAME(0, gwdi, priority),
 		    layer3_switch_gwdi_isr, DEVICE_DT_INST_GET(0), 0);
 	irq_enable(DT_INST_IRQ_BY_NAME(0, gwdi, irq));
@@ -572,7 +593,7 @@ static struct eswm_renesas_ra_config eswm_config = {
 	.ethphyclk_enable =
 		DT_INST_FOREACH_CHILD_STATUS_OKAY_SEP(0, ETH_USE_INTERNAL_PHY_CLK, (||)),
 	.pin_cfg = PINCTRL_DT_INST_DEV_CONFIG_GET(0),
-	.en_irq = &renesas_ra_eswm_init_irq,
+	.en_irq = renesas_ra_eswm_init_irq,
 };
 DEVICE_DT_INST_DEFINE(0, renesas_ra_eswm_init, NULL, &eswm_data, &eswm_config, POST_KERNEL,
 		      CONFIG_ETH_INIT_PRIORITY, NULL);

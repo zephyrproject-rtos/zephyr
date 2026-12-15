@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 1.0.1
+ * @version 1.2.0
  * @ingroup bluetooth
  * @{
  */
@@ -1070,13 +1070,18 @@ void bt_conn_foreach(enum bt_conn_type type,
 
 /** @brief Look up an existing connection by address.
  *
- *  Look up an existing connection based on the remote address.
+ *  Look up an existing connection based on the remote address. If several
+ *  connection objects match, an established connection is returned ahead of the
+ *  others. The object of a disconnected connection, which can stay referenced,
+ *  is returned only if no other matches: use bt_conn_get_info() to tell.
  *
  *  The caller gets a new reference to the connection object which must be
  *  released with bt_conn_unref() once done using the object.
  *
  *  @param id   Local identity (in most cases BT_ID_DEFAULT).
- *  @param peer Remote address.
+ *  @param peer Remote address: the identity address, or the address the peer
+ *              used when the connection was established, which can be a
+ *              resolvable private address.
  *
  *  @return Connection object or NULL if not found.
  */
@@ -1107,7 +1112,8 @@ struct bt_conn_le_info {
 	/** Source (Local) Identity Address */
 	const bt_addr_le_t *src;
 	/** Destination (Remote) Identity Address or remote Resolvable Private
-	 *  Address (RPA) before identity has been resolved.
+	 *  Address (RPA) before identity has been resolved. For a CIS, the
+	 *  address of the peer when the CIS was set up.
 	 */
 	const bt_addr_le_t *dst;
 	/** Local device address used during connection setup. */
@@ -1221,6 +1227,8 @@ enum bt_security_flag {
 	BT_SECURITY_FLAG_SC = BIT(0),
 	/** Paired with Out of Band method. */
 	BT_SECURITY_FLAG_OOB = BIT(1),
+	/** Encrypted with a Transient Application Key (LE security mode 4 level 2); not paired. */
+	BT_SECURITY_FLAG_TAK = BIT(2),
 };
 
 /** Security Info Structure. */
@@ -1460,11 +1468,16 @@ struct bt_conn_tmp_str bt_conn_dst_tmp_str(const struct bt_conn *conn);
  *
  * @param _conn Pointer to the connection object.
  *
- * @return A string pointer which is only valid until the end of the full expression.
+ * @return A string pointer which is only valid until the end of the enclosing block
+ *         in C, and until the end of the full expression in C++.
  *         In practice this means that this is primarily useful as an input parameter
  *         to printk/printf or logging calls.
  */
+#if defined(__cplusplus)
 #define bt_conn_dst_str(_conn) bt_conn_dst_tmp_str(_conn).str
+#else
+#define bt_conn_dst_str(_conn) (((struct bt_conn_tmp_str[]){ bt_conn_dst_tmp_str(_conn) })[0].str)
+#endif
 
 /** @brief Function to determine the type of a connection
  *
@@ -1743,12 +1756,18 @@ int bt_conn_le_data_len_update(struct bt_conn *conn,
  *
  *  Update the preferred transmit and receive PHYs of the connection.
  *  Use @ref BT_GAP_LE_PHY_NONE to indicate no preference.
+ *  With a Bluetooth 7.0 or later Controller, if neither direction has a preference, both are sent
+ *  an explicit set of the supported GFSK PHYs (@ref BT_GAP_LE_PHY_1M, and @ref BT_GAP_LE_PHY_2M
+ *  and @ref BT_GAP_LE_PHY_CODED when supported), never the LE HDT PHY.
  *
  *  @param conn  @ref BT_CONN_TYPE_LE connection object.
  *  @param param Updated connection parameters.
  *
  *  @return Zero on success or (negative) error code on failure.
- *  @return -EINVAL @p conn is not a valid @ref BT_CONN_TYPE_LE connection.
+ *  @retval -EINVAL
+ *          - @p conn is not a valid @ref BT_CONN_TYPE_LE connection.
+ *          - A preference other than @ref BT_GAP_LE_PHY_NONE includes a bit other than
+ *            @ref BT_GAP_LE_PHY_1M, @ref BT_GAP_LE_PHY_2M and @ref BT_GAP_LE_PHY_CODED.
  */
 int bt_conn_le_phy_update(struct bt_conn *conn,
 			  const struct bt_conn_le_phy_param *param);
@@ -1758,12 +1777,17 @@ int bt_conn_le_phy_update(struct bt_conn *conn,
  *
  *  Update the preferred transmit and receive PHYs of LE transport.
  *  Use @ref BT_GAP_LE_PHY_NONE to indicate no preference.
+ *  With a Bluetooth 7.0 or later Controller, if neither direction has a preference, both are sent
+ *  an explicit set of the supported GFSK PHYs (@ref BT_GAP_LE_PHY_1M, and @ref BT_GAP_LE_PHY_2M
+ *  and @ref BT_GAP_LE_PHY_CODED when supported), never the LE HDT PHY.
  *  For possible PHY values see @ref bt_gap_le_phy.
  *
  *  @param pref_tx_phy  Preferred transmitter phy parameters.
  *  @param pref_rx_phy  Preferred receiver phy parameters.
  *
  *  @return Zero on success or (negative) error code on failure.
+ *  @retval -EINVAL A preference other than @ref BT_GAP_LE_PHY_NONE includes a bit other than
+ *                  @ref BT_GAP_LE_PHY_1M, @ref BT_GAP_LE_PHY_2M and @ref BT_GAP_LE_PHY_CODED.
  */
 int bt_conn_le_set_default_phy(uint8_t pref_tx_phy, uint8_t pref_rx_phy);
 
@@ -1808,6 +1832,59 @@ enum {
 	 *  @note Requires @ref BT_CONN_LE_OPT_CODED.
 	 */
 	BT_CONN_LE_OPT_NO_1M = BIT(1),
+
+	/**
+	 * @brief Connect to devices in the Filter Accept List or accepted by the decision
+	 *        instructions.
+	 *
+	 * Connectable advertisements that use decision PDUs are accepted from any device whose
+	 * decision data passes the instructions set with
+	 * @ref bt_le_scan_set_decision_instructions. Other connectable advertisements are
+	 * accepted only from devices in the Filter Accept List. This matches scanning with
+	 * @ref BT_LE_SCAN_OPT_DECISIONS and @ref BT_LE_SCAN_OPT_FILTER_ACCEPT_LIST.
+	 *
+	 * @note Cannot be used together with @ref BT_CONN_LE_OPT_DECISIONS_ONLY or
+	 *       @ref BT_CONN_LE_OPT_DECISIONS_LIST_ONLY.
+	 *
+	 * @note Only valid with @ref bt_conn_le_create_auto.
+	 *
+	 * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING}
+	 */
+	BT_CONN_LE_OPT_DECISIONS = BIT(2),
+
+	/**
+	 * @brief Connect only to devices accepted by the decision instructions.
+	 *
+	 * Only connectable advertisements that use decision PDUs are considered, and they are
+	 * accepted from any device whose decision data passes the instructions. The Filter
+	 * Accept List is not used.
+	 *
+	 * @note Cannot be used together with @ref BT_CONN_LE_OPT_DECISIONS or
+	 *       @ref BT_CONN_LE_OPT_DECISIONS_LIST_ONLY.
+	 *
+	 * @note Only valid with @ref bt_conn_le_create_auto.
+	 *
+	 * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING}
+	 */
+	BT_CONN_LE_OPT_DECISIONS_ONLY = BIT(3),
+
+	/**
+	 * @brief Connect only to devices in the Filter Accept List, checking their decision
+	 *        PDUs against the decision instructions.
+	 *
+	 * Connectable advertisements that use decision PDUs are accepted from devices in the
+	 * Filter Accept List only if their decision data passes the instructions.
+	 * Other connectable advertisements from devices in the Filter Accept List are accepted
+	 * without checking the instructions. Devices not in the list are ignored.
+	 *
+	 * @note Cannot be used together with @ref BT_CONN_LE_OPT_DECISIONS or
+	 *       @ref BT_CONN_LE_OPT_DECISIONS_ONLY.
+	 *
+	 * @note Only valid with @ref bt_conn_le_create_auto.
+	 *
+	 * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING}
+	 */
+	BT_CONN_LE_OPT_DECISIONS_LIST_ONLY = BIT(4),
 };
 
 struct bt_conn_le_create_param {
@@ -1903,7 +1980,8 @@ struct bt_conn_le_create_param {
 
 /** @brief Initiate an LE connection to a remote device.
  *
- *  Allows initiate new LE link to remote peer using its address.
+ *  Allows initiate new LE link to remote peer using its address. The object of
+ *  an earlier connection to the peer, when still referenced, is not used.
  *
  *  The caller gets a new reference to the connection object which must be
  *  released with bt_conn_unref() once done using the object. If
@@ -1973,11 +2051,18 @@ int bt_conn_le_create_synced(const struct bt_le_ext_adv *adv,
  *  procedure should be started again in the connected callback after a
  *  new connection has been established.
  *
+ *  The BT_CONN_LE_OPT_DECISIONS* options let the decision instructions select
+ *  devices to connect to, either together with the filter accept list or in
+ *  place of it. At most one of them can be set.
+ *
  *  @param create_param Create connection parameters
  *  @param conn_param   Initial connection parameters.
  *
  *  @return Zero on success or (negative) error code on failure.
  *  @return -ENOMEM No free connection object available.
+ *  @retval -ENOTSUP If the Controller does not support LE, or if a BT_CONN_LE_OPT_DECISIONS*
+ *                   option is set and the Controller does not support Decision-Based
+ *                   Advertising Filtering.
  */
 int bt_conn_le_create_auto(const struct bt_conn_le_create_param *create_param,
 			   const struct bt_le_conn_param *conn_param);
@@ -2001,6 +2086,11 @@ int bt_conn_create_auto_stop(void);
  *  instead controlled by the values of the registered @ref bt_conn_auth_cb. If
  *  the device has bond information or is already paired and the keys are too
  *  weak then the pairing procedure will be initiated.
+ *
+ *  On a connection that uses the non-paired security model, see
+ *  bt_conn_le_non_paired_set(), this function starts no pairing: it fails with
+ *  -EPERM unless the connection has the requested level or is being encrypted
+ *  to it with a key given to bt_conn_le_tak_set().
  *
  *  This function may return an error if the required level of security defined using
  *  @p sec is not possible to achieve due to local or remote device limitation
@@ -2034,8 +2124,8 @@ int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec);
  *
  *  @param conn @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR connection object.
  *
- *  @return Connection security level if @kconfig{CONFIG_BT_SMP} or @kconfig{CONFIG_BT_CLASSIC} is
- *          enabled, else @ref BT_SECURITY_L1
+ *  @return Connection security level if @kconfig{CONFIG_BT_SMP}, @kconfig{CONFIG_BT_TAK} or
+ *          @kconfig{CONFIG_BT_CLASSIC} is enabled, else @ref BT_SECURITY_L1
  *  @return @ref BT_SECURITY_L0 @p conn is not a valid @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR
  *          connection.
  */
@@ -2052,6 +2142,62 @@ bt_security_t bt_conn_get_security(const struct bt_conn *conn);
  *  @return 0 @p conn is not a valid @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR connection.
  */
 uint8_t bt_conn_enc_key_size(const struct bt_conn *conn);
+
+/** Size of a Transient Application Key (TAK) in octets. */
+#define BT_CONN_LE_TAK_SIZE 16U
+
+/** @brief Use the non-paired security model on an LE connection.
+ *
+ *  Puts the connection into LE security mode 4 for its lifetime: the Security
+ *  Manager is not used on it, so pairing is neither started nor accepted, and
+ *  the link can be encrypted only with a Transient Application Key given to
+ *  bt_conn_le_tak_set(). Called from the @ref bt_conn_cb.connected callback, this
+ *  takes effect before anything the peer sends on the connection is handled.
+ *
+ *  A pairing that has started when this fails with -EPERM goes on and may bond
+ *  the peer. The model can then be used with that peer only once the bond is
+ *  gone, for example after bt_unpair().
+ *
+ *  The @kconfig{CONFIG_BT_TAK} Kconfig option must be enabled for this function.
+ *
+ *  @param conn Connection object.
+ *
+ *  @retval 0 Success, also when the connection already uses the non-paired security model.
+ *  @retval -EINVAL @p conn is not an LE connection.
+ *  @retval -ENOTCONN @p conn is not connected.
+ *  @retval -EPERM The peer is bonded, or the connection is paired, encrypted or being secured.
+ */
+int bt_conn_le_non_paired_set(struct bt_conn *conn);
+
+/** @brief Encrypt an LE connection with a Transient Application Key (TAK).
+ *
+ *  The key comes from a protocol with which the application has authenticated
+ *  the peer; the peer application has to supply the same key. As Central, this
+ *  starts encryption. As Peripheral, the key is kept until the Central starts
+ *  encryption or the connection ends. The result is reported with the
+ *  @ref bt_conn_cb.security_changed callback: @ref BT_SECURITY_L2 with
+ *  @ref BT_SECURITY_FLAG_TAK set in the connection info. The devices are not
+ *  paired and nothing is stored.
+ *
+ *  The @kconfig{CONFIG_BT_TAK} Kconfig option must be enabled for this function.
+ *
+ *  @param conn Connection object.
+ *  @param tak  Key of @ref BT_CONN_LE_TAK_SIZE octets, in the octet order of an HCI Long Term Key.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL @p conn is not an LE connection, or all octets of @p tak are zero.
+ *  @retval -ENOTCONN @p conn is not connected.
+ *  @retval -EPERM bt_conn_le_non_paired_set() has not been called for @p conn.
+ *  @retval -EALREADY The connection is encrypted.
+ *  @retval -EBUSY Encryption with an earlier key is in progress.
+ *  @retval -ENOTSUP The Controller does not support LE encryption.
+ *  @retval -EACCES As Central, the Controller refused to start encryption, for example
+ *                  while it is busy with the procedures of connection setup. The call
+ *                  can be repeated.
+ *
+ *  @return As Central, also another negative error code from sending the HCI command.
+ */
+int bt_conn_le_tak_set(struct bt_conn *conn, const uint8_t tak[BT_CONN_LE_TAK_SIZE]);
 
 enum bt_security_err {
 	/** Security procedure successful. */
@@ -2072,7 +2218,7 @@ enum bt_security_err {
 	/** Pairing is not supported */
 	BT_SECURITY_ERR_PAIR_NOT_SUPPORTED,
 
-	/** Pairing is not allowed. */
+	/** Pairing is not allowed, or not at this time, for example because the peer is busy. */
 	BT_SECURITY_ERR_PAIR_NOT_ALLOWED,
 
 	/** Invalid parameters. */
@@ -2378,7 +2524,7 @@ struct bt_conn_cb {
 				  const bt_addr_le_t *rpa,
 				  const bt_addr_le_t *identity);
 #endif /* CONFIG_BT_SMP */
-#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
+#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_TAK) || defined(CONFIG_BT_CLASSIC)
 	/** @brief The security level of a connection has changed.
 	 *
 	 *  This callback notifies the application that the security of a
@@ -2397,7 +2543,7 @@ struct bt_conn_cb {
 	 */
 	void (*security_changed)(struct bt_conn *conn, bt_security_t level,
 				 enum bt_security_err err);
-#endif /* defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC) */
+#endif /* defined(CONFIG_BT_SMP) || defined(CONFIG_BT_TAK) || defined(CONFIG_BT_CLASSIC) */
 
 #if defined(CONFIG_BT_REMOTE_INFO) || defined(__DOXYGEN__)
 	/** @brief Remote information procedures has completed.
@@ -3216,12 +3362,17 @@ struct bt_conn_auth_info_cb {
 
 /** @brief Register authentication callbacks.
  *
- *  Register callbacks to handle authenticated pairing. Passing NULL
- *  unregisters a previous callbacks structure.
+ *  Register callbacks to handle authenticated pairing. Only one callbacks
+ *  structure can be registered at a time. Passing NULL unregisters the
+ *  current callbacks structure.
  *
  *  @param cb Callback struct.
  *
- *  @return Zero on success or negative error code otherwise
+ *  @retval 0 Success.
+ *  @retval -EEXIST @p cb is already registered.
+ *  @retval -EALREADY Another callbacks structure is already registered.
+ *  @retval -EINVAL @p cb provides interactive callbacks without a
+ *          @c cancel callback.
  */
 int bt_conn_auth_cb_register(const struct bt_conn_auth_cb *cb);
 
@@ -3373,7 +3524,8 @@ struct bt_br_conn_param {
 
 /** @brief Initiate an BR/EDR connection to a remote device.
  *
- *  Allows initiate new BR/EDR link to remote peer using its address.
+ *  Allows initiate new BR/EDR link to remote peer using its address. The object
+ *  of an earlier connection to the peer, when still referenced, is not used.
  *
  *  The caller gets a new reference to the connection object which must be
  *  released with bt_conn_unref() once done using the object.
@@ -3388,7 +3540,9 @@ struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 
 /** @brief Look up an existing BR connection by address.
  *
- *  Look up an existing BR connection based on the remote address.
+ *  Look up an existing BR connection based on the remote address. A connection
+ *  that has been disconnected is not found, also when its object is still
+ *  referenced.
  *
  *  The caller gets a new reference to the connection object which must be
  *  released with bt_conn_unref() once done using the object.

@@ -82,6 +82,18 @@
 			clock-div = <1>;
 			#clock-cells = <0>;
 		};
+
+		pll_clk1: pll-clk1 {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(800)>;
+			#clock-cells = <0>;
+		};
+
+		syst_refclk: syst-refclk {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(100)>;
+			#clock-cells = <0>;
+		};
 	};
 
 	soc: soc {
@@ -117,6 +129,33 @@
 			reg-names = "pinctrl", "lpgpio_pinctrl";
 		};
 
+		/* PHY power switches in the VBAT PWR_CTRL register */
+		phy_pwr: regulator@1a609008 {
+			compatible = "alif,phy-regulator";
+			reg = <0x1a609008 0x4>;
+			status = "disabled";
+
+			mipi_tx_dphy_reg: mipi-tx-dphy {
+				en-offset = <0>;
+			};
+
+			mipi_rx_dphy_reg: mipi-rx-dphy {
+				en-offset = <4>;
+			};
+
+			mipi_pll_dphy_reg: mipi-pll-dphy {
+				en-offset = <8>;
+			};
+
+			ldo_phy_reg: ldo-phy {
+				en-offset = <12>;
+			};
+
+			usb_phy_reg: usb-phy {
+				en-offset = <16>;
+			};
+		};
+
 		/*
 		 * LPTIMER channels. All channels share one 4 KB register block
 		 * at 0x42001000, each occupying a 0x14 byte slice of it.
@@ -148,6 +187,53 @@
 			ngpios = <2>;
 			gpio-controller;
 			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		spi0: spi@48103000 {
+			compatible = "snps,designware-spi";
+			reg = <0x48103000 0x1000>;
+			clocks = <&clockctrl ALIF_SPI_SYST_HCLK>;
+			clock-frequency = <DT_FREQ_M(200)>;
+			fifo-depth = <16>;
+			max-xfer-size = <32>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi1: spi@48104000 {
+			compatible = "snps,designware-spi";
+			reg = <0x48104000 0x1000>;
+			clocks = <&clockctrl ALIF_SPI_SYST_HCLK>;
+			clock-frequency = <DT_FREQ_M(200)>;
+			fifo-depth = <16>;
+			max-xfer-size = <32>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi2: spi@48105000 {
+			compatible = "snps,designware-spi";
+			reg = <0x48105000 0x1000>;
+			clocks = <&clockctrl ALIF_SPI_SYST_HCLK>;
+			clock-frequency = <DT_FREQ_M(200)>;
+			fifo-depth = <16>;
+			max-xfer-size = <32>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
+		 * One CRC accelerator. E4, E6 and E8 add a second instance in
+		 * ensemble_e4_e6_e8.dtsi. E1C has this instance only.
+		 */
+		crc0: crc@48107000 {
+			compatible = "alif,crc";
+			reg = <0x48107000 0x1000>;
+			clocks = <&clockctrl ALIF_CRC_SYST_HCLK>;
 			status = "disabled";
 		};
 
@@ -317,6 +403,17 @@
 			clocks = <&clockctrl ALIF_UART5_SYST_PCLK>;
 			reg-shift = <2>;
 			current-speed = <115200>;
+			status = "disabled";
+		};
+
+		i3c0: i3c@49034000 {
+			compatible = "snps,designware-i3c";
+			reg = <0x49034000 0x1000>;
+			#address-cells = <3>;
+			#size-cells = <0>;
+			clocks = <&clockctrl ALIF_I3C0_SYST_PCLK>;
+			i3c-scl-hz = <10000000>;
+			i2c-scl-hz = <400000>;
 			status = "disabled";
 		};
 	};

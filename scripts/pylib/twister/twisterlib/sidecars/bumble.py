@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import IO, NamedTuple
 
+from domains import Domains
 from twisterlib.constants import ZEPHYR_BASE
 from twisterlib.handlers import terminate_process
 from twisterlib.harness import Harness, Test
@@ -51,9 +52,15 @@ class BumbleSidecar(Sidecar):
       Defaults to two sequential addresses.
     - ``devices``: argument string per Zephyr instance sharing the simulated
       bus. Device 0 is this guest, run by the normal handler with the
-      arguments injected; devices 1.. are peers the sidecar launches from the
-      same executable. ``{addrN}`` and ``{ctrlN}`` placeholders expand to
-      controller N's address and ``ip:port``.
+      arguments injected; devices 1.. are peers the sidecar launches.
+      ``{addrN}`` and ``{ctrlN}`` placeholders expand to controller N's
+      address and ``ip:port``. A peer runs the same executable as the guest,
+      unless it is written as a mapping of ``args`` and ``image``, where the
+      image names one of the scenario's ``required_applications``.
+    - ``controller_option``: option that gives device N the endpoint of
+      controller N. Defaults to ``--bt-dev``, the one of the HCI user-channel
+      driver. An empty string adds nothing, for a test that passes
+      ``{ctrlN}`` in its arguments itself.
     - ``controllers_script``: path to ``controllers.py``, relative to
       ``ZEPHYR_BASE``. Defaults to the copy in the Bluetooth Classic
       simulation framework.
@@ -64,7 +71,10 @@ class BumbleSidecar(Sidecar):
     in :meth:`teardown` the sidecar reads the Ztest results each peer printed
     and reports the cases it ran. A peer that fails, ends without a verdict
     or does not finish fails the test even if the guest side passed, since
-    both sides must complete the exchange.
+    both sides must complete the exchange; when no case shows the failure,
+    the cases that passed take it. An exception in the controllers,
+    or controllers that exit before the test ends, make it and the cases that
+    passed an error, whatever the devices reported.
 
     Bumble must be importable by the interpreter running twister, which also
     runs ``controllers.py``; without it the test is built but not run.
@@ -82,22 +92,56 @@ class BumbleSidecar(Sidecar):
     PEER_GRACE = 10.0
     #: Lines that only a Ztest run prints, besides those that carry a result.
     ZTEST_MARKS = (Test.test_suite_end_pattern, Test.test_suite_summary_pattern)
+    #: What a Python exception leaves in the controllers' log. asyncio logs an
+    #: exception in a callback or task and runs on, so the exit status of the
+    #: controllers does not show it, and a future's exception may come without
+    #: a traceback.
+    EXCEPTION_MARKS = ('Traceback (most recent call last):', 'exception was never retrieved')
+    DEFAULT_CONTROLLER_OPTION = '--bt-dev'
 
     @dataclass
     class Config:
         addresses: list[str] = field(default_factory=list)
-        devices: list[str] = field(default_factory=list)
+        devices: list = field(default_factory=list)
+        controller_option: str | None = None
         controllers_script: str | None = None
+
+    @classmethod
+    def config_schema(cls) -> dict:
+        # A device is its argument string, or a mapping when it needs more.
+        schema = super().config_schema()
+        schema['properties']['devices'] = {
+            'type': 'array',
+            'items': {
+                'anyOf': [
+                    {'type': 'string'},
+                    {
+                        'type': 'object',
+                        'properties': {'args': {'type': 'string'}, 'image': {'type': 'string'}},
+                        'additionalProperties': False,
+                    },
+                ]
+            },
+        }
+        return schema
 
     def configure(self, instance: TestInstance):
         super().configure(instance)
         self.addresses = list(self.config.addresses or self.DEFAULT_ADDRESSES)
-        self.devices = list(self.config.devices or [''])
+        entries = [
+            {'args': entry} if isinstance(entry, str) else entry
+            for entry in (self.config.devices or [''])
+        ]
+        self.devices = [entry.get('args', '') for entry in entries]
+        self.images = [entry.get('image') for entry in entries]
+        option = self.config.controller_option
+        self.controller_option = self.DEFAULT_CONTROLLER_OPTION if option is None else option
         script = self.config.controllers_script or self.DEFAULT_CONTROLLERS_SCRIPT
         self.script = os.path.join(ZEPHYR_BASE, script)
         self.ports: list[int] = []
         self._proc = None
         self._log = None
+        self._log_path = None
         self._peers: list[Peer] = []
         self._deadline = 0.0
 
@@ -111,6 +155,38 @@ class BumbleSidecar(Sidecar):
             subs[f'addr{i}'] = addr
             subs[f'ctrl{i}'] = f'127.0.0.1:{self.ports[i]}'
         return spec.format(**subs)
+
+    def _executable(self, index: int) -> str | None:
+        """Executable of device ``index``, or None if its image is unknown.
+
+        A device runs this test's own image unless it names one of the
+        scenario's required applications, which twister has built by now.
+        """
+        build_dir = self.instance.build_dir
+        if self.images[index] is not None:
+            required = zip(
+                self.instance.testsuite.required_applications,
+                self.instance.required_build_dirs,
+                strict=False,
+            )
+            build_dir = next(
+                (path for app, path in required if app.application == self.images[index]), None
+            )
+        if build_dir is None:
+            return None
+        # As the handler does for the guest: a sysbuild build keeps the
+        # application in the directory of its default domain.
+        domains = os.path.join(build_dir, 'domains.yaml')
+        if os.path.exists(domains):
+            build_dir = Domains.from_file(domains).get_default_domain().build_dir
+        return os.path.join(build_dir, 'zephyr', 'zephyr.exe')
+
+    def _device_args(self, index: int, spec: str) -> list[str]:
+        """Arguments of device ``index``, attached to its controller."""
+        args = shlex.split(self._resolve(spec))
+        if not self.controller_option:
+            return args
+        return [f'{self.controller_option}=127.0.0.1:{self.ports[index]}', *args]
 
     def _skip(self, reason: str) -> None:
         self.instance.status = TwisterStatus.SKIP
@@ -126,6 +202,17 @@ class BumbleSidecar(Sidecar):
         self.instance.add_missing_case_status(TwisterStatus.ERROR, reason)
         logger.error(f"SIDECAR:{self.__class__.__name__}: {reason}")
 
+    def _fail_passed_cases(self, status: TwisterStatus, reason: str) -> None:
+        """Give the cases that passed a result of the whole test.
+
+        Reports that list the cases alone, such as the full XUnit reports,
+        show it through them.
+        """
+        for case in self.instance.testcases:
+            if case.status == TwisterStatus.PASS:
+                case.status = status
+                case.reason = reason
+
     def setup(self) -> bool:
         if not self.host_ready():
             self._skip("Bumble or the Bluetooth Classic simulation framework not found")
@@ -137,6 +224,16 @@ class BumbleSidecar(Sidecar):
             )
             return False
 
+        if self.images[0] is not None:
+            self._error("device 0 is this test's own image and cannot name another")
+            return False
+
+        executables = [self._executable(i) for i in range(len(self.devices))]
+        if None in executables:
+            unknown = self.images[executables.index(None)]
+            self._error(f"image '{unknown}' is not among the required applications")
+            return False
+
         # Start the controllers, linked, in one process. Each is an HCI TCP
         # server the guest connects to; controllers.py takes
         # "<bumble-transport>@<bd_address>" per controller. Port 0 makes it
@@ -146,6 +243,7 @@ class BumbleSidecar(Sidecar):
         log_path = os.path.join(self.instance.build_dir, 'bumble-controllers.log')
         # The controllers outlive setup(); the handle is closed in teardown().
         self._log = open(log_path, 'w')  # noqa: SIM115
+        self._log_path = log_path
         self._proc = subprocess.Popen(
             [sys.executable, self.script, *transport_args],
             cwd=os.path.dirname(self.script),
@@ -161,28 +259,23 @@ class BumbleSidecar(Sidecar):
             return False
 
         try:
-            device_args = [shlex.split(self._resolve(spec)) for spec in self.devices]
+            device_args = [self._device_args(i, spec) for i, spec in enumerate(self.devices)]
         except (KeyError, IndexError, ValueError) as err:
             self._error(f"invalid device arguments: {err!r}")
             return False
-
-        exe = os.path.join(self.instance.build_dir, 'zephyr', 'zephyr.exe')
 
         # The devices share the scenario's timeout, whichever of them the
         # handler watches.
         self._deadline = time.monotonic() + self.instance.handler.get_test_timeout()
 
-        # Device 0 runs under the harness: inject its --bt-dev and arguments
-        # so the handler launches it against controller 0.
+        # Device 0 runs under the harness: inject its arguments so the
+        # handler launches it against its controller.
         existing = list(self.instance.handler.extra_test_args or [])
-        self.instance.handler.extra_test_args = existing + [
-            f'--bt-dev=127.0.0.1:{self.ports[0]}',
-            *device_args[0],
-        ]
+        self.instance.handler.extra_test_args = existing + device_args[0]
 
         # Devices 1.. are peers the sidecar launches on their own controllers.
         for i, args in enumerate(device_args[1:], start=1):
-            command = [exe, f'--bt-dev=127.0.0.1:{self.ports[i]}', *args]
+            command = [executables[i], *args]
             log_path = os.path.join(self.instance.build_dir, f'bumble-peer{i}.log')
             log = open(log_path, 'w')  # noqa: SIM115
             proc = subprocess.Popen(
@@ -253,8 +346,11 @@ class BumbleSidecar(Sidecar):
             peer.log.close()
         return reasons
 
-    def _stop_controllers(self) -> None:
+    def _stop_controllers(self) -> int | None:
+        """Stop the controllers; returns their exit status if they had exited already."""
+        exited = None
         if self._proc is not None:
+            exited = self._proc.poll()
             terminate_process(self._proc)
             try:
                 self._proc.wait(timeout=10)
@@ -266,6 +362,16 @@ class BumbleSidecar(Sidecar):
         if self._log is not None:
             self._log.close()
             self._log = None
+        return exited
+
+    def _controllers_failure(self, exited: int | None) -> str | None:
+        """Why the controllers failed during the test, if they did."""
+        with open(self._log_path, errors='replace') as log:
+            if any(mark in line for line in log for mark in self.EXCEPTION_MARKS):
+                return f"Bumble controllers raised an exception (see {self._log_path})"
+        if exited is not None:
+            return f"Bumble controllers exited early with {exited} (see {self._log_path})"
+        return None
 
     @staticmethod
     def _peer_results(log_path: str) -> tuple[dict[str, tuple[TwisterStatus, float]], bool | None]:
@@ -349,7 +455,7 @@ class BumbleSidecar(Sidecar):
         # left running whatever the results turn out to be.
         peers, self._peers = self._peers, []
         ended = self._reap_peers(peers)
-        self._stop_controllers()
+        exited = self._stop_controllers()
 
         # A peer failing fails the test even if this guest passed, since both
         # sides must complete the exchange.
@@ -360,3 +466,21 @@ class BumbleSidecar(Sidecar):
                 self.instance.reason = reason
                 # The handler's log is the guest's; point at the peer's.
                 logger.error(f"SIDECAR:{self.__class__.__name__}: {reason}, see {peer.log_path}")
+                # A peer that exited with an error, gave no verdict or failed
+                # outside its cases leaves every case passing.
+                if all(case.status != TwisterStatus.FAIL for case in self.instance.testcases):
+                    self._fail_passed_cases(TwisterStatus.FAIL, reason)
+
+        # A broken simulation can let the devices pass, skip or stall into a
+        # timeout, so it decides the result over what they reported, and a
+        # case that passed over it has no result either. setup() has
+        # reported controllers that did not start.
+        if self._log_path is not None and self.instance.status in (
+            TwisterStatus.PASS,
+            TwisterStatus.FAIL,
+            TwisterStatus.SKIP,
+        ):
+            reason = self._controllers_failure(exited)
+            if reason is not None:
+                self._error(reason)
+                self._fail_passed_cases(TwisterStatus.ERROR, reason)

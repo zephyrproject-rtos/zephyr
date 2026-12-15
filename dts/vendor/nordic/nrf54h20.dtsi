@@ -20,35 +20,35 @@
 	#address-cells = <1>;
 	#size-cells = <1>;
 
+	power-states {
+		// substate-id = <0>; is reserved for "idle", cache powered on
+		idle_cache_retained: idle_cache_retained {
+			compatible = "zephyr,power-state";
+			power-state-name = "suspend-to-idle";
+			substate-id = <1>;
+			min-residency-us = <700>;
+			exit-latency-us = <5>;
+		};
+
+		idle_cache_disabled: idle_cache_disabled {
+			compatible = "zephyr,power-state";
+			power-state-name = "suspend-to-idle";
+			substate-id = <2>;
+			min-residency-us = <1000>;
+			exit-latency-us = <7>;
+		};
+
+		s2ram: s2ram {
+			compatible = "zephyr,power-state";
+			power-state-name = "suspend-to-ram";
+			min-residency-us = <2000>;
+			exit-latency-us = <33>;
+		};
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
-
-		power-states {
-			// substate-id = <0>; is reserved for "idle", cache powered on
-			idle_cache_retained: idle_cache_retained {
-				compatible = "zephyr,power-state";
-				power-state-name = "suspend-to-idle";
-				substate-id = <1>;
-				min-residency-us = <700>;
-				exit-latency-us = <5>;
-			};
-
-			idle_cache_disabled: idle_cache_disabled {
-				compatible = "zephyr,power-state";
-				power-state-name = "suspend-to-idle";
-				substate-id = <2>;
-				min-residency-us = <1000>;
-				exit-latency-us = <7>;
-			};
-
-			s2ram: s2ram {
-				compatible = "zephyr,power-state";
-				power-state-name = "suspend-to-ram";
-				min-residency-us = <2000>;
-				exit-latency-us = <33>;
-			};
-		};
 
 		cpuapp: cpu@2 {
 			compatible = "arm,cortex-m33";
@@ -361,8 +361,9 @@
 			};
 
 			cpuapp_resetinfo: resetinfo@1e000 {
-				compatible = "nordic,nrf-resetinfo";
+				compatible = "nordic,nrf-resetinfo", "nordic,nrf-reset-reason";
 				reg = <0x1e000 0x1000>;
+				reset-reason-available;
 			};
 		};
 
@@ -401,8 +402,9 @@
 			};
 
 			cpurad_resetinfo: resetinfo@1e000 {
-				compatible = "nordic,nrf-resetinfo";
+				compatible = "nordic,nrf-resetinfo", "nordic,nrf-reset-reason";
 				reg = <0x1e000 0x1000>;
+				reset-reason-available;
 			};
 
 			dppic020: dppic@22000 {
@@ -752,6 +754,7 @@
 				clocks = <&hsfll120>;
 				endtx-stoptx-supported;
 				frame-timeout-supported;
+				max-speed = <4000000>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};
@@ -1143,7 +1146,9 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 				nordic,clockpin-enable = <NRF_FUN_TWIM_SDA>,
-							 <NRF_FUN_TWIM_SCL>;
+							 <NRF_FUN_TWIM_SCL>,
+							 <NRF_FUN_TWIS_SDA>,
+							 <NRF_FUN_TWIS_SCL>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};
@@ -1187,7 +1192,9 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 				nordic,clockpin-enable = <NRF_FUN_TWIM_SDA>,
-							 <NRF_FUN_TWIM_SCL>;
+							 <NRF_FUN_TWIM_SCL>,
+							 <NRF_FUN_TWIS_SDA>,
+							 <NRF_FUN_TWIS_SCL>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};
@@ -1279,7 +1286,9 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 				nordic,clockpin-enable = <NRF_FUN_TWIM_SDA>,
-							 <NRF_FUN_TWIM_SCL>;
+							 <NRF_FUN_TWIM_SCL>,
+							 <NRF_FUN_TWIS_SDA>,
+							 <NRF_FUN_TWIS_SCL>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};
@@ -1323,7 +1332,9 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 				nordic,clockpin-enable = <NRF_FUN_TWIM_SDA>,
-							 <NRF_FUN_TWIM_SCL>;
+							 <NRF_FUN_TWIM_SCL>,
+							 <NRF_FUN_TWIS_SDA>,
+							 <NRF_FUN_TWIS_SCL>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};
@@ -1415,7 +1426,9 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 				nordic,clockpin-enable = <NRF_FUN_TWIM_SDA>,
-							 <NRF_FUN_TWIM_SCL>;
+							 <NRF_FUN_TWIM_SCL>,
+							 <NRF_FUN_TWIS_SDA>,
+							 <NRF_FUN_TWIS_SCL>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};
@@ -1459,7 +1472,9 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 				nordic,clockpin-enable = <NRF_FUN_TWIM_SDA>,
-							 <NRF_FUN_TWIM_SCL>;
+							 <NRF_FUN_TWIM_SCL>,
+							 <NRF_FUN_TWIS_SDA>,
+							 <NRF_FUN_TWIS_SCL>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};
@@ -1550,7 +1565,9 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 				nordic,clockpin-enable = <NRF_FUN_TWIM_SDA>,
-							 <NRF_FUN_TWIM_SCL>;
+							 <NRF_FUN_TWIM_SCL>,
+							 <NRF_FUN_TWIS_SDA>,
+							 <NRF_FUN_TWIS_SCL>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};
@@ -1594,7 +1611,9 @@
 				#address-cells = <1>;
 				#size-cells = <0>;
 				nordic,clockpin-enable = <NRF_FUN_TWIM_SDA>,
-							 <NRF_FUN_TWIM_SCL>;
+							 <NRF_FUN_TWIM_SCL>,
+							 <NRF_FUN_TWIS_SDA>,
+							 <NRF_FUN_TWIS_SCL>;
 				zephyr,pm-device-runtime-auto;
 				status = "disabled";
 			};

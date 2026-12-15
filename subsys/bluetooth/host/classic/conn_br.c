@@ -53,6 +53,11 @@ void bt_sco_cleanup(struct bt_conn *sco_conn)
 struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 				  const struct bt_br_conn_param *param)
 {
+	/* Another call for the peer either finds the object or is found by the
+	 * lookup. A mutex, as the lookup and the state change can block: both
+	 * log.
+	 */
+	static K_MUTEX_DEFINE(create_lock);
 	struct bt_hci_cp_connect *cp;
 	struct bt_conn *conn;
 	struct net_buf *buf;
@@ -61,8 +66,16 @@ struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 		return NULL;
 	}
 
+	if (!BT_FEAT_BREDR(bt_dev.features)) {
+		return NULL;
+	}
+
+	(void)k_mutex_lock(&create_lock, K_FOREVER);
+
 	conn = bt_conn_lookup_addr_br(peer);
 	if (conn) {
+		(void)k_mutex_unlock(&create_lock);
+
 		switch (conn->state) {
 		case BT_CONN_INITIATING:
 		case BT_CONN_CONNECTED:
@@ -75,11 +88,26 @@ struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 
 	conn = bt_conn_add_br(peer);
 	if (!conn) {
+		(void)k_mutex_unlock(&create_lock);
 		return NULL;
 	}
 
+	/* From here on the address lookup finds the connection */
+	bt_conn_set_state(conn, BT_CONN_INITIATING);
+	conn->role = BT_CONN_ROLE_CENTRAL;
+
+	(void)k_mutex_unlock(&create_lock);
+
 	buf = bt_hci_cmd_alloc(K_FOREVER);
 	if (!buf) {
+		/* A connection from the peer can have completed on the object
+		 * meanwhile, and another call can have been handed it
+		 */
+		if (conn->state == BT_CONN_INITIATING) {
+			conn->err = BT_HCI_ERR_UNSPECIFIED;
+			bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
+		}
+
 		bt_conn_unref(conn);
 		return NULL;
 	}
@@ -94,10 +122,15 @@ struct bt_conn *bt_conn_create_br(const bt_addr_t *peer,
 	cp->allow_role_switch = param->allow_role_switch ? 0x01 : 0x00;
 	cp->clock_offset = 0x0000; /* TODO used cached clock offset */
 
-	bt_conn_set_state(conn, BT_CONN_INITIATING);
-	conn->role = BT_CONN_ROLE_CENTRAL;
-
 	if (bt_hci_cmd_send_sync(BT_HCI_OP_CONNECT, buf, NULL) < 0) {
+		/* A connection from the peer can have completed on the object
+		 * meanwhile, and another call can have been handed it
+		 */
+		if (conn->state == BT_CONN_INITIATING) {
+			conn->err = BT_HCI_ERR_UNSPECIFIED;
+			bt_conn_set_state(conn, BT_CONN_DISCONNECTED);
+		}
+
 		bt_conn_unref(conn);
 		return NULL;
 	}
@@ -120,7 +153,7 @@ int bt_hci_connect_br_cancel(struct bt_conn *conn)
 	cp = net_buf_add(buf, sizeof(*cp));
 	memcpy(&cp->bdaddr, &conn->br.dst, sizeof(cp->bdaddr));
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_CONNECT_CANCEL, buf, &rsp);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_CONNECT_CANCEL, net_buf_take_plain(&buf), &rsp);
 	if (err) {
 		return err;
 	}
@@ -246,7 +279,7 @@ int bt_conn_br_switch_role(const struct bt_conn *conn, uint8_t role)
 	bt_addr_copy(&cp->bdaddr, &conn->br.dst);
 	cp->role = role;
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_SWITCH_ROLE, buf, NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_SWITCH_ROLE, net_buf_take_plain(&buf), NULL);
 }
 
 static int bt_conn_br_read_link_policy_settings(const struct bt_conn *conn,
@@ -266,7 +299,8 @@ static int bt_conn_br_read_link_policy_settings(const struct bt_conn *conn,
 	cp = net_buf_add(buf, sizeof(*cp));
 	cp->handle = sys_cpu_to_le16(conn->handle);
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_LINK_POLICY_SETTINGS, buf, &rsp);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_LINK_POLICY_SETTINGS, net_buf_take_plain(&buf),
+				   &rsp);
 	if (!err) {
 		rp = (void *)rsp->data;
 		*link_policy_settings = rp->link_policy_settings;
@@ -290,7 +324,8 @@ static int bt_conn_br_write_link_policy_settings(const struct bt_conn *conn,
 	cp->handle = sys_cpu_to_le16(conn->handle);
 	cp->link_policy_settings = link_policy_settings;
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_WRITE_LINK_POLICY_SETTINGS, buf, NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_WRITE_LINK_POLICY_SETTINGS, net_buf_take_plain(&buf),
+				    NULL);
 }
 
 int bt_conn_br_set_role_switch_enable(const struct bt_conn *conn, bool enable)
@@ -358,7 +393,8 @@ int bt_conn_br_get_supervision_timeout(struct bt_conn *conn, uint16_t *timeout)
 	cp = net_buf_add(buf, sizeof(*cp));
 	cp->handle = sys_cpu_to_le16(conn->handle);
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_LINK_SUPERVISION_TIMEOUT, buf, &rsp);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_LINK_SUPERVISION_TIMEOUT,
+				   net_buf_take_plain(&buf), &rsp);
 	if (err != 0) {
 		return err;
 	}
@@ -399,7 +435,33 @@ int bt_conn_br_set_supervision_timeout(struct bt_conn *conn, uint16_t timeout)
 	cp->handle = sys_cpu_to_le16(conn->handle);
 	cp->timeout = sys_cpu_to_le16(timeout);
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_WRITE_LINK_SUPERVISION_TIMEOUT, buf, NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_WRITE_LINK_SUPERVISION_TIMEOUT,
+				    net_buf_take_plain(&buf), NULL);
+}
+
+int bt_conn_br_set_auto_flush_timeout(struct bt_conn *conn, uint16_t timeout)
+{
+	struct bt_hci_cp_write_auto_flush_timeout *cp;
+	struct net_buf *buf;
+
+	if (conn == NULL || !bt_conn_is_type(conn, BT_CONN_TYPE_BR)) {
+		return -EINVAL;
+	}
+
+	if (timeout > BT_HCI_AUTO_FLUSH_TIMEOUT_MAX) {
+		return -EINVAL;
+	}
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	if (buf == NULL) {
+		return -ENOBUFS;
+	}
+
+	cp = net_buf_add(buf, sizeof(*cp));
+	cp->handle = sys_cpu_to_le16(conn->handle);
+	cp->timeout = sys_cpu_to_le16(timeout);
+
+	return bt_hci_cmd_send_sync(BT_HCI_OP_WRITE_AUTO_FLUSH_TIMEOUT, buf, NULL);
 }
 
 int bt_conn_br_change_packet_type(const struct bt_conn *conn, uint16_t packet_type)
@@ -431,5 +493,6 @@ int bt_conn_br_change_packet_type(const struct bt_conn *conn, uint16_t packet_ty
 	cp->handle = sys_cpu_to_le16(conn->handle);
 	cp->packet_type = sys_cpu_to_le16(packet_type);
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_CHANGE_CONN_PACKET_TYPE, buf, NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_CHANGE_CONN_PACKET_TYPE, net_buf_take_plain(&buf),
+				    NULL);
 }

@@ -82,6 +82,11 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 13)>,
 				 <&rcc STM32_SRC_HSI48 USB_SEL(0)>;
 			status = "disabled";
+
+			usb_fs_phy: usb-phy {
+				compatible = "usb-nop-xceiv";
+				#phy-cells = <0>;
+			};
 		};
 
 		fdcan1: can@40006400 {
@@ -160,6 +165,10 @@
 			dma-requests = <73>;
 		};
 
+		exti: interrupt-controller@40021800 {
+			num-lines = <64>;
+		};
+
 		pinctrl: pin-controller@50000000 {
 			gpioe: gpio@50001000 {
 				compatible = "st,stm32-gpio";
@@ -171,11 +180,6 @@
 		};
 	};
 
-	usb_fs_phy: usbphy {
-		compatible = "usb-nop-xceiv";
-		#phy-cells = <0>;
-	};
-
 	smbus3: smbus3 {
 		compatible = "st,stm32-smbus";
 		#address-cells = <1>;
@@ -183,8 +187,4 @@
 		i2c = <&i2c3>;
 		status = "disabled";
 	};
-};
-
-&exti {
-	num-lines = <64>;
 };

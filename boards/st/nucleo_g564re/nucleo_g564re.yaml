@@ -1,0 +1,24 @@
+identifier: nucleo_g564re
+name: ST Nucleo G564RE
+vendor: st
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 112
+flash: 512
+supported:
+  - adc
+  - arduino_gpio
+  - can
+  - counter
+  - gpio
+  - i2c
+  - pwm
+  - rtc
+  - spi
+  - uart
+  - usb
+  - usbd
+  - watchdog

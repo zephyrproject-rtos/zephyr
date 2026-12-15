@@ -9,8 +9,24 @@ Currently, there's support for some boards, as well as Qemu support
 and support for some FPGA implementations such as neorv32 and
 litex_vexriscv.
 
-Zephyr support includes PMP, :ref:`user mode<usermode_api>`, several
+Zephyr support includes PMP, MMU, :ref:`user mode<usermode_api>`, several
 ISA extensions as well as :ref:`semihosting<semihost_guide>`.
+
+.. _riscv-boot-image:
+
+RV64 boot image
+***************
+
+Enable :kconfig:option:`CONFIG_RISCV_IMAGE_HEADER` to build a RAM-resident
+RV64 ``zephyr.bin`` for a loader that accepts the
+`RISC-V Linux boot Image format <https://docs.kernel.org/arch/riscv/boot-image-header.html>`_.
+The first instruction branches to the kernel entry point. The header gives
+the loader the memory footprint, including zero-initialized data and stacks.
+
+Set :kconfig:option:`CONFIG_RISCV_IMAGE_HEADER_LOAD_OFFSET` to the difference
+between Zephyr's linked address and the start of the loader's RAM bank.
+For example, the QEMU RV64 OpenSBI board variant reserves the first 2 MiB of RAM
+for firmware and sets this offset to ``0x200000``.
 
 User mode and PMP support
 **************************
@@ -48,6 +64,9 @@ handles S-mode requests via the RISC-V Supervisor Binary Interface (SBI):
 - **Timer**: Machine timer interrupts (MTIP) are forwarded to S-mode as
   supervisor timer interrupts (STIP).  S-mode programs the next timer
   deadline through the SBI ``TIME`` extension (``sbi_set_timer``).
+- **Discovery**: The SBI Base extension reports the firmware and specification
+  versions and the available extensions. The internal runtime provides
+  ``BASE`` and ``TIME``, and provides ``SRST`` for shutdown on QEMU.
 - **Ecalls**: S-mode ecalls (exception cause 9) are routed to the M-mode
   runtime via ``medeleg``; all other exceptions and interrupts are delegated
   to S-mode.  See :ref:`riscv-smode-ecall-constraint` below.
@@ -102,6 +121,72 @@ Two concrete examples in this port:
 
 Support for using an external SBI implementation such as `OpenSBI`_ as a
 West module is left as future work.
+
+Memory Management Unit (MMU)
+*****************************
+
+When :kconfig:option:`CONFIG_RISCV_MMU` is enabled (requires
+:kconfig:option:`CONFIG_RISCV_S_MODE`), Zephyr uses hardware page-table
+address translation.  The following virtual addressing modes are supported:
+
+- **Sv39** (:kconfig:option:`CONFIG_RISCV_MMU_SV39`): 39-bit virtual
+  addresses, 3-level page tables.  Suitable for most 64-bit embedded
+  targets.
+- **Sv48** (:kconfig:option:`CONFIG_RISCV_MMU_SV48`): 48-bit virtual
+  addresses, 4-level page tables.  For platforms requiring a larger
+  virtual address space.
+
+The addressing mode is selected automatically from devicetree: it is derived
+from the ``mmu-type`` property of the RISC-V CPU node(s) (for example
+``mmu-type = "riscv,sv39"`` or ``"riscv,sv48"``), which selects the matching
+:kconfig:option:`CONFIG_RISCV_MMU_SV39` / :kconfig:option:`CONFIG_RISCV_MMU_SV48`
+option.  :kconfig:option:`CONFIG_RISCV_MMU` itself is only available when every
+enabled hart declares an ``mmu-type`` other than ``riscv,none``.
+
+The kernel maintains an identity mapping (VA = PA) for its own code and
+data so that the transition from physical to virtual addressing is seamless
+at boot.
+
+Userspace (:kconfig:option:`CONFIG_USERSPACE`) and memory domains
+(:kconfig:option:`CONFIG_MEM_DOMAIN_ISOLATED_STACKS`) are fully supported
+with the MMU.  Each memory domain gets a private root page table.  The
+kernel ``.text`` and ``.rodata`` regions are mapped with ``PTE_USER=1``
+in domain page tables so user threads can execute kernel entry points
+(``z_thread_entry``, syscall stubs), while the reset vector and exception
+entry pages keep ``PTE_USER=0``.  16-bit ASIDs are used for efficient
+per-domain TLB management, avoiding full TLB flushes on domain switches.
+MMU-based stack guard pages are supported via
+:kconfig:option:`CONFIG_HW_STACK_PROTECTION`.
+
+MMU and S-mode current limitations
+************************************
+
+The following limitations apply to the current
+:kconfig:option:`CONFIG_RISCV_MMU` and :kconfig:option:`CONFIG_RISCV_S_MODE`
+implementation:
+
+- **No SMP support in S-mode**: Secondary harts are not brought up in S-mode.
+  ``arch_proc_id()`` always returns 0.  S-mode SMP requires passing the hart
+  ID via ``a0`` at boot and per-hart initialisation of the SBI stack and
+  page tables.  TLB shootdown on mapping changes is also not implemented;
+  ``sfence.vma`` only flushes the local hart's TLB.
+
+- **No demand paging**: All virtual memory mappings are established at boot.
+  Page-fault driven demand paging (``CONFIG_DEMAND_PAGING``) is not
+  implemented.
+
+- **No huge pages**: Only 4 KB leaf pages are used.  2 MB (megapage) and
+  1 GB (gigapage) superpage mappings are not supported.
+
+- **Static page table pool**: The number of page tables is fixed at build
+  time via :kconfig:option:`CONFIG_MAX_XLAT_TABLES`.  There is no dynamic
+  allocation of page table memory at runtime.
+
+- **ASID exhaustion**: ASID values are allocated monotonically and never
+  recycled.  Creating more than 65533 memory domains triggers a kernel
+  panic.  This is sufficient for all practical embedded workloads but a
+  future improvement should implement ASID recycling with a generation
+  counter and full TLB flush.
 
 SMP support
 ***********

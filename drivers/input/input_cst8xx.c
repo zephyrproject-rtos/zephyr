@@ -96,6 +96,8 @@ struct cst8xx_config {
 #ifdef CONFIG_INPUT_CST8XX_INTERRUPT
 	const struct gpio_dt_spec int_gpio;
 #endif
+	/** Keep the controller out of automatic standby while active. */
+	bool disable_auto_sleep;
 
 #ifdef CONFIG_PM_DEVICE
 	/** cst8xx power management profile. */
@@ -140,20 +142,13 @@ static int cst8xx_process(const struct device *dev)
 	uint8_t event;
 	uint16_t row, col;
 	bool pressed;
-	uint8_t pos[4];
+	uint8_t buf[6];
+	uint8_t *pos = &buf[2];
 
-#ifdef CONFIG_INPUT_CST8XX_EV_DEVICE
-	uint8_t gesture;
-
-	ret = i2c_burst_read_dt(&cfg->i2c, CST8XX_REG_GESTURE_ID, &gesture, sizeof(gesture));
-	if (ret < 0) {
-		LOG_ERR("Could not read gesture-ID data (%d)", ret);
-		return ret;
-	}
-#endif
-
-	/* Read X and Y in one transfer so that both come from the same sample */
-	ret = i2c_burst_read_dt(&cfg->i2c, CST8XX_REG_XPOS_H, pos, sizeof(pos));
+	/* Read the gesture, finger count, X and Y in one transfer so that all come from the same
+	 * sample
+	 */
+	ret = i2c_burst_read_dt(&cfg->i2c, CST8XX_REG_GESTURE_ID, buf, sizeof(buf));
 	if (ret < 0) {
 		LOG_ERR("Could not read position data (%d)", ret);
 		return ret;
@@ -162,9 +157,9 @@ static int cst8xx_process(const struct device *dev)
 	row = sys_get_be16(&pos[2]) & 0x0fff;
 
 	event = pos[0] >> CST8XX_EVENT_BITS_POS;
-	pressed = (event == EVENT_PRESS_DOWN) || (event == EVENT_CONTACT);
+	pressed = (buf[1] != 0U) && ((event == EVENT_PRESS_DOWN) || (event == EVENT_CONTACT));
 
-	LOG_DBG("event: %d, row: %d, col: %d", event, row, col);
+	LOG_DBG("fingers: %d, event: %d, row: %d, col: %d", buf[1], event, row, col);
 
 	if (pressed) {
 		input_touchscreen_report_pos(dev, col, row, K_FOREVER);
@@ -178,10 +173,10 @@ static int cst8xx_process(const struct device *dev)
 	 * some applications may want to process it
 	 */
 
-	LOG_DBG("gesture: %d", gesture);
+	LOG_DBG("gesture: %d", buf[0]);
 
-	if (gesture != CST8XX_GESTURE_CODE_NONE) {
-		input_report(dev, INPUT_EV_DEVICE, (uint16_t)gesture, 0, true, K_FOREVER);
+	if (buf[0] != CST8XX_GESTURE_CODE_NONE) {
+		input_report(dev, INPUT_EV_DEVICE, (uint16_t)buf[0], 0, true, K_FOREVER);
 	}
 #endif
 
@@ -200,14 +195,14 @@ static void cst8xx_isr_handler(const struct device *dev, struct gpio_callback *c
 {
 	struct cst8xx_data *data = CONTAINER_OF(cb, struct cst8xx_data, int_gpio_cb);
 
-	k_work_submit(&data->work);
+	input_work_submit(&data->work);
 }
 #else
 static void cst8xx_timer_handler(struct k_timer *timer)
 {
 	struct cst8xx_data *data = CONTAINER_OF(timer, struct cst8xx_data, timer);
 
-	k_work_submit(&data->work);
+	input_work_submit(&data->work);
 }
 #endif
 
@@ -279,6 +274,20 @@ static int cst8xx_chip_init(const struct device *dev)
 		LOG_ERR("Could not enable irq (%d)", ret);
 		return ret;
 	}
+
+	/*
+	 * In automatic standby the controller does not answer I2C until it is
+	 * touched, which a polling read cannot wait for. Any nonzero value
+	 * disables it.
+	 */
+	if (cfg->disable_auto_sleep) {
+		ret = i2c_reg_write_byte_dt(&cfg->i2c, CST8XX_REG_DIS_AUTO_SLEEP, 0x01);
+		if (ret < 0) {
+			LOG_ERR("Could not disable auto sleep (%d)", ret);
+			return ret;
+		}
+	}
+
 	return 0;
 }
 
@@ -405,6 +414,7 @@ static int cst8xx_pm_action(const struct device *dev, enum pm_device_action acti
 		.common = INPUT_TOUCH_DT_INST_COMMON_CONFIG_INIT(index),                           \
 		.i2c = I2C_DT_SPEC_INST_GET(index),                                                \
 		.rst_gpio = GPIO_DT_SPEC_INST_GET_OR(index, rst_gpios, {}),                        \
+		.disable_auto_sleep = DT_INST_PROP(index, disable_auto_sleep),                     \
 		IF_ENABLED(CONFIG_INPUT_CST8XX_INTERRUPT,                                          \
 				(.int_gpio = GPIO_DT_SPEC_INST_GET(index, irq_gpios),))            \
 		IF_ENABLED(CONFIG_PM_DEVICE,                                                      \

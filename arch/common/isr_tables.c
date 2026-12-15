@@ -74,6 +74,9 @@ Z_GENERIC_SECTION(.irq_info) __used struct int_list_header _iheader = {
 /* The IRQ vector table contains the jump opcodes towards the vector routine */
 void __irq_vector_table __attribute__((naked)) _irq_vector_table(void) {
 	 LISTIFY(CONFIG_NUM_IRQS, BUILD_VECTOR, (;));
+#ifdef CONFIG_MULTI_LEVEL_INTERRUPTS
+	 LISTIFY(CONFIG_MAX_IRQ_PER_AGGREGATOR, BUILD_VECTOR, (;));
+#endif
 };
 #else
 

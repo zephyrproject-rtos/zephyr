@@ -129,7 +129,16 @@ Relevant devicetree node labels:
 - ``arduino_pwm`` See :dtcompatible:`arduino-header-pwm`
 - ``arduino_serial``
 - ``arduino_i2c``
+- ``arduino_i3c``
 - ``arduino_spi``
+
+.. note::
+
+   The ``arduino_i3c`` nodelabel should be attached to an I3C controller wired
+   to the same physical pins as the ``arduino_i2c`` controller (D14/SDA and D15/SCL).
+   Since this would lead to a pinmux conflict, the ``arduino_i3c`` node should have
+   ``status = "disabled"`` property by default in board DTS and be enabled explicitly
+   by tests/samples/applications which intend to use it.
 
 For technical details, see `Arduino Uno R3 pinout`_.
 
@@ -222,6 +231,27 @@ Relevant devicetree node labels:
 
 Note that boards with several mikroBUS™ connectors might define for
 example ``mikrobus_2_spi``.
+
+
+MCHP SODIMM
+-----------
+
+Development boards from Microchip Microprocessors often use the MCHP SODIMM
+shield interface for expanding GMAC interfaces.
+
+.. figure:: ../../../boards/shields/mchp_lan8840_eds2_dc/doc/lan8840_eds2_dc.webp
+   :align: center
+   :width: 256px
+   :alt: LAN8840-EDS2-DC
+
+   LAN8840-EDS2-DC, an example of a Microchip SODIMM shield
+
+Relevant devicetree node labels:
+
+- ``mchp_sodimm_header``
+- ``mchp_sodimm_i2c``
+- ``mchp_sodimm_gmac``
+- ``mchp_sodimm_gmac_mdio``
 
 
 Pico

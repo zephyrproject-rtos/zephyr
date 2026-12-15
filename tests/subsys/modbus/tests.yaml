@@ -11,8 +11,8 @@ tests:
       fixture: uart_loopback
   modbus.rtu.dedicated_workqueue:
     tags: modbus
-    extra_args:
-      - DCONFIG_MODBUS_WORKQUEUE=y
+    extra_configs:
+      - CONFIG_MODBUS_DEDICATED_WORKQUEUE=y
     platform_allow:
       - frdm_k64f
       - nrf54lm20dk/nrf54lm20b/cpuapp
@@ -24,3 +24,10 @@ tests:
     filter: CONFIG_UART_CONSOLE and CONFIG_UART_INTERRUPT_DRIVEN
     integration_platforms:
       - frdm_k64f
+  modbus.native_sim:
+    tags: modbus
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim

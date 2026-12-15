@@ -42,6 +42,8 @@ static inline WDOG_Type *get_base_address(const struct device *dev)
 
 static int mcux_wdog_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_wdog_data *data = dev->data;
 	WDOG_Type *base = get_base_address(dev);
 
@@ -77,6 +79,8 @@ static int mcux_wdog_setup(const struct device *dev, uint8_t options)
 
 static int mcux_wdog_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_wdog_data *data = dev->data;
 	WDOG_Type *base = get_base_address(dev);
 
@@ -90,6 +94,8 @@ static int mcux_wdog_disable(const struct device *dev)
 static int mcux_wdog_install_timeout(const struct device *dev,
 				     const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_wdog_data *data = dev->data;
 
 	if (data->timeout_valid) {
@@ -126,6 +132,8 @@ static int mcux_wdog_install_timeout(const struct device *dev,
 
 static int mcux_wdog_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	WDOG_Type *base = get_base_address(dev);
 
 	if (channel_id != 0) {
@@ -141,6 +149,8 @@ static int mcux_wdog_feed(const struct device *dev, int channel_id)
 
 static void mcux_wdog_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_wdog_data *data = dev->data;
 	WDOG_Type *base = get_base_address(dev);
 	uint32_t flags;
@@ -192,7 +202,7 @@ static DEVICE_API(wdt, mcux_wdog_api) = {
 	static struct mcux_wdog_data mcux_wdog_data_##id;				\
 											\
 	DEVICE_DT_INST_DEFINE(id,							\
-			      &mcux_wdog_init,						\
+			      mcux_wdog_init,						\
 			      NULL,							\
 			      &mcux_wdog_data_##id, &mcux_wdog_config_##id,		\
 			      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE,		\

@@ -6,6 +6,7 @@
 
 #include <zephyr/ztest.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/devicetree/counter-alarm.h>
 #include <zephyr/devicetree/counter-capture.h>
 #include <zephyr/devicetree/nvmem.h>
 #include <zephyr/device.h>
@@ -1912,6 +1913,82 @@ ZTEST(devicetree_api, test_pwms)
 
 	/* DT_INST_PWMS_FLAGS */
 	zassert_equal(DT_INST_PWMS_FLAGS(0), 3, "");
+}
+
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT vnd_phandle_holder
+ZTEST(devicetree_api, test_counter_alarms)
+{
+	/* DT_COUNTER_ALARMS_CTLR_BY_IDX */
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR_BY_IDX(TEST_PH, counter_alarms, 0),
+				  TEST_COUNTER_CTLR_1));
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR_BY_IDX(TEST_PH, counter_alarms, 1),
+				  TEST_COUNTER_CTLR_2));
+
+	/* DT_COUNTER_ALARMS_CTLR_BY_NAME */
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR_BY_NAME(TEST_PH, counter_alarms, alpha),
+				  TEST_COUNTER_CTLR_1));
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR_BY_NAME(TEST_PH, counter_alarms, beta),
+				  TEST_COUNTER_CTLR_2));
+
+	/* DT_COUNTER_ALARMS_CTLR */
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR(TEST_PH, counter_alarms),
+				  TEST_COUNTER_CTLR_1));
+
+	/* DT_COUNTER_ALARMS_CELL_BY_IDX */
+	zexpect_equal(DT_COUNTER_ALARMS_CELL_BY_IDX(TEST_PH, counter_alarms, 1, channel), 3);
+
+	/* DT_COUNTER_ALARMS_CELL_BY_NAME */
+	zexpect_equal(DT_COUNTER_ALARMS_CELL_BY_NAME(TEST_PH, counter_alarms, alpha, channel), 1);
+
+	/* DT_COUNTER_ALARMS_CELL */
+	zexpect_equal(DT_COUNTER_ALARMS_CELL(TEST_PH, counter_alarms, channel), 1);
+
+	/* DT_COUNTER_ALARMS_CHANNEL_BY_IDX */
+	zexpect_equal(DT_COUNTER_ALARMS_CHANNEL_BY_IDX(TEST_PH, counter_alarms, 1), 3);
+
+	/* DT_COUNTER_ALARMS_CHANNEL_BY_NAME */
+	zexpect_equal(DT_COUNTER_ALARMS_CHANNEL_BY_NAME(TEST_PH, counter_alarms, beta), 3);
+
+	/* DT_COUNTER_ALARMS_CHANNEL */
+	zexpect_equal(DT_COUNTER_ALARMS_CHANNEL(TEST_PH, counter_alarms), 1);
+
+	/* DT_INST */
+	zassert_equal(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT), 1);
+
+	/* DT_INST_COUNTER_ALARMS_CTLR_BY_IDX */
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR_BY_IDX(0, counter_alarms, 0),
+				  TEST_COUNTER_CTLR_1));
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR_BY_IDX(0, counter_alarms, 1),
+				  TEST_COUNTER_CTLR_2));
+
+	/* DT_INST_COUNTER_ALARMS_CTLR_BY_NAME */
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR_BY_NAME(0, counter_alarms, alpha),
+				  TEST_COUNTER_CTLR_1));
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR_BY_NAME(0, counter_alarms, beta),
+				  TEST_COUNTER_CTLR_2));
+
+	/* DT_INST_COUNTER_ALARMS_CTLR */
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR(0, counter_alarms),
+				  TEST_COUNTER_CTLR_1));
+
+	/* DT_INST_COUNTER_ALARMS_CELL_BY_IDX */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CELL_BY_IDX(0, counter_alarms, 1, channel), 3);
+
+	/* DT_INST_COUNTER_ALARMS_CELL_BY_NAME */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CELL_BY_NAME(0, counter_alarms, beta, channel), 3);
+
+	/* DT_INST_COUNTER_ALARMS_CELL */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CELL(0, counter_alarms, channel), 1);
+
+	/* DT_INST_COUNTER_ALARMS_CHANNEL_BY_IDX */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CHANNEL_BY_IDX(0, counter_alarms, 1), 3);
+
+	/* DT_INST_COUNTER_ALARMS_CHANNEL_BY_NAME */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CHANNEL_BY_NAME(0, counter_alarms, alpha), 1);
+
+	/* DT_INST_COUNTER_ALARMS_CHANNEL */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CHANNEL(0, counter_alarms), 1);
 }
 
 #undef DT_DRV_COMPAT
@@ -5142,6 +5219,25 @@ ZTEST(devicetree_api, test_device_class)
 	DT_FOREACH_CLASS_STATUS_OKAY_VARGS(vnd_class_b, ADD_ARG_CLASS_OKAY, 2)
 	zassert_equal(count, 4);
 #undef ADD_ARG_CLASS_OKAY
+}
+
+ZTEST(devicetree_api, test_device_class_declared)
+{
+#define CLASS_NAME(cls, ...) STRINGIFY(cls),
+	static const char *const classes[] = {DT_FOREACH_CLASS_VARGS_HELPER(CLASS_NAME, 0)};
+#undef CLASS_NAME
+	bool has_class_a = false;
+	bool has_service = false;
+
+	for (size_t i = 0; i < ARRAY_SIZE(classes); i++) {
+		has_class_a = has_class_a || strcmp(classes[i], "vnd_class_a") == 0;
+		has_service = has_service || strcmp(classes[i], "vnd_service") == 0;
+		zassert_true(strcmp(classes[i], "vnd_no_such_class") != 0);
+	}
+
+	zassert_true(has_class_a);
+	/* Class declared in a base binding without a compatible */
+	zassert_true(has_service);
 }
 
 ZTEST(devicetree_api, test_device_class_kconfig)

@@ -101,7 +101,7 @@
 #define ALIAS_OF(of) __attribute__((alias(#of)))
 
 #define FUNC_ALIAS(real_func, new_alias, return_type) \
-	return_type new_alias() ALIAS_OF(real_func)
+	__typeof__(real_func) new_alias ALIAS_OF(real_func)
 
 #if defined(CONFIG_ARCH_POSIX) && !defined(_ASMLANGUAGE)
 #include <zephyr/arch/posix/posix_trace.h>
@@ -116,6 +116,20 @@
 #else
 #define CODE_UNREACHABLE __builtin_unreachable()
 #endif
+
+/*
+ * The "if (!cond) __builtin_unreachable()" idiom is the only form GCC folds
+ * pointer comparisons with (the GCC 13+ assume attribute does not).
+ * __builtin_unreachable() is used directly rather than CODE_UNREACHABLE so
+ * that this stays a pure hint on CONFIG_ARCH_POSIX as well.
+ */
+#define CODE_ASSUME(cond)                                                                          \
+	do {                                                                                       \
+		if (!(cond)) {                                                                     \
+			__builtin_unreachable();                                                   \
+		}                                                                                  \
+	} while (false)
+
 #define FUNC_NORETURN    __attribute__((__noreturn__))
 
 /* The GNU assembler for Cortex-M3 uses # for immediate values, not
@@ -670,7 +684,7 @@ do {                                                                    \
  * @return X rounded up to the next power of two
  */
 #define Z_POW2_CEIL(x) \
-	((x) <= 2UL ? (x) : (1UL << (8 * sizeof(long) - __builtin_clzl((x) - 1))))
+	((x) <= 2UL ? (x) : (1UL << (8 * sizeof(long) - __builtin_clzl(((x) - 1) | 1))))
 
 /**
  * @brief Check whether or not a value is a power of 2

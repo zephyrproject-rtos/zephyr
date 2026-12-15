@@ -163,7 +163,12 @@ struct net_if_addr {
 	/** Was this address added or not */
 	uint8_t is_added : 1;
 
-	uint8_t _unused : 3;
+	/** Is the preferred lifetime of the address over, so that the address
+	 * stays deprecated while it is valid (@rfc{4862,section-5.5.4})
+	 */
+	uint8_t is_deprecated : 1;
+
+	uint8_t _unused : 2;
 };
 
 /**
@@ -534,6 +539,9 @@ struct net_if_dhcpv6 {
 	/** Retransmission counter. */
 	uint8_t retransmissions;
 
+	/** Rebind after link recovery uses Confirm retransmission parameters. */
+	bool rebind_on_link_change : 1;
+
 	/** Client was started automatically by a Router Advertisement. */
 	bool auto_started : 1;
 
@@ -668,6 +676,9 @@ struct net_if_dhcpv4 {
 	/** Number of attempts made for REQUEST and RENEWAL messages */
 	uint8_t attempts;
 
+	/** Network events received and not yet acted on */
+	uint8_t pending_events;
+
 	/** Gateway the client installed, unspecified if it installed none */
 	struct net_in_addr gw;
 
@@ -683,6 +694,16 @@ struct net_if_dhcpv4 {
 #ifdef CONFIG_NET_DHCPV4_OPTION_NTP_SERVER
 	/** NTP server address */
 	struct net_in_addr ntp_addr;
+#endif
+
+#ifdef CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED
+	/** The interface works with no IPv4 address (RFC 8925) */
+	bool ipv6_only_capable;
+
+	/** The last DHCPDISCOVER or DHCPREQUEST asked for option 108, and the
+	 *  interface has been IPv6-only capable since
+	 */
+	bool ipv6_only_requested;
 #endif
 };
 #endif /* CONFIG_NET_DHCPV4 */
@@ -832,6 +853,23 @@ struct net_if_dev {
 
 	/** The hardware MTU */
 	uint16_t mtu;
+
+#if defined(CONFIG_NET_GSO)
+	/** Largest number of segments in a GSO block the device splits */
+	uint16_t gso_max_segs;
+
+	/** Largest GSO block the device splits, IP header included */
+	uint32_t gso_max_size;
+
+	/** GSO types the device splits, BIT(enum net_gso_type) */
+	uint8_t gso_types;
+#endif /* CONFIG_NET_GSO */
+
+	/** Number of buffers in a sent packet that costs the driver no more
+	 *  than a single buffer, 0 when the driver has not set it. A hint for
+	 *  the stack, not a limit it enforces.
+	 */
+	uint8_t tx_sg_frags;
 
 #if defined(CONFIG_NET_SOCKETS_OFFLOAD)
 	/** A function pointer to create an offloaded socket.
@@ -1606,6 +1644,161 @@ static inline void net_if_set_mtu(struct net_if *iface,
 	}
 
 	iface->if_dev->mtu = mtu;
+}
+
+/** Value of net_if_set_tx_sg_frags() for a driver that sends any number of buffers */
+#define NET_IF_TX_SG_FRAGS_UNLIMITED UINT8_MAX
+
+/**
+ * @brief Set how many buffers a sent packet can have at no extra cost
+ *
+ * A driver sets this when a packet of several buffers costs it no more to
+ * send than a packet of one buffer, for instance because it copies every
+ * packet into a buffer of its own or gives the fragment list to a DMA engine.
+ * The count includes every buffer of the packet the driver receives, also one
+ * for the link layer header. The stack may then send data from views of
+ * buffers it already holds, within this count, instead of copying the data
+ * into new buffers. A driver that sends single buffer packets without copying
+ * them, or that needs aligned fragments, leaves it unset.
+ *
+ * This is a hint, not a limit the stack enforces. Packets whose data the
+ * stack copies, such as copied TCP segments, UDP and ICMP, are split over as
+ * many buffers as the data needs, whatever the count is. A driver that cannot
+ * send a packet of more buffers than it has DMA descriptors still has to
+ * handle such packets itself.
+ *
+ * @param iface Pointer to a network interface structure
+ * @param sg_frags Number of buffers, NET_IF_TX_SG_FRAGS_UNLIMITED for any
+ *        number, or 0 for the stack to copy data into new buffers
+ */
+static inline void net_if_set_tx_sg_frags(struct net_if *iface, uint8_t sg_frags)
+{
+	if (iface == NULL) {
+		return;
+	}
+
+	iface->if_dev->tx_sg_frags = sg_frags;
+}
+
+/**
+ * @brief Get how many buffers a sent packet can have at no extra cost
+ *
+ * @param iface Pointer to a network interface structure
+ *
+ * @return The count set with net_if_set_tx_sg_frags(), 0 when it is not set
+ */
+static inline uint8_t net_if_get_tx_sg_frags(struct net_if *iface)
+{
+	if (iface == NULL) {
+		return 0U;
+	}
+
+	return iface->if_dev->tx_sg_frags;
+}
+
+/**
+ * @brief Set the generic segmentation offload limits of a network interface
+ *
+ * A network driver that splits GSO blocks itself calls this from its
+ * interface init function. A block whose type is in @p types and that is
+ * within both limits is passed to the driver as it is, and the driver must
+ * send it as a series of packets of net_pkt_gso_size() payload bytes each,
+ * filling in the length and checksum fields of every one. Any other block
+ * is split in software before the driver sees it.
+ *
+ * The limits are 0 by default, so every block is split in software.
+ *
+ * @param iface Pointer to a network interface structure
+ * @param types Bitmask of BIT(enum net_gso_type) values the device splits,
+ *        0 if none.
+ * @param max_size Largest block in bytes the device takes, counted from the
+ *        start of the IP header.
+ * @param max_segs Largest number of segments in one block.
+ */
+static inline void net_if_set_gso_limits(struct net_if *iface, uint8_t types,
+					 uint32_t max_size, uint16_t max_segs)
+{
+#if defined(CONFIG_NET_GSO)
+	if (iface == NULL) {
+		return;
+	}
+
+	iface->if_dev->gso_types = types;
+	iface->if_dev->gso_max_size = max_size;
+	iface->if_dev->gso_max_segs = max_segs;
+#else
+	ARG_UNUSED(iface);
+	ARG_UNUSED(types);
+	ARG_UNUSED(max_size);
+	ARG_UNUSED(max_segs);
+#endif
+}
+
+/**
+ * @brief Get the GSO types a network interface splits itself
+ *
+ * @param iface Pointer to a network interface structure
+ *
+ * @return Bitmask of BIT(enum net_gso_type) values, 0 if none.
+ */
+static inline uint8_t net_if_get_gso_types(struct net_if *iface)
+{
+#if defined(CONFIG_NET_GSO)
+	if (iface == NULL) {
+		return 0U;
+	}
+
+	return iface->if_dev->gso_types;
+#else
+	ARG_UNUSED(iface);
+
+	return 0U;
+#endif
+}
+
+/**
+ * @brief Get the largest GSO block a network interface splits itself
+ *
+ * @param iface Pointer to a network interface structure
+ *
+ * @return Size in bytes counted from the start of the IP header.
+ */
+static inline uint32_t net_if_get_gso_max_size(struct net_if *iface)
+{
+#if defined(CONFIG_NET_GSO)
+	if (iface == NULL) {
+		return 0U;
+	}
+
+	return iface->if_dev->gso_max_size;
+#else
+	ARG_UNUSED(iface);
+
+	return 0U;
+#endif
+}
+
+/**
+ * @brief Get the largest number of segments a network interface splits
+ *        from one GSO block
+ *
+ * @param iface Pointer to a network interface structure
+ *
+ * @return Number of segments.
+ */
+static inline uint16_t net_if_get_gso_max_segs(struct net_if *iface)
+{
+#if defined(CONFIG_NET_GSO)
+	if (iface == NULL) {
+		return 0U;
+	}
+
+	return iface->if_dev->gso_max_segs;
+#else
+	ARG_UNUSED(iface);
+
+	return 0U;
+#endif
 }
 
 /**
@@ -3283,12 +3476,13 @@ void net_if_call_link_cb(struct net_if *iface, struct net_linkaddr *lladdr,
 #define NET_IF_CHECKSUM_NONE_BIT			0
 #define NET_IF_CHECKSUM_IPV4_HEADER_BIT			BIT(0)
 #define NET_IF_CHECKSUM_IPV4_ICMP_BIT			BIT(1)
+#define NET_IF_CHECKSUM_IPV4_TCP_BIT			BIT(2)
+#define NET_IF_CHECKSUM_IPV4_UDP_BIT			BIT(3)
 /* Space for future protocols and restrictions for IPV4 */
-#define NET_IF_CHECKSUM_IPV6_HEADER_BIT			BIT(10)
 #define NET_IF_CHECKSUM_IPV6_ICMP_BIT			BIT(11)
+#define NET_IF_CHECKSUM_IPV6_TCP_BIT			BIT(12)
+#define NET_IF_CHECKSUM_IPV6_UDP_BIT			BIT(13)
 /* Space for future protocols and restrictions for IPV6 */
-#define NET_IF_CHECKSUM_TCP_BIT				BIT(21)
-#define NET_IF_CHECKSUM_UDP_BIT				BIT(22)
 
 /** @endcond */
 
@@ -3299,21 +3493,17 @@ enum net_if_checksum_type {
 	/** Interface supports IP version 4 header checksum calculation */
 	NET_IF_CHECKSUM_IPV4_HEADER = NET_IF_CHECKSUM_IPV4_HEADER_BIT,
 	/** Interface supports checksum calculation for TCP payload in IPv4 */
-	NET_IF_CHECKSUM_IPV4_TCP    = NET_IF_CHECKSUM_IPV4_HEADER_BIT |
-				      NET_IF_CHECKSUM_TCP_BIT,
+	NET_IF_CHECKSUM_IPV4_TCP    = NET_IF_CHECKSUM_IPV4_TCP_BIT,
 	/** Interface supports checksum calculation for UDP payload in IPv4 */
-	NET_IF_CHECKSUM_IPV4_UDP    = NET_IF_CHECKSUM_IPV4_HEADER_BIT |
-				      NET_IF_CHECKSUM_UDP_BIT,
+	NET_IF_CHECKSUM_IPV4_UDP    = NET_IF_CHECKSUM_IPV4_UDP_BIT,
 	/** Interface supports checksum calculation for ICMP4 payload in IPv4 */
 	NET_IF_CHECKSUM_IPV4_ICMP   = NET_IF_CHECKSUM_IPV4_ICMP_BIT,
-	/** Interface supports IP version 6 header checksum calculation */
-	NET_IF_CHECKSUM_IPV6_HEADER = NET_IF_CHECKSUM_IPV6_HEADER_BIT,
+	/** @deprecated IPv6 has no header checksum. No interface advertises this. */
+	NET_IF_CHECKSUM_IPV6_HEADER __deprecated = BIT(10),
 	/** Interface supports checksum calculation for TCP payload in IPv6 */
-	NET_IF_CHECKSUM_IPV6_TCP    = NET_IF_CHECKSUM_IPV6_HEADER_BIT |
-				      NET_IF_CHECKSUM_TCP_BIT,
+	NET_IF_CHECKSUM_IPV6_TCP    = NET_IF_CHECKSUM_IPV6_TCP_BIT,
 	/** Interface supports checksum calculation for UDP payload in IPv6 */
-	NET_IF_CHECKSUM_IPV6_UDP    = NET_IF_CHECKSUM_IPV6_HEADER_BIT |
-				      NET_IF_CHECKSUM_UDP_BIT,
+	NET_IF_CHECKSUM_IPV6_UDP    = NET_IF_CHECKSUM_IPV6_UDP_BIT,
 	/** Interface supports checksum calculation for ICMP6 payload in IPv6 */
 	NET_IF_CHECKSUM_IPV6_ICMP   = NET_IF_CHECKSUM_IPV6_ICMP_BIT
 };
@@ -3751,6 +3941,13 @@ struct net_if *net_if_get_wifi_sta(void);
 struct net_if *net_if_get_wifi_sap(void);
 
 /**
+ * @brief Get Wi-Fi NAN (Neighbor Awareness Networking) management interface.
+ *
+ * @return Pointer to network interface, NULL if not found.
+ */
+struct net_if *net_if_get_wifi_nan(void);
+
+/**
  * @brief Get network interface name.
  *
  * @details If interface name support is not enabled, empty string is returned.
@@ -3792,19 +3989,23 @@ int net_if_set_name(struct net_if *iface, const char *buf);
 int net_if_get_by_name(const char *name);
 
 /** @cond INTERNAL_HIDDEN */
-struct net_if_api {
+__subsystem struct net_if_driver_api {
 	void (*init)(struct net_if *iface);
 };
 
 #define NET_IF_DHCPV4_INIT						\
 	IF_ENABLED(UTIL_AND(IS_ENABLED(CONFIG_NET_DHCPV4),		\
 			    IS_ENABLED(CONFIG_NET_NATIVE_IPV4)),	\
-		   (.dhcpv4.state = NET_DHCPV4_DISABLED,))
+		   (.dhcpv4 = {						\
+			.state = NET_DHCPV4_DISABLED,			\
+			IF_ENABLED(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED, \
+				   (.ipv6_only_capable = true,))	\
+		   },))
 
 #define NET_IF_DHCPV6_INIT						\
 	IF_ENABLED(UTIL_AND(IS_ENABLED(CONFIG_NET_DHCPV6),		\
 			    IS_ENABLED(CONFIG_NET_NATIVE_IPV6)),	\
-		   (.dhcpv6.state = NET_DHCPV6_DISABLED,))
+		   (.dhcpv6 = { .state = NET_DHCPV6_DISABLED },))
 
 #define NET_IF_CONFIG_INIT				\
 	.config = {					\
@@ -3837,8 +4038,8 @@ extern int net_stats_prometheus_scrape(struct prometheus_collector *collector,
 		.dev = &(DEVICE_NAME_GET(dev_id)),			\
 		.l2 = &(NET_L2_GET_NAME(_l2)),				\
 		.l2_data = &(NET_L2_GET_DATA(dev_id, sfx)),		\
-		.mtu = _mtu,						\
 		.flags = {BIT(NET_IF_LOWER_UP)},			\
+		.mtu = _mtu,						\
 	};								\
 	static STRUCT_SECTION_ITERABLE(net_if,				\
 				NET_IF_GET_NAME(dev_id, sfx)) = {	\
@@ -3858,9 +4059,9 @@ extern int net_stats_prometheus_scrape(struct prometheus_collector *collector,
 	static STRUCT_SECTION_ITERABLE(net_if_dev,			\
 				NET_IF_DEV_GET_NAME(dev_id, sfx)) = {	\
 		.dev = &(DEVICE_NAME_GET(dev_id)),			\
-		.mtu = _mtu,						\
 		.l2 = &(NET_L2_GET_NAME(OFFLOADED_NETDEV)),		\
 		.flags = {BIT(NET_IF_LOWER_UP)},			\
+		.mtu = _mtu,						\
 	};								\
 	static STRUCT_SECTION_ITERABLE(net_if,				\
 				NET_IF_GET_NAME(dev_id, sfx)) = {	\

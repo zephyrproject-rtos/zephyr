@@ -10,6 +10,8 @@
  * (and be extended to test) real hardware.
  */
 
+#include <zephyr/dt-bindings/led/led.h>
+
 / {
 	test {
 		#address-cells = <1>;
@@ -278,6 +280,26 @@
 				};
 			};
 
+			lp5814@1a {
+				compatible = "ti,lp5814";
+				reg = <0x1a>;
+
+				led0 {
+					index = <3>;
+					led-max-microamp = <40000>;
+					default-state = "keep";
+				};
+
+				led1 {
+					index = <0>;
+					color-mapping = <LED_COLOR_ID_RED LED_COLOR_ID_GREEN
+							 LED_COLOR_ID_BLUE>;
+					led-max-microamp = <10000>;
+					default-state = "on";
+					default-brightness = <50>;
+				};
+			};
+
 			pmic@20 {
 				compatible = "nordic,npm10xx";
 				reg = <0x20>;
@@ -293,6 +315,17 @@
 						index = <0>;
 						led-mode = "charge";
 					};
+				};
+			};
+
+			is31fl3195@21 {
+				compatible = "issi,is31fl3195";
+				reg = <0x21>;
+
+				led_rgb {
+					label = "led_rgb";
+					color-mapping = <0>, <1>, <2>;
+					current-limit = <20>;
 				};
 			};
 		};

@@ -102,6 +102,8 @@ static void tach_rts5912_isr(const struct device *dev)
 	if (IS_ENABLED(CONFIG_TACH_RTS5912_DISCARD_SAMPLES) && data->discard) {
 		data->discard--;
 		tach->status = TACHO_STS_CNTRDY;
+		(void)tach->status;
+		k_work_reschedule(&data->sample_timeout, K_MSEC(PIN_STUCK_TIMEOUT_MS));
 		return;
 	}
 
@@ -130,6 +132,7 @@ static int tach_rts5912_sample_fetch(const struct device *dev, enum sensor_chann
 	if (!(tach->int_en & TACHO_INTEN_CNTRDYEN)) {
 		data->discard = DISCARD_SAMPLE;
 		tach->status = TACHO_STS_CNTRDY;
+		(void)tach->status;
 		tach->int_en = TACHO_INTEN_CNTRDYEN;
 
 		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
@@ -212,9 +215,12 @@ static int tach_rts5912_init(const struct device *dev)
 	k_sem_init(&data->sem, 0, 1);
 #endif
 
-	/* write one clear the status */
+	/* Stop counter and mask interrupts before write one clear of status
+	 * and enabling irq.
+	 */
+	tach->ctrl = 0;
+	tach->int_en = 0;
 	tach->status = TACHO_STS_LIMIT | TACHO_STS_CHG | TACHO_STS_CNTRDY;
-	tach->ctrl &= ~TACHO_CTRL_SELEDGE_Msk;
 	tach->ctrl = ((0x01ul << TACHO_CTRL_SELEDGE_Pos) | TACHO_CTRL_READMODE | TACHO_CTRL_EN);
 
 	cfg->irq_config_func();
@@ -234,6 +240,7 @@ static DEVICE_API(sensor, tach_rts5912_driver_api) = {
 	{                                                                                          \
 		IRQ_CONNECT(DT_INST_IRQN(inst), DT_INST_IRQ(inst, priority), tach_rts5912_isr,     \
 			    DEVICE_DT_INST_GET(inst), 0);                                          \
+		k_irq_clear_pending(DT_INST_IRQN(inst));                                           \
 		irq_enable(DT_INST_IRQN(inst));                                                    \
 	}                                                                                          \
                                                                                                    \

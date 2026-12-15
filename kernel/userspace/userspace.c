@@ -417,12 +417,20 @@ static struct k_object *dynamic_object_create(enum k_objects otype, size_t align
 		struct z_stack_data *stack_data = (struct z_stack_data *)
 			((uint8_t *)dyn->data + adjusted_size - sizeof(*stack_data));
 #if defined(CONFIG_ARM_MPU) || defined(CONFIG_ARC_MPU) || defined(CONFIG_RISCV_PMP)
-		stack_data->priv = (void *)ROUND_UP(((uint8_t *)dyn->data + size),
-			  Z_THREAD_STACK_OBJ_ALIGN(size));
+		/* The privileged stack goes after the stack object, so that
+		 * it is outside the region that user mode threads may use.
+		 */
+		stack_data->priv = (void *)ROUND_UP(((uint8_t *)dyn->data +
+						     K_THREAD_STACK_LEN(size)),
+						    Z_THREAD_STACK_OBJ_ALIGN(size));
 #else
 		stack_data->priv = (uint8_t *)dyn->data;
 #endif /* CONFIG_ARM_MPU || CONFIG_ARC_MPU || CONFIG_RISCV_PMP */
-		stack_data->size = adjusted_size;
+		/* Like for static stacks, this is the size of the stack object
+		 * that user mode threads may use, not of the whole allocation,
+		 * which also holds the privileged stack and stack_data.
+		 */
+		stack_data->size = K_THREAD_STACK_LEN(size);
 		dyn->kobj.data.stack_data = stack_data;
 		dyn->kobj.name = dyn->data;
 #else
@@ -442,6 +450,14 @@ static struct k_object *dynamic_object_create(enum k_objects otype, size_t align
 			k_free(dyn);
 			return NULL;
 		}
+#ifdef CONFIG_MUTEX_VALIDATE
+		/* Zero-initialize so mutex->magic starts at 0.
+		 * Without this, heap garbage could equal K_MUTEX_MAGIC and cause
+		 * the sentinel check in k_mutex_lock/unlock to silently miss an
+		 * uninitialized mutex.
+		 */
+		(void)memset(dyn->data, 0, obj_size_get(otype) + size);
+#endif /* CONFIG_MUTEX_VALIDATE */
 		dyn->kobj.name = dyn->data;
 	}
 
@@ -475,6 +491,14 @@ static void *z_object_alloc(enum k_objects otype, size_t size)
 
 	if ((otype <= K_OBJ_ANY) || (otype >= K_OBJ_LAST)) {
 		LOG_ERR("bad object type %d requested", otype);
+		return NULL;
+	}
+
+	/* Driver objects are always static devices created at build time */
+	if ((otype == K_OBJ_DRIVER_ANY) ||
+	    ((otype >= K_OBJ_DRIVER_FIRST) && (otype <= K_OBJ_DRIVER_LAST))) {
+		LOG_ERR("forbidden object type '%s' requested",
+			otype_to_str(otype));
 		return NULL;
 	}
 
@@ -722,10 +746,19 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool locked)
 	 */
 	switch (ko->type) {
 	case K_OBJ_MSGQ:
-		(void)z_msgq_cleanup((struct k_msgq *)ko->name, locked);
+		/* Objects from k_object_alloc() are not zeroed: a queue that
+		 * was never initialized would have stale heap contents taken
+		 * for its flags and buffer, so only clean up initialized ones.
+		 */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			(void)z_msgq_cleanup((struct k_msgq *)ko->name, locked);
+		}
 		break;
 	case K_OBJ_STACK:
-		(void)z_stack_cleanup((struct k_stack *)ko->name, locked);
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			(void)z_stack_cleanup((struct k_stack *)ko->name, locked);
+		}
 		break;
 	case K_OBJ_TIMER:
 		/* k_timer_cleanup() does not check whether the timer has

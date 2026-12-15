@@ -84,18 +84,11 @@ static inline bool isr_scan_init_check(const struct lll_scan *lll,
 				       uint8_t rl_idx);
 #endif /* CONFIG_BT_CENTRAL */
 
-static bool isr_scan_tgta_check(const struct lll_scan *lll, bool init,
-				uint8_t addr_type, const uint8_t *addr,
-				uint8_t rl_idx, bool *const dir_report);
-static inline bool isr_scan_tgta_rpa_check(const struct lll_scan *lll,
-					   uint8_t addr_type,
-					   const uint8_t *addr,
-					   bool *const dir_report);
 static inline bool isr_scan_rsp_adva_matches(struct pdu_adv *srsp);
 static int isr_rx_scan_report(struct lll_scan *lll, uint8_t devmatch_ok,
 			      uint8_t irkmatch_ok, uint8_t rl_idx,
 			      uint8_t rssi_ready, uint8_t phy_flags_rx,
-			      bool dir_report);
+			      bool dir_report, bool tgta_resolved);
 
 int lll_scan_init(void)
 {
@@ -139,57 +132,19 @@ void lll_scan_isr_resume(void *param)
 	/* Clear radio status and events */
 	lll_isr_status_reset();
 
+	/* Stop the event timer, radio_tmr_start() in resume_prepare_cb() expects
+	 * the timer to be stopped.
+	 */
+	radio_tmr_stop();
+
 	p.param = param;
 	resume_prepare_cb(&p);
 }
 
-bool lll_scan_isr_rx_check(const struct lll_scan *lll, uint8_t irkmatch_ok,
-			   uint8_t devmatch_ok, uint8_t rl_idx)
-{
-#if defined(CONFIG_BT_CTLR_PRIVACY)
-	return (((lll->filter_policy & SCAN_FP_FILTER) == 0U) &&
-		(!devmatch_ok || ull_filter_lll_rl_idx_allowed(irkmatch_ok,
-							       rl_idx))) ||
-	       (((lll->filter_policy & SCAN_FP_FILTER) != 0U) &&
-		(devmatch_ok || ull_filter_lll_irk_in_fal(rl_idx)));
-#else
-	return ((lll->filter_policy & SCAN_FP_FILTER) == 0U) ||
-		devmatch_ok;
-#endif /* CONFIG_BT_CTLR_PRIVACY */
-}
-
-#if defined(CONFIG_BT_CENTRAL) || defined(CONFIG_BT_CTLR_ADV_EXT)
-bool lll_scan_adva_check(const struct lll_scan *lll, uint8_t addr_type,
-			 const uint8_t *addr, uint8_t rl_idx)
-{
-#if defined(CONFIG_BT_CTLR_PRIVACY)
-	/* Only applies to initiator with no filter accept list */
-	if (rl_idx != FILTER_IDX_NONE) {
-		return (rl_idx == lll->rl_idx);
-	} else if (!ull_filter_lll_rl_addr_allowed(addr_type, addr, &rl_idx)) {
-		return false;
-	}
-#endif /* CONFIG_BT_CTLR_PRIVACY */
-
-	/* NOTE: This function to be used only to check AdvA when initiating,
-	 *       hence, otherwise we should not use the return value.
-	 *       This function is referenced in lll_scan_ext_tgta_check, but
-	 *       is not used when not being an initiator, hence return false
-	 *       is never reached.
-	 */
-#if defined(CONFIG_BT_CENTRAL)
-	return ((lll->adv_addr_type == addr_type) &&
-		!memcmp(lll->adv_addr, addr, BDADDR_SIZE));
-#else /* CONFIG_BT_CENTRAL */
-	return false;
-#endif /* CONFIG_BT_CENTRAL */
-}
-#endif /* CONFIG_BT_CENTRAL || CONFIG_BT_CTLR_ADV_EXT */
-
 #if defined(CONFIG_BT_CTLR_ADV_EXT)
 bool lll_scan_ext_tgta_check(const struct lll_scan *lll, bool pri, bool is_init,
 			     const struct pdu_adv *pdu, uint8_t rl_idx,
-			     bool *const dir_report)
+			     bool *const dir_report, bool *const tgta_resolved)
 {
 	const struct pdu_adv_com_ext_adv *com_hdr = &pdu->adv_ext_ind;
 	const struct pdu_adv_ext_hdr *hdr = &com_hdr->ext_hdr;
@@ -225,103 +180,31 @@ bool lll_scan_ext_tgta_check(const struct lll_scan *lll, bool pri, bool is_init,
 		return false;
 	}
 
+	if (!is_directed) {
+		return true;
+	}
+
+	/* Without AdvA there is no resolving list entry of the advertiser, so
+	 * a TargetA that is a resolvable private address is resolved with the
+	 * local IRKs of the list (Core Spec v6.3, Vol 6, Part B, Sections
+	 * 1.3.2.3 and 6.3)
+	 */
+	if (IS_ENABLED(CONFIG_BT_CTLR_SCAN_TGTA_LOCAL_IRK) && (adva_size == 0U) &&
+	    ull_filter_lll_local_irk_resolve(pdu->rx_addr, &hdr->data[adva_size])) {
+		if (tgta_resolved != NULL) {
+			*tgta_resolved = true;
+		}
+
+		return true;
+	}
+
 	/* TargetA follows the AdvA, if any. An ADV_EXT_IND may have it while
 	 * the AdvA is in its AUX_ADV_IND, which then has no TargetA.
 	 */
-	return !is_directed ||
-	       isr_scan_tgta_check(lll, is_init, pdu->rx_addr,
-				   &hdr->data[adva_size], rl_idx, dir_report);
+	return lll_scan_tgta_check(lll, is_init, pdu->rx_addr, &hdr->data[adva_size], rl_idx,
+				   dir_report);
 }
 #endif /* CONFIG_BT_CTLR_ADV_EXT */
-
-#if defined(CONFIG_BT_CENTRAL)
-void lll_scan_prepare_connect_req(struct lll_scan *lll, struct pdu_adv *pdu_tx,
-				  uint8_t phy, uint8_t phy_flags_rx,
-				  uint8_t adv_tx_addr, uint8_t *adv_addr,
-				  uint8_t init_tx_addr, uint8_t *init_addr,
-				  uint32_t *conn_space_us)
-{
-	struct lll_conn *lll_conn;
-	uint32_t conn_interval_us;
-	uint32_t conn_offset_us;
-
-	lll_conn = lll->conn;
-
-	/* Note: this code is also valid for AUX_CONNECT_REQ */
-	pdu_tx->type = PDU_ADV_TYPE_CONNECT_IND;
-
-	/* ChSel is RFU in AUX_CONNECT_REQ, as Channel Selection Algorithm #2
-	 * is used anyway.
-	 */
-	if ((phy == PHY_LEGACY) && IS_ENABLED(CONFIG_BT_CTLR_CHAN_SEL_2)) {
-		pdu_tx->chan_sel = 1;
-	} else {
-		pdu_tx->chan_sel = 0;
-	}
-
-	pdu_tx->tx_addr = init_tx_addr;
-	pdu_tx->rx_addr = adv_tx_addr;
-	pdu_tx->len = sizeof(struct pdu_adv_connect_ind);
-	memcpy(&pdu_tx->connect_ind.init_addr[0], init_addr, BDADDR_SIZE);
-	memcpy(&pdu_tx->connect_ind.adv_addr[0], adv_addr, BDADDR_SIZE);
-	memcpy(&pdu_tx->connect_ind.access_addr[0],
-	       &lll_conn->access_addr[0], 4);
-	memcpy(&pdu_tx->connect_ind.crc_init[0], &lll_conn->crc_init[0], 3);
-	pdu_tx->connect_ind.win_size = 1;
-
-	conn_interval_us = (uint32_t)lll_conn->interval * CONN_INT_UNIT_US;
-	conn_offset_us = radio_tmr_end_get() + EVENT_IFS_US +
-			 PDU_AC_MAX_US(sizeof(struct pdu_adv_connect_ind),
-				       (phy == PHY_LEGACY) ? PHY_1M : phy) -
-			 radio_rx_chain_delay_get(phy, phy_flags_rx);
-
-	/* Add transmitWindowDelay to default calculated connection offset:
-	 * 1.25ms for a legacy PDU, 2.5ms for an LE Uncoded PHY and 3.75ms for
-	 * an LE Coded PHY.
-	 */
-	if (0) {
-#if defined(CONFIG_BT_CTLR_ADV_EXT)
-	} else if (phy) {
-		if (phy & PHY_CODED) {
-			conn_offset_us += WIN_DELAY_CODED;
-		} else {
-			conn_offset_us += WIN_DELAY_UNCODED;
-		}
-#endif
-	} else {
-		conn_offset_us += WIN_DELAY_LEGACY;
-	}
-
-	if (!IS_ENABLED(CONFIG_BT_CTLR_SCHED_ADVANCED) ||
-	    lll->conn_win_offset_us == 0U) {
-		*conn_space_us = conn_offset_us;
-		pdu_tx->connect_ind.win_offset = sys_cpu_to_le16(0);
-	} else {
-		uint32_t win_offset_us = radio_tmr_start_latency_get() +
-			lll->conn_win_offset_us +
-			radio_rx_ready_delay_get(phy, PHY_FLAGS_S8);
-
-		while ((win_offset_us & ((uint32_t)1 << 31)) ||
-		       (win_offset_us < conn_offset_us)) {
-			win_offset_us += conn_interval_us;
-		}
-
-		*conn_space_us = win_offset_us;
-		pdu_tx->connect_ind.win_offset =
-			sys_cpu_to_le16((win_offset_us - conn_offset_us) /
-					CONN_INT_UNIT_US);
-		pdu_tx->connect_ind.win_size++;
-	}
-
-	pdu_tx->connect_ind.interval = sys_cpu_to_le16(lll_conn->interval);
-	pdu_tx->connect_ind.latency = sys_cpu_to_le16(lll_conn->latency);
-	pdu_tx->connect_ind.timeout = sys_cpu_to_le16(lll->conn_timeout);
-	memcpy(&pdu_tx->connect_ind.chan_map[0], &lll_conn->data_chan_map[0],
-	       sizeof(pdu_tx->connect_ind.chan_map));
-	pdu_tx->connect_ind.hop = lll_conn->data_chan_hop;
-	pdu_tx->connect_ind.sca = lll_clock_sca_local_get();
-}
-#endif /* CONFIG_BT_CENTRAL */
 
 static int init_reset(void)
 {
@@ -475,10 +358,10 @@ static int common_prepare_cb(struct lll_prepare_param *p, bool is_resume)
 	remainder = p->remainder;
 	remainder_us = radio_tmr_start(0, ticks_at_start, remainder);
 
-	/* capture end of Rx-ed PDU, for initiator to calculate first
-	 * central event or extended scan to schedule auxiliary channel
-	 * reception.
-	 */
+	/* capture aa to have aux_offset calculated */
+	radio_tmr_aa_capture();
+
+	/* capture end of Rx-ed PDU, for initiator to calculate first central event */
 	radio_tmr_end_capture();
 
 	/* scanner always measures RSSI */
@@ -575,8 +458,8 @@ static int is_abort_cb(void *next, void *curr, lll_prepare_cb_t *resume_cb)
 		if (unlikely(!lll->duration_reload || lll->duration_expire))
 #endif /* CONFIG_BT_CTLR_ADV_EXT */
 		{
-			/* Put back to resume state for continuous scanning */
-			if (!lll->ticks_window) {
+			/* Put back to resume state for continuous scanning if not being stopped. */
+			if ((lll->ticks_window == 0U) && (lll->is_stop == 0U)) {
 				int err;
 
 				/* Set the resume prepare function to use for
@@ -650,6 +533,43 @@ static void abort_cb(struct lll_prepare_param *prepare_param, void *param)
 			}
 #endif /* CONFIG_BT_CENTRAL */
 		} else {
+#if defined(CONFIG_BT_CENTRAL) && defined(CONFIG_BT_CTLR_ADV_EXT)
+			/* If this primary scan event received the AUX_ADV_IND and set up
+			 * an AUX_CONNECT_REQ PDU, and it is being aborted, say by scan
+			 * disable, before the AUX_CONNECT_RSP was handled, then release
+			 * the reserved rx nodes that would be used for connection complete
+			 * and channel selection algorithm event.
+			 */
+			if ((lll->conn != NULL) && (lll->conn->central.initiated != 0U) &&
+			    (lll->is_aux_sched != 0U) && (lll->lll_aux != NULL) &&
+			    (lll->lll_aux->node_conn_rx != NULL)) {
+				struct node_rx_ftr *ftr;
+				struct node_rx_pdu *rx;
+
+				rx = lll->lll_aux->node_conn_rx;
+				lll->lll_aux->node_conn_rx = NULL;
+
+				ftr = &(rx->rx_ftr);
+
+				rx->hdr.type = NODE_RX_TYPE_RELEASE;
+				ull_rx_put(rx->hdr.link, rx);
+
+				rx = ftr->extra;
+				LL_ASSERT_DBG(rx);
+				rx->hdr.type = NODE_RX_TYPE_RELEASE;
+				ull_rx_put_sched(rx->hdr.link, rx);
+
+				/* Try again with connection initiation in the next
+				 * events, unless being cancelled, as is done when the
+				 * AUX_CONNECT_RSP is not received.
+				 */
+				if (lll->conn->central.cancelled == 0U) {
+					lll->conn->central.initiated = 0U;
+					lll->is_stop = 0U;
+				}
+			}
+#endif /* CONFIG_BT_CENTRAL && CONFIG_BT_CTLR_ADV_EXT */
+
 			radio_isr_set(isr_done_cleanup, param);
 			radio_disable();
 		}
@@ -810,6 +730,11 @@ static void isr_tx(void *param)
 		node_rx_prof = lll_prof_reserve();
 	}
 
+	/* Call to ensure packet/event timer accumulates the elapsed time
+	 * under single timer use.
+	 */
+	(void)radio_is_tx_done();
+
 	/* Clear radio status and events */
 	lll_isr_tx_status_reset();
 
@@ -850,7 +775,7 @@ static void isr_tx(void *param)
 	hcto = radio_tmr_tifs_base_get() + EVENT_IFS_US +
 	       (EVENT_CLOCK_JITTER_US << 1) + RANGE_DELAY_US +
 	       HAL_RADIO_TMR_START_DELAY_US;
-	hcto += radio_rx_chain_delay_get(PHY_LEGACY, PHY_FLAGS_UNUSED);
+	hcto += radio_rx_address_delay_get(PHY_LEGACY, PHY_FLAGS_UNUSED);
 	hcto += addr_us_get(0);
 	hcto -= radio_tx_chain_delay_get(PHY_LEGACY, PHY_FLAGS_UNUSED);
 
@@ -950,9 +875,10 @@ static void isr_done(void *param)
 	radio_rx_enable();
 #endif /* !HAL_RADIO_GPIO_HAVE_LNA_PIN */
 
-	/* capture end of Rx-ed PDU, for initiator to calculate first
-	 * central event.
-	 */
+	/* capture aa to have aux_offset calculated */
+	radio_tmr_aa_capture();
+
+	/* capture end of Rx-ed PDU, for initiator to calculate first central event */
 	radio_tmr_end_capture();
 }
 
@@ -1002,9 +928,10 @@ static void isr_window(void *param)
 	remainder_us = radio_tmr_start_now(0);
 #endif /* !CONFIG_BT_CENTRAL && !CONFIG_BT_CTLR_ADV_EXT */
 
-	/* capture end of Rx-ed PDU, for initiator to calculate first
-	 * central event.
-	 */
+	/* capture aa to have aux_offset calculated */
+	radio_tmr_aa_capture();
+
+	/* capture end of Rx-ed PDU, for initiator to calculate first central event */
 	radio_tmr_end_capture();
 
 #if defined(HAL_RADIO_GPIO_HAVE_LNA_PIN)
@@ -1187,6 +1114,7 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 			     uint8_t rl_idx, uint8_t rssi_ready,
 			     uint8_t phy_flags_rx)
 {
+	bool tgta_resolved = false;
 	bool dir_report = false;
 
 	if (0) {
@@ -1198,11 +1126,13 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 	} else if (lll->conn && !lll->conn->central.cancelled &&
 		   (pdu_adv_rx->type != PDU_ADV_TYPE_EXT_IND) &&
 		   isr_scan_init_check(lll, pdu_adv_rx, rl_idx)) {
+		uint32_t conn_win_offset_us;
 		struct lll_conn *lll_conn;
 		struct node_rx_ftr *ftr;
 		struct node_rx_pdu *rx;
 		struct pdu_adv *pdu_tx;
 		uint32_t conn_space_us;
+		uint32_t pdu_rx_end_us;
 		uint32_t conn_ind_us;
 		struct ull_hdr *ull;
 		uint32_t pdu_end_us;
@@ -1279,10 +1209,17 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 
 		pdu_tx = (void *)radio_pkt_scratch_get();
 
-		lll_scan_prepare_connect_req(lll, pdu_tx, PHY_LEGACY,
-					     PHY_FLAGS_S8, pdu_adv_rx->tx_addr,
-					     pdu_adv_rx->adv_ind.addr,
-					     init_tx_addr, init_addr,
+		/* The end of the received PDU on air, and the offset of the
+		 * free time space for the first connection event.
+		 */
+		pdu_rx_end_us = radio_tmr_end_get() -
+				radio_rx_chain_delay_get(PHY_LEGACY, PHY_FLAGS_S8);
+		conn_win_offset_us = radio_tmr_start_latency_get() + lll->conn_win_offset_us +
+				     radio_rx_ready_delay_get(PHY_LEGACY, PHY_FLAGS_S8);
+
+		lll_scan_prepare_connect_req(lll, pdu_tx, PHY_LEGACY, pdu_rx_end_us,
+					     conn_win_offset_us, pdu_adv_rx->tx_addr,
+					     pdu_adv_rx->adv_ind.addr, init_tx_addr, init_addr,
 					     &conn_space_us);
 
 		radio_pkt_tx_set(pdu_tx);
@@ -1399,7 +1336,7 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 
 		/* save the adv packet */
 		err = isr_rx_scan_report(lll, devmatch_ok, irkmatch_ok, rl_idx,
-					 rssi_ready, phy_flags_rx, false);
+					 rssi_ready, phy_flags_rx, false, false);
 		if (err) {
 			return err;
 		}
@@ -1486,7 +1423,7 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 		  ((pdu_adv_rx->type == PDU_ADV_TYPE_DIRECT_IND) &&
 		   (pdu_adv_rx->len == sizeof(struct pdu_adv_direct_ind)) &&
 		   (/* allow directed adv packets addressed to this device */
-		    isr_scan_tgta_check(lll, false, pdu_adv_rx->rx_addr,
+		    lll_scan_tgta_check(lll, false, pdu_adv_rx->rx_addr,
 					pdu_adv_rx->direct_ind.tgt_addr,
 					rl_idx, &dir_report))) ||
 #if defined(CONFIG_BT_CTLR_ADV_EXT)
@@ -1494,7 +1431,7 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 		   lll->phy &&
 		   !lll->state &&
 		   lll_scan_ext_tgta_check(lll, true, false, pdu_adv_rx, rl_idx,
-					   &dir_report)) ||
+					   &dir_report, &tgta_resolved)) ||
 #endif /* CONFIG_BT_CTLR_ADV_EXT */
 		  ((pdu_adv_rx->type == PDU_ADV_TYPE_SCAN_RSP) &&
 		   (pdu_adv_rx->len >= offsetof(struct pdu_adv_scan_rsp, data)) &&
@@ -1515,7 +1452,8 @@ static inline int isr_rx_pdu(struct lll_scan *lll, struct pdu_adv *pdu_adv_rx,
 
 		/* save the scan response packet */
 		err = isr_rx_scan_report(lll, devmatch_ok, irkmatch_ok, rl_idx,
-					 rssi_ready, phy_flags_rx, dir_report);
+					 rssi_ready, phy_flags_rx, dir_report,
+					 tgta_resolved);
 		if (err) {
 			/* Auxiliary PDU LLL scanning has been setup */
 			if (IS_ENABLED(CONFIG_BT_CTLR_ADV_EXT) &&
@@ -1549,52 +1487,11 @@ static inline bool isr_scan_init_check(const struct lll_scan *lll,
 		 ((pdu->type == PDU_ADV_TYPE_DIRECT_IND) &&
 		  (pdu->len == sizeof(struct pdu_adv_direct_ind)) &&
 		  (/* allow directed adv packets addressed to this device */
-			  isr_scan_tgta_check(lll, true, pdu->rx_addr,
+			  lll_scan_tgta_check(lll, true, pdu->rx_addr,
 					      pdu->direct_ind.tgt_addr, rl_idx,
 					      NULL)))));
 }
 #endif /* CONFIG_BT_CENTRAL */
-
-static bool isr_scan_tgta_check(const struct lll_scan *lll, bool init,
-				uint8_t addr_type, const uint8_t *addr,
-				uint8_t rl_idx, bool *dir_report)
-{
-#if defined(CONFIG_BT_CTLR_PRIVACY)
-	if (ull_filter_lll_rl_addr_resolve(addr_type, addr, rl_idx)) {
-		return true;
-	} else if (init && lll->rpa_gen && ull_filter_lll_lrpa_get(rl_idx)) {
-		/* Initiator generating RPAs, and could not resolve TargetA:
-		 * discard
-		 */
-		return false;
-	}
-#endif /* CONFIG_BT_CTLR_PRIVACY */
-
-	return (((lll->init_addr_type == addr_type) &&
-		 !memcmp(lll->init_addr, addr, BDADDR_SIZE))) ||
-	       /* allow directed adv packets where TargetA address
-		* is resolvable private address (scanner only)
-		*/
-	       isr_scan_tgta_rpa_check(lll, addr_type, addr, dir_report);
-}
-
-static inline bool isr_scan_tgta_rpa_check(const struct lll_scan *lll,
-					   uint8_t addr_type,
-					   const uint8_t *addr,
-					   bool *const dir_report)
-{
-	if (((lll->filter_policy & SCAN_FP_EXT) != 0U) && (addr_type != 0U) &&
-	    ((addr[5] & 0xc0) == 0x40)) {
-
-		if (dir_report) {
-			*dir_report = true;
-		}
-
-		return true;
-	}
-
-	return false;
-}
 
 static inline bool isr_scan_rsp_adva_matches(struct pdu_adv *srsp)
 {
@@ -1608,7 +1505,7 @@ static inline bool isr_scan_rsp_adva_matches(struct pdu_adv *srsp)
 static int isr_rx_scan_report(struct lll_scan *lll, uint8_t devmatch_ok,
 			      uint8_t irkmatch_ok, uint8_t rl_idx,
 			      uint8_t rssi_ready, uint8_t phy_flags_rx,
-			      bool dir_report)
+			      bool dir_report, bool tgta_resolved)
 {
 	struct node_rx_pdu *node_rx;
 	int err = 0;
@@ -1668,10 +1565,17 @@ static int isr_rx_scan_report(struct lll_scan *lll, uint8_t devmatch_ok,
 				ftr = &(node_rx->rx_ftr);
 				ftr->param = lll;
 				ftr->ticks_anchor = radio_tmr_start_get();
-				ftr->radio_end_us =
-					radio_tmr_end_get() -
-					radio_rx_chain_delay_get(lll->phy,
-								 phy_flags_rx);
+
+				uint32_t aa_delay_us;
+				uint32_t aa_us;
+
+				aa_us = radio_tmr_aa_get();
+				aa_delay_us = radio_rx_address_delay_get(lll->phy, phy_flags_rx);
+				aa_delay_us += addr_us_get(lll->phy);
+				LL_ASSERT_MSG(aa_us >= aa_delay_us, "aa_us %u < aa_delay_us %u",
+					      aa_us, aa_delay_us);
+
+				ftr->radio_end_us = aa_us - aa_delay_us;
 				ftr->phy_flags = phy_flags_rx;
 				ftr->aux_lll_sched =
 					lll_scan_aux_setup(pdu_adv_rx, lll->phy,
@@ -1697,7 +1601,7 @@ static int isr_rx_scan_report(struct lll_scan *lll, uint8_t devmatch_ok,
 	node_rx->rx_ftr.rl_idx = irkmatch_ok ? rl_idx : FILTER_IDX_NONE;
 
 #if defined(CONFIG_BT_CTLR_ADV_EXT)
-	node_rx->rx_ftr.direct_resolved = (rl_idx != FILTER_IDX_NONE);
+	node_rx->rx_ftr.direct_resolved = (rl_idx != FILTER_IDX_NONE) || tgta_resolved;
 #endif /* CONFIG_BT_CTLR_ADV_EXT */
 #endif /* CONFIG_BT_CTLR_PRIVACY */
 

@@ -24,7 +24,8 @@
 
 		test_mipi_dbi {
 			compatible = "zephyr,mipi-dbi-spi";
-			dc-gpios = <&test_gpio 0 0>;
+			dc-gpios = <&test_gpio 10 0>;
+			reset-gpios = <&test_gpio 11 0>;
 			spi-dev = <&test_spi>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -34,7 +35,7 @@
 				compatible = "ilitek,ili9342c";
 				reg = <0x0>;
 				mipi-max-frequency = <25000000>;
-				pixel-format = <0>;
+				pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
 				rotation = <270>;
 				width = <320>;
 				height = <240>;
@@ -101,7 +102,7 @@
 				mipi-max-frequency = <4000000>;
 				width = <250>;
 				height = <122>;
-				busy-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 14 0>;
 				ram-ping-pong-mode2;
 			};
 
@@ -111,7 +112,7 @@
 				mipi-max-frequency = <4000000>;
 				width = <400>;
 				height = <300>;
-				busy-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 14 0>;
 
 				/* Arbitrary settings */
 				softstart = [17 17 17];
@@ -127,7 +128,7 @@
 				compatible = "galaxycore,gc9x01x";
 				reg = <0x6>;
 				mipi-max-frequency = <100000000>;
-				pixel-format = <16>;
+				pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
 
 				width = <240>;
 				height = <240>;
@@ -299,7 +300,7 @@
 				mipi-max-frequency = <4000000>;
 				width = <128>;
 				height = <296>;
-				busy-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 14 0>;
 				status = "okay";
 
 				full {
@@ -396,7 +397,7 @@
 				mipi-max-frequency = <2000000>;
 				width = <600>;
 				height = <448>;
-				busy-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 14 0>;
 
 				color-palette {
 					compatible = "zephyr,panel-color-palette";
@@ -414,7 +415,7 @@
 				compatible = "ilitek,ili9163c";
 				reg = <0x17>;
 				mipi-max-frequency = <25000000>;
-				pixel-format = <0>;
+				pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
 				rotation = <270>;
 				width = <128>;
 				height = <160>;
@@ -441,7 +442,7 @@
 				mipi-max-frequency = <4000000>;
 				width = <300>;
 				height = <400>;
-				busy-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 14 0>;
 			};
 
 			test_mipi_dbi_tr230s: tr230s@1a {
@@ -449,8 +450,19 @@
 				reg = <0x1a>;
 				width = <480>;
 				height = <960>;
-				wait-gpios = <&test_gpio 0 0>;
+				wait-gpios = <&test_gpio 14 0>;
 				initial-brightness = <128>;
+			};
+
+			test_mipi_dbi_ssd1677: ssd1677@1b {
+				compatible = "solomon,ssd1677";
+				reg = <0x1b>;
+				mipi-max-frequency = <4000000>;
+				width = <480>;
+				height = <800>;
+				busy-gpios = <&test_gpio 14 0>;
+				gdo-flags = <0x02>;
+				v-mirror;
 			};
 
 			test_mipi_dbi_ed2208_gca: ed2208_gca@25 {
@@ -459,7 +471,7 @@
 				mipi-max-frequency = <4000000>;
 				width = <800>;
 				height = <480>;
-				busy-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 14 0>;
 
 				color-palette {
 					compatible = "zephyr,panel-color-palette";
@@ -473,35 +485,13 @@
 				};
 			};
 
-			test_mipi_dbi_hx8353e: hx8353e@26 {
-				compatible = "himax,hx8353e";
-				reg = <0x26>;
-				mipi-max-frequency = <15000000>;
-				mipi-mode = "MIPI_DBI_MODE_8080_BUS_8_BIT";
-				width = <132>;
-				height = <128>;
-				rotation = <90>;
-				backlight-gpios = <&test_gpio 0 0>;
-			};
-
-			test_mipi_dbi_hx8353e_pwm: hx8353e@27 {
-				compatible = "himax,hx8353e";
-				reg = <0x27>;
-				mipi-max-frequency = <15000000>;
-				mipi-mode = "MIPI_DBI_MODE_8080_BUS_8_BIT";
-				width = <132>;
-				height = <128>;
-				rotation = <0>;
-				pwms = <&test_pwm 0 PWM_MSEC(20) 0>;
-			};
-
 			test_uc8253_waveshare_epaper_hat_sku22698: uc8253@28 {
 				compatible = "ultrachip,uc8253";
 				reg = <0x28>;
 				mipi-max-frequency = <4000000>;
 				width = <240>;
 				height = <360>;
-				busy-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 14 0>;
 				softstart = [37 3d 3d];
 
 				status = "okay";
@@ -521,7 +511,7 @@
 				mipi-max-frequency = <10000000>;
 				width = <240>;
 				height = <416>;
-				busy-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 14 0>;
 				grayscale;
 				gray-level-planes = <0 2 1 3>;
 
@@ -556,11 +546,82 @@
 				pixel-format = <PANEL_PIXEL_FORMAT_RGB_565X>;
 				te-mode = "MIPI_DBI_TE_RISING_EDGE";
 			};
+
+			test_mipi_dbi_st7306_rbw: st7306@2c {
+				compatible = "sitronix,st7306";
+				reg = <0x2c>;
+				mipi-max-frequency = <10000000>;
+				width = <312>;
+				height = <400>;
+				start-line = <0>;
+				start-column = <30>;
+				nvm-load = [17 02];
+				gate-voltages = [12 0a];
+				vsh = [73 3e 3c 3c];
+				vsl = [00 21 23 23];
+				vshn = [50 5c 5a 5a];
+				vsln = [50 35 37 37];
+				osc-settings = <0xa6>;
+				framerate = <0x05>;
+				multiplex-ratio = <0x64>;
+				source-voltage = <0x0>;
+				remap-value = <0x4>;
+				panel-settings = <0x29>;
+				mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+				te-mode = "MIPI_DBI_TE_FALLING_EDGE";
+				hpm-gate-waveform = [e5 f6 17 77 77 77 77 77 77 71];
+				mono-color = <1>;
+				color-mode = "RBW";
+
+				color-palette {
+					compatible = "zephyr,panel-color-palette";
+					colors = <ARGB8888(200, 200, 200, 255)
+						  ARGB8888(128, 0, 0, 255)
+						  ARGB8888(165, 200, 200, 255)
+						  ARGB8888(0, 0, 0, 255)>;
+				};
+			};
+
+			test_mipi_dbi_ili9340: ili9340@2d {
+				compatible = "ilitek,ili9340";
+				reg = <0x2d>;
+				mipi-max-frequency = <25000000>;
+				mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+				pixel-format = <PANEL_PIXEL_FORMAT_RGB_565X>;
+				rotation = <90>;
+				width = <320>;
+				height = <240>;
+				display-inversion;
+				red-blue-swap;
+			};
+
+			test_mipi_dbi_ili9341: ili9341@2e {
+				compatible = "ilitek,ili9341";
+				reg = <0x2e>;
+				mipi-max-frequency = <25000000>;
+				mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+				pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+				rotation = <180>;
+				width = <240>;
+				height = <320>;
+			};
+
+			test_mipi_dbi_ili9488: ili9488@2f {
+				compatible = "ilitek,ili9488";
+				reg = <0x2f>;
+				mipi-max-frequency = <25000000>;
+				mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
+				pixel-format = <PANEL_PIXEL_FORMAT_RGB_888>;
+				rotation = <0>;
+				width = <320>;
+				height = <480>;
+			};
 		};
 
 		test_mipi_dbi_xfr_16bit_write_only {
 			compatible = "zephyr,mipi-dbi-spi";
-			dc-gpios = <&test_gpio 0 0>;
+			dc-gpios = <&test_gpio 12 0>;
+			reset-gpios = <&test_gpio 13 0>;
 			spi-dev = <&test_spi>;
 			#address-cells = <1>;
 			#size-cells = <0>;
@@ -573,7 +634,7 @@
 				reg = <0x0>;
 				mipi-max-frequency = <25000000>;
 				mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
-				pixel-format = <0>;
+				pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
 				rotation = <270>;
 				width = <320>;
 				height = <240>;
@@ -584,10 +645,48 @@
 				reg = <0x1>;
 				mipi-max-frequency = <25000000>;
 				mipi-mode = "MIPI_DBI_MODE_SPI_4WIRE";
-				pixel-format = <0>;
+				pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
 				rotation = <270>;
 				width = <128>;
 				height = <160>;
+			};
+		};
+
+		test_mipi_dbi_bitbang {
+			compatible = "zephyr,mipi-dbi-bitbang";
+			dc-gpios = <&test_gpio 16 0>;
+			reset-gpios = <&test_gpio 17 0>;
+			cs-gpios = <&test_gpio 18 0>;
+			wr-gpios = <&test_gpio 19 0>;
+			rd-gpios = <&test_gpio 20 0>;
+			data-gpios = <&test_gpio 21 0>, <&test_gpio 22 0>,
+				     <&test_gpio 23 0>, <&test_gpio 24 0>,
+				     <&test_gpio 25 0>, <&test_gpio 26 0>,
+				     <&test_gpio 27 0>, <&test_gpio 28 0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			test_mipi_dbi_hx8353e: hx8353e@0 {
+				compatible = "himax,hx8353e";
+				reg = <0x0>;
+				mipi-max-frequency = <15000000>;
+				mipi-mode = "MIPI_DBI_MODE_8080_BUS_8_BIT";
+				width = <132>;
+				height = <128>;
+				rotation = <90>;
+				backlight-gpios = <&test_gpio 15 0>;
+			};
+
+			test_mipi_dbi_hx8353e_pwm: hx8353e@1 {
+				compatible = "himax,hx8353e";
+				reg = <0x1>;
+				mipi-max-frequency = <15000000>;
+				mipi-mode = "MIPI_DBI_MODE_8080_BUS_8_BIT";
+				width = <132>;
+				height = <128>;
+				rotation = <0>;
+				pwms = <&test_pwm 0 PWM_MSEC(20) 0>;
 			};
 		};
 
@@ -614,7 +713,7 @@
 				height = <800>;
 				width = <480>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				data-lanes = <2>;
 				pixel-format = <0>;
 				rotation = <90>;
@@ -627,7 +726,7 @@
 				height = <800>;
 				width = <480>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				data-lanes = <2>;
 				pixel-format = <0>;
 				rotation = <90>;
@@ -638,8 +737,8 @@
 				compatible = "raydium,rm67162";
 				reg = <0x3>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
-				te-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
+				te-gpios = <&test_gpio 2 0>;
 				data-lanes = <1>;
 				width = <400>;
 				height = <392>;
@@ -713,8 +812,8 @@
 				compatible = "raydium,rm67162";
 				reg = <0x7>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
-				te-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
+				te-gpios = <&test_gpio 2 0>;
 				data-lanes = <1>;
 				width = <466>;
 				height = <466>;
@@ -725,7 +824,7 @@
 			test_rm67199: rm67199@8 {
 				compatible = "raydium,rm67199";
 				reg = <0x8>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				reset-gpios = <&test_gpio 0 0>;
 				data-lanes = <4>;
 				pixel-format = <0>;
@@ -735,7 +834,7 @@
 			test_rm692c9: rm692c9@9 {
 				compatible = "raydium,rm692c9";
 				reg = <9>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				reset-gpios = <&test_gpio 0 0>;
 				data-lanes = <4>;
 				pixel-format = <0>;
@@ -746,7 +845,7 @@
 				compatible = "fitipower,ek79007";
 				reg = <0xa>;
 				reset-gpios = <&test_gpio 0 0>;
-				bl-gpios = <&test_gpio 0 0>;
+				bl-gpios = <&test_gpio 1 0>;
 				data-lanes = <2>;
 				width = <1024>;
 				height = <600>;
@@ -773,6 +872,7 @@
 				reg = <0xb>;
 				data-lanes = <4>;
 				pixel-format = <MIPI_DSI_PIXFMT_RGB888>;
+				display-timing = <&test_adv7535_timing>;
 				status = "okay";
 			};
 		};
@@ -821,11 +921,13 @@
 			/* Chip select GPIOs for reg 0 through 9. Children at
 			 * higher reg values, including MIPI DBI ones, take
 			 * the controller's native chip select instead.
+			 * Children's own GPIOs start at pin 10 so that none of
+			 * them doubles as another device's chip select.
 			 */
-			cs-gpios = <&test_gpio 0 0 &test_gpio 0 1 &test_gpio 0 2
-				    &test_gpio 0 3 &test_gpio 0 4 &test_gpio 0 5
-				    &test_gpio 0 6 &test_gpio 0 7 &test_gpio 0 8
-				    &test_gpio 0 9>;
+			cs-gpios = <&test_gpio 0 0 &test_gpio 1 0 &test_gpio 2 0
+				    &test_gpio 3 0 &test_gpio 4 0 &test_gpio 5 0
+				    &test_gpio 6 0 &test_gpio 7 0 &test_gpio 8 0
+				    &test_gpio 9 0>;
 			status = "okay";
 
 			test_led_strip_0: lpd8806@0 {
@@ -844,7 +946,7 @@
 				spi-max-frequency = <30000000>;
 				width = <320>;
 				height = <240>;
-				reset-gpios = <&test_gpio 0 0>;
+				reset-gpios = <&test_gpio 10 0>;
 				x-offset = <0>;
 				y-offset = <0>;
 				rotation = <180>;
@@ -883,9 +985,9 @@
 				spi-max-frequency = <2000000>;
 				width = <128>;
 				height = <128>;
-				extcomin-gpios = <&test_gpio 0 0>;
+				extcomin-gpios = <&test_gpio 10 0>;
 				extcomin-frequency = <60>;
-				disp-en-gpios = <&test_gpio 0 0>;
+				disp-en-gpios = <&test_gpio 11 0>;
 			};
 
 			test_max7219: max7219@8 {
@@ -903,11 +1005,64 @@
 				spi-max-frequency = <10000000>;
 				width = <1872>;
 				height = <1404>;
-				busy-gpios = <&test_gpio 0 0>;
-				reset-gpios = <&test_gpio 0 0>;
+				busy-gpios = <&test_gpio 10 0>;
+				reset-gpios = <&test_gpio 11 0>;
 				vcom-mv = <1400>;
 				initial-refresh-waveform = <0>;
 				refresh-waveform = <2>;
+			};
+
+			test_nv3031b: nv3031b@a {
+				compatible = "newvision,nv3031b";
+				reg = <0xa>;
+				spi-max-frequency = <8000000>;
+				spi-cpol;
+				spi-cpha;
+				width = <240>;
+				height = <320>;
+				reset-gpios = <&test_gpio 10 1>;
+				source-timing = [0c];
+				gate-timing = [07 04];
+				inversion-control = [01];
+				frame-rate = [0f 02 03];
+				porch-control = [02 02 0a 14];
+				display-function = [44 01 9f 00 02];
+				bias-trim = [11];
+				bias-current = [21];
+				power-control = [90 4f 27 21];
+				gamma-positive-voltage = [20 69];
+				gamma-negative-voltage = [69 20];
+				gamma-positive-mid = [10 12 12 30 39 3f];
+				gamma-negative-mid = [3f 33 2d 12 12 10];
+				gamma-positive = [06 06 0b 12 11 11 0e 19];
+				gamma-negative = [19 13 14 14 14 12 08 05];
+				power-slope = [00 ff];
+				source-equalization = [01 04 03 03 00 12];
+				source-level = [00 70 00];
+				gate-equalization = [54];
+			};
+
+			test_lpm013m126: lpm013m126@b {
+				compatible = "jdi,lpm013m126";
+				reg = <0xb>;
+				spi-max-frequency = <2000000>;
+				width = <176>;
+				height = <176>;
+				disp-gpios = <&test_gpio 10 0>;
+				extcomin-gpios = <&test_gpio 11 0>;
+				extcomin-frequency = <60>;
+			};
+
+			test_hub12: hub12@c {
+				compatible = "zephyr,hub12";
+				reg = <0xc>;
+				spi-max-frequency = <2000000>;
+				width = <32>;
+				height = <16>;
+				pa-gpios = <&test_gpio 10 0>;
+				pb-gpios = <&test_gpio 11 0>;
+				pe-gpios = <&test_gpio 12 0>;
+				plat-gpios = <&test_gpio 13 0>;
 			};
 		};
 
@@ -1055,12 +1210,12 @@
 				vcomh-voltage = <0x2>;
 			};
 
-			test_adv7535: hdmi-bridge@3d {
+			test_adv7535: hdmi-bridge@39 {
 				compatible = "adi,adv7535";
-				reg = <0x3d>;
+				reg = <0x39>;
 				dsi-device = <&test_adv7535_dsi>;
-				display-timing = <&test_adv7535_timing>;
-				adi,addr-cec = <0x3b>;
+				pd-gpios = <&test_gpio 0 0>;
+				int-gpios = <&test_gpio 1 0>;
 			};
 		};
 

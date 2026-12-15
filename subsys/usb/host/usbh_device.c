@@ -14,6 +14,9 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(usbh_dev, CONFIG_USBH_LOG_LEVEL);
 
+/* Reset recovery time TRSTRCY, USB 2.0 section 7.1.7.5 */
+#define USBH_RESET_RECOVERY_MS 10
+
 K_MEM_SLAB_DEFINE_STATIC_TYPE(usb_device_slab, struct usb_device,
 			      CONFIG_USBH_USB_DEVICE_MAX);
 
@@ -262,14 +265,14 @@ int usbh_device_interface_set(struct usb_device *const udev,
 	/* Shutdown current interface alternate */
 	err = device_interface_modify(udev, EP_OP_DOWN, iface, cur_alt);
 	if (err) {
-		LOG_ERR("Failed to shutdown interface %u alternate %u", iface, alt);
+		LOG_ERR("Failed to shutdown interface %u alternate %u", iface, cur_alt);
 		goto error;
 	}
 
 	/* Setup new interface alternate */
 	err = device_interface_modify(udev, EP_OP_UP, iface, alt);
 	if (err) {
-		LOG_ERR("Failed to setup interface %u alternate %u", iface, cur_alt);
+		LOG_ERR("Failed to setup interface %u alternate %u", iface, alt);
 		goto error;
 	}
 
@@ -278,7 +281,7 @@ int usbh_device_interface_set(struct usb_device *const udev,
 error:
 	k_mutex_unlock(&udev->mutex);
 
-	return 0;
+	return err;
 }
 
 static int parse_configuration_descriptor(struct usb_device *const udev)
@@ -440,9 +443,10 @@ int usbh_device_set_configuration(struct usb_device *const udev, const uint8_t n
 		goto error;
 	}
 
-	err = usbh_req_set_cfg(udev, num);
+	err = usbh_req_set_cfg(udev, cfg_desc.bConfigurationValue);
 	if (err) {
-		LOG_ERR("Set Configuration %u request failed", num);
+		LOG_ERR("Set Configuration %u request failed",
+			cfg_desc.bConfigurationValue);
 		goto error;
 	}
 
@@ -532,8 +536,14 @@ int usbh_device_init(struct usb_device *const udev)
 		err = uhc_bus_reset(uhs_ctx->dev);
 		if (err) {
 			LOG_ERR("Failed to signal bus reset");
-			return err;
+			goto error;
 		}
+
+		/*
+		 * The device may ignore requests during the reset recovery
+		 * interval, give it this time before the first request.
+		 */
+		k_msleep(USBH_RESET_RECOVERY_MS);
 	}
 
 	/*

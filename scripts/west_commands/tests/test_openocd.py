@@ -57,10 +57,7 @@ def openocd_cmd(command, check_call, popen_ignore_int):
 @pytest.fixture
 def openocd(runner_config):
     def _factory(enabled_configs):
-        # The shared fixture leaves a non-None cfg.file (an artifact of its
-        # positional construction); force it to None so the OpenOCD runner,
-        # which builds a Path() from it, constructs cleanly.
-        runner = OpenOcdBinaryRunner(runner_config._replace(file=None))
+        runner = OpenOcdBinaryRunner(runner_config)
         # Inject a fake build configuration so no real build dir is read.
         # CONFIG_DEBUG_THREAD_INFO gates whether thread info is requested at
         # all; the architecture symbols gate whether the arch supports it.
@@ -118,10 +115,7 @@ def create_from_args(runner_config, argv):
     parser = argparse.ArgumentParser(allow_abbrev=False)
     OpenOcdBinaryRunner.add_parser(parser)
     args = parser.parse_args(argv)
-    # The shared fixture leaves a non-None cfg.file (an artifact of its
-    # positional construction); force it to None so the runner, which builds
-    # a Path() from it, constructs cleanly.
-    return OpenOcdBinaryRunner.create(runner_config._replace(file=None), args)
+    return OpenOcdBinaryRunner.create(runner_config, args)
 
 
 @pytest.mark.parametrize(
@@ -150,6 +144,33 @@ def test_no_dev_id_no_serial(runner_config):
     '''Without a selector no _ZEPHYR_BOARD_SERIAL command is emitted.'''
     runner = create_from_args(runner_config, [])
     assert runner.serial == []
+
+
+@pytest.mark.parametrize(
+    'argv, expected_reset',
+    [
+        ([], True),
+        (['--reset'], True),
+        (['--no-reset'], False),
+    ],
+)
+def test_reset_option_sets_requested_state(argv, expected_reset, runner_config):
+    '''Reset is enabled by default; --reset/--no-reset set the requested state.'''
+    runner = create_from_args(runner_config, argv)
+    assert runner.reset is expected_reset
+
+
+@pytest.mark.parametrize(
+    'argv, expected_command',
+    [
+        ([], 'reset run'),
+        (['--cmd-reset-run', 'custom_reset_run'], 'custom_reset_run'),
+    ],
+)
+def test_cmd_reset_run_sets_final_flash_command(argv, expected_command, runner_config):
+    '''Use the default final flash command unless --cmd-reset-run overrides it.'''
+    runner = create_from_args(runner_config, argv)
+    assert runner.reset_run_cmd == expected_command
 
 
 #

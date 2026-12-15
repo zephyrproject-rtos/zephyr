@@ -23,4 +23,18 @@
 			bias-high-impedance;
 		};
 	};
+
+	sf1_default: sf1_default {
+		group1 {
+			pinmux = <GPIO36_SF1_CS>,
+				 <GPIO40_SF1_D3>,
+				 <GPIO39_SF1_D2>,
+				 <GPIO38_SF1_D1>,
+				 <GPIO37_SF1_D0>,
+				 <GPIO35_SF1_CLK>;
+			bias-pull-up;
+			input-schmitt-enable;
+			drive-strength = <0>;
+		};
+	};
 };

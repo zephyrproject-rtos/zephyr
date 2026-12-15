@@ -37,12 +37,11 @@ config I2C
 config BOARD_BL5340_DVK
 	select USE_DT_CODE_PARTITION if BOARD_BL5340_DVK_NRF5340_CPUAPP_NS
 
+configdefault BUILD_WITH_TFM
+	default y if BOARD_BL5340_DVK_NRF5340_CPUAPP_NS
+
 config BT_HCI_IPC
 	default y if BT_HCI
-
-config HEAP_MEM_POOL_ADD_SIZE_BOARD
-	int
-	default 4096 if BT_HCI_IPC
 
 config BT_HCI_VS
 	default y if BT

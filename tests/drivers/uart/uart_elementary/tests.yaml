@@ -10,6 +10,7 @@ tests:
   drivers.uart.uart_elementary:
     filter: CONFIG_SERIAL_SUPPORT_INTERRUPT
     platform_allow:
+      - lpcxpresso54628
       - mimxrt2660_evk/mimxrt2663/cm85
       - nrf54h20dk/nrf54h20/cpuapp
       - nrf54h20dk/nrf54h20/cpuflpr
@@ -33,6 +34,7 @@ tests:
       - esp8684_devkitm
       - esp32c3_devkitc
       - esp32c5_devkitc/esp32c5/hpcore
+      - esp32s31_function_coreboard/esp32s31/hpcore
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32h2_devkitm
       - esp32s2_devkitc
@@ -55,6 +57,9 @@ tests:
       - nucleo_h753zi
       - nucleo_l152re
       - stm32n6570_dk/stm32n657xx/sb
+      - pic32cm_sg00_cpro
+      - pic32cz_ca80_cult
+      - sam_e54_xpro
     integration_platforms:
       - nrf54h20dk/nrf54h20/cpuapp
   drivers.uart.uart_elementary.esp.pm:
@@ -86,8 +91,8 @@ tests:
     extra_configs:
       - CONFIG_PM=y
       - CONFIG_PM_DEVICE=y
-      - CONFIG_ESP32_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
-      - CONFIG_ESP32_SLEEP_POWER_DOWN_FLASH=y
+      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP=y
+      - CONFIG_SOC_FAMILY_ESPRESSIF_SLEEP_POWER_DOWN_FLASH=y
   drivers.uart.uart_elementary.silabs.pm:
     filter: CONFIG_SERIAL_SUPPORT_INTERRUPT
     platform_allow:
@@ -108,11 +113,13 @@ tests:
     extra_args: DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_dual_uart.overlay"
     extra_configs:
       - CONFIG_DUAL_UART_TEST=y
-  drivers.uart.uart_elementary_dual_nrf54h.pm:
+  drivers.uart.uart_elementary_dual.pm:
     filter: CONFIG_SERIAL_SUPPORT_INTERRUPT
     platform_allow:
+      - nrf54l15dk/nrf54l15/cpuapp
       - nrf54h20dk/nrf54h20/cpuapp
-    extra_args: DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_dual_uart.overlay"
+    extra_args:
+      - FILE_SUFFIX="dual_uart"
     extra_configs:
       - CONFIG_DUAL_UART_TEST=y
       - CONFIG_PM_DEVICE=y
@@ -125,7 +132,7 @@ tests:
     extra_configs:
       - CONFIG_DUAL_UART_TEST=y
       - CONFIG_SETUP_MISMATCH_TEST=y
-  drivers.uart.uart_elementary_dual_nrf54l:
+  drivers.uart.uart_elementary_dual:
     filter: CONFIG_SERIAL_SUPPORT_INTERRUPT
     platform_allow:
       - nrf54l15dk/nrf54l15/cpuapp
@@ -142,6 +149,9 @@ tests:
       - nrf7120dk/nrf7120e/cpuflpr
       - ophelia4ev/nrf54l15/cpuapp
       - ophelia4ev/nrf54l15/cpuflpr
+      - pic32cm_sg00_cpro
+      - pic32cz_ca80_cult
+      - sam_e54_xpro
     extra_args:
       - FILE_SUFFIX="dual_uart"
     extra_configs:
@@ -181,6 +191,18 @@ tests:
     extra_configs:
       - CONFIG_NRF_SYS_EVENT=y
       - CONFIG_SOC_NRF_FORCE_CONSTLAT=y
+  drivers.uart.uart_elementary.lp_mspm:
+    filter: CONFIG_SERIAL_SUPPORT_INTERRUPT
+    platform_allow:
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+      - lp_mspm33c321a
+    integration_platforms:
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
+      - lp_mspm33c321a
   drivers.uart.uart_elementary.build_gd32:
     build_only: true
     harness: ""

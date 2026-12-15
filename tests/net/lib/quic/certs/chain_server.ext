@@ -1,0 +1,28 @@
+basicConstraints=CA:FALSE
+keyUsage = digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = localhost
+IP.1 = 127.0.0.1
+DNS.2 = host02.chain-server.test.example
+DNS.3 = host03.chain-server.test.example
+DNS.4 = host04.chain-server.test.example
+DNS.5 = host05.chain-server.test.example
+DNS.6 = host06.chain-server.test.example
+DNS.7 = host07.chain-server.test.example
+DNS.8 = host08.chain-server.test.example
+DNS.9 = host09.chain-server.test.example
+DNS.10 = host10.chain-server.test.example
+DNS.11 = host11.chain-server.test.example
+DNS.12 = host12.chain-server.test.example
+DNS.13 = host13.chain-server.test.example
+DNS.14 = host14.chain-server.test.example
+DNS.15 = host15.chain-server.test.example
+DNS.16 = host16.chain-server.test.example
+DNS.17 = host17.chain-server.test.example
+DNS.18 = host18.chain-server.test.example
+DNS.19 = host19.chain-server.test.example
+DNS.20 = host20.chain-server.test.example
+DNS.21 = host21.chain-server.test.example

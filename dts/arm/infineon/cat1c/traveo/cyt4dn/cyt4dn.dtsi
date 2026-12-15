@@ -113,6 +113,24 @@
 			};
 		};
 
+		/* System-reserved: channels 0-4; interrupt 0.
+		 * ch0, ch1 and ch2 are the CM0+, CM7_0 and CM7_1 system call channels
+		 * ch3 is the DAP system call channel
+		 * ch4 is used to handle PDL semaphores
+		 * intr0 is used for system calls to ROM
+		 * Application-usable: channels 5-7; interrupts 1-7.
+		 */
+		ipc0: ipc@40220000 {
+			compatible = "infineon,ipc";
+			reg = <0x40220000 0x1200>;
+			#ipc-config-cells = <2>;
+			channel-count = <8>;
+			interrupt-count = <8>;
+			channel-mask = <0xe0>;
+			interrupt-mask = <0xfe>;
+			status = "disabled";
+		};
+
 		flash_controller: flash-controller@40240000 {
 			reg = <0x40240000 0x10000>;
 			ranges;
@@ -126,6 +144,193 @@
 				#address-cells = <1>;
 				#size-cells = <1>;
 			};
+		};
+
+		watchdog0: watchdog@4026c000 {
+			compatible = "infineon,window-wdt";
+			reg = <0x4026c000 0x80>;
+			interrupt-parent = <&intmux_ch3>;
+			interrupts = <17 0>;
+			clocks = <&ilo0>;
+			status = "disabled";
+		};
+
+		dma0: dma-controller@40280000 {
+			compatible = "infineon,datawire-dma";
+			reg = <0x40280000 0x10000>;
+			#dma-cells = <1>;
+			dma-channels = <76>;
+			interrupt-parent = <&intmux_ch4>;
+			interrupts = <296 0>,
+				     <297 0>,
+				     <298 0>,
+				     <299 0>,
+				     <300 0>,
+				     <301 0>,
+				     <302 0>,
+				     <303 0>,
+				     <304 0>,
+				     <305 0>,
+				     <306 0>,
+				     <307 0>,
+				     <308 0>,
+				     <309 0>,
+				     <310 0>,
+				     <311 0>,
+				     <312 0>,
+				     <313 0>,
+				     <314 0>,
+				     <315 0>,
+				     <316 0>,
+				     <317 0>,
+				     <318 0>,
+				     <319 0>,
+				     <320 0>,
+				     <321 0>,
+				     <322 0>,
+				     <323 0>,
+				     <324 0>,
+				     <325 0>,
+				     <326 0>,
+				     <327 0>,
+				     <328 0>,
+				     <329 0>,
+				     <330 0>,
+				     <331 0>,
+				     <332 0>,
+				     <333 0>,
+				     <334 0>,
+				     <335 0>,
+				     <336 0>,
+				     <337 0>,
+				     <338 0>,
+				     <339 0>,
+				     <340 0>,
+				     <341 0>,
+				     <342 0>,
+				     <343 0>,
+				     <344 0>,
+				     <345 0>,
+				     <346 0>,
+				     <347 0>,
+				     <348 0>,
+				     <349 0>,
+				     <350 0>,
+				     <351 0>,
+				     <352 0>,
+				     <353 0>,
+				     <354 0>,
+				     <355 0>,
+				     <356 0>,
+				     <357 0>,
+				     <358 0>,
+				     <359 0>,
+				     <360 0>,
+				     <361 0>,
+				     <362 0>,
+				     <363 0>,
+				     <364 0>,
+				     <365 0>,
+				     <366 0>,
+				     <367 0>,
+				     <368 0>,
+				     <369 0>,
+				     <370 0>,
+				     <371 0>;
+			status = "disabled";
+		};
+
+		dma1: dma-controller@40290000 {
+			compatible = "infineon,datawire-dma";
+			reg = <0x40290000 0x10000>;
+			#dma-cells = <1>;
+			dma-channels = <84>;
+			interrupt-parent = <&intmux_ch4>;
+			interrupts = <424 0>,
+				     <425 0>,
+				     <426 0>,
+				     <427 0>,
+				     <428 0>,
+				     <429 0>,
+				     <430 0>,
+				     <431 0>,
+				     <432 0>,
+				     <433 0>,
+				     <434 0>,
+				     <435 0>,
+				     <436 0>,
+				     <437 0>,
+				     <438 0>,
+				     <439 0>,
+				     <440 0>,
+				     <441 0>,
+				     <442 0>,
+				     <443 0>,
+				     <444 0>,
+				     <445 0>,
+				     <446 0>,
+				     <447 0>,
+				     <448 0>,
+				     <449 0>,
+				     <450 0>,
+				     <451 0>,
+				     <452 0>,
+				     <453 0>,
+				     <454 0>,
+				     <455 0>,
+				     <456 0>,
+				     <457 0>,
+				     <458 0>,
+				     <459 0>,
+				     <460 0>,
+				     <461 0>,
+				     <462 0>,
+				     <463 0>,
+				     <464 0>,
+				     <465 0>,
+				     <466 0>,
+				     <467 0>,
+				     <468 0>,
+				     <469 0>,
+				     <470 0>,
+				     <471 0>,
+				     <472 0>,
+				     <473 0>,
+				     <474 0>,
+				     <475 0>,
+				     <476 0>,
+				     <477 0>,
+				     <478 0>,
+				     <479 0>,
+				     <480 0>,
+				     <481 0>,
+				     <482 0>,
+				     <483 0>,
+				     <484 0>,
+				     <485 0>,
+				     <486 0>,
+				     <487 0>,
+				     <488 0>,
+				     <489 0>,
+				     <490 0>,
+				     <491 0>,
+				     <492 0>,
+				     <493 0>,
+				     <494 0>,
+				     <495 0>,
+				     <496 0>,
+				     <497 0>,
+				     <498 0>,
+				     <499 0>,
+				     <500 0>,
+				     <501 0>,
+				     <502 0>,
+				     <503 0>,
+				     <504 0>,
+				     <505 0>,
+				     <506 0>,
+				     <507 0>;
+			status = "disabled";
 		};
 
 		pinctrl: pinctrl@40300000 {
@@ -466,6 +671,11 @@
 				clk-dst = <0x0002>;
 				status = "disabled";
 
+				counter0_0: counter0_0 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_0: pwm0_0 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -481,6 +691,11 @@
 				resolution = <16>;
 				clk-dst = <0x0003>;
 				status = "disabled";
+
+				counter0_1: counter0_1 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_1: pwm0_1 {
 					compatible = "infineon,tcpwm-pwm";
@@ -498,6 +713,11 @@
 				clk-dst = <0x0004>;
 				status = "disabled";
 
+				counter0_2: counter0_2 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_2: pwm0_2 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -513,6 +733,11 @@
 				resolution = <16>;
 				clk-dst = <0x0005>;
 				status = "disabled";
+
+				counter0_3: counter0_3 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_3: pwm0_3 {
 					compatible = "infineon,tcpwm-pwm";
@@ -530,6 +755,11 @@
 				clk-dst = <0x0006>;
 				status = "disabled";
 
+				counter0_4: counter0_4 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_4: pwm0_4 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -545,6 +775,11 @@
 				resolution = <16>;
 				clk-dst = <0x0007>;
 				status = "disabled";
+
+				counter0_5: counter0_5 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_5: pwm0_5 {
 					compatible = "infineon,tcpwm-pwm";
@@ -562,6 +797,11 @@
 				clk-dst = <0x0008>;
 				status = "disabled";
 
+				counter0_6: counter0_6 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_6: pwm0_6 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -577,6 +817,11 @@
 				resolution = <16>;
 				clk-dst = <0x0009>;
 				status = "disabled";
+
+				counter0_7: counter0_7 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_7: pwm0_7 {
 					compatible = "infineon,tcpwm-pwm";
@@ -594,6 +839,11 @@
 				clk-dst = <0x000a>;
 				status = "disabled";
 
+				counter0_8: counter0_8 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_8: pwm0_8 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -609,6 +859,11 @@
 				resolution = <16>;
 				clk-dst = <0x000b>;
 				status = "disabled";
+
+				counter0_9: counter0_9 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_9: pwm0_9 {
 					compatible = "infineon,tcpwm-pwm";
@@ -626,6 +881,11 @@
 				clk-dst = <0x000c>;
 				status = "disabled";
 
+				counter0_10: counter0_10 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_10: pwm0_10 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -641,6 +901,11 @@
 				resolution = <16>;
 				clk-dst = <0x000d>;
 				status = "disabled";
+
+				counter0_11: counter0_11 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_11: pwm0_11 {
 					compatible = "infineon,tcpwm-pwm";
@@ -658,6 +923,11 @@
 				clk-dst = <0x000e>;
 				status = "disabled";
 
+				counter0_12: counter0_12 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_12: pwm0_12 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -673,6 +943,11 @@
 				resolution = <16>;
 				clk-dst = <0x000f>;
 				status = "disabled";
+
+				counter0_13: counter0_13 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_13: pwm0_13 {
 					compatible = "infineon,tcpwm-pwm";
@@ -690,6 +965,11 @@
 				clk-dst = <0x0010>;
 				status = "disabled";
 
+				counter0_14: counter0_14 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_14: pwm0_14 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -705,6 +985,11 @@
 				resolution = <16>;
 				clk-dst = <0x0011>;
 				status = "disabled";
+
+				counter0_15: counter0_15 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_15: pwm0_15 {
 					compatible = "infineon,tcpwm-pwm";
@@ -722,6 +1007,11 @@
 				clk-dst = <0x0012>;
 				status = "disabled";
 
+				counter0_16: counter0_16 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_16: pwm0_16 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -737,6 +1027,11 @@
 				resolution = <16>;
 				clk-dst = <0x0013>;
 				status = "disabled";
+
+				counter0_17: counter0_17 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_17: pwm0_17 {
 					compatible = "infineon,tcpwm-pwm";
@@ -754,6 +1049,11 @@
 				clk-dst = <0x0014>;
 				status = "disabled";
 
+				counter0_18: counter0_18 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_18: pwm0_18 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -769,6 +1069,11 @@
 				resolution = <16>;
 				clk-dst = <0x0015>;
 				status = "disabled";
+
+				counter0_19: counter0_19 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_19: pwm0_19 {
 					compatible = "infineon,tcpwm-pwm";
@@ -786,6 +1091,11 @@
 				clk-dst = <0x0016>;
 				status = "disabled";
 
+				counter0_20: counter0_20 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_20: pwm0_20 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -801,6 +1111,11 @@
 				resolution = <16>;
 				clk-dst = <0x0017>;
 				status = "disabled";
+
+				counter0_21: counter0_21 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_21: pwm0_21 {
 					compatible = "infineon,tcpwm-pwm";
@@ -818,6 +1133,11 @@
 				clk-dst = <0x0018>;
 				status = "disabled";
 
+				counter0_22: counter0_22 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_22: pwm0_22 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -833,6 +1153,11 @@
 				resolution = <16>;
 				clk-dst = <0x0019>;
 				status = "disabled";
+
+				counter0_23: counter0_23 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_23: pwm0_23 {
 					compatible = "infineon,tcpwm-pwm";
@@ -850,6 +1175,11 @@
 				clk-dst = <0x001a>;
 				status = "disabled";
 
+				counter0_24: counter0_24 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_24: pwm0_24 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -865,6 +1195,11 @@
 				resolution = <16>;
 				clk-dst = <0x001b>;
 				status = "disabled";
+
+				counter0_25: counter0_25 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_25: pwm0_25 {
 					compatible = "infineon,tcpwm-pwm";
@@ -882,6 +1217,11 @@
 				clk-dst = <0x001c>;
 				status = "disabled";
 
+				counter0_26: counter0_26 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_26: pwm0_26 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -897,6 +1237,11 @@
 				resolution = <16>;
 				clk-dst = <0x001d>;
 				status = "disabled";
+
+				counter0_27: counter0_27 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_27: pwm0_27 {
 					compatible = "infineon,tcpwm-pwm";
@@ -914,6 +1259,11 @@
 				clk-dst = <0x001e>;
 				status = "disabled";
 
+				counter0_28: counter0_28 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_28: pwm0_28 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -929,6 +1279,11 @@
 				resolution = <16>;
 				clk-dst = <0x001f>;
 				status = "disabled";
+
+				counter0_29: counter0_29 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_29: pwm0_29 {
 					compatible = "infineon,tcpwm-pwm";
@@ -946,6 +1301,11 @@
 				clk-dst = <0x0020>;
 				status = "disabled";
 
+				counter0_30: counter0_30 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_30: pwm0_30 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -961,6 +1321,11 @@
 				resolution = <16>;
 				clk-dst = <0x0021>;
 				status = "disabled";
+
+				counter0_31: counter0_31 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_31: pwm0_31 {
 					compatible = "infineon,tcpwm-pwm";
@@ -978,6 +1343,11 @@
 				clk-dst = <0x0022>;
 				status = "disabled";
 
+				counter0_32: counter0_32 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_32: pwm0_32 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -993,6 +1363,11 @@
 				resolution = <16>;
 				clk-dst = <0x0023>;
 				status = "disabled";
+
+				counter0_33: counter0_33 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_33: pwm0_33 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1010,6 +1385,11 @@
 				clk-dst = <0x0024>;
 				status = "disabled";
 
+				counter0_34: counter0_34 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_34: pwm0_34 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1025,6 +1405,11 @@
 				resolution = <16>;
 				clk-dst = <0x0025>;
 				status = "disabled";
+
+				counter0_35: counter0_35 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_35: pwm0_35 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1042,6 +1427,11 @@
 				clk-dst = <0x0026>;
 				status = "disabled";
 
+				counter0_36: counter0_36 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm0_36: pwm0_36 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1057,6 +1447,11 @@
 				resolution = <16>;
 				clk-dst = <0x0027>;
 				status = "disabled";
+
+				counter0_37: counter0_37 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm0_37: pwm0_37 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1080,6 +1475,11 @@
 				clk-dst = <0x0028>;
 				status = "disabled";
 
+				counter1_0: counter1_0 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm1_0: pwm1_0 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1095,6 +1495,11 @@
 				resolution = <16>;
 				clk-dst = <0x0029>;
 				status = "disabled";
+
+				counter1_1: counter1_1 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm1_1: pwm1_1 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1112,6 +1517,11 @@
 				clk-dst = <0x002a>;
 				status = "disabled";
 
+				counter1_2: counter1_2 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm1_2: pwm1_2 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1127,6 +1537,11 @@
 				resolution = <16>;
 				clk-dst = <0x002b>;
 				status = "disabled";
+
+				counter1_3: counter1_3 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm1_3: pwm1_3 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1144,6 +1559,11 @@
 				clk-dst = <0x002c>;
 				status = "disabled";
 
+				counter1_4: counter1_4 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm1_4: pwm1_4 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1159,6 +1579,11 @@
 				resolution = <16>;
 				clk-dst = <0x002d>;
 				status = "disabled";
+
+				counter1_5: counter1_5 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm1_5: pwm1_5 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1176,6 +1601,11 @@
 				clk-dst = <0x002e>;
 				status = "disabled";
 
+				counter1_6: counter1_6 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm1_6: pwm1_6 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1191,6 +1621,11 @@
 				resolution = <16>;
 				clk-dst = <0x002f>;
 				status = "disabled";
+
+				counter1_7: counter1_7 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm1_7: pwm1_7 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1208,6 +1643,11 @@
 				clk-dst = <0x0030>;
 				status = "disabled";
 
+				counter1_8: counter1_8 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm1_8: pwm1_8 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1223,6 +1663,11 @@
 				resolution = <16>;
 				clk-dst = <0x0031>;
 				status = "disabled";
+
+				counter1_9: counter1_9 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm1_9: pwm1_9 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1240,6 +1685,11 @@
 				clk-dst = <0x0032>;
 				status = "disabled";
 
+				counter1_10: counter1_10 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm1_10: pwm1_10 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1255,6 +1705,11 @@
 				resolution = <16>;
 				clk-dst = <0x0033>;
 				status = "disabled";
+
+				counter1_11: counter1_11 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm1_11: pwm1_11 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1278,6 +1733,11 @@
 				clk-dst = <0x0034>;
 				status = "disabled";
 
+				counter2_0: counter2_0 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_0: pwm2_0 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1293,6 +1753,11 @@
 				resolution = <32>;
 				clk-dst = <0x0035>;
 				status = "disabled";
+
+				counter2_1: counter2_1 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_1: pwm2_1 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1310,6 +1775,11 @@
 				clk-dst = <0x0036>;
 				status = "disabled";
 
+				counter2_2: counter2_2 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_2: pwm2_2 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1325,6 +1795,11 @@
 				resolution = <32>;
 				clk-dst = <0x0037>;
 				status = "disabled";
+
+				counter2_3: counter2_3 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_3: pwm2_3 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1342,6 +1817,11 @@
 				clk-dst = <0x0038>;
 				status = "disabled";
 
+				counter2_4: counter2_4 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_4: pwm2_4 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1357,6 +1837,11 @@
 				resolution = <32>;
 				clk-dst = <0x0039>;
 				status = "disabled";
+
+				counter2_5: counter2_5 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_5: pwm2_5 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1374,6 +1859,11 @@
 				clk-dst = <0x003a>;
 				status = "disabled";
 
+				counter2_6: counter2_6 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_6: pwm2_6 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1389,6 +1879,11 @@
 				resolution = <32>;
 				clk-dst = <0x003b>;
 				status = "disabled";
+
+				counter2_7: counter2_7 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_7: pwm2_7 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1406,6 +1901,11 @@
 				clk-dst = <0x003c>;
 				status = "disabled";
 
+				counter2_8: counter2_8 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_8: pwm2_8 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1421,6 +1921,11 @@
 				resolution = <32>;
 				clk-dst = <0x003d>;
 				status = "disabled";
+
+				counter2_9: counter2_9 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_9: pwm2_9 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1438,6 +1943,11 @@
 				clk-dst = <0x003e>;
 				status = "disabled";
 
+				counter2_10: counter2_10 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_10: pwm2_10 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1453,6 +1963,11 @@
 				resolution = <32>;
 				clk-dst = <0x003f>;
 				status = "disabled";
+
+				counter2_11: counter2_11 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_11: pwm2_11 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1470,6 +1985,11 @@
 				clk-dst = <0x0040>;
 				status = "disabled";
 
+				counter2_12: counter2_12 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_12: pwm2_12 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1485,6 +2005,11 @@
 				resolution = <32>;
 				clk-dst = <0x0041>;
 				status = "disabled";
+
+				counter2_13: counter2_13 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_13: pwm2_13 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1502,6 +2027,11 @@
 				clk-dst = <0x0042>;
 				status = "disabled";
 
+				counter2_14: counter2_14 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_14: pwm2_14 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1517,6 +2047,11 @@
 				resolution = <32>;
 				clk-dst = <0x0043>;
 				status = "disabled";
+
+				counter2_15: counter2_15 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_15: pwm2_15 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1534,6 +2069,11 @@
 				clk-dst = <0x0044>;
 				status = "disabled";
 
+				counter2_16: counter2_16 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_16: pwm2_16 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1549,6 +2089,11 @@
 				resolution = <32>;
 				clk-dst = <0x0045>;
 				status = "disabled";
+
+				counter2_17: counter2_17 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_17: pwm2_17 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1566,6 +2111,11 @@
 				clk-dst = <0x0046>;
 				status = "disabled";
 
+				counter2_18: counter2_18 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_18: pwm2_18 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1581,6 +2131,11 @@
 				resolution = <32>;
 				clk-dst = <0x0047>;
 				status = "disabled";
+
+				counter2_19: counter2_19 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_19: pwm2_19 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1598,6 +2153,11 @@
 				clk-dst = <0x0048>;
 				status = "disabled";
 
+				counter2_20: counter2_20 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_20: pwm2_20 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1613,6 +2173,11 @@
 				resolution = <32>;
 				clk-dst = <0x0049>;
 				status = "disabled";
+
+				counter2_21: counter2_21 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_21: pwm2_21 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1630,6 +2195,11 @@
 				clk-dst = <0x004a>;
 				status = "disabled";
 
+				counter2_22: counter2_22 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_22: pwm2_22 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1645,6 +2215,11 @@
 				resolution = <32>;
 				clk-dst = <0x004b>;
 				status = "disabled";
+
+				counter2_23: counter2_23 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_23: pwm2_23 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1662,6 +2237,11 @@
 				clk-dst = <0x004c>;
 				status = "disabled";
 
+				counter2_24: counter2_24 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_24: pwm2_24 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1677,6 +2257,11 @@
 				resolution = <32>;
 				clk-dst = <0x004d>;
 				status = "disabled";
+
+				counter2_25: counter2_25 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_25: pwm2_25 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1694,6 +2279,11 @@
 				clk-dst = <0x004e>;
 				status = "disabled";
 
+				counter2_26: counter2_26 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_26: pwm2_26 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1709,6 +2299,11 @@
 				resolution = <32>;
 				clk-dst = <0x004f>;
 				status = "disabled";
+
+				counter2_27: counter2_27 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_27: pwm2_27 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1726,6 +2321,11 @@
 				clk-dst = <0x0050>;
 				status = "disabled";
 
+				counter2_28: counter2_28 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_28: pwm2_28 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1741,6 +2341,11 @@
 				resolution = <32>;
 				clk-dst = <0x0051>;
 				status = "disabled";
+
+				counter2_29: counter2_29 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
 
 				pwm2_29: pwm2_29 {
 					compatible = "infineon,tcpwm-pwm";
@@ -1758,6 +2363,11 @@
 				clk-dst = <0x0052>;
 				status = "disabled";
 
+				counter2_30: counter2_30 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_30: pwm2_30 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1774,6 +2384,11 @@
 				clk-dst = <0x0053>;
 				status = "disabled";
 
+				counter2_31: counter2_31 {
+					compatible = "infineon,tcpwm-counter";
+					status = "disabled";
+				};
+
 				pwm2_31: pwm2_31 {
 					compatible = "infineon,tcpwm-pwm";
 					#pwm-cells = <3>;
@@ -1782,112 +2397,408 @@
 			};
 		};
 
+		canfd0: canfd@40520000 {
+			compatible = "infineon,canfd-controller";
+			reg = <0x40520000 0x20000>, <0x40530000 0x4000>;
+			ranges;
+			reg-names = "wrapper", "mram";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			can0_0: can@40520000 {
+				compatible = "infineon,can";
+				reg = <0x40520000 0x200>, <0x40530000 0x2000>;
+				reg-names = "m_can", "message_ram";
+				clk-dst = <IFX_PCLK_CANFD0_CH0>;
+				interrupt-parent = <&intmux_ch4>;
+				interrupts = <90 0>, <96 0>;
+				interrupt-names = "int0", "int1";
+				bosch,mram-cfg = <0x0 28 8 3 3 1 3 3>;
+				status = "disabled";
+			};
+
+			can0_1: can@40520200 {
+				compatible = "infineon,can";
+				reg = <0x40520200 0x200>, <0x40530000 0x4000>;
+				reg-names = "m_can", "message_ram";
+				clk-dst = <IFX_PCLK_CANFD0_CH1>;
+				interrupt-parent = <&intmux_ch4>;
+				interrupts = <91 0>, <97 0>;
+				interrupt-names = "int0", "int1";
+				bosch,mram-cfg = <0x2000 28 8 3 3 1 3 3>;
+				status = "disabled";
+			};
+		};
+
+		canfd1: canfd@40540000 {
+			compatible = "infineon,canfd-controller";
+			reg = <0x40540000 0x20000>, <0x40550000 0x4000>;
+			ranges;
+			reg-names = "wrapper", "mram";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			can1_0: can@40540000 {
+				compatible = "infineon,can";
+				reg = <0x40540000 0x200>, <0x40550000 0x2000>;
+				reg-names = "m_can", "message_ram";
+				clk-dst = <IFX_PCLK_CANFD1_CH0>;
+				interrupt-parent = <&intmux_ch4>;
+				interrupts = <102 0>, <108 0>;
+				interrupt-names = "int0", "int1";
+				bosch,mram-cfg = <0x0 28 8 3 3 1 3 3>;
+				status = "disabled";
+			};
+
+			can1_1: can@40540200 {
+				compatible = "infineon,can";
+				reg = <0x40540200 0x200>, <0x40550000 0x4000>;
+				reg-names = "m_can", "message_ram";
+				clk-dst = <IFX_PCLK_CANFD1_CH1>;
+				interrupt-parent = <&intmux_ch4>;
+				interrupts = <103 0>, <109 0>;
+				interrupt-names = "int0", "int1";
+				bosch,mram-cfg = <0x2000 28 8 3 3 1 3 3>;
+				status = "disabled";
+			};
+		};
+
 		scb0: scb@40600000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40600000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <20 0>;
 			clk-dst = <IFX_PCLK_SCB0>;
 			status = "disabled";
+
+			scb0_uart: uart0 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb0_i2c: i2c0 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb0_spi: spi0 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb1: scb@40610000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40610000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <135 0>;
 			clk-dst = <IFX_PCLK_SCB1>;
 			status = "disabled";
+
+			scb1_uart: uart1 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb1_i2c: i2c1 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb1_spi: spi1 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb2: scb@40620000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40620000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <136 0>;
 			clk-dst = <IFX_PCLK_SCB2>;
 			status = "disabled";
+
+			scb2_uart: uart2 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb2_i2c: i2c2 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb2_spi: spi2 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb3: scb@40630000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40630000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <137 0>;
 			clk-dst = <IFX_PCLK_SCB3>;
 			status = "disabled";
+
+			scb3_uart: uart3 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb3_i2c: i2c3 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb3_spi: spi3 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb4: scb@40640000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40640000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <138 0>;
 			clk-dst = <IFX_PCLK_SCB4>;
 			status = "disabled";
+
+			scb4_uart: uart4 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb4_i2c: i2c4 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb4_spi: spi4 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb5: scb@40650000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40650000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <139 0>;
 			clk-dst = <IFX_PCLK_SCB5>;
 			status = "disabled";
+
+			scb5_uart: uart5 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb5_i2c: i2c5 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb5_spi: spi5 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb6: scb@40660000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40660000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <140 0>;
 			clk-dst = <IFX_PCLK_SCB6>;
 			status = "disabled";
+
+			scb6_uart: uart6 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb6_i2c: i2c6 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb6_spi: spi6 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb7: scb@40670000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40670000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <141 0>;
 			clk-dst = <IFX_PCLK_SCB7>;
 			status = "disabled";
+
+			scb7_uart: uart7 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb7_i2c: i2c7 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb7_spi: spi7 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb8: scb@40680000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40680000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <142 0>;
 			clk-dst = <IFX_PCLK_SCB8>;
 			status = "disabled";
+
+			scb8_uart: uart8 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb8_i2c: i2c8 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb8_spi: spi8 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb9: scb@40690000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x40690000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <143 0>;
 			clk-dst = <IFX_PCLK_SCB9>;
 			status = "disabled";
+
+			scb9_uart: uart9 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb9_i2c: i2c9 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb9_spi: spi9 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb10: scb@406a0000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x406a0000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <144 0>;
 			clk-dst = <IFX_PCLK_SCB10>;
 			status = "disabled";
+
+			scb10_uart: uart10 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb10_i2c: i2c10 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb10_spi: spi10 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		scb11: scb@406b0000 {
-			compatible = "infineon,scb";
+			compatible = "infineon,mxscb-2.0", "infineon,scb";
 			reg = <0x406b0000 0x10000>;
 			interrupt-parent = <&intmux_ch0>;
 			interrupts = <145 0>;
 			clk-dst = <IFX_PCLK_SCB11>;
 			status = "disabled";
+
+			scb11_uart: uart11 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb11_i2c: i2c11 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb11_spi: spi11 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
 		};
 
 		adc0: adc@40900000 {

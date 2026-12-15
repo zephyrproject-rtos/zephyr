@@ -21,9 +21,13 @@
 #include <zephyr/sys/slist.h>
 #include <zephyr/sys/util_macro.h>
 
+#include "decision_internal.h"
+
 /* LL connection parameters */
 #define LE_CONN_LATENCY		0x0000
 #define LE_CONN_TIMEOUT		0x002a
+
+#define HCI_CMD_TIMEOUT K_SECONDS(10)
 
 #if defined(CONFIG_BT_CLASSIC)
 #define LMP_FEAT_PAGES_COUNT	3
@@ -226,16 +230,24 @@ struct bt_le_ext_adv {
 	/* Current target address */
 	bt_addr_le_t            target_addr;
 
+#if defined(CONFIG_BT_DECISION_BASED_ADV_FILTERING)
+	/* DBAF decision data */
+	struct bt_le_decision_state decision;
+#endif /* CONFIG_BT_DECISION_BASED_ADV_FILTERING */
+
 	ATOMIC_DEFINE(flags, BT_ADV_NUM_FLAGS);
+
+	/** The options used to set the parameters for this advertising set
+	 * @ref bt_le_adv_param
+	 *
+	 * Before the work item, which is aligned to eight bytes, so that on
+	 * 32-bit targets neither of them is followed by padding.
+	 */
+	uint32_t options;
 
 #if defined(CONFIG_BT_LIM_ADV)
 	struct k_work_delayable	lim_adv_timeout_work;
 #endif /* CONFIG_BT_LIM_ADV */
-
-	/** The options used to set the parameters for this advertising set
-	 * @ref bt_le_adv_param
-	 */
-	uint32_t options;
 };
 
 enum {
@@ -387,6 +399,8 @@ enum bt_dev_cmd {
 	BT_DEV_CMD_WRITE_CONN_ACCEPT_TIMEOUT,
 	/* Set Controller To Host Flow Control */
 	BT_DEV_CMD_SET_CTL_TO_HOST_FLOW,
+	/* Read Encryption Key Size */
+	BT_DEV_CMD_READ_ENC_KEY_SIZE,
 	/* LE Set Host Channel Classification */
 	BT_DEV_CMD_LE_SET_HOST_CHAN_CLASSIF,
 	/* LE Rand */
@@ -397,10 +411,16 @@ enum bt_dev_cmd {
 	BT_DEV_CMD_LE_SET_PRIVACY_MODE,
 	/* LE Read Buffer Size [v2] */
 	BT_DEV_CMD_LE_READ_BUFFER_SIZE_V2,
+	/* Set Min Encryption Key Size */
+	BT_DEV_CMD_SET_MIN_ENCRYPTION_KEY_SIZE,
 	/* LE Read All Local Supported Features */
 	BT_DEV_CMD_LE_READ_ALL_LOCAL_SUPPORTED_FEATURES,
 	/* LE CS Read Local Supported Capabilities [v2] */
 	BT_DEV_CMD_LE_CS_READ_LOCAL_SUPPORTED_CAPABILITIES_V2,
+	/* LE Set Decision Data */
+	BT_DEV_CMD_LE_SET_DECISION_DATA,
+	/* LE Set Decision Instructions */
+	BT_DEV_CMD_LE_SET_DECISION_INSTRUCTIONS,
 
 	/* Total number of commands - must be at the end */
 	BT_DEV_CMD_NUM,
@@ -412,7 +432,10 @@ struct bt_dev {
 	bt_addr_le_t            id_addr[CONFIG_BT_ID_MAX];
 	uint8_t                    id_count;
 
+#if defined(CONFIG_BT_CENTRAL)
+	/* Parameters of the connection that is being created */
 	struct bt_conn_le_create_param create_param;
+#endif /* CONFIG_BT_CENTRAL */
 
 #if !defined(CONFIG_BT_EXT_ADV)
 #if defined(CONFIG_BT_BROADCASTER)
@@ -504,6 +527,11 @@ struct bt_dev {
 
 	/* The RPA timeout value. */
 	uint16_t rpa_timeout;
+
+	/* The RPA timeout rpa_update was last scheduled with. A changed
+	 * rpa_timeout only applies from the next scheduling on.
+	 */
+	uint16_t rpa_update_timeout;
 #endif
 
 	/* Local Name */
@@ -529,6 +557,14 @@ extern struct bt_dev bt_dev;
 static inline bool bt_dev_cmd_supported(enum bt_dev_cmd cmd)
 {
 	return atomic_test_bit(bt_dev.supported_commands, cmd);
+}
+
+/* Check if the controller supports LE. Without CONFIG_BT_CLASSIC, hci_init() refuses a
+ * controller that does not, so the check is compiled out.
+ */
+static inline bool bt_dev_le_supported(void)
+{
+	return !IS_ENABLED(CONFIG_BT_CLASSIC) || BT_FEAT_LE(bt_dev.features);
 }
 
 /* Assert that the current thread holds the host lock. k_mutex resets the
@@ -679,6 +715,7 @@ void bt_hci_read_remote_features_complete(struct net_buf *buf);
 void bt_hci_read_remote_ext_features_complete(struct net_buf *buf);
 void bt_hci_role_change(struct net_buf *buf);
 void bt_hci_conn_pkt_type_changed(struct net_buf *buf);
+void bt_hci_max_slots_change(struct net_buf *buf);
 #if defined(CONFIG_BT_POWER_MODE_CONTROL)
 void bt_hci_link_mode_change(struct net_buf *buf);
 #endif /* CONFIG_BT_POWER_MODE_CONTROL */

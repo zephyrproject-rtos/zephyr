@@ -1,0 +1,22 @@
+# Copyright (c) 2024 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig ADC_NPCM
+	bool "Nuvoton NPCM ADC driver"
+	default y
+	depends on DT_HAS_NUVOTON_NPCM_ADC_ENABLED
+	select PINCTRL
+	help
+	  Enable the driver for the delta-sigma ADC (DSADC) of the Nuvoton
+	  NPCM family.
+
+if ADC_NPCM
+
+config ADC_NPCM_WAIT_FOR_COMPLETION_TIMEOUT_MS
+	int "Timeout for wait for completion of a read in ms"
+	default 1000
+	help
+	  This is the wait time in ms until a read is completed. A read
+	  that takes longer fails.
+
+endif # ADC_NPCM

@@ -14,7 +14,7 @@
  * @brief Attribute Protocol (ATT)
  * @defgroup bt_att Attribute Protocol (ATT)
  * @since 1.1
- * @version 1.1.0
+ * @version 1.2.0
  * @ingroup bluetooth
  * @{
  */
@@ -83,6 +83,8 @@ extern "C" {
 #define BT_ATT_ERR_DB_OUT_OF_SYNC		0x12
 /** The attribute parameter value was not allowed */
 #define BT_ATT_ERR_VALUE_NOT_ALLOWED		0x13
+/** The MIC used for encrypting this link is too short */
+#define BT_ATT_ERR_MIC_LEN_TOO_SHORT		0x14
 
 /* Common Profile Error Codes
  *
@@ -162,6 +164,15 @@ int bt_eatt_reconfigure(struct bt_conn *conn, uint16_t mtu);
  * Enhanced ATT channels. The peer may have limited resources and fewer channels
  * may be created.
  *
+ * Fewer channels are also requested when fewer can be allocated: a connection
+ * has at most @kconfig{CONFIG_BT_EATT_MAX} channels, counting those connected by
+ * either device and those still being connected. @ref bt_eatt_count gives the
+ * number of connected channels.
+ *
+ * Each request carries at most @ref BT_L2CAP_ECRED_CHAN_MAX_PER_REQ channels.
+ * If a request cannot be sent, the requests sent before it stay pending and
+ * their channels may still be connected.
+ *
  * @kconfig_dep{CONFIG_BT_EATT}
  *
  * @param conn The connection to send the request on
@@ -169,9 +180,12 @@ int bt_eatt_reconfigure(struct bt_conn *conn, uint16_t mtu);
  * Must be in the range 1 - @kconfig{CONFIG_BT_EATT_MAX}, inclusive.
  *
  * @return 0 in case of success or negative value in case of error.
- * @retval -EINVAL if @p num_channels is not in the allowed range or @p conn is NULL.
- * @retval -ENOMEM if less than @p num_channels are allocated.
- * @retval 0 in case of success
+ * @retval 0 Requests were sent for 1 to @p num_channels channels.
+ * @retval -EINVAL @p num_channels is not in the allowed range, or @p conn is NULL
+ *         or not an LE connection.
+ * @retval -EPERM The security level of @p conn is below @ref BT_SECURITY_L2.
+ * @retval -ENOMEM No channel could be allocated, or no resources to send a request.
+ * @retval -ENOTCONN @p conn is not connected.
  */
 int bt_eatt_connect(struct bt_conn *conn, size_t num_channels);
 
@@ -185,6 +199,101 @@ int bt_eatt_connect(struct bt_conn *conn, size_t num_channels);
  * Returns 0 if @p conn is NULL or not connected.
  */
 size_t bt_eatt_count(struct bt_conn *conn);
+
+/** @brief ATT bearer over BR/EDR callbacks
+ *
+ * The callbacks are called on the Bluetooth workqueue. A bearer that failed
+ * or disconnected may only be released after the callback returns, so
+ * @ref bt_att_br_connect called from the callback for the same connection can
+ * return -EALREADY. Connect again from another context, such as a work item.
+ */
+struct bt_att_br_cb {
+	/** @brief The ATT bearer over BR/EDR has connected, or failed to
+	 *
+	 * Called when a bearer connects, whichever device connected it. GATT
+	 * procedures can then be used on @p conn. For a bearer requested with
+	 * @ref bt_att_br_connect, also called when it does not connect.
+	 *
+	 * @param conn BR/EDR ACL connection.
+	 * @param err 0 if the bearer is connected, otherwise a negative error
+	 *            code for a bearer that @ref bt_att_br_connect requested:
+	 *            - -ENOTCONN The ACL connection was lost before the
+	 *              bearer connected.
+	 *            - -ECONNREFUSED The channel was closed before it was
+	 *              connected: the peer refused it or did not answer, the
+	 *              connection could not be secured, or
+	 *              @ref bt_att_br_disconnect closed it.
+	 *            - Other negative error codes from the L2CAP channel
+	 *              connection.
+	 */
+	void (*connected)(struct bt_conn *conn, int err);
+
+	/** @brief The ATT bearer over BR/EDR has disconnected
+	 *
+	 * Called for a bearer that @ref bt_att_br_cb.connected reported as
+	 * connected, also when the ACL connection is lost. After an ATT
+	 * transaction timeout or a protocol error the bearer is disconnected
+	 * while the ACL connection stays.
+	 *
+	 * @param conn BR/EDR ACL connection.
+	 */
+	void (*disconnected)(struct bt_conn *conn);
+
+	/** @internal Internally used field for list handling */
+	sys_snode_t _node;
+};
+
+/** @brief Register ATT bearer over BR/EDR callbacks
+ *
+ * @kconfig_dep{CONFIG_BT_ATT_BR}
+ *
+ * @param cb Callback struct. Must point to memory that remains valid.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL @p cb is NULL.
+ * @retval -EEXIST @p cb was already registered.
+ */
+int bt_att_br_cb_register(struct bt_att_br_cb *cb);
+
+/** @brief Connect the ATT bearer over BR/EDR
+ *
+ * Creates the Unenhanced ATT bearer by connecting an L2CAP channel to the
+ * ATT PSM (0x001F) of the peer. The result is reported with
+ * @ref bt_att_br_cb.connected. The ATT_MTU is negotiated by L2CAP
+ * configuration, so the Exchange MTU procedure is not used.
+ *
+ * The connection is encrypted before the channel is connected, as required by
+ * Core v6.2 Vol 3 Part G 5.1.2.
+ *
+ * @kconfig_dep{CONFIG_BT_ATT_BR}
+ *
+ * @param conn BR/EDR ACL connection.
+ *
+ * @retval 0 Connection procedure started.
+ * @retval -EINVAL @p conn is NULL or not a BR/EDR connection.
+ * @retval -ENOTCONN @p conn is not connected.
+ * @retval -EALREADY An ATT bearer exists or is being connected on @p conn.
+ * @retval -ENOMEM No ATT context or channel available.
+ */
+int bt_att_br_connect(struct bt_conn *conn);
+
+/** @brief Disconnect the ATT bearer over BR/EDR
+ *
+ * Disconnects the L2CAP channel of the ATT bearer. The ACL connection is not
+ * affected.
+ *
+ * @kconfig_dep{CONFIG_BT_ATT_BR}
+ *
+ * @param conn BR/EDR ACL connection.
+ *
+ * @retval 0 Disconnection procedure started.
+ * @retval -EINVAL @p conn is NULL or not a BR/EDR connection.
+ * @retval -ENOTCONN No ATT bearer on @p conn.
+ * @retval -EBUSY The bearer requested with @ref bt_att_br_connect has not
+ *         started to connect yet. Wait for @ref bt_att_br_cb.connected.
+ * @retval -EALREADY The ATT bearer is already being disconnected.
+ */
+int bt_att_br_disconnect(struct bt_conn *conn);
 
 /** @brief ATT channel option bit field values.
  * @note @ref BT_ATT_CHAN_OPT_UNENHANCED_ONLY and @ref BT_ATT_CHAN_OPT_ENHANCED_ONLY are mutually

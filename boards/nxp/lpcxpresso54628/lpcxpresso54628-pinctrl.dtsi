@@ -22,6 +22,13 @@
 #define SDIF_SD_D7_PIO5_0  IOCON_MUX(160, IOCON_TYPE_D, 2)
 
 &pinctrl {
+	/* SWO on PIO0_10, routed to the on-board LPC-Link2 (SWO_TRGT). */
+	pinmux_swo: pinmux_swo {
+		group0 {
+			pinmux = <SWO_PIO0_10>;
+		};
+	};
+
 	pinmux_flexcomm0_usart: pinmux_flexcomm0_usart {
 		group0 {
 			pinmux = <FC0_RXD_SDA_MOSI_PIO0_29>,
@@ -71,11 +78,77 @@
 		};
 	};
 
-	/* FlexComm2 I2C: the on-board accelerometer (external pull-ups). */
+	/* FlexComm2 I2C: the on-board accelerometer and audio codec (external pull-ups). */
 	pinmux_flexcomm2_i2c: pinmux_flexcomm2_i2c {
 		group0 {
 			pinmux = <FC2_CTS_SDA_SSEL0_PIO3_23>,
 				 <FC2_RTS_SCL_SSEL1_PIO3_24>;
+			slew-rate = "standard";
+		};
+	};
+
+	/* RMII Ethernet to the on-board LAN8720A PHY. */
+	pinmux_enet: pinmux_enet {
+		group0 {
+			pinmux = <ENET_ENET_TXD0_PIO4_8>,
+				 <ENET_ENET_TXD1_PIO0_17>,
+				 <ENET_ENET_RXD0_PIO4_11>,
+				 <ENET_ENET_RXD1_PIO4_12>,
+				 <ENET_RX_DV_PIO4_10>,
+				 <ENET_TX_EN_PIO4_13>,
+				 <ENET_RX_CLK_PIO4_14>,
+				 <ENET_MDC_PIO4_15>,
+				 <ENET_MDIO_PIO4_16>;
+			slew-rate = "fast";
+		};
+	};
+
+	/* On-board digital microphone: DMIC channel 1 clock/data (P1_2/P1_3). */
+	pinmux_dmic: pinmux_dmic {
+		group0 {
+			pinmux = <DMIC0_CLK1_PIO1_2>,
+				 <DMIC0_DATA1_PIO1_3>;
+			slew-rate = "standard";
+		};
+	};
+
+	/* FlexComm4 USART: Arduino D0 (RX, P3_26) and D1 (TX, P3_27). */
+	pinmux_flexcomm4_usart: pinmux_flexcomm4_usart {
+		group0 {
+			pinmux = <FC4_RXD_SDA_MOSI_PIO3_26>,
+				 <FC4_TXD_SCL_MISO_PIO3_27>;
+			slew-rate = "standard";
+		};
+	};
+
+	/* FlexComm6 I2S transmit and the codec MCLK on P3_11. */
+	pinmux_flexcomm6_i2s: pinmux_flexcomm6_i2s {
+		group0 {
+			pinmux = <FC6_SCK_PIO4_1>,
+				 <FC6_RXD_SDA_MOSI_DATA_PIO4_2>,
+				 <FC6_TXD_SCL_MISO_WS_PIO4_3>,
+				 <MCLK_PIO3_11>;
+			slew-rate = "standard";
+		};
+	};
+
+	/* FlexComm7 I2S receive. */
+	pinmux_flexcomm7_i2s: pinmux_flexcomm7_i2s {
+		group0 {
+			pinmux = <FC7_SCK_PIO2_18>,
+				 <FC7_RXD_SDA_MOSI_DATA_PIO2_19>,
+				 <FC7_TXD_SCL_MISO_WS_PIO2_20>;
+			slew-rate = "standard";
+		};
+	};
+
+	/* FlexComm9 SPI: Arduino D13 (SCK), D11 (MOSI), D12 (MISO), D10 (SSEL0). */
+	pinmux_flexcomm9_spi: pinmux_flexcomm9_spi {
+		group0 {
+			pinmux = <FC9_SCK_PIO3_20>,
+				 <FC9_RXD_SDA_MOSI_PIO3_21>,
+				 <FC9_TXD_SCL_MISO_PIO3_22>,
+				 <FC9_CTS_SDA_SSEL0_PIO3_30>;
 			slew-rate = "standard";
 		};
 	};

@@ -215,30 +215,39 @@ ZTEST_USER(timer_api, test_timer_duration_period)
  *
  * @details A timer initialized at run time with k_timer_init() must start
  * out inactive -- no expiries recorded and no time remaining -- and be
- * immediately usable: starting it as a one-shot makes it expire once.
+ * immediately usable: starting it as a one-shot invokes the expiry function
+ * set at initialization, and stopping it while running invokes the stop
+ * function set at initialization.
  *
  * @ingroup kernel_timer_tests
  *
  * @see k_timer_init()
  * @see k_timer_start()
+ * @see k_timer_stop()
  * @see k_timer_status_get()
  */
 ZTEST(timer_api, test_timer_init_runtime)
 {
 	static struct k_timer runtime_timer;
 
-	k_timer_init(&runtime_timer, NULL, NULL);
+	init_timer_data();
+	k_timer_init(&runtime_timer, period0_expire, duration_stop);
 
 	/* freshly initialized: inactive, no expiries */
 	zassert_equal(k_timer_status_get(&runtime_timer), 0);
 	zassert_equal(k_timer_remaining_get(&runtime_timer), 0);
 
-	/* immediately usable as a one-shot timer */
+	/* immediately usable as a one-shot timer, calling the expiry fn */
 	k_timer_start(&runtime_timer, K_MSEC(DURATION), K_NO_WAIT);
 	busy_wait_ms(DURATION + 50);
 	zassert_equal(k_timer_status_get(&runtime_timer), 1);
+	zassert_equal(tdata.expire_cnt, 1);
+	zassert_equal(tdata.stop_cnt, 0);
 
+	/* stopping the running timer calls the stop fn */
+	k_timer_start(&runtime_timer, K_MSEC(DURATION), K_NO_WAIT);
 	k_timer_stop(&runtime_timer);
+	zassert_equal(tdata.stop_cnt, 1);
 }
 
 /**
@@ -752,7 +761,7 @@ ZTEST_USER(timer_api, test_timer_user_data)
 ZTEST_USER(timer_api, test_timer_remaining)
 {
 	uint32_t target_rem_ticks = k_ms_to_ticks_ceil32(DURATION / 2);
-	uint32_t rem_ms, rem_ticks, exp_ticks;
+	uint32_t rem_ms, rem_ticks, exp_ticks, max_rem_ticks;
 	uint32_t latency_ticks;
 	int32_t delta_ticks;
 	uint32_t slew_ticks;
@@ -780,17 +789,17 @@ ZTEST_USER(timer_api, test_timer_remaining)
 	TIMER_ASSERT(tdata.stop_cnt == 1, &remain_timer);
 
 	/*
-	 * While the busy_wait_ms() works with the maximum possible resolution,
-	 * the k_timer api is limited by the system tick abstraction. As result
-	 * the value obtained through k_timer_remaining_get() could be larger
-	 * than actual remaining time with maximum error equal to one tick.
-	 * That one tick of error has to be converted to ms by rounding up:
-	 * a tick shorter than a millisecond would otherwise round down to a
-	 * zero tolerance and the legitimate one-tick overshoot would trip the
-	 * check on high tick rate platforms.
+	 * The timer expires DURATION, rounded up to whole ticks, plus one
+	 * tick for the partial tick it was started in. At least DURATION / 2,
+	 * rounded down to whole ticks, has elapsed since then, and
+	 * k_timer_remaining_get() rounds the rest up to the next ms. At a
+	 * 1024 Hz tick rate that is 103 + 1 - 51 = 53 ticks, or 52 ms.
 	 */
-	zassert_true(rem_ms <= (DURATION / 2) + k_ticks_to_ms_ceil64(1),
-		     NULL);
+	max_rem_ticks = k_ms_to_ticks_ceil32(DURATION) + 1U -
+			k_ms_to_ticks_floor32(DURATION / 2);
+	zassert_true(rem_ms <= k_ticks_to_ms_ceil32(max_rem_ticks),
+		     "remaining %u ms, expected at most %u ms", rem_ms,
+		     k_ticks_to_ms_ceil32(max_rem_ticks));
 
 	/* We stopped half way through the wait, so the remaining ticks
 	 * should match the half duration converted to ticks. That is

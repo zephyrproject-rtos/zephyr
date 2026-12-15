@@ -36,7 +36,7 @@
 #define THREAD_MAX_NAME_LEN 1
 #endif
 
-K_THREAD_STACK_ARRAY_DEFINE(mbox_stack, NUM_INSTANCES, WQ_STACK_SIZE);
+K_KERNEL_STACK_ARRAY_DEFINE(mbox_stack, NUM_INSTANCES, WQ_STACK_SIZE);
 
 struct backend_data_t {
 	/* RPMsg */
@@ -596,10 +596,12 @@ static int open(const struct device *instance)
 	rpmsg_inst->bound_cb = bound_cb;
 	rpmsg_inst->cb = ept_cb;
 
+	/* The pool covers only the RX/TX buffer area; the vring structures follow it. */
 	err = ipc_rpmsg_init(rpmsg_inst, data->role, conf->buffer_size,
 			     &data->vr.shm_io, &data->vr.vdev,
 			     (void *)data->vr.shm_addr,
-			     data->vr.shm_size, ns_bind_cb);
+			     data->vr.rx_addr - data->vr.shm_addr,
+			     ns_bind_cb);
 	if (err != 0) {
 		goto error;
 	}
@@ -636,7 +638,8 @@ static int close(const struct device *instance)
 	rpmsg_inst = &data->rpmsg_inst;
 
 	if (!check_endpoints_freed(rpmsg_inst)) {
-		return -EBUSY;
+		err = -EBUSY;
+		goto error;
 	}
 
 	err = ipc_rpmsg_deinit(rpmsg_inst, data->role);
@@ -656,6 +659,8 @@ static int close(const struct device *instance)
 
 	memset(&data->vr, 0, sizeof(struct ipc_static_vrings));
 	memset(rpmsg_inst, 0, sizeof(struct ipc_rpmsg_instance));
+	/* Initialize the mutex cleared above, before the instance can be opened again */
+	k_mutex_init(&rpmsg_inst->mtx);
 
 	atomic_set(&data->state, STATE_READY);
 	return 0;
@@ -678,6 +683,10 @@ static int get_tx_buffer(const struct device *instance, void *token,
 {
 	struct backend_data_t *data = instance->data;
 	struct ipc_rpmsg_ept *rpmsg_ept;
+	k_timepoint_t end;
+	k_timeout_t remaining;
+	k_timeout_t slice;
+	uint32_t len = 0;
 	void *payload;
 
 	rpmsg_ept = (struct ipc_rpmsg_ept *) token;
@@ -691,8 +700,8 @@ static int get_tx_buffer(const struct device *instance, void *token,
 		return -EINVAL;
 	}
 
-	/* OpenAMP only supports a binary wait / no-wait */
-	if (!K_TIMEOUT_EQ(wait, K_FOREVER) && !K_TIMEOUT_EQ(wait, K_NO_WAIT)) {
+	/* Cannot sleep in ISR or pre-kernel. */
+	if (!K_TIMEOUT_EQ(wait, K_NO_WAIT) && (k_is_in_isr() || k_is_pre_kernel())) {
 		return -ENOTSUP;
 	}
 
@@ -703,20 +712,29 @@ static int get_tx_buffer(const struct device *instance, void *token,
 		return -ENOMEM;
 	}
 
-	/*
-	 * OpenAMP doesn't really have the concept of forever but instead it
-	 * gives up after 15 seconds.  In that case, just keep retrying.
-	 */
-	do {
-		payload = rpmsg_get_tx_payload_buffer(&rpmsg_ept->ep, size,
-						      K_TIMEOUT_EQ(wait, K_FOREVER));
-	} while ((!payload) && K_TIMEOUT_EQ(wait, K_FOREVER));
+	/* Deadline for the whole call, so retries do not extend the timeout */
+	end = sys_timepoint_calc(wait);
 
-	/* This should really only be valid for K_NO_WAIT */
-	if (!payload) {
-		return -ENOBUFS;
+	for (;;) {
+		payload = rpmsg_get_tx_payload_buffer(&rpmsg_ept->ep, &len, 0);
+		if (payload != NULL) {
+			break;
+		}
+
+		remaining = sys_timepoint_timeout(end);
+		if (K_TIMEOUT_EQ(remaining, K_NO_WAIT)) {
+			return -ENOBUFS;
+		}
+
+		slice = K_MSEC(CONFIG_IPC_SERVICE_BACKEND_RPMSG_TX_POLL_INTERVAL_MS);
+		if (!K_TIMEOUT_EQ(remaining, K_FOREVER) && (remaining.ticks < slice.ticks)) {
+			slice = remaining;
+		}
+
+		k_sleep(slice);
 	}
 
+	*size = len;
 	(*r_data) = payload;
 
 	return 0;

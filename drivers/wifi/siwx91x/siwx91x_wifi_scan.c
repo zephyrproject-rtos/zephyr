@@ -166,11 +166,14 @@ int siwx91x_scan(const struct device *dev,
 		.trigger_level_change = 0,
 #endif
 	};
+	struct wifi_scan_params default_scan_config = {};
 	struct siwx91x_dev *sidev = dev->data;
 	sl_wifi_ssid_t ssid = { };
 	int ret;
 
-	__ASSERT(z_scan_config, "z_scan_config cannot be NULL");
+	if (z_scan_config == NULL) {
+		z_scan_config = &default_scan_config;
+	}
 
 	if (FIELD_GET(SIWX91X_INTERFACE_MASK, interface) != SL_WIFI_CLIENT_INTERFACE) {
 		LOG_ERR("Interface not in STA mode");
@@ -246,11 +249,20 @@ int siwx91x_scan(const struct device *dev,
 		return -EINVAL;
 	}
 
-	if (IS_ENABLED(CONFIG_WIFI_MGMT_SCAN_SSID_FILT_MAX)) {
-		if (z_scan_config->ssids[0]) {
-			strncpy(ssid.value, z_scan_config->ssids[0], WIFI_SSID_MAX_LEN);
-			ssid.length = strnlen(z_scan_config->ssids[0], WIFI_SSID_MAX_LEN);
+	ARRAY_FOR_EACH(z_scan_config->ssids, i) {
+		if (z_scan_config->ssids[i] == NULL) {
+			break;
 		}
+
+		if (i > 0) {
+			/* sl_wifi_start_scan() takes a single SSID */
+			LOG_WRN("Cannot filter on several SSIDs, scanning for all networks");
+			ssid.length = 0U;
+			break;
+		}
+
+		(void)strncpy(ssid.value, z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
+		ssid.length = strnlen(z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
 	}
 
 	sidev->scan_max_bss_cnt = z_scan_config->max_bss_cnt;

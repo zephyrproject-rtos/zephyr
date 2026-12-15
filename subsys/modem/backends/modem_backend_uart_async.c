@@ -78,16 +78,22 @@ static void modem_backend_uart_async_event_handler(const struct device *dev,
 	case UART_RX_BUF_REQUEST:
 		if (!atomic_test_and_set_bit(&backend->async.common.state,
 					     MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF0_USED_BIT)) {
-			uart_rx_buf_rsp(backend->uart, backend->async.receive_bufs[0],
-					backend->async.receive_buf_size);
+			if (uart_rx_buf_rsp(backend->uart, backend->async.receive_bufs[0],
+					    backend->async.receive_buf_size) < 0) {
+				atomic_clear_bit(&backend->async.common.state,
+						 MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF0_USED_BIT);
+			}
 
 			break;
 		}
 
 		if (!atomic_test_and_set_bit(&backend->async.common.state,
 					     MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF1_USED_BIT)) {
-			uart_rx_buf_rsp(backend->uart, backend->async.receive_bufs[1],
-					backend->async.receive_buf_size);
+			if (uart_rx_buf_rsp(backend->uart, backend->async.receive_bufs[1],
+					    backend->async.receive_buf_size) < 0) {
+				atomic_clear_bit(&backend->async.common.state,
+						 MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF1_USED_BIT);
+			}
 
 			break;
 		}
@@ -125,6 +131,7 @@ static void modem_backend_uart_async_event_handler(const struct device *dev,
 			ring_buf_reset(&backend->async.receive_rb);
 			k_spin_unlock(&backend->async.receive_rb_lock, key);
 
+			backend->receive_dropped += (buf_size - received) + evt->data.rx.len;
 			LOG_WRN("%s: Receive buffer overrun (dropped %u + %u)", backend->uart->name,
 				buf_size - received, (unsigned int)evt->data.rx.len);
 			break;
@@ -183,6 +190,10 @@ static int modem_backend_uart_async_open(void *data)
 			     CONFIG_MODEM_BACKEND_UART_ASYNC_RECEIVE_IDLE_TIMEOUT_MS * 1000L);
 	if (ret < 0) {
 		atomic_clear(&backend->async.common.state);
+		if (backend->dtr_gpio != NULL) {
+			gpio_pin_set_dt(backend->dtr_gpio, 0);
+		}
+		(void)pm_device_runtime_put_async(backend->uart, K_NO_WAIT);
 		return ret;
 	}
 

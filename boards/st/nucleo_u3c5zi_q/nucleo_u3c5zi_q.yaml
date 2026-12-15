@@ -10,16 +10,17 @@ supported:
   - arduino_i2c
   - arduino_serial
   - arduino_spi
+  - backup_sram
   - can
   - crypto
+  - dma
   - gpio
   - i2c
+  - i2s
+  - rtc
   - spi
   - usart
-  - watchdog
-  - backup_sram
-  - dma
-  - rtc
   - usb_device
+  - watchdog
 ram: 640
 flash: 2048

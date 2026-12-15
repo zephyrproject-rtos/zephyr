@@ -1,0 +1,89 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Include-free RT1184 HM8C package and peripheral overrides, applied after
+ * the selected RT118x core view.
+ */
+
+&gpio1 {
+	ngpios = <28>;
+};
+
+&gpio3 {
+	ngpios = <28>;
+	gpio-reserved-ranges = <22 1>;
+	pinmux = <&iomuxc_gpio_emc_b1_32_gpio3_io00>,
+		 <&iomuxc_gpio_emc_b1_33_gpio3_io01>,
+		 <&iomuxc_gpio_emc_b1_34_gpio3_io02>,
+		 <&iomuxc_gpio_emc_b1_35_gpio3_io03>,
+		 <&iomuxc_gpio_emc_b1_36_gpio3_io04>,
+		 <&iomuxc_gpio_emc_b1_37_gpio3_io05>,
+		 <&iomuxc_gpio_emc_b1_38_gpio3_io06>,
+		 <&iomuxc_gpio_emc_b1_39_gpio3_io07>,
+		 <&iomuxc_gpio_emc_b1_40_gpio3_io08>,
+		 <&iomuxc_gpio_emc_b1_41_gpio3_io09>,
+		 <&iomuxc_gpio_emc_b2_00_gpio3_io10>,
+		 <&iomuxc_gpio_emc_b2_01_gpio3_io11>,
+		 <&iomuxc_gpio_emc_b2_02_gpio3_io12>,
+		 <&iomuxc_gpio_emc_b2_03_gpio3_io13>,
+		 <&iomuxc_gpio_emc_b2_04_gpio3_io14>,
+		 <&iomuxc_gpio_emc_b2_05_gpio3_io15>,
+		 <&iomuxc_gpio_emc_b2_06_gpio3_io16>,
+		 <&iomuxc_gpio_emc_b2_07_gpio3_io17>,
+		 <&iomuxc_gpio_emc_b2_08_gpio3_io18>,
+		 <&iomuxc_gpio_emc_b2_09_gpio3_io19>,
+		 <&iomuxc_gpio_emc_b2_10_gpio3_io20>,
+		 <&iomuxc_gpio_emc_b2_11_gpio3_io21>,
+		 <&iomuxc_gpio_emc_b2_13_gpio3_io23>,
+		 <&iomuxc_gpio_emc_b2_14_gpio3_io24>,
+		 <&iomuxc_gpio_emc_b2_15_gpio3_io25>,
+		 <&iomuxc_gpio_emc_b2_16_gpio3_io26>,
+		 <&iomuxc_gpio_emc_b2_17_gpio3_io27>;
+};
+
+&gpio5 {
+	ngpios = <22>;
+	gpio-reserved-ranges = <0 6>, <7 3>;
+	pinmux = <&iomuxc_gpio_sd_b1_02_gpio5_io06>,
+		 <&iomuxc_gpio_sd_b2_00_gpio5_io10>,
+		 <&iomuxc_gpio_sd_b2_01_gpio5_io11>,
+		 <&iomuxc_gpio_sd_b2_02_gpio5_io12>,
+		 <&iomuxc_gpio_sd_b2_03_gpio5_io13>,
+		 <&iomuxc_gpio_sd_b2_04_gpio5_io14>,
+		 <&iomuxc_gpio_sd_b2_05_gpio5_io15>,
+		 <&iomuxc_gpio_sd_b2_06_gpio5_io16>,
+		 <&iomuxc_gpio_sd_b2_07_gpio5_io17>,
+		 <&iomuxc_gpio_sd_b2_08_gpio5_io18>,
+		 <&iomuxc_gpio_sd_b2_09_gpio5_io19>,
+		 <&iomuxc_gpio_sd_b2_10_gpio5_io20>,
+		 <&iomuxc_gpio_sd_b2_11_gpio5_io21>;
+};
+
+&gpio6 {
+	ngpios = <28>;
+	gpio-reserved-ranges = <0 14>, <15 1>;
+	pinmux = <&iomuxc_gpio_b2_00_gpio6_io14>,
+		 <&iomuxc_gpio_b2_02_gpio6_io16>,
+		 <&iomuxc_gpio_b2_03_gpio6_io17>,
+		 <&iomuxc_gpio_b2_04_gpio6_io18>,
+		 <&iomuxc_gpio_b2_05_gpio6_io19>,
+		 <&iomuxc_gpio_b2_06_gpio6_io20>,
+		 <&iomuxc_gpio_b2_07_gpio6_io21>,
+		 <&iomuxc_gpio_b2_08_gpio6_io22>,
+		 <&iomuxc_gpio_b2_09_gpio6_io23>,
+		 <&iomuxc_gpio_b2_10_gpio6_io24>,
+		 <&iomuxc_gpio_b2_11_gpio6_io25>,
+		 <&iomuxc_gpio_b2_12_gpio6_io26>,
+		 <&iomuxc_gpio_b2_13_gpio6_io27>;
+};
+
+/delete-node/ &acmp4;
+/delete-node/ &tpm5;
+/delete-node/ &tpm6;
+/delete-node/ &usdhc1;
+/delete-node/ &usb2;
+/delete-node/ &usbphy2;

@@ -6,27 +6,48 @@ common:
     - route
 tests:
   net.route.ipv6: {}
+  net.route.ipv6.tcp:
+    extra_configs:
+      - CONFIG_NET_TCP=y
+      - CONFIG_NET_SOCKETS=y
+      - CONFIG_NET_INTERFACE_NAME=y
+      # Exercise the dummy drivers even when both socket addresses are local.
+      - CONFIG_NET_IP_ADDR_CHECK=n
   net.route.ipv6.forwarding:
     extra_configs:
       - CONFIG_NET_IPV6_FORWARDING=y
+      - CONFIG_NET_IPV6_FRAGMENT=y
+      - CONFIG_NET_BUF_TX_COUNT=32
   net.route.ipv6.unknown_ll:
     extra_configs:
       - CONFIG_NET_L2_ETHERNET=y
       - CONFIG_ETH_DRIVER=n
       - CONFIG_ASSERT=y
-      - CONFIG_NET_IF_MAX_IPV6_COUNT=3
+      - CONFIG_NET_IF_MAX_IPV6_COUNT=4
   net.route.ipv6.reserve_header:
     extra_configs:
       - CONFIG_NET_L2_ETHERNET=y
       - CONFIG_NET_L2_ETHERNET_RESERVE_HEADER=y
       - CONFIG_ETH_DRIVER=n
       - CONFIG_ASSERT=y
-      - CONFIG_NET_IF_MAX_IPV6_COUNT=3
+      - CONFIG_NET_IF_MAX_IPV6_COUNT=4
   net.route.ipv6.forward_nd:
     extra_configs:
       - CONFIG_NET_L2_ETHERNET=y
       - CONFIG_ETH_DRIVER=n
       - CONFIG_ASSERT=y
-      - CONFIG_NET_IF_MAX_IPV6_COUNT=3
+      - CONFIG_NET_IF_MAX_IPV6_COUNT=4
       - CONFIG_NET_IPV6_FORWARDING=y
       - CONFIG_NET_IPV6_ND=y
+  net.route.ipv6.rio:
+    extra_configs:
+      - CONFIG_TEST_NET_ROUTE_RIO=y
+      - CONFIG_NET_L2_ETHERNET=y
+      - CONFIG_ETH_DRIVER=n
+      - CONFIG_ASSERT=y
+      - CONFIG_NET_VLAN=y
+      - CONFIG_NET_VLAN_COUNT=1
+      - CONFIG_NET_IF_MAX_IPV6_COUNT=6
+      - CONFIG_NET_IPV6_ND=y
+      - CONFIG_NET_MAX_ROUTERS=4
+      - CONFIG_NET_TC_RX_COUNT=0

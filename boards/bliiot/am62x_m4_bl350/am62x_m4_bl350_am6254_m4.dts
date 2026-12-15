@@ -23,9 +23,9 @@
 		 */
 		zephyr,flash = &sram_icode;
 		zephyr,sram = &sram_dcode;
-		zephyr,console = &uart0;
-		zephyr,shell-uart = &uart0;
-		zephyr,ipc = &ipc0;
+		zephyr,console = &mcu_uart0;
+		zephyr,shell-uart = &mcu_uart0;
+		zephyr,ipc = &rproc_ipm;
 		zephyr,ipc_shm = &ipc_shm;
 		zephyr,sram1 = &ddr_ext;
 	};
@@ -48,8 +48,17 @@
 	 */
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox0 0>, <&mbox0 1>;
+		mboxes = <&main_mbox0 0>, <&main_mbox0 1>;
 		mbox-names = "tx", "rx";
+	};
+
+	/*
+	 * Answers the shutdown request TI's Linux kernel sends before it stops
+	 * this core, and passes every other message to the application.
+	 */
+	rproc_ipm: rproc-ipm {
+		compatible = "ti,k3-rproc-ipm";
+		ipm-node = <&ipc0>;
 	};
 
 	/*
@@ -86,14 +95,10 @@
 	};
 };
 
-&uart0 {
+&mcu_uart0 {
 	current-speed = <115200>;
 	pinctrl-0 = <&mcu_uart0_rx_default &mcu_uart0_tx_default>;
 	pinctrl-names = "default";
-	status = "okay";
-};
-
-&mbox0 {
 	status = "okay";
 };
 

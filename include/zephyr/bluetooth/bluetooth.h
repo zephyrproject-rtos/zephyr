@@ -60,7 +60,7 @@ extern "C" {
  *
  * @defgroup bt_gap Generic Access Profile (GAP)
  * @since 1.0
- * @version 1.1.2
+ * @version 1.2.0
  * @ingroup bluetooth
  * @{
  */
@@ -911,6 +911,40 @@ enum bt_le_adv_opt {
 	 * (equivalent to @ref BT_HCI_LE_ADV_TX_POWER_NO_PREF).
 	 */
 	BT_LE_ADV_OPT_TX_POWER = BIT(22),
+
+	/**
+	 * @brief Advertise with decision PDUs.
+	 *
+	 * Each advertising event starts with a decision PDU carrying the decision data set with
+	 * @ref bt_le_ext_adv_set_decision_data. Scanners use the decision data to decide whether
+	 * to receive the rest of the advertisement. Scanners that do not process decision PDUs
+	 * do not see the advertising set at all.
+	 *
+	 * @note Requires @ref BT_LE_ADV_OPT_EXT_ADV. Cannot be used for directed advertising.
+	 *
+	 * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING}
+	 */
+	BT_LE_ADV_OPT_DECISION_PDUS = BIT(23),
+
+	/**
+	 * @brief Include the advertiser address in decision PDUs.
+	 *
+	 * Required for scanners that test the advertiser address in their decision instructions.
+	 *
+	 * @note Requires @ref BT_LE_ADV_OPT_DECISION_PDUS.
+	 *
+	 * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING}
+	 */
+	BT_LE_ADV_OPT_DECISION_ADVA = BIT(24),
+
+	/**
+	 * @brief Include the Advertising Data Info (ADI) in decision PDUs.
+	 *
+	 * @note Requires @ref BT_LE_ADV_OPT_DECISION_PDUS.
+	 *
+	 * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING}
+	 */
+	BT_LE_ADV_OPT_DECISION_ADI = BIT(25),
 };
 
 /** LE Advertising Parameters. */
@@ -1346,7 +1380,8 @@ struct bt_le_per_adv_param {
  * @return Zero on success or (negative) error code otherwise.
  * @return -ENOMEM No free connection objects available for connectable
  *                 advertiser.
- * @retval -ENOTSUP @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the peer is
+ * @retval -ENOTSUP The Controller does not support LE, or
+ *                  @ref BT_LE_ADV_OPT_DIR_ADDR_RPA was used and the peer is
  *                  known not to support address resolution, as reported by
  *                  @ref bt_le_bond_addr_res_support.
  * @return -ECONNREFUSED When connectable advertising is requested and there
@@ -2490,6 +2525,33 @@ enum bt_le_scan_opt {
 	 *       @ref bt_le_scan_start returns @c -ENOTSUP otherwise.
 	 */
 	BT_LE_SCAN_OPT_EXT_FILTER_POLICY = BIT(4),
+
+	/**
+	 * @brief Report advertisements that use decision PDUs.
+	 *
+	 * Advertisements that use decision PDUs are reported only if their decision data passes
+	 * the instructions set with @ref bt_le_scan_set_decision_instructions. The Filter Accept
+	 * List does not apply to them. Other advertisements are reported as they would be without
+	 * this option, including filtering by @ref BT_LE_SCAN_OPT_FILTER_ACCEPT_LIST.
+	 *
+	 * @note Cannot be used together with @ref BT_LE_SCAN_OPT_DECISIONS_ONLY.
+	 *
+	 * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING}
+	 */
+	BT_LE_SCAN_OPT_DECISIONS = BIT(5),
+
+	/**
+	 * @brief Report only advertisements that use decision PDUs.
+	 *
+	 * Advertisements that use decision PDUs are reported only if their decision data passes
+	 * the instructions set with @ref bt_le_scan_set_decision_instructions. The Filter Accept
+	 * List does not apply to them. All other advertisements are ignored.
+	 *
+	 * @note Cannot be used together with @ref BT_LE_SCAN_OPT_DECISIONS.
+	 *
+	 * @kconfig_dep{CONFIG_BT_DECISION_BASED_ADV_FILTERING}
+	 */
+	BT_LE_SCAN_OPT_DECISIONS_ONLY = BIT(6),
 };
 
 enum bt_le_scan_type {
@@ -2798,8 +2860,11 @@ BUILD_ASSERT(BT_GAP_SCAN_FAST_WINDOW == BT_GAP_SCAN_FAST_INTERVAL_MIN,
  * @retval -EBUSY if the scanner is already being started in a different thread.
  * @retval -EINVAL if @ref BT_LE_SCAN_OPT_EXT_FILTER_POLICY is set and
  *         @kconfig{CONFIG_BT_SCAN_EXT_FILTER_POLICY} is disabled.
- * @retval -ENOTSUP if @ref BT_LE_SCAN_OPT_EXT_FILTER_POLICY is set and the Controller does
- *         not support the Extended Scanner Filter Policies.
+ * @retval -ENOTSUP if the Controller does not support LE, if
+ *         @ref BT_LE_SCAN_OPT_EXT_FILTER_POLICY is set and the Controller does not support the
+ *         Extended Scanner Filter Policies, or if @ref BT_LE_SCAN_OPT_DECISIONS or
+ *         @ref BT_LE_SCAN_OPT_DECISIONS_ONLY is set and the Controller does not support
+ *         Decision-Based Advertising Filtering.
  */
 int bt_le_scan_start(const struct bt_le_scan_param *param, bt_le_scan_cb_t cb);
 

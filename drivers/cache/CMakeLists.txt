@@ -3,6 +3,7 @@
 zephyr_syscall_header(${ZEPHYR_BASE}/include/zephyr/cache.h)
 
 zephyr_library()
+# Header only cache implementations exist
 zephyr_library_property(ALLOW_EMPTY TRUE)
 
 zephyr_library_sources_ifdef(CONFIG_USERSPACE cache_handlers.c)
@@ -20,4 +21,5 @@ zephyr_library_sources_ifdef(CONFIG_CACHE_NXP_SYSCON_LPCAC	cache_nxp_syscon_lpca
 zephyr_library_sources_ifdef(CONFIG_CACHE_NXP_XCACHE cache_nxp_xcache.c)
 zephyr_library_sources_ifdef(CONFIG_CACHE_SILABS_SIWX91X cache_siwx91x.c)
 zephyr_library_sources_ifdef(CONFIG_CACHE_STM32 cache_stm32.c)
+zephyr_library_sources_ifdef(CONFIG_CACHE_TI_MSPM0 cache_ti_mspm0.c)
 # zephyr-keep-sorted-stop

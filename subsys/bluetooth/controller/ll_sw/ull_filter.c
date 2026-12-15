@@ -25,9 +25,9 @@
 #include "pdu.h"
 
 #include "lll.h"
-#include "lll/lll_adv_types.h"
+#include "lll_adv_types.h"
 #include "lll_adv.h"
-#include "lll/lll_adv_pdu.h"
+#include "lll_adv_pdu.h"
 #include "lll_scan.h"
 #include "lll/lll_df_types.h"
 #include "lll_conn.h"
@@ -58,6 +58,11 @@ LOG_MODULE_REGISTER(bt_ctlr_ull_filter);
 #if defined(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST)
 /* Hardware Filter Accept List */
 static struct lll_filter fal_filter;
+
+/* The anonymous entry of the Filter Accept List, which matches advertising
+ * without AdvA and so has no place in the address lists
+ */
+static bool fal_anon;
 
 #if defined(CONFIG_BT_CTLR_PRIVACY)
 #include "common/rpa.h"
@@ -221,6 +226,8 @@ uint8_t ll_fal_clear(void)
 	filter_clear(&fal_filter);
 #endif /* CONFIG_BT_CTLR_PRIVACY */
 
+	fal_anon = false;
+
 	return 0;
 }
 
@@ -239,6 +246,8 @@ uint8_t ll_fal_add(bt_addr_le_t *addr)
 #endif /* CONFIG_BT_OBSERVER */
 
 	if (addr->type == ADDR_TYPE_ANON) {
+		fal_anon = true;
+
 		return 0;
 	}
 
@@ -264,6 +273,12 @@ uint8_t ll_fal_remove(bt_addr_le_t *addr)
 #endif /* CONFIG_BT_OBSERVER */
 
 	if (addr->type == ADDR_TYPE_ANON) {
+		if (!fal_anon) {
+			return BT_HCI_ERR_UNKNOWN_CONN_ID;
+		}
+
+		fal_anon = false;
+
 		return 0;
 	}
 
@@ -272,6 +287,11 @@ uint8_t ll_fal_remove(bt_addr_le_t *addr)
 #else
 	return filter_remove(&fal_filter, addr->type, addr->a.val);
 #endif /* CONFIG_BT_CTLR_PRIVACY */
+}
+
+bool ull_filter_ull_fal_anon_listed(void)
+{
+	return fal_anon;
 }
 
 #if defined(CONFIG_BT_CTLR_PRIVACY)
@@ -631,6 +651,7 @@ void ull_filter_reset(bool init)
 
 #if defined(CONFIG_BT_CTLR_PRIVACY)
 	fal_clear();
+	fal_anon = false;
 
 	rl_enable = 0U;
 	rpa_timeout_ms = DEFAULT_RPA_TIMEOUT_MS;
@@ -651,6 +672,7 @@ void ull_filter_reset(bool init)
 	}
 #elif defined(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST)
 	filter_clear(&fal_filter);
+	fal_anon = false;
 #endif /* CONFIG_BT_CTLR_FILTER_ACCEPT_LIST */
 }
 
@@ -687,50 +709,106 @@ void ull_filter_adv_scan_state_cb(uint8_t bm)
 	}
 }
 
-void ull_filter_adv_update(uint8_t adv_fp)
+/* Whether an enabled advertising set, scan set or initiator uses the Filter Accept List */
+static bool fal_in_use(void)
 {
-	/* Clear before populating filter */
-	filter_clear(&fal_filter);
+	uint8_t handle;
 
-	/* enabling advertising */
-	if (adv_fp &&
-	    (!IS_ENABLED(CONFIG_BT_OBSERVER) ||
-	     !(ull_scan_filter_pol_get(0) & 0x1))) {
-		/* filter accept list not in use, update FAL */
-		fal_update();
+	if (IS_ENABLED(CONFIG_BT_BROADCASTER)) {
+		for (handle = 0U; handle < BT_CTLR_ADV_SET; handle++) {
+			if (ull_adv_filter_pol_get(handle) != 0U) {
+				return true;
+			}
+		}
 	}
 
-	/* Clear before populating rl filter */
+	if (IS_ENABLED(CONFIG_BT_OBSERVER)) {
+		for (handle = 0U; handle < BT_CTLR_SCAN_SET; handle++) {
+			if ((ull_scan_filter_pol_get(handle) & 0x1U) != 0U) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+/* The Filter Accept List filter is shared by all advertising sets, the scan sets and the
+ * initiator. When one of them uses it, it already holds the list, which the Host may not modify
+ * while it is in use, so it is left as is. Otherwise it is cleared, and populated if the
+ * advertising set or scan set being enabled uses the list.
+ */
+static void fal_filter_update(bool fal_needed)
+{
+	if (fal_in_use()) {
+		return;
+	}
+
+	filter_clear(&fal_filter);
+
+	if (fal_needed) {
+		fal_update();
+	}
+}
+
+/* Whether an advertising set, scan set or initiator is enabled. A scan set that is not enabled but
+ * holds a pending periodic sync create does not count: it does not scan until it is enabled, which
+ * is when the filter must be populated.
+ */
+static bool adv_scan_enabled(void)
+{
+	uint8_t handle;
+
+	if (IS_ENABLED(CONFIG_BT_BROADCASTER)) {
+		for (handle = 0U; handle < BT_CTLR_ADV_SET; handle++) {
+			if (ull_adv_is_enabled(handle) != 0) {
+				return true;
+			}
+		}
+	}
+
+	if (IS_ENABLED(CONFIG_BT_OBSERVER)) {
+		for (handle = 0U; handle < BT_CTLR_SCAN_SET; handle++) {
+			if (ull_scan_is_enabled_get(handle) != NULL) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+/* The resolving list filter is shared by all advertising sets, the scan sets and the initiator.
+ * Besides finding the resolving list entry of an identity address, it is how a scanner applies
+ * Network Privacy mode to the identity address of a peer, so it must not be emptied while one of
+ * them is enabled. The Host may not modify the resolving list while address resolution is enabled
+ * and one of them is, so the filter is left as is then.
+ */
+static void rl_filter_update(void)
+{
+	if (adv_scan_enabled()) {
+		return;
+	}
+
 	filter_clear(&rl_filter);
 
-	if (rl_enable &&
-	    (!IS_ENABLED(CONFIG_BT_OBSERVER) || !ull_scan_is_enabled(0))) {
-		/* rl not in use, update resolving list LUT */
+	if (rl_enable != 0U) {
 		rl_update();
 	}
 }
 
+void ull_filter_adv_update(uint8_t adv_fp)
+{
+	/* enabling advertising */
+	fal_filter_update(adv_fp != 0U);
+	rl_filter_update();
+}
+
 void ull_filter_scan_update(uint8_t scan_fp)
 {
-	/* Clear before populating filter */
-	filter_clear(&fal_filter);
-
-	/* enabling advertising */
-	if ((scan_fp & 0x1) &&
-	    (!IS_ENABLED(CONFIG_BT_BROADCASTER) ||
-	     !ull_adv_filter_pol_get(0))) {
-		/* Filter Accept List not in use, update FAL */
-		fal_update();
-	}
-
-	/* Clear before populating rl filter */
-	filter_clear(&rl_filter);
-
-	if (rl_enable &&
-	    (!IS_ENABLED(CONFIG_BT_BROADCASTER) || !ull_adv_is_enabled(0))) {
-		/* rl not in use, update resolving list LUT */
-		rl_update();
-	}
+	/* enabling scanning */
+	fal_filter_update((scan_fp & 0x1U) != 0U);
+	rl_filter_update();
 }
 
 void ull_filter_rpa_update(bool timeout)
@@ -987,6 +1065,39 @@ bool ull_filter_lll_rl_addr_resolve(uint8_t id_addr_type,
 
 	if (id_addr_type != 0U) {
 		return bt_addr_matches_irk((const bt_addr_t *)id_addr, rl[rl_idx].local_irk);
+	}
+
+	return false;
+}
+
+bool ull_filter_lll_local_irk_resolve(uint8_t addr_type, const uint8_t *addr)
+{
+	/* Unable to resolve if AR is disabled or the address is no RPA */
+	if ((rl_enable == 0U) || (addr_type == 0U) || ((addr[5] & 0xc0) != 0x40)) {
+		return false;
+	}
+
+	for (uint8_t i = 0U; i < ARRAY_SIZE(rl); i++) {
+		bool tried = false;
+
+		if ((rl[i].taken == 0U) || (rl[i].lirk == 0U)) {
+			continue;
+		}
+
+		/* The entries of a local identity share its IRK, which is tried
+		 * once
+		 */
+		for (uint8_t j = 0U; j < i; j++) {
+			if ((rl[j].taken != 0U) && (rl[j].lirk != 0U) &&
+			    (memcmp(rl[j].local_irk, rl[i].local_irk, IRK_SIZE) == 0)) {
+				tried = true;
+				break;
+			}
+		}
+
+		if (!tried && bt_addr_matches_irk((const bt_addr_t *)addr, rl[i].local_irk)) {
+			return true;
+		}
 	}
 
 	return false;

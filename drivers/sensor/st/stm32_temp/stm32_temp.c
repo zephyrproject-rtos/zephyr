@@ -10,6 +10,8 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/adc.h>
+#include <zephyr/dt-bindings/adc/stm32_adc.h>
+#include <zephyr/linker/section_tags.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/nvmem.h>
 #include <zephyr/pm/device_runtime.h>
@@ -59,7 +61,6 @@ struct stm32_temp_data {
 #if defined(HAS_CALIBRATION)
 	union stm32_dietemp_calib_data calib_data;
 #endif /* HAS_CALIBRATION */
-	int16_t sample_buffer;
 	int16_t raw; /* raw adc Sensor value */
 };
 
@@ -73,6 +74,8 @@ struct stm32_temp_config {
 	const struct device *adc;
 	struct adc_channel_cfg adc_cfg;
 	ADC_TypeDef *adc_base;
+	/* Must be in non-cacheable memory when ADC uses DMA */
+	int16_t *sample_buffer;
 
 #if !defined(HAS_CALIBRATION)
 	float average_slope;		/** Unit: mV/°C */
@@ -92,23 +95,18 @@ struct stm32_temp_config {
 	bool is_ntc;
 };
 
-static void stm32_temp_enable_tempsensor_channel(ADC_TypeDef *adc)
+#if defined(HAS_DUAL_CALIBRATION)
+static int stm32_temp_ts_cal2_temp(const struct stm32_temp_config *cfg)
 {
-	const uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
-
-	LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
-					path | LL_ADC_PATH_INTERNAL_TEMPSENSOR);
-
-	k_usleep(LL_ADC_DELAY_TEMPSENSOR_STAB_US);
+#if defined(STM32H742xx) || defined(STM32H743xx) || defined(STM32H750xx) || defined(STM32H753xx)
+	/* TS_CAL2 is acquired at 110 °C on revision Y and at 130 °C on revision V (DS12110) */
+	ARG_UNUSED(cfg);
+	return TEMPSENSOR_CAL2_TEMP;
+#else
+	return cfg->ts_cal2_temp;
+#endif
 }
-
-__maybe_unused static void stm32_temp_disable_tempsensor_channel(ADC_TypeDef *adc)
-{
-	const uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
-
-	LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
-					path & ~LL_ADC_PATH_INTERNAL_TEMPSENSOR);
-}
+#endif /* HAS_DUAL_CALIBRATION */
 
 static float convert_adc_sample_to_temperature(const struct device *dev)
 {
@@ -182,7 +180,7 @@ static float convert_adc_sample_to_temperature(const struct device *dev)
 	 *  where Slope =  -----------------------------
 	 *                      (TS_CAL2 - TS_CAL1)
 	 */
-	const float slope = ((float)(cfg->ts_cal2_temp - cfg->ts_cal1_temp))
+	const float slope = ((float)(stm32_temp_ts_cal2_temp(cfg) - cfg->ts_cal1_temp))
 					/ ((cd->ts_cal2 - cd->ts_cal1) >> cfg->calib_data_shift);
 
 	temperature = (slope * (sense_data - (cd->ts_cal1 >> cfg->calib_data_shift)))
@@ -207,26 +205,20 @@ static int stm32_temp_sample_fetch(const struct device *dev, enum sensor_channel
 	k_mutex_lock(&data->mutex, K_FOREVER);
 	pm_device_runtime_get(cfg->adc);
 
-#ifndef CONFIG_STM32_TEMP_INJECTED
-	rc = adc_channel_setup(cfg->adc, &cfg->adc_cfg);
-	if (rc != 0) {
-		LOG_DBG("Setup AIN%u got %d", cfg->adc_cfg.channel_id, rc);
-		goto unlock;
+	if (!IS_ENABLED(CONFIG_STM32_TEMP_INJECTED)) {
+		rc = adc_channel_setup(cfg->adc, &cfg->adc_cfg);
+		if (rc != 0) {
+			LOG_DBG("Setup AIN%u got %d", cfg->adc_cfg.channel_id, rc);
+			goto unlock;
+		}
 	}
-
-	stm32_temp_enable_tempsensor_channel(cfg->adc_base);
-#endif /* CONFIG_STM32_TEMP_INJECTED */
 
 	rc = adc_read(cfg->adc, sp);
 	if (rc == 0) {
-		data->raw = data->sample_buffer;
+		data->raw = *cfg->sample_buffer;
 	}
 
-#ifndef CONFIG_STM32_TEMP_INJECTED
-	stm32_temp_disable_tempsensor_channel(cfg->adc_base);
-
 unlock:
-#endif /* CONFIG_STM32_TEMP_INJECTED */
 	pm_device_runtime_put(cfg->adc);
 	k_mutex_unlock(&data->mutex);
 
@@ -323,88 +315,92 @@ static int stm32_temp_init(const struct device *dev)
 
 	*asp = (struct adc_sequence){
 		.channels = BIT(cfg->adc_cfg.channel_id),
-		.buffer = &data->sample_buffer,
-		.buffer_size = sizeof(data->sample_buffer),
+		.buffer = cfg->sample_buffer,
+		.buffer_size = sizeof(*cfg->sample_buffer),
 		.resolution = CAL_RES,
 #ifdef CONFIG_STM32_TEMP_INJECTED
 		.priority = 1,
 #endif /* CONFIG_STM32_TEMP_INJECTED */
 	};
 
-#ifdef CONFIG_STM32_TEMP_INJECTED
-	int rc = adc_channel_setup(cfg->adc, &cfg->adc_cfg);
+	if (IS_ENABLED(CONFIG_STM32_TEMP_INJECTED)) {
+		int rc = adc_channel_setup(cfg->adc, &cfg->adc_cfg);
 
-	if (rc != 0) {
-		LOG_DBG("Setup AIN%u got %d", cfg->adc_cfg.channel_id, rc);
-		return rc;
+		if (rc != 0) {
+			LOG_DBG("Setup AIN%u got %d", cfg->adc_cfg.channel_id, rc);
+			return rc;
+		}
 	}
-
-	stm32_temp_enable_tempsensor_channel(cfg->adc_base);
-#endif /* CONFIG_STM32_TEMP_INJECTED */
 
 	return 0;
 }
-
-/**
- * Verify that the ADC instance which this driver uses to measure temperature
- * is enabled. On STM32 MCUs with more than one ADC, it is possible to compile
- * this driver even if the ADC used for measurement is disabled. In such cases,
- * fail build with an explicit error message.
- */
-#if !DT_NODE_HAS_STATUS_OKAY(DT_INST_IO_CHANNELS_CTLR(0))
-
-/* Use BUILD_ASSERT to get preprocessing on the message */
-BUILD_ASSERT(0,	"ADC '" DT_NODE_FULL_NAME(DT_INST_IO_CHANNELS_CTLR(0)) "' needed by "
-		"temperature sensor '" DT_NODE_FULL_NAME(DT_DRV_INST(0)) "' is not enabled");
-
-/* To reduce noise in the compiler error log, do not attempt
- * to instantiate device if the sensor's ADC is not enabled.
- */
-#else
 
 #if defined(CONFIG_STM32_TEMP_READ_CALIB_VIA_NVMEM)
 #define INIT_PARAMETER(inst, cell_name) NVMEM_CELL_INST_GET_BY_NAME(inst, cell_name)
 #else
 /* MMIO address = base of OTP flash area + offset of cell in OTP */
-#define INIT_PARAM_INNER(nvmc)							\
+#define INIT_PARAM_INNER(nvmc)									\
 	((void *)(DT_REG_ADDR(DT_MTD_FROM_NVMEM_CELL(nvmc)) + DT_REG_ADDR(nvmc)))
-#define INIT_PARAMETER(inst, cell_name)							\
+#define INIT_PARAMETER(inst, cell_name)								\
 	INIT_PARAM_INNER(DT_INST_NVMEM_CELL_BY_NAME(inst, cell_name))
 #endif /* CONFIG_STM32_TEMP_READ_CALIB_VIA_NVMEM */
 
-static struct stm32_temp_data stm32_temp_dev_data;
-
-static const struct stm32_temp_config stm32_temp_dev_config = {
-	.adc = DEVICE_DT_GET(DT_INST_IO_CHANNELS_CTLR(0)),
-	.adc_base = (ADC_TypeDef *)DT_REG_ADDR(DT_INST_IO_CHANNELS_CTLR(0)),
-	.adc_cfg = {
-		.gain = ADC_GAIN_1,
-		.reference = ADC_REF_INTERNAL,
-		.acquisition_time = ADC_ACQ_TIME_MAX,
-		.channel_id = DT_INST_IO_CHANNELS_INPUT(0),
-		.differential = 0
-	},
 #if defined(HAS_CALIBRATION)
-	.ts_cal1 = INIT_PARAMETER(0, ts_cal1),
-	.ts_cal1_temp = DT_INST_PROP(0, ts_cal1_temp),
 #if defined(HAS_SINGLE_CALIBRATION)
-	.average_slope = ((float)DT_INST_STRING_UNQUOTED(0, avgslope)),
+#define STM32_TEMP_DEV_CONFIG(inst)								\
+	.ts_cal1 = INIT_PARAMETER(inst, ts_cal1),						\
+	.ts_cal1_temp = DT_INST_PROP(inst, ts_cal1_temp),					\
+	.average_slope = ((float)DT_INST_STRING_UNQUOTED(inst, avgslope)),			\
+	.calib_data_shift = (DT_INST_PROP(inst, ts_cal_resolution) - CAL_RES),			\
+	.calib_vrefanalog = DT_INST_PROP(inst, ts_cal_vrefanalog),
 #else /* HAS_DUAL_CALIBRATION */
-	.ts_cal2 = INIT_PARAMETER(0, ts_cal2),
-	.ts_cal2_temp = DT_INST_PROP(0, ts_cal2_temp),
-#endif
-	.calib_data_shift = (DT_INST_PROP(0, ts_cal_resolution) - CAL_RES),
-	.calib_vrefanalog = DT_INST_PROP(0, ts_cal_vrefanalog),
-#else
-	.average_slope = ((float)DT_INST_STRING_UNQUOTED(0, avgslope)),
-	.v25 = DT_INST_PROP(0, v25),
-#endif
-	.is_ntc = DT_INST_PROP_OR(0, ntc, false)
-};
+#define STM32_TEMP_DEV_CONFIG(inst)								\
+	.ts_cal1 = INIT_PARAMETER(inst, ts_cal1),						\
+	.ts_cal1_temp = DT_INST_PROP(inst, ts_cal1_temp),					\
+	.ts_cal2 = INIT_PARAMETER(inst, ts_cal2),						\
+	.ts_cal2_temp = DT_INST_PROP(inst, ts_cal2_temp),					\
+	.calib_data_shift = (DT_INST_PROP(inst, ts_cal_resolution) - CAL_RES),			\
+	.calib_vrefanalog = DT_INST_PROP(inst, ts_cal_vrefanalog),
+#endif /* HAS_SINGLE_CALIBRATION */
+#else /* HAS_CALIBRATION */
+#define STM32_TEMP_DEV_CONFIG(inst)								\
+	.average_slope = ((float)DT_INST_STRING_UNQUOTED(inst, avgslope)),			\
+	.v25 = DT_INST_PROP(inst, v25),
+#endif /* HAS_CALIBRATION */
 
-SENSOR_DEVICE_DT_INST_DEFINE(0, stm32_temp_init, NULL,
-			     &stm32_temp_dev_data, &stm32_temp_dev_config,
-			     POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY,
-			     &stm32_temp_driver_api);
+#define STM32_TEMP_DEFINE(inst)									\
+	static struct stm32_temp_data stm32_temp_dev_data_##inst;				\
+												\
+	static int16_t stm32_temp_sample_buffer_##inst __nocache;				\
+												\
+	static const struct stm32_temp_config stm32_temp_dev_config_##inst = {			\
+		.adc = DEVICE_DT_GET(DT_INST_IO_CHANNELS_CTLR(inst)),				\
+		.adc_base = (ADC_TypeDef *)DT_REG_ADDR(DT_INST_IO_CHANNELS_CTLR(inst)),		\
+		.sample_buffer = &stm32_temp_sample_buffer_##inst,				\
+		.adc_cfg = {									\
+			.gain = ADC_GAIN_1,							\
+			.reference = ADC_REF_INTERNAL,						\
+			.acquisition_time = ADC_ACQ_TIME_MAX,					\
+			.channel_id = DT_INST_IO_CHANNELS_INPUT(inst),				\
+			.differential = 0,							\
+			.input_positive = STM32_ADC_INPUT_TEMPSENSOR				\
+		},										\
+		STM32_TEMP_DEV_CONFIG(inst)							\
+		.is_ntc = DT_INST_PROP_OR(inst, ntc, false)					\
+	};											\
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, stm32_temp_init, NULL,				\
+				     &stm32_temp_dev_data_##inst,				\
+				     &stm32_temp_dev_config_##inst,				\
+				     POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY,			\
+				     &stm32_temp_driver_api);
 
-#endif /* !DT_NODE_HAS_STATUS_OKAY(DT_INST_IO_CHANNELS_CTLR(0)) */
+#define STM32_TEMP_DEFINE_OR_BUILD_ERROR(inst)							\
+	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(DT_INST_IO_CHANNELS_CTLR(inst)),			\
+		(STM32_TEMP_DEFINE(inst)),							\
+		(BUILD_ASSERT(0,								\
+			"ADC '" DT_NODE_FULL_NAME(DT_INST_IO_CHANNELS_CTLR(inst))		\
+			"' needed by temperature sensor '"					\
+			DT_NODE_FULL_NAME(DT_DRV_INST(inst)) "' is not enabled");		\
+		))
+
+DT_INST_FOREACH_STATUS_OKAY(STM32_TEMP_DEFINE_OR_BUILD_ERROR)

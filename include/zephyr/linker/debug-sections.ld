@@ -12,6 +12,7 @@
 	SECTION_PROLOGUE(.stab.indexstr, 0,)   { *(.stab.indexstr) }
 	SECTION_PROLOGUE(.gnu.build.attributes, 0,) { *(.gnu.build.attributes .gnu.build.attributes.*) }
 	SECTION_PROLOGUE(.comment, 0,)         { *(.comment) }
+	SECTION_PROLOGUE(.stack_sizes, 0,)     { *(.stack_sizes .stack_sizes.*) }
 	/* DWARF debug sections.
 	   Symbols in the DWARF debugging sections are relative to the beginning
 	   of the section so we begin them at 0. */

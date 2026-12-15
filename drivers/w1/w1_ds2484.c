@@ -19,14 +19,14 @@
 LOG_MODULE_REGISTER(ds2484, CONFIG_W1_LOG_LEVEL);
 
 struct ds2484_config {
-	struct w1_master_config w1_config;
+	struct w1_controller_config w1_config;
 	const struct i2c_dt_spec i2c_spec;
 	const struct gpio_dt_spec slpz_spec;
 	bool apu;
 };
 
 struct ds2484_data {
-	struct w1_master_data w1_data;
+	struct w1_controller_data w1_data;
 	uint8_t reg_device_config;
 };
 
@@ -117,7 +117,7 @@ static int ds2484_init(const struct device *dev)
 
 	if (config->slpz_spec.port) {
 		if (!gpio_is_ready_dt(&config->slpz_spec)) {
-			LOG_ERR("Port (SLPZ) not ready");
+			LOG_ERR_DEVICE_NOT_READY(config->slpz_spec.port);
 			return -ENODEV;
 		}
 
@@ -129,6 +129,7 @@ static int ds2484_init(const struct device *dev)
 	}
 
 	if (!device_is_ready(config->i2c_spec.bus)) {
+		LOG_ERR_DEVICE_NOT_READY(config->i2c_spec.bus);
 		return -ENODEV;
 	}
 
@@ -160,7 +161,7 @@ static DEVICE_API(w1, ds2484_driver_api) = {
 
 #define DS2484_INIT(inst)                                                                          \
 	static const struct ds2484_config inst_##inst##_config = {                                 \
-		.w1_config.slave_count = W1_INST_SLAVE_COUNT(inst),                                \
+		.w1_config.peripheral_count = W1_INST_PERIPHERAL_COUNT(inst),                      \
 		.i2c_spec = I2C_DT_SPEC_INST_GET(inst),                                            \
 		.slpz_spec = GPIO_DT_SPEC_INST_GET_OR(inst, slpz_gpios, {0}),                      \
 		.apu = DT_INST_PROP(inst, active_pullup),                                          \

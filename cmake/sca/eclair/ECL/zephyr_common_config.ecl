@@ -33,9 +33,6 @@
 -config=MC3A2.R14.3,statements={safe, "node(if_stmt||conditional_operator)&&child(cond,wrapped(node(paren_expr)&&!macro(const_wrapper_macros), macro(const_wrapper_macros)))"}
 -doc_end
 
--doc="Casts to log_arg_t in logging macros are safe and expected."
--config=MC3A2.R11.6,reports+={deliberate,"any_area(any_loc(any_exp(macro(name(__LOG_ARG_CAST)))))"}
-
 -doc_begin="The following function-like macros are not writable as inline functions."
 -config=MC3A2.D4.9,macros+={deliberate,"name(ARG_UNUSED)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(CONSTEXPR)"}
@@ -80,7 +77,7 @@
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_BOOT_VIRT_TO_PHYS)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_IRQ_TO_INTERRUPT_VECTOR)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_KERNEL_STACK_SIZE_ADJUST)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_LOG_MSG2_ALIGNED_WLEN)"}
+-config=MC3A2.D4.9,macros+={questionable,"name(Z_LOG_MSG_ALIGNED_WLEN)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_MEM_PHYS_ADDR)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_MEM_VIRT_ADDR)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_STACK_PTR_ALIGN)"}

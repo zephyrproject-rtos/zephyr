@@ -35,6 +35,18 @@
 #define SIP_SVC_PROTO_HEADER_TRANS_ID_OFFSET 16
 #define SIP_SVC_PROTO_HEADER_TRANS_ID_MASK   0xFF
 
+/** @brief Bit offset of the protocol flags field in the request header. */
+#define SIP_SVC_PROTO_HEADER_FLAGS_OFFSET 24
+/** @brief Bit mask of the protocol flags field in the request header. */
+#define SIP_SVC_PROTO_HEADER_FLAGS_MASK   0x3FU
+
+/**
+ * @brief Request header flag indicating that the caller manages the async
+ *        command buffer lifetime, so the SiP SVC layer must not free it via
+ *        sip_svc_plat_free_async_memory().
+ */
+#define SIP_SVC_PROTO_FLAG_NO_FREE_CMD 0x1U
+
 #define SIP_SVC_PROTO_HEADER_VER_OFFSET 30
 #define SIP_SVC_PROTO_HEADER_VER_MASK	0x3
 
@@ -54,6 +66,29 @@
 	(header) &= ~(SIP_SVC_PROTO_HEADER_TRANS_ID_MASK << SIP_SVC_PROTO_HEADER_TRANS_ID_OFFSET); \
 	(header) |= (((trans_id)&SIP_SVC_PROTO_HEADER_TRANS_ID_MASK)                               \
 		     << SIP_SVC_PROTO_HEADER_TRANS_ID_OFFSET);
+
+/**
+ * @brief Extract the protocol flags field from a SiP SVC request header.
+ *
+ * @param header Request header value.
+ * @return Protocol flags extracted from @p header.
+ */
+#define SIP_SVC_PROTO_HEADER_GET_FLAGS(header)                                                     \
+	(((header) >> SIP_SVC_PROTO_HEADER_FLAGS_OFFSET) & SIP_SVC_PROTO_HEADER_FLAGS_MASK)
+
+/**
+ * @brief Set the protocol flags field in a SiP SVC request header.
+ *
+ * @param header Request header lvalue to modify.
+ * @param flags Protocol flags value to write into @p header.
+ */
+#define SIP_SVC_PROTO_HEADER_SET_FLAGS(header, flags)                                              \
+	do {                                                                                       \
+		(header) &= ~(SIP_SVC_PROTO_HEADER_FLAGS_MASK                                      \
+			      << SIP_SVC_PROTO_HEADER_FLAGS_OFFSET);                               \
+		(header) |= (((flags) & SIP_SVC_PROTO_HEADER_FLAGS_MASK)                           \
+			     << SIP_SVC_PROTO_HEADER_FLAGS_OFFSET);                                \
+	} while (0)
 
 /** @brief Arm SiP services command code in request header
  *
@@ -108,7 +143,7 @@
  * request header
  *     - bits [15: 0] Arm SiP services command code
  *     - bits [23:16] Transaction ID (Filled in by sip_svc service)
- *     - bits [29:24] Unused. Reserved.
+ *     - bits [29:24] Protocol flags (e.g. SIP_SVC_PROTO_FLAG_NO_FREE_CMD)
  *     - bits [31:30] Arm SiP services communication protocol version
  *
  * a0 - a7

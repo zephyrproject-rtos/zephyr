@@ -13,7 +13,7 @@ config ISR_TABLES_LOCAL_DECLARATION_SUPPORTED
 	default n
 
 config DYNAMIC_INTERRUPTS
-	default y if !SOC_ESP32C5_LPCORE && !SOC_ESP32C6_LPCORE && !SOC_ESP32P4_LPCORE
+	default y if !SOC_FAMILY_ESPRESSIF_LPCORE_TARGET
 
 config ISR_STACK_SIZE
 	default 2048
@@ -22,18 +22,8 @@ config ISR_STACK_SIZE
 config IDLE_STACK_SIZE
 	default 2048 if PM
 
-config XTAL_FREQ_HZ
-	int
-	default $(dt_node_int_prop_int,/cpus/cpu@0,xtal-freq)
-
 config SYS_CLOCK_HW_CYCLES_PER_SEC
-	# The C5 and C61 systimer always counts at 16MHz: the hardware
-	# applies a fixed fractional divider to the XTAL clock, so the
-	# tick rate does not follow the XTAL frequency.
-	default 16000000 if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61
-	default 10400000 if XTAL_FREQ_HZ = 26000000
-	default 16000000 if XTAL_FREQ_HZ = 32000000
-	default 16000000 if XTAL_FREQ_HZ = 40000000
+	default $(dt_nodelabel_int_prop,systimer0,clock-frequency)
 
 config SYS_CLOCK_TICKS_PER_SEC
 	default 1000
@@ -124,6 +114,7 @@ config BT_BUF_ACL_TX_COUNT
 	default 10
 
 config BT_BUF_EVT_RX_COUNT
-	default 20
+	default 20 if BT_CLASSIC
+	default 11
 
 endif # BT_ESP32

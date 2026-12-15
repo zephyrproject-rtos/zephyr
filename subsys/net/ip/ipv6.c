@@ -449,29 +449,6 @@ static inline int ipv6_handle_ext_hdr_options(struct net_pkt *pkt,
 	return exthdr_len;
 }
 
-#if defined(CONFIG_NET_IPV6_FORWARDING)
-static struct net_route_entry *add_route(struct net_if *iface,
-					 struct net_in6_addr *addr,
-					 uint8_t prefix_len)
-{
-	struct net_route_entry *route;
-
-	route = net_route_ipv6_lookup(iface, addr);
-	if (route) {
-		return route;
-	}
-
-	route = net_route_ipv6_add(iface, addr, prefix_len, addr,
-				   NET_IPV6_ND_INFINITE_LIFETIME,
-				   NET_ROUTE_PREFERENCE_LOW);
-
-	NET_DBG("%s route to %s/%d iface %p", route ? "Add" : "Cannot add",
-		net_sprint_ipv6_addr(addr), prefix_len, iface);
-
-	return route;
-}
-#endif /* CONFIG_NET_IPV6_FORWARDING */
-
 static void ipv6_no_route_info(struct net_pkt *pkt,
 			       const uint8_t *src,
 			       const uint8_t *dst)
@@ -520,18 +497,8 @@ static enum net_verdict ipv6_route_packet(struct net_pkt *pkt,
 			net_pkt_set_iface(pkt, route->iface);
 		}
 
-		if (net_pkt_orig_iface(pkt) != net_pkt_iface(pkt) &&
-		    !net_if_flag_is_set(net_pkt_orig_iface(pkt), NET_IF_IPV6_NO_ND)) {
-			/* If the route interface to destination is
-			 * different than the original route, then add
-			 * route to original source.
-			 */
-			NET_DBG("Route pkt %p from %p to %p",
-				pkt, net_pkt_orig_iface(pkt),
-				net_pkt_iface(pkt));
-
-			add_route(net_pkt_orig_iface(pkt), &src_ip, 128);
-		}
+		NET_DBG("Route pkt %p from %p to %p",
+			pkt, net_pkt_orig_iface(pkt), net_pkt_iface(pkt));
 
 		/* Re-sending a packet received for another host is forwarding
 		 * even when it leaves through the interface it arrived on. The
@@ -649,6 +616,7 @@ static inline bool is_src_non_tentative_itself(const uint8_t *src)
 enum net_verdict net_ipv6_input(struct net_pkt *pkt)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv6_access, struct net_ipv6_hdr);
+	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access, struct net_icmp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(udp_access, struct net_udp_hdr);
 	NET_PKT_DATA_ACCESS_DEFINE(tcp_access, struct net_tcp_hdr);
 	struct net_if *pkt_iface = net_pkt_iface(pkt);
@@ -937,6 +905,7 @@ enum net_verdict net_ipv6_input(struct net_pkt *pkt)
 	}
 
 	net_pkt_set_ipv6_ext_len(pkt, ext_len);
+	net_pkt_set_ipv6_next_hdr(pkt, current_hdr);
 
 	ip.ipv6 = hdr;
 
@@ -948,7 +917,10 @@ enum net_verdict net_ipv6_input(struct net_pkt *pkt)
 
 	switch (current_hdr) {
 	case NET_IPPROTO_ICMPV6:
-		verdict = net_icmpv6_input(pkt, hdr);
+		proto_hdr.icmp = net_icmpv6_input(pkt, &icmp_access);
+		if (proto_hdr.icmp) {
+			verdict = NET_OK;
+		}
 		break;
 	case NET_IPPROTO_TCP:
 		proto_hdr.tcp = net_tcp_input(pkt, &tcp_access);
@@ -995,14 +967,23 @@ enum net_verdict net_ipv6_input(struct net_pkt *pkt)
 	if (verdict == NET_DROP) {
 		NET_DBG("DROP: because verdict");
 		goto drop;
-	} else if (current_hdr == NET_IPPROTO_ICMPV6) {
-		NET_DBG("%s verdict %s", "ICMPv6", net_verdict2str(verdict));
-		return verdict;
 	}
 
-	verdict = net_conn_input(pkt, &ip, current_hdr, &proto_hdr);
+	if (!net_pkt_filter_local_in_recv_ok(pkt)) {
+		NET_DBG("DROP: pkt filter");
+		net_stats_update_filter_rx_local_drop(pkt_iface);
+		goto drop;
+	}
 
-	NET_DBG("%s verdict %s", "Connection", net_verdict2str(verdict));
+	if (current_hdr == NET_IPPROTO_ICMPV6) {
+		verdict = net_icmpv6_process(pkt, hdr, proto_hdr.icmp);
+
+		NET_DBG("%s verdict %s", "ICMPv6", net_verdict2str(verdict));
+	} else {
+		verdict = net_conn_input(pkt, &ip, current_hdr, &proto_hdr);
+
+		NET_DBG("%s verdict %s", "Connection", net_verdict2str(verdict));
+	}
 
 	if (verdict != NET_DROP) {
 		return verdict;
@@ -1263,6 +1244,36 @@ int net_ipv6_addr_generate_iid(struct net_if *iface,
 
 	memcpy(addr, &tmp_addr, sizeof(*addr));
 	return 0;
+}
+
+bool net_ipv6_slaac_valid_lifetime(const struct net_if_addr *ifaddr, uint32_t valid_lifetime,
+				   uint32_t *new_lifetime)
+{
+	const uint32_t two_hours = 2U * SEC_PER_HOUR;
+	uint32_t remaining;
+
+	/* An address with an infinite lifetime has no running timer */
+	if (ifaddr->is_infinite) {
+		remaining = NET_IPV6_ND_INFINITE_LIFETIME;
+	} else {
+		remaining = net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
+	}
+
+	if ((valid_lifetime > two_hours) || (valid_lifetime > remaining)) {
+		*new_lifetime = valid_lifetime;
+		return true;
+	}
+
+	/* A short Valid Lifetime does not change an address that is about to
+	 * expire and shortens any other address to two hours only, so that an
+	 * address cannot be made to expire prematurely.
+	 */
+	if (remaining <= two_hours) {
+		return false;
+	}
+
+	*new_lifetime = two_hours;
+	return true;
 }
 
 void net_ipv6_init(void)

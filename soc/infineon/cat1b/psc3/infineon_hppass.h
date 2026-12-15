@@ -36,7 +36,11 @@ extern "C" {
 /** Maximum number of State Transition Table entries (Arch TRM §27.2.4.3). */
 #define IFX_HPPASS_AC_STT_SIZE   16
 /** Number of CSG slices. */
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+#define IFX_HPPASS_CSG_NUM       9
+#else
 #define IFX_HPPASS_CSG_NUM       5
+#endif
 /** Number of SAR Muxed Sampler channels. */
 #define IFX_HPPASS_SAR_MUX_NUM   4
 /** Number of HW/FW triggers. */
@@ -58,6 +62,14 @@ extern "C" {
 #define IFX_HPPASS_TRIG_5_MSK    (1 << 5)
 #define IFX_HPPASS_TRIG_6_MSK    (1 << 6)
 #define IFX_HPPASS_TRIG_7_MSK    (1 << 7)
+#define IFX_HPPASS_TRIG_8_MSK    (1 << 8)  /**< HPPASS v3 only */
+#define IFX_HPPASS_TRIG_9_MSK    (1 << 9)  /**< HPPASS v3 only */
+#define IFX_HPPASS_TRIG_10_MSK   (1 << 10) /**< HPPASS v3 only */
+#define IFX_HPPASS_TRIG_11_MSK   (1 << 11) /**< HPPASS v3 only */
+#define IFX_HPPASS_TRIG_12_MSK   (1 << 12) /**< HPPASS v3 only */
+#define IFX_HPPASS_TRIG_13_MSK   (1 << 13) /**< HPPASS v3 only */
+#define IFX_HPPASS_TRIG_14_MSK   (1 << 14) /**< HPPASS v3 only */
+#define IFX_HPPASS_TRIG_15_MSK   (1 << 15) /**< HPPASS v3 only */
 /** @} */
 
 /**
@@ -129,6 +141,24 @@ enum ifx_hppass_condition {
 	IFX_HPPASS_CONDITION_SAR_QUEUE_HI_EMPTY = 23,
 	IFX_HPPASS_CONDITION_SAR_QUEUE_LO_EMPTY = 24,
 	IFX_HPPASS_CONDITION_SAR_QUEUES_EMPTY   = 25,
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+	IFX_HPPASS_CONDITION_TRIG_0             = 26,
+	IFX_HPPASS_CONDITION_TRIG_1             = 27,
+	IFX_HPPASS_CONDITION_TRIG_2             = 28,
+	IFX_HPPASS_CONDITION_TRIG_3             = 29,
+	IFX_HPPASS_CONDITION_TRIG_4             = 30,
+	IFX_HPPASS_CONDITION_TRIG_5             = 31,
+	IFX_HPPASS_CONDITION_TRIG_6             = 32,
+	IFX_HPPASS_CONDITION_TRIG_7             = 33,
+	IFX_HPPASS_CONDITION_TRIG_8             = 34,
+	IFX_HPPASS_CONDITION_TRIG_9             = 35,
+	IFX_HPPASS_CONDITION_TRIG_10            = 36,
+	IFX_HPPASS_CONDITION_TRIG_11            = 37,
+	IFX_HPPASS_CONDITION_TRIG_12            = 38,
+	IFX_HPPASS_CONDITION_TRIG_13            = 39,
+	IFX_HPPASS_CONDITION_TRIG_14            = 40,
+	IFX_HPPASS_CONDITION_TRIG_15            = 41,
+#else
 	IFX_HPPASS_CONDITION_TRIG_0             = 32,
 	IFX_HPPASS_CONDITION_TRIG_1             = 33,
 	IFX_HPPASS_CONDITION_TRIG_2             = 34,
@@ -137,6 +167,7 @@ enum ifx_hppass_condition {
 	IFX_HPPASS_CONDITION_TRIG_5             = 37,
 	IFX_HPPASS_CONDITION_TRIG_6             = 38,
 	IFX_HPPASS_CONDITION_TRIG_7             = 39,
+#endif
 	IFX_HPPASS_CONDITION_FIFO_0_LEVEL       = 42,
 	IFX_HPPASS_CONDITION_FIFO_1_LEVEL       = 43,
 	IFX_HPPASS_CONDITION_FIFO_2_LEVEL       = 44,
@@ -146,11 +177,30 @@ enum ifx_hppass_condition {
 	IFX_HPPASS_CONDITION_CSG_2_DAC_DONE     = 50,
 	IFX_HPPASS_CONDITION_CSG_3_DAC_DONE     = 51,
 	IFX_HPPASS_CONDITION_CSG_4_DAC_DONE     = 52,
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+	IFX_HPPASS_CONDITION_CSG_5_DAC_DONE     = 53,
+	IFX_HPPASS_CONDITION_CSG_6_DAC_DONE     = 54,
+	IFX_HPPASS_CONDITION_CSG_7_DAC_DONE     = 55,
+	IFX_HPPASS_CONDITION_CSG_8_DAC_DONE     = 56,
+	IFX_HPPASS_CONDITION_CSG_0_COMP         = 57,
+	IFX_HPPASS_CONDITION_CSG_1_COMP         = 58,
+	IFX_HPPASS_CONDITION_CSG_2_COMP         = 59,
+	IFX_HPPASS_CONDITION_CSG_3_COMP         = 60,
+	IFX_HPPASS_CONDITION_CSG_4_COMP         = 61,
+	IFX_HPPASS_CONDITION_CSG_5_COMP         = 62,
+	IFX_HPPASS_CONDITION_CSG_6_COMP         = 63,
+	IFX_HPPASS_CONDITION_CSG_7_COMP         = 64,
+	IFX_HPPASS_CONDITION_CSG_8_COMP         = 65,
+	IFX_HPPASS_CONDITION_REMAP_0            = 66,
+	IFX_HPPASS_CONDITION_REMAP_1            = 67,
+	IFX_HPPASS_CONDITION_REMAP_2            = 68,
+#else
 	IFX_HPPASS_CONDITION_CSG_0_COMP         = 56,
 	IFX_HPPASS_CONDITION_CSG_1_COMP         = 57,
 	IFX_HPPASS_CONDITION_CSG_2_COMP         = 58,
 	IFX_HPPASS_CONDITION_CSG_3_COMP         = 59,
 	IFX_HPPASS_CONDITION_CSG_4_COMP         = 60,
+#endif
 };
 
 /**
@@ -172,7 +222,7 @@ enum ifx_hppass_action {
  */
 struct ifx_hppass_stt_mux {
 	bool unlock;       /**< Unlock to apply chan_idx; ignored when false. */
-	uint8_t chan_idx;  /**< Muxed Sampler channel selection (0..3). */
+	uint8_t chan_idx;  /**< Route selector: 2 bits, or 3 on MCPASS v3. */
 };
 
 /**
@@ -384,8 +434,7 @@ bool ifx_hppass_is_vdda_ok(const struct device *dev);
  * @param dev  HPPASS MFD device
  * @param mask Trigger mask (bitwise OR of IFX_HPPASS_TRIG_n_MSK)
  */
-void ifx_hppass_ac_set_fw_trigger_pulse(const struct device *dev,
-					uint8_t mask);
+void ifx_hppass_ac_set_fw_trigger_pulse(const struct device *dev, uint16_t mask);
 
 /**
  * @brief Assert a firmware level trigger
@@ -398,8 +447,7 @@ void ifx_hppass_ac_set_fw_trigger_pulse(const struct device *dev,
  * @param dev  HPPASS MFD device
  * @param mask Trigger mask (bitwise OR of IFX_HPPASS_TRIG_n_MSK)
  */
-void ifx_hppass_ac_set_fw_trigger_level(const struct device *dev,
-					uint8_t mask);
+void ifx_hppass_ac_set_fw_trigger_level(const struct device *dev, uint16_t mask);
 
 /**
  * @brief De-assert a firmware level trigger
@@ -409,8 +457,7 @@ void ifx_hppass_ac_set_fw_trigger_level(const struct device *dev,
  * @param dev  HPPASS MFD device
  * @param mask Trigger mask (bitwise OR of IFX_HPPASS_TRIG_n_MSK)
  */
-void ifx_hppass_ac_clear_fw_trigger_level(const struct device *dev,
-					  uint8_t mask);
+void ifx_hppass_ac_clear_fw_trigger_level(const struct device *dev, uint16_t mask);
 
 /* Interrupt callback management */
 

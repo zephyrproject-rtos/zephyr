@@ -11,13 +11,12 @@
  * SoCs where the HP and LP cores communicate through the PMU software
  * interrupt build either the HP or the LP image separately.
  */
-#if defined(CONFIG_SOC_ESP32C5_LPCORE) || defined(CONFIG_SOC_ESP32C6_LPCORE) ||                    \
-	defined(CONFIG_SOC_ESP32P4_LPCORE)
+#if defined(CONFIG_SOC_FAMILY_ESPRESSIF_LPCORE_TARGET)
 #define MBOX_ESP32_LPCORE 1
 #endif
 
 #if defined(CONFIG_SOC_ESP32C5_HPCORE) || defined(CONFIG_SOC_ESP32C6_HPCORE) ||                    \
-	defined(CONFIG_SOC_ESP32P4_HPCORE)
+	defined(CONFIG_SOC_ESP32P4_HPCORE) || defined(CONFIG_SOC_ESP32S31_HPCORE)
 #define MBOX_ESP32_HPCORE 1
 #endif
 
@@ -74,6 +73,7 @@ struct esp32_mbox_data {
 	uint32_t shm_size;
 	struct esp32_mbox_memory shm;
 	struct esp32_mbox_control *control;
+	bool pending;
 };
 
 static void esp32_mbox_isr(const struct device *dev);
@@ -91,7 +91,7 @@ static const struct device *s_mbox_dev;
  */
 LP_CORE_ISR_ATTR void ulp_lp_core_lp_pmu_intr_handler(void)
 {
-#if defined(CONFIG_SOC_SERIES_ESP32P4)
+#if defined(CONFIG_SOC_SERIES_ESP32P4) || defined(CONFIG_SOC_SERIES_ESP32S31)
 	bool triggered = PMU.lp_ext.int_st.hp_sw_trigger;
 #else
 	bool triggered = PMU.lp_ext.int_st.sw_trigger;
@@ -111,6 +111,7 @@ IRAM_ATTR static void esp32_mbox_isr(const struct device *dev)
 	struct esp32_mbox_data *dev_data = (struct esp32_mbox_data *)dev->data;
 	struct mbox_msg msg;
 	uint32_t core_id = dev_data->this_core_id;
+	bool consumed;
 
 	/* clear interrupt flag */
 	if (core_id == 0) {
@@ -131,16 +132,26 @@ IRAM_ATTR static void esp32_mbox_isr(const struct device *dev)
 #endif
 	}
 
-	if (dev_data->cb) {
-		msg.data = (dev_data->this_core_id == 0) ? (const void *)dev_data->shm.pro_cpu_shm
-							 : (const void *)dev_data->shm.app_cpu_shm;
-		msg.size = dev_data->shm_size;
-
-		dev_data->cb(dev, dev_data->other_core_id, dev_data->user_data, &msg);
+	if (dev_data->cb == NULL) {
+		dev_data->pending = true;
+		return;
 	}
 
 	barrier_dsync_fence_full();
-	dev_data->control->busy[dev_data->this_core_id] = 0;
+	consumed = dev_data->control->busy[core_id] != 0U;
+
+	if (consumed) {
+		msg.data = (core_id == 0) ? (const void *)dev_data->shm.pro_cpu_shm
+					  : (const void *)dev_data->shm.app_cpu_shm;
+		msg.size = dev_data->shm_size;
+	}
+
+	dev_data->cb(dev, dev_data->other_core_id, dev_data->user_data, consumed ? &msg : NULL);
+
+	if (consumed) {
+		barrier_dsync_fence_full();
+		dev_data->control->busy[core_id] = 0;
+	}
 }
 
 static int esp32_mbox_send(const struct device *dev, mbox_channel_id_t channel,
@@ -161,17 +172,18 @@ static int esp32_mbox_send(const struct device *dev, mbox_channel_id_t channel,
 
 	uint32_t key = irq_lock();
 
-	if (dev_data->control->busy[dev_data->other_core_id]) {
-		irq_unlock(key);
-		return -EBUSY;
-	}
-	dev_data->control->busy[dev_data->other_core_id] = 1;
-
 	/* Copy data into the other core's receive region */
 	if (msg != NULL && msg->data != NULL) {
 		uint8_t *dest = (dev_data->other_core_id == 0) ? dev_data->shm.pro_cpu_shm
 							       : dev_data->shm.app_cpu_shm;
+
+		if (dev_data->control->busy[dev_data->other_core_id] != 0U) {
+			irq_unlock(key);
+			return -EBUSY;
+		}
 		memcpy(dest, msg->data, msg->size);
+		barrier_dsync_fence_full();
+		dev_data->control->busy[dev_data->other_core_id] = 1;
 	}
 
 	barrier_dsync_fence_full();
@@ -218,6 +230,11 @@ static int esp32_mbox_register_callback(const struct device *dev, mbox_channel_i
 
 	data->cb = cb;
 	data->user_data = user_data;
+
+	if (data->pending) {
+		data->pending = false;
+		esp32_mbox_isr(dev);
+	}
 
 	irq_unlock(key);
 

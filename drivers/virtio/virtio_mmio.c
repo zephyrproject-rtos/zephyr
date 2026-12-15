@@ -43,6 +43,7 @@ struct virtio_mmio_data {
 
 struct virtio_mmio_config {
 	DEVICE_MMIO_NAMED_ROM(reg_base);
+	size_t dev_cfg_len;
 };
 
 static inline uint32_t virtio_mmio_read32(const struct device *dev, uint32_t offset)
@@ -83,21 +84,20 @@ static void virtio_mmio_isr(const struct device *dev)
 	const uint32_t isr_status = virtio_mmio_read32(dev, VIRTIO_MMIO_INTERRUPT_STATUS);
 
 	virtio_mmio_write32(dev, VIRTIO_MMIO_INTERRUPT_ACK, isr_status);
-	virtio_isr(dev, isr_status, data->virtqueue_count);
+	virtio_isr(dev, isr_status, data->virtqueues, data->virtqueue_count);
 
 	k_spin_unlock(&data->isr_lock, key);
-}
-
-struct virtq *virtio_mmio_get_virtqueue(const struct device *dev, uint16_t queue_idx)
-{
-	struct virtio_mmio_data *data = dev->data;
-
-	return queue_idx < data->virtqueue_count ? &data->virtqueues[queue_idx] : NULL;
 }
 
 static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_idx)
 {
 	struct virtio_mmio_data *data = dev->data;
+	struct virtq *vq =
+		queue_idx < data->virtqueue_count ? &data->virtqueues[queue_idx] : NULL;
+
+	if (vq != NULL && !virtq_notification_needed(vq)) {
+		return;
+	}
 
 	k_spinlock_key_t key = k_spin_lock(&data->notify_lock);
 
@@ -106,11 +106,16 @@ static void virtio_mmio_notify_queue(const struct device *dev, uint16_t queue_id
 	k_spin_unlock(&data->notify_lock, key);
 }
 
-static void *virtio_mmio_get_device_specific_config(const struct device *dev)
+static void *virtio_mmio_get_device_specific_config(const struct device *dev, size_t *len)
 {
+	const struct virtio_mmio_config *cfg = DEV_CFG(dev);
 	const mem_addr_t reg = DEVICE_MMIO_NAMED_GET(dev, reg_base) + VIRTIO_MMIO_CONFIG;
 
 	barrier_dmem_fence_full();
+
+	if (len != NULL) {
+		*len = cfg->dev_cfg_len;
+	}
 
 	return (void *)reg;
 }
@@ -191,20 +196,10 @@ static void virtio_mmio_reset(const struct device *dev)
 	}
 }
 
-static int virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueue_n,
-				     struct virtq *virtqueue)
+static void virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueue_n,
+				      struct virtq *virtqueue)
 {
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, virtqueue_n);
-
-	uint16_t max_queue_size = virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX);
-
-	if (max_queue_size < virtqueue->num) {
-		LOG_ERR("%s doesn't support queue %d bigger than %d, tried to set "
-			"one with size %d",
-			dev->name, virtqueue_n, max_queue_size, virtqueue->num);
-		return -EINVAL;
-	}
-
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SIZE, virtqueue->num);
 	virtio_mmio_write_addr64(dev, VIRTIO_MMIO_QUEUE_DESC_LOW, VIRTIO_MMIO_QUEUE_DESC_HIGH,
 				 virtqueue->desc);
@@ -214,42 +209,29 @@ static int virtio_mmio_set_virtqueue(const struct device *dev, uint16_t virtqueu
 				 virtqueue->used);
 
 	virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_READY, 1);
-
-	return 0;
 }
 
-static int virtio_mmio_set_virtqueues(const struct device *dev, uint16_t queue_count,
-				      virtio_enumerate_queues cb, void *opaque)
+static int virtio_mmio_set_virtqueues(const struct device *dev, struct virtq *virtqueues,
+				      uint16_t queue_count)
 {
 	struct virtio_mmio_data *data = dev->data;
 
-	data->virtqueues = k_malloc(queue_count * sizeof(struct virtq));
-	if (!data->virtqueues) {
-		LOG_ERR("failed to allocate virtqueue array");
-		return -ENOMEM;
-	}
+	data->virtqueues = virtqueues;
 	data->virtqueue_count = queue_count;
 
 	int ret = 0;
-	int created_queues = 0;
 	int activated_queues = 0;
 
 	for (int i = 0; i < queue_count; i++) {
 		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, i);
 
-		const uint16_t queue_size =
-			cb(i, virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX), opaque);
-
-		ret = virtq_create(&data->virtqueues[i], queue_size);
+		ret = virtq_create(&data->virtqueues[i],
+				   virtio_mmio_read32(dev, VIRTIO_MMIO_QUEUE_SIZE_MAX));
 		if (ret != 0) {
 			goto fail;
 		}
-		created_queues++;
 
-		ret = virtio_mmio_set_virtqueue(dev, i, &data->virtqueues[i]);
-		if (ret != 0) {
-			goto fail;
-		}
+		virtio_mmio_set_virtqueue(dev, i, &data->virtqueues[i]);
 		activated_queues++;
 	}
 
@@ -260,19 +242,16 @@ fail:
 		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_SEL, j);
 		virtio_mmio_write32(dev, VIRTIO_MMIO_QUEUE_READY, 0);
 	}
-	for (int j = 0; j < created_queues; j++) {
-		virtq_free(&data->virtqueues[j]);
-	}
-	k_free(data->virtqueues);
 	data->virtqueue_count = 0;
+	data->virtqueues = NULL;
 
 	return ret;
 }
 
-static int virtio_mmio_init_virtqueues(const struct device *dev, uint16_t num_queues,
-				       virtio_enumerate_queues cb, void *opaque)
+static int virtio_mmio_init_virtqueues(const struct device *dev, struct virtq *virtqueues,
+				       uint16_t num_queues)
 {
-	return virtio_mmio_set_virtqueues(dev, num_queues, cb, opaque);
+	return virtio_mmio_set_virtqueues(dev, virtqueues, num_queues);
 }
 
 static void virtio_mmio_finalize_init(const struct device *dev)
@@ -281,7 +260,6 @@ static void virtio_mmio_finalize_init(const struct device *dev)
 }
 
 static DEVICE_API(virtio, virtio_mmio_driver_api) = {
-	.get_virtqueue = virtio_mmio_get_virtqueue,
 	.notify_virtqueue = virtio_mmio_notify_queue,
 	.get_device_specific_config = virtio_mmio_get_device_specific_config,
 	.read_device_feature_bit = virtio_mmio_read_device_feature_bit,
@@ -329,9 +307,12 @@ static int virtio_mmio_init_common(const struct device *dev)
 };
 
 #define VIRTIO_MMIO_DEFINE(inst)                                                                   \
+	BUILD_ASSERT(DT_INST_REG_SIZE(inst) >= VIRTIO_MMIO_CONFIG,                                 \
+		     "virtio-mmio reg region too small for config space");                         \
 	static struct virtio_mmio_data virtio_mmio_data##inst;                                     \
 	static struct virtio_mmio_config virtio_mmio_config##inst = {                              \
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(inst)),                           \
+		.dev_cfg_len = DT_INST_REG_SIZE(inst) - VIRTIO_MMIO_CONFIG,            \
 	};                                                                                         \
 	static int virtio_mmio_init##inst(const struct device *dev)                                \
 	{                                                                                          \

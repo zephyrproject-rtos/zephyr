@@ -17,6 +17,7 @@
 		volt-sensor0 = &vbat;
 		volt-sensor1 = &vddcore;
 		zephyr,console = &usart1;
+		zephyr,dtcm = &dtcm;
 		zephyr,shell-uart = &usart1;
 		zephyr,sram = &axisram2;
 		zephyr,canbus = &fdcan1;
@@ -175,6 +176,11 @@
 	clock-frequency = <DT_FREQ_M(400)>;
 	ahb-prescaler = <2>;
 	timg-prescaler = <2>;
+};
+
+&pwr {
+	power-supply = "external-source";
+	st,external-control-gpios = <&gpiob 12 GPIO_ACTIVE_HIGH>;
 };
 
 &adc12_common {

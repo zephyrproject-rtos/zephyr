@@ -163,6 +163,17 @@ struct coap_client_tcp_request {
 		options[MAX_TCP_EXTRA_OPTIONS];       /**< Extra options to be added to request */
 	uint8_t num_options;                          /**< Number of extra options */
 	void *user_data;                              /**< User provided context */
+	/**
+	 * Starting byte offset for a Block2 response. Zero selects the beginning, unless
+	 * a Block2 option specifies another offset. Must be aligned to the block size.
+	 */
+	uint32_t block2_start_offset;
+	/**
+	 * Requested Block2 size in bytes: a power of two from 16 to 1024.
+	 * Zero uses the supplied Block2 option or the client's default.
+	 * A nonzero field must agree with any application-supplied Block2 option.
+	 */
+	uint16_t block2_size;
 };
 
 /** @cond INTERNAL_HIDDEN */
@@ -173,6 +184,9 @@ struct coap_client_tcp_internal_request {
 	bool request_ongoing;
 	atomic_t in_callback;
 	struct coap_block_context recv_blk_ctx;
+	/* Block size asked for by the first request of the exchange, < 0 if it had no Block2 */
+	int8_t block2_req_szx;
+	bool recv_blockwise;
 	uint8_t recv_etag[COAP_ETAG_MAX_LEN];
 	uint8_t recv_etag_len;
 	struct coap_block_context send_blk_ctx;
@@ -181,9 +195,10 @@ struct coap_client_tcp_internal_request {
 	uint8_t request_tag[COAP_TOKEN_MAX_LEN];
 	uint8_t send_buf[MAX_COAP_TCP_MSG_LEN];
 
-	/* TCP-specific timeout handling (no retransmission) */
-	int64_t tcp_t0;
-	uint32_t tcp_timeout_ms;
+	/* When the request times out for lack of a response (no retransmission) */
+	k_timepoint_t timeout;
+	/* End of the exchange lifetime, expired for a request that is not in use */
+	k_timepoint_t lifetime_end;
 
 	/* For blockwise transfers */
 	uint32_t last_payload_len;
@@ -297,9 +312,10 @@ int coap_client_tcp_csm_req(struct coap_client_tcp *client,
 void coap_client_tcp_cancel_requests(struct coap_client_tcp *client);
 
 /**
- * @brief Cancel and fully reset all requests when changing socket.
+ * @brief Cancel all requests and reset them, completed ones included.
  *
- * Use when tearing down a transport to ensure clean state for a new socket.
+ * The connection stays open, with the capabilities the server announced for
+ * it. @ref coap_client_tcp_close closes it.
  *
  * @param client Client instance.
  */

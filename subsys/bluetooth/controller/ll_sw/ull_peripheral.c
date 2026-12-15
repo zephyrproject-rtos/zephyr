@@ -29,9 +29,9 @@
 #include "lll.h"
 #include "lll_clock.h"
 #include "lll/lll_vendor.h"
-#include "lll/lll_adv_types.h"
+#include "lll_adv_types.h"
 #include "lll_adv.h"
-#include "lll/lll_adv_pdu.h"
+#include "lll_adv_pdu.h"
 #include "lll_chan.h"
 #include "lll/lll_df_types.h"
 #include "lll_conn.h"
@@ -395,6 +395,8 @@ void ull_periph_setup(struct node_rx_pdu *rx, struct node_rx_ftr *ftr,
 	slot_us = max_rx_time + max_tx_time;
 	slot_us += lll->tifs_rx_us + (EVENT_CLOCK_JITTER_US << 1);
 	slot_us += ready_delay_us;
+	slot_us += lll->periph.window_widening_periodic_us << 1U;
+	slot_us += EVENT_JITTER_US << 1U;
 
 	if (IS_ENABLED(CONFIG_BT_CTLR_EVENT_OVERHEAD_RESERVE_MAX)) {
 		slot_us += EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US;

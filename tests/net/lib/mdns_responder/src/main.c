@@ -26,6 +26,7 @@ LOG_MODULE_REGISTER(mdns_resp_test);
 #include <zephyr/ztest.h>
 
 #include "dns_pack.h"
+#include "dns_internal.h"
 
 #define NULL_CHAR_SIZE 1
 #define EXT_RECORDS_NUM 3
@@ -110,6 +111,20 @@ static struct net_in6_addr sender_ll_addr = {{{
 
 static struct net_in6_addr extra_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 1, 0, 0, 0,
 					      0, 0, 0, 0, 0, 0, 0, 0x1 } } };
+
+/* 169.254.12.3: link-local (RFC 6762 4), and octets of one, two and three digits */
+static const uint8_t ipv4_rev_name[] = {
+	1, '3', 2, '1', '2', 3, '2', '5', '4', 3, '1', '6', '9',
+	7, 'i', 'n', '-', 'a', 'd', 'd', 'r', 4, 'a', 'r', 'p', 'a', 0,
+};
+
+/* 169.254.12.4 is not on any interface */
+static const uint8_t ipv4_other_rev_name[] = {
+	1, '4', 2, '1', '2', 3, '2', '5', '4', 3, '1', '6', '9',
+	7, 'i', 'n', '-', 'a', 'd', 'd', 'r', 4, 'a', 'r', 'p', 'a', 0,
+};
+
+static const struct net_in_addr extra_addr4 = { { { 169, 254, 12, 3 } } };
 
 static bool test_started;
 static struct k_sem wait_data;
@@ -257,7 +272,7 @@ static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
-static const struct dummy_api net_iface_api = {
+static DEVICE_API(dummy, net_iface_api) = {
 	.iface_api.init = net_iface_init,
 	.send = sender_iface,
 };
@@ -302,7 +317,7 @@ static void net_iface_init2(struct net_if *iface)
 	net_if_flag_set(iface, NET_IF_IPV6_NO_ND);
 }
 
-static const struct dummy_api net_iface_api2 = {
+static DEVICE_API(dummy, net_iface_api2) = {
 	.iface_api.init = net_iface_init2,
 	.send = sender_iface,
 };
@@ -423,6 +438,8 @@ static void cleanup(void *d)
 		}
 	}
 
+	(void)net_if_ipv4_addr_rm(iface1, &extra_addr4);
+
 	/* Clear semaphore counter */
 	while (k_sem_take(&wait_data, K_NO_WAIT) == 0) {
 		/* NOP */
@@ -435,6 +452,37 @@ static void cleanup(void *d)
 	}
 
 	mh_reset_capture();
+}
+
+static void check_ptr_resp(struct net_pkt *pkt, const uint8_t *exp_name, size_t exp_name_len)
+{
+	/* zephyr.local */
+	static const uint8_t zephyr_local[] = {
+		6, 'z', 'e', 'p', 'h', 'y', 'r', 5, 'l', 'o', 'c', 'a', 'l', 0,
+	};
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+	uint8_t name[128];
+	uint8_t rdata[sizeof(zephyr_local)];
+
+	zassert_true(exp_name_len <= sizeof(name), "Name too long");
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zexpect_equal(net_ntohs(resp_header.ancount), 1, "Invalid answer count");
+
+	zassert_ok(net_pkt_read(pkt, name, exp_name_len), "net_pkt read failed");
+	zexpect_mem_equal(name, exp_name, exp_name_len, "Wrong answer name");
+
+	zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)), "net_pkt read failed");
+	zexpect_equal(net_ntohs(resp_record.type), DNS_RR_TYPE_PTR, "Invalid record type");
+	zassert_equal(net_ntohs(resp_record.rdlength), sizeof(zephyr_local), "Invalid rdlength");
+
+	zassert_ok(net_pkt_read(pkt, rdata, sizeof(rdata)), "net_pkt read failed");
+	zexpect_mem_equal(rdata, zephyr_local, sizeof(zephyr_local), "Wrong host name");
 }
 
 /* A query from port 5353 is one multicast DNS responder talking to another; a
@@ -742,6 +790,146 @@ ZTEST(test_mdns_responder, test_basic_query)
 	zassert_ok(res, "Did not receive a response");
 
 	check_basic_query_resp(response_pkts[0]);
+}
+
+ZTEST(test_mdns_responder, test_ptr_to_domain)
+{
+	static uint8_t zephyr_local_query[] = {
+		/* Header */
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01
+	};
+	int res;
+
+	/* Send PTR mDNS query for zephyr.local */
+	send_msg(zephyr_local_query, sizeof(zephyr_local_query));
+
+	/* Expect no response */
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	zassert_not_ok(res, "Spurious response");
+}
+
+static void check_ipv6_ptr_query_resp(uint8_t *exp_queried_record, struct net_pkt *pkt)
+{
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+
+	/* zephyr.local */
+	const uint8_t zephyr_local[] = {0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72,
+					0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00};
+	uint8_t actual_response[sizeof(zephyr_local)];
+	uint8_t actual_queried_record[74];
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+
+	/* Jump to DNS payload */
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+
+	/* Header */
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zassert_equal(net_ntohs(resp_header.ancount), 1, "Invalid record count");
+	zassert_ok(net_pkt_read(pkt, actual_queried_record, sizeof(actual_queried_record)),
+		   "net_pkt read failed");
+
+	zassert_mem_equal(actual_queried_record, exp_queried_record, sizeof(actual_queried_record),
+			  "Wrong answer received");
+
+	/* PTR record */
+	zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)), "net_pkt read failed");
+	zassert_equal(net_ntohs(resp_record.type), DNS_RR_TYPE_PTR, "Invalid record type");
+	zassert_equal(net_ntohs(resp_record.rdlength), sizeof(zephyr_local), "Invalid record len");
+	zassert_ok(net_pkt_read(pkt, actual_response, sizeof(zephyr_local)), "net_pkt read failed");
+	zassert_mem_equal(actual_response, zephyr_local, sizeof(zephyr_local), "Wrong hostname");
+}
+
+ZTEST(test_mdns_responder, test_ipv6_ptr_query)
+{
+	static const char hex[] = "0123456789abcdef";
+	const size_t ptr_offset = 12;
+	static uint8_t ipv6_ptr_query[] = {
+		/* Header */
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+
+		/* Reverse IPv6 address (32 nibble labels) */
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+
+		/* ip6.arpa */
+		0x03, 0x69, 0x70, 0x36, 0x04, 0x61, 0x72, 0x70, 0x61, 0x00,
+
+		/* PTR, IN */
+		0x00, 0x0c, 0x00, 0x01};
+	size_t offset = ptr_offset;
+	int res;
+
+	/* Construct reversed IPv6 address from extra_addr */
+	for (int i = 15; i >= 0; i--) {
+		uint8_t byte = extra_addr.s6_addr[i];
+
+		ipv6_ptr_query[offset + 1] = hex[byte & 0x0f];
+		offset += 2;
+
+		ipv6_ptr_query[offset + 1] = hex[byte >> 4];
+		offset += 2;
+	}
+
+	/* Send IPv6 reverse DNS PTR query */
+	send_msg(ipv6_ptr_query, sizeof(ipv6_ptr_query));
+
+	/* Expect response */
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	zassert_ok(res, "Did not receive a response");
+
+	check_ipv6_ptr_query_resp(&ipv6_ptr_query[ptr_offset], response_pkts[0]);
+}
+
+ZTEST(test_mdns_responder, test_ipv6_aaaa_query)
+{
+	static const char hex[] = "0123456789abcdef";
+	const size_t ptr_offset = 12;
+	static uint8_t ipv6_ptr_query[] = {
+		/* Header */
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+
+		/* Reverse IPv6 address (32 nibble labels) */
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+
+		/* ip6.arpa */
+		0x03, 0x69, 0x70, 0x36, 0x04, 0x61, 0x72, 0x70, 0x61, 0x00,
+
+		/* AAAA, IN */
+		0x00, 0x1c, 0x00, 0x01};
+	size_t offset = ptr_offset;
+	int res;
+
+	/* Construct reversed IPv6 address from extra_addr */
+	for (int i = 15; i >= 0; i--) {
+		uint8_t byte = extra_addr.s6_addr[i];
+
+		ipv6_ptr_query[offset + 1] = hex[byte & 0x0f];
+		offset += 2;
+
+		ipv6_ptr_query[offset + 1] = hex[byte >> 4];
+		offset += 2;
+	}
+
+	/* Send IPv6 reverse DNS AAAA query */
+	send_msg(ipv6_ptr_query, sizeof(ipv6_ptr_query));
+
+	/* Expect no response */
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	zassert_not_ok(res, "Spurious response");
 }
 
 /* RFC 6762 6.7: a query that did not come from port 5353 is a one-off lookup,
@@ -1645,6 +1833,148 @@ ZTEST(test_mdns_responder, test_multihomed_aaaa_on_recv_iface)
 	mh_check_aaaa_on_iface(mh_response_pkt, iface2, iface1);
 
 	mh_reset_capture();
+}
+
+static void add_extra_addr4(void)
+{
+	zassert_not_null(net_if_ipv4_addr_add(iface1, &extra_addr4, NET_ADDR_MANUAL, 0),
+			 "Failed to add IPv4 addr");
+}
+
+static void send_name_query(const uint8_t *name, size_t name_len, uint16_t qtype)
+{
+	static uint8_t query[DNS_MSG_HEADER_SIZE + 128 + 4];
+	size_t len = 0;
+
+	zassert_true(name_len <= 128, "Name too long");
+
+	memset(query, 0, DNS_MSG_HEADER_SIZE);
+	query[5] = 1; /* QDCOUNT */
+	len += DNS_MSG_HEADER_SIZE;
+
+	memcpy(&query[len], name, name_len);
+	len += name_len;
+
+	sys_put_be16(qtype, &query[len]);
+	len += sizeof(uint16_t);
+	sys_put_be16(DNS_CLASS_IN, &query[len]);
+	len += sizeof(uint16_t);
+
+	send_msg(query, len);
+}
+
+ZTEST(test_mdns_responder, test_ipv4_ptr_query)
+{
+	add_extra_addr4();
+
+	send_name_query(ipv4_rev_name, sizeof(ipv4_rev_name), DNS_RR_TYPE_PTR);
+
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Did not receive a response");
+
+	check_ptr_resp(response_pkts[0], ipv4_rev_name, sizeof(ipv4_rev_name));
+}
+
+ZTEST(test_mdns_responder, test_ipv4_ptr_query_other_addr)
+{
+	add_extra_addr4();
+
+	send_name_query(ipv4_other_rev_name, sizeof(ipv4_other_rev_name), DNS_RR_TYPE_PTR);
+
+	zexpect_not_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Spurious response");
+}
+
+ZTEST(test_mdns_responder, test_ipv4_a_query_reverse_name)
+{
+	add_extra_addr4();
+
+	send_name_query(ipv4_rev_name, sizeof(ipv4_rev_name), DNS_RR_TYPE_A);
+
+	zexpect_not_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Spurious response");
+}
+
+static void test_ptrv4(const char *str, const struct net_in_addr *expected)
+{
+	struct net_in_addr actual;
+	bool ret = mdns_responder_parse_ptrv4(str, &actual);
+
+	zexpect_equal(ret, (expected != NULL));
+	if (expected != NULL) {
+		zexpect_mem_equal(&actual, expected, sizeof(struct net_in_addr));
+	}
+}
+
+ZTEST(test_mdns_responder, test_ptrv4)
+{
+	test_ptrv4("0.0.0.0.in-addr.arpa", &(struct net_in_addr){.s4_addr = {}});
+	test_ptrv4("4.3.2.1.in-addr.arpa", &(struct net_in_addr){.s4_addr = {1, 2, 3, 4}});
+	test_ptrv4("004.3.2.1.in-addr.arpa", &(struct net_in_addr){.s4_addr = {1, 2, 3, 4}});
+	test_ptrv4("103.102.101.100.in-addr.arpa",
+		   &(struct net_in_addr){.s4_addr = {100, 101, 102, 103}});
+	test_ptrv4("1.2.0.10.in-addr.arpa", &(struct net_in_addr){.s4_addr = {10, 0, 2, 1}});
+	test_ptrv4("1.2.0.10.IN-addr.arpa", &(struct net_in_addr){.s4_addr = {10, 0, 2, 1}});
+	test_ptrv4("1.2.0.10.IN-ADDR.ARPA", &(struct net_in_addr){.s4_addr = {10, 0, 2, 1}});
+
+	/* four zeros */
+	test_ptrv4("0000.0.0.0.in-addr.arpa", NULL);
+	/* 256 is out of bounds */
+	test_ptrv4("256.0.0.0.in-addr.arpa", NULL);
+	/* . at the end */
+	test_ptrv4("0.0.0.0.in-addr.arpa.", NULL);
+	/* space at the end */
+	test_ptrv4("0.0.0.0.in-addr.arpa ", NULL);
+	/* one group too many */
+	test_ptrv4("0.0.0.0.0.in-addr.arpa", NULL);
+	/* one group is missing */
+	test_ptrv4("0.0.0.in-addr.arpa", NULL);
+	/* one group is empty */
+	test_ptrv4("0..0.0.in-addr.arpa", NULL);
+}
+
+static void test_ptrv6(const char *str, const struct net_in6_addr *expected)
+{
+	struct net_in6_addr actual;
+	bool ret = mdns_responder_parse_ptrv6(str, &actual);
+
+	zexpect_equal(ret, (expected != NULL));
+	if (expected != NULL) {
+		zexpect_mem_equal(&actual, expected, sizeof(struct net_in6_addr));
+	}
+}
+
+ZTEST(test_mdns_responder, test_ptrv6)
+{
+	test_ptrv6("1.a.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa",
+		   &(struct net_in6_addr){.s6_addr = {0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00,
+						      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+						      0x0f, 0xa1}});
+
+	test_ptrv6("1.a.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.IP6.ARPA",
+		   &(struct net_in6_addr){.s6_addr = {0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00,
+						      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+						      0x0f, 0xa1}});
+
+	test_ptrv6("1.a.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.ARPA",
+		   &(struct net_in6_addr){.s6_addr = {0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00,
+						      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+						      0x0f, 0xa1}});
+
+	/* g not a valid digit */
+	test_ptrv6("g.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa",
+		   NULL);
+	/* "00" is invalid */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.00.ip6.arpa",
+		   NULL);
+	/* . at the end */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa.",
+		   NULL);
+	/* space at the end */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa ",
+		   NULL);
+	/* one group is missing */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa", NULL);
+	/* one group too much */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa",
+		   NULL);
 }
 
 ZTEST_SUITE(test_mdns_responder, NULL, test_setup, before, cleanup, NULL);

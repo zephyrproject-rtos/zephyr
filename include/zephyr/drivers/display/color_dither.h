@@ -60,16 +60,22 @@
  *           // ...existing I_4-only body, unchanged...
  *   }
  *
+ *   static const pixel_format_t foo_supported_pixel_formats[] = {
+ *           // ... existing population of supported formats
+ *           COLOR_DITHER_SUPPORTED_FORMATS,
+ *           0
+ *   };
  *   static void foo_get_capabilities(const struct device *dev, struct display_capabilities *caps)
  *   {
  *           struct foo_data *data = dev->data;
  *
+ *           caps->supported_pixel_formats = foo_supported_pixel_formats;
  *           // ... existing population of caps (advertising I_4, plus maybe other formats) ...
  *           display_color_dither_patch_caps(&data->color_dither, caps);
  *   }
  *
  *   static int foo_set_pixel_format(const struct device *dev,
- *                                   enum display_pixel_format pf)
+ *                                   pixel_format_t pf)
  *   {
  *           struct foo_data *data = dev->data;
  *
@@ -79,9 +85,9 @@
  *
  *   // In the driver instance definition, define backing storage before data:
  *   #define FOO_DEFINE(inst)                                                               \
- *           DISPLAY_COLOR_DITHER_DEFINE(inst);                                             \
+ *           DISPLAY_COLOR_DITHER_INST_DEFINE(inst);                                        \
  *           static struct foo_data foo_data_##inst = {                                     \
- *                   .color_dither = DISPLAY_COLOR_DITHER_INIT(inst),                       \
+ *                   .color_dither = DISPLAY_COLOR_DITHER_INST_INIT(inst),                  \
  *           };                                                                             \
  *           DEVICE_DT_INST_DEFINE(inst, ...);
  * @endcode
@@ -155,8 +161,19 @@ struct display_color_dither_rgb_error {
 #define COLOR_DITHER_ERRDIFF_R1(tag) NULL
 #define COLOR_DITHER_ERRDIFF_R2(tag) NULL
 #endif
-
 /** @endcond */
+
+/**
+ * @brief Helper macro adding COLOR_DITHER supported format in list of supported pixel format
+ *
+ * Drivers relying on display COLOR_DITHER helper should add this macro at the end of their
+ * supported pixel format table to in order to have the formats automatically added whenever
+ * support is enabled.
+ */
+#define COLOR_DITHER_SUPPORTED_FORMATS                                                           \
+	IF_ENABLED(CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB565, (PIXEL_FORMAT_RGB_565,))            \
+	IF_ENABLED(CONFIG_DISPLAY_COLOR_DITHER_INPUT_RGB888, (PIXEL_FORMAT_RGB_888,))		 \
+	0
 
 /**
  * @brief Runtime state owned by the color dithering helper for one display device instance.
@@ -177,7 +194,7 @@ struct display_color_dither_state {
 	 * I_4 and is consumed directly with no conversion. An RGB format instructs the helper to
 	 * convert that source format down to the native I_4 target before write() runs.
 	 */
-	enum display_pixel_format input_format;
+	pixel_format_t input_format;
 	/** Scratch buffer for the converted I_4 frame. */
 	uint8_t *converted_buf;
 	/** Size of @c converted_buf in bytes. */
@@ -211,9 +228,21 @@ struct display_color_dither_state {
  *
  * @kconfig_dep{CONFIG_DISPLAY_COLOR_DITHER}
  *
+ * @param node_id  DT node ID.
+ */
+#define DISPLAY_COLOR_DITHER_DEFINE(node_id)                                                       \
+	static uint8_t UTIL_CAT(color_dither_buf_, node_id)                                        \
+		[COLOR_DITHER_I4_BYTES(DT_PROP(node_id, width), DT_PROP(node_id, height))];        \
+	COLOR_DITHER_ERRDIFF_DEFINE(node_id, DT_PROP(node_id, width))
+
+/**
+ * @brief Same as DISPLAY_COLOR_DITHER_DEFINE but with a DT_DRV_COMPAT instance identifier.
+ *
+ * @kconfig_dep{CONFIG_DISPLAY_COLOR_DITHER}
+ *
  * @param inst  DT instance index.
  */
-#define DISPLAY_COLOR_DITHER_DEFINE(inst)                                                          \
+#define DISPLAY_COLOR_DITHER_INST_DEFINE(inst)                                                     \
 	static uint8_t color_dither_buf_##inst[COLOR_DITHER_I4_BYTES(DT_INST_PROP(inst, width),    \
 								     DT_INST_PROP(inst, height))]; \
 	COLOR_DITHER_ERRDIFF_DEFINE(inst, DT_INST_PROP(inst, width))
@@ -227,9 +256,28 @@ struct display_color_dither_state {
  * this expands to an empty initializer (the state member is then zero-sized), so it can be used
  * unconditionally.
  *
+ * @param node_id  DT node ID.
+ */
+#define DISPLAY_COLOR_DITHER_INIT(node_id)                                                         \
+	{                                                                                          \
+		.input_format = COLOR_DITHER_DEFAULT_FMT,                                          \
+		.converted_buf = UTIL_CAT(color_dither_buf_, node_id),                             \
+		.converted_buf_size = sizeof(UTIL_CAT(color_dither_buf_, node_id)),                \
+		.err_rows =                                                                        \
+			{                                                                          \
+				COLOR_DITHER_ERRDIFF_R0(node_id),                                  \
+				COLOR_DITHER_ERRDIFF_R1(node_id),                                  \
+				COLOR_DITHER_ERRDIFF_R2(node_id),                                  \
+			},                                                                         \
+		.err_row_len = COLOR_DITHER_ERRDIFF_LEN(DT_PROP(node_id, width)),                  \
+	}
+
+/**
+ * @brief  Same as DISPLAY_COLOR_DITHER_INIT but with a DT_DRV_COMPAT instance identifier.
+ *
  * @param inst DT instance index.
  */
-#define DISPLAY_COLOR_DITHER_INIT(inst)                                                            \
+#define DISPLAY_COLOR_DITHER_INST_INIT(inst)                                                       \
 	{                                                                                          \
 		.input_format = COLOR_DITHER_DEFAULT_FMT,                                          \
 		.converted_buf = color_dither_buf_##inst,                                          \
@@ -277,10 +325,7 @@ int display_color_dither_prepare(const struct device *dev, struct display_color_
  * Call at the end of the driver's display_driver_api.get_capabilities() operation, after the driver
  * has filled its native capabilities and color palette.
  *
- * This adds the RGB formats enabled by Kconfig to the list of supported pixel formats in
- * display_capabilities::supported_pixel_formats.
- *
- * When the helper is actively converting, it also reports the helper-managed input format in
+ * When the helper is actively converting, it reports the helper-managed input format in
  * display_capabilities::current_pixel_format.
  *
  * @kconfig_dep{CONFIG_DISPLAY_COLOR_DITHER}
@@ -312,7 +357,7 @@ void display_color_dither_patch_caps(struct display_color_dither_state *state,
  *                  unsupported for RGB-to-I_4 conversion.
  */
 int display_color_dither_set_input_format(struct display_color_dither_state *state,
-					  enum display_pixel_format pf);
+					  pixel_format_t pf);
 
 /**
  * @brief Report whether the helper is actively converting input to native I_4.
@@ -326,14 +371,19 @@ int display_color_dither_set_input_format(struct display_color_dither_state *sta
  * @retval false The native I_4 write path is in effect (no helper conversion).
  */
 bool display_color_dither_is_active(const struct display_color_dither_state *state,
-				    enum display_pixel_format current_pixel_format);
+				    pixel_format_t current_pixel_format);
 
 #else /* !CONFIG_DISPLAY_COLOR_DITHER */
 
 /** @cond INTERNAL_HIDDEN */
 
-#define DISPLAY_COLOR_DITHER_DEFINE(inst)
-#define DISPLAY_COLOR_DITHER_INIT(inst)                                                            \
+#define DISPLAY_COLOR_DITHER_DEFINE(node_id)
+#define DISPLAY_COLOR_DITHER_INIT(node_id)                                                         \
+	{                                                                                          \
+	}
+
+#define DISPLAY_COLOR_DITHER_INST_DEFINE(inst)
+#define DISPLAY_COLOR_DITHER_INST_INIT(inst)                                                       \
 	{                                                                                          \
 	}
 
@@ -360,7 +410,7 @@ static inline void display_color_dither_patch_caps(struct display_color_dither_s
 }
 
 static inline int display_color_dither_set_input_format(struct display_color_dither_state *state,
-							enum display_pixel_format pf)
+							pixel_format_t pf)
 {
 	(void)state;
 
@@ -368,7 +418,7 @@ static inline int display_color_dither_set_input_format(struct display_color_dit
 }
 
 static inline bool display_color_dither_is_active(const struct display_color_dither_state *state,
-						  enum display_pixel_format current_pixel_format)
+						  pixel_format_t current_pixel_format)
 {
 	(void)state;
 	(void)current_pixel_format;

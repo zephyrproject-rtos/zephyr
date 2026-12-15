@@ -46,6 +46,36 @@ ZTEST(dac, test_task_write_value)
 	zassert_ok(ret, "dac_write_value_dt() failed with code %d", ret);
 }
 
+static void check_conversion_boundary(dac_x_to_raw_fn convert, uint32_t reference)
+{
+	uint32_t value = reference - 1U;
+
+	zassert_ok(convert(1200, 10, &value));
+	zassert_equal(value, 1023U);
+
+	value = reference;
+	zassert_equal(convert(1200, 10, &value), -ERANGE);
+	zassert_equal(value, reference);
+
+	value = reference + 1U;
+	zassert_equal(convert(1200, 10, &value), -ERANGE);
+	zassert_equal(value, reference + 1U);
+
+	value = reference / 2U;
+	zassert_ok(convert(1200, 32, &value));
+	zassert_equal(value, BIT(31));
+}
+
+ZTEST(dac, test_millivolts_to_raw_boundary)
+{
+	check_conversion_boundary(dac_millivolts_to_raw, 1200U);
+}
+
+ZTEST(dac, test_microvolts_to_raw_boundary)
+{
+	check_conversion_boundary(dac_microvolts_to_raw, 1200000U);
+}
+
 static void *dac_setup(void)
 {
 	k_object_access_grant(dac_spec.dev, k_current_get());

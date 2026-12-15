@@ -10,6 +10,8 @@ and Bluetooth Low Energy functions. For more information, check `ESP32-S3-DevKit
 Hardware
 ********
 
+The ESP32-S3-DevKitC-1 has an addressable RGB LED, driven by GPIO38.
+
 .. include:: ../../../espressif/common/soc-esp32s3-features.rst
    :start-after: espressif-soc-esp32s3-features
 

@@ -13,7 +13,7 @@ LOG_MODULE_REGISTER(esp_hosted, CONFIG_WIFI_LOG_LEVEL);
 #include <zephyr/version.h>
 
 static struct k_thread esp_hosted_event_thread;
-K_THREAD_STACK_DEFINE(esp_hosted_event_stack, CONFIG_WIFI_ESP_HOSTED_EVENT_TASK_STACK_SIZE);
+K_KERNEL_STACK_DEFINE(esp_hosted_event_stack, CONFIG_WIFI_ESP_HOSTED_EVENT_TASK_STACK_SIZE);
 
 static esp_hosted_config_t esp_hosted_config = {
 	.reset_gpio = GPIO_DT_SPEC_INST_GET(0, reset_gpios),
@@ -637,7 +637,7 @@ static int esp_hosted_dev_init(const struct device *dev)
 	}
 
 	data->tid = k_thread_create(&esp_hosted_event_thread, esp_hosted_event_stack,
-				    K_THREAD_STACK_SIZEOF(esp_hosted_event_stack),
+				    K_KERNEL_STACK_SIZEOF(esp_hosted_event_stack),
 				    (k_thread_entry_t)esp_hosted_event_task, (void *)dev, NULL,
 				    NULL, CONFIG_WIFI_ESP_HOSTED_EVENT_TASK_PRIORITY,
 				    K_INHERIT_PERMS, K_NO_WAIT);
@@ -723,7 +723,7 @@ static const struct wifi_mgmt_ops esp_hosted_mgmt = {
 	.get_version = esp_hosted_get_version,
 };
 
-static const struct net_wifi_mgmt_offload esp_hosted_api = {
+static DEVICE_API(wifi_native, esp_hosted_api) = {
 	.wifi_iface.iface_api.init = esp_hosted_init,
 	.wifi_iface.send = esp_hosted_send,
 	.wifi_mgmt_api = &esp_hosted_mgmt,

@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: Copyright Alif Semiconductor
+# SPDX-License-Identifier: Apache-2.0
+
+config BOARD_ENSEMBLE_E8_AK
+	select BOARD_EARLY_INIT_HOOK

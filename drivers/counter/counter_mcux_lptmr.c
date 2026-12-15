@@ -8,6 +8,7 @@
 #define DT_DRV_COMPAT nxp_lptmr
 
 #include <zephyr/devicetree.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/counter.h>
 #include <zephyr/irq.h>
@@ -419,6 +420,7 @@ static void mcux_lptmr_isr(const struct device *dev)
 
 	flags = LPTMR_GetStatusFlags(config->base);
 	LPTMR_ClearStatusFlags(config->base, flags);
+	barrier_dsync_fence_full();
 
 #if defined(CONFIG_COUNTER_MCUX_LPTMR_ALARM)
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -597,7 +599,7 @@ static DEVICE_API(counter, mcux_lptmr_driver_api) = {
 		DT_INST_PROP(n, resolution) > 0,				\
 		"LPTMR resolution property should be a width between 0 and 32");\
 										\
-	static struct mcux_lptmr_config mcux_lptmr_config_##n = {		\
+	static const struct mcux_lptmr_config mcux_lptmr_config_##n = {		\
 		.info = {							\
 			.max_top_value =					\
 				GENMASK(DT_INST_PROP(n, resolution) - 1, 0),	\

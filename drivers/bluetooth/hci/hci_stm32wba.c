@@ -17,6 +17,7 @@
 #include <zephyr/pm/policy.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/pm.h>
+#include <soc.h>
 #include "linklayer_plat.h"
 #include <linklayer_plat_local.h>
 #include <hci_if.h>
@@ -33,6 +34,18 @@
 LOG_MODULE_REGISTER(hci_wba);
 
 #define DT_DRV_COMPAT st_hci_stm32wba
+
+#undef CFG_BLE_OPTIONS
+#if defined(CONFIG_BT_EXT_ADV)
+#define CFG_BLE_OPTIONS             (BLE_OPTIONS_LL_ONLY |  BLE_OPTIONS_EXTENDED_ADV)
+#else
+#define CFG_BLE_OPTIONS             (BLE_OPTIONS_LL_ONLY)
+#endif
+
+#define BLE_LL_BUF_SIZE \
+		(BLE_LL_BUFFER_SIZE(CFG_BLE_NUM_STATE_MACHINES, \
+				    CFG_BLE_OPTIONS,            \
+				    SUPPORT_COEXISTENCE))
 
 /* Serializes the accesses to the controller. It is a mutex, and not a
  * semaphore, because the controller can indicate an event from within
@@ -61,8 +74,10 @@ struct aci_reset {
 #define BT_HCI_STATE_CLOSED                   2
 
 static uint8_t bt_hci_state = BT_HCI_STATE_DEINIT;
+static bool ble_ctrl_initialized;
 extern uint8_t ll_state_busy;
-extern bool standby_entered;
+
+static uint32_t ll_buffer[DIVC(BLE_LL_BUF_SIZE, 4)];
 
 static bool is_hci_event_discardable(const uint8_t *evt_data)
 {
@@ -178,8 +193,8 @@ static int treat_acl(const uint8_t *data, size_t len, const uint8_t *ext_data,
 
 	net_buf_add_mem(buf, &hdr, sizeof(hdr));
 	buf_tailroom = net_buf_tailroom(buf);
-	if (buf_tailroom < len) {
-		LOG_ERR("Not enough space in buffer %zu/%zu", len, buf_tailroom);
+	if (buf_tailroom < ext_len) {
+		LOG_ERR("Not enough space in buffer %zu/%zu", ext_len, buf_tailroom);
 		net_buf_unref(buf);
 		return -EMSGSIZE;
 	}
@@ -223,8 +238,8 @@ static int treat_iso(const uint8_t *data, size_t len, const uint8_t *ext_data,
 
 	net_buf_add_mem(buf, &hdr, sizeof(hdr));
 	buf_tailroom = net_buf_tailroom(buf);
-	if (buf_tailroom < len) {
-		LOG_ERR("Not enough space in buffer %zu/%zu", len, buf_tailroom);
+	if (buf_tailroom < ext_len) {
+		LOG_ERR("Not enough space in buffer %zu/%zu", ext_len, buf_tailroom);
 		net_buf_unref(buf);
 		return -EMSGSIZE;
 	}
@@ -392,20 +407,40 @@ static void stm32wba_set_stack_options(BleStack_init_t *init_params_p)
 
 	/* - bit 9:   1: Enhanced ATT supported    0: Enhanced ATT not supported */
 	/* NA for LL only */
+
+	/* - bit 16:   1: CIS supported             0: CIS not supported*/
+	/* Set to 0: CIS not supported */
+
+	/* - bit 17:   1: BIS supported             0: BIS not supported */
+	/* Set to 0: BIS not supported */
+
+	/* - bit 18:   1: PAwR supported            0: PAwR not supported */
+	/* Set to 0:  PAwR not supported */
+
+	/* - bit 19:   1: Chan. sounding supported  0: Chan. sounding not supported */
+	/* Set to 0: Chan. sounding not supported */
+
 }
 
-static int bt_ble_ctlr_init(void)
+int bt_ble_ctlr_init(void)
 {
-	BleStack_init_t init_params_p = {0};
+	if (!ble_ctrl_initialized) {
+		BleStack_init_t init_params_p = {0};
 
-	/**
-	 * Set BLE Options, Options_extension, max_adv_set_nbr,
-	 * max_adv_data_len and MaxAddEattBearers according zephyr KConfig
-	 */
-	stm32wba_set_stack_options(&init_params_p);
+		/*
+		 * Set BLE Options, Options_extension, max_adv_set_nbr,
+		 * max_adv_data_len and MaxAddEattBearers according zephyr KConfig
+		 */
+		stm32wba_set_stack_options(&init_params_p);
 
-	if (BleStack_Init(&init_params_p) != BLE_STATUS_SUCCESS) {
-		return -EIO;
+		init_params_p.ll_sm_num               = CFG_BLE_NUM_STATE_MACHINES;
+		init_params_p.ll_buffer               = (uint8_t *)ll_buffer;
+		init_params_p.ll_buffer_size          = BLE_LL_BUF_SIZE;
+
+		if (BleStack_Init(&init_params_p) != BLE_STATUS_SUCCESS) {
+			return -EIO;
+		}
+		ble_ctrl_initialized = true;
 	}
 
 	return 0;
@@ -444,9 +479,11 @@ static int bt_hci_stm32wba_close(const struct device *dev)
 #if !defined(CONFIG_IEEE802154_STM32WBA)
 
 	/* No radio event scheduled : inform LL to enter in deep sleep */
-	(void)ll_sys_dp_slp_enter(LL_DP_SLP_NO_WAKEUP);
+	if (ll_sys_dp_slp_enter() != LL_SYS_OK) {
+		LOG_ERR("Failed to put radio in low-power sleep mode");
+	}
 
-	link_layer_disable_isr();
+	uint32_t saved_basepri = link_layer_disable_isr();
 
 	/* Disable the clock sources used for the radio */
 	LINKLAYER_PLAT_AclkCtrl(0);
@@ -458,6 +495,7 @@ static int bt_hci_stm32wba_close(const struct device *dev)
 	if (IS_ENABLED(CONFIG_FLASH)) {
 		FD_SetStatus(FD_FLASHACCESS_RFTS_BYPASS, LL_FLASH_ENABLE);
 	}
+	__set_BASEPRI(saved_basepri);
 #endif
 
 	return 0;
@@ -602,35 +640,23 @@ static int bt_hci_stm32wba_open(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 static int radio_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
+	static const struct stm32_pclken radio_clk[] =
+		STM32_DT_CLOCKS(DT_PARENT(DT_DRV_INST(0)));
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
-		LL_AHB5_GRP1_EnableClock(LL_AHB5_GRP1_PERIPH_RADIO);
+		if (clock_control_on(clk, (clock_control_subsys_t) &radio_clk[0]) != 0) {
+			LOG_ERR("clock op failed");
+			return -EIO;
+		}
 #if defined(CONFIG_PM_S2RAM)
-		if (standby_entered) {
-			/* Restore NVIC configuration for radio */
-			link_layer_register_isr();
-		}
-		if (ll_sys_dp_slp_exit() != LL_SYS_OK) {
-			LOG_ERR("Failed to exit low-power sleep mode");
-		}
+		stm32wba_radio_pm_resume();
 #endif /* CONFIG_PM_S2RAM */
 		LINKLAYER_PLAT_NotifyWFIExit();
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
 #if defined(CONFIG_PM_S2RAM)
-		if (ll_sys_dp_slp_get_state() == LL_SYS_DP_SLP_DISABLED) {
-			uint64_t next_radio_evt;
-			enum pm_state state = pm_state_next_get(_current_cpu->id)->state;
-
-			if (state == PM_STATE_SUSPEND_TO_RAM) {
-				next_radio_evt = os_timer_get_earliest_time();
-				if (next_radio_evt > CFG_LPM_STDBY_WAKEUP_TIME) {
-					/* No event in a "near" future */
-					next_radio_evt -= CFG_LPM_STDBY_WAKEUP_TIME;
-					ll_sys_dp_slp_enter(next_radio_evt);
-				}
-			}
-		}
+		stm32wba_radio_pm_suspend();
 #endif /* CONFIG_PM_S2RAM */
 		LINKLAYER_PLAT_NotifyWFIEnter();
 		break;

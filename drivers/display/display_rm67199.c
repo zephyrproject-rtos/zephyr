@@ -259,7 +259,7 @@ static int rm67199_blanking_on(const struct device *dev)
 }
 
 static int rm67199_set_pixel_format(const struct device *dev,
-				    const enum display_pixel_format pixel_format)
+				    const pixel_format_t pixel_format)
 {
 	const struct rm67199_config *config = dev->config;
 	struct rm67199_data *data = dev->data;
@@ -446,9 +446,16 @@ static int rm67199_init(const struct device *dev)
 	return ret;
 }
 
+static int rm67199_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			 const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, rm67199_api) = {
 	.blanking_on = rm67199_blanking_on,
 	.blanking_off = rm67199_blanking_off,
+	.write = rm67199_write,
 	.set_pixel_format = rm67199_set_pixel_format,
 	.set_orientation = rm67199_set_orientation,
 };
@@ -464,7 +471,7 @@ static DEVICE_API(display, rm67199_api) = {
 	static struct rm67199_data rm67199_data_##id = {                                           \
 		.pixel_format = DT_INST_PROP(id, pixel_format),                                    \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, &rm67199_init, NULL, &rm67199_data_##id, &rm67199_config_##id,   \
+	DEVICE_DT_INST_DEFINE(id, rm67199_init, NULL, &rm67199_data_##id, &rm67199_config_##id,    \
 			      POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, &rm67199_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RM67199_CONTROLLER)

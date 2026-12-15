@@ -6,7 +6,8 @@
 
 /dts-v1/;
 
-#include <nxp/lpc/nxp_lpc546xx.dtsi>
+#include <nxp/lpc/lpc54xxx/nxp_lpc546xx.dtsi>
+#include <zephyr/dt-bindings/gpio/arduino-header-r3.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include "lpcxpresso54628-pinctrl.dtsi"
@@ -31,6 +32,9 @@
 		accel0 = &mma8652fc;
 		watchdog0 = &wwdt0;
 		rtc = &rtc;
+		dmic0 = &dmic0;
+		i2s-tx0 = &i2s_tx0;
+		sdhc0 = &sdif;
 	};
 
 	/*
@@ -67,10 +71,52 @@
 			label = "User LED3";
 		};
 	};
+
+	/*
+	 * Arduino Uno R3 footprint on the inner rows of J9, J10, J12 and J13.
+	 * Several pins are shared with on-board functions: A4 is the
+	 * accelerometer interrupt, A5 the user button SW5, D5 user LED1, D8
+	 * the USB0 host port power (jumper JP13), and the I2C pins are the
+	 * shared FlexComm2 bus.
+	 */
+	arduino_header: arduino-connector {
+		compatible = "arduino-header-r3";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = <ARDUINO_HEADER_R3_A0 0 &gpio0 16 0>,
+			   <ARDUINO_HEADER_R3_A1 0 &gpio0 31 0>,
+			   <ARDUINO_HEADER_R3_A2 0 &gpio1 0 0>,
+			   <ARDUINO_HEADER_R3_A3 0 &gpio2 0 0>,
+			   <ARDUINO_HEADER_R3_A4 0 &gpio3 4 0>,
+			   <ARDUINO_HEADER_R3_A5 0 &gpio1 1 0>,
+			   <ARDUINO_HEADER_R3_D0 0 &gpio3 26 0>,
+			   <ARDUINO_HEADER_R3_D1 0 &gpio3 27 0>,
+			   <ARDUINO_HEADER_R3_D2 0 &gpio3 2 0>,
+			   <ARDUINO_HEADER_R3_D3 0 &gpio4 5 0>,
+			   <ARDUINO_HEADER_R3_D4 0 &gpio3 10 0>,
+			   <ARDUINO_HEADER_R3_D5 0 &gpio3 14 0>,
+			   <ARDUINO_HEADER_R3_D6 0 &gpio3 1 0>,
+			   <ARDUINO_HEADER_R3_D7 0 &gpio1 22 0>,
+			   <ARDUINO_HEADER_R3_D8 0 &gpio4 7 0>,
+			   <ARDUINO_HEADER_R3_D9 0 &gpio2 1 0>,
+			   <ARDUINO_HEADER_R3_D10 0 &gpio3 30 0>,
+			   <ARDUINO_HEADER_R3_D11 0 &gpio3 21 0>,
+			   <ARDUINO_HEADER_R3_D12 0 &gpio3 22 0>,
+			   <ARDUINO_HEADER_R3_D13 0 &gpio3 20 0>,
+			   <ARDUINO_HEADER_R3_D14 0 &gpio3 23 0>,
+			   <ARDUINO_HEADER_R3_D15 0 &gpio3 24 0>;
+	};
 };
 
 &cpu0 {
 	clock-frequency = <DT_FREQ_M(220)>;
+};
+
+&itm {
+	pinctrl-0 = <&pinmux_swo>;
+	pinctrl-names = "default";
+	swo-ref-frequency = <DT_FREQ_M(220)>;
 };
 
 /*
@@ -112,7 +158,7 @@ zephyr_udc0: &usbhs {
 	};
 };
 
-&flexcomm2 {
+arduino_i2c: &flexcomm2 {
 	compatible = "nxp,lpc-i2c";
 	clock-frequency = <I2C_BITRATE_STANDARD>;
 	#address-cells = <1>;
@@ -120,6 +166,14 @@ zephyr_udc0: &usbhs {
 	pinctrl-0 = <&pinmux_flexcomm2_i2c>;
 	pinctrl-names = "default";
 	status = "okay";
+
+	audio_codec: wm8904@1a {
+		compatible = "wolfson,wm8904";
+		reg = <0x1a>;
+		clock-source = "MCLK";
+		clocks = <&syscon MCUX_AUDIO_MCLK>;
+		clock-names = "mclk";
+	};
 
 	/*
 	 * NXP MMA8652FC 3-axis accelerometer. INT1 is wired to P3_4 and INT2 is
@@ -132,6 +186,47 @@ zephyr_udc0: &usbhs {
 		reg = <0x1d>;
 		int1-gpios = <&gpio3 4 GPIO_ACTIVE_LOW>;
 	};
+};
+
+/* Arduino D0 (RX) and D1 (TX). */
+arduino_serial: &flexcomm4 {
+	compatible = "nxp,lpc-usart";
+	current-speed = <115200>;
+	pinctrl-0 = <&pinmux_flexcomm4_usart>;
+	pinctrl-names = "default";
+};
+
+i2s_tx0: &flexcomm6 {
+	compatible = "nxp,lpc-i2s";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&pinmux_flexcomm6_i2s>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/*
+ * I2S receive channel from the WM8904 codec. Its SCK and WS pins share the
+ * bit and frame clock nets of FlexComm6 and the codec, so it must be
+ * configured as clock target.
+ */
+i2s_rx0: &flexcomm7 {
+	compatible = "nxp,lpc-i2s";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&pinmux_flexcomm7_i2s>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* Arduino D13 (SCK), D11 (MOSI), D12 (MISO) and D10 (SSEL0). */
+arduino_spi: &flexcomm9 {
+	compatible = "nxp,lpc-spi";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&pinmux_flexcomm9_spi>;
+	pinctrl-names = "default";
+	status = "okay";
 };
 
 &ctimer0 {
@@ -171,5 +266,51 @@ zephyr_udc0: &usbhs {
 };
 
 &crc {
+	status = "okay";
+};
+
+/* 10/100 RMII Ethernet to the on-board LAN8720A PHY and RJ45 jack (J4). */
+&enet {
+	pinctrl-0 = <&pinmux_enet>;
+	pinctrl-names = "default";
+	phy-connection-type = "rmii";
+	phy-handle = <&phy>;
+	status = "okay";
+};
+
+&enet_mdio {
+	status = "okay";
+
+	phy: ethernet-phy@0 {
+		compatible = "ethernet-phy";
+		reg = <0>;
+		reset-gpios = <&gpio2 26 GPIO_ACTIVE_LOW>;
+		reset-assert-us = <10000>;
+		reset-deassert-us = <100000>;
+	};
+};
+
+&enet_ptp_clock {
+	status = "okay";
+};
+
+&dma0 {
+	status = "okay";
+};
+
+/*
+ * On-board Knowles SPH0641LM4H MEMS microphone on DMIC hardware channel 1,
+ * which the DMIC API addresses as the right channel of controller 0. Channel 0
+ * reaches the expansion connectors only through solder jumpers JS33 and JS36,
+ * which take the pins away from LCD data lines 14 and 15, so it stays disabled.
+ */
+&dmic0 {
+	pinctrl-0 = <&pinmux_dmic>;
+	pinctrl-names = "default";
+	use2fs;
+	status = "okay";
+};
+
+&pdmc1 {
 	status = "okay";
 };

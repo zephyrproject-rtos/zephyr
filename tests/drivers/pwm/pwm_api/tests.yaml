@@ -24,8 +24,12 @@ tests:
       - platform:frdm_mcxa577:DTC_OVERLAY_FILE="boards/frdm_mcxa577_flexio_pwm.overlay"
       - platform:frdm_mcxe247/mcxe247:DTC_OVERLAY_FILE="boards/frdm_mcxe247_flexio_pwm.overlay"
       - platform:frdm_mcxe31b/mcxe31b:DTC_OVERLAY_FILE="boards/frdm_mcxe31b_flexio_pwm.overlay"
+      - platform:frdm_mcxe32b/mcxe32b/cpu0:DTC_OVERLAY_FILE="boards/frdm_mcxe32b_mcxe32b_cpu0_flexio_pwm.overlay"
+      - platform:frdm_mcxe32b/mcxe32b/cpu0:EXTRA_CONF_FILE="boards/frdm_mcxe32b_mcxe32b_cpu0_flexio_pwm.conf"
       - platform:frdm_imxrt1186/mimxrt1186/cm33:DTC_OVERLAY_FILE="boards/frdm_imxrt1186_flexio_pwm.overlay"
       - platform:frdm_imxrt1186/mimxrt1186/cm7:DTC_OVERLAY_FILE="boards/frdm_imxrt1186_flexio_pwm.overlay"
+      - platform:frdm_mcxc444/mcxc444:FILE_SUFFIX="flexio_pwm"
+      - platform:frdm_imxrt1152/mimxrt1152:DTC_OVERLAY_FILE="boards/frdm_imxrt1152_flexio_pwm.overlay"
     platform_allow:
       - frdm_ke15z
       - frdm_ke17z
@@ -38,8 +42,11 @@ tests:
       - frdm_mcxa577
       - frdm_mcxe247
       - frdm_mcxe31b
+      - frdm_mcxe32b/mcxe32b/cpu0
       - frdm_imxrt1186/mimxrt1186/cm33
       - frdm_imxrt1186/mimxrt1186/cm7
+      - frdm_mcxc444
+      - frdm_imxrt1152/mimxrt1152
     filter: dt_alias_exists("pwm-test") and CONFIG_DT_HAS_NXP_FLEXIO_ENABLED
      and CONFIG_DT_HAS_NXP_FLEXIO_PWM_ENABLED
     depends_on: pwm
@@ -61,6 +68,27 @@ tests:
       - mcx_n9xx_evk/mcxn947/cpu0
       - mcx_n9xx_evk/mcxn947/cpu0/qspi
     filter: dt_alias_exists("pwm-test")
+  drivers.pwm.esp32s31_mcpwm:
+    extra_args: DTC_OVERLAY_FILE="boards/esp32s31_function_coreboard_hpcore_mcpwm.overlay"
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    filter: dt_alias_exists("pwm-test")
+    depends_on: pwm
+  drivers.pwm.am62l_evm_ecap:
+    extra_args:
+      - FILE_SUFFIX=ecap
+    platform_allow:
+      - am62l_evm/am62l3/a53
+    filter: dt_alias_exists("pwm-test")
+    depends_on: pwm
+  drivers.pwm.nxp_qtmr:
+    extra_args: EXTRA_DTC_OVERLAY_FILE="boards/frdm_imxrt1152_qtmr.overlay"
+    extra_configs:
+      - CONFIG_DEFAULT_PWM_PORT=1
+    platform_allow:
+      - frdm_imxrt1152/mimxrt1152
+    filter: dt_alias_exists("pwm-test")
+    depends_on: pwm
   drivers.pwm.native_sim:
     platform_allow:
       - native_sim
@@ -120,6 +148,7 @@ tests:
     platform_allow:
       - sam_e54_xpro
       - pic32cx_sg61_cult
+      - pic32cx_sg41_cult
     extra_args:
       - FILE_SUFFIX=tc0
     filter: dt_alias_exists("pwm-test")
@@ -127,6 +156,7 @@ tests:
     platform_allow:
       - sam_e54_xpro
       - pic32cx_sg61_cult
+      - pic32cx_sg41_cult
     extra_args:
       - FILE_SUFFIX=tc1
     filter: dt_alias_exists("pwm-test")
@@ -134,6 +164,7 @@ tests:
     platform_allow:
       - sam_e54_xpro
       - pic32cx_sg61_cult
+      - pic32cx_sg41_cult
     extra_args:
       - FILE_SUFFIX=tc2
     filter: dt_alias_exists("pwm-test")
@@ -141,6 +172,7 @@ tests:
     platform_allow:
       - sam_e54_xpro
       - pic32cx_sg61_cult
+      - pic32cx_sg41_cult
     extra_args:
       - FILE_SUFFIX=tc3
     filter: dt_alias_exists("pwm-test")
@@ -148,6 +180,7 @@ tests:
     platform_allow:
       - sam_e54_xpro
       - pic32cx_sg61_cult
+      - pic32cx_sg41_cult
     extra_args:
       - FILE_SUFFIX=tc4
     filter: dt_alias_exists("pwm-test")
@@ -164,6 +197,7 @@ tests:
     platform_allow:
       - sam_e54_xpro
       - pic32cx_sg61_cult
+      - pic32cx_sg41_cult
     extra_args:
       - FILE_SUFFIX=tc6
     filter: dt_alias_exists("pwm-test")
@@ -171,6 +205,7 @@ tests:
     platform_allow:
       - sam_e54_xpro
       - pic32cx_sg61_cult
+      - pic32cx_sg41_cult
     extra_args:
       - FILE_SUFFIX=tc7
     filter: dt_alias_exists("pwm-test")
@@ -205,7 +240,7 @@ tests:
       - pwm
       - userspace
     extra_args:
-      - platform:frdm_mcxe31b:DTC_OVERLAY_FILE="boards/frdm_mcxe31b.overlay"
+      - platform:frdm_mcxe31b:FILE_SUFFIX=emios
     platform_allow:
       - frdm_mcxe31b
     filter: dt_alias_exists("pwm-test")

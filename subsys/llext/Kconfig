@@ -230,8 +230,8 @@ config LLEXT_VENEERS
 	help
 	  When enabled, the architecture-specific LLEXT relocation handler
 	  generates veneer stubs for branch relocations whose target is outside
-	  the instruction's range. This allows linking extensions loaded into
-	  SRAM against kernel symbols in flash without -mlong-calls.
+	  the instruction's range. This allows linking extensions against
+	  distant kernel symbols, such as code in flash, without -mlong-calls.
 
 	  Disable only if all external symbol calls are known to be in range
 	  or if -mlong-calls is used.

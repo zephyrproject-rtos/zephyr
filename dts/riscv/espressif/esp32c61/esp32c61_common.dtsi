@@ -245,6 +245,7 @@
 		systimer0: systimer@6000a000 {
 			compatible = "espressif,esp32-systimer";
 			reg = <0x6000a000 DT_SIZE_K(4)>;
+			clock-frequency = <DT_FREQ_M(16)>;
 			interrupts = <SYSTIMER_TARGET0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
 			status = "okay";
@@ -348,6 +349,15 @@
 			reg = <0x600b0c00 DT_SIZE_K(1)>;
 			clocks = <&clock ESP32_MODULE_MAX>;
 			interrupts = <LP_RTC_TIMER_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			status = "disabled";
+		};
+
+		rtc_wdt: watchdog@600b1c00 {
+			compatible = "espressif,esp32-rtc-wdt";
+			reg = <0x600b1c00 DT_SIZE_K(1)>;
+			clocks = <&clock ESP32_MODULE_MAX>;
+			interrupts = <LP_WDT_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
 			status = "disabled";
 		};

@@ -551,6 +551,13 @@
 				};
 			};
 
+			reset: reset@10e000 {
+				compatible = "nordic,nrf-reset", "nordic,nrf-reset-reason";
+				reg = <0x10e000 0x1000>;
+				reset-reason-available;
+				status = "disabled";
+			};
+
 			comp: comparator@106000 {
 				/*
 				 * Use compatible "nordic,nrf-comp" to configure as COMP
@@ -614,6 +621,16 @@
 				};
 			};
 		};
+
+#ifndef USE_NON_SECURE_ADDRESS_MAP
+		cracen: crypto@50059000 {
+			compatible = "nordic,nrf-cracen";
+			reg = <0x50059000 0x1000>, <0x50010000 0x1000>;
+			reg-names = "wrapper", "core";
+			interrupts = <89 NRF_DEFAULT_IRQ_PRIORITY>;
+			status = "disabled";
+		};
+#endif
 
 		rram_controller: rram-controller@5004e000 {
 			compatible = "nordic,rram-controller";

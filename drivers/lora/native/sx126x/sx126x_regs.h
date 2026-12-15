@@ -255,6 +255,10 @@
 /* Over Current Protection */
 #define SX126X_REG_OCP                      0x08E7
 
+/* STM32WL sub-GHz radio SMPS control 0 (SUBGHZ_SMPSC0R) */
+#define SX126X_REG_STM32WL_SMPSC0R          0x0916
+#define SX126X_STM32WL_SMPSC0R_CLKDE        BIT(6)
+
 /* IQ Polarity (workaround) */
 #define SX126X_REG_IQ_POLARITY              0x0736
 
@@ -299,6 +303,8 @@
 
 /* Convert milliseconds to timeout ticks */
 #define SX126X_MS_TO_TIMEOUT(ms)            ((uint32_t)((ms) * 64))
+/* Longest timeout the 24 bits hold */
+#define SX126X_TIMEOUT_MAX_MS               (0xFFFFFFU / 64U)
 
 /* Crystal Frequency */
 #define SX126X_XTAL_FREQ                    32000000UL

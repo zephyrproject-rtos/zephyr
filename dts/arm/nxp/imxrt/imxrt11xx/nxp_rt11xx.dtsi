@@ -57,6 +57,19 @@
 		#clock-cells = <0>;
 	};
 
+	/* Reached through the ANADIG analog interface, so it has no reg */
+	tmpsns: tmpsns {
+		compatible = "nxp,tmpsns";
+		status = "disabled";
+	};
+
+	/* 32 kHz clock from the 32 kHz crystal, or the 32 kHz RC on its loss */
+	lpo32k: lpo32k {
+		compatible = "fixed-clock";
+		clock-frequency = <32768>;
+		#clock-cells = <0>;
+	};
+
 	soc {
 		ocram: ocram@20200000 {
 			compatible = "zephyr,memory-region", "mmio-sram";
@@ -288,6 +301,7 @@
 			clock-names = "clksrc0";
 			clk-source = <0>;
 			number-of-mb = <64>;
+			timing-registers = "cbt";
 			status = "disabled";
 		};
 
@@ -300,6 +314,7 @@
 			clock-names = "clksrc0";
 			clk-source = <0>;
 			number-of-mb = <64>;
+			timing-registers = "cbt";
 			status = "disabled";
 		};
 
@@ -1292,6 +1307,7 @@
 			clock-names = "clksrc0";
 			clk-source = <0>;
 			number-of-mb = <64>;
+			timing-registers = "cbt";
 			status = "disabled";
 		};
 
@@ -1365,6 +1381,24 @@
 			reg = <0x40c84000 0x4000>;
 			#clock-cells = <4>;
 			#pll-clock-cells = <3>;
+		};
+
+		snvs: snvs@40c90000 {
+			compatible = "nxp,imx-snvs";
+			reg = <0x40c90000 0x4000>;
+
+			snvs_rtc: rtc {
+				compatible = "nxp,imx-snvs-rtc";
+				interrupts = <66 0>;
+				wakeup-source;
+				status = "disabled";
+
+				counter_rtc: counter_rtc {
+					compatible = "zephyr,rtc-counter";
+					alarms-count = <2>;
+					status = "disabled";
+				};
+			};
 		};
 
 		gpio13: gpio@40ca0000 {
@@ -1441,6 +1475,14 @@
 				clock-mux = <IMXRT11XX_ENET_TIMER_SRC_SYS_PLL1_DIV2>;
 				clock-div = <5>;
 			};
+		};
+
+		sema4: hwspinlock@40cc8000 {
+			compatible = "nxp,sema42";
+			reg = <0x40cc8000 0x1000>;
+			#hwlock-cells = <1>;
+			num-locks = <16>;
+			status = "disabled";
 		};
 
 		/*

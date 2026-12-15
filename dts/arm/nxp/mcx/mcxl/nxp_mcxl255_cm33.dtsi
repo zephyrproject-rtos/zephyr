@@ -9,6 +9,11 @@
 
 / {
 	soc {
+		temp0: temp0 {
+			compatible = "nxp,lpadc-temp40";
+			status = "disabled";
+		};
+
 		sram: sram@37ffe000 {
 			ranges = <0x27ffe000 0x37ffe000 0x20000>,
 				 <0xa1000000 0xb1000000 0x8000>;
@@ -20,11 +25,6 @@
 
 		aon_peripheral: aon_peripheral@b0000000 {
 			ranges = <0x0 0xb0000000 0x10000000>;
-		};
-
-		temp0: temp0 {
-			compatible = "nxp,lpadc-temp40";
-			status = "disabled";
 		};
 	};
 };
@@ -80,15 +80,9 @@
 	};
 };
 
-&aon_peripheral {
-	aon_lpadc0: adc@92000 {
-		compatible = "nxp,aon-lpadc";
-		reg = <0x92000 0x1000>;
-		interrupts = <149 0>;
-		clocks = <&syscon MCUX_AON_LPADC_CLK>;
-		#io-channel-cells = <1>;
-		status = "disabled";
-	};
+&aon_lpadc0 {
+	interrupts = <149 0>;
+	clocks = <&syscon MCUX_AON_LPADC_CLK>;
 };
 
 &fmu {

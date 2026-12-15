@@ -307,7 +307,7 @@
 			status = "okay";
 		};
 
-		i2s_rx: i2s_rx@e000a800 {
+		i2s_rx0: i2s@e000a800 {
 			compatible = "litex,i2s";
 			reg = <0xe000a800 0x4>,
 			      <0xe000a804 0x4>,
@@ -331,7 +331,7 @@
 			status = "okay";
 		};
 
-		i2s_tx: i2s_tx@e000b000 {
+		i2s_tx0: i2s@e000b000 {
 			compatible = "litex,i2s";
 			reg = <0xe000b000 0x4>,
 			      <0xe000b004 0x4>,

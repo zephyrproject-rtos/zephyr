@@ -135,6 +135,8 @@ static void i2c_nrfx_twi_rtio_complete(const struct device *dev, int status)
 
 static int i2c_nrfx_twi_rtio_configure(const struct device *dev, uint32_t i2c_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct i2c_nrfx_twi_rtio_data *)
 		dev->data)->ctx;
 
@@ -144,6 +146,8 @@ static int i2c_nrfx_twi_rtio_configure(const struct device *dev, uint32_t i2c_co
 static int i2c_nrfx_twi_rtio_transfer(const struct device *dev, struct i2c_msg *msgs,
 				      uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct i2c_nrfx_twi_rtio_data *)
 		dev->data)->ctx;
 
@@ -152,6 +156,8 @@ static int i2c_nrfx_twi_rtio_transfer(const struct device *dev, struct i2c_msg *
 
 static int i2c_nrfx_twi_rtio_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct i2c_nrfx_twi_rtio_data *)
 		dev->data)->ctx;
 
@@ -172,6 +178,8 @@ static void event_handler(nrfx_twi_event_t const *p_event, void *p_context)
 
 static void i2c_nrfx_twi_rtio_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_seq)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_nrfx_twi_rtio_data *data = dev->data;
 	struct i2c_rtio *const ctx = data->ctx;
 

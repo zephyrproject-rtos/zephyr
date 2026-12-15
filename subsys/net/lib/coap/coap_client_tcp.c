@@ -131,7 +131,7 @@ parse:
 	if (tkl > COAP_TOKEN_MAX_LEN) {
 		LOG_ERR("[RX/TCP] Invalid token length: %d", tkl);
 		client->recv_offset = 0;
-		return -EINVAL;
+		return -EBADMSG;
 	}
 
 	header_size = 1;
@@ -192,8 +192,8 @@ static void reset_internal_request(struct coap_client_tcp_internal_request *requ
 static void release_internal_request(struct coap_client_tcp_internal_request *request)
 {
 	request->request_ongoing = false;
-	request->tcp_t0 = 0;
-	request->tcp_timeout_ms = 0;
+	request->timeout = sys_timepoint_calc(K_NO_WAIT);
+	request->lifetime_end = sys_timepoint_calc(K_NO_WAIT);
 }
 
 static int coap_client_tcp_schedule_poll(struct coap_client_tcp *client,
@@ -208,20 +208,22 @@ static int coap_client_tcp_schedule_poll(struct coap_client_tcp *client,
 	return 0;
 }
 
+/* Start the request timeout and the exchange lifetime of a request being sent */
+static void start_exchange(struct coap_client_tcp_internal_request *internal_req)
+{
+	internal_req->timeout =
+		sys_timepoint_calc(K_MSEC(CONFIG_COAP_CLIENT_TCP_REQUEST_TIMEOUT));
+	internal_req->lifetime_end =
+		sys_timepoint_calc(K_MSEC(CONFIG_COAP_CLIENT_TCP_EXCHANGE_LIFETIME));
+}
+
 static bool exchange_lifetime_exceeded(struct coap_client_tcp_internal_request *internal_req)
 {
-	int64_t time_since_t0;
-
 	if (internal_req->is_observe && internal_req->request_ongoing) {
 		return false;
 	}
 
-	if (internal_req->tcp_t0 == 0) {
-		return true;
-	}
-
-	time_since_t0 = k_uptime_get() - internal_req->tcp_t0;
-	return time_since_t0 > CONFIG_COAP_CLIENT_TCP_EXCHANGE_LIFETIME;
+	return sys_timepoint_expired(internal_req->lifetime_end);
 }
 
 static bool has_ongoing_exchange(struct coap_client_tcp *client)
@@ -253,7 +255,6 @@ static bool has_timeout_expired(struct coap_client_tcp *client)
 static struct coap_client_tcp_internal_request *get_free_request(struct coap_client_tcp *client)
 {
 	struct coap_client_tcp_internal_request *oldest = NULL;
-	int64_t oldest_time = INT64_MAX;
 
 	for (int i = 0; i < CONFIG_COAP_CLIENT_MAX_REQUESTS; i++) {
 		if (!client->requests[i].request_ongoing &&
@@ -267,10 +268,9 @@ static struct coap_client_tcp_internal_request *get_free_request(struct coap_cli
 		if (client->requests[i].request_ongoing &&
 		    !client->requests[i].is_observe &&
 		    exchange_lifetime_exceeded(&client->requests[i])) {
-			int64_t request_time = client->requests[i].tcp_t0;
-
-			if (request_time > 0 && request_time < oldest_time) {
-				oldest_time = request_time;
+			if (oldest == NULL ||
+			    sys_timepoint_cmp(client->requests[i].lifetime_end,
+					      oldest->lifetime_end) < 0) {
 				oldest = &client->requests[i];
 			}
 		}
@@ -295,13 +295,40 @@ static bool has_ongoing_exchanges(void)
 	return false;
 }
 
+/* Block size picked when the application does not ask for one: the largest that the peer
+ * accepts and that fits in the message buffer.
+ */
+static enum coap_block_size coap_client_tcp_default_block2_size(struct coap_client_tcp *client)
+{
+	enum coap_block_size szx = coap_bytes_to_block_size(client->max_block_size);
+
+	while (szx > COAP_BLOCK_16 &&
+	       coap_block_size_to_bytes(szx) > CONFIG_COAP_CLIENT_MESSAGE_SIZE) {
+		szx = (enum coap_block_size)(szx - 1);
+	}
+
+	return szx;
+}
+
+/* Block size the first request of the exchange asked for, the default if it asked for none */
+static enum coap_block_size
+coap_client_tcp_block2_size(struct coap_client_tcp *client,
+			    struct coap_client_tcp_internal_request *internal_req)
+{
+	if (internal_req->block2_req_szx >= 0) {
+		return internal_req->block2_req_szx;
+	}
+
+	return coap_client_tcp_default_block2_size(client);
+}
+
 static int coap_client_tcp_init_request(struct coap_client_tcp *client,
 					struct coap_client_tcp_request *req,
 					struct coap_client_tcp_internal_request *internal_req)
 {
 	int ret = 0;
 	bool block2 = false;
-	bool block_continuation = internal_req->recv_blk_ctx.current > 0 ||
+	bool block_continuation = internal_req->recv_blockwise ||
 				  internal_req->send_blk_ctx.current > 0;
 
 	memset(internal_req->send_buf, 0, sizeof(internal_req->send_buf));
@@ -354,7 +381,7 @@ static int coap_client_tcp_init_request(struct coap_client_tcp *client,
 	}
 
 	/* Blockwise receive ongoing, request next block */
-	if (internal_req->recv_blk_ctx.current > 0) {
+	if (internal_req->recv_blockwise) {
 		block2 = true;
 
 		ret = coap_tcp_append_block2_option(&internal_req->request,
@@ -376,6 +403,34 @@ static int coap_client_tcp_init_request(struct coap_client_tcp *client,
 		if (ret < 0) {
 			LOG_ERR("Failed to append option %d", req->options[i].code);
 			return ret;
+		}
+	}
+
+	if (!block2) {
+		ret = coap_client_prepare_block2(&internal_req->request,
+						 &internal_req->recv_blk_ctx, &internal_req->offset,
+						 req->block2_start_offset, req->block2_size,
+						 coap_client_tcp_default_block2_size(client), true,
+						 &internal_req->block2_req_szx);
+		if (ret < 0) {
+			return ret;
+		}
+
+		/* RFC 7959, section 2.7: a Block2 transfer that follows a Block1 request is
+		 * sequential, so it cannot start at an offset.
+		 */
+		if (internal_req->offset != 0U &&
+		    (req->payload != NULL || req->payload_cb != NULL)) {
+			return -EINVAL;
+		}
+
+		/* A larger message does not fit the receive buffer, and the connection is
+		 * closed when one arrives.
+		 */
+		if (internal_req->block2_req_szx >= 0 &&
+		    coap_block_size_to_bytes(internal_req->block2_req_szx) >
+			    CONFIG_COAP_CLIENT_MESSAGE_SIZE) {
+			return -EINVAL;
 		}
 	}
 
@@ -499,7 +554,7 @@ int coap_client_tcp_req(struct coap_client_tcp *client,
 	int ret;
 	struct coap_client_tcp_internal_request *internal_req;
 
-	if (client == NULL || req == NULL) {
+	if (client == NULL || req == NULL || req->num_options > MAX_TCP_EXTRA_OPTIONS) {
 		return -EINVAL;
 	}
 
@@ -551,17 +606,13 @@ int coap_client_tcp_req(struct coap_client_tcp *client,
 		goto release;
 	}
 
-	internal_req->tcp_t0 = k_uptime_get();
-	internal_req->tcp_timeout_ms = CONFIG_COAP_CLIENT_TCP_REQUEST_TIMEOUT;
+	start_exchange(internal_req);
 
 	internal_req->is_observe = coap_request_is_observe(&internal_req->request);
 	LOG_DBG("Request is_observe %d", internal_req->is_observe);
 
 	ret = send_request_tcp(client->fd, internal_req->request.data,
 			       internal_req->request.offset, 0);
-	if (ret < 0) {
-		ret = -errno;
-	}
 
 release:
 	if (ret < 0) {
@@ -654,11 +705,7 @@ static void report_callback_error(struct coap_client_tcp_internal_request *inter
 
 static bool timeout_expired(struct coap_client_tcp_internal_request *internal_req)
 {
-	if (internal_req->tcp_timeout_ms == 0) {
-		return false;
-	}
-	return (internal_req->request_ongoing &&
-		internal_req->tcp_timeout_ms <= (k_uptime_get() - internal_req->tcp_t0));
+	return internal_req->request_ongoing && sys_timepoint_expired(internal_req->timeout);
 }
 
 static void coap_client_tcp_timeout_handler(struct coap_client_tcp *client)
@@ -683,6 +730,20 @@ static struct coap_client_tcp *get_tcp_client(int sock)
 		}
 	}
 	return NULL;
+}
+
+/* Forget the connection, whose socket is closed or invalid, along with what
+ * belongs to it only: a frame partly received on it, the capabilities its
+ * server announced (RFC 8323, section 5.3) and a Ping waiting for its Pong.
+ * Called with the client lock held.
+ */
+static void forget_connection(struct coap_client_tcp *client)
+{
+	client->fd = -1;
+	client->recv_offset = 0;
+	client->max_block_size = COAP_TCP_DEFAULT_MAX_MESSAGE_SIZE;
+	client->blockwise_enabled = false;
+	client->ping_pending = false;
 }
 
 static int handle_poll(void)
@@ -724,6 +785,18 @@ static int handle_poll(void)
 			continue;
 		}
 
+		/* The connection and the frame received on it so far change
+		 * under the client lock only, which coap_client_tcp_close()
+		 * takes too.
+		 */
+		k_mutex_lock(&client->lock, K_FOREVER);
+
+		if (client->fd != fds[i].fd) {
+			/* Closed while polled */
+			k_mutex_unlock(&client->lock);
+			continue;
+		}
+
 		if (fds[i].revents & ZSOCK_POLLIN) {
 			do {
 				struct coap_packet response;
@@ -734,15 +807,13 @@ static int handle_poll(void)
 					if (pkt_len == -EAGAIN) {
 						break;
 					}
-					cancel_requests_with(client, -EIO);
+					cancel_requests_with(client, pkt_len);
 					zsock_close(client->fd);
-					client->fd = -1;
+					forget_connection(client);
 					break;
 				}
 
-				k_mutex_lock(&client->lock, K_FOREVER);
 				handle_response_tcp(client, &response);
-				k_mutex_unlock(&client->lock);
 
 				/* Consume processed packet, preserve remaining */
 				if (client->recv_offset > pkt_len) {
@@ -756,22 +827,24 @@ static int handle_poll(void)
 			} while (client->recv_offset > 0);
 		}
 
-		if (fds[i].revents & ZSOCK_POLLERR) {
+		if (client->fd < 0) {
+			/* Dropped above, or closed by a callback */
+		} else if (fds[i].revents & ZSOCK_POLLERR) {
 			cancel_requests_with(client, -EIO);
 			zsock_close(client->fd);
-			client->fd = -1;
-		}
-
-		if (fds[i].revents & ZSOCK_POLLHUP) {
+			forget_connection(client);
+		} else if (fds[i].revents & ZSOCK_POLLHUP) {
 			cancel_requests_with(client, -ECONNRESET);
 			zsock_close(client->fd);
-			client->fd = -1;
+			forget_connection(client);
+		} else if (fds[i].revents & ZSOCK_POLLNVAL) {
+			cancel_requests_with(client, -EBADF);
+			forget_connection(client);
+		} else {
+			/* Nothing went wrong */
 		}
 
-		if (fds[i].revents & ZSOCK_POLLNVAL) {
-			cancel_requests_with(client, -EIO);
-			client->fd = -1;
-		}
+		k_mutex_unlock(&client->lock);
 	}
 
 	return 0;
@@ -794,7 +867,7 @@ static int recv_response_tcp(struct coap_client_tcp *client, struct coap_packet 
 	ret = coap_tcp_packet_parse(response, client->recv_buf, total_len, NULL, 0);
 	if (ret < 0) {
 		LOG_ERR("Invalid data received");
-		return ret;
+		return -EBADMSG;
 	}
 
 	return total_len;
@@ -829,7 +902,10 @@ static struct coap_client_tcp_internal_request *get_request_with_token_tcp(
 
 static bool find_echo_option(const struct coap_packet *response, struct coap_option *option)
 {
-	return coap_find_options(response, COAP_OPTION_ECHO, option, 1);
+	/* An error is not an Echo option: one too long for a struct coap_option
+	 * was not copied.
+	 */
+	return coap_find_options(response, COAP_OPTION_ECHO, option, 1) > 0;
 }
 
 static int send_pong(struct coap_client_tcp *client)
@@ -856,7 +932,6 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 {
 	int ret = 0;
 	int block_option;
-	int block_num;
 	bool blockwise_transfer = false;
 	bool last_block = false;
 	struct coap_client_tcp_internal_request *internal_req;
@@ -943,8 +1018,31 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 		return 0;
 	}
 
-	/* Handle echo option */
-	if (find_echo_option(response, &client->echo_option)) {
+	/* RFC 7252, section 5.4.1: a response with an unrecognized critical
+	 * option is rejected. A reliable transport has no Reset to reject it
+	 * with, and a repeated request would get the same response, so the
+	 * request ends with an error.
+	 */
+	uint16_t unrecognized_opt;
+
+	if (coap_client_find_unrecognized_option(response, &unrecognized_opt)) {
+		LOG_WRN("Unrecognized critical option %u in response", unrecognized_opt);
+		if (!internal_req->request_ongoing) {
+			return 0;
+		}
+		/* An observation is kept, the request timeout must not end it */
+		internal_req->timeout = sys_timepoint_calc(K_FOREVER);
+		ret = -EBADMSG;
+		goto fail;
+	}
+
+	/* Handle echo option. It is looked up apart from the value kept for the
+	 * next request: the lookup writes the options it passes, so that a
+	 * response without Echo option would replace that value by another.
+	 */
+	struct coap_option echo;
+
+	if (find_echo_option(response, &echo)) {
 		if (response_code == COAP_RESPONSE_CODE_UNAUTHORIZED) {
 			ret = coap_client_tcp_init_request(client, &internal_req->coap_request,
 							   internal_req);
@@ -954,8 +1052,7 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 			}
 
 			ret = coap_packet_append_option(&internal_req->request, COAP_OPTION_ECHO,
-							client->echo_option.value,
-							client->echo_option.len);
+							echo.value, echo.len);
 			if (ret < 0) {
 				LOG_ERR("Failed to append echo option");
 				goto fail;
@@ -976,6 +1073,7 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 			return 1;
 		}
 
+		client->echo_option = echo;
 		client->send_echo = true;
 	}
 
@@ -987,15 +1085,26 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 		return 0;
 	}
 
-	internal_req->tcp_timeout_ms = 0;
+	/* A response came in: the request does not time out anymore */
+	internal_req->timeout = sys_timepoint_calc(K_FOREVER);
 
 	/* Check for Block2 option */
 	block_option = coap_get_option_int(response, COAP_OPTION_BLOCK2);
 
-	if (block_option > 0) {
+	if (block_option >= 0) {
+		bool first_block = !internal_req->recv_blockwise;
+
+		if (internal_req->is_observe && internal_req->recv_blockwise &&
+		    GET_BLOCK_NUM(block_option) == 0) {
+			coap_block_transfer_init(&internal_req->recv_blk_ctx,
+						 coap_client_tcp_block2_size(client, internal_req),
+						 0);
+			internal_req->offset = 0;
+			first_block = true;
+		}
 		blockwise_transfer = true;
+		internal_req->recv_blockwise = true;
 		last_block = !GET_MORE(block_option);
-		block_num = GET_BLOCK_NUM(block_option);
 
 		if (GET_BLOCK_SIZE(block_option) == COAP_BLOCK_BERT) {
 			if (payload_len > CONFIG_COAP_CLIENT_MESSAGE_SIZE) {
@@ -1005,29 +1114,54 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 			}
 		}
 
-		if (block_num == 0) {
-			coap_block_transfer_init(&internal_req->recv_blk_ctx,
-						 coap_bytes_to_block_size(client->max_block_size),
-						 0);
-			internal_req->offset = 0;
+		if (first_block && internal_req->block2_req_szx >= 0 &&
+		    GET_BLOCK_SIZE(block_option) > internal_req->block2_req_szx) {
+			LOG_ERR("Block size larger than requested");
+			ret = -EBADMSG;
+			goto fail;
 		}
 
 		/* RFC 7959, section 2.4: blocks reassembled into one representation
 		 * must all carry the same ETag.
 		 */
-		ret = coap_client_check_etag(response, block_num == 0, internal_req->recv_etag,
+		ret = coap_client_check_etag(response, first_block, internal_req->recv_etag,
 					     &internal_req->recv_etag_len);
 		if (ret < 0) {
 			LOG_ERR("ETag changed during block-wise transfer");
 			goto fail;
 		}
 
-		ret = coap_tcp_update_from_block(response, &internal_req->recv_blk_ctx);
-		if (ret < 0) {
-			LOG_ERR("Error updating block context");
+		if (internal_req->send_blk_ctx.total_size == 0 &&
+		    ((uint32_t)GET_BLOCK_NUM(block_option) > 0xfffffU ||
+		     (uint32_t)GET_BLOCK_NUM(block_option) *
+				     coap_block_size_to_bytes(GET_BLOCK_SIZE(block_option)) !=
+			     internal_req->offset)) {
+			ret = -EBADMSG;
+			goto fail;
 		}
+
+		ret = coap_tcp_update_from_block(response, &internal_req->recv_blk_ctx);
+		if (ret < 0 && internal_req->send_blk_ctx.total_size == 0) {
+			LOG_ERR("Error updating block context");
+			goto fail;
+		}
+		ret = 0;
 		coap_tcp_next_block(response, &internal_req->recv_blk_ctx);
+		if (!last_block &&
+		    ((GET_BLOCK_SIZE(block_option) == COAP_BLOCK_BERT &&
+		      (payload_len == 0 || (payload_len % 1024U) != 0)) ||
+		     (GET_BLOCK_SIZE(block_option) != COAP_BLOCK_BERT &&
+		      payload_len != coap_block_size_to_bytes(GET_BLOCK_SIZE(block_option))))) {
+			ret = -EBADMSG;
+			goto fail;
+		}
 	} else {
+		if (!internal_req->recv_blockwise && internal_req->offset != 0 &&
+		    code_class == 2) {
+			ret = -EBADMSG;
+			goto fail;
+		}
+		internal_req->recv_blockwise = false;
 		internal_req->offset = 0;
 		last_block = true;
 	}
@@ -1057,9 +1191,9 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 		if (!internal_req->request_ongoing) {
 			goto fail;
 		}
-		if (blockwise_transfer) {
-			internal_req->offset += payload_len;
-		}
+	}
+	if (blockwise_transfer) {
+		internal_req->offset += payload_len;
 	}
 
 	/* Request next block if needed */
@@ -1076,8 +1210,7 @@ static int handle_response_tcp(struct coap_client_tcp *client, const struct coap
 			goto fail;
 		}
 
-		internal_req->tcp_t0 = k_uptime_get();
-		internal_req->tcp_timeout_ms = CONFIG_COAP_CLIENT_TCP_REQUEST_TIMEOUT;
+		start_exchange(internal_req);
 
 		ret = send_request_tcp(client->fd, internal_req->request.data,
 				       internal_req->request.offset, 0);
@@ -1094,6 +1227,13 @@ fail:
 	}
 	if (!internal_req->is_observe) {
 		release_internal_request(internal_req);
+	} else if (last_block || ret < 0) {
+		internal_req->recv_blockwise = false;
+		coap_block_transfer_init(&internal_req->recv_blk_ctx,
+					 coap_client_tcp_block2_size(client, internal_req), 0);
+		internal_req->offset = 0;
+	} else {
+		/* Observation continues */
 	}
 	return ret;
 }
@@ -1108,13 +1248,13 @@ static void cancel_requests_with(struct coap_client_tcp *client, int error)
 			report_callback_error(&client->requests[i], error);
 			release_internal_request(&client->requests[i]);
 		}
-		if (error == -EIO) {
+		if (error != -ECANCELED) {
 			reset_internal_request(&client->requests[i]);
 		}
 	}
 
 	/* Reset partial receive state on connection errors */
-	if (error == -EIO || error == -ECONNRESET) {
+	if (error != -ECANCELED) {
 		client->recv_offset = 0;
 	}
 
@@ -1137,11 +1277,6 @@ void coap_client_tcp_cancel_and_reset_all(struct coap_client_tcp *client)
 		}
 		reset_internal_request(&client->requests[i]);
 	}
-
-	client->fd = -1;
-	client->recv_offset = 0;
-	client->max_block_size = COAP_TCP_DEFAULT_MAX_MESSAGE_SIZE;
-	client->blockwise_enabled = false;
 
 	k_mutex_unlock(&client->lock);
 
@@ -1216,6 +1351,11 @@ int coap_client_tcp_connect(struct coap_client_tcp *client,
 		}
 	}
 
+	/* RFC 9175, section 2.3: an Echo option value kept from an earlier
+	 * connection is not for the endpoint of this one.
+	 */
+	client->send_echo = false;
+
 	ret = zsock_socket(addr->sa_family, NET_SOCK_STREAM, proto);
 	if (ret < 0) {
 		return -errno;
@@ -1234,9 +1374,10 @@ int coap_client_tcp_connect(struct coap_client_tcp *client,
 
 	ret = zsock_connect(client->fd, addr, addrlen);
 	if (ret < 0) {
+		ret = -errno;
 		zsock_close(client->fd);
 		client->fd = -1;
-		return -errno;
+		return ret;
 	}
 
 	/* Automatically send CSM to negotiate capabilities (best-effort) */
@@ -1261,10 +1402,16 @@ int coap_client_tcp_close(struct coap_client_tcp *client)
 		coap_client_tcp_cancel_and_reset_all(client);
 	}
 
-	ret = zsock_close(client->fd);
-	client->fd = -1;
-	client->max_block_size = COAP_TCP_DEFAULT_MAX_MESSAGE_SIZE;
-	client->blockwise_enabled = false;
+	k_mutex_lock(&client->lock, K_FOREVER);
+
+	/* The receive thread may have dropped a connection that failed */
+	ret = (client->fd >= 0) ? zsock_close(client->fd) : 0;
+	if (ret < 0) {
+		ret = -errno;
+	}
+	forget_connection(client);
+
+	k_mutex_unlock(&client->lock);
 
 	return ret;
 }
@@ -1366,7 +1513,9 @@ int coap_client_tcp_release(struct coap_client_tcp *client,
 		return ret;
 	}
 
-	return send_request_tcp(client->fd, pkt.data, pkt.offset, 0);
+	ret = send_request_tcp(client->fd, pkt.data, pkt.offset, 0);
+
+	return (ret < 0) ? ret : 0;
 }
 
 void coap_client_tcp_set_event_cb(struct coap_client_tcp *client,
@@ -1383,6 +1532,6 @@ void coap_client_tcp_set_event_cb(struct coap_client_tcp *client,
 					      K_HIGHEST_APPLICATION_THREAD_PRIO, \
 					      K_LOWEST_APPLICATION_THREAD_PRIO)
 
-K_THREAD_DEFINE(coap_client_tcp_recv_thread, CONFIG_COAP_CLIENT_STACK_SIZE,
-		coap_client_tcp_recv, NULL, NULL, NULL,
-		COAP_CLIENT_TCP_THREAD_PRIORITY, 0, 0);
+K_KERNEL_THREAD_DEFINE(coap_client_tcp_recv_thread, CONFIG_COAP_CLIENT_STACK_SIZE,
+		       coap_client_tcp_recv, NULL, NULL, NULL,
+		       COAP_CLIENT_TCP_THREAD_PRIORITY, 0, 0);

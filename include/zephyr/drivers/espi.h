@@ -210,7 +210,15 @@ enum espi_virtual_peripheral {
 	ESPI_PERIPHERAL_8042_KBC,
 	/** Host I/O peripheral */
 	ESPI_PERIPHERAL_HOST_IO,
-	/** Debug Port 80 peripheral */
+	/**
+	 * Debug Port 80 peripheral.
+	 *
+	 * Captures host I/O writes to the BIOS debug ports, Port80 to Port84. The host I/O port
+	 * address is the port the host writes to, while the byte position is the offset of a byte
+	 * inside a captured multi-byte write: byte n of a write to port address p goes to port
+	 * address p + n. For example, a 16-bit write to Port80 carries Port80 at byte position 0
+	 * and Port81 at byte position 1, while a byte write to Port81 is at byte position 0.
+	 */
 	ESPI_PERIPHERAL_DEBUG_PORT80,
 	/** Private Host I/O peripheral */
 	ESPI_PERIPHERAL_HOST_IO_PVT,
@@ -230,7 +238,9 @@ enum espi_virtual_peripheral {
 /**
  * @brief eSPI interrupt flags.
  *
- * eSPI interrupt flags.
+ * Generic eSPI interrupt events selected with espi_interrupt_config().
+ * Vendor-specific interrupt events are selected with the separate vendor-specific bitmap.
+ * These are defined and documented by each eSPI driver vendor.
  */
 enum espi_interrupt_flags {
 	/** Enables eSPI bus reset interrupts and channel negotiation changes */
@@ -244,7 +254,13 @@ enum espi_interrupt_flags {
 
 	/** Enables UART interrupt if HW supports it */
 	ESPI_PERIPHERAL_UART_EVENTS = BIT(4),
-	/** Enables Port80 eSPI interrupt if HW supports it */
+	/**
+	 * Enables Port80 eSPI interrupt if HW supports it.
+	 *
+	 * The capture threshold that raises this interrupt could be set in devicetree, where the
+	 * hardware supports it. The API does not support changing it at runtime, including
+	 * through espi_interrupt_config().
+	 */
 	ESPI_PERIPHERAL_DEBUG_PORT80_EVENTS = BIT(5),
 	/** Enables 8042 interrupt if HW supports it */
 	ESPI_PERIPHERAL_8042_KBC_EVENTS = BIT(6),
@@ -390,6 +406,8 @@ enum lpc_peripheral_opcode {
 	E8042_READ_KB_STS, /**< Read 8042 keyboard status */
 	E8042_SET_FLAG,    /**< Set 8042 flag */
 	E8042_CLEAR_FLAG,  /**< Clear 8042 flag */
+	E8042_READ_KB_CHAR,        /**< Read character from 8042 keyboard buffer */
+	E8042_READ_MB_CHAR,        /**< Read character from 8042 mouse buffer */
 	/* ACPI read transactions */
 	EACPI_OBF_HAS_CHAR = EACPI_START_OPCODE, /**< Check if ACPI output buffer has character */
 	EACPI_IBF_HAS_CHAR,                      /**< Check if ACPI input buffer has character */
@@ -398,6 +416,10 @@ enum lpc_peripheral_opcode {
 	/* ACPI status transactions */
 	EACPI_READ_STS,  /**< Read ACPI status */
 	EACPI_WRITE_STS, /**< Write ACPI status */
+	EACPI_READ_CHAR, /**< Read character from ACPI input buffer */
+	/* ACPI control transactions without input parameters */
+	EACPI_RESUME_IRQ, /**< Resume ACPI interrupt processing */
+	EACPI_PAUSE_IRQ,  /**< Pause ACPI interrupt processing */
 #if defined(CONFIG_ESPI_PERIPHERAL_ACPI_SHM_REGION) || defined(__DOXYGEN__)
 	/**
 	 * Shared memory region support to return the ACPI response data
@@ -429,6 +451,10 @@ enum lpc_peripheral_opcode {
 	 */
 	ECUSTOM_HOST_CMD_SEND_RESULT,
 #endif /* CONFIG_ESPI_PERIPHERAL_CUSTOM_OPCODE */
+#ifdef CONFIG_ESPI_NPCX_HOST_SUB_V2
+	/* Forces the enum to 16-bit storage so opcodes can carry a packed channel index */
+	ESPI_OP_FORCE_16BIT = 0x7FFF,
+#endif
 };
 
 /** KBC 8042 event: Input Buffer Full */
@@ -594,6 +620,11 @@ struct espi_callback;
 
 /**
  * @brief Define the application callback handler function signature.
+ *
+ * The handler should return quickly. Processing that is not time critical can be deferred,
+ * for example to a work queue. Deferring adds scheduling latency, so events that need a
+ * prompt response, such as eSPI bus reset and virtual wire events, should be handled in the
+ * handler.
  *
  * @param dev Device struct for the eSPI device.
  * @param cb Original struct espi_callback owning this handler.
@@ -976,14 +1007,29 @@ static inline int z_impl_espi_write_lpc_request(const struct device *dev,
  * This routine provides a generic interface to send a virtual wire packet
  * from target to controller.
  *
+ * The call is synchronous: it returns once the eSPI controller has read the new level of the
+ * virtual wire. Consecutive calls, such as the two edges of a pulse, need no delay between
+ * them. If the eSPI controller does not read the virtual wire within the driver timeout, the
+ * call returns -ETIMEDOUT and the new level stays set until the eSPI controller reads it.
+ *
+ * The driver timeout bounds the wait, so the call never waits indefinitely for the eSPI
+ * controller. It is a time in microseconds, not a number of polls, defined by each driver as a
+ * constant or a vendor Kconfig option, with a default of 10 ms or less.
+ *
+ * The eSPI target does not signal the transmission with an interrupt, so the driver polls for
+ * it with a busy wait that does not sleep. The call can be made from ISR context, where the
+ * wait adds up to the driver timeout to the interrupt latency. When the wait runs with
+ * interrupts locked, by the caller or by the driver, other interrupts are delayed by the same
+ * amount.
+ *
  * @param dev Pointer to the device structure for the driver instance.
  * @param signal The signal to be sent to eSPI controller.
  * @param level The level of signal requested. LOW (0) or HIGH (1).
  *
- * @retval 0 on success.
+ * @retval 0 Virtual wire transmitted.
  * @retval -EIO General input / output error, failed to send over the bus.
  * @retval -EINVAL Invalid signal.
- * @retval -ETIMEDOUT Timeout waiting for eSPI controller to process the VW.
+ * @retval -ETIMEDOUT eSPI controller did not read the virtual wire within the driver timeout.
  */
 __syscall int espi_send_vwire(const struct device *dev,
 			      enum espi_vwire_signal signal,
@@ -1292,12 +1338,33 @@ static inline int espi_remove_callback(const struct device *dev,
 /**
  * @brief Control eSPI interrupts.
  *
- * This routine provides a method for eSPI driver clients to enable/disable
- * eSPI driver blocks interrupts.
+ * This routine enables and disables the interrupt events of the eSPI driver: the eSPI bus and
+ * channel events, and the events of the eSPI peripheral channel hardware blocks.
  *
- * If the eSPI driver does not enable interrupts during driver initialization,
- * eSPI driver clients need to enable interrupts explicitly after eSPI configuration and
- * and after eSPI bus reset event.
+ * Each call sets the complete set of enabled events. In both bitmaps, a bit set to 1 enables
+ * the corresponding event and a bit set to 0 disables it; the new set replaces the previous
+ * one. To disable some events and keep the others enabled, pass the events to keep enabled.
+ *
+ * Default interrupt policy: during initialization, the driver enables the interrupts of the
+ * eSPI hardware blocks that are enabled in devicetree. Clients can change the enabled set at
+ * runtime with this routine.
+ *
+ * Enabling and disabling take effect when this routine returns:
+ * - An enabled event whose hardware status is already pending is delivered immediately,
+ *   without waiting for a new event.
+ * - Disabling an event stops its delivery. Hardware status that becomes pending while the
+ *   event is disabled is kept where the hardware latches it, and is delivered once the event
+ *   is enabled again.
+ * - Edge or level behavior is a property of each hardware source. A level source that stays
+ *   asserted is delivered again after it is enabled; an edge source is delivered once per
+ *   latched edge. Some sources stay asserted until serviced, for example the ACPI output
+ *   buffer empty event; how the driver avoids their repeated delivery is driver specific.
+ *
+ * This routine selects which events are delivered, not how they are reported: each callback
+ * receives a struct espi_event whose fields identify the source of the event.
+ *
+ * After an eSPI bus reset, a client that changed the enabled set at runtime applies it again
+ * from its @ref ESPI_BUS_RESET callback.
  *
  * @code
  * +---------+        +---------+     +------+          +---------+   +---------+
@@ -1333,10 +1400,9 @@ static inline int espi_remove_callback(const struct device *dev,
  * @endcode
  *
  * @param dev Pointer to the device structure for the driver instance.
- * @param espi_flags the bitmap to select generic eSPI interrupt events.
- * @param espi_vendor_flags the bitmap to select any vendor-specific eSPI interrupt events.
- *
- * Note: For both cases a 1 enables the corresponding interrupt event, and 0 disables it.
+ * @param espi_flags Bitmap of generic eSPI interrupt events, see @ref espi_interrupt_flags.
+ * @param espi_vendor_flags Bitmap of vendor-specific interrupt events, defined and documented
+ *        by the eSPI driver vendor. 0 selects no vendor-specific event.
  *
  * @retval 0 If successful.
  * @retval -EIO General input / output error, failed to configure device.

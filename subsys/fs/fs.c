@@ -18,6 +18,9 @@
 #include <zephyr/sys/minmax.h>
 
 #include <zephyr/logging/log.h>
+
+#include "fs_internal.h"
+
 LOG_MODULE_REGISTER(fs, CONFIG_FS_LOG_LEVEL);
 
 /* list of mounted file systems */
@@ -78,8 +81,7 @@ static const struct fs_file_system_t *fs_type_get(int type)
 	return (ep != NULL) ? ep->fstp : NULL;
 }
 
-static int fs_get_mnt_point(struct fs_mount_t **mnt_pntp,
-			    const char *name, size_t *match_len)
+int fs_get_mnt_point(struct fs_mount_t **mnt_pntp, const char *name, size_t *match_len)
 {
 	struct fs_mount_t *mnt_p = NULL, *itr;
 	size_t longest_match = 0;
@@ -670,6 +672,40 @@ int fs_stat(const char *abs_path, struct fs_dirent *entry)
 	}
 	return rc;
 }
+
+#if defined(CONFIG_FILE_SYSTEM_GETATTR)
+int fs_getattr(const char *abs_path, struct fs_attr *attr)
+{
+	struct fs_mount_t *mp;
+	int rc;
+	size_t mp_len;
+
+	if ((abs_path == NULL) || (abs_path[0] != '/') || (attr == NULL)) {
+		LOG_ERR("invalid file or dir name!!");
+		return -EINVAL;
+	}
+
+	rc = fs_get_mnt_point(&mp, abs_path, &mp_len);
+	if (rc < 0) {
+		LOG_ERR("mount point not found!!");
+		return rc;
+	}
+
+	CHECKIF(mp->fs->getattr == NULL) {
+		return -ENOTSUP;
+	}
+
+	memset(attr, 0, sizeof(*attr));
+
+	rc = mp->fs->getattr(mp, abs_path, attr);
+	if (rc < 0) {
+		LOG_ERR("failed to get file or dir attributes (%d)", rc);
+		return rc;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_FILE_SYSTEM_GETATTR */
 
 int fs_statvfs(const char *abs_path, struct fs_statvfs *stat)
 {

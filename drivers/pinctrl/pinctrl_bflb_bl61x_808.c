@@ -109,7 +109,7 @@ void pinctrl_bflb_configure_clk_out(pinctrl_soc_pin_t pin)
 
 #if defined(CONFIG_SOC_SERIES_BL61X)
 /* On BL616, 3 pads:
- * SF1: Embedded pad, io3 to io0 and io2 to cs swaps, not provided, keep as default
+ * SF1: Embedded pad, io3 to io0 and io2 to cs swaps.
  * SF2: External pad, io3 to io0 swap.
  * SF3: External pad, No swap.
  */
@@ -130,11 +130,33 @@ void pinctrl_bflb_configure_sf_pads(pinctrl_soc_pin_t pin)
 			}
 			sys_write32(tmp, GLB_BASE + GLB_PARM_CFG0_OFFSET);
 		}
+	} else if (funinst == BFLB_PINMUX_FUN_INST_sf1) {
+		if (sig == BFLB_PINMUX_SIGNAL_d0 && (real_pin == 40 || real_pin == 37)) {
+			tmp = sys_read32(GLB_BASE + GLB_PARM_CFG0_OFFSET);
+			if (real_pin == 37) {
+				tmp &= ~GLB_SWAP_SFLASH_IO_3_IO_0_MSK;
+			} else {
+				tmp |= GLB_SWAP_SFLASH_IO_3_IO_0_MSK;
+			}
+			sys_write32(tmp, GLB_BASE + GLB_PARM_CFG0_OFFSET);
+		} else if (sig == BFLB_PINMUX_SIGNAL_cs && (real_pin == 39 || real_pin == 36)) {
+			tmp = sys_read32(GLB_BASE + GLB_PARM_CFG0_OFFSET);
+			if (real_pin == 36) {
+				tmp &= ~GLB_SWAP_SFLASH_IO_2_CS_MSK;
+			} else {
+				tmp |= GLB_SWAP_SFLASH_IO_2_CS_MSK;
+			}
+			sys_write32(tmp, GLB_BASE + GLB_PARM_CFG0_OFFSET);
+		} else {
+			/* All cases are handled */
+		}
+	} else {
+		/* All cases are handled */
 	}
 }
 #elif defined(CONFIG_SOC_SERIES_BL616CL)
 /* On BL616CL, 3 pads:
- * SF1: Embedded pad, io3 to io0 and io2 to cs swaps, not provided, keep as default
+ * SF1: Embedded pad, io3 to io0 and io2 to cs swaps.
  * SF2: External pad, io3 to io0 swap.
  * SF3: External pad, No swap.
  */
@@ -155,16 +177,53 @@ void pinctrl_bflb_configure_sf_pads(pinctrl_soc_pin_t pin)
 			}
 			sys_write32(tmp, GLB_BASE + GLB_PARM_CFG0_OFFSET);
 		}
+	} else if (funinst == BFLB_PINMUX_FUN_INST_sf1) {
+		if (sig == BFLB_PINMUX_SIGNAL_d0 && (real_pin == 42 || real_pin == 39)) {
+			tmp = sys_read32(GLB_BASE + GLB_PARM_CFG0_OFFSET);
+			if (real_pin == 39) {
+				tmp &= ~GLB_SWAP_SFLASH_IO_3_IO_0_MSK;
+			} else {
+				tmp |= GLB_SWAP_SFLASH_IO_3_IO_0_MSK;
+			}
+			sys_write32(tmp, GLB_BASE + GLB_PARM_CFG0_OFFSET);
+		} else if (sig == BFLB_PINMUX_SIGNAL_cs && (real_pin == 41 || real_pin == 38)) {
+			tmp = sys_read32(GLB_BASE + GLB_PARM_CFG0_OFFSET);
+			if (real_pin == 38) {
+				tmp &= ~GLB_SWAP_SFLASH_IO_2_CS_MSK;
+			} else {
+				tmp |= GLB_SWAP_SFLASH_IO_2_CS_MSK;
+			}
+			sys_write32(tmp, GLB_BASE + GLB_PARM_CFG0_OFFSET);
+		} else {
+			/* All cases are handled */
+		}
+	} else {
+		/* All cases are handled */
 	}
 }
 #elif defined(CONFIG_SOC_SERIES_BL808)
 /* On BL808, 2 pads:
- * SF1: Embedded pad, io3 to io0 swap, not provided, keep as default
+ * SF1: Embedded pad, io3 to io0 swap.
  * SF2: External pad, no swap
  */
 void pinctrl_bflb_configure_sf_pads(pinctrl_soc_pin_t pin)
 {
-	/* Nothing to do */
+	uint8_t funinst = (pin >> BFLB_PINMUX_FUN_INST_POS) & BFLB_PINMUX_FUN_INST_MASK;
+	uint8_t sig = BFLB_PINMUX_GET_SIGNAL(pin);
+	uint8_t real_pin = BFLB_PINMUX_GET_PIN(pin);
+	uint32_t tmp;
+
+	if (funinst == BFLB_PINMUX_FUN_INST_sf1) {
+		if (sig == BFLB_PINMUX_SIGNAL_d0 && (real_pin == 48 || real_pin == 51)) {
+			tmp = sys_read32(GLB_BASE + GLB_PARM_CFG0_OFFSET);
+			if (real_pin == 48) {
+				tmp &= ~GLB_SWAP_SFLASH_IO_3_IO_0_MSK;
+			} else {
+				tmp |= GLB_SWAP_SFLASH_IO_3_IO_0_MSK;
+			}
+			sys_write32(tmp, GLB_BASE + GLB_PARM_CFG0_OFFSET);
+		}
+	}
 }
 #endif
 

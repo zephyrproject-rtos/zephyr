@@ -190,10 +190,6 @@ __weak void pm_state_set(enum pm_state state, uint8_t substate_id)
 		/* Radio domain into Sleep */
 		mcxw70_radio_lp_enter(0x1U);
 #endif
-		key = arch_pm_state_set_prepare();
-		CMC_EnterLowPowerMode(MCXW7_CMC_ADDR, &config);
-		arch_pm_state_set_finish(key);
-
 		break;
 	case PM_STATE_STANDBY:
 		/* Enable CORE VDD Voltage scaling. */
@@ -207,16 +203,17 @@ __weak void pm_state_set(enum pm_state state, uint8_t substate_id)
 		/* Deep Sleep regulator settings need the radio domain in Deep Sleep too */
 		mcxw70_radio_lp_enter(0x3U);
 #endif
-
-		key = arch_pm_state_set_prepare();
-		CMC_EnterLowPowerMode(MCXW7_CMC_ADDR, &config);
-		arch_pm_state_set_finish(key);
-
 		break;
 	default:
 		LOG_DBG("Unsupported power state %u", state);
-		break;
+		return;
 	}
+
+	key = arch_pm_state_set_prepare();
+	CMC_EnterLowPowerMode(MCXW7_CMC_ADDR, &config);
+	/* Do not leave the CMC low-power entry mode armed for ordinary idle WFI. */
+	CMC_SetClockMode(MCXW7_CMC_ADDR, kCMC_GateNoneClock);
+	arch_pm_state_set_finish(key);
 }
 
 /* Handle SOC specific activity after Low Power Mode Exit */

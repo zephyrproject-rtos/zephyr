@@ -321,7 +321,7 @@ int bt_le_adv_set_enable_legacy(struct bt_le_ext_adv *adv, bool enable)
 
 	bt_hci_cmd_state_set_init(buf, &state, adv->flags, BT_ADV_ENABLED, enable);
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADV_ENABLE, buf, NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADV_ENABLE, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
 	}
@@ -356,7 +356,7 @@ int bt_le_adv_set_enable_ext(struct bt_le_ext_adv *adv,
 
 	bt_hci_cmd_state_set_init(buf, &state, adv->flags, BT_ADV_ENABLED, enable);
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_EXT_ADV_ENABLE, buf, NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_EXT_ADV_ENABLE, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
 	}
@@ -374,9 +374,39 @@ int bt_le_adv_set_enable(struct bt_le_ext_adv *adv, bool enable)
 	return bt_le_adv_set_enable_legacy(adv, enable);
 }
 
+#define ADV_OPT_DECISION_ALL                                                                       \
+	(BT_LE_ADV_OPT_DECISION_PDUS | BT_LE_ADV_OPT_DECISION_ADVA | BT_LE_ADV_OPT_DECISION_ADI)
+
+static bool valid_adv_decision_param(const struct bt_le_adv_param *param)
+{
+	const uint32_t options = param->options;
+
+	if ((options & ADV_OPT_DECISION_ALL) == 0U) {
+		return true;
+	}
+
+	if (!IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) ||
+	    (options & BT_LE_ADV_OPT_DECISION_PDUS) == 0U ||
+	    (options & BT_LE_ADV_OPT_EXT_ADV) == 0U || param->peer != NULL) {
+		return false;
+	}
+
+	/* Anonymous advertising omits the address from all PDUs, including decision PDUs */
+	if ((options & BT_LE_ADV_OPT_DECISION_ADVA) != 0U &&
+	    (options & BT_LE_ADV_OPT_ANONYMOUS) != 0U) {
+		return false;
+	}
+
+	return true;
+}
+
 static bool valid_adv_ext_param(const struct bt_le_adv_param *param)
 {
 	const bool is_ext_adv = (param->options & BT_LE_ADV_OPT_EXT_ADV) != 0U;
+
+	if (!valid_adv_decision_param(param)) {
+		return false;
+	}
 
 	if (IS_ENABLED(CONFIG_BT_EXT_ADV) &&
 	    BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features)) {
@@ -568,7 +598,7 @@ static int hci_set_ad(uint16_t hci_op, const struct bt_ad *ad, size_t ad_len)
 		return err;
 	}
 
-	return bt_hci_cmd_send_sync(hci_op, buf, NULL);
+	return bt_hci_cmd_send_sync(hci_op, net_buf_take_plain(&buf), NULL);
 }
 
 static int hci_set_adv_ext_complete(struct bt_le_ext_adv *adv, uint16_t hci_op,
@@ -606,7 +636,7 @@ static int hci_set_adv_ext_complete(struct bt_le_ext_adv *adv, uint16_t hci_op,
 	set_data->op = BT_HCI_LE_EXT_ADV_OP_COMPLETE_DATA;
 	set_data->frag_pref = BT_HCI_LE_EXT_ADV_FRAG_DISABLED;
 
-	return bt_hci_cmd_send_sync(hci_op, buf, NULL);
+	return bt_hci_cmd_send_sync(hci_op, net_buf_take_plain(&buf), NULL);
 }
 
 static int hci_set_adv_ext_fragmented(struct bt_le_ext_adv *adv, uint16_t hci_op,
@@ -648,7 +678,7 @@ static int hci_set_adv_ext_fragmented(struct bt_le_ext_adv *adv, uint16_t hci_op
 			set_data->op = BT_HCI_LE_EXT_ADV_OP_INTERM_FRAG;
 		}
 
-		err = bt_hci_cmd_send_sync(hci_op, buf, NULL);
+		err = bt_hci_cmd_send_sync(hci_op, net_buf_take_plain(&buf), NULL);
 		if (err) {
 			return err;
 		}
@@ -761,7 +791,8 @@ static int hci_set_per_adv_data(const struct bt_le_ext_adv *adv,
 			set_data->op = BT_HCI_LE_EXT_ADV_OP_INTERM_FRAG;
 		}
 
-		err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PER_ADV_DATA, buf, NULL);
+		err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PER_ADV_DATA, net_buf_take_plain(&buf),
+					   NULL);
 		if (err) {
 			return err;
 		}
@@ -983,6 +1014,10 @@ static int adv_start_legacy(struct bt_le_ext_adv *adv,
 		return -EAGAIN;
 	}
 
+	if (!bt_dev_le_supported()) {
+		return -ENOTSUP;
+	}
+
 	if (!valid_adv_param(param)) {
 		return -EINVAL;
 	}
@@ -1057,7 +1092,7 @@ static int adv_start_legacy(struct bt_le_ext_adv *adv,
 
 	net_buf_add_mem(buf, &set_param, sizeof(set_param));
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADV_PARAM, buf, NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADV_PARAM, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
 	}
@@ -1214,6 +1249,18 @@ static int le_ext_adv_param_set(struct bt_le_ext_adv *adv,
 		props |= BT_HCI_LE_ADV_PROP_ANON;
 	}
 
+	if (param->options & BT_LE_ADV_OPT_DECISION_PDUS) {
+		props |= BT_HCI_LE_ADV_PROP_DECISION;
+	}
+
+	if (param->options & BT_LE_ADV_OPT_DECISION_ADVA) {
+		props |= BT_HCI_LE_ADV_PROP_DECISION_ADVA;
+	}
+
+	if (param->options & BT_LE_ADV_OPT_DECISION_ADI) {
+		props |= BT_HCI_LE_ADV_PROP_DECISION_ADI;
+	}
+
 	if (param->options & BT_LE_ADV_OPT_NOTIFY_SCAN_REQ) {
 		cp->scan_req_notify_enable = BT_HCI_LE_ADV_SCAN_REQ_ENABLE;
 	}
@@ -1256,7 +1303,7 @@ static int le_ext_adv_param_set(struct bt_le_ext_adv *adv,
 
 	cp->props = sys_cpu_to_le16(props);
 
-	err = bt_hci_cmd_send_sync(opcode, buf, &rsp);
+	err = bt_hci_cmd_send_sync(opcode, net_buf_take_plain(&buf), &rsp);
 	if (err) {
 		return err;
 	}
@@ -1320,6 +1367,10 @@ static int adv_start_ext(struct bt_le_ext_adv *adv,
 
 	if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
 		return -EAGAIN;
+	}
+
+	if (!bt_dev_le_supported()) {
+		return -ENOTSUP;
 	}
 
 	if (!valid_adv_param(param)) {
@@ -1500,6 +1551,13 @@ int bt_le_adv_stop(void)
 	return 0;
 }
 
+void bt_le_adv_free_conn(struct bt_le_ext_adv *adv)
+{
+	if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && atomic_test_bit(adv->flags, BT_ADV_CONNECTABLE)) {
+		le_adv_stop_free_conn(adv, 0);
+	}
+}
+
 #if defined(CONFIG_BT_EXT_ADV)
 int bt_le_ext_adv_get_info(const struct bt_le_ext_adv *adv,
 			   struct bt_le_ext_adv_info *info)
@@ -1545,6 +1603,12 @@ int bt_le_ext_adv_get_info(const struct bt_le_ext_adv *adv,
 	return 0;
 }
 
+static bool adv_decision_supported(const struct bt_le_adv_param *param)
+{
+	return !IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) ||
+	       (param->options & ADV_OPT_DECISION_ALL) == 0U || bt_le_decision_supported();
+}
+
 int bt_le_ext_adv_create(const struct bt_le_adv_param *param,
 			 const struct bt_le_ext_adv_cb *cb,
 			 struct bt_le_ext_adv **out_adv)
@@ -1554,6 +1618,10 @@ int bt_le_ext_adv_create(const struct bt_le_adv_param *param,
 
 	if (!atomic_test_bit(bt_dev.flags, BT_DEV_READY)) {
 		return -EAGAIN;
+	}
+
+	if (!bt_dev_le_supported()) {
+		return -ENOTSUP;
 	}
 
 	if (out_adv == NULL) {
@@ -1566,7 +1634,7 @@ int bt_le_ext_adv_create(const struct bt_le_adv_param *param,
 		return -EINVAL;
 	}
 
-	if (!adv_peer_addr_res_ok(param)) {
+	if (!adv_peer_addr_res_ok(param) || !adv_decision_supported(param)) {
 		return -ENOTSUP;
 	}
 
@@ -1601,7 +1669,7 @@ int bt_le_ext_adv_update_param(struct bt_le_ext_adv *adv,
 		return -EINVAL;
 	}
 
-	if (!adv_peer_addr_res_ok(param)) {
+	if (!adv_peer_addr_res_ok(param) || !adv_decision_supported(param)) {
 		return -ENOTSUP;
 	}
 
@@ -1633,6 +1701,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 			const struct bt_le_ext_adv_start_param *param)
 {
 	struct bt_conn *conn = NULL;
+	int addr_err = 0;
 	int err;
 
 	if (adv == NULL) {
@@ -1666,7 +1735,7 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		    (!atomic_test_and_clear_bit(adv->flags, BT_ADV_RANDOM_ADDR_UPDATED) ||
 		     atomic_test_bit(adv->flags, BT_PER_ADV_ENABLED) ||
 		     !atomic_test_bit(adv->flags, BT_ADV_RPA_VALID))) {
-			bt_id_set_adv_private_addr(adv, adv->options);
+			addr_err = bt_id_set_adv_private_addr(adv, adv->options);
 		}
 	} else {
 		if (!atomic_test_bit(adv->flags, BT_ADV_USE_IDENTITY) &&
@@ -1674,11 +1743,26 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 		     atomic_test_bit(adv->flags, BT_PER_ADV_ENABLED) ||
 		     (IS_ENABLED(CONFIG_BT_PRIVACY) &&
 		      !atomic_test_bit(adv->flags, BT_ADV_RPA_VALID)))) {
-			bt_id_set_adv_private_addr(adv, adv->options);
+			addr_err = bt_id_set_adv_private_addr(adv, adv->options);
 		}
 	}
 
-	err = bt_le_adv_set_enable_ext(adv, true, param);
+	/* A Resolvable Tag generated for another address would let observers link the two
+	 * addresses.
+	 */
+	err = 0;
+	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING) && bt_le_decision_tag_in_use(adv)) {
+		if (addr_err != 0) {
+			err = addr_err;
+		} else {
+			err = bt_le_decision_data_sync(adv);
+		}
+	}
+
+	if (err == 0) {
+		err = bt_le_adv_set_enable_ext(adv, true, param);
+	}
+
 	if (err) {
 		LOG_ERR("Failed to start advertiser");
 		if (IS_ENABLED(CONFIG_BT_PERIPHERAL) && conn) {
@@ -1786,9 +1870,13 @@ int bt_le_ext_adv_delete(struct bt_le_ext_adv *adv)
 	cp = net_buf_add(buf, sizeof(*cp));
 	cp->handle = adv->handle;
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_REMOVE_ADV_SET, buf, NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_REMOVE_ADV_SET, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_DECISION_BASED_ADV_FILTERING)) {
+		bt_le_decision_data_clear(adv);
 	}
 
 	adv_delete(adv);
@@ -1905,7 +1993,7 @@ int bt_le_per_adv_set_param(struct bt_le_ext_adv *adv,
 	}
 #endif /* CONFIG_BT_PER_ADV_RSP */
 
-	err = bt_hci_cmd_send_sync(opcode, buf, NULL);
+	err = bt_hci_cmd_send_sync(opcode, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
 	}
@@ -1991,7 +2079,7 @@ int bt_le_per_adv_update_did(const struct bt_le_ext_adv *adv)
 	cp->handle = adv->handle;
 	cp->op = BT_HCI_LE_EXT_ADV_OP_UNCHANGED_DATA;
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PER_ADV_DATA, buf, NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PER_ADV_DATA, net_buf_take_plain(&buf), NULL);
 }
 
 int bt_le_per_adv_set_subevent_data(const struct bt_le_ext_adv *adv, uint8_t num_subevents,
@@ -2039,7 +2127,8 @@ int bt_le_per_adv_set_subevent_data(const struct bt_le_ext_adv *adv, uint8_t num
 		net_buf_add_mem(buf, params[i].data->data, params[i].data->len);
 	}
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PER_ADV_SUBEVENT_DATA, buf, NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PER_ADV_SUBEVENT_DATA,
+				    net_buf_take_plain(&buf), NULL);
 }
 
 static int bt_le_per_adv_enable(struct bt_le_ext_adv *adv, bool enable)
@@ -2091,7 +2180,7 @@ static int bt_le_per_adv_enable(struct bt_le_ext_adv *adv, bool enable)
 	bt_hci_cmd_state_set_init(buf, &state, adv->flags,
 				  BT_PER_ADV_ENABLED, enable);
 
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PER_ADV_ENABLE, buf, NULL);
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_PER_ADV_ENABLE, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
 	}
@@ -2324,8 +2413,8 @@ int bt_le_per_adv_set_info_transfer(const struct bt_le_ext_adv *adv,
 	cp->adv_handle = adv->handle;
 	cp->service_data = sys_cpu_to_le16(service_data);
 
-	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_PER_ADV_SET_INFO_TRANSFER, buf,
-				    NULL);
+	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_PER_ADV_SET_INFO_TRANSFER,
+				    net_buf_take_plain(&buf), NULL);
 }
 #endif /* CONFIG_BT_PER_ADV_SYNC_TRANSFER_SENDER */
 #endif /* CONFIG_BT_PER_ADV */

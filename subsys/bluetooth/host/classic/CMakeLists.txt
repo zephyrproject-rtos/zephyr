@@ -6,12 +6,15 @@ zephyr_library()
 zephyr_library_link_libraries(subsys__bluetooth)
 
 zephyr_library_sources_ifdef(CONFIG_BT_A2DP             a2dp.c a2dp_codec_sbc.c)
+zephyr_library_sources_ifdef(CONFIG_BT_ATT_BR           att_br.c)
 zephyr_library_sources_ifdef(CONFIG_BT_AVDTP            avdtp.c)
 zephyr_library_sources_ifdef(CONFIG_BT_AVRCP            avrcp.c)
 zephyr_library_sources_ifdef(CONFIG_BT_AVCTP            avctp.c)
 zephyr_library_sources_ifdef(CONFIG_BT_RFCOMM           rfcomm.c)
 zephyr_library_sources_ifdef(CONFIG_BT_BIP              bip.c)
 zephyr_library_sources_ifdef(CONFIG_BT_MAP              map.c)
+zephyr_library_sources_ifdef(CONFIG_BT_FTP              ftp.c)
+zephyr_library_sources_ifdef(CONFIG_BT_OPP              opp.c)
 
 zephyr_library_sources_ifdef(
   CONFIG_BT_CLASSIC
@@ -69,5 +72,3 @@ if(CONFIG_BT_OBEX_AUTH)
   message(WARNING "CONFIG_BT_OBEX_AUTH: OBEX uses MD5 for authentication, which is "
                   "cryptographically weak.")
 endif()
-
-zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)

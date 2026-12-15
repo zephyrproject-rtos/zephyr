@@ -11,6 +11,7 @@
 #include <zephyr/drivers/virtio/virtqueue.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/byteorder.h>
 #include "eth.h"
 
 #define DT_DRV_COMPAT virtio_net
@@ -87,6 +88,21 @@ enum _virtio_net_hdr_gso_types {
 
 #define VIRTIO_NET_BUFLEN                                                                          \
 	(NET_ETH_MAX_FRAME_SIZE + sizeof(struct _virtio_net_hdr))
+
+#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+/* Room for a block and its link layer header */
+#define VIRTIO_NET_TX_FRAME_LEN                                                                    \
+	MAX(NET_ETH_MAX_FRAME_SIZE,                                                                \
+	    CONFIG_ETH_VIRTIO_NET_USO_MAX_SIZE + sizeof(struct net_eth_vlan_hdr))
+#else
+#define VIRTIO_NET_TX_FRAME_LEN NET_ETH_MAX_FRAME_SIZE
+#endif
+
+#define VIRTIO_NET_TX_BUFLEN (VIRTIO_NET_TX_FRAME_LEN + sizeof(struct _virtio_net_hdr))
+
+/* Largest number of segments that a Linux host takes in one block */
+#define VIRTIO_NET_USO_MAX_SEGMENTS 128
+
 /* virtqueue pairs are numbered from 1 upwards */
 /* convert pair number to virtqueue index */
 #define VIRTQ_RX(n) ((n - 1) * 2)
@@ -106,25 +122,18 @@ struct _rx_cb_data {
 
 struct virtnet_data {
 	const struct device *dev;
+	struct virtq vqs[2];
 	struct net_if *iface;
 	const struct _virtio_net_config *virtio_devcfg;
 	uint8_t mac[6];
+	struct k_sem tx_sem; /* given while the device does not use txb */
 	struct _rx_cb_data rx_cb_data[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS];
-	uint8_t txb[VIRTIO_NET_BUFLEN];
+#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+	bool uso; /* the device splits UDP blocks */
+#endif
+	uint8_t txb[VIRTIO_NET_TX_BUFLEN] __aligned(__alignof__(struct _virtio_net_hdr));
 	uint8_t rxb[CONFIG_ETH_VIRTIO_NET_RX_BUFFERS][VIRTIO_NET_BUFLEN];
 };
-
-static uint16_t virtnet_enum_queues_cb(uint16_t q_index, uint16_t q_size_max, void *priv)
-{
-	ARG_UNUSED(q_size_max);
-	ARG_UNUSED(priv);
-
-	if (q_index % 2 == 0) { /* receiving virtqueue (even-numbered) */
-		return CONFIG_ETH_VIRTIO_NET_RX_BUFFERS;
-	} else {
-		return 1;
-	}
-}
 
 static enum ethernet_hw_caps virtnet_get_capabilities(const struct device *dev __unused,
 						     struct net_if *iface __unused)
@@ -133,27 +142,132 @@ static enum ethernet_hw_caps virtnet_get_capabilities(const struct device *dev _
 	       ETHERNET_LINK_2500BASE | ETHERNET_LINK_5000BASE;
 }
 
+static void virtnet_tx_cb(void *priv, uint32_t len)
+{
+	struct virtnet_data *data = priv;
+
+	ARG_UNUSED(len);
+
+	k_sem_give(&data->tx_sem);
+}
+
+#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+static void virtnet_negotiate_uso(const struct device *vdev, struct virtnet_data *data)
+{
+	if (!virtio_read_device_feature_bit(vdev, VIRTIO_NET_F_CSUM) ||
+	    !virtio_read_device_feature_bit(vdev, VIRTIO_NET_F_HOST_USO)) {
+		return;
+	}
+
+	/* HOST_USO may only be accepted together with CSUM */
+	if (virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_CSUM, true) != 0) {
+		return;
+	}
+
+	data->uso = virtio_write_driver_feature_bit(vdev, VIRTIO_NET_F_HOST_USO, true) == 0;
+}
+
+static uint32_t virtnet_sum_be16(uint32_t sum, const uint8_t *bytes, size_t len)
+{
+	for (size_t i = 0U; i < len; i += sizeof(uint16_t)) {
+		sum += sys_get_be16(&bytes[i]);
+	}
+
+	return sum;
+}
+
+/* Describe the block in the frame to the device. The device needs the sum of
+ * the pseudo header in the checksum field, and completes it for every segment.
+ */
+static int virtnet_fill_uso_hdr(struct net_pkt *pkt, struct _virtio_net_hdr *hdr, uint8_t *frame,
+				size_t len)
+{
+	size_t l3 = sizeof(struct net_eth_hdr);
+	uint16_t ptype = sys_get_be16(&frame[l3 - sizeof(uint16_t)]);
+	const uint8_t *addrs;
+	size_t addrs_len;
+	uint32_t sum;
+	size_t l4;
+
+	if (ptype == NET_ETH_PTYPE_VLAN) {
+		l3 = sizeof(struct net_eth_vlan_hdr);
+	}
+
+	l4 = l3 + net_pkt_ip_hdr_len(pkt) + net_pkt_ip_opts_len(pkt);
+	if (l4 + sizeof(struct net_udp_hdr) >= len) {
+		return -EINVAL;
+	}
+
+	if (net_pkt_family(pkt) == NET_AF_INET6) {
+		addrs = &frame[l3 + offsetof(struct net_ipv6_hdr, src)];
+		addrs_len = 2U * sizeof(struct net_in6_addr);
+	} else {
+		addrs = &frame[l3 + offsetof(struct net_ipv4_hdr, src)];
+		addrs_len = 2U * sizeof(struct net_in_addr);
+	}
+
+	sum = virtnet_sum_be16(NET_IPPROTO_UDP + (len - l4), addrs, addrs_len);
+	while ((sum >> 16) != 0U) {
+		sum = (sum & 0xffffU) + (sum >> 16);
+	}
+
+	sys_put_be16(sum, &frame[l4 + offsetof(struct net_udp_hdr, chksum)]);
+
+	hdr->flags = VIRTIO_NET_HDR_F_NEEDS_CSUM;
+	hdr->gso_type = VIRTIO_NET_HDR_GSO_UDP_L4;
+	hdr->hdr_len = sys_cpu_to_le16(l4 + sizeof(struct net_udp_hdr));
+	hdr->gso_size = sys_cpu_to_le16(net_pkt_gso_size(pkt));
+	hdr->csum_start = sys_cpu_to_le16(l4);
+	hdr->csum_offset = sys_cpu_to_le16(offsetof(struct net_udp_hdr, chksum));
+
+	return 0;
+}
+#endif /* CONFIG_ETH_VIRTIO_NET_USO */
+
 static int virtnet_send(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct virtnet_config *config = dev->config;
 	struct virtnet_data *data = dev->data;
+	struct _virtio_net_hdr *hdr = (struct _virtio_net_hdr *)data->txb;
+	uint8_t *frame = data->txb + sizeof(*hdr);
+	bool is_block = net_pkt_gso_type(pkt) != NET_GSO_NONE;
 	size_t len = net_pkt_get_len(pkt);
 
-	if (len > NET_ETH_MAX_FRAME_SIZE) {
+	if (len > (is_block ? VIRTIO_NET_TX_FRAME_LEN : NET_ETH_MAX_FRAME_SIZE)) {
 		return -EMSGSIZE;
 	}
 
-	if (net_pkt_read(pkt, data->txb + sizeof(struct _virtio_net_hdr), len)) {
+	/* The device reads txb until it returns the previous frame */
+	k_sem_take(&data->tx_sem, K_FOREVER);
+
+	if (net_pkt_read(pkt, frame, len)) {
 		LOG_ERR("could not read contents of packet to be sent");
+		k_sem_give(&data->tx_sem);
 		return -EIO;
 	}
 
-	struct virtq *vq = virtio_get_virtqueue(config->vdev, VIRTQ_TX(1));
-	struct virtq_buf vqbuf[] = {
-		{.addr = data->txb, .len = sizeof(struct _virtio_net_hdr) + len}};
+	(void)memset(hdr, 0, sizeof(*hdr));
 
-	if (virtq_add_buffer_chain(vq, vqbuf, 1, 1, NULL, NULL, K_FOREVER)) {
+#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+	if (is_block) {
+		int ret = virtnet_fill_uso_hdr(pkt, hdr, frame, len);
+
+		if (ret < 0) {
+			k_sem_give(&data->tx_sem);
+			return ret;
+		}
+	}
+#endif
+
+	struct virtq *vq = &data->vqs[VIRTQ_TX(1)];
+	struct virtq_buf vqbuf[] = {
+		{.addr = data->txb, .len = sizeof(*hdr) + len}};
+
+	if (virtq_add_buffer_chain(vq, vqbuf, 1, 1, virtnet_tx_cb, data, K_FOREVER)) {
 		LOG_ERR("could not send packet");
+		k_sem_give(&data->tx_sem);
 		return -EIO;
 	}
 	virtio_notify_virtqueue(config->vdev, VIRTQ_TX(1));
@@ -166,23 +280,34 @@ void virtnet_rx_cb(void *priv, uint32_t len)
 	struct virtnet_data *data = p->data;
 	uint16_t buf_no = p->buf_no;
 	const struct virtnet_config *config = data->dev->config;
-	struct virtq *vq = virtio_get_virtqueue(config->vdev, VIRTQ_RX(1));
+	struct virtq *vq = &data->vqs[VIRTQ_RX(1)];
 
-	len -= sizeof(struct _virtio_net_hdr);
-	struct net_pkt *pkt =
-		net_pkt_rx_alloc_with_buffer(data->iface, len, NET_AF_UNSPEC, 0, K_FOREVER);
-
-	if (pkt == NULL) {
-		LOG_ERR("received packet, but could not pass it to the operating system");
-	} else if (net_pkt_write(pkt, &(data->rxb[buf_no][sizeof(struct _virtio_net_hdr)]), len)) {
-		LOG_ERR("could not copy entire received packet");
-		net_pkt_unref(pkt);
-	} else if (net_recv_data(data->iface, pkt)) {
-		LOG_ERR("operating system failed to receive packet");
-		net_pkt_unref(pkt);
+	/*
+	 * used_len is controlled by the device. Reject lengths that would
+	 * underflow the header subtraction or read past rxb, but still requeue
+	 * the buffer below so the RX queue keeps working.
+	 */
+	if (len <= sizeof(struct _virtio_net_hdr) || len > VIRTIO_NET_BUFLEN) {
+		LOG_ERR("invalid RX used_len %u", len);
 	} else {
-		/* Packet received correctly, no error */
+		len -= sizeof(struct _virtio_net_hdr);
+		struct net_pkt *pkt =
+			net_pkt_rx_alloc_with_buffer(data->iface, len, NET_AF_UNSPEC, 0, K_FOREVER);
+
+		if (pkt == NULL) {
+			LOG_ERR("received packet, but could not pass it to the operating system");
+		} else if (net_pkt_write(pkt, &(data->rxb[buf_no][sizeof(struct _virtio_net_hdr)]),
+					 len)) {
+			LOG_ERR("could not copy entire received packet");
+			net_pkt_unref(pkt);
+		} else if (net_recv_data(data->iface, pkt)) {
+			LOG_ERR("operating system failed to receive packet");
+			net_pkt_unref(pkt);
+		} else {
+			/* Packet received correctly, no error */
+		}
 	}
+
 	struct virtq_buf vqbuf[] = {{.addr = &(data->rxb[buf_no]), .len = VIRTIO_NET_BUFLEN}};
 
 	virtq_add_buffer_chain(vq, vqbuf, 1, 0, virtnet_rx_cb, priv, K_FOREVER);
@@ -193,12 +318,24 @@ static void virtnet_if_init(struct net_if *iface)
 {
 	ethernet_init(iface);
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct virtnet_data *data = dev->data;
 	const struct virtnet_config *config = dev->config;
 
 	data->iface = iface;
 	net_if_set_link_addr(iface, data->mac, sizeof(data->virtio_devcfg->mac), NET_LINK_ETHERNET);
-	struct virtq *vq = virtio_get_virtqueue(config->vdev, VIRTQ_RX(1));
+
+#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+	if (data->uso) {
+		net_if_set_gso_limits(iface, BIT(NET_GSO_UDP_L4),
+				      CONFIG_ETH_VIRTIO_NET_USO_MAX_SIZE,
+				      VIRTIO_NET_USO_MAX_SEGMENTS);
+	}
+#endif
+
+	struct virtq *vq = &data->vqs[VIRTQ_RX(1)];
 
 	for (int i = 0; i < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS; i++) {
 		data->rx_cb_data[i].data = data;
@@ -215,36 +352,63 @@ static void virtnet_if_init(struct net_if *iface)
 
 static int virtnet_dev_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct virtnet_config *config = dev->config;
 	struct virtnet_data *data = dev->data;
+	int ret;
+
+	k_sem_init(&data->tx_sem, 1, 1);
 
 	(void)net_eth_mac_load(&config->mcfg, data->mac);
 
-	data->virtio_devcfg = virtio_get_device_specific_config(config->vdev);
+	data->virtio_devcfg = virtio_get_device_specific_config(config->vdev, NULL);
 	if (data->virtio_devcfg == NULL) {
 		LOG_ERR("could not get config struct");
 	}
+
+#if defined(CONFIG_ETH_VIRTIO_NET_USO)
+	virtnet_negotiate_uso(config->vdev, data);
+#endif
+
 	if (virtio_commit_feature_bits(config->vdev)) {
 		LOG_ERR("could not commit feature bits");
 	}
 	LOG_DBG("MAC address is %02x:%02x:%02x:%02x:%02x:%02x", data->mac[0], data->mac[1],
 		data->mac[2], data->mac[3], data->mac[4], data->mac[5]);
 
-	virtio_init_virtqueues(config->vdev, 2, virtnet_enum_queues_cb, NULL);
+	ret = virtio_init_virtqueues(config->vdev, data->vqs, 2);
+	if (ret != 0) {
+		LOG_ERR("could not initialize virtqueues");
+		return ret;
+	}
+	/* every receive buffer and the transmit buffer take a descriptor */
+	if ((data->vqs[VIRTQ_RX(1)].num < CONFIG_ETH_VIRTIO_NET_RX_BUFFERS) ||
+	    (data->vqs[VIRTQ_TX(1)].num < 1U)) {
+		LOG_ERR("virtqueues are too small");
+		return -ENOTSUP;
+	}
 	virtio_finalize_init(config->vdev);
 
 	return 0;
 }
 
-static const struct ethernet_api virtnet_api = {
+static DEVICE_API(ethernet, virtnet_api) = {
 	.iface_api.init = virtnet_if_init,
 	.get_capabilities = virtnet_get_capabilities,
 	.send = virtnet_send,
 };
 
 #define VIRTIO_NET_DEFINE(inst)                                                                    \
+	VIRTQ_STORAGE_DEFINE(virtnet_rxq_##inst, CONFIG_ETH_VIRTIO_NET_RX_BUFFERS);                \
+	VIRTQ_STORAGE_DEFINE(virtnet_txq_##inst, 1);                                               \
 	static struct virtnet_data virtnet_data_##inst = {                                         \
 		.dev = DEVICE_DT_INST_GET(inst),                                                   \
+		.vqs = {                                                                           \
+			[VIRTQ_RX(1)] = VIRTQ_INITIALIZER(virtnet_rxq_##inst,                      \
+							  CONFIG_ETH_VIRTIO_NET_RX_BUFFERS),       \
+			[VIRTQ_TX(1)] = VIRTQ_INITIALIZER(virtnet_txq_##inst, 1),                  \
+		},                                                                                 \
 	};                                                                                         \
 	static const struct virtnet_config virtnet_config_##inst = {                               \
 		.vdev = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                       \

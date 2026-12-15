@@ -152,12 +152,12 @@ static void ili98xx_dsi_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = cfg->width;
 	capabilities->y_resolution = cfg->height;
-	capabilities->supported_pixel_formats = cfg->pixel_format;
+	capabilities->supported_pixel_formats = cfg->supported_pixel_formats;
 	capabilities->current_pixel_format = cfg->pixel_format;
 }
 
 static int ili98xx_dsi_set_pixel_format(const struct device *dev,
-					const enum display_pixel_format pixel_format)
+					const pixel_format_t pixel_format)
 {
 	const struct ili98xx_dsi_config *cfg = dev->config;
 
@@ -169,9 +169,16 @@ static int ili98xx_dsi_set_pixel_format(const struct device *dev,
 	return -ENOTSUP;
 }
 
+static int ili98xx_dsi_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			     const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, ili98xx_dsi_api) = {
 	.blanking_on = ili98xx_dsi_blanking_on,
 	.blanking_off = ili98xx_dsi_blanking_off,
+	.write = ili98xx_dsi_write,
 	.set_pixel_format = ili98xx_dsi_set_pixel_format,
 	.get_capabilities = ili98xx_dsi_get_capabilities,
 };
@@ -211,7 +218,7 @@ static int ili98xx_dsi_init(const struct device *dev)
 	}
 
 	mdev.data_lanes = cfg->data_lanes;
-	mdev.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_LPM;
+	mdev.mode_flags = cfg->mode_flags;
 	mdev.timings.hactive = cfg->width;
 	mdev.timings.hbp = ILI98XX_DSI_HBP;
 	mdev.timings.hfp = ILI98XX_DSI_HFP;
@@ -247,7 +254,13 @@ static int ili98xx_dsi_init(const struct device *dev)
 
 #define INST_DT_ILI98XX_DSI(n, t) DT_INST(n, ilitek_ili##t)
 
+#define INST_DT_ILI98XX_INIT_SEQ(n, t) \
+	CONCAT(DT_STRING_TOKEN(INST_DT_ILI98XX_DSI(n, t), init_seq_name), _dsi_regs_init)
+
 #define ILI98XX_DSI_INIT(n, t)                                                                     \
+	static const pixel_format_t ili##t##_dsi_formats_##n[] = {                                \
+		DT_PROP(INST_DT_ILI98XX_DSI(n, t), pixel_format), 0};                              \
+	extern int INST_DT_ILI98XX_INIT_SEQ(n, t)(const struct device *dev);                       \
 	static const struct ili98xx_dsi_config ili##t##_dsi_config_##n = {                         \
 		.mipi_dsi = DEVICE_DT_GET(DT_PARENT(INST_DT_ILI98XX_DSI(n, t))),                   \
 		.reset = GPIO_DT_SPEC_GET_OR(INST_DT_ILI98XX_DSI(n, t), reset_gpios, {0}),         \
@@ -257,7 +270,13 @@ static int ili98xx_dsi_init(const struct device *dev)
 		.height = DT_PROP(INST_DT_ILI98XX_DSI(n, t), height),                              \
 		.channel = DT_REG_ADDR(INST_DT_ILI98XX_DSI(n, t)),                                 \
 		.pixel_format = DT_PROP(INST_DT_ILI98XX_DSI(n, t), pixel_format),                  \
-		.regs_init_fn = ili##t##_dsi_regs_init,                                            \
+		.supported_pixel_formats = ili##t##_dsi_formats_##n, \
+		.mode_flags = MIPI_DSI_MODE_VIDEO |                                                \
+			COND_CODE_0(DT_PROP(INST_DT_ILI98XX_DSI(n, t), hp_mode),                   \
+				(MIPI_DSI_MODE_LPM), (0)) |                                        \
+			COND_CODE_1(DT_PROP(INST_DT_ILI98XX_DSI(n, t), burst_mode),                \
+				(MIPI_DSI_MODE_VIDEO_BURST), (0)),                                 \
+		.regs_init_fn = INST_DT_ILI98XX_INIT_SEQ(n, t),                                    \
 	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_DEFINE(INST_DT_ILI98XX_DSI(n, t), ili98xx_dsi_init, NULL, NULL,                  \
@@ -268,11 +287,9 @@ static int ili98xx_dsi_init(const struct device *dev)
 	LISTIFY(DT_NUM_INST_STATUS_OKAY(ilitek_ili##t), ILI98XX_DSI_INIT, (;), t)
 
 #ifdef CONFIG_ILI9806E_DSI
-#include "display_ili9806e_dsi.h"
 DT_INST_FOREACH_ILI98XX_DSI_STATUS_OKAY(9806e);
 #endif
 
 #ifdef CONFIG_ILI9881C_DSI
-#include "display_ili9881c_dsi.h"
 DT_INST_FOREACH_ILI98XX_DSI_STATUS_OKAY(9881c);
 #endif

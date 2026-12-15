@@ -168,6 +168,7 @@
 				clocks = <&hfpll>;
 				endtx-stoptx-supported;
 				frame-timeout-supported;
+				max-speed = <4000000>;
 				status = "disabled";
 			};
 
@@ -269,9 +270,6 @@
 					status = "disabled";
 				};
 
-				/* Note: In the nRF Connect SDK the SoftDevice Controller
-				 * is added and set as the default Bluetooth Controller.
-				 */
 				bt_hci_controller: bt_hci_controller {
 					compatible = "zephyr,bt-hci-ll-sw-split";
 					status = "disabled";
@@ -701,6 +699,13 @@
 				};
 			};
 
+			reset: reset@10e000 {
+				compatible = "nordic,nrf-reset", "nordic,nrf-reset-reason";
+				reg = <0x10e000 0x1000>;
+				reset-reason-available;
+				status = "disabled";
+			};
+
 			comp: comparator@106000 {
 				/*
 				 * Use compatible "nordic,nrf-comp" to configure as COMP
@@ -782,6 +787,16 @@
 				status = "okay";
 			};
 		};
+
+#ifndef USE_NON_SECURE_ADDRESS_MAP
+		cracen: crypto@50048000 {
+			compatible = "nordic,nrf-cracen";
+			reg = <0x50048000 0x1000>, <0x51800000 0x1000>;
+			reg-names = "wrapper", "core";
+			interrupts = <72 NRF_DEFAULT_IRQ_PRIORITY>;
+			status = "disabled";
+		};
+#endif
 
 		nrf_mpc: memory@50041000 {
 			compatible = "nordic,nrf-mpc";

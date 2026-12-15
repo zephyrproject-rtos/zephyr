@@ -13,18 +13,10 @@
 
 #include "dns_internal.h"
 
-static inline uint16_t dns_strlen(const char *str)
-{
-	if (str == NULL) {
-		return 0;
-	}
-	return (uint16_t)strlen(str);
-}
-
 int dns_msg_pack_qname(uint16_t *len, uint8_t *buf, uint16_t size,
 		       const char *domain_name)
 {
-	uint16_t dn_size;
+	size_t dn_size;
 	uint16_t lb_start;
 	uint16_t lb_index;
 	uint16_t lb_size;
@@ -34,10 +26,11 @@ int dns_msg_pack_qname(uint16_t *len, uint8_t *buf, uint16_t size,
 	lb_index = 1U;
 	lb_size = 0U;
 
-	dn_size = dns_strlen(domain_name);
-	if (dn_size == 0U) {
+	if (domain_name == NULL || domain_name[0] == '\0') {
 		return -EINVAL;
 	}
+
+	dn_size = strlen(domain_name);
 
 	/* traverse the domain name str, including the null-terminator :) */
 	for (i = 0U; i < dn_size + 1; i++) {

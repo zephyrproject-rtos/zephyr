@@ -37,6 +37,18 @@ config USBD_CDC_ACM_WORKQUEUE_PRIORITY
 	  that of the threads writing to the port lets their writes accumulate
 	  into fewer, larger USB transfers.
 
+config USBD_CDC_ACM_TX_BUF_SIZE
+	int "Size of one TX FIFO buffer"
+	range 64 $(UINT16_MAX)
+	default 512 if USBD_MAX_SPEED_HIGH
+	default 64
+	help
+	  Size in bytes of one buffer of the TX FIFO. The default is the bulk
+	  endpoint maximum packet size. A larger buffer reduces the number of
+	  transfers and the stack overhead per byte, mostly on full-speed
+	  devices, but leaves fewer buffers in the TX FIFO. The tx-fifo-size
+	  property must hold at least two buffers.
+
 config USBD_CDC_ACM_TX_DELAY_MS
 	int
 	default 100

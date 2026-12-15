@@ -159,6 +159,17 @@ struct coap_client_request {
 		options[MAX_EXTRA_OPTIONS];       /**< Extra options to be added to request */
 	uint8_t num_options;                      /**< Number of extra options */
 	void *user_data;                          /**< User provided context */
+	/**
+	 * Starting byte offset for a Block2 response. Zero selects the beginning, unless
+	 * a Block2 option specifies another offset. Must be aligned to the block size.
+	 */
+	uint32_t block2_start_offset;
+	/**
+	 * Requested Block2 size in bytes: a power of two from 16 to 1024.
+	 * Zero uses the supplied Block2 option or the configured default.
+	 * A nonzero field must agree with any application-supplied Block2 option.
+	 */
+	uint16_t block2_size;
 #if defined(CONFIG_COAP_CLIENT_MULTICAST) || defined(__DOXYGEN__)
 	/**
 	 * Multicast response timeout in milliseconds. When > 0, indicates a multicast
@@ -174,6 +185,18 @@ struct coap_client_request {
 };
 
 /** @cond INTERNAL_HIDDEN */
+/* A received message as RFC 7252 section 4.5 identifies it, to recognize a
+ * duplicate
+ */
+struct coap_client_dedup_entry {
+	struct net_sockaddr_storage addr;
+	/* When it is forgotten; a zeroed entry has expired */
+	k_timepoint_t expires;
+	uint16_t id;
+	/* An Acknowledgment, whose message ID is one of this client */
+	bool ack;
+};
+
 struct coap_client_internal_request {
 	struct net_sockaddr_storage addr;
 	net_socklen_t addrlen;
@@ -186,10 +209,16 @@ struct coap_client_internal_request {
 	atomic_t in_callback;
 	int unreported_error;
 	struct coap_block_context recv_blk_ctx;
+	/* Block size asked for by the first request of the exchange, < 0 if it had no Block2 */
+	int8_t block2_req_szx;
 	uint8_t recv_etag[COAP_ETAG_MAX_LEN];
 	uint8_t recv_etag_len;
 	struct coap_block_context send_blk_ctx;
 	struct coap_pending pending;
+	/* Message ID of the separate response whose Echo option the request was
+	 * last retried with, < 0 if none
+	 */
+	int32_t echo_challenge_id;
 	struct coap_client_request coap_request;
 	struct coap_packet request;
 	uint8_t request_tag[COAP_TOKEN_MAX_LEN];
@@ -206,7 +235,6 @@ struct coap_client_internal_request {
 	int last_observe_seq;
 	/* Uptime at which the freshest notification was accepted */
 	int64_t last_observe_at;
-	int last_response_id;
 	uint8_t observe_token[COAP_TOKEN_MAX_LEN]; /* registration token snapshot */
 	uint8_t observe_tkl;
 #if defined(CONFIG_COAP_CLIENT_MULTICAST)
@@ -225,8 +253,21 @@ struct coap_client {
 	struct k_mutex lock;
 	uint8_t recv_buf[MAX_COAP_MSG_LEN];
 	struct coap_client_internal_request requests[CONFIG_COAP_CLIENT_MAX_REQUESTS];
-	struct coap_option echo_option;
-	bool send_echo;
+#if CONFIG_COAP_CLIENT_DEDUP_CACHE_SIZE > 0
+	struct coap_client_dedup_entry dedup_cache[CONFIG_COAP_CLIENT_DEDUP_CACHE_SIZE];
+	/* Entry of dedup_cache the next response replaces */
+	uint8_t dedup_next;
+#endif
+	/* Echo option value kept for the next request to the endpoint it came from */
+	struct {
+		struct coap_option option;
+		/* Socket and address of that endpoint, no address on a connected socket */
+		int fd;
+		struct net_sockaddr_storage addr;
+		net_socklen_t addrlen;
+		/* Whether a value is kept */
+		bool pending;
+	} echo;
 	/** @endcond */
 };
 
@@ -281,7 +322,10 @@ int coap_client_req(struct coap_client *client, int sock, const struct net_socka
  * This is intended for canceling long-running requests (e.g. GETs with the OBSERVE option set)
  * which has gone stale for some reason.
  * The function should also be called before the corresponding client socket is closed,
- * to prevent the socket from being monitored by the internal polling thread.
+ * to prevent the socket from being monitored by the internal polling thread. The responses
+ * the client remembers to detect duplicates are forgotten as well, so that those of a socket
+ * opened afterwards are not taken for duplicates. A response the server repeats afterwards
+ * on the same socket is then rejected with a Reset message instead of acknowledged again.
  *
  * @param client Client instance.
  */
@@ -358,6 +402,42 @@ int coap_client_deregister_observe(struct coap_client *client, struct coap_clien
  * @retval <0 Other negative error code on failure to build or send the request.
  */
 int coap_client_reregister_observe(struct coap_client *client, struct coap_client_request *req);
+
+/**
+ * @brief Refresh an ongoing CoAP observation, validating with an ETag.
+ *
+ * As coap_client_reregister_observe(), except that this refresh carries
+ * @p etag as its ETag Option in place of the registration's ETag Options,
+ * which a re-registration may change (@rfc{7641,section-3.3.1}). An
+ * application that holds the representation tagged @p etag then gets a
+ * 2.03 (Valid) without payload instead of the body when the resource did
+ * not change.
+ *
+ * The client does not keep the ETag: later refreshes and the deregister do
+ * not repeat it, and the client never sets one by itself, as only the
+ * application knows which representation it holds. The server does keep
+ * it, until the next refresh: when the resource changes back to the tagged
+ * representation it may notify with a 2.03 (Valid) naming this ETag in
+ * place of the body (@rfc{7641,section-3.3.2}). An application that no
+ * longer holds that representation by then refreshes without an ETag
+ * (@p etag_len 0) to get the body.
+ *
+ * @param client Pointer to the client instance.
+ * @param req Pointer identifying the observation, as for
+ *            coap_client_reregister_observe().
+ * @param etag ETag of the representation the application holds; may be NULL
+ *             when @p etag_len is 0.
+ * @param etag_len Length of @p etag, at most 8 bytes (@rfc{7252,section-5.10.6}).
+ *                 With 0 the refresh carries no ETag Option, not those of the
+ *                 registration either.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL @p etag_len is longer than an ETag, or @p etag is NULL
+ *                 with a length.
+ * @retval <0 Any other error of coap_client_reregister_observe().
+ */
+int coap_client_reregister_observe_etag(struct coap_client *client, struct coap_client_request *req,
+					const uint8_t *etag, size_t etag_len);
 
 /**
  * @brief Initialise a Block2 option to be added to a request

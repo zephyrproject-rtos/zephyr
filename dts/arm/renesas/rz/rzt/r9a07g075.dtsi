@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2023 Antmicro <www.antmicro.com>
- * Copyright (c) 2025 Renesas Electronics Corporation
+ * Copyright (c) 2025-2026 Renesas Electronics Corporation
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -8,7 +8,6 @@
 #include <mem.h>
 #include <freq.h>
 #include <arm/armv8-r.dtsi>
-#include <freq.h>
 #include <zephyr/dt-bindings/adc/adc.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
 #include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
@@ -62,18 +61,71 @@
 		interrupt-parent = <&gic>;
 
 		cpu0_atcm: memory@0 {
-			compatible = "mmio-sram";
+			compatible = "zephyr,memory-region", "mmio-sram";
 			reg = <0x00000000 DT_SIZE_K(512)>;
+			zephyr,memory-region = "ATCM";
 		};
 
 		cpu0_btcm: memory@100000 {
 			compatible = "mmio-sram";
-			reg = <0x00100000 DT_SIZE_K(64)>;
+			reg = <0x100000 DT_SIZE_K(64)>;
+			ranges = <0 0x100000 DT_SIZE_K(64)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			reserved_btcm: memory@0 {
+				compatible = "mmio-sram";
+				reg = <0x0 0x2000>;
+			};
+
+			usable_btcm: memory@2000 {
+				compatible = "zephyr,memory-region", "mmio-sram";
+				reg = <0x2000 (DT_SIZE_K(64) - 0x2000)>;
+				zephyr,memory-region = "BTCM";
+			};
 		};
 
 		sram: memory@10000000 {
 			compatible = "mmio-sram";
 			reg = <0x10000000 DT_SIZE_M(2)>;
+			ranges = <0 0x10000000 DT_SIZE_M(2)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			sram1: memory@0 {
+				compatible = "mmio-sram";
+				reg = <0x0 DT_SIZE_M(1)>;
+			};
+
+			sram0: memory@100000 {
+				compatible = "mmio-sram";
+				reg = <0x100000 DT_SIZE_M(1)>;
+			};
+		};
+
+		cpu0_atcm_axis: memory@20000000 {
+			compatible = "mmio-sram";
+			reg = <0x20000000 DT_SIZE_K(512)>;
+		};
+
+		cpu0_btcm_axis: memory@20100000 {
+			compatible = "mmio-sram";
+			reg = <0x20100000 DT_SIZE_K(64)>;
+		};
+
+		mirror_sram: memory@30000000 {
+			compatible = "mmio-sram";
+			reg = <0x30000000 DT_SIZE_M(2)>;
+		};
+
+		mirror_ext_space: memory@40000000 {
+			compatible = "mmio-sram";
+			reg = <0x40000000 DT_SIZE_M(512)>;
+		};
+
+		ext_space: memory@60000000 {
+			compatible = "mmio-sram";
+			reg = <0x60000000 DT_SIZE_M(512)>;
 		};
 
 		gpt7: gpt7@80000000 {
@@ -92,7 +144,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -117,7 +168,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -142,7 +192,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -167,7 +216,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -192,7 +240,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -217,7 +264,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -242,7 +288,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -921,7 +966,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -945,7 +989,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -969,7 +1012,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -993,7 +1035,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -1203,7 +1244,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -1228,7 +1268,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -1253,7 +1292,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -1278,7 +1316,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -1303,7 +1340,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -1328,7 +1364,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";
@@ -1353,7 +1388,6 @@
 			interrupt-names = "ccmpa", "ccmpb", "cmpc", "cmpd", "cmpe",
 					  "cmpf", "ovf", "udf", "dte";
 			prescaler = <1>;
-			status = "disabled";
 
 			pwm {
 				compatible = "renesas,rz-gpt-pwm";

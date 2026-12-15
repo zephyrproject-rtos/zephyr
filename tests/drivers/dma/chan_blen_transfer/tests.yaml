@@ -9,6 +9,20 @@ tests:
       - native_sim
       - native_sim/native/64
     filter: dt_nodelabel_enabled("tst_dma0") or dt_node_has_prop("/zephyr,user", "dma-test-devs")
+  drivers.dma.chan_blen_transfer.mcux_edma_long_block:
+    tags:
+      - dma
+    depends_on:
+      - dma
+    filter: dt_nodelabel_enabled("tst_dma0") and CONFIG_DMA_MCUX_EDMA
+    platform_allow:
+      - mimxrt1170_evk@A/mimxrt1176/cm7
+    extra_configs:
+      # Two descriptors of 0x7FFF loops fill the default pool of two.
+      - CONFIG_DMA_TCD_QUEUE_SIZE=2
+      - CONFIG_DMA_TRANSFER_LONG_BLOCK_SIZE=65534
+      - CONFIG_DMA_TRANSFER_LONG_BLOCK_RELOAD=y
+      - CONFIG_DMA_TRANSFER_OVERSIZE_BLOCK_SIZE=65535
   drivers.dma.chan_blen_transfer.low_footprint:
     tags:
       - dma
@@ -50,3 +64,26 @@ tests:
     platform_allow:
       - b_u585i_iot02a
       - nucleo_u575zi_q
+  drivers.dma.chan_blen_transfer.channel_api:
+    min_ram: 16
+    tags:
+      - dma
+    filter: dt_compat_enabled("nxp,lpc-dma")
+    integration_platforms:
+      - lpcxpresso55s69/lpc55s69/cpu0
+      - mimxrt595_evk/mimxrt595s/cm33
+      - mimxrt685_evk/mimxrt685s/cm33
+    extra_configs:
+      - CONFIG_DMA_TEST_CHANNEL_API=y
+  drivers.dma.chan_blen_transfer.channel_api.single_slot:
+    min_ram: 16
+    tags:
+      - dma
+    filter: dt_compat_enabled("nxp,lpc-dma")
+    integration_platforms:
+      - lpcxpresso55s69/lpc55s69/cpu0
+      - mimxrt595_evk/mimxrt595s/cm33
+      - mimxrt685_evk/mimxrt685s/cm33
+    extra_configs:
+      - CONFIG_DMA_TEST_CHANNEL_API=y
+      - CONFIG_DMA_MCUX_LPC_NUMBER_OF_CHANNELS_ALLOCATED=1

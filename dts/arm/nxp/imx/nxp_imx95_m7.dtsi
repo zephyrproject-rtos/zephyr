@@ -394,6 +394,7 @@
 			clock-names = "clksrc0";
 			clk-source = <0>;
 			number-of-mb = <96>;
+			timing-registers = "encbt";
 			status = "disabled";
 		};
 
@@ -433,6 +434,7 @@
 			clock-names = "clksrc0";
 			clk-source = <0>;
 			number-of-mb = <96>;
+			timing-registers = "encbt";
 			status = "disabled";
 		};
 
@@ -579,6 +581,7 @@
 			clock-names = "clksrc0";
 			clk-source = <0>;
 			number-of-mb = <96>;
+			timing-registers = "encbt";
 			status = "disabled";
 		};
 
@@ -591,6 +594,7 @@
 			clock-names = "clksrc0";
 			clk-source = <0>;
 			number-of-mb = <96>;
+			timing-registers = "encbt";
 			status = "disabled";
 		};
 
@@ -647,7 +651,8 @@
 				     <112 0>, <113 0>, <114 0>, <115 0>,
 				     <116 0>, <117 0>, <118 0>, <119 0>,
 				     <120 0>, <121 0>, <122 0>, <123 0>,
-				     <124 0>, <125 0>, <126 0>;
+				     <124 0>, <125 0>, <126 0>,
+				     <95 0>;
 			nxp,version = <4>;
 			status = "disabled";
 		};
@@ -806,6 +811,7 @@
 			clock-names = "clksrc0";
 			clk-source = <0>;
 			number-of-mb = <96>;
+			timing-registers = "encbt";
 			status = "disabled";
 		};
 

@@ -91,6 +91,8 @@ static int i2c_clk_set(Twihs *const twihs, uint32_t speed)
 
 static int i2c_sam_twihs_configure(const struct device *dev, uint32_t config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twihs_dev_cfg *const dev_cfg = dev->config;
 	Twihs *const twihs = dev_cfg->regs;
 	uint32_t bitrate;
@@ -216,6 +218,8 @@ static void i2c_sam_twihs_complete(const struct device *dev, int status)
 
 static void i2c_sam_twihs_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct i2c_sam_twihs_dev_data *)
 		dev->data)->ctx;
 
@@ -226,6 +230,8 @@ static void i2c_sam_twihs_submit(const struct device *dev, struct rtio_iodev_sqe
 
 static void i2c_sam_twihs_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twihs_dev_cfg *const dev_cfg = dev->config;
 	struct i2c_sam_twihs_dev_data *const dev_data = dev->data;
 	Twihs *const twihs = dev_cfg->regs;
@@ -279,6 +285,8 @@ static void i2c_sam_twihs_isr(const struct device *dev)
 static int i2c_sam_twihs_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				  uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_rtio *const ctx = ((struct i2c_sam_twihs_dev_data *)
 		dev->data)->ctx;
 
@@ -287,6 +295,8 @@ static int i2c_sam_twihs_transfer(const struct device *dev, struct i2c_msg *msgs
 
 static int i2c_sam_twihs_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twihs_dev_cfg *const dev_cfg = dev->config;
 	struct i2c_sam_twihs_dev_data *const dev_data = dev->data;
 	Twihs *const twihs = dev_cfg->regs;

@@ -18,6 +18,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#define BT_ATT_PSM		0x1f
 #define BT_EATT_PSM		0x27
 #define BT_ATT_DEFAULT_LE_MTU	23
 #define BT_ATT_TIMEOUT_SEC	30
@@ -243,10 +244,6 @@ struct bt_att_indicate {
 /* Handle Value Confirm */
 #define BT_ATT_OP_CONFIRM			0x1e
 
-struct bt_att_signature {
-	uint8_t  value[12];
-} __packed;
-
 #define BT_ATT_OP_READ_MULT_VL_REQ		0x20
 struct bt_att_read_mult_vl_req {
 	FLEXIBLE_ARRAY_DECLARE(uint16_t, handles);
@@ -270,13 +267,6 @@ struct bt_att_notify_mult {
 /* Write Command */
 #define BT_ATT_OP_WRITE_CMD			0x52
 struct bt_att_write_cmd {
-	uint16_t handle;
-	uint8_t  value[];
-} __packed;
-
-/* Signed Write Command */
-#define BT_ATT_OP_SIGNED_WRITE_CMD		0xd2
-struct bt_att_signed_write_cmd {
 	uint16_t handle;
 	uint8_t  value[];
 } __packed;
@@ -325,6 +315,13 @@ void bt_att_req_cancel(struct bt_conn *conn, struct bt_att_req *req);
 
 /* Disconnect EATT channels */
 int bt_eatt_disconnect(struct bt_conn *conn);
+
+/* BR/EDR Unenhanced ATT bearer (PSM BT_ATT_PSM) */
+int bt_att_br_chan_alloc(struct bt_conn *conn, struct bt_l2cap_chan **chan);
+int bt_att_br_chan_connect(struct bt_conn *conn);
+int bt_att_br_chan_disconnect(struct bt_conn *conn);
+bool bt_att_br_chan_connected(struct bt_conn *conn);
+void bt_att_br_init(void);
 
 /** @brief Find a pending ATT request by its user_data pointer.
  *  @param conn The connection the request was issued on.

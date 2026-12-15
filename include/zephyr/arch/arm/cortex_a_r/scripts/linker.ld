@@ -26,10 +26,12 @@
 #endif
 #define RAMABLE_REGION RAM
 
-/* Region of the irq vectors and boot-vector SP/PC */
-#if defined(CONFIG_ROMSTART_RELOCATION_ROM)
+/* Region of the exception vector */
+#if defined(CONFIG_ROMSTART_DEPRECATED_SET) && defined(CONFIG_ROMSTART_RELOCATION_ROM)
  #define ROMSTART_ADDR CONFIG_ROMSTART_REGION_ADDRESS
  #define ROMSTART_SIZE (CONFIG_ROMSTART_REGION_SIZE * 1K)
+#elif DT_CHOSEN_ROMSTART_EXISTS && defined(CONFIG_ROMSTART_RELOCATION_ROM)
+ #define ROMSTART_REGION DT_ROMSTART_REGION
 #else
  #define ROMSTART_REGION ROMABLE_REGION
 #endif
@@ -96,7 +98,7 @@ _region_min_align = 4;
 
 MEMORY
 {
-#if defined(CONFIG_ROMSTART_RELOCATION_ROM)
+#if defined(CONFIG_ROMSTART_DEPRECATED_SET) && defined(CONFIG_ROMSTART_RELOCATION_ROM)
     ROMSTART_REGION (rx) : ORIGIN = ROMSTART_ADDR, LENGTH = ROMSTART_SIZE
 #endif
     FLASH    (rx) : ORIGIN = ROM_ADDR, LENGTH = ROM_SIZE
@@ -215,7 +217,7 @@ SECTIONS
          * section overlap.
          */
         __exidx_start = .;
-#if defined (__GCC_LINKER_CMD__)
+#if defined (__GCC_LINKER_CMD__) || defined (__LLD_LINKER_CMD__) || defined(__ELD_LINKER_CMD__)
         *(.ARM.exidx* gnu.linkonce.armexidx.*)
 #endif
         __exidx_end = .;
@@ -385,6 +387,8 @@ GROUP_END(OCM)
         KEEP(*(.ARM.attributes))
         KEEP(*(.gnu.attributes))
     }
+
+#include <zephyr/linker/lld-orphan-sections.ld>
 
     /* Sections generated from 'zephyr,memory-region' nodes */
     LINKER_DT_SECTIONS()

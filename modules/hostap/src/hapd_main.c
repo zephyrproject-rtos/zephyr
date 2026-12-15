@@ -101,6 +101,38 @@ struct hostapd_iface *hostapd_get_interface(const char *ifname)
 	return interfaces->iface[0];
 }
 
+/* Release everything a failed enable may have left allocated: BSS data set up
+ * by hostapd_setup_bss() (WPA auth, ACL, etc.), cached hw features, and the
+ * L2 socket. The disable callback does not run for a failed enable, so
+ * without this each failed attempt leaks heap and a net_context.
+ */
+static void hostapd_cleanup_failed_enable(struct hostapd_iface *hapd_iface)
+{
+	size_t j;
+	bool any_started = false;
+	struct hostapd_data *bss = hapd_iface->bss[0];
+
+	for (j = 0; j < hapd_iface->num_bss; j++) {
+		struct hostapd_data *hapd = hapd_iface->bss[j];
+
+		if (hapd->started) {
+			any_started = true;
+			hostapd_free_hapd_data(hapd);
+		}
+	}
+
+	if (any_started) {
+		hostapd_drv_stop_ap(bss);
+	}
+
+	hostapd_cleanup_iface_partial(hapd_iface);
+
+	if (bss->l2) {
+		l2_packet_deinit(bss->l2);
+		bss->l2 = NULL;
+	}
+}
+
 static int hostapd_enable_iface_cb(struct hostapd_iface *hapd_iface)
 {
 	struct hostapd_data *bss;
@@ -115,6 +147,12 @@ static int hostapd_enable_iface_cb(struct hostapd_iface *hapd_iface)
 		return -1;
 	}
 
+	/* Release a stale L2 socket left by an earlier failed enable */
+	if (bss->l2) {
+		l2_packet_deinit(bss->l2);
+		bss->l2 = NULL;
+	}
+
 	bss->l2 = l2_packet_init(bss->conf->iface, bss->conf->bssid, ETH_P_EAPOL,
 				 &hostapd_event_eapol_rx_cb, bss, 0);
 	if (bss->l2 == NULL) {
@@ -124,6 +162,7 @@ static int hostapd_enable_iface_cb(struct hostapd_iface *hapd_iface)
 
 	if (hostapd_setup_interface(hapd_iface)) {
 		wpa_printf(MSG_ERROR, "Failed to initialize hostapd interface");
+		hostapd_cleanup_failed_enable(hapd_iface);
 		return -1;
 	}
 
@@ -472,19 +511,24 @@ int zephyr_hostapd_add_iface(struct hapd_interfaces *interfaces, struct net_if *
 		return -1;
 	}
 
-	/* Allocate iface pointer array (count was reset by del_iface) */
-	interfaces->count = 1;
-	interfaces->iface = os_calloc(interfaces->count, sizeof(struct hostapd_iface *));
-	if (!interfaces->iface) {
-		wpa_printf(MSG_ERROR, "hostapd: add_iface malloc failed");
-		return -1;
-	}
-
 	/* Get SAP netif name */
 	ret = net_if_get_name(iface, ifname, sizeof(ifname) - 1);
 	if (ret < 0) {
 		wpa_printf(MSG_ERROR, "hostapd: Cannot get interface %d (%p) name",
 			   net_if_get_by_iface(iface), iface);
+		return -1;
+	}
+
+	if (interfaces->count == 1) {
+		wpa_printf(MSG_INFO, "Interface %s already added", ifname);
+		return 0;
+	}
+
+	/* Allocate iface pointer array (count was reset by del_iface) */
+	interfaces->count = 1;
+	interfaces->iface = os_calloc(interfaces->count, sizeof(struct hostapd_iface *));
+	if (interfaces->iface == NULL) {
+		wpa_printf(MSG_ERROR, "hostapd: add_iface malloc failed");
 		goto err;
 	}
 
@@ -523,9 +567,9 @@ err_nm:
 err_iface:
 	hostapd_interface_deinit_free(interfaces->iface[0]);
 	interfaces->iface[0] = NULL;
-err:
 	os_free(interfaces->iface);
 	interfaces->iface = NULL;
+err:
 	interfaces->count = 0;
 	return -1;
 }

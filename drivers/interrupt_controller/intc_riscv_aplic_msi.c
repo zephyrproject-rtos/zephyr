@@ -74,6 +74,8 @@ void riscv_aplic_msi_inject_software_interrupt(const struct device *dev, uint32_
 
 int aplic_msi_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, riscv_aplic);
+
 	const struct aplic_cfg *cfg = dev->config;
 	uint32_t imsic_addr = cfg->imsic_addr;
 

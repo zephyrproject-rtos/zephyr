@@ -6,6 +6,7 @@
 
 #include <arm/armv8-m.dtsi>
 #include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/stm32_adc.h>
 #include <zephyr/dt-bindings/clock/stm32wba_clock.h>
 #include <zephyr/dt-bindings/dma/stm32_dma.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
@@ -338,7 +339,7 @@
 		};
 
 		pinctrl: pin-controller@42020000 {
-			compatible = "st,stm32-pinctrl";
+			compatible = "st,stm32wba-pinctrl", "st,stm32-pinctrl";
 			reg = <0x42020000 0x2000>;
 			ranges;
 			#address-cells = <1>;
@@ -596,6 +597,8 @@
 		radio: radio@48020000 {
 			compatible = "st,stm32wba-radio";
 			reg = <0x48020000 DT_SIZE_K(4)>;
+			clocks = <&rcc STM32_CLOCK(AHB5, 0)>;
+			resets = <&rctl STM32_RESET(AHB5, 0)>;
 
 			interrupt-names = "radio";
 
@@ -630,7 +633,7 @@
 		status = "disabled";
 	};
 
-	swj_port: swj_port {
+	swj_port: swj-port {
 		compatible = "swj-connector";
 		pinctrl-0 = <&debug_jtms_swdio_pa13 &debug_jtck_swclk_pa14
 			     &debug_jtdi_pa15 &debug_jtdo_swo_pb3

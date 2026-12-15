@@ -14,8 +14,7 @@
 	};
 };
 
-uart3: &scb3 {
-	compatible = "infineon,uart";
+uart3: &scb3_uart {
 	current-speed = <115200>;
 	clocks = <&peri_clk_div1>;
 	pinctrl-0 = <&p7_1_scb3_uart_tx &p7_0_scb3_uart_rx>;
@@ -54,5 +53,9 @@ uart3: &scb3 {
 };
 
 &watchdog0 {
+	status = "okay";
+};
+
+&scb3 {
 	status = "okay";
 };

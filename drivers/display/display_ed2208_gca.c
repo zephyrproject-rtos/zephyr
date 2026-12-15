@@ -311,6 +311,12 @@ static int ed2208_gca_blanking_off(const struct device *dev)
 	return 0;
 }
 
+static const pixel_format_t ed2208_gca_supported_pixel_formats[] = {
+	PIXEL_FORMAT_I_4,
+	COLOR_DITHER_SUPPORTED_FORMATS,
+	0,
+};
+
 static void ed2208_gca_get_capabilities(const struct device *dev, struct display_capabilities *caps)
 {
 	const struct ed2208_gca_config *config = dev->config;
@@ -319,13 +325,13 @@ static void ed2208_gca_get_capabilities(const struct device *dev, struct display
 	memcpy(caps->color_palette, config->color_palette, sizeof(config->color_palette));
 	caps->x_resolution = config->width;
 	caps->y_resolution = config->height;
-	caps->supported_pixel_formats = PIXEL_FORMAT_I_4;
+	caps->supported_pixel_formats = ed2208_gca_supported_pixel_formats;
 	caps->current_pixel_format = PIXEL_FORMAT_I_4;
 	caps->screen_info = SCREEN_INFO_EPD;
 	display_color_dither_patch_caps(&data->color_dither, caps);
 }
 
-static int ed2208_gca_set_pixel_format(const struct device *dev, const enum display_pixel_format pf)
+static int ed2208_gca_set_pixel_format(const struct device *dev, const pixel_format_t pf)
 {
 	struct ed2208_gca_data *data = dev->data;
 
@@ -400,7 +406,7 @@ static DEVICE_API(display, ed2208_gca_api) = {
 #define ED2208_GCA_DEFINE(inst)                                                                    \
 	BUILD_ASSERT(CONFIG_DISPLAY_COLOR_PALETTE_MAX_SIZE >=                                      \
 		     DT_PROP_LEN(DT_INST_CHILD(inst, color_palette), colors));                     \
-	DISPLAY_COLOR_DITHER_DEFINE(inst);                                                         \
+	DISPLAY_COLOR_DITHER_INST_DEFINE(inst);                                                    \
 	static const struct ed2208_gca_config ed2208_gca_cfg_##inst = {                            \
 		.mipi_dev = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                   \
 		.dbi_config =                                                                      \
@@ -415,7 +421,7 @@ static DEVICE_API(display, ed2208_gca_api) = {
 		.height = DT_INST_PROP(inst, height),                                              \
 	};                                                                                         \
 	static struct ed2208_gca_data ed2208_gca_data_##inst = {                                   \
-		.color_dither = DISPLAY_COLOR_DITHER_INIT(inst),                                   \
+		.color_dither = DISPLAY_COLOR_DITHER_INST_INIT(inst),                              \
 	};                                                                                         \
 	PM_DEVICE_DT_INST_DEFINE(inst, ed2208_gca_pm_action);                                      \
 	DEVICE_DT_INST_DEFINE(inst, ed2208_gca_init, PM_DEVICE_DT_INST_GET(inst),                  \

@@ -25,6 +25,7 @@ LOG_MODULE_REGISTER(net_eth_bridge_stp, CONFIG_NET_ETHERNET_BRIDGE_LOG_LEVEL);
 #include <zephyr/net/virtual.h>
 
 #include "bridge_internal.h"
+#include "net_private.h"
 #include "stp/rstp_internal.h"
 
 /* Bridge Group Address (IEEE Std 802.1Q-2014 Table 8-1) */
@@ -124,7 +125,7 @@ static void hw_port_config(struct net_if *iface, enum ethernet_config_type type,
 			   enum ethernet_stp_port_state state)
 {
 	const struct device *dev = net_if_get_device(iface);
-	const struct ethernet_api *api = dev->api;
+	const struct ethernet_driver_api *api = dev->api;
 	struct ethernet_config config = {.stp_port_state = state};
 	int ret = -ENOTSUP;
 
@@ -313,12 +314,12 @@ static void report_handler(struct k_work *work)
 	}
 
 	net_mgmt_event_notify_with_info(event, iface, &info, len);
-	(void)k_work_submit(&stp->report);
+	(void)net_work_submit(&stp->report);
 }
 
 static void updated(struct eth_rstp_bridge *br)
 {
-	(void)k_work_submit(&CONTAINER_OF(br, struct stp_bridge, rstp)->report);
+	(void)net_work_submit(&CONTAINER_OF(br, struct stp_bridge, rstp)->report);
 }
 
 static const struct eth_rstp_ops stp_ops = {
@@ -431,7 +432,7 @@ static void tick_handler(struct k_work *work)
 		}
 
 		eth_rstp_tick(&stp->rstp);
-		(void)k_work_reschedule(&stp->tick, K_SECONDS(1));
+		(void)net_work_reschedule(&stp->tick, K_SECONDS(1));
 	}
 
 	k_mutex_unlock(&stp->ctx->lock);
@@ -465,7 +466,8 @@ bool eth_bridge_stp_port_supported(struct net_if *iface)
 	enum ethernet_hw_caps caps = net_eth_get_hw_capabilities(iface);
 
 	return (caps & ETHERNET_HW_STP_PORT_STATE) != 0 ||
-	       (caps & (ETHERNET_DSA_USER_PORT | ETHERNET_HW_PORT_FORWARDING)) == 0;
+	       ((caps & ETHERNET_HW_PORT_FORWARDING) == 0 &&
+		net_eth_get_dsa_port_type(iface) != DSA_USER_PORT);
 }
 
 void eth_bridge_stp_port_added(struct eth_bridge_iface_context *ctx, size_t index)
@@ -591,7 +593,7 @@ int eth_bridge_stp_enable(struct net_if *br, bool enable)
 			refresh_port(&stp->port[i]);
 		}
 
-		(void)k_work_reschedule(&stp->tick, K_SECONDS(1));
+		(void)net_work_reschedule(&stp->tick, K_SECONDS(1));
 	} else {
 		eth_rstp_stop(&stp->rstp);
 
@@ -606,7 +608,7 @@ int eth_bridge_stp_enable(struct net_if *br, bool enable)
 		}
 
 		eth_bridge_fdb_flush(br, NULL, true);
-		(void)k_work_submit(&stp->report);
+		(void)net_work_submit(&stp->report);
 	}
 
 	k_mutex_unlock(&ctx->lock);

@@ -30,7 +30,7 @@
 					     CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SRC_COUNT
 
 struct btp_bap_unicast_group {
-	struct bt_bap_qos_cfg qos[CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT];
+	struct bt_bap_qos_cfg qos[CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT];
 	struct bt_bap_unicast_group *cig;
 	uint8_t cig_id;
 	bool in_use;
@@ -45,6 +45,8 @@ struct btp_bap_unicast_stream {
 	struct bt_audio_codec_cfg codec_cfg;
 	bool already_sent;
 	bool in_use;
+	/* Receiver Start Ready is done by the CAP Unicast Audio Start procedure */
+	bool cap_start_pending;
 };
 
 struct btp_bap_unicast_connection {

@@ -156,7 +156,7 @@ static void ls0xx_vcom_toggle(void *a, void *b, void *c)
 	}
 }
 
-K_THREAD_STACK_DEFINE(vcom_toggle_stack, 512);
+K_KERNEL_STACK_DEFINE(vcom_toggle_stack, 512);
 struct k_thread vcom_toggle_thread;
 #endif /* USE_VCOM_THREAD */
 
@@ -273,18 +273,23 @@ static int ls0xx_write(const struct device *dev, const uint16_t x,
 	return ls0xx_update_display(dev, y + 1, desc->height, buf);
 }
 
+static const pixel_format_t ls0xx_supported_pixel_formats[] = {
+	PIXEL_FORMAT_MONO01,
+	0,
+};
+
 static void ls0xx_get_capabilities(const struct device *dev,
 				   struct display_capabilities *caps)
 {
 	caps->x_resolution = LS0XX_PANEL_WIDTH;
 	caps->y_resolution = LS0XX_PANEL_HEIGHT;
-	caps->supported_pixel_formats = PIXEL_FORMAT_MONO01;
+	caps->supported_pixel_formats = ls0xx_supported_pixel_formats;
 	caps->current_pixel_format = PIXEL_FORMAT_MONO01;
 	caps->screen_info = SCREEN_INFO_X_ALIGNMENT_WIDTH;
 }
 
 static int ls0xx_set_pixel_format(const struct device *dev,
-				  const enum display_pixel_format pf)
+				  const pixel_format_t pf)
 {
 	if (pf == PIXEL_FORMAT_MONO01) {
 		return 0;
@@ -328,7 +333,7 @@ static int ls0xx_init(const struct device *dev)
 #ifdef USE_VCOM_THREAD
 	/* Start thread for toggling VCOM */
 	k_tid_t vcom_toggle_tid = k_thread_create(
-		&vcom_toggle_thread, vcom_toggle_stack, K_THREAD_STACK_SIZEOF(vcom_toggle_stack),
+		&vcom_toggle_thread, vcom_toggle_stack, K_KERNEL_STACK_SIZEOF(vcom_toggle_stack),
 		ls0xx_vcom_toggle, (void *)dev, NULL, NULL, LS0XX_VCOM_PRIO, 0, K_NO_WAIT);
 	k_thread_name_set(vcom_toggle_tid, "ls0xx_vcom");
 #endif /* USE_VCOM_THREAD */

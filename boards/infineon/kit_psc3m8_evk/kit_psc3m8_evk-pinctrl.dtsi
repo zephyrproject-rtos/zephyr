@@ -1,0 +1,48 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Configure pin drive mode for uart pins */
+&p3_3_scb2_uart_tx {
+	drive-push-pull;
+};
+
+&p3_4_scb2_uart_rx {
+	input-enable;
+};
+
+&p3_2_scb2_uart_rts {
+	drive-push-pull;
+};
+
+&p3_1_scb2_uart_cts {
+	input-enable;
+};
+
+/* configure pin drive mode for SPI (SCB4) pins */
+&p6_3_scb4_spi_m_miso {
+	drive-strength = "full";
+	input-enable;
+};
+
+&p6_4_scb4_spi_m_mosi {
+	drive-strength = "full";
+	drive-push-pull;
+};
+
+&p6_5_scb4_spi_m_clk {
+	drive-strength = "full";
+	drive-push-pull;
+};
+
+/* Configure pin drive mode for can pins */
+&p7_5_can1_ttcan_rx {
+	input-enable;
+};
+
+&p7_4_can1_ttcan_tx {
+	drive-push-pull;
+};

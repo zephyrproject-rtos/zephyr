@@ -24,6 +24,7 @@
 #define ZEPHYR_INCLUDE_MODBUS_INTERNAL_H_
 
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/dedicated_workq.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/modbus/modbus.h>
 
@@ -68,6 +69,17 @@
 /* Modbus ADU constants */
 #define MODBUS_ADU_PROTO_ID			0x0000
 
+/*
+ * An ASCII frame needs two characters per ADU byte, plus the start, LRC and
+ * end characters. For the largest ADU, that is 2 * (CONFIG_MODBUS_BUFFER_SIZE
+ * - 4) + 9 characters.
+ */
+#ifdef CONFIG_MODBUS_ASCII_MODE
+#define MODBUS_SERIAL_BUF_SIZE		(2 * CONFIG_MODBUS_BUFFER_SIZE + 1)
+#else
+#define MODBUS_SERIAL_BUF_SIZE		CONFIG_MODBUS_BUFFER_SIZE
+#endif
+
 struct modbus_serial_config {
 	/* UART device */
 	const struct device *dev;
@@ -84,7 +96,7 @@ struct modbus_serial_config {
 	/* Number of bytes received or to send */
 	uint16_t uart_buf_ctr;
 	/* Storage of received characters or characters to send */
-	uint8_t uart_buf[CONFIG_MODBUS_BUFFER_SIZE];
+	uint8_t uart_buf[MODBUS_SERIAL_BUF_SIZE];
 };
 
 #define MODBUS_STATE_CONFIGURED		0
@@ -164,17 +176,7 @@ int modbus_iface_get_by_ctx(const struct modbus_context *ctx);
  */
 void modbus_tx_adu(struct modbus_context *ctx);
 
-/**
- * @brief Submit received ADU processing to the Modbus work queue.
- *
- * Uses the dedicated work queue if CONFIG_MODBUS_WORKQUEUE is enabled,
- * the system work queue otherwise.
- *
- * @param work       Work item to submit
- *
- * @retval           Value as returned by k_work_submit_to_queue().
- */
-int modbus_work_submit(struct k_work *work);
+K_DEDICATED_WORK_QUEUE_DECLARE(modbus, MODBUS);
 
 /**
  * @brief Send ADU and wait certain time for response.

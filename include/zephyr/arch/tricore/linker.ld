@@ -302,12 +302,10 @@ GROUP_END(DTCM)
 
 	/DISCARD/ : { *(.callinfo) }
 
-	/* Output sections silence lld's "--orphan-handling=warn". */
-#if defined(CONFIG_LLVM_USE_LLD)
-	SECTION_PROLOGUE(.symtab, 0,) { *(.symtab) }
-	SECTION_PROLOGUE(.strtab, 0,) { *(.strtab) }
-	SECTION_PROLOGUE(.shstrtab, 0,) { *(.shstrtab) }
-#endif
+#include <zephyr/linker/lld-orphan-sections.ld>
+
+	/* HighTec LLVM function attribute records: not loaded, kept as is */
+	SECTION_PROLOGUE(.hightec.function.traits, 0,) { KEEP(*(.hightec.function.traits*)) }
 
 	/* lld keeps .eh_frame even with --gc-sections; discard it. */
 #if !defined(CONFIG_CPP_EXCEPTIONS)

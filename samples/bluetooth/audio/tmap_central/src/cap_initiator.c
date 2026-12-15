@@ -38,9 +38,10 @@ static struct bt_cap_stream unicast_streams[CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SNK
 static struct bt_bap_ep *unicast_sink_eps[CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SNK_COUNT];
 static struct bt_bap_ep *unicast_source_eps[CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SRC_COUNT];
 
+#define MAX_SDU 100U /* Shall match the SDU size of unicast_preset_48_2_1 */
+
 NET_BUF_POOL_FIXED_DEFINE(tx_pool, CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SNK_COUNT,
-			  BT_ISO_SDU_BUF_SIZE(CONFIG_BT_ISO_TX_MTU),
-			  CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
+			  BT_ISO_SDU_BUF_SIZE(MAX_SDU), CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
 
 static K_SEM_DEFINE(sem_cas_discovery, 0U, 1U);
 static K_SEM_DEFINE(sem_discover_sink, 0U, 1U);
@@ -338,7 +339,7 @@ static int unicast_group_create(struct bt_cap_unicast_group **out_unicast_group)
 	int err = 0;
 	struct bt_cap_unicast_group_stream_param group_stream_params;
 	struct bt_cap_unicast_group_stream_pair_param pair_params;
-	struct bt_cap_unicast_group_param group_param;
+	struct bt_cap_unicast_group_param group_param = {0};
 
 	group_stream_params.qos_cfg = &unicast_preset_48_2_1.qos;
 	group_stream_params.stream = &unicast_streams[0];
@@ -346,6 +347,7 @@ static int unicast_group_create(struct bt_cap_unicast_group **out_unicast_group)
 	pair_params.rx_param = NULL;
 
 	group_param.packing = BT_ISO_PACKING_SEQUENTIAL;
+	group_param.sca = BT_GAP_SCA_UNKNOWN;
 	group_param.params_count = 1;
 	group_param.params = &pair_params;
 
@@ -394,7 +396,7 @@ static int unicast_audio_start(struct bt_conn *conn)
  */
 static void audio_timer_timeout(struct k_work *work)
 {
-	static uint8_t buf_data[CONFIG_BT_ISO_TX_MTU];
+	static uint8_t buf_data[MAX_SDU];
 	static bool data_initialized;
 	struct net_buf *buf;
 	struct net_buf *buf_to_send;

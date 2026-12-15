@@ -9,6 +9,8 @@ toolchain:
   - zephyr
 supported:
   - gpio
+  - i2c
+  - i2s
   - uart
   - spi
   - watchdog

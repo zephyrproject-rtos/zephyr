@@ -981,7 +981,6 @@ static int sdhc_infineon_init(const struct device *dev)
 	const struct sdhc_infineon_config *config = dev->config;
 	struct sdhc_infineon_data *sdhc_data = dev->data;
 	cy_stc_sd_host_context_t context;
-	cy_rslt_t status;
 
 	/* Configure DT provided device signals when available */
 	result = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
@@ -1003,6 +1002,8 @@ static int sdhc_infineon_init(const struct device *dev)
 	}
 
 #if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
+	cy_rslt_t status;
+
 	if (config->reg_addr == SDHC0) {
 		Cy_SysClk_PeriGroupSlaveInit(CY_MMIO_SDHC0_PERI_NR, CY_MMIO_SDHC0_GROUP_NR,
 					     CY_MMIO_SDHC0_SLAVE_NR, CY_MMIO_SDHC0_CLK_HF_NR);
@@ -1114,7 +1115,6 @@ static DEVICE_API(sdhc, sdhc_infineon_api) = {
 		.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                       \
 		.cd_gpio = GPIO_DT_SPEC_INST_GET_OR(n, cd_gpios, {0}),                             \
 		.reg_addr = (SDHC_Type *)DT_INST_REG_ADDR(n),                                      \
-		.irq_priority = DT_INST_IRQ(n, priority),                                          \
 		IRQ_INFO(n),                                                                       \
 		IF_ENABLED(CONFIG_SOC_FAMILY_INFINEON_EDGE,                                        \
 			   (.clk_dst = DT_INST_PROP(n, clk_dst),)) };                              \

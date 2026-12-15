@@ -53,6 +53,8 @@ In these other cases, however, manual wiring is necessary:
      - connect PWM1 (PA8) to an LED
    * - :zephyr:board:`nucleo_wb55rg`
      - connect PWM1 (PA8) to an LED
+   * - :zephyr:board:`nucleo_wl33cc1`
+     - connect PWM2 (PA12, ARDUINO D6) to an LED
    * - :zephyr:board:`esp32_devkitc`
      - connect GPIO2 to an LED
    * - :zephyr:board:`esp32s2_saola`
@@ -63,6 +65,8 @@ In these other cases, however, manual wiring is necessary:
      - connect PWM6 (J47-6) to an LED
    * - :zephyr:board:`imx95_evk`
      - connect PWM2 (R881) to an LED
+   * - :zephyr:board:`imx952_evk`
+     - connect PWM2 (TP86) to an LED
    * - :zephyr:board:`imx8mm_evk`
      - connect PWM3 (J1001-47) to an LED
    * - :zephyr:board:`imx8mn_evk`

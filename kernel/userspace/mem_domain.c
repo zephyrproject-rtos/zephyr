@@ -59,9 +59,11 @@ static bool check_add_partition(struct k_mem_domain *domain,
 	}
 
 	/* Check that this partition doesn't overlap any existing ones already
-	 * in the domain
+	 * in the domain. Removing a partition leaves an unused slot, so used
+	 * slots may be located beyond num_partitions and all slots must be
+	 * checked.
 	 */
-	for (i = 0; i < domain->num_partitions; i++) {
+	for (i = 0; i < max_partitions; i++) {
 		struct k_mem_partition *dpart = &domain->partitions[i];
 
 		if (dpart->size == 0U) {
@@ -116,6 +118,22 @@ int k_mem_domain_init(struct k_mem_domain *domain, uint8_t num_parts,
 	sys_dlist_init(&domain->thread_mem_domain_list);
 #endif /* CONFIG_MEM_DOMAIN_HAS_THREAD_LIST */
 
+	/* Check the partitions before arch_mem_domain_init(), which may
+	 * allocate page tables and link the domain into an architecture
+	 * list that an error return here would leave behind.
+	 */
+	for (uint32_t i = 0U; i < num_parts; i++) {
+		CHECKIF(!check_add_partition(domain, parts[i])) {
+			LOG_ERR("invalid partition index %d (%p)",
+				i, parts[i]);
+			ret = -EINVAL;
+			goto unlock_out;
+		}
+
+		domain->partitions[i] = *parts[i];
+		domain->num_partitions++;
+	}
+
 #ifdef CONFIG_ARCH_MEM_DOMAIN_DATA
 	ret = arch_mem_domain_init(domain);
 
@@ -126,29 +144,17 @@ int k_mem_domain_init(struct k_mem_domain *domain, uint8_t num_parts,
 		goto unlock_out;
 	}
 #endif /* CONFIG_ARCH_MEM_DOMAIN_DATA */
-	if (num_parts != 0U) {
-		uint32_t i;
 
-		for (i = 0U; i < num_parts; i++) {
-			CHECKIF(!check_add_partition(domain, parts[i])) {
-				LOG_ERR("invalid partition index %d (%p)",
-					i, parts[i]);
-				ret = -EINVAL;
-				goto unlock_out;
-			}
-
-			domain->partitions[i] = *parts[i];
-			domain->num_partitions++;
 #ifdef CONFIG_ARCH_MEM_DOMAIN_SYNCHRONOUS_API
-			int ret2 = arch_mem_domain_partition_add(domain, i);
+	for (uint32_t i = 0U; i < num_parts; i++) {
+		int ret2 = arch_mem_domain_partition_add(domain, i);
 
-			ARG_UNUSED(ret2);
-			CHECKIF(ret2 != 0) {
-				ret = ret2;
-			}
-#endif /* CONFIG_ARCH_MEM_DOMAIN_SYNCHRONOUS_API */
+		ARG_UNUSED(ret2);
+		CHECKIF(ret2 != 0) {
+			ret = ret2;
 		}
 	}
+#endif /* CONFIG_ARCH_MEM_DOMAIN_SYNCHRONOUS_API */
 
 unlock_out:
 	k_spin_unlock(&z_mem_domain_lock, key);
@@ -204,25 +210,9 @@ out:
 #endif /* CONFIG_ARCH_MEM_DOMAIN_SUPPORTS_DEINIT */
 }
 
-int k_mem_domain_add_partition(struct k_mem_domain *domain,
-			       struct k_mem_partition *part)
+static int add_partition_locked(struct k_mem_domain *domain, struct k_mem_partition *part)
 {
 	int p_idx;
-	k_spinlock_key_t key;
-	int ret = 0;
-
-	CHECKIF(domain == NULL) {
-		ret = -EINVAL;
-		goto out;
-	}
-
-	CHECKIF(!check_add_partition(domain, part)) {
-		LOG_ERR("invalid partition %p", part);
-		ret = -EINVAL;
-		goto out;
-	}
-
-	key = k_spin_lock(&z_mem_domain_lock);
 
 	for (p_idx = 0; p_idx < max_partitions; p_idx++) {
 		/* A zero-sized partition denotes it's a free partition */
@@ -233,8 +223,7 @@ int k_mem_domain_add_partition(struct k_mem_domain *domain,
 
 	CHECKIF(!(p_idx < max_partitions)) {
 		LOG_ERR("no free partition slots available");
-		ret = -ENOSPC;
-		goto unlock_out;
+		return -ENOSPC;
 	}
 
 	LOG_DBG("add partition base %lx size %zu to domain %p",
@@ -247,29 +236,37 @@ int k_mem_domain_add_partition(struct k_mem_domain *domain,
 	domain->num_partitions++;
 
 #ifdef CONFIG_ARCH_MEM_DOMAIN_SYNCHRONOUS_API
-	ret = arch_mem_domain_partition_add(domain, p_idx);
+	return arch_mem_domain_partition_add(domain, p_idx);
+#else
+	return 0;
 #endif /* CONFIG_ARCH_MEM_DOMAIN_SYNCHRONOUS_API */
-
-unlock_out:
-	k_spin_unlock(&z_mem_domain_lock, key);
-
-out:
-	return ret;
 }
 
-int k_mem_domain_remove_partition(struct k_mem_domain *domain,
-				  struct k_mem_partition *part)
+int k_mem_domain_add_partition(struct k_mem_domain *domain,
+			       struct k_mem_partition *part)
 {
-	int p_idx;
 	k_spinlock_key_t key;
-	int ret = 0;
+	int ret;
 
-	CHECKIF((domain == NULL) || (part == NULL)) {
-		ret = -EINVAL;
-		goto out;
+	CHECKIF(domain == NULL) {
+		return -EINVAL;
+	}
+
+	CHECKIF(!check_add_partition(domain, part)) {
+		LOG_ERR("invalid partition %p", part);
+		return -EINVAL;
 	}
 
 	key = k_spin_lock(&z_mem_domain_lock);
+	ret = add_partition_locked(domain, part);
+	k_spin_unlock(&z_mem_domain_lock, key);
+	return ret;
+}
+
+static int remove_partition_locked(struct k_mem_domain *domain, struct k_mem_partition *part)
+{
+	int p_idx;
+	int ret = 0;
 
 	/* find a partition that matches the given start and size */
 	for (p_idx = 0; p_idx < max_partitions; p_idx++) {
@@ -281,8 +278,7 @@ int k_mem_domain_remove_partition(struct k_mem_domain *domain,
 
 	CHECKIF(!(p_idx < max_partitions)) {
 		LOG_ERR("no matching partition found");
-		ret = -ENOENT;
-		goto unlock_out;
+		return -ENOENT;
 	}
 
 	LOG_DBG("remove partition base %lx size %zu from domain %p",
@@ -297,10 +293,93 @@ int k_mem_domain_remove_partition(struct k_mem_domain *domain,
 
 	domain->num_partitions--;
 
-unlock_out:
-	k_spin_unlock(&z_mem_domain_lock, key);
+	return ret;
+}
 
-out:
+static int copy_domain_partitions(struct k_mem_domain *dst, struct k_mem_domain *src)
+{
+	size_t p_idx;
+	int ret = 0;
+
+	/* Check everything before changing dst, so that it is left as it
+	 * was when the partitions do not all fit or one of them overlaps a
+	 * partition dst already has.
+	 */
+	if (src->num_partitions > (max_partitions - dst->num_partitions)) {
+		LOG_ERR("no free partition slots available");
+		return -ENOSPC;
+	}
+
+	for (p_idx = 0; p_idx < max_partitions; p_idx++) {
+		if (src->partitions[p_idx].size == 0U) {
+			continue;
+		}
+
+		if (!check_add_partition(dst, &src->partitions[p_idx])) {
+			return -EINVAL;
+		}
+	}
+
+	for (p_idx = 0; p_idx < max_partitions; p_idx++) {
+		if (src->partitions[p_idx].size == 0U) {
+			continue;
+		}
+
+		ret = add_partition_locked(dst, &src->partitions[p_idx]);
+		if (ret != 0) {
+			break;
+		}
+	}
+
+	if (ret == 0) {
+		return 0;
+	}
+
+	/* The architecture failed to add a partition. Remove it and the ones
+	 * added before it: none of them overlaps a partition dst had, so a
+	 * match on start and size is one of the partitions added above.
+	 */
+	for (size_t i = 0; i <= p_idx; i++) {
+		if (src->partitions[i].size == 0U) {
+			continue;
+		}
+
+		(void)remove_partition_locked(dst, &src->partitions[i]);
+	}
+
+	return ret;
+}
+
+int k_mem_domain_inherit_thread_partitions(struct k_mem_domain *domain, k_tid_t thread)
+{
+	struct k_mem_domain *thread_domain;
+	k_spinlock_key_t key;
+	int ret;
+
+	CHECKIF((domain == NULL) || (thread == NULL)) {
+		return -EINVAL;
+	}
+
+	key = k_spin_lock(&z_mem_domain_lock);
+	thread_domain = thread->mem_domain_info.mem_domain;
+	ret = copy_domain_partitions(domain, thread_domain);
+	k_spin_unlock(&z_mem_domain_lock, key);
+	return ret;
+}
+
+int k_mem_domain_remove_partition(struct k_mem_domain *domain,
+				  struct k_mem_partition *part)
+{
+	k_spinlock_key_t key;
+	int ret;
+
+	CHECKIF((domain == NULL) || (part == NULL)) {
+		return -EINVAL;
+	}
+
+	key = k_spin_lock(&z_mem_domain_lock);
+	ret = remove_partition_locked(domain, part);
+	k_spin_unlock(&z_mem_domain_lock, key);
 	return ret;
 }
 
@@ -348,13 +427,17 @@ static int remove_thread_locked(struct k_thread *thread)
 }
 
 /* Called from thread object initialization */
-void z_mem_domain_init_thread(struct k_thread *thread)
+void z_mem_domain_init_thread(struct k_thread *thread, struct k_thread *parent)
 {
 	int ret;
 	k_spinlock_key_t key = k_spin_lock(&z_mem_domain_lock);
 
-	/* New threads inherit memory domain configuration from parent */
-	ret = add_thread_locked(_current->mem_domain_info.mem_domain, thread);
+	/* New threads inherit memory domain configuration from parent. The
+	 * parent's domain is read with the lock held: read any earlier, the
+	 * parent could be moved to another domain and the one it was in
+	 * de-initialized before the new thread is added to it.
+	 */
+	ret = add_thread_locked(parent->mem_domain_info.mem_domain, thread);
 	__ASSERT_NO_MSG(ret == 0);
 	ARG_UNUSED(ret);
 

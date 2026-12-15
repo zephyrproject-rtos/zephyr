@@ -724,7 +724,7 @@ static int dwc2_handle_evt_din(const struct device *dev,
 		return dwc2_tx_fifo_write(dev, cfg, buf);
 	}
 
-	if (cfg->addr == USB_CONTROL_EP_IN && udc_ep_buf_has_zlp(buf)) {
+	if (udc_ep_buf_has_zlp(buf)) {
 		udc_ep_buf_clear_zlp(buf);
 		return dwc2_tx_fifo_write(dev, cfg, buf);
 	}
@@ -1290,7 +1290,10 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 		/* Endpoint gets disabled in INEPNAKEFF handler */
 	}
 
-	if (wait) {
+	/* The endpoint disable interrupts can only fire when the PHY is
+	 * actively clocked, so there is no point in waiting without the clock.
+	 */
+	if (wait && !dwc2_quirk_is_phy_clk_off(dev)) {
 		uint32_t ret;
 
 		ret = k_event_wait(&priv->ep_disabled, BIT(ep_bit), false, K_MSEC(100));
@@ -1430,10 +1433,17 @@ static int udc_dwc2_ep_enqueue(const struct device *dev,
 static int udc_dwc2_ep_dequeue(const struct device *dev,
 			       struct udc_ep_config *const cfg)
 {
+	struct udc_dwc2_data *const priv = udc_get_private(dev);
+	uint8_t ep_idx = USB_EP_GET_IDX(cfg->addr);
+	uint8_t ep_bit = ep_idx + (USB_EP_DIR_IS_OUT(cfg->addr) ? 16 : 0);
 	struct net_buf *buf;
 	bool invd;
 
 	udc_dwc2_ep_disable(dev, cfg, false, true);
+
+	/* Cancel pending driver thread work, the buffers are released below */
+	atomic_clear_bit(&priv->xfer_new, ep_bit);
+	atomic_clear_bit(&priv->xfer_finished, ep_bit);
 
 	invd = dwc2_in_buffer_dma_mode(dev) && USB_EP_DIR_IS_OUT(cfg->addr);
 	for (buf = udc_buf_get(cfg); buf; buf = udc_buf_get(cfg)) {
@@ -2435,9 +2445,11 @@ static inline void dwc2_handle_out_xfercompl(const struct device *dev,
 	struct udc_dwc2_data *const priv = udc_get_private(dev);
 	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
 	uint32_t bcnt;
+	uint32_t pkts;
 	struct net_buf *buf;
 	uint32_t doeptsiz;
 	const bool is_iso = dwc2_ep_is_iso(ep_cfg);
+	bool zlp;
 
 	doeptsiz = sys_read32((mem_addr_t)&base->out_ep[ep_idx].doeptsiz);
 
@@ -2453,13 +2465,12 @@ static inline void dwc2_handle_out_xfercompl(const struct device *dev,
 	 */
 	bcnt = usb_dwc2_get_doeptsizn_xfersize(priv->rx_siz[ep_idx]) -
 	       usb_dwc2_get_doeptsizn_xfersize(doeptsiz);
+	pkts = usb_dwc2_get_doeptsizn_pktcnt(priv->rx_siz[ep_idx]) -
+	       usb_dwc2_get_doeptsizn_pktcnt(doeptsiz);
 
 	if (is_iso) {
-		uint32_t pkts;
 		bool valid;
 
-		pkts = usb_dwc2_get_doeptsizn_pktcnt(priv->rx_siz[ep_idx]) -
-			usb_dwc2_get_doeptsizn_pktcnt(doeptsiz);
 		switch (usb_dwc2_get_doeptsizn_rxdpid(doeptsiz)) {
 		case USB_DWC2_DOEPTSIZN_RXDPID_DATA0:
 			valid = (pkts == 1);
@@ -2493,7 +2504,10 @@ static inline void dwc2_handle_out_xfercompl(const struct device *dev,
 		net_buf_add(buf, bcnt);
 	}
 
-	if (!is_iso && bcnt && (bcnt % udc_mps_ep_size(ep_cfg)) == 0 &&
+	/* Determine if transfer ended due to ZLP. */
+	zlp = pkts != (bcnt / udc_mps_ep_size(ep_cfg));
+
+	if (!is_iso && !zlp && (bcnt % udc_mps_ep_size(ep_cfg)) == 0 &&
 	    net_buf_tailroom(buf)) {
 		dwc2_prep_rx(dev, buf, ep_cfg);
 	} else {
@@ -3217,7 +3231,7 @@ static const struct udc_api udc_dwc2_api = {
 #define UDC_DWC2_DEVICE_DEFINE(n)						\
 	UDC_DWC2_PINCTRL_DT_INST_DEFINE(n);					\
 										\
-	K_THREAD_STACK_DEFINE(udc_dwc2_stack_##n, CONFIG_UDC_DWC2_STACK_SIZE);	\
+	K_KERNEL_STACK_DEFINE(udc_dwc2_stack_##n, CONFIG_UDC_DWC2_STACK_SIZE);	\
 										\
 	static void udc_dwc2_thread_##n(void *dev, void *arg1, void *arg2)	\
 	{									\
@@ -3232,7 +3246,7 @@ static const struct udc_api udc_dwc2_api = {
 										\
 		k_thread_create(&priv->thread_data,				\
 				udc_dwc2_stack_##n,				\
-				K_THREAD_STACK_SIZEOF(udc_dwc2_stack_##n),	\
+				K_KERNEL_STACK_SIZEOF(udc_dwc2_stack_##n),	\
 				udc_dwc2_thread_##n,				\
 				(void *)dev, NULL, NULL,			\
 				K_PRIO_COOP(CONFIG_UDC_DWC2_THREAD_PRIORITY),	\

@@ -49,9 +49,8 @@ LOG_MODULE_REGISTER(i3c_stm32, CONFIG_I3C_LOG_LEVEL);
 #define STM32_I3C_SCLL_PP_MIN_NS  32ull
 #define STM32_I3C_SCLH_I3C_MIN_NS 32ull
 
-#define STM32_I3C_TBUF_FMP_MIN_NS 500.0
-#define STM32_I3C_TBUF_FM_MIN_NS  1300.0
-#define STM32_I3C_TCAS_MIN_NS     38.4
+#define STM32_I3C_TBUF_FMP_MIN_NS 500ULL
+#define STM32_I3C_TBUF_FM_MIN_NS  1300ULL
 
 #define STM32_I3C_TRANSFER_TIMEOUT K_MSEC(100)
 
@@ -154,6 +153,8 @@ struct i3c_stm32_data {
 	struct k_sem device_sync_sem; /* Sync between device communication messages */
 	struct k_mutex bus_mutex;     /* Sync between transfers */
 	struct i3c_stm32_msg curr_msg;
+	int transfer_error;
+	bool transfer_active;
 	uint8_t target_addr;    /* Current target xfer address */
 	uint8_t num_msgs;       /* Number of messages to send on bus */
 #ifdef CONFIG_I3C_STM32_DMA
@@ -632,7 +633,7 @@ static int i3c_stm32_config_clk_wave(const struct device *dev)
 	clk_wave = ((uint32_t)sclh_i2c << 24) | ((uint32_t)scll_od << 16) |
 		   ((uint32_t)sclh_i3c << 8) | (scll_pp);
 
-	LOG_DBG("TimigReg0 = 0x%08x", clk_wave);
+	LOG_DBG("TimingReg0 = 0x%08x", clk_wave);
 
 	/* TIMINGR0 is read-only while the peripheral is enabled. */
 	i3c_enable_state = LL_I3C_IsEnabled(i3c);
@@ -706,9 +707,9 @@ static int i3c_stm32_config_get(const struct device *dev, enum i3c_config_type t
 }
 
 #ifdef CONFIG_I3C_CONTROLLER
-static uint8_t i3c_stm32_calc_free_timing(uint64_t min_ns, uint32_t i3c_clock)
+static uint8_t i3c_stm32_calc_free_timing(uint64_t min_ps, uint32_t i3c_clock)
 {
-	uint32_t cycles = min_ns * i3c_clock / 1000000000ULL;
+	uint32_t cycles = (min_ps * i3c_clock) / 1000000000000ULL;
 
 	return (uint8_t)((cycles + 1) / 2);
 }
@@ -724,12 +725,12 @@ static int i3c_stm32_configure_free_timing(const struct device *dev, uint32_t i3
 	if (i2c_bus_freq != 0) {
 		if (i2c_bus_freq > 400000) {
 			/* Mixed bus with I2C FM+ device */
-			free_timing = i3c_stm32_calc_free_timing(STM32_I3C_TBUF_FMP_MIN_NS,
-				i3c_clock);
+			free_timing = i3c_stm32_calc_free_timing(
+				STM32_I3C_TBUF_FMP_MIN_NS * 1000ULL, i3c_clock);
 		} else {
 			/* Mixed bus with I2C FM device */
-			free_timing = i3c_stm32_calc_free_timing(STM32_I3C_TBUF_FM_MIN_NS,
-				i3c_clock);
+			free_timing = i3c_stm32_calc_free_timing(
+				STM32_I3C_TBUF_FM_MIN_NS * 1000ULL, i3c_clock);
 		}
 	} else {
 		if (config->drv_cfg.dev_list.num_i2c > 0) {
@@ -740,20 +741,19 @@ static int i3c_stm32_configure_free_timing(const struct device *dev, uint32_t i3
 				    I3C_LVR_I2C_FM_MODE) {
 					/* Mixed bus with I2C FM device */
 					free_timing = i3c_stm32_calc_free_timing(
-						STM32_I3C_TBUF_FM_MIN_NS,
-						i3c_clock);
+						STM32_I3C_TBUF_FM_MIN_NS * 1000ULL, i3c_clock);
 				} else {
 					/* Mixed bus with I2C FM+ device */
 					free_timing = i3c_stm32_calc_free_timing(
-						STM32_I3C_TBUF_FMP_MIN_NS,
-						i3c_clock);
+						STM32_I3C_TBUF_FMP_MIN_NS * 1000ULL, i3c_clock);
 				}
 			} else {
 				return -EINVAL;
 			}
 		} else {
 			/* Pure I3C bus */
-			free_timing = i3c_stm32_calc_free_timing(STM32_I3C_TCAS_MIN_NS, i3c_clock);
+			free_timing = i3c_stm32_calc_free_timing(
+				data->drv_data.ctrl_config.tcas_ps, i3c_clock);
 		}
 	}
 	LL_I3C_SetFreeTiming(i3c, free_timing);
@@ -769,10 +769,12 @@ static int i3c_stm32_config_ctrl_bus_char(const struct device *dev, enum i3c_con
 	I3C_TypeDef *i3c = config->i3c;
 	uint32_t i3c_clock = 0;
 	uint8_t aval = 0;
+	/* Set kern_clk_idx = 1, if independent kernel clock is used */
+	uint32_t kern_clk_idx = (config->pclk_len > 1U) ? 1U : 0U;
 
-	if (clock_control_get_rate(clk, (clock_control_subsys_t)&config->pclken[0], &i3c_clock) <
-	    0) {
-		LOG_ERR("Failed call clock_control_get_rate(pclken[0])");
+	if (clock_control_get_rate(clk, (clock_control_subsys_t)&config->pclken[kern_clk_idx],
+				   &i3c_clock) < 0) {
+		LOG_ERR("Failed call clock_control_get_rate(pclken[%u])", kern_clk_idx);
 		return -EIO;
 	}
 
@@ -812,10 +814,14 @@ static int i3c_stm32_configure(const struct device *dev, enum i3c_config_type ty
 		if (ctrl_cfg->scl.i3c == 0U) {
 			return -EINVAL;
 		}
+		if (!IN_RANGE(ctrl_cfg->tcas_ps, I3C_BUS_TCAS_MIN_PS, I3C_BUS_TCAS_MAX_PS)) {
+			return -EINVAL;
+		}
 		data->drv_data.ctrl_config.scl.i3c = ctrl_cfg->scl.i3c;
 		data->drv_data.ctrl_config.scl.i2c = ctrl_cfg->scl.i2c;
 		data->drv_data.ctrl_config.scl_od_min = ctrl_cfg->scl_od_min;
 		data->drv_data.ctrl_config.scl_pp_min = ctrl_cfg->scl_pp_min;
+		data->drv_data.ctrl_config.tcas_ps = ctrl_cfg->tcas_ps;
 	}
 
 	ret = i3c_stm32_activate(dev);
@@ -828,7 +834,7 @@ static int i3c_stm32_configure(const struct device *dev, enum i3c_config_type ty
 	if (type == I3C_CONFIG_CONTROLLER) {
 		ret = i3c_stm32_config_clk_wave(dev);
 		if (ret != 0) {
-			LOG_ERR("TimigReg0 timing could not be calculated, err=%d", ret);
+			LOG_ERR("TimingReg0 timing could not be calculated, err=%d", ret);
 			return ret;
 		}
 	}
@@ -945,12 +951,12 @@ static void i3c_stm32_flush_all_fifo(const struct device *dev)
 }
 #endif /* CONFIG_I3C_CONTROLLER */
 
-static void i3c_stm32_log_err_type(const struct device *dev)
+static void i3c_stm32_log_err_type(const struct device *dev, bool noack_expected)
 {
 	const struct i3c_stm32_config *config = dev->config;
 	I3C_TypeDef *i3c = config->i3c;
 
-	if (LL_I3C_IsActiveFlag_ANACK(i3c)) {
+	if (LL_I3C_IsActiveFlag_ANACK(i3c) && !noack_expected) {
 		LOG_ERR("Address NACK");
 	}
 
@@ -958,7 +964,7 @@ static void i3c_stm32_log_err_type(const struct device *dev)
 		LOG_ERR("Control/Status FIFO underrun/overrun");
 	}
 
-	if (LL_I3C_IsActiveFlag_DOVR(i3c)) {
+	if (LL_I3C_IsActiveFlag_DOVR(i3c) && !noack_expected) {
 		LOG_ERR("TX/RX FIFO underrun/overrun");
 	}
 
@@ -1352,15 +1358,19 @@ static int i3c_stm32_transfer_begin(const struct device *dev)
 #endif
 
 	/* Begin transmission */
+	data->transfer_error = -EIO;
+	data->transfer_active = true;
 	LL_I3C_RequestTransfer(i3c);
 
 	/* Wait for whole transfer to complete */
 	if (k_sem_take(&data->device_sync_sem, STM32_I3C_TRANSFER_TIMEOUT) != 0) {
+		data->transfer_active = false;
 		return -ETIMEDOUT;
 	}
+	data->transfer_active = false;
 
 	if (data->msg_state == STM32_I3C_MSG_ERR) {
-		return -EIO;
+		return data->transfer_error;
 	}
 
 	return 0;
@@ -1394,7 +1404,9 @@ static int i3c_stm32_i3c_transfer(const struct device *dev, struct i3c_device_de
 	ret = i3c_stm32_transfer_begin(dev);
 	if (ret != 0) {
 		i3c_stm32_clear_err(dev, false);
-		LOG_ERR("Failed to transfer messages, err=%d", ret);
+		if (ret != -ENODATA) {
+			LOG_ERR("Failed to transfer messages, err=%d", ret);
+		}
 		return ret;
 	}
 
@@ -2208,6 +2220,17 @@ static void i3c_stm32_event_isr(void *arg)
 #endif /*CONFIG_I3C_TARGET*/
 }
 
+/* True when the active private transfer expects an address NACK from the target */
+static bool i3c_stm32_noack_expected(struct i3c_stm32_data *data)
+{
+	struct i3c_stm32_msg *curr_msg = &data->curr_msg;
+
+	return data->transfer_active &&
+	       curr_msg->msg_type == LL_I3C_CONTROLLER_MTYPE_PRIVATE &&
+	       curr_msg->xfer_msg_idx < curr_msg->num_msgs &&
+	       (curr_msg->i3c_msg_ptr->flags & I3C_MSG_NOACK_EXPECTED) != 0U;
+}
+
 /* Handles the I3C error ISR */
 static int i3c_stm32_error(void *arg)
 {
@@ -2223,7 +2246,11 @@ static int i3c_stm32_error(void *arg)
 	}
 #endif /* CONFIG_I3C_STM32_COMBINED_INTERRUPT */
 
-	i3c_stm32_log_err_type(dev);
+	bool noack_expected = i3c_stm32_noack_expected(data) &&
+			      (LL_I3C_IsActiveFlag_ANACK(i3c) != 0U);
+
+	i3c_stm32_log_err_type(dev, noack_expected);
+	data->transfer_error = noack_expected ? -ENODATA : -EIO;
 
 	LL_I3C_ClearFlag_ERR(i3c);
 
@@ -2633,13 +2660,12 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 };
 
 #ifdef CONFIG_I3C_STM32_DMA
-#define STM32_I3C_DMA_CHANNEL_INIT(index, dir, dir_cap, src_dev, dest_dev)                         \
+#define STM32_I3C_DMA_CHANNEL_INIT(index, dir, src_dev, dest_dev)                                  \
 	.dma_dev = DEVICE_DT_GET(STM32_DT_INST_DMA_CTLR(index, dir)),                              \
 	.dma_channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),                             \
 	.dma_cfg = {                                                                               \
 		.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),                                    \
-		.channel_direction =                                                               \
-			STM32_DMA_CONFIG_DIRECTION(STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),  \
+		.channel_direction =  src_dev##_TO_##dest_dev,                                     \
 		.channel_priority =                                                                \
 			STM32_DMA_CONFIG_PRIORITY(STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),   \
 		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(                        \
@@ -2654,22 +2680,20 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 		.block_count = 1,                                                                  \
 		.dma_callback = i3c_stm32_dma_##dir##_cb,                                          \
 	},                                                                                         \
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(                               \
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),                                     \
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(                              \
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),                                     \
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,                                        \
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,                                       \
 	.fifo_threshold = STM32_DMA_FEATURES_FIFO_THRESHOLD(STM32_DT_INST_DMA_FEATURES(index, dir)),
 #endif
 
 #ifdef CONFIG_I3C_STM32_DMA
-#define STM32_I3C_DMA_CHANNEL(index, dir, DIR, src, dest)                                          \
+#define STM32_I3C_DMA_CHANNEL(index, dir, src, dest)                                               \
 	.dma_##dir = {                                                                             \
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, dir),                                     \
-			    (STM32_I3C_DMA_CHANNEL_INIT(index, dir, DIR, src, dest)),              \
+			    (STM32_I3C_DMA_CHANNEL_INIT(index, dir, src, dest)),                   \
 			    (NULL))                                                                \
 	},
 #else
-#define STM32_I3C_DMA_CHANNEL(index, dir, DIR, src, dest)
+#define STM32_I3C_DMA_CHANNEL(index, dir, src, dest)
 #endif
 
 #ifdef CONFIG_I3C_STM32_COMBINED_INTERRUPT
@@ -2745,10 +2769,11 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 		.drv_data.ctrl_config.scl_od_min.high_ns = DT_INST_PROP(index, od_thigh_min_ns),   \
 		.drv_data.ctrl_config.scl_od_min.low_ns = DT_INST_PROP(index, od_tlow_min_ns),     \
 		.drv_data.ctrl_config.scl_pp_min.high_ns = DT_INST_PROP(index, pp_thigh_min_ns),   \
-		STM32_I3C_DMA_CHANNEL(index, rx, RX, PERIPHERAL, MEMORY)                           \
-		STM32_I3C_DMA_CHANNEL(index, tx, TX, MEMORY, PERIPHERAL)                           \
-		STM32_I3C_DMA_CHANNEL(index, tc, TC, MEMORY, PERIPHERAL)                           \
-		STM32_I3C_DMA_CHANNEL(index, rs, RS, PERIPHERAL, MEMORY)};                         \
+		.drv_data.ctrl_config.tcas_ps = DT_INST_PROP(index, tcas_ps),                      \
+		STM32_I3C_DMA_CHANNEL(index, rx, PERIPHERAL, MEMORY)                               \
+		STM32_I3C_DMA_CHANNEL(index, tx, MEMORY, PERIPHERAL)                               \
+		STM32_I3C_DMA_CHANNEL(index, tc, MEMORY, PERIPHERAL)                               \
+		STM32_I3C_DMA_CHANNEL(index, rs, PERIPHERAL, MEMORY)};	                           \
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(index, i3c_stm32_pm_action);                                      \
                                                                                                    \

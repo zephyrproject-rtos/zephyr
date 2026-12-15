@@ -3,7 +3,7 @@
 Additional Zephyr extension commands
 ####################################
 
-This page documents miscellaneous :ref:`west-zephyr-extensions`.
+This page documents miscellaneous Zephyr :ref:`extension commands <west-extensions>`.
 
 .. _west-boards:
 
@@ -28,6 +28,7 @@ Additional help about the formatting options can be found by running::
   west boards -h
 
 .. _west-completion:
+.. _west-shell-completion:
 
 Shell completion scripts: ``west completion``
 *********************************************
@@ -41,6 +42,70 @@ It currently supports the following shells:
 - zsh
 - fish
 - powershell (board qualifiers only)
+
+To enable shell completion, obtain the completion script for your shell and
+have it sourced:
+
+.. tabs::
+
+  .. group-tab:: bash
+
+    *One-time setup*:
+
+    .. code-block:: bash
+
+      source <(west completion bash)
+
+    *Permanent setup*:
+
+    .. code-block:: bash
+
+      west completion bash > ~/west-completion.bash; printf '\n%s\n' "source ~/west-completion.bash" >> ~/.bashrc
+
+  .. group-tab:: zsh
+
+    *One-time setup*:
+
+    .. code-block:: zsh
+
+      source <(west completion zsh)
+
+    *Permanent setup*:
+
+    .. code-block:: zsh
+
+      west completion zsh > "${fpath[1]}/_west"
+
+  .. group-tab:: fish
+
+    *One-time setup*:
+
+    .. code-block:: fish
+
+      west completion fish | source
+
+    *Permanent setup*:
+
+    .. code-block:: fish
+
+      west completion fish > $HOME/.config/fish/completions/west.fish
+
+  .. group-tab:: powershell
+
+    *One-time setup*:
+
+    .. code-block:: powershell
+
+      west completion powershell | Out-String | Invoke-Expression
+
+    *Permanent setup*:
+
+    .. code-block:: powershell
+
+      Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+      New-item -type file -force $PROFILE
+      west completion powershell > $HOME/west-completion.ps1
+      (Add-Content -Path $PROFILE -Value ". '{$HOME/west-completion.ps1}'")
 
 Additional instructions are available in the command's help::
 
@@ -250,7 +315,8 @@ The two specification families express build provenance differently:
 
 - In **SPDX 3.0**, that provenance is carried by the :ref:`Build profile <west-spdx-build-profile>`
   instead, using ``hasInput``/``hasOutput``/``usesTool`` relationships scoped to the ``build``
-  lifecycle.
+  lifecycle. Each build target's package also points at the artifact it produces, such as a
+  static library or the final image, with a ``hasDistributionArtifact`` relationship.
 
 .. _west-spdx-build-profile:
 
@@ -655,14 +721,14 @@ To install the Zephyr SDK, run:
 
 This command may run in interactive mode and prompt for SDK or
 toolchain selection. When specific toolchains are provided via
-``--toolchains``, the command runs non-interactively, which is
+``--gnu-toolchains``, the command runs non-interactively, which is
 recommended for automation.
 
-To install specific toolchains only, use the ``--toolchains`` option:
+To install specific toolchains only, use the ``--gnu-toolchains`` option:
 
 .. code-block:: console
 
-   west sdk install --toolchains arm-zephyr-eabi riscv64-zephyr-elf
+   west sdk install --gnu-toolchains arm-zephyr-eabi riscv64-zephyr-elf
 
 If you are unsure which toolchains you need, run ``west sdk list`` first
 to see the available options and avoid downloading unnecessary

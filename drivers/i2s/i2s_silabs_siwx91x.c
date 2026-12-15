@@ -65,6 +65,7 @@ struct i2s_siwx91x_stream {
 struct i2s_siwx91x_data {
 	struct i2s_siwx91x_stream rx;
 	struct i2s_siwx91x_stream tx;
+	struct k_spinlock lock;
 	uint8_t current_resolution;
 	uint8_t rx_buffer[sizeof(struct i2s_siwx91x_queue_item) *
 			  CONFIG_I2S_SILABS_SIWX91X_RX_BLOCK_COUNT];
@@ -185,7 +186,7 @@ struct dma_block_config *i2s_siwx91x_fill_data_desc(const struct i2s_siwx91x_con
 	int num_descriptors = (size + max_chunk_size - 1) / max_chunk_size;
 	int i;
 
-	if (num_descriptors > CONFIG_I2S_SILABS_SIWX91X_DMA_MAX_BLOCKS) {
+	if (num_descriptors == 0 || num_descriptors > CONFIG_I2S_SILABS_SIWX91X_DMA_MAX_BLOCKS) {
 		return NULL;
 	}
 
@@ -426,6 +427,9 @@ static void i2s_siwx91x_dma_rx_callback(const struct device *dma_dev, void *user
 	return;
 
 rx_disable:
+	if (stream->state != I2S_STATE_READY) {
+		stream->state = I2S_STATE_ERROR;
+	}
 	i2s_siwx91x_stream_disable(stream, dma_dev);
 	pm_device_runtime_put_async(i2s_dev, K_NO_WAIT);
 }
@@ -493,6 +497,9 @@ static void i2s_siwx91x_dma_tx_callback(const struct device *dma_dev, void *user
 	return;
 
 tx_disable:
+	if (stream->state != I2S_STATE_READY) {
+		stream->state = I2S_STATE_ERROR;
+	}
 	i2s_siwx91x_stream_disable(stream, dma_dev);
 	pm_device_runtime_put_async(i2s_dev, K_NO_WAIT);
 }
@@ -635,6 +642,10 @@ static int i2s_siwx91x_configure(const struct device *dev, enum i2s_dir dir,
 		return -EINVAL;
 	}
 
+	if (i2s_cfg->block_size == 0) {
+		return -EINVAL;
+	}
+
 	if (i2s_cfg->word_size == 24) {
 		if (i2s_cfg->block_size % 4 != 0) {
 			return -EINVAL;
@@ -679,6 +690,10 @@ static int i2s_siwx91x_write(const struct device *dev, void *mem_block, size_t s
 
 	if (data->tx.state != I2S_STATE_RUNNING && data->tx.state != I2S_STATE_READY) {
 		return -EIO;
+	}
+
+	if (size == 0) {
+		return -EINVAL;
 	}
 
 	ret = k_sem_take(&data->tx.sem, SYS_TIMEOUT_MS(data->tx.cfg.timeout));
@@ -734,15 +749,16 @@ static int i2s_siwx91x_trigger(const struct device *dev, enum i2s_dir dir, enum 
 	}
 
 	switch (cmd) {
-	case I2S_TRIGGER_START:
+	case I2S_TRIGGER_START: {
+		k_spinlock_key_t lock_key;
+
+		if (stream->state != I2S_STATE_READY) {
+			return -EIO;
+		}
+
 		ret = pm_device_runtime_get(dev);
 		if (ret < 0) {
 			return ret;
-		}
-
-		if (stream->state != I2S_STATE_READY) {
-			pm_device_runtime_put_async(dev, K_NO_WAIT);
-			return -EIO;
 		}
 
 		__ASSERT_NO_MSG(stream->mem_block == NULL);
@@ -759,6 +775,8 @@ static int i2s_siwx91x_trigger(const struct device *dev, enum i2s_dir dir, enum 
 			return ret;
 		}
 
+		stream->state = I2S_STATE_RUNNING;
+		stream->last_block = false;
 		if (dir == I2S_DIR_RX) {
 			i2s_siwx91x_start_rx(dev);
 		} else {
@@ -767,20 +785,26 @@ static int i2s_siwx91x_trigger(const struct device *dev, enum i2s_dir dir, enum 
 
 		ret = stream->stream_start(stream, dev);
 		if (ret < 0) {
-			pm_device_runtime_put_async(dev, K_NO_WAIT);
+			if (stream->state == I2S_STATE_RUNNING ||
+			    stream->state == I2S_STATE_STOPPING) {
+				stream->state = I2S_STATE_READY;
+				pm_device_runtime_put_async(dev, K_NO_WAIT);
+			}
 			return ret;
 		}
 
-		cfg->reg->I2S_CER_b.CLKEN = ENABLE;
-		if (dir == I2S_DIR_TX) {
-			cfg->reg->I2S_ITER_b.TXEN = ENABLE;
-		} else {
-			cfg->reg->I2S_IRER_b.RXEN = ENABLE;
+		lock_key = k_spin_lock(&data->lock);
+		if (stream->state == I2S_STATE_RUNNING || stream->state == I2S_STATE_STOPPING) {
+			cfg->reg->I2S_CER_b.CLKEN = ENABLE;
+			if (dir == I2S_DIR_TX) {
+				cfg->reg->I2S_ITER_b.TXEN = ENABLE;
+			} else {
+				cfg->reg->I2S_IRER_b.RXEN = ENABLE;
+			}
 		}
-
-		stream->state = I2S_STATE_RUNNING;
-		stream->last_block = false;
+		k_spin_unlock(&data->lock, lock_key);
 		break;
+	}
 
 	case I2S_TRIGGER_STOP:
 		key = irq_lock();
@@ -805,16 +829,23 @@ static int i2s_siwx91x_trigger(const struct device *dev, enum i2s_dir dir, enum 
 		irq_unlock(key);
 		break;
 
-	case I2S_TRIGGER_DROP:
+	case I2S_TRIGGER_DROP: {
+		bool active;
+
 		if (stream->state == I2S_STATE_NOT_READY) {
 			return -EIO;
 		}
 
 		i2s_siwx91x_stream_disable(stream, stream->dma_dev);
+		/* DMA completion may have released the reference while stopping. */
+		active = stream->state == I2S_STATE_RUNNING || stream->state == I2S_STATE_STOPPING;
 		stream->queue_drop(stream);
 		stream->state = I2S_STATE_READY;
-		pm_device_runtime_put_async(dev, K_NO_WAIT);
+		if (active) {
+			pm_device_runtime_put_async(dev, K_NO_WAIT);
+		}
 		break;
+	}
 
 	case I2S_TRIGGER_PREPARE:
 		if (stream->state != I2S_STATE_ERROR) {

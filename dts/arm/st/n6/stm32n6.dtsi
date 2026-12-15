@@ -7,6 +7,7 @@
 
 #include <arm/armv8.1-m.dtsi>
 #include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/stm32_adc.h>
 #include <zephyr/dt-bindings/clock/stm32n6_clock.h>
 #include <zephyr/dt-bindings/dma/stm32_dma.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
@@ -539,10 +540,8 @@
 				#size-cells = <0>;
 				interrupts = <154 0>;
 				clocks = <&rcc STM32_CLOCK(APB1, 14)>;
-				dmas = <&gpdma1 0 82 (STM32_DMA_PERIPH_TX |
-						      STM32_DMA_PRIORITY_HIGH)>,
-				       <&gpdma1 1 81 (STM32_DMA_PERIPH_RX |
-						      STM32_DMA_PRIORITY_HIGH)>;
+				dmas = <&gpdma1 0 82 STM32_DMA_PRIORITY_HIGH>,
+				       <&gpdma1 1 81 STM32_DMA_PRIORITY_HIGH>;
 				dma-names = "tx", "rx";
 				status = "disabled";
 			};
@@ -567,10 +566,8 @@
 				#size-cells = <0>;
 				interrupts = <155 0>;
 				clocks = <&rcc STM32_CLOCK(APB1, 15)>;
-				dmas = <&gpdma1 0 84 (STM32_DMA_PERIPH_TX |
-						      STM32_DMA_PRIORITY_HIGH)>,
-				       <&gpdma1 1 83 (STM32_DMA_PERIPH_RX |
-						      STM32_DMA_PRIORITY_HIGH)>;
+				dmas = <&gpdma1 0 84 STM32_DMA_PRIORITY_HIGH>,
+				       <&gpdma1 1 83 STM32_DMA_PRIORITY_HIGH>;
 				dma-names = "tx", "rx";
 				status = "disabled";
 			};
@@ -883,10 +880,8 @@
 				#size-cells = <0>;
 				interrupts = <153 0>;
 				clocks = <&rcc STM32_CLOCK(APB2, 12)>;
-				dmas = <&gpdma1 0 80 (STM32_DMA_PERIPH_TX |
-						      STM32_DMA_PRIORITY_HIGH)>,
-				       <&gpdma1 1 79 (STM32_DMA_PERIPH_RX |
-						      STM32_DMA_PRIORITY_HIGH)>;
+				dmas = <&gpdma1 0 80 STM32_DMA_PRIORITY_HIGH>,
+				       <&gpdma1 1 79 STM32_DMA_PRIORITY_HIGH>;
 				dma-names = "tx", "rx";
 				status = "disabled";
 			};
@@ -1103,8 +1098,10 @@
 
 				axisram3: memory@34200000 {
 					compatible = "zephyr,memory-region", "mmio-sram";
+					reg = <0x34200000 DT_SIZE_K(448)>;
 					zephyr,memory-region = "AXISRAM3";
 					zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
+					status = "disabled";
 				};
 			};
 
@@ -1119,8 +1116,10 @@
 
 				axisram4: memory@34270000 {
 					compatible = "zephyr,memory-region", "mmio-sram";
+					reg = <0x34270000 DT_SIZE_K(448)>;
 					zephyr,memory-region = "AXISRAM4";
 					zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
+					status = "disabled";
 				};
 			};
 
@@ -1135,8 +1134,10 @@
 
 				axisram5: memory@342e0000 {
 					compatible = "zephyr,memory-region", "mmio-sram";
+					reg = <0x342e0000 DT_SIZE_K(448)>;
 					zephyr,memory-region = "AXISRAM5";
 					zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
+					status = "disabled";
 				};
 			};
 
@@ -1151,8 +1152,10 @@
 
 				axisram6: memory@34350000 {
 					compatible = "zephyr,memory-region", "mmio-sram";
+					reg = <0x34350000 DT_SIZE_K(448)>;
 					zephyr,memory-region = "AXISRAM6";
 					zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM)>;
+					status = "disabled";
 				};
 			};
 
@@ -1214,6 +1217,15 @@
 				status = "disabled";
 			};
 
+			hash: crypto@54020400 {
+				compatible = "st,stm32-hash";
+				reg = <0x54020400 0x400>;
+				clocks = <&rcc STM32_CLOCK(AHB3, 1)>;
+				resets = <&rctl STM32_RESET(AHB3, 1)>;
+				interrupts = <39 0>;
+				status = "disabled";
+			};
+
 			i2s6: i2s@56001400 {
 				compatible = "st,stm32h7-i2s", "st,stm32-i2s";
 				reg = <0x56001400 0x400>;
@@ -1221,10 +1233,8 @@
 				#size-cells = <0>;
 				interrupts = <158 0>;
 				clocks = <&rcc STM32_CLOCK(APB4, 5)>;
-				dmas = <&gpdma1 0 90 (STM32_DMA_PERIPH_TX |
-						      STM32_DMA_PRIORITY_HIGH)>,
-				       <&gpdma1 1 89 (STM32_DMA_PERIPH_RX |
-						      STM32_DMA_PRIORITY_HIGH)>;
+				dmas = <&gpdma1 0 90 STM32_DMA_PRIORITY_HIGH>,
+				       <&gpdma1 1 89 STM32_DMA_PRIORITY_HIGH>;
 				dma-names = "tx", "rx";
 				status = "disabled";
 			};
@@ -1281,7 +1291,7 @@
 					#address-cells = <1>;
 					#size-cells = <1>;
 
-					otp124_hconf1: opt124_hconf1@1f0 {
+					otp124_hconf1: otp124-hconf1@1f0 {
 						reg = <0x1f0 0x4>;
 						#nvmem-cell-cells = <0>;
 					};
@@ -1400,6 +1410,12 @@
 					#gpio-cells = <2>;
 					clocks = <&rcc STM32_CLOCK(AHB4, 16)>;
 				};
+			};
+
+			pwr: power@56024800 {
+				compatible = "st,stm32n6-pwr";
+				reg = <0x56024800 0x400>;
+				power-supply = "smps";
 			};
 
 			crc: crc@56024c00 {
@@ -1676,22 +1692,6 @@
 				clock-names = "gate", "mux";
 				#phy-cells = <0>;
 			};
-
-			npu_cache: cache-controller@580dfc00 {
-				compatible = "st,stm32-npu-cache";
-				reg = <0x580dfc00 DT_SIZE_K(1)>;
-				clocks = <&rcc STM32_CLOCK(AHB5, 30)>;
-				resets = <&rctl STM32_RESET(AHB5, 30)>;
-				status = "okay";
-			};
-
-			npu: npu@580e0000 {
-				compatible = "st,stm32-npu";
-				reg = <0x580e0000 DT_SIZE_K(128)>;
-				clocks = <&rcc STM32_CLOCK(AHB5, 31)>;
-				resets = <&rctl STM32_RESET(AHB5, 31)>;
-				status = "disabled";
-			};
 		};
 	};
 
@@ -1739,6 +1739,18 @@
 		status = "disabled";
 	};
 
+	itcm: memory@10000000 {
+		compatible = "zephyr,memory-region", "arm,itcm";
+		reg = <0x10000000 DT_SIZE_K(64)>;
+		zephyr,memory-region = "ITCM";
+	};
+
+	dtcm: memory@30000000 {
+		compatible = "zephyr,memory-region", "arm,dtcm";
+		reg = <0x30000000 DT_SIZE_K(128)>;
+		zephyr,memory-region = "DTCM";
+	};
+
 	axisram12: axisram12@34000000 {
 		/* This node described FLEXMEM, AXISRAM1 and AXISRAM2 */
 		reg = <0x34000000 0x01c00000>;
@@ -1748,11 +1760,16 @@
 
 		axisram1: memory@34000000 {
 			compatible = "zephyr,memory-region", "mmio-sram";
+			/* This section is the RAM available to the chainloaded application */
+			/* 400 kB of FLEXRAM followed by 624 kB of AXISRAM1 + 1 MB AXISRAM2 */
+			reg = <0x34000000 (DT_SIZE_K(400) + DT_SIZE_K(624) + DT_SIZE_M(1))>;
 			zephyr,memory-region = "AXISRAM1";
 		};
 
 		axisram2: memory@34180400 {
 			compatible = "zephyr,memory-region", "mmio-sram";
+			/* This section is the RAM available to FSBL application */
+			reg = <0x34180400 DT_SIZE_K(511)>;
 			zephyr,memory-region = "AXISRAM2";
 		};
 	};

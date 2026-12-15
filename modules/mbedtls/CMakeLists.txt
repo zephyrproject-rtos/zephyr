@@ -7,12 +7,14 @@
 if(CONFIG_MBEDTLS)
 
   if(CONFIG_MBEDTLS_BUILTIN)
+
+    include(${CMAKE_CURRENT_LIST_DIR}/psa_crypto_interface.cmake)
+
     # Create an interface library named "mbedtls_iface":
     # - This is the library other modules/subsystems link against.
-    # - It contains some Mbed TLS configuration flags (ex: MBEDTLS_CONFIG_FILE
-    #   and TF_PSA_CRYPTO_CONFIG_FILE) which are used in Mbed TLS build, but
-    #   which must also be defined when Zephyr code includes headers
-    #   from Mbed TLS.
+    # - It contains the Mbed TLS configuration flag (MBEDTLS_CONFIG_FILE)
+    #   which is used in Mbed TLS build, but which must also be defined
+    #   when Zephyr code includes headers from Mbed TLS.
     # - It contains public include directories which are provided by Mbed TLS.
     zephyr_interface_library_named(mbedtls_iface)
 
@@ -26,7 +28,6 @@ if(CONFIG_MBEDTLS)
 
     target_compile_definitions(mbedtls_iface INTERFACE
       MBEDTLS_CONFIG_FILE="${CONFIG_MBEDTLS_CONFIG_FILE}"
-      TF_PSA_CRYPTO_CONFIG_FILE="${CONFIG_TF_PSA_CRYPTO_CONFIG_FILE}"
     )
 
     # Some CMake variables that are used in Mbed TLS build
@@ -40,15 +41,13 @@ if(CONFIG_MBEDTLS)
     set(TF_PSA_CRYPTO_DIR ${CONFIG_TF_PSA_CRYPTO_MODULE_DIR})
     set(TF_PSA_CRYPTO_DISPATCH_DIR ${CONFIG_TF_PSA_CRYPTO_DISPATCH_DIR})
 
-    set(MLDSA_NATIVE_DIR ${ZEPHYR_MLDSA_NATIVE_MODULE_DIR})
-
     # Add Mbed TLS (TF-PSA-Crypto is automatically included from there).
     # This creates 3 libraries: mbedtls, mbedx509 and tfpsacrypto.
     add_subdirectory(${ZEPHYR_MBEDTLS_MODULE_DIR} mbedtls)
 
     set(libs mbedtls mbedx509)
     if(CONFIG_TF_PSA_CRYPTO_BUILTIN)
-      list(APPEND libs tfpsacrypto builtin p256-m everest pqcp extras platform utilities)
+      list(APPEND libs tfpsacrypto builtin p256-m everest extras platform utilities)
     endif()
     foreach(lib ${libs})
       # Mbed TLS libraries are normal CMake libraries.
@@ -93,6 +92,10 @@ if(CONFIG_MBEDTLS)
     )
 
     if(CONFIG_TF_PSA_CRYPTO_BUILTIN)
+      target_include_directories(psa_crypto_interface INTERFACE
+        $<TARGET_PROPERTY:tfpsacrypto,INTERFACE_INCLUDE_DIRECTORIES>
+      )
+
       # Add some support for legacy crypto that unfortunately is still required
       # in some scenarios.
       include(${CMAKE_CURRENT_LIST_DIR}/legacy_support.cmake)
@@ -112,7 +115,6 @@ if(CONFIG_MBEDTLS)
     if(zephyr_mbedtls_src)
       zephyr_library()
       zephyr_library_sources(${zephyr_mbedtls_src})
-      zephyr_library_link_libraries(mbedtls_iface)
     endif()
 
   endif()

@@ -30,7 +30,6 @@ LOG_MODULE_REGISTER(adc_max32, CONFIG_ADC_LOG_LEVEL);
 
 #define ADC_MAX32_INT_FIFO_LVL_MSK      BIT(7)
 #define ADC_MAX32_SAMPLE_SIZE           2
-#define ADC_MAX32_BYTE_COUNT            16
 
 enum adc_max32_fifo_format {
 	ADC_MAX32_DATA_STATUS_FIFO,
@@ -59,17 +58,13 @@ struct max32_adc_data {
 	uint32_t sample_channels;
 	const uint8_t resolution;
 #ifdef CONFIG_ADC_MAX32_STREAM
+	/* Read waiting for the next FIFO level interrupt */
 	struct rtio_iodev_sqe *sqe;
-	struct rtio *rtio_ctx;
-	struct rtio_iodev *iodev;
-	uint64_t timestamp;
-	struct rtio *r_cb;
-	uint32_t adc_sample;
-	uint8_t data_ready_gpio;
-	uint8_t no_mem;
-	struct k_timer sample_timer;
-	const struct adc_sequence *sequence;
-	uint8_t fifo_full_irq;
+	/* Protects sqe and streaming */
+	struct k_spinlock lock;
+	/* Converting continuously; holds the context lock */
+	bool streaming;
+	uint8_t stream_channel;
 #endif /* CONFIG_ADC_MAX32_STREAM */
 };
 
@@ -85,15 +80,12 @@ struct adc_max32_fifo_config {
 	uint16_t fifo_samples;
 };
 
+/* Stream buffer: this header, then sample_count 16-bit codes */
 struct adc_max32_fifo_data {
-	uint16_t is_fifo: 1;
-	uint16_t max32_qscale_mode: 1;
-	uint16_t diff_mode: 1;
-	uint16_t res: 4;
-	uint16_t fifo_byte_count: 5;
-	uint16_t sample_set_size: 4;
-	uint16_t vref_mv;
 	uint64_t timestamp;
+	uint16_t vref_mv;
+	uint8_t channel;
+	uint8_t sample_count;
 } __attribute__((__packed__));
 #endif /* CONFIG_ADC_MAX32_STREAM */
 
@@ -104,16 +96,6 @@ static void adc_complete_cb(void *req, int error)
 	ARG_UNUSED(error);
 }
 #endif /* CONFIG_ADC_ASYNC */
-
-#ifdef CONFIG_ADC_MAX32_STREAM
-static void adc_complete_rtio_cb(const struct device *dev)
-{
-	struct max32_adc_data *data = dev->data;
-	struct rtio_iodev_sqe *iodev_sqe = data->sqe;
-
-	rtio_iodev_sqe_ok(iodev_sqe, 0);
-}
-#endif /* CONFIG_ADC_MAX32_STREAM */
 
 static void adc_max32_start_channel(const struct device *dev)
 {
@@ -208,62 +190,108 @@ static int adc_max32_read(const struct device *dev, const struct adc_sequence *s
 }
 
 #ifdef CONFIG_ADC_MAX32_STREAM
-static int start_read_stream(const struct device *dev, const struct adc_sequence *seq)
+static int adc_max32_check_stream(const struct device *dev, const struct adc_sequence *seq)
 {
 	struct max32_adc_data *data = dev->data;
-	int ret = 0;
 
+	if (seq == NULL || seq->channels == 0) {
+		return -EINVAL;
+	}
 	if (seq->resolution != data->resolution) {
 		LOG_ERR("Unsupported resolution (%d)", seq->resolution);
 		return -ENOTSUP;
 	}
-	if (seq->channels == 0) {
-		return -EINVAL;
-	}
 	if ((data->channels & seq->channels) != seq->channels) {
 		return -EINVAL;
 	}
+	/* The capture header describes one channel */
+	if (POPCOUNT(seq->channels) != 1) {
+		LOG_ERR("Streams one channel only");
+		return -ENOTSUP;
+	}
 
-	ret = Wrap_MXC_ADC_AverageConfig(seq->oversampling);
-	if (ret != 0) {
+	return 0;
+}
+
+/* Called with the context lock held */
+static int adc_max32_stream_start(const struct device *dev, const struct adc_sequence *seq)
+{
+	struct max32_adc_data *data = dev->data;
+
+	if (Wrap_MXC_ADC_AverageConfig(seq->oversampling) != 0) {
 		return -EINVAL;
 	}
 
-	data->ctx.asynchronous = true;
+	data->stream_channel = find_lsb_set(seq->channels) - 1;
 	data->sample_channels = seq->channels;
-
-	/* Here we use regular cb that does nothing, it should be
-	 * adc_complete_rtio_cb but the problem is dev struct
-	 * cannot be passed to HAL without some big changes
-	 * in the HAL layers, for now it is set like this
-	 */
-	ret = Wrap_MXC_ADC_StartConversionAsyncStream(&data->sample_channels, adc_complete_cb);
-	if (ret != 0) {
+	if (Wrap_MXC_ADC_StartConversionAsyncStream(&data->sample_channels, adc_complete_cb) != 0) {
 		return -EINVAL;
 	}
 
-	return adc_context_wait_for_completion(&data->ctx);
+	return 0;
+}
+
+/* Stop converting and release the context; ISR-safe */
+static void adc_max32_stream_stop(const struct device *dev)
+{
+	const struct max32_adc_config *config = dev->config;
+	struct max32_adc_data *data = dev->data;
+
+	Wrap_MXC_ADC_DisableConversion();
+	/* Disables interrupts and frees the HAL lock, if still in continuous mode */
+	MXC_ADC_Free();
+	config->regs->ctrl1 &= ~MXC_F_ADC_CTRL1_CNV_MODE;
+	config->regs->fifodmactrl |= MXC_F_ADC_FIFODMACTRL_FLUSH;
+	MXC_ADC_ClearFlags(0xFFFFFFFFU);
+	adc_context_release(&data->ctx, 0);
 }
 
 void adc_max32_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
-	struct max32_adc_data *data = (struct max32_adc_data *)dev->data;
+	struct max32_adc_data *data = dev->data;
 	const struct adc_read_config *read_cfg = iodev_sqe->sqe.iodev->data;
+	k_spinlock_key_t key;
+	bool running;
 	int rc;
 
-	if (data->no_mem == 1) {
-		data->no_mem = 0;
+	rc = adc_max32_check_stream(dev, read_cfg->sequence);
+	if (rc < 0) {
+		rtio_iodev_sqe_err(iodev_sqe, rc);
+		return;
+	}
+
+	key = k_spin_lock(&data->lock);
+	if (data->sqe != NULL) {
+		k_spin_unlock(&data->lock, key);
+		rtio_iodev_sqe_err(iodev_sqe, -EBUSY);
 		return;
 	}
 	data->sqe = iodev_sqe;
+	running = data->streaming;
+	k_spin_unlock(&data->lock, key);
+
+	/* A multishot re-arms from the ISR while still converting */
+	if (running) {
+		return;
+	}
 
 	adc_context_lock(&data->ctx, false, NULL);
-	rc = start_read_stream(dev, read_cfg->sequence);
 
-	adc_context_release(&data->ctx, rc);
+	/* Set before conversion starts so the first interrupt takes the stream path */
+	key = k_spin_lock(&data->lock);
+	data->streaming = true;
+	k_spin_unlock(&data->lock, key);
 
+	rc = adc_max32_stream_start(dev, read_cfg->sequence);
 	if (rc < 0) {
+		key = k_spin_lock(&data->lock);
+		data->streaming = false;
+		data->sqe = NULL;
+		k_spin_unlock(&data->lock, key);
+
 		LOG_ERR("Error starting conversion (%d)", rc);
+		adc_context_release(&data->ctx, rc);
+		rtio_iodev_sqe_err(iodev_sqe, rc);
 	}
 }
 
@@ -271,40 +299,28 @@ static const uint32_t adc_max32_resolution[] = {
 	[MAX32_12B_MODE] = 12,
 };
 
-static inline int adc_max32_convert_q31(q31_t *out, const uint8_t *buff,
-			enum max32_qscale_modes mode, uint8_t diff_mode,
-			uint16_t vref_mv, uint8_t adc_shift)
-{
-	int32_t data_in = 0;
-	uint32_t scale = BIT(adc_max32_resolution[mode]);
-
-	/* No Differential mode */
-	if (diff_mode) {
-		return -EINVAL;
-	}
-
-	uint32_t sensitivity = (vref_mv * (scale - 1)) / scale
-			 * 1000 / scale; /* uV / LSB */
-
-	if (mode == MAX32_12B_MODE) {
-		data_in = (buff[1] << 8) | buff[0];
-		if (diff_mode && (data_in & (BIT(adc_max32_resolution[mode] - 1)))) {
-			data_in |= ~BIT_MASK(adc_max32_resolution[mode]);
-		}
-	} else {
-		data_in = sys_get_be16(buff);
-	}
-
-	*out =  BIT(31 - adc_shift) * sensitivity / 1000000 * data_in;
-	return 0;
-}
-
 static int adc_max32_decoder_get_frame_count(const uint8_t *buffer, uint32_t channel,
 			   uint16_t *frame_count)
 {
-	const struct adc_max32_fifo_data *data = (const struct adc_max32_fifo_data *)buffer;
+	const struct adc_max32_fifo_data *hdr = (const struct adc_max32_fifo_data *)buffer;
 
-	*frame_count = data->fifo_byte_count/ADC_MAX32_SAMPLE_SIZE;
+	if (channel != hdr->channel) {
+		return -ENOTSUP;
+	}
+
+	*frame_count = hdr->sample_count;
+
+	return 0;
+}
+
+static int adc_max32_decoder_get_size_info(struct adc_dt_spec adc_spec, uint32_t channel,
+					   size_t *base_size, size_t *frame_size)
+{
+	ARG_UNUSED(adc_spec);
+	ARG_UNUSED(channel);
+
+	*base_size = sizeof(struct adc_data);
+	*frame_size = sizeof(struct adc_sample_data);
 
 	return 0;
 }
@@ -312,51 +328,40 @@ static int adc_max32_decoder_get_frame_count(const uint8_t *buffer, uint32_t cha
 static int adc_max32_decoder_decode(const uint8_t *buffer, uint32_t channel, uint32_t *fit,
 			  uint16_t max_count, void *data_out)
 {
-	const struct adc_max32_fifo_data *enc_data = (const struct adc_max32_fifo_data *)buffer;
-	const uint8_t *buffer_end =
-		buffer + sizeof(struct adc_max32_fifo_data) + enc_data->fifo_byte_count;
-	int count = 0;
-	uint8_t sample_num = 0;
+	const struct adc_max32_fifo_data *hdr = (const struct adc_max32_fifo_data *)buffer;
+	const uint8_t *codes = buffer + sizeof(*hdr);
+	struct adc_data *data = (struct adc_data *)data_out;
+	uint64_t den = UINT64_C(1000) << adc_max32_resolution[MAX32_12B_MODE];
+	uint16_t count = 0;
 
-	if (buffer_end <= (buffer + *fit + sizeof(struct adc_max32_fifo_data))) {
+	if (channel != hdr->channel) {
+		return -ENOTSUP;
+	}
+
+	if (*fit >= hdr->sample_count) {
 		return 0;
 	}
 
-	struct adc_data *data = (struct adc_data *)data_out;
+	data->header.base_timestamp_ns = hdr->timestamp;
+	/* 32 because __builtin_clz takes a 32-bit unsigned int */
+	data->shift = 32 - __builtin_clz(hdr->vref_mv);
 
-	memset(data, 0, sizeof(struct adc_data));
-	data->header.base_timestamp_ns = enc_data->timestamp;
-	data->header.reading_count = 1;
+	while (count < max_count && *fit < hdr->sample_count) {
+		uint64_t num = ((uint64_t)sys_get_le16(codes + *fit * ADC_MAX32_SAMPLE_SIZE) *
+				hdr->vref_mv) << (31 - data->shift);
 
-	/* 32 is used because input parameter for __builtin_clz func is
-	 * unsigneg int (32 bits) and func will consider any input value
-	 * as 32 bit.
-	 */
-	data->shift = 32 - __builtin_clz(enc_data->vref_mv);
-
-	buffer += sizeof(struct adc_max32_fifo_data);
-	uint8_t sample_set_size = enc_data->sample_set_size;
-	/* Calculate which sample is decoded. */
-	if (*fit) {
-		sample_num = *fit / sample_set_size;
-	}
-
-	while (count < max_count && buffer < buffer_end) {
 		/* 125 KSPS - this can be calculated from
 		 * cnt and idle dts parameters but it is hardcoded for now
 		 */
-		data->readings[count].timestamp_delta = sample_num * (UINT32_C(1000000000) / 62500);
-		adc_max32_convert_q31(&data->readings[count].value, (buffer + *fit),
-				enc_data->max32_qscale_mode, enc_data->diff_mode,
-				enc_data->vref_mv, data->shift);
-
-		sample_num++;
-		*fit += sample_set_size;
+		data->readings[count].timestamp_delta = *fit * (UINT32_C(1000000000) / 62500);
+		data->readings[count].value = (q31_t)((num + den / 2) / den);
+		(*fit)++;
 		count++;
 	}
 
-	return 0;
+	data->header.reading_count = count;
 
+	return count;
 }
 #endif /* CONFIG_ADC_MAX32_STREAM */
 
@@ -487,76 +492,92 @@ static int adc_max32_init(const struct device *dev)
 }
 
 #ifdef CONFIG_ADC_MAX32_STREAM
-static void adc_max32_rtio_isr(const struct device *dev)
+/* Pop as many codes as fit in len; the rest stay in the FIFO */
+static uint8_t adc_max32_drain(uint8_t *codes, size_t len)
+{
+	const mxc_adc_regs_t *adc = MXC_ADC;
+	uint32_t level = (adc->status & MXC_F_ADC_STATUS_FIFO_LEVEL) >>
+			 MXC_F_ADC_STATUS_FIFO_LEVEL_POS;
+	uint32_t count = MIN(level, len / ADC_MAX32_SAMPLE_SIZE);
+
+	for (uint32_t i = 0; i < count; i++) {
+		sys_put_le16(adc->data & MXC_F_ADC_DATA_DATA, codes + i * ADC_MAX32_SAMPLE_SIZE);
+	}
+
+	return count;
+}
+
+static void adc_max32_stream_isr(const struct device *dev)
 {
 	struct max32_adc_data *const data = dev->data;
-	uint32_t flags = MXC_ADC_GetFlags();
-	uint32_t int_req = BIT(3);
+	struct rtio_iodev_sqe *iodev_sqe;
+	struct adc_max32_fifo_data *hdr;
+	k_spinlock_key_t key;
+	uint32_t level;
+	uint32_t buf_len;
+	uint8_t *buf;
+	bool stop;
 
-	MXC_ADC_Handler();
-	if (flags & int_req) {
-		MXC_ADC_Free();
-	}
-	MXC_ADC_ClearFlags(flags);
+	level = MIN(MXC_ADC_FIFO_Level(), MAX_ADC_FIFO_LEN);
 
-	if (flags & WRAP_MXC_F_ADC_CONV_DONE_IF) {
+	key = k_spin_lock(&data->lock);
+	iodev_sqe = data->sqe;
+	data->sqe = NULL;
+	k_spin_unlock(&data->lock, key);
 
-		data->timestamp = k_ticks_to_ns_floor64(k_uptime_ticks());
-
-		const size_t min_read_size = 64;
-
-		uint8_t *buf;
-		uint32_t buf_len;
-
-		if (rtio_sqe_rx_buf(data->sqe, min_read_size, min_read_size,
-					&buf, &buf_len) != 0) {
-			data->no_mem = 1;
-			rtio_iodev_sqe_err(data->sqe, -ENOMEM);
-			return;
+	if (iodev_sqe == NULL ||
+	    rtio_sqe_rx_buf(iodev_sqe, sizeof(*hdr) + level * ADC_MAX32_SAMPLE_SIZE,
+			    sizeof(*hdr) + MAX_ADC_FIFO_LEN * ADC_MAX32_SAMPLE_SIZE,
+			    &buf, &buf_len) != 0) {
+		key = k_spin_lock(&data->lock);
+		data->streaming = false;
+		k_spin_unlock(&data->lock, key);
+		adc_max32_stream_stop(dev);
+		if (iodev_sqe != NULL) {
+			rtio_iodev_sqe_err(iodev_sqe, -ENOMEM);
 		}
-		struct adc_max32_fifo_data *hdr = (struct adc_max32_fifo_data *)buf;
-
-		hdr->is_fifo = 1;
-		hdr->timestamp = data->timestamp;
-		hdr->vref_mv = MAX32_ADC_VREF_MV;
-		hdr->max32_qscale_mode = MAX32_12B_MODE;
-		hdr->fifo_byte_count = ADC_MAX32_BYTE_COUNT;
-		hdr->sample_set_size = ADC_MAX32_SAMPLE_SIZE;
-
-		uint8_t *read_buf = buf + sizeof(*hdr);
-
-		Wrap_MXC_ADC_GetData((uint16_t **)&read_buf);
-
-		if (data->sample_channels != 0) {
-			adc_max32_start_channel(dev);
-		} else {
-			Wrap_MXC_ADC_DisableConversion();
-			adc_context_on_sampling_done(&data->ctx, dev);
-		}
+		return;
 	}
-	if (flags & int_req) {
 
-		adc_complete_rtio_cb(dev);
+	hdr = (struct adc_max32_fifo_data *)buf;
+	*hdr = (struct adc_max32_fifo_data){
+		.timestamp = k_ticks_to_ns_floor64(k_uptime_ticks()),
+		.vref_mv = MAX32_ADC_VREF_MV,
+		.channel = data->stream_channel,
+	};
+	/* The FIFO kept filling while the buffer was allocated */
+	hdr->sample_count = adc_max32_drain(buf + sizeof(*hdr), buf_len - sizeof(*hdr));
+
+	/* A multishot re-arms here, through adc_max32_submit_stream() */
+	rtio_iodev_sqe_ok(iodev_sqe, 0);
+
+	key = k_spin_lock(&data->lock);
+	stop = data->sqe == NULL;
+	if (stop) {
+		data->streaming = false;
+	}
+	k_spin_unlock(&data->lock, key);
+
+	if (stop) {
+		adc_max32_stream_stop(dev);
 	}
 }
+#endif /* CONFIG_ADC_MAX32_STREAM */
 
-ADC_DECODER_API_DT_DEFINE() = {
-	.get_frame_count = adc_max32_decoder_get_frame_count,
-	.decode = adc_max32_decoder_decode,
-};
-
-int adc_max32_get_decoder(const struct device *dev, const struct adc_decoder_api **api)
-{
-	ARG_UNUSED(dev);
-	*api = &ADC_DECODER_NAME();
-
-	return 0;
-}
-#else
 static void adc_max32_isr(const struct device *dev)
 {
 	struct max32_adc_data *const data = dev->data;
 	uint32_t flags = MXC_ADC_GetFlags();
+
+#ifdef CONFIG_ADC_MAX32_STREAM
+	if (data->streaming) {
+		MXC_ADC_ClearFlags(flags);
+		if ((flags & MXC_F_ADC_INTFL_FIFO_LVL) != 0U) {
+			adc_max32_stream_isr(dev);
+		}
+		return;
+	}
+#endif /* CONFIG_ADC_MAX32_STREAM */
 
 	MXC_ADC_Handler();
 	MXC_ADC_ClearFlags(flags);
@@ -571,6 +592,21 @@ static void adc_max32_isr(const struct device *dev)
 			adc_context_on_sampling_done(&data->ctx, dev);
 		}
 	}
+}
+
+#ifdef CONFIG_ADC_MAX32_STREAM
+ADC_DECODER_API_DT_DEFINE() = {
+	.get_frame_count = adc_max32_decoder_get_frame_count,
+	.get_size_info = adc_max32_decoder_get_size_info,
+	.decode = adc_max32_decoder_decode,
+};
+
+int adc_max32_get_decoder(const struct device *dev, const struct adc_decoder_api **api)
+{
+	ARG_UNUSED(dev);
+	*api = &ADC_DECODER_NAME();
+
+	return 0;
 }
 #endif /* CONFIG_ADC_MAX32_STREAM */
 
@@ -591,11 +627,8 @@ static DEVICE_API(adc, adc_max32_driver_api) = {
 	PINCTRL_DT_INST_DEFINE(_num);                                                              \
 	static void max32_adc_irq_init_##_num(void)                                                \
 	{                                                                                          \
-		COND_CODE_1(CONFIG_ADC_MAX32_STREAM,                                               \
-		(IRQ_CONNECT(DT_INST_IRQN(_num), DT_INST_IRQ(_num, priority), adc_max32_rtio_isr,  \
-		DEVICE_DT_INST_GET(_num), 0)),                                                     \
-		(IRQ_CONNECT(DT_INST_IRQN(_num), DT_INST_IRQ(_num, priority), adc_max32_isr,       \
-		DEVICE_DT_INST_GET(_num), 0)));                                                    \
+		IRQ_CONNECT(DT_INST_IRQN(_num), DT_INST_IRQ(_num, priority), adc_max32_isr,        \
+			    DEVICE_DT_INST_GET(_num), 0);                                          \
 		irq_enable(DT_INST_IRQN(_num));                                                    \
 	};                                                                                         \
 	static const struct max32_adc_config max32_adc_config_##_num = {                           \

@@ -75,6 +75,8 @@ static inline bool it51xxx_watchdog_is_enabled(const struct device *dev)
 static int wdt_it51xxx_install_timeout(const struct device *dev,
 				       const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_it51xxx_data *data = dev->data;
 
 	/* if watchdog is already running */
@@ -112,6 +114,8 @@ static int wdt_it51xxx_install_timeout(const struct device *dev,
 
 static int wdt_it51xxx_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_it51xxx_config *const wdt_config = dev->config;
 	struct wdt_it51xxx_data *data = dev->data;
 	const uintptr_t base = wdt_config->base;
@@ -182,6 +186,8 @@ static int wdt_it51xxx_setup(const struct device *dev, uint8_t options)
  */
 static int wdt_it51xxx_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_it51xxx_config *const wdt_config = dev->config;
 	struct wdt_it51xxx_data *data = dev->data;
 	const uintptr_t base = wdt_config->base;
@@ -221,6 +227,8 @@ static int wdt_it51xxx_feed(const struct device *dev, int channel_id)
 
 static int wdt_it51xxx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_it51xxx_config *const wdt_config = dev->config;
 	struct wdt_it51xxx_data *data = dev->data;
 	const uintptr_t base = wdt_config->base;
@@ -251,6 +259,8 @@ static int wdt_it51xxx_disable(const struct device *dev)
 
 static void wdt_it51xxx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_it51xxx_config *const wdt_config = dev->config;
 	struct wdt_it51xxx_data *data = dev->data;
 	const uintptr_t base = wdt_config->base;
@@ -299,6 +309,8 @@ static DEVICE_API(wdt, wdt_it51xxx_api) = {
 
 static int wdt_it51xxx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_it51xxx_config *const wdt_config = dev->config;
 	const uintptr_t base = wdt_config->base;
 	uint8_t reg_val;

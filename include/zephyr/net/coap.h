@@ -328,6 +328,18 @@ struct coap_resource {
 	sys_slist_t observers;
 	/** Resource age */
 	int age;
+#if defined(CONFIG_COAP_OSCORE) || defined(__DOXYGEN__)
+	/**
+	 * Only serve requests that were received OSCORE protected.
+	 *
+	 * For a resource of a service that also accepts requests without OSCORE.
+	 * The CoAP server answers a request without OSCORE with 4.01
+	 * (Unauthorized). coap_resource_send() only sends Empty messages for this
+	 * resource without OSCORE.
+	 * @kconfig_dep{CONFIG_COAP_OSCORE}
+	 */
+	bool oscore_required;
+#endif
 };
 
 /**
@@ -370,7 +382,11 @@ struct coap_packet {
 #endif
 #if defined(CONFIG_COAP_OSCORE) || defined(__DOXYGEN__)
 	/**
-	 * Not-NULL if the packet was received OSCORE protected
+	 * Not-NULL if the packet was received OSCORE protected.
+	 *
+	 * The CoAP server sets it on a verified request to the context
+	 * coap_oscore_context_add() returned. Only valid until the resource
+	 * handler returns.
 	 * @kconfig_dep{CONFIG_COAP_OSCORE}
 	 */
 	struct coap_oscore_context *oscore_ctx;
@@ -758,6 +774,8 @@ bool coap_packet_is_request(const struct coap_packet *cpkt);
  * @retval -ENOTSUP in case of invalid request code.
  * @retval -EPERM in case resource handler is not implemented.
  * @retval -ENOENT in case the resource is not found.
+ * @retval -EACCES in case the resource requires OSCORE and the request was
+ *         received without it.
  */
 int coap_handle_request_len(struct coap_packet *cpkt,
 			    struct coap_resource *resources,
@@ -781,6 +799,8 @@ int coap_handle_request_len(struct coap_packet *cpkt,
  * @retval -ENOTSUP in case of invalid request code.
  * @retval -EPERM in case resource handler is not implemented.
  * @retval -ENOENT in case the resource is not found.
+ * @retval -EACCES in case the resource requires OSCORE and the request was
+ *         received without it.
  */
 int coap_handle_request(struct coap_packet *cpkt,
 			struct coap_resource *resources,
@@ -1252,6 +1272,10 @@ struct coap_reply *coap_reply_next_unused(
  * retransmissions related to that response by calling
  * coap_pending_clear().
  *
+ * @note Only the message ID is matched. Unless the socket is connected to
+ * a single peer, use coap_pending_received_from(), which also checks where
+ * the response came from.
+ *
  * @param response The received response
  * @param pendings Pointer to the array of #coap_pending structures
  * @param len Size of the array of #coap_pending structures
@@ -1261,6 +1285,28 @@ struct coap_reply *coap_reply_next_unused(
  */
 struct coap_pending *coap_pending_received(
 	const struct coap_packet *response,
+	struct coap_pending *pendings, size_t len);
+
+/**
+ * @brief After a message is received from a peer, returns the pending
+ * message it acknowledges or rejects, if any.
+ *
+ * A pending message matches when the message ID is the same and the
+ * received message comes from the endpoint the pending message was sent
+ * to, as RFC 7252 section 4.4 requires. User has to clear the pending
+ * retransmissions by calling coap_pending_clear().
+ *
+ * @param response The received message
+ * @param from Address the message was received from
+ * @param pendings Pointer to the array of #coap_pending structures
+ * @param len Size of the array of #coap_pending structures
+ *
+ * @return pointer to the associated #coap_pending structure, NULL in
+ * case none could be found.
+ */
+struct coap_pending *coap_pending_received_from(
+	const struct coap_packet *response,
+	const struct net_sockaddr *from,
 	struct coap_pending *pendings, size_t len);
 
 /**
@@ -1388,15 +1434,46 @@ void coap_set_transmission_parameters(const struct coap_transmission_parameters 
  *
  * Currently checks for:
  * - OSCORE option (9) when CONFIG_COAP_OSCORE is not enabled
+ * - In a request, a critical option defined by @rfc{7252}, @rfc{7959} or
+ *   @rfc{8613} with a value length outside its defined range, which
+ *   @rfc{7252,section-5.4.3} requires to be treated like an unrecognized option
+ * - A critical option defined by those RFCs that is not repeatable and occurs
+ *   more than once, which @rfc{7252,section-5.4.5} requires to be treated
+ *   like an unrecognized option
  *
  * @param cpkt Parsed CoAP packet to check
  * @param opt Pointer to store the option number of the first unsupported critical option found
  *
  * @retval 0 No unsupported critical options found
  * @retval -ENOTSUP Unsupported critical option found, option number stored in *opt
- * @retval -EINVAL Invalid input parameters
+ * @retval -EINVAL
+ *     - Invalid input parameters.
+ *     - Malformed option in the packet.
  */
 int coap_check_unsupported_critical_options(const struct coap_packet *cpkt, uint16_t *opt);
+
+/**
+ * @brief Find a critical option the caller does not recognize in a CoAP packet.
+ *
+ * Per @rfc{7252,section-5.4.1}, a message with an unrecognized critical option
+ * must be rejected. This function goes through all options of a parsed CoAP
+ * packet and reports the first critical one, that is one with an odd option
+ * number (@rfc{7252,section-5.4.6}), that is not in the list of options the
+ * caller recognizes for this message.
+ *
+ * @param cpkt Parsed CoAP packet to check
+ * @param recognized Numbers of the critical options the caller recognizes, can
+ *                   be NULL if @p recognized_len is 0
+ * @param recognized_len Number of entries in @p recognized
+ * @param opt Pointer to store the number of the first unrecognized critical option found
+ *
+ * @retval 0 No unrecognized critical option found
+ * @retval -ENOTSUP Unrecognized critical option found, option number stored in *opt
+ * @retval -EINVAL Invalid input parameters, or options of the packet could not be parsed
+ */
+int coap_find_unrecognized_critical_option(const struct coap_packet *cpkt,
+					   const uint16_t *recognized, size_t recognized_len,
+					   uint16_t *opt);
 
 /**
  * @brief Returns the token (if any) in the CoAP TCP packet.

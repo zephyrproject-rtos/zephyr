@@ -37,12 +37,12 @@ config ETH_STM32_HAL2_API
 config ETH_STM32_HAL_API_V2
 	bool "Use official STM32Cube HAL driver"
 	depends on SOC_SERIES_STM32F4X \
-		   || SOC_SERIES_STM32F7X \
-		   || SOC_SERIES_STM32H5X \
-		   || SOC_SERIES_STM32H7X \
-		   || SOC_SERIES_STM32H7RSX \
-		   || SOC_SERIES_STM32MP13X \
-		   || SOC_SERIES_STM32N6X
+		|| SOC_SERIES_STM32F7X \
+		|| SOC_SERIES_STM32H5X \
+		|| SOC_SERIES_STM32H7X \
+		|| SOC_SERIES_STM32H7RSX \
+		|| SOC_SERIES_STM32MP13X \
+		|| SOC_SERIES_STM32N6X
 	select USE_STM32_HAL_ETH_EX if SOC_SERIES_STM32N6X
 	help
 	  Use the official STM32Cube HAL driver instead of the legacy one.
@@ -141,7 +141,7 @@ config ETH_STM32_HAL_TX_MAX_BUF
 	help
 	  Maximum number of TX buffers (fragments) per Ethernet packet.
 
-endif #ETH_STM32_HAL2_API
+endif # ETH_STM32_HAL2_API
 
 menuconfig PTP_CLOCK_STM32_HAL
 	bool "STM32 HAL PTP clock driver support"
@@ -151,14 +151,59 @@ menuconfig PTP_CLOCK_STM32_HAL
 	depends on DT_HAS_SNPS_DWMAC_PTP_CLOCK_ENABLED
 	depends on ETH_STM32_HAL_API_V2
 	depends on SOC_SERIES_STM32F7X \
-		   || SOC_SERIES_STM32H5X \
-		   || SOC_SERIES_STM32H7X \
-		   || SOC_SERIES_STM32H7RSX \
-		   || SOC_SERIES_STM32N6X
+		|| SOC_SERIES_STM32H5X \
+		|| SOC_SERIES_STM32H7X \
+		|| SOC_SERIES_STM32H7RSX \
+		|| SOC_SERIES_STM32N6X
 	help
 	  Enable STM32 PTP clock support.
 
 if PTP_CLOCK_STM32_HAL
+
+config PTP_CLOCK_STM32_HAL_OUTPUT
+	bool "STM32 flexible scheduled clock output"
+	depends on PRECISION_CLOCK_OUTPUT
+	depends on SOC_SERIES_STM32H5X
+	default y
+	help
+	  Expose the STM32H5 Ethernet MAC FlexPPS channel through the PTP clock's
+	  scheduled-output provider. This option is not needed for timestamping
+	  or for routing the MAC's fixed PPS signal.
+
+	  ES0392 section 2.26.19, ES0445 section 2.25.9, ES0491 section 2.24.9
+	  and ES0596 section 2.23.9 describe incorrect pulse-train intervals
+	  in fine timestamp mode. Scheduled output is disabled on the affected
+	  STM32H7 devices because single-pulse rearming has not been validated
+	  there.
+
+config PTP_CLOCK_STM32_HAL_OUTPUT_REARM
+	bool
+	default y
+	depends on PTP_CLOCK_STM32_HAL_OUTPUT
+	depends on SOC_STM32H562XX || SOC_STM32H563XX || SOC_STM32H573XX
+	help
+	  Avoid the FlexPPS pulse-train erratum ES0565 section 2.22.9 by rearming
+	  absolute single pulses while retaining fine timestamp correction.
+	  Scheduled output is restricted to a one-second period, with a
+	  pulse-width limit derived from the clock-rate envelope.
+
+config PTP_CLOCK_STM32_HAL_OUTPUT_REARM_STACK_SIZE
+	int "STM32 scheduled-output rearm workqueue stack size"
+	default 1024
+	depends on PTP_CLOCK_STM32_HAL_OUTPUT_REARM
+	help
+	  Set the stack size for the dedicated workqueue that rearms single PPS
+	  pulses on devices affected by the FlexPPS pulse-train errata.
+
+config PTP_CLOCK_STM32_HAL_OUTPUT_REARM_PRIORITY
+	int "STM32 scheduled-output rearm workqueue priority"
+	default -1 if !PREEMPT_ENABLED
+	default 0
+	depends on PTP_CLOCK_STM32_HAL_OUTPUT_REARM
+	help
+	  Set the thread priority for the dedicated STM32 PPS rearm workqueue.
+	  The default is the highest preemptible thread priority, or the lowest
+	  cooperative priority when preemption is disabled.
 
 config ETH_STM32_HAL_PTP_CLOCK_SRC_HZ
 	int "Frequency of the clock source for the PTP timer"
@@ -170,14 +215,21 @@ config ETH_STM32_HAL_PTP_CLOCK_SRC_HZ
 config ETH_STM32_HAL_PTP_CLOCK_ADJ_MIN_PCT
 	int "Lower bound of clock frequency adjustment (in percent)"
 	default 90
+	range 1 99
 	help
-	  Specifies lower bound of PTP clock rate adjustment.
+	  Specifies lower bound of PTP clock rate adjustment. This must be below
+	  100 percent to allow the clock to be slowed down. On devices affected
+	  by the FlexPPS pulse-train errata, this contributes to the maximum
+	  pulse width reported by the scheduled-output provider.
 
 config ETH_STM32_HAL_PTP_CLOCK_ADJ_MAX_PCT
 	int "Upper bound of clock frequency adjustment (in percent)"
 	default 110
+	range 100 100000
 	help
-	  Specifies upper bound of PTP clock rate adjustment.
+	  Specifies upper bound of PTP clock rate adjustment. On devices affected
+	  by the FlexPPS pulse-train errata, this contributes to the maximum
+	  pulse width reported by the scheduled-output provider.
 
 endif # PTP_CLOCK_STM32_HAL
 

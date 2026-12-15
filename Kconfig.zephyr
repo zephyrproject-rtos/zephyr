@@ -336,6 +336,11 @@ config LINKER_USE_RELAX
 	  Disabling it can reduce performance, as the linker is no longer able to substiture long /
 	  in-effective jump calls to shorter / more effective instructions.
 
+config LINKER_LLD
+	bool
+	help
+	  Hidden symbol selected by toolchains when the LLVM lld or a LLVM lld based linker is used.
+
 endmenu # "Linker Sections"
 
 config LINKER_ITERABLE_SUBALIGN
@@ -710,7 +715,6 @@ config OUTPUT_DISASSEMBLY
 
 config OUTPUT_DISASSEMBLE_ALL
 	bool "Disassemble all sections with source. Fill zeros."
-	default n
 	depends on OUTPUT_DISASSEMBLY
 	help
 	  The .lst file will contain complete disassembly of the firmware
@@ -787,7 +791,6 @@ config BUILD_OUTPUT_BIN
 
 config BUILD_OUTPUT_EFI
 	bool "Build as an EFI application"
-	default n
 	depends on X86_64
 	help
 	  Build as an EFI application.
@@ -857,11 +860,9 @@ config BUILD_OUTPUT_UF2_FAMILY_ID
 
 config BUILD_OUTPUT_UF2_USE_FLASH_BASE
 	bool
-	default n
 
 config BUILD_OUTPUT_UF2_USE_FLASH_OFFSET
 	bool
-	default n
 
 endif # BUILD_OUTPUT_UF2
 

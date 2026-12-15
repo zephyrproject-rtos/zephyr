@@ -54,6 +54,39 @@ controller, refer to the device reference manual.
 +-------+-------------+---------------------------+
 | PTE14 | LPUART5_TX  | UART Console              |
 +-------+-------------+---------------------------+
+| PTB4  | EMAC        | Ethernet MDIO             |
++-------+-------------+---------------------------+
+| PTB5  | EMAC        | Ethernet MDC              |
++-------+-------------+---------------------------+
+| PTC0  | EMAC        | Ethernet RMII RXD1        |
++-------+-------------+---------------------------+
+| PTC1  | EMAC        | Ethernet RMII RXD0        |
++-------+-------------+---------------------------+
+| PTC2  | EMAC        | Ethernet RMII TXD0        |
++-------+-------------+---------------------------+
+| PTC3  | GPIO        | Ethernet PHY reset        |
++-------+-------------+---------------------------+
+| PTC17 | EMAC        | Ethernet RMII RX_DV       |
++-------+-------------+---------------------------+
+| PTD7  | EMAC        | Ethernet RMII TXD1        |
++-------+-------------+---------------------------+
+| PTD11 | EMAC        | Ethernet RMII REF_CLK     |
++-------+-------------+---------------------------+
+| PTD12 | EMAC        | Ethernet RMII TX_EN       |
++-------+-------------+---------------------------+
+
+Ethernet
+========
+
+The board carries a Microchip LAN8741 10/100 Mbit/s PHY on MDIO address 0,
+connected to the MCXE32B EMAC over RMII. The EMAC is a Synopsys DesignWare
+Ethernet QoS core and is driven by the generic
+:zephyr_file:`drivers/ethernet/dwc_mac` driver. Ethernet is available on
+CPU0 only.
+
+The PHY sources the 50 MHz RMII reference clock, which the SoC takes in on
+``PTD11`` and divides by two to clock the MAC's MII side. The PHY reset is
+driven from ``PTC3``.
 
 System Clock
 ============
@@ -65,6 +98,24 @@ Serial Port
 ===========
 
 The MCXE32B LPUART5 is used for the console.
+
+Power Management
+================
+
+The only low-power mode is standby, exposed through :c:func:`sys_poweroff`
+on CPU0 with :kconfig:option:`CONFIG_POWEROFF`. Wake-up causes a functional
+reset, not a resume. Only the 32 KiB standby SRAM retains its contents.
+
+Before power-off, applications must cooperatively stop CPU1 and gate its clock,
+and stop peripheral and DMA activity. The power-off hook rejects an enabled
+CPU1 rather than interrupting its work.
+
+RTC timeout and WKPU-capable GPIO inputs can wake the device. Configure GPIO
+interrupts through WKPU with ``NXP_SIUL2_GPIO_INT_WKPU`` and ``GPIO_INT_WAKEUP``.
+This arms the wake-up request and retains the input pad configuration. PTD5
+(SW3) is not a WKPU input. The
+:zephyr:code-sample:`frdm-mcxe31b-system-off` sample demonstrates RTC and PTE0
+(Arduino D12) wake-up, including a sysbuild dual-core shutdown handshake.
 
 Programming and Debugging
 *************************

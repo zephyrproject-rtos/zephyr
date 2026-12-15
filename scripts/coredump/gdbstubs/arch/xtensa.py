@@ -87,9 +87,14 @@ class ExceptionCodes(Enum):
     LOAD_STORE_PRIVILEGE = 26
     LOAD_PROHIBITED = 28
     STORE_PROHIBITED = 29
-    # Coprocessor disabled spans 32 - 39
-    COPROCESSOR_DISABLED_START = 32
-    COPROCESSOR_DISABLED_END = 39
+    COPROCESSOR0_DISABLED = 32
+    COPROCESSOR1_DISABLED = 33
+    COPROCESSOR2_DISABLED = 34
+    COPROCESSOR3_DISABLED = 35
+    COPROCESSOR4_DISABLED = 36
+    COPROCESSOR5_DISABLED = 37
+    COPROCESSOR6_DISABLED = 38
+    COPROCESSOR7_DISABLED = 39
     Z_EXCEPT_REASON = 63
     # Others (reserved / unknown) map to default signal
 
@@ -114,6 +119,14 @@ EXTRA_REGISTERS = (
     "EPS6",
     "EPS7",
     "EXCSAVE1",
+    "INTERRUPT",
+    "INTENABLE",
+    "INTERRUPT1",
+    "INTENABLE1",
+    "INTERRUPT2",
+    "INTENABLE2",
+    "INTERRUPT3",
+    "INTENABLE3",
 )
 
 
@@ -144,6 +157,14 @@ class GdbStub_Xtensa(GdbStub):
         ExceptionCodes.LOAD_STORE_PRIVILEGE: 11,
         ExceptionCodes.LOAD_PROHIBITED: 11,
         ExceptionCodes.STORE_PROHIBITED: 11,
+        ExceptionCodes.COPROCESSOR0_DISABLED: 8,
+        ExceptionCodes.COPROCESSOR1_DISABLED: 8,
+        ExceptionCodes.COPROCESSOR2_DISABLED: 8,
+        ExceptionCodes.COPROCESSOR3_DISABLED: 8,
+        ExceptionCodes.COPROCESSOR4_DISABLED: 8,
+        ExceptionCodes.COPROCESSOR5_DISABLED: 8,
+        ExceptionCodes.COPROCESSOR6_DISABLED: 8,
+        ExceptionCodes.COPROCESSOR7_DISABLED: 8,
         ExceptionCodes.Z_EXCEPT_REASON: 6,
     }
 
@@ -239,12 +260,6 @@ class GdbStub_Xtensa(GdbStub):
 
         if code in self.GDB_SIGNAL_MAPPING:
             sig = self.GDB_SIGNAL_MAPPING[code]
-        elif (
-            ExceptionCodes.COPROCESSOR_DISABLED_START.value
-            <= code
-            <= ExceptionCodes.COPROCESSOR_DISABLED_END.value
-        ):
-            sig = 8
 
         self.gdb_signal = sig
 
@@ -311,6 +326,8 @@ class GdbRegDef_Sample_Controller:
         EPS6 = 63
         EPS7 = 64
         EXCSAVE1 = 65
+        INTERRUPT = 72
+        INTENABLE = 75
 
     class RegNum(Enum):
         PC = 0
@@ -363,6 +380,8 @@ class GdbRegDef_ESP32:
         EPS6 = 128
         EPS7 = 129
         EXCSAVE1 = 130
+        INTERRUPT = 138
+        INTENABLE = 141
 
     class RegNum(Enum):
         PC = 0
@@ -416,6 +435,8 @@ class GdbRegDef_ESP32S2:
         EPS6 = 94
         EPS7 = 95
         EXCSAVE1 = 96
+        INTERRUPT = 104
+        INTENABLE = 107
 
     class RegNum(Enum):
         PC = 0
@@ -465,6 +486,8 @@ class GdbRegDef_ESP32S3:
         EPS6 = 151
         EPS7 = 152
         EXCSAVE1 = 153
+        INTERRUPT = 161
+        INTENABLE = 164
 
     class RegNum(Enum):
         PC = 0
@@ -525,6 +548,8 @@ class GdbRegDef_Intel_Adsp_CAVS_Zephyr:
         EPS6 = 133
         EPS7 = 134
         EXCSAVE1 = 135
+        INTERRUPT = 143
+        INTENABLE = 146
 
     # Audio registers occupy more than four bytes in the GDB g packet.
     GDB_G_PKT_OFFSETS = {
@@ -543,6 +568,8 @@ class GdbRegDef_Intel_Adsp_CAVS_Zephyr:
         133: 612,
         134: 616,
         135: 620,
+        143: 652,
+        146: 664,
         148: 672,
         154: 696,
         158: 712,
@@ -620,6 +647,8 @@ class GdbRegDef_Intel_Adsp_CAVS_XCC:
         EPS6 = 0x2C6
         EPS7 = 0x2C7
         EXCSAVE1 = 0x2D1
+        INTERRUPT = 0x2E2
+        INTENABLE = 0x2E4
 
     class RegNum(Enum):
         PC = 32
@@ -675,6 +704,8 @@ class GdbRegDef_DC233C:
         EPS6 = 78
         EPS7 = 79
         EXCSAVE1 = 80
+        INTERRUPT = 88
+        INTENABLE = 91
 
     class RegNum(Enum):
         PC = 0

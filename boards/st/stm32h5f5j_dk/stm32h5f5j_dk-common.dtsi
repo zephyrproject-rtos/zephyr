@@ -24,6 +24,7 @@
 		zephyr,shell-uart = &usart2;
 		zephyr,sram = &sram1;
 		zephyr,canbus = &fdcan1;
+		zephyr,touch = &st1633i;
 	};
 
 	leds {
@@ -74,6 +75,7 @@
 		pwm-led0 = &red_pwm_led;
 		watchdog0 = &iwdg;
 		die-temp0 = &digi_die_temp;
+		sdhc0 = &sdhc;
 		volt-sensor0 = &vref;
 		volt-sensor1 = &vbat;
 	};
@@ -126,6 +128,26 @@
 	apb1-prescaler = <1>;
 	apb2-prescaler = <1>;
 	apb3-prescaler = <1>;
+};
+
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pk9 &i2c1_sda_pk10>;
+	pinctrl-names = "default";
+	scl-gpios = <&gpiok 9 GPIO_ACTIVE_HIGH>;
+	sda-gpios = <&gpiok 10 GPIO_ACTIVE_HIGH>;
+	clock-frequency = <I2C_BITRATE_FAST>;
+	status = "okay";
+
+	st1633i: st1633i@55 {
+		compatible = "sitronix,cf1133";
+		reg = <0x55>;
+		int-gpios = <&gpioc 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		screen-width = <480>;
+		screen-height = <272>;
+		swapped-x-y;
+		display = <&ltdc>;
+		status = "okay";
+	};
 };
 
 &i2c3 {
@@ -248,15 +270,25 @@
 	status = "disabled";
 };
 
-&sdmmc1 {
-	pinctrl-0 = <&sdmmc1_d0_pc8 &sdmmc1_d1_pc9
+sdhc: &sdmmc1 {
+	pinctrl-0 = <&sdmmc1_d0_pc8 &sdmmc1_d1_pf7
 		     &sdmmc1_d2_pc10 &sdmmc1_d3_pc11
-		     &sdmmc1_ck_pc12 &sdmmc1_cmd_pd2>;
+		     &sdmmc1_ck_pk8 &sdmmc1_cmd_pk7>;
 	pinctrl-names = "default";
 	disk-name = "SD";
 	bus-width = <4>;
-	/*conflict with xspi1 on pc9 and pd2 pins*/
-	status = "disabled";
+	/* 250MHz / (2 * 6) = 20.8MHz bus clock for the legacy driver */
+	clk-div = <6>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
+	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &digi_die_temp {
@@ -343,8 +375,8 @@
 		     &octospim_p1_clk_pf10 &octospim_p1_ncs1_pg6
 		     &octospim_p1_dqs_pc5>;
 	pinctrl-names = "default";
-	dmas = <&gpdma1 0 57 STM32_DMA_PERIPH_TX
-		&gpdma1 1 57 STM32_DMA_PERIPH_RX>;
+	dmas = <&gpdma1 0 57 STM32_DMA_DEFAULT
+		&gpdma1 1 57 STM32_DMA_DEFAULT>;
 	dma-names = "tx", "rx";
 	st,csbound = <0>;
 

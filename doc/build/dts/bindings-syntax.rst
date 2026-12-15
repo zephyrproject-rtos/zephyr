@@ -187,6 +187,15 @@ vendor. In these cases, there is no vendor prefix. One example is the
 :dtcompatible:`gpio-leds` compatible which is commonly used to describe board
 LEDs connected to GPIOs.
 
+.. note::
+
+    The ``compatible`` key should not be used inside a ``child-binding``.
+
+    To enforce a specific value as the ``compatible`` of a node's children,
+    use the :ref:`const key <dt-bindings-properties>` on the ``compatible``
+    *property* in the ``child-binding`` and describe the properties of that
+    compatible in a distinct binding file instead.
+
 .. _dt-bindings-properties:
 
 Properties
@@ -251,6 +260,11 @@ Property entries in ``properties:`` are written in this syntax:
      min-len: <int>
      max-len: <int>
      specifier-space: <space-name>
+     target-compatibles:
+       - <compatible1>
+       - <compatible2>
+       ...
+     target-on-bus: <bus-name>
      dependency-mode: <normal | reverse | ignore | child-ignore>
 
 .. _dt-bindings-example-properties:
@@ -599,6 +613,87 @@ can write this property as follows:
        type: phandle-array
        specifier-space: mbox
 
+.. _dt-bindings-target-compatibles:
+
+target-compatibles
+==================
+
+The ``target-compatibles`` setting constrains the node(s) that a ``phandle`` or
+``phandles`` property is allowed to reference. It takes a non-empty list of
+compatible strings. The build system emits an error if a referenced node does
+not have at least one of the listed strings in its ``compatible`` property.
+
+For example, a binding whose ``peer`` property must point to a companion node
+can be written as follows:
+
+.. code-block:: YAML
+
+   compatible: "vendor,controller"
+
+   properties:
+     peer:
+       type: phandle
+       target-compatibles:
+         - "vendor,companion-a"
+         - "vendor,companion-b"
+       description: |
+         Phandle linking the controller node to its companion node.
+
+.. code-block:: DTS
+
+   &controller {
+           peer = <&companion>;
+   };
+
+   companion: companion {
+           compatible = "vendor,companion-b";
+           /* ... */
+   };
+
+Pointing ``peer`` at a node with an unrelated compatible triggers a build error.
+
+.. _dt-bindings-target-on-bus:
+
+target-on-bus
+=============
+
+The ``target-on-bus`` setting is used with ``phandle`` and ``phandles`` properties
+to require that the referenced node appears on a specific :ref:`bus <dt-bindings-bus>`.
+It takes a single bus name, matching the values used with :ref:`on-bus <dt-bindings-on-bus>`.
+
+For example:
+
+.. code-block:: YAML
+
+   compatible: "vendor,controller"
+
+   properties:
+     sensor:
+       type: phandle
+       target-on-bus: i2c
+       description: |
+         Phandle to a node that must be a child of an I2C controller.
+
+``target-on-bus`` can also be used together with :ref:`target-compatibles
+<dt-bindings-target-compatibles>` to additionally disambiguate different
+bindings depending on the bus the node is on (see :ref:`on-bus
+<dt-bindings-on-bus>`).
+
+For example:
+
+.. code-block:: YAML
+
+   compatible: "vendor,controller"
+
+   properties:
+     sensor:
+       type: phandle
+       target-compatibles:
+         - "vendor,sensor"
+       target-on-bus: i2c
+       description: |
+         Phandle to a vendor,sensor node that must be attached to an I2C bus.
+
 .. _dt-bindings-dependency-mode:
 
 dependency-mode
@@ -887,8 +982,9 @@ device classes, use ``class:`` to declare those classes:
    compatible: "manufacturer,adc"
    class: adc
 
-The value is a device class name or a list of names. Names use lowercase
-letters, digits, ``-`` and ``_``; malformed or duplicate names are rejected.
+The value is a device class name or a list of names. Names start with a
+lowercase letter and use lowercase letters, digits, ``-`` and ``_``; malformed
+or duplicate names are rejected.
 Each name should match a device API class registered with
 :c:macro:`DEVICE_API` (like ``adc``); lowercase-and-hyphens names are
 converted to lowercase-and-underscores C tokens the same way compatibles are.
@@ -908,6 +1004,18 @@ example :zephyr_file:`dts/bindings/adc/adc-controller.yaml`) so that every
 binding including it inherits the class. When a binding and its included
 files declare classes, the values are unioned: a binding that includes
 several class base bindings belongs to all of their classes.
+
+As soon as any binding declares a class, every device that uses the API of
+that class must be defined for a node of the class: defining one for a node
+whose binding does not declare the class, for example with
+:c:macro:`DEVICE_DT_DEFINE`, is a build error. The device would otherwise be
+missing from the nodes of its class. The check can be disabled with
+:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`. Devices defined in C++ sources
+are not checked.
+
+Declaring a class for the first time can therefore break the build of
+out-of-tree drivers of that class whose bindings do not declare it. A change
+that does so adds an entry to the migration guide.
 
 Class membership can be queried at build time with
 :c:macro:`DT_NODE_HAS_CLASS`, iterated with

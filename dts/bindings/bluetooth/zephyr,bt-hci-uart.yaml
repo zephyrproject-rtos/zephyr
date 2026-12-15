@@ -18,3 +18,9 @@ properties:
     description:
       Minimum duration to hold the reset-gpios pin low for.
       If not specified no delay beyond the code path execution time is guaranteed.
+  bt-hci-h4-startup-sync:
+    type: boolean
+    description: |
+      Recover H:4 packet alignment using the HCI Reset response at startup.
+      Enable this when the controller stays active across host resets and the
+      Bluetooth Host begins the HCI exchange with HCI Reset.

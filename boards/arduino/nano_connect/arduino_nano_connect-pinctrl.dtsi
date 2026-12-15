@@ -61,4 +61,16 @@
 			pinmux = <PWM_3A_P6>;
 		};
 	};
+
+	pdm_default: pdm_default {
+		/* MP34DT06JTR PDM microphone */
+		clk_gpio {
+			pinmux = <PIO0_P23>;
+		};
+
+		din_gpio {
+			pinmux = <PIO0_P22>;
+			input-enable;
+		};
+	};
 };

@@ -21,6 +21,7 @@ app=tests/bsim/bluetooth/ll/conn conf_file=prj_split_tx_defer.conf compile
 app=tests/bsim/bluetooth/ll/conn conf_file=prj_split_privacy.conf compile
 app=tests/bsim/bluetooth/ll/conn conf_file=prj_split_low_lat.conf compile
 app=tests/bsim/bluetooth/ll/conn conf_file=prj_split_single_timer.conf compile
+app=tests/bsim/bluetooth/ll/conn conf_file=prj_split_conn_meta.conf compile
 
 app=tests/bsim/bluetooth/ll/bis conf_overlay=overlay-sequential.conf compile
 app=tests/bsim/bluetooth/ll/bis conf_overlay=overlay-interleaved.conf  compile
@@ -29,6 +30,10 @@ app=tests/bsim/bluetooth/ll/bis conf_overlay=overlay-ticker_expire_info.conf com
 app=tests/bsim/bluetooth/ll/bis conf_overlay=overlay-scan_aux_use_chains.conf compile
 app=tests/bsim/bluetooth/ll/bis conf_file=prj_vs_dp.conf compile
 app=tests/bsim/bluetooth/ll/bis conf_file=prj_past.conf compile
+app=tests/bsim/bluetooth/ll/bis conf_file=prj_past.conf \
+  conf_overlay=overlay-past_dle_min.conf compile
+app=tests/bsim/bluetooth/ll/bis conf_file=prj_past.conf \
+  conf_overlay="overlay-past_dle_min.conf;overlay-past_sender_cis.conf" compile
 
 ${ZEPHYR_BASE}/tests/bsim/bluetooth/ll/cis/compile.sh
 

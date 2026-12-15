@@ -40,7 +40,9 @@ static ZTEST_BMEM adc_data_size_t m_sample_buffer[BUFFER_SIZE];
 static __aligned(32) adc_data_size_t m_sample_buffer[BUFFER_SIZE] __NOCACHE;
 #endif
 
-#define DT_SPEC_AND_COMMA(node_id, prop, idx)	ADC_DT_SPEC_GET_BY_IDX(node_id, idx),
+#define DT_SPEC_AND_COMMA(node_id, prop, idx) \
+	ADC_DT_SPEC_STRUCT(DT_PHANDLE_BY_IDX(node_id, prop, idx), \
+			   DT_PHA_BY_IDX(node_id, prop, idx, input)),
 
 #if DT_NODE_HAS_PROP(DT_PATH(zephyr_user), io_channels)
 /* Data of ADC io-channels specified in devicetree. */
@@ -220,6 +222,80 @@ static int test_task_invalid_buffer(void)
 ZTEST_USER(adc_basic, test_adc_sample_invalid_buffer)
 {
 	zassert_true(test_task_invalid_buffer() == TC_PASS);
+}
+
+/* Twice the samples test_task_short_buffer() reads, so an overrun lands in its
+ * buffer.  The 8 is 2 * (1 + extra_samplings); change them together.
+ */
+#define SHORT_BUFFER_SIZE (8U * ARRAY_SIZE(adc_channels))
+
+/*
+ * Read every channel in adc_channels with three extra samplings into a
+ * buffer whose buffer_size is one sample short of the sequence.  Fails if any
+ * sample past buffer_size changes or adc_read() returns anything but -ENOMEM.
+ * Skips on -ENOTSUP, as test_task_multiple_channels() does.
+ */
+static int test_task_short_buffer(void)
+{
+#ifdef CONFIG_TEST_USERSPACE
+	static ZTEST_BMEM adc_data_size_t buffer[SHORT_BUFFER_SIZE];
+#else
+	static __aligned(32) adc_data_size_t buffer[SHORT_BUFFER_SIZE] __NOCACHE;
+#endif
+	const struct adc_sequence_options options = {
+		.extra_samplings = 3,
+	};
+	/* Short by one sample, the smallest shortfall a driver must reject, so a
+	 * size check that undercounts by a sample or more lets the read through.
+	 */
+	const size_t short_samples = ARRAY_SIZE(adc_channels) * (1U + options.extra_samplings) - 1U;
+	struct adc_sequence sequence = {
+		.options = &options,
+		.buffer = buffer,
+		.buffer_size = short_samples * sizeof(adc_data_size_t),
+		.calibrate = IS_ENABLED(CONFIG_TEST_ADC_CALIBRATE_REQUIRED),
+	};
+	int ret;
+
+	init_adc();
+	for (size_t i = 0U; i < ARRAY_SIZE(buffer); i++) {
+		buffer[i] = INVALID_ADC_VALUE;
+	}
+
+	(void)adc_sequence_init_dt(&adc_channels[0], &sequence);
+	for (size_t i = 1U; i < ARRAY_SIZE(adc_channels); i++) {
+		sequence.channels |= BIT(adc_channels[i].channel_id);
+	}
+
+	ret = adc_read_dt(&adc_channels[0], &sequence);
+
+	/* Checked before the return value: an overrun is a defect even when the
+	 * read then fails with -ENOMEM.
+	 */
+	for (size_t i = short_samples; i < ARRAY_SIZE(buffer); i++) {
+		zassert_equal(buffer[i], INVALID_ADC_VALUE,
+			      "adc_read() wrote sample %zu, beyond buffer_size", i);
+	}
+
+	if (ret == -ENOTSUP) {
+		ztest_test_skip();
+	}
+	zassert_equal(ret, -ENOMEM, "adc_read() incorrectly returned with code %d", ret);
+
+	return TC_PASS;
+}
+
+/*
+ * Test a read of every channel in adc_channels with three extra samplings into
+ * a buffer one sample too small for the sequence.  The driver should fail with
+ * -ENOMEM and write nothing past buffer_size, as adc_read() and struct
+ * adc_sequence document.  Catches a driver whose size check leaves out the
+ * channel count or the extra samplings, or counts a narrower sample than it
+ * writes, and so writes past the end of the caller's buffer.
+ */
+ZTEST_USER(adc_basic, test_adc_sample_short_buffer)
+{
+	zassert_true(test_task_short_buffer() == TC_PASS);
 }
 
 /*
@@ -448,15 +524,17 @@ static enum adc_action repeated_samplings_callback(const struct device *dev,
 						   const struct adc_sequence *sequence,
 						   uint16_t sampling_index)
 {
+	const int channel_count = MIN(adc_channels_count, 2);
+
 	++m_samplings_done;
 	TC_PRINT("%s: done %d\n", __func__, m_samplings_done);
 	if (m_samplings_done == 1U) {
-		check_samples(MIN(adc_channels_count, 2), m_sample_buffer, BUFFER_SIZE);
+		check_samples(channel_count, m_sample_buffer, BUFFER_SIZE);
 
 		/* After first sampling continue normally. */
 		return ADC_ACTION_CONTINUE;
 	} else {
-		check_samples(2 * MIN(adc_channels_count, 2), m_sample_buffer, BUFFER_SIZE);
+		check_samples(2 * channel_count, m_sample_buffer, BUFFER_SIZE);
 
 		/*
 		 * The second sampling is repeated 9 times (the samples are
@@ -464,6 +542,10 @@ static enum adc_action repeated_samplings_callback(const struct device *dev,
 		 * prematurely.
 		 */
 		if (m_samplings_done < 10) {
+			/* Each repeat must refill the second sampling's slots. */
+			for (int i = channel_count; i < 2 * channel_count; i++) {
+				m_sample_buffer[i] = INVALID_ADC_VALUE;
+			}
 			return ADC_ACTION_REPEAT;
 		} else {
 			return ADC_ACTION_FINISH;

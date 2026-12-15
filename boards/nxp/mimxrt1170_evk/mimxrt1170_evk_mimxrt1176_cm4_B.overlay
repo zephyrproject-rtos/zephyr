@@ -13,7 +13,7 @@
 	aliases {
 		/delete-property/ magn0;
 		/delete-property/ accel0;
-		i2s-codec-tx = &sai1;
+		i2s-tx0 = &sai1;
 	};
 };
 
@@ -99,5 +99,21 @@
 
 /* Disable ethernet, as PHY is not supported */
 &enet {
+	status = "disabled";
+};
+
+&enet_mac {
+	status = "disabled";
+};
+
+&enet_mdio {
+	status = "disabled";
+};
+
+&phy {
+	status = "disabled";
+};
+
+&enet_ptp_clock {
 	status = "disabled";
 };

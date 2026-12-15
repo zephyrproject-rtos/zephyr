@@ -180,7 +180,7 @@ static int sample_validate_write_read(void)
 	int ret;
 
 	if (sample_write_buf_pos != sizeof(sample_write_data)) {
-		printk("Posittion error: %zu != %zu\n",
+		printk("Position error: %zu != %zu\n",
 		       sample_write_buf_pos, sizeof(sample_write_data));
 		return -EIO;
 	}

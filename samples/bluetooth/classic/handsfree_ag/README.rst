@@ -46,7 +46,7 @@ When the SCO connection is established, the application will initialize the code
 for voice streaming if the codec and pcm configurations are available.
 
 The HFP application requires the following optional configuration options:
-The codec depends on the devicetree alias named ``i2s-codec-rx`` and ``i2s-codec-tx``.
+The codec depends on the devicetree alias named ``i2s-rx0`` and ``i2s-tx0``.
 The PCM interface depends on the devicetree alias named ``pcm-rxtx``, or ``pcm-tx`` and ``pcm-rx``.
 
 After the call is active, the AG will start a delay-able worker with the 10 seconds timeout to

@@ -263,7 +263,7 @@ class BinaryHandler(Handler):
 
         self.seed = None
         self.extra_test_args = None
-        self.line = b""
+        self.line = ""
         self.binary: str | None = None
 
     def try_kill_process_by_pid(self):
@@ -291,13 +291,12 @@ class BinaryHandler(Handler):
                 reader_t = threading.Thread(target=self._output_reader, args=(proc,), daemon=True)
                 reader_t.start()
                 reader_t.join(this_timeout)
-                if not reader_t.is_alive() and self.line != b"":
-                    line_decoded = self.line.decode('utf-8', "replace")
-                    stripped_line = line_decoded.rstrip()
+                if not reader_t.is_alive() and self.line != "":
+                    stripped_line = self.line.rstrip()
                     if stripped_line.endswith(suffix):
                         stripped_line = stripped_line[:-len(suffix)].rstrip()
                     logger.debug(f"OUTPUT: {stripped_line}")
-                    log_out_fp.write(strip_ansi_sequences(line_decoded))
+                    log_out_fp.write(strip_ansi_sequences(self.line))
                     log_out_fp.flush()
                     harness.handle(stripped_line)
                     # A harness status means the run reached a verdict; a
@@ -433,7 +432,7 @@ class BinaryHandler(Handler):
         stdin = subprocess.DEVNULL if console_ui_active() else None
         with open(stderr_log, "w+") as stderr_log_fp, subprocess.Popen(
             command, stdin=stdin, stdout=subprocess.PIPE, stderr=stderr_log_fp,
-            cwd=self.build_dir, env=env
+            cwd=self.build_dir, env=env, text=True, encoding="utf-8", errors="replace"
         ) as proc:
             logger.debug(f"Spawning BinaryHandler Thread for {self.name}")
             t = threading.Thread(target=self._output_handler, args=(proc, harness,), daemon=True)
@@ -503,6 +502,8 @@ class DeviceHandler(Handler):
 
         # Wait for serial connection
         while not ser.isOpen():
+            if halt_event.is_set():
+                return
             time.sleep(0.1)
 
         # Clear serial leftover.
@@ -512,7 +513,6 @@ class DeviceHandler(Handler):
             while ser.isOpen():
                 if halt_event.is_set():
                     logger.debug('halted')
-                    ser.close()
                     break
 
                 try:
@@ -551,12 +551,32 @@ class DeviceHandler(Handler):
                             harness.handle(sl)
 
                 if harness.status != TwisterStatus.NONE and not harness.capture_coverage:
-                    ser.close()
                     break
 
     @staticmethod
-    def run_custom_script(script, timeout):
-        with subprocess.Popen(script, stderr=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+    def _stop_monitor(thread, ser, halt_event):
+        # Only handle() closes the serial port, and only once monitor_serial()
+        # stopped reading it. Closing it under a readline() waiting for the
+        # rest of a line would not wake that readline() up: cancel it.
+        halt_event.set()
+        if ser.isOpen():
+            ser.cancel_read()
+        thread.join(5)
+
+    def _create_device_args(self, hardware):
+        """Arguments with the build directory and the board id, as given to the scripts."""
+        args = ['--build-dir', self.build_dir]
+
+        board_id = hardware.probe_id or hardware.id
+        if board_id:
+            args.extend(['--board-id', board_id])
+
+        return args
+
+    def run_custom_script(self, script, timeout):
+        hardware = self.instance.reserved_duts[0]
+        command = [script, *self._create_device_args(hardware)]
+        with subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             try:
                 stdout, stderr = proc.communicate(timeout=timeout)
                 logger.debug(stdout.decode())
@@ -571,13 +591,7 @@ class DeviceHandler(Handler):
     def _create_flash_command(self, hardware):
         flash_command = next(csv.reader([self.options.flash_command]))
 
-        command = [flash_command[0]]
-        command.extend(['--build-dir', self.build_dir])
-
-        board_id = hardware.probe_id or hardware.id
-        if board_id:
-            command.extend(['--board-id', board_id])
-
+        command = [flash_command[0], *self._create_device_args(hardware)]
         command.extend(flash_command[1:])
 
         return command
@@ -918,7 +932,9 @@ class DeviceHandler(Handler):
                     # declare new start time instead of using existing one start_time.
                     serial_wait_timeout = max(10, int(flash_timeout * 0.2))
                     flash_start_time = time.time()
-                    while ser.port not in (p.name for p in list_ports.comports()):
+                    while os.path.realpath(ser.port) not in (
+                        os.path.realpath(p.device) for p in list_ports.comports()
+                    ):
                         time.sleep(0.1)
                         if time.time() - flash_start_time > serial_wait_timeout:
                             break
@@ -926,24 +942,18 @@ class DeviceHandler(Handler):
 
             except serial.SerialException as e:
                 self._handle_serial_exception(e, serial_pty, ser_pty_process)
+                self._stop_monitor(t, ser, halt_monitor_evt)
                 return
 
         if failure_type != Handler.FailureType.FLASH:
             # Always wait at most the test timeout here after flashing.
             t.join(self.get_test_timeout())
-        else:
-            # When the flash error is due exceptions,
-            # twister tell the monitor serial thread
-            # to close the serial. But it is necessary
-            # for this thread being run first and close
-            # have the change to close the serial.
-            t.join(0.1)
+            if t.is_alive():
+                logger.debug(
+                    f"Timed out while monitoring serial output on {self.instance.platform.name}"
+                )
 
-        if t.is_alive():
-            logger.debug(
-                f"Timed out while monitoring serial output on {self.instance.platform.name}"
-            )
-
+        self._stop_monitor(t, ser, halt_monitor_evt)
         if ser.isOpen():
             ser.close()
 

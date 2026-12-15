@@ -27,6 +27,8 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_IPV6_ROUTE_LOG_LEVEL);
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_context.h>
+#include <zephyr/net/virtual.h>
+#include <zephyr/net/socket.h>
 
 #define NET_LOG_ENABLED 1
 #include "net_private.h"
@@ -34,6 +36,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_IPV6_ROUTE_LOG_LEVEL);
 #include "ipv6.h"
 #include "nbr.h"
 #include "route_ipv6.h"
+#include "tcp_internal.h"
 
 #if defined(CONFIG_NET_IPV6_ROUTE_LOG_LEVEL_DBG)
 #define DBG(fmt, ...) printk(fmt, ##__VA_ARGS__)
@@ -90,6 +93,19 @@ static struct net_in6_addr generic_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0,
 static struct net_if *recipient;
 static struct net_if *my_iface;
 static struct net_if *peer_iface;
+static struct net_if *vpn_iface;
+
+/* Tunnel address of the VPN interface (no prefix configured, so its subnet is
+ * the /64), an address in that subnet, and an off-link address (for example
+ * the VPN peer endpoint) that shares a longer prefix with the tunnel address
+ * than with the addresses of the other interfaces.
+ */
+static struct net_in6_addr vpn_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0x77, 0, 0,
+					   0, 0, 0, 0, 0, 0, 0, 0x20 } } };
+static struct net_in6_addr vpn_peer_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0x77, 0, 0,
+						0, 0, 0, 0, 0, 0, 0, 0x1 } } };
+static struct net_in6_addr vpn_endpoint_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0x77, 0, 0x1,
+						    0, 0, 0, 0, 0, 0, 0, 0x1 } } };
 
 static struct net_route_entry *route_entry;
 
@@ -108,6 +124,15 @@ static struct net_if *sent_iface;
 static struct net_if *sent_orig_iface;
 static uint8_t sent_ipv6_hop_limit;
 static const struct net_in6_addr *expected_ipv6_dst;
+
+struct route_tx_capture {
+	struct net_if *iface[2];
+	bool fragmented[2];
+	size_t count;
+};
+
+static struct route_tx_capture tx_capture;
+static bool record_tx;
 
 static int msg_sending;
 
@@ -153,69 +178,69 @@ static void net_route_iface_init(struct net_if *iface)
 			     NET_LINK_ETHERNET);
 }
 
-static int tester_send(const struct device *dev, struct net_pkt *pkt)
+static struct {
+	uint16_t server_port;
+	int syn_ack_ifindex;
+	int data_ifindex;
+} tcp_reply;
+
+/* Deliver each segment to its socket even if it left on the competing interface. */
+static int loopback_tcp_segment(struct net_if *iface, struct net_pkt *pkt)
 {
-	bool notify_sender = true;
+	struct net_if *rx_iface;
+	struct net_pkt *rx;
+	struct net_tcp_hdr hdr;
+	int ret;
 
-	if (!pkt->frags) {
-		TC_ERROR("No data to send!\n");
-		return -ENODATA;
+	if (net_buf_linearize(&hdr, sizeof(hdr), pkt->buffer, NET_IPV6H_LEN,
+			      sizeof(hdr)) != sizeof(hdr)) {
+		return -ENOBUFS;
 	}
 
-	/* By default we assume that the test is ok */
-	data_failure = false;
-	sent_pkt_seen = true;
-	sent_iface = net_if_lookup_by_dev(dev);
-	sent_orig_iface = net_pkt_orig_iface(pkt);
-	sent_forwarding = net_pkt_forwarding(pkt);
-	sent_chksum_done = net_pkt_is_chksum_done(pkt);
-	sent_ipv6_hop_limit = 0U;
-
-	if (net_pkt_family(pkt) == NET_AF_INET6 &&
-	    net_pkt_get_len(pkt) >= sizeof(struct net_ipv6_hdr)) {
-		sent_ipv6_hop_limit = NET_IPV6_HDR(pkt)->hop_limit;
-
-		if (expected_ipv6_dst != NULL &&
-		    !net_ipv6_addr_cmp_raw(NET_IPV6_HDR(pkt)->dst,
-					   expected_ipv6_dst->s6_addr)) {
-			notify_sender = false;
+	if (hdr.src_port == tcp_reply.server_port) {
+		rx_iface = peer_iface;
+		if ((hdr.flags & (SYN | ACK)) == (SYN | ACK) && tcp_reply.syn_ack_ifindex == 0) {
+			tcp_reply.syn_ack_ifindex = net_if_get_by_iface(iface);
 		}
-	} else if (expected_ipv6_dst != NULL) {
-		notify_sender = false;
-	}
-
-	if (feed_data) {
-		DBG("Received at iface %p and feeding it into iface %p\n",
-		    net_pkt_iface(pkt), recipient);
-
-		net_pkt_ref(pkt);
-
-		if (net_recv_data(recipient, pkt) < 0) {
-			TC_ERROR("Data receive failed.");
-			net_pkt_unref(pkt);
-			test_failed = true;
+		if (net_pkt_get_len(pkt) > NET_IPV6H_LEN + (hdr.offset >> 4) * 4U &&
+		    tcp_reply.data_ifindex == 0) {
+			tcp_reply.data_ifindex = net_if_get_by_iface(iface);
 		}
-
-		goto out;
+	} else if (hdr.dst_port == tcp_reply.server_port) {
+		rx_iface = my_iface;
+	} else {
+		return 0;
 	}
 
-	DBG("pkt %p to be sent len %lu\n", pkt, net_pkt_get_len(pkt));
-
-	if (data_failure) {
-		test_failed = true;
+	rx = net_pkt_rx_clone(pkt, K_NO_WAIT);
+	if (rx == NULL) {
+		return -ENOMEM;
+	}
+	net_pkt_set_loopback(rx, true);
+	ret = net_recv_data(rx_iface, rx);
+	if (ret < 0) {
+		net_pkt_unref(rx);
 	}
 
-	msg_sending = 0;
-out:
-	if (notify_sender) {
-		k_sem_give(&wait_data);
-	}
-
-	return 0;
+	return ret;
 }
 
-static int tester_send_peer(const struct device *dev, struct net_pkt *pkt)
+static void capture_tx(struct net_pkt *pkt)
 {
+	size_t i;
+
+	if (!record_tx || tx_capture.count >= ARRAY_SIZE(tx_capture.iface)) {
+		return;
+	}
+
+	i = tx_capture.count++;
+	tx_capture.iface[i] = sent_iface;
+	tx_capture.fragmented[i] = NET_IPV6_HDR(pkt)->nexthdr == NET_IPV6_NEXTHDR_FRAG;
+}
+
+static int tester_send(const struct device *dev, struct net_pkt *pkt)
+{
+	struct net_if *iface = net_if_lookup_by_dev(dev);
 	bool notify_sender = true;
 
 	if (!pkt->frags) {
@@ -226,7 +251,7 @@ static int tester_send_peer(const struct device *dev, struct net_pkt *pkt)
 	/* By default we assume that the test is ok */
 	data_failure = false;
 	sent_pkt_seen = true;
-	sent_iface = net_if_lookup_by_dev(dev);
+	sent_iface = iface;
 	sent_orig_iface = net_pkt_orig_iface(pkt);
 	sent_forwarding = net_pkt_forwarding(pkt);
 	sent_chksum_done = net_pkt_is_chksum_done(pkt);
@@ -235,6 +260,11 @@ static int tester_send_peer(const struct device *dev, struct net_pkt *pkt)
 	if (net_pkt_family(pkt) == NET_AF_INET6 &&
 	    net_pkt_get_len(pkt) >= sizeof(struct net_ipv6_hdr)) {
 		sent_ipv6_hop_limit = NET_IPV6_HDR(pkt)->hop_limit;
+
+		if (IS_ENABLED(CONFIG_NET_TCP) && tcp_reply.server_port != 0U &&
+		    NET_IPV6_HDR(pkt)->nexthdr == NET_IPPROTO_TCP) {
+			return loopback_tcp_segment(iface, pkt);
+		}
 
 		if (expected_ipv6_dst != NULL &&
 		    !net_ipv6_addr_cmp_raw(NET_IPV6_HDR(pkt)->dst,
@@ -250,6 +280,7 @@ static int tester_send_peer(const struct device *dev, struct net_pkt *pkt)
 		    net_pkt_iface(pkt), recipient);
 
 		net_pkt_ref(pkt);
+
 		if (net_recv_data(recipient, pkt) < 0) {
 			TC_ERROR("Data receive failed.");
 			net_pkt_unref(pkt);
@@ -268,6 +299,7 @@ static int tester_send_peer(const struct device *dev, struct net_pkt *pkt)
 	msg_sending = 0;
 out:
 	if (notify_sender) {
+		capture_tx(pkt);
 		k_sem_give(&wait_data);
 	}
 
@@ -293,14 +325,9 @@ static void reset_send_state(void)
 struct net_route_test net_route_data;
 struct net_route_test net_route_data_peer;
 
-static const struct dummy_api net_route_if_api = {
+static DEVICE_API(dummy, net_route_if_api) = {
 	.iface_api.init = net_route_iface_init,
 	.send = tester_send,
-};
-
-static const struct dummy_api net_route_if_api_peer = {
-	.iface_api.init = net_route_iface_init,
-	.send = tester_send_peer,
 };
 
 #define _ETH_L2_LAYER DUMMY_L2
@@ -317,11 +344,42 @@ NET_DEVICE_INIT_INSTANCE(net_route_test_peer, "net_route_test_peer", peer,
 			 net_route_dev_init, NULL,
 			 &net_route_data_peer, NULL,
 			 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
-			 &net_route_if_api_peer, _ETH_L2_LAYER,
+			 &net_route_if_api, _ETH_L2_LAYER,
 			 _ETH_L2_CTX_TYPE, 127);
 
-static void test_init(void)
+static void vpn_iface_init(struct net_if *iface)
 {
+	ARG_UNUSED(iface);
+}
+
+static enum virtual_interface_caps vpn_get_capabilities(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return VIRTUAL_INTERFACE_VPN;
+}
+
+static int vpn_send(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+
+	return -ENOTSUP;
+}
+
+static DEVICE_API(virtual_interface, vpn_iface_api) = {
+	.iface_api.init = vpn_iface_init,
+	.get_capabilities = vpn_get_capabilities,
+	.send = vpn_send,
+};
+
+/* Named to sort after the dummy interfaces, which route_setup() finds by position */
+NET_VIRTUAL_INTERFACE_INIT(route_vpn_test, "route_vpn_test", NULL, NULL, NULL, NULL,
+			   CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &vpn_iface_api, NET_IPV6_MTU);
+
+static void *route_setup(void)
+{
+	struct net_in6_addr solicited_node;
 	struct net_if_mcast_addr *maddr;
 	struct net_if_addr *ifaddr;
 	int i;
@@ -367,6 +425,12 @@ static void test_init(void)
 	zassert_not_null(maddr,
 			 "Cannot add multicast IPv6 address");
 
+	/* MLD is disabled, so join the solicited-node group directly. */
+	net_ipv6_addr_create_solicited_node(&my_addr, &solicited_node);
+	maddr = net_if_ipv6_maddr_add(my_iface, &solicited_node);
+	zassert_not_null(maddr, "Cannot add solicited-node multicast address");
+	net_if_ipv6_maddr_join(my_iface, maddr);
+
 	/* The peer and dest interfaces are just simulated, they are not
 	 * really used so we should not add IP addresses for them.
 	 */
@@ -379,6 +443,8 @@ static void test_init(void)
 		dest_addresses[i].s6_addr[14] = i + 1;
 		dest_addresses[i].s6_addr[15] = sys_rand8_get();
 	}
+
+	return NULL;
 }
 
 static void test_net_ctx_ipv6_create(void)
@@ -399,7 +465,7 @@ static bool net_test_send_ns(struct net_if *iface,
 	ret = net_ipv6_send_ns(iface,
 			       NULL,
 			       addr,
-			       &my_addr,
+			       NULL,
 			       &my_addr,
 			       false);
 	if (ret < 0) {
@@ -667,6 +733,314 @@ static void test_route_ipv6_select_src_iface_uses_explicit_route(void)
 	zassert_true(net_if_ipv6_router_rm(router), "Default router del failed");
 }
 
+static void expect_bound_packet_egress(const struct net_in6_addr *destination,
+				       struct net_context *context, bool clone,
+				       size_t payload, struct net_if *expected)
+{
+	struct net_pkt *pkt;
+	const size_t count = payload > NET_IPV6_MTU ? 2U : 1U;
+	int ret;
+
+	pkt = net_pkt_alloc_with_buffer(my_iface, payload, NET_AF_INET6, 0, K_NO_WAIT);
+	zassert_not_null(pkt);
+	net_pkt_set_context(pkt, context);
+	zassert_ok(net_ipv6_create(pkt, &my_addr, destination));
+	if (payload != 0U) {
+		zassert_ok(net_pkt_memset(pkt, 0xaa, payload));
+	}
+	net_pkt_cursor_init(pkt);
+	zassert_ok(net_ipv6_finalize(pkt, NET_IPV6_NEXTHDR_NONE));
+	net_pkt_cursor_init(pkt);
+
+	if (clone) {
+		struct net_pkt *copy = net_pkt_clone(pkt, K_NO_WAIT);
+
+		net_pkt_unref(pkt);
+		zassert_not_null(copy);
+		pkt = copy;
+	}
+
+	reset_send_state();
+	drain_wait_data();
+	expected_ipv6_dst = destination;
+	tx_capture = (struct route_tx_capture){0};
+	record_tx = true;
+
+	ret = net_send_data(pkt);
+	zexpect_ok(ret, "IPv6 send failed");
+	if (ret < 0) {
+		net_pkt_unref(pkt);
+	} else {
+		for (size_t i = 0; i < count; i++) {
+			ret = k_sem_take(&wait_data, WAIT_TIME);
+			zexpect_ok(ret, "IPv6 packet %zu was not sent", i);
+			if (ret != 0) {
+				break;
+			}
+			zexpect_equal_ptr(tx_capture.iface[i], expected,
+					  "IPv6 packet %zu used the wrong interface", i);
+			zexpect_equal(tx_capture.fragmented[i], count > 1U,
+				      "Unexpected IPv6 header for packet %zu", i);
+		}
+	}
+
+	record_tx = false;
+	expected_ipv6_dst = NULL;
+}
+
+#if defined(CONFIG_NET_TCP) && defined(CONFIG_NET_SOCKETS)
+static struct net_pkt *tcp_copy;
+
+/* Clone before IPv6 resolves the next hop, as the 6Lo TCP TX path does. */
+static int clone_tcp_syn(struct net_pkt *pkt)
+{
+	int ret;
+
+	tcp_send_cb = NULL;
+	tcp_copy = net_pkt_clone(pkt, K_NO_WAIT);
+	ret = net_send_data(pkt);
+	if (ret < 0) {
+		net_pkt_unref(pkt);
+	}
+
+	return ret;
+}
+
+static void expect_bound_tcp_syn(const struct net_in6_addr *destination)
+{
+	struct net_sockaddr_in6 peer = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(4242),
+		.sin6_addr = *destination,
+	};
+	struct net_ifreq device = {0};
+	int sock;
+
+	zassert_true(net_if_get_name(my_iface, device.ifr_name, sizeof(device.ifr_name)) > 0);
+	sock = zsock_socket(NET_AF_INET6, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_true(sock >= 0);
+	zassert_ok(zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_BINDTODEVICE,
+				    &device, sizeof(device)));
+	zassert_ok(zsock_fcntl(sock, ZVFS_F_SETFL, ZVFS_O_NONBLOCK));
+	reset_send_state();
+	drain_wait_data();
+	expected_ipv6_dst = destination;
+	tcp_send_cb = clone_tcp_syn;
+	zexpect_equal(zsock_connect(sock, (struct net_sockaddr *)&peer, sizeof(peer)), -1);
+	zexpect_equal(errno, EINPROGRESS);
+	zexpect_ok(k_sem_take(&wait_data, WAIT_TIME));
+	zexpect_equal_ptr(sent_iface, my_iface, "TCP SYN left on the competing interface");
+	tcp_send_cb = NULL;
+	zexpect_not_null(tcp_copy);
+	if (tcp_copy != NULL) {
+		int ret;
+
+		net_pkt_cursor_init(tcp_copy);
+		sent_iface = NULL;
+		ret = net_send_data(tcp_copy);
+		zexpect_ok(ret);
+		if (ret < 0) {
+			net_pkt_unref(tcp_copy);
+		} else {
+			zexpect_ok(k_sem_take(&wait_data, WAIT_TIME));
+			zexpect_equal_ptr(sent_iface, my_iface, "TCP clone lost its binding");
+		}
+		tcp_copy = NULL;
+	}
+	expected_ipv6_dst = NULL;
+	zexpect_ok(zsock_close(sock));
+}
+
+static bool wait_for_tcp_input(int sock)
+{
+	struct zsock_pollfd pfd = {.fd = sock, .events = ZSOCK_POLLIN};
+
+	return zsock_poll(&pfd, 1, 1000) == 1 && (pfd.revents & ZSOCK_POLLIN) != 0;
+}
+
+ZTEST(route_test_suite, test_bound_tcp_server_egress)
+{
+	struct net_sockaddr_in6 server = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_addr = my_addr,
+	};
+	struct net_sockaddr_in6 client = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_addr = my_addr_alt,
+	};
+	struct net_ifreq device = {0};
+	net_socklen_t len = sizeof(server);
+	int bound_ifindex = net_if_get_by_iface(my_iface);
+	int listener, client_sock, accepted;
+	int ret;
+	char received = 0;
+
+	/* The client is on-link through both interfaces. Its /128 on peer_iface
+	 * takes precedence over the /64 on the listener's interface.
+	 */
+	zassert_not_null(net_if_ipv6_prefix_add(my_iface, &my_addr, 64U,
+					       NET_IPV6_ND_INFINITE_LIFETIME));
+	zassert_not_null(net_if_ipv6_prefix_add(peer_iface, &client.sin6_addr, 128U,
+					       NET_IPV6_ND_INFINITE_LIFETIME));
+	zassert_not_null(net_ipv6_nbr_add(my_iface, &my_addr, &net_route_data.ll_addr,
+					 false, NET_IPV6_NBR_STATE_REACHABLE));
+	zassert_not_null(net_ipv6_nbr_add(my_iface, &client.sin6_addr, &net_route_data.ll_addr,
+					 false, NET_IPV6_NBR_STATE_REACHABLE));
+	zassert_not_null(net_ipv6_nbr_add(peer_iface, &client.sin6_addr,
+					 &net_route_data_peer.ll_addr, false,
+					 NET_IPV6_NBR_STATE_REACHABLE));
+
+	listener = zsock_socket(NET_AF_INET6, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	client_sock = zsock_socket(NET_AF_INET6, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_true(listener >= 0 && client_sock >= 0);
+	zassert_true(net_if_get_name(my_iface, device.ifr_name, sizeof(device.ifr_name)) > 0);
+	zassert_ok(zsock_setsockopt(listener, ZSOCK_SOL_SOCKET, ZSOCK_SO_BINDTODEVICE,
+				    &device, sizeof(device)));
+	zassert_ok(zsock_bind(listener, (struct net_sockaddr *)&server, sizeof(server)));
+	zassert_ok(zsock_getsockname(listener, (struct net_sockaddr *)&server, &len));
+	zassert_ok(zsock_listen(listener, 1));
+	zassert_ok(zsock_bind(client_sock, (struct net_sockaddr *)&client, sizeof(client)));
+
+	zassert_ok(zsock_fcntl(listener, ZVFS_F_SETFL, ZVFS_O_NONBLOCK));
+	zassert_ok(zsock_fcntl(client_sock, ZVFS_F_SETFL, ZVFS_O_NONBLOCK));
+	tcp_reply.syn_ack_ifindex = 0;
+	tcp_reply.data_ifindex = 0;
+	tcp_reply.server_port = server.sin6_port;
+
+	ret = zsock_connect(client_sock, (struct net_sockaddr *)&server, sizeof(server));
+	zexpect_true(ret == 0 || errno == EINPROGRESS, "connect failed: %d", errno);
+	zexpect_true(wait_for_tcp_input(listener), "TCP handshake did not complete");
+	accepted = zsock_accept(listener, NULL, NULL);
+	zexpect_true(accepted >= 0, "accept failed: %d", errno);
+	zexpect_equal(tcp_reply.syn_ack_ifindex, bound_ifindex,
+		      "SYN-ACK used interface %d, expected %d", tcp_reply.syn_ack_ifindex,
+		      bound_ifindex);
+
+	if (accepted >= 0) {
+		zexpect_equal(zsock_send(accepted, "r", 1, 0), 1);
+		zexpect_true(wait_for_tcp_input(client_sock), "Client did not receive server data");
+		zexpect_equal(zsock_recv(client_sock, &received, sizeof(received),
+					 ZSOCK_MSG_DONTWAIT), 1);
+		zexpect_equal(received, 'r');
+		zexpect_equal(tcp_reply.data_ifindex, bound_ifindex,
+			      "Server data used interface %d, expected %d", tcp_reply.data_ifindex,
+			      bound_ifindex);
+
+		zexpect_ok(zsock_close(accepted));
+		/* Keep the simulated link up until the client receives the FIN. */
+		zexpect_true(wait_for_tcp_input(client_sock));
+		zexpect_equal(zsock_recv(client_sock, &received, sizeof(received),
+					 ZSOCK_MSG_DONTWAIT), 0);
+	}
+
+	zexpect_ok(zsock_close(client_sock));
+	zexpect_ok(zsock_close(listener));
+	tcp_reply.server_port = 0U;
+	zexpect_true(net_ipv6_nbr_rm(peer_iface, &client.sin6_addr));
+	zexpect_true(net_ipv6_nbr_rm(my_iface, &client.sin6_addr));
+	zexpect_true(net_ipv6_nbr_rm(my_iface, &my_addr));
+	zexpect_true(net_if_ipv6_prefix_rm(peer_iface, &client.sin6_addr, 128U));
+	zexpect_true(net_if_ipv6_prefix_rm(my_iface, &my_addr, 64U));
+}
+#endif
+
+ZTEST(route_test_suite, test_ipv6_device_binding_on_send)
+{
+	struct net_in6_addr destination;
+	struct net_in6_addr gateway;
+	struct net_route_entry *route;
+	struct net_context *bound;
+	struct net_nbr *nbr;
+
+	net_ipv6_addr_create(&destination, 0x2001, 0x0db8, 1, 0, 0, 0, 0, 1);
+	net_ipv6_addr_create(&gateway, 0xfe80, 0, 0, 0, 0, 0, 0, 3);
+	zassert_not_null(net_if_ipv6_prefix_add(peer_iface, &destination, 64U,
+					       NET_IPV6_ND_INFINITE_LIFETIME));
+	nbr = net_ipv6_nbr_add(peer_iface, &destination, &net_route_data_peer.ll_addr, false,
+			      NET_IPV6_NBR_STATE_REACHABLE);
+	zassert_not_null(nbr);
+	nbr = net_ipv6_nbr_add(my_iface, &gateway, &net_route_data.ll_addr, false,
+			      NET_IPV6_NBR_STATE_REACHABLE);
+	zassert_not_null(nbr);
+	route = net_route_ipv6_add(my_iface, &destination, 128U, &gateway,
+				   NET_IPV6_ND_INFINITE_LIFETIME, NET_ROUTE_PREFERENCE_HIGH);
+	zassert_not_null(route);
+	zassert_ok(net_context_get(NET_AF_INET6, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &bound));
+	net_context_bind_iface(bound, my_iface);
+
+	expect_bound_packet_egress(&destination, NULL, false, 0, peer_iface);
+	expect_bound_packet_egress(&destination, bound, false, 0, my_iface);
+	expect_bound_packet_egress(&destination, bound, true, 0, my_iface);
+	if (IS_ENABLED(CONFIG_NET_IPV6_FRAGMENT)) {
+		expect_bound_packet_egress(&destination, bound, false, 1600, my_iface);
+	}
+
+#if defined(CONFIG_NET_TCP) && defined(CONFIG_NET_SOCKETS)
+	expect_bound_tcp_syn(&destination);
+#endif
+
+	zexpect_ok(net_context_put(bound));
+	zexpect_ok(net_route_ipv6_del(route));
+	zexpect_true(net_ipv6_nbr_rm(my_iface, &gateway));
+	zexpect_true(net_ipv6_nbr_rm(peer_iface, &destination));
+	zexpect_true(net_if_ipv6_prefix_rm(peer_iface, &destination, 64U));
+}
+
+static void test_route_ipv6_select_src_vpn_iface(void)
+{
+	const struct net_in6_addr *src_addr;
+	struct net_route_entry *route;
+	struct net_if_addr *ifaddr;
+	struct net_if *iface;
+
+	vpn_iface = net_if_lookup_by_dev(DEVICE_GET(route_vpn_test));
+	zassert_not_null(vpn_iface, "VPN interface is NULL");
+
+	if (!net_if_is_up(vpn_iface)) {
+		zassert_ok(net_if_up(vpn_iface), "Cannot take VPN interface up");
+	}
+
+	ifaddr = net_if_ipv6_addr_add(vpn_iface, &vpn_addr, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Cannot add VPN IPv6 address");
+	ifaddr->addr_state = NET_ADDR_PREFERRED;
+
+	/* Neither a route nor a default router covers the destination, so
+	 * the tunnel address must not be selected for it.
+	 */
+	src_addr = net_if_ipv6_select_src_addr(NULL, &vpn_endpoint_addr);
+	zassert_false(src_addr == net_ipv6_unspecified_address(),
+		      "Source address selection failed");
+	zassert_false(net_ipv6_addr_cmp(src_addr, &vpn_addr),
+		      "Tunnel address selected for an off-link destination");
+
+	iface = net_if_ipv6_select_src_iface(&vpn_endpoint_addr);
+	zassert_not_equal(iface, vpn_iface, "VPN interface selected for an off-link destination");
+
+	/* The tunnel subnet is still reached through the VPN interface */
+	src_addr = net_if_ipv6_select_src_addr(NULL, &vpn_peer_addr);
+	zassert_true(net_ipv6_addr_cmp(src_addr, &vpn_addr),
+		     "Tunnel address not selected for the tunnel subnet");
+
+	iface = net_if_ipv6_select_src_iface(&vpn_peer_addr);
+	zassert_equal_ptr(iface, vpn_iface, "VPN interface not selected for the tunnel subnet");
+
+	/* An explicit route through the VPN interface still selects it */
+	route = net_route_ipv6_add(vpn_iface, &vpn_endpoint_addr, 128, &vpn_peer_addr,
+				   NET_IPV6_ND_INFINITE_LIFETIME, NET_ROUTE_PREFERENCE_HIGH);
+	zassert_not_null(route, "VPN route add failed");
+
+	src_addr = net_if_ipv6_select_src_addr(NULL, &vpn_endpoint_addr);
+	zassert_true(net_ipv6_addr_cmp(src_addr, &vpn_addr),
+		     "Tunnel address not selected for a route through the VPN");
+
+	iface = net_if_ipv6_select_src_iface(&vpn_endpoint_addr);
+	zassert_equal_ptr(iface, vpn_iface,
+			  "VPN interface not selected for a route through the VPN");
+
+	zassert_ok(net_route_ipv6_del(route), "VPN route del failed");
+	zassert_true(net_if_ipv6_addr_rm(vpn_iface, &vpn_addr), "Cannot remove VPN IPv6 address");
+}
+
 static void test_route_ipv6_packet_without_neighbor_ll(void)
 {
 	struct net_ipv6_hdr *hdr;
@@ -723,7 +1097,8 @@ static void test_route_ipv6_packet_without_iface(void)
 }
 
 /* Inject a packet as if received on my_iface. */
-static void recv_ipv6_packet(const struct net_in6_addr *dst, uint8_t hop_limit)
+static void recv_ipv6_packet(const struct net_in6_addr *src,
+			     const struct net_in6_addr *dst, uint8_t hop_limit)
 {
 	struct net_ipv6_hdr *hdr;
 	struct net_pkt *pkt;
@@ -746,7 +1121,7 @@ static void recv_ipv6_packet(const struct net_in6_addr *dst, uint8_t hop_limit)
 	hdr->len = 0U;
 	hdr->nexthdr = NET_IPV6_NEXTHDR_NONE;
 	hdr->hop_limit = hop_limit;
-	net_ipv6_addr_copy_raw(hdr->src, forward_src_addr.s6_addr);
+	net_ipv6_addr_copy_raw(hdr->src, src->s6_addr);
 	net_ipv6_addr_copy_raw(hdr->dst, dst->s6_addr);
 
 	zassert_ok(net_recv_data(my_iface, pkt), "Input receive failed");
@@ -771,7 +1146,7 @@ static void test_route_ipv6_input_route_same_iface(void)
 				   NET_ROUTE_PREFERENCE_HIGH);
 	zassert_not_null(route, "Input route add failed");
 
-	recv_ipv6_packet(&input_dest_addr, 2U);
+	recv_ipv6_packet(&forward_src_addr, &input_dest_addr, 2U);
 	sent = k_sem_take(&wait_data, WAIT_TIME) == 0;
 
 	if (!IS_ENABLED(CONFIG_NET_IPV6_FORWARDING)) {
@@ -804,7 +1179,7 @@ static void test_route_ipv6_input_default_router(void)
 	router = net_if_ipv6_router_add(my_iface, &peer_addr, true, 0);
 	zassert_not_null(router, "Default router add failed");
 
-	recv_ipv6_packet(&input_offlink_addr, 2U);
+	recv_ipv6_packet(&forward_src_addr, &input_offlink_addr, 2U);
 	sent = k_sem_take(&wait_data, WAIT_TIME) == 0;
 
 	if (!IS_ENABLED(CONFIG_NET_IPV6_FORWARDING)) {
@@ -923,6 +1298,62 @@ static void test_route_ipv6_forward_packet_between_ifaces(void)
 	zassert_ok(net_route_ipv6_del(route), "Forwarding route del failed");
 }
 
+static void test_route_ipv6_forward_reply_to_offlink_src(void)
+{
+	struct net_route_entry *route, *src_route;
+	struct net_in6_addr *nexthop;
+	struct net_if_router *router;
+	struct net_nbr *nbr;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_IPV6_FORWARDING);
+
+	/* forward_src_addr is off-link, behind the default router of
+	 * my_iface. Forwarding one of its packets to peer_iface must not
+	 * change how packets to forward_src_addr are routed.
+	 */
+	nbr = net_ipv6_nbr_add(my_iface, &peer_addr, &net_route_data_peer.ll_addr,
+			       false, NET_IPV6_NBR_STATE_REACHABLE);
+	zassert_not_null(nbr, "Default router neighbor add failed");
+
+	router = net_if_ipv6_router_add(my_iface, &peer_addr, true, 0);
+	zassert_not_null(router, "Default router add failed");
+
+	route = net_route_ipv6_add(peer_iface, &forward_dest_addr, 128,
+				   &forward_nexthop,
+				   NET_IPV6_ND_INFINITE_LIFETIME,
+				   NET_ROUTE_PREFERENCE_HIGH);
+	zassert_not_null(route, "Forwarding route add failed");
+
+	nbr = net_ipv6_nbr_add(peer_iface, &forward_nexthop,
+			       &net_route_data_peer.ll_addr, false,
+			       NET_IPV6_NBR_STATE_REACHABLE);
+	zassert_not_null(nbr, "Forwarding nexthop add failed");
+
+	zassert_true(net_route_ipv6_get_info(NULL, &forward_src_addr, &src_route,
+					     &nexthop),
+		     "No route to the off-link source before forwarding");
+	zassert_true(net_ipv6_addr_cmp(nexthop, &peer_addr),
+		     "Off-link source should be reached via the default router");
+
+	recv_ipv6_packet(&forward_src_addr, &forward_dest_addr, 2U);
+	zassert_ok(k_sem_take(&wait_data, WAIT_TIME), "Forwarded packet was not sent");
+	zassert_equal_ptr(sent_iface, peer_iface,
+			  "Forwarded packet used wrong egress interface");
+
+	/* Packets to the source must still go through the default router */
+	zassert_true(net_route_ipv6_get_info(NULL, &forward_src_addr, &src_route,
+					     &nexthop),
+		     "No route to the off-link source after forwarding");
+	zassert_true(net_ipv6_addr_cmp(nexthop, &peer_addr),
+		     "Forwarding must not bypass the default router of the source");
+	zassert_is_null(net_route_ipv6_lookup(my_iface, &forward_src_addr),
+			"Forwarding must not add a route towards the source");
+
+	expected_ipv6_dst = NULL;
+	zassert_ok(net_route_ipv6_del(route), "Forwarding route del failed");
+	zassert_true(net_if_ipv6_router_rm(router), "Default router remove failed");
+}
+
 static void test_route_ipv6_forward_onlink_packet_between_ifaces(void)
 {
 	struct net_nbr *nbr;
@@ -1025,7 +1456,6 @@ static void test_route_ipv6_forward_onlink_hop_limit_expired_is_dropped(void)
 /*test case main entry*/
 ZTEST(route_test_suite, test_route)
 {
-	test_init();
 	test_net_ctx_ipv6_create();
 	test_populate_ipv6_nbr_cache();
 	test_route_ipv6_add();
@@ -1044,17 +1474,19 @@ ZTEST(route_test_suite, test_route)
 	test_route_ipv6_lifetime();
 	test_route_ipv6_preference();
 	test_route_ipv6_select_src_iface_uses_explicit_route();
+	test_route_ipv6_select_src_vpn_iface();
 	test_route_ipv6_packet_without_neighbor_ll();
 	test_route_ipv6_packet_without_iface();
 	test_route_ipv6_input_route_same_iface();
 	test_route_ipv6_input_default_router();
 	test_route_ipv6_forward_hop_limit_expired_is_dropped();
 	test_route_ipv6_forward_packet_between_ifaces();
+	test_route_ipv6_forward_reply_to_offlink_src();
 	test_route_ipv6_forward_onlink_packet_between_ifaces();
 	test_route_ipv6_forward_onlink_hop_limit_expired_is_dropped();
 }
 
-ZTEST_SUITE(route_test_suite, NULL, NULL, NULL, NULL, NULL);
+ZTEST_SUITE(route_test_suite, NULL, route_setup, NULL, NULL, NULL);
 
 #if defined(CONFIG_NET_L2_ETHERNET) && !defined(CONFIG_ETH_DRIVER)
 
@@ -1136,7 +1568,7 @@ static int route_eth_send(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
-static const struct ethernet_api route_eth_if_api = {
+static DEVICE_API(ethernet, route_eth_if_api) = {
 	.iface_api.init = route_eth_iface_init,
 	.send = route_eth_send,
 };

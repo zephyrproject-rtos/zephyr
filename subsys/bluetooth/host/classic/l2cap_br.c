@@ -28,7 +28,9 @@
 #include <host/hci_core.h>
 #include <host/conn_internal.h>
 #include <host/keys.h>
+#include <host/smp.h>
 #include "l2cap_br_internal.h"
+#include "conn_br_internal.h"
 #include "avctp_internal.h"
 #include "avrcp_internal.h"
 #include "did_internal.h"
@@ -72,6 +74,17 @@ LOG_MODULE_REGISTER(bt_l2cap_br, CONFIG_BT_L2CAP_LOG_LEVEL);
 #define L2CAP_BR_CONN_INIT_TIMEOUT K_SECONDS(10)
 #define L2CAP_BR_CONN_TIMEOUT K_SECONDS(40)
 #define L2CAP_BR_ECHO_TIMEOUT K_SECONDS(30)
+
+/* Flush Timeout option value of a channel that is not flushed */
+#define L2CAP_BR_FLUSH_TIMEOUT_INFINITE 0xffffU
+
+/* Largest flush timeout in milliseconds that the Automatic Flush Timeout of the
+ * link can hold, 0x07ff x 0.625 ms
+ */
+#define L2CAP_BR_FLUSH_TIMEOUT_MAX 1279U
+
+/* Smallest Automatic Flush Timeout all Controllers support, 1.25 ms */
+#define L2CAP_BR_AUTO_FLUSH_TIMEOUT_MIN 0x0002U
 
 #define L2CAP_FEAT_FC_MASK           BIT(0)
 #define L2CAP_FEAT_RET_MASK          BIT(1)
@@ -151,6 +164,8 @@ enum {
 	L2CAP_FLAG_CONN_ACCEPTOR,         /* getting incoming connection req */
 	L2CAP_FLAG_CONN_PENDING,          /* remote sent pending result in rsp */
 	L2CAP_FLAG_CONN_CONF_RSP_SENDING, /* waiting for config response sent */
+	L2CAP_FLAG_CONN_CONF_RSP_SENT,    /* config response sent, complete it */
+	L2CAP_FLAG_CONN_CONF_RSP_FAILED,  /* config response failed, disconnect */
 	L2CAP_FLAG_CONN_RSP_SEC_BLOCK,    /* retry conn rsp with sec block err */
 	L2CAP_FLAG_CONN_RSP_SUCCESS,      /* retry conn rsp without err */
 	L2CAP_FLAG_CONN_CONF_REQ,         /* retry config req */
@@ -168,6 +183,7 @@ enum {
 
 	/* Retransmission and flow control flags*/
 	L2CAP_FLAG_RET_TIMER,   /* Retransmission timer is working */
+	L2CAP_FLAG_RET_LOST,    /* Channel lost to MaxTransmit */
 
 	/* Receiving S-frame/I-frame flags */
 	L2CAP_FLAG_RECV_FRAME_P,         /* Poll (P) flag of received frame */
@@ -451,7 +467,9 @@ static void l2cap_br_chan_destroy(struct bt_l2cap_chan *chan)
 	k_work_cancel_delayable(&br_chan->monitor_work);
 #endif /* CONFIG_BT_L2CAP_RET_FC */
 
-	atomic_clear(BR_CHAN(chan)->flags);
+	ARRAY_FOR_EACH(BR_CHAN(chan)->flags, i) {
+		atomic_clear(&BR_CHAN(chan)->flags[i]);
+	}
 }
 
 #define L2CAP_BR_RETRY_INTERVAL_MAX 100
@@ -1553,6 +1571,12 @@ static struct net_buf *l2cap_br_ret_fc_data_pull(struct bt_conn *conn, size_t am
 	struct bt_l2cap_br_chan *br_chan =
 		CONTAINER_OF(pdu_ready, struct bt_l2cap_br_chan, _pdu_ready);
 
+	/* A lost channel is closed: nothing more is sent on it */
+	if (atomic_test_bit(br_chan->flags, L2CAP_FLAG_RET_LOST)) {
+		lower_data_ready(br_chan);
+		return NULL;
+	}
+
 	if (br_chan->_pdu_buf && bt_buf_has_view(br_chan->_pdu_buf)) {
 		LOG_ERR("already have view on %p", br_chan->_pdu_buf);
 		return NULL;
@@ -1792,17 +1816,19 @@ send_i_frame:
 			 */
 			actual_pdu_len -= BT_L2CAP_RT_FC_SDU_LEN_SIZE;
 
-			tx_win->transmit_counter++;
 			tx_win->srej = false;
 			tx_win->retransmit = false;
 
+			/* Compared before counting this transmission, which would wrap the counter
+			 * for a MaxTransmit of 255
+			 */
 			if (br_chan->tx.mode == BT_L2CAP_BR_LINK_MODE_ERET) {
-				if (br_chan->tx.max_transmit &&
-				    (tx_win->transmit_counter > br_chan->tx.max_transmit)) {
+				if ((br_chan->tx.max_transmit != 0U) &&
+				    (tx_win->transmit_counter >= br_chan->tx.max_transmit)) {
 					disconnect = true;
 				}
 			} else {
-				if (tx_win->transmit_counter > br_chan->tx.max_transmit) {
+				if (tx_win->transmit_counter >= br_chan->tx.max_transmit) {
 					disconnect = true;
 				}
 			}
@@ -1813,10 +1839,13 @@ send_i_frame:
 				 * to the CLOSED state and appropriate action shall be taken to
 				 * report this to the upper layers.
 				 */
+				atomic_set_bit(br_chan->flags, L2CAP_FLAG_RET_LOST);
 				bt_l2cap_br_chan_disconnect(&br_chan->chan);
 				net_buf_unref(send_buf);
 				return NULL;
 			}
+
+			tx_win->transmit_counter++;
 
 			LOG_WRN("Retransmission I-frame %u: buf %p chan %p len %zu", tx_win->tx_seq,
 				pdu, br_chan, pdu_len);
@@ -1903,6 +1932,13 @@ done:
 }
 #endif /* CONFIG_BT_L2CAP_RET_FC */
 
+/* Whether the PDUs of a channel are sent automatically flushable */
+static bool l2cap_br_chan_flushable(const struct bt_l2cap_br_chan *br_chan)
+{
+	return (br_chan->_flush_timeout != 0U) &&
+	       (br_chan->_flush_timeout != L2CAP_BR_FLUSH_TIMEOUT_INFINITE);
+}
+
 struct net_buf *l2cap_br_data_pull(struct bt_conn *conn, size_t amount, size_t *length)
 {
 	const sys_snode_t *pdu_ready = sys_slist_peek_head(&conn->l2cap_data_ready);
@@ -1917,6 +1953,11 @@ struct net_buf *l2cap_br_data_pull(struct bt_conn *conn, size_t amount, size_t *
 	struct bt_l2cap_br_chan *br_chan;
 
 	br_chan = CONTAINER_OF(pdu_ready, struct bt_l2cap_br_chan, _pdu_ready);
+
+	/* Fragments of different PDUs are not interleaved, so this holds until
+	 * the PDU returned here has been sent.
+	 */
+	conn->br.tx_pdu_flushable = l2cap_br_chan_flushable(br_chan);
 
 #if defined(CONFIG_BT_L2CAP_RET_FC)
 	if (br_chan->tx.mode != BT_L2CAP_BR_LINK_MODE_BASIC) {
@@ -2174,8 +2215,8 @@ static uint8_t get_fixed_channels_mask(void)
 
 	/* this needs to be enhanced if AMP Test Manager support is added */
 	STRUCT_SECTION_FOREACH(bt_l2cap_br_fixed_chan, fchan) {
-		if (!IS_ENABLED(CONFIG_BT_SMP_DERIVE_LTK) &&
-		    fchan->cid == BT_L2CAP_CID_BR_SMP) {
+		if (fchan->cid == BT_L2CAP_CID_BR_SMP &&
+		    (!IS_ENABLED(CONFIG_BT_SMP_DERIVE_LTK) || !bt_smp_br_supported())) {
 			/* Nothing would be accepted on this channel, so do not
 			 * invite the peer to start a derivation on it.
 			 */
@@ -2347,6 +2388,18 @@ static void l2cap_br_conf_add_mtu(struct net_buf *buf, const uint16_t mtu)
 	net_buf_add_u8(buf, BT_L2CAP_CONF_OPT_MTU);
 	net_buf_add_u8(buf, sizeof(mtu));
 	net_buf_add_le16(buf, mtu);
+}
+
+static void l2cap_br_conf_add_flush_timeout(struct net_buf *buf, const uint16_t timeout)
+{
+	if (net_buf_tailroom(buf) <
+	    (sizeof(struct bt_l2cap_conf_opt) + sizeof(struct bt_l2cap_conf_opt_flush_timeout))) {
+		LOG_WRN("No tail room for opt flush_timeout");
+		return;
+	}
+	(void)net_buf_add_u8(buf, BT_L2CAP_CONF_OPT_FLUSH_TIMEOUT);
+	(void)net_buf_add_u8(buf, sizeof(struct bt_l2cap_conf_opt_flush_timeout));
+	net_buf_add_le16(buf, timeout);
 }
 
 #if defined(CONFIG_BT_L2CAP_RET_FC)
@@ -2564,6 +2617,15 @@ static int l2cap_br_check_chan_config(struct bt_conn *conn, struct bt_l2cap_br_c
 		break;
 	}
 
+	/* Enhanced Retransmission and Streaming mode have their own rules for the
+	 * flush timeout (Core Vol 3, Part A, 8.6.2.1 and 8.7), which are not
+	 * handled, so only a channel in Basic mode is flushable
+	 */
+	if (br_chan->_flush_timeout != 0U && br_chan->rx.mode != BT_L2CAP_BR_LINK_MODE_BASIC) {
+		LOG_WRN("Chan %p is not flushable, not in Basic mode", br_chan);
+		br_chan->_flush_timeout = 0U;
+	}
+
 	atomic_set_bit(br_chan->flags, L2CAP_FLAG_NEW_I_FRAME);
 
 	switch (br_chan->rx.mode) {
@@ -2657,11 +2719,43 @@ static void l2cap_br_chan_disconn(struct bt_l2cap_chan *chan)
 	}
 }
 
+/* A flushable channel announces the flush timeout of the link in its first
+ * configuration request, see Core Vol 3, Part A, 7.5, or
+ * CONFIG_BT_L2CAP_TX_FLUSH_TO if the link has none yet
+ */
+static void l2cap_br_flush_timeout_init(struct bt_l2cap_br_chan *br_chan)
+{
+	uint16_t link_timeout = br_chan->chan.conn->br.auto_flush_to;
+
+	br_chan->_flush_timeout = 0U;
+
+	if (!br_chan->flushable || CONFIG_BT_L2CAP_TX_FLUSH_TO == 0) {
+		return;
+	}
+
+	/* Without the Non-flushable Packet Boundary Flag the Controller cannot
+	 * tell flushable PDUs from the others
+	 */
+	if (!BT_FEAT_NON_FLUSH_PB(bt_dev.features)) {
+		LOG_WRN("Chan %p is not flushable, no Non-flushable PB flag", br_chan);
+		return;
+	}
+
+	br_chan->_flush_timeout = (link_timeout != 0U) ? link_timeout : CONFIG_BT_L2CAP_TX_FLUSH_TO;
+}
+
 static void l2cap_br_conf(struct bt_l2cap_br *l2cap, struct bt_l2cap_chan *chan, bool init)
 {
 	struct bt_l2cap_sig_hdr *hdr;
 	struct bt_l2cap_conf_req *conf;
 	struct net_buf *buf;
+
+	/* Before the mode is checked, which may drop the flush timeout. The
+	 * next requests keep the value the peer agreed on.
+	 */
+	if (init) {
+		l2cap_br_flush_timeout_init(BR_CHAN(chan));
+	}
 
 #if defined(CONFIG_BT_L2CAP_RET_FC)
 	if (init) {
@@ -2675,8 +2769,6 @@ static void l2cap_br_conf(struct bt_l2cap_br *l2cap, struct bt_l2cap_chan *chan,
 			return;
 		}
 	}
-#else
-	ARG_UNUSED(init);
 #endif /* CONFIG_BT_L2CAP_RET_FC */
 
 	buf = l2cap_br_get_allocated_buf(l2cap);
@@ -2698,6 +2790,13 @@ static void l2cap_br_conf(struct bt_l2cap_br *l2cap, struct bt_l2cap_chan *chan,
 	 */
 	if (BR_CHAN(chan)->rx.mtu != L2CAP_BR_DEFAULT_MTU) {
 		l2cap_br_conf_add_mtu(buf, BR_CHAN(chan)->rx.mtu);
+	}
+
+	/* Core Vol 3, Part A, 5.2: a flush timeout other than the default
+	 * 0xFFFF has to be specified
+	 */
+	if (BR_CHAN(chan)->_flush_timeout != 0U) {
+		l2cap_br_conf_add_flush_timeout(buf, BR_CHAN(chan)->_flush_timeout);
 	}
 
 #if defined(CONFIG_BT_L2CAP_RET_FC)
@@ -3229,8 +3328,14 @@ static uint16_t l2cap_br_conf_rsp_opt_flush_timeout(struct bt_l2cap_chan *chan, 
 		goto done;
 	}
 
-	/* For tx, only support the default value (0xFFFF - infinite amount of retransmissions) */
-	if (opt_to->timeout != 0xFFFF) {
+	/* For tx, only the flush timeout of the request is supported, which
+	 * is 0xFFFF (infinite amount of retransmissions) if it had none
+	 */
+	if (BR_CHAN(chan)->_flush_timeout != 0U) {
+		if (opt_to->timeout != BR_CHAN(chan)->_flush_timeout) {
+			result = BT_L2CAP_CONF_UNACCEPT;
+		}
+	} else if (opt_to->timeout != L2CAP_BR_FLUSH_TIMEOUT_INFINITE) {
 		result = BT_L2CAP_CONF_UNACCEPT;
 	}
 
@@ -3702,6 +3807,7 @@ static uint16_t l2cap_br_conf_rsp_unaccept_opt_flush_timeout(struct bt_l2cap_cha
 {
 	uint16_t result = BT_L2CAP_CONF_SUCCESS;
 	struct bt_l2cap_conf_opt_flush_timeout *opt_to;
+	uint16_t timeout;
 
 	if (len != sizeof(*opt_to)) {
 		LOG_ERR("qos frame length %zu invalid", len);
@@ -3710,8 +3816,39 @@ static uint16_t l2cap_br_conf_rsp_unaccept_opt_flush_timeout(struct bt_l2cap_cha
 	}
 
 	opt_to = (struct bt_l2cap_conf_opt_flush_timeout *)buf->data;
+	timeout = sys_le16_to_cpu(opt_to->timeout);
 
-	LOG_DBG("Flash timeout %u", opt_to->timeout);
+	LOG_DBG("Flush timeout %u", timeout);
+
+	if (BR_CHAN(chan)->_flush_timeout == 0U) {
+		/* The request had none, nor will the next one */
+		goto done;
+	}
+
+	/* Take the value the peer can accept if the link can hold it, with
+	 * 0xFFFF the channel is not flushed. Else the channel is disconnected,
+	 * see Core Vol 3, Part A, 5.2. The next request carries the value, see
+	 * 7.1.4.
+	 */
+	if (timeout == 0U ||
+	    (timeout != L2CAP_BR_FLUSH_TIMEOUT_INFINITE && timeout > L2CAP_BR_FLUSH_TIMEOUT_MAX)) {
+		LOG_WRN("Flush timeout %u cannot be used", timeout);
+		result = BT_L2CAP_CONF_REJECT;
+		goto done;
+	}
+
+	/* The flush timeout of a link that has one is not changed, since it
+	 * applies to every flushable channel of the link (Core Vol 3, Part A,
+	 * 7.5). The channel is then not flushed.
+	 */
+	if (timeout != L2CAP_BR_FLUSH_TIMEOUT_INFINITE && chan->conn->br.auto_flush_to != 0U &&
+	    timeout != chan->conn->br.auto_flush_to) {
+		LOG_WRN("Chan %p is not flushable, link flush timeout is %u", BR_CHAN(chan),
+			chan->conn->br.auto_flush_to);
+		timeout = L2CAP_BR_FLUSH_TIMEOUT_INFINITE;
+	}
+
+	BR_CHAN(chan)->_flush_timeout = timeout;
 
 done:
 	return result;
@@ -4058,6 +4195,56 @@ invalid_opt:
 	return -EINVAL;
 }
 
+/* Flush timeout in milliseconds to Automatic Flush Timeout in 0.625 ms units.
+ * 1 ms means no retransmissions, which the smallest supported value gives.
+ */
+static uint16_t l2cap_br_flush_timeout_to_hci(uint16_t timeout)
+{
+	uint16_t hci_timeout = (uint16_t)(((uint32_t)timeout * 8U) / 5U);
+
+	return MAX(hci_timeout, L2CAP_BR_AUTO_FLUSH_TIMEOUT_MIN);
+}
+
+/* Set the Automatic Flush Timeout of the link once the peer accepted the flush
+ * timeout, before the channel is connected. This waits for the Controller, so it
+ * runs where the response of the peer is received and never from a TX callback,
+ * which the host may run from the work queue that delivers the HCI events.
+ *
+ * The first flushable channel of a link sets it, and it is kept until the link
+ * is disconnected. A later channel that agreed on another value, because its
+ * configuration started before the link got one, is not flushed. The responses
+ * are handled one at a time on the RX thread, so no lock is needed.
+ */
+static void l2cap_br_flush_timeout_apply(struct bt_l2cap_chan *chan)
+{
+	struct bt_l2cap_br_chan *br_chan = BR_CHAN(chan);
+	struct bt_conn *conn = chan->conn;
+	int err;
+
+	if (!l2cap_br_chan_flushable(br_chan)) {
+		return;
+	}
+
+	if (conn->br.auto_flush_to != 0U) {
+		if (br_chan->_flush_timeout != conn->br.auto_flush_to) {
+			LOG_WRN("Chan %p is not flushable, link flush timeout is %u", br_chan,
+				conn->br.auto_flush_to);
+			br_chan->_flush_timeout = L2CAP_BR_FLUSH_TIMEOUT_INFINITE;
+		}
+		return;
+	}
+
+	err = bt_conn_br_set_auto_flush_timeout(
+		conn, l2cap_br_flush_timeout_to_hci(br_chan->_flush_timeout));
+	if (err != 0) {
+		LOG_WRN("Flush timeout of chan %p not set (err %d)", br_chan, err);
+		br_chan->_flush_timeout = L2CAP_BR_FLUSH_TIMEOUT_INFINITE;
+		return;
+	}
+
+	conn->br.auto_flush_to = br_chan->_flush_timeout;
+}
+
 static void l2cap_br_conf_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, uint16_t len,
 			      struct net_buf *buf)
 {
@@ -4112,6 +4299,9 @@ static void l2cap_br_conf_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, uint16_t
 			/* currently disconnect channel if opt is invalid */
 			bt_l2cap_chan_disconnect(chan);
 			break;
+		}
+		if (br_chan->state == BT_L2CAP_CONFIG) {
+			l2cap_br_flush_timeout_apply(chan);
 		}
 		if (br_chan->state == BT_L2CAP_CONFIG &&
 		    atomic_test_bit(br_chan->flags, L2CAP_FLAG_CONN_RCONF_DONE)) {
@@ -4873,18 +5063,40 @@ static void l2cap_br_config_rsp_sent_cb(struct bt_conn *conn, void *user_data, i
 	uint16_t scid = POINTER_TO_UINT(user_data);
 	struct bt_l2cap_chan *chan;
 
+	/* This runs on the TX notification context, while the channel is
+	 * handled and closed on the Bluetooth workqueue. Use the channel under
+	 * the host lock, which removals hold, and complete the configuration
+	 * on the Bluetooth workqueue, as when data from the peer completes it,
+	 * so that connected() is called there.
+	 */
+	bt_dev_lock();
+
 	chan = bt_l2cap_br_lookup_tx_cid(conn, scid);
 	if (chan == NULL) {
+		bt_dev_unlock();
 		return;
 	}
 
 	if (err != 0) {
+		/* If data from the peer has completed the configuration, the
+		 * peer has the response. Otherwise, clear the flag so that data
+		 * from the peer cannot complete it meanwhile.
+		 */
+		if (!atomic_test_and_clear_bit(BR_CHAN(chan)->flags,
+					       L2CAP_FLAG_CONN_CONF_RSP_SENDING)) {
+			bt_dev_unlock();
+			return;
+		}
+
 		LOG_ERR("Config response of chan %p failed to send (%d)", BR_CHAN(chan), err);
-		l2cap_br_chan_disconn(chan);
-		return;
+		atomic_set_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_CONF_RSP_FAILED);
+	} else {
+		atomic_set_bit(BR_CHAN(chan)->flags, L2CAP_FLAG_CONN_CONF_RSP_SENT);
 	}
 
-	l2cap_br_config_rsp_complete(chan);
+	(void)bt_work_reschedule(&BR_CHAN(chan)->retry_work, K_NO_WAIT);
+
+	bt_dev_unlock();
 }
 
 static void l2cap_br_conf_req(struct bt_l2cap_br *l2cap, uint8_t ident, uint16_t len,
@@ -5078,35 +5290,14 @@ send_rsp:
 	}
 }
 
-static struct bt_l2cap_br_chan *l2cap_br_remove_tx_cid(struct bt_conn *conn, uint16_t cid)
-{
-	struct bt_l2cap_chan *chan;
-	sys_snode_t *prev = NULL;
-
-	/* Protect fixed channels against accidental removal */
-	if (!L2CAP_BR_CID_IS_DYN(cid)) {
-		return NULL;
-	}
-
-	SYS_SLIST_FOR_EACH_CONTAINER(&conn->channels, chan, node) {
-		if (BR_CHAN(chan)->tx.cid == cid) {
-			sys_slist_remove(&conn->channels, prev, &chan->node);
-			return BR_CHAN(chan);
-		}
-
-		prev = &chan->node;
-	}
-
-	return NULL;
-}
-
 static void l2cap_br_disconn_req(struct bt_l2cap_br *l2cap, uint8_t ident, struct net_buf *buf)
 {
 	struct bt_conn *conn = l2cap->chan.chan.conn;
-	struct bt_l2cap_br_chan *chan;
+	struct bt_l2cap_br_chan *chan = NULL;
 	struct bt_l2cap_disconn_req *req = (void *)buf->data;
 	struct bt_l2cap_disconn_rsp *rsp;
 	struct bt_l2cap_sig_hdr *hdr;
+	struct bt_l2cap_chan *ch = NULL;
 	uint16_t scid, dcid;
 
 	if (buf->len < sizeof(*req)) {
@@ -5117,15 +5308,43 @@ static void l2cap_br_disconn_req(struct bt_l2cap_br *l2cap, uint8_t ident, struc
 	dcid = sys_le16_to_cpu(req->dcid);
 	scid = sys_le16_to_cpu(req->scid);
 
-	LOG_DBG("scid 0x%04x dcid 0x%04x", dcid, scid);
+	LOG_DBG("dcid 0x%04x scid 0x%04x", dcid, scid);
 
-	chan = l2cap_br_remove_tx_cid(conn, scid);
-	if (!chan) {
+	/* Lookup, CID checks and removal see one state of the channel list,
+	 * whatever thread adds or removes channels meanwhile
+	 */
+	bt_dev_lock();
+
+	/* Fixed channels are never disconnected */
+	if (L2CAP_BR_CID_IS_DYN(dcid)) {
+		ch = bt_l2cap_br_lookup_rx_cid(conn, dcid);
+	}
+
+	/* The source CID must be the peer's endpoint of the channel, which a
+	 * fixed CID never is
+	 */
+	if ((ch != NULL) && L2CAP_BR_CID_IS_DYN(scid) && (BR_CHAN(ch)->tx.cid == scid)) {
+		chan = BR_CHAN(ch);
+		bt_l2cap_chan_remove(conn, ch);
+	}
+
+	bt_dev_unlock();
+
+	if (ch == NULL) {
 		struct bt_l2cap_cmd_reject_cid_data data;
 
-		data.scid = req->scid;
-		data.dcid = req->dcid;
+		/* Local endpoint first, which is the destination of the request */
+		data.scid = req->dcid;
+		data.dcid = req->scid;
 		l2cap_br_send_reject(l2cap, ident, BT_L2CAP_REJ_INVALID_CID, &data, sizeof(data));
+		return;
+	}
+
+	if (chan == NULL) {
+		/* The destination CID names a channel and the source CID does
+		 * not: the request is silently discarded
+		 */
+		LOG_WRN("scid 0x%04x is not the remote endpoint of dcid 0x%04x", scid, dcid);
 		return;
 	}
 
@@ -5234,8 +5453,9 @@ int bt_l2cap_br_chan_disconnect(struct bt_l2cap_chan *chan)
 static void l2cap_br_disconn_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, struct net_buf *buf)
 {
 	struct bt_conn *conn = l2cap->chan.chan.conn;
-	struct bt_l2cap_br_chan *chan;
+	struct bt_l2cap_br_chan *chan = NULL;
 	struct bt_l2cap_disconn_rsp *rsp = (void *)buf->data;
+	struct bt_l2cap_chan *ch = NULL;
 	uint16_t dcid, scid;
 
 	if (buf->len < sizeof(*rsp)) {
@@ -5248,17 +5468,33 @@ static void l2cap_br_disconn_rsp(struct bt_l2cap_br *l2cap, uint8_t ident, struc
 
 	LOG_DBG("dcid 0x%04x scid 0x%04x", dcid, scid);
 
-	chan = l2cap_br_remove_tx_cid(conn, dcid);
-	if (!chan) {
+	/* Lookup, identifier check and removal see one state of the channel
+	 * list, whatever thread adds or removes channels meanwhile
+	 */
+	bt_dev_lock();
+
+	/* Fixed channels are never disconnected */
+	if (L2CAP_BR_CID_IS_DYN(dcid)) {
+		ch = bt_l2cap_br_lookup_tx_cid(conn, dcid);
+	}
+
+	if ((ch != NULL) && (BR_CHAN(ch)->ident == ident)) {
+		chan = BR_CHAN(ch);
+		bt_l2cap_chan_remove(conn, ch);
+	}
+
+	bt_dev_unlock();
+
+	if (ch == NULL) {
 		LOG_WRN("No dcid 0x%04x channel found", dcid);
 		return;
 	}
 
-	if (chan->ident != ident) {
-		LOG_WRN("ident mismatch (%u != %u)!", chan->ident, ident);
+	if (chan == NULL) {
+		LOG_WRN("ident %u is not the pending request's on dcid 0x%04x", ident, dcid);
 		return;
 	}
-	chan->ident = 0;
+	chan->ident = 0U;
 
 	bt_l2cap_br_chan_del(&chan->chan);
 }
@@ -5884,6 +6120,25 @@ static void l2cap_br_retry_handler(struct k_work *work)
 		 * left for the timeout to act on.
 		 */
 		return;
+	}
+
+	/* Sending the configuration response completed, see
+	 * l2cap_br_config_rsp_sent_cb()
+	 */
+	if (atomic_test_and_clear_bit(chan->flags, L2CAP_FLAG_CONN_CONF_RSP_FAILED)) {
+		/* A channel that is already disconnecting is cleaned up by its
+		 * rtx_work or with the ACL. Cleaning it up here would cancel
+		 * this work item from its own handler.
+		 */
+		if (chan->state == BT_L2CAP_CONFIG) {
+			(void)bt_l2cap_br_chan_disconnect(&chan->chan);
+		}
+
+		return;
+	}
+
+	if (atomic_test_and_clear_bit(chan->flags, L2CAP_FLAG_CONN_CONF_RSP_SENT)) {
+		l2cap_br_config_rsp_complete(&chan->chan);
 	}
 
 	if (l2cap == NULL) {
@@ -7031,7 +7286,9 @@ static int l2cap_br_accept(struct bt_conn *conn, struct bt_l2cap_chan **chan)
 	l2cap->chan.chan.ops = &ops;
 	*chan = &l2cap->chan.chan;
 	k_queue_init(&l2cap->recv_pending_queue);
-	atomic_set(l2cap->chan.flags, 0);
+	ARRAY_FOR_EACH(l2cap->chan.flags, i) {
+		atomic_clear(&l2cap->chan.flags[i]);
+	}
 	l2cap->echo_ident = 0U;
 	k_work_init_delayable(&l2cap->echo_rtx_work, l2cap_br_echo_timeout);
 	return 0;
@@ -7411,7 +7668,9 @@ static int l2cap_br_connless_accept(struct bt_conn *conn, struct bt_l2cap_chan *
 	br_chan->rx.mtu = BT_L2CAP_RX_MTU - BT_L2CAP_CONNLESS_SDU_HDR_SIZE;
 	br_chan->tx.mtu = L2CAP_BR_MIN_MTU;
 	*chan = &br_chan->chan;
-	atomic_set(br_chan->flags, 0);
+	ARRAY_FOR_EACH(br_chan->flags, i) {
+		atomic_clear(&br_chan->flags[i]);
+	}
 	return 0;
 }
 

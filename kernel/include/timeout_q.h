@@ -116,11 +116,33 @@ k_ticks_t z_add_timeout(struct _timeout *to, _timeout_func_t fn, k_timeout_t tim
  *             has already been done before this return.
  *
  * Callers that must not proceed while the handler runs (e.g. before freeing
- * the timeout) drop any lock the handler may need and call again on -EAGAIN;
- * after any other return the handler is not in flight on another CPU.
- * Callers that only need the timeout cancelled may ignore -EAGAIN.
+ * the timeout) drop any lock the handler may need, wait with
+ * z_timeout_wait_inflight() and call again on -EAGAIN; after any other
+ * return the handler is not in flight on another CPU. Callers that only need
+ * the timeout cancelled may ignore -EAGAIN.
  */
 int z_try_abort_timeout(struct _timeout *to);
+
+void z_timeout_wait_inflight_spin(const struct _timeout *to);
+
+/* Wait, holding no locks, until @to is no longer in flight on another CPU.
+ *
+ * For the -EAGAIN retry loops around z_try_abort_timeout(). The in-flight
+ * handler usually needs the very lock the caller just dropped (the
+ * scheduler's for a thread timeout), and spinlocks are not fair: a caller
+ * that drops it and takes it straight back can win every time against the
+ * handler spinning in k_spin_lock() on the announcing CPU, which livelocks
+ * that CPU inside the timer interrupt. Waiting here first lets the handler
+ * take the lock and finish. Ticket spinlocks are FIFO, so the handler,
+ * already holding an earlier ticket, gets the lock first and there is
+ * nothing to wait for.
+ */
+static inline void z_timeout_wait_inflight(const struct _timeout *to)
+{
+	if (IS_ENABLED(CONFIG_SMP) && !IS_ENABLED(CONFIG_TICKET_SPINLOCKS)) {
+		z_timeout_wait_inflight_spin(to);
+	}
+}
 
 /* True if @to is the currently in-flight timeout and a same-CPU aborter
  * has marked the slot as superseded. Handlers with non-idempotent side
@@ -136,9 +158,10 @@ static inline void z_init_thread_timeout(struct _thread_base *thread_base)
 
 extern void z_thread_timeout(struct _timeout *timeout);
 
-static inline k_ticks_t z_add_thread_timeout(struct k_thread *thread, k_timeout_t ticks)
+static inline k_ticks_t z_add_thread_timeout(struct k_thread *thread, _timeout_func_t handler,
+					     k_timeout_t ticks)
 {
-	return z_add_timeout(&thread->base.timeout, z_thread_timeout, ticks);
+	return z_add_timeout(&thread->base.timeout, handler, ticks);
 }
 
 static inline int z_try_abort_thread_timeout(struct k_thread *thread)
@@ -146,7 +169,12 @@ static inline int z_try_abort_thread_timeout(struct k_thread *thread)
 	return z_try_abort_timeout(&thread->base.timeout);
 }
 
-uint32_t z_get_next_timeout_expiry(void);
+static inline void z_wait_thread_timeout_inflight(struct k_thread *thread)
+{
+	z_timeout_wait_inflight(&thread->base.timeout);
+}
+
+k_ticks_t z_get_next_timeout_expiry(void);
 
 k_ticks_t z_timeout_remaining(const struct _timeout *timeout);
 
@@ -155,15 +183,23 @@ k_ticks_t z_timeout_remaining(const struct _timeout *timeout);
 /* Stubs when !CONFIG_SYS_CLOCK_EXISTS */
 #define z_init_thread_timeout(thread_base) do {} while (false)
 #define z_try_abort_thread_timeout(to) 0
+#define z_wait_thread_timeout_inflight(thread) do {} while (false)
 #define z_is_inactive_timeout(to) 1
-#define z_get_next_timeout_expiry() ((uint32_t) K_TICKS_FOREVER)
+#define z_get_next_timeout_expiry() (K_TICKS_FOREVER)
 #define z_set_timeout_expiry(ticks, is_idle) do {} while (false)
 
-static inline k_ticks_t z_add_thread_timeout(struct k_thread *thread, k_timeout_t ticks)
+static inline k_ticks_t z_add_thread_timeout(struct k_thread *thread, _timeout_func_t handler,
+					     k_timeout_t ticks)
 {
 	ARG_UNUSED(thread);
+	ARG_UNUSED(handler);
 	ARG_UNUSED(ticks);
 	return 0;
+}
+
+static inline void z_thread_timeout(struct _timeout *timeout)
+{
+	ARG_UNUSED(timeout);
 }
 
 #endif /* CONFIG_SYS_CLOCK_EXISTS */

@@ -46,6 +46,7 @@
 	};
 
 	chosen {
+		zephyr,bt-c2h-uart = &eusart0;
 		zephyr,bt-hci = &bt_hci_silabs;
 		zephyr,code-partition = &slot0_partition;
 		zephyr,console = &eusart0;
@@ -296,6 +297,10 @@
 &itm {
 	pinctrl-0 = <&itm_default>;
 	pinctrl-names = "default";
+};
+
+&lfrco {
+	precision-mode;
 };
 
 &lpwaes {

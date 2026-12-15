@@ -6,12 +6,21 @@
 menuconfig NET_SHELL
 	bool "Network shell utilities"
 	select SHELL
-	select REQUIRES_FLOAT_PRINTF
 	help
 	  Activate shell module that provides network commands like
 	  ping to the console.
 
 if NET_SHELL
+
+config NET_SHELL_FLOAT_PRINTF
+	bool "Floating point output in network shell commands"
+	default y
+	select REQUIRES_FLOAT_PRINTF
+	help
+	  Print ping round-trip times with two decimals. Selects
+	  REQUIRES_FLOAT_PRINTF, which enables floating point printf in
+	  the C library and cbprintf. Disable to keep floating point
+	  printf out of the image; ping then prints whole milliseconds.
 
 config NET_SHELL_SHOW_DISABLED_COMMANDS
 	bool "Show disabled command information"
@@ -64,6 +73,11 @@ config NET_SHELL_FTP_SUPPORTED
 	default y
 	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || FTP_CLIENT
 
+config NET_SHELL_8021X_SUPPORTED
+	bool "IEEE 802.1X supplicant"
+	default y
+	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || NET_ETHERNET_8021X
+
 config NET_SHELL_GPTP_SUPPORTED
 	bool "gPTP monitoring"
 	default y
@@ -83,6 +97,13 @@ if NET_SHELL_HTTP_CLIENT_SUPPORTED
 config NET_SHELL_HTTP_CLIENT_URL_LEN
 	int "HTTP client URL length"
 	default 128
+
+config NET_SHELL_HTTP_CLIENT_MAX_HEADERS
+	int "HTTP client custom headers"
+	default 4
+	range 1 32
+	help
+	  Number of -H headers a request can carry.
 
 config NET_SHELL_HTTP_CLIENT_CERTIFICATE
 	string "HTTP client SSL Certificate"
@@ -218,6 +239,14 @@ config NET_SHELL_QBV_SUPPORTED
 	  Enable Qbv Shell.
 	  The Qbv shell currently supports set/enable operations.
 
+config NET_SHELL_QBU_SUPPORTED
+	bool "Qbu/Qbr (frame preemption) shell commands"
+	default y
+	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || NET_QBU
+	help
+	  Enable Qbu shell commands for configuring and reading IEEE
+	  802.1Qbu frame preemption and IEEE 802.3br parameters.
+
 config NET_SHELL_WIREGUARD_SUPPORTED
 	bool "Wireguard VPN config and status"
 	default y
@@ -232,6 +261,11 @@ config NET_SHELL_SSH_SUPPORTED
 	bool "SSH server / client"
 	default y
 	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || SSH_SHELL
+
+config NET_SHELL_STUN_SUPPORTED
+	bool "STUN client"
+	default y
+	depends on NET_SHELL_SHOW_DISABLED_COMMANDS || STUN_SHELL
 
 config NET_SHELL_DYN_CMD_COMPLETION
 	bool "Network shell dynamic command completion"

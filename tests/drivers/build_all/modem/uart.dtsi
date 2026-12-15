@@ -87,6 +87,12 @@ test_simcom_sim7080: sim7080 {
 	mdm-power-gpios = <&test_gpio 0 0>;
 };
 
+test_simcom_a76xx: a76xx {
+	compatible = "simcom,a76xx";
+
+	mdm-power-gpios = <&test_gpio 0 0>;
+};
+
 test_quectel_bg9x: quectel_bg9x {
 	compatible = "quectel,bg9x";
 
@@ -160,6 +166,13 @@ test_st_st87mxx: st87mxx {
 
 test_trasna_lexi_r10: trasna_lexi_r10 {
 	compatible = "trasna,lexi-r10";
+
+	mdm-power-gpios = <&test_gpio 0 0>;
+	mdm-reset-gpios = <&test_gpio 0 0>;
+};
+
+test_trasna_lexi_r7: trasna_lexi_r7 {
+	compatible = "trasna,lexi-r7";
 
 	mdm-power-gpios = <&test_gpio 0 0>;
 	mdm-reset-gpios = <&test_gpio 0 0>;

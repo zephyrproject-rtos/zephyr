@@ -74,6 +74,11 @@ static struct adc_hdl {
 	DT_FOREACH_CLASS_STATUS_OKAY(adc, ADC_HDL_LIST_ENTRY)
 };
 
+union adc_sample {
+	int16_t s16;
+	int32_t s32;
+};
+
 static struct adc_hdl *get_adc(const char *device_label)
 {
 	for (int i = 0; i < ARRAY_SIZE(adc_list); i++) {
@@ -85,6 +90,15 @@ static struct adc_hdl *get_adc(const char *device_label)
 	/* This will never happen because ADC was prompted by shell */
 	__ASSERT_NO_MSG(false);
 	return NULL;
+}
+
+static int32_t get_sample_val(uint8_t resolution, union adc_sample sample)
+{
+	/*
+	 * No clear API contract, most drivers follow this rule but some drivers use int32_t for 16
+	 * bit resolution.
+	 */
+	return resolution > 16 ? sample.s32 : sample.s16;
 }
 
 static int cmd_adc_ch_id(const struct shell *sh, size_t argc, char **argv)
@@ -307,13 +321,13 @@ static struct {
 	const struct shell *sh;
 	const struct device *dev;
 	struct adc_sequence sequence;
-	int16_t sample;
+	union adc_sample sample;
 	k_timeout_t period;
 	bool thread_started; /* thread object has been created; needs a join before reuse */
 	atomic_t running;
 } adc_periodic;
 
-static K_THREAD_STACK_DEFINE(adc_periodic_stack, CONFIG_ADC_SHELL_PERIODIC_READ_STACK_SIZE);
+static K_KERNEL_STACK_DEFINE(adc_periodic_stack, CONFIG_ADC_SHELL_PERIODIC_READ_STACK_SIZE);
 static K_SEM_DEFINE(adc_periodic_stop, 0, 1);
 
 static void adc_periodic_read_thread(void *p1, void *p2, void *p3)
@@ -334,7 +348,8 @@ static void adc_periodic_read_thread(void *p1, void *p2, void *p3)
 			break;
 		}
 
-		shell_print(adc_periodic.sh, "read: %i", adc_periodic.sample);
+		shell_print(adc_periodic.sh, "read: %d",
+			    get_sample_val(adc_periodic.sequence.resolution, adc_periodic.sample));
 	}
 
 	atomic_clear(&adc_periodic.running);
@@ -354,13 +369,12 @@ static void adc_shell_read_bypass_cb(const struct shell *sh, uint8_t *data, size
 	k_sem_give(&adc_periodic_stop);
 }
 
-#define BUFFER_SIZE 1
 static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 {
 	uint8_t adc_channel_id = strtol(argv[1], NULL, 10);
 	/* -1 index of adc label name */
 	struct adc_hdl *adc = get_adc(argv[-1]);
-	int16_t m_sample_buffer[BUFFER_SIZE];
+	union adc_sample sample;
 	int retval;
 
 	if (!device_is_ready(adc->dev)) {
@@ -371,14 +385,14 @@ static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 	adc->channel_config.channel_id = adc_channel_id;
 	const struct adc_sequence sequence = {
 		.channels	= BIT(adc->channel_config.channel_id),
-		.buffer		= m_sample_buffer,
-		.buffer_size	= sizeof(m_sample_buffer),
+		.buffer		= &sample,
+		.buffer_size	= sizeof(sample),
 		.resolution	= adc->resolution,
 	};
 
 	retval = adc_read(adc->dev, &sequence);
 	if (retval >= 0) {
-		shell_print(sh, "read: %i", m_sample_buffer[0]);
+		shell_print(sh, "read: %d", get_sample_val(adc->resolution, sample));
 	}
 
 	if (argc == 2) { /* One-time print; Non-periodic */
@@ -422,7 +436,7 @@ static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 	/* The shell thread only invokes the bypass callback once this command returns. */
 	shell_set_bypass(sh, adc_shell_read_bypass_cb, NULL);
 	k_thread_create(&adc_periodic.thread, adc_periodic_stack,
-			K_THREAD_STACK_SIZEOF(adc_periodic_stack), adc_periodic_read_thread, NULL,
+			K_KERNEL_STACK_SIZEOF(adc_periodic_stack), adc_periodic_read_thread, NULL,
 			NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
 	(void)k_thread_name_set(&adc_periodic.thread, "adc_shell_read");
 	adc_periodic.thread_started = true;
@@ -499,22 +513,14 @@ SHELL_SUBCMD_DICT_SET_CREATE(sub_ref_cmds, cmd_adc_ref, (VDD_1, ADC_REF_VDD_1, "
 			     (EXTERNAL_0, ADC_REF_EXTERNAL0, "External, input 0"),
 			     (EXTERNAL_1, ADC_REF_EXTERNAL1, "External, input 1"));
 
-SHELL_SUBCMD_DICT_SET_CREATE(sub_gain_cmds, cmd_adc_gain,
-	(GAIN_1_6, ADC_GAIN_1_6, "x 1/6"),
-	(GAIN_1_5, ADC_GAIN_1_5, "x 1/5"),
-	(GAIN_1_4, ADC_GAIN_1_4, "x 1/4"),
-	(GAIN_1_3, ADC_GAIN_1_3, "x 1/3"),
-	(GAIN_1_2, ADC_GAIN_1_2, "x 1/2"),
-	(GAIN_2_3, ADC_GAIN_2_3, "x 2/3"),
-	(GAIN_1, ADC_GAIN_1, "x 1"),
-	(GAIN_2, ADC_GAIN_2, "x 2"),
-	(GAIN_3, ADC_GAIN_3, "x 3"),
-	(GAIN_4, ADC_GAIN_4, "x 4"),
-	(GAIN_8, ADC_GAIN_8, "x 8"),
-	(GAIN_16, ADC_GAIN_16, "x 16"),
-	(GAIN_32, ADC_GAIN_32, "x 32"),
-	(GAIN_64, ADC_GAIN_64, "x 64")
-);
+SHELL_SUBCMD_DICT_SET_CREATE(sub_gain_cmds, cmd_adc_gain, (GAIN_1_8, ADC_GAIN_1_8, "x 1/8"),
+			     (GAIN_1_6, ADC_GAIN_1_6, "x 1/6"), (GAIN_1_5, ADC_GAIN_1_5, "x 1/5"),
+			     (GAIN_1_4, ADC_GAIN_1_4, "x 1/4"), (GAIN_1_3, ADC_GAIN_1_3, "x 1/3"),
+			     (GAIN_1_2, ADC_GAIN_1_2, "x 1/2"), (GAIN_2_3, ADC_GAIN_2_3, "x 2/3"),
+			     (GAIN_1, ADC_GAIN_1, "x 1"), (GAIN_2, ADC_GAIN_2, "x 2"),
+			     (GAIN_3, ADC_GAIN_3, "x 3"), (GAIN_4, ADC_GAIN_4, "x 4"),
+			     (GAIN_8, ADC_GAIN_8, "x 8"), (GAIN_16, ADC_GAIN_16, "x 16"),
+			     (GAIN_32, ADC_GAIN_32, "x 32"), (GAIN_64, ADC_GAIN_64, "x 64"));
 
 SHELL_STATIC_SUBCMD_SET_CREATE(sub_channel_cmds,
 	SHELL_CMD_ARG(id, NULL, CMD_HELP_CH_ID, cmd_adc_ch_id, 2, 0),

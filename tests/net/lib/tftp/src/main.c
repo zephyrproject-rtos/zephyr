@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -22,7 +23,10 @@ LOG_MODULE_REGISTER(tftp_client_test, LOG_LEVEL_INF);
 
 #define SERVER_PORT 69
 
+#define RRQ_OPCODE   1
+#define WRQ_OPCODE   2
 #define DATA_OPCODE  3
+#define ACK_OPCODE   4
 #define ERROR_OPCODE 5
 
 #define TFTP_ERROR_DISK_FULL 3
@@ -42,6 +46,11 @@ LOG_MODULE_REGISTER(tftp_client_test, LOG_LEVEL_INF);
 #define FORGED_BURST     8
 #define FORGED_RUNT_LEN  2
 #define REQUEST_COUNT_MS 600
+
+/* Two blocks past the point where the 16-bit block number rolls over to 0. */
+#define WRAP_FULL_BLOCKS (UINT16_MAX + 2U)
+#define WRAP_LAST_LEN    4U
+#define WRAP_TOTAL_LEN   (WRAP_FULL_BLOCKS * TFTP_BLOCK_SIZE + WRAP_LAST_LEN)
 
 static K_THREAD_STACK_DEFINE(server_stack, 2048);
 static struct k_thread server_thread;
@@ -70,6 +79,14 @@ static bool forge_before_connect;
 
 static bool forge_burst_before_reply;
 static int seen_requests;
+
+static uint8_t wrap_put_data[WRAP_TOTAL_LEN];
+static uint32_t wrap_server_blocks;
+static uint32_t wrap_server_failures;
+static uint32_t wrap_cb_blocks;
+static uint32_t wrap_cb_failures;
+static bool wrap_stale_ack;
+static bool wrap_dup_data;
 
 #define MAX_ADDED 3
 static struct {
@@ -388,6 +405,202 @@ static void expect_burst_cost_nothing(void)
 	expect_server_reply_won();
 }
 
+/* Tag a block with its 32-bit sequence number so a block from the wrong lap is noticed. */
+static void wrap_tag_block(uint8_t *data, uint32_t seq)
+{
+	sys_put_be32(seq, data);
+}
+
+static bool wrap_block_has_tag(const uint8_t *data, size_t len, uint32_t seq)
+{
+	return len >= sizeof(uint32_t) && sys_get_be32(data) == seq;
+}
+
+static void wrap_tftp_cb(const struct tftp_evt *evt)
+{
+	if (evt->type == TFTP_EVT_DATA) {
+		if (!wrap_block_has_tag(evt->param.data.data_ptr, evt->param.data.len,
+					wrap_cb_blocks)) {
+			wrap_cb_failures++;
+		}
+		wrap_cb_blocks++;
+	}
+
+	tftp_cb(evt);
+}
+
+static int wrap_server_recv(int fd, uint8_t *buf, size_t len, struct net_sockaddr_storage *from,
+			    net_socklen_t *from_len)
+{
+	struct zsock_pollfd fds = {
+		.fd = fd,
+		.events = ZSOCK_POLLIN,
+	};
+
+	if (zsock_poll(&fds, 1, SERVER_WAIT_MS) <= 0) {
+		return -1;
+	}
+
+	*from_len = sizeof(*from);
+
+	return zsock_recvfrom(fd, buf, len, 0, (struct net_sockaddr *)from, from_len);
+}
+
+static void wrap_server_send(uint16_t opcode, uint16_t block_no, const uint8_t *payload,
+			     size_t len, const struct net_sockaddr_storage *to,
+			     net_socklen_t to_len)
+{
+	uint8_t buf[TFTP_HEADER_SIZE + TFTP_BLOCK_SIZE];
+
+	sys_put_be16(opcode, buf);
+	sys_put_be16(block_no, buf + 2);
+	if (len > 0) {
+		memcpy(buf + TFTP_HEADER_SIZE, payload, len);
+	}
+
+	(void)zsock_sendto(reply_fd, buf, TFTP_HEADER_SIZE + len, 0,
+			   (const struct net_sockaddr *)to, to_len);
+}
+
+static bool wrap_server_recv_ack(uint16_t block_no)
+{
+	struct net_sockaddr_storage from;
+	net_socklen_t from_len;
+	uint8_t buf[TFTP_HEADER_SIZE + TFTP_BLOCK_SIZE];
+
+	return wrap_server_recv(reply_fd, buf, sizeof(buf), &from, &from_len) ==
+		       TFTP_HEADER_SIZE &&
+	       sys_get_be16(buf) == ACK_OPCODE && sys_get_be16(buf + 2) == block_no;
+}
+
+/* Serve a read request lock-step: send each block, wait for its ACK. */
+static void wrap_read_server_fn(void *a, void *b, void *c)
+{
+	struct net_sockaddr_storage from;
+	net_socklen_t from_len;
+	uint8_t buf[TFTP_HEADER_SIZE + TFTP_BLOCK_SIZE];
+	uint8_t payload[TFTP_BLOCK_SIZE];
+
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+
+	if (wrap_server_recv(request_fd, buf, sizeof(buf), &from, &from_len) < 0 ||
+	    sys_get_be16(buf) != RRQ_OPCODE) {
+		wrap_server_failures++;
+		return;
+	}
+
+	memset(payload, 0x5a, sizeof(payload));
+
+	for (uint32_t seq = 0; seq <= WRAP_FULL_BLOCKS; seq++) {
+		uint16_t block_no = (uint16_t)(seq + 1);
+		size_t len = seq < WRAP_FULL_BLOCKS ? TFTP_BLOCK_SIZE : WRAP_LAST_LEN;
+
+		wrap_tag_block(payload, seq);
+		wrap_server_send(DATA_OPCODE, block_no, payload, len, &from, from_len);
+
+		if (!wrap_server_recv_ack(block_no)) {
+			wrap_server_failures++;
+			return;
+		}
+
+		/* A retransmission of the last block before the wrap, as if its ACK was lost. */
+		if (wrap_dup_data && block_no == UINT16_MAX) {
+			wrap_server_send(DATA_OPCODE, block_no, payload, len, &from, from_len);
+
+			if (!wrap_server_recv_ack(block_no)) {
+				wrap_server_failures++;
+				return;
+			}
+		}
+
+		wrap_server_blocks++;
+	}
+}
+
+/* Accept a write request lock-step: ACK each block once it arrives with the expected number. */
+static void wrap_write_server_fn(void *a, void *b, void *c)
+{
+	struct net_sockaddr_storage from;
+	net_socklen_t from_len;
+	uint8_t buf[TFTP_HEADER_SIZE + TFTP_BLOCK_SIZE];
+
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+
+	if (wrap_server_recv(request_fd, buf, sizeof(buf), &from, &from_len) < 0 ||
+	    sys_get_be16(buf) != WRQ_OPCODE) {
+		wrap_server_failures++;
+		return;
+	}
+
+	wrap_server_send(ACK_OPCODE, 0, NULL, 0, &from, from_len);
+
+	for (uint32_t seq = 0; seq <= WRAP_FULL_BLOCKS; seq++) {
+		uint16_t block_no = (uint16_t)(seq + 1);
+		size_t len = seq < WRAP_FULL_BLOCKS ? TFTP_BLOCK_SIZE : WRAP_LAST_LEN;
+		int ret;
+
+		ret = wrap_server_recv(reply_fd, buf, sizeof(buf), &from, &from_len);
+		if (ret != TFTP_HEADER_SIZE + len || sys_get_be16(buf) != DATA_OPCODE ||
+		    sys_get_be16(buf + 2) != block_no ||
+		    !wrap_block_has_tag(buf + TFTP_HEADER_SIZE, len, seq)) {
+			wrap_server_failures++;
+			return;
+		}
+
+		/* A late duplicate of the previous ACK, from before the wrap. */
+		if (wrap_stale_ack && block_no == 0) {
+			wrap_server_send(ACK_OPCODE, UINT16_MAX, NULL, 0, &from, from_len);
+		}
+
+		wrap_server_send(ACK_OPCODE, block_no, NULL, 0, &from, from_len);
+		wrap_server_blocks++;
+	}
+}
+
+static void run_wrap_transfer(bool put)
+{
+	k_tid_t tid;
+	int ret;
+
+	setup_server(NET_AF_INET);
+	client.callback = wrap_tftp_cb;
+
+	tid = k_thread_create(&server_thread, server_stack, K_THREAD_STACK_SIZEOF(server_stack),
+			      put ? wrap_write_server_fn : wrap_read_server_fn, NULL, NULL, NULL,
+			      K_PRIO_COOP(0), 0, K_NO_WAIT);
+
+	if (put) {
+		for (uint32_t seq = 0; seq <= WRAP_FULL_BLOCKS; seq++) {
+			wrap_tag_block(wrap_put_data + seq * TFTP_BLOCK_SIZE, seq);
+		}
+
+		ret = tftp_put(&client, "file", "octet", wrap_put_data, sizeof(wrap_put_data));
+	} else {
+		ret = tftp_get(&client, "file", "octet");
+	}
+
+	zassert_ok(k_thread_join(tid, K_SECONDS(5)), "the server thread did not finish");
+
+	zassert_equal(ret, WRAP_TOTAL_LEN, "the transfer returned %d", ret);
+	zassert_equal(wrap_server_failures, 0,
+		      "the server saw an unexpected packet after %u blocks", wrap_server_blocks);
+	zassert_equal(wrap_server_blocks, WRAP_FULL_BLOCKS + 1, "the server completed %u blocks",
+		      wrap_server_blocks);
+	zassert_false(saw_error, "an error was reported for a clean transfer");
+
+	if (!put) {
+		zassert_equal(wrap_cb_blocks, WRAP_FULL_BLOCKS + 1, "the callback saw %u blocks",
+			      wrap_cb_blocks);
+		zassert_equal(wrap_cb_failures, 0, "the callback saw blocks out of order");
+		zassert_equal(seen_data_total, WRAP_TOTAL_LEN, "the callback saw %zu bytes",
+			      seen_data_total);
+	}
+}
+
 static void before(void *f)
 {
 	ARG_UNUSED(f);
@@ -413,6 +626,12 @@ static void before(void *f)
 	forge_before_connect = false;
 	forge_burst_before_reply = false;
 	seen_requests = 0;
+	wrap_server_blocks = 0;
+	wrap_server_failures = 0;
+	wrap_cb_blocks = 0;
+	wrap_cb_failures = 0;
+	wrap_stale_ack = false;
+	wrap_dup_data = false;
 	family = NET_AF_INET;
 }
 
@@ -628,6 +847,30 @@ ZTEST(tftp_client, test_reply_when_server_address_is_unset_is_rejected_v6)
 	zexpect_false(saw_data, "a reply was accepted against an unset server address");
 	zexpect_not_equal(seen_error_code, TFTP_ERROR_DISK_FULL,
 			  "the attacker's error code was reported");
+}
+
+ZTEST(tftp_client, test_get_past_block_number_wrap)
+{
+	run_wrap_transfer(false);
+}
+
+ZTEST(tftp_client, test_get_reacks_duplicate_data_across_wrap)
+{
+	wrap_dup_data = true;
+
+	run_wrap_transfer(false);
+}
+
+ZTEST(tftp_client, test_put_past_block_number_wrap)
+{
+	run_wrap_transfer(true);
+}
+
+ZTEST(tftp_client, test_put_ignores_stale_ack_across_wrap)
+{
+	wrap_stale_ack = true;
+
+	run_wrap_transfer(true);
 }
 
 ZTEST_SUITE(tftp_client, NULL, NULL, before, after, NULL);

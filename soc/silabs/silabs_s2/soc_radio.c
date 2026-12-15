@@ -18,6 +18,12 @@
 #define RADIO_IRQN(name)     DT_IRQ_BY_NAME(DT_NODELABEL(radio), name, irq)
 #define RADIO_IRQ_PRIO(name) DT_IRQ_BY_NAME(DT_NODELABEL(radio), name, priority)
 
+/* RAIL has the Channel Sounding PHYs of the EFR32xG24 only for a 40 MHz HFXO crystal */
+BUILD_ASSERT(!IS_ENABLED(CONFIG_SOC_FAMILY_SILABS_S2_XG24) ||
+		     !DT_PROP(DT_NODELABEL(radio), ble_cs_supported) ||
+		     DT_PROP(DT_NODELABEL(hfxo), clock_frequency) == MHZ(40),
+	     "ble-cs-supported on the radio node requires a 40 MHz HFXO crystal");
+
 void rail_isr_installer(void)
 {
 	IRQ_CONNECT(RADIO_IRQN(agc), RADIO_IRQ_PRIO(agc), AGC_IRQHandler, NULL, 0);
@@ -41,6 +47,20 @@ void rail_isr_installer(void)
 		IRQ_CONNECT(RADIO_IRQN(rdmailbox),
 			    RADIO_IRQ_PRIO(rdmailbox),
 			    RDMAILBOX_IRQHandler,
+			    NULL, 0);
+	}));
+
+	/* RFECA is present on some chip families only */
+	IF_ENABLED(DT_IRQ_HAS_NAME(DT_NODELABEL(radio), rfeca0), ({
+		IRQ_CONNECT(RADIO_IRQN(rfeca0),
+			    RADIO_IRQ_PRIO(rfeca0),
+			    RFECA0_IRQHandler,
+			    NULL, 0);
+	}));
+	IF_ENABLED(DT_IRQ_HAS_NAME(DT_NODELABEL(radio), rfeca1), ({
+		IRQ_CONNECT(RADIO_IRQN(rfeca1),
+			    RADIO_IRQ_PRIO(rfeca1),
+			    RFECA1_IRQHandler,
 			    NULL, 0);
 	}));
 }

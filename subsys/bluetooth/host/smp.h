@@ -39,6 +39,7 @@ struct bt_smp_hdr {
 #define BT_SMP_ERR_BREDR_PAIRING_IN_PROGRESS	0x0d
 #define BT_SMP_ERR_CROSS_TRANSP_NOT_ALLOWED	0x0e
 #define BT_SMP_ERR_KEY_REJECTED			0x0f
+#define BT_SMP_ERR_BUSY				0x10
 
 #define BT_SMP_IO_DISPLAY_ONLY			0x00
 #define BT_SMP_IO_DISPLAY_YESNO			0x01
@@ -114,11 +115,6 @@ struct bt_smp_ident_addr_info {
 	bt_addr_le_t addr;
 } __packed;
 
-#define BT_SMP_CMD_SIGNING_INFO			0x0a
-struct bt_smp_signing_info {
-	uint8_t csrk[16];
-} __packed;
-
 #define BT_SMP_CMD_SECURITY_REQUEST		0x0b
 struct bt_smp_security_request {
 	uint8_t  auth_req;
@@ -148,6 +144,7 @@ bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv,
 
 void bt_smp_update_keys(struct bt_conn *conn);
 
+bool bt_smp_br_supported(void);
 int bt_smp_br_send_pairing_req(struct bt_conn *conn);
 
 int bt_smp_init(void);
@@ -168,24 +165,6 @@ int bt_smp_le_oob_set_sc_data(struct bt_conn *conn,
 int bt_smp_le_oob_get_sc_data(struct bt_conn *conn,
 			      const struct bt_le_oob_sc_data **oobd_local,
 			      const struct bt_le_oob_sc_data **oobd_remote);
-
-/** brief Verify signed message
- *
- *  @param conn Bluetooth connection
- *  @param buf received packet buffer with message and signature
- *
- *  @return 0 in success, error code otherwise
- */
-int bt_smp_sign_verify(struct bt_conn *conn, struct net_buf *buf);
-
-/** brief Sign message
- *
- *  @param conn Bluetooth connection
- *  @param buf message buffer
- *
- *  @return 0 in success, error code otherwise
- */
-int bt_smp_sign(struct bt_conn *conn, struct net_buf *buf);
 
 /** Converts a SMP error to string.
  *

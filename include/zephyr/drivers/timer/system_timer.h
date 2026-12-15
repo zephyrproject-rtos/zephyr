@@ -23,6 +23,22 @@
 extern "C" {
 #endif
 
+/**
+ * @brief Tick type used by the system timer driver interface.
+ *
+ * The width of the tick counts exchanged between the kernel and the timer
+ * driver (sys_clock_set_timeout(), sys_clock_announce(), sys_clock_elapsed()).
+ * It is widened to 64 bits when @kconfig{CONFIG_SYSTEM_CLOCK_LONG_WAIT} is set,
+ * so that a capable driver can honour a single wait longer than the 32-bit
+ * tick range instead of being forced into periodic intermediate announcements.
+ * Otherwise it is 32 bits and this interface behaves exactly as before.
+ */
+#ifdef CONFIG_SYSTEM_CLOCK_LONG_WAIT
+typedef uint64_t sys_clock_ticks_t;
+#else
+typedef uint32_t sys_clock_ticks_t;
+#endif
+
 /*
  * Maximum number of ticks the kernel will ever ask a timer driver to wait
  * before the next sys_clock_announce(). It is half of the unsigned tick
@@ -34,7 +50,11 @@ extern "C" {
  * sys_clock_set_timeout() to this, so a driver need not clamp against the
  * announce range and only has to honour its own cycle-count limits.
  */
+#ifdef CONFIG_SYSTEM_CLOCK_LONG_WAIT
+#define SYS_CLOCK_MAX_WAIT (UINT64_MAX / 2)
+#else
 #define SYS_CLOCK_MAX_WAIT (UINT32_MAX / 2)
+#endif
 
 /**
  * @brief Tick count meaning "nothing needs to wake the CPU up"
@@ -45,7 +65,11 @@ extern "C" {
  * CONFIG_TIMEOUT_64BIT and UINT32_MAX without it, so comparing an unsigned tick
  * count against it means different things in the two configurations.
  */
+#ifdef CONFIG_SYSTEM_CLOCK_LONG_WAIT
+#define SYS_CLOCK_IDLE_FOREVER UINT64_MAX
+#else
 #define SYS_CLOCK_IDLE_FOREVER UINT32_MAX
+#endif
 
 /**
  * @brief System Clock APIs
@@ -183,7 +207,7 @@ bool sys_clock_is_locked(void);
  *        whose fallback passes true here.  Scheduled for removal in a future
  *        release; new code must ignore it.
  */
-void sys_clock_set_timeout(uint32_t ticks, bool idle);
+void sys_clock_set_timeout(sys_clock_ticks_t ticks, bool idle);
 
 /**
  * @brief Timer idle exit notification
@@ -219,7 +243,7 @@ void sys_clock_idle_exit(void);
  * @param ticks Elapsed time, in ticks
  * @param key Lock key obtained from sys_clock_lock().
  */
-void sys_clock_announce_locked(uint32_t ticks, k_spinlock_key_t key);
+void sys_clock_announce_locked(sys_clock_ticks_t ticks, k_spinlock_key_t key);
 
 /**
  * @brief Announce time progress to the kernel (legacy wrapper)
@@ -231,7 +255,7 @@ void sys_clock_announce_locked(uint32_t ticks, k_spinlock_key_t key);
  *
  * @param ticks Elapsed time, in ticks
  */
-static inline void sys_clock_announce(uint32_t ticks)
+static inline void sys_clock_announce(sys_clock_ticks_t ticks)
 {
 	sys_clock_announce_locked(ticks, sys_clock_lock());
 }
@@ -247,7 +271,7 @@ static inline void sys_clock_announce(uint32_t ticks)
  * @note This function is called by the kernel with the system clock
  * lock held.
  */
-uint32_t sys_clock_elapsed(void);
+sys_clock_ticks_t sys_clock_elapsed(void);
 
 /**
  * @brief Disable system timer.
@@ -297,7 +321,9 @@ void sys_clock_no_timeout(void);
  *
  * The hook is optional.  Without it, sys_clock_set_timeout() is called with
  * its deprecated idle argument set to true, which keeps a driver keying its
- * low-power handling on that argument working.  It goes with the argument, by
+ * low-power handling on that argument working.  That call is made only when
+ * the power state has a non-zero exit latency and ticks is a deadline, as it
+ * was before this hook existed.  The default goes with the argument, by
  * which time a platform using the power management facility is expected to
  * have implemented sys_clock_idle_enter() itself.
  *
@@ -310,7 +336,7 @@ void sys_clock_no_timeout(void);
  *
  * @note Called with the system clock lock held.
  */
-void sys_clock_idle_enter(uint32_t ticks);
+void sys_clock_idle_enter(sys_clock_ticks_t ticks);
 
 /**
  * @brief Hardware cycle counter
@@ -354,6 +380,23 @@ uint32_t sys_clock_cycle_get_32(void);
  */
 uint64_t sys_clock_cycle_get_64(void);
 
+/**
+ * @brief Set the system timer frequency.
+ *
+ * Available with @kconfig{CONFIG_TIMER_READS_ITS_FREQUENCY_AT_RUNTIME} or
+ * @kconfig{CONFIG_SYSTEM_CLOCK_HW_CYCLES_PER_SEC_RUNTIME_UPDATE}.
+ *
+ * Store the frequency returned by sys_clock_hw_cycles_per_sec(). A system
+ * timer driver that reads its frequency at run time calls this before the
+ * first conversion involving cycles. Implementations of
+ * z_sys_clock_hw_cycles_per_sec_update() call it to publish a new value.
+ *
+ * @note This is a kernel/platform hook. Application code must not call it.
+ *
+ * @param[in] hz System timer clock frequency, in Hz. Must not be 0.
+ */
+void z_sys_clock_hw_cycles_per_sec_set(uint32_t hz);
+
 #if defined(CONFIG_SYSTEM_CLOCK_HW_CYCLES_PER_SEC_RUNTIME_UPDATE) || defined(__DOXYGEN__)
 /**
  * @brief Update the system timer frequency at runtime.
@@ -370,8 +413,8 @@ uint64_t sys_clock_cycle_get_64(void);
  *
  * System timer drivers that cache derived constants or need to reprogram
  * hardware on a frequency change should provide a strong override of this
- * function. Driver overrides must also ensure the stored frequency returned
- * by sys_clock_hw_cycles_per_sec() is updated.
+ * function. Driver overrides must also update the stored frequency with
+ * z_sys_clock_hw_cycles_per_sec_set().
  *
  * @note This is a kernel/platform hook. Application code must not call it.
  *

@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+title: Rockchip GPIO bank controller
+
+description: |
+  Rockchip GPIO bank controller.
+
+  The driver currently supports Rockchip GPIO v2 banks (32 pins with
+  upper-16-bit write-enable masks for data, direction, and interrupt
+  control registers) and checks RK_GPIO_VER_ID at initialization.
+
+compatible: "rockchip,gpio-bank"
+
+include: [gpio-controller.yaml, base.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    description: Shared bank interrupt line routed to the GIC.
+
+  clocks:
+    description: Peripheral bus clock and debounce clock for the GPIO bank.
+
+  clock-names:
+    description: Clock names corresponding to the clocks property ("bus", "dbclk").
+
+  "#gpio-cells":
+    const: 2
+
+gpio-cells:
+  - pin
+  - flags

@@ -11,8 +11,21 @@ common:
     fixture: spi_loopback
 tests:
   drivers.spi.loopback: {}
+  drivers.spi.loopback.esp32s31.dma:
+    extra_args:
+      - DTC_OVERLAY_FILE="socs/esp32s31_hpcore_dma.overlay"
+      - EXTRA_CONF_FILE="socs/esp32s31_hpcore_dma.conf"
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
   drivers.spi.loopback.internal:
     filter: CONFIG_SPI_LOOPBACK_MODE_LOOP
+  drivers.spi.loopback.deinit_busy:
+    platform_allow:
+      - kit_pse84_eval/pse846gps2dbzc4a/m33
+      - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
+      - kit_pse84_eval/pse846gps2dbzc4a/m55
+    extra_configs:
+      - CONFIG_SPI_LOOPBACK_TEST_BUSY_DEINIT=y
   drivers.spi.loopback.lpspi.dma:
     filter: DT_HAS_NXP_LPSPI_ENABLED and DT_HAS_NXP_MCUX_EDMA_ENABLED
     extra_configs:
@@ -42,6 +55,17 @@ tests:
       - pic32cx_sg41_cult
       - pic32cm_gc00_cpro
       - pic32cz_ca80_cult
+      - esp32_devkitc/esp32/procpu
+      - esp32s2_devkitc
+      - esp32s3_devkitc/esp32s3/procpu
+      - esp32c3_devkitc
+      - esp32c5_devkitc/esp32c5/hpcore
+      - esp32c6_devkitc/esp32c6/hpcore
+      - esp32h2_devkitm
+      - esp32p4x_function_ev_board/esp32p4/hpcore
+      - esp8684_devkitm
+      - pic32cm_jh01_cpro
+      - pic32ck_gc01_cult
     integration_platforms:
       - robokit1
   drivers.spi.mcux_dspi_dma.loopback:
@@ -49,16 +73,7 @@ tests:
       - EXTRA_CONF_FILE="overlay-mcux-dspi-dma.conf"
       - DTC_OVERLAY_FILE="overlay-mcux-dspi-dma.overlay"
     platform_allow: frdm_k64f
-  drivers.spi.sam_spi_dma.loopback:
-    extra_args:
-      - EXTRA_CONF_FILE="overlay-sam-spi-dma.conf"
-      - DTC_OVERLAY_FILE="overlay-sam-spi-dma.overlay"
-    platform_allow:
-      - sam_e70_xplained/same70q21
-      - sam_v71_xult/samv71q21
-      - robokit1
-    integration_platforms:
-      - sam_e70_xplained/same70q21
+
   drivers.spi.mchp_spi_dma.loopback:
     extra_args:
       - EXTRA_CONF_FILE="overlay-mchp-spi-dma.conf"
@@ -67,32 +82,76 @@ tests:
       - pic32cx_sg41_cult
       - pic32cm_gc00_cpro
       - pic32cz_ca80_cult
-  drivers.spi.stm32_spi_dma.loopback:
-    extra_args: EXTRA_CONF_FILE="overlay-stm32-spi-dma.conf"
+      - pic32cm_jh01_cpro
+
+  drivers.spi.loopback.dma:
+    filter: CONFIG_SPI_HAS_DMA
+    extra_configs:
+      - CONFIG_SPI_DMA=y
     platform_allow:
       - b_u585i_iot02a
+      - gd32f403z_eval
+      - gd32f407v_start
+      - gd32f450i_eval
+      - gd32f450v_start
+      - gd32f450z_eval
+      - gd32f470i_eval
+      - gd32vf103c_starter
+      - gd32vf103v_eval
+      - longan_nano
+      - longan_nano/gd32vf103/lite
       - nucleo_c071rb
       - nucleo_c5a3zg
-      - nucleo_g071rb
-      - nucleo_g474re
       - nucleo_f207zg
       - nucleo_f429zi
       - nucleo_f746zg
       - nucleo_f767zi
-      - nucleo_wba55cg
-      - nucleo_wb55rg
-      - nucleo_l152re
-      - nucleo_wl55jc
+      - nucleo_g071rb
+      - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
-      - nucleo_h753zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
+      - nucleo_h753zi
+      - nucleo_h755zi_q/stm32h755xx/m7
+      - nucleo_h7s3l8/stm32h7s3xx/ext_flash_app
+      - nucleo_l152re
+      - nucleo_l432kc
+      - nucleo_u083rc
       - nucleo_u385rg_q
+      - nucleo_u3c5zi_q
+      - nucleo_wb55rg
+      - nucleo_wba55cg
+      - nucleo_wl55jc
+      - robokit1
+      - sam_e70_xplained/same70q21
+      - sam_v71_xult/samv71q21
       - stm32h573i_dk
       - stm32n6570_dk/stm32n657xx/sb
       - stm32u083c_dk
     integration_platforms:
+      - gd32f403z_eval
       - nucleo_g474re
+      - sam_e70_xplained/same70q21
+
+  drivers.spi.stm32_spi_dma_cached_memory.loopback:
+    extra_args: EXTRA_CONF_FILE="stm32-spi-dma-cached-memory.conf"
+    platform_allow:
+      - b_u585i_iot02a
+      - nucleo_u575zi_q
+    integration_platforms:
+      - b_u585i_iot02a
+  drivers.spi.stm32_spi_dma_cached_memory_polling.loopback:
+    extra_args: EXTRA_CONF_FILE="stm32-spi-dma-cached-memory-polling.conf"
+    platform_allow:
+      - b_u585i_iot02a
+      - nucleo_u575zi_q
+  drivers.spi.stm32_spi_dma_cached_memory_auto_suspend.loopback:
+    extra_args: EXTRA_CONF_FILE="stm32-spi-dma-cached-memory-auto-suspend.conf"
+    platform_allow:
+      - b_u585i_iot02a
+      - nucleo_u575zi_q
+
   drivers.spi.stm32_spi_dma_dt_nocache_mem.loopback:
     # this test case is for when nocache memory region is defined in DT
     # using `zephyr,memory-attr = < DT_MEM_ARM_MPU_RAM_NOCACHE)>`
@@ -101,15 +160,29 @@ tests:
     filter: CONFIG_CPU_HAS_DCACHE
     platform_allow:
       - nucleo_h743zi
-      - nucleo_h753zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
+      - nucleo_h753zi
+      - nucleo_h755zi_q/stm32h755xx/m7
     integration_platforms:
       - nucleo_h753zi
-  drivers.spi.stm32_spi_interrupt.loopback:
-    extra_args: EXTRA_CONF_FILE="overlay-stm32-spi-interrupt.conf"
+
+  drivers.spi.loopback.interrupt:
+    filter: CONFIG_SPI_HAS_INTERRUPT_DRIVEN
+    extra_configs:
+      - CONFIG_SPI_INTERRUPT_DRIVEN=y
     platform_allow:
       - b_u585i_iot02a
+      - gd32f403z_eval
+      - gd32f407v_start
+      - gd32f450i_eval
+      - gd32f450v_start
+      - gd32f450z_eval
+      - gd32f470i_eval
+      - gd32vf103c_starter
+      - gd32vf103v_eval
+      - longan_nano
+      - longan_nano/gd32vf103/lite
       - nucleo_c071rb
       - nucleo_c5a3zg
       - nucleo_f207zg
@@ -118,21 +191,29 @@ tests:
       - nucleo_f767zi
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
-      - nucleo_h753zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
+      - nucleo_h753zi
+      - nucleo_h755zi_q/stm32h755xx/m7
+      - nucleo_h7p5ii
       - nucleo_l152re
+      - nucleo_l432kc
+      - nucleo_u083rc
       - nucleo_u385rg_q
-      - nucleo_wba55cg
+      - nucleo_u3c5zi_q
       - nucleo_wb55rg
+      - nucleo_wba55cg
       - nucleo_wl55jc
       - stm32f3_disco
       - stm32h573i_dk
       - stm32n6570_dk/stm32n657xx/sb
       - stm32u083c_dk
     integration_platforms:
+      - gd32f403z_eval
       - stm32h573i_dk
+
   drivers.spi.stm32_spi_rtio.loopback:
     extra_args: EXTRA_CONF_FILE="overlay-stm32-spi-rtio.conf"
     platform_allow:
@@ -145,13 +226,19 @@ tests:
       - nucleo_f767zi
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
-      - nucleo_h753zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
+      - nucleo_h753zi
+      - nucleo_h755zi_q/stm32h755xx/m7
+      - nucleo_h7p5ii
       - nucleo_l152re
-      - nucleo_wba55cg
+      - nucleo_l432kc
+      - nucleo_u083rc
+      - nucleo_u3c5zi_q
       - nucleo_wb55rg
+      - nucleo_wba55cg
       - nucleo_wl55jc
       - stm32f3_disco
       - stm32h573i_dk
@@ -170,49 +257,26 @@ tests:
       - nucleo_f746zg
       - nucleo_f767zi
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
-      - nucleo_h753zi
       - nucleo_h745zi_q/stm32h745xx/m4
       - nucleo_h745zi_q/stm32h745xx/m7
+      - nucleo_h753zi
+      - nucleo_h755zi_q/stm32h755xx/m7
       - nucleo_l152re
-      - nucleo_wba55cg
+      - nucleo_l432kc
+      - nucleo_u083rc
+      - nucleo_u3c5zi_q
       - nucleo_wb55rg
+      - nucleo_wba55cg
       - nucleo_wl55jc
       - stm32h573i_dk
       - stm32n6570_dk/stm32n657xx/sb
       - stm32u083c_dk
     integration_platforms:
       - stm32h573i_dk
-  drivers.spi.gd32_spi_interrupt.loopback:
-    extra_args: EXTRA_CONF_FILE="overlay-gd32-spi-interrupt.conf"
-    platform_allow:
-      - gd32f403z_eval
-      - gd32f407v_start
-      - gd32f450i_eval
-      - gd32f450v_start
-      - gd32f450z_eval
-      - gd32f470i_eval
-      - gd32vf103c_starter
-      - gd32vf103v_eval
-      - longan_nano
-      - longan_nano/gd32vf103/lite
-    integration_platforms:
-      - gd32f403z_eval
-  drivers.spi.gd32_spi_dma.loopback:
-    extra_args: EXTRA_CONF_FILE="overlay-gd32-spi-dma.conf"
-    platform_allow:
-      - gd32f403z_eval
-      - gd32f407v_start
-      - gd32f450i_eval
-      - gd32f450v_start
-      - gd32f450z_eval
-      - gd32f470i_eval
-      - gd32vf103c_starter
-      - gd32vf103v_eval
-      - longan_nano
-      - longan_nano/gd32vf103/lite
-    integration_platforms:
-      - gd32f403z_eval
+
+
   drivers.spi.pl022_spi_interrupt.loopback:
     extra_args: DTC_OVERLAY_FILE="boards/rpi_pico_pl022.overlay"
     extra_configs:
@@ -233,8 +297,8 @@ tests:
   drivers.spi.pl022_spi_dma_and_interrupt.loopback:
     extra_args: DTC_OVERLAY_FILE="boards/rpi_pico_pl022_dma.overlay"
     extra_configs:
-      - CONFIG_SPI_PL022_INTERRUPT=y
-      - CONFIG_SPI_PL022_DMA=y
+      - CONFIG_SPI_INTERRUPT_DRIVEN=y
+      - CONFIG_SPI_DMA=y
       - CONFIG_DMA=y
     platform_allow:
       - rpi_pico
@@ -251,8 +315,8 @@ tests:
   drivers.spi.pl022_spi_dma_and_interrupt_no_dma_props.loopback:
     extra_args: DTC_OVERLAY_FILE="boards/rpi_pico_pl022.overlay"
     extra_configs:
-      - CONFIG_SPI_PL022_INTERRUPT=y
-      - CONFIG_SPI_PL022_DMA=y
+      - CONFIG_SPI_INTERRUPT_DRIVEN=y
+      - CONFIG_SPI_DMA=y
       - CONFIG_DMA=y
     platform_allow:
       - rpi_pico
@@ -260,13 +324,11 @@ tests:
   drivers.spi.pio_spi.loopback:
     extra_args:
       - DTC_OVERLAY_FILE="boards/rpi_pico_pio.overlay"
-      - EXTRA_CONF_FILE="overlay-rpi-pico-pio.conf"
     platform_allow: rpi_pico
   drivers.spi.pio_spi_dma.loopback:
     extra_args:
       - DTC_OVERLAY_FILE="boards/rpi_pico_pio.overlay"
       - EXTRA_DTC_OVERLAY_FILE="boards/rpi_pico_pio_dma.overlay"
-      - EXTRA_CONF_FILE="overlay-rpi-pico-pio.conf"
     extra_configs:
       - CONFIG_SPI_RPI_PICO_PIO_DMA=y
     platform_allow: rpi_pico
@@ -280,7 +342,9 @@ tests:
       - platform:mimxrt1040_evk:DTC_OVERLAY_FILE="boards/mimxrt1040_evk_flexio_spi.overlay"
       - platform:frdm_imxrt1186/mimxrt1186/cm33:DTC_OVERLAY_FILE="boards/frdm_imxrt1186_flexio_spi.overlay"
       - platform:frdm_imxrt1186/mimxrt1186/cm7:DTC_OVERLAY_FILE="boards/frdm_imxrt1186_flexio_spi.overlay"
+      - platform:frdm_imxrt1152/mimxrt1152:DTC_OVERLAY_FILE="boards/frdm_imxrt1152_flexio_spi.overlay"
       - platform:frdm_mcxe31b/mcxe31b:DTC_OVERLAY_FILE="boards/frdm_mcxe31b_flexio_spi.overlay"
+      - platform:frdm_mcxc444/mcxc444:DTC_OVERLAY_FILE="boards/frdm_mcxc444_flexio_spi.overlay"
     filter: CONFIG_DT_HAS_NXP_FLEXIO_ENABLED and
             CONFIG_DT_HAS_NXP_FLEXIO_SPI_ENABLED
     platform_allow:
@@ -292,7 +356,9 @@ tests:
       - mimxrt1040_evk
       - frdm_imxrt1186/mimxrt1186/cm33
       - frdm_imxrt1186/mimxrt1186/cm7
+      - frdm_imxrt1152/mimxrt1152
       - frdm_mcxe31b
+      - frdm_mcxc444
   drivers.spi.nrf54h_fast_2mhz:
     extra_args:
       - DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_fast.overlay"
@@ -388,9 +454,11 @@ tests:
   drivers.spi.max32_dma.loopback:
     extra_args: EXTRA_CONF_FILE="overlay-max32-spi-dma.conf"
     filter: CONFIG_SOC_FAMILY_MAX32 and not CONFIG_SOC_FAMILY_MAX32_RV32
+    platform_exclude: max32660evsys
   drivers.spi.max32_rtio_dma.loopback:
     extra_args: EXTRA_CONF_FILE="overlay-max32-spi-rtio-dma.conf"
     filter: CONFIG_SOC_FAMILY_MAX32 and not CONFIG_SOC_FAMILY_MAX32_RV32
+    platform_exclude: max32660evsys
   drivers.spi.s32z_dspi.loopback:
     extra_args:
       - DTC_OVERLAY_FILE=boards/s32z2xxdc2_s32z270_dspi.overlay
@@ -507,6 +575,7 @@ tests:
     integration_platforms:
       - ek_ra8p1/r7ka8p1kflcac/cm85
     platform_allow:
+      - cpk_ra8t2/r7ka8t2lflcac/cm85
       - ek_ra8p1/r7ka8p1kflcac/cm85
       - mck_ra8t2/r7ka8t2lflcac/cm85
       - ek_ra8t2/r7ka8t2lflcac/cm85

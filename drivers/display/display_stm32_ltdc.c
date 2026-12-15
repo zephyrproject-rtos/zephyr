@@ -29,22 +29,6 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(display_stm32_ltdc, CONFIG_DISPLAY_LOG_LEVEL);
 
-/* Horizontal synchronization pulse polarity */
-#define LTDC_HSPOL_ACTIVE_LOW     0x00000000
-#define LTDC_HSPOL_ACTIVE_HIGH    0x80000000
-
-/* Vertical synchronization pulse polarity */
-#define LTDC_VSPOL_ACTIVE_LOW     0x00000000
-#define LTDC_VSPOL_ACTIVE_HIGH    0x40000000
-
-/* Data enable pulse polarity */
-#define LTDC_DEPOL_ACTIVE_LOW     0x00000000
-#define LTDC_DEPOL_ACTIVE_HIGH    0x20000000
-
-/* Pixel clock polarity */
-#define LTDC_PCPOL_ACTIVE_LOW     0x00000000
-#define LTDC_PCPOL_ACTIVE_HIGH    0x10000000
-
 #if CONFIG_STM32_LTDC_ARGB8888
 #define STM32_LTDC_INIT_PIXEL_FORMAT	LTDC_PIXEL_FORMAT_ARGB8888
 #define DISPLAY_INIT_PIXEL_FORMAT	PIXEL_FORMAT_ARGB_8888
@@ -66,6 +50,17 @@ LOG_MODULE_REGISTER(display_stm32_ltdc, CONFIG_DISPLAY_LOG_LEVEL);
 #define STM32_LTDC_HAS_YUV 1
 #endif
 
+static const pixel_format_t stm32_ltdc_supported_pixel_formats[] = {
+	PIXEL_FORMAT_ARGB_8888,
+	PIXEL_FORMAT_RGB_888,
+	PIXEL_FORMAT_RGB_565,
+	PIXEL_FORMAT_L_8,
+#if defined(STM32_LTDC_HAS_YUV)
+	PIXEL_FORMAT_YUYV,
+#endif
+	0,
+};
+
 #define STM32_LTDC_INIT_PIXEL_SIZE	DISPLAY_BITS_PER_PIXEL(DISPLAY_INIT_PIXEL_FORMAT) \
 					/ BITS_PER_BYTE
 
@@ -83,7 +78,8 @@ struct display_stm32_ltdc_data {
 	LTDC_HandleTypeDef hltdc;
 	struct display_timing timing;
 	bool started;
-	enum display_pixel_format current_pixel_format;
+	bool blanked;
+	pixel_format_t current_pixel_format;
 	uint8_t current_pixel_size;
 	uint8_t *frame_buffer;
 	uint32_t frame_buffer_len;
@@ -131,15 +127,16 @@ static void stm32_ltdc_global_isr(const struct device *dev)
 		/* Set next interrupt in case the user has programmed a line event */
 		HAL_LTDC_ProgramLineEvent(&data->hltdc, data->cb.user_line_number);
 
-		k_sem_take(&data->cb_sem, K_NO_WAIT);
+		/* Skip the callback if it is being (un)registered */
+		if (k_sem_take(&data->cb_sem, K_NO_WAIT) == 0) {
+			if ((data->cb.dev != NULL) &&
+			    (data->cb.event_mask & DISPLAY_EVENT_VSYNC)) {
+				event_handled = data->cb.cb_fn(data->cb.dev, DISPLAY_EVENT_VSYNC,
+							       &event_data, data->cb.user_data);
+			}
 
-		if ((data->cb.dev != NULL) &&
-			(data->cb.event_mask & DISPLAY_EVENT_VSYNC)) {
-			event_handled = data->cb.cb_fn(data->cb.dev,
-				DISPLAY_EVENT_VSYNC, &event_data, data->cb.user_data);
+			k_sem_give(&data->cb_sem);
 		}
-
-		k_sem_give(&data->cb_sem);
 
 		if (!event_handled) {
 			if (data->front_buf != data->pend_buf) {
@@ -147,6 +144,8 @@ static void stm32_ltdc_global_isr(const struct device *dev)
 
 				LTDC_LAYER(&data->hltdc, LTDC_LAYER_1)->CFBAR =
 					(uint32_t)data->front_buf;
+				/* The HAL programs this address again when it sets up the layer */
+				data->hltdc.LayerCfg[0].FBStartAdress = (uint32_t)data->front_buf;
 
 				__HAL_LTDC_RELOAD_IMMEDIATE_CONFIG(&data->hltdc);
 
@@ -158,7 +157,11 @@ static void stm32_ltdc_global_isr(const struct device *dev)
 		return;
 	}
 
-	k_sem_take(&data->cb_sem, K_NO_WAIT);
+	/* Skip the callback if it is being (un)registered */
+	if (k_sem_take(&data->cb_sem, K_NO_WAIT) != 0) {
+		__HAL_LTDC_CLEAR_FLAG(&data->hltdc, LTDC_FLAG_LI);
+		return;
+	}
 
 	if ((data->cb.dev != NULL) &&
 		(data->cb.event_mask & DISPLAY_EVENT_LINE_INT)) {
@@ -241,7 +244,7 @@ static int stm32_ltdc_set_yuv(const struct device *dev)
 }
 
 static int stm32_ltdc_set_pixel_format(const struct device *dev,
-				const enum display_pixel_format format)
+				const pixel_format_t format)
 {
 	struct display_stm32_ltdc_data *data = dev->data;
 	HAL_StatusTypeDef hal_ret;
@@ -272,6 +275,17 @@ static int stm32_ltdc_set_pixel_format(const struct device *dev,
 	} else {
 		return -ENOTSUP;
 	}
+
+#if defined(STM32_LTDC_HAS_YUV)
+	/*
+	 * HAL_LTDC_SetPixelFormat never clears the YCEN bit, which leaves
+	 * the YUV conversion on (if YUV was enabled before). Clear YCEN
+	 * bit here before switching to RGB formats.
+	 */
+	if (data->current_pixel_format == PIXEL_FORMAT_YUYV) {
+		CLEAR_BIT(LTDC_LAYER(&data->hltdc, LTDC_LAYER_1)->PCR, LTDC_LxPCR_YCEN);
+	}
+#endif
 
 	hal_ret = HAL_LTDC_SetPixelFormat(&data->hltdc, ltdc_pix_fmt, 0);
 	if (hal_ret != HAL_OK) {
@@ -306,11 +320,7 @@ static void stm32_ltdc_get_capabilities(const struct device *dev,
 				     data->hltdc.LayerCfg[0].WindowX0;
 	capabilities->y_resolution = data->hltdc.LayerCfg[0].WindowY1 -
 				     data->hltdc.LayerCfg[0].WindowY0;
-	capabilities->supported_pixel_formats = PIXEL_FORMAT_ARGB_8888 |
-					PIXEL_FORMAT_RGB_888 |
-					PIXEL_FORMAT_RGB_565 |
-					PIXEL_FORMAT_L_8 |
-					(IS_ENABLED(STM32_LTDC_HAS_YUV) ? PIXEL_FORMAT_YUYV : 0);
+	capabilities->supported_pixel_formats = stm32_ltdc_supported_pixel_formats;
 	capabilities->screen_info = 0;
 
 	capabilities->current_pixel_format = data->current_pixel_format;
@@ -482,6 +492,7 @@ static void *stm32_ltdc_get_framebuffer(const struct device *dev)
 
 static int stm32_ltdc_display_blanking_off(const struct device *dev)
 {
+	struct display_stm32_ltdc_data *data = dev->data;
 	const struct display_stm32_ltdc_config *config = dev->config;
 	const struct device *display_dev = config->display_controller;
 	int err;
@@ -500,6 +511,7 @@ static int stm32_ltdc_display_blanking_off(const struct device *dev)
 
 	/* Panel controller's phandle is not passed to LTDC in devicetree */
 	if (!display_dev) {
+		data->blanked = false;
 		return 0;
 	}
 
@@ -508,11 +520,17 @@ static int stm32_ltdc_display_blanking_off(const struct device *dev)
 		return -ENODEV;
 	}
 
-	return display_blanking_off(display_dev);
+	err = display_blanking_off(display_dev);
+	if (err == 0) {
+		data->blanked = false;
+	}
+
+	return err;
 }
 
 static int stm32_ltdc_display_blanking_on(const struct device *dev)
 {
+	struct display_stm32_ltdc_data *data = dev->data;
 	const struct display_stm32_ltdc_config *config = dev->config;
 	const struct device *display_dev = config->display_controller;
 	int err;
@@ -531,6 +549,7 @@ static int stm32_ltdc_display_blanking_on(const struct device *dev)
 
 	/* Panel controller's phandle is not passed to LTDC in devicetree */
 	if (!display_dev) {
+		data->blanked = true;
 		return 0;
 	}
 
@@ -539,7 +558,12 @@ static int stm32_ltdc_display_blanking_on(const struct device *dev)
 		return -ENODEV;
 	}
 
-	return display_blanking_on(display_dev);
+	err = display_blanking_on(display_dev);
+	if (err == 0) {
+		data->blanked = true;
+	}
+
+	return err;
 }
 
 static int stm32_ltdc_display_register_event_cb(const struct device *dev, display_event_cb_t cb,
@@ -551,13 +575,17 @@ static int stm32_ltdc_display_register_event_cb(const struct device *dev, displa
 		LOG_ERR("Registration failed: output handle pointer is NULL");
 		return -EINVAL;
 	}
-	if (data->cb.dev != NULL) {
-		LOG_ERR("Registration failed: a callback is already registered");
-		return -EBUSY;
-	}
 	if (!in_isr) {
 		LOG_ERR("Registration failed: only ISR context is supported for this driver");
-		return -ENOSYS;
+		return -ENOTSUP;
+	}
+
+	k_sem_take(&data->cb_sem, K_FOREVER);
+
+	if (data->cb.dev != NULL) {
+		LOG_ERR("Registration failed: a callback is already registered");
+		k_sem_give(&data->cb_sem);
+		return -EBUSY;
 	}
 
 	/* VSync can only be detected by LTDC line interrupt,
@@ -591,6 +619,8 @@ static int stm32_ltdc_display_register_event_cb(const struct device *dev, displa
 		HAL_LTDC_ProgramLineEvent(&data->hltdc, data->cb.user_line_number);
 	}
 
+	k_sem_give(&data->cb_sem);
+
 	return 0;
 }
 
@@ -600,15 +630,10 @@ static int stm32_ltdc_display_unregister_event_cb(const struct device *dev, uint
 
 	k_sem_take(&data->cb_sem, K_FOREVER);
 
-	if (data->cb.dev != dev) {
-		LOG_ERR("Unregistration failed: device does not match");
+	if ((data->cb.dev != dev) || (reg_handle != data->cb.out_reg_handle)) {
+		LOG_ERR("Unregistration failed: not the owner, or already unregistered");
 		k_sem_give(&data->cb_sem);
-		return -EINVAL;
-	}
-	if (reg_handle != 1U) {
-		LOG_ERR("Unregistration failed: invalid registration handle");
-		k_sem_give(&data->cb_sem);
-		return -EINVAL;
+		return -EPERM;
 	}
 
 	memset(&data->cb, 0, sizeof(data->cb));
@@ -633,10 +658,10 @@ static void stm32_ltdc_update_timing(struct display_stm32_ltdc_data *data,
 
 	data->timing = *timing;
 
-	init->HSPolarity = timing->hsync_active ? LTDC_HSPOL_ACTIVE_HIGH : LTDC_HSPOL_ACTIVE_LOW;
-	init->VSPolarity = timing->vsync_active ? LTDC_VSPOL_ACTIVE_HIGH : LTDC_VSPOL_ACTIVE_LOW;
-	init->DEPolarity = timing->de_active ? LTDC_DEPOL_ACTIVE_HIGH : LTDC_DEPOL_ACTIVE_LOW;
-	init->PCPolarity = timing->pixelclk_active ? LTDC_PCPOL_ACTIVE_HIGH : LTDC_PCPOL_ACTIVE_LOW;
+	init->HSPolarity = timing->hsync_active ? LTDC_HSPOLARITY_AH : LTDC_HSPOLARITY_AL;
+	init->VSPolarity = timing->vsync_active ? LTDC_VSPOLARITY_AH : LTDC_VSPOLARITY_AL;
+	init->DEPolarity = timing->de_active ? LTDC_DEPOLARITY_AH : LTDC_DEPOLARITY_AL;
+	init->PCPolarity = timing->pixelclk_active ? LTDC_PCPOLARITY_IIPC : LTDC_PCPOLARITY_IPC;
 	init->HorizontalSync = timing->hsync_len - 1;
 	init->VerticalSync = timing->vsync_len - 1;
 	init->AccumulatedHBP = timing->hback_porch + timing->hsync_len - 1;
@@ -647,6 +672,31 @@ static void stm32_ltdc_update_timing(struct display_stm32_ltdc_data *data,
 			   timing->hfront_porch - 1;
 	init->TotalHeigh = timing->vback_porch + timing->vsync_len + timing->vactive +
 			   timing->vfront_porch - 1;
+}
+
+static int stm32_ltdc_panel_enable(const struct device *dev, bool on)
+{
+	int err;
+	const struct display_stm32_ltdc_config *config = dev->config;
+	struct display_stm32_ltdc_data *data = dev->data;
+
+	/* Turn on/off disp_en (if its GPIO is defined in device tree) */
+	if (config->disp_on_gpio.port) {
+		err = gpio_pin_set_dt(&config->disp_on_gpio, on);
+		if (err < 0) {
+			return err;
+		}
+	}
+
+	/* Turn on/off backlight (if its GPIO is defined in device tree) */
+	if (config->bl_ctrl_gpio.port) {
+		err = gpio_pin_set_dt(&config->bl_ctrl_gpio, on && !data->blanked);
+		if (err < 0) {
+			return err;
+		}
+	}
+
+	return 0;
 }
 
 static int stm32_ltdc_start(const struct device *dev)
@@ -682,7 +732,7 @@ static int stm32_ltdc_start(const struct device *dev)
 
 	data->started = true;
 
-	return 0;
+	return stm32_ltdc_panel_enable(dev, true);
 }
 
 static int stm32_ltdc_init(const struct device *dev)
@@ -693,7 +743,7 @@ static int stm32_ltdc_init(const struct device *dev)
 
 	/* Configure and set display on/off GPIO */
 	if (config->disp_on_gpio.port) {
-		err = gpio_pin_configure_dt(&config->disp_on_gpio, GPIO_OUTPUT_ACTIVE);
+		err = gpio_pin_configure_dt(&config->disp_on_gpio, GPIO_OUTPUT_INACTIVE);
 		if (err < 0) {
 			LOG_ERR("Configuration of display on/off control GPIO failed");
 			return err;
@@ -737,7 +787,7 @@ static int stm32_ltdc_init(const struct device *dev)
 		}
 	}
 
-	/* reset LTDC peripheral */
+	/* Reset LTDC peripheral */
 	(void)reset_line_toggle_dt(&config->reset);
 
 	data->current_pixel_format = DISPLAY_INIT_PIXEL_FORMAT;
@@ -772,42 +822,53 @@ static int stm32_ltdc_init(const struct device *dev)
 	data->hltdc.LayerCfg[0].FBStartAdress = (uint32_t) data->frame_buffer;
 #endif
 
-	/* Keep the timings set with display_set_timing() across PM resume */
-	if (!data->started) {
-		/* Without timings, the LTDC is started by display_set_timing() */
-		if (!config->has_timings) {
-			return 0;
-		}
-		stm32_ltdc_update_timing(data, &config->timing);
+	/* Without timings, the LTDC is started by display_set_timing() */
+	if (!config->has_timings) {
+		return 0;
 	}
+
+	stm32_ltdc_update_timing(data, &config->timing);
 
 	return stm32_ltdc_start(dev);
 }
 
 #ifdef CONFIG_PM_DEVICE
+static int stm32_ltdc_resume(const struct device *dev)
+{
+	const struct display_stm32_ltdc_config *config = dev->config;
+	struct display_stm32_ltdc_data *data = dev->data;
+	int err;
+
+	/* Turn on LTDC peripheral clock */
+	err = clock_control_on(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
+				(clock_control_subsys_t) &config->pclken[0]);
+	if (err < 0) {
+		LOG_ERR("Could not enable LTDC peripheral clock");
+		return err;
+	}
+
+	/* Not started yet, display_set_timing() will start it */
+	if (!data->started) {
+		return 0;
+	}
+
+	__HAL_LTDC_ENABLE(&data->hltdc);
+
+	return stm32_ltdc_panel_enable(dev, true);
+}
+
 static int stm32_ltdc_suspend(const struct device *dev)
 {
 	const struct display_stm32_ltdc_config *config = dev->config;
+	struct display_stm32_ltdc_data *data = dev->data;
 	int err;
 
-	/* Turn off disp_en (if its GPIO is defined in device tree) */
-	if (config->disp_on_gpio.port) {
-		err = gpio_pin_set_dt(&config->disp_on_gpio, 0);
-		if (err < 0) {
-			return err;
-		}
+	err = stm32_ltdc_panel_enable(dev, false);
+	if (err < 0) {
+		return err;
 	}
 
-	/* Turn off backlight (if its GPIO is defined in device tree) */
-	if (config->bl_ctrl_gpio.port) {
-		err = gpio_pin_set_dt(&config->bl_ctrl_gpio, 0);
-		if (err < 0) {
-			return err;
-		}
-	}
-
-	/* Reset LTDC peripheral registers */
-	(void)reset_line_toggle_dt(&config->reset);
+	__HAL_LTDC_DISABLE(&data->hltdc);
 
 	/* Turn off LTDC peripheral clock */
 	err = clock_control_off(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
@@ -823,7 +884,7 @@ static int stm32_ltdc_pm_action(const struct device *dev,
 
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
-		err = stm32_ltdc_init(dev);
+		err = stm32_ltdc_resume(dev);
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
 		err = stm32_ltdc_suspend(dev);
@@ -954,6 +1015,7 @@ static DEVICE_API(display, stm32_ltdc_display_api) = {
 		irq_enable(DT_INST_IRQN(inst));							\
 	}											\
 	static struct display_stm32_ltdc_data stm32_ltdc_data_##inst = {			\
+		.blanked = true,								\
 		.frame_buffer = STM32_LTDC_FRAME_BUFFER_ADDR(inst),				\
 		.frame_buffer_len = STM32_LTDC_FRAME_BUFFER_LEN(inst),				\
 		.front_buf = STM32_LTDC_FRAME_BUFFER_ADDR(inst),				\
@@ -1038,7 +1100,7 @@ static DEVICE_API(display, stm32_ltdc_display_api) = {
 			DT_INST_PHANDLE(inst, display_controller)),				\
 	};											\
 	DEVICE_DT_INST_DEFINE(inst,								\
-			&stm32_ltdc_init,							\
+			stm32_ltdc_init,							\
 			PM_DEVICE_DT_INST_GET(inst),						\
 			&stm32_ltdc_data_##inst,						\
 			&stm32_ltdc_config_##inst,						\

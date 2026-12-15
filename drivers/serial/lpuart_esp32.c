@@ -13,7 +13,7 @@
 
 #include <hal/uart_hal.h>
 #if defined(CONFIG_SOC_ESP32C6_HPCORE) || defined(CONFIG_SOC_ESP32C5_HPCORE) ||                    \
-	defined(CONFIG_SOC_ESP32P4_HPCORE)
+	defined(CONFIG_SOC_ESP32P4_HPCORE) || defined(CONFIG_SOC_ESP32S31_HPCORE)
 #include <hal/uart_ll.h>
 #include <hal/clk_tree_ll.h>
 #include <hal/clk_tree_hal.h>
@@ -102,28 +102,26 @@ static void lp_uart_esp32_poll_out(const struct device *dev, unsigned char c)
 static int lp_uart_esp32_err_check(const struct device *dev)
 {
 	struct lp_uart_esp32_data *data = dev->data;
-	uint32_t mask;
+	unsigned int key = irq_lock();
+	uint32_t raw_mask = uart_hal_get_intraw_mask(&data->hal) &
+			    LP_UART_ESP32_ERR_INTR_MASK;
+	uint32_t mask = raw_mask;
 	int errors = 0;
 
 	/*
-	 * In interrupt-driven mode the ISR saves error flags before clearing
-	 * hardware, so consume the saved copy and also poll for any errors
-	 * that arrived since the last ISR invocation. In pure polling mode
-	 * read the hardware directly.
+	 * The ISR clears enabled errors from hardware after saving them in
+	 * isr_error_flags, while disabled error interrupts remain latched only
+	 * in INT_RAW. Consume both under the lock and clear only the raw bits
+	 * sampled from hardware so a newly arriving error is not lost.
 	 */
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
-	unsigned int key = irq_lock();
-
-	mask = data->isr_error_flags;
+	mask |= data->isr_error_flags;
 	data->isr_error_flags = 0;
-	mask |= uart_hal_get_intsts_mask(&data->hal) & LP_UART_ESP32_ERR_INTR_MASK;
-	uart_hal_clr_intsts_mask(&data->hal, mask & LP_UART_ESP32_ERR_INTR_MASK);
-
-	irq_unlock(key);
-#else
-	mask = uart_hal_get_intsts_mask(&data->hal) & LP_UART_ESP32_ERR_INTR_MASK;
-	uart_hal_clr_intsts_mask(&data->hal, mask);
 #endif
+	if (raw_mask != 0U) {
+		uart_hal_clr_intsts_mask(&data->hal, raw_mask);
+	}
+	irq_unlock(key);
 
 	if (mask & UART_INTR_PARITY_ERR) {
 		errors |= UART_ERROR_PARITY;
@@ -289,7 +287,7 @@ static void lp_uart_esp32_isr(void *arg)
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 
 #if defined(CONFIG_SOC_ESP32C6_HPCORE) || defined(CONFIG_SOC_ESP32C5_HPCORE) ||                    \
-	defined(CONFIG_SOC_ESP32P4_HPCORE)
+	defined(CONFIG_SOC_ESP32P4_HPCORE) || defined(CONFIG_SOC_ESP32S31_HPCORE)
 
 static int lp_uart_esp32_param_config(const struct device *dev)
 {
@@ -318,6 +316,16 @@ static int lp_uart_esp32_param_config(const struct device *dev)
 
 	/* Initialize the controller to normal UART mode with default parameters */
 	uart_hal_init(&data->hal, 0);
+#elif CONFIG_SOC_SERIES_ESP32S31
+	/* The LP UART selects XTAL directly, so the baud rate does not depend on
+	 * the uncalibrated RC_FAST default.
+	 */
+	sclk_freq = clk_hal_xtal_get_freq_mhz() * MHZ(1);
+
+	lp_uart_ll_enable_bus_clock(0, true);
+	lp_uart_ll_reset_register(0);
+	lp_uart_ll_set_source_clk(data->hal.dev, LP_UART_SCLK_XTAL);
+	lp_uart_ll_sclk_enable(0);
 #else
 	/* Get LP UART source clock frequency */
 	switch (clk_ll_rtc_fast_get_src()) {
@@ -421,12 +429,14 @@ static int lp_uart_esp32_init(const struct device *dev)
 
 	/*
 	 * Routing the pads can latch a spurious byte into the RX FIFO; let the
-	 * line settle, then discard it so the first received byte is real data.
+	 * line settle, then discard it and clear any latched error flags so
+	 * the first received byte and uart_err_check() reflect real traffic.
 	 */
 	struct lp_uart_esp32_data *data = dev->data;
 
 	esp_rom_delay_us(1000);
 	uart_hal_rxfifo_rst(&data->hal);
+	uart_hal_clr_intsts_mask(&data->hal, LP_UART_ESP32_ERR_INTR_MASK);
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	const struct lp_uart_esp32_config *const cfg = dev->config;
@@ -443,7 +453,7 @@ static int lp_uart_esp32_init(const struct device *dev)
 	return 0;
 }
 
-#endif /* CONFIG_SOC_ESP32C6_HPCORE || CONFIG_SOC_ESP32C5_HPCORE || CONFIG_SOC_ESP32P4_HPCORE */
+#endif /* HP core LP UART setup */
 
 static DEVICE_API(uart, lp_uart_esp32_api) = {
 	.poll_in = lp_uart_esp32_poll_in,
@@ -493,7 +503,7 @@ static const struct lp_uart_esp32_config lp_uart_esp32_cfg = {
 };
 
 #if defined(CONFIG_SOC_ESP32C6_HPCORE) || defined(CONFIG_SOC_ESP32C5_HPCORE) ||                    \
-	defined(CONFIG_SOC_ESP32P4_HPCORE)
+	defined(CONFIG_SOC_ESP32P4_HPCORE) || defined(CONFIG_SOC_ESP32S31_HPCORE)
 #define LP_UART_ESP32_INIT_FUNC lp_uart_esp32_init
 #else
 #define LP_UART_ESP32_INIT_FUNC NULL

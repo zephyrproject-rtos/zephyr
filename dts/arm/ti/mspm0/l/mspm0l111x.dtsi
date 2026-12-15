@@ -7,6 +7,77 @@
 
 #include <mem.h>
 #include <ti/mspm0/l/mspm0l.dtsi>
+#include <ti/mspm0/l/mspm0l111x-pinctrl.dtsi>
+
+&gpioa {
+	pinmux = <&gpio_pa0>,
+		 <&gpio_pa1>,
+		 <&gpio_pa2>,
+		 <&gpio_pa3>,
+		 <&gpio_pa4>,
+		 <&gpio_pa5>,
+		 <&gpio_pa6>,
+		 <&gpio_pa7>,
+		 <&gpio_pa8>,
+		 <&gpio_pa9>,
+		 <&gpio_pa10>,
+		 <&gpio_pa11>,
+		 <&gpio_pa12>,
+		 <&gpio_pa13>,
+		 <&gpio_pa14>,
+		 <&gpio_pa15>,
+		 <&gpio_pa16>,
+		 <&gpio_pa17>,
+		 <&gpio_pa18>,
+		 <&gpio_pa19>,
+		 <&gpio_pa20>,
+		 <&gpio_pa21>,
+		 <&gpio_pa22>,
+		 <&gpio_pa23>,
+		 <&gpio_pa24>,
+		 <&gpio_pa25>,
+		 <&gpio_pa26>,
+		 <&gpio_pa27>,
+		 <&gpio_pa28>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_pa31>;
+};
+
+&gpiob {
+	pinmux = <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_pb2>,
+		 <&gpio_pb3>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_pb6>,
+		 <&gpio_pb7>,
+		 <&gpio_pb8>,
+		 <&gpio_pb9>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_pb14>,
+		 <&gpio_pb15>,
+		 <&gpio_pb16>,
+		 <&gpio_pb17>,
+		 <&gpio_pb18>,
+		 <&gpio_pb19>,
+		 <&gpio_pb20>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_pb24>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_none>,
+		 <&gpio_none>;
+};
 
 / {
 	soc {
@@ -17,15 +88,15 @@
 		timg0: timg0@40084000 {
 			compatible = "ti,mspm0-timer";
 			reg = <0x40084000 0x2000>;
-			clocks = <&ckm MSPM0_CLOCK_LFCLK>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
 			interrupts = <16 0>;
 			ti,clk-prescaler = <255>;
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			counterg0: counterg0 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <16>;
+				channels = <2>;
 				status = "disabled";
 			};
 		};
@@ -33,15 +104,15 @@
 		timg8: timg8@40090000 {
 			compatible = "ti,mspm0-timer";
 			reg = <0x40090000 0x2000>;
-			clocks = <&ckm MSPM0_CLOCK_LFCLK>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
 			interrupts = <2 0>;
 			ti,clk-prescaler = <255>;
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			counterg8: counterg8 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <16>;
+				channels = <2>;
 				status = "disabled";
 			};
 		};
@@ -57,15 +128,30 @@
 		timg1: timg1@40486000 {
 			compatible = "ti,mspm0-timer";
 			reg = <0x40486000 0x2000>;
-			clocks = <&ckm MSPM0_CLOCK_LFCLK>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
 			interrupts = <22 0>;
 			ti,clk-prescaler = <255>;
 			ti,clk-div = <1>;
-			status = "disabled";
 
 			counterg1: counterg1 {
 				compatible = "ti,mspm0-timer-counter";
 				resolution = <16>;
+				channels = <2>;
+				status = "disabled";
+			};
+		};
+
+		tima0: tima0@40860000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x40860000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			interrupts = <18 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+
+			pwma0: pwma0 {
+				compatible = "ti,mspm0-timer-pwm";
+				#pwm-cells = <3>;
 				status = "disabled";
 			};
 		};

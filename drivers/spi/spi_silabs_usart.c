@@ -318,6 +318,8 @@ static void spi_silabs_usart_init_pins(const struct device *dev)
 
 static int spi_silabs_usart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	const struct spi_silabs_usart_config *config = dev->config;
 	struct spi_silabs_usart_data *data = dev->data;
@@ -380,6 +382,8 @@ static int spi_silabs_usart_transceive(const struct device *dev,
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_silabs_usart_data *data = dev->data;
 	uint16_t control = 0;
 	int ret;
@@ -405,7 +409,8 @@ static int spi_silabs_usart_transceive_async(const struct device *dev,
 				      const struct spi_config *config,
 				      const struct spi_buf_set *tx_bufs,
 				      const struct spi_buf_set *rx_bufs,
-				      struct k_poll_signal *async)
+				      spi_callback_t cb,
+				      void *userdata)
 {
 	return -ENOTSUP;
 }
@@ -414,6 +419,8 @@ static int spi_silabs_usart_transceive_async(const struct device *dev,
 static int spi_silabs_usart_release(const struct device *dev,
 			     const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_silabs_usart_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -441,7 +448,7 @@ static DEVICE_API(spi, spi_silabs_usart_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_silabs_usart_data_##n, ctx), \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 	}; \
-	static struct spi_silabs_usart_config spi_silabs_usart_cfg_##n = { \
+	static const struct spi_silabs_usart_config spi_silabs_usart_cfg_##n = { \
 	    .pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n), \
 	    .base = (USART_TypeDef *) \
 		 DT_INST_REG_ADDR(n), \
@@ -463,7 +470,7 @@ static DEVICE_API(spi, spi_silabs_usart_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_silabs_usart_data_##n, ctx), \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 	}; \
-	static struct spi_silabs_usart_config spi_silabs_usart_cfg_##n = { \
+	static const struct spi_silabs_usart_config spi_silabs_usart_cfg_##n = { \
 	    .base = (USART_TypeDef *) \
 		 DT_INST_REG_ADDR(n), \
 	    GET_USART_CLOCK(n) \

@@ -114,6 +114,11 @@
 	interrupts = <135 0>;
 };
 
+&spi3 {
+	interrupt-parent = <&nvic>;
+	interrupts = <140 0>;
+};
+
 &lptimer2 {
 	interrupt-parent = <&nvic>;
 	interrupts = <62 0>;
@@ -127,4 +132,20 @@
 &eth {
 	interrupt-parent = <&nvic>;
 	interrupts = <148 0>;
+};
+
+/* HE NVIC; HP overrides this in ensemble_rtss_hp.dtsi (473). */
+&lpi3c0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <50 0>;
+};
+
+&ospi0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <96 0>;
+};
+
+&ospi1 {
+	interrupt-parent = <&nvic>;
+	interrupts = <97 0>;
 };

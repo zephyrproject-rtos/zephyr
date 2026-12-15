@@ -8,6 +8,7 @@
 #define ZEPHYR_DRIVERS_MSPI_MSPI_STM32_H_
 
 #include <soc.h>
+#include <stm32cube_hal.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/dma.h>
@@ -124,7 +125,8 @@ typedef void (*irq_config_func_t)(void);
 enum mspi_stm32_access_mode {
 	MSPI_ACCESS_ASYNC = 1,
 	MSPI_ACCESS_SYNC = 2,
-	MSPI_ACCESS_DMA = 3
+	MSPI_ACCESS_DMA = 3,
+	MSPI_ACCESS_MEMMAP = 4
 };
 
 struct mspi_stm32_context {
@@ -142,6 +144,8 @@ struct mspi_stm32_conf {
 	const struct pinctrl_dev_config *pcfg;
 	bool dma_specified;
 	uint32_t cs_boundary;
+	/* nCS release period in memory clock cycles, 0 to disable */
+	uint32_t refresh;
 	bool ssht_enable;
 	/* Raw DCR1 DEVSIZE value: memory address bits - 1 */
 	uint32_t mem_size;
@@ -207,11 +211,6 @@ struct mspi_stm32_data {
 #endif
 #endif
 };
-
-extern const uint32_t mspi_stm32_table_priority[];
-extern const uint32_t mspi_stm32_table_direction[];
-extern const uint32_t mspi_stm32_table_src_size[];
-extern const uint32_t mspi_stm32_table_dest_size[];
 
 #if defined(CONFIG_MSPI_TIMING)
 struct mspi_stm32_timing_cfg {

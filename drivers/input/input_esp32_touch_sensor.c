@@ -17,6 +17,7 @@
 #include <soc/periph_defs.h>
 #include <hal/touch_sensor_ll.h>
 #include <hal/touch_sensor_periph.h>
+#include <hal/gpio_ll.h>
 #include <esp_intr_alloc.h>
 
 #if SOC_TOUCH_SENSOR_VERSION <= 2
@@ -28,8 +29,6 @@
 #if SOC_TOUCH_SENSOR_VERSION <= 2
 #include <hal/touch_sensor_legacy_types.h>
 #endif
-
-#define TOUCH_DENOISE_CHANNEL 0
 
 LOG_MODULE_REGISTER(espressif_esp32_touch, CONFIG_INPUT_LOG_LEVEL);
 
@@ -55,16 +54,6 @@ LOG_MODULE_REGISTER(espressif_esp32_touch, CONFIG_INPUT_LOG_LEVEL);
 	 TOUCH_LL_INTR_MASK_SCAN_DONE)
 
 #endif /* SOC_TOUCH_SENSOR_VERSION */
-
-/*
- * Maximum valid touch channel number.
- * v1/v2 define TOUCH_PAD_MAX via legacy types, v3 uses SOC caps directly.
- */
-#if SOC_TOUCH_SENSOR_VERSION <= 2
-#define TOUCH_CHAN_MAX TOUCH_PAD_MAX
-#else
-#define TOUCH_CHAN_MAX (SOC_TOUCH_MAX_CHAN_ID + 1)
-#endif
 
 struct esp32_touch_sensor_channel_config {
 	int32_t channel_num;
@@ -130,8 +119,8 @@ static void esp32_touch_handle_active(const struct device *dev)
 				&dev_cfg->channel_data[i];
 
 			channel_data->status = channel_status;
-			(void)k_work_reschedule(&channel_data->work,
-						K_MSEC(dev_cfg->debounce_interval_ms));
+			(void)input_work_reschedule(&channel_data->work,
+						    K_MSEC(dev_cfg->debounce_interval_ms));
 		}
 	}
 }
@@ -212,7 +201,7 @@ static void IRAM_ATTR esp32_touch_rtc_isr(void *arg)
 	}
 
 	esp32_touch_sensor_interrupt_cb(arg);
-	REG_WRITE(RTC_CNTL_INT_CLR_REG, status);
+	REG_WRITE(RTC_CNTL_INT_CLR_REG, status & ESP32_RTC_INTR_MSK);
 }
 #endif
 
@@ -330,28 +319,47 @@ static int esp32_touch_sensor_init(const struct device *dev)
 		const struct esp32_touch_sensor_channel_config *channel_cfg =
 			&dev_cfg->channel_cfg[i];
 
-		if (!(channel_cfg->channel_num > 0 && channel_cfg->channel_num < TOUCH_CHAN_MAX)) {
+		if ((channel_cfg->channel_num < (int32_t)SOC_TOUCH_MIN_CHAN_ID) ||
+		    (channel_cfg->channel_num > (int32_t)SOC_TOUCH_MAX_CHAN_ID)) {
 			LOG_ERR("Touch %d configuration failed: "
 				"Touch channel error",
 				i);
 			return -EINVAL;
 		}
 
-#if SOC_TOUCH_SENSOR_VERSION >= 2
-		if (channel_cfg->channel_num == TOUCH_DENOISE_CHANNEL) {
+		gpio_num_t gpio_num = touch_sensor_channel_io_map[channel_cfg->channel_num];
+
+		if (gpio_num < 0) {
 			LOG_ERR("Touch %d configuration failed: "
-				"TOUCH0 is internal denoise channel",
+				"Touch channel has no GPIO",
 				i);
 			return -EINVAL;
 		}
-#endif
 
-		gpio_num_t gpio_num = touch_sensor_channel_io_map[channel_cfg->channel_num];
-
-		rtc_gpio_init(gpio_num);
-		rtc_gpio_set_direction(gpio_num, RTC_GPIO_MODE_DISABLED);
-		rtc_gpio_pulldown_dis(gpio_num);
-		rtc_gpio_pullup_dis(gpio_num);
+		if (rtc_gpio_is_valid_gpio(gpio_num)) {
+			err = rtc_gpio_init(gpio_num);
+			if (err == ESP_OK) {
+				err = rtc_gpio_set_direction(gpio_num, RTC_GPIO_MODE_DISABLED);
+			}
+			if (err == ESP_OK) {
+				err = rtc_gpio_pulldown_dis(gpio_num);
+			}
+			if (err == ESP_OK) {
+				err = rtc_gpio_pullup_dis(gpio_num);
+			}
+			if (err != ESP_OK) {
+				LOG_ERR("Touch %d configuration failed: "
+					"RTC GPIO init error",
+					i);
+				return -EINVAL;
+			}
+		} else {
+			gpio_ll_input_disable(&GPIO, (uint32_t)gpio_num);
+			gpio_ll_output_disable(&GPIO, (uint32_t)gpio_num);
+			gpio_ll_pullup_dis(&GPIO, (uint32_t)gpio_num);
+			gpio_ll_pulldown_dis(&GPIO, (uint32_t)gpio_num);
+			gpio_ll_func_sel(&GPIO, (uint8_t)gpio_num, PIN_FUNC_GPIO);
+		}
 
 #if SOC_TOUCH_SENSOR_VERSION == 1
 		touch_ll_set_chan_active_threshold(channel_cfg->channel_num, 0);

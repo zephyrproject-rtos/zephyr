@@ -28,6 +28,17 @@
 
 #define NOR_ERASE_VALUE	0xff
 
+/*
+ * IPED is only present on a few FlexSPI instances.  FSL_FEATURE_FLEXSPI_IPED_REGION_COUNT
+ * is 0 (or undefined) on most NXP SoCs, while CONFIG_MEMC_MCUX_FLEXSPI_IPED defaults to y
+ * on every MEMC_MCUX_FLEXSPI platform — gate the IPED code paths on the feature macro too.
+ */
+#if defined(FSL_FEATURE_FLEXSPI_IPED_REGION_COUNT) && \
+	(FSL_FEATURE_FLEXSPI_IPED_REGION_COUNT > 0) && \
+	IS_ENABLED(CONFIG_MEMC_MCUX_FLEXSPI_IPED)
+#define FLASH_MCUX_FLEXSPI_IPED 1
+#endif
+
 #ifdef CONFIG_FLASH_MCUX_FLEXSPI_NOR_WRITE_BUFFER
 static uint8_t nor_write_buf[SPI_NOR_PAGE_SIZE];
 #endif
@@ -104,6 +115,17 @@ struct flash_flexspi_nor_data {
 	struct flash_parameters flash_parameters;
 #if defined(CONFIG_FLASH_MCUX_FLEXSPI_NOR_MUTEX)
 	struct k_mutex lock;
+#endif
+#ifdef FLASH_MCUX_FLEXSPI_IPED
+	/* Tracks the most recent contiguous erased range per IPED region so
+	 * reads of erased IPED area can return 0xFF directly.  Only one range
+	 * per region is tracked; a subsequent non-contiguous erase within the
+	 * same region replaces the previous entry.
+	 */
+	struct {
+		off_t offset;
+		size_t len;
+	} iped_erased[FSL_FEATURE_FLEXSPI_IPED_REGION_COUNT];
 #endif
 };
 
@@ -398,6 +420,74 @@ static int flash_flexspi_nor_read(const struct device *dev, off_t offset, void *
 		return -EINVAL;
 	}
 
+#ifdef FLASH_MCUX_FLEXSPI_IPED
+	/*
+	 * If this read falls entirely within an IPED-protected region, it must go
+	 * through the AHB memory-mapped path so IPED decrypts inline.  The default
+	 * IP-command read path below bypasses IPED and would return ciphertext.
+	 */
+	{
+		bool iped_gcm = false;
+		size_t iped_idx = 0U;
+
+		if (memc_flexspi_offset_in_iped_region(&data->controller, data->port, offset, len,
+						       &iped_gcm, &iped_idx)) {
+			uint8_t *src;
+			unsigned int ahb_key = 0U;
+			bool ahb_xip;
+
+			/*
+			 * AHB reads of erased IPED flash return garbage because IPED
+			 * decrypts the erased 0xFF.  If this read falls inside the
+			 * last erased range of the region, short-circuit to 0xFF.
+			 */
+			if (data->iped_erased[iped_idx].len > 0U &&
+			    offset >= data->iped_erased[iped_idx].offset &&
+			    (offset + (off_t)len) <= (data->iped_erased[iped_idx].offset +
+						      (off_t)data->iped_erased[iped_idx].len)) {
+				flash_flexspi_nor_unlock(dev);
+				memset(buffer, 0xFF, len);
+				return 0;
+			}
+
+			if (iped_gcm) {
+				LOG_WRN("IPED GCM AHB read off 0x%lx len %zu - "
+					"HW handles auth; tampered data triggers chip reset",
+					(long)offset, len);
+			}
+
+			src = memc_flexspi_get_ahb_address(&data->controller, data->port, offset);
+			if (!src) {
+				flash_flexspi_nor_unlock(dev);
+				return -EINVAL;
+			}
+
+#ifdef CONFIG_HAS_MCUX_CACHE
+			DCACHE_InvalidateByRange((uintptr_t)src, len);
+#endif
+
+			ahb_xip = memc_flexspi_is_running_xip(&data->controller);
+			if (ahb_xip) {
+				ahb_key = irq_lock();
+				memc_flexspi_wait_bus_idle(&data->controller);
+			}
+
+			memcpy(buffer, src, len);
+
+			if (ahb_xip) {
+				irq_unlock(ahb_key);
+			}
+
+			flash_flexspi_nor_unlock(dev);
+			return 0;
+		} else if (memc_flexspi_iped_any_overlap(&data->controller, data->port, offset,
+							 len)) {
+			flash_flexspi_nor_unlock(dev);
+			return -EINVAL;
+		}
+	}
+#endif /* FLASH_MCUX_FLEXSPI_IPED */
+
 	xip = memc_flexspi_is_running_xip(&data->controller);
 
 	if (xip) {
@@ -453,8 +543,8 @@ static int flash_flexspi_nor_write(const struct device *dev, off_t offset,
 		const void *buffer, size_t len)
 {
 	struct flash_flexspi_nor_data *data = dev->data;
-#ifdef CONFIG_HAS_MCUX_CACHE
-	size_t size = len;
+#if defined(CONFIG_HAS_MCUX_CACHE)
+	size_t write_len = len;
 #endif
 	if (!buffer) {
 		return -EINVAL;
@@ -466,6 +556,16 @@ static int flash_flexspi_nor_write(const struct device *dev, off_t offset,
 		flash_flexspi_nor_unlock(dev);
 		return -EINVAL;
 	}
+
+#ifdef FLASH_MCUX_FLEXSPI_IPED
+	if (memc_flexspi_offset_in_iped_region(&data->controller, data->port, offset, len, NULL,
+					       NULL) ||
+	    memc_flexspi_iped_any_overlap(&data->controller, data->port, offset, len)) {
+		LOG_ERR("Write to IPED-protected region is not supported");
+		flash_flexspi_nor_unlock(dev);
+		return -ENOTSUP;
+	}
+#endif
 
 	uint8_t *src = (uint8_t *) buffer;
 	int i;
@@ -525,7 +625,7 @@ static int flash_flexspi_nor_write(const struct device *dev, off_t offset,
 	}
 
 #ifdef CONFIG_HAS_MCUX_CACHE
-	DCACHE_InvalidateByRange((uintptr_t)dst, size);
+	DCACHE_InvalidateByRange((uintptr_t)dst, write_len);
 #endif
 
 	flash_flexspi_nor_unlock(dev);
@@ -544,6 +644,21 @@ static int flash_flexspi_nor_erase(const struct device *dev, off_t offset,
 		flash_flexspi_nor_unlock(dev);
 		return -EINVAL;
 	}
+
+#ifdef FLASH_MCUX_FLEXSPI_IPED
+	{
+		bool er_in_iped = memc_flexspi_offset_in_iped_region(&data->controller, data->port,
+								     offset, size, NULL, NULL);
+
+		if (!er_in_iped &&
+		    memc_flexspi_iped_any_overlap(&data->controller, data->port, offset, size)) {
+			LOG_ERR("Erase partially overlaps an IPED region boundary - "
+				"unsupported, erased-range tracking would be inconsistent");
+			flash_flexspi_nor_unlock(dev);
+			return -EINVAL;
+		}
+	}
+#endif
 
 	unsigned int key = 0;
 
@@ -629,6 +744,18 @@ static int flash_flexspi_nor_erase(const struct device *dev, off_t offset,
 
 #ifdef CONFIG_HAS_MCUX_CACHE
 	DCACHE_InvalidateByRange((uintptr_t)dst, size);
+#endif
+
+#ifdef FLASH_MCUX_FLEXSPI_IPED
+	{
+		size_t er_iped_idx = 0U;
+
+		if (memc_flexspi_offset_in_iped_region(&data->controller, data->port, offset, size,
+						       NULL, &er_iped_idx)) {
+			data->iped_erased[er_iped_idx].offset = offset;
+			data->iped_erased[er_iped_idx].len = size;
+		}
+	}
 #endif
 
 	flash_flexspi_nor_unlock(dev);
@@ -750,6 +877,9 @@ static int flash_flexspi_nor_quad_enable(struct flash_flexspi_nor_data *data,
 		flexspi_lut[SCRATCH_CMD][0] = FLEXSPI_LUT_SEQ(
 				kFLEXSPI_Command_SDR, kFLEXSPI_1PAD, SPI_NOR_CMD_RDSR2,
 				kFLEXSPI_Command_READ_SDR, kFLEXSPI_1PAD, 0x1);
+		flexspi_lut[SCRATCH_CMD][1] = FLEXSPI_LUT_SEQ(
+				kFLEXSPI_Command_STOP, kFLEXSPI_1PAD, 0x0,
+				kFLEXSPI_Command_STOP, kFLEXSPI_1PAD, 0x0);
 		flexspi_lut[SCRATCH_CMD2][0] = FLEXSPI_LUT_SEQ(
 				kFLEXSPI_Command_SDR, kFLEXSPI_1PAD, SPI_NOR_CMD_WRSR2,
 				kFLEXSPI_Command_WRITE_SDR, kFLEXSPI_1PAD, 0x1);
@@ -798,6 +928,12 @@ static int flash_flexspi_nor_quad_enable(struct flash_flexspi_nor_data *data,
 		/* Combine both bytes: SR2 in upper byte, SR1 in lower byte */
 		buffer = ((buffer & 0xFF) << 8) | tmp_save;
 	}
+
+	if ((buffer & bit) != 0U) {
+		/* QE is already set, avoid a redundant non-volatile status write */
+		return 0;
+	}
+
 	/* Enable write */
 	ret = flash_flexspi_nor_write_enable(data);
 	if (ret < 0) {
@@ -1606,9 +1742,12 @@ static int flash_flexspi_nor_check_jedec(struct flash_flexspi_nor_data *data,
 		flexspi_lut[READ_STATUS_REG][0] = FLEXSPI_LUT_SEQ(
 				kFLEXSPI_Command_SDR, kFLEXSPI_1PAD, SPI_NOR_CMD_RDSR,
 				kFLEXSPI_Command_READ_SDR, kFLEXSPI_1PAD, 0x01);
-		/* Device uses bit 1 of status reg 2 for QE */
+		/*
+		 * Device uses bit 1 of status reg 2 for QE. Write it alone with
+		 * 31h so that status reg 1 (block protect bits) is not rewritten.
+		 */
 		return flash_flexspi_nor_quad_enable(data, flexspi_lut,
-						     JESD216_DW15_QER_VAL_S2B1v5);
+						     JESD216_DW15_QER_VAL_S2B1v6);
 	case 0x3A25C2:
 		/* MX25U51245G flash, use 4 byte read/write */
 		flexspi_lut[READ][0] = FLEXSPI_LUT_SEQ(
@@ -1785,6 +1924,47 @@ static int flash_flexspi_nor_check_jedec(struct flash_flexspi_nor_data *data,
 						       kFLEXSPI_Command_STOP, kFLEXSPI_1PAD, 0x00);
 		data->legacy_poll = true;
 		return 0;
+
+	case 0x1A20C2:
+		/*
+		 * MX25L51245G - Macronix 512Mbit (64MB) QSPI NOR.
+		 * Use the dedicated 4-byte address commands instead of
+		 * entering 4-byte mode (0xB7): until the final LUT is
+		 * installed, XIP still reads with the probe's 3-byte READ.
+		 */
+		flexspi_lut[READ][0] =
+			FLEXSPI_LUT_SEQ(kFLEXSPI_Command_SDR, kFLEXSPI_1PAD, SPI_NOR_CMD_4READ_4B,
+					kFLEXSPI_Command_RADDR_SDR, kFLEXSPI_4PAD, 32);
+		/*
+		 * 2 mode clocks and 4 dummy cycles (DC = 00, the default).
+		 * Mode byte 0x00 does not toggle P[7:4] against P[3:0], so the
+		 * flash stays out of performance enhance mode.
+		 */
+		flexspi_lut[READ][1] =
+			FLEXSPI_LUT_SEQ(kFLEXSPI_Command_MODE8_SDR, kFLEXSPI_4PAD, 0x00,
+					kFLEXSPI_Command_DUMMY_SDR, kFLEXSPI_4PAD, 4);
+		flexspi_lut[READ][2] =
+			FLEXSPI_LUT_SEQ(kFLEXSPI_Command_READ_SDR, kFLEXSPI_4PAD, 0x04,
+					kFLEXSPI_Command_STOP, kFLEXSPI_1PAD, 0x0);
+		flexspi_lut[PAGE_PROGRAM][0] =
+			FLEXSPI_LUT_SEQ(kFLEXSPI_Command_SDR, kFLEXSPI_1PAD, SPI_NOR_CMD_PP_4B,
+					kFLEXSPI_Command_RADDR_SDR, kFLEXSPI_1PAD, 32);
+		flexspi_lut[PAGE_PROGRAM][1] =
+			FLEXSPI_LUT_SEQ(kFLEXSPI_Command_WRITE_SDR, kFLEXSPI_1PAD, 0x4,
+					kFLEXSPI_Command_STOP, kFLEXSPI_1PAD, 0x0);
+		flexspi_lut[ERASE_SECTOR][0] =
+			FLEXSPI_LUT_SEQ(kFLEXSPI_Command_SDR, kFLEXSPI_1PAD, SPI_NOR_CMD_SE_4B,
+					kFLEXSPI_Command_RADDR_SDR, kFLEXSPI_1PAD, 32);
+		flexspi_lut[ERASE_BLOCK][0] =
+			FLEXSPI_LUT_SEQ(kFLEXSPI_Command_SDR, kFLEXSPI_1PAD, SPI_NOR_CMD_BE_4B,
+					kFLEXSPI_Command_RADDR_SDR, kFLEXSPI_1PAD, 32);
+		/* Read instruction used for polling is 0x05 */
+		data->legacy_poll = true;
+		flexspi_lut[READ_STATUS_REG][0] =
+			FLEXSPI_LUT_SEQ(kFLEXSPI_Command_SDR, kFLEXSPI_1PAD, SPI_NOR_CMD_RDSR,
+					kFLEXSPI_Command_READ_SDR, kFLEXSPI_1PAD, 0x01);
+		/* Device uses bit 6 of status reg 1 for QE */
+		return flash_flexspi_nor_quad_enable(data, flexspi_lut, JESD216_DW15_QER_VAL_S1B6);
 
 	default:
 		return -ENOTSUP;

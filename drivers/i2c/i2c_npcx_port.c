@@ -45,6 +45,7 @@ LOG_MODULE_REGISTER(i2c_npcx_port, CONFIG_I2C_LOG_LEVEL);
 struct i2c_npcx_port_config {
 	uint32_t bitrate;
 	uint8_t port;
+	k_timeout_t transfer_timeout;
 	const struct device *i2c_ctrl;
 	/* pinmux configuration */
 	const struct pinctrl_dev_config *pcfg;
@@ -54,6 +55,8 @@ struct i2c_npcx_port_config {
 static int i2c_npcx_port_configure(const struct device *dev,
 							uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 
 	if (config->i2c_ctrl == NULL) {
@@ -76,6 +79,8 @@ static int i2c_npcx_port_configure(const struct device *dev,
 
 static int i2c_npcx_port_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 	uint32_t speed;
 	int ret;
@@ -96,6 +101,8 @@ static int i2c_npcx_port_get_config(const struct device *dev, uint32_t *dev_conf
 static int i2c_npcx_port_transfer(const struct device *dev,
 		struct i2c_msg *msgs, uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 	int ret = 0;
 	int idx_ctrl = (config->port & 0xF0) >> 4;
@@ -115,7 +122,7 @@ static int i2c_npcx_port_transfer(const struct device *dev,
 
 	/* Start transaction with i2c controller */
 	ret = npcx_i2c_ctrl_transfer(config->i2c_ctrl, msgs, num_msgs, addr,
-								config->port);
+				     config->port, config->transfer_timeout);
 
 	/* Unlock mutex of i2c/smb controller */
 	npcx_i2c_ctrl_mutex_unlock(config->i2c_ctrl);
@@ -124,6 +131,8 @@ static int i2c_npcx_port_transfer(const struct device *dev,
 }
 static int i2c_npcx_port_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 	int ret;
 
@@ -147,6 +156,8 @@ static int i2c_npcx_port_recover_bus(const struct device *dev)
 static int i2c_npcx_target_register(const struct device *dev,
 				  struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct i2c_npcx_port_config *const config = dev->config;
 
@@ -173,6 +184,8 @@ static int i2c_npcx_target_register(const struct device *dev,
 static int i2c_npcx_target_unregister(const struct device *dev,
 				     struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 	const struct i2c_npcx_port_config *const config = dev->config;
 
@@ -196,6 +209,8 @@ static int i2c_npcx_target_unregister(const struct device *dev,
 /* I2C driver registration */
 static int i2c_npcx_port_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_npcx_port_config *const config = dev->config;
 	uint32_t i2c_config;
 	int ret;
@@ -239,6 +254,7 @@ static DEVICE_API(i2c, i2c_port_npcx_driver_api) = {
 	static const struct i2c_npcx_port_config i2c_npcx_port_cfg_##inst = {  \
 		.port = DT_INST_PROP(inst, port),                              \
 		.bitrate = DT_INST_PROP(inst, clock_frequency),                \
+		.transfer_timeout = I2C_DT_INST_TRANSFER_TIMEOUT(inst),        \
 		.i2c_ctrl = DEVICE_DT_GET(DT_INST_PHANDLE(inst, controller)),  \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                  \
 	};                                                                     \

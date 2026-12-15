@@ -2,6 +2,8 @@
  * Copyright (c) 2024 Texas Instruments Incorporated.
  *
  * TI OMAP Mailbox driver for Zephyr's MBOX model.
+ *
+ * SPDX-License-Identifier: Apache-2.0
  */
 
 #include <zephyr/devicetree.h>
@@ -30,6 +32,7 @@ struct omap_mailbox_data {
 	mbox_callback_t cb[MAILBOX_MAX_CHANNELS];
 	void *user_data[MAILBOX_MAX_CHANNELS];
 	bool channel_enable[MAILBOX_MAX_CHANNELS];
+	bool channel_drained[MAILBOX_MAX_CHANNELS];
 	uint32_t received_data;
 	struct k_spinlock lock;
 };
@@ -94,7 +97,7 @@ static void omap_mailbox_isr(const struct device *dev)
 
 static int omap_mailbox_send(const struct device *dev, uint32_t channel, const struct mbox_msg *msg)
 {
-	uint32_t __aligned(4) data32;
+	uint32_t __aligned(4) data32 = 0;
 
 	volatile struct omap_mailbox_regs *regs = DEV_REG_BASE(dev);
 	struct omap_mailbox_data *data = DEV_DATA(dev);
@@ -104,12 +107,13 @@ static int omap_mailbox_send(const struct device *dev, uint32_t channel, const s
 		return -EINVAL;
 	}
 
+	key = k_spin_lock(&data->lock);
 	if (regs->fifo_status[channel]) {
+		k_spin_unlock(&data->lock, key);
 		return -EBUSY;
 	}
 
-	key = k_spin_lock(&data->lock);
-	if (!msg) {
+	if (!msg || !msg->data || !msg->size) {
 		regs->message[channel] = 0;
 		k_spin_unlock(&data->lock, key);
 		return 0;
@@ -166,6 +170,7 @@ static int omap_mailbox_set_enabled(const struct device *dev, uint32_t channel, 
 	volatile struct omap_mailbox_regs *regs;
 	k_spinlock_key_t key;
 	uint32_t irqstatus;
+	uint32_t stale = 0;
 
 	if (channel >= MAILBOX_MAX_CHANNELS) {
 		return -EINVAL;
@@ -178,6 +183,22 @@ static int omap_mailbox_set_enabled(const struct device *dev, uint32_t channel, 
 	key = k_spin_lock(&data->lock);
 	regs = DEV_REG_BASE(dev);
 	irqstatus = regs->irq_regs[cfg->usr_id].enable_set;
+
+	if (enable && !data->channel_drained[channel]) {
+		/*
+		 * A core reset does not reset the mailbox, so on the first enable
+		 * after boot the FIFO can still hold messages sent to the previous
+		 * image, such as a remoteproc shutdown request that a hung image
+		 * never read. Drop them, and their pending interrupt, rather than
+		 * deliver them to this one. A later enable keeps what is queued.
+		 */
+		while (regs->msg_status[channel] != 0U) {
+			(void)regs->message[channel];
+			stale++;
+		}
+		regs->irq_regs[cfg->usr_id].status_clear = MAILBOX_IRQ_NEWMSG(channel);
+		data->channel_drained[channel] = true;
+	}
 
 	if (enable) {
 		irqstatus |= MAILBOX_IRQ_NEWMSG(channel);
@@ -195,6 +216,11 @@ static int omap_mailbox_set_enabled(const struct device *dev, uint32_t channel, 
 	}
 
 	k_spin_unlock(&data->lock, key);
+
+	if (stale != 0U) {
+		LOG_DBG("channel %u: dropped %u message(s) left by the previous image", channel,
+			stale);
+	}
 
 	return 0;
 }

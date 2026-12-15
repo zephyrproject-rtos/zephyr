@@ -10,6 +10,7 @@
 
 #include <time.h>
 
+#include <zephyr/sys/base64.h>
 #include <zephyr/sys/clock.h>
 
 LOG_MODULE_REGISTER(ocpp, CONFIG_OCPP_LOG_LEVEL);
@@ -24,8 +25,8 @@ struct ocpp_msg_table {
 	char *spdu;
 };
 
-static K_THREAD_STACK_DEFINE(ocpp_int_handler_stack, CONFIG_OCPP_INT_THREAD_STACKSIZE);
-static K_THREAD_STACK_DEFINE(ocpp_wsreader_stack, CONFIG_OCPP_WSREADER_THREAD_STACKSIZE);
+static K_KERNEL_STACK_DEFINE(ocpp_int_handler_stack, CONFIG_OCPP_INT_THREAD_STACKSIZE);
+static K_KERNEL_STACK_DEFINE(ocpp_wsreader_stack, CONFIG_OCPP_WSREADER_THREAD_STACKSIZE);
 
 K_MSGQ_DEFINE_STATIC(ocpp_iq, OCPP_INTERNAL_MSG_SIZE, CONFIG_OCPP_INTERNAL_MSGQ_CNT,
 		     sizeof(uint32_t));
@@ -47,6 +48,8 @@ static struct ocpp_msg_table pdu_msg_table[] = {
 	FILL_PDU_TABLE(PDU_CHANGE_AVAILABILITY, "ChangeAvailability"),
 	FILL_PDU_TABLE(PDU_UNLOCK_CONNECTOR, "UnlockConnector"),
 	FILL_PDU_TABLE(PDU_RESET, "Reset"),
+	FILL_PDU_TABLE(PDU_STATUS_NOTIFICATION, "StatusNotification"),
+	FILL_PDU_TABLE(PDU_DATA_TRANSFER, "DataTransfer"),
 };
 
 const char *ocpp_get_pdu_literal(enum ocpp_pdu_msg pdu)
@@ -121,6 +124,95 @@ static int ocpp_ws_connect_cb(int ws_sock, struct http_request *req,
 	return 0;
 }
 
+int ocpp_notify_user(struct ocpp_info *ctx, enum ocpp_notify_reason reason,
+		     union ocpp_io_value *io)
+{
+	int ret;
+
+	k_mutex_lock(&ctx->cblock, K_FOREVER);
+	ret = ctx->cb(reason, io, ctx->user_data);
+	k_mutex_unlock(&ctx->cblock);
+
+	return ret;
+}
+
+#if defined(CONFIG_OCPP_BASIC_AUTH)
+/* RFC 7617 section 2: no control characters (0x00 to 0x1f and 0x7f) */
+static bool ocpp_basic_auth_text_valid(const char *text, size_t len)
+{
+	for (size_t i = 0U; i < len; i++) {
+		uint8_t c = (uint8_t)text[i];
+
+		if ((c < 0x20U) || (c == 0x7fU)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/* Build the "Authorization: Basic <base64(username:password)>" header line
+ * (RFC 7617) in hdr, or an empty string without a username.
+ */
+int ocpp_basic_auth_hdr(const struct ocpp_basic_auth *auth, char *hdr, size_t hdr_len)
+{
+	const size_t prefix_len = sizeof(OCPP_AUTH_HDR_PREFIX) - 1U;
+	uint8_t cred[OCPP_AUTH_CRED_MAX_LEN];
+	size_t user_len;
+	size_t cred_len;
+	size_t b64_len;
+	int ret;
+
+	if (hdr_len == 0U) {
+		return -ENOMEM;
+	}
+
+	hdr[0] = '\0';
+
+	if (auth->username == NULL) {
+		return 0;
+	}
+
+	user_len = strlen(auth->username);
+	if ((user_len == 0U) || (user_len > OCPP_AUTH_USERNAME_MAX_LEN) ||
+	    (strchr(auth->username, ':') != NULL) ||
+	    !ocpp_basic_auth_text_valid(auth->username, user_len)) {
+		return -EINVAL;
+	}
+
+	/* At least 16 bytes (A00.FR.205 of the OCPP 1.6 security whitepaper).
+	 * Any byte is accepted: OCPP-J 1.6 (6.2.2) sends the key as it is.
+	 */
+	if ((auth->password == NULL) || (auth->password_len < OCPP_AUTH_PASSWORD_MIN_LEN) ||
+	    (auth->password_len > OCPP_AUTH_PASSWORD_MAX_LEN)) {
+		return -EINVAL;
+	}
+
+	cred_len = user_len + 1U + auth->password_len;
+	b64_len = 4U * ((cred_len + 2U) / 3U);
+	if (hdr_len < (prefix_len + b64_len + sizeof(OCPP_AUTH_HDR_SUFFIX))) {
+		return -ENOMEM;
+	}
+
+	(void)memcpy(cred, (const uint8_t *)auth->username, user_len);
+	cred[user_len] = (uint8_t)':';
+	(void)memcpy(&cred[user_len + 1U], auth->password, auth->password_len);
+
+	(void)memcpy(hdr, OCPP_AUTH_HDR_PREFIX, prefix_len);
+	ret = base64_encode((uint8_t *)&hdr[prefix_len], b64_len + 1U, &b64_len,
+			    cred, cred_len);
+	if (ret < 0) {
+		hdr[0] = '\0';
+		return ret;
+	}
+
+	(void)memcpy(&hdr[prefix_len + b64_len], OCPP_AUTH_HDR_SUFFIX,
+		     sizeof(OCPP_AUTH_HDR_SUFFIX));
+
+	return 0;
+}
+#endif /* CONFIG_OCPP_BASIC_AUTH */
+
 static int ocpp_connect_to_cs(struct ocpp_info *ctx)
 {
 	int ret;
@@ -152,9 +244,19 @@ static int ocpp_connect_to_cs(struct ocpp_info *ctx)
 #endif
 	}
 
+	/* The websocket sends its close frame on tcpsock, so drop it before
+	 * the fd is closed and handed out again to the new socket.
+	 */
+	k_mutex_lock(&ui->ws_txlock, K_FOREVER);
+	if (ui->wssock >= 0) {
+		websocket_disconnect(ui->wssock);
+		ui->wssock = -1;
+	}
+
 	if (ui->tcpsock >= 0) {
 		zsock_close(ui->tcpsock);
 	}
+	k_mutex_unlock(&ui->ws_txlock);
 
 #if defined(CONFIG_NET_SOCKETS_SOCKOPT_TLS)
 	ui->tcpsock = zsock_socket(ui->csi.sa_family, NET_SOCK_STREAM, NET_IPPROTO_TLS_1_3);
@@ -197,17 +299,18 @@ static int ocpp_connect_to_cs(struct ocpp_info *ctx)
 		return ret;
 	}
 
-	if (ui->wssock >= 0) {
-		websocket_disconnect(ui->wssock);
-		ui->wssock = -1;
-	}
-
 	if (ui->wssock < 0) {
 		char buf[128];
 		char const *optional_hdr[] = {
 					"Sec-WebSocket-Protocol: ocpp1.6\r\n",
+					NULL,
 					NULL };
 
+#if defined(CONFIG_OCPP_BASIC_AUTH)
+		if (ui->auth_hdr[0] != '\0') {
+			optional_hdr[1] = ui->auth_hdr;
+		}
+#endif
 		snprintk(buf, sizeof(buf), "%s:%u", ui->csi.cs_ip, ui->csi.port);
 		config.url = ui->csi.ws_url;
 		config.host = buf;
@@ -222,7 +325,9 @@ static int ocpp_connect_to_cs(struct ocpp_info *ctx)
 			LOG_ERR("Websocket connect fail %d", ret);
 			return ret;
 		}
+		k_mutex_lock(&ui->ws_txlock, K_FOREVER);
 		ui->wssock = ret;
+		k_mutex_unlock(&ui->ws_txlock);
 	}
 
 	LOG_DBG("WS connect success %d", ui->wssock);
@@ -300,8 +405,8 @@ static void ocpp_internal_handler(void *p1, void *p2, void *p3)
 					bool active;
 
 					io.meter_val.mes = i;
-					ret = ctx->cb(OCPP_USR_GET_METER_VALUE,
-						      &io, ctx->user_data);
+					ret = ocpp_notify_user(ctx, OCPP_USR_GET_METER_VALUE,
+							       &io);
 					if (ret < 0) {
 						continue;
 					}
@@ -343,15 +448,15 @@ static void ocpp_internal_handler(void *p1, void *p2, void *p3)
 			break;
 
 		case PDU_REMOTE_START_TRANSACTION:
-			ctx->cb(OCPP_USR_START_CHARGING, &msg.usr, ctx->user_data);
+			ocpp_notify_user(ctx, OCPP_USR_START_CHARGING, &msg.usr);
 			break;
 
 		case PDU_REMOTE_STOP_TRANSACTION:
-			ctx->cb(OCPP_USR_STOP_CHARGING, &msg.usr, ctx->user_data);
+			ocpp_notify_user(ctx, OCPP_USR_STOP_CHARGING, &msg.usr);
 			break;
 
 		case PDU_UNLOCK_CONNECTOR:
-			ctx->cb(OCPP_USR_UNLOCK_CONNECTOR, &msg.usr, ctx->user_data);
+			ocpp_notify_user(ctx, OCPP_USR_UNLOCK_CONNECTOR, &msg.usr);
 			break;
 
 		default:
@@ -375,7 +480,6 @@ static void ocpp_session_set_resp(struct ocpp_info *ctx, struct ocpp_session *sh
 
 static int ocpp_process_server_msg(struct ocpp_info *ctx)
 {
-	ocpp_msg_fp_t fn;
 	struct ocpp_session *sh = NULL;
 	struct ocpp_upstream_info *ui = &ctx->ui;
 	char *buf, *tmp;
@@ -413,8 +517,6 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 		return -EINVAL;
 	}
 
-	fn = ctx->pfn[pdu];
-
 	switch (pdu) {
 	char skey[CISTR50 + 1];
 
@@ -422,7 +524,7 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 	{
 		struct boot_notif binfo;
 
-		ret = fn(ui->recv_buf, &binfo);
+		ret = ctx->pfn->bootnotif(ui->recv_buf, &binfo);
 		if (ret == 0 && sh != NULL) {
 			ocpp_session_set_resp(ctx, sh, binfo.status, NULL);
 			ctx->hb_sec = binfo.interval;
@@ -438,7 +540,7 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 			break;
 		}
 
-		ret = fn(ui->recv_buf, &idinfo);
+		ret = ctx->pfn->authorize(ui->recv_buf, &idinfo);
 		if (ret == 0) {
 			ocpp_session_set_resp(ctx, sh, idinfo.auth_status, NULL);
 		}
@@ -451,7 +553,7 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 			break;
 		}
 
-		ret = fn(ui->recv_buf, &idtxn, &idinfo);
+		ret = ctx->pfn->start_txn(ui->recv_buf, &idtxn, &idinfo);
 		if (ret == 0) {
 			ocpp_session_set_resp(ctx, sh, idinfo.auth_status, &idtxn);
 		}
@@ -460,7 +562,7 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 	case PDU_GET_CONFIGURATION:
 		memset(skey, 0, sizeof(skey));
 
-		ret = fn(ui->recv_buf, skey);
+		ret = ctx->pfn->getconfig(ui->recv_buf, skey);
 		if (ret != 0) {
 			break;
 		}
@@ -483,7 +585,7 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 		char sval[CISTR500 + 1] = {0};
 
 		memset(skey, 0, sizeof(skey));
-		ret = fn(ui->recv_buf, skey, sval);
+		ret = ctx->pfn->changeconfig(ui->recv_buf, skey, sval);
 		if (ret < 0) {
 			break;
 		}
@@ -499,8 +601,8 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 		memset(&msg, 0, OCPP_INTERNAL_MSG_SIZE);
 		msg.msgtype = PDU_REMOTE_START_TRANSACTION;
 
-		ret = fn(ui->recv_buf, &msg.usr.start_charge.id_con,
-			 msg.usr.start_charge.idtag);
+		ret = ctx->pfn->remote_start_txn(ui->recv_buf, &msg.usr.start_charge.id_con,
+						 msg.usr.start_charge.idtag);
 		if (ret < 0) {
 			break;
 		}
@@ -512,7 +614,7 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 		memset(&msg, 0, OCPP_INTERNAL_MSG_SIZE);
 		msg.msgtype = PDU_REMOTE_STOP_TRANSACTION;
 
-		ret = fn(ui->recv_buf, &idtxn);
+		ret = ctx->pfn->remote_stop_txn(ui->recv_buf, &idtxn);
 		if (ret < 0) {
 			break;
 		}
@@ -524,12 +626,43 @@ static int ocpp_process_server_msg(struct ocpp_info *ctx)
 		memset(&msg, 0, OCPP_INTERNAL_MSG_SIZE);
 		msg.msgtype = PDU_UNLOCK_CONNECTOR;
 
-		ret = fn(ui->recv_buf, &msg.usr.unlock_con.id_con);
+		ret = ctx->pfn->unlock_connector(ui->recv_buf, &msg.usr.unlock_con.id_con);
 		if (ret < 0) {
 			break;
 		}
 
 		ocpp_unlock_connector(ctx, &msg, uid);
+		break;
+
+	case PDU_RESET:
+		memset(&msg, 0, OCPP_INTERNAL_MSG_SIZE);
+		msg.msgtype = PDU_RESET;
+
+		ret = ctx->pfn->reset(ui->recv_buf, &msg.usr.reset.type);
+		ocpp_reset(ctx, ret < 0 ? NULL : &msg, uid);
+		break;
+
+	case PDU_CHANGE_AVAILABILITY:
+		memset(&msg, 0, OCPP_INTERNAL_MSG_SIZE);
+		msg.msgtype = PDU_CHANGE_AVAILABILITY;
+
+		ret = ctx->pfn->change_availability(ui->recv_buf, &msg.usr.change_avail.id_con,
+						    &msg.usr.change_avail.type);
+		ocpp_change_availability(ctx, ret < 0 ? NULL : &msg, uid);
+		break;
+
+	case PDU_CLEAR_CACHE:
+		ocpp_clear_cache(ctx, uid);
+		break;
+
+	case PDU_DATA_TRANSFER:
+		memset(&msg, 0, OCPP_INTERNAL_MSG_SIZE);
+		msg.msgtype = PDU_DATA_TRANSFER;
+
+		ret = ctx->pfn->data_transfer(ui->recv_buf, &msg.usr.data_transfer.vendor_id,
+					      &msg.usr.data_transfer.msg_id,
+					      &msg.usr.data_transfer.data);
+		ocpp_data_transfer(ctx, ret < 0 ? NULL : &msg, uid);
 		break;
 
 	case PDU_METER_VALUES:
@@ -549,6 +682,8 @@ static void ocpp_wsreader(void *p1, void *p2, void *p3)
 	struct ocpp_info *ctx = p1;
 	struct ocpp_upstream_info *ui = &ctx->ui;
 	struct zsock_pollfd tcpfd;
+	union ocpp_keyval *val;
+	int64_t last_ping = 0;
 	int ret;
 	uint8_t retry_cnt = 0;
 
@@ -566,9 +701,26 @@ static void ocpp_wsreader(void *p1, void *p2, void *p3)
 				if (ret != 0) {
 					continue;
 				}
+				last_ping = k_uptime_get();
 			} else {
 				/* delay reconnection attempt */
 				k_msleep(200);
+				continue;
+			}
+		}
+
+		/* Keep the link alive with a websocket ping at the configured
+		 * interval. An idle connection can be dropped silently by a NAT
+		 * or the server, and poll() does not report that. A failed ping
+		 * tells us the link is gone so we can reconnect.
+		 */
+		val = ocpp_get_key_val(CFG_WEBSOCK_PING_INTERVAL);
+		if (val != NULL && val->ival > 0 &&
+		    (k_uptime_get() - last_ping) >= ((int64_t)val->ival * MSEC_PER_SEC)) {
+			ret = ocpp_ws_send(ctx, NULL, 0, WEBSOCKET_OPCODE_PING, 100);
+			last_ping = k_uptime_get();
+			if (ret < 0) {
+				ctx->is_cs_offline = true;
 				continue;
 			}
 		}
@@ -606,9 +758,8 @@ static void ocpp_wsreader(void *p1, void *p2, void *p3)
 			}
 
 			if (msg_type & WEBSOCKET_FLAG_PING) {
-				websocket_send_msg(ctx->ui.wssock, NULL, 0,
-						   WEBSOCKET_OPCODE_PONG, true,
-						   true, 100);
+				ocpp_ws_send(ctx, NULL, 0,
+					     WEBSOCKET_OPCODE_PONG, 100);
 			} else if (msg_type & WEBSOCKET_FLAG_CLOSE) {
 				ctx->is_cs_offline = true;
 			} else {
@@ -627,8 +778,24 @@ static void ocpp_wsreader(void *p1, void *p2, void *p3)
 int ocpp_upstream_init(struct ocpp_info *ctx, struct ocpp_cs_info *csi)
 {
 	struct ocpp_upstream_info *ui = &ctx->ui;
+#if defined(CONFIG_OCPP_BASIC_AUTH)
+	int ret;
+#endif
 
 	LOG_INF("upstream init");
+
+#if defined(CONFIG_OCPP_BASIC_AUTH)
+	ret = ocpp_basic_auth_hdr(&csi->auth, ui->auth_hdr, sizeof(ui->auth_hdr));
+	if (ret < 0) {
+		LOG_ERR("Failed to set the basic authentication: %d", ret);
+		return ret;
+	}
+#else
+	if (csi->auth.username != NULL) {
+		LOG_ERR("Basic authentication needs CONFIG_OCPP_BASIC_AUTH");
+		return -ENOTSUP;
+	}
+#endif
 
 	ui->csi.ws_url = strdup(csi->ws_url);
 	ui->csi.cs_ip = strdup(csi->cs_ip);
@@ -643,6 +810,7 @@ int ocpp_upstream_init(struct ocpp_info *ctx, struct ocpp_cs_info *csi)
 	ui->tcpsock = -1;
 
 	k_mutex_init(&ui->ws_sndlock);
+	k_mutex_init(&ui->ws_txlock);
 	k_poll_signal_init(&ui->ws_rspsig);
 	ui->wssock = -1;
 
@@ -807,6 +975,7 @@ int ocpp_init(struct ocpp_cp_info *cpi,
 
 	gctx = ctx;
 	k_mutex_init(&ctx->ilock);
+	k_mutex_init(&ctx->cblock);
 	sys_slist_init(&ctx->slist);
 	ocpp_parser_init(&ctx->cfn, &ctx->pfn);
 

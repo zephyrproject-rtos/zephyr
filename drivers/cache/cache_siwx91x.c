@@ -6,31 +6,39 @@
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/cache.h>
 #include <zephyr/sys/barrier.h>
-
-#include "rsi_pll.h"
+#include <zephyr/sys/sys_io.h>
 
 /*
  * The SiWx91x has an external AHB instruction cache for the QSPI flash. It
- * has no data cache. The cache clock is controlled via the M4CLK set/clear
- * register pair. There is no dedicated invalidate command: toggling the clock
- * gate implicitly clears all cached lines.
+ * has no data cache. While the cache is disabled, instruction fetches bypass
+ * it. There is no dedicated invalidate command: disabling and re-enabling the
+ * cache clears all cached lines.
  */
+#define ICACHE_CTRL_REG    0x20280014UL
+#define ICACHE_CTRL_ENABLE BIT(0)
+
+static struct k_spinlock lock;
 
 static bool icache_is_enabled(void)
 {
-	return !!(M4CLK->CLK_ENABLE_SET_REG3 & ICACHE_ENABLE);
+	return (sys_read32(ICACHE_CTRL_REG) & ICACHE_CTRL_ENABLE) != 0U;
 }
 
 /* Instruction cache */
 
 void cache_instr_enable(void)
 {
-	M4CLK->CLK_ENABLE_SET_REG3 = ICACHE_ENABLE;
+	K_SPINLOCK(&lock) {
+		sys_set_bits(ICACHE_CTRL_REG, ICACHE_CTRL_ENABLE);
+	}
+	barrier_isync_fence_full();
 }
 
 void cache_instr_disable(void)
 {
-	M4CLK->CLK_ENABLE_CLEAR_REG3 = ICACHE_ENABLE;
+	K_SPINLOCK(&lock) {
+		sys_clear_bits(ICACHE_CTRL_REG, ICACHE_CTRL_ENABLE);
+	}
 	barrier_isync_fence_full();
 }
 
@@ -42,20 +50,19 @@ int cache_instr_flush_all(void)
 
 int cache_instr_invd_all(void)
 {
-	if (!icache_is_enabled()) {
-		return -EAGAIN;
-	}
+	int ret = 0;
 
-	/*
-	 * Toggle the clock gate to clear all cached lines. The cache restarts
-	 * empty after re-enabling. Follow with an ISB to flush the Cortex-M4
-	 * instruction pipeline.
-	 */
-	M4CLK->CLK_ENABLE_CLEAR_REG3 = ICACHE_ENABLE;
-	M4CLK->CLK_ENABLE_SET_REG3 = ICACHE_ENABLE;
+	K_SPINLOCK(&lock) {
+		if (icache_is_enabled()) {
+			sys_clear_bits(ICACHE_CTRL_REG, ICACHE_CTRL_ENABLE);
+			sys_set_bits(ICACHE_CTRL_REG, ICACHE_CTRL_ENABLE);
+		} else {
+			ret = -EAGAIN;
+		}
+	}
 	barrier_isync_fence_full();
 
-	return 0;
+	return ret;
 }
 
 int cache_instr_flush_and_invd_all(void)

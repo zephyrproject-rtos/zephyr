@@ -16,7 +16,9 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_IPV4_ROUTE_LOG_LEVEL);
 
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/net_context.h>
 #include <zephyr/net/net_ip.h>
+#include <zephyr/net/virtual.h>
 
 #include "route_ipv4.h"
 #include "arp.h"
@@ -44,6 +46,14 @@ static struct net_in_addr onlink_input_dest = { .s4_addr = { 192, 0, 3, 60 } };
 static struct net_in_addr offlink_dest_addr = { .s4_addr = { 203, 0, 113, 200 } };
 static struct net_in_addr onlink_same_iface_dest = { .s4_addr = { 192, 0, 2, 50 } };
 static struct net_in_addr my_subnet_bcast = { .s4_addr = { 192, 0, 2, 255 } };
+/* Tunnel subnet of the VPN interface, and an off-link address (for example the VPN
+ * peer endpoint) that shares a longer prefix with the tunnel address than with the
+ * addresses of the Ethernet interfaces.
+ */
+static struct net_in_addr vpn_addr = { .s4_addr = { 10, 77, 0, 20 } };
+static struct net_in_addr vpn_peer_addr = { .s4_addr = { 10, 77, 0, 1 } };
+static struct net_in_addr vpn_endpoint_addr = { .s4_addr = { 11, 0, 0, 1 } };
+static struct net_in_addr my_subnet_bcast_alt = { .s4_addr = { 192, 0, 3, 255 } };
 static struct net_eth_addr onlink_input_lladdr = { { 0x02, 0x00, 0x5e, 0x00, 0x53, 0x60 } };
 static struct net_eth_addr onlink_same_iface_lladdr = { { 0x02, 0x00, 0x5e, 0x00, 0x53, 0x50 } };
 static struct net_eth_addr gateway_lladdr = { { 0x02, 0x00, 0x5e, 0x00, 0x53, 0x10 } };
@@ -51,6 +61,7 @@ static struct net_eth_addr gateway_lladdr_alt = { { 0x02, 0x00, 0x5e, 0x00, 0x53
 
 static struct net_if *my_iface;
 static struct net_if *my_iface_alt;
+static struct net_if *vpn_iface;
 static struct net_route_entry *route_entry;
 static struct net_in_addr sent_ll_resolve_addr;
 static bool sent_ll_resolve_addr_set;
@@ -241,7 +252,7 @@ static struct net_route_test net_route_data_alt = {
 	.mac_addr = { 0x00U, 0x00U, 0x5EU, 0x00U, 0x53U, 0x02U },
 };
 
-static const struct ethernet_api net_route_if_api = {
+static DEVICE_API(ethernet, net_route_if_api) = {
 	.iface_api.init = net_route_iface_init,
 	.send = tester_send,
 };
@@ -262,6 +273,35 @@ NET_DEVICE_INIT_INSTANCE(net_route_test_alt, "net_route_test_alt", host_alt,
 			 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
 			 &net_route_if_api, _ETH_L2_LAYER,
 			 _ETH_L2_CTX_TYPE, 127);
+
+static void vpn_iface_init(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+}
+
+static enum virtual_interface_caps vpn_get_capabilities(struct net_if *iface)
+{
+	ARG_UNUSED(iface);
+
+	return VIRTUAL_INTERFACE_VPN;
+}
+
+static int vpn_send(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+
+	return -ENOTSUP;
+}
+
+static DEVICE_API(virtual_interface, vpn_iface_api) = {
+	.iface_api.init = vpn_iface_init,
+	.get_capabilities = vpn_get_capabilities,
+	.send = vpn_send,
+};
+
+NET_VIRTUAL_INTERFACE_INIT(net_route_test_vpn, "net_route_test_vpn", NULL, NULL, NULL, NULL,
+			   CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &vpn_iface_api, NET_IPV4_MTU);
 
 static void test_init(void)
 {
@@ -285,6 +325,9 @@ static void test_init(void)
 	zassert_true(net_if_ipv4_set_netmask_by_addr(my_iface_alt, &my_addr_alt,
 						     &iface_netmask),
 		     "Cannot set alt IPv4 netmask");
+
+	vpn_iface = net_if_lookup_by_dev(DEVICE_GET(net_route_test_vpn));
+	zassert_not_null(vpn_iface, "VPN interface is NULL");
 
 	for (int i = 0; i < MAX_ROUTES; i++) {
 		dest_addresses[i].s4_addr[0] = 203U;
@@ -688,6 +731,60 @@ static void test_route_ipv4_select_src_iface_uses_explicit_route(void)
 	net_if_ipv4_set_gw(my_iface, net_ipv4_unspecified_address());
 
 	zassert_ok(net_route_ipv4_del(route), "Selection route del failed");
+}
+
+static void test_route_ipv4_select_src_vpn_iface(void)
+{
+	const struct net_in_addr *src_addr;
+	struct net_route_entry *route;
+	struct net_if_addr *ifaddr;
+	struct net_if *iface;
+
+	if (!net_if_is_up(vpn_iface)) {
+		zassert_ok(net_if_up(vpn_iface), "Cannot take VPN interface up");
+	}
+
+	ifaddr = net_if_ipv4_addr_add(vpn_iface, &vpn_addr, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Cannot add VPN IPv4 address");
+	ifaddr->addr_state = NET_ADDR_PREFERRED;
+	zassert_true(net_if_ipv4_set_netmask_by_addr(vpn_iface, &vpn_addr, &iface_netmask),
+		     "Cannot set VPN IPv4 netmask");
+
+	/* Neither a route nor a default router covers the destination, so
+	 * the tunnel address must not be selected for it.
+	 */
+	src_addr = net_if_ipv4_select_src_addr(NULL, &vpn_endpoint_addr);
+	zassert_false(src_addr == net_ipv4_unspecified_address(),
+		      "Source address selection failed");
+	zassert_false(net_ipv4_addr_cmp(src_addr, &vpn_addr),
+		      "Tunnel address selected for an off-link destination");
+
+	iface = net_if_ipv4_select_src_iface(&vpn_endpoint_addr);
+	zassert_not_equal(iface, vpn_iface, "VPN interface selected for an off-link destination");
+
+	/* The tunnel subnet is still reached through the VPN interface */
+	src_addr = net_if_ipv4_select_src_addr(NULL, &vpn_peer_addr);
+	zassert_true(net_ipv4_addr_cmp(src_addr, &vpn_addr),
+		     "Tunnel address not selected for the tunnel subnet");
+
+	iface = net_if_ipv4_select_src_iface(&vpn_peer_addr);
+	zassert_equal_ptr(iface, vpn_iface, "VPN interface not selected for the tunnel subnet");
+
+	/* An explicit route through the VPN interface still selects it */
+	route = net_route_ipv4_add(vpn_iface, &vpn_endpoint_addr, 32, NULL,
+				   NET_ROUTE_INFINITE_LIFETIME, NET_ROUTE_PREFERENCE_HIGH);
+	zassert_not_null(route, "VPN route add failed");
+
+	src_addr = net_if_ipv4_select_src_addr(NULL, &vpn_endpoint_addr);
+	zassert_true(net_ipv4_addr_cmp(src_addr, &vpn_addr),
+		     "Tunnel address not selected for a route through the VPN");
+
+	iface = net_if_ipv4_select_src_iface(&vpn_endpoint_addr);
+	zassert_equal_ptr(iface, vpn_iface,
+			  "VPN interface not selected for a route through the VPN");
+
+	zassert_ok(net_route_ipv4_del(route), "VPN route del failed");
+	zassert_true(net_if_ipv4_addr_rm(vpn_iface, &vpn_addr), "Cannot remove VPN IPv4 address");
 }
 
 static void test_route_ipv4_forward_packet_between_ifaces(void)
@@ -1199,6 +1296,117 @@ static void test_route_ipv4_input_bcast_not_routed(void)
 	zassert_false(routed_pkt_sent(), "Broadcast packet must not be re-sent");
 }
 
+static void test_route_ipv4_send_other_iface_bcast_not_looped_back(void)
+{
+	struct net_ipv4_hdr *hdr;
+	struct net_pkt *pkt;
+
+	reset_send_state();
+
+	pkt = net_pkt_alloc_with_buffer(my_iface, sizeof(struct net_ipv4_hdr),
+					NET_AF_INET, 0, K_NO_WAIT);
+	zassert_not_null(pkt, "Packet alloc failed");
+
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IP);
+
+	hdr = (struct net_ipv4_hdr *)net_buf_add(pkt->buffer, sizeof(struct net_ipv4_hdr));
+	zassert_not_null(hdr, "Cannot reserve IPv4 header");
+
+	hdr->ttl = 2U;
+	net_ipv4_addr_copy_raw(hdr->src, my_addr.s4_addr);
+	net_ipv4_addr_copy_raw(hdr->dst, my_subnet_bcast_alt.s4_addr);
+
+	(void)net_linkaddr_set(net_pkt_lladdr_src(pkt), net_if_get_link_addr(my_iface)->addr,
+			       sizeof(struct net_eth_addr));
+	(void)net_linkaddr_set(net_pkt_lladdr_dst(pkt),
+			       (const uint8_t *)net_eth_broadcast_addr(),
+			       sizeof(struct net_eth_addr));
+
+	zassert_ok(net_send_data(pkt), "Packet send failed");
+
+	/* The destination is the subnet broadcast of my_iface_alt, which is a
+	 * different interface than the one used for sending. The packet must
+	 * go out on the wire and must not be looped back to the local stack.
+	 */
+	zassert_true(sent_pkt_seen, "Packet to other interface's broadcast was looped back");
+	zassert_equal_ptr(sent_iface, my_iface, "Packet was sent via wrong interface");
+
+	net_arp_clear_cache(my_iface);
+}
+
+static void test_route_ipv4_send_bcast_of_other_iface_unicast_looped_back(void)
+{
+	/* 192.0.3.255 is the subnet broadcast of my_iface_alt, but here it is a
+	 * unicast address of my_iface on a wider subnet.
+	 */
+	struct net_in_addr host_addr = { .s4_addr = { 192, 0, 3, 255 } };
+	struct net_in_addr wide_mask = { .s4_addr = { 255, 255, 0, 0 } };
+	struct net_if_addr *ifaddr;
+	struct net_ipv4_hdr *hdr;
+	struct net_pkt *pkt;
+
+	ifaddr = net_if_ipv4_addr_add(my_iface, &host_addr, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "Cannot add address");
+	zassert_true(net_if_ipv4_set_netmask_by_addr(my_iface, &host_addr, &wide_mask),
+		     "Cannot set netmask");
+
+	reset_send_state();
+
+	pkt = net_pkt_alloc_with_buffer(my_iface, sizeof(struct net_ipv4_hdr),
+					NET_AF_INET, 0, K_NO_WAIT);
+	zassert_not_null(pkt, "Packet alloc failed");
+
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IP);
+
+	hdr = (struct net_ipv4_hdr *)net_buf_add(pkt->buffer, sizeof(struct net_ipv4_hdr));
+	zassert_not_null(hdr, "Cannot reserve IPv4 header");
+
+	hdr->ttl = 2U;
+	net_ipv4_addr_copy_raw(hdr->src, my_addr.s4_addr);
+	net_ipv4_addr_copy_raw(hdr->dst, host_addr.s4_addr);
+
+	(void)net_linkaddr_set(net_pkt_lladdr_src(pkt), net_if_get_link_addr(my_iface)->addr,
+			       sizeof(struct net_eth_addr));
+	(void)net_linkaddr_set(net_pkt_lladdr_dst(pkt),
+			       (const uint8_t *)net_eth_broadcast_addr(),
+			       sizeof(struct net_eth_addr));
+
+	zassert_ok(net_send_data(pkt), "Packet send failed");
+
+	zassert_false(sent_pkt_seen, "Packet to own unicast address was sent on the wire");
+
+	zassert_true(net_if_ipv4_addr_rm(my_iface, &host_addr), "Cannot remove address");
+}
+
+static void test_route_ipv4_connect_other_iface_bcast_no_next_hop(void)
+{
+	struct net_sockaddr_in local = {
+		.sin_family = NET_AF_INET,
+		.sin_addr = my_addr,
+	};
+	struct net_sockaddr_in remote = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(4242),
+		.sin_addr = my_subnet_bcast_alt,
+	};
+	struct net_context *ctx;
+
+	zassert_ok(net_context_get(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP, &ctx),
+		   "Cannot get context");
+	zassert_ok(net_context_bind(ctx, (struct net_sockaddr *)&local, sizeof(local)),
+		   "Cannot bind context");
+
+	/* my_iface has no gateway, and the broadcast address of my_iface_alt is
+	 * not turned around by check_ip(), so connect() must report that there is
+	 * no next hop.
+	 */
+	zassert_equal(net_context_connect(ctx, (struct net_sockaddr *)&remote, sizeof(remote),
+					  NULL, K_NO_WAIT, NULL),
+		      -ENETUNREACH, "Connect to other interface's broadcast should fail");
+
+	net_context_put(ctx);
+}
+
 ZTEST(route_test_suite, test_route)
 {
 	test_init();
@@ -1222,12 +1430,16 @@ ZTEST(route_test_suite, test_route)
 	test_route_ipv4_input_onlink_same_iface();
 	test_route_ipv4_input_default_router();
 	test_route_ipv4_input_bcast_not_routed();
+	test_route_ipv4_send_other_iface_bcast_not_looped_back();
+	test_route_ipv4_send_bcast_of_other_iface_unicast_looped_back();
+	test_route_ipv4_connect_other_iface_bcast_no_next_hop();
 	test_route_ipv4_default_route();
 	test_route_ipv4_packet_arp_handoff();
 	test_route_ipv4_packet_without_iface();
 	test_route_ipv4_packet_multi_iface();
 	test_route_ipv4_host_route_overrides_normal_iface();
 	test_route_ipv4_select_src_iface_uses_explicit_route();
+	test_route_ipv4_select_src_vpn_iface();
 	test_route_ipv4_forward_ttl_expired_drops();
 	test_route_ipv4_forward_packet_between_ifaces();
 	test_route_ipv4_forward_hdr_options();

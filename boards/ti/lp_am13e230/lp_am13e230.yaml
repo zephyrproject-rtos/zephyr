@@ -6,4 +6,11 @@ toolchain:
   - zephyr
 ram: 96
 flash: 512
+supported:
+  - dma
+  - gpio
+  - hwinfo
+  - watchdog
+  - opamp
+  - uart
 vendor: ti

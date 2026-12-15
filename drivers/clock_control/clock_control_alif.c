@@ -20,11 +20,19 @@
 #include <zephyr/sys/__assert.h>
 #include <zephyr/sys/device_mmio.h>
 #include <zephyr/dt-bindings/clock/alif-clocks-common.h>
+#if defined(CONFIG_SOC_FAMILY_BALLETTO)
+#include <zephyr/dt-bindings/clock/alif-balletto-clocks.h>
+#else
+#include <zephyr/dt-bindings/clock/alif-ensemble-clocks.h>
+#endif
 
 LOG_MODULE_REGISTER(alif_clock_control, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
 #define DEV_CFG(dev)  ((const struct alif_clock_control_config *)(dev)->config)
 #define DEV_DATA(dev) ((struct alif_clock_control_data *)(dev)->data)
+
+/* Clock Enable Register */
+#define CGU_CLK_ENA 0x14
 
 /**
  * @brief Alif clock controller data structure
@@ -80,6 +88,37 @@ struct alif_clock_control_config {
 #define ALIF_CLOCK_50M_FREQ          MHZ(50)
 /* 100M_CLK, a fixed division of the system PLL output */
 #define ALIF_CLOCK_100M_FREQ         MHZ(100)
+/* 400M_CLK, a fixed division of the system PLL output */
+#define ALIF_CLOCK_400M_FREQ         MHZ(400)
+/* HFOSC clock, Fixed to 38.4 MHz */
+#define ALIF_CLOCK_HFOSC_FREQ        KHZ(38400)
+/* 25M_CLK, a fixed division of the 100M_CLK */
+#define ALIF_CLOCK_25M_FREQ          MHZ(25)
+/* 266M_CLK, the 800 MHz PLL_CLK1 output divided by three */
+#define ALIF_CLOCK_266M_FREQ         (MHZ(800) / 3U)
+/* APSS_CLK, the CPUPLL_CLK output */
+#define ALIF_CLOCK_APSS_FREQ         MHZ(800)
+/* RTSS_HP_CLK, the ES0 PLL mux output */
+#define ALIF_CLOCK_RTSS_HP_FREQ      MHZ(400)
+/* RTSS_HE_CLK and PERIPH_CLK, the ES1 PLL mux output */
+#define ALIF_CLOCK_RTSS_HE_FREQ      MHZ(160)
+/* 76M8_CLK, the HFXO output doubled */
+#define ALIF_CLOCK_76M8_FREQ         KHZ(76800)
+/* USB_CLK, a fixed division of PLL_CLK1 */
+#define ALIF_CLOCK_USB_FREQ          MHZ(20)
+/* 10M_CLK, a fixed division of PLL_CLK1 */
+#define ALIF_CLOCK_10M_FREQ          MHZ(10)
+/*
+ * PLL outputs and the system reference clock, whose rates differ between
+ * SoC families. A family without the clock has no node and yields 0.
+ */
+#define ALIF_CLOCK_PLL_CLK1_FREQ     DT_PROP_OR(DT_NODELABEL(pll_clk1), clock_frequency, 0)
+#define ALIF_CLOCK_PLL_CLK2_FREQ     DT_PROP_OR(DT_NODELABEL(pll_clk2), clock_frequency, 0)
+#define ALIF_CLOCK_SYST_REFCLK_FREQ  DT_PROP_OR(DT_NODELABEL(syst_refclk), clock_frequency, 0)
+
+/* CLK_ENA bit gating a parent clock, or 0 for a parent clock without one */
+#define ALIF_CLK_ENA_BIT(parent_clk)                                               \
+	(((parent_clk) < ALIF_PARENT_CLK_UNGATED_BASE) ? BIT(parent_clk) : 0U)
 
 /*
  * Clock Configuration Field Extraction Macros
@@ -87,8 +126,7 @@ struct alif_clock_control_config {
  * These macros extract specific fields from the 32-bit clock ID encoded
  * using ALIF_CLK_CFG() in the device tree. The encoding layout is:
  *
- *   Bit   31:    Reserved for future use
- *   Bits  30-26: Input clock source identifier (0-31)
+ *   Bits  31-26: Input clock source identifier (0-63)
  *   Bits  25-21: Clock source bit position (0-31)
  *   Bits  20-19: Clock source mask width (0-3, 0=no source select)
  *   Bits  18-17: Clock source value (0-3)
@@ -157,7 +195,7 @@ struct alif_clock_control_config {
 /**
  * @brief Extract parent clock source from encoded clock ID
  * @param id Clock ID from device tree (encoded with ALIF_CLK_CFG)
- * @return Parent clock source identifier (0-31, see ALIF_PARENT_CLK_*)
+ * @return Parent clock source identifier (0-63, see ALIF_PARENT_CLK_*)
  */
 #define ALIF_CLOCK_CFG_PARENT_CLK(id) \
 	(((id) >> ALIF_CLOCK_PARENT_CLK_SHIFT) & ALIF_CLOCK_PARENT_CLK_MASK)
@@ -217,7 +255,7 @@ static mem_addr_t alif_get_clk_reg_addr(const struct device *dev, uint32_t clk_i
  * @param clock_id Encoded clock ID from device tree
  * @return Clock frequency in Hz, or 0 if unknown
  */
-static uint32_t alif_get_clock_freq(uint32_t clock_id)
+static int alif_get_input_clock_freq(uint32_t clock_id)
 {
 	uint32_t parent_clk = ALIF_CLOCK_CFG_PARENT_CLK(clock_id);
 
@@ -232,14 +270,76 @@ static uint32_t alif_get_clock_freq(uint32_t clock_id)
 		return ALIF_CLOCK_S32K_FREQ;
 	case ALIF_PARENT_CLK_128K:
 		return ALIF_CLOCK_128K_FREQ;
+	case ALIF_PARENT_CLK_ETH_REFCLK:
+		__fallthrough;
 	case ALIF_PARENT_CLK_50M:
 		return ALIF_CLOCK_50M_FREQ;
 	case ALIF_PARENT_CLK_100M:
 		return ALIF_CLOCK_100M_FREQ;
+	case ALIF_PARENT_CLK_400M:
+		return ALIF_CLOCK_400M_FREQ;
+	case ALIF_PARENT_CLK_HFOSC:
+		return ALIF_CLOCK_HFOSC_FREQ;
+	case ALIF_PARENT_CLK_25M:
+		return ALIF_CLOCK_25M_FREQ;
+	case ALIF_PARENT_CLK_266M:
+		return ALIF_CLOCK_266M_FREQ;
+	case ALIF_PARENT_CLK_APSS:
+		return ALIF_CLOCK_APSS_FREQ;
+	case ALIF_PARENT_CLK_RTSS_HP:
+		return ALIF_CLOCK_RTSS_HP_FREQ;
+	case ALIF_PARENT_CLK_RTSS_HE:
+	case ALIF_PARENT_CLK_PERIPH:
+		return ALIF_CLOCK_RTSS_HE_FREQ;
+	case ALIF_PARENT_CLK_76M8:
+		return ALIF_CLOCK_76M8_FREQ;
+	case ALIF_PARENT_CLK_USB:
+		return ALIF_CLOCK_USB_FREQ;
+	case ALIF_PARENT_CLK_10M:
+		return ALIF_CLOCK_10M_FREQ;
+	case ALIF_PARENT_CLK_PLL_CLK1:
+		return ALIF_CLOCK_PLL_CLK1_FREQ;
+	case ALIF_PARENT_CLK_PLL_CLK2:
+		return ALIF_CLOCK_PLL_CLK2_FREQ;
+	case ALIF_PARENT_CLK_SYST_REFCLK:
+		return ALIF_CLOCK_SYST_REFCLK_FREQ;
+	case ALIF_PARENT_CLK_AUDIO_PLL:
+		/* Programmed at runtime, rate not tracked by this driver */
+		__fallthrough;
+	case ALIF_PARENT_GATE_ONLY:
+		return 0;
 	default:
 		__ASSERT(false, "Invalid parent clock: %u", parent_clk);
 		return 0;
 	}
+}
+
+/**
+ * @brief Enable parent clock
+ *
+ * @return 0 on success
+ * @param dev Clock control device
+ * @param clock_id Encoded clock ID from device tree
+ */
+static int alif_enable_parent_clock(const struct device *dev, uint32_t clock_id)
+{
+	mem_addr_t cgu = DEVICE_MMIO_NAMED_GET(dev, cgu);
+	uint32_t parent_clk = ALIF_CLOCK_CFG_PARENT_CLK(clock_id);
+	uint32_t mask = ALIF_CLK_ENA_BIT(parent_clk);
+
+	if (parent_clk == ALIF_PARENT_CLK_25M) {
+		/* Enable 100MHz clock as well, this sources it */
+		mask |= ALIF_CLK_ENA_BIT(ALIF_PARENT_CLK_100M);
+	} else if (parent_clk == ALIF_PARENT_CLK_10M) {
+		/* 10M_CLK shares its gate with USB_CLK where the SoC has one */
+		mask |= ALIF_CLK_ENA_BIT(ALIF_PARENT_CLK_USB);
+	}
+
+	if (mask != 0U) {
+		sys_set_bits(cgu + CGU_CLK_ENA, mask);
+	}
+
+	return 0;
 }
 
 /**
@@ -261,6 +361,12 @@ static int alif_clock_control_on(const struct device *dev,
 	uint32_t clk_id = (uint32_t)sub_system;
 	mem_addr_t reg_addr;
 	uint32_t reg_value;
+	int ret;
+
+	ret = alif_enable_parent_clock(dev, clk_id);
+	if (ret) {
+		return ret;
+	}
 
 	if (!ALIF_CLOCK_CFG_EN_MASK(clk_id) && !ALIF_CLOCK_CFG_SRC_FIELD_WIDTH(clk_id)) {
 		/* Always-on clock with a fixed source, nothing to program */
@@ -321,6 +427,32 @@ static int alif_clock_control_off(const struct device *dev,
 	return 0;
 }
 
+/*
+ * Get a clock subsystem's divider mask and offset.
+ *
+ * @param clk_id Encoded clock ID from device tree
+ * @param div_mask Pointer to store the divider mask
+ * @param div_off Pointer to store the divider offset
+ * @return true if clock has divider, false otherwise
+ */
+static bool alif_clock_control_get_div_info(uint32_t clk_id,
+					    uint32_t *div_mask,
+					    uint32_t *div_off)
+{
+	switch (clk_id) {
+#ifdef CONFIG_SOC_FAMILY_ENSEMBLE
+	case ALIF_CDC200_PIX_SYST_ACLK:
+	case ALIF_CDC200_PIX_CLK_400M:
+		*div_mask = GENMASK(24, 16);
+		*div_off = 16;
+		return true;
+#endif
+	/* Add cases for specific clock IDs if needed */
+	default:
+		return false;
+	}
+}
+
 /**
  * @brief Get the clock rate for a peripheral clock
  *
@@ -336,11 +468,21 @@ static int alif_clock_control_get_rate(const struct device *dev,
 				uint32_t *rate)
 {
 	uint32_t clk_id = (uint32_t)sub_system;
+	int ret, clk_div = 1;
+	uint32_t div_mask, div_off;
 
-	ARG_UNUSED(dev);
+	ret = alif_get_input_clock_freq(clk_id);
+	if (ret < 0) {
+		return ret;
+	}
 
-	*rate = alif_get_clock_freq(clk_id);
-
+	if (alif_clock_control_get_div_info(clk_id, &div_mask, &div_off)) {
+		clk_div = (sys_read32(alif_get_clk_reg_addr(dev, clk_id)) & div_mask) >> div_off;
+	}
+	if (clk_div == 0) {
+		return -EINVAL;
+	}
+	*rate = ret / clk_div;
 	return 0;
 }
 
@@ -375,11 +517,50 @@ static enum clock_control_status
 	return CLOCK_CONTROL_STATUS_OFF;
 }
 
+static int alif_clock_control_set_rate(const struct device *dev,
+			       clock_control_subsys_t sub_system,
+			       clock_control_subsys_rate_t rate)
+{
+	uint32_t clk_id = (uint32_t)sub_system;
+	uint32_t req_rate = (uint32_t)rate;
+	uint32_t curr_rate = 0;
+	uint32_t input_clk, div_mask, div_off, clk_div, reg;
+	mem_addr_t reg_addr;
+
+	/*
+	 * Check current rate first. We ignore the return because
+	 * the divider might not be programmed at boot.
+	 */
+	alif_clock_control_get_rate(dev, sub_system, &curr_rate);
+
+	if (curr_rate == req_rate) {
+		return -EALREADY;
+	}
+
+	if (!alif_clock_control_get_div_info(clk_id, &div_mask, &div_off)) {
+		/* Clock does not have divider */
+		return -ENOTSUP;
+	}
+
+	reg_addr = alif_get_clk_reg_addr(dev, clk_id);
+	input_clk = alif_get_input_clock_freq(clk_id);
+
+	clk_div = DIV_ROUND_CLOSEST(input_clk, req_rate);
+	reg = sys_read32(reg_addr);
+	reg &= ~div_mask;
+	reg |= (clk_div << div_off) & div_mask;
+	sys_write32(reg, reg_addr);
+
+	return 0;
+}
+
+
 static DEVICE_API(clock_control, alif_clock_control_driver_api) = {
 	.on = alif_clock_control_on,
 	.off = alif_clock_control_off,
 	.get_rate = alif_clock_control_get_rate,
 	.get_status = alif_clock_control_get_status,
+	.set_rate = alif_clock_control_set_rate,
 };
 
 /**

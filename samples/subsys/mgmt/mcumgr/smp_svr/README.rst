@@ -163,7 +163,7 @@ included. The ``smp_svr`` sample comes in different flavours.
          :board: beagleconnect_freedom
          :goals: build
          :west-args: --sysbuild
-         :gen-args: -DEXTRA_CONF_FILE="overlay-udp.conf;802154-subg.conf"
+         :gen-args: -DEXTRA_CONF_FILE="udp.conf;802154-subg.conf"
          :compact:
 
       To build the UDP with DTLS sample:
@@ -176,6 +176,12 @@ included. The ``smp_svr`` sample comes in different flavours.
          :west-args: --sysbuild
          :gen-args: -DEXTRA_CONF_FILE="udp-dtls.conf"
          :compact:
+
+      The DTLS server presents the sample certificate from ``certificates``. With
+      :kconfig:option:`CONFIG_MCUMGR_TRANSPORT_UDP_DTLS_CLIENT_AUTH` it also requires a client
+      certificate signed by the CA added to the TLS tag; the sample adds its own self-signed
+      certificate as the CA, so a client that presents the same certificate and key is
+      accepted and any other client is refused.
 
 Flashing the sample image
 *************************

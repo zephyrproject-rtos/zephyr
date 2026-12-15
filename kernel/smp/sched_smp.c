@@ -24,6 +24,18 @@
 #include <usage.h>
 #include <kernel_arch_func.h>
 
+bool z_sched_slice_keeps_current(struct k_thread *curr)
+{
+	struct k_thread *next = runq_best();
+
+	/* _current is not in the run queue; the slice restarts when there
+	 * is no other thread to run.
+	 */
+	ARG_UNUSED(curr);
+
+	return (next == NULL) || z_is_idle_thread_object(next);
+}
+
 static ALWAYS_INLINE struct k_thread *next_up(void)
 {
 	bool ipi_idle_target_rebound = false;
@@ -143,10 +155,10 @@ void *z_get_next_switch_handle(void *interrupted)
 
 		new_thread = next_up();
 
-		z_sched_usage_switch(new_thread);
-
 		if (old_thread != new_thread) {
 			uint8_t  cpu_id;
+
+			z_sched_usage_switch(new_thread);
 
 			z_sched_switch_spin(new_thread);
 			arch_cohere_stacks(old_thread, interrupted, new_thread);
@@ -181,6 +193,10 @@ void *z_get_next_switch_handle(void *interrupted)
 				}
 #endif
 				runq_add(old_thread);
+			}
+		} else {
+			if (IS_ENABLED(CONFIG_SCHED_THREAD_USAGE)) {
+				z_sched_usage_resume();
 			}
 		}
 		old_thread->switch_handle = interrupted;
@@ -262,15 +278,24 @@ void z_smp_halt_remote(struct k_thread *thread, struct _cpu *cpu,
 	 * z_sched_halt_thread_locked() and could not retry on -EAGAIN; an
 	 * in-flight handler on a third CPU may not have run yet
 	 * (it is blocked on the scheduler spinlock and will only
-	 * acquire it after we drop it via the swap/spin above). Wait
-	 * now, outside any lock, before the caller may free the thread
-	 * storage. The handler, when it runs, sees _THREAD_DEAD /
-	 * _THREAD_SUSPENDED and either bails (killed check) or
-	 * no-ops in ready_thread() (z_is_thread_ready() rejects
-	 * suspended threads). After this loop returns, no further
-	 * dereference of thread->base will occur.
+	 * acquire it after we drop it via the swap/spin above). When
+	 * aborting, wait now, outside any lock, before the caller may
+	 * free the thread storage. The handler, when it runs, sees
+	 * _THREAD_DEAD and bails (killed check). After this loop
+	 * returns, no further dereference of thread->base will occur.
+	 *
+	 * A suspended thread keeps its timeout: the target may have
+	 * linked one (k_sleep(), a timed wait) after the suspend was
+	 * requested and before it halted, and suspension must not
+	 * cancel it. If that timeout fires while the thread is
+	 * suspended, ready_thread() leaves the thread alone
+	 * (z_is_thread_ready() rejects suspended threads) and
+	 * k_thread_resume() readies it.
 	 */
-	while (z_try_abort_thread_timeout(thread) == -EAGAIN) {
+	if (terminate) {
+		while (z_try_abort_thread_timeout(thread) == -EAGAIN) {
+			z_wait_thread_timeout_inflight(thread);
+		}
 	}
 }
 

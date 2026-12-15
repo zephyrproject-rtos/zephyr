@@ -50,6 +50,23 @@ tests:
     extra_configs:
       - CONFIG_BT_CTLR_DF=y
       - CONFIG_BT_CTLR_DTM_HCI_DF_IQ_REPORT=y
+  sample.bluetooth.hci_uart.nrf54l15.df:
+    harness: bluetooth
+    platform_allow: nrf54l15dk/nrf54l15/cpuapp
+    integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
+    extra_args: DTC_OVERLAY_FILE=./boards/nrf54l15dk_nrf54l15_cpuapp_df.overlay
+    extra_configs:
+      - CONFIG_BT_CTLR_DF=y
+  sample.bluetooth.hci_uart.nrf54l15.df.iq_report:
+    harness: bluetooth
+    platform_allow: nrf54l15dk/nrf54l15/cpuapp
+    integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
+    extra_args: DTC_OVERLAY_FILE=./boards/nrf54l15dk_nrf54l15_cpuapp_df.overlay
+    extra_configs:
+      - CONFIG_BT_CTLR_DF=y
+      - CONFIG_BT_CTLR_DTM_HCI_DF_IQ_REPORT=y
   sample.bluetooth.hci_uart.nrf5340dk_cpuapp:
     harness: bluetooth
     platform_allow:
@@ -95,3 +112,11 @@ tests:
     harness: bsim
     harness_config:
       bsim_exe_name: samples_bluetooth_hci_uart_prj_conf
+  sample.bluetooth.hci_uart.no_blobs:
+    build_only: true
+    extra_args:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    platform_allow:
+      - esp32_devkitc/esp32/procpu
+      - sltb010a/efr32bg22c224f512im40
+      - xg27_dk2602a/efr32bg27c140f768im40

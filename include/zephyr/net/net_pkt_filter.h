@@ -61,6 +61,16 @@ enum npf_test_type {
 	NPF_TEST_TYPE_ETH_VLAN_TYPE_MATCH,
 	NPF_TEST_TYPE_ETH_VLAN_TYPE_UNMATCH,
 	NPF_TEST_TYPE_LOCAL_IN_MATCH,
+	NPF_TEST_TYPE_UDP_SRC_PORT_MATCH,
+	NPF_TEST_TYPE_UDP_DST_PORT_MATCH,
+	NPF_TEST_TYPE_TCP_SRC_PORT_MATCH,
+	NPF_TEST_TYPE_TCP_DST_PORT_MATCH,
+	NPF_TEST_TYPE_TCP_FLAGS_MATCH,
+	NPF_TEST_TYPE_ICMPV4_MATCH,
+	NPF_TEST_TYPE_ICMPV6_MATCH,
+	NPF_TEST_TYPE_ICMPV4_TYPE_MATCH,
+	NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,
+	NPF_TEST_TYPE_IGMP_MATCH,
 };
 
 #if defined(CONFIG_NET_PKT_FILTER_LOG_LEVEL_DBG) || \
@@ -104,9 +114,9 @@ struct npf_rule_list {
 	struct k_spinlock lock;  /**< Lock protecting the list access */
 };
 
-/** @brief  rule list applied to outgoing packets */
+/** @brief rule list applied to outgoing packets in L2 layer */
 extern struct npf_rule_list npf_send_rules;
-/** @brief rule list applied to incoming packets */
+/** @brief rule list applied to incoming packets in L2 layer */
 extern struct npf_rule_list npf_recv_rules;
 /** @brief rule list applied for local incoming packets */
 extern struct npf_rule_list npf_local_in_recv_rules;
@@ -147,6 +157,42 @@ bool npf_remove_rule(struct npf_rule_list *rules, struct npf_rule *rule);
  * @retval true if at least one rule was removed from the rule list
  */
 bool npf_remove_all_rules(struct npf_rule_list *rules);
+
+/** Type of the packet filter rule. */
+enum npf_rule_type {
+	NPF_RULE_TYPE_UNKNOWN = 0,   /**< Unknown rule type */
+	NPF_RULE_TYPE_SEND,          /**< Rule for outgoing packets */
+	NPF_RULE_TYPE_RECV,          /**< Rule for incoming packets */
+	NPF_RULE_TYPE_LOCAL_IN_RECV, /**< Rule for local incoming packets */
+	NPF_RULE_TYPE_IPV4_RECV,     /**< Rule for IPv4 incoming packets */
+	NPF_RULE_TYPE_IPV6_RECV,     /**< Rule for IPv6 incoming packets */
+};
+
+/**
+ * @typedef npf_rule_cb_t
+ * @brief Callback used while iterating over network packet filter rules.
+ *
+ * @param rule Pointer to current network packet filter rule
+ * @param type Type of the rule (rx, tx, local_in, IPv4 or IPv6)
+ * @param user_data A valid pointer to user data or NULL
+ */
+typedef void (*npf_rule_cb_t)(struct npf_rule *rule,
+			      enum npf_rule_type type,
+			      void *user_data);
+
+/**
+ * @brief Go through all the network packet filter rules and call callback
+ * for each of them.
+ *
+ * @param cb User-supplied callback function to call
+ * @param user_data User specified data
+ */
+void npf_rules_foreach(npf_rule_cb_t cb, void *user_data);
+
+/** @cond INTERNAL_HIDDEN */
+const char *npf_test_get_str(struct npf_test *test, char *buf,
+			     size_t len);
+/** @endcond */
 
 /** @cond INTERNAL_HIDDEN */
 
@@ -244,6 +290,42 @@ bool npf_remove_all_rules(struct npf_rule_list *rules);
 		.tests = { FOR_EACH(Z_NPF_TEST_ADDR, (,), __VA_ARGS__) }, \
 	}
 
+/**
+ * @brief Statically define one packet filter rule that sets the packet priority
+ *
+ * This creates a rule from a variable amount of filter conditions. Unlike a
+ * rule created with NPF_RULE(), it does not determine the fate of the packet:
+ * if all conditions are true, the priority of the packet is set to
+ * @p _priority and the next rule in the list is evaluated.
+ *
+ * A priority rule does not end the evaluation. If no later rule in the list
+ * matches, the packet is dropped, so the list needs a terminating rule such as
+ * @ref npf_default_ok, as in the example below.
+ *
+ * Example:
+ *
+ * @code{.c}
+ *
+ *     static NPF_ETH_TYPE_MATCH(is_ptp, NET_ETH_PTYPE_PTP);
+ *
+ *     static NPF_PRIORITY(priority_nc, NET_PRIORITY_NC, is_ptp);
+ *
+ *     void install_my_filter(void)
+ *     {
+ *         npf_append_recv_rule(&priority_nc);
+ *         npf_append_recv_rule(&npf_default_ok);
+ *     }
+ *
+ * @endcode
+ *
+ * The above would accept all packets and give the PTP packets the network
+ * control priority.
+ *
+ * @param _name Name for this rule.
+ * @param _priority Priority of the packet if all conditions are true, one of
+ *                  @ref net_priority.
+ * @param ... List of conditions for this rule.
+ */
 #define NPF_PRIORITY(_name, _priority, ...)				\
 	struct npf_rule _name = {					\
 		.result = NET_CONTINUE,					\
@@ -399,64 +481,49 @@ extern npf_test_fn_t npf_size_inbounds;
 			    .test.type = NPF_TEST_TYPE_SIZE_BOUNDS,)) \
 	}
 
+/**
+ * @typedef npf_local_in_fn_t
+ *
+ * @brief Function that is called to get the verdict what should happen to
+ * the network packet.
+ *
+ * @param pkt Pointer to the network packet to be evaluated
+ * @param user_data A valid pointer to user data or NULL
+ *
+ * @return True if the packet matches, false otherwise
+ */
+typedef bool (npf_local_in_fn_t)(struct net_pkt *pkt, void *user_data);
+
 /** @cond INTERNAL_HIDDEN */
 
-struct npf_test_ip {
-	struct npf_test test;
-	uint8_t addr_family;
-	void *ipaddr;
-	uint32_t ipaddr_num;
-};
+extern npf_test_fn_t npf_local_in_match;
 
-extern npf_test_fn_t npf_ip_src_addr_match;
-extern npf_test_fn_t npf_ip_src_addr_unmatch;
+struct npf_test_local_in {
+	struct npf_test test;
+	npf_local_in_fn_t *fn; /* local_in hook function */
+	void *user_data;       /* optional user data */
+};
 
 /** @endcond */
 
 /**
- * @brief Statically define a "ip address allowlist" packet filter condition
+ * @brief Statically define a "local_in match" packet filter condition
  *
- * This tests if the packet source ip address matches any of the ip
- * addresses contained in the provided set.
- *
- * @param _name Name of the condition
- * @param _ip_addr_array Array of <tt>struct net_in_addr</tt> or
- * <tt>struct net_in6_addr</tt> items to test against
- * @param _ip_addr_num number of IP addresses in the array
- * @param _af Addresses family type (NET_AF_INET / NET_AF_INET6) in the array
- */
-#define NPF_IP_SRC_ADDR_ALLOWLIST(_name, _ip_addr_array, _ip_addr_num, _af) \
-	struct npf_test_ip _name = {					\
-		.addr_family = _af,					\
-		.ipaddr = (_ip_addr_array),				\
-		.ipaddr_num = _ip_addr_num,				\
-		.test.fn = npf_ip_src_addr_match,			\
-		IF_ENABLED(NPF_TEST_ENABLE_NAME,			\
-			   (.test.name = "ip src allow",		\
-			    .test.type = NPF_TEST_TYPE_IP_SRC_ADDR_ALLOWLIST,)) \
-	}
-
-/**
- * @brief Statically define a "ip address blocklist" packet filter condition
- *
- * This tests if the packet source ip address matches any of the ip
- * addresses contained in the provided set.
+ * This condition is only available if
+ * @kconfig{CONFIG_NET_PKT_FILTER_LOCAL_IN_HOOK} is enabled.
  *
  * @param _name Name of the condition
- * @param _ip_addr_array Array of <tt>struct net_in_addr</tt> or
- * <tt>struct net_in6_addr</tt> items to test against
- * @param _ip_addr_num number of IP addresses in the array
- * @param _af Addresses family type (NET_AF_INET / NET_AF_INET6) in the array
+ * @param _handler Function to call for the local_in hook
+ * @param _user_data Optional user data pointer passed to the handler
  */
-#define NPF_IP_SRC_ADDR_BLOCKLIST(_name, _ip_addr_array, _ip_addr_num, _af) \
-	struct npf_test_ip _name = {					\
-		.addr_family = _af,					\
-		.ipaddr = (_ip_addr_array),				\
-		.ipaddr_num = _ip_addr_num,				\
-		.test.fn = npf_ip_src_addr_unmatch,			\
+#define NPF_LOCAL_IN_MATCH(_name, _handler, _user_data)			\
+	struct npf_test_local_in _name = {				\
+		.test.fn = npf_local_in_match,				\
+		.fn = (_handler),					\
+		.user_data = (_user_data),				\
 		IF_ENABLED(NPF_TEST_ENABLE_NAME,			\
-			   (.test.name = "ip src block",		\
-			    .test.type = NPF_TEST_TYPE_IP_SRC_ADDR_BLOCKLIST,)) \
+			   (.test.name = "local_in",			\
+			    .test.type = NPF_TEST_TYPE_LOCAL_IN_MATCH,)) \
 	}
 
 /** @} */
@@ -464,6 +531,14 @@ extern npf_test_fn_t npf_ip_src_addr_unmatch;
 /**
  * @defgroup npf_eth_cond Ethernet Filter Conditions
  * @ingroup net_pkt_filter
+ *
+ * These conditions read the Ethernet header of a received frame. Only the
+ * packets of an interface whose L2 sets @ref NET_L2_ETHERNET_FRAMES have that
+ * header: an Ethernet interface, a VLAN or bridge interface on top of one, or
+ * another interface that declares the same framing. For the packets of any
+ * other interface, such as the loopback, PPP or OpenThread one, neither the
+ * match nor the unmatch variant of a condition is true.
+ *
  * @since 3.0
  * @version 0.8.0
  * @{
@@ -683,83 +758,390 @@ extern npf_test_fn_t npf_eth_vlan_type_unmatch;
 			    .test.type = NPF_TEST_TYPE_ETH_VLAN_TYPE_UNMATCH,)) \
 	}
 
+/** @} */
+
 /**
- * @typedef npf_local_in_fn_t
- *
- * @brief Function that is called to get the verdict what should happen to
- * the network packet.
- *
- * @param pkt Pointer to the network packet to be evaluated
- * @param user_data A valid pointer to user data or NULL
- *
- * @return True if the packet matches, false otherwise
+ * @defgroup npf_ip_cond IP Filter Conditions
+ * @ingroup net_pkt_filter
+ * @since 3.5
+ * @version 0.8.0
+ * @{
  */
-typedef bool (npf_local_in_fn_t)(struct net_pkt *pkt, void *user_data);
 
 /** @cond INTERNAL_HIDDEN */
 
-extern npf_test_fn_t npf_local_in_match;
-
-struct npf_test_local_in {
+struct npf_test_ip {
 	struct npf_test test;
-	npf_local_in_fn_t *fn; /* local_in hook function */
-	void *user_data;       /* optional user data */
+	uint8_t addr_family;
+	void *ipaddr;
+	uint32_t ipaddr_num;
 };
+
+extern npf_test_fn_t npf_ip_src_addr_match;
+extern npf_test_fn_t npf_ip_src_addr_unmatch;
 
 /** @endcond */
 
 /**
- * @brief Statically define a "local_in match" packet filter condition
+ * @brief Statically define a "ip address allowlist" packet filter condition
+ *
+ * This tests if the packet source ip address matches any of the ip
+ * addresses contained in the provided set.
+ *
+ * The set holds addresses of one address family. A packet of another address
+ * family matches none of them, so the condition is false for it.
  *
  * @param _name Name of the condition
- * @param _handler Function to call for the local_in hook
- * @param _user_data Optional user data pointer passed to the handler
+ * @param _ip_addr_array Array of <tt>struct net_in_addr</tt> or
+ * <tt>struct net_in6_addr</tt> items to test against
+ * @param _ip_addr_num number of IP addresses in the array
+ * @param _af Addresses family type (NET_AF_INET / NET_AF_INET6) in the array
  */
-#define NPF_LOCAL_IN_MATCH(_name, _handler, _user_data)			\
-	struct npf_test_local_in _name = {				\
-		.test.fn = npf_local_in_match,				\
-		.fn = (_handler),					\
-		.user_data = (_user_data),				\
+#define NPF_IP_SRC_ADDR_ALLOWLIST(_name, _ip_addr_array, _ip_addr_num, _af) \
+	struct npf_test_ip _name = {					\
+		.addr_family = _af,					\
+		.ipaddr = (_ip_addr_array),				\
+		.ipaddr_num = _ip_addr_num,				\
+		.test.fn = npf_ip_src_addr_match,			\
 		IF_ENABLED(NPF_TEST_ENABLE_NAME,			\
-			   (.test.name = "local_in",			\
-			    .test.type = NPF_TEST_TYPE_LOCAL_IN_MATCH,)) \
+			   (.test.name = "ip src allow",		\
+			    .test.type = NPF_TEST_TYPE_IP_SRC_ADDR_ALLOWLIST,)) \
 	}
 
-/** Type of the packet filter rule. */
-enum npf_rule_type {
-	NPF_RULE_TYPE_UNKNOWN = 0,   /**< Unknown rule type */
-	NPF_RULE_TYPE_SEND,          /**< Rule for outgoing packets */
-	NPF_RULE_TYPE_RECV,          /**< Rule for incoming packets */
-	NPF_RULE_TYPE_LOCAL_IN_RECV, /**< Rule for local incoming packets */
-	NPF_RULE_TYPE_IPV4_RECV,     /**< Rule for IPv4 incoming packets */
-	NPF_RULE_TYPE_IPV6_RECV,     /**< Rule for IPv6 incoming packets */
-};
+/**
+ * @brief Statically define a "ip address blocklist" packet filter condition
+ *
+ * This tests if the packet source ip address matches none of the ip
+ * addresses contained in the provided set.
+ *
+ * The set holds addresses of one address family. A packet of another address
+ * family matches none of them, so the condition is true for it.
+ *
+ * @param _name Name of the condition
+ * @param _ip_addr_array Array of <tt>struct net_in_addr</tt> or
+ * <tt>struct net_in6_addr</tt> items to test against
+ * @param _ip_addr_num number of IP addresses in the array
+ * @param _af Addresses family type (NET_AF_INET / NET_AF_INET6) in the array
+ */
+#define NPF_IP_SRC_ADDR_BLOCKLIST(_name, _ip_addr_array, _ip_addr_num, _af) \
+	struct npf_test_ip _name = {					\
+		.addr_family = _af,					\
+		.ipaddr = (_ip_addr_array),				\
+		.ipaddr_num = _ip_addr_num,				\
+		.test.fn = npf_ip_src_addr_unmatch,			\
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,			\
+			   (.test.name = "ip src block",		\
+			    .test.type = NPF_TEST_TYPE_IP_SRC_ADDR_BLOCKLIST,)) \
+	}
+
+/** @} */
 
 /**
- * @typedef npf_rule_cb_t
- * @brief Callback used while iterating over network packet filter rules.
+ * @defgroup npf_udp_cond UDP Filter Conditions
+ * @ingroup net_pkt_filter
+ * @since 4.6
+ * @version 0.1.0
  *
- * @param rule Pointer to current network packet filter rule
- * @param type Type of the rule (rx, tx, local_in, IPv4 or IPv6)
- * @param user_data A valid pointer to user data or NULL
- */
-typedef void (*npf_rule_cb_t)(struct npf_rule *rule,
-			      enum npf_rule_type type,
-			      void *user_data);
-
-/**
- * @brief Go through all the network packet filter rules and call callback
- * for each of them.
+ * These conditions are for the rules of @ref npf_local_in_recv_rules. They
+ * rely on what the IP input stores in a packet while it processes the IP
+ * headers, so their result is not defined in the other rule lists.
  *
- * @param cb User-supplied callback function to call
- * @param user_data User specified data
+ * @{
  */
-void npf_rules_foreach(npf_rule_cb_t cb, void *user_data);
 
 /** @cond INTERNAL_HIDDEN */
-const char *npf_test_get_str(struct npf_test *test, char *buf,
-			     size_t len);
+
+struct npf_test_port {
+	struct npf_test test;
+	uint16_t port; /* port in network order */
+	uint8_t proto;
+};
+
+extern npf_test_fn_t npf_src_port_match;
+extern npf_test_fn_t npf_dst_port_match;
+
 /** @endcond */
+
+/**
+ * @brief Statically define a "UDP source port match" packet filter condition
+ *
+ * This tests if the packet is a UDP datagram with the given source port.
+ *
+ * @param _name Name of the condition
+ * @param _port Source port to match
+ */
+#define NPF_UDP_SRC_PORT_MATCH(_name, _port)                                                       \
+	struct npf_test_port _name = {                                                             \
+		.proto = NET_IPPROTO_UDP,                                                          \
+		.port = net_htons(_port),                                                          \
+		.test.fn = npf_src_port_match,                                                     \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "udp src port",                                           \
+			    .test.type = NPF_TEST_TYPE_UDP_SRC_PORT_MATCH,))                       \
+	}
+
+/**
+ * @brief Statically define a "UDP destination port match" packet filter condition
+ *
+ * This tests if the packet is a UDP datagram with the given destination port.
+ *
+ * @param _name Name of the condition
+ * @param _port Destination port to match
+ */
+#define NPF_UDP_DST_PORT_MATCH(_name, _port)                                                       \
+	struct npf_test_port _name = {                                                             \
+		.proto = NET_IPPROTO_UDP,                                                          \
+		.port = net_htons(_port),                                                          \
+		.test.fn = npf_dst_port_match,                                                     \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "udp dst port",                                           \
+			    .test.type = NPF_TEST_TYPE_UDP_DST_PORT_MATCH,))                       \
+	}
+
+/** @} */
+
+/**
+ * @defgroup npf_tcp_cond TCP Filter Conditions
+ * @ingroup net_pkt_filter
+ * @since 4.6
+ * @version 0.1.0
+ *
+ * These conditions are for the rules of @ref npf_local_in_recv_rules. They
+ * rely on what the IP input stores in a packet while it processes the IP
+ * headers, so their result is not defined in the other rule lists.
+ *
+ * @{
+ */
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_tcp_flags {
+	struct npf_test test;
+	uint8_t mask;
+	uint8_t flags;
+};
+
+extern npf_test_fn_t npf_tcp_flags_match;
+
+/** @endcond */
+
+/**
+ * @brief Statically define a "TCP source port match" packet filter condition
+ *
+ * This tests if the packet is a TCP segment with the given source port.
+ *
+ * @param _name Name of the condition
+ * @param _port Source port to match
+ */
+#define NPF_TCP_SRC_PORT_MATCH(_name, _port)                                                       \
+	struct npf_test_port _name = {                                                             \
+		.proto = NET_IPPROTO_TCP,                                                          \
+		.port = net_htons(_port),                                                          \
+		.test.fn = npf_src_port_match,                                                     \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "tcp src port",                                           \
+			    .test.type = NPF_TEST_TYPE_TCP_SRC_PORT_MATCH,))                       \
+	}
+
+/**
+ * @brief Statically define a "TCP destination port match" packet filter condition
+ *
+ * This tests if the packet is a TCP segment with the given destination port.
+ *
+ * @param _name Name of the condition
+ * @param _port Destination port to match
+ */
+#define NPF_TCP_DST_PORT_MATCH(_name, _port)                                                       \
+	struct npf_test_port _name = {                                                             \
+		.proto = NET_IPPROTO_TCP,                                                          \
+		.port = net_htons(_port),                                                          \
+		.test.fn = npf_dst_port_match,                                                     \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "tcp dst port",                                           \
+			    .test.type = NPF_TEST_TYPE_TCP_DST_PORT_MATCH,))                       \
+	}
+
+/**
+ * @name TCP header flags
+ *
+ * Flags for the mask and the flags of NPF_TCP_FLAGS_MATCH().
+ *
+ * @{
+ */
+#define NPF_TCP_FLAG_FIN BIT(0) /**< No more data from the sender */
+#define NPF_TCP_FLAG_SYN BIT(1) /**< Synchronize the sequence numbers */
+#define NPF_TCP_FLAG_RST BIT(2) /**< Reset the connection */
+#define NPF_TCP_FLAG_PSH BIT(3) /**< Push the data to the application */
+#define NPF_TCP_FLAG_ACK BIT(4) /**< The acknowledgment number is valid */
+#define NPF_TCP_FLAG_URG BIT(5) /**< The urgent pointer is valid */
+#define NPF_TCP_FLAG_ECE BIT(6) /**< Explicit congestion notification echo */
+#define NPF_TCP_FLAG_CWR BIT(7) /**< Congestion window reduced */
+/** @} */
+
+/**
+ * @brief Statically define a "TCP flags match" packet filter condition
+ *
+ * This tests if the packet is a TCP segment in which, of the flags in
+ * @p _mask, exactly the ones in @p _flags are set. The flags that are not in
+ * @p _mask are not tested.
+ *
+ * For example, the mask <tt>NPF_TCP_FLAG_SYN | NPF_TCP_FLAG_ACK</tt> with the
+ * flags <tt>NPF_TCP_FLAG_SYN</tt> matches the segment that requests a
+ * connection, but neither the answer to it nor any later segment.
+ *
+ * @param _name Name of the condition
+ * @param _mask Flags to test, a combination of the NPF_TCP_FLAG values
+ * @param _flags Flags that have to be set, the other flags of @p _mask have
+ *               to be clear. A flag that is not in @p _mask is a build error.
+ */
+#define NPF_TCP_FLAGS_MATCH(_name, _mask, _flags)                                                  \
+	struct npf_test_tcp_flags _name = {                                                        \
+		.mask = (_mask),                                                                   \
+		.flags = (_flags) + ZERO_OR_COMPILE_ERROR(((_flags) & ~(_mask)) == 0),             \
+		.test.fn = npf_tcp_flags_match,                                                    \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "tcp flags",                                              \
+			    .test.type = NPF_TEST_TYPE_TCP_FLAGS_MATCH,))                          \
+	}
+
+/** @} */
+
+/**
+ * @defgroup npf_icmp_cond ICMP Filter Conditions
+ * @ingroup net_pkt_filter
+ * @since 4.6
+ * @version 0.1.0
+ *
+ * These conditions are for the rules of @ref npf_local_in_recv_rules. They
+ * rely on what the IP input stores in a packet while it processes the IP
+ * headers, so their result is not defined in the other rule lists.
+ *
+ * @{
+ */
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_icmp {
+	struct npf_test test;
+};
+
+struct npf_test_icmp_type {
+	struct npf_test test;
+	uint8_t type;
+};
+
+extern npf_test_fn_t npf_icmpv4_match;
+extern npf_test_fn_t npf_icmpv6_match;
+extern npf_test_fn_t npf_icmpv4_type_match;
+extern npf_test_fn_t npf_icmpv6_type_match;
+
+/** @endcond */
+
+/**
+ * @brief Statically define an "ICMPv4 match" packet filter condition
+ *
+ * This tests if the packet is an ICMPv4 message of any type.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_ICMPV4_MATCH(_name)                                                                    \
+	struct npf_test_icmp _name = {                                                             \
+		.test.fn = npf_icmpv4_match,                                                       \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "icmpv4",                                                 \
+			    .test.type = NPF_TEST_TYPE_ICMPV4_MATCH,))                             \
+	}
+
+/**
+ * @brief Statically define an "ICMPv6 match" packet filter condition
+ *
+ * This tests if the packet is an ICMPv6 message of any type.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_ICMPV6_MATCH(_name)                                                                    \
+	struct npf_test_icmp _name = {                                                             \
+		.test.fn = npf_icmpv6_match,                                                       \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "icmpv6",                                                 \
+			    .test.type = NPF_TEST_TYPE_ICMPV6_MATCH,))                             \
+	}
+
+/**
+ * @brief Statically define an "ICMPv4 type match" packet filter condition
+ *
+ * This tests if the packet is an ICMPv4 message of the given type.
+ *
+ * @param _name Name of the condition
+ * @param _type ICMPv4 message type to match, for example
+ *              @ref NET_ICMPV4_ECHO_REQUEST
+ */
+#define NPF_ICMPV4_TYPE_MATCH(_name, _type)                                                        \
+	struct npf_test_icmp_type _name = {                                                        \
+		.type = (_type),                                                                   \
+		.test.fn = npf_icmpv4_type_match,                                                  \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "icmpv4 type",                                            \
+			    .test.type = NPF_TEST_TYPE_ICMPV4_TYPE_MATCH,))                        \
+	}
+
+/**
+ * @brief Statically define an "ICMPv6 type match" packet filter condition
+ *
+ * This tests if the packet is an ICMPv6 message of the given type.
+ *
+ * @param _name Name of the condition
+ * @param _type ICMPv6 message type to match, for example
+ *              @ref NET_ICMPV6_ECHO_REQUEST
+ */
+#define NPF_ICMPV6_TYPE_MATCH(_name, _type)                                                        \
+	struct npf_test_icmp_type _name = {                                                        \
+		.type = (_type),                                                                   \
+		.test.fn = npf_icmpv6_type_match,                                                  \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "icmpv6 type",                                            \
+			    .test.type = NPF_TEST_TYPE_ICMPV6_TYPE_MATCH,))                        \
+	}
+
+/** @} */
+
+/**
+ * @defgroup npf_igmp_cond IGMP Filter Conditions
+ * @ingroup net_pkt_filter
+ * @since 4.6
+ * @version 0.1.0
+ *
+ * This condition is for the rules of @ref npf_local_in_recv_rules. It
+ * relies on what the IP input stores in a packet while it processes the IP
+ * headers, so its result is not defined in the other rule lists.
+ *
+ * @{
+ */
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_igmp {
+	struct npf_test test;
+};
+
+extern npf_test_fn_t npf_igmp_match;
+
+/** @endcond */
+
+/**
+ * @brief Statically define an "IGMP match" packet filter condition
+ *
+ * This tests if the packet is an IGMP message of any type.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IGMP_MATCH(_name)                                                                      \
+	struct npf_test_igmp _name = {                                                             \
+		.test.fn = npf_igmp_match,                                                         \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "igmp",                                                   \
+			    .test.type = NPF_TEST_TYPE_IGMP_MATCH,))                               \
+	}
 
 /** @} */
 

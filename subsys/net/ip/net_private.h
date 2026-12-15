@@ -20,6 +20,14 @@
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/net/icmp.h>
 #include <zephyr/net/net_core.h>
+#include <zephyr/kernel/dedicated_workq.h>
+
+/* The network stack submits its timers and deferred work with
+ * net_work_submit(), net_work_schedule() and net_work_reschedule(). They use
+ * a dedicated networking work queue if CONFIG_NET_DEDICATED_WORKQUEUE is
+ * enabled and the system work queue otherwise.
+ */
+K_DEDICATED_WORK_QUEUE_DECLARE(net, NET);
 
 #ifdef CONFIG_NET_MGMT_EVENT_INFO
 
@@ -63,6 +71,16 @@ union net_mgmt_events {
 
 #include "connection.h"
 
+/*
+ * Wait for an event like net_mgmt_event_wait() or, when iface is not NULL,
+ * net_mgmt_event_wait_on_iface(), and copy the event info to buf before the
+ * waiter is woken. On input *length is the size of buf, on output the length
+ * of the event info, which can be larger than the part copied to buf.
+ */
+int net_mgmt_event_wait_copy(struct net_if *iface, uint64_t mgmt_event_mask, uint64_t *raised_event,
+			     struct net_if **event_iface, void *buf, size_t *length,
+			     k_timeout_t timeout);
+
 extern void net_if_init(void);
 extern void net_if_post_init(void);
 extern void net_if_stats_reset(struct net_if *iface);
@@ -81,6 +99,9 @@ extern enum net_verdict net_icmp_call_ipv6_handlers(struct net_pkt *pkt,
 						    struct net_icmp_hdr *icmp_hdr);
 
 extern struct net_if *net_ipip_get_virtual_interface(struct net_if *input_iface);
+
+/* True in a net_mgmt event callback or on the work queue delivering net_mgmt events */
+extern bool net_mgmt_is_event_context(void);
 
 #if defined(CONFIG_NET_STATISTICS_VIA_PROMETHEUS)
 extern void net_stats_prometheus_init(struct net_if *iface);
@@ -102,6 +123,141 @@ extern void net_pkt_init(void);
 #else
 static inline void net_pkt_init(void) { }
 #endif
+
+/**
+ * @brief Get views of a part of the data of a packet.
+ *
+ * Each view is a buffer without data of its own that points into one buffer
+ * of @p src and holds a reference on it, so the data stays allocated until
+ * the view is freed, even after @p src drops the buffer. The data must not be
+ * written through a view, and the views have no headroom or tailroom.
+ * Neither @p src nor its cursor change.
+ *
+ * @param src Packet whose data the views point into.
+ * @param pos Offset of the first byte in the data of @p src.
+ * @param len Number of bytes, more than zero.
+ * @param max_frags Largest number of views to return.
+ *
+ * @return Frag chain of views covering @p len bytes from @p pos, or NULL
+ *         when the range needs more than @p max_frags views, a buffer of
+ *         @p src holds too many references already, @p src is too short or
+ *         no view is free. Nothing stays allocated when NULL is returned.
+ */
+struct net_buf *net_pkt_get_view(struct net_pkt *src, size_t pos, size_t len, size_t max_frags);
+
+/* How long the allocation of one segment may wait at most, as long as a
+ * separate datagram waits in net_context.
+ */
+#define NET_GSO_BUF_TIMEOUT K_SECONDS(1)
+
+/* As net_if_try_send_data(). If a block could not be split at all, the
+ * verdict is NET_DROP and err is set to the reason. err is not changed
+ * otherwise.
+ */
+extern enum net_verdict net_if_try_send_data_err(struct net_if *iface, struct net_pkt *pkt,
+						 k_timeout_t timeout, int *err);
+
+#if defined(CONFIG_NET_GSO)
+/* Length of the headers every segment of the block pkt starts with: the IP
+ * header with its options or extension headers and the UDP or TCP header,
+ * TCP options included. 0 if pkt is not a block or too short.
+ */
+extern size_t net_gso_hdr_len(struct net_pkt *pkt);
+
+/* Length of the largest segment of a block, IP header included */
+static inline size_t net_gso_max_segment_len(struct net_pkt *pkt)
+{
+	return net_gso_hdr_len(pkt) + net_pkt_gso_size(pkt);
+}
+
+/* Copy the attributes a clone gets, but not the data, from pkt to dst */
+extern void net_pkt_copy_attributes(struct net_pkt *pkt, struct net_pkt *dst);
+
+/* Append buffers for size bytes, which take exactly size bytes of writes */
+extern int net_pkt_alloc_buffer_exact(struct net_pkt *pkt, size_t size, k_timeout_t timeout);
+
+/* Called for every segment made from a block. The callback owns the
+ * segment.
+ */
+typedef void (*net_gso_deliver_t)(struct net_pkt *seg, void *user_data);
+
+/* Number of segments pkt stands for, 1 if it is not a block. */
+extern uint16_t net_gso_segment_count(struct net_pkt *pkt);
+
+/* Is pkt a block that iface cannot take as it is? */
+extern bool net_gso_needs_split(struct net_if *iface, struct net_pkt *pkt);
+
+/* Count count datagrams of the family of pkt as IP sent on its interface */
+extern void net_gso_update_sent_stats(struct net_pkt *pkt, size_t count);
+
+/* Count count datagrams of the family of blk as IP drops on its interface */
+extern void net_gso_update_drop_stats(struct net_pkt *blk, size_t count);
+
+/* Split the block blk into segments and pass each to deliver. timeout limits
+ * the waiting for packets and buffers in the whole split, and
+ * NET_GSO_BUF_TIMEOUT the waiting for one segment.
+ *
+ * Without keep_block, payload buffers are moved to the segments when a
+ * segment starts and ends on buffer boundaries, and copied otherwise.
+ * Returns 0 when the block was consumed. If a segment could not be made, the
+ * ones before it stay delivered and the rest are counted as IP drops. If it
+ * was the first one, a negative errno is returned, nothing is counted and
+ * the caller still owns the block, which is then only good for freeing.
+ *
+ * With keep_block, the block is never freed and its data and cursor are left
+ * unchanged. Returns a negative errno if a segment could not be made.
+ */
+extern int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
+			   net_gso_deliver_t deliver, void *user_data);
+#else
+static inline size_t net_gso_max_segment_len(struct net_pkt *pkt)
+{
+	ARG_UNUSED(pkt);
+
+	return 0U;
+}
+
+typedef void (*net_gso_deliver_t)(struct net_pkt *seg, void *user_data);
+
+static inline uint16_t net_gso_segment_count(struct net_pkt *pkt)
+{
+	ARG_UNUSED(pkt);
+
+	return 1U;
+}
+
+static inline bool net_gso_needs_split(struct net_if *iface, struct net_pkt *pkt)
+{
+	ARG_UNUSED(iface);
+	ARG_UNUSED(pkt);
+
+	return false;
+}
+
+static inline void net_gso_update_sent_stats(struct net_pkt *pkt, size_t count)
+{
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(count);
+}
+
+static inline void net_gso_update_drop_stats(struct net_pkt *blk, size_t count)
+{
+	ARG_UNUSED(blk);
+	ARG_UNUSED(count);
+}
+
+static inline int net_gso_segment(struct net_pkt *blk, bool keep_block, k_timeout_t timeout,
+				  net_gso_deliver_t deliver, void *user_data)
+{
+	ARG_UNUSED(blk);
+	ARG_UNUSED(keep_block);
+	ARG_UNUSED(timeout);
+	ARG_UNUSED(deliver);
+	ARG_UNUSED(user_data);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_NET_GSO */
 
 #if defined(CONFIG_NET_CONTEXT)
 extern const char *net_context_state(struct net_context *context);
@@ -290,6 +446,28 @@ struct sock_obj {
 };
 #endif /* CONFIG_NET_SOCKETS_OBJ_CORE */
 
+#if defined(CONFIG_NET_NATIVE_IPV6)
+/* Make the lifetime of an IPv6 address infinite and stop its lifetime timer. */
+void net_if_ipv6_addr_infinite_lifetime(struct net_if_addr *ifaddr);
+
+/* Deprecate an IPv6 address when its preferred lifetime ends, or make it
+ * preferred again when it gets a new one. The address keeps its valid lifetime.
+ */
+void net_if_ipv6_addr_set_deprecated(struct net_if_addr *ifaddr, bool deprecated);
+
+/* Same as net_if_ipv6_addr_set_deprecated() for a caller that already holds
+ * the lock of the interface owning the address.
+ */
+void net_if_ipv6_addr_set_deprecated_locked(struct net_if *iface, struct net_if_addr *ifaddr,
+					    bool deprecated);
+
+/* Time out an IPv6 prefix of the interface if it is there, the addresses with
+ * the prefix are left alone.
+ */
+void net_if_ipv6_prefix_timeout(struct net_if *iface, const struct net_in6_addr *prefix,
+				uint8_t len);
+#endif
+
 #if defined(CONFIG_NET_IPV6_PE)
 /* This is needed by ipv6_pe.c when privacy extension support is enabled */
 void net_if_ipv6_start_dad(struct net_if *iface,
@@ -356,10 +534,7 @@ void net_ipv4_igmp_init(struct net_if *iface);
 
 #if defined(CONFIG_NET_IPV4_IGMP)
 int net_calc_chksum_igmp(struct net_pkt *pkt, uint16_t *out_chksum);
-enum net_verdict net_ipv4_igmp_input(struct net_pkt *pkt,
-				     struct net_ipv4_hdr *ip_hdr);
 #else
-#define net_ipv4_igmp_input(...)
 #define net_calc_chksum_igmp(pkt, out_chksum) -ENOTSUP
 #endif /* CONFIG_NET_IPV4_IGMP */
 

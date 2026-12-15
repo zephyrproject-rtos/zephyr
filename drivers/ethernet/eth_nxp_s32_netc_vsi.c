@@ -34,6 +34,9 @@ LOG_MODULE_REGISTER(nxp_s32_eth_vsi);
 static void nxp_s32_eth_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_s32_eth_data *ctx = dev->data;
 	const struct nxp_s32_eth_config *cfg = dev->config;
 	const struct nxp_s32_eth_msix *msix;
@@ -63,7 +66,7 @@ static void nxp_s32_eth_iface_init(struct net_if *iface)
 	}
 }
 
-static const struct ethernet_api nxp_s32_eth_api = {
+static DEVICE_API(ethernet, nxp_s32_eth_api) = {
 	.iface_api.init = nxp_s32_eth_iface_init,
 	.get_capabilities = nxp_s32_eth_get_capabilities,
 	.set_config = nxp_s32_eth_set_config,

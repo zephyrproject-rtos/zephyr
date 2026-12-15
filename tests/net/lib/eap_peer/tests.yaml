@@ -1,0 +1,9 @@
+common:
+  tags:
+    - net
+    - eap
+  depends_on: netif
+tests:
+  net.eap.peer:
+    integration_platforms:
+      - native_sim

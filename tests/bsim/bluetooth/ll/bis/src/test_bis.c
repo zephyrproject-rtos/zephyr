@@ -86,11 +86,11 @@ static struct bt_iso_chan bis_iso_chan = {
 };
 
 #define BIS_ISO_CHAN_COUNT 1
+#define SDU_SIZE           247U
 static struct bt_iso_chan *bis_channels[BIS_ISO_CHAN_COUNT] = { &bis_iso_chan };
 static uint16_t seq_num;
 
-NET_BUF_POOL_FIXED_DEFINE(bis_tx_pool, BIS_ISO_CHAN_COUNT,
-			  BT_ISO_SDU_BUF_SIZE(CONFIG_BT_ISO_TX_MTU),
+NET_BUF_POOL_FIXED_DEFINE(bis_tx_pool, BIS_ISO_CHAN_COUNT, BT_ISO_SDU_BUF_SIZE(SDU_SIZE),
 			  CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
 
 #if defined(CONFIG_BT_CTLR_ISO_VENDOR_DATA_PATH)
@@ -156,17 +156,16 @@ bool ll_data_path_sink_create(uint16_t handle, struct ll_iso_datapath *datapath,
 #define BUF_ALLOC_RETRY_TIMEOUT_US (1000) /* microseconds */
 #define BUF_ALLOC_RETRY_COUNT      (10U)
 
-NET_BUF_POOL_FIXED_DEFINE(tx_pool, CONFIG_BT_ISO_TX_BUF_COUNT,
-			  BT_ISO_SDU_BUF_SIZE(CONFIG_BT_ISO_TX_MTU),
+NET_BUF_POOL_FIXED_DEFINE(tx_pool, CONFIG_BT_ISO_TX_BUF_COUNT, BT_ISO_SDU_BUF_SIZE(SDU_SIZE),
 			  CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
 
 static struct k_work_delayable iso_send_work;
 
-BUILD_ASSERT(sizeof(seq_num) <= CONFIG_BT_ISO_TX_MTU);
+BUILD_ASSERT(sizeof(seq_num) <= SDU_SIZE);
 
 static void iso_send(struct k_work *work)
 {
-	static uint8_t iso_data[CONFIG_BT_ISO_TX_MTU];
+	static uint8_t iso_data[SDU_SIZE];
 	static bool data_initialized;
 	static uint8_t retry_yield_wq;
 	struct net_buf *buf;
@@ -201,7 +200,7 @@ static void iso_send(struct k_work *work)
 
 	net_buf_reserve(buf, BT_ISO_CHAN_SEND_RESERVE);
 	sys_put_le16(seq_num, iso_data);
-	iso_data_len = MAX(sizeof(seq_num), ((seq_num % CONFIG_BT_ISO_TX_MTU) + 1));
+	iso_data_len = MAX(sizeof(seq_num), ((seq_num % SDU_SIZE) + 1));
 	net_buf_add_mem(buf, iso_data, iso_data_len);
 
 	bs_trace_info_time(4, "ISO send: seq_num %u\n", seq_num);
@@ -352,7 +351,7 @@ static void create_big(struct bt_le_ext_adv *adv, struct bt_iso_big **big)
 				    BT_ISO_PACKING_INTERLEAVED :
 				    BT_ISO_PACKING_SEQUENTIAL);
 	big_create_param.framing = 0; /* 0 - unframed; 1 - framed */
-	iso_tx_qos.sdu = CONFIG_BT_ISO_TX_MTU; /* bytes */
+	iso_tx_qos.sdu = SDU_SIZE;    /* bytes */
 	iso_tx_qos.rtn = 2;
 	iso_tx_qos.phy = BT_GAP_LE_PHY_2M;
 	bis_iso_qos.tx = &iso_tx_qos;
@@ -1286,6 +1285,168 @@ static void test_iso_recv_resync_main(void)
 
 	PASS("ISO re-sync test Passed\n");
 }
+
+/* Number of BIG create, send and terminate cycles of the reset test, the
+ * first cycle sending one SDU and each next cycle one more. An HCI Reset
+ * follows every even cycle and no odd one, so that BIGs are created both
+ * after an HCI Reset and after an LE Terminate BIG alone.
+ */
+#define RESET_CYCLES          8U
+#define RESET_SENT_TIMEOUT_MS 1000U
+
+/* Event mask after HCI Reset (Core Spec v6.0, Vol 4, Part E, 7.3.1) */
+#define RESET_EVT_MASK_DEFAULT 0x00001FFFFFFFFFFFULL
+
+static uint32_t volatile reset_sent_count;
+
+static void iso_reset_sent(struct bt_iso_chan *chan)
+{
+	ARG_UNUSED(chan);
+
+	reset_sent_count++;
+}
+
+static struct bt_iso_chan_ops iso_reset_ops = {
+	.connected = iso_connected,
+	.disconnected = iso_disconnected,
+	.sent = iso_reset_sent,
+};
+
+static int reset_send_sdus(uint32_t count)
+{
+	static uint8_t iso_data[sizeof(seq_num)];
+	int64_t deadline;
+
+	reset_sent_count = 0U;
+
+	for (uint32_t i = 0U; i < count; i++) {
+		struct net_buf *buf;
+		int err;
+
+		buf = net_buf_alloc(&tx_pool, K_MSEC(RESET_SENT_TIMEOUT_MS));
+		if (buf == NULL) {
+			FAIL("SDU %u of %u: no buffer, %u SDUs sent\n", i + 1U, count,
+			     reset_sent_count);
+			return -ENOBUFS;
+		}
+
+		net_buf_reserve(buf, BT_ISO_CHAN_SEND_RESERVE);
+		sys_put_le16(seq_num, iso_data);
+		net_buf_add_mem(buf, iso_data, sizeof(iso_data));
+
+		err = bt_iso_chan_send(&bis_iso_chan, buf, seq_num++);
+		if (err < 0) {
+			net_buf_unref(buf);
+			FAIL("SDU %u of %u: send failed (%d)\n", i + 1U, count, err);
+			return err;
+		}
+	}
+
+	deadline = k_uptime_get() + RESET_SENT_TIMEOUT_MS;
+	while ((reset_sent_count < count) && (k_uptime_get() < deadline)) {
+		k_sleep(K_MSEC(10));
+	}
+
+	if (reset_sent_count != count) {
+		FAIL("%u of %u SDUs reported sent\n", reset_sent_count, count);
+		return -ETIMEDOUT;
+	}
+
+	return 0;
+}
+
+static int reset_set_event_mask(uint16_t opcode, uint64_t mask)
+{
+	struct net_buf *buf;
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	if (buf == NULL) {
+		return -ENOBUFS;
+	}
+
+	/* Both event mask commands take one 8-octet mask */
+	sys_put_le64(mask, net_buf_add(buf, sizeof(mask)));
+
+	return bt_hci_cmd_send_sync(opcode, buf, NULL);
+}
+
+/* Reset the Controller with an HCI Reset command only, as a Host other than
+ * this one may do, without the Controller being closed and opened again.
+ */
+static int reset_controller(void)
+{
+	int err;
+
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_RESET, NULL, NULL);
+	if (err != 0) {
+		return err;
+	}
+
+	/* HCI Reset restores the default event masks: enable the LE Meta
+	 * event and the LE events again.
+	 */
+	err = reset_set_event_mask(BT_HCI_OP_SET_EVENT_MASK,
+				   RESET_EVT_MASK_DEFAULT | BT_EVT_MASK_LE_META_EVENT);
+	if (err != 0) {
+		return err;
+	}
+
+	return reset_set_event_mask(BT_HCI_OP_LE_SET_EVENT_MASK, UINT64_MAX);
+}
+
+static void test_iso_reset_main(void)
+{
+	int err;
+
+	printk("\n*ISO broadcast across HCI Reset test*\n");
+
+	bis_iso_chan.ops = &iso_reset_ops;
+
+	err = bt_enable(NULL);
+	if (err != 0) {
+		FAIL("Could not init BT: %d\n", err);
+		return;
+	}
+
+	for (uint32_t cycle = 0U; cycle < RESET_CYCLES; cycle++) {
+		struct bt_le_ext_adv *adv;
+		struct bt_iso_big *big;
+
+		setup_ext_adv(&adv);
+
+		is_iso_connected = false;
+		create_big(adv, &big);
+
+		err = reset_send_sdus(cycle + 1U);
+		if (err != 0) {
+			return;
+		}
+		printk("Cycle %u: %u SDUs reported sent\n", cycle, cycle + 1U);
+
+		is_iso_disconnected = 0U;
+		terminate_big(big);
+
+		teardown_ext_adv(adv);
+
+		/* A BIG created after an HCI Reset must not start its stream Tx
+		 * queue on a link that the reset returned to the link pool, and
+		 * one created after LE Terminate BIG alone must not start it on
+		 * a link that the queue released to the pool.
+		 */
+		if ((cycle % 2U) != 0U) {
+			continue;
+		}
+
+		err = reset_controller();
+		if (err != 0) {
+			FAIL("Cycle %u: HCI Reset failed (%d)\n", cycle, err);
+			return;
+		}
+		printk("Cycle %u: HCI Reset\n", cycle);
+	}
+
+	PASS("ISO broadcast across HCI Reset test Passed\n");
+}
 #endif /* !CONFIG_TEST_LL_INTERFACE */
 
 #if defined(CONFIG_BT_CTLR_ISO_VENDOR_DATA_PATH)
@@ -1495,6 +1656,13 @@ static const struct bst_test_instance test_def[] = {
 		.test_pre_init_f = test_iso_init,
 		.test_tick_f = test_iso_tick,
 		.test_main_f = test_iso_recv_resync_main
+	},
+	{
+		.test_id = "broadcast_reset",
+		.test_descr = "ISO broadcast and terminate, with and without HCI Reset",
+		.test_pre_init_f = test_iso_init,
+		.test_tick_f = test_iso_tick,
+		.test_main_f = test_iso_reset_main
 	},
 #endif /* !CONFIG_TEST_LL_INTERFACE */
 #if defined(CONFIG_BT_CTLR_ISO_VENDOR_DATA_PATH)

@@ -15,4 +15,8 @@ ram: 768
 flash: 1024
 vendor: nuvoton
 supported:
+  - adc
   - clock
+  - counter
+  - gpio
+  - watchdog

@@ -8,6 +8,7 @@
 #include <zephyr/dt-bindings/clock/stm32u0_clock.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/stm32_adc.h>
 #include <zephyr/dt-bindings/pwm/pwm.h>
 #include <zephyr/dt-bindings/pwm/stm32_pwm.h>
 #include <zephyr/dt-bindings/dma/stm32_dma.h>
@@ -666,8 +667,10 @@
 			reg = <0x40026000 0x400>;
 			clocks = <&rcc STM32_CLOCK(AHB1, 16)>;
 			resets = <&rctl STM32_RESET(AHB1, 16)>;
-			interrupts = <31 0>;
-			interrupt-names = "aes";
+			/* Interrupt is shared with RNG: keep the driver in polling mode
+			 * interrupts = <31 0>;
+			 * interrupt-names = "aes";
+			 */
 			status = "disabled";
 		};
 

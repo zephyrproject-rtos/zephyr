@@ -53,6 +53,12 @@ int lorawan_join(const struct lorawan_join_config *join_cfg)
 	return 0;
 }
 
+int lorawan_join_airtime(void)
+{
+	/* No physical transmission, so no backoff required */
+	return 0;
+}
+
 int lorawan_set_class(enum lorawan_class dev_class)
 {
 	switch (dev_class) {
@@ -64,6 +70,26 @@ int lorawan_set_class(enum lorawan_class dev_class)
 		return -ENOTSUP;
 	case LORAWAN_CLASS_C:
 		current_class = CLASS_C;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+int lorawan_get_class(enum lorawan_class *dev_class)
+{
+	if (dev_class == NULL) {
+		return -EINVAL;
+	}
+
+	switch (current_class) {
+	case CLASS_A:
+		*dev_class = LORAWAN_CLASS_A;
+		break;
+	case CLASS_C:
+		*dev_class = LORAWAN_CLASS_C;
 		break;
 	default:
 		return -EINVAL;

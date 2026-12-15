@@ -15,6 +15,8 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(clock_control);
 
+#define MCUX_LPC546XX_ENET_RMII_REF_CLK_HZ 50000000U
+
 #if defined(CONFIG_COUNTER_MCUX_CTIMER) || defined(CONFIG_PWM_MCUX_CTIMER)
 #if defined(CONFIG_SOC_FAMILY_MCXA) || defined(CONFIG_SOC_FAMILY_MCXL)
 #define MCUX_LPC_SYSCON_CTIMER_GATE(n) kCLOCK_GateCTIMER##n
@@ -63,6 +65,10 @@ static bool mcux_lpc_syscon_ctimer_gate(uint32_t clock_name, clock_ip_name_t *ga
 	return false;
 }
 #endif /* CONFIG_COUNTER_MCUX_CTIMER || CONFIG_PWM_MCUX_CTIMER */
+
+#if defined(CONFIG_PWM_MCUX_SCTIMER) && defined(SCT_CLOCKS)
+static const clock_ip_name_t mcux_syscon_sct_clocks[] = SCT_CLOCKS;
+#endif
 
 static int mcux_lpc_syscon_clock_control_on(const struct device *dev,
 					    clock_control_subsys_t sub_system)
@@ -281,6 +287,8 @@ static int mcux_lpc_syscon_clock_control_on(const struct device *dev,
 	if ((uint32_t)sub_system == MCUX_ENET_QOS_CLK) {
 #if defined(CONFIG_SOC_FAMILY_MCXA)
 		CLOCK_EnableClock(kCLOCK_GateENET0);
+#elif defined(CONFIG_SOC_SERIES_LPC54XXX)
+		CLOCK_EnableClock(kCLOCK_Eth);
 #else
 		CLOCK_EnableClock(kCLOCK_Enet);
 #endif /* defined(CONFIG_PINCTRL_NXP_PORT) */
@@ -343,6 +351,16 @@ static int mcux_lpc_syscon_clock_control_on(const struct device *dev,
 #else
 		CLOCK_EnableClock(kCLOCK_Opamp0);
 #endif
+	}
+#endif
+
+#if defined(CONFIG_SOC_SERIES_MCXAXX7)
+	if ((uint32_t)sub_system == MCUX_VREF_CLK) {
+		CLOCK_EnableClock(kCLOCK_GateVREF0);
+	}
+#elif defined(CONFIG_SOC_FAMILY_MCXN)
+	if ((uint32_t)sub_system == MCUX_VREF_CLK) {
+		CLOCK_EnableClock(kCLOCK_Vref);
 	}
 #endif
 
@@ -561,6 +579,12 @@ static int mcux_lpc_syscon_clock_control_on(const struct device *dev,
 	}
 #endif
 
+#if defined(CONFIG_PWM_MCUX_SCTIMER) && defined(SCT_CLOCKS)
+	if ((uint32_t)sub_system == MCUX_SCTIMER_CLK) {
+		CLOCK_EnableClock(mcux_syscon_sct_clocks[0]);
+	}
+#endif
+
 	return 0;
 }
 
@@ -604,6 +628,15 @@ static int mcux_lpc_syscon_clock_control_off(const struct device *dev,
 	}
 #endif
 
+#if defined(CONFIG_SOC_SERIES_MCXAXX7)
+	if ((uint32_t)sub_system == MCUX_VREF_CLK) {
+		CLOCK_DisableClock(kCLOCK_GateVREF0);
+	}
+#elif defined(CONFIG_SOC_FAMILY_MCXN)
+	if ((uint32_t)sub_system == MCUX_VREF_CLK) {
+		CLOCK_DisableClock(kCLOCK_Vref);
+	}
+#endif
 #if defined(CONFIG_EQDC_MCUX)
 	if ((uint32_t)sub_system == MCUX_EQDC_CLK ||
 	    (uint32_t)sub_system == MCUX_EQDC0_CLK) {
@@ -614,6 +647,12 @@ static int mcux_lpc_syscon_clock_control_off(const struct device *dev,
 		CLOCK_DisableClock(kCLOCK_GateQDC1);
 	}
 #endif /* FSL_FEATURE_SOC_EQDC_COUNT > 1 */
+#endif
+
+#if defined(CONFIG_PWM_MCUX_SCTIMER) && defined(SCT_CLOCKS)
+	if ((uint32_t)sub_system == MCUX_SCTIMER_CLK) {
+		CLOCK_DisableClock(mcux_syscon_sct_clocks[0]);
+	}
 #endif
 
 #if DT_NODE_HAS_STATUS(DT_NODELABEL(opamp0), okay)
@@ -1073,7 +1112,18 @@ static int mcux_lpc_syscon_clock_control_get_subsys_rate(const struct device *de
 
 #if defined(CONFIG_PTP_CLOCK_NXP_ENET_QOS) || defined(CONFIG_ETH_NXP_DWC_ETHER_QOS)
 	case MCUX_ENET_QOS_PTP_CLK:
+#if !defined(CONFIG_SOC_SERIES_LPC54XXX)
 		*rate = CLOCK_GetEnetPtpRefClkFreq();
+#elif DT_ENUM_HAS_VALUE(DT_NODELABEL(enet), phy_connection_type, rmii)
+		/*
+		 * The timestamp logic of the LPC546xx runs from the reference
+		 * clock the PHY drives into the SoC, which RMII fixes at 50 MHz.
+		 * No clock mux or gate is involved.
+		 */
+		*rate = MCUX_LPC546XX_ENET_RMII_REF_CLK_HZ;
+#else
+		return -ENOTSUP;
+#endif
 		break;
 #endif
 
@@ -1237,7 +1287,7 @@ static int mcux_lpc_syscon_clock_control_get_subsys_rate(const struct device *de
 	defined(CONFIG_SOC_FAMILY_MCXN) || defined(CONFIG_SOC_MIMXRT798S_CM33_CPU0) ||             \
 	defined(CONFIG_SOC_MIMXRT798S_CM33_CPU1)
 		*rate = CLOCK_GetWdtClkFreq(0);
-#elif defined(CONFIG_SOC_MCXA577)
+#elif defined(CONFIG_SOC_SERIES_MCXAXX7)
 		*rate = CLOCK_GetWwdt0ClkFreq();
 #elif defined(CONFIG_SOC_FAMILY_MCXA) || defined(CONFIG_SOC_FAMILY_MCXL)
 		*rate = CLOCK_GetWwdtClkFreq();
@@ -1254,7 +1304,7 @@ static int mcux_lpc_syscon_clock_control_get_subsys_rate(const struct device *de
 	defined(CONFIG_SOC_FAMILY_MCXN) || defined(CONFIG_SOC_MIMXRT798S_CM33_CPU0) ||             \
 	defined(CONFIG_SOC_MIMXRT798S_CM33_CPU1)
 		*rate = CLOCK_GetWdtClkFreq(1);
-#elif defined(CONFIG_SOC_MCXA577)
+#elif defined(CONFIG_SOC_SERIES_MCXAXX7)
 		*rate = CLOCK_GetWwdt1ClkFreq();
 #else
 		*rate = 0;

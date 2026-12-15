@@ -1,0 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/nxp-siul2-gpio.h>
+
+/ {
+	zephyr,user {
+		wake-gpios = <&gpioe_l 0 (GPIO_ACTIVE_LOW | GPIO_PULL_UP |
+					  NXP_SIUL2_GPIO_INT_WKPU)>;
+		eirq-gpios = <&gpiod_l 5 (GPIO_ACTIVE_LOW | GPIO_PULL_UP | GPIO_INT_WAKEUP)>;
+	};
+};
+
+&gpioe_l {
+	status = "okay";
+};
+
+&wkpu_wuc {
+	status = "okay";
+};

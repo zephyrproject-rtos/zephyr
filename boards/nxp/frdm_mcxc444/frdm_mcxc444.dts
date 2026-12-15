@@ -1,5 +1,5 @@
 /*
- * Copyright 2024-2025 NXP
+ * Copyright 2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -201,6 +201,25 @@ zephyr_udc0: &usb {
 	status = "okay";
 };
 
+&flexio0_spi {
+	cs-gpios = <&gpiod 4 GPIO_ACTIVE_LOW>;
+	sdo-pin = <6>;
+	sdi-pin = <7>;
+	sck-pin = <5>;
+	pinctrl-0 = <&pinmux_flexio_spi>;
+	pinctrl-names = "default";
+};
+
+&flexio0_pwm {
+	pinctrl-0 = <&pinmux_flexio_pwm>;
+	pinctrl-names = "default";
+
+	channel0 {
+		pin-id = <2>;
+		prescaler = <1>;
+	};
+};
+
 &dac {
 	status = "okay";
 };
@@ -236,4 +255,14 @@ zephyr_udc0: &usb {
 			label = "storage";
 		};
 	};
+};
+
+&cmp {
+	pinctrl-0 = <&pinmux_cmp>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&vref {
+	status = "okay";
 };

@@ -56,6 +56,7 @@ extern "C" {
 #define BT_HCI_VS_HW_VAR_NORDIC_NRF53X          0x0003
 #define BT_HCI_VS_HW_VAR_NORDIC_NRF54HX         0x0004
 #define BT_HCI_VS_HW_VAR_NORDIC_NRF54LX         0x0005
+#define BT_HCI_VS_HW_VAR_NORDIC_NRF71X          0x0006 /**< nRF71 Series hardware variant */
 
 #define BT_HCI_VS_HW_VAR_ESP32                  0x0001
 #define BT_HCI_VS_HW_VAR_ESP32S3                0x0002
@@ -65,6 +66,7 @@ extern "C" {
 #define BT_HCI_VS_HW_VAR_ESP32H2                0x0006
 #define BT_HCI_VS_HW_VAR_ESP32C5                0x0007 /**< ESP32-C5 hardware variant */
 #define BT_HCI_VS_HW_VAR_ESP32C61               0x0008 /**< ESP32-C61 hardware variant */
+#define BT_HCI_VS_HW_VAR_ESP32S31               0x0009 /**< ESP32-S31 hardware variant */
 
 #define BT_HCI_VS_FW_VAR_STANDARD_CTLR          0x0000
 #define BT_HCI_VS_FW_VAR_VS_CTLR                0x0001

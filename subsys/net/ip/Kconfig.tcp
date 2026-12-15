@@ -68,6 +68,28 @@ config NET_TCP_INIT_RETRANSMISSION_TIMEOUT
 	help
 	  This value affects the timeout between initial retransmission
 	  of TCP data packets. The value is in milliseconds.
+	  The RTO of a connection is derived from its round trip time
+	  (RFC 6298); this value, raised to NET_TCP_MIN_RTO if it is lower,
+	  is used until the first round trip time sample has been taken.
+
+config NET_TCP_MIN_RTO
+	int "Minimum Retransmission Timeout (RTO) (in milliseconds)"
+	default NET_TCP_INIT_RETRANSMISSION_TIMEOUT
+	range 10 60000
+	help
+	  Lower limit of the RTO derived from the round trip time of a
+	  connection. RFC 6298 recommends 1 second, Linux uses 200 ms.
+	  A lower value recovers faster from a loss on a short path, at the
+	  risk of retransmitting data that was only delayed.
+
+config NET_TCP_MAX_RTO
+	int "Maximum Retransmission Timeout (RTO) (in milliseconds)"
+	default 60000
+	range 60000 120000
+	help
+	  Upper limit of the RTO of a connection, including the exponential
+	  backoff of the retransmissions. RFC 6298 requires at least 60
+	  seconds.
 
 config NET_TCP_RANDOMIZED_RTO
 	bool "Use a randomized retransmission time"
@@ -98,25 +120,43 @@ config NET_TCP_RETRY_COUNT
 	  Should a retransmission timeout occur, the receive callback is
 	  called with -ETIMEDOUT error code and the context is dereferenced.
 
+config NET_TCP_WINDOW_SCALE
+	bool "TCP window scaling (RFC 7323)"
+	help
+	  Offer the window scale option in SYN and SYN-ACK segments. When the
+	  peer offers it too, send and receive windows above 64 KB can be used,
+	  which a single connection needs to fill a fast link with a round
+	  trip time of more than a few milliseconds.
+	  The windows are still limited by NET_TCP_MAX_SEND_WINDOW_SIZE,
+	  NET_TCP_MAX_RECV_WINDOW_SIZE, SO_SNDBUF and SO_RCVBUF, and by
+	  default they are derived from the number of network buffers, so
+	  the buffers have to be sized for the window. The receive window
+	  scale is chosen when the connection is opened, so SO_RCVBUF has to
+	  be set before connect() or listen() to get a window above 64 KB.
+
 config NET_TCP_MAX_SEND_WINDOW_SIZE
 	int "Maximum sending window size to use"
 	default 0
-	range 0 $(UINT16_MAX)
+	range 0 $(UINT16_MAX) if !NET_TCP_WINDOW_SCALE
+	range 0 1073725440
 	help
 	  This value affects how the TCP selects the maximum sending window
 	  size. The default value 0 lets the TCP stack select the value
 	  according to amount of network buffers configured in the system.
+	  Values above 65535 need NET_TCP_WINDOW_SCALE.
 
 config NET_TCP_MAX_RECV_WINDOW_SIZE
 	int "Maximum receive window size to use"
 	default 0
-	range 0 $(UINT16_MAX)
+	range 0 $(UINT16_MAX) if !NET_TCP_WINDOW_SCALE
+	range 0 1073725440
 	help
 	  This value defines the maximum TCP receive window size. Increasing
 	  this value can improve connection throughput, but requires more
 	  receive buffers available in the system for efficient operation.
 	  The default value 0 lets the TCP stack select the value
 	  according to amount of network buffers configured in the system.
+	  Values above 65535 need NET_TCP_WINDOW_SCALE.
 
 config NET_TCP_RECV_QUEUE_TIMEOUT
 	int "How long to queue received data (in ms)"
@@ -134,24 +174,58 @@ config NET_TCP_RECV_QUEUE_TIMEOUT
 	  SEQ 2. But if we receive SEQs 5,4,3,7 then the SEQ 7 is discarded
 	  because the list would not be sequential as number 6 is be missing.
 
-config NET_TCP_SACK
-	bool "Selective acknowledgment (SACK) of received data"
+menuconfig NET_TCP_SACK
+	bool "Selective acknowledgment (SACK)"
+	default y
+	help
+	  Offer SACK permitted in the handshake (RFC 2018). The receiving side,
+	  NET_TCP_SACK_RECV, and the sending side, NET_TCP_SACK_SEND, can be
+	  enabled separately. SACK permitted is offered when either of them is
+	  enabled.
+
+	  Disable to stop offering SACK, for example when chasing an
+	  interoperability problem.
+
+if NET_TCP_SACK
+
+config NET_TCP_SACK_RECV
+	bool "Report received out-of-order data with SACK"
 	default y
 	depends on NET_TCP_RECV_QUEUE_TIMEOUT > 0
 	help
-	  Offer SACK permitted in the handshake (RFC 2018) and, when the peer
-	  agrees, report out-of-order data held in the receive queue with a
-	  SACK block, so that the sender can resend only what is missing.
-	  Only the receiving side is implemented: SACK blocks sent by the
-	  peer are not used when retransmitting.
+	  When the peer agrees to SACK, report out-of-order data held in the
+	  receive queue with a SACK block, so that the sender can resend only
+	  what is missing.
 
 	  Queued data is still discarded after NET_TCP_RECV_QUEUE_TIMEOUT
 	  milliseconds, even if it has already been reported in a SACK block.
 	  RFC 2018 section 8 permits this and senders have to cope, but it is
 	  worth knowing when debugging a stall against this stack.
 
-	  Disable to stop offering SACK, for example when chasing an
-	  interoperability problem.
+config NET_TCP_SACK_SEND
+	bool "Use the SACK blocks of the peer when retransmitting"
+	default y
+	depends on NET_TCP_FAST_RETRANSMIT
+	help
+	  Record the SACK blocks the peer sends and recover from lost
+	  segments as RFC 6675 describes: only data the peer has not
+	  reported is retransmitted, and several holes in one window are
+	  repaired without waiting for the retransmission timer.
+
+	  After a retransmission timeout the SACK information is discarded
+	  and everything from the first unacknowledged byte is sent again.
+
+config NET_TCP_SACK_SCOREBOARD
+	int "Number of SACKed ranges recorded per connection"
+	default 4
+	range 1 16
+	depends on NET_TCP_SACK_SEND
+	help
+	  Each range costs 8 bytes per connection. The peer reports at most
+	  four ranges in one segment. When the ranges do not fit, the highest
+	  one is forgotten, and the data in it is treated as still in flight.
+
+endif # NET_TCP_SACK
 
 config NET_TCP_ACK_DELAY
 	int "TCP delayed ACK timeout (in ms)"
@@ -172,6 +246,63 @@ config NET_TCP_PKT_ALLOC_TIMEOUT
 	  allocation can take some time depending on the situation.
 	  This value indicates how long the stack should wait for the packet to
 	  be allocated, before returning an internal error and trying again.
+
+config NET_TCP_TX_SEGMENT_VIEWS
+	bool "Send segments without copying their payload"
+	select NET_PKT_VIEWS
+	help
+	  Build the payload of a sent segment from views into the send queue
+	  instead of copying it into new buffers. This saves one copy of the
+	  data for each segment sent or retransmitted, and the memory of that
+	  copy while the segment waits in the queues below TCP. Code below
+	  TCP must not write into the payload of a segment.
+	  Only interfaces whose driver allows it with net_if_set_tx_sg_frags()
+	  send segments from views. Other interfaces get copied segments.
+
+config NET_TCP_TX_SEGMENT_VIEW_MIN_LEN
+	int "Payload bytes for each view"
+	default 256
+	range 1 $(UINT16_MAX)
+	depends on NET_TCP_TX_SEGMENT_VIEWS
+	help
+	  A segment is sent from views only when its payload has at least
+	  this many bytes for each view it needs. A segment with less is
+	  copied, as allocating and releasing a view costs more than copying
+	  a few bytes. With network buffers smaller than this, a segment is
+	  always copied.
+
+config NET_TCP_GSO
+	bool "TCP segmentation offload and software GSO [EXPERIMENTAL]"
+	depends on NET_NATIVE_IP
+	select NET_GSO
+	select EXPERIMENTAL
+	help
+	  Send new data as a block of several segments in one packet. TCP
+	  builds the IP and TCP headers once for the whole block. The stack
+	  splits it in software before the segments are queued for the
+	  network driver or, if the driver supports TCP segmentation
+	  offload, the hardware splits it.
+	  A block holds at most the data the send and congestion windows
+	  allow. Retransmissions are still sent one segment at a time.
+
+	  The payload of every segment of a block gets buffers of its own,
+	  so with fixed size buffers the last buffer of each segment is
+	  only partly used.
+
+config NET_TCP_GSO_MAX_SEGMENTS
+	int "Maximum number of segments in one TCP block"
+	depends on NET_TCP_GSO
+	default 16
+	range 2 64
+	help
+	  Largest number of segments TCP puts in a block for an interface
+	  that splits blocks in software. An interface that splits TCP
+	  blocks in hardware sets its own limits.
+	  Splitting a block in software takes a packet from the TX packet
+	  pool for every segment while the block holds one of its own, so
+	  a block has at most NET_PKT_TX_COUNT - 1 segments. A block also
+	  ends before the first segment for which the TX buffer pool has
+	  no free buffers, so NET_BUF_TX_COUNT limits the useful value too.
 
 config NET_TCP_CHECKSUM
 	bool "Check TCP checksum"

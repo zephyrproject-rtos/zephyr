@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#if defined(CONFIG_BT_CTLR_RX_PDU_META)
+#if defined(CONFIG_BT_CTLR_RX_PDU_META) || defined(CONFIG_BT_CTLR_TX_PDU_META)
 #include "lll_meta.h"
-#endif /* CONFIG_BT_CTLR_RX_PDU_META */
+#endif /* CONFIG_BT_CTLR_RX_PDU_META || CONFIG_BT_CTLR_TX_PDU_META */
 
 #define TICKER_INSTANCE_ID_CTLR 0
 #define TICKER_USER_ID_LLL      MAYFLY_CALL_ID_0
@@ -389,12 +389,15 @@ struct node_rx_ftr {
 	uint8_t  sync_rx_enabled:1;
 #if defined(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST)
 	uint8_t  devmatch:1;
+#endif /* CONFIG_BT_CTLR_FILTER_ACCEPT_LIST */
+#endif /* CONFIG_BT_CTLR_SYNC_PERIODIC */
+
+#if defined(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST)
 	/* Advertising without AdvA may be reported, as decided when the ULL
 	 * handled the ADV_EXT_IND
 	 */
 	uint8_t  anon_allow:1;
 #endif /* CONFIG_BT_CTLR_FILTER_ACCEPT_LIST */
-#endif /* CONFIG_BT_CTLR_SYNC_PERIODIC */
 
 	uint8_t  aux_sched:1;
 	uint8_t  aux_lll_sched:1;
@@ -438,8 +441,8 @@ struct node_rx_hdr {
 };
 
 
-/* Template node rx type with memory aligned offset to PDU buffer.
- * NOTE: offset to memory aligned pdu buffer location is used to reference
+/* Template node rx type with offset to PDU buffer.
+ * NOTE: offset to pdu buffer location is used to reference
  *       node rx type specific information, like, terminate or sync lost reason
  *       from a dedicated node rx structure storage location.
  */
@@ -450,14 +453,29 @@ struct node_rx_pdu {
 #if defined(CONFIG_BT_CTLR_SYNC_ISO) || defined(CONFIG_BT_CTLR_CONN_ISO)
 		struct node_rx_iso_meta rx_iso_meta;
 #endif
-#if defined(CONFIG_BT_CTLR_RX_PDU_META)
-		lll_rx_pdu_meta_t  rx_pdu_meta;
-#endif /* CONFIG_BT_CTLR_RX_PDU_META */
 	};
+
+#if defined(CONFIG_BT_CTLR_RX_PDU_META)
+	union {
+		lll_rx_pdu_meta_t rx_pdu_meta __aligned(4); /* force alignment of union */
+		struct {
+			uint8_t _pdu_offset[LLL_RX_PDU_META_PDU_OFFSET];
+			uint8_t pdu[0];
+		};
+	};
+#else /* !CONFIG_BT_CTLR_RX_PDU_META */
 	union {
 		uint8_t    pdu[0] __aligned(4);
 	};
+#endif /* !CONFIG_BT_CTLR_RX_PDU_META */
 };
+
+/* Node rx status structures, e.g. struct node_rx_cc, are stored at pdu[] and contain uint16_t */
+BUILD_ASSERT((offsetof(struct node_rx_pdu, pdu) % 2U) == 0U, "pdu[] must be 2-byte aligned");
+#if defined(CONFIG_BT_CTLR_RX_PDU_META)
+BUILD_ASSERT(LLL_RX_PDU_META_PDU_OFFSET <= sizeof(lll_rx_pdu_meta_t),
+	     "pdu[] must start within the RX PDU metadata");
+#endif /* CONFIG_BT_CTLR_RX_PDU_META */
 
 enum {
 	EVENT_DONE_EXTRA_TYPE_NONE,
@@ -640,6 +658,7 @@ int lll_prepare(lll_is_abort_cb_t is_abort_cb,
 		lll_prepare_cb_t prepare_cb, int8_t event_prio,
 		struct lll_prepare_param *prepare_param);
 int lll_resume_enqueue(lll_prepare_cb_t resume_cb, int resume_prio);
+void lll_prepare_pipeline_init(void);
 int lll_prepare_resolve(lll_is_abort_cb_t is_abort_cb, lll_abort_cb_t abort_cb,
 			lll_prepare_cb_t prepare_cb,
 			struct lll_prepare_param *prepare_param,

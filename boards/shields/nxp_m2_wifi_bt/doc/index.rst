@@ -43,6 +43,7 @@ While the shield can be used with other host platforms, other combinations
 are not actively tested or validated.
 
 - :zephyr:board:`mimxrt1060_evk` Rev-C.
+- :zephyr:board:`mimxrt1170_evk` Rev-B, Wi-Fi with the Embedded Artists 2EL module.
 
 Fetch Binary Blobs
 ******************
@@ -81,7 +82,7 @@ Wi-Fi Embedded supplicant:
    :board: mimxrt1060_evk@C//qspi
    :shield: nxp_m2_2ll_wifi_bt
    :goals: build
-   :gen-args: -DEXTRA_CONF_FILE="nxp/overlay_hosted_mcu.conf"
+   :gen-args: -DEXTRA_CONF_FILE="nxp/hosted_mcu.conf"
 
 Wi-Fi HostAP/WPA supplicant:
 
@@ -90,15 +91,20 @@ Wi-Fi HostAP/WPA supplicant:
    :board: mimxrt1060_evk@C//qspi
    :shield: nxp_m2_2el_wifi_bt
    :goals: build
-   :gen-args: -DEXTRA_CONF_FILE="nxp/overlay_hosted_mcu.conf;nxp/overlay_hostap_hosted_mcu.conf"
+   :gen-args: -DEXTRA_CONF_FILE="nxp/hosted_mcu.conf;nxp/hostap_hosted_mcu.conf"
 
 .. note::
-   To build Wi-Fi application, ``nxp/overlay_hosted_mcu.conf`` config file
+   To build Wi-Fi application, ``nxp/hosted_mcu.conf`` config file
    must be passed along with default conf file as mentioned in above build command.
 
-   To enable HostAP/WPA supplicant support, additional "nxp/overlay_hostap_hosted_mcu.conf" file
+   To enable HostAP/WPA supplicant support, additional "nxp/hostap_hosted_mcu.conf" file
    needs to be passed.
    In above mentioned commands, shield parameter can be modified with respect to module selection.
+
+.. note::
+   On :zephyr:board:`mimxrt1170_evk` Rev-B, the Wi-Fi host sleep and firmware dump options of
+   ``nxp/hosted_mcu.conf`` are not supported. Disable them with
+   ``-DCONFIG_PM=n -DCONFIG_NXP_WIFI_FW_DEBUG=n``.
 
 Hardware Rework to Enable M.2 Interfaces
 ****************************************

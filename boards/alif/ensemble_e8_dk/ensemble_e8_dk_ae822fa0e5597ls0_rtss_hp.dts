@@ -11,21 +11,42 @@
 #include <alif/ensemble/common/ensemble_rtss_hp.dtsi>
 #include "ensemble_e8_dk-pinctrl.dtsi"
 #include "ensemble_e8_dk_common.dtsi"
+#include "ensemble_e8_dk_rtss_mram.dtsi"
 
 / {
 	compatible = "alif,ensemble-e8-dk-ae822fa0e5597ls0-rtss-hp";
 
+	aliases {
+		mspi0 = &ospi1;
+	};
+
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
+		zephyr,code-partition = &slot0_partition;
 		zephyr,sram = &dtcm;
 		zephyr,console = &uart4;
 		zephyr,shell-uart = &uart4;
 	};
 };
 
+boot_partition: &rtss_hp_boot_partition {};
+
+slot0_partition: &rtss_hp_slot0_partition {};
+
+slot1_partition: &rtss_hp_slot1_partition {};
+
 &uart4 {
 	pinctrl-0 = <&uart4_default>;
 	pinctrl-names = "default";
+	status = "okay";
+};
+
+&ospi1 {
+	status = "okay";
+};
+
+&ospi_flash {
 	status = "okay";
 };
 

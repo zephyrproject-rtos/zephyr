@@ -16,11 +16,9 @@
 #include <zephyr/net_buf.h>
 #include <zephyr/sys/clock.h>
 #include <zephyr/sys/printk.h>
-#include <zephyr/sys/clock.h>
 #include <zephyr/toolchain.h>
 
 #include <lc3.h>
-#include <sys/errno.h>
 #include <math.h>
 
 #include "stream_lc3.h"

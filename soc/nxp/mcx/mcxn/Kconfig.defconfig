@@ -36,6 +36,12 @@ config FLASH_FILL_BUFFER_SIZE
 	default 16 if (SOC_MCXN947 || SOC_MCXN547) # Initially, only Nx4x uses the k4 driver
 	default 128
 
+configdefault ZMS_CUSTOMIZE_BLOCK_SIZE
+	default y if FLASH && FLASH_FILL_BUFFER_SIZE > 32
+
+configdefault ZMS_CUSTOM_BLOCK_SIZE
+	default FLASH_FILL_BUFFER_SIZE if FLASH
+
 # The existing SAI diver cannot initialize the PLL on the board,
 # so the PLL settings will not be performed in the driver.
 config I2S_HAS_PLL_SETTING
@@ -97,6 +103,10 @@ configdefault MAIN_STACK_SIZE
 
 configdefault SYSTEM_WORKQUEUE_STACK_SIZE
 	default 2048
+
+# IPv6 privacy extension renewal and stable IID generation (PSA HMAC-SHA256).
+configdefault NET_DEDICATED_WORKQUEUE_STACK_SIZE
+	default 3072 if NET_IPV6_PE || NET_IPV6_IID_STABLE
 
 endif # HAS_MCUX_ELS_PKC && MBEDTLS_PSA_CRYPTO_C
 

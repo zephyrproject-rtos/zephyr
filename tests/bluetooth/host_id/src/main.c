@@ -636,6 +636,33 @@ ZTEST(bt_id_public_api, test_oob_rejects_invalid_identity)
 }
 
 #if defined(CONFIG_BT_PRIVACY)
+#if defined(CONFIG_BT_RPA_TIMEOUT_DYNAMIC)
+static ZTEST(bt_id_public_api, test_rpa_age_survives_timeout_change)
+{
+	struct bt_le_oob oob = {0};
+
+	/* Generates a new RPA and schedules its rotation. */
+	zassert_ok(bt_le_oob_get_local(BT_ID_DEFAULT, &oob), "Failed to get a new RPA");
+	zassert_true(bt_id_rpa_is_new(), "A just generated RPA is not new");
+
+	(void)k_sleep(K_MSEC(BT_ID_RPA_NEW_TIME_MS * 2U));
+	zassert_false(bt_id_rpa_is_new(), "An RPA past its new time is new");
+
+	zassert_ok(bt_le_set_rpa_timeout(CONFIG_BT_RPA_TIMEOUT / 2U),
+		   "Failed to shorten the RPA timeout");
+	zassert_false(bt_id_rpa_is_new(), "Shortening the RPA timeout made the RPA new");
+
+	/* The next RPA is scheduled with the shorter timeout. */
+	zassert_ok(bt_le_oob_get_local(BT_ID_DEFAULT, &oob), "Failed to get a new RPA");
+	zassert_true(bt_id_rpa_is_new(), "A just generated RPA is not new");
+	(void)k_sleep(K_MSEC(BT_ID_RPA_NEW_TIME_MS * 2U));
+	zassert_false(bt_id_rpa_is_new(), "An RPA past its new time is new");
+
+	zassert_ok(bt_le_set_rpa_timeout(CONFIG_BT_RPA_TIMEOUT),
+		   "Failed to restore the RPA timeout");
+}
+#endif /* defined(CONFIG_BT_RPA_TIMEOUT_DYNAMIC) */
+
 static bool is_zero_irk(const uint8_t *irk)
 {
 	for (size_t i = 0U; i < BT_IRK_SIZE; i++) {
@@ -968,6 +995,38 @@ static ZTEST(bt_id_public_api, test_nrpa_adv_rejects_conn_create_with_host_resol
 
 	zassert_equal(err, -EINVAL, "Creating a connection next to the advertiser gave %d", err);
 	zassert_ok(stop_err, "Failed to stop advertising");
+	zassert_ok(unpair_err, "Failed to remove the test bond");
+}
+
+/* A connection that waits for its peer to show up in the scan keeps the
+ * scanner running. Giving it up leaves the scanner with no reason to run.
+ */
+static ZTEST(bt_id_public_api, test_conn_create_disconnect_stops_scan)
+{
+	bt_addr_le_t remote = test_addr(0x49U);
+	struct bt_conn *conn = NULL;
+	struct bt_keys *keys;
+	bool still_scanning;
+	int unpair_err;
+	int err;
+
+	/* As above: the bond makes the Host resolve the peer's address */
+	keys = bt_keys_get_type(BT_KEYS_IRK, BT_ID_DEFAULT, &remote);
+	zassert_not_null(keys, "Failed to create a test bond");
+	bt_id_add(keys);
+
+	err = bt_conn_le_create(&remote, BT_CONN_LE_CREATE_CONN, BT_LE_CONN_PARAM_DEFAULT, &conn);
+	zassert_ok(err, "Creating the connection gave %d", err);
+	zassert_true(scan_enabled, "The scanner was not started for the connection");
+
+	err = bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+	bt_conn_unref(conn);
+	still_scanning = scan_enabled;
+
+	unpair_err = bt_unpair(BT_ID_DEFAULT, NULL);
+
+	zassert_ok(err, "Giving up the connection gave %d", err);
+	zassert_false(still_scanning, "The scanner kept running for a connection that is gone");
 	zassert_ok(unpair_err, "Failed to remove the test bond");
 }
 #endif /* defined(CONFIG_BT_CENTRAL) && defined(CONFIG_BT_SMP) */

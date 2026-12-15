@@ -229,7 +229,7 @@ static enum ethernet_hw_caps eth_fake_get_capabilities(const struct device *dev 
 	       ETHERNET_PROMISC_MODE | ETHERNET_PRIORITY_QUEUES;
 }
 
-static const struct ethernet_api eth_fake_api_funcs = {
+static DEVICE_API(ethernet, eth_fake_api_funcs) = {
 	.iface_api.init = eth_fake_iface_init,
 
 	.get_capabilities = eth_fake_get_capabilities,
@@ -487,9 +487,152 @@ ZTEST_USER(net_socket_net_mgmt, test_net_mgmt_catch_failure_user)
 	test_net_mgmt_catch_events_failure();
 }
 
+/* recvfrom() with an addrlen too short for a net_sockaddr_nm fails without
+ * waiting for an event and leaves src_addr untouched.
+ */
+static void test_net_mgmt_recvfrom_short_addrlen(void)
+{
+	struct net_sockaddr_nm event_addr;
+	struct net_sockaddr_nm unchanged;
+	net_socklen_t event_addr_len = sizeof(event_addr) - 1U;
+	uint8_t buf[MAX_BUF_LEN];
+	int ret;
+	int err;
+
+	(void)memset(&event_addr, 0xaa, sizeof(event_addr));
+	(void)memset(&unchanged, 0xaa, sizeof(unchanged));
+
+	ret = zsock_recvfrom(fd, buf, sizeof(buf), ZSOCK_MSG_DONTWAIT,
+			     (struct net_sockaddr *)&event_addr,
+			     &event_addr_len);
+	err = errno;
+	zassert_equal(ret, -1, "recvfrom should fail (was %d)", ret);
+	zassert_equal(err, EINVAL, "unexpected errno (%d)", err);
+	zassert_mem_equal(&event_addr, &unchanged, sizeof(event_addr), "src_addr was written");
+}
+
+ZTEST(net_socket_net_mgmt, test_net_mgmt_recvfrom_short_addrlen_kernel)
+{
+	test_net_mgmt_recvfrom_short_addrlen();
+}
+
+ZTEST_USER(net_socket_net_mgmt, test_net_mgmt_recvfrom_short_addrlen_user)
+{
+	test_net_mgmt_recvfrom_short_addrlen();
+}
+
 ZTEST(net_socket_net_mgmt, test_net_mgmt_cleanup)
 {
 	k_thread_abort(trigger_events_thread_id);
+}
+
+/* The tests below run after test_net_mgmt_cleanup, so only info_notifier
+ * raises events.
+ */
+static ZTEST_DMEM struct net_in6_addr info_addr_first = {
+	{ { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0a } } };
+static ZTEST_DMEM struct net_in6_addr info_addr_second = {
+	{ { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0b } } };
+static K_SEM_DEFINE(info_notify_start, 0, 1);
+
+static void info_notifier(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	while (true) {
+		k_sem_take(&info_notify_start, K_FOREVER);
+
+		/* Let the reader block in recvfrom() first */
+		k_msleep(50);
+
+		/* Both events are queued before the net_mgmt worker runs, and
+		 * the reader is woken for the first one. The second one has no
+		 * interface, so the socket never receives it, and a copy left
+		 * in the queue cannot wake the reader of the next test.
+		 */
+		net_mgmt_event_notify_with_info(NET_EVENT_IPV6_DAD_SUCCEED, default_iface,
+						&info_addr_first, sizeof(info_addr_first));
+		net_mgmt_event_notify_with_info(NET_EVENT_IPV6_DAD_SUCCEED, NULL,
+						&info_addr_second, sizeof(info_addr_second));
+	}
+}
+
+K_THREAD_DEFINE(info_notifier_id, STACK_SIZE, info_notifier, NULL, NULL, NULL,
+		K_PRIO_COOP(7), 0, 0);
+
+static void test_net_mgmt_event_info(void)
+{
+	struct net_sockaddr_nm event_addr;
+	net_socklen_t event_addr_len = sizeof(event_addr);
+	uint8_t buf[MAX_BUF_LEN];
+	struct net_mgmt_msghdr *hdr = (struct net_mgmt_msghdr *)buf;
+	int ret;
+
+	/* Run below the net_mgmt worker, so it handles the second event before
+	 * this thread gets the info of the first one. Each test has its own
+	 * thread, so the priority is not restored.
+	 */
+	k_thread_priority_set(k_current_get(), K_LOWEST_APPLICATION_THREAD_PRIO);
+
+	memset(buf, 0, sizeof(buf));
+	k_sem_give(&info_notify_start);
+
+	ret = zsock_recvfrom(fd, buf, sizeof(buf), 0, (struct net_sockaddr *)&event_addr,
+			     &event_addr_len);
+	zassert_equal(ret, sizeof(*hdr) + sizeof(info_addr_first),
+		      "recvfrom failed (%d, errno %d)", ret, errno);
+	zassert_equal(event_addr.nm_mask, NET_EVENT_IPV6_DAD_SUCCEED);
+	zassert_equal(hdr->nm_msg_len, ret);
+	zassert_mem_equal(hdr->nm_msg, &info_addr_first, sizeof(info_addr_first),
+			  "Event info is not the address of the received event");
+}
+
+ZTEST(net_socket_net_mgmt, test_net_mgmt_event_info_kernel)
+{
+	test_net_mgmt_event_info();
+}
+
+ZTEST_USER(net_socket_net_mgmt, test_net_mgmt_event_info_user)
+{
+	test_net_mgmt_event_info();
+}
+
+/* A buffer too small for the event info fails with EMSGSIZE and nothing is
+ * written past it.
+ */
+static void test_net_mgmt_event_info_short_buf(void)
+{
+	struct net_sockaddr_nm event_addr;
+	net_socklen_t event_addr_len = sizeof(event_addr);
+	uint8_t buf[sizeof(struct net_mgmt_msghdr) + 8];
+	size_t max_len = sizeof(struct net_mgmt_msghdr) + 4;
+	int ret;
+	int err;
+
+	memset(buf, 0xaa, sizeof(buf));
+	k_sem_give(&info_notify_start);
+
+	ret = zsock_recvfrom(fd, buf, max_len, 0, (struct net_sockaddr *)&event_addr,
+			     &event_addr_len);
+	err = errno;
+	zassert_equal(ret, -1, "recvfrom should fail (was %d)", ret);
+	zassert_equal(err, EMSGSIZE, "unexpected errno (%d)", err);
+
+	for (size_t i = max_len; i < sizeof(buf); i++) {
+		zassert_equal(buf[i], 0xaa, "Byte %zu past the buffer was written", i);
+	}
+}
+
+ZTEST(net_socket_net_mgmt, test_net_mgmt_event_info_short_buf_kernel)
+{
+	test_net_mgmt_event_info_short_buf();
+}
+
+ZTEST_USER(net_socket_net_mgmt, test_net_mgmt_event_info_short_buf_user)
+{
+	test_net_mgmt_event_info_short_buf();
 }
 
 static void test_ethernet_set_qav(void)
@@ -602,6 +745,7 @@ ZTEST_USER(net_socket_net_mgmt, test_ethernet_set_unknown_opt_user)
 static void *setup(void)
 {
 	k_thread_system_pool_assign(k_current_get());
+	k_object_access_all_grant(&info_notify_start);
 	test_net_mgmt_setup();
 	return NULL;
 }

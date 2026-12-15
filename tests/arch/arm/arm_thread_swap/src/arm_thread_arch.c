@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2019 Nordic Semiconductor ASA.
+ * Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -65,20 +66,21 @@ static void load_callee_saved_regs(const _callee_saved_t *regs)
 {
 	/* Load the callee-saved registers with given values */
 #if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
-	__asm__ volatile("mov r1, r7;\n\t"
+	__asm__ volatile(".syntax unified\n\t"
+			 "mov r1, r7;\n\t"
 			 "mov r0, %0;\n\t"
-			 "add r0, #16;\n\t"
+			 "adds r0, #16;\n\t"
 			 "ldmia r0!, {r4-r7};\n\t"
 			 "mov r8, r4;\n\t"
 			 "mov r9, r5;\n\t"
 			 "mov r10, r6;\n\t"
 			 "mov r11, r7;\n\t"
-			 "sub r0, #32;\n\t"
+			 "subs r0, #32;\n\t"
 			 "ldmia r0!, {r4-r7};\n\t"
 			 "mov r7, r1;\n\t"
 			 : /* no output */
 			 : "r"(regs)
-			 : "memory", "r1", "r0");
+			 : "memory", "cc", "r1", "r0");
 #elif defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
 	__asm__ volatile("mov r1, r7;\n\t"
 			 "ldmia %0, {v1-v8};\n\t"
@@ -107,24 +109,24 @@ static void verify_callee_saved(const _callee_saved_t *src, const _callee_saved_
 /* Create the alternative thread with K_FP_REGS options */
 #define ALT_THREAD_OPTIONS K_FP_REGS
 
-/* Arbitrary values for the floating-point callee-saved registers */
+/* Distinct, exactly representable values for the floating-point callee-saved registers. */
 struct _preempt_float ztest_thread_fp_callee_saved_regs = {
-	.s16 = 0x11111111,
-	.s17 = 0x22222222,
-	.s18 = 0x33333333,
-	.s19 = 0x44444444,
-	.s20 = 0x55555555,
-	.s21 = 0x66666666,
-	.s22 = 0x77777777,
-	.s23 = 0x88888888,
-	.s24 = 0x99999999,
-	.s25 = 0xaaaaaaaa,
-	.s26 = 0xbbbbbbbb,
-	.s27 = 0xcccccccc,
-	.s28 = 0xdddddddd,
-	.s29 = 0xeeeeeeee,
-	.s30 = 0xffffffff,
-	.s31 = 0x00000000,
+	.s16 = 1.0f,
+	.s17 = 2.0f,
+	.s18 = 3.0f,
+	.s19 = 4.0f,
+	.s20 = 5.0f,
+	.s21 = 6.0f,
+	.s22 = 7.0f,
+	.s23 = 8.0f,
+	.s24 = 9.0f,
+	.s25 = 10.0f,
+	.s26 = 11.0f,
+	.s27 = 12.0f,
+	.s28 = 13.0f,
+	.s29 = 14.0f,
+	.s30 = 15.0f,
+	.s31 = 16.0f,
 };
 
 static void load_fp_callee_saved_regs(const volatile struct _preempt_float *regs)
@@ -279,12 +281,8 @@ static void alt_thread_entry(void *p1, void *p2, void *p3)
 	 */
 #if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
 	__asm__ volatile(
-		/* Stash r4-r11 in stack, they will be restored much later in
-		 * another inline asm -- that should be reworked since stack
-		 * must be balanced when we leave any inline asm. We could
-		 * use simply an alternative stack for storing them instead
-		 * of the function's stack.
-		 */
+		".syntax unified\n\t"
+		/* Restore SP to its entry value before returning to C code. */
 		"push {r4-r7};\n\t"
 		"mov r2, r8;\n\t"
 		"mov r3, r9;\n\t"
@@ -302,53 +300,60 @@ static void alt_thread_entry(void *p1, void *p2, void *p3)
 
 		/* Load struct into r4-r11 */
 		"mov r0, %0;\n\t"
-		"add r0, #16;\n\t"
+		"adds r0, #16;\n\t"
 		"ldmia r0!, {r4-r7};\n\t"
 		"mov r8, r4;\n\t"
 		"mov r9, r5;\n\t"
 		"mov r10, r6;\n\t"
 		"mov r11, r7;\n\t"
-		"sub r0, #32;\n\t"
+		"subs r0, #32;\n\t"
 		"ldmia r0!, {r4-r7};\n\t"
 
 		/* Restore r0 and r7 */
 		"pop {r0, r7};\n\t"
 
+		/*
+		 * Make PendSV pending and force the processor to take the exception before
+		 * restoring the registers. SP is still adjusted, so this sequence, including
+		 * irq_unlock(0), must stay in assembly. PENDSVSET is write-one-to-set, so
+		 * setting it does not require a read-modify-write of ICSR.
+		 */
+		"ldr r0, =%c1;\n\t"
+		"ldr r2, =%c2;\n\t"
+		"dmb;\n\t"
+		"str r2, [r0];\n\t"
+		"cpsie i;\n\t"
+		"isb;\n\t"
+
+		"pop {r4, r5, r6, r7};\n\t"
+		"mov r10, r4;\n\t"
+		"mov r11, r5;\n\t"
+		"mov r8, r6;\n\t"
+		"mov r9, r7;\n\t"
+		"pop {r4, r5, r6, r7};\n\t"
 		: /* no output */
-		: "r"(&ztest_thread_callee_saved_regs_container)
-		: "memory", "r0", "r2", "r3");
+		: "r"(&ztest_thread_callee_saved_regs_container),
+		  "i"(&SCB->ICSR), "i"(SCB_ICSR_PENDSVSET_Msk)
+		: "memory", "cc", "r0", "r2", "r3");
 #elif defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
 	__asm__ volatile("push {v1-v8};\n\t"
 			 "push {r0, r1};\n\t"
 			 "mov r0, r7;\n\t"
 			 "ldmia %0, {v1-v8};\n\t"
 			 "mov r7, r0;\n\t"
+			 "ldr r0, =%c1;\n\t"
+			 "ldr r1, =%c2;\n\t"
+			 "dmb;\n\t"
+			 "str r1, [r0];\n\t"
+			 "movs r0, #0;\n\t"
+			 "msr BASEPRI, r0;\n\t"
+			 "isb;\n\t"
 			 "pop {r0, r1};\n\t"
+			 "pop {v1-v8};\n\t"
 			 : /* no output */
-			 : "r"(&ztest_thread_callee_saved_regs_container)
-			 : "memory", "r0");
-#endif
-
-	/* Manually trigger a context-switch, to swap-out
-	 * the alternative test thread.
-	 */
-	barrier_dmem_fence_full();
-	SCB->ICSR |= SCB_ICSR_PENDSVSET_Msk;
-	irq_unlock(0);
-
-	/* Restore stacked callee-saved registers */
-#if defined(CONFIG_ARMV6_M_ARMV8_M_BASELINE)
-	__asm__ volatile("pop {r4, r5, r6, r7};\n\t"
-			 "mov r8, r4;\n\t"
-			 "mov r9, r5;\n\t"
-			 "mov r10, r6;\n\t"
-			 "mov r11, r7;\n\t"
-			 "pop {r4, r5, r6, r7};\n\t"
-			 :
-			 :
-			 :);
-#elif defined(CONFIG_ARMV7_M_ARMV8_M_MAINLINE)
-	__asm__ volatile("pop {v1-v8};\n\t" : : :);
+			 : "r"(&ztest_thread_callee_saved_regs_container),
+			   "i"(&SCB->ICSR), "i"(SCB_ICSR_PENDSVSET_Msk)
+			 : "memory", "cc", "r0");
 #endif
 
 	/* Verify that the main test thread has managed to resume, before

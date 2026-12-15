@@ -24,7 +24,8 @@ config I2S_TEST_USE_I2S_DIR_BOTH
 
 config I2S_TEST_USE_GPIO_LOOPBACK
 	bool "Use GPIO loopback"
-	default y if DT_HAS_NORDIC_NRF_I2S_ENABLED || DT_HAS_NORDIC_NRF_TDM_ENABLED
+	default y if DT_HAS_NORDIC_NRF_I2S_ENABLED || DT_HAS_NORDIC_NRF_TDM_ENABLED || \
+		DT_HAS_ST_STM32_I2S_ENABLED || DT_HAS_ST_STM32_SAI_ENABLED
 	help
 	  Use wiring between the data-out and data-in pins for looping back
 	  data. This option is intended to be used for devices that do not
@@ -40,7 +41,6 @@ config I2S_TEST_ALLOWED_DATA_OFFSET
 
 config I2S_TEST_ALLOW_VARIABLE_OFFSET
 	bool "Recalculate the data offset on every block read"
-	default n
 	help
 	  If the data offset is not consistent between reads because of
 	  timing variations in the hardware, enable this option to
@@ -48,7 +48,6 @@ config I2S_TEST_ALLOW_VARIABLE_OFFSET
 
 config I2S_TEST_USE_32_SAMPLES_PER_BLOCK
 	bool "Use 32 samples per block"
-	default n
 	help
 	  When set to 'y', the test will use 32 samples per block
 	  instead of the default 64 samples per block. This option

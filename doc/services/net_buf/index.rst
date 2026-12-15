@@ -11,9 +11,16 @@ Network Buffers
 Overview
 ********
 
-Network buffers are a core concept of how the networking stack
-(as well as the Bluetooth stack) pass data around. The API for them is
-defined in :zephyr_file:`include/zephyr/net_buf.h`.
+:dfn:`Network buffers` are generic objects which can be used to pass data around
+inside of and between :term:`software components <software component>`.
+
+.. note::
+
+  While network buffers were originally used in the networking stack (hence their name),
+  they are completely independent and can be used outside of it too. For example,
+  Zephyr's Bluetooth and USB stacks also make use of network buffers.
+
+The API for network buffers is defined in :zephyr_file:`include/zephyr/net_buf.h`.
 
 Buffer Layout
 *************
@@ -104,7 +111,11 @@ has ``user_data_size`` bytes of it, returned by
 The last argument of the pool definition is an optional destroy
 callback. When the last reference to a buffer is released, the callback
 is called instead of returning the buffer to the pool, and it must
-eventually call :c:func:`net_buf_destroy` to return it.
+eventually call :c:func:`net_buf_destroy` to return it. A callback that
+has a new use for the buffer calls :c:func:`net_buf_reuse` instead, right
+away or after it has set the buffer aside, which hands the buffer back as if
+it had just been allocated, without another allocator of the pool getting it
+first.
 
 The buffers have native support for being passed through k_fifo kernel
 objects. Use :c:func:`k_fifo_put` and :c:func:`k_fifo_get` to pass buffer
@@ -136,6 +147,11 @@ The pool type determines where the data of its buffers comes from:
    * - :c:macro:`NET_BUF_POOL_FIXED_DEFINE`
      - A static array with one chunk of ``data_size`` bytes per buffer.
      - Always the full chunk. Never waits.
+   * - :c:macro:`NET_BUF_POOL_FIXED_ALIGN_DEFINE`
+     - Same as :c:macro:`NET_BUF_POOL_FIXED_DEFINE`, with each chunk
+       starting at a multiple of ``align`` and ``data_size`` rounded up to
+       a multiple of it.
+     - Same as :c:macro:`NET_BUF_POOL_FIXED_DEFINE`.
    * - :c:macro:`NET_BUF_POOL_VAR_DEFINE`
      - A heap of ``data_size`` bytes shared by the buffers of the pool.
      - The size requested for each buffer. Waits for heap memory until the
@@ -147,8 +163,9 @@ The pool type determines where the data of its buffers comes from:
        multiple of it. A request for less than ``align`` bytes fails,
        unless it is for no data at all.
    * - :c:macro:`NET_BUF_POOL_HEAP_DEFINE`
-     - The system heap, through :c:func:`k_malloc`. Needs
-       :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`.
+     - The system heap, through :c:func:`k_aligned_alloc`. Needs
+       :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`. The data of a new
+       buffer is aligned for any type (``max_align_t``).
      - The size requested for each buffer. Never waits: fails at once when
        the heap is exhausted.
 
@@ -374,13 +391,15 @@ takes ownership of the buffer, or releases it. After the move the
 previous owner must no longer use the buffer, unless it holds another
 reference of its own, acquired with :c:func:`net_buf_ref`.
 
-Two helpers operate on the pointer that holds a reference, so that the
+Three helpers operate on the pointer that holds a reference, so that the
 previous owner is left with ``NULL`` instead of a pointer to a buffer it
 no longer owns. :c:func:`net_buf_take` moves the reference out of the
-pointer, and :c:func:`net_buf_drop` releases it. :c:func:`net_buf_drop`
-is meant for a pointer that outlives the release, such as a structure
-member, or one that may already be ``NULL``. A local pointer that holds a
-reference as it goes out of scope only needs :c:func:`net_buf_unref`.
+pointer, :c:func:`net_buf_take_plain` does the same for a pointer that
+no other context can access, and :c:func:`net_buf_drop` releases it.
+:c:func:`net_buf_drop` is meant for a pointer that outlives the release,
+such as a structure member, or one that may already be ``NULL``. A local
+pointer that holds a reference as it goes out of scope only needs
+:c:func:`net_buf_unref`.
 
 A fragment chain is owned through its head. Each buffer in the chain
 owns a reference to the next fragment and releases it when the buffer
@@ -419,6 +438,12 @@ the same expression:
 Do this even where ``buf`` goes out of scope right after the call: a
 plain pointer argument looks the same as one that is only borrowed, while
 :c:func:`net_buf_take` shows at the call site that the reference moves.
+
+:c:func:`net_buf_take` is an atomic exchange, so that only one of several
+contexts taking or dropping the same pointer at the same time gets the
+buffer. Where no other context can access the pointer, such as a local
+variable, :c:func:`net_buf_take_plain` makes the same move with plain
+accesses, which the compiler drops when the pointer is not read again.
 
 Passing ``net_buf_take(&buf)`` as an argument only works for calls that
 always take ownership, such as :c:func:`k_fifo_put`,
@@ -528,3 +553,4 @@ API Reference
 *************
 
 .. doxygengroup:: net_buf
+.. doxygengroup:: net_buf_simple

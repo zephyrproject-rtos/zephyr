@@ -33,6 +33,7 @@ struct stream {
 	const struct device *dma_dev;
 	uint32_t channel;
 	struct dma_config cfg;
+	struct dma_block_config blk_cfg;
 };
 
 struct video_stm32_dcmi_ctrls {
@@ -180,19 +181,18 @@ static int stm32_dma_init(const struct device *dev)
 	dma_cfg->dma_slot = DMA_REQUEST_DCMI;
 	dma_cfg->channel_direction = PERIPHERAL_TO_MEMORY;
 
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v1)
+	/* Only the v1 nodes carry the features cell holding the FIFO threshold. */
+	dma->blk_cfg.fifo_mode_control =
+		STM32_DMA_FEATURES_FIFO_THRESHOLD(DT_INST_DMAS_CELL_BY_IDX(0, 0, features));
+	dma_cfg->head_block = &dma->blk_cfg;
+#endif
+
 	ret = dma_stm32_zcfg_to_halcfg(dma->dma_dev, dma_cfg, &hdma.Init,
 				       DMA_ADDR_ADJ_NO_CHANGE, DMA_ADDR_ADJ_INCREMENT);
 	if (ret < 0) {
 		return ret;
 	}
-
-#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v1)
-	if (STM32_DMA_FEATURES_FIFO_THRESHOLD(DT_INST_DMAS_CELL_BY_IDX(0, 0, features)) ==
-	    DMA_FIFO_THRESHOLD_FULL) {
-		hdma.Init.FIFOMode = DMA_FIFOMODE_ENABLE;
-		hdma.Init.FIFOThreshold = DMA_FIFO_THRESHOLD_FULL;
-	}
-#endif
 
 	hdma.Instance = STM32_DMA_GET_INSTANCE(dma->reg, dma->channel);
 
@@ -575,12 +575,11 @@ static DEVICE_API(video, video_stm32_dcmi_driver_api) = {
 static int video_stm32_dcmi_init_controls(const struct device *dev)
 {
 	struct video_stm32_dcmi_data *data = dev->data;
-	struct video_stm32_dcmi_ctrls *ctrls = &data->ctrls;
 	const struct video_stm32_dcmi_config *config = dev->config;
 
-	return video_init_ctrl(&ctrls->snapshot, dev, VIDEO_CID_ST_SNAPSHOT_MODE,
-			       (struct video_ctrl_range){.min = 0, .max = 1, .step = 1,
-							 .def = config->snapshot_mode});
+	data->ctrls.snapshot.range.def = config->snapshot_mode;
+
+	return video_register_ctrl(&data->ctrls.snapshot, dev);
 }
 
 static void video_stm32_dcmi_irq_config_func(const struct device *dev)
@@ -597,8 +596,7 @@ static void video_stm32_dcmi_irq_config_func(const struct device *dev)
 				DT_PHANDLE_BY_IDX(DT_DRV_INST(0), dmas, 0)),		\
 	.cfg = {									\
 		.dma_slot = STM32_DT_INST_DMA_SLOT_BY_IDX(index, 0),			\
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(			\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
+		.channel_direction = src_dev##_TO_##dest_dev,				\
 		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(		\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
 		.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(		\
@@ -622,14 +620,15 @@ PINCTRL_DT_INST_DEFINE(0);
 	(bus_width) == 14 ? DCMI_EXTEND_DATA_14B :					\
 	DCMI_EXTEND_DATA_8B)
 
-#define DCMI_DMA_CHANNEL(id, src, dest)							\
+#define DCMI_DMA_CHANNEL(id)								\
 	.dma = {									\
 		COND_CODE_1(DT_INST_DMAS_HAS_IDX(id, 0),				\
-			(DCMI_DMA_CHANNEL_INIT(id, src, dest)),				\
+			(DCMI_DMA_CHANNEL_INIT(id, PERIPHERAL, MEMORY)),		\
 			(NULL))								\
 	},
 
 static struct video_stm32_dcmi_data video_stm32_dcmi_data_0 = {
+	.ctrls.snapshot = {.id = VIDEO_CID_ST_SNAPSHOT_MODE, .range = {.max = 1}},
 	.hdcmi = {
 		.Instance = (DCMI_TypeDef *) DT_INST_REG_ADDR(0),
 		.Init = {
@@ -654,7 +653,7 @@ static struct video_stm32_dcmi_data video_stm32_dcmi_data_0 = {
 				.LineSelectStart = DCMI_OELS_ODD,
 		},
 	},
-	DCMI_DMA_CHANNEL(0, PERIPHERAL, MEMORY)
+	DCMI_DMA_CHANNEL(0)
 };
 
 #define SOURCE_DEV(n) DEVICE_DT_GET(DT_NODE_REMOTE_DEVICE(DT_INST_ENDPOINT_BY_ID(n, 0, 0)))

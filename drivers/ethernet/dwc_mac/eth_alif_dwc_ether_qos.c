@@ -66,6 +66,8 @@ static const clock_control_subsys_t eth_clocks[] = {
 
 int dwmac_bus_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct dwmac_config *cfg = dev->config;
 	int ret;
 
@@ -110,12 +112,18 @@ static struct dwmac_dma_desc dwmac_rx_descs[NB_RX_DESCS] __desc_mem;
 
 int dwmac_platform_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct net_eth_mac_config mac_cfg = NET_ETH_MAC_DT_INST_CONFIG_INIT(0);
 	struct dwmac_priv *p = dev->data;
 	int ret;
 
 	p->tx_descs = dwmac_tx_descs;
 	p->rx_descs = dwmac_rx_descs;
+#ifdef CONFIG_MMU
+	p->tx_descs_phys = (struct dwmac_dma_desc *)k_mem_phys_addr(dwmac_tx_descs);
+	p->rx_descs_phys = (struct dwmac_dma_desc *)k_mem_phys_addr(dwmac_rx_descs);
+#endif
 
 	/* basic configuration for this platform */
 	DWMAC_REG_WRITE(MAC_CONF, MAC_CONF_PS | MAC_CONF_FES | MAC_CONF_DM);

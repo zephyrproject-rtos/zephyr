@@ -26,4 +26,30 @@ config NET_RX_STACK_SIZE
 	  This value is a baseline and the actual RX stack size might
 	  be bigger depending on what features are enabled.
 
+config NET_DEDICATED_WORKQUEUE
+	bool
+	default y if NET_NATIVE
+	depends on MULTITHREADING
+
+config NET_DEDICATED_WORKQUEUE_STACK_SIZE
+	int
+	default 4096 if COVERAGE_GCOV
+	# The privacy extension renewal and, with stable IIDs, the carrier-on
+	# work generate an IID with PSA HMAC-SHA256 on this work queue, and the
+	# first one also generates the secret key.
+	default 2560 if (NET_IPV6_PE || NET_IPV6_IID_STABLE) && 64BIT
+	default 2048 if NET_IPV6_PE || NET_IPV6_IID_STABLE
+	# The DHCPv4 server probe timeout sends the offer from this work queue,
+	# with a reply buffer of NET_IPV4_MTU bytes on the stack.
+	default 2560 if NET_DHCPV4_SERVER && 64BIT
+	default 2048 if NET_DHCPV4_SERVER
+	default 2048 if WIREGUARD && WIREGUARD_WORKQ_STACK_SIZE = 0
+	default 1536 if 64BIT
+	default 1280
+	depends on NET_DEDICATED_WORKQUEUE
+
+module = NET
+module-str = networking
+source "kernel/Kconfig.template.workqueue"
+
 endmenu

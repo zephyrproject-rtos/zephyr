@@ -15,9 +15,11 @@
 
 #include <zephyr/drivers/adc.h>
 #include <zephyr/drivers/pinctrl.h>
+#include <zephyr/dt-bindings/adc/stm32_adc.h>
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/toolchain.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
@@ -62,6 +64,9 @@ LOG_MODULE_REGISTER(adc_stm32);
 #define STM32_ADC_DECIMAL_NB_TO_CHANNEL	LL_ADC_DECIMAL_NB_TO_CHANNEL
 #define STM32_ADC_COMMON_INSTANCE	ADC_COMMON_INSTANCE
 #define STM32_IN_ADC_SINGLE_ENDED	LL_ADC_IN_SINGLE_ENDED
+#if defined(LL_ADC_IN_DIFFERENTIAL)
+#define STM32_IN_ADC_DIFFERENTIAL_ENDED	LL_ADC_IN_DIFFERENTIAL
+#endif /* LL_ADC_IN_DIFFERENTIAL */
 #define STM32_ADC_OVS_REG_CONTINUED	LL_ADC_OVS_REG_CONTINUED
 #else /* CONFIG_STM32_HAL2 */
 #define STM32_ADC_DECIMAL_NB_TO_CHANNEL	__LL_ADC_DECIMAL_NB_TO_CHANNEL
@@ -69,6 +74,9 @@ LOG_MODULE_REGISTER(adc_stm32);
 #if defined(LL_ADC_SINGLE_ENDED)
 #define STM32_IN_ADC_SINGLE_ENDED	LL_ADC_SINGLE_ENDED
 #endif /* LL_ADC_SINGLE_ENDED */
+#if defined(LL_ADC_DIFFERENTIAL_ENDED)
+#define STM32_IN_ADC_DIFFERENTIAL_ENDED	LL_ADC_DIFFERENTIAL_ENDED
+#endif /* LL_ADC_DIFFERENTIAL_ENDED */
 #if defined(LL_ADC_OVS_GRP_REGULAR_CONTINUED)
 #define STM32_ADC_OVS_REG_CONTINUED	LL_ADC_OVS_GRP_REGULAR_CONTINUED
 #endif /* LL_ADC_OVS_GRP_REGULAR_CONTINUED */
@@ -284,6 +292,12 @@ static const uint32_t table_inj_seq_len[] = {
 /* Number of different sampling time values */
 #define STM32_NB_SAMPLING_TIME	8
 
+/* Tables indexed by internal input have no slot for STM32_ADC_INPUT_NONE */
+#define STM32_INTERNAL_INPUT_IDX(input)	((input) - STM32_ADC_INPUT_VREFINT)
+
+/* Marks an internal input not wired to any channel */
+#define STM32_NO_INTERNAL_CHANNEL	UINT8_MAX
+
 #ifdef CONFIG_ADC_STM32_DMA
 struct stream {
 	const struct device *dma_dev;
@@ -291,12 +305,17 @@ struct stream {
 	struct dma_config dma_cfg;
 	struct dma_block_config dma_blk_cfg;
 	uint8_t priority;
-	bool src_addr_increment;
-	bool dst_addr_increment;
 };
 #endif /* CONFIG_ADC_STM32_DMA */
 
 typedef uint16_t adc_data_size_t;
+
+struct adc_stm32_data {
+	struct k_spinlock lock;
+	uint8_t vref_refcounter;
+	uint8_t tempsensor_refcounter;
+	uint8_t vbat_refcounter;
+};
 
 struct adc_sub_stm32_data {
 	struct adc_context ctx;
@@ -306,6 +325,10 @@ struct adc_sub_stm32_data {
 
 	uint8_t resolution;
 	uint32_t channels;
+	/* Channel id wired to each input (STM32_NO_INTERNAL_CHANNEL if none) */
+	uint8_t internal_channel_id[STM32_NB_INTERNAL_INPUTS];
+	/* Bitmask of STM32_ADC_INPUT_* currently enabled by this ADC */
+	uint32_t internal_channel_mask;
 	uint8_t channel_count;
 	uint8_t samples_count;
 	int8_t acq_time_index[2];
@@ -412,6 +435,223 @@ static void adc_stm32_pm_policy_state_lock_put(void)
 		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_RAM, PM_ALL_SUBSTATES);
 	}
 }
+
+static void adc_stm32_set_common_internal_channel(const struct device *dev,
+						  uint32_t ll_path_internal, uint8_t *refcounter)
+{
+	const struct adc_sub_stm32_cfg *config = dev->config;
+	__maybe_unused ADC_TypeDef *adc = config->base;
+	struct adc_stm32_data *parent_data = config->parent->data;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&parent_data->lock);
+	(*refcounter)++;
+	if (*refcounter == 1U) {
+		/* Enable the internal channel if this is the first reference, no need otherwise */
+		uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
+
+		LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
+					       path | ll_path_internal);
+	}
+	k_spin_unlock(&parent_data->lock, key);
+}
+
+static bool adc_stm32_internal_channel_supported(const struct device *dev, uint8_t internal_channel)
+{
+	__maybe_unused const struct adc_sub_stm32_cfg *config = dev->config;
+
+	switch (internal_channel) {
+	case STM32_ADC_INPUT_VREFINT:
+		return true;
+#ifdef LL_ADC_PATH_INTERNAL_TEMPSENSOR
+	case STM32_ADC_INPUT_TEMPSENSOR:
+		return true;
+#endif
+#ifdef LL_ADC_PATH_INTERNAL_VBAT
+	case STM32_ADC_INPUT_VBAT:
+		return true;
+#endif
+#if defined(LL_ADC_PATH_INTERNAL_VDDCORE) || defined(CONFIG_SOC_SERIES_STM32H5X)
+	case STM32_ADC_INPUT_VDDCORE:
+		return true;
+#endif
+#ifdef CONFIG_SOC_SERIES_STM32U5X
+	case STM32_ADC_INPUT_DAC1_OUT1:
+	case STM32_ADC_INPUT_DAC1_OUT2:
+		return config->base == ADC4;
+#endif
+	default:
+		return false;
+	}
+}
+
+/* Record which internal input a channel is wired to.
+ * An input is wired to one channel and a channel carries one input: last setup wins.
+ */
+static int adc_stm32_assign_internal_channel(const struct device *dev, uint8_t channel_id,
+					     uint8_t internal_channel)
+{
+	struct adc_sub_stm32_data *data = dev->data;
+
+	if (internal_channel > STM32_NB_INTERNAL_INPUTS) {
+		return -EINVAL;
+	}
+
+	if ((internal_channel != STM32_ADC_INPUT_NONE) &&
+	    !adc_stm32_internal_channel_supported(dev, internal_channel)) {
+		LOG_ERR("Internal input %u not supported on this ADC", internal_channel);
+		return -ENOTSUP;
+	}
+
+	for (uint8_t i = 0; i < STM32_NB_INTERNAL_INPUTS; i++) {
+		if (data->internal_channel_id[i] == channel_id) {
+			data->internal_channel_id[i] = STM32_NO_INTERNAL_CHANNEL;
+		}
+	}
+
+	if (internal_channel != STM32_ADC_INPUT_NONE) {
+		data->internal_channel_id[STM32_INTERNAL_INPUT_IDX(internal_channel)] = channel_id;
+	}
+
+	return 0;
+}
+
+/* The input must have been checked with adc_stm32_internal_channel_supported() */
+static void adc_stm32_set_internal_channel(const struct device *dev, uint8_t internal_channel)
+{
+	const struct adc_sub_stm32_cfg *config = dev->config;
+	struct adc_sub_stm32_data *data = dev->data;
+	__maybe_unused ADC_TypeDef *adc = config->base;
+	struct adc_stm32_data *parent_data = config->parent->data;
+
+	if ((data->internal_channel_mask & BIT(internal_channel)) != 0U) {
+		return;
+	}
+	data->internal_channel_mask |= BIT(internal_channel);
+
+	switch (internal_channel) {
+	case STM32_ADC_INPUT_VREFINT:
+		adc_stm32_set_common_internal_channel(dev, LL_ADC_PATH_INTERNAL_VREFINT,
+						      &parent_data->vref_refcounter);
+#ifdef LL_ADC_DELAY_VREFINT_STAB_US
+		k_usleep(LL_ADC_DELAY_VREFINT_STAB_US);
+#endif
+		break;
+#ifdef LL_ADC_PATH_INTERNAL_TEMPSENSOR
+	case STM32_ADC_INPUT_TEMPSENSOR:
+		adc_stm32_set_common_internal_channel(dev, LL_ADC_PATH_INTERNAL_TEMPSENSOR,
+						      &parent_data->tempsensor_refcounter);
+		k_usleep(LL_ADC_DELAY_TEMPSENSOR_STAB_US);
+		break;
+#endif
+#ifdef LL_ADC_PATH_INTERNAL_VBAT
+	case STM32_ADC_INPUT_VBAT:
+		adc_stm32_set_common_internal_channel(dev, LL_ADC_PATH_INTERNAL_VBAT,
+						      &parent_data->vbat_refcounter);
+		break;
+#endif
+#if defined(LL_ADC_PATH_INTERNAL_VDDCORE) || defined(CONFIG_SOC_SERIES_STM32H5X)
+	case STM32_ADC_INPUT_VDDCORE:
+#ifdef LL_ADC_PATH_INTERNAL_VDDCORE
+		LL_ADC_SetPathInternalChAdd(adc, LL_ADC_PATH_INTERNAL_VDDCORE);
+#else
+		LL_ADC_EnableChannelVDDcore(adc);
+#endif
+		break;
+#endif
+#ifdef CONFIG_SOC_SERIES_STM32U5X
+	case STM32_ADC_INPUT_DAC1_OUT1:
+		stm32_reg_clear_bits(&adc->OR, ADC_OR_CHN0SEL);
+		break;
+	case STM32_ADC_INPUT_DAC1_OUT2:
+		stm32_reg_set_bits(&adc->OR, ADC_OR_CHN0SEL);
+		break;
+#endif
+	default:
+		break;
+	}
+}
+
+/* Enable the internal inputs wired to the channels of the sequence */
+static void adc_stm32_enable_internal_channels(const struct device *dev, uint32_t channels)
+{
+	struct adc_sub_stm32_data *data = dev->data;
+
+	for (uint8_t i = 0; i < STM32_NB_INTERNAL_INPUTS; i++) {
+		uint8_t id = data->internal_channel_id[i];
+
+		if ((id != STM32_NO_INTERNAL_CHANNEL) && ((channels & BIT(id)) != 0U)) {
+			adc_stm32_set_internal_channel(dev, i + STM32_ADC_INPUT_VREFINT);
+		}
+	}
+}
+
+static __maybe_unused void adc_stm32_clear_common_internal_channel(const struct device *dev,
+								   uint32_t ll_path_internal,
+								   uint8_t *refcounter)
+{
+	const struct adc_sub_stm32_cfg *config = dev->config;
+	__maybe_unused ADC_TypeDef *adc = config->base;
+	struct adc_stm32_data *parent_data = config->parent->data;
+	k_spinlock_key_t key;
+
+	key = k_spin_lock(&parent_data->lock);
+	(*refcounter)--;
+	if (*refcounter == 0U) {
+		uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
+
+		LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
+					       path & ~ll_path_internal);
+	}
+	k_spin_unlock(&parent_data->lock, key);
+}
+
+#ifndef CONFIG_ADC_STM32_INJECTED_CHANNELS
+static void adc_stm32_clear_internal_channels(const struct device *dev)
+{
+	struct adc_sub_stm32_data *data = dev->data;
+	const struct adc_sub_stm32_cfg *config = dev->config;
+	struct adc_stm32_data *parent_data = config->parent->data;
+	__maybe_unused ADC_TypeDef *adc = config->base;
+
+	if ((data->internal_channel_mask & BIT(STM32_ADC_INPUT_VREFINT)) != 0U) {
+		adc_stm32_clear_common_internal_channel(dev, LL_ADC_PATH_INTERNAL_VREFINT,
+							&parent_data->vref_refcounter);
+	}
+
+#ifdef LL_ADC_PATH_INTERNAL_TEMPSENSOR
+	if ((data->internal_channel_mask & BIT(STM32_ADC_INPUT_TEMPSENSOR)) != 0U) {
+		adc_stm32_clear_common_internal_channel(dev, LL_ADC_PATH_INTERNAL_TEMPSENSOR,
+							&parent_data->tempsensor_refcounter);
+	}
+#endif /* LL_ADC_PATH_INTERNAL_TEMPSENSOR */
+
+#ifdef LL_ADC_PATH_INTERNAL_VBAT
+	if ((data->internal_channel_mask & BIT(STM32_ADC_INPUT_VBAT)) != 0U) {
+		adc_stm32_clear_common_internal_channel(dev, LL_ADC_PATH_INTERNAL_VBAT,
+							&parent_data->vbat_refcounter);
+	}
+#endif /* LL_ADC_PATH_INTERNAL_VBAT */
+
+	if ((data->internal_channel_mask & BIT(STM32_ADC_INPUT_VDDCORE)) != 0U) {
+#ifdef LL_ADC_PATH_INTERNAL_VDDCORE
+		LL_ADC_SetPathInternalChRem(adc, LL_ADC_PATH_INTERNAL_VDDCORE);
+#elif defined(CONFIG_SOC_SERIES_STM32H5X)
+		LL_ADC_DisableChannelVDDcore(adc);
+#endif
+	}
+
+#ifdef CONFIG_SOC_SERIES_STM32U5X
+	/* DACx_OUTx is a select, not a path: restore the reset value of the selector */
+	if ((data->internal_channel_mask & BIT(STM32_ADC_INPUT_DAC1_OUT2)) != 0U) {
+		stm32_reg_clear_bits(&adc->OR, ADC_OR_CHN0SEL);
+	}
+#endif
+
+	/* Reset the internal channel mask before next acquisition */
+	data->internal_channel_mask = 0U;
+}
+#endif /* CONFIG_ADC_STM32_INJECTED_CHANNELS */
 
 #ifdef CONFIG_ADC_STM32_VREFINT_CALIBRATE
 
@@ -593,6 +833,14 @@ static int adc_stm32_enable(ADC_TypeDef *adc)
 	 * written, then conversion starts. That's not what is expected.
 	 */
 	LL_ADC_Enable(adc);
+#endif
+
+#ifdef LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US
+	if ((LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc)) &
+	     LL_ADC_PATH_INTERNAL_TEMPSENSOR) != 0U) {
+		/* The temperature sensor buffer needs to stabilize after enabling the ADC. */
+		k_busy_wait(LL_ADC_DELAY_TEMPSENSOR_BUFFER_STAB_US);
+	}
 #endif
 
 	return 0;
@@ -784,11 +1032,13 @@ static void adc_stm32_calibration_start(const struct device *dev, __maybe_unused
 	__maybe_unused uint32_t calib_type;
 
 #if defined(STM32_IN_ADC_SINGLE_ENDED)
-#if defined(LL_ADC_DIFFERENTIAL_ENDED)
-	calib_type = single_ended ? STM32_IN_ADC_SINGLE_ENDED : LL_ADC_DIFFERENTIAL_ENDED;
-#else /* LL_ADC_DIFFERENTIAL_ENDED */
+#if defined(STM32_IN_ADC_DIFFERENTIAL_ENDED)
+	calib_type = single_ended
+		? STM32_IN_ADC_SINGLE_ENDED
+		: STM32_IN_ADC_DIFFERENTIAL_ENDED;
+#else /* STM32_IN_ADC_DIFFERENTIAL_ENDED */
 	calib_type = STM32_IN_ADC_SINGLE_ENDED;
-#endif /* LL_ADC_DIFFERENTIAL_ENDED */
+#endif /* STM32_IN_ADC_DIFFERENTIAL_ENDED */
 #endif /* STM32_IN_ADC_SINGLE_ENDED */
 
 #if defined(CONFIG_SOC_SERIES_STM32C5X) || \
@@ -796,9 +1046,11 @@ static void adc_stm32_calibration_start(const struct device *dev, __maybe_unused
 	defined(CONFIG_SOC_SERIES_STM32L4X) || \
 	defined(CONFIG_SOC_SERIES_STM32L5X) || \
 	defined(CONFIG_SOC_SERIES_STM32H5X) || \
+	defined(CONFIG_SOC_SERIES_STM32H7PX) || \
 	defined(CONFIG_SOC_SERIES_STM32H7RSX) || \
 	defined(CONFIG_SOC_SERIES_STM32WBX) || \
-	defined(CONFIG_SOC_SERIES_STM32G4X)
+	defined(CONFIG_SOC_SERIES_STM32G4X) || \
+	defined(CONFIG_SOC_SERIES_STM32G5X)
 	LL_ADC_StartCalibration(adc, calib_type);
 #elif defined(CONFIG_SOC_SERIES_STM32C0X) || \
 	defined(CONFIG_SOC_SERIES_STM32F0X) || \
@@ -1322,6 +1574,8 @@ static int start_inj_read(const struct device *dev, const struct adc_sequence *s
 		return err;
 	}
 
+	adc_stm32_enable_internal_channels(dev, sequence->channels);
+
 	adc_stm32_enable(adc);
 
 	LL_ADC_EnableIT_JEOS(adc);
@@ -1385,6 +1639,8 @@ static int prepare_read(const struct device *dev, const struct adc_sequence *seq
 		return err;
 	}
 #endif /* HAS_OVERSAMPLING */
+
+	adc_stm32_enable_internal_channels(dev, sequence->channels);
 
 	return 0;
 }
@@ -1462,28 +1718,6 @@ static int adc_stm32_convert_poll(const struct device *dev, uint16_t *raw)
 	return 0;
 }
 
-static void adc_stm32_vrefint_enable_path(ADC_TypeDef *adc)
-{
-	const uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
-
-	LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
-				       path | LL_ADC_PATH_INTERNAL_VREFINT);
-
-#ifdef LL_ADC_DELAY_VREFINT_STAB_US
-	k_busy_wait(LL_ADC_DELAY_VREFINT_STAB_US);
-#endif
-}
-
-#if !IS_ENABLED(CONFIG_STM32_VREF_INJECTED)
-static void adc_stm32_vrefint_disable_path(ADC_TypeDef *adc)
-{
-	const uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
-
-	LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
-				       path & ~LL_ADC_PATH_INTERNAL_VREFINT);
-}
-#endif
-
 struct adc_stm32_smpr_save {
 	int8_t acq_time_index[2];
 	uint32_t common[2];
@@ -1499,9 +1733,9 @@ static void adc_stm32_sampling_time_restore(const struct device *dev, uint8_t ch
 static int adc_stm32_vrefint_measure(const struct device *dev)
 {
 	const struct adc_sub_stm32_cfg *cfg = dev->config;
-	ADC_TypeDef *adc = cfg->base;
 	struct adc_stm32_smpr_save smpr_save;
 	struct adc_sub_stm32_data *data = dev->data;
+	bool vrefint_enabled = (data->internal_channel_mask & BIT(STM32_ADC_INPUT_VREFINT)) != 0U;
 	uint16_t raw = 0;
 	uint16_t vrefint_cal = 0;
 	uint16_t vref_mv;
@@ -1553,7 +1787,7 @@ static int adc_stm32_vrefint_measure(const struct device *dev)
 	}
 #endif
 
-	adc_stm32_vrefint_enable_path(adc);
+	adc_stm32_set_internal_channel(dev, STM32_ADC_INPUT_VREFINT);
 
 	err = adc_stm32_convert_poll(dev, &raw);
 	if (err != 0) {
@@ -1575,9 +1809,17 @@ static int adc_stm32_vrefint_measure(const struct device *dev)
 	k_mutex_unlock(&stm32_adc_vref_lock);
 
 disable_path:
-#if !IS_ENABLED(CONFIG_STM32_VREF_INJECTED)
-	adc_stm32_vrefint_disable_path(adc);
-#endif
+	/* Keep the path if already enabled, or if the injected Vref sensor needs it permanently
+	 * (the reference taken here is then held on purpose, at most once per ADC).
+	 */
+	if (!IS_ENABLED(CONFIG_STM32_VREF_INJECTED) && !vrefint_enabled) {
+		struct adc_stm32_data *parent_data = cfg->parent->data;
+
+		adc_stm32_clear_common_internal_channel(dev, LL_ADC_PATH_INTERNAL_VREFINT,
+							&parent_data->vref_refcounter);
+		data->internal_channel_mask &= ~BIT(STM32_ADC_INPUT_VREFINT);
+	}
+
 restore_sampling_time:
 	adc_stm32_sampling_time_restore(dev, cfg->vrefint_channel, &smpr_save);
 	return err;
@@ -1806,6 +2048,8 @@ static void adc_stm32_isr(const struct device *dev)
 }
 #endif /* !CONFIG_ADC_STM32_DMA */
 
+
+
 static void adc_context_on_complete(struct adc_context *ctx, int status)
 {
 	struct adc_sub_stm32_data *data = CONTAINER_OF(ctx, struct adc_sub_stm32_data, ctx);
@@ -1833,6 +2077,9 @@ static void adc_context_on_complete(struct adc_context *ctx, int status)
 #endif /* STM32H72X_ADC */
 	}
 #endif /* ADC_STM32_DT_ANY_INST_HAS_CHANNEL_PRESELECTION */
+
+	adc_stm32_clear_internal_channels(data->dev);
+
 #endif /* CONFIG_ADC_STM32_INJECTED_CHANNELS */
 }
 
@@ -2013,7 +2260,9 @@ static int adc_stm32_sampling_time_setup(const struct device *dev, uint8_t id,
 #if ADC_STM32_DT_ANY_INST_HAS_DIFFERENTIAL_SUPPORT
 static int set_channel_differential_mode(ADC_TypeDef *adc, uint8_t channel_id, bool differential)
 {
-	const uint32_t mode = differential ? LL_ADC_DIFFERENTIAL_ENDED : STM32_IN_ADC_SINGLE_ENDED;
+	const uint32_t mode = differential
+		? STM32_IN_ADC_DIFFERENTIAL_ENDED
+		: STM32_IN_ADC_SINGLE_ENDED;
 	const uint32_t channel = STM32_ADC_DECIMAL_NB_TO_CHANNEL(channel_id);
 	uint32_t current_mode = LL_ADC_GetChannelSingleDiff(adc, channel);
 	int err;
@@ -2022,7 +2271,7 @@ static int set_channel_differential_mode(ADC_TypeDef *adc, uint8_t channel_id, b
 	 * disable / re-enable cycle can take some time, so avoid doing this if the channel is
 	 * already set to the correct mode.
 	 */
-	if ((current_mode != 0U && mode == LL_ADC_DIFFERENTIAL_ENDED) ||
+	if ((current_mode != 0U && mode == STM32_IN_ADC_DIFFERENTIAL_ENDED) ||
 	    (current_mode == 0U && mode == STM32_IN_ADC_SINGLE_ENDED)) {
 		return 0;
 	}
@@ -2181,6 +2430,13 @@ static int adc_stm32_channel_setup(const struct device *dev,
 	}
 #endif /* ADC_STM32_DT_ANY_INST_HAS_CHANNEL_PRESELECTION && CONFIG_ADC_STM32_INJECTED_CHANNELS */
 
+	err = adc_stm32_assign_internal_channel(dev, channel_cfg->channel_id,
+						channel_cfg->input_positive);
+	if (err < 0) {
+		LOG_ERR("Error setting internal channel");
+		goto release;
+	}
+
 #ifdef CONFIG_SOC_SERIES_STM32H5X
 	if (channel_cfg->channel_id == 0) {
 		/* To read channel 0 of either ADC on H5, Option bit 0 of ADC1 must be set. */
@@ -2323,10 +2579,6 @@ static int adc_stm32_set_clock(const struct adc_stm32_clk_cfg *clk_cfg)
 {
 	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
 
-	if (clock_control_on(clk, (clock_control_subsys_t)&clk_cfg->pclken) != 0) {
-		return -EIO;
-	}
-
 	/* Enable ADC clock source if applicable */
 	if (clk_cfg->has_pclken_ker &&
 	    clock_control_configure(clk, (clock_control_subsys_t)&clk_cfg->pclken_ker, NULL) != 0) {
@@ -2336,6 +2588,10 @@ static int adc_stm32_set_clock(const struct adc_stm32_clk_cfg *clk_cfg)
 	/* Configure ADC prescaler (at RCC level) if applicable */
 	if (clk_cfg->has_pclken_pre &&
 	    clock_control_configure(clk, (clock_control_subsys_t)&clk_cfg->pclken_pre, NULL) != 0) {
+		return -EIO;
+	}
+
+	if (clock_control_on(clk, (clock_control_subsys_t)&clk_cfg->pclken) != 0) {
 		return -EIO;
 	}
 
@@ -2362,7 +2618,7 @@ static void adc_stm32_disable_analog_supply(void)
 }
 #endif
 
-static int adc_sub_stm32_init(const struct device *dev)
+static int adc_sub_stm32_init_internal(const struct device *dev, bool wakeup)
 {
 	struct adc_sub_stm32_data *data = dev->data;
 	const struct adc_sub_stm32_cfg *config = dev->config;
@@ -2478,7 +2734,7 @@ static int adc_sub_stm32_init(const struct device *dev)
 #endif /* HAS_CALIBRATION */
 
 #ifdef CONFIG_ADC_STM32_VREFINT_CALIBRATE
-	if (adc_stm32_is_vrefint_owner(dev)) {
+	if (adc_stm32_is_vrefint_owner(dev) && !wakeup) {
 		int merr = adc_stm32_vrefint_measure(dev);
 
 		if (merr != 0) {
@@ -2502,6 +2758,16 @@ static int adc_sub_stm32_init(const struct device *dev)
 #endif /* CONFIG_ADC_STM32_INJECTED_CHANNELS */
 
 	return 0;
+}
+
+static int adc_sub_stm32_init(const struct device *dev)
+{
+	return adc_sub_stm32_init_internal(dev, false);
+}
+
+static inline int adc_sub_stm32_resume(const struct device *dev)
+{
+	return adc_sub_stm32_init_internal(dev, true);
 }
 
 static int adc_stm32_init(const struct device *dev)
@@ -2594,7 +2860,7 @@ static int adc_stm32_pm_action(const struct device *dev,
 			return err;
 		}
 
-		return adc_sub_stm32_init(dev);
+		return adc_sub_stm32_resume(dev);
 	case PM_DEVICE_ACTION_SUSPEND:
 		return adc_stm32_suspend_setup(dev);
 	default:
@@ -2744,8 +3010,7 @@ static int adc_stm32_get_decoder(const struct device *dev, const struct adc_deco
 		.channel = DT_DMAS_CELL_BY_IDX(node_id, 0, channel),			\
 		.dma_cfg = {								\
 			.dma_slot = STM32_DT_DMA_SLOT_BY_IDX(node_id, 0),		\
-			.channel_direction = STM32_DMA_CONFIG_DIRECTION(		\
-				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
+			.channel_direction = src_dev##_TO_##dest_dev,			\
 			.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
 				STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),	\
 			.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
@@ -2760,10 +3025,6 @@ static int adc_stm32_get_decoder(const struct device *dev, const struct adc_deco
 			.dma_callback = dma_callback,					\
 			.block_count = 2,						\
 		},									\
-		.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(		\
-			STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),		\
-		.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(		\
-			STM32_DT_DMA_CHANNEL_CONFIG_BY_IDX(node_id, 0)),		\
 	}
 
 #else /* CONFIG_ADC_STM32_DMA */
@@ -2892,9 +3153,9 @@ DT_INST_FOREACH_STATUS_OKAY(ADC_STM32_DT_INST_GENERATE_ISR)
 
 #endif /* !CONFIG_ADC_STM32_DMA || CONFIG_ADC_STM32_INJECTED_CHANNELS */
 
-#define ADC_SUB_STM32_DT_DMA_CHANNEL(node_id, src, dest)					\
+#define ADC_SUB_STM32_DT_DMA_CHANNEL(node_id)							\
 	COND_CODE_1(DT_DMAS_HAS_IDX(node_id, 0),						\
-			(ADC_SUB_STM32_DT_DMA_CHANNEL_INIT(node_id, src, dest)),		\
+			(ADC_SUB_STM32_DT_DMA_CHANNEL_INIT(node_id, PERIPHERAL, MEMORY)),	\
 			(/* Required for other adc instances without dma */))
 
 #define LIST_RESOLUTION(i, inst)								\
@@ -2962,7 +3223,9 @@ DT_INST_FOREACH_STATUS_OKAY(ADC_STM32_DT_INST_GENERATE_ISR)
 			   (ADC_CONTEXT_INIT_TIMER(adc_stm32_data_##node_id, inj_ctx),		\
 			    ADC_CONTEXT_INIT_LOCK(adc_stm32_data_##node_id, inj_ctx),		\
 			    ADC_CONTEXT_INIT_SYNC(adc_stm32_data_##node_id, inj_ctx),))		\
-		ADC_SUB_STM32_DT_DMA_CHANNEL(node_id, PERIPHERAL, MEMORY)			\
+		.internal_channel_id = {[0 ... (STM32_NB_INTERNAL_INPUTS - 1)] =		\
+			STM32_NO_INTERNAL_CHANNEL},						\
+		ADC_SUB_STM32_DT_DMA_CHANNEL(node_id)						\
 	};											\
 												\
 	PM_DEVICE_DT_DEFINE(node_id, adc_stm32_pm_action);					\
@@ -3024,8 +3287,13 @@ DT_INST_FOREACH_STATUS_OKAY(ADC_STM32_DT_INST_GENERATE_ISR)
 		.table_raw_resolution = table_raw_resolution##inst,				\
 		.table_ll_resolution = table_ll_resolution##inst,				\
 	};											\
-	DEVICE_DT_INST_DEFINE(inst, &adc_stm32_init, NULL, NULL, &adc_stm32_cfg_##inst,		\
-			      POST_KERNEL, CONFIG_ADC_INIT_PRIORITY, NULL);			\
+												\
+	static struct adc_stm32_data adc_stm32_data_##inst = {					\
+	};											\
+												\
+	DEVICE_DT_INST_DEFINE(inst, adc_stm32_init, NULL, &adc_stm32_data_##inst,		\
+			      &adc_stm32_cfg_##inst, POST_KERNEL, CONFIG_ADC_INIT_PRIORITY,	\
+			      NULL);								\
 	DT_INST_FOREACH_CHILD_STATUS_OKAY(inst, ADC_SUB_STM32_DT_INIT)
 
 /* clang-format on */

@@ -12,7 +12,7 @@
  * @brief Public LoRaWAN APIs
  * @defgroup lorawan_api LoRaWAN APIs
  * @since 2.5
- * @version 0.2.0
+ * @version 0.3.0
  * @ingroup connectivity
  * @{
  */
@@ -297,6 +297,29 @@ void lorawan_register_link_check_ans_callback(lorawan_link_check_ans_cb_t cb);
 int lorawan_join(const struct lorawan_join_config *config);
 
 /**
+ * @brief Query the airtime of a join request
+ *
+ * @retval >=0 Airtime of join request in milliseconds
+ * @retval -EPERM Stack not started
+ * @retval <0 Other negative errno code on failure
+ */
+int lorawan_join_airtime(void);
+
+/**
+ * @brief Determine how long to wait until the next join request
+ *
+ * The backoff delay must be run *before* calling @ref lorawan_join in order to
+ * prevent a constantly rebooting device from violating duty cycle limits.
+ *
+ * @note See LoRaWAN 1.0.4 Specification Sections 6.2.5 and 7.
+ *
+ * @param join_airtime Airtime of a single join request, in milliseconds
+ *
+ * @return uint32_t Duration to wait until next join request, in milliseconds
+ */
+uint32_t lorawan_join_backoff(uint16_t join_airtime);
+
+/**
  * @brief Start the LoRaWAN stack
  *
  * This function need to be called before joining the network.
@@ -334,6 +357,16 @@ int lorawan_send(uint8_t port, uint8_t *data, uint8_t len, enum lorawan_message_
  * @return 0 if successful, negative errno code if failure
  */
 int lorawan_set_class(enum lorawan_class dev_class);
+
+/**
+ * @brief Get the current device class
+ *
+ * @param dev_class Pointer to store the device class currently in use
+ *
+ * @retval 0 Success
+ * @retval -EINVAL dev_class is NULL or the stack reports an unknown class
+ */
+int lorawan_get_class(enum lorawan_class *dev_class);
 
 /**
  * @brief Set the number of tries used for transmissions

@@ -9,8 +9,7 @@
 	status = "okay";
 };
 
-dut: &scb4 {
-	compatible = "infineon,uart";
+dut: &scb4_uart {
 	current-speed = <115200>;
 
 	clocks = <&peri0_group4_16bit_0>;

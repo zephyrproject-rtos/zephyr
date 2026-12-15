@@ -96,11 +96,12 @@ BoardYml.txt
 Checkpatch.txt
 ClangFormat.txt
 CMakeStyle.txt
+CodingGuidelines.txt
 DeviceAPI.txt
 DeviceMmioCheck.txt
 DevicetreeBindings.txt
+DevicetreeClasses.txt
 DevicetreeLinting.txt
-FileName.txt
 GitDiffCheck.txt
 Gitlint.txt
 ImageSize.txt

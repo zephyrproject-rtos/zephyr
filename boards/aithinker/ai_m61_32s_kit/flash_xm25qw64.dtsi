@@ -1,0 +1,89 @@
+/*
+ * Copyright (c) 2026 MASSDRIVER EI (massdriver.space)
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	chosen {
+		zephyr,flash = &xm25qw64;
+		zephyr,flash-controller = &sf_bank1;
+		zephyr,code-partition = &slot0_partition;
+	};
+};
+
+&clk_flash {
+	divider = <1>;
+};
+
+&sf_ctrl {
+	override-bank1;
+	no-header;
+};
+
+&pinctrl {
+	sf1_default: sf1_default {
+		group1 {
+			pinmux = <GPIO36_SF1_CS>,
+				 <GPIO40_SF1_D3>,
+				 <GPIO39_SF1_D2>,
+				 <GPIO38_SF1_D1>,
+				 <GPIO37_SF1_D0>,
+				 <GPIO35_SF1_CLK>;
+			bias-pull-up;
+			input-schmitt-enable;
+			drive-strength = <0>;
+		};
+	};
+};
+
+&sf_bank1 {
+	reg = <0xa0000000 0x800000>;
+	ranges = <0x0 0xa0000000 0x800000>;
+
+	pinctrl-0 = <&sf1_default>;
+	pinctrl-names = "default";
+
+	xm25qw64: flash@0 {
+		compatible = "bflb,sf-flash", "soc-nv-flash";
+		reg = <0x0 0x800000>;
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		write-block-size = <4>;
+		erase-block-size = <DT_SIZE_K(4)>;
+
+		spi-bus-mode = <4>;
+		sf-pad = <1>;
+		use-sfdp;
+		rx-clock-invert;
+		wrap-mode = <2>;
+		wrap-length = <32>;
+
+		partitions {
+			ranges;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			boot_header_partition: partition@0 {
+				compatible = "zephyr,mapped-partition";
+				reg = <0x00000000 0x2000>;
+				label = "boot_header";
+				read-only;
+			};
+
+			slot0_partition: partition@2000 {
+				compatible = "zephyr,mapped-partition";
+				reg = <0x00002000 (0x00200000 - 0x2000)>;
+				label = "image-0";
+				read-only;
+			};
+
+			storage_partition: partition@200000 {
+				compatible = "zephyr,mapped-partition";
+				reg = <0x00200000 0x600000>;
+				label = "storage";
+			};
+		};
+	};
+};

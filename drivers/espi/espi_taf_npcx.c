@@ -7,6 +7,7 @@
 #define DT_DRV_COMPAT nuvoton_npcx_espi_taf
 
 #include <soc.h>
+#include <soc_espi.h>
 #include <zephyr/drivers/espi.h>
 #include <zephyr/drivers/espi_saf.h>
 #include <zephyr/drivers/flash.h>
@@ -201,11 +202,7 @@ static int espi_taf_npcx_configure(const struct device *dev, const struct espi_s
 		return -EINVAL;
 	}
 
-#if defined(CONFIG_ESPI_TAF_AUTO_MODE)
-	inst->FLASHCTL |= BIT(NPCX_FLASHCTL_SAF_AUTO_READ);
-#else
-	inst->FLASHCTL &= ~BIT(NPCX_FLASHCTL_SAF_AUTO_READ);
-#endif
+	npcx_flashctl_config_taf_auto_read(inst);
 
 	return 0;
 }
@@ -264,10 +261,10 @@ static int espi_taf_npcx_activate(const struct device *dev)
 	struct espi_reg *const inst = HAL_INSTANCE(dev);
 
 #ifdef CONFIG_ESPI_NPCX_NPCKN_V1
-	inst->FLASHCTL &= ~BIT(NPCX_FLASHCTL_SAF_PROT_LOCK);
+	npcx_flashctl_update(inst, BIT(NPCX_FLASHCTL_SAF_PROT_LOCK), 0);
 #else
-	inst->FLASHCTL &= ~BIT(NPCX_FLASHCTL_AUTO_RD_DIS_CTL);
-	inst->FLASHCTL &= ~BIT(NPCX_FLASHCTL_BLK_FLASH_NP_FREE);
+	npcx_flashctl_update(inst, BIT(NPCX_FLASHCTL_AUTO_RD_DIS_CTL) |
+				   BIT(NPCX_FLASHCTL_BLK_FLASH_NP_FREE), 0);
 #endif
 
 	return 0;
@@ -299,36 +296,29 @@ static bool espi_taf_npcx_channel_ready(const struct device *dev)
 static void taf_set_flash_c_avail(const struct device *dev)
 {
 	struct espi_reg *const inst = HAL_INSTANCE(dev);
-	uint32_t tmp = inst->FLASHCTL;
 
 	/*
-	 * Clear FLASHCTL_FLASH_NP_FREE to avoid host puts a flash
-	 * standard request command at here.
+	 * NP_FREE is cleared by the masked update to avoid host puts a flash
+	 * standard request command at here; then set FLASH_ACC_TX_AVAIL.
 	 */
-	tmp &= NPCX_FLASHCTL_ACCESS_MASK;
-
-	/* Set FLASHCTL_FLASH_ACC_TX_AVAIL */
-	tmp |= BIT(NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL);
-	inst->FLASHCTL = tmp;
+	npcx_flashctl_update(inst, 0, BIT(NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL));
 }
 
 /* This routine release FLASH_NP_FREE for standard request */
 static void taf_release_flash_np_free(const struct device *dev)
 {
 	struct espi_reg *const inst = HAL_INSTANCE(dev);
-	uint32_t tmp;
 
 	if (WAIT_FOR(!IS_BIT_SET(inst->FLASHCTL, NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL),
 		CONFIG_ESPI_TAF_TX_AVAIL_CHECK_TIME, NULL) == false) {
 		LOG_ERR("Flash_ACC_TX_AVAIL is not cleared");
 	}
 
-	tmp = inst->FLASHCTL;
-	tmp &= NPCX_FLASHCTL_ACCESS_MASK;
-
-	/* Release FLASH_NP_FREE */
-	tmp |= BIT(NPCX_FLASHCTL_FLASH_NP_FREE);
-	inst->FLASHCTL = tmp;
+	/*
+	 * TX_AVAIL is cleared by the masked update to avoid host puts a
+	 * GET_FLASH_C command at here; then release FLASH_NP_FREE.
+	 */
+	npcx_flashctl_update(inst, 0, BIT(NPCX_FLASHCTL_FLASH_NP_FREE));
 }
 
 BUILD_ASSERT(sizeof(struct npcx_taf_head) == sizeof(uint32_t),
@@ -731,17 +721,17 @@ int espi_taf_npcx_block(const struct device *dev, bool en_block)
 			return -ETIMEDOUT;
 		}
 
-		inst->FLASHCTL |= BIT(NPCX_FLASHCTL_AUTO_RD_DIS_CTL);
+		npcx_flashctl_update(inst, 0, BIT(NPCX_FLASHCTL_AUTO_RD_DIS_CTL));
 
 		if (WAIT_FOR(IS_BIT_SET(inst->ESPISTS, NPCX_ESPISTS_AUTO_RD_DIS_STS),
 			     CONFIG_ESPI_TAF_NPCX_STS_AWAIT_TIMEOUT, NULL) == false) {
-			inst->FLASHCTL &= ~BIT(NPCX_FLASHCTL_AUTO_RD_DIS_CTL);
+			npcx_flashctl_update(inst, BIT(NPCX_FLASHCTL_AUTO_RD_DIS_CTL), 0);
 			inst->ESPISTS |= BIT(NPCX_ESPISTS_AUTO_RD_DIS_STS);
 			LOG_ERR("Check Automatic Read Disable Timeout");
 			return -ETIMEDOUT;
 		}
 	} else {
-		inst->FLASHCTL &= ~BIT(NPCX_FLASHCTL_AUTO_RD_DIS_CTL);
+		npcx_flashctl_update(inst, BIT(NPCX_FLASHCTL_AUTO_RD_DIS_CTL), 0);
 		inst->ESPISTS |= BIT(NPCX_ESPISTS_AUTO_RD_DIS_STS);
 	}
 #endif

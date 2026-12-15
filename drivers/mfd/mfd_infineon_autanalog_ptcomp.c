@@ -119,12 +119,11 @@ static const uint32_t ptcomp_comp_intr_mask[IFX_AUTANALOG_PTCOMP_COMP_COUNT] = {
  * @brief PTCOMP MFD ISR — dispatches to the correct child comparator
  *
  * Called by the parent AutAnalog MFD when any PTCOMP interrupt fires.
- * Reads the interrupt cause and fans out to comp0 and/or comp1 handlers.
+ * Fans out to comp0 and/or comp1 handlers based on the cause from the parent.
  */
-static void autanalog_ptcomp_isr(const struct device *dev)
+static void autanalog_ptcomp_isr(const struct device *dev, uint32_t int_source)
 {
 	struct ifx_autanalog_ptcomp_data *data = dev->data;
-	uint32_t int_source = Cy_AutAnalog_GetInterruptCause();
 
 	for (int i = 0; i < IFX_AUTANALOG_PTCOMP_COMP_COUNT; i++) {
 		if ((int_source & ptcomp_comp_intr_mask[i]) != 0 && data->children[i].isr != NULL) {

@@ -41,7 +41,7 @@ struct display_rz_data {
 	const uint8_t *pend_buf;
 	const uint8_t *front_buf;
 	uint8_t pixel_size;
-	enum display_pixel_format current_pixel_format;
+	pixel_format_t current_pixel_format;
 	uint8_t *frame_buffer;
 	uint32_t frame_buffer_len;
 	struct k_sem frame_buf_sem;
@@ -193,6 +193,13 @@ static int rz_display_blanking_off(const struct device *dev)
 	return ret;
 }
 
+static const pixel_format_t rz_display_supported_pixel_formats[] = {
+	PIXEL_FORMAT_RGB_888,
+	PIXEL_FORMAT_ARGB_8888,
+	PIXEL_FORMAT_RGB_565,
+	0,
+};
+
 static void rz_display_get_capabilities(const struct device *dev,
 					struct display_capabilities *capabilities)
 {
@@ -203,18 +210,18 @@ static void rz_display_get_capabilities(const struct device *dev,
 	capabilities->y_resolution = config->height;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 	capabilities->supported_pixel_formats =
-		PIXEL_FORMAT_RGB_888 | PIXEL_FORMAT_ARGB_8888 | PIXEL_FORMAT_RGB_565;
+		rz_display_supported_pixel_formats;
 	capabilities->current_pixel_format = data->current_pixel_format;
 	capabilities->screen_info = 0U;
 }
 
 static int rz_display_set_pixel_format(const struct device *dev,
-				       const enum display_pixel_format pixel_format)
+				       const pixel_format_t pixel_format)
 {
 	const struct display_rz_config *config = dev->config;
 	struct display_rz_data *data = dev->data;
 	display_runtime_cfg_t layer_cfg;
-	enum display_pixel_format set_pixel_format;
+	pixel_format_t set_pixel_format;
 	display_in_format_t hardware_pixel_format;
 	uint32_t buf_len;
 	fsp_err_t err;
@@ -478,7 +485,7 @@ static int display_init(const struct device *dev)
 		.height = DT_INST_PROP(id, height),                                                \
 		.width = DT_INST_PROP(id, width)};                                                 \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(id, &display_init, NULL, &rz_data##id, &rz_config##id, POST_KERNEL,  \
+	DEVICE_DT_INST_DEFINE(id, display_init, NULL, &rz_data##id, &rz_config##id, POST_KERNEL,   \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &display_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RENESAS_RZ_DEVICE_INIT)

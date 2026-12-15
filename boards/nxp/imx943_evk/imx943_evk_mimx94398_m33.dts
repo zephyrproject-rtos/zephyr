@@ -1,6 +1,5 @@
 /*
- * Copyright 2025 NXP
- *
+ * SPDX-FileCopyrightText: Copyright 2025-2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -9,6 +8,7 @@
 #include <nxp/imx/nxp_imx943_m33.dtsi>
 #include "imx943_evk-pinctrl.dtsi"
 #include "imx943_evk_mimx94398_cm.dtsi"
+#include "imx943_evk_a55_mcore_ipc.dtsi"
 
 / {
 	compatible = "nxp,imx943_evk";
@@ -23,9 +23,8 @@
 	};
 
 	aliases {
-		i2s-codec-tx = &i2s1;
-		i2s-tx = &i2s1;
-		watchdog0 = &wdog5;
+		i2s-tx0 = &i2s1;
+		watchdog0 = &wdog7;
 	};
 };
 
@@ -68,30 +67,6 @@
 	status = "okay";
 };
 
-&switch_port0 {
-	pinctrl-0 = <&eth0_default>;
-	pinctrl-names = "default";
-	phy-handle = <&phy0>;
-	phy-connection-type = "mii";
-	zephyr,random-mac-address;
-	status = "disabled";
-};
-
-&switch_port1 {
-	pinctrl-0 = <&eth1_default>;
-	pinctrl-names = "default";
-	phy-handle = <&phy1>;
-	phy-connection-type = "mii";
-	zephyr,random-mac-address;
-	status = "disabled";
-};
-
-/* Internal port */
-&switch_port3 {
-	zephyr,random-mac-address;
-	status = "disabled";
-};
-
 &gpt_hw_timer1 {
 	status = "okay";
 };
@@ -117,6 +92,6 @@
 	status = "okay";
 };
 
-&wdog5 {
+&wdog7 {
 	status = "okay";
 };

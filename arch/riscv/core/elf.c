@@ -164,13 +164,7 @@ static int llext_riscv_find_sym_pcrel(struct llext_loader *ldr, struct llext *ex
 	/* lower 12 bits go to the PCREL_LO12 relocation */
 
 	/* get corresponding / "actual" symbol */
-	ret = llext_seek(ldr, ldr->sects[LLEXT_MEM_SYMTAB].sh_offset +
-			 ELF_R_SYM(candidate.r_info) * sizeof(elf_sym_t));
-	if (ret != 0) {
-		return ret;
-	}
-
-	ret = llext_read(ldr, &candidate_sym, sizeof(elf_sym_t));
+	ret = llext_read_symbol(ldr, ext, &candidate, &candidate_sym);
 	if (ret != 0) {
 		return ret;
 	}

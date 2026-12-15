@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Silicon Laboratories Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: xg24_dk2606a
+name: xG24 Channel Sounding Dev Kit (xG24-DK2606A, BRD2606A)
+type: mcu
+arch: arm
+ram: 256
+flash: 1536
+toolchain:
+  - zephyr
+  - gnuarmemb
+supported:
+  - adc
+  - bluetooth
+  - counter
+  - dma
+  - flash
+  - gpio
+  - i2c
+  - pwm
+  - spi
+  - uart
+  - watchdog
+testing:
+  ignore_tags:
+    - pm
+vendor: silabs

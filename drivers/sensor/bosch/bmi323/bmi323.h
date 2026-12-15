@@ -198,6 +198,14 @@ struct bosch_bmi323_bus_api {
 
 	/* Initialize the bus */
 	int (*init)(const void *context);
+
+#ifdef CONFIG_SENSOR_BMI323_BUS_I3C
+	/*
+	 * After a target soft-reset that drops the I3C dynamic address,
+	 * restore it (SETDASA).
+	 */
+	int (*restore_da)(const void *context);
+#endif
 };
 
 struct bosch_bmi323_bus {
@@ -208,6 +216,7 @@ struct bosch_bmi323_bus {
 enum bmi323_bus_type {
 	BMI323_BUS_SPI = 0,
 	BMI323_BUS_I2C,
+	BMI323_BUS_I3C,
 };
 
 struct bosch_bmi323_data {
@@ -223,6 +232,13 @@ struct bosch_bmi323_data {
 
 	uint32_t acc_full_scale;
 	uint32_t gyro_full_scale;
+
+	uint16_t saved_acc_conf;
+	uint16_t saved_gyro_conf;
+	uint16_t saved_int_map1;
+	uint16_t saved_int_map2;
+	uint16_t saved_feature_io0;
+	bool pm_state_saved;
 
 	struct gpio_callback gpio_callback;
 	const struct sensor_trigger *trigger;
@@ -240,7 +256,7 @@ struct bosch_bmi323_data {
 	/*
 	 * Staging buffer layout:
 	 *   [0]            : data register address
-	 *   [1..off]       : bus dummy bytes (1 for SPI, 2 for I2C)
+	 *   [1..off]       : bus dummy bytes (1 for SPI, 2 for I2C/I3C)
 	 *   [1+off..14+off]: 14 bytes sensor data (accel XYZ, gyro XYZ, temp)
 	 * Worst case: 1 + 2 + 14 = 17 bytes.
 	 * Must remain valid until the completion callback fires.
@@ -264,6 +280,15 @@ struct bmi323_reading {
 	int16_t gyro_z;
 	int16_t temperature;
 };
+
+/* The BMI323 returns 0x8000 in a data register when no valid sample is
+ * available, e.g. the sensor is disabled or its first conversion has not
+ * completed yet.
+ */
+static inline bool bosch_bmi323_value_is_valid(int16_t value)
+{
+	return ((uint16_t)value != 0x8000);
+}
 
 /* RTIO support structures */
 #ifdef CONFIG_SENSOR_ASYNC_API

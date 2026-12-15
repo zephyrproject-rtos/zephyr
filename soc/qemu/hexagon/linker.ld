@@ -41,6 +41,7 @@ ENTRY(__start)
 SECTIONS
 {
     #include <zephyr/linker/rel-sections.ld>
+    #include <zephyr/linker/llext-sections.ld>
 
     SECTION_PROLOGUE(.plt,,)
     {
@@ -53,7 +54,7 @@ SECTIONS
     }
 
     GROUP_START(ROMABLE_REGION)
-    __rom_region_start = .;
+    __rom_region_start = DT_REG_ADDR(DT_CHOSEN(zephyr_sram));
 
     /* Reset vector must be at the beginning */
     SECTION_PROLOGUE(.reset.__start,,)
@@ -240,10 +241,15 @@ SECTIONS
         /* Kept in sync with zephyr/linker/common-noinit.ld, which this
          * script open-codes rather than includes.  Without these the llext
          * heaps are orphaned and the linker drops them into IDT_LIST.
+         * Page-aligned so the MMU can change their permissions.
          */
+        MMU_PAGE_ALIGN
+        __llext_heap_region_start = .;
         *(.llext_heap)
         *(.llext_ext_heap)
         *(.llext_metadata_heap)
+        MMU_PAGE_ALIGN
+        __llext_heap_region_end = .;
 #endif
         #include <snippets-noinit.ld>
     } GROUP_LINK_IN(RAMABLE_REGION)
@@ -268,6 +274,8 @@ SECTIONS
         _interrupt_stack_end = .;
     } GROUP_LINK_IN(RAMABLE_REGION)
 
+    #include <snippets-sections.ld>
+
     #include <zephyr/linker/ram-end.ld>
 
     GROUP_END(RAMABLE_REGION)
@@ -276,19 +284,10 @@ SECTIONS
     #include <zephyr/linker/intlist.ld>
     #endif
 
-    #include <snippets-sections.ld>
-
     #include <zephyr/linker/debug-sections.ld>
     /DISCARD/ : { *(.hexagon.attributes) }
 
-/* Output section descriptions are needed for these sections to suppress
- * warnings when "--orphan-handling=warn" is set for lld.
- */
-#if defined(CONFIG_LLVM_USE_LLD)
-    SECTION_PROLOGUE(.symtab, 0,) { *(.symtab) }
-    SECTION_PROLOGUE(.strtab, 0,) { *(.strtab) }
-    SECTION_PROLOGUE(.shstrtab, 0,) { *(.shstrtab) }
-#endif
+#include <zephyr/linker/lld-orphan-sections.ld>
 
     /* Final section for deterministic sizing */
     SECTION_PROLOGUE(.last_section,,)

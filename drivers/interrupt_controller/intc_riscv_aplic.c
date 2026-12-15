@@ -21,6 +21,25 @@
 
 LOG_MODULE_REGISTER(intc_riscv_aplic, CONFIG_LOG_DEFAULT_LEVEL);
 
+/* APLIC registers are 32-bit memory-mapped */
+#define APLIC_REG_SIZE 32
+#define APLIC_REG_MASK BIT_MASK(LOG2(APLIC_REG_SIZE))
+
+static inline uint32_t local_irq_to_reg_index(uint32_t local_irq)
+{
+	return local_irq >> LOG2(APLIC_REG_SIZE);
+}
+
+static inline uint32_t local_irq_to_reg_offset(uint32_t local_irq)
+{
+	return local_irq_to_reg_index(local_irq) * sizeof(uint32_t);
+}
+
+static inline uint32_t local_irq_to_reg_bitpos(uint32_t local_irq)
+{
+	return 1U << (local_irq & APLIC_REG_MASK);
+}
+
 void riscv_aplic_domain_enable(const struct device *dev, bool enable)
 {
 	const struct aplic_cfg *cfg = dev->config;
@@ -68,6 +87,19 @@ void riscv_aplic_enable_src(const struct device *dev, unsigned int src, bool ena
 	__ASSERT_NO_MSG(IN_RANGE(src, 1, cfg->num_sources));
 
 	wr32(cfg->base, enable ? APLIC_SETIENUM : APLIC_CLRIENUM, src);
+}
+
+int riscv_aplic_is_enabled(uint32_t local_irq)
+{
+	const struct device *dev = riscv_aplic_get_dev();
+	const struct aplic_cfg *cfg = dev->config;
+
+	__ASSERT_NO_MSG(IN_RANGE(local_irq, 1, cfg->num_sources));
+
+	const uint32_t setie_offset = APLIC_SETIE_BASE + local_irq_to_reg_offset(local_irq);
+	const uint32_t setie_value = rd32(cfg->base, setie_offset);
+
+	return !!(setie_value & local_irq_to_reg_bitpos(local_irq));
 }
 
 #ifdef CONFIG_RISCV_APLIC_MSI

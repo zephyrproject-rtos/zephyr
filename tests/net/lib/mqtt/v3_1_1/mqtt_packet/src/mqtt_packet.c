@@ -431,6 +431,21 @@ static ZTEST_DMEM struct mqtt_publish_param msg_publish4 = {
 	.message.payload.len = 2,
 };
 
+/*
+ * MQTT PUBLISH msg:
+ * DUP: 1, QoS: 1, Retain: 0, topic: sensors, message: OK, pkt_id: 1
+ */
+static ZTEST_DMEM
+uint8_t publish5[] = { 0x3a, 0x0d, 0x00, 0x07, 0x73, 0x65, 0x6e, 0x73,
+		       0x6f, 0x72, 0x73, 0x00, 0x01, 0x4f, 0x4b };
+static ZTEST_DMEM struct mqtt_publish_param msg_publish5 = {
+	.dup_flag = 1, .retain_flag = 0, .message_id = 1,
+	.message.topic.qos = 1,
+	.message.topic.topic = TOPIC,
+	.message.payload.data = (uint8_t *)"OK",
+	.message.payload.len = 2,
+};
+
 static ZTEST_DMEM
 uint8_t publish_corrupted[] = {0x30, 0x07, 0x00, 0x07, 0x73, 0x65, 0x6e, 0x73,
 			    0x6f, 0x72, 0x73, 0x00, 0x01, 0x4f, 0x4b};
@@ -608,6 +623,10 @@ struct mqtt_test mqtt_tests[] = {
 	{.test_name = "PUBLISH, qos = 2",
 	 .ctx = &msg_publish4, .eval_fcn = eval_msg_publish,
 	 .expected = publish4, .expected_len = sizeof(publish4)},
+
+	{ .test_name = "PUBLISH, dup = 1, qos = 1",
+	  .ctx = &msg_publish5, .eval_fcn = eval_msg_publish,
+	  .expected = publish5, .expected_len = sizeof(publish5) },
 
 	{.test_name = "PUBLISH, corrupted message length (smaller than topic)",
 	 .ctx = &publish_corrupted_buf, .eval_fcn = eval_msg_corrupted_publish},

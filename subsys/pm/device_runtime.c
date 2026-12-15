@@ -30,7 +30,7 @@ LOG_MODULE_DECLARE(pm_device, CONFIG_PM_DEVICE_LOG_LEVEL);
 static struct k_spinlock lock;
 #ifdef CONFIG_PM_DEVICE_RUNTIME_ASYNC
 #ifdef CONFIG_PM_DEVICE_RUNTIME_USE_DEDICATED_WQ
-K_THREAD_STACK_DEFINE(pm_device_runtime_stack, CONFIG_PM_DEVICE_RUNTIME_DEDICATED_WQ_STACK_SIZE);
+K_KERNEL_STACK_DEFINE(pm_device_runtime_stack, CONFIG_PM_DEVICE_RUNTIME_DEDICATED_WQ_STACK_SIZE);
 static struct k_work_q pm_device_runtime_wq;
 #endif /* CONFIG_PM_DEVICE_RUNTIME_USE_DEDICATED_WQ */
 #endif /* CONFIG_PM_DEVICE_RUNTIME_ASYNC */
@@ -383,14 +383,14 @@ int pm_device_runtime_get(const struct device *dev)
 	}
 #endif /* CONFIG_PM_DEVICE_RUNTIME_ASYNC */
 
-	if (pm->base.usage > 1U) {
+	if ((pm->base.usage > 1U) && (pm->base.state == PM_DEVICE_STATE_ACTIVE)) {
 		goto unlock;
 	}
 
 	ret = pm->base.action_cb(pm->dev, PM_DEVICE_ACTION_RESUME);
 	if (ret < 0) {
 		runtime_usecount_dec(pm);
-		if (domain != NULL) {
+		if ((pm->base.usage == 0U) && (domain != NULL)) {
 			(void)pm_device_runtime_put(domain);
 			atomic_clear_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_CLAIMED);
 		}
@@ -732,7 +732,7 @@ static int pm_device_runtime_wq_init(void)
 	k_work_queue_init(&pm_device_runtime_wq);
 
 	k_work_queue_start(&pm_device_runtime_wq, pm_device_runtime_stack,
-			   K_THREAD_STACK_SIZEOF(pm_device_runtime_stack),
+			   K_KERNEL_STACK_SIZEOF(pm_device_runtime_stack),
 			   CONFIG_PM_DEVICE_RUNTIME_DEDICATED_WQ_PRIO, &cfg);
 
 	return 0;

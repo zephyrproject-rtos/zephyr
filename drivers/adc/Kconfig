@@ -36,9 +36,10 @@ config ADC_EMUL_SHELL
 	help
 	  Enable ADC emulator (zephyr,adc-emul) shell commands.
 
-# By selecting or not this option particular ADC drivers indicate if it is
-# required to explicitly specify analog inputs when configuring channels or
-# just the channel identifier is sufficient.
+# Select this option for ADC drivers that use explicit analog input fields in
+# channel configuration. These fields may be required for all channels or only
+# for particular channels or features; otherwise, the channel identifier alone
+# is sufficient.
 config ADC_CONFIGURABLE_INPUTS
 	bool
 
@@ -110,6 +111,7 @@ source "drivers/adc/Kconfig.ad4130"
 source "drivers/adc/Kconfig.ad4170"
 source "drivers/adc/Kconfig.ad559x"
 source "drivers/adc/Kconfig.ad7124"
+source "drivers/adc/Kconfig.ad7794"
 source "drivers/adc/Kconfig.adc124s021"
 source "drivers/adc/Kconfig.adc_emul"
 source "drivers/adc/Kconfig.adcxx1c"
@@ -120,6 +122,7 @@ source "drivers/adc/Kconfig.ads1220"
 source "drivers/adc/Kconfig.ads126x"
 source "drivers/adc/Kconfig.ads131m02"
 source "drivers/adc/Kconfig.ads1x1x"
+source "drivers/adc/Kconfig.ads1x2s14"
 source "drivers/adc/Kconfig.ads1x4s0x"
 source "drivers/adc/Kconfig.ads7052"
 source "drivers/adc/Kconfig.ads7828"
@@ -153,9 +156,12 @@ source "drivers/adc/Kconfig.max32"
 source "drivers/adc/Kconfig.mchp"
 source "drivers/adc/Kconfig.mcp320x"
 source "drivers/adc/Kconfig.mcp3221"
+source "drivers/adc/Kconfig.mcp355x"
 source "drivers/adc/Kconfig.mcp356xr"
 source "drivers/adc/Kconfig.mcux"
+source "drivers/adc/Kconfig.msp432p4xx"
 source "drivers/adc/Kconfig.mspm0"
+source "drivers/adc/Kconfig.npcm"
 source "drivers/adc/Kconfig.npcx"
 source "drivers/adc/Kconfig.nrfx"
 source "drivers/adc/Kconfig.numaker"

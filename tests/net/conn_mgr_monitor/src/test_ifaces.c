@@ -47,12 +47,12 @@ static int test_iface_send(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
-static const struct dummy_api test_iface_api = {
+static DEVICE_API(dummy, test_iface_api) = {
 	.iface_api.init = test_iface_init,
 	.send = test_iface_send,
 };
 
-static const struct ethernet_api dummy_eth_api = {
+static DEVICE_API(ethernet, dummy_eth_api) = {
 	.iface_api.init = test_eth_iface_init,
 };
 
@@ -94,6 +94,33 @@ NET_DEVICE_INIT(test_if_connected_a,
 
 NET_DEVICE_INIT(test_if_connected_b,
 		"test_if_connected_b",
+		test_iface_netdev_init,
+		NULL,
+		NULL,
+		NULL,
+		CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
+		&test_iface_api,
+		DUMMY_L2,
+		NET_L2_GET_CTX_TYPE(DUMMY_L2),
+		127);
+
+/* Two ifaces not used by the other tests, so that there are more ifaces than the connection
+ * manager can monitor (CONN_MGR_IFACE_MAX). Named to come last in iface index order.
+ */
+NET_DEVICE_INIT(test_if_unused_a,
+		"test_if_unused_a",
+		test_iface_netdev_init,
+		NULL,
+		NULL,
+		NULL,
+		CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
+		&test_iface_api,
+		DUMMY_L2,
+		NET_L2_GET_CTX_TYPE(DUMMY_L2),
+		127);
+
+NET_DEVICE_INIT(test_if_unused_b,
+		"test_if_unused_b",
 		test_iface_netdev_init,
 		NULL,
 		NULL,

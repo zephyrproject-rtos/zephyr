@@ -1,0 +1,13 @@
+common:
+  depends_on: netif
+  modules:
+    - mbedtls
+  tags:
+    - net
+    - midi2
+  platform_allow:
+    - native_sim
+  integration_platforms:
+    - native_sim
+tests:
+  net.lib.midi2.user_auth: {}

@@ -159,7 +159,7 @@ static void igmp_timer_arm(k_timepoint_t timeout)
 		remaining = K_NO_WAIT;
 	}
 
-	(void)k_work_reschedule(&igmp_timer, remaining);
+	(void)net_work_reschedule(&igmp_timer, remaining);
 }
 
 /* Cancel every pending query response and report retransmission of the
@@ -855,7 +855,7 @@ static void igmp_timeout(struct k_work *work)
 	}
 
 	if (!igmp_timepoint_is_never(next)) {
-		(void)k_work_reschedule(&igmp_timer, sys_timepoint_timeout(next));
+		(void)net_work_reschedule(&igmp_timer, sys_timepoint_timeout(next));
 	}
 
 	k_mutex_unlock(&igmp_lock);
@@ -931,42 +931,34 @@ static bool igmp_query_has_router_alert(struct net_pkt *pkt)
 	return found;
 }
 
-enum net_verdict net_ipv4_igmp_input(struct net_pkt *pkt, struct net_ipv4_hdr *ip_hdr)
+struct net_igmp_hdr *net_ipv4_igmp_input(struct net_pkt *pkt,
+					 struct net_pkt_data_access *igmp_access)
 {
-	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(igmp_access, struct net_ipv4_igmp_v2_query);
 	struct net_if *iface = net_pkt_iface(pkt);
-	struct net_if_mcast_addr *maddr = NULL;
-	struct net_ipv4_igmp_v2_query *igmp_hdr;
-	struct net_in_addr group;
-	enum igmp_version version;
+	struct net_igmp_hdr *igmp_hdr;
 	uint16_t chksum = 0;
-	int igmp_len;
+	size_t igmp_len;
 	int ret;
 
 	if (iface->config.ip.ipv4 == NULL) {
 		NET_DBG("DROP: no IPv4 configuration");
-		return NET_DROP;
+		return NULL;
 	}
 
 	igmp_len = net_pkt_remaining_data(pkt);
 
-	/* The version of a query follows from its length (RFC 3376 ch 7.1), an
-	 * IGMPv1 query has a Max Resp Code of 0 (RFC 3376 ch 7.2.1).
+	/* An IGMPv1 or IGMPv2 message has a fixed length, an IGMPv3 one a
+	 * minimum length (RFC 3376 ch 7.1).
 	 */
-	if (igmp_len == IGMPV2_PAYLOAD_MIN_LEN) {
-		version = IGMPV2;
-	} else if (igmp_len >= IGMPV3_PAYLOAD_MIN_LEN) {
-		version = IGMPV3;
-	} else {
+	if (igmp_len != IGMPV2_PAYLOAD_MIN_LEN && igmp_len < IGMPV3_PAYLOAD_MIN_LEN) {
 		NET_DBG("DROP: unsupported payload length");
-		return NET_DROP;
+		return NULL;
 	}
 
-	/* The first eight octets are common to all versions */
-	igmp_hdr = (struct net_ipv4_igmp_v2_query *)net_pkt_get_data(pkt, &igmp_access);
+	igmp_hdr = (struct net_igmp_hdr *)net_pkt_get_data(pkt, igmp_access);
 	if (igmp_hdr == NULL) {
 		NET_DBG("DROP: NULL %s header", "IGMP");
-		return NET_DROP;
+		return NULL;
 	}
 
 	ret = net_calc_chksum_igmp(pkt, &chksum);
@@ -975,17 +967,48 @@ enum net_verdict net_ipv4_igmp_input(struct net_pkt *pkt, struct net_ipv4_hdr *i
 		goto drop;
 	}
 
-	ret = net_pkt_acknowledge_data(pkt, &igmp_access);
+	ret = net_pkt_acknowledge_data(pkt, igmp_access);
 	if (ret < 0) {
 		NET_DBG("DROP: cannot acknowledge data");
 		goto drop;
 	}
 
+	return igmp_hdr;
+
+drop:
+	net_stats_update_ipv4_igmp_drop(iface);
+
+	return NULL;
+}
+
+enum net_verdict net_ipv4_igmp_process(struct net_pkt *pkt, struct net_ipv4_hdr *ip_hdr,
+				       struct net_igmp_hdr *igmp_hdr)
+{
+	struct net_if *iface = net_pkt_iface(pkt);
+	struct net_if_mcast_addr *maddr = NULL;
+	struct net_in_addr group;
+	enum igmp_version version;
+	size_t igmp_len;
+
+	/* net_ipv4_igmp_input() left the cursor behind the header */
+	igmp_len = sizeof(*igmp_hdr) + net_pkt_remaining_data(pkt);
+
+	/* The version of a query follows from its length (RFC 3376 ch 7.1), an
+	 * IGMPv1 query has a Max Resp Code of 0 (RFC 3376 ch 7.2.1).
+	 */
+	version = (igmp_len == IGMPV2_PAYLOAD_MIN_LEN) ? IGMPV2 : IGMPV3;
+
 	dbg_addr_recv("Internet Group Management Protocol", &ip_hdr->src, &ip_hdr->dst);
 
 	net_stats_update_ipv4_igmp_recv(iface);
 
-	net_ipv4_addr_copy_raw(group.s4_addr, igmp_hdr->address.s4_addr);
+	/* The group address follows the header in the queries and in the
+	 * IGMPv1 and IGMPv2 reports.
+	 */
+	if (net_pkt_read(pkt, group.s4_addr, sizeof(group.s4_addr)) < 0) {
+		NET_DBG("DROP: cannot read the group address");
+		goto drop;
+	}
 
 	if (igmp_hdr->type == NET_IPV4_IGMP_REPORT_V1 ||
 	    igmp_hdr->type == NET_IPV4_IGMP_REPORT_V2) {

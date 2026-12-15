@@ -230,7 +230,11 @@ struct ifx_cat1_wdt_data {
 static struct ifx_cat1_wdt_data wdt_data;
 
 #if !defined(CY_IP_S8SRSSLT)
+#if defined(SRSS_NUM_WDT_A_BITS) && (SRSS_NUM_WDT_A_BITS == 22)
+#define IFX_DETERMINE_MATCH_BITS(bits)      ((IFX_WDT_MATCH_BITS - 1U) - (bits))
+#else
 #define IFX_DETERMINE_MATCH_BITS(bits)      ((IFX_WDT_MAX_IGNORE_BITS) - (bits))
+#endif
 #define IFX_GET_COUNT_FROM_MATCH_BITS(bits) (2UL << IFX_DETERMINE_MATCH_BITS(bits))
 #endif
 
@@ -279,6 +283,8 @@ __STATIC_INLINE uint32_t ifx_wdt_timeout_to_ignore_bits(uint32_t *timeout_ms)
 #ifdef IFX_WDT_IS_IRQ_EN
 static void ifx_cat1_wdt_isr_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_wdt_data *dev_data = dev->data;
 
 	if (dev_data->callback) {
@@ -290,6 +296,8 @@ static void ifx_cat1_wdt_isr_handler(const struct device *dev)
 
 static int ifx_cat1_wdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_wdt_data *dev_data = dev->data;
 
 	/* Initialize the WDT */
@@ -399,6 +407,8 @@ static int ifx_cat1_wdt_setup(const struct device *dev, uint8_t options)
 
 static int ifx_cat1_wdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_wdt_data *dev_data = dev->data;
 
 #ifdef IFX_WDT_IS_IRQ_EN
@@ -422,6 +432,8 @@ static int ifx_cat1_wdt_disable(const struct device *dev)
 
 static int ifx_cat1_wdt_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_wdt_data *dev_data = dev->data;
 
 	if (dev_data->timeout_installed) {
@@ -453,6 +465,8 @@ static int ifx_cat1_wdt_install_timeout(const struct device *dev, const struct w
 
 static int ifx_cat1_wdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_wdt_data *data = dev->data;
 
 	/* Only channel 0 is supported */
@@ -473,6 +487,8 @@ static int ifx_cat1_wdt_feed(const struct device *dev, int channel_id)
 
 static int ifx_cat1_wdt_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_wdt_data *data = dev->data;
 #ifdef IFX_WDT_IS_IRQ_EN
 	/* Connect WDT interrupt to ISR */

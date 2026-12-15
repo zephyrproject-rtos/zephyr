@@ -148,6 +148,14 @@
 			ngpios = <22>;   /* 32..53 */
 		};
 
+		sdm0: sdm@3f404f00 {
+			compatible = "espressif,esp32-sdm";
+			reg = <0x3f404f00 0x40>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		xt_wdt: xt_wdt@3f408004 {
 			compatible = "espressif,esp32-xt-wdt";
 			reg = <0x3f408004 0x4>;
@@ -160,6 +168,15 @@
 		rtc_timer: rtc_timer@3f408004 {
 			compatible = "espressif,esp32-rtc-timer";
 			reg = <0x3f408004 0xc>;
+			clocks = <&clock ESP32_MODULE_MAX>;
+			interrupts = <RTC_CORE_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			status = "disabled";
+		};
+
+		rtc_wdt: watchdog@3f408094 {
+			compatible = "espressif,esp32-rtc-wdt";
+			reg = <0x3f408094 0x1c>;
 			clocks = <&clock ESP32_MODULE_MAX>;
 			interrupts = <RTC_CORE_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 			interrupt-parent = <&intc>;
@@ -472,6 +489,25 @@
 			reg = <0x6003b000 0x100>;
 			clocks = <&clock ESP32_SHA_MODULE>;
 			status = "okay";
+		};
+
+		usb_otg: usb_otg@60080000 {
+			compatible = "espressif,esp32-usb-otg-fs", "snps,dwc2";
+			reg = <0x60080000 DT_SIZE_K(256)>;
+			interrupts = <USB_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
+			interrupt-parent = <&intc>;
+			clocks = <&clock ESP32_USB_MODULE>;
+			num-out-eps = <7>;
+			num-in-eps = <5>;
+			ghwcfg1 = <0x00000000>;
+			ghwcfg2 = <0x224dd930>;
+			ghwcfg4 = <0xd3f0a030>;
+			g-rx-fifo-size = <64>;
+			g-np-tx-fifo-size = <16>;
+			g-tx-fifo-size = <32 32 32 24>;
+			phy-dp-pin = <20>;
+			phy-dm-pin = <19>;
+			status = "disabled";
 		};
 	};
 };

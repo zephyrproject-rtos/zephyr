@@ -29,6 +29,13 @@ struct uart_emul_config {
 
 BUILD_ASSERT(offsetof(struct uart_emul_config, emul_list) == 0);
 
+#define UART_EMUL_LINE_EVENTS 8
+
+struct uart_emul_line_event {
+	uint32_t ctrl;
+	uint32_t val;
+};
+
 /* Device run time data */
 struct uart_emul_data {
 	/* List of struct uart_emul associated with the device */
@@ -38,6 +45,21 @@ struct uart_emul_data {
 
 	struct uart_config cfg;
 	int errors;
+
+	/* The baud rate is cfg.baudrate */
+	uint32_t rts;
+	uint32_t dtr;
+	uint32_t dcd;
+	uint32_t dsr;
+	struct k_spinlock line_lock;
+	uart_emul_callback_line_ctrl_t line_ctrl_cb;
+	void *line_ctrl_cb_udata;
+	/* Changes not yet delivered to the callback, oldest first */
+	struct uart_emul_line_event line_events[UART_EMUL_LINE_EVENTS];
+	uint8_t line_events_head;
+	uint8_t line_events_count;
+	/* True while one setter delivers the queued changes */
+	bool line_dispatching;
 
 	struct ring_buf *rx_rb;
 	struct k_spinlock rx_lock;
@@ -93,7 +115,7 @@ struct uart_emul_data {
  * especially if the thread priorities are the same, or even using the same thread
  * in case the system work queue.
  */
-K_THREAD_STACK_DEFINE(uart_emul_stack_area, CONFIG_UART_EMUL_WORK_Q_STACK_SIZE);
+K_KERNEL_STACK_DEFINE(uart_emul_stack_area, CONFIG_UART_EMUL_WORK_Q_STACK_SIZE);
 struct k_work_q uart_emul_work_q;
 
 int uart_emul_init_work_q(void)
@@ -105,7 +127,7 @@ int uart_emul_init_work_q(void)
 
 	k_work_queue_init(&uart_emul_work_q);
 	k_work_queue_start(&uart_emul_work_q, uart_emul_stack_area,
-			   K_THREAD_STACK_SIZEOF(uart_emul_stack_area),
+			   K_KERNEL_STACK_SIZEOF(uart_emul_stack_area),
 			   CONFIG_UART_EMUL_WORK_Q_PRIORITY, &cfg);
 	return 0;
 }
@@ -179,6 +201,98 @@ static int uart_emul_err_check(const struct device *dev)
 	drv_data->errors = 0;
 	return errors;
 }
+
+static uint32_t *uart_emul_line(struct uart_emul_data *drv_data, uint32_t ctrl)
+{
+	switch (ctrl) {
+	case UART_LINE_CTRL_BAUD_RATE:
+		return &drv_data->cfg.baudrate;
+	case UART_LINE_CTRL_RTS:
+		return &drv_data->rts;
+	case UART_LINE_CTRL_DTR:
+		return &drv_data->dtr;
+	case UART_LINE_CTRL_DCD:
+		return &drv_data->dcd;
+	case UART_LINE_CTRL_DSR:
+		return &drv_data->dsr;
+	default:
+		return NULL;
+	}
+}
+
+#ifdef CONFIG_UART_LINE_CTRL
+static int uart_emul_line_ctrl_set(const struct device *dev, uint32_t ctrl, uint32_t val)
+{
+	struct uart_emul_data *drv_data = dev->data;
+	uint32_t *line = uart_emul_line(drv_data, ctrl);
+	bool dispatch = false;
+	int ret = 0;
+
+	if (line == NULL) {
+		return -ENOTSUP;
+	}
+
+	K_SPINLOCK(&drv_data->line_lock) {
+		if (*line == val) {
+			K_SPINLOCK_BREAK;
+		}
+
+		if (drv_data->line_ctrl_cb == NULL) {
+			*line = val;
+			K_SPINLOCK_BREAK;
+		}
+
+		if (drv_data->line_events_count == UART_EMUL_LINE_EVENTS) {
+			ret = -ENOBUFS;
+			K_SPINLOCK_BREAK;
+		}
+
+		*line = val;
+		drv_data->line_events[(drv_data->line_events_head + drv_data->line_events_count) %
+				      UART_EMUL_LINE_EVENTS] =
+			(struct uart_emul_line_event){.ctrl = ctrl, .val = val};
+		drv_data->line_events_count++;
+
+		/* The setter that finds no dispatcher delivers the queue */
+		if (!drv_data->line_dispatching) {
+			drv_data->line_dispatching = true;
+			dispatch = true;
+		}
+	}
+
+	while (dispatch) {
+		uart_emul_callback_line_ctrl_t cb = NULL;
+		struct uart_emul_line_event event = {0};
+		void *user_data = NULL;
+
+		K_SPINLOCK(&drv_data->line_lock) {
+			if (drv_data->line_events_count == 0) {
+				drv_data->line_dispatching = false;
+				dispatch = false;
+				K_SPINLOCK_BREAK;
+			}
+
+			event = drv_data->line_events[drv_data->line_events_head];
+			drv_data->line_events_head =
+				(drv_data->line_events_head + 1) % UART_EMUL_LINE_EVENTS;
+			drv_data->line_events_count--;
+			cb = drv_data->line_ctrl_cb;
+			user_data = drv_data->line_ctrl_cb_udata;
+		}
+
+		if (dispatch && cb != NULL) {
+			cb(dev, event.ctrl, event.val, user_data);
+		}
+	}
+
+	return ret;
+}
+
+static int uart_emul_line_ctrl_get(const struct device *dev, uint32_t ctrl, uint32_t *val)
+{
+	return uart_emul_get_line_ctrl(dev, ctrl, val);
+}
+#endif /* CONFIG_UART_LINE_CTRL */
 
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_emul_configure(const struct device *dev, const struct uart_config *cfg)
@@ -870,35 +984,77 @@ static int uart_emul_rx_disable(const struct device *dev)
 }
 #endif /* CONFIG_UART_ASYNC_API */
 
-static DEVICE_API(uart, uart_emul_api) = {
-	.poll_in = uart_emul_poll_in,
-	.poll_out = uart_emul_poll_out,
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
-	.config_get = uart_emul_config_get,
+#define UART_EMUL_API_CONFIGURE                                                                    \
+	.config_get = uart_emul_config_get,                                                        \
 	.configure = uart_emul_configure,
+#else
+#define UART_EMUL_API_CONFIGURE
 #endif /* CONFIG_UART_USE_RUNTIME_CONFIGURE */
-	.err_check = uart_emul_err_check,
+
+#ifdef CONFIG_UART_LINE_CTRL
+#define UART_EMUL_API_LINE_CTRL                                                                    \
+	.line_ctrl_set = uart_emul_line_ctrl_set,                                                  \
+	.line_ctrl_get = uart_emul_line_ctrl_get,
+#else
+#define UART_EMUL_API_LINE_CTRL
+#endif /* CONFIG_UART_LINE_CTRL */
+
+#define UART_EMUL_API_POLLING                                                                      \
+	.poll_in = uart_emul_poll_in,                                                              \
+	.poll_out = uart_emul_poll_out,                                                            \
+	.err_check = uart_emul_err_check,                                                          \
+	UART_EMUL_API_LINE_CTRL                                                                    \
+	UART_EMUL_API_CONFIGURE
+
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
-	.fifo_fill = uart_emul_fifo_fill,
-	.fifo_read = uart_emul_fifo_read,
-	.irq_tx_enable = uart_emul_irq_tx_enable,
-	.irq_rx_enable = uart_emul_irq_rx_enable,
-	.irq_tx_disable = uart_emul_irq_tx_disable,
-	.irq_rx_disable = uart_emul_irq_rx_disable,
-	.irq_tx_ready = uart_emul_irq_tx_ready,
-	.irq_rx_ready = uart_emul_irq_rx_ready,
-	.irq_tx_complete = uart_emul_irq_tx_complete,
-	.irq_callback_set = uart_emul_irq_callback_set,
+#define UART_EMUL_API_INTERRUPT_DRIVEN                                                             \
+	.fifo_fill = uart_emul_fifo_fill,                                                          \
+	.fifo_read = uart_emul_fifo_read,                                                          \
+	.irq_tx_enable = uart_emul_irq_tx_enable,                                                  \
+	.irq_rx_enable = uart_emul_irq_rx_enable,                                                  \
+	.irq_tx_disable = uart_emul_irq_tx_disable,                                                \
+	.irq_rx_disable = uart_emul_irq_rx_disable,                                                \
+	.irq_tx_ready = uart_emul_irq_tx_ready,                                                    \
+	.irq_rx_ready = uart_emul_irq_rx_ready,                                                    \
+	.irq_tx_complete = uart_emul_irq_tx_complete,                                              \
+	.irq_callback_set = uart_emul_irq_callback_set,                                            \
 	.irq_is_pending = uart_emul_irq_is_pending,
+#else
+#define UART_EMUL_API_INTERRUPT_DRIVEN
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
+
 #ifdef CONFIG_UART_ASYNC_API
-	.callback_set = uart_emul_callback_set,
-	.tx = uart_emul_tx,
-	.tx_abort = uart_emul_tx_abort,
-	.rx_enable = uart_emul_rx_enable,
-	.rx_buf_rsp = uart_emul_rx_buf_rsp,
+#define UART_EMUL_API_ASYNC                                                                        \
+	.callback_set = uart_emul_callback_set,                                                    \
+	.tx = uart_emul_tx,                                                                        \
+	.tx_abort = uart_emul_tx_abort,                                                            \
+	.rx_enable = uart_emul_rx_enable,                                                          \
+	.rx_buf_rsp = uart_emul_rx_buf_rsp,                                                        \
 	.rx_disable = uart_emul_rx_disable,
+#else
+#define UART_EMUL_API_ASYNC
 #endif /* CONFIG_UART_ASYNC_API */
+
+/* One table per combination of modes, picked by the supported-modes property of an instance */
+static DEVICE_API(uart, uart_emul_api) = {
+	UART_EMUL_API_POLLING
+	UART_EMUL_API_INTERRUPT_DRIVEN
+	UART_EMUL_API_ASYNC
+};
+
+static DEVICE_API(uart, uart_emul_api_interrupt_driven) = {
+	UART_EMUL_API_POLLING
+	UART_EMUL_API_INTERRUPT_DRIVEN
+};
+
+static DEVICE_API(uart, uart_emul_api_async) = {
+	UART_EMUL_API_POLLING
+	UART_EMUL_API_ASYNC
+};
+
+static DEVICE_API(uart, uart_emul_api_polling) = {
+	UART_EMUL_API_POLLING
 };
 
 void uart_emul_callback_tx_data_ready_set(const struct device *dev,
@@ -988,6 +1144,49 @@ void uart_emul_set_errors(const struct device *dev, int errors)
 	drv_data->errors |= errors;
 }
 
+void uart_emul_callback_line_ctrl_set(const struct device *dev, uart_emul_callback_line_ctrl_t cb,
+				      void *user_data)
+{
+	struct uart_emul_data *drv_data = dev->data;
+
+	K_SPINLOCK(&drv_data->line_lock) {
+		drv_data->line_ctrl_cb = cb;
+		drv_data->line_ctrl_cb_udata = user_data;
+	}
+}
+
+int uart_emul_get_line_ctrl(const struct device *dev, uint32_t ctrl, uint32_t *val)
+{
+	struct uart_emul_data *drv_data = dev->data;
+	uint32_t *line = uart_emul_line(drv_data, ctrl);
+
+	if (line == NULL) {
+		return -ENOTSUP;
+	}
+
+	K_SPINLOCK(&drv_data->line_lock) {
+		*val = *line;
+	}
+
+	return 0;
+}
+
+int uart_emul_set_line_ctrl(const struct device *dev, uint32_t ctrl, uint32_t val)
+{
+	struct uart_emul_data *drv_data = dev->data;
+	uint32_t *line = uart_emul_line(drv_data, ctrl);
+
+	if (line == NULL) {
+		return -ENOTSUP;
+	}
+
+	K_SPINLOCK(&drv_data->line_lock) {
+		*line = val;
+	}
+
+	return 0;
+}
+
 void uart_emul_set_release_buffer_on_timeout(const struct device *dev, bool release_on_timeout)
 {
 	__unused struct uart_emul_data *drv_data = dev->data;
@@ -1011,6 +1210,16 @@ int uart_emul_register(const struct device *dev, struct uart_emul *emul)
 	{                                                                                          \
 		.dev = DEVICE_DT_GET(node_id),                                                     \
 	},
+
+#define UART_EMUL_HAS_MODE(inst, mode) DT_INST_ENUM_HAS_VALUE(inst, supported_modes, mode)
+
+#define UART_EMUL_API(inst)                                                                        \
+	COND_CASE_1(UTIL_AND(UART_EMUL_HAS_MODE(inst, interrupt_driven),                           \
+			     UART_EMUL_HAS_MODE(inst, async)),                                     \
+		    (&uart_emul_api),                                                              \
+		    UART_EMUL_HAS_MODE(inst, interrupt_driven), (&uart_emul_api_interrupt_driven), \
+		    UART_EMUL_HAS_MODE(inst, async), (&uart_emul_api_async),                       \
+		    (&uart_emul_api_polling))
 
 #define DEFINE_UART_EMUL(inst)                                                                     \
 	static const struct emul_link_for_bus emuls_##inst[] = {                                   \
@@ -1059,6 +1268,6 @@ int uart_emul_register(const struct device *dev, struct uart_emul *emul)
 	SYS_INIT(uart_emul_post_init_##inst, POST_KERNEL, CONFIG_UART_EMUL_DEVICE_INIT_PRIORITY);  \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, NULL, NULL, &uart_emul_data_##inst, &uart_emul_cfg_##inst,     \
-			      PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY, &uart_emul_api);
+			      PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY, UART_EMUL_API(inst));
 
 DT_INST_FOREACH_STATUS_OKAY(DEFINE_UART_EMUL)

@@ -222,6 +222,7 @@ static void udc_event_xfer_complete(const struct device *dev, struct udc_renesas
 			goto error;
 		}
 
+		udc_ep_set_busy(ep_cfg, true);
 		return;
 	}
 
@@ -234,6 +235,11 @@ static void udc_event_xfer_complete(const struct device *dev, struct udc_renesas
 			net_buf_add(buf, len);
 		}
 		udc_submit_ep_event(dev, buf, 0);
+
+		/* Trigger next transfer */
+		if (ep != USB_CONTROL_EP_OUT) {
+			udc_event_xfer_next(dev, ep);
+		}
 	}
 
 	return;
@@ -331,6 +337,7 @@ static int udc_renesas_ra_ep_dequeue(const struct device *dev, struct udc_ep_con
 	udc_ep_cancel_queued(dev, cfg);
 
 	if (FSP_SUCCESS != R_USBD_XferAbort(&data->udc, cfg->addr)) {
+		irq_unlock(lock_key);
 		return -EIO;
 	}
 
@@ -682,15 +689,18 @@ static int udc_renesas_ra_driver_preinit(const struct device *dev)
 #if DT_HAS_COMPAT_STATUS_OKAY(renesas_ra_usbhs)
 	if (priv->udc_cfg.hs_irq != (IRQn_Type)BSP_IRQ_DISABLED) {
 		R_ICU->IELSR[priv->udc_cfg.hs_irq] = BSP_PRV_IELS_ENUM(EVENT_USBHS_USB_INT_RESUME);
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_USBHS_USB_INT_RESUME));
 	}
 #endif
 
 	if (priv->udc_cfg.irq != (IRQn_Type)BSP_IRQ_DISABLED) {
 		R_ICU->IELSR[priv->udc_cfg.irq] = BSP_PRV_IELS_ENUM(EVENT_USBFS_INT);
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_USBFS_INT));
 	}
 
 	if (priv->udc_cfg.irq_r != (IRQn_Type)BSP_IRQ_DISABLED) {
 		R_ICU->IELSR[priv->udc_cfg.irq_r] = BSP_PRV_IELS_ENUM(EVENT_USBFS_RESUME);
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_USBFS_RESUME));
 	}
 
 	k_msgq_init(&priv->msgq, (char *)priv->msg_buf, sizeof(struct udc_renesas_ra_evt),
@@ -758,7 +768,7 @@ static const struct udc_api udc_renesas_ra_api = {
 
 #define UDC_RENESAS_RA_DEVICE_DEFINE(n)                                                            \
 	PINCTRL_DT_DEFINE(DT_INST_PARENT(n));                                                      \
-	K_THREAD_STACK_DEFINE(udc_renesas_ra_stack_##n, CONFIG_UDC_RENESAS_RA_STACK_SIZE);         \
+	K_KERNEL_STACK_DEFINE(udc_renesas_ra_stack_##n, CONFIG_UDC_RENESAS_RA_STACK_SIZE);         \
                                                                                                    \
 	static const struct device *udc_renesas_ra_clock_dev_##n[] = {                             \
 		LISTIFY(DT_PROP_LEN_OR(DT_INST_PARENT(n), phys_clock, 0),                          \
@@ -775,7 +785,7 @@ static const struct udc_api udc_renesas_ra_api = {
 		struct udc_renesas_ra_data *priv = udc_get_private(dev);                           \
                                                                                                    \
 		k_thread_create(&priv->thread_data, udc_renesas_ra_stack_##n,                      \
-				K_THREAD_STACK_SIZEOF(udc_renesas_ra_stack_##n),                   \
+				K_KERNEL_STACK_SIZEOF(udc_renesas_ra_stack_##n),                   \
 				udc_renesas_ra_thread_##n, (void *)dev, NULL, NULL,                \
 				K_PRIO_COOP(CONFIG_UDC_RENESAS_RA_THREAD_PRIORITY), K_ESSENTIAL,   \
 				K_NO_WAIT);                                                        \

@@ -1,0 +1,9 @@
+common:
+  depends_on: netif
+  tags:
+    - coap
+    - net
+  integration_platforms:
+    - native_sim
+tests:
+  net.coap.client_tcp: {}

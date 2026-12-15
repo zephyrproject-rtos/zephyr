@@ -6,6 +6,7 @@
 #include <zephyr/kernel.h>
 #include <kspinlock.h>
 #include <ksched.h>
+#include <scheduler.h>
 #include <zephyr/spinlock.h>
 #include <wait_q.h>
 #include <kthread.h>
@@ -241,7 +242,7 @@ static void reschedule(struct k_spinlock *lock, k_spinlock_key_t key)
  */
 static void reschedule_locked(k_spinlock_key_t key)
 {
-	return reschedule(&_sched_spinlock, key);
+	reschedule(&_sched_spinlock, key);
 }
 
 void z_sched_lock_reschedule(k_spinlock_key_t key)
@@ -279,14 +280,14 @@ static void add_to_waitq_locked(struct k_thread *thread, _wait_q_t *wait_q)
 void z_sched_add_to_waitq_locked(struct k_thread *thread, _wait_q_t *wait_q)
 	ALIAS_OF(add_to_waitq_locked);
 
-static void pend_locked(struct k_thread *thread, _wait_q_t *wait_q,
-			k_timeout_t timeout)
+static void pend_locked(struct k_thread *thread, _wait_q_t *wait_q, k_timeout_t timeout,
+			_timeout_func_t handler)
 {
 #ifdef CONFIG_KERNEL_COHERENCE
 	__ASSERT_NO_MSG(wait_q == NULL || sys_cache_is_mem_coherent(wait_q));
 #endif /* CONFIG_KERNEL_COHERENCE */
 	add_to_waitq_locked(thread, wait_q);
-	z_add_thread_timeout(thread, timeout);
+	z_add_thread_timeout(thread, handler, timeout);
 }
 
 void z_pend_thread(struct k_thread *thread, _wait_q_t *wait_q,
@@ -294,7 +295,7 @@ void z_pend_thread(struct k_thread *thread, _wait_q_t *wait_q,
 {
 	__ASSERT_NO_MSG(thread == _current || is_thread_dummy(thread));
 	Z_SCHED_SPINLOCK {
-		pend_locked(thread, wait_q, timeout);
+		pend_locked(thread, wait_q, timeout, z_thread_timeout);
 	}
 }
 
@@ -324,11 +325,11 @@ void z_sched_wake_thread_locked(struct k_thread *thread)
 }
 
 #ifdef CONFIG_SYS_CLOCK_EXISTS
-/* Timeout handler for *_thread_timeout() APIs */
-void z_thread_timeout(struct _timeout *timeout)
+bool z_sched_timeout_wake(struct _timeout *timeout)
 {
 	struct k_thread *thread = CONTAINER_OF(timeout,
 					       struct k_thread, base.timeout);
+	bool woke = false;
 
 	Z_SCHED_SPINLOCK {
 		/* A concurrent waker (e.g. a sem give on another CPU) may
@@ -340,13 +341,23 @@ void z_thread_timeout(struct _timeout *timeout)
 		 */
 		if (!z_timeout_inflight_superseded(timeout)) {
 			z_sched_wake_thread_locked(thread);
+			woke = true;
 		}
 	}
+
+	return woke;
+}
+
+/* Timeout handler for *_thread_timeout() APIs */
+void z_thread_timeout(struct _timeout *timeout)
+{
+	(void)z_sched_timeout_wake(timeout);
 }
 #endif /* CONFIG_SYS_CLOCK_EXISTS */
 
-int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key,
-	       _wait_q_t *wait_q, k_timeout_t timeout)
+ALWAYS_INLINE int z_pend_curr_handler(struct k_spinlock *lock, k_spinlock_key_t key,
+				      _wait_q_t *wait_q, k_timeout_t timeout,
+				      _timeout_func_t handler)
 {
 	/* A blocking pend from ISR context is a programming error with no
 	 * safe recovery: it would sleep whatever thread was interrupted and,
@@ -373,9 +384,15 @@ int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key,
 	 * held.
 	 */
 	(void) z_sched_spinlock_lock();
-	pend_locked(_current, wait_q, timeout);
+	pend_locked(_current, wait_q, timeout, handler);
 	k_spin_release(lock);
 	return z_swap_locked(key);
+}
+
+int z_pend_curr(struct k_spinlock *lock, k_spinlock_key_t key, _wait_q_t *wait_q,
+		k_timeout_t timeout)
+{
+	return z_pend_curr_handler(lock, key, wait_q, timeout, z_thread_timeout);
 }
 
 struct k_thread *z_unpend1_no_timeout(_wait_q_t *wait_q)
@@ -402,6 +419,7 @@ void z_unpend_thread(struct k_thread *thread)
 	}
 	while (z_try_abort_thread_timeout(thread) == -EAGAIN) {
 		z_sched_spinlock_unlock(key);
+		z_wait_thread_timeout_inflight(thread);
 		key = z_sched_spinlock_lock();
 	}
 	z_sched_spinlock_unlock(key);
@@ -480,6 +498,62 @@ void z_reschedule_irqlock(uint32_t key)
 	}
 }
 
+#ifdef CONFIG_USE_SWITCH
+static ALWAYS_INLINE int swap_switch(unsigned int key, bool release_global_lock)
+{
+	struct k_thread *old_thread = _current;
+	struct k_thread *new_thread;
+
+	old_thread->swap_retval = -EAGAIN;
+
+#ifdef CONFIG_SMP
+	new_thread = z_swap_next_thread();
+#else
+	new_thread = _kernel.ready_q.cache;
+#endif
+
+	if (new_thread != old_thread) {
+		z_sched_usage_switch(new_thread);
+		z_smp_swap_prepare(new_thread, release_global_lock);
+		z_thread_mark_switched_out();
+		z_sched_switch_spin(new_thread);
+		z_current_thread_set(new_thread);
+
+		z_smp_slice_start(new_thread);
+		z_sched_spinlock_transfer_owner(new_thread);
+
+		arch_cohere_stacks(old_thread, NULL, new_thread);
+		z_smp_switch_requeue(old_thread);
+
+		void *newsh = new_thread->switch_handle;
+
+		z_smp_switch_handle_clear(new_thread);
+		z_sched_spinlock_release();
+		arch_switch(newsh, &old_thread->switch_handle);
+	} else {
+		z_sched_spinlock_release();
+	}
+
+	if (release_global_lock) {
+		irq_unlock(key);
+	} else {
+		arch_irq_unlock(key);
+	}
+
+	return _current->swap_retval;
+}
+
+int z_swap_switch(unsigned int key)
+{
+	return swap_switch(key, false);
+}
+
+int z_swap_switch_irqlock(unsigned int key)
+{
+	return swap_switch(key, true);
+}
+#endif /* CONFIG_USE_SWITCH */
+
 #if defined(CONFIG_USE_SWITCH) && !defined(CONFIG_SMP)
 void *z_get_next_switch_handle(void *interrupted)
 {
@@ -487,7 +561,19 @@ void *z_get_next_switch_handle(void *interrupted)
 
 	struct k_thread *next = _kernel.ready_q.cache;
 
-	z_sched_usage_switch(next);
+	/*
+	 * Interrupt exits come here whether or not they switch threads. Only
+	 * a switch ends the current thread's execution window, as it does on
+	 * the z_swap() path. Otherwise the window continues, and accounting
+	 * that the arch halted on interrupt entry resumes.
+	 */
+	if (next != _current) {
+		z_sched_usage_switch(next);
+	} else {
+		if (IS_ENABLED(CONFIG_SCHED_THREAD_USAGE)) {
+			z_sched_usage_resume();
+		}
+	}
 	_current->switch_handle = interrupted;
 	z_sched_set_current(next);
 	return next->switch_handle;
@@ -536,10 +622,6 @@ static inline void unpend_all(_wait_q_t *wait_q)
 }
 
 void z_sched_unpend_all_locked(_wait_q_t *wait_q) ALIAS_OF(unpend_all);
-
-#ifdef CONFIG_THREAD_ABORT_HOOK
-extern void thread_abort_hook(struct k_thread *thread);
-#endif /* CONFIG_THREAD_ABORT_HOOK */
 
 /**
  * @brief Dequeues the specified thread
@@ -601,6 +683,7 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 				thread->base.thread_state |= _THREAD_ABORTING;
 				do {
 					z_sched_spinlock_release();
+					z_wait_thread_timeout_inflight(thread);
 					(void)z_sched_spinlock_lock();
 				} while (z_try_abort_thread_timeout(thread) == -EAGAIN);
 			}
@@ -628,28 +711,7 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 
 		SYS_PORT_TRACING_FUNC(k_thread, sched_abort, thread);
 
-		z_thread_monitor_exit(thread);
-#ifdef CONFIG_THREAD_ABORT_HOOK
-		thread_abort_hook(thread);
-#endif /* CONFIG_THREAD_ABORT_HOOK */
-
-#ifdef CONFIG_OBJ_CORE_THREAD
-#ifdef CONFIG_OBJ_CORE_STATS_THREAD
-		k_obj_core_stats_deregister(K_OBJ_CORE(thread));
-#endif /* CONFIG_OBJ_CORE_STATS_THREAD */
-		k_obj_core_unlink(K_OBJ_CORE(thread));
-#endif /* CONFIG_OBJ_CORE_THREAD */
-
-#ifdef CONFIG_USERSPACE
-		z_mem_domain_exit_thread(thread);
-		k_thread_perms_all_clear(thread);
-		k_object_uninit(thread->stack_obj);
-		k_object_uninit(thread);
-#endif /* CONFIG_USERSPACE */
-
-#ifdef CONFIG_THREAD_ABORT_NEED_CLEANUP
-		k_thread_abort_cleanup(thread);
-#endif /* CONFIG_THREAD_ABORT_NEED_CLEANUP */
+		z_thread_release(thread);
 
 		/* Do this "set _current to dummy" step last so that
 		 * subsystems above can rely on _current being

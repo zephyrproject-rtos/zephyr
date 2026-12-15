@@ -11,7 +11,6 @@
 #include <zephyr/llext/llext.h>
 #include <zephyr/llext/llext_internal.h>
 #include <zephyr/kernel.h>
-#include <zephyr/cache.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(llext, CONFIG_LLEXT_LOG_LEVEL);
@@ -192,15 +191,30 @@ static const void *llext_find_extension_sym(const char *sym_name, struct llext *
 int llext_read_symbol(struct llext_loader *ldr, struct llext *ext, const elf_rela_t *rel,
 		      elf_sym_t *sym)
 {
-	int ret;
+	int ret = 0;
 
-	ret = llext_seek(ldr, ldr->sects[LLEXT_MEM_SYMTAB].sh_offset
-		+ ELF_R_SYM(rel->r_info) * sizeof(elf_sym_t));
-	if (ret != 0) {
-		return ret;
+	if (ext->mem[LLEXT_MEM_SYMTAB]) {
+		unsigned int sym_cnt = ext->mem_size[LLEXT_MEM_SYMTAB] / sizeof(elf_sym_t);
+
+		if (ELF_R_SYM(rel->r_info) >= sym_cnt) {
+			LOG_ERR("Symbol index out of bounds: %zu >= %u",
+				(size_t)ELF_R_SYM(rel->r_info), sym_cnt);
+			return -EINVAL;
+		}
+
+		memcpy(sym,
+		       (void *)((uint8_t *)ext->mem[LLEXT_MEM_SYMTAB] +
+				ELF_R_SYM(rel->r_info) * sizeof(elf_sym_t)),
+		       sizeof(elf_sym_t));
+	} else {
+		ret = llext_seek(ldr, ldr->sects[LLEXT_MEM_SYMTAB].sh_offset +
+					      ELF_R_SYM(rel->r_info) * sizeof(elf_sym_t));
+		if (ret != 0) {
+			return ret;
+		}
+
+		ret = llext_read(ldr, sym, sizeof(elf_sym_t));
 	}
-
-	ret = llext_read(ldr, sym, sizeof(elf_sym_t));
 
 	return ret;
 }
@@ -339,11 +353,7 @@ static int llext_link_plt(struct llext_loader *ldr, struct llext *ext, elf_shdr_
 
 		elf_sym_t sym;
 
-		ret = llext_seek(ldr, sym_shdr->sh_offset + j * sizeof(elf_sym_t));
-		if (!ret) {
-			ret = llext_read(ldr, &sym, sizeof(sym));
-		}
-
+		ret = llext_read_symbol(ldr, ext, &rela, &sym);
 		if (ret != 0) {
 			LOG_WRN("PLT: failed to read symbol table #%u RELA #%u, trying to continue",
 				j, i);
@@ -653,45 +663,5 @@ int llext_link(struct llext_loader *ldr, struct llext *ext, const struct llext_l
 		}
 	}
 
-	if (link_err != 0) {
-		return link_err;
-	}
-
-#ifdef CONFIG_CACHE_MANAGEMENT
-	/* Make sure changes to memory regions are flushed to RAM */
-	for (i = 0; i < LLEXT_MEM_COUNT; ++i) {
-		if (ext->mem[i]) {
-			sys_cache_data_flush_range(ext->mem[i], ext->mem_size[i]);
-			if ((i == LLEXT_MEM_TEXT && !ldr_parm->pre_located)
-#ifdef CONFIG_LLEXT_VENEERS
-			    || i == LLEXT_MEM_VENEER
-#endif
-			    ) {
-				sys_cache_instr_invd_range(ext->mem[i], ext->mem_size[i]);
-			}
-		}
-	}
-
-	/* Detached section caches should be synchronized in place */
-	if (ldr_parm->section_detached) {
-		for (i = 0; i < ext->sect_cnt; ++i) {
-			elf_shdr_t *shdr = ext->sect_hdrs + i;
-
-			if (ldr_parm->section_detached(shdr)) {
-				void *base = llext_peek(ldr, shdr->sh_offset);
-
-				if (base == NULL) {
-					return -ENOEXEC;
-				}
-
-				sys_cache_data_flush_range(base, shdr->sh_size);
-				if (shdr->sh_flags & SHF_EXECINSTR && !ldr_parm->pre_located) {
-					sys_cache_instr_invd_range(base, shdr->sh_size);
-				}
-			}
-		}
-	}
-#endif
-
-	return 0;
+	return link_err;
 }

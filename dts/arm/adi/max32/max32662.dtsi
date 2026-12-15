@@ -12,6 +12,10 @@
 	reg = <0x10000000 DT_SIZE_K(256)>;
 };
 
+&wdt0 {
+	clocks = <&gcr ADI_MAX32_CLOCK_BUS1 4>;
+};
+
 /delete-node/ &clk_iso;
 
 /delete-node/ &gpio1;

@@ -53,6 +53,9 @@ struct eth_fake_context {
 	 * cache-miss variant of the local-TX regression test).
 	 */
 	bool arp_seen;
+	/* Destination MAC of the last IPv6 UDP frame seen on this interface */
+	struct net_eth_addr last_ipv6_dst;
+	bool last_ipv6_seen;
 };
 
 static void eth_fake_iface_init(struct net_if *iface)
@@ -96,6 +99,21 @@ static int eth_fake_send(const struct device *dev,
 
 	if (eth_hdr->type == net_htons(NET_ETH_PTYPE_ARP)) {
 		ctx->arp_seen = true;
+		return 0;
+	}
+
+	if (eth_hdr->type == net_htons(NET_ETH_PTYPE_IPV6)) {
+		struct net_ipv6_hdr ip_hdr;
+
+		/* Only the test's UDP frames, not the stack's own ND/MLD traffic */
+		net_pkt_set_overwrite(pkt, true);
+		net_pkt_cursor_init(pkt);
+		if (net_pkt_skip(pkt, sizeof(*eth_hdr)) == 0 &&
+		    net_pkt_read(pkt, &ip_hdr, sizeof(ip_hdr)) == 0 &&
+		    ip_hdr.nexthdr == NET_IPPROTO_UDP) {
+			memcpy(&ctx->last_ipv6_dst, &eth_hdr->dst, sizeof(ctx->last_ipv6_dst));
+			ctx->last_ipv6_seen = true;
+		}
 		return 0;
 	}
 
@@ -153,7 +171,7 @@ static int eth_fake_set_config(const struct device *dev,
 	return 0;
 }
 
-static const struct ethernet_api eth_fake_api_funcs = {
+static DEVICE_API(ethernet, eth_fake_api_funcs) = {
 	.iface_api.init = eth_fake_iface_init,
 	.get_capabilities = eth_fake_get_capabilities,
 	.set_config = eth_fake_set_config,
@@ -199,7 +217,7 @@ static void iface_cb(struct net_if *iface, void *user_data)
 	DBG("Interface %p [%d]\n", iface, net_if_get_by_iface(iface));
 
 	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
-		const struct ethernet_api *api =
+		const struct ethernet_driver_api *api =
 			net_if_get_device(iface)->api;
 
 		/*
@@ -559,6 +577,55 @@ static void test_local_ipv4_tx_unicast_arp_miss(void)
  * is flooded out the other member ports. If the request were dropped (e.g. due
  * to a mismatched bridge link address length), no reply would be produced.
  */
+static void check_ipv4_dst(const struct net_eth_addr *expected)
+{
+	bool checked = false;
+
+	for (int i = 0; i < 3; i++) {
+		zassert_false(eth_fake_data[i].arp_seen,
+			      "iface %d: ARP sent for non-unicast dst",
+			      net_if_get_by_iface(eth_fake_data[i].iface));
+		if (!eth_fake_data[i].last_ipv4_seen) {
+			continue;
+		}
+
+		checked = true;
+
+		zassert_mem_equal(&eth_fake_data[i].last_ipv4_dst, expected, sizeof(*expected),
+				  "iface %d: wrong IPv4 frame dst MAC",
+				  net_if_get_by_iface(eth_fake_data[i].iface));
+	}
+
+	zassert_true(checked, "no IPv4 frame egressed any member port");
+}
+
+/* Locally originated IPv4 broadcast and multicast must leave the member ports
+ * directly, without ARP: the limited broadcast used to be dropped ("Gateway not
+ * set"), subnet broadcast and multicast used to trigger an ARP request.
+ */
+static void test_local_ipv4_tx_bcast_mcast(void)
+{
+	struct net_in_addr bcast = { { { 255, 255, 255, 255 } } };
+	struct net_in_addr subnet_bcast = { { { 192, 0, 2, 255 } } };
+	struct net_in_addr mcast = { { { 224, 0, 0, 251 } } };
+	struct net_eth_addr mcast_mac = {
+		.addr = { 0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb }
+	};
+
+	ensure_bridge_ipv4();
+
+	send_local_ipv4(&bcast);
+	check_ipv4_dst(net_eth_broadcast_addr());
+
+	send_local_ipv4(&subnet_bcast);
+	check_ipv4_dst(net_eth_broadcast_addr());
+
+	send_local_ipv4(&mcast);
+	check_ipv4_dst(&mcast_mac);
+
+	check_free_packet_count();
+}
+
 static void test_local_unicast_delivered_to_bridge(void)
 {
 	struct net_in_addr peer_ip = { { { 192, 0, 2, 9 } } };
@@ -622,6 +689,70 @@ static void test_local_unicast_delivered_to_bridge(void)
 }
 #endif /* CONFIG_NET_IPV4 */
 
+#if defined(CONFIG_NET_IPV6)
+/* Locally originated IPv6 multicast must leave the member ports with its
+ * 33:33:xx:xx:xx:xx MAC, not broadcast: the ports see the family reset to
+ * AF_UNSPEC, so the Ethernet layer does not map the address itself.
+ */
+static void test_local_ipv6_tx_mcast(void)
+{
+	const struct net_eth_addr expected = {
+		.addr = { 0x33, 0x33, 0x00, 0x00, 0x00, 0x01 }
+	};
+	static uint8_t payload[] = { 'p', 'i', 'n', 'g' };
+	struct net_ipv6_hdr ip_hdr = { 0 };
+	struct net_in6_addr dst;
+	bool checked = false;
+	struct net_pkt *pkt;
+	int i, ret;
+
+	for (i = 0; i < 3; i++) {
+		eth_fake_data[i].last_ipv6_seen = false;
+	}
+
+	pkt = net_pkt_alloc_with_buffer(bridge, sizeof(ip_hdr) + sizeof(payload),
+					NET_AF_INET6, NET_IPPROTO_UDP, K_FOREVER);
+	zassert_not_null(pkt, "");
+
+	net_ipv6_addr_create_ll_allnodes_mcast(&dst);
+	ip_hdr.vtc = 0x60;
+	ip_hdr.len = net_htons(sizeof(payload));
+	ip_hdr.nexthdr = NET_IPPROTO_UDP;
+	ip_hdr.hop_limit = 1;
+	net_ipv6_addr_copy_raw(ip_hdr.dst, (uint8_t *)&dst);
+
+	ret = net_pkt_write(pkt, &ip_hdr, sizeof(ip_hdr));
+	zassert_equal(ret, 0, "");
+	ret = net_pkt_write(pkt, payload, sizeof(payload));
+	zassert_equal(ret, 0, "");
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_family(pkt, NET_AF_INET6);
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IPV6);
+
+	net_if_queue_tx(bridge, pkt);
+
+	/* give time to the processing threads to run */
+	k_sleep(K_MSEC(100));
+
+	for (i = 0; i < 3; i++) {
+		if (!eth_fake_data[i].last_ipv6_seen) {
+			continue;
+		}
+
+		checked = true;
+
+		zassert_mem_equal(&eth_fake_data[i].last_ipv6_dst, &expected, sizeof(expected),
+				  "iface %d: wrong IPv6 frame dst MAC",
+				  net_if_get_by_iface(eth_fake_data[i].iface));
+	}
+
+	zassert_true(checked, "no IPv6 frame egressed any member port");
+
+	check_free_packet_count();
+}
+#endif /* CONFIG_NET_IPV6 */
+
 static void test_recv_with_bridge(void)
 {
 	int i, j;
@@ -671,14 +802,15 @@ static void test_recv_with_bridge(void)
 }
 
 /* A frame that no other port can take is freed, not kept by the bridge.
- * The forwarded copy is cloned from the RX pool, so a leak shows there.
+ * The received frame is on the RX pool and its forwarded copy on the TX
+ * pool, so a leak shows in one of them.
  */
 static void test_recv_no_forwarding_port(void)
 {
-	struct k_mem_slab *rx;
-	uint32_t rx_free;
+	struct k_mem_slab *rx, *tx;
+	uint32_t rx_free, tx_free;
 
-	net_pkt_get_info(&rx, NULL, NULL, NULL);
+	net_pkt_get_info(&rx, &tx, NULL, NULL);
 
 	/* test_recv_with_bridge() leaves what fake_iface[1] sent */
 	for (int i = 0; i < 3; i++) {
@@ -692,6 +824,7 @@ static void test_recv_no_forwarding_port(void)
 	net_if_down(fake_iface[2]);
 
 	rx_free = k_mem_slab_num_free_get(rx);
+	tx_free = k_mem_slab_num_free_get(tx);
 
 	_recv_data(fake_iface[0]);
 
@@ -699,6 +832,7 @@ static void test_recv_no_forwarding_port(void)
 	k_sleep(K_MSEC(100));
 
 	zexpect_equal(k_mem_slab_num_free_get(rx), rx_free, "RX packet leaked");
+	zexpect_equal(k_mem_slab_num_free_get(tx), tx_free, "TX packet leaked");
 
 	for (int i = 0; i < 3; i++) {
 		zexpect_is_null(eth_fake_data[i].sent_pkt, "Frame sent on fake_iface[%d]", i);
@@ -1281,7 +1415,11 @@ ZTEST(net_eth_bridge, test_net_eth_bridge)
 #if defined(CONFIG_NET_IPV4)
 	test_local_ipv4_tx_unicast();
 	test_local_ipv4_tx_unicast_arp_miss();
+	test_local_ipv4_tx_bcast_mcast();
 	test_local_unicast_delivered_to_bridge();
+#endif
+#if defined(CONFIG_NET_IPV6)
+	test_local_ipv6_tx_mcast();
 #endif
 	test_recv_with_bridge();
 	test_recv_no_forwarding_port();

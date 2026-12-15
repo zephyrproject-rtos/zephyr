@@ -45,6 +45,59 @@ __weak int arch_elf_veneer_init(struct llext_loader *ldr, struct llext *ext)
 	return 0;
 }
 
+#ifdef CONFIG_LLEXT_VENEERS
+int llext_reserve_veneers(struct llext_loader *ldr, struct llext *ext,
+			  bool (*needs_veneer)(uint32_t type), size_t size, size_t align)
+{
+	size_t n = 0;
+
+	for (unsigned int i = 0; i < ext->sect_cnt; i++) {
+		const elf_shdr_t *shdr = &ext->sect_hdrs[i];
+
+		if ((shdr->sh_type != SHT_REL && shdr->sh_type != SHT_RELA) ||
+		    shdr->sh_entsize == 0U ||
+		    (ext->sect_hdrs[shdr->sh_info].sh_flags & SHF_ALLOC) == 0U) {
+			continue;
+		}
+
+		for (size_t j = 0; j < shdr->sh_size / shdr->sh_entsize; j++) {
+			/* r_offset and r_info are common to REL and RELA */
+			elf_rela_t rel;
+			elf_sym_t sym;
+
+			if (llext_seek(ldr, shdr->sh_offset + j * shdr->sh_entsize) != 0 ||
+			    llext_read(ldr, &rel, sizeof(elf_rel_t)) != 0) {
+				return -EIO;
+			}
+
+			if (!needs_veneer(ELF_R_TYPE(rel.r_info))) {
+				continue;
+			}
+
+			if (llext_read_symbol(ldr, ext, &rel, &sym) != 0) {
+				return -EIO;
+			}
+
+			if (sym.st_shndx == SHN_UNDEF) {
+				n++;
+			}
+		}
+	}
+
+	if (n == 0U) {
+		return 0;
+	}
+
+	ldr->sects[LLEXT_MEM_VENEER].sh_size = n * size;
+	ldr->sects[LLEXT_MEM_VENEER].sh_addralign = align;
+	ldr->sects[LLEXT_MEM_VENEER].sh_type = SHT_NOBITS;
+	ldr->sects[LLEXT_MEM_VENEER].sh_flags = SHF_ALLOC | SHF_EXECINSTR;
+
+	LOG_DBG("Veneer table: %zu slot(s)", n);
+	return 0;
+}
+#endif /* CONFIG_LLEXT_VENEERS */
+
 const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx)
 {
 	enum llext_mem mem_idx = ldr->sect_map[sh_ndx].mem_idx;
@@ -974,25 +1027,34 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 		goto out;
 	}
 
-	LOG_DBG("Counting exported symbols...");
-	ret = llext_count_export_syms(ldr, ext);
-	if (ret != 0) {
-		LOG_ERR("Failed to count exported ELF symbols, ret %d", ret);
-		goto out;
-	}
+	/*
+	 * The table of global symbols is only read by the Xtensa linking code
+	 * and, with CONFIG_LLEXT_IMPORT_ALL_GLOBALS, to build the export table;
+	 * debug builds keep it for inspection. Skip it otherwise, as it can be
+	 * large and is allocated when the heap is at its fullest.
+	 */
+	if (IS_ENABLED(CONFIG_XTENSA) || IS_ENABLED(CONFIG_LLEXT_IMPORT_ALL_GLOBALS) ||
+	    IS_ENABLED(CONFIG_LLEXT_LOG_LEVEL_DBG)) {
+		LOG_DBG("Counting exported symbols...");
+		ret = llext_count_export_syms(ldr, ext);
+		if (ret != 0) {
+			LOG_ERR("Failed to count exported ELF symbols, ret %d", ret);
+			goto out;
+		}
 
-	LOG_DBG("Allocating memory for symbol table...");
-	ret = llext_allocate_symtab(ldr, ext);
-	if (ret != 0) {
-		LOG_ERR("Failed to allocate extension symbol table, ret %d", ret);
-		goto out;
-	}
+		LOG_DBG("Allocating memory for symbol table...");
+		ret = llext_allocate_symtab(ldr, ext);
+		if (ret != 0) {
+			LOG_ERR("Failed to allocate extension symbol table, ret %d", ret);
+			goto out;
+		}
 
-	LOG_DBG("Copying symbols...");
-	ret = llext_copy_symbols(ldr, ext, ldr_parm);
-	if (ret != 0) {
-		LOG_ERR("Failed to copy symbols, ret %d", ret);
-		goto out;
+		LOG_DBG("Copying symbols...");
+		ret = llext_copy_symbols(ldr, ext, ldr_parm);
+		if (ret != 0) {
+			LOG_ERR("Failed to copy symbols, ret %d", ret);
+			goto out;
+		}
 	}
 
 	if (ldr_parm->relocate_local) {
@@ -1010,8 +1072,10 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 		goto out;
 	}
 
-	if (!ldr_parm->pre_located) {
-		llext_adjust_mmu_permissions(ext);
+	ret = llext_mem_finalize(ldr, ext, ldr_parm);
+	if (ret != 0) {
+		LOG_ERR("Failed to finalize extension memory, ret %d", ret);
+		goto out;
 	}
 
 out:
@@ -1024,8 +1088,8 @@ out:
 		llext_free_inspection_data(ldr, ext);
 	}
 
-	/* Until proper inter-llext linking is implemented, the symbol table is
-	 * not useful outside of the loading process; keep it only if debugging
+	/* The symbol table is not useful outside of the loading process (links
+	 * between extensions use the export table); keep it only if debugging
 	 * is enabled and no error is detected.
 	 */
 	if (!(IS_ENABLED(CONFIG_LLEXT_LOG_LEVEL_DBG) && ret == 0)) {
@@ -1045,6 +1109,12 @@ out:
 		llext_free_metadata(ext->exp_tab.syms);
 		ext->exp_tab.sym_cnt = 0;
 		ext->exp_tab.syms = NULL;
+
+		if (ext->sect_hdrs_on_heap) {
+			llext_free_metadata(ext->sect_hdrs);
+		}
+		ext->sect_hdrs = NULL;
+		ext->sect_hdrs_on_heap = false;
 	} else {
 		LOG_DBG("Loaded llext: %zu bytes in heap, .text at %p, .rodata at %p",
 			ext->alloc_size, ext->mem[LLEXT_MEM_TEXT], ext->mem[LLEXT_MEM_RODATA]);

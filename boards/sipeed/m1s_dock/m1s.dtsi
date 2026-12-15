@@ -43,12 +43,16 @@
 };
 
 &sf_ctrl {
+	no-header;
 	override-bank1;
 };
 
 &sf_bank1 {
 	reg = <0x58000000 DT_SIZE_M(16)>;
 	ranges = <0x0 0x58000000 DT_SIZE_M(16)>;
+
+	pinctrl-0 = <&sf2_default>;
+	pinctrl-names = "default";
 
 	w25q128jv: flash@0 {
 		compatible = "bflb,sf-flash", "soc-nv-flash";
@@ -62,6 +66,8 @@
 		spi-bus-mode = <4>;
 		sf-pad = <2>;
 		jedec-id = [ef 40 18];
+		wrap-mode = <2>;
+		wrap-length = <32>;
 
 		/* The flash equipped on M1S modules doesn't support useful SFDP, and the
 		 * flash header doesn't provide a working configuration.
@@ -70,6 +76,17 @@
 		read-command = <0xeb>;
 		read-dummy-cycles = <2>;
 		continuous-read-command = <0xa0>;
+
+		reg-write-enable-index = <0>;
+		reg-write-enable-bit = <1>;
+		reg-write-enable-read-length = <1>;
+		reg-quad-enable-index = <1>;
+		reg-quad-enable-bit = <1>;
+		reg-quad-enable-read-length = <1>;
+		reg-quad-enable-write-length = <1>;
+		reg-busy-index = <0>;
+		reg-busy-bit = <0>;
+		reg-busy-read-length = <1>;
 
 		partitions {
 			ranges;

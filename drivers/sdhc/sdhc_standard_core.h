@@ -79,6 +79,159 @@
 /** @} */
 
 /**
+ * @name Present State Register Bits
+ * @{
+ */
+#define SDHC_PRESENT_STATE_CMD_INHIBIT  BIT(0)
+#define SDHC_PRESENT_STATE_DAT_INHIBIT  BIT(1)
+#define SDHC_PRESENT_STATE_WRITE_ENABLE BIT(10)
+#define SDHC_PRESENT_STATE_READ_ENABLE  BIT(11)
+#define SDHC_PRESENT_STATE_DAT0         BIT(20)
+/** @} */
+
+/**
+ * @name Host Control 1 Register Bits
+ *
+ * DMA selection encodings below use the SDHCI v3 addressing model. In v4
+ * mode, address width is selected separately in Host Control 2.
+ * @{
+ */
+#define SDHC_HOST_CTRL1_WIDTH4       BIT(1)
+#define SDHC_HOST_CTRL1_HIGH_SPEED   BIT(2)
+#define SDHC_HOST_CTRL1_DMA_MASK     GENMASK(4, 3)
+#define SDHC_HOST_CTRL1_DMA_ADMA2    BIT(4)
+#define SDHC_HOST_CTRL1_DMA_ADMA2_64 GENMASK(4, 3)
+#define SDHC_HOST_CTRL1_WIDTH8       BIT(5)
+/** @} */
+
+/**
+ * @name Power Control Register Bits
+ * @{
+ */
+#define SDHC_POWER_CTRL_BUS_POWER   BIT(0)
+#define SDHC_POWER_CTRL_VOLTAGE_330 (7U << 1)
+/** @} */
+
+/**
+ * @name Clock Control Register Bits
+ * @{
+ */
+#define SDHC_CLOCK_CONTROL_INTERNAL BIT(0)
+#define SDHC_CLOCK_CONTROL_STABLE   BIT(1)
+#define SDHC_CLOCK_CONTROL_CARD     BIT(2)
+#define SDHC_CLOCK_CONTROL_DIV_MASK GENMASK(15, 6)
+/** @} */
+
+/** Maximum Timeout Control value, excluding the reserved value 0xf. */
+#define SDHC_TIMEOUT_CTRL_MAX 0x0eU
+
+/**
+ * @name Software Reset Register Bits
+ * @{
+ */
+#define SDHC_SW_RESET_ALL  BIT(0)
+#define SDHC_SW_RESET_CMD  BIT(1)
+#define SDHC_SW_RESET_DATA BIT(2)
+/** @} */
+
+/**
+ * @name Normal Interrupt Status Register Bits
+ * @{
+ */
+#define SDHC_NORMAL_INT_STAT_CMD_COMPLETE      BIT(0)
+#define SDHC_NORMAL_INT_STAT_TRANSFER_COMPLETE BIT(1)
+#define SDHC_NORMAL_INT_STAT_BUF_WRITE_READY   BIT(4)
+#define SDHC_NORMAL_INT_STAT_BUF_READ_READY    BIT(5)
+#define SDHC_NORMAL_INT_STAT_CARD              BIT(8)
+#define SDHC_NORMAL_INT_STAT_RETUNING_EVENT    BIT(12)
+#define SDHC_NORMAL_INT_STAT_ERROR             BIT(15)
+/** @} */
+
+/**
+ * @name Error Interrupt Status Register Bits
+ * @{
+ */
+#define SDHC_ERROR_INT_STAT_CMD_TIMEOUT  BIT(0)
+#define SDHC_ERROR_INT_STAT_CMD_CRC      BIT(1)
+#define SDHC_ERROR_INT_STAT_DATA_TIMEOUT BIT(4)
+#define SDHC_ERROR_INT_STAT_DATA_CRC     BIT(5)
+#define SDHC_ERROR_INT_STAT_AUTO_CMD     BIT(8)
+#define SDHC_ERROR_INT_STAT_MASK         GENMASK(15, 0)
+/** @} */
+
+/**
+ * @name Transfer Mode Register Bits
+ * @{
+ */
+#define SDHC_TRANSFER_MODE_DMA_EN     BIT(0)
+#define SDHC_TRANSFER_MODE_COUNT      BIT(1)
+#define SDHC_TRANSFER_MODE_AUTO_CMD12 BIT(2)
+#define SDHC_TRANSFER_MODE_AUTO_CMD23 BIT(3)
+#define SDHC_TRANSFER_MODE_READ       BIT(4)
+#define SDHC_TRANSFER_MODE_MULTI      BIT(5)
+/** @} */
+
+/**
+ * @name Command Register Bits
+ * @{
+ */
+#define SDHC_COMMAND_CRC   BIT(3)
+#define SDHC_COMMAND_INDEX BIT(4)
+#define SDHC_COMMAND_DATA  BIT(5)
+#define SDHC_COMMAND_ABORT (3U << 6)
+/** @} */
+
+/**
+ * @name Host Control 2 Register Bits
+ * @{
+ */
+#define SDHC_HOST_CTRL2_UHS_MASK    GENMASK(2, 0)
+#define SDHC_HOST_CTRL2_UHS_SDR25   BIT(0)
+#define SDHC_HOST_CTRL2_UHS_SDR50   BIT(1)
+#define SDHC_HOST_CTRL2_UHS_SDR104  GENMASK(1, 0)
+#define SDHC_HOST_CTRL2_V18         BIT(3)
+#define SDHC_HOST_CTRL2_EXEC_TUNING BIT(6)
+#define SDHC_HOST_CTRL2_TUNED       BIT(7)
+#define SDHC_HOST_CTRL2_PRESET      BIT(15)
+/** @} */
+
+/**
+ * @name ADMA2 Descriptor Fields (16-bit Length Mode)
+ *
+ * SD Host Controller Simplified Specification v4.20, sections 1.13.2 and
+ * 1.13.3.1. A zero 16-bit length encodes 64 KiB; v4.10 also defines a
+ * separate 26-bit length mode.
+ * @{
+ */
+#define SDHC_ADMA2_MAX_LENGTH_16BIT 65536U
+#define SDHC_ADMA2_ATTR_VALID       BIT(0)
+#define SDHC_ADMA2_ATTR_END         BIT(1)
+#define SDHC_ADMA2_ATTR_TRAN        BIT(5)
+/** @} */
+
+/** @brief SDHCI v3-compatible 32-bit ADMA2 descriptor. */
+struct sdhc_adma2_desc {
+	uint16_t attribute; /**< Descriptor attributes. */
+	uint16_t length;    /**< Transfer length; zero encodes 64 KiB. */
+	uint32_t address;   /**< Data address. */
+} __packed;
+
+/**
+ * @brief SDHCI v3-compatible 64-bit ADMA2 descriptor (12-byte format).
+ *
+ * Host Version 4 Enable must be clear; v4 mode uses a 16-byte descriptor.
+ */
+struct sdhc_adma2_desc64 {
+	uint16_t attribute;    /**< Descriptor attributes. */
+	uint16_t length;       /**< Transfer length; zero encodes 64 KiB. */
+	uint32_t address_low;  /**< Low 32 bits of the data address. */
+	uint32_t address_high; /**< High 32 bits of the data address. */
+} __packed;
+
+BUILD_ASSERT(sizeof(struct sdhc_adma2_desc) == 8U);
+BUILD_ASSERT(sizeof(struct sdhc_adma2_desc64) == 12U);
+
+/**
  * @name Capabilities Register Bits
  * @{
  */
@@ -114,6 +267,180 @@
 #define SDHC_REG_CAPABILITIES_RTM_SHIFT    46
 #define SDHC_REG_CAPABILITIES_CM_MASK      (0xffULL << 48)
 #define SDHC_REG_CAPABILITIES_CM_SHIFT     48
+/** @} */
+
+/**
+ * @name Block Size Register Bits
+ * @{
+ */
+#define SDHC_REG_BLOCK_SIZE_XFER_MASK        0x0fffU
+#define SDHC_REG_BLOCK_SIZE_SDMA_BDARY_SHIFT 12U
+#define SDHC_REG_BLOCK_SIZE_SDMA_BDARY_MASK  0x7U
+#define SDHC_REG_BLOCK_SIZE_SDMA_BDARY_512K  7U
+#define SDHC_REG_BLOCK_SIZE_MAKE(boundary, size)                                                   \
+	((uint16_t)((((boundary) & SDHC_REG_BLOCK_SIZE_SDMA_BDARY_MASK)                            \
+		     << SDHC_REG_BLOCK_SIZE_SDMA_BDARY_SHIFT) |                                    \
+		    ((size) & SDHC_REG_BLOCK_SIZE_XFER_MASK)))
+#define SDHC_STANDARD_MAX_BLOCK_SIZE 2048U
+/** @} */
+
+/**
+ * @name Transfer Mode Register Bits
+ * @{
+ */
+#define SDHC_REG_TRANSFER_MODE_DMA_EN        BIT(0)
+#define SDHC_REG_TRANSFER_MODE_BLK_CNT_EN    BIT(1)
+#define SDHC_REG_TRANSFER_MODE_AUTO_CMD_MASK GENMASK(3, 2)
+#define SDHC_REG_TRANSFER_MODE_AUTO_CMD12    BIT(2)
+#define SDHC_REG_TRANSFER_MODE_AUTO_CMD23    BIT(3)
+#define SDHC_REG_TRANSFER_MODE_DTD_READ      BIT(4)
+#define SDHC_REG_TRANSFER_MODE_MULTI_BLK_SEL BIT(5)
+/** @} */
+
+/**
+ * @name Command Register Bits
+ * @{
+ */
+#define SDHC_REG_COMMAND_RESP_NONE      0x00U
+#define SDHC_REG_COMMAND_RESP_136       0x01U
+#define SDHC_REG_COMMAND_RESP_48        0x02U
+#define SDHC_REG_COMMAND_RESP_48_BUSY   0x03U
+#define SDHC_REG_COMMAND_CRC_CHECK_EN   BIT(3)
+#define SDHC_REG_COMMAND_INDEX_CHECK_EN BIT(4)
+#define SDHC_REG_COMMAND_DATA_PRESENT   BIT(5)
+#define SDHC_REG_COMMAND_MAKE(idx, flags)                                                          \
+	((uint16_t)((((idx) & 0x3fU) << 8U) | ((flags) & 0xffU)))
+/** @} */
+
+/**
+ * @name Present State Register Bits
+ * @{
+ */
+#define SDHC_REG_PRESENT_STATE_CMD_INHIBIT   BIT(0)
+#define SDHC_REG_PRESENT_STATE_DAT_INHIBIT   BIT(1)
+#define SDHC_REG_PRESENT_STATE_BUF_WRITE_EN  BIT(10)
+#define SDHC_REG_PRESENT_STATE_BUF_READ_EN   BIT(11)
+#define SDHC_REG_PRESENT_STATE_CARD_INSERTED BIT(16)
+#define SDHC_REG_PRESENT_STATE_DAT0_LEVEL    BIT(20)
+/** @} */
+
+/**
+ * @name Host Control 1 Register Bits
+ * @{
+ */
+#define SDHC_REG_HOST_CTRL1_4BIT_BUS         BIT(1)
+#define SDHC_REG_HOST_CTRL1_HIGH_SPEED       BIT(2)
+#define SDHC_REG_HOST_CTRL1_DMA_SEL_MASK     (BIT(3) | BIT(4))
+#define SDHC_REG_HOST_CTRL1_DMA_SEL_ADMA2_32 BIT(4)
+#define SDHC_REG_HOST_CTRL1_8BIT_BUS         BIT(5)
+/** @} */
+
+/**
+ * @name Power Control Register Bits
+ * @{
+ */
+#define SDHC_REG_POWER_CTRL_BUS_POWER BIT(0)
+#define SDHC_REG_POWER_CTRL_VOLT_180  0x0aU
+#define SDHC_REG_POWER_CTRL_VOLT_300  0x0cU
+#define SDHC_REG_POWER_CTRL_VOLT_330  0x0eU
+/** @} */
+
+/**
+ * @name Clock Control Register Bits
+ * @{
+ */
+#define SDHC_REG_CLOCK_CTRL_INT_CLK_EN          BIT(0)
+#define SDHC_REG_CLOCK_CTRL_INT_CLK_STABLE      BIT(1)
+#define SDHC_REG_CLOCK_CTRL_SD_CLK_EN           BIT(2)
+#define SDHC_REG_CLOCK_CTRL_CLK_GEN_SEL         BIT(5)
+#define SDHC_REG_CLOCK_CTRL_FREQ_SEL_UPPER_SHIFT 6U
+#define SDHC_REG_CLOCK_CTRL_FREQ_SEL_SHIFT      8U
+#define SDHC_REG_CLOCK_CTRL_FREQ_SEL_MASK       0xffU
+#define SDHC_REG_CLOCK_CTRL_FREQ_SEL_UPPER_MASK 0x300U
+#define SDHC_REG_CLOCK_CTRL_FREQ_SEL_BITS       8U
+#define SDHC_REG_CLOCK_CTRL_MAX_DIV_V2          256U
+#define SDHC_REG_CLOCK_CTRL_MAX_DIV_V3          2046U
+#define SDHC_REG_CLOCK_CTRL_MAX_DIV_PROG        1024U
+/** @} */
+
+/**
+ * @name Timeout Control Register Bits
+ * @{
+ */
+#define SDHC_REG_TIMEOUT_CTRL_MAX 0x0eU
+/** @} */
+
+/**
+ * @name Software Reset Register Bits
+ * @{
+ */
+#define SDHC_REG_SW_RESET_ALL BIT(0)
+#define SDHC_REG_SW_RESET_CMD BIT(1)
+#define SDHC_REG_SW_RESET_DAT BIT(2)
+/** @} */
+
+/**
+ * @name Normal and Error Interrupt Register Bits (combined 32-bit view at 0x030)
+ * @{
+ */
+#define SDHC_REG_INT_CMD_COMPLETE    BIT(0)
+#define SDHC_REG_INT_XFER_COMPLETE   BIT(1)
+#define SDHC_REG_INT_DMA             BIT(3)
+#define SDHC_REG_INT_BUF_WRITE_READY BIT(4)
+#define SDHC_REG_INT_BUF_READ_READY  BIT(5)
+#define SDHC_REG_INT_ERROR           BIT(15)
+#define SDHC_REG_INT_ERR_CMD_TIMEOUT BIT(16)
+#define SDHC_REG_INT_ERR_DAT_TIMEOUT BIT(20)
+#define SDHC_REG_INT_ERR_TIMEOUT     (SDHC_REG_INT_ERR_CMD_TIMEOUT | SDHC_REG_INT_ERR_DAT_TIMEOUT)
+#define SDHC_REG_INT_CMD_MASK        (SDHC_REG_INT_CMD_COMPLETE | GENMASK(19, 16))
+#define SDHC_REG_INT_DATA_MASK                                                                     \
+	(SDHC_REG_INT_XFER_COMPLETE | SDHC_REG_INT_DMA | SDHC_REG_INT_BUF_WRITE_READY |            \
+	 SDHC_REG_INT_BUF_READ_READY | GENMASK(28, 20))
+#define SDHC_REG_INT_ALL_MASK 0xffffffffU
+/** @} */
+
+/**
+ * @name Host Control 2 Register Bits
+ * @{
+ */
+#define SDHC_REG_HOST_CTRL2_UHS_MASK     0x0007U
+#define SDHC_REG_HOST_CTRL2_UHS_SDR12    0x0000U
+#define SDHC_REG_HOST_CTRL2_UHS_SDR25    0x0001U
+#define SDHC_REG_HOST_CTRL2_UHS_SDR50    0x0002U
+#define SDHC_REG_HOST_CTRL2_UHS_SDR104   0x0003U
+#define SDHC_REG_HOST_CTRL2_UHS_DDR50    0x0004U
+#define SDHC_REG_HOST_CTRL2_18V_SIG_EN   BIT(3)
+#define SDHC_REG_HOST_CTRL2_EXEC_TUNING  BIT(6)
+#define SDHC_REG_HOST_CTRL2_SAMP_CLK_SEL BIT(7)
+/** @} */
+
+/**
+ * @name Host Controller Version Register Bits
+ * @{
+ */
+#define SDHC_REG_HOST_CTRL_VER_SPEC_MASK 0x00ffU
+#define SDHC_REG_HOST_CTRL_VER_SPEC_200  1U
+#define SDHC_REG_HOST_CTRL_VER_SPEC_300  2U
+/** @} */
+
+/**
+ * @name ADMA2 32-bit Descriptor Definitions
+ * @{
+ */
+#define SDHC_STANDARD_ADMA2_ALIGN   4U
+#define SDHC_STANDARD_ADMA2_MAX_LEN 65536U
+
+#define SDHC_ADMA2_DESC_VALID BIT(0)
+#define SDHC_ADMA2_DESC_END   BIT(1)
+#define SDHC_ADMA2_DESC_INT   BIT(2)
+#define SDHC_ADMA2_DESC_TRAN  BIT(5)
+
+/** @brief 32-bit ADMA2 descriptor entry (SD Host Controller Spec v3.00). */
+struct sdhc_standard_adma2_desc32 {
+	uint16_t attr;
+	uint16_t len;
+	uint32_t addr;
+} __packed __aligned(SDHC_STANDARD_ADMA2_ALIGN);
 /** @} */
 
 /**
@@ -208,6 +535,21 @@ struct sdhc_standard_host_common_data {
 #endif
 
 /**
+ * @brief Initializer for @ref sdhc_standard_host_common_config from a DT node.
+ *
+ * @param node_id DT node identifier.
+ * @param o Pointer to @ref sdhc_standard_host_ops, or NULL if no I/O
+ *          overrides are needed. Ignored when
+ *          @kconfig{CONFIG_SDHC_STANDARD_CORE_IO_ACCESSORS} is disabled.
+ */
+#define SDHC_STANDARD_COMMON_CONFIG_DT_INIT(node_id, o)                                            \
+	{                                                                                          \
+		DEVICE_MMIO_NAMED_ROM_INIT(sdhc_base, node_id),                                    \
+		.common = SDHC_COMMON_CONFIG_DT_INIT(node_id),                                     \
+		SDHC_STANDARD_COMMON_CONFIG_OPS_INIT(o)                                            \
+	}
+
+/**
  * @brief Initializer for @ref sdhc_standard_host_common_config from a DT instance.
  *
  * @param n DT instance number.
@@ -215,12 +557,8 @@ struct sdhc_standard_host_common_data {
  *          overrides are needed. Ignored when
  *          @kconfig{CONFIG_SDHC_STANDARD_CORE_IO_ACCESSORS} is disabled.
  */
-#define SDHC_STANDARD_COMMON_CONFIG_DT_INST_INIT(n, o) \
-	{                                                               \
-		DEVICE_MMIO_NAMED_ROM_INIT(sdhc_base, DT_DRV_INST(n)),  \
-		.common = SDHC_COMMON_CONFIG_DT_INST_INIT(n),           \
-		SDHC_STANDARD_COMMON_CONFIG_OPS_INIT(o)                 \
-	}
+#define SDHC_STANDARD_COMMON_CONFIG_DT_INST_INIT(n, o)                                             \
+	SDHC_STANDARD_COMMON_CONFIG_DT_INIT(DT_DRV_INST(n), o)
 
 /**
  * @brief Get the CPU-side base address of the host controller register block.

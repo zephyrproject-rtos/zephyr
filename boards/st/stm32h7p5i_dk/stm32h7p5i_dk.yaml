@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 STMicroelectronics
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: stm32h7p5i_dk
+name: ST STM32H7P5I Discovery Kit
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 320
+flash: 2048
+supported:
+  - arduino_gpio
+  - arduino_i2c
+  - arduino_spi
+  - crc
+  - display
+  - i2c
+  - gpio
+  - rtc
+  - uart
+  - spi
+vendor: st

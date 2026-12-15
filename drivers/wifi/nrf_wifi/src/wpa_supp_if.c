@@ -359,6 +359,7 @@ void nrf_wifi_wpa_supp_event_proc_assoc_resp(void *if_priv,
 			event.assoc_info.req_ies_len = assoc_resp->req_ie_len;
 		}
 
+		nrf_wifi_twt_reset_flows(vif_ctx_zep);
 	}
 
 	if (vif_ctx_zep->supp_drv_if_ctx &&
@@ -405,6 +406,11 @@ void nrf_wifi_wpa_supp_event_proc_deauth(void *if_priv,
 	if (vif_ctx_zep->supp_drv_if_ctx && vif_ctx_zep->supp_callbk_fns.deauth) {
 		vif_ctx_zep->supp_callbk_fns.deauth(vif_ctx_zep->supp_drv_if_ctx,
 			&event, mgmt);
+	}
+
+	/* A local deauth is handled in nrf_wifi_wpa_supp_deauthenticate() */
+	if (event.deauth_info.locally_generated == 0) {
+		(void) nrf_wifi_twt_teardown_flows(vif_ctx_zep, 0, NRF_WIFI_MAX_TWT_FLOWS);
 	}
 }
 
@@ -1289,7 +1295,12 @@ void nrf_wifi_wpa_supp_event_proc_get_sta(void *if_priv,
 	}
 
 #ifdef CONFIG_NRF70_AP_MODE
-	vif_ctx_zep->inactive_time_sec = info->sta_info.inactive_time;
+	/* UMAC reports inactive_time in ms, hostapd expects seconds */
+	if (info->sta_info.valid_fields & NRF_WIFI_STA_INFO_INACTIVE_TIME_VALID) {
+		vif_ctx_zep->inactive_time_sec = info->sta_info.inactive_time / 1000;
+	} else {
+		vif_ctx_zep->inactive_time_sec = -1;
+	}
 #endif /* CONFIG_NRF70_AP_MODE */
 
 	signal_info = vif_ctx_zep->signal_info;
@@ -2581,7 +2592,7 @@ static int nrf_wifi_set_bss(struct nrf_wifi_vif_ctx_zep *vif_ctx_zep,
 	}
 
 	if (params->basic_rates) {
-		for (i = 0; params->basic_rates[i] != -1; i++) {
+		for (i = 0; params->basic_rates[i] > 0; i++) {
 			if (i >= ARRAY_SIZE(bss_info.basic_rates)) {
 				LOG_ERR("%s: basic_rates too big: %d (max %d)", __func__, i,
 					ARRAY_SIZE(bss_info.basic_rates));
@@ -3064,22 +3075,31 @@ int nrf_wifi_wpa_supp_sta_set_flags(void *if_priv, const u8 *addr,
 
 	peer_id = nrf_wifi_fmac_peer_get_id(rpu_ctx_zep->rpu_ctx, chg_sta.mac_addr);
 	if (peer_id == -1) {
-		/*
-		 * hostapd clears flags (flags_or == 0) while a station is torn
-		 * down, e.g. the EAP-Failure that ends every WPS/WSC exchange.
-		 * The peer may already be gone from (or not yet added to) the
-		 * driver peer table by then. Clearing flags on an absent peer is
-		 * a harmless no-op, so don't treat it as an error. Only setting
-		 * flags on a missing peer is a genuine desync worth flagging.
-		 */
-		if (flags_or == 0) {
-			LOG_DBG("%s: Ignoring flag clear for absent PEER: %s",
-				__func__,
-				nrf_wifi_sprint_ll_addr_buf(chg_sta.mac_addr, 6,
-							    buf, sizeof(buf)));
-			ret = 0;
-			goto out;
+		/* hostapd can update flags after it has removed the station, nothing to apply */
+		if (!(flags_or & WPA_STA_AUTHORIZED)) {
+			/* Port unauthorized: EAP-Failure or 4-way handshake restart path */
+			if (flags_or == 0) {
+				LOG_DBG("%s: Ignoring flag clear for absent PEER: %s",
+					__func__,
+					nrf_wifi_sprint_ll_addr_buf(chg_sta.mac_addr, 6,
+								    buf, sizeof(buf)));
+				ret = 0;
+				goto out;
+			}
+
+			/* Teardown: TX deauth (ap_sta_disconnect) or RX deauth
+			 * (hostapd_deauth_sta), hostapd has cleared the ASSOCIATED flag
+			 */
+			if (!(total_flags & WPA_STA_ASSOCIATED)) {
+				LOG_DBG("%s: Ignoring flags for disassociated absent PEER: %s",
+					__func__,
+					nrf_wifi_sprint_ll_addr_buf(chg_sta.mac_addr, 6,
+								    buf, sizeof(buf)));
+				ret = 0;
+				goto out;
+			}
 		}
+
 		LOG_ERR("%s: Unknown PEER: %s", __func__,
 			nrf_wifi_sprint_ll_addr_buf(chg_sta.mac_addr, 6, buf,
 						    sizeof(buf)));
@@ -3143,6 +3163,8 @@ int nrf_wifi_wpa_supp_sta_get_inact_sec(void *if_priv, const u8 *addr)
 		LOG_DBG("%s: RPU context not initialized", __func__);
 		goto out;
 	}
+
+	vif_ctx_zep->inactive_time_sec = -1;
 
 	status = nrf_wifi_sys_fmac_get_station(rpu_ctx_zep->rpu_ctx,
 					       vif_ctx_zep->vif_idx,

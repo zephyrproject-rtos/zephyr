@@ -17,7 +17,7 @@
  * @brief IPv4/IPv6 primitives and helpers
  * @defgroup ip_4_6 IPv4/IPv6 primitives and helpers
  * @since 1.0
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup networking
  * @{
  */
@@ -647,6 +647,12 @@ struct net_icmp_hdr {
 	uint16_t chksum;
 } __packed;
 
+struct net_igmp_hdr {
+	uint8_t type;
+	uint8_t max_rsp;
+	uint16_t chksum;
+} __packed;
+
 struct net_udp_hdr {
 	uint16_t src_port;
 	uint16_t dst_port;
@@ -728,6 +734,8 @@ union net_ip_header {
 union net_proto_header {
 	struct net_udp_hdr *udp;
 	struct net_tcp_hdr *tcp;
+	struct net_icmp_hdr *icmp;
+	struct net_igmp_hdr *igmp;
 };
 
 #define NET_UDPH_LEN	8			/* Size of UDP header */
@@ -2243,6 +2251,38 @@ static inline bool net_sockaddr_cmp(const struct net_sockaddr *a, const struct n
 		/* Invalid address family */
 		return false;
 	}
+}
+
+/**
+ * @brief Copy a socket address.
+ *
+ * Reads only as many bytes of @p src as its family defines, so @p src may point
+ * to a struct net_sockaddr_in or a struct net_sockaddr_in6. The bytes of @p dst
+ * the address does not fill are set to zero.
+ *
+ * @param dst Destination
+ * @param src IPv4 or IPv6 socket address
+ *
+ * @retval 0 Success.
+ * @retval -EAFNOSUPPORT The family of @p src is neither IPv4 nor IPv6, or the
+ *         build has no support for it. @p dst is all zero.
+ */
+static inline int net_sockaddr_copy(struct net_sockaddr_storage *dst,
+				    const struct net_sockaddr *src)
+{
+	memset(dst, 0, sizeof(*dst));
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && src->sa_family == NET_AF_INET) {
+		memcpy(dst, src, sizeof(struct net_sockaddr_in));
+		return 0;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && src->sa_family == NET_AF_INET6) {
+		memcpy(dst, src, sizeof(struct net_sockaddr_in6));
+		return 0;
+	}
+
+	return -EAFNOSUPPORT;
 }
 
 /**

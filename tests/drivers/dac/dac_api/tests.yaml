@@ -8,6 +8,16 @@ common:
 tests:
   drivers.dac.api:
     filter: dt_node_has_prop("/zephyr,user", "io-channels")
+  drivers.dac.api.infineon_csg:
+    extra_args:
+      - FILE_SUFFIX="csg"
+    extra_configs:
+      - CONFIG_MFD=y
+    platform_allow:
+      - kit_psc3m6_eval/psc3m6ges3ahq1
+  drivers.dac.api.infineon_hppass:
+    platform_allow:
+      - kit_psc3m6_eval/psc3m6ges3ahq1
   drivers.dac.api.dac_channel0:
     extra_args:
       - EXTRA_DTC_OVERLAY_FILE="dac-channel0.overlay"
@@ -62,6 +72,10 @@ tests:
       - bl652_dvk
       - bl653_dvk
       - bl5340_dvk/nrf5340/cpuapp
+  drivers.dac.api.dac0_channel0_buffered:
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="dac0-channel0-buffered.overlay"
+    platform_allow:
       - lp_mspm0g3507
       - lp_mspm0g3519
   drivers.dac.api.dac0_channel0_mcxaxx6:

@@ -17,6 +17,7 @@ LOG_MODULE_REGISTER(net_icmpv4, CONFIG_NET_ICMPV4_LOG_LEVEL);
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/net_pkt.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/ethernet.h>
 #include <zephyr/net/icmp.h>
 #include "net_private.h"
 #include "ipv4.h"
@@ -556,6 +557,45 @@ static bool icmpv4_is_error_type(uint8_t type)
 	}
 }
 
+/* RFC 1122 ch. 3.2.2, no ICMP error is sent about a datagram sent to a
+ * broadcast or multicast address, at either the IP or the link layer, about
+ * a non-initial fragment, or about a datagram whose source address does not
+ * define a single host.
+ */
+static bool icmpv4_error_allowed(struct net_if *iface, struct net_pkt *orig,
+				 const struct net_ipv4_hdr *ip_hdr)
+{
+	struct net_linkaddr *lladdr = net_pkt_lladdr_dst(orig);
+
+	if (net_ipv4_is_addr_bcast_raw(iface, ip_hdr->dst) ||
+	    net_ipv4_is_addr_mcast_raw(ip_hdr->dst)) {
+		return false;
+	}
+
+	if (lladdr->type == NET_LINK_ETHERNET &&
+	    lladdr->len == sizeof(struct net_eth_addr) &&
+	    net_eth_is_addr_multicast((struct net_eth_addr *)lladdr->addr)) {
+		return false;
+	}
+
+	if ((sys_get_be16(ip_hdr->offset) & NET_IPV4_FRAGH_OFFSET_MASK) != 0U) {
+		return false;
+	}
+
+	/* A loopback source is valid on the loopback path. Class E
+	 * (240.0.0.0/4) includes the limited broadcast address.
+	 */
+	if (net_ipv4_is_addr_unspecified_raw(ip_hdr->src) ||
+	    (!net_pkt_is_loopback(orig) && net_ipv4_is_addr_loopback_raw(ip_hdr->src)) ||
+	    net_ipv4_is_addr_mcast_raw(ip_hdr->src) ||
+	    net_ipv4_is_addr_bcast_raw(iface, ip_hdr->src) ||
+	    (ip_hdr->src[0] & 0xf0U) == 0xf0U) {
+		return false;
+	}
+
+	return true;
+}
+
 int net_icmpv4_send_error(struct net_pkt *orig, uint8_t type, uint8_t code)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv4_access, struct net_ipv4_hdr);
@@ -600,13 +640,12 @@ int net_icmpv4_send_error(struct net_pkt *orig, uint8_t type, uint8_t code)
 	net_ipv4_addr_copy_raw(orig_src.s4_addr, ip_hdr->src);
 	net_ipv4_addr_copy_raw(orig_dst.s4_addr, ip_hdr->dst);
 
-	if (net_ipv4_is_addr_bcast(iface, &orig_dst)) {
-		/* We should not send an error to packet that
-		 * were sent to broadcast
-		 */
-		NET_DBG("Not sending error to bcast pkt from %s on proto %s",
+	if (!icmpv4_error_allowed(iface, orig, ip_hdr)) {
+		NET_DBG("Not sending error about pkt from %s to %s on proto %s",
 			net_sprint_ipv4_addr(&orig_src),
+			net_sprint_ipv4_addr(&orig_dst),
 			net_proto2str(NET_AF_INET, ip_hdr->proto));
+		err = -EINVAL;
 		goto drop_no_pkt;
 	}
 
@@ -663,20 +702,16 @@ drop_no_pkt:
 
 }
 
-enum net_verdict net_icmpv4_input(struct net_pkt *pkt,
-				  struct net_ipv4_hdr *ip_hdr)
+struct net_icmp_hdr *net_icmpv4_input(struct net_pkt *pkt, struct net_pkt_data_access *icmp_access)
 {
-	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(icmp_access,
-					      struct net_icmp_hdr);
 	struct net_icmp_hdr *icmp_hdr;
-	enum net_verdict verdict;
 	int ret;
 	uint16_t chksum = 0;
 
-	icmp_hdr = (struct net_icmp_hdr *)net_pkt_get_data(pkt, &icmp_access);
+	icmp_hdr = (struct net_icmp_hdr *)net_pkt_get_data(pkt, icmp_access);
 	if (!icmp_hdr) {
 		NET_DBG("DROP: NULL ICMPv4 header");
-		return NET_DROP;
+		return NULL;
 	}
 
 	if (net_if_need_calc_rx_checksum(net_pkt_iface(pkt), NET_IF_CHECKSUM_IPV4_ICMP) ||
@@ -689,18 +724,31 @@ enum net_verdict net_icmpv4_input(struct net_pkt *pkt,
 		}
 	}
 
-	if (net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt), ip_hdr->dst) &&
+	if (net_ipv4_is_addr_bcast_raw(net_pkt_iface(pkt), NET_IPV4_HDR(pkt)->dst) &&
 	    (!IS_ENABLED(CONFIG_NET_ICMPV4_ACCEPT_BROADCAST) ||
 	     icmp_hdr->type != NET_ICMPV4_ECHO_REQUEST)) {
 		NET_DBG("DROP: broadcast pkt");
 		goto drop;
 	}
 
-	ret = net_pkt_acknowledge_data(pkt, &icmp_access);
+	ret = net_pkt_acknowledge_data(pkt, icmp_access);
 	if (ret < 0) {
 		NET_DBG("DROP: cannot acknowledge data");
 		goto drop;
 	}
+
+	return icmp_hdr;
+
+drop:
+	net_stats_update_icmp_drop(net_pkt_iface(pkt));
+
+	return NULL;
+}
+
+enum net_verdict net_icmpv4_process(struct net_pkt *pkt, struct net_ipv4_hdr *ip_hdr,
+				    struct net_icmp_hdr *icmp_hdr)
+{
+	enum net_verdict verdict;
 
 	NET_DBG("ICMPv4 packet received type %d code %d",
 		icmp_hdr->type, icmp_hdr->code);
@@ -710,17 +758,14 @@ enum net_verdict net_icmpv4_input(struct net_pkt *pkt,
 	verdict = net_icmp_call_ipv4_handlers(pkt, ip_hdr, icmp_hdr);
 	if (verdict == NET_DROP) {
 		NET_DBG("ICMPv4 handling failure");
-		goto drop;
+		net_stats_update_icmp_drop(net_pkt_iface(pkt));
+
+		return NET_DROP;
 	}
 
 	net_pkt_unref(pkt);
 
 	return NET_OK;
-
-drop:
-	net_stats_update_icmp_drop(net_pkt_iface(pkt));
-
-	return NET_DROP;
 }
 
 #if defined(CONFIG_NET_IPV4_PMTU_PTB)

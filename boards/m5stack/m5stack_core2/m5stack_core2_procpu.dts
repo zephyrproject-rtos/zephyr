@@ -21,7 +21,7 @@
 		pwr-led = &pwr_led;
 		uart-0 = &uart0;
 		i2c-0 = &i2c0;
-		i2s-tx = &i2s0;
+		i2s-tx0 = &i2s0;
 		watchdog0 = &wdt0;
 		rtc = &pfc8563_rtc;
 		led0 = &led_pwr;

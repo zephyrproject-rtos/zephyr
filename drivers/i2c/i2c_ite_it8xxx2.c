@@ -259,6 +259,8 @@ static void i2c_standard_port_set_frequency(const struct device *dev,
 static int i2c_it8xxx2_configure(const struct device *dev,
 				 uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it8xxx2_config *config = dev->config;
 	struct i2c_it8xxx2_data *const data = dev->data;
 	uint32_t freq_set;
@@ -298,6 +300,8 @@ static int i2c_it8xxx2_configure(const struct device *dev,
 static int i2c_it8xxx2_get_config(const struct device *dev,
 				  uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it8xxx2_data *const data = dev->data;
 	uint32_t speed;
 
@@ -942,6 +946,8 @@ int __soc_ram_code i2c_pio_transaction(const struct device *dev)
 static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 				uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it8xxx2_data *data = dev->data;
 	const struct i2c_it8xxx2_config *config = dev->config;
 	int res, ret;
@@ -1067,6 +1073,8 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 	ret = i2c_parsing_return_value(dev);
 
 done:
+	/* Discard completion tokens before allowing the next transfer. */
+	k_sem_reset(&data->device_sync_sem);
 	/* Permit to enter power policy. */
 	pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
 	/* Unlock mutex of i2c controller */
@@ -1077,6 +1085,8 @@ done:
 
 static void i2c_it8xxx2_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it8xxx2_data *data = dev->data;
 	const struct i2c_it8xxx2_config *config = dev->config;
 	uint8_t *base = config->base;
@@ -1113,6 +1123,8 @@ static void i2c_it8xxx2_isr(const struct device *dev)
 
 static int i2c_it8xxx2_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it8xxx2_data *data = dev->data;
 	const struct i2c_it8xxx2_config *config = dev->config;
 	uint8_t *base = config->base;
@@ -1233,6 +1245,8 @@ static const struct i2c_bitbang_io i2c_it8xxx2_bitbang_io = {
 
 static int i2c_it8xxx2_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it8xxx2_config *config = dev->config;
 	struct i2c_it8xxx2_data *data = dev->data;
 	int status, ret;

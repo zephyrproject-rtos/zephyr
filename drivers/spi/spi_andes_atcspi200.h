@@ -76,8 +76,8 @@ LOG_MODULE_REGISTER(spi_atcspi200);
 #define CFG_TX_FIFO_SIZE_MSK		GENMASK(7, 4)
 
 /* Field mask of SPI status register */
-#define STAT_RX_NUM_MSK			GENMASK(12, 8)
-#define STAT_TX_NUM_MSK			GENMASK(20, 16)
+#define STAT_RX_NUM_MSK			GENMASK(13, 8)
+#define STAT_TX_NUM_MSK			GENMASK(21, 16)
 
 /* Field mask of SPI control register */
 #define CTRL_RX_FIFO_RST_OFFSET		(1)

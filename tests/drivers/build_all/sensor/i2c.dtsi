@@ -24,6 +24,7 @@
 #include <zephyr/dt-bindings/sensor/lis2du12.h>
 #include <zephyr/dt-bindings/sensor/lis2dux12.h>
 #include <zephyr/dt-bindings/sensor/lis2de12.h>
+#include <zephyr/dt-bindings/sensor/pac193x.h>
 #include <zephyr/dt-bindings/sensor/pac194x.h>
 #include <zephyr/dt-bindings/sensor/tmag5273.h>
 #include <zephyr/dt-bindings/sensor/stts22h.h>
@@ -1229,6 +1230,7 @@ test_i2c_ina236: ina236@a2 {
 test_i2c_as6212: as6212@a3 {
 	compatible = "ams,as6212";
 	reg = <0xa3>;
+	alert-gpios = <&test_gpio 0 0>;
 };
 
 test_i2c_p3t1755: p3t1755@a4 {
@@ -1482,6 +1484,7 @@ test_rv3032: rv3032c7@c2 {
 test_i2c_as6221: as6221@c3 {
 	compatible = "ams,as6221";
 	reg = <0xc3>;
+	alert-gpios = <&test_gpio 0 0>;
 };
 
 test_i2c_opt3004: opt3004@c4 {
@@ -1739,4 +1742,93 @@ test_i2c_cht8305: cht8305@e0 {
 test_i2c_sts35: sts35@e1 {
 	compatible = "sensirion,sts35";
 	reg = <0xe1>;
+};
+
+test_i2c_tsl2522: tsl2522@e2 {
+	compatible = "ams,tsl2522";
+	reg = <0xe2>;
+	measurement-time-steps = <180>;
+	number-of-samples = <256>;
+	int-gpios = <&test_gpio 0 0>;
+};
+
+test_i2c_stc31: stc31@e3 {
+	compatible = "sensirion,stc31";
+	reg = <0xe3>;
+	binary-gas = <0x0001>;
+};
+
+test_i2c_adxl373: adxl373@e4 {
+	compatible = "adi,adxl373";
+	reg = <0xe4>;
+	int1-gpios = <&test_gpio 0 0>;
+};
+
+test_i2c_ictx53xx: ictx53xx@e5 {
+	compatible = "invensense,ictx53xx";
+	reg = <0xe5>;
+};
+
+test_i2c_scd30: scd30@e6 {
+	compatible = "sensirion,scd30";
+	reg = <0xe6>;
+	measurement-interval = <2>;
+};
+
+test_i2c_opt4048: opt4048@e7 {
+	compatible = "ti,opt4048";
+	reg = <0xe7>;
+};
+
+test_i2c_mlx90632: mlx90632@e8 {
+	compatible = "melexis,mlx90632";
+	reg = <0xe8>;
+	power-mode = "continuous";
+	refresh-rate = <2>;
+};
+
+test_i2c_vl53l4cd: vl53l4cd@e9 {
+	compatible = "st,vl53l4cd";
+	reg = <0xe9>;
+};
+
+test_i2c_pac193x: pac193x@ea {
+	compatible = "microchip,pac193x";
+	reg = <0xea>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	microchip,refresh-mode = <PAC193X_REFRESH_AUTO_NOWAIT>;
+	status = "okay";
+
+	channel@1 {
+		reg = <0x1>;
+		friendly-name = "CPU";
+		microchip,shunt-resistor-micro-ohms = <4000>;
+		microchip,vbus-mode = <PAC193X_UNIPOLAR_FSR>;
+		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
+	};
+
+	channel@2 {
+		reg = <0x2>;
+		friendly-name = "MEM";
+		microchip,shunt-resistor-micro-ohms = <5000>;
+		microchip,vbus-mode = <PAC193X_UNIPOLAR_FSR>;
+		microchip,vsense-mode = <PAC193X_BIPOLAR_FSR>;
+	};
+
+	channel@3 {
+		reg = <0x3>;
+		friendly-name = "GPU";
+		microchip,shunt-resistor-micro-ohms = <10000>;
+		microchip,vbus-mode = <PAC193X_BIPOLAR_FSR>;
+		microchip,vsense-mode = <PAC193X_BIPOLAR_FSR>;
+	};
+
+	channel@4 {
+		reg = <0x4>;
+		friendly-name = "NET";
+		microchip,shunt-resistor-micro-ohms = <20000>;
+		microchip,vbus-mode = <PAC193X_UNIPOLAR_FSR>;
+		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
+	};
 };

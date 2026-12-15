@@ -67,7 +67,7 @@
 	/* A53 -> M4F */
 	ipc0: ipc0 {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox0 1>, <&mbox0 0>;
+		mboxes = <&main_mbox0 1>, <&main_mbox0 0>;
 		mbox-names = "tx", "rx";
 	};
 
@@ -186,4 +186,22 @@
 	pinctrl-names = "default";
 	ti,fails-without-test-cd;
 	status = "disabled";
+};
+
+&wkup_vtm0 {
+	ti,max-reset-mc = <120000>;
+	ti,max-recovery-mc = <105000>;
+	status = "okay";
+
+	sensor0: sensor@0 {
+		compatible = "ti,vtm-monitor";
+		reg = <0>;
+		ti,voltage-domain = <0>;
+	};
+
+	sensor1: sensor@1 {
+		compatible = "ti,vtm-monitor";
+		reg = <1>;
+		ti,voltage-domain = <1>;
+	};
 };

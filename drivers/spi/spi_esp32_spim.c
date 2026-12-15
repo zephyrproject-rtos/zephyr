@@ -12,6 +12,7 @@
 #include <esp_attr.h>
 #include <esp_clk_tree.h>
 #include <zephyr/cache.h>
+#include <zephyr/sys/byteorder.h>
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(esp32_spi, CONFIG_SPI_LOG_LEVEL);
@@ -30,7 +31,8 @@ LOG_MODULE_REGISTER(esp32_spi, CONFIG_SPI_LOG_LEVEL);
 #include "spi_context.h"
 #include "spi_esp32_spim.h"
 
-#if CONFIG_ESP32_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP && SOC_SPI_SUPPORT_SLEEP_RETENTION
+#if CONFIG_SOC_FAMILY_ESPRESSIF_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP &&                         \
+	SOC_SPI_SUPPORT_SLEEP_RETENTION
 #define SPI_SLEEP_RETENTION_ENABLED 1
 #else
 #define SPI_SLEEP_RETENTION_ENABLED 0
@@ -47,6 +49,25 @@ LOG_MODULE_REGISTER(esp32_spi, CONFIG_SPI_LOG_LEVEL);
 #endif
 
 #define SPI_DMA_MAX_BUFFER_SIZE 4092
+
+BUILD_ASSERT(((CONFIG_SPI_ESP32_DMA_BUF_SIZE % 4U) == 0U) &&
+		     ((CONFIG_SPI_ESP32_DMA_BUF_SIZE == 0) || (CONFIG_SPI_ESP32_DMA_BUF_SIZE >= 8)),
+	     "CONFIG_SPI_ESP32_DMA_BUF_SIZE must be 0, or a multiple of 4 of at least 8");
+
+#if defined(CONFIG_DCACHE)
+#define SPI_DMA_BUF_ALIGN MAX(CONFIG_DCACHE_LINE_SIZE, 4)
+#else
+#define SPI_DMA_BUF_ALIGN 4
+#endif
+
+/* RX bounce buffer offset, keeps TX and RX in separate cache lines */
+#define SPI_DMA_BUF_RX_OFFSET ROUND_UP(CONFIG_SPI_ESP32_DMA_BUF_SIZE, SPI_DMA_BUF_ALIGN)
+
+/* Transfers of 8n + 1 bits are not supported by the hardware, evaluated at runtime */
+#define SPI_ESP32_NO_8N1_BITLEN (SPI_LL_TX_MINI_EXTRA_BITS > 1)
+
+/* Received data that ends in a partial byte is not supported by the hardware */
+#define SPI_ESP32_NO_PARTIAL_RX (SPI_LL_RX_MINI_EXTRA_BITS > 1)
 
 #define SPI_DMA_RX 0
 #define SPI_DMA_TX 1
@@ -91,6 +112,12 @@ static inline void spi_esp32_complete(const struct device *dev,
 	spi_ll_disable_int(spi);
 	spi_ll_clear_int_stat(spi);
 #endif
+
+	if (status != 0) {
+		spi_ll_master_keep_cs(spi, 0);
+		spi_ll_master_select_cs(spi, -1);
+		spi_ll_apply_config(spi);
+	}
 
 	spi_context_cs_control(&data->ctx, false);
 
@@ -179,7 +206,8 @@ static void spi_esp32_dma_rx_start(const struct device *dev, uint8_t *buf, size_
 	struct spi_esp32_data *data = dev->data;
 	spi_dev_t *hw = cfg->spi;
 
-	spi_esp32_dma_desc_setup(&data->dma_desc_rx, buf, len, true);
+	/* RX descriptor size must be a multiple of 4 bytes */
+	spi_esp32_dma_desc_setup(&data->dma_desc_rx, buf, ROUND_UP(len, 4U), true);
 
 	/* Reset DMA channel, prepare SPI HW for RX, then start DMA */
 	spi_dma_ll_rx_reset((spi_dma_dev_t *)hw, 0);
@@ -202,30 +230,417 @@ static void spi_esp32_dma_tx_start(const struct device *dev, uint8_t *buf, size_
 }
 #endif /* SOC_GDMA_SUPPORTED */
 
+static int IRAM_ATTR spi_esp32_transfer_bits(const struct device *dev, uint8_t *tx_buf,
+					     uint8_t *rx_buf, size_t bit_len, bool cs_keep_active)
+{
+	struct spi_esp32_data *data = dev->data;
+	const struct spi_esp32_config *cfg = dev->config;
+	spi_hal_context_t *hal = &data->hal;
+	spi_hal_dev_config_t *hal_dev = &data->dev_config;
+	spi_hal_trans_config_t *hal_trans = &data->trans_config;
+	size_t len_bytes = DIV_ROUND_UP(bit_len, 8U);
+	bool prepare_data = true;
+
+	/* clean up and prepare SPI hal */
+	for (size_t i = 0; i < ARRAY_SIZE(hal->hw->data_buf); ++i) {
+#if defined(CONFIG_SOC_SERIES_ESP32C5) || defined(CONFIG_SOC_SERIES_ESP32C61) ||                   \
+	defined(CONFIG_SOC_SERIES_ESP32C6) || defined(CONFIG_SOC_SERIES_ESP32H2) ||                \
+	defined(CONFIG_SOC_SERIES_ESP32P4) || defined(CONFIG_SOC_SERIES_ESP32S31)
+		hal->hw->data_buf[i].val = 0;
+#else
+		hal->hw->data_buf[i] = 0;
+#endif
+	}
+
+	hal_trans->send_buffer = tx_buf;
+	hal_trans->rcv_buffer = rx_buf;
+	hal_trans->tx_bitlen = bit_len;
+	hal_trans->rx_bitlen = bit_len;
+	hal_trans->cs_keep_active = cs_keep_active;
+
+	/* configure SPI */
+	spi_hal_setup_trans(hal, hal_dev, hal_trans);
+
+#if defined(SOC_GDMA_SUPPORTED)
+	int err;
+
+	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
+		sys_cache_data_flush_and_invd_range(hal_trans->rcv_buffer, len_bytes);
+		err = spi_esp32_gdma_config(dev, SPI_DMA_RX, hal_trans->rcv_buffer, len_bytes);
+		if (err) {
+			return err;
+		}
+	}
+
+	if (cfg->dma_enabled && hal_trans->send_buffer) {
+		sys_cache_data_flush_range(hal_trans->send_buffer, len_bytes);
+		err = spi_esp32_gdma_config(dev, SPI_DMA_TX, hal_trans->send_buffer, len_bytes);
+		if (err) {
+			return err;
+		}
+	}
+
+	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
+		spi_ll_dma_rx_fifo_reset(hal->hw);
+		spi_ll_infifo_full_clr(hal->hw);
+		spi_ll_dma_rx_enable(hal->hw, 1);
+
+		err = spi_esp32_gdma_start(dev, SPI_DMA_RX);
+		if (err) {
+			return err;
+		}
+	}
+
+	if (cfg->dma_enabled && hal_trans->send_buffer) {
+		spi_ll_dma_tx_fifo_reset(hal->hw);
+		spi_ll_outfifo_empty_clr(hal->hw);
+		spi_ll_dma_tx_enable(hal->hw, 1);
+
+		err = spi_esp32_gdma_start(dev, SPI_DMA_TX);
+		if (err) {
+			if (hal_trans->rcv_buffer) {
+				dma_stop(cfg->dma_dev, cfg->dma_rx_ch);
+			}
+			return err;
+		}
+	}
+
+	if (cfg->dma_enabled) {
+		/* Enable SDO/SDI data lines AFTER DMA is configured.
+		 * For full-duplex RX-only DMA, the caller allocates a zero-filled TX buffer.
+		 */
+		spi_hal_enable_data_line(hal->hw, hal_trans->send_buffer != NULL,
+					 hal_trans->rcv_buffer != NULL);
+	}
+
+	prepare_data = !cfg->dma_enabled;
+#else /* !SOC_GDMA_SUPPORTED - ESP32/ESP32-S2 integrated SPI-DMA */
+	/*
+	 * For ESP32/ESP32-S2, DMA is integrated into the SPI peripheral.
+	 * Use spi_dma_ll_* functions to control it.
+	 */
+	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
+		spi_esp32_dma_rx_start(dev, hal_trans->rcv_buffer, len_bytes);
+	}
+#if defined(CONFIG_SOC_SERIES_ESP32)
+	else if (cfg->dma_enabled && !hal_dev->half_duplex) {
+		/* ESP32: RX DMA channel must be running for TX-only full-duplex
+		 * transfers, otherwise DMA does not operate correctly.
+		 */
+		spi_ll_dma_rx_enable(hal->hw, 1);
+		spi_dma_ll_rx_start((spi_dma_dev_t *)hal->hw, 0, NULL);
+	}
+#endif
+
+	if (cfg->dma_enabled && hal_trans->send_buffer) {
+		spi_esp32_dma_tx_start(dev, hal_trans->send_buffer, len_bytes);
+	}
+
+	if (cfg->dma_enabled) {
+		spi_hal_enable_data_line(hal->hw, hal_trans->send_buffer != NULL,
+					 hal_trans->rcv_buffer != NULL);
+	}
+
+	prepare_data = !cfg->dma_enabled;
+#endif /* SOC_GDMA_SUPPORTED */
+
+	if (prepare_data) {
+		spi_hal_push_tx_buffer(hal, hal_trans);
+		spi_hal_enable_data_line(hal->hw,
+					 (hal_trans->send_buffer != NULL) ||
+						 (!hal_dev->half_duplex &&
+						  (hal_trans->rcv_buffer != NULL)),
+					 hal_trans->rcv_buffer != NULL);
+	}
+
+	/* send data */
+	spi_ll_master_select_cs(hal->hw, hal_dev->cs_pin_id);
+	spi_hal_user_start(hal);
+
+	while (!spi_hal_usr_is_done(hal)) {
+		/* nop */
+	}
+
+#if defined(SOC_GDMA_SUPPORTED)
+	if (cfg->dma_enabled) {
+		if (hal_trans->rcv_buffer) {
+			dma_stop(cfg->dma_dev, cfg->dma_rx_ch);
+			/* Invalidate cache for the RX buffer so the CPU reads fresh
+			 * data the DMA just wrote to memory. No-op when CACHE_MANAGEMENT
+			 * is disabled.
+			 */
+			sys_cache_data_invd_range(hal_trans->rcv_buffer, len_bytes);
+		}
+		if (hal_trans->send_buffer) {
+			dma_stop(cfg->dma_dev, cfg->dma_tx_ch);
+		}
+	}
+#endif
+
+	if (!cfg->dma_enabled) {
+		/* read data */
+		spi_hal_fetch_result(hal);
+	}
+
+	return 0;
+}
+
+static ALWAYS_INLINE uint32_t spi_esp32_get_word(const uint8_t *src, uint8_t dfs)
+{
+	if (dfs == 1U) {
+		return src[0];
+	}
+
+	return (dfs == 2U) ? sys_get_le16(src) : sys_get_le32(src);
+}
+
+static ALWAYS_INLINE void spi_esp32_put_word(uint8_t *dst, uint32_t word, uint8_t dfs)
+{
+	if (dfs == 1U) {
+		dst[0] = (uint8_t)word;
+	} else if (dfs == 2U) {
+		sys_put_le16((uint16_t)word, dst);
+	} else {
+		sys_put_le32(word, dst);
+	}
+}
+
+/* Words are moved in parts of at most 16 bits so the accumulators fit in 32 bits */
+static void IRAM_ATTR spi_esp32_frames_to_bitstream(uint8_t *dst, const uint8_t *src, size_t frames,
+						    uint8_t word_size, uint8_t dfs, bool lsb)
+{
+	uint32_t acc = 0U;
+	uint8_t bits = 0U;
+
+	if (!lsb && ((word_size % 8U) == 0U)) {
+		for (size_t i = 0; i < (frames * dfs); i += dfs) {
+			sys_memcpy_swap(&dst[i], &src[i], dfs);
+		}
+		return;
+	}
+
+	for (size_t i = 0; i < frames; i++) {
+		uint32_t word = spi_esp32_get_word(&src[i * dfs], dfs);
+		uint8_t left = word_size;
+
+		while (left > 0U) {
+			uint8_t n = MIN(left, 16U);
+
+			left -= n;
+			if (lsb) {
+				acc |= ((word >> (word_size - left - n)) & BIT_MASK(n)) << bits;
+			} else {
+				acc = (acc << n) | ((word >> left) & BIT_MASK(n));
+			}
+			bits += n;
+
+			while (bits >= 8U) {
+				bits -= 8U;
+				if (lsb) {
+					*dst++ = (uint8_t)acc;
+					acc >>= 8;
+				} else {
+					*dst++ = (uint8_t)(acc >> bits);
+				}
+			}
+		}
+	}
+
+	if (bits > 0U) {
+		*dst = lsb ? (uint8_t)acc : (uint8_t)(acc << (8U - bits));
+	}
+}
+
+static void IRAM_ATTR spi_esp32_bitstream_to_frames(uint8_t *dst, const uint8_t *src, size_t frames,
+						    uint8_t word_size, uint8_t dfs, bool lsb)
+{
+	uint32_t acc = 0U;
+	uint8_t bits = 0U;
+
+	if (!lsb && ((word_size % 8U) == 0U)) {
+		for (size_t i = 0; i < (frames * dfs); i += dfs) {
+			sys_memcpy_swap(&dst[i], &src[i], dfs);
+		}
+		return;
+	}
+
+	for (size_t i = 0; i < frames; i++) {
+		uint32_t word = 0U;
+		uint8_t left = word_size;
+
+		while (left > 0U) {
+			uint8_t n = MIN(left, 16U);
+
+			left -= n;
+			while (bits < n) {
+				if (lsb) {
+					acc |= (uint32_t)*src++ << bits;
+				} else {
+					acc = (acc << 8) | *src++;
+				}
+				bits += 8U;
+			}
+			bits -= n;
+
+			if (lsb) {
+				word |= (acc & BIT_MASK(n)) << (word_size - left - n);
+				acc >>= n;
+			} else {
+				word |= ((acc >> bits) & BIT_MASK(n)) << left;
+			}
+		}
+
+		spi_esp32_put_word(&dst[i * dfs], word, dfs);
+	}
+}
+
+/* Send words that are not a multiple of 8 bits, or MSB first words wider than
+ * 8 bits, as a contiguous bit stream
+ */
+static int IRAM_ATTR spi_esp32_transfer_bitstream(const struct device *dev, size_t frames,
+						  bool cs_keep_active)
+{
+	const struct spi_esp32_config *cfg = dev->config;
+	struct spi_esp32_data *data = dev->data;
+	struct spi_context *ctx = &data->ctx;
+	uint8_t word_size = data->word_size;
+	bool lsb = (ctx->config->operation & SPI_TRANSFER_LSB) != 0U;
+	size_t bit_len = frames * word_size;
+	size_t buf_len = MAX(ROUND_UP(DIV_ROUND_UP(bit_len, 8U), 4U), 8U);
+	uint8_t cpu_buf[SOC_SPI_MAXIMUM_BUFFER_SIZE] __aligned(4);
+	uint8_t *tx = NULL;
+	uint8_t *rx = NULL;
+	bool need_tx =
+		(ctx->tx_buf != NULL) || ((ctx->rx_buf != NULL) && !data->dev_config.half_duplex);
+	int err;
+
+	if (need_tx) {
+		tx = cfg->dma_enabled ? cfg->dma_buf : cpu_buf;
+		memset(tx, 0, buf_len);
+	}
+	if (ctx->rx_buf != NULL) {
+		rx = cfg->dma_enabled ? &cfg->dma_buf[SPI_DMA_BUF_RX_OFFSET] : cpu_buf;
+	}
+
+	if (SPI_ESP32_NO_8N1_BITLEN && ((bit_len % 8U) == 1U)) {
+		/* Single frame, sent as (word_size - 2) + 2 bits */
+		uint8_t first = word_size - 2U;
+		uint32_t word = 0U;
+
+		if (ctx->tx_buf != NULL) {
+			spi_esp32_frames_to_bitstream(tx, ctx->tx_buf, 1U, word_size, data->dfs,
+						      lsb);
+			memcpy(&word, ctx->tx_buf, data->dfs);
+			word &= BIT_MASK(word_size);
+			tx[4] = lsb ? (uint8_t)(word >> first)
+				    : (uint8_t)((word & BIT_MASK(2U)) << 6);
+		}
+
+		err = spi_esp32_transfer_bits(dev, tx, rx, first, !spi_cs_is_gpio(ctx->config));
+		if (err == 0) {
+			err = spi_esp32_transfer_bits(dev, (tx != NULL) ? &tx[4] : NULL,
+						      (rx != NULL) ? &rx[4] : NULL, 2U,
+						      cs_keep_active);
+		}
+
+		if ((err == 0) && (rx != NULL)) {
+			if (lsb) {
+				word = (sys_get_le32(rx) & BIT_MASK(first)) |
+				       ((uint32_t)(rx[4] & BIT_MASK(2U)) << first);
+			} else {
+				word = ((sys_get_be32(rx) >> (32U - first)) << 2) | (rx[4] >> 6);
+			}
+			memcpy(ctx->rx_buf, &word, data->dfs);
+		}
+	} else {
+		if (ctx->tx_buf != NULL) {
+			spi_esp32_frames_to_bitstream(tx, ctx->tx_buf, frames, word_size, data->dfs,
+						      lsb);
+		}
+
+		err = spi_esp32_transfer_bits(dev, tx, rx, bit_len, cs_keep_active);
+
+		if ((err == 0) && (rx != NULL)) {
+			spi_esp32_bitstream_to_frames(ctx->rx_buf, rx, frames, word_size, data->dfs,
+						      lsb);
+		}
+	}
+
+	return err;
+}
+
 static int IRAM_ATTR spi_esp32_transfer(const struct device *dev)
 {
 	struct spi_esp32_data *data = dev->data;
 	const struct spi_esp32_config *cfg = dev->config;
 	struct spi_context *ctx = &data->ctx;
-	spi_hal_context_t *hal = &data->hal;
 	spi_hal_dev_config_t *hal_dev = &data->dev_config;
-	spi_hal_trans_config_t *hal_trans = &data->trans_config;
-	size_t chunk_len_bytes = spi_context_max_continuous_chunk(&data->ctx) * data->dfs;
-	size_t max_buf_sz =
-		cfg->dma_enabled ? SPI_DMA_MAX_BUFFER_SIZE : SOC_SPI_MAXIMUM_BUFFER_SIZE;
-	size_t transfer_len_bytes = MIN(chunk_len_bytes, max_buf_sz);
-	size_t transfer_len_frames = transfer_len_bytes / data->dfs;
-	size_t bit_len = transfer_len_bytes << 3;
+	bool lsb = (ctx->config->operation & SPI_TRANSFER_LSB) != 0U;
+	bool packed = ((data->word_size % 8U) != 0U) || ((data->dfs > 1U) && !lsb);
+	size_t dma_max_sz = packed ? CONFIG_SPI_ESP32_DMA_BUF_SIZE : SPI_DMA_MAX_BUFFER_SIZE;
+	size_t max_buf_sz = cfg->dma_enabled ? dma_max_sz : SOC_SPI_MAXIMUM_BUFFER_SIZE;
+	size_t max_frames = packed ? (max_buf_sz * 8U) / data->word_size : max_buf_sz / data->dfs;
+	size_t chunk = spi_context_max_continuous_chunk(&data->ctx);
+	size_t transfer_len_frames = MIN(chunk, max_frames);
+	size_t transfer_len_bytes;
+	size_t bit_len;
 	uint8_t *rx_temp = NULL;
 	uint8_t *tx_temp = NULL;
 	size_t dma_len_tx = MIN(ctx->tx_len * data->dfs, SPI_DMA_MAX_BUFFER_SIZE);
 	size_t dma_len_rx = MIN(ctx->rx_len * data->dfs, SPI_DMA_MAX_BUFFER_SIZE);
-	bool prepare_data = true;
 	int err = 0;
 
+	if (packed && cfg->dma_enabled && (CONFIG_SPI_ESP32_DMA_BUF_SIZE == 0)) {
+		LOG_ERR("DMA bounce buffers are disabled");
+		return -ENOTSUP;
+	}
+
+	if (SPI_ESP32_NO_8N1_BITLEN && packed && (transfer_len_frames > 1U) &&
+	    (((transfer_len_frames * data->word_size) % 8U) == 1U)) {
+		transfer_len_frames--;
+	}
+
+	if (packed && hal_dev->half_duplex && (ctx->tx_buf != NULL) && (ctx->rx_buf != NULL) &&
+	    ((transfer_len_frames < chunk) ||
+	     (SPI_ESP32_NO_8N1_BITLEN && (((transfer_len_frames * data->word_size) % 8U) == 1U)))) {
+		LOG_ERR("Half-duplex TX and RX do not fit in one transaction");
+		return -ENOTSUP;
+	}
+
+	transfer_len_bytes = transfer_len_frames * data->dfs;
+	bit_len = transfer_len_bytes << 3;
+
+	/* bit_len needs to be at least one byte long */
+	bit_len = !bit_len ? 8 : bit_len;
+
+	/* Use the remaining length, not the buffer count, so trailing
+	 * zero-length buffers do not keep CS asserted.
+	 */
+	size_t tx_remaining =
+		(ctx->tx_len > transfer_len_frames) ? (ctx->tx_len - transfer_len_frames) : 0;
+	size_t rx_remaining =
+		(ctx->rx_len > transfer_len_frames) ? (ctx->rx_len - transfer_len_frames) : 0;
+
+	for (size_t i = 1; i < ctx->tx_count; i++) {
+		tx_remaining += ctx->current_tx[i].len;
+	}
+	for (size_t i = 1; i < ctx->rx_count; i++) {
+		rx_remaining += ctx->current_rx[i].len;
+	}
+
+	bool cs_keep_active =
+		!spi_cs_is_gpio(ctx->config) && (tx_remaining > 0 || rx_remaining > 0);
+
+	if (packed && (transfer_len_frames > 0U)) {
+		err = spi_esp32_transfer_bitstream(dev, transfer_len_frames, cs_keep_active);
+		if (err == 0) {
+			spi_context_update_tx(&data->ctx, data->dfs, transfer_len_frames);
+			spi_context_update_rx(&data->ctx, data->dfs, transfer_len_frames);
+		}
+		return err;
+	}
+
 	if (cfg->dma_enabled) {
-		/* bit_len needs to be at least one byte long when using DMA */
-		bit_len = !bit_len ? 8 : bit_len;
 		if (ctx->tx_buf && !esp_ptr_dma_capable((uint32_t *)&ctx->tx_buf[0])) {
 			LOG_DBG("Tx buffer not DMA capable");
 			tx_temp = k_malloc(dma_len_tx);
@@ -261,162 +676,14 @@ static int IRAM_ATTR spi_esp32_transfer(const struct device *dev)
 		}
 	}
 
-	/* clean up and prepare SPI hal */
-	for (size_t i = 0; i < ARRAY_SIZE(hal->hw->data_buf); ++i) {
-#if defined(CONFIG_SOC_SERIES_ESP32C5) || defined(CONFIG_SOC_SERIES_ESP32C61) ||                   \
-	defined(CONFIG_SOC_SERIES_ESP32C6) || defined(CONFIG_SOC_SERIES_ESP32H2) ||                \
-	defined(CONFIG_SOC_SERIES_ESP32P4)
-		hal->hw->data_buf[i].val = 0;
-#else
-		hal->hw->data_buf[i] = 0;
-#endif
+	err = spi_esp32_transfer_bits(dev, (tx_temp != NULL) ? tx_temp : (uint8_t *)ctx->tx_buf,
+				      (rx_temp != NULL) ? rx_temp : ctx->rx_buf, bit_len,
+				      cs_keep_active);
+	if (err != 0) {
+		goto free;
 	}
 
-	hal_trans->send_buffer = tx_temp ? tx_temp : (uint8_t *)ctx->tx_buf;
-	hal_trans->rcv_buffer = rx_temp ? rx_temp : ctx->rx_buf;
-	hal_trans->tx_bitlen = bit_len;
-	hal_trans->rx_bitlen = bit_len;
-
-	/* Use the remaining length, not the buffer count, so trailing
-	 * zero-length buffers do not keep CS asserted.
-	 */
-	size_t tx_remaining =
-		(ctx->tx_len > transfer_len_frames) ? (ctx->tx_len - transfer_len_frames) : 0;
-	size_t rx_remaining =
-		(ctx->rx_len > transfer_len_frames) ? (ctx->rx_len - transfer_len_frames) : 0;
-
-	for (size_t i = 1; i < ctx->tx_count; i++) {
-		tx_remaining += ctx->current_tx[i].len;
-	}
-	for (size_t i = 1; i < ctx->rx_count; i++) {
-		rx_remaining += ctx->current_rx[i].len;
-	}
-
-	hal_trans->cs_keep_active =
-		(UTIL_OR(IS_ENABLED(DT_SPI_CTX_HAS_NO_CS_GPIOS), (ctx->num_cs_gpios == 0)) &&
-		 (tx_remaining > 0 || rx_remaining > 0));
-
-	/* configure SPI */
-	spi_hal_setup_trans(hal, hal_dev, hal_trans);
-
-#if defined(SOC_GDMA_SUPPORTED)
-	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
-		sys_cache_data_flush_and_invd_range(hal_trans->rcv_buffer, transfer_len_bytes);
-		err = spi_esp32_gdma_config(dev, SPI_DMA_RX, hal_trans->rcv_buffer,
-					    transfer_len_bytes);
-		if (err) {
-			goto free;
-		}
-	}
-
-	if (cfg->dma_enabled && hal_trans->send_buffer) {
-		sys_cache_data_flush_range(hal_trans->send_buffer, transfer_len_bytes);
-		err = spi_esp32_gdma_config(dev, SPI_DMA_TX, hal_trans->send_buffer,
-					    transfer_len_bytes);
-		if (err) {
-			goto free;
-		}
-	}
-
-	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
-		spi_ll_dma_rx_fifo_reset(hal->hw);
-		spi_ll_infifo_full_clr(hal->hw);
-		spi_ll_dma_rx_enable(hal->hw, 1);
-
-		err = spi_esp32_gdma_start(dev, SPI_DMA_RX);
-		if (err) {
-			goto free;
-		}
-	}
-
-	if (cfg->dma_enabled && hal_trans->send_buffer) {
-		spi_ll_dma_tx_fifo_reset(hal->hw);
-		spi_ll_outfifo_empty_clr(hal->hw);
-		spi_ll_dma_tx_enable(hal->hw, 1);
-
-		err = spi_esp32_gdma_start(dev, SPI_DMA_TX);
-		if (err) {
-			goto free;
-		}
-	}
-
-	if (cfg->dma_enabled) {
-		/* Enable SDO/SDI data lines AFTER DMA is configured.
-		 * Note: For full-duplex RX-only DMA, we allocate a zero-filled TX
-		 * buffer above, so send_buffer is always set when rcv_buffer is set.
-		 */
-		spi_hal_enable_data_line(hal->hw, hal_trans->send_buffer != NULL,
-					 hal_trans->rcv_buffer != NULL);
-	}
-
-	prepare_data = !cfg->dma_enabled;
-#else /* !SOC_GDMA_SUPPORTED - ESP32/ESP32-S2 integrated SPI-DMA */
-	/*
-	 * For ESP32/ESP32-S2, DMA is integrated into the SPI peripheral.
-	 * Use spi_dma_ll_* functions to control it.
-	 */
-	if (cfg->dma_enabled && hal_trans->rcv_buffer) {
-		spi_esp32_dma_rx_start(dev, hal_trans->rcv_buffer, transfer_len_bytes);
-	}
-#if defined(CONFIG_SOC_SERIES_ESP32)
-	else if (cfg->dma_enabled && !hal_dev->half_duplex) {
-		/* ESP32: RX DMA channel must be running for TX-only full-duplex
-		 * transfers, otherwise DMA does not operate correctly.
-		 */
-		spi_ll_dma_rx_enable(hal->hw, 1);
-		spi_dma_ll_rx_start((spi_dma_dev_t *)hal->hw, 0, NULL);
-	}
-#endif
-
-	if (cfg->dma_enabled && hal_trans->send_buffer) {
-		spi_esp32_dma_tx_start(dev, hal_trans->send_buffer, transfer_len_bytes);
-	}
-
-	if (cfg->dma_enabled) {
-		spi_hal_enable_data_line(hal->hw, hal_trans->send_buffer != NULL,
-					 hal_trans->rcv_buffer != NULL);
-	}
-
-	prepare_data = !cfg->dma_enabled;
-#endif /* SOC_GDMA_SUPPORTED */
-
-	if (prepare_data) {
-		spi_hal_push_tx_buffer(hal, hal_trans);
-		spi_hal_enable_data_line(hal->hw,
-					 (hal_trans->send_buffer != NULL) ||
-						 (!hal_dev->half_duplex &&
-						  (hal_trans->rcv_buffer != NULL)),
-					 hal_trans->rcv_buffer != NULL);
-	}
-
-	/* send data */
-	spi_hal_user_start(hal);
 	spi_context_update_tx(&data->ctx, data->dfs, transfer_len_frames);
-
-	while (!spi_hal_usr_is_done(hal)) {
-		/* nop */
-	}
-
-#if defined(SOC_GDMA_SUPPORTED)
-	if (cfg->dma_enabled) {
-		if (hal_trans->rcv_buffer) {
-			dma_stop(cfg->dma_dev, cfg->dma_rx_ch);
-			/* Invalidate cache for the RX buffer so the CPU reads fresh
-			 * data the DMA just wrote to memory. No-op when CACHE_MANAGEMENT
-			 * is disabled.
-			 */
-			sys_cache_data_invd_range(hal_trans->rcv_buffer, transfer_len_bytes);
-		}
-		if (hal_trans->send_buffer) {
-			dma_stop(cfg->dma_dev, cfg->dma_tx_ch);
-		}
-	}
-#endif
-
-	if (!cfg->dma_enabled) {
-		/* read data */
-		spi_hal_fetch_result(hal);
-	}
 
 	if (rx_temp) {
 		memcpy(&ctx->rx_buf[0], rx_temp, transfer_len_bytes);
@@ -442,6 +709,7 @@ static void IRAM_ATTR spi_esp32_target_arm(const struct device *dev)
 	struct spi_context *ctx = &data->ctx;
 	spi_slave_hal_context_t *hal = &data->target_hal;
 	size_t max_frames = SOC_SPI_MAXIMUM_BUFFER_SIZE / data->dfs;
+	bool msb = (ctx->config->operation & SPI_TRANSFER_LSB) == 0U;
 	size_t off = 0;
 	size_t frames = 0;
 
@@ -462,7 +730,10 @@ static void IRAM_ATTR spi_esp32_target_arm(const struct device *dev)
 
 		chunk = MIN(chunk, max_frames - frames);
 
-		if (ctx->tx_buf) {
+		if ((ctx->tx_buf != NULL) && msb && (data->dfs > 1U)) {
+			spi_esp32_frames_to_bitstream(&data->target_tx_buf[off], ctx->tx_buf, chunk,
+						      data->word_size, data->dfs, false);
+		} else if (ctx->tx_buf != NULL) {
 			memcpy(&data->target_tx_buf[off], ctx->tx_buf, chunk * data->dfs);
 		} else {
 			memset(&data->target_tx_buf[off], 0, chunk * data->dfs);
@@ -525,13 +796,21 @@ static void IRAM_ATTR spi_esp32_target_transfer(const struct device *dev)
 	struct spi_esp32_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	spi_slave_hal_context_t *hal = &data->target_hal;
+	bool msb = (ctx->config->operation & SPI_TRANSFER_LSB) == 0U;
 	size_t rcv_bytes = 0;
 
 	spi_slave_hal_store_result(hal);
 
 	for (size_t i = 0; i < data->target_rx_seg_cnt; i++) {
-		memcpy(data->target_rx_seg[i].buf, &data->target_rx_buf[data->target_rx_seg[i].off],
-		       data->target_rx_seg[i].len);
+		uint8_t *src = &data->target_rx_buf[data->target_rx_seg[i].off];
+
+		if (msb && (data->dfs > 1U)) {
+			spi_esp32_bitstream_to_frames(data->target_rx_seg[i].buf, src,
+						      data->target_rx_seg[i].len / data->dfs,
+						      data->word_size, data->dfs, false);
+		} else {
+			memcpy(data->target_rx_seg[i].buf, src, data->target_rx_seg[i].len);
+		}
 		rcv_bytes += data->target_rx_seg[i].len;
 	}
 
@@ -547,6 +826,7 @@ static void IRAM_ATTR spi_esp32_isr(void *arg)
 	const struct device *dev = (const struct device *)arg;
 	const struct spi_esp32_config *cfg = dev->config;
 	struct spi_esp32_data *data = dev->data;
+	int ret;
 
 #ifdef CONFIG_ESP32_SPI_TARGET
 	if (data->target_mode) {
@@ -567,10 +847,10 @@ static void IRAM_ATTR spi_esp32_isr(void *arg)
 #endif /* CONFIG_ESP32_SPI_TARGET */
 
 	do {
-		spi_esp32_transfer(dev);
-	} while (spi_esp32_transfer_ongoing(data));
+		ret = spi_esp32_transfer(dev);
+	} while (ret == 0 && spi_esp32_transfer_ongoing(data));
 
-	spi_esp32_complete(dev, data, cfg->spi, 0);
+	spi_esp32_complete(dev, data, cfg->spi, ret);
 
 #if CONFIG_PM
 	spi_esp32_pm_policy_state_lock_put(dev);
@@ -649,6 +929,8 @@ static void spi_esp32_sleep_retention_init(const struct device *dev)
 
 static int spi_esp32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	const struct spi_esp32_config *cfg = dev->config;
 	struct spi_esp32_data *data = dev->data;
@@ -796,7 +1078,7 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		return 0;
 	}
 
-	ctx->config = spi_cfg;
+	ctx->config = NULL;
 
 	if (spi_cfg->operation & SPI_HALF_DUPLEX) {
 		LOG_ERR("Half-duplex not supported");
@@ -844,6 +1126,7 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		spi_ll_clear_int_stat(cfg->spi);
 
 		irq_unlock(key);
+		ctx->config = spi_cfg;
 		return 0;
 #else
 		LOG_ERR("Target mode requires CONFIG_ESP32_SPI_TARGET");
@@ -855,6 +1138,25 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		LOG_ERR("Loopback mode is not supported");
 		return -ENOTSUP;
 	}
+
+#ifdef CONFIG_ESP32_SPI_TARGET
+	if (data->target_mode) {
+		unsigned int key = irq_lock();
+
+		data->target_mode = false;
+		spi_ll_reset_register(cfg->dma_host + 1);
+		spi_hal_init(hal, cfg->dma_host + 1);
+		spi_ll_enable_clock(cfg->dma_host + 1, true);
+		spi_ll_set_clk_source(cfg->spi, cfg->clock_source);
+#ifndef SOC_GDMA_SUPPORTED
+		hal->dma_enabled = cfg->dma_enabled;
+#endif
+		spi_ll_disable_int(cfg->spi);
+		spi_ll_clear_int_stat(cfg->spi);
+
+		irq_unlock(key);
+	}
+#endif /* CONFIG_ESP32_SPI_TARGET */
 
 	/*
 	 * CS handling:
@@ -868,7 +1170,7 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 	if (spi_cs_is_gpio(spi_cfg)) {
 		hal_dev->cs_pin_id = -1;
 	} else {
-		hal_dev->cs_pin_id = ctx->config->peripheral;
+		hal_dev->cs_pin_id = spi_cfg->peripheral;
 	}
 
 	uint32_t clk_src_hz = data->clock_source_hz;
@@ -897,8 +1199,6 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 		LOG_ERR("Frequency %u Hz not supported in full-duplex mode, set half-duplex or "
 			"dummy-comp in devicetree or lower the frequency",
 			spi_cfg->frequency);
-		/* Force a full reconfiguration at the next transfer */
-		ctx->config = NULL;
 		return -ENOTSUP;
 	}
 
@@ -959,13 +1259,14 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 	}
 #endif
 
-	/*
-	 * Workaround: dummy transaction needed to sync CLK and software
-	 * controlled CS when SPI is in mode 3. Not needed on ESP32/ESP32-S2.
+	ctx->config = spi_cfg;
+
+	/* Workaround: dummy transaction needed to sync CLK and software
+	 * controlled CS when CPOL is set. Not needed on ESP32/ESP32-S2.
 	 */
 #if !defined(CONFIG_SOC_SERIES_ESP32) && !defined(CONFIG_SOC_SERIES_ESP32S2) &&                    \
 	!defined(DT_SPI_CTX_HAS_NO_CS_GPIOS)
-	if ((ctx->num_cs_gpios != 0) && (hal_dev->mode & (SPI_MODE_CPOL | SPI_MODE_CPHA))) {
+	if (spi_cs_is_gpio(spi_cfg) && (SPI_MODE_GET(spi_cfg->operation) & SPI_MODE_CPOL)) {
 		spi_esp32_transfer(dev);
 	}
 #endif
@@ -973,16 +1274,22 @@ static int IRAM_ATTR spi_esp32_configure(const struct device *dev,
 	return 0;
 }
 
-static inline uint8_t spi_esp32_get_frame_size(const struct spi_config *spi_cfg)
+static inline void spi_esp32_set_frame_size(struct spi_esp32_data *data,
+					    const struct spi_config *spi_cfg)
 {
-	uint8_t dfs = SPI_WORD_SIZE_GET(spi_cfg->operation);
+	uint8_t word_size = SPI_WORD_SIZE_GET(spi_cfg->operation);
 
-	dfs /= 8;
-	if ((dfs == 0) || (dfs > 4)) {
-		LOG_WRN("Unsupported dfs, 1-byte size will be used");
-		dfs = 1;
+	if ((word_size == 0U) || (word_size > 32U)) {
+		LOG_WRN("Unsupported word size, 8 bits will be used");
+		word_size = 8U;
 	}
-	return dfs;
+
+	data->word_size = word_size;
+	data->dfs = DIV_ROUND_UP(word_size, 8U);
+
+	if ((data->dfs == 3U) && ((word_size % 8U) != 0U)) {
+		data->dfs = 4U;
+	}
 }
 
 static int transceive(const struct device *dev,
@@ -1004,20 +1311,58 @@ static int transceive(const struct device *dev,
 
 	spi_context_lock(&data->ctx, asynchronous, cb, userdata, spi_cfg);
 
-	data->dfs = spi_esp32_get_frame_size(spi_cfg);
+	spi_esp32_set_frame_size(data, spi_cfg);
 
-	spi_context_buffers_setup(&data->ctx, tx_bufs, rx_bufs, data->dfs);
-
-	if (data->ctx.tx_buf == NULL && data->ctx.rx_buf == NULL) {
-		goto done;
-	}
+	spi_context_buffers_setup(&data->ctx, NULL, NULL, data->dfs);
 
 #if CONFIG_PM
 	spi_esp32_pm_policy_state_lock_get(dev);
 #endif
 
+	if ((data->word_size % 8U) != 0U) {
+		bool rx_data = false;
+
+		for (size_t i = 0; (rx_bufs != NULL) && (i < rx_bufs->count); i++) {
+			if ((rx_bufs->buffers[i].buf != NULL) &&
+			    (rx_bufs->buffers[i].len >= data->dfs)) {
+				rx_data = true;
+				break;
+			}
+		}
+
+		if ((spi_cfg->operation & SPI_OP_MODE_PERIPHERAL) != 0U) {
+			LOG_ERR("Target mode supports only word sizes multiple of 8 bits");
+			ret = -ENOTSUP;
+		} else if ((spi_cfg->operation & SPI_LINES_MASK) != SPI_LINES_SINGLE) {
+			LOG_ERR("Word sizes not multiple of 8 bits need a single data line");
+			ret = -ENOTSUP;
+		} else if (SPI_ESP32_NO_8N1_BITLEN && (data->word_size == 1U)) {
+			LOG_ERR("1-bit word size not supported");
+			ret = -ENOTSUP;
+		} else if (IS_ENABLED(CONFIG_SOC_SERIES_ESP32) && cfg->dma_enabled) {
+			LOG_ERR("Word sizes not multiple of 8 bits not supported with DMA");
+			ret = -ENOTSUP;
+		} else if (SPI_ESP32_NO_PARTIAL_RX && rx_data) {
+			LOG_ERR("RX supports only word sizes multiple of 8 bits");
+			ret = -ENOTSUP;
+		}
+
+		if (ret != 0) {
+			goto done;
+		}
+	}
+
 	ret = spi_esp32_configure(dev, spi_cfg);
 	if (ret) {
+		goto done;
+	}
+
+	spi_context_buffers_setup(&data->ctx, tx_bufs, rx_bufs, data->dfs);
+
+	if (data->ctx.tx_buf == NULL && data->ctx.rx_buf == NULL) {
+		if (asynchronous) {
+			spi_context_complete(&data->ctx, dev, 0);
+		}
 		goto done;
 	}
 
@@ -1049,7 +1394,7 @@ static int transceive(const struct device *dev,
 
 	if (!asynchronous) {
 		ret = spi_context_wait_for_completion(&data->ctx);
-		if (ret != 0) {
+		if (ret == -ETIMEDOUT) {
 			/* A late ISR completion must not signal the context of
 			 * the next transfer
 			 */
@@ -1067,10 +1412,10 @@ static int transceive(const struct device *dev,
 #else
 
 	do {
-		spi_esp32_transfer(dev);
-	} while (spi_esp32_transfer_ongoing(data));
+		ret = spi_esp32_transfer(dev);
+	} while (ret == 0 && spi_esp32_transfer_ongoing(data));
 
-	spi_esp32_complete(dev, data, cfg->spi, 0);
+	spi_esp32_complete(dev, data, cfg->spi, ret);
 
 #endif  /* CONFIG_SPI_ESP32_INTERRUPT */
 
@@ -1089,6 +1434,8 @@ static int spi_esp32_transceive(const struct device *dev,
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -1100,6 +1447,8 @@ static int spi_esp32_transceive_async(const struct device *dev,
 				      spi_callback_t cb,
 				      void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
@@ -1107,6 +1456,8 @@ static int spi_esp32_transceive_async(const struct device *dev,
 static int spi_esp32_release(const struct device *dev,
 			     const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_esp32_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -1141,51 +1492,55 @@ static DEVICE_API(spi, spi_api) = {
 	.dma_clk_src = DT_INST_PROP(idx, dma_clk)
 #endif /* defined(SOC_GDMA_SUPPORTED) */
 
-#define ESP32_SPI_INIT(idx)	\
-				\
-	PINCTRL_DT_INST_DEFINE(idx);	\
-										\
-	static struct spi_esp32_data spi_data_##idx = {	\
-		SPI_CONTEXT_INIT_LOCK(spi_data_##idx, ctx),	\
-		SPI_CONTEXT_INIT_SYNC(spi_data_##idx, ctx),	\
-		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(idx), ctx)	\
-		.hal = {	\
-			.hw = (spi_dev_t *)DT_INST_REG_ADDR(idx),	\
-		},	\
-		.dev_config = {	\
-			.half_duplex = DT_INST_PROP(idx, half_duplex),	\
-			GET_AS_CS(idx)							\
-			.positive_cs = DT_INST_PROP(idx, positive_cs),	\
-			.no_compensate = DT_INST_PROP(idx, dummy_comp),	\
-			.sio = DT_INST_PROP(idx, sio)	\
-		}	\
-	};	\
-		\
-	static const struct spi_esp32_config spi_config_##idx = {	\
-		.spi = (spi_dev_t *)DT_INST_REG_ADDR(idx),	\
-			\
-		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)),	\
-		.duty_cycle = 0, \
-		.input_delay_ns = 0, \
-		.irq_source = DT_INST_IRQ_BY_IDX(idx, 0, irq), \
-		.irq_priority = DT_INST_IRQ_BY_IDX(idx, 0, priority), \
-		.irq_flags = DT_INST_IRQ_BY_IDX(idx, 0, flags), \
-		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(idx),	\
-		.clock_subsys =	\
-			(clock_control_subsys_t)DT_INST_CLOCKS_CELL(idx, offset),	\
-		.use_iomux = DT_INST_PROP(idx, use_iomux),	\
-		.dma_enabled = DT_INST_PROP(idx, dma_enabled),	\
-		.dma_host = DT_INST_PROP(idx, dma_host),	\
-		SPI_DMA_CFG(idx),				\
-		.cs_setup = DT_INST_PROP_OR(idx, cs_setup_time, 0), \
-		.cs_hold = DT_INST_PROP_OR(idx, cs_hold_time, 0), \
-		.line_idle_low = DT_INST_PROP(idx, line_idle_low), \
-		.clock_source = SPI_CLK_SRC_DEFAULT,	\
-	};	\
-		\
-	SPI_DEVICE_DT_INST_DEFINE(idx, spi_esp32_init,	\
-			      NULL, &spi_data_##idx,	\
-			      &spi_config_##idx, POST_KERNEL,	\
-			      CONFIG_SPI_INIT_PRIORITY, &spi_api);
+#if CONFIG_SPI_ESP32_DMA_BUF_SIZE > 0
+#define SPI_DMA_BUF_DEFINE(idx)                                                                    \
+	IF_ENABLED(DT_INST_PROP(idx, dma_enabled),                                                 \
+		   (static uint8_t spi_dma_buf_##idx[2U * SPI_DMA_BUF_RX_OFFSET]                   \
+			    __aligned(SPI_DMA_BUF_ALIGN);))
+
+#define SPI_DMA_BUF(idx) COND_CODE_1(DT_INST_PROP(idx, dma_enabled), (spi_dma_buf_##idx), (NULL))
+#else
+#define SPI_DMA_BUF_DEFINE(idx)
+#define SPI_DMA_BUF(idx) NULL
+#endif
+
+#define ESP32_SPI_INIT(idx)                                                                        \
+	PINCTRL_DT_INST_DEFINE(idx);                                                               \
+	SPI_DMA_BUF_DEFINE(idx)                                                                    \
+                                                                                                   \
+	static struct spi_esp32_data spi_data_##idx = {                                            \
+		.hal = {.hw = (spi_dev_t *)DT_INST_REG_ADDR(idx)},                                 \
+		.dev_config = {.half_duplex = DT_INST_PROP(idx, half_duplex),                      \
+			       .positive_cs = DT_INST_PROP(idx, positive_cs),                      \
+			       .no_compensate = DT_INST_PROP(idx, dummy_comp),                     \
+			       .sio = DT_INST_PROP(idx, sio),                                      \
+			       GET_AS_CS(idx)},                                                    \
+		SPI_CONTEXT_INIT_LOCK(spi_data_##idx, ctx),                                        \
+		SPI_CONTEXT_INIT_SYNC(spi_data_##idx, ctx),                                        \
+		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(idx), ctx)};                           \
+                                                                                                   \
+	static const struct spi_esp32_config spi_config_##idx = {                                  \
+		.spi = (spi_dev_t *)DT_INST_REG_ADDR(idx),                                         \
+		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)),                              \
+		.duty_cycle = 0,                                                                   \
+		.input_delay_ns = 0,                                                               \
+		.irq_source = DT_INST_IRQ_BY_IDX(idx, 0, irq),                                     \
+		.irq_priority = DT_INST_IRQ_BY_IDX(idx, 0, priority),                              \
+		.irq_flags = DT_INST_IRQ_BY_IDX(idx, 0, flags),                                    \
+		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(idx),                                       \
+		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(idx, offset),          \
+		.use_iomux = DT_INST_PROP(idx, use_iomux),                                         \
+		.dma_enabled = DT_INST_PROP(idx, dma_enabled),                                     \
+		.dma_host = DT_INST_PROP(idx, dma_host),                                           \
+		.dma_buf = SPI_DMA_BUF(idx),                                                       \
+		SPI_DMA_CFG(idx),                                                                  \
+		.cs_setup = DT_INST_PROP_OR(idx, cs_setup_time, 0),                                \
+		.cs_hold = DT_INST_PROP_OR(idx, cs_hold_time, 0),                                  \
+		.line_idle_low = DT_INST_PROP(idx, line_idle_low),                                 \
+		.clock_source = SPI_CLK_SRC_DEFAULT,                                               \
+	};                                                                                         \
+                                                                                                   \
+	SPI_DEVICE_DT_INST_DEFINE(idx, spi_esp32_init, NULL, &spi_data_##idx, &spi_config_##idx,   \
+				  POST_KERNEL, CONFIG_SPI_INIT_PRIORITY, &spi_api);
 
 DT_INST_FOREACH_STATUS_OKAY(ESP32_SPI_INIT)

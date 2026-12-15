@@ -18,7 +18,6 @@
 		led1 = &led1;
 		sw0 = &button0;
 		sw1 = &button1;
-		magn0 = &lis3dh;
 		accel0 = &lis3dh;
 		ambient-temp0 = &sht4x;
 	};

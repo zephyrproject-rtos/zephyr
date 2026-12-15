@@ -19,6 +19,7 @@
 		wakeup-button = &user_button_2;
 		sdhc0 = &usdhc0;
 		mcuboot-button0 = &user_button_2;
+		die-temp0 = &temp0;
 	};
 
 	leds {
@@ -128,7 +129,7 @@ nxp_8080_touch_panel_i2c: &flexcomm2_lpi2c2 {
  * to use as the system timer can be controlled through
  * Kconfig option based on application requirements.
  */
-&os_timer {
+&ostimer0 {
 	status = "okay";
 };
 

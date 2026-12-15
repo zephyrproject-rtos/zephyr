@@ -76,7 +76,6 @@ struct bt_bap_unicast_client_ep {
 	struct bt_gatt_subscribe_params subscribe;
 	struct bt_gatt_discover_params discover;
 	struct bt_bap_ep ep;
-	struct k_work_delayable ase_read_work;
 
 	/* Bool to help handle different order of CP and ASE notification when releasing */
 	bool release_requested;
@@ -96,8 +95,13 @@ static const struct bt_uuid *cp_uuid = BT_UUID_ASCS_ASE_CP;
 static struct bt_bap_unicast_group unicast_groups[UNICAST_GROUP_CNT];
 
 enum unicast_client_flag {
+	/* Held by the procedure that owns att_buf, net_buf and the GATT parameters */
 	UNICAST_CLIENT_FLAG_BUSY,
 	UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS,
+	/* UNICAST_CLIENT_FLAG_BUSY is held by a long read of a notified value */
+	UNICAST_CLIENT_FLAG_LONG_READ,
+	/* The long read in progress has been superseded and its result shall be discarded */
+	UNICAST_CLIENT_FLAG_LONG_READ_DISCARD,
 
 	UNICAST_CLIENT_FLAG_NUM_FLAGS, /* keep as last */
 };
@@ -111,7 +115,9 @@ static struct unicast_client {
 #endif /* CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SRC_COUNT > 0 */
 
 	struct bt_gatt_subscribe_params cp_subscribe;
+	struct bt_gatt_subscribe_params snk_pac_subscribe;
 	struct bt_gatt_subscribe_params snk_loc_subscribe;
+	struct bt_gatt_subscribe_params src_pac_subscribe;
 	struct bt_gatt_subscribe_params src_loc_subscribe;
 	struct bt_gatt_subscribe_params avail_ctx_subscribe;
 	struct bt_gatt_subscribe_params supp_ctx_subscribe;
@@ -122,12 +128,16 @@ static struct unicast_client {
 	 * discovery needs to be done in serial to avoid using the same discover
 	 * parameters twice
 	 */
+	struct bt_gatt_discover_params src_pac_cc_disc;
+	struct bt_gatt_discover_params snk_pac_cc_disc;
 	struct bt_gatt_discover_params loc_cc_disc;
 	struct bt_gatt_discover_params avail_ctx_cc_disc;
 	struct bt_gatt_discover_params supp_ctx_cc_disc;
 
-	/* Discovery parameters */
+	/* Only valid when flags has UNICAST_CLIENT_FLAG_BUSY set */
 	enum bt_audio_dir dir;
+
+	/* Discovery parameters */
 	union {
 		struct bt_gatt_read_params read_params;
 		struct bt_gatt_discover_params disc_params;
@@ -139,6 +149,9 @@ static struct unicast_client {
 	 */
 	uint8_t att_buf[BT_ATT_MAX_ATTRIBUTE_LEN];
 	struct net_buf_simple net_buf;
+	struct k_work_delayable long_read_work;
+	bt_gatt_read_func_t long_read_func;
+	uint16_t long_read_handle;
 
 	ATOMIC_DEFINE(flags, UNICAST_CLIENT_FLAG_NUM_FLAGS);
 } uni_cli_insts[CONFIG_BT_MAX_CONN];
@@ -154,10 +167,11 @@ static int unicast_client_ep_start(struct bt_bap_ep *ep, struct net_buf_simple *
 
 static int unicast_client_ase_discover(struct bt_conn *conn, uint16_t start_handle);
 static void reset_att_buf(struct unicast_client *client);
+static void release_att_buf(struct unicast_client *client);
 
 static void unicast_client_reset(struct bt_bap_ep *ep, uint8_t reason);
 
-static void delayed_ase_read_handler(struct k_work *work);
+static void delayed_long_read_handler(struct k_work *work);
 static void unicast_client_ep_set_status(const struct bt_conn *conn, struct bt_bap_ep *ep,
 					 struct net_buf_simple *buf, bool is_notification);
 
@@ -186,7 +200,7 @@ static int unicast_client_send_start(struct bt_bap_ep *ep)
 	err = unicast_client_ep_start(ep, buf);
 	if (err != 0) {
 		LOG_DBG("unicast_client_ep_start failed: %d", err);
-		reset_att_buf(&uni_cli_insts[bt_conn_index(ep->stream->conn)]);
+		release_att_buf(&uni_cli_insts[bt_conn_index(ep->stream->conn)]);
 
 		return err;
 	}
@@ -240,6 +254,13 @@ static void reset_att_buf(struct unicast_client *client)
 {
 	net_buf_simple_init_with_data(&client->net_buf, &client->att_buf, sizeof(client->att_buf));
 	net_buf_simple_reset(&client->net_buf);
+}
+
+/* Shall only be called by the holder of UNICAST_CLIENT_FLAG_BUSY */
+static void release_att_buf(struct unicast_client *client)
+{
+	reset_att_buf(client);
+	atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY);
 }
 
 #if defined(CONFIG_BT_AUDIO_RX)
@@ -455,6 +476,11 @@ bool bt_bap_unicast_client_has_ep(const struct bt_bap_ep *ep)
 	return false;
 }
 
+static struct bt_conn *unicast_client_get_conn(const struct unicast_client *client)
+{
+	return bt_conn_lookup_index((uint8_t)ARRAY_INDEX(uni_cli_insts, client));
+}
+
 struct bt_conn *bt_bap_unicast_client_ep_get_conn(const struct bt_bap_ep *ep)
 {
 	for (size_t i = 0U; i < ARRAY_SIZE(uni_cli_insts); i++) {
@@ -501,7 +527,6 @@ static void unicast_client_ep_init(struct bt_bap_ep *ep, uint16_t handle, uint8_
 	ep->id = 0U;
 	ep->dir = dir;
 	ep->reason = BT_HCI_ERR_SUCCESS;
-	k_work_init_delayable(&client_ep->ase_read_work, delayed_ase_read_handler);
 }
 
 static struct bt_bap_ep *unicast_client_ep_find(struct bt_conn *conn, uint16_t handle)
@@ -600,6 +625,67 @@ static struct bt_bap_ep *unicast_client_ep_get(struct bt_conn *conn, enum bt_aud
 	return unicast_client_ep_new(conn, dir, handle);
 }
 
+static void release_long_read(struct unicast_client *client)
+{
+	atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ_DISCARD);
+	atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ);
+	release_att_buf(client);
+}
+
+/**
+ * @brief Clear data related to long reads
+ *
+ * Once we have pulled all the data from the buffer, we can release the buffer and the busy flag
+ * held by the long read. This function should be called after all data from the buffer has been
+ * properly applied, but before the application callbacks are called, so that an application can
+ * perform a new operation in the callback
+ */
+static void clear_and_reset_if_long_read(const struct bt_conn *conn,
+					 const struct net_buf_simple *buf)
+{
+	struct unicast_client *client;
+
+	if (conn == NULL) {
+		/* Local operation, no buffers used */
+		return;
+	}
+
+	client = &uni_cli_insts[bt_conn_index(conn)];
+
+	LOG_DBG("conn %p buf %p (long_buf %p) func %p", conn, buf, &client->net_buf,
+		client->long_read_func);
+
+	/* Other users of the buffer, such as discovery, keep the busy flag until they complete */
+	if (buf == &client->net_buf &&
+	    atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ)) {
+		LOG_DBG("Resetting long read for %p", conn);
+
+		client->long_read_func = NULL;
+		client->long_read_handle = BAP_HANDLE_UNUSED;
+		release_long_read(client);
+	}
+}
+
+/**
+ * @brief Release the long read in progress if it has been superseded
+ *
+ * The long read function and handle are not cleared, as they may describe a pending long read of
+ * the newer value.
+ *
+ * @return true if the long read was superseded and released, else false
+ */
+static bool long_read_discarded(struct unicast_client *client)
+{
+	if (!atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ_DISCARD)) {
+		return false;
+	}
+
+	LOG_DBG("Discarding superseded long read for client %p", client);
+	release_long_read(client);
+
+	return true;
+}
+
 static void unicast_client_ep_set_local_idle_state(struct bt_bap_ep *ep)
 {
 	struct bt_conn *conn = ep->stream != NULL ? ep->stream->conn : NULL;
@@ -640,11 +726,10 @@ static void unicast_client_notify_available_contexts(struct bt_conn *conn,
 }
 
 static void unicast_client_notify_pac_record(struct bt_conn *conn,
-					     const struct bt_audio_codec_cap *codec_cap)
+					     const struct bt_audio_codec_cap *codec_cap,
+					     enum bt_audio_dir dir)
 {
-	const struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
 	struct bt_bap_unicast_client_cb *listener, *next;
-	const enum bt_audio_dir dir = client->dir;
 
 	/* TBD: Since the PAC records are optionally notifiable we may want to supply the
 	 * index and total count of records in the callback, so that it easier for the
@@ -678,10 +763,11 @@ static void unicast_client_discover_complete(struct bt_conn *conn, int err)
 	const enum bt_audio_dir dir = client->dir;
 
 	/* Discover complete - Reset discovery values */
+	__ASSERT(!atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ),
+		 "Long read in progress during discovery");
 	client->dir = 0U;
 	reset_att_buf(client);
-	atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS);
-	atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY);
+	atomic_clear(client->flags);
 
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&unicast_client_cbs, listener, next, _node) {
 		if (listener->discover != NULL) {
@@ -869,40 +955,6 @@ static void unicast_client_ep_qos_update(struct bt_bap_ep *ep,
 	iso_io_qos->phy = qos->phy;
 	iso_io_qos->sdu = sys_le16_to_cpu(qos->sdu);
 	iso_io_qos->rtn = qos->rtn;
-}
-
-/**
- * @brief Clear data related to long reads
- *
- * Once we have pulled all the data from the buffer, we can clear the busy flag and reset
- * the buffer. This function should be called after all data from the buffer has been properly
- * applied, but before the application callbacks are called, so that an application can perform a
- * new operation in the callback
- */
-static void clear_and_reset_if_long_read(const struct bt_conn *conn,
-					 const struct net_buf_simple *buf)
-{
-	struct unicast_client *client;
-
-	if (conn == NULL) {
-		/* Local operation, no buffers used */
-		return;
-	}
-
-	client = &uni_cli_insts[bt_conn_index(conn)];
-
-	if (buf == &client->net_buf) {
-		reset_att_buf(client);
-
-		/* Clear busy flag if not during discovery. Discovery will need to keep the busy
-		 * flag for the remaining part of the discovery procedure
-		 */
-		if (!atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS)) {
-			__ASSERT_NO_MSG(atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY));
-			atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY);
-		}
-	} /* else buf may just be a stack allocated net_buf_simple which isn't used for long reads
-	   */
 }
 
 static bool unicast_client_ep_config_state(struct bt_bap_ep *ep, struct net_buf_simple *buf)
@@ -1702,16 +1754,21 @@ static uint8_t unicast_client_ase_ntf_read_func(struct bt_conn *conn, uint8_t er
 
 	LOG_DBG("conn %p err 0x%02x len %u", conn, err, length);
 
+	client = &uni_cli_insts[bt_conn_index(conn)];
+	buf = &client->net_buf;
+
+	if (long_read_discarded(client)) {
+		return BT_GATT_ITER_STOP;
+	}
+
 	if (err != 0) {
 		LOG_DBG("Failed to read ASE: %u", err);
+		clear_and_reset_if_long_read(conn, buf);
 
 		return BT_GATT_ITER_STOP;
 	}
 
 	LOG_DBG("handle 0x%04x", handle);
-
-	client = &uni_cli_insts[bt_conn_index(conn)];
-	buf = &client->net_buf;
 
 	if (data != NULL) {
 		if (net_buf_simple_tailroom(buf) < length) {
@@ -1737,10 +1794,9 @@ static uint8_t unicast_client_ase_ntf_read_func(struct bt_conn *conn, uint8_t er
 		return BT_GATT_ITER_STOP;
 	}
 
-	ep = unicast_client_ep_get(conn, client->dir, handle);
+	ep = unicast_client_ep_find(conn, handle);
 	if (!ep) {
-		LOG_DBG("Unknown %s ep for handle 0x%04X", bt_audio_dir_to_str(client->dir),
-			handle);
+		LOG_DBG("Unknown ep for handle 0x%04X", handle);
 		clear_and_reset_if_long_read(conn, buf);
 	} else {
 		/* Set reason in case this exits the streaming state, unless already set */
@@ -1755,79 +1811,201 @@ static uint8_t unicast_client_ase_ntf_read_func(struct bt_conn *conn, uint8_t er
 	return BT_GATT_ITER_STOP;
 }
 
-static void long_ase_read(struct bt_bap_unicast_client_ep *client_ep)
+static void unicast_client_long_read(struct bt_conn *conn)
 {
 	/* Perform long read if notification is maximum size */
-	struct bt_conn *conn = client_ep->ep.stream->conn;
 	struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
 	struct net_buf_simple *long_read_buf = &client->net_buf;
 	int err;
 
-	LOG_DBG("conn %p ep %p 0x%04X", conn, &client_ep->ep, client_ep->handle);
+	LOG_DBG("client %p func %p handle 0x%04X", client, client->long_read_func,
+		client->long_read_handle);
 
-	if (atomic_test_and_set_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY)) {
-		/* If the client is busy reading or writing something else, reschedule the
-		 * long read.
-		 */
-		struct bt_conn_info conn_info;
+	__ASSERT_NO_MSG(client->long_read_func != NULL);
+	__ASSERT_NO_MSG(client->long_read_handle != BAP_HANDLE_UNUSED);
 
-		err = bt_conn_get_info(conn, &conn_info);
-		if (err != 0) {
-			LOG_DBG("Failed to get conn info, use default interval");
-
-			conn_info.le.interval_us = BT_CONN_INTERVAL_TO_US(BT_GAP_INIT_CONN_INT_MIN);
-		}
-
-		/* Wait a connection interval to retry */
-		err = k_work_reschedule(&client_ep->ase_read_work,
-					K_USEC(conn_info.le.interval_us));
-		if (err < 0) {
-			LOG_DBG("Failed to reschedule ASE long read work: %d", err);
-		}
-
-		return;
-	}
-
-	client->read_params.func = unicast_client_ase_ntf_read_func;
+	client->read_params.func = client->long_read_func;
 	client->read_params.handle_count = 1U;
-	client->read_params.single.handle = client_ep->handle;
+	client->read_params.single.handle = client->long_read_handle;
 	client->read_params.single.offset = long_read_buf->len;
 
 	err = bt_gatt_read(conn, &client->read_params);
 	if (err != 0) {
-		LOG_DBG("Failed to read ASE: %d", err);
-		atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY);
+		LOG_DBG("Failed to read long value: %d", err);
+		(void)memset(&client->read_params, 0, sizeof(client->read_params));
+
+		clear_and_reset_if_long_read(conn, &client->net_buf);
 	}
 }
 
-static void delayed_ase_read_handler(struct k_work *work)
+static void unicast_client_retry_long_read(struct bt_conn *conn)
+{
+	/* Perform long read if notification is maximum size */
+	struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
+	int err;
+
+	LOG_DBG("client %p", client);
+
+	/* If the client is busy reading or writing something else, reschedule the
+	 * long read.
+	 */
+	struct bt_conn_info conn_info;
+
+	err = bt_conn_get_info(conn, &conn_info);
+	if (err != 0) {
+		LOG_DBG("Failed to get conn info, use default interval");
+
+		conn_info.le.interval_us = BT_CONN_INTERVAL_TO_US(BT_GAP_INIT_CONN_INT_MIN);
+	}
+
+	/* Wait a connection interval to retry */
+	err = k_work_reschedule(&client->long_read_work, K_USEC(conn_info.le.interval_us));
+	if (err < 0) {
+		LOG_DBG("Failed to reschedule ASE long read work: %d", err);
+	}
+}
+
+static void unicast_client_try_long_read(struct unicast_client *client)
+{
+	struct bt_conn *conn = unicast_client_get_conn(client);
+
+	/* Disconnected; just ignore */
+	if (conn == NULL) {
+		return;
+	}
+
+	if (atomic_test_and_set_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY)) {
+		unicast_client_retry_long_read(conn);
+	} else if (client->long_read_func == NULL) {
+		/* The long read was cancelled after this retry was scheduled */
+		release_att_buf(client);
+	} else {
+		atomic_set_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ);
+		/* The notified value was not stored, so read the entire value */
+		reset_att_buf(client);
+		unicast_client_long_read(conn);
+	}
+
+	bt_conn_unref(conn);
+}
+
+static void delayed_long_read_handler(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
-	struct bt_bap_unicast_client_ep *client_ep =
-		CONTAINER_OF(dwork, struct bt_bap_unicast_client_ep, ase_read_work);
-
-	LOG_DBG("ep %p 0x%04X", &client_ep->ep, client_ep->handle);
+	struct unicast_client *client = CONTAINER_OF(dwork, struct unicast_client, long_read_work);
 
 	/* Try reading again */
-	long_ase_read(client_ep);
+	unicast_client_try_long_read(client);
+}
+
+/**
+ * @brief Cancel a pending or ongoing long read
+ *
+ * A long read in progress holds the busy flag until its read callback is called, so it is marked
+ * to be discarded and released by the read callback instead.
+ *
+ * @param client The client to cancel the long read for
+ */
+static void unicast_client_cancel_long_read(struct unicast_client *client)
+{
+	struct k_work_sync sync;
+
+	(void)k_work_cancel_delayable_sync(&client->long_read_work, &sync);
+
+	if (atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ)) {
+		atomic_set_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ_DISCARD);
+	}
+
+	client->long_read_func = NULL;
+	client->long_read_handle = BAP_HANDLE_UNUSED;
+}
+
+/**
+ * @brief Checks if a long read is necessary and triggers it
+ *
+ * @param conn The connection from the notification
+ * @param long_read_handle The handle of the characteristic
+ * @param data The receive data from the notification
+ * @param length Length of @p data
+ * @param long_read_func The callback function to set for the long read
+ * @return true if long read was triggered, else false
+ */
+static bool unicast_client_check_and_do_long_read(struct bt_conn *conn, uint16_t long_read_handle,
+						  const void *data, uint16_t length,
+						  void *long_read_func)
+{
+	struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
+	uint16_t max_ntf_size;
+
+	max_ntf_size = bt_att_get_max_notify_size(conn, BT_ATT_CHAN_OPT_NONE);
+	if (length == max_ntf_size) {
+		/* use long_read_func to determine if we are already doing a long read
+		 * If we are doing discovery, we cannot handle long notifications
+		 */
+		if (!atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS) &&
+		    client->long_read_func == NULL) {
+			client->long_read_func = long_read_func;
+			client->long_read_handle = long_read_handle;
+
+			if (!atomic_test_and_set_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY)) {
+				struct net_buf_simple *long_read_buf = &client->net_buf;
+
+				atomic_set_bit(client->flags, UNICAST_CLIENT_FLAG_LONG_READ);
+				reset_att_buf(client);
+
+				/* Should never happened:
+				 * The length of the notification is larger than long_read_buf
+				 */
+				if (net_buf_simple_tailroom(long_read_buf) < length) {
+					clear_and_reset_if_long_read(conn, long_read_buf);
+
+					return false;
+				}
+
+				/* store data*/
+				net_buf_simple_add_mem(long_read_buf, data, length);
+
+				unicast_client_long_read(conn);
+			} else {
+				/* The buffer is in use; the retry reads the entire value */
+				unicast_client_retry_long_read(conn);
+			}
+		} else {
+			LOG_WRN("Cannot perform long read on handle 0x%04X", long_read_handle);
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 static uint8_t unicast_client_ep_notify(struct bt_conn *conn,
 					struct bt_gatt_subscribe_params *params, const void *data,
 					uint16_t length)
 {
-	struct net_buf_simple buf;
 	struct bt_bap_unicast_client_ep *client_ep;
-	int max_ntf_size;
+	struct unicast_client *client;
+	struct net_buf_simple buf;
 	struct bt_bap_ep *ep;
 
+	if (conn == NULL) {
+		/* conn was unpaired */
+		(void)memset(params, 0, sizeof(*params));
+		return BT_GATT_ITER_CONTINUE;
+	}
+
+	client = &uni_cli_insts[bt_conn_index(conn)];
 	client_ep = CONTAINER_OF(params, struct bt_bap_unicast_client_ep, subscribe);
 	ep = &client_ep->ep;
 
 	LOG_DBG("conn %p ep %p len %u", conn, ep, length);
 
-	/* Cancel any pending long reads for the endpoint */
-	(void)k_work_cancel_delayable(&client_ep->ase_read_work);
+	if (client->long_read_func == unicast_client_ase_ntf_read_func &&
+	    client->long_read_handle == params->value_handle) {
+		/* Cancel any pending long reads for the endpoint */
+		unicast_client_cancel_long_read(client);
+	}
 
 	if (!data) {
 		LOG_DBG("Unsubscribed");
@@ -1835,24 +2013,8 @@ static uint8_t unicast_client_ep_notify(struct bt_conn *conn,
 		return BT_GATT_ITER_STOP;
 	}
 
-	max_ntf_size = bt_att_get_max_notify_size(conn, BT_ATT_CHAN_OPT_NONE);
-	if (max_ntf_size < 0) {
-		__ASSERT(max_ntf_size != -EINVAL, "Unexpected -EINVAL");
-		return BT_GATT_ITER_STOP;
-	}
-
-	if (length == max_ntf_size) {
-		struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
-
-		if (!atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY)) {
-			struct net_buf_simple *long_read_buf = &client->net_buf;
-
-			/* store data*/
-			net_buf_simple_add_mem(long_read_buf, data, length);
-		}
-
-		long_ase_read(client_ep);
-
+	if (unicast_client_check_and_do_long_read(conn, params->value_handle, data, length,
+						  unicast_client_ase_ntf_read_func)) {
 		return BT_GATT_ITER_CONTINUE;
 	}
 
@@ -1970,9 +2132,12 @@ struct net_buf_simple *bt_bap_unicast_client_ep_create_pdu(struct bt_conn *conn,
 	struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
 	struct bt_ascs_ase_cp *hdr;
 
-	if (atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY)) {
+	/* The busy flag is held until the PDU has been sent or discarded */
+	if (atomic_test_and_set_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY)) {
 		return NULL;
 	}
+
+	reset_att_buf(client);
 
 	hdr = net_buf_simple_add(&client->net_buf, sizeof(*hdr));
 	hdr->op = op;
@@ -2159,8 +2324,7 @@ static void gatt_write_cb(struct bt_conn *conn, uint8_t err, struct bt_gatt_writ
 	LOG_DBG("conn %p err %u", conn, err);
 
 	memset(params, 0, sizeof(*params));
-	reset_att_buf(client);
-	atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY);
+	release_att_buf(client);
 
 	/* TBD: Should we do anything in case of error here? */
 }
@@ -2181,16 +2345,14 @@ int bt_bap_unicast_client_ep_send(struct bt_conn *conn, struct bt_bap_ep *ep,
 	if (max_write_command_size < 0) {
 		__ASSERT(max_write_command_size != -EINVAL, "Unexpected -EINVAL");
 		LOG_DBG("Failed to get max write size: %d", max_write_command_size);
-		reset_att_buf(client);
+		release_att_buf(client);
 		return max_write_command_size; /* contains errno value */
 	}
 
+	/* The busy flag taken by bt_bap_unicast_client_ep_create_pdu() is released once the PDU
+	 * has been sent
+	 */
 	if (buf->len > max_write_command_size) {
-		if (atomic_test_and_set_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY)) {
-			LOG_DBG("Client connection is busy");
-			return -EBUSY;
-		}
-
 		client->write_params.func = gatt_write_cb;
 		client->write_params.handle = client_ep->cp_handle;
 		client->write_params.offset = 0U;
@@ -2203,8 +2365,7 @@ int bt_bap_unicast_client_ep_send(struct bt_conn *conn, struct bt_bap_ep *ep,
 		err = bt_gatt_write(conn, &client->write_params);
 		if (err != 0) {
 			LOG_DBG("bt_gatt_write failed: %d", err);
-			reset_att_buf(client);
-			atomic_clear_bit(client->flags, UNICAST_CLIENT_FLAG_BUSY);
+			release_att_buf(client);
 		}
 	} else {
 		err = bt_gatt_write_without_response(conn, client_ep->cp_handle, buf->data,
@@ -2213,8 +2374,8 @@ int bt_bap_unicast_client_ep_send(struct bt_conn *conn, struct bt_bap_ep *ep,
 			LOG_DBG("bt_gatt_write_without_response failed: %d", err);
 		}
 
-		/* No callback for writing without response, so reset the buffer here */
-		reset_att_buf(client);
+		/* No callback for writing without response, so release the buffer here */
+		release_att_buf(client);
 	}
 
 	if (err == 0) {
@@ -2237,7 +2398,6 @@ static void unicast_client_reset(struct bt_bap_ep *ep, uint8_t reason)
 
 	__ASSERT(ep->iso == NULL, "CIS for ep %p was not disconnected before ACL", ep);
 
-	(void)k_work_cancel_delayable(&client_ep->ase_read_work);
 	(void)memset(ep, 0, sizeof(*ep));
 
 	client_ep->cp_handle = BAP_HANDLE_UNUSED;
@@ -2251,6 +2411,7 @@ static void unicast_client_reset(struct bt_bap_ep *ep, uint8_t reason)
 static void unicast_client_ep_reset(struct bt_conn *conn, uint8_t reason)
 {
 	struct unicast_client *client;
+	struct k_work_sync sync;
 	uint8_t index;
 
 	LOG_DBG("conn %p", conn);
@@ -2274,6 +2435,16 @@ static void unicast_client_ep_reset(struct bt_conn *conn, uint8_t reason)
 #endif /* CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SRC_COUNT > 0 */
 
 	client = &uni_cli_insts[index];
+
+	/* The work handler is only assigned during discover, if it is NULL then `client` was not
+	 * used by any connections
+	 */
+	if (client->long_read_work.work.handler != NULL) {
+		(void)k_work_cancel_delayable_sync(&client->long_read_work, &sync);
+	}
+
+	client->long_read_func = NULL;
+	client->long_read_handle = BAP_HANDLE_UNUSED;
 	client->dir = 0U;
 	reset_att_buf(client);
 	atomic_clear(client->flags);
@@ -2288,7 +2459,7 @@ static void bt_bap_qos_cfg_to_cig_param(struct bt_iso_cig_param *cig_param,
 	cig_param->c_to_p_latency = group->cig_param.c_to_p_latency;
 	cig_param->p_to_c_latency = group->cig_param.p_to_c_latency;
 	cig_param->packing = group->cig_param.packing;
-	cig_param->sca = BT_GAP_SCA_UNKNOWN;
+	cig_param->sca = group->cig_param.sca;
 
 	IF_ENABLED(CONFIG_BT_ISO_TEST_PARAMS, ({
 		cig_param->c_to_p_ft = group->cig_param.c_to_p_ft;
@@ -2639,10 +2810,14 @@ static int unicast_group_add_stream_pair(struct bt_bap_unicast_group *group,
 
 	if (param->rx_param != NULL) {
 		unicast_group_add_stream(group, param->rx_param, iso, BT_AUDIO_DIR_SOURCE);
+	} else {
+		iso->chan.qos->rx = NULL;
 	}
 
 	if (param->tx_param != NULL) {
 		unicast_group_add_stream(group, param->tx_param, iso, BT_AUDIO_DIR_SINK);
+	} else {
+		iso->chan.qos->tx = NULL;
 	}
 
 	bt_bap_iso_unref(iso);
@@ -2818,9 +2993,23 @@ static bool valid_unicast_group_stream_param(const struct bt_bap_unicast_group *
 
 	/* If unicast_group is non-NULL then we are doing a reconfigure */
 	if (unicast_group != NULL) {
+		struct bt_bap_iso *bap_iso;
+
 		if (param->stream->group != unicast_group) {
 			LOG_DBG("stream %p not part of group %p (%p)", param->stream, unicast_group,
 				param->stream->group);
+			return false;
+		}
+
+		if (param->stream->iso == NULL) {
+			LOG_DBG("stream %p not bound with an ISO chan", param->stream);
+			return false;
+		}
+
+		bap_iso = CONTAINER_OF(param->stream->iso, struct bt_bap_iso, chan);
+		if (bt_bap_iso_get_stream(bap_iso, dir) != param->stream) {
+			LOG_DBG("stream %p not bound in direction %s", param->stream,
+				bt_audio_dir_to_str(dir));
 			return false;
 		}
 	} else {
@@ -2960,9 +3149,9 @@ static bool valid_unicast_group_param(struct bt_bap_unicast_group *unicast_group
 		return false;
 	}
 
-	if (param->params_count > UNICAST_GROUP_STREAM_CNT) {
+	if (param->params_count > UNICAST_GROUP_CIS_CNT) {
 		LOG_DBG("Too many streams provided: %u/%u", param->params_count,
-			UNICAST_GROUP_STREAM_CNT);
+			UNICAST_GROUP_CIS_CNT);
 		return false;
 	}
 
@@ -3018,6 +3207,7 @@ int bt_bap_unicast_group_create(struct bt_bap_unicast_group_param *param,
 		stream_param = &param->params[i];
 
 		unicast_group->cig_param.packing = param->packing;
+		unicast_group->cig_param.sca = param->sca;
 		IF_ENABLED(CONFIG_BT_ISO_TEST_PARAMS, ({
 			unicast_group->cig_param.c_to_p_ft = param->c_to_p_ft;
 			unicast_group->cig_param.p_to_c_ft = param->p_to_c_ft;
@@ -3049,15 +3239,15 @@ int bt_bap_unicast_group_create(struct bt_bap_unicast_group_param *param,
 int bt_bap_unicast_group_reconfig(struct bt_bap_unicast_group *unicast_group,
 				  const struct bt_bap_unicast_group_param *param)
 {
-	struct bt_iso_chan_io_qos rx_io_qos_backup[UNICAST_GROUP_STREAM_CNT];
-	struct bt_iso_chan_io_qos tx_io_qos_backup[UNICAST_GROUP_STREAM_CNT];
+	struct bt_iso_chan_io_qos rx_io_qos_backup[UNICAST_GROUP_CIS_CNT];
+	struct bt_iso_chan_io_qos tx_io_qos_backup[UNICAST_GROUP_CIS_CNT];
 	struct bt_bap_unicast_group_cig_param cig_param_backup;
 	struct bt_bap_stream *tmp_stream;
 	size_t idx;
 	int err;
 
 	IF_ENABLED(CONFIG_BT_ISO_TEST_PARAMS,
-		   (uint8_t num_subevents_backup[UNICAST_GROUP_STREAM_CNT]));
+		   (uint8_t num_subevents_backup[UNICAST_GROUP_CIS_CNT]));
 
 	if (unicast_group == NULL) {
 		LOG_DBG("unicast_group is NULL");
@@ -3082,8 +3272,12 @@ int bt_bap_unicast_group_reconfig(struct bt_bap_unicast_group *unicast_group,
 			CONTAINER_OF(tmp_stream->iso, struct bt_bap_iso, chan);
 		const struct bt_iso_chan_qos *qos = bap_iso->chan.qos;
 
-		memcpy(&rx_io_qos_backup[idx], qos->rx, sizeof(rx_io_qos_backup[idx]));
-		memcpy(&tx_io_qos_backup[idx], qos->tx, sizeof(tx_io_qos_backup[idx]));
+		if (qos->rx != NULL) {
+			memcpy(&rx_io_qos_backup[idx], qos->rx, sizeof(rx_io_qos_backup[idx]));
+		}
+		if (qos->tx != NULL) {
+			memcpy(&tx_io_qos_backup[idx], qos->tx, sizeof(tx_io_qos_backup[idx]));
+		}
 		IF_ENABLED(
 			CONFIG_BT_ISO_TEST_PARAMS,
 			(num_subevents_backup[idx] = qos->num_subevents));
@@ -3098,6 +3292,7 @@ int bt_bap_unicast_group_reconfig(struct bt_bap_unicast_group *unicast_group,
 		struct bt_bap_unicast_group_stream_param *tx_param = stream_param->tx_param;
 
 		unicast_group->cig_param.packing = param->packing;
+		unicast_group->cig_param.sca = param->sca;
 		IF_ENABLED(CONFIG_BT_ISO_TEST_PARAMS, ({
 			unicast_group->cig_param.c_to_p_ft = param->c_to_p_ft;
 			unicast_group->cig_param.p_to_c_ft = param->p_to_c_ft;
@@ -3134,8 +3329,14 @@ int bt_bap_unicast_group_reconfig(struct bt_bap_unicast_group *unicast_group,
 				CONTAINER_OF(tmp_stream->iso, struct bt_bap_iso, chan);
 			struct bt_iso_chan_qos *qos = bap_iso->chan.qos;
 
-			memcpy(qos->rx, &rx_io_qos_backup[idx], sizeof(rx_io_qos_backup[idx]));
-			memcpy(qos->tx, &tx_io_qos_backup[idx], sizeof(tx_io_qos_backup[idx]));
+			if (qos->rx != NULL) {
+				memcpy(qos->rx, &rx_io_qos_backup[idx],
+				       sizeof(rx_io_qos_backup[idx]));
+			}
+			if (qos->tx != NULL) {
+				memcpy(qos->tx, &tx_io_qos_backup[idx],
+				       sizeof(tx_io_qos_backup[idx]));
+			}
 			IF_ENABLED(CONFIG_BT_ISO_TEST_PARAMS,
 				   (qos->num_subevents =
 					    num_subevents_backup[idx]));
@@ -3186,9 +3387,9 @@ int bt_bap_unicast_group_add_streams(struct bt_bap_unicast_group *unicast_group,
 		total_stream_cnt++;
 	}
 
-	if (total_stream_cnt > UNICAST_GROUP_STREAM_CNT) {
+	if (total_stream_cnt > UNICAST_GROUP_CIS_CNT) {
 		LOG_DBG("Too many streams provided: %u/%u", total_stream_cnt,
-			UNICAST_GROUP_STREAM_CNT);
+			UNICAST_GROUP_CIS_CNT);
 		return -EINVAL;
 	}
 
@@ -3328,6 +3529,7 @@ int bt_bap_unicast_group_get_info(const struct bt_bap_unicast_group *unicast_gro
 		info->framing = BT_BAP_QOS_CFG_FRAMING_UNFRAMED;
 	}
 	info->packing = unicast_group->cig_param.packing;
+	info->sca = unicast_group->cig_param.sca;
 	info->has_been_connected = unicast_group->has_been_connected;
 	IF_ENABLED(CONFIG_BT_ISO_TEST_PARAMS, ({
 		info->c_to_p_ft = unicast_group->cig_param.c_to_p_ft;
@@ -3378,7 +3580,7 @@ int bt_bap_unicast_client_config(struct bt_bap_stream *stream,
 
 	err = unicast_client_ep_config(ep, buf, codec_cfg);
 	if (err != 0) {
-		reset_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
+		release_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
 		return err;
 	}
 
@@ -3541,7 +3743,7 @@ int bt_bap_unicast_client_qos(struct bt_conn *conn, struct bt_bap_unicast_group 
 		if (err != 0) {
 			LOG_DBG("[%zu] Failed to add QoS parameters for stream %p: %d",
 				op->num_ases, stream, err);
-			reset_att_buf(&uni_cli_insts[bt_conn_index(conn)]);
+			release_att_buf(&uni_cli_insts[bt_conn_index(conn)]);
 
 			return err;
 		}
@@ -3588,7 +3790,7 @@ int bt_bap_unicast_client_enable(struct bt_bap_stream *stream, const uint8_t met
 
 	err = unicast_client_ep_enable(ep, buf, meta, meta_len);
 	if (err != 0) {
-		reset_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
+		release_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
 		return err;
 	}
 
@@ -3622,7 +3824,7 @@ int bt_bap_unicast_client_metadata(struct bt_bap_stream *stream, const uint8_t m
 
 	err = unicast_client_ep_metadata(ep, buf, meta, meta_len);
 	if (err != 0) {
-		reset_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
+		release_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
 		return err;
 	}
 
@@ -3739,7 +3941,7 @@ int bt_bap_unicast_client_disable(struct bt_bap_stream *stream)
 
 	err = unicast_client_ep_disable(ep, buf);
 	if (err != 0) {
-		reset_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
+		release_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
 		return err;
 	}
 
@@ -3776,7 +3978,7 @@ int bt_bap_unicast_client_stop(struct bt_bap_stream *stream)
 	if (ep->dir == BT_AUDIO_DIR_SOURCE) {
 		err = unicast_client_ep_stop(ep, buf);
 		if (err != 0) {
-			reset_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
+			release_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
 			return err;
 		}
 		req->num_ases++;
@@ -3797,7 +3999,7 @@ int bt_bap_unicast_client_stop(struct bt_bap_stream *stream)
 		return 0;
 	}
 
-	reset_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
+	release_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
 
 	return 0;
 }
@@ -3835,13 +4037,13 @@ int bt_bap_unicast_client_release(struct bt_bap_stream *stream)
 
 	err = unicast_client_ep_release(ep, buf);
 	if (err != 0) {
-		reset_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
+		release_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
 		return err;
 	}
 
 	/* Check if anything needs to be send */
 	if (len == buf->len) {
-		reset_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
+		release_att_buf(&uni_cli_insts[bt_conn_index(stream->conn)]);
 		return 0;
 	}
 
@@ -4302,6 +4504,11 @@ static uint8_t unicast_client_pacs_location_notify_cb(struct bt_conn *conn,
 
 	LOG_DBG("conn %p len %u", conn, length);
 
+	if (conn == NULL) {
+		/* conn was unpaired */
+		return BT_GATT_ITER_CONTINUE;
+	}
+
 	if (!data) {
 		LOG_DBG("Unsubscribed");
 		params->value_handle = BAP_HANDLE_UNUSED;
@@ -4613,27 +4820,111 @@ static int unicast_client_pacs_supp_context_discover(struct bt_conn *conn)
 	return bt_gatt_discover(conn, &client->disc_params);
 }
 
-static uint8_t unicast_client_read_func(struct bt_conn *conn, uint8_t err,
-					struct bt_gatt_read_params *read, const void *data,
-					uint16_t length)
+static uint8_t parse_pac_records(struct bt_conn *conn, struct net_buf_simple *buf,
+				 enum bt_audio_dir dir)
+{
+	struct bt_pac_value *rsp;
+
+	LOG_DBG("conn %p buf->len %u dir %s", conn, buf->len, bt_audio_dir_to_str(dir));
+
+	if (buf->len < sizeof(*rsp)) {
+		LOG_DBG("Invalid length of PAC record: %u", buf->len);
+
+		return BT_ATT_ERR_INVALID_PDU;
+	}
+
+	rsp = net_buf_simple_pull_mem(buf, sizeof(*rsp));
+
+	for (uint8_t i = 0U; i < rsp->num_pac; i++) {
+		struct bt_audio_codec_cap codec_cap;
+		struct bt_pac_codec *pac_codec;
+		struct bt_pac_ltv_data *meta, *cc;
+		void *cc_ltv, *meta_ltv;
+
+		LOG_DBG("pac #%u/%u", i + 1, rsp->num_pac);
+
+		if (buf->len < sizeof(*pac_codec)) {
+			LOG_WRN("Malformed PAC: remaining len %u expected %zu", buf->len,
+				sizeof(*pac_codec));
+
+			return BT_ATT_ERR_INVALID_PDU;
+		}
+
+		pac_codec = net_buf_simple_pull_mem(buf, sizeof(*pac_codec));
+
+		if (buf->len < sizeof(*cc)) {
+			LOG_WRN("Malformed PAC: remaining len %u expected %zu", buf->len,
+				sizeof(*cc));
+
+			return BT_ATT_ERR_INVALID_PDU;
+		}
+
+		cc = net_buf_simple_pull_mem(buf, sizeof(*cc));
+		if (buf->len < cc->len) {
+			LOG_WRN("Malformed PAC: remaining len %u expected %u", buf->len, cc->len);
+
+			return BT_ATT_ERR_INVALID_PDU;
+		}
+
+		cc_ltv = net_buf_simple_pull_mem(buf, cc->len);
+
+		if (buf->len < sizeof(*meta)) {
+			LOG_WRN("Malformed PAC: remaining len %u expected %zu", buf->len,
+				sizeof(*meta));
+
+			return BT_ATT_ERR_INVALID_PDU;
+		}
+
+		meta = net_buf_simple_pull_mem(buf, sizeof(*meta));
+		if (buf->len < meta->len) {
+			LOG_WRN("Malformed PAC: remaining len %u expected %u", buf->len, meta->len);
+
+			return BT_ATT_ERR_INVALID_PDU;
+		}
+
+		meta_ltv = net_buf_simple_pull_mem(buf, meta->len);
+
+		if (unicast_client_set_codec_cap(pac_codec->id, sys_le16_to_cpu(pac_codec->cid),
+						 sys_le16_to_cpu(pac_codec->vid), cc_ltv, cc->len,
+						 meta_ltv, meta->len, &codec_cap)) {
+			LOG_DBG("Unable to parse Codec");
+
+			return BT_ATT_ERR_UNLIKELY;
+		}
+
+		LOG_DBG("codec 0x%02x capabilities len %u meta len %u ", codec_cap.id,
+			codec_cap.data_len, codec_cap.meta_len);
+
+		unicast_client_notify_pac_record(conn, &codec_cap, dir);
+	}
+
+	return BT_ATT_ERR_SUCCESS;
+}
+
+static uint8_t unicast_client_read_pac_func(struct bt_conn *conn, uint8_t err,
+					    struct bt_gatt_read_params *read, const void *data,
+					    uint16_t length)
 {
 	uint16_t handle = read->single.handle;
 	struct unicast_client *client;
-	struct bt_pacs_read_rsp *rsp;
 	struct net_buf_simple *buf;
+	enum bt_audio_dir dir;
 	int cb_err = err;
-	uint8_t i;
 
 	LOG_DBG("conn %p err 0x%02x len %u", conn, err, length);
+
+	client = &uni_cli_insts[bt_conn_index(conn)];
+	buf = &client->net_buf;
+
+	if (long_read_discarded(client)) {
+		return BT_GATT_ITER_STOP;
+	}
 
 	if (cb_err != BT_ATT_ERR_SUCCESS) {
 		goto fail;
 	}
 
 	LOG_DBG("handle 0x%04x", handle);
-
-	client = &uni_cli_insts[bt_conn_index(conn)];
-	buf = &client->net_buf;
 
 	if (data != NULL) {
 		if (net_buf_simple_tailroom(buf) < length) {
@@ -4651,100 +4942,176 @@ static uint8_t unicast_client_read_func(struct bt_conn *conn, uint8_t err,
 		return BT_GATT_ITER_CONTINUE;
 	}
 
-	memset(read, 0, sizeof(*read));
+	(void)memset(read, 0, sizeof(*read));
 
-	if (buf->len < sizeof(*rsp)) {
-		LOG_DBG("Read response too small (%u)", buf->len);
+	/* client->dir is only valid during discovery - If the read is triggered from a notification
+	 * we can use the handles in the subscription parameters
+	 */
+	if (atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS)) {
+		dir = client->dir;
+	} else {
+		if (handle == client->snk_pac_subscribe.value_handle) {
+			dir = BT_AUDIO_DIR_SINK;
+		} else if (handle == client->src_pac_subscribe.value_handle) {
+			dir = BT_AUDIO_DIR_SOURCE;
+		} else {
+			__ASSERT(false, "Invalid read handle 0x%04X for %p", handle, conn);
 
-		cb_err = BT_ATT_ERR_INVALID_ATTRIBUTE_LEN;
+			return BT_GATT_ITER_STOP;
+		}
+	}
 
+	cb_err = parse_pac_records(conn, buf, dir);
+
+	if (cb_err != BT_ATT_ERR_SUCCESS) {
+		LOG_WRN("Failed to process all PAC records: %d", cb_err);
 		goto fail;
 	}
 
-	rsp = net_buf_simple_pull_mem(buf, sizeof(*rsp));
+	/* Mark long read a completed */
+	clear_and_reset_if_long_read(conn, buf);
 
-	/* If no PAC was found don't bother discovering ASE and ASE CP */
-	if (!rsp->num_pac) {
-		goto fail;
-	}
-
-	for (i = 0U; i < rsp->num_pac; i++) {
-		struct bt_audio_codec_cap codec_cap;
-		struct bt_pac_codec *pac_codec;
-		struct bt_pac_ltv_data *meta, *cc;
-		void *cc_ltv, *meta_ltv;
-
-		LOG_DBG("pac #%u/%u", i + 1, rsp->num_pac);
-
-		if (buf->len < sizeof(*pac_codec)) {
-			LOG_ERR("Malformed PAC: remaining len %u expected %zu", buf->len,
-				sizeof(*pac_codec));
-			break;
+	/* We read the PAC records during discovery but also if there are long-reads to be done
+	 * afterwards. If we are in the middle of discovery when we reach this point, we continue
+	 * the discovery, else we consider the read complete.
+	 */
+	if (atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS)) {
+		reset_att_buf(client);
+		/* Read PACS contexts */
+		cb_err = unicast_client_pacs_supp_context_discover(conn);
+		if (cb_err != 0) {
+			LOG_DBG("Unable to read PACS context: %d", cb_err);
+			goto fail;
 		}
-
-		pac_codec = net_buf_simple_pull_mem(buf, sizeof(*pac_codec));
-
-		if (buf->len < sizeof(*cc)) {
-			LOG_ERR("Malformed PAC: remaining len %u expected %zu", buf->len,
-				sizeof(*cc));
-			break;
-		}
-
-		cc = net_buf_simple_pull_mem(buf, sizeof(*cc));
-		if (buf->len < cc->len) {
-			LOG_ERR("Malformed PAC: remaining len %u expected %zu", buf->len, cc->len);
-			break;
-		}
-
-		cc_ltv = net_buf_simple_pull_mem(buf, cc->len);
-
-		if (buf->len < sizeof(*meta)) {
-			LOG_ERR("Malformed PAC: remaining len %u expected %zu", buf->len,
-				sizeof(*meta));
-			break;
-		}
-
-		meta = net_buf_simple_pull_mem(buf, sizeof(*meta));
-		if (buf->len < meta->len) {
-			LOG_ERR("Malformed PAC: remaining len %u expected %u", buf->len, meta->len);
-			break;
-		}
-
-		meta_ltv = net_buf_simple_pull_mem(buf, meta->len);
-
-		if (unicast_client_set_codec_cap(pac_codec->id, sys_le16_to_cpu(pac_codec->cid),
-						 sys_le16_to_cpu(pac_codec->vid), cc_ltv, cc->len,
-						 meta_ltv, meta->len, &codec_cap)) {
-			LOG_ERR("Unable to parse Codec");
-			break;
-		}
-
-		LOG_DBG("codec 0x%02x capabilities len %u meta len %u ", codec_cap.id,
-			codec_cap.data_len, codec_cap.meta_len);
-
-		unicast_client_notify_pac_record(conn, &codec_cap);
-	}
-
-	reset_att_buf(client);
-
-	if (i != rsp->num_pac) {
-		LOG_DBG("Failed to process all PAC records (%u/%u)", i, rsp->num_pac);
-		cb_err = BT_ATT_ERR_INVALID_PDU;
-		goto fail;
-	}
-
-	/* Read PACS contexts */
-	cb_err = unicast_client_pacs_supp_context_discover(conn);
-	if (cb_err != 0) {
-		LOG_ERR("Unable to read PACS context: %d", cb_err);
-		goto fail;
 	}
 
 	return BT_GATT_ITER_STOP;
 
 fail:
-	unicast_client_discover_complete(conn, cb_err);
+	clear_and_reset_if_long_read(conn, buf);
+	if (atomic_test_bit(client->flags, UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS)) {
+		unicast_client_discover_complete(conn, cb_err);
+	}
+
 	return BT_GATT_ITER_STOP;
+}
+
+static int unicast_client_pac_read(struct bt_conn *conn, uint16_t handle)
+{
+	struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
+
+	/* Reset to use for long read */
+	reset_att_buf(client);
+
+	client->read_params.func = unicast_client_read_pac_func;
+	client->read_params.handle_count = 1U;
+	client->read_params.single.handle = handle;
+	client->read_params.single.offset = 0U;
+
+	return bt_gatt_read(conn, &client->read_params);
+}
+
+static uint8_t unicast_client_pac_notify_cb(struct bt_conn *conn,
+					    struct bt_gatt_subscribe_params *params,
+					    const void *data, uint16_t length)
+{
+	struct unicast_client *client;
+	struct net_buf_simple buf;
+	enum bt_audio_dir dir;
+	int err;
+
+	LOG_DBG("conn %p len %u", conn, length);
+
+	if (conn == NULL) {
+		/* conn was unpaired */
+		(void)memset(params, 0, sizeof(*params));
+		return BT_GATT_ITER_CONTINUE;
+	}
+
+	client = &uni_cli_insts[bt_conn_index(conn)];
+
+	if (client->long_read_func == unicast_client_read_pac_func &&
+	    client->long_read_handle == params->value_handle) {
+		/* Cancel any pending long reads for the endpoint */
+		unicast_client_cancel_long_read(client);
+	}
+
+	if (data == NULL) {
+		LOG_DBG("Unsubscribed");
+		params->value_handle = BAP_HANDLE_UNUSED;
+
+		return BT_GATT_ITER_CONTINUE;
+	}
+
+	if (length < sizeof(struct bt_pac_value)) {
+		LOG_DBG("Notification too small (%u)", length);
+
+		return BT_GATT_ITER_CONTINUE;
+	}
+
+	if (params == &client->snk_pac_subscribe) {
+		dir = BT_AUDIO_DIR_SINK;
+	} else if (params == &client->src_pac_subscribe) {
+		dir = BT_AUDIO_DIR_SOURCE;
+	} else {
+		__ASSERT(false, "Invalid subscribe params %p for %p", params, conn);
+
+		return BT_GATT_ITER_CONTINUE;
+	}
+
+	if (unicast_client_check_and_do_long_read(conn, params->value_handle, data, length,
+						  unicast_client_read_pac_func)) {
+		return BT_GATT_ITER_CONTINUE;
+	}
+
+	net_buf_simple_init_with_data(&buf, (void *)data, length);
+
+	err = parse_pac_records(conn, &buf, dir);
+	if (err != 0) {
+		LOG_DBG("Unable to parse PAC records: %d", err);
+	}
+
+	return BT_GATT_ITER_CONTINUE;
+}
+
+static int unicast_client_pac_subscribe(struct bt_conn *conn, uint16_t handle)
+{
+	struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
+	struct bt_gatt_subscribe_params *sub_params;
+
+	if (client->dir == BT_AUDIO_DIR_SINK) {
+		sub_params = &client->snk_pac_subscribe;
+		sub_params->disc_params = &client->snk_pac_cc_disc;
+	} else if (client->dir == BT_AUDIO_DIR_SOURCE) {
+		sub_params = &client->src_pac_subscribe;
+		sub_params->disc_params = &client->src_pac_cc_disc;
+	} else {
+		__ASSERT(false, "Invalid client->dir %d", client->dir);
+
+		return -EINVAL;
+	}
+
+	if (sub_params->value_handle == BAP_HANDLE_UNUSED) {
+		int err;
+
+		sub_params->value_handle = handle;
+		sub_params->ccc_handle = BT_GATT_AUTO_DISCOVER_CCC_HANDLE;
+		sub_params->end_handle = BT_ATT_LAST_ATTRIBUTE_HANDLE;
+		sub_params->notify = unicast_client_pac_notify_cb;
+		sub_params->value = BT_GATT_CCC_NOTIFY;
+		atomic_set_bit(sub_params->flags, BT_GATT_SUBSCRIBE_FLAG_VOLATILE);
+
+		err = bt_gatt_subscribe(conn, sub_params);
+		if (err != 0) {
+			(void)memset(sub_params, 0, sizeof(*sub_params));
+			LOG_DBG("Failed to subscribe to %s PAC: %d",
+				bt_audio_dir_to_str(client->dir), err);
+
+			return err;
+		}
+	}
+
+	return 0;
 }
 
 static uint8_t unicast_client_pac_discover_cb(struct bt_conn *conn, const struct bt_gatt_attr *attr,
@@ -4752,6 +5119,7 @@ static uint8_t unicast_client_pac_discover_cb(struct bt_conn *conn, const struct
 {
 	struct unicast_client *client = &uni_cli_insts[bt_conn_index(conn)];
 	struct bt_gatt_chrc *chrc;
+	uint8_t chrc_properties;
 	uint16_t value_handle;
 	int err;
 
@@ -4765,26 +5133,29 @@ static uint8_t unicast_client_pac_discover_cb(struct bt_conn *conn, const struct
 
 	chrc = attr->user_data;
 	value_handle = chrc->value_handle;
+	chrc_properties = chrc->properties;
 	memset(discover, 0, sizeof(*discover));
 
 	LOG_DBG("conn %p attr %p handle 0x%04x dir %s", conn, attr, value_handle,
 		bt_audio_dir_to_str(client->dir));
 
-	/* TODO: Subscribe to PAC */
+	/* PAC records are optionally notifiable */
+	if (chrc_properties & BT_GATT_CHRC_NOTIFY) {
+		err = unicast_client_pac_subscribe(conn, value_handle);
+		if (err != 0) {
+			unicast_client_discover_complete(conn, err);
 
-	/* Reset to use for long read */
-	reset_att_buf(client);
+			return BT_GATT_ITER_STOP;
+		}
+	}
 
-	client->read_params.func = unicast_client_read_func;
-	client->read_params.handle_count = 1U;
-	client->read_params.single.handle = value_handle;
-	client->read_params.single.offset = 0U;
-
-	err = bt_gatt_read(conn, &client->read_params);
+	err = unicast_client_pac_read(conn, value_handle);
 	if (err != 0) {
-		LOG_DBG("Failed to read PAC records: %d", err);
+		LOG_DBG("Failed to read %s PAC records: %d", bt_audio_dir_to_str(client->dir), err);
 
 		unicast_client_discover_complete(conn, err);
+
+		return BT_GATT_ITER_STOP;
 	}
 
 	return BT_GATT_ITER_STOP;
@@ -4841,6 +5212,12 @@ int bt_bap_unicast_client_discover(struct bt_conn *conn, enum bt_audio_dir dir)
 		LOG_DBG("Client connection is busy");
 		return -EBUSY;
 	}
+	atomic_set_bit(client->flags, UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS);
+
+	/* We don't have any generic init function or client instances, but init'ing this multiple
+	 * times is not a big deal
+	 */
+	k_work_init_delayable(&client->long_read_work, delayed_long_read_handler);
 	atomic_set_bit(client->flags, UNICAST_CLIENT_FLAG_DISCOVERY_IN_PROGRESS);
 
 	if (dir == BT_AUDIO_DIR_SINK) {

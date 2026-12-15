@@ -29,6 +29,15 @@ config XTENSA_USE_CORE_CRT1
 	  SoC or boards might define their own __start by setting this setting
 	  to false.
 
+config XTENSA_SOC_HAS_CUSTOM_SYS_IO
+	bool
+	help
+	  Hidden option to allow a SoC to override sys_read*() and sys_write*()
+	  with platform-specific <sys_io_soc.h> header.
+
+	  SoCs selecting this option must implement all 8-, 16-, 32-, and 64-bit
+	  read and write functions.
+
 config XTENSA_ENABLE_BACKTRACE
 	bool "Backtrace on panic exception"
 	help
@@ -87,6 +96,39 @@ config XTENSA_FATAL_BREADCRUMB
 	  visible even when no console or mtrace output is available. The SoC
 	  provides the actual storage and reporting mechanism; enabling this
 	  option only opts a fatal exception into calling it.
+
+config XTENSA_CP_SHARING
+	bool
+	help
+	  Selected when the kernel preserves the registers of the coprocessor
+	  XTENSA_CP_SHARING_ID across context switches, allowing multiple
+	  threads to use that coprocessor.
+
+config XTENSA_CP_SHARING_ID
+	int
+	depends on XTENSA_CP_SHARING
+	range 1 7
+	default 1 if XTENSA_HIFI_SHARING
+	help
+	  Number of the coprocessor whose registers are preserved, as used by
+	  the XCHAL_CP<n> definitions of the core configuration.
+
+config XTENSA_EAGER_CP_SHARING
+	bool
+	select XTENSA_CP_SHARING
+	help
+	  Selected to save and restore the registers of the shared coprocessor
+	  on every context switch and interrupt.
+
+config XTENSA_LAZY_CP_SHARING
+	bool
+	depends on (SCHED_IPI_SUPPORTED && ARCH_HAS_DIRECTED_IPIS) || (MP_MAX_NUM_CPUS = 1)
+	select XTENSA_CP_SHARING
+	select ARCH_IPI_LAZY_COPROCESSORS_SAVE
+	help
+	  Selected to keep the shared coprocessor disabled for all threads but
+	  its current owner, and to save and restore its registers only when
+	  another thread uses it.
 
 menu "Xtensa HiFi Options"
 
@@ -152,6 +194,7 @@ choice XTENSA_HIFI_SHARING_MODEL
 
 config XTENSA_EAGER_HIFI_SHARING
 	bool "Eager HiFi Sharing"
+	select XTENSA_EAGER_CP_SHARING
 	help
 	  This option enables eager sharing of HiFi registers across context
 	  switches. This means that the HiFi registers are unconditionally
@@ -161,7 +204,7 @@ config XTENSA_EAGER_HIFI_SHARING
 config XTENSA_LAZY_HIFI_SHARING
 	bool "Lazy HiFi Sharing"
 	depends on (SCHED_IPI_SUPPORTED && ARCH_HAS_DIRECTED_IPIS) || (MP_MAX_NUM_CPUS = 1)
-	select ARCH_IPI_LAZY_COPROCESSORS_SAVE
+	select XTENSA_LAZY_CP_SHARING
 	help
 	  This option enables lazy sharing of HiFi registers across context
 	  switches. This means that the HiFi registers are saved and restored
@@ -329,5 +372,36 @@ config XTENSA_INSECURE_USERSPACE
 	bool
 	default y
 	depends on (XTENSA_MMU || XTENSA_MPU) && USERSPACE
+
+config XTENSA_EMULATED_TLS
+	bool "Emulated thread-local storage"
+	depends on !USERSPACE
+	select ARCH_HAS_THREAD_LOCAL_STORAGE
+	select CURRENT_THREAD_USE_NO_TLS
+	help
+	  Thread-local storage for Xtensa cores without a THREADPTR register.
+	  GCC compiles thread-local variables for these cores as calls to
+	  __emutls_get_address(), which keeps them in an area at the top of
+	  each thread's stack.
+
+if XTENSA_EMULATED_TLS && THREAD_LOCAL_STORAGE
+
+config XTENSA_EMULATED_TLS_SIZE
+	int "Size of the emulated thread-local storage area"
+	range 16 512
+	default 128
+	help
+	  Bytes reserved on each thread's stack for thread-local variables.
+	  Must be a multiple of 16. Each thread stack must have room for the
+	  area.
+
+config XTENSA_EMULATED_TLS_VAR_COUNT
+	int "Maximum number of emulated thread-local variables"
+	range 1 512
+	default 32
+	help
+	  Maximum number of distinct thread-local variables in the image.
+
+endif # XTENSA_EMULATED_TLS && THREAD_LOCAL_STORAGE
 
 endmenu

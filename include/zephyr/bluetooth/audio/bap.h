@@ -183,10 +183,9 @@ extern "C" {
 		.framing = _framing,                                                               \
 		.phy = _phy,                                                                       \
 		.sdu = _sdu,                                                                       \
-		.rtn = _rtn,                                                                       \
 		IF_ENABLED(UTIL_OR(IS_ENABLED(CONFIG_BT_BAP_BROADCAST_SOURCE),                     \
 				   IS_ENABLED(CONFIG_BT_BAP_UNICAST)),                             \
-			   (.latency = _latency,))                                                 \
+			   (.latency = _latency, .rtn = _rtn,))                                   \
 		.pd = _pd,                                                                         \
 	})
 
@@ -268,14 +267,6 @@ struct bt_bap_qos_cfg {
 		uint8_t phy;
 
 		/**
-		 * @brief Retransmission Number
-		 *
-		 * This a recommendation to the controller, and the actual retransmission number
-		 * may be different than this.
-		 */
-		uint8_t rtn;
-
-		/**
 		 * @brief Maximum SDU size
 		 *
 		 * Value range @ref BT_ISO_MIN_SDU to @ref BT_ISO_MAX_SDU.
@@ -290,6 +281,15 @@ struct bt_bap_qos_cfg {
 		 * Not used for the @kconfig{CONFIG_BT_BAP_BROADCAST_SINK} role.
 		 */
 		uint16_t latency;
+		/**
+		 * @brief Retransmission Number
+		 *
+		 * This a recommendation to the controller, and the actual retransmission number
+		 * may be different than this.
+		 *
+		 * Not used for the @kconfig{CONFIG_BT_BAP_BROADCAST_SINK} role.
+		 */
+		uint8_t rtn;
 #endif /*  CONFIG_BT_BAP_BROADCAST_SOURCE || CONFIG_BT_BAP_UNICAST */
 
 		/**
@@ -1448,6 +1448,15 @@ struct bt_bap_unicast_group_param {
 	 */
 	uint8_t packing;
 
+	/**
+	 * @brief Worst-case Sleep Clock Accuracy.
+	 *
+	 * Shall be worst case sleep clock accuracy of all the peripherals.
+	 * If unknown for the peripherals, this shall be set to @ref BT_GAP_SCA_UNKNOWN
+	 * see Core Spec v6.3 vol.4 part E 7.8.97.
+	 */
+	enum bt_gap_sca sca;
+
 #if defined(CONFIG_BT_ISO_TEST_PARAMS) || defined(__DOXYGEN__)
 	/**
 	 * @brief Central to Peripheral flush timeout
@@ -1632,6 +1641,9 @@ struct bt_bap_unicast_group_info {
 	 * @ref BT_ISO_PACKING_SEQUENTIAL or @ref BT_ISO_PACKING_INTERLEAVED.
 	 */
 	uint8_t packing;
+
+	/** @brief Worst-case Sleep Clock Accuracy of the group */
+	enum bt_gap_sca sca;
 
 	/**
 	 * @brief Whether any stream in the group has been connected
@@ -1823,9 +1835,10 @@ struct bt_bap_unicast_client_cb {
 			enum bt_bap_ascs_reason reason);
 
 	/**
-	 * @brief Remote Published Audio Capability (PAC) record discovered
+	 * @brief Remote Published Audio Capability (PAC) record read
 	 *
-	 * Called when a PAC record has been discovered as part of the discovery procedure.
+	 * Called when a PAC record has been read as part of the discovery procedure,
+	 * or the server sends a notification indicating a PAC record change.
 	 *
 	 * The @p codec is only valid while in the callback, so the values must be stored by the
 	 * receiver if future use is wanted.
@@ -2604,6 +2617,7 @@ int bt_bap_scan_delegator_register(struct bt_bap_scan_delegator_cb *cb);
  * @retval 0 Success
  * @retval -EALREADY Already unregistering
  * @retval -EAGAIN Not registered
+ * @retval -EBUSY The stack is calling back for an attribute of the service in another thread
  */
 int bt_bap_scan_delegator_unregister(void);
 

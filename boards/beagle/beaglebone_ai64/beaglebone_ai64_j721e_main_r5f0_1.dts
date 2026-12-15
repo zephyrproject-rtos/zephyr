@@ -16,6 +16,8 @@
 		zephyr,sram = &ddr1;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
+		zephyr,console = &rpmsg0;
+		zephyr,shell-uart = &rpmsg0;
 	};
 
 	cpus {
@@ -26,7 +28,7 @@
 
 	ipc0: ipc {
 		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox1 2>, <&mbox1 3>;
+		mboxes = <&main_mbox1 2>, <&main_mbox1 3>;
 		mbox-names = "tx", "rx";
 	};
 

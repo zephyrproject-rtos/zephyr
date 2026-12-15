@@ -62,10 +62,6 @@ static struct ethernet_capabilities eth_hw_caps[] = {
 #endif
 	EC(ETHERNET_PRIORITY_QUEUES,      "Priority queues"),
 	EC(ETHERNET_HW_FILTERING,         "MAC address filtering"),
-#ifdef CONFIG_NET_DSA
-	EC(ETHERNET_DSA_USER_PORT,        "DSA user port"),
-	EC(ETHERNET_DSA_CONDUIT_PORT,     "DSA conduit port"),
-#endif
 	EC(ETHERNET_TXINJECTION_MODE,     "TX-Injection supported"),
 };
 
@@ -83,6 +79,16 @@ static void print_supported_ethernet_capabilities(
 #ifdef CONFIG_PTP_CLOCK
 	if (net_eth_get_ptp_clock(iface) != NULL) {
 		PR("\t%s\n", "IEEE 1588 PTP clock");
+	}
+#endif
+
+#ifdef CONFIG_NET_DSA
+	if (net_eth_get_dsa_port_type(iface) == DSA_USER_PORT) {
+		PR("\t%s\n", "DSA user port");
+	} else if (net_eth_get_dsa_port_type(iface) == DSA_CONDUIT_PORT) {
+		PR("\t%s\n", "DSA conduit port");
+	} else {
+		/* Not a DSA user or conduit port */
 	}
 #endif
 }
@@ -169,6 +175,7 @@ static void iface_cb(struct net_if *iface, void *user_data)
 {
 	struct net_shell_user_data *data = user_data;
 	const struct shell *sh = data->sh;
+	struct net_linkaddr link_addr;
 	int ret;
 
 	ARG_UNUSED(ret); /* could be unused depending on config */
@@ -218,6 +225,13 @@ static void iface_cb(struct net_if *iface, void *user_data)
 
 	if (!net_if_is_up(iface)) {
 		PR_INFO("Interface is down.\n");
+
+#if defined(CONFIG_NET_ETHERNET_8021X) && defined(CONFIG_NET_SHELL_8021X_SUPPORTED)
+		/* The supplicant may be what keeps the interface down */
+		if (data->user_data == NULL && net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
+			eth_8021x_iface_print(sh, iface);
+		}
+#endif
 
 		/* Show detailed information only when user asks information
 		 * about one specific network interface.
@@ -307,14 +321,21 @@ static void iface_cb(struct net_if *iface, void *user_data)
 #endif /* CONFIG_NET_L2_VIRTUAL */
 
 	net_if_lock(iface);
-	if (net_if_get_link_addr(iface)->len > 0) {
-		PR("Link addr : %s\n",
-		   net_sprint_ll_addr(net_if_get_link_addr(iface)->addr,
-				      net_if_get_link_addr(iface)->len));
-	}
+	link_addr = *net_if_get_link_addr(iface);
 	net_if_unlock(iface);
 
+	if (link_addr.len > 0) {
+		PR("Link addr : %s\n", net_sprint_ll_addr(link_addr.addr, link_addr.len));
+	}
+
 	PR("MTU       : %d\n", net_if_get_mtu(iface));
+
+	if (IS_ENABLED(CONFIG_NET_GSO) && net_if_get_gso_types(iface) != 0U) {
+		PR("GSO       : types=0x%02x, max size=%u, max segments=%u\n",
+		   net_if_get_gso_types(iface), net_if_get_gso_max_size(iface),
+		   net_if_get_gso_max_segs(iface));
+	}
+
 	PR("Flags     : %s\n", iface_flags2str(iface));
 	PR("Device    : %s (%p)\n",
 	   net_if_get_device(iface) ? net_if_get_device(iface)->name : "<?>",
@@ -406,6 +427,10 @@ static void iface_cb(struct net_if *iface, void *user_data)
 			print_phy_link_state(sh, phy_dev);
 		}
 #endif /* CONFIG_ETH_PHY_DRIVER */
+
+#if defined(CONFIG_NET_ETHERNET_8021X) && defined(CONFIG_NET_SHELL_8021X_SUPPORTED)
+		eth_8021x_iface_print(sh, iface);
+#endif
 	}
 #endif /* CONFIG_NET_L2_ETHERNET */
 
@@ -622,8 +647,6 @@ skip_ipv4:
 			   net_sprint_ipv4_addr(&iface->config.dhcpv4.server_id));
 			PR("DHCPv4 requested  : %s\n",
 			   net_sprint_ipv4_addr(&iface->config.dhcpv4.requested_ip));
-			PR("DHCPv4 state      : %s\n",
-			   net_dhcpv4_state_name(iface->config.dhcpv4.state));
 			PR("DHCPv4 attempts   : %d\n",
 			   iface->config.dhcpv4.attempts);
 		}
@@ -894,7 +917,7 @@ static int cmd_net_link_speed(const struct shell *sh, size_t argc, char *argv[])
 	struct net_if *iface;
 	uint16_t speed = 0U;
 	uint16_t flags = 0U;
-	int ret;
+	int ret = 0;
 
 	if (argc < 3) {
 		PR_WARNING("Usage: net iface set_link <index> "

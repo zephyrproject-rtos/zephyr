@@ -3,6 +3,8 @@
 
 add_subdirectory(core)
 
+zephyr_syscall_header(${ZEPHYR_BASE}/include/zephyr/arch/hexagon/error.h)
+
 # Add hexagon-specific include directory
 zephyr_include_directories(include)
 
@@ -22,6 +24,17 @@ set_compiler_property(PROPERTY no_global_merge "")
 # headers to be searched before Zephyr's minimal libc headers, breaking
 # CONFIG_MINIMAL_LIBC builds (ZRESTRICT undefined, conflicting types).
 zephyr_compile_options(--no-default-config)
+
+# Only application code gets HVX. With HVX on, clang turns plain C, such as
+# a large memset, into vector code, and kernel code can run in an ISR or
+# before HVX is set up.
+if(CONFIG_HEXAGON_HVX)
+  get_property(hvx_flags TARGET compiler PROPERTY hexagon_hvx)
+  if(NOT hvx_flags)
+    message(FATAL_ERROR "CONFIG_HEXAGON_HVX needs clang, ${COMPILER} sadly has no HVX support")
+  endif()
+  target_compile_options(app PRIVATE ${hvx_flags})
+endif()
 zephyr_link_libraries(
   -nostartfiles
   --no-default-config

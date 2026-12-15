@@ -6,6 +6,7 @@
 
 #include <arm/armv8-m.dtsi>
 #include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/stm32_adc.h>
 #include <zephyr/dt-bindings/clock/stm32h5_clock.h>
 #include <zephyr/dt-bindings/dma/stm32_dma.h>
 #include <zephyr/dt-bindings/gpio/gpio.h>
@@ -255,10 +256,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB1, 14)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI2_SEL(0)>;
-			dmas = <&gpdma1 2 9 (STM32_DMA_PERIPH_TX | STM32_DMA_16BITS |
-					     STM32_DMA_PRIORITY_HIGH)>,
-			       <&gpdma1 3 8 (STM32_DMA_PERIPH_RX | STM32_DMA_16BITS |
-					     STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&gpdma1 2 9 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>,
+			       <&gpdma1 3 8 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 			dma-names = "tx", "rx";
 			interrupts = <56 0>;
 			status = "disabled";
@@ -285,10 +284,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB1, 15)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI3_SEL(0)>;
-			dmas = <&gpdma1 4 11 (STM32_DMA_PERIPH_TX | STM32_DMA_16BITS |
-					      STM32_DMA_PRIORITY_HIGH)>,
-			       <&gpdma1 5 10 (STM32_DMA_PERIPH_RX | STM32_DMA_16BITS |
-					      STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&gpdma1 4 11 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>,
+			       <&gpdma1 5 10 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 			dma-names = "tx", "rx";
 			interrupts = <57 0>;
 			status = "disabled";
@@ -440,10 +437,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB2, 12)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI1_SEL(0)>;
-			dmas = <&gpdma1 0 7 (STM32_DMA_PERIPH_TX | STM32_DMA_16BITS |
-					     STM32_DMA_PRIORITY_HIGH)>,
-			       <&gpdma1 1 6 (STM32_DMA_PERIPH_RX | STM32_DMA_16BITS |
-					     STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&gpdma1 0 7 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>,
+			       <&gpdma1 1 6 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
 			dma-names = "tx", "rx";
 			interrupts = <55 0>;
 			status = "disabled";
@@ -470,6 +465,11 @@
 			clocks = <&rcc STM32_CLOCK(APB2, 24)>,
 				 <&rcc STM32_SRC_HSI48 USB_SEL(3)>;
 			status = "disabled";
+
+			usb_fs_phy: usb-phy {
+				compatible = "usb-nop-xceiv";
+				#phy-cells = <0>;
+			};
 		};
 
 		gpdma1: dma@40020000 {
@@ -847,11 +847,6 @@
 		compatible = "st,stm32-vddcore";
 		io-channels = <&adc1 6>;
 		status = "disabled";
-	};
-
-	usb_fs_phy: usbphy {
-		compatible = "usb-nop-xceiv";
-		#phy-cells = <0>;
 	};
 
 	smbus1: smbus1 {

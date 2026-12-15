@@ -36,49 +36,42 @@
 	}
 
 /**
- * @brief Initialize an integer control
+ * @brief Register a video control with its device
  *
- * @param ctrl Video control to initialize
- * @param dev Device to which associate this control
- * @param id Control ID to initialize
- * @param range Value range of the control
+ * The driver fills the control fields before calling this function. @c id is mandatory, as well
+ * as the value @c range of integer controls, whose @c step defaults to 1. The @c type and
+ * @c flags of standard controls are derived from @c id. Private controls (from
+ * @c VIDEO_CID_PRIVATE_BASE) keep the @c type set by the driver, @ref VIDEO_CTRL_TYPE_INTEGER by
+ * default. The range of a boolean control is fixed to 0..1 and that of a menu control starts at
+ * 0 with a step of 1. A standard menu control gets its standard @c menu unless the driver sets
+ * one. A menu control whose @c max is left at 0 is sized from its NULL-terminated @c menu; one
+ * sized by the driver may have no @c menu, but a menu it has must cover @c max. An integer menu
+ * control requires @c int_menu and @c max.
+ *
+ * The control is linked in a list, so it must stay in memory for the lifetime of the device.
+ *
+ * @param ctrl Video control to register, with its fields set by the driver
+ * @param dev Device to which this control is associated
  *
  * @retval 0 on success
- * @return Negative error code on failure
+ * @retval -EINVAL if a parameter or a mandatory field is invalid
+ * @retval -ERANGE if the value range is inconsistent with the control type
  */
-int video_init_ctrl(struct video_ctrl *ctrl, const struct device *dev, uint32_t id,
-		    struct video_ctrl_range range);
+int video_register_ctrl(struct video_ctrl *ctrl, const struct device *dev);
 
 /**
- * @brief Initialize a menu control
+ * @brief Register an array of video controls with their device
  *
- * @param ctrl Video control to initialize
- * @param dev Device to which associate this control
- * @param id Control ID to initialize
- * @param def Default index in @p menu
- * @param menu Array of strings in which the control value is the index, NULL terminated
+ * Calls video_register_ctrl() on each control of the array.
  *
- * @retval 0 on success
- * @return Negative error code on failure
- */
-int video_init_menu_ctrl(struct video_ctrl *ctrl, const struct device *dev, uint32_t id,
-			 uint8_t def, const char *const menu[]);
-
-/**
- * @brief Initialize an integer menu control
- *
- * @param ctrl Video control to initialize
- * @param dev Device to which associate this control
- * @param id Control ID to initialize
- * @param def Default index in @p menu
- * @param menu Array of integers in which the control value is the index
- * @param menu_len Number of elements in @p menu
+ * @param ctrls Array of video controls
+ * @param num Number of video controls to register
+ * @param dev Device to which these controls are associated
  *
  * @retval 0 on success
- * @return Negative error code on failure
+ * @return Negative error code of the first failed registration
  */
-int video_init_int_menu_ctrl(struct video_ctrl *ctrl, const struct device *dev, uint32_t id,
-			     uint8_t def, const int64_t menu[], size_t menu_len);
+int video_register_ctrls(struct video_ctrl *ctrls, size_t num, const struct device *dev);
 
 /**
  * @brief Cluster related video controls together
@@ -323,6 +316,63 @@ int video_write_cci_multiregs8(const struct i2c_dt_spec *i2c, const struct video
  */
 int video_write_cci_multiregs16(const struct i2c_dt_spec *i2c, const struct video_reg16 *regs,
 				size_t num_regs);
+
+/** Continuous block of register entries supporting 8-bit or 16-bit address encoded with
+ *  CCI size flags and variable length data
+ */
+struct video_block_reg {
+	/** Starting register address with CCI flags (e.g. VIDEO_REG_ADDR16_DATA8) */
+	uint32_t addr;
+	/** Number of contiguous registers / data bytes */
+	uint16_t num_regs;
+	/** Pointer to array of contiguous data bytes */
+	const uint8_t *data;
+};
+
+/** Macro to initialize a struct video_block_reg element with generic address */
+#define VIDEO_BLOCK_REG(start_addr, ...)                                                           \
+	{                                                                                          \
+		.addr = (start_addr), .num_regs = sizeof((const uint8_t[]){__VA_ARGS__}),          \
+		.data = (const uint8_t[])                                                          \
+		{                                                                                  \
+			__VA_ARGS__                                                                \
+		}                                                                                  \
+	}
+
+/** Macro to initialize a struct video_block_reg element with 8-bit address */
+#define VIDEO_BLOCK_REG8(start_addr, ...)                                                          \
+	{                                                                                          \
+		.addr = (start_addr) | VIDEO_REG_ADDR8_DATA8,                                      \
+		.num_regs = sizeof((const uint8_t[]){__VA_ARGS__}), .data = (const uint8_t[])      \
+		{                                                                                  \
+			__VA_ARGS__                                                                \
+		}                                                                                  \
+	}
+
+/** Macro to initialize a struct video_block_reg element with 16-bit address */
+#define VIDEO_BLOCK_REG16(start_addr, ...)                                                         \
+	{                                                                                          \
+		.addr = (start_addr) | VIDEO_REG_ADDR16_DATA8,                                     \
+		.num_regs = sizeof((const uint8_t[]){__VA_ARGS__}), .data = (const uint8_t[])      \
+		{                                                                                  \
+			__VA_ARGS__                                                                \
+		}                                                                                  \
+	}
+
+/**
+ * @brief Write contiguous blocks starting at generic register addresses using zero-copy.
+ *
+ * The block addresses are the generic address encoding the address size information using the
+ * @ref VIDEO_REG_ADDR16_DATA8 and @ref VIDEO_REG_ADDR8_DATA8.
+ * The values in the block are 8-bit wide.
+ *
+ * @brief i2c Reference to the video device on an I2C bus.
+ * @brief blocks Array of address/values blocks with size structures to write to the device
+ * sequentially.
+ * @brief num_blocks Number of block entries in the table.
+ */
+int video_write_cci_multiblocks_reg(const struct i2c_dt_spec *i2c,
+				    const struct video_block_reg *blocks, size_t num_blocks);
 
 /**
  * @}

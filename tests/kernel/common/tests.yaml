@@ -6,8 +6,16 @@ common:
   min_flash: 32
   min_ram: 32
   timeout: 120
+  # Re-enable on hexagon once the toolchain moves to LLVM 23
+  arch_exclude:
+    - hexagon
 tests:
   kernel.common: {}
+  kernel.common.spin_validate:
+    platform_key: [arch]
+    filter: CONFIG_MP_MAX_NUM_CPUS <= 4
+    extra_configs:
+      - CONFIG_SPIN_VALIDATE=y
   kernel.common.tls:
     # ARCMWDT can't handle THREAD_LOCAL_STORAGE with USERSPACE, see #52570 for details
     filter: >

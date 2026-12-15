@@ -44,6 +44,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h743zi
       - nucleo_h753zi
       - nucleo_l073rz
@@ -59,7 +60,7 @@ tests:
       - nucleo_wl55jc
       - stm32f3_disco
       - stm32h573i_dk
-      - stm32h7_renode_reference_board
+      - stm32h7_renode_reference_platform
       - stm32n6570_dk/stm32n657xx/sb
       - stm32u083c_dk
     extra_args:
@@ -90,9 +91,18 @@ tests:
       - frdm_mcxa156
     integration_platforms:
       - frdm_mcxa156
+  drivers.adc.nxp_aon_lpadc:
+    extra_args:
+      - FILE_SUFFIX="aon_lpadc"
+    min_flash: 32
+    platform_allow:
+      - frdm_mcxl255/mcxl255/cpu0
+      - frdm_mcxl255/mcxl255/cpu1
+    integration_platforms:
+      - frdm_mcxl255/mcxl255/cpu0
   drivers.adc.dma_espressif:
     extra_args:
-      - EXTRA_CONF_FILE="overlay-dma-esp32.conf"
+      - EXTRA_CONF_FILE="dma-esp32.conf"
     depends_on:
       - adc
     platform_allow:

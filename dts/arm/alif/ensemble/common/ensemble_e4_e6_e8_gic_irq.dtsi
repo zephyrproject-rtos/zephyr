@@ -114,6 +114,11 @@
 	interrupts = <GIC_SPI 124 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 };
 
+&spi3 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 129 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
 &lptimer2 {
 	interrupt-parent = <&gic>;
 	interrupts = <GIC_SPI 337 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
@@ -127,4 +132,19 @@
 &eth {
 	interrupt-parent = <&gic>;
 	interrupts = <GIC_SPI 137 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&lpi3c0 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 462 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&ospi0 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 21 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+};
+
+&ospi1 {
+	interrupt-parent = <&gic>;
+	interrupts = <GIC_SPI 22 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 };

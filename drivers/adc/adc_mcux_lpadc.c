@@ -72,6 +72,7 @@ struct mcux_lpadc_config {
 	uint8_t bandgap_input;
 	const struct device *clock_dev;
 	clock_control_subsys_t clock_subsys;
+	clock_control_subsys_t clock_cfg;
 	int32_t ref_supply_val;
 	const struct device *opamp;
 	uint8_t opamp_channel; /* ADC channel index that samples OPAMP output */
@@ -657,18 +658,6 @@ static int mcux_lpadc_read_async(const struct device *dev,
 	enum pm_device_state state;
 	int error;
 
-	/*
-	 * A conversion issued against a suspended converter can never complete:
-	 * SUSPEND runs LPADC_Enable(false), so no watermark interrupt is ever
-	 * raised. Reject the request instead of arming a sequence that only the
-	 * acquisition timeout would eventually clean up. Without device PM the
-	 * state reads back as active, so this costs such a build nothing.
-	 */
-	if ((pm_device_state_get(dev, &state) == 0) && (state != PM_DEVICE_STATE_ACTIVE)) {
-		LOG_ERR("Converter is not active (pm state %d)", state);
-		return -EBUSY;
-	}
-
 	adc_context_lock(&data->ctx, async ? true : false, async);
 
 	/*
@@ -679,6 +668,14 @@ static int mcux_lpadc_read_async(const struct device *dev,
 	if (error != 0) {
 		adc_context_release(&data->ctx, error);
 		return error;
+	}
+
+	/* Runtime-managed devices must be resumed before checking their state. */
+	if ((pm_device_state_get(dev, &state) == 0) && (state != PM_DEVICE_STATE_ACTIVE)) {
+		LOG_ERR("Converter is not active (pm state %d)", state);
+		mcux_lpadc_pm_release(dev);
+		adc_context_release(&data->ctx, -EBUSY);
+		return -EBUSY;
 	}
 
 	error = mcux_lpadc_start_read(dev, sequence);
@@ -1044,10 +1041,17 @@ static int mcux_lpadc_configure_hw(const struct device *dev)
 	int err;
 
 	err = clock_control_configure(config->clock_dev, config->clock_subsys, NULL);
-	if (err && err != -ENOSYS) {
-		/* Real error occurred */
+	if (err != 0 && err != -ENOSYS) {
 		LOG_ERR("Failed to configure clock: %d", err);
 		return err;
+	}
+
+	if (config->clock_cfg != NULL) {
+		err = clock_control_configure(config->clock_dev, config->clock_cfg, NULL);
+		if (err != 0) {
+			LOG_ERR("Failed to configure clock source: %d", err);
+			return err;
+		}
 	}
 
 	LPADC_GetDefaultConfig(&adc_config);
@@ -1087,6 +1091,13 @@ static int mcux_lpadc_configure_hw(const struct device *dev)
 	 * to spin forever on GCC[RDY]. See GitHub issue #105652.
 	 */
 	k_busy_wait(1U);
+#if defined(FSL_FEATURE_LPADC_HAS_CTRL_CALOFSMODE) && FSL_FEATURE_LPADC_HAS_CTRL_CALOFSMODE
+	/* 16-bit offset calibration mode is required for proper auto-calibration
+	 * on parts with CTRL[CALOFSMODE] (e.g. RT266x). Without this, gain
+	 * calibration produces wrong offsets and all conversions return 0.
+	 */
+	LPADC_SetOffsetCalibrationMode(base, kLPADC_OffsetCalibration16bitMode);
+#endif /* FSL_FEATURE_LPADC_HAS_CTRL_CALOFSMODE */
 	LPADC_PrepareAutoCalibration(base);
 	LPADC_FinishAutoCalibration(base);
 #endif /* FSL_FEATURE_LPADC_HAS_CTRL_CALOFS */
@@ -1358,7 +1369,12 @@ static DEVICE_API(adc, mcux_lpadc_driver_api) = {
 					    nxp_references))), (NULL)),				\
 		DT_FOREACH_CHILD(DT_DRV_INST(n), LPADC_BANDGAP_SUPPLY_INIT)			\
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),				\
-		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, name),		\
+		.clock_subsys = (clock_control_subsys_t)COND_CODE_1(				\
+			DT_INST_NODE_HAS_PROP(n, clocks),				\
+			(DT_INST_CLOCKS_CELL(n, name)), (0U)),					\
+		.clock_cfg = (clock_control_subsys_t)COND_CODE_1(				\
+			DT_INST_CLOCKS_HAS_NAME(n, source),					\
+			(DT_INST_CLOCKS_CELL_BY_NAME(n, source, name)), (0U)),			\
 		.ref_supply_val = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, nxp_references),		\
 					      (DT_PHA(DT_DRV_INST(n), nxp_references, vref_mv)),\
 					      (0)),						\

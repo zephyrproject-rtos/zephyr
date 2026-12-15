@@ -32,7 +32,7 @@
 			compatible = "soc-nv-flash";
 			reg = <0x0 DT_SIZE_M(4)>;
 			ranges = <0x0 0x0 DT_SIZE_M(4)>;
-			erase-block-size = <0x10000>;
+			erase-block-size = <0x1000>;
 			write-block-size = <1>;
 			#address-cells = <1>;
 			#size-cells = <1>;

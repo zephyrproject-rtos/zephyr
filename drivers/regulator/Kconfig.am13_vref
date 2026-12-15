@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+config REGULATOR_AM13_VREF
+	bool "TI AM13 SYSCTL based VREF driver"
+	default y
+	depends on DT_HAS_TI_AM13_VREF_ENABLED
+	select SYSCON
+	help
+	  Enable the TI AM13 analog voltage reference driver.
+
+config REGULATOR_AM13_VREF_INIT_PRIORITY
+	int "TI AM13 SYSCTL based driver init priority"
+	default KERNEL_INIT_PRIORITY_DEVICE
+	depends on REGULATOR_AM13_VREF
+	help
+	  Init priority for the TI AM13 analog reference driver.

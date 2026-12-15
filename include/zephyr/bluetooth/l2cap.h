@@ -15,7 +15,7 @@
  * @brief L2CAP
  * @defgroup bt_l2cap L2CAP
  * @since 1.0
- * @version 1.1.0
+ * @version 1.1.2
  * @ingroup bluetooth
  * @{
  */
@@ -304,6 +304,8 @@ struct bt_l2cap_le_chan {
 
 	struct k_work			rx_work;
 	struct k_fifo			rx_queue;
+	/* Calls bt_l2cap_chan_ops.status on behalf of the TX processor */
+	struct k_work			status_work;
 
 	bt_l2cap_chan_state_t		state;
 	/** Remote PSM to be connected */
@@ -529,8 +531,8 @@ struct bt_l2cap_br_chan {
 	struct bt_l2cap_br_endpoint     rx;
 	/** Channel Transmission Endpoint */
 	struct bt_l2cap_br_endpoint     tx;
-	/* For internal use only */
-	atomic_t                        flags[1];
+	/** Channel flags, for internal use only */
+	ATOMIC_DEFINE(flags, 64);
 
 	bt_l2cap_chan_state_t           state;
 	/** Remote PSM to be connected */
@@ -538,6 +540,21 @@ struct bt_l2cap_br_chan {
 	/** Helps match request context during CoC */
 	uint8_t                         ident;
 	bt_security_t                   required_sec_level;
+	/** Send the PDUs automatically flushable, set before connecting. The
+	 *  configuration announces @kconfig{CONFIG_BT_L2CAP_TX_FLUSH_TO} as flush
+	 *  timeout, and once the peer accepted it the Automatic Flush Timeout of
+	 *  the ACL link is set to it, so that the Controller discards the PDUs it
+	 *  could not deliver in time. A peer that proposes another flush timeout
+	 *  gets it, 0xffff for none. The Automatic Flush Timeout applies to the
+	 *  whole link and is set once, by the first flushable channel of the
+	 *  link. A later flushable channel announces that value, and is not
+	 *  flushed if it ends up with another one. The PDUs of the other channels
+	 *  stay non-flushable.
+	 *  Ignored if @kconfig{CONFIG_BT_L2CAP_TX_FLUSH_TO} is 0, if the channel
+	 *  is not in Basic mode, or if the Controller does not support the
+	 *  Non-flushable Packet Boundary Flag.
+	 */
+	bool                            flushable;
 
 	/* Response Timeout eXpired (RTX) timer */
 	struct k_work_delayable	        rtx_work;
@@ -556,6 +573,8 @@ struct bt_l2cap_br_chan {
 	atomic_t                        _pdu_ready_lock;
 	/** @internal List of net bufs not yet sent to lower layer */
 	sys_slist_t                     _pdu_tx_queue;
+	/** @internal Flush Timeout option in milliseconds, 0 for none, 0xffff if not flushed */
+	uint16_t                        _flush_timeout;
 
 #if defined(CONFIG_BT_L2CAP_RET_FC) || defined(__DOXYGEN__)
 	/** @internal Holds the remaining length of current sending buffer */
@@ -887,6 +906,13 @@ struct bt_l2cap_server {
 	int (*accept)(struct bt_conn *conn, struct bt_l2cap_server *server,
 		      struct bt_l2cap_chan **chan);
 
+	/** @brief A link encrypted with a Transient Application Key meets @ref sec_level.
+	 *
+	 *  This does not tell which application supplied the key: a server that has
+	 *  to can check the connection in its accept() callback.
+	 */
+	bool			tak;
+
 	/** @cond INTERNAL_HIDDEN */
 #if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
 	/* References held on this server: one while a connection request for
@@ -1089,14 +1115,20 @@ int bt_l2cap_chan_connect(struct bt_conn *conn, struct bt_l2cap_chan *chan,
  *  Regarding to input parameter, to get details see reference description
  *  to bt_l2cap_chan_connect() API above.
  *
- *  @note For BR/EDR connections, this function does not wait for a signaling buffer. If signaling
- *  buffers are temporarily unavailable, the disconnection request will be retried asynchronously.
- *  The return value 0 indicates that the disconnection process has been successfully initiated,
- *  not that the disconnection request PDU has been sent.
+ *  @note This function does not wait for a signaling buffer. If signaling buffers are
+ *  temporarily unavailable, the disconnection request will be retried asynchronously, except in
+ *  the case of ``-ENOMEM`` below. The return value 0 indicates that the disconnection process has
+ *  been successfully initiated, not that the disconnection request PDU has been sent.
  *
  *  @param chan Channel object.
  *
- *  @return 0 in case of success or negative value in case of error.
+ *  @retval 0 Disconnection initiated.
+ *  @retval -ENOTCONN The channel has no connection.
+ *  @retval -EALREADY A BR/EDR channel is already being disconnected.
+ *  @retval -ENOMEM No buffer for the request of an LE channel that is not connected or that waits
+ *                  for the response to a request of its own. The channel is left as it is: a
+ *                  disconnection in progress continues, and otherwise the call can be repeated
+ *                  once the pending request has completed.
  */
 int bt_l2cap_chan_disconnect(struct bt_l2cap_chan *chan);
 

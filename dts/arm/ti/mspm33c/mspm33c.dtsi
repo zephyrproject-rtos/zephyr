@@ -6,6 +6,7 @@
 #include <arm/armv8-m.dtsi>
 #include <freq.h>
 #include <zephyr/dt-bindings/clock/mspm0_clock.h>
+#include <zephyr/dt-bindings/regulator/mspm0_vref.h>
 
 / {
 	cpus {
@@ -17,6 +18,33 @@
 			reg = <0>;
 			device_type = "cpu";
 			clock-frequency = <DT_FREQ_M(32)>;
+			cpu-power-states = <&run &stop &stdby0 &stdby1>;
+		};
+
+		power-states {
+			run: runsleep {
+				compatible = "zephyr,power-state";
+				power-state-name = "runtime-idle";
+				substate-id = <1>;
+			};
+
+			stop: stop {
+				compatible = "zephyr,power-state";
+				power-state-name = "suspend-to-idle";
+				substate-id = <1>;
+			};
+
+			stdby0: standby0 {
+				compatible = "zephyr,power-state";
+				power-state-name = "standby";
+				substate-id = <1>;
+			};
+
+			stdby1: standby1 {
+				compatible = "zephyr,power-state";
+				power-state-name = "standby";
+				substate-id = <2>;
+			};
 		};
 	};
 
@@ -116,6 +144,68 @@
 			compatible = "mmio-sram";
 		};
 
+		tima0_0: tima0_0@40010000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x40010000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK>;
+			interrupts = <20 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			countera0_0: countera0_0 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <16>;
+				channels = <4>;
+				status = "disabled";
+			};
+
+			pwma0_0: pwma0_0 {
+				compatible = "ti,mspm0-timer-pwm";
+				#pwm-cells = <3>;
+				status = "disabled";
+			};
+		};
+
+		tima0_1: tima0_1@40012000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x40012000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK>;
+			interrupts = <34 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			countera0_1: countera0_1 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <16>;
+				channels = <4>;
+				status = "disabled";
+			};
+
+			pwma0_1: pwma0_1 {
+				compatible = "ti,mspm0-timer-pwm";
+				#pwm-cells = <3>;
+				status = "disabled";
+			};
+		};
+
+		dma0: dma@40020000 {
+			compatible = "ti,mspm0-dma";
+			reg = <0x40020000 0x2000>;
+			interrupts = <43 0>;
+			#dma-cells = <2>;
+			status = "disabled";
+		};
+
+		dma1: dma@40022000 {
+			compatible = "ti,mspm0-dma";
+			reg = <0x40022000 0x2000>;
+			interrupts = <44 0>;
+			#dma-cells = <2>;
+			status = "disabled";
+		};
+
 		fri: syscon@40028000 {
 			compatible = "syscon";
 			reg = <0x40028000 0x2000>;
@@ -148,36 +238,338 @@
 			status = "okay";
 		};
 
-		pinctrl: pin-controller@400f0000 {
+		timg4_0: timg4_0@400c0000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x400c0000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_LFCLK>;
+			interrupts = <21 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			counterg4_0: counterg4_0 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <16>;
+				channels = <2>;
+				status = "disabled";
+			};
+		};
+
+		timg4_1: timg4_1@400c2000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x400c2000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_LFCLK>;
+			interrupts = <22 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			counterg4_1: counterg4_1 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <16>;
+				channels = <2>;
+				status = "disabled";
+			};
+		};
+
+		pinctrl: pin-controller@400cc000 {
 			compatible = "ti,mspm0-pinctrl";
-			reg = <0x400f0000 0x6000>;
+			reg = <0x400cc000 0x2000>;
+
+			gpio_none: gpio_none {
+				pinmux = <0>;
+			};
+		};
+
+		wdt0: wdt0@400d0000 {
+			compatible = "ti,mspm0-watchdog";
+			reg = <0x400d0000 0x2000>;
+			interrupts = <3 0>;
+			clocks = <&ckm MSPM0_CLOCK_LFCLK>;
+			closed-window = <0>;
+			ti,watchdog-reset-action = <1>;
+			status = "disabled";
+		};
+
+		rtc: rtc@400d8000 {
+			compatible = "ti,mspm0-rtc";
+			reg = <0x400d8000 0x2000>;
+			interrupts = <42 0>;
+			alarms-count = <2>;
+			ti,rtc-x;
+			status = "disabled";
+		};
+
+		iwdt: iwdt@400d9300 {
+			compatible = "ti,mspm0-iwdt";
+			reg = <0x400d9300 0x100>;
+			clock-frequency = <32768>;
+			status = "okay";
+		};
+
+		vref0: vref@400e8000 {
+			compatible = "ti,mspm0-vref";
+			reg = <0x400e8000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_BUSCLK>;
+			off-on-delay-us = <350>;
+			regulator-uv = <1400000>;
+			regulator-allowed-modes = <MSPM0_VREF_MODE_NORMAL>,
+						  <MSPM0_VREF_MODE_SHMODE>,
+						  <MSPM0_VREF_MODE_V2I>,
+						  <MSPM0_VREF_MODE_SHMODE_V2I>;
+			ti,clk-div = <0x1>;
+			ti,sample-cycles = <10>;
+			ti,hold-cycles = <40>;
+			status = "disabled";
+		};
+
+		gpioa: gpio@400f0000 {
+			compatible = "ti,mspm0-gpio";
+			reg = <0x400f0000 0x2000>;
+			interrupts = <6 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpiob: gpio@400f2000 {
+			compatible = "ti,mspm0-gpio";
+			reg = <0x400f2000 0x2000>;
+			interrupts = <7 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpioc: gpio@400f4000 {
+			compatible = "ti,mspm0-gpio";
+			reg = <0x400f4000 0x2000>;
+			interrupts = <8 0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		timg4_2: timg4_2@40180000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x40180000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+			interrupts = <35 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			counterg4_2: counterg4_2 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <16>;
+				channels = <2>;
+				status = "disabled";
+			};
+		};
+
+		timg4_3: timg4_3@40182000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x40182000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+			interrupts = <36 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			counterg4_3: counterg4_3 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <16>;
+				channels = <2>;
+				status = "disabled";
+			};
+		};
+
+		timg8_0: timg8_0@40184000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x40184000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+			interrupts = <23 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			counterg8_0: counterg8_0 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <16>;
+				channels = <2>;
+				status = "disabled";
+			};
+		};
+
+		timg8_1: timg8_1@40186000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x40186000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+			interrupts = <37 0>;
+			ti,clk-prescaler = <255>;
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			counterg8_1: counterg8_1 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <16>;
+				channels = <2>;
+				status = "disabled";
+			};
+		};
+
+		timg12_0: timg12_0@40188000 {
+			compatible = "ti,mspm0-timer";
+			reg = <0x40188000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+			interrupts = <24 0>;
+			ti,clk-prescaler = <0>; /* No prescaler */
+			ti,clk-div = <1>;
+			status = "disabled";
+
+			counterg12_0: counterg12_0 {
+				compatible = "ti,mspm0-timer-counter";
+				resolution = <32>;
+				channels = <2>;
+				status = "disabled";
+			};
+		};
+
+		crc: crc@401b2000 {
+			compatible = "ti,mspm0-crcp";
+			reg = <0x401b2000 0x2000>;
+			status = "disabled";
+		};
+
+		unicomm1_0: unicomm1_0@40582000 {
+			compatible = "ti,unicomm";
+			reg = <0x40582000 DT_SIZE_K(8)>;
+			interrupts = <25 0>;
 			#address-cells = <1>;
 			#size-cells = <1>;
 
-			gpioa: gpio@400f0000 {
-				compatible = "ti,mspm0-gpio";
-				reg = <0x400f0000 0x2000>;
-				interrupts = <6 0>;
-				gpio-controller;
-				#gpio-cells = <2>;
+			unicomm1_0_uart: unicomm1_0_uart@40502000 {
+				compatible = "ti,unicomm-uart";
+				reg = <0x40502000 DT_SIZE_K(8)>;
+				interrupts = <25 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_4>;
 				status = "disabled";
 			};
+		};
 
-			gpiob: gpio@400f2000 {
-				compatible = "ti,mspm0-gpio";
-				reg = <0x400f2000 0x2000>;
-				interrupts = <7 0>;
-				gpio-controller;
-				#gpio-cells = <2>;
+		unicomm1_1: unicomm1_1@40584000 {
+			compatible = "ti,unicomm";
+			reg = <0x40584000 DT_SIZE_K(8)>;
+			interrupts = <26 0>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			unicomm1_1_uart: unicomm1_1_uart@40504000 {
+				compatible = "ti,unicomm-uart";
+				reg = <0x40504000 DT_SIZE_K(8)>;
+				interrupts = <26 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_4>;
 				status = "disabled";
 			};
+		};
 
-			gpioc: gpio@400f4000 {
-				compatible = "ti,mspm0-gpio";
-				reg = <0x400f4000 0x2000>;
-				interrupts = <8 0>;
-				gpio-controller;
-				#gpio-cells = <2>;
+		unicomm12: unicomm12@40688000 {
+			compatible = "ti,unicomm";
+			reg = <0x40688000 DT_SIZE_K(8)>;
+			unicomm-fixed-mode;
+			interrupts = <30 0>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			unicomm12_uart: unicomm12_uart@40608000 {
+				compatible = "ti,unicomm-uart";
+				reg = <0x40608000 DT_SIZE_K(8)>;
+				interrupts = <30 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+			};
+		};
+
+		unicomm13_0: unicomm13_0@4068a000 {
+			compatible = "ti,unicomm";
+			reg = <0x4068a000 DT_SIZE_K(8)>;
+			interrupts = <31 0>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			unicomm13_0_uart: unicomm13_0_uart@4060a000 {
+				compatible = "ti,unicomm-uart";
+				reg = <0x4060a000 DT_SIZE_K(8)>;
+				interrupts = <31 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				clk-div = <1>;
+				status = "disabled";
+			};
+		};
+
+		unicomm13_1: unicomm13_1@40780000 {
+			compatible = "ti,unicomm";
+			reg = <0x40780000 DT_SIZE_K(8)>;
+			interrupts = <32 0>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			unicomm13_1_uart: unicomm13_1_uart@40700000 {
+				compatible = "ti,unicomm-uart";
+				reg = <0x40700000 DT_SIZE_K(8)>;
+				interrupts = <32 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				clk-div = <1>;
+				status = "disabled";
+			};
+		};
+
+		unicomm13_2: unicomm13_2@40782000 {
+			compatible = "ti,unicomm";
+			reg = <0x40782000 DT_SIZE_K(8)>;
+			interrupts = <50 0>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			unicomm13_2_uart: unicomm13_2_uart@40702000 {
+				compatible = "ti,unicomm-uart";
+				reg = <0x40702000 DT_SIZE_K(8)>;
+				interrupts = <50 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				clk-div = <1>;
+				status = "disabled";
+			};
+		};
+
+		unicomm13_3: unicomm13_3@40784000 {
+			compatible = "ti,unicomm";
+			reg = <0x40784000 DT_SIZE_K(8)>;
+			interrupts = <51 0>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			unicomm13_3_uart: unicomm13_3_uart@40704000 {
+				compatible = "ti,unicomm-uart";
+				reg = <0x40704000 DT_SIZE_K(8)>;
+				interrupts = <51 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				clk-div = <1>;
+				status = "disabled";
+			};
+		};
+
+		unicomm14: unicomm14@40786000 {
+			compatible = "ti,unicomm";
+			reg = <0x40786000 DT_SIZE_K(8)>;
+			interrupts = <52 0>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			unicomm14_uart: unicomm14_uart@40707000 {
+				compatible = "ti,unicomm-uart";
+				reg = <0x40707000 DT_SIZE_K(8)>;
+				interrupts = <52 0>;
+				clocks = <&ckm MSPM0_CLOCK_MCLK_DIV_2>;
+				clk-div = <1>;
 				status = "disabled";
 			};
 		};

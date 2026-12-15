@@ -11,3 +11,8 @@
 		compatible = "st,stm32l100", "st,stm32l1", "simple-bus";
 	};
 };
+
+/* STM32L100 has no temperature sensor calibration data */
+/delete-node/ &die_temp;
+/delete-node/ &ts_cal1_otp;
+/delete-node/ &ts_cal2_otp;

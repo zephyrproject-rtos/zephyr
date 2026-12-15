@@ -532,6 +532,38 @@ config NET_UDP_OPTIONS_DPLPMTUD_ECHO_MIN_INTERVAL_MS
 	  rate limit caps that reflection. Set to 0 to disable the limit,
 	  e.g. on a server that must answer many distinct probers at once.
 
+config NET_UDP_GSO
+	bool "UDP generic segmentation offload (UDP_SEGMENT) [EXPERIMENTAL]"
+	depends on NET_UDP && NET_NATIVE_IP
+	select NET_GSO
+	select EXPERIMENTAL
+	help
+	  Enable the UDP_SEGMENT socket option and control message. A
+	  socket with a segment size set sends one large buffer as a
+	  series of UDP datagrams of that size, the last one possibly
+	  shorter. The stack builds the IP and UDP headers once for the
+	  whole buffer and splits it after the IP layer, in software or,
+	  if the driver supports it, in hardware.
+
+	  The whole buffer is allocated from the TX buffer pool at once,
+	  so the pool limits the useful buffer size. Each datagram uses
+	  buffers of its own, so with fixed size buffers the last buffer
+	  of each datagram is only partly used. Variable size buffers
+	  (NET_BUF_VARIABLE_DATA_SIZE) give one buffer per datagram.
+
+	  Datagrams split in software wait for ARP one by one. Of a buffer
+	  sent to an IPv4 neighbour that is not resolved yet, only the last
+	  NET_ARP_PENDING_MAX datagrams are sent, as with separate sends.
+
+config NET_UDP_GSO_MAX_SEGMENTS
+	int "Maximum number of datagrams in one UDP_SEGMENT send"
+	depends on NET_UDP_GSO
+	default 64
+	range 2 1024
+	help
+	  A send with UDP_SEGMENT that would create more datagrams than
+	  this fails with EINVAL.
+
 if NET_UDP
 
 module = NET_UDP
@@ -789,6 +821,25 @@ config NET_BUF_TX_COUNT
 	  Each data buffer will occupy CONFIG_NET_BUF_DATA_SIZE + smallish
 	  header (sizeof(struct net_buf)) amount of data.
 
+config NET_PKT_VIEWS
+	bool "Network buffers that share the data of another packet"
+	help
+	  Network buffers without data of their own that point into the data
+	  of another packet, so a part of it can be sent without copying it.
+	  Each view keeps the buffer it points into allocated until the view
+	  is freed. Code that handles a packet built from views must not
+	  write into their data. The users of the views select this option.
+
+config NET_BUF_VIEW_COUNT
+	int "How many view buffers are allocated"
+	default NET_BUF_TX_COUNT
+	range 1 $(UINT16_MAX)
+	depends on NET_PKT_VIEWS
+	help
+	  Each view occupies a buffer header (sizeof(struct net_buf)), its
+	  user data and one pointer, but no data. When all views are in use,
+	  their users fall back to copying the data.
+
 choice NET_PKT_DATA_ALLOC_TYPE
 	prompt "Network packet data allocator type"
 	default NET_BUF_FIXED_DATA_SIZE
@@ -869,6 +920,15 @@ config NET_PKT_CONTROL_BLOCK_SIZE
 	  enabled. If there are already specific control blocks enabled, like
 	  net_pkt_cb_ieee802154, the actual pkt control block size will be the
 	  maximum of them.
+
+config NET_GSO
+	bool
+	depends on NET_NATIVE_IP
+	help
+	  Generic segmentation offload: a network packet can carry a block
+	  of transport payload that is split into several packets just
+	  before the network driver, in software unless the network
+	  interface reports that it can do it.
 
 config NET_HEADERS_ALWAYS_CONTIGUOUS
 	bool
@@ -978,6 +1038,32 @@ config NET_PKT_TIMESTAMP_STACK_SIZE
 	  Set the timestamp thread stack size in bytes. The timestamp
 	  thread waits for timestamped TX frames and calls registered
 	  callbacks.
+
+config NET_PKT_TIMESTAMP_THREAD_PRIO_CUSTOM
+	bool "Customize the TX timestamp thread priority"
+	depends on NET_PKT_TIMESTAMP_THREAD
+	help
+	  The thread runs at K_PRIO_COOP(1) by default. The callbacks it
+	  calls can do substantial work, such as PTP sending a Follow_Up
+	  through the whole network stack, and at that priority no
+	  preemptible thread can run until they finish. Enable this to run
+	  it at NET_PKT_TIMESTAMP_THREAD_PRIO instead.
+
+if NET_PKT_TIMESTAMP_THREAD_PRIO_CUSTOM
+
+config NET_PKT_TIMESTAMP_THREAD_PRIO
+	int "Priority of the TX timestamp thread"
+	default -1
+	help
+	  When timestamp callbacks share state with their protocol thread
+	  without a lock, as PTP and NET_GPTP do, keep this value negative
+	  (cooperative) so that thread cannot preempt a callback.
+
+	  Default thread priority is kept as cooperative, but can be changed to
+	  a preemptive (non-negative) value if no callbacks share state with the
+	  protocol thread without a lock.
+
+endif # NET_PKT_TIMESTAMP_THREAD_PRIO_CUSTOM
 
 config NET_PKT_TXTIME
 	bool "Network packet TX time support"

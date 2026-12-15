@@ -78,6 +78,8 @@ struct wdt_ti_rti_config {
 
 static int wdt_ti_rti_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(options);
 
 	struct wdt_ti_rti_regs *regs = DEV_REGS(dev);
@@ -97,6 +99,8 @@ static int wdt_ti_rti_setup(const struct device *dev, uint8_t options)
 
 static int wdt_ti_rti_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_ti_rti_regs *regs = DEV_REGS(dev);
 
 	regs->DWDCTRL = WDDISABLE_KEY;
@@ -129,6 +133,8 @@ static int wdt_ti_rti_window_size(const struct wdt_window window)
 
 static int wdt_ti_rti_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_ti_rti_config *config = DEV_CFG(dev);
 	struct wdt_ti_rti_data *data = DEV_DATA(dev);
 	struct wdt_ti_rti_regs *regs = DEV_REGS(dev);
@@ -170,6 +176,8 @@ static int wdt_ti_rti_timeout(const struct device *dev, const struct wdt_timeout
 
 static int wdt_ti_rti_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_ti_rti_regs *regs = DEV_REGS(dev);
 
 	if (channel_id != 0) {
@@ -185,6 +193,8 @@ static int wdt_ti_rti_feed(const struct device *dev, int channel_id)
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(interrupts)
 static void wdt_ti_rti_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_ti_rti_data *data = DEV_DATA(dev);
 	struct wdt_ti_rti_regs *regs = DEV_REGS(dev);
 	volatile uint32_t status = regs->WDSTATUS;
@@ -200,6 +210,8 @@ static void wdt_ti_rti_isr(const struct device *dev)
 
 static int wdt_ti_rti_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_ti_rti_config *config = DEV_CFG(dev);
 	struct wdt_ti_rti_regs *regs;
 
@@ -236,7 +248,7 @@ static DEVICE_API(wdt, wdt_ti_rti_api) = {
 	};                                                                                         \
 	static struct wdt_ti_rti_data wdt_ti_rti_data_##i = {};                                    \
                                                                                                    \
-	static struct wdt_ti_rti_config wdt_ti_rti_config_##i = {                                  \
+	static const struct wdt_ti_rti_config wdt_ti_rti_config_##i = {                            \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(i)),                                              \
 		.freq = DT_INST_PROP(i, clock_frequency),                                          \
 		.nmi_supported = DT_INST_IRQ_HAS_IDX(i, 0),					   \

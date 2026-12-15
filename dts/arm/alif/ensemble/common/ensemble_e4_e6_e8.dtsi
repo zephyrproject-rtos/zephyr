@@ -27,6 +27,18 @@
 		status = "disabled";
 	};
 
+	/* Low-power I3C in the HE/VBAT domain; same DW IP as i3c0. */
+	lpi3c0: i3c@43006000 {
+		compatible = "snps,designware-i3c";
+		reg = <0x43006000 0x1000>;
+		#address-cells = <3>;
+		#size-cells = <0>;
+		clocks = <&clockctrl ALIF_LPI3C0_RTSS_HE_CLK>;
+		i3c-scl-hz = <12500000>;
+		i2c-scl-hz = <400000>;
+		status = "disabled";
+	};
+
 	eth: ethernet@48100000 {
 		compatible = "alif,ensemble-eth", "snps,dwmac";
 		reg = <0x48100000 0x2000>;
@@ -49,6 +61,25 @@
 			compatible = "snps,dwmac-ptp-clock";
 			status = "disabled";
 		};
+	};
+
+	spi3: spi@48106000 {
+		compatible = "snps,designware-spi";
+		reg = <0x48106000 0x1000>;
+		clocks = <&clockctrl ALIF_SPI_SYST_HCLK>;
+		clock-frequency = <DT_FREQ_M(200)>;
+		fifo-depth = <16>;
+		max-xfer-size = <32>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	crc1: crc@48108000 {
+		compatible = "alif,crc";
+		reg = <0x48108000 0x1000>;
+		clocks = <&clockctrl ALIF_CRC_SYST_HCLK>;
+		status = "disabled";
 	};
 
 	gpio9: gpio@49009000 {
@@ -154,6 +185,52 @@
 		clocks = <&clockctrl ALIF_UART7_SYST_PCLK>;
 		reg-shift = <2>;
 		current-speed = <115200>;
+		status = "disabled";
+	};
+
+	mram_flash: flash-controller@80000000 {
+		compatible = "alif,mram-flash-controller";
+		reg = <0x80000000 DT_SIZE_K(5632)>;
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		mram: flash@80000000 {
+			compatible = "soc-nv-flash";
+			reg = <0x80000000 DT_SIZE_K(5632)>;
+			ranges = <0x0 0x80000000 DT_SIZE_K(5632)>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			erase-block-size = <4096>;
+			write-block-size = <16>;
+		};
+	};
+
+	ospi0: mspi@83001000 {
+		compatible = "alif,ensemble-ospi", "snps,designware-ssi";
+		reg = <0x83001000 0x1000>, <0x83000000 0x1000>;
+		reg-names = "wrapper", "core";
+		clocks = <&clockctrl ALIF_OSPI0_SYST_ACLK>;
+		clock-frequency = <DT_FREQ_M(400)>;
+		fifo-depth = <256>;
+		packet-data-limit = <65536>;
+		no-clock-stretching;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	ospi1: mspi@83003000 {
+		compatible = "alif,ensemble-ospi", "snps,designware-ssi";
+		reg = <0x83003000 0x1000>, <0x83002000 0x1000>;
+		reg-names = "wrapper", "core";
+		clocks = <&clockctrl ALIF_OSPI1_SYST_ACLK>;
+		clock-frequency = <DT_FREQ_M(400)>;
+		fifo-depth = <256>;
+		packet-data-limit = <65536>;
+		no-clock-stretching;
+		#address-cells = <1>;
+		#size-cells = <0>;
 		status = "disabled";
 	};
 };

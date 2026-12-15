@@ -1,4 +1,5 @@
 # Copyright (c) 2022 Analog Devices Inc.
+# Copyright (c) 2026 Daniel Kampert
 # SPDX-License-Identifier: Apache-2.0
 
 include: sensor-device.yaml
@@ -90,6 +91,23 @@ properties:
       Specify the FIFO watermark level in frame count.
     min: 0
     max: 512
+
+  op-mode:
+    type: int
+    default: 3
+    description: |
+          Operating mode set at init. Also changeable at runtime via
+          SENSOR_ATTR_CONFIGURATION.
+
+          The default is ADXL372_DT_OP_MODE_FULL_BW_MEASUREMENT, because
+          this is the mode the driver has always used. Keeping it as
+          default preserves the behavior of existing boards and
+          applications that do not set this property.
+    enum:
+      - 0 # ADXL372_DT_OP_MODE_STANDBY
+      - 1 # ADXL372_DT_OP_MODE_WAKE_UP
+      - 2 # ADXL372_DT_OP_MODE_INSTANT_ON
+      - 3 # ADXL372_DT_OP_MODE_FULL_BW_MEASUREMENT
 
 examples:
   - |

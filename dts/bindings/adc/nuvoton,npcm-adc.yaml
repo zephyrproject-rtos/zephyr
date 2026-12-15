@@ -1,0 +1,44 @@
+# Copyright (c) 2024 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Nuvoton NPCM delta-sigma ADC (DSADC).
+
+  The channel number selects the input: 0 AVSB, 1 VSB, 2 VCC, 3 VHIF,
+  4 VIN7, 5 VIN5, 6 VIN16, 7 THR16, 8 VIN15, 9 THR15, 10 VIN14, 11 THR14,
+  12 VIN1, 13 THR1, 14 VIN2, 15 THR2, 16 VIN3, 17 VTT, 18 VBAT, 19 TD2P,
+  20 TD1P, 21 TD0P, 22 TD3P and 23 TD4P. VINn, THRn and the temperature
+  diode input on the same pin are alternatives; use only one of them.
+
+compatible: "nuvoton,npcm-adc"
+
+include: [adc-controller.yaml, pinctrl-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+
+  interrupts:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  vref-mv:
+    type: int
+    required: true
+    description: ADC reference voltage in mV.
+
+  channel-count:
+    type: int
+    required: true
+    description: Number of ADC channels.
+
+io-channel-cells:
+  - input

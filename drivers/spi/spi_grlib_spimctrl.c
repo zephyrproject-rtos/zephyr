@@ -100,6 +100,8 @@ static int transceive(const struct device *dev,
 		      const struct spi_buf_set *tx_bufs,
 		      const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cfg *const cfg = dev->config;
 	volatile struct spimctrl_regs *const regs = cfg->regs;
 	struct spi_context *ctx = &SPI_DATA(dev)->ctx;
@@ -151,6 +153,8 @@ static int transceive_async(const struct device *dev,
 
 static int release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	spi_context_unlock_unconditionally(&SPI_DATA(dev)->ctx);
 	return 0;
 }
@@ -192,6 +196,8 @@ static void spim_isr(struct device *dev)
 
 static int init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct cfg *const cfg = dev->config;
 	volatile struct spimctrl_regs *const regs = cfg->regs;
 

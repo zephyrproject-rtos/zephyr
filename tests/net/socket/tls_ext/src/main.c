@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdio.h>
+
 #include <zephyr/logging/log.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_ip.h>
@@ -13,6 +15,8 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 
+#include <mbedtls/platform.h>
+#include <mbedtls/ssl.h>
 #include <mbedtls/x509.h>
 #include <mbedtls/x509_crt.h>
 
@@ -545,6 +549,468 @@ ZTEST(net_socket_tls_api_extension, test_tls_cert_verify_cb_opt_bad_cert)
 {
 	test_tls_cert_verify_cb_opt_common(MBEDTLS_ERR_X509_CERT_VERIFY_FAILED);
 }
+
+struct test_trusted_ca_ctx {
+	unsigned int calls;
+	bool trust_ca;
+};
+
+/* Hands the test CA to the TLS backend as the only candidate signer, in a list
+ * the backend frees, or no candidate at all.
+ */
+static int trusted_ca_cb(void *ctx, mbedtls_x509_crt const *child, mbedtls_x509_crt **candidate_cas)
+{
+	struct test_trusted_ca_ctx *test_ctx = (struct test_trusted_ca_ctx *)ctx;
+	mbedtls_x509_crt *crt;
+	int ret;
+
+	ARG_UNUSED(child);
+
+	test_ctx->calls++;
+	*candidate_cas = NULL;
+
+	if (!test_ctx->trust_ca) {
+		return 0;
+	}
+
+	crt = mbedtls_calloc(1, sizeof(*crt));
+	if (crt == NULL) {
+		return MBEDTLS_ERR_X509_ALLOC_FAILED;
+	}
+
+	mbedtls_x509_crt_init(crt);
+	ret = mbedtls_x509_crt_parse(crt, ca, sizeof(ca));
+	if (ret != 0) {
+		mbedtls_x509_crt_free(crt);
+		mbedtls_free(crt);
+		return ret;
+	}
+
+	*candidate_cas = crt;
+
+	return 0;
+}
+
+/* With tag_ca the client keeps the CA certificate in its security tags, which
+ * the callback has to override.
+ */
+static void test_tls_trusted_ca_cb_opt_common(bool trust_ca, bool tag_ca)
+{
+	/* A tag without a CA certificate, the callback is the only source of one */
+	static const sec_tag_t client_tag_list[] = {
+		CLIENT_CERTIFICATE_TAG,
+	};
+	int server_fd, client_fd, ret;
+	k_tid_t server_thread_id;
+	struct net_sockaddr_in sa;
+	struct test_trusted_ca_ctx ctx = {
+		.calls = 0,
+		.trust_ca = trust_ca,
+	};
+	struct zsock_tls_trusted_ca_cb cb = {
+		.cb = trusted_ca_cb,
+		.ctx = &ctx,
+	};
+
+	server_fd = test_configure_server(&server_thread_id, ZSOCK_TLS_PEER_VERIFY_NONE, false,
+					  !trust_ca);
+	client_fd = test_configure_client(&sa, false, "localhost");
+
+	if (!tag_ca) {
+		ret = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST,
+				       client_tag_list, sizeof(client_tag_list));
+		zassert_ok(ret, "failed to set TLS_SEC_TAG_LIST (%d)", errno);
+	}
+
+	ret = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_TRUSTED_CA_CALLBACK, &cb,
+			       sizeof(cb));
+	zassert_ok(ret, "failed to set TLS_TRUSTED_CA_CALLBACK (%d)", errno);
+
+	ret = zsock_connect(client_fd, (struct net_sockaddr *)&sa, sizeof(sa));
+	zassert_true(ctx.calls > 0, "callback not called");
+	if (trust_ca) {
+		zassert_equal(ret, 0, "failed to connect (%d)", errno);
+	} else {
+		zassert_equal(ret, -1, "connect() should fail");
+		zassert_equal(errno, ECONNABORTED, "invalid errno");
+	}
+
+	test_shutdown(client_fd, server_fd, server_thread_id);
+}
+
+ZTEST(net_socket_tls_api_extension, test_tls_trusted_ca_cb_opt_ok)
+{
+	test_tls_trusted_ca_cb_opt_common(true, false);
+}
+
+ZTEST(net_socket_tls_api_extension, test_tls_trusted_ca_cb_opt_untrusted)
+{
+	test_tls_trusted_ca_cb_opt_common(false, false);
+}
+
+/* The CA certificate of the security tags would accept the server, but with
+ * the callback set it is not used.
+ */
+ZTEST(net_socket_tls_api_extension, test_tls_trusted_ca_cb_opt_tag_ca_ignored)
+{
+	test_tls_trusted_ca_cb_opt_common(false, true);
+}
+
+ZTEST(net_socket_tls_api_extension, test_tls_trusted_ca_cb_opt_invalid)
+{
+	struct zsock_tls_trusted_ca_cb cb = {0};
+	int client_fd, ret;
+
+	client_fd = zsock_socket(NET_PF_INET, NET_SOCK_STREAM, NET_IPPROTO_TLS_1_2);
+	zassert_true(client_fd >= 0, "failed to create client socket (%d)", errno);
+
+	ret = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_TRUSTED_CA_CALLBACK, &cb,
+			       sizeof(cb));
+	zassert_equal(ret, -1, "a NULL callback should be refused");
+	zassert_equal(errno, EINVAL, "invalid errno");
+
+	ret = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_TRUSTED_CA_CALLBACK, &cb,
+			       sizeof(cb) - 1);
+	zassert_equal(ret, -1, "a wrong option length should be refused");
+	zassert_equal(errno, EINVAL, "invalid errno");
+
+	zassert_ok(zsock_close(client_fd));
+}
+
+/*
+ * @brief Wire-level check of the ClientHello sent by a TLS client socket.
+ *
+ * A plain TCP server socket accepts the connection started by a TLS
+ * client socket and reads the first record, which is the ClientHello.
+ * The handshake is never completed; only the server_name extension
+ * (RFC 6066) is inspected.
+ */
+
+#define SNI_TEST_PORT         4243
+#define SNI_TEST_HOSTNAME     "zephyr.example.org"
+#define CLIENT_HELLO_BUF_SIZE 1024
+
+/* Extension type for server_name, RFC 6066 section 3. */
+#define TLS_EXT_SERVER_NAME 0
+
+static uint8_t client_hello_buf[CLIENT_HELLO_BUF_SIZE];
+static size_t client_hello_len;
+static struct k_sem sni_test_sem;
+
+static K_THREAD_STACK_DEFINE(sni_test_stack, STACK_SIZE);
+static struct k_thread sni_test_thread;
+
+/* Receive exactly len bytes, as zsock_recv() may return a partial read.
+ * Returns 0 on success, -1 if the peer closed or an error occurred first.
+ */
+static int recv_all(int fd, uint8_t *buf, size_t len)
+{
+	size_t got = 0;
+
+	while (got < len) {
+		ssize_t r = zsock_recv(fd, buf + got, len - got, 0);
+
+		if (r <= 0) {
+			return -1;
+		}
+		got += (size_t)r;
+	}
+
+	return 0;
+}
+
+static void sni_server_thread_fn(void *arg0, void *arg1, void *arg2)
+{
+	ARG_UNUSED(arg1);
+	ARG_UNUSED(arg2);
+
+	const int listen_fd = POINTER_TO_INT(arg0);
+	size_t record_len;
+	int conn_fd;
+
+	client_hello_len = 0;
+
+	conn_fd = zsock_accept(listen_fd, NULL, NULL);
+	if (conn_fd < 0) {
+		k_sem_give(&sni_test_sem);
+		return;
+	}
+
+	/* Read the full first record: the 5 byte record header, then the
+	 * fragment length it announces.
+	 */
+	if (recv_all(conn_fd, client_hello_buf, 5U) == 0) {
+		record_len = ((size_t)client_hello_buf[3] << 8) | client_hello_buf[4];
+		if (5U + record_len <= sizeof(client_hello_buf) &&
+		    recv_all(conn_fd, client_hello_buf + 5U, record_len) == 0) {
+			client_hello_len = 5U + record_len;
+		}
+	}
+
+	zsock_close(conn_fd);
+	k_sem_give(&sni_test_sem);
+}
+
+/*
+ * Locate the server_name extension in a ClientHello. Returns 1 when the
+ * extension is present, with host_offset and host_len pointing to the
+ * HostName field of the first ServerName entry; 0 when it is absent; and
+ * -EINVAL when the ClientHello cannot be parsed.
+ */
+static int client_hello_get_server_name(const uint8_t *buf, size_t len, size_t *host_offset,
+					size_t *host_len)
+{
+	size_t hs_len, ext_total, pos, end, name_len;
+
+	if (len < 9U || buf[0] != 0x16U || buf[5] != 0x01U) {
+		return -EINVAL;
+	}
+
+	/* Handshake header: length in bytes 6..8. Everything below is
+	 * bounded by the handshake message, itself bounded by the record.
+	 */
+	hs_len = ((size_t)buf[6] << 16) | ((size_t)buf[7] << 8) | buf[8];
+	if (9U + hs_len > len) {
+		return -EINVAL;
+	}
+	end = 9U + hs_len;
+
+	/* ClientHello: legacy_version (2), random (32), session_id,
+	 * cipher_suites, compression_methods, extensions.
+	 */
+	pos = 9U + 2U + 32U;
+	if (pos + 1U > end) {
+		return -EINVAL;
+	}
+	pos += 1U + buf[pos]; /* session_id */
+	if (pos + 2U > end) {
+		return -EINVAL;
+	}
+	pos += 2U + (((size_t)buf[pos] << 8) | buf[pos + 1]); /* cipher_suites */
+	if (pos + 1U > end) {
+		return -EINVAL;
+	}
+	pos += 1U + buf[pos]; /* compression methods */
+	if (pos == end) {
+		return 0; /* no extensions at all */
+	}
+	if (pos + 2U > end) {
+		return -EINVAL;
+	}
+	ext_total = ((size_t)buf[pos] << 8) | buf[pos + 1];
+	pos += 2U;
+	if (pos + ext_total != end) {
+		return -EINVAL;
+	}
+
+	while (pos < end) {
+		size_t ext_type, ext_len;
+
+		if (pos + 4U > end) {
+			return -EINVAL;
+		}
+		ext_type = ((size_t)buf[pos] << 8) | buf[pos + 1];
+		ext_len = ((size_t)buf[pos + 2] << 8) | buf[pos + 3];
+		pos += 4U;
+		if (pos + ext_len > end) {
+			return -EINVAL;
+		}
+		if (ext_type != TLS_EXT_SERVER_NAME) {
+			pos += ext_len;
+			continue;
+		}
+
+		/* ServerNameList: list_length (2), then one or more entries
+		 * of name_type (1) and HostName length (2) + data.
+		 */
+		if (ext_len < 5U || buf[pos + 2] != 0U) {
+			return -EINVAL;
+		}
+		name_len = ((size_t)buf[pos + 3] << 8) | buf[pos + 4];
+		if (5U + name_len > ext_len) {
+			return -EINVAL;
+		}
+		*host_offset = pos + 5U;
+		*host_len = name_len;
+		return 1;
+	}
+
+	return 0;
+}
+
+static void test_client_hello_common(bool set_hostname)
+{
+	struct net_sockaddr_in listen_sa = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SNI_TEST_PORT),
+	};
+	struct net_sockaddr_in connect_sa;
+	size_t host_offset = 0, host_len = 0;
+	int listen_fd;
+	int client_fd;
+	int sem_r;
+	int r;
+
+	client_hello_len = 0;
+	k_sem_init(&sni_test_sem, 0, 1);
+
+	listen_fd = zsock_socket(NET_PF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP);
+	zassert_not_equal(listen_fd, -1, "failed to create listener (%d)", errno);
+
+	r = zsock_bind(listen_fd, (struct net_sockaddr *)&listen_sa, sizeof(listen_sa));
+	zassert_not_equal(r, -1, "failed to bind listener (%d)", errno);
+	r = zsock_listen(listen_fd, 1);
+	zassert_not_equal(r, -1, "failed to listen (%d)", errno);
+
+	client_fd = zsock_socket(NET_PF_INET, NET_SOCK_STREAM, NET_IPPROTO_TLS_1_2);
+	zassert_not_equal(client_fd, -1, "failed to create TLS socket (%d)", errno);
+
+	r = ZSOCK_TLS_PEER_VERIFY_NONE;
+	r = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_PEER_VERIFY, &r, sizeof(r));
+	zassert_not_equal(r, -1, "failed to set TLS_PEER_VERIFY (%d)", errno);
+
+	if (set_hostname) {
+		r = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME,
+				     SNI_TEST_HOSTNAME, sizeof(SNI_TEST_HOSTNAME));
+		zassert_not_equal(r, -1, "failed to set TLS_HOSTNAME (%d)", errno);
+	}
+
+	/* The peer closes the connection instead of completing the
+	 * handshake, so connect() is expected to fail; only the
+	 * ClientHello matters here.
+	 */
+	connect_sa.sin_family = NET_AF_INET;
+	connect_sa.sin_port = net_htons(SNI_TEST_PORT);
+	r = zsock_inet_pton(NET_AF_INET, MY_IPV4_ADDR, &connect_sa.sin_addr.s_addr);
+	zassert_equal(r, 1, "inet_pton() failed (%d)", errno);
+
+	/* No assertions from here until the server thread is joined, so a
+	 * failure cannot leave it blocked in accept() or recv(). Closing
+	 * both sockets before the join unblocks it in any case.
+	 */
+	k_thread_create(&sni_test_thread, sni_test_stack, STACK_SIZE, sni_server_thread_fn,
+			INT_TO_POINTER(listen_fd), NULL, NULL, K_PRIO_PREEMPT(8), 0, K_NO_WAIT);
+
+	(void)zsock_connect(client_fd, (struct net_sockaddr *)&connect_sa, sizeof(connect_sa));
+
+	sem_r = k_sem_take(&sni_test_sem, K_MSEC(TIMEOUT));
+
+	zsock_close(client_fd);
+	zsock_close(listen_fd);
+	k_thread_join(&sni_test_thread, K_FOREVER);
+
+	zassert_equal(sem_r, 0, "server thread did not capture the ClientHello");
+	zassert_not_equal(client_hello_len, 0, "no ClientHello captured");
+
+	r = client_hello_get_server_name(client_hello_buf, client_hello_len, &host_offset,
+					 &host_len);
+	zassert_true(r >= 0, "failed to parse the ClientHello (%d)", r);
+
+	if (set_hostname) {
+		zassert_equal(r, 1, "server_name extension not found");
+		zassert_equal(host_len, sizeof(SNI_TEST_HOSTNAME) - 1,
+			      "unexpected hostname length");
+		zassert_mem_equal(SNI_TEST_HOSTNAME, &client_hello_buf[host_offset], host_len,
+				  "unexpected hostname");
+	} else {
+		zassert_equal(r, 0, "server_name extension sent without hostname");
+	}
+}
+
+ZTEST(net_socket_tls_api_extension, test_client_hello_no_sni)
+{
+	test_client_hello_common(false);
+}
+
+ZTEST(net_socket_tls_api_extension, test_client_hello_with_sni)
+{
+	test_client_hello_common(true);
+}
+
+#if defined(CONFIG_NET_SOCKETS_TEST_SESSION_CACHE)
+int ztls_get_cached_session(int fd, struct mbedtls_ssl_session *session);
+
+/* Connect under the given hostname with session caching on. Peer
+ * verification is off, so that any hostname is accepted. A TLS 1.2 client
+ * caches its session as soon as the handshake is done.
+ */
+static int session_cache_connect(const char *hostname)
+{
+	const int verify = ZSOCK_TLS_PEER_VERIFY_NONE;
+	const int cache = ZSOCK_TLS_SESSION_CACHE_ENABLED;
+	struct net_sockaddr_in sa;
+	int client_fd;
+	int r;
+
+	client_fd = test_configure_client(&sa, false, hostname);
+
+	r = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_PEER_VERIFY, &verify,
+			     sizeof(verify));
+	zassert_not_equal(r, -1, "failed to set TLS_PEER_VERIFY (%d)", errno);
+
+	r = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_SESSION_CACHE, &cache,
+			     sizeof(cache));
+	zassert_not_equal(r, -1, "failed to set TLS_SESSION_CACHE (%d)", errno);
+
+	r = zsock_connect(client_fd, (struct net_sockaddr *)&sa, sizeof(sa));
+	zassert_not_equal(r, -1, "failed to connect as %s (%d)", hostname, errno);
+
+	return client_fd;
+}
+
+static bool session_cached(int client_fd, const char *hostname)
+{
+	mbedtls_ssl_session session;
+	int r;
+
+	r = zsock_setsockopt(client_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, hostname,
+			     strlen(hostname) + 1);
+	zassert_not_equal(r, -1, "failed to set TLS_HOSTNAME (%d)", errno);
+
+	mbedtls_ssl_session_init(&session);
+	r = ztls_get_cached_session(client_fd, &session);
+	mbedtls_ssl_session_free(&session);
+
+	return r == 0;
+}
+
+ZTEST(net_socket_tls_api_extension, test_tls_session_cache_evicts_oldest)
+{
+	k_tid_t server_thread_id = NULL;
+	char hostname[16];
+	int client_fd = -1;
+	int server_fd = -1;
+
+	/* Connect once more than the cache has slots, each time under a new
+	 * hostname. The last session finds the cache full, so it must
+	 * replace the oldest entry, "evict-0", and keep all the newer ones.
+	 */
+	for (int i = 0; i <= CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT; i++) {
+		if (client_fd != -1) {
+			test_shutdown(client_fd, server_fd, server_thread_id);
+		}
+
+		/* The cache orders entries by k_uptime_get(); keep them apart. */
+		k_msleep(10);
+
+		snprintf(hostname, sizeof(hostname), "evict-%d", i);
+		server_fd = test_configure_server(&server_thread_id, ZSOCK_TLS_PEER_VERIFY_NONE,
+						  false, false);
+		client_fd = session_cache_connect(hostname);
+	}
+
+	zexpect_false(session_cached(client_fd, "evict-0"),
+		      "the oldest session was kept in a full cache");
+
+	for (int i = 1; i <= CONFIG_NET_SOCKETS_TLS_MAX_CLIENT_SESSION_COUNT; i++) {
+		snprintf(hostname, sizeof(hostname), "evict-%d", i);
+		zexpect_true(session_cached(client_fd, hostname),
+			     "the session for %s was evicted", hostname);
+	}
+
+	test_shutdown(client_fd, server_fd, server_thread_id);
+}
+#endif /* CONFIG_NET_SOCKETS_TEST_SESSION_CACHE */
 
 static void *setup(void)
 {

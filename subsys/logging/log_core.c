@@ -13,7 +13,6 @@
 #include <zephyr/logging/log_link.h>
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/clock.h>
-#include <zephyr/sys/clock.h>
 #include <zephyr/init.h>
 #include <zephyr/sys/__assert.h>
 #include <zephyr/sys/atomic.h>
@@ -122,6 +121,14 @@ static atomic_t unordered_cnt;
 static uint64_t last_failure_report;
 static struct k_spinlock process_lock;
 static atomic_t process_lock_owner_cpu = ATOMIC_INIT(LOG_NO_CPU_OWNER);
+/*
+ * Thread with a message claimed in log_process(), and thread whose context
+ * flushes the queue in log_panic() while the others must not claim. Threads
+ * rather than CPUs, as a thread keeps what it claimed when it is preempted
+ * or moves to another CPU.
+ */
+static atomic_ptr_t process_owner;
+static atomic_ptr_t panic_owner;
 
 static STRUCT_SECTION_ITERABLE(log_msg_ptr, log_msg_ptr);
 static STRUCT_SECTION_ITERABLE_ALTERNATE(log_mpsc_pbuf, mpsc_pbuf_buffer, log_buffer);
@@ -336,7 +343,13 @@ static uint32_t z_log_init(bool blocking, bool can_sleep)
 		return 0;
 	}
 
-	__ASSERT_NO_MSG(log_backend_count_get() <= LOG_FILTERS_MAX_BACKENDS);
+	if (IS_ENABLED(CONFIG_LOG_RUNTIME_FILTERING)) {
+		/* Each backend needs its own runtime filter slot. */
+		__ASSERT_NO_MSG(log_backend_count_get() <= LOG_FILTERS_MAX_BACKENDS);
+	}
+
+	/* The activation mask has one bit per backend. */
+	__ASSERT_NO_MSG(log_backend_count_get() <= sizeof(mask) * BITS_PER_BYTE);
 
 	if (atomic_inc(&initialized) != 0) {
 		return 0;
@@ -442,6 +455,114 @@ int log_set_timestamp_func(log_timestamp_get_t timestamp_getter, uint32_t freq)
 	return 0;
 }
 
+static inline int log_curr_cpu(void)
+{
+#ifdef CONFIG_SMP
+	return arch_curr_cpu()->id;
+#else
+	return 0;
+#endif
+}
+
+/*
+ * Thread running on this CPU: in an interrupt or an exception the one that
+ * was interrupted, which runs nowhere else meanwhile. NULL on a single CPU,
+ * and before there is a thread, when no other context has to be kept apart.
+ */
+static inline struct k_thread *log_curr_thread(void)
+{
+	return IS_ENABLED(CONFIG_SMP) ? _current : NULL;
+}
+
+/* True while the thread with a message claimed runs on another CPU */
+static bool process_owner_runs_elsewhere(void)
+{
+	const struct k_thread *owner = atomic_ptr_get(&process_owner);
+	unsigned int num_cpus = arch_num_cpus();
+	unsigned int this_cpu = log_curr_cpu();
+
+	if (owner == NULL) {
+		return false;
+	}
+
+	for (unsigned int i = 0; i < num_cpus; i++) {
+		/* Polled without the scheduler lock */
+		volatile k_tid_t *running = &_kernel.cpus[i].current;
+
+		if ((i != this_cpu) && (*running == owner)) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/*
+ * Makes the calling context the only one to claim messages, until the flush
+ * in log_panic() is done. Returns false when another context did that flush
+ * meanwhile.
+ */
+static bool panic_begin(void)
+{
+	struct k_thread *curr;
+	unsigned int key;
+	bool flush = true;
+
+	if (!IS_ENABLED(CONFIG_SMP) || IS_ENABLED(CONFIG_LOG_MODE_IMMEDIATE)) {
+		return true;
+	}
+
+	/* Stay on this CPU; arch_spin_relax() is for use with interrupts locked */
+	key = arch_irq_lock();
+	curr = log_curr_thread();
+	if (curr == NULL) {
+		arch_irq_unlock(key);
+		return true;
+	}
+
+	/* A message that the current thread has claimed stays unfinished */
+	(void)atomic_ptr_cas(&process_owner, curr, NULL);
+
+	if (atomic_ptr_cas(&panic_owner, NULL, curr)) {
+		/*
+		 * No message is claimed on the other CPUs from here on. One
+		 * that a thread is processing there is given the time to be
+		 * finished. A thread that was switched out with a message
+		 * claimed is not waited for, as nothing tells when it runs
+		 * again: the caller has to stop the other CPUs to keep it
+		 * from resuming during the flush.
+		 */
+		while (process_owner_runs_elsewhere()) {
+			arch_spin_relax();
+		}
+	} else if (atomic_ptr_get(&panic_owner) != curr) {
+		/* Another context is flushing: it prints the messages of this one too */
+		while (atomic_ptr_get(&panic_owner) != NULL) {
+			arch_spin_relax();
+		}
+		flush = false;
+	} else {
+		/*
+		 * This context has been here before. The other CPUs may have
+		 * been stopped since, one of them in the middle of a message:
+		 * the wait is not repeated.
+		 */
+	}
+
+	arch_irq_unlock(key);
+
+	return flush;
+}
+
+void log_panic_prepare(void)
+{
+	if (panic_mode) {
+		return;
+	}
+
+	(void)panic_begin();
+}
+
 void z_impl_log_panic(void)
 {
 	if (panic_mode) {
@@ -452,6 +573,10 @@ void z_impl_log_panic(void)
 	 * Forcing initialization of the logger and auto-starting backends.
 	 */
 	(void)z_log_init(true, false);
+
+	if (!panic_begin()) {
+		return;
+	}
 
 	if (IS_ENABLED(CONFIG_LOG_FRONTEND)) {
 		log_frontend_panic();
@@ -474,6 +599,7 @@ void z_impl_log_panic(void)
 
 out:
 	panic_mode = true;
+	(void)atomic_ptr_clear(&panic_owner);
 }
 
 #ifdef CONFIG_USERSPACE
@@ -507,6 +633,7 @@ static bool msg_filter_check(struct log_backend const *backend,
 	/* Accept all non-logging messages. */
 	if (level == LOG_LEVEL_NONE) {
 		return true;
+
 	}
 	if (source_id >= 0) {
 		backend_level = log_filter_get(backend, domain_id, source_id, true);
@@ -519,6 +646,20 @@ static bool msg_filter_check(struct log_backend const *backend,
 
 static void msg_process(union log_msg_generic *msg)
 {
+	uint8_t msg_buf[LOG_COMPRESSED_MSG_TO_STD_MAX_SIZE] __aligned(Z_LOG_MSG_ALIGNMENT);
+
+	if (IS_ENABLED(CONFIG_LOG_SIMPLE_MSG_COMPRESS) &&
+	    msg->log.hdr.desc.type == Z_LOG_MSG_COMPRESSED) {
+		/* Convert compressed log message to standard log message. Use buffer
+		 * allocated on stack since size is known and small.
+		 */
+		union log_msg_generic *generic_msg = (union log_msg_generic *)msg_buf;
+
+		z_log_msg_compressed_to_generic(&msg->compressed, &generic_msg->log);
+		/* Overwrite pointer to the stack buffer with converted message. */
+		msg = generic_msg;
+	}
+
 	STRUCT_SECTION_FOREACH(log_backend, backend) {
 		if (log_backend_is_active(backend) &&
 		    msg_filter_check(backend, msg)) {
@@ -572,9 +713,27 @@ bool z_impl_log_process(void)
 
 	k_timeout_t backoff = K_NO_WAIT;
 	union log_msg_generic *msg;
+	struct k_thread *curr = log_curr_thread();
 
 	if (atomic_get(&backend_attached) == 0) {
 		return false;
+	}
+
+	if (curr != NULL) {
+		atomic_ptr_val_t flusher;
+
+		/*
+		 * A context flushing the queue in log_panic() prints alone.
+		 * The owner is written before the flusher is read and
+		 * log_panic() does the opposite, so one of the two sees the
+		 * other.
+		 */
+		(void)atomic_ptr_set(&process_owner, curr);
+		flusher = atomic_ptr_get(&panic_owner);
+		if ((flusher != NULL) && (flusher != curr)) {
+			(void)atomic_ptr_cas(&process_owner, curr, NULL);
+			return false;
+		}
 	}
 
 	msg = z_log_msg_claim(&backoff);
@@ -583,7 +742,15 @@ bool z_impl_log_process(void)
 		msg_process(msg);
 		z_log_msg_free(msg);
 		atomic_dec(&buffered_cnt);
-	} else if (CONFIG_LOG_PROCESSING_LATENCY_US > 0 && !K_TIMEOUT_EQ(backoff, K_NO_WAIT)) {
+	}
+
+	if (curr != NULL) {
+		/* Unless another thread has claimed a message since */
+		(void)atomic_ptr_cas(&process_owner, curr, NULL);
+	}
+
+	if (msg == NULL && CONFIG_LOG_PROCESSING_LATENCY_US > 0 &&
+	    !K_TIMEOUT_EQ(backoff, K_NO_WAIT)) {
 		/* If backoff is requested, it means that there are pending
 		 * messages but they are too new and processing shall back off
 		 * to allow arrival of newer messages from remote domains.
@@ -677,6 +844,29 @@ static struct log_msg *msg_alloc(struct mpsc_pbuf_buffer *buffer, uint32_t wlen)
 		(CONFIG_LOG_BLOCK_IN_THREAD_TIMEOUT_MS == -1)
 			? K_FOREVER
 			: K_MSEC(CONFIG_LOG_BLOCK_IN_THREAD_TIMEOUT_MS));
+}
+
+void z_log_msg_compressed_commit(struct log_msg_compressed *msg, size_t len)
+{
+	k_timeout_t timeout = (CONFIG_LOG_BLOCK_IN_THREAD_TIMEOUT_MS == -1)
+		? K_FOREVER
+		: K_MSEC(CONFIG_LOG_BLOCK_IN_THREAD_TIMEOUT_MS);
+
+#if !IS_ENABLED(ARCH_DOUBLE_WORD_32BIT_ALIGNMENT) && defined(CONFIG_LOG_TIMESTAMP_64BIT)
+	/* Timestamp is only 32 bit aligned so we need to copy it as double word
+	 * instruction would fail.
+	 */
+	log_timestamp_t timestamp = z_log_timestamp();
+
+	memcpy(&msg->timestamp, &timestamp, sizeof(msg->timestamp));
+#else
+	msg->timestamp = z_log_timestamp();
+#endif
+	if (mpsc_pbuf_write_data(&log_buffer, (const uint32_t *)msg, len, timeout) == 0) {
+		z_log_msg_post_finalize();
+	} else {
+		z_log_dropped(false);
+	}
 }
 
 static inline bool process_lock_required_for_clean_output(int owner_cpu, int curr_cpu)

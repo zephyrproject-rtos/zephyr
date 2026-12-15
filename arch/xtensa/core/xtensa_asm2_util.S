@@ -161,6 +161,14 @@ _high_restore_done:
  */
 .global _restore_context
 _restore_context:
+#if defined(CONFIG_XTENSA_LIBC) && !defined(CONFIG_XTENSA_LIBC_DYNAMIC_REENT)
+	/* Update the reentrancy pointer for the new current thread */
+	rsr   a6, ZSR_CPU
+	l32i  a6, a6, ___cpu_t_current_OFFSET
+	addi  a6, a6, _thread_offset_to_reent
+	movi  a7, _reent_ptr
+	s32i  a6, a7, 0
+#endif
 	call0 xtensa_restore_high_regs
 
 	l32i a0, a1, ___xtensa_irq_bsa_t_pc_OFFSET
@@ -197,9 +205,9 @@ _restore_ps_after:
 	FPU_REG_RESTORE
 #endif
 
-#if defined(CONFIG_XTENSA_EAGER_HIFI_SHARING)
-.extern _xtensa_hifi_load
-	call0 _xtensa_hifi_load
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING)
+.extern _xtensa_cp_load
+	call0 _xtensa_cp_load
 #endif
 
 	ODD_REG_RESTORE a0, a1
@@ -346,12 +354,12 @@ __switch_swap_same_domain:
 	movi a0, _switch_restore_pc
 	s32i a0, a1, ___xtensa_irq_bsa_t_pc_OFFSET
 
-#if defined(CONFIG_XTENSA_EAGER_HIFI_SHARING)
-	call0 _xtensa_hifi_save
-#elif defined(CONFIG_XTENSA_LAZY_HIFI_SHARING)
-	/* Disable HiFi sharing */
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING)
+	call0 _xtensa_cp_save
+#elif defined(CONFIG_XTENSA_LAZY_CP_SHARING)
+	/* Disable the shared coprocessor */
 	rsr a6, CPENABLE
-	movi a7, ~(1 << XCHAL_CP_ID_AUDIOENGINELX)
+	movi a7, ~(1 << XTENSA_CP_ID)
 	and a6, a6, a7
 	wsr a6, CPENABLE
 #endif
