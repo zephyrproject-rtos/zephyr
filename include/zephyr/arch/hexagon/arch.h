@@ -82,13 +82,20 @@ static inline void arch_nop(void)
 	__asm__ volatile("nop");
 }
 
-#ifdef CONFIG_USERSPACE
+#if defined(CONFIG_USERSPACE) || defined(CONFIG_THREAD_STACK_MEM_MAPPED)
 /*
- * A user thread's stack is mapped U=1 in whole MMU pages, so it must
- * not share a page with anything else.
+ * User and mapped stacks are mapped in whole MMU pages, so they must not
+ * share a page with anything else.
  */
 #define ARCH_THREAD_STACK_OBJ_ALIGN(size)   CONFIG_MMU_PAGE_SIZE
 #define ARCH_THREAD_STACK_SIZE_ADJUST(size) ROUND_UP((size), CONFIG_MMU_PAGE_SIZE)
+#endif
+
+#ifdef CONFIG_THREAD_STACK_MEM_MAPPED
+#define ARCH_KERNEL_STACK_OBJ_ALIGN CONFIG_MMU_PAGE_SIZE
+#endif
+
+#ifdef CONFIG_USERSPACE
 
 /* Memory partition attributes for userspace support */
 typedef uint32_t k_mem_partition_attr_t;

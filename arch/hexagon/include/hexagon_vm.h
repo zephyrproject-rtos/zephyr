@@ -55,6 +55,9 @@
 /* GSR.CAUSE of a stack-limit exception */
 #define HEXAGON_CAUSE_STACK_LIMIT 0x27
 
+/* GSR.CAUSE HVM raises for an access with no translation */
+#define HEXAGON_CAUSE_PAGE_FAULT 0x22
+
 /* Max VCPUs the HVM loader gives a guest */
 #define HEXAGON_VM_MAX_VCPUS 4U
 
