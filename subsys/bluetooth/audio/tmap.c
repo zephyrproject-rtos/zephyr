@@ -45,7 +45,6 @@ BUILD_ASSERT(!(IS_ENABLED(CONFIG_BT_TMAP_UMS_SUPPORTED) &&
 
 static uint16_t tmap_role;
 static const struct bt_tmap_cb *cb;
-static bool tmas_found;
 
 static struct bt_uuid_16 uuid[CONFIG_BT_MAX_CONN] = {BT_UUID_INIT_16(0)};
 static struct bt_gatt_discover_params discover_params[CONFIG_BT_MAX_CONN];
@@ -100,22 +99,23 @@ static uint8_t discover_func(struct bt_conn *conn, const struct bt_gatt_attr *at
 	uint8_t conn_id = bt_conn_index(conn);
 
 	if (!attr) {
-		(void)memset(params, 0, sizeof(*params));
-		if (!tmas_found) {
-			/* TMAS not found on peer */
-			if (cb->discovery_complete) {
-				cb->discovery_complete(0, conn, BT_ATT_ERR_ATTRIBUTE_NOT_FOUND);
-			}
+		if (!bt_uuid_cmp(discover_params[conn_id].uuid, BT_UUID_TMAS)) {
+			LOG_DBG("TMAS not found on peer");
+		} else {
+			LOG_DBG("TMAP Role characteristic not found on peer");
 		}
 
-		tmas_found = false;
+		(void)memset(params, 0, sizeof(*params));
+
+		if (cb->discovery_complete) {
+			cb->discovery_complete(0, conn, BT_ATT_ERR_ATTRIBUTE_NOT_FOUND);
+		}
 
 		return BT_GATT_ITER_STOP;
 	}
 
 	if (!bt_uuid_cmp(discover_params[conn_id].uuid, BT_UUID_TMAS)) {
 		LOG_DBG("Discovered TMAS\n");
-		tmas_found = true;
 		memcpy(&uuid[conn_id], BT_UUID_GATT_TMAPR, sizeof(uuid[conn_id]));
 		discover_params[conn_id].uuid = &uuid[conn_id].uuid;
 		discover_params[conn_id].start_handle = attr->handle + 1;
@@ -125,18 +125,23 @@ static uint8_t discover_func(struct bt_conn *conn, const struct bt_gatt_attr *at
 		err = bt_gatt_discover(conn, &discover_params[conn_id]);
 		if (err != 0) {
 			LOG_DBG("Discover failed (err %d)\n", err);
+			if (cb->discovery_complete) {
+				cb->discovery_complete(0, conn, BT_ATT_ERR_UNLIKELY);
+			}
 		}
 	} else if (!bt_uuid_cmp(discover_params[conn_id].uuid, BT_UUID_GATT_TMAPR)) {
-		/* Use 0 for now, will expand later */
 		read_params[conn_id].func = tmap_char_read;
 		read_params[conn_id].handle_count = 1u;
 		read_params[conn_id].single.handle = bt_gatt_attr_value_handle(attr);
 		read_params[conn_id].single.offset = 0;
 
 		/* Discovered TMAP Role characteristic - read value */
-		err = bt_gatt_read(conn, &read_params[0]);
+		err = bt_gatt_read(conn, &read_params[conn_id]);
 		if (err != 0) {
 			LOG_DBG("Could not read peer TMAP Role");
+			if (cb->discovery_complete) {
+				cb->discovery_complete(0, conn, BT_ATT_ERR_UNLIKELY);
+			}
 		}
 	} else {
 		return BT_GATT_ITER_CONTINUE;
@@ -233,7 +238,6 @@ int bt_tmap_register(enum bt_tmap_role role)
 	}
 
 	tmap_role = role;
-	tmas_found = false;
 
 	return 0;
 }
