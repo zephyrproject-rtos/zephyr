@@ -1,0 +1,13 @@
+﻿sample:
+  name: Vendor-specific USB Host
+tests:
+  sample.usb.vendor_specific_host:
+    tags:
+      - usb
+      - vendor
+    platform_allow:
+      - ek_ra8m2/r7ka8m2jflcac/cm85
+      - ek_ra8p1/r7ka8p1kflcac/cm85
+    integration_platforms:
+      - ek_ra8m2/r7ka8m2jflcac/cm85
+      - ek_ra8p1/r7ka8p1kflcac/cm85
