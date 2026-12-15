@@ -20,4 +20,5 @@ supported:
   - counter
   - gpio
   - pwm
+  - tach
   - watchdog

@@ -8,6 +8,7 @@
 
 /* Macros for device tree declarations of npcm soc family */
 #include <zephyr/dt-bindings/clock/npcm_clock.h>
+#include <zephyr/dt-bindings/sensor/npcm_tach.h>
 #include <freq.h>
 
 / {
@@ -389,6 +390,27 @@
 			interrupts = <12 3>;
 			t0-out = <&wui_t0out>;
 			nuvoton,scfg = <&scfg>;
+		};
+
+		tach1: tach@400e1000 {
+			compatible = "nuvoton,npcm-tach";
+			reg = <0x400e1000 0x2000>;
+			clocks = <&pcc NPCM_CLOCK_MFT1>;
+			status = "disabled";
+		};
+
+		tach2: tach@400e3000 {
+			compatible = "nuvoton,npcm-tach";
+			reg = <0x400e3000 0x2000>;
+			clocks = <&pcc NPCM_CLOCK_MFT2>;
+			status = "disabled";
+		};
+
+		tach3: tach@400e5000 {
+			compatible = "nuvoton,npcm-tach";
+			reg = <0x400e5000 0x2000>;
+			clocks = <&pcc NPCM_CLOCK_MFT3>;
+			status = "disabled";
 		};
 	};
 };
