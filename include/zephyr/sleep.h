@@ -102,10 +102,12 @@ __syscall k_ticks_t k_sleep_ticks(k_timeout_t timeout);
 static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_ms(k_ticks_t ticks)
 {
 	uint32_t t = (uint32_t)ticks;
+	uint32_t ms;
 
 	/* a split is not worth narrowing for where 64 bit division is cheap */
 	if (IS_ENABLED(CONFIG_64BIT) && !Z_SLEEP_IS_SIMPLE(MSEC_PER_SEC)) {
-		return (int32_t)MIN(k_ticks_to_ms_ceil64(t), (uint64_t)INT32_MAX);
+		ms = (uint32_t)MIN(k_ticks_to_ms_ceil64(t), (uint64_t)INT32_MAX);
+		return (int32_t)ms;
 	}
 
 	if (Z_SLEEP_MAX_TICKS(MSEC_PER_SEC) < (uint64_t)INT32_MAX &&
@@ -115,20 +117,24 @@ static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_ms(k_ticks_t ticks)
 
 	/* a whole number of ticks per millisecond, 1:1 included */
 	if (Z_SLEEP_TICK_HZ % MSEC_PER_SEC == 0) {
-		return (int32_t)DIV_ROUND_UP(t, z_tmcvt_divisor(Z_SLEEP_TICK_HZ, MSEC_PER_SEC));
+		ms = DIV_ROUND_UP(t, z_tmcvt_divisor(Z_SLEEP_TICK_HZ, MSEC_PER_SEC));
+		return (int32_t)ms;
 	}
 
 	/* a whole number of milliseconds per tick */
 	if (MSEC_PER_SEC % Z_SLEEP_TICK_HZ == 0) {
-		return (int32_t)(t * z_tmcvt_divisor(MSEC_PER_SEC, Z_SLEEP_TICK_HZ));
+		ms = t * z_tmcvt_divisor(MSEC_PER_SEC, Z_SLEEP_TICK_HZ);
+		return (int32_t)ms;
 	}
 
 	if (Z_SLEEP_NO_OVERFLOW(MSEC_PER_SEC)) {
-		return (int32_t)Z_SLEEP_SPLIT(t, MSEC_PER_SEC);
+		ms = Z_SLEEP_SPLIT(t, MSEC_PER_SEC);
+		return (int32_t)ms;
 	}
 
 	/* tick rate too high to be scaled in 32 bits at all */
-	return (int32_t)MIN(k_ticks_to_ms_ceil64(t), (uint64_t)INT32_MAX);
+	ms = (uint32_t)MIN(k_ticks_to_ms_ceil64(t), (uint64_t)INT32_MAX);
+	return (int32_t)ms;
 }
 
 /* Microseconds need one step more than milliseconds: a remainder times
@@ -144,17 +150,21 @@ static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_us_split(uint32_t t)
 	uint32_t q = rem / Z_SLEEP_TICK_HZ;
 	uint32_t r = rem % Z_SLEEP_TICK_HZ;
 
-	return (int32_t)(sec * USEC_PER_SEC + q * USEC_PER_MSEC +
-			 DIV_ROUND_UP(r * USEC_PER_MSEC, Z_SLEEP_TICK_HZ));
+	uint32_t us = sec * USEC_PER_SEC + q * USEC_PER_MSEC +
+		      DIV_ROUND_UP(r * USEC_PER_MSEC, Z_SLEEP_TICK_HZ);
+
+	return (int32_t)us;
 }
 
 static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_us(k_ticks_t ticks)
 {
 	uint32_t t = (uint32_t)ticks;
+	uint32_t us;
 
 	/* a split is not worth narrowing for where 64 bit division is cheap */
 	if (IS_ENABLED(CONFIG_64BIT) && !Z_SLEEP_IS_SIMPLE(USEC_PER_SEC)) {
-		return (int32_t)MIN(k_ticks_to_us_ceil64(t), (uint64_t)INT32_MAX);
+		us = (uint32_t)MIN(k_ticks_to_us_ceil64(t), (uint64_t)INT32_MAX);
+		return (int32_t)us;
 	}
 
 	if (Z_SLEEP_MAX_TICKS(USEC_PER_SEC) < (uint64_t)INT32_MAX &&
@@ -164,16 +174,19 @@ static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_us(k_ticks_t ticks)
 
 	/* a whole number of ticks per microsecond, 1:1 included */
 	if (Z_SLEEP_TICK_HZ % USEC_PER_SEC == 0) {
-		return (int32_t)DIV_ROUND_UP(t, z_tmcvt_divisor(Z_SLEEP_TICK_HZ, USEC_PER_SEC));
+		us = DIV_ROUND_UP(t, z_tmcvt_divisor(Z_SLEEP_TICK_HZ, USEC_PER_SEC));
+		return (int32_t)us;
 	}
 
 	/* a whole number of microseconds per tick */
 	if (USEC_PER_SEC % Z_SLEEP_TICK_HZ == 0) {
-		return (int32_t)(t * z_tmcvt_divisor(USEC_PER_SEC, Z_SLEEP_TICK_HZ));
+		us = t * z_tmcvt_divisor(USEC_PER_SEC, Z_SLEEP_TICK_HZ);
+		return (int32_t)us;
 	}
 
 	if (Z_SLEEP_NO_OVERFLOW(USEC_PER_SEC)) {
-		return (int32_t)Z_SLEEP_SPLIT(t, USEC_PER_SEC);
+		us = Z_SLEEP_SPLIT(t, USEC_PER_SEC);
+		return (int32_t)us;
 	}
 
 	if (Z_SLEEP_NO_OVERFLOW(USEC_PER_MSEC)) {
@@ -181,7 +194,8 @@ static ALWAYS_INLINE int32_t z_sleep_ticks_to_int32_us(k_ticks_t ticks)
 	}
 
 	/* tick rate too high to be scaled in 32 bits at all */
-	return (int32_t)MIN(k_ticks_to_us_ceil64(t), (uint64_t)INT32_MAX);
+	us = (uint32_t)MIN(k_ticks_to_us_ceil64(t), (uint64_t)INT32_MAX);
+	return (int32_t)us;
 }
 
 /** @endcond */
