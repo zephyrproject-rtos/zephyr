@@ -6,19 +6,44 @@
 
 /**
  * @file
- * @brief Hexagon MMU state held in kernel objects
- *
- * Private to the translation backend in arch/hexagon/core/mmu.c.
+ * @brief Hexagon MMU page table usage and state held in kernel objects
  */
 
 #ifndef ZEPHYR_INCLUDE_ARCH_HEXAGON_MMU_H_
 #define ZEPHYR_INCLUDE_ARCH_HEXAGON_MMU_H_
 
-#if !defined(_ASMLANGUAGE) && defined(CONFIG_USERSPACE)
+#ifndef _ASMLANGUAGE
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/sys/util.h>
+
+/** @brief Page table usage, see CONFIG_HEXAGON_MMU_TABLE_STATS. */
+struct hexagon_mmu_table_stats {
+	/** Memory domain tables in use, of CONFIG_HEXAGON_MAX_MEM_DOMAINS */
+	uint32_t domain_tables;
+	/** Peak of domain_tables */
+	uint32_t domain_tables_peak;
+	/** Private domain L2 tables in use, of CONFIG_HEXAGON_MMU_DOMAIN_L2_TABLES */
+	uint32_t domain_l2_tables;
+	/** Peak of domain_l2_tables */
+	uint32_t domain_l2_tables_peak;
+	/** Device L2 tables in use, of CONFIG_HEXAGON_MMU_DEVICE_L2_TABLES, never freed */
+	uint32_t device_l2_tables;
+	/** 4MB device blocks mapped because no device L2 table was left */
+	uint32_t device_fallback_blocks;
+};
+
+/**
+ * @brief Get page table usage.
+ *
+ * Read without locking.
+ *
+ * @param stats Filled with the current usage.
+ */
+void hexagon_mmu_table_stats_get(struct hexagon_mmu_table_stats *stats);
+
+#ifdef CONFIG_USERSPACE
 
 struct k_thread;
 struct hexagon_domain_table;
@@ -38,6 +63,8 @@ struct arch_mem_domain {
 	bool stale;
 };
 
-#endif /* !_ASMLANGUAGE && CONFIG_USERSPACE */
+#endif /* CONFIG_USERSPACE */
+
+#endif /* !_ASMLANGUAGE */
 
 #endif /* ZEPHYR_INCLUDE_ARCH_HEXAGON_MMU_H_ */
