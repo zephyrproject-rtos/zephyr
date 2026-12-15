@@ -114,8 +114,9 @@ only, at :kconfig:option:`CONFIG_HEXAGON_H2_KERNEL_BASE`.
 instead.
 
 :kconfig:option:`CONFIG_DEMAND_PAGING` is supported. HVM page tables have no dirty bit, so pages
-are paged in read-only and the first write marks them dirty. HVM has no accessed bit either, so
-resident pages always count as accessed.
+are paged in read-only and the first write marks them dirty. HVM has no accessed bit either.
+:kconfig:option:`CONFIG_HEXAGON_MMU_ACCESSED` emulates it by revoking access to a page when the
+bit is cleared, so the next access faults and sets it again.
 
 Userspace
 *********
