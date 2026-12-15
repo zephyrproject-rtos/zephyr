@@ -946,7 +946,7 @@ static int dma_xilinx_axi_dma_configure(const struct device *dev, uint32_t chann
 			XILINX_AXI_DMA_SG_DESCRIPTOR_APP0_CHECKSUM_OFFLOAD_NONE;
 		break;
 	default:
-		LOG_ERR("Linked channel invalid! Valid values: %u for full ethernt checksum "
+		LOG_ERR("Linked channel invalid! Valid values: %u for full ethernet checksum "
 			"offloading %u for no checksum offloading!",
 			XILINX_AXI_DMA_LINKED_CHANNEL_FULL_CSUM_OFFLOAD,
 			XILINX_AXI_DMA_LINKED_CHANNEL_NO_CSUM_OFFLOAD);
