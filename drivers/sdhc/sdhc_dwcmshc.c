@@ -80,16 +80,6 @@ int sdhc_dwcmshc_set_io(const struct device *dev, struct sdhc_io *ios)
 
 int sdhc_dwcmshc_get_card_present(const struct device *dev)
 {
-	const struct sdhc_dwcmshc_host_config *config = sdhc_dwcmshc_get_config(dev);
-
-	if (config->non_removable) {
-		return 1;
-	}
-
-	if ((config->ops != NULL) && (config->ops->get_card_present != NULL)) {
-		return config->ops->get_card_present(dev);
-	}
-
 	return sdhc_standard_get_card_present(dev);
 }
 

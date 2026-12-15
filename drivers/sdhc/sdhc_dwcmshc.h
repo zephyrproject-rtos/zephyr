@@ -42,8 +42,6 @@ struct sdhc_dwcmshc_ops {
 	int (*init)(const struct device *dev);
 	/* Optional post-IO callback invoked after standard host controls are updated. */
 	int (*set_ios_post)(const struct device *dev, const struct sdhc_io *ios);
-	/* Optional platform-specific card detection override (e.g. GPIO CD). */
-	int (*get_card_present)(const struct device *dev);
 	/* Optional platform-specific register dump used after request failures. */
 	void (*dump_regs)(const struct device *dev, const char *reason);
 };
@@ -88,6 +86,6 @@ int sdhc_dwcmshc_get_card_present(const struct device *dev);
 int sdhc_dwcmshc_execute_tuning(const struct device *dev);
 int sdhc_dwcmshc_card_busy(const struct device *dev);
 int sdhc_dwcmshc_get_host_props(const struct device *dev, struct sdhc_host_props *props);
-int sdhc_dwcmshc_set_timing(const struct device *dev, enum sdhc_timing_mode timing)
+int sdhc_dwcmshc_set_timing(const struct device *dev, enum sdhc_timing_mode timing);
 
 #endif /* ZEPHYR_DRIVERS_SDHC_SDHC_DWCMSHC_H_ */
