@@ -13,6 +13,7 @@ common:
 tests:
   bootloader.mcuboot:
     platform_allow:
+      - frdm_imxrt1152
       - frdm_k22f
       - frdm_k64f
       - frdm_k82f
