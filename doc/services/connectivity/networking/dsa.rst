@@ -33,6 +33,9 @@ The switch interfaces are also exposed as standard ethernet interfaces in zephyr
 The one connected to conduit port work as CPU port, and the others for user purpose
 work as user ports.
 
+A user port without a MAC address of its own, for example from ``local-mac-address`` or
+``zephyr,random-mac-address``, takes the one of the conduit when its interface is started.
+
 Switch tagging protocols
 ************************
 

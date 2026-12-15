@@ -334,6 +334,8 @@ Libraries / Subsystems
     request without ``kid context`` is matched to a context that has an ID Context.
   * CoAP server: with :kconfig:option:`CONFIG_COAP_OSCORE`, a resource handler that returns
     ``-EACCES`` is now answered with 4.01 (Unauthorized). Such a request got no reply before.
+  * DSA: A user port without a MAC address of its own takes the one of the conduit, so that a
+    board does not have to give each port of a switch an address.
 
   * Ethernet bridge
 

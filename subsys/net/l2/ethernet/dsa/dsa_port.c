@@ -192,8 +192,46 @@ static int dsa_get_config(const struct device *dev,
 	return dsa_switch_ctx->dapi->get_config(dev, type, config);
 }
 
+/* Done at start, as the conduit can be initialized after the port */
+static void dsa_port_inherit_mac(struct dsa_switch_context *dsa_switch_ctx, struct net_if *iface)
+{
+	const struct net_linkaddr *addr = net_if_get_link_addr(iface);
+	const struct net_linkaddr *conduit_addr;
+	int ret;
+
+	if (addr->len == NET_ETH_ADDR_LEN &&
+	    net_eth_is_addr_valid((struct net_eth_addr *)addr->addr)) {
+		return;
+	}
+
+	if (dsa_switch_ctx->iface_conduit == NULL) {
+		return;
+	}
+
+	conduit_addr = net_if_get_link_addr(dsa_switch_ctx->iface_conduit);
+	if (conduit_addr->len != NET_ETH_ADDR_LEN) {
+		return;
+	}
+
+	ret = net_if_set_link_addr(iface, conduit_addr->addr, conduit_addr->len, NET_LINK_ETHERNET);
+	if (ret < 0) {
+		LOG_ERR("Cannot set the MAC address of the conduit on iface %d (%d)",
+			net_if_get_by_iface(iface), ret);
+	}
+}
+
+static int dsa_port_start(const struct device *dev, struct net_if *iface)
+{
+	struct dsa_switch_context *dsa_switch_ctx = dev->data;
+
+	dsa_port_inherit_mac(dsa_switch_ctx, iface);
+
+	return 0;
+}
+
 DEVICE_API(ethernet, dsa_eth_api) = {
 	.iface_api.init = dsa_port_iface_init,
+	.start = dsa_port_start,
 	.get_phy = dsa_port_get_phy,
 	.send = dsa_xmit,
 #ifdef CONFIG_NET_L2_PTP_TIMESTAMPING
