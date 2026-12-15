@@ -138,7 +138,7 @@
 		compatible = "nxp,imx-wdog";
 		reg = <0x30280000 0x1000>;
 		interrupt-parent = <&gic>;
-		interrupts = <GIC_SPI 79 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+		interrupts = <GIC_SPI 78 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
 		status = "disabled";
 	};
 
