@@ -176,8 +176,14 @@ uintptr_t z_ztest_get_return_value(const char *fn);
 
 #else /* !CONFIG_ZTEST_MOCKING */
 
-#define z_init_mock()
-#define z_cleanup_mock() 0
+static inline void z_init_mock(void)
+{
+}
+
+static inline int z_cleanup_mock(void)
+{
+	return 0;
+}
 
 #endif /* CONFIG_ZTEST_MOCKING */
 
