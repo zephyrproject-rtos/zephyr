@@ -147,7 +147,7 @@ manifest:
       groups:
         - fs
     - name: hal_adi
-      revision: a57e2443c2b3d0f664c2e2fb13576b8072460ab9
+      revision: 7635be74a1cf67fae15660daaac1b7809cf4b72e
       path: modules/hal/adi
       groups:
         - hal
