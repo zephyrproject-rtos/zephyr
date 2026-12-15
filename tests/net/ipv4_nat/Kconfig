@@ -1,0 +1,16 @@
+# Private config options for the IPv4 NAT test application
+
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "IPv4 NAT test application"
+
+config TEST_IPV4_NAT_RX_PAYLOAD_SUM
+	bool "Payload sums of received packets"
+	depends on NET_IPV4_FRAGMENT
+	select NET_PKT_RX_PAYLOAD_SUM
+	help
+	  Turn on the payload sum of received packets, which a network driver
+	  selects, to test that the NAT clears it.
+
+source "Kconfig.zephyr"
