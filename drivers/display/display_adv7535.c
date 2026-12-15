@@ -692,7 +692,7 @@ static void adv7535_thread(void *p1, void *p2, void *p3)
 		} while (gpio_pin_get_dt(&config->dt_int) == 1);
 	}
 
-	LOG_ERR("A interrupt error occurred. New interrupts will not be handeled");
+	LOG_ERR("A interrupt error occurred. New interrupts will not be handled");
 }
 
 static void adv7535_int_gpio_cb(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
