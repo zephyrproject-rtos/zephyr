@@ -11,6 +11,7 @@
 #include <kernel_arch_func.h>
 #include <ipi.h>
 #include <hexagon_vm.h>
+#include <hexagon_mmu.h>
 #include <irq.h>
 
 BUILD_ASSERT(CONFIG_MP_MAX_NUM_CPUS <= HEXAGON_VM_MAX_VCPUS, "more CPUs than HVM VCPUs");
@@ -45,6 +46,9 @@ static void ipi_isr(const void *arg)
 {
 	ARG_UNUSED(arg);
 
+	if (IS_ENABLED(CONFIG_USERSPACE)) {
+		hexagon_mmu_evict_poll();
+	}
 	z_sched_ipi();
 }
 
@@ -75,6 +79,9 @@ void arch_spin_relax(void)
 	static uint8_t count[CONFIG_MP_MAX_NUM_CPUS];
 	uint32_t cpu = arch_proc_id();
 
+	if (IS_ENABLED(CONFIG_USERSPACE)) {
+		hexagon_mmu_evict_poll();
+	}
 	count[cpu]++;
 	if ((count[cpu] % SPIN_RELAX_YIELD_EVERY) == 0U) {
 		hexagon_vm_yield();

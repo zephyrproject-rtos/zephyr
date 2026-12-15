@@ -17,6 +17,7 @@
 #include <kernel_arch_func.h>
 #include <event_context.h>
 #include <hexagon_hvx.h>
+#include <hexagon_mmu.h>
 #include <zephyr/tracing/tracing.h>
 #ifdef CONFIG_USERSPACE
 extern void z_hexagon_syscall_handler(struct arch_esf *esf);
@@ -147,6 +148,12 @@ static void z_hexagon_exception_handler(unsigned int event_num,
 		if (z_hexagon_hvx_trap((ctx->gsr & BIT(HEXAGON_VM_GSR_IE_BIT)) != 0U)) {
 			return;
 		}
+	}
+
+	/* The packet runs again with the thread's new domain installed */
+	if (IS_ENABLED(CONFIG_SMP) && IS_ENABLED(CONFIG_USERSPACE) &&
+	    ((ctx->gsr & BIT(HEXAGON_VM_GSR_UM_BIT)) != 0U) && hexagon_mmu_fault_is_stale()) {
+		return;
 	}
 
 	LOG_ERR("exception: cause=0x%x pc=0x%x", cause, ctx->gelr);

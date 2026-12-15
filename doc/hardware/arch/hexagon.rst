@@ -124,9 +124,10 @@ Each memory domain has its own HVM page table, taken from a pool of
 and the stack of the user thread running in it, and is installed on context switch. Domains share
 the kernel's L2 tables and take a private one from
 :kconfig:option:`CONFIG_HEXAGON_MMU_DOMAIN_L2_TABLES` for each 4 MB slot that holds a partition or
-a user stack. Partitions must be page aligned. One page table entry carries the permissions for
-both modes, so a user partition can't give the kernel write access the user lacks; such
-partitions are rejected.
+a user stack. With SMP the table maps the stacks of all user threads of the domain, so
+:kconfig:option:`CONFIG_MEM_DOMAIN_ISOLATED_STACKS` is not supported. Partitions must be page
+aligned. One page table entry carries the permissions for both modes, so a user partition can't
+give the kernel write access the user lacks; such partitions are rejected.
 
 Thread-local storage uses the ``UGP`` register, saved and restored on context switch.
 
