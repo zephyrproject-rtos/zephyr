@@ -1,0 +1,51 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/mikro-bus.h>
+#include <zephyr/dt-bindings/mfd/ad74115h.h>
+
+/ {
+	aliases {
+		adc0 = &ad74115h_adc_mikroe_ad_swio_3_click;
+	};
+
+	zephyr,user {
+		io-channels = <&ad74115h_adc_mikroe_ad_swio_3_click 0>;
+	};
+};
+
+&mikrobus_spi {
+	status = "okay";
+
+	ad74115h_mikroe_ad_swio_3_click: ad74115h@0 {
+		compatible = "adi,ad74115h";
+		reg = <0x0>;
+		/* The SPI signals cross the ADP1034 digital isolators */
+		spi-max-frequency = <100000>;
+		/* ADP1034 latency + AD74115H SYNC to SDO + ADP1034 return delay */
+		spi-cs-setup-delay-ns = <200>;
+		spi-cpol;
+		reset-gpios = <&mikrobus_header MIKROBUS_RST GPIO_ACTIVE_LOW>;
+		adi,ch-func = <AD74115H_CH_FUNC_VOLTAGE_INPUT>;
+
+		ad74115h_adc_mikroe_ad_swio_3_click: adc-controller {
+			compatible = "adi,ad74115h-adc";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			#io-channel-cells = <1>;
+
+			channel@0 {
+				reg = <0>;
+				zephyr,gain = "ADC_GAIN_1";
+				zephyr,reference = "ADC_REF_INTERNAL";
+				zephyr,vref-mv = <12000>;
+				zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+				zephyr,resolution = <16>;
+			};
+		};
+	};
+};
