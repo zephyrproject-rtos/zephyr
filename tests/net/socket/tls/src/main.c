@@ -2380,6 +2380,247 @@ ZTEST(net_socket_tls, test_send_non_block)
 	k_sleep(TCP_TEARDOWN_TIMEOUT);
 }
 
+/* Data of the send that stops with a held record in the held record tests. */
+#define HELD_TEST_STR "BBBB"
+
+/* Fill the window of the peer, then make a TLS send stop on a full window:
+ * mbed TLS then holds the record of HELD_TEST_STR. On return the peer has
+ * TEST_STR_SMALL unread. With send_timeout, the send that stops is a blocking
+ * send that ends on SO_SNDTIMEO, else a send with MSG_DONTWAIT.
+ */
+static void held_record_prepare(bool send_timeout)
+{
+	int buf_optval = TLS_RECORD_OVERHEAD + sizeof(TEST_STR_SMALL) - 1;
+	struct timeval timeo_optval = {
+		.tv_sec = 0,
+		.tv_usec = 100000,
+	};
+	int flags = ZSOCK_MSG_DONTWAIT;
+	int ret;
+
+	test_prepare_tls_connection(NET_AF_INET6);
+
+	/* Room for one record of TEST_STR_SMALL only. */
+	ret = zsock_setsockopt(new_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVBUF, &buf_optval,
+			       sizeof(buf_optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	ret = zsock_send(c_sock, TEST_STR_SMALL, strlen(TEST_STR_SMALL), 0);
+	zassert_equal(ret, strlen(TEST_STR_SMALL), "zsock_send() failed");
+
+	/* Wait for the ACK with the empty window (min. 100 ms due to silly
+	 * window protection).
+	 */
+	k_sleep(K_MSEC(150));
+
+	if (send_timeout) {
+		ret = zsock_setsockopt(c_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_SNDTIMEO, &timeo_optval,
+				       sizeof(timeo_optval));
+		zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+		flags = 0;
+	}
+
+	ret = zsock_send(c_sock, HELD_TEST_STR, strlen(HELD_TEST_STR), flags);
+	zassert_equal(ret, -1, "zsock_send() should've failed");
+	zassert_equal(errno, EAGAIN, "Unexpected errno value: %d", errno);
+}
+
+/* The peer must get exactly the expected record now. The timeout, far above
+ * the normal time, makes a missing record fail the test instead of blocking
+ * it.
+ */
+static void held_record_expect_rx(const char *expected)
+{
+	struct timeval timeo_optval = {
+		.tv_sec = 3,
+		.tv_usec = 0,
+	};
+	uint8_t rx_buf[16] = {0};
+	ssize_t ret;
+
+	ret = zsock_setsockopt(new_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &timeo_optval,
+			       sizeof(timeo_optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	ret = zsock_recv(new_sock, rx_buf, sizeof(rx_buf), 0);
+	zassert_equal(ret, strlen(expected), "zsock_recv() gave %zd bytes, expected %zu", ret,
+		      strlen(expected));
+	zassert_mem_equal(rx_buf, expected, ret, "Invalid data received");
+}
+
+/* The peer must have no more data. */
+static void held_record_expect_no_rx(void)
+{
+	uint8_t rx_buf[16];
+	ssize_t ret;
+
+	k_sleep(K_MSEC(100));
+
+	ret = zsock_recv(new_sock, rx_buf, sizeof(rx_buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "the peer got %zd more bytes", ret);
+	zassert_equal(errno, EAGAIN, "Unexpected errno value: %d", errno);
+}
+
+/* Close the sender while the window of the peer is open. close() flushes a
+ * record that mbed TLS still holds, so the peer must get no data here: this
+ * shows that the held record was dropped.
+ */
+static void held_record_close_expect_no_rx(void)
+{
+	struct timeval timeo_optval = {
+		.tv_sec = 0,
+		.tv_usec = 500000,
+	};
+	uint8_t rx_buf[16];
+	ssize_t ret;
+
+	ret = zsock_setsockopt(new_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &timeo_optval,
+			       sizeof(timeo_optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	test_close(c_sock);
+	c_sock = -1;
+
+	ret = zsock_recv(new_sock, rx_buf, sizeof(rx_buf), 0);
+	zassert_true(ret <= 0, "the peer got %zd bytes after the close", ret);
+}
+
+/* A retry with the held data and more data after it reports only the held
+ * data as sent. The rest goes in the next call.
+ */
+ZTEST(net_socket_tls, test_send_held_record_longer_retry)
+{
+	ssize_t ret;
+
+	held_record_prepare(false);
+
+	held_record_expect_rx(TEST_STR_SMALL);
+
+	/* Wait for the window to update. */
+	k_sleep(K_MSEC(10));
+
+	ret = zsock_send(c_sock, HELD_TEST_STR "DDDD", 8, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, strlen(HELD_TEST_STR),
+		      "zsock_send() reported %zd bytes, only the held record went out", ret);
+
+	held_record_expect_rx(HELD_TEST_STR);
+	k_sleep(K_MSEC(10));
+
+	ret = zsock_send(c_sock, "DDDD", 4, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, 4, "zsock_send() failed (%zd, errno %d)", ret, errno);
+
+	held_record_expect_rx("DDDD");
+	held_record_expect_no_rx();
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* A retry with other data fails, the peer gets no plaintext of the held
+ * record, and the socket cannot send any more.
+ */
+ZTEST(net_socket_tls, test_send_held_record_other_data)
+{
+	ssize_t ret;
+
+	held_record_prepare(false);
+
+	ret = zsock_send(c_sock, "CC", 2, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_send() with other data should've failed");
+	zassert_equal(errno, EINVAL, "Unexpected errno value: %d", errno);
+
+	ret = zsock_send(c_sock, "CC", 2, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_send() after the failed retry should've failed");
+	zassert_equal(errno, ECONNABORTED, "Unexpected errno value: %d", errno);
+
+	/* The window opens, but neither the held record nor the other data
+	 * goes out, also not at the close.
+	 */
+	held_record_expect_rx(TEST_STR_SMALL);
+	held_record_expect_no_rx();
+	held_record_close_expect_no_rx();
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* A retry with less data than the held record fails. */
+ZTEST(net_socket_tls, test_send_held_record_shorter_retry)
+{
+	ssize_t ret;
+
+	held_record_prepare(false);
+
+	ret = zsock_send(c_sock, HELD_TEST_STR, 2, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_send() with less data should've failed");
+	zassert_equal(errno, EINVAL, "Unexpected errno value: %d", errno);
+
+	ret = zsock_send(c_sock, HELD_TEST_STR, strlen(HELD_TEST_STR), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "zsock_send() after the failed retry should've failed");
+	zassert_equal(errno, ECONNABORTED, "Unexpected errno value: %d", errno);
+
+	held_record_expect_rx(TEST_STR_SMALL);
+	held_record_expect_no_rx();
+	held_record_close_expect_no_rx();
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* A zero-length send while a record is held does not flush it, so the
+ * caller's retry still sends the data one time.
+ */
+ZTEST(net_socket_tls, test_send_held_record_zero_length)
+{
+	ssize_t ret;
+
+	held_record_prepare(false);
+
+	held_record_expect_rx(TEST_STR_SMALL);
+	k_sleep(K_MSEC(10));
+
+	ret = zsock_send(c_sock, HELD_TEST_STR, 0, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, 0, "zsock_send() of 0 bytes failed (%zd, errno %d)", ret, errno);
+
+	ret = zsock_send(c_sock, HELD_TEST_STR, strlen(HELD_TEST_STR), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, strlen(HELD_TEST_STR), "zsock_send() failed (%zd, errno %d)", ret,
+		      errno);
+
+	held_record_expect_rx(HELD_TEST_STR);
+	held_record_expect_no_rx();
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* A blocking send that ends on its send timeout holds the record as a
+ * non-blocking send does, and a retry with the same data sends it one time.
+ */
+ZTEST(net_socket_tls, test_send_held_record_send_timeout)
+{
+	ssize_t ret;
+
+	held_record_prepare(true);
+
+	held_record_expect_rx(TEST_STR_SMALL);
+	k_sleep(K_MSEC(10));
+
+	ret = zsock_send(c_sock, HELD_TEST_STR, strlen(HELD_TEST_STR), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, strlen(HELD_TEST_STR), "zsock_send() failed (%zd, errno %d)", ret,
+		      errno);
+
+	held_record_expect_rx(HELD_TEST_STR);
+	held_record_expect_no_rx();
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
 struct recv_data {
 	struct k_work_delayable work;
 	int sock;
@@ -2728,6 +2969,113 @@ ZTEST(net_socket_tls, test_sendmsg_non_block_partial_tcp)
 
 	test_sendmsg_non_block_partial(c_sock, new_sock, "tcp", PARTIAL_TEST_HDR_LEN,
 				       PARTIAL_TEST_PAYLOAD_LEN, PARTIAL_TEST_RCVBUF);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
+/* A sendmsg() of three buffers stops in the TLS record of the second buffer.
+ * The caller then merges the two unsent buffers into one and retries with
+ * send(). The retry starts with the held data, so it is accepted, and it
+ * reports only the held data (the second buffer) as sent.
+ */
+ZTEST(net_socket_tls, test_send_held_record_merged_buffers)
+{
+	const size_t prime_len = sizeof(partial_test_prime) - 1;
+	const size_t hdr_len = sizeof(partial_test_hdr) - 1;
+	const size_t payload_len = PARTIAL_TEST_PAYLOAD_LEN;
+	const size_t part_len = payload_len / 2;
+	const size_t expected_len = prime_len + hdr_len + payload_len;
+	struct net_iovec iov[3] = {
+		{.iov_base = (void *)partial_test_hdr, .iov_len = hdr_len},
+		{.iov_base = partial_test_payload, .iov_len = part_len},
+		{.iov_base = partial_test_payload + part_len, .iov_len = part_len},
+	};
+	struct net_msghdr msg = {.msg_iov = iov, .msg_iovlen = ARRAY_SIZE(iov)};
+	int optval = PARTIAL_TEST_RCVBUF;
+	size_t first_count = 0;
+	size_t sent = 0;
+	size_t rx_len = 0;
+	bool window_open = false;
+	int tries = 0;
+	ssize_t ret;
+
+	for (size_t i = 0; i < payload_len; i++) {
+		partial_test_payload[i] = (uint8_t)((i % 251U) * 7U + 3U);
+	}
+
+	memcpy(partial_test_expected, partial_test_prime, prime_len);
+	memcpy(partial_test_expected + prime_len, partial_test_hdr, hdr_len);
+	memcpy(partial_test_expected + prime_len + hdr_len, partial_test_payload, payload_len);
+
+	test_prepare_tls_connection(NET_AF_INET6);
+
+	ret = zsock_setsockopt(new_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVBUF, &optval,
+			       sizeof(optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	/* The sender learns the small window from the ACK of this data. */
+	ret = zsock_send(c_sock, partial_test_prime, prime_len, 0);
+	zassert_equal(ret, prime_len, "zsock_send() failed (%d)", errno);
+	k_sleep(K_MSEC(150));
+
+	/* The record of the first buffer fits in the window, the record of
+	 * the second one does not.
+	 */
+	ret = zsock_sendmsg(c_sock, &msg, ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, hdr_len, "zsock_sendmsg() gave %zd (errno %d), expected %zu", ret,
+		      ret < 0 ? errno : 0, hdr_len);
+
+	/* The second and third buffers are next to each other in memory, so
+	 * the merged buffer is the whole payload.
+	 */
+	while (sent < payload_len && tries < PARTIAL_TEST_MAX_TRIES) {
+		ret = zsock_send(c_sock, partial_test_payload + sent, payload_len - sent,
+				 ZSOCK_MSG_DONTWAIT);
+		tries++;
+
+		if (ret < 0) {
+			struct zsock_pollfd pfd = {.fd = c_sock, .events = ZSOCK_POLLOUT};
+
+			zassert_equal(errno, EAGAIN, "zsock_send() failed (%d)", errno);
+
+			k_sleep(K_MSEC(50));
+			rx_len = partial_test_drain(new_sock, rx_len);
+			if (!window_open) {
+				optval = PARTIAL_TEST_RCVBUF_OPEN;
+				ret = zsock_setsockopt(new_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVBUF,
+						       &optval, sizeof(optval));
+				zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+				window_open = true;
+			}
+
+			(void)zsock_poll(&pfd, 1, 200);
+			continue;
+		}
+
+		if (first_count == 0) {
+			first_count = ret;
+		}
+
+		sent += ret;
+	}
+
+	zassert_equal(sent, payload_len, "sender did not finish (%zu of %zu bytes)", sent,
+		      payload_len);
+
+	for (int i = 0; i < 5; i++) {
+		k_sleep(K_MSEC(100));
+		rx_len = partial_test_drain(new_sock, rx_len);
+	}
+
+	zassert_equal(first_count, part_len,
+		      "the merged retry reported %zu bytes, only the held record went out",
+		      first_count);
+	zassert_equal(rx_len, expected_len, "peer got %zu bytes, expected %zu", rx_len,
+		      expected_len);
+	zassert_mem_equal(partial_test_rx, partial_test_expected, expected_len,
+			  "invalid data received");
 
 	test_sockets_close();
 
