@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Matias Lopez, Iomico
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_ADAFRUIT_FEATHER_RP2350
+
+source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
+
+if I2C_DW
+
+config I2C_DW_CLOCK_SPEED
+	default 150
+
+endif # I2C_DW
+
+endif # BOARD_ADAFRUIT_FEATHER_RP2350
