@@ -1765,6 +1765,7 @@ static void check_udp_reconnect(net_sa_family_t family, enum udp_binding binding
 		struct net_sockaddr *src = net_sad(&source);
 		net_socklen_t source_len = sizeof(source);
 		int ret;
+		int sem_ret;
 
 		if (family == NET_AF_INET) {
 			net_sin(net_sad(&destination))->sin_addr = *devices[i]->ipv4_addr;
@@ -1787,7 +1788,11 @@ static void check_udp_reconnect(net_sa_family_t family, enum udp_binding binding
 			break;
 		}
 
-		zexpect_ok(sys_sem_take(&send_sem, K_MSEC(100)));
+		/* Skip stale wakeups left by earlier asynchronous sends. */
+		do {
+			sem_ret = sys_sem_take(&send_sem, K_MSEC(100));
+		} while (sem_ret == 0 && current_dev == NULL);
+		zexpect_ok(sem_ret);
 		if (binding == UDP_BIND_ANY) {
 			expected = devices[i]->iface;
 			ret = zsock_poll(&pfd, 1, 1000);
