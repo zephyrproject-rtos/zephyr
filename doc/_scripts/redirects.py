@@ -32,6 +32,7 @@ REDIRECTS = (
     ('boards/rakwireless/rak3112/doc/index', 'boards/rakwireless/rak3212/doc/index'),
     ('boards/rakwireless/rak3172/doc/index', 'boards/rakwireless/rak3272s/doc/index'),
     ('boards/retronix/sparrowhawk_rcar_v4h/doc/sparrow_hawk_rcar_v4h_r52', 'boards/retronix/sparrowhawk_rcar_v4h/doc/index'),
+    ('boards/xen/xenvm/doc/index', 'boards/xen/xenvm_arm64/doc/index'),
     ('connectivity/bluetooth/api/att', 'services/connectivity/bluetooth/api/att'),
     ('connectivity/bluetooth/api/audio/audio', 'services/connectivity/bluetooth/api/audio/audio'),
     ('connectivity/bluetooth/api/audio/bap', 'services/connectivity/bluetooth/api/audio/bap'),
