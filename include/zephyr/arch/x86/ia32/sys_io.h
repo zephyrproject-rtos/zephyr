@@ -20,6 +20,7 @@ static ALWAYS_INLINE
 {
 	uint32_t reg = 0;
 
+	/* Read the port, set the bit and write the value back */
 	__asm__ volatile("inl	%w1, %0;\n\t"
 			 "btsl	%2, %0;\n\t"
 			 "outl	%0, %w1;\n\t"
@@ -32,6 +33,7 @@ static ALWAYS_INLINE
 {
 	uint32_t reg = 0;
 
+	/* Read the port, clear the bit and write the value back */
 	__asm__ volatile("inl	%w1, %0;\n\t"
 			 "btrl	%2, %0;\n\t"
 			 "outl	%0, %w1;\n\t"
@@ -44,6 +46,7 @@ static ALWAYS_INLINE
 {
 	uint32_t ret;
 
+	/* Read the port and copy the bit to the carry flag */
 	__asm__ volatile("inl	%w1, %0\n\t"
 			 "btl	%2, %0\n\t"
 			 : "=a" (ret)
