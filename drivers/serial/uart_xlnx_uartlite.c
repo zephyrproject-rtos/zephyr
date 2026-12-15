@@ -13,6 +13,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
+#include <zephyr/sys/device_mmio.h>
 #include <zephyr/sys/sys_io.h>
 
 /* AXI UART Lite v2 registers offsets (See Xilinx PG142 for details) */
@@ -40,13 +41,14 @@
 #define CTRL_REG_ENABLE_INTR BIT(4)
 
 struct xlnx_uartlite_config {
-	mm_reg_t base;
+	DEVICE_MMIO_ROM;
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	void (*irq_config_func)(const struct device *dev);
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 };
 
 struct xlnx_uartlite_data {
+	DEVICE_MMIO_RAM;
 	uint32_t errors;
 
 	/* spinlocks for RX and TX FIFO preventing a bus error */
@@ -66,12 +68,11 @@ struct xlnx_uartlite_data {
 
 static inline uint32_t xlnx_uartlite_read_status(const struct device *dev)
 {
-	const struct xlnx_uartlite_config *config = dev->config;
 	struct xlnx_uartlite_data *data = dev->data;
 	uint32_t status;
 
 	/* Cache errors as they are cleared by reading the STAT_REG */
-	status = sys_read32(config->base + STAT_REG_OFFSET);
+	status = sys_read32(DEVICE_MMIO_GET(dev) + STAT_REG_OFFSET);
 	data->errors &= (status & STAT_REG_ERROR_MASK);
 
 	/* Return current status and previously cached errors */
@@ -88,17 +89,13 @@ static inline void xlnx_uartlite_clear_status(const struct device *dev)
 
 static inline unsigned char xlnx_uartlite_read_rx_fifo(const struct device *dev)
 {
-	const struct xlnx_uartlite_config *config = dev->config;
-
-	return (sys_read32(config->base + RX_FIFO_OFFSET) & BIT_MASK(8));
+	return (sys_read32(DEVICE_MMIO_GET(dev) + RX_FIFO_OFFSET) & BIT_MASK(8));
 }
 
 static inline void xlnx_uartlite_write_tx_fifo(const struct device *dev,
 					       unsigned char c)
 {
-	const struct xlnx_uartlite_config *config = dev->config;
-
-	sys_write32((uint32_t)c, config->base + TX_FIFO_OFFSET);
+	sys_write32((uint32_t)c, DEVICE_MMIO_GET(dev) + TX_FIFO_OFFSET);
 }
 
 static int xlnx_uartlite_poll_in(const struct device *dev, unsigned char *c)
@@ -162,19 +159,16 @@ static int xlnx_uartlite_err_check(const struct device *dev)
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static inline void xlnx_uartlite_irq_enable(const struct device *dev)
 {
-	const struct xlnx_uartlite_config *config = dev->config;
-
-	sys_write32(CTRL_REG_ENABLE_INTR, config->base + CTRL_REG_OFFSET);
+	sys_write32(CTRL_REG_ENABLE_INTR, DEVICE_MMIO_GET(dev) + CTRL_REG_OFFSET);
 }
 
 static inline void xlnx_uartlite_irq_cond_disable(const struct device *dev)
 {
-	const struct xlnx_uartlite_config *config = dev->config;
 	struct xlnx_uartlite_data *data = dev->data;
 
 	/* TX and RX IRQs are shared. Only disable if both are disabled. */
 	if (!data->tx_irq_enabled && !data->rx_irq_enabled) {
-		sys_write32(0, config->base + CTRL_REG_OFFSET);
+		sys_write32(0, DEVICE_MMIO_GET(dev) + CTRL_REG_OFFSET);
 	}
 }
 
@@ -330,17 +324,19 @@ static __unused void xlnx_uartlite_isr(const struct device *dev)
 
 static int xlnx_uartlite_init(const struct device *dev)
 {
-	const struct xlnx_uartlite_config *config = dev->config;
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
+	const struct xlnx_uartlite_config *config = dev->config;
 	struct xlnx_uartlite_data *data = dev->data;
 
 	data->dev = dev;
 	k_timer_init(&data->timer, &xlnx_uartlite_tx_soft_isr, NULL);
 #endif /* CONFIG_UART_INTERRUPT_DRIVEN */
 
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
 	/* Reset FIFOs and disable interrupts */
 	sys_write32(CTRL_REG_RST_RX_FIFO | CTRL_REG_RST_TX_FIFO,
-		    config->base + CTRL_REG_OFFSET);
+		    DEVICE_MMIO_GET(dev) + CTRL_REG_OFFSET);
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	config->irq_config_func(dev);
@@ -400,7 +396,7 @@ static DEVICE_API(uart, xlnx_uartlite_driver_api) = {
 
 #define XLNX_UARTLITE_DECLARE_CFG(n, IRQ_FUNC_INIT)			\
 static const struct xlnx_uartlite_config xlnx_uartlite_##n##_config = {	\
-	.base = DT_INST_REG_ADDR(n),					\
+	DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),				\
 	IRQ_FUNC_INIT							\
 }
 
