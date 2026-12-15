@@ -33,6 +33,7 @@
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/hci_vs.h>
 #include <zephyr/device.h>
+#include <zephyr/sys/iterable_sections.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -256,6 +257,44 @@ __subsystem struct bt_hci_driver_api {
  * @}
  */
 
+/** @brief Callback structure for inspecting HCI driver packets. */
+struct bt_hci_cb {
+	/**
+	 * @brief Packet received from the HCI driver.
+	 *
+	 * Called from bt_hci_recv_err() before delivering @p buf to the
+	 * registered receive handler. The buffer state is saved and restored
+	 * around each call, so implementations may use net_buf_simple_pull_*()
+	 * helpers to parse @p buf, but must not modify the packet data or
+	 * block.
+	 *
+	 * @param dev HCI device.
+	 * @param buf Received HCI packet starting with the H4 type byte.
+	 */
+	void (*recv)(const struct device *dev, struct net_buf_simple *buf);
+
+	/**
+	 * @brief Packet sent to the HCI driver.
+	 *
+	 * Called from bt_hci_send() before passing @p buf to the driver's
+	 * send() handler. The buffer state is saved and restored around each
+	 * call, so implementations may use net_buf_simple_pull_*() helpers to
+	 * parse @p buf, but must not modify the packet data or block.
+	 *
+	 * @param dev HCI device.
+	 * @param buf Transmitted HCI packet starting with the H4 type byte.
+	 */
+	void (*send)(const struct device *dev, struct net_buf_simple *buf);
+};
+
+/**
+ * @brief Register a callback structure for HCI driver packets.
+ *
+ * @param _name Name of callback structure.
+ */
+#define BT_HCI_CB_DEFINE(_name)							\
+	static const STRUCT_SECTION_ITERABLE(bt_hci_cb, _CONCAT(bt_hci_cb_, _name))
+
 /**
  * @brief Deliver an HCI packet from the driver.
  *
@@ -280,6 +319,20 @@ static inline int bt_hci_recv_err(const struct device *dev, struct net_buf *buf)
 
 	if (data->recv == NULL) {
 		return -ENOTCONN;
+	}
+
+	STRUCT_SECTION_FOREACH(bt_hci_cb, cb) {
+		if (cb->recv != NULL) {
+			struct net_buf_simple_state state;
+
+			/*
+			 * Saving the state only isolates pull operations; callbacks
+			 * are still expected not to modify the buffer data.
+			 */
+			net_buf_simple_save(&buf->b, &state);
+			cb->recv(dev, &buf->b);
+			net_buf_simple_restore(&buf->b, &state);
+		}
 	}
 
 	return data->recv(dev, buf);
@@ -441,6 +494,20 @@ static inline int bt_hci_close(const struct device *dev)
  */
 static inline int bt_hci_send(const struct device *dev, struct net_buf *buf)
 {
+	STRUCT_SECTION_FOREACH(bt_hci_cb, cb) {
+		if (cb->send != NULL) {
+			struct net_buf_simple_state state;
+
+			/*
+			 * Saving the state only isolates pull operations; callbacks
+			 * are still expected not to modify the buffer data.
+			 */
+			net_buf_simple_save(&buf->b, &state);
+			cb->send(dev, &buf->b);
+			net_buf_simple_restore(&buf->b, &state);
+		}
+	}
+
 	return DEVICE_API_GET(bt_hci, dev)->send(dev, buf);
 }
 
