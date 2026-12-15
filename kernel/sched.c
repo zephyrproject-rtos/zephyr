@@ -183,7 +183,7 @@ void z_thread_halt(struct k_thread *thread, k_spinlock_key_t key,
 	if (cpu != NULL) {
 		z_smp_halt_remote(thread, cpu, key, terminate);
 	} else {
-		halt_thread(thread, terminate ? _THREAD_DEAD : _THREAD_SUSPENDED, &key);
+		halt_thread(thread, (uint8_t)(terminate ? _THREAD_DEAD : _THREAD_SUSPENDED), &key);
 		if ((thread == _current) && !arch_is_in_isr()) {
 			if (z_is_thread_essential(thread)) {
 				z_sched_spinlock_unlock(key);
