@@ -147,10 +147,11 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
  * This isn't intended to be used directly, instead being wrapped
  * appropriately in a user-facing API.  The other arguments are:
  *
- *    const_hz  - true if the hz arguments are known to be compile-time
- *                constants (because otherwise the modulus test would
- *                have to be done at runtime), Z_TMCVT_RT_CYC if one of
- *                them is the cycle rate set at run time, else false
+ *    const_hz  - Z_TMCVT_CONST_HZ if the hz arguments are known to be
+ *                compile-time constants (because otherwise the modulus
+ *                test would have to be done at runtime), Z_TMCVT_RT_CYC
+ *                if one of them is the cycle rate set at run time, else
+ *                Z_TMCVT_VAR_HZ
  *    result32  - The result will be truncated to 32 bits on use
  *    round_up  - Return the ceiling of the resulting fraction
  *    round_off - Return the nearest value to the resulting fraction
@@ -274,8 +275,12 @@ static inline unsigned int z_impl_sys_clock_hw_cycles_per_sec_runtime_get(void)
 	 z_tmcvt_gen_64_fast(__dv, __t, __from_hz, __to_hz, __round_up, __round_off) : \
 	 z_tmcvt_gen_64_slow(__dv, __t, __from_hz, __to_hz, __round_up, __round_off))
 
-/* const_hz for a conversion to or from the cycle rate set at run time */
-#define Z_TMCVT_RT_CYC 2
+/* const_hz: the rates are not constant, are constant, or one of them is the
+ * cycle rate set at run time
+ */
+#define Z_TMCVT_VAR_HZ   0
+#define Z_TMCVT_CONST_HZ 1
+#define Z_TMCVT_RT_CYC   2
 
 /* The cast keeps g++ from warning that a bool is compared with 2 */
 #define z_tmcvt_const_hz_is(__const_hz, __val) ((int)(__const_hz) == (__val))
@@ -347,7 +352,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
 
 /* Convert, generating a 32-bit result */
 #define z_tmcvt_32_dv(__dv, __t, __from_hz, __to_hz, __const_hz, __round_up, __round_off) \
-	(z_tmcvt_const_hz_is(__const_hz, 1) ?						\
+	(z_tmcvt_const_hz_is(__const_hz, Z_TMCVT_CONST_HZ) ?				\
 	 (								\
 		 z_tmcvt_is_identity(__from_hz, __to_hz) ?		\
 		 (uint32_t) (__t)					\
@@ -366,7 +371,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
 
 /* Convert, generating a 64-bit result */
 #define z_tmcvt_64_dv(__dv, __t, __from_hz, __to_hz, __const_hz, __round_up, __round_off) \
-	(z_tmcvt_const_hz_is(__const_hz, 1) ?						\
+	(z_tmcvt_const_hz_is(__const_hz, Z_TMCVT_CONST_HZ) ?				\
 	 (								\
 		 z_tmcvt_is_identity(__from_hz, __to_hz) ?		\
 		 (uint64_t) (__t)					\
@@ -445,7 +450,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  *                 my $sym = "k_${from_unit}_to_${to_unit}_$round$sz";
  *                 my $type = "uint${sz}_t";
  *                 my $const_hz = ($from_unit eq "cyc" || $to_unit eq "cyc")
- *                     ? "Z_CCYC" : "true";
+ *                     ? "Z_CCYC" : "Z_TMCVT_CONST_HZ";
  *                 my $ret32 = $big ? "64" : "32";
  *                 my $rup = $round eq "ceil" ? "true" : "false";
  *                 my $roff = $round eq "near" ? "true" : "false";
@@ -494,7 +499,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
 	defined(CONFIG_SYSTEM_CLOCK_HW_CYCLES_PER_SEC_RUNTIME_UPDATE)
 #define Z_CCYC Z_TMCVT_RT_CYC
 #else
-#define Z_CCYC true
+#define Z_CCYC Z_TMCVT_CONST_HZ
 #endif
 
 /** @brief Convert seconds to hardware cycles. 32 bits. Truncates.
@@ -606,7 +611,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_sec_to_ticks_floor32(t) \
-	z_tmcvt_32(t, Z_HZ_sec, Z_HZ_ticks, true, false, false)
+	z_tmcvt_32(t, Z_HZ_sec, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert seconds to ticks. 64 bits. Truncates.
@@ -622,7 +627,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_sec_to_ticks_floor64(t) \
-	z_tmcvt_64(t, Z_HZ_sec, Z_HZ_ticks, true, false, false)
+	z_tmcvt_64(t, Z_HZ_sec, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert seconds to ticks. 32 bits. Round nearest.
@@ -638,7 +643,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_sec_to_ticks_near32(t) \
-	z_tmcvt_32(t, Z_HZ_sec, Z_HZ_ticks, true, false, true)
+	z_tmcvt_32(t, Z_HZ_sec, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert seconds to ticks. 64 bits. Round nearest.
@@ -654,7 +659,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_sec_to_ticks_near64(t) \
-	z_tmcvt_64(t, Z_HZ_sec, Z_HZ_ticks, true, false, true)
+	z_tmcvt_64(t, Z_HZ_sec, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert seconds to ticks. 32 bits. Rounds up.
@@ -670,7 +675,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_sec_to_ticks_ceil32(t) \
-	z_tmcvt_32(t, Z_HZ_sec, Z_HZ_ticks, true, true, false)
+	z_tmcvt_32(t, Z_HZ_sec, Z_HZ_ticks, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert seconds to ticks. 64 bits. Rounds up.
@@ -686,7 +691,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_sec_to_ticks_ceil64(t) \
-	z_tmcvt_64(t, Z_HZ_sec, Z_HZ_ticks, true, true, false)
+	z_tmcvt_64(t, Z_HZ_sec, Z_HZ_ticks, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert milliseconds to hardware cycles. 32 bits. Truncates.
@@ -798,7 +803,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_ms_to_ticks_floor32(t) \
-	z_tmcvt_32(t, Z_HZ_ms, Z_HZ_ticks, true, false, false)
+	z_tmcvt_32(t, Z_HZ_ms, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert milliseconds to ticks. 64 bits. Truncates.
@@ -814,7 +819,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_ms_to_ticks_floor64(t) \
-	z_tmcvt_64(t, Z_HZ_ms, Z_HZ_ticks, true, false, false)
+	z_tmcvt_64(t, Z_HZ_ms, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert milliseconds to ticks. 32 bits. Round nearest.
@@ -830,7 +835,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_ms_to_ticks_near32(t) \
-	z_tmcvt_32(t, Z_HZ_ms, Z_HZ_ticks, true, false, true)
+	z_tmcvt_32(t, Z_HZ_ms, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert milliseconds to ticks. 64 bits. Round nearest.
@@ -846,7 +851,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_ms_to_ticks_near64(t) \
-	z_tmcvt_64(t, Z_HZ_ms, Z_HZ_ticks, true, false, true)
+	z_tmcvt_64(t, Z_HZ_ms, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert milliseconds to ticks. 32 bits. Rounds up.
@@ -862,7 +867,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_ms_to_ticks_ceil32(t) \
-	z_tmcvt_32(t, Z_HZ_ms, Z_HZ_ticks, true, true, false)
+	z_tmcvt_32(t, Z_HZ_ms, Z_HZ_ticks, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert milliseconds to ticks. 64 bits. Rounds up.
@@ -878,7 +883,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_ms_to_ticks_ceil64(t) \
-	z_tmcvt_64(t, Z_HZ_ms, Z_HZ_ticks, true, true, false)
+	z_tmcvt_64(t, Z_HZ_ms, Z_HZ_ticks, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert microseconds to hardware cycles. 32 bits. Truncates.
@@ -990,7 +995,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_us_to_ticks_floor32(t) \
-	z_tmcvt_32(t, Z_HZ_us, Z_HZ_ticks, true, false, false)
+	z_tmcvt_32(t, Z_HZ_us, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert microseconds to ticks. 64 bits. Truncates.
@@ -1006,7 +1011,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_us_to_ticks_floor64(t) \
-	z_tmcvt_64(t, Z_HZ_us, Z_HZ_ticks, true, false, false)
+	z_tmcvt_64(t, Z_HZ_us, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert microseconds to ticks. 32 bits. Round nearest.
@@ -1022,7 +1027,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_us_to_ticks_near32(t) \
-	z_tmcvt_32(t, Z_HZ_us, Z_HZ_ticks, true, false, true)
+	z_tmcvt_32(t, Z_HZ_us, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert microseconds to ticks. 64 bits. Round nearest.
@@ -1038,7 +1043,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_us_to_ticks_near64(t) \
-	z_tmcvt_64(t, Z_HZ_us, Z_HZ_ticks, true, false, true)
+	z_tmcvt_64(t, Z_HZ_us, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert microseconds to ticks. 32 bits. Rounds up.
@@ -1054,7 +1059,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_us_to_ticks_ceil32(t) \
-	z_tmcvt_32(t, Z_HZ_us, Z_HZ_ticks, true, true, false)
+	z_tmcvt_32(t, Z_HZ_us, Z_HZ_ticks, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert microseconds to ticks. 64 bits. Rounds up.
@@ -1070,7 +1075,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_us_to_ticks_ceil64(t) \
-	z_tmcvt_64(t, Z_HZ_us, Z_HZ_ticks, true, true, false)
+	z_tmcvt_64(t, Z_HZ_us, Z_HZ_ticks, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert nanoseconds to hardware cycles. 32 bits. Truncates.
@@ -1181,7 +1186,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in cycles. uint32_t
  */
 #define ns_to_cyc_at_hz_floor32(t, freq) \
-	z_tmcvt_32(t, Z_HZ_ns, freq, false, false, false)
+	z_tmcvt_32(t, Z_HZ_ns, freq, Z_TMCVT_VAR_HZ, false, false)
 
 
 /** @brief Convert nanoseconds to cycles at a given frequency. 64 bits. Truncates.
@@ -1196,7 +1201,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in cycles. uint64_t
  */
 #define ns_to_cyc_at_hz_floor64(t, freq) \
-	z_tmcvt_64(t, Z_HZ_ns, freq, false, false, false)
+	z_tmcvt_64(t, Z_HZ_ns, freq, Z_TMCVT_VAR_HZ, false, false)
 
 
 /** @brief Convert nanoseconds to cycles at a given frequency. 32 bits. Round nearest.
@@ -1211,7 +1216,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in cycles. uint32_t
  */
 #define ns_to_cyc_at_hz_near32(t, freq) \
-	z_tmcvt_32(t, Z_HZ_ns, freq, false, false, true)
+	z_tmcvt_32(t, Z_HZ_ns, freq, Z_TMCVT_VAR_HZ, false, true)
 
 
 /** @brief Convert nanoseconds to cycles at a given frequency. 64 bits. Round nearest.
@@ -1226,7 +1231,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in cycles. uint64_t
  */
 #define ns_to_cyc_at_hz_near64(t, freq) \
-	z_tmcvt_64(t, Z_HZ_ns, freq, false, false, true)
+	z_tmcvt_64(t, Z_HZ_ns, freq, Z_TMCVT_VAR_HZ, false, true)
 
 
 /** @brief Convert nanoseconds to cycles at a given frequency. 32 bits. Rounds up.
@@ -1241,7 +1246,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in cycles. uint32_t
  */
 #define ns_to_cyc_at_hz_ceil32(t, freq) \
-	z_tmcvt_32(t, Z_HZ_ns, freq, false, true, false)
+	z_tmcvt_32(t, Z_HZ_ns, freq, Z_TMCVT_VAR_HZ, true, false)
 
 
 /** @brief Convert nanoseconds to cycles at a given frequency. 64 bits. Rounds up.
@@ -1256,7 +1261,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in cycles. uint64_t
  */
 #define ns_to_cyc_at_hz_ceil64(t, freq) \
-	z_tmcvt_64(t, Z_HZ_ns, freq, false, true, false)
+	z_tmcvt_64(t, Z_HZ_ns, freq, Z_TMCVT_VAR_HZ, true, false)
 
 
 /** @brief Convert nanoseconds to ticks. 32 bits. Truncates.
@@ -1272,7 +1277,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_ns_to_ticks_floor32(t) \
-	z_tmcvt_32(t, Z_HZ_ns, Z_HZ_ticks, true, false, false)
+	z_tmcvt_32(t, Z_HZ_ns, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert nanoseconds to ticks. 64 bits. Truncates.
@@ -1288,7 +1293,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_ns_to_ticks_floor64(t) \
-	z_tmcvt_64(t, Z_HZ_ns, Z_HZ_ticks, true, false, false)
+	z_tmcvt_64(t, Z_HZ_ns, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert nanoseconds to ticks. 32 bits. Round nearest.
@@ -1304,7 +1309,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_ns_to_ticks_near32(t) \
-	z_tmcvt_32(t, Z_HZ_ns, Z_HZ_ticks, true, false, true)
+	z_tmcvt_32(t, Z_HZ_ns, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert nanoseconds to ticks. 64 bits. Round nearest.
@@ -1320,7 +1325,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_ns_to_ticks_near64(t) \
-	z_tmcvt_64(t, Z_HZ_ns, Z_HZ_ticks, true, false, true)
+	z_tmcvt_64(t, Z_HZ_ns, Z_HZ_ticks, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert nanoseconds to ticks. 32 bits. Rounds up.
@@ -1336,7 +1341,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint32_t
  */
 #define k_ns_to_ticks_ceil32(t) \
-	z_tmcvt_32(t, Z_HZ_ns, Z_HZ_ticks, true, true, false)
+	z_tmcvt_32(t, Z_HZ_ns, Z_HZ_ticks, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert nanoseconds to ticks. 64 bits. Rounds up.
@@ -1352,7 +1357,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in ticks. uint64_t
  */
 #define k_ns_to_ticks_ceil64(t) \
-	z_tmcvt_64(t, Z_HZ_ns, Z_HZ_ticks, true, true, false)
+	z_tmcvt_64(t, Z_HZ_ns, Z_HZ_ticks, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert hardware cycles to seconds. 32 bits. Truncates.
@@ -1848,7 +1853,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in seconds. uint32_t
  */
 #define k_ticks_to_sec_floor32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_sec, true, false, false)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_sec, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert ticks to seconds. 64 bits. Truncates.
@@ -1864,7 +1869,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in seconds. uint64_t
  */
 #define k_ticks_to_sec_floor64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_sec, true, false, false)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_sec, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert ticks to seconds. 32 bits. Round nearest.
@@ -1880,7 +1885,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in seconds. uint32_t
  */
 #define k_ticks_to_sec_near32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_sec, true, false, true)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_sec, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert ticks to seconds. 64 bits. Round nearest.
@@ -1896,7 +1901,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in seconds. uint64_t
  */
 #define k_ticks_to_sec_near64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_sec, true, false, true)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_sec, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert ticks to seconds. 32 bits. Rounds up.
@@ -1912,7 +1917,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in seconds. uint32_t
  */
 #define k_ticks_to_sec_ceil32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_sec, true, true, false)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_sec, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert ticks to seconds. 64 bits. Rounds up.
@@ -1928,7 +1933,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in seconds. uint64_t
  */
 #define k_ticks_to_sec_ceil64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_sec, true, true, false)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_sec, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert ticks to milliseconds. 32 bits. Truncates.
@@ -1944,7 +1949,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in milliseconds. uint32_t
  */
 #define k_ticks_to_ms_floor32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ms, true, false, false)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ms, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert ticks to milliseconds. 64 bits. Truncates.
@@ -1960,7 +1965,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in milliseconds. uint64_t
  */
 #define k_ticks_to_ms_floor64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ms, true, false, false)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ms, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert ticks to milliseconds. 32 bits. Round nearest.
@@ -1976,7 +1981,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in milliseconds. uint32_t
  */
 #define k_ticks_to_ms_near32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ms, true, false, true)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ms, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert ticks to milliseconds. 64 bits. Round nearest.
@@ -1992,7 +1997,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in milliseconds. uint64_t
  */
 #define k_ticks_to_ms_near64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ms, true, false, true)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ms, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert ticks to milliseconds. 32 bits. Rounds up.
@@ -2008,7 +2013,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in milliseconds. uint32_t
  */
 #define k_ticks_to_ms_ceil32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ms, true, true, false)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ms, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert ticks to milliseconds. 64 bits. Rounds up.
@@ -2024,7 +2029,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in milliseconds. uint64_t
  */
 #define k_ticks_to_ms_ceil64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ms, true, true, false)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ms, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert ticks to microseconds. 32 bits. Truncates.
@@ -2040,7 +2045,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in microseconds. uint32_t
  */
 #define k_ticks_to_us_floor32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_us, true, false, false)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_us, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert ticks to microseconds. 64 bits. Truncates.
@@ -2056,7 +2061,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in microseconds. uint64_t
  */
 #define k_ticks_to_us_floor64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_us, true, false, false)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_us, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert ticks to microseconds. 32 bits. Round nearest.
@@ -2072,7 +2077,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in microseconds. uint32_t
  */
 #define k_ticks_to_us_near32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_us, true, false, true)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_us, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert ticks to microseconds. 64 bits. Round nearest.
@@ -2088,7 +2093,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in microseconds. uint64_t
  */
 #define k_ticks_to_us_near64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_us, true, false, true)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_us, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert ticks to microseconds. 32 bits. Rounds up.
@@ -2104,7 +2109,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in microseconds. uint32_t
  */
 #define k_ticks_to_us_ceil32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_us, true, true, false)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_us, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert ticks to microseconds. 64 bits. Rounds up.
@@ -2120,7 +2125,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in microseconds. uint64_t
  */
 #define k_ticks_to_us_ceil64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_us, true, true, false)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_us, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert ticks to nanoseconds. 32 bits. Truncates.
@@ -2136,7 +2141,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in nanoseconds. uint32_t
  */
 #define k_ticks_to_ns_floor32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ns, true, false, false)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ns, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert ticks to nanoseconds. 64 bits. Truncates.
@@ -2152,7 +2157,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in nanoseconds. uint64_t
  */
 #define k_ticks_to_ns_floor64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ns, true, false, false)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ns, Z_TMCVT_CONST_HZ, false, false)
 
 
 /** @brief Convert ticks to nanoseconds. 32 bits. Round nearest.
@@ -2168,7 +2173,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in nanoseconds. uint32_t
  */
 #define k_ticks_to_ns_near32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ns, true, false, true)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ns, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert ticks to nanoseconds. 64 bits. Round nearest.
@@ -2184,7 +2189,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in nanoseconds. uint64_t
  */
 #define k_ticks_to_ns_near64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ns, true, false, true)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ns, Z_TMCVT_CONST_HZ, false, true)
 
 
 /** @brief Convert ticks to nanoseconds. 32 bits. Rounds up.
@@ -2200,7 +2205,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in nanoseconds. uint32_t
  */
 #define k_ticks_to_ns_ceil32(t) \
-	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ns, true, true, false)
+	z_tmcvt_32(t, Z_HZ_ticks, Z_HZ_ns, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert ticks to nanoseconds. 64 bits. Rounds up.
@@ -2216,7 +2221,7 @@ static ALWAYS_INLINE uint64_t z_tmcvt_cyc(uint64_t t, uint32_t to_hz, bool round
  * @return The converted time value in nanoseconds. uint64_t
  */
 #define k_ticks_to_ns_ceil64(t) \
-	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ns, true, true, false)
+	z_tmcvt_64(t, Z_HZ_ticks, Z_HZ_ns, Z_TMCVT_CONST_HZ, true, false)
 
 
 /** @brief Convert ticks to hardware cycles. 32 bits. Truncates.
