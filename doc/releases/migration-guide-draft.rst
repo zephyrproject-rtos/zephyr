@@ -70,6 +70,15 @@ Kernel
 Boards
 ******
 
+* The :zephyr:board:`beagleconnect_freedom` board no longer uses MCUboot's deprecated
+  swap-using-scratch mode. It now uses the default swap-using-offset mode with an 8 KiB MCUboot
+  logical sector, because the primary and secondary slots are on flash devices with different
+  sector sizes. The ``scratch_partition`` on the external SPI flash is removed, and
+  ``storage_partition`` now starts at ``0xa0000`` on C7 (was ``0xc0000``) and at ``0x4c000`` on
+  C5 (was ``0x50000``) and is larger since it reuses the former scratch space. Data in the old
+  storage partition is not preserved, and MCUboot must be rebuilt and reflashed together with the
+  application.
+
 * RW610 and RW612 SoCs using the default ``clock_init()`` now apply SVC
   voltage settings on cold boot and PM3 recovery. Applications or board code
   that configure custom BUCK levels must account for the SVC configuration
