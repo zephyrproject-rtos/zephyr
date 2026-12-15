@@ -121,9 +121,12 @@ use ``trap0``. Each user thread has a privileged stack, sized by
 Memory domains are implemented in hardware (:zephyr_file:`arch/hexagon/core/mem_domain.c`).
 Each memory domain has its own HVM page table, taken from a pool of
 :kconfig:option:`CONFIG_HEXAGON_MAX_MEM_DOMAINS`. It maps the kernel, the partitions of the domain
-and the stack of the user thread running in it, and is installed on context switch. Partitions
-must be page aligned. One page table entry carries the permissions for both modes, so a user
-partition can't give the kernel write access the user lacks; such partitions are rejected.
+and the stack of the user thread running in it, and is installed on context switch. Domains share
+the kernel's L2 tables and take a private one from
+:kconfig:option:`CONFIG_HEXAGON_MMU_DOMAIN_L2_TABLES` for each 4 MB slot that holds a partition or
+a user stack. Partitions must be page aligned. One page table entry carries the permissions for
+both modes, so a user partition can't give the kernel write access the user lacks; such
+partitions are rejected.
 
 Thread-local storage uses the ``UGP`` register, saved and restored on context switch.
 

@@ -75,8 +75,13 @@ int hexagon_kernel_phys_get(uintptr_t va, uintptr_t *pa);
  * hexagon_mmu_switch().
  */
 
-/** @brief Called when a user thread joins its domain or drops to user mode. */
-void hexagon_mmu_thread_add(struct k_thread *thread);
+/**
+ * @brief Called when a user thread joins its domain or drops to user mode.
+ *
+ * @retval 0 Done.
+ * @retval -ENOMEM No L2 table left.
+ */
+int hexagon_mmu_thread_add(struct k_thread *thread);
 
 /**
  * @brief Install the translation of a user thread, or the kernel's if NULL.

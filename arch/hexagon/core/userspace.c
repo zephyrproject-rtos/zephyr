@@ -248,10 +248,21 @@ void arch_user_mode_enter(k_thread_entry_t user_entry, void *p1, void *p2, void 
 	 * stay off until vmrte, so no switch sees it before the stack is
 	 * mapped.
 	 */
-	(void)arch_irq_lock();
+	unsigned int irq_key = arch_irq_lock();
+	int ret = 0;
+
 	K_SPINLOCK(&z_mem_domain_lock) {
 		thread->arch.priv_level = 1;
-		hexagon_mmu_thread_add(thread);
+		ret = hexagon_mmu_thread_add(thread);
+		if (ret != 0) {
+			thread->arch.priv_level = 0;
+		}
+	}
+
+	if (ret != 0) {
+		arch_irq_unlock(irq_key);
+		LOG_ERR("no translation for the user stack: %d", ret);
+		k_oops();
 	}
 
 	/* Install the translation before dropping privilege */
