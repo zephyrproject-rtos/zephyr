@@ -51,6 +51,7 @@ static ALWAYS_INLINE void z_barrier_dsync_fence_full(void)
 
 static ALWAYS_INLINE void z_barrier_isync_fence_full(void)
 {
+	/* Keep the compiler from moving memory accesses across this point */
 	__asm__ volatile("" : : : "memory");
 }
 
