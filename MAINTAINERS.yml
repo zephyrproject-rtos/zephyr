@@ -756,6 +756,7 @@ Bluetooth HCI:
     - HoZHel
     - cvinayak
     - MerinMGeorge
+    - sreeramIfx
   files:
     - include/zephyr/drivers/bluetooth/
     - include/zephyr/drivers/bluetooth.h
@@ -782,6 +783,7 @@ Bluetooth Host:
     - KyraLengfeld
     - alxelax
     - lylezhu2012
+    - sreeramIfx
   files:
     - doc/services/connectivity/bluetooth/
     - include/zephyr/bluetooth/
