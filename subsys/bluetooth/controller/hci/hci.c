@@ -6207,7 +6207,7 @@ int hci_iso_handle(struct net_buf *buf, struct net_buf **evt)
 
 		/* Get BIS stream handle and stream context */
 		stream_handle = LL_BIS_ADV_IDX_FROM_HANDLE(handle);
-		stream = ull_adv_iso_stream_get(stream_handle);
+		stream = ull_adv_iso_stream_allocated_get(stream_handle);
 		if (!stream || !stream->dp) {
 			LOG_ERR("Invalid BIS stream");
 			return -EINVAL;

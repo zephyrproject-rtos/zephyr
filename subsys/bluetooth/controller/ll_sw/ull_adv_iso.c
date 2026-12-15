@@ -1096,6 +1096,32 @@ struct lll_adv_iso_stream *ull_adv_iso_stream_get(uint16_t handle)
 	return &stream_pool[handle];
 }
 
+struct lll_adv_iso_stream *ull_adv_iso_stream_allocated_get(uint16_t handle)
+{
+	const struct ll_adv_iso_set *adv_iso;
+	const struct lll_adv_iso *lll;
+	uint8_t num_bis;
+
+	/* A free stream in the pool has no valid BIG handle, its memory holds
+	 * the free list. Return the stream only when it is one of the streams
+	 * of the BIG that its BIG handle names.
+	 */
+	adv_iso = ull_adv_iso_by_stream_get(handle);
+	if (!adv_iso || !adv_iso->lll.adv) {
+		return NULL;
+	}
+
+	lll = &adv_iso->lll;
+	num_bis = (uint8_t)MIN(lll->num_bis, ARRAY_SIZE(lll->stream_handle));
+	for (uint8_t i = 0U; i < num_bis; i++) {
+		if (lll->stream_handle[i] == handle) {
+			return ull_adv_iso_stream_get(handle);
+		}
+	}
+
+	return NULL;
+}
+
 struct lll_adv_iso_stream *ull_adv_iso_lll_stream_get(uint16_t handle)
 {
 	return ull_adv_iso_stream_get(handle);
