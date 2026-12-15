@@ -51,8 +51,9 @@ struct hexagon_domain_table;
 /**
  * @brief Architecture-specific memory domain data.
  *
- * Page table from a static pool, mapping the partitions and the user stack
- * of stack_owner. stale is set when the table lost translations while not
+ * Page table from a static pool, mapping the partitions and the user
+ * stacks. With MEM_DOMAIN_ISOLATED_STACKS only the stack of stack_owner is
+ * mapped. stale is set when the table lost translations while not
  * installed. unmapped marks the partitions the core holds that got no L2
  * table.
  */
