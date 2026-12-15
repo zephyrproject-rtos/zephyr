@@ -157,6 +157,8 @@ struct supplicant_context {
 	int nan_sock;
 	struct k_work iface_work;
 	struct k_work_q iface_wq;
+	struct k_fifo iface_event_fifo;
+	struct k_work iface_event_work;
 	int (*iface_handler)(struct supplicant_context *ctx, struct net_if *iface);
 };
 
@@ -757,10 +759,37 @@ static void handle_iface_event(struct supplicant_context *ctx,
 	}
 }
 
+struct iface_event {
+	void *fifo_reserved;
+	struct net_if *iface;
+	uint64_t mgmt_event;
+};
+
+static void iface_event_work_handler(struct k_work *work)
+{
+	struct supplicant_context *ctx = CONTAINER_OF(work, struct supplicant_context,
+						      iface_event_work);
+	struct iface_event *event;
+
+	while ((event = k_fifo_get(&ctx->iface_event_fifo, K_NO_WAIT)) != NULL) {
+		k_mutex_lock(&iface_lock, K_FOREVER);
+		handle_iface_event(ctx, event->mgmt_event, event->iface);
+		k_mutex_unlock(&iface_lock);
+
+		os_free(event);
+	}
+}
+
+/* Adding or removing an interface waits for the supplicant thread, which can
+ * need the lock of the interface or raise events of its own. The handler may
+ * run with that lock and the net_mgmt callback lock held, so the events are
+ * handled in order in the interface work queue instead.
+ */
 static void interface_handler(struct net_mgmt_event_callback *cb,
 			      uint64_t mgmt_event, struct net_if *iface)
 {
 	struct supplicant_context *ctx = get_default_context();
+	struct iface_event *event;
 
 	if ((mgmt_event & INTERFACE_EVENT_MASK) != mgmt_event) {
 		return;
@@ -772,9 +801,18 @@ static void interface_handler(struct net_mgmt_event_callback *cb,
 		return;
 	}
 
-	k_mutex_lock(&iface_lock, K_FOREVER);
-	handle_iface_event(ctx, mgmt_event, iface);
-	k_mutex_unlock(&iface_lock);
+	event = os_zalloc(sizeof(*event));
+	if (event == NULL) {
+		LOG_ERR("Cannot queue event (0x%" PRIx64 ") from interface %d (%p)",
+			mgmt_event, net_if_get_by_iface(iface), iface);
+		return;
+	}
+
+	event->iface = iface;
+	event->mgmt_event = mgmt_event;
+
+	k_fifo_put(&ctx->iface_event_fifo, event);
+	k_work_submit_to_queue(&ctx->iface_wq, &ctx->iface_event_work);
 }
 
 static void iface_cb(struct net_if *iface, void *user_data)
@@ -1040,6 +1078,8 @@ static void handler(void)
 			   &iface_wq_cfg);
 
 	k_work_init(&ctx->iface_work, iface_work_handler);
+	k_fifo_init(&ctx->iface_event_fifo);
+	k_work_init(&ctx->iface_event_work, iface_event_work_handler);
 
 	memset(&params, 0, sizeof(params));
 	params.wpa_debug_level = CONFIG_WIFI_NM_WPA_SUPPLICANT_DEBUG_LEVEL;
