@@ -6,13 +6,6 @@
 
 if BOARD_SHRIKE_LITE
 
-if I2C_DW
-
-config I2C_DW_CLOCK_SPEED
-	default 125
-
-endif # I2C_DW
-
 config USB_SELF_POWERED
 	default n
 
