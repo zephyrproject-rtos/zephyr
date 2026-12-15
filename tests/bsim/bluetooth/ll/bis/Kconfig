@@ -13,6 +13,12 @@ config TEST_ISO_PACKING_INTERLEAVED
 	  ensure that using sequential or interleaved packing to create the BIS
 	  still is valid when creating single BIS in a BIG.
 
+config TEST_TWO_BIGS
+	bool "Test two BIGs with more ISO streams than BISes per BIG"
+	help
+	  Test creating and synchronizing to two BIGs, with fewer BISes
+	  supported per BIG than ISO streams in the Controller.
+
 menu "Zephyr Kernel"
 source "Kconfig.zephyr"
 endmenu

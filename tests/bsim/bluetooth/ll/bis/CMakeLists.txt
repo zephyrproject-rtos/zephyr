@@ -15,6 +15,9 @@ else()
     src/main.c
     src/test_bis.c
   )
+  if(CONFIG_TEST_TWO_BIGS)
+    target_sources(app PRIVATE src/test_two_bigs.c)
+  endif()
 endif()
 
 zephyr_include_directories(
