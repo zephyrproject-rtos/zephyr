@@ -93,6 +93,24 @@ static bool l2_passed_non_ip(const struct net_l2 *l2, uint8_t family)
 #endif
 }
 
+/* Pass a packet that the L2 has processed to the IP layer of its version */
+static enum net_verdict ip_input(struct net_pkt *pkt)
+{
+	/* IP version and header length. */
+	uint8_t vtc_vhl = NET_IPV6_HDR(pkt)->vtc & 0xf0;
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && vtc_vhl == 0x60) {
+		return net_ipv6_input(pkt);
+	} else if (IS_ENABLED(CONFIG_NET_IPV4) && vtc_vhl == 0x40) {
+		return net_ipv4_input(pkt);
+	}
+
+	NET_DBG("Unknown IP family packet (0x%x)", NET_IPV6_HDR(pkt)->vtc & 0xf0);
+	net_stats_update_ip_errors_protoerr(net_pkt_iface(pkt));
+	net_stats_update_ip_errors_vhlerr(net_pkt_iface(pkt));
+	return NET_DROP;
+}
+
 static inline enum net_verdict process_data(struct net_pkt *pkt)
 {
 	const struct net_l2 *l2 = NULL;
@@ -146,19 +164,7 @@ static inline enum net_verdict process_data(struct net_pkt *pkt)
 
 	if (IS_ENABLED(CONFIG_NET_IP) && (family == NET_AF_INET || family == NET_AF_INET6 ||
 					  family == NET_AF_UNSPEC || family == NET_AF_PACKET)) {
-		/* IP version and header length. */
-		uint8_t vtc_vhl = NET_IPV6_HDR(pkt)->vtc & 0xf0;
-
-		if (IS_ENABLED(CONFIG_NET_IPV6) && vtc_vhl == 0x60) {
-			return net_ipv6_input(pkt);
-		} else if (IS_ENABLED(CONFIG_NET_IPV4) && vtc_vhl == 0x40) {
-			return net_ipv4_input(pkt);
-		}
-
-		NET_DBG("Unknown IP family packet (0x%x)", NET_IPV6_HDR(pkt)->vtc & 0xf0);
-		net_stats_update_ip_errors_protoerr(net_pkt_iface(pkt));
-		net_stats_update_ip_errors_vhlerr(net_pkt_iface(pkt));
-		return NET_DROP;
+		return ip_input(pkt);
 	} else if (IS_ENABLED(CONFIG_NET_SOCKETS_CAN) && family == NET_AF_CAN) {
 		return net_canbus_socket_input(pkt);
 	}
