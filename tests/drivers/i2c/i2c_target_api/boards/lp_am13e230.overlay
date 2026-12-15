@@ -34,6 +34,8 @@
 };
 
 &unicomm2_i2c {
+	dmas = <&dma 6 57>, <&dma 7 58>;
+	dma-names = "tx", "rx";
 	pinctrl-0 = <&uc2_tx_sda_pa11 &uc2_rx_scl_pa10>;
 	pinctrl-names = "default";
 	status = "okay";

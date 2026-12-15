@@ -28,6 +28,8 @@
 };
 
 &unicomm1_0_i2c {
+	dmas = <&dma0 2 20>, <&dma0 3 21>;
+	dma-names = "tx", "rx";
 	pinctrl-0 = <&uc1_0_sda_pb0 &uc1_0_scl_pb1>;
 	pinctrl-names = "default";
 	status = "okay";

@@ -112,6 +112,12 @@ tests:
     integration_platforms:
       - max32690evkit/max32690/m4
       - nrf54l15dk/nrf54l15/cpuapp
+  drivers.i2c.target_api.single_role.ti_unicomm_dma:
+    platform_allow:
+      - lp_am13e230/am13e23019
+      - lp_mspm33c321a/mspm33c321a
+    extra_configs:
+      - CONFIG_I2C_TI_UNICOMM_DMA=y
   drivers.i2c.target_api.dual_role.rtio:
     integration_platforms:
       - nucleo_h753zi
