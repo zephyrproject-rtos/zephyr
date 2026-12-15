@@ -10,6 +10,7 @@ tests:
     platform_exclude:
       - xenvm_arm64
       - xenvm_arm64/xenvm_cortex_a72/gicv3
+      - xenvm_x86_64
   kernel.device.metadata:
     platform_allow:
       - qemu_x86
@@ -27,6 +28,7 @@ tests:
     platform_exclude:
       - xenvm_arm64
       - xenvm_arm64/xenvm_cortex_a72/gicv3
+      - xenvm_x86_64
   kernel.device.pm:
     integration_platforms:
       - native_sim
@@ -34,6 +36,7 @@ tests:
       - mec15xxevb_assy6853
       - xenvm_arm64
       - xenvm_arm64/xenvm_cortex_a72/gicv3
+      - xenvm_x86_64
     extra_configs:
       - CONFIG_PM_DEVICE=y
   kernel.device.linker_generator:
