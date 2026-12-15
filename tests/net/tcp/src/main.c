@@ -138,6 +138,7 @@ static enum test_case_no {
 	TEST_SERVER_RTT = 35,
 	TEST_CLIENT_SACK = 36,
 	TEST_CLIENT_CWND = 37,
+	TEST_SERVER_GRO = 38,
 } test_case_no;
 
 static enum test_state t_state;
@@ -174,6 +175,7 @@ static void handle_client_seq_validation_test(net_sa_family_t af, struct tcphdr 
 static void handle_server_ack_validation_test(struct net_pkt *pkt);
 static void handle_server_fin_ack_after_data_test(net_sa_family_t af, struct tcphdr *th);
 static void handle_server_ack_at_window_edge_test(struct tcphdr *th);
+static void handle_server_gro(struct tcphdr *th);
 
 static void verify_flags(struct tcphdr *th, uint8_t flags,
 			 const char *fun, int line)
@@ -907,6 +909,9 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 		break;
 	case TEST_SERVER_ACK_AT_WINDOW_EDGE:
 		handle_server_ack_at_window_edge_test(&th);
+		break;
+	case TEST_SERVER_GRO:
+		handle_server_gro(&th);
 		break;
 	case TEST_TCP_PKT_LINEARIZE_FRAG_CHAIN:
 		/* Ignore RST/response TX while exercising tcp_pkt_linearize(). */
@@ -5462,6 +5467,144 @@ ZTEST(net_tcp, test_server_out_of_order_data)
 {
 	test_server_recv_out_of_order_data();
 	test_server_timeout_out_of_order_data();
+}
+
+#define GRO_SEG_LEN 60U
+
+static uint32_t gro_acks;
+static uint32_t gro_last_ack;
+static uint32_t gro_rx_pkts;
+static size_t gro_rx_len;
+static bool gro_rx_bad;
+
+static void handle_server_gro(struct tcphdr *th)
+{
+	if ((th->th_flags & (SYN | FIN | RST)) == 0U && (th->th_flags & ACK) != 0U) {
+		gro_acks++;
+		gro_last_ack = net_ntohl(th->th_ack);
+	}
+}
+
+static void gro_recv_cb(struct net_context *context, struct net_pkt *pkt,
+			union net_ip_header *ip_hdr, union net_proto_header *proto_hdr, int status,
+			void *user_data)
+{
+	uint8_t data[GRO_SEG_LEN];
+	size_t len;
+
+	if (pkt == NULL) {
+		return;
+	}
+
+	gro_rx_pkts++;
+	len = net_pkt_remaining_data(pkt);
+
+	while (len > 0U) {
+		size_t chunk = MIN(len, sizeof(data));
+
+		if (gro_rx_len + chunk > sizeof(lorem_ipsum) ||
+		    net_pkt_read(pkt, data, chunk) < 0 ||
+		    memcmp(data, &lorem_ipsum[gro_rx_len], chunk) != 0) {
+			gro_rx_bad = true;
+			break;
+		}
+
+		gro_rx_len += chunk;
+		len -= chunk;
+	}
+
+	net_pkt_unref(pkt);
+}
+
+/* Queue the data segments at the given indexes after base while the RX
+ * thread cannot run, so that they reach it as one burst. Byte n of the
+ * stream is lorem_ipsum[n - data_start].
+ */
+static void gro_send_burst(uint32_t data_start, uint32_t base, const uint8_t *idx, size_t count)
+{
+	k_sched_lock();
+
+	for (size_t i = 0; i < count; i++) {
+		struct net_pkt *pkt;
+
+		seq = base + idx[i] * GRO_SEG_LEN;
+		/* PSH only on the last one, as a sender with segmentation
+		 * offload sets it
+		 */
+		pkt = tester_prepare_tcp_pkt(NET_AF_INET6, net_htons(MY_PORT), net_htons(PEER_PORT),
+					     (i + 1U == count) ? (PSH | ACK) : ACK,
+					     (const uint8_t *)&lorem_ipsum[seq - data_start],
+					     GRO_SEG_LEN);
+		zassert_not_null(pkt, "Cannot create pkt");
+		zassert_ok(net_recv_data(net_iface, pkt));
+	}
+
+	k_sched_unlock();
+
+	/* Let the RX thread and the ACK out */
+	k_msleep(50);
+}
+
+/* Segments that arrive together reach TCP as one packet. TCP takes all of
+ * it, acknowledges it once, and queues a merged packet that arrives after
+ * a gap until the gap is filled.
+ */
+ZTEST(net_tcp, test_server_gro)
+{
+	static const uint8_t run[] = {0, 1, 2, 3, 4, 5};
+	static const uint8_t after_gap[] = {1, 2, 3, 4};
+	static const uint8_t gap[] = {0};
+	struct net_context *ctx;
+	struct net_pkt *rst;
+	uint32_t data_start;
+	uint32_t base;
+
+	if (!IS_ENABLED(CONFIG_NET_GRO)) {
+		ztest_test_skip();
+	}
+
+	ctx = create_server_socket(0, 0);
+	zassert_ok(net_context_recv(accepted_ctx, gro_recv_cb, K_NO_WAIT, NULL));
+
+	gro_acks = 0U;
+	gro_rx_pkts = 0U;
+	gro_rx_len = 0U;
+	gro_rx_bad = false;
+	test_case_no = TEST_SERVER_GRO;
+
+	/* The first data byte follows the SYN */
+	data_start = 1U;
+	gro_send_burst(data_start, data_start, run, ARRAY_SIZE(run));
+
+	zexpect_equal(gro_rx_pkts, 1U, "%u packets for one burst", gro_rx_pkts);
+	zexpect_equal(gro_rx_len, ARRAY_SIZE(run) * GRO_SEG_LEN);
+	zexpect_false(gro_rx_bad, "Received data differs");
+	zexpect_equal(gro_acks, 1U, "%u ACKs for one merged packet", gro_acks);
+	zexpect_equal(gro_last_ack, data_start + ARRAY_SIZE(run) * GRO_SEG_LEN);
+
+	/* A merged packet after a gap waits in the receive queue */
+	base = data_start + ARRAY_SIZE(run) * GRO_SEG_LEN;
+	gro_send_burst(data_start, base, after_gap, ARRAY_SIZE(after_gap));
+
+	zexpect_equal(gro_rx_len, ARRAY_SIZE(run) * GRO_SEG_LEN, "Data after a gap delivered");
+	zexpect_true(gro_acks >= 2U, "No duplicate ACK for the gap");
+	zexpect_equal(gro_last_ack, base);
+
+	gro_send_burst(data_start, base, gap, ARRAY_SIZE(gap));
+
+	zexpect_equal(gro_rx_len, (ARRAY_SIZE(run) + 1U + ARRAY_SIZE(after_gap)) * GRO_SEG_LEN);
+	zexpect_false(gro_rx_bad, "Received data differs");
+	zexpect_equal(gro_last_ack, base + (1U + ARRAY_SIZE(after_gap)) * GRO_SEG_LEN);
+
+	/* Abort the connection rather than closing it */
+	seq = gro_last_ack;
+	rst = prepare_rst_packet(NET_AF_INET6, net_htons(MY_PORT), net_htons(PEER_PORT));
+	zassert_not_null(rst);
+	zassert_ok(net_recv_data(net_iface, rst));
+	k_msleep(50);
+
+	net_context_put(ctx);
+	net_context_put(accepted_ctx);
 }
 
 static void handle_server_rst_on_closed_port(net_sa_family_t af, struct tcphdr *th)
