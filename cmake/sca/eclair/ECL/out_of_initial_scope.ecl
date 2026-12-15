@@ -7,6 +7,6 @@
 -file_tag+={out_of_initial_scope, "^(zephyr/)?lib/libc/.*$"}
 -file_tag+={out_of_initial_scope, "^(zephyr/)?lib/crc/.*$"}
 -file_tag+={out_of_initial_scope, "^(zephyr/)?subsys/(fb|fs|app_memory|bluetooth|console|cpp|debug|dfu|disk|mgmt|net|random|settings|shell|stats|storage|usb)/.*$"}
--file_tag+={out_of_initial_scope, "^(zephyr/)?build/CMakeFiles/.*$"}
+-file_tag+={out_of_initial_scope, "^(zephyr/)?build/([^/]+/)?CMakeFiles/.*$"}
 -file_tag+={external,out_of_initial_scope}
 -doc_end
