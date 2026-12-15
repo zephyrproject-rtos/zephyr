@@ -6804,11 +6804,12 @@ TI Sensors:
 TI SimpleLink Platforms:
   status: maintained
   maintainers:
-    - vaishnavachath
+    - glneo
+    - soumya-TI
   collaborators:
     - bogdanovs
     - jpanisbl
-    - glneo
+    - vaishnavachath
   files:
     - boards/ti/cc*/
     - boards/ti/msp*/
