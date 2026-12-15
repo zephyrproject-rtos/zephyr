@@ -96,18 +96,19 @@ static void hub_log_info(struct usbh_hub_data *const hub_data)
 					&hub_data->udev->dev_desc;
 	struct usb_device *udev = hub_data->udev;
 
-	LOG_INF("=== USB Hub Information ===");
-	LOG_INF("Hub Level: %d", udev->level);
-	LOG_INF("Vendor ID: 0x%04x", dev_desc->idVendor);
-	LOG_INF("Product ID: 0x%04x", dev_desc->idProduct);
-	LOG_INF("Device Address: %d", udev->addr);
 	if (udev->hub) {
-		LOG_INF("Parent Hub Level: %d, Port: %d", udev->hub->level,
-			udev->hub_port);
+		LOG_INF("Hub addr=%u level=%u VID=0x%04x PID=0x%04x parent level=%u port=%u",
+			(unsigned int)udev->addr, (unsigned int)udev->level,
+			dev_desc->idVendor, dev_desc->idProduct,
+			(unsigned int)udev->hub->level, (unsigned int)udev->hub_port);
 	} else {
-		LOG_INF("Root Hub (no parent)");
+		LOG_INF("Hub addr=%u level=%u VID=0x%04x PID=0x%04x (root)",
+			(unsigned int)udev->addr, (unsigned int)udev->level,
+			dev_desc->idVendor, dev_desc->idProduct);
 	}
-	LOG_INF("===========================");
+	LOG_DBG("Hub level=%u addr=%u VID=0x%04x PID=0x%04x bcdDevice=0x%04x",
+		(unsigned int)udev->level, (unsigned int)udev->addr,
+		dev_desc->idVendor, dev_desc->idProduct, dev_desc->bcdDevice);
 }
 
 static void hub_recursive_disconnect(struct usbh_hub_data *const hub_data)
@@ -215,6 +216,15 @@ static void hub_port_handle_change(struct usbh_hub_data *const hub_data,
 		if (ret != 0) {
 			LOG_ERR("Failed to clear enable change: %d", ret);
 		}
+		/* Re-sample after clearing C_PORT_ENABLE (USB 2.0 Ch. 11 port status). */
+		ret = usbh_req_get_port_status(hub_data->udev, port_num, &port_status,
+					       &port_change);
+		if (ret != 0) {
+			LOG_ERR("Failed to get port status after C_ENABLE clear: %d", ret);
+			return;
+		}
+		port_sts.wPortStatus = port_status;
+		port_sts.wPortChange = port_change;
 	}
 
 	if ((port_sts.wPortChange & USB_PORT_STAT_C_SUSPEND) != 0) {
@@ -225,11 +235,20 @@ static void hub_port_handle_change(struct usbh_hub_data *const hub_data,
 		}
 	}
 
+	/*
+	 * While hub_port_process() owns PORT_STATE_RESETTING, leave C_PORT_RESET
+	 * for that poll loop (USB 2.0 §11.5.1.10). Clearing it here races the owner.
+	 */
 	if ((port_sts.wPortChange & USB_PORT_STAT_C_RESET) != 0) {
-		LOG_DBG("Port %d reset change detected", port_num);
-		ret = usbh_req_clear_hcfs_c_port_reset(hub_data->udev, port_num);
-		if (ret != 0) {
-			LOG_ERR("Failed to clear reset change: %d", ret);
+		if (port_instance->state == PORT_STATE_RESETTING) {
+			LOG_DBG("Port %d: leave C_PORT_RESET for in-flight reset owner",
+				port_num);
+		} else {
+			LOG_DBG("Port %d reset change detected", port_num);
+			ret = usbh_req_clear_hcfs_c_port_reset(hub_data->udev, port_num);
+			if (ret != 0) {
+				LOG_ERR("Failed to clear reset change: %d", ret);
+			}
 		}
 	}
 
@@ -256,17 +275,18 @@ static void hub_port_handle_change(struct usbh_hub_data *const hub_data,
 		return;
 	}
 
-	if (port_instance->udev != NULL && (port_sts.wPortStatus & USB_PORT_STAT_ENABLE) != 0) {
-		LOG_DBG("Port %d device still active", port_num);
+	/* Keep a connected child; do not disconnect or re-reset on stale status. */
+	if (port_instance->udev != NULL) {
+		LOG_DBG("Port %d device still active (status=0x%04x change=0x%04x)", port_num,
+			port_sts.wPortStatus, port_sts.wPortChange);
 		port_instance->state = PORT_STATE_ENABLED;
 		port_instance->enum_pending = false;
 		return;
 	}
 
-	if (port_instance->udev != NULL) {
-		udev = port_instance->udev;
-		port_instance->udev = NULL;
-		usbh_device_disconnect(hub_data->uhs_ctx, udev);
+	if (port_instance->enum_pending || port_instance->state == PORT_STATE_RESETTING) {
+		LOG_DBG("Port %d connection change ignored — reset/enum in progress", port_num);
+		return;
 	}
 
 	LOG_DBG("Device connected to port %d, scheduling reset and enumeration", port_num);
@@ -378,7 +398,20 @@ static void hub_port_process(struct usbh_hub_data *const hub_data,
 			port_sts.wPortChange = port_change;
 
 			if ((port_sts.wPortStatus & USB_PORT_STAT_CONNECTION) == 0) {
-				LOG_WRN("Port %d device disconnected during reset", port_num);
+				/*
+				 * USB 2.0 §11.5: CONNECTION clear after reset means
+				 * the downstream device left during signalling. Log hub
+				 * identity — nested hubs reuse the same port numbers.
+				 */
+				LOG_WRN("Hub addr=%u level=%u port=%u: disconnected during "
+					"reset status=0x%04x change=0x%04x state=RESETTING "
+					"reset_left=%u",
+					(unsigned int)hub_data->udev->addr,
+					(unsigned int)hub_data->udev->level,
+					(unsigned int)port_num,
+					(unsigned int)port_sts.wPortStatus,
+					(unsigned int)port_sts.wPortChange,
+					(unsigned int)port_instance->reset_count);
 				port_instance->state = PORT_STATE_DISCONNECTED;
 				return;
 			}

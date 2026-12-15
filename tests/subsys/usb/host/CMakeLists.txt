@@ -17,6 +17,7 @@ target_sources(app PRIVATE
   src/main.c
   src/class.c
   src/desc_bounds.c
+  src/hub_reset_ownership.c
   src/host_core_policy.c
   src/address_state.c
   src/device_lifetime.c
