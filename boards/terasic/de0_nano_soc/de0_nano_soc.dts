@@ -1,0 +1,108 @@
+/*
+ * Copyright (c) 2026 Eric Girardeau
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <intel_socfpga_std/socfpga_cyclonev.dtsi>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/snps-designware-gpio.h>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/sensor/adxl345.h>
+
+/ {
+	compatible = "terasic,de0-nano-soc", "altr,socfpga-cyclonev", "altr,socfpga";
+	model = "Terasic DE0-Nano-SoC";
+
+	chosen {
+		zephyr,console = &uart0;
+		zephyr,shell-uart = &uart0;
+		zephyr,sram = &ddr0;
+		zephyr,ocm = &ocram;
+	};
+
+	aliases {
+		accel0 = &adxl345;
+		led0 = &hps_led0;
+		sw0 = &hps_key0;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		hps_led0: led_0 {
+			gpios = <&gpio1 24 GPIO_ACTIVE_HIGH>;
+			label = "HPS User LED";
+		};
+	};
+
+	gpio_keys {
+		compatible = "gpio-keys";
+		/*
+		 * Poll the button: interrupt mode needs an interrupt on both
+		 * press and release, but the DesignWare GPIO driver does not
+		 * support triggering on both edges.
+		 */
+		polling-mode;
+
+		hps_key0: button_0 {
+			/* No GPIO_PULL_UP: the board has an external pull-up */
+			gpios = <&gpio1 25 (GPIO_ACTIVE_LOW | DW_GPIO_DEBOUNCE)>;
+			label = "HPS Push Button";
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	/*
+	 * 1 GiB of DDR3. The first 16 MiB are left to the bootloader;
+	 * Zephyr is loaded at 0x01000000.
+	 */
+	ddr0: memory@1000000 {
+		reg = <0x01000000 0x3f000000>;
+		device_type = "memory";
+	};
+};
+
+/*
+ * The SoC dtsi enables spi0 by default, but this board does not route it:
+ * U-Boot muxes its pins as GPIO.
+ */
+&spi0 {
+	status = "disabled";
+};
+
+/* UART1 is not connected on the DE0-Nano-SoC. The SoC dtsi enables it by default. */
+&uart1 {
+	status = "disabled";
+};
+
+/* The USB OTG port is not supported yet. The SoC dtsi enables usb1 by default. */
+&usb1 {
+	status = "disabled";
+};
+
+&uart0 {
+	current-speed = <115200>;
+	status = "okay";
+};
+
+&gpio1 {
+	/* The GPIO1 interrupt is level-sensitive */
+	interrupts = <0 165 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	status = "okay";
+};
+
+&i2c0 {
+	clock-frequency = <I2C_BITRATE_STANDARD>;
+	/* The I2C0 interrupt is level-sensitive */
+	interrupts = <0 158 IRQ_TYPE_LEVEL IRQ_DEFAULT_PRIORITY>;
+	status = "okay";
+
+	/* ADXL345 G-sensor. Its INT1 output (HPS GPIO61) is not used. */
+	adxl345: adxl345@53 {
+		compatible = "adi,adxl345";
+		reg = <0x53>;
+		range = <ADXL345_DT_RANGE_2G>;
+	};
+};

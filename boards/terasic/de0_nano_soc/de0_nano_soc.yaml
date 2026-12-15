@@ -1,0 +1,13 @@
+identifier: de0_nano_soc
+name: Terasic DE0-Nano-SoC
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 1032192
+supported:
+  - gpio
+  - i2c
+  - uart
+vendor: terasic

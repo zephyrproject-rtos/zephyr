@@ -1,0 +1,17 @@
+# Copyright (c) 2026 Eric Girardeau
+# SPDX-License-Identifier: Apache-2.0
+
+CONFIG_ARM_ARCH_TIMER=y
+
+# Serial drivers
+CONFIG_SERIAL=y
+CONFIG_UART_NS16550_VARIANT_NS16950=y
+
+# Console
+CONFIG_CONSOLE=y
+CONFIG_UART_CONSOLE=y
+
+# Zephyr runs from DDR, loaded by U-Boot or over JTAG
+CONFIG_XIP=n
+CONFIG_FLASH_SIZE=0
+CONFIG_FLASH_BASE_ADDRESS=0x0
