@@ -54,6 +54,16 @@ tests:
       - nucleo_h753zi
     extra_configs:
       - CONFIG_APP_DUAL_ROLE_I2C=y
+  drivers.i2c.target_api.dual_role.dma_mspm0:
+    depends_on:
+      - dma
+    platform_allow:
+      - lp_mspm0g3519
+      - lp_mspm0g3507
+      - lp_mspm0l2228
+    extra_configs:
+      - CONFIG_APP_DUAL_ROLE_I2C=y
+      - CONFIG_I2C_MSPM0_DMA=y
   drivers.i2c.target_api.single_role:
     platform_allow:
       - frdm_ke17z512
