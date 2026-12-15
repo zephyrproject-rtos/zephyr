@@ -374,7 +374,7 @@ static DEVICE_API(auxdisplay, nxp_slcd_api) = {
 		.com_list_len = DT_INST_PROP_LEN(n, com_list),				\
 		.panel_config = slcd_panel_config_##n,					\
 	};										\
-	DEVICE_DT_INST_DEFINE(n, &auxdisplay_nxp_slcd_init, NULL,			\
+	DEVICE_DT_INST_DEFINE(n, auxdisplay_nxp_slcd_init, NULL,			\
 			      &nxp_slcd_data_##n, &nxp_slcd_config_##n,			\
 			      POST_KERNEL, CONFIG_AUXDISPLAY_INIT_PRIORITY,		\
 			      &nxp_slcd_api);

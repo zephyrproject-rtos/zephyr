@@ -436,7 +436,7 @@ static DEVICE_API(auxdisplay, auxdisplay_itron_auxdisplay_api) = {
 		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),			\
 	};											\
 	DEVICE_DT_INST_DEFINE(inst,								\
-			&auxdisplay_itron_init,							\
+			auxdisplay_itron_init,							\
 			NULL,									\
 			&auxdisplay_itron_data_##inst,						\
 			&auxdisplay_itron_config_##inst,					\
