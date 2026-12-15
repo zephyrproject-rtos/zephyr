@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Analog Devices AD74115H single-channel software configurable input/output
+
+  The device has a 16-bit ADC and a 14-bit DAC behind one SPI interface. The
+  adi,ch-func property selects what the channel does; child nodes expose the
+  functions, e.g. "adi,ad74115h-adc".
+
+  The device samples on the falling SCLK edge; select the matching SPI mode
+  with the spi-cpol and spi-cpha properties.
+
+compatible: "adi,ad74115h"
+
+include: spi-device.yaml
+
+properties:
+  reset-gpios:
+    type: phandle-array
+    description: |
+      GPIO connected to the active-low RESET pin. A software reset is used
+      when this property is not present.
+
+  adi,ch-func:
+    type: int
+    required: true
+    enum:
+      - 3
+    description: |
+      Channel function, one of the AD74115H_CH_FUNC_* values in
+      include/zephyr/dt-bindings/mfd/ad74115h.h. Supported values:
+      3 - Voltage input
