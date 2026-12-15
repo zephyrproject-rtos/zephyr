@@ -144,7 +144,7 @@
 		};
 
 		uart0: uart@52300000 {
-			compatible = "ns16550";
+			compatible = "ti,am654-uart", "ns16550";
 			reg = <0x52300000 0x200>;
 			clocks = <&rcm AM261X_CLK(UART0, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
@@ -154,7 +154,7 @@
 		};
 
 		uart1: uart@52301000 {
-			compatible = "ns16550";
+			compatible = "ti,am654-uart", "ns16550";
 			reg = <0x52301000 0x200>;
 			clocks = <&rcm AM261X_CLK(UART1, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
@@ -164,7 +164,7 @@
 		};
 
 		uart2: uart@52302000 {
-			compatible = "ns16550";
+			compatible = "ti,am654-uart", "ns16550";
 			reg = <0x52302000 0x200>;
 			clocks = <&rcm AM261X_CLK(UART2, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
@@ -174,7 +174,7 @@
 		};
 
 		uart3: uart@52303000 {
-			compatible = "ns16550";
+			compatible = "ti,am654-uart", "ns16550";
 			reg = <0x52303000 0x200>;
 			clocks = <&rcm AM261X_CLK(UART3, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
@@ -184,7 +184,7 @@
 		};
 
 		uart4: uart@52304000 {
-			compatible = "ns16550";
+			compatible = "ti,am654-uart", "ns16550";
 			reg = <0x52304000 0x200>;
 			clocks = <&rcm AM261X_CLK(UART4, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
@@ -194,7 +194,7 @@
 		};
 
 		uart5: uart@52305000 {
-			compatible = "ns16550";
+			compatible = "ti,am654-uart", "ns16550";
 			reg = <0x52305000 0x200>;
 			clocks = <&rcm AM261X_CLK(UART5, PER_CLKOUT2, 1)>;
 			reg-shift = <2>;
