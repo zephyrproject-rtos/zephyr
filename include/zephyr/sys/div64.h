@@ -94,7 +94,7 @@ extern "C" {
  * d - e. A power of two d, 1 included, is a plain shift instead.
  */
 
-#define Z_DIV64_LOG2(d) (31 - __builtin_clz(((uint32_t)(d) - 1U) | 1U))
+#define Z_DIV64_LOG2(d) (31U - (uint32_t)__builtin_clz(((uint32_t)(d) - 1U) | 1U))
 #define Z_DIV64_P(d)    (1ULL << Z_DIV64_LOG2(d))
 #define Z_DIV64_Q(d)    (UINT64_MAX / (d))
 #define Z_DIV64_R(d)    ((UINT64_MAX % (d)) + 1ULL)
@@ -103,9 +103,9 @@ extern "C" {
 #define Z_DIV64_M0(d)                                                                              \
 	((Z_DIV64_Q(d) * Z_DIV64_P(d)) + ((Z_DIV64_R(d) * Z_DIV64_P(d)) / (d)) +                   \
 	 (((Z_DIV64_REM(d) != 0U) && !Z_DIV64_BIAS(d)) ? 1U : 0U))
-#define Z_DIV64_ZEROS(d) __builtin_ctz((uint32_t)Z_DIV64_M0(d) | (uint32_t)Z_DIV64_P(d))
+#define Z_DIV64_ZEROS(d) ((uint32_t)__builtin_ctz((uint32_t)Z_DIV64_M0(d) | (uint32_t)Z_DIV64_P(d)))
 #define Z_DIV64_M(d)     (Z_DIV64_M0(d) >> Z_DIV64_ZEROS(d))
-#define Z_DIV64_SHIFT(d) ((uint32_t)(Z_DIV64_LOG2(d) - Z_DIV64_ZEROS(d)))
+#define Z_DIV64_SHIFT(d) (Z_DIV64_LOG2(d) - Z_DIV64_ZEROS(d))
 #define Z_DIV64_LO(x)    ((x) & 0xffffffffULL)
 #define Z_DIV64_HI(x)    ((x) >> 32)
 
@@ -117,7 +117,7 @@ extern "C" {
 /* The short form of z_div64_mulhi() needs room for a carry between m's halves. */
 #define Z_DIV64_NO_OVF(d) ((Z_DIV64_HI(Z_DIV64_M(d)) + Z_DIV64_LO(Z_DIV64_M(d))) <= UINT32_MAX)
 
-#define Z_DIV64_ILOG2(d) (31 - __builtin_clz((uint32_t)(d)))
+#define Z_DIV64_ILOG2(d) (31U - (uint32_t)__builtin_clz((uint32_t)(d)))
 
 /* (n * m) >> 64, adding m first when @p bias is set. @p bias and @p no_ovf
  * are constant at each call site, so only one form is emitted.
