@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Leica Geosystems AG
 # SPDX-License-Identifier: Apache-2.0
 
-description: ADC binding for the Texas Instruments 8 channel 12 bit I2C ADC with GPIOs
+description: |
+  ADC binding for the Texas Instruments TLA2528 (I2C) and ADS7038 (SPI)
+  8 channel 12 bit ADCs with GPIOs
 
 compatible: "ti,tla2528-adc"
 

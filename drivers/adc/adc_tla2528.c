@@ -223,12 +223,18 @@ static void tla2528_acquisition_thread(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	const struct device *dev = p1;
+	const struct adc_tla2528_config *cfg = dev->config;
 	struct adc_tla2528_data *data = dev->data;
+	struct k_mutex *lock = tla2528_get_lock(cfg->parent);
 
 	while (true) {
 		k_sem_take(&data->acq_sem, K_FOREVER);
 
+		/* a sampling is a sequence of frames: keep other users of the device out */
+		k_mutex_lock(lock, K_FOREVER);
 		const int err = tla2528_perform_read(dev);
+
+		k_mutex_unlock(lock);
 
 		if (err != 0) {
 			adc_context_complete(&data->ctx, err);
