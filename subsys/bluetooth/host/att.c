@@ -4668,7 +4668,7 @@ int bt_att_get_max_notify_size(struct bt_conn *conn, enum bt_att_chan_opt chan_o
 	bt_dev_unlock();
 
 	if (mtu > att_ntf_hdr_size) {
-		return (int)(mtu - att_ntf_hdr_size);
+		return MIN((int)(mtu - att_ntf_hdr_size), BT_ATT_MAX_ATTRIBUTE_LEN);
 	}
 
 	return 0;
