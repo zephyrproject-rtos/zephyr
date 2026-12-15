@@ -19,6 +19,8 @@
  * directly from application code but may be freely used within the OS.
  */
 
+#include <zephyr/toolchain.h>
+
 #if defined(CONFIG_SOC_EARLY_RESET_HOOK) || defined(__DOXYGEN__)
 /**
  * @brief SoC hook executed before data RAM initialization, at the beginning
@@ -30,7 +32,9 @@
  */
 void soc_early_reset_hook(void);
 #else
-#define soc_early_reset_hook() do { } while (0)
+static ALWAYS_INLINE void soc_early_reset_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_SOC_RESET_HOOK) || defined(__DOXYGEN__)
@@ -42,7 +46,9 @@ void soc_early_reset_hook(void);
  */
 void soc_reset_hook(void);
 #else
-#define soc_reset_hook() do { } while (0)
+static ALWAYS_INLINE void soc_reset_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_SOC_PREP_HOOK) || defined(__DOXYGEN__)
@@ -54,7 +60,9 @@ void soc_reset_hook(void);
  */
 void soc_prep_hook(void);
 #else
-#define soc_prep_hook() do { } while (0)
+static ALWAYS_INLINE void soc_prep_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_SOC_EARLY_INIT_HOOK) || defined(__DOXYGEN__)
@@ -66,7 +74,9 @@ void soc_prep_hook(void);
  */
 void soc_early_init_hook(void);
 #else
-#define soc_early_init_hook() do { } while (0)
+static ALWAYS_INLINE void soc_early_init_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_SOC_LATE_INIT_HOOK) || defined(__DOXYGEN__)
@@ -78,7 +88,9 @@ void soc_early_init_hook(void);
  */
 void soc_late_init_hook(void);
 #else
-#define soc_late_init_hook() do { } while (0)
+static ALWAYS_INLINE void soc_late_init_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_SOC_PER_CORE_INIT_HOOK) || defined(__DOXYGEN__)
@@ -90,7 +102,9 @@ void soc_late_init_hook(void);
  */
 void soc_per_core_init_hook(void);
 #else
-#define soc_per_core_init_hook() do { } while (0)
+static ALWAYS_INLINE void soc_per_core_init_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_SOC_FATAL_CPU_PARK_HOOK) || defined(__DOXYGEN__)
@@ -117,7 +131,9 @@ void soc_per_core_init_hook(void);
  */
 void soc_fatal_cpu_park_hook(void);
 #else
-#define soc_fatal_cpu_park_hook() do { } while (0)
+static ALWAYS_INLINE void soc_fatal_cpu_park_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_SOC_SPURIOUS_IRQ_HOOK) || defined(__DOXYGEN__)
@@ -129,7 +145,9 @@ void soc_fatal_cpu_park_hook(void);
  */
 void soc_spurious_irq_hook(void);
 #else
-#define soc_spurious_irq_hook() do { } while (0)
+static ALWAYS_INLINE void soc_spurious_irq_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_BOARD_EARLY_INIT_HOOK) || defined(__DOXYGEN__)
@@ -142,7 +160,9 @@ void soc_spurious_irq_hook(void);
  */
 void board_early_init_hook(void);
 #else
-#define board_early_init_hook() do { } while (0)
+static ALWAYS_INLINE void board_early_init_hook(void)
+{
+}
 #endif
 
 #if defined(CONFIG_BOARD_LATE_INIT_HOOK) || defined(__DOXYGEN__)
@@ -155,7 +175,9 @@ void board_early_init_hook(void);
  */
 void board_late_init_hook(void);
 #else
-#define board_late_init_hook() do { } while (0)
+static ALWAYS_INLINE void board_late_init_hook(void)
+{
+}
 #endif
 
 #endif /* ZEPHYR_INCLUDE_PLATFORM_HOOKS_H_ */
