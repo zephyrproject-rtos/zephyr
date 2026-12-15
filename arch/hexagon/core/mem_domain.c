@@ -8,9 +8,9 @@
  * @file
  * @brief Hexagon memory domains on HVM page tables
  *
- * Each memory domain gets a copy of the kernel table with private L2 tables
- * for KERNEL_VM, where its partitions and the user stack of its running
- * member thread are written over the kernel's PTEs.
+ * Each memory domain gets a copy of the kernel L1 table. Its KERNEL_VM slots
+ * share the kernel's L2 tables until a partition or user stack needs a
+ * private copy.
  */
 
 #include <zephyr/kernel.h>
@@ -120,7 +120,8 @@ static struct hexagon_mmu_cpu hexagon_mmu_cpus[CONFIG_MP_MAX_NUM_CPUS];
 
 /*
  * Each owner entry below names the domain using that table, NULL when free.
- * A domain claims its L1 table in arch_mem_domain_init() and frees it in
+ * A domain claims its L1 table in arch_mem_domain_init() and private L2
+ * tables as its mappings need them, and frees all of them in
  * arch_mem_domain_deinit(). Owners and stale flags change under
  * z_mem_domain_lock. A table changed while no CPU has it installed is marked
  * stale and flushes its ASID on its next install.
@@ -129,6 +130,12 @@ static struct hexagon_domain_table hexagon_domain_tables[CONFIG_HEXAGON_MAX_MEM_
 	__aligned(HEXAGON_MMU_L1_TABLE_SIZE);
 
 static struct k_mem_domain *hexagon_domain_table_owner[CONFIG_HEXAGON_MAX_MEM_DOMAINS];
+
+/* Private KERNEL_VM L2 tables, freed on domain deinit */
+static uint32_t hexagon_domain_l2[CONFIG_HEXAGON_MMU_DOMAIN_L2_TABLES][HEXAGON_MMU_L2_ENTRIES]
+	__aligned(HEXAGON_MMU_L2_TABLE_SIZE);
+
+static struct k_mem_domain *hexagon_domain_l2_owner[CONFIG_HEXAGON_MMU_DOMAIN_L2_TABLES];
 
 #define HEXAGON_NO_PARTITION ((uint32_t)CONFIG_MAX_DOMAIN_PARTITIONS)
 
@@ -180,12 +187,94 @@ static bool hexagon_stack_overlaps(const struct k_thread *thread, uintptr_t star
 			 CONFIG_MMU_PAGE_SIZE) > start);
 }
 
+static bool hexagon_domain_stack_overlaps(struct k_mem_domain *domain,
+					  const struct k_thread *owner, uintptr_t start,
+					  uintptr_t end)
+{
+	ARG_UNUSED(domain);
+
+	return (owner != NULL) && (owner->arch.stack_domain == domain) &&
+	       hexagon_stack_overlaps(owner, start, end);
+}
+
+static bool hexagon_domain_slot_is_private(const struct k_mem_domain *domain, uintptr_t va)
+{
+	uint32_t i = hexagon_l1_index(va);
+
+	return hexagon_in_kernel_vm(va) && (domain->arch.table->l1[i] != hexagon_kernel_l1[i]);
+}
+
+/* NULL if va's slot still shares the kernel L2 table */
+static uint32_t *hexagon_domain_l2_get(const struct k_mem_domain *domain, uintptr_t va)
+{
+	if (!hexagon_domain_slot_is_private(domain, va)) {
+		return NULL;
+	}
+
+	return hexagon_pde_to_l2(domain->arch.table->l1[hexagon_l1_index(va)]);
+}
+
 /*
- * PTE of va while owner runs in user mode. Its stack comes first, then a
- * partition other than skip_id, then the kernel PTE. Frame and cache bits
- * always come from the kernel PTE.
+ * Gives each shared KERNEL_VM slot of the range a private copy of the
+ * kernel L2 table. Nothing changes on -ENOMEM.
  */
-static uint32_t hexagon_domain_pte_build(const struct k_mem_domain *domain,
+static int hexagon_domain_l2_reserve(struct k_mem_domain *domain, uintptr_t start, size_t size)
+{
+	uintptr_t first = MAX(ROUND_DOWN(start, HEXAGON_MMU_L1_SIZE), HEXAGON_KERNEL_VM_START);
+	uintptr_t end = MIN(start + size, HEXAGON_KERNEL_VM_END);
+	uint32_t needed = 0U;
+	uint32_t j = 0U;
+
+	for (uintptr_t va = first; va < end; va += HEXAGON_MMU_L1_SIZE) {
+		if (!hexagon_domain_slot_is_private(domain, va)) {
+			needed++;
+		}
+	}
+	ARRAY_FOR_EACH(hexagon_domain_l2_owner, k) {
+		if ((needed > 0U) && (hexagon_domain_l2_owner[k] == NULL)) {
+			needed--;
+		}
+	}
+	if (needed > 0U) {
+		LOG_ERR("mem domain: out of L2 tables, raise CONFIG_HEXAGON_MMU_DOMAIN_L2_TABLES");
+		return -ENOMEM;
+	}
+
+	for (uintptr_t va = first; va < end; va += HEXAGON_MMU_L1_SIZE) {
+		uint32_t i = hexagon_l1_index(va);
+
+		if (hexagon_domain_slot_is_private(domain, va)) {
+			continue;
+		}
+		while (hexagon_domain_l2_owner[j] != NULL) {
+			j++;
+			__ASSERT_NO_MSG(j < ARRAY_SIZE(hexagon_domain_l2_owner));
+		}
+		hexagon_domain_l2_owner[j] = domain;
+		(void)memcpy(hexagon_domain_l2[j], hexagon_pde_to_l2(hexagon_kernel_l1[i]),
+			     HEXAGON_MMU_L2_TABLE_SIZE);
+		/* Copy must be visible before HVM walks it */
+		barrier_dmem_fence_full();
+		domain->arch.table->l1[i] = hexagon_l2_to_pde(hexagon_domain_l2[j]);
+	}
+
+	return 0;
+}
+
+static bool hexagon_domain_part_mapped(const struct k_mem_domain *domain, uint32_t i)
+{
+	const struct k_mem_partition *part = &domain->partitions[i];
+
+	return (part->size != 0U) &&
+	       (sys_bitfield_test_bit((mem_addr_t)domain->arch.unmapped, i) == 0) &&
+	       hexagon_partition_is_mappable(part);
+}
+
+/*
+ * The owner's stack comes first, then a partition other than skip_id, then the
+ * kernel PTE. Frame and cache bits always come from the kernel PTE.
+ */
+static uint32_t hexagon_domain_pte_build(struct k_mem_domain *domain,
 					 const struct k_thread *owner, uintptr_t va,
 					 uint32_t skip_id)
 {
@@ -193,11 +282,11 @@ static uint32_t hexagon_domain_pte_build(const struct k_mem_domain *domain,
 	uint32_t frame = pte & ~HEXAGON_PTE_PERM_MASK;
 	uint32_t remaining = (uint32_t)domain->num_partitions;
 
-	if ((pte == 0U) || !hexagon_in_kernel_vm(va)) {
+	if ((pte == 0U) || !hexagon_domain_slot_is_private(domain, va)) {
 		return pte;
 	}
 
-	if ((owner != NULL) && hexagon_stack_overlaps(owner, va, va + CONFIG_MMU_PAGE_SIZE)) {
+	if (hexagon_domain_stack_overlaps(domain, owner, va, va + CONFIG_MMU_PAGE_SIZE)) {
 		return frame | __HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_U;
 	}
 
@@ -208,8 +297,8 @@ static uint32_t hexagon_domain_pte_build(const struct k_mem_domain *domain,
 			continue;
 		}
 		remaining--;
-		if ((i != skip_id) && hexagon_partition_is_mappable(part) && (va >= part->start) &&
-		    ((va - part->start) < part->size)) {
+		if ((i != skip_id) && hexagon_domain_part_mapped(domain, i) &&
+		    (va >= part->start) && ((va - part->start) < part->size)) {
 			return frame | hexagon_partition_perms(part->attr);
 		}
 	}
@@ -217,19 +306,18 @@ static uint32_t hexagon_domain_pte_build(const struct k_mem_domain *domain,
 	return pte;
 }
 
-/* Whether a partition or owner's stack overrides a kernel PTE in [start, end) */
-static bool hexagon_domain_overlaps(const struct k_mem_domain *domain, const struct k_thread *owner,
-				    uintptr_t start, uintptr_t end)
+static bool hexagon_domain_overlaps(struct k_mem_domain *domain, const struct k_thread *owner,
+				    uintptr_t start, uintptr_t end, uint32_t skip_id)
 {
-	if ((owner != NULL) && hexagon_stack_overlaps(owner, start, end)) {
+	if (hexagon_domain_stack_overlaps(domain, owner, start, end)) {
 		return true;
 	}
 
 	ARRAY_FOR_EACH(domain->partitions, i) {
 		const struct k_mem_partition *part = &domain->partitions[i];
 
-		if ((part->size != 0U) && (part->start < end) &&
-		    ((part->start + part->size) > start)) {
+		if ((i != skip_id) && hexagon_domain_part_mapped(domain, i) &&
+		    (part->start < end) && ((part->start + part->size) > start)) {
 			return true;
 		}
 	}
@@ -237,26 +325,44 @@ static bool hexagon_domain_overlaps(const struct k_mem_domain *domain, const str
 	return false;
 }
 
-/* Recompute domain's PTEs over the KERNEL_VM part of [start, start + size) */
+/* Never allocates, anything overlapping a slot already reserved its L2 table */
 static void hexagon_domain_refresh(struct k_mem_domain *domain, uintptr_t start, size_t size,
-				   uint32_t skip_id)
+				  uint32_t skip_id, bool kernel_flush)
 {
 	const struct k_thread *owner = domain->arch.stack_owner;
 	uintptr_t va = MAX(ROUND_DOWN(start, CONFIG_MMU_PAGE_SIZE), HEXAGON_KERNEL_VM_START);
 	uintptr_t end = MIN(ROUND_UP(start + size, CONFIG_MMU_PAGE_SIZE), HEXAGON_KERNEL_VM_END);
-	bool overlaps = hexagon_domain_overlaps(domain, owner, va, end);
 	uintptr_t flush_start = end;
 	uintptr_t flush_end = 0U;
 
-	for (; va < end; va += CONFIG_MMU_PAGE_SIZE) {
-		uint32_t *pte = hexagon_kernel_vm_pte(domain->arch.table->l2, va);
-		uint32_t old = *pte;
+	while (va < end) {
+		uintptr_t slot_end =
+			MIN(ROUND_DOWN(va, HEXAGON_MMU_L1_SIZE) + HEXAGON_MMU_L1_SIZE, end);
+		bool overlaps = hexagon_domain_overlaps(domain, owner, va, slot_end, skip_id);
+		uint32_t *l2 = hexagon_domain_l2_get(domain, va);
 
-		*pte = overlaps ? hexagon_domain_pte_build(domain, owner, va, skip_id)
-				: hexagon_kernel_pte_get(va);
-		if ((old != 0U) && (old != *pte)) {
-			flush_start = MIN(flush_start, va);
-			flush_end = va + CONFIG_MMU_PAGE_SIZE;
+		if (l2 == NULL) {
+			/* Should not happen, the slot then keeps the kernel PTEs */
+			__ASSERT(!overlaps, "no L2 table reserved at %#lx", va);
+			if (kernel_flush) {
+				flush_start = MIN(flush_start, va);
+				flush_end = slot_end;
+			}
+			va = slot_end;
+			continue;
+		}
+
+		for (; va < slot_end; va += CONFIG_MMU_PAGE_SIZE) {
+			uint32_t *pte = &l2[hexagon_l2_index(va)];
+			uint32_t old = *pte;
+
+			*pte = overlaps ? hexagon_domain_pte_build(domain, owner, va, skip_id)
+					: hexagon_kernel_pte_get(va);
+			/* A copy taken after the kernel PTE changed already matches it */
+			if (kernel_flush || ((old != 0U) && (old != *pte))) {
+				flush_start = MIN(flush_start, va);
+				flush_end = va + CONFIG_MMU_PAGE_SIZE;
+			}
 		}
 	}
 
@@ -269,7 +375,7 @@ static void hexagon_domain_refresh(struct k_mem_domain *domain, uintptr_t start,
 static void hexagon_domain_refresh_stack(struct k_mem_domain *domain, const struct k_thread *thread)
 {
 	hexagon_domain_refresh(domain, thread->stack_info.start, thread->stack_info.size,
-			       HEXAGON_NO_PARTITION);
+				     HEXAGON_NO_PARTITION, false);
 }
 
 /* The range is either inside KERNEL_VM or fully outside it */
@@ -291,7 +397,8 @@ void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size, bool f
 				continue;
 			}
 			if (hexagon_in_kernel_vm(start)) {
-				hexagon_domain_refresh(domain, start, size, HEXAGON_NO_PARTITION);
+				hexagon_domain_refresh(domain, start, size, HEXAGON_NO_PARTITION,
+						       flush);
 				continue;
 			}
 			for (uint32_t j = first; j <= last; j++) {
@@ -344,10 +451,9 @@ int arch_mem_domain_init(struct k_mem_domain *domain)
 	}
 
 	(void)memcpy(table->l1, hexagon_kernel_l1, sizeof(table->l1));
-	(void)memcpy(table->l2, hexagon_kernel_vm_l2, sizeof(table->l2));
-	hexagon_kernel_vm_link(table->l1, table->l2);
 	arch->table = table;
 	arch->stack_owner = NULL;
+	(void)memset(arch->unmapped, 0, sizeof(arch->unmapped));
 	/* HVM keys ASIDs on the table address, which may have been used before */
 	arch->stale = true;
 
@@ -364,6 +470,11 @@ int arch_mem_domain_deinit(struct k_mem_domain *domain)
 			*owner = NULL;
 		}
 	}
+	ARRAY_FOR_EACH_PTR(hexagon_domain_l2_owner, owner) {
+		if (*owner == domain) {
+			*owner = NULL;
+		}
+	}
 
 	return 0;
 }
@@ -371,6 +482,7 @@ int arch_mem_domain_deinit(struct k_mem_domain *domain)
 int arch_mem_domain_partition_add(struct k_mem_domain *domain, uint32_t partition_id)
 {
 	const struct k_mem_partition *part = &domain->partitions[partition_id];
+	int ret;
 
 	/* On failure the core still keeps the partition, unmapped */
 	if (!hexagon_partition_is_aligned(part)) {
@@ -394,7 +506,13 @@ int arch_mem_domain_partition_add(struct k_mem_domain *domain, uint32_t partitio
 		return -EINVAL;
 	}
 
-	hexagon_domain_refresh(domain, part->start, part->size, HEXAGON_NO_PARTITION);
+	ret = hexagon_domain_l2_reserve(domain, part->start, part->size);
+	if (ret != 0) {
+		sys_bitfield_set_bit((mem_addr_t)domain->arch.unmapped, partition_id);
+		return ret;
+	}
+
+	hexagon_domain_refresh(domain, part->start, part->size, HEXAGON_NO_PARTITION, false);
 
 	return 0;
 }
@@ -403,36 +521,71 @@ int arch_mem_domain_partition_add(struct k_mem_domain *domain, uint32_t partitio
 int arch_mem_domain_partition_remove(struct k_mem_domain *domain, uint32_t partition_id)
 {
 	const struct k_mem_partition *part = &domain->partitions[partition_id];
+	bool mapped = hexagon_domain_part_mapped(domain, partition_id);
 
-	if (hexagon_partition_is_mappable(part)) {
-		hexagon_domain_refresh(domain, part->start, part->size, partition_id);
+	sys_bitfield_clear_bit((mem_addr_t)domain->arch.unmapped, partition_id);
+	if (mapped) {
+		hexagon_domain_refresh(domain, part->start, part->size, partition_id, false);
 	}
 
 	return 0;
 }
 
-/* hexagon_mmu_switch() maps the stack once the thread runs */
-void hexagon_mmu_thread_add(struct k_thread *thread)
+static void hexagon_domain_stack_unmap(struct k_thread *thread)
 {
-	ARG_UNUSED(thread);
+	struct k_mem_domain *domain = thread->arch.stack_domain;
+	bool mapped = true;
+
+	if (domain == NULL) {
+		return;
+	}
+
+	thread->arch.stack_domain = NULL;
+	if (IS_ENABLED(CONFIG_MEM_DOMAIN_ISOLATED_STACKS)) {
+		mapped = (domain->arch.stack_owner == thread);
+		if (mapped) {
+			domain->arch.stack_owner = NULL;
+		}
+	}
+	if (mapped) {
+		hexagon_domain_refresh_stack(domain, thread);
+	}
+}
+
+/*
+ * Reserve the stack's L2 tables now so hexagon_mmu_switch() never allocates.
+ * The old domain keeps the stack until the new one maps it.
+ */
+int hexagon_mmu_thread_add(struct k_thread *thread)
+{
+	struct k_mem_domain *domain = thread->mem_domain_info.mem_domain;
+	int ret = hexagon_domain_l2_reserve(domain, thread->stack_info.start,
+					    thread->stack_info.size);
+
+	if (ret != 0) {
+		return ret;
+	}
+
+	hexagon_domain_stack_unmap(thread);
+	thread->arch.stack_domain = domain;
+
+	return 0;
 }
 
 /* A supervisor thread gets its translation in arch_user_mode_enter() */
 int arch_mem_domain_thread_add(struct k_thread *thread)
 {
 	if (thread->arch.priv_level != 0) {
-		hexagon_mmu_thread_add(thread);
+		return hexagon_mmu_thread_add(thread);
 	}
 	return 0;
 }
 
+/* A thread moving to another domain keeps its stack until thread_add() */
 int arch_mem_domain_thread_remove(struct k_thread *thread)
 {
-	struct k_mem_domain *domain = thread->mem_domain_info.mem_domain;
-
-	if ((domain != NULL) && (domain->arch.stack_owner == thread)) {
-		domain->arch.stack_owner = NULL;
-		hexagon_domain_refresh_stack(domain, thread);
+	if ((thread->base.thread_state & _THREAD_DEAD) != 0U) {
+		hexagon_domain_stack_unmap(thread);
 	}
 
 	return 0;
@@ -482,7 +635,7 @@ void hexagon_mmu_switch(struct k_thread *thread)
  */
 uint32_t hexagon_mmu_user_perms(const struct k_thread *thread, uintptr_t va, uintptr_t *end)
 {
-	const struct k_mem_domain *domain = thread->mem_domain_info.mem_domain;
+	struct k_mem_domain *domain = thread->mem_domain_info.mem_domain;
 	uint32_t pte;
 
 	*end = ROUND_DOWN(va, CONFIG_MMU_PAGE_SIZE) + CONFIG_MMU_PAGE_SIZE;
