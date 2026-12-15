@@ -7,13 +7,13 @@ set(QEMU_BINARY_SUFFIX aarch64)
 
 set(QEMU_CPU_TYPE cortex-a53)
 
-if(CONFIG_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH64)
+if(CONFIG_SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH64)
   if(CONFIG_ARMV8_A_NS)
     set(QEMU_MACH virt,gic-version=3)
   else()
     set(QEMU_MACH virt,secure=on,gic-version=3)
   endif()
-elseif(CONFIG_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH32)
+elseif(CONFIG_SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH32)
   set(QEMU_MACH virt,secure=on,gic-version=3)
 endif()
 
@@ -50,7 +50,7 @@ if(CONFIG_XIP)
   set(QEMU_KERNEL_OPTION
   -bios ${PROJECT_BINARY_DIR}/${CONFIG_KERNEL_BIN_NAME}.bin
   )
-elseif(CONFIG_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH32)
+elseif(CONFIG_SOC_QEMU_CORTEX_A53_EXECUTION_STATE_AARCH32)
   dt_chosen(zephyr_sram_path PROPERTY "zephyr,sram")
   dt_reg_addr(zephyr_load_address PATH "${zephyr_sram_path}")
 
