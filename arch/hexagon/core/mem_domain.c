@@ -102,6 +102,22 @@ static uint32_t hexagon_partition_perms(k_mem_partition_attr_t attr)
 	return perms;
 }
 
+static void hexagon_stat_claim(uint32_t *used, uint32_t *peak)
+{
+	if (IS_ENABLED(CONFIG_HEXAGON_MMU_TABLE_STATS)) {
+		(*used)++;
+		*peak = MAX(*peak, *used);
+	}
+}
+
+static void hexagon_stat_release(uint32_t *used)
+{
+	if (IS_ENABLED(CONFIG_HEXAGON_MMU_TABLE_STATS)) {
+		__ASSERT_NO_MSG(*used > 0U);
+		(*used)--;
+	}
+}
+
 BUILD_ASSERT(!IS_ENABLED(CONFIG_SMP),
 	     "Hexagon maps one user stack per domain table: SMP is not supported");
 
@@ -251,6 +267,8 @@ static int hexagon_domain_l2_reserve(struct k_mem_domain *domain, uintptr_t star
 			__ASSERT_NO_MSG(j < ARRAY_SIZE(hexagon_domain_l2_owner));
 		}
 		hexagon_domain_l2_owner[j] = domain;
+		hexagon_stat_claim(&hexagon_stats.domain_l2_tables,
+				   &hexagon_stats.domain_l2_tables_peak);
 		(void)memcpy(hexagon_domain_l2[j], hexagon_pde_to_l2(hexagon_kernel_l1[i]),
 			     HEXAGON_MMU_L2_TABLE_SIZE);
 		/* Copy must be visible before HVM walks it */
@@ -431,6 +449,7 @@ static struct hexagon_domain_table *hexagon_domain_table_claim(struct k_mem_doma
 		return NULL;
 	}
 	hexagon_domain_table_owner[slot] = domain;
+	hexagon_stat_claim(&hexagon_stats.domain_tables, &hexagon_stats.domain_tables_peak);
 
 	return &hexagon_domain_tables[slot];
 }
@@ -468,11 +487,13 @@ int arch_mem_domain_deinit(struct k_mem_domain *domain)
 	ARRAY_FOR_EACH_PTR(hexagon_domain_table_owner, owner) {
 		if (*owner == domain) {
 			*owner = NULL;
+			hexagon_stat_release(&hexagon_stats.domain_tables);
 		}
 	}
 	ARRAY_FOR_EACH_PTR(hexagon_domain_l2_owner, owner) {
 		if (*owner == domain) {
 			*owner = NULL;
+			hexagon_stat_release(&hexagon_stats.domain_l2_tables);
 		}
 	}
 

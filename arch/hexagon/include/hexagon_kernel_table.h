@@ -13,11 +13,14 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <zephyr/kernel.h>
+#include <zephyr/arch/hexagon/mmu.h>
 #include <hexagon_page_table.h>
 
 extern uint32_t hexagon_kernel_l1[HEXAGON_MMU_L1_ENTRIES];
 
 extern hexagon_kernel_vm_l2_t hexagon_kernel_vm_l2;
+
+extern struct hexagon_mmu_table_stats hexagon_stats;
 
 static inline uint32_t hexagon_kernel_pte_get(uintptr_t va)
 {
