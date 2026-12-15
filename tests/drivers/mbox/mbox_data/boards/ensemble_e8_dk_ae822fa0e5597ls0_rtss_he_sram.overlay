@@ -1,0 +1,17 @@
+/*
+ * Copyright (c) 2026 Analog Devices, Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&rtssx_mhu0 {
+	status = "okay";
+};
+
+/ {
+	mbox-consumer {
+		compatible = "vnd,mbox-consumer";
+		mboxes = <&rtssx_mhu0 0>, <&rtssx_mhu0 0>;
+		mbox-names = "tx0", "rx0";
+	};
+};
