@@ -268,16 +268,21 @@ enum z_log_msg_mode {
 	(IS_ENABLED(CONFIG_LOG_MSG_APPEND_RO_STRING_LOC) ? \
 	 CBPRINTF_PACKAGE_ADD_RO_STR_POS : 0))
 
+/* During test fill with 0's to simplify message comparison. */
+static ALWAYS_INLINE void z_log_msg_test_clear(void *ptr, size_t len)
+{
+	if (IS_ENABLED(CONFIG_LOG_TEST_CLEAR_MESSAGE_SPACE)) {
+		(void)memset(ptr, 0, len);
+	}
+}
+
 #ifdef CONFIG_LOG_USE_VLA
 #define Z_LOG_MSG_ON_STACK_ALLOC(ptr, len) \
 	long long _ll_buf[DIV_ROUND_UP(len, sizeof(long long))]; \
 	long double _ld_buf[DIV_ROUND_UP(len, sizeof(long double))]; \
 	(ptr) = (sizeof(long double) == Z_LOG_MSG_ALIGNMENT) ? \
 			(struct log_msg *)_ld_buf : (struct log_msg *)_ll_buf; \
-	if (IS_ENABLED(CONFIG_LOG_TEST_CLEAR_MESSAGE_SPACE)) { \
-		/* During test fill with 0's to simplify message comparison */ \
-		memset((ptr), 0, (len)); \
-	}
+	z_log_msg_test_clear((ptr), (len))
 #else /* Z_LOG_MSG_USE_VLA */
 /* When VLA cannot be used we need to trick compiler a bit and create multiple
  * fixed size arrays and take the smallest one that will fit the message.
@@ -308,10 +313,7 @@ enum z_log_msg_mode {
 			((len > 32) ? (struct log_msg *)_ll_buf48 : \
 				      (struct log_msg *)_ll_buf32)));\
 	} \
-	if (IS_ENABLED(CONFIG_LOG_TEST_CLEAR_MESSAGE_SPACE)) { \
-		/* During test fill with 0's to simplify message comparison */ \
-		memset((ptr), 0, (len)); \
-	}
+	z_log_msg_test_clear((ptr), (len))
 #endif /* Z_LOG_MSG_USE_VLA */
 
 #define Z_LOG_MSG_ALIGN_OFFSET \
