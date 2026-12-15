@@ -67,14 +67,14 @@ Connections and IOs
 On-board peripherals
 --------------------
 
-* LED1 (red)   = P1.10, active high
-* LED2 (blue)  = P1.15, active high
-* NeoPixel     = P0.16 (WS2812, GRB, single LED, powered from VOUT)
-* BTN1         = P1.02, active low (internal pull-up)
-* BTN2         = P1.07, active low (internal pull-up)
-* RESET        = P0.18
-* VBAT monitor = P0.29 (AIN5, VBAT/2, R14 = R15 = 100k)
-* VOUT_EN      = P1.04 
+* LED1 (red)         = P1.10, active high
+* LED2 (blue)        = P1.15, active high
+* Adressable RGB LED = P0.16 (WS2812, GRB, single LED, powered from VOUT)
+* BTN1               = P1.02, active low (internal pull-up)
+* BTN2               = P1.07, active low (internal pull-up)
+* RESET              = P0.18
+* VBAT monitor       = P0.29 (AIN5, VBAT/2, R14 = R15 = 100k)
+* VOUT_EN            = P1.04 
 
 Feather header
 --------------
