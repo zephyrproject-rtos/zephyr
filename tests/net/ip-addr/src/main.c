@@ -874,6 +874,39 @@ ZTEST(ip_addr_fn, test_ipv4_bcast_short_prefix)
 	zassert_true(ret, "IPv4 limited broadcast address not detected");
 }
 
+/* net_ipv4_has_next_hop() and is_dst_onlink() find a subnet broadcast
+ * destination with net_if_ipv4_addr_mask_cmp() only. That is correct
+ * because a subnet broadcast address of an interface is in the subnet of
+ * the interface address that it comes from, for each prefix length.
+ */
+ZTEST(ip_addr_fn, test_ipv4_subnet_bcast_is_in_subnet)
+{
+	struct net_in_addr addr4 = { { { 198, 18, 7, 9 } } };
+	struct net_if *iface = default_iface;
+	struct net_if_addr *ifaddr;
+
+	ifaddr = net_if_ipv4_addr_add(iface, &addr4, NET_ADDR_MANUAL, 0);
+	zassert_not_null(ifaddr, "IPv4 interface address add failed");
+
+	/* A /31 or /32 prefix has no broadcast address */
+	for (int prefix_len = 0; prefix_len <= 30; prefix_len++) {
+		struct net_in_addr netmask;
+		struct net_in_addr bcast_addr;
+
+		netmask.s_addr = net_htonl(prefix_len == 0 ? 0U : UINT32_MAX << (32 - prefix_len));
+		bcast_addr.s_addr = addr4.s_addr | ~netmask.s_addr;
+
+		zassert_true(net_if_ipv4_set_netmask_by_addr(iface, &addr4, &netmask),
+			     "IPv4 netmask set failed for /%d", prefix_len);
+		zassert_true(net_ipv4_is_addr_bcast(iface, &bcast_addr),
+			     "/%d subnet broadcast address not detected", prefix_len);
+		zassert_true(net_if_ipv4_addr_mask_cmp(iface, &bcast_addr),
+			     "/%d subnet broadcast address not in the subnet", prefix_len);
+	}
+
+	zassert_true(net_if_ipv4_addr_rm(iface, &addr4), "IPv4 interface address remove failed");
+}
+
 ZTEST(ip_addr_fn, test_ipv6_mesh_addresses)
 {
 	struct net_if_addr *ifaddr;
