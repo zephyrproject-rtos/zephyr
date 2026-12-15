@@ -65,8 +65,6 @@
 #define FNM_CASEFOLD 0x10
 #endif
 
-#define FOLDCASE(ch, flags) foldcase((unsigned char)(ch), (flags))
-
 #define RANGE_ERROR   (-1)
 #define RANGE_NOMATCH 1
 #define RANGE_MATCH   0
@@ -153,10 +151,10 @@ static int rangematch_cc(const char **pattern, int ch)
 	return ret;
 }
 
-static inline int foldcase(int ch, int flags)
+static inline char foldcase(char ch, int flags)
 {
-	if (((flags & FNM_CASEFOLD) != 0) && isupper(ch)) {
-		return tolower(ch);
+	if (((flags & FNM_CASEFOLD) != 0) && (isupper((unsigned char)ch) != 0)) {
+		return (char)tolower((unsigned char)ch);
 	}
 
 	return ch;
@@ -181,7 +179,7 @@ static int rangematch(const char **pattern, char test, int flags)
 		++pat;
 	}
 
-	test = FOLDCASE(test, flags);
+	test = foldcase(test, flags);
 
 	/*
 	 * A right bracket shall lose its special meaning and represent
@@ -218,7 +216,7 @@ static int rangematch(const char **pattern, char test, int flags)
 			}
 		}
 
-		c = FOLDCASE(*pat++, flags);
+		c = foldcase(*pat++, flags);
 
 		if (*pat == '-' && *(pat + 1) != EOS && *(pat + 1) != ']') {
 			if (*++pat == '\\' && !(flags & FNM_NOESCAPE)) {
@@ -226,7 +224,7 @@ static int rangematch(const char **pattern, char test, int flags)
 					pat++;
 				}
 			}
-			c2 = FOLDCASE(*pat, flags);
+			c2 = foldcase(*pat, flags);
 			pat++;
 			if (c2 == EOS) {
 				return RANGE_ERROR;
@@ -263,8 +261,8 @@ static int fnmatchx(const char *pattern, const char *string, const char *strings
 	}
 
 	while (true) {
-		pc = FOLDCASE(*pattern++, flags);
-		sc = FOLDCASE(*string, flags);
+		pc = foldcase(*pattern++, flags);
+		sc = foldcase(*string, flags);
 		switch (pc) {
 		case EOS:
 			if (((flags & FNM_LEADING_DIR) != 0) && (sc == '/')) {
@@ -289,10 +287,10 @@ static int fnmatchx(const char *pattern, const char *string, const char *strings
 			++string;
 			break;
 		case '*':
-			c = FOLDCASE(*pattern, flags);
+			c = foldcase(*pattern, flags);
 			/* Collapse multiple stars. */
 			while (c == '*') {
-				c = FOLDCASE(*++pattern, flags);
+				c = foldcase(*++pattern, flags);
 			}
 
 			if ((sc == '.') && ((flags & FNM_PERIOD) != 0) &&
@@ -326,7 +324,7 @@ static int fnmatchx(const char *pattern, const char *string, const char *strings
 				if (fnmatchx(pattern, string, stringstart, flags, recursion) == 0) {
 					return 0;
 				}
-				sc = FOLDCASE(*string, flags);
+				sc = foldcase(*string, flags);
 				if ((sc == '/') && ((flags & FNM_PATHNAME) != 0)) {
 					break;
 				}
@@ -361,7 +359,7 @@ static int fnmatchx(const char *pattern, const char *string, const char *strings
 				if (*pattern == EOS) {
 					return FNM_NOMATCH;
 				}
-				pc = FOLDCASE(*pattern++, flags);
+				pc = foldcase(*pattern++, flags);
 			}
 			__fallthrough;
 		default:
