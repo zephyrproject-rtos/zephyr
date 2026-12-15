@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* Check the PHY preferences that the Host sends to the Controller, using a stub HCI driver. */
+/* Check the PHY preferences that the Host sends to the fake HCI controller. */
 
 #include <errno.h>
 #include <string.h>
@@ -12,12 +12,13 @@
 #include <zephyr/kernel.h>
 #include <zephyr/ztest.h>
 #include <zephyr/bluetooth/bluetooth.h>
-#include <zephyr/bluetooth/buf.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gap.h>
 #include <zephyr/bluetooth/hci.h>
-#include <zephyr/drivers/bluetooth.h>
+#include <zephyr/net_buf.h>
 #include <zephyr/sys/byteorder.h>
+
+#include <fake_hci.h>
 
 #include "host/conn_internal.h"
 #include "host/hci_core.h"
@@ -32,213 +33,30 @@ static uint32_t set_default_phy_count;
 static struct bt_hci_cp_le_set_phy last_set_phy;
 static uint32_t set_phy_count;
 
-struct cmd_handler {
-	uint16_t opcode;
-	uint8_t len;
-	void (*handler)(struct net_buf *buf, struct net_buf **evt, uint8_t len, uint16_t opcode);
-};
-
-static void *cmd_complete(struct net_buf **buf, uint8_t plen, uint16_t opcode)
+static bool cmd_cb(uint16_t opcode, struct net_buf *buf)
 {
-	struct bt_hci_evt_cmd_complete *cc;
-	struct bt_hci_evt_hdr *hdr;
-
-	*buf = bt_buf_get_evt(BT_HCI_EVT_CMD_COMPLETE, false, K_FOREVER);
-	hdr = net_buf_add(*buf, sizeof(*hdr));
-	hdr->evt = BT_HCI_EVT_CMD_COMPLETE;
-	hdr->len = sizeof(*cc) + plen;
-	cc = net_buf_add(*buf, sizeof(*cc));
-	cc->ncmd = 1U;
-	cc->opcode = sys_cpu_to_le16(opcode);
-
-	return net_buf_add(*buf, plen);
-}
-
-static void generic_success(struct net_buf *buf, struct net_buf **evt, uint8_t len,
-			    uint16_t opcode)
-{
-	struct bt_hci_evt_cc_status *ccst = cmd_complete(evt, len, opcode);
-
-	ARG_UNUSED(buf);
-
-	(void)memset(ccst, 0U, len);
-	ccst->status = BT_HCI_ERR_SUCCESS;
-}
-
-static void set_default_phy(struct net_buf *buf, struct net_buf **evt, uint8_t len,
-			    uint16_t opcode)
-{
-	(void)memcpy(&last_set_default_phy, buf->data, sizeof(last_set_default_phy));
-	set_default_phy_count++;
-	generic_success(buf, evt, len, opcode);
-}
-
-static void set_phy(struct net_buf *buf, struct net_buf **evt, uint8_t len, uint16_t opcode)
-{
-	struct bt_hci_evt_cmd_status *cs;
-	struct bt_hci_evt_hdr *hdr;
-
-	ARG_UNUSED(len);
-
-	(void)memcpy(&last_set_phy, buf->data, sizeof(last_set_phy));
-	set_phy_count++;
-
-	*evt = bt_buf_get_evt(BT_HCI_EVT_CMD_STATUS, false, K_FOREVER);
-	hdr = net_buf_add(*evt, sizeof(*hdr));
-	hdr->evt = BT_HCI_EVT_CMD_STATUS;
-	hdr->len = sizeof(*cs);
-	cs = net_buf_add(*evt, sizeof(*cs));
-	cs->status = BT_HCI_ERR_SUCCESS;
-	cs->ncmd = 1U;
-	cs->opcode = sys_cpu_to_le16(opcode);
-}
-
-/* Everything is supported, so that the Host initializes without any special handling. */
-static void read_supported_commands(struct net_buf *buf, struct net_buf **evt, uint8_t len,
-				    uint16_t opcode)
-{
-	struct bt_hci_rp_read_supported_commands *rp = cmd_complete(evt, sizeof(*rp), opcode);
-
-	ARG_UNUSED(buf);
-	ARG_UNUSED(len);
-
-	(void)memset(&rp->commands[0], 0xFFU, sizeof(rp->commands));
-	rp->status = BT_HCI_ERR_SUCCESS;
-}
-
-static void read_local_features(struct net_buf *buf, struct net_buf **evt, uint8_t len,
-				uint16_t opcode)
-{
-	struct bt_hci_rp_read_local_features *rp = cmd_complete(evt, sizeof(*rp), opcode);
-
-	ARG_UNUSED(buf);
-	ARG_UNUSED(len);
-
-	(void)memset(&rp->features[0], 0xFFU, sizeof(rp->features));
-	rp->status = BT_HCI_ERR_SUCCESS;
-}
-
-static void le_read_local_features(struct net_buf *buf, struct net_buf **evt, uint8_t len,
-				   uint16_t opcode)
-{
-	struct bt_hci_rp_le_read_local_features *rp = cmd_complete(evt, sizeof(*rp), opcode);
-
-	ARG_UNUSED(buf);
-	ARG_UNUSED(len);
-
-	(void)memset(&rp->features[0], 0xFFU, sizeof(rp->features));
-	rp->status = BT_HCI_ERR_SUCCESS;
-}
-
-static void le_read_supp_states(struct net_buf *buf, struct net_buf **evt, uint8_t len,
-				uint16_t opcode)
-{
-	struct bt_hci_rp_le_read_supp_states *rp = cmd_complete(evt, sizeof(*rp), opcode);
-
-	ARG_UNUSED(buf);
-	ARG_UNUSED(len);
-
-	(void)memset(&rp->le_states, 0xFFU, sizeof(rp->le_states));
-	rp->status = BT_HCI_ERR_SUCCESS;
-}
-
-static void le_read_buffer_size(struct net_buf *buf, struct net_buf **evt, uint8_t len,
-				uint16_t opcode)
-{
-	struct bt_hci_rp_le_read_buffer_size *rp = cmd_complete(evt, sizeof(*rp), opcode);
-
-	ARG_UNUSED(buf);
-	ARG_UNUSED(len);
-
-	rp->status = BT_HCI_ERR_SUCCESS;
-	rp->le_max_len = sys_cpu_to_le16(27U);
-	rp->le_max_num = 4U;
-}
-
-static const struct cmd_handler cmds[] = {
-	{BT_HCI_OP_LE_READ_BUFFER_SIZE, sizeof(struct bt_hci_rp_le_read_buffer_size),
-	 le_read_buffer_size},
-	{BT_HCI_OP_READ_LOCAL_VERSION_INFO, sizeof(struct bt_hci_rp_read_local_version_info),
-	 generic_success},
-	{BT_HCI_OP_READ_SUPPORTED_COMMANDS, sizeof(struct bt_hci_rp_read_supported_commands),
-	 read_supported_commands},
-	{BT_HCI_OP_READ_LOCAL_FEATURES, sizeof(struct bt_hci_rp_read_local_features),
-	 read_local_features},
-	{BT_HCI_OP_HOST_BUFFER_SIZE, sizeof(struct bt_hci_evt_cc_status), generic_success},
-	{BT_HCI_OP_SET_CTL_TO_HOST_FLOW, sizeof(struct bt_hci_evt_cc_status), generic_success},
-	{BT_HCI_OP_READ_BD_ADDR, sizeof(struct bt_hci_rp_read_bd_addr), generic_success},
-	{BT_HCI_OP_SET_EVENT_MASK, sizeof(struct bt_hci_evt_cc_status), generic_success},
-	{BT_HCI_OP_LE_SET_EVENT_MASK, sizeof(struct bt_hci_evt_cc_status), generic_success},
-	{BT_HCI_OP_LE_READ_LOCAL_FEATURES, sizeof(struct bt_hci_rp_le_read_local_features),
-	 le_read_local_features},
-	{BT_HCI_OP_LE_READ_SUPP_STATES, sizeof(struct bt_hci_rp_le_read_supp_states),
-	 le_read_supp_states},
-	{BT_HCI_OP_LE_RAND, sizeof(struct bt_hci_rp_le_rand), generic_success},
-	{BT_HCI_OP_LE_SET_RANDOM_ADDRESS, sizeof(struct bt_hci_cp_le_set_random_address),
-	 generic_success},
-	{BT_HCI_OP_LE_READ_MAX_ADV_DATA_LEN, sizeof(struct bt_hci_rp_le_read_max_adv_data_len),
-	 generic_success},
-	{BT_HCI_OP_LE_SET_DEFAULT_PHY, sizeof(struct bt_hci_evt_cc_status), set_default_phy},
-	{BT_HCI_OP_LE_SET_PHY, 0U, set_phy},
-};
-
-static int driver_open(const struct device *dev)
-{
-	ARG_UNUSED(dev);
-	return 0;
-}
-
-static int driver_close(const struct device *dev)
-{
-	ARG_UNUSED(dev);
-	return 0;
-}
-
-static int driver_send(const struct device *dev, struct net_buf *buf)
-{
-	struct net_buf *evt = NULL;
-	struct bt_hci_cmd_hdr *chdr;
-	uint16_t opcode;
-	bool handled = false;
-	uint8_t type = net_buf_pull_u8(buf);
-
-	zassert_equal(type, BT_HCI_H4_CMD, "Expected command buffer, got %u", type);
-
-	chdr = net_buf_pull_mem(buf, sizeof(*chdr));
-	opcode = sys_le16_to_cpu(chdr->opcode);
-
-	for (size_t i = 0U; i < ARRAY_SIZE(cmds); i++) {
-		if (cmds[i].opcode == opcode) {
-			cmds[i].handler(buf, &evt, cmds[i].len, opcode);
-			handled = true;
-			break;
-		}
+	switch (opcode) {
+	case BT_HCI_OP_LE_SET_DEFAULT_PHY:
+		zassert_equal(buf->len, sizeof(last_set_default_phy), "LE Set Default PHY length");
+		(void)memcpy(&last_set_default_phy, buf->data, sizeof(last_set_default_phy));
+		set_default_phy_count++;
+		/* The fake controller answers with Command Complete */
+		return false;
+	case BT_HCI_OP_LE_SET_PHY:
+		zassert_equal(buf->len, sizeof(last_set_phy), "LE Set PHY length");
+		(void)memcpy(&last_set_phy, buf->data, sizeof(last_set_phy));
+		set_phy_count++;
+		/* The command is not answered with Command Complete */
+		fake_hci_cmd_status(opcode, BT_HCI_ERR_SUCCESS);
+		return true;
+	default:
+		return false;
 	}
-
-	zassert_true(handled, "Unexpected HCI command 0x%04x", opcode);
-
-	net_buf_unref(buf);
-	bt_hci_recv(dev, evt);
-
-	return 0;
 }
 
-static DEVICE_API(bt_hci, driver_api) = {
-	.open = driver_open,
-	.close = driver_close,
-	.send = driver_send,
+static const struct fake_hci_cb test_cb = {
+	.cmd = cmd_cb,
 };
-
-#define DT_DRV_COMPAT zephyr_bt_hci_test
-
-#define TEST_DEVICE_INIT(inst)                                                          \
-	static struct bt_hci_driver_data driver_data_##inst = {};                           \
-	static const struct bt_hci_driver_config driver_config_##inst =                     \
-		BT_DT_HCI_DRIVER_CONFIG_INST_GET(inst);                                         \
-	DEVICE_DT_INST_DEFINE(inst, NULL, NULL, &driver_data_##inst, &driver_config_##inst, \
-			      POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &driver_api)
-
-DT_INST_FOREACH_STATUS_OKAY(TEST_DEVICE_INIT)
 
 static void set_le_features(bool phy_2m, bool phy_coded)
 {
@@ -324,6 +142,7 @@ static void prepare_case(const struct phy_prefs_case *tc)
 
 static void *setup(void)
 {
+	fake_hci_cb_set(&test_cb);
 	zassert_ok(bt_enable(NULL), "bt_enable failed");
 
 	return NULL;
