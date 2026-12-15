@@ -76,7 +76,7 @@ static inline struct _cpu *z_smp_thread_active_elsewhere(struct k_thread *thread
 	int thread_cpu_id = thread->base.cpu;
 	struct _cpu *thread_cpu;
 
-	__ASSERT_NO_MSG((thread_cpu_id >= 0) && (thread_cpu_id < arch_num_cpus()));
+	__ASSERT_NO_MSG((thread_cpu_id >= 0) && (thread_cpu_id < (int)arch_num_cpus()));
 
 	thread_cpu = &_kernel.cpus[thread_cpu_id];
 	if ((thread_cpu->current == thread) && (thread_cpu != _current_cpu)) {
@@ -98,7 +98,7 @@ static inline void z_smp_clear_halting(struct k_thread *thread)
 {
 	if (CONFIG_MP_MAX_NUM_CPUS > 1) {
 		barrier_dmem_fence_full(); /* Other cpus spin on this locklessly! */
-		thread->base.thread_state &= ~(_THREAD_ABORTING | _THREAD_SUSPENDING);
+		thread->base.thread_state &= (uint8_t)~(_THREAD_ABORTING | _THREAD_SUSPENDING);
 	}
 }
 
