@@ -148,6 +148,7 @@ config NET_SOCKETS_SOCKOPT_TLS
 	imply TLS_CREDENTIALS
 	select MBEDTLS if NET_NATIVE
 	select PSA_CRYPTO if NET_NATIVE
+	select CRC
 	help
 	  Enable TLS socket option support which automatically establishes
 	  a TLS connection to the remote host.
