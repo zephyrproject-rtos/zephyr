@@ -5759,6 +5759,7 @@ RAKwireless Platforms:
   status: maintained
   maintainers:
     - juanjin-dev
+    - flwb-li
   files:
     - boards/rakwireless/
     - boards/shields/rakwireless_*/
