@@ -461,7 +461,7 @@ do { \
 	} \
 	struct log_msg_desc _desc = \
 		Z_LOG_MSG_DESC_INITIALIZER(_domain_id, _level, \
-					   (uint32_t)_plen, _dlen); \
+					   (uint16_t)_plen, _dlen); \
 	LOG_MSG_DBG("creating message on stack: package len: %d, data len: %d\n", \
 			_plen, (int)(_dlen)); \
 	z_log_msg_static_create((const void *)(_source), _desc, _msg->data, (_data)); \
@@ -476,7 +476,7 @@ do { \
 	size_t _msg_wlen = Z_LOG_MSG_ALIGNED_WLEN(_plen, 0); \
 	struct log_msg *_msg = z_log_msg_alloc(_msg_wlen); \
 	struct log_msg_desc _desc = \
-		Z_LOG_MSG_DESC_INITIALIZER(_domain_id, _level, (uint32_t)_plen, 0); \
+		Z_LOG_MSG_DESC_INITIALIZER(_domain_id, _level, (uint16_t)_plen, 0); \
 	LOG_MSG_DBG("creating message zero copy: package len: %d, msg: %p\n", \
 			_plen, _msg); \
 	if (_msg) { \
