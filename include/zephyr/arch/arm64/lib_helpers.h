@@ -117,58 +117,71 @@ MAKE_REG_HELPER(prbar_el1);
 MAKE_REG_HELPER(prlar_el1);
 #endif
 
+/* Unmask debug exceptions on this CPU. */
 static ALWAYS_INLINE void enable_debug_exceptions(void)
 {
 	__asm__ volatile ("msr DAIFClr, %0"
 			  :: "i" (DAIFCLR_DBG_BIT) : "memory");
 }
 
+/* Mask debug exceptions on this CPU. */
 static ALWAYS_INLINE void disable_debug_exceptions(void)
 {
 	__asm__ volatile ("msr DAIFSet, %0"
 			  :: "i" (DAIFSET_DBG_BIT) : "memory");
 }
 
+/* Unmask SError exceptions on this CPU. */
 static ALWAYS_INLINE void enable_serror_exceptions(void)
 {
 	__asm__ volatile ("msr DAIFClr, %0"
 			  :: "i" (DAIFCLR_ABT_BIT) : "memory");
 }
 
+/* Mask SError exceptions on this CPU. */
 static ALWAYS_INLINE void disable_serror_exceptions(void)
 {
 	__asm__ volatile ("msr DAIFSet, %0"
 			  :: "i" (DAIFSET_ABT_BIT) : "memory");
 }
 
+/* Unmask IRQs on this CPU. */
 static ALWAYS_INLINE void enable_irq(void)
 {
 	__asm__ volatile ("msr DAIFClr, %0"
 			  :: "i" (DAIFCLR_IRQ_BIT) : "memory");
 }
 
+/* Mask IRQs on this CPU. */
 static ALWAYS_INLINE void disable_irq(void)
 {
 	__asm__ volatile ("msr DAIFSet, %0"
 			  :: "i" (DAIFSET_IRQ_BIT) : "memory");
 }
 
+/* Unmask FIQs on this CPU. */
 static ALWAYS_INLINE void enable_fiq(void)
 {
 	__asm__ volatile ("msr DAIFClr, %0"
 			  :: "i" (DAIFCLR_FIQ_BIT) : "memory");
 }
 
+/* Mask FIQs on this CPU. */
 static ALWAYS_INLINE void disable_fiq(void)
 {
 	__asm__ volatile ("msr DAIFSet, %0"
 			  :: "i" (DAIFSET_FIQ_BIT) : "memory");
 }
 
+/* Send an event to all CPUs. */
 #define sev()	__asm__ volatile("sev" : : : "memory")
+/* Wait for an event, or an interrupt. */
 #define wfe()	__asm__ volatile("wfe" : : : "memory")
+/* Wait for an interrupt. */
 #define wfi()	__asm__ volatile("wfi" : : : "memory")
+/* Wait for an event, at most until the virtual counter reaches v. */
 #define wfet(v)	__asm__ volatile("msr S0_3_C1_C0_0, %0" :: "r"(v) : "memory")
+/* Wait for an interrupt, at most until the virtual counter reaches v. */
 #define wfit(v)	__asm__ volatile("msr S0_3_C1_C0_1, %0" :: "r"(v) : "memory")
 
 static inline bool is_wfxt_implemented(void)
