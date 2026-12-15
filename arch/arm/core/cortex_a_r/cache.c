@@ -17,6 +17,8 @@
 #include <cmsis_core.h>
 #include <zephyr/sys/barrier.h>
 
+#include <cortex_a_r/outer_cache.h>
+
 /* Cache Type Register */
 #define	CTR_DMINLINE_SHIFT	16
 #define	CTR_DMINLINE_MASK	BIT_MASK(4)
@@ -55,22 +57,32 @@ void arch_dcache_enable(void)
 	/* Check if cache is already enabled */
 	if (val & SCTLR_C_Msk) {
 		/* Cache already enabled - clean and invalidate to ensure coherency */
-		L1C_CleanInvalidateDCacheAll();
+		arch_dcache_flush_and_invd_all();
 		return;
 	}
 
-	/* Cache not enabled - safe to invalidate (no dirty lines) */
-	arch_dcache_invd_all();
+	/* Local L1 only: the shared L2 may hold another CPU's dirty lines */
+	L1C_InvalidateDCacheAll();
 
 	val |= SCTLR_C_Msk;
 	barrier_dsync_fence_full();
 	__set_SCTLR(val);
 	barrier_isync_fence_full();
+
+	/* After C is set: never L2 on with C clear */
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		z_arm_outer_cache_enable();
+	}
 }
 
 void arch_dcache_disable(void)
 {
 	uint32_t val;
+
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		z_arm_outer_cache_dcache_disable();
+		return;
+	}
 
 	L1C_CleanInvalidateDCacheAll();
 
@@ -85,11 +97,21 @@ int arch_dcache_flush_all(void)
 {
 	L1C_CleanDCacheAll();
 
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_flush_all();
+	}
+
 	return 0;
 }
 
 int arch_dcache_invd_all(void)
 {
+	/* Cannot discard L1/L2 without losing the caller's own dirty lines */
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		return -ENOTSUP;
+	}
+
 	L1C_InvalidateDCacheAll();
 
 	return 0;
@@ -97,7 +119,15 @@ int arch_dcache_invd_all(void)
 
 int arch_dcache_flush_and_invd_all(void)
 {
+	/* L2C-310 TRM sequence: L1 may refill from L2 while L2 is maintained */
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		L1C_CleanDCacheAll();
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_flush_and_invd_all();
+	}
+
 	L1C_CleanInvalidateDCacheAll();
+	barrier_dsync_fence_full();
 
 	return 0;
 }
@@ -117,44 +147,55 @@ int arch_dcache_flush_range(void *start_addr, size_t size)
 		addr += line_size;
 	}
 
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_flush_range(start_addr, size);
+	}
+
 	return 0;
 }
 
 int arch_dcache_invd_range(void *start_addr, size_t size)
 {
-	size_t line_size;
+	size_t line_size = arch_dcache_line_size_get();
 	uintptr_t addr = (uintptr_t)start_addr;
 	uintptr_t end_addr = addr + size;
+	uintptr_t aligned_start = addr & ~(line_size - 1);
+	uintptr_t aligned_end = end_addr & ~(line_size - 1);
+	bool head = (addr & (line_size - 1)) != 0U;
+	bool tail = (end_addr & (line_size - 1)) != 0U;
 
-	line_size = arch_dcache_line_size_get();
-
-	/*
-	 * Clean and invalidate the partial cache lines at both ends of the
-	 * given range to prevent data corruption
-	 */
-	if (end_addr & (line_size - 1)) {
-		end_addr &= ~(line_size - 1);
-		L1C_CleanInvalidateDCacheMVA((void *)end_addr);
-	}
-
-	if (addr & (line_size - 1)) {
-		addr &= ~(line_size - 1);
-		if (addr == end_addr) {
-			goto done;
+	/* L2C-310 TRM sequence: clean L1 edges, L2 op, then L1 */
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		if (head) {
+			L1C_CleanDCacheMVA((void *)aligned_start);
 		}
-		L1C_CleanInvalidateDCacheMVA((void *)addr);
-		addr += line_size;
+		if (tail) {
+			L1C_CleanDCacheMVA((void *)aligned_end);
+		}
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_invd_range(start_addr, size);
 	}
 
-	/* Align address to line size */
-	addr &= ~(line_size - 1);
+	/* Partial edge lines are cleaned too, so neighbouring data survives */
+	if (tail) {
+		L1C_CleanInvalidateDCacheMVA((void *)aligned_end);
+	}
 
-	while (addr < end_addr) {
+	if (head) {
+		if (aligned_start != aligned_end || !tail) {
+			L1C_CleanInvalidateDCacheMVA((void *)aligned_start);
+		}
+		addr = aligned_start + line_size;
+	}
+
+	while (addr < aligned_end) {
 		L1C_InvalidateDCacheMVA((void *)addr);
 		addr += line_size;
 	}
 
-done:
+	barrier_dsync_fence_full();
+
 	return 0;
 }
 
@@ -168,10 +209,22 @@ int arch_dcache_flush_and_invd_range(void *start_addr, size_t size)
 	line_size = arch_dcache_line_size_get();
 	addr &= ~(line_size - 1);
 
+	/* L2C-310 TRM sequence, as in arch_dcache_flush_and_invd_all() */
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		for (uintptr_t a = addr; a < end_addr; a += line_size) {
+			L1C_CleanDCacheMVA((void *)a);
+		}
+
+		barrier_dsync_fence_full();
+		z_arm_outer_cache_flush_and_invd_range(start_addr, size);
+	}
+
 	while (addr < end_addr) {
 		L1C_CleanInvalidateDCacheMVA((void *)addr);
 		addr += line_size;
 	}
+
+	barrier_dsync_fence_full();
 
 	return 0;
 }
@@ -255,4 +308,7 @@ int arch_icache_flush_and_invd_range(void *start_addr, size_t size)
 
 void arch_cache_init(void)
 {
+	if (IS_ENABLED(CONFIG_OUTER_CACHE)) {
+		z_arm_outer_cache_init();
+	}
 }
