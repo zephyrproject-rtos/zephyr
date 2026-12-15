@@ -33,6 +33,6 @@ static inline uint32_t *hexagon_kernel_ptep(uintptr_t va)
 /* Provided with USERSPACE, declared for IS_ENABLED() callers */
 
 /* Copy kernel PTE changes in [start, start + size) into the domain tables */
-void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size);
+void hexagon_mem_domain_kernel_ptes_changed(uintptr_t start, size_t size, bool flush);
 
 #endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_KERNEL_TABLE_H_ */
