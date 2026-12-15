@@ -604,6 +604,6 @@ static DEVICE_API(dma, acp_dmic_dma_ops) = {
 
 static struct acp7x_dma_dev_data acp_dma_dev_data;
 
-DEVICE_DT_DEFINE(DT_NODELABEL(acp_dmic_dma), &acp_dmic_dma_init, NULL, &acp_dma_dev_data,
+DEVICE_DT_DEFINE(DT_NODELABEL(acp_dmic_dma), acp_dmic_dma_init, NULL, &acp_dma_dev_data,
 		 NULL /*&acp_dmic_dma_dev_cfg*/, POST_KERNEL, CONFIG_DMA_INIT_PRIORITY,
 		 &acp_dmic_dma_ops);

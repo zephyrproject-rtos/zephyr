@@ -727,7 +727,7 @@ static int dma_xilinx_adma_init(const struct device *dev)
 		.ctx = {.magic = DMA_MAGIC, .atomic = NULL},                                       \
 		.dma_desc_pool = &desc_pool_##n,                                                   \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &dma_xilinx_adma_init, NULL, &dma_xilinx_adma##n##_data,          \
+	DEVICE_DT_INST_DEFINE(n, dma_xilinx_adma_init, NULL, &dma_xilinx_adma##n##_data,           \
 			      &dma_xilinx_adma##n##_config, POST_KERNEL, CONFIG_DMA_INIT_PRIORITY, \
 			      &dma_xilinx_adma_driver_api);
 

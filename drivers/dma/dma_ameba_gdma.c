@@ -747,7 +747,7 @@ static DEVICE_API(dma, dma_ameba_api) = {
 		IF_ENABLED(CONFIG_DMA_AMEBA_LLI, (.lli_pool = lli_pool_##n,))                      \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &dma_ameba_init, NULL, &dma_data_##n, &dma_config_##n,            \
+	DEVICE_DT_INST_DEFINE(n, dma_ameba_init, NULL, &dma_data_##n, &dma_config_##n,             \
 			      PRE_KERNEL_1, CONFIG_DMA_INIT_PRIORITY, &dma_ameba_api);
 
 DT_INST_FOREACH_STATUS_OKAY(DMA_AMEBA_INIT);

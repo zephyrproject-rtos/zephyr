@@ -676,5 +676,5 @@ static struct acp_dma_dev_data acp_dma_dev_data = {
 	.dma_ctx.dma_channels = CONFIG_DMA_AMD_ACP_HOST_CHANNEL_COUNT,
 };
 
-DEVICE_DT_DEFINE(DT_NODELABEL(acp_host_dma), &acp_host_dma_init, NULL, &acp_dma_dev_data, NULL,
+DEVICE_DT_DEFINE(DT_NODELABEL(acp_host_dma), acp_host_dma_init, NULL, &acp_dma_dev_data, NULL,
 		 POST_KERNEL, CONFIG_DMA_INIT_PRIORITY, &acp_host_dma_api);
