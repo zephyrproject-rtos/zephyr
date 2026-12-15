@@ -99,7 +99,7 @@ jobs:
           # working, we can expand the scan to cover more applications and
           # platforms and start posting findings to GitHub Security tab.
           export ZEPHYR_BASE=${PWD}
-          west -v build -p -b qemu_x86 tests/integration/kernel/ -- \
+          west -v build -p -b qemu_cortex_a53/qemu_cortex_a53/smp tests/integration/kernel/ -- \
             -DZEPHYR_SCA_VARIANT=eclair \
             -DUSE_CCACHE=0 \
             -DECLAIR_REPORTS_SARIF=1 \
