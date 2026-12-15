@@ -1,0 +1,156 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_PAGE_TABLE_H_
+#define ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_PAGE_TABLE_H_
+
+/*
+ * HVM VM_TRANS_TYPE_TABLE format. Each L1 entry maps a 4MB block or points to
+ * an L2 table of 4KB pages, covering the whole 32-bit address space. Private to
+ * the backend in mmu.c.
+ */
+
+#include <zephyr/devicetree.h>
+#include <zephyr/sys/util.h>
+#include <hexagon_vm.h>
+
+#define HEXAGON_MMU_PAGE_SHIFT 12U
+#define HEXAGON_MMU_L1_SHIFT   22U
+#define HEXAGON_MMU_L1_SIZE    BIT(HEXAGON_MMU_L1_SHIFT)
+#define HEXAGON_MMU_L1_ENTRIES BIT(32U - HEXAGON_MMU_L1_SHIFT)
+#define HEXAGON_MMU_L2_ENTRIES BIT(HEXAGON_MMU_L1_SHIFT - HEXAGON_MMU_PAGE_SHIFT)
+
+#define HEXAGON_BLOCK_PDE(base, perms, cache_attr)                                                 \
+	((base) | (perms) | ((cache_attr) << HVM_PTE_C_SHIFT) | __HVM_PDE_S_4MB)
+
+#define HEXAGON_CONSOLE_BLOCK_PERMS (__HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_SHARED)
+#define HEXAGON_HVM_BLOCK_PERMS     (__HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_X)
+
+#if DT_HAS_CHOSEN(zephyr_console)
+#define HEXAGON_CONSOLE_BLOCK_BASE (HVM_CONSOLE_BASE & ~(HEXAGON_MMU_L1_SIZE - 1U))
+#endif
+
+#ifndef _ASMLANGUAGE
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/__assert.h>
+#include <zephyr/sys/barrier.h>
+
+#define HEXAGON_MMU_L1_TABLE_SIZE (HEXAGON_MMU_L1_ENTRIES * sizeof(uint32_t))
+#define HEXAGON_MMU_L2_TABLE_SIZE (HEXAGON_MMU_L2_ENTRIES * sizeof(uint32_t))
+
+#define HEXAGON_KERNEL_VM_L1_FIRST  (CONFIG_KERNEL_VM_BASE >> HEXAGON_MMU_L1_SHIFT)
+#define HEXAGON_KERNEL_VM_L2_TABLES (CONFIG_KERNEL_VM_SIZE >> HEXAGON_MMU_L1_SHIFT)
+
+/* KERNEL_VM ends below 4GB, see mmu.c */
+#define HEXAGON_KERNEL_VM_START ((uintptr_t)CONFIG_KERNEL_VM_BASE)
+#define HEXAGON_KERNEL_VM_SIZE  ((size_t)CONFIG_KERNEL_VM_SIZE)
+#define HEXAGON_KERNEL_VM_END   (HEXAGON_KERNEL_VM_START + HEXAGON_KERNEL_VM_SIZE)
+
+#define HEXAGON_PTE_ADDR_MASK GENMASK(31U, HEXAGON_MMU_PAGE_SHIFT)
+#define HEXAGON_PTE_PERM_MASK (__HVM_PTE_R | __HVM_PTE_W | __HVM_PTE_X | __HVM_PTE_U)
+
+typedef uint32_t hexagon_kernel_vm_l2_t[HEXAGON_KERNEL_VM_L2_TABLES][HEXAGON_MMU_L2_ENTRIES];
+
+/* Domain page table, a copy of the kernel L1 with private L2 tables for KERNEL_VM */
+struct hexagon_domain_table {
+	uint32_t l1[HEXAGON_MMU_L1_ENTRIES];
+	hexagon_kernel_vm_l2_t l2;
+};
+
+static inline uint32_t hexagon_pte_encode(uintptr_t pa, uint32_t perms, uint32_t cache_attr)
+{
+	return ((uint32_t)pa & HEXAGON_PTE_ADDR_MASK) | perms |
+	       ((cache_attr & HVM_PTE_C_MASK) << HVM_PTE_C_SHIFT);
+}
+
+static inline bool hexagon_in_kernel_vm(uintptr_t va)
+{
+	return IN_RANGE(va, HEXAGON_KERNEL_VM_START, HEXAGON_KERNEL_VM_END - 1U);
+}
+
+static inline uint32_t hexagon_l1_index(uintptr_t va)
+{
+	return (uint32_t)(va >> HEXAGON_MMU_L1_SHIFT);
+}
+
+static inline uint32_t hexagon_l2_index(uintptr_t va)
+{
+	return (uint32_t)FIELD_GET(GENMASK(HEXAGON_MMU_L1_SHIFT - 1U, HEXAGON_MMU_PAGE_SHIFT), va);
+}
+
+/* va must be in KERNEL_VM */
+static inline uint32_t *hexagon_kernel_vm_pte(hexagon_kernel_vm_l2_t l2, uintptr_t va)
+{
+	return &l2[(va - HEXAGON_KERNEL_VM_START) >> HEXAGON_MMU_L1_SHIFT][hexagon_l2_index(va)];
+}
+
+/* NULL for a block or an invalid entry */
+static inline uint32_t *hexagon_pde_to_l2(uint32_t pde)
+{
+	if ((pde & HVM_PDE_S_MASK) != __HVM_PDE_S_4KB) {
+		return NULL;
+	}
+
+	return (uint32_t *)(uintptr_t)(pde & HEXAGON_PTE_ADDR_MASK);
+}
+
+static inline uint32_t hexagon_l2_to_pde(const uint32_t *l2)
+{
+	return (uint32_t)(uintptr_t)l2 | __HVM_PDE_S_4KB;
+}
+
+static inline void hexagon_kernel_vm_link(uint32_t *l1, hexagon_kernel_vm_l2_t l2)
+{
+	for (uint32_t i = 0U; i < HEXAGON_KERNEL_VM_L2_TABLES; i++) {
+		l1[HEXAGON_KERNEL_VM_L1_FIRST + i] = hexagon_l2_to_pde(l2[i]);
+	}
+}
+
+static inline int32_t hexagon_page_table_newmap(uint32_t *l1, uint32_t tlb_flush_flag)
+{
+	return hexagon_vm_newmap(l1, VM_TRANS_TYPE_TABLE, tlb_flush_flag);
+}
+
+/* HVM only rejects a malformed table */
+static inline void hexagon_page_table_install(uint32_t *l1, uint32_t tlb_flush_flag)
+{
+	if (hexagon_page_table_newmap(l1, tlb_flush_flag) != 0) {
+		k_panic();
+	}
+}
+
+static inline void hexagon_tlb_flush(uintptr_t va, size_t size)
+{
+	int32_t ret;
+
+	/* Table writes complete before HVM walks the table again */
+	barrier_dmem_fence_full();
+	ret = hexagon_vm_clrmap((void *)va, size);
+
+	__ASSERT(ret == 0, "vmclrmap failed: %d", ret);
+	ARG_UNUSED(ret);
+}
+
+/* Returns a PTE, a block L1 entry, or 0 if va is unmapped */
+static inline uint32_t hexagon_table_pte_get(const uint32_t *l1, uintptr_t va)
+{
+	uint32_t pde = l1[hexagon_l1_index(va)];
+	const uint32_t *l2 = hexagon_pde_to_l2(pde);
+
+	if (l2 != NULL) {
+		return l2[hexagon_l2_index(va)];
+	}
+
+	return ((pde & HVM_PDE_S_MASK) == HVM_PDE_S_INVALID) ? 0U : pde;
+}
+
+#endif /* _ASMLANGUAGE */
+
+#endif /* ZEPHYR_ARCH_HEXAGON_INCLUDE_HEXAGON_PAGE_TABLE_H_ */

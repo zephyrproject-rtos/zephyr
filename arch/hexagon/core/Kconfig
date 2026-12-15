@@ -36,17 +36,6 @@ config HEXAGON_UTIMER_HZ
 	  Rate of the UTIMER counter used by the timing functions. UTIMER
 	  reads the SoC QTimer, which runs at 19.2 MHz.
 
-config HEXAGON_USER_STACK_ENTRIES
-	int "Linear-map entries per user thread for its own stack"
-	depends on USERSPACE
-	default 8
-	help
-	  Each user thread's linear list maps its own stack ahead of its
-	  memory domain's partitions. A stack takes one entry for each aligned
-	  4KB, 16KB, 64KB, ... chunk in its decomposition. Eight entries cover
-	  any stack below 64KB. Part of a stack that does not fit faults on access.
-	  Each entry adds 8 bytes to struct k_thread.
-
 config CPU_HAS_HEXAGON_HVX
 	bool
 	help
@@ -72,25 +61,35 @@ config HEXAGON_MMU
 	select KERNEL_DIRECT_MAP
 	select SRAM_REGION_PERMISSIONS
 	help
-	  Enable memory management unit support for the Hexagon architecture.
-	  The HVM/H2 hypervisor maintains a single flat identity-mapped page
-	  table, so mappings require virt == phys and KERNEL_DIRECT_MAP is
-	  mandatory here.
+	  Map the kernel and each memory domain with an HVM page table, in 4KB
+	  pages over KERNEL_VM. Virtual and physical addresses must match, so
+	  KERNEL_DIRECT_MAP is required. Enable it for a W^X kernel image or for
+	  userspace.
 
 config HEXAGON_H2_KERNEL_BASE
 	hex "H2 hypervisor kernel image base address"
 	depends on HEXAGON_MMU
 	default 0x9b800000
 	help
-	  Guest-visible address of the H2 kernel image. The kernel's linear
-	  map keeps it mapped RWX for guest mode only. Must be 4MB-aligned.
+	  Guest address of the HVM kernel image, mapped RWX for guest mode only.
+	  Must be 4MB aligned. Change it only if the HVM build in use loads
+	  elsewhere.
 
 config HEXAGON_H2_KERNEL_SIZE
 	hex "H2 hypervisor kernel image size"
 	depends on HEXAGON_MMU
 	default 0x800000
 	help
-	  Size of the H2 kernel image window at HEXAGON_H2_KERNEL_BASE. Must
-	  be a non-zero multiple of 4MB, at most 16MB.
+	  Size of the HVM kernel image window at HEXAGON_H2_KERNEL_BASE, a
+	  non-zero multiple of 4MB.
+
+config HEXAGON_MAX_MEM_DOMAINS
+	int "Maximum number of memory domains"
+	depends on HEXAGON_MMU && USERSPACE
+	range 1 256
+	default 8
+	help
+	  Maximum number of memory domains alive at once, k_mem_domain_default
+	  included. Each takes a 4KB page table plus 4KB per 4MB of KERNEL_VM.
 
 endif # CPU_HAS_MMU
