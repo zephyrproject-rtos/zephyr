@@ -25,6 +25,13 @@ struct sdma_dev_cfg {
 	void (*irq_config)(void);
 };
 
+enum sdma_channel_state {
+	SDMA_CHAN_STATE_INIT = 0,
+	SDMA_CHAN_STATE_CONFIGURED,
+	SDMA_CHAN_STATE_STARTED,
+	SDMA_CHAN_STATE_STOPPED,
+};
+
 struct sdma_channel_data {
 	sdma_handle_t handle;
 	sdma_transfer_config_t transfer_cfg;
@@ -38,6 +45,7 @@ struct sdma_channel_data {
 	struct dma_config *dma_cfg;
 	uint32_t event_source; /* DMA REQ number that trigger this channel */
 	struct dma_status stat;
+	enum sdma_channel_state state;
 
 	void *arg; /* argument passed to user-defined DMA callback */
 	dma_callback_t cb; /* user-defined callback for DMA transfer completion */
@@ -55,6 +63,7 @@ static int dma_nxp_sdma_init_stat(struct sdma_channel_data *chan_data)
 {
 	chan_data->stat.read_position = 0;
 	chan_data->stat.write_position = 0;
+	chan_data->stat.total_copied = 0U;
 
 	switch (chan_data->direction) {
 	case MEMORY_TO_PERIPHERAL:
@@ -203,6 +212,7 @@ void dma_nxp_sdma_callback(sdma_handle_t *handle, void *userData, bool TransferD
 	default:
 		break;
 	}
+	chan_data->stat.total_copied += xfer_size;
 
 	/* prepare next BD for transfer */
 	bd = &chan_data->bd_pool[bdIndex];
@@ -283,9 +293,11 @@ static int dma_nxp_sdma_config(const struct device *dev, uint32_t channel,
 		return -EINVAL;
 	}
 
+	chan_data = &dev_data->chan[channel];
+	chan_data->state = SDMA_CHAN_STATE_CONFIGURED;
+
 	dma_nxp_sdma_channel_init(dev, channel);
 
-	chan_data = &dev_data->chan[channel];
 	chan_data->dev = dev;
 	chan_data->direction = config->channel_direction;
 
@@ -350,6 +362,7 @@ static int dma_nxp_sdma_start(const struct device *dev, uint32_t channel)
 	chan_data = &dev_data->chan[channel];
 
 	SDMA_SetChannelPriority(dev_cfg->base, channel, DMA_NXP_SDMA_CHAN_DEFAULT_PRIO);
+	chan_data->state = SDMA_CHAN_STATE_STARTED;
 	SDMA_StartChannelSoftware(dev_cfg->base, channel);
 
 	return 0;
@@ -368,6 +381,7 @@ static int dma_nxp_sdma_stop(const struct device *dev, uint32_t channel)
 	chan_data = &dev_data->chan[channel];
 
 	SDMA_StopTransfer(&chan_data->handle);
+	chan_data->state = SDMA_CHAN_STATE_STOPPED;
 	return 0;
 }
 
@@ -381,8 +395,13 @@ static int dma_nxp_sdma_get_status(const struct device *dev, uint32_t channel,
 	chan_data = &dev_data->chan[channel];
 
 	key = irq_lock();
+	stat->busy = chan_data->state == SDMA_CHAN_STATE_STARTED;
+	stat->dir = chan_data->direction;
 	stat->free = chan_data->stat.free;
 	stat->pending_length = chan_data->stat.pending_length;
+	stat->read_position = chan_data->stat.read_position;
+	stat->write_position = chan_data->stat.write_position;
+	stat->total_copied = chan_data->stat.total_copied;
 	irq_unlock(key);
 
 	return 0;
