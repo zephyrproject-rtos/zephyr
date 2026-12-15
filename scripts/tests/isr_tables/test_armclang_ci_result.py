@@ -51,3 +51,22 @@ def test_no_success_marker_is_not_a_pass(runner, tmp_path):
             tmp_path / "protocol.log",
             os.environ.copy(),
         )
+
+
+@pytest.mark.parametrize("invalid", ["qemu", "armclang", "armlink", "armar", "fromelf"])
+@pytest.mark.parametrize("exists", [False, True])
+def test_required_executables(runner, tmp_path, invalid, exists):
+    toolchain = tmp_path / "arm"
+    (toolchain / "bin").mkdir(parents=True)
+    qemu = tmp_path / "qemu"
+    executables = {"qemu": qemu} | {tool: toolchain / "bin" / tool for tool in runner.ARM_TOOLS}
+    for executable in executables.values():
+        executable.touch(mode=0o755)
+    runner.validate_executables(toolchain, qemu)
+    broken = executables[invalid]
+    if exists:
+        broken.chmod(0o644)
+    else:
+        broken.unlink()
+    with pytest.raises(ValueError, match=str(broken)):
+        runner.validate_executables(toolchain, qemu)

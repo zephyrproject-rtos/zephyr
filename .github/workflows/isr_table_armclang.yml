@@ -102,7 +102,7 @@ jobs:
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat SDK_VERSION)"
           python scripts/ci/run_isr_table_armclang.py \
             --toolchain "${RUNNER_TEMP}/isr-armclang" \
-            --qemu "${ZEPHYR_SDK_INSTALL_DIR}/hosttools/usr/bin/qemu-system-arm" \
+            --qemu "${ZEPHYR_SDK_INSTALL_DIR}/hosttools/sysroots/x86_64-pokysdk-linux/usr/bin/qemu-system-arm" \
             --output "${RUNNER_TEMP}/isr-armclang-tests"
 
       - name: Upload test evidence

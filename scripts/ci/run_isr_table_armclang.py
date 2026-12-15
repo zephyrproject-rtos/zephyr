@@ -13,6 +13,7 @@ import selectors
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -50,6 +51,17 @@ CASES = (
 RUNTIME_TIMEOUT_SECONDS = 20
 SUCCESS = b"PROJECT EXECUTION SUCCESSFUL"
 SUMMARY = re.compile(r"pass = (\d+), fail = (\d+), skip = (\d+), total = (\d+)")
+EXECUTE_BITS = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+ARM_TOOLS = ("armclang", "armlink", "armar", "fromelf")
+
+
+def validate_executables(toolchain, qemu):
+    for executable in (qemu, *(toolchain / "bin" / tool for tool in ARM_TOOLS)):
+        if not executable.is_file():
+            raise ValueError(f"Required tool not found: {executable}")
+        # Shared container filesystems can report X_OK even for mode 0644.
+        if not executable.stat().st_mode & EXECUTE_BITS or not os.access(executable, os.X_OK):
+            raise ValueError(f"Required tool is not executable: {executable}")
 
 
 def command_log(command, log, env):
@@ -137,8 +149,10 @@ def main():
     west, ninja = shutil.which("west"), shutil.which("ninja")
     if not west or not ninja:
         parser.error("west and ninja must be installed")
-    if not args.qemu.is_file() or not (args.toolchain / "bin/armlink").is_file():
-        parser.error("Actual Arm tools and QEMU executables are required")
+    try:
+        validate_executables(args.toolchain, args.qemu)
+    except ValueError as error:
+        parser.error(str(error))
     try:
         args.output.mkdir(parents=True)
     except OSError as error:
