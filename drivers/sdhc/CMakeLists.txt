@@ -4,7 +4,6 @@
 zephyr_library()
 
 # zephyr-keep-sorted-start
-zephyr_library_sources_ifdef(CONFIG_CDNS_SDHC sdhc_cdns_ll.c sdhc_cdns.c)
 zephyr_library_sources_ifdef(CONFIG_IMX_USDHC imx_usdhc.c)
 zephyr_library_sources_ifdef(CONFIG_INTEL_EMMC_HOST intel_emmc_host.c)
 zephyr_library_sources_ifdef(CONFIG_MCUX_SDIF mcux_sdif.c)
@@ -16,6 +15,7 @@ zephyr_library_sources_ifdef(CONFIG_SDHC_AMEBA sdhc_ameba.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_BCM2712 sdhc_bcm2712.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_BCM2835_SDHOST sdhc_bcm2835_sdhost.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_BFLB sdhc_bflb.c)
+zephyr_library_sources_ifdef(CONFIG_SDHC_CDNS sdhc_cdns.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_COMMON sdhc_common.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_DWCMSHC sdhc_dwcmshc.c)
 zephyr_library_sources_ifdef(CONFIG_SDHC_DWCMSHC_ROCKCHIP sdhc_dwcmshc_rockchip.c)
