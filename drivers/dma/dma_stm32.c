@@ -938,6 +938,8 @@ static int dma_stm32_configure(const struct device *dev,
 		LL_DMA_EnableFifoMode(dma, dma_stm32_id_to_stream(id));
 	} else {
 		LL_DMA_DisableFifoMode(dma, dma_stm32_id_to_stream(id));
+		LL_DMA_SetMemoryBurstxfer(dma, dma_stm32_id_to_stream(id), LL_DMA_MBURST_SINGLE);
+		LL_DMA_SetPeriphBurstxfer(dma, dma_stm32_id_to_stream(id), LL_DMA_PBURST_SINGLE);
 	}
 	/* FIFO error can be ignored, since it doesn't imply loss of data,
 	 * and errors caused by a wrong configuration are handled by
