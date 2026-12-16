@@ -428,6 +428,7 @@ static int dwc2_tx_fifo_write(const struct device *dev,
 		/* Non-control endpoint, set CNAK for all transfers */
 		diepctl |= USB_DWC2_DEPCTL_CNAK;
 	}
+	k_event_clear(&priv->ep_disabled, BIT(ep_idx));
 	sys_write32(diepctl, diepctl_reg);
 
 	if (dwc2_in_completer_mode(dev)) {
@@ -458,7 +459,6 @@ static int dwc2_tx_fifo_write(const struct device *dev,
 		}
 	}
 
-	k_event_clear(&priv->ep_disabled, BIT(ep_idx));
 	k_spin_unlock(&priv->lock, key);
 
 	return 0;
@@ -598,9 +598,8 @@ static void dwc2_prep_rx(const struct device *dev, struct net_buf *buf,
 			    (mem_addr_t)&base->out_ep[ep_idx].doepdma);
 	}
 
-	sys_write32(doepctl, doepctl_reg);
-
 	k_event_clear(&priv->ep_disabled, BIT(16 + ep_idx));
+	sys_write32(doepctl, doepctl_reg);
 
 	LOG_INF("Prepare RX 0x%02x doeptsiz 0x%x", cfg->addr, doeptsiz);
 }
