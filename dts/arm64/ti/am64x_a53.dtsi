@@ -26,7 +26,13 @@
 			compatible = "arm,cortex-a53";
 			reg = <1>;
 			device_type = "cpu";
-			status = "disabled";
+		};
+	};
+
+	firmware {
+		psci: psci {
+			compatible = "arm,psci-1.1";
+			method = "smc";
 		};
 	};
 
