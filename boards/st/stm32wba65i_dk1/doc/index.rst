@@ -37,6 +37,8 @@ development platform with a wide choice of specialized shields.
 - On-board STLINK-V3MODS debugger/programmer with USB re-enumeration capability:
   mass storage, Virtual COM port, and debug port
 
+More information about the board can be found at the `STM32WBA65I-DK1 website`_.
+
 Hardware
 ********
 
@@ -324,6 +326,9 @@ you can debug an application in the usual way using OpenOCD. Here is an example 
 
 .. _STM32WBA Series on www.st.com:
    https://www.st.com/en/microcontrollers-microprocessors/stm32wba-series.html
+
+.. _STM32WBA65I-DK1 website:
+   https://www.st.com/en/evaluation-tools/stm32wba65i-dk1.html
 
 .. _STM32CubeProgrammer:
    https://www.st.com/en/development-tools/stm32cubeprog.html

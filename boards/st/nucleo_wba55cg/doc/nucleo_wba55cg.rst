@@ -34,6 +34,8 @@ platform with a wide choice of specialized shields.
 - On-board STLINK-V3MODS debugger/programmer with USB re-enumeration capability:
   mass storage, Virtual COM port, and debug port
 
+More information about the board can be found at the `NUCLEO-WBA55CG website`_.
+
 Hardware
 ********
 
@@ -289,6 +291,9 @@ For that:
 
 .. _STM32WBA Series on www.st.com:
    https://www.st.com/en/microcontrollers-microprocessors/stm32wba-series.html
+
+.. _NUCLEO-WBA55CG website:
+   https://www.st.com/en/evaluation-tools/nucleo-wba55cg.html
 
 .. _OpenOCD official Github mirror:
    https://github.com/openocd-org/openocd/commit/870769b0ba9f4dae6ada9d8b1a40d75bd83aaa06
