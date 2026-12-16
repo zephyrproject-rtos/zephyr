@@ -5521,6 +5521,66 @@ ZTEST(net_socket_udp, test_recv_after_empty_datagram)
 	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
 }
 
+static void pass_null_packet(int sock, int status)
+{
+	struct net_context *ctx = zvfs_get_fd_obj(sock, NULL, 0);
+
+	zassert_not_null(ctx, "no net_context behind the socket");
+	ctx->recv_cb(ctx, NULL, NULL, NULL, status, ctx->user_data);
+}
+
+static void check_so_error(int sock, int expected)
+{
+	int error = -1;
+	net_socklen_t optlen = sizeof(error);
+
+	zassert_ok(zsock_getsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_ERROR, &error, &optlen),
+		   "getsockopt failed (%d)", errno);
+	zassert_equal(error, expected, "SO_ERROR %d", error);
+}
+
+ZTEST(net_socket_udp, test_so_error_clears_the_error)
+{
+	char buf[sizeof(TEST_STR_SMALL)];
+	struct net_sockaddr_in client_addr;
+	struct net_sockaddr_in server_addr;
+	struct zsock_pollfd pfd = {
+		.events = ZSOCK_POLLIN,
+	};
+	int client_sock;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &client_sock, &client_addr);
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &pfd.fd, &server_addr);
+	zassert_ok(zsock_bind(pfd.fd, (struct net_sockaddr *)&server_addr, sizeof(server_addr)),
+		   "bind failed (%d)", errno);
+
+	for (int i = 0; i < 2; i++) {
+		zassert_equal(zsock_sendto(client_sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL), 0,
+					   (struct net_sockaddr *)&server_addr,
+					   sizeof(server_addr)),
+			      STRLEN(TEST_STR_SMALL), "sendto failed (%d)", errno);
+		zassert_equal(zsock_poll(&pfd, 1, 1000), 1);
+		zassert_equal(pfd.revents, ZSOCK_POLLIN, "revents 0x%x", pfd.revents);
+
+		pass_null_packet(pfd.fd, -ENOTCONN);
+		zassert_equal(zsock_poll(&pfd, 1, 0), 1);
+		zassert_equal(pfd.revents, ZSOCK_POLLIN | ZSOCK_POLLERR, "revents 0x%x",
+			      pfd.revents);
+
+		check_so_error(pfd.fd, ENOTCONN);
+		check_so_error(pfd.fd, 0);
+		zassert_equal(zsock_poll(&pfd, 1, 0), 1);
+		zassert_equal(pfd.revents, ZSOCK_POLLIN, "revents 0x%x", pfd.revents);
+
+		zassert_equal(zsock_recv(pfd.fd, buf, sizeof(buf), 0), STRLEN(TEST_STR_SMALL),
+			      "recv failed (%d)", errno);
+		zassert_ok(zsock_poll(&pfd, 1, 0), "revents 0x%x", pfd.revents);
+	}
+
+	zassert_ok(zsock_close(client_sock), "close failed (%d)", errno);
+	zassert_ok(zsock_close(pfd.fd), "close failed (%d)", errno);
+}
+
 enum ipv4_mapped_to_ipv6_send_mode {
 	IPV4_MAPPED_TO_IPV6_SENDTO,
 	IPV4_MAPPED_TO_IPV6_SENDMSG,
