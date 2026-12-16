@@ -4,6 +4,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/*
+ * malloc()-like allocation on top of k_heap:
+ *
+ * - k_malloc() and related functions allocate from the system heap.
+ * - z_thread_malloc() and z_thread_aligned_alloc() allocate from the resource
+ *   pool of the calling thread, which can be any k_heap, or from the system
+ *   heap when called from an ISR.
+ *
+ * A pointer to the owning k_heap is stored right before each allocation, so
+ * k_free() can release memory from any of these heaps.
+ */
+
 #include <zephyr/kernel.h>
 #include <string.h>
 #include <zephyr/sys/math_extras.h>
