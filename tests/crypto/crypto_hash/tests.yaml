@@ -39,5 +39,10 @@ tests:
       - kit_pse84_ai/pse846gps2dbzc4a/m33
       - kit_pse84_ai/pse846gps2dbzc4a/m55
       - it51xxx_evb/it51526aw
+      - it8xxx2_evb
+      - it82xx2_evb
       - kit_psc3m6_eval/psc3m6ges3ahq1
+      - npcx4m8f_evb
+      - npcx9m6f_evb
+      - rts5912_evb
     tags: crypto
