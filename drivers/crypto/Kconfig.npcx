@@ -9,3 +9,16 @@ config CRYPTO_NPCX_SHA
 	depends on DT_HAS_NUVOTON_NPCX_SHA_ENABLED
 	help
 	  Enable NPCX SHA driver.
+
+config CRYPTO_NPCX_SHA_STAGING_SIZE
+	int "NPCX SHA staging buffer size"
+	default 256
+	range 128 4096
+	depends on CRYPTO_NPCX_SHA
+	help
+	  Size in bytes of the 4-byte-aligned buffer that the NPCX SHA driver
+	  uses for incomplete blocks and, with CONFIG_TRAP_UNALIGNED_ACCESS=y,
+	  for copying input that is not 4-byte aligned before handing it to
+	  the ROM. A larger buffer moves more blocks per ROM call, which makes
+	  hashing unaligned input faster at the cost of RAM. Must be a multiple
+	  of 128, the SHA-384/512 block size.
