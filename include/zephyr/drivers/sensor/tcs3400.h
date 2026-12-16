@@ -35,6 +35,22 @@ enum sensor_attribute_tcs3400 {
 };
 
 /**
+ * @brief Gain settings for the TCS3400 @ref SENSOR_ATTR_GAIN attribute
+ *
+ * - sensor_value.val1 must be one of these enumerators. It selects the hardware gain
+ *   setting and is not the numeric gain factor.
+ * - sensor_value.val2 is unused.
+ *
+ * The gain applies to all RGBC channels, regardless of the channel argument.
+ */
+enum sensor_gain_tcs3400 {
+	TCS3400_GAIN_1X,  /**< Gain 1x */
+	TCS3400_GAIN_4X,  /**< Gain 4x */
+	TCS3400_GAIN_16X, /**< Gain 16x */
+	TCS3400_GAIN_64X, /**< Gain 64x */
+};
+
+/**
  * @}
  */
 
