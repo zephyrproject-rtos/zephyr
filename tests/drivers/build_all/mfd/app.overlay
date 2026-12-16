@@ -24,6 +24,7 @@
 
 			/* one entry for every spi devices */
 			cs-gpios = <&test_gpio 0 0>,
+				   <&test_gpio 0 0>,
 				   <&test_gpio 0 0>;
 			status = "okay";
 
@@ -54,6 +55,12 @@
 					max-bitrate = <5000000>;
 					#phy-cells = <0>;
 				};
+			};
+
+			test_spi_ads7038: ads7038@2 {
+				compatible = "ti,ads7038";
+				reg = <0x2>;
+				spi-max-frequency = <0>;
 			};
 		};
 

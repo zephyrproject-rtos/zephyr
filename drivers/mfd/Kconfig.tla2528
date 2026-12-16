@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config MFD_TLA2528
-	bool "Texas Instruments TLA2528 I2C ADC with GPIOs"
+	bool "Texas Instruments TLA2528 / ADS7038 ADC with GPIOs"
 	default y
-	depends on DT_HAS_TI_TLA2528_ENABLED
-	select I2C
+	depends on DT_HAS_TI_TLA2528_ENABLED || DT_HAS_TI_ADS7038_ENABLED
+	select I2C if DT_HAS_TI_TLA2528_ENABLED
+	# using select SPI at this point introduces a cyclic dependency
+	depends on SPI || !DT_HAS_TI_ADS7038_ENABLED
 	help
-	  Enable the mfd driver implementation for the TLA2528
+	  Enable the mfd driver implementation for the TLA2528 (I2C) and
+	  ADS7038 (SPI)
 
 config MFD_TLA2528_INIT_PRIO
 	int "Init priority"

@@ -1,0 +1,14 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Texas Instruments ADS7038 8 channel 12 bit SPI ADC with GPIOs
+
+  The ADS7038 shares the TLA2528 register map and command set, so its ADC
+  and GPIO functions use the ti,tla2528-adc and ti,tla2528-gpio child nodes.
+
+compatible: "ti,ads7038"
+
+include: [spi-device.yaml]
+
+bus: tla2528

@@ -779,6 +779,19 @@
 				crcen-gpios = <&test_gpio 0 0>;
 				status = "okay";
 			};
+
+			test_spi_ads7038: ads7038@e {
+				compatible = "ti,ads7038";
+				reg = <0xe>;
+				spi-max-frequency = <0>;
+
+				test_spi_ads7038_gpio: gpio {
+					compatible = "ti,tla2528-gpio";
+					gpio-controller;
+					#gpio-cells = <2>;
+					ngpios = <8>;
+				};
+			};
 		};
 
 		test_gpio: gpio@deadbeef {

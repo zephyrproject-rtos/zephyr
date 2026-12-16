@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 
 config GPIO_TLA2528
-	bool "Texas Instruments TLA2528 ADC with GPIOs"
+	bool "Texas Instruments TLA2528 / ADS7038 ADC with GPIOs"
 	default y
 	depends on DT_HAS_TI_TLA2528_GPIO_ENABLED
+	depends on SPI || !DT_HAS_TI_ADS7038_ENABLED
 	select MFD
 	help
-	  Enable the gpio driver implementation for the TLA2528
+	  Enable the gpio driver implementation for the TLA2528 and ADS7038
 
 config GPIO_TLA2528_INIT_PRIO
 	int "Init priority"
