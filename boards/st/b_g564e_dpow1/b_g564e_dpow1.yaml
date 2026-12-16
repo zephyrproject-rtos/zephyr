@@ -1,0 +1,24 @@
+identifier: b_g564e_dpow1
+name: B-G564E-DPOW1 Discovery kit
+vendor: st
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+  - gnuarmemb
+ram: 112
+flash: 512
+supported:
+  - adc
+  - can
+  - crc
+  - crypto
+  - dac
+  - entropy
+  - gpio
+  - i2c
+  - pwm
+  - rtc
+  - uart
+  - usbd
+  - watchdog

@@ -1,0 +1,6 @@
+board:
+  name: b_g564e_dpow1
+  full_name: B-G564E-DPOW1 Discovery kit
+  vendor: st
+  socs:
+    - name: stm32g564xx
