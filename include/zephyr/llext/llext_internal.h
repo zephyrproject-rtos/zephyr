@@ -29,6 +29,19 @@ struct llext_elf_sect_map {
 
 const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx);
 
+/*
+ * ET_DYN files are loaded as one contiguous image. In this configuration
+ * llext_load_elf_data() accepts no other ELF type.
+ */
+#define LLEXT_ET_DYN_IMAGE                                                                         \
+	(IS_ENABLED(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN))
+
+/* The ET_DYN image of ext is allocated. */
+static inline bool llext_has_et_dyn_image(const struct llext *ext)
+{
+	return LLEXT_ET_DYN_IMAGE && ext->dyn_base != 0U;
+}
+
 /* loaded address minus link VMA. */
 static inline uintptr_t llext_et_dyn_bias(const struct llext *ext)
 {
@@ -60,6 +73,10 @@ static inline uintptr_t llext_get_reloc_instruction_location(struct llext_loader
 							     int shndx,
 							     const elf_rela_t *rela)
 {
+	if (llext_has_et_dyn_image(ext)) {
+		return (uintptr_t)llext_lookup_vma(ext, rela->r_offset);
+	}
+
 	return (uintptr_t) llext_loaded_sect_ptr(ldr, ext, shndx) + rela->r_offset;
 }
 

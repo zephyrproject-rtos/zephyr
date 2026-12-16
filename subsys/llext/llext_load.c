@@ -198,6 +198,13 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 		return -ENOEXEC;
 	}
 
+	/* Where ET_DYN files load as one image, the LLEXT_TYPE choice selects the accepted type. */
+	if (IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN) &&
+	    ldr->hdr.e_type != (LLEXT_ET_DYN_IMAGE ? ET_DYN : ET_REL)) {
+		LOG_ERR("ELF file type %x is not the selected LLEXT_TYPE", ldr->hdr.e_type);
+		return -ENOEXEC;
+	}
+
 	/*
 	 * Read all ELF section headers and initialize maps.  Buffers allocated
 	 * below are freed when leaving do_llext_load(), so don't count them in
@@ -380,6 +387,13 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 			continue;
 		}
 
+		/* The ARC linker emits .heap and .stack even in shared objects. */
+		if (IS_ENABLED(CONFIG_ARC) && LLEXT_ET_DYN_IMAGE && shdr->sh_type == SHT_NOBITS &&
+		    (strcmp(name, ".heap") == 0 || strcmp(name, ".stack") == 0)) {
+			LOG_DBG("section %d name %s skipped", i, name);
+			continue;
+		}
+
 		/* Identify the section type by its flags */
 		enum llext_mem mem_idx;
 
@@ -540,11 +554,7 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 		}
 
 		if (ldr->hdr.e_type == ET_DYN) {
-			/* In shared objects, sh_addr is the VMA.
-			 * Before merging this section in the region,
-			 * make sure the delta in VMAs matches that of
-			 * file offsets.
-			 */
+			/* VMA gap must match the file gap before these sections merge. */
 			if (shdr->sh_addr - region->sh_addr !=
 			    shdr->sh_offset - region->sh_offset) {
 				LOG_ERR("Incompatible section addresses for %s (region %d)",
@@ -592,6 +602,12 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 		if (region->sh_type == SHT_NULL || region->sh_size == 0) {
 			/* Skip empty regions */
 			continue;
+		}
+
+		if (region->sh_addralign != 0U && !IS_POWER_OF_TWO(region->sh_addralign)) {
+			LOG_ERR("Region %d has invalid alignment %#zx", i,
+				(size_t)region->sh_addralign);
+			return -ENOEXEC;
 		}
 
 		size_t prepad = region->sh_offset & (region->sh_addralign - 1);
