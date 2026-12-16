@@ -38,6 +38,8 @@
 
 #include "stream_tx.h"
 
+#include <audio_playback.h>
+
 #define AVAILABLE_SINK_CONTEXT  (BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED | \
 				 BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL | \
 				 BT_AUDIO_CONTEXT_TYPE_MEDIA | \
@@ -56,6 +58,18 @@ static const struct bt_audio_codec_cap lc3_codec_cap = BT_AUDIO_CODEC_CAP_LC3(
 	BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(1), SUPPORTED_FRAME_SIZE_MIN,
 	SUPPORTED_FRAME_SIZE_MAX, 1u,
 	(BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL | BT_AUDIO_CONTEXT_TYPE_MEDIA));
+
+#if defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)
+static const struct bt_audio_codec_cap playback_codec_cap = BT_AUDIO_CODEC_CAP_LC3(
+	BT_AUDIO_CODEC_CAP_FREQ_8KHZ | BT_AUDIO_CODEC_CAP_FREQ_16KHZ |
+		BT_AUDIO_CODEC_CAP_FREQ_24KHZ | BT_AUDIO_CODEC_CAP_FREQ_32KHZ |
+		BT_AUDIO_CODEC_CAP_FREQ_48KHZ,
+	BT_AUDIO_CODEC_CAP_DURATION_7_5 | BT_AUDIO_CODEC_CAP_DURATION_10,
+	BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(1) | BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(2), 30U,
+	155U, 1U, (BT_AUDIO_CONTEXT_TYPE_CONVERSATIONAL | BT_AUDIO_CONTEXT_TYPE_MEDIA));
+#endif
+
+static struct bt_bap_stream *playback_stream;
 
 static struct bt_conn *default_conn;
 static struct audio_sink {
@@ -89,7 +103,7 @@ static const struct bt_data ad[] = {
 	BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME, sizeof(CONFIG_BT_DEVICE_NAME) - 1),
 };
 
-#if defined(CONFIG_LIBLC3)
+#if defined(CONFIG_LIBLC3) && !defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)
 
 #include "lc3.h"
 
@@ -212,6 +226,30 @@ static struct bt_bap_stream *stream_alloc(enum bt_audio_dir dir)
 	return NULL;
 }
 
+static int validate_playback_cfg(const struct bt_audio_codec_cfg *codec,
+				 struct bt_bap_ascs_rsp *rsp)
+{
+	struct sample_bt_audio_pcm_cfg cfg;
+	int err;
+
+	err = sample_bt_audio_playback_parse_codec_cfg(codec, &cfg);
+	if (err != 0) {
+		printk("Unsupported playback configuration: %d\n", err);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CONF_UNSUPPORTED,
+				       BT_BAP_ASCS_REASON_CODEC_DATA);
+	}
+	return err;
+}
+
+static void stop_playback(struct bt_bap_stream *stream)
+{
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK) && stream == playback_stream) {
+		sample_bt_audio_playback_stop();
+		playback_stream = NULL;
+		printk("Native playback stopped: %p\n", stream);
+	}
+}
+
 static int lc3_config(struct bt_conn *conn, const struct bt_bap_ep *ep, enum bt_audio_dir dir,
 		      const struct bt_audio_codec_cfg *codec_cfg, struct bt_bap_stream **stream,
 		      struct bt_bap_qos_cfg_pref *const pref, struct bt_bap_ascs_rsp *rsp)
@@ -219,6 +257,14 @@ static int lc3_config(struct bt_conn *conn, const struct bt_bap_ep *ep, enum bt_
 	printk("ASE Codec Config: conn %p ep %p dir %u\n", conn, ep, dir);
 
 	print_codec_cfg(codec_cfg);
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK) && dir == BT_AUDIO_DIR_SINK) {
+		int err = validate_playback_cfg(codec_cfg, rsp);
+
+		if (err != 0) {
+			return err;
+		}
+	}
 
 	*stream = stream_alloc(dir);
 	if (*stream == NULL) {
@@ -236,7 +282,7 @@ static int lc3_config(struct bt_conn *conn, const struct bt_bap_ep *ep, enum bt_
 
 	*pref = qos_pref;
 
-#if defined(CONFIG_LIBLC3)
+#if defined(CONFIG_LIBLC3) && !defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)
 	/* Nothing to free as static memory is used */
 	lc3_decoder = NULL;
 #endif
@@ -255,7 +301,7 @@ static int lc3_reconfig(struct bt_bap_stream *stream, enum bt_audio_dir dir,
 
 	print_codec_cfg(codec_cfg);
 
-#if defined(CONFIG_LIBLC3)
+#if defined(CONFIG_LIBLC3) && !defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)
 	/* Nothing to free as static memory is used */
 	lc3_decoder = NULL;
 #endif
@@ -285,7 +331,27 @@ static int lc3_enable(struct bt_bap_stream *stream, const uint8_t meta[], size_t
 
 	printk("Enable: stream %p meta_len %zu\n", stream, meta_len);
 
-#if defined(CONFIG_LIBLC3)
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		if (stream_dir(stream) != BT_AUDIO_DIR_SINK) {
+			return 0;
+		}
+		if (playback_stream != NULL && playback_stream != stream) {
+			printk("Playback output already owned by %p\n", playback_stream);
+			*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_NO_MEM,
+					       BT_BAP_ASCS_REASON_NONE);
+			return -EBUSY;
+		}
+
+		int err = validate_playback_cfg(stream->codec_cfg, rsp);
+
+		if (err != 0) {
+			return err;
+		}
+		playback_stream = stream;
+		return 0;
+	}
+
+#if defined(CONFIG_LIBLC3) && !defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)
 	{
 		int frame_duration_us;
 		int freq;
@@ -377,6 +443,8 @@ static int lc3_disable(struct bt_bap_stream *stream, struct bt_bap_ascs_rsp *rsp
 
 	printk("Disable: stream %p\n", stream);
 
+	stop_playback(stream);
+
 	return 0;
 }
 
@@ -386,6 +454,8 @@ static int lc3_stop(struct bt_bap_stream *stream, struct bt_bap_ascs_rsp *rsp)
 
 	printk("Stop: stream %p\n", stream);
 
+	stop_playback(stream);
+
 	return 0;
 }
 
@@ -394,6 +464,7 @@ static int lc3_release(struct bt_bap_stream *stream, struct bt_bap_ascs_rsp *rsp
 	ARG_UNUSED(rsp);
 
 	printk("Release: stream %p\n", stream);
+	stop_playback(stream);
 	return 0;
 }
 
@@ -414,8 +485,17 @@ static const struct bt_bap_unicast_server_cb unicast_server_cb = {
 	.release = lc3_release,
 };
 
+#if defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)
 
-#if defined(CONFIG_LIBLC3)
+static void stream_recv_playback(struct bt_bap_stream *stream, const struct bt_iso_recv_info *info,
+				 struct net_buf *buf)
+{
+	if (stream == playback_stream) {
+		sample_bt_audio_playback_recv(info, buf);
+	}
+}
+
+#elif defined(CONFIG_LIBLC3)
 
 static void stream_recv_lc3_codec(struct bt_bap_stream *stream,
 				  const struct bt_iso_recv_info *info,
@@ -482,6 +562,8 @@ static void stream_stopped(struct bt_bap_stream *stream, uint8_t reason)
 {
 	printk("Audio Stream %p stopped with reason 0x%02X\n", stream, reason);
 
+	stop_playback(stream);
+
 	if (IS_ENABLED(CONFIG_BT_AUDIO_TX) && stream_dir(stream) == BT_AUDIO_DIR_SOURCE) {
 		const int err = stream_tx_unregister(stream);
 
@@ -506,6 +588,18 @@ static void stream_started(struct bt_bap_stream *stream)
 		struct audio_sink *sink_stream = CONTAINER_OF(stream, struct audio_sink, stream);
 
 		sink_stream->recv_cnt = 0U;
+		if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK) && stream == playback_stream) {
+			struct sample_bt_audio_pcm_cfg cfg;
+
+			err = sample_bt_audio_playback_parse_codec_cfg(stream->codec_cfg, &cfg);
+			if (err == 0) {
+				err = sample_bt_audio_playback_start(&cfg);
+			}
+			if (err != 0) {
+				printk("Native playback start failed: %d\n", err);
+				stop_playback(stream);
+			}
+		}
 	} else if (IS_ENABLED(CONFIG_BT_AUDIO_TX)) {
 		const int err = stream_tx_register(stream);
 
@@ -530,7 +624,9 @@ static void stream_enabled_cb(struct bt_bap_stream *stream)
 }
 
 static struct bt_bap_stream_ops stream_ops = {
-#if defined(CONFIG_LIBLC3)
+#if defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)
+	.recv = stream_recv_playback,
+#elif defined(CONFIG_LIBLC3)
 	.recv = stream_recv_lc3_codec,
 #else
 	.recv = stream_recv,
@@ -563,6 +659,10 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	printk("Disconnected: %s, reason 0x%02x %s\n", bt_conn_dst_str(conn),
 	       reason, bt_hci_err_to_str(reason));
 
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK) && playback_stream != NULL) {
+		stop_playback(playback_stream);
+	}
+
 	bt_conn_drop(&default_conn);
 
 	k_sem_give(&sem_disconnected);
@@ -574,7 +674,11 @@ BT_CONN_CB_DEFINE(conn_callbacks) = {
 };
 
 static struct bt_pacs_cap cap_sink = {
+#if defined(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)
+	.codec_cap = &playback_codec_cap,
+#else
 	.codec_cap = &lc3_codec_cap,
+#endif
 };
 
 static struct bt_pacs_cap cap_source = {
@@ -685,6 +789,16 @@ int main(void)
 	}
 
 	printk("Bluetooth initialized\n");
+
+	if (IS_ENABLED(CONFIG_SAMPLE_BT_AUDIO_PLAYBACK)) {
+		err = sample_bt_audio_playback_init();
+		if (err != 0) {
+			printk("Native playback initialization failed: %d\n", err);
+			return err;
+		}
+		sample_bt_audio_playback_set_volume(200U);
+		printk("Native LC3 -> I2S -> codec playback enabled\n");
+	}
 
 	err = bt_pacs_register(&pacs_param);
 	if (err != 0) {
