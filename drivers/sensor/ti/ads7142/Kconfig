@@ -97,3 +97,14 @@ config ADS7142_READY_TIMEOUT_US
 	  5.4 ms) instead.
 
 endif # ADS7142
+
+config EMUL_ADS7142
+	bool "Emulator for the ADS7142"
+	default y
+	depends on ADS7142
+	depends on EMUL
+	depends on GPIO_EMUL
+	help
+	  Enable the I2C emulator for the ADS7142. It drives the ALERT pin
+	  through the GPIO emulator, so the driver can be tested on native_sim
+	  without hardware.
