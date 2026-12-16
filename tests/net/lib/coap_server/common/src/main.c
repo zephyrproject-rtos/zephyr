@@ -13,6 +13,10 @@
 #include <zephyr/net/tls_credentials.h>
 #include <zephyr/sys/byteorder.h>
 
+#include "sockets_internal.h"
+
+extern const k_tid_t coap_server_id;
+
 static int coap_method1(struct coap_resource *resource, struct coap_packet *request,
 			struct net_sockaddr *addr, net_socklen_t addr_len)
 {
@@ -850,6 +854,50 @@ ZTEST(coap_service, test_non_request_rejected)
 	send_header_only(client, COAP_TYPE_CON, 0x1f, id);
 	zexpect_true(message_received(client, COAP_TYPE_ACK, id),
 		     "a request with an unknown method got no error response");
+}
+
+ZTEST(coap_service, test_socket_error_is_cleared)
+{
+	int prio = k_thread_priority_get(coap_server_id);
+	struct zsock_pollfd pfd = {.events = ZSOCK_POLLIN};
+	struct net_sockaddr_in6 client_addr;
+	int client, stop_ret, start_ret;
+	struct net_context *ctx;
+	uint16_t id;
+	bool replied;
+
+	wait_for_service(&service_A, 1);
+	wait_for_service(&service_D, 1);
+	client = open_client(&client_addr);
+	pfd.fd = service_A.data->sock_fd;
+	ctx = zvfs_get_fd_obj(pfd.fd, NULL, 0);
+	zassert_not_null(ctx, "no context for socket %d", pfd.fd);
+
+	k_thread_priority_set(coap_server_id, K_PRIO_PREEMPT(0));
+	k_msleep(10);
+
+	(void)k_mutex_lock(ctx->cond.lock, K_FOREVER);
+	sock_set_error(ctx, ENOTCONN);
+	(void)k_mutex_unlock(ctx->cond.lock);
+
+	stop_ret = coap_service_stop(&service_D);
+	id = coap_next_id();
+	send_empty(client, COAP_TYPE_CON, id);
+	replied = message_received(client, COAP_TYPE_RESET, id);
+	(void)zsock_poll(&pfd, 1, 0);
+
+	(void)k_mutex_lock(ctx->cond.lock, K_FOREVER);
+	ctx->sock_error = 0;
+	sock_set_flag(ctx, SOCK_ERROR, 0);
+	(void)k_mutex_unlock(ctx->cond.lock);
+	start_ret = coap_service_start(&service_D);
+	k_thread_priority_set(coap_server_id, prio);
+
+	zexpect_ok(stop_ret);
+	zexpect_ok(start_ret);
+	zexpect_true(replied, "the server did not answer the ping");
+	zexpect_equal(pfd.revents & ZSOCK_POLLERR, 0, "the error was not read, revents 0x%x",
+		      pfd.revents);
 }
 
 #ifdef CONFIG_NET_SOCKETS_ENABLE_DTLS
