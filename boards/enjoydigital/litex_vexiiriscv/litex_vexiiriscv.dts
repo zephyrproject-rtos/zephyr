@@ -172,6 +172,25 @@
 			status = "okay";
 		};
 
+		ptp_clock0: ptp_clock@f0003800 {
+			compatible = "litex,liteeth-ptp-clock";
+			reg = <0xf0003800 0x8>,
+			      <0xf0003808 0x8>,
+			      <0xf0003810 0x4>,
+			      <0xf0003814 0xc>,
+			      <0xf0003820 0xc>,
+			      <0xf000382c 0x4>,
+			      <0xf0003830 0x4>;
+			reg-names = "adjust_rate",
+				    "tick_inc",
+				    "time_latch",
+				    "time",
+				    "set_time",
+				    "set",
+				    "adjust";
+			status = "disabled";
+		};
+
 		sdhc0: sdhc@f0005000 {
 			compatible = "litex,mmc";
 			reg = <0xf0005000 0x4>,
