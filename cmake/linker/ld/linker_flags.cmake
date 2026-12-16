@@ -45,6 +45,21 @@ endif()
 
 set_property(TARGET linker PROPERTY partial_linking "-r")
 
+set_property(TARGET linker PROPERTY llext_shared_supported TRUE)
+set_property(TARGET linker PROPERTY llext_shared_linker
+             ${LINKERFLAGPREFIX},-shared)
+set_property(TARGET linker PROPERTY llext_shared_undefined
+             ${LINKERFLAGPREFIX},--unresolved-symbols=ignore-all)
+if(CONFIG_MMU)
+  set(llext_page_size ${CONFIG_MMU_PAGE_SIZE})
+else()
+  set(llext_page_size 16)
+endif()
+set_property(TARGET linker PROPERTY llext_shared_layout
+             ${LINKERFLAGPREFIX},-z,max-page-size=${llext_page_size}
+             ${LINKERFLAGPREFIX},-z,common-page-size=${llext_page_size}
+             ${LINKERFLAGPREFIX},-z,norelro)
+
 set_property(TARGET linker PROPERTY lto_arguments -flto=auto -fno-ipa-sra -ffunction-sections -fdata-sections)
 set_property(TARGET linker PROPERTY lto_arguments_st -flto=1 -fno-ipa-sra -ffunction-sections -fdata-sections)
 
