@@ -24,6 +24,7 @@ Directives
 - ``zephyr:driver::`` - Flags a document as being the documentation page for a device driver.
 - ``zephyr:interface-ops::`` - Shows the operations of a device driver class and whether each is
   mandatory.
+- ``zephyr:kconfig-options::`` - Lists Kconfig options, each with an optional explanation.
 
 Roles
 -----
@@ -1294,6 +1295,7 @@ class SubsystemDirective(SphinxDirective):
                 "docname": self.env.docname,
                 "anchor": subsys_id,
                 "device-api": node["device-api"],
+                "kconfig": node["kconfig"],
             }
         )
 
@@ -1362,6 +1364,7 @@ class DriverDirective(SphinxDirective):
                 "description": node["description"],
                 "docname": self.env.docname,
                 "anchor": node["anchor"],
+                "kconfig": node["kconfig"],
             }
         )
 
@@ -1396,6 +1399,67 @@ class InterfaceOpsDirective(SphinxDirective):
             xref[0] = nodes.literal(text=op.name)
             rows.append([[xref], status[op.mandatory]])
         return [_table(["Operation", "Status"], rows)]
+
+
+class KconfigOptionsDirective(SphinxDirective):
+    """
+    Lists Kconfig options, each with the explanation indented under its name or else its prompt.
+
+    On a subsystem or driver page, the list starts with the main Kconfig options of the page and
+    is followed by a link to all the options whose names start with theirs.
+    """
+
+    has_content = True
+
+    def run(self):
+        data = self.env.domaindata["zephyr"]
+        main = next(
+            (
+                obj["kconfig"]
+                for obj in [*data["subsystems"].values(), *data["drivers"].values()]
+                if obj["docname"] == self.env.docname
+            ),
+            [],
+        )
+
+        # option -> (explanation, its offset in the document)
+        explanations: dict[str, tuple[StringList, int]] = {}
+        for i, line in enumerate(self.content):
+            if line and not line[0].isspace():
+                option = line.strip()
+                if option in explanations:
+                    logger.warning(f"{option} is listed twice", location=self.get_location())
+                explanations[option] = (StringList(), self.content_offset + i + 1)
+            elif explanations:
+                explanation = explanations[next(reversed(explanations))][0]
+                explanation.append(line, *self.content.items[i])
+            elif line.strip():
+                logger.warning("Expected a Kconfig option name", location=self.get_location())
+
+        prompts = {}
+        for option in getattr(self.env, "kconfig_db", None) or []:
+            if option["prompt"]:
+                prompts.setdefault(option["name"], option["prompt"])
+
+        # "compact" renders a simple list, whose terms the theme does not style as API entries
+        items = nodes.definition_list(classes=["compact", "kconfig-options"])
+        for option in dict.fromkeys([*main, *explanations]):
+            definition = nodes.definition()
+            explanation, offset = explanations.get(option, (StringList(), 0))
+            if lines := [line for line in explanation if line.strip()]:
+                explanation.trim_left(min(len(line) - len(line.lstrip()) for line in lines))
+                definition += nested_parse_to_nodes(self.state, explanation, offset=offset)
+            elif prompt := prompts.get(option):
+                definition += nodes.paragraph(text=prompt)
+            term = nodes.term("", "", _xref("kconfig", "option", option))
+            items += nodes.definition_list_item("", term, definition)
+
+        result = [items]
+        if main:
+            text = nodes.inline("", "All options starting with ")
+            text += _joined((nodes.literal(text=option) for option in main), " or ")
+            result.append(nodes.paragraph("", "", _kconfig_regex_xref(main, text)))
+        return result
 
 
 class BoardCatalogDirective(SphinxDirective):
@@ -1865,6 +1929,7 @@ class ZephyrDomain(Domain):
         "subsys": SubsystemDirective,
         "driver": DriverDirective,
         "interface-ops": InterfaceOpsDirective,
+        "kconfig-options": KconfigOptionsDirective,
     }
 
     object_types: dict[str, ObjType] = {
