@@ -3416,6 +3416,79 @@ ZTEST(dns_resolve, test_dns_add_while_server_removed)
 	(void)dns_resolve_close(&test_ctx);
 }
 
+static void check_readd_while_removed(const char *servers[],
+				      const struct net_sockaddr *servers_sa[])
+{
+	int remove_ret;
+	int ret;
+
+	start_test_servers(1);
+	start_blocked_remove(NAME4);
+	remove_ret = renew_ret;
+
+	ret = dns_resolve_reconfigure(&test_ctx, servers, servers_sa, DNS_SOURCE_MANUAL);
+
+	finish_blocked_remove();
+
+	zassert_equal(remove_ret, -EINPROGRESS, "the remove did not wait for the dispatch");
+	zassert_ok(ret, "Cannot add the server again (%d)", ret);
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[1].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[0])->sin_addr, sizeof(struct net_in_addr),
+			  "the server is gone although it was added again");
+	zassert_true(test_ctx.servers[1].sock >= 0, "the server has no socket");
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_readd_address_while_server_removed)
+{
+	const struct net_sockaddr *same_server[2] = { &test_servers[0], NULL };
+
+	check_readd_while_removed(NULL, same_server);
+}
+
+ZTEST(dns_resolve, test_dns_readd_name_while_server_removed)
+{
+	const char *same_server[2] = { "192.0.2.10", NULL };
+
+	check_readd_while_removed(same_server, NULL);
+}
+
+ZTEST(dns_resolve, test_dns_readd_mdns_after_failed_readd)
+{
+	const struct net_sockaddr *mdns_server[2] = { &test_servers[0], NULL };
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	int again_ret;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_MDNS_RESOLVER);
+
+	zassert_ok(dns_resolve_close(ctx), "Cannot close the default context");
+
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	zassert_true(net_ipaddr_parse("224.0.0.251:5353", strlen("224.0.0.251:5353"),
+				      &test_servers[0]), "Cannot parse the mDNS server");
+	test_server_ifaces[0] = net_if_get_by_iface(iface1);
+	zassert_ok(dns_resolve_init_with_svc(&test_ctx, NULL, mdns_server, &test_resolve_svc, 0,
+					     test_server_ifaces), "Cannot init the context");
+
+	start_blocked_remove(NAME_MDNS);
+	ret = dns_resolve_reconfigure(&test_ctx, NULL, mdns_server, DNS_SOURCE_MANUAL);
+	finish_blocked_remove();
+
+	again_ret = dns_resolve_reconfigure(&test_ctx, NULL, mdns_server, DNS_SOURCE_MANUAL);
+
+	zexpect_equal(ret, -EADDRINUSE, "the add during the remove returned %d", ret);
+	zexpect_ok(again_ret, "Cannot add the server after the remove (%d)", again_ret);
+	zexpect_true(test_ctx.servers[0].sock >= 0, "the server was not added after the remove");
+
+	(void)dns_resolve_close(&test_ctx);
+	zassert_ok(dns_resolve_init_default(ctx), "Cannot init the default context");
+}
+
 static int take_all_sockets(int spare[CONFIG_ZVFS_OPEN_MAX])
 {
 	int count = 0;
