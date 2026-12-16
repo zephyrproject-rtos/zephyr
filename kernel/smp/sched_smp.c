@@ -17,6 +17,7 @@
 #include <kswap.h>
 #include <kthread.h>
 #include <ipi.h>
+#include <kernel_internal.h>
 #include <metairq.h>
 #include <run_q.h>
 #include <timeout_q.h>
@@ -296,6 +297,12 @@ void z_smp_halt_remote(struct k_thread *thread, struct _cpu *cpu,
 		while (z_try_abort_thread_timeout(thread) == -EAGAIN) {
 			z_wait_thread_timeout_inflight(thread);
 		}
+#ifdef CONFIG_POLL
+		/* The self-halt path could not drop the scheduler lock to
+		 * unregister the k_poll() events of the dead thread.
+		 */
+		z_thread_poll_cleanup_finish(thread, !arch_is_in_isr());
+#endif /* CONFIG_POLL */
 	}
 }
 
