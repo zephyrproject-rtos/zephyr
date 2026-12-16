@@ -1,0 +1,40 @@
+common:
+  sysbuild: true
+  tags:
+    - drivers
+    - uart
+    - boards
+  harness: ztest
+  harness_config:
+    fixture: uart_dual_core
+  # 5 test cases, each lasting CONFIG_UART_DUAL_CORE_TEST_DURATION_MS (5 s by default)
+  timeout: 120
+
+tests:
+  boards.nrf.uart_dual_core:
+    platform_allow:
+      - nrf54lm20dk/nrf54lm20a/cpuapp
+      - nrf54lm20dk/nrf54lm20b/cpuapp
+      - nrf54h20dk/nrf54h20/cpuapp
+    integration_platforms:
+      - nrf54lm20dk/nrf54lm20a/cpuapp
+      - nrf54h20dk/nrf54h20/cpuapp
+    extra_args:
+      - CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER=n
+      - remote_CONFIG_UARTE_NRFX_UARTE_COUNT_BYTES_WITH_TIMER=n
+      - platform:nrf54l:uart_dual_core_SNIPPET=nordic-flpr
+
+  boards.nrf.uart_dual_core.cbwt:
+    platform_allow:
+      - nrf54lm20dk/nrf54lm20a/cpuapp
+      - nrf54lm20dk/nrf54lm20b/cpuapp
+    integration_platforms:
+      - nrf54lm20dk/nrf54lm20a/cpuapp
+    extra_args:
+      - CONFIG_IPC_SERVICE=y
+      - CONFIG_MBOX=y
+      - CONFIG_GPPI_EXT_ALLOCATOR=y
+      - remote_CONFIG_IPC_SERVICE=y
+      - remote_CONFIG_MBOX=y
+      - remote_CONFIG_GPPI_EXT_ALLOCATOR_CLI=y
+      - platform:nrf54l:uart_dual_core_SNIPPET=nordic-flpr
