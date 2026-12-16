@@ -2912,6 +2912,7 @@ Documentation Infrastructure:
     - danieldegrasse
   collaborators:
     - lucien-nxp
+    - yangbolu1991
   files:
     - drivers/sdhc/
     - tests/drivers/sdhc/
