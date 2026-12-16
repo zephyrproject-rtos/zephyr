@@ -81,9 +81,7 @@ struct i2s_litex_cfg {
  */
 static void i2s_enable(const struct i2s_litex_cfg *cfg)
 {
-	uint8_t reg_data = sys_read8(cfg->ctl);
-
-	sys_write8(reg_data | I2S_ENABLE, cfg->ctl);
+	sys_set_bits(cfg->ctl, I2S_ENABLE);
 }
 
 /**
@@ -93,9 +91,7 @@ static void i2s_enable(const struct i2s_litex_cfg *cfg)
  */
 static void i2s_disable(const struct i2s_litex_cfg *cfg)
 {
-	uint8_t reg_data = sys_read8(cfg->ctl);
-
-	sys_write8(reg_data & ~(I2S_ENABLE), cfg->ctl);
+	sys_clear_bits(cfg->ctl, I2S_ENABLE);
 }
 
 /**
@@ -105,9 +101,7 @@ static void i2s_disable(const struct i2s_litex_cfg *cfg)
  */
 static void i2s_reset_fifo(const struct i2s_litex_cfg *cfg)
 {
-	uint8_t reg_data = sys_read8(cfg->ctl);
-
-	sys_write8(reg_data | I2S_FIFO_RESET, cfg->ctl);
+	sys_set_bits(cfg->ctl, I2S_FIFO_RESET);
 }
 
 /**
@@ -164,9 +158,7 @@ static void i2s_irq_enable(const struct i2s_litex_cfg *cfg, int irq_type)
 {
 	__ASSERT_NO_MSG(irq_type == I2S_EV_READY || irq_type == I2S_EV_ERROR);
 
-	uint8_t reg_data = sys_read8(cfg->ev_enable);
-
-	sys_write8(reg_data | irq_type, cfg->ev_enable);
+	sys_set_bits(cfg->ev_enable, irq_type);
 }
 
 /**
@@ -179,9 +171,7 @@ static void i2s_irq_disable(const struct i2s_litex_cfg *cfg, int irq_type)
 {
 	__ASSERT_NO_MSG(irq_type == I2S_EV_READY || irq_type == I2S_EV_ERROR);
 
-	uint8_t reg_data = sys_read8(cfg->ev_enable);
-
-	sys_write8(reg_data & ~(irq_type), cfg->ev_enable);
+	sys_clear_bits(cfg->ev_enable, irq_type);
 }
 
 /**
@@ -191,9 +181,9 @@ static void i2s_irq_disable(const struct i2s_litex_cfg *cfg, int irq_type)
  */
 static void i2s_clear_pending_irq(const struct i2s_litex_cfg *cfg)
 {
-	uint8_t reg_data = sys_read8(cfg->ev_pending);
+	uint8_t reg_data = sys_read32(cfg->ev_pending);
 
-	sys_write8(reg_data, cfg->ev_pending);
+	sys_write32(reg_data, cfg->ev_pending);
 }
 
 /**
