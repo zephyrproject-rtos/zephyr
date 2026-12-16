@@ -1844,6 +1844,11 @@ static int dai_ssp_check_aux_data(struct ssp_intel_aux_tlv *aux_tlv, int aux_len
 	case SSP_DMA_SYNC_DATA:
 		size = sizeof(struct ssp_intel_sync_ctl);
 		sync = (struct ssp_intel_sync_ctl *)&aux_tlv->val;
+		/* at most one node per port and direction, a huge count would wrap the size */
+		if (sync->count > 2 * DAI_INTEL_SSP_NUM_INST) {
+			LOG_ERR("invalid sync count %u", sync->count);
+			return -EINVAL;
+		}
 		size += sync->count * sizeof(struct ssp_intel_node_ctl);
 		break;
 	case SSP_DMA_CLK_CONTROLS_EXT:
