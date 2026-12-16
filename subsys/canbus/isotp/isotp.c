@@ -266,6 +266,14 @@ static int receive_alloc_buffer(struct isotp_recv_ctx *rctx)
 	return 0;
 }
 
+static inline void receive_fifo_put(struct isotp_recv_ctx *rctx)
+{
+	struct net_buf *buf = rctx->buf;
+
+	rctx->buf = NULL;
+	k_fifo_put(&rctx->fifo, buf);
+}
+
 static void receive_state_machine(struct isotp_recv_ctx *rctx)
 {
 	int ret;
@@ -278,7 +286,7 @@ static void receive_state_machine(struct isotp_recv_ctx *rctx)
 		ud_rem_len = net_buf_user_data(rctx->buf);
 		*ud_rem_len = 0;
 		LOG_DBG("SM process SF of length %d", rctx->length);
-		k_fifo_put(&rctx->fifo, rctx->buf);
+		receive_fifo_put(rctx);
 		rctx->state = ISOTP_RX_STATE_RECYCLE;
 		receive_state_machine(rctx);
 		break;
@@ -300,7 +308,7 @@ static void receive_state_machine(struct isotp_recv_ctx *rctx)
 			rctx->bs = rctx->opts.bs;
 			ud_rem_len = net_buf_user_data(rctx->buf);
 			*ud_rem_len = rctx->length;
-			k_fifo_put(&rctx->fifo, rctx->buf);
+			receive_fifo_put(rctx);
 		}
 
 		rctx->wft = ISOTP_WFT_FIRST;
@@ -551,7 +559,7 @@ static void process_cf(struct isotp_recv_ctx *rctx, struct can_frame *frame)
 	if (rctx->length == 0) {
 		rctx->state = ISOTP_RX_STATE_RECYCLE;
 		*ud_rem_len = 0;
-		k_fifo_put(&rctx->fifo, rctx->buf);
+		receive_fifo_put(rctx);
 		return;
 	}
 
@@ -559,7 +567,7 @@ static void process_cf(struct isotp_recv_ctx *rctx, struct can_frame *frame)
 		LOG_DBG("Block is complete. Allocate new buffer");
 		rctx->bs = rctx->opts.bs;
 		*ud_rem_len = rctx->length;
-		k_fifo_put(&rctx->fifo, rctx->buf);
+		receive_fifo_put(rctx);
 		rctx->state = ISOTP_RX_STATE_TRY_ALLOC;
 	}
 }
@@ -700,6 +708,7 @@ void isotp_unbind(struct isotp_recv_ctx *rctx)
 
 	if (rctx->buf) {
 		net_buf_unref(rctx->buf);
+		rctx->buf = NULL;
 	}
 
 	LOG_DBG("Unbound");
