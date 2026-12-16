@@ -1386,7 +1386,8 @@ Networking
   socket. When an offload driver reports a link error on such a socket, :c:func:`zsock_poll` no
   longer returns ``POLLIN`` and ``POLLHUP``, and a blocking :c:func:`zsock_recv` with no datagram
   queued fails with the error until ``SO_ERROR`` is read. If another thread reads it first, the
-  :c:func:`zsock_recv` waits for the rest of its timeout.
+  :c:func:`zsock_recv` waits for the rest of its timeout. When the ESP-AT driver reports a closed
+  link on such a socket, :c:func:`zsock_poll` returns ``POLLERR``, and ``SO_ERROR`` is ``ENOTCONN``.
 
 * With :kconfig:option:`CONFIG_NET_SOCKETS_ENABLE_DTLS` and
   :kconfig:option:`CONFIG_MBEDTLS_SSL_SRV_C` enabled, :c:func:`zsock_poll` now has room for one
