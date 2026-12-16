@@ -1,0 +1,9 @@
+identifier: rpi_4b/bcm2711/qemu
+name: Raspberry Pi 4 Model B (QEMU)
+type: qemu
+arch: arm64
+simulation:
+  - name: qemu
+toolchain:
+  - zephyr
+  - cross-compile

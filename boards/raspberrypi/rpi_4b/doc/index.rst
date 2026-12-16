@@ -89,6 +89,18 @@ You should see the following output on the serial console (GPIO 14/15):
    Secondary CPU core 3 (MPID:0x3) is up
    Hello World! rpi_4b/bcm2711
 
+Running in QEMU
+===============
+
+The Raspberry Pi 4 can also be emulated using QEMU with the ``raspi4b`` machine
+type, using the ``qemu`` board variant. For example:
+
+.. zephyr-app-commands::
+   :zephyr-app: samples/synchronization
+   :host-os: unix
+   :board: rpi_4b/bcm2711/qemu
+   :goals: run
+
 References
 **********
 

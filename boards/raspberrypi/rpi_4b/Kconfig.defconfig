@@ -32,4 +32,11 @@ configdefault NET_TCP_WORKQ_STACK_SIZE
 
 endif # NET_L2_ETHERNET
 
+if QEMU_TARGET
+
+configdefault QEMU_ICOUNT_SHIFT
+	default 4
+
+endif
+
 endif # BOARD_RPI_4B
