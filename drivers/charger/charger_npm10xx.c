@@ -899,7 +899,7 @@ static DEVICE_API(charger, npm10xx_charger_driver_api) = {
 		.dietemp_reduce = DT_INST_PROP_OR(inst, dietemp_reduce_degrees, INT32_MAX),        \
 		.dietemp_resume = DT_INST_PROP_OR(inst, dietemp_resume_degrees, INT32_MAX),        \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &npm10xx_charger_init, NULL, NULL,                             \
+	DEVICE_DT_INST_DEFINE(inst, npm10xx_charger_init, NULL, NULL,                              \
 			      &npm10xx_charger_config_##inst, POST_KERNEL,                         \
 			      CONFIG_CHARGER_INIT_PRIORITY, &npm10xx_charger_driver_api);
 
