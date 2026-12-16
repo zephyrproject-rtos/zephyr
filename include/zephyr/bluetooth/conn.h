@@ -15,7 +15,7 @@
  * @brief Connection management
  * @defgroup bt_conn Connection management
  * @since 1.0
- * @version 2.2.0
+ * @version 2.2.1
  * @ingroup bluetooth
  * @{
  */
@@ -2133,11 +2133,13 @@ int bt_conn_create_auto_stop(void);
  *  @param conn @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR connection object.
  *  @param sec Requested minimum security level.
  *
- *  @return 0 on success or negative error
+ *  @return 0 on success or negative error. After an error, a Security Request,
+ *          pairing or encryption that is already in progress is left as-is, and
+ *          the security level it carries is not changed.
  *  @return -EINVAL @p conn is not a valid @ref BT_CONN_TYPE_LE or @ref BT_CONN_TYPE_BR connection.
  *  @return -EALREADY A Security Request is already in flight (one sent by the
- *                    peripheral has not yet been answered). It is left as-is and
- *                    the security level it carries is not changed.
+ *                    peripheral has not yet been answered).
+ *  @return -EBUSY Pairing or encryption is already in progress or being started.
  */
 int bt_conn_set_security(struct bt_conn *conn, bt_security_t sec);
 

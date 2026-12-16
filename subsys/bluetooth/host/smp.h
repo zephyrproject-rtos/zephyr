@@ -138,7 +138,11 @@ struct bt_smp_keypress_notif {
 
 #define BT_SMP_NUM_CMDS                         0x0f
 
-int bt_smp_start_security(struct bt_conn *conn);
+/* Starts security on an LE connection: sets @p sec as its required security
+ * level and BT_CONN_FORCE_PAIR to @p force_pair, unless the start is refused as
+ * a second one (-EBUSY, -EALREADY), which changes neither.
+ */
+int bt_smp_start_security(struct bt_conn *conn, bt_security_t sec, bool force_pair);
 bool bt_smp_request_ltk(struct bt_conn *conn, uint64_t rand, uint16_t ediv,
 			uint8_t *ltk);
 
