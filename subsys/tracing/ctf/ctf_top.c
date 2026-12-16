@@ -461,6 +461,16 @@ void sys_trace_k_msgq_put_front_exit(struct k_msgq *msgq, k_timeout_t timeout, i
 				    k_ticks_to_us_floor32((uint32_t)timeout.ticks), (int32_t)ret);
 }
 
+void sys_trace_k_msgq_put_overwrite_enter(struct k_msgq *msgq)
+{
+	ctf_top_msgq_put_overwrite_enter((uint32_t)(uintptr_t)msgq);
+}
+
+void sys_trace_k_msgq_put_overwrite_exit(struct k_msgq *msgq, int ret)
+{
+	ctf_top_msgq_put_overwrite_exit((uint32_t)(uintptr_t)msgq, (int32_t)ret);
+}
+
 void sys_trace_k_msgq_cleanup_enter(struct k_msgq *msgq)
 {
 	ctf_top_msgq_cleanup_enter((uint32_t)(uintptr_t)msgq);

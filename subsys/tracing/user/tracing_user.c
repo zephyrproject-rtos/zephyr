@@ -812,6 +812,16 @@ void sys_trace_k_msgq_put_front_exit(struct k_msgq *msgq, k_timeout_t timeout, i
 {
 	sys_trace_k_msgq_put_front_exit_user(msgq, timeout, ret);
 }
+void __weak sys_trace_k_msgq_put_overwrite_enter_user(struct k_msgq *msgq) {}
+void sys_trace_k_msgq_put_overwrite_enter(struct k_msgq *msgq)
+{
+	sys_trace_k_msgq_put_overwrite_enter_user(msgq);
+}
+void __weak sys_trace_k_msgq_put_overwrite_exit_user(struct k_msgq *msgq, int ret) {}
+void sys_trace_k_msgq_put_overwrite_exit(struct k_msgq *msgq, int ret)
+{
+	sys_trace_k_msgq_put_overwrite_exit_user(msgq, ret);
+}
 
 /* k_mutex */
 void __weak sys_trace_k_mutex_init_user(struct k_mutex *mutex, int ret) {}

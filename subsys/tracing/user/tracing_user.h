@@ -463,6 +463,10 @@ void sys_trace_k_msgq_put_front_enter(struct k_msgq *msgq, k_timeout_t timeout);
 void sys_trace_k_msgq_put_front_enter_user(struct k_msgq *msgq, k_timeout_t timeout);
 void sys_trace_k_msgq_put_front_exit(struct k_msgq *msgq, k_timeout_t timeout, int ret);
 void sys_trace_k_msgq_put_front_exit_user(struct k_msgq *msgq, k_timeout_t timeout, int ret);
+void sys_trace_k_msgq_put_overwrite_enter(struct k_msgq *msgq);
+void sys_trace_k_msgq_put_overwrite_enter_user(struct k_msgq *msgq);
+void sys_trace_k_msgq_put_overwrite_exit(struct k_msgq *msgq, int ret);
+void sys_trace_k_msgq_put_overwrite_exit_user(struct k_msgq *msgq, int ret);
 #define sys_port_trace_k_msgq_alloc_init_enter(msgq) sys_trace_k_msgq_alloc_init_enter(msgq)
 #define sys_port_trace_k_msgq_alloc_init_exit(msgq, ret) sys_trace_k_msgq_alloc_init_exit(msgq, ret)
 #define sys_port_trace_k_msgq_cleanup_enter(msgq) sys_trace_k_msgq_cleanup_enter(msgq)
@@ -486,6 +490,9 @@ void sys_trace_k_msgq_put_front_exit_user(struct k_msgq *msgq, k_timeout_t timeo
 	sys_trace_k_msgq_put_front_enter(msgq, timeout)
 #define sys_port_trace_k_msgq_put_front_exit(msgq, timeout, ret)                                   \
 	sys_trace_k_msgq_put_front_exit(msgq, timeout, ret)
+#define sys_port_trace_k_msgq_put_overwrite_enter(msgq) sys_trace_k_msgq_put_overwrite_enter(msgq)
+#define sys_port_trace_k_msgq_put_overwrite_exit(msgq, ret)                                        \
+	sys_trace_k_msgq_put_overwrite_exit(msgq, ret)
 
 /* k_mutex */
 void sys_trace_k_mutex_init(struct k_mutex *mutex, int ret);
