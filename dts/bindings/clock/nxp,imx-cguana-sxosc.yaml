@@ -19,7 +19,7 @@ description: |
 
 compatible: "nxp,imx-cguana-sxosc"
 
-include: [base.yaml, fixed-clock.yaml]
+include: [base.yaml, fixed-clock.yaml, power.yaml]
 
 properties:
   reg:
