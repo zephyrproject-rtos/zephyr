@@ -767,7 +767,7 @@ COND_CODE_1(IS_EQ(DT_NUM_IRQS(DT_DRV_INST(inst)), 1),              \
 
 #if defined(CONFIG_CLOCK_CONTROL)
 #define CLOCK_DW_CONFIG(n)                                                             \
-	IF_ENABLED(DT_INST_NODE_HAS_PROP(0, clocks),                                   \
+	IF_ENABLED(DT_INST_NODE_HAS_PROP(n, clocks),                                   \
 		   (.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                  \
 		    .clk_id = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, clkid),))
 #else
