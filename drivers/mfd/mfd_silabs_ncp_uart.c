@@ -408,9 +408,20 @@ static void ncp_uart_tx(const struct device *dev)
 	uint16_t payload_len;
 	uint16_t crc;
 	unsigned int key;
+	bool empty;
 	int ret;
 
 	if (data->tx_frame) {
+		return;
+	}
+	key = irq_lock();
+	empty = sli_cpc_frame_list_empty(&data->xport.tx_queue);
+	irq_unlock(key);
+	if (empty) {
+		mfd_silabs_ncp_wake_idle(&data->xport);
+		return;
+	}
+	if (!mfd_silabs_ncp_wake_ready(&data->xport)) {
 		return;
 	}
 	key = irq_lock();
@@ -553,6 +564,7 @@ static void ncp_uart_drv_deinit(sl_cpc_bus_t *bus)
 	data->xport.running = false;
 	uart_rx_disable(cfg->uart);
 	k_work_cancel_delayable_sync(&data->xport.work, &(struct k_work_sync){});
+	mfd_silabs_ncp_wake_stop(&data->xport);
 	ncp_uart_rx_reset(data);
 	data->tx_frame = NULL;
 }
@@ -662,7 +674,7 @@ static int ncp_uart_init(const struct device *dev)
 	 */
 	ret = ncp_uart_rx_enable(dev);
 	if (ret < 0) {
-		return ret;
+		goto err_wake;
 	}
 
 	if (cfg->reset.port) {
@@ -672,7 +684,16 @@ static int ncp_uart_init(const struct device *dev)
 		k_sleep(K_MSEC(100));
 	}
 
-	return mfd_silabs_ncp_bus_start(dev, &ncp_uart_drv_ops);
+	ret = mfd_silabs_ncp_bus_start(dev, &ncp_uart_drv_ops);
+	if (ret < 0) {
+		goto err_wake;
+	}
+
+	return 0;
+
+err_wake:
+	mfd_silabs_ncp_wake_deinit(&data->xport);
+	return ret;
 }
 
 /* The buffers handed to the UART must be usable by its DMA: nocache on the

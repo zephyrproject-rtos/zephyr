@@ -43,6 +43,25 @@ properties:
       the co-processor before a transaction and releases it once it has
       nothing more to send, which lets the co-processor sleep again.
 
+  device-wake-delay-us:
+    type: int
+    default: 10000
+    description: |
+      Delay between the assertion of device-wake-gpios and the first frame,
+      in microseconds. It must cover the wake-up time of the co-processor
+      from its deepest sleep. The default is conservative, so that a
+      co-processor works without tuning. Ignored without device-wake-gpios.
+
+  device-wake-hold-us:
+    type: int
+    default: 10000
+    description: |
+      Time the host keeps device-wake-gpios asserted after its last frame,
+      in microseconds, so that the acknowledgment of a prompt reply of the
+      co-processor does not pay the wake delay again. 0 releases the line
+      as soon as the host has nothing left to send. The default matches
+      the default wake delay. Ignored without device-wake-gpios.
+
   reset-gpios:
     type: phandle-array
     description: |

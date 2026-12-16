@@ -83,6 +83,8 @@ struct ncp_sdio_data {
 	struct sdio_func func1;
 	/* The host controller has no card interrupt: poll the co-processor */
 	bool polling;
+	/* The card raised its interrupt and has not been read since */
+	atomic_t card_irq;
 	uint8_t rx_buf[NCP_SDIO_MAX_XFER] __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT);
 	uint8_t tx_buf[NCP_SDIO_MAX_XFER] __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT);
 };
@@ -100,6 +102,7 @@ static void ncp_sdio_card_int(const struct device *sdhc, int reason, const void 
 	ARG_UNUSED(sdhc);
 
 	if (reason == SDHC_INT_SDIO) {
+		atomic_set(&data->card_irq, 1);
 		mfd_silabs_ncp_wakeup(&data->xport);
 	}
 }
@@ -274,8 +277,22 @@ static int ncp_sdio_tx(const struct device *dev)
 	size_t xfer_len;
 	uint16_t payload_len;
 	unsigned int key;
+	bool empty;
 	int ret;
 
+	key = irq_lock();
+	empty = sli_cpc_frame_list_empty(&data->xport.tx_queue);
+	irq_unlock(key);
+	if (empty) {
+		/* A polled co-processor must stay awake to be read */
+		if (!data->polling) {
+			mfd_silabs_ncp_wake_idle(&data->xport);
+		}
+		return 0;
+	}
+	if (!mfd_silabs_ncp_wake_ready(&data->xport)) {
+		return 0;
+	}
 	key = irq_lock();
 	frame = sli_cpc_frame_list_pop(&data->xport.tx_queue);
 	irq_unlock(key);
@@ -320,8 +337,9 @@ static void ncp_sdio_work_handler(struct k_work *work)
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct ncp_sdio_data *data = CONTAINER_OF(dwork, struct ncp_sdio_data, xport.work);
 	const struct device *dev = data->xport.dev;
+	bool card_irq = atomic_get(&data->card_irq) != 0;
 	int nb_tx;
-	int nb_rx;
+	int nb_rx = 0;
 
 	if (!data->xport.running) {
 		return;
@@ -331,16 +349,28 @@ static void ncp_sdio_work_handler(struct k_work *work)
 	 * the other, and go on as long as something moves: the card may have more
 	 * to say than its interrupt announced, and the status is checked on every
 	 * round in case a notification was missed. A shortage of RX frames does
-	 * not hold the transmissions back.
+	 * not hold the transmissions back. A co-processor that may sleep is only
+	 * read once it is awake: after the wake delay, or when its interrupt
+	 * shows that it is.
 	 */
 	do {
 		nb_tx = ncp_sdio_tx(dev);
 		if (nb_tx < 0) {
 			return;
 		}
+		if (!card_irq && !data->polling &&
+		    data->xport.wake_state != MFD_SILABS_NCP_WAKE_AWAKE) {
+			break;
+		}
 		nb_rx = ncp_sdio_rx(dev);
 		if (nb_rx < 0 && nb_rx != -EAGAIN) {
 			return;
+		}
+		if (nb_rx != -EAGAIN) {
+			/* The interrupt is served. It stays masked until the end
+			 * of the run, so a new one cannot be lost here.
+			 */
+			atomic_clear(&data->card_irq);
 		}
 	} while (data->xport.running && (nb_tx > 0 || nb_rx > 0));
 
@@ -525,6 +555,7 @@ static void ncp_sdio_drv_deinit(sl_cpc_bus_t *bus)
 	if (!data->polling) {
 		sdhc_disable_interrupt(cfg->sdhc, SDHC_INT_SDIO);
 	}
+	mfd_silabs_ncp_wake_stop(&data->xport);
 }
 
 static sl_status_t ncp_sdio_drv_read(sl_cpc_bus_t *bus, sli_cpc_frame_list_t *frames)
@@ -649,10 +680,18 @@ static int ncp_sdio_init(const struct device *dev)
 
 	ret = ncp_sdio_card_init(dev);
 	if (ret < 0) {
-		return ret;
+		goto err_wake;
+	}
+	ret = mfd_silabs_ncp_bus_start(dev, &ncp_sdio_drv_ops);
+	if (ret < 0) {
+		goto err_wake;
 	}
 
-	return mfd_silabs_ncp_bus_start(dev, &ncp_sdio_drv_ops);
+	return 0;
+
+err_wake:
+	mfd_silabs_ncp_wake_deinit(&data->xport);
+	return ret;
 }
 
 #define NCP_SDIO_DEFINE(inst)                                                                      \

@@ -186,7 +186,8 @@ static bool ncp_spi_transaction_needed(const struct device *dev)
 {
 	const struct ncp_spi_config *cfg = dev->config;
 	struct ncp_spi_data *data = dev->data;
-	bool needed;
+	bool rx_free;
+	bool tx_pending;
 	unsigned int key;
 
 	if (!data->xport.running) {
@@ -194,12 +195,18 @@ static bool ncp_spi_transaction_needed(const struct device *dev)
 	}
 
 	key = irq_lock();
-	needed = !sli_cpc_frame_list_empty(&data->xport.rx_free) &&
-		 (!sli_cpc_frame_list_empty(&data->xport.tx_queue) ||
-		  gpio_pin_get_dt(&cfg->irq) > 0);
+	rx_free = !sli_cpc_frame_list_empty(&data->xport.rx_free);
+	tx_pending = !sli_cpc_frame_list_empty(&data->xport.tx_queue);
 	irq_unlock(key);
+	if (!rx_free) {
+		return false;
+	}
+	/* Asserts the wake line when the co-processor may sleep */
+	if (tx_pending && mfd_silabs_ncp_wake_ready(&data->xport)) {
+		return true;
+	}
 
-	return needed;
+	return gpio_pin_get_dt(&cfg->irq) > 0;
 }
 
 /* Return the frames of the current transaction to their queues */
@@ -233,7 +240,10 @@ static void ncp_spi_start_header(const struct device *dev)
 	int ret;
 
 	key = irq_lock();
-	data->tx = sli_cpc_frame_list_pop(&data->xport.tx_queue);
+	data->tx = NULL;
+	if (data->xport.wake_state == MFD_SILABS_NCP_WAKE_AWAKE) {
+		data->tx = sli_cpc_frame_list_pop(&data->xport.tx_queue);
+	}
 	data->rx = sli_cpc_frame_list_pop(&data->xport.rx_free);
 	if (data->tx) {
 		data->tx_inflight++;
@@ -422,11 +432,20 @@ static void ncp_spi_work_handler(struct k_work *work)
 	struct ncp_spi_data *data = CONTAINER_OF(dwork, struct ncp_spi_data, xport.work);
 	const struct device *dev = data->xport.dev;
 	const struct ncp_spi_config *cfg = dev->config;
+	unsigned int key;
+	bool idle;
 
 	switch (data->state) {
 	case NCP_SPI_IDLE:
 		if (ncp_spi_transaction_needed(dev)) {
 			ncp_spi_start_header(dev);
+			break;
+		}
+		key = irq_lock();
+		idle = sli_cpc_frame_list_empty(&data->xport.tx_queue);
+		irq_unlock(key);
+		if (idle) {
+			mfd_silabs_ncp_wake_idle(&data->xport);
 		}
 		break;
 	case NCP_SPI_HEADER:
@@ -544,6 +563,7 @@ static void ncp_spi_drv_deinit(sl_cpc_bus_t *bus)
 
 	data->xport.running = false;
 	gpio_pin_interrupt_configure_dt(&cfg->irq, GPIO_INT_DISABLE);
+	mfd_silabs_ncp_wake_stop(&data->xport);
 }
 
 static sl_status_t ncp_spi_drv_read(sl_cpc_bus_t *bus, sli_cpc_frame_list_t *frames)
@@ -690,15 +710,23 @@ static int ncp_spi_init(const struct device *dev)
 
 	ret = gpio_pin_configure_dt(&cfg->irq, GPIO_INPUT);
 	if (ret < 0) {
-		return ret;
+		goto err_wake;
 	}
 	gpio_init_callback(&data->irq_cb, ncp_spi_irq_handler, BIT(cfg->irq.pin));
 	ret = gpio_add_callback(cfg->irq.port, &data->irq_cb);
 	if (ret < 0) {
-		return ret;
+		goto err_wake;
+	}
+	ret = mfd_silabs_ncp_bus_start(dev, &ncp_spi_drv_ops);
+	if (ret < 0) {
+		goto err_wake;
 	}
 
-	return mfd_silabs_ncp_bus_start(dev, &ncp_spi_drv_ops);
+	return 0;
+
+err_wake:
+	mfd_silabs_ncp_wake_deinit(&data->xport);
+	return ret;
 }
 
 #define NCP_SPI_DEFINE(inst)                                                                       \

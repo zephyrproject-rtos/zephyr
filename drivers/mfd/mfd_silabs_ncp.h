@@ -33,13 +33,33 @@
 struct mfd_silabs_ncp_wake_config {
 	/* Unset (NULL port) when the device has no wake line */
 	struct gpio_dt_spec gpio;
+	/* Time between the assertion of the line and the first frame */
+	uint32_t delay_us;
+	/* Time the line stays asserted after the last frame */
+	uint32_t hold_us;
 };
 
 /* Initializer of the wake configuration of a "silabs,ncp" instance */
 #define MFD_SILABS_NCP_WAKE_CONFIG_INST(inst)                                                      \
 	{                                                                                          \
 		.gpio = GPIO_DT_SPEC_INST_GET_OR(inst, device_wake_gpios, {0}),                    \
+		.delay_us = DT_INST_PROP(inst, device_wake_delay_us),                              \
+		.hold_us = DT_INST_PROP(inst, device_wake_hold_us),                                \
 	}
+
+/*
+ * State of the wake line. Without a wake line, the co-processor is always
+ * awake. The transports only touch the state from their work queue, where the
+ * wake work also runs, so it needs no lock.
+ */
+enum mfd_silabs_ncp_wake_state {
+	/* The line is released, the co-processor may sleep */
+	MFD_SILABS_NCP_WAKE_RELEASED,
+	/* The line is asserted, the wake delay runs */
+	MFD_SILABS_NCP_WAKE_WAKING,
+	/* The line is asserted, the co-processor is awake */
+	MFD_SILABS_NCP_WAKE_AWAKE,
+};
 
 /*
  * Data shared by the transports. Must be the first member of the data of every
@@ -60,6 +80,11 @@ struct mfd_silabs_ncp_transport {
 	sli_cpc_frame_list_t rx_free;
 	/* Received frames, waiting to be read by the core */
 	sli_cpc_frame_list_t rx_pending;
+	/* Wake line of the co-processor */
+	const struct mfd_silabs_ncp_wake_config *wake;
+	enum mfd_silabs_ncp_wake_state wake_state;
+	/* Ends the wake delay, then the hold time after the last transmission */
+	struct k_work_delayable wake_work;
 };
 
 /*
@@ -111,19 +136,122 @@ static inline void mfd_silabs_ncp_wakeup(struct mfd_silabs_ncp_transport *xport)
 }
 
 /*
+ * End of the wake delay: run the transport, which has frames to send. End of
+ * the hold time: the transport had nothing left to send, let the co-processor
+ * sleep. A transmission in between cancelled this work.
+ */
+static inline void mfd_silabs_ncp_wake_work_handler(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct mfd_silabs_ncp_transport *xport =
+		CONTAINER_OF(dwork, struct mfd_silabs_ncp_transport, wake_work);
+
+	switch (xport->wake_state) {
+	case MFD_SILABS_NCP_WAKE_WAKING:
+		LOG_DBG("%s: co-processor awake", xport->dev->name);
+		xport->wake_state = MFD_SILABS_NCP_WAKE_AWAKE;
+		mfd_silabs_ncp_wakeup(xport);
+		break;
+	case MFD_SILABS_NCP_WAKE_AWAKE:
+		LOG_DBG("%s: co-processor may sleep", xport->dev->name);
+		gpio_pin_set_dt(&xport->wake->gpio, 0);
+		xport->wake_state = MFD_SILABS_NCP_WAKE_RELEASED;
+		break;
+	default:
+		break;
+	}
+}
+
+/*
  * Take the wake line of the co-processor and keep it asserted. Called by the
  * transports before they reset or enumerate the co-processor.
  */
 static inline int mfd_silabs_ncp_wake_init(struct mfd_silabs_ncp_transport *xport,
 					   const struct mfd_silabs_ncp_wake_config *cfg)
 {
-	ARG_UNUSED(xport);
-
+	xport->wake = cfg;
+	xport->wake_state = MFD_SILABS_NCP_WAKE_AWAKE;
+	k_work_init_delayable(&xport->wake_work, mfd_silabs_ncp_wake_work_handler);
 	if (!cfg->gpio.port) {
 		return 0;
 	}
 
 	return gpio_pin_configure_dt(&cfg->gpio, GPIO_OUTPUT_ACTIVE);
+}
+
+/*
+ * The transport has frames to send. Returns true when the co-processor is
+ * awake. Otherwise, asserts the wake line if needed and returns false: the
+ * transport runs again when the wake delay elapsed.
+ */
+static inline bool mfd_silabs_ncp_wake_ready(struct mfd_silabs_ncp_transport *xport)
+{
+	const struct mfd_silabs_ncp_wake_config *cfg = xport->wake;
+
+	if (!cfg->gpio.port) {
+		return true;
+	}
+	switch (xport->wake_state) {
+	case MFD_SILABS_NCP_WAKE_AWAKE:
+		/* Keep the line until the next idle period */
+		k_work_cancel_delayable(&xport->wake_work);
+		return true;
+	case MFD_SILABS_NCP_WAKE_WAKING:
+		return false;
+	default:
+		LOG_DBG("%s: waking the co-processor up", xport->dev->name);
+		gpio_pin_set_dt(&cfg->gpio, 1);
+		if (cfg->delay_us == 0) {
+			xport->wake_state = MFD_SILABS_NCP_WAKE_AWAKE;
+			return true;
+		}
+		xport->wake_state = MFD_SILABS_NCP_WAKE_WAKING;
+		mfd_silabs_ncp_wq_schedule(xport->dev, &xport->wake_work, K_USEC(cfg->delay_us));
+		return false;
+	}
+}
+
+/*
+ * The transport has nothing left to send. Lets the co-processor sleep once
+ * the hold time elapsed, unless something is sent in between. Idempotent:
+ * does not extend a hold time already running.
+ */
+static inline void mfd_silabs_ncp_wake_idle(struct mfd_silabs_ncp_transport *xport)
+{
+	if (!xport->wake->gpio.port || xport->wake_state != MFD_SILABS_NCP_WAKE_AWAKE) {
+		return;
+	}
+	mfd_silabs_ncp_wq_schedule(xport->dev, &xport->wake_work, K_USEC(xport->wake->hold_us));
+}
+
+/*
+ * The bus stops: keep the co-processor awake, so that it answers a new
+ * initialization. Called by the transports from their deinit operation,
+ * outside of the work queue.
+ */
+static inline void mfd_silabs_ncp_wake_stop(struct mfd_silabs_ncp_transport *xport)
+{
+	if (!xport->wake->gpio.port) {
+		return;
+	}
+	k_work_cancel_delayable_sync(&xport->wake_work, &(struct k_work_sync){});
+	gpio_pin_set_dt(&xport->wake->gpio, 1);
+	xport->wake_state = MFD_SILABS_NCP_WAKE_AWAKE;
+}
+
+/*
+ * Give the wake line of the co-processor up. Called by the transports when
+ * their initialization fails after mfd_silabs_ncp_wake_init(): a device that
+ * never runs must not hold the line, which another transport may share.
+ */
+static inline void mfd_silabs_ncp_wake_deinit(struct mfd_silabs_ncp_transport *xport)
+{
+	if (!xport->wake->gpio.port) {
+		return;
+	}
+	k_work_cancel_delayable_sync(&xport->wake_work, &(struct k_work_sync){});
+	gpio_pin_set_dt(&xport->wake->gpio, 0);
+	xport->wake_state = MFD_SILABS_NCP_WAKE_RELEASED;
 }
 
 /*
