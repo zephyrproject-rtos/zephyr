@@ -44,13 +44,17 @@ struct target {
 	struct net_sockaddr_storage addr;
 	net_socklen_t addrlen;
 	enum snmp_version version;
-	char community[CONFIG_SNMP_COMMUNITY_MAX_LEN + 1];
+	char security_name[SNMP_SECURITY_NAME_MAX_LEN + 1];
 };
+
+/* Held to change the receivers and while a notification is sent to them: one
+ * notification at a time. A request takes it only to send a notification.
+ */
+static K_MUTEX_DEFINE(notify_lock);
 
 static struct target targets[CONFIG_SNMP_NOTIFICATION_TARGETS];
 static size_t target_count;
 static int32_t request_id;
-static K_MUTEX_DEFINE(lock);
 
 /* Size of an address of a family the agent has a socket for, 0 for any other. */
 static size_t family_addrlen(net_sa_family_t family)
@@ -73,7 +77,7 @@ int snmp_agent_add_notification_target(const struct snmp_notification_target *ta
 	size_t len;
 	int ret = 0;
 
-	if (target == NULL || target->addr == NULL || target->community == NULL) {
+	if (target == NULL || target->addr == NULL || target->security_name == NULL) {
 		return -EINVAL;
 	}
 
@@ -86,12 +90,12 @@ int snmp_agent_add_notification_target(const struct snmp_notification_target *ta
 		return -EINVAL;
 	}
 
-	len = strlen(target->community);
-	if (len > CONFIG_SNMP_COMMUNITY_MAX_LEN) {
-		return -EMSGSIZE;
+	len = strlen(target->security_name);
+	if (len == 0U || len > SNMP_SECURITY_NAME_MAX_LEN) {
+		return -EINVAL;
 	}
 
-	k_mutex_lock(&lock, K_FOREVER);
+	(void)k_mutex_lock(&notify_lock, K_FOREVER);
 
 	if (target_count >= ARRAY_SIZE(targets)) {
 		ret = -ENOMEM;
@@ -100,19 +104,19 @@ int snmp_agent_add_notification_target(const struct snmp_notification_target *ta
 		memcpy(&t->addr, target->addr, addrlen);
 		t->addrlen = addrlen;
 		t->version = target->version;
-		memcpy(t->community, target->community, len + 1U);
+		memcpy(t->security_name, target->security_name, len + 1U);
 	}
 
-	k_mutex_unlock(&lock);
+	(void)k_mutex_unlock(&notify_lock);
 
 	return ret;
 }
 
 void snmp_agent_clear_notification_targets(void)
 {
-	k_mutex_lock(&lock, K_FOREVER);
+	(void)k_mutex_lock(&notify_lock, K_FOREVER);
 	target_count = 0U;
-	k_mutex_unlock(&lock);
+	(void)k_mutex_unlock(&notify_lock);
 }
 
 static uint32_t uptime_ticks(void)
@@ -123,10 +127,10 @@ static uint32_t uptime_ticks(void)
 /* Common framing: SEQUENCE { version, community, PDU }. Returns the message
  * length, or 0 when it does not fit.
  */
-static size_t write_message(struct snmp_ber_writer *w, const struct target *t, uint8_t pdu_tag,
-			    size_t pdu_content)
+static size_t write_message(struct snmp_ber_writer *w, const struct target *t,
+			    const char *community, uint8_t pdu_tag, size_t pdu_content)
 {
-	size_t community_len = strlen(t->community);
+	size_t community_len = strlen(community);
 	size_t msg_content = snmp_ber_sizeof_int32((int32_t)t->version) +
 			     snmp_ber_sizeof_octets(community_len) +
 			     snmp_ber_sizeof_element(pdu_content);
@@ -139,7 +143,7 @@ static size_t write_message(struct snmp_ber_writer *w, const struct target *t, u
 
 	if (ret == 0) {
 		ret = snmp_ber_write_octets(w, SNMP_BER_TAG_OCTET_STRING,
-					    (const uint8_t *)t->community, community_len);
+					    (const uint8_t *)community, community_len);
 	}
 
 	if (ret == 0) {
@@ -252,7 +256,7 @@ static int trap_v2_write(struct snmp_ber_writer *w, const struct trap_v2 *trap)
 	return ret;
 }
 
-static size_t build_v2c(struct snmp_ber_writer *w, const struct target *t,
+static size_t build_v2c(struct snmp_ber_writer *w, const struct target *t, const char *community,
 			const uint32_t *notification, size_t len,
 			const struct snmp_varbind *bindings, size_t count, uint32_t ticks)
 {
@@ -261,7 +265,7 @@ static size_t build_v2c(struct snmp_ber_writer *w, const struct target *t,
 
 	trap_v2_init(&trap, notification, len, bindings, count, ticks);
 
-	total = write_message(w, t, SNMP_BER_TAG_TRAP_V2, trap.pdu);
+	total = write_message(w, t, community, SNMP_BER_TAG_TRAP_V2, trap.pdu);
 	if (total == 0U) {
 		return 0U;
 	}
@@ -314,7 +318,7 @@ static void translate_v1(const uint32_t *notification, size_t len,
 	*specific = notification[len - 1U];
 }
 
-static size_t build_v1(struct snmp_ber_writer *w, const struct target *t,
+static size_t build_v1(struct snmp_ber_writer *w, const struct target *t, const char *community,
 		       const uint32_t *notification, size_t len,
 		       const struct snmp_varbind *bindings, size_t count, uint32_t ticks)
 {
@@ -347,7 +351,7 @@ static size_t build_v1(struct snmp_ber_writer *w, const struct target *t,
 	      snmp_ber_sizeof_uint32(specific) + snmp_ber_sizeof_uint32(ticks) +
 	      snmp_ber_sizeof_element(list);
 
-	total = write_message(w, t, SNMP_BER_TAG_TRAP_V1, pdu);
+	total = write_message(w, t, community, SNMP_BER_TAG_TRAP_V1, pdu);
 	if (total == 0U) {
 		return 0U;
 	}
@@ -422,9 +426,10 @@ static int validate_notification(const uint32_t *notification, size_t len,
 int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snmp_varbind *bindings,
 		      size_t count)
 {
-	/* Static: used under lock */
+	/* Static: used with notify_lock held */
 	static uint8_t msg_buf[CONFIG_SNMP_MAX_MSG_SIZE];
 	uint32_t ticks = uptime_ticks();
+	struct snmp_access access;
 	bool counter64;
 	int ret;
 
@@ -436,10 +441,16 @@ int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snm
 	/* RFC 3584 section 3.2 step 6: not expressible in version 1. */
 	counter64 = bindings_have_counter64(bindings, count);
 
-	k_mutex_lock(&lock, K_FOREVER);
+	(void)k_mutex_lock(&notify_lock, K_FOREVER);
+
+	/* The community table stays the same for every receiver, and whoever
+	 * replaces it waits in snmp_notify_wait().
+	 */
+	snmp_access_get(&access);
 
 	for (size_t i = 0U; i < target_count; i++) {
 		const struct target *t = &targets[i];
+		const char *community;
 		struct snmp_ber_writer w;
 		size_t total;
 		int err;
@@ -449,10 +460,23 @@ int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snm
 			continue;
 		}
 
+		community = snmp_community_for_notification(&access, t->security_name,
+							    (const struct net_sockaddr *)&t->addr);
+		if (community == NULL) {
+			LOG_WRN("No community for security name %s, skipping receiver",
+				t->security_name);
+			continue;
+		}
+
 		snmp_ber_writer_init(&w, msg_buf, sizeof(msg_buf));
-		total = (t->version == SNMP_VERSION_V1)
-				? build_v1(&w, t, notification, len, bindings, count, ticks)
-				: build_v2c(&w, t, notification, len, bindings, count, ticks);
+		if (t->version == SNMP_VERSION_V1) {
+			total = build_v1(&w, t, community, notification, len, bindings, count,
+					 ticks);
+		} else {
+			total = build_v2c(&w, t, community, notification, len, bindings, count,
+					  ticks);
+		}
+
 		if (total == 0U) {
 			LOG_WRN("Notification does not fit the message buffer");
 			err = -EMSGSIZE;
@@ -467,9 +491,15 @@ int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snm
 	}
 
 	request_id = (request_id == INT32_MAX) ? 0 : request_id + 1;
-	k_mutex_unlock(&lock);
+	(void)k_mutex_unlock(&notify_lock);
 
 	return ret;
+}
+
+void snmp_notify_wait(void)
+{
+	(void)k_mutex_lock(&notify_lock, K_FOREVER);
+	(void)k_mutex_unlock(&notify_lock);
 }
 
 void snmp_notify_cold_start(void)

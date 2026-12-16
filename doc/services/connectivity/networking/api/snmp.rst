@@ -56,19 +56,21 @@ from a service network only:
 
    snmp_agent_set_communities(communities, ARRAY_SIZE(communities));
 
-The first entry whose community and sources match a request decides. A request that no entry
-matches is dropped without a response and counted in ``snmpInBadCommunityNames``. A request that
-its security name may not make, a SET of the read security name or any request of another
-security name, is answered with authorizationError and counted in ``snmpInBadCommunityUses``,
-unless it has no bindings. An empty community string matches no request.
+The first entry whose community and sources match a request decides, other than one for
+notifications only, see `Notifications`_. A request that no entry matches is dropped without a
+response and counted in ``snmpInBadCommunityNames``. A request that its security name may not make,
+a SET of the read security name or any request of another security name, is answered with
+authorizationError and counted in ``snmpInBadCommunityUses``, unless it has no bindings. An empty
+community string matches no request.
 
 The agent does not copy the table. To change it at runtime, for example after loading the
 communities from the settings subsystem, the application fills a second table and sets it:
-:c:func:`snmp_agent_set_communities` returns once no request uses the first one any more, which
-can then be filled for the next change. A request in progress is answered with the table it began
-with. The function waits for that request, so the caller must not hold a lock that a getter, a
-setter or a storage callback takes: a handler of the settings subsystem, for example, holds the
-lock that a storage callback needs to save a value with it.
+:c:func:`snmp_agent_set_communities` returns once no request or notification uses the first one
+any more, which can then be filled for the next change. A request in progress is answered with the
+table it began with, and a notification that is being sent goes on with it as well. The function
+waits for that request, so the caller must not hold a lock that a getter, a setter or a storage
+callback takes: a handler of the settings subsystem, for example, holds the lock that a storage
+callback needs to save a value with it.
 
 SNMPv1 and SNMPv2c send community strings unencrypted, so anyone who can read the traffic
 learns them. On an untrusted network they do not protect the agent.
@@ -128,16 +130,38 @@ Notifications
 
 With :kconfig:option:`CONFIG_SNMP_NOTIFICATIONS` the application registers receivers with
 :c:func:`snmp_agent_add_notification_target`, each described by a
-:c:struct:`snmp_notification_target` with its own protocol version and community.
+:c:struct:`snmp_notification_target` with its own protocol version and security name. A notification
+carries the community of the first entry of the community table with that security name that has no
+sources or a source whose address is the receiver's: as :rfc:`3584` section 5.3 asks, the length of
+a prefix is not used for a notification. A source with a ``port`` is only that of a receiver at this
+UDP port, which gives receivers on one host different communities; a request is accepted from every
+port, and from every address in the prefix of the source, so give the source of a receiver the full
+prefix length, or set ``notify_only``. A receiver without such an entry gets no notifications. An
+entry with ``notify_only`` set gives receivers a community that no request is accepted with:
+
+.. code-block:: c
+
+   static const struct snmp_community communities[] = {
+           {.name = "public", .security_name = SNMP_SECURITY_NAME_READ},
+           {.name = "traps", .security_name = "nms", .notify_only = true},
+   };
+
+   static const struct snmp_notification_target nms = {
+           .addr = (const struct net_sockaddr *)&nms_addr,
+           .addrlen = sizeof(nms_addr),
+           .version = SNMP_VERSION_V2C,
+           .security_name = "nms",
+   };
+
 The agent sends coldStart when it starts, so receivers that should see it are added before
 :c:func:`snmp_agent_start`, and authenticationFailure when it drops a request that no entry of the
-community table matches (unknown community or source address not allowed), as long as
-``snmpEnableAuthenTraps`` permits. The application sends its own notifications with
-:c:func:`snmp_agent_notify`, passing the instances of the notification's OBJECTS clause as
-:c:struct:`snmp_varbind` bindings. Version 2c receivers get an SNMPv2-Trap-PDU with ``sysUpTime.0``,
-``snmpTrapOID.0`` and the bindings; version 1 receivers get a Trap-PDU translated as :rfc:`3584`
-section 3.2 describes, carrying the same bindings, except that a notification with a Counter64 value
-cannot be expressed in version 1 and is not sent to them. There are no informs.
+community table matches (unknown community, source address not allowed, or an entry for
+notifications only), as long as ``snmpEnableAuthenTraps`` permits. The application sends its own
+notifications with :c:func:`snmp_agent_notify`, passing the instances of the notification's OBJECTS
+clause as :c:struct:`snmp_varbind` bindings. Version 2c receivers get an SNMPv2-Trap-PDU with
+``sysUpTime.0``, ``snmpTrapOID.0`` and the bindings; version 1 receivers get a Trap-PDU translated
+as :rfc:`3584` section 3.2 describes, carrying the same bindings, except that a notification with a
+Counter64 value cannot be expressed in version 1 and is not sent to them. There are no informs.
 
 Storage
 *******

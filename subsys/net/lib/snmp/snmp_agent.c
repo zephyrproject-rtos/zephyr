@@ -41,10 +41,13 @@ static const struct snmp_community *community_table = kconfig_communities;
 static size_t community_count = ARRAY_SIZE(kconfig_communities);
 
 /*
- * The community table is replaced with access_lock held. A request does not
- * hold it while its callbacks run. It holds it only to note the community
- * table it began with, which it uses to its end, and whoever replaced the
- * table waits for the request in progress.
+ * The community table is replaced with access_lock held. A request and a
+ * notification hold it only to note the table they begin with, which they
+ * use to their end: a request, because a thread that sends a notification
+ * may hold a lock which a callback of the request waits for, and a
+ * notification, because a request does not wait for one that is being sent.
+ * Whoever replaced the table waits for the request and the notification in
+ * progress, the users that are left.
  */
 static K_MUTEX_DEFINE(access_lock);
 static K_CONDVAR_DEFINE(request_done);
@@ -115,8 +118,11 @@ static bool community_valid(const struct snmp_community *entry)
 			return false;
 		}
 
-		/* A length left out must not let the address stand for every address */
-		if (entry->sources[i].len == 0U && !address_unspecified(&entry->sources[i])) {
+		/* A length left out must not let the address stand for every
+		 * address; an entry for notifications only does not use it
+		 */
+		if (!entry->notify_only && entry->sources[i].len == 0U &&
+		    !address_unspecified(&entry->sources[i])) {
 			return false;
 		}
 	}
@@ -157,12 +163,16 @@ int snmp_agent_set_communities(const struct snmp_community *communities, size_t 
 	return 0;
 }
 
-/* Whether an address is in a prefix. */
+/* Whether an address is in a prefix or, when exact, is its address, at its
+ * port if it has one.
+ */
 static bool prefix_contains(const struct snmp_address_prefix *prefix,
-			    const struct net_sockaddr *addr)
+			    const struct net_sockaddr *addr, bool exact)
 {
 	const uint8_t *bytes;
 	const uint8_t *prefix_bytes;
+	uint16_t port;
+	uint8_t len;
 
 	if (addr->sa_family != prefix->family) {
 		return false;
@@ -171,32 +181,44 @@ static bool prefix_contains(const struct snmp_address_prefix *prefix,
 	if (IS_ENABLED(CONFIG_NET_IPV4) && addr->sa_family == NET_AF_INET) {
 		bytes = net_sin(addr)->sin_addr.s4_addr;
 		prefix_bytes = prefix->in.s4_addr;
+		port = net_ntohs(net_sin(addr)->sin_port);
+		len = 32U;
 	} else if (IS_ENABLED(CONFIG_NET_IPV6) && addr->sa_family == NET_AF_INET6) {
 		bytes = net_sin6(addr)->sin6_addr.s6_addr;
 		prefix_bytes = prefix->in6.s6_addr;
+		port = net_ntohs(net_sin6(addr)->sin6_port);
+		len = 128U;
 	} else {
 		return false;
 	}
 
+	if (exact && prefix->port != 0U && prefix->port != port) {
+		return false;
+	}
+
 	/* It compares the leading bits of an address of either family */
-	return net_ipv6_is_prefix(bytes, prefix_bytes, prefix->len);
+	return net_ipv6_is_prefix(bytes, prefix_bytes, exact ? len : prefix->len);
 }
 
-/* Whether a request from src may use the entry. An entry without sources
- * accepts every address, and an address that is not known is in no source.
+/* Whether a request from an address, or a notification to it, may use the
+ * entry. An entry without sources accepts every address, and an address that
+ * is not known is in no source. A notification uses no prefix length, RFC 3584
+ * section 5.3: the address must be that of a source, and so must the port of a
+ * source that has one.
  */
-static bool source_allowed(const struct snmp_community *entry, const struct net_sockaddr *src)
+static bool source_allowed(const struct snmp_community *entry, const struct net_sockaddr *addr,
+			   bool notification)
 {
 	if (entry->source_count == 0U) {
 		return true;
 	}
 
-	if (src == NULL) {
+	if (addr == NULL) {
 		return false;
 	}
 
 	for (size_t i = 0U; i < entry->source_count; i++) {
-		if (prefix_contains(&entry->sources[i], src)) {
+		if (prefix_contains(&entry->sources[i], addr, notification)) {
 			return true;
 		}
 	}
@@ -219,8 +241,8 @@ static const struct snmp_community *community_select(const uint8_t *community, s
 		const struct snmp_community *entry = &request_communities[i];
 
 		/* The community of a source that is not allowed is not looked at */
-		if (source_allowed(entry, src) && strlen(entry->name) == len &&
-		    memcmp(entry->name, community, len) == 0) {
+		if (!entry->notify_only && source_allowed(entry, src, false) &&
+		    strlen(entry->name) == len && memcmp(entry->name, community, len) == 0) {
 			return entry;
 		}
 	}
@@ -263,6 +285,19 @@ void snmp_access_replace_end(void)
 	}
 
 	snmp_access_unlock();
+
+	/* So does the notification that is being sent */
+	if (IS_ENABLED(CONFIG_SNMP_NOTIFICATIONS)) {
+		snmp_notify_wait();
+	}
+}
+
+void snmp_access_get(struct snmp_access *access)
+{
+	snmp_access_lock();
+	access->communities = community_table;
+	access->community_count = community_count;
+	snmp_access_unlock();
 }
 
 /* Note what a request uses until request_leave(). */
@@ -282,6 +317,22 @@ static void request_leave(void)
 	processing_thread = NULL;
 	(void)k_condvar_broadcast(&request_done);
 	snmp_access_unlock();
+}
+
+const char *snmp_community_for_notification(const struct snmp_access *access,
+					    const char *security_name,
+					    const struct net_sockaddr *dst)
+{
+	for (size_t i = 0U; i < access->community_count; i++) {
+		const struct snmp_community *entry = &access->communities[i];
+
+		if (entry->name[0] != '\0' && strcmp(entry->security_name, security_name) == 0 &&
+		    source_allowed(entry, dst, true)) {
+			return entry->name;
+		}
+	}
+
+	return NULL;
 }
 
 /* Whether the principal may write: SNMP_SECURITY_NAME_WRITE only. */

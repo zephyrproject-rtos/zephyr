@@ -97,13 +97,36 @@ size_t snmp_process_message(const struct net_sockaddr *src, const uint8_t *in, s
 
 /*
  * Replace the community table: the caller does so between the two calls.
- * snmp_access_replace_end() returns once the request in progress, which goes
- * on with what it began with, has ended. snmp_access_replace_begin() returns
- * 0, or -EDEADLK, with nothing to replace, when this thread processes a
- * request.
+ * snmp_access_replace_end() returns once the request and the notification in
+ * progress, which go on with what they began with, have ended.
+ * snmp_access_replace_begin() returns 0, or -EDEADLK, with nothing to
+ * replace, when this thread processes a request.
  */
 int snmp_access_replace_begin(void);
 void snmp_access_replace_end(void);
+
+/* The community table that a notification uses. */
+struct snmp_access {
+	const struct snmp_community *communities;
+	size_t community_count;
+};
+
+/*
+ * Note the community table for the notification that is being sent: it is
+ * not released before snmp_notify_wait() has returned to whoever replaces
+ * it. It waits neither for a request nor for that.
+ */
+void snmp_access_get(struct snmp_access *access);
+
+/*
+ * The community string of a notification of a security name to dst, RFC 3584
+ * section 5.2.3: that of the first entry of the community table with the
+ * security name that has no sources or a source whose address is dst, or NULL
+ * when there is none.
+ */
+const char *snmp_community_for_notification(const struct snmp_access *access,
+					    const char *security_name,
+					    const struct net_sockaddr *dst);
 
 /*
  * Counters of the snmp group of RFC 3418 and of the SNMP-MPD-MIB of RFC 3412,

@@ -63,10 +63,10 @@ menuconfig SNMP_NOTIFICATIONS
 	help
 	  Send coldStart when the agent starts and authenticationFailure when
 	  a request that no entry of the community table matches is dropped
-	  (unknown community or source address not allowed), to the receivers
-	  the application adds with snmp_agent_add_notification_target(), and
-	  let the application send its own notifications with
-	  snmp_agent_notify().
+	  (unknown community, source address not allowed, or an entry for
+	  notifications only), to the receivers the application adds with
+	  snmp_agent_add_notification_target(), and let the application send
+	  its own notifications with snmp_agent_notify().
 
 if SNMP_NOTIFICATIONS
 
@@ -80,20 +80,14 @@ config SNMP_NOTIFICATION_TARGETS
 
 endif # SNMP_NOTIFICATIONS
 
-config SNMP_COMMUNITY_MAX_LEN
-	int "Maximum community string length"
-	default 32
-	range 1 255
-	help
-	  Longest community string of a notification receiver, in bytes.
-
 config SNMP_COMMUNITY_READ
 	string "Default read community"
 	default "public"
 	help
 	  Community of SNMP_SECURITY_NAME_READ, which may read every object,
 	  until the application sets a community table with
-	  snmp_agent_set_communities(). An empty string matches no request.
+	  snmp_agent_set_communities(). An empty string matches no request
+	  and gives notification receivers no community.
 
 config SNMP_COMMUNITY_WRITE
 	string "Default write community"
@@ -101,7 +95,8 @@ config SNMP_COMMUNITY_WRITE
 	help
 	  Community of SNMP_SECURITY_NAME_WRITE, which may read and write every
 	  object, until the application sets a community table with
-	  snmp_agent_set_communities(). An empty string matches no request.
+	  snmp_agent_set_communities(). An empty string matches no request
+	  and gives notification receivers no community.
 
 config SNMP_SET_ENABLE
 	bool "Accept SET requests"

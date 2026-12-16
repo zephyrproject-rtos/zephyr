@@ -101,6 +101,9 @@ SNMP_SCALAR_DEFINE(sample_level, SNMP_TYPE_INTEGER, level_get, level_set, NULL, 
 SNMP_CAPABILITY_DEFINE(sample_capabilities, "Objects of the Zephyr SNMP agent sample",
 		       SAMPLE_CAPABILITIES, 1);
 
+/* Security name of the notification receiver */
+#define SAMPLE_RECEIVER "receiver"
+
 static int add_notification_receiver(void)
 {
 	const char *host = CONFIG_SAMPLE_SNMP_TRAP_RECEIVER;
@@ -111,10 +114,11 @@ static int add_notification_receiver(void)
 	struct snmp_notification_target target = {
 		.version =
 			IS_ENABLED(CONFIG_SAMPLE_SNMP_TRAP_V1) ? SNMP_VERSION_V1 : SNMP_VERSION_V2C,
-		.community = CONFIG_SAMPLE_SNMP_TRAP_COMMUNITY,
+		.security_name = SAMPLE_RECEIVER,
 	};
 
-	if (host[0] == '\0') {
+	/* A receiver without a community string would get no notification */
+	if (host[0] == '\0' || CONFIG_SAMPLE_SNMP_TRAP_COMMUNITY[0] == '\0') {
 		return 0;
 	}
 
@@ -180,6 +184,12 @@ int main(void)
 		{
 			.name = CONFIG_SAMPLE_SNMP_READ_COMMUNITY,
 			.security_name = SNMP_SECURITY_NAME_READ,
+		},
+		/* The community of the notifications, which no request may use */
+		{
+			.name = CONFIG_SAMPLE_SNMP_TRAP_COMMUNITY,
+			.security_name = SAMPLE_RECEIVER,
+			.notify_only = true,
 		},
 	};
 	int ret;

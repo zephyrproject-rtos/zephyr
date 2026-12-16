@@ -21,6 +21,7 @@
 #define OID_LEN_OF(arr) ARRAY_SIZE(arr)
 
 static const uint32_t snmp_traps[] = {1, 3, 6, 1, 6, 3, 1, 1, 5};
+
 static const uint32_t cold_start[] = {1, 3, 6, 1, 6, 3, 1, 1, 5, 1};
 
 static int receiver_v2c = -1;
@@ -68,19 +69,19 @@ static int open_receiver(uint16_t port)
 
 /* Register a receiver; returns what snmp_agent_add_notification_target() does. */
 static int add_target_to(const struct net_sockaddr *addr, net_socklen_t addrlen,
-			 enum snmp_version version, const char *community)
+			 enum snmp_version version, const char *security_name)
 {
 	const struct snmp_notification_target target = {
 		.addr = addr,
 		.addrlen = addrlen,
 		.version = version,
-		.community = community,
+		.security_name = security_name,
 	};
 
 	return snmp_agent_add_notification_target(&target);
 }
 
-static void add_target(uint16_t port, enum snmp_version version, const char *community)
+static void add_target(uint16_t port, enum snmp_version version, const char *security_name)
 {
 	struct net_sockaddr_in addr = {
 		.sin_family = NET_AF_INET,
@@ -88,7 +89,8 @@ static void add_target(uint16_t port, enum snmp_version version, const char *com
 	};
 
 	zassert_equal(zsock_inet_pton(NET_AF_INET, "127.0.0.1", &addr.sin_addr), 1);
-	zassert_ok(add_target_to((struct net_sockaddr *)&addr, sizeof(addr), version, community));
+	zassert_ok(
+		add_target_to((struct net_sockaddr *)&addr, sizeof(addr), version, security_name));
 }
 
 /* Wait for one datagram; returns its length or -1 on timeout. */
@@ -300,9 +302,19 @@ static void suite_teardown(void *fixture)
 
 static void before(void *fixture)
 {
+	/* The communities of the receivers, named after them, are for
+	 * notifications only. The request communities are those of Kconfig.
+	 */
+	static const struct snmp_community communities[] = {
+		{.name = CONFIG_SNMP_COMMUNITY_WRITE, .security_name = SNMP_SECURITY_NAME_WRITE},
+		{.name = CONFIG_SNMP_COMMUNITY_READ, .security_name = SNMP_SECURITY_NAME_READ},
+		{.name = "trapv2", .security_name = "trapv2", .notify_only = true},
+		{.name = "trapv1", .security_name = "trapv1", .notify_only = true},
+	};
+
 	ARG_UNUSED(fixture);
 
-	zassert_ok(snmp_agent_set_communities(NULL, 0));
+	zassert_ok(snmp_agent_set_communities(communities, ARRAY_SIZE(communities)));
 	snmp_mib2_snmp_set_authen_traps(true);
 	snmp_agent_clear_notification_targets();
 }
@@ -330,7 +342,7 @@ ZTEST(snmp_notify, test_targets)
 {
 	struct net_sockaddr_in addr = {.sin_family = NET_AF_INET};
 	struct net_sockaddr_in bad = {.sin_family = NET_AF_UNSPEC};
-	char too_long[CONFIG_SNMP_COMMUNITY_MAX_LEN + 2];
+	char too_long[SNMP_SECURITY_NAME_MAX_LEN + 2];
 
 	memset(too_long, 'c', sizeof(too_long) - 1);
 	too_long[sizeof(too_long) - 1] = '\0';
@@ -348,7 +360,14 @@ ZTEST(snmp_notify, test_targets)
 		      -EINVAL);
 	zassert_equal(add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C,
 				    too_long),
-		      -EMSGSIZE);
+		      -EINVAL);
+	zassert_equal(
+		add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, ""),
+		-EINVAL);
+	too_long[SNMP_SECURITY_NAME_MAX_LEN] = '\0';
+	zassert_ok(add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C,
+				 too_long));
+	snmp_agent_clear_notification_targets();
 
 	for (int i = 0; i < CONFIG_SNMP_NOTIFICATION_TARGETS; i++) {
 		zassert_ok(add_target_to((struct net_sockaddr *)&addr, sizeof(addr),
@@ -359,8 +378,8 @@ ZTEST(snmp_notify, test_targets)
 		-ENOMEM);
 
 	snmp_agent_clear_notification_targets();
-	zassert_ok(
-		add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, "x"));
+	zassert_ok(add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C,
+				 "trapv2"));
 
 	/* Nothing can be sent while the agent is stopped */
 	zassert_equal(snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), NULL, 0), -ENOTCONN);
@@ -445,6 +464,13 @@ ZTEST(snmp_notify, test_cold_start_and_authentication_failure)
 	expect_trap(receiver_v1, &t);
 	expect_v1(&t, snmp_traps, ARRAY_SIZE(snmp_traps), 4, 0, 0);
 
+	/* ... as does one for notifications only ... */
+	send_request(V2C, "trapv2");
+	expect_trap(receiver_v2c, &t);
+	expect_v2c(&t, auth_failure, ARRAY_SIZE(auth_failure), 0);
+	expect_trap(receiver_v1, &t);
+	expect_v1(&t, snmp_traps, ARRAY_SIZE(snmp_traps), 4, 0, 0);
+
 	/* ... also when its PDU cannot be decoded, RFC 1157 section 4.1 ... */
 	send_bindings(V1, "wrong", carries, ARRAY_SIZE(carries));
 	expect_trap(receiver_v2c, &t);
@@ -462,6 +488,117 @@ ZTEST(snmp_notify, test_cold_start_and_authentication_failure)
 	snmp_mib2_snmp_set_authen_traps(true);
 	send_request(V2C, "public");
 	expect_silence(receiver_v2c);
+
+	zassert_ok(snmp_agent_stop());
+}
+
+/* RFC 3584 section 5.2.3: the community of a receiver is that of the first
+ * entry of its security name with no sources or a source whose address is
+ * that of the receiver; section 5.3: the length of a prefix is not used.
+ */
+ZTEST(snmp_notify, test_receiver_communities)
+{
+	static const struct snmp_address_prefix elsewhere[] = {
+		{.family = NET_AF_INET, .len = 8, .in = {.s4_addr = {10, 0, 0, 0}}},
+	};
+	static const struct snmp_address_prefix loopback_net[] = {
+		{.family = NET_AF_INET, .len = 8, .in = {.s4_addr = {127, 0, 0, 0}}},
+	};
+	static const struct snmp_address_prefix receiver_host[] = {
+		{.family = NET_AF_INET, .len = 8, .in = {.s4_addr = {127, 0, 0, 1}}},
+	};
+	static const struct snmp_community table[] = {
+		{.name = "", .security_name = "receiver"},
+		{.name = "far",
+		 .security_name = "receiver",
+		 .sources = elsewhere,
+		 .source_count = ARRAY_SIZE(elsewhere)},
+		{.name = "net",
+		 .security_name = "receiver",
+		 .sources = loopback_net,
+		 .source_count = ARRAY_SIZE(loopback_net)},
+		{.name = "near",
+		 .security_name = "receiver",
+		 .sources = receiver_host,
+		 .source_count = ARRAY_SIZE(receiver_host)},
+		{.name = "later", .security_name = "receiver"},
+	};
+	struct trap t;
+
+	zassert_ok(snmp_agent_set_communities(table, ARRAY_SIZE(table)));
+	add_target(RECEIVER_V2C_PORT, SNMP_VERSION_V2C, "receiver");
+	add_target(RECEIVER_V1_PORT, SNMP_VERSION_V1, "nobody");
+
+	zassert_ok(snmp_agent_start());
+	expect_trap(receiver_v2c, &t);
+	zassert_str_equal(t.community, "near");
+
+	/* A receiver without a community gets nothing, which is no error */
+	expect_silence(receiver_v1);
+	zassert_ok(snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), NULL, 0));
+	expect_trap(receiver_v2c, &t);
+	zassert_str_equal(t.community, "near");
+	expect_silence(receiver_v1);
+
+	zassert_ok(snmp_agent_stop());
+}
+
+/* RFC 3584 section 5.3: a source with a port is the address of a receiver at
+ * that port only.
+ */
+ZTEST(snmp_notify, test_receiver_ports)
+{
+	static const struct snmp_address_prefix v1_port[] = {
+		{.family = NET_AF_INET,
+		 .len = 32,
+		 .port = RECEIVER_V1_PORT,
+		 .in = {.s4_addr = {127, 0, 0, 1}}},
+	};
+	static const struct snmp_address_prefix v2c_port[] = {
+		{.family = NET_AF_INET,
+		 .len = 32,
+		 .port = RECEIVER_V2C_PORT,
+		 .in = {.s4_addr = {127, 0, 0, 1}}},
+	};
+	static const struct snmp_address_prefix other_port[] = {
+		{.family = NET_AF_INET,
+		 .len = 32,
+		 .port = RECEIVER_V2C_PORT + 2,
+		 .in = {.s4_addr = {127, 0, 0, 1}}},
+	};
+	static const struct snmp_community by_port[] = {
+		{.name = "first",
+		 .security_name = "receiver",
+		 .sources = v1_port,
+		 .source_count = ARRAY_SIZE(v1_port)},
+		{.name = "second",
+		 .security_name = "receiver",
+		 .sources = v2c_port,
+		 .source_count = ARRAY_SIZE(v2c_port)},
+	};
+	static const struct snmp_community elsewhere[] = {
+		{.name = "other",
+		 .security_name = "receiver",
+		 .sources = other_port,
+		 .source_count = ARRAY_SIZE(other_port)},
+	};
+	struct trap t;
+
+	zassert_ok(snmp_agent_set_communities(by_port, ARRAY_SIZE(by_port)));
+	add_target(RECEIVER_V2C_PORT, SNMP_VERSION_V2C, "receiver");
+	add_target(RECEIVER_V1_PORT, SNMP_VERSION_V1, "receiver");
+
+	zassert_ok(snmp_agent_start());
+	expect_trap(receiver_v2c, &t);
+	zassert_str_equal(t.community, "second");
+	expect_trap(receiver_v1, &t);
+	zassert_str_equal(t.community, "first");
+
+	/* No receiver is at the port of the only source */
+	zassert_ok(snmp_agent_set_communities(elsewhere, ARRAY_SIZE(elsewhere)));
+	zassert_ok(snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), NULL, 0));
+	expect_silence(receiver_v2c);
+	expect_silence(receiver_v1);
 
 	zassert_ok(snmp_agent_stop());
 }

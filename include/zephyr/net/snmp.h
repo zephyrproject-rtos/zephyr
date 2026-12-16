@@ -405,9 +405,14 @@ struct snmp_address_prefix {
 	/**
 	 * Length of the prefix in bits, at most 32 for IPv4 and 128 for IPv6.
 	 * It is 0 only with the unspecified address, for every address of the
-	 * family.
+	 * family, or in an entry for notifications only, which does not use it.
 	 */
 	uint8_t len;
+	/**
+	 * UDP port of a notification receiver, in host byte order, or 0 for
+	 * any. It is not used for a request, which uses @ref len instead.
+	 */
+	uint16_t port;
 	/** Address, in the member that @ref family selects. */
 	union {
 		/** IPv4 address. */
@@ -421,31 +426,41 @@ struct snmp_address_prefix {
  * @brief An entry of the community table.
  *
  * It maps a community string, received from one of the source addresses,
- * to a security name, as an entry of the snmpCommunityTable of @rfc{3584}
- * does.
+ * to a security name, and the security name, for a notification to the
+ * address of one of the sources, to the community string, as an entry of the
+ * snmpCommunityTable of @rfc{3584} does.
  */
 struct snmp_community {
 	/**
-	 * Community string, NUL terminated. An empty one matches no request.
+	 * Community string, NUL terminated. An empty one matches nothing.
 	 */
 	const char *name;
 	/** Security name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
 	const char *security_name;
-	/** Addresses requests may come from, or NULL for any address. */
+	/** Addresses of requests and of notification receivers, or NULL for any. */
 	const struct snmp_address_prefix *sources;
 	/** Number of prefixes in @ref sources, 0 with NULL only. */
 	size_t source_count;
+	/** Only for notifications: no request is accepted with this entry. */
+	bool notify_only;
 };
 
 /**
  * @brief Set the community table.
  *
  * A request is processed on behalf of the security name of the first entry
- * whose community string is that of the request and whose sources contain
- * the address the request came from. A request that no entry matches is
- * dropped. SNMP_SECURITY_NAME_READ may read every object,
- * SNMP_SECURITY_NAME_WRITE may also write; a request of another security
- * name is answered with authorizationError, unless it has no bindings.
+ * whose community string is that of the request, whose sources contain the
+ * address the request came from and that is not for notifications only. A
+ * request that no entry matches is dropped. SNMP_SECURITY_NAME_READ may read
+ * every object, SNMP_SECURITY_NAME_WRITE may also write; a request of
+ * another security name is answered with authorizationError, unless it has
+ * no bindings.
+ *
+ * A notification to a receiver carries the community string of the first
+ * entry with the security name of the receiver that has no sources or a
+ * source whose address is that of the receiver and whose port, unless it is
+ * 0, is the receiver's: as @rfc{3584} section 5.3 asks, the length of a
+ * prefix is not used for a notification.
  *
  * Until the application sets a table, the agent uses two entries: one that
  * maps CONFIG_SNMP_COMMUNITY_WRITE to SNMP_SECURITY_NAME_WRITE, followed by
@@ -453,13 +468,15 @@ struct snmp_community {
  *
  * The table is not copied: it and what it points to must stay unchanged until
  * another table replaces it. The function can be called while the agent runs.
- * Later requests then use the new table, and a request in progress is answered
- * with the table it began with. The function returns once nothing uses the
- * previous table any more, which the application can then change or free, so
- * that it can change the table by switching between two. It must not be called
- * from a callback of the agent: a getter or setter of an object, or a storage
- * callback. Called by such a callback while a request is processed, it returns
- * -EDEADLK. Nor may it be called by a thread that holds a lock which such a
+ * Later requests and notifications then use the new table, and a request in
+ * progress or a notification that is being sent goes on with the table it
+ * began with. The function returns once nothing uses the previous table any
+ * more, which the application can then change or free, so that it can change
+ * the table by switching between two. It must not be called from a callback of
+ * the agent: a getter or setter of an object, or a storage callback. Called by
+ * such a callback while a request is processed, it returns -EDEADLK. Called by
+ * a storage callback during snmp_agent_start(), it is not detected and can
+ * deadlock. Nor may it be called by a thread that holds a lock which such a
  * callback takes: the function waits for the request in progress, whose
  * callback waits for the lock.
  *
@@ -476,7 +493,7 @@ struct snmp_community {
  *     - The family of a source is not enabled, or its prefix is longer than
  *       the address.
  *     - A source has a length of 0 and an address other than the unspecified
- *       one.
+ *       one, in an entry that is not for notifications only.
  * @retval -EDEADLK Called by a callback of the agent while a request is
  *         processed.
  */
@@ -503,9 +520,9 @@ int snmp_agent_start(void);
  * @brief Stop the agent and close its sockets.
  *
  * It does not wait for a request that is being processed, which gets no
- * response, and it releases no table that the application set: the request
- * and the agent once it is started again use it. To change or free such a
- * table, replace it first, see snmp_agent_set_communities().
+ * response, and it releases no table that the application set: the request,
+ * snmp_agent_notify() and the agent once it is started again use it. To change
+ * or free such a table, replace it first, see snmp_agent_set_communities().
  *
  * @retval 0 Success.
  * @retval -EALREADY The agent is not running.
@@ -525,8 +542,12 @@ struct snmp_notification_target {
 	net_socklen_t addrlen;
 	/** Message version to send to this receiver. */
 	enum snmp_version version;
-	/** Community string carried by the notifications. */
-	const char *community;
+	/**
+	 * Security name of the receiver, 1 to SNMP_SECURITY_NAME_MAX_LEN
+	 * bytes, which selects the community string of the notifications in
+	 * the community table.
+	 */
+	const char *security_name;
 };
 
 #if defined(CONFIG_SNMP_NOTIFICATIONS) || defined(__DOXYGEN__)
@@ -535,10 +556,10 @@ struct snmp_notification_target {
  *
  * The agent sends coldStart when it starts and authenticationFailure when
  * it drops a request that no entry of the community table matches (unknown
- * community or source address not allowed), as long as
- * snmpEnableAuthenTraps permits, to every receiver added here. Receivers
- * that should see coldStart must be added before snmp_agent_start(). The
- * description is copied.
+ * community, source address not allowed, or an entry for notifications
+ * only), as long as snmpEnableAuthenTraps permits, to every receiver added
+ * here. Receivers that should see coldStart must be added before
+ * snmp_agent_start(). The description is copied.
  *
  * @param target Description of the receiver.
  *
@@ -548,7 +569,7 @@ struct snmp_notification_target {
  *     - The address family is not IPv4 or IPv6, or is not enabled.
  *     - The address is shorter than its family requires.
  *     - The version is unknown.
- * @retval -EMSGSIZE The community is longer than CONFIG_SNMP_COMMUNITY_MAX_LEN.
+ *     - The security name is empty or longer than SNMP_SECURITY_NAME_MAX_LEN.
  * @retval -ENOMEM CONFIG_SNMP_NOTIFICATION_TARGETS receivers are already configured.
  * @retval -ENOTSUP CONFIG_SNMP_NOTIFICATIONS is not enabled.
  */
@@ -571,7 +592,8 @@ void snmp_agent_clear_notification_targets(void);
  * snmpTraps otherwise, any other to enterpriseSpecific with the enterprise
  * derived from the notification identifier, and the bindings follow
  * unchanged. A notification whose bindings carry a Counter64 value cannot be
- * expressed in version 1 and is not sent to those receivers.
+ * expressed in version 1 and is not sent to those receivers. Nor is it sent
+ * to a receiver for which the community table has no community string.
  *
  * The bindings are encoded before this function returns; the buffers they
  * reference need not outlive the call.
@@ -581,14 +603,16 @@ void snmp_agent_clear_notification_targets(void);
  * @param bindings Variable bindings to carry, or NULL when @p count is 0.
  * @param count Number of entries in @p bindings.
  *
- * @retval 0 Sent to every receiver, or no receiver is configured.
+ * @retval 0 Sent to every receiver that is not left out as described above,
+ *         or there is no such receiver.
  * @retval -EINVAL
  *     - @p notification is NULL, cannot be encoded or has fewer than 2
  *       sub-identifiers.
  *     - @p bindings is NULL with a non-zero @p count.
  *     - A binding has no name, or a name or value that cannot be encoded.
  * @retval -EMSGSIZE The message does not fit CONFIG_SNMP_MAX_MSG_SIZE.
- * @retval -ENOTCONN The agent is not running.
+ * @retval -ENOTCONN The agent is not running, and a receiver is not left
+ *         out.
  * @retval -ENOTSUP CONFIG_SNMP_NOTIFICATIONS is not enabled.
  * @retval -errno The first error a socket call reported.
  */

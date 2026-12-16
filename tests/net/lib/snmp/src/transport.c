@@ -7,7 +7,9 @@
 #include <string.h>
 
 #include <zephyr/logging/log.h>
+#include <zephyr/net/dummy.h>
 #include <zephyr/net/net_if.h>
+#include <zephyr/net/net_pkt.h>
 #include <zephyr/net/snmp.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/ztest.h>
@@ -21,6 +23,9 @@ LOG_MODULE_REGISTER(snmp_test_transport, LOG_LEVEL_INF);
 #include "test_objects.h"
 
 #define REPLY_TIMEOUT_MS 500
+
+/* Port of a notification receiver on loopback */
+#define RECEIVER_PORT 16170
 
 /* Largest datagram the loopback interface carries over IPv4 */
 #define LOOPBACK_PAYLOAD (CONFIG_NET_LOOPBACK_MTU - NET_IPV4UDPH_LEN)
@@ -453,6 +458,276 @@ ZTEST(snmp_transport, test_communities_during_request)
 	zassert_ok(snmp_agent_stop());
 }
 
+/* Socket of the receiver, which after() closes, or -1 */
+static int receiver_fd = -1;
+
+/* Set the receiver and return a socket that gets its notifications. */
+static int receiver_socket(void)
+{
+	static struct net_sockaddr_in receiver_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(RECEIVER_PORT),
+	};
+	static const struct snmp_notification_target receiver = {
+		.addr = (const struct net_sockaddr *)&receiver_addr,
+		.addrlen = sizeof(receiver_addr),
+		.version = SNMP_VERSION_V2C,
+		.security_name = SNMP_SECURITY_NAME_READ,
+	};
+	int sock;
+
+	zassert_equal(zsock_inet_pton(NET_AF_INET, "127.0.0.1", &receiver_addr.sin_addr), 1);
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0);
+	receiver_fd = sock;
+	zassert_ok(zsock_bind(sock, (struct net_sockaddr *)&receiver_addr, sizeof(receiver_addr)));
+	zassert_ok(snmp_agent_add_notification_target(&receiver));
+
+	return sock;
+}
+
+/* The notification is sent on it down to the loopback interface */
+static K_THREAD_STACK_DEFINE(notify_stack, 2048 + CONFIG_TEST_EXTRA_STACK_SIZE);
+static struct k_thread notify_thread;
+static int notify_ret;
+
+static void send_cold_start(void *p1, void *p2, void *p3)
+{
+	static const uint32_t cold_start[] = {1, 3, 6, 1, 6, 3, 1, 1, 5, 1};
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	notify_ret = snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), NULL, 0);
+}
+
+/* A new community table is used at once, also while whoever set it waits for
+ * the request that uses the old one: a notification is neither kept waiting
+ * nor sent with the community of the old table.
+ */
+ZTEST(snmp_transport, test_notify_while_replacing)
+{
+	/* get_a for 1.3.6.1.7.1.5.0, whose getter the tests can block */
+	static const uint8_t get_c[] = {0x30, 0x25, 0x02, 0x01, 0x01, 0x04, 0x06, 0x70, 0x75, 0x62,
+					0x6C, 0x69, 0x63, 0xA0, 0x18, 0x02, 0x01, 0x01, 0x02, 0x01,
+					0x00, 0x02, 0x01, 0x00, 0x30, 0x0D, 0x30, 0x0B, 0x06, 0x07,
+					0x2B, 0x06, 0x01, 0x07, 0x01, 0x05, 0x00, 0x05, 0x00};
+	/* The version and the community of a version 2c message */
+	static const uint8_t zephyr_community[] = {0x02, 0x01, 0x01, 0x04, 0x06, 'z',
+						   'e',  'p',  'h',  'y',  'r'};
+	struct net_sockaddr_storage server;
+	net_socklen_t server_len;
+	struct zsock_pollfd fds[1];
+	uint8_t trap[128];
+	int sock, receiver_sock, ret, waiting, joined, received, replied;
+
+	/* Started first, so that the receiver gets no coldStart */
+	zassert_ok(snmp_agent_start());
+	receiver_sock = receiver_socket();
+
+	test_set_get_mode(TEST_GET_BLOCK);
+	sock = client_socket(NET_AF_INET, &server, &server_len);
+	ret = zsock_sendto(sock, get_c, sizeof(get_c), 0, net_sad(&server), server_len);
+	zassert_equal(ret, (int)sizeof(get_c), "Cannot send request (%d)", -errno);
+	zassert_true(test_get_wait_blocked(K_MSEC(REPLY_TIMEOUT_MS)),
+		     "Request not being processed");
+
+	k_thread_create(&swap_thread, swap_stack, K_THREAD_STACK_SIZEOF(swap_stack),
+			swap_communities, NULL, NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	waiting = k_sem_take(&swapped, K_MSEC(100));
+
+	/* From a thread of its own, so that one that waits fails the test */
+	notify_ret = -1;
+	k_thread_create(&notify_thread, notify_stack, K_THREAD_STACK_SIZEOF(notify_stack),
+			send_cold_start, NULL, NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	joined = k_thread_join(&notify_thread, K_MSEC(REPLY_TIMEOUT_MS));
+	fds[0].fd = receiver_sock;
+	fds[0].events = ZSOCK_POLLIN;
+	received = zsock_poll(fds, 1, REPLY_TIMEOUT_MS);
+	if (received == 1) {
+		received = zsock_recv(receiver_sock, trap, sizeof(trap), 0);
+	}
+
+	/* Released whatever the outcome, so that the request ends */
+	test_get_release();
+	(void)k_thread_join(&notify_thread, K_FOREVER);
+	(void)k_thread_join(&swap_thread, K_FOREVER);
+	/* Given once the request ended, which the next test must not see */
+	(void)k_sem_take(&swapped, K_NO_WAIT);
+
+	/* Answered before the socket closes, so that the reply cannot reach a
+	 * client of the next test that gets the same port
+	 */
+	fds[0].fd = sock;
+	fds[0].events = ZSOCK_POLLIN;
+	replied = zsock_poll(fds, 1, REPLY_TIMEOUT_MS);
+	(void)zsock_close(sock);
+	zassert_not_equal(waiting, 0, "Replaced while a request uses the table");
+	zassert_ok(swap_ret);
+	zassert_ok(joined, "The notification waited");
+	zassert_ok(notify_ret);
+	zassert_true(received >= 2 + (int)sizeof(zephyr_community), "No notification");
+	zassert_mem_equal(&trap[2], zephyr_community, sizeof(zephyr_community),
+			  "Not the community of the new table");
+	zassert_equal(replied, 1, "No reply to the request");
+	zassert_ok(snmp_agent_stop());
+}
+
+/* A notification does not wait for the request in progress, whose callbacks
+ * may wait for a lock that the thread sending the notification holds.
+ */
+ZTEST(snmp_transport, test_notify_during_request)
+{
+	/* get_a for 1.3.6.1.7.1.5.0, whose getter the tests can block */
+	static const uint8_t get_c[] = {0x30, 0x25, 0x02, 0x01, 0x01, 0x04, 0x06, 0x70, 0x75, 0x62,
+					0x6C, 0x69, 0x63, 0xA0, 0x18, 0x02, 0x01, 0x01, 0x02, 0x01,
+					0x00, 0x02, 0x01, 0x00, 0x30, 0x0D, 0x30, 0x0B, 0x06, 0x07,
+					0x2B, 0x06, 0x01, 0x07, 0x01, 0x05, 0x00, 0x05, 0x00};
+	struct net_sockaddr_storage server;
+	net_socklen_t server_len;
+	struct zsock_pollfd fds[1];
+	int sock, ret, joined, replied;
+
+	(void)receiver_socket();
+	zassert_ok(snmp_agent_start());
+
+	test_set_get_mode(TEST_GET_BLOCK);
+	sock = client_socket(NET_AF_INET, &server, &server_len);
+	ret = zsock_sendto(sock, get_c, sizeof(get_c), 0, net_sad(&server), server_len);
+	zassert_equal(ret, (int)sizeof(get_c), "Cannot send request (%d)", -errno);
+	zassert_true(test_get_wait_blocked(K_MSEC(REPLY_TIMEOUT_MS)),
+		     "Request not being processed");
+
+	notify_ret = -1;
+	k_thread_create(&notify_thread, notify_stack, K_THREAD_STACK_SIZEOF(notify_stack),
+			send_cold_start, NULL, NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	joined = k_thread_join(&notify_thread, K_MSEC(REPLY_TIMEOUT_MS));
+
+	/* Released whatever the outcome, so that the request ends */
+	test_get_release();
+	(void)k_thread_join(&notify_thread, K_FOREVER);
+
+	/* Answered before the socket closes, so that the reply cannot reach a
+	 * client of the next test that gets the same port
+	 */
+	fds[0].fd = sock;
+	fds[0].events = ZSOCK_POLLIN;
+	replied = zsock_poll(fds, 1, REPLY_TIMEOUT_MS);
+	(void)zsock_close(sock);
+	zassert_ok(joined, "The notification waited for the request");
+	zassert_ok(notify_ret);
+	zassert_equal(replied, 1, "No reply to the request");
+	zassert_ok(snmp_agent_stop());
+}
+
+/* Address of an interface whose driver can hold a packet that is being sent,
+ * and of a receiver on its network
+ */
+#define HOLD_IPV4_ADDR     "192.0.2.1"
+#define HOLD_RECEIVER_ADDR "192.0.2.2"
+
+static struct net_if *hold_iface;
+static atomic_t hold_armed;
+static K_SEM_DEFINE(hold_sending, 0, 1);
+static K_SEM_DEFINE(hold_release, 0, 1);
+/* The start of the packet held: IPv4 and UDP header, then the message */
+static uint8_t held[NET_IPV4UDPH_LEN + 16];
+
+/* Hold the first IPv4 packet once armed until hold_release is given; drop
+ * the others, such as IPv6 packets the stack sends on its own.
+ */
+static int hold_send(const struct device *dev, struct net_pkt *pkt)
+{
+	ARG_UNUSED(dev);
+
+	if (net_pkt_family(pkt) != NET_AF_INET || !atomic_cas(&hold_armed, 1, 0)) {
+		return 0;
+	}
+
+	net_pkt_cursor_init(pkt);
+	if (net_pkt_read(pkt, held, MIN(sizeof(held), net_pkt_get_len(pkt))) != 0) {
+		memset(held, 0, sizeof(held));
+	}
+
+	k_sem_give(&hold_sending);
+	(void)k_sem_take(&hold_release, K_FOREVER);
+
+	return 0;
+}
+
+static void hold_iface_init(struct net_if *iface)
+{
+	hold_iface = iface;
+	net_if_flag_set(iface, NET_IF_IPV6_NO_ND);
+}
+
+static DEVICE_API(dummy, hold_api) = {
+	.iface_api.init = hold_iface_init,
+	.send = hold_send,
+};
+
+NET_DEVICE_INIT(snmp_hold, "snmp_hold", NULL, NULL, NULL, NULL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
+		&hold_api, DUMMY_L2, NET_L2_GET_CTX_TYPE(DUMMY_L2), NET_IPV4_MTU);
+
+/* A new community table waits for the notification that is being sent with
+ * the old one, which goes on with it.
+ */
+ZTEST(snmp_transport, test_replace_during_notification)
+{
+	static struct net_sockaddr_in receiver_addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(RECEIVER_PORT),
+	};
+	static const struct snmp_notification_target receiver = {
+		.addr = (const struct net_sockaddr *)&receiver_addr,
+		.addrlen = sizeof(receiver_addr),
+		.version = SNMP_VERSION_V2C,
+		.security_name = SNMP_SECURITY_NAME_READ,
+	};
+	/* The version and the community of a version 2c message */
+	static const uint8_t public_community[] = {0x02, 0x01, 0x01, 0x04, 0x06, 'p',
+						   'u',  'b',  'l',  'i',  'c'};
+	struct net_in_addr addr, netmask = {{{255, 255, 255, 0}}};
+	int sending, waiting, joined;
+
+	zassert_equal(zsock_inet_pton(NET_AF_INET, HOLD_IPV4_ADDR, &addr), 1);
+	zassert_not_null(net_if_ipv4_addr_add(hold_iface, &addr, NET_ADDR_MANUAL, 0));
+	zassert_true(net_if_ipv4_set_netmask_by_addr(hold_iface, &addr, &netmask));
+	zassert_equal(zsock_inet_pton(NET_AF_INET, HOLD_RECEIVER_ADDR, &receiver_addr.sin_addr), 1);
+
+	/* Started first, so that the receiver gets no coldStart */
+	zassert_ok(snmp_agent_start());
+	zassert_ok(snmp_agent_add_notification_target(&receiver));
+
+	atomic_set(&hold_armed, 1);
+	notify_ret = -1;
+	k_thread_create(&notify_thread, notify_stack, K_THREAD_STACK_SIZEOF(notify_stack),
+			send_cold_start, NULL, NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	sending = k_sem_take(&hold_sending, K_MSEC(REPLY_TIMEOUT_MS));
+
+	k_thread_create(&swap_thread, swap_stack, K_THREAD_STACK_SIZEOF(swap_stack),
+			swap_communities, NULL, NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	waiting = k_sem_take(&swapped, K_MSEC(100));
+
+	/* Released whatever the outcome, so that the notification ends */
+	atomic_set(&hold_armed, 0);
+	k_sem_give(&hold_release);
+	joined = k_thread_join(&notify_thread, K_MSEC(REPLY_TIMEOUT_MS));
+	(void)k_thread_join(&swap_thread, K_FOREVER);
+	/* Given once the notification ended, which the next test must not see */
+	(void)k_sem_take(&swapped, K_NO_WAIT);
+
+	zassert_ok(sending, "The notification was not sent");
+	zassert_not_equal(waiting, 0, "Replaced while a notification uses the table");
+	zassert_ok(swap_ret);
+	zassert_ok(joined, "The notification did not end");
+	zassert_ok(notify_ret);
+	zassert_mem_equal(&held[NET_IPV4UDPH_LEN + 2], public_community, sizeof(public_community),
+			  "Not the community of the old table");
+	zassert_ok(snmp_agent_stop());
+}
+
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
@@ -461,11 +736,19 @@ static void before(void *fixture)
 	zassert_ok(snmp_agent_set_communities(NULL, 0));
 	/* Given by a thread that a test which failed did not wait for */
 	k_sem_reset(&swapped);
+	k_sem_reset(&hold_sending);
+	k_sem_reset(&hold_release);
 }
 
-/* A test that failed must not leave the agent running for the next one. */
+/* A test that failed must not leave the agent running for the next one,
+ * nor its receiver, the socket of that receiver, the second address or the
+ * address of the interface that holds a packet.
+ */
 static void after(void *fixture)
 {
+	struct net_in_addr first, second;
+	struct net_if *iface;
+
 	ARG_UNUSED(fixture);
 
 	client_ipv4 = NULL;
@@ -473,6 +756,22 @@ static void after(void *fixture)
 	loopback_enable_address_swap(true);
 	test_c_reset();
 	(void)snmp_agent_stop();
+
+	snmp_agent_clear_notification_targets();
+	if (receiver_fd >= 0) {
+		(void)zsock_close(receiver_fd);
+		receiver_fd = -1;
+	}
+
+	if (zsock_inet_pton(NET_AF_INET, "127.0.0.1", &first) == 1 &&
+	    zsock_inet_pton(NET_AF_INET, SECOND_IPV4_ADDR, &second) == 1 &&
+	    net_if_ipv4_addr_lookup(&first, &iface) != NULL) {
+		(void)net_if_ipv4_addr_rm(iface, &second);
+	}
+
+	if (zsock_inet_pton(NET_AF_INET, HOLD_IPV4_ADDR, &first) == 1) {
+		(void)net_if_ipv4_addr_rm(hold_iface, &first);
+	}
 }
 
 ZTEST_SUITE(snmp_transport, NULL, NULL, before, after, NULL);

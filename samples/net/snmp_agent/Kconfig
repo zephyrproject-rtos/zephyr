@@ -25,7 +25,8 @@ config SAMPLE_SNMP_TRAP_COMMUNITY
 	string "Notification community"
 	default "public"
 	help
-	  Community string carried by the notifications.
+	  Community string carried by the notifications. Empty sends no
+	  notifications.
 
 config SAMPLE_SNMP_TRAP_V1
 	bool "Send SNMPv1 traps"

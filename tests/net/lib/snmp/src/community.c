@@ -91,6 +91,14 @@ ZTEST(snmp_community, test_invalid_tables)
 	static const struct snmp_community longest[] = {
 		{.name = "x", .security_name = "12345678901234567890123456789012"},
 	};
+	/* For notifications only, which do not use the length */
+	static const struct snmp_community receiver_only[] = {
+		{.name = "x",
+		 .security_name = "receiver",
+		 .sources = no_len_ipv4,
+		 .source_count = 1,
+		 .notify_only = true},
+	};
 	static const struct snmp_community ipv6_source[] = {
 		{.name = "x", .security_name = "read", .sources = any_ipv6, .source_count = 1},
 	};
@@ -107,6 +115,7 @@ ZTEST(snmp_community, test_invalid_tables)
 	zassert_false(answered(NULL, "public"));
 
 	zassert_ok(snmp_agent_set_communities(longest, ARRAY_SIZE(longest)));
+	zassert_ok(snmp_agent_set_communities(receiver_only, ARRAY_SIZE(receiver_only)));
 
 	zassert_equal(snmp_agent_set_communities(ipv6_source, ARRAY_SIZE(ipv6_source)),
 		      IS_ENABLED(CONFIG_NET_IPV6) ? 0 : -EINVAL);
@@ -172,7 +181,11 @@ ZTEST(snmp_community, test_ipv4_sources)
 		{.family = NET_AF_INET, .len = 20, .in = {.s4_addr = {10, 0, 16, 0}}},
 	};
 	static const struct snmp_address_prefix host[] = {
-		{.family = NET_AF_INET, .len = 32, .in = {.s4_addr = {192, 168, 1, 7}}},
+		/* The port is that of a receiver: a request may come from any */
+		{.family = NET_AF_INET,
+		 .len = 32,
+		 .port = 162,
+		 .in = {.s4_addr = {192, 168, 1, 7}}},
 		{.family = NET_AF_INET, .len = 24, .in = {.s4_addr = {172, 16, 5, 0}}},
 	};
 	static const struct snmp_address_prefix any[] = {{.family = NET_AF_INET}};
@@ -262,6 +275,25 @@ ZTEST(snmp_community, test_ipv6_sources)
 	zassert_true(answered(&in_net, "net"));
 	zassert_false(answered(&outside, "net"));
 	zassert_false(answered(&v4, "net"), "Another family");
+}
+
+/* An entry for notifications only is passed over for requests */
+ZTEST(snmp_community, test_notify_only)
+{
+	static const struct snmp_community table[] = {
+		{.name = "trap", .security_name = SNMP_SECURITY_NAME_READ, .notify_only = true},
+		{.name = "c", .security_name = SNMP_SECURITY_NAME_WRITE, .notify_only = true},
+		{.name = "c", .security_name = SNMP_SECURITY_NAME_READ},
+	};
+	uint32_t bad_names = snmp_stats.in_bad_community_names;
+
+	zassert_ok(snmp_agent_set_communities(table, ARRAY_SIZE(table)));
+
+	zassert_false(answered(NULL, "trap"));
+	zassert_equal(snmp_stats.in_bad_community_names, bad_names + 1U);
+
+	zassert_true(answered(NULL, "c"));
+	zassert_false(written(NULL, "c"));
 }
 
 static int hook_ret;
