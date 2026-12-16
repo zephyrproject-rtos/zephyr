@@ -49,4 +49,32 @@ config I2S_NRF_TDM_TX_BLOCK_COUNT
 	int "TX queue length"
 	default 4
 
+config I2S_NRF_TDM_CHANNEL_MASK_WORKAROUND
+	bool "Duplex channel masking workaround"
+	default y if SOC_SERIES_NRF54H
+	help
+	  On nRF54H20, duplex TDM with channel masking corrupts TX after each
+	  buffer switch when TX ends before RX or starts after RX. Compensate
+	  16-bit and 32-bit streams through CONFIG.ORS when TX starts no later
+	  than RX or ends with RX, and return -EIO at duplex START for
+	  unsupported layouts, widths, or < 16-byte shortened TX blocks.
+
+config I2S_NRF_TDM_RX_STAGE_SIZE
+	int "Maximum temporary RX block size in bytes" if I2S_NRF_TDM_CHANNEL_MASK_WORKAROUND
+	default 128 if I2S_NRF_TDM_CHANNEL_MASK_WORKAROUND
+	default 0
+	range 0 32767
+	help
+	  For sparse RX masks that require shortening TX, the DMA transfer
+	  includes all slots from the first through the last enabled RX slot.
+	  The driver removes unwanted samples before returning the RX block.
+	  If the transfer exceeds the RX slab block size, use a temporary block
+	  of this size. Transfers must fit one of these buffers and contain
+	  whole frames and 32-bit words.
+
+	  Each enabled controller reserves one block per RX queue entry plus
+	  two for DMA. Set to zero if the application provides large enough RX
+	  slab blocks. A transfer that exceeds both capacities returns -EIO
+	  at duplex START or when writing to a running stream.
+
 endif # I2S_NRF_TDM

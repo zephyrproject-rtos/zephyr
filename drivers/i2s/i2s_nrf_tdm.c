@@ -16,6 +16,7 @@
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/math_extras.h>
 #include <dmm.h>
 #include <soc.h>
 #include <stdlib.h>
@@ -31,6 +32,8 @@ LOG_MODULE_REGISTER(tdm_nrf, CONFIG_I2S_LOG_LEVEL);
  * were passed to the driver have been released.
  */
 #define NRFX_TDM_STATUS_TRANSFER_STOPPED BIT(1)
+
+#define TDM_PTRUPD_MASK (NRF_TDM_INT_RXPTRUPD_MASK_MASK | NRF_TDM_INT_TXPTRUPD_MASK_MASK)
 
 /* Due to hardware limitations, the TDM peripheral requires the rx/tx size
  * to be greater than 8 bytes.
@@ -67,13 +70,22 @@ BUILD_ASSERT((ACLK_NORDIC_FREQUENCY == NRF_AUXPLL_FREQ_DIV_AUDIO_48K) ||
 #define ACLK_FREQUENCY 0
 #endif
 
+struct tdm_rx_layout {
+	void *stage;
+	uint8_t keep;
+	uint8_t sample_bytes;
+};
+
 typedef struct {
 	uint32_t *p_rx_buffer;
 	uint32_t const *p_tx_buffer;
 	void *p_tx_mem_slab;
 	void *p_rx_mem_slab;
+	struct tdm_rx_layout rx;
 	uint16_t tx_buffer_size;
 	uint16_t rx_buffer_size;
+	uint32_t tx_first_word;
+	uint32_t tx_last_word;
 } tdm_buffers_t;
 
 typedef void (*tdm_data_handler_t)(tdm_buffers_t const *p_released, uint32_t status);
@@ -99,6 +111,19 @@ struct tdm_buf {
 	void *mem_block;
 	size_t size;
 	void *dmm_buf;
+	union {
+		struct {
+			uint32_t tx_first_word;
+			uint32_t tx_last_word;
+		};
+		struct tdm_rx_layout rx;
+	};
+};
+
+enum tdm_tx_ors_mode {
+	TX_ORS_NONE,
+	TX_ORS_HEAD,
+	TX_ORS_TAIL,
 };
 
 struct tdm_drv_cfg {
@@ -107,6 +132,8 @@ struct tdm_drv_cfg {
 	NRF_TDM_Type *p_reg;
 	void *mem_reg;
 	tdm_ctrl_t *control_data;
+	struct k_mem_slab *rx_staging;
+	uint32_t max_dma_size;
 	uint32_t mck_frequency;
 	uint32_t pclk_frequency;
 	enum clock_source {
@@ -133,6 +160,8 @@ struct tdm_drv_data {
 	void *last_tx_mem_slab;
 	enum i2s_state state;
 	enum i2s_dir active_dir;
+	enum tdm_tx_ors_mode tx_ors_mode;
+	uint8_t rx_span;
 	bool stop;       /* stop after the current (TX or RX) block */
 	bool discard_rx; /* discard further RX blocks */
 	volatile bool next_tx_buffer_needed;
@@ -177,6 +206,96 @@ static nrf_tdm_channels_count_t nrf_tdm_chan_num_get(uint8_t nb_of_channels)
 	return (nrf_tdm_channels_count_t)(NRF_TDM_CHANNELS_COUNT_1 + nb_of_channels - 1);
 }
 
+/*
+ * nRF54H20 duplex TX compensation. When TX finishes a block before RX, the
+ * peripheral sends CONFIG.ORS on remaining TX slots and on the first TX slot
+ * after the buffer switch.
+ * - TX_ORS_HEAD (TX starts <= RX, ends < RX): send the next block's first
+ *   sample via ORS. Advance TXD.PTR only for 32-bit transfers with an RX
+ *   span of at least three slots.
+ * - TX_ORS_TAIL (TX starts > RX, ends == RX): shorten TX by one word so TX
+ *   runs out before RX and send that last word via ORS as the block starts.
+ */
+#define TX_ORS_MIN_WORDS ((NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED / sizeof(uint32_t)) + 2U)
+#define TX_ORS_MIN_BYTES (TX_ORS_MIN_WORDS * sizeof(uint32_t))
+
+static bool tx_ors_needs_shorten(const struct tdm_drv_data *drv_data)
+{
+	return drv_data->tx_ors_mode == TX_ORS_TAIL ||
+	       (drv_data->tx_ors_mode == TX_ORS_HEAD &&
+		drv_data->tx.nrfx_cfg.sample_width == NRF_TDM_SWIDTH_32BIT);
+}
+
+static bool tx_ors_prepare(struct tdm_drv_data *drv_data)
+{
+	uint32_t tx_mask;
+	uint32_t rx_mask;
+	unsigned int tx_first;
+	unsigned int tx_last;
+	unsigned int rx_first;
+	unsigned int rx_last;
+	enum tdm_tx_ors_mode mode = TX_ORS_NONE;
+
+	drv_data->tx_ors_mode = TX_ORS_NONE;
+	drv_data->rx_span = 0U;
+	if (!IS_ENABLED(CONFIG_I2S_NRF_TDM_CHANNEL_MASK_WORKAROUND)) {
+		return true;
+	}
+
+	tx_mask = FIELD_GET(NRFX_TDM_TX_CHANNELS_MASK, drv_data->tx.nrfx_cfg.channels);
+	rx_mask = FIELD_GET(NRFX_TDM_RX_CHANNELS_MASK, drv_data->rx.nrfx_cfg.channels);
+	tx_first = find_lsb_set(tx_mask);
+	tx_last = find_msb_set(tx_mask);
+	rx_first = find_lsb_set(rx_mask);
+	rx_last = find_msb_set(rx_mask);
+
+	if (tx_first <= rx_first) {
+		if (tx_last < rx_last) {
+			mode = TX_ORS_HEAD;
+		}
+	} else if (tx_last == rx_last) {
+		mode = TX_ORS_TAIL;
+	} else {
+		LOG_ERR("Unsupported duplex slot masks TX 0x%x, RX 0x%x", tx_mask, rx_mask);
+		return false;
+	}
+
+	if (mode != TX_ORS_NONE && drv_data->tx.nrfx_cfg.sample_width != NRF_TDM_SWIDTH_16BIT &&
+	    drv_data->tx.nrfx_cfg.sample_width != NRF_TDM_SWIDTH_32BIT) {
+		LOG_ERR("Channel masking workaround supports only 16-bit and 32-bit samples");
+		return false;
+	}
+
+	/*
+	 * With one or two consecutive RX slots the first 32-bit TX word is
+	 * already consumed normally. Advancing TXD.PTR would skip it.
+	 */
+	if (mode == TX_ORS_HEAD && drv_data->tx.cfg.word_size == 32U && rx_last - rx_first < 2U) {
+		mode = TX_ORS_NONE;
+	}
+
+	/*
+	 * Holes in the RX mask change when the peripheral switches TX buffers.
+	 * For transfers that shorten TX, receive the contiguous span and remove
+	 * the extra samples after DMA. Keep the caller's TX mask intact.
+	 */
+	drv_data->tx_ors_mode = mode;
+	if (tx_ors_needs_shorten(drv_data) && POPCOUNT(rx_mask) != rx_last - rx_first + 1U) {
+		drv_data->rx_span = GENMASK(rx_last - 1U, rx_first - 1U);
+	}
+
+	return true;
+}
+
+static void tx_ors_tail_set(const struct tdm_drv_data *drv_data, tdm_buffers_t const *p_running)
+{
+	if (drv_data->tx_ors_mode == TX_ORS_TAIL && p_running->p_tx_buffer != NULL &&
+	    p_running->tx_buffer_size >= 2U) {
+		__ASSERT_NO_MSG(p_running->tx_buffer_size >= TX_ORS_MIN_WORDS);
+		nrf_tdm_ors_set(drv_data->drv_cfg->p_reg, p_running->tx_last_word);
+	}
+}
+
 static void tdm_irq_handler(const struct device *dev)
 {
 	const struct tdm_drv_cfg *drv_cfg = dev->config;
@@ -213,9 +332,12 @@ static void tdm_irq_handler(const struct device *dev)
 		 */
 		ctrl_data->handler(&ctrl_data->current_buffers, 0);
 		ctrl_data->handler(&ctrl_data->next_buffers, NRFX_TDM_STATUS_TRANSFER_STOPPED);
-	} else {
-		/* Check if the requested transfer has been completed:
-		 * - full-duplex mode
+	} else if (nrf_tdm_int_enable_check(p_reg, TDM_PTRUPD_MASK) != 0U) {
+		/*
+		 * A pointer IRQ can already be pending when STOP or ABORT masks
+		 * further updates. Only STOPPED or ABORTED may retire descriptors
+		 * once the pointer interrupts are disabled.
+		 * Full duplex requires both pointers to have latched.
 		 */
 		if ((ctrl_data->use_tx && ctrl_data->use_rx && ctrl_data->tx_ready &&
 		     ctrl_data->rx_ready) ||
@@ -254,6 +376,7 @@ static void tdm_irq_handler(const struct device *dev)
 				ctrl_data->next_buffers.p_rx_buffer = NULL;
 				ctrl_data->next_buffers.p_tx_buffer = NULL;
 				ctrl_data->buffers_needed = true;
+				tx_ors_tail_set(dev->data, &ctrl_data->current_buffers);
 				ctrl_data->handler(&released_buffers,
 						   NRFX_TDM_STATUS_NEXT_BUFFERS_NEEDED);
 			}
@@ -290,64 +413,107 @@ static bool get_next_tx_buffer(struct tdm_drv_data *drv_data, tdm_buffers_t *buf
 	buffers->p_tx_buffer = buf.dmm_buf;
 	buffers->p_tx_mem_slab = buf.mem_block;
 	buffers->tx_buffer_size = buf.size / sizeof(uint32_t);
+	buffers->tx_first_word = buf.tx_first_word;
+	buffers->tx_last_word = buf.tx_last_word;
 	return true;
 }
 
-/* Size of the duplex RX transfer covering the same frames as a TX transfer of tx_size, in the
- * same unit, scaled by the ratio of enabled channels. Returns false if the division is not exact.
+/*
+ * Check queued and new writes again at DMA handoff. A writer blocked on a
+ * full queue before START can supply a block after the initial queue check.
  */
 static bool duplex_rx_size_get(const struct tdm_drv_data *drv_data, size_t tx_size, size_t *rx_size)
 {
-	uint32_t txc = drv_data->tx.nrfx_cfg.channels;
-	uint32_t rxc = drv_data->rx.nrfx_cfg.channels;
-	uint8_t tx_enabled = POPCOUNT(FIELD_GET(NRFX_TDM_TX_CHANNELS_MASK, txc));
-	uint8_t rx_enabled = POPCOUNT(FIELD_GET(NRFX_TDM_RX_CHANNELS_MASK, rxc));
+	const struct i2s_config *tx = &drv_data->tx.cfg;
+	const struct i2s_config *rx = &drv_data->rx.cfg;
+	uint32_t tx_mask = FIELD_GET(NRFX_TDM_TX_CHANNELS_MASK, drv_data->tx.nrfx_cfg.channels);
+	uint32_t rx_mask = FIELD_GET(NRFX_TDM_RX_CHANNELS_MASK, drv_data->rx.nrfx_cfg.channels);
+	uint32_t tx_slots = POPCOUNT(tx_mask);
+	size_t scaled;
 
-	*rx_size = tx_size * rx_enabled / tx_enabled;
-
-	return (*rx_size * tx_enabled) == (tx_size * rx_enabled);
-}
-
-static void rx_buffer_size_set(struct tdm_drv_data *drv_data, tdm_buffers_t *buffers)
-{
-	size_t rx_words;
-
-	/* Without TX, the RX block size alone controls how much is received. */
-	if (drv_data->active_dir == I2S_DIR_RX) {
-		buffers->rx_buffer_size = drv_data->rx.cfg.block_size / sizeof(uint32_t);
-		return;
+	if (tx_size > tx->block_size || tx_size > drv_data->drv_cfg->max_dma_size ||
+	    tx_size <= NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED || tx_size % sizeof(uint32_t) != 0U ||
+	    (tx_ors_needs_shorten(drv_data) && tx_size < TX_ORS_MIN_BYTES)) {
+		return false;
 	}
 
-	/* TX and RX share one frame clock, so in duplex RX must receive the same
-	 * number of frames TX transmits; a full RX block would desync the
-	 * directions on a partial TX write. TX blocks that would not divide
-	 * exactly were rejected on write or at the duplex start. Only the 1-word
-	 * buffer supplied when stopping, which is never transferred, can round.
-	 */
-	if (!duplex_rx_size_get(drv_data, buffers->tx_buffer_size, &rx_words)) {
-		__ASSERT_NO_MSG(drv_data->stop);
+	/* Compensation assumes the next block starts on a frame boundary. */
+	if (drv_data->tx_ors_mode != TX_ORS_NONE &&
+	    tx_size % (tx_slots * (tx->word_size / 8U)) != 0U) {
+		return false;
 	}
-	buffers->rx_buffer_size = MAX(rx_words, 1);
+
+	if (size_mul_overflow(tx_size, POPCOUNT(rx_mask), &scaled) || scaled % tx_slots != 0U) {
+		return false;
+	}
+	*rx_size = scaled / tx_slots;
+	if (*rx_size % sizeof(uint32_t) != 0U || *rx_size <= NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED ||
+	    *rx_size > rx->block_size || *rx_size > rx->mem_slab->info.block_size) {
+		return false;
+	}
+
+	/* Check the compact size above even if DMA receives additional slots. */
+	if (drv_data->rx_span != 0U) {
+		if (size_mul_overflow(tx_size, POPCOUNT(drv_data->rx_span), &scaled)) {
+			return false;
+		}
+		*rx_size = scaled / tx_slots;
+		if (*rx_size % sizeof(uint32_t) != 0U ||
+		    (*rx_size > rx->mem_slab->info.block_size &&
+		     *rx_size > CONFIG_I2S_NRF_TDM_RX_STAGE_SIZE)) {
+			return false;
+		}
+	}
+	return *rx_size <= drv_data->drv_cfg->max_dma_size;
 }
 
 static bool get_next_rx_buffer(struct tdm_drv_data *drv_data, tdm_buffers_t *buffers)
 {
 	const struct tdm_drv_cfg *drv_cfg = drv_data->drv_cfg;
+	size_t bytes = drv_data->rx.cfg.block_size;
+	void *target;
 	int ret;
 
-	/* The size must be known before the buffer is prepared for DMA. */
-	rx_buffer_size_set(drv_data, buffers);
+	if (drv_data->active_dir == I2S_DIR_BOTH) {
+		/* The one-word placeholder used when stopping is never transferred. */
+		if (drv_data->stop && buffers->tx_buffer_size == 1U) {
+			bytes = sizeof(uint32_t);
+		} else if (!duplex_rx_size_get(drv_data, buffers->tx_buffer_size * sizeof(uint32_t),
+					       &bytes)) {
+			return false;
+		} else if (drv_data->rx_span != 0U) {
+			uint32_t rxc = drv_data->rx.nrfx_cfg.channels;
+			uint32_t slots = FIELD_GET(NRFX_TDM_RX_CHANNELS_MASK, rxc);
+
+			buffers->rx.keep = slots >> (find_lsb_set(slots) - 1U);
+			buffers->rx.sample_bytes = drv_data->rx.cfg.word_size / 8U;
+		}
+	}
+	buffers->rx_buffer_size = bytes / sizeof(uint32_t);
 
 	ret = k_mem_slab_alloc(drv_data->rx.cfg.mem_slab, &buffers->p_rx_mem_slab, K_NO_WAIT);
 	if (ret < 0) {
 		LOG_ERR("Failed to allocate next RX buffer: %d", ret);
 		return false;
 	}
-	ret = dmm_buffer_in_prepare(drv_cfg->mem_reg, buffers->p_rx_mem_slab,
-				    buffers->rx_buffer_size * sizeof(uint32_t),
+	target = buffers->p_rx_mem_slab;
+	if (drv_data->rx_span != 0U && bytes > drv_data->rx.cfg.mem_slab->info.block_size) {
+		if (bytes > CONFIG_I2S_NRF_TDM_RX_STAGE_SIZE ||
+		    k_mem_slab_alloc(drv_cfg->rx_staging, &buffers->rx.stage, K_NO_WAIT) != 0) {
+			k_mem_slab_free(drv_data->rx.cfg.mem_slab, target);
+			buffers->p_rx_mem_slab = NULL;
+			return false;
+		}
+		target = buffers->rx.stage;
+	}
+
+	ret = dmm_buffer_in_prepare(drv_cfg->mem_reg, target, bytes,
 				    (void **)&buffers->p_rx_buffer);
 	if (ret < 0) {
 		LOG_ERR("Failed to prepare buffer: %d", ret);
+		if (buffers->rx.stage != NULL) {
+			k_mem_slab_free(drv_cfg->rx_staging, buffers->rx.stage);
+		}
 		k_mem_slab_free(drv_data->rx.cfg.mem_slab, buffers->p_rx_mem_slab);
 		buffers->p_rx_mem_slab = NULL;
 		return false;
@@ -365,11 +531,49 @@ static void free_tx_buffer(struct tdm_drv_data *drv_data, struct tdm_buf *buf)
 	LOG_DBG("Freed TX %p", buf->mem_block);
 }
 
+/* Remove unrequested slots in ascending order. The source may be the slab block itself. */
+static size_t compact_rx(const struct tdm_buf *buf, const uint8_t *src)
+{
+	uint8_t *dst = buf->mem_block;
+	size_t written = 0U;
+	size_t stride = find_msb_set(buf->rx.keep) * buf->rx.sample_bytes;
+
+	for (size_t pos = 0U; pos < buf->size; pos += stride) {
+		for (uint32_t slots = buf->rx.keep; slots != 0U; slots &= slots - 1U) {
+			size_t offset = pos + (find_lsb_set(slots) - 1U) * buf->rx.sample_bytes;
+
+			if (&dst[written] != &src[offset]) {
+				memcpy(&dst[written], &src[offset], buf->rx.sample_bytes);
+			}
+			written += buf->rx.sample_bytes;
+		}
+	}
+	return written;
+}
+
+static int release_rx_dma(const struct tdm_drv_data *drv_data, struct tdm_buf *buf, bool discard)
+{
+	void *target = buf->rx.stage != NULL ? buf->rx.stage : buf->mem_block;
+	int ret;
+
+	ret = dmm_buffer_in_release(drv_data->drv_cfg->mem_reg, target, buf->size, buf->dmm_buf);
+
+	if (ret == 0 && !discard && buf->rx.keep != 0U) {
+		buf->size = compact_rx(buf, target);
+	}
+	if (buf->rx.stage != NULL) {
+		k_mem_slab_free(drv_data->drv_cfg->rx_staging, buf->rx.stage);
+	}
+	return ret;
+}
+
 static void free_rx_buffer(struct tdm_drv_data *drv_data, struct tdm_buf *buf)
 {
-	const struct tdm_drv_cfg *drv_cfg = drv_data->drv_cfg;
+	int ret = release_rx_dma(drv_data, buf, true);
 
-	(void)dmm_buffer_in_release(drv_cfg->mem_reg, buf->mem_block, buf->size, buf->dmm_buf);
+	if (ret != 0) {
+		LOG_ERR("Failed to release RX buffer: %d", ret);
+	}
 	k_mem_slab_free(drv_data->rx.cfg.mem_slab, buf->mem_block);
 	LOG_DBG("Freed RX %p", buf->mem_block);
 }
@@ -379,7 +583,7 @@ static void tdm_start(struct tdm_drv_data *drv_data, tdm_buffers_t const *p_init
 	NRF_TDM_Type *p_reg = drv_data->drv_cfg->p_reg;
 	tdm_ctrl_t *ctrl_data = drv_data->drv_cfg->control_data;
 	nrf_tdm_rxtxen_t dir = NRF_TDM_RXTXEN_DUPLEX;
-	uint32_t rxtx_mask = NRF_TDM_INT_TXPTRUPD_MASK_MASK | NRF_TDM_INT_RXPTRUPD_MASK_MASK;
+	uint32_t rxtx_mask = TDM_PTRUPD_MASK;
 
 	__ASSERT_NO_MSG(p_initial_buffers->p_rx_buffer != NULL ||
 			p_initial_buffers->p_tx_buffer != NULL);
@@ -393,6 +597,7 @@ static void tdm_start(struct tdm_drv_data *drv_data, tdm_buffers_t const *p_init
 	ctrl_data->next_buffers = *p_initial_buffers;
 	ctrl_data->current_buffers.p_rx_buffer = NULL;
 	ctrl_data->current_buffers.p_tx_buffer = NULL;
+	tx_ors_tail_set(drv_data, p_initial_buffers);
 	nrf_tdm_enable(p_reg);
 
 	nrf_tdm_event_clear(p_reg, NRF_TDM_EVENT_RXPTRUPD);
@@ -407,9 +612,16 @@ static void tdm_start(struct tdm_drv_data *drv_data, tdm_buffers_t const *p_init
 		rxtx_mask = NRF_TDM_INT_TXPTRUPD_MASK_MASK;
 	}
 
+	uint16_t tx_size = p_initial_buffers->tx_buffer_size;
+
+	if (drv_data->tx_ors_mode == TX_ORS_TAIL) {
+		__ASSERT_NO_MSG(tx_size >= TX_ORS_MIN_WORDS);
+		tx_size--;
+	}
+
 	nrf_tdm_int_enable(p_reg,
 			   rxtx_mask | NRF_TDM_INT_STOPPED_MASK_MASK | NRF_TDM_INT_ABORTED_MASK);
-	nrf_tdm_tx_count_set(p_reg, p_initial_buffers->tx_buffer_size);
+	nrf_tdm_tx_count_set(p_reg, tx_size);
 	nrf_tdm_tx_buffer_set(p_reg, p_initial_buffers->p_tx_buffer);
 	nrf_tdm_rx_count_set(p_reg, p_initial_buffers->rx_buffer_size);
 	nrf_tdm_rx_buffer_set(p_reg, p_initial_buffers->p_rx_buffer);
@@ -419,26 +631,57 @@ static void tdm_start(struct tdm_drv_data *drv_data, tdm_buffers_t const *p_init
 
 static void tdm_stop(NRF_TDM_Type *p_reg, bool graceful)
 {
-	nrf_tdm_int_disable(p_reg, NRF_TDM_INT_RXPTRUPD_MASK_MASK | NRF_TDM_INT_TXPTRUPD_MASK_MASK);
+	nrf_tdm_int_disable(p_reg, TDM_PTRUPD_MASK);
 
 	nrf_tdm_task_trigger(p_reg, graceful ? NRF_TDM_TASK_STOP : NRF_TDM_TASK_ABORT);
+}
+
+/* Pointer updates are hardware events even while the CPU has interrupts locked. */
+static bool pointers_latched(const struct tdm_drv_cfg *cfg)
+{
+	const tdm_ctrl_t *ctrl = cfg->control_data;
+
+	return (ctrl->use_tx && nrf_tdm_event_check(cfg->p_reg, NRF_TDM_EVENT_TXPTRUPD)) ||
+	       (ctrl->use_rx && nrf_tdm_event_check(cfg->p_reg, NRF_TDM_EVENT_RXPTRUPD));
 }
 
 static bool next_buffers_set(struct tdm_drv_data *drv_data, tdm_buffers_t const *p_buffers)
 {
 	NRF_TDM_Type *p_reg = drv_data->drv_cfg->p_reg;
 	tdm_ctrl_t *ctrl_data = drv_data->drv_cfg->control_data;
+	uint32_t const *tx_buffer = p_buffers->p_tx_buffer;
+	uint16_t tx_size = p_buffers->tx_buffer_size;
 
 	__ASSERT_NO_MSG(p_buffers->p_rx_buffer != NULL || p_buffers->p_tx_buffer != NULL);
 
-	if (!ctrl_data->buffers_needed) {
+	if (!ctrl_data->buffers_needed || ctrl_data->tx_ready || ctrl_data->rx_ready ||
+	    ctrl_data->buffers_reused || pointers_latched(drv_data->drv_cfg)) {
 		return false;
 	}
 
-	nrf_tdm_tx_count_set(p_reg, p_buffers->tx_buffer_size);
+	if (tx_buffer != NULL && tx_size >= 2U) {
+		if (drv_data->tx_ors_mode == TX_ORS_HEAD) {
+			uint32_t first = p_buffers->tx_first_word;
+
+			if (drv_data->tx.nrfx_cfg.sample_width == NRF_TDM_SWIDTH_16BIT) {
+				first &= 0xFFFFU;
+				nrf_tdm_ors_set(p_reg, (first << 16U) | first);
+			} else {
+				__ASSERT_NO_MSG(tx_size >= TX_ORS_MIN_WORDS);
+				nrf_tdm_ors_set(p_reg, first);
+				tx_buffer++;
+				tx_size--;
+			}
+		} else if (drv_data->tx_ors_mode == TX_ORS_TAIL) {
+			__ASSERT_NO_MSG(tx_size >= TX_ORS_MIN_WORDS);
+			tx_size--;
+		}
+	}
+
+	nrf_tdm_tx_count_set(p_reg, tx_size);
 	nrf_tdm_rx_count_set(p_reg, p_buffers->rx_buffer_size);
 	nrf_tdm_rx_buffer_set(p_reg, p_buffers->p_rx_buffer);
-	nrf_tdm_tx_buffer_set(p_reg, p_buffers->p_tx_buffer);
+	nrf_tdm_tx_buffer_set(p_reg, tx_buffer);
 
 	ctrl_data->next_buffers = *p_buffers;
 	ctrl_data->buffers_needed = false;
@@ -458,11 +701,37 @@ static bool supply_next_buffers(struct tdm_drv_data *drv_data, tdm_buffers_t *ne
 		}
 	}
 
+	if (!next_buffers_set(drv_data, next)) {
+		if (next->p_rx_buffer != NULL) {
+			struct tdm_buf rx = {
+				.mem_block = next->p_rx_mem_slab,
+				.dmm_buf = next->p_rx_buffer,
+				.size = next->rx_buffer_size * sizeof(uint32_t),
+				.rx = next->rx,
+			};
+
+			free_rx_buffer(drv_data, &rx);
+		}
+		drv_data->state = I2S_STATE_ERROR;
+		drv_data->discard_rx = true;
+		tdm_stop(drv_cfg->p_reg, false);
+		return false;
+	}
+
 	drv_data->last_tx_buffer = next->p_tx_buffer;
 	drv_data->last_tx_mem_slab = next->p_tx_mem_slab;
 
-	LOG_DBG("Next buffers: %p/%p", next->p_tx_buffer, next->p_rx_buffer);
-	return next_buffers_set(drv_data, next);
+	/*
+	 * A pointer may have latched between the two register writes. Both
+	 * descriptors can now be live. Let the stop interrupt release them.
+	 */
+	if (pointers_latched(drv_cfg)) {
+		drv_data->state = I2S_STATE_ERROR;
+		drv_data->discard_rx = true;
+		tdm_stop(drv_cfg->p_reg, false);
+	}
+
+	return true;
 }
 
 static void purge_queue(const struct device *dev, enum i2s_dir dir)
@@ -532,10 +801,14 @@ static int tdm_nrf_configure(const struct device *dev, enum i2s_dir dir,
 		return 0;
 	}
 
-	__ASSERT_NO_MSG(tdm_cfg->mem_slab != NULL && tdm_cfg->block_size != 0);
+	if (tdm_cfg->mem_slab == NULL || tdm_cfg->block_size > drv_cfg->max_dma_size ||
+	    tdm_cfg->block_size > tdm_cfg->mem_slab->info.block_size) {
+		LOG_ERR("Invalid slab or block exceeds DMA or slab capacity");
+		return -EINVAL;
+	}
 
-	if ((tdm_cfg->block_size % sizeof(uint32_t)) != 0 ||
-		tdm_cfg->block_size <= NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED) {
+	if ((tdm_cfg->block_size % sizeof(uint32_t)) != 0U ||
+	    tdm_cfg->block_size <= NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED) {
 		LOG_ERR("This device can only transmit full 32-bit words greater than %u bytes.",
 			NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED);
 		return -EINVAL;
@@ -708,7 +981,6 @@ static const struct i2s_config *tdm_nrf_config_get(const struct device *dev, enu
 static int tdm_nrf_read(const struct device *dev, void **mem_block, size_t *size)
 {
 	struct tdm_drv_data *drv_data = dev->data;
-	const struct tdm_drv_cfg *drv_cfg = drv_data->drv_cfg;
 	struct tdm_buf buf;
 	int ret;
 
@@ -727,29 +999,15 @@ static int tdm_nrf_read(const struct device *dev, void **mem_block, size_t *size
 	LOG_DBG("Released RX %p", buf.mem_block);
 
 	if (ret == 0) {
-		(void)dmm_buffer_in_release(drv_cfg->mem_reg, buf.mem_block, buf.size, buf.dmm_buf);
+		ret = release_rx_dma(drv_data, &buf, false);
+		if (ret != 0) {
+			k_mem_slab_free(drv_data->rx.cfg.mem_slab, buf.mem_block);
+			return ret;
+		}
 		*mem_block = buf.mem_block;
 		*size = buf.size;
 	}
 	return ret;
-}
-
-/* In duplex, each TX block is paired with an RX transfer covering the same frames. Like any
- * transfer, its size must be a multiple of 4 bytes and more than 8 bytes.
- */
-static bool duplex_rx_size_check(const struct tdm_drv_data *drv_data, size_t tx_size)
-{
-	size_t rx_size;
-
-	if (!duplex_rx_size_get(drv_data, tx_size, &rx_size) ||
-	    (rx_size % sizeof(uint32_t)) != 0U ||
-	    rx_size <= NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED) {
-		LOG_ERR("RX size for a %zu-byte TX block is not whole words over %u bytes", tx_size,
-			NRFX_TDM_MIN_TRANSFER_SIZE_ALLOWED);
-		return false;
-	}
-
-	return true;
 }
 
 static int tdm_nrf_write(const struct device *dev, void *mem_block, size_t size)
@@ -782,9 +1040,20 @@ static int tdm_nrf_write(const struct device *dev, void *mem_block, size_t size)
 	}
 
 	/* Blocks written before a duplex start are checked by the START trigger. */
-	if (drv_data->state == I2S_STATE_RUNNING && drv_data->active_dir == I2S_DIR_BOTH &&
-	    !duplex_rx_size_check(drv_data, size)) {
-		return -EIO;
+	if (drv_data->state == I2S_STATE_RUNNING && drv_data->active_dir == I2S_DIR_BOTH) {
+		size_t rx_size;
+
+		if (!duplex_rx_size_get(drv_data, size, &rx_size)) {
+			return -EIO;
+		}
+	}
+
+	if (IS_ENABLED(CONFIG_I2S_NRF_TDM_CHANNEL_MASK_WORKAROUND)) {
+		const uint8_t *bytes = buf.mem_block;
+
+		memcpy(&buf.tx_first_word, bytes, sizeof(buf.tx_first_word));
+		memcpy(&buf.tx_last_word, &bytes[buf.size - sizeof(buf.tx_last_word)],
+		       sizeof(buf.tx_last_word));
 	}
 
 	ret = dmm_buffer_out_prepare(drv_cfg->mem_reg, buf.mem_block, buf.size,
@@ -804,10 +1073,16 @@ static int tdm_nrf_write(const struct device *dev, void *mem_block, size_t size)
 	 * opens the possibility for a race condition between this function and
 	 * data_handler() that is called in interrupt context.
 	 */
-	if (drv_data->state == I2S_STATE_RUNNING && drv_data->next_tx_buffer_needed) {
+	unsigned int key = irq_lock();
+	tdm_ctrl_t *ctrl_data = drv_cfg->control_data;
+
+	if (drv_data->state == I2S_STATE_RUNNING && drv_data->next_tx_buffer_needed &&
+	    ctrl_data->buffers_needed && !ctrl_data->tx_ready && !ctrl_data->rx_ready &&
+	    !ctrl_data->buffers_reused) {
 		tdm_buffers_t next = {0};
 
 		if (!get_next_tx_buffer(drv_data, &next)) {
+			irq_unlock(key);
 			/* Log error because this is definitely unexpected.
 			 * Do not return error because the caller is no longer
 			 * responsible for releasing the buffer.
@@ -818,13 +1093,25 @@ static int tdm_nrf_write(const struct device *dev, void *mem_block, size_t size)
 
 		drv_data->next_tx_buffer_needed = false;
 
-		LOG_DBG("Next TX %p", next.p_tx_buffer);
-
 		if (!supply_next_buffers(drv_data, &next)) {
-			LOG_ERR("Cannot supply buffer");
-			return -EIO;
+			struct tdm_buf failed = {
+				.mem_block = next.p_tx_mem_slab,
+				.dmm_buf = (void *)next.p_tx_buffer,
+			};
+
+			irq_unlock(key);
+			/* On error the caller still owns its slab block, but never its DMA
+			 * mapping. An older dequeued block belongs entirely to the driver.
+			 */
+			if (failed.mem_block == mem_block) {
+				(void)dmm_buffer_out_release(drv_cfg->mem_reg, failed.dmm_buf);
+				return -EIO;
+			}
+			free_tx_buffer(drv_data, &failed);
+			return 0;
 		}
 	}
+	irq_unlock(key);
 	return 0;
 }
 
@@ -863,6 +1150,7 @@ static int start_transfer(struct tdm_drv_data *drv_data)
 		if (initial_buffers.p_rx_buffer) {
 			struct tdm_buf buf = {.mem_block = initial_buffers.p_rx_mem_slab,
 					      .dmm_buf = (void *)initial_buffers.p_rx_buffer,
+					      .rx = initial_buffers.rx,
 					      .size = initial_buffers.rx_buffer_size *
 						      sizeof(uint32_t)};
 			free_rx_buffer(drv_data, &buf);
@@ -889,7 +1177,10 @@ static bool duplex_tx_queue_check(struct tdm_drv_data *drv_data)
 	struct tdm_buf buf;
 
 	for (uint32_t i = 0; k_msgq_peek_at(&drv_data->tx_queue, &buf, i) == 0; i++) {
-		if (!duplex_rx_size_check(drv_data, buf.size)) {
+		size_t rx_size;
+
+		if (!duplex_rx_size_get(drv_data, buf.size, &rx_size)) {
+			LOG_ERR("Invalid duplex transfer for a %zu-byte TX block", buf.size);
 			return false;
 		}
 	}
@@ -902,8 +1193,11 @@ static void tdm_init(struct tdm_drv_data *drv_data, nrf_tdm_config_t const *p_co
 {
 	tdm_ctrl_t *ctrl_data = drv_data->drv_cfg->control_data;
 	NRF_TDM_Type *p_reg = drv_data->drv_cfg->p_reg;
+	nrf_tdm_config_t cfg = *p_config;
 
-	nrf_tdm_configure(p_reg, p_config);
+	cfg.channels |= FIELD_PREP(NRFX_TDM_RX_CHANNELS_MASK, drv_data->rx_span);
+	nrf_tdm_configure(p_reg, &cfg);
+	nrf_tdm_ors_set(p_reg, 0U);
 	nrf_tdm_mck_set(p_reg, p_config->mck_setup != 0);
 
 	ctrl_data->handler = handler;
@@ -1057,8 +1351,13 @@ static int tdm_nrf_trigger(const struct device *dev, enum i2s_dir dir, enum i2s_
 
 	switch (cmd) {
 	case I2S_TRIGGER_START:
-		if (dir == I2S_DIR_BOTH && !duplex_tx_queue_check(drv_data)) {
-			return -EIO;
+		if (dir == I2S_DIR_BOTH) {
+			if (!tx_ors_prepare(drv_data) || !duplex_tx_queue_check(drv_data)) {
+				return -EIO;
+			}
+		} else {
+			drv_data->tx_ors_mode = TX_ORS_NONE;
+			drv_data->rx_span = 0U;
 		}
 		drv_data->stop = false;
 		drv_data->discard_rx = false;
@@ -1156,6 +1455,7 @@ static void data_handler(const struct device *dev, const tdm_buffers_t *released
 		buf.size = released->rx_buffer_size * sizeof(uint32_t);
 		buf.mem_block = (void *)released->p_rx_mem_slab;
 		buf.dmm_buf = (void *)released->p_rx_buffer;
+		buf.rx = released->rx;
 		if (drv_data->discard_rx) {
 			free_rx_buffer(drv_data, &buf);
 		} else {
@@ -1316,7 +1616,20 @@ static DEVICE_API(i2s, tdm_nrf_drv_api) = {
 #define TDM_MCK_CLK_SRC(idx) DT_STRING_TOKEN(TDM(idx), mck_clock_source)
 #define PCLK_NODE(idx)       DT_CLOCKS_CTLR(TDM(idx))
 
+/* Each controller can have two DMA buffers in flight in addition to its RX queue. */
+#if CONFIG_I2S_NRF_TDM_RX_STAGE_SIZE > 0
+#define TDM_RX_STAGE_DEFINE(idx)                                                                   \
+	K_MEM_SLAB_DEFINE_STATIC(tdm##idx##_rx_stage,                                              \
+				 ROUND_UP(CONFIG_I2S_NRF_TDM_RX_STAGE_SIZE, sizeof(void *)),       \
+				 CONFIG_I2S_NRF_TDM_RX_BLOCK_COUNT + 2U, sizeof(void *))
+#define TDM_RX_STAGE(idx) (&tdm##idx##_rx_stage)
+#else
+#define TDM_RX_STAGE_DEFINE(idx)
+#define TDM_RX_STAGE(idx) NULL
+#endif
+
 #define TDM_NRF_DEVICE(idx)                                                                        \
+	TDM_RX_STAGE_DEFINE(idx);                                                                  \
 	static tdm_ctrl_t tdm##idx##data;                                                          \
 	static struct tdm_buf tx_msgs##idx[CONFIG_I2S_NRF_TDM_TX_BLOCK_COUNT];                     \
 	static struct tdm_buf rx_msgs##idx[CONFIG_I2S_NRF_TDM_RX_BLOCK_COUNT];                     \
@@ -1338,6 +1651,8 @@ static DEVICE_API(i2s, tdm_nrf_drv_api) = {
 		.pclk_frequency = DT_PROP(PCLK_NODE(idx), clock_frequency),                        \
 		.p_reg = NRF_TDM##idx,                                                             \
 		.control_data = &tdm##idx##data,                                                   \
+		.rx_staging = TDM_RX_STAGE(idx),                                                   \
+		.max_dma_size = BIT_MASK(DT_PROP(TDM(idx), easydma_maxcnt_bits)),                  \
 		.mem_reg = DMM_DEV_TO_REG(TDM(idx)),                                               \
 	};                                                                                         \
 	static struct tdm_drv_data tdm_nrf_data##idx;                                              \
