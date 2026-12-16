@@ -187,8 +187,58 @@ static void pull_data(const struct device *dev)
 	}
 }
 
-static int spi_dw_validate_config(const struct device *dev,
-				  const struct spi_config *config)
+/*
+ * Return the current rate of the SSI input clock. Prefer the clock
+ * controller, which reports the live rate when the source clock is changed
+ * at runtime, and fall back to the static devicetree clock-frequency when
+ * there is no clock controller or it cannot report the rate.
+ */
+static uint32_t spi_dw_get_clock_rate(const struct device *dev)
+{
+	const struct spi_dw_config *info = dev->config;
+
+#if defined(CONFIG_CLOCK_CONTROL)
+	if (info->clk_dev != NULL) {
+		uint32_t rate = 0U;
+		int err = clock_control_get_rate(info->clk_dev, info->clk_id, &rate);
+
+		if ((err == 0) && (rate != 0U)) {
+			return rate;
+		}
+
+		LOG_DBG("(%s): Using clock-frequency, get_rate returned %d", dev->name, err);
+	}
+#endif
+
+	return info->clock_frequency;
+}
+
+/*
+ * Compute the BAUDR clock divider for the requested bus frequency. Round the
+ * divider up so the bus never runs faster than requested, and round it up to
+ * an even value since the hardware ignores bit 0 of SCKDV. Use 64-bit math
+ * so the rounding cannot overflow.
+ */
+static int spi_dw_compute_baudr(uint32_t clock_hz, uint32_t frequency, uint32_t *baudr)
+{
+	uint64_t sckdv;
+
+	if ((frequency == 0U) || (frequency > (clock_hz / DW_SPI_MIN_SCKDIV))) {
+		return -EINVAL;
+	}
+
+	sckdv = DIV_ROUND_UP((uint64_t)clock_hz, (uint64_t)frequency);
+	if (sckdv > DW_SPI_MAX_SCKDIV) {
+		return -EINVAL;
+	}
+
+	*baudr = ROUND_UP((uint32_t)sckdv, 2U);
+
+	return 0;
+}
+
+static int spi_dw_validate_config(const struct device *dev, const struct spi_config *config,
+				  uint32_t clock_hz)
 {
 	const struct spi_dw_config *info = dev->config;
 
@@ -242,8 +292,9 @@ static int spi_dw_validate_config(const struct device *dev,
 	/* return error if the expected bus frequency is
 	 * greater than half of the input core clock frequency
 	 */
-	if (config->frequency > (info->clock_frequency / DW_SPI_MIN_SCKDIV)) {
-		LOG_ERR("(%s): Invalid bus frequency", dev->name);
+	if (config->frequency > (clock_hz / DW_SPI_MIN_SCKDIV)) {
+		LOG_ERR("(%s): Invalid bus frequency %u Hz for clock %u Hz", dev->name,
+			config->frequency, clock_hz);
 		return -EINVAL;
 	}
 
@@ -255,19 +306,62 @@ static int spi_dw_configure(const struct device *dev,
 			    const struct spi_config *config)
 {
 	const struct spi_dw_config *info = dev->config;
+	bool peripheral = IS_ENABLED(CONFIG_SPI_PERIPHERAL) &&
+			  ((config->operation & SPI_OP_MODE_PERIPHERAL) != 0U);
+	uint32_t clock_hz;
+	uint32_t baudr = 0U;
 	uint32_t ctrlr0 = 0U;
 	int ret;
 
 	LOG_DBG("%p (prev %p)", config, spi->ctx.config);
 
 	if (spi_context_configured(&spi->ctx, config)) {
-		/* Nothing to do */
+		if (peripheral) {
+			/* Nothing to do */
+			return 0;
+		}
+
+		clock_hz = spi_dw_get_clock_rate(dev);
+		if (clock_hz == spi->clock_frequency) {
+			/* Nothing to do */
+			return 0;
+		}
+
+		/*
+		 * The input clock rate changed since the last configuration,
+		 * so only the clock divider needs to be updated. The SSI is
+		 * already disabled by the caller.
+		 */
+		ret = spi_dw_compute_baudr(clock_hz, config->frequency, &baudr);
+		if (ret != 0) {
+			LOG_ERR("(%s): Invalid bus frequency %u Hz for clock %u Hz", dev->name,
+				config->frequency, clock_hz);
+			return ret;
+		}
+
+		write_baudr(dev, baudr);
+		spi->clock_frequency = clock_hz;
+
+		LOG_DBG("Input clock changed to %uHz: freq %uHz (div = %u)", clock_hz,
+			config->frequency, baudr);
+
 		return 0;
 	}
 
-	ret = spi_dw_validate_config(dev, config);
+	clock_hz = spi_dw_get_clock_rate(dev);
+
+	ret = spi_dw_validate_config(dev, config, clock_hz);
 	if (ret != 0) {
 		return ret;
+	}
+
+	if (!peripheral) {
+		ret = spi_dw_compute_baudr(clock_hz, config->frequency, &baudr);
+		if (ret != 0) {
+			LOG_ERR("(%s): Invalid bus frequency %u Hz for clock %u Hz", dev->name,
+				config->frequency, clock_hz);
+			return ret;
+		}
 	}
 
 	/* Word size */
@@ -329,8 +423,8 @@ static int spi_dw_configure(const struct device *dev,
 
 	if (!spi_dw_is_peripheral(spi)) {
 		/* Baud rate and peripheral select, for controller only */
-		write_baudr(dev, SPI_DW_CLK_DIVIDER(info->clock_frequency,
-						    config->frequency));
+		write_baudr(dev, baudr);
+		spi->clock_frequency = clock_hz;
 	}
 
 	if (spi_dw_is_peripheral(spi)) {
@@ -348,19 +442,13 @@ static int spi_dw_configure(const struct device *dev,
 				SPI_FRAME_FORMAT_TI) ? "TI" : "Motorola");
 	} else {
 		LOG_DBG("Installed controller config %p: freq %uHz (div = %u),"
-				" ws/dfs %u/%u, mode %u/%u/%u, frf %s, peripheral %u",
-				config, config->frequency,
-				SPI_DW_CLK_DIVIDER(info->clock_frequency, config->frequency),
-				SPI_WORD_SIZE_GET(config->operation), spi->dfs,
-				(SPI_MODE_GET(config->operation) &
-				SPI_MODE_CPOL) ? 1 : 0,
-				(SPI_MODE_GET(config->operation) &
-				SPI_MODE_CPHA) ? 1 : 0,
-				(SPI_MODE_GET(config->operation) &
-				SPI_MODE_LOOP) ? 1 : 0,
-				(config->operation &
-				SPI_FRAME_FORMAT_TI) ? "TI" : "Motorola",
-				config->peripheral);
+			" ws/dfs %u/%u, mode %u/%u/%u, frf %s, peripheral %u",
+			config, config->frequency, baudr, SPI_WORD_SIZE_GET(config->operation),
+			spi->dfs, (SPI_MODE_GET(config->operation) & SPI_MODE_CPOL) ? 1 : 0,
+			(SPI_MODE_GET(config->operation) & SPI_MODE_CPHA) ? 1 : 0,
+			(SPI_MODE_GET(config->operation) & SPI_MODE_LOOP) ? 1 : 0,
+			(config->operation & SPI_FRAME_FORMAT_TI) ? "TI" : "Motorola",
+			config->peripheral);
 	}
 
 	return 0;

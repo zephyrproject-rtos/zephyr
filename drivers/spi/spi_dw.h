@@ -65,6 +65,7 @@ struct spi_dw_config {
 struct spi_dw_data {
 	DEVICE_MMIO_RAM;
 	struct spi_context ctx;
+	uint32_t clock_frequency; /* input clock rate used for BAUDR */
 #if !DT_ANY_INST_PROP_STATUS_OKAY(aux_reg)
 	uint32_t version;	/* ssi comp version */
 #endif
