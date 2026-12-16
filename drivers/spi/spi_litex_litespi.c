@@ -100,10 +100,10 @@ static bool spi_litex_set_mode(const struct device *dev, const struct spi_config
 	if (dev_config->phy_mode_addr != 0U) {
 		switch (config->operation & (SPI_MODE_CPOL | SPI_MODE_CPHA)) {
 		case 0:
-			sys_write8(SPI_LITEX_SPI_MODE_0, dev_config->phy_mode_addr);
+			sys_write32(SPI_LITEX_SPI_MODE_0, dev_config->phy_mode_addr);
 			return true;
 		case SPI_MODE_CPOL | SPI_MODE_CPHA:
-			sys_write8(SPI_LITEX_SPI_MODE_3, dev_config->phy_mode_addr);
+			sys_write32(SPI_LITEX_SPI_MODE_3, dev_config->phy_mode_addr);
 			return true;
 		default:
 			return false;
@@ -246,21 +246,21 @@ static int spi_litex_xfer(const struct device *dev, const struct spi_config *con
 	sys_write32(BIT(config->peripheral), dev_config->master_cs_addr);
 
 	/* Flush RX buffer */
-	while ((sys_read8(dev_config->master_status_addr) &
-		BIT(SPIFLASH_MASTER_STATUS_RX_READY_OFFSET))) {
+	while (sys_test_bit(dev_config->master_status_addr,
+			    SPIFLASH_MASTER_STATUS_RX_READY_OFFSET) != 0) {
 		rxd = sys_read32(dev_config->master_rxtx_addr);
 		LOG_DBG("flushed rxd: 0x%x", rxd);
 	}
 
-	while (!(sys_read8(dev_config->master_status_addr) &
-		 BIT(SPIFLASH_MASTER_STATUS_TX_READY_OFFSET))) {
+	while (sys_test_bit(dev_config->master_status_addr,
+			    SPIFLASH_MASTER_STATUS_TX_READY_OFFSET) == 0) {
 		(void)sys_read32(dev_config->master_rxtx_addr);
 	}
 
 #if SPI_LITEX_ANY_HAS_IRQ
 	if (SPI_LITEX_HAS_IRQ) {
-		sys_write8(BIT(0), dev_config->master_ev_pending_addr);
-		sys_write8(BIT(0), dev_config->master_ev_enable_addr);
+		sys_write32(BIT(0), dev_config->master_ev_pending_addr);
+		sys_write32(BIT(0), dev_config->master_ev_enable_addr);
 
 		spi_litex_spi_do_tx(dev);
 
@@ -271,8 +271,8 @@ static int spi_litex_xfer(const struct device *dev, const struct spi_config *con
 	do {
 		spi_litex_spi_do_tx(dev);
 
-		while (!(sys_read8(dev_config->master_status_addr) &
-			 BIT(SPIFLASH_MASTER_STATUS_RX_READY_OFFSET))) {
+		while (sys_test_bit(dev_config->master_status_addr,
+				    SPIFLASH_MASTER_STATUS_RX_READY_OFFSET) == 0) {
 			/* Wait for RX data */
 		}
 
@@ -379,16 +379,16 @@ static void spi_litex_irq_handler(const struct device *dev)
 	const struct spi_litex_dev_config *dev_config = dev->config;
 	struct spi_context *ctx = &data->ctx;
 
-	if (sys_read8(dev_config->master_ev_pending_addr) & BIT(0)) {
+	if (sys_test_bit(dev_config->master_ev_pending_addr, 0) != 0) {
 		spi_litex_spi_do_rx(dev);
 
 		/* ack reader irq */
-		sys_write8(BIT(0), dev_config->master_ev_pending_addr);
+		sys_write32(BIT(0), dev_config->master_ev_pending_addr);
 
 		if (spi_context_tx_on(ctx) || spi_context_rx_on(ctx)) {
 			spi_litex_spi_do_tx(dev);
 		} else {
-			sys_write8(0, dev_config->master_ev_enable_addr);
+			sys_write32(0, dev_config->master_ev_enable_addr);
 
 			if ((ctx->config->operation & SPI_HOLD_ON_CS) == 0) {
 				sys_write32(0, dev_config->master_cs_addr);
