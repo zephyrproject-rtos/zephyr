@@ -41,20 +41,16 @@ struct i2c_litex_cfg {
 
 static inline void set_bit(uint32_t addr, uint32_t bit, uint32_t val)
 {
-	uint32_t mask = BIT(bit);
-
 	if (val) {
-		sys_write8(sys_read8(addr) | mask, addr);
+		sys_set_bit(addr, bit);
 	} else {
-		sys_write8(sys_read8(addr) & ~mask, addr);
+		sys_clear_bit(addr, bit);
 	}
 }
 
 static inline int get_bit(uint32_t addr, uint32_t bit)
 {
-	uint32_t mask = BIT(bit);
-
-	return !!(sys_read8(addr) & mask);
+	return sys_test_bit(addr, bit) != 0;
 }
 
 static void i2c_litex_bitbang_set_scl(void *context, int state)
@@ -97,7 +93,7 @@ static int i2c_litex_init(const struct device *dev)
 	struct i2c_bitbang *bitbang = GET_I2C_BITBANG(dev);
 	int ret;
 
-	sys_write8(sys_read8(config->write_addr) | HIGH_STATE_ON_I2C_LINES, config->write_addr);
+	sys_set_bits(config->write_addr, HIGH_STATE_ON_I2C_LINES);
 	i2c_bitbang_init(bitbang, &i2c_litex_bitbang_io, (void *)config);
 
 	ret = i2c_bitbang_configure(bitbang,
