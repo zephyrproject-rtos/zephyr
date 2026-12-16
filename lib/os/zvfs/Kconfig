@@ -86,14 +86,16 @@ config ZVFS_POLL_MAX
 
 config ZVFS_POLL_EXTRA_EVENTS
 	int
+	default ZVFS_POLL_MAX if NET_SOCKETS_ZEROCOPY
 	default NET_SOCKETS_TLS_MAX_CONTEXTS if NET_SOCKETS_ENABLE_DTLS && MBEDTLS_SSL_SRV_C
 	default 0
 	help
 	  Number of k_poll_event entries zvfs_poll() has room for beyond one
 	  per descriptor, for the descriptors whose poll() takes a second
-	  entry, such as DTLS server sockets. At most CONFIG_ZVFS_POLL_MAX of
-	  them are used, each one more struct k_poll_event on the stack of
-	  each poll() and select() caller.
+	  entry, such as DTLS server sockets and sockets with an error
+	  queue. At most CONFIG_ZVFS_POLL_MAX of them are used, each one
+	  more struct k_poll_event on the stack of each poll() and select()
+	  caller.
 
 config ZVFS_SELECT
 	bool "ZVFS select"
