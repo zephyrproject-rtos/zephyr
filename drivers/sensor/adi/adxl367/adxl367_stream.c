@@ -33,6 +33,56 @@ static void adxl367_irq_en_cb(struct rtio *r, const struct rtio_sqe *sqe, int re
 	gpio_pin_interrupt_configure_dt(&cfg->interrupt, GPIO_INT_EDGE_TO_ACTIVE);
 }
 
+static void adxl367_prep_write(const struct device *dev, struct rtio_sqe *sqe, uint8_t reg,
+			       uint8_t val)
+{
+	const struct adxl367_dev_config *cfg = dev->config;
+	struct adxl367_data *data = dev->data;
+
+	if (cfg->is_i2c) {
+		const uint8_t buf[2] = {reg, val};
+
+		rtio_sqe_prep_tiny_write(sqe, data->iodev, RTIO_PRIO_NORM, buf, sizeof(buf), NULL);
+	} else {
+		const uint8_t buf[3] = {ADXL367_SPI_WRITE_REG, reg, val};
+
+		rtio_sqe_prep_tiny_write(sqe, data->iodev, RTIO_PRIO_NORM, buf, sizeof(buf), NULL);
+	}
+}
+
+/*
+ * Prepare a transaction made of a command write followed by a read. A NULL @p reg
+ * selects the FIFO data port, otherwise the register at @p *reg is read.
+ */
+static void adxl367_prep_read(const struct device *dev, struct rtio_sqe *write_sqe,
+			      struct rtio_sqe *read_sqe, const uint8_t *reg, uint8_t *buf,
+			      size_t len, void *userdata)
+{
+	const struct adxl367_dev_config *cfg = dev->config;
+	struct adxl367_data *data = dev->data;
+
+	if (cfg->is_i2c) {
+		const uint8_t cmd = (reg == NULL) ? ADXL367_I2C_FIFO_DATA : *reg;
+
+		rtio_sqe_prep_tiny_write(write_sqe, data->iodev, RTIO_PRIO_NORM, &cmd, 1, NULL);
+	} else if (reg == NULL) {
+		const uint8_t cmd = ADXL367_SPI_READ_FIFO;
+
+		rtio_sqe_prep_tiny_write(write_sqe, data->iodev, RTIO_PRIO_NORM, &cmd, 1, NULL);
+	} else {
+		const uint8_t cmd[2] = {ADXL367_SPI_READ_REG, *reg};
+
+		rtio_sqe_prep_tiny_write(write_sqe, data->iodev, RTIO_PRIO_NORM, cmd, 2, NULL);
+	}
+
+	write_sqe->flags = RTIO_SQE_TRANSACTION;
+	rtio_sqe_prep_read(read_sqe, data->iodev, RTIO_PRIO_NORM, buf, len, userdata);
+	read_sqe->flags = RTIO_SQE_CHAINED;
+	if (cfg->is_i2c) {
+		read_sqe->iodev_flags |= RTIO_IODEV_I2C_STOP | RTIO_IODEV_I2C_RESTART;
+	}
+}
+
 static void adxl367_fifo_flush_rtio(const struct device *dev)
 {
 	struct adxl367_data *data = dev->data;
@@ -42,21 +92,19 @@ static void adxl367_fifo_flush_rtio(const struct device *dev)
 	pow_reg |= FIELD_PREP(ADXL367_POWER_CTL_MEASURE_MSK, ADXL367_STANDBY);
 
 	struct rtio_sqe *sqe = rtio_sqe_acquire(data->rtio_ctx);
-	const uint8_t reg_addr_w[3] = {ADXL367_SPI_WRITE_REG, ADXL367_POWER_CTL, pow_reg};
 
-	rtio_sqe_prep_tiny_write(sqe, data->iodev, RTIO_PRIO_NORM, reg_addr_w, 3, NULL);
-
-	sqe = rtio_sqe_acquire(data->rtio_ctx);
-	const uint8_t reg_addr_w2[3] = {ADXL367_SPI_WRITE_REG, ADXL367_FIFO_CONTROL,
-		FIELD_PREP(ADXL367_FIFO_CONTROL_FIFO_MODE_MSK, ADXL367_FIFO_DISABLED)};
-
-	rtio_sqe_prep_tiny_write(sqe, data->iodev, RTIO_PRIO_NORM, reg_addr_w2, 3, NULL);
+	adxl367_prep_write(dev, sqe, ADXL367_POWER_CTL, pow_reg);
 
 	sqe = rtio_sqe_acquire(data->rtio_ctx);
-	const uint8_t reg_addr_w3[3] = {ADXL367_SPI_WRITE_REG, ADXL367_FIFO_CONTROL,
-		FIELD_PREP(ADXL367_FIFO_CONTROL_FIFO_MODE_MSK, data->fifo_config.fifo_mode)};
 
-	rtio_sqe_prep_tiny_write(sqe, data->iodev, RTIO_PRIO_NORM, reg_addr_w3, 3, NULL);
+	adxl367_prep_write(dev, sqe, ADXL367_FIFO_CONTROL,
+			   FIELD_PREP(ADXL367_FIFO_CONTROL_FIFO_MODE_MSK, ADXL367_FIFO_DISABLED));
+
+	sqe = rtio_sqe_acquire(data->rtio_ctx);
+
+	adxl367_prep_write(dev, sqe, ADXL367_FIFO_CONTROL,
+			   FIELD_PREP(ADXL367_FIFO_CONTROL_FIFO_MODE_MSK,
+				      data->fifo_config.fifo_mode));
 
 	pow_reg = data->pwr_reg;
 
@@ -65,9 +113,8 @@ static void adxl367_fifo_flush_rtio(const struct device *dev)
 
 	sqe = rtio_sqe_acquire(data->rtio_ctx);
 	struct rtio_sqe *complete_op = rtio_sqe_acquire(data->rtio_ctx);
-	const uint8_t reg_addr_w4[3] = {ADXL367_SPI_WRITE_REG, ADXL367_POWER_CTL, pow_reg};
 
-	rtio_sqe_prep_tiny_write(sqe, data->iodev, RTIO_PRIO_NORM, reg_addr_w4, 3, NULL);
+	adxl367_prep_write(dev, sqe, ADXL367_POWER_CTL, pow_reg);
 	sqe->flags |= RTIO_SQE_CHAINED;
 	rtio_sqe_prep_callback(complete_op, adxl367_irq_en_cb, (void *)dev, NULL);
 	rtio_submit(data->rtio_ctx, 0);
@@ -399,16 +446,34 @@ static void adxl367_process_fifo_samples_cb(struct rtio *r, const struct rtio_sq
 	/* Setup new rtio chain to read the fifo data and report then check the
 	 * result
 	 */
-	struct rtio_sqe *write_fifo_addr = rtio_sqe_acquire(data->rtio_ctx);
-	struct rtio_sqe *read_fifo_data = rtio_sqe_acquire(data->rtio_ctx);
-	struct rtio_sqe *complete_op = rtio_sqe_acquire(data->rtio_ctx);
-	const uint8_t reg_addr = ADXL367_SPI_READ_FIFO;
 
-	rtio_sqe_prep_tiny_write(write_fifo_addr, data->iodev, RTIO_PRIO_NORM, &reg_addr, 1, NULL);
-	write_fifo_addr->flags = RTIO_SQE_TRANSACTION;
-	rtio_sqe_prep_read(read_fifo_data, data->iodev, RTIO_PRIO_NORM, read_buf, read_len,
-			   current_sqe);
-	read_fifo_data->flags = RTIO_SQE_CHAINED;
+	const size_t chunk_max = cfg->is_i2c ?
+		(ADXL367_I2C_MAX_READ_LEN / packet_size) * packet_size : read_len;
+	size_t offset = 0;
+
+	do {
+		struct rtio_sqe *write_fifo_addr = rtio_sqe_acquire(data->rtio_ctx);
+		struct rtio_sqe *read_fifo_data = rtio_sqe_acquire(data->rtio_ctx);
+		size_t len = MIN(read_len - offset, chunk_max);
+
+		if ((write_fifo_addr == NULL) || (read_fifo_data == NULL)) {
+			rtio_sqe_drop_all(data->rtio_ctx);
+			adxl367_sqe_done(cfg, current_sqe, -ENOMEM);
+			return;
+		}
+
+		adxl367_prep_read(dev, write_fifo_addr, read_fifo_data, NULL, read_buf + offset,
+				  len, current_sqe);
+		offset += len;
+	} while (offset < read_len);
+
+	struct rtio_sqe *complete_op = rtio_sqe_acquire(data->rtio_ctx);
+
+	if (complete_op == NULL) {
+		rtio_sqe_drop_all(data->rtio_ctx);
+		adxl367_sqe_done(cfg, current_sqe, -ENOMEM);
+		return;
+	}
 	rtio_sqe_prep_callback(complete_op, adxl367_fifo_read_cb, (void *)dev, current_sqe);
 
 	rtio_submit(data->rtio_ctx, 0);
@@ -532,13 +597,10 @@ static void adxl367_process_status_cb(struct rtio *r, const struct rtio_sqe *sqe
 	struct rtio_sqe *write_fifo_addr = rtio_sqe_acquire(data->rtio_ctx);
 	struct rtio_sqe *read_fifo_data = rtio_sqe_acquire(data->rtio_ctx);
 	struct rtio_sqe *complete_op = rtio_sqe_acquire(data->rtio_ctx);
-	const uint8_t reg[2] = {ADXL367_SPI_READ_REG, ADXL367_FIFO_ENTRIES_L};
+	const uint8_t reg = ADXL367_FIFO_ENTRIES_L;
 
-	rtio_sqe_prep_tiny_write(write_fifo_addr, data->iodev, RTIO_PRIO_NORM, reg, 2, NULL);
-	write_fifo_addr->flags = RTIO_SQE_TRANSACTION;
-	rtio_sqe_prep_read(read_fifo_data, data->iodev, RTIO_PRIO_NORM, data->fifo_ent, 2,
-						current_sqe);
-	read_fifo_data->flags = RTIO_SQE_CHAINED;
+	adxl367_prep_read(dev, write_fifo_addr, read_fifo_data, &reg, data->fifo_ent, 2,
+			  current_sqe);
 	rtio_sqe_prep_callback(complete_op, adxl367_process_fifo_samples_cb, (void *)dev,
 							current_sqe);
 
@@ -566,12 +628,9 @@ void adxl367_stream_irq_handler(const struct device *dev)
 	struct rtio_sqe *write_status_addr = rtio_sqe_acquire(data->rtio_ctx);
 	struct rtio_sqe *read_status_reg = rtio_sqe_acquire(data->rtio_ctx);
 	struct rtio_sqe *check_status_reg = rtio_sqe_acquire(data->rtio_ctx);
-	const uint8_t reg[2] = {ADXL367_SPI_READ_REG, ADXL367_STATUS};
+	const uint8_t reg = ADXL367_STATUS;
 
-	rtio_sqe_prep_tiny_write(write_status_addr, data->iodev, RTIO_PRIO_NORM, reg, 2, NULL);
-	write_status_addr->flags = RTIO_SQE_TRANSACTION;
-	rtio_sqe_prep_read(read_status_reg, data->iodev, RTIO_PRIO_NORM, &data->status, 1, NULL);
-	read_status_reg->flags = RTIO_SQE_CHAINED;
+	adxl367_prep_read(dev, write_status_addr, read_status_reg, &reg, &data->status, 1, NULL);
 	rtio_sqe_prep_callback(check_status_reg, adxl367_process_status_cb, (void *)dev, NULL);
 	rtio_submit(data->rtio_ctx, 0);
 }
