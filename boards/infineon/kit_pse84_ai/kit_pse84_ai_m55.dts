@@ -91,10 +91,9 @@ uart4: &scb4_uart {
 
 	clocks = <&peri1_group2_8bit_0>;
 	bus-width = <4>;
-	max-bus-freq = <50000000>;
+	max-bus-freq = <100000000>;
 	min-bus-freq = <400000>;
 	power-delay-ms = <1000>;
-	no-1-8-v;
 	status = "okay";
 
 	/* Wi-Fi configuration */
