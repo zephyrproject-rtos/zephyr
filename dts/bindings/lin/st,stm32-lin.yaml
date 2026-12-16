@@ -1,0 +1,39 @@
+# Copyright (c) 2026 Oleksii Mamontov <mamontov1@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  STM32 USART in LIN mode.
+
+  The LIN node is a separate node at the same address as the USART node
+  of the same instance, like the I2S and SPI nodes of the same SPI
+  instance. Only one of the two nodes may be enabled. The USART instance
+  must support LIN mode and the receiver timeout.
+
+  Example (the "lin1" node is defined in the SoC dtsi):
+
+    &lin1 {
+      pinctrl-0 = <&usart1_tx_pb6 &usart1_rx_pb7>;
+      pinctrl-names = "default";
+      bitrate = <19200>;
+      status = "okay";
+    };
+
+compatible: "st,stm32-lin"
+
+include: [lin-controller.yaml, pinctrl-device.yaml, reset-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
