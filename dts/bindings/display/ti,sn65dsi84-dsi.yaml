@@ -1,0 +1,31 @@
+# Copyright 2026 Ezurio
+# SPDX-License-Identifier: Apache-2.0
+
+title: TI SN65DSI84 MIPI DSI endpoint
+
+description: |
+  MIPI DSI endpoint of an SN65DSI84 bridge. This auxiliary node is a child
+  of the MIPI DSI host and is referenced by the bridge's I2C control node.
+
+compatible: "ti,sn65dsi84-dsi"
+
+include: mipi-dsi-device.yaml
+
+properties:
+  data-lanes:
+    enum: [1, 2, 3, 4]
+    description: Number of DSI data lanes used by the bridge.
+
+  pixel-format:
+    enum: [0]
+    description: DSI pixel format; only MIPI_DSI_PIXFMT_RGB888 is supported.
+
+  dsi-hs-clock-frequency:
+    type: int
+    required: true
+    min: 40000000
+    max: 500000000
+    description: |
+      Actual D-PHY clock-lane HS frequency at the bridge input, in Hz. This
+      is half the per-lane data bit rate and must match the clock produced by
+      the MIPI DSI host.
