@@ -24,6 +24,7 @@ tests:
       - nrf7120dk/nrf7120e/cpuapp
       - frdm_mcxe247@w25q64
       - frdm_mcxe31b@w25q64
+      - frdm_mcxe32b@w25q64/mcxe32b/cpu0
       - b_u585i_iot02a
       - stm32h573i_dk
       - stm32h5f5j_dk
