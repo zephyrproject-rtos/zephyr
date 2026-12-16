@@ -1002,13 +1002,13 @@ union log_msg_generic *z_log_msg_claim_oldest(k_timeout_t *backoff)
 		}
 
 		(*chosen).msg = NULL;
-	}
 
-	if (t_min < prev_timestamp) {
-		atomic_inc(&unordered_cnt);
-	}
+		if (t_min < prev_timestamp) {
+			atomic_inc(&unordered_cnt);
+		}
 
-	prev_timestamp = t_min;
+		prev_timestamp = t_min;
+	}
 
 	return msg;
 }

@@ -229,6 +229,49 @@ ZTEST(log_link_order, test_zero_buf_links_omit_mpsc_pbuf)
 	zassert_false(z_log_msg_pending());
 }
 
+extern void unordered_notify(void);
+
+ZTEST(log_link_order, test_empty_claim_does_not_mark_unordered)
+{
+	struct log_msg msg = { 0 };
+	union log_msg_generic *claimed;
+	k_timeout_t backoff;
+
+	/*
+	 * Reset both prev_timestamp and unordered_cnt regardless of test order:
+	 * drain pending messages, claim a timestamp-0 message so the warning
+	 * emitted by unordered_notify() at timestamp 0 is not counted unordered.
+	 */
+	while ((claimed = z_log_msg_claim(&backoff)) != NULL) {
+		z_log_msg_free(claimed);
+	}
+	msg.hdr.desc.type = Z_LOG_MSG_LOG;
+	msg.hdr.timestamp = 0;
+	z_log_msg_enqueue(&mock_link2, &msg, sizeof(msg));
+	CHECK_MSG(0);
+
+	unordered_notify();
+	while ((claimed = z_log_msg_claim(&backoff)) != NULL) {
+		z_log_msg_free(claimed);
+	}
+
+	msg.hdr.timestamp = 100;
+	z_log_msg_enqueue(&mock_link2, &msg, sizeof(msg));
+	CHECK_MSG(100);
+
+	/* Empty claim must leave prev_timestamp at 100, not UINT64_MAX. */
+	CHECK_MSG(-1);
+
+	msg.hdr.timestamp = 101;
+	z_log_msg_enqueue(&mock_link2, &msg, sizeof(msg));
+	CHECK_MSG(101);
+	CHECK_MSG(-1);
+
+	k_sleep(K_MSEC(CONFIG_LOG_FAILURE_REPORT_PERIOD + 1));
+	zassert_false(log_process());
+	CHECK_MSG(-1);
+}
+
 static void before(void *data)
 {
 	ARG_UNUSED(data);
