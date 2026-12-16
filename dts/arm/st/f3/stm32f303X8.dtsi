@@ -46,3 +46,7 @@
 /delete-node/ &spi2;
 
 /delete-node/ &spi3;
+
+/delete-node/ &i2s2;
+
+/delete-node/ &i2s3;
