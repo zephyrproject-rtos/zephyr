@@ -4035,10 +4035,10 @@ Linker Scripts:
 Linters and Static Analyzers:
   status: maintained
   maintainers:
-    - keith-zephyr
-  collaborators:
     - nashif
+  collaborators:
     - kartben
+    - keith-zephyr
     - pdgendt
     - kylebonnici
   files:
