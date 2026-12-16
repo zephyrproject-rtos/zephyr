@@ -1095,7 +1095,8 @@ static int bdma_stm32_get_status(const struct device *dev,
 	}
 
 	channel = &config->channels[id];
-	stat->pending_length = LL_BDMA_GetDataLength(bdma, bdma_stm32_id_to_channel(id));
+	stat->pending_length = LL_BDMA_GetDataLength(bdma, bdma_stm32_id_to_channel(id)) *
+			       channel->src_size;
 	stat->dir = channel->direction;
 	stat->busy = channel->busy;
 
