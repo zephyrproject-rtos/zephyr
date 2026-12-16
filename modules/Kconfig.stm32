@@ -1000,6 +1000,27 @@ config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_RNG
 	  Keep this config disabled unless you want to bypass Zephyr
 	  entropy driver.
 
+config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_PM
+	bool "STM32 PSA crypto drivers PM suspend/resume"
+	default n if PM
+	default y
+	help
+	  When enabled, the PSA Crypto drivers rely on PM suspend/resume
+	  handlers to preserve the drivers hardware state when system
+	  enters a low power state where such hardware state may be lost.
+
+	  When disabled, drivers hardware context is saved/restored on
+	  PSA Crypto API function exit/entry to prevent it is lost due
+	  to a PM transition between PSA Crypto API function calls.
+
+	  Current crypto driver integration in TF PSA Crypto module does
+	  not provide any driver suspend/resume hooks, hence the feature is
+	  default disabled when CONFIG_PM is enabled.
+
+	  For performance reasons, to prevent saving/restoring hardware
+	  contexts if not needed, this configuration symbol is enabled
+	  when CONFIG_PM is disabled.
+
 endif # USE_HAL_STM32_PSA_CRYPTO_DRIVERS
 
 endif # HAS_STM32CUBE
