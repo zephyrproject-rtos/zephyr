@@ -19,6 +19,7 @@
 #include <zephyr/linker/section_tags.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
+#include <zephyr/pm/policy.h>
 #include <zephyr/sys/reboot.h>
 #include <zephyr/sys/util.h>
 
@@ -182,7 +183,22 @@ void soc_early_init_hook(void)
 #ifdef CONFIG_NXP_NEUTRON
 	soc_neutron_init();
 #endif
+
+	/*
+	 * A POST_KERNEL driver can block on I2C before the VBAT LPTMR is
+	 * initialized. Even Wait uses the timer companion before pm_state_set().
+	 * Allow normal CPU idle but defer system PM until device init completes.
+	 */
+	pm_policy_state_all_lock_get();
 }
+
+#ifdef CONFIG_SOC_LATE_INIT_HOOK
+void soc_late_init_hook(void)
+{
+	/* All POST_KERNEL initializers have returned. Keep any driver locks. */
+	pm_policy_state_all_lock_put();
+}
+#endif
 
 #ifdef CONFIG_NXP_IMXRT_BOOT_HEADER
 #include "xspi_nor_boot.h"
