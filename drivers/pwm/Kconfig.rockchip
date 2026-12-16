@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config PWM_ROCKCHIP
+	bool "Rockchip RK3588 PWM driver"
+	default y
+	depends on DT_HAS_ROCKCHIP_RK3588_PWM_ENABLED
+	select PINCTRL
+	help
+	  Enable the PWM driver for the Rockchip RK3588 v3 PWM controller.
