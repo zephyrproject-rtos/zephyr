@@ -12,6 +12,7 @@ config TI_GSC
 config SOC_GSC_POLICY
 	bool "Apply the GSC protection policy from devicetree"
 	depends on TI_GSC
+	select SOC_EARLY_INIT_HOOK
 	help
 	  Apply the ti,am13-gsc policy properties (flash write protection, hide protection,
 	  privilege attributes, lock and commit). Any failure stops the policy and returns its
