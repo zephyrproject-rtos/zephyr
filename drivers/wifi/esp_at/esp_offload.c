@@ -739,7 +739,9 @@ void esp_close_work(struct k_work *work)
 	if (old_flags & ESP_SOCK_CLOSE_PENDING) {
 		k_mutex_lock(&sock->lock, K_FOREVER);
 		if (sock->recv_cb) {
-			sock->recv_cb(sock->context, NULL, NULL, NULL, 0,
+			int status = esp_socket_type(sock) == NET_SOCK_STREAM ? 0 : -ENOTCONN;
+
+			sock->recv_cb(sock->context, NULL, NULL, NULL, status,
 				      sock->recv_user_data);
 			k_sem_give(&sock->sem_data_ready);
 		}

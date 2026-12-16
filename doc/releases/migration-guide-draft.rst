@@ -1569,7 +1569,8 @@ Networking
   is returned first. With ``ZSOCK_MSG_PEEK`` it leaves the error set and reports it only if it is
   a blocking call. Of several threads blocked in :c:func:`zsock_recv`, one gets the error. If
   another thread reads the error first, a blocking :c:func:`zsock_recv` waits for the rest of its
-  timeout.
+  timeout. When the ESP-AT driver reports a closed link on such a socket, :c:func:`zsock_poll`
+  returns ``POLLERR``, and ``SO_ERROR`` is ``ENOTCONN``.
 
 * With :kconfig:option:`CONFIG_NET_SOCKETS_ENABLE_DTLS` and
   :kconfig:option:`CONFIG_MBEDTLS_SSL_SRV_C` enabled, :c:func:`zsock_poll` now has room for one
