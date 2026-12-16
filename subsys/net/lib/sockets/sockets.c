@@ -501,6 +501,10 @@ static void zsock_received_cb(struct net_context *ctx,
 {
 	struct k_mutex *lock;
 
+	if (pkt == NULL && status >= 0 && net_context_get_type(ctx) != SOCK_STREAM) {
+		return;
+	}
+
 	lock = zsock_recv_lock(ctx);
 
 	if (!net_context_is_used(ctx) || (pkt != NULL && sock_is_eof(ctx))) {
@@ -520,7 +524,15 @@ static void zsock_received_cb(struct net_context *ctx,
 		user_data);
 
 	if (status < 0) {
-		zsock_set_error(ctx, -status, false);
+		zsock_set_error(ctx, -status,
+				pkt == NULL && net_context_get_type(ctx) != SOCK_STREAM);
+	}
+
+	if (pkt == NULL && net_context_get_type(ctx) != SOCK_STREAM) {
+		k_fifo_cancel_wait(&ctx->recv_q);
+		(void)k_condvar_broadcast(&ctx->cond.recv);
+		(void)k_mutex_unlock(lock);
+		return;
 	}
 
 	/* if pkt is NULL, EOF */
@@ -1611,8 +1623,17 @@ static inline ssize_t zsock_recv_dgram(struct net_context *ctx,
 				return 0;
 			}
 
+			if (sock_is_error(ctx)) {
+				errno = sock_get_error(ctx);
+				return -1;
+			}
+
 			ret = zsock_wait_data(ctx, &timeout);
-			if (ret < 0) {
+			if (ret < 0 && k_fifo_is_empty(&ctx->recv_q)) {
+				if (sock_is_eof(ctx) && ret != -EINTR) {
+					return 0;
+				}
+
 				errno = -ret;
 				return -1;
 			}
