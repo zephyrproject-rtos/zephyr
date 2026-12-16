@@ -19,6 +19,7 @@
 #include <zephyr/llext/buf_loader.h>
 #include <zephyr/llext/fs_loader.h>
 #include <zephyr/llext/semihost_loader.h>
+#include <zephyr/arch/common/semihost.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/sys/libc-hooks.h>
@@ -718,6 +719,31 @@ ZTEST(llext, test_failed_load_does_not_leak_memory)
 	llext_unload(&ext);
 }
 
+static size_t hello_world_shdr_end(void)
+{
+	const elf_ehdr_t *hdr = (const elf_ehdr_t *)hello_world_ext;
+
+	return hdr->e_shoff + (size_t)hdr->e_shnum * hdr->e_shentsize;
+}
+
+ZTEST(llext, test_truncated_section_headers)
+{
+	size_t shdr_end = hello_world_shdr_end();
+	struct llext_load_param ldr_parm = LLEXT_LOAD_PARAM_DEFAULT;
+	struct llext *ext = NULL;
+	int res;
+
+	zassert_true(shdr_end <= sizeof(hello_world_ext), "section headers outside the file");
+
+	/* Cut the last byte of the section header table */
+	struct llext_buf_loader buf_loader = LLEXT_BUF_LOADER(hello_world_ext, shdr_end - 1U);
+
+	res = llext_load(&buf_loader.loader, "truncated_shdr", &ext, &ldr_parm);
+	zassert_equal(res, -EINVAL, "truncated section headers should fail with -EINVAL, got %d",
+		      res);
+	zassert_is_null(ext, "ext should be NULL after a failed load");
+}
+
 #if defined(CONFIG_LLEXT_STORAGE_WRITABLE)
 static LLEXT_CONST uint8_t find_section_ext[] LLEXT_SECT ELF_ALIGN = {
 	#include "find_section.inc"
@@ -922,6 +948,31 @@ ZTEST(llext, test_semihost_loader)
 	llext_bootstrap(ext, test_entry_fn, NULL);
 
 	llext_unload(&ext);
+}
+
+ZTEST(llext, test_semihost_truncated_section_headers)
+{
+	static const char path[] = "llext/truncated_shdr.llext";
+	size_t shdr_end = hello_world_shdr_end();
+	struct llext_semihost_loader sh_loader = LLEXT_SEMIHOST_LOADER(path);
+	struct llext_load_param ldr_parm = LLEXT_LOAD_PARAM_DEFAULT;
+	struct llext *ext = NULL;
+	long fd;
+	int res;
+
+	zassert_true(shdr_end <= sizeof(hello_world_ext), "section headers outside the file");
+
+	long len = (long)shdr_end - 1L;
+
+	/* Write a copy that misses the last byte of the section header table */
+	fd = semihost_open(path, SEMIHOST_OPEN_WB);
+	zassert_true(fd >= 0, "cannot create %s (%ld)", path, fd);
+	zassert_ok(semihost_write(fd, hello_world_ext, len), "write failed");
+	zassert_ok(semihost_close(fd), "close failed");
+
+	res = llext_load(&sh_loader.loader, "semihost_truncated_shdr", &ext, &ldr_parm);
+	zassert_equal(res, -EIO, "truncated section headers should fail with -EIO, got %d", res);
+	zassert_is_null(ext, "ext should be NULL after a failed load");
 }
 #endif /* defined(CONFIG_LLEXT_SEMIHOST_LOADER) */
 
