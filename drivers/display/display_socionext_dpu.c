@@ -20,8 +20,6 @@ LOG_MODULE_REGISTER(display_socionext_dpu, CONFIG_DISPLAY_LOG_LEVEL);
 
 #define DPU_FB_PITCH_ALIGN (32U)
 
-static const uint32_t dpu_supported_fmts =
-	PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_RGB_888 | PIXEL_FORMAT_ARGB_8888;
 static const pixel_format_t dpu_supported_pixel_formats[] = {
 	PIXEL_FORMAT_RGB_565,
 	PIXEL_FORMAT_RGB_888,
@@ -168,11 +166,6 @@ static int dpu_set_pixel_format(const struct device *dev,
 	const struct dpu_config *config = dev->config;
 	struct dpu_data *data = dev->data;
 
-	if (!(pixel_format & dpu_supported_fmts)) {
-		LOG_ERR("Unsupported pixel format");
-		return -ENOTSUP;
-	}
-
 	switch (pixel_format) {
 	case PIXEL_FORMAT_RGB_565:
 		data->rgb_format = kDPU_PixelFormatRGB565;
@@ -187,6 +180,7 @@ static int dpu_set_pixel_format(const struct device *dev,
 		data->pixel_bytes = 4;
 		break;
 	default:
+		LOG_ERR("Unsupported pixel format");
 		return -ENOTSUP;
 	}
 
