@@ -56,7 +56,7 @@ struct data {
 		struct k_work_delayable stats_print;
 
 		struct {
-			int sock;
+			atomic_t sock;
 			char recv_buffer[RECV_BUFFER_SIZE];
 			uint32_t counter;
 		} accepted[CONFIG_NET_SAMPLE_NUM_HANDLERS];
