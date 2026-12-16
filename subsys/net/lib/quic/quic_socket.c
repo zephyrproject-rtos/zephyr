@@ -638,6 +638,44 @@ static void quic_ctx_release_unaccepted(struct quic_context *ctx)
 	}
 }
 
+/* Release the streams of a connection that the application closed while they
+ * waited for the ACKs of their data, and keep the streams it closes later
+ * from waiting. Each holds a reference to the context, which would keep the
+ * connection open until they are acknowledged. "A CONNECTION_CLOSE frame
+ * causes all streams to immediately become closed" (RFC 9000 ch. 10.2), and an
+ * application that needs its data delivered agrees on the end with the peer
+ * before it closes the connection.
+ */
+static void quic_ctx_release_kept_streams(struct quic_context *ctx)
+{
+	struct quic_stream *stream;
+
+	do {
+		struct quic_stream *kept = NULL;
+
+		k_mutex_lock(&streams_lock, K_FOREVER);
+
+		ctx->app_closed = true;
+
+		SYS_SLIST_FOR_EACH_CONTAINER(&ctx->streams, stream, node) {
+			if (quic_stream_kept_end(stream)) {
+				kept = stream;
+				break;
+			}
+		}
+
+		k_mutex_unlock(&streams_lock);
+
+		stream = kept;
+		if (stream != NULL) {
+			NET_DBG("[ST:%p/%d] Releasing closed stream %" PRIu64
+				" with the connection", stream, quic_get_by_stream(stream),
+				stream->id);
+			(void)quic_stream_unref(stream);
+		}
+	} while (stream != NULL);
+}
+
 /* Queue a stream the peer opened for accept(). Returns false when nothing is
  * accepted on the context any more; the stream is released then, as the
  * release of the queue would have done. Otherwise a stream queued after that
@@ -694,12 +732,53 @@ static int quic_ctx_close_vmeth(void *obj)
 	ctx->sock = -1;
 
 	quic_ctx_release_unaccepted(ctx);
+	quic_ctx_release_kept_streams(ctx);
 
 	quic_context_unref(ctx);
 
 	quic_stats_update_connection_closed();
 
 	return 0;
+}
+
+static bool quic_ctx_is_eof(struct quic_context *ctx)
+{
+	/* If there are no endpoints, we can consider the connection to be at EOF.
+	 * This can happen if the connection was never established or if all
+	 * endpoints were closed.
+	 */
+	if (sys_slist_is_empty(&ctx->endpoints)) {
+		return true;
+	}
+
+	return false;
+}
+
+/* Tell whether quic_stream_open() can open a bidirectional stream within the
+ * limit of the peer (RFC 9000 ch. 4.6), as it checks it. Before the transport
+ * parameters of the peer are known, the limit is checked only once they are.
+ */
+static bool quic_ctx_can_open_bidi(struct quic_context *ctx)
+{
+	struct quic_endpoint *ep;
+	bool can_open = false;
+
+	if (ctx->is_listening || ctx->closed) {
+		return false;
+	}
+
+	k_mutex_lock(&endpoints_lock, K_FOREVER);
+
+	ep = SYS_SLIST_PEEK_HEAD_CONTAINER(&ctx->endpoints, ep, node);
+	if (ep != NULL) {
+		can_open = !ep->peer_params.parsed ||
+			   *quic_stream_id_counter(ctx, QUIC_STREAM_BIDIRECTIONAL) <
+				   ep->peer_params.max_streams_bidi;
+	}
+
+	k_mutex_unlock(&endpoints_lock);
+
+	return can_open;
 }
 
 static int quic_conn_poll_prepare_ctx(struct quic_context *ctx,
@@ -767,28 +846,30 @@ static int quic_conn_poll_prepare_ctx(struct quic_context *ctx,
 		}
 	}
 
+	/* POLLOUT: a bidirectional stream can be opened. The signal is
+	 * raised when the peer raises its limit, or the connection ends, and
+	 * it is reset before the check so that a raise after it is seen.
+	 */
 	if (pfd->events & ZSOCK_POLLOUT) {
 		if (*pev == pev_end) {
 			return -ENOMEM;
 		}
 
-		ret = -EALREADY; /* Assume always ready to send for simplicity */
+		k_poll_signal_reset(&ctx->stream_credit);
+
+		(*pev)->obj = &ctx->stream_credit;
+		(*pev)->type = K_POLL_TYPE_SIGNAL;
+		(*pev)->mode = K_POLL_MODE_NOTIFY_ONLY;
+		(*pev)->state = K_POLL_STATE_NOT_READY;
+		(*pev)++;
+
+		if (quic_ctx_can_open_bidi(ctx) || quic_ctx_is_eof(ctx) ||
+		    (!ctx->is_listening && ctx->closed)) {
+			ret = -EALREADY;
+		}
 	}
 
 	return ret;
-}
-
-static bool quic_ctx_is_eof(struct quic_context *ctx)
-{
-	/* If there are no endpoints, we can consider the connection to be at EOF.
-	 * This can happen if the connection was never established or if all
-	 * endpoints were closed.
-	 */
-	if (sys_slist_is_empty(&ctx->endpoints)) {
-		return true;
-	}
-
-	return false;
 }
 
 static int quic_conn_poll_update_ctx(struct quic_context *ctx,
@@ -825,6 +906,14 @@ static int quic_conn_poll_update_ctx(struct quic_context *ctx,
 				pfd->revents |= ZSOCK_POLLHUP;
 			}
 		}
+	}
+
+	if (pfd->events & ZSOCK_POLLOUT) {
+		if (quic_ctx_can_open_bidi(ctx)) {
+			pfd->revents |= ZSOCK_POLLOUT;
+		}
+
+		(*pev)++;
 	}
 
 	/* Report POLLHUP when the connection has been closed: no endpoints
@@ -1149,6 +1238,10 @@ static int quic_send_stream_fin(struct quic_stream *stream, struct quic_endpoint
 	quic_annotate_sent_stream(ep, level, sent_pn,
 				  stream->id, stream->bytes_sent,
 				  0 /* data_len */, true /* stream_fin */);
+
+	k_mutex_lock(&stream->tx_lock, K_FOREVER);
+	stream->tx_fin_sent = true;
+	k_mutex_unlock(&stream->tx_lock);
 
 	NET_DBG("[ST:%p/%d] Sent FIN for stream %" PRIu64 " at offset %" PRIu64,
 		stream, quic_get_by_stream(stream), stream->id, stream->bytes_sent);
@@ -2546,8 +2639,12 @@ static int quic_stream_close_vmeth(void *obj)
 	/* Dealloc the socket object core tracking */
 	(void)sock_obj_core_dealloc(sock);
 
-	/* Release the stream back to the pool */
-	(void)quic_stream_unref(stream);
+	/* Release the stream back to the pool, unless its data and FIN are
+	 * still sent until they are acknowledged
+	 */
+	if (!quic_stream_keep_until_acked(stream)) {
+		(void)quic_stream_unref(stream);
+	}
 
 	quic_stats_update_stream_closed();
 
@@ -2815,6 +2912,7 @@ int quic_connection_close(int sock)
 	 * pool slot occupied.
 	 */
 	quic_ctx_release_unaccepted(ctx);
+	quic_ctx_release_kept_streams(ctx);
 
 	(void)sock_obj_core_dealloc(ctx->sock);
 	quic_context_unref(ctx);
@@ -3075,15 +3173,13 @@ int quic_stream_close(int sock)
 		return -EINVAL;
 	}
 
-	/* Do NOT send FIN here. The caller must call shutdown(SHUT_WR) first
-	 * if it wants a clean half-close. zsock_close() without prior shutdown
-	 * is an abortive reset, which is the correct behaviour on error paths.
+	/* The same as zsock_close(), which ends the sending part with a FIN
+	 * through quic_stream_close_vmeth().
 	 */
+	if (zsock_close(sock) < 0) {
+		return -errno;
+	}
 
-	(void)sock_obj_core_dealloc(stream->sock);
-	(void)quic_stream_unref(stream);
-
-	quic_stats_update_stream_closed();
 	return 0;
 }
 

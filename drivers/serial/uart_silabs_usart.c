@@ -138,6 +138,8 @@ static __maybe_unused bool uart_silabs_pm_lock_put(const struct device *dev,
 
 static int uart_silabs_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	uint32_t flags = USART_StatusGet(config->base);
 
@@ -151,6 +153,8 @@ static int uart_silabs_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_silabs_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 
 	/* USART_Tx function already waits for the transmit buffer being empty
@@ -164,6 +168,8 @@ static void uart_silabs_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_silabs_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	uint32_t flags = USART_IntGet(config->base);
 	int err = 0;
@@ -225,6 +231,8 @@ static void uart_silabs_irq_tx_abort_drain(const struct device *dev)
 
 static int uart_silabs_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	struct uart_silabs_data *data = dev->data;
 	int i = 0;
@@ -242,6 +250,8 @@ static int uart_silabs_fifo_fill(const struct device *dev, const uint8_t *tx_dat
 
 static int uart_silabs_fifo_read(const struct device *dev, uint8_t *rx_data, const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	int i = 0;
 
@@ -254,6 +264,8 @@ static int uart_silabs_fifo_read(const struct device *dev, uint8_t *rx_data, con
 
 static void uart_silabs_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	struct uart_silabs_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->tx_lock);
@@ -271,6 +283,8 @@ static void uart_silabs_irq_tx_enable(const struct device *dev)
 
 static void uart_silabs_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	struct uart_silabs_data *data = dev->data;
 	k_spinlock_key_t key = k_spin_lock(&data->tx_lock);
@@ -294,11 +308,15 @@ static void uart_silabs_irq_tx_disable(const struct device *dev)
 
 static int uart_silabs_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_silabs_irq_tx_busy(dev) ? 0 : 1;
 }
 
 static int uart_silabs_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	uint32_t flags = USART_IntGetEnabled(config->base);
 
@@ -307,6 +325,8 @@ static int uart_silabs_irq_tx_ready(const struct device *dev)
 
 static void uart_silabs_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 
 	(void)uart_silabs_pm_lock_get(dev, UART_SILABS_PM_LOCK_RX);
@@ -315,6 +335,8 @@ static void uart_silabs_irq_rx_enable(const struct device *dev)
 
 static void uart_silabs_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 
 	USART_IntDisable(config->base, USART_IEN_RXDATAV);
@@ -331,6 +353,8 @@ static int uart_silabs_irq_rx_full(const struct device *dev)
 
 static int uart_silabs_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 
 	return (config->base->IEN & USART_IEN_RXDATAV) && uart_silabs_irq_rx_full(dev);
@@ -338,6 +362,8 @@ static int uart_silabs_irq_rx_ready(const struct device *dev)
 
 static void uart_silabs_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 
 	USART_IntEnable(config->base, USART_IF_RXOF | USART_IF_PERR | USART_IF_FERR);
@@ -345,6 +371,8 @@ static void uart_silabs_irq_err_enable(const struct device *dev)
 
 static void uart_silabs_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 
 	USART_IntDisable(config->base, USART_IF_RXOF | USART_IF_PERR | USART_IF_FERR);
@@ -352,12 +380,16 @@ static void uart_silabs_irq_err_disable(const struct device *dev)
 
 static int uart_silabs_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_silabs_irq_tx_ready(dev) || uart_silabs_irq_rx_ready(dev);
 }
 
 static void uart_silabs_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					 void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_silabs_data *data = dev->data;
 
 	data->callback = cb;
@@ -477,6 +509,8 @@ static inline void async_evt_rx_buf_request(struct uart_silabs_data *data)
 static int uart_silabs_async_callback_set(const struct device *dev, uart_callback_t callback,
 					  void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_silabs_data *data = dev->data;
 
 	data->async_cb = callback;
@@ -565,6 +599,8 @@ void uart_silabs_dma_tx_cb(const struct device *dma_dev, void *user_data, uint32
 static int uart_silabs_async_tx(const struct device *dev, const uint8_t *tx_data, size_t buf_size,
 				int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	struct uart_silabs_data *data = dev->data;
 	int ret;
@@ -619,6 +655,8 @@ static int uart_silabs_async_tx(const struct device *dev, const uint8_t *tx_data
 
 static int uart_silabs_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	struct uart_silabs_data *data = dev->data;
 	size_t tx_buffer_length = data->dma_tx.buffer_length;
@@ -649,6 +687,8 @@ static int uart_silabs_async_tx_abort(const struct device *dev)
 static int uart_silabs_async_rx_enable(const struct device *dev, uint8_t *rx_buf, size_t buf_size,
 				       int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	struct uart_silabs_data *data = dev->data;
 	unsigned int key;
@@ -717,6 +757,8 @@ static int uart_silabs_async_rx_enable(const struct device *dev, uint8_t *rx_buf
 
 static int uart_silabs_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	USART_TypeDef *usart = config->base;
 	struct uart_silabs_data *data = dev->data;
@@ -759,6 +801,8 @@ static int uart_silabs_async_rx_disable(const struct device *dev)
 
 static int uart_silabs_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_silabs_data *data = dev->data;
 	unsigned int key;
 	int ret;
@@ -919,6 +963,8 @@ static uint32_t uart_silabs_async_isr(const struct device *dev, uint32_t flags)
 
 static void uart_silabs_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	__maybe_unused uint32_t flags = USART_IntGetEnabled(config->base);
 
@@ -1030,6 +1076,8 @@ static void uart_silabs_configure_peripheral(const struct device *dev, uint32_t 
 static int uart_silabs_configure(const struct device *dev,
 				const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_silabs_config *config = dev->config;
 	USART_TypeDef *base = config->base;
 	struct uart_silabs_data *data = dev->data;
@@ -1101,6 +1149,8 @@ static int uart_silabs_configure(const struct device *dev,
 static int uart_silabs_config_get(const struct device *dev,
 				 struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_silabs_data *data = dev->data;
 	struct uart_config *uart_cfg = data->uart_cfg;
 
@@ -1116,6 +1166,8 @@ static int uart_silabs_config_get(const struct device *dev,
 
 static int uart_silabs_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	const struct uart_silabs_config *config = dev->config;
 	const struct uart_silabs_data *data = dev->data;
@@ -1155,6 +1207,8 @@ static int uart_silabs_init(const struct device *dev)
 
 static int uart_silabs_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err;
 	const struct uart_silabs_config *config = dev->config;
 	__maybe_unused struct uart_silabs_data *data = dev->data;

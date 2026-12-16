@@ -1102,6 +1102,8 @@ static const struct lora_radio_ops sx126x_radio_ops = {
 	.irq_tx_done = SX126X_IRQ_TX_DONE,
 	.irq_rx_done = SX126X_IRQ_RX_DONE,
 	.irq_timeout = SX126X_IRQ_RX_TX_TIMEOUT,
+	/* SetRx with the continuous timeout stays in RX after each packet */
+	.rx_continuous = true,
 	.sleeps = IS_ENABLED(CONFIG_LORA_SX126X_NATIVE_SLEEP),
 	.wake = sx126x_ensure_ready,
 	.sleep = sx126x_set_sleep,

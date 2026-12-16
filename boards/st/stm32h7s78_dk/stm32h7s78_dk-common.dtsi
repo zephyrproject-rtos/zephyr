@@ -431,8 +431,8 @@ st_cam_i2c: &i2c1 {
 		     &xspim_p2_dqs0_pn0>;
 	pinctrl-names = "default";
 
-	dmas = <&hpdma1 0 3 STM32_DMA_PERIPH_TX
-		&hpdma1 1 3 STM32_DMA_PERIPH_RX>;
+	dmas = <&hpdma1 0 3 STM32_DMA_DEFAULT
+		&hpdma1 1 3 STM32_DMA_DEFAULT>;
 	dma-names = "tx", "rx";
 	st,csbound = <0>;
 

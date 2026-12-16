@@ -21,7 +21,6 @@
 #define BT_ATT_PSM		0x1f
 #define BT_EATT_PSM		0x27
 #define BT_ATT_DEFAULT_LE_MTU	23
-#define BT_ATT_TIMEOUT_SEC	30
 #define BT_ATT_TIMEOUT		K_SECONDS(BT_ATT_TIMEOUT_SEC)
 
 /* Local ATT Rx MTU
@@ -312,6 +311,11 @@ int bt_att_req_send(struct bt_conn *conn, struct bt_att_req *req);
 
 /* Cancel ATT request */
 void bt_att_req_cancel(struct bt_conn *conn, struct bt_att_req *req);
+
+/* Backs bt_gatt_deferred_rsp() and bt_gatt_deferred_error_rsp(). */
+int bt_att_rsp(uint32_t id, const void *data, uint16_t len);
+
+int bt_att_rsp_error(uint32_t id, uint8_t att_err);
 
 /* Disconnect EATT channels */
 int bt_eatt_disconnect(struct bt_conn *conn);

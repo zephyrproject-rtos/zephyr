@@ -142,6 +142,8 @@ struct apbuart_dev_data {
  */
 static void apbuart_poll_out(const struct device *dev, unsigned char x)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	struct apbuart_dev_data *data = dev->data;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
@@ -166,6 +168,8 @@ static void apbuart_poll_out(const struct device *dev, unsigned char x)
 
 static int apbuart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 
@@ -179,6 +183,8 @@ static int apbuart_poll_in(const struct device *dev, unsigned char *c)
 
 static int apbuart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 	const uint32_t status = regs->status;
@@ -234,6 +240,8 @@ static void set_baud(volatile struct apbuart_regs *const regs, uint32_t baud)
 static int apbuart_configure(const struct device *dev,
 			     const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 	uint32_t ctrl = 0;
@@ -281,6 +289,8 @@ static int apbuart_configure(const struct device *dev,
 
 static int apbuart_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 	const uint32_t ctrl = regs->ctrl;
@@ -314,6 +324,8 @@ static void apbuart_isr(const struct device *dev);
 static int apbuart_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 			     int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	struct apbuart_dev_data *data = dev->data;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
@@ -340,6 +352,8 @@ static int apbuart_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 static int apbuart_fifo_read(const struct device *dev, uint8_t *rx_data,
 			     const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 	int i;
@@ -353,6 +367,8 @@ static int apbuart_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void apbuart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	struct apbuart_dev_data *data = dev->data;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
@@ -383,6 +399,8 @@ static void apbuart_irq_tx_enable(const struct device *dev)
 
 static void apbuart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 
@@ -391,6 +409,8 @@ static void apbuart_irq_tx_disable(const struct device *dev)
 
 static int apbuart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	struct apbuart_dev_data *data = dev->data;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
@@ -403,6 +423,8 @@ static int apbuart_irq_tx_ready(const struct device *dev)
 
 static int apbuart_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 
@@ -411,6 +433,8 @@ static int apbuart_irq_tx_complete(const struct device *dev)
 
 static void apbuart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 
@@ -419,6 +443,8 @@ static void apbuart_irq_rx_enable(const struct device *dev)
 
 static void apbuart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 
@@ -427,6 +453,8 @@ static void apbuart_irq_rx_disable(const struct device *dev)
 
 static int apbuart_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
 
@@ -435,6 +463,8 @@ static int apbuart_irq_rx_ready(const struct device *dev)
 
 static int apbuart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	struct apbuart_dev_data *data = dev->data;
 	volatile struct apbuart_regs *regs = (void *) config->regs;
@@ -463,6 +493,8 @@ static void apbuart_irq_callback_set(const struct device *dev,
 				     uart_irq_callback_user_data_t cb,
 				     void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct apbuart_dev_data *const dev_data = dev->data;
 
 	dev_data->cb = cb;
@@ -481,6 +513,8 @@ static void apbuart_isr(const struct device *dev)
 
 static int apbuart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct apbuart_dev_cfg *config = dev->config;
 	struct apbuart_dev_data *data = dev->data;
 	volatile struct apbuart_regs *regs = (void *) config->regs;

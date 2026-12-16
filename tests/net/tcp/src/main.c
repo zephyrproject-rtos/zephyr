@@ -31,6 +31,7 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_TCP_LOG_LEVEL);
 
 #include "ipv4.h"
 #include "ipv6.h"
+#include "net_private.h"
 #include "tcp_internal.h"
 #include "net_stats.h"
 
@@ -2992,6 +2993,222 @@ ZTEST(net_tcp, test_client_rtt_fast_retransmit_unsent)
 
 	rtt_hold = false;
 	rtt_close(ctx);
+}
+
+/* Connect to a tester that does not use SACK, send count segments of one
+ * byte that the tester does not answer, let the tester acknowledge the first
+ * one with a zero window, and wait for the RTO. The retransmission timer then
+ * stops, as nothing can be sent.
+ */
+static struct net_context *zero_window_stall(int count)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+	int ret;
+
+	ctx = rtt_connect(0U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	rtt_hold = true;
+	for (int i = 0; i < count; i++) {
+		ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+		zassert_equal(ret, 1, "Failed to send data (%d)", ret);
+	}
+
+	tester_win = 0U;
+	rtt_inject_ack(base + 1U);
+	zassert_equal(conn->send_win, 0U, "Send window %u, expected 0", conn->send_win);
+
+	k_msleep(conn->rto + 20U);
+	zassert_false(k_work_delayable_is_pending(&conn->send_data_timer),
+		      "Retransmission timer runs with a zero window");
+
+	return ctx;
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send two segments, the peer answers none,
+ *   the peer acknowledges the first one with a zero window,
+ *   expect the retransmission timer to stop at the RTO, as it cannot send,
+ *   the peer answers two zero window probes,
+ *   the peer opens its window with an ACK of no new data,
+ *   expect the second segment to be sent once (no fast retransmit from the
+ *   probe answers), and the retransmission timer to run again.
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+
+	ctx = zero_window_stall(2);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	rtt_inject_ack(base);
+	rtt_inject_ack(base);
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base);
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_last_seq, base, "Segment sent from %u, expected %u", rtt_last_seq, base);
+	zexpect_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running after the window update");
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send three segments, the peer answers none,
+ *   the peer acknowledges the first one with a zero window,
+ *   expect the retransmission timer to stop at the RTO,
+ *   the peer opens its window with an ACK of the second segment,
+ *   expect the third segment to be sent once, and the retransmission timer
+ *   to run again.
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen_with_ack)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+
+	ctx = zero_window_stall(3);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base + 1U);
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_last_seq, base + 1U, "Segment sent from %u, expected %u", rtt_last_seq,
+		      base + 1U);
+	zexpect_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running after the window update");
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect with Nagle's algorithm on,
+ *   send one byte, then one more that Nagle's algorithm holds back,
+ *   the peer acknowledges the first byte with a zero window, which starts
+ *   the retransmission timer for the held byte,
+ *   half an RTO later, the peer opens its window with an ACK of no new data,
+ *   expect the held byte to be sent at once and only once, and the
+ *   retransmission timer to start again for it: a full RTO from the window
+ *   update, not only the half RTO that is left.
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen_before_rto)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+	k_ticks_t update_time;
+	k_ticks_t timeout;
+	int no_delay = 0;
+	int ret;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+
+	ctx = rtt_connect(0U, false);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	zassert_ok(net_tcp_set_option(ctx, TCP_OPT_NODELAY, &no_delay, sizeof(no_delay)),
+		   "Failed to enable Nagle");
+
+	rtt_hold = true;
+	rtt_segments = 0U;
+	for (int i = 0; i < 2; i++) {
+		ret = net_context_send(ctx, "A", 1U, NULL, K_NO_WAIT, NULL);
+		zassert_equal(ret, 1, "Failed to send data (%d)", ret);
+	}
+
+	zassert_equal(rtt_segments, 1U, "%u segments with Nagle's algorithm", rtt_segments);
+
+	tester_win = 0U;
+	rtt_inject_ack(base + 1U);
+	zassert_equal(conn->send_win, 0U, "Send window %u, expected 0", conn->send_win);
+	zassert_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running with queued data");
+
+	k_msleep(conn->rto / 2U);
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	update_time = k_uptime_ticks();
+	rtt_inject_ack(base + 1U);
+	timeout = k_work_delayable_expires_get(&conn->send_data_timer) - update_time;
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_last_seq, base + 1U, "Segment sent from %u, expected %u", rtt_last_seq,
+		      base + 1U);
+	zassert_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running after the window update");
+	zexpect_true(timeout >= (k_ticks_t)k_ms_to_ticks_floor64(conn->rto),
+		     "Retransmission timer expires %u ms after the window update, RTO %u ms",
+		     k_ticks_to_ms_floor32((uint64_t)timeout), conn->rto);
+
+	rtt_hold = false;
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with a peer that does not use SACK
+ *   connect, send two segments, the peer answers none,
+ *   the peer acknowledges the first one with a zero window,
+ *   expect the retransmission timer to stop at the RTO, as it cannot send,
+ *   the peer answers two zero window probes,
+ *   the application closes the connection with data queued, which starts
+ *   the retransmission timer again,
+ *   before that timer expires, the peer opens its window with an ACK of no
+ *   new data,
+ *   expect the second segment to be sent once (no fast retransmit from the
+ *   probe answers).
+ */
+ZTEST(net_tcp, test_client_zero_window_reopen_after_close)
+{
+	struct net_context *ctx;
+	struct net_pkt *reply;
+	struct tcp *conn;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_RANDOMIZED_RTO);
+
+	ctx = zero_window_stall(2);
+	conn = ctx->tcp;
+	base = conn->seq;
+
+	rtt_inject_ack(base);
+	rtt_inject_ack(base);
+
+	net_context_put(ctx);
+	zassert_true(k_work_delayable_is_pending(&conn->send_data_timer),
+		     "Retransmission timer not running after the close");
+
+	rtt_segments = 0U;
+	tester_win = NET_IPV6_MTU;
+	rtt_inject_ack(base);
+
+	zexpect_equal(rtt_segments, 1U, "%u segments after the window update", rtt_segments);
+	zexpect_equal(rtt_last_seq, base, "Segment sent from %u, expected %u", rtt_last_seq, base);
+
+	/* The application has released the context: only reset the connection */
+	rtt_hold = false;
+	reply = prepare_rst_packet(NET_AF_INET, net_htons(MY_PORT), rtt_port);
+	zassert_not_null(reply, "Failed to prepare RST");
+	zassert_ok(net_recv_data(net_iface, reply), "Failed to send RST");
+	k_msleep(10);
 }
 
 #if defined(CONFIG_NET_TCP_SACK_RECV) || defined(CONFIG_NET_TCP_SACK_SEND)
@@ -6972,14 +7189,603 @@ ZTEST(net_tcp, test_tx_views_own_address)
 	k_msleep(2 * CONFIG_NET_TCP_TIME_WAIT_DELAY);
 }
 
+#define GSO_FULL_SEGS 5U
+#define GSO_TAIL_LEN 30U
+#define GSO_DATA_MAX (GSO_FULL_SEGS * NET_IPV4_MTU)
+
+/* Offsets of the fields that differ between the segments of a block */
+#define GSO_IPV4_LEN_OFF 2U
+#define GSO_IPV4_CHKSUM_OFF 10U
+#define GSO_TCP_SEQ_OFF 4U
+#define GSO_TCP_FLAGS_OFF 13U
+#define GSO_TCP_CHKSUM_OFF 16U
+
+static uint8_t gso_data[GSO_DATA_MAX];
+
+/* Connect to the tester with the congestion window open, so that the send
+ * window alone limits a block.
+ */
+static struct net_context *gso_connect(void)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+
+	tester_win = NET_IPV6_MTU;
+	ctx = rtt_connect(0U, false);
+	conn = ctx->tcp;
+
+#ifdef CONFIG_NET_TCP_CONGESTION_AVOIDANCE
+	conn->ca.cwnd = 16U * conn_mss(conn);
+	conn->ca.ssthresh = conn->ca.cwnd;
+#else
+	ARG_UNUSED(conn);
+#endif
+
+	return ctx;
+}
+
+/* The tester acknowledges everything up to ack_seq */
+static void gso_ack(uint32_t ack_seq)
+{
+	struct net_pkt *reply;
+
+	ack = ack_seq;
+	reply = prepare_ack_packet(NET_AF_INET, net_htons(MY_PORT), rtt_port);
+	zassert_not_null(reply, "Failed to prepare ACK");
+	zassert_ok(net_recv_data(net_iface, reply), "Failed to send ACK");
+	k_msleep(10);
+}
+
+static size_t gso_seg_read(struct net_pkt *pkt, uint8_t *buf, size_t size)
+{
+	size_t len = net_pkt_get_len(pkt);
+
+	zassert_true(len <= size, "Segment of %zu bytes", len);
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_read(pkt, buf, len), "Cannot read the segment");
+
+	return len;
+}
+
+/* Expect the held segment pkt to be what one segment of len payload bytes
+ * from data at seq_off into the block would be when built on its own: the
+ * headers of first, the first segment of the block, with the IP length, the
+ * sequence number and the flags of this segment, and a valid checksum.
+ * Returns the number of views into the send queue the segment carries.
+ */
+static size_t gso_expect_segment(struct net_pkt *pkt, const uint8_t *first, size_t hdr_len,
+			       uint32_t seq0, size_t seq_off, size_t len, uint8_t flags)
+{
+	uint8_t expected[NET_IPV4_MTU];
+	uint8_t got[NET_IPV4_MTU];
+	size_t ip_len = net_pkt_ip_hdr_len(pkt);
+	uint16_t chksum = 0U;
+	size_t views = 0U;
+	size_t got_len;
+
+	got_len = gso_seg_read(pkt, got, sizeof(got));
+	zassert_equal(got_len, hdr_len + len, "Segment of %zu bytes, expected %zu", got_len,
+		      hdr_len + len);
+
+	memcpy(expected, first, hdr_len);
+	sys_put_be16((uint16_t)(hdr_len + len), &expected[GSO_IPV4_LEN_OFF]);
+	sys_put_be32(seq0 + (uint32_t)seq_off, &expected[ip_len + GSO_TCP_SEQ_OFF]);
+	expected[ip_len + GSO_TCP_FLAGS_OFF] = flags;
+	memcpy(&expected[hdr_len], &gso_data[seq_off], len);
+
+	/* The checksums are checked on their own below */
+	sys_put_be16(0U, &expected[GSO_IPV4_CHKSUM_OFF]);
+	sys_put_be16(0U, &got[GSO_IPV4_CHKSUM_OFF]);
+	sys_put_be16(0U, &expected[ip_len + GSO_TCP_CHKSUM_OFF]);
+	sys_put_be16(0U, &got[ip_len + GSO_TCP_CHKSUM_OFF]);
+
+	zexpect_mem_equal(got, expected, got_len, "Segment at %zu differs", seq_off);
+
+	zassert_ok(net_calc_chksum_tcp(pkt, &chksum), "Cannot check the checksum");
+	zexpect_equal(chksum, 0U, "Bad TCP checksum in the segment at %zu", seq_off);
+
+	for (struct net_buf *buf = pkt->buffer; buf != NULL; buf = buf->frags) {
+		if ((buf->flags & NET_BUF_EXTERNAL_DATA) != 0U) {
+			views++;
+		}
+	}
+
+	return views;
+}
+
+/* Test case scenario IPv4, without Nagle's algorithm
+ *   send 5 MSS and 30 bytes in one write, do not ACK them,
+ *   expect 6 segments from one block, each the segment that would have been
+ *   sent on its own but for PSH, which is only on the last one,
+ *   expect the first segment to be timed and 6 segments to be counted,
+ *   ACK all of it, expect the send queue to be empty.
+ */
+ZTEST(net_tcp, test_client_gso_block)
+{
+	uint8_t first[NET_IPV4_MTU];
+	struct net_context *ctx;
+	struct tcp *conn;
+	size_t hdr_len;
+	size_t mss;
+	size_t len;
+	uint32_t base;
+	struct tcphdr th;
+	net_stats_t sent = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+
+	ctx = gso_connect();
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	len = GSO_FULL_SEGS * mss + GSO_TAIL_LEN;
+	base = conn->seq;
+	seg_fill(gso_data, len, 0x31);
+
+#if defined(CONFIG_NET_STATISTICS_TCP)
+	sent = GET_STAT(net_iface, tcp.sent);
+#endif
+
+	rtt_hold = true;
+	seg_hold_on = true;
+	seg_send(ctx, gso_data, len);
+
+	zexpect_true(conn->rtt_pending, "First segment not timed");
+	zexpect_equal(conn->rtt_seq, base + (uint32_t)mss, "Timed segment ends at %u, not %u",
+		      conn->rtt_seq, base + (uint32_t)mss);
+
+	seg_wait_held(GSO_FULL_SEGS + 1U);
+	seg_hold_on = false;
+
+#if defined(CONFIG_NET_STATISTICS_TCP)
+	zexpect_equal(GET_STAT(net_iface, tcp.sent) - sent, GSO_FULL_SEGS + 1U,
+		      "%u segments counted", GET_STAT(net_iface, tcp.sent) - sent);
+#else
+	ARG_UNUSED(sent);
+#endif
+
+	zassert_ok(read_tcp_header(seg_held[0], &th), "Cannot read the first segment");
+	hdr_len = seg_hdr_len(seg_held[0], &th);
+	(void)gso_seg_read(seg_held[0], first, sizeof(first));
+
+	for (size_t k = 0U; k <= GSO_FULL_SEGS; k++) {
+		bool last = (k == GSO_FULL_SEGS);
+		size_t views;
+
+		views = gso_expect_segment(seg_held[k], first, hdr_len, base, k * mss,
+					   last ? GSO_TAIL_LEN : mss, last ? (PSH | ACK) : ACK);
+
+		/* The segmenter moves the views of a segment, it does not copy */
+		zexpect_equal(views > 0U, IS_ENABLED(CONFIG_NET_TCP_TX_SEGMENT_VIEWS),
+			      "Segment %zu with %zu views", k, views);
+	}
+
+	rtt_hold = false;
+	gso_ack(base + (uint32_t)len);
+	zexpect_equal(conn->send_data_total, 0U, "%zu bytes still queued", conn->send_data_total);
+
+	seg_release();
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4, with Nagle's algorithm
+ *   send 5 MSS and 30 bytes in one write,
+ *   expect 5 full segments, the 30 bytes wait for the ACK as they would
+ *   behind separate segments,
+ *   ACK the 5 segments, expect the 30 bytes in a segment of their own.
+ */
+ZTEST(net_tcp, test_client_gso_block_nagle)
+{
+	struct net_context *ctx;
+	struct tcphdr th;
+	struct tcp *conn;
+	int no_delay = 0;
+	size_t mss;
+	size_t len;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+
+	ctx = gso_connect();
+	conn = ctx->tcp;
+	zassert_ok(net_tcp_set_option(ctx, TCP_OPT_NODELAY, &no_delay, sizeof(no_delay)),
+		   "Failed to enable Nagle");
+
+	mss = conn_mss(conn);
+	len = GSO_FULL_SEGS * mss + GSO_TAIL_LEN;
+	base = conn->seq;
+	seg_fill(gso_data, len, 0x47);
+
+	rtt_hold = true;
+	seg_hold_on = true;
+	seg_send(ctx, gso_data, len);
+	seg_wait_held(GSO_FULL_SEGS);
+	k_msleep(20);
+
+	zexpect_equal(seg_held_count, GSO_FULL_SEGS, "%zu segments before the ACK",
+		      seg_held_count);
+	zexpect_equal(conn->unacked_len, (int)(GSO_FULL_SEGS * mss), "%d bytes in flight",
+		      conn->unacked_len);
+
+	zassert_ok(read_tcp_header(seg_held[GSO_FULL_SEGS - 1U], &th), "Cannot read a segment");
+	zexpect_equal(th.th_flags, PSH | ACK, "Flags 0x%02x on the last segment of the block",
+		      th.th_flags);
+
+	rtt_hold = false;
+	gso_ack(base + (uint32_t)(GSO_FULL_SEGS * mss));
+	seg_wait_held(GSO_FULL_SEGS + 1U);
+	seg_hold_on = false;
+
+	(void)seg_expect_payload(seg_held[GSO_FULL_SEGS], &gso_data[GSO_FULL_SEGS * mss],
+				 GSO_TAIL_LEN);
+
+	seg_release();
+	rtt_close(ctx);
+}
+
+/* Test case scenario IPv4
+ *   send 5 MSS and 30 bytes in one write, do not ACK them,
+ *   expect the retransmission after the RTO to be one segment from the start
+ *   of the block, not a block.
+ */
+ZTEST(net_tcp, test_client_gso_retransmit)
+{
+	struct net_context *ctx;
+	struct tcp *conn;
+	size_t mss;
+	size_t len;
+	uint32_t base;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+
+	ctx = gso_connect();
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	len = GSO_FULL_SEGS * mss + GSO_TAIL_LEN;
+	base = conn->seq;
+	seg_fill(gso_data, len, 0x55);
+
+	rtt_hold = true;
+	rtt_segments = 0U;
+	seg_send(ctx, gso_data, len);
+	zexpect_equal(rtt_segments, GSO_FULL_SEGS + 1U, "%u segments sent", rtt_segments);
+
+	for (int i = 0; (i < 50) && (rtt_segments <= GSO_FULL_SEGS + 1U); i++) {
+		k_msleep(10);
+	}
+
+	/* The first segment after the block is the retransmission */
+	zassert_true(rtt_segments > GSO_FULL_SEGS + 1U, "No retransmission");
+	zexpect_equal(rtt_tx_seq[GSO_FULL_SEGS + 1U], base, "Retransmission from %u, not %u",
+		      rtt_tx_seq[GSO_FULL_SEGS + 1U], base);
+	zexpect_equal(rtt_tx_len[GSO_FULL_SEGS + 1U], (uint32_t)mss,
+		      "Retransmission of %u bytes, not %zu", rtt_tx_len[GSO_FULL_SEGS + 1U], mss);
+
+	/* Nothing else is sent before the next RTO, which is 1.5 times as long */
+	k_msleep(20);
+	zexpect_equal(rtt_segments, GSO_FULL_SEGS + 2U, "%u segments after the RTO",
+		      rtt_segments - (GSO_FULL_SEGS + 1U));
+
+	rtt_hold = false;
+	gso_ack(base + (uint32_t)len);
+
+	rtt_close(ctx);
+}
+
+/* TX buffers taken away from the stack in the tests of short buffers */
+static struct net_buf *gso_reserved[CONFIG_NET_BUF_TX_COUNT];
+static size_t gso_reserved_count;
+
+#if defined(CONFIG_NET_BUF_FIXED_DATA_SIZE)
+/* Take TX buffers until only free_bufs are left */
+static void gso_reserve_tx_bufs(size_t free_bufs)
+{
+	struct net_buf_pool *tx_bufs;
+
+	net_pkt_get_info(NULL, NULL, NULL, &tx_bufs);
+
+	while ((size_t)atomic_get(&tx_bufs->avail_count) > free_bufs) {
+		zassert_true(gso_reserved_count < ARRAY_SIZE(gso_reserved), "Too many buffers");
+		gso_reserved[gso_reserved_count] = net_buf_alloc(tx_bufs, K_NO_WAIT);
+		zassert_not_null(gso_reserved[gso_reserved_count], "Cannot take a buffer");
+		gso_reserved_count++;
+	}
+
+	zassert_equal((size_t)atomic_get(&tx_bufs->avail_count), free_bufs,
+		      "%ld buffers free, not %zu", (long)atomic_get(&tx_bufs->avail_count),
+		      free_bufs);
+}
+#endif
+
+static void gso_release_tx_bufs(void)
+{
+	while (gso_reserved_count > 0U) {
+		net_buf_unref(gso_reserved[--gso_reserved_count]);
+	}
+}
+
+/* Test case scenario IPv4, payload copied
+ *   leave free in the TX buffer pool what the send queue and a block of two
+ *   segments need, not what a block of all the data needs,
+ *   send 5 MSS and 30 bytes in one write, do not ACK them,
+ *   expect all of it to be sent right away and in order from blocks that
+ *   end where the buffers run out, with nothing sent twice,
+ *   ACK all of it, expect the send queue to be empty.
+ */
+ZTEST(net_tcp, test_client_gso_buffers_short)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_BUF_FIXED_DATA_SIZE);
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_TX_SEGMENT_VIEWS);
+
+#if defined(CONFIG_NET_BUF_FIXED_DATA_SIZE)
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t next;
+	size_t mss;
+	size_t len;
+	uint32_t base;
+
+	ctx = gso_connect();
+	conn = ctx->tcp;
+	mss = conn_mss(conn);
+	len = GSO_FULL_SEGS * mss + GSO_TAIL_LEN;
+	base = conn->seq;
+	seg_fill(gso_data, len, 0x6b);
+
+	/* The send queue, the headers of the block, two segments and the
+	 * buffer kept free for splitting the block
+	 */
+	gso_reserve_tx_bufs(DIV_ROUND_UP(len, SEG_BUF_LEN) + 1U +
+			    2U * DIV_ROUND_UP(mss, SEG_BUF_LEN) + 1U);
+
+	rtt_hold = true;
+	rtt_segments = 0U;
+	seg_send(ctx, gso_data, len);
+
+	zexpect_equal(conn->unacked_len, (int)len, "%d of %zu bytes sent", conn->unacked_len,
+		      len);
+	zassert_true(rtt_segments <= ARRAY_SIZE(rtt_tx_seq), "%u segments", rtt_segments);
+
+	next = base;
+	for (uint32_t i = 0U; i < rtt_segments; i++) {
+		zexpect_equal(rtt_tx_seq[i], next, "Segment %u from %u, not %u", i,
+			      rtt_tx_seq[i], next);
+		next = rtt_tx_seq[i] + rtt_tx_len[i];
+	}
+
+	zexpect_equal(next, base + (uint32_t)len, "Sent up to %u, not %u", next,
+		      base + (uint32_t)len);
+
+	gso_release_tx_bufs();
+	rtt_hold = false;
+	gso_ack(base + (uint32_t)len);
+	zexpect_equal(conn->send_data_total, 0U, "%zu bytes still queued", conn->send_data_total);
+
+	rtt_close(ctx);
+#endif
+}
+
+/* Peer MSS in test_client_gso_first_segment_short */
+#define GSO_SHORT_MSS 64U
+
+/* Test case scenario IPv4, payload copied, peer MSS GSO_SHORT_MSS
+ *   leave free in the TX buffer pool what the send queue and one segment
+ *   sent on its own need, one buffer less than the first segment of a
+ *   block needs,
+ *   send 5 MSS and 30 bytes in one write, do not ACK them,
+ *   expect all of it to be sent right away and in order, with nothing
+ *   sent twice,
+ *   ACK all of it, expect the send queue to be empty.
+ */
+ZTEST(net_tcp, test_client_gso_first_segment_short)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_BUF_FIXED_DATA_SIZE);
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_TCP_TX_SEGMENT_VIEWS);
+
+#if defined(CONFIG_NET_BUF_FIXED_DATA_SIZE)
+	struct net_context *ctx;
+	struct tcp *conn;
+	size_t seg_bufs;
+	int64_t start;
+	uint32_t next;
+	size_t mss;
+	size_t len;
+	uint32_t base;
+
+	ctx = gso_connect();
+	conn = ctx->tcp;
+
+	/* A peer MSS for which a single segment fits in one buffer */
+	conn->recv_options.mss = GSO_SHORT_MSS;
+	conn->recv_options.mss_found = true;
+
+	mss = conn_mss(conn);
+	len = GSO_FULL_SEGS * mss + GSO_TAIL_LEN;
+	base = conn->seq;
+	seg_fill(gso_data, len, 0x6c);
+
+	/* A single segment gets its payload in one buffer chain with the room
+	 * allocated for its headers, the first segment of a block a buffer
+	 * for the headers and buffers of its own for the payload.
+	 */
+	seg_bufs = DIV_ROUND_UP(NET_IPV4H_LEN + NET_TCPH_LEN + NET_TCP_MAX_OPT_SIZE + mss,
+				SEG_BUF_LEN);
+	zassert_true(seg_bufs < 1U + DIV_ROUND_UP(mss, SEG_BUF_LEN),
+		     "A block needs no more buffers than a segment");
+
+	gso_reserve_tx_bufs(DIV_ROUND_UP(len, SEG_BUF_LEN) + seg_bufs);
+
+	rtt_hold = true;
+	rtt_segments = 0U;
+	start = k_uptime_get();
+	seg_send(ctx, gso_data, len);
+
+	/* No block waits for buffers before a single segment is sent */
+	zexpect_true(k_uptime_get() - start < CONFIG_NET_TCP_PKT_ALLOC_TIMEOUT,
+		     "Sending took %lld ms", (long long)(k_uptime_get() - start));
+	zexpect_equal(conn->unacked_len, (int)len, "%d of %zu bytes sent", conn->unacked_len,
+		      len);
+	zassert_true(rtt_segments <= ARRAY_SIZE(rtt_tx_seq), "%u segments", rtt_segments);
+
+	next = base;
+	for (uint32_t i = 0U; i < rtt_segments; i++) {
+		zexpect_equal(rtt_tx_seq[i], next, "Segment %u from %u, not %u", i,
+			      rtt_tx_seq[i], next);
+		next = rtt_tx_seq[i] + rtt_tx_len[i];
+	}
+
+	zexpect_equal(next, base + (uint32_t)len, "Sent up to %u, not %u", next,
+		      base + (uint32_t)len);
+
+	gso_release_tx_bufs();
+	rtt_hold = false;
+	gso_ack(base + (uint32_t)len);
+	zexpect_equal(conn->send_data_total, 0U, "%zu bytes still queued", conn->send_data_total);
+
+	rtt_close(ctx);
+#endif
+}
+
+/* Port of the listener in test_gso_own_address */
+#define GSO_OWN_PORT 4251
+
+static K_SEM_DEFINE(gso_own_sem, 0, 1);
+static uint8_t gso_own_buf[GSO_DATA_MAX];
+static size_t gso_own_len;
+static size_t gso_own_expected;
+
+/* Collect the data the receiving end gets */
+static void gso_own_recv_cb(struct net_context *context, struct net_pkt *pkt,
+			    union net_ip_header *ip_hdr, union net_proto_header *proto_hdr,
+			    int status, void *user_data)
+{
+	size_t len;
+
+	if (pkt == NULL) {
+		return;
+	}
+
+	len = MIN(net_pkt_remaining_data(pkt), sizeof(gso_own_buf) - gso_own_len);
+	if (net_pkt_read(pkt, &gso_own_buf[gso_own_len], len) == 0) {
+		gso_own_len += len;
+	}
+
+	net_pkt_unref(pkt);
+
+	if (gso_own_len >= gso_own_expected) {
+		k_sem_give(&gso_own_sem);
+	}
+}
+
+static void gso_own_accept_cb(struct net_context *ctx, struct net_sockaddr *addr,
+			      net_socklen_t addrlen, int status, void *user_data)
+{
+	if (status != 0) {
+		return;
+	}
+
+	net_context_ref(ctx);
+	own_accepted = ctx;
+	(void)net_context_recv(ctx, gso_own_recv_cb, K_NO_WAIT, NULL);
+}
+
+/* Test case scenario IPv4, to our own address
+ *   send 5 MSS and 30 bytes in one write,
+ *   expect them to arrive in order before the RTO, with nothing resent.
+ * A segment to a local destination waits on the send queue of the
+ * connection before it is sent, so the block must keep its segment size
+ * there. A block that lost it would be dropped and only arrive by
+ * retransmission.
+ */
+ZTEST(net_tcp, test_gso_own_address)
+{
+	struct net_sockaddr_in addr = my_addr_s;
+	struct net_context *listener;
+	struct net_context *ctx;
+	struct tcp *conn;
+	net_stats_t resent = 0U;
+	int no_delay = 1;
+	size_t len;
+	int ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_GSO);
+
+	addr.sin_port = net_htons(GSO_OWN_PORT);
+	gso_own_len = 0U;
+	gso_own_expected = SIZE_MAX;
+	k_sem_reset(&gso_own_sem);
+
+	ret = net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP, &listener);
+	zassert_ok(ret, "Failed to get net_context");
+	net_context_ref(listener);
+
+	ret = net_context_bind(listener, (struct net_sockaddr *)&addr, sizeof(addr));
+	zassert_ok(ret, "Failed to bind net_context");
+	zassert_ok(net_context_listen(listener, 1), "Failed to listen on net_context");
+	ret = net_context_accept(listener, gso_own_accept_cb, K_NO_WAIT, NULL);
+	zassert_ok(ret, "Failed to set accept on net_context");
+
+	ret = net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP, &ctx);
+	zassert_ok(ret, "Failed to get net_context");
+	net_context_ref(ctx);
+
+	ret = net_context_connect(ctx, (struct net_sockaddr *)&addr, sizeof(addr), NULL,
+				  K_MSEC(1000), NULL);
+	zassert_ok(ret, "Failed to connect to our own address (%d)", ret);
+	zassert_ok(net_tcp_set_option(ctx, TCP_OPT_NODELAY, &no_delay, sizeof(no_delay)),
+		   "Failed to disable Nagle");
+
+	conn = ctx->tcp;
+#ifdef CONFIG_NET_TCP_CONGESTION_AVOIDANCE
+	conn->ca.cwnd = 16U * conn_mss(conn);
+	conn->ca.ssthresh = conn->ca.cwnd;
+#endif
+
+	len = GSO_FULL_SEGS * conn_mss(conn) + GSO_TAIL_LEN;
+	zassert_true(len <= conn->send_win, "Send window %u below %zu", conn->send_win, len);
+	seg_fill(gso_data, len, 0x63);
+	gso_own_expected = len;
+
+#if defined(CONFIG_NET_STATISTICS_TCP)
+	resent = GET_STAT(net_iface, tcp.resent);
+#endif
+
+	seg_send(ctx, gso_data, len);
+	zassert_ok(k_sem_take(&gso_own_sem, K_MSEC(conn->rto / 2U)),
+		   "%zu of %zu bytes received before the RTO", gso_own_len, len);
+	own_wait_acked(conn);
+
+	zexpect_equal(gso_own_len, len, "%zu bytes received", gso_own_len);
+	zexpect_mem_equal(gso_own_buf, gso_data, len, "Received data differs");
+
+#if defined(CONFIG_NET_STATISTICS_TCP)
+	zexpect_equal(GET_STAT(net_iface, tcp.resent), resent, "%u bytes resent",
+		      GET_STAT(net_iface, tcp.resent) - resent);
+#else
+	ARG_UNUSED(resent);
+#endif
+
+	net_context_put(ctx);
+	net_context_put(own_accepted);
+	net_context_put(listener);
+
+	/* Both ends close, so wait for the end in TIME_WAIT */
+	k_msleep(2 * CONFIG_NET_TCP_TIME_WAIT_DELAY);
+}
+
 static void net_tcp_after(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
 	tcp_send_cb = NULL;
+	tester_win = NET_IPV6_MTU;
 	ack_at_window_edge_cleanup();
 	seg_release();
 	own_release();
+	gso_release_tx_bufs();
 	net_if_set_tx_sg_frags(net_iface, NET_IF_TX_SG_FRAGS_UNLIMITED);
 }
 

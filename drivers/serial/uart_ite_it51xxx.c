@@ -69,6 +69,8 @@ static void it51xxx_uart_wui_isr(const void *arg)
 
 static inline int uart_it51xxx_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_it51xxx_config *const config = dev->config;
 
 	switch (action) {
@@ -105,6 +107,8 @@ static void uart_it51xxx_rx_refresh_timeout(struct k_work *work)
 
 static int uart_it51xxx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_it51xxx_config *const config = dev->config;
 	int ret;
 

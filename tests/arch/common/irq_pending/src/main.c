@@ -6,6 +6,12 @@
 #include <zephyr/ztest.h>
 #include <zephyr/interrupt_util.h>
 
+#if defined(CONFIG_HEXAGON)
+#define TEST_IRQ_LINE() 5U
+#else
+#define TEST_IRQ_LINE() get_available_nvic_line(CONFIG_NUM_IRQS)
+#endif
+
 static volatile unsigned int handler_runs;
 
 static void pending_isr(const void *arg)
@@ -25,7 +31,7 @@ static void pending_isr(const void *arg)
  */
 static unsigned int connect_disabled_irq_line(void)
 {
-	unsigned int irq = get_available_nvic_line(CONFIG_NUM_IRQS);
+	unsigned int irq = TEST_IRQ_LINE();
 
 	handler_runs = 0;
 

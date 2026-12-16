@@ -42,6 +42,8 @@ struct shakti_nekko_data {
 
 static int shakti_nekko_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mem_addr_t base = DEVICE_MMIO_GET(dev);
 
 	if ((sys_read32(base + UART_STATUS) & STATUS_RX_NOT_EMPTY) == 0U) {
@@ -54,6 +56,8 @@ static int shakti_nekko_poll_in(const struct device *dev, unsigned char *c)
 
 static void shakti_nekko_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mem_addr_t base = DEVICE_MMIO_GET(dev);
 
 	while ((sys_read32(base + UART_STATUS) & STATUS_TX_FULL) != 0U) {
@@ -64,6 +68,8 @@ static void shakti_nekko_poll_out(const struct device *dev, unsigned char c)
 
 static int shakti_nekko_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t status = sys_read32(DEVICE_MMIO_GET(dev) + UART_STATUS);
 	int errors = 0;
 
@@ -85,6 +91,8 @@ static int shakti_nekko_err_check(const struct device *dev)
 
 static int shakti_nekko_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct shakti_nekko_config *cfg = dev->config;
 
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);

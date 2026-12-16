@@ -271,6 +271,39 @@ config NET_TCP_TX_SEGMENT_VIEW_MIN_LEN
 	  a few bytes. With network buffers smaller than this, a segment is
 	  always copied.
 
+config NET_TCP_GSO
+	bool "TCP segmentation offload and software GSO [EXPERIMENTAL]"
+	depends on NET_NATIVE_IP
+	select NET_GSO
+	select EXPERIMENTAL
+	help
+	  Send new data as a block of several segments in one packet. TCP
+	  builds the IP and TCP headers once for the whole block. The stack
+	  splits it in software before the segments are queued for the
+	  network driver or, if the driver supports TCP segmentation
+	  offload, the hardware splits it.
+	  A block holds at most the data the send and congestion windows
+	  allow. Retransmissions are still sent one segment at a time.
+
+	  The payload of every segment of a block gets buffers of its own,
+	  so with fixed size buffers the last buffer of each segment is
+	  only partly used.
+
+config NET_TCP_GSO_MAX_SEGMENTS
+	int "Maximum number of segments in one TCP block"
+	depends on NET_TCP_GSO
+	default 16
+	range 2 64
+	help
+	  Largest number of segments TCP puts in a block for an interface
+	  that splits blocks in software. An interface that splits TCP
+	  blocks in hardware sets its own limits.
+	  Splitting a block in software takes a packet from the TX packet
+	  pool for every segment while the block holds one of its own, so
+	  a block has at most NET_PKT_TX_COUNT - 1 segments. A block also
+	  ends before the first segment for which the TX buffer pool has
+	  no free buffers, so NET_BUF_TX_COUNT limits the useful value too.
+
 config NET_TCP_CHECKSUM
 	bool "Check TCP checksum"
 	default y

@@ -99,6 +99,10 @@ Libraries / Subsystems
     (:kconfig:option:`CONFIG_BT_TAK`): an application that authenticates the peer itself encrypts
     the connection with its own key, without pairing and without
     :kconfig:option:`CONFIG_BT_SMP`. See :ref:`bluetooth_le_host`.
+  * With :kconfig:option:`CONFIG_BT_GATT_DEFERRED_RSP` (experimental), a GATT
+    server can respond to a read or write request after the attribute method has
+    returned, for an attribute whose value it cannot produce right away, see
+    :ref:`bt_gatt`.
   * The ``bt_mcp_media_control_server_`` API controls the local media player and
     replaces the removed ``media_proxy_`` API, see the :ref:`migration guide
     <migration_4.6>`.
@@ -223,6 +227,16 @@ Libraries / Subsystems
   * HTTP server: HTTPS services no longer run the TLS handshake inside ``accept()``. A client that
     opens a connection and then stalls its handshake used to stop the whole server, HTTP services
     included, for up to :kconfig:option:`CONFIG_NET_SOCKETS_TLS_CONNECT_TIMEOUT` per connection.
+  * HTTP server: a send to a client that does not take data now fails after
+    :kconfig:option:`CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT`, and, with
+    :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`, the server resets the connection. On a TCP socket
+    without TLS, this limit needs :kconfig:option:`CONFIG_NET_CONTEXT_SNDTIMEO`, and
+    :kconfig:option:`CONFIG_NET_SOCKET_MAX_SEND_WAIT` also limits the send. HTTP/3 is not
+    affected. Before, a TLS client that kept its receive window at zero held the server for as
+    long as it wanted.
+    :kconfig:option:`CONFIG_HTTP_SERVER` now implies :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`,
+    which adds a semaphore and the linger option to each network context and a delayed work item to
+    each TCP connection.
   * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
     filters received messages by domain number. PTP instances using different domain numbers can
     share a network.
@@ -231,6 +245,8 @@ Libraries / Subsystems
     Neighbor Discovery, address conflict detection or DNS timeouts, and the stack no longer holds
     up other system work queue users. See :kconfig:option:`CONFIG_NET_DEDICATED_WORKQUEUE` and the
     :ref:`migration guide <migration_4.6>`.
+  * Network management event callbacks can run on the networking work queue instead of a thread of
+    their own, :kconfig:option:`CONFIG_NET_MGMT_EVENT_NET_WORKQUEUE`, which saves that thread.
   * The connection manager tracks name resolution readiness, see
     :ref:`conn_mgr_monitoring_dns`: :c:macro:`NET_EVENT_L4_DNS_READY`,
     :c:macro:`NET_EVENT_L4_DNS_LOST` and :c:func:`conn_mgr_dns_is_ready`.
@@ -269,6 +285,10 @@ Libraries / Subsystems
     MESSAGE-INTEGRITY, FINGERPRINT and the address attributes. A device finds out
     its public address with the Binding transaction, the blocking socket client
     or the ``net stun`` shell commands.
+  * Added the :ref:`TURN <turn_interface>` client (:rfc:`8656`), which makes, refreshes
+    and deletes an allocation of a relayed address on a TURN server over UDP, with the
+    long-term credentials of :rfc:`8489`. It does not relay data and does no I/O:
+    the application owns the socket.
 
   * QUIC: an application can reset the sending part of a stream with an application error
     code, and read the code the peer reset a stream with, through the
@@ -353,6 +373,14 @@ Libraries / Subsystems
     :c:func:`net_if_set_tx_sg_frags` use views, at present NXP ENET and loopback. With the option
     enabled, network drivers and L2 code must not write into the payload of a packet they send,
     nor pad a frame by adding to the tailroom of its fragments.
+  * TCP can send new data as a block of several segments in one packet when
+    :kconfig:option:`CONFIG_NET_TCP_GSO` is enabled. The option is experimental and disabled by
+    default. TCP and IP then run once per block, and the stack splits the block into segments
+    before they are queued for the network driver, unless the interface takes TCP blocks itself,
+    as it says with :c:func:`net_if_set_gso_limits`. A block holds at most
+    :kconfig:option:`CONFIG_NET_TCP_GSO_MAX_SEGMENTS` segments when it is split in software.
+    Only the last segment of a block carries PSH. Retransmissions are still sent one segment at
+    a time.
   * TCP uses the SACK blocks of the peer when it retransmits (:rfc:`6675`): after a loss it
     resends only the data the peer reports missing, and repairs several losses in one window
     without waiting for the retransmission timer. :kconfig:option:`CONFIG_NET_TCP_SACK` now

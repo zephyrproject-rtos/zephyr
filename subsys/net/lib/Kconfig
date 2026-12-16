@@ -45,6 +45,8 @@ source "subsys/net/lib/snmp/Kconfig"
 
 source "subsys/net/lib/stun/Kconfig"
 
+source "subsys/net/lib/turn/Kconfig"
+
 endmenu
 
 menu "Network Libraries"

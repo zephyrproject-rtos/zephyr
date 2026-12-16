@@ -161,6 +161,7 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 	ssize_t conn_cnt = 1U;
 	size_t sink_cnt = 1U;
 	size_t pair_cnt = 0U;
+	bool group_change_requested = false;
 	int err = 0;
 
 	if (default_conn == NULL) {
@@ -176,6 +177,12 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 	}
 #endif /* CONFIG_BT_BAP_BROADCAST_SOURCE */
 
+	if (default_unicast_group.bap_group != NULL && !default_unicast_group.is_cap) {
+		shell_error(sh, "Cannot perform action on BAP unicast group");
+
+		return -ENOEXEC;
+	}
+
 	(void)memset(cap_initiator_audio_start_stream_params, 0,
 		     sizeof(cap_initiator_audio_start_stream_params));
 	(void)memset(cap_initiator_unicast_group_stream_params, 0,
@@ -186,16 +193,20 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 		     sizeof(cap_initiator_unicast_group_pair_params));
 	(void)memset(&cap_initiator_unicast_group_param, 0,
 		     sizeof(cap_initiator_unicast_group_param));
+	cap_initiator_unicast_group_param.packing = BT_ISO_PACKING_SEQUENTIAL;
 
 	cap_initiator_unicast_audio_start_param.type = BT_CAP_SET_TYPE_AD_HOC;
 
-	for (size_t argn = 1U; argn < argc; argn++) {
+	size_t argn = 1U;
+
+	while (argn < argc) {
 		const char *arg = argv[argn];
 
 		if (strcmp(arg, "csip") == 0) {
 			cap_initiator_unicast_audio_start_param.type = BT_CAP_SET_TYPE_CSIP;
 		} else if (strcmp(arg, "sinks") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -203,7 +214,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 
 			sink_cnt = shell_strtoul(argv[argn], 10, &err);
 		} else if (strcmp(arg, "sources") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -211,7 +223,8 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 
 			source_cnt = shell_strtoul(argv[argn], 10, &err);
 		} else if (strcmp(arg, "conns") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return SHELL_CMD_HELP_PRINTED;
@@ -227,6 +240,75 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 				 */
 				conn_cnt = MIN(conn_cnt, ARRAY_SIZE(connected_conns));
 			}
+		} else if (strcmp(arg, "packing") == 0) {
+			unsigned long val;
+
+			argn++;
+			if (argn == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err == 0 && val > BT_ISO_PACKING_INTERLEAVED) {
+				err = -EINVAL;
+			}
+
+			cap_initiator_unicast_group_param.packing = (uint8_t)val;
+			group_change_requested = true;
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+		} else if (strcmp(arg, "iso_interval") == 0) {
+			unsigned long val;
+
+			argn++;
+			if (argn == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err == 0 &&
+			    !IN_RANGE(val, BT_ISO_ISO_INTERVAL_MIN, BT_ISO_ISO_INTERVAL_MAX)) {
+				err = -EINVAL;
+			}
+
+			cap_initiator_unicast_group_param.iso_interval = (uint16_t)val;
+			group_change_requested = true;
+		} else if (strcmp(arg, "c_to_p_ft") == 0) {
+			unsigned long val;
+
+			argn++;
+			if (argn == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err == 0 && !IN_RANGE(val, BT_ISO_FT_MIN, BT_ISO_FT_MAX)) {
+				err = -EINVAL;
+			}
+
+			cap_initiator_unicast_group_param.c_to_p_ft = (uint8_t)val;
+		} else if (strcmp(arg, "p_to_c_ft") == 0) {
+			unsigned long val;
+
+			argn++;
+			if (argn == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err == 0 && !IN_RANGE(val, BT_ISO_FT_MIN, BT_ISO_FT_MAX)) {
+				err = -EINVAL;
+			}
+
+			cap_initiator_unicast_group_param.p_to_c_ft = (uint8_t)val;
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
 		} else {
 			shell_help(sh);
 
@@ -239,7 +321,20 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 
 			return err;
 		}
+
+		argn++;
 	}
+
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+	if ((cap_initiator_unicast_group_param.iso_interval != 0U) !=
+		    (cap_initiator_unicast_group_param.c_to_p_ft != 0U) ||
+	    (cap_initiator_unicast_group_param.iso_interval != 0U) !=
+		    (cap_initiator_unicast_group_param.p_to_c_ft != 0U)) {
+		shell_error(sh, "iso_interval, c_to_p_ft and p_to_c_ft must be set together");
+
+		return -EINVAL;
+	}
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
 	if ((source_cnt + sink_cnt) * conn_cnt > ARRAY_SIZE(unicast_streams)) {
 		shell_error(sh, "Cannot start %zu sinks and %zu sources (max %zu)", sink_cnt,
@@ -348,7 +443,6 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 
 	cap_initiator_unicast_audio_start_param.count = stream_cnt;
 
-	cap_initiator_unicast_group_param.packing = BT_ISO_PACKING_SEQUENTIAL;
 	cap_initiator_unicast_group_param.params_count = pair_cnt;
 	cap_initiator_unicast_group_param.params = cap_initiator_unicast_group_pair_params;
 
@@ -362,6 +456,16 @@ static int cmd_cap_initiator_unicast_start(const struct shell *sh, size_t argc, 
 		}
 
 		default_unicast_group.is_cap = true;
+	} else if (group_change_requested) {
+		err = bt_cap_unicast_group_reconfig(default_unicast_group.cap_group,
+						    &cap_initiator_unicast_group_param);
+		if (err != 0) {
+			shell_error(sh, "Failed to reconfigure group: %d", err);
+
+			return -ENOEXEC;
+		}
+	} else {
+		/* No group reconfiguration requested */
 	}
 
 	shell_print(sh, "Starting %zu streams", cap_initiator_unicast_audio_start_param.count);
@@ -1702,6 +1806,12 @@ static int cmd_cap_initiator(const struct shell *sh, size_t argc, char **argv)
 	return -ENOEXEC;
 }
 
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+#define HELP_CIG_TEST_PARAMS " [iso_interval <interval>] [c_to_p_ft <ft>] [p_to_c_ft <ft>]"
+#else
+#define HELP_CIG_TEST_PARAMS ""
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	cap_initiator_cmds,
 #if defined(CONFIG_BT_BAP_UNICAST_CLIENT)
@@ -1709,8 +1819,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(unicast_start, NULL,
 		      "Unicast Start [csip] [sinks <cnt> (default 1)] "
 		      "[sources <cnt> (default 1)] "
-		      "[conns (<cnt> | all) (default 1)]",
-		      cmd_cap_initiator_unicast_start, 1, 7),
+		      "[conns (<cnt> | all) (default 1)] [packing <packing>]" HELP_CIG_TEST_PARAMS,
+		      cmd_cap_initiator_unicast_start, 1,
+		      IS_ENABLED(CONFIG_BT_ISO_TEST_PARAMS) ? 15 : 9),
 	SHELL_CMD_ARG(unicast_list, NULL, "Unicast list streams", cmd_cap_initiator_unicast_list, 1,
 		      0),
 	SHELL_CMD_ARG(unicast_update, NULL, "Unicast Update <all | stream [stream [stream...]]>",

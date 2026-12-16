@@ -113,6 +113,8 @@ static inline void uart_cc23x0_pm_policy_state_lock_put(struct uart_cc23x0_data 
 
 static int uart_cc23x0_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	if (!UARTCharAvailable(config->reg)) {
@@ -126,6 +128,8 @@ static int uart_cc23x0_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_cc23x0_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	UARTPutChar(config->reg, c);
@@ -141,6 +145,8 @@ static void uart_cc23x0_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_cc23x0_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 	uint32_t flags = UARTGetRxError(config->reg);
 	int error = 0;
@@ -157,6 +163,8 @@ static int uart_cc23x0_err_check(const struct device *dev)
 
 static int uart_cc23x0_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 	struct uart_cc23x0_data *data = dev->data;
 	uint32_t line_ctrl = 0;
@@ -251,6 +259,8 @@ static int uart_cc23x0_configure(const struct device *dev, const struct uart_con
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_cc23x0_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_data *data = dev->data;
 
 	*cfg = data->uart_config;
@@ -262,6 +272,8 @@ static int uart_cc23x0_config_get(const struct device *dev, struct uart_config *
 
 static int uart_cc23x0_fifo_fill(const struct device *dev, const uint8_t *buf, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 	int n = 0;
 
@@ -278,6 +290,8 @@ static int uart_cc23x0_fifo_fill(const struct device *dev, const uint8_t *buf, i
 
 static int uart_cc23x0_fifo_read(const struct device *dev, uint8_t *buf, const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 	int c, n;
 
@@ -295,6 +309,8 @@ static int uart_cc23x0_fifo_read(const struct device *dev, uint8_t *buf, const i
 
 static void uart_cc23x0_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	/* When TX IRQ is enabled, it is implicit that we are expecting to transmit
@@ -307,6 +323,8 @@ static void uart_cc23x0_irq_tx_enable(const struct device *dev)
 
 static void uart_cc23x0_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	UARTDisableInt(config->reg, UART_INT_TX);
@@ -316,6 +334,8 @@ static void uart_cc23x0_irq_tx_disable(const struct device *dev)
 
 static int uart_cc23x0_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	return UARTSpaceAvailable(config->reg) ? 1 : 0;
@@ -323,6 +343,8 @@ static int uart_cc23x0_irq_tx_ready(const struct device *dev)
 
 static void uart_cc23x0_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	/* When RX IRQ is enabled, it is implicit that we are expecting to receive
@@ -338,6 +360,8 @@ static void uart_cc23x0_irq_rx_enable(const struct device *dev)
 
 static void uart_cc23x0_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	UARTDisableInt(config->reg, UART_INT_RX | UART_INT_RT);
@@ -347,6 +371,8 @@ static void uart_cc23x0_irq_rx_disable(const struct device *dev)
 
 static int uart_cc23x0_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	return UARTBusy(config->reg) ? 0 : 1;
@@ -354,6 +380,8 @@ static int uart_cc23x0_irq_tx_complete(const struct device *dev)
 
 static int uart_cc23x0_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	return UARTCharAvailable(config->reg) ? 1 : 0;
@@ -361,6 +389,8 @@ static int uart_cc23x0_irq_rx_ready(const struct device *dev)
 
 static void uart_cc23x0_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	UARTEnableInt(config->reg, UART_INT_OE | UART_INT_BE | UART_INT_PE | UART_INT_FE);
@@ -368,6 +398,8 @@ static void uart_cc23x0_irq_err_enable(const struct device *dev)
 
 static void uart_cc23x0_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	UARTDisableInt(config->reg, UART_INT_OE | UART_INT_BE | UART_INT_PE | UART_INT_FE);
@@ -375,6 +407,8 @@ static void uart_cc23x0_irq_err_disable(const struct device *dev)
 
 static int uart_cc23x0_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	/* Read masked interrupt status */
@@ -386,6 +420,8 @@ static int uart_cc23x0_irq_is_pending(const struct device *dev)
 static void uart_cc23x0_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					 void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cc23x0_data *data = dev->data;
 
 	data->callback = cb;
@@ -399,6 +435,8 @@ static void uart_cc23x0_irq_callback_set(const struct device *dev, uart_irq_call
 static int uart_cc23x0_async_callback_set(const struct device *dev, uart_callback_t callback,
 					  void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cc23x0_data *data = dev->data;
 
 #if defined(CONFIG_UART_EXCLUSIVE_API_CALLBACKS)
@@ -415,6 +453,8 @@ static int uart_cc23x0_async_callback_set(const struct device *dev, uart_callbac
 static int uart_cc23x0_async_tx(const struct device *dev, const uint8_t *buf, size_t len,
 				int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 	struct uart_cc23x0_data *data = dev->data;
 	unsigned int key;
@@ -545,6 +585,8 @@ static void uart_cc23x0_async_tx_timeout(struct k_work *work)
 
 static int uart_cc23x0_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cc23x0_data *data = dev->data;
 
 	k_work_cancel_delayable(&data->tx_timeout_work);
@@ -555,6 +597,8 @@ static int uart_cc23x0_async_tx_abort(const struct device *dev)
 static int uart_cc23x0_async_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
 				       int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 	struct uart_cc23x0_data *data = dev->data;
 	struct uart_event evt;
@@ -637,6 +681,8 @@ unlock:
 
 static int uart_cc23x0_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cc23x0_data *data = dev->data;
 	unsigned int key;
 	int ret = 0;
@@ -683,6 +729,8 @@ static void uart_cc23x0_notify_rx_processed(struct uart_cc23x0_data *data,
 
 static int uart_cc23x0_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 	struct uart_cc23x0_data *data = dev->data;
 	struct dma_status status;
@@ -756,6 +804,8 @@ unlock:
 
 static void uart_cc23x0_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_cc23x0_data *data = dev->data;
 #if CONFIG_UART_CC23X0_DMA_DRIVEN
 	const struct uart_cc23x0_config *config = dev->config;
@@ -959,6 +1009,8 @@ static int uart_cc23x0_init_common(const struct device *dev)
 
 static int uart_cc23x0_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_cc23x0_config *config = dev->config;
 
 	switch (action) {

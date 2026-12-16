@@ -3757,6 +3757,14 @@ static int quic_tls_note_handshake_complete(struct quic_tls_context *ctx)
 	return tls_derive_resumption_master_secret(ctx);
 }
 
+/* RFC 8446 ch. 4.3.2: a server that authenticates with a PSK does not
+ * send a CertificateRequest.
+ */
+static bool server_requests_client_cert(const struct quic_tls_context *ctx)
+{
+	return !ctx->use_psk_key_schedule && ctx->options.verify_level > 0;
+}
+
 /*
  * Build and send EncryptedExtensions, Certificate, CertificateVerify, Finished
  *
@@ -3799,7 +3807,7 @@ static int send_server_handshake_flight(struct quic_tls_context *ctx)
 	}
 
 	/* 2. CertificateRequest (optional, if we want client cert) */
-	if (!ctx->use_psk_key_schedule && ctx->options.verify_level > 0) {
+	if (server_requests_client_cert(ctx)) {
 		ret = build_certificate_request(ctx, msg_buf, msg_buf_size, &msg_len);
 		if (ret != 0) {
 			return ret;
@@ -4441,7 +4449,8 @@ static int handle_client_hello(struct quic_tls_context *ctx,
 		return ret;
 	}
 
-	ctx->state = QUIC_TLS_STATE_WAIT_FINISHED;
+	ctx->state = server_requests_client_cert(ctx) ? QUIC_TLS_STATE_WAIT_CERT :
+							 QUIC_TLS_STATE_WAIT_FINISHED;
 
 	return 0;
 }
@@ -4950,6 +4959,75 @@ static int verify_certificate_verify(struct quic_tls_context *ctx,
 }
 
 /*
+ * RFC 8446 ch. 4: "A peer which receives a handshake message in an
+ * unexpected order MUST abort the handshake with an "unexpected_message"
+ * alert." The state tells which message may come next, and the message
+ * must be carried at the encryption level that belongs to it.
+ */
+ZTESTABLE_STATIC int tls_check_message_order(const struct quic_tls_context *ctx,
+					     enum quic_secret_level level,
+					     uint8_t msg_type)
+{
+	enum quic_secret_level expected_level = QUIC_SECRET_LEVEL_HANDSHAKE;
+	bool is_server = ctx->ep->is_server;
+	bool allowed = false;
+
+	switch (ctx->state) {
+	case QUIC_TLS_STATE_WAIT_CLIENT_HELLO:
+		expected_level = QUIC_SECRET_LEVEL_INITIAL;
+		allowed = is_server && msg_type == TLS_HS_CLIENT_HELLO;
+		break;
+
+	case QUIC_TLS_STATE_WAIT_SERVER_HELLO:
+		expected_level = QUIC_SECRET_LEVEL_INITIAL;
+		allowed = !is_server && msg_type == TLS_HS_SERVER_HELLO;
+		break;
+
+	case QUIC_TLS_STATE_WAIT_ENCRYPTED_EXTENSIONS:
+		allowed = !is_server && msg_type == TLS_HS_ENCRYPTED_EXTENSIONS;
+		break;
+
+	case QUIC_TLS_STATE_WAIT_CERT:
+		/* A client takes one CertificateRequest before the Certificate */
+		allowed = msg_type == TLS_HS_CERTIFICATE ||
+			  (!is_server && !ctx->server_requested_cert &&
+			   msg_type == TLS_HS_CERTIFICATE_REQUEST);
+		break;
+
+	case QUIC_TLS_STATE_WAIT_CERT_VERIFY:
+		allowed = msg_type == TLS_HS_CERTIFICATE_VERIFY;
+		break;
+
+	case QUIC_TLS_STATE_WAIT_FINISHED:
+		allowed = msg_type == TLS_HS_FINISHED;
+		break;
+
+	case QUIC_TLS_STATE_CONNECTED:
+		/* RFC 9001 ch. 4.4: "clients MUST treat receipt of such
+		 * messages as a connection error of type PROTOCOL_VIOLATION".
+		 */
+		if (!is_server && msg_type == TLS_HS_CERTIFICATE_REQUEST) {
+			return -EPROTO;
+		}
+
+		expected_level = QUIC_SECRET_LEVEL_APPLICATION;
+		allowed = !is_server && msg_type == TLS_HS_NEW_SESSION_TICKET;
+		break;
+
+	default:
+		break;
+	}
+
+	if (!allowed || level != expected_level) {
+		NET_DBG("[%p] Unexpected handshake message %u at level %d in state %d",
+			ctx, msg_type, level, ctx->state);
+		return -ENOMSG;
+	}
+
+	return 0;
+}
+
+/*
  * Process a single handshake message
  */
 ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
@@ -4988,6 +5066,10 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 		if (ret != 0) {
 			return ret;
 		}
+
+		/* RFC 8446 ch. 4.4.2: no Certificate in a PSK handshake */
+		ctx->state = ctx->use_psk_key_schedule ? QUIC_TLS_STATE_WAIT_FINISHED :
+							 QUIC_TLS_STATE_WAIT_CERT;
 		break;
 
 	case TLS_HS_CERTIFICATE:
@@ -5012,6 +5094,10 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 				return ret;
 			}
 		}
+
+		/* An empty Certificate is followed by no CertificateVerify */
+		ctx->state = ctx->peer_cert_len > 0 ? QUIC_TLS_STATE_WAIT_CERT_VERIFY :
+						      QUIC_TLS_STATE_WAIT_FINISHED;
 		break;
 
 	case TLS_HS_CERTIFICATE_VERIFY:
@@ -5030,6 +5116,8 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 		if (ret != 0) {
 			return ret;
 		}
+
+		ctx->state = QUIC_TLS_STATE_WAIT_FINISHED;
 		break;
 
 	case TLS_HS_CERTIFICATE_REQUEST:
@@ -5127,12 +5215,12 @@ ZTESTABLE_STATIC int process_handshake_message(struct quic_tls_context *ctx,
 
 	case TLS_HS_KEY_UPDATE:
 		/* RFC 9001 Section 6: the TLS KeyUpdate message MUST NOT be used
-		 * in QUIC; treat it as a protocol violation rather than silently
-		 * ignoring it (QUIC does its own key update via the key phase
-		 * bit).
+		 * in QUIC, and its receipt is a connection error of type 0x010a,
+		 * the unexpected_message alert (QUIC does its own key update via
+		 * the key phase bit).
 		 */
 		NET_DBG("[%p] Rejecting TLS KeyUpdate (prohibited in QUIC)", ctx);
-		return -EPROTO;
+		return -ENOMSG;
 
 	default:
 		NET_DBG("Unknown handshake message type (%d)", msg_type);
@@ -6604,10 +6692,14 @@ static int quic_tls_process(struct quic_tls_context *ctx,
 			return QUIC_HANDSHAKE_IN_PROGRESS;
 		}
 
-		/* Process message, pass both body and full message with header */
-		ret = process_handshake_message(ctx, msg_type,
-						&data[pos + 4], msg_len,
-						&data[pos], 4 + msg_len);
+		ret = tls_check_message_order(ctx, level, msg_type);
+		if (ret == 0) {
+			/* Process message, pass both body and full message with header */
+			ret = process_handshake_message(ctx, msg_type,
+							&data[pos + 4], msg_len,
+							&data[pos], 4 + msg_len);
+		}
+
 		if (ret < 0) {
 			if (consumed) {
 				*consumed = pos;

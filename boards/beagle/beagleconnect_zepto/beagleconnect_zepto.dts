@@ -12,6 +12,7 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <dt-bindings/pinctrl/mspm0-pinctrl.h>
 #include <dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
 
 / {
 	compatible = "beagle,beagleconnect_zepto_mspm0l1117";
@@ -23,6 +24,7 @@
 		watchdog0 = &wdt0;
 		counter = &counterg0;
 		rtc = &rtc;
+		pwm-test = &pwma0;
 	};
 
 	chosen {
@@ -202,5 +204,18 @@
 	#address-cells = <1>;
 	#size-cells = <0>;
 	clocks = <&ckm MSPM0_CLOCK_MCLK>;
+	status = "okay";
+};
+
+&tima0 {
+	status = "okay";
+};
+
+&pwma0 {
+	pinctrl-0 = <&tima0_ccp1_pa7>;
+	pinctrl-names = "default";
+	ti,cc-index = <1>;
+	ti,pwm-mode = "EDGE_ALIGN_UP";
+	ti,period = <1000>;
 	status = "okay";
 };

@@ -90,6 +90,19 @@ config MBEDTLS_AES_FEWER_TABLES
 
 endif # PSA_WANT_KEY_TYPE_AES
 
+config MBEDTLS_BLOCK_CIPHER_NO_DECRYPT
+	bool "Remove block cipher decryption"
+	default y
+	depends on !PSA_WANT_ALG_ECB_NO_PADDING
+	depends on !PSA_WANT_ALG_CBC_NO_PADDING
+	depends on !PSA_WANT_ALG_CBC_PKCS7
+	depends on !MBEDTLS_NIST_KW_C
+	help
+	  Remove the decryption operation of the AES, ARIA and Camellia
+	  block ciphers. It is only needed by ECB and CBC decryption and
+	  by NIST key wrap; CTR, CFB, OFB, CCM, GCM and CMAC use the
+	  encryption operation in both directions.
+
 comment "Supported hash algorithms"
 
 config MBEDTLS_HASH_ALL_ENABLED

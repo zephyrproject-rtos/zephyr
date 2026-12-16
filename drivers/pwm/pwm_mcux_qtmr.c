@@ -403,7 +403,7 @@ static void mcux_qtmr_config_func_##n(const struct device *dev) \
 	PINCTRL_DT_INST_DEFINE(n); \
 	static const struct pwm_mcux_qtmr_config pwm_mcux_qtmr_config_##n; \
 	static struct pwm_mcux_qtmr_data pwm_mcux_qtmr_data_##n; \
-	DEVICE_DT_INST_DEFINE(n, &mcux_qtmr_pwm_init, NULL, \
+	DEVICE_DT_INST_DEFINE(n, mcux_qtmr_pwm_init, NULL,  \
 			    &pwm_mcux_qtmr_data_##n, \
 			    &pwm_mcux_qtmr_config_##n, \
 			    POST_KERNEL, CONFIG_PWM_INIT_PRIORITY, \

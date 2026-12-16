@@ -596,8 +596,7 @@ static void video_stm32_dcmi_irq_config_func(const struct device *dev)
 				DT_PHANDLE_BY_IDX(DT_DRV_INST(0), dmas, 0)),		\
 	.cfg = {									\
 		.dma_slot = STM32_DT_INST_DMA_SLOT_BY_IDX(index, 0),			\
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(			\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
+		.channel_direction = src_dev##_TO_##dest_dev,				\
 		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(		\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
 		.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(		\
@@ -621,10 +620,10 @@ PINCTRL_DT_INST_DEFINE(0);
 	(bus_width) == 14 ? DCMI_EXTEND_DATA_14B :					\
 	DCMI_EXTEND_DATA_8B)
 
-#define DCMI_DMA_CHANNEL(id, src, dest)							\
+#define DCMI_DMA_CHANNEL(id)								\
 	.dma = {									\
 		COND_CODE_1(DT_INST_DMAS_HAS_IDX(id, 0),				\
-			(DCMI_DMA_CHANNEL_INIT(id, src, dest)),				\
+			(DCMI_DMA_CHANNEL_INIT(id, PERIPHERAL, MEMORY)),		\
 			(NULL))								\
 	},
 
@@ -654,7 +653,7 @@ static struct video_stm32_dcmi_data video_stm32_dcmi_data_0 = {
 				.LineSelectStart = DCMI_OELS_ODD,
 		},
 	},
-	DCMI_DMA_CHANNEL(0, PERIPHERAL, MEMORY)
+	DCMI_DMA_CHANNEL(0)
 };
 
 #define SOURCE_DEV(n) DEVICE_DT_GET(DT_NODE_REMOTE_DEVICE(DT_INST_ENDPOINT_BY_ID(n, 0, 0)))

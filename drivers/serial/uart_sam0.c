@@ -392,6 +392,8 @@ static void uart_sam0_rx_timeout(struct k_work *work)
 static int uart_sam0_configure(const struct device *dev,
 			       const struct uart_config *new_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int retval;
 
 	const struct uart_sam0_dev_cfg *const cfg = dev->config;
@@ -495,6 +497,8 @@ static int uart_sam0_configure(const struct device *dev,
 static int uart_sam0_config_get(const struct device *dev,
 				struct uart_config *out_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 
 	memcpy(out_cfg, &(dev_data->config_cache),
@@ -506,6 +510,8 @@ static int uart_sam0_config_get(const struct device *dev,
 
 static int uart_sam0_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int retval;
 	const struct uart_sam0_dev_cfg *const cfg = dev->config;
 	struct uart_sam0_dev_data *const dev_data = dev->data;
@@ -635,6 +641,8 @@ static int uart_sam0_init(const struct device *dev)
 
 static int uart_sam0_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 
 	SercomUsart * const usart = config->regs;
@@ -649,6 +657,8 @@ static int uart_sam0_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_sam0_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 
 	SercomUsart * const usart = config->regs;
@@ -662,6 +672,8 @@ static void uart_sam0_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_sam0_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 
 	SercomUsart * const regs = config->regs;
@@ -707,6 +719,8 @@ static int uart_sam0_err_check(const struct device *dev)
 
 static void uart_sam0_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 
 #if CONFIG_UART_INTERRUPT_DRIVEN
@@ -782,6 +796,8 @@ static void uart_sam0_isr(const struct device *dev)
 static int uart_sam0_fifo_fill(const struct device *dev,
 			       const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart *regs = config->regs;
 
@@ -795,6 +811,8 @@ static int uart_sam0_fifo_fill(const struct device *dev,
 
 static void uart_sam0_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -804,6 +822,8 @@ static void uart_sam0_irq_tx_enable(const struct device *dev)
 
 static void uart_sam0_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -813,6 +833,8 @@ static void uart_sam0_irq_tx_disable(const struct device *dev)
 
 static int uart_sam0_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -821,6 +843,8 @@ static int uart_sam0_irq_tx_ready(const struct device *dev)
 
 static int uart_sam0_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 	SercomUsart * const regs = config->regs;
@@ -830,6 +854,8 @@ static int uart_sam0_irq_tx_complete(const struct device *dev)
 
 static void uart_sam0_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -838,6 +864,8 @@ static void uart_sam0_irq_rx_enable(const struct device *dev)
 
 static void uart_sam0_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -846,6 +874,8 @@ static void uart_sam0_irq_rx_disable(const struct device *dev)
 
 static int uart_sam0_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -855,6 +885,8 @@ static int uart_sam0_irq_rx_ready(const struct device *dev)
 static int uart_sam0_fifo_read(const struct device *dev, uint8_t *rx_data,
 			       const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -873,6 +905,8 @@ static int uart_sam0_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static int uart_sam0_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -882,6 +916,8 @@ static int uart_sam0_irq_is_pending(const struct device *dev)
 #if (SAM0_SERCOM_HAS_ERROR_FLAGS)
 static void uart_sam0_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -891,6 +927,8 @@ static void uart_sam0_irq_err_enable(const struct device *dev)
 
 static void uart_sam0_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
 
@@ -901,6 +939,8 @@ static void uart_sam0_irq_err_disable(const struct device *dev)
 
 static void uart_sam0_irq_update(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* Clear sticky interrupts */
 	const struct uart_sam0_dev_cfg *config = dev->config;
 	SercomUsart * const regs = config->regs;
@@ -928,6 +968,8 @@ static void uart_sam0_irq_callback_set(const struct device *dev,
 				       uart_irq_callback_user_data_t cb,
 				       void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 
 	dev_data->cb = cb;
@@ -946,6 +988,8 @@ static int uart_sam0_callback_set(const struct device *dev,
 				  uart_callback_t callback,
 				  void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 
 	dev_data->async_cb = callback;
@@ -963,6 +1007,8 @@ static int uart_sam0_tx(const struct device *dev, const uint8_t *buf,
 			size_t len,
 			int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 	const struct uart_sam0_dev_cfg *const cfg = dev->config;
 	SercomUsart *regs = cfg->regs;
@@ -1007,6 +1053,8 @@ err:
 
 static int uart_sam0_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 	const struct uart_sam0_dev_cfg *const cfg = dev->config;
 
@@ -1023,6 +1071,8 @@ static int uart_sam0_rx_enable(const struct device *dev, uint8_t *buf,
 			       size_t len,
 			       int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 	const struct uart_sam0_dev_cfg *const cfg = dev->config;
 	SercomUsart *regs = cfg->regs;
@@ -1078,6 +1128,8 @@ err:
 static int uart_sam0_rx_buf_rsp(const struct device *dev, uint8_t *buf,
 				size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	if (len > 0xFFFFU) {
 		return -EINVAL;
 	}
@@ -1109,6 +1161,8 @@ err:
 
 static int uart_sam0_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_sam0_dev_data *const dev_data = dev->data;
 	const struct uart_sam0_dev_cfg *const cfg = dev->config;
 	SercomUsart * const regs = cfg->regs;

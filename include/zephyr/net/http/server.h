@@ -649,6 +649,9 @@ struct http_client_ctx {
 	/** Flag indicating the HTTP2-Settings header is repeated or too long. */
 	bool http2_settings_invalid : 1;
 
+	/** Flag indicating that a send to the client timed out. */
+	bool send_timed_out : 1;
+
 	/** Flag indicating accept encoding is being processed. */
 	IF_ENABLED(CONFIG_HTTP_SERVER_COMPRESSION, (bool accept_encoding_next: 1));
 

@@ -23,6 +23,10 @@ tests:
       - CONFIG_NET_PKT_BUF_RX_DATA_POOL_SIZE=8192
       - CONFIG_NET_PKT_BUF_TX_DATA_POOL_SIZE=8192
       - CONFIG_PRIVILEGED_STACK_SIZE=4096
+  net.socket.tcp.gso:
+    extra_configs:
+      - CONFIG_NET_TC_THREAD_COOPERATIVE=y
+      - CONFIG_NET_TCP_GSO=y
   net.socket.tcp.tracing:
     platform_allow:
       - native_sim

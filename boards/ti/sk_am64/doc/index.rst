@@ -110,6 +110,29 @@ To allow the board to boot using the SD card, set the boot pins to the SD Card b
 After changing the boot mode, the board should go through the boot sequence on powering up.
 The binary will run and print Hello world to the MCU_UART0 port.
 
+Programming for A53 Core
+************************
+
+Copy the compiled ``zephyr.bin`` to the first FAT partition of the SD card and
+plug the SD card into the board. Power it up and stop the u-boot execution at
+prompt.
+
+Use U-Boot to load and kick zephyr.bin:
+
+.. code-block:: console
+
+    fatload mmc 1:1 0x82000000 zephyr.bin; go 0x82000000
+
+The Zephyr application should start running on the A53 core. When running the
+hello_world sample, you should see output similar to:
+
+.. code-block:: console
+
+    *** Booting Zephyr OS build v4.5.0-rc3-6392-g597bc7fca6f3 ***
+    Hello World! sk_am64/am6442/a53
+
+This indicates that A53 core0 have successfully booted.
+
 References
 **********
 

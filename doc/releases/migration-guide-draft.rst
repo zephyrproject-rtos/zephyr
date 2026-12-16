@@ -1062,6 +1062,26 @@ STM32
   applications that set ``slew-rate = "very-high-speed";`` on an STM32WBA pin must use
   ``high-speed`` instead. (:github:`127854`)
 
+* The STM32 peripheral drivers that use a DMA (i.e :dtcompatible:`st,stm32-dma-v1`,
+  :dtcompatible:`st,stm32-dma-v2`, :dtcompatible:`st,stm32-dma-v2bis`,
+  :dtcompatible:`st,stm32u5-dma` and :dtcompatible:`st,stm32-dmamux` users) now set the transfer
+  direction and the address increments themselves, instead of reading it from Devicetree.
+  ``STM32_DMA_MEMORY_TO_PERIPH``, ``STM32_DMA_PERIPH_TO_MEMORY``, ``STM32_DMA_MEM_INC``,
+  ``STM32_DMA_PERIPH_INC``, ``STM32_DMA_*_NO_INC``, ``STM32_DMA_PERIPH_TX`` and
+  ``STM32_DMA_PERIPH_RX`` flags are now obsolete and silently ignored in the ``channel-config`` cell
+  of ``dmas``. The cell is still required: use ``STM32_DMA_DEFAULT`` when no other flag (data size,
+  priority, cyclic mode) is needed. Existing devicetrees keep working unchanged.
+
+  .. code-block:: devicetree
+
+     /* Before */
+     dmas = <&dma1 1 75 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>,
+            <&dma1 2 76 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_LOW)>;
+
+     /* After */
+     dmas = <&dma1 1 75 STM32_DMA_PRIORITY_HIGH>,
+            <&dma1 2 76 STM32_DMA_DEFAULT>;
+
 Timers
 ======
 
@@ -1343,8 +1363,9 @@ Networking
 * The native network stack runs its timers and deferred work on a dedicated work queue,
   :kconfig:option:`CONFIG_NET_DEDICATED_WORKQUEUE`, which is enabled by default. Code called from
   that work now runs in the ``net_workq`` thread instead of the system work queue: the DNS resolve
-  callback of a query that timed out, and network management event callbacks with
-  :kconfig:option:`CONFIG_NET_MGMT_EVENT_DIRECT` for the events that work raises. Such code no
+  callback of a query that timed out, the Trickle timer callback, and network management event
+  callbacks with :kconfig:option:`CONFIG_NET_MGMT_EVENT_DIRECT` for the events that work raises,
+  for example the PPP, Ethernet bridge and connectivity manager idle timeout events. Such code no
   longer runs serialized with the application's own system work queue items, and must not wait for
   work that needs the networking work queue. Applications that increased
   :kconfig:option:`CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE` for the network stack's work should increase
@@ -1549,6 +1570,14 @@ Task Watchdog
   returns the error without leaving a channel allocated. Applications must check
   the returned errors and avoid requesting pause options their backend does not support.
 
+ZVFS
+====
+
+* ``zvfs_open()`` takes the ``ZVFS_O_*`` flags and file mode of ``open()`` again, as it did
+  before Zephyr 4.4, instead of ``FS_O_*`` flags and a ``struct fd_op_vtable`` pointer. It binds
+  the opened file to the default file operations, which
+  :kconfig:option:`CONFIG_ZVFS_DEFAULT_FILE_VMETHODS` provides along with ``zvfs_open()``.
+
 Tools
 *****
 
@@ -1614,6 +1643,13 @@ HostAP
   :kconfig:option:`CONFIG_MBEDTLS_X509_CRT_PARSE_C`,
   :kconfig:option:`CONFIG_MBEDTLS_CIPHERSUITE_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256` and
   :kconfig:option:`CONFIG_PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY`.
+
+Mbed TLS
+========
+
+* The decryption operation of the AES, ARIA and Camellia block ciphers is now removed by
+  :kconfig:option:`CONFIG_MBEDTLS_BLOCK_CIPHER_NO_DECRYPT`, which is enabled by default unless
+  ECB, CBC or NIST-KW is enabled.
 
 Nanopb
 ======

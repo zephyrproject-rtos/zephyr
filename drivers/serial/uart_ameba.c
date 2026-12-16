@@ -80,6 +80,8 @@ struct uart_ameba_data {
 
 static int uart_ameba_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -94,6 +96,8 @@ static int uart_ameba_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_ameba_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -105,6 +109,8 @@ static void uart_ameba_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_ameba_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	uint32_t lsr = UART_LineStatusGet(uart);
@@ -218,6 +224,8 @@ static int rtl_cfg_flow_ctrl(UART_InitTypeDef *uart_struct, uint32_t flow_ctrl)
 
 static int uart_ameba_configure(const struct device *dev, const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	int ret;
@@ -263,6 +271,8 @@ static int uart_ameba_configure(const struct device *dev, const struct uart_conf
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 static int uart_ameba_config_get(const struct device *dev, struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ameba_data *data = dev->data;
 
 	*cfg = data->uart_config;
@@ -275,6 +285,8 @@ static int uart_ameba_config_get(const struct device *dev, struct uart_config *c
 
 static int uart_ameba_fifo_fill(const struct device *dev, const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	uint8_t num_tx = 0U;
@@ -299,6 +311,8 @@ static int uart_ameba_fifo_fill(const struct device *dev, const uint8_t *tx_data
 
 static int uart_ameba_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 	uint8_t num_rx = 0U;
@@ -317,6 +331,8 @@ static int uart_ameba_fifo_read(const struct device *dev, uint8_t *rx_data, cons
 
 static void uart_ameba_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -333,6 +349,8 @@ static void uart_ameba_irq_tx_enable(const struct device *dev)
 
 static void uart_ameba_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -349,6 +367,8 @@ static void uart_ameba_irq_tx_disable(const struct device *dev)
 
 static int uart_ameba_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -358,11 +378,15 @@ static int uart_ameba_irq_tx_ready(const struct device *dev)
 
 static int uart_ameba_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return uart_ameba_irq_tx_ready(dev);
 }
 
 static void uart_ameba_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -373,6 +397,8 @@ static void uart_ameba_irq_rx_enable(const struct device *dev)
 
 static void uart_ameba_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -383,6 +409,8 @@ static void uart_ameba_irq_rx_disable(const struct device *dev)
 
 static int uart_ameba_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -393,6 +421,8 @@ static int uart_ameba_irq_rx_ready(const struct device *dev)
 
 static void uart_ameba_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -401,6 +431,8 @@ static void uart_ameba_irq_err_enable(const struct device *dev)
 
 static void uart_ameba_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	UART_TypeDef *uart = config->uart;
 
@@ -409,6 +441,8 @@ static void uart_ameba_irq_err_disable(const struct device *dev)
 
 static int uart_ameba_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -425,6 +459,8 @@ static void uart_ameba_irq_update(const struct device *dev)
 static void uart_ameba_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ameba_data *data = dev->data;
 
 	data->user_cb = cb;
@@ -690,6 +726,8 @@ static void uart_ameba_dma_rx_cb(const struct device *dma_dev, void *user_data, 
 static int uart_ameba_async_callback_set(const struct device *dev, uart_callback_t callback,
 					 void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ameba_data *data = dev->data;
 
 	data->async_cb = callback;
@@ -701,6 +739,8 @@ static int uart_ameba_async_callback_set(const struct device *dev, uart_callback
 static int uart_ameba_async_tx(const struct device *dev, const uint8_t *tx_data, size_t buf_size,
 			       int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -761,6 +801,8 @@ static int uart_ameba_async_tx(const struct device *dev, const uint8_t *tx_data,
 
 static int uart_ameba_async_tx_abort(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ameba_data *data = dev->data;
 	size_t tx_buffer_length = data->dma_tx.buffer_length;
 	struct dma_status stat;
@@ -788,6 +830,8 @@ static int uart_ameba_async_tx_abort(const struct device *dev)
 static int uart_ameba_async_rx_enable(const struct device *dev, uint8_t *rx_buf, size_t buf_size,
 				      int32_t timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -883,6 +927,8 @@ static int uart_ameba_async_rx_enable(const struct device *dev, uint8_t *rx_buf,
 
 static int uart_ameba_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ameba_data *data = dev->data;
 	unsigned int key;
 	int ret = 0;
@@ -907,6 +953,8 @@ static int uart_ameba_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, s
 
 static int uart_ameba_async_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_ameba_config *config = dev->config;
 	struct uart_ameba_data *data = dev->data;
 	UART_TypeDef *uart = config->uart;
@@ -1269,6 +1317,8 @@ static int uart_ameba_init(const struct device *dev)
 
 static void uart_ameba_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_ameba_data *data = dev->data;
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	if (data->user_cb) {

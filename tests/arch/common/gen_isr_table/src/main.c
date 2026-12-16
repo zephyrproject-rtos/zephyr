@@ -328,7 +328,6 @@ static int check_sw_isr(void *isr, uintptr_t arg, int offset)
  * And all irq handler should get called.
  *
  * @see IRQ_DIRECT_CONNECT(), irq_enable()
- *
  */
 ZTEST(gen_isr_table, test_build_time_direct_interrupt)
 {
@@ -370,7 +369,6 @@ ZTEST(gen_isr_table, test_build_time_direct_interrupt)
  * And all irq handler should get called.
  *
  * @see IRQ_CONNECT(), irq_enable()
- *
  */
 ZTEST(gen_isr_table, test_build_time_interrupt)
 {
@@ -415,7 +413,6 @@ ZTEST(gen_isr_table, test_build_time_interrupt)
  * And all irq handler should get called.
  *
  * @see irq_connect_dynamic(), irq_enable()
- *
  */
 ZTEST(gen_isr_table, test_run_time_interrupt)
 {

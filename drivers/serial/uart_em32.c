@@ -74,6 +74,8 @@ static inline void uart_em32_write(const struct device *dev, uint32_t offset, ui
 
 static int uart_em32_uart_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* Check if RX data is available */
 	if (!(uart_em32_read(dev, UART_STATE_OFFSET) & UART_STATE_RX_RDY_MASK)) {
 		return -1;
@@ -86,6 +88,8 @@ static int uart_em32_uart_poll_in(const struct device *dev, unsigned char *p_cha
 
 static void uart_em32_uart_poll_out(const struct device *dev, unsigned char out_char)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	/* Wait until TX is not busy */
 	while (uart_em32_read(dev, UART_STATE_OFFSET) & UART_STATE_TX_BUSY_MASK) {
 		/* spin */
@@ -97,6 +101,8 @@ static void uart_em32_uart_poll_out(const struct device *dev, unsigned char out_
 
 static int uart_em32_uart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t status = uart_em32_read(dev, UART_STATE_OFFSET);
 	int err = 0;
 
@@ -115,6 +121,8 @@ static DEVICE_API(uart, uart_em32_api) = {
 
 static int uart_em32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_em32_config *cfg = dev->config;
 	struct uart_em32_data *data = dev->data;
 	uint32_t apb_clk_rate;

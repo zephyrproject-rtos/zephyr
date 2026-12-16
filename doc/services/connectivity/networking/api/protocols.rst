@@ -25,4 +25,5 @@ Protocols
    snmp
    stun
    tftp
+   turn
    latmon

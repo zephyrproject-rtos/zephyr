@@ -37,14 +37,17 @@ static systimer_hal_context_t systimer_hal;
 
 static uint64_t alarm_target;
 
-/* The alarm stays enabled from init on: loading a new target replaces the
- * armed one.
+/* The alarm is disabled while a new target is loaded, as in
+ * systimer_hal_set_alarm_target(): loading it into an enabled alarm can raise
+ * the alarm interrupt at once, long before the target.
  */
 static ALWAYS_INLINE void set_systimer_alarm(uint64_t time)
 {
 	alarm_target = time;
+	systimer_ll_enable_alarm(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, false);
 	systimer_ll_set_alarm_target(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, time);
 	systimer_ll_apply_alarm_value(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0);
+	systimer_ll_enable_alarm(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, true);
 }
 
 static ALWAYS_INLINE void systimer_snapshot(void)
@@ -85,9 +88,7 @@ static uint64_t stopped_cycles;
  * counter is 52 bits wide, read back as a 64-bit value. Every SoC this driver
  * builds for defines SYSTIMER_LL_ALARM_MISS_COMPENSATE, so an alarm armed at or
  * behind the counter is raised at once instead of being lost, and the target
- * needs no minimum distance. This holds only if the alarm has not fired since
- * the previous load, so the ISR parks the alarm at the counter maximum after
- * each fire.
+ * needs no minimum distance.
  */
 #define TIMER_CORE_BACKEND_COMPARE_ORDERED
 #define TIMER_CORE_COUNTER_WIDTH 52
@@ -135,9 +136,6 @@ static void IRAM_ATTR sys_timer_isr(void *arg)
 {
 	ARG_UNUSED(arg);
 	systimer_ll_clear_alarm_int(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0);
-	systimer_ll_set_alarm_target(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0,
-				     TIMER_CORE_COUNTER_MASK);
-	systimer_ll_apply_alarm_value(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0);
 
 	timer_core_announce();
 }
@@ -228,7 +226,6 @@ static int sys_clock_driver_init(void)
 
 	systimer_hal_enable_counter(&systimer_hal, SYSTIMER_COUNTER_OS_TICK);
 	set_systimer_alarm(TIMER_CORE_COUNTER_MASK);
-	systimer_ll_enable_alarm(systimer_hal.dev, SYSTIMER_ALARM_OS_TICK_CORE0, true);
 	systimer_hal_counter_can_stall_by_cpu(&systimer_hal, SYSTIMER_COUNTER_OS_TICK, 0, true);
 #if defined(CONFIG_SMP)
 	systimer_hal_counter_can_stall_by_cpu(&systimer_hal, SYSTIMER_COUNTER_OS_TICK, 1, true);

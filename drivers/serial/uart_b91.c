@@ -230,6 +230,8 @@ static void uart_b91_init(volatile struct uart_b91_t *uart, uint16_t divider,
 /* API implementation: irq handler */
 static void uart_b91_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifndef CONFIG_UART_INTERRUPT_DRIVEN
 	ARG_UNUSED(dev);
 #else
@@ -246,6 +248,8 @@ static void uart_b91_irq_handler(const struct device *dev)
 static int uart_b91_configure(const struct device *dev,
 			      const struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_b91_data *data = dev->data;
 	uint16_t divider;
 	uint8_t bwpc;
@@ -295,6 +299,8 @@ static int uart_b91_configure(const struct device *dev,
 static int uart_b91_config_get(const struct device *dev,
 			       struct uart_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_b91_data *data = dev->data;
 
 	*cfg = data->cfg;
@@ -306,6 +312,8 @@ static int uart_b91_config_get(const struct device *dev,
 /* API implementation: driver initialization */
 static int uart_b91_driver_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int status = 0;
 	uint16_t divider = 0u;
 	uint8_t bwpc = 0u;
@@ -337,6 +345,8 @@ static int uart_b91_driver_init(const struct device *dev)
 /* API implementation: poll_out */
 static void uart_b91_poll_out(const struct device *dev, uint8_t c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 	struct uart_b91_data *data = dev->data;
 
@@ -350,6 +360,8 @@ static void uart_b91_poll_out(const struct device *dev, uint8_t c)
 /* API implementation: poll_in */
 static int uart_b91_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 	struct uart_b91_data *data = dev->data;
 
@@ -366,6 +378,8 @@ static int uart_b91_poll_in(const struct device *dev, unsigned char *c)
 /* API implementation: err_check */
 static int uart_b91_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	return ((uart->status & UART_RX_ERR_STATUS) != 0) ? 1 : 0;
@@ -378,6 +392,8 @@ static int uart_b91_fifo_fill(const struct device *dev,
 			      const uint8_t *tx_data,
 			      int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int i = 0;
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
@@ -401,6 +417,8 @@ static int uart_b91_fifo_read(const struct device *dev,
 			      uint8_t *rx_data,
 			      const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rx_count;
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
@@ -418,6 +436,8 @@ static int uart_b91_fifo_read(const struct device *dev,
 /* API implementation: irq_tx_enable */
 static void uart_b91_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	uart->ctrl3 = (uart->ctrl3 & (~FLD_UART_TX_IRQ_TRIQ_LEV)) |
@@ -428,6 +448,8 @@ static void uart_b91_irq_tx_enable(const struct device *dev)
 /* API implementation: irq_tx_disable */
 static void uart_b91_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	uart->ctrl0 &= ~UART_TX_IRQ_MASK;
@@ -436,6 +458,8 @@ static void uart_b91_irq_tx_disable(const struct device *dev)
 /* API implementation: irq_tx_ready */
 static int uart_b91_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	return ((uart_b91_get_tx_bufcnt(uart) < UART_TX_BUF_CNT) &&
@@ -445,6 +469,8 @@ static int uart_b91_irq_tx_ready(const struct device *dev)
 /* API implementation: irq_tx_complete */
 static int uart_b91_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	return (uart_b91_get_tx_bufcnt(uart) == 0) ? 1 : 0;
@@ -453,6 +479,8 @@ static int uart_b91_irq_tx_complete(const struct device *dev)
 /* API implementation: irq_rx_enable */
 static void uart_b91_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	uart->ctrl3 = (uart->ctrl3 & (~FLD_UART_RX_IRQ_TRIQ_LEV)) |
@@ -463,6 +491,8 @@ static void uart_b91_irq_rx_enable(const struct device *dev)
 /* API implementation: irq_rx_disable */
 static void uart_b91_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	uart->ctrl0 &= ~UART_RX_IRQ_MASK;
@@ -471,6 +501,8 @@ static void uart_b91_irq_rx_disable(const struct device *dev)
 /* API implementation: irq_rx_ready */
 static int uart_b91_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	return (uart_b91_get_rx_bufcnt(uart) > 0) ? 1 : 0;
@@ -479,6 +511,8 @@ static int uart_b91_irq_rx_ready(const struct device *dev)
 /* API implementation: irq_err_enable */
 static void uart_b91_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	uart->rxtimeout |= UART_ERR_IRQ_MASK;
@@ -487,6 +521,8 @@ static void uart_b91_irq_err_enable(const struct device *dev)
 /* API implementation: irq_err_disable*/
 static void uart_b91_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	uart->rxtimeout &= ~UART_ERR_IRQ_MASK;
@@ -495,6 +531,8 @@ static void uart_b91_irq_err_disable(const struct device *dev)
 /* API implementation: irq_is_pending */
 static int uart_b91_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	volatile struct uart_b91_t *uart = GET_UART(dev);
 
 	return ((uart->status & UART_IRQ_STATUS) != 0) ? 1 : 0;
@@ -505,6 +543,8 @@ static void uart_b91_irq_callback_set(const struct device *dev,
 				      uart_irq_callback_user_data_t cb,
 				      void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_b91_data *data = dev->data;
 
 	data->callback = cb;

@@ -87,6 +87,8 @@ struct __aligned(CONFIG_SDHC_BUFFER_ALIGNMENT) sdhc_infineon_data {
 #if defined(CONFIG_SOC_FAMILY_INFINEON_EDGE)
 	struct ifx_cat1_clock clock;
 #endif
+	/* Guards the SDIO callback and the interrupt mask against the ISR. */
+	struct k_spinlock lock;
 	uint32_t irq_cause;
 	void *sdio_cb_user_data;
 	sdhc_interrupt_cb_t sdio_cb;
@@ -114,17 +116,20 @@ static void sdhc_infineon_irq_handler(const struct device *dev)
 
 	/* Clear all interrupts that could have been configured */
 	SDHC_Type *base = config->reg_addr;
+	k_spinlock_key_t key = k_spin_lock(&sdhc_data->lock);
 	uint32_t int_status = Cy_SD_Host_GetNormalInterruptStatus(base);
 	uint32_t int_enable_status = Cy_SD_Host_GetNormalInterruptEnable(base);
 	uint32_t int_mask = Cy_SD_Host_GetNormalInterruptMask(base);
 	uint32_t user_int_status = int_status & sdhc_data->irq_cause;
+	sdhc_interrupt_cb_t cb = sdhc_data->sdio_cb;
+	void *cb_user_data = sdhc_data->sdio_cb_user_data;
+	bool xfer_done = false;
 
 	/* CY_SD_HOST_XFER_COMPLETE occurred and appropriate bit in interrupt mask is enabled */
 	if (int_status & Cy_SD_Host_GetNormalInterruptMask(base) & CY_SD_HOST_XFER_COMPLETE) {
 		/* Clearing transfer complete status */
 		Cy_SD_Host_ClearNormalInterruptStatus(base, CY_SD_HOST_XFER_COMPLETE);
-
-		k_sem_give(&sdhc_data->transfer_sem);
+		xfer_done = true;
 
 		/* Disabling transfer complete interrupt mask */
 		Cy_SD_Host_SetNormalInterruptMask(base,
@@ -150,8 +155,14 @@ static void sdhc_infineon_irq_handler(const struct device *dev)
 		Cy_SD_Host_SetNormalInterruptEnable(base, int_enable_status);
 	}
 
-	if ((sdhc_data->sdio_cb != NULL) && ((user_int_status & int_mask) > 0U)) {
-		sdhc_data->sdio_cb(dev, SDHC_INT_SDIO, sdhc_data->sdio_cb_user_data);
+	k_spin_unlock(&sdhc_data->lock, key);
+
+	if (xfer_done) {
+		k_sem_give(&sdhc_data->transfer_sem);
+	}
+
+	if ((cb != NULL) && ((user_int_status & int_mask) > 0U)) {
+		cb(dev, SDHC_INT_SDIO, cb_user_data);
 	}
 }
 
@@ -216,10 +227,10 @@ static inline cy_en_sd_host_response_type_t sdhc_resp_type(uint32_t response_typ
 	}
 }
 
+/* CMD0 sent as an abort command never completes on this core. */
 static inline cy_en_sd_host_cmd_type_t sdhc_cmd_type(uint32_t opcode)
 {
 	switch (opcode) {
-	case SD_GO_IDLE_STATE:
 	case SD_STOP_TRANSMISSION:
 		return CY_SD_HOST_CMD_ABORT;
 	default:
@@ -254,11 +265,14 @@ static inline cy_en_sd_host_auto_cmd_t sdhc_int_at_blockgap(cy_stc_sd_host_cmd_c
 static inline int sdhc_prepare_for_transfer(const struct device *dev)
 {
 	const struct sdhc_infineon_config *config = dev->config;
+	struct sdhc_infineon_data *const sdhc_data = dev->data;
+	k_spinlock_key_t key = k_spin_lock(&sdhc_data->lock);
 
 	/* Enabling transfer complete interrupt as it takes part in write / read processes */
 	Cy_SD_Host_SetNormalInterruptMask(config->reg_addr,
 					  Cy_SD_Host_GetNormalInterruptMask(config->reg_addr) |
 						  CY_SD_HOST_XFER_COMPLETE);
+	k_spin_unlock(&sdhc_data->lock, key);
 
 	return 0;
 }
@@ -932,7 +946,7 @@ static int sdhc_infineon_enable_interrupt(const struct device *dev, sdhc_interru
 {
 	struct sdhc_infineon_data *sdhc_data = dev->data;
 	const struct sdhc_infineon_config *config = dev->config;
-	uint32_t cur_int_mask = Cy_SD_Host_GetNormalInterruptMask(config->reg_addr);
+	k_spinlock_key_t key;
 
 	if (sources != SDHC_INT_SDIO) {
 		return -ENOTSUP;
@@ -942,14 +956,20 @@ static int sdhc_infineon_enable_interrupt(const struct device *dev, sdhc_interru
 		return -EINVAL;
 	}
 
-	/* Record SDIO callback parameters */
+	/* The ISR must never see the callback without its user data. */
+	key = k_spin_lock(&sdhc_data->lock);
 	sdhc_data->sdio_cb = callback;
 	sdhc_data->sdio_cb_user_data = user_data;
 
-	/* Enable CARD INTERRUPT */
+	/* Enable CARD INTERRUPT. The ISR masks its status when it fires, unmask it again. */
 	sdhc_data->irq_cause |= CY_SD_HOST_CARD_INTERRUPT;
 	Cy_SD_Host_SetNormalInterruptMask(config->reg_addr,
-					  cur_int_mask | CY_SD_HOST_CARD_INTERRUPT);
+					  Cy_SD_Host_GetNormalInterruptMask(config->reg_addr) |
+						  CY_SD_HOST_CARD_INTERRUPT);
+	Cy_SD_Host_SetNormalInterruptEnable(config->reg_addr,
+					    Cy_SD_Host_GetNormalInterruptEnable(config->reg_addr) |
+						    CY_SD_HOST_CARD_INTERRUPT);
+	k_spin_unlock(&sdhc_data->lock, key);
 
 	return 0;
 }
@@ -958,19 +978,22 @@ static int sdhc_infineon_disable_interrupt(const struct device *dev, int sources
 {
 	struct sdhc_infineon_data *sdhc_data = dev->data;
 	const struct sdhc_infineon_config *config = dev->config;
-	uint32_t cur_int_mask = Cy_SD_Host_GetNormalInterruptMask(config->reg_addr);
+	k_spinlock_key_t key;
 
 	if (sources != SDHC_INT_SDIO) {
 		return -ENOTSUP;
 	}
 
+	key = k_spin_lock(&sdhc_data->lock);
 	sdhc_data->sdio_cb = NULL;
 	sdhc_data->sdio_cb_user_data = NULL;
 
 	/* Disable CARD INTERRUPT */
 	sdhc_data->irq_cause &= ~CY_SD_HOST_CARD_INTERRUPT;
 	Cy_SD_Host_SetNormalInterruptMask(config->reg_addr,
-					  cur_int_mask & ~CY_SD_HOST_CARD_INTERRUPT);
+					  Cy_SD_Host_GetNormalInterruptMask(config->reg_addr) &
+						  ~CY_SD_HOST_CARD_INTERRUPT);
+	k_spin_unlock(&sdhc_data->lock, key);
 
 	return 0;
 }

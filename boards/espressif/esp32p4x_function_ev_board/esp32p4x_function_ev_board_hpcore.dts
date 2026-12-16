@@ -51,7 +51,7 @@
 };
 
 &psram0 {
-	size = <DT_SIZE_M(8)>;
+	size = <DT_SIZE_M(32)>;
 };
 
 /*

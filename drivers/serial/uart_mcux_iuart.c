@@ -43,6 +43,8 @@ static inline UART_Type *get_base(const struct device *dev)
 
 static int mcux_iuart_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = -1;
 
 	if (UART_GetStatusFlag(get_base(dev), kUART_RxDataReadyFlag)) {
@@ -55,6 +57,8 @@ static int mcux_iuart_poll_in(const struct device *dev, unsigned char *c)
 
 static void mcux_iuart_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	while (!(UART_GetStatusFlag(get_base(dev), kUART_TxReadyFlag))) {
 	}
 
@@ -63,6 +67,8 @@ static void mcux_iuart_poll_out(const struct device *dev, unsigned char c)
 
 static int mcux_iuart_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int err = 0;
 
 	if (UART_GetStatusFlag(get_base(dev), kUART_RxOverrunFlag)) {
@@ -88,6 +94,8 @@ static int mcux_iuart_fifo_fill(const struct device *dev,
 				const uint8_t *tx_data,
 				int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int num_tx = 0U;
 
 	while ((len - num_tx > 0) &&
@@ -102,6 +110,8 @@ static int mcux_iuart_fifo_fill(const struct device *dev,
 static int mcux_iuart_fifo_read(const struct device *dev, uint8_t *rx_data,
 				const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int num_rx = 0U;
 
 	while ((len - num_rx > 0) &&
@@ -115,21 +125,29 @@ static int mcux_iuart_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void mcux_iuart_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_EnableInterrupts(get_base(dev), kUART_TxEmptyEnable);
 }
 
 static void mcux_iuart_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	UART_DisableInterrupts(get_base(dev), kUART_TxEmptyEnable);
 }
 
 static int mcux_iuart_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return (UART_GetStatusFlag(get_base(dev), kUART_TxEmptyFlag)) != 0U;
 }
 
 static int mcux_iuart_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t mask = kUART_TxEmptyEnable;
 
 	return (UART_GetEnabledInterrupts(get_base(dev)) & mask)
@@ -138,6 +156,8 @@ static int mcux_iuart_irq_tx_ready(const struct device *dev)
 
 static void mcux_iuart_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t mask = kUART_RxDataReadyEnable;
 
 	UART_EnableInterrupts(get_base(dev), mask);
@@ -145,6 +165,8 @@ static void mcux_iuart_irq_rx_enable(const struct device *dev)
 
 static void mcux_iuart_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t mask = kUART_RxDataReadyEnable;
 
 	UART_DisableInterrupts(get_base(dev), mask);
@@ -152,6 +174,8 @@ static void mcux_iuart_irq_rx_disable(const struct device *dev)
 
 static int mcux_iuart_irq_rx_full(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return (UART_GetStatusFlag(get_base(dev), kUART_RxDataReadyFlag)) != 0U;
 }
 
@@ -165,6 +189,8 @@ static int mcux_iuart_irq_rx_pending(const struct device *dev)
 
 static void mcux_iuart_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t mask = kUART_RxOverrunEnable | kUART_ParityErrorEnable |
 			kUART_FrameErrorEnable;
 
@@ -173,6 +199,8 @@ static void mcux_iuart_irq_err_enable(const struct device *dev)
 
 static void mcux_iuart_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t mask = kUART_RxOverrunEnable | kUART_ParityErrorEnable |
 			kUART_FrameErrorEnable;
 
@@ -181,6 +209,8 @@ static void mcux_iuart_irq_err_disable(const struct device *dev)
 
 static int mcux_iuart_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mcux_iuart_irq_tx_ready(dev) || mcux_iuart_irq_rx_pending(dev);
 }
 
@@ -188,6 +218,8 @@ static void mcux_iuart_irq_callback_set(const struct device *dev,
 					uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_iuart_data *data = dev->data;
 
 	data->callback = cb;
@@ -196,6 +228,8 @@ static void mcux_iuart_irq_callback_set(const struct device *dev,
 
 static void mcux_iuart_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_iuart_data *data = dev->data;
 
 	if (data->callback) {
@@ -206,6 +240,8 @@ static void mcux_iuart_isr(const struct device *dev)
 
 static int mcux_iuart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_iuart_config *config = dev->config;
 	uart_config_t uart_config;
 	uint32_t clock_freq;

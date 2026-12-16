@@ -35,6 +35,8 @@ struct mcux_lpsci_data {
 
 static int mcux_lpsci_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t flags = LPSCI_GetStatusFlags(config->base);
 	int ret = -1;
@@ -49,6 +51,8 @@ static int mcux_lpsci_poll_in(const struct device *dev, unsigned char *c)
 
 static void mcux_lpsci_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 
 	while (!(LPSCI_GetStatusFlags(config->base)
@@ -60,6 +64,8 @@ static void mcux_lpsci_poll_out(const struct device *dev, unsigned char c)
 
 static int mcux_lpsci_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t flags = LPSCI_GetStatusFlags(config->base);
 	int err = 0;
@@ -88,6 +94,8 @@ static int mcux_lpsci_fifo_fill(const struct device *dev,
 				const uint8_t *tx_data,
 				int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	int num_tx = 0U;
 
@@ -104,6 +112,8 @@ static int mcux_lpsci_fifo_fill(const struct device *dev,
 static int mcux_lpsci_fifo_read(const struct device *dev, uint8_t *rx_data,
 				const int len)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	int num_rx = 0U;
 
@@ -119,6 +129,8 @@ static int mcux_lpsci_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void mcux_lpsci_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t mask = kLPSCI_TxDataRegEmptyInterruptEnable;
 
@@ -127,6 +139,8 @@ static void mcux_lpsci_irq_tx_enable(const struct device *dev)
 
 static void mcux_lpsci_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t mask = kLPSCI_TxDataRegEmptyInterruptEnable;
 
@@ -135,6 +149,8 @@ static void mcux_lpsci_irq_tx_disable(const struct device *dev)
 
 static int mcux_lpsci_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t flags = LPSCI_GetStatusFlags(config->base);
 
@@ -143,6 +159,8 @@ static int mcux_lpsci_irq_tx_complete(const struct device *dev)
 
 static int mcux_lpsci_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t mask = kLPSCI_TxDataRegEmptyInterruptEnable;
 	uint32_t flags = LPSCI_GetStatusFlags(config->base);
@@ -153,6 +171,8 @@ static int mcux_lpsci_irq_tx_ready(const struct device *dev)
 
 static void mcux_lpsci_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t mask = kLPSCI_RxDataRegFullInterruptEnable | kLPSCI_RxOverrunInterruptEnable;
 
@@ -161,6 +181,8 @@ static void mcux_lpsci_irq_rx_enable(const struct device *dev)
 
 static void mcux_lpsci_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t mask = kLPSCI_RxDataRegFullInterruptEnable | kLPSCI_RxOverrunInterruptEnable;
 
@@ -169,6 +191,8 @@ static void mcux_lpsci_irq_rx_disable(const struct device *dev)
 
 static int mcux_lpsci_irq_rx_full(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t flags = LPSCI_GetStatusFlags(config->base);
 
@@ -186,6 +210,8 @@ static int mcux_lpsci_irq_rx_pending(const struct device *dev)
 
 static void mcux_lpsci_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t mask = kLPSCI_NoiseErrorInterruptEnable |
 			kLPSCI_FramingErrorInterruptEnable |
@@ -196,6 +222,8 @@ static void mcux_lpsci_irq_err_enable(const struct device *dev)
 
 static void mcux_lpsci_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	uint32_t mask = kLPSCI_NoiseErrorInterruptEnable |
 			kLPSCI_FramingErrorInterruptEnable |
@@ -206,6 +234,8 @@ static void mcux_lpsci_irq_err_disable(const struct device *dev)
 
 static int mcux_lpsci_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return (mcux_lpsci_irq_tx_ready(dev)
 		|| mcux_lpsci_irq_rx_pending(dev));
 }
@@ -214,6 +244,8 @@ static void mcux_lpsci_irq_callback_set(const struct device *dev,
 					uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcux_lpsci_data *data = dev->data;
 
 	data->callback = cb;
@@ -222,6 +254,8 @@ static void mcux_lpsci_irq_callback_set(const struct device *dev,
 
 static void mcux_lpsci_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	struct mcux_lpsci_data *data = dev->data;
 	uint32_t flags = LPSCI_GetStatusFlags(config->base);
@@ -241,6 +275,8 @@ static void mcux_lpsci_isr(const struct device *dev)
 
 static int mcux_lpsci_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mcux_lpsci_config *config = dev->config;
 	lpsci_config_t uart_config;
 	uint32_t clock_freq;

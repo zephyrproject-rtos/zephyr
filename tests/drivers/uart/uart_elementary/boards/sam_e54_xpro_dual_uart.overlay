@@ -1,0 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Connect SERCOM1 and SERCOM5 TX/RX crosswise:
+ *   PB16 (SERCOM5 TX) <-> PC23 (SERCOM1 RX)
+ *   PB17 (SERCOM5 RX) <-> PC22 (SERCOM1 TX)
+ */
+
+dut: &sercom1 {
+	status = "okay";
+};
+
+dut_aux: &sercom5 {
+	status = "okay";
+};

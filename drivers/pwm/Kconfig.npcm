@@ -1,0 +1,10 @@
+# Copyright (c) 2024 Nuvoton Technology Corporation.
+# SPDX-License-Identifier: Apache-2.0
+
+config PWM_NPCM
+	bool "Nuvoton NPCM PWM driver"
+	default y
+	depends on DT_HAS_NUVOTON_NPCM_PWM_ENABLED
+	select PINCTRL
+	help
+	  Enable the PWM driver for the Nuvoton NPCM family.

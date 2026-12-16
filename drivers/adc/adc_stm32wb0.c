@@ -1208,8 +1208,7 @@ static struct adc_stm32wb0_data adc_data = {
 #if defined(CONFIG_ADC_STM32_DMA)
 	.dmac_config = {
 		.dma_slot = DT_INST_DMAS_CELL_BY_IDX(ADC_INSTANCE, 0, slot),
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
+		.channel_direction = PERIPHERAL_TO_MEMORY,
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(
 			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
 		.source_data_size = STM32_DMA_CONFIG_PERIPHERAL_DATA_SIZE(

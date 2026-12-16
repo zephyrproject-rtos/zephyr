@@ -915,7 +915,7 @@ static const struct mcux_ftm_config mcux_ftm_config_##n = { \
 	static struct mcux_ftm_data mcux_ftm_data_##n; \
 	static const struct mcux_ftm_config mcux_ftm_config_##n; \
 	PM_DEVICE_DT_INST_DEFINE(n, mcux_ftm_pm_action); \
-	DEVICE_DT_INST_DEFINE(n, &mcux_ftm_init,		       \
+	DEVICE_DT_INST_DEFINE(n, mcux_ftm_init,			       \
 			    PM_DEVICE_DT_INST_GET(n), &mcux_ftm_data_##n, \
 			    &mcux_ftm_config_##n, \
 			    POST_KERNEL, CONFIG_PWM_INIT_PRIORITY, \

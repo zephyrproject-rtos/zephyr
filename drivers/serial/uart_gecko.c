@@ -158,6 +158,8 @@ struct uart_gecko_data {
 
 static int uart_gecko_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	uint32_t flags = USART_StatusGet(config->base);
 
@@ -171,6 +173,8 @@ static int uart_gecko_poll_in(const struct device *dev, unsigned char *c)
 
 static void uart_gecko_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 
 	USART_Tx(config->base, c);
@@ -178,6 +182,8 @@ static void uart_gecko_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_gecko_err_check(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	uint32_t flags = USART_IntGet(config->base);
 	int err = 0;
@@ -205,6 +211,8 @@ static int uart_gecko_err_check(const struct device *dev)
 static int uart_gecko_fifo_fill(const struct device *dev, const uint8_t *tx_data,
 			       int len)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	int num_tx = 0U;
 
@@ -220,6 +228,8 @@ static int uart_gecko_fifo_fill(const struct device *dev, const uint8_t *tx_data
 static int uart_gecko_fifo_read(const struct device *dev, uint8_t *rx_data,
 			       const int len)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	int num_rx = 0U;
 
@@ -234,6 +244,8 @@ static int uart_gecko_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void uart_gecko_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 
 	USART_IntEnable(config->base, USART_IEN_TXBL);
@@ -241,6 +253,8 @@ static void uart_gecko_irq_tx_enable(const struct device *dev)
 
 static void uart_gecko_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	uint32_t mask = USART_IEN_TXBL | USART_IEN_TXC;
 
@@ -250,6 +264,8 @@ static void uart_gecko_irq_tx_disable(const struct device *dev)
 
 static int uart_gecko_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	uint32_t flags = USART_IntGet(config->base);
 
@@ -260,6 +276,8 @@ static int uart_gecko_irq_tx_complete(const struct device *dev)
 
 static int uart_gecko_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	uint32_t flags = USART_IntGetEnabled(config->base);
 
@@ -268,6 +286,8 @@ static int uart_gecko_irq_tx_ready(const struct device *dev)
 
 static void uart_gecko_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	uint32_t mask = USART_IEN_RXDATAV;
 
@@ -276,6 +296,8 @@ static void uart_gecko_irq_rx_enable(const struct device *dev)
 
 static void uart_gecko_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	uint32_t mask = USART_IEN_RXDATAV;
 
@@ -292,6 +314,8 @@ static int uart_gecko_irq_rx_full(const struct device *dev)
 
 static int uart_gecko_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	uint32_t mask = USART_IEN_RXDATAV;
 
@@ -301,6 +325,8 @@ static int uart_gecko_irq_rx_ready(const struct device *dev)
 
 static void uart_gecko_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 
 	USART_IntEnable(config->base, USART_IF_RXOF |
@@ -310,6 +336,8 @@ static void uart_gecko_irq_err_enable(const struct device *dev)
 
 static void uart_gecko_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 
 	USART_IntDisable(config->base, USART_IF_RXOF |
@@ -319,6 +347,8 @@ static void uart_gecko_irq_err_disable(const struct device *dev)
 
 static int uart_gecko_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	return uart_gecko_irq_tx_ready(dev) || uart_gecko_irq_rx_ready(dev);
 }
 
@@ -326,6 +356,8 @@ static void uart_gecko_irq_callback_set(const struct device *dev,
 				       uart_irq_callback_user_data_t cb,
 				       void *cb_data)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	struct uart_gecko_data *data = dev->data;
 
 	data->callback = cb;
@@ -334,6 +366,8 @@ static void uart_gecko_irq_callback_set(const struct device *dev,
 
 static void uart_gecko_isr(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	struct uart_gecko_data *data = dev->data;
 
 	if (data->callback) {
@@ -566,6 +600,8 @@ static inline enum uart_config_flow_control uart_gecko_ll2cfg_hwctrl(
 static int uart_gecko_configure(const struct device *dev,
 				const struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	const struct uart_gecko_config *config = dev->config;
 	USART_TypeDef *base = config->base;
 	struct uart_gecko_data *data = dev->data;
@@ -602,6 +638,8 @@ static int uart_gecko_configure(const struct device *dev,
 static int uart_gecko_config_get(const struct device *dev,
 				 struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	struct uart_gecko_data *data = dev->data;
 	struct uart_config *uart_cfg = data->uart_cfg;
 
@@ -623,6 +661,8 @@ static int uart_gecko_config_get(const struct device *dev,
  */
 static int uart_gecko_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 #ifdef CONFIG_PINCTRL
 	int err;
 #endif /* CONFIG_PINCTRL */
@@ -667,6 +707,8 @@ static int uart_gecko_init(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 static int uart_gecko_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_ASSUME_ANY(dev, silabs_gecko_uart, silabs_gecko_usart);
+
 	__maybe_unused const struct uart_gecko_config *config = dev->config;
 
 	switch (action) {

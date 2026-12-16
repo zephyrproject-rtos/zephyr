@@ -430,7 +430,8 @@ The following is not part of the library:
   NONCE, and :c:func:`stun_long_term_key` and
   :c:func:`stun_long_term_key_sha256` compute the key; the request that answers
   a 401 or 438 error, USERHASH, PASSWORD-ALGORITHMS and PASSWORD-ALGORITHM are
-  left to the application.
+  left to the application. The :ref:`TURN client <turn_interface>` does them
+  for its requests.
 * The OpaqueString profile (:rfc:`8265`), which USERNAME and the password of a
   short-term credential have to be processed with before they are given to the
   library. ICE credentials are ASCII and need no processing.

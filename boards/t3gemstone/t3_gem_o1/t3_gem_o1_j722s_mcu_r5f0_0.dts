@@ -17,6 +17,7 @@
 
 	chosen {
 		zephyr,sram = &ddr1;
+		zephyr,romstart = &atcm;
 		zephyr,console = &main_uart1;
 		zephyr,shell-uart = &main_uart1;
 		zephyr,ipc = &ipc0;

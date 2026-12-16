@@ -322,6 +322,11 @@ enum quic_tls_error_code {
 #define QUIC_INITIAL_SOURCE_CONNECTION_ID         0x0f
 #define QUIC_RETRY_SOURCE_CONNECTION_ID           0x10
 
+/* The highest stream limit, as a larger one would allow stream IDs that do
+ * not fit in a variable-length integer (RFC 9000 ch. 4.6)
+ */
+#define QUIC_MAX_STREAMS_LIMIT BIT64(60)
+
 enum quic_address_token_type {
 	QUIC_TOKEN_NONE = 0,
 	QUIC_TOKEN_RETRY = 1,
@@ -1290,8 +1295,8 @@ __net_socket struct quic_stream {
 		struct k_mutex data_available;
 	} cond;
 
-	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset, tx_final_size
-	 * and tx_reset_error_code.
+	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset, tx_final_size,
+	 * tx_reset_error_code, tx_fin_sent and tx_fin_acked.
 	 */
 	struct k_mutex tx_lock;
 
@@ -1311,8 +1316,20 @@ __net_socket struct quic_stream {
 	 */
 	atomic_t peer_reset_received;
 
+	/** The application closed the stream before its data and FIN were
+	 * acknowledged, and the stream kept the reference of the
+	 * application, see quic_stream_keep_until_acked().
+	 */
+	atomic_t tx_kept;
+
 	/** RESET_STREAM sent, on STOP_SENDING or by the application */
 	bool tx_reset;
+
+	/** FIN sent, at the end of the data sent */
+	bool tx_fin_sent;
+
+	/** A packet with the FIN was acknowledged */
+	bool tx_fin_acked;
 
 	/** Receive buffer */
 	struct quic_stream_rx_buffer rx_buf;
@@ -1406,6 +1423,11 @@ __net_socket struct quic_context {
 		struct k_sem stream_sem;
 	} incoming;
 
+	/** Raised when the peer raises its limit of bidirectional streams or
+	 * the connection ends, for a poll() that waits for POLLOUT.
+	 */
+	struct k_poll_signal stream_credit;
+
 #if defined(CONFIG_NET_STATISTICS_QUIC)
 	struct net_stats_quic stats;
 	uint64_t stats_started_at_ms;
@@ -1459,6 +1481,13 @@ __net_socket struct quic_context {
 	 * and streams are queued, so not a bit field.
 	 */
 	bool accept_closed;
+
+	/** The application closed the socket, so the streams it closes are
+	 * released at once instead of waiting for the ACKs of their data.
+	 * Written under streams_lock, where a closed stream is kept, so not a
+	 * bit field.
+	 */
+	bool app_closed;
 
 	/** Information whether this context is the listening one */
 	bool is_listening : 1;
@@ -1801,6 +1830,9 @@ int quic_endpoint_send_close(struct quic_endpoint *ep, uint8_t type, uint64_t er
 			     uint64_t frame_type, const char *reason);
 int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
 		     size_t buf_len, int32_t timeout);
+int tls_check_message_order(const struct quic_tls_context *ctx,
+			    enum quic_secret_level level,
+			    uint8_t msg_type);
 int process_handshake_message(struct quic_tls_context *ctx,
 			      uint8_t msg_type,
 			      const uint8_t *msg, size_t msg_len,
@@ -1833,6 +1865,9 @@ extern uint16_t quic_test_reply_budget_spent;
 /* Final size of the last RESET_STREAM that was built */
 extern uint64_t quic_test_reset_final_size;
 extern uint64_t quic_test_reset_error_code;
+
+/* Error code of the last CONNECTION_CLOSE sent for a CRYPTO frame */
+extern uint64_t quic_test_crypto_close_code;
 void quic_token_cache_store(const struct net_sockaddr *remote_addr,
 			    const uint8_t *token, size_t token_len);
 size_t quic_token_cache_take(const struct net_sockaddr *remote_addr,

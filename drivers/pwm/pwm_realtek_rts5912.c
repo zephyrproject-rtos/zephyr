@@ -152,7 +152,7 @@ static int pwm_rts5912_init(const struct device *dev)
 	RTS5912_PWM_PINCTRL_DEF(index);                                                            \
 	RTS5912_PWM_CONFIG(index);                                                                 \
 	static struct pwm_rts5912_data pwm_rts5912_data_##index;                                   \
-	DEVICE_DT_INST_DEFINE(index, &pwm_rts5912_init, NULL, &pwm_rts5912_data_##index,           \
+	DEVICE_DT_INST_DEFINE(index, pwm_rts5912_init, NULL, &pwm_rts5912_data_##index,            \
 			      &pwm_rts5912_config_##index, POST_KERNEL,                            \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &pwm_rts5912_driver_api);
 

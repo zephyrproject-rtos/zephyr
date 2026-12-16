@@ -341,14 +341,6 @@ ZTEST_USER(timer_api_error, test_timer_add_timeout)
 	ztest_test_pass();
 }
 
-/**
- * @brief Tests for the Timer kernel object
- * @defgroup kernel_timer_tests Timer
- * @ingroup all_tests
- * @{
- * @}
- */
-
 void *setup_timer_error_test(void)
 {
 	k_thread_access_grant(k_current_get(), &tdata, &tstack, &mytimer, &sync_timer);
