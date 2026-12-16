@@ -20,6 +20,9 @@
 
 #define MSG_SIZE 1200U
 
+/* How long a permission lasts, in milliseconds (RFC 8656 section 9). */
+#define PERMISSION_LIFETIME_MS 300000U
+
 #define USERNAME "user"
 #define PASSWORD "pass"
 #define REALM    "realm"
@@ -94,6 +97,16 @@ static void addr_set_ipv4(struct net_sockaddr_storage *addr, uint8_t last, uint1
 	sin4->sin_family = NET_AF_INET;
 	sin4->sin_port = net_htons(port);
 	memcpy(&sin4->sin_addr, bytes, sizeof(bytes));
+}
+
+static void addr_set_ipv6(struct net_sockaddr_in6 *addr, uint8_t last, uint16_t port)
+{
+	const uint8_t bytes[16] = {0x20, 0x01, 0x0d, 0xb8, [15] = last};
+
+	memset(addr, 0, sizeof(*addr));
+	addr->sin6_family = NET_AF_INET6;
+	addr->sin6_port = net_htons(port);
+	memcpy(&addr->sin6_addr, bytes, sizeof(bytes));
 }
 
 static void before_each(void *fixture)
@@ -1092,4 +1105,393 @@ ZTEST(turn, test_bad_arguments)
 	zassert_equal(turn_allocate_start(&alloc, net_sad(&server), txid2, NULL, 0U, &step),
 		      -EALREADY);
 	zassert_equal(turn_refresh_start(&alloc, 0U, txid2, 0U, &step), -EALREADY);
+}
+
+/* A permission for a peer: the request carries its address and the
+ * credentials, and the success response puts it into the table for 300
+ * seconds from the start of the transaction. A second one for the same IP
+ * address, on another port, refreshes the same entry.
+ */
+ZTEST(turn, test_create_permission)
+{
+	const struct response_spec permitted = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage got;
+	struct stun_msg m = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 1000U, &step));
+	zassert_equal(alloc.state, TURN_ALLOCATION_IN_FLIGHT);
+	zassert_equal(step.action, STUN_TXN_SEND);
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_equal(m.type,
+		      stun_msg_type_compose(TURN_METHOD_CREATE_PERMISSION, STUN_CLASS_REQUEST));
+	zassert_ok(stun_get_xor_address(&m, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&got)));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), net_sad(&peer)));
+	zassert_ok(stun_verify_integrity(&m, md5_key, sizeof(md5_key)));
+
+	zassert_ok(deliver(&permitted));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_ok(turn_allocation_next_step(&alloc, 1000U, &step));
+	zassert_equal(step.action, STUN_TXN_DONE);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.permissions[0].peer), net_sad(&peer)));
+	zassert_equal(alloc.permissions[0].expires_ms, 1000U + PERMISSION_LIFETIME_MS);
+
+	addr_set_ipv4(&peer, 10U, 6000U);
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid1, 2000U, &step));
+	zassert_ok(deliver(&permitted));
+	zassert_equal(alloc.permissions[0].expires_ms, 2000U + PERMISSION_LIFETIME_MS);
+	zassert_equal(alloc.permissions[1].peer.ss_family, NET_AF_UNSPEC);
+}
+
+/* A refused permission, a timeout and a 401 leave the allocation in
+ * ALLOCATED: the step and fail tell the outcome, and the allocation is
+ * refreshed afterwards. A 437 means the allocation is gone with its
+ * permissions.
+ */
+ZTEST(turn, test_create_permission_fails)
+{
+	const struct response_spec permitted = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec forbidden = {
+		.error_code = 403U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec unauthenticated = {
+		.error_code = 401U,
+		.realm = REALM,
+		.nonce = NONCE,
+	};
+	const struct response_spec mismatch = {
+		.error_code = 437U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer_a;
+	struct net_sockaddr_storage peer_b;
+	uint32_t now_ms = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer_a, 10U, 5000U);
+	addr_set_ipv4(&peer_b, 11U, 5000U);
+	allocate_md5();
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer_a), txid3, 0U, &step));
+	zassert_ok(deliver(&permitted));
+
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer_b), txid1, 0U, &step));
+	zassert_ok(deliver(&forbidden));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_ERROR_RESPONSE);
+	zassert_equal(alloc.error_code, 403U);
+	zassert_ok(turn_allocation_next_step(&alloc, 0U, &step));
+	zassert_equal(step.action, STUN_TXN_FAILED);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.permissions[0].peer), net_sad(&peer_a)));
+	zassert_equal(alloc.permissions[1].peer.ss_family, NET_AF_UNSPEC);
+
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer_b), txid1, now_ms, &step));
+	for (int i = 0; i < 100 && alloc.state == TURN_ALLOCATION_IN_FLIGHT; i++) {
+		zassert_ok(turn_allocation_next_step(&alloc, now_ms, &step));
+		if (step.action == STUN_TXN_WAIT) {
+			now_ms = step.wait_until_ms;
+		}
+	}
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_TIMEOUT);
+	zassert_equal(step.action, STUN_TXN_FAILED);
+
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer_b), txid1, now_ms, &step));
+	zassert_ok(deliver(&unauthenticated));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_UNAUTHENTICATED);
+
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, now_ms, &step));
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
+
+	memset(&alloc, 0, sizeof(alloc));
+	allocate_md5();
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer_a), txid3, 0U, &step));
+	zassert_ok(deliver(&permitted));
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer_b), txid1, 0U, &step));
+	zassert_ok(deliver(&mismatch));
+	zassert_equal(alloc.state, TURN_ALLOCATION_FAILED);
+	zassert_equal(alloc.error_code, 437U);
+	zassert_equal(alloc.permissions[0].peer.ss_family, NET_AF_UNSPEC);
+	zassert_equal(turn_refresh_start(&alloc, 0U, txid2, 0U, &step), -EPERM);
+	zassert_equal(turn_create_permission_start(&alloc, net_sad(&peer_a), txid3, 0U, &step),
+		      -EPERM);
+}
+
+/* A 438 to a CreatePermission request: the same request, with the peer, goes
+ * out again with the new nonce, and the permission counts from that one.
+ */
+ZTEST(turn, test_create_permission_stale_nonce)
+{
+	const struct response_spec stale = {
+		.error_code = 438U,
+		.realm = REALM,
+		.nonce = "a-new-nonce-of-the-server",
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec permitted = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage got;
+	struct stun_msg m = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 1000U, &step));
+	zassert_ok(deliver(&stale));
+	zassert_equal(alloc.state, TURN_ALLOCATION_CHALLENGED);
+	zassert_ok(turn_allocation_authenticate(&alloc, NULL, NULL, txid1, 5000U, &step));
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_equal(m.type,
+		      stun_msg_type_compose(TURN_METHOD_CREATE_PERMISSION, STUN_CLASS_REQUEST));
+	zassert_ok(stun_get_xor_address(&m, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&got)));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), net_sad(&peer)));
+	zassert_ok(deliver(&permitted));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+	zassert_equal(alloc.permissions[0].expires_ms, 5000U + PERMISSION_LIFETIME_MS);
+}
+
+/* A full table takes no permission of a new IP address, but refreshes one it
+ * holds; once a permission has run out, its entry is free again. A success
+ * response that carries XOR-PEER-ADDRESS is taken.
+ */
+ZTEST(turn, test_create_permission_table_full)
+{
+	const struct response_spec permitted = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec permitted_echo = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+		.extra_attr = TURN_ATTR_XOR_PEER_ADDRESS,
+	};
+	struct net_sockaddr_storage peer;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_md5();
+	for (uint8_t i = 0U; i < CONFIG_TURN_MAX_PERMISSIONS; i++) {
+		addr_set_ipv4(&peer, 10U + i, 5000U);
+		zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 0U, &step));
+		zassert_ok(deliver(&permitted));
+		zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
+	}
+	addr_set_ipv4(&peer, 100U, 5000U);
+	zassert_equal(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 1000U, &step),
+		      -ENOSPC);
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+
+	addr_set_ipv4(&peer, 10U, 7000U);
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 1000U, &step));
+	zassert_ok(deliver(&permitted_echo));
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
+	zassert_equal(alloc.permissions[0].expires_ms, 1000U + PERMISSION_LIFETIME_MS);
+
+	addr_set_ipv4(&peer, 100U, 5000U);
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid3,
+						PERMISSION_LIFETIME_MS, &step));
+	zassert_ok(deliver(&permitted));
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.permissions[1].peer), net_sad(&peer)));
+}
+
+/* Deleting the allocation lets its permissions go; arguments a CreatePermission
+ * request cannot take are refused.
+ */
+ZTEST(turn, test_create_permission_arguments)
+{
+	const struct response_spec permitted = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec released = {
+		.has_lifetime = true,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_in6 peer6 = {.sin6_family = NET_AF_INET6, .sin6_port = 1U};
+	struct stun_txn_step other = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	zassert_equal(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 0U, &step),
+		      -EPERM);
+	allocate_md5();
+	zassert_equal(turn_create_permission_start(NULL, net_sad(&peer), txid3, 0U, &step),
+		      -EINVAL);
+	zassert_equal(turn_create_permission_start(&alloc, NULL, txid3, 0U, &step), -EINVAL);
+	zassert_equal(turn_create_permission_start(&alloc, net_sad(&peer), NULL, 0U, &step),
+		      -EINVAL);
+	zassert_equal(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 0U, NULL),
+		      -EINVAL);
+	zassert_equal(turn_create_permission_start(&alloc, (struct net_sockaddr *)&peer6, txid3,
+						   0U, &step),
+		      -EINVAL);
+
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 0U, &step));
+	zassert_equal(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 0U, &other),
+		      -EALREADY);
+	zassert_equal(turn_refresh_start(&alloc, 600U, txid2, 0U, &other), -EALREADY);
+	zassert_ok(deliver(&permitted));
+
+	zassert_ok(turn_refresh_start(&alloc, 0U, txid2, 0U, &step));
+	zassert_ok(deliver(&released));
+	zassert_equal(alloc.state, TURN_ALLOCATION_RELEASED);
+	zassert_equal(alloc.permissions[0].peer.ss_family, NET_AF_UNSPEC);
+	zassert_equal(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 0U, &step),
+		      -EPERM);
+}
+
+/* A permission on an IPv6 relayed address: the request carries the IPv6 peer,
+ * a second request for the same address on another port refreshes the same
+ * entry, and an IPv4 peer is refused.
+ */
+ZTEST(turn, test_create_permission_ipv6)
+{
+	struct response_spec success = allocate_success(md5_key, sizeof(md5_key), false);
+	const struct response_spec permitted = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_in6 relayed6;
+	struct net_sockaddr_in6 peer6;
+	struct net_sockaddr_storage peer4;
+	struct net_sockaddr_storage got;
+	struct stun_msg m = {0};
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_IPV6);
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv6(&relayed6, 2U, 49152U);
+	addr_set_ipv6(&peer6, 10U, 5000U);
+	success.relayed = (const struct net_sockaddr *)&relayed6;
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.relayed.ss_family, NET_AF_INET6);
+
+	zassert_ok(turn_create_permission_start(&alloc, (const struct net_sockaddr *)&peer6, txid3,
+						0U, &step));
+	zassert_ok(stun_parse(step.tx, step.tx_len, &m));
+	zassert_ok(stun_get_xor_address(&m, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&got)));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), (const struct net_sockaddr *)&peer6));
+	zassert_ok(deliver(&permitted));
+	zassert_true(net_sockaddr_cmp(net_sad(&alloc.permissions[0].peer),
+				      (const struct net_sockaddr *)&peer6));
+
+	peer6.sin6_port = net_htons(6000U);
+	zassert_ok(turn_create_permission_start(&alloc, (const struct net_sockaddr *)&peer6, txid1,
+						1000U, &step));
+	zassert_ok(deliver(&permitted));
+	zassert_equal(alloc.permissions[0].expires_ms, 1000U + PERMISSION_LIFETIME_MS);
+	zassert_equal(alloc.permissions[1].peer.ss_family, NET_AF_UNSPEC);
+
+	addr_set_ipv4(&peer4, 10U, 5000U);
+	zassert_equal(turn_create_permission_start(&alloc, net_sad(&peer4), txid3, 0U, &step),
+		      -EINVAL);
+}
+
+/* The largest request fits: CreatePermission for an IPv6 peer with SOFTWARE of
+ * 96 bytes, the longest user name, realm and nonce, a PASSWORD-ALGORITHMS value
+ * of 16 bytes and the SHA-256 key fills the request buffer exactly.
+ */
+ZTEST(turn, test_largest_request)
+{
+	static const uint8_t algorithms[TURN_PASSWORD_ALGORITHMS_MAX_LEN] = {
+		0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+		0x77, 0x77, 0x00, 0x00, 0x77, 0x78, 0x00, 0x00,
+	};
+	static char software[TURN_SOFTWARE_MAX_LEN + 1];
+	static char username[CONFIG_TURN_USERNAME_MAX_LEN + 1];
+	static char realm[CONFIG_TURN_REALM_MAX_LEN + 1];
+	static char nonce[CONFIG_TURN_NONCE_MAX_LEN + 1];
+	uint8_t key[STUN_LONG_TERM_KEY_SHA256_LEN] = {0};
+	struct response_spec challenge = {
+		.error_code = 401U,
+		.algorithms = algorithms,
+		.algorithms_len = sizeof(algorithms),
+	};
+	struct response_spec success = allocate_success(NULL, 0U, true);
+	struct response_spec permitted = {.sha256 = true};
+	struct net_sockaddr_in6 relayed6;
+	struct net_sockaddr_in6 peer6;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_IPV6);
+
+	memset(software, 's', sizeof(software) - 1U);
+	memset(username, 'u', sizeof(username) - 1U);
+	memset(realm, 'r', sizeof(realm) - 1U);
+	memset(nonce, 'n', sizeof(nonce) - 1U);
+	challenge.realm = realm;
+	challenge.nonce = nonce;
+	zassert_ok(stun_long_term_key_sha256(username, realm, PASSWORD, key));
+	addr_set_ipv6(&relayed6, 2U, 49152U);
+	addr_set_ipv6(&peer6, 10U, 5000U);
+	success.relayed = (const struct net_sockaddr *)&relayed6;
+	success.key = key;
+	success.key_len = sizeof(key);
+	permitted.key = key;
+	permitted.key_len = sizeof(key);
+
+	zassert_ok(turn_allocate_start(&alloc, net_sad(&server), txid1, software, 0U, &step));
+	zassert_ok(deliver(&challenge));
+	zassert_ok(turn_allocation_authenticate(&alloc, username, PASSWORD, txid2, 0U, &step));
+	zassert_ok(deliver(&success));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+
+	zassert_ok(turn_create_permission_start(&alloc, (const struct net_sockaddr *)&peer6, txid3,
+						0U, &step));
+	zassert_equal(step.tx_len, TURN_REQUEST_SIZE);
+	zassert_ok(deliver(&permitted));
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
+}
+
+/* A transaction that starts once a permission has run out lets its entry go: a
+ * Refresh just before the end keeps it, one at the end empties it.
+ */
+ZTEST(turn, test_permission_runs_out)
+{
+	const struct response_spec permitted = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 600U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 0U, &step));
+	zassert_ok(deliver(&permitted));
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, PERMISSION_LIFETIME_MS - 1U, &step));
+	zassert_ok(deliver(&refreshed));
+	zassert_equal(alloc.permissions[0].peer.ss_family, NET_AF_INET);
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, PERMISSION_LIFETIME_MS, &step));
+	zassert_equal(alloc.permissions[0].peer.ss_family, NET_AF_UNSPEC);
 }
