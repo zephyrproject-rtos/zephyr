@@ -23,7 +23,7 @@
 	leds {
 		compatible = "gpio-leds";
 
-		/* Arduino PIN_LED1 / LED_RED and PIN_LED2 / LED_BLUE in variant.h */
+		
 		led0: led_0 {
 			gpios = <&gpio1 10 GPIO_ACTIVE_HIGH>;
 			label = "Red LED";
@@ -51,7 +51,7 @@
 		};
 	};
 
-	/* NeoPixel RGB LED (WS2812C-2020), powered from VOUT */
+	/* NeoPixel RGB LED */
 	neopixel: ws2812 {
 		compatible = "worldsemi,ws2812-gpio";
 		gpios = <&gpio0 16 GPIO_ACTIVE_HIGH>;
@@ -60,15 +60,15 @@
 		reset-delay = <280>;
 	};
 
-	/* Battery: VBAT/2 on AIN5 (P0.29), two 100k resistors on the schematic */
+	/* Battery */
 	vbatt {
 		compatible = "voltage-divider";
-		io-channels = <&adc 5>;
+		io-channels = <&adc 0>;
 		output-ohms = <100000>;
 		full-ohms = <(100000 + 100000)>;
 	};
 
-	/* Switchable 3.3 V output. P1.04 high enables it; pulled up on the board */
+	/* Switchable 3.3 V output */
 	vout: regulator-vout {
 		compatible = "regulator-fixed";
 		regulator-name = "VOUT";
@@ -88,7 +88,17 @@
 };
 
 &adc {
+	#address-cells = <1>;
+	#size-cells = <0>;
 	status = "okay";
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1_6";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,input-positive = <NRF_SAADC_AIN5>;
+		zephyr,resolution = <12>;
+	};
 };
 
 &gpiote {
@@ -103,20 +113,13 @@
 	status = "okay";
 };
 
-/*
- * P0.18 is the RESET button. The NFC pins (P0.09/P0.10) are GPIO (D33/D34)
- * because nfct-pins-as-gpios is set. See NOTES.md item 2.
- */
+
 &uicr {
 	nfct-pins-as-gpios;
 	gpio-as-nreset;
 };
 
-/*
- * LFCLK: leave the default 32.768 kHz crystal on XL1/XL2 (P0.00/P0.01).
- * Do not copy the Feather's "k32src = rc" override.
- * DC-DC (reg1) is not enabled here. See NOTES.md item 3.
- */
+
 
 &uart0 {
 	compatible = "nordic,nrf-uarte";
@@ -135,7 +138,7 @@
 	pinctrl-names = "default", "sleep";
 };
 
-/* Qwiic / STEMMA QT connector */
+/* Qwiic connector */
 &i2c1 {
 	compatible = "nordic,nrf-twi";
 	status = "okay";
@@ -165,7 +168,7 @@
 	pinctrl-1 = <&qspi_sleep>;
 	pinctrl-names = "default", "sleep";
 
-	/* On-board 2 MB QSPI flash (GD25Q16 family). JEDEC ID to confirm on hardware. */
+	/* On-board 2 MB QSPI flash  */
 	gd25q16: gd25q16@0 {
 		compatible = "nordic,qspi-nor";
 		reg = <0>;
@@ -181,7 +184,7 @@
 	};
 };
 
-/* NFC-A tag off: P0.09/P0.10 are GPIO on this board. See NOTES.md item 2. */
+/* NFC-A tag */
 &nfct {
 	status = "disabled";
 };
