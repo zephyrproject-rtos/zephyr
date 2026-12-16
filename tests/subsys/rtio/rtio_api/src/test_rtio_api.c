@@ -1950,6 +1950,77 @@ ZTEST(rtio_api, test_rtio_cqe_callback)
 	}
 }
 
+#define RTIO_SQE_REUSE_ELEMS 1
+RTIO_DEFINE(r_sqe_reuse, RTIO_SQE_REUSE_ELEMS, RTIO_SQE_REUSE_ELEMS);
+RTIO_IODEV_TEST_DEFINE(iodev_test_sqe_reuse);
+
+static struct rtio_sqe *sqe_reuse_next;
+
+static void test_sqe_reuse_callback(struct rtio *r, void *user_data)
+{
+	ARG_UNUSED(user_data);
+
+	/* This is the earliest point at which a consumer can know of the completion */
+	sqe_reuse_next = rtio_sqe_acquire(r);
+}
+
+/**
+ * @brief Test that a completed submission can be acquired again right away
+ *
+ * A consumer may run as soon as a completion is produced, for example by
+ * preempting the context that completes the submission. It has to be able to
+ * acquire the sqe of the completed submission then, also if it is the only one
+ * of the context. The CQE callback stands in for such a consumer.
+ */
+static void test_rtio_sqe_reuse_(struct rtio *r)
+{
+	int res;
+	uintptr_t userdata = 0;
+	struct rtio_sqe *sqe;
+	struct rtio_cqe *cqe;
+
+	rtio_iodev_test_init(&iodev_test_sqe_reuse);
+
+	res = rtio_set_cqe_callback(r, test_sqe_reuse_callback, NULL);
+	zassert_ok(res);
+
+	sqe = rtio_sqe_acquire(r);
+	zassert_not_null(sqe, "Expected a valid sqe");
+
+	for (int i = 0; i < 4; i++) {
+		sqe_reuse_next = NULL;
+		rtio_sqe_prep_nop(sqe, &iodev_test_sqe_reuse, &userdata);
+
+		res = rtio_submit(r, 1);
+		zassert_ok(res);
+
+		cqe = rtio_cqe_consume(r);
+		zassert_not_null(cqe, "Expected a valid cqe");
+		zassert_ok(cqe->result);
+		zassert_equal_ptr(cqe->userdata, &userdata, "Expected userdata back");
+		rtio_cqe_release(r, cqe);
+
+		sqe = sqe_reuse_next;
+		zassert_not_null(sqe,
+				 "Expected the sqe to be free when its completion is produced");
+	}
+
+	/* The sqe acquired by the last callback is not used */
+	rtio_sqe_drop_all(r);
+	rtio_set_cqe_callback(r, NULL, NULL);
+}
+
+ZTEST(rtio_api, test_rtio_sqe_reuse)
+{
+	if (!IS_ENABLED(CONFIG_RTIO_CQE_CALLBACK)) {
+		ztest_test_skip();
+	}
+
+	for (int i = 0; i < TEST_REPEATS; i++) {
+		test_rtio_sqe_reuse_(&r_sqe_reuse);
+	}
+}
+
 static void *rtio_api_setup(void)
 {
 #ifdef CONFIG_USERSPACE
