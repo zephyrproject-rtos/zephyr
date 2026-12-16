@@ -34,7 +34,7 @@ extern "C" {
  *
  * @defgroup coredump_apis Coredump APIs
  * @since 2.4
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup debug
  * @brief Coredump APIs
  * @{
@@ -420,6 +420,24 @@ static inline int coredump_cmd(enum coredump_cmd_id query_id, void *arg)
  * @param[in,out] arg Pointer to argument for exchanging information
  * @return Depends on the command
  */
+
+/**
+ * @brief Hook called by coredump() before the dump captures any data.
+ *
+ * This function is not invoked by application code, but is declared as a
+ * weak symbol so that applications may, for example, clear or mask sensitive
+ * data in memory before it is captured in the dump. The default
+ * implementation does nothing.
+ *
+ * It runs in fatal error context, normally with interrupts locked, before the
+ * dump captures any data.
+ *
+ * @param reason Reason for the fatal error
+ * @param esf Exception context
+ * @param thread Thread information to dump
+ */
+void coredump_pre_dump_hook(unsigned int reason, const struct arch_esf *esf,
+			    struct k_thread *thread);
 
 /**
  * @}
