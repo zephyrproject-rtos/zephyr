@@ -1,0 +1,33 @@
+common:
+  tags:
+    - drivers
+    - i2s
+  depends_on: i2s
+  harness: ztest
+
+tests:
+  drivers.i2s.stream:
+    filter: not CONFIG_I2S_TEST_USE_GPIO_LOOPBACK
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim
+  drivers.i2s.stream.gpio_loopback:
+    filter: CONFIG_I2S_TEST_USE_GPIO_LOOPBACK
+    harness_config:
+      fixture: gpio_loopback
+    platform_allow:
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_hp
+    integration_platforms:
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_hp
+  drivers.i2s.stream.gpio_loopback.lpi2s:
+    filter: CONFIG_I2S_TEST_USE_GPIO_LOOPBACK
+    harness_config:
+      fixture: gpio_loopback
+    extra_args: FILE_SUFFIX=lpi2s
+    platform_allow:
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he
+    integration_platforms:
+      - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he

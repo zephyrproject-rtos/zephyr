@@ -1,0 +1,27 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * RTSS-HE peripherals of the E4, E6 and E8 Ensemble SoCs that are described
+ * for the M55-HE core only. Included by RTSS-HE board files after
+ * ensemble_rtss_he.dtsi.
+ *
+ * LPI2S is part of RTSS-HE and powers down with it, and like every low-power
+ * peripheral it is accessible by a single bus master, so it is described
+ * with its interrupt on the local NVIC of the M55-HE.
+ */
+
+&soc {
+	lpi2s: i2s@43001000 {
+		compatible = "snps,designware-i2s";
+		reg = <0x43001000 0x1000>;
+		clocks = <&clockctrl ALIF_LPI2S_76M8_CLK>;
+		interrupt-parent = <&nvic>;
+		interrupts = <48 0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+};

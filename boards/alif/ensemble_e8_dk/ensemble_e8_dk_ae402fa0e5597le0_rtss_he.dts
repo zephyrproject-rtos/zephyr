@@ -8,6 +8,7 @@
 #include <alif/ensemble/ae402fa0e5597le0.dtsi>
 #include <alif/ensemble/ae402fa0e5597le0_nvic_irq.dtsi>
 #include <alif/ensemble/common/ensemble_rtss_he.dtsi>
+#include <alif/ensemble/common/ensemble_e4_e6_e8_rtss_he.dtsi>
 #include "ensemble_e8_dk-pinctrl.dtsi"
 #include "ensemble_e8_dk_common.dtsi"
 
@@ -27,4 +28,9 @@
 	pinctrl-0 = <&uart2_default>;
 	pinctrl-names = "default";
 	status = "okay";
+};
+
+&lpi2s {
+	pinctrl-0 = <&lpi2s_default>;
+	pinctrl-names = "default";
 };

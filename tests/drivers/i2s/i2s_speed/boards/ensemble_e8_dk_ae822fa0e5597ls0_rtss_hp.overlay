@@ -1,0 +1,37 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * I2S3 loopback. The audio codec drives P9_0, the board's I2S3 data input,
+ * so data in moves to P9_2 and P9_0 is left unmuxed. Connect J9 pin 25
+ * (P9_3, data out) to J9 pin 23 (P9_2, data in).
+ */
+
+/ {
+	aliases {
+		i2s-rxtx0 = &i2s3;
+	};
+};
+
+&pinctrl {
+	i2s3_loopback: i2s3_loopback {
+		group0 {
+			pinmux = <PIN_P9_2__I2S3_SDI_A>;
+			input-enable;
+		};
+
+		group1 {
+			pinmux = <PIN_P9_3__I2S3_SDO_A>,
+				 <PIN_P8_6__I2S3_SCLK_B>,
+				 <PIN_P8_7__I2S3_WS_B>;
+		};
+	};
+};
+
+&i2s3 {
+	pinctrl-0 = <&i2s3_loopback>;
+	pinctrl-names = "default";
+	status = "okay";
+};
