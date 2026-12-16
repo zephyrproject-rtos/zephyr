@@ -1,0 +1,48 @@
+/*
+ * Copyright (c) 2026 Texas Instruments Incorporated
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/*
+ * Wiring:
+ *   Controller (UC0)          Peripheral (UC3)
+ *   PA24 SCLK         <->     PA21 SCLK
+ *   PA25 PICO         <->     PA22 PICO
+ *   PA28 POCI         <->     PA20 POCI
+ *   PA27 CS (GPIO)    -->     PA29 CS0
+ */
+
+/* Controller POCI and peripheral PICO and CS0 are inputs */
+&uc0_rts_poci_pa28 {
+	input-enable;
+};
+
+&uc3_tx_sda_pico_pa22 {
+	input-enable;
+};
+
+&uc3_cts_cs0_pa29 {
+	input-enable;
+};
+
+&unicomm0_spi {
+	status = "okay";
+	pinctrl-0 = <&uc0_rx_scl_sclk_pa24 &uc0_tx_sda_pico_pa25 &uc0_rts_poci_pa28>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpioa 27 GPIO_ACTIVE_LOW>;
+
+	dut_spi_dt: test-spi-dev@0 {
+		compatible = "vnd,spi-device";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(8)>;
+	};
+};
+
+dut_spis: &unicomm3_spi {
+	status = "okay";
+	pinctrl-0 = <&uc3_rx_scl_sclk_pa21 &uc3_tx_sda_pico_pa22 &uc3_rts_poci_pa20
+		     &uc3_cts_cs0_pa29>;
+	pinctrl-names = "default";
+};
