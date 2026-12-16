@@ -165,9 +165,8 @@ The :dfn:`system heap` is a predefined memory allocator that allows
 threads to dynamically allocate memory from a common memory region in
 a :c:func:`malloc`-like manner.
 
-Only a single system heap is defined. Unlike other heaps or memory
-pools, the system heap cannot be directly referenced using its
-memory address.
+Only a single system heap is defined. Unlike other heaps, the system heap
+cannot be directly referenced using its memory address.
 
 The size of the system heap is configurable to arbitrary sizes,
 subject to space availability.
@@ -180,14 +179,14 @@ chunk of heap memory cannot be found ``NULL`` is returned.
 When the thread is finished with a chunk of heap memory it can release
 the chunk back to the system heap by calling :c:func:`k_free`.
 
-Defining the Heap Memory Pool
-=============================
+Defining the System Heap
+========================
 
-The size of the heap memory pool is specified using the
+The size of the system heap is specified using the
 :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE` configuration option.
 
-By default, the heap memory pool size is zero bytes. This value instructs
-the kernel not to define the heap memory pool object. The maximum size is limited
+By default, the system heap size is zero bytes. This value instructs
+the kernel not to define the system heap. The maximum size is limited
 by the amount of available memory in the system. The project build will fail in
 the link stage if the size specified can not be supported.
 
@@ -242,7 +241,7 @@ once it is no longer needed.
 Suggested Uses
 ==============
 
-Use the heap memory pool to dynamically allocate memory in a
+Use the system heap to dynamically allocate memory in a
 :c:func:`malloc`-like manner.
 
 Configuration Options

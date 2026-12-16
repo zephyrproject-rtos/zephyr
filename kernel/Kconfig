@@ -679,22 +679,25 @@ config EVENTS
 	  thread structure.
 
 config KERNEL_MEM_POOL
-	bool "Use Kernel Memory Pool"
+	bool "Kernel dynamic memory allocation"
 	default y
 	help
-	  Enable the use of kernel memory pool.
+	  Enable k_malloc() and related functions, which allocate from the
+	  system heap, and the allocation of memory for kernel objects from the
+	  resource pool of the calling thread. The system heap is only defined
+	  if its size is not zero, see HEAP_MEM_POOL_SIZE.
 
 	  Say y if unsure.
 
 if KERNEL_MEM_POOL
 
 config HEAP_MEM_POOL_SIZE
-	int "Heap memory pool size (in bytes)"
+	int "System heap size (in bytes)"
 	default 0
 	help
-	  This option specifies the size of the heap memory pool used when
+	  This option specifies the size of the system heap used when
 	  dynamically allocating memory using k_malloc(). The maximum size of
-	  the memory pool is only limited to available memory. If subsystems
+	  the system heap is only limited by available memory. If subsystems
 	  specify HEAP_MEM_POOL_ADD_SIZE_* options, these will be added together
 	  and the sum will be compared to the HEAP_MEM_POOL_SIZE value.
 	  If the sum is greater than the HEAP_MEM_POOL_SIZE option (even if this
@@ -706,9 +709,9 @@ config HEAP_MEM_POOL_SIZE
 	  available.
 
 config HEAP_MEM_POOL_IGNORE_MIN
-	bool "Ignore the minimum heap memory pool requirement"
+	bool "Ignore the minimum system heap size requirement"
 	help
-	  This option can be set to force setting a smaller heap memory pool
+	  This option can be set to force setting a smaller system heap
 	  size than what's specified by enabled subsystems. This can be useful
 	  when optimizing memory usage and a more precise minimum heap size
 	  is known for a given application.
