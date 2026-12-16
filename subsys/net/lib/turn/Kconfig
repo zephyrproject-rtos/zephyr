@@ -50,4 +50,12 @@ config TURN_NONCE_MAX_LEN
 	  An allocation keeps the nonce of the server for the requests that
 	  follow. An allocation on a server with a longer nonce fails.
 
+config TURN_MAX_PERMISSIONS
+	int "Peer addresses an allocation holds permissions for"
+	default 4
+	range 1 64
+	help
+	  turn_create_permission_start() fails for one more IP address while
+	  this many permissions of an allocation are in force.
+
 endif # TURN
