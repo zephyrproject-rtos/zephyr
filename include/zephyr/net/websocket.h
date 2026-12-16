@@ -150,7 +150,11 @@ int websocket_connect(int http_sock, struct websocket_request *req,
  * @param timeout How long to try to send the message. The value is in
  *        milliseconds. Value SYS_FOREVER_MS means to wait forever.
  *
- * @return <0 if error, >=0 amount of bytes sent
+ * @return <0 if error, >=0 amount of bytes sent. A zero timeout send that put
+ *         no byte on the wire returns -EAGAIN and the same message may be
+ *         sent again; a send that failed after part of the frame went out
+ *         returns the socket error and the connection cannot be used for
+ *         sending any more.
  */
 int websocket_send_msg(int ws_sock, const uint8_t *payload, size_t payload_len,
 		       enum websocket_opcode opcode, bool mask, bool final,

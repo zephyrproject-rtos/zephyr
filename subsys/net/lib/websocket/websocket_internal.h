@@ -70,6 +70,14 @@ __net_socket struct websocket_context {
 	 */
 	struct k_mutex lock;
 
+	/** Serializes complete frames on the underlying socket. It cannot be
+	 * the context lock above: that one is held while the contexts are
+	 * iterated, and a callback that prints to a shell would then wait for
+	 * the shell send lock while the shell's send waits for the context
+	 * lock.
+	 */
+	struct k_mutex send_lock;
+
 	/* The socket number is valid only after HTTP handshake is done
 	 * so we can share the memory for these.
 	 */
