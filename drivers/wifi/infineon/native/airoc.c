@@ -55,6 +55,11 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
  * the stack waits for a free TX packet.
  */
 #define AIROC_TX_STALL_MS      500U
+/*
+ * A stall this long is not load. A query then checks that the firmware still
+ * answers, and AIROC_CTL_TIMEOUTS_MAX of them failing stop the device.
+ */
+#define AIROC_TX_DEAD          K_SECONDS(10)
 
 #define AIROC_CDC_ERROR    BIT(0)
 #define AIROC_CDC_SET      BIT(1)
@@ -512,15 +517,43 @@ static void airoc_ctl_timeout(const struct device *dev, struct airoc_ctl *ctl)
 	airoc_ctl_end(dev, ctl, -ETIMEDOUT);
 }
 
+/* An answer to the query in a stall; without one the next query goes out at once. */
+static void airoc_alive_done(const struct device *dev, struct airoc_ctl *ctl)
+{
+	struct airoc_data *data = dev->data;
+
+	if (ctl->status != -ETIMEDOUT) {
+		data->tx.stall_at = sys_timepoint_calc(AIROC_TX_DEAD);
+	}
+}
+
 /*
  * In a stall the queue would soon hold all of the TX pools: drop its packets,
- * and new ones until a data frame goes out.
+ * and new ones until a data frame goes out. If the stall lasts, ask whether
+ * the firmware still answers.
  */
-static void airoc_tx_stall(struct airoc_data *data)
+static void airoc_tx_stall(const struct device *dev)
 {
-	LOG_WRN("no frame sent for %u ms, dropping queued packets", AIROC_TX_STALL_MS);
-	(void)atomic_set(&data->txq_stalled, 1);
-	airoc_txq_flush(data);
+	struct airoc_data *data = dev->data;
+	struct airoc_ctl *ctl = &data->ctl.alive;
+
+	if (atomic_get(&data->txq_stalled) == 0) {
+		LOG_WRN("no frame sent for %u ms, dropping queued packets", AIROC_TX_STALL_MS);
+		(void)atomic_set(&data->txq_stalled, 1);
+		airoc_txq_flush(data);
+		data->tx.stall_at = sys_timepoint_calc(AIROC_TX_DEAD);
+	} else if (ctl->status != -EINPROGRESS) {
+		*ctl = (struct airoc_ctl){
+			.cmd = AIROC_C_GET_MAGIC,
+			.buf = &data->ctl.magic,
+			.len = sizeof(data->ctl.magic),
+			.status = -EINPROGRESS,
+			.done = airoc_alive_done,
+		};
+		airoc_ctl_submit(dev, ctl);
+	} else {
+		/* The query waits for its reply. */
+	}
 }
 
 /* Deadlines of the thread itself: the control reply, the pokes and a stall. */
@@ -537,9 +570,8 @@ static void airoc_timeouts(const struct device *dev)
 			return;
 		}
 	}
-	if (data->tx.blocked && atomic_get(&data->txq_stalled) == 0 &&
-	    sys_timepoint_expired(data->tx.stall_at)) {
-		airoc_tx_stall(data);
+	if (data->tx.blocked && sys_timepoint_expired(data->tx.stall_at)) {
+		airoc_tx_stall(dev);
 	}
 	/* Credit and flow control only change in the header of a frame from the device. */
 	if (data->tx.blocked && sys_timepoint_expired(data->tx.poke_at)) {
