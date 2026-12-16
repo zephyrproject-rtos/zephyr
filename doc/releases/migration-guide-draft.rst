@@ -1625,6 +1625,9 @@ Tools
 * The deprecated ``--toolchains`` and ``--no-toolchains`` options of ``west sdk install`` have been
   removed. Use ``--gnu-toolchains`` and ``--no-gnu-toolchains`` instead.
 
+* The ``fixture_display`` fixture of the ``native_sim`` scenarios of the LVGL demos sample, which
+  open an SDL window, is renamed to ``fixture_host_display``.
+
 
 IPC
 ===
