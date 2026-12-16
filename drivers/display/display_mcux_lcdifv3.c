@@ -19,8 +19,6 @@ LOG_MODULE_REGISTER(display_mcux_lcdifv3, CONFIG_DISPLAY_LOG_LEVEL);
 
 #define MCUX_LCDIFV3_FB_PITCH_ALIGN (64U)
 
-static const uint32_t mcux_lcdifv3_supported_fmts = PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_ARGB_8888 |
-						    PIXEL_FORMAT_RGB_888 | PIXEL_FORMAT_ABGR_8888;
 static const pixel_format_t mcux_lcdifv3_supported_pixel_formats[] = {
 	PIXEL_FORMAT_RGB_565,
 	PIXEL_FORMAT_ARGB_8888,
@@ -208,11 +206,6 @@ static int mcux_lcdifv3_set_pixel_format(const struct device *dev,
 	const struct mcux_lcdifv3_config *config = dev->config;
 	struct mcux_lcdifv3_data *dev_data = dev->data;
 
-	if (!(pixel_format & mcux_lcdifv3_supported_fmts)) {
-		LOG_ERR("Unsupported pixel format");
-		return -ENOTSUP;
-	}
-
 	switch (pixel_format) {
 	case PIXEL_FORMAT_RGB_565:
 		dev_data->buffer_config.pixelFormat = kLCDIFV3_PixelFormatRGB565;
@@ -231,6 +224,7 @@ static int mcux_lcdifv3_set_pixel_format(const struct device *dev,
 		dev_data->pixel_bytes = 4;
 		break;
 	default:
+		LOG_ERR("Unsupported pixel format");
 		return -ENOTSUP;
 	}
 
