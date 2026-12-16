@@ -41,12 +41,30 @@ extern "C" {
 typedef uint32_t pixel_format_t;
 
 /**
+ * @brief Get a pixel format from a node's string property.
+ *
+ * @param node_id Devicetree node identifier.
+ * @param prop Devicetree node property name.
+ * @return Corresponding PIX_FMT_* value.
+ */
+#define PIX_FMT_DT_PROP(node_id, prop) UTIL_CAT(PIX_FMT_, DT_STRING_UPPER_TOKEN(node_id, prop))
+
+/**
+ * @brief Get a pixel format from a driver instance's string property.
+ *
+ * @param n Instance number.
+ * @param prop Devicetree node property name.
+ * @return Corresponding PIX_FMT_* value.
+ */
+#define PIX_FMT_DT_INST_PROP(n, prop) PIX_FMT_DT_PROP(DT_DRV_INST(n), prop)
+
+/**
  * @brief Get a pixel format from a node's pixel-format string property.
  *
  * @param node_id Devicetree node identifier.
  * @return Corresponding PIX_FMT_* value.
  */
-#define PIX_FMT_DT(node_id) UTIL_CAT(PIX_FMT_, DT_STRING_UPPER_TOKEN(node_id, pixel_format))
+#define PIX_FMT_DT(node_id) PIX_FMT_DT_PROP(node_id, pixel_format)
 
 /**
  * @brief Get a pixel format from a driver instance's pixel-format string property.
