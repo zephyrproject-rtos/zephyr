@@ -42,7 +42,7 @@ static bool wdt_litex_is_enabled(const struct device *dev)
 {
 	const struct wdt_litex_config *config = dev->config;
 
-	return sys_read8(config->control_addr) & BIT(0);
+	return sys_test_bit(config->control_addr, 0) != 0;
 }
 
 static void wdt_litex_irq_enable(const struct device *dev)
@@ -54,9 +54,9 @@ static void wdt_litex_irq_enable(const struct device *dev)
 		return;
 	}
 
-	sys_write8(BIT(0), config->ev_pending_addr);
+	sys_write32(BIT(0), config->ev_pending_addr);
 
-	sys_write8(BIT(0), config->ev_enable_addr);
+	sys_write32(BIT(0), config->ev_enable_addr);
 }
 
 static void wdt_litex_enable(const struct device *dev)
@@ -91,12 +91,12 @@ static int wdt_litex_disable(const struct device *dev)
 
 	const struct wdt_litex_config *config = dev->config;
 
-	sys_write8(0, config->ev_enable_addr);
+	sys_write32(0, config->ev_enable_addr);
 
 	if (!wdt_litex_is_enabled(dev)) {
 		return -EFAULT;
 	}
-	sys_write16(CONTROL_ENABLE_BIT, config->control_addr);
+	sys_write32(CONTROL_ENABLE_BIT, config->control_addr);
 
 	return 0;
 }
@@ -111,7 +111,7 @@ static int wdt_litex_feed(const struct device *dev, int channel_id)
 		return -EINVAL;
 	}
 
-	sys_write8(CONTROL_FEED_BIT, config->control_addr);
+	sys_write32(CONTROL_FEED_BIT, config->control_addr);
 
 	return 0;
 }
@@ -195,7 +195,7 @@ static void wdt_litex_isr(void *arg)
 		data->callback(dev, 0);
 	}
 
-	sys_write8(BIT(0), config->ev_pending_addr);
+	sys_write32(BIT(0), config->ev_pending_addr);
 
 	irq_unlock(key);
 }
