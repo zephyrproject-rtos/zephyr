@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP PDCON power domain and root-clock group. Instances are identified
+  by the fixed pd_* node labels in the SoC devicetree.
+
+compatible: "nxp,pdcon-power-domain"
+
+include: [power-domain.yaml, power.yaml]
+
+properties:
+  vin-supply:
+    dependency-mode: ignore
+    description: |
+      Regulator supplying this physical partition. Supplies are already on
+      when PDCON initializes and remain on during Run. This connection
+      describes the supply topology; the driver does not request or release
+      the regulator and does not require its device to initialize first.
+      MAIN root-clock groups use their physical parent's supply.
+
+  nxp,power-dependencies:
+    type: phandles
+    dependency-mode: normal
+    description: |
+      Direct physical domains that must stay on while this partition is on.
+      These create read-only preparation constraints, not runtime PM claims
+      or additional power-domains parents.
+
+  "#power-domain-cells":
+    const: 0
