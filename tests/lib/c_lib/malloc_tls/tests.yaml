@@ -1,0 +1,10 @@
+tests:
+  libraries.libc.malloc_tls:
+    filter: CONFIG_COMMON_LIBC_MALLOC_TLS
+    tags: clib
+  libraries.libc.malloc_tls.fallback:
+    filter: CONFIG_COMMON_LIBC_MALLOC_TLS
+    tags: clib
+    extra_configs:
+      - CONFIG_HEAP_MEM_POOL_SIZE=512
+      - CONFIG_COMMON_LIBC_MALLOC_TLS_FALLBACK=y
