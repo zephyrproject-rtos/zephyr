@@ -8,8 +8,8 @@ config NUM_IRQS
 	default 240
 
 config SYS_CLOCK_HW_CYCLES_PER_SEC
-	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency) if CORTEX_M_SYSTICK && SOC_MCXE32B_CPU0
-	default $(dt_node_int_prop_int,/cpus/cpu@1,clock-frequency) if CORTEX_M_SYSTICK && SOC_MCXE32B_CPU1
+	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency) if CORTEX_M_SYSTICK && SOC_MCXE32X_CPU0
+	default $(dt_node_int_prop_int,/cpus/cpu@1,clock-frequency) if CORTEX_M_SYSTICK && SOC_MCXE32X_CPU1
 
 config SYS_CLOCK_TICKS_PER_SEC
 	default 1000 if MCUX_RTC_JDP_TIMER
