@@ -653,7 +653,7 @@ static DEVICE_API(crypto, crypto_nxp_s32_hse_api) = {
 		.mu_instance = CRYPTO_NXP_S32_HSE_MU_GET_INSTANCE(n),                              \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &crypto_nxp_s32_hse_init, NULL, &crypto_nxp_s32_hse_data_##n,     \
+	DEVICE_DT_INST_DEFINE(n, crypto_nxp_s32_hse_init, NULL, &crypto_nxp_s32_hse_data_##n,      \
 			      &crypto_nxp_s32_hse_config_##n, POST_KERNEL,                         \
 			      CONFIG_CRYPTO_INIT_PRIORITY, &crypto_nxp_s32_hse_api);
 
