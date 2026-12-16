@@ -549,19 +549,30 @@ __subsystem struct sensor_driver_api {
 	 */
 	sensor_trigger_set_t trigger_set;
 	/**
-	 * @driver_ops_mandatory @copybrief sensor_sample_fetch
+	 * @driver_ops_optional @copybrief sensor_sample_fetch
+	 *
+	 * May be NULL only if the driver implements @c submit (read and decode).
 	 */
 	sensor_sample_fetch_t sample_fetch;
 	/**
-	 * @driver_ops_mandatory @copybrief sensor_channel_get
+	 * @driver_ops_optional @copybrief sensor_channel_get
+	 *
+	 * May be NULL only if the driver implements @c submit (read and decode).
 	 */
 	sensor_channel_get_t channel_get;
 	/**
 	 * @driver_ops_optional @copybrief sensor_get_decoder
+	 *
+	 * When NULL, sensor_get_decoder() returns the default decoder, which
+	 * decodes the generic format of the @c submit fallback.
 	 */
 	sensor_get_decoder_t get_decoder;
 	/**
 	 * @driver_ops_optional Handler for RTIO submissions to this sensor.
+	 *
+	 * When NULL, one-shot reads fall back to @c sample_fetch and
+	 * @c channel_get (fetch and get), and streaming reads fail with
+	 * @c -ENOTSUP.
 	 */
 	sensor_submit_t submit;
 };
