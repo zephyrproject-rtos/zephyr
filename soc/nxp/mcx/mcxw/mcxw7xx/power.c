@@ -23,7 +23,14 @@ LOG_MODULE_DECLARE(soc, CONFIG_SOC_LOG_LEVEL);
 #endif
 #define MCXW7_SPC_ADDR (SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc))
 
-#define MCXW7_LPWKUP_DELAY_10MHz (0xAAU)
+/*
+ * SPC LPWKUP_DELAY in SPC timer cycles (nominal 10 MHz), taken from the
+ * nxp,spc "wakeup-delay" device tree property. The SPC keeps its reset value
+ * when the property is absent.
+ */
+#if DT_NODE_HAS_PROP(DT_INST(0, nxp_spc), wakeup_delay)
+#define MCXW7_LPWKUP_DELAY_10MHz DT_PROP(DT_INST(0, nxp_spc), wakeup_delay)
+#endif
 
 #ifdef CONFIG_SOC_SERIES_MCXW7XX_SHUTDOWN_UNUSED_RAM
 
@@ -359,7 +366,9 @@ __weak void set_spc_configuration(void)
 		LOG_ERR("SPC low-power regulator config failed (%d)", status);
 	}
 
+#if defined(MCXW7_LPWKUP_DELAY_10MHz)
 	SPC_SetLowPowerWakeUpDelay(MCXW7_SPC_ADDR, MCXW7_LPWKUP_DELAY_10MHz);
+#endif
 }
 
 void nxp_mcxw7x_power_init(void)
