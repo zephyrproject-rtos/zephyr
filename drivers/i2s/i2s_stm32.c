@@ -110,7 +110,7 @@ static int i2s_stm32_set_clock(const struct device *dev,
 		if (clock_control_get_rate(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
 					   (clock_control_subsys_t)&cfg->pclken[1],
 					   &freq_in) < 0) {
-			LOG_ERR("Failed call clock_control_get_rate(pclken[1])");
+			LOG_ERR("Could not get the I2S input clock rate");
 			return -EIO;
 		}
 	} else {
@@ -118,12 +118,12 @@ static int i2s_stm32_set_clock(const struct device *dev,
 		if (clock_control_get_rate(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
 					   (clock_control_subsys_t)&cfg->pclken[0],
 					   &freq_in) < 0) {
-			LOG_ERR("Failed call clock_control_get_rate(pclken[0])");
+			LOG_ERR("Could not get the I2S input clock rate");
 			return -EIO;
 		}
 	}
 
-	LOG_DBG("freq_in: %d, bit_clk_freq: %d", freq_in, bit_clk_freq);
+	LOG_DBG("Input clock %u Hz, bit clock %u Hz", freq_in, bit_clk_freq);
 
 	/*
 	 * The ratio between input clock (I2SxClk) and output
@@ -137,11 +137,12 @@ static int i2s_stm32_set_clock(const struct device *dev,
 
 	/* i2s_div == 0 || i2s_div == 1 are forbidden, and I2SDIV is 8 bits */
 	if (i2s_div < 2U || i2s_div > UINT8_MAX) {
-		LOG_ERR("The linear prescaler value is unsupported");
+		LOG_ERR("No divider for a %u Hz bit clock from a %u Hz input clock", bit_clk_freq,
+			freq_in);
 		return -EINVAL;
 	}
 
-	LOG_DBG("i2s_div: %u - i2s_odd: %u", i2s_div, i2s_odd);
+	LOG_DBG("I2SDIV %u, ODD %u", i2s_div, i2s_odd);
 
 	LL_I2S_SetPrescalerLinear(cfg->i2s, i2s_div);
 	LL_I2S_SetPrescalerParity(cfg->i2s, i2s_odd);
@@ -227,7 +228,7 @@ static int i2s_stm32_configure_hw(const struct device *dev, const struct i2s_con
 	} else if (i2s_cfg->word_size == 32U) {
 		LL_I2S_SetDataFormat(cfg->i2s, STM32_I2S_DATA_FORMAT_32_BIT);
 	} else {
-		LOG_ERR("invalid word size");
+		LOG_ERR("Unsupported word size %u", i2s_cfg->word_size);
 		return -EINVAL;
 	}
 
@@ -254,7 +255,7 @@ static int i2s_stm32_configure_hw(const struct device *dev, const struct i2s_con
 		break;
 
 	default:
-		LOG_ERR("Unsupported I2S data format");
+		LOG_ERR("Unsupported data format 0x%x", i2s_cfg->format & I2S_FMT_DATA_FORMAT_MASK);
 		return -EINVAL;
 	}
 
@@ -300,7 +301,7 @@ static int i2s_stm32_configure(const struct device *dev, enum i2s_dir dir,
 
 	if (stream->state != I2S_STATE_NOT_READY &&
 	    stream->state != I2S_STATE_READY) {
-		LOG_ERR("invalid state");
+		LOG_ERR("Configure: invalid state %d", stream->state);
 		return -EINVAL;
 	}
 
@@ -464,7 +465,7 @@ static int i2s_stm32_trigger_one(const struct device *dev, enum i2s_dir dir,
 
 		ret = stream->stream_start(stream, dev);
 		if (ret < 0) {
-			LOG_ERR("START trigger failed %d", ret);
+			LOG_ERR("START trigger failed: %d", ret);
 			return ret;
 		}
 
@@ -476,7 +477,7 @@ static int i2s_stm32_trigger_one(const struct device *dev, enum i2s_dir dir,
 		key = irq_lock();
 		if (stream->state != I2S_STATE_RUNNING) {
 			irq_unlock(key);
-			LOG_ERR("STOP trigger: invalid state");
+			LOG_ERR("STOP trigger: invalid state %d", stream->state);
 			return -EIO;
 		}
 do_trigger_stop:
@@ -499,7 +500,7 @@ do_trigger_stop:
 		key = irq_lock();
 		if (stream->state != I2S_STATE_RUNNING) {
 			irq_unlock(key);
-			LOG_ERR("DRAIN trigger: invalid state");
+			LOG_ERR("DRAIN trigger: invalid state %d", stream->state);
 			return -EIO;
 		}
 
@@ -519,7 +520,7 @@ do_trigger_stop:
 		} else if (dir == I2S_DIR_RX) {
 			goto do_trigger_stop;
 		} else {
-			LOG_ERR("Unavailable direction");
+			LOG_ERR("DRAIN trigger: invalid direction %d", dir);
 			return -EINVAL;
 		}
 		irq_unlock(key);
@@ -527,7 +528,7 @@ do_trigger_stop:
 
 	case I2S_TRIGGER_DROP:
 		if (stream->state == I2S_STATE_NOT_READY) {
-			LOG_ERR("DROP trigger: invalid state");
+			LOG_ERR("DROP trigger: invalid state %d", stream->state);
 			return -EIO;
 		}
 #if DT_HAS_COMPAT_STATUS_OKAY(st_stm32h7_i2s)
@@ -544,7 +545,7 @@ do_trigger_stop:
 
 	case I2S_TRIGGER_PREPARE:
 		if (stream->state != I2S_STATE_ERROR) {
-			LOG_ERR("PREPARE trigger: invalid state");
+			LOG_ERR("PREPARE trigger: invalid state %d", stream->state);
 			return -EIO;
 		}
 		stream->state = I2S_STATE_READY;
@@ -552,7 +553,7 @@ do_trigger_stop:
 		break;
 
 	default:
-		LOG_ERR("Unsupported trigger command");
+		LOG_ERR("Unsupported trigger command %d", cmd);
 		return -EINVAL;
 	}
 
@@ -641,7 +642,7 @@ static int i2s_stm32_read(const struct device *dev, void **mem_block, size_t *si
 	int ret;
 
 	if (dev_data->rx.state == I2S_STATE_NOT_READY) {
-		LOG_DBG("invalid state");
+		LOG_DBG("Invalid state %d", dev_data->rx.state);
 		return -EIO;
 	}
 
@@ -654,8 +655,7 @@ static int i2s_stm32_read(const struct device *dev, void **mem_block, size_t *si
 	/* Get data from the beginning of RX queue */
 	ret = queue_get(dev_data->rx.msgq, mem_block, size, dev_data->rx.cfg.timeout);
 	if (ret < 0) {
-		LOG_ERR("queue_get() <FAILED>: ret=%d, used=%d/%d", ret,
-			k_msgq_num_used_get(dev_data->rx.msgq), CONFIG_I2S_STM32_RX_BLOCK_COUNT);
+		LOG_ERR("RX queue empty: %d", ret);
 	}
 
 	return ret;
@@ -667,15 +667,14 @@ static int i2s_stm32_write(const struct device *dev, void *mem_block, size_t siz
 	int ret;
 
 	if (dev_data->tx.state != I2S_STATE_RUNNING && dev_data->tx.state != I2S_STATE_READY) {
-		LOG_DBG("invalid state");
+		LOG_DBG("Invalid state %d", dev_data->tx.state);
 		return -EIO;
 	}
 
 	/* Add data to the end of the TX queue */
 	ret = queue_put(dev_data->tx.msgq, mem_block, size, dev_data->tx.cfg.timeout);
 	if (ret < 0) {
-		LOG_ERR("queue_put() <FAILED>: ret=%d, used=%d/%d", ret,
-			k_msgq_num_used_get(dev_data->tx.msgq), CONFIG_I2S_STM32_TX_BLOCK_COUNT);
+		LOG_ERR("TX queue full: %d", ret);
 	}
 
 	return ret;
@@ -782,6 +781,7 @@ static void dma_rx_callback(const struct device *dma_dev, void *arg,
 	ret = k_mem_slab_alloc(stream->cfg.mem_slab, &stream->mem_block,
 			       K_NO_WAIT);
 	if (ret < 0) {
+		LOG_ERR("No free RX block: %d", ret);
 		/* The completed block is not queued, give it back */
 		k_mem_slab_free(stream->cfg.mem_slab, mblk_tmp);
 		stream->state = I2S_STATE_ERROR;
@@ -799,7 +799,7 @@ static void dma_rx_callback(const struct device *dma_dev, void *arg,
 			stream->mem_block,
 			stream->cfg.block_size);
 	if (ret < 0) {
-		LOG_DBG("Failed to start RX DMA transfer: %d", ret);
+		LOG_ERR("Failed to restart the RX DMA: %d", ret);
 		k_mem_slab_free(stream->cfg.mem_slab, mblk_tmp);
 		stream->state = I2S_STATE_ERROR;
 		goto rx_disable;
@@ -817,8 +817,7 @@ static void dma_rx_callback(const struct device *dma_dev, void *arg,
 	ret = queue_put(stream->msgq, mblk_tmp,
 			stream->cfg.block_size, 0);
 	if (ret < 0) {
-		LOG_ERR("queue_put() <FAILED>: ret=%d, used=%d/%d", ret,
-			k_msgq_num_used_get(stream->msgq), CONFIG_I2S_STM32_RX_BLOCK_COUNT);
+		LOG_ERR("RX queue full: %d", ret);
 		k_mem_slab_free(stream->cfg.mem_slab, mblk_tmp);
 		stream->state = I2S_STATE_ERROR;
 		goto rx_disable;
@@ -907,8 +906,7 @@ static void dma_tx_callback(const struct device *dma_dev, void *arg,
 			stream->state = I2S_STATE_READY;
 		} else {
 			stream->state = I2S_STATE_ERROR;
-			LOG_ERR("queue_get() <FAILED>: ret=%d, used=%d/%d", ret,
-				k_msgq_num_used_get(stream->msgq), CONFIG_I2S_STM32_TX_BLOCK_COUNT);
+			LOG_ERR("TX queue empty: %d", ret);
 		}
 		goto tx_disable;
 	}
@@ -927,7 +925,7 @@ static void dma_tx_callback(const struct device *dma_dev, void *arg,
 #endif
 			mem_block_size);
 	if (ret < 0) {
-		LOG_DBG("Failed to start TX DMA transfer: %d", ret);
+		LOG_ERR("Failed to restart the TX DMA: %d", ret);
 		goto tx_disable;
 	}
 
@@ -989,7 +987,7 @@ static int i2s_stm32_initialize(const struct device *dev)
 	/* Enable I2S clock propagation */
 	ret = i2s_stm32_enable_clock(dev);
 	if (ret < 0) {
-		LOG_ERR("%s: clock enabling failed: %d",  __func__, ret);
+		LOG_ERR("Could not enable the clock: %d", ret);
 		return -EIO;
 	}
 
@@ -1006,7 +1004,7 @@ static int i2s_stm32_initialize(const struct device *dev)
 	/* Configure dt provided device signals when available */
 	ret = pinctrl_apply_state(cfg->pcfg, PINCTRL_STATE_DEFAULT);
 	if (ret < 0) {
-		LOG_ERR("I2S pinctrl setup failed (%d)", ret);
+		LOG_ERR("Failed to apply the pinctrl state: %d", ret);
 		return ret;
 	}
 
@@ -1014,18 +1012,18 @@ static int i2s_stm32_initialize(const struct device *dev)
 
 	/* Get the binding to the DMA device */
 	if (!device_is_ready(dev_data->tx.dev_dma)) {
-		LOG_ERR("%s device not ready", dev_data->tx.dev_dma->name);
+		LOG_ERR_DEVICE_NOT_READY(dev_data->tx.dev_dma);
 		return -ENODEV;
 	}
 	if (!device_is_ready(dev_data->rx.dev_dma)) {
-		LOG_ERR("%s device not ready", dev_data->rx.dev_dma->name);
+		LOG_ERR_DEVICE_NOT_READY(dev_data->rx.dev_dma);
 		return -ENODEV;
 	}
 
 	dev_data->rx.dma_cfg.user_data = (void *)dev;
 	dev_data->tx.dma_cfg.user_data = (void *)dev;
 
-	LOG_INF("%s inited", dev->name);
+	LOG_INF("%s initialized", dev->name);
 
 	return 0;
 }
@@ -1283,8 +1281,7 @@ static int i2s_stm32_fd_data_dma_start(struct i2s_stm32_stream *stream, const st
 	if (is_tx) {
 		ret = queue_get(stream->msgq, &stream->mem_block, &len, 0);
 		if (ret < 0) {
-			LOG_ERR("queue_get() <FAILED>: ret=%d, used=%d/%d", ret,
-				k_msgq_num_used_get(stream->msgq), CONFIG_I2S_STM32_TX_BLOCK_COUNT);
+			LOG_ERR("TX queue empty: %d", ret);
 			return ret;
 		}
 
@@ -1393,7 +1390,7 @@ static void i2s_stm32_fd_idle_xfer_done(const struct device *dev, bool is_tx, in
 	int ret;
 
 	if (status < 0) {
-		LOG_ERR("%s idle DMA error %d", is_tx ? "TX" : "RX", status);
+		LOG_ERR("%s idle DMA transfer failed: %d", is_tx ? "TX" : "RX", status);
 		i2s_stm32_fd_alignment_lost(dev_data);
 	}
 
@@ -1531,7 +1528,8 @@ static int i2s_stm32_fd_stream_arm(struct i2s_stm32_stream *stream, const struct
 		if (is_tx ? queue_is_empty(stream->msgq) :
 			    (k_mem_slab_num_free_get(stream->cfg.mem_slab) == 0U)) {
 			irq_unlock(key);
-			LOG_ERR("No %s block to start with", is_tx ? "TX" : "RX");
+			LOG_ERR("START trigger: %s",
+				is_tx ? "no TX block queued" : "no free RX block");
 			return is_tx ? -ENOMSG : -ENOMEM;
 		}
 
@@ -1615,7 +1613,7 @@ static int i2s_stm32_fd_start_both(const struct device *dev)
 	int ret;
 
 	if (rx->state != I2S_STATE_READY || tx->state != I2S_STATE_READY) {
-		LOG_ERR("START trigger: invalid state %d/%d", rx->state, tx->state);
+		LOG_ERR("START trigger: invalid state RX %d, TX %d", rx->state, tx->state);
 		return -EIO;
 	}
 
@@ -1639,7 +1637,7 @@ static int i2s_stm32_fd_start_both(const struct device *dev)
 	irq_unlock(key);
 
 	if (ret != 0) {
-		LOG_ERR("START trigger failed %d", ret);
+		LOG_ERR("START trigger failed: %d", ret);
 		return ret;
 	}
 
@@ -1735,8 +1733,7 @@ static int tx_stream_start(struct i2s_stm32_stream *stream, const struct device 
 	ret = queue_get(stream->msgq, &stream->mem_block,
 			&mem_block_size, 0);
 	if (ret < 0) {
-		LOG_ERR("queue_get() <FAILED>: ret=%d, used=%d/%d", ret,
-			k_msgq_num_used_get(stream->msgq), CONFIG_I2S_STM32_TX_BLOCK_COUNT);
+		LOG_ERR("TX queue empty: %d", ret);
 		return ret;
 	}
 
