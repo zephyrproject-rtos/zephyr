@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Swarovski Optik AG & Co. KG
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - sensor
+    - ads7142
+  harness: ztest
+
+tests:
+  # I2C emulator on native_sim, runs in CI
+  drivers.sensor.ads7142.emul.manual:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_ADS7142_MODE_MANUAL=y
+      - CONFIG_ADS7142_TRIGGER_NONE=y
+  # Manual mode with trigger support built in: fetch must still work
+  drivers.sensor.ads7142.emul.manual.trigger:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_ADS7142_MODE_MANUAL=y
+      - CONFIG_ADS7142_TRIGGER_GLOBAL_THREAD=y
+  drivers.sensor.ads7142.emul.autonomous.global_thread:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_ADS7142_MODE_AUTONOMOUS=y
+      - CONFIG_ADS7142_TRIGGER_GLOBAL_THREAD=y
+  drivers.sensor.ads7142.emul.autonomous.own_thread:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_ADS7142_MODE_AUTONOMOUS=y
+      - CONFIG_ADS7142_TRIGGER_OWN_THREAD=y
+
+  # Real chip on the xG24 Explorer Kit, only with --device-testing --fixture ads7142_hw.
+  # test_forced_alert needs AIN0 below 3.2 V.
+  drivers.sensor.ads7142.hw.manual:
+    platform_allow: xg24_ek2703a
+    harness_config:
+      fixture: ads7142_hw
+    extra_configs:
+      - CONFIG_ADS7142_MODE_MANUAL=y
+      - CONFIG_ADS7142_TRIGGER_NONE=y
+  drivers.sensor.ads7142.hw.autonomous:
+    platform_allow: xg24_ek2703a
+    harness_config:
+      fixture: ads7142_hw
+    extra_configs:
+      - CONFIG_ADS7142_MODE_AUTONOMOUS=y
+      - CONFIG_ADS7142_TRIGGER_GLOBAL_THREAD=y
