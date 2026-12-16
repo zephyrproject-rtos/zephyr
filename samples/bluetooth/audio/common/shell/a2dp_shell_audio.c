@@ -57,6 +57,10 @@ static bool audio_hw_ready;
 static struct sbc_decoder decoder;
 static struct sbc_encoder encoder;
 static uint8_t channel_count;
+static uint32_t sink_input_rate;
+static uint32_t sink_resample_phase;
+static int16_t sink_previous[A2DP_PCM_CHANNELS];
+static bool sink_previous_valid;
 static uint16_t pcm_samples_per_frame;
 static uint16_t encoded_frame_size;
 static uint16_t source_sequence;
@@ -75,6 +79,7 @@ NET_BUF_POOL_FIXED_DEFINE(a2dp_audio_rx_pool, A2DP_RX_QUEUE_DEPTH + 1U, BT_L2CAP
 static int configure_audio(struct bt_a2dp_stream *stream)
 {
 	struct bt_a2dp_codec_sbc_params *sbc;
+	uint32_t frequency;
 	struct sample_bt_audio_pcm_sink_cfg pcm_cfg = {
 		.sample_rate_hz = A2DP_PCM_RATE_HZ,
 		.frame_duration_us = 10000U,
@@ -88,7 +93,9 @@ static int configure_audio(struct bt_a2dp_stream *stream)
 		return -EINVAL;
 	}
 	sbc = (struct bt_a2dp_codec_sbc_params *)stream->codec_config.codec_ie;
-	if (bt_a2dp_sbc_get_sampling_frequency(sbc) != A2DP_PCM_RATE_HZ ||
+	frequency = bt_a2dp_sbc_get_sampling_frequency(sbc);
+	if ((frequency != A2DP_PCM_RATE_HZ &&
+	     (frequency != 44100U || stream->local_ep->sep.sep_info.tsep == BT_AVDTP_SOURCE)) ||
 	    bt_a2dp_sbc_get_channel_num(sbc) != A2DP_PCM_CHANNELS) {
 		if (stream->local_ep->sep.sep_info.tsep == BT_AVDTP_SOURCE) {
 			source_stream = NULL;
@@ -157,8 +164,12 @@ static int configure_audio(struct bt_a2dp_stream *stream)
 	} else {
 		k_mutex_lock(&sink_lock, K_FOREVER);
 		sink_stream = stream;
+		sink_input_rate = frequency;
+		sink_previous_valid = false;
+		sink_resample_phase = 0U;
 		pcm_samples_in_block = 0U;
 		k_mutex_unlock(&sink_lock);
+		LOG_INF("A2DP sink: %u Hz SBC; 48000 Hz I2S", frequency);
 	}
 	audio_ready = true;
 	return 0;
@@ -276,6 +287,8 @@ static int start_audio(struct bt_a2dp_stream *stream)
 	sink_i2s_started = false;
 	sink_blocks_ready = 0U;
 	pcm_samples_in_block = 0U;
+	sink_previous_valid = false;
+	sink_resample_phase = 0U;
 	k_mutex_unlock(&sink_lock);
 	return 0;
 }
@@ -377,7 +390,7 @@ static int sink_block_done(void)
 	return 0;
 }
 
-static int sink_play(const int16_t *decoded, size_t samples)
+static int sink_play_pcm(const int16_t *decoded, size_t samples)
 {
 	for (size_t i = 0U; i < samples; i++) {
 		int16_t *block = sink_blocks[sink_blocks_ready];
@@ -393,6 +406,56 @@ static int sink_play(const int16_t *decoded, size_t samples)
 			if (err != 0) {
 				return err;
 			}
+		}
+	}
+
+	return 0;
+}
+
+/* Keep the shared playback/capture clock at 48 kHz. Linear interpolation is
+ * intended for sampling-rate compatibility testing, not high-fidelity conversion.
+ */
+static int sink_play(const int16_t *decoded, size_t samples)
+{
+	if (sink_input_rate == A2DP_PCM_RATE_HZ) {
+		return sink_play_pcm(decoded, samples);
+	}
+
+	for (size_t i = 0U; i < samples; i++) {
+		const int16_t *current = &decoded[i * A2DP_PCM_CHANNELS];
+		int err;
+
+		if (!sink_previous_valid) {
+			for (size_t ch = 0U; ch < A2DP_PCM_CHANNELS; ch++) {
+				sink_previous[ch] = current[ch];
+			}
+			sink_previous_valid = true;
+			sink_resample_phase = sink_input_rate;
+			err = sink_play_pcm(current, 1U);
+			if (err != 0) {
+				return err;
+			}
+			continue;
+		}
+
+		while (sink_resample_phase <= A2DP_PCM_RATE_HZ) {
+			int16_t output[A2DP_PCM_CHANNELS];
+
+			for (size_t ch = 0U; ch < A2DP_PCM_CHANNELS; ch++) {
+				int64_t delta = (int32_t)current[ch] - sink_previous[ch];
+
+				output[ch] = (int16_t)(sink_previous[ch] +
+					(delta * sink_resample_phase) / A2DP_PCM_RATE_HZ);
+			}
+			err = sink_play_pcm(output, 1U);
+			if (err != 0) {
+				return err;
+			}
+			sink_resample_phase += sink_input_rate;
+		}
+		sink_resample_phase -= A2DP_PCM_RATE_HZ;
+		for (size_t ch = 0U; ch < A2DP_PCM_CHANNELS; ch++) {
+			sink_previous[ch] = current[ch];
 		}
 	}
 
@@ -449,10 +512,12 @@ static void a2dp_decode_thread(void *arg1, void *arg2, void *arg3)
 K_THREAD_DEFINE(a2dp_decode_thread_id, 4096U, a2dp_decode_thread, NULL, NULL, NULL,
 		K_PRIO_PREEMPT(7), 0, 0);
 
-BT_A2DP_SBC_EP_CFG_DEFAULT(a2dp_shell_audio_sbc_cfg, A2DP_SBC_SAMP_FREQ_48000);
+BT_A2DP_SBC_EP_CFG_DEFAULT(a2dp_shell_audio_sbc_cfg,
+			 A2DP_SBC_SAMP_FREQ_44100 | A2DP_SBC_SAMP_FREQ_48000);
 
 static const struct bt_shell_a2dp_audio_ops audio_ops = {
-	.sbc_freq_ch_mode = A2DP_SBC_SAMP_FREQ_48000 | A2DP_SBC_CH_MODE_STEREO |
+	.sbc_freq_ch_mode = A2DP_SBC_SAMP_FREQ_44100 | A2DP_SBC_SAMP_FREQ_48000 |
+			    A2DP_SBC_CH_MODE_STEREO |
 			    A2DP_SBC_CH_MODE_JOINT | A2DP_SBC_CH_MODE_DUAL,
 	.sbc_cfg = &a2dp_shell_audio_sbc_cfg,
 	.configure = configure_audio,
