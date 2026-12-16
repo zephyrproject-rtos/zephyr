@@ -8,6 +8,7 @@
 #include <zephyr/drivers/otp.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/clock.h>
+#include <zephyr/sys/util.h>
 #include <soc.h>
 
 #define DT_DRV_COMPAT nxp_rt7xx_ocotp
@@ -17,10 +18,10 @@ LOG_MODULE_REGISTER(nxp_ocotp, CONFIG_OTP_LOG_LEVEL);
 #define OCOTP_WR_UNLOCK_KEY  0x3E77U
 #define OCOTP_BUSY_TIMEOUT_US 100000U
 #define OCOTP_WRITE_POSTAMBLE_US 2U
+#define OCOTP_SHADOW_SIZE SIZEOF_FIELD(OCOTP_Type, OTP_SHADOW)
 
 struct nxp_ocotp_config {
 	DEVICE_MMIO_ROM;
-	uint32_t size;
 };
 
 struct nxp_ocotp_data {
@@ -51,8 +52,7 @@ static inline void nxp_ocotp_unlock(const struct device *dev)
 	}
 }
 
-static bool nxp_ocotp_range_is_valid(const struct nxp_ocotp_config *config, off_t offset,
-				     size_t len)
+static bool nxp_ocotp_range_is_valid(size_t size, off_t offset, size_t len)
 {
 	size_t start;
 
@@ -62,7 +62,7 @@ static bool nxp_ocotp_range_is_valid(const struct nxp_ocotp_config *config, off_
 
 	start = (size_t)offset;
 
-	return start <= config->size && len <= config->size - start;
+	return start <= size && len <= size - start;
 }
 
 #if defined(CONFIG_OTP_PROGRAM)
@@ -143,7 +143,6 @@ static int nxp_ocotp_reload_shadow_registers(OCOTP_Type *base)
 
 static int nxp_ocotp_read(const struct device *dev, off_t offset, void *buf, size_t len)
 {
-	const struct nxp_ocotp_config *config = dev->config;
 	OCOTP_Type *base = nxp_ocotp_get_base(dev);
 	uint8_t *buf_u8 = buf;
 	uint32_t addr;
@@ -154,9 +153,9 @@ static int nxp_ocotp_read(const struct device *dev, off_t offset, void *buf, siz
 		return -EINVAL;
 	}
 
-	if (!nxp_ocotp_range_is_valid(config, offset, len)) {
-		LOG_ERR("Read out of range (offset=0x%lx len=0x%zx size=0x%x)",
-			offset, len, config->size);
+	if (!nxp_ocotp_range_is_valid(OCOTP_SHADOW_SIZE, offset, len)) {
+		LOG_ERR("Read out of range (offset=0x%lx len=0x%zx size=0x%zx)",
+			offset, len, OCOTP_SHADOW_SIZE);
 		return -EINVAL;
 	}
 
@@ -189,9 +188,15 @@ static int nxp_ocotp_read(const struct device *dev, off_t offset, void *buf, siz
 }
 
 #if defined(CONFIG_OTP_PROGRAM)
+/*
+ * RT7xx programming requests retain the original 0x7a0-byte address limit.
+ * This is not a count of writable fuse words: reserved fields and write locks
+ * still restrict what can be programmed.
+ */
+#define OCOTP_PROGRAM_SIZE 0x7a0U
+
 static int nxp_ocotp_program(const struct device *dev, off_t offset, const void *buf, size_t len)
 {
-	const struct nxp_ocotp_config *config = dev->config;
 	OCOTP_Type *base = nxp_ocotp_get_base(dev);
 	const uint8_t *buf_u8 = buf;
 	uint32_t addr, data;
@@ -206,9 +211,8 @@ static int nxp_ocotp_program(const struct device *dev, off_t offset, const void 
 		return -EINVAL;
 	}
 
-	if (!nxp_ocotp_range_is_valid(config, offset, len)) {
-		LOG_ERR("Program out of range (offset=0x%lx len=0x%zx size=0x%x)",
-			offset, len, config->size);
+	if (!nxp_ocotp_range_is_valid(OCOTP_PROGRAM_SIZE, offset, len)) {
+		LOG_ERR("Program out of range (offset=0x%lx len=0x%zx)", offset, len);
 		return -EINVAL;
 	}
 
@@ -307,11 +311,12 @@ static int nxp_ocotp_init(const struct device *dev)
 }
 
 #define NXP_OCOTP_INIT(inst)								\
+	BUILD_ASSERT(DT_INST_REG_SIZE(inst) >= sizeof(OCOTP_Type),			\
+		     "OCOTP MMIO region does not cover the hardware registers");		\
 	static struct nxp_ocotp_data nxp_ocotp_##inst##_data;				\
 											\
 	static const struct nxp_ocotp_config nxp_ocotp_##inst##_config = {		\
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(inst)),				\
-		.size = DT_INST_REG_SIZE(inst),						\
 	};										\
 											\
 	DEVICE_DT_INST_DEFINE(inst, nxp_ocotp_init, NULL, &nxp_ocotp_##inst##_data,	\
