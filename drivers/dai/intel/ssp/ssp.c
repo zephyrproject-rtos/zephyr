@@ -17,6 +17,7 @@
 LOG_MODULE_REGISTER(LOG_DOMAIN);
 
 #include "ssp.h"
+#include "ssp_sync.h"
 
 static const char irq_name_level5_z[] = "level5";
 
@@ -1915,7 +1916,6 @@ static int dai_ssp_parse_tlv(struct dai_intel_ssp *dp, const uint8_t *aux_ptr, s
 	struct ssp_intel_clk_ctl *clk;
 	struct ssp_intel_tr_ctl *tr;
 	struct ssp_intel_run_ctl *run;
-	struct ssp_intel_node_ctl *node;
 	struct ssp_intel_sync_ctl *sync;
 	struct ssp_intel_ext_ctl *ext;
 #if SSP_IP_VER >= SSP_IP_VER_1_5
@@ -1953,13 +1953,17 @@ static int dai_ssp_parse_tlv(struct dai_intel_ssp *dp, const uint8_t *aux_ptr, s
 			sync = (struct ssp_intel_sync_ctl *)&aux_tlv->val;
 			LOG_INF("sync sync_denominator %u, count %u",
 				sync->sync_denominator, sync->count);
-			node = (struct ssp_intel_node_ctl *)((uint8_t *)sync +
-							     sizeof(struct ssp_intel_sync_ctl));
 			for (j = 0; j < sync->count; j++) {
 				LOG_INF("node node_id %u, sampling_rate %u",
-					node->node_id, node->sampling_rate);
-				node++;
+					sync->nodes[j].node_id, sync->nodes[j].sampling_rate);
 			}
+#if CONFIG_DAI_INTEL_SSP_SYNC
+			int ret = ssp_sync_parse(sync);
+
+			if (ret) {
+				return ret;
+			}
+#endif
 			break;
 		case SSP_DMA_CLK_CONTROLS_EXT:
 			ext = (struct ssp_intel_ext_ctl *)&aux_tlv->val;
@@ -2063,15 +2067,21 @@ static void dai_ssp_set_reg_config(struct dai_intel_ssp *dp, const struct dai_co
 	const struct dai_intel_ipc4_ssp_config_ver_3_0 *regs = spec_config;
 	uint32_t sscr1 = 0;
 	uint32_t ssc0 = regs->ssc0;
+	uint32_t ssc2 = regs->ssc2;
 	sscr1 = regs->ssc1 & ~(SSCR1_RSVD21);
 
 	LOG_INF("SSP%d configuration:", dp->dai_index);
+
+	/* frame generation of a synchronized port is started by the sync group */
+	if (ssp_sync_is_clk_member(dp)) {
+		ssc2 = (ssc2 & ~SSCR2_SFRMEN) | SSCR2_RMFGFD;
+	}
 
 	sys_write32(ssc0, dai_base(dp) + SSCR0);
 	sys_write32(regs->ssc2 & ~SSCR2_SFRMEN, dai_base(dp) + SSCR2); /* hardware specific flow */
 	sys_write32(sscr1, dai_base(dp) + SSCR1);
 	sys_write32(regs->ssc2 | SSCR2_SFRMEN, dai_base(dp) + SSCR2); /* hardware specific flow */
-	sys_write32(regs->ssc2, dai_base(dp) + SSCR2);
+	sys_write32(ssc2, dai_base(dp) + SSCR2);
 	sys_write32(regs->sspsp, dai_base(dp) + SSPSP);
 	sys_write32(regs->sspsp2, dai_base(dp) + SSPSP2);
 	sys_write32(regs->ssioc, dai_base(dp) + SSIOC);
@@ -2088,7 +2098,7 @@ static void dai_ssp_set_reg_config(struct dai_intel_ssp *dp, const struct dai_co
 	LOG_INF(" sscr0 = 0x%08x, sscr1 = 0x%08x, ssto = 0x%08x, sspsp = 0x%0x",
 		ssc0, sscr1, regs->sscto, regs->sspsp);
 	LOG_INF(" sscr2 = 0x%08x, sspsp2 = 0x%08x, sscr3 = 0x%08x",
-		regs->ssc2, regs->sspsp2, regs->ssc3);
+		ssc2, regs->sspsp2, regs->ssc3);
 	LOG_INF(" ssioc = 0x%08x", regs->ssioc);
 
 	ssp_plat_data->params.sample_valid_bits = SSCR0_DSIZE_GET(ssc0);
@@ -2224,8 +2234,15 @@ static int dai_ssp_set_config_blob(struct dai_intel_ssp *dp, const struct dai_co
 
 	ssp_plat_data->clk_active |= SSP_CLK_MCLK_ES_REQ;
 
-	/* enable port */
-	dai_ssp_update_bits(dp, SSCR0, SSCR0_SSE, SSCR0_SSE);
+	/* enable port, or let the sync group do it */
+	err = ssp_sync_port_enable(dp);
+	if (err < 0) {
+		return err;
+	}
+
+	if (!err) {
+		dai_ssp_update_bits(dp, SSCR0, SSCR0_SSE, SSCR0_SSE);
+	}
 	ssp_plat_data->clk_active |= SSP_CLK_BCLK_ES_REQ;
 	ssp_plat_data->is_initialized = true;
 
@@ -2326,8 +2343,10 @@ static void dai_ssp_start(struct dai_intel_ssp *dp, int direction)
 #if SSP_IP_VER > SSP_IP_VER_2_0
 		dai_ssp_update_bits(dp, SSMODyCS(dp->tdm_slot_group),
 				    SSMODyCS_TSRE, SSMODyCS_TSRE);
-		dai_ssp_update_bits(dp, SSMODyCS(dp->tdm_slot_group),
-				    SSMODyCS_TXEN, SSMODyCS_TXEN);
+		if (!ssp_sync_start(dp, direction)) {
+			dai_ssp_update_bits(dp, SSMODyCS(dp->tdm_slot_group),
+					    SSMODyCS_TXEN, SSMODyCS_TXEN);
+		}
 #else
 		dai_ssp_update_bits(dp, SSCR1, SSCR1_TSRE, SSCR1_TSRE);
 		dai_ssp_update_bits(dp, SSTSA, SSTSA_TXEN, SSTSA_TXEN);
@@ -2337,8 +2356,10 @@ static void dai_ssp_start(struct dai_intel_ssp *dp, int direction)
 #if SSP_IP_VER > SSP_IP_VER_2_0
 		dai_ssp_update_bits(dp, SSMIDyCS(dp->tdm_slot_group),
 				    SSMIDyCS_RSRE, SSMIDyCS_RSRE);
-		dai_ssp_update_bits(dp, SSMIDyCS(dp->tdm_slot_group),
-				    SSMIDyCS_RXEN, SSMIDyCS_RXEN);
+		if (!ssp_sync_start(dp, direction)) {
+			dai_ssp_update_bits(dp, SSMIDyCS(dp->tdm_slot_group),
+					    SSMIDyCS_RXEN, SSMIDyCS_RXEN);
+		}
 #else
 		dai_ssp_update_bits(dp, SSCR1, SSCR1_RSRE, SSCR1_RSRE);
 		dai_ssp_update_bits(dp, SSRSA, SSRSA_RXEN, SSRSA_RXEN);
@@ -2369,6 +2390,7 @@ static void dai_ssp_start(struct dai_intel_ssp *dp, int direction)
 static void dai_ssp_stop(struct dai_intel_ssp *dp, int direction)
 {
 	struct dai_intel_ssp_pdata *ssp = dai_get_drvdata(dp);
+	bool disabled = true;
 	k_spinlock_key_t key;
 
 	key = k_spin_lock(&dp->lock);
@@ -2393,13 +2415,18 @@ static void dai_ssp_stop(struct dai_intel_ssp *dp, int direction)
 		LOG_INF("SSP%d RX", dp->dai_index);
 
 #if SSP_IP_VER > SSP_IP_VER_2_0
-		dai_ssp_update_bits(dp, SSMIDyCS(dp->tdm_slot_group), SSMIDyCS_RXEN, 0);
+		if (!ssp_sync_stop(dp, direction, &disabled)) {
+			dai_ssp_update_bits(dp, SSMIDyCS(dp->tdm_slot_group), SSMIDyCS_RXEN, 0);
+		}
 		dai_ssp_update_bits(dp, SSMIDyCS(dp->tdm_slot_group), SSMIDyCS_RSRE, 0);
 #else
 		dai_ssp_update_bits(dp, SSRSA, SSRSA_RXEN, 0);
 		dai_ssp_update_bits(dp, SSCR1, SSCR1_RSRE, 0);
 #endif
-		ssp_empty_rx_fifo_on_stop(dp);
+		/* RX FIFO keeps filling until a deferred sync stop, flushed on next start */
+		if (disabled) {
+			ssp_empty_rx_fifo_on_stop(dp);
+		}
 		dp->state[DAI_DIR_CAPTURE] = DAI_STATE_PRE_RUNNING;
 	}
 
@@ -2411,7 +2438,9 @@ static void dai_ssp_stop(struct dai_intel_ssp *dp, int direction)
 #if SSP_IP_VER > SSP_IP_VER_2_0
 		dai_ssp_update_bits(dp, SSMODyCS(dp->tdm_slot_group), SSMODyCS_TSRE, 0);
 		dai_ssp_empty_tx_fifo(dp);
-		dai_ssp_update_bits(dp, SSMODyCS(dp->tdm_slot_group), SSMODyCS_TXEN, 0);
+		if (!ssp_sync_stop(dp, direction, &disabled)) {
+			dai_ssp_update_bits(dp, SSMODyCS(dp->tdm_slot_group), SSMODyCS_TXEN, 0);
+		}
 #else
 		dai_ssp_update_bits(dp, SSCR1, SSCR1_TSRE, 0);
 		dai_ssp_empty_tx_fifo(dp);
@@ -2610,6 +2639,8 @@ static void ssp_release_ip(struct dai_intel_ssp *dp)
 	--ssp->acquire_count;
 
 	if (ssp->acquire_count == 0) {
+		bool keep_link0 = ssp_sync_port_release(dp);
+
 		/* disable SSP port if no users */
 		if (dp->state[DAI_DIR_CAPTURE] == DAI_STATE_PRE_RUNNING &&
 		    dp->state[DAI_DIR_PLAYBACK] == DAI_STATE_PRE_RUNNING &&
@@ -2622,11 +2653,13 @@ static void ssp_release_ip(struct dai_intel_ssp *dp)
 		dai_ssp_post_stop(dp);
 
 #if SSP_IP_VER >= SSP_IP_VER_2_0
-		/* Restore default XTAL clock source */
-		sys_write32((sys_read32(dai_i2svss_base(dp) + I2SLCTL_OFFSET) &
-			    ~I2CLCTL_MLCS(0x7)) |
-			    I2CLCTL_MLCS(DAI_INTEL_SSP_CLOCK_XTAL_OSCILLATOR),
-			    dai_i2svss_base(dp) + I2SLCTL_OFFSET);
+		/* Restore default XTAL clock source, unless SSP0 is the sync reference */
+		if (!keep_link0) {
+			sys_write32((sys_read32(dai_i2svss_base(dp) + I2SLCTL_OFFSET) &
+				    ~I2CLCTL_MLCS(0x7)) |
+				    I2CLCTL_MLCS(DAI_INTEL_SSP_CLOCK_XTAL_OSCILLATOR),
+				    dai_i2svss_base(dp) + I2SLCTL_OFFSET);
+		}
 #elif SSP_IP_VER == SSP_IP_VER_1_5
 		sys_write32((sys_read32(dai_ip_base(dp) + I2SLCTL_OFFSET) &
 			   ~I2CLCTL_MLCS(0x7)) |
@@ -2640,7 +2673,9 @@ static void ssp_release_ip(struct dai_intel_ssp *dp)
 		dai_ssp_bclk_disable_unprepare(dp);
 
 		/* Disable SSP power */
-		dai_ssp_pm_runtime_dis_ssp_power(dp, ssp->ssp_index);
+		if (!keep_link0) {
+			dai_ssp_pm_runtime_dis_ssp_power(dp, ssp->ssp_index);
+		}
 		ssp->is_initialized = false;
 	}
 }
