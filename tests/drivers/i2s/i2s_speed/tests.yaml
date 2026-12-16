@@ -70,9 +70,9 @@ tests:
     platform_allow:
       - nucleo_h745zi_q/stm32h745xx/m7
 
-  # STM32 full duplex: one I2S node streams RX and TX at the same time with
-  # I2S_DIR_BOTH, SDO wired to SDI, see boards/<board>_fd.overlay, selected by
-  # FILE_SUFFIX.
+  # STM32 full duplex: one I2S node streams RX and TX at the same time, with
+  # I2S_DIR_BOTH and one direction at a time, SDO wired to SDI, see
+  # boards/<board>_fd.overlay, selected by FILE_SUFFIX.
   drivers.i2s.speed.gpio_loopback.stm32.i2s.h7.fd.nocache:
     tags:
       - drivers
@@ -83,6 +83,7 @@ tests:
       fixture: gpio_loopback
     extra_configs:
       - CONFIG_I2S_TEST_USE_I2S_DIR_BOTH=y
+      - CONFIG_I2S_TEST_INDEPENDENT_STREAMS=y
       - CONFIG_NOCACHE_MEMORY=y
     extra_args: FILE_SUFFIX=fd
     platform_allow:
@@ -102,6 +103,7 @@ tests:
       fixture: gpio_loopback
     extra_configs:
       - CONFIG_I2S_TEST_USE_I2S_DIR_BOTH=y
+      - CONFIG_I2S_TEST_INDEPENDENT_STREAMS=y
     extra_args: FILE_SUFFIX=fd
     platform_allow:
       - nucleo_c5a3zg
