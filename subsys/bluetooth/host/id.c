@@ -357,15 +357,12 @@ submit:
 }
 #endif
 
-static void le_rpa_timeout_submit(void)
+/* Start the RPA timer if it is not running */
+static void le_rpa_timer_start(void)
 {
 	/* Read once: bt_le_set_rpa_timeout() may change it from another thread. */
 	const uint16_t timeout = bt_dev.rpa_timeout;
 	int ret;
-
-#if defined(CONFIG_BT_RPA_TIMEOUT_DYNAMIC)
-	le_rpa_timeout_update();
-#endif
 
 	/* 0 means already pending: that timer keeps its recorded timeout */
 	ret = bt_work_schedule(&bt_dev.rpa_update, K_SECONDS(timeout));
@@ -374,6 +371,27 @@ static void le_rpa_timeout_submit(void)
 	} else if (ret > 0) {
 		bt_dev.rpa_update_timeout = timeout;
 	}
+}
+
+static void le_rpa_timeout_submit(void)
+{
+#if defined(CONFIG_BT_RPA_TIMEOUT_DYNAMIC)
+	le_rpa_timeout_update();
+#endif
+
+	le_rpa_timer_start();
+}
+
+void bt_id_rpa_role_enabled(void)
+{
+	/* A role takes the RPA before its enable command completes, and only
+	 * then does rpa_timeout() see the role. An RPA timeout in between finds
+	 * no role using the RPA and stops the RPA timer. Start it again, so that
+	 * the role gets a new RPA on the next timeout. Without the HCI command
+	 * that le_rpa_timeout_submit() may send: every enable calls this, some
+	 * with scan_update_mutex held.
+	 */
+	le_rpa_timer_start();
 }
 
 /* this function sets new RPA only if current one is no longer valid */

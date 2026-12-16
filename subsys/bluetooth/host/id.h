@@ -67,6 +67,11 @@ int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options);
 
 int bt_id_set_private_addr(uint8_t id);
 
+/* Keep the RPA timer running for a role that was just enabled with a private
+ * address. Only with CONFIG_BT_PRIVACY.
+ */
+void bt_id_rpa_role_enabled(void);
+
 void bt_id_pending_keys_update(void);
 
 void bt_id_pending_keys_update_set(struct bt_keys *keys, uint8_t flag);

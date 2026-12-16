@@ -196,6 +196,12 @@ static int cmd_le_set_ext_scan_enable(bool enable, bool filter_duplicates, uint1
 		return err;
 	}
 
+	/* A scan limited by a timeout keeps its RPA until it ends */
+	if (IS_ENABLED(CONFIG_BT_PRIVACY) && enable &&
+	    !atomic_test_bit(bt_dev.flags, BT_DEV_SCAN_LIMITED)) {
+		bt_id_rpa_role_enabled();
+	}
+
 	return 0;
 }
 
@@ -222,6 +228,10 @@ static int cmd_le_set_scan_enable_legacy(bool enable, bool filter_duplicates)
 	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_SCAN_ENABLE, net_buf_take_plain(&buf), NULL);
 	if (err) {
 		return err;
+	}
+
+	if (IS_ENABLED(CONFIG_BT_PRIVACY) && enable) {
+		bt_id_rpa_role_enabled();
 	}
 
 	return 0;
