@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+config OTP_NXP_RTXXX_OCOTP
+	bool "NXP i.MX RT5xx/6xx/7xx OCOTP driver"
+	default y
+	depends on DT_HAS_NXP_RT5XX_OCOTP_ENABLED || DT_HAS_NXP_RT6XX_OCOTP_ENABLED || \
+		DT_HAS_NXP_RT7XX_OCOTP_ENABLED
+	help
+	  Enable OTP support for the NXP i.MX RT5xx, RT6xx, and RT7xx OCOTP
+	  controllers.
