@@ -276,9 +276,11 @@ Libraries / Subsystems
     other clients, for the whole response. The default 0 gives no limit. Set a limit, for example
     30 seconds, for a server that untrusted clients can reach. The server then also drops a
     response that needs more time than the limit to go out on a slow link.
-  * Sockets: TCP, UDP and packet sockets can have an error queue, read with
-    :c:macro:`ZSOCK_MSG_ERRQUEUE`, and take the :c:macro:`ZSOCK_SO_ZEROCOPY` option, as on
-    Linux. This is the first part of zero-copy sends. See :ref:`socket_error_queue` and
+  * Sockets: UDP and packet sockets can send without copying the data with
+    :c:macro:`ZSOCK_MSG_ZEROCOPY` and the :c:macro:`ZSOCK_SO_ZEROCOPY` option, as on Linux.
+    The socket error queue, read with :c:macro:`ZSOCK_MSG_ERRQUEUE`, reports when the stack is
+    done with the data. Drivers allow it with :c:func:`net_if_set_tx_external_data`, which the
+    NXP ENET and LiteX LiteEth drivers do. See :ref:`socket_zerocopy` and
     :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY`.
   * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
     filters received messages by domain number. PTP instances using different domain numbers can

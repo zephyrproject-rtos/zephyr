@@ -2917,7 +2917,8 @@ static int context_setup_udp_packet(struct net_context *context,
 				    const struct net_msghdr *msg,
 				    const struct net_sockaddr *dst_addr,
 				    net_socklen_t addrlen,
-				    bool dont_fragment)
+				    bool dont_fragment,
+				    struct net_buf **payload)
 {
 	int ret = -EINVAL;
 	uint16_t dst_port = 0U;
@@ -2982,9 +2983,15 @@ static int context_setup_udp_packet(struct net_context *context,
 		return ret;
 	}
 
-	ret = context_write_data(pkt, buf, len, msg);
-	if (ret) {
-		return ret;
+	if (*payload != NULL) {
+		/* The packet owns the buffers from now on */
+		net_pkt_append_buffer(pkt, *payload);
+		*payload = NULL;
+	} else {
+		ret = context_write_data(pkt, buf, len, msg);
+		if (ret) {
+			return ret;
+		}
 	}
 
 	ret = context_setup_udp_options(context, pkt, msg);
@@ -3523,6 +3530,110 @@ static struct net_pkt *context_alloc_udp_block(struct net_context *context,
 }
 #endif /* CONFIG_NET_UDP_GSO */
 
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+/* Buffers for the header and the link layer header, as for TCP views */
+#define ZC_HDR_FRAGS 2U
+
+static size_t zc_first_chunk_len(const struct net_msghdr *msghdr)
+{
+	for (size_t i = 0; i < msghdr->msg_iovlen; i++) {
+		if (msghdr->msg_iov[i].iov_len > 0U) {
+			return msghdr->msg_iov[i].iov_len;
+		}
+	}
+
+	return 0U;
+}
+
+/* Buffers that point to the data of a zero-copy send, or NULL when the data
+ * is copied. Copies when the interface cannot send from the memory of the
+ * application, or the packet needs more than its data.
+ */
+static struct net_buf *context_zc_payload(struct net_context *context, struct net_if *iface,
+					  net_sa_family_t family, const void *buf, size_t len,
+					  const struct net_msghdr *msghdr, bool plain)
+{
+	struct net_zc_send *zc = context->errqueue.send;
+	struct net_buf *head = NULL;
+	size_t count = 0U;
+
+	if (zc == NULL) {
+		return NULL;
+	}
+
+	if (net_zc_send_is_copied(zc) || !plain || len == 0U ||
+	    !net_if_is_tx_external_data(iface) || net_if_is_ip_offloaded(iface)) {
+		goto copy;
+	}
+
+	if (family == NET_AF_PACKET) {
+		if (!IS_ENABLED(CONFIG_NET_SOCKETS_PACKET)) {
+			goto copy;
+		}
+
+		/* L2 code reads the link layer header of a raw frame from its
+		 * first buffer.
+		 */
+		if (net_context_get_type(context) == NET_SOCK_RAW &&
+		    (msghdr != NULL ? zc_first_chunk_len(msghdr) : len) <
+			    sizeof(struct net_eth_vlan_hdr)) {
+			goto copy;
+		}
+	} else if (!IS_ENABLED(CONFIG_NET_UDP) ||
+		   net_context_get_proto(context) != NET_IPPROTO_UDP ||
+		   net_context_get_type(context) != NET_SOCK_DGRAM) {
+		goto copy;
+	}
+
+	if (msghdr == NULL) {
+		head = net_pkt_zc_buf_alloc(zc, buf, len);
+		count = 1U;
+	} else {
+		struct net_buf *tail = NULL;
+		size_t left = len;
+
+		for (size_t i = 0; i < msghdr->msg_iovlen && left > 0U; i++) {
+			size_t chunk = MIN(msghdr->msg_iov[i].iov_len, left);
+			struct net_buf *zbuf;
+
+			if (chunk == 0U) {
+				continue;
+			}
+
+			zbuf = net_pkt_zc_buf_alloc(zc, msghdr->msg_iov[i].iov_base, chunk);
+			if (zbuf == NULL) {
+				goto free;
+			}
+
+			if (tail == NULL) {
+				head = zbuf;
+			} else {
+				tail->frags = zbuf;
+			}
+
+			tail = zbuf;
+			left -= chunk;
+			count++;
+		}
+	}
+
+	if (head != NULL && count + ZC_HDR_FRAGS <= net_if_get_tx_sg_frags(iface)) {
+		return head;
+	}
+
+free:
+	if (head != NULL) {
+		net_pkt_frag_unref(head);
+		head = NULL;
+	}
+
+copy:
+	net_zc_send_set_copied(zc);
+
+	return NULL;
+}
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
+
 static int context_sendto(struct net_context *context,
 			  const void *buf,
 			  size_t len,
@@ -3533,6 +3644,7 @@ static int context_sendto(struct net_context *context,
 			  void *user_data,
 			  bool sendto)
 {
+	struct net_buf *payload = NULL;
 	const struct net_msghdr *msghdr = NULL;
 	struct net_if *iface = NULL;
 	struct net_pkt *pkt = NULL;
@@ -3953,6 +4065,19 @@ static int context_sendto(struct net_context *context,
 
 	proto = net_context_get_proto(context);
 
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+	{
+		/* Only the data itself, without UDP options or segmentation */
+		bool plain = alloc_len == len &&
+			     COND_CODE_1(CONFIG_NET_UDP_GSO, (gso_size == 0U), (true)) &&
+			     COND_CODE_1(CONFIG_NET_UDP_OPTIONS,
+					 (context->options.udp_opt.enabled == 0U &&
+					  udp_opts_ptr == NULL), (true));
+
+		payload = context_zc_payload(context, iface, family, buf, len, msghdr, plain);
+	}
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
+
 	if (IS_ENABLED(CONFIG_NET_TCP) && proto == NET_IPPROTO_TCP &&
 	    !net_if_is_ip_offloaded(net_context_get_iface(context))) {
 		goto skip_alloc;
@@ -3964,15 +4089,18 @@ static int context_sendto(struct net_context *context,
 	} else
 #endif
 	{
-		pkt = context_alloc_pkt(context, family, alloc_len, PKT_WAIT_TIME);
+		/* Zero-copy data comes in buffers of its own */
+		pkt = context_alloc_pkt(context, family, payload != NULL ? 0U : alloc_len,
+					PKT_WAIT_TIME);
 	}
 
 	if (!pkt) {
 		NET_ERR("Failed to allocate net_pkt");
-		return -ENOBUFS;
+		ret = -ENOBUFS;
+		goto fail;
 	}
 
-	tmp_len = net_pkt_available_payload_buffer(pkt, proto);
+	tmp_len = payload != NULL ? alloc_len : net_pkt_available_payload_buffer(pkt, proto);
 	if (tmp_len < alloc_len) {
 		if (net_context_get_type(context) == NET_SOCK_DGRAM ||
 		    net_context_get_type(context) == NET_SOCK_RAW) {
@@ -4039,8 +4167,8 @@ skip_alloc:
 
 		ret = net_try_send_data(pkt, timeout);
 	} else if (IS_ENABLED(CONFIG_NET_UDP) && proto == NET_IPPROTO_UDP) {
-		ret = context_setup_udp_packet(context, family, pkt, buf, len, msghdr,
-					       dst_addr, addrlen, dont_fragment);
+		ret = context_setup_udp_packet(context, family, pkt, buf, len, msghdr, dst_addr,
+					       addrlen, dont_fragment, &payload);
 		if (ret < 0) {
 			goto fail;
 		}
@@ -4064,9 +4192,19 @@ skip_alloc:
 
 		ret = net_tcp_send_data(context, cb, user_data);
 	} else if (IS_ENABLED(CONFIG_NET_SOCKETS_PACKET) && family == NET_AF_PACKET) {
-		ret = context_write_data(pkt, buf, len, msghdr);
-		if (ret < 0) {
-			goto fail;
+		if (payload != NULL) {
+			/* The frame header of a raw frame must start the first buffer */
+			if (net_context_get_type(context) == NET_SOCK_RAW) {
+				net_pkt_trim_buffer(pkt);
+			}
+
+			net_pkt_append_buffer(pkt, payload);
+			payload = NULL;
+		} else {
+			ret = context_write_data(pkt, buf, len, msghdr);
+			if (ret < 0) {
+				goto fail;
+			}
 		}
 
 #if defined(CONFIG_NET_CONTEXT_TIMESTAMPING)
@@ -4117,8 +4255,15 @@ skip_alloc:
 		goto fail;
 	}
 
+	/* Only UDP and packet sockets send zero-copy data */
+	__ASSERT_NO_MSG(payload == NULL);
+
 	return len;
 fail:
+	if (payload != NULL) {
+		net_pkt_frag_unref(payload);
+	}
+
 	if (pkt != NULL) {
 		net_pkt_unref(pkt);
 	}

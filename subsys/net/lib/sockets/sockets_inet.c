@@ -923,6 +923,7 @@ ssize_t zsock_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 	k_timeout_t timeout = K_FOREVER;
 	uint32_t retry_timeout = WAIT_BUFS_INITIAL_MS;
 	k_timepoint_t buf_timeout, end;
+	struct zsock_zc_notif *zc;
 	int status;
 
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
@@ -935,6 +936,12 @@ ssize_t zsock_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 	end = sys_timepoint_calc(timeout);
 
 	status = sock_register_recv(ctx);
+	if (status < 0) {
+		errno = -status;
+		return -1;
+	}
+
+	status = zsock_zc_send_begin(ctx, flags, len, &zc);
 	if (status < 0) {
 		errno = -status;
 		return -1;
@@ -954,7 +961,7 @@ ssize_t zsock_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 			status = send_check_and_wait(ctx, status, buf_timeout,
 						     timeout, &retry_timeout);
 			if (status < 0) {
-				return status;
+				break;
 			}
 
 			/* Update the timeout value in case loop is repeated. */
@@ -966,6 +973,8 @@ ssize_t zsock_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 		break;
 	}
 
+	zsock_zc_send_end(ctx, zc, status);
+
 	return status;
 }
 
@@ -975,6 +984,7 @@ ssize_t zsock_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *msg,
 	k_timeout_t timeout = K_FOREVER;
 	uint32_t retry_timeout = WAIT_BUFS_INITIAL_MS;
 	k_timepoint_t buf_timeout, end;
+	struct zsock_zc_notif *zc;
 	int status;
 
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
@@ -992,6 +1002,12 @@ ssize_t zsock_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *msg,
 		return -1;
 	}
 
+	status = zsock_zc_send_begin(ctx, flags, zsock_msg_data_len(msg), &zc);
+	if (status < 0) {
+		errno = -status;
+		return -1;
+	}
+
 	while (1) {
 		status = net_context_sendmsg(ctx, msg, flags, NULL, timeout, NULL);
 		if (status < 0) {
@@ -999,7 +1015,7 @@ ssize_t zsock_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *msg,
 						     buf_timeout,
 						     timeout, &retry_timeout);
 			if (status < 0) {
-				return status;
+				break;
 			}
 
 			/* Update the timeout value in case loop is repeated. */
@@ -1010,6 +1026,8 @@ ssize_t zsock_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *msg,
 
 		break;
 	}
+
+	zsock_zc_send_end(ctx, zc, status);
 
 	return status;
 }

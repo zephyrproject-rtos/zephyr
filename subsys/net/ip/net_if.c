@@ -319,9 +319,17 @@ static void net_if_tx(struct net_if *iface, struct net_pkt *pkt)
 			}
 		}
 
-		net_if_tx_lock(iface);
-		status = net_if_l2(iface)->send(iface, pkt);
-		net_if_tx_unlock(iface);
+		/* Copy the data of zero-copy sends for a driver that cannot
+		 * send from any memory, such as one the packet was routed to
+		 * after the socket layer chose not to copy.
+		 */
+		status = net_if_is_tx_external_data(iface) ? 0 : net_pkt_zc_copy(pkt);
+		if (status == 0) {
+			net_if_tx_lock(iface);
+			status = net_if_l2(iface)->send(iface, pkt);
+			net_if_tx_unlock(iface);
+		}
+
 		if (status < 0) {
 			NET_WARN_RATELIMIT("iface %d pkt %p send failure status %d",
 				     net_if_get_by_iface(iface), pkt, status);

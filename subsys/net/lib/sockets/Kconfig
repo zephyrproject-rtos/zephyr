@@ -483,14 +483,18 @@ config NET_SOCKETS_INET_RAW
 	  to receive raw IP datagrams before further processing takes place.
 
 config NET_SOCKETS_ZEROCOPY
-	bool "Socket error queue for zero-copy sends [EXPERIMENTAL]"
+	bool "Zero-copy sends and the socket error queue [EXPERIMENTAL]"
 	depends on NET_NATIVE
 	select EXPERIMENTAL
 	help
-	  Add the SO_ZEROCOPY socket option and the socket error queue, as
-	  on Linux. Notifications about zero-copy sends are read with
-	  recvmsg() and MSG_ERRQUEUE, and poll() reports POLLERR while the
-	  queue holds one. TCP, UDP and packet sockets take the option.
+	  Add the SO_ZEROCOPY socket option, the MSG_ZEROCOPY send flag and
+	  the socket error queue, as on Linux. A UDP or packet socket send
+	  with MSG_ZEROCOPY sends from the buffer of the application on an
+	  interface that allows it, and copies the data otherwise. The
+	  application learns when the stack is done with the buffer from a
+	  notification it reads with recvmsg() and MSG_ERRQUEUE. poll()
+	  reports POLLERR while the queue holds one. TCP, UDP and packet
+	  sockets take the option. TCP sends copy for now.
 	  In poll(), every TCP, UDP and packet socket that is not used by a
 	  TLS socket then takes one more struct k_poll_event.
 
@@ -500,9 +504,22 @@ config NET_SOCKETS_ZEROCOPY_NOTIF_COUNT
 	range 1 1024
 	depends on NET_SOCKETS_ZEROCOPY
 	help
-	  Notifications are shared by all sockets. A notification stays in
-	  use until the application has read it from the error queue,
-	  unless it is merged into the one queued before it.
+	  Notifications are shared by all sockets. Each MSG_ZEROCOPY send
+	  takes one until the stack is done with its data, and the
+	  notification then stays in use until the application has read it
+	  from the error queue, unless it is merged into the one queued
+	  before it. A send fails with ENOBUFS when none is free.
+
+config NET_SOCKETS_ZEROCOPY_BUF_COUNT
+	int "Number of zero-copy buffers"
+	default 16
+	range 1 1024
+	depends on NET_SOCKETS_ZEROCOPY
+	help
+	  A zero-copy send takes one buffer descriptor per part of the
+	  data, one per iovec of sendmsg(), until the interface driver is
+	  done with the packet. They hold no data. A send copies its data
+	  when not enough of them are free.
 
 config NET_SOCKETS_CAN
 	bool "Socket CAN support"
