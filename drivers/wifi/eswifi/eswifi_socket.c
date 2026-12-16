@@ -96,6 +96,8 @@ int __eswifi_bind(struct eswifi_dev *eswifi, struct eswifi_off_socket *socket,
 	}
 
 	if (socket->type == ESWIFI_TRANSPORT_UDP) {
+		socket->link_error_sent = false;
+
 		/* No listen or accept, so start UDP server now */
 		snprintk(eswifi->buf, sizeof(eswifi->buf), "P5=1\r");
 		err = eswifi_at_cmd(eswifi, eswifi->buf);
@@ -114,6 +116,7 @@ static void eswifi_off_read_work(struct k_work *work)
 	struct eswifi_dev *eswifi;
 	struct net_pkt *pkt = NULL;
 	int next_timeout_ms = 100;
+	int status = 0;
 	int err, len;
 	char *data;
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
@@ -143,6 +146,13 @@ static void eswifi_off_read_work(struct k_work *work)
 
 	len = __read_data(eswifi, 1460, &data); /* 1460 is max size */
 	if (len < 0) {
+		if ((socket->type == ESWIFI_TRANSPORT_UDP ||
+		     socket->type == ESWIFI_TRANSPORT_UDP_LITE) &&
+		    !socket->link_error_sent && socket->recv_cb) {
+			status = -ENOTCONN;
+			socket->link_error_sent = true;
+		}
+
 		__stop_socket(eswifi, socket);
 
 		if (socket->recv_cb) {
@@ -151,6 +161,8 @@ static void eswifi_off_read_work(struct k_work *work)
 			pkt = NULL;
 			goto do_recv_cb;
 		}
+	} else {
+		socket->link_error_sent = false;
 	}
 
 	if (!len || !socket->recv_cb) {
@@ -171,7 +183,7 @@ static void eswifi_off_read_work(struct k_work *work)
 
 do_recv_cb:
 	socket->recv_cb(socket->context, pkt,
-			NULL, NULL, 0, socket->recv_data);
+			NULL, NULL, status, socket->recv_data);
 
 	if (!socket->context) {
 		/* something destroyed the socket in the recv path */
@@ -200,6 +212,8 @@ int __eswifi_off_start_client(struct eswifi_dev *eswifi,
 	int err;
 
 	LOG_DBG("");
+
+	socket->link_error_sent = false;
 
 	__select_socket(eswifi, socket->index);
 
@@ -312,6 +326,7 @@ int __eswifi_socket_free(struct eswifi_dev *eswifi,
 
 	__select_socket(eswifi, socket->index);
 	__stop_socket(eswifi, socket);
+	socket->link_error_sent = false;
 
 	return 0;
 }
@@ -335,6 +350,7 @@ int __eswifi_socket_new(struct eswifi_dev *eswifi, int family, int type,
 			socket = &eswifi->socket[i];
 			socket->index = i;
 			socket->context = context;
+			socket->link_error_sent = false;
 			break;
 		}
 	}
