@@ -3416,6 +3416,123 @@ ZTEST(dns_resolve, test_dns_add_while_server_removed)
 	(void)dns_resolve_close(&test_ctx);
 }
 
+static int take_all_sockets(int spare[CONFIG_ZVFS_OPEN_MAX])
+{
+	int count = 0;
+
+	while (count < CONFIG_ZVFS_OPEN_MAX) {
+		spare[count] = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+		if (spare[count] < 0) {
+			break;
+		}
+
+		count++;
+	}
+
+	return count;
+}
+
+static void release_sockets(const int *spare, int count)
+{
+	for (int i = 0; i < count; i++) {
+		(void)zsock_close(spare[i]);
+	}
+}
+
+static void fail_to_add_two_servers(void)
+{
+	const struct net_sockaddr *both[3] = { &replacement_server, &test_servers[1], NULL };
+	const struct net_sockaddr *second[2] = { &test_servers[1], NULL };
+	int interfaces[2];
+	int spare[CONFIG_ZVFS_OPEN_MAX];
+	int count;
+	int ret;
+
+	start_test_servers(2);
+	zassert_ok(dns_resolve_remove_server_addresses(&test_ctx, second, &test_server_ifaces[1]),
+		   "Cannot remove the second server");
+	zassert_true(net_ipaddr_parse(REPLACEMENT_SERVER, strlen(REPLACEMENT_SERVER),
+				      &replacement_server),
+		     "Cannot parse server %s", REPLACEMENT_SERVER);
+
+	interfaces[0] = test_server_ifaces[0];
+	interfaces[1] = test_server_ifaces[0];
+
+	count = take_all_sockets(spare);
+	ret = dns_resolve_reconfigure_with_interfaces(&test_ctx, NULL, both, interfaces,
+						      DNS_SOURCE_MANUAL);
+	release_sockets(spare, count);
+
+	zassert_true(ret < 0, "two servers were added with no descriptor to spare");
+}
+
+ZTEST(dns_resolve, test_dns_add_again_after_failed_add)
+{
+	const struct net_sockaddr *second[2] = { &test_servers[1], NULL };
+
+	fail_to_add_two_servers();
+
+	zassert_ok(dns_resolve_reconfigure(&test_ctx, NULL, second, DNS_SOURCE_MANUAL),
+		   "Cannot add the second server again");
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[1].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[1])->sin_addr, sizeof(struct net_in_addr),
+			  "the failed add kept its slot");
+	zassert_true(test_ctx.servers[1].sock >= 0, "the second server has no socket");
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_failed_add_keeps_server_without_socket)
+{
+	const struct net_sockaddr *first[2] = { &test_servers[0], NULL };
+	const struct net_sockaddr *added[2] = { &replacement_server, NULL };
+	int spare[CONFIG_ZVFS_OPEN_MAX];
+	int count;
+	int ret;
+
+	start_test_servers(2);
+	zassert_ok(dns_resolve_remove_server_addresses(&test_ctx, first, test_server_ifaces),
+		   "Cannot remove the first server");
+	zassert_true(net_ipaddr_parse(REPLACEMENT_SERVER, strlen(REPLACEMENT_SERVER),
+				      &replacement_server),
+		     "Cannot parse server %s", REPLACEMENT_SERVER);
+
+	zassert_ok(dns_dispatcher_unregister(&test_ctx.servers[1].dispatcher), "Cannot unregister");
+	ARRAY_FOR_EACH(test_ctx.fds, i) {
+		if (test_ctx.fds[i].fd == test_ctx.servers[1].sock) {
+			test_ctx.fds[i].fd = -1;
+		}
+	}
+	(void)zsock_close(test_ctx.servers[1].sock);
+	test_ctx.servers[1].sock = -1;
+
+	count = take_all_sockets(spare);
+	ret = dns_resolve_reconfigure(&test_ctx, NULL, added, DNS_SOURCE_MANUAL);
+	release_sockets(spare, count);
+
+	zassert_true(ret < 0, "a server was added with no descriptor to spare");
+	zassert_ok(dns_resolve_reconfigure(&test_ctx, NULL, added, DNS_SOURCE_MANUAL),
+		   "Cannot add the server again");
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[1].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[1])->sin_addr, sizeof(struct net_in_addr),
+			  "the failed add dropped another server");
+	zassert_true(test_ctx.servers[1].sock >= 0, "the other server did not get a socket again");
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_failed_add_clears_interface)
+{
+	fail_to_add_two_servers();
+
+	for (int i = 1; i < ARRAY_SIZE(test_ctx.servers); i++) {
+		zassert_equal(test_ctx.servers[i].if_index, 0,
+			      "slot %d kept the interface of a server", i);
+	}
+
+	(void)dns_resolve_close(&test_ctx);
+}
+
 struct query_capture {
 	uint8_t msg[sizeof(last_query_msg)];
 	size_t len;
