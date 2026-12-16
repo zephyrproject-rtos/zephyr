@@ -73,6 +73,8 @@ enum npf_test_type {
 	NPF_TEST_TYPE_IGMP_MATCH,
 	NPF_TEST_TYPE_IP_REASSEMBLED_MATCH,
 	NPF_TEST_TYPE_IP_REASSEMBLED_UNMATCH,
+	NPF_TEST_TYPE_IP_FRAGMENT_MATCH,
+	NPF_TEST_TYPE_IP_FRAGMENT_UNMATCH,
 };
 
 #if defined(CONFIG_NET_PKT_FILTER_LOG_LEVEL_DBG) || \
@@ -885,6 +887,62 @@ extern npf_test_fn_t npf_ip_reassembled_unmatch;
 		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
 			   (.test.name = "!ip reassembled",                                        \
 			    .test.type = NPF_TEST_TYPE_IP_REASSEMBLED_UNMATCH,))                   \
+	}
+
+/** @cond INTERNAL_HIDDEN */
+
+struct npf_test_ip_fragment {
+	struct npf_test test;
+};
+
+extern npf_test_fn_t npf_ip_fragment_match;
+extern npf_test_fn_t npf_ip_fragment_unmatch;
+
+/** @endcond */
+
+/**
+ * @brief Statically define an "IP fragment match" packet filter condition
+ *
+ * This tests if the packet is a fragment of an IP packet: an IPv4 packet with
+ * the more fragments flag or with a fragment offset, or an IPv6 packet with a
+ * fragment header, also behind other extension headers. It is meant for the
+ * IPv4 and IPv6 rules, which are evaluated for each fragment of a packet and
+ * then for the packet that the IP stack has reassembled from them. The
+ * condition is false for the reassembled packet, as it is for a packet that
+ * was received in one piece.
+ *
+ * The local-in rules are evaluated for the reassembled packet only, so the
+ * condition is always false there. It looks at the headers of the packet and
+ * does not depend on @kconfig{CONFIG_NET_IPV4_FRAGMENT} or
+ * @kconfig{CONFIG_NET_IPV6_FRAGMENT}.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IP_FRAGMENT_MATCH(_name)                                                               \
+	struct npf_test_ip_fragment _name = {                                                      \
+		.test.fn = npf_ip_fragment_match,                                                  \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "ip fragment",                                            \
+			    .test.type = NPF_TEST_TYPE_IP_FRAGMENT_MATCH,))                        \
+	}
+
+/**
+ * @brief Statically define an "IP fragment unmatch" packet filter condition
+ *
+ * This tests if the packet is not a fragment of an IP packet. It is the
+ * opposite of NPF_IP_FRAGMENT_MATCH(), whose description applies to this
+ * condition as well. In the IPv4 and IPv6 rules it is true for the packets
+ * that were received in one piece and for the reassembled ones, so that a
+ * rule with it gets each packet once, whether it was fragmented or not.
+ *
+ * @param _name Name of the condition
+ */
+#define NPF_IP_FRAGMENT_UNMATCH(_name)                                                             \
+	struct npf_test_ip_fragment _name = {                                                      \
+		.test.fn = npf_ip_fragment_unmatch,                                                \
+		IF_ENABLED(NPF_TEST_ENABLE_NAME,                                                   \
+			   (.test.name = "!ip fragment",                                           \
+			    .test.type = NPF_TEST_TYPE_IP_FRAGMENT_UNMATCH,))                      \
 	}
 
 /** @} */
