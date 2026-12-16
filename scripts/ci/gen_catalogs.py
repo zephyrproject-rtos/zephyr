@@ -182,6 +182,15 @@ drivers : list[DriverEntry]
 
         [d["source"] for d in db["drivers"]
          if d["api_class"] == "sensor" and "get_decoder" in d["ops"]]
+
+classes : dict[api_class, list[OpEntry]]
+    The members of each ``struct <class>_driver_api`` of the public headers,
+    in order.  Each ``OpEntry`` is::
+
+        {"name": "set_time", "mandatory": true}
+
+    ``mandatory`` comes from the ``@driver_ops_mandatory`` and
+    ``@driver_ops_optional`` tags of the member, and is ``null`` without one.
 """
 
 import argparse
@@ -975,6 +984,61 @@ def source_kconfig_option(source: str) -> str | None:
     return None
 
 
+@dataclass(frozen=True)
+class DriverOp:
+    """A member of a driver API struct."""
+
+    name: str
+    mandatory: bool | None  # None when the member carries no @driver_ops_* tag
+
+
+@cache
+def _driver_api_structs() -> dict[str, str]:
+    """The body of each ``__subsystem struct`` of the public headers, by struct name."""
+    structs = {}
+    for header in sorted((ZEPHYR_BASE / "include").rglob("*.h")):
+        text = header.read_text(errors="replace")
+        for m in re.finditer(r"__subsystem\s+struct\s+(\w+)\s*\{", text):
+            depth = 0
+            for i in range(m.end() - 1, len(text)):
+                depth += {"{": 1, "}": -1}.get(text[i], 0)
+                if depth == 0:
+                    structs[m.group(1)] = text[m.end() : i]
+                    break
+    return structs
+
+
+def driver_api_ops(api_class: str) -> list[DriverOp]:
+    """The members of the driver API struct of a device driver class."""
+    body = _driver_api_structs().get(f"{api_class}_driver_api")
+    if body is None:
+        return []
+
+    comments = []
+
+    def stash(m: re.Match) -> str:
+        comments.append(m.group(0))
+        return f" @{len(comments) - 1}@ "
+
+    code = re.sub(r"//[^\n]*", "", re.sub(r"/\*.*?\*/", stash, body, flags=re.S))
+    found = []
+    for statement in code.split(";"):
+        doc = " ".join(comments[int(i)] for i in re.findall(r"@(\d+)@", statement))
+        declaration = re.sub(r"^\s*#.*$", "", re.sub(r"@\d+@", "", statement), flags=re.M)
+        name = re.search(r"\(\s*\*\s*(\w+)\s*\)", declaration) or re.search(
+            r"(\w+)\s*$", declaration
+        )
+        if name is None:
+            continue
+        mandatory = None
+        if "@driver_ops_mandatory" in doc:
+            mandatory = True
+        elif "@driver_ops_optional" in doc:
+            mandatory = False
+        found.append(DriverOp(name.group(1), mandatory))
+    return found
+
+
 def build_driver_db() -> dict:
     """The driver database (see the module docstring)."""
     return {
@@ -988,7 +1052,14 @@ def build_driver_db() -> dict:
                 "kconfig": source_kconfig_option(driver.source),
             }
             for driver in scan_drivers()
-        ]
+        ],
+        "classes": {
+            api_class: [
+                {"name": op.name, "mandatory": op.mandatory} for op in driver_api_ops(api_class)
+            ]
+            for struct in _driver_api_structs()
+            if (api_class := struct.removesuffix("_driver_api")) != struct
+        },
     }
 
 
