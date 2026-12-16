@@ -20,6 +20,7 @@ LOG_MODULE_DECLARE(net_sock, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #include <zephyr/sys/slist.h>
 
 #include "sockets_internal.h"
+#include "../../ip/net_private.h"
 
 K_MEM_SLAB_DEFINE_STATIC(zc_notif_slab, sizeof(struct zsock_zc_notif),
 			 CONFIG_NET_SOCKETS_ZEROCOPY_NOTIF_COUNT,
@@ -65,6 +66,8 @@ void zsock_errqueue_init(struct net_context *ctx)
 	ctx->errqueue.zerocopy = false;
 	ctx->errqueue.excluded = false;
 	ctx->errqueue.closed = false;
+	ctx->errqueue.next_id = 0U;
+	ctx->errqueue.send = NULL;
 }
 
 /* A connection returned by accept() takes the options of its listener */
@@ -375,4 +378,79 @@ void zsock_errqueue_put(struct net_context *ctx, struct zsock_zc_notif *notif)
 	}
 
 	(void)k_poll_signal_raise(&ctx->errqueue.wake, 0);
+}
+
+/* All buffers of the send are gone. Runs in the networking work queue. */
+static void zc_send_done(struct net_zc_send *send)
+{
+	struct zsock_zc_notif *notif = CONTAINER_OF(send, struct zsock_zc_notif, send);
+	struct net_context *ctx = notif->ctx;
+
+	if (notif->failed) {
+		/* A failed send has no id and is not reported */
+		zsock_zc_notif_free(notif);
+	} else {
+		notif->copied = net_zc_send_is_copied(send);
+		zsock_errqueue_put(ctx, notif);
+	}
+
+	(void)net_context_unref(ctx);
+}
+
+int zsock_zc_send_begin(struct net_context *ctx, int flags, size_t len,
+			struct zsock_zc_notif **notif)
+{
+	struct zsock_zc_notif *zc;
+
+	*notif = NULL;
+
+	/* As on Linux, the flag does nothing without the option, and a send
+	 * of nothing is not counted.
+	 */
+	if ((flags & ZSOCK_MSG_ZEROCOPY) == 0 || !ctx->errqueue.zerocopy || len == 0U) {
+		return 0;
+	}
+
+	zc = zsock_zc_notif_alloc();
+	if (zc == NULL) {
+		return -ENOBUFS;
+	}
+
+	net_zc_send_init(&zc->send, zc_send_done);
+
+	/* The data of a user mode caller may change or go away */
+	if ((flags & ZSOCK_MSG_ZEROCOPY_USER) != 0) {
+		net_zc_send_set_copied(&zc->send);
+	}
+
+	/* Notifications are queued on the context after the socket is gone */
+	(void)net_context_ref(ctx);
+	zc->ctx = ctx;
+
+	/* Calls on a socket are serialised, so no other send uses this */
+	ctx->errqueue.send = &zc->send;
+	*notif = zc;
+
+	return 0;
+}
+
+void zsock_zc_send_end(struct net_context *ctx, struct zsock_zc_notif *notif, ssize_t ret)
+{
+	if (notif == NULL) {
+		return;
+	}
+
+	ctx->errqueue.send = NULL;
+
+	/* One id per call that succeeded, however often it was retried */
+	if (ret < 0) {
+		notif->failed = true;
+	} else {
+		notif->lo = ctx->errqueue.next_id;
+		notif->hi = notif->lo;
+		ctx->errqueue.next_id++;
+	}
+
+	/* The sender's reference, which may complete the send */
+	net_zc_send_unref(&notif->send);
 }

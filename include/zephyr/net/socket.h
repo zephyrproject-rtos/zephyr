@@ -82,6 +82,13 @@ extern "C" {
  *  instead of data. It never blocks. See ZSOCK_SO_ZEROCOPY.
  */
 #define ZSOCK_MSG_ERRQUEUE 0x2000
+/** zsock_send, zsock_sendto, zsock_sendmsg: Send from the buffer of the
+ *  application without copying it, where the interface allows it, on a
+ *  socket with ZSOCK_SO_ZEROCOPY set. The application must not change the
+ *  buffer until the error queue reports the send complete. Ignored when the
+ *  option is not set.
+ */
+#define ZSOCK_MSG_ZEROCOPY 0x4000000
 /** @} */
 
 /**
@@ -1136,9 +1143,10 @@ int zsock_sendmsg_all(int sock, const struct net_msghdr *msg, int flags,
 /** Socket TX time (same as SO_TXTIME) */
 #define ZSOCK_SCM_TXTIME ZSOCK_SO_TXTIME
 
-/** Allow zero-copy sends on the socket (int, 0 or 1). Their completions are
- *  read from the error queue with ZSOCK_MSG_ERRQUEUE. TCP, UDP and packet
- *  sockets take it. The value differs from Linux, where it is 60.
+/** Allow zero-copy sends with ZSOCK_MSG_ZEROCOPY on the socket (int, 0 or 1).
+ *  Their completions are read from the error queue with ZSOCK_MSG_ERRQUEUE.
+ *  TCP, UDP and packet sockets take it. The value differs from Linux, where
+ *  it is 60.
  */
 #define ZSOCK_SO_ZEROCOPY 1000
 

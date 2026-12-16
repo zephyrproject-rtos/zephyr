@@ -169,6 +169,23 @@ static inline struct net_buf **view_parent(struct net_buf *view)
 }
 #endif /* CONFIG_NET_PKT_VIEWS */
 
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+static void zc_destroy(struct net_buf *buf);
+
+/* A zero-copy buffer points into the data of the application and keeps the
+ * send it belongs to after the user data of packet buffers, as a view does.
+ */
+#define ZC_OWNER_OFFSET ROUND_UP(CONFIG_NET_PKT_BUF_USER_DATA_SIZE, sizeof(void *))
+
+NET_BUF_POOL_FIXED_DEFINE(zc_bufs, CONFIG_NET_SOCKETS_ZEROCOPY_BUF_COUNT, 0,
+			  ZC_OWNER_OFFSET + sizeof(struct net_zc_send *), zc_destroy);
+
+static inline struct net_zc_send **zc_owner(struct net_buf *buf)
+{
+	return (struct net_zc_send **)((uint8_t *)net_buf_user_data(buf) + ZC_OWNER_OFFSET);
+}
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
+
 /* Allocation tracking is only available if separately enabled */
 #if defined(CONFIG_NET_DEBUG_NET_PKT_ALLOC)
 struct net_pkt_alloc {
@@ -344,6 +361,12 @@ const char *net_pkt_pool2str(struct net_buf_pool *pool)
 #if defined(CONFIG_NET_PKT_VIEWS)
 	if (pool == &view_bufs) {
 		return "VIEW";
+	}
+#endif
+
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+	if (pool == &zc_bufs) {
+		return "ZCOPY";
 	}
 #endif
 
@@ -2652,6 +2675,164 @@ fail:
 	return NULL;
 }
 #endif /* CONFIG_NET_PKT_VIEWS */
+
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+/* Sends whose last reference is gone, completed in the networking work queue,
+ * since the last buffer can be freed in a driver interrupt.
+ */
+static sys_slist_t zc_done_list = SYS_SLIST_STATIC_INIT(&zc_done_list);
+static struct k_spinlock zc_done_lock;
+
+static void zc_done_handler(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	while (true) {
+		k_spinlock_key_t key = k_spin_lock(&zc_done_lock);
+		sys_snode_t *node = sys_slist_get(&zc_done_list);
+
+		k_spin_unlock(&zc_done_lock, key);
+
+		if (node == NULL) {
+			break;
+		}
+
+		struct net_zc_send *zc = CONTAINER_OF(node, struct net_zc_send, node);
+
+		zc->done(zc);
+	}
+}
+
+static K_WORK_DEFINE(zc_done_work, zc_done_handler);
+
+void net_zc_send_init(struct net_zc_send *zc, void (*done)(struct net_zc_send *zc))
+{
+	zc->done = done;
+	(void)atomic_set(&zc->refs, 1);
+	(void)atomic_set(&zc->copied, 0);
+}
+
+void net_zc_send_unref(struct net_zc_send *zc)
+{
+	k_spinlock_key_t key;
+
+	if (atomic_dec(&zc->refs) != 1) {
+		return;
+	}
+
+	key = k_spin_lock(&zc_done_lock);
+	sys_slist_append(&zc_done_list, &zc->node);
+	k_spin_unlock(&zc_done_lock, key);
+
+	(void)net_work_submit(&zc_done_work);
+}
+
+static void zc_destroy(struct net_buf *buf)
+{
+	struct net_zc_send *zc = *zc_owner(buf);
+
+	net_buf_destroy(buf);
+	net_zc_send_unref(zc);
+}
+
+struct net_buf *net_pkt_zc_buf_alloc(struct net_zc_send *zc, const void *data, size_t len)
+{
+	struct net_buf *buf;
+
+	/* The stack never writes into the data */
+	buf = net_buf_alloc_with_data(&zc_bufs, (void *)data, len, K_NO_WAIT);
+	if (buf == NULL) {
+		return NULL;
+	}
+
+	net_pkt_alloc_add(buf, false, __func__, __LINE__);
+	(void)atomic_inc(&zc->refs);
+	*zc_owner(buf) = zc;
+
+	return buf;
+}
+
+/* A copy of the data of buf in buffers for pkt, or NULL */
+static struct net_buf *zc_buf_copy(struct net_pkt *pkt, struct net_buf *buf)
+{
+	struct net_buf *head = NULL;
+	struct net_buf *tail = NULL;
+	size_t pos = 0U;
+
+	while (pos < buf->len) {
+		struct net_buf *copy = net_pkt_get_frag(pkt, buf->len - pos, K_NO_WAIT);
+		size_t chunk;
+
+		if (copy == NULL) {
+			if (head != NULL) {
+				net_pkt_frag_unref(head);
+			}
+
+			return NULL;
+		}
+
+		chunk = MIN(net_buf_tailroom(copy), buf->len - pos);
+		net_buf_add_mem(copy, buf->data + pos, chunk);
+		pos += chunk;
+
+		if (tail == NULL) {
+			head = copy;
+		} else {
+			tail->frags = copy;
+		}
+
+		tail = copy;
+	}
+
+	return head;
+}
+
+int net_pkt_zc_copy(struct net_pkt *pkt)
+{
+	struct net_buf *prev = NULL;
+	struct net_buf *buf = pkt->buffer;
+	bool copied = false;
+
+	while (buf != NULL) {
+		struct net_buf *next = buf->frags;
+		struct net_buf *copy;
+
+		if (net_buf_pool_get(buf->pool_id) != &zc_bufs || buf->len == 0U) {
+			prev = buf;
+			buf = next;
+			continue;
+		}
+
+		copy = zc_buf_copy(pkt, buf);
+		if (copy == NULL) {
+			return -ENOBUFS;
+		}
+
+		if (prev == NULL) {
+			pkt->buffer = copy;
+		} else {
+			prev->frags = copy;
+		}
+
+		prev = net_buf_frag_last(copy);
+		prev->frags = next;
+
+		/* Before the reference is dropped, which may complete the send */
+		net_zc_send_set_copied(*zc_owner(buf));
+		buf->frags = NULL;
+		net_pkt_frag_unref(buf);
+
+		copied = true;
+		buf = next;
+	}
+
+	if (copied) {
+		net_pkt_cursor_init(pkt);
+	}
+
+	return 0;
+}
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 
 size_t net_pkt_remaining_data(struct net_pkt *pkt)
 {

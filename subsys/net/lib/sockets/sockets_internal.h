@@ -164,15 +164,42 @@ static inline void sock_obj_core_update_recv_stats(int sock, int bytes)
 }
 #endif /* CONFIG_NET_SOCKETS_OBJ_CORE */
 
+/* Number of bytes in the data buffers of msg */
+static inline size_t zsock_msg_data_len(const struct net_msghdr *msg)
+{
+	size_t len = 0U;
+
+	if (msg == NULL || msg->msg_iov == NULL) {
+		return 0U;
+	}
+
+	for (size_t i = 0; i < msg->msg_iovlen; i++) {
+		len += msg->msg_iov[i].iov_len;
+	}
+
+	return len;
+}
+
+/* Set by the system call verifiers on a MSG_ZEROCOPY send from user mode,
+ * whose data is always copied.
+ */
+#define ZSOCK_MSG_ZEROCOPY_USER BIT(30)
+
 /* A notification on the error queue of a socket: the zero-copy sends with the
  * ids from lo to hi, both included, are complete. copied is set when their
- * data was copied after all.
+ * data was copied after all. Until then, it tracks one send in progress.
  */
 struct zsock_zc_notif {
 	sys_snode_t node;
 	uint32_t lo;
 	uint32_t hi;
 	bool copied;
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+	/* The send in progress, which holds a reference to ctx */
+	struct net_zc_send send;
+	struct net_context *ctx;
+	bool failed;
+#endif
 };
 
 #if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
@@ -197,6 +224,16 @@ void zsock_zc_notif_free(struct zsock_zc_notif *notif);
  * sure the context is not released meanwhile.
  */
 void zsock_errqueue_put(struct net_context *ctx, struct zsock_zc_notif *notif);
+
+/* Start a send of len bytes with the given flags. It is a zero-copy send when
+ * the flags and the socket ask for one, and *notif then tracks it. Returns
+ * -ENOBUFS when no notification is free.
+ */
+int zsock_zc_send_begin(struct net_context *ctx, int flags, size_t len,
+			struct zsock_zc_notif **notif);
+
+/* End a send started with zsock_zc_send_begin(), which returned ret */
+void zsock_zc_send_end(struct net_context *ctx, struct zsock_zc_notif *notif, ssize_t ret);
 #else
 static inline void zsock_errqueue_init(struct net_context *ctx)
 {
@@ -277,6 +314,26 @@ static inline int zsock_errqueue_poll_update(struct net_context *ctx, struct zso
 	ARG_UNUSED(ev);
 
 	return 0;
+}
+
+static inline int zsock_zc_send_begin(struct net_context *ctx, int flags, size_t len,
+				      struct zsock_zc_notif **notif)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(flags);
+	ARG_UNUSED(len);
+
+	*notif = NULL;
+
+	return 0;
+}
+
+static inline void zsock_zc_send_end(struct net_context *ctx, struct zsock_zc_notif *notif,
+				     ssize_t ret)
+{
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(notif);
+	ARG_UNUSED(ret);
 }
 #endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 

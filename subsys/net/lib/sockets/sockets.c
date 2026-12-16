@@ -375,6 +375,20 @@ ssize_t z_impl_zsock_sendto(int sock, const void *buf, size_t len, int flags,
 }
 
 #ifdef CONFIG_USERSPACE
+/* The data of a user mode caller is copied by the verifier, or may change
+ * while the stack holds it, so a zero-copy send copies it.
+ */
+static inline int zsock_user_send_flags(int flags)
+{
+	flags &= ~ZSOCK_MSG_ZEROCOPY_USER;
+
+	if ((flags & ZSOCK_MSG_ZEROCOPY) != 0) {
+		flags |= ZSOCK_MSG_ZEROCOPY_USER;
+	}
+
+	return flags;
+}
+
 ssize_t z_vrfy_zsock_sendto(int sock, const void *buf, size_t len, int flags,
 			   const struct net_sockaddr *dest_addr, net_socklen_t addrlen)
 {
@@ -387,7 +401,7 @@ ssize_t z_vrfy_zsock_sendto(int sock, const void *buf, size_t len, int flags,
 					addrlen));
 	}
 
-	return z_impl_zsock_sendto(sock, (const void *)buf, len, flags,
+	return z_impl_zsock_sendto(sock, (const void *)buf, len, zsock_user_send_flags(flags),
 			dest_addr ? (struct net_sockaddr *)&dest_addr_copy : NULL,
 			addrlen);
 }
@@ -480,7 +494,7 @@ static inline ssize_t z_vrfy_zsock_sendmsg(int sock,
 	}
 
 	ret = z_impl_zsock_sendmsg(sock, (const struct net_msghdr *)&msg_copy,
-				   flags);
+				   zsock_user_send_flags(flags));
 
 	k_free(msg_copy.msg_name);
 	k_free(msg_copy.msg_control);
