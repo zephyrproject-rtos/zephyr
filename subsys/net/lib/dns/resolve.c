@@ -736,6 +736,10 @@ static bool is_server_name_found(struct dns_resolve_context *ctx,
 				 const char *iface_str)
 {
 	ARRAY_FOR_EACH(ctx->servers, i) {
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET ||
 		    ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET6) {
 			char addr_str[NET_INET6_ADDRSTRLEN];
@@ -3244,6 +3248,10 @@ static bool dns_server_exists(struct dns_resolve_context *ctx,
 			      const struct net_sockaddr *addr)
 {
 	for (int i = 0; i < SERVER_COUNT; i++) {
+		if (ctx->servers[i].removing) {
+			continue;
+		}
+
 		if (IS_ENABLED(CONFIG_NET_IPV4) && (addr->sa_family == NET_AF_INET) &&
 		    (ctx->servers[i].dns_server_addr.ss_family == NET_AF_INET)) {
 			if (net_ipv4_addr_cmp(&net_sin(addr)->sin_addr,
