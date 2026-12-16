@@ -59,6 +59,35 @@
 	pinctrl-names = "default";
 };
 
+/* ETH1: 1G ENET, YT8531 PHY over RGMII on J71. */
+&enet {
+	pinctrl-0 = <&pinmux_enet>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&enet_mac {
+	phy-handle = <&enet_phy>;
+	phy-connection-type = "rgmii";
+	zephyr,random-mac-address;
+	status = "okay";
+};
+
+&enet_mdio {
+	pinctrl-0 = <&pinmux_enet_mdio>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	enet_phy: phy@4 {
+		compatible = "motorcomm,yt8531";
+		reg = <4>;
+		/* RGMII clock delays, same values as the other NXP RGMII boards in tree. */
+		motorcomm,rx-delay-sel = <13>;
+		motorcomm,tx-delay-sel = <13>;
+		status = "okay";
+	};
+};
+
 /*
  * CAN1 on J74. The TMUX1574 U57 shares PIO2_14..PIO2_17 with the PDM
  * microphones; J82 at its default 2-3 selects CAN.
