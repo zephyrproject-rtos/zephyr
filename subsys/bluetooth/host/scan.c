@@ -474,7 +474,14 @@ static int start_scan(struct bt_le_scan_param *scan_param)
 	}
 
 	if (IS_ENABLED(CONFIG_BT_EXT_ADV) && BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features)) {
-		return start_le_scan_ext(scan_param);
+		int err = start_le_scan_ext(scan_param);
+
+		if (err != 0) {
+			/* No scan runs that its timeout or bt_le_scan_stop() would end */
+			atomic_clear_bit(bt_dev.flags, BT_DEV_SCAN_LIMITED);
+		}
+
+		return err;
 	}
 
 	return start_le_scan_legacy(scan_param);
