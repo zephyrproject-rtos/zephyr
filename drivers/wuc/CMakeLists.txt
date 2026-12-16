@@ -8,6 +8,7 @@ zephyr_library_include_directories_ifdef(CONFIG_WUC_NXP_S32_WKPU
 
 # zephyr-keep-sorted-start
 zephyr_library_sources_ifdef(CONFIG_WUC_MCUX_LLWU wuc_nxp_llwu.c)
+zephyr_library_sources_ifdef(CONFIG_WUC_MCUX_POWERCON wuc_nxp_powercon.c)
 zephyr_library_sources_ifdef(CONFIG_WUC_MCUX_SLEEPCON wuc_nxp_sleepcon.c)
 zephyr_library_sources_ifdef(CONFIG_WUC_MCUX_WUU wuc_nxp_wuu.c)
 zephyr_library_sources_ifdef(CONFIG_WUC_NXP_RW_PMU wuc_nxp_rw_pmu.c)

@@ -28,6 +28,15 @@ config WUC_NXP_RW_PMU_INIT_PRIORITY
 
 endif # WUC_NXP_RW_PMU
 
+config WUC_MCUX_POWERCON
+	bool "NXP POWERCON wakeup control"
+	default y
+	depends on DT_HAS_NXP_POWERCON_WUC_ENABLED
+	help
+	  Enable IRQ, MAIN DMA request and WAKE DMA request wakeup sources through
+	  POWERCON. Device drivers select the individual sources; SoC power entry
+	  applies the accumulated wakeup masks before waiting for an event.
+
 config WUC_MCUX_SLEEPCON
 	bool "NXP SLEEPCON wakeup control"
 	default y
