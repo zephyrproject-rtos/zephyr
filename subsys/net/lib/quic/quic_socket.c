@@ -748,11 +748,7 @@ static bool quic_ctx_is_eof(struct quic_context *ctx)
 	 * This can happen if the connection was never established or if all
 	 * endpoints were closed.
 	 */
-	if (sys_slist_is_empty(&ctx->endpoints)) {
-		return true;
-	}
-
-	return false;
+	return sys_slist_is_empty(&ctx->endpoints);
 }
 
 /* Tell whether quic_stream_open() can open a bidirectional stream within the
