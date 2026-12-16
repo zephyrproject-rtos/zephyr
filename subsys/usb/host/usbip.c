@@ -29,6 +29,9 @@ NET_BUF_POOL_VAR_DEFINE(usbip_pool,
 
 #define USBIP_SUBMIT_REQ_RETRY_COUNT	10
 
+/* Linux errno value, Zephyr's EOVERFLOW differs */
+#define USBIP_EOVERFLOW		75
+
 K_KERNEL_STACK_DEFINE(usbip_thread_stack, CONFIG_USBIP_THREAD_STACK_SIZE);
 K_KERNEL_STACK_ARRAY_DEFINE(dev_thread_stacks, CONFIG_USBIP_DEVICES_COUNT,
 			    CONFIG_USBIP_THREAD_STACK_SIZE);
@@ -165,6 +168,13 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 
 	if (xfer->err == 0 && cmd->submit.length != 0) {
 		if (USB_EP_DIR_IS_IN(xfer->ep)) {
+			if (buf->len > cmd->submit.length) {
+				LOG_WRN("Ep 0x%02x sent %u bytes for a request of %u",
+					xfer->ep, buf->len, cmd->submit.length);
+				buf->len = cmd->submit.length;
+				ret.submit.status = net_htonl(-USBIP_EOVERFLOW);
+			}
+
 			ret.submit.actual_length = net_htonl(buf->len);
 		} else {
 			ret.submit.actual_length = net_htonl(cmd->submit.length);
@@ -258,6 +268,22 @@ submit_req_err:
 	return ret;
 }
 
+/* A packet can be wMaxPacketSize long whatever the request (USB 2.0, 5.7.3, 5.8.3) */
+static size_t usbip_in_size(const struct usb_device *const udev, const uint8_t ep,
+			    const size_t len)
+{
+	const struct usb_ep_descriptor *const desc = udev->ep_in[USB_EP_GET_IDX(ep)].desc;
+	uint16_t mps;
+
+	if (desc == NULL) {
+		return len;
+	}
+
+	mps = USB_MPS_EP_SIZE(sys_le16_to_cpu(desc->wMaxPacketSize));
+
+	return mps != 0U ? ROUND_UP(len, mps) : len;
+}
+
 static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 			       struct usbip_command *const cmd)
 {
@@ -279,6 +305,10 @@ static int usbip_handle_submit(struct usbip_dev_ctx *const dev_ctx,
 	if (cmd->submit.length != 0) {
 		if (USB_EP_GET_IDX(ep) == 0U) {
 			buf = usbh_xfer_buf_alloc(dev_ctx->udev, cmd->submit.length);
+		} else if (cmd->hdr.direction == USBIP_DIR_IN) {
+			size_t size = usbip_in_size(dev_ctx->udev, ep, cmd->submit.length);
+
+			buf = net_buf_alloc_len(&usbip_pool, size, K_NO_WAIT);
 		} else {
 			buf = net_buf_alloc_len(&usbip_pool, cmd->submit.length, K_NO_WAIT);
 		}
