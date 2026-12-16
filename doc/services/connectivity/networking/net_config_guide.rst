@@ -29,9 +29,9 @@ are able to either send or receive at the same time.
   is used when :kconfig:option:`CONFIG_NET_BUF_FIXED_DATA_SIZE` is set.
   This is the default setting. The default size of the buffer is 128 bytes.
 
-  The :kconfig:option:`CONFIG_NET_BUF_VARIABLE_DATA_SIZE` is an experimental
-  setting. There each net_buf data portion is allocated from a memory pool and
-  can be the amount of data we have received from the network.
+  With :kconfig:option:`CONFIG_NET_BUF_VARIABLE_DATA_SIZE`, each net_buf data
+  portion is allocated from a memory pool and can be the amount of data we have
+  received from the network.
   When data is received from the network, it is placed into net_buf data portion.
   Depending on device resources and desired network usage, user can tweak
   the size of the fixed buffer by setting :kconfig:option:`CONFIG_NET_BUF_DATA_SIZE`, and
@@ -46,11 +46,18 @@ are able to either send or receive at the same time.
   there is some overhead involved for each net_buf. For these reasons the default
   network buffer size is set to 128 bytes.
 
-  The variable size data buffer feature is marked as experimental as it has not
-  received as much testing as the fixed size buffers. Using variable size data
-  buffers tries to improve memory utilization by allocating minimum amount of
-  data we need for the network data. The extra cost here is the amount of time
-  that is needed when dynamically allocating the buffer from the memory pool.
+  Using variable size data buffers tries to improve memory utilization by
+  allocating minimum amount of data we need for the network data. The extra cost
+  here is the amount of time that is needed when dynamically allocating the
+  buffer from the memory pool.
+
+  The data of a packet is allocated from the pool as one contiguous block. When
+  the pool has no free block that is large enough, the allocation fails after its
+  timeout, even if the total free memory in the pool would be enough. A small pool
+  gets fragmented easily, so leave room in
+  :kconfig:option:`CONFIG_NET_PKT_BUF_RX_DATA_POOL_SIZE` and
+  :kconfig:option:`CONFIG_NET_PKT_BUF_TX_DATA_POOL_SIZE` above the largest packets
+  that have to fit in it at the same time.
 
   For example, in Ethernet the maximum transmission unit (MTU) size is 1500 bytes.
   If one wants to receive two full frames, then the net_pkt RX count should be set to 2,
@@ -181,21 +188,19 @@ TCP Options
 
 :kconfig:option:`CONFIG_NET_TCP_RETRY_COUNT`
   Maximum number of TCP segment retransmissions.
-  The following formula can be used to determine the time (in ms)
-  that a segment will be buffered awaiting retransmission:
+  Each retransmission waits for the retransmission timeout (RTO) of the
+  connection, which is derived from its round trip time, multiplied by 1.5 for
+  each retransmission so far and limited to
+  :kconfig:option:`CONFIG_NET_TCP_MAX_RTO`. The last retransmission waits for
+  the RTO without backoff, and :kconfig:option:`CONFIG_NET_TCP_RANDOMIZED_RTO`
+  makes each wait up to 1.5 times longer.
 
-  .. math::
-
-     \sum_{n=0}^{\mathtt{NET\_TCP\_RETRY\_COUNT}} \bigg(1 \ll n\bigg)\times
-     \mathtt{NET\_TCP\_INIT\_RETRANSMISSION\_TIMEOUT}
-
-  With the default value of 9, the IP stack will try to
-  retransmit for up to 1:42 minutes.  This is as close as possible
-  to the minimum value recommended by
-  `RFC 1122 <https://www.rfc-editor.org/rfc/rfc1122>`_ (1:40 minutes).
-  Only 5 bits are dedicated for the retransmission count, so accepted
-  values are in the 0-31 range.  It's highly recommended to not go
-  below 9, though.
+  With the default value of 9 and an RTO of 200 ms, the connection is closed
+  about 15 seconds after the first transmission, or up to 23 seconds with the
+  randomization. A larger RTO makes the time longer.
+  `RFC 1122 <https://www.rfc-editor.org/rfc/rfc1122>`_ recommends at least
+  100 seconds, which takes a value of 14 at an RTO of 200 ms. The
+  retransmission counter is 8 bits wide, so the value must be below 256.
 
   Should a retransmission timeout occur, the receive callback is
   called with :code:`-ETIMEDOUT` error code and the context is dereferenced.
@@ -205,6 +210,12 @@ TCP Options
   This value affects how the TCP selects the maximum sending window
   size. The default value 0 lets the TCP stack select the value
   according to amount of network buffers configured in the system.
+  The derived value is a third of the bytes in the TX buffer pool
+  (:kconfig:option:`CONFIG_NET_BUF_TX_COUNT` times
+  :kconfig:option:`CONFIG_NET_BUF_DATA_SIZE`, or
+  :kconfig:option:`CONFIG_NET_PKT_BUF_TX_DATA_POOL_SIZE` with variable size
+  buffers), at most 65,535 bytes unless
+  :kconfig:option:`CONFIG_NET_TCP_WINDOW_SCALE` is enabled.
   Note that if there are multiple active TCP connections in the system,
   then this value might require finetuning (lowering), otherwise multiple
   TCP connections could easily exhaust net_buf pool for the queued TX data.
@@ -215,7 +226,9 @@ TCP Options
   this value can improve connection throughput, but requires more
   receive buffers available in the system for efficient operation.
   The default value 0 lets the TCP stack select the value
-  according to amount of network buffers configured in the system.
+  according to amount of network buffers configured in the system:
+  a third of the bytes in the RX buffer pool, at most 65,535 bytes unless
+  :kconfig:option:`CONFIG_NET_TCP_WINDOW_SCALE` is enabled.
 
 :kconfig:option:`CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT`
   How long to queue received data (in ms).
@@ -274,7 +287,9 @@ By default the net_mgmt event thread stack size is rather small.
 The idea is that the callback function does minimal things so that new
 events can be delivered to listeners as fast as possible and they are not lost.
 The net_mgmt event thread stack size is controlled by
-:kconfig:option:`CONFIG_NET_MGMT_EVENT_QUEUE_SIZE` option. It is recommended
+:kconfig:option:`CONFIG_NET_MGMT_EVENT_STACK_SIZE` option, and the number of
+events that can wait for delivery by
+:kconfig:option:`CONFIG_NET_MGMT_EVENT_QUEUE_SIZE`. It is recommended
 to not do any blocking operations in the callback function.
 
 The network stack runs its timers and deferred work, for example the DHCP clients, Neighbor
