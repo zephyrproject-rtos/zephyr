@@ -1,0 +1,116 @@
+# Copyright (c) 2026 Dhruv Menon <dhruvmenon1104@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+# llext_restore() recreates extensions without authenticating them
+menuconfig LLEXT_AUTH
+	bool "Authenticated extension loading [EXPERIMENTAL]"
+	depends on !LLEXT_EXPERIMENTAL
+	select EXPERIMENTAL
+	select PSA_CRYPTO
+	select PSA_WANT_ALG_SHA_256
+	help
+	  Only load extensions wrapped in a signed MCUboot image whose
+	  signature verifies against a trust anchor of the Policy File, and
+	  enforce the policy of that anchor: vendor namespace, security
+	  counter floor, ABI version and name binding.
+
+if LLEXT_AUTH
+
+config LLEXT_ABI_VERSION_MAJOR
+	int "Extension ABI major version"
+	default 1
+	range 0 65535
+	help
+	  Major version of the ABI that this firmware offers to extensions.
+	  Authenticated extensions must carry the same major version.
+
+config LLEXT_ABI_VERSION_MINOR
+	int "Extension ABI minor version"
+	default 0
+	range 0 65535
+	help
+	  Minor version of the ABI that this firmware offers to extensions.
+	  Authenticated extensions may carry this or any lower minor version.
+
+config LLEXT_AUTH_POLICY_FILE
+	string "Policy File"
+	help
+	  YAML file with the trust anchors and their policy. A relative path
+	  is relative to the application source directory.
+
+config LLEXT_AUTH_MAX_PAYLOAD_SIZE
+	int "Maximum extension ELF size"
+	default 65536
+	range 1024 16777216
+	help
+	  Images with a larger ELF are rejected before they are hashed. This
+	  also sizes the static Chunk Table.
+
+config LLEXT_AUTH_MAX_HDR_SIZE
+	int "Maximum image header size"
+	default 1024
+	range 32 65535
+	help
+	  Images with a larger header (ih_hdr_size) are rejected before they
+	  are hashed.
+
+config LLEXT_AUTH_MAX_TLV_SIZE
+	int "Maximum size of each TLV area"
+	default 512
+	range 64 65535
+	help
+	  Images with a larger protected or unprotected TLV area are rejected
+	  before they are hashed. This also sizes the static TLV buffers.
+
+config LLEXT_AUTH_CHUNK_SIZE
+	int "Verification chunk size"
+	default 1024
+	range 256 4096
+	help
+	  Size of the chunks hashed in the first pass and re-verified as the
+	  ELF is read in the second pass. Must be a power of two.
+
+config LLEXT_AUTH_ALG_ECDSA_P256
+	bool "ECDSA P-256 with SHA-256"
+	default y
+	select PSA_WANT_ALG_ECDSA
+	select PSA_WANT_ECC_SECP_R1_256
+	select PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY
+
+config LLEXT_AUTH_ALG_ECDSA_P384
+	bool "ECDSA P-384 with SHA-384"
+	select PSA_WANT_ALG_ECDSA
+	select PSA_WANT_ECC_SECP_R1_384
+	select PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY
+	select PSA_WANT_ALG_SHA_384
+
+config LLEXT_AUTH_ALG_RSA3072
+	bool "RSA-3072 PSS with SHA-256"
+	select PSA_WANT_ALG_RSA_PSS
+	select PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY
+
+config LLEXT_AUTH_ALG_RSA2048
+	bool "RSA-2048 PSS with SHA-256 (legacy)"
+	select PSA_WANT_ALG_RSA_PSS
+	select PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY
+
+config LLEXT_AUTH_ABI_TLV_TAG
+	hex "ABI version TLV tag"
+	default 0x00a0
+	range 0x00a0 0xfffe
+	help
+	  Protected TLV tag that carries the extension ABI version, as two
+	  little-endian 16-bit values, major then minor. The low byte must be
+	  in the vendor-reserved range 0xa0 to 0xff. 0xffff is reserved by
+	  MCUboot.
+
+config LLEXT_AUTH_PERMISSIVE
+	bool "Permissive Mode (development only)"
+	help
+	  Run every check, but load extensions that fail a trust check (such
+	  as an unknown key or a namespace violation) as UNVERIFIED, and
+	  load plain ELF files as UNSIGNED. Damaged images, such as a bad
+	  hash or signature, are still rejected. Never enable this in
+	  production.
+
+endif # LLEXT_AUTH

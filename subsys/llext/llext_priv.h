@@ -44,11 +44,20 @@ int llext_mem_finalize(struct llext_loader *ldr, struct llext *ext,
  * ELF parsing (llext_load.c)
  */
 
+extern const char llext_elf_magic[4];
+
 int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 		  const struct llext_load_param *ldr_parm);
 
 /* Name and list a loaded extension (llext.c), called with llext_lock held */
 void llext_publish(struct llext *ext, const char *name);
+
+/*
+ * Authenticated loading (auth/auth.c), called with llext_lock held
+ */
+
+int llext_auth_load(struct llext_loader *ldr, const char *name, struct llext **ext,
+		    const struct llext_load_param *ldr_parm);
 
 /*
  * Relocation (llext_link.c)

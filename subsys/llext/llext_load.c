@@ -38,7 +38,7 @@ LOG_MODULE_DECLARE(llext, CONFIG_LLEXT_LOG_LEVEL);
  *   calls, taking into account if the load process was successful or not.
  */
 
-static const char ELF_MAGIC[] = {0x7f, 'E', 'L', 'F'};
+const char llext_elf_magic[4] = {0x7f, 'E', 'L', 'F'};
 
 __weak int arch_elf_veneer_init(struct llext_loader *ldr, struct llext *ext)
 {
@@ -161,7 +161,7 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 	}
 
 	/* check whether this is a valid ELF file */
-	if (memcmp(ldr->hdr.e_ident, ELF_MAGIC, sizeof(ELF_MAGIC)) != 0) {
+	if (memcmp(ldr->hdr.e_ident, llext_elf_magic, sizeof(llext_elf_magic)) != 0) {
 		LOG_HEXDUMP_ERR(ldr->hdr.e_ident, 16, "Invalid ELF, magic does not match");
 		return -ENOEXEC;
 	}

@@ -344,6 +344,8 @@ config LLEXT_EXPORT_GROUP_TAGS
 
 endmenu
 
+rsource "auth/Kconfig"
+
 module = LLEXT
 module-str = llext
 source "subsys/logging/Kconfig.template.log_config"

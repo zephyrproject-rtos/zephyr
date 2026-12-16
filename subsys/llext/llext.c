@@ -66,6 +66,15 @@ ssize_t llext_find_section(struct llext_loader *ldr, const char *search_name)
 	unsigned int i;
 	size_t pos;
 
+	if (IS_ENABLED(CONFIG_LLEXT_AUTH)) {
+		const uint8_t *magic = llext_peek(ldr, 0);
+
+		/* Offsets into a signed image address storage outside the verified copy */
+		if (magic != NULL && memcmp(magic, llext_elf_magic, sizeof(llext_elf_magic)) != 0) {
+			return -ENOTSUP;
+		}
+	}
+
 	for (i = 0, pos = ldr->hdr.e_shoff;
 	     i < ldr->hdr.e_shnum;
 	     i++, pos += ldr->hdr.e_shentsize) {
@@ -254,6 +263,13 @@ int llext_load(struct llext_loader *ldr, const char *name, struct llext **ext,
 	       const struct llext_load_param *ldr_parm)
 {
 	int ret;
+
+	if (IS_ENABLED(CONFIG_LLEXT_AUTH)) {
+		k_mutex_lock(&llext_lock, K_FOREVER);
+		ret = llext_auth_load(ldr, name, ext, ldr_parm);
+		k_mutex_unlock(&llext_lock);
+		return ret;
+	}
 
 	*ext = llext_by_name(name);
 
