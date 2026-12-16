@@ -1,0 +1,45 @@
+# Copyright 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+config MFD_GENERIC_THERMAL_PRINTER
+	bool "Generic Thermal Printer MFD"
+	default y
+	depends on DT_HAS_ZEPHYR_GENERIC_THERMAL_PRINTER_ENABLED
+	depends on SERIAL
+	help
+	  Enable MFD driver for Generic Thermal Printers.
+
+if MFD_GENERIC_THERMAL_PRINTER
+
+config MFD_GENERIC_THERMAL_PRINTER_MODE_THREAD
+	bool "Process writes in a dedicated thread"
+	default y
+	depends on MULTITHREADING
+	help
+	  Writes are added to a message queue and processed asynchronously in a dedicated thread.
+
+if MFD_GENERIC_THERMAL_PRINTER_MODE_THREAD
+
+config HEAP_MEM_POOL_ADD_SIZE_MFD_GENERIC_THERMAL_PRINTER
+	int "Heap reservation for Generic Thermal Printer"
+	default 2048 if SRAM_SIZE < 48
+	default 4096 if SRAM_SIZE < 80
+	default 8192
+	help
+	  Reserve heap for data queue and custom characters.
+
+config MFD_GENERIC_THERMAL_PRINTER_QUEUE_MAX_MSGS
+	int "Generic Thermal Printer queue max messages"
+	default 16
+	help
+	  Maximum number of messages in the Generic Thermal Printer data queue.
+
+config MFD_GENERIC_THERMAL_PRINTER_THREAD_STACK_SIZE
+	int "Generic Thermal Printer thread stack size"
+	default 512
+	help
+	  Stack size for the thread processing the Generic Thermal Printer data.
+
+endif # MFD_GENERIC_THERMAL_PRINTER_MODE_THREAD
+
+endif # MFD_GENERIC_THERMAL_PRINTER
