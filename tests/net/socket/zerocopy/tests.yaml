@@ -15,3 +15,9 @@ tests:
   net.socket.zerocopy.preempt:
     extra_configs:
       - CONFIG_NET_TC_THREAD_PREEMPTIVE=y
+  net.socket.zerocopy.no_tx_thread:
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
+    extra_configs:
+      - CONFIG_NET_TC_TX_COUNT=0

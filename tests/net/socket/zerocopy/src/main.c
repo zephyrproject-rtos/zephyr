@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* Tests for SO_ZEROCOPY and the socket error queue. No send path produces
- * notifications yet, so the tests queue them with zsock_errqueue_put(), as
- * the completion of a zero-copy send will.
+/* Tests for SO_ZEROCOPY and the socket error queue. The tests queue
+ * notifications with zsock_errqueue_put(), as the completion of a zero-copy
+ * send does. send.c tests the sends.
  */
 
 #include <zephyr/logging/log.h>
@@ -19,31 +19,14 @@ LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 #include <zephyr/ztest.h>
 
 #include "sockets_internal.h"
-
-#define NOTIF_COUNT CONFIG_NET_SOCKETS_ZEROCOPY_NOTIF_COUNT
+#include "common.h"
 
 #define SERVER_PORT 4242
 
 #define WAKE_DELAY_MS   100
 #define POLL_TIMEOUT_MS 2000
 
-/* Length of the ancillary data of a notification, by socket family */
-#define EE_LEN_V4     (sizeof(struct net_sock_extended_err) + sizeof(struct net_sockaddr_in))
-#define EE_LEN_V6     (sizeof(struct net_sock_extended_err) + sizeof(struct net_sockaddr_in6))
-#define EE_LEN_PACKET sizeof(struct net_sock_extended_err)
-
-struct notif_read {
-	struct net_sock_extended_err ee;
-	uint8_t offender[sizeof(struct net_sockaddr_in6)];
-	int level;
-	int type;
-	size_t cmsg_len;
-	size_t controllen;
-	int flags;
-	net_socklen_t namelen;
-};
-
-static struct net_context *sock_ctx(int sock)
+struct net_context *sock_ctx(int sock)
 {
 	struct net_context *ctx = zvfs_get_fd_obj(sock, NULL, 0);
 
@@ -69,7 +52,7 @@ static bool queue_notif(int sock, uint32_t lo, uint32_t hi, bool copied)
 	return true;
 }
 
-static int count_free_notifs(void)
+int count_free_notifs(void)
 {
 	struct zsock_zc_notif *notifs[NOTIF_COUNT + 1];
 	int count = 0;
@@ -90,8 +73,7 @@ static int count_free_notifs(void)
 	return count;
 }
 
-/* Read one notification. Returns what recvmsg() returned, the rest is in r */
-static ssize_t read_notif(int sock, size_t controllen, struct notif_read *r)
+ssize_t read_notif(int sock, size_t controllen, struct notif_read *r)
 {
 	uint8_t control[NET_CMSG_SPACE(EE_LEN_V6) + 8] __aligned(8) = {0};
 	struct net_sockaddr_in6 name;
@@ -137,7 +119,7 @@ static ssize_t read_notif(int sock, size_t controllen, struct notif_read *r)
 	return ret;
 }
 
-static void expect_empty(int sock)
+void expect_empty(int sock)
 {
 	struct notif_read r;
 	ssize_t ret;
@@ -148,7 +130,7 @@ static void expect_empty(int sock)
 	zexpect_equal(errno, EAGAIN, "errno %d", errno);
 }
 
-static void expect_notif(int sock, uint32_t lo, uint32_t hi, bool copied)
+void expect_notif(int sock, uint32_t lo, uint32_t hi, bool copied)
 {
 	struct notif_read r;
 	ssize_t ret;
@@ -164,7 +146,7 @@ static void expect_notif(int sock, uint32_t lo, uint32_t hi, bool copied)
 	zexpect_equal(r.ee.ee_data, hi, "hi %u, expected %u", r.ee.ee_data, hi);
 }
 
-static int udp_socket(net_sa_family_t family)
+int udp_socket(net_sa_family_t family)
 {
 	int sock = zsock_socket(family, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
 
@@ -173,7 +155,7 @@ static int udp_socket(net_sa_family_t family)
 	return sock;
 }
 
-static int set_zerocopy(int sock, int val)
+int set_zerocopy(int sock, int val)
 {
 	return zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_ZEROCOPY, &val, sizeof(val));
 }
@@ -502,7 +484,7 @@ ZTEST(net_socket_zerocopy, test_budget)
 	zexpect_equal(count_free_notifs(), NOTIF_COUNT);
 }
 
-static int poll_one(int sock, short events, int timeout, short *revents)
+int poll_one(int sock, short events, int timeout, short *revents)
 {
 	struct zsock_pollfd pfd = {
 		.fd = sock,
