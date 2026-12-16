@@ -322,6 +322,26 @@ static void le_rpa_invalidate(void)
 	}
 }
 
+#if defined(CONFIG_BT_OBSERVER) || defined(CONFIG_BT_PRIVACY)
+static bool is_legacy_adv_enabled(void)
+{
+	struct bt_le_ext_adv *adv;
+
+	if (!IS_ENABLED(CONFIG_BT_BROADCASTER) ||
+	    (IS_ENABLED(CONFIG_BT_EXT_ADV) && BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features))) {
+		/* When advertising is not enabled or is using extended
+		 * advertising HCI commands then only the scanner uses the set
+		 * random address command.
+		 */
+		return false;
+	}
+
+	adv = bt_le_adv_lookup_legacy();
+
+	return adv != NULL && atomic_test_bit(adv->flags, BT_ADV_ENABLED);
+}
+#endif
+
 #if defined(CONFIG_BT_PRIVACY)
 
 #if defined(CONFIG_BT_RPA_TIMEOUT_DYNAMIC)
@@ -404,15 +424,24 @@ int bt_id_set_private_addr(uint8_t id)
 		return -EINVAL;
 	}
 
-	/* check if RPA is valid */
 	if (atomic_test_bit(bt_dev.flags, BT_DEV_RPA_VALID)) {
-		return 0;
+		/* An RPA made for another identity is kept only while a role uses
+		 * the random address, which cannot change then: a passive scanner
+		 * can run next to the legacy advertiser of another identity.
+		 */
+		if (bt_dev.rpa_id == id || atomic_test_bit(bt_dev.flags, BT_DEV_SCANNING) ||
+		    atomic_test_bit(bt_dev.flags, BT_DEV_INITIATING) || is_legacy_adv_enabled()) {
+			return 0;
+		}
+
+		atomic_clear_bit(bt_dev.flags, BT_DEV_RPA_VALID);
 	}
 
 	err = bt_rpa_create(bt_dev.irk[id], &rpa);
 	if (!err) {
 		err = set_random_address(&rpa);
 		if (!err) {
+			bt_dev.rpa_id = id;
 			atomic_set_bit(bt_dev.flags, BT_DEV_RPA_VALID);
 		}
 	}
@@ -2134,25 +2163,6 @@ bool bt_id_conn_random_addr_check(void)
 #endif /* defined(CONFIG_BT_CENTRAL) */
 
 #if defined(CONFIG_BT_OBSERVER)
-static bool is_legacy_adv_enabled(void)
-{
-	struct bt_le_ext_adv *adv;
-
-	if (!IS_ENABLED(CONFIG_BT_BROADCASTER) ||
-	    (IS_ENABLED(CONFIG_BT_EXT_ADV) &&
-	     BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features))) {
-		/* When advertising is not enabled or is using extended
-		 * advertising HCI commands then only the scanner uses the set
-		 * random address command.
-		 */
-		return false;
-	}
-
-	adv = bt_le_adv_lookup_legacy();
-
-	return adv != NULL && atomic_test_bit(adv->flags, BT_ADV_ENABLED);
-}
-
 static bool is_legacy_adv_using_id_addr(void)
 {
 	struct bt_le_ext_adv *adv;
