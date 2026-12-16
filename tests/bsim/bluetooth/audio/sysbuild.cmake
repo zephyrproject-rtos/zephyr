@@ -23,6 +23,3 @@ if(SB_CONFIG_NET_CORE_IMAGE_HCI_IPC)
 endif()
 
 native_simulator_set_final_executable(${DEFAULT_IMAGE})
-
-
-native_simulator_set_primary_mcu_index(${DEFAULT_IMAGE} ${NET_APP})
