@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  platform_allow:
+    - kit_psc3m6_eval/psc3m6ges3ahq1
+  tags:
+    - svgs
+    - sensors
+  harness: ztest
+
+tests:
+  boards.infineon.svgs_infineon: {}
+  boards.infineon.svgs_infineon.pm:
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_PM_DEVICE_SYSTEM_MANAGED=y
+  boards.infineon.svgs_infineon.pm.lptimer:
+    build_only: true
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=y
+      - CONFIG_PM_DEVICE_SYSTEM_MANAGED=y
+      - CONFIG_CORTEX_M_SYSTICK=n
+      - CONFIG_INFINEON_LP_TIMER_PDL=y
