@@ -35,13 +35,9 @@
 #define SNMP_ERR_NOT_WRITABLE         17
 #define SNMP_ERR_INCONSISTENT_NAME    18
 
-/* The security names of the read and the write community. */
-#define SNMP_SECURITY_NAME_READ  "read"
-#define SNMP_SECURITY_NAME_WRITE "write"
-
 /*
  * On whose behalf a request is processed, the principal of RFC 3411. Its
- * securityName, which the community of the request maps to, decides what
+ * securityName, which the community table maps the request to, decides what
  * the request may access.
  */
 struct snmp_principal {
@@ -98,6 +94,16 @@ int snmp_pdu_respond(const struct snmp_request *req, const struct snmp_principal
  */
 size_t snmp_process_message(const struct net_sockaddr *src, const uint8_t *in, size_t in_len,
 			    uint8_t *out, size_t out_size, size_t *out_start);
+
+/*
+ * Replace the community table: the caller does so between the two calls.
+ * snmp_access_replace_end() returns once the request in progress, which goes
+ * on with what it began with, has ended. snmp_access_replace_begin() returns
+ * 0, or -EDEADLK, with nothing to replace, when this thread processes a
+ * request.
+ */
+int snmp_access_replace_begin(void);
+void snmp_access_replace_end(void);
 
 /*
  * Counters of the snmp group of RFC 3418 and of the SNMP-MPD-MIB of RFC 3412,

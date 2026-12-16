@@ -126,7 +126,14 @@ static int fake_store(enum snmp_storage_item item, const void *data, size_t len)
 		return -EIO;
 	}
 
-	zassert_true(len <= sizeof(traps_data));
+	/* Refused rather than asserted: an assertion in a callback of the agent
+	 * ends the thread where it is, and the agent may then wait for ever for
+	 * the end of the request it was in.
+	 */
+	if (len > sizeof(traps_data)) {
+		return -EMSGSIZE;
+	}
+
 	memcpy(traps_data, data, len);
 	traps_len = len;
 	traps_present = true;
@@ -171,8 +178,7 @@ static void before(void *fixture)
 	stores = 0;
 
 	test_c_reset();
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_WRITE, "private"));
+	zassert_ok(snmp_agent_set_communities(NULL, 0));
 	snmp_mib2_snmp_set_authen_traps(true);
 }
 

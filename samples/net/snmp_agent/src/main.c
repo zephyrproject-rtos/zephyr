@@ -172,17 +172,21 @@ int main(void)
 {
 	/* Reported as sysObjectID */
 	static const uint32_t sample_object_id[] = {SAMPLE_BASE};
+	static const struct snmp_community communities[] = {
+		{
+			.name = CONFIG_SAMPLE_SNMP_WRITE_COMMUNITY,
+			.security_name = SNMP_SECURITY_NAME_WRITE,
+		},
+		{
+			.name = CONFIG_SAMPLE_SNMP_READ_COMMUNITY,
+			.security_name = SNMP_SECURITY_NAME_READ,
+		},
+	};
 	int ret;
 
-	ret = snmp_agent_set_community(SNMP_COMMUNITY_READ, CONFIG_SAMPLE_SNMP_READ_COMMUNITY);
+	ret = snmp_agent_set_communities(communities, ARRAY_SIZE(communities));
 	if (ret != 0) {
-		LOG_ERR("Cannot set read community (%d)", ret);
-		return 0;
-	}
-
-	ret = snmp_agent_set_community(SNMP_COMMUNITY_WRITE, CONFIG_SAMPLE_SNMP_WRITE_COMMUNITY);
-	if (ret != 0) {
-		LOG_ERR("Cannot set write community (%d)", ret);
+		LOG_ERR("Cannot set communities (%d)", ret);
 		return 0;
 	}
 

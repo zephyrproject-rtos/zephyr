@@ -62,8 +62,7 @@ static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_WRITE, "private"));
+	zassert_ok(snmp_agent_set_communities(NULL, 0));
 	zassert_ok(snmp_mib2_system_set_name(""));
 	zassert_ok(snmp_mib2_system_set_contact(""));
 	zassert_ok(snmp_mib2_system_set_location(""));

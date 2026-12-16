@@ -302,7 +302,7 @@ static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
+	zassert_ok(snmp_agent_set_communities(NULL, 0));
 	snmp_mib2_snmp_set_authen_traps(true);
 	snmp_agent_clear_notification_targets();
 }

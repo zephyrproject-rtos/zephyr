@@ -23,15 +23,52 @@ address family and answers from the socket service thread, so it needs no thread
 Community strings
 *****************
 
-Two community strings control access. The read community grants GET, GETNEXT and GETBULK, the
-write community additionally grants SET. Their initial values come from
-:kconfig:option:`CONFIG_SNMP_COMMUNITY_READ` and :kconfig:option:`CONFIG_SNMP_COMMUNITY_WRITE`;
-the application replaces them at runtime with :c:func:`snmp_agent_set_community`, for example
-after loading them from the settings subsystem. An empty community string matches nothing, so
-clearing the write community disables SET. SET requests are only processed when
+The agent accepts a request whose community string is in its community table, which maps each
+community to a security name: the name on whose behalf the request is processed.
+:c:macro:`SNMP_SECURITY_NAME_READ` may read every object with GET, GETNEXT and GETBULK,
+:c:macro:`SNMP_SECURITY_NAME_WRITE` may also write with SET. SET requests are only processed when
 :kconfig:option:`CONFIG_SNMP_SET_ENABLE` is set.
 
-Requests carrying an unknown community are dropped without a response.
+Until the application sets a table with :c:func:`snmp_agent_set_communities`, the table maps
+:kconfig:option:`CONFIG_SNMP_COMMUNITY_WRITE` to the write and
+:kconfig:option:`CONFIG_SNMP_COMMUNITY_READ` to the read security name. An entry can also limit
+the addresses that its community is accepted from, for example to let the write community be used
+from a service network only:
+
+.. code-block:: c
+
+   static const struct snmp_address_prefix service_net[] = {
+           {.family = NET_AF_INET, .len = 24, .in = {.s4_addr = {192, 168, 10, 0}}},
+   };
+
+   static const struct snmp_community communities[] = {
+           {
+                   .name = "private",
+                   .security_name = SNMP_SECURITY_NAME_WRITE,
+                   .sources = service_net,
+                   .source_count = ARRAY_SIZE(service_net),
+           },
+           {
+                   .name = "public",
+                   .security_name = SNMP_SECURITY_NAME_READ,
+           },
+   };
+
+   snmp_agent_set_communities(communities, ARRAY_SIZE(communities));
+
+The first entry whose community and sources match a request decides. A request that no entry
+matches is dropped without a response and counted in ``snmpInBadCommunityNames``. A request that
+its security name may not make, a SET of the read security name or any request of another
+security name, is answered with authorizationError and counted in ``snmpInBadCommunityUses``,
+unless it has no bindings. An empty community string matches no request.
+
+The agent does not copy the table. To change it at runtime, for example after loading the
+communities from the settings subsystem, the application fills a second table and sets it:
+:c:func:`snmp_agent_set_communities` returns once no request uses the first one any more, which
+can then be filled for the next change. A request in progress is answered with the table it began
+with. The function waits for that request, so the caller must not hold a lock that a getter, a
+setter or a storage callback takes: a handler of the settings subsystem, for example, holds the
+lock that a storage callback needs to save a value with it.
 
 SNMPv1 and SNMPv2c send community strings unencrypted, so anyone who can read the traffic
 learns them. On an untrusted network they do not protect the agent.
@@ -57,13 +94,13 @@ collected in an iterable section. A scalar is one object with the single instanc
 The definition names the type of the object, the SYNTAX of its definition in the MIB module. The
 getter fills in a value of that type.
 
-A writable object also provides a setter. The agent checks the community and that the new value
-is of the object's type before invoking it. A SET request is processed in two phases, as
-:rfc:`3416` requires: the setter of every binding is first called with ``SNMP_SET_CHECK`` to
-validate length and range, and only when all checks pass is each called again with
-``SNMP_SET_COMMIT`` to apply the value. The error codes a setter reports are documented in
-:c:struct:`snmp_object`. Nothing is rolled back, so a commit that fails after another binding
-was committed is reported as undoFailed.
+A writable object also provides a setter. The agent checks that the request may write and that
+the new value is of the object's type before invoking it. A SET request is processed in two
+phases, as :rfc:`3416` requires: the setter of every binding is first called with
+``SNMP_SET_CHECK`` to validate length and range, and only when all checks pass is each called
+again with ``SNMP_SET_COMMIT`` to apply the value. The error codes a setter reports are
+documented in :c:struct:`snmp_object`. Nothing is rolled back, so a commit that fails after
+another binding was committed is reported as undoFailed.
 
 Tables
 ******
@@ -93,14 +130,14 @@ With :kconfig:option:`CONFIG_SNMP_NOTIFICATIONS` the application registers recei
 :c:func:`snmp_agent_add_notification_target`, each described by a
 :c:struct:`snmp_notification_target` with its own protocol version and community.
 The agent sends coldStart when it starts, so receivers that should see it are added before
-:c:func:`snmp_agent_start`, and authenticationFailure when it drops a request with an unknown
-community, as long as ``snmpEnableAuthenTraps`` permits. The application sends its own
-notifications with :c:func:`snmp_agent_notify`, passing the instances of the notification's
-OBJECTS clause as :c:struct:`snmp_varbind` bindings. Version 2c receivers get an SNMPv2-Trap-PDU
-with ``sysUpTime.0``, ``snmpTrapOID.0`` and the bindings; version 1 receivers get a Trap-PDU
-translated as :rfc:`3584` section 3.2 describes, carrying the same bindings, except that a
-notification with a Counter64 value cannot be expressed in version 1 and is not sent to them.
-There are no informs.
+:c:func:`snmp_agent_start`, and authenticationFailure when it drops a request that no entry of the
+community table matches (unknown community or source address not allowed), as long as
+``snmpEnableAuthenTraps`` permits. The application sends its own notifications with
+:c:func:`snmp_agent_notify`, passing the instances of the notification's OBJECTS clause as
+:c:struct:`snmp_varbind` bindings. Version 2c receivers get an SNMPv2-Trap-PDU with ``sysUpTime.0``,
+``snmpTrapOID.0`` and the bindings; version 1 receivers get a Trap-PDU translated as :rfc:`3584`
+section 3.2 describes, carrying the same bindings, except that a notification with a Counter64 value
+cannot be expressed in version 1 and is not sent to them. There are no informs.
 
 Storage
 *******

@@ -16,8 +16,7 @@ static void before(void *fixture)
 	ARG_UNUSED(fixture);
 
 	test_c_reset();
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_WRITE, "private"));
+	zassert_ok(snmp_agent_set_communities(NULL, 0));
 }
 
 ZTEST(snmp_pdu, test_get_v2c)
@@ -1277,6 +1276,10 @@ ZTEST(snmp_pdu, test_getbulk_end_of_view)
 
 ZTEST(snmp_pdu, test_set_access)
 {
+	static const struct snmp_community no_write[] = {
+		{.name = "", .security_name = SNMP_SECURITY_NAME_WRITE},
+		{.name = "public", .security_name = SNMP_SECURITY_NAME_READ},
+	};
 	const struct req_vb set_c[] = {VB_INT(9, TEST_OID_C, 0)};
 	const struct req_vb set_two[] = {VB_INT(9, TEST_OID_C, 0), VB_INT(9, TEST_OID_C, 0)};
 	const struct req_vb get_c[] = {VB_NULL(TEST_OID_C, 0)};
@@ -1289,9 +1292,10 @@ ZTEST(snmp_pdu, test_set_access)
 	expect_echo(rsp, set_c, ARRAY_SIZE(set_c));
 	zassert_equal(test_c_value(), 42);
 
+	/* A request without bindings changes nothing that needs a view */
 	rsp = exchange(V2C, "public", SNMP_BER_TAG_SET_REQUEST, 0, 0, NULL, 0);
 	zassert_not_null(rsp);
-	expect_error(rsp, SNMP_ERR_AUTHORIZATION_ERROR, 0);
+	expect_ok(rsp, 0);
 
 	/* Version 1 names the first binding, when there is one */
 	rsp = exchange(V1, "public", SNMP_BER_TAG_SET_REQUEST, 0, 0, set_c, ARRAY_SIZE(set_c));
@@ -1306,7 +1310,7 @@ ZTEST(snmp_pdu, test_set_access)
 
 	rsp = exchange(V1, "public", SNMP_BER_TAG_SET_REQUEST, 0, 0, NULL, 0);
 	zassert_not_null(rsp);
-	expect_error(rsp, SNMP_ERR_NO_SUCH_NAME, 0);
+	expect_ok(rsp, 0);
 	zassert_equal(test_c_value(), 42);
 
 	/* The write community can read */
@@ -1316,19 +1320,19 @@ ZTEST(snmp_pdu, test_set_access)
 	zassert_equal(rsp->vb[0].i32, 42);
 
 	/* An empty write community disables SET */
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_WRITE, ""));
+	zassert_ok(snmp_agent_set_communities(no_write, ARRAY_SIZE(no_write)));
 	zassert_is_null(exchange(V2C, "", SNMP_BER_TAG_SET_REQUEST, 0, 0, set_c, ARRAY_SIZE(set_c)),
 			"Empty community must not match");
 	zassert_is_null(
 		exchange(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, set_c, ARRAY_SIZE(set_c)));
-
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_WRITE, "private"));
 }
 
 ZTEST(snmp_pdu, test_community)
 {
+	static const struct snmp_community zephyr[] = {
+		{.name = "zephyr", .security_name = SNMP_SECURITY_NAME_READ},
+	};
 	const struct req_vb get_a[] = {VB_NULL(TEST_OID_A, 0)};
-	char too_long[CONFIG_SNMP_COMMUNITY_MAX_LEN + 2];
 	const struct response *rsp;
 
 	zassert_is_null(
@@ -1339,20 +1343,19 @@ ZTEST(snmp_pdu, test_community)
 	zassert_is_null(
 		exchange(V2C, "publicx", SNMP_BER_TAG_GET_REQUEST, 0, 0, get_a, ARRAY_SIZE(get_a)));
 
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "zephyr"));
+	zassert_ok(snmp_agent_set_communities(zephyr, ARRAY_SIZE(zephyr)));
 	zassert_is_null(
 		exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get_a, ARRAY_SIZE(get_a)));
 	rsp = exchange(V2C, "zephyr", SNMP_BER_TAG_GET_REQUEST, 0, 0, get_a, ARRAY_SIZE(get_a));
 	zassert_not_null(rsp);
 	expect_ok(rsp, 1);
 
-	memset(too_long, 'a', sizeof(too_long) - 1);
-	too_long[sizeof(too_long) - 1] = '\0';
-	zassert_equal(snmp_agent_set_community(SNMP_COMMUNITY_READ, too_long), -EMSGSIZE);
-	zassert_equal(snmp_agent_set_community(SNMP_COMMUNITY_READ, NULL), -EINVAL);
-	zassert_equal(snmp_agent_set_community((enum snmp_community)7, "x"), -EINVAL);
-
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
+	/* Back to the communities of Kconfig */
+	zassert_ok(snmp_agent_set_communities(NULL, 0));
+	zassert_not_null(
+		exchange(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get_a, ARRAY_SIZE(get_a)));
+	zassert_is_null(
+		exchange(V2C, "zephyr", SNMP_BER_TAG_GET_REQUEST, 0, 0, get_a, ARRAY_SIZE(get_a)));
 }
 
 ZTEST(snmp_pdu, test_dropped_messages)

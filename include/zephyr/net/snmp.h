@@ -29,7 +29,7 @@ extern "C" {
  * @brief Register MIB objects, answer SNMPv1 and SNMPv2c requests for them and send notifications
  * @defgroup snmp SNMP agent
  * @since 4.6
- * @version 0.1.0
+ * @version 0.2.0
  * @ingroup networking
  * @{
  */
@@ -243,8 +243,8 @@ struct snmp_object {
 	 * it validates length and range and changes nothing. Only when every
 	 * check succeeded is it invoked again with @ref SNMP_SET_COMMIT for
 	 * each binding, in request order. The agent has already verified
-	 * that the community grants write access and that the value is of
-	 * the type in @ref syntax. A commit must not fail for a reason
+	 * that the request may write and that the value is of the type in
+	 * @ref syntax. A commit must not fail for a reason
 	 * the check could have detected: nothing is rolled back, so a commit
 	 * failure after another binding was committed is reported to the
 	 * manager as undoFailed. A row that was there for the check and is
@@ -383,31 +383,104 @@ int snmp_oid_cmp(const uint32_t *a, size_t a_len, const uint32_t *b, size_t b_le
 bool snmp_oid_has_prefix(const uint32_t *oid, size_t oid_len, const uint32_t *prefix,
 			 size_t prefix_len);
 
-/** Selects one of the agent's community strings. */
-enum snmp_community {
-	/** Community that grants GET, GETNEXT and GETBULK. */
-	SNMP_COMMUNITY_READ,
-	/** Community that additionally grants SET. */
-	SNMP_COMMUNITY_WRITE,
+/** Security name that may read every object. */
+#define SNMP_SECURITY_NAME_READ "read"
+
+/** Security name that may read and write every object. */
+#define SNMP_SECURITY_NAME_WRITE "write"
+
+/**
+ * Longest security name, in bytes: the size of snmpCommunitySecurityName of
+ * @rfc{3584} and of vacmSecurityName of @rfc{3415}.
+ */
+#define SNMP_SECURITY_NAME_MAX_LEN 32U
+
+/**
+ * @brief An address prefix: the addresses whose first @ref len bits are
+ * those of the address.
+ */
+struct snmp_address_prefix {
+	/** Address family, NET_AF_INET or NET_AF_INET6. */
+	net_sa_family_t family;
+	/**
+	 * Length of the prefix in bits, at most 32 for IPv4 and 128 for IPv6.
+	 * It is 0 only with the unspecified address, for every address of the
+	 * family.
+	 */
+	uint8_t len;
+	/** Address, in the member that @ref family selects. */
+	union {
+		/** IPv4 address. */
+		struct net_in_addr in;
+		/** IPv6 address. */
+		struct net_in6_addr in6;
+	};
 };
 
 /**
- * @brief Set a community string.
+ * @brief An entry of the community table.
  *
- * Replaces the default from CONFIG_SNMP_COMMUNITY_READ or
- * CONFIG_SNMP_COMMUNITY_WRITE. An empty string disables the operations that
- * community grants.
+ * It maps a community string, received from one of the source addresses,
+ * to a security name, as an entry of the snmpCommunityTable of @rfc{3584}
+ * does.
+ */
+struct snmp_community {
+	/**
+	 * Community string, NUL terminated. An empty one matches no request.
+	 */
+	const char *name;
+	/** Security name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *security_name;
+	/** Addresses requests may come from, or NULL for any address. */
+	const struct snmp_address_prefix *sources;
+	/** Number of prefixes in @ref sources, 0 with NULL only. */
+	size_t source_count;
+};
+
+/**
+ * @brief Set the community table.
  *
- * @param which Community to change.
- * @param community NUL terminated string of at most CONFIG_SNMP_COMMUNITY_MAX_LEN bytes.
+ * A request is processed on behalf of the security name of the first entry
+ * whose community string is that of the request and whose sources contain
+ * the address the request came from. A request that no entry matches is
+ * dropped. SNMP_SECURITY_NAME_READ may read every object,
+ * SNMP_SECURITY_NAME_WRITE may also write; a request of another security
+ * name is answered with authorizationError, unless it has no bindings.
+ *
+ * Until the application sets a table, the agent uses two entries: one that
+ * maps CONFIG_SNMP_COMMUNITY_WRITE to SNMP_SECURITY_NAME_WRITE, followed by
+ * one that maps CONFIG_SNMP_COMMUNITY_READ to SNMP_SECURITY_NAME_READ.
+ *
+ * The table is not copied: it and what it points to must stay unchanged until
+ * another table replaces it. The function can be called while the agent runs.
+ * Later requests then use the new table, and a request in progress is answered
+ * with the table it began with. The function returns once nothing uses the
+ * previous table any more, which the application can then change or free, so
+ * that it can change the table by switching between two. It must not be called
+ * from a callback of the agent: a getter or setter of an object, or a storage
+ * callback. Called by such a callback while a request is processed, it returns
+ * -EDEADLK. Nor may it be called by a thread that holds a lock which such a
+ * callback takes: the function waits for the request in progress, whose
+ * callback waits for the lock.
+ *
+ * @param communities Table, or NULL to use the entries from Kconfig again.
+ * @param count Number of entries in @p communities, 0 with NULL.
  *
  * @retval 0 Success.
  * @retval -EINVAL
- *     - @p community is NULL.
- *     - @p which is unknown.
- * @retval -EMSGSIZE @p community is too long.
+ *     - @p communities is NULL and @p count is not 0.
+ *     - The community string or the security name of an entry is NULL.
+ *     - A security name is empty or longer than SNMP_SECURITY_NAME_MAX_LEN.
+ *     - The sources of an entry are NULL while it has a source count, or not
+ *       NULL while it has none.
+ *     - The family of a source is not enabled, or its prefix is longer than
+ *       the address.
+ *     - A source has a length of 0 and an address other than the unspecified
+ *       one.
+ * @retval -EDEADLK Called by a callback of the agent while a request is
+ *         processed.
  */
-int snmp_agent_set_community(enum snmp_community which, const char *community);
+int snmp_agent_set_communities(const struct snmp_community *communities, size_t count);
 
 /**
  * @brief Start the agent.
@@ -428,6 +501,11 @@ int snmp_agent_start(void);
 
 /**
  * @brief Stop the agent and close its sockets.
+ *
+ * It does not wait for a request that is being processed, which gets no
+ * response, and it releases no table that the application set: the request
+ * and the agent once it is started again use it. To change or free such a
+ * table, replace it first, see snmp_agent_set_communities().
  *
  * @retval 0 Success.
  * @retval -EALREADY The agent is not running.
@@ -456,7 +534,8 @@ struct snmp_notification_target {
  * @brief Add a receiver for notifications.
  *
  * The agent sends coldStart when it starts and authenticationFailure when
- * it drops a request with an unknown community, as long as
+ * it drops a request that no entry of the community table matches (unknown
+ * community or source address not allowed), as long as
  * snmpEnableAuthenTraps permits, to every receiver added here. Receivers
  * that should see coldStart must be added before snmp_agent_start(). The
  * description is copied.

@@ -6,12 +6,17 @@
 #include <errno.h>
 #include <string.h>
 
+#include <zephyr/logging/log.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/snmp.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/ztest.h>
 
+/* net_private.h logs to the module of the file that includes it */
+LOG_MODULE_REGISTER(snmp_test_transport, LOG_LEVEL_INF);
+
 #include "helpers.h"
+#include "net_private.h"
 #include "snmp_ber.h"
 #include "test_objects.h"
 
@@ -272,8 +277,71 @@ ZTEST(snmp_transport, test_reply_source_address)
 	zassert_true(net_if_ipv4_addr_rm(iface, &second));
 }
 
+/* The community check sees the address a request came from. */
+ZTEST(snmp_transport, test_source_restricted_community)
+{
+	static const struct snmp_address_prefix second_only[] = {
+		{.family = NET_AF_INET, .len = 32, .in = {.s4_addr = {127, 0, 0, 2}}},
+	};
+	static const struct snmp_address_prefix loopback6_only[] = {
+		{.family = NET_AF_INET6, .len = 128, .in6 = NET_IN6ADDR_LOOPBACK_INIT},
+	};
+	static const struct snmp_community from_second[] = {
+		{.name = "public",
+		 .security_name = SNMP_SECURITY_NAME_READ,
+		 .sources = second_only,
+		 .source_count = ARRAY_SIZE(second_only)},
+	};
+	static const struct snmp_community from_loopback6[] = {
+		{.name = "public",
+		 .security_name = SNMP_SECURITY_NAME_READ,
+		 .sources = loopback6_only,
+		 .source_count = ARRAY_SIZE(loopback6_only)},
+	};
+	struct net_in_addr first, second;
+	struct net_if *iface;
+	uint8_t reply[128];
+	int ret;
+
+	zassert_equal(zsock_inet_pton(NET_AF_INET, "127.0.0.1", &first), 1);
+	zassert_equal(zsock_inet_pton(NET_AF_INET, SECOND_IPV4_ADDR, &second), 1);
+	zassert_not_null(net_if_ipv4_addr_lookup(&first, &iface), "No loopback address");
+	zassert_not_null(net_if_ipv4_addr_add(iface, &second, NET_ADDR_MANUAL, 0),
+			 "Cannot add " SECOND_IPV4_ADDR);
+
+	/* The loopback driver swaps the addresses of a packet by default, so
+	 * that every request would come from the address it went to.
+	 */
+	loopback_enable_address_swap(false);
+	zassert_ok(snmp_agent_set_communities(from_second, ARRAY_SIZE(from_second)));
+	zassert_ok(snmp_agent_start());
+
+	client_ipv4 = SECOND_IPV4_ADDR;
+	ret = query(NET_AF_INET, get_a, sizeof(get_a), reply, sizeof(reply));
+	zassert_true(ret > 0, "No reply to the allowed source");
+	check_reply(reply, ret);
+
+	client_ipv4 = "127.0.0.1";
+	ret = query(NET_AF_INET, get_a, sizeof(get_a), reply, sizeof(reply));
+	zassert_equal(ret, -1, "Reply to a source outside the prefix");
+	client_ipv4 = NULL;
+
+	if (IS_ENABLED(CONFIG_NET_IPV6)) {
+		zassert_ok(snmp_agent_set_communities(from_loopback6, ARRAY_SIZE(from_loopback6)));
+		ret = query(NET_AF_INET6, get_a, sizeof(get_a), reply, sizeof(reply));
+		zassert_true(ret > 0, "No reply to the allowed IPv6 source");
+		ret = query(NET_AF_INET, get_a, sizeof(get_a), reply, sizeof(reply));
+		zassert_equal(ret, -1, "Reply to a source of another family");
+	}
+
+	zassert_ok(snmp_agent_stop());
+	loopback_enable_address_swap(true);
+	zassert_true(net_if_ipv4_addr_rm(iface, &second));
+}
+
 /* Stopping while a request is being processed must neither block on the
- * service thread nor let it answer through a closed socket.
+ * service thread nor let it answer, also not through a socket of a restart,
+ * which can have the descriptor of the closed one.
  */
 ZTEST(snmp_transport, test_stop_during_request)
 {
@@ -299,18 +367,89 @@ ZTEST(snmp_transport, test_stop_during_request)
 
 	/* The service thread is inside the getter: stop must still return */
 	zassert_ok(snmp_agent_stop());
+	zassert_ok(snmp_agent_start(), "Restart while a request is processed");
 	test_get_release();
 
 	fds[0].fd = sock;
 	fds[0].events = ZSOCK_POLLIN;
-	zassert_equal(zsock_poll(fds, 1, REPLY_TIMEOUT_MS), 0, "A stopped agent must not answer");
+	zassert_equal(zsock_poll(fds, 1, REPLY_TIMEOUT_MS), 0,
+		      "A request from before the stop must not be answered");
 	(void)zsock_close(sock);
 	test_c_reset();
 
-	/* The sockets were released; a notification finds the agent stopped */
-	zassert_ok(snmp_agent_start(), "Restart after stopping mid-request");
 	ret = query(NET_AF_INET, get_c, sizeof(get_c), reply, sizeof(reply));
 	zassert_true(ret > 0, "No reply after restart");
+	zassert_ok(snmp_agent_stop());
+}
+
+static K_THREAD_STACK_DEFINE(swap_stack, 1024 + CONFIG_TEST_EXTRA_STACK_SIZE);
+static struct k_thread swap_thread;
+static K_SEM_DEFINE(swapped, 0, 1);
+static int swap_ret;
+
+static void swap_communities(void *p1, void *p2, void *p3)
+{
+	static const struct snmp_community zephyr[] = {
+		{.name = "zephyr", .security_name = SNMP_SECURITY_NAME_READ},
+	};
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	/* Checked by the test: an assertion that fails here would end the
+	 * test in the middle of the request, which nothing would release.
+	 */
+	swap_ret = snmp_agent_set_communities(zephyr, ARRAY_SIZE(zephyr));
+	k_sem_give(&swapped);
+}
+
+/* A new community table waits for the request that uses the old one. */
+ZTEST(snmp_transport, test_communities_during_request)
+{
+	/* get_a for 1.3.6.1.7.1.5.0, whose getter the tests can block */
+	static const uint8_t get_c[] = {0x30, 0x25, 0x02, 0x01, 0x01, 0x04, 0x06, 0x70, 0x75, 0x62,
+					0x6C, 0x69, 0x63, 0xA0, 0x18, 0x02, 0x01, 0x01, 0x02, 0x01,
+					0x00, 0x02, 0x01, 0x00, 0x30, 0x0D, 0x30, 0x0B, 0x06, 0x07,
+					0x2B, 0x06, 0x01, 0x07, 0x01, 0x05, 0x00, 0x05, 0x00};
+	struct net_sockaddr_storage server;
+	net_socklen_t server_len;
+	struct zsock_pollfd fds[1];
+	uint8_t reply[128];
+	int sock, ret;
+
+	zassert_ok(snmp_agent_start());
+
+	test_set_get_mode(TEST_GET_BLOCK);
+	sock = client_socket(NET_AF_INET, &server, &server_len);
+	ret = zsock_sendto(sock, get_c, sizeof(get_c), 0, net_sad(&server), server_len);
+	zassert_equal(ret, (int)sizeof(get_c), "Cannot send request (%d)", -errno);
+	zassert_true(test_get_wait_blocked(K_MSEC(REPLY_TIMEOUT_MS)),
+		     "Request not being processed");
+
+	k_thread_create(&swap_thread, swap_stack, K_THREAD_STACK_SIZEOF(swap_stack),
+			swap_communities, NULL, NULL, NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	zassert_not_equal(k_sem_take(&swapped, K_MSEC(100)), 0,
+			  "Replaced while a request uses the table");
+
+	test_get_release();
+	zassert_ok(k_sem_take(&swapped, K_MSEC(REPLY_TIMEOUT_MS)),
+		   "Not replaced after the request");
+	zassert_ok(k_thread_join(&swap_thread, K_FOREVER));
+	zassert_ok(swap_ret);
+
+	/* The request is answered with the table it started with */
+	fds[0].fd = sock;
+	fds[0].events = ZSOCK_POLLIN;
+	zassert_equal(zsock_poll(fds, 1, REPLY_TIMEOUT_MS), 1, "No reply");
+	ret = zsock_recv(sock, reply, sizeof(reply), 0);
+	zassert_true(ret > 0);
+	(void)zsock_close(sock);
+	test_c_reset();
+
+	ret = query(NET_AF_INET, get_a, sizeof(get_a), reply, sizeof(reply));
+	zassert_equal(ret, -1, "The community of the old table must be refused");
+
 	zassert_ok(snmp_agent_stop());
 }
 
@@ -319,8 +458,9 @@ static void before(void *fixture)
 	ARG_UNUSED(fixture);
 
 	test_c_reset();
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_READ, "public"));
-	zassert_ok(snmp_agent_set_community(SNMP_COMMUNITY_WRITE, "private"));
+	zassert_ok(snmp_agent_set_communities(NULL, 0));
+	/* Given by a thread that a test which failed did not wait for */
+	k_sem_reset(&swapped);
 }
 
 /* A test that failed must not leave the agent running for the next one. */
@@ -328,6 +468,10 @@ static void after(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
+	client_ipv4 = NULL;
+	server_ipv4 = "127.0.0.1";
+	loopback_enable_address_swap(true);
+	test_c_reset();
 	(void)snmp_agent_stop();
 }
 
