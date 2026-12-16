@@ -474,9 +474,12 @@ static int spi_dma_move_buffers(const struct device *dev, uint32_t transfer_dir)
 {
 	int ret;
 	struct spi_stm32_data *data = dev->data;
+	uint32_t max_len = 0xFFFFU / data->dma_tx.dma_cfg.source_data_size;
 
 	if (transfer_dir == STM32_SPI_FULL_DUPLEX) {
-		data->tx_len = data->rx_len = spi_context_max_continuous_chunk(&data->ctx);
+		uint32_t len = spi_context_max_continuous_chunk(&data->ctx);
+
+		data->tx_len = data->rx_len = MIN(len, max_len);
 		ret = spi_stm32_dma_rx_load(dev, data->ctx.rx_buf,
 					    data->rx_len * data->dma_rx.dma_cfg.dest_data_size);
 		if (ret != 0) {
@@ -486,11 +489,11 @@ static int spi_dma_move_buffers(const struct device *dev, uint32_t transfer_dir)
 		return spi_stm32_dma_tx_load(dev, data->ctx.tx_buf,
 					     data->tx_len * data->dma_tx.dma_cfg.source_data_size);
 	} else if (transfer_dir == STM32_SPI_HALF_DUPLEX_TX) {
-		data->tx_len = data->ctx.tx_len;
+		data->tx_len = MIN(data->ctx.tx_len, max_len);
 		return spi_stm32_dma_tx_load(dev, data->ctx.tx_buf,
 					     data->tx_len * data->dma_tx.dma_cfg.source_data_size);
 	} else {
-		data->rx_len = data->ctx.rx_len;
+		data->rx_len = MIN(data->ctx.rx_len, max_len);
 		return spi_stm32_dma_rx_load(dev, data->ctx.rx_buf,
 					     data->rx_len * data->dma_rx.dma_cfg.dest_data_size);
 	}
@@ -548,7 +551,6 @@ static void spi_stm32_dma_rx_done(const struct device *dev, const struct spi_con
 	}
 #endif /* CONFIG_SPI_STM32_ERRATA_BUSY */
 
-#ifndef CONFIG_SPI_RTIO
 #ifdef CONFIG_SPI_STM32_DMA_CACHED_MEMORY
 	if (transfer_dir != STM32_SPI_HALF_DUPLEX_TX) {
 		size_t rx_bytes = data->rx_len * dfs;
@@ -567,7 +569,6 @@ static void spi_stm32_dma_rx_done(const struct device *dev, const struct spi_con
 	} else {
 		spi_context_update_rx(&data->ctx, dfs, data->rx_len);
 	}
-#endif /* !CONFIG_SPI_RTIO */
 
 	data->tx_len = data->rx_len = 0U;
 }
@@ -1296,8 +1297,27 @@ static void spi_stm32_iodev_complete(const struct device *dev, int status)
 {
 	struct spi_stm32_data *data = dev->data;
 	struct spi_rtio *rtio_ctx = data->rtio_ctx;
+	struct spi_dt_spec *dt_spec = rtio_ctx->txn_curr->sqe.iodev->data;
+	struct spi_config *config = &dt_spec->config;
 
-	if (status == 0 && (rtio_ctx->txn_curr->sqe.flags & RTIO_SQE_TRANSACTION) != 0) {
+	if (status == 0 && ((data->ctx.rx_len > 0) || (data->ctx.tx_len > 0))) {
+		const struct spi_stm32_config *cfg = dev->config;
+		SPI_TypeDef *spi = cfg->spi;
+		uint32_t transfer_dir = ll_get_transfer_direction(spi);
+		uint8_t dfs = bits2bytes(config->operation);
+
+		if (transfer_dir == STM32_SPI_FULL_DUPLEX) {
+			spi_stm32_iodev_msg_start(dev, config, data->ctx.tx_buf,
+						  data->ctx.rx_buf, data->ctx.tx_len * dfs);
+		} else if (transfer_dir == STM32_SPI_HALF_DUPLEX_TX) {
+			spi_stm32_iodev_msg_start(dev, config, data->ctx.tx_buf,
+						  NULL, data->ctx.tx_len * dfs);
+		} else {
+			spi_stm32_iodev_msg_start(dev, config, NULL,
+						  data->ctx.rx_buf, data->ctx.rx_len * dfs);
+		}
+
+	} else if (status == 0 && (rtio_ctx->txn_curr->sqe.flags & RTIO_SQE_TRANSACTION) != 0) {
 		rtio_ctx->txn_curr = rtio_txn_next(rtio_ctx->txn_curr);
 		spi_stm32_iodev_start(dev);
 	} else {
