@@ -12,3 +12,23 @@ properties:
     type: int
     description: Number of external interrupts supported
     required: true
+
+  zephyr,m-mode-hart-irq:
+    type: int
+    default: 11
+    description: |
+      Hart-local interrupt line driven by the contexts of this PLIC that
+      target M-mode, as listed in interrupts-extended. The default is the
+      machine external interrupt line of the RISC-V privileged
+      specification (RISCV_IRQ_MEXT). Set it if this PLIC is wired to
+      another line.
+
+  zephyr,s-mode-hart-irq:
+    type: int
+    default: 9
+    description: |
+      Hart-local interrupt line driven by the contexts of this PLIC that
+      target S-mode, as listed in interrupts-extended. The default is the
+      supervisor external interrupt line of the RISC-V privileged
+      specification (RISCV_IRQ_SEXT). Set it if this PLIC is wired to
+      another line.

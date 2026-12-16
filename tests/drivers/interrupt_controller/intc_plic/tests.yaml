@@ -34,3 +34,16 @@ tests:
       DTC_OVERLAY_FILE="./alt_mapping.overlay"
     extra_configs:
       - CONFIG_TEST_INTC_PLIC_ALT_MAPPING=y
+  drivers.interrupt_controller.intc_plic.smode.s_mode_hart_irq:
+    platform_allow:
+      - qemu_riscv64/qemu_virt_riscv64/smode
+      - qemu_riscv64/qemu_virt_riscv64/sv48
+      - qemu_riscv64/qemu_virt_riscv64/opensbi
+      - qemu_riscv64/qemu_virt_riscv64/opensbi_smp
+    integration_platforms:
+      - qemu_riscv64/qemu_virt_riscv64/smode
+    filter: CONFIG_RISCV_S_MODE
+    extra_args:
+      DTC_OVERLAY_FILE="./s_mode_hart_irq.overlay"
+    extra_configs:
+      - CONFIG_TEST_INTC_PLIC_S_MODE_HART_IRQ=y

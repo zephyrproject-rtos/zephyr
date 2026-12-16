@@ -10,4 +10,7 @@ config TEST_INTC_PLIC
 config TEST_INTC_PLIC_ALT_MAPPING
 	bool "Test alternate hartid - context mapping"
 
+config TEST_INTC_PLIC_S_MODE_HART_IRQ
+	bool "Test supervisor contexts on a non-standard hart line"
+
 source "Kconfig"

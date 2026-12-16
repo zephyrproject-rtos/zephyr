@@ -74,6 +74,7 @@
 			interrupts-extended = <&cpu0_intc 3>;
 			riscv,max-priority = <255>;
 			riscv,ndev = <1023>;
+			zephyr,m-mode-hart-irq = <3>;
 		};
 
 		syscon: syscon@f0100000 {

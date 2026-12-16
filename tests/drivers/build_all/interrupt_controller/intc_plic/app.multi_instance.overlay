@@ -22,6 +22,7 @@
 			#interrupt-cells = <0x02>;
 			riscv,max-priority = <7>;
 			riscv,ndev = <0x35>;
+			zephyr,m-mode-hart-irq = <8>;
 		};
 	};
 
