@@ -2705,6 +2705,42 @@ ZTEST(net_socket_tls, test_poll_tls_pollin)
 	k_sleep(TCP_TEARDOWN_TIMEOUT);
 }
 
+static void check_no_errqueue(int sock)
+{
+	int expected_err = IS_ENABLED(CONFIG_NET_SOCKETS_ZEROCOPY) ? EOPNOTSUPP : ENOPROTOOPT;
+	short revents;
+	int optval = 1;
+	int ret;
+
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_ZEROCOPY, &optval, sizeof(optval));
+	zassert_equal(ret, -1, "SO_ZEROCOPY accepted");
+	zassert_equal(errno, expected_err, "Unexpected errno %d", errno);
+
+	/* The error queue is always empty */
+	ret = zsock_recv(sock, &revents, sizeof(revents), ZSOCK_MSG_ERRQUEUE);
+	zassert_equal(ret, -1, "Error queue read did not fail");
+	zassert_equal(errno, EAGAIN, "Unexpected errno %d", errno);
+}
+
+ZTEST(net_socket_tls, test_no_errqueue)
+{
+	struct net_sockaddr_in6 addr6;
+	int sock;
+
+	prepare_sock_dtls_v6(MY_IPV6_ADDR, ANY_PORT, &sock, &addr6, NET_IPPROTO_DTLS_1_2);
+	check_no_errqueue(sock);
+	test_close(sock);
+
+	/* Nor have connections, and the sockets they are made on */
+	test_prepare_tls_connection(NET_AF_INET);
+	check_no_errqueue(c_sock);
+	check_no_errqueue(new_sock);
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
 ZTEST(net_socket_tls, test_poll_dtls_pollin)
 {
 	uint8_t rx_buf[sizeof(TEST_STR_SMALL) - 1];
