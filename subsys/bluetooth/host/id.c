@@ -1811,7 +1811,10 @@ int bt_id_reset_irk(uint8_t id, uint8_t *irk)
 		(void)memcpy(irk, new_irk, sizeof(new_irk));
 	}
 
-	atomic_clear_bit(bt_dev.flags, BT_DEV_RPA_VALID);
+	/* Only an RPA made from the replaced IRK is no longer valid */
+	if (bt_dev.rpa_id == id) {
+		atomic_clear_bit(bt_dev.flags, BT_DEV_RPA_VALID);
+	}
 
 #if defined(CONFIG_BT_RPA_SHARING)
 	bt_addr_copy(&bt_dev.rpa[id], BT_ADDR_NONE);
