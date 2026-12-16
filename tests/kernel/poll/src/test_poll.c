@@ -1109,6 +1109,98 @@ ZTEST(poll_api, test_poll_sem_reset_then_give)
 	k_thread_abort(waiter_tid);
 }
 
+#define ABORT_POLL_TIMEOUT_MS 500
+
+static struct k_sem abort_poll_sem;
+/* Static so that the aborted poller's event never points into a dead stack */
+static struct k_poll_event abort_poll_aborted_event;
+static struct k_poll_event abort_poll_waiter_event;
+static struct k_thread abort_poll_aborted_thread;
+static struct k_thread abort_poll_waiter_thread;
+static K_THREAD_STACK_DEFINE(abort_poll_aborted_stack, STACK_SIZE);
+static K_THREAD_STACK_DEFINE(abort_poll_waiter_stack, STACK_SIZE);
+static int abort_poll_waiter_rc;
+
+/* Poll the semaphore until aborted. */
+static void abort_poll_aborted_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	(void)k_poll(&abort_poll_aborted_event, 1, K_FOREVER);
+}
+
+/* Poll the semaphore and record the result. */
+static void abort_poll_waiter_entry(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	abort_poll_waiter_rc = k_poll(&abort_poll_waiter_event, 1,
+				      K_MSEC(ABORT_POLL_TIMEOUT_MS));
+}
+
+/* Wait until @p thread pends in k_poll(), i.e. after its events are registered. */
+static bool abort_poll_wait_pending(struct k_thread *thread)
+{
+	for (int i = 0; i < ABORT_POLL_TIMEOUT_MS; i++) {
+		if ((thread->base.thread_state & _THREAD_PENDING) != 0U) {
+			return true;
+		}
+		k_sleep(K_MSEC(1));
+	}
+
+	return false;
+}
+
+/**
+ * @brief Verify that an aborted poller does not consume a semaphore event
+ *
+ * @details
+ * Two threads poll the same semaphore. The higher priority one, whose event
+ * is first in the semaphore's poll event list, is aborted while pending in
+ * k_poll(), then the semaphore is given once. The remaining poller must
+ * return 0 rather than time out: aborting a thread must unregister its poll
+ * events, so that the give is not delivered to the dead thread.
+ *
+ * @ingroup kernel_poll_tests
+ *
+ * @see k_poll(), k_thread_abort(), k_sem_give()
+ */
+ZTEST(poll_api, test_poll_aborted_poller_does_not_consume_event)
+{
+	k_sem_init(&abort_poll_sem, 0, 1);
+	k_poll_event_init(&abort_poll_aborted_event, K_POLL_TYPE_SEM_AVAILABLE,
+			  K_POLL_MODE_NOTIFY_ONLY, &abort_poll_sem);
+	k_poll_event_init(&abort_poll_waiter_event, K_POLL_TYPE_SEM_AVAILABLE,
+			  K_POLL_MODE_NOTIFY_ONLY, &abort_poll_sem);
+	abort_poll_waiter_rc = -EINVAL;
+
+	(void)k_thread_create(&abort_poll_aborted_thread, abort_poll_aborted_stack,
+			      K_THREAD_STACK_SIZEOF(abort_poll_aborted_stack),
+			      abort_poll_aborted_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(1), 0,
+			      K_NO_WAIT);
+	(void)k_thread_create(&abort_poll_waiter_thread, abort_poll_waiter_stack,
+			      K_THREAD_STACK_SIZEOF(abort_poll_waiter_stack),
+			      abort_poll_waiter_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(2), 0,
+			      K_NO_WAIT);
+
+	zassert_true(abort_poll_wait_pending(&abort_poll_aborted_thread),
+		     "aborted thread did not pend in k_poll()");
+	zassert_true(abort_poll_wait_pending(&abort_poll_waiter_thread),
+		     "waiter did not pend in k_poll()");
+
+	k_thread_abort(&abort_poll_aborted_thread);
+
+	k_sem_give(&abort_poll_sem);
+
+	zassert_equal(k_thread_join(&abort_poll_waiter_thread, K_MSEC(2 * ABORT_POLL_TIMEOUT_MS)),
+		      0, "waiter did not exit");
+	zassert_equal(abort_poll_waiter_rc, 0, "waiter returned %d", abort_poll_waiter_rc);
+}
+
 static struct k_poll_signal signal;
 
 static void threadstate(void *p1, void *p2, void *p3)
