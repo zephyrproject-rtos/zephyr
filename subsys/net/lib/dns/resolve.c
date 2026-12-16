@@ -860,6 +860,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 	const struct net_in6_addr *addr6 = NULL;
 	const struct net_in_addr *addr4 = NULL;
 	struct net_if *iface;
+	uint32_t added = 0U;
 	int ret, count;
 	int free_slot;
 
@@ -958,6 +959,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 		}
 
 		ctx->servers[idx].source = source;
+		added |= BIT(idx);
 
 		addr = net_sad(&ctx->servers[idx].dns_server_addr);
 
@@ -1020,6 +1022,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 		}
 
 		ctx->servers[idx].source = source;
+		added |= BIT(idx);
 
 		memcpy(&ctx->servers[idx].dns_server_addr, servers_sa[i],
 		       servers_sa[i]->sa_family == NET_AF_INET6 ?
@@ -1109,7 +1112,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 		if (ret < 0) {
 			ret = -errno;
 			NET_ERR("Cannot get socket (%d)", ret);
-			goto fail;
+			goto fail_server;
 		}
 
 		ctx->servers[i].sock = ret;
@@ -1210,7 +1213,7 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 
 			NET_DBG("Cannot register dispatcher for %s (%d)",
 				ctx->servers[i].is_mdns ? "mDNS" : "DNS", ret);
-			goto fail;
+			goto fail_server;
 		}
 
 		if (IS_ENABLED(CONFIG_NET_MGMT_EVENT_INFO)) {
@@ -1245,7 +1248,28 @@ skip_event:
 	ctx->init_called++;
 	ctx->state = DNS_RESOLVE_CONTEXT_ACTIVE;
 	ctx->buf_timeout = DNS_BUF_TIMEOUT;
-	ret = 0;
+
+	return 0;
+
+fail_server:
+	if (ctx->servers[i].sock >= 0) {
+		ARRAY_FOR_EACH(ctx->fds, j) {
+			if (ctx->fds[j].fd == ctx->servers[i].sock) {
+				ctx->fds[j].fd = -1;
+				break;
+			}
+		}
+
+		zsock_close(ctx->servers[i].sock);
+		ctx->servers[i].sock = -1;
+	}
+
+	ARRAY_FOR_EACH(ctx->servers, j) {
+		if ((added & BIT(j)) != 0U && ctx->servers[j].sock < 0) {
+			ctx->servers[j].dns_server_addr.ss_family = 0;
+			ctx->servers[j].if_index = 0;
+		}
+	}
 
 fail:
 	return ret;
