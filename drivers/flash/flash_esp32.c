@@ -603,6 +603,13 @@ static int flash_esp32_write(const struct device *dev, off_t address, const void
 	}
 #endif
 
+#if !defined(CONFIG_MCUBOOT) && defined(CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION)
+	/* Encrypted RMW may call esp_mmu_map (mutex); not safe from an ISR. */
+	if (k_is_in_isr()) {
+		return -EWOULDBLOCK;
+	}
+#endif
+
 	flash_esp32_sem_take(dev);
 
 #ifdef CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION
@@ -640,6 +647,13 @@ static int flash_esp32_erase(const struct device *dev, off_t start, size_t len)
 #ifdef CONFIG_ESP_FLASH_PSRAM_STACK_HANDOFF
 	if (flash_esp32_stack_in_ext_ram()) {
 		return flash_esp32_handoff(dev, FLASH_OP_ERASE, start, NULL, len);
+	}
+#endif
+
+#if !defined(CONFIG_MCUBOOT) && defined(CONFIG_SOC_FAMILY_ESPRESSIF_FLASH_ENCRYPTION)
+	/* Encrypted RMW may call esp_mmu_map (mutex); not safe from an ISR. */
+	if (k_is_in_isr()) {
+		return -EWOULDBLOCK;
 	}
 #endif
 
