@@ -363,6 +363,10 @@ static int i2s_esp32_lp_check_config(const struct i2s_config *cfg)
 		return -EINVAL;
 	}
 
+	if (cfg->tdm.channel_disable_mask != 0U) {
+		return -EINVAL;
+	}
+
 	fmt = cfg->format & I2S_FMT_DATA_FORMAT_MASK;
 	if ((fmt == I2S_FMT_DATA_FORMAT_I2S) && (cfg->channels != 2U)) {
 		return -EINVAL;
