@@ -322,7 +322,7 @@ manifest:
       revision: 874544f2a8a0212a0cc12e5eea51a024fd3d93d1
       path: modules/lib/loramac-node
     - name: lvgl
-      revision: c9ffd4692de246eb911c7ba49b78a331b2c63c74
+      revision: 5d030c2abd872af3f3278ce45074f18f3cdc8880
       path: modules/lib/gui/lvgl
     - name: mbedtls
       revision: d050aa11d42a21906d099d4facbe771fadd14dcb
