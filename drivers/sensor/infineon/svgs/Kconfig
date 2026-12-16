@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+config SENSOR_INFINEON_SVGS
+	bool "Infineon Supply Voltage Glitch Sensor (SVGS) driver"
+	default y
+	depends on DT_HAS_INFINEON_SVGS_ENABLED
+	depends on MULTITHREADING
+	help
+	  Enable the Infineon Supply Voltage Glitch Sensor (SVGS) driver.
+	  The SVGS detects supply voltage glitches (e.g. fault-injection
+	  attacks) and exposes latched glitch events through the sensor API.
