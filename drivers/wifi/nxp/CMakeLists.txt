@@ -265,13 +265,13 @@ if(CONFIG_WIFI_NXP)
                            FILTER ".*\\.k_mem_slab_alloc|.*\\.k_mem_slab_free"
                            LOCATION ${QUICK_ACCESS_CODE_AREA} NOKEEP)
 
-      string(JOIN "" NXP_MEMPOOL_FILTER
+      string(JOIN "" NXP_KMALLOC_FILTER
              ".*\\.k_malloc|"
              ".*\\.k_free|"
              ".*\\.z_thread_malloc"
       )
-      zephyr_code_relocate(FILES ${ZEPHYR_BASE}/kernel/mempool.c
-                           FILTER "${NXP_MEMPOOL_FILTER}"
+      zephyr_code_relocate(FILES ${ZEPHYR_BASE}/kernel/kmalloc.c
+                           FILTER "${NXP_KMALLOC_FILTER}"
                            LOCATION ${QUICK_ACCESS_CODE_AREA} NOKEEP)
 
       string(JOIN "" NXP_MUTEX_FILTER

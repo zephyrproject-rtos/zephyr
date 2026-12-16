@@ -142,7 +142,7 @@ else()
   target_sources_ifdef(CONFIG_OBJ_CORE              kernel PRIVATE obj_core.c)
 
   if(${CONFIG_KERNEL_MEM_POOL})
-    target_sources(kernel PRIVATE mempool.c)
+    target_sources(kernel PRIVATE kmalloc.c)
 
     if(CONFIG_HEAP_MEM_POOL_IGNORE_MIN)
       set(final_heap_size ${CONFIG_HEAP_MEM_POOL_SIZE})
