@@ -226,12 +226,17 @@ static inline void rtio_executor_handle_oneshot(struct rtio_iodev_sqe *iodev_sqe
 
 		sqe_flags = curr->sqe.flags;
 
+		/* Free the sqe before its completion is produced. A consumer that is
+		 * woken by the completion may preempt this context, and has to be able
+		 * to acquire the sqe again for its next submission.
+		 */
+		rtio_sqe_pool_free(r->sqe_pool, curr);
+
 		if (FIELD_GET(RTIO_SQE_NO_RESPONSE, sqe_flags) == 0) {
 			/* Generate a result back to the client if need be.*/
 			rtio_cqe_submit(r, result, userdata, cqe_flags);
 		}
 
-		rtio_sqe_pool_free(r->sqe_pool, curr);
 		curr = next;
 
 		if (!is_ok) {
