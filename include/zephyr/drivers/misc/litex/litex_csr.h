@@ -43,7 +43,7 @@
  */
 static inline uint8_t litex_read8(mem_addr_t addr)
 {
-	return sys_read8(addr);
+	return sys_read32(addr);
 }
 
 /**
@@ -55,7 +55,7 @@ static inline uint8_t litex_read8(mem_addr_t addr)
  */
 static inline uint16_t litex_read16(mem_addr_t addr)
 {
-	return sys_read16(addr);
+	return sys_read32(addr);
 }
 
 /**
@@ -94,7 +94,7 @@ static inline uint64_t litex_read64(mem_addr_t addr)
  */
 static inline void litex_write8(uint8_t value, mem_addr_t addr)
 {
-	sys_write8(value, addr);
+	sys_write32(value, addr);
 }
 
 /**
@@ -105,7 +105,7 @@ static inline void litex_write8(uint8_t value, mem_addr_t addr)
  */
 static inline void litex_write16(uint16_t value, mem_addr_t addr)
 {
-	sys_write16(value, addr);
+	sys_write32(value, addr);
 }
 
 /**

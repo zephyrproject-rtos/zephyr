@@ -16,5 +16,5 @@ void sys_arch_reboot(int type)
 {
 	ARG_UNUSED(type);
 	/* SoC Reset on BIT(0)*/
-	sys_write8(BIT(0), LITEX_CTRL_RESET);
+	sys_write32(BIT(0), LITEX_CTRL_RESET);
 }
