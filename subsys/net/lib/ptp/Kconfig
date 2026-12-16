@@ -48,11 +48,12 @@ config PTP_INIT_PRIO
 
 config PTP_SERVICE_THREAD_PRIO
 	int "Priority of the PTP service thread"
-	default NUM_PREEMPT_PRIORITIES
+	default 1
 	help
 	  Set the priority of the PTP. This handler polls the sockets and checks
 	  timers, depending on received PTP messages or timeouts actions defined
 	  in the standard are taken. The value should be selected carefully.
+	  The value is a cooperative priority level passed to K_PRIO_COOP().
 
 config PTP_MSG_POLL_SIZE
 	int "Number of messages available for allocation"
