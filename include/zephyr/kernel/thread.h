@@ -364,6 +364,10 @@ struct k_thread {
 	/** resource pool */
 	struct k_heap *resource_pool;
 
+#ifdef CONFIG_THREAD_MALLOC_HEAP
+	struct sys_sync_heap *malloc_heap;
+#endif /* CONFIG_THREAD_MALLOC_HEAP */
+
 #if defined(CONFIG_THREAD_LOCAL_STORAGE)
 	/* Pointer to arch-specific TLS area */
 	uintptr_t tls;

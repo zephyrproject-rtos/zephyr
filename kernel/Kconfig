@@ -399,6 +399,13 @@ config NONZERO_SPINLOCK_SIZE
 	  non-zero size (such as if used in an array). It is automatically
 	  selected when using C++.
 
+config THREAD_MALLOC_HEAP
+	bool "Pointer for malloc heap in thread local storage (TLS)"
+	depends on THREAD_LOCAL_STORAGE
+	help
+	  Use thread local storage to store a pointer to the per-thread malloc
+	  heap.
+
 endmenu
 
 menu "Kernel Debugging and Metrics"
