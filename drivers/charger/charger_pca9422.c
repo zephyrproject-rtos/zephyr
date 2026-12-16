@@ -737,7 +737,7 @@ static DEVICE_API(charger, pca9422_charger_driver_api) = {
 		.vsys_reg_uv = DT_INST_PROP(inst, system_voltage_min_threshold_microvolt),         \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &pca9422_charger_init, NULL, &charger_pca9422_data_##inst,     \
+	DEVICE_DT_INST_DEFINE(inst, pca9422_charger_init, NULL, &charger_pca9422_data_##inst,      \
 			      &charger_pca9422_config_##inst, POST_KERNEL,                         \
 			      CONFIG_CHARGER_INIT_PRIORITY, &pca9422_charger_driver_api);
 
