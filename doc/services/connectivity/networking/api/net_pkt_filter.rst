@@ -280,6 +280,28 @@ once. ``npf_recv_rules`` is evaluated for each fragment, ``npf_ipv4_recv_rules``
 :c:macro:`NPF_IP_REASSEMBLED_MATCH` and :c:macro:`NPF_IP_REASSEMBLED_UNMATCH` tell the
 reassembled packet from the other ones.
 
+The conditions :c:macro:`NPF_IP_FRAGMENT_MATCH` and :c:macro:`NPF_IP_FRAGMENT_UNMATCH` tell
+the fragments from the other packets, which are the ones that were received in one piece and
+the reassembled ones. A rule in ``npf_ipv4_recv_rules`` or ``npf_ipv6_recv_rules`` with
+:c:macro:`NPF_IP_FRAGMENT_UNMATCH` therefore gets each packet once, whether it was fragmented
+or not, as the rules in ``npf_local_in_recv_rules`` do. The conditions look at the headers of
+the packet: at the more fragments flag and the fragment offset of an IPv4 packet, and for
+the fragment header of an IPv6 packet, also behind other extension headers.
+
+This example drops the fragments of IPv4 packets, for a device that only expects packets
+which fit into one frame:
+
+.. code-block:: c
+
+    static NPF_IP_FRAGMENT_MATCH(is_fragment);
+
+    static NPF_RULE(drop_fragments, NET_DROP, is_fragment);
+
+    void install_my_filter(void) {
+        npf_append_ipv4_recv_rule(&drop_fragments);
+        npf_append_ipv4_recv_rule(&npf_default_ok);
+    }
+
 API Reference
 *************
 

@@ -354,6 +354,9 @@ Libraries / Subsystems
     * The rules can tell the packets that the IP stack has reassembled from fragments from the
       other ones with the new conditions :c:macro:`NPF_IP_REASSEMBLED_MATCH` and
       :c:macro:`NPF_IP_REASSEMBLED_UNMATCH`.
+    * The rules can tell the fragments of an IP packet from the other packets with the new
+      conditions :c:macro:`NPF_IP_FRAGMENT_MATCH` and :c:macro:`NPF_IP_FRAGMENT_UNMATCH`, for
+      example to drop them or to get each packet once, whether it was fragmented or not.
 
     See :ref:`net_pkt_filter_interface`.
 
