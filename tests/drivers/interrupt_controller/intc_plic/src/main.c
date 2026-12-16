@@ -9,8 +9,19 @@
 
 uint32_t local_irq_to_reg_index(uint32_t local_irq);
 uint32_t local_irq_to_reg_offset(uint32_t local_irq);
+uint32_t plic_enable_reg_count(uint32_t nr_irqs);
 
 ZTEST_SUITE(intc_plic, NULL, NULL, NULL, NULL, NULL);
+
+ZTEST(intc_plic, test_enable_reg_count)
+{
+	zassert_equal(1U, plic_enable_reg_count(31U));
+	zassert_equal(1U, plic_enable_reg_count(32U));
+	zassert_equal(2U, plic_enable_reg_count(33U));
+
+	/* All 1024 IDs fit in one context's 0x80-byte enable bank. */
+	zassert_equal(32U, plic_enable_reg_count(1024U));
+}
 
 /* Test calculating the register index from a local IRQ number */
 ZTEST(intc_plic, test_local_irq_to_reg_index)
