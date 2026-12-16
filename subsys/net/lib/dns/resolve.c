@@ -453,10 +453,7 @@ static void dns_postprocess_server(struct dns_resolve_context *ctx, int idx)
 
 	if (addr->sa_family == NET_AF_INET) {
 		ctx->servers[idx].is_mdns = server_is_mdns(NET_AF_INET, addr);
-		if (!ctx->servers[idx].is_mdns) {
-			ctx->servers[idx].is_llmnr =
-				server_is_llmnr(NET_AF_INET, addr);
-		}
+		ctx->servers[idx].is_llmnr = server_is_llmnr(NET_AF_INET, addr);
 
 		if (net_sin(addr)->sin_port == 0U) {
 			if (IS_ENABLED(CONFIG_MDNS_RESOLVER) &&
@@ -501,10 +498,7 @@ static void dns_postprocess_server(struct dns_resolve_context *ctx, int idx)
 		}
 	} else {
 		ctx->servers[idx].is_mdns = server_is_mdns(NET_AF_INET6, addr);
-		if (!ctx->servers[idx].is_mdns) {
-			ctx->servers[idx].is_llmnr =
-				server_is_llmnr(NET_AF_INET6, addr);
-		}
+		ctx->servers[idx].is_llmnr = server_is_llmnr(NET_AF_INET6, addr);
 
 		if (net_sin6(addr)->sin6_port == 0U) {
 			if (IS_ENABLED(CONFIG_MDNS_RESOLVER) &&
@@ -881,6 +875,10 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 
 		ARRAY_FOR_EACH(ctx->servers, j) {
 			ctx->servers[j].sock = -1;
+
+			if (!ctx->servers[j].removing) {
+				ctx->servers[j].dns_server_addr.ss_family = 0;
+			}
 		}
 
 		ARRAY_FOR_EACH(ctx->fds, j) {
@@ -1302,21 +1300,24 @@ int dns_resolve_init_with_svc(struct dns_resolve_context *ctx, const char *serve
 			ctx->queries[i].ctx = ctx;
 			k_work_init_delayable(&ctx->queries[i].timer, query_timeout);
 		}
-	} else if (ctx->init_called == 0) {
-		/* Reopened after a close: the queries and the lock stay as they
-		 * are, a query's work item may still be queued.
-		 */
-		(void)memset(ctx->servers, 0, sizeof(ctx->servers));
-		(void)memset(ctx->fds, 0, sizeof(ctx->fds));
-#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
-		ctx->pkt_fw_cb = NULL;
-#endif
 	}
 
 	k_mutex_lock(&ctx->lock, K_FOREVER);
+
+	if (ctx->state == DNS_RESOLVE_CONTEXT_INACTIVE) {
+		ARRAY_FOR_EACH(ctx->servers, i) {
+			if (ctx->servers[i].removing) {
+				NET_DBG("DNS server %zu is still being removed", i);
+				ret = -EBUSY;
+				goto unlock;
+			}
+		}
+	}
+
 	ret = dns_resolve_init_locked(ctx, servers, servers_sa, svc, port,
 				      interfaces, true, DNS_SOURCE_UNKNOWN);
 
+unlock:
 	k_mutex_unlock(&ctx->lock);
 	k_mutex_unlock(&lock);
 

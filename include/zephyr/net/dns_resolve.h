@@ -721,7 +721,9 @@ struct mdns_responder_context {
  * is NULL terminated. Port numbers are optional in struct net_sockaddr, the
  * default will be used if set to 0.
  *
- * @return 0 if ok, <0 if error.
+ * @return 0 if ok, <0 if error. -EBUSY if another thread is still removing a
+ * server from the context, which is not open. The caller can then try again
+ * later.
  */
 int dns_resolve_init(struct dns_resolve_context *ctx,
 		     const char *dns_servers_str[],
@@ -732,7 +734,8 @@ int dns_resolve_init(struct dns_resolve_context *ctx,
  *
  * @param ctx DNS context.
  *
- * @return 0 if ok, <0 if error.
+ * @return 0 if ok, <0 if error. With CONFIG_DNS_SERVER_IP_ADDRESSES, see
+ * dns_resolve_init() for -EBUSY.
  */
 int dns_resolve_init_default(struct dns_resolve_context *ctx);
 
@@ -741,6 +744,8 @@ int dns_resolve_init_default(struct dns_resolve_context *ctx);
  *
  * @details This releases DNS resolving context and marks the context unusable.
  * Caller must call the dns_resolve_init() again to make context usable.
+ * This function does not wait for another thread that is removing servers from
+ * the context. The context variable must stay valid until that thread is done.
  *
  * @param ctx DNS context
  *
