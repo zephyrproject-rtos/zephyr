@@ -276,7 +276,7 @@ static size_t process_request(int32_t version, const char *community, uint8_t pd
 				&req_start);
 
 	memset(rsp_buf, 0xEE, sizeof(rsp_buf));
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, sizeof(rsp_buf),
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, sizeof(rsp_buf),
 				       rsp_start);
 	zassert_true(rsp_len == 0 || *rsp_start + rsp_len <= sizeof(rsp_buf));
 

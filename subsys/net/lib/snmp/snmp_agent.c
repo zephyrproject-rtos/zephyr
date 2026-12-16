@@ -1038,11 +1038,14 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 	return end - start;
 }
 
-size_t snmp_process_message(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_size,
-			    size_t *out_start)
+size_t snmp_process_message(const struct net_sockaddr *src, const uint8_t *in, size_t in_len,
+			    uint8_t *out, size_t out_size, size_t *out_start)
 {
 	struct snmp_ber_reader outer, msg;
 	int32_t version;
+
+	/* No decision depends on the source address yet */
+	ARG_UNUSED(src);
 
 	snmp_stats.in_pkts++;
 

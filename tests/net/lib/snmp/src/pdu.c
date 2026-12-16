@@ -179,7 +179,8 @@ ZTEST(snmp_pdu, test_getbulk_truncated)
 				ARRAY_SIZE(vbs), &req_start);
 
 	/* A buffer for about four bindings yields a shorter, valid answer */
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, 120, &rsp_start);
+	rsp_len =
+		snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, 120, &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
 	zassert_equal(rsp->error_status, SNMP_ERR_NO_ERROR);
@@ -212,14 +213,14 @@ ZTEST(snmp_pdu, test_getbulk_non_repeaters_truncated)
 	vbs[10] = (struct req_vb){d0, ARRAY_SIZE(d0), {0}};
 	req_len = build_request(V2C, "public", SNMP_BER_TAG_GET_BULK_REQUEST, ARRAY_SIZE(vbs), 0,
 				vbs, ARRAY_SIZE(vbs), &req_start);
-	full_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, sizeof(rsp_buf),
-					&rsp_start);
+	full_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf,
+					sizeof(rsp_buf), &rsp_start);
 	rsp = parse_response(&rsp_buf[rsp_start], full_len);
 	expect_ok(rsp, ARRAY_SIZE(vbs));
 
 	/* Every size at which some of them are missing */
 	for (size_t size = full_len / 2; size < full_len; size++) {
-		rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, size,
+		rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, size,
 					       &rsp_start);
 		zassert_true(rsp_len > 0);
 		rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
@@ -240,7 +241,7 @@ ZTEST(snmp_pdu, test_getbulk_non_repeaters_truncated)
 	test_set_get_mode(TEST_GET_EIO);
 
 	for (size_t size = req_len; size <= full_len; size++) {
-		rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, size,
+		rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, size,
 					       &rsp_start);
 		zassert_true(rsp_len > 0);
 		rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
@@ -265,7 +266,8 @@ ZTEST(snmp_pdu, test_too_big)
 
 	req_len = build_request(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs),
 				&req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
+				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
 	expect_error(rsp, SNMP_ERR_TOO_BIG, 0);
@@ -273,14 +275,15 @@ ZTEST(snmp_pdu, test_too_big)
 
 	req_len = build_request(V1, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs),
 				&req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
+				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
 	expect_error(rsp, SNMP_ERR_TOO_BIG, 0);
 	expect_echo(rsp, vbs, ARRAY_SIZE(vbs));
 
 	/* Not even the echo fits: nothing is sent */
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len - 1,
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len - 1,
 				       &rsp_start);
 	zassert_equal(rsp_len, 0);
 }
@@ -308,14 +311,16 @@ ZTEST(snmp_pdu, test_too_big_after_error)
 	vbs[16] = (struct req_vb){e0, ARRAY_SIZE(e0), {0}};
 	req_len = build_request(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs),
 				&req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
+				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
 	expect_error(rsp, SNMP_ERR_TOO_BIG, 0);
 
 	/* The getter of the last one fails */
 	test_set_get_mode(TEST_GET_EIO);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
+				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
 	expect_error(rsp, SNMP_ERR_GEN_ERR, 17);
@@ -325,7 +330,8 @@ ZTEST(snmp_pdu, test_too_big_after_error)
 	vbs[16] = (struct req_vb){e, ARRAY_SIZE(e), {0}};
 	req_len = build_request(V2C, "public", SNMP_BER_TAG_GET_NEXT_REQUEST, 0, 0, vbs,
 				ARRAY_SIZE(vbs), &req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
+				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
 	expect_error(rsp, SNMP_ERR_GEN_ERR, 17);
@@ -336,7 +342,8 @@ ZTEST(snmp_pdu, test_too_big_after_error)
 	vbs[16] = (struct req_vb){missing, ARRAY_SIZE(missing), {0}};
 	req_len = build_request(V1, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs),
 				&req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
+				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
 	expect_error(rsp, SNMP_ERR_NO_SUCH_NAME, 17);
@@ -358,7 +365,8 @@ ZTEST(snmp_pdu, test_error_response_exact_fit)
 
 	req_len = build_request(V1, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs),
 				&req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
+				       &rsp_start);
 	zassert_equal(rsp_len, req_len, "Response of %zu bytes for a %zu byte request", rsp_len,
 		      req_len);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
@@ -371,7 +379,7 @@ ZTEST(snmp_pdu, test_error_response_exact_fit)
 
 		req_len = build_request(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, set_c,
 					ARRAY_SIZE(set_c), &req_start);
-		rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len,
+		rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
 					       &rsp_start);
 		zassert_equal(rsp_len, req_len);
 		zassert_equal(test_c_value(), 9);
@@ -393,7 +401,7 @@ ZTEST(snmp_pdu, test_error_response_too_big)
 
 	req_len = build_request(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs),
 				&req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len - 1,
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len - 1,
 				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
@@ -402,19 +410,20 @@ ZTEST(snmp_pdu, test_error_response_too_big)
 
 	req_len = build_request(V1, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, vbs, ARRAY_SIZE(vbs),
 				&req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len - 1,
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len - 1,
 				       &rsp_start);
 	zassert_equal(rsp_len, 0);
 
 	/* The genErr of this GETBULK is sent where it fits */
 	req_len = build_request(V2C, "public", SNMP_BER_TAG_GET_BULK_REQUEST, 0, 2, next_d,
 				ARRAY_SIZE(next_d), &req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len,
+				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
 	expect_error(rsp, SNMP_ERR_GEN_ERR, 1);
 
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len - 1,
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len - 1,
 				       &rsp_start);
 	zassert_equal(rsp_len, 0);
 }
@@ -514,35 +523,35 @@ ZTEST(snmp_pdu, test_exact_fit_many_bindings)
 
 	/* Without an error: noSuchObject for every binding */
 	len = build_many(req, V2C, SNMP_BER_TAG_GET_REQUEST, 0, 0, NULL, 0, &start);
-	rsp_len = snmp_process_message(&req[start], len, out, len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req[start], len, out, len, &rsp_start);
 	zassert_equal(rsp_len, len);
 	expect_many(&out[rsp_start], rsp_len, SNMP_ERR_NO_ERROR, 0, MANY_BINDINGS);
-	rsp_len = snmp_process_message(&req[start], len, out, len - 1, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req[start], len, out, len - 1, &rsp_start);
 	expect_many(&out[rsp_start], rsp_len, SNMP_ERR_TOO_BIG, 0, 0);
 
 	/* The bindings repeated with the index of the first one */
 	len = build_many(req, V1, SNMP_BER_TAG_GET_REQUEST, 0, 0, NULL, 0, &start);
-	rsp_len = snmp_process_message(&req[start], len, out, len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req[start], len, out, len, &rsp_start);
 	zassert_equal(rsp_len, len);
 	expect_many(&out[rsp_start], rsp_len, SNMP_ERR_NO_SUCH_NAME, 1, MANY_BINDINGS);
-	zassert_equal(snmp_process_message(&req[start], len, out, len - 1, &rsp_start), 0);
+	zassert_equal(snmp_process_message(NULL, &req[start], len, out, len - 1, &rsp_start), 0);
 
 	test_set_get_mode(TEST_GET_EIO);
 
 	len = build_many(req, V2C, SNMP_BER_TAG_GET_BULK_REQUEST, 1, 1, OID(TEST_OID_D, 0),
 			 OID_LEN(TEST_OID_D, 0), &start);
-	rsp_len = snmp_process_message(&req[start], len, out, len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req[start], len, out, len, &rsp_start);
 	zassert_equal(rsp_len, len);
 	expect_many(&out[rsp_start], rsp_len, SNMP_ERR_GEN_ERR, 1, MANY_BINDINGS);
-	zassert_equal(snmp_process_message(&req[start], len, out, len - 1, &rsp_start), 0);
+	zassert_equal(snmp_process_message(NULL, &req[start], len, out, len - 1, &rsp_start), 0);
 
 	/* The index of the last binding takes a byte more than the request has */
 	len = build_many(req, V2C, SNMP_BER_TAG_GET_REQUEST, 0, MANY_BINDINGS, OID(TEST_OID_E, 0),
 			 OID_LEN(TEST_OID_E, 0), &start);
-	rsp_len = snmp_process_message(&req[start], len, out, len + 1, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req[start], len, out, len + 1, &rsp_start);
 	zassert_equal(rsp_len, len + 1);
 	expect_many(&out[rsp_start], rsp_len, SNMP_ERR_GEN_ERR, MANY_BINDINGS, MANY_BINDINGS);
-	rsp_len = snmp_process_message(&req[start], len, out, len, &rsp_start);
+	rsp_len = snmp_process_message(NULL, &req[start], len, out, len, &rsp_start);
 	expect_many(&out[rsp_start], rsp_len, SNMP_ERR_TOO_BIG, 0, 0);
 }
 
@@ -633,7 +642,7 @@ ZTEST(snmp_pdu, test_set_wrong_encoding)
 	zassert_equal(request[vbs_off], SNMP_BER_TAG_SEQUENCE);
 	zassert_equal(vbs_off + vbs_len, sizeof(request));
 
-	rsp_len = snmp_process_message(request, sizeof(request), rsp_buf, sizeof(rsp_buf),
+	rsp_len = snmp_process_message(NULL, request, sizeof(request), rsp_buf, sizeof(rsp_buf),
 				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
@@ -645,7 +654,7 @@ ZTEST(snmp_pdu, test_set_wrong_encoding)
 	/* SNMPv1 reports it as badValue */
 	memcpy(req_buf, request, sizeof(request));
 	req_buf[4] = V1;
-	rsp_len = snmp_process_message(req_buf, sizeof(request), rsp_buf, sizeof(rsp_buf),
+	rsp_len = snmp_process_message(NULL, req_buf, sizeof(request), rsp_buf, sizeof(rsp_buf),
 				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
@@ -777,7 +786,7 @@ ZTEST(snmp_pdu, test_set_two_phase)
 	 */
 	req_len = build_request(V2C, "private", SNMP_BER_TAG_SET_REQUEST, 0, 0, set_c,
 				ARRAY_SIZE(set_c), &req_start);
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len - 1,
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len - 1,
 				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);
@@ -806,11 +815,12 @@ ZTEST(snmp_pdu, test_trailing_octets)
 	uint32_t parse_errs = snmp_stats.in_asn_parse_errs;
 	size_t rsp_start, rsp_len;
 
-	rsp_len = snmp_process_message(plain, sizeof(plain), rsp_buf, sizeof(rsp_buf), &rsp_start);
+	rsp_len = snmp_process_message(NULL, plain, sizeof(plain), rsp_buf, sizeof(rsp_buf),
+				       &rsp_start);
 	zassert_true(rsp_len > 0);
 
 	for (size_t i = 0; i < ARRAY_SIZE(trailing); i++) {
-		rsp_len = snmp_process_message(trailing[i], sizeof(trailing[i]), rsp_buf,
+		rsp_len = snmp_process_message(NULL, trailing[i], sizeof(trailing[i]), rsp_buf,
 					       sizeof(rsp_buf), &rsp_start);
 		zassert_equal(rsp_len, 0, "Message %zu is answered", i);
 	}
@@ -842,8 +852,8 @@ ZTEST(snmp_pdu, test_malformed_bindings)
 	zassert_equal(req_buf[req_start + req_len - 11], SNMP_BER_TAG_OID,
 		      "Test assumes the last binding's name starts 11 bytes from the end");
 	req_buf[req_start + req_len - 11] = SNMP_BER_TAG_OCTET_STRING;
-	zassert_equal(snmp_process_message(&req_buf[req_start], req_len, rsp_buf, sizeof(rsp_buf),
-					   &rsp_start),
+	zassert_equal(snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf,
+					   sizeof(rsp_buf), &rsp_start),
 		      0);
 
 	/* A name that is no identifier of SNMP */
@@ -851,8 +861,8 @@ ZTEST(snmp_pdu, test_malformed_bindings)
 				 ARRAY_SIZE(illegal)));
 
 	/* Trailing bytes inside a binding */
-	zassert_equal(snmp_process_message(trailing, sizeof(trailing), rsp_buf, sizeof(rsp_buf),
-					   &rsp_start),
+	zassert_equal(snmp_process_message(NULL, trailing, sizeof(trailing), rsp_buf,
+					   sizeof(rsp_buf), &rsp_start),
 		      0);
 
 	/* The same request without the extra byte is answered */
@@ -1059,7 +1069,7 @@ static const struct response *set_tagged(uint8_t tag, const char *content, const
 		      "Test assumes the value is the last thing in the request");
 	req_buf[req_start + req_len - value_len] = tag;
 
-	rsp_len = snmp_process_message(&req_buf[req_start], req_len, rsp_buf, sizeof(rsp_buf),
+	rsp_len = snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, sizeof(rsp_buf),
 				       &rsp_start);
 	zassert_true(rsp_len > 0);
 
@@ -1352,13 +1362,14 @@ ZTEST(snmp_pdu, test_dropped_messages)
 	static const uint8_t not_a_sequence[] = {0x04, 0x01, 0x00};
 	size_t req_start, req_len, rsp_start;
 
-	zassert_equal(snmp_process_message(garbage, sizeof(garbage), rsp_buf, sizeof(rsp_buf),
+	zassert_equal(snmp_process_message(NULL, garbage, sizeof(garbage), rsp_buf, sizeof(rsp_buf),
 					   &rsp_start),
 		      0);
-	zassert_equal(snmp_process_message(not_a_sequence, sizeof(not_a_sequence), rsp_buf,
+	zassert_equal(snmp_process_message(NULL, not_a_sequence, sizeof(not_a_sequence), rsp_buf,
 					   sizeof(rsp_buf), &rsp_start),
 		      0);
-	zassert_equal(snmp_process_message(garbage, 0, rsp_buf, sizeof(rsp_buf), &rsp_start), 0);
+	zassert_equal(snmp_process_message(NULL, garbage, 0, rsp_buf, sizeof(rsp_buf), &rsp_start),
+		      0);
 
 	/* Unsupported version */
 	zassert_is_null(
@@ -1379,7 +1390,7 @@ ZTEST(snmp_pdu, test_dropped_messages)
 	/* A truncated request is dropped rather than answered partially */
 	req_len = build_request(V2C, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get_a,
 				ARRAY_SIZE(get_a), &req_start);
-	zassert_equal(snmp_process_message(&req_buf[req_start], req_len - 1, rsp_buf,
+	zassert_equal(snmp_process_message(NULL, &req_buf[req_start], req_len - 1, rsp_buf,
 					   sizeof(rsp_buf), &rsp_start),
 		      0);
 }

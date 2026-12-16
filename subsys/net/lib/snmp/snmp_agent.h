@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <zephyr/net/net_ip.h>
+
 #include "snmp_ber.h"
 
 /* Error status values of the response PDU, RFC 3416 section 3. */
@@ -79,15 +81,17 @@ int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, ui
 		     size_t out_size, size_t head, size_t *start, size_t *end);
 
 /*
- * Process one received message and build the response in out. Returns the
+ * Process one received message and build the response in out. src is the
+ * address the message came from, a struct net_sockaddr_in or
+ * net_sockaddr_in6 by its family, or NULL when it is not known. Returns the
  * length of the response, which starts at out[*out_start], or 0 when the
  * message is dropped: malformed, unsupported version, unknown community, a
  * PDU type the agent does not answer or a response that cannot fit. Not
  * reentrant: the identifiers of the request being processed are kept in
  * static memory.
  */
-size_t snmp_process_message(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_size,
-			    size_t *out_start);
+size_t snmp_process_message(const struct net_sockaddr *src, const uint8_t *in, size_t in_len,
+			    uint8_t *out, size_t out_size, size_t *out_start);
 
 /*
  * Counters of the snmp group of RFC 3418 and of the SNMP-MPD-MIB of RFC 3412,

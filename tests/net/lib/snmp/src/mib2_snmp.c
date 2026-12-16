@@ -217,7 +217,7 @@ ZTEST(snmp_mib2_snmp, test_counters)
 	zassert_is_null(
 		exchange(2, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get_a, ARRAY_SIZE(get_a)));
 	/* Undecodable, and a version 1 request carrying a Counter64 */
-	zassert_equal(snmp_process_message(garbage, sizeof(garbage), rsp_buf, sizeof(rsp_buf),
+	zassert_equal(snmp_process_message(NULL, garbage, sizeof(garbage), rsp_buf, sizeof(rsp_buf),
 					   &rsp_start),
 		      0);
 	zassert_is_null(exchange(V1, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, carries,
@@ -235,14 +235,14 @@ ZTEST(snmp_mib2_snmp, test_counters)
 	/* A version 1 error response that cannot carry its bindings */
 	req_len = build_request(V1, "public", SNMP_BER_TAG_GET_REQUEST, 0, 0, get_a,
 				ARRAY_SIZE(get_a), &req_start);
-	zassert_equal(snmp_process_message(&req_buf[req_start], req_len, rsp_buf, req_len - 1,
+	zassert_equal(snmp_process_message(NULL, &req_buf[req_start], req_len, rsp_buf, req_len - 1,
 					   &rsp_start),
 		      0);
 
 	/* PDU types the agent does not answer are no parse errors, but PDUs no
 	 * application handles
 	 */
-	zassert_equal(snmp_process_message(trap_v1, sizeof(trap_v1), rsp_buf, sizeof(rsp_buf),
+	zassert_equal(snmp_process_message(NULL, trap_v1, sizeof(trap_v1), rsp_buf, sizeof(rsp_buf),
 					   &rsp_start),
 		      0);
 	zassert_is_null(
@@ -259,8 +259,8 @@ ZTEST(snmp_mib2_snmp, test_counters)
 	/* What is no PDU at all is a parse error: a NULL, a tag after the PDU
 	 * types and a response followed by more octets
 	 */
-	zassert_equal(snmp_process_message(not_a_pdu, sizeof(not_a_pdu), rsp_buf, sizeof(rsp_buf),
-					   &rsp_start),
+	zassert_equal(snmp_process_message(NULL, not_a_pdu, sizeof(not_a_pdu), rsp_buf,
+					   sizeof(rsp_buf), &rsp_start),
 		      0);
 	zassert_is_null(exchange(V2C, "public", SNMP_BER_TAG_REPORT + 1U, 0, 0, get_a,
 				 ARRAY_SIZE(get_a)));
@@ -271,7 +271,7 @@ ZTEST(snmp_mib2_snmp, test_counters)
 	trailed[1] += 2U;
 	trailed[req_len] = 0xDE;
 	trailed[req_len + 1U] = 0xAD;
-	zassert_equal(snmp_process_message(trailed, req_len + 2U, rsp_buf, sizeof(rsp_buf),
+	zassert_equal(snmp_process_message(NULL, trailed, req_len + 2U, rsp_buf, sizeof(rsp_buf),
 					   &rsp_start),
 		      0);
 

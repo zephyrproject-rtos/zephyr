@@ -310,7 +310,7 @@ ZTEST(snmp_mib2_system, test_string_content)
 	get_display_string(OID(SYS_NAME, 0), OID_LEN(SYS_NAME, 0), buf, sizeof(buf));
 	zassert_str_equal(buf, "line\r");
 
-	rsp_len = snmp_process_message(set_nul, sizeof(set_nul), rsp_buf, sizeof(rsp_buf),
+	rsp_len = snmp_process_message(NULL, set_nul, sizeof(set_nul), rsp_buf, sizeof(rsp_buf),
 				       &rsp_start);
 	zassert_true(rsp_len > 0);
 	rsp = parse_response(&rsp_buf[rsp_start], rsp_len);

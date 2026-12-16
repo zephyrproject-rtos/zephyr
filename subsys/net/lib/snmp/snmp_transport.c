@@ -194,6 +194,29 @@ static ssize_t receive(int sock, struct net_msghdr *msg, bool *has_pktinfo)
 			      ZSOCK_MSG_DONTWAIT, msg->msg_name, &msg->msg_namelen);
 }
 
+/* The address a message came from, or NULL unless the receive reported a
+ * complete one of a family the agent has a socket for.
+ */
+static const struct net_sockaddr *sender(const struct net_sockaddr_storage *addr,
+					 net_socklen_t addrlen)
+{
+	size_t len = 0U;
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && addr->ss_family == NET_AF_INET) {
+		len = sizeof(struct net_sockaddr_in);
+	} else if (IS_ENABLED(CONFIG_NET_IPV6) && addr->ss_family == NET_AF_INET6) {
+		len = sizeof(struct net_sockaddr_in6);
+	} else {
+		/* Not known */
+	}
+
+	if (len == 0U || addrlen < len) {
+		return NULL;
+	}
+
+	return (const struct net_sockaddr *)addr;
+}
+
 static void snmp_service_handler(struct net_socket_service_event *pev)
 {
 	/* Static: only the socket service thread gets here. The receive buffer
@@ -203,7 +226,9 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 	static uint8_t rx_buf[CONFIG_SNMP_MAX_MSG_SIZE + 1];
 	static uint8_t tx_buf[CONFIG_SNMP_MAX_MSG_SIZE];
 	struct zsock_pollfd *pfd = &pev->event;
-	struct net_sockaddr_storage addr, local;
+	/* Zeroed: a receive that reports no address leaves no stale one */
+	struct net_sockaddr_storage addr = {0};
+	struct net_sockaddr_storage local;
 	/* The stack places the packet information in the first zeroed slot and
 	 * reads back whatever headers it finds, so the buffer must start out
 	 * clear and be aligned for struct net_cmsghdr.
@@ -287,8 +312,8 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 
 	local_address_from_cmsg(&msg, &local);
 
-	rsp_len =
-		snmp_process_message(rx_buf, (size_t)received, tx_buf, sizeof(tx_buf), &rsp_start);
+	rsp_len = snmp_process_message(sender(&addr, msg.msg_namelen), rx_buf, (size_t)received,
+				       tx_buf, sizeof(tx_buf), &rsp_start);
 	if (rsp_len == 0U) {
 		return;
 	}
