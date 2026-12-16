@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+# SPDX-License-Identifier: Apache-2.0
+
+config MBOX_IRQ_DOORBELL
+	bool "Software-pended interrupt doorbell MBOX driver"
+	default y
+	depends on DT_HAS_ZEPHYR_MBOX_IRQ_DOORBELL_ENABLED
+	depends on ARCH_HAS_IRQ_PENDING_OPS
+	help
+	  Signal-only mailbox that sets interrupts pending, for operating
+	  systems on different cores sharing one interrupt controller.
