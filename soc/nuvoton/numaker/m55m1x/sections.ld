@@ -12,7 +12,7 @@
   *(".dtcm_noinit.*")
   *(".kernel_noinit.*")
   *(".noinit.*kernel/init.*")
-  *(".noinit.*kernel/mempool.*")
+  *(".noinit.*kheap_buf__system_heap*")
   __dtcm_noinit_end = .;
  } > DTCM
 #endif
