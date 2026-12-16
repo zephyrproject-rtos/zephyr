@@ -39,6 +39,13 @@ static char read_community[CONFIG_SNMP_COMMUNITY_MAX_LEN + 1] = CONFIG_SNMP_COMM
 static char write_community[CONFIG_SNMP_COMMUNITY_MAX_LEN + 1] = CONFIG_SNMP_COMMUNITY_WRITE;
 static K_MUTEX_DEFINE(community_lock);
 
+static const struct snmp_principal read_principal = {
+	.security_name = SNMP_SECURITY_NAME_READ,
+};
+static const struct snmp_principal write_principal = {
+	.security_name = SNMP_SECURITY_NAME_WRITE,
+};
+
 /*
  * Identifiers of the request being processed: the name of the binding at hand
  * and, with it, either the instance that follows it or an OID value to set.
@@ -93,23 +100,30 @@ static bool community_matches(const char *expected, const uint8_t *community, si
 	return memcmp(expected, community, len) == 0;
 }
 
-static enum snmp_access community_access(const uint8_t *community, size_t len)
+/* The principal a community maps to, or NULL for an unknown community. */
+static const struct snmp_principal *community_principal(const uint8_t *community, size_t len)
 {
-	enum snmp_access access = SNMP_ACCESS_NONE;
+	const struct snmp_principal *principal = NULL;
 
 	k_mutex_lock(&community_lock, K_FOREVER);
 
 	if (community_matches(write_community, community, len)) {
-		access = SNMP_ACCESS_WRITE;
+		principal = &write_principal;
 	} else if (community_matches(read_community, community, len)) {
-		access = SNMP_ACCESS_READ;
+		principal = &read_principal;
 	} else {
-		/* No access */
+		/* Unknown */
 	}
 
 	k_mutex_unlock(&community_lock);
 
-	return access;
+	return principal;
+}
+
+/* Whether the principal may write: the write community's only. */
+static bool may_write(const struct snmp_principal *principal)
+{
+	return strcmp(principal->security_name, SNMP_SECURITY_NAME_WRITE) == 0;
 }
 
 /*
@@ -854,8 +868,8 @@ static size_t bindings_start(const struct snmp_request *req, size_t head, int32_
 	return (room > used) ? head - (room - used) : head;
 }
 
-int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, uint8_t *out,
-		     size_t out_size, size_t head, size_t *start, size_t *end)
+int snmp_pdu_respond(const struct snmp_request *req, const struct snmp_principal *principal,
+		     uint8_t *out, size_t out_size, size_t head, size_t *start, size_t *end)
 {
 	struct snmp_status status;
 	struct snmp_ber_writer w;
@@ -881,7 +895,7 @@ int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, ui
 		status = process_getbulk(req, &w);
 		break;
 	case SNMP_BER_TAG_SET_REQUEST:
-		if (access != SNMP_ACCESS_WRITE || !IS_ENABLED(CONFIG_SNMP_SET_ENABLE)) {
+		if (!may_write(principal) || !IS_ENABLED(CONFIG_SNMP_SET_ENABLE)) {
 			/* RFC 3413 3.2 step 5: the sender has no write view. */
 			snmp_stats.in_bad_community_uses++;
 			status = (struct snmp_status){SNMP_ERR_AUTHORIZATION_ERROR, 0};
@@ -961,14 +975,14 @@ int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, ui
 	return 0;
 }
 
-/* A version 1 or 2c message: the community string selects the access. */
+/* A version 1 or 2c message: the community string selects the principal. */
 static size_t process_community_message(struct snmp_ber_reader *msg, int32_t version, uint8_t *out,
 					size_t out_size, size_t *out_start)
 {
 	struct snmp_request req = {.version = version};
 	const uint8_t *community;
+	const struct snmp_principal *principal;
 	size_t community_len;
-	enum snmp_access access;
 	size_t head, start, end;
 	int ret;
 
@@ -981,8 +995,8 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 	/* RFC 1157 section 4.1: the community is checked before the PDU is
 	 * parsed, so nothing a sender without one supplies is decoded further.
 	 */
-	access = community_access(community, community_len);
-	if (access == SNMP_ACCESS_NONE) {
+	principal = community_principal(community, community_len);
+	if (principal == NULL) {
 		snmp_stats.in_bad_community_names++;
 		LOG_DBG("Dropping message with unknown community");
 		if (IS_ENABLED(CONFIG_SNMP_NOTIFICATIONS)) {
@@ -1014,7 +1028,7 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 		return 0U;
 	}
 
-	if (snmp_pdu_respond(&req, access, out, out_size, head, &start, &end) != 0) {
+	if (snmp_pdu_respond(&req, principal, out, out_size, head, &start, &end) != 0) {
 		return 0U;
 	}
 

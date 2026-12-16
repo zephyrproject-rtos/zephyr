@@ -35,11 +35,17 @@
 #define SNMP_ERR_NOT_WRITABLE         17
 #define SNMP_ERR_INCONSISTENT_NAME    18
 
-/* What the sender of a request may do. */
-enum snmp_access {
-	SNMP_ACCESS_NONE,
-	SNMP_ACCESS_READ,
-	SNMP_ACCESS_WRITE,
+/* The security names of the read and the write community. */
+#define SNMP_SECURITY_NAME_READ  "read"
+#define SNMP_SECURITY_NAME_WRITE "write"
+
+/*
+ * On whose behalf a request is processed, the principal of RFC 3411. Its
+ * securityName, which the community of the request maps to, decides what
+ * the request may access.
+ */
+struct snmp_principal {
+	const char *security_name;
 };
 
 /* Fields of a parsed request PDU; the varbinds reader spans the list content. */
@@ -69,16 +75,16 @@ int snmp_pdu_parse(struct snmp_ber_reader *msg, struct snmp_request *req);
 size_t snmp_pdu_head_size(const struct snmp_request *req, size_t out_size);
 
 /*
- * Process a request with the access its sender has and encode the response
- * PDU. The bindings are written from out[head] on, or earlier by what the
- * error index takes less than snmp_pdu_head_size() has room for, and the
- * PDU's headers are prepended to them, so head leaves room for
+ * Process a request on behalf of a principal and encode the response PDU.
+ * The bindings are written from out[head] on, or earlier by what the error
+ * index takes less than snmp_pdu_head_size() has room for, and the PDU's
+ * headers are prepended to them, so head leaves room for
  * snmp_pdu_head_size() and for whatever the caller wraps the PDU in. Returns
  * 0 with the PDU in out[*start] to out[*end - 1], -EMSGSIZE when no response
  * fits, or -ENOTSUP for a PDU type that snmp_pdu_parse() does not accept.
  */
-int snmp_pdu_respond(const struct snmp_request *req, enum snmp_access access, uint8_t *out,
-		     size_t out_size, size_t head, size_t *start, size_t *end);
+int snmp_pdu_respond(const struct snmp_request *req, const struct snmp_principal *principal,
+		     uint8_t *out, size_t out_size, size_t head, size_t *start, size_t *end);
 
 /*
  * Process one received message and build the response in out. src is the
