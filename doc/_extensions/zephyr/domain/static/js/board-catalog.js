@@ -239,11 +239,10 @@ function setupHWCapabilitiesField() {
 
   const tagCounts = Array.from(document.querySelectorAll(".board-card")).reduce((acc, board) => {
     (board.getAttribute("data-supported-features") || "").split(" ").forEach((tag) => {
-      acc[tag] = (acc[tag] || 0) + 1;
+      if (tag) acc[tag] = (acc[tag] || 0) + 1;
     });
     return acc;
   }, {});
-
   const allTags = Object.keys(tagCounts).sort();
 
   function addTag(tag) {
@@ -330,7 +329,6 @@ function setupCompatiblesField() {
     },
     [],
   );
-
   allCompatibles.sort();
 
   function addCompatible(compatible) {
