@@ -219,6 +219,8 @@ typedef void (*ztest_suite_before_t)(void *fixture);
 /**
  * Function to run after each test in this suite
  *
+ * It is not called if setup() failed, because then no test of the suite runs.
+ *
  * @param fixture The test suite's fixture returned from setup()
  */
 typedef void (*ztest_suite_after_t)(void *fixture);
@@ -851,6 +853,8 @@ struct ztest_test_rule {
  * allow the test suite's customization to take precedence over the rule which is applied to all
  * suites.
  * - Test rule's `after` function is not guaranteed to run in any particular order.
+ *
+ * If the suite's setup function failed, neither function is called for the tests of that suite.
  *
  * @param name The name for the test rule (must be unique within the compilation unit)
  * @param before_each_fn The callback function (ztest_rule_cb) to call before each test

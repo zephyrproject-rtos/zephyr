@@ -780,10 +780,12 @@ static int run_test(struct ztest_suite_node *suite, struct ztest_unit_test *test
 	}
 
 	__ztest_set_test_phase(TEST_PHASE_AFTER);
-	if (suite->after != NULL) {
-		suite->after(data);
+	if (test_result != ZTEST_RESULT_SUITE_FAIL) {
+		if (suite->after != NULL) {
+			suite->after(data);
+		}
+		run_test_rules(/*is_before=*/false, test, data);
 	}
-	run_test_rules(/*is_before=*/false, test, data);
 
 	get_test_duration_ms();
 	if (tc_spend_time > test->stats->duration_worst_ms) {

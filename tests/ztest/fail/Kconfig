@@ -7,6 +7,9 @@ choice ZTEST_FAIL_TEST
 config ZTEST_FAIL_TEST_ASSERT_AFTER
 	bool "Add a failed assert in the after phase"
 
+config ZTEST_FAIL_TEST_ASSERT_SETUP
+	bool "Add a failed assert in the setup phase"
+
 config ZTEST_FAIL_TEST_ASSERT_TEARDOWN
 	bool "Add a failed assert in the teardown phase"
 
@@ -30,6 +33,7 @@ endchoice
 config TEST_ERROR_STRING
 	string
 	default "ERROR: cannot fail in test phase 'after()', bailing" if ZTEST_FAIL_TEST_ASSERT_AFTER
+	default "Assertion failed at " if ZTEST_FAIL_TEST_ASSERT_SETUP
 	default "ERROR: cannot fail in test phase 'teardown()', bailing" if ZTEST_FAIL_TEST_ASSERT_TEARDOWN
 	default "ERROR: cannot skip in test phase 'after()', bailing" if ZTEST_FAIL_TEST_ASSUME_AFTER && !ZTEST_FAIL_ON_ASSUME
 	default "ERROR: cannot skip in test phase 'teardown()', bailing" if ZTEST_FAIL_TEST_ASSUME_TEARDOWN && !ZTEST_FAIL_ON_ASSUME
