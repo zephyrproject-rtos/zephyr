@@ -125,6 +125,12 @@ static void check_ctrl_request(struct usb_device *const udev,
 	}
 }
 
+/* Linux USB drivers know -EPIPE for a stall and -EPROTO for any other USB error */
+static int usbip_status(const int err)
+{
+	return (err == 0 || err == -EPIPE) ? err : -EPROTO;
+}
+
 static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *const xfer)
 {
 	struct usbip_cmd_node *const cmd_nd = xfer->priv;
@@ -145,7 +151,7 @@ static int usbip_req_cb(struct usb_device *const udev, struct uhc_transfer *cons
 	ret.hdr.direction = net_htonl(cmd->hdr.direction);
 
 	memset(&ret.submit, 0, sizeof(ret.submit));
-	ret.submit.status = net_htonl(xfer->err);
+	ret.submit.status = net_htonl(usbip_status(xfer->err));
 	ret.submit.start_frame = net_htonl(cmd->submit.start_frame);
 	ret.submit.numof_iso_pkts = net_htonl(0xFFFFFFFFUL);
 
