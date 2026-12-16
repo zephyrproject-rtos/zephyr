@@ -3295,6 +3295,15 @@ static void remove_first_server(void *p1, void *p2, void *p3)
 							test_server_ifaces);
 }
 
+static void remove_interface_servers(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	renew_ret = dns_resolve_remove(&test_ctx, test_server_ifaces[0]);
+}
+
 static void close_resolver(void *p1, void *p2, void *p3)
 {
 	ARG_UNUSED(p1);
@@ -3327,15 +3336,9 @@ static void start_test_servers(int count)
 	zassert_ok(ret, "Cannot init test resolver context (%d)", ret);
 }
 
-static void start_blocked(k_thread_entry_t entry, const char *name)
+static void block_first_dispatcher(k_thread_entry_t entry)
 {
-	uint16_t dns_id = 0U;
 	char state[32];
-
-	timeout_query = true;
-	zassert_ok(start_query(&dns_id, name), "Cannot send the first query");
-	(void)dns_resolve_cancel(&test_ctx, dns_id);
-	timeout_query = false;
 
 	zassert_ok(k_mutex_lock(&test_ctx.servers[0].dispatcher.lock, K_FOREVER));
 
@@ -3351,6 +3354,18 @@ static void start_blocked(k_thread_entry_t entry, const char *name)
 			break;
 		}
 	}
+}
+
+static void start_blocked(k_thread_entry_t entry, const char *name)
+{
+	uint16_t dns_id = 0U;
+
+	timeout_query = true;
+	zassert_ok(start_query(&dns_id, name), "Cannot send the first query");
+	(void)dns_resolve_cancel(&test_ctx, dns_id);
+	timeout_query = false;
+
+	block_first_dispatcher(entry);
 }
 
 static void start_blocked_remove(const char *name)
@@ -3467,6 +3482,51 @@ ZTEST(dns_resolve, test_dns_use_while_resolver_closed)
 	(void)dns_resolve_close(&test_ctx);
 }
 
+static void reset_test_context(void)
+{
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	test_ctx.state = DNS_RESOLVE_CONTEXT_UNINITIALIZED;
+}
+
+static void check_init_while_removed(k_thread_entry_t entry, int count)
+{
+	int remove_ret;
+	int close_ret;
+	int init_ret;
+
+	reset_test_context();
+	start_test_servers(count);
+	start_blocked(entry, NAME4);
+	remove_ret = renew_ret;
+
+	close_ret = dns_resolve_close(&test_ctx);
+	init_ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa, &test_resolve_svc,
+					     0, test_server_ifaces);
+
+	finish_blocked_remove();
+
+	zassert_equal(remove_ret, -EINPROGRESS, "the remove did not wait for the dispatch");
+	zassert_ok(close_ret, "Cannot close during the remove (%d)", close_ret);
+	zassert_equal(init_ret, -EBUSY, "the init during the remove returned %d", init_ret);
+
+	start_test_servers(count);
+	check_all_servers_polled(&test_ctx, "after the remove");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_init_while_server_removed)
+{
+	check_init_while_removed(remove_first_server, 2);
+}
+
+ZTEST(dns_resolve, test_dns_init_while_interface_removed)
+{
+	check_init_while_removed(remove_interface_servers, 1);
+}
+
 static void check_readd_while_removed(const char *servers[],
 				      const struct net_sockaddr *servers_sa[])
 {
@@ -3561,6 +3621,94 @@ static void release_sockets(const int *spare, int count)
 	for (int i = 0; i < count; i++) {
 		(void)zsock_close(spare[i]);
 	}
+}
+
+ZTEST(dns_resolve, test_dns_init_again_while_server_removed)
+{
+	int spare[CONFIG_ZVFS_OPEN_MAX];
+	int remove_ret;
+	int first_ret;
+	int again_ret;
+	int count;
+
+	start_test_servers(2);
+	reset_test_context();
+
+	count = take_all_sockets(spare);
+	zassert_true(count > 0, "no socket to spare");
+	count--;
+	(void)zsock_close(spare[count]);
+	first_ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa,
+					      &test_resolve_svc, 0, test_server_ifaces);
+	release_sockets(spare, count);
+
+	zassert_true(first_ret < 0, "two servers were added with one descriptor to spare");
+	zassert_true(test_ctx.servers[0].sock >= 0, "the first server has no socket");
+
+	block_first_dispatcher(remove_first_server);
+	remove_ret = renew_ret;
+	again_ret = dns_resolve_init_with_svc(&test_ctx, NULL, test_servers_sa,
+					      &test_resolve_svc, 0, test_server_ifaces);
+
+	finish_blocked_remove();
+
+	zassert_equal(remove_ret, -EINPROGRESS, "the remove did not wait for the dispatch");
+	zassert_equal(again_ret, -EBUSY, "the init during the remove returned %d", again_ret);
+
+	start_test_servers(2);
+	check_all_servers_polled(&test_ctx, "after the remove");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_init_drops_servers_of_failed_init)
+{
+	struct net_sockaddr_in6 unsupported = { .sin6_family = NET_AF_PACKET };
+	const struct net_sockaddr *bad_server[2] = { (struct net_sockaddr *)&unsupported, NULL };
+
+	reset_test_context();
+	zassert_not_ok(dns_resolve_init_with_svc(&test_ctx, NULL, bad_server, &test_resolve_svc,
+						 0, NULL),
+		       "a server of an unsupported address family was added");
+
+	start_test_servers(1);
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[0].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[0])->sin_addr, sizeof(struct net_in_addr),
+			  "the failed init kept its slot");
+	zassert_true(test_ctx.servers[0].sock >= 0, "the server has no socket");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_init_mdns_server_in_llmnr_slot)
+{
+	struct net_sockaddr_storage addr = { 0 };
+	const struct net_sockaddr *server[2] = { net_sad(&addr), NULL };
+	uint16_t dns_id;
+	int llmnr_ret;
+	int mdns_ret;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_LLMNR_RESOLVER);
+
+	reset_test_context();
+	timeout_query = true;
+
+	zassert_true(net_ipaddr_parse("224.0.0.252", strlen("224.0.0.252"), net_sad(&addr)),
+		     "Cannot parse the LLMNR server");
+	zassert_ok(dns_resolve_init_with_svc(&test_ctx, NULL, server, &test_resolve_svc, 0, NULL),
+		   "Cannot init with the LLMNR server");
+	llmnr_ret = start_query(&dns_id, NAME_LLMNR);
+	(void)dns_resolve_close(&test_ctx);
+
+	zassert_true(net_ipaddr_parse("224.0.0.251", strlen("224.0.0.251"), net_sad(&addr)),
+		     "Cannot parse the mDNS server");
+	zassert_ok(dns_resolve_init_with_svc(&test_ctx, NULL, server, &test_resolve_svc, 0, NULL),
+		   "Cannot init with the mDNS server");
+	mdns_ret = start_query(&dns_id, NAME_LLMNR);
+	(void)dns_resolve_close(&test_ctx);
+
+	timeout_query = false;
+
+	zassert_ok(llmnr_ret, "Cannot send an LLMNR query to its server (%d)", llmnr_ret);
+	zassert_equal(mdns_ret, -ENOENT, "the mDNS server got an LLMNR query (%d)", mdns_ret);
 }
 
 static void fail_to_add_two_servers(void)
