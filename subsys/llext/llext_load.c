@@ -117,6 +117,31 @@ const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, u
  * Load basic ELF file data
  */
 
+static bool llext_machine_matches(elf_half machine)
+{
+	if (IS_ENABLED(CONFIG_ARM64)) {
+		return machine == EM_AARCH64;
+	}
+	if (IS_ENABLED(CONFIG_ARM)) {
+		return machine == EM_ARM;
+	}
+	if (IS_ENABLED(CONFIG_RISCV)) {
+		return machine == EM_RISCV;
+	}
+	if (IS_ENABLED(CONFIG_X86)) {
+		return machine == (IS_ENABLED(CONFIG_X86_64) ? EM_X86_64 : EM_386);
+	}
+	if (IS_ENABLED(CONFIG_ISA_ARCV3)) {
+		return machine == (IS_ENABLED(CONFIG_64BIT) ? EM_ARC_COMPACT3_64 : EM_ARC_COMPACT3);
+	}
+	if (IS_ENABLED(CONFIG_ISA_ARCV2)) {
+		return machine == EM_ARC_COMPACT2;
+	}
+
+	/* Other ports keep their existing acceptance rules. */
+	return true;
+}
+
 static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 {
 	int ret;
@@ -138,6 +163,24 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 	/* check whether this is a valid ELF file */
 	if (memcmp(ldr->hdr.e_ident, ELF_MAGIC, sizeof(ELF_MAGIC)) != 0) {
 		LOG_HEXDUMP_ERR(ldr->hdr.e_ident, 16, "Invalid ELF, magic does not match");
+		return -ENOEXEC;
+	}
+
+	if (ldr->hdr.e_ident[EI_DATA] !=
+	    (IS_ENABLED(CONFIG_BIG_ENDIAN) ? ELFDATA2MSB : ELFDATA2LSB)) {
+		LOG_ERR("ELF endianness %u does not match this build", ldr->hdr.e_ident[EI_DATA]);
+		return -ENOEXEC;
+	}
+
+	if ((IS_ENABLED(CONFIG_64BIT) && ldr->hdr.e_ident[EI_CLASS] != ELFCLASS64) ||
+	    (!IS_ENABLED(CONFIG_64BIT) && ldr->hdr.e_ident[EI_CLASS] != ELFCLASS32)) {
+		LOG_ERR("ELF class %u does not match this build", ldr->hdr.e_ident[EI_CLASS]);
+		return -ENOEXEC;
+	}
+
+	if (!llext_machine_matches(ldr->hdr.e_machine)) {
+		LOG_ERR("ELF e_machine %u is not supported on this architecture",
+			ldr->hdr.e_machine);
 		return -ENOEXEC;
 	}
 
