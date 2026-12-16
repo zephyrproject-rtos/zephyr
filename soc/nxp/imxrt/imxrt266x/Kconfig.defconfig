@@ -10,6 +10,20 @@ config GPIO
 config I2S_HAS_PLL_SETTING
 	default n
 
+if PM_DEVICE
+
+config PM_DEVICE_RUNTIME
+	default y
+
+config POWER_DOMAIN
+	default y if DT_HAS_NXP_PDCON_POWER_DOMAIN_ENABLED
+
+# The SoC DTS also names PM parents when the PDCON driver is disabled.
+config PM_DEVICE_POWER_DOMAIN
+	default POWER_DOMAIN_NXP_PDCON
+
+endif # PM_DEVICE
+
 endif # SOC_SERIES_IMXRT266X
 
 # Scoped to the core, not the die: NVIC vector count, this core's L1, the
