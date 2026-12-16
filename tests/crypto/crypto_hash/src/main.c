@@ -36,6 +36,14 @@
 #define CRYPTO_DEV_COMPAT infineon_mxcrypto_crypto
 #elif CONFIG_CRYPTO_IT51XXX_SHA
 #define CRYPTO_DEV_COMPAT ite_it51xxx_sha
+#elif DT_HAS_COMPAT_STATUS_OKAY(ite_it8xxx2_sha)
+#define CRYPTO_DEV_COMPAT ite_it8xxx2_sha
+#elif DT_HAS_COMPAT_STATUS_OKAY(ite_it8xxx2_sha_v2)
+#define CRYPTO_DEV_COMPAT ite_it8xxx2_sha_v2
+#elif DT_HAS_COMPAT_STATUS_OKAY(nuvoton_npcx_sha)
+#define CRYPTO_DEV_COMPAT nuvoton_npcx_sha
+#elif DT_HAS_COMPAT_STATUS_OKAY(realtek_rts5912_sha)
+#define CRYPTO_DEV_COMPAT realtek_rts5912_sha
 #else
 #error "You need to enable one crypto device"
 #endif
