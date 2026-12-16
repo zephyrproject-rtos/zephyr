@@ -1,0 +1,19 @@
+common:
+  depends_on: netif
+  harness: ztest
+  tags:
+    - shell
+    - net
+    - websocket
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+tests:
+  shell.backend.websocket: {}
+  shell.backend.websocket.log_immediate:
+    extra_configs:
+      - CONFIG_LOG_BACKEND_WS=y
+      - CONFIG_LOG_MODE_IMMEDIATE=y
+      - CONFIG_SHELL_WEBSOCKET_LOG_LEVEL_DBG=y
