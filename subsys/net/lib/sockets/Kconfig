@@ -482,6 +482,28 @@ config NET_SOCKETS_INET_RAW
 	  Support SOCK_RAW socket type for AF_INET/AF_INET6 sockets. This allows
 	  to receive raw IP datagrams before further processing takes place.
 
+config NET_SOCKETS_ZEROCOPY
+	bool "Socket error queue for zero-copy sends [EXPERIMENTAL]"
+	depends on NET_NATIVE
+	select EXPERIMENTAL
+	help
+	  Add the SO_ZEROCOPY socket option and the socket error queue, as
+	  on Linux. Notifications about zero-copy sends are read with
+	  recvmsg() and MSG_ERRQUEUE, and poll() reports POLLERR while the
+	  queue holds one. TCP, UDP and packet sockets take the option.
+	  In poll(), every TCP, UDP and packet socket that is not used by a
+	  TLS socket then takes one more struct k_poll_event.
+
+config NET_SOCKETS_ZEROCOPY_NOTIF_COUNT
+	int "Number of zero-copy notifications"
+	default 8
+	range 1 1024
+	depends on NET_SOCKETS_ZEROCOPY
+	help
+	  Notifications are shared by all sockets. A notification stays in
+	  use until the application has read it from the error queue,
+	  unless it is merged into the one queued before it.
+
 config NET_SOCKETS_CAN
 	bool "Socket CAN support"
 	select NET_L2_CANBUS_RAW

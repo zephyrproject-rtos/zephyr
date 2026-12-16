@@ -18,6 +18,7 @@ __net_socket struct dispatcher_context {
 	int type;
 	int proto;
 	bool is_used;
+	bool no_errqueue;
 };
 
 static struct dispatcher_context
@@ -65,6 +66,10 @@ static int sock_dispatch_socket(struct dispatcher_context *ctx,
 				      NULL);
 	if (obj == NULL) {
 		return -1;
+	}
+
+	if (ctx->no_errqueue) {
+		zsock_errqueue_exclude(new_fd);
 	}
 
 	/* Reassign FD with new obj and entry. */
@@ -488,6 +493,19 @@ static const struct socket_op_vtable sock_dispatch_fd_op_vtable = {
 	.getpeername = sock_dispatch_getpeername_vmeth,
 	.getsockname = sock_dispatch_getsockname_vmeth,
 };
+
+bool sock_dispatch_exclude_errqueue(void *obj, const struct fd_op_vtable *vtable)
+{
+	struct dispatcher_context *ctx = obj;
+
+	if (vtable != (const struct fd_op_vtable *)&sock_dispatch_fd_op_vtable) {
+		return false;
+	}
+
+	ctx->no_errqueue = true;
+
+	return true;
+}
 
 static int sock_dispatch_create(int family, int type, int proto)
 {
