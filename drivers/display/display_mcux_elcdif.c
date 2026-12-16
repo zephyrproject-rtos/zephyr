@@ -262,19 +262,21 @@ static int mcux_elcdif_write(const struct device *dev, const uint16_t x, const u
 	}
 #endif /* CONFIG_MCUX_ELCDIF_PXP */
 
+#ifndef CONFIG_MCUX_ELCDIF_START_ON_INIT
+	if (unlikely(!dev_data->running)) {
+		dev_data->rgb_mode.bufferAddr = (uint32_t)dev_data->active_fb;
+		ELCDIF_RgbModeInit(config->base, &dev_data->rgb_mode);
+		ELCDIF_RgbModeStart(config->base);
+		dev_data->running = true;
+	}
+#endif
+
 	/* Queue next framebuffer */
 	ELCDIF_SetNextBufferAddr(config->base, (uint32_t)dev_data->active_fb);
 
 #if CONFIG_MCUX_ELCDIF_FB_NUM != 0
 	/* Update index of active framebuffer */
 	dev_data->next_idx = (dev_data->next_idx + 1) % CONFIG_MCUX_ELCDIF_FB_NUM;
-#endif
-
-#ifndef CONFIG_MCUX_ELCDIF_START_ON_INIT
-	if (unlikely(!dev_data->running)) {
-		ELCDIF_RgbModeStart(config->base);
-		dev_data->running = true;
-	}
 #endif
 
 	/* Enable frame buffer completion interrupt, as well as VSync edge and Tx FIFO underflow */
@@ -499,7 +501,9 @@ static int mcux_elcdif_init(const struct device *dev)
 	int err;
 
 	err = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
-	if (err) {
+	/* The internal MIPI DSI connection does not require pin configuration. */
+	if (err < 0 && err != -ENOENT) {
+		LOG_ERR("Failed to apply pin configuration: %d", err);
 		return err;
 	}
 
@@ -532,8 +536,8 @@ static int mcux_elcdif_init(const struct device *dev)
 	dev_data->rgb_mode.bufferAddr = (uint32_t)dev_data->active_fb;
 #endif
 
-	ELCDIF_RgbModeInit(config->base, &dev_data->rgb_mode);
 #ifdef CONFIG_MCUX_ELCDIF_START_ON_INIT
+	ELCDIF_RgbModeInit(config->base, &dev_data->rgb_mode);
 	ELCDIF_RgbModeStart(config->base);
 #endif
 
