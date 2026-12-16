@@ -94,6 +94,8 @@ struct stm32_dcmipp_pipe_data {
 	struct video_buffer *active;
 	enum stm32_dcmipp_state state;
 	bool is_streaming;
+	/* The stream is being stopped: a capture that paused is not restarted */
+	bool stopping;
 };
 
 struct stm32_dcmipp_data {
@@ -196,7 +198,7 @@ static void stm32_dcmipp_queue_buffer(struct stm32_dcmipp_pipe_data *pipe,
 {
 	struct stm32_dcmipp_data *dcmipp = pipe->dcmipp;
 
-	if (pipe->state == STM32_DCMIPP_WAIT_FOR_BUFFER) {
+	if (pipe->state == STM32_DCMIPP_WAIT_FOR_BUFFER && !pipe->stopping) {
 		LOG_DBG("Pipe restarted after wait for buffer");
 		pipe->next = vbuf;
 		stm32_dcmipp_set_next_buffer_addr(pipe);
@@ -1160,6 +1162,7 @@ static int stm32_dcmipp_stream_enable(const struct device *dev)
 	}
 
 	pipe->active = NULL;
+	pipe->stopping = false;
 	pipe->next = k_fifo_get(&pipe->fifo_in, K_NO_WAIT);
 	if (pipe->next == NULL) {
 		LOG_ERR("No buffer available to start streaming");
@@ -1394,6 +1397,7 @@ static int stm32_dcmipp_stream_disable(const struct device *dev)
 #endif
 
 	/* Disable the DCMIPP Pipeline */
+	pipe->stopping = true;
 	ret = 0;
 	if (config->bus_type == VIDEO_BUS_TYPE_PARALLEL) {
 		if (HAL_DCMIPP_PIPE_Stop(&dcmipp->hdcmipp, pipe->id) != HAL_OK) {
@@ -1447,6 +1451,7 @@ static int stm32_dcmipp_stream_disable(const struct device *dev)
 	dcmipp->enabled_pipe--;
 
 out:
+	pipe->stopping = false;
 	k_mutex_unlock(&pipe->lock);
 
 	return ret;
