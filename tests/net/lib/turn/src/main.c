@@ -31,6 +31,11 @@
 #define NONCE_BOTH       "obMatJos2AAAD" NONCE
 #define NONCE_ANONYMITY  "obMatJos2AAAC" NONCE
 
+/* PASSWORD-ALGORITHMS as RFC 8489 section 18.3.2 numbers it: the responses carry it under this
+ * number, not under STUN_ATTR_PASSWORD_ALGORITHMS.
+ */
+#define WIRE_ATTR_PASSWORD_ALGORITHMS 0x8002U
+
 /* MD5("user:realm:pass"), the example of RFC 8489 section 9.2.2. */
 static const uint8_t md5_key[STUN_LONG_TERM_KEY_LEN] = {
 	0x84, 0x93, 0xfb, 0xc5, 0x3b, 0xa5, 0x82, 0xfb,
@@ -130,7 +135,7 @@ static size_t respond(const struct response_spec *spec)
 					 strlen(spec->nonce)));
 	}
 	if (spec->algorithms != NULL) {
-		zassert_ok(stun_add_attr(&b, STUN_ATTR_PASSWORD_ALGORITHMS, spec->algorithms,
+		zassert_ok(stun_add_attr(&b, WIRE_ATTR_PASSWORD_ALGORITHMS, spec->algorithms,
 					 spec->algorithms_len));
 	}
 	if (spec->relayed != NULL) {
