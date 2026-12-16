@@ -753,31 +753,33 @@ static DEVICE_API(spi, dw_spi_api) = {
 	.release = spi_dw_release,
 };
 
-int spi_dw_init(const struct device *dev)
+static int spi_dw_turn_on(const struct device *dev)
 {
-	DEVICE_DT_INST_ASSUME_ANY(dev);
-
-	int err;
 	const struct spi_dw_config *info = dev->config;
 	struct spi_dw_data *spi = dev->data;
+	int err;
+
+	ARG_UNUSED(info);
+	ARG_UNUSED(spi);
+	ARG_UNUSED(err);
 
 #ifdef CONFIG_PINCTRL
-	pinctrl_apply_state(info->pcfg, PINCTRL_STATE_DEFAULT);
+	err = pinctrl_apply_state(info->pcfg, PINCTRL_STATE_DEFAULT);
+	if ((err < 0) && (err != -ENOENT)) {
+		LOG_ERR("Failed to apply the default pin state (%d)", err);
+		return err;
+	}
 #endif
 
 #if defined(CONFIG_CLOCK_CONTROL)
-	if (info->clk_dev) {
+	if (info->clk_dev != NULL) {
 		err = clock_control_on(info->clk_dev, info->clk_id);
-		if (err < 0) {
-			LOG_ERR("Failed to enable the clock");
+		if ((err < 0) && (err != -EALREADY) && (err != -ENOSYS) && (err != -ENOTSUP)) {
+			LOG_ERR("Failed to enable the clock (%d)", err);
 			return err;
 		}
 	}
 #endif
-
-	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
-
-	info->config_func();
 
 	/* Masking interrupt and making sure controller is disabled */
 	write_imr(dev, DW_SPI_IMR_MASK);
@@ -791,7 +793,68 @@ int spi_dw_init(const struct device *dev)
 		spi->version & 0xff);
 #endif
 
-	LOG_DBG("Designware SPI driver initialized on device: %p", dev);
+	return 0;
+}
+
+static int spi_dw_turn_off(const struct device *dev)
+{
+	const struct spi_dw_config *info = dev->config;
+	struct spi_dw_data *spi = dev->data;
+	int err;
+
+	ARG_UNUSED(info);
+	ARG_UNUSED(err);
+
+	/* The registers are lost, so the next transfer must reconfigure */
+	spi->ctx.config = NULL;
+
+#if defined(CONFIG_CLOCK_CONTROL)
+	if (info->clk_dev != NULL) {
+		err = clock_control_off(info->clk_dev, info->clk_id);
+		if ((err < 0) && (err != -EALREADY) && (err != -ENOSYS) && (err != -ENOTSUP)) {
+			LOG_ERR("Failed to disable the clock (%d)", err);
+			return err;
+		}
+	}
+#endif
+
+#ifdef CONFIG_PINCTRL
+	err = pinctrl_apply_state(info->pcfg, PINCTRL_STATE_SLEEP);
+	if ((err < 0) && (err != -ENOENT)) {
+		LOG_ERR("Failed to apply the sleep pin state (%d)", err);
+		return err;
+	}
+#endif
+
+	return 0;
+}
+
+static int spi_dw_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	switch (action) {
+	case PM_DEVICE_ACTION_SUSPEND:
+	case PM_DEVICE_ACTION_RESUME:
+		return 0;
+	case PM_DEVICE_ACTION_TURN_ON:
+		return spi_dw_turn_on(dev);
+	case PM_DEVICE_ACTION_TURN_OFF:
+		return spi_dw_turn_off(dev);
+	default:
+		return -ENOTSUP;
+	}
+}
+
+int spi_dw_init(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	int err;
+	const struct spi_dw_config *info = dev->config;
+	struct spi_dw_data *spi = dev->data;
+
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 
 	err = spi_context_cs_configure_all(&spi->ctx);
 	if (err < 0) {
@@ -799,6 +862,17 @@ int spi_dw_init(const struct device *dev)
 	}
 
 	spi_context_unlock_unconditionally(&spi->ctx);
+
+	/* Bring up the hardware, which also masks its interrupts */
+	err = pm_device_driver_init(dev, spi_dw_pm_action);
+	if (err < 0) {
+		return err;
+	}
+
+	/* Connect and enable the interrupts once they are masked */
+	info->config_func();
+
+	LOG_DBG("Designware SPI driver initialized on device: %p", dev);
 
 	return 0;
 }
@@ -907,9 +981,10 @@ COND_CODE_1(IS_EQ(DT_NUM_IRQS(DT_DRV_INST(inst)), 1),              \
 			.test_bit_func = reg_test_bit,))                                    \
 		CLOCK_DW_CONFIG(inst)                                                      \
 	};                                                                                  \
+	PM_DEVICE_DT_INST_DEFINE(inst, spi_dw_pm_action);                                   \
 	SPI_DEVICE_DT_INST_DEFINE(inst,                                                     \
 		spi_dw_init,                                                                \
-		NULL,                                                                       \
+		PM_DEVICE_DT_INST_GET(inst),                                                \
 		&spi_dw_data_##inst,                                                        \
 		&spi_dw_config_##inst,                                                      \
 		POST_KERNEL,                                                                \
