@@ -166,6 +166,8 @@ should see the following message in the terminal:
    *** Booting Zephyr OS build v4.2.0-xxx-xxxx ***
    Hello World! frdm_mcxw70/mcxw70ac
 
+.. include:: ../../common/nbu-debug.rst.inc
+
 NBU Flashing
 ============
 
