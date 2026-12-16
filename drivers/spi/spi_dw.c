@@ -251,6 +251,7 @@ static int spi_dw_validate_config(const struct device *dev, const struct spi_con
 				  uint32_t clock_hz)
 {
 	const struct spi_dw_config *info = dev->config;
+	uint32_t word_size = SPI_WORD_SIZE_GET(config->operation);
 
 	if (config->operation & SPI_HALF_DUPLEX) {
 		LOG_ERR("Half-duplex not supported");
@@ -287,9 +288,9 @@ static int spi_dw_validate_config(const struct device *dev, const struct spi_con
 		return -EINVAL;
 	}
 
-	if (info->max_xfer_size < SPI_WORD_SIZE_GET(config->operation)) {
-		LOG_ERR("Max xfer size is %u, word size of %u not allowed",
-			info->max_xfer_size, SPI_WORD_SIZE_GET(config->operation));
+	if ((word_size < DW_SPI_MIN_DFS) || (word_size > info->max_xfer_size)) {
+		LOG_ERR("Word size %u out of supported range [%u, %u]", word_size, DW_SPI_MIN_DFS,
+			info->max_xfer_size);
 		return -ENOTSUP;
 	}
 
