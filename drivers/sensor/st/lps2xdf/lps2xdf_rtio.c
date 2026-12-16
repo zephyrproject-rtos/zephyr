@@ -10,24 +10,29 @@
 #include <zephyr/drivers/sensor_clock.h>
 #include <zephyr/dt-bindings/sensor/lps2xdf.h>
 
+static void lps2xdf_polling_drive(const struct device *dev);
+
 static void lps2xdf_complete(const struct device *dev,
 			     struct rtio_iodev_sqe *request, int result)
 {
 	struct lps2xdf_data *data = dev->data;
-	struct lps2xdf_async *a = &data->async;
+	struct lps2xdf_polling *p = &data->async.polling;
+	k_spinlock_key_t key;
 
 	if (result == 0 && rtio_iodev_sqe_is_canceled(request)) {
 		result = -ECANCELED;
 	}
 
-	atomic_set(&a->request_state, LPS2XDF_REQUEST_IDLE);
+	/*
+	 * Publish completion without releasing the active request. The runner
+	 * owns notification and queue advancement, including inline failures.
+	 */
+	key = k_spin_lock(&p->lock);
+	p->result = result;
+	p->done = true;
+	k_spin_unlock(&p->lock, key);
 
-	/* Completion may submit another request. Do not access request afterwards. */
-	if (result == 0) {
-		rtio_iodev_sqe_ok(request, 0);
-	} else {
-		rtio_iodev_sqe_err(request, result);
-	}
+	lps2xdf_polling_drive(dev);
 }
 
 static void lps2xdf_transfer_done(struct rtio *r, const struct rtio_sqe *sqe,
@@ -169,8 +174,8 @@ static void lps2xdf_submit_one_shot(const struct device *dev,
 
 	/*
 	 * Each register chunk needs two bus SQEs and one final callback.
-	 * Only this driver submits to the private context, and request_state
-	 * reserves it for one acquisition. Preflight avoids the helper's
+	 * Only the polling runner submits to the private context, with one
+	 * active acquisition. Preflight avoids the helper's
 	 * direct request-completion path on SQE allocation failure.
 	 */
 	if (rtio_sqe_acquirable(cfg->rtio_ctx) < 2 * regs.rtio_regs_num + 1) {
@@ -187,12 +192,101 @@ static void lps2xdf_submit_one_shot(const struct device *dev,
 			     request, dev, lps2xdf_transfer_done);
 }
 
+/*
+ * Drive accepted polling requests without recursive queue advancement.
+ * No spinlock is held during bus submission or Sensor SQE completion.
+ */
+static void lps2xdf_polling_drive(const struct device *dev)
+{
+	struct lps2xdf_data *data = dev->data;
+	struct lps2xdf_async *a = &data->async;
+	struct lps2xdf_polling *p = &a->polling;
+	struct rtio_iodev_sqe *request;
+	struct mpsc_node *node;
+	k_spinlock_key_t key;
+	int result;
+
+	key = k_spin_lock(&p->lock);
+	if (p->driving) {
+		k_spin_unlock(&p->lock, key);
+		return;
+	}
+
+	p->driving = true;
+	atomic_set(&a->submit_busy, 1);
+
+	for (;;) {
+		if (p->active_request != NULL) {
+			if (!p->done) {
+				/*
+				 * An asynchronous transfer is still pending.
+				 * Its callback will acquire runner ownership.
+				 */
+				atomic_clear(&a->submit_busy);
+				p->driving = false;
+				k_spin_unlock(&p->lock, key);
+				return;
+			}
+
+			request = p->active_request;
+			result = p->result;
+			p->active_request = NULL;
+			p->done = false;
+			k_spin_unlock(&p->lock, key);
+
+			/*
+			 * Keep runner and POLLING ownership during notification.
+			 * Reentrant submits enqueue work instead of starting it.
+			 * Never access request after completing its Sensor SQE.
+			 */
+			if (result == 0) {
+				rtio_iodev_sqe_ok(request, 0);
+			} else {
+				rtio_iodev_sqe_err(request, result);
+			}
+
+			key = k_spin_lock(&p->lock);
+			continue;
+		}
+
+		node = mpsc_pop(&p->queue);
+		if (node == NULL) {
+			/*
+			 * Enqueue uses the same lock: observing an empty queue
+			 * and releasing polling ownership cannot lose a wakeup.
+			 */
+			atomic_clear(&a->submit_busy);
+			p->driving = false;
+			atomic_set(&a->request_state, LPS2XDF_REQUEST_IDLE);
+			k_spin_unlock(&p->lock, key);
+			return;
+		}
+
+		request = CONTAINER_OF(node, struct rtio_iodev_sqe, q);
+		p->active_request = request;
+		p->done = false;
+		p->result = 0;
+		k_spin_unlock(&p->lock, key);
+
+		/*
+		 * This may complete inline. The completion path only publishes
+		 * its result while driving is true; iterate after helper return.
+		 */
+		lps2xdf_submit_one_shot(dev, request);
+
+		/* request may already be complete; inspect only device state. */
+		key = k_spin_lock(&p->lock);
+	}
+}
+
 void lps2xdf_submit(const struct device *dev, struct rtio_iodev_sqe *request)
 {
 	const struct lps2xdf_config *cfg = dev->config;
 	const struct sensor_read_config *read_cfg = request->sqe.iodev->data;
 	struct lps2xdf_data *data = dev->data;
 	struct lps2xdf_async *a = &data->async;
+	struct lps2xdf_polling *p = &a->polling;
+	k_spinlock_key_t key;
 
 	if (read_cfg->is_streaming ||
 	    (request->sqe.flags & RTIO_SQE_MULTISHOT) != 0 ||
@@ -201,26 +295,28 @@ void lps2xdf_submit(const struct device *dev, struct rtio_iodev_sqe *request)
 		return;
 	}
 
+	key = k_spin_lock(&p->lock);
+
 	/*
-	 * rtio_submit() must not be called reentrantly on the private context.
-	 * This also covers a synchronous bus completion that immediately
-	 * triggers another sensor submission before the helper returns.
+	 * Additional polling requests share the existing reservation.
+	 * Other owners, introduced by subsequent changes, remain exclusive.
 	 */
-	if (!atomic_cas(&a->submit_busy, 0, 1)) {
-		rtio_iodev_sqe_err(request, -EBUSY);
-		return;
-	}
-
-	if (!atomic_cas(&a->request_state, LPS2XDF_REQUEST_IDLE,
+	if (atomic_get(&a->request_state) != LPS2XDF_REQUEST_POLLING &&
+	    !atomic_cas(&a->request_state, LPS2XDF_REQUEST_IDLE,
 			LPS2XDF_REQUEST_POLLING)) {
-		atomic_clear(&a->submit_busy);
+		k_spin_unlock(&p->lock, key);
 		rtio_iodev_sqe_err(request, -EBUSY);
 		return;
 	}
 
-	lps2xdf_submit_one_shot(dev, request);
-	/* request may already have completed; only access device state here. */
-	atomic_clear(&a->submit_busy);
+	/*
+	 * Serialize enqueue with dequeue and the final transition to IDLE.
+	 * The Sensor SQE stays owned by the driver until completion.
+	 */
+	mpsc_push(&p->queue, &request->q);
+	k_spin_unlock(&p->lock, key);
+
+	lps2xdf_polling_drive(dev);
 }
 
 int lps2xdf_async_init(const struct device *dev)
@@ -228,6 +324,11 @@ int lps2xdf_async_init(const struct device *dev)
 	struct lps2xdf_data *data = dev->data;
 	struct lps2xdf_async *a = &data->async;
 
+	mpsc_init(&a->polling.queue);
+	a->polling.active_request = NULL;
+	a->polling.driving = false;
+	a->polling.done = false;
+	a->polling.result = 0;
 	atomic_set(&a->request_state, LPS2XDF_REQUEST_IDLE);
 	atomic_clear(&a->submit_busy);
 

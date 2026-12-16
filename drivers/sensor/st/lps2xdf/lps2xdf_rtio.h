@@ -10,6 +10,7 @@
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/kernel.h>
 #include <zephyr/rtio/regmap.h>
+#include <zephyr/sys/mpsc_lockfree.h>
 
 static inline uint8_t lps2xdf_bus_reg(rtio_bus_type bus, uint8_t addr)
 {
@@ -36,22 +37,36 @@ enum lps2xdf_request_state {
 };
 
 /*
+ * Pending Sensor SQEs use their intrusive queue node. Bus SQEs are created
+ * only for the active request, so queued requests need no private buffers.
+ */
+struct lps2xdf_polling {
+	struct k_spinlock lock;
+	struct mpsc queue;
+	struct rtio_iodev_sqe *active_request;
+	bool driving;
+	bool done;
+	int result;
+};
+
+/*
  * Per-device RTIO acquisition state shared by submission and completion paths.
  */
 struct lps2xdf_async {
 	/*
-	 * Guard the polling submission call until the helper returns.
-	 * A synchronous completion may release request_state before then,
-	 * so this separate guard prevents reentrant polling submission.
+	 * Remain set while the polling runner owns the submission path.
+	 * Inline callbacks only publish completion; the outer runner advances
+	 * after the register-read helper has returned.
 	 */
 	atomic_t submit_busy;
 
 	/*
-	 * Reserve the device from request acceptance until completion.
-	 * Unlike submit_busy, this remains set while an asynchronous
-	 * transfer is pending after the submission helper has returned.
+	 * Reserve polling ownership while a request is active or queued,
+	 * including completion notification and transitions between requests.
 	 */
 	atomic_t request_state;
+
+	struct lps2xdf_polling polling;
 };
 
 int lps2xdf_async_init(const struct device *dev);
