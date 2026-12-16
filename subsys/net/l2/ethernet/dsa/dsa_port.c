@@ -185,6 +185,16 @@ static int dsa_get_config(const struct device *dev,
 {
 	struct dsa_switch_context *dsa_switch_ctx = dev->data;
 
+	/* A switch that forwards for its bridged ports does so between its own
+	 * ports, and not to those of another switch
+	 */
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD) &&
+	    type == ETHERNET_CONFIG_TYPE_BRIDGE_HW_DOMAIN) {
+		config->bridge_hw_domain = dsa_switch_ctx;
+
+		return 0;
+	}
+
 	if (!dsa_switch_ctx->dapi->get_config) {
 		return -ENOTSUP;
 	}
