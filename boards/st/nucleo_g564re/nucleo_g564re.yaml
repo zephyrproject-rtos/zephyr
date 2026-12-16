@@ -13,6 +13,7 @@ supported:
   - arduino_gpio
   - can
   - counter
+  - dac
   - gpio
   - i2c
   - pwm

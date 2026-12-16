@@ -77,6 +77,12 @@
 	status = "okay";
 };
 
+&dac2 {
+	pinctrl-0 = <&dac2_out1_pa5>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
 &fdcan1 {
 	clocks = <&rcc STM32_CLOCK(APB1_2, 9)>,
 		 <&rcc STM32_SRC_PLL1_Q FDCAN_SEL(1)>;
