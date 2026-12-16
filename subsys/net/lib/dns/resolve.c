@@ -815,6 +815,12 @@ const char *dns_get_source_str(enum dns_server_source source)
 	return "";
 }
 
+static bool dns_family_is_enabled(net_sa_family_t family)
+{
+	return (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) ||
+	       (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6);
+}
+
 /* Must be invoked with context lock held */
 static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 				   const char *servers[],
@@ -974,6 +980,11 @@ static int dns_resolve_init_locked(struct dns_resolve_context *ctx,
 	for (i = 0; servers_sa != NULL && idx < SERVER_COUNT && servers_sa[i] != NULL; i++) {
 		char iface_str[NET_IFNAMSIZ] = { 0 };
 		int found_idx;
+
+		if (!dns_family_is_enabled(servers_sa[i]->sa_family)) {
+			NET_DBG("Address family %d not supported", servers_sa[i]->sa_family);
+			continue;
+		}
 
 		found_idx = idx_of_server_addr(ctx, servers_sa[i],
 					       interfaces == NULL ? 0 : interfaces[i]);
