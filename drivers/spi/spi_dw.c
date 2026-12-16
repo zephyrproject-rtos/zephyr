@@ -79,6 +79,16 @@ out:
 		}
 	}
 
+#ifdef CONFIG_SPI_ASYNC
+	/*
+	 * An asynchronous transfer keeps the device busy until it completes.
+	 * Clear it before spi_context_complete() releases the context lock.
+	 */
+	if (ctx->asynchronous) {
+		pm_device_busy_clear(dev);
+	}
+#endif /* CONFIG_SPI_ASYNC */
+
 	LOG_DBG("SPI transaction completed %s error",
 		    error ? "with" : "without");
 
@@ -523,13 +533,9 @@ static int transceive(const struct device *dev,
 
 	spi_context_lock(&spi->ctx, asynchronous, cb, userdata, config);
 
-	clear_bit_ssienr(dev);
+	pm_device_busy_set(dev);
 
-#ifdef CONFIG_PM_DEVICE
-	if (!pm_device_is_busy(dev)) {
-		pm_device_busy_set(dev);
-	}
-#endif /* CONFIG_PM_DEVICE */
+	clear_bit_ssienr(dev);
 
 	/* Configure */
 	ret = spi_dw_configure(dev, spi, config);
@@ -646,9 +652,16 @@ static int transceive(const struct device *dev,
 #endif /* CONFIG_SPI_PERIPHERAL */
 
 out:
-	spi_context_release(&spi->ctx, ret);
+	/*
+	 * Clear the busy flag while still holding the context lock, so it
+	 * cannot clear the flag set by the next owner. A started asynchronous
+	 * transfer stays busy until completed().
+	 */
+	if (!asynchronous || (ret < 0)) {
+		pm_device_busy_clear(dev);
+	}
 
-	pm_device_busy_clear(dev);
+	spi_context_release(&spi->ctx, ret);
 
 	return ret;
 }
