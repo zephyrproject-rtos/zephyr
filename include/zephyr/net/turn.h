@@ -8,10 +8,10 @@
  * @file
  * @brief TURN (Traversal Using Relays around NAT) client, @rfc{8656}
  *
- * The allocation of a relayed transport address on a TURN server over UDP,
- * authenticated with the long-term credential mechanism of
- * @rfc{8489,section-9.2}. The functions do no I/O: the caller moves the
- * datagrams and tells the time, as with the Binding transaction of
+ * The allocation of a relayed transport address on a TURN server over UDP and
+ * the permissions of peers on it, authenticated with the long-term credential
+ * mechanism of @rfc{8489,section-9.2}. The functions do no I/O: the caller
+ * moves the datagrams and tells the time, as with the Binding transaction of
  * <zephyr/net/stun.h>.
  */
 
@@ -44,9 +44,11 @@ extern "C" {
  * @{
  */
 /** Allocate. */
-#define TURN_METHOD_ALLOCATE 0x003U
+#define TURN_METHOD_ALLOCATE          0x003U
 /** Refresh. */
-#define TURN_METHOD_REFRESH  0x004U
+#define TURN_METHOD_REFRESH           0x004U
+/** CreatePermission. */
+#define TURN_METHOD_CREATE_PERMISSION 0x008U
 /** @} */
 
 /**
@@ -56,6 +58,8 @@ extern "C" {
  */
 /** LIFETIME. */
 #define TURN_ATTR_LIFETIME            0x000DU
+/** XOR-PEER-ADDRESS. */
+#define TURN_ATTR_XOR_PEER_ADDRESS    0x0012U
 /** XOR-RELAYED-ADDRESS. */
 #define TURN_ATTR_XOR_RELAYED_ADDRESS 0x0016U
 /** REQUESTED-TRANSPORT. */
@@ -67,16 +71,21 @@ extern "C" {
 #define TURN_PASSWORD_ALGORITHMS_MAX_LEN 16U
 /* Room for the SOFTWARE value of a request. */
 #define TURN_SOFTWARE_MAX_LEN            96U
-/* The largest request: the header, SOFTWARE, REQUESTED-TRANSPORT, LIFETIME,
- * USERNAME or USERHASH, REALM, NONCE, PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM,
- * MESSAGE-INTEGRITY-SHA256 and FINGERPRINT.
+/* The largest request: the header, SOFTWARE, the attribute of the method (REQUESTED-TRANSPORT,
+ * LIFETIME or XOR-PEER-ADDRESS, the largest an IPv6 address of 20 bytes), USERNAME or USERHASH,
+ * REALM, NONCE, PASSWORD-ALGORITHMS, PASSWORD-ALGORITHM, MESSAGE-INTEGRITY-SHA256 and FINGERPRINT.
  */
 #define TURN_REQUEST_SIZE                                                                          \
-	(STUN_HEADER_SIZE + STUN_ATTR_SIZE(TURN_SOFTWARE_MAX_LEN) + STUN_ATTR_SIZE(4U) +           \
-	 STUN_ATTR_SIZE(4U) + STUN_ATTR_SIZE(CONFIG_TURN_USERNAME_MAX_LEN) +                       \
-	 STUN_ATTR_SIZE(CONFIG_TURN_REALM_MAX_LEN) + STUN_ATTR_SIZE(CONFIG_TURN_NONCE_MAX_LEN) +   \
-	 STUN_ATTR_SIZE(TURN_PASSWORD_ALGORITHMS_MAX_LEN) + STUN_ATTR_SIZE(4U) +                   \
-	 STUN_ATTR_SIZE(STUN_INTEGRITY_SHA256_MAX_LEN) + STUN_ATTR_SIZE(4U))
+	(STUN_HEADER_SIZE +                                                                        \
+	 STUN_ATTR_SIZE(TURN_SOFTWARE_MAX_LEN) +                                                   \
+	 STUN_ATTR_SIZE(STUN_ADDRESS_IPV6_LEN) +                                                   \
+	 STUN_ATTR_SIZE(CONFIG_TURN_USERNAME_MAX_LEN) +                                            \
+	 STUN_ATTR_SIZE(CONFIG_TURN_REALM_MAX_LEN) +                                               \
+	 STUN_ATTR_SIZE(CONFIG_TURN_NONCE_MAX_LEN) +                                               \
+	 STUN_ATTR_SIZE(TURN_PASSWORD_ALGORITHMS_MAX_LEN) +                                        \
+	 STUN_ATTR_SIZE(STUN_PASSWORD_ALGORITHM_MIN_LEN) +                                         \
+	 STUN_ATTR_SIZE(STUN_INTEGRITY_SHA256_MAX_LEN) +                                           \
+	 STUN_ATTR_SIZE(STUN_FINGERPRINT_LEN))
 /** @endcond */
 
 /** State of an allocation. */
@@ -98,7 +107,7 @@ enum turn_allocation_state {
 	TURN_ALLOCATION_FAILED,
 };
 
-/** Why an allocation failed. */
+/** Why the last transaction of an allocation failed. */
 enum turn_allocation_fail {
 	/** It has not failed. */
 	TURN_ALLOCATION_FAIL_NONE = 0,
@@ -135,6 +144,20 @@ enum turn_allocation_fail {
 	TURN_ALLOCATION_FAIL_UNSUPPORTED,
 };
 
+/** A permission of an allocation for the IP address of a peer (@rfc{8656,section-9}). */
+struct turn_permission {
+	/**
+	 * The peer, as given to turn_create_permission_start(); the permission is for its IP
+	 * address, whatever the port. NET_AF_UNSPEC in an entry that holds no permission.
+	 */
+	struct net_sockaddr_storage peer;
+	/**
+	 * When the permission runs out, on the caller's millisecond clock: 300 seconds after the
+	 * start of the CreatePermission transaction that installed or refreshed it.
+	 */
+	uint32_t expires_ms;
+};
+
 /**
  * @brief An allocation on a TURN server
  *
@@ -146,7 +169,10 @@ enum turn_allocation_fail {
 struct turn_allocation {
 	/** State. */
 	enum turn_allocation_state state;
-	/** Why it failed, in @ref TURN_ALLOCATION_FAILED. */
+	/**
+	 * Why the last transaction failed: in @ref TURN_ALLOCATION_FAILED, and in
+	 * @ref TURN_ALLOCATION_ALLOCATED after a CreatePermission transaction that failed.
+	 */
 	enum turn_allocation_fail fail;
 	/** Error code of the server's error response, 0 if it carried none. */
 	uint16_t error_code;
@@ -156,10 +182,17 @@ struct turn_allocation {
 	struct net_sockaddr_storage mapped;
 	/** Seconds the server keeps the allocation for, counted from its last response. */
 	uint32_t lifetime_s;
+	/**
+	 * Permissions of the allocation. The client counts one in force until its
+	 * turn_permission::expires_ms; the server keeps it at least as long.
+	 */
+	struct turn_permission permissions[CONFIG_TURN_MAX_PERMISSIONS];
 
 	/** @cond INTERNAL_HIDDEN */
 	struct net_sockaddr_storage server;
+	struct net_sockaddr_storage peer;
 	struct stun_txn_timer timer;
+	uint32_t start_ms;
 	const char *software;
 	uint8_t req[TURN_REQUEST_SIZE];
 	size_t req_len;
@@ -277,15 +310,46 @@ int turn_refresh_start(struct turn_allocation *a, uint32_t lifetime_s,
 		       struct stun_txn_step *step);
 
 /**
+ * @brief Start a CreatePermission transaction
+ *
+ * Builds a CreatePermission request for the IP address of a peer with the credentials the
+ * allocation was made with (@rfc{8656,section-10.1}). On success the server relays between
+ * the relayed address and that IP address, whatever the port, for 300 seconds
+ * (@rfc{8656,section-9}), and turn_allocation::permissions holds the peer; a permission in
+ * force is refreshed the same way. A 438 error brings the allocation to
+ * @ref TURN_ALLOCATION_CHALLENGED, as with the other requests. Once the transaction has ended
+ * the allocation is in @ref TURN_ALLOCATION_ALLOCATED whether it succeeded or failed, unless
+ * the server answered that it holds no allocation: turn_allocation_next_step() tells which.
+ *
+ * @param[in,out] a Allocation in @ref TURN_ALLOCATION_ALLOCATED.
+ * @param peer Address of the peer, of the family of turn_allocation::relayed
+ *        (@rfc{8656,section-10.1}). Its port goes into the request; the server ignores it.
+ * @param txid A new transaction id, cryptographically random.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] step The first step: send the request.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument, or @p peer is not of the family of the relayed address.
+ * @retval -EALREADY A request of the allocation is in flight.
+ * @retval -EPERM The allocation is not in @ref TURN_ALLOCATION_ALLOCATED.
+ * @retval -ENOSPC Every entry of turn_allocation::permissions holds a permission in force for
+ *         another IP address.
+ * @retval -EMSGSIZE The request does not fit.
+ * @retval -EIO The cryptographic backend failed.
+ */
+int turn_create_permission_start(struct turn_allocation *a, const struct net_sockaddr *peer,
+				 const uint8_t txid[STUN_TXID_SIZE], uint32_t now_ms,
+				 struct stun_txn_step *step);
+
+/**
  * @brief Get the next step of the transaction in flight
  *
  * Call it after sending what a step asked for, and when the time a
  * @ref STUN_TXN_WAIT step named has come. The step is @ref STUN_TXN_SEND to
  * send the request again, or @ref STUN_TXN_WAIT. Once the transaction has
- * ended it is @ref STUN_TXN_DONE in @ref TURN_ALLOCATION_ALLOCATED and
- * @ref TURN_ALLOCATION_RELEASED, and @ref STUN_TXN_FAILED in
- * @ref TURN_ALLOCATION_FAILED. A request that got no answer in the schedule of
- * @rfc{8489,section-6.2.1} fails in this call.
+ * ended it is @ref STUN_TXN_FAILED if turn_allocation::fail tells why it
+ * failed, and @ref STUN_TXN_DONE otherwise. A request that got no answer in the
+ * schedule of @rfc{8489,section-6.2.1} fails in this call.
  *
  * @param[in,out] a Allocation.
  * @param now_ms The caller's millisecond clock.
@@ -316,7 +380,8 @@ int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
  * @param buf Datagram.
  * @param len Its length.
  *
- * @retval 0 The datagram was the response; turn_allocation::state tells the outcome.
+ * @retval 0 The datagram was the response; turn_allocation::state and turn_allocation::fail
+ *         tell the outcome.
  * @retval -EINVAL NULL argument.
  * @retval -EALREADY No transaction is in flight.
  * @retval -ENOENT Not a response to the request in flight.
