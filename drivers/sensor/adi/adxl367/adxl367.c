@@ -1301,6 +1301,7 @@ static int adxl367_init(const struct device *dev)
 #define ADXL367_CONFIG_SPI(inst, chipid)					\
 	{								\
 		.bus_init = adxl367_spi_init,				\
+		.is_i2c = false,					\
 		.spi = SPI_DT_SPEC_INST_GET(inst, ADXL367_SPI_CFG),		\
 		ADXL367_CONFIG(inst, chipid)					\
 		COND_CODE_1(UTIL_OR(DT_INST_NODE_HAS_PROP(inst, int1_gpios),	\
@@ -1325,6 +1326,7 @@ static int adxl367_init(const struct device *dev)
 #define ADXL367_CONFIG_I2C(inst, chipid)					\
 	{								\
 		.bus_init = adxl367_i2c_init,				\
+		.is_i2c = true,						\
 		.i2c = I2C_DT_SPEC_INST_GET(inst),			\
 		ADXL367_CONFIG(inst, chipid)					\
 		COND_CODE_1(UTIL_OR(DT_INST_NODE_HAS_PROP(inst, int1_gpios),	\
@@ -1332,8 +1334,20 @@ static int adxl367_init(const struct device *dev)
 		(ADXL367_CFG_IRQ(inst)), ())				\
 	}
 
+#define ADXL367_RTIO_I2C_DEFINE(inst, chipid)					\
+	BUILD_ASSERT(IS_ENABLED(CONFIG_I2C_RTIO),				\
+		     "ADXL367 streaming on I2C requires CONFIG_I2C_RTIO");	\
+	I2C_DT_IODEV_DEFINE(adxl367_iodev_##inst##chipid, DT_DRV_INST(inst));	\
+	RTIO_DEFINE(adxl367_rtio_ctx_##inst##chipid, ADXL367_I2C_RTIO_SQ_SIZE,	\
+		    ADXL367_I2C_RTIO_SQ_SIZE);
+
 #define ADXL367_DEFINE_I2C(inst, chipid)					\
-	static struct adxl367_data adxl367_data_##inst##chipid;			\
+	IF_ENABLED(CONFIG_ADXL367_STREAM, (ADXL367_RTIO_I2C_DEFINE(inst, chipid)));	\
+	static struct adxl367_data adxl367_data_##inst##chipid = {		\
+	IF_ENABLED(CONFIG_ADXL367_STREAM,					\
+		   (.rtio_ctx = &adxl367_rtio_ctx_##inst##chipid,		\
+		    .iodev = &adxl367_iodev_##inst##chipid,))			\
+	};									\
 	static const struct adxl367_dev_config adxl367_config_##inst##chipid =	\
 		ADXL367_CONFIG_I2C(inst, chipid);				\
 	ADXL367_DEVICE_INIT(inst, chipid)

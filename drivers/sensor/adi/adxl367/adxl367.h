@@ -72,6 +72,14 @@
 #define ADXL367_EX_ADC_H	0x16u  /* Extended ADC data [13:6] */
 #define ADXL367_EX_ADC_L	0x17u  /* Extended ADC data [5:0] */
 #define ADXL367_I2C_FIFO_DATA	0x18u  /* I2C FIFO Data address */
+
+/* Longest single I2C read issued by the stream code (common 8-bit controller length limit). */
+#define ADXL367_I2C_MAX_READ_LEN	255U
+/* The FIFO holds at most 512 16-bit samples. */
+#define ADXL367_FIFO_MAX_BYTES		1024U
+/* Command write + read per chunk, plus the completion callback. */
+#define ADXL367_I2C_RTIO_SQ_SIZE \
+	(2U * DIV_ROUND_UP(ADXL367_FIFO_MAX_BYTES, ADXL367_I2C_MAX_READ_LEN) + 1U)
 #define ADXL367_SOFT_RESET	0x1Fu  /* Software reset register */
 #define ADXL367_THRESH_ACT_H	0x20u  /* Activity Threshold [12:6] */
 #define ADXL367_THRESH_ACT_L	0x21u  /* Activity Threshold [5:0] */
@@ -399,6 +407,7 @@ struct adxl367_dev_config {
 	struct spi_dt_spec spi;
 #endif /* ADXL367_BUS_SPI */
 	int (*bus_init)(const struct device *dev);
+	bool is_i2c;
 
 #ifdef CONFIG_ADXL367_TRIGGER
 	struct gpio_dt_spec interrupt;
