@@ -8,8 +8,10 @@
 LOG_MODULE_REGISTER(net_test, CONFIG_NET_SOCKETS_LOG_LEVEL);
 
 #include <stdio.h>
+#include <zephyr/sys/fdtable.h>
 #include <zephyr/ztest_assert.h>
 
+#include <zephyr/net/net_context.h>
 #include <zephyr/net/socket_service.h>
 
 #include "../../socket_helpers.h"
@@ -184,6 +186,72 @@ ZTEST(net_socket_service, test_service_sync)
 {
 	run_test_service(&udp_service_sync, &tcp_service_small_sync,
 			 &tcp_service_sync);
+}
+
+#define SO_ERROR_PORT 4248
+
+struct so_error_state {
+	struct k_sem cb_sem;
+	int cb_result;
+};
+
+static void so_error_handler(struct k_work *work)
+{
+	struct net_socket_service_event *pev =
+		CONTAINER_OF(work, struct net_socket_service_event, work);
+	struct so_error_state *state = pev->user_data;
+
+	state->cb_result = net_socket_service_unregister(pev->svc);
+	k_sem_give(&state->cb_sem);
+}
+
+NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(so_error_service, NULL, so_error_handler, 1);
+
+ZTEST(net_socket_service, test_datagram_after_so_error_is_read)
+{
+	struct zsock_pollfd pollfd = {.events = ZSOCK_POLLIN};
+	struct sockaddr_in6 c_addr, s_addr;
+	int c_sock, early_cb, cb, opt_ret, ret;
+	socklen_t optlen = sizeof(int);
+	static struct so_error_state state;
+	struct net_context *ctx;
+	int error = 0;
+	ssize_t len;
+
+	k_sem_init(&state.cb_sem, 0, UINT_MAX);
+	prepare_sock_udp_v6(MY_IPV6_ADDR, ANY_PORT, &c_sock, &c_addr);
+	prepare_sock_udp_v6(MY_IPV6_ADDR, SO_ERROR_PORT, &pollfd.fd, &s_addr);
+
+	ret = bind(pollfd.fd, (struct sockaddr *)&s_addr, sizeof(s_addr));
+	zassert_equal(ret, 0, "bind failed (%d)", -errno);
+
+	ctx = zvfs_get_fd_obj(pollfd.fd, NULL, 0);
+	zassert_not_null(ctx, "No context for socket %d", pollfd.fd);
+
+	ret = net_socket_service_register(&so_error_service, &pollfd, 1, &state);
+	zassert_equal(ret, 0, "Cannot register service (%d)", ret);
+	k_msleep(10);
+
+	(void)k_mutex_lock(ctx->cond.lock, K_FOREVER);
+	ctx->recv_cb(ctx, NULL, NULL, NULL, -ENOTCONN, ctx->user_data);
+	opt_ret = zsock_getsockopt(pollfd.fd, SOL_SOCKET, SO_ERROR, &error, &optlen);
+	(void)k_mutex_unlock(ctx->cond.lock);
+	early_cb = k_sem_take(&state.cb_sem, K_MSEC(10));
+
+	len = sendto(c_sock, BUF_AND_SIZE(TEST_STR_SMALL), 0, (struct sockaddr *)&s_addr,
+		     sizeof(s_addr));
+	cb = k_sem_take(&state.cb_sem, K_MSEC(WAIT_TIME));
+
+	(void)net_socket_service_unregister(&so_error_service);
+	(void)close(c_sock);
+	(void)close(pollfd.fd);
+
+	zassert_ok(opt_ret, "getsockopt failed (%d)", opt_ret);
+	zassert_equal(error, ENOTCONN, "SO_ERROR %d", error);
+	zassert_equal(early_cb, -EAGAIN, "Callback ran for an error that was read");
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "invalid send len");
+	zassert_ok(cb, "Timeout while waiting callback");
+	zassert_ok(state.cb_result, "Cannot unregister service (%d)", state.cb_result);
 }
 
 ZTEST_SUITE(net_socket_service, NULL, NULL, NULL, NULL, NULL);
