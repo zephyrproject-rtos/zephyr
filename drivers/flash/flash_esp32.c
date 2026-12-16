@@ -579,6 +579,10 @@ static int flash_esp32_read(const struct device *dev, off_t address, void *buffe
 		return flash_esp32_handoff(dev, FLASH_OP_READ, address, buffer, length);
 	}
 #endif
+	/* Encrypted read uses esp_mmu_map (mutex); not safe from an ISR. */
+	if (k_is_in_isr() && esp_efuse_is_flash_encryption_enabled()) {
+		return -EWOULDBLOCK;
+	}
 	flash_esp32_sem_take(dev);
 	ret = flash_esp32_read_check_enc(address, buffer, length);
 	flash_esp32_sem_give(dev);
@@ -600,6 +604,13 @@ static int flash_esp32_write(const struct device *dev, off_t address, const void
 #ifdef CONFIG_ESP_FLASH_PSRAM_STACK_HANDOFF
 	if (flash_esp32_stack_in_ext_ram()) {
 		return flash_esp32_handoff(dev, FLASH_OP_WRITE, address, (void *)buffer, length);
+	}
+#endif
+
+#ifndef CONFIG_MCUBOOT
+	/* Encrypted RMW may call esp_mmu_map (mutex); not safe from an ISR. */
+	if (k_is_in_isr() && esp_efuse_is_flash_encryption_enabled()) {
+		return -EWOULDBLOCK;
 	}
 #endif
 
@@ -640,6 +651,13 @@ static int flash_esp32_erase(const struct device *dev, off_t start, size_t len)
 #ifdef CONFIG_ESP_FLASH_PSRAM_STACK_HANDOFF
 	if (flash_esp32_stack_in_ext_ram()) {
 		return flash_esp32_handoff(dev, FLASH_OP_ERASE, start, NULL, len);
+	}
+#endif
+
+#ifndef CONFIG_MCUBOOT
+	/* Encrypted RMW may call esp_mmu_map (mutex); not safe from an ISR. */
+	if (k_is_in_isr() && esp_efuse_is_flash_encryption_enabled()) {
+		return -EWOULDBLOCK;
 	}
 #endif
 
