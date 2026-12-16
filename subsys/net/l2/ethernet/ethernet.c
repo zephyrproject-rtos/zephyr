@@ -882,7 +882,12 @@ static struct net_buf *ethernet_fill_header(struct ethernet_context *ctx,
 		   (net_pkt_vlan_tag(pkt) == NET_VLAN_TAG_PRIORITY));
 
 	reserve_ll_header = get_reserve_ll_header_size(is_vlan);
-	if ((reserve_ll_header > 0) && (reserve_ll_header <= net_buf_headroom(pkt->buffer))) {
+
+	/* Data the buffer does not own, such as that of a zero-copy send, is
+	 * never written to, so its headroom is not used.
+	 */
+	if ((reserve_ll_header > 0) && (reserve_ll_header <= net_buf_headroom(pkt->buffer)) &&
+	    (pkt->buffer->flags & NET_BUF_EXTERNAL_DATA) == 0U) {
 		hdr_len = reserve_ll_header;
 		hdr_frag = pkt->buffer;
 	} else {
