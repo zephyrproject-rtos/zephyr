@@ -1275,16 +1275,31 @@ static bool update_usr_buf(const struct device *dev, uint32_t len, bool notify_a
 static void prepare_bounce_buf(const struct device *dev, uint8_t *buf,
 			       size_t swap_len, size_t len)
 {
+	#define UARTE_MAGIC_BYTE32 ((UARTE_MAGIC_BYTE << 24) | (UARTE_MAGIC_BYTE << 16) | \
+				    (UARTE_MAGIC_BYTE << 8) | UARTE_MAGIC_BYTE)
+	#define UARTE_SWAP_THR 8
+
 	const struct uarte_nrfx_config *cfg = dev->config;
+	size_t tail_start;
+	size_t rpt;
+	uint32_t *tail;
+
+	__ASSERT_NO_MSG(swap_len >= UARTE_SWAP_THR);
+	tail_start = swap_len - UARTE_SWAP_THR;
+	tail_start = ROUND_DOWN(tail_start, sizeof(uint32_t));
+	rpt = (len - tail_start) / sizeof(uint32_t);
+	tail = (uint32_t *)&buf[tail_start];
 
 	buf[0] = UARTE_MAGIC_BYTE;
-	for (size_t i = swap_len; i < len; i++) {
-		buf[i] = UARTE_MAGIC_BYTE;
+
+	/* Fill the tail of the buffer with magic bytes. Use faster 32-bit writes.*/
+	for (size_t i = 0; i < rpt; i++) {
+		*tail++ = UARTE_MAGIC_BYTE32;
 	}
 
 	if (IS_ENABLED(UARTE_ANY_CACHE) && (cfg->flags & UARTE_CFG_FLAG_CACHEABLE)) {
 		sys_cache_data_flush_range(buf, 1);
-		sys_cache_data_flush_range(&buf[swap_len], len);
+		sys_cache_data_flush_range(&buf[tail_start], len - tail_start);
 	}
 }
 
@@ -3544,8 +3559,10 @@ static int uarte_instance_deinit(const struct device *dev)
 	PINCTRL_DT_DEFINE(UARTE(idx));					       \
 	IF_ENABLED(CONFIG_UART_##idx##_ASYNC, (				       \
 		IF_ENABLED(UARTE_IS_CBWT(idx),				       \
-		(static uint8_t uart##idx##_bounce_buf[CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN] \
-			DMM_MEMORY_SECTION(UARTE(idx));			       \
+		(BUILD_ASSERT(CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN % 8 == 0,  \
+			"bounce buffer length must be multiple of 8");	       \
+		static uint8_t uart##idx##_bounce_buf[CONFIG_UART_NRFX_UARTE_BOUNCE_BUF_LEN] \
+			DMM_MEMORY_SECTION(UARTE(idx)) __aligned(4);	       \
 		BUILD_ASSERT(UARTE_BUF_SWAP_LEN(sizeof(uart##idx##_bounce_buf) / 2,\
 				UARTE_PROP(idx, current_speed)) >              \
 			     (sizeof(uart##idx##_bounce_buf) / 4),             \
