@@ -189,7 +189,7 @@ static int i2c_bus_not_available(const struct device *dev)
 {
 	if (i2c_is_busy(dev) ||
 		(i2c_get_line_levels(dev) != I2C_LINE_IDLE)) {
-		return -EIO;
+		return -EBUSY;
 	}
 
 	return 0;
@@ -967,13 +967,8 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 		/* Make sure we're in a good state to start */
 		if (i2c_bus_not_available(dev)) {
 			/* Recovery I2C bus */
-			i2c_recover_bus(dev);
-			/*
-			 * After resetting I2C bus, if I2C bus is not available
-			 * (No external pull-up), drop the transaction.
-			 */
-			if (i2c_bus_not_available(dev)) {
-				ret = -EIO;
+			ret = i2c_recover_bus(dev);
+			if (ret != 0) {
 				goto done;
 			}
 		}
@@ -1277,7 +1272,7 @@ static int i2c_it8xxx2_recover_bus(const struct device *dev)
 	LOG_ERR("I2C ch%d reset cause %d", config->port,
 		I2C_RC_NO_IDLE_FOR_START);
 
-	return 0;
+	return i2c_bus_not_available(dev);
 }
 
 static DEVICE_API(i2c, i2c_it8xxx2_driver_api) = {
