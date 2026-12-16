@@ -1180,12 +1180,19 @@ STM32
 * The STM32 peripheral drivers that use a DMA (i.e :dtcompatible:`st,stm32-dma-v1`,
   :dtcompatible:`st,stm32-dma-v2`, :dtcompatible:`st,stm32-dma-v2bis`,
   :dtcompatible:`st,stm32u5-dma` and :dtcompatible:`st,stm32-dmamux` users) now set the transfer
-  direction and the address increments themselves, instead of reading it from Devicetree.
-  ``STM32_DMA_MEMORY_TO_PERIPH``, ``STM32_DMA_PERIPH_TO_MEMORY``, ``STM32_DMA_MEM_INC``,
-  ``STM32_DMA_PERIPH_INC``, ``STM32_DMA_*_NO_INC``, ``STM32_DMA_PERIPH_TX`` and
-  ``STM32_DMA_PERIPH_RX`` flags are now obsolete and silently ignored in the ``channel-config`` cell
-  of ``dmas``. The cell is still required: use ``STM32_DMA_DEFAULT`` when no other flag (data size,
-  priority, cyclic mode) is needed. Existing devicetrees keep working unchanged.
+  direction and the data size. The address also increments themselves, instead of reading it from
+  Devicetree.  Following flags are now obsolete and silently ignored in the ``channel-config`` cell
+  of ``dmas``:
+
+  ``STM32_DMA_MEMORY_TO_PERIPH``
+  ``STM32_DMA_PERIPH_TO_MEMORY``
+  ``STM32_DMA_(MEM|PERIPH)_(NO_)?INC``
+  ``STM32_DMA_PERIPH_(RX|TX)``
+  ``STM32_DMA_(MEM|PERIPH)_*BITS``
+  ``STM32_DMA_(16|32)BITS``
+
+  The cell is still required: use ``STM32_DMA_DEFAULT`` when no other flag (priority, cyclic mode)
+  is needed. Existing devicetrees keep working unchanged.
 
   .. code-block:: devicetree
 
