@@ -98,6 +98,9 @@ MEMORY
 #endif
     FLASH (rx) : ORIGIN = ROM_ADDR, LENGTH = ROM_SIZE
     RAM   (wx) : ORIGIN = RAM_ADDR, LENGTH = RAM_SIZE
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+    BOOT_LMA (rx) : ORIGIN = RAM_ADDR, LENGTH = RAM_SIZE
+#endif
 #if defined(CONFIG_LINKER_DEVNULL_MEMORY)
     DEVNULL_ROM (rx) : ORIGIN = DEVNULL_ADDR, LENGTH = DEVNULL_SIZE
 #endif
@@ -143,6 +146,11 @@ SECTIONS
 
 	} GROUP_LINK_IN(ROMSTART_REGION)
 
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+#undef ROMABLE_REGION
+#define ROMABLE_REGION BOOT_LMA
+#endif
+
 #ifdef CONFIG_CODE_DATA_RELOCATION
 
 #include <linker_relocate.ld>
@@ -169,6 +177,11 @@ GROUP_START(ITCM)
 	__itcm_load_start = LOADADDR(_ITCM_SECTION_NAME);
 
 GROUP_END(ITCM)
+#endif
+
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+#undef ROMABLE_REGION
+#define ROMABLE_REGION FLASH
 #endif
 
     SECTION_PROLOGUE(_TEXT_SECTION_NAME,,)
@@ -302,6 +315,30 @@ GROUP_END(ITCM)
  */
 #include <snippets-ram-sections.ld>
 
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+    SECTION_DATA_PROLOGUE(_BSS_SECTION_NAME,(NOLOAD),)
+	{
+	. = ALIGN(4);
+	__bss_start = .;
+	__kernel_ram_start = .;
+
+#include <snippets-bss.ld>
+
+	*(.bss)
+	*(".bss.*")
+	*(COMMON)
+	*(".kernel_bss.*")
+
+#ifdef CONFIG_CODE_DATA_RELOCATION
+#include <linker_sram_bss_relocate.ld>
+#endif
+
+	__bss_end = ALIGN(4);
+	} GROUP_DATA_LINK_IN(RAMABLE_REGION, RAMABLE_REGION)
+
+	. = ALIGN(_region_min_align);
+#endif
+
 #if defined(CONFIG_USERSPACE)
 #define APP_SHARED_ALIGN . = ALIGN(_region_min_align);
 #define SMEM_PARTITION_ALIGN MPU_ALIGN
@@ -312,9 +349,18 @@ GROUP_END(ITCM)
 	_app_smem_rom_start = LOADADDR(_APP_SMEM_SECTION_NAME);
 #endif  /* CONFIG_USERSPACE */
 
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+#undef ROMABLE_REGION
+#define ROMABLE_REGION BOOT_LMA
+#endif
+
     GROUP_START(DATA_REGION)
 
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+    SECTION_PROLOGUE(_DATA_SECTION_NAME,,ALIGN(_region_min_align))
+#else
     SECTION_DATA_PROLOGUE(_DATA_SECTION_NAME,,)
+#endif
 	{
 	__data_region_start = .;
 	__data_start = .;
@@ -392,6 +438,11 @@ GROUP_START(DTCM)
 GROUP_END(DTCM)
 #endif
 
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+#undef ROMABLE_REGION
+#define ROMABLE_REGION FLASH
+#endif
+
 /* Located in generated directory. This file is populated by the
  * zephyr_linker_sources() Cmake function.
  */
@@ -423,6 +474,31 @@ SECTION_PROLOGUE(.last_section,,)
  * calculate this value here. */
 _flash_used = LOADADDR(.last_section) + SIZEOF(.last_section) - __rom_region_start;
 
+#if defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+    .boot_lma_end (NOLOAD) :
+	{
+	__boot_lma_end = .;
+	} > BOOT_LMA
+
+    __boot_lma_start = ORIGIN(BOOT_LMA);
+    _boot_image_size = __boot_lma_end - __rom_region_start;
+
+#ifdef CONFIG_ARCH_HAS_RAMFUNC_SUPPORT
+    ASSERT(__ramfunc_end == __ramfunc_region_start,
+           "CONFIG_ARM_BOOT_LMA_IN_BSS does not support non-empty .ramfunc")
+#endif
+    ASSERT(__boot_lma_end <= __bss_end,
+           "BOOT_LMA tail exceeds end of .bss")
+    ASSERT(__boot_lma_end <= __data_region_start,
+           "BOOT_LMA tail overlaps DATA_REGION VMA")
+    ASSERT((__data_region_start & (_region_min_align - 1)) ==
+           (__data_region_load_start & (_region_min_align - 1)),
+           "DATA_REGION VMA and LMA alignment mismatch")
+#if CONFIG_ARM_BOOT_LMA_MAX_IMAGE_SIZE > 0
+    ASSERT(_boot_image_size <= CONFIG_ARM_BOOT_LMA_MAX_IMAGE_SIZE,
+           "Total boot image exceeds CONFIG_ARM_BOOT_LMA_MAX_IMAGE_SIZE")
+#endif
+#else
     SECTION_DATA_PROLOGUE(_BSS_SECTION_NAME,(NOLOAD),)
 	{
         /*
@@ -453,6 +529,7 @@ _flash_used = LOADADDR(.last_section) + SIZEOF(.last_section) - __rom_region_sta
 		 */
 	__bss_end = ALIGN(4);
 	} GROUP_DATA_LINK_IN(RAMABLE_REGION, RAMABLE_REGION)
+#endif
 
 #include <zephyr/linker/common-noinit.ld>
 
