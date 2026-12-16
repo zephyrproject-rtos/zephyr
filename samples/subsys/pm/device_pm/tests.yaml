@@ -3,6 +3,7 @@ sample:
 tests:
   sample.power.ospm.dev_idle_pm:
     platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
       - nrf52840dk/nrf52840
       - nrf52dk/nrf52832
       - qemu_x86
