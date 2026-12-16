@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SDI12
+	bool "SDI-12 support [EXPERIMENTAL]"
+	select EXPERIMENTAL
+	select CRC
+	help
+	  Enable support for SDI-12 specification version 1.4.
+
+if SDI12
+
+module = SDI12
+module-str = SDI12
+source "subsys/logging/Kconfig.template.log_config"
+
+config SDI12_RECORDER
+	bool "Data recorder role"
+	default y if !SDI12_SENSOR
+	help
+	  Drive an SDI-12 bus as the data recorder, the role that issues
+	  commands to the sensors on the bus.
+
+config SDI12_SENSOR
+	bool "Sensor role"
+	help
+	  Answer the commands of a data recorder as a sensor. It needs a
+	  transport that can detect a break on the data line.
+
+if SDI12_SENSOR
+
+config SDI12_SENSOR_STACK_SIZE
+	int "Sensor thread stack size"
+	default 2048
+	help
+	  Stack size of the thread that answers the data recorder. It calls
+	  into the application, so it has to cover what the measurement
+	  callbacks need. A callback that logs needs most of the default.
+
+config SDI12_SENSOR_PRIORITY
+	int "Sensor thread priority"
+	default 5
+	help
+	  Priority of the thread that answers the data recorder. Section 7.0
+	  gives a sensor 15 ms to start its response, so the thread has to run
+	  ahead of whatever else keeps the processor busy.
+
+endif # SDI12_SENSOR
+
+config SDI12_BUFFER_SIZE
+	int "Response buffer size"
+	default 96
+	range 48 256
+	help
+	  Longest frame the subsystem accepts from a sensor. A Send Data
+	  response carries up to 75 characters of values, plus the address, a
+	  three character CRC and the terminator.
+
+config SDI12_RESPONSE_TIMEOUT_MS
+	int "Response timeout in milliseconds"
+	default 400
+	range 50 2000
+	help
+	  Time a sensor is given to complete a response. Section 7.0 allows a
+	  measurement response a 380 ms window.
+
+config SDI12_COMMAND_RETRIES
+	int "Command attempts per sequence"
+	default 3
+	range 1 8
+	help
+	  Number of times a command is transmitted after a break before the
+	  whole sequence is repeated (section 7.2).
+
+config SDI12_SEQUENCE_RETRIES
+	int "Sequences per transaction"
+	default 3
+	range 1 8
+	help
+	  Number of times the break and its command attempts are repeated
+	  before a transaction is given up on (section 7.2).
+
+endif # SDI12
