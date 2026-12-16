@@ -160,7 +160,15 @@ struct uhc_transfer {
 	void *cb;
 	/** Pointer to completion callback private data */
 	void *priv;
-	/** Transfer result, 0 on success, other values on error */
+	/**
+	 * Transfer result:
+	 * - 0 on success
+	 * - -ECONNRESET if the transfer was dequeued
+	 * - -EPIPE if the endpoint is halted (STALL handshake)
+	 * - -EPROTO on a transaction error (no response, CRC or bit stuffing error)
+	 * - -EOVERFLOW if the device sent more data than expected (babble)
+	 * - another negative errno value if the transfer could not be started
+	 */
 	int err;
 };
 
