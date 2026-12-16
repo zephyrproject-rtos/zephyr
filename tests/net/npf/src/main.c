@@ -1745,6 +1745,246 @@ ZTEST(net_pkt_filter_test_suite, test_npf_ip_reassembled)
 }
 
 /*
+ * IP fragments
+ */
+
+/* What the IPv4 or IPv6 rules saw of the packets given to the IP input */
+static struct local_in_test_result ip_rules_result;
+
+static NPF_LOCAL_IN_MATCH(ip_rules_test_count_matched, local_in_test_count,
+			  &ip_rules_result.matched);
+static NPF_LOCAL_IN_MATCH(ip_rules_test_count_unmatched, local_in_test_count,
+			  &ip_rules_result.unmatched);
+static NPF_RULE(ip_rules_test_matched, NET_DROP, ip_rules_test_count_matched,
+		ip_rules_test_count_matched);
+static NPF_RULE(ip_rules_test_unmatched, NET_DROP, ip_rules_test_count_unmatched);
+
+/* Install the IPv4 or IPv6 rules that count the packets for which cond is
+ * true. Both rules give the packet the verdict result.
+ */
+static void ip_rules_test_start(struct npf_test *cond, net_sa_family_t family,
+				enum net_verdict result)
+{
+	ip_rules_result = (struct local_in_test_result){0};
+	ip_rules_test_matched.tests[0] = cond;
+	ip_rules_test_matched.result = result;
+	ip_rules_test_unmatched.result = result;
+
+	if (family == NET_AF_INET) {
+		npf_append_ipv4_recv_rule(&ip_rules_test_matched);
+		npf_append_ipv4_recv_rule(&ip_rules_test_unmatched);
+	} else {
+		npf_append_ipv6_recv_rule(&ip_rules_test_matched);
+		npf_append_ipv6_recv_rule(&ip_rules_test_unmatched);
+	}
+}
+
+static struct local_in_test_result ip_rules_test_stop(net_sa_family_t family)
+{
+	if (family == NET_AF_INET) {
+		zassert_true(npf_remove_all_ipv4_recv_rules());
+	} else {
+		zassert_true(npf_remove_all_ipv6_recv_rules());
+	}
+
+	return ip_rules_result;
+}
+
+/* Give one packet to the IP input and tell what the IPv4 or IPv6 rules saw
+ * of it. They drop it, so that a fragment does not wait for the other ones.
+ */
+static struct local_in_test_result ip_rules_test_pkt_split(struct npf_test *cond,
+							   net_sa_family_t family,
+							   const uint8_t *data, size_t len,
+							   size_t split)
+{
+	ip_rules_test_start(cond, family, NET_DROP);
+	local_in_test_input(family, data, len, split);
+
+	return ip_rules_test_stop(family);
+}
+
+static struct local_in_test_result ip_rules_test_pkt(struct npf_test *cond, net_sa_family_t family,
+						     const uint8_t *data, size_t len)
+{
+	return ip_rules_test_pkt_split(cond, family, data, len, len);
+}
+
+static void ip_fragment_test(net_sa_family_t family)
+{
+	static NPF_IP_FRAGMENT_MATCH(fragment);
+	static NPF_IP_FRAGMENT_UNMATCH(not_fragment);
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* an echo request that is received in one piece */
+	if (family == NET_AF_INET) {
+		len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0, 0, NULL, 0);
+	} else {
+		len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST, false, NULL,
+				   0);
+	}
+
+	result = ip_rules_test_pkt(&fragment.test, family, data, len);
+	zassert_local_in_unmatched(result);
+	result = ip_rules_test_pkt(&not_fragment.test, family, data, len);
+	zassert_local_in_matched(result);
+
+	/* One that is received in two fragments: the IPv4 or IPv6 rules get
+	 * the fragments and then the reassembled packet, which is no fragment.
+	 * The local-in rules get the reassembled packet only.
+	 */
+	ip_rules_test_start(&fragment.test, family, NET_OK);
+	local_in_test_start(&fragment.test);
+	input_echo_fragments(family);
+	result = local_in_test_stop();
+	zassert_local_in_unmatched(result);
+	result = ip_rules_test_stop(family);
+	zassert_true(result.matched == 2U && result.unmatched == 1U, "matched %u unmatched %u",
+		     result.matched, result.unmatched);
+
+	ip_rules_test_start(&not_fragment.test, family, NET_OK);
+	local_in_test_start(&not_fragment.test);
+	input_echo_fragments(family);
+	result = local_in_test_stop();
+	zassert_local_in_matched(result);
+	result = ip_rules_test_stop(family);
+	zassert_true(result.matched == 1U && result.unmatched == 2U, "matched %u unmatched %u",
+		     result.matched, result.unmatched);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_ip_fragment)
+{
+	ip_fragment_test(NET_AF_INET);
+	ip_fragment_test(NET_AF_INET6);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_ip_fragment_ipv4_hdr)
+{
+	static NPF_IP_FRAGMENT_MATCH(fragment);
+	const uint8_t payload[TEST_ICMP_MSG_LEN] = {0};
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* the first fragment has the more fragments flag and no offset */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, NET_IPV4_MORE_FRAG_MASK, payload,
+			   sizeof(payload));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	/* the last one has an offset and not the flag */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, 0, 0, TEST_ICMP_MSG_LEN / 8, payload,
+			   sizeof(payload));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET, data, len);
+	zassert_local_in_matched(result);
+
+	/* a packet that must not be fragmented is no fragment */
+	len = put_ipv4_pkt(data, NET_IPPROTO_ICMP, NET_ICMPV4_ECHO_REQUEST, 0,
+			   NET_IPV4_DO_NOT_FRAG_MASK, NULL, 0);
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET, data, len);
+	zassert_local_in_unmatched(result);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_ip_fragment_ipv6_hdr)
+{
+	static NPF_IP_FRAGMENT_MATCH(fragment);
+	/* next header, reserved, offset and more fragments flag, identification */
+	uint8_t frag[NET_IPV6_FRAGH_LEN + TEST_ICMP_MSG_LEN] = {
+		NET_IPPROTO_ICMPV6, 0, 0, 1, 0, 0, 0, 1,
+	};
+	/* A hop-by-hop options header of 16 octets, a destination options
+	 * header of 8 octets and what follows them. The tests set the type of
+	 * what follows, and the octet of the long header at which the second
+	 * header would begin if the first one had 8 octets as well.
+	 */
+	uint8_t long_ext[3 * TEST_IP_OPTS_LEN + sizeof(frag)] = {
+		NET_IPV6_NEXTHDR_DESTO, 1, NET_IPV6_EXT_HDR_OPT_PADN, 12,
+	};
+	/* The types of the headers that follow four extension headers of 8
+	 * octets each, which are the first octets of these headers
+	 */
+	static const uint8_t ext_chain_next[] = {
+		NET_IPV6_NEXTHDR_DESTO,
+		NET_IPV6_NEXTHDR_ROUTING,
+		NET_IPV6_NEXTHDR_DESTO,
+		NET_IPV6_NEXTHDR_FRAG,
+	};
+	uint8_t ext_chain[ARRAY_SIZE(ext_chain_next) * TEST_IP_OPTS_LEN + sizeof(frag)] = {0};
+	uint8_t data[TEST_IP_PKT_MAX_LEN];
+	struct local_in_test_result result;
+	size_t len;
+
+	/* the fragment header follows the IPv6 header */
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_FRAG, 0, false, frag, sizeof(frag));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* the only fragment of a packet has a fragment header as well */
+	frag[3] = 0;
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_FRAG, 0, false, frag, sizeof(frag));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* two extension headers in front of the fragment header */
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_FRAG, 0, true, frag, sizeof(frag));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* the same with each of the two split between two buffers */
+	result = ip_rules_test_pkt_split(&fragment.test, NET_AF_INET6, data, len,
+					 sizeof(struct net_ipv6_hdr) + 1U);
+	zassert_local_in_matched(result);
+	result = ip_rules_test_pkt_split(&fragment.test, NET_AF_INET6, data, len,
+					 sizeof(struct net_ipv6_hdr) + TEST_IP_OPTS_LEN + 1U);
+	zassert_local_in_matched(result);
+
+	/* The most extension headers that a packet can have in front of the
+	 * fragment header: hop-by-hop options, destination options, routing
+	 * and destination options again.
+	 */
+	ARRAY_FOR_EACH(ext_chain_next, i) {
+		ext_chain[i * TEST_IP_OPTS_LEN] = ext_chain_next[i];
+	}
+
+	memcpy(&ext_chain[sizeof(ext_chain) - sizeof(frag)], frag, sizeof(frag));
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_HBHO, 0, false, ext_chain, sizeof(ext_chain));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* the same two extension headers without a fragment header */
+	len = put_ipv6_pkt(data, NET_IPPROTO_ICMPV6, NET_ICMPV6_ECHO_REQUEST, true, NULL, 0);
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* A fragment header behind an extension header of 16 octets and one
+	 * of 8 octets. The long header has the type of an ICMPv6 message
+	 * where the second header would say what follows it.
+	 */
+	long_ext[TEST_IP_OPTS_LEN] = NET_IPPROTO_ICMPV6;
+	long_ext[2 * TEST_IP_OPTS_LEN] = NET_IPV6_NEXTHDR_FRAG;
+	memcpy(&long_ext[3 * TEST_IP_OPTS_LEN], frag, sizeof(frag));
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_HBHO, 0, false, long_ext, sizeof(long_ext));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_matched(result);
+
+	/* the same two in front of an ICMPv6 message, with the type of a
+	 * fragment header in that place
+	 */
+	long_ext[TEST_IP_OPTS_LEN] = NET_IPV6_NEXTHDR_FRAG;
+	long_ext[2 * TEST_IP_OPTS_LEN] = NET_IPPROTO_ICMPV6;
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_HBHO, 0, false, long_ext, sizeof(long_ext));
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+
+	/* an extension header that is not in the packet */
+	len = put_ipv6_pkt(data, NET_IPV6_NEXTHDR_HBHO, 0, false, frag, 0);
+	result = ip_rules_test_pkt(&fragment.test, NET_AF_INET6, data, len);
+	zassert_local_in_unmatched(result);
+}
+
+/*
  * IGMP filtering
  */
 
