@@ -1,0 +1,7 @@
+/*
+ * Copyright (c) 2026 A-Eberle <Daniel.Kampert@a-eberle.de>
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "native_sim.overlay"

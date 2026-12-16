@@ -762,6 +762,16 @@
 				spi-max-frequency = <0>;
 				#io-channel-cells = <1>;
 			};
+
+			test_spi_ads7028: ads7028@3d {
+				compatible = "ti,ads7028";
+				reg = <0x3d>;
+				spi-max-frequency = <0>;
+				#io-channel-cells = <1>;
+				ti,crc;
+				ti,append-status = "channel-id";
+				ti,auto-sequence;
+			};
 		};
 
 		test_gpio: gpio@deadbeef {
