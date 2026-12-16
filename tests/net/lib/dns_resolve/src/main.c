@@ -3250,6 +3250,37 @@ ZTEST(dns_resolve, test_dns_poll_slot_free_for_new_server)
 	(void)dns_resolve_close(&test_ctx);
 }
 
+ZTEST(dns_resolve, test_dns_init_with_unsupported_family)
+{
+	struct net_sockaddr_in6 unsupported = {
+		.sin6_family = IS_ENABLED(CONFIG_NET_IPV6) ? NET_AF_PACKET : NET_AF_INET6,
+		.sin6_addr = NET_IN6ADDR_LOOPBACK_INIT,
+	};
+	const struct net_sockaddr *servers[3] = {
+		(struct net_sockaddr *)&unsupported, &test_servers[0], NULL
+	};
+	int ret;
+
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	zassert_true(net_ipaddr_parse(server_pool[0], strlen(server_pool[0]), &test_servers[0]),
+		     "Cannot parse server %s", server_pool[0]);
+
+	ret = dns_resolve_init_with_svc(&test_ctx, NULL, servers, &test_resolve_svc, 0, NULL);
+	zassert_ok(ret, "the supported server was not added (%d)", ret);
+	zassert_mem_equal(&net_sin(net_sad(&test_ctx.servers[0].dns_server_addr))->sin_addr,
+			  &net_sin(&test_servers[0])->sin_addr, sizeof(struct net_in_addr),
+			  "the unsupported server took a slot");
+	check_all_servers_polled(&test_ctx, "after init");
+	zassert_ok(dns_resolve_close(&test_ctx), "Cannot close the resolver");
+
+	servers[1] = NULL;
+	ret = dns_resolve_init_with_svc(&test_ctx, NULL, servers, &test_resolve_svc, 0, NULL);
+	zassert_equal(ret, -EINVAL, "an init with no supported server returned %d", ret);
+}
+
 struct query_capture {
 	uint8_t msg[sizeof(last_query_msg)];
 	size_t len;
