@@ -553,6 +553,7 @@ static void uart_emul_async_rx_timeout_handler(struct k_work *_work)
 				/* There was no second buffer scheduled, so stop receiving */
 				rx_stopped = true;
 				data->rx_async_en = false;
+				data->rx_stopping = false;
 			}
 		}
 	}
@@ -627,6 +628,7 @@ static void uart_emul_async_rx_handler(struct k_work *work)
 				 * application did not provide a new buffer. Stop RX and quit now.
 				 */
 				data->rx_async_en = false;
+				data->rx_stopping = false;
 				K_SPINLOCK_BREAK;
 			}
 
@@ -784,13 +786,14 @@ static void uart_emul_rx_stop(const struct device *dev, struct uart_emul_data *d
 	uint8_t *rx_buf = NULL;
 	size_t rx_buf_offset = 0;
 	size_t rx_buf_data_len = 0;
-
-	k_work_cancel_delayable(&data->rx_timeout_work);
+	bool rx_en = false;
 
 	K_SPINLOCK(&data->rx_lock) {
-		if (!data->rx_async_en) {
+		if (!data->rx_async_en || !data->rx_stopping) {
+			data->rx_stopping = false;
 			K_SPINLOCK_BREAK;
 		}
+		rx_en = true;
 		rx_buf = data->rx_buf;
 		rx_buf_offset = data->rx_buf_offset;
 		rx_buf_data_len = data->rx_buf_data_len;
@@ -805,29 +808,32 @@ static void uart_emul_rx_stop(const struct device *dev, struct uart_emul_data *d
 		data->rx_stopping = false;
 	}
 
-	if (rx_buf == NULL) {
+	if (!rx_en) {
 		return;
 	}
 
-	if (rx_buf_data_len > 0) {
-		struct uart_event rx_rdy_event = {
-			.type = UART_RX_RDY,
-			.data.rx = {
-				.buf = rx_buf,
-				.offset = rx_buf_offset,
-				.len = rx_buf_data_len,
-			},
+	k_work_cancel_delayable(&data->rx_timeout_work);
+
+	if (rx_buf != NULL) {
+		if (rx_buf_data_len > 0) {
+			struct uart_event rx_rdy_event = {
+				.type = UART_RX_RDY,
+				.data.rx.buf = rx_buf,
+				.data.rx.offset = rx_buf_offset,
+				.data.rx.len = rx_buf_data_len,
+			};
+
+			uart_emul_post_event(dev, &rx_rdy_event);
+		}
+
+		struct uart_event rx_buf_released_event = {
+			.type = UART_RX_BUF_RELEASED,
+			.data.rx_buf.buf = rx_buf,
 		};
 
-		uart_emul_post_event(dev, &rx_rdy_event);
+		uart_emul_post_event(dev, &rx_buf_released_event);
 	}
 
-	struct uart_event rx_buf_released_event = {
-		.type = UART_RX_BUF_RELEASED,
-		.data.rx_buf.buf = rx_buf,
-	};
-
-	uart_emul_post_event(dev, &rx_buf_released_event);
 	uart_emul_simple_event(dev, UART_RX_DISABLED);
 }
 
@@ -911,7 +917,7 @@ static int uart_emul_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t l
 	int ret = 0;
 
 	K_SPINLOCK(&data->rx_lock) {
-		if (!data->rx_async_en) {
+		if (!data->rx_async_en || data->rx_stopping) {
 			ret = -EACCES;
 			K_SPINLOCK_BREAK;
 		}
@@ -932,19 +938,9 @@ static int uart_emul_rx_enable(const struct device *dev, uint8_t *buf, size_t le
 {
 	struct uart_emul_data *data = dev->data;
 	int ret = 0;
-	bool rx_stopping = false;
 
 	K_SPINLOCK(&data->rx_lock) {
-		rx_stopping = data->rx_stopping;
-		k_work_cancel(&data->rx_disable_work);
-	}
-
-	if (rx_stopping) {
-		uart_emul_rx_stop(dev, data);
-	}
-
-	K_SPINLOCK(&data->rx_lock) {
-		if (data->rx_async_en) {
+		if (data->rx_async_en || data->rx_stopping) {
 			ret = -EBUSY;
 			K_SPINLOCK_BREAK;
 		}
@@ -972,12 +968,12 @@ static int uart_emul_rx_disable(const struct device *dev)
 	int ret = 0;
 
 	K_SPINLOCK(&data->rx_lock) {
-		if (!data->rx_async_en) {
+		if (!data->rx_async_en || data->rx_stopping) {
 			ret = -EFAULT;
 			K_SPINLOCK_BREAK;
 		}
 		data->rx_stopping = true;
-		k_work_submit_to_queue(&uart_emul_work_q, &data->rx_disable_work);
+		(void)k_work_submit_to_queue(&uart_emul_work_q, &data->rx_disable_work);
 	}
 
 	return ret;
