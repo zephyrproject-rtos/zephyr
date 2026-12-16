@@ -18,24 +18,6 @@ LOG_MODULE_REGISTER(LOG_DOMAIN);
 
 #include "ssp.h"
 
-
-#define dai_set_drvdata(dai, data) (dai->priv_data = data)
-#define dai_get_drvdata(dai) dai->priv_data
-#define dai_get_plat_data(dai) dai->ssp_plat_data
-#define dai_get_mn(dai) dai->ssp_plat_data->mn_inst
-#define dai_get_ftable(dai) dai->ssp_plat_data->ftable
-#define dai_get_fsources(dai) dai->ssp_plat_data->fsources
-#define dai_mn_base(dai) dai->ssp_plat_data->mn_inst->base
-#define dai_base(dai) dai->ssp_plat_data->base
-#define dai_ip_base(dai) dai->ssp_plat_data->ip_base
-#define dai_shim_base(dai) dai->ssp_plat_data->shim_base
-#define dai_hdamlssp_base(dai) dai->ssp_plat_data->hdamlssp_base
-#define dai_i2svss_base(dai) dai->ssp_plat_data->i2svss_base
-
-#define DAI_DIR_PLAYBACK 0
-#define DAI_DIR_CAPTURE 1
-#define SSP_ARRAY_INDEX(dir) dir == DAI_DIR_RX ? DAI_DIR_CAPTURE : DAI_DIR_PLAYBACK
-
 static const char irq_name_level5_z[] = "level5";
 
 static struct dai_intel_ssp_freq_table ssp_freq_table[] = {
@@ -91,10 +73,9 @@ static struct dai_intel_ssp_plat_data ssp_plat_data_table[] = {
 	DT_FOREACH_STATUS_OKAY(intel_ssp, INTEL_SSP_INST_DEFINE)
 };
 
-#define DAI_INTEL_SSP_NUM_INST	DT_NUM_INST_STATUS_OKAY(intel_ssp)
 BUILD_ASSERT(DAI_INTEL_SSP_NUM_INST == ARRAY_SIZE(ssp_plat_data_table));
 
-static struct dai_intel_ssp_plat_data *ssp_get_device_instance(uint32_t ssp_index)
+struct dai_intel_ssp_plat_data *ssp_get_device_instance(uint32_t ssp_index)
 {
 	uint32_t i;
 
@@ -734,8 +715,8 @@ static void dai_ssp_mn_reset_bclk_divider(struct dai_intel_ssp *dp, uint32_t ssp
 }
 #endif
 
-static int dai_ssp_poll_for_register_delay(uint32_t reg, uint32_t mask,
-					   uint32_t val, uint64_t us)
+int dai_ssp_poll_for_register_delay(uint32_t reg, uint32_t mask,
+				    uint32_t val, uint64_t us)
 {
 	if (!WAIT_FOR((sys_read32(reg) & mask) == val, us, k_busy_wait(1))) {
 		LOG_ERR("poll timeout reg[%#x]=%#x, waited for: mask %#x, val %#x, us %u", reg,
@@ -782,7 +763,7 @@ static inline void dai_ssp_pm_runtime_en_ssp_clk_gating(struct dai_intel_ssp *dp
 #endif
 }
 
-static void dai_ssp_pm_runtime_en_ssp_power(struct dai_intel_ssp *dp, uint32_t ssp_index)
+void dai_ssp_pm_runtime_en_ssp_power(struct dai_intel_ssp *dp, uint32_t ssp_index)
 {
 #if CONFIG_DAI_SSP_HAS_POWER_CONTROL
 	int ret;
@@ -816,7 +797,7 @@ static void dai_ssp_pm_runtime_en_ssp_power(struct dai_intel_ssp *dp, uint32_t s
 #endif /* CONFIG_DAI_SSP_HAS_POWER_CONTROL */
 }
 
-static void dai_ssp_pm_runtime_dis_ssp_power(struct dai_intel_ssp *dp, uint32_t ssp_index)
+void dai_ssp_pm_runtime_dis_ssp_power(struct dai_intel_ssp *dp, uint32_t ssp_index)
 {
 #if CONFIG_DAI_SSP_HAS_POWER_CONTROL
 	int ret;
