@@ -40,15 +40,16 @@ static int start_udp_proto(struct data *data, struct sockaddr *bind_addr,
 			   socklen_t bind_addrlen)
 {
 	int optval;
+	int sock;
 	int ret;
 
 #if defined(CONFIG_NET_SOCKETS_SOCKOPT_TLS)
-	data->udp.sock = socket(bind_addr->sa_family, SOCK_DGRAM,
-				IPPROTO_DTLS_1_2);
+	sock = socket(bind_addr->sa_family, SOCK_DGRAM,
+		      IPPROTO_DTLS_1_2);
 #else
-	data->udp.sock = socket(bind_addr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
+	sock = socket(bind_addr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
 #endif
-	if (data->udp.sock < 0) {
+	if (sock < 0) {
 		LOG_ERR("Failed to create UDP socket (%s): %d", data->proto,
 			errno);
 		return -errno;
@@ -63,7 +64,7 @@ static int start_udp_proto(struct data *data, struct sockaddr *bind_addr,
 	};
 	int role = TLS_DTLS_ROLE_SERVER;
 
-	ret = setsockopt(data->udp.sock, SOL_TLS, TLS_SEC_TAG_LIST,
+	ret = setsockopt(sock, SOL_TLS, TLS_SEC_TAG_LIST,
 			 sec_tag_list, sizeof(sec_tag_list));
 	if (ret < 0) {
 		LOG_ERR("Failed to set UDP secure option (%s): %d", data->proto,
@@ -72,7 +73,7 @@ static int start_udp_proto(struct data *data, struct sockaddr *bind_addr,
 	}
 
 	/* Set role to DTLS server. */
-	ret = setsockopt(data->udp.sock, SOL_TLS, TLS_DTLS_ROLE,
+	ret = setsockopt(sock, SOL_TLS, TLS_DTLS_ROLE,
 			 &role, sizeof(role));
 	if (ret < 0) {
 		LOG_ERR("Failed to set DTLS role secure option (%s): %d",
@@ -84,7 +85,7 @@ static int start_udp_proto(struct data *data, struct sockaddr *bind_addr,
 	if (bind_addr->sa_family == AF_INET6) {
 		/* Prefer IPv6 temporary addresses */
 		optval = IPV6_PREFER_SRC_PUBLIC;
-		(void)setsockopt(data->udp.sock, IPPROTO_IPV6,
+		(void)setsockopt(sock, IPPROTO_IPV6,
 				 IPV6_ADDR_PREFERENCES,
 				 &optval, sizeof(optval));
 
@@ -93,16 +94,18 @@ static int start_udp_proto(struct data *data, struct sockaddr *bind_addr,
 		 * IPv4 using another socket
 		 */
 		optval = 1;
-		(void)setsockopt(data->udp.sock, IPPROTO_IPV6, IPV6_V6ONLY,
+		(void)setsockopt(sock, IPPROTO_IPV6, IPV6_V6ONLY,
 				 &optval, sizeof(optval));
 	}
 
-	ret = bind(data->udp.sock, bind_addr, bind_addrlen);
+	ret = bind(sock, bind_addr, bind_addrlen);
 	if (ret < 0) {
 		LOG_ERR("Failed to bind UDP socket (%s): %d", data->proto,
 			errno);
 		ret = -errno;
 	}
+
+	(void)atomic_set(&data->udp.sock, sock);
 
 	return ret;
 }
@@ -111,6 +114,7 @@ static int process_udp(struct data *data)
 {
 	int ret = 0;
 	int received;
+	int sock = atomic_get(&data->udp.sock);
 	struct sockaddr client_addr;
 	socklen_t client_addr_len;
 
@@ -118,10 +122,20 @@ static int process_udp(struct data *data)
 		 MY_PORT, data->proto);
 
 	do {
+		if (atomic_get(&data->stopping) != 0) {
+			ret = -ECANCELED;
+			break;
+		}
+
 		client_addr_len = sizeof(client_addr);
-		received = recvfrom(data->udp.sock, data->udp.recv_buffer,
+		received = recvfrom(sock, data->udp.recv_buffer,
 				    sizeof(data->udp.recv_buffer), 0,
 				    &client_addr, &client_addr_len);
+
+		if (atomic_get(&data->stopping) != 0) {
+			ret = -ECANCELED;
+			break;
+		}
 
 		if (received < 0) {
 			/* Socket error */
@@ -133,7 +147,7 @@ static int process_udp(struct data *data)
 			atomic_add(&data->udp.bytes_received, received);
 		}
 
-		ret = sendto(data->udp.sock, data->udp.recv_buffer, received, 0,
+		ret = sendto(sock, data->udp.recv_buffer, received, 0,
 			     &client_addr, client_addr_len);
 		if (ret < 0) {
 			LOG_ERR("UDP (%s): Failed to send %d", data->proto,
@@ -172,7 +186,7 @@ static void process_udp4(void)
 
 	while (ret == 0) {
 		ret = process_udp(&conf.ipv4);
-		if (ret < 0) {
+		if (ret < 0 && ret != -ECANCELED) {
 			quit();
 		}
 	}
@@ -196,7 +210,7 @@ static void process_udp6(void)
 
 	while (ret == 0) {
 		ret = process_udp(&conf.ipv6);
-		if (ret < 0) {
+		if (ret < 0 && ret != -ECANCELED) {
 			quit();
 		}
 	}
@@ -252,20 +266,21 @@ void start_udp(void)
 
 void stop_udp(void)
 {
-	/* Not very graceful way to close a thread, but as we may be blocked
-	 * in recvfrom call it seems to be necessary
-	 */
+	int sock;
+
 	if (IS_ENABLED(CONFIG_NET_IPV6)) {
-		k_thread_abort(udp6_thread_id);
-		if (conf.ipv6.udp.sock >= 0) {
-			(void)close(conf.ipv6.udp.sock);
+		stop_thread(udp6_thread_id, &conf.ipv6.udp.sock);
+		sock = atomic_get(&conf.ipv6.udp.sock);
+		if (sock >= 0) {
+			(void)close(sock);
 		}
 	}
 
 	if (IS_ENABLED(CONFIG_NET_IPV4)) {
-		k_thread_abort(udp4_thread_id);
-		if (conf.ipv4.udp.sock >= 0) {
-			(void)close(conf.ipv4.udp.sock);
+		stop_thread(udp4_thread_id, &conf.ipv4.udp.sock);
+		sock = atomic_get(&conf.ipv4.udp.sock);
+		if (sock >= 0) {
+			(void)close(sock);
 		}
 	}
 }
