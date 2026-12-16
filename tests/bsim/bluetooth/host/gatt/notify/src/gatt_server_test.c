@@ -360,6 +360,14 @@ static void test_main_broadcast(void)
 	TEST_PASS("GATT server passed");
 }
 
+static void test_main_no_ccc(void)
+{
+	advertise_and_wait_connected();
+
+	/* The client ends the simulation once its subscription has failed */
+	TEST_PASS("GATT server passed");
+}
+
 /* A client that sets a Reserved bit next to the notify bit is subscribed:
  * short_subscribe(), which compares the value with BT_GATT_CCC_NOTIFY, has to
  * see it that way, and a notification sent to all peers has to reach it.
@@ -398,6 +406,10 @@ static const struct bst_test_instance test_gatt_server[] = {
 	{
 		.test_id = "gatt_server_broadcast",
 		.test_main_f = test_main_broadcast,
+	},
+	{
+		.test_id = "gatt_server_no_ccc",
+		.test_main_f = test_main_no_ccc,
 	},
 	{
 		.test_id = "gatt_server_reserved_bit",
