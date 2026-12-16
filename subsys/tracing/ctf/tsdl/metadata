@@ -1391,6 +1391,25 @@ event {
 
 event {
 	stream_id = 0;
+	name = msgq_put_overwrite_enter;
+	id = 0x198;
+	fields := struct {
+		uint32_t id;
+	};
+};
+
+event {
+	stream_id = 0;
+	name = msgq_put_overwrite_exit;
+	id = 0x199;
+	fields := struct {
+		uint32_t id;
+		int32_t ret;
+	};
+};
+
+event {
+	stream_id = 0;
 	name = msgq_cleanup_enter;
 	id = 0x95;
 	fields := struct {

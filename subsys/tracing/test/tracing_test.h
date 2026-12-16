@@ -251,6 +251,11 @@
 #define sys_port_trace_k_msgq_put_front_exit(msgq, timeout, ret)                                   \
 	sys_trace_k_msgq_put_front_exit(msgq, data, timeout, ret)
 
+#define sys_port_trace_k_msgq_put_overwrite_enter(msgq)                                            \
+	sys_trace_k_msgq_put_overwrite_enter(msgq, data)
+#define sys_port_trace_k_msgq_put_overwrite_exit(msgq, ret)                                        \
+	sys_trace_k_msgq_put_overwrite_exit(msgq, data, ret)
+
 #define sys_port_trace_k_msgq_get_enter(msgq, timeout)                                             \
 	sys_trace_k_msgq_get_enter(msgq, data, timeout)
 #define sys_port_trace_k_msgq_get_blocking(msgq, timeout)                                          \
@@ -567,6 +572,8 @@ void sys_trace_k_msgq_put_front_blocking(struct k_msgq *msgq, const void *data,
 					k_timeout_t timeout);
 void sys_trace_k_msgq_put_front_exit(struct k_msgq *msgq, const void *data, k_timeout_t timeout,
 					int ret);
+void sys_trace_k_msgq_put_overwrite_enter(struct k_msgq *msgq, const void *data);
+void sys_trace_k_msgq_put_overwrite_exit(struct k_msgq *msgq, const void *data, int ret);
 void sys_trace_k_msgq_get_enter(struct k_msgq *msgq, const void *data, k_timeout_t timeout);
 void sys_trace_k_msgq_get_blocking(struct k_msgq *msgq, const void *data, k_timeout_t timeout);
 void sys_trace_k_msgq_get_exit(struct k_msgq *msgq, const void *data, k_timeout_t timeout, int ret);

@@ -524,6 +524,9 @@ typedef enum {
 	CTF_EVENT_ZBUS_OBS_NOTIFY_EXIT = 0x195,
 	CTF_EVENT_ZBUS_ASYNC_LISTENER_ENTER = 0x196,
 	CTF_EVENT_ZBUS_ASYNC_LISTENER_EXIT = 0x197,
+	/* Message Queue put with overwrite */
+	CTF_EVENT_MSGQ_PUT_OVERWRITE_ENTER = 0x198,
+	CTF_EVENT_MSGQ_PUT_OVERWRITE_EXIT = 0x199,
 
 } ctf_event_t;
 
@@ -845,6 +848,16 @@ static inline void ctf_top_msgq_put_front_exit(uint32_t msgq_id, uint32_t timeou
 static inline void ctf_top_msgq_put_front_blocking(uint32_t msgq_id, uint32_t timeout)
 {
 	CTF_EVENT(CTF_LITERAL(uint16_t, CTF_EVENT_MSGQ_PUT_FRONT_BLOCKING), msgq_id, timeout);
+}
+
+static inline void ctf_top_msgq_put_overwrite_enter(uint32_t msgq_id)
+{
+	CTF_EVENT(CTF_LITERAL(uint16_t, CTF_EVENT_MSGQ_PUT_OVERWRITE_ENTER), msgq_id);
+}
+
+static inline void ctf_top_msgq_put_overwrite_exit(uint32_t msgq_id, int32_t ret)
+{
+	CTF_EVENT(CTF_LITERAL(uint16_t, CTF_EVENT_MSGQ_PUT_OVERWRITE_EXIT), msgq_id, ret);
 }
 
 static inline void ctf_top_msgq_cleanup_enter(uint32_t msgq_id)
