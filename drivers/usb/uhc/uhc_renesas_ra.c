@@ -547,11 +547,11 @@ static int uhc_renesas_ra_submit_xfer(const struct device *dev, struct uhc_renes
 
 	switch (hal_evt->complete.result) {
 	case USB_XFER_RESULT_STALLED:
-		ret = -ENOTSUP;
+		ret = -EPIPE;
 		break;
 	case USB_XFER_RESULT_TIMEOUT:
 	case USB_XFER_RESULT_FAILED:
-		ret = -EAGAIN;
+		ret = -EPROTO;
 		break;
 	case USB_XFER_RESULT_SUCCESS: {
 		if (USB_EP_GET_IDX(xfer->ep) == 0) {
