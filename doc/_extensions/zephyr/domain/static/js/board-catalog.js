@@ -281,6 +281,12 @@ function setupHWCapabilitiesField() {
     filterBoards();
   }
 
+  document.querySelector(".filter-form").addEventListener("reset", () => {
+    selectedTags = [];
+    tagInput.value = "";
+    updateDatalist();
+  });
+
   tagInput.addEventListener("input", () => {
     if (allTags.includes(tagInput.value)) {
       addTag(tagInput.value);
@@ -363,6 +369,12 @@ function setupCompatiblesField() {
 
     filterBoards();
   }
+
+  document.querySelector(".filter-form").addEventListener("reset", () => {
+    selectedCompatibles = [];
+    tagInput.value = "";
+    updateDatalist();
+  });
 
   tagInput.addEventListener("input", () => {
     if (allCompatibles.includes(tagInput.value)) {
