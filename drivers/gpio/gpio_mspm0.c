@@ -160,8 +160,14 @@ static int gpio_mspm0_pin_configure(const struct device *port, gpio_pin_t pin, g
 		break;
 
 	case GPIO_OUTPUT:
+	case GPIO_INPUT | GPIO_OUTPUT:
 		if (flags & GPIO_OPEN_DRAIN) {
 			p.iomux |= BIT(MSP_GPIO_OPEN_DRAIN_OUTPUT);
+		}
+
+		/* Keep the input buffer on so that DIN follows the pin */
+		if ((flags & GPIO_INPUT) != 0U) {
+			p.iomux |= BIT(MSP_GPIO_INPUT_ENABLE);
 		}
 
 		/* Set initial state */
@@ -312,6 +318,11 @@ static int gpio_mspm0_pin_get_config(const struct device *port, gpio_pin_t pin,
 	if (BIT(pin) & sys_read32(config->base + GPIO_DOE31_0)) {
 		*out_flags = BIT(pin) & sys_read32(config->base + GPIO_DOUT31_0) ? GPIO_OUTPUT_HIGH
 										 : GPIO_OUTPUT_LOW;
+
+		if ((sys_read32(MSPM0_PINCM_ADDR(PINCTRL_BASE, MSPM0_PINCM(config->pinmux[pin]))) &
+		     BIT(MSP_GPIO_INPUT_ENABLE)) != 0U) {
+			*out_flags |= GPIO_INPUT;
+		}
 	} else {
 		*out_flags = GPIO_INPUT;
 	}
