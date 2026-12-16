@@ -832,6 +832,7 @@ static void eth_nxp_enet_iface_init(struct net_if *iface)
 
 	/* Each packet is copied into the TX frame buffer before it is sent */
 	net_if_set_tx_sg_frags(iface, NET_IF_TX_SG_FRAGS_UNLIMITED);
+	net_if_set_tx_external_data(iface, true);
 
 	phy_link_callback_set(config->phy_dev, nxp_enet_phy_cb, (void *)dev);
 
