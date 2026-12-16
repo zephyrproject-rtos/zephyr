@@ -21,4 +21,12 @@ config MT6835_CRC_CHECK
 	  (registers 0x003..0x006). Disabling this trades data integrity
 	  for slightly lower CPU overhead.
 
+config EMUL_MT6835
+	bool "Emulator for the MT6826S / MT6835"
+	default y
+	depends on EMUL
+	help
+	  Enable the SPI hardware emulator for MagnTek MT6826S and MT6835
+	  magnetic angle encoders.
+
 endif # MT6835
