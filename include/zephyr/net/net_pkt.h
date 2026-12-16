@@ -314,6 +314,12 @@ struct net_pkt {
 	uint8_t tx_timestamping : 1; /** Timestamp transmitted packet */
 	uint8_t rx_timestamping : 1; /** Timestamp received packet */
 #endif
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+	uint8_t hw_forwarded : 1; /* The device that received this packet
+				   * has forwarded it in hardware, see
+				   * net_pkt_is_hw_forwarded().
+				   */
+#endif
 	/* bitfield byte alignment boundary */
 
 #if defined(CONFIG_NET_IP)
@@ -724,6 +730,32 @@ static inline void net_pkt_set_l2_bridged(struct net_pkt *pkt, bool is_l2_bridge
 	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE)) {
 		pkt->l2_bridged = is_l2_bridged;
 	}
+}
+
+/* Whether the device that received the packet has forwarded it already to the
+ * other interfaces it forwards to in hardware. Set by the driver of a device
+ * that reports ETHERNET_HW_BRIDGE_OFFLOAD, for the frames it receives, and
+ * left unset for a frame that the device passed to the host only.
+ */
+static inline bool net_pkt_is_hw_forwarded(const struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+	return !!(pkt->hw_forwarded);
+#else
+	ARG_UNUSED(pkt);
+
+	return false;
+#endif
+}
+
+static inline void net_pkt_set_hw_forwarded(struct net_pkt *pkt, bool is_hw_forwarded)
+{
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD)
+	pkt->hw_forwarded = is_hw_forwarded;
+#else
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(is_hw_forwarded);
+#endif
 }
 
 static inline bool net_pkt_is_l2_processed(const struct net_pkt *pkt)

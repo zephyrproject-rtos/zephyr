@@ -65,6 +65,9 @@ static struct ethernet_capabilities eth_hw_caps[] = {
 	EC(ETHERNET_PRIORITY_QUEUES,      "Priority queues"),
 	EC(ETHERNET_HW_FILTERING,         "MAC address filtering"),
 	EC(ETHERNET_TXINJECTION_MODE,     "TX-Injection supported"),
+#ifdef CONFIG_NET_ETHERNET_BRIDGE_HW_OFFLOAD
+	EC(ETHERNET_HW_BRIDGE_OFFLOAD,    "Bridge forwarding in hardware"),
+#endif
 };
 
 static void print_supported_ethernet_capabilities(
