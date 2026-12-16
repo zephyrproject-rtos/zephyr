@@ -23,6 +23,7 @@ tests:
       - nucleo_c562re
       - nucleo_g564re
       - nucleo_h753zi
+      - nucleo_h7p5ii
       - sf32lb52_devkit_lcd
       - stm32h573i_dk
       - stm32mp135f_dk
