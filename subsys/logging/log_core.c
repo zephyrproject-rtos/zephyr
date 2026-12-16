@@ -106,6 +106,8 @@ K_SEM_DEFINE(log_process_thread_sem, 0, 1);
 
 static atomic_t initialized;
 static bool panic_mode;
+/* Set once a context starts the panic flush, before panic_mode is set. */
+static atomic_t panic_flushing;
 static atomic_t backend_attached;
 static atomic_t buffered_cnt;
 static atomic_t dropped_cnt;
@@ -265,6 +267,7 @@ static log_timestamp_t default_rt_get_timestamp(void)
 void log_core_init(void)
 {
 	panic_mode = false;
+	atomic_clear(&panic_flushing);
 	dropped_cnt = 0;
 	buffered_cnt = 0;
 
@@ -563,6 +566,11 @@ void log_panic_prepare(void)
 	(void)panic_begin();
 }
 
+bool z_log_in_panic_mode(void)
+{
+	return panic_mode || (atomic_get(&panic_flushing) != 0);
+}
+
 void z_impl_log_panic(void)
 {
 	if (panic_mode) {
@@ -577,6 +585,8 @@ void z_impl_log_panic(void)
 	if (!panic_begin()) {
 		return;
 	}
+
+	atomic_set(&panic_flushing, 1);
 
 	if (IS_ENABLED(CONFIG_LOG_FRONTEND)) {
 		log_frontend_panic();

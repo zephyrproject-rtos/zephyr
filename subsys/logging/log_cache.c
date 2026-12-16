@@ -50,10 +50,30 @@ int log_cache_init(struct log_cache *cache, const struct log_cache_config *confi
 	return 0;
 }
 
+bool log_cache_lookup(struct log_cache *cache, uintptr_t id, uint8_t **data)
+{
+	sys_snode_t *prev_node = NULL;
+	struct log_cache_entry *entry = NULL;
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&cache->active, entry, node) {
+		if (cache->cmp(entry->id, id)) {
+			cache->hit++;
+			sys_slist_remove(&cache->active, prev_node, &entry->node);
+			sys_slist_prepend(&cache->active, &entry->node);
+			*data = entry->data;
+			return true;
+		}
+		prev_node = &entry->node;
+	}
+
+	*data = NULL;
+	return false;
+}
+
 bool log_cache_get(struct log_cache *cache, uintptr_t id, uint8_t **data)
 {
 	sys_snode_t *prev_node = NULL;
-	struct log_cache_entry *entry;
+	struct log_cache_entry *entry = NULL;
 	bool hit = false;
 
 	LOG_CACHE_PRINT("cache_get for id %lx\n", id);
@@ -82,9 +102,12 @@ bool log_cache_get(struct log_cache *cache, uintptr_t id, uint8_t **data)
 
 		if (from_idle) {
 			entry = CONTAINER_OF(from_idle, struct log_cache_entry, node);
-		} else {
+		} else if (entry != NULL) {
 			LOG_CACHE_DBG_ENTRY("removing", entry);
 			sys_slist_remove(&cache->active, prev_node, &entry->node);
+		} else {
+			*data = NULL;
+			return false;
 		}
 	}
 

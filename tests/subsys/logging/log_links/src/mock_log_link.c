@@ -5,6 +5,7 @@
  */
 #include "mock_log_link.h"
 #include <string.h>
+#include <zephyr/kernel.h>
 
 static int initiate(const struct log_link *link, struct log_link_config *configa)
 {
@@ -28,11 +29,30 @@ static int get_domain_name(const struct log_link *link, uint32_t domain_id,
 			char *buf, size_t *length)
 {
 	struct mock_log_link *mock = (struct mock_log_link *)link->ctx;
+	size_t buf_len = *length;
+	size_t name_len;
 
-	*length = strlen(mock->domains[domain_id]->name);
+	atomic_inc(&mock->lookup_calls);
+	if (mock->lookup_delay_ms > 0) {
+		k_msleep(mock->lookup_delay_ms);
+	}
 
-	if (buf) {
-		strncpy(buf, mock->domains[domain_id]->name, *length);
+	if (mock->domain_name_err != 0) {
+		return mock->domain_name_err;
+	}
+
+	if (domain_id >= mock->domain_cnt) {
+		return -EINVAL;
+	}
+
+	name_len = strlen(mock->domains[domain_id]->name);
+	*length = name_len;
+
+	if ((buf != NULL) && (buf_len > 0U)) {
+		size_t copy_len = MIN(name_len, buf_len - 1U);
+
+		memcpy(buf, mock->domains[domain_id]->name, copy_len);
+		buf[copy_len] = '\0';
 	}
 
 	return 0;
@@ -42,14 +62,32 @@ static int get_source_name(const struct log_link *link, uint32_t domain_id,
 			uint16_t source_id, char *buf, size_t *length)
 {
 	struct mock_log_link *mock = (struct mock_log_link *)link->ctx;
+	size_t buf_len = *length;
+	size_t name_len;
 
-	if (source_id >= mock->domains[domain_id]->source_cnt) {
+	atomic_inc(&mock->lookup_calls);
+	if (mock->lookup_delay_ms > 0) {
+		k_msleep(mock->lookup_delay_ms);
+	}
+
+	if (mock->source_name_err != 0) {
+		return mock->source_name_err;
+	}
+
+	if ((domain_id >= mock->domain_cnt) ||
+	    (source_id >= mock->domains[domain_id]->source_cnt)) {
 		return -EINVAL;
 	}
 
-	strncpy(buf, mock->domains[domain_id]->sources[source_id].source,
-			*length);
-	*length = strlen(mock->domains[domain_id]->sources[source_id].source);
+	name_len = strlen(mock->domains[domain_id]->sources[source_id].source);
+	*length = name_len;
+
+	if ((buf != NULL) && (buf_len > 0U)) {
+		size_t copy_len = MIN(name_len, buf_len - 1U);
+
+		memcpy(buf, mock->domains[domain_id]->sources[source_id].source, copy_len);
+		buf[copy_len] = '\0';
+	}
 
 	return 0;
 }
