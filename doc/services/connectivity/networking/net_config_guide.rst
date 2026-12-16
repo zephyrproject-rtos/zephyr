@@ -69,6 +69,23 @@ are able to either send or receive at the same time.
   How many network buffers are allocated for sending data. This is similar setting
   as the receive buffer count but for sending.
 
+:kconfig:option:`CONFIG_NET_PKT_LARGE_DEFAULTS`
+  Selects larger defaults for the packet and buffer counts above. It is enabled by
+  default for Ethernet drivers, Wi-Fi and the SLIP/TAP interface of QEMU, which carry
+  full-size frames. Disable it to save RAM when such an interface moves little traffic,
+  for example a Wi-Fi driver used only for scanning.
+
+:kconfig:option:`CONFIG_NET_BUF_ALIGNMENT`
+  Alignment of the network buffer data pool, in bytes. The default of 0 aligns to the
+  size of a pointer. It applies to fixed-size buffers
+  (:kconfig:option:`CONFIG_NET_BUF_FIXED_DATA_SIZE`) only, and aligns the start of the
+  pool, so the data of each buffer is aligned only when
+  :kconfig:option:`CONFIG_NET_BUF_DATA_SIZE` is a multiple of it. Set it to the
+  alignment the DMA of the network driver requires, or to the cache line size to avoid
+  partial cache line maintenance for each buffer, and make the data size a multiple of
+  it. With variable-size buffers the receive pool does not use it, and the transmit pool
+  uses :kconfig:option:`CONFIG_NET_PKT_BUF_TX_DATA_ALLOC_ALIGN_LEN` instead.
+
 
 Connection Options
 ******************
@@ -230,6 +247,37 @@ TCP Options
   a third of the bytes in the RX buffer pool, at most 65,535 bytes unless
   :kconfig:option:`CONFIG_NET_TCP_WINDOW_SCALE` is enabled.
 
+  The ``SO_SNDBUF`` and ``SO_RCVBUF`` socket options limit the windows of a single
+  socket.
+
+:kconfig:option:`CONFIG_NET_TCP_WINDOW_SCALE`
+  Enables TCP window scaling (`RFC 7323 <https://www.rfc-editor.org/rfc/rfc7323>`_).
+  When the peer supports it too, the send and receive windows can be larger than
+  65,535 bytes, up to the two options above. The receive window scale is chosen when
+  the connection is opened, so ``SO_RCVBUF`` has to be set before ``connect()`` or
+  ``listen()`` to get a receive window above 65,535 bytes. The buffer pools have to
+  be large enough to back the windows.
+
+:kconfig:option:`CONFIG_NET_TCP_INIT_RETRANSMISSION_TIMEOUT`
+  The retransmission timeout (RTO) of each connection is derived from its round trip
+  time (`RFC 6298 <https://www.rfc-editor.org/rfc/rfc6298>`_). This initial value is
+  used until the first round trip time has been measured.
+
+:kconfig:option:`CONFIG_NET_TCP_MIN_RTO`
+  Lower limit of the derived RTO. A lower value recovers faster from a loss on a
+  short path, at the risk of retransmitting data that was only delayed.
+
+:kconfig:option:`CONFIG_NET_TCP_MAX_RTO`
+  Upper limit of the RTO, including the backoff of the retransmissions.
+
+:kconfig:option:`CONFIG_NET_TCP_SACK`
+  Selective acknowledgments (`RFC 2018 <https://www.rfc-editor.org/rfc/rfc2018>`_),
+  enabled by default. With :kconfig:option:`CONFIG_NET_TCP_SACK_SEND` the stack
+  retransmits only the data the peer has not reported, and with
+  :kconfig:option:`CONFIG_NET_TCP_SACK_RECV` it reports the out-of-order data it holds
+  in the receive queue, which needs
+  :kconfig:option:`CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT` to be larger than 0.
+
 :kconfig:option:`CONFIG_NET_TCP_RECV_QUEUE_TIMEOUT`
   How long to queue received data (in ms).
   If we receive out-of-order TCP data, we queue it. This value tells
@@ -267,6 +315,31 @@ to deliver the network packet directly to the upper layers, but to place
 the packet to the traffic class queue. If the network device driver is not
 running in IRQ context when it gets the packet, then the RX traffic class
 option :kconfig:option:`CONFIG_NET_TC_RX_COUNT` could be set to 0.
+
+With more than one traffic class in a direction, the packets of
+:kconfig:option:`CONFIG_NET_PKT_RX_COUNT` or :kconfig:option:`CONFIG_NET_PKT_TX_COUNT`
+are divided evenly between its queues, so each queue can hold only its share of them.
+
+:kconfig:option:`CONFIG_NET_TC_THREAD_PREEMPTIVE`
+  By default (:kconfig:option:`CONFIG_NET_TC_THREAD_COOPERATIVE`) the traffic class
+  threads are cooperative, at the lowest cooperative priorities. With this option they
+  are preemptive, at the highest preemptive priorities, starting from 0. The higher
+  traffic classes get the higher priorities.
+
+:kconfig:option:`CONFIG_NET_TC_THREAD_PRIO_CUSTOM`
+  Sets the thread priorities explicitly:
+  :kconfig:option:`CONFIG_NET_TC_RX_THREAD_BASE_PRIO` and
+  :kconfig:option:`CONFIG_NET_TC_TX_THREAD_BASE_PRIO` are the priority of the lowest
+  traffic class, and each higher class runs
+  :kconfig:option:`CONFIG_NET_TC_RX_THREAD_PRIO_SPREAD` or
+  :kconfig:option:`CONFIG_NET_TC_TX_THREAD_PRIO_SPREAD` levels above the one below it.
+  These are not thread priorities but levels within the cooperative or preemptive range
+  of the selected thread type, as passed to ``K_PRIO_COOP()`` or ``K_PRIO_PREEMPT()``,
+  with 0 the highest. The base has to be at least the spread times one less than the
+  number of traffic classes, so that no class gets a negative level.
+  The priority relative to the network driver's own receive thread matters: see the
+  driver's Kconfig options for its priority, which many drivers also give as such a
+  level.
 
 
 Stack Size Options
