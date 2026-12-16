@@ -616,6 +616,7 @@ ssize_t z_vrfy_zsock_recvmsg(int sock, struct net_msghdr *msg, int flags)
 	size_t control_len;
 	size_t i;
 	net_socklen_t name_capacity;
+	bool errqueue = (flags & ZSOCK_MSG_ERRQUEUE) != 0;
 	int ret;
 
 	if (msg == NULL) {
@@ -625,7 +626,8 @@ ssize_t z_vrfy_zsock_recvmsg(int sock, struct net_msghdr *msg, int flags)
 
 	K_OOPS(k_usermode_from_copy(&msg_copy, (void *)msg, sizeof(msg_copy)));
 
-	if (msg_copy.msg_iov == NULL) {
+	/* A read from the error queue returns no data, so it needs no buffer */
+	if (msg_copy.msg_iov == NULL && (!errqueue || msg_copy.msg_iovlen != 0U)) {
 		errno = ENOMEM;
 		return -1;
 	}
@@ -646,17 +648,19 @@ ssize_t z_vrfy_zsock_recvmsg(int sock, struct net_msghdr *msg, int flags)
 	msg_copy.msg_name = NULL;
 	msg_copy.msg_control = NULL;
 
-	msg_copy.msg_iov = k_usermode_alloc_from_copy(user_iov, msg_iov_size);
-	if (!msg_copy.msg_iov) {
-		errno = ENOMEM;
-		goto fail;
-	}
+	if (user_iov != NULL) {
+		msg_copy.msg_iov = k_usermode_alloc_from_copy(user_iov, msg_iov_size);
+		if (!msg_copy.msg_iov) {
+			errno = ENOMEM;
+			goto fail;
+		}
 
-	/* Clear the pointers in the copy so that if the allocation in the
-	 * next loop fails, we do not try to free non allocated memory
-	 * in fail branch.
-	 */
-	memset(msg_copy.msg_iov, 0, msg_iov_size);
+		/* Clear the pointers in the copy so that if the allocation in
+		 * the next loop fails, we do not try to free non allocated
+		 * memory in fail branch.
+		 */
+		memset(msg_copy.msg_iov, 0, msg_iov_size);
+	}
 
 	for (i = 0; i < iovlen; i++) {
 		struct net_iovec elem;
@@ -713,9 +717,9 @@ ssize_t z_vrfy_zsock_recvmsg(int sock, struct net_msghdr *msg, int flags)
 	ret = z_impl_zsock_recvmsg(sock, &msg_copy, flags);
 
 	/* Do not copy anything back if there was an error or nothing was
-	 * received.
+	 * received. A notification from the error queue has no data.
 	 */
-	if (ret > 0) {
+	if (ret > 0 || (ret == 0 && errqueue)) {
 		if (name_capacity > 0U) {
 			size_t copy_len = MIN(msg_copy.msg_namelen, name_capacity);
 
@@ -758,7 +762,8 @@ ssize_t z_vrfy_zsock_recvmsg(int sock, struct net_msghdr *msg, int flags)
 		/* The new iovlen cannot be bigger than the original one */
 		NET_ASSERT(msg_copy.msg_iovlen <= iovlen);
 
-		for (i = 0; i < iovlen; i++) {
+		/* A read from the error queue leaves the data buffers alone */
+		for (i = 0; i < iovlen && !errqueue; i++) {
 			struct net_iovec dest_elem;
 
 			K_OOPS(k_usermode_from_copy(&dest_elem, &user_iov[i],

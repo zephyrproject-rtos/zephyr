@@ -3781,6 +3781,11 @@ static int ztls_socket(int family, int type, int proto)
 		goto release_tls;
 	}
 
+	/* The TLS socket has no error queue, and its poll() expects one event
+	 * from the underlying socket. Connections it accepts inherit this.
+	 */
+	zsock_errqueue_exclude(sock);
+
 	ctx->tls_version = tls_proto;
 	ctx->type = (proto == NET_IPPROTO_TCP) ? NET_SOCK_STREAM : NET_SOCK_DGRAM;
 	ctx->sock = sock;
@@ -4816,6 +4821,12 @@ ssize_t ztls_recvfrom_ctx(struct tls_context *ctx, void *buf, size_t max_len,
 			  int flags, struct net_sockaddr *src_addr,
 			  net_socklen_t *addrlen)
 {
+	if ((flags & ZSOCK_MSG_ERRQUEUE) != 0) {
+		/* A TLS socket has no error queue, so it is always empty */
+		errno = EAGAIN;
+		return -1;
+	}
+
 	if (flags & ZSOCK_MSG_PEEK) {
 		/* TODO Mbed TLS does not support 'peeking' This could be
 		 * bypassed by having intermediate buffer for peeking
