@@ -185,7 +185,7 @@ enum airoc_join_state {
 	AIROC_JOIN_UP,
 	AIROC_JOIN_ABORT, /* waits for the request in flight, then leaves */
 	AIROC_JOIN_LEAVE, /* disconnect sent */
-	AIROC_JOIN_SCAN,  /* WPA auto: looks for the network to learn its security */
+	AIROC_JOIN_SCAN,  /* looks for the access point to pin the join to */
 };
 
 /* Access points of one security found by the scan of an auto join, and the strongest */
@@ -231,6 +231,7 @@ struct airoc_join {
 	bool was_up;
 	bool user_left; /* a disconnect request ends this join */
 	bool cached;    /* WPA auto: the join took the scan cache instead of a scan */
+	bool auto_sec;  /* WPA auto: the scan picks the security */
 	int status;     /* reported when the join ends */
 	k_timepoint_t deadline; /* of the step that waits */
 	k_timepoint_t end;      /* of the whole join */

@@ -26,10 +26,12 @@ config WIFI_AIROC_HOST_JOIN_PARAMS
 	help
 	  Without this option the driver sends only the SSID, and the
 	  firmware picks the access point and channel from its own join
-	  scan; a connect request that sets a BSSID or channel fails with
-	  -ENOTSUP. With it, every attempt of the join keeps to that access
-	  point and channel, and the band tells 6 GHz channels apart. Either
-	  way, a 5 or 6 GHz band without a channel fails with -ENOTSUP.
+	  scan; a connect request that sets a BSSID or channel, or a band on
+	  a chip with 5 or 6 GHz, fails with -ENOTSUP. With it, every attempt
+	  of the join keeps to that access point and channel, and the band
+	  tells 6 GHz channels apart. A band without a channel makes the
+	  driver scan for the strongest access point of the network in that
+	  band and keep to it.
 
 config WIFI_AIROC_HOST_WPA_AUTO
 	bool "WPA auto personal security"
