@@ -103,10 +103,16 @@ struct airoc_scan_arg {
 static void airoc_join_scan_result(const struct device *dev, const struct wifi_scan_result *res);
 static void airoc_join_scanned(const struct device *dev, int status);
 
-/* A scan without a callback is the one an auto join runs. */
+/* A chip with more than 2.4 GHz scans before a join to a band without a channel. */
+#define AIROC_BAND_SCAN                                                                            \
+	(IS_ENABLED(CONFIG_WIFI_HAS_5_GHZ) || IS_ENABLED(CONFIG_WIFI_HAS_6_GHZ))
+
+/* A scan without a callback is the one a WPA auto or band join runs. */
 static bool airoc_scan_for_join(const struct airoc_scan *scan)
 {
-	return IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) && scan->cb == NULL;
+	return (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) ||
+		(IS_ENABLED(CONFIG_WIFI_AIROC_HOST_JOIN_PARAMS) && AIROC_BAND_SCAN)) &&
+	       scan->cb == NULL;
 }
 
 static void airoc_scan_end(const struct device *dev, int status)
@@ -600,6 +606,7 @@ static void airoc_join_retry(const struct device *dev, int status)
 		join->pin = false;
 		join->pin_bssid = false;
 		join->channel = WIFI_CHANNEL_ANY;
+		join->band = WIFI_FREQ_BAND_UNKNOWN;
 		join->step = AIROC_STEP_INFRA;
 	}
 	join->state = AIROC_JOIN_RETRY;
@@ -650,14 +657,19 @@ static void airoc_join_ctl_done(const struct device *dev, struct airoc_ctl *ctl)
 	}
 }
 
-/* A scan finds the security of the network. No scan or control request is in flight. */
+/*
+ * A scan finds the access point to pin the join to, and for WPA auto the
+ * security. No scan or control request is in flight.
+ */
 static void airoc_join_scan(const struct device *dev)
 {
 	static const struct airoc_scan_arg join_scan; /* no callback */
 	struct airoc_data *data = dev->data;
 	struct airoc_join *join = &data->join;
 
-	join->security = WIFI_SECURITY_TYPE_UNKNOWN;
+	if (join->auto_sec) {
+		join->security = WIFI_SECURITY_TYPE_UNKNOWN;
+	}
 	memset(&join->val, 0, sizeof(join->val));
 	join->state = AIROC_JOIN_IDLE; /* the scan request checks it */
 	(void)airoc_scan_request(dev, &join_scan);
@@ -672,6 +684,12 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	bool bssid = memcmp(p->bssid, any, sizeof(any)) != 0;
 	/* Zeroed parameters name channel 0, which no channel has: it means any. */
 	bool channel = p->channel != WIFI_CHANNEL_ANY && p->channel != 0U;
+	/*
+	 * A band without a channel needs a scan for an access point in it. A chip
+	 * with only 2.4 GHz keeps to it anyway, which is what zeroed parameters ask.
+	 */
+	bool band_scan = AIROC_BAND_SCAN && !channel && p->band != WIFI_FREQ_BAND_UNKNOWN;
+	bool refuse;
 	const uint8_t *key = p->psk;
 	size_t key_len = p->psk_length;
 	size_t key_max = WIFI_PSK_MAX_LEN;
@@ -728,17 +746,13 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	if (p->band > WIFI_FREQ_BAND_UNKNOWN) {
 		return -EINVAL;
 	}
-	/*
-	 * Without a channel, 2.4 GHz is no restriction: it is also what zeroed
-	 * parameters ask for. Another band alone would need the channels the
-	 * country allows, and the firmware refuses a join that lists one it does not.
-	 */
-	if ((!IS_ENABLED(CONFIG_WIFI_AIROC_HOST_JOIN_PARAMS) && (bssid || channel)) ||
-	    (!channel && p->band != WIFI_FREQ_BAND_2_4_GHZ &&
-	     p->band != WIFI_FREQ_BAND_UNKNOWN) ||
-	    (p->band == WIFI_FREQ_BAND_5_GHZ && !IS_ENABLED(CONFIG_WIFI_HAS_5_GHZ)) ||
-	    (p->band == WIFI_FREQ_BAND_6_GHZ && !IS_ENABLED(CONFIG_WIFI_HAS_6_GHZ)) ||
-	    p->band == WIFI_FREQ_BAND_SUB_1_GHZ) {
+	/* Without the option only the SSID goes to the firmware. */
+	refuse = !IS_ENABLED(CONFIG_WIFI_AIROC_HOST_JOIN_PARAMS) && (bssid || channel || band_scan);
+	/* Bands the chip does not have */
+	refuse = refuse || p->band == WIFI_FREQ_BAND_SUB_1_GHZ;
+	refuse = refuse || (p->band == WIFI_FREQ_BAND_5_GHZ && !IS_ENABLED(CONFIG_WIFI_HAS_5_GHZ));
+	refuse = refuse || (p->band == WIFI_FREQ_BAND_6_GHZ && !IS_ENABLED(CONFIG_WIFI_HAS_6_GHZ));
+	if (refuse) {
 		return -ENOTSUP;
 	}
 	join->security = p->security;
@@ -767,18 +781,19 @@ static int airoc_join_request(const struct device *dev, const struct wifi_connec
 	join->band = p->band;
 	join->pin = bssid || channel;
 	join->pin_asked = join->pin;
+	join->auto_sec = IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) &&
+			 p->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL;
 	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE)) {
 		join->cached = false;
 	}
 	/* The cache knows only the strongest access points, not the ones asked for. */
-	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE) && !join->pin &&
-	    p->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL && airoc_cache_find(dev)) {
+	if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_SCAN_CACHE) && join->auto_sec && !join->pin &&
+	    !band_scan && airoc_cache_find(dev)) {
 		join->cached = true;
 		join->security = WIFI_SECURITY_TYPE_NONE;
 		join->state = AIROC_JOIN_SCAN;
 		airoc_join_scanned(dev, 0);
-	} else if (IS_ENABLED(CONFIG_WIFI_AIROC_HOST_WPA_AUTO) &&
-		   p->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
+	} else if (join->auto_sec || band_scan) {
 		airoc_join_scan(dev);
 	} else {
 		airoc_join_config(dev);
@@ -792,6 +807,30 @@ static const enum wifi_security_type airoc_auto_sec[AIROC_AUTO_SECS] = {
 	WIFI_SECURITY_TYPE_PSK,
 	WIFI_SECURITY_TYPE_SAE,
 };
+
+/* Count an access point and keep it when it is the strongest so far. */
+static void airoc_bss_keep(struct airoc_auto_bss *f, const struct wifi_scan_result *res)
+{
+	if (f->count == 0U || res->rssi > f->rssi) {
+		f->rssi = res->rssi;
+		f->channel = res->channel;
+		f->band = res->band;
+		memcpy(f->bssid, res->mac, sizeof(f->bssid));
+	}
+	f->count++;
+}
+
+/* Slot of found[] for a join with this security; an open join keeps slot 0. */
+static size_t airoc_auto_slot(enum wifi_security_type security)
+{
+	for (size_t i = 0; i < AIROC_AUTO_SECS; i++) {
+		if (airoc_auto_sec[i] == security) {
+			return i;
+		}
+	}
+
+	return 0U;
+}
 
 /* Count an access point under each security of airoc_auto_sec it takes. */
 void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_result *res)
@@ -818,18 +857,9 @@ void airoc_auto_count(struct airoc_auto_bss *found, const struct wifi_scan_resul
 		break;
 	}
 	for (size_t i = 0; i < AIROC_AUTO_SECS; i++) {
-		struct airoc_auto_bss *f = &found[i];
-
-		if ((take & BIT(i)) == 0U) {
-			continue;
+		if ((take & BIT(i)) != 0U) {
+			airoc_bss_keep(&found[i], res);
 		}
-		if (f->count == 0U || res->rssi > f->rssi) {
-			f->rssi = res->rssi;
-			f->channel = res->channel;
-			f->band = res->band;
-			memcpy(f->bssid, res->mac, sizeof(f->bssid));
-		}
-		f->count++;
 	}
 }
 
@@ -862,17 +892,31 @@ static void airoc_join_scan_result(const struct device *dev, const struct wifi_s
 	struct airoc_data *data = dev->data;
 	struct airoc_join *join = &data->join;
 
-	/* Only access points the request allows count. 6 GHz reuses channel numbers. */
-	if (res->ssid_length != join->ssid_len ||
-	    memcmp(res->ssid, join->ssid, join->ssid_len) != 0 ||
-	    (join->pin_bssid && memcmp(res->mac, join->bssid, sizeof(join->bssid)) != 0) ||
-	    (join->channel != WIFI_CHANNEL_ANY &&
-	     (res->channel != join->channel ||
-	      (res->band == WIFI_FREQ_BAND_6_GHZ) != (join->band == WIFI_FREQ_BAND_6_GHZ)))) {
+	/* Only access points the request allows count. */
+	bool match = res->ssid_length == join->ssid_len &&
+		     memcmp(res->ssid, join->ssid, join->ssid_len) == 0;
+
+	match = match && (!join->pin_bssid || memcmp(res->mac, join->bssid, sizeof(res->mac)) == 0);
+	match = match && (join->channel == WIFI_CHANNEL_ANY || res->channel == join->channel);
+	/* 6 GHz reuses channel numbers: a channel alone means 2.4 or 5 GHz. */
+	match = match &&
+		((join->band == WIFI_FREQ_BAND_UNKNOWN)
+			 ? (join->channel == WIFI_CHANNEL_ANY || res->band != WIFI_FREQ_BAND_6_GHZ)
+			 : (res->band == join->band));
+	if (!match) {
 		return;
 	}
-	join->security = WIFI_SECURITY_TYPE_NONE; /* the network is there */
-	airoc_auto_count(join->val.found, res);
+	if (join->auto_sec) {
+		join->security = WIFI_SECURITY_TYPE_NONE; /* the network is there */
+		airoc_auto_count(join->val.found, res);
+	} else if (join->security != WIFI_SECURITY_TYPE_NONE) {
+		/* Only access points that take the security asked for count. */
+		airoc_auto_count(join->val.found, res);
+	} else if (res->security == WIFI_SECURITY_TYPE_NONE) {
+		airoc_bss_keep(&join->val.found[0], res);
+	} else {
+		/* A secured access point does not take an open join. */
+	}
 }
 
 static void airoc_join_scanned(const struct device *dev, int status)
@@ -880,12 +924,18 @@ static void airoc_join_scanned(const struct device *dev, int status)
 	struct airoc_data *data = dev->data;
 	struct airoc_join *join = &data->join;
 	const struct airoc_auto_bss *best;
+	bool seen;
 
 	if (join->state != AIROC_JOIN_SCAN) {
 		/* A disconnect request ended the join. */
 		return;
 	}
-	best = airoc_auto_pick(join->val.found, join->mfp, &join->security);
+	if (join->auto_sec) {
+		best = airoc_auto_pick(join->val.found, join->mfp, &join->security);
+	} else {
+		best = &join->val.found[airoc_auto_slot(join->security)];
+		best = (best->count > 0U) ? best : NULL;
+	}
 	if (status == 0 && best != NULL) {
 		/* Join the strongest access point with that security. */
 		memcpy(join->bssid, best->bssid, sizeof(join->bssid));
@@ -896,9 +946,10 @@ static void airoc_join_scanned(const struct device *dev, int status)
 		airoc_join_config(dev);
 		return;
 	}
-	join->status = (status == 0 && join->security == WIFI_SECURITY_TYPE_UNKNOWN)
-			       ? WIFI_STATUS_CONN_AP_NOT_FOUND
-			       : WIFI_STATUS_CONN_FAIL;
+	/* WPA auto can see the network and find no security it can use. */
+	seen = join->auto_sec ? join->security != WIFI_SECURITY_TYPE_UNKNOWN : best != NULL;
+	join->status = (status == 0 && !seen) ? WIFI_STATUS_CONN_AP_NOT_FOUND
+					      : WIFI_STATUS_CONN_FAIL;
 	airoc_join_end(dev);
 }
 
