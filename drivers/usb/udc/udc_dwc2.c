@@ -2558,6 +2558,7 @@ static inline void dwc2_handle_oepint(const struct device *dev)
 
 			sys_write32(USB_DWC2_DOEPINT_STUPPKTRCVD, doepint_reg);
 			status &= ~USB_DWC2_DOEPINT_XFERCOMPL;
+			k_event_post(&priv->ep_disabled, BIT(16));
 
 			/* DMAAddr points past the memory location where the
 			 * SETUP data was stored. Copy the received SETUP data
@@ -2752,9 +2753,10 @@ static void dwc2_handle_goutnakeff(const struct device *dev)
 			}
 
 			/* If application requested STALL then set it here, but
-			 * otherwise there's nothing to do.
+			 * otherwise the endpoint is already disabled.
 			 */
 			if (!(priv->ep_out_stall & BIT(ep_idx))) {
+				k_event_post(&priv->ep_disabled, BIT(16 + ep_idx));
 				continue;
 			}
 		} else if (ep_idx != 0) {
@@ -2764,6 +2766,7 @@ static void dwc2_handle_goutnakeff(const struct device *dev)
 			doepctl |= USB_DWC2_DEPCTL_EPDIS;
 		}
 
+		doepctl &= ~USB_DWC2_DEPCTL_EPENA;
 		if (priv->ep_out_stall & BIT(ep_idx)) {
 			/* For OUT endpoints STALL is set instead of SNAK */
 			doepctl |= USB_DWC2_DEPCTL_STALL;
@@ -2774,9 +2777,9 @@ static void dwc2_handle_goutnakeff(const struct device *dev)
 
 		sys_write32(doepctl, doepctl_reg);
 
-		if (ep_idx == 0) {
-			/* Consider endpoint to be disabled */
-			k_event_post(&priv->ep_disabled, BIT(16));
+		if (!(doepctl & USB_DWC2_DEPCTL_EPDIS)) {
+			/* EPDISBLD will not fire when EPDIS was not set */
+			k_event_post(&priv->ep_disabled, BIT(16 + ep_idx));
 		}
 	}
 
