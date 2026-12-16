@@ -3318,7 +3318,7 @@ static void set_pkt_hoplimit(struct net_pkt *pkt, const struct net_msghdr *msg_h
 			if (cmsg->cmsg_len == NET_CMSG_LEN(sizeof(int)) &&
 			    cmsg->cmsg_level == NET_IPPROTO_IPV6 &&
 			    cmsg->cmsg_type == ZSOCK_IPV6_HOPLIMIT) {
-				net_pkt_set_ipv6_hop_limit(pkt, *(uint8_t *)NET_CMSG_DATA(cmsg));
+				net_pkt_set_ipv6_hop_limit(pkt, *(int *)NET_CMSG_DATA(cmsg));
 				break;
 			}
 		} else if (net_pkt_family(pkt) == NET_AF_INET) {
@@ -3327,7 +3327,7 @@ static void set_pkt_hoplimit(struct net_pkt *pkt, const struct net_msghdr *msg_h
 				if (cmsg->cmsg_len == NET_CMSG_LEN(sizeof(int)) &&
 				    cmsg->cmsg_level == NET_IPPROTO_IP &&
 				    cmsg->cmsg_type == ZSOCK_IP_TTL) {
-					net_pkt_set_ipv4_ttl(pkt, *(uint8_t *)NET_CMSG_DATA(cmsg));
+					net_pkt_set_ipv4_ttl(pkt, *(int *)NET_CMSG_DATA(cmsg));
 					break;
 				}
 			} else if (addr6 != NULL &&
@@ -3335,7 +3335,7 @@ static void set_pkt_hoplimit(struct net_pkt *pkt, const struct net_msghdr *msg_h
 				if (cmsg->cmsg_len == NET_CMSG_LEN(sizeof(int)) &&
 				    cmsg->cmsg_level == NET_IPPROTO_IPV6 &&
 				    cmsg->cmsg_type == ZSOCK_IPV6_HOPLIMIT) {
-					net_pkt_set_ipv4_ttl(pkt, *(uint8_t *)NET_CMSG_DATA(cmsg));
+					net_pkt_set_ipv4_ttl(pkt, *(int *)NET_CMSG_DATA(cmsg));
 					break;
 				}
 			}
