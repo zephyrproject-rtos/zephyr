@@ -39,27 +39,6 @@
 #define SGI_FPU_IPI	2
 #define SGI_COREDUMP_FREEZE_IPI	3
 
-/*
- * Deliberately the lowest usable priority (numerically largest, excluding
- * the reserved GIC_IDLE_PRIO=0xff sentinel), NOT IRQ_DEFAULT_PRIORITY.
- * A frozen CPU spins inside this SGI's handler without returning, so
- * _isr_wrapper() never reaches its EOI call for it -- the GIC keeps
- * treating it as the active interrupt on that CPU for the entire freeze
- * window. Per GIC priority rules, only a STRICTLY HIGHER-priority
- * interrupt can preempt a still-active one; anything at the same or
- * lower priority is held pending until this one is EOI'd. At
- * IRQ_DEFAULT_PRIORITY (same as most drivers, e.g. this board's Ethernet
- * MAC TX-done interrupt), that meant a frozen CPU couldn't service any
- * same-priority peripheral interrupt for as long as it stayed frozen --
- * confirmed on hardware as "ethernet_mac TX confirmation timed out" /
- * "cannot TX ... current free count = 0" during hs6_smp_udp_backend,
- * because the coredump UDP backend's own TX completions couldn't be
- * serviced on a CPU frozen at the same priority. Using the lowest
- * priority here means everything else in the system can always preempt
- * a frozen CPU, so drivers keep making progress normally while it waits.
- */
-#define SGI_COREDUMP_FREEZE_PRIO	0xf0
-
 struct boot_params {
 	uint64_t mpid;
 	char *sp;
@@ -198,6 +177,8 @@ FUNC_NORETURN void arch_secondary_cpu_init(void)
 	irq_enable(SGI_FPU_IPI);
 #endif
 #ifdef CONFIG_DEBUG_COREDUMP_SMP_FREEZE_CPUS
+	/* SGI priority is banked per CPU: program it on this CPU too */
+	arm_gic_irq_set_priority(SGI_COREDUMP_FREEZE_IPI, CONFIG_ARM64_COREDUMP_FREEZE_SGI_PRIO, 0);
 	irq_enable(SGI_COREDUMP_FREEZE_IPI);
 #endif
 #else
@@ -643,10 +624,10 @@ int arch_smp_init(void)
 #endif
 #ifdef CONFIG_DEBUG_COREDUMP_SMP_FREEZE_CPUS
 #ifdef CONFIG_EXTRA_EXCEPTION_INFO
-	IRQ_CONNECT(SGI_COREDUMP_FREEZE_IPI, SGI_COREDUMP_FREEZE_PRIO, z_arm64_coredump_freeze_isr,
-		    NULL, 0);
+	IRQ_CONNECT(SGI_COREDUMP_FREEZE_IPI, CONFIG_ARM64_COREDUMP_FREEZE_SGI_PRIO,
+		    z_arm64_coredump_freeze_isr, NULL, 0);
 #else
-	IRQ_CONNECT(SGI_COREDUMP_FREEZE_IPI, SGI_COREDUMP_FREEZE_PRIO,
+	IRQ_CONNECT(SGI_COREDUMP_FREEZE_IPI, CONFIG_ARM64_COREDUMP_FREEZE_SGI_PRIO,
 		    z_arm64_coredump_freeze_ipi_handler, NULL, 0);
 #endif
 	irq_enable(SGI_COREDUMP_FREEZE_IPI);

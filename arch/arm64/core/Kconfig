@@ -238,6 +238,33 @@ config ARM64_FALLBACK_ON_RESERVED_CORES
 	  then that core will be skipped and the next core in the device tree
 	  will be used.
 
+config ARM64_COREDUMP_FREEZE_SGI_PRIO
+	hex "GIC priority of the SMP coredump freeze SGI"
+	depends on DEBUG_COREDUMP_SMP_FREEZE_CPUS
+	range 0x00 0xef if GIC_V1 || GIC_V2
+	range 0x00 0xfe
+	default 0xe0 if GIC_V1 || GIC_V2
+	default 0xf0
+	help
+	  Priority of the SGI used to freeze the other CPUs while a coredump
+	  is taken. Lower values are higher priority. SGI priorities are
+	  banked per CPU, so the value is programmed on every CPU.
+
+	  The SGI is signaled to a CPU only if its priority is numerically
+	  lower than that CPU's priority mask. The permitted range is only an
+	  upper bound that excludes values which can never be signaled with
+	  the priority mask used by the GIC driver. It does not guarantee
+	  delivery: unimplemented priority bits read as zero and writes to
+	  them are ignored, so the value is truncated to the priorities the
+	  GIC implements, and the security state in use can change how
+	  priorities are seen by software.
+
+	  A frozen CPU spins inside the handler of this SGI, so only an
+	  interrupt with a numerically lower value can preempt it. Keep this
+	  value higher than the priority of any interrupt that must still be
+	  serviced while the other CPUs are frozen, for example one needed by
+	  a coredump backend.
+
 config ARM64_STACK_PROTECTION
 	bool
 	default y if HW_STACK_PROTECTION
