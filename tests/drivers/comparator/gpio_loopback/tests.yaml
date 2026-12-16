@@ -89,6 +89,7 @@ tests:
       - frdm_mcxa366
       - frdm_mcxa577
       - frdm_mcxe31b
+      - frdm_mcxe32b/mcxe32b/cpu0
       - frdm_mcxn236
       - frdm_mcxn947/mcxn947/cpu0/qspi
       - frdm_mcxn947/mcxn947/cpu0
