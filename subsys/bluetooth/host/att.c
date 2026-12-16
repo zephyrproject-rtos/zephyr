@@ -140,13 +140,13 @@ struct bt_att_defer {
 	uint32_t id;
 	uint16_t handle;
 	uint16_t offset;
-	/* Response of the request, allocated before it is deferred */
+	/* Response of the request, in the buffer that the bearer secured for it */
 	struct net_buf *rsp;
 	/* The response holds an Error Response to send. */
 	bool failed;
 	/* A response is recorded in `rsp` and waits for `cont_work`. */
 	bool responded;
-	/* A request is deferred, holding one of att_defer_sem until it is sent. */
+	/* A request is deferred and its response has not been sent yet. */
 	bool serving;
 	uint8_t op;
 	/* Continues the request once it responds, on the RX work queue. */
@@ -163,19 +163,25 @@ struct bt_att_defer {
 #endif /* ATT_READ_MULT_SUPPORT */
 };
 
-/* At most one request per bearer that can exist at once is deferred. Their
- * responses have a pool of their own, so that requests held by the application
- * take nothing from att_pool and other traffic cannot take their response buffers.
- */
+/* At most one request per bearer that can exist at once is deferred. */
 #define ATT_DEFER_MAX (CONFIG_BT_MAX_CONN * ATT_CHAN_MAX)
 #endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
+/* Number of buffers of att_rsp_pool that a connection has for its responses. A
+ * deferred request holds the buffer of its response until the application
+ * responds, and every bearer of the connection can have such a request, so the
+ * connection then has one buffer per bearer.
+ */
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+#define ATT_RSP_SLOT_BUF_COUNT ATT_CHAN_MAX
+#else
+#define ATT_RSP_SLOT_BUF_COUNT 1
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+
+#define ATT_RSP_BUF_COUNT (CONFIG_BT_MAX_CONN * ATT_RSP_SLOT_BUF_COUNT)
+
 /* Flags of struct att_rsp_slot */
 enum {
-	/* A buffer of att_rsp_pool holds a response of the slot */
-	ATT_RSP_SLOT_BUF_AWAY,
-	/* That response is sent on the unenhanced bearer */
-	ATT_RSP_SLOT_UATT_RSP,
 	/* The buffer of a response on the unenhanced bearer has been freed, and
 	 * att_rsp_work_handler() has not handled it yet
 	 */
@@ -193,6 +199,8 @@ struct att_rsp_slot {
 	atomic_ptr_t att;
 	/* Unenhanced bearer of the connection, or NULL if it has none */
 	atomic_ptr_t uatt_chan;
+	/* Number of buffers of att_rsp_pool that hold a response of the slot */
+	atomic_t bufs_away;
 	ATOMIC_DEFINE(flags, ATT_RSP_SLOT_NUM_FLAGS);
 	/* Submitted to bt_workq when the buffer of a response on the unenhanced
 	 * bearer is freed
@@ -436,10 +444,7 @@ K_MEM_SLAB_DEFINE_STATIC_TYPE(chan_slab, struct bt_att_chan, ATT_CHAN_COUNT);
 static struct bt_att_req cancel;
 
 /* Meta data of the buffers of att_pool, followed by those of att_rsp_pool */
-static struct bt_att_tx_meta_data tx_meta_data_storage[CONFIG_BT_ATT_TX_COUNT + CONFIG_BT_MAX_CONN];
-#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
-static struct bt_att_tx_meta_data defer_tx_meta_data_storage[ATT_DEFER_MAX];
-#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
+static struct bt_att_tx_meta_data tx_meta_data_storage[CONFIG_BT_ATT_TX_COUNT + ATT_RSP_BUF_COUNT];
 
 static struct bt_att_tx_meta_data *att_get_tx_meta_data(const struct net_buf *buf);
 static void att_on_sent_cb(struct bt_att_tx_meta_data *meta);
@@ -609,31 +614,29 @@ NET_BUF_POOL_DEFINE(att_pool, CONFIG_BT_ATT_TX_COUNT,
 		    BT_L2CAP_SDU_BUF_SIZE(BT_ATT_BUF_SIZE),
 		    CONFIG_BT_CONN_TX_USER_DATA_SIZE, att_tx_destroy);
 
-#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
-/* Responses of deferred requests, see ATT_DEFER_MAX */
-NET_BUF_POOL_DEFINE(att_defer_rsp_pool, ATT_DEFER_MAX,
-		    BT_L2CAP_SDU_BUF_SIZE(BT_ATT_BUF_SIZE),
-		    CONFIG_BT_CONN_TX_USER_DATA_SIZE, att_tx_destroy);
-#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
-
 /* Declared before the pool, because the callback uses the pool to find the meta
  * data of a buffer
  */
 static void att_rsp_destroy(struct net_buf *buf);
 
-/* One response buffer per connection, so that the server can respond to a
- * request also when the application's threads have taken all buffers of
- * att_pool. Each slot uses at most one of these buffers at a time, so a slot
- * that uses none can always get one.
+/* ATT_RSP_SLOT_BUF_COUNT response buffers per connection, so that the server
+ * can respond to a request also when the application's threads have taken all
+ * buffers of att_pool. Each slot uses at most that many of these buffers at a
+ * time, so a slot that uses fewer can always get one.
  */
-NET_BUF_POOL_FIXED_DEFINE(att_rsp_pool, CONFIG_BT_MAX_CONN,
+NET_BUF_POOL_FIXED_DEFINE(att_rsp_pool, ATT_RSP_BUF_COUNT,
 			  BT_L2CAP_SDU_BUF_SIZE(BT_ATT_BUF_SIZE), CONFIG_BT_CONN_TX_USER_DATA_SIZE,
 			  att_rsp_destroy);
 
 static struct att_rsp_slot att_rsp_slots[CONFIG_BT_MAX_CONN];
 
 /* Slot that uses each buffer of att_rsp_pool, indexed by net_buf_id() */
-static struct att_rsp_slot *att_rsp_buf_slots[CONFIG_BT_MAX_CONN];
+static struct att_rsp_slot *att_rsp_buf_slots[ATT_RSP_BUF_COUNT];
+
+/* Buffers of att_rsp_pool that hold a response on the unenhanced bearer, indexed
+ * by net_buf_id()
+ */
+static ATOMIC_DEFINE(att_rsp_buf_is_uatt, ATT_RSP_BUF_COUNT);
 
 static struct bt_att_tx_meta_data *att_get_tx_meta_data(const struct net_buf *buf)
 {
@@ -645,12 +648,6 @@ static struct bt_att_tx_meta_data *att_get_tx_meta_data(const struct net_buf *bu
 	if (pool == &att_rsp_pool) {
 		return &tx_meta_data_storage[CONFIG_BT_ATT_TX_COUNT + net_buf_id(buf)];
 	}
-
-#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
-	if (pool == &att_defer_rsp_pool) {
-		return &defer_tx_meta_data_storage[net_buf_id(buf)];
-	}
-#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 	__ASSERT_NO_MSG(pool == &att_pool);
 
@@ -666,23 +663,24 @@ static struct bt_att_tx_meta_data *att_get_tx_meta_data(const struct net_buf *bu
  */
 static void att_rsp_destroy(struct net_buf *buf)
 {
-	struct att_rsp_slot *slot = att_rsp_buf_slots[net_buf_id(buf)];
+	const int id = net_buf_id(buf);
+	struct att_rsp_slot *slot = att_rsp_buf_slots[id];
 	struct bt_att_tx_meta_data *meta = att_get_tx_meta_data(buf);
 	/* chan_send() sets the opcode. It is 0 for a buffer that was freed
-	 * without a response, like the buffer of a request that is deferred.
+	 * without having been sent, like that of a request that gets no
+	 * response.
 	 */
 	const bool is_sent = meta->opcode != 0;
+	const bool is_uatt_rsp = atomic_test_bit(att_rsp_buf_is_uatt, id);
 	__maybe_unused int err;
-	bool is_uatt_rsp;
 
 	(void)memset(meta, 0, sizeof(*meta));
 
-	/* Return the buffer to the pool before the flag is cleared, so that the
-	 * buffer is in the pool when the slot allocates it again
+	/* Return the buffer to the pool before the slot counts it as free, so
+	 * that the buffer is in the pool when the slot allocates again
 	 */
 	net_buf_destroy(buf);
-	is_uatt_rsp = atomic_test_and_clear_bit(slot->flags, ATT_RSP_SLOT_UATT_RSP);
-	atomic_clear_bit(slot->flags, ATT_RSP_SLOT_BUF_AWAY);
+	(void)atomic_dec(&slot->bufs_away);
 
 	if (is_uatt_rsp && is_sent) {
 		atomic_set_bit(slot->flags, ATT_RSP_SLOT_UATT_SENT);
@@ -1308,8 +1306,6 @@ static void send_err_rsp(struct bt_att_chan *chan, uint8_t req, uint16_t handle,
 }
 
 #if defined(CONFIG_BT_GATT_DEFERRED_RSP)
-static K_SEM_DEFINE(att_defer_sem, ATT_DEFER_MAX, ATT_DEFER_MAX);
-
 #if defined(ATT_READ_MULT_SUPPORT)
 /* Read Multiple handles left to read while the request is deferred. They are never sent. */
 NET_BUF_POOL_FIXED_DEFINE(att_defer_req_pool, ATT_DEFER_MAX, BT_ATT_BUF_SIZE, 0, NULL);
@@ -1470,10 +1466,7 @@ static void att_defer_end(struct bt_att_chan *chan)
 	net_buf_drop(&chan->defer.handles);
 #endif /* ATT_READ_MULT_SUPPORT */
 
-	if (chan->defer.serving) {
-		chan->defer.serving = false;
-		k_sem_give(&att_defer_sem);
-	}
+	chan->defer.serving = false;
 }
 
 /* Sends the response of a deferred request and stops serving it. */
@@ -2030,40 +2023,12 @@ static uint8_t err_to_att(int err)
 }
 
 #if defined(CONFIG_BT_GATT_DEFERRED_RSP)
-/* att_create_rsp_pdu() for a deferred request, from att_defer_rsp_pool */
-static struct net_buf *att_defer_create_rsp(struct bt_att_chan *chan, uint8_t op)
-{
-	struct bt_att_tx_meta_data *data;
-	struct bt_att_hdr *hdr;
-	struct net_buf *buf;
-	size_t headroom;
-
-	buf = net_buf_alloc(&att_defer_rsp_pool, BT_ATT_TIMEOUT);
-	if (buf == NULL) {
-		LOG_ERR("Unable to allocate buffer for op 0x%02x", op);
-		return NULL;
-	}
-
-	headroom = BT_L2CAP_BUF_SIZE(0);
-
-	if (bt_att_is_enhanced(chan)) {
-		headroom += BT_L2CAP_SDU_HDR_SIZE;
-	}
-
-	net_buf_reserve(buf, headroom);
-
-	data = att_get_tx_meta_data(buf);
-	data->att_chan = chan;
-
-	hdr = net_buf_add(buf, sizeof(*hdr));
-	hdr->code = op;
-
-	return buf;
-}
-
 /* Defers a request, or the next value of one that is deferred already. The
- * response of a new request comes from att_defer_rsp_pool, with the content of
- * a non-NULL `rsp`, which is then freed. Returns an ATT error, or 0.
+ * response of a new request is a non-NULL `rsp`, and otherwise it is created in
+ * the buffer that the bearer secured for the request, see
+ * att_chan_rsp_buf_secure(). The request holds that buffer until its response
+ * is sent, so a request whose buffer is one of att_pool is not deferred.
+ * Returns an ATT error, or 0.
  */
 static uint8_t att_defer_begin(struct bt_att_chan *chan, uint8_t op, uint16_t handle,
 			       uint16_t offset, struct net_buf *rsp, uint32_t *id)
@@ -2072,22 +2037,22 @@ static uint8_t att_defer_begin(struct bt_att_chan *chan, uint8_t op, uint16_t ha
 	struct net_buf *buf = NULL;
 
 	if (!chan->defer.serving) {
-		if (k_sem_take(&att_defer_sem, K_NO_WAIT) != 0) {
-			LOG_WRN("Too many deferred requests for 0x%02x", op);
-			return BT_ATT_ERR_INSUFFICIENT_RESOURCES;
-		}
-
-		buf = att_defer_create_rsp(chan, att_defer_rsp_op(op));
+		buf = (rsp != NULL) ? rsp : att_create_rsp_pdu(chan, att_defer_rsp_op(op));
 		if (buf == NULL) {
-			k_sem_give(&att_defer_sem);
 			return BT_ATT_ERR_INSUFFICIENT_RESOURCES;
 		}
 
-		if (rsp != NULL) {
-			/* After the opcode, which the new buffer has already */
-			(void)net_buf_add_mem(buf, rsp->data + sizeof(struct bt_att_hdr),
-					      rsp->len - sizeof(struct bt_att_hdr));
-			net_buf_unref(rsp);
+		/* The application decides how long the request holds the
+		 * buffer, and the buffers of att_pool are what the other
+		 * connections and the application's own threads send from
+		 */
+		if (net_buf_pool_get(buf->pool_id) != &att_rsp_pool) {
+			if (rsp == NULL) {
+				/* The Error Response is sent in it */
+				att_rsp_pdu_put_back(chan, &buf);
+			}
+
+			return BT_ATT_ERR_INSUFFICIENT_RESOURCES;
 		}
 	}
 
@@ -2356,7 +2321,7 @@ static uint8_t att_read_type_rsp(struct bt_att_chan *chan, struct bt_uuid *uuid,
 
 #if defined(CONFIG_BT_GATT_DEFERRED_RSP)
 	if (data.deferred) {
-		/* read_type_cb() has asked the attribute and put the buffer back */
+		/* read_type_cb() has asked the attribute. The request holds the buffer. */
 		return 0;
 	}
 #endif /* CONFIG_BT_GATT_DEFERRED_RSP */
@@ -2537,7 +2502,7 @@ static uint8_t att_read_rsp(struct bt_att_chan *chan, uint8_t op, uint8_t rsp,
 
 #if defined(CONFIG_BT_GATT_DEFERRED_RSP)
 	if (data.deferred) {
-		/* read_cb() has asked the attribute and put the buffer back */
+		/* read_cb() has asked the attribute. The request holds the buffer. */
 		return 0;
 	}
 #endif /* CONFIG_BT_GATT_DEFERRED_RSP */
@@ -4321,24 +4286,43 @@ static uint16_t att_chan_max_rx_pdu(struct bt_att_chan *att_chan)
 	return BT_LOCAL_ATT_MTU_UATT;
 }
 
+/* Count one more buffer of att_rsp_pool as holding a response of the slot.
+ * Returns false if the slot has no buffer left.
+ */
+static bool att_rsp_slot_buf_take(struct att_rsp_slot *slot)
+{
+	atomic_val_t away;
+
+	do {
+		away = atomic_get(&slot->bufs_away);
+		if (away == ATT_RSP_SLOT_BUF_COUNT) {
+			return false;
+		}
+	} while (!atomic_cas(&slot->bufs_away, away, away + 1));
+
+	return true;
+}
+
 /* Allocate the buffer for the response to a request before the request is
  * processed, so that every processed request gets a response. The buffer is
- * the connection's buffer of att_rsp_pool if it is free, and otherwise a buffer
- * of att_pool. Returns false if neither is available.
+ * one of the connection's buffers of att_rsp_pool if one is free, and otherwise
+ * a buffer of att_pool. Returns false if neither is available.
  */
 static bool att_chan_rsp_buf_secure(struct bt_att_chan *chan)
 {
 	struct att_rsp_slot *slot = chan->att->rsp_slot;
 	struct net_buf *buf;
 
-	if (!atomic_test_and_set_bit(slot->flags, ATT_RSP_SLOT_BUF_AWAY)) {
-		/* att_rsp_pool has one buffer per slot, and this slot uses none */
+	if (att_rsp_slot_buf_take(slot)) {
+		/* att_rsp_pool has ATT_RSP_SLOT_BUF_COUNT buffers per slot, and
+		 * this slot used fewer
+		 */
 		buf = net_buf_alloc(&att_rsp_pool, K_NO_WAIT);
 		__ASSERT_NO_MSG(buf != NULL);
 		att_rsp_buf_slots[net_buf_id(buf)] = slot;
-		atomic_set_bit_to(slot->flags, ATT_RSP_SLOT_UATT_RSP, !bt_att_is_enhanced(chan));
+		atomic_set_bit_to(att_rsp_buf_is_uatt, net_buf_id(buf), !bt_att_is_enhanced(chan));
 	} else {
-		/* The buffer of the previous response has not been freed yet */
+		/* The buffers of earlier responses have not been freed yet */
 		buf = net_buf_alloc(&att_pool, K_NO_WAIT);
 		if (buf == NULL) {
 			return false;
@@ -5191,14 +5175,6 @@ static void att_chan_free(struct bt_att_chan *chan)
 		}
 	}
 
-#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
-	ARRAY_FOR_EACH(defer_tx_meta_data_storage, i) {
-		if (defer_tx_meta_data_storage[i].att_chan == chan) {
-			defer_tx_meta_data_storage[i].att_chan = NULL;
-		}
-	}
-#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
-
 #if defined(CONFIG_BT_ATT_BR)
 	if (att_chan_is_br(chan)) {
 		atomic_clear_bit(att_br_bearers, chan->br_conn_index);
@@ -5368,15 +5344,14 @@ static void att_enhanced_connection_work_handler(struct k_work *work)
 #endif /* CONFIG_BT_EATT */
 
 /* Claim a slot for a new connection. There is one slot per connection, so one
- * is always free. The buffer of a free slot can still be in use, because the
- * lower layers may still hold a response of the connection that used the slot
- * before. A slot whose buffer is free is therefore taken first.
+ * is always free. Buffers of a free slot can still be in use, because the
+ * lower layers may still hold responses of the connection that used the slot
+ * before. A slot whose buffers are all free is therefore taken first.
  */
 static struct att_rsp_slot *att_rsp_slot_claim(struct bt_att *att)
 {
 	ARRAY_FOR_EACH_PTR(att_rsp_slots, slot) {
-		if (!atomic_test_bit(slot->flags, ATT_RSP_SLOT_BUF_AWAY) &&
-		    atomic_ptr_cas(&slot->att, NULL, att)) {
+		if (atomic_get(&slot->bufs_away) == 0 && atomic_ptr_cas(&slot->att, NULL, att)) {
 			return slot;
 		}
 	}
