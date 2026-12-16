@@ -17,6 +17,7 @@
 #include <kswap.h>
 #include <kthread.h>
 #include <ipi.h>
+#include <kernel_internal.h>
 #include <metairq.h>
 #include <run_q.h>
 #include <timeout_q.h>
@@ -254,8 +255,6 @@ static void thread_halt_spin(struct k_thread *thread, k_spinlock_key_t key)
 void z_smp_halt_remote(struct k_thread *thread, struct _cpu *cpu,
 		       k_spinlock_key_t key, bool terminate)
 {
-	_wait_q_t *wq = terminate ? &thread->join_queue : &thread->halt_queue;
-
 	thread->base.thread_state |= (terminate ? _THREAD_ABORTING
 				      : _THREAD_SUSPENDING);
 #ifdef CONFIG_SCHED_IPI_SUPPORTED
@@ -271,7 +270,10 @@ void z_smp_halt_remote(struct k_thread *thread, struct _cpu *cpu,
 	if (arch_is_in_isr()) {
 		thread_halt_spin(thread, key);
 	} else  {
-		z_sched_add_to_waitq_locked(_current, wq);
+		/* Woken by halt_thread() for both suspend and abort, unlike
+		 * join_queue, whose wakeup the self-halt path may leave to us.
+		 */
+		z_sched_add_to_waitq_locked(_current, &thread->halt_queue);
 		z_swap_locked(key);
 	}
 	/* The target's next_up self-halt path passed NULL to
@@ -296,6 +298,12 @@ void z_smp_halt_remote(struct k_thread *thread, struct _cpu *cpu,
 		while (z_try_abort_thread_timeout(thread) == -EAGAIN) {
 			z_wait_thread_timeout_inflight(thread);
 		}
+#ifdef CONFIG_POLL
+		/* The self-halt path could not drop the scheduler lock to
+		 * unregister the k_poll() events of the dead thread.
+		 */
+		z_thread_poll_cleanup_finish(thread, !arch_is_in_isr());
+#endif /* CONFIG_POLL */
 	}
 }
 
