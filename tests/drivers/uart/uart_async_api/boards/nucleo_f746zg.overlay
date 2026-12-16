@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 dut: &usart6 {
-	dmas = <&dma2 7 5 0x28440 0x03>,
-	       <&dma2 2 5 0x28480 0x03>;
+	dmas = <&dma2 7 5 (STM32_DMA_OFFSET_FIXED_4 | STM32_DMA_PRIORITY_HIGH) 0x03>,
+	       <&dma2 2 5 (STM32_DMA_OFFSET_FIXED_4 | STM32_DMA_PRIORITY_HIGH) 0x03>;
 	dma-names = "tx", "rx";
 	status = "okay";
 };

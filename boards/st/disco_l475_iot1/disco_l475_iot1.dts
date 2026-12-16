@@ -341,7 +341,7 @@ zephyr_udc0: &usbotg_fs {
 		     &quadspi_bk1_io0_pe12 &quadspi_bk1_io1_pe13
 		     &quadspi_bk1_io2_pe14 &quadspi_bk1_io3_pe15>;
 	pinctrl-names = "default";
-	dmas = <&dma1 5 5 0x0000>;
+	dmas = <&dma1 5 5 STM32_DMA_DEFAULT>;
 	dma-names = "tx_rx";
 	status = "okay";
 

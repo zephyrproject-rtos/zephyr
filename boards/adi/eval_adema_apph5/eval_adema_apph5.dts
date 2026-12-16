@@ -109,8 +109,8 @@
 	pinctrl-0 = <&uart5_tx_pb13 &uart5_rx_pb15>;
 	pinctrl-names = "default";
 	current-speed = <115200>;
-	dmas = <&gpdma1 2 30 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
-	       <&gpdma1 3 29 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+	dmas = <&gpdma1 2 30 STM32_DMA_PRIORITY_HIGH>,
+	       <&gpdma1 3 29 STM32_DMA_PRIORITY_HIGH>;
 	dma-names = "tx", "rx";
 	status = "okay";
 };
@@ -120,8 +120,8 @@
 	pinctrl-0 = <&spi1_sck_pa5 &spi1_miso_pa6 &spi1_mosi_pa7>;
 	pinctrl-names = "default";
 	cs-gpios = <&gpioa 4 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
-	dmas = <&gpdma1 6 7 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
-	       <&gpdma1 7 6 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+	dmas = <&gpdma1 6 7 STM32_DMA_PRIORITY_HIGH>,
+	       <&gpdma1 7 6 STM32_DMA_PRIORITY_HIGH>;
 	dma-names = "tx", "rx";
 	status = "okay";
 
@@ -135,8 +135,8 @@
 	pinctrl-0 = <&spi6_sck_pc12 &spi6_miso_pb4 &spi6_mosi_pb5>;
 	pinctrl-names = "default";
 	cs-gpios = <&gpioa 0 GPIO_ACTIVE_LOW>;
-	dmas = <&gpdma2 7 52 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
-	       <&gpdma2 6 51 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+	dmas = <&gpdma2 7 52 STM32_DMA_PRIORITY_HIGH>,
+	       <&gpdma2 6 51 STM32_DMA_PRIORITY_HIGH>;
 	dma-names = "tx", "rx";
 	status = "okay";
 

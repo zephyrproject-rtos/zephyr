@@ -192,7 +192,7 @@
 
 	clock-frequency = <DT_FREQ_M(50)>;
 
-	dmas = <&gpdma1 0 41 0x10480>; /* request 41 for OCTOSPI2 */
+	dmas = <&gpdma1 0 41 STM32_DMA_PRIORITY_HIGH>; /* request 41 for OCTOSPI2 */
 	dma-names = "tx_rx";
 	st,dqs-port = <2>;
 	st,csbound = <0>;

@@ -37,8 +37,8 @@
 &i2s3 {
 	pinctrl-0 = <&i2s3_ck_pc10 &i2s3_ws_pa15 &i2s3_sdi_pc11>;
 	pinctrl-names = "default";
-	dmas = <&dmamux1 2 62 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
-	       <&dmamux1 3 61 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+	dmas = <&dmamux1 2 62 STM32_DMA_PRIORITY_HIGH>,
+	       <&dmamux1 3 61 STM32_DMA_PRIORITY_HIGH>;
 	dma-names = "tx", "rx";
 	/* A target receiver takes its data from the MOSI line: receive on SDI */
 	ioswp;

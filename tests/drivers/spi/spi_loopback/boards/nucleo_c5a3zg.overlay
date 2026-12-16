@@ -5,8 +5,8 @@
  */
 
 &spi1 {
-	dmas = <&lpdma1 0 5 0
-		&lpdma1 1 4 0>;
+	dmas = <&lpdma1 0 5 STM32_DMA_DEFAULT
+		&lpdma1 1 4 STM32_DMA_DEFAULT>;
 	dma-names = "tx", "rx";
 	st,fifo-threshold = <8>;
 
