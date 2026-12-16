@@ -1,0 +1,51 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/wisblock-io-slot.h>
+#include <zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h>
+
+/ {
+	aliases {
+		sdi12 = &sdi12;
+	};
+
+	sdi12_transceiver: sdi12-transceiver {
+		compatible = "regulator-fixed";
+		regulator-name = "sdi12-transceiver";
+		enable-gpios = <&wisblock_io WISBLOCK_IO_IO2 GPIO_ACTIVE_HIGH>;
+		regulator-boot-on;
+		startup-delay-us = <10000>;
+	};
+};
+
+&pinctrl {
+	uart1_sdi12: uart1_sdi12 {
+		group1 {
+			pinmux = <UART1_TX_GPIO39>;
+			output-high;
+		};
+
+		group2 {
+			pinmux = <UART1_RX_GPIO38>;
+			bias-pull-up;
+		};
+	};
+};
+
+&uart1 {
+	current-speed = <1200>;
+	rx-fifo-threshold = <1>;
+	pinctrl-0 = <&uart1_sdi12>;
+	pinctrl-names = "default";
+	tx-invert;
+	status = "okay";
+
+	sdi12: sdi12 {
+		compatible = "zephyr,sdi12-uart";
+		dir-gpios = <&wisblock_io WISBLOCK_IO_IO4 GPIO_ACTIVE_LOW>;
+		status = "okay";
+	};
+};
