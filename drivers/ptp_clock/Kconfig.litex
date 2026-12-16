@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config PTP_CLOCK_LITEX_LITEETH
+	bool "LiteX LiteEth PTP clock driver"
+	default y
+	depends on DT_HAS_LITEX_LITEETH_PTP_CLOCK_ENABLED
+	depends on ETH_LITEX_LITEETH
+	select NET_L2_PTP_TIMESTAMPING
+	help
+	  Enable the LiteEth PTP hardware clock, and the timestamping of the
+	  frames of the LiteEth Ethernet driver with it.

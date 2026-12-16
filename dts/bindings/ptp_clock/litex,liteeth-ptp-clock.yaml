@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  LiteEth PTP hardware clock (LiteEthPTPClock).
+
+  The clock is added to a LiteX SoC with add_ethernet(with_ptp=True), which also
+  makes the MAC timestamp the frames at their start frame delimiter with it. The
+  Ethernet controller refers to the clock with its ptp-clock property.
+
+compatible: "litex,liteeth-ptp-clock"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  reg-names:
+    required: true
