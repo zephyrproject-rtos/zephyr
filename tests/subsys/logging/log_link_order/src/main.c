@@ -15,8 +15,10 @@
 #include <zephyr/ztest.h>
 #include <zephyr/logging/log_backend.h>
 #include <zephyr/logging/log_ctrl.h>
+#include <zephyr/logging/log_internal.h>
 #include <zephyr/logging/log_link.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/iterable_sections.h>
 #include <stdbool.h>
 
 LOG_MODULE_REGISTER(test);
@@ -64,6 +66,8 @@ static void log_setup(void)
 
 extern struct log_link_api mock_log_link_api;
 
+/* Sorts alphabetically before log_buffer to catch section index skew. */
+LOG_LINK_DEF(a_zero_link, mock_log_link_api, 0, NULL);
 LOG_LINK_DEF(mock_link1, mock_log_link_api, 0, NULL);
 LOG_LINK_DEF(mock_link2, mock_log_link_api, 512, NULL);
 LOG_LINK_DEF(mock_link3, mock_log_link_api, 1024, NULL);
@@ -187,6 +191,42 @@ ZTEST(log_link_order, test_log_one_remote_ordering)
 	CHECK_MSG(1);
 	CHECK_MSG(2);
 	CHECK_MSG(-1);
+}
+
+ZTEST(log_link_order, test_zero_buf_links_omit_mpsc_pbuf)
+{
+	struct log_msg msg = { 0 };
+	size_t buf_cnt = 0;
+	size_t ptr_cnt = 0;
+
+	zassert_is_null(a_zero_link.mpsc_pbuf);
+	zassert_is_null(mock_link1.mpsc_pbuf);
+	zassert_not_null(mock_link2.mpsc_pbuf);
+	zassert_not_null(mock_link3.mpsc_pbuf);
+
+	STRUCT_SECTION_COUNT(log_mpsc_pbuf, &buf_cnt);
+	STRUCT_SECTION_COUNT(log_msg_ptr, &ptr_cnt);
+	zassert_equal(buf_cnt, ptr_cnt);
+	zassert_equal(buf_cnt, 3);
+
+	msg.hdr.desc.type = Z_LOG_MSG_LOG;
+
+	msg.hdr.timestamp = 20;
+	z_log_msg_enqueue(&mock_link3, &msg, sizeof(msg));
+	/* Verify pending reaches the trailing buffer before enqueuing local log. */
+	zassert_true(z_log_msg_pending());
+
+	msg.hdr.timestamp = 10;
+	z_log_msg_enqueue(&a_zero_link, &msg, sizeof(msg));
+
+	msg.hdr.timestamp = 15;
+	z_log_msg_enqueue(&mock_link2, &msg, sizeof(msg));
+
+	CHECK_MSG(10);
+	CHECK_MSG(15);
+	CHECK_MSG(20);
+	CHECK_MSG(-1);
+	zassert_false(z_log_msg_pending());
 }
 
 static void before(void *data)
