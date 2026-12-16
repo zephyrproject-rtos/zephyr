@@ -200,5 +200,70 @@ ZTEST(modem_backend_tty_suite, test_transmit)
 	zassert_true(ret == 0, "Read incorrect bytes");
 }
 
+static struct modem_backend_tty retry_tty_backend;
+K_KERNEL_STACK_DEFINE(retry_tty_stack, 4096);
+
+ZTEST(modem_backend_tty_suite, test_open_failure_allows_retry_and_close)
+{
+	char link_path[] = "/tmp/zephyr_modem_tty_XXXXXX";
+	char tx_msg[] = "Retry after open failure";
+	char rx_buf[sizeof(tx_msg)];
+	struct modem_backend_tty_config fail_config;
+	struct modem_pipe *fail_pipe;
+	struct termios tio;
+	const char *secondary_name;
+	int repro_primary_fd;
+	int tmp_fd;
+	int ret;
+
+	tmp_fd = mkstemp(link_path);
+	zassert_true(tmp_fd > -1, "mkstemp failed");
+	close(tmp_fd);
+	zassert_equal(unlink(link_path), 0, "unlink failed");
+
+	fail_config = (struct modem_backend_tty_config){
+		.tty_path = link_path,
+		.stack = retry_tty_stack,
+		.stack_size = K_KERNEL_STACK_SIZEOF(retry_tty_stack),
+	};
+
+	fail_pipe = modem_backend_tty_init(&retry_tty_backend, &fail_config);
+
+	ret = modem_pipe_open(fail_pipe, K_SECONDS(1));
+	zassert_equal(ret, -EPERM, "Expected -EPERM on missing tty, got %d", ret);
+
+	ret = modem_pipe_open(fail_pipe, K_SECONDS(1));
+	zassert_equal(ret, -EPERM, "Expected -EPERM on retry while tty missing, got %d", ret);
+
+	ret = modem_pipe_close(fail_pipe, K_SECONDS(1));
+	zassert_equal(ret, -EALREADY, "Expected -EALREADY closing unopened tty, got %d", ret);
+
+	repro_primary_fd = posix_openpt(O_RDWR | O_NOCTTY);
+	zassert_true(repro_primary_fd > -1, "posix_openpt failed");
+	zassert_true(grantpt(repro_primary_fd) > -1, "grantpt failed");
+	zassert_true(unlockpt(repro_primary_fd) > -1, "unlockpt failed");
+	zassert_true(tcgetattr(repro_primary_fd, &tio) > -1, "tcgetattr failed");
+	test_modem_backend_tty_cfmakeraw(&tio);
+	zassert_true(tcsetattr(repro_primary_fd, TCSAFLUSH, &tio) > -1, "tcsetattr failed");
+	secondary_name = ptsname(repro_primary_fd);
+	zassert_not_null(secondary_name, "ptsname failed");
+	zassert_equal(symlink(secondary_name, link_path), 0, "symlink failed");
+
+	ret = modem_pipe_open(fail_pipe, K_SECONDS(10));
+	zassert_ok(ret, "Retry open after failure should succeed, got %d", ret);
+
+	ret = modem_pipe_transmit(fail_pipe, tx_msg, sizeof(tx_msg));
+	zassert_equal(ret, sizeof(tx_msg), "Failed to transmit on reopened tty");
+	k_sleep(TEST_MODEM_BACKEND_TTY_OP_DELAY);
+	ret = read(repro_primary_fd, rx_buf, sizeof(rx_buf));
+	zassert_equal(ret, sizeof(tx_msg), "Failed to read transmitted bytes");
+	zassert_mem_equal(tx_msg, rx_buf, sizeof(tx_msg));
+
+	zassert_ok(modem_pipe_close(fail_pipe, K_SECONDS(10)), "Failed to close reopened tty");
+
+	close(repro_primary_fd);
+	unlink(link_path);
+}
+
 ZTEST_SUITE(modem_backend_tty_suite, NULL, test_modem_backend_tty_setup,
 	    test_modem_backend_tty_before, NULL, test_modem_backend_tty_teardown);
