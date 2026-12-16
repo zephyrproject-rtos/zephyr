@@ -54,6 +54,7 @@ static int modem_backend_tty_open(void *data)
 
 	backend->tty_fd = modem_backend_tty_open_bottom(backend->tty_path);
 	if (backend->tty_fd < 0) {
+		atomic_clear_bit(&backend->state, MODEM_BACKEND_TTY_STATE_RUN_BIT);
 		return -EPERM;
 	}
 
@@ -107,6 +108,7 @@ static int modem_backend_tty_close(void *data)
 
 	k_thread_join(&backend->thread, K_MSEC(MODEM_BACKEND_TTY_THREAD_RUN_PERIOD_MS * 2));
 	nsi_host_close(backend->tty_fd);
+	backend->tty_fd = -1;
 	modem_pipe_notify_closed(&backend->pipe);
 	return 0;
 }
@@ -126,6 +128,7 @@ struct modem_pipe *modem_backend_tty_init(struct modem_backend_tty *backend,
 	__ASSERT_NO_MSG(config->tty_path != NULL);
 
 	memset(backend, 0x00, sizeof(*backend));
+	backend->tty_fd = -1;
 	backend->tty_path = config->tty_path;
 	backend->stack = config->stack;
 	backend->stack_size = config->stack_size;
