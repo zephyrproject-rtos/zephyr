@@ -3295,6 +3295,15 @@ static void remove_first_server(void *p1, void *p2, void *p3)
 							test_server_ifaces);
 }
 
+static void close_resolver(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	renew_ret = dns_resolve_close(&test_ctx);
+}
+
 static void start_test_servers(int count)
 {
 	int ret;
@@ -3318,7 +3327,7 @@ static void start_test_servers(int count)
 	zassert_ok(ret, "Cannot init test resolver context (%d)", ret);
 }
 
-static void start_blocked_remove(const char *name)
+static void start_blocked(k_thread_entry_t entry, const char *name)
 {
 	uint16_t dns_id = 0U;
 	char state[32];
@@ -3332,7 +3341,7 @@ static void start_blocked_remove(const char *name)
 
 	renew_ret = -EINPROGRESS;
 	k_thread_create(&renew_thread, renew_stack, K_THREAD_STACK_SIZEOF(renew_stack),
-			remove_first_server, NULL, NULL, NULL, REMOVE_PRIO, 0, K_NO_WAIT);
+			entry, NULL, NULL, NULL, REMOVE_PRIO, 0, K_NO_WAIT);
 
 	for (int i = 0; i < 100; i++) {
 		k_msleep(1);
@@ -3342,6 +3351,11 @@ static void start_blocked_remove(const char *name)
 			break;
 		}
 	}
+}
+
+static void start_blocked_remove(const char *name)
+{
+	start_blocked(remove_first_server, name);
 }
 
 static void finish_blocked_remove(void)
@@ -3413,6 +3427,43 @@ ZTEST(dns_resolve, test_dns_add_while_server_removed)
 	zassert_true(test_ctx.servers[1].sock >= 0, "the added server has no socket");
 
 	check_all_servers_polled(&test_ctx, "after the remove");
+	(void)dns_resolve_close(&test_ctx);
+}
+
+ZTEST(dns_resolve, test_dns_use_while_resolver_closed)
+{
+	const struct net_sockaddr *new_servers[2] = { &replacement_server, NULL };
+	uint16_t dns_id = 0U;
+	int lookup_ret;
+	int close_ret;
+	int add_ret;
+
+	zassert_true(net_ipaddr_parse(REPLACEMENT_SERVER, strlen(REPLACEMENT_SERVER),
+				      &replacement_server),
+		     "Cannot parse server %s", REPLACEMENT_SERVER);
+
+	start_test_servers(2);
+	start_blocked(close_resolver, NAME4);
+	close_ret = renew_ret;
+
+	lookup_ret = start_query(&dns_id, NAME4);
+	add_ret = dns_resolve_reconfigure(&test_ctx, NULL, new_servers, DNS_SOURCE_MANUAL);
+
+	finish_blocked_remove();
+
+	zassert_equal(close_ret, -EINPROGRESS, "the close did not wait for the dispatch");
+	zassert_not_ok(lookup_ret, "a lookup started on a resolver being closed");
+	zassert_equal(add_ret, -EBUSY, "a server was added during the close (%d)", add_ret);
+	zassert_equal(test_ctx.state, DNS_RESOLVE_CONTEXT_INACTIVE, "the resolver is not closed");
+
+	ARRAY_FOR_EACH(test_ctx.servers, i) {
+		zassert_true(test_ctx.servers[i].sock < 0, "server %zu still has a socket", i);
+		zassert_equal(test_ctx.servers[i].dns_server_addr.ss_family, 0,
+			      "server %zu still has an address", i);
+	}
+
+	start_test_servers(2);
+	check_all_servers_polled(&test_ctx, "after the close");
 	(void)dns_resolve_close(&test_ctx);
 }
 
