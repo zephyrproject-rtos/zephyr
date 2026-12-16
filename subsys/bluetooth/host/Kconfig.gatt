@@ -22,9 +22,9 @@ config BT_ATT_TX_COUNT
 	  Number of buffers for the requests, commands, notifications,
 	  indications and confirmations sent over ATT. Responses are sent
 	  from a buffer that every connection has for them, and from these
-	  buffers while that one is in use. BT_GATT_DEFERRED_RSP adds the
-	  buffers its deferred responses need, so this does not have to be
-	  raised for it.
+	  buffers while that one is in use. With BT_GATT_DEFERRED_RSP every
+	  connection has such a buffer for each of its bearers, so this does
+	  not have to be raised for the deferred responses.
 
 config BT_ATT_PREPARE_COUNT
 	int "Number of ATT prepare write buffers"
@@ -84,11 +84,16 @@ config BT_GATT_DEFERRED_RSP
 	  serve can be responded to after the method has returned, with
 	  bt_gatt_deferred_rsp() or bt_gatt_deferred_error_rsp().
 
-	  The deferred responses have a pool of their own, with one buffer for
-	  each bearer that can exist at once, so that requests waiting for the
-	  application do not take from the BT_ATT_TX_COUNT buffers. With Read
-	  Multiple, the handles a deferred request has left are held in a
-	  second pool of the same number of buffers.
+	  A deferred request holds the buffer of its response until the
+	  response is sent. Every connection therefore has a response buffer
+	  for each bearer it can have, instead of one, so that requests waiting
+	  for the application do not take from the BT_ATT_TX_COUNT buffers. A
+	  request that arrives while all of these buffers still hold earlier
+	  responses, which can be responses of a connection that has ended,
+	  is not deferred: it gets an Error Response with the Insufficient
+	  Resources error, and its method is not called. With Read Multiple,
+	  the handles a deferred request has left are held in a pool with one
+	  buffer for each bearer that can exist at once.
 
 config BT_EATT
 	bool "Enhanced ATT Bearers support [EXPERIMENTAL]"

@@ -124,9 +124,11 @@ A request has to be responded to within :c:macro:`BT_ATT_TIMEOUT_SEC` seconds,
 or the client fails it and stops using the bearer. A client may only have one request outstanding
 per bearer; when it sends another one before the deferred request has a response,
 the host disconnects that bearer, which for the unenhanced bearer of an LE connection means the
-ACL connection. The host reserves one deferred-response slot for every bearer that
-can exist at once, and allocates the response buffer when the request arrives.
-The buffer is held until the response is sent.
+ACL connection. The host allocates the response buffer when the request arrives, as for
+any other request, and the deferred request holds the buffer until the response is sent.
+With :kconfig:option:`CONFIG_BT_GATT_DEFERRED_RSP`, every connection has a response buffer
+for each bearer it can have. A request that arrives while all of them still hold earlier responses
+is answered with the Insufficient Resources error, and its deferred method is not called.
 
 Attribute value changes can be notified using :c:func:`bt_gatt_notify` API,
 alternatively there is :c:func:`bt_gatt_notify_cb` where it is possible to
