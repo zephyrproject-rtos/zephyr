@@ -20,8 +20,9 @@ LOG_MODULE_REGISTER(uhs, CONFIG_USBH_LOG_LEVEL);
 static K_KERNEL_STACK_DEFINE(usbh_stack, CONFIG_USBH_STACK_SIZE);
 static struct k_thread usbh_thread_data;
 
+/* Room for a completion of every transfer of the pool, and for the other events */
 K_MSGQ_DEFINE(usbh_msgq, sizeof(struct uhc_event),
-	      CONFIG_USBH_MAX_UHC_MSG, sizeof(uint32_t));
+	      CONFIG_UHC_XFER_COUNT + CONFIG_USBH_MAX_UHC_MSG, sizeof(uint32_t));
 
 static int usbh_event_carrier(const struct device *dev,
 			      const struct uhc_event *const event)
