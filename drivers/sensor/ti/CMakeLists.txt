@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # zephyr-keep-sorted-start
+add_subdirectory_ifdef(CONFIG_ADS7142 ads7142)
 add_subdirectory_ifdef(CONFIG_BQ274XX bq274xx)
 add_subdirectory_ifdef(CONFIG_FDC1004 fdc1004)
 add_subdirectory_ifdef(CONFIG_FDC2X1X fdc2x1x)
