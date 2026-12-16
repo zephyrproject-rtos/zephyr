@@ -871,6 +871,11 @@ struct net_if_dev {
 	 */
 	uint8_t tx_sg_frags;
 
+	/** The driver sends from any memory the CPU can read, see
+	 *  net_if_set_tx_external_data().
+	 */
+	bool tx_external_data;
+
 #if defined(CONFIG_NET_SOCKETS_OFFLOAD)
 	/** A function pointer to create an offloaded socket.
 	 *  If non-NULL, the interface is considered offloaded at socket level.
@@ -1694,6 +1699,49 @@ static inline uint8_t net_if_get_tx_sg_frags(struct net_if *iface)
 	}
 
 	return iface->if_dev->tx_sg_frags;
+}
+
+/**
+ * @brief Set whether the driver sends packet data from any memory
+ *
+ * A driver sets this when it can send a packet whose buffers point into any
+ * memory the CPU can read, such as the buffer of a zero-copy socket send in
+ * RAM or flash, and when neither it nor its L2 writes into packet data. A
+ * driver that copies every packet into memory of its own with net_pkt_read()
+ * qualifies. A DMA driver qualifies only when its DMA reaches all of that
+ * memory, it keeps the caches coherent for it, and it reads no byte past the
+ * end of a buffer.
+ *
+ * The stack copies such data into its own buffers before it gives a packet to
+ * an interface that does not set this. 6LoWPAN interfaces must not set it, as
+ * header compression moves the packet data.
+ *
+ * @param iface Pointer to a network interface structure
+ * @param enable Whether the driver sends from any memory
+ */
+static inline void net_if_set_tx_external_data(struct net_if *iface, bool enable)
+{
+	if (iface == NULL) {
+		return;
+	}
+
+	iface->if_dev->tx_external_data = enable;
+}
+
+/**
+ * @brief Check whether the driver sends packet data from any memory
+ *
+ * @param iface Pointer to a network interface structure
+ *
+ * @return The value set with net_if_set_tx_external_data(), false when it is not set
+ */
+static inline bool net_if_is_tx_external_data(struct net_if *iface)
+{
+	if (iface == NULL) {
+		return false;
+	}
+
+	return iface->if_dev->tx_external_data;
 }
 
 /**
