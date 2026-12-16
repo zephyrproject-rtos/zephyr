@@ -2544,7 +2544,7 @@ static int cops_handle(struct at_client *hf_at)
 	struct bt_hfp_hf *hf = CONTAINER_OF(hf_at, struct bt_hfp_hf, at);
 	uint32_t mode;
 	uint32_t format;
-	const char *operator;
+	const char *name;
 	int err;
 
 	err = at_get_number(hf_at, &mode);
@@ -2559,10 +2559,10 @@ static int cops_handle(struct at_client *hf_at)
 		return err;
 	}
 
-	operator = at_get_string(hf_at);
+	name = at_get_string(hf_at);
 
-	if (bt_hf && bt_hf->operator) {
-		bt_hf->operator(hf, (uint8_t)mode, (uint8_t)format, operator);
+	if (bt_hf && bt_hf->network_operator) {
+		bt_hf->network_operator(hf, (uint8_t)mode, (uint8_t)format, name);
 	}
 
 	return 0;

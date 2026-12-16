@@ -226,9 +226,10 @@ static void hf_inband_ring(struct bt_hfp_hf *hf, bool inband)
 	bt_shell_print("HF ring: %s", inband ? "in-band" : "no in-hand");
 }
 
-static void hf_operator(struct bt_hfp_hf *hf, uint8_t mode, uint8_t format, const char *operator)
+static void hf_network_operator(struct bt_hfp_hf *hf, uint8_t mode, uint8_t format,
+				const char *name)
 {
-	bt_shell_print("HF mode %d, format %d, operator %s", mode, format, operator);
+	bt_shell_print("HF mode %d, format %d, operator %s", mode, format, name);
 }
 
 #if defined(CONFIG_BT_HFP_HF_CODEC_NEG)
@@ -339,7 +340,7 @@ ZTESTABLE_STATIC struct bt_hfp_hf_cb hf_cb = {
 	.vgs = hf_vgs,
 #endif /* CONFIG_BT_HFP_HF_VOLUME */
 	.inband_ring = hf_inband_ring,
-	.operator = hf_operator,
+	.network_operator = hf_network_operator,
 #if defined(CONFIG_BT_HFP_HF_CODEC_NEG)
 	.codec_negotiate = hf_codec_negotiate,
 #endif /* CONFIG_BT_HFP_HF_CODEC_NEG */
