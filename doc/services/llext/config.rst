@@ -290,13 +290,32 @@ can be set by choosing among the following Kconfig options:
 
 :kconfig:option:`CONFIG_LLEXT_TYPE_ELF_SHAREDLIB`
 
-        Build and expect shared libraries as binary object type for the LLEXT
-        subsystem. The standard linking process is used to generate the shared
-        library from multiple object files.
+        Build extensions as shared libraries (ELF ``ET_DYN``). The object
+        files of an extension are compiled with ``-fPIC`` and linked into a
+        single shared library, which the loader places in memory as one
+        image. Undefined symbols are resolved from the kernel export table.
 
         .. note::
 
-           This is not currently supported on ARM architectures.
+           Shared libraries are supported on Xtensa, and on ARM, AArch64,
+           RISC-V, x86 and ARC when the toolchain can link them
+           (:kconfig:option:`CONFIG_TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN`). Thumb-1
+           and ARCv3 are not supported. On RISC-V, the Zephyr SDK toolchain
+           requires ``ld.lld``. On other architectures this option is not
+           available.
+
+           Except on Xtensa, this option cannot be used with
+           :kconfig:option:`CONFIG_USERSPACE`: the loaded image occupies one
+           contiguous memory block, which cannot be split into memory domain
+           partitions.
+
+           With an MMU, each page of the image gets the permissions of the
+           ``PT_LOAD`` segments that cover it.
+
+           On architectures that load shared libraries this way, the loader
+           only accepts the ELF type selected here: a build for shared
+           libraries rejects relocatable files, and the other options reject
+           shared libraries.
 
 .. _llext_kconfig_storage:
 
