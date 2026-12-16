@@ -5335,6 +5335,192 @@ ZTEST_USER(net_socket_udp, test_udp_shutdown_recv)
 	zassert_equal(rv, 0, "close failed");
 }
 
+#define BLOCKED_RECV_TIMEOUT_MS 500
+
+static K_THREAD_STACK_DEFINE(blocked_recv_stack, 1024 + CONFIG_TEST_EXTRA_STACK_SIZE);
+static struct k_thread blocked_recv_thread;
+static ssize_t blocked_recv_ret;
+static int blocked_recv_errno;
+
+static void blocked_recv_fn(void *p1, void *p2, void *p3)
+{
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	blocked_recv_ret = zsock_recv(POINTER_TO_INT(p1), buf, sizeof(buf), 0);
+	blocked_recv_errno = errno;
+}
+
+static int prepare_blocked_recv_sock(struct net_sockaddr_in *addr)
+{
+	struct zsock_timeval timeout = {
+		.tv_usec = BLOCKED_RECV_TIMEOUT_MS * USEC_PER_MSEC,
+	};
+	int sock;
+	int ret;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, SERVER_PORT, &sock, addr);
+
+	ret = zsock_bind(sock, (struct net_sockaddr *)addr, sizeof(*addr));
+	zassert_ok(ret, "bind failed (%d)", errno);
+	ret = zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVTIMEO, &timeout,
+			       sizeof(timeout));
+	zassert_ok(ret, "setsockopt failed (%d)", errno);
+
+	return sock;
+}
+
+static void check_blocked_recv_waits(void)
+{
+	int ret = k_thread_join(&blocked_recv_thread, K_MSEC(BLOCKED_RECV_TIMEOUT_MS / 5));
+
+	zassert_equal(ret, -EAGAIN, "the thread did not wait (%d)", ret);
+}
+
+static void start_blocked_recv(int sock, k_thread_entry_t fn)
+{
+	k_thread_create(&blocked_recv_thread, blocked_recv_stack,
+			K_THREAD_STACK_SIZEOF(blocked_recv_stack), fn,
+			INT_TO_POINTER(sock), NULL, NULL,
+			K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+}
+
+static void check_blocked_recv_returns(ssize_t expected)
+{
+	int ret = k_thread_join(&blocked_recv_thread, K_MSEC(2 * BLOCKED_RECV_TIMEOUT_MS));
+
+	if (ret != 0) {
+		k_thread_abort(&blocked_recv_thread);
+	}
+
+	zassert_ok(ret, "the thread did not return (%d)", ret);
+	zassert_equal(blocked_recv_ret, expected, "returned %d (%d)", (int)blocked_recv_ret,
+		      blocked_recv_errno);
+}
+
+static void send_to_blocked_recv(struct net_sockaddr_in *server_addr, size_t len)
+{
+	struct net_sockaddr_in addr;
+	ssize_t sent;
+	int sock;
+
+	prepare_sock_udp_v4(MY_IPV4_ADDR, ANY_PORT, &sock, &addr);
+
+	sent = zsock_sendto(sock, TEST_STR_SMALL, len, 0, (struct net_sockaddr *)server_addr,
+			    sizeof(*server_addr));
+	zassert_equal(sent, len, "sendto returned %d (%d)", (int)sent, errno);
+
+	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
+}
+
+ZTEST(net_socket_udp, test_shutdown_wakes_blocked_recv)
+{
+	struct net_sockaddr_in addr;
+	int sock = prepare_blocked_recv_sock(&addr);
+
+	start_blocked_recv(sock, blocked_recv_fn);
+	check_blocked_recv_waits();
+
+	zassert_ok(zsock_shutdown(sock, ZSOCK_SHUT_RD), "shutdown failed (%d)", errno);
+	check_blocked_recv_returns(0);
+
+	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
+}
+
+static K_THREAD_STACK_DEFINE(second_recv_stack, 1024 + CONFIG_TEST_EXTRA_STACK_SIZE);
+static struct k_thread second_recv_thread;
+static ssize_t second_recv_ret;
+static int second_recv_errno;
+
+static void second_recv_fn(void *p1, void *p2, void *p3)
+{
+	char buf[sizeof(TEST_STR_SMALL)];
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	second_recv_ret = zsock_recv(POINTER_TO_INT(p1), buf, sizeof(buf), 0);
+	second_recv_errno = errno;
+}
+
+ZTEST(net_socket_udp, test_shutdown_wakes_every_blocked_recv)
+{
+	struct net_sockaddr_in addr;
+	int sock = prepare_blocked_recv_sock(&addr);
+	int ret;
+
+	start_blocked_recv(sock, blocked_recv_fn);
+	k_thread_create(&second_recv_thread, second_recv_stack,
+			K_THREAD_STACK_SIZEOF(second_recv_stack), second_recv_fn,
+			INT_TO_POINTER(sock), NULL, NULL,
+			K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+	check_blocked_recv_waits();
+
+	zassert_ok(zsock_shutdown(sock, ZSOCK_SHUT_RD), "shutdown failed (%d)", errno);
+	check_blocked_recv_returns(0);
+
+	ret = k_thread_join(&second_recv_thread, K_MSEC(BLOCKED_RECV_TIMEOUT_MS / 5));
+	if (ret != 0) {
+		k_thread_abort(&second_recv_thread);
+	}
+
+	zassert_ok(ret, "the second thread did not return (%d)", ret);
+	zassert_equal(second_recv_ret, 0, "returned %d (%d)", (int)second_recv_ret,
+		      second_recv_errno);
+
+	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
+}
+
+ZTEST(net_socket_udp, test_recv_after_shutdown)
+{
+	struct net_sockaddr_in addr;
+	int sock = prepare_blocked_recv_sock(&addr);
+
+	zassert_ok(zsock_shutdown(sock, ZSOCK_SHUT_RD), "shutdown failed (%d)", errno);
+
+	start_blocked_recv(sock, blocked_recv_fn);
+	check_blocked_recv_returns(0);
+
+	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
+}
+
+ZTEST(net_socket_udp, test_nonblocking_recv_after_shutdown)
+{
+	char buf[sizeof(TEST_STR_SMALL)];
+	struct net_sockaddr_in addr;
+	int sock = prepare_blocked_recv_sock(&addr);
+	ssize_t ret;
+
+	zassert_ok(zsock_shutdown(sock, ZSOCK_SHUT_RD), "shutdown failed (%d)", errno);
+
+	ret = zsock_recv(sock, buf, sizeof(buf), ZSOCK_MSG_DONTWAIT);
+	zassert_equal(ret, -1, "recv returned %d", (int)ret);
+	zassert_equal(errno, EAGAIN, "errno %d", errno);
+
+	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
+}
+
+ZTEST(net_socket_udp, test_recv_after_empty_datagram)
+{
+	char buf[sizeof(TEST_STR_SMALL)];
+	struct net_sockaddr_in addr;
+	int sock = prepare_blocked_recv_sock(&addr);
+	ssize_t ret;
+
+	send_to_blocked_recv(&addr, 0);
+	send_to_blocked_recv(&addr, STRLEN(TEST_STR_SMALL));
+
+	ret = zsock_recv(sock, buf, sizeof(buf), 0);
+	zassert_ok(ret, "recv returned %d (%d)", (int)ret, errno);
+	ret = zsock_recv(sock, buf, sizeof(buf), 0);
+	zassert_equal(ret, STRLEN(TEST_STR_SMALL), "recv returned %d (%d)", (int)ret, errno);
+	zassert_mem_equal(buf, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL));
+
+	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
+}
+
 enum ipv4_mapped_to_ipv6_send_mode {
 	IPV4_MAPPED_TO_IPV6_SENDTO,
 	IPV4_MAPPED_TO_IPV6_SENDMSG,
