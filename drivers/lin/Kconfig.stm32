@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Oleksii Mamontov <mamontov1@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+config LIN_STM32
+	bool "STM32 USART LIN driver"
+	default y
+	depends on DT_HAS_ST_STM32_LIN_ENABLED
+	select PINCTRL
+	select RESET
+	help
+	  Enable the LIN controller driver for the STM32 USART in LIN mode.
+	  Requires a USART with LIN mode and receiver timeout support.
