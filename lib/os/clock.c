@@ -12,7 +12,6 @@
 #include <stdint.h>
 
 #include <zephyr/kernel.h>
-#include <zephyr/internal/syscall_handler.h>
 #include <zephyr/sys/clock.h>
 #include <zephyr/sys/div64.h>
 #include <zephyr/sys/minmax.h>
@@ -28,20 +27,6 @@
  */
 static struct timespec rt_clock_offset;
 static struct k_spinlock rt_clock_offset_lock;
-
-#if defined(CONFIG_USERSPACE) && !defined(CONFIG_SYS_CLOCK_EXISTS)
-/*
- * kernel/timeout.c holds the regular marshaller and is not built without a
- * system clock, yet a user thread calling k_uptime_ticks() still traps into
- * z_mrsh_k_uptime_ticks(). Provide the verifier and marshaller here; the
- * implementation is the inline shim in kernel.h.
- */
-static inline int64_t z_vrfy_k_uptime_ticks(void)
-{
-	return z_impl_k_uptime_ticks();
-}
-#include <zephyr/syscalls/k_uptime_ticks_mrsh.c>
-#endif /* CONFIG_USERSPACE && !CONFIG_SYS_CLOCK_EXISTS */
 
 static bool is_valid_clock_id(int clock_id)
 {
@@ -128,15 +113,6 @@ void z_impl_sys_clock_getrtoffset(struct timespec *tp)
 	__ASSERT_NO_MSG(timespec_is_valid(tp));
 }
 
-#ifdef CONFIG_USERSPACE
-void z_vrfy_sys_clock_getrtoffset(struct timespec *tp)
-{
-	K_OOPS(K_SYSCALL_MEMORY_WRITE(tp, sizeof(*tp)));
-	z_impl_sys_clock_getrtoffset(tp);
-}
-#include <zephyr/syscalls/sys_clock_getrtoffset_mrsh.c>
-#endif /* CONFIG_USERSPACE */
-
 int z_impl_sys_clock_settime(int clock_id, const struct timespec *tp)
 {
 	struct timespec offset;
@@ -159,17 +135,6 @@ int z_impl_sys_clock_settime(int clock_id, const struct timespec *tp)
 
 	return 0;
 }
-
-#ifdef CONFIG_USERSPACE
-int z_vrfy_sys_clock_settime(int clock_id, const struct timespec *ts)
-{
-	struct timespec ts_copy;
-
-	K_OOPS(k_usermode_from_copy(&ts_copy, ts, sizeof(ts_copy)));
-	return z_impl_sys_clock_settime(clock_id, &ts_copy);
-}
-#include <zephyr/syscalls/sys_clock_settime_mrsh.c>
-#endif /* CONFIG_USERSPACE */
 
 int z_impl_sys_clock_nanosleep(int clock_id, int flags, const struct timespec *rqtp,
 			       struct timespec *rmtp)
@@ -226,21 +191,6 @@ int z_impl_sys_clock_nanosleep(int clock_id, int flags, const struct timespec *r
 
 	return 0;
 }
-
-#ifdef CONFIG_USERSPACE
-int z_vrfy_sys_clock_nanosleep(int clock_id, int flags, const struct timespec *rqtp,
-			       struct timespec *rmtp)
-{
-	struct timespec rqtp_copy;
-
-	K_OOPS(k_usermode_from_copy(&rqtp_copy, rqtp, sizeof(rqtp_copy)));
-	if (rmtp != NULL) {
-		K_OOPS(K_SYSCALL_MEMORY_WRITE(rmtp, sizeof(*rmtp)));
-	}
-	return z_impl_sys_clock_nanosleep(clock_id, flags, &rqtp_copy, rmtp);
-}
-#include <zephyr/syscalls/sys_clock_nanosleep_mrsh.c>
-#endif /* CONFIG_USERSPACE */
 
 #ifdef CONFIG_SYS_CLOCK_EXISTS
 k_timepoint_t sys_timepoint_calc(k_timeout_t timeout)
