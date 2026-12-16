@@ -22,6 +22,8 @@ Directives
   in the current page.
 - ``zephyr:subsys::`` - Flags a document as being the documentation page for a subsystem.
 - ``zephyr:driver::`` - Flags a document as being the documentation page for a device driver.
+- ``zephyr:interface-ops::`` - Shows the operations of a device driver class and whether each is
+  mandatory.
 
 Roles
 -----
@@ -1366,6 +1368,36 @@ class DriverDirective(SphinxDirective):
         return [node]
 
 
+class InterfaceOpsDirective(SphinxDirective):
+    """
+    Shows the operations of a device driver class and whether the API requires them.
+    """
+
+    required_arguments = 1  # DEVICE_API class
+    optional_arguments = 0
+    has_content = False
+
+    def run(self):
+        api_class = self.arguments[0]
+
+        ops = gen_catalogs.driver_api_ops(api_class)
+        if not ops:
+            logger.warning(
+                f"No __subsystem struct {api_class}_driver_api found", location=self.get_location()
+            )
+            return []
+
+        status = {True: "Mandatory", False: "Optional", None: ""}
+        rows = []
+        for op in ops:
+            # plain text when Doxygen does not document the struct
+            xref = _xref("c", "member", f"{api_class}_driver_api.{op.name}")
+            xref["refwarn"] = False
+            xref[0] = nodes.literal(text=op.name)
+            rows.append([[xref], status[op.mandatory]])
+        return [_table(["Operation", "Status"], rows)]
+
+
 class BoardCatalogDirective(SphinxDirective):
     has_content = False
     required_arguments = 0
@@ -1832,6 +1864,7 @@ class ZephyrDomain(Domain):
         "board-supported-runners": BoardSupportedRunnersDirective,
         "subsys": SubsystemDirective,
         "driver": DriverDirective,
+        "interface-ops": InterfaceOpsDirective,
     }
 
     object_types: dict[str, ObjType] = {
