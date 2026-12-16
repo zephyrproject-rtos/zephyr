@@ -1954,6 +1954,7 @@ static int dwc2_handle_disable(const struct device *dev)
 {
 	const struct udc_dwc2_config *const config = dev->config;
 	struct udc_ep_config *cfg_out = udc_get_ep_cfg(dev, USB_CONTROL_EP_OUT);
+	struct udc_ep_config *cfg_in = udc_get_ep_cfg(dev, USB_CONTROL_EP_IN);
 	struct udc_dwc2_data *const priv = udc_get_private(dev);
 	struct usb_dwc2_reg *const base = dwc2_get_base(dev);
 	mem_addr_t dctl_reg = (mem_addr_t)&base->dctl;
@@ -1995,6 +1996,18 @@ static int dwc2_handle_disable(const struct device *dev)
 	for (buf = udc_buf_get(cfg_out); buf; buf = udc_buf_get(cfg_out)) {
 		net_buf_unref(buf);
 	}
+	for (buf = udc_buf_get(cfg_in); buf; buf = udc_buf_get(cfg_in)) {
+		net_buf_unref(buf);
+	}
+
+	atomic_clear(&priv->xfer_new);
+	atomic_clear(&priv->xfer_finished);
+	k_event_set(&priv->ep_disabled, UINT32_MAX);
+	priv->ep_out_disable = 0;
+	priv->ep_out_stall = 0;
+	priv->iso_in_rearm = 0;
+	priv->iso_out_rearm = 0;
+	priv->iso_enabled = 0;
 
 	err = dwc2_quirk_disable(dev);
 	if (err) {
