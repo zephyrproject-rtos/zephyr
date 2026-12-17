@@ -552,33 +552,38 @@ struct snmp_notification_target {
 
 #if defined(CONFIG_SNMP_NOTIFICATIONS) || defined(__DOXYGEN__)
 /**
- * @brief Add a receiver for notifications.
+ * @brief Set the receivers of notifications.
  *
  * The agent sends coldStart when it starts and authenticationFailure when
  * it drops a request that no entry of the community table matches (unknown
  * community, source address not allowed, or an entry for notifications
- * only), as long as snmpEnableAuthenTraps permits, to every receiver added
- * here. Receivers that should see coldStart must be added before
- * snmp_agent_start(). The description is copied.
+ * only), as long as snmpEnableAuthenTraps permits, to every receiver of the
+ * table, and so does snmp_agent_notify(). Receivers that should see
+ * coldStart must be set before snmp_agent_start(). Until the application
+ * sets a table, there are no receivers.
  *
- * @param target Description of the receiver.
+ * The table is not copied: it and what it points to must stay unchanged
+ * until another table replaces it. The function can be called while the
+ * agent runs. It returns once no notification uses the previous table any
+ * more, which the application can then change or free.
+ *
+ * @param targets Table, or NULL for no receivers.
+ * @param count Number of receivers in @p targets, 0 with NULL.
  *
  * @retval 0 Success.
  * @retval -EINVAL
- *     - A pointer is NULL.
- *     - The address family is not IPv4 or IPv6, or is not enabled.
- *     - The address is shorter than its family requires.
- *     - The version is unknown.
- *     - The security name is empty or longer than SNMP_SECURITY_NAME_MAX_LEN.
- * @retval -ENOMEM CONFIG_SNMP_NOTIFICATION_TARGETS receivers are already configured.
+ *     - @p targets is NULL and @p count is not 0.
+ *     - The address or the security name of a receiver is NULL.
+ *     - The address family of a receiver is not IPv4 or IPv6, or is not
+ *       enabled.
+ *     - The address of a receiver is shorter than its family requires.
+ *     - The version of a receiver is unknown or not supported.
+ *     - The security name of a receiver is empty or longer than
+ *       SNMP_SECURITY_NAME_MAX_LEN.
  * @retval -ENOTSUP CONFIG_SNMP_NOTIFICATIONS is not enabled.
  */
-int snmp_agent_add_notification_target(const struct snmp_notification_target *target);
-
-/**
- * @brief Remove all notification receivers.
- */
-void snmp_agent_clear_notification_targets(void);
+int snmp_agent_set_notification_targets(const struct snmp_notification_target *targets,
+					size_t count);
 
 /**
  * @brief Send a notification to every receiver.
@@ -619,15 +624,13 @@ void snmp_agent_clear_notification_targets(void);
 int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snmp_varbind *bindings,
 		      size_t count);
 #else
-static inline int snmp_agent_add_notification_target(const struct snmp_notification_target *target)
+static inline int
+snmp_agent_set_notification_targets(const struct snmp_notification_target *targets, size_t count)
 {
-	ARG_UNUSED(target);
+	ARG_UNUSED(targets);
+	ARG_UNUSED(count);
 
 	return -ENOTSUP;
-}
-
-static inline void snmp_agent_clear_notification_targets(void)
-{
 }
 
 static inline int snmp_agent_notify(const uint32_t *notification, size_t len,

@@ -464,6 +464,7 @@ static int receiver_fd = -1;
 /* Set the receiver and return a socket that gets its notifications. */
 static int receiver_socket(void)
 {
+	/* Static: the agent uses the receiver in place */
 	static struct net_sockaddr_in receiver_addr = {
 		.sin_family = NET_AF_INET,
 		.sin_port = net_htons(RECEIVER_PORT),
@@ -481,7 +482,7 @@ static int receiver_socket(void)
 	zassert_true(sock >= 0);
 	receiver_fd = sock;
 	zassert_ok(zsock_bind(sock, (struct net_sockaddr *)&receiver_addr, sizeof(receiver_addr)));
-	zassert_ok(snmp_agent_add_notification_target(&receiver));
+	zassert_ok(snmp_agent_set_notification_targets(&receiver, 1));
 
 	return sock;
 }
@@ -698,7 +699,7 @@ ZTEST(snmp_transport, test_replace_during_notification)
 
 	/* Started first, so that the receiver gets no coldStart */
 	zassert_ok(snmp_agent_start());
-	zassert_ok(snmp_agent_add_notification_target(&receiver));
+	zassert_ok(snmp_agent_set_notification_targets(&receiver, 1));
 
 	atomic_set(&hold_armed, 1);
 	notify_ret = -1;
@@ -757,7 +758,7 @@ static void after(void *fixture)
 	test_c_reset();
 	(void)snmp_agent_stop();
 
-	snmp_agent_clear_notification_targets();
+	(void)snmp_agent_set_notification_targets(NULL, 0);
 	if (receiver_fd >= 0) {
 		(void)zsock_close(receiver_fd);
 		receiver_fd = -1;

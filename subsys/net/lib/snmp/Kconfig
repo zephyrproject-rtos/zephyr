@@ -57,28 +57,16 @@ config SNMP_V2C
 	help
 	  Answer version 2c messages, including GETBULK requests.
 
-menuconfig SNMP_NOTIFICATIONS
+config SNMP_NOTIFICATIONS
 	bool "Send notifications"
 	default y
 	help
 	  Send coldStart when the agent starts and authenticationFailure when
 	  a request that no entry of the community table matches is dropped
 	  (unknown community, source address not allowed, or an entry for
-	  notifications only), to the receivers the application adds with
-	  snmp_agent_add_notification_target(), and let the application send
+	  notifications only), to the receivers the application sets with
+	  snmp_agent_set_notification_targets(), and let the application send
 	  its own notifications with snmp_agent_notify().
-
-if SNMP_NOTIFICATIONS
-
-config SNMP_NOTIFICATION_TARGETS
-	int "Maximum number of notification receivers"
-	default 2
-	range 1 16
-	help
-	  Number of receivers that can be added with
-	  snmp_agent_add_notification_target().
-
-endif # SNMP_NOTIFICATIONS
 
 config SNMP_COMMUNITY_READ
 	string "Default read community"

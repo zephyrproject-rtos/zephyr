@@ -294,8 +294,8 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 	received = receive(pfd->fd, &msg, has_pktinfo);
 
 	/* The lock is never held while a request is processed, because that
-	 * may send a notification, which takes the notification lock before
-	 * this one.
+	 * may send a notification, which takes the lock of the notifications
+	 * before this one.
 	 */
 	k_mutex_unlock(&agent_lock);
 	if (received < 0) {

@@ -128,16 +128,18 @@ tens of objects a device typically exposes but grows linearly with their number.
 Notifications
 *************
 
-With :kconfig:option:`CONFIG_SNMP_NOTIFICATIONS` the application registers receivers with
-:c:func:`snmp_agent_add_notification_target`, each described by a
-:c:struct:`snmp_notification_target` with its own protocol version and security name. A notification
-carries the community of the first entry of the community table with that security name that has no
-sources or a source whose address is the receiver's: as :rfc:`3584` section 5.3 asks, the length of
-a prefix is not used for a notification. A source with a ``port`` is only that of a receiver at this
-UDP port, which gives receivers on one host different communities; a request is accepted from every
-port, and from every address in the prefix of the source, so give the source of a receiver the full
-prefix length, or set ``notify_only``. A receiver without such an entry gets no notifications. An
-entry with ``notify_only`` set gives receivers a community that no request is accepted with:
+With :kconfig:option:`CONFIG_SNMP_NOTIFICATIONS` the application sets a table of receivers with
+:c:func:`snmp_agent_set_notification_targets`, each described by a
+:c:struct:`snmp_notification_target` with its own protocol version and security name. Like the
+community table, the agent uses it in place, so it can be constant, and the application changes it
+by setting another one. A notification carries the community of the first entry of the community
+table with that security name that has no sources or a source whose address is the receiver's: as
+:rfc:`3584` section 5.3 asks, the length of a prefix is not used for a notification. A source with
+a ``port`` is only that of a receiver at this UDP port, which gives receivers on one host different
+communities; a request is accepted from every port, and from every address in the prefix of the
+source, so give the source of a receiver the full prefix length, or set ``notify_only``. A receiver
+without such an entry gets no notifications. An entry with ``notify_only`` set gives receivers a
+community that no request is accepted with:
 
 .. code-block:: c
 
@@ -146,14 +148,19 @@ entry with ``notify_only`` set gives receivers a community that no request is ac
            {.name = "traps", .security_name = "nms", .notify_only = true},
    };
 
-   static const struct snmp_notification_target nms = {
-           .addr = (const struct net_sockaddr *)&nms_addr,
-           .addrlen = sizeof(nms_addr),
-           .version = SNMP_VERSION_V2C,
-           .security_name = "nms",
+   static const struct snmp_notification_target receivers[] = {
+           {
+                   .addr = (const struct net_sockaddr *)&nms_addr,
+                   .addrlen = sizeof(nms_addr),
+                   .version = SNMP_VERSION_V2C,
+                   .security_name = "nms",
+           },
    };
 
-The agent sends coldStart when it starts, so receivers that should see it are added before
+   snmp_agent_set_communities(communities, ARRAY_SIZE(communities));
+   snmp_agent_set_notification_targets(receivers, ARRAY_SIZE(receivers));
+
+The agent sends coldStart when it starts, so receivers that should see it are set before
 :c:func:`snmp_agent_start`, and authenticationFailure when it drops a request that no entry of the
 community table matches (unknown community, source address not allowed, or an entry for
 notifications only), as long as ``snmpEnableAuthenTraps`` permits. The application sends its own

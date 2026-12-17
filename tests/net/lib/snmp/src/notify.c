@@ -67,30 +67,59 @@ static int open_receiver(uint16_t port)
 	return sock;
 }
 
-/* Register a receiver; returns what snmp_agent_add_notification_target() does. */
-static int add_target_to(const struct net_sockaddr *addr, net_socklen_t addrlen,
-			 enum snmp_version version, const char *security_name)
+/* The receivers of a test on loopback, which the agent uses in place */
+static struct snmp_notification_target targets[2];
+static size_t target_count;
+
+/* Set a table of one receiver; returns what
+ * snmp_agent_set_notification_targets() does. The address must stay while
+ * the table is set.
+ */
+static int set_target(const struct net_sockaddr *addr, net_socklen_t addrlen,
+		      enum snmp_version version, const char *security_name)
 {
-	const struct snmp_notification_target target = {
+	/* Two, so that the table that is set stays as it is */
+	static struct snmp_notification_target tables[2];
+	static size_t set;
+	struct snmp_notification_target *target = &tables[1U - set];
+	int ret;
+
+	*target = (struct snmp_notification_target){
 		.addr = addr,
 		.addrlen = addrlen,
 		.version = version,
 		.security_name = security_name,
 	};
 
-	return snmp_agent_add_notification_target(&target);
+	ret = snmp_agent_set_notification_targets(target, 1);
+	if (ret == 0) {
+		set = 1U - set;
+	}
+
+	return ret;
 }
 
+/* Add a receiver on loopback to the table of the test and set it again. */
 static void add_target(uint16_t port, enum snmp_version version, const char *security_name)
 {
-	struct net_sockaddr_in addr = {
+	static struct net_sockaddr_in target_addrs[ARRAY_SIZE(targets)];
+	struct net_sockaddr_in *addr = &target_addrs[target_count];
+
+	zassert_true(target_count < ARRAY_SIZE(targets));
+	*addr = (struct net_sockaddr_in){
 		.sin_family = NET_AF_INET,
 		.sin_port = net_htons(port),
 	};
+	zassert_equal(zsock_inet_pton(NET_AF_INET, "127.0.0.1", &addr->sin_addr), 1);
+	targets[target_count] = (struct snmp_notification_target){
+		.addr = (struct net_sockaddr *)addr,
+		.addrlen = sizeof(*addr),
+		.version = version,
+		.security_name = security_name,
+	};
+	target_count++;
 
-	zassert_equal(zsock_inet_pton(NET_AF_INET, "127.0.0.1", &addr.sin_addr), 1);
-	zassert_ok(
-		add_target_to((struct net_sockaddr *)&addr, sizeof(addr), version, security_name));
+	zassert_ok(snmp_agent_set_notification_targets(targets, target_count));
 }
 
 /* Wait for one datagram; returns its length or -1 on timeout. */
@@ -295,7 +324,7 @@ static void suite_teardown(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
-	snmp_agent_clear_notification_targets();
+	zassert_ok(snmp_agent_set_notification_targets(NULL, 0));
 	(void)zsock_close(receiver_v2c);
 	(void)zsock_close(receiver_v1);
 }
@@ -316,7 +345,8 @@ static void before(void *fixture)
 
 	zassert_ok(snmp_agent_set_communities(communities, ARRAY_SIZE(communities)));
 	snmp_mib2_snmp_set_authen_traps(true);
-	snmp_agent_clear_notification_targets();
+	zassert_ok(snmp_agent_set_notification_targets(NULL, 0));
+	target_count = 0;
 }
 
 /* Leave nothing that a failed test did not read to the next one */
@@ -343,48 +373,53 @@ ZTEST(snmp_notify, test_targets)
 	struct net_sockaddr_in addr = {.sin_family = NET_AF_INET};
 	struct net_sockaddr_in bad = {.sin_family = NET_AF_UNSPEC};
 	char too_long[SNMP_SECURITY_NAME_MAX_LEN + 2];
+	struct snmp_notification_target two[] = {
+		{
+			.addr = (struct net_sockaddr *)&addr,
+			.addrlen = sizeof(addr),
+			.version = SNMP_VERSION_V2C,
+			.security_name = "trapv2",
+		},
+		{
+			.addr = (struct net_sockaddr *)&addr,
+			.addrlen = sizeof(addr),
+			.version = (enum snmp_version)3,
+			.security_name = "trapv2",
+		},
+	};
 
 	memset(too_long, 'c', sizeof(too_long) - 1);
 	too_long[sizeof(too_long) - 1] = '\0';
 
-	zassert_equal(snmp_agent_add_notification_target(NULL), -EINVAL);
-	zassert_equal(add_target_to(NULL, sizeof(addr), SNMP_VERSION_V2C, "x"), -EINVAL);
+	zassert_equal(snmp_agent_set_notification_targets(NULL, 1), -EINVAL);
+	zassert_equal(set_target(NULL, sizeof(addr), SNMP_VERSION_V2C, "x"), -EINVAL);
 	zassert_equal(
-		add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, NULL),
+		set_target((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, NULL),
 		-EINVAL);
-	zassert_equal(
-		add_target_to((struct net_sockaddr *)&bad, sizeof(bad), SNMP_VERSION_V2C, "x"),
-		-EINVAL);
-	zassert_equal(add_target_to((struct net_sockaddr *)&addr, sizeof(addr),
-				    (enum snmp_version)3, "x"),
-		      -EINVAL);
-	zassert_equal(add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C,
-				    too_long),
+	zassert_equal(set_target((struct net_sockaddr *)&bad, sizeof(bad), SNMP_VERSION_V2C, "x"),
 		      -EINVAL);
 	zassert_equal(
-		add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, ""),
+		set_target((struct net_sockaddr *)&addr, sizeof(addr), (enum snmp_version)3, "x"),
 		-EINVAL);
+	zassert_equal(
+		set_target((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, too_long),
+		-EINVAL);
+	zassert_equal(set_target((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, ""),
+		      -EINVAL);
 	too_long[SNMP_SECURITY_NAME_MAX_LEN] = '\0';
-	zassert_ok(add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C,
-				 too_long));
-	snmp_agent_clear_notification_targets();
+	zassert_ok(
+		set_target((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, too_long));
 
-	for (int i = 0; i < CONFIG_SNMP_NOTIFICATION_TARGETS; i++) {
-		zassert_ok(add_target_to((struct net_sockaddr *)&addr, sizeof(addr),
-					 SNMP_VERSION_V1, "x"));
-	}
-	zassert_equal(
-		add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, "x"),
-		-ENOMEM);
-
-	snmp_agent_clear_notification_targets();
-	zassert_ok(add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C,
-				 "trapv2"));
+	/* A table with an invalid receiver is refused as a whole */
+	zassert_equal(snmp_agent_set_notification_targets(two, ARRAY_SIZE(two)), -EINVAL);
+	zassert_ok(snmp_agent_set_notification_targets(two, 1));
 
 	/* Nothing can be sent while the agent is stopped */
 	zassert_equal(snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), NULL, 0), -ENOTCONN);
 	zassert_equal(snmp_agent_notify(NULL, 2, NULL, 0), -EINVAL);
 	zassert_equal(snmp_agent_notify(cold_start, 1, NULL, 0), -EINVAL);
+
+	zassert_ok(snmp_agent_set_notification_targets(NULL, 0));
 }
 
 /* What cannot be encoded is refused before any receiver is considered. */
@@ -394,19 +429,44 @@ ZTEST(snmp_notify, test_target_addresses)
 	struct net_sockaddr_in addr = {.sin_family = NET_AF_INET};
 	struct net_sockaddr_in6 addr6 = {.sin6_family = NET_AF_INET6};
 
+	zassert_equal(set_target((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, "x"),
+		      IS_ENABLED(CONFIG_NET_IPV4) ? 0 : -EINVAL);
 	zassert_equal(
-		add_target_to((struct net_sockaddr *)&addr, sizeof(addr), SNMP_VERSION_V2C, "x"),
-		IS_ENABLED(CONFIG_NET_IPV4) ? 0 : -EINVAL);
-	zassert_equal(
-		add_target_to((struct net_sockaddr *)&addr6, sizeof(addr6), SNMP_VERSION_V2C, "x"),
+		set_target((struct net_sockaddr *)&addr6, sizeof(addr6), SNMP_VERSION_V2C, "x"),
 		IS_ENABLED(CONFIG_NET_IPV6) ? 0 : -EINVAL);
 
-	zassert_equal(add_target_to((struct net_sockaddr *)&addr, sizeof(addr) - 1,
-				    SNMP_VERSION_V2C, "x"),
-		      -EINVAL, "Truncated IPv4 address");
 	zassert_equal(
-		add_target_to((struct net_sockaddr *)&addr6, sizeof(addr), SNMP_VERSION_V2C, "x"),
+		set_target((struct net_sockaddr *)&addr, sizeof(addr) - 1, SNMP_VERSION_V2C, "x"),
+		-EINVAL, "Truncated IPv4 address");
+	zassert_equal(
+		set_target((struct net_sockaddr *)&addr6, sizeof(addr), SNMP_VERSION_V2C, "x"),
 		-EINVAL, "IPv6 address with the size of an IPv4 one");
+
+	zassert_ok(snmp_agent_set_notification_targets(NULL, 0));
+}
+
+/* A table of receivers replaces the one before, and is used in place */
+ZTEST(snmp_notify, test_replace_targets)
+{
+	struct trap t;
+
+	add_target(RECEIVER_V2C_PORT, SNMP_VERSION_V2C, "trapv2");
+	add_target(RECEIVER_V1_PORT, SNMP_VERSION_V1, "trapv1");
+
+	/* The second receiver only */
+	zassert_ok(snmp_agent_set_notification_targets(&targets[1], 1));
+	zassert_ok(snmp_agent_start());
+	expect_trap(receiver_v1, &t);
+	expect_v1(&t, snmp_traps, ARRAY_SIZE(snmp_traps), 0, 0, 0);
+	expect_silence(receiver_v2c);
+
+	zassert_ok(snmp_agent_set_notification_targets(targets, 2));
+	zassert_ok(snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), NULL, 0));
+	expect_trap(receiver_v2c, &t);
+	expect_v2c(&t, cold_start, ARRAY_SIZE(cold_start), 0);
+	expect_trap(receiver_v1, &t);
+
+	zassert_ok(snmp_agent_stop());
 }
 
 ZTEST(snmp_notify, test_invalid_notifications)
@@ -637,7 +697,7 @@ ZTEST(snmp_notify, test_enterprise_notification)
 	expect_v1(&t, enterprise, ARRAY_SIZE(enterprise), 6, UINT32_MAX, 0);
 
 	/* Without receivers there is nothing to do, and no error */
-	snmp_agent_clear_notification_targets();
+	zassert_ok(snmp_agent_set_notification_targets(NULL, 0));
 	zassert_ok(snmp_agent_notify(with_zero, ARRAY_SIZE(with_zero), NULL, 0));
 	expect_silence(receiver_v2c);
 

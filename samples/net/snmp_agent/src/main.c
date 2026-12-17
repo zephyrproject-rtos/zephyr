@@ -104,18 +104,22 @@ SNMP_CAPABILITY_DEFINE(sample_capabilities, "Objects of the Zephyr SNMP agent sa
 /* Security name of the notification receiver */
 #define SAMPLE_RECEIVER "receiver"
 
-static int add_notification_receiver(void)
+static struct snmp_notification_target target = {
+	.version = IS_ENABLED(CONFIG_SAMPLE_SNMP_TRAP_V1) ? SNMP_VERSION_V1 : SNMP_VERSION_V2C,
+	.security_name = SAMPLE_RECEIVER,
+};
+
+static int set_notification_receiver(void)
 {
-	const char *host = CONFIG_SAMPLE_SNMP_TRAP_RECEIVER;
-	struct net_sockaddr_in addr4 = {.sin_family = NET_AF_INET,
-					.sin_port = net_htons(SNMP_TRAP_PORT)};
-	struct net_sockaddr_in6 addr6 = {.sin6_family = NET_AF_INET6,
-					 .sin6_port = net_htons(SNMP_TRAP_PORT)};
-	struct snmp_notification_target target = {
-		.version =
-			IS_ENABLED(CONFIG_SAMPLE_SNMP_TRAP_V1) ? SNMP_VERSION_V1 : SNMP_VERSION_V2C,
-		.security_name = SAMPLE_RECEIVER,
+	static struct net_sockaddr_in addr4 = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SNMP_TRAP_PORT),
 	};
+	static struct net_sockaddr_in6 addr6 = {
+		.sin6_family = NET_AF_INET6,
+		.sin6_port = net_htons(SNMP_TRAP_PORT),
+	};
+	const char *host = CONFIG_SAMPLE_SNMP_TRAP_RECEIVER;
 
 	/* A receiver without a community string would get no notification */
 	if (host[0] == '\0' || CONFIG_SAMPLE_SNMP_TRAP_COMMUNITY[0] == '\0') {
@@ -135,7 +139,7 @@ static int add_notification_receiver(void)
 		return -EINVAL;
 	}
 
-	return snmp_agent_add_notification_target(&target);
+	return snmp_agent_set_notification_targets(&target, 1);
 }
 
 /* Start the agent. Its engine identifier is derived from the enterprise
@@ -206,10 +210,10 @@ int main(void)
 		return 0;
 	}
 
-	/* Receivers added before the start get the coldStart notification. */
-	ret = add_notification_receiver();
+	/* Receivers set before the start get the coldStart notification. */
+	ret = set_notification_receiver();
 	if (ret != 0) {
-		LOG_ERR("Cannot add notification receiver (%d)", ret);
+		LOG_ERR("Cannot set notification receiver (%d)", ret);
 		return 0;
 	}
 

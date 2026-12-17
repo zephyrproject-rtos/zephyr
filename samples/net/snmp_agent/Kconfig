@@ -28,9 +28,22 @@ config SAMPLE_SNMP_TRAP_COMMUNITY
 	  Community string carried by the notifications. Empty sends no
 	  notifications.
 
+choice SAMPLE_SNMP_TRAP_VERSION
+	prompt "Notification version"
+	default SAMPLE_SNMP_TRAP_V2C
+
 config SAMPLE_SNMP_TRAP_V1
-	bool "Send SNMPv1 traps"
+	bool "SNMPv1"
+	depends on SNMP_V1
 	help
-	  Send Trap-PDUs of SNMPv1 instead of SNMPv2-Trap-PDUs.
+	  Send Trap-PDUs in SNMPv1 messages.
+
+config SAMPLE_SNMP_TRAP_V2C
+	bool "SNMPv2c"
+	depends on SNMP_V2C
+	help
+	  Send SNMPv2-Trap-PDUs in SNMPv2c messages.
+
+endchoice
 
 source "Kconfig.zephyr"
