@@ -317,6 +317,11 @@ to it afterwards with :c:func:`net_buf_simple_restore`:
 The saved state is the position of the data, not its content: data
 written into the buffer in between is not undone.
 
+To pass a :c:struct:`net_buf` to a function that takes a
+:c:struct:`net_buf_simple`, such as the parser above, use
+:c:func:`net_buf_to_simple`. It returns the simple buffer that the buffer
+is built around, so data pulled through it is pulled from the buffer.
+
 Fragments
 *********
 
