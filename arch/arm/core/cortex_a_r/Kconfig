@@ -85,6 +85,20 @@ config AARCH32_ARMV8_A
 	  based on a Memory Management Unit (MMU) and supports the A32 and T32
 	  instruction sets.
 
+config CPU_CORTEX_A32_SMPEN
+	bool "Set Cortex-A32 CPUECTLR.SMPEN"
+	depends on CPU_CORTEX_A32
+	depends on ARM_AARCH32_MMU
+	help
+	  Set the SMPEN bit of the Cortex-A32 CPU Extended Control Register
+	  (CPUECTLR) on every core, before the MMU set-up enables its data
+	  cache, so that the cache takes part in the cluster's coherency. The
+	  Cortex-A32 TRM requires this even with a single core.
+
+	  Enable it when Zephyr is the first software to run on the core, in
+	  Secure state. Leave it disabled when firmware such as Trusted
+	  Firmware-A runs first and sets it.
+
 config AARCH32_ARMV8_A_MONITOR_INIT
 	bool "Perform Monitor mode initialization at reset"
 	depends on AARCH32_ARMV8_A
@@ -96,7 +110,8 @@ config AARCH32_ARMV8_A_MONITOR_INIT
 	  On ARMv8-A AArch32 platforms booting bare-metal without Trusted
 	  Firmware-A, the core resets into Secure SVC mode. Certain system
 	  registers are only accessible from Monitor mode, such as ICC_MSRE
-	  (enables GICv3 CPU interface system register access). This option
+	  (enables GICv3 CPU interface system register access) and CNTVOFF
+	  (the virtual counter offset, which is set to zero). This option
 	  briefly switches to Monitor mode at reset to configure such
 	  registers before returning to SVC. This block executes on every
 	  cpu at reset, before the SMP voting.
@@ -109,10 +124,11 @@ config AARCH32_ARMV8_A_MONITOR_INIT
 	  Non-Secure state.
 
 config ARMV7_A_NS
-	bool "ARMv7-A Non-Secure state (Non-secure world of TrustZone)"
-	depends on ARMV7_A
+	bool "A-profile AArch32 Non-Secure state (Non-secure world of TrustZone)"
+	depends on ARM_A_PROFILE_AARCH32
 	help
-	  Zephyr is running in ARM TrustZone Non-Secure state on an ARMv7-A core.
+	  Zephyr is running in ARM TrustZone Non-Secure state on an ARMv7-A core,
+	  or on an ARMv8-A core in the AArch32 execution state.
 
 config ARMV7_EXCEPTION_STACK_SIZE
 	int "Undefined Instruction and Abort stack size (in bytes)"

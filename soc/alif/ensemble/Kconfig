@@ -34,6 +34,11 @@ config SOC_FAMILY_ENSEMBLE_APSS
 	select ARM
 	select CPU_CORTEX_A32
 	select ARM_ARCH_TIMER if SYS_CLOCK_EXISTS
+	# Booted in Secure state by the Secure Enclave, without TF-A, Zephyr does
+	# the parts of TF-A's set-up it relies on
+	select AARCH32_ARMV8_A_MONITOR_INIT if !ARMV7_A_NS
+	select CPU_CORTEX_A32_SMPEN if !ARMV7_A_NS
+	select SOC_PREP_HOOK if !ARMV7_A_NS
 	imply XIP
 
 rsource "*/Kconfig"
