@@ -451,10 +451,10 @@ struct snmp_community {
  * A request is processed on behalf of the security name of the first entry
  * whose community string is that of the request, whose sources contain the
  * address the request came from and that is not for notifications only. A
- * request that no entry matches is dropped. SNMP_SECURITY_NAME_READ may read
- * every object, SNMP_SECURITY_NAME_WRITE may also write; a request of
- * another security name is answered with authorizationError, unless it has
- * no bindings.
+ * request that no entry matches is dropped. Unless snmp_agent_set_vacm() sets
+ * a policy, SNMP_SECURITY_NAME_READ may read every object,
+ * SNMP_SECURITY_NAME_WRITE may also write, and a request of another security
+ * name is answered with authorizationError, unless it has no bindings.
  *
  * A notification to a receiver carries the community string of the first
  * entry with the security name of the receiver that has no sources or a
@@ -498,6 +498,161 @@ struct snmp_community {
  *         processed.
  */
 int snmp_agent_set_communities(const struct snmp_community *communities, size_t count);
+
+/** Security model of a principal, SnmpSecurityModel of @rfc{3411}. */
+enum snmp_security_model {
+	/** Every security model, in an access entry. */
+	SNMP_SECURITY_MODEL_ANY = 0,
+	/** The community-based security model of SNMPv1. */
+	SNMP_SECURITY_MODEL_V1 = 1,
+	/** The community-based security model of SNMPv2c. */
+	SNMP_SECURITY_MODEL_V2C = 2,
+};
+
+/**
+ * @brief A family of subtrees of a MIB view, an entry of the
+ * vacmViewTreeFamilyTable of @rfc{3415}.
+ *
+ * An object identifier is in the family when it is at least as long as the
+ * subtree and equals it in every sub-identifier that the mask does not
+ * leave out.
+ */
+struct snmp_view_family {
+	/** Subtree, or NULL with no sub-identifiers for every object. */
+	const uint32_t *subtree;
+	/** Number of sub-identifiers in @ref subtree, at most CONFIG_SNMP_OID_MAX_LEN. */
+	uint8_t subtree_len;
+	/** Number of bytes in @ref mask, at most 16. */
+	uint8_t mask_len;
+	/**
+	 * Mask, a bit for each sub-identifier of @ref subtree from the most
+	 * significant bit of the first byte on. A 0 bit leaves the
+	 * sub-identifier out, a missing bit is 1. NULL for no mask.
+	 */
+	const uint8_t *mask;
+	/** The family is excluded from the view rather than included. */
+	bool excluded;
+};
+
+/**
+ * @brief A MIB view: the families of subtrees of one view name.
+ *
+ * Of the families that contain an object identifier, the one with the
+ * longest subtree decides whether the identifier is in the view, and of
+ * those with subtrees of the same length the one whose subtree is
+ * lexicographically greatest. An identifier in no family is not in the
+ * view.
+ */
+struct snmp_view {
+	/** View name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *name;
+	/** Families of the view. */
+	const struct snmp_view_family *families;
+	/** Number of entries in @ref families. */
+	size_t family_count;
+};
+
+/** @brief The group of a principal, an entry of the vacmSecurityToGroupTable of @rfc{3415}. */
+struct snmp_vacm_group {
+	/** Group name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *group_name;
+	/** Security model, SNMP_SECURITY_MODEL_V1 or SNMP_SECURITY_MODEL_V2C. */
+	enum snmp_security_model security_model;
+	/** Security name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *security_name;
+};
+
+/**
+ * @brief The views of a group, an entry of the vacmAccessTable of @rfc{3415}.
+ *
+ * Initialize with a designated initializer: later releases may add members,
+ * which then default to zero.
+ */
+struct snmp_vacm_access {
+	/** Group name, 1 to SNMP_SECURITY_NAME_MAX_LEN bytes. */
+	const char *group_name;
+	/**
+	 * Security model of the principals, or SNMP_SECURITY_MODEL_ANY. An
+	 * entry of their own model comes before one for any model.
+	 */
+	enum snmp_security_model security_model;
+	/** View of GET, GETNEXT and GETBULK, or NULL for none. */
+	const char *read_view;
+	/** View of SET, or NULL for none. */
+	const char *write_view;
+};
+
+/** @brief A policy of view-based access control. */
+struct snmp_vacm_config {
+	/** Groups of the principals. */
+	const struct snmp_vacm_group *groups;
+	/** Number of entries in @ref groups. */
+	size_t group_count;
+	/** Views of the groups. */
+	const struct snmp_vacm_access *access;
+	/** Number of entries in @ref access. */
+	size_t access_count;
+	/** MIB views. */
+	const struct snmp_view *views;
+	/** Number of entries in @ref views. */
+	size_t view_count;
+};
+
+#if defined(CONFIG_SNMP_VACM) || defined(__DOXYGEN__)
+/**
+ * @brief Set the policy of view-based access control.
+ *
+ * With a policy, the View-based Access Control Model of @rfc{3415} decides what
+ * a request may access. The security model and the security name of a request
+ * select its group, and the group selects the access entry for the security
+ * model, whose read view applies to GET, GETNEXT and GETBULK and whose write
+ * view to SET. A request whose group or access entry is missing, or whose entry
+ * has no view for its operation, is answered with authorizationError, unless it
+ * has no bindings. A GET of an instance outside the read view is answered with
+ * noSuchInstance when the view has a potential instance of its object (the
+ * instance 0 of a scalar, any instance of a column) and with noSuchObject
+ * otherwise, GETNEXT and GETBULK leave such instances out, and a SET of an
+ * instance outside the write view is answered with noAccess. A view name that
+ * no view of the policy has is a view without objects.
+ *
+ * Without a policy, SNMP_SECURITY_NAME_READ may read every object,
+ * SNMP_SECURITY_NAME_WRITE may also write, and other security names may
+ * do neither.
+ *
+ * The policy is not copied, and can be changed like the community table,
+ * with the same restrictions on callbacks of the agent and on the locks they
+ * take, see snmp_agent_set_communities().
+ *
+ * @param config Policy, or NULL for none.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL
+ *     - An array of @p config, or the families of a view, are NULL while
+ *       their count is not 0.
+ *     - A name is NULL, empty or longer than SNMP_SECURITY_NAME_MAX_LEN, other
+ *       than the view name of an access entry, which may be NULL.
+ *     - A group has another security model than SNMP_SECURITY_MODEL_V1 or
+ *       SNMP_SECURITY_MODEL_V2C, or an access entry one that is unknown.
+ *     - Two groups have the same security model and security name, two
+ *       access entries the same group and security model, or two views the
+ *       same name.
+ *     - A view has two families of the same subtree, or a family whose
+ *       subtree is NULL while it has sub-identifiers, that is longer than
+ *       CONFIG_SNMP_OID_MAX_LEN, or whose mask is NULL while it has a
+ *       length or is longer than 16 bytes.
+ * @retval -EDEADLK Called by a callback of the agent while a request is
+ *         processed.
+ * @retval -ENOTSUP CONFIG_SNMP_VACM is not enabled.
+ */
+int snmp_agent_set_vacm(const struct snmp_vacm_config *config);
+#else
+static inline int snmp_agent_set_vacm(const struct snmp_vacm_config *config)
+{
+	ARG_UNUSED(config);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_SNMP_VACM */
 
 /**
  * @brief Start the agent.

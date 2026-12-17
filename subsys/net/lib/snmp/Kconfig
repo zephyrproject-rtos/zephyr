@@ -72,26 +72,39 @@ config SNMP_COMMUNITY_READ
 	string "Default read community"
 	default "public"
 	help
-	  Community of SNMP_SECURITY_NAME_READ, which may read every object,
-	  until the application sets a community table with
-	  snmp_agent_set_communities(). An empty string matches no request
-	  and gives notification receivers no community.
+	  Community of the security name SNMP_SECURITY_NAME_READ until the
+	  application sets a community table with snmp_agent_set_communities().
+	  Unless a policy of view-based access control is set, that security
+	  name may read every object. An empty string matches no request and
+	  gives notification receivers no community.
 
 config SNMP_COMMUNITY_WRITE
 	string "Default write community"
 	default "private"
 	help
-	  Community of SNMP_SECURITY_NAME_WRITE, which may read and write every
-	  object, until the application sets a community table with
-	  snmp_agent_set_communities(). An empty string matches no request
-	  and gives notification receivers no community.
+	  Community of the security name SNMP_SECURITY_NAME_WRITE until the
+	  application sets a community table with snmp_agent_set_communities().
+	  Unless a policy of view-based access control is set, that security
+	  name may read and write every object. An empty string matches no
+	  request and gives notification receivers no community.
 
 config SNMP_SET_ENABLE
 	bool "Accept SET requests"
 	help
-	  Modify writable objects on SET requests of SNMP_SECURITY_NAME_WRITE.
+	  Modify writable objects on SET requests of a principal that may
+	  write: the security name SNMP_SECURITY_NAME_WRITE, or with
+	  CONFIG_SNMP_VACM what the write views of the policy allow.
 	  Without this option every SET request is answered with an
 	  authorizationError (noSuchName for SNMPv1).
+
+config SNMP_VACM
+	bool "View-based access control"
+	help
+	  Decide what a request may access with the View-based Access Control
+	  Model of RFC 3415, by a policy of groups and MIB views that the
+	  application sets with snmp_agent_set_vacm(). Until it sets one, the
+	  security names SNMP_SECURITY_NAME_READ and SNMP_SECURITY_NAME_WRITE
+	  may read and write every object as without this option.
 
 config SNMP_STORAGE_RAM
 	bool "Keep the manager-writable objects in RAM"

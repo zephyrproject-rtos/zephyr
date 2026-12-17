@@ -24,10 +24,10 @@ Community strings
 *****************
 
 The agent accepts a request whose community string is in its community table, which maps each
-community to a security name: the name on whose behalf the request is processed.
-:c:macro:`SNMP_SECURITY_NAME_READ` may read every object with GET, GETNEXT and GETBULK,
-:c:macro:`SNMP_SECURITY_NAME_WRITE` may also write with SET. SET requests are only processed when
-:kconfig:option:`CONFIG_SNMP_SET_ENABLE` is set.
+community to a security name: the name on whose behalf the request is processed. Unless a policy of
+`View-based access control`_ decides otherwise, :c:macro:`SNMP_SECURITY_NAME_READ` may read every
+object with GET, GETNEXT and GETBULK, :c:macro:`SNMP_SECURITY_NAME_WRITE` may also write with SET.
+SET requests are only processed when :kconfig:option:`CONFIG_SNMP_SET_ENABLE` is set.
 
 Until the application sets a table with :c:func:`snmp_agent_set_communities`, the table maps
 :kconfig:option:`CONFIG_SNMP_COMMUNITY_WRITE` to the write and
@@ -169,6 +169,73 @@ clause as :c:struct:`snmp_varbind` bindings. Version 2c receivers get an SNMPv2-
 ``sysUpTime.0``, ``snmpTrapOID.0`` and the bindings; version 1 receivers get a Trap-PDU translated
 as :rfc:`3584` section 3.2 describes, carrying the same bindings, except that a notification with a
 Counter64 value cannot be expressed in version 1 and is not sent to them. There are no informs.
+
+View-based access control
+*************************
+
+With :kconfig:option:`CONFIG_SNMP_VACM`, the View-based Access Control Model of :rfc:`3415` decides
+what a request may access, by a policy that the application sets with :c:func:`snmp_agent_set_vacm`.
+The policy maps the security model and the security name of a request to a group, and the group to
+an access entry, whose read view applies to GET, GETNEXT and GETBULK and whose write view to SET. A
+view is made of families of subtrees that are included or excluded; of the families that contain an
+object identifier, the one with the longest subtree decides. A mask turns sub-identifiers of a
+subtree into wildcards, for example to give access to one row of a table in all its columns.
+
+.. code-block:: c
+
+   static const uint32_t system_group[] = {1, 3, 6, 1, 2, 1, 1};
+   static const uint32_t sys_contact[] = {1, 3, 6, 1, 2, 1, 1, 4};
+   static const uint32_t product[] = {1, 3, 6, 1, 4, 1, 32473, 1};
+
+   static const struct snmp_view_family monitor_families[] = {
+           {.subtree = system_group, .subtree_len = ARRAY_SIZE(system_group)},
+           {.subtree = sys_contact, .subtree_len = ARRAY_SIZE(sys_contact), .excluded = true},
+           {.subtree = product, .subtree_len = ARRAY_SIZE(product)},
+   };
+   static const struct snmp_view_family product_families[] = {
+           {.subtree = product, .subtree_len = ARRAY_SIZE(product)},
+   };
+   static const struct snmp_view views[] = {
+           {"monitor", monitor_families, ARRAY_SIZE(monitor_families)},
+           {"product", product_families, ARRAY_SIZE(product_families)},
+   };
+   static const struct snmp_vacm_group groups[] = {
+           {"monitoring", SNMP_SECURITY_MODEL_V2C, SNMP_SECURITY_NAME_READ},
+           {"operators", SNMP_SECURITY_MODEL_V2C, SNMP_SECURITY_NAME_WRITE},
+   };
+   static const struct snmp_vacm_access access[] = {
+           {.group_name = "monitoring", .read_view = "monitor"},
+           {.group_name = "operators", .read_view = "monitor", .write_view = "product"},
+   };
+   static const struct snmp_vacm_config policy = {
+           .groups = groups,
+           .group_count = ARRAY_SIZE(groups),
+           .access = access,
+           .access_count = ARRAY_SIZE(access),
+           .views = views,
+           .view_count = ARRAY_SIZE(views),
+   };
+
+   snmp_agent_set_vacm(&policy);
+
+A group entry applies to one security model. The policy above has none for SNMPv1 and so refuses
+every SNMPv1 request; to serve both versions, each group gets a second entry with
+``SNMP_SECURITY_MODEL_V1``.
+
+A GET of an instance outside the read view is answered with ``noSuchInstance`` when the view has a
+potential instance of its object (the instance 0 of a scalar, any instance of a column) and with
+``noSuchObject`` otherwise, GETNEXT and GETBULK pass over such instances without calling their
+getters, and a SET of an instance outside the write view is answered with ``noAccess``; SNMPv1
+sees ``noSuchName`` for both. A request whose group or access entry is missing, or whose access
+entry has no view for the operation, is answered with ``authorizationError``, unless it has no
+bindings. ``snmpInBadCommunityUses`` counts the messages answered with ``authorizationError`` or
+``noAccess``.
+
+Like the community table, the policy is used in place and changed at runtime by setting another one.
+Until the application sets one, :c:macro:`SNMP_SECURITY_NAME_READ` and
+:c:macro:`SNMP_SECURITY_NAME_WRITE` may read and write every object as without the option. The
+policy is local: the agent implements none of the MIB modules that would let a manager change it,
+and it has only the default context.
 
 Storage
 *******

@@ -18,6 +18,7 @@ LOG_MODULE_REGISTER(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 #include "snmp_ber.h"
 #include "snmp_notify.h"
 #include "snmp_registry.h"
+#include "snmp_vacm.h"
 #include "snmp_varbind.h"
 
 BUILD_ASSERT(IS_ENABLED(CONFIG_SNMP_V1) || IS_ENABLED(CONFIG_SNMP_V2C),
@@ -41,13 +42,13 @@ static const struct snmp_community *community_table = kconfig_communities;
 static size_t community_count = ARRAY_SIZE(kconfig_communities);
 
 /*
- * The community table is replaced with access_lock held. A request and a
- * notification hold it only to note the table they begin with, which they
- * use to their end: a request, because a thread that sends a notification
- * may hold a lock which a callback of the request waits for, and a
- * notification, because a request does not wait for one that is being sent.
- * Whoever replaced the table waits for the request and the notification in
- * progress, the users that are left.
+ * The community table and the policy of view-based access control are
+ * replaced with access_lock held. A request and a notification hold it only
+ * to note what they begin with, which they use to their end: a request,
+ * because a thread that sends a notification may hold a lock which a callback
+ * of the request waits for, and a notification, because a request does not
+ * wait for one that is being sent. Whoever replaced one of the two waits for
+ * the request and the notification in progress, the users that are left.
  */
 static K_MUTEX_DEFINE(access_lock);
 static K_CONDVAR_DEFINE(request_done);
@@ -61,6 +62,7 @@ static uint32_t request_count;
 /* What the request in progress began with */
 static const struct snmp_community *request_communities;
 static size_t request_community_count;
+static const struct snmp_vacm_config *request_policy;
 
 /*
  * Identifiers of the request being processed: the name of the binding at hand
@@ -306,6 +308,7 @@ static void request_enter(void)
 	snmp_access_lock();
 	request_communities = community_table;
 	request_community_count = community_count;
+	request_policy = snmp_vacm_policy();
 	request_count++;
 	processing_thread = k_current_get();
 	snmp_access_unlock();
@@ -333,21 +336,6 @@ const char *snmp_community_for_notification(const struct snmp_access *access,
 	}
 
 	return NULL;
-}
-
-/* Whether the principal may write: SNMP_SECURITY_NAME_WRITE only. */
-static bool may_write(const struct snmp_principal *principal)
-{
-	return strcmp(principal->security_name, SNMP_SECURITY_NAME_WRITE) == 0;
-}
-
-/* Whether the principal may read: SNMP_SECURITY_NAME_READ and the one that
- * may write.
- */
-static bool may_read(const struct snmp_principal *principal)
-{
-	return may_write(principal) ||
-	       strcmp(principal->security_name, SNMP_SECURITY_NAME_READ) == 0;
 }
 
 /*
@@ -666,16 +654,15 @@ static int get_value(const struct snmp_object *obj, void *row, struct snmp_value
 }
 
 /*
- * Find the instance after oid whose getter succeeds and leave it in oid.
- * An instance whose getter reports -ENOENT vanished between enumeration and
- * access and is skipped; for a version 1 request Counter64 instances are not
- * in view, RFC 3584 4.2.2.1, and their getters are not called.
+ * Find the instance after oid that the filter does not leave out and whose
+ * getter succeeds, and leave it in oid. An instance whose getter reports
+ * -ENOENT vanished between enumeration and access and is skipped.
  *
  * Returns 0, -ENOENT at the end of the view, or the getter's error.
  */
-static int fetch_next(uint32_t *oid, size_t *oid_len, struct snmp_value *val, bool v1)
+static int fetch_next(uint32_t *oid, size_t *oid_len, struct snmp_value *val,
+		      const struct snmp_registry_filter *filter)
 {
-	const struct snmp_registry_filter filter = {.no_counter64 = v1};
 	uint32_t *next = request_oid;
 	size_t next_len;
 
@@ -684,7 +671,7 @@ static int fetch_next(uint32_t *oid, size_t *oid_len, struct snmp_value *val, bo
 		void *row;
 		int ret;
 
-		obj = snmp_registry_next(oid, *oid_len, &filter, next, &next_len, &row);
+		obj = snmp_registry_next(oid, *oid_len, filter, next, &next_len, &row);
 		if (obj == NULL) {
 			return -ENOENT;
 		}
@@ -700,7 +687,32 @@ static int fetch_next(uint32_t *oid, size_t *oid_len, struct snmp_value *val, bo
 	}
 }
 
-static struct snmp_status process_get(const struct snmp_request *req, struct snmp_ber_writer *w)
+/* Whether a view contains a potential instance of an object, which RFC 3416
+ * 4.2.1 step (2) asks: instance 0 of a scalar, or any identifier below a
+ * column. Neither rows nor getters are looked at.
+ */
+static bool object_in_view(const struct snmp_view *view, const struct snmp_object *obj)
+{
+	/* A GET does not use request_oid otherwise */
+	uint32_t *instance = request_oid;
+
+	if (obj->table != NULL) {
+		return snmp_view_subtree(view, obj->oid, obj->oid_len) != SNMP_VIEW_NONE;
+	}
+
+	/* No request names an instance that long */
+	if (obj->oid_len >= CONFIG_SNMP_OID_MAX_LEN) {
+		return false;
+	}
+
+	memcpy(instance, obj->oid, obj->oid_len * sizeof(uint32_t));
+	instance[obj->oid_len] = 0U;
+
+	return snmp_view_contains(view, instance, obj->oid_len + 1U);
+}
+
+static struct snmp_status process_get(const struct snmp_request *req, const struct snmp_view *view,
+				      struct snmp_ber_writer *w)
 {
 	struct snmp_ber_reader list = req->varbinds;
 	bool v1 = (req->version == SNMP_VERSION_V1);
@@ -710,6 +722,7 @@ static struct snmp_status process_get(const struct snmp_request *req, struct snm
 	while (!snmp_ber_reader_at_end(&list)) {
 		struct snmp_ber_reader binding = list;
 		const struct snmp_object *obj;
+		enum snmp_lookup_result found;
 		uint32_t *name = request_name;
 		size_t name_len;
 		struct snmp_value val;
@@ -724,7 +737,23 @@ static struct snmp_status process_get(const struct snmp_request *req, struct snm
 			return (struct snmp_status){SNMP_ERR_GEN_ERR, index};
 		}
 
-		switch (lookup_name(name, name_len, cut, &obj, &row)) {
+		/* A name outside the view is not looked up */
+		if (snmp_view_contains(view, name, name_len)) {
+			found = lookup_name(name, name_len, cut, &obj, &row);
+		} else {
+			found = SNMP_LOOKUP_NO_SUCH_INSTANCE;
+			obj = snmp_registry_object(name, name_len);
+		}
+
+		/* RFC 3416 4.2.1 steps (2) and (3): no instance when the view has
+		 * a potential instance of the object, else no object.
+		 */
+		if (found == SNMP_LOOKUP_NO_SUCH_INSTANCE && view != NULL &&
+		    (obj == NULL || !object_in_view(view, obj))) {
+			found = SNMP_LOOKUP_NO_SUCH_OBJECT;
+		}
+
+		switch (found) {
 		case SNMP_LOOKUP_FOUND:
 			/* Counter64 is not in view for version 1, RFC 3584 4.2.2.1. */
 			if (v1 && obj->syntax == SNMP_TYPE_COUNTER64) {
@@ -788,7 +817,8 @@ static struct snmp_status process_get(const struct snmp_request *req, struct snm
  * Returns 0, -ENOENT at the end of the view of a version 1 request,
  * -EMSGSIZE when the response has no room for the binding, or -EIO.
  */
-static int write_next(struct snmp_ber_writer *w, struct snmp_ber_reader *list, bool v1, bool *end)
+static int write_next(struct snmp_ber_writer *w, struct snmp_ber_reader *list, bool v1,
+		      const struct snmp_registry_filter *filter, bool *end)
 {
 	struct snmp_ber_reader binding = *list;
 	uint32_t *name = request_name;
@@ -800,7 +830,7 @@ static int write_next(struct snmp_ber_writer *w, struct snmp_ber_reader *list, b
 		return -EIO;
 	}
 
-	ret = fetch_next(name, &name_len, &val, v1);
+	ret = fetch_next(name, &name_len, &val, filter);
 	if (ret != 0 && ret != -ENOENT) {
 		return -EIO;
 	}
@@ -813,10 +843,12 @@ static int write_next(struct snmp_ber_writer *w, struct snmp_ber_reader *list, b
 	return v1 ? -ENOENT : write_exception(w, &binding, SNMP_BER_TAG_END_OF_MIB_VIEW);
 }
 
-static struct snmp_status process_getnext(const struct snmp_request *req, struct snmp_ber_writer *w)
+static struct snmp_status process_getnext(const struct snmp_request *req,
+					  const struct snmp_view *view, struct snmp_ber_writer *w)
 {
 	struct snmp_ber_reader list = req->varbinds;
 	bool v1 = (req->version == SNMP_VERSION_V1);
+	const struct snmp_registry_filter filter = {.no_counter64 = v1, .view = view};
 	bool too_big = false;
 	int32_t index = 0;
 
@@ -827,7 +859,7 @@ static struct snmp_status process_getnext(const struct snmp_request *req, struct
 		index++;
 
 		/* As for GET, the error of a later binding comes before tooBig. */
-		ret = write_next(w, &list, v1, &end);
+		ret = write_next(w, &list, v1, &filter, &end);
 		if (ret == -EMSGSIZE) {
 			too_big = true;
 		} else if (ret == 0) {
@@ -853,8 +885,10 @@ static bool is_end_of_view(const struct snmp_ber_reader *at)
 	       tag == SNMP_BER_TAG_END_OF_MIB_VIEW;
 }
 
-static struct snmp_status process_getbulk(const struct snmp_request *req, struct snmp_ber_writer *w)
+static struct snmp_status process_getbulk(const struct snmp_request *req,
+					  const struct snmp_view *view, struct snmp_ber_writer *w)
 {
+	const struct snmp_registry_filter filter = {.view = view};
 	struct snmp_ber_reader list = req->varbinds;
 	int32_t non_repeaters = MAX(req->error_status, 0);
 	int32_t max_repetitions = MAX(req->error_index, 0);
@@ -872,7 +906,7 @@ static struct snmp_status process_getbulk(const struct snmp_request *req, struct
 	while (!snmp_ber_reader_at_end(&list) && index < non_repeaters) {
 		index++;
 
-		ret = write_next(w, &list, false, &end);
+		ret = write_next(w, &list, false, &filter, &end);
 		if (ret == -EMSGSIZE) {
 			if (!too_big) {
 				too_big = true;
@@ -914,7 +948,7 @@ static struct snmp_status process_getbulk(const struct snmp_request *req, struct
 				ret = write_exception(w, &list, SNMP_BER_TAG_END_OF_MIB_VIEW);
 				(void)snmp_ber_skip(&list);
 			} else {
-				ret = write_next(w, &list, false, &end);
+				ret = write_next(w, &list, false, &filter, &end);
 			}
 
 			if (ret == -EMSGSIZE) {
@@ -943,7 +977,8 @@ static struct snmp_status process_getbulk(const struct snmp_request *req, struct
  * A binding is checked in the order of that section, whose steps the comments
  * number.
  */
-static struct snmp_status process_set(const struct snmp_request *req, struct snmp_ber_writer *w)
+static struct snmp_status process_set(const struct snmp_request *req, const struct snmp_view *view,
+				      struct snmp_ber_writer *w)
 {
 	bool v1 = (req->version == SNMP_VERSION_V1);
 
@@ -973,6 +1008,11 @@ static struct snmp_status process_set(const struct snmp_request *req, struct snm
 
 			if (parse_varbind(&list, name, &name_len, &cut, &value) != 0) {
 				return (struct snmp_status){SNMP_ERR_GEN_ERR, index};
+			}
+
+			/* (1): the name is outside the write view. */
+			if (!snmp_view_contains(view, name, name_len)) {
+				return (struct snmp_status){SNMP_ERR_NO_ACCESS, index};
 			}
 
 			/* (2): nothing of this name can be written, whatever the
@@ -1091,6 +1131,7 @@ int snmp_pdu_respond(const struct snmp_request *req, const struct snmp_principal
 	 * request without bindings needs none.
 	 */
 	bool no_bindings = snmp_ber_reader_at_end(&req->varbinds);
+	const struct snmp_view *view;
 	struct snmp_status status;
 	struct snmp_ber_writer w;
 	bool allowed;
@@ -1101,10 +1142,12 @@ int snmp_pdu_respond(const struct snmp_request *req, const struct snmp_principal
 	case SNMP_BER_TAG_GET_REQUEST:
 	case SNMP_BER_TAG_GET_NEXT_REQUEST:
 	case SNMP_BER_TAG_GET_BULK_REQUEST:
-		allowed = may_read(principal) || no_bindings;
+		allowed = snmp_access_view(request_policy, principal, SNMP_VIEW_READ, &view) ||
+			  no_bindings;
 		break;
 	case SNMP_BER_TAG_SET_REQUEST:
-		allowed = (may_write(principal) || no_bindings) &&
+		allowed = (snmp_access_view(request_policy, principal, SNMP_VIEW_WRITE, &view) ||
+			   no_bindings) &&
 			  IS_ENABLED(CONFIG_SNMP_SET_ENABLE);
 		break;
 	default:
@@ -1133,13 +1176,20 @@ int snmp_pdu_respond(const struct snmp_request *req, const struct snmp_principal
 			status.error_index = 1;
 		}
 	} else if (req->pdu_type == SNMP_BER_TAG_GET_REQUEST) {
-		status = process_get(req, &w);
+		status = process_get(req, view, &w);
 	} else if (req->pdu_type == SNMP_BER_TAG_GET_NEXT_REQUEST) {
-		status = process_getnext(req, &w);
+		status = process_getnext(req, view, &w);
 	} else if (req->pdu_type == SNMP_BER_TAG_GET_BULK_REQUEST) {
-		status = process_getbulk(req, &w);
+		status = process_getbulk(req, view, &w);
 	} else {
-		status = process_set(req, &w);
+		status = process_set(req, view, &w);
+
+		/* An instance outside the write view: the principal may not
+		 * make this SET either
+		 */
+		if (status.error_status == SNMP_ERR_NO_ACCESS) {
+			snmp_stats.in_bad_community_uses++;
+		}
 	}
 
 	if (status.error_status != SNMP_ERR_NO_ERROR) {
@@ -1261,6 +1311,8 @@ static size_t process_community_message(struct snmp_ber_reader *msg, int32_t ver
 		return 0U;
 	}
 
+	principal.security_model =
+		(version == SNMP_VERSION_V1) ? SNMP_SECURITY_MODEL_V1 : SNMP_SECURITY_MODEL_V2C;
 	principal.security_name = entry->security_name;
 	if (snmp_pdu_respond(&req, &principal, out, out_size, head, &start, &end) != 0) {
 		return 0U;

@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include <zephyr/net/net_ip.h>
+#include <zephyr/net/snmp.h>
 
 #include "snmp_ber.h"
 
@@ -37,10 +38,11 @@
 
 /*
  * On whose behalf a request is processed, the principal of RFC 3411. Its
- * securityName, which the community table maps the request to, decides what
- * the request may access.
+ * securityModel and the securityName that the community table maps the
+ * request to decide what the request may access.
  */
 struct snmp_principal {
+	enum snmp_security_model security_model;
 	const char *security_name;
 };
 
@@ -78,6 +80,8 @@ size_t snmp_pdu_head_size(const struct snmp_request *req, size_t out_size);
  * snmp_pdu_head_size() and for whatever the caller wraps the PDU in. Returns
  * 0 with the PDU in out[*start] to out[*end - 1], -EMSGSIZE when no response
  * fits, or -ENOTSUP for a PDU type that snmp_pdu_parse() does not accept.
+ * Called only while snmp_process_message() processes the request: the policy
+ * of view-based access control is the one that the request began with.
  */
 int snmp_pdu_respond(const struct snmp_request *req, const struct snmp_principal *principal,
 		     uint8_t *out, size_t out_size, size_t head, size_t *start, size_t *end);
@@ -96,10 +100,10 @@ size_t snmp_process_message(const struct net_sockaddr *src, const uint8_t *in, s
 			    uint8_t *out, size_t out_size, size_t *out_start);
 
 /*
- * Replace the community table: the caller does so between the two calls.
- * snmp_access_replace_end() returns once the request and the notification in
- * progress, which go on with what they began with, have ended.
- * snmp_access_replace_begin() returns 0, or -EDEADLK, with nothing to
+ * Replace the community table or the policy: the caller does so between the
+ * two calls. snmp_access_replace_end() returns once the request and the
+ * notification in progress, which go on with what they began with, have
+ * ended. snmp_access_replace_begin() returns 0, or -EDEADLK, with nothing to
  * replace, when this thread processes a request.
  */
 int snmp_access_replace_begin(void);

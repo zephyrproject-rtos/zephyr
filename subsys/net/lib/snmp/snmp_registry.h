@@ -30,12 +30,20 @@ enum snmp_lookup_result {
 enum snmp_lookup_result snmp_registry_lookup(const uint32_t *name, size_t name_len,
 					     const struct snmp_object **obj, void **row);
 
-/* The objects snmp_registry_next() leaves out. */
+/*
+ * The registered object whose OID is a prefix of the name, without looking
+ * at its rows, or NULL when there is none.
+ */
+const struct snmp_object *snmp_registry_object(const uint32_t *name, size_t name_len);
+
+/* The instances snmp_registry_next() leaves out. */
 struct snmp_registry_filter {
 	/* Counter64 objects, which are not in view for version 1, RFC 3584
 	 * section 4.2.2.1.
 	 */
 	bool no_counter64;
+	/* Those outside a view, unless it is NULL */
+	const struct snmp_view *view;
 };
 
 /*
