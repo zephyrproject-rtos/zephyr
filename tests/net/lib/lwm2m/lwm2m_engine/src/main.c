@@ -107,6 +107,7 @@ static void setup(void *data)
 
 	clear_socket_events();
 	clear_zero_timeout_polls();
+	set_poll_hook(NULL);
 	lwm2m_get_res_buf_fake.custom_fake = lwm2m_get_res_buf_custom_fake;
 	find_msg_fake.custom_fake = find_msg_custom_fake;
 	lwm2m_get_engine_obj_field_fake.custom_fake = lwm2m_get_engine_obj_field_custom_fake;
@@ -600,6 +601,44 @@ ZTEST(lwm2m_engine, test_retransmit_request)
 	zassert_equal(ret, 0);
 	zassert_not_equal(lwm2m_reset_message_fake.call_count, 0, "Message was not reset");
 	zassert_not_equal(lwm2m_send_message_async_fake.call_count, 0, "Message was not sent");
+}
+
+static struct coap_pending *due_pending;
+
+static void make_pending_due_now(void)
+{
+	due_pending->t0 = k_uptime_get() - due_pending->timeout;
+	set_poll_hook(NULL);
+}
+
+ZTEST(lwm2m_engine, test_retransmit_request_due_now)
+{
+	int ret;
+	struct lwm2m_ctx ctx;
+
+	(void)memset(&ctx, 0x0, sizeof(ctx));
+
+	k_mutex_init(&ctx.lock);
+	ctx.sock_fd = -1;
+	ctx.load_credentials = NULL;
+	ctx.remote_addr_storage.ss_family = NET_AF_INET;
+
+	ctx.pendings[0].t0 = k_uptime_get() + 10000;
+	ctx.pendings[0].timeout = 200U;
+	ctx.pendings[0].retries = 1;
+
+	ret = lwm2m_engine_start(&ctx);
+	zassert_equal(ret, 0);
+	due_pending = &ctx.pendings[0];
+	set_poll_hook(make_pending_due_now);
+	k_sleep(K_MSEC(100));
+	ret = lwm2m_engine_stop(&ctx);
+	zassert_equal(ret, 0);
+	/* Let the engine thread finish an iteration that may still use ctx */
+	k_sleep(K_MSEC(50));
+	zassert_not_equal(lwm2m_send_message_async_fake.call_count, 0, "Message was not sent");
+	zassert_equal(get_zero_timeout_polls(), 0, "Engine busy-polled %u times",
+		      get_zero_timeout_polls());
 }
 
 ZTEST(lwm2m_engine, test_socket_recv)

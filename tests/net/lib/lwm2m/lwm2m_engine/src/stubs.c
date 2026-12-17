@@ -65,6 +65,7 @@ struct zvfs_pollfd {
 
 static short my_events;
 static uint32_t zero_timeout_polls;
+static void (*poll_hook)(void);
 
 uint32_t get_zero_timeout_polls(void)
 {
@@ -74,6 +75,12 @@ uint32_t get_zero_timeout_polls(void)
 void clear_zero_timeout_polls(void)
 {
 	zero_timeout_polls = 0;
+}
+
+/* Runs on the engine thread after each poll, before it reads the uptime */
+void set_poll_hook(void (*hook)(void))
+{
+	poll_hook = hook;
 }
 
 void set_socket_events(short events)
@@ -144,6 +151,9 @@ int z_impl_zvfs_poll(struct zvfs_pollfd *fds, int nfds, int poll_timeout)
 	}
 
 	k_sleep(K_MSEC(1));
+	if (poll_hook) {
+		poll_hook();
+	}
 	fds->revents = my_events;
 	return 0;
 }
