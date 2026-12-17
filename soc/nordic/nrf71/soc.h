@@ -14,6 +14,6 @@
 #include <soc_nrf_common.h>
 
 #define FLASH_PAGE_ERASE_MAX_TIME_US 42000UL
-#define FLASH_PAGE_MAX_CNT           381UL
+#define FLASH_PAGE_MAX_CNT           1019UL
 
 #endif /* _NORDICSEMI_NRF71_SOC_H_ */
