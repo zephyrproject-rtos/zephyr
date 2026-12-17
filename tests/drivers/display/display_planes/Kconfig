@@ -1,0 +1,21 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Display planes test"
+
+source "Kconfig.zephyr"
+
+config DISPLAY_PLANES_BUFFER_REGION
+	bool "Place the plane buffers in a Zephyr memory region"
+	help
+	  Place the static plane buffers of the test in the region created
+	  from the 'zephyr,memory-region' node named by
+	  DISPLAY_PLANES_BUFFER_REGION_NAME, for boards whose RAM cannot
+	  hold a plane of the panel size. Without it they are in RAM.
+
+config DISPLAY_PLANES_BUFFER_REGION_NAME
+	string "Name of the memory region of the plane buffers"
+	depends on DISPLAY_PLANES_BUFFER_REGION
+	help
+	  Value of the 'zephyr,memory-region' property of the memory node
+	  that holds the plane buffers, for example "PSRAM2".

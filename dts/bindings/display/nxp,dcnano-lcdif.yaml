@@ -44,5 +44,6 @@ properties:
   ext-ram:
     type: phandle
     description: |
-      Secondary RAM in which the controller's frame buffer(s) will
-      be stored. If not defined, the 'zephyr,ram' chosen memory will be used.
+      Secondary RAM in which the controller's frame buffer(s) and plane
+      buffers will be stored. If not defined, the 'zephyr,ram' chosen
+      memory will be used.
