@@ -674,7 +674,6 @@ static int dwc2_handle_evt_setup(const struct device *dev)
 	 * transfer beforehand. In Buffer DMA the SETUP can be copied to any EP0
 	 * OUT buffer. If there is any buffer queued, it is obsolete now.
 	 */
-	atomic_clear_bit(&priv->flags, DWC2_FLAG_IGNORE_EP0_NAKEFF);
 	udc_dwc2_ep_disable(dev, cfg_in, false, true);
 	atomic_and(&priv->xfer_finished, ~(BIT(0) | BIT(16)));
 
@@ -1204,8 +1203,9 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 	mem_addr_t dxepctl_reg;
 	uint32_t dxepctl;
 
-	dxepctl_reg = dwc2_get_dxepctl_reg(dev, cfg->addr);
-	dxepctl = sys_read32(dxepctl_reg);
+	if (cfg->addr == USB_CONTROL_EP_IN) {
+		atomic_clear_bit(&priv->flags, DWC2_FLAG_IGNORE_EP0_NAKEFF);
+	}
 
 	if (atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 		/* Currently USB stack calls this function while hibernated,
@@ -1243,15 +1243,20 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 		return;
 	}
 
+	dxepctl_reg = dwc2_get_dxepctl_reg(dev, cfg->addr);
+
 	if (k_event_test(&priv->ep_disabled, BIT(ep_bit))) {
 		/* There is no active transfer, STALL if necessary */
 		if (stall) {
+			dxepctl = sys_read32(dxepctl_reg);
+			dxepctl &= ~USB_DWC2_DEPCTL_EPENA;
 			dxepctl |= USB_DWC2_DEPCTL_STALL;
 			sys_write32(dxepctl, dxepctl_reg);
 		}
 
 		/* Do not start pending transfers (if any) */
 		atomic_clear_bit(&priv->xfer_new, ep_bit);
+		udc_ep_set_busy(cfg, false);
 
 		return;
 	}
@@ -1270,6 +1275,7 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 
 		/* Endpoint gets disabled in GOUTNAKEFF handler */
 	} else {
+		dxepctl = sys_read32(dxepctl_reg);
 		dxepctl |= USB_DWC2_DEPCTL_SNAK;
 		if (stall) {
 			/* For IN endpoints STALL is set in addition to SNAK */
@@ -1284,6 +1290,7 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 			dxepctl |= USB_DWC2_DEPCTL_EPDIS;
 		}
 
+		dxepctl &= ~USB_DWC2_DEPCTL_EPENA;
 		sys_write32(dxepctl, dxepctl_reg);
 
 		/* Endpoint gets disabled in INEPNAKEFF handler */
