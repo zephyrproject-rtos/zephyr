@@ -164,7 +164,7 @@ static int sdhc_emul_get_host_props(const struct device *dev, struct sdhc_host_p
 	props->hs200_support = cfg->hs200;
 	props->hs400_support = cfg->hs400;
 	props->hs400_enhanced_strobe_support = cfg->enhanced_strobe;
-	props->is_spi = false;
+	props->is_spi = cfg->spi_mode;
 
 	return 0;
 }
@@ -287,6 +287,8 @@ static int sdhc_emul_init(const struct device *dev)
 	data->card.card_present = cfg->card_present;
 	data->card.ocr = cfg->host_ocr;
 
+	data->card.is_spi = cfg->spi_mode;
+
 	sdhc_emul_core_build_cid(&data->card, 1);
 	sdhc_emul_core_build_csd(&data->card);
 	sdhc_emul_core_build_ext_csd(&data->card);
@@ -300,6 +302,10 @@ static int sdhc_emul_init(const struct device *dev)
 	 DT_INST_PROP_OR(n, sector_size, 512))
 
 #define SDHC_EMUL_DEFINE(n)                                              \
+	BUILD_ASSERT(!DT_INST_PROP(n, spi_mode) ||                       \
+		     DT_INST_ENUM_IDX_OR(n, card_type, SDHC_EMUL_TYPE_SDHC) \
+			<= SDHC_EMUL_TYPE_SDXC,                          \
+		     "spi-mode requires an sd, sdhc or sdxc card-type"); \
 	static uint8_t sdhc_emul_storage_##n                             \
 		[SDHC_EMUL_STORAGE_SIZE(n)] __aligned(4);                \
 	static struct sdhc_emul_data sdhc_emul_data_##n = {              \
@@ -325,6 +331,7 @@ static int sdhc_emul_init(const struct device *dev)
 		.voltage_330     = DT_INST_PROP(n, voltage_330),         \
 		.voltage_180     = DT_INST_PROP(n, voltage_180),         \
 		.storage         = sdhc_emul_storage_##n,                \
+		.spi_mode        = DT_INST_PROP(n, spi_mode),            \
 	};                                                               \
 	DEVICE_DT_INST_DEFINE(n, sdhc_emul_init, NULL,                   \
 		&sdhc_emul_data_##n, &sdhc_emul_cfg_##n,                 \
