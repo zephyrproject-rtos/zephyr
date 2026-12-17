@@ -44,3 +44,12 @@ properties:
     description: |
       Connects TX to RX internally creating a loop back connection. Useful
       for testing.
+
+  fifo-size:
+    type: int
+    description: |
+      Number of bytes each of the TX and RX FIFOs holds.
+      Without it, the driver uses the FIFO size of the UART variant
+      selected in Kconfig.
+    min: 1
+    max: 255

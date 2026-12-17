@@ -48,6 +48,15 @@ LOG_MODULE_REGISTER(uart_ns16550, CONFIG_UART_LOG_LEVEL);
 #define UART_NS16550_DLF_ENABLED UTIL_OR(DT_ANY_INST_HAS_PROP_STATUS_OKAY(dlf), \
 				DT_ANY_INST_HAS_BOOL_STATUS_OKAY(dlf_auto))
 #define UART_NS16550_DMAS_ENABLED DT_ANY_INST_HAS_PROP_STATUS_OKAY(dmas)
+#define UART_NS16550_FIFO_SIZE_ENABLED DT_ANY_INST_HAS_PROP_STATUS_OKAY(fifo_size)
+
+#if defined(CONFIG_UART_NS16550_VARIANT_NS16750)
+#define UART_NS16550_VARIANT_FIFO_SIZE 64
+#elif defined(CONFIG_UART_NS16550_VARIANT_NS16950)
+#define UART_NS16550_VARIANT_FIFO_SIZE 128
+#else
+#define UART_NS16550_VARIANT_FIFO_SIZE 16
+#endif
 
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(pcie)
 #include <zephyr/drivers/pcie/pcie.h>
@@ -356,6 +365,9 @@ struct uart_ns16550_dev_config {
 	uint32_t pcp;
 #endif
 	uint8_t reg_interval;
+#if UART_NS16550_FIFO_SIZE_ENABLED
+	uint8_t fifo_size;
+#endif
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(pcie)
 	struct pcie_dev *pcie;
 #endif
@@ -820,12 +832,10 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 #endif /* CONFIG_UART_NS16550_VARIANT_NS16450 */
 
 	if ((ns16550_inbyte(dev_cfg, IIR(dev)) & IIR_FE) == IIR_FE) {
-#ifdef CONFIG_UART_NS16550_VARIANT_NS16750
-		dev_data->fifo_size = 64;
-#elif defined(CONFIG_UART_NS16550_VARIANT_NS16950)
-		dev_data->fifo_size = 128;
+#if UART_NS16550_FIFO_SIZE_ENABLED
+		dev_data->fifo_size = dev_cfg->fifo_size;
 #else
-		dev_data->fifo_size = 16;
+		dev_data->fifo_size = UART_NS16550_VARIANT_FIFO_SIZE;
 #endif
 	} else {
 		dev_data->fifo_size = 1;
@@ -2210,6 +2220,9 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 #endif /* CONFIG_UART_ASYNC_API */
 
 
+#define UART_NS16550_INST_FIFO_SIZE(n)                                               \
+	DT_INST_PROP_OR(n, fifo_size, UART_NS16550_VARIANT_FIFO_SIZE)
+
 #define UART_NS16550_COMMON_DEV_CFG_INITIALIZER(n)                                   \
 		COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clock_frequency), (             \
 				.sys_clk_freq = DT_INST_PROP(n, clock_frequency),    \
@@ -2225,6 +2238,8 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(n, pcp),                            \
 			(.pcp = DT_INST_PROP_OR(n, pcp, 0),))                        \
 		.reg_interval = (1 << DT_INST_PROP(n, reg_shift)),                   \
+		IF_ENABLED(UART_NS16550_FIFO_SIZE_ENABLED,                           \
+			(.fifo_size = UART_NS16550_INST_FIFO_SIZE(n),))              \
 		IF_ENABLED(CONFIG_PINCTRL,                                           \
 			(.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),))              \
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(n, resets),                         \
