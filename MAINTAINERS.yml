@@ -4251,6 +4251,7 @@ MIDI:
     - samples/subsys/usb/midi/
     - subsys/net/lib/midi2/
     - subsys/usb/device_next/class/Kconfig.midi2
+    - subsys/usb/device_next/class/usbd_midi1.*
     - subsys/usb/device_next/class/usbd_midi2.c
   labels:
     - "area: MIDI"
