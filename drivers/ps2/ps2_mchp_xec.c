@@ -23,6 +23,13 @@ LOG_MODULE_REGISTER(ps2_mchp_xec, CONFIG_PS2_LOG_LEVEL);
 /* in 50us units */
 #define PS2_TIMEOUT 10000
 
+#define PS2_XEC_STATUS_TX_ERR (MCHP_PS2_STATUS_TX_TMOUT | MCHP_PS2_STATUS_TX_ST_TMOUT)
+
+enum ps2_xec_pm_policy_state_flag {
+	PS2_XEC_PM_POLICY_STATE_TX_FLAG,
+	PS2_XEC_PM_POLICY_STATE_FLAG_COUNT,
+};
+
 struct ps2_xec_config {
 	struct ps2_regs *const regs;
 	int isr_nvic;
@@ -44,7 +51,24 @@ struct ps2_xec_data {
 	struct k_sem tx_lock;
 	/* set by ps2_disable_callback(), cleared by ps2_enable_callback() */
 	bool inhibited;
+	ATOMIC_DEFINE(pm_policy_state_flag, PS2_XEC_PM_POLICY_STATE_FLAG_COUNT);
 };
+
+static void ps2_xec_pm_policy_state_lock_get(struct ps2_xec_data *data,
+					     enum ps2_xec_pm_policy_state_flag flag)
+{
+	if (atomic_test_and_set_bit(data->pm_policy_state_flag, flag) == 0) {
+		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	}
+}
+
+static void ps2_xec_pm_policy_state_lock_put(struct ps2_xec_data *data,
+					     enum ps2_xec_pm_policy_state_flag flag)
+{
+	if (atomic_test_and_clear_bit(data->pm_policy_state_flag, flag) == 1) {
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	}
+}
 
 static int ps2_xec_configure(const struct device *dev, ps2_callback_t callback_isr)
 {
@@ -115,7 +139,8 @@ static int ps2_xec_write(const struct device *dev, uint8_t value)
 		return -ETIMEDOUT;
 	}
 
-	pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	/* Released by the ISR when the transmission ends */
+	ps2_xec_pm_policy_state_lock_get(data, PS2_XEC_PM_POLICY_STATE_TX_FLAG);
 
 	/* Inhibit ps2 controller and clear status register */
 	regs->CTRL = 0x00;
@@ -254,27 +279,31 @@ static void ps2_xec_isr(const struct device *dev)
 	soc_ecia_girq_status_clear(config->girq_id, config->girq_bit);
 
 	if (status & MCHP_PS2_STATUS_RXD_RDY) {
-		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
-
 		regs->CTRL = 0x00;
 		if (data->callback_isr) {
 			data->callback_isr(dev, regs->TRX_BUFF);
 		}
-
-		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
-	} else if (status & (MCHP_PS2_STATUS_TX_TMOUT | MCHP_PS2_STATUS_TX_ST_TMOUT)) {
-		/* Clear sticky bits and go to read mode */
-		regs->STATUS = MCHP_PS2_STATUS_RW1C_MASK;
-		LOG_ERR("TX time out: %0x", status);
-
-		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
 	} else if (status & (MCHP_PS2_STATUS_RX_TMOUT | MCHP_PS2_STATUS_PE | MCHP_PS2_STATUS_FE)) {
 		/* catch and clear rx error if any */
 		regs->STATUS = MCHP_PS2_STATUS_RW1C_MASK;
-	} else if (status & MCHP_PS2_STATUS_TX_IDLE) {
-		/* Transfer completed, release the lock to enter low per mode */
+	}
 
-		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	/* TX is checked separately: the end of a transmission and the
+	 * device's answer can be pending together.
+	 */
+	if (status & PS2_XEC_STATUS_TX_ERR) {
+		/* Clear sticky bits and go to read mode */
+		regs->STATUS = MCHP_PS2_STATUS_RW1C_MASK;
+		LOG_ERR("TX time out: %0x", status);
+	}
+
+	if (status & MCHP_PS2_STATUS_TX_IDLE) {
+		/* Transfer completed or timed out (a TX time-out also sets
+		 * XMIT_IDLE), release the lock to enter low power mode.
+		 * XMIT_IDLE is a level status: the flag makes this a no-op when
+		 * no write holds the lock.
+		 */
+		ps2_xec_pm_policy_state_lock_put(data, PS2_XEC_PM_POLICY_STATE_TX_FLAG);
 	}
 
 	/* The control register reverts to RX automatically after
