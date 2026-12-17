@@ -83,14 +83,22 @@ NET_BUF_POOL_DEFINE(netmidi2_pool, 2 + CONFIG_NETMIDI2_HOST_MAX_CLIENTS,
 #include <zephyr/random/random.h>
 
 static inline const struct netmidi2_user *netmidi2_find_user(const struct netmidi2_ep *ep,
-							     const char *name, size_t namelen)
+							     const char *name, size_t maxlen)
 {
+	/* The received name ends at the first zero byte or at the end of
+	 * the payload. See netmidi10: 5.3 String Encoding
+	 */
+	const char *end = memchr(name, '\0', maxlen);
+	const size_t namelen = (end != NULL) ? (size_t)(end - name) : maxlen;
+
 	if (ep->auth_type != NETMIDI2_AUTH_USER_PASSWORD) {
 		return NULL;
 	}
 
 	for (size_t i = 0; i < ep->userlist->n_users; i++) {
-		if (strncmp(ep->userlist->users[i].name, name, namelen) == 0) {
+		const char *user_name = ep->userlist->users[i].name;
+
+		if (strlen(user_name) == namelen && memcmp(user_name, name, namelen) == 0) {
 			return &ep->userlist->users[i];
 		}
 	}
