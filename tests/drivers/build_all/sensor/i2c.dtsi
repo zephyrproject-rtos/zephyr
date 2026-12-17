@@ -6,6 +6,7 @@
  * Application overlay for i2c devices
  */
 
+#include <zephyr/dt-bindings/sensor/lsm6dsk320x.h>
 #include <zephyr/dt-bindings/sensor/lsm6dsv16x.h>
 #include <zephyr/dt-bindings/sensor/lsm6dsv32x.h>
 #include <zephyr/dt-bindings/sensor/lsm6dsv320x.h>
@@ -1831,4 +1832,15 @@ test_i2c_pac193x: pac193x@ea {
 		microchip,vbus-mode = <PAC193X_UNIPOLAR_FSR>;
 		microchip,vsense-mode = <PAC193X_UNIPOLAR_FSR>;
 	};
+};
+
+test_i2c_lsm6dsk320x: lsm6dsk320x@eb {
+	compatible = "st,lsm6dsk320x";
+	reg = <0xeb>;
+	int1-gpios = <&test_gpio 0 0>;
+	int2-gpios = <&test_gpio 0 0>;
+	accel-range = <LSM6DSK320X_DT_FS_8G>;
+	accel-odr = <LSM6DSVXXX_DT_ODR_AT_60Hz>;
+	gyro-range = <LSM6DSK320X_DT_FS_2000DPS>;
+	gyro-odr = <LSM6DSVXXX_DT_ODR_AT_60Hz>;
 };

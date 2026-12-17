@@ -168,6 +168,9 @@ config USE_STDC_LSM6DS3
 config USE_STDC_LSM6DS3TR_C
 	bool
 
+config USE_STDC_LSM6DSK320X
+	bool
+
 config USE_STDC_LSM6DSL
 	bool
 
