@@ -203,6 +203,7 @@ ZTEST(net_socket_service, test_service_sync)
 #define RECONFIG_CLOSE_PORT     4243
 #define RECONFIG_MULTI_PORT     4244
 #define RECONFIG_EVENTS_PORT    4246
+#define REOPEN_PORT             4247
 
 struct reconfig_mock_fd {
 	struct k_sem readable;
@@ -412,6 +413,7 @@ static void reconfig_unregister_handler(struct net_socket_service_event *pev)
 }
 
 NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(reconfig_unregister_service, reconfig_unregister_handler, 1);
+NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(reconfig_reopen_service, reconfig_unregister_handler, 2);
 
 static void reconfig_replace_handler(struct net_socket_service_event *pev)
 {
@@ -441,6 +443,58 @@ static void reconfig_witness_handler(struct net_socket_service_event *pev)
 }
 
 NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(reconfig_witness_service, reconfig_witness_handler, 1);
+
+ZTEST(net_socket_service, test_reopen_reused_fd_while_polled)
+{
+	struct zsock_pollfd pollfd[2] = {
+		{.events = ZSOCK_POLLIN},
+		{.events = ZSOCK_POLLIN},
+	};
+	int bind_ret, c_sock, close_ret, new_sock, early_cb, cb, ret;
+	struct net_sockaddr_in6 c_addr, s_addr;
+	static struct reconfig_mock_fd guard;
+	static struct reconfig_state state;
+	const struct fd_op_vtable *vtable;
+	struct k_mutex *guard_lock;
+	ssize_t len;
+
+	reconfig_state_init(&state);
+	reconfig_mock_init(&guard);
+	prepare_sock_udp_v6(MY_IPV6_ADDR, ANY_PORT, &c_sock, &c_addr);
+	prepare_sock_udp_v6(MY_IPV6_ADDR, REOPEN_PORT, &pollfd[1].fd, &s_addr);
+	pollfd[0].fd = reconfig_mock_alloc(&guard);
+	zassert_not_null(zvfs_get_fd_obj_and_vtable(pollfd[0].fd, &vtable, &guard_lock));
+
+	ret = net_socket_service_register(&reconfig_reopen_service, pollfd, ARRAY_SIZE(pollfd),
+					  &state);
+	zassert_equal(ret, 0, "Cannot register service (%d)", ret);
+	zassert_ok(k_sem_take(&guard.prepared, RECONFIG_TIMEOUT), "Service does not poll");
+	k_msleep(10);
+
+	(void)k_mutex_lock(guard_lock, K_FOREVER);
+	close_ret = close(pollfd[1].fd);
+	prepare_sock_udp_v6(MY_IPV6_ADDR, REOPEN_PORT, &new_sock, &s_addr);
+	bind_ret = bind(new_sock, (struct net_sockaddr *)&s_addr, sizeof(s_addr));
+	(void)k_mutex_unlock(guard_lock);
+	early_cb = k_sem_take(&state.cb_sem, K_MSEC(10));
+
+	len = sendto(c_sock, BUF_AND_SIZE(TEST_STR_SMALL), 0, (struct net_sockaddr *)&s_addr,
+		     sizeof(s_addr));
+	cb = k_sem_take(&state.cb_sem, RECONFIG_TIMEOUT);
+
+	(void)net_socket_service_unregister(&reconfig_reopen_service);
+	(void)close(c_sock);
+	(void)close(new_sock);
+	(void)close(pollfd[0].fd);
+
+	zassert_ok(close_ret, "close failed (%d)", close_ret);
+	zassert_ok(bind_ret, "bind failed (%d)", bind_ret);
+	zassert_equal(new_sock, pollfd[1].fd, "New socket got descriptor %d", new_sock);
+	zassert_equal(early_cb, -EAGAIN, "Callback ran before the datagram");
+	zassert_equal(len, STRLEN(TEST_STR_SMALL), "invalid send len");
+	zassert_ok(cb, "Timeout while waiting callback");
+	zassert_ok(state.cb_result[0], "Cannot unregister service (%d)", state.cb_result[0]);
+}
 
 ZTEST(net_socket_service, test_close_from_callback)
 {
