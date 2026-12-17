@@ -17,6 +17,8 @@
 LOG_MODULE_REGISTER(bt_mesh_blob_srv);
 
 #define MTU_SIZE_MAX (BT_MESH_RX_SDU_MAX - BT_MESH_MIC_SHORT)
+/* Client MTU Size values 0x0000-0x0013 are Prohibited (MshMBTv1.0 3.2.5). */
+#define MTU_SIZE_MIN 0x14
 
 /* The Receive BLOB Timeout Timer */
 #define SERVER_TIMEOUT_SECS(srv) (10 * (1 + (srv)->state.timeout_base))
@@ -464,6 +466,11 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 		return -EINVAL;
 	}
 
+	if (mtu_size < MTU_SIZE_MIN) {
+		LOG_WRN("Invalid MTU size %u", mtu_size);
+		return -EINVAL;
+	}
+
 	if (srv->phase == BT_MESH_BLOB_XFER_PHASE_INACTIVE) {
 		status = BT_MESH_BLOB_ERR_WRONG_PHASE;
 		LOG_WRN("Uninitialized");
@@ -659,9 +666,12 @@ static int handle_block_start(const struct bt_mesh_model *mod, struct bt_mesh_ms
 		goto rsp;
 	}
 
+	/* The chunk count is also bounded by the missing chunks bitmap, which does not depend on
+	 * the MTU size restored from persistent storage.
+	 */
 	if (!chunk_size || chunk_size > max_chunk_size(srv) ||
 	    (DIV_ROUND_UP((1 << srv->state.xfer.block_size_log), chunk_size) >
-	     max_chunk_count(srv))) {
+	     MIN(max_chunk_count(srv), sizeof(srv->block.missing) * BITS_PER_BYTE))) {
 		LOG_WRN("Invalid chunk size: (chunk size: %u, max: %u, block log: %u, count: %u)",
 			chunk_size, max_chunk_size(srv),
 			srv->state.xfer.block_size_log,
