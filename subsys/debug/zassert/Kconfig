@@ -3,7 +3,7 @@
 
 config ASSERT
 	bool "Runtime assertion checking (ZASSERT)"
-	default y if TEST
+	default y if TEST && !ZTEST_BENCHMARK
 	depends on !FORCE_NO_ASSERT
 	imply PRINTK
 	help
