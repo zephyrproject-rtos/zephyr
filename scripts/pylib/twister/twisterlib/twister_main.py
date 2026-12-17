@@ -309,6 +309,7 @@ class Twister:
             print("")
 
         if self.options.dry_run:
+            self.tplan.report_plan_stats()
             duration = time.time() - self.start_time
             self.logger.info(f"Completed in {duration:.2f} seconds")
             return 0
