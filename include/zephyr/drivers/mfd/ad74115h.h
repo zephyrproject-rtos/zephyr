@@ -37,6 +37,16 @@ extern "C" {
 /** Input range of ADC conversion 1 (CONV1_RANGE) */
 #define AD74115H_ADC_CONFIG_CONV1_RANGE_MASK GENMASK(6, 4)
 
+/** Output configuration register */
+#define AD74115H_REG_OUTPUT_CONFIG               0x06U
+/** Low sink and source current limits in the output functions (I_LIMIT) */
+#define AD74115H_OUTPUT_CONFIG_CURRENT_LIMIT_LOW BIT(0)
+
+/** DAC code register */
+#define AD74115H_REG_DAC_CODE  0x0BU
+/** DAC code (DAC_CODE) */
+#define AD74115H_DAC_CODE_MASK GENMASK(13, 0)
+
 /** ADC conversion control register */
 #define AD74115H_REG_ADC_CONV_CTRL 0x3BU
 /** Conversion sequence: standby, single or continuous conversion (CONV_SEQ) */

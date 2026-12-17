@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config DAC_AD74115H
+	bool "AD74115H DAC driver"
+	default y
+	depends on DT_HAS_ADI_AD74115H_DAC_ENABLED
+	select MFD
+	select SPI
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_ADI_AD74115H),reset-gpios)
+	help
+	  Enable the DAC driver for the Analog Devices AD74115H software
+	  configurable input/output.

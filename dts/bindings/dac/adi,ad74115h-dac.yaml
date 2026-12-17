@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Analog Devices AD74115H DAC
+
+  Child node of an "adi,ad74115h" node. DAC channel 0 drives the channel
+  output with 14-bit resolution. With the voltage output channel function it
+  sets 0 V to 12 V, with the current output channel function 0 mA to 25 mA.
+
+compatible: "adi,ad74115h-dac"
+
+include: dac-controller.yaml
+
+properties:
+  "#io-channel-cells":
+    const: 1
+
+  adi,dac-current-limit-low:
+    type: boolean
+    description: |
+      When not present, the short-circuit current limit is 32 mA, source or
+      sink, in voltage output and 4 mA sink in current output.
+      When present, the limit is 16 mA, source or sink, in voltage output and
+      1 mA sink in current output.
+
+io-channel-cells:
+  - output

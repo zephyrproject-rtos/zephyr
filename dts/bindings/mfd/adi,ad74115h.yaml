@@ -6,7 +6,7 @@ description: |
 
   The device has a 16-bit ADC and a 14-bit DAC behind one SPI interface. The
   adi,ch-func property selects what the channel does; child nodes expose the
-  functions, e.g. "adi,ad74115h-adc".
+  functions, e.g. "adi,ad74115h-adc" and "adi,ad74115h-dac".
 
   The device samples on the falling SCLK edge; select the matching SPI mode
   with the spi-cpol and spi-cpha properties.
@@ -26,8 +26,12 @@ properties:
     type: int
     required: true
     enum:
+      - 1
+      - 2
       - 3
     description: |
       Channel function, one of the AD74115H_CH_FUNC_* values in
       include/zephyr/dt-bindings/mfd/ad74115h.h. Supported values:
+      1 - Voltage output
+      2 - Current output
       3 - Voltage input
