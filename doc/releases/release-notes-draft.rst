@@ -242,6 +242,11 @@ Libraries / Subsystems
   * The memref API provides reference counted memory allocations that can have several
     simultaneous owners (see :ref:`memref`).
 
+* Modem
+
+  * The cellular modem driver can end the data session on the network side, instead of only
+    terminating PPP, when it hangs up in on-demand mode. See :ref:`cellular-modem`.
+
 * Networking
 
   * ARP: the number of packets queued for an unresolved neighbour is now bounded by

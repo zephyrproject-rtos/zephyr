@@ -80,6 +80,22 @@ enum modem_cellular_state {
 	MODEM_CELLULAR_STATE_POWER_OFF_PULSE,
 	MODEM_CELLULAR_STATE_AWAIT_POWER_OFF,
 	MODEM_CELLULAR_STATE_AWAIT_DIAL,
+	MODEM_CELLULAR_STATE_RUN_END_SESSION_SCRIPT,
+	MODEM_CELLULAR_STATE_RUN_ATTACH_SCRIPT,
+};
+
+/* Steps of the data session end, in order. Each runs a chat script on DLCI1. */
+enum modem_cellular_end_session_step {
+	/* AT+CGACT? reads whether the PDP context of the data call is active */
+	MODEM_CELLULAR_END_SESSION_QUERY,
+	/* AT+CGACT=0,<cid> deactivates it */
+	MODEM_CELLULAR_END_SESSION_DEACTIVATE,
+	/* AT+CGACT? checks that the deactivation took effect */
+	MODEM_CELLULAR_END_SESSION_VERIFY,
+	/* The detach script detaches the modem from the packet domain */
+	MODEM_CELLULAR_END_SESSION_DETACH,
+	/* Nothing left to run */
+	MODEM_CELLULAR_END_SESSION_DONE,
 };
 
 enum modem_cellular_event {
@@ -242,6 +258,16 @@ struct modem_cellular_data {
 	bool restart_requested;
 	/** Set from modem_cellular_restart() until the modem is powered on again. */
 	bool restart_in_progress;
+	/** Step the data session end has reached. */
+	enum modem_cellular_end_session_step end_session_step;
+	/** Set when a suspend arrived while the data session was ending. */
+	bool end_session_power_off;
+	/** Set when the last AT+CGACT? reported the data call's PDP context active. */
+	bool context_active;
+	/** Set once the driver detached the modem from the packet domain; the next dial
+	 * attaches it again first.
+	 */
+	bool detached;
 
 #if defined(CONFIG_MODEM_CELLULAR_STATS)
 	/** Operational statistics, exposed via cellular_get_stats(). */
@@ -294,6 +320,16 @@ struct modem_cellular_config_scripts {
 	const struct modem_chat_script *shutdown;
 	/** Optional script for configuring DLCI channels after opening */
 	const struct modem_chat_script *dlci_setup;
+	/**
+	 * Optional script that detaches the modem from the packet domain, ending the data
+	 * session, when a hang-up ends it. NULL uses a common script sending AT+CGATT=0.
+	 */
+	const struct modem_chat_script *detach;
+	/**
+	 * Optional script that attaches the modem to the packet domain again before the
+	 * first dial that follows a detach. NULL uses a common script sending AT+CGATT=1.
+	 */
+	const struct modem_chat_script *attach;
 };
 
 /**

@@ -206,6 +206,35 @@ DLCI 1 and the application can use sockets normally. Meanwhile,
 periodic chat scripts on DLCI 2 monitor signal quality and
 registration status.
 
+Ending the data session
+-----------------------
+
+Terminating PPP only ends the link between the host and the modem. The
+modem keeps its PDP context active and stays attached to the packet
+domain, so the network keeps the data session open until its own timers
+expire.
+
+With :kconfig:option:`CONFIG_MODEM_CELLULAR_ON_DEMAND_CONNECT`, the
+``MODEM_CELLULAR_HANGUP`` choice selects what a hang-up does once PPP is
+terminated. :kconfig:option:`CONFIG_MODEM_CELLULAR_HANGUP_DEACTIVATE`
+deactivates the PDP context (``AT+CGACT=0,<cid>``) and checks with
+``AT+CGACT?`` that it took effect. LTE modems keep their last PDN
+connection while attached, so when the context stays active the driver
+detaches from the packet domain instead.
+:kconfig:option:`CONFIG_MODEM_CELLULAR_HANGUP_DETACH` detaches without
+trying the deactivation first. Both act when ``AT+CGACT?`` reports the
+context active, or when the query fails and its state is unknown. The
+first dial after a detach attaches again (``AT+CGATT=1``).
+
+When the modem dials the default PDP context itself
+(``zephyr,use-default-pdp-ctx``), the context is the default EPS bearer
+(cid 0). It stays active while the modem is attached and only a detach
+ends it, so both choices detach without querying it first.
+
+The detach and attach use ``AT+CGATT`` unless the vendor configuration
+provides its own ``detach`` and ``attach`` scripts. A failed or timed out
+step does not stop the hang-up.
+
 Shutdown
 ---------
 
