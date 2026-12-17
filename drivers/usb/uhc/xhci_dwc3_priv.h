@@ -73,6 +73,8 @@ struct uhc_dwc3_bulk_urb {
 struct xhci_dev_slot {
 	struct usb_device *udev;
 	bool active;
+	/** Set after bulk -EIO (unplug); suppress recover and new bulk doorbells. */
+	bool bulk_unplug_quiesce;
 	uint8_t root_port;
 	uint8_t port_speed;
 	uint16_t ep0_max_packet;
@@ -85,6 +87,8 @@ struct xhci_dev_slot {
 	struct xhci_ring ep_bulk_rings[32];
 	struct k_sem xfer_sem;
 	struct uhc_transfer *ep0_active_xfer;
+	/** EP0 DATA stage DMA used ep_dma_bounce[XHCI_DCI_DEFAULT_CONTROL]. */
+	bool ep0_used_bounce;
 	struct xhci_td ep0_td;
 	uint64_t ep0_expect_ioc_trb_phys;
 	atomic_t ep0_recover_in_flight;
@@ -158,11 +162,20 @@ struct uhc_dwc3_data {
 	 * potentially stuck command without CRCR Abort (§4.6.1.2).
 	 */
 	bool cmd_ring_fault;
+	/** Depth of xhci_handle_event() (command waiter must drain evt ring). */
+	uint8_t event_dispatch_depth;
+	/** Non-zero during xhci_teardown_slot() (suppress cmd_ring_fault latch). */
+	uint8_t slot_teardown_in_flight;
 	uint32_t cmd_comp_code;
 	uint32_t cmd_slot_id;
 
 	struct k_mutex evt_mutex;
 	struct k_work event_work;
+	/** Deferred root disconnect after CSC (hub downstream unplug glitches). */
+	struct k_work_delayable root_disconnect_work;
+	uint8_t root_disconnect_port;
+	/** PORTSC watches while a root slot stays enabled (phantom link dropouts). */
+	uint16_t root_disconnect_watch_iters;
 	const struct device *dev;
 
 	uint32_t max_scratchpad;

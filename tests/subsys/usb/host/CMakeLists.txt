@@ -18,6 +18,10 @@ target_sources(app PRIVATE
   src/class.c
   src/desc_bounds.c
   src/hub_reset_ownership.c
+  src/hub_irq_recovery.c
+  src/root_disconnect_policy.c
+  src/xhci_root_disconnect_timing.c
+  src/xhci_bulk_unplug_quiesce.c
   src/host_core_policy.c
   src/address_state.c
   src/device_lifetime.c

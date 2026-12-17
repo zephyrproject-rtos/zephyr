@@ -206,6 +206,7 @@ int xhci_wait_cmd_sem(struct uhc_dwc3_data *priv, bool drain_evt_ring);
 void xhci_process_events_nolock(struct uhc_dwc3_data *priv);
 void xhci_process_events(struct uhc_dwc3_data *priv);
 void xhci_event_work_handler(struct k_work *work);
+void xhci_root_disconnect_work_handler(struct k_work *work);
 void uhc_dwc3_isr(const struct device *dev);
 
 int xhci_cancel_ep_xfer(struct uhc_dwc3_data *priv, struct xhci_dev_slot *slot, uint8_t dci,

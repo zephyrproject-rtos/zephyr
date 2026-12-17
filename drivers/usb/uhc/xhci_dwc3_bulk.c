@@ -183,7 +183,51 @@ int xhci_dwc3_bulk_queue_prologue(struct uhc_dwc3_data *priv, struct xhci_dev_sl
 		return -EINVAL;
 	}
 
-	return xhci_bulk_queue_prologue(&ops, dci, ring, (dci & 1U) != 0U);
+	const bool recover_ep =
+		xhci_dwc3_dev_root_link_up(priv, slot) && !xhci_dwc3_bulk_skip_recover(slot);
+
+	return xhci_bulk_queue_prologue(&ops, dci, ring, (dci & 1U) != 0U, recover_ep);
+}
+
+bool xhci_dwc3_dev_root_link_up(const struct uhc_dwc3_data *priv, const struct xhci_dev_slot *slot)
+{
+	uint8_t port;
+	uint32_t portsc;
+
+	if (priv == NULL || slot == NULL) {
+		return true;
+	}
+
+	port = slot->root_port;
+	if (port == 0U || !dwc3_root_port_valid(priv, port)) {
+		return true;
+	}
+
+	portsc = xhci_readl(priv->op_base,
+			    XHCI_OP_PORTSC_BASE + ((uint32_t)port - 1U) * XHCI_PORT_REGS_STRIDE);
+
+	return (portsc & XHCI_PORTSC_CCS) != 0U;
+}
+
+/* Host-core lifecycle bits (subsys/usb/host/usbh_device_lifecycle.h). */
+#define USBH_DEV_LC_DISCONNECTING 0U
+#define USBH_DEV_LC_REMOVED       1U
+
+bool xhci_dwc3_bulk_skip_recover(const struct xhci_dev_slot *slot)
+{
+	const struct usb_device *udev;
+
+	if (slot == NULL || !slot->active || slot->bulk_unplug_quiesce) {
+		return true;
+	}
+
+	udev = slot->udev;
+	if (udev == NULL) {
+		return false;
+	}
+
+	return (atomic_get(&udev->lifecycle) &
+		(BIT(USBH_DEV_LC_DISCONNECTING) | BIT(USBH_DEV_LC_REMOVED))) != 0;
 }
 
 int xhci_dwc3_bulk_recover_ep(struct uhc_dwc3_data *priv, struct xhci_dev_slot *slot, uint8_t dci)
@@ -192,6 +236,18 @@ int xhci_dwc3_bulk_recover_ep(struct uhc_dwc3_data *priv, struct xhci_dev_slot *
 	struct xhci_bulk_hcd_ops ops = dwc3_bulk_ops(priv, slot, &bctx);
 
 	ARG_UNUSED(priv);
+
+	if (slot != NULL && slot->bulk_unplug_quiesce) {
+		return 0;
+	}
+
+	if (xhci_dwc3_bulk_skip_recover(slot)) {
+		return 0;
+	}
+
+	if (!xhci_dwc3_dev_root_link_up(priv, slot)) {
+		return 0;
+	}
 
 	return xhci_bulk_recover_ep(&ops, dci, uhc_dwc3_ep_bulk_ring(slot, dci));
 }
@@ -244,13 +300,26 @@ void xhci_dwc3_bulk_td_giveback(struct uhc_dwc3_data *priv, struct xhci_dev_slot
 	}
 
 	if (br == 0) {
+		slot->bulk_unplug_quiesce = false;
 		xhci_bulk_td_completed(&ops, dci, ring, td, dir_in, br);
 		return;
 	}
 
 	xhci_bulk_abandon_td(ring, td);
 
-	if (br != -EPIPE) {
+	/*
+	 * USB transaction error alone is not physical disconnect. Quiesce new
+	 * bulk submissions only while the slot or device is tearing down.
+	 */
+	if (br == -EIO && xhci_dwc3_bulk_skip_recover(slot)) {
+		slot->bulk_unplug_quiesce = true;
+	}
+
+	/*
+	 * -EIO on unplug is expected; skip bulk EP recover to avoid perturbing
+	 * peer endpoints and upstream hub interrupt traffic.
+	 */
+	if (br != -EPIPE && br != -EIO && !xhci_dwc3_bulk_skip_recover(slot)) {
 		(void)xhci_dwc3_bulk_recover_ep(priv, slot, dci);
 		if (dir_in) {
 			bulk_ensure_peer_out_running(priv, slot, dci);

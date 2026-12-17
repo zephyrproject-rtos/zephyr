@@ -76,6 +76,37 @@ Input Endpoint State (not a quirk bit)
 * **EVIDENCE:** VCK190 ``experiment/xhci-input-ep-state-zero`` dual MSC PASS
   (A=RUNNING and B=0 both OK; production uses 0).
 
+Root PORTSC disconnect debounce
+-------------------------------
+
+Audit (Linux / Zephyr layering)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* **Linux:** Root port CSC updates the *hub driver's* view of link state. A
+  configured device stays enumerated until hub port disconnect processing (or
+  explicit disable-slot) removes it. Downstream MSC unplug does not destroy the
+  root ``usb_device``.
+* **Zephyr (before fix):** ``PORTSC`` CCS=0 posted ``UHC_EVT_DEV_REMOVED``, which
+  called ``usbh_device_disconnect_root_port()`` and tore down the whole tree.
+* **Wrong mitigation:** EP0 ``GET_STATUS`` probes during CCS=0 fail with
+  transaction errors and triggered EP0 recover storms without vetoing removal.
+
+Policy (after fix)
+~~~~~~~~~~~~~~~~~~
+
+* **HCD:** After CCS debounce, do **not** post ``UHC_EVT_DEV_REMOVED`` while the
+  root xHCI slot is still enabled and bound to a ``usb_device``; poll ``PORTSC``
+  until CCS returns or a capped watchdog (30 s) expires.
+* **Host (PR2):** Port-routed events from ``usb-host-pr-2-host-core`` —
+  ``usbh_device_handle_root_removed()`` skips teardown while descendants remain;
+  duplicate root CSC connect is ignored when the port is already configured.
+* **Hub:** Port debounce and nested-hub topology checks in ``usbh_hub``.
+
+* **STATUS:** Short CCS debounce, **400 ms** defer, **3 s** initial CCS watch,
+  then bound-slot link watch. Bulk unplug skips endpoint recover on ``-EIO``.
+* **SYMPTOM:** MSC unplug behind nested hubs removed L1/L2 and re-enumerated.
+* **CAUSE:** Integrated DWC3 root ``PORTSC`` CCS glitches on downstream activity.
+
 Software resource limits
 ------------------------
 

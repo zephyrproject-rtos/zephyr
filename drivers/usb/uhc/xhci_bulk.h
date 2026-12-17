@@ -55,7 +55,7 @@ int xhci_bulk_recover_ep(const struct xhci_bulk_hcd_ops *ops, uint8_t dci, struc
  * endpoint if HALTED/ERROR/STOPPED.
  */
 int xhci_bulk_queue_prologue(const struct xhci_bulk_hcd_ops *ops, uint8_t dci,
-			     struct xhci_ring *ring, bool bulk_in);
+			     struct xhci_ring *ring, bool bulk_in, bool recover_ep);
 
 bool xhci_bulk_event_is_interior(const struct xhci_td *td, uint64_t evt_trb_ptr, uint32_t cc,
 				 uint64_t ioc_trb_phys);
