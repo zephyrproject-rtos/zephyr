@@ -133,7 +133,7 @@ static DEVICE_API(bbram, bbram_emul_driver_api) = {
 	static struct bbram_emul_data bbram_emul_data_##inst = {                                   \
 		.data = bbram_emul_mem_##inst,                                                     \
 	};                                                                                         \
-	static struct bbram_emul_config bbram_emul_config_##inst = {                               \
+	static const struct bbram_emul_config bbram_emul_config_##inst = {                         \
 		.size = DT_INST_PROP(inst, size),                                                  \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(inst, NULL, NULL, &bbram_emul_data_##inst,                           \
