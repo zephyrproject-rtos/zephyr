@@ -1354,7 +1354,8 @@ static int udc_sam_enable(const struct device *dev)
 	 */
 	k_usleep(10);
 
-	if (config->speed_idx == UDC_BUS_SPEED_FS) {
+	if (config->speed_idx == UDC_BUS_SPEED_FS ||
+	    !IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED)) {
 		/* Force Full-Speed */
 		udphs_speed_mode(udphs, SPEED_FORCE_FULL);
 	} else {
@@ -1508,7 +1509,8 @@ static int udc_sam_driver_preinit(const struct device *dev)
 	if (config->vbus_gpio.port) {
 		data->caps.can_detect_vbus = true;
 	}
-	if (config->speed_idx == UDC_BUS_SPEED_HS) {
+	if (config->speed_idx == UDC_BUS_SPEED_HS &&
+	    IS_ENABLED(CONFIG_UDC_DRIVER_HIGH_SPEED_SUPPORT_ENABLED)) {
 		data->caps.hs = true;
 	}
 
