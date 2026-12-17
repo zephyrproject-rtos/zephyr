@@ -1507,6 +1507,58 @@ class TestPlan:
 
         return instance.status not in do_not_process
 
+    def report_plan_stats(self) -> None:
+        """Log how many configurations the runner would build and run."""
+        statuses = collections.Counter(i.status for i in self.instances.values())
+        logger.info(
+            f"{len(self.testsuites)} test scenarios ({len(self.instances)} configurations)"
+            f" selected, {statuses[TwisterStatus.FILTER]} configurations filtered,"
+            f" {statuses[TwisterStatus.SKIP]} skipped, {statuses[TwisterStatus.ERROR]} errored."
+        )
+
+        built = run = built_only = cases = runtime_filter = 0
+        platforms = set()
+        for instance in self.instances.values():
+            if (
+                instance.status == TwisterStatus.FILTER
+                or not self._should_instance_be_processed(instance)
+            ):
+                continue
+
+            will_run = instance.run and not (self.options.build_only or self.options.cmake_only)
+            if will_run:
+                # The runner also needs a usable handler, e.g. an installed simulator.
+                instance.setup_handler(self.env)
+                will_run = instance.handler.ready
+            will_build = instance.testsuite.build and not (self.options.test_only and instance.run)
+            if not (will_build or will_run):
+                continue
+
+            platforms.add(instance.platform.name)
+            if will_run:
+                run += 1
+                cases += len(instance.testcases)
+            if will_build:
+                built += 1
+                built_only += not will_run
+                runtime_filter += bool(instance.testsuite.filter)
+
+        if self.options.cmake_only:
+            logger.info(
+                f"{built} test configurations would be configured (CMake only)"
+                f" on {len(platforms)} platforms."
+            )
+        else:
+            logger.info(
+                f"{built} test configurations would be built ({built_only} only built) and"
+                f" {run} run ({cases} test cases) on {len(platforms)} platforms."
+            )
+        if runtime_filter:
+            logger.info(
+                f"{runtime_filter} of these configurations have a filter expression evaluated"
+                " at build time and may still be filtered."
+            )
+
     def _find_required_instance(
             self, required_app: RequiredApplication, instance: TestInstance
     ) -> TestInstance | None:

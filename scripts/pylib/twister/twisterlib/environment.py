@@ -923,7 +923,8 @@ structure in the main Zephyr tree: boards/<vendor>/<board_name>/""")
         help="""Create the filtered list of test cases, but don't actually
         run them. Useful if you're just interested in the test plan
         generated for every run and saved in the specified output
-        directory (testplan.json).
+        directory (testplan.json). Prints how many test configurations
+        would be built and run.
         """)
 
     parser.add_argument("extra_test_args", nargs=argparse.REMAINDER,
