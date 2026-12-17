@@ -304,7 +304,7 @@ static inline uint32_t xhci_input_ctx_ep0_offset(uint32_t ctx_bytes)
 
 /*
  * Input Context (xHCI §6.2.5): Input Control + Slot + EP1..31 contexts.
- * 64-byte entry mode requires 2112 bytes (per xHCI 1.2 maximum Input Context size).
+ * 64-byte entry mode requires 2112 bytes (Linux xhci-mem.c uses the same).
  */
 #define XHCI_INPUT_CONTEXT_BYTES_MAX 2112U
 

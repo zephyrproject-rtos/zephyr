@@ -186,7 +186,7 @@ int xhci_bulk_recover_ep(const struct xhci_bulk_hcd_ops *ops, uint8_t dci, struc
 }
 
 int xhci_bulk_queue_prologue(const struct xhci_bulk_hcd_ops *ops, uint8_t dci,
-			     struct xhci_ring *ring, bool bulk_in)
+			     struct xhci_ring *ring, bool bulk_in, bool recover_ep)
 {
 	int ret;
 
@@ -206,9 +206,11 @@ int xhci_bulk_queue_prologue(const struct xhci_bulk_hcd_ops *ops, uint8_t dci,
 
 	ring->enqueue = ring->dequeue;
 
-	ret = xhci_bulk_recover_ep(ops, dci, ring);
-	if (ret != 0) {
-		return ret;
+	if (recover_ep) {
+		ret = xhci_bulk_recover_ep(ops, dci, ring);
+		if (ret != 0) {
+			return ret;
+		}
 	}
 
 	ring->enqueue = ring->dequeue;

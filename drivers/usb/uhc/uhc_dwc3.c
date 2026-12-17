@@ -228,6 +228,8 @@ static int uhc_dwc3_init(const struct device *dev)
 	k_sem_init(&priv->cmd_sem, 0, 1);
 	k_mutex_init(&priv->evt_mutex);
 	k_work_init(&priv->event_work, xhci_event_work_handler);
+	k_work_init_delayable(&priv->root_disconnect_work, xhci_root_disconnect_work_handler);
+	priv->root_disconnect_port = 0U;
 
 	DEVICE_MMIO_NAMED_MAP(dev, core, K_MEM_CACHE_NONE);
 	if (cfg->usb2_wrapper_present) {
@@ -478,10 +480,22 @@ static int uhc_dwc3_ep0_enqueue(const struct device *dev, struct uhc_transfer *c
 		return 0;
 	}
 
-	/* Control transfer: Setup → [Data] → Status */
-	/* IN data stage: discard stale cache lines before the device DMAs in. */
-	if (has_data && xfer->buf && dir_in) {
-		dwc3_dma_invalidate(xfer->buf->data, wLength);
+	void *ep0_data_dma = (has_data && xfer->buf) ? xfer->buf->data : NULL;
+	uint32_t ep0_cache_span = wLength;
+
+	slot->ep0_used_bounce = false;
+
+	if (has_data && xfer->buf && !xhci_dma_buf_cache_safe(xfer->buf->data, wLength)) {
+		size_t line = dwc3_dma_cache_line_size();
+		size_t need = (line > 1U) ? ROUND_UP(wLength, line) : (size_t)wLength;
+
+		if (need > XHCI_EP_DMA_BOUNCE_SIZE) {
+			LOG_ERR("EP0: buffer %p len=%u not DMA cache-safe and exceeds bounce",
+				xfer->buf->data, (unsigned int)wLength);
+			xfer->err = -EINVAL;
+			uhc_xfer_return(dev, xfer, xfer->err);
+			return 0;
+		}
 	}
 
 	xhci_ring_link_trb_begin_td(ring);
@@ -527,7 +541,21 @@ static int uhc_dwc3_ep0_enqueue(const struct device *dev, struct uhc_transfer *c
 
 	if (has_data && xfer->buf) {
 		unsigned int pcs_data;
-		uint64_t buf_phys = xhci_dma_addr(xfer->buf->data);
+		uint64_t buf_phys;
+
+		if (!xhci_dma_buf_cache_safe(xfer->buf->data, wLength)) {
+			size_t line = dwc3_dma_cache_line_size();
+			size_t need = (line > 1U) ? ROUND_UP(wLength, line) : (size_t)wLength;
+
+			ep0_data_dma = slot->ep_dma_bounce[XHCI_DCI_DEFAULT_CONTROL];
+			ep0_cache_span = (uint32_t)need;
+			slot->ep0_used_bounce = true;
+			if (!dir_in) {
+				memcpy(ep0_data_dma, xfer->buf->data, wLength);
+			}
+		}
+
+		buf_phys = xhci_dma_addr(ep0_data_dma);
 
 		trb_data = xhci_ring_enqueue(ring, &pcs_data);
 		trb_data->param_lo = (uint32_t)buf_phys;
@@ -556,7 +584,18 @@ static int uhc_dwc3_ep0_enqueue(const struct device *dev, struct uhc_transfer *c
 	xhci_ring_td_link_chain_continue(ring);
 
 	if (has_data && xfer->buf && !dir_in) {
-		dwc3_dma_flush(xfer->buf->data, wLength);
+		dwc3_dma_flush_aligned(ep0_data_dma, ep0_cache_span);
+	}
+
+	if (has_data && xfer->buf && dir_in) {
+		size_t span = ep0_cache_span;
+
+		if (!slot->ep0_used_bounce) {
+			size_t line = dwc3_dma_cache_line_size();
+
+			span = (line > 1U) ? ROUND_UP(wLength, line) : (size_t)wLength;
+		}
+		dwc3_dma_prep_rx_aligned(ep0_data_dma, span);
 	}
 
 	/* TRBs + link TRB must reach RAM before EP doorbell (cf. xhci_send_command). */
@@ -614,10 +653,21 @@ static int uhc_dwc3_ep0_enqueue(const struct device *dev, struct uhc_transfer *c
 		if (xfer->buf && dir_in && slot->xfer_result == 0) {
 			uint32_t lenfield = slot->xfer_length & 0xffffffU;
 			/* Spec residual only (xHCI Event TRB length = bytes not transferred). */
-			uint32_t got = xhci_in_bytes_from_event(wLength, lenfield,
-								slot->xfer_comp_code);
+			uint32_t got =
+				xhci_in_bytes_from_event(wLength, lenfield, slot->xfer_comp_code);
+			void *in_dma =
+				slot->ep0_used_bounce
+					? (void *)slot->ep_dma_bounce[XHCI_DCI_DEFAULT_CONTROL]
+					: xfer->buf->data;
+			size_t line = dwc3_dma_cache_line_size();
+			size_t inv_span = slot->ep0_used_bounce
+						  ? (size_t)ep0_cache_span
+						  : ((line > 1U) ? ROUND_UP(got, line) : got);
 
-			dwc3_dma_invalidate(xfer->buf->data, got);
+			dwc3_dma_invalidate_aligned(in_dma, inv_span);
+			if (slot->ep0_used_bounce) {
+				memcpy(xfer->buf->data, in_dma, got);
+			}
 			net_buf_add(xfer->buf, got);
 		}
 	}
@@ -726,6 +776,18 @@ static int uhc_dwc3_bulk_enqueue(const struct device *dev, struct uhc_transfer *
 		return 0;
 	}
 
+	if (slot->bulk_unplug_quiesce) {
+		xfer->err = -ENODEV;
+		uhc_xfer_return(dev, xfer, xfer->err);
+		return 0;
+	}
+
+	if (!xhci_dwc3_dev_root_link_up(priv, slot)) {
+		xfer->err = -ENODEV;
+		uhc_xfer_return(dev, xfer, xfer->err);
+		return 0;
+	}
+
 	if (xhci_dwc3_bulk_queue_prologue(priv, slot, dci) != 0) {
 		LOG_ERR("bulk DCI%u: queue prologue failed (ep=0x%02x)", (unsigned int)dci,
 			xfer->ep);
@@ -741,6 +803,12 @@ static int uhc_dwc3_bulk_enqueue(const struct device *dev, struct uhc_transfer *
 				       (unsigned int)dci, xfer->ep, ep_st);
 
 		if (ep_st == XHCI_EP_CTX_EP_STATE_STOPPED) {
+			if (xhci_dwc3_bulk_skip_recover(slot)) {
+				xfer->err = -ENODEV;
+				uhc_xfer_return(dev, xfer, xfer->err);
+				return 0;
+			}
+
 			/*
 			 * xHCI §4.9.2: after Set TR Dequeue the endpoint stays
 			 * Stopped until the next doorbell — that is expected.
@@ -1144,7 +1212,9 @@ int xhci_cancel_ep_xfer(struct uhc_dwc3_data *priv, struct xhci_dev_slot *slot, 
 		slot->bulk_expect_ioc_trb_phys[dci] = 0ULL;
 		slot->bulk_td_trb_count[dci] = 0U;
 		xhci_dwc3_bulk_sync_ring_from_hw(priv, slot, dci);
-		(void)xhci_dwc3_bulk_recover_ep(priv, slot, dci);
+		if (err != -ECONNRESET && !xhci_dwc3_bulk_skip_recover(slot)) {
+			(void)xhci_dwc3_bulk_recover_ep(priv, slot, dci);
+		}
 		xhci_bulk_giveback_urb(priv, slot, dci, err, 0, 0);
 	}
 

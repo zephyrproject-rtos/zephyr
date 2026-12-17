@@ -51,6 +51,10 @@ int xhci_dwc3_bulk_queue_prologue(struct uhc_dwc3_data *priv, struct xhci_dev_sl
 				  uint8_t dci);
 int xhci_dwc3_bulk_abort_td(struct uhc_dwc3_data *priv, struct xhci_dev_slot *slot, uint8_t dci);
 
+bool xhci_dwc3_bulk_skip_recover(const struct xhci_dev_slot *slot);
+
+bool xhci_dwc3_dev_root_link_up(const struct uhc_dwc3_data *priv, const struct xhci_dev_slot *slot);
+
 int xhci_dwc3_bulk_recover_ep(struct uhc_dwc3_data *priv, struct xhci_dev_slot *slot, uint8_t dci);
 
 void xhci_dwc3_bulk_td_giveback(struct uhc_dwc3_data *priv, struct xhci_dev_slot *slot, uint8_t dci,

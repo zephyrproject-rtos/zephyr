@@ -159,8 +159,8 @@ void xhci_bulk_giveback_urb(struct uhc_dwc3_data *priv, struct xhci_dev_slot *sl
 				xfer->err = -EIO;
 			} else if (urb->used_bounce) {
 				size_t line = dwc3_dma_cache_line_size();
-				size_t span = (line > 1U) ? ROUND_UP(td_prog_len, line)
-							   : td_prog_len;
+				size_t span =
+					(line > 1U) ? ROUND_UP(td_prog_len, line) : td_prog_len;
 
 				if (span > XHCI_EP_DMA_BOUNCE_SIZE) {
 					span = XHCI_EP_DMA_BOUNCE_SIZE;
@@ -342,9 +342,100 @@ enum uhc_event_type xhci_connect_event_capped(const struct uhc_dwc3_data *priv, 
 	return ev;
 }
 
+/*
+ * Downstream hub port disconnect can momentarily clear root PORTSC CCS on
+ * integrated DWC3 (VCK190). Do not post UHC_EVT_DEV_REMOVED until CCS stays 0.
+ */
+#define XHCI_ROOT_DISCONNECT_DEBOUNCE_US  2000U
+#define XHCI_ROOT_DISCONNECT_DEBOUNCE_MAX 8U
+#define XHCI_ROOT_DISCONNECT_DEFER_MS     400
+static bool xhci_root_port_disconnect_stable(struct uhc_dwc3_data *priv, uint8_t port_id)
+{
+	const uint32_t poff =
+		XHCI_OP_PORTSC_BASE + ((uint32_t)port_id - 1U) * XHCI_PORT_REGS_STRIDE;
+
+	for (unsigned int i = 0U; i < XHCI_ROOT_DISCONNECT_DEBOUNCE_MAX; i++) {
+		uint32_t sc = xhci_readl(priv->op_base, poff);
+
+		if (sc & XHCI_PORTSC_CCS) {
+			return false;
+		}
+		k_busy_wait(XHCI_ROOT_DISCONNECT_DEBOUNCE_US);
+	}
+
+	return true;
+}
+
+void xhci_root_disconnect_work_handler(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct uhc_dwc3_data *priv =
+		CONTAINER_OF(dwork, struct uhc_dwc3_data, root_disconnect_work);
+	uint8_t port_id;
+	const uint32_t poff = XHCI_OP_PORTSC_BASE;
+
+	if (priv == NULL || priv->dev == NULL) {
+		return;
+	}
+
+	(void)k_mutex_lock(&priv->evt_mutex, K_FOREVER);
+	port_id = priv->root_disconnect_port;
+
+	if (port_id == 0U || (uint32_t)port_id > priv->max_ports) {
+		priv->root_disconnect_port = 0U;
+		(void)k_mutex_unlock(&priv->evt_mutex);
+		return;
+	}
+
+	(void)k_mutex_unlock(&priv->evt_mutex);
+
+	{
+		const uint32_t port_off = poff + ((uint32_t)port_id - 1U) * XHCI_PORT_REGS_STRIDE;
+		uint32_t portsc = xhci_readl(priv->op_base, port_off);
+
+		if (portsc & XHCI_PORTSC_CCS) {
+			LOG_INF("xHCI: port %u root disconnect cancelled (CCS returned)", port_id);
+			(void)k_mutex_lock(&priv->evt_mutex, K_FOREVER);
+			priv->root_disconnect_port = 0U;
+			priv->root_disconnect_watch_iters = 0U;
+			(void)k_mutex_unlock(&priv->evt_mutex);
+			return;
+		}
+	}
+
+	(void)k_mutex_lock(&priv->evt_mutex, K_FOREVER);
+
+	if (!xhci_root_port_disconnect_stable(priv, port_id)) {
+		LOG_DBG("xHCI: port %u deferred disconnect debounced", port_id);
+		priv->root_disconnect_port = 0U;
+		priv->root_disconnect_watch_iters = 0U;
+		(void)k_mutex_unlock(&priv->evt_mutex);
+		return;
+	}
+
+	priv->root_disconnect_watch_iters = 0U;
+	priv->root_disconnect_port = 0U;
+
+	if (dwc3_root_port_valid(priv, port_id)) {
+		priv->root_ports[port_id].connect_submitted = false;
+		priv->root_ports[port_id].port_speed = 0U;
+	}
+	LOG_DBG("xHCI: device disconnected port %u (deferred)", port_id);
+	(void)k_mutex_unlock(&priv->evt_mutex);
+	(void)uhc_submit_event_port(priv->dev, UHC_EVT_DEV_REMOVED, 0, port_id);
+}
+
 static void xhci_root_port_csc_notify(struct uhc_dwc3_data *priv, uint8_t port_id, uint32_t portsc)
 {
 	if (portsc & XHCI_PORTSC_CCS) {
+		if (priv->root_disconnect_port == port_id) {
+			(void)k_work_cancel_delayable(&priv->root_disconnect_work);
+			priv->root_disconnect_port = 0U;
+			priv->root_disconnect_watch_iters = 0U;
+			LOG_DBG("xHCI: port %u connect CSC — cancelled deferred root disconnect",
+				port_id);
+		}
+
 		if (dwc3_root_port_valid(priv, port_id) &&
 		    priv->root_ports[port_id].connect_submitted) {
 			if (priv->root_ports[port_id].udev != NULL) {
@@ -367,17 +458,24 @@ static void xhci_root_port_csc_notify(struct uhc_dwc3_data *priv, uint8_t port_i
 		return;
 	}
 
-	if (dwc3_root_port_valid(priv, port_id)) {
-		priv->root_ports[port_id].connect_submitted = false;
-		priv->root_ports[port_id].port_speed = 0U;
+	if (!xhci_root_port_disconnect_stable(priv, port_id)) {
+		LOG_DBG("xHCI: port %u CSC disconnect debounced (CCS returned — hub still up)",
+			port_id);
+		return;
 	}
-	LOG_DBG("xHCI: device disconnected port %u", port_id);
-	(void)uhc_submit_event_port(priv->dev, UHC_EVT_DEV_REMOVED, 0, port_id);
+
+	priv->root_disconnect_port = port_id;
+	priv->root_disconnect_watch_iters = 0U;
+	(void)k_work_reschedule(&priv->root_disconnect_work, K_MSEC(XHCI_ROOT_DISCONNECT_DEFER_MS));
+	LOG_DBG("xHCI: port %u CSC disconnect — root removal deferred %u ms", port_id,
+		(unsigned int)XHCI_ROOT_DISCONNECT_DEFER_MS);
 }
 
 void xhci_handle_event(struct uhc_dwc3_data *priv, struct xhci_trb *evt)
 {
 	uint32_t type = XHCI_TRB_FIELD_TO_TYPE(evt->control);
+
+	priv->event_dispatch_depth++;
 
 	switch (type) {
 	case XHCI_TRB_COMMAND_COMPLETION: {
@@ -670,6 +768,10 @@ void xhci_handle_event(struct uhc_dwc3_data *priv, struct xhci_trb *evt)
 		LOG_WRN("xHCI: unhandled event type %u", type);
 		break;
 	}
+
+	if (priv->event_dispatch_depth > 0U) {
+		priv->event_dispatch_depth--;
+	}
 }
 
 /*
@@ -733,8 +835,13 @@ int xhci_wait_cmd_sem(struct uhc_dwc3_data *priv, bool drain_evt_ring)
 			 * reinit (xhci_reset + xhci_setup). CRCR Command Abort (§4.6.1.2)
 			 * is not implemented; a timed-out command may still occupy the HC
 			 * command ring. xhci_setup() alone is only reached after HCRST.
+			 *
+			 * Skip the fault latch during slot teardown so other devices and
+			 * the root hub can still be disabled after a slow Disable Slot.
 			 */
-			priv->cmd_ring_fault = true;
+			if (priv->slot_teardown_in_flight == 0U) {
+				priv->cmd_ring_fault = true;
+			}
 			return -ETIMEDOUT;
 		}
 		if (drain_evt_ring) {
