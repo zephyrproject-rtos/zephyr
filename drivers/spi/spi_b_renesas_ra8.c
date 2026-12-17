@@ -128,7 +128,8 @@ static void ra_spi_peripheral_transfer_done(const struct device *dev)
 
 	if (data->ctx.rx_buf != NULL && data->ctx.tx_buf != NULL) {
 		data->ctx.recv_frames = MIN(spi_context_total_tx_len(&data->ctx),
-					    spi_context_total_rx_len(&data->ctx));
+					    spi_context_total_rx_len(&data->ctx)) /
+					data->dfs;
 	} else if (data->ctx.tx_buf == NULL) {
 		/* RX-only */
 		data->ctx.recv_frames = data->data_len;
@@ -395,18 +396,19 @@ static int transceive(const struct device *dev, const struct spi_config *config,
 	spi_bit_width_t spi_width =
 		(spi_bit_width_t)(SPI_WORD_SIZE_GET(data->ctx.config->operation) - 1);
 
+	/* The total lengths are in bytes, data_len is in frames. */
 	if (data->ctx.rx_len == 0) {
 		data->data_len = spi_context_is_peripheral(&data->ctx)
-					 ? spi_context_total_tx_len(&data->ctx)
+					 ? spi_context_total_tx_len(&data->ctx) / data->dfs
 					 : data->ctx.tx_len;
 	} else if (data->ctx.tx_len == 0) {
 		data->data_len = spi_context_is_peripheral(&data->ctx)
-					 ? spi_context_total_rx_len(&data->ctx)
+					 ? spi_context_total_rx_len(&data->ctx) / data->dfs
 					 : data->ctx.rx_len;
 	} else {
 		data->data_len = spi_context_is_peripheral(&data->ctx)
 					 ? MAX(spi_context_total_tx_len(&data->ctx),
-					       spi_context_total_rx_len(&data->ctx))
+					       spi_context_total_rx_len(&data->ctx)) / data->dfs
 					 : MIN(data->ctx.tx_len, data->ctx.rx_len);
 	}
 
@@ -656,10 +658,10 @@ static void ra_spi_tei_isr(const struct device *dev)
 	struct ra_spi_data *data = dev->data;
 
 	if (data->spi.rx_count == data->spi.count) {
-		spi_context_update_rx(&data->ctx, 1, data->data_len);
+		spi_context_update_rx(&data->ctx, data->dfs, data->data_len);
 	}
 	if (data->spi.tx_count == data->spi.count) {
-		spi_context_update_tx(&data->ctx, 1, data->data_len);
+		spi_context_update_tx(&data->ctx, data->dfs, data->data_len);
 	}
 	if (ra_spi_b_transfer_ongoing(data)) {
 		R_ICU->IELSR_b[data->fsp_config.tei_irq].IR = 0U;
