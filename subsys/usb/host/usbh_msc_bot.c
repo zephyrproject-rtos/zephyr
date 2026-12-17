@@ -292,8 +292,8 @@ static int msc_bulk_out_cb(struct usb_device *const udev, struct uhc_transfer *c
 	} else if (xfer->err == -EPIPE) {
 		LOG_DBG("msc_bot_out: STALL (-EPIPE) phase=device protocol");
 	} else if (IS_ENABLED(CONFIG_USBH_MSC_FLOW_LOG)) {
-		LOG_INF("msc_flow: bulk OUT completion " USBH_MSC_ERR_FMT,
-			USBH_MSC_ERR_ARG(xfer->err));
+		USBH_MSC_FLOW_INF("msc_flow: bulk OUT completion " USBH_MSC_ERR_FMT,
+				  USBH_MSC_ERR_ARG(xfer->err));
 	} else {
 		LOG_WRN("msc_bot_out: err=%d", xfer->err);
 	}
@@ -997,16 +997,17 @@ static int msc_bbb_command_with_cbw(struct usb_device *udev, const struct usbh_m
 		/*
 		 * STATUS (bulk IN CSW). Variable-length DATA-IN leaves residue in CSW (USB Mass
 		 * Storage Bulk-Only specification, section 5.2).
-		 * -EPIPE on CSW: first stall -> CLEAR_FEATURE(HALT) + one CSW retry; second stall in
-		 * the same BOT round -> @ref usbh_msc_bot_reset (optional @a uhc_host for host bulk
-		 * steady-state restore) + full CBW re-issue.
+		 * -EPIPE on CSW: first stall -> CLEAR_FEATURE(HALT) + one CSW retry; second stall
+		 * in the same BOT round -> @ref usbh_msc_bot_reset (optional @a uhc_host for host
+		 * bulk steady-state restore) + full CBW re-issue.
 		 */
 		retry_full_cbw = false;
 		ret = msc_bbb_csw_in(udev, msc, phase, data_in_out, uhc_host, &in_csw,
 				     &stale_full_cbw_retries, &retry_full_cbw, bot);
 		if (retry_full_cbw) {
 			if (msc_bbb_cbw_is_write(cbw)) {
-				LOG_ERR("msc_bbb(%s): skip full CBW retry after uncertain WRITE completion",
+				LOG_ERR("msc_bbb(%s): skip full CBW retry after uncertain WRITE "
+					"completion",
 					phase);
 				return -EIO;
 			}
@@ -1023,11 +1024,12 @@ static int msc_bbb_command_with_cbw(struct usb_device *udev, const struct usbh_m
 		if (ret == USBH_MSC_BOT_ERR_CSW_PHASE_ERROR && uhc_host != NULL &&
 		    stale_full_cbw_retries + 1U < MSC_BBB_STALE_CSW_FULL_CBW_RETRIES) {
 			if (msc_bbb_cbw_is_write(cbw)) {
-				LOG_ERR("msc_bbb(%s): CSW PHASE_ERR on WRITE, no full CBW replay", phase);
+				LOG_ERR("msc_bbb(%s): CSW PHASE_ERR on WRITE, no full CBW replay",
+					phase);
 				return ret;
 			}
-			LOG_WRN("msc_bbb(%s): CSW PHASE_ERR — BOT reset + full CBW retry (%u/%u)", phase,
-				stale_full_cbw_retries + 1U,
+			LOG_WRN("msc_bbb(%s): CSW PHASE_ERR — BOT reset + full CBW retry (%u/%u)",
+				phase, stale_full_cbw_retries + 1U,
 				(unsigned int)MSC_BBB_STALE_CSW_FULL_CBW_RETRIES);
 			usbh_msc_bot_reset(udev, uhc_host);
 			stale_full_cbw_retries++;
