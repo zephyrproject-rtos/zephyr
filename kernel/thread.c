@@ -1144,6 +1144,9 @@ void z_init_thread_base(struct _thread_base *thread_base, int priority,
 	thread_base->prio = priority;
 
 	thread_base->sched_locked = 0U;
+#ifdef CONFIG_SCHED_CBS
+	thread_base->cbs = (struct z_cbs_account){0};
+#endif
 
 	z_smp_thread_base_init(thread_base);
 
@@ -1606,6 +1609,9 @@ void k_thread_abort_cleanup_check_reuse(struct k_thread *thread)
 void z_dummy_thread_init(struct k_thread *dummy_thread)
 {
 	dummy_thread->base.thread_state = _THREAD_DUMMY;
+#ifdef CONFIG_SCHED_CBS
+	dummy_thread->base.cbs = (struct z_cbs_account){0};
+#endif
 #ifdef CONFIG_SCHED_CPU_MASK
 	dummy_thread->base.cpu_mask = -1;
 #endif /* CONFIG_SCHED_CPU_MASK */

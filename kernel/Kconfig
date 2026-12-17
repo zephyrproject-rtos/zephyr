@@ -147,6 +147,19 @@ config SCHED_DEADLINE
 	  single priority will choose the next expiring deadline and
 	  not simply the least recently added thread.
 
+config SCHED_CBS
+	bool "Soft constant bandwidth servers [EXPERIMENTAL]"
+	depends on SCHED_DEADLINE && MULTITHREADING && !SMP
+	depends on X86_64 && USE_SWITCH && SYS_CLOCK_EXISTS
+	depends on TIMER_HAS_64BIT_CYCLE_COUNTER
+	depends on !SYSTEM_CLOCK_HW_CYCLES_PER_SEC_RUNTIME_UPDATE
+	select EXPERIMENTAL
+	help
+	  Enable internal per-thread CPU reservations on uniprocessor x86-64.
+	  Ordinary threads take precedence at equal static priority. Reserved
+	  threads use absolute 64-bit deadlines and charge interrupt time.
+	  Budget enforcement is tick-granular. There is no admission control.
+
 config MAIN_STACK_SIZE
 	int "Size of stack for initialization and main thread"
 	default 2048 if COVERAGE_GCOV

@@ -89,6 +89,24 @@ static ALWAYS_INLINE int32_t z_sched_prio_cmp(struct k_thread *thread_1, struct 
 	}
 
 #ifdef CONFIG_SCHED_DEADLINE
+#ifdef CONFIG_SCHED_CBS
+	/* Keep the two clock domains separate. Mixing pairwise 32-bit and
+	 * 64-bit comparisons would break transitivity across a wrap.
+	 * Blocked reservations are inactive and retain normal wait ordering.
+	 */
+	const struct z_cbs_account *a = &thread_1->base.cbs;
+	const struct z_cbs_account *b = &thread_2->base.cbs;
+
+	if (a->active != b->active) {
+		return a->active ? -1 : 1;
+	}
+	if (a->active) {
+		if (a->deadline == b->deadline) {
+			return 0;
+		}
+		return a->deadline < b->deadline ? 1 : -1;
+	}
+#endif
 	/* If we assume all deadlines live within the same "half" of
 	 * the 32 bit modulus space (this is a documented API rule),
 	 * then the latest deadline in the queue minus the earliest is

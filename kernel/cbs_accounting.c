@@ -5,7 +5,6 @@
  */
 
 #include <cbs_accounting.h>
-#include <limits.h>
 
 bool z_cbs_init(struct z_cbs_account *s, uint32_t budget, uint32_t period)
 {
@@ -112,21 +111,5 @@ bool z_cbs_block(struct z_cbs_account *s, uint64_t now)
 
 	s->active = false;
 	s->last_event = now;
-	return true;
-}
-
-bool z_cbs_deadline_delta(const struct z_cbs_account *s, uint64_t now, uint32_t *delta)
-{
-	if (!s->active || now < s->last_event) {
-		return false;
-	}
-
-	uint64_t distance = s->deadline > now ? s->deadline - now : 0U;
-
-	if (distance > (uint64_t)INT32_MAX / 2U) {
-		return false;
-	}
-
-	*delta = (uint32_t)distance;
 	return true;
 }

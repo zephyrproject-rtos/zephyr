@@ -26,6 +26,10 @@
 #include <metairq.h>
 #include <run_q.h>
 #include <timeslicing.h>
+#ifdef CONFIG_SCHED_CBS
+#include <cbs_accounting.h>
+#include <timeout_q.h>
+#endif
 
 LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 
@@ -98,6 +102,124 @@ static ALWAYS_INLINE void update_cache(int preempt_ok)
 #endif /* CONFIG_SMP */
 }
 
+#ifdef CONFIG_SCHED_CBS
+/* UP only. Dispatch and interrupt return run with interrupts masked.
+ * A single timeout belongs to the CPU, never to a thread object.
+ */
+static struct _timeout cbs_timeout;
+
+int z_cbs_configure(struct k_thread *thread, uint32_t budget, uint32_t period)
+{
+	int ret = -EINVAL;
+
+	Z_SCHED_SPINLOCK {
+		if (thread->base.thread_state != _THREAD_SLEEPING ||
+		    thread->base.prio < 0 || thread->base.cbs.budget != 0U) {
+			ret = -EBUSY;
+		} else if (z_cbs_init(&thread->base.cbs, budget, period)) {
+			ret = 0;
+		}
+	}
+	return ret;
+}
+
+static void cbs_ready(struct k_thread *thread)
+{
+	struct z_cbs_account *s = &thread->base.cbs;
+
+	if (s->budget != 0U && !z_cbs_activate(s, k_cycle_get_64())) {
+		/* Fall back to normal scheduling on accounting failure. */
+		*s = (struct z_cbs_account){0};
+	}
+}
+
+static void cbs_unready(struct k_thread *thread)
+{
+	struct z_cbs_account *s = &thread->base.cbs;
+
+	if (s->active) {
+		if (s->running) {
+			(void)z_try_abort_timeout(&cbs_timeout);
+		}
+		if (!z_cbs_block(s, k_cycle_get_64())) {
+			*s = (struct z_cbs_account){0};
+		}
+	}
+}
+
+static void cbs_expire(struct _timeout *timeout);
+
+static void cbs_arm(const struct z_cbs_account *s)
+{
+	uint64_t ticks = k_cyc_to_ticks_ceil64(s->remaining);
+
+	z_add_timeout(&cbs_timeout, cbs_expire, K_TICKS(ticks));
+}
+
+/* The running thread stays queued on UP. Change its ordering key only
+ * while it is out of the queue, including on delayed expiry.
+ */
+static void cbs_stop(uint64_t now, bool switch_allowed)
+{
+	struct z_cbs_account *s = &_current->base.cbs;
+	struct z_cbs_account next = *s;
+	bool ok = z_cbs_preempt(&next, now);
+
+	if (!ok || next.deadline != s->deadline) {
+		dequeue_thread(_current);
+		*s = ok ? next : (struct z_cbs_account){0};
+		queue_thread(_current);
+		update_cache(switch_allowed);
+	} else {
+		*s = next;
+	}
+}
+
+static void cbs_expire(struct _timeout *timeout)
+{
+	ARG_UNUSED(timeout);
+
+	/* The timeout has been removed. Account and rearm at the outermost
+	 * interrupt return, after sys_clock_announce() has finished. Rearming
+	 * here could fire repeatedly during a delayed multi-tick announcement.
+	 */
+}
+
+static struct k_thread *cbs_switch(void)
+{
+	struct k_thread *next = _kernel.ready_q.cache;
+	/* Preserve a switch already authorized by the scheduler (e.g. yield
+	 * while locked). An expiry without such a switch still respects locks.
+	 */
+	bool switch_allowed = next != _current;
+
+	if (_current->base.cbs.running &&
+	    (next != _current || z_is_inactive_timeout(&cbs_timeout))) {
+		(void)z_try_abort_timeout(&cbs_timeout);
+		cbs_stop(k_cycle_get_64(), switch_allowed);
+		next = _kernel.ready_q.cache;
+	}
+
+	while (next->base.cbs.active && !next->base.cbs.running) {
+		if (z_cbs_dispatch(&next->base.cbs, k_cycle_get_64())) {
+			cbs_arm(&next->base.cbs);
+			break;
+		}
+
+		/* A regressing clock invalidated this reservation. Reinsert it
+		 * as an ordinary thread and account for the actual selection.
+		 */
+		dequeue_thread(next);
+		next->base.cbs = (struct z_cbs_account){0};
+		queue_thread(next);
+		update_cache(switch_allowed);
+		next = _kernel.ready_q.cache;
+	}
+
+	return next;
+}
+#endif /* CONFIG_SCHED_CBS */
+
 static inline void ready_thread(struct k_thread *thread)
 {
 #ifdef CONFIG_KERNEL_COHERENCE
@@ -110,6 +232,9 @@ static inline void ready_thread(struct k_thread *thread)
 	if (!z_is_thread_queued(thread) && z_is_thread_ready(thread)) {
 		SYS_PORT_TRACING_OBJ_FUNC(k_thread, sched_ready, thread);
 
+#ifdef CONFIG_SCHED_CBS
+		cbs_ready(thread);
+#endif
 		queue_thread(thread);
 		update_cache(0);
 
@@ -134,6 +259,9 @@ static void unready_thread(struct k_thread *thread)
 		/* Clear idle CPU coverage before removing the thread from the run queue. */
 		ipi_idle_thread_unreserve(thread);
 		dequeue_thread(thread);
+#ifdef CONFIG_SCHED_CBS
+		cbs_unready(thread);
+#endif
 	}
 	update_cache(thread == _current);
 }
@@ -491,6 +619,8 @@ static ALWAYS_INLINE int swap_switch(unsigned int key, bool release_global_lock)
 
 #ifdef CONFIG_SMP
 	new_thread = z_swap_next_thread();
+#elif defined(CONFIG_SCHED_CBS)
+	new_thread = cbs_switch();
 #else
 	new_thread = _kernel.ready_q.cache;
 #endif
@@ -542,7 +672,11 @@ void *z_get_next_switch_handle(void *interrupted)
 {
 	z_check_stack_sentinel();
 
+#ifdef CONFIG_SCHED_CBS
+	struct k_thread *next = cbs_switch();
+#else
 	struct k_thread *next = _kernel.ready_q.cache;
+#endif
 
 	/*
 	 * Interrupt exits come here whether or not they switch threads. Only
@@ -628,6 +762,9 @@ static void halt_thread(struct k_thread *thread, uint8_t new_state, k_spinlock_k
 			/* Clear idle CPU coverage before removing the thread from the run queue. */
 			ipi_idle_thread_unreserve(thread);
 			dequeue_thread(thread);
+#ifdef CONFIG_SCHED_CBS
+			cbs_unready(thread);
+#endif
 		}
 
 		if (new_state == _THREAD_DEAD) {
@@ -743,6 +880,9 @@ void z_thread_suspend_current(struct k_thread *thread)
 	z_mark_thread_as_suspended(thread);
 	z_metairq_preempted_clear(thread);
 	dequeue_thread(thread);
+#ifdef CONFIG_SCHED_CBS
+	cbs_unready(thread);
+#endif
 	update_cache(1);
 	z_swap_locked(key);
 }

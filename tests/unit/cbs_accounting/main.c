@@ -76,7 +76,6 @@ static void reactivation(void)
 static void boundaries(void)
 {
 	struct z_cbs_account s;
-	uint32_t delta = 99;
 
 	CHECK(!z_cbs_init(&s, 0, 1));
 	CHECK(!z_cbs_init(&s, 2, 1));
@@ -95,14 +94,14 @@ static void boundaries(void)
 	CHECK(z_cbs_dispatch(&s, 0));
 	CHECK(!z_cbs_account_until(&s, UINT64_MAX));
 	CHECK(s.deadline == 1 && s.started == 0 && s.remaining == 1);
+	/* Keep absolute deadlines across the legacy 32-bit cycle boundary. */
 	CHECK(z_cbs_init(&s, 1, UINT32_MAX));
-	CHECK(z_cbs_activate(&s, 0));
-	CHECK(!z_cbs_deadline_delta(&s, 0, &delta));
-	CHECK(delta == 99);
-	CHECK(z_cbs_deadline_delta(&s, UINT32_MAX - 100, &delta));
-	CHECK(delta == 100);
-	CHECK(z_cbs_deadline_delta(&s, UINT32_MAX, &delta));
-	CHECK(delta == 0);
+	CHECK(z_cbs_activate(&s, UINT32_MAX));
+	CHECK(s.deadline == 2ULL * UINT32_MAX);
+	CHECK(z_cbs_dispatch(&s, UINT32_MAX));
+	CHECK(z_cbs_preempt(&s, (uint64_t)UINT32_MAX + 1U));
+	CHECK(s.deadline == 3ULL * UINT32_MAX);
+	CHECK(s.remaining == 1U);
 }
 
 static void exhaustive(void)
@@ -141,7 +140,7 @@ int main(void)
 	reactivation();
 	boundaries();
 	exhaustive();
-	puts("PASS: lifecycle, reactivation, overflow, EDF horizon, 21210 exhaustive cases");
+	puts("PASS: CBS lifecycle, boundaries, and 21210 exhaustive cases");
 	return 0;
 }
 #else
