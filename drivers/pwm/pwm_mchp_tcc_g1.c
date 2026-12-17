@@ -282,7 +282,8 @@ static inline pwm_mchp_polarity_t tcc_get_polarity(void *pwm_reg, uint32_t chann
  * @param pulse PWM pulse width in cycles.
  * @param flags PWM flags (e.g., polarity inversion).
  *
- * @return 0 on success, -EINVAL if the channel is invalid or the period/pulse is out of range.
+ * @return 0 on success, -EINVAL if the channel is invalid, the period/pulse is out of range or
+ *         a full duty cycle is requested at the counter's maximum period.
  */
 static int pwm_mchp_set_cycles(const struct device *pwm_dev, uint32_t channel, uint32_t period,
 			       uint32_t pulse, pwm_flags_t flags)
@@ -290,6 +291,7 @@ static int pwm_mchp_set_cycles(const struct device *pwm_dev, uint32_t channel, u
 	const pwm_mchp_config_t *const mchp_pwm_cfg = pwm_dev->config;
 	pwm_mchp_data_t *mchp_pwm_data = pwm_dev->data;
 	uint32_t top = (BIT(mchp_pwm_cfg->max_bit_width) - 1);
+	uint32_t ccbuf_val = pulse;
 	pwm_mchp_polarity_t requested_polarity = ((flags & PWM_POLARITY_INVERTED) != 0)
 							 ? PWM_MCHP_POLARITY_INVERTED
 							 : PWM_MCHP_POLARITY_NORMAL;
@@ -304,13 +306,22 @@ static int pwm_mchp_set_cycles(const struct device *pwm_dev, uint32_t channel, u
 		return -EINVAL;
 	}
 
+	if ((pulse != 0U) && (pulse >= period) && (period == top)) {
+		LOG_ERR("full duty needs a period below %u", top);
+		return -EINVAL;
+	}
+
 	MCHP_PWM_DATA_LOCK(&mchp_pwm_data->lock);
 
 	if (tcc_get_polarity(mchp_pwm_cfg->regs, channel) != requested_polarity) {
 		tcc_set_polarity(mchp_pwm_cfg->regs, channel, requested_polarity);
 	}
 
-	PWM_REG(mchp_pwm_cfg->regs)->TCC_CCBUF[channel] = TCC_CCBUF_CCBUF(pulse);
+	if ((pulse != 0U) && (pulse >= period)) {
+		ccbuf_val = period + 1U;
+	}
+
+	PWM_REG(mchp_pwm_cfg->regs)->TCC_CCBUF[channel] = TCC_CCBUF_CCBUF(ccbuf_val);
 	PWM_REG(mchp_pwm_cfg->regs)->TCC_PERBUF = TCC_PERBUF_PERBUF(period);
 
 	MCHP_PWM_DATA_UNLOCK(&mchp_pwm_data->lock);
