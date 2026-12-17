@@ -25,6 +25,15 @@
 			min-residency-us = <100000>;
 			exit-latency-us = <1000>;
 		};
+
+		/* Same PM state as state1 with another substate-id, never
+		 * entered as it is not listed in cpu-power-states.
+		 */
+		state3: state3 {
+			compatible = "zephyr,power-state";
+			power-state-name = "suspend-to-idle";
+			substate-id = <1>;
+		};
 	};
 
 	test_soc_state_domain: test_soc_state_domain {
@@ -37,6 +46,19 @@
 	test_dev_soc_state_change: test_dev_soc_state_change {
 		compatible = "test-device-pm";
 		power-domains = <&test_soc_state_domain>;
+		status = "okay";
+	};
+
+	test_substate_domain: test_substate_domain {
+		compatible = "power-domain-soc-state-change";
+		onoff-power-states = <&state3>;
+		#power-domain-cells = <0>;
+		status = "okay";
+	};
+
+	test_dev_substate: test_dev_substate {
+		compatible = "test-device-pm";
+		power-domains = <&test_substate_domain>;
 		status = "okay";
 	};
 };
