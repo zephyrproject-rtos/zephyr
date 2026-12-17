@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+# Disable debug logging
+configdefault LOG_MAX_LEVEL
+	default 3
+
+choice MCUBOOT_UTIL_LOG_LEVEL_CHOICE
+	default MCUBOOT_UTIL_LOG_LEVEL_WRN
+endchoice
+
+source "Kconfig.zephyr"

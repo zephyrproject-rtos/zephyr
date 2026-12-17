@@ -10,4 +10,5 @@ tests:
     integration_platforms:
       - qemu_x86
     extra_configs:
+      - CONFIG_ZBUS_RUNTIME_OBSERVERS_NODE_ALLOC_STATIC=y
       - CONFIG_ZBUS_RUNTIME_OBSERVERS_NODE_POOL_SIZE=6

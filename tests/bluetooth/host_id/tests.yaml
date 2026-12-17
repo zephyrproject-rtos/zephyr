@@ -38,7 +38,8 @@ tests:
   bluetooth.host_id.privacy.rpa_sharing:
     extra_args:
       - CONFIG_BT_PRIVACY=y
-      - CONFIG_BT_SMP=y
+      # Ineffective here: BT_SMP depends on BT_CONN, which no role in this scenario enables.
+      # - CONFIG_BT_SMP=y
       - CONFIG_BT_BROADCASTER=y
       - CONFIG_BT_EXT_ADV=y
       - CONFIG_BT_RPA_SHARING=y

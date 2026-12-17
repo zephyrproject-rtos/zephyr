@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+# UUID utilities need some heap, but MINIMAL_LIBC has none by default.
+configdefault COMMON_LIBC_MALLOC_ARENA_SIZE
+	default 256 if UUID_V5
+
+source "Kconfig.zephyr"

@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# Small, so that a CSR with a long subject does not fit.
+configdefault TLS_CREDENTIALS_SHELL_KEYGEN_CSR_BUF_SIZE
+	default 300
+
+source "Kconfig.zephyr"

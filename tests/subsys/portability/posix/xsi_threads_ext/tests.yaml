@@ -18,7 +18,7 @@ tests:
     toolchain_exclude:
       - zephyr/gnu
       - zephyr/llvm
-    filter: TOOLCHAIN_HAS_NEWLIB == 1
+    filter: CONFIG_NEWLIB_LIBC_SUPPORTED
     extra_configs:
       - CONFIG_NEWLIB_LIBC=y
   portability.posix.xsi_threads_ext.picolibc:

@@ -11,8 +11,9 @@ tests:
       - CONFIG_PSA_WANT_ALG_SHA_1=y
       - CONFIG_UUID_BASE64=y
       - CONFIG_BASE64=y
-      # UUID utilities need some heap, but MINIMAL_LIBC has none by default.
-      - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=256
+      # COMMON_LIBC_MALLOC_ARENA_SIZE is defaulted in Kconfig instead: it is unavailable
+      # with the host libc on native_sim.
+      # - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=256
     platform_exclude:
       - imx95_var_dart/mimx9596/m7
       - imx95_var_dart/mimx9596/a55

@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+# The mock transport keeps every message it is sent
+configdefault MCP_SLAB_LARGE_COUNT
+	default 32
+
+source "Kconfig.zephyr"

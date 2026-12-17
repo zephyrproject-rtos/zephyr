@@ -9,6 +9,7 @@ tests:
   libraries.heap_stats_log: {}
 
   libraries.heap_stats_log.no_thread_name:
+    filter: not CONFIG_THREAD_NAME
     extra_configs:
       - CONFIG_THREAD_NAME=n
 

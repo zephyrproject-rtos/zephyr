@@ -21,12 +21,14 @@ common:
 tests:
   # Minimal Libc
   sample.libraries.hash_map.minimal.separate_chaining.djb2:
+    filter: not CONFIG_REQUIRES_FULL_LIBC
     extra_configs:
       - CONFIG_MINIMAL_LIBC=y
       - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=8192
       - CONFIG_SYS_HASH_MAP_CHOICE_SC=y
       - CONFIG_SYS_HASH_FUNC32_CHOICE_DJB2=y
   sample.libraries.hash_map.minimal.open_addressing.djb2:
+    filter: not CONFIG_REQUIRES_FULL_LIBC
     extra_configs:
       - CONFIG_MINIMAL_LIBC=y
       - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=8192
@@ -34,21 +36,21 @@ tests:
       - CONFIG_SYS_HASH_FUNC32_CHOICE_DJB2=y
   # Newlib
   sample.libraries.hash_map.newlib.separate_chaining.djb2:
-    filter: TOOLCHAIN_HAS_NEWLIB == 1
+    filter: CONFIG_NEWLIB_LIBC_SUPPORTED
     extra_configs:
       - CONFIG_NEWLIB_LIBC=y
       - CONFIG_NEWLIB_LIBC_MIN_REQUIRED_HEAP_SIZE=8192
       - CONFIG_SYS_HASH_MAP_CHOICE_SC=y
       - CONFIG_SYS_HASH_FUNC32_CHOICE_DJB2=y
   sample.libraries.hash_map.newlib.open_addressing.djb2:
-    filter: TOOLCHAIN_HAS_NEWLIB == 1
+    filter: CONFIG_NEWLIB_LIBC_SUPPORTED
     extra_configs:
       - CONFIG_NEWLIB_LIBC=y
       - CONFIG_NEWLIB_LIBC_MIN_REQUIRED_HEAP_SIZE=8192
       - CONFIG_SYS_HASH_MAP_CHOICE_OA_LP=y
       - CONFIG_SYS_HASH_FUNC32_CHOICE_DJB2=y
   sample.libraries.hash_map.newlib.cxx_unordered_map.djb2:
-    filter: TOOLCHAIN_HAS_NEWLIB == 1
+    filter: CONFIG_NEWLIB_LIBC_SUPPORTED
     extra_configs:
       - CONFIG_NEWLIB_LIBC=y
       - CONFIG_NEWLIB_LIBC_MIN_REQUIRED_HEAP_SIZE=8192

@@ -25,6 +25,7 @@ tests:
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user:
     tags: userspace
+    filter: CONFIG_ARCH_HAS_USERSPACE
     # Userspace is not yet enabled on rpi_zero_2w (BCM2710 / cortex-a53);
     # forcing CONFIG_USERSPACE=y on a board without USERSPACE_SUPPORTED
     # trips a build-time _Bool[0] assertion.
@@ -43,6 +44,7 @@ tests:
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.no_pool.alloc.user:
     tags: userspace
+    filter: CONFIG_ARCH_HAS_USERSPACE
     # See kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user above.
     platform_exclude: rpi_zero_2w
     # test_dynamic_thread_stack_permission expects a kernel oops here; it
@@ -62,6 +64,7 @@ tests:
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.pool.no_alloc.user:
     tags: userspace
+    filter: CONFIG_ARCH_HAS_USERSPACE
     # See kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user above.
     platform_exclude: rpi_zero_2w
     extra_configs:
@@ -78,6 +81,7 @@ tests:
       - CONFIG_USERSPACE=n
   kernel.threads.dynamic_thread.stack.pool.alloc.user:
     tags: userspace
+    filter: CONFIG_ARCH_HAS_USERSPACE
     # See kernel.threads.dynamic_thread.stack.no_pool.no_alloc.user above.
     platform_exclude: rpi_zero_2w
     # See kernel.threads.dynamic_thread.stack.no_pool.alloc.user.

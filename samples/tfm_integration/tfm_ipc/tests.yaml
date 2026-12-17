@@ -31,12 +31,14 @@ tests:
     extra_configs:
       - CONFIG_TFM_BL2=n
   sample.tfm.tfm_ipc.bl2.rsa2048:
+    filter: not CONFIG_TFM_BL2_NOT_SUPPORTED
     platform_allow:
       - mps2/an521/cpu0/ns
       - stm32h573i_dk/stm32h573xx/ns
     extra_configs:
       - CONFIG_TFM_MCUBOOT_SIGNATURE_TYPE="RSA-2048"
   sample.tfm.tfm_ipc.bl2.rsa3072:
+    filter: not CONFIG_TFM_BL2_NOT_SUPPORTED
     platform_allow:
       - mps2/an521/cpu0/ns
       - b_u585i_iot02a/stm32u585xx/ns
@@ -44,6 +46,7 @@ tests:
     extra_configs:
       - CONFIG_TFM_MCUBOOT_SIGNATURE_TYPE="RSA-3072"
   sample.tfm.tfm_ipc.bl2.ecp256:
+    filter: not CONFIG_TFM_BL2_NOT_SUPPORTED
     platform_allow:
       - mps2/an521/cpu0/ns
       - nrf5340dk/nrf5340/cpuapp/ns
@@ -57,6 +60,7 @@ tests:
     extra_configs:
       - CONFIG_TFM_MCUBOOT_SIGNATURE_TYPE="EC-P256"
   sample.tfm.tfm_ipc.bl2.ecp384:
+    filter: not CONFIG_TFM_BL2_NOT_SUPPORTED
     platform_allow:
       - mps2/an521/cpu0/ns
       - stm32h573i_dk/stm32h573xx/ns

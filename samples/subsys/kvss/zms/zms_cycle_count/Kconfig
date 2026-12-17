@@ -1,0 +1,7 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault LOG_BLOCK_IN_THREAD
+	default y
+
+source "Kconfig.zephyr"

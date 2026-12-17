@@ -78,4 +78,8 @@ config TM_SYNCHRONIZATION
 
 endchoice
 
+# The interrupt scenarios select TEST, which would otherwise select HW_STACK_PROTECTION
+configdefault TEST_HW_STACK_PROTECTION
+	default n
+
 source "Kconfig.zephyr"

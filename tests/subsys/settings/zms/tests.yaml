@@ -1,7 +1,8 @@
 tests:
   settings.zms:
-    filter: dt_label_with_parent_compat_enabled("storage_partition", "fixed-partitions") or
-            dt_label_compat_enabled("storage_partition", "zephyr,mapped-partition")
+    filter: (dt_label_with_parent_compat_enabled("storage_partition", "fixed-partitions") or
+            dt_label_compat_enabled("storage_partition", "zephyr,mapped-partition")) and
+            CONFIG_FLASH_HAS_DRIVER_ENABLED
     min_ram: 32
     tags:
       - settings

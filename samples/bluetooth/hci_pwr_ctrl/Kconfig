@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault BT_CTLR_CONN_RSSI
+	default y
+
+configdefault BT_CTLR_TX_PWR_DYNAMIC_CONTROL
+	default y
+
+source "Kconfig.zephyr"

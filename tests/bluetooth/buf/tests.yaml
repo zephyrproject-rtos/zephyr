@@ -10,8 +10,9 @@ tests:
       - native_sim/native/64
     integration_platforms:
       - native_sim
-    extra_configs:
-      - CONFIG_BT_HCI_ACL_FLOW_CONTROL=y
+    # Ineffective here: BT_HCI_ACL_FLOW_CONTROL depends on BT_CONN, which prj.conf does not enable.
+    # extra_configs:
+    #   - CONFIG_BT_HCI_ACL_FLOW_CONTROL=y
   bluetooth.buf.no_acl_flow_control:
     platform_allow:
       - native_sim

@@ -37,14 +37,18 @@ tests:
   drivers.uart.uart_mix_poll_fifo:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=y
-      - CONFIG_UART_0_INTERRUPT_DRIVEN=y
+      # CONFIG_UART_0_INTERRUPT_DRIVEN is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_INTERRUPT_DRIVEN=y
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.uart_mix_poll_async_api:
     extra_configs:
       - CONFIG_UART_ASYNC_API=y
       - CONFIG_UART_0_INTERRUPT_DRIVEN=n
-      - CONFIG_UART_0_ASYNC=y
+      # CONFIG_UART_0_ASYNC is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ASYNC=y
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.uart_mix_poll_async_api_const:
@@ -52,7 +56,9 @@ tests:
     extra_configs:
       - CONFIG_UART_ASYNC_API=y
       - CONFIG_UART_0_INTERRUPT_DRIVEN=n
-      - CONFIG_UART_0_ASYNC=y
+      # CONFIG_UART_0_ASYNC is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ASYNC=y
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
     tags: bsim_skip_CI # We skip a few tests to save CI time, as they give little extra coverage
 
@@ -60,7 +66,9 @@ tests:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=n
-      - CONFIG_UART_0_ENHANCED_POLL_OUT=y
+      # CONFIG_UART_0_ENHANCED_POLL_OUT is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ENHANCED_POLL_OUT=y
     platform_allow:
       - nrf52840dk/nrf52840
       - nrf5340dk/nrf5340/cpuapp
@@ -69,8 +77,12 @@ tests:
   drivers.uart.uart_mix_poll_fifo_with_ppi:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=y
-      - CONFIG_UART_0_INTERRUPT_DRIVEN=y
-      - CONFIG_UART_0_ENHANCED_POLL_OUT=y
+      # CONFIG_UART_0_INTERRUPT_DRIVEN is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_INTERRUPT_DRIVEN=y
+      # CONFIG_UART_0_ENHANCED_POLL_OUT is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ENHANCED_POLL_OUT=y
     platform_allow:
       - nrf52840dk/nrf52840
       - nrf5340dk/nrf5340/cpuapp
@@ -111,8 +123,12 @@ tests:
     extra_configs:
       - CONFIG_UART_ASYNC_API=y
       - CONFIG_UART_0_INTERRUPT_DRIVEN=n
-      - CONFIG_UART_0_ASYNC=y
-      - CONFIG_UART_0_ENHANCED_POLL_OUT=y
+      # CONFIG_UART_0_ASYNC is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ASYNC=y
+      # CONFIG_UART_0_ENHANCED_POLL_OUT is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ENHANCED_POLL_OUT=y
     platform_allow:
       - nrf52840dk/nrf52840
       - nrf5340dk/nrf5340/cpuapp

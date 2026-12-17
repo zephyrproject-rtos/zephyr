@@ -22,4 +22,10 @@ config RTP_SAMPLE_IPV6
 	help
 	  Join the RTP multicast group over IPv6 instead of IPv4.
 
+configdefault ZVFS_POLL_MAX
+	default 5
+
+configdefault NET_SOCKETS_SERVICE_STACK_SIZE
+	default 4096 if RTP_SAMPLE_ROLE_SINK
+
 source "Kconfig.zephyr"

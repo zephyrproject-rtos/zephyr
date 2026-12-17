@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault NET_MGMT_EVENT_STACK_SIZE
+	default 2048
+
+source "Kconfig.zephyr"

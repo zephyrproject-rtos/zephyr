@@ -52,7 +52,7 @@ tests:
     extra_configs:
       - CONFIG_EMUL=y
       - CONFIG_TEST_SBS_CUTOFF_EXTENSION=y
-      - CONFIG_USERSPACE=y
+      - arch:x86:CONFIG_USERSPACE=y
     platform_allow:
       - native_sim
       - qemu_x86

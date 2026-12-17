@@ -21,4 +21,10 @@ config TEST_LIB_HASH_MAP_MAX_ENTRIES
 	  For native_sim, the number of entries can be configured
 	  independently of the arena size since the native libc is used.
 
+configdefault COMMON_LIBC_MALLOC_ARENA_SIZE
+	default 8192
+
+configdefault NEWLIB_LIBC_MIN_REQUIRED_HEAP_SIZE
+	default 8192
+
 source "Kconfig.zephyr"

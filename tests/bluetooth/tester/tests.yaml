@@ -83,8 +83,9 @@ tests:
       - qemu_x86
       - native_sim
       - nrf52840dk/nrf52840
-    extra_configs:
-      - CONFIG_BT_EXT_ADV=n
+    # Ineffective here: BT_ISO_BROADCASTER=y in prj.conf selects BT_EXT_ADV.
+    # extra_configs:
+    #   - CONFIG_BT_EXT_ADV=n
     tags: bluetooth
     harness: bluetooth
   bluetooth.general.tester_br_edr:

@@ -9,4 +9,10 @@ config TEST_LOG_MSG_APPEND_RO_STRING_LOC
 	bool "Append read-only string locations to the package"
 	select LOG_MSG_APPEND_RO_STRING_LOC
 
+configdefault LOG_BUFFER_SIZE
+	default 768
+
+configdefault LOG_PROCESS_THREAD_SLEEP_MS
+	default 100
+
 source "Kconfig.zephyr"

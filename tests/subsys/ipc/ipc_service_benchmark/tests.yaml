@@ -30,6 +30,7 @@ tests:
       - CONFIG_SYSTEM_WORKQUEUE_PRIORITY=-3
       - CONFIG_ZTEST_THREAD_PRIORITY=10
   ipc.ipc_service.benchmark.icbmsg:
+    filter: CONFIG_IPC_SERVICE_BACKEND_ICBMSG
     platform_allow:
       - nrf5340dk/nrf5340/cpuapp
       - nrf5340bsim/nrf5340/cpuapp

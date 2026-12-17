@@ -14,4 +14,7 @@ config RTP_LOOPBACK_TEST_SRTP_GCM_256
 	  AES-128-CM with HMAC-SHA1-80. Takes precedence over
 	  RTP_LOOPBACK_TEST_SRTP_GCM.
 
+configdefault NET_IPV4_IGMP
+	default y
+
 source "Kconfig.zephyr"

@@ -291,6 +291,7 @@ tests:
 
   logging.deferred.api.overflow_rt_filter.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_MODE_OVERFLOW=y
@@ -299,6 +300,7 @@ tests:
 
   logging.deferred.api.overflow.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_MODE_OVERFLOW=y
@@ -306,6 +308,7 @@ tests:
 
   logging.deferred.api.no_overflowtagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_MODE_OVERFLOW=n
@@ -313,6 +316,7 @@ tests:
 
   logging.deferred.api.static_filter.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
@@ -320,6 +324,7 @@ tests:
 
   logging.deferred.api.printk.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
@@ -330,6 +335,7 @@ tests:
 
   logging.deferred.api.func_prefix.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
@@ -338,6 +344,7 @@ tests:
 
   logging.deferred.api.64b_timestamp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_TIMESTAMP_64BIT=y
@@ -351,6 +358,7 @@ tests:
       - qemu_cortex_a9
       - native_sim
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_OVERRIDE_LEVEL=4
@@ -364,6 +372,7 @@ tests:
       - qemu_cortex_a9
       - native_sim
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_RUNTIME_FILTERING=y
@@ -372,12 +381,14 @@ tests:
 
   logging.immediate.api.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_LOG_USE_TAGGED_ARGUMENTS=y
 
   logging.immediate.api.printk.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_LOG_PRINTK=y
@@ -385,6 +396,7 @@ tests:
 
   logging.immediate.api.rt_filter.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_LOG_RUNTIME_FILTERING=y
@@ -392,6 +404,7 @@ tests:
 
   logging.immediate.api.static_filter.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
@@ -399,6 +412,7 @@ tests:
 
   logging.immediate.api.64b_timestamp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_LOG_TIMESTAMP_64BIT=y
@@ -406,6 +420,7 @@ tests:
 
   logging.deferred.api.overflow_rt_filter_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_MODE_OVERFLOW=y
@@ -415,6 +430,7 @@ tests:
 
   logging.deferred.api.overflow_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_MODE_OVERFLOW=y
@@ -423,6 +439,7 @@ tests:
 
   logging.deferred.api.no_overflowcpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_MODE_OVERFLOW=n
@@ -431,6 +448,7 @@ tests:
 
   logging.deferred.api.static_filter_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
@@ -439,6 +457,7 @@ tests:
 
   logging.deferred.api.printk_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
@@ -450,6 +469,7 @@ tests:
 
   logging.deferred.api.func_prefix_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
@@ -459,6 +479,7 @@ tests:
 
   logging.deferred.api.64b_timestamp_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_DEFERRED=y
       - CONFIG_LOG_TIMESTAMP_64BIT=y
@@ -467,6 +488,7 @@ tests:
 
   logging.immediate.api.cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_CPP=y
@@ -474,6 +496,7 @@ tests:
 
   logging.immediate.api.printk_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_LOG_PRINTK=y
@@ -482,6 +505,7 @@ tests:
 
   logging.immediate.api.rt_filter_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_LOG_RUNTIME_FILTERING=y
@@ -490,6 +514,7 @@ tests:
 
   logging.immediate.api.static_filter_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_SAMPLE_MODULE_LOG_LEVEL_DBG=y
@@ -498,6 +523,7 @@ tests:
 
   logging.immediate.api.64b_timestamp_cpp.tagged_args:
     toolchain_exclude: xcc
+    filter: not CONFIG_PICOLIBC
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
       - CONFIG_LOG_TIMESTAMP_64BIT=y

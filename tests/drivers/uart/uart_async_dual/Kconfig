@@ -23,5 +23,18 @@ config TEST_CHOPPED_TX
 	  performed. Some driver implementation do not support case when new TX data
 	  collides with handling of the RX timeout.
 
+configdefault UART_NRFX_UARTE_BOUNCE_BUF_SWAP_LATENCY
+	default 1000 if BOARD_NRF54H20DK_NRF54H20_CPUPPR
+
+configdefault UART_NRFX_UARTE_BOUNCE_BUF_LEN
+	default 512 if BOARD_NRF54H20DK_NRF54H20_CPUPPR
+
+configdefault GPPI_EXT_ALLOCATOR_CLI
+	default y if BOARD_NRF54H20DK_NRF54H20_CPUPPR
+
+choice RNG_GENERATOR_CHOICE
+	default XOSHIRO_RANDOM_GENERATOR if ENTROPY_HAS_DRIVER
+endchoice
+
 # Include Zephyr's Kconfig
 source "Kconfig"

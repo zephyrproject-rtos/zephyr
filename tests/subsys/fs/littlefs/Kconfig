@@ -3,6 +3,10 @@
 
 mainmenu "littlefs core functionality test"
 
+# Performance tests need custom buffer allocation
+configdefault COMMON_LIBC_MALLOC_ARENA_SIZE
+	default 8192
+
 source "Kconfig.zephyr"
 
 config APP_TEST_CUSTOM

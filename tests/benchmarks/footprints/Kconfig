@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_FOOTPRINTS_PM
+	bool "Use system power management on platforms that support it"
+
+configdefault PM
+	default y if TEST_FOOTPRINTS_PM
+
+source "Kconfig.zephyr"

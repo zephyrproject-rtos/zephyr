@@ -288,13 +288,13 @@ tests:
   drivers.spi.direct_xfer:
     extra_configs:
       - CONFIG_SPI_NRFX_RAM_BUFFER_SIZE=0
-    filter: CONFIG_SOC_FAMILY_NORDIC_NRF
+    filter: CONFIG_SOC_FAMILY_NORDIC_NRF and not CONFIG_HAS_NORDIC_DMM
 
   drivers.spi.direct_xfer.no_prealloc:
     extra_configs:
       - CONFIG_SPI_NRFX_RAM_BUFFER_SIZE=0
       - CONFIG_PREALLOC_BUFFERS=n
-    filter: CONFIG_SOC_FAMILY_NORDIC_NRF
+    filter: CONFIG_SOC_FAMILY_NORDIC_NRF and not CONFIG_HAS_NORDIC_DMM
 
   drivers.spi.stm32_interrupt:
     extra_configs:

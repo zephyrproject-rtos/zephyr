@@ -33,7 +33,8 @@ tests:
   net.hostname.event:
     extra_configs:
       - CONFIG_NET_MGMT=y
-      - CONFIG_NET_MGMT_EVENT_INFO=y
+      # Ineffective here: NET_MGMT_EVENT_INFO depends on NET_MGMT_EVENT, which is not enabled.
+      # - CONFIG_NET_MGMT_EVENT_INFO=y
   net.hostname.event.unique:
     extra_configs:
       - CONFIG_NET_HOSTNAME_UNIQUE=y

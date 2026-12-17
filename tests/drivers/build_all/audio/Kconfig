@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+# Must be set to an init priority greater than that of
+# CONFIG_REGULATOR_FAKE_INIT_PRIORITY
+configdefault AUDIO_CODEC_CS35L5X_INIT_PRIORITY
+	default 77
+
+source "Kconfig.zephyr"

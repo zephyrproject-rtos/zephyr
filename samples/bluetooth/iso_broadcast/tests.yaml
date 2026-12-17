@@ -13,6 +13,7 @@ tests:
     tags: bluetooth
   sample.bluetooth.iso_broadcast.bt_ll_sw_split:
     harness: bluetooth
+    filter: CONFIG_DT_HAS_ZEPHYR_BT_HCI_LL_SW_SPLIT_ENABLED
     platform_allow:
       - qemu_cortex_m3
       - qemu_x86

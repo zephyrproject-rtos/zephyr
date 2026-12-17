@@ -57,6 +57,8 @@ tests:
     integration_platforms:
       - qemu_cortex_m0
       - nrf54l15dk/nrf54l15/cpuapp
+    # prj.conf configures the UART backend, which the frontend replaces.
+    extra_args: CONF_FILE=frontend.conf
     extra_configs:
       - CONFIG_LOG_BACKEND_UART=n
       - CONFIG_LOG_BACKEND_RTT=n
@@ -75,6 +77,8 @@ tests:
       - qemu_x86
       - qemu_x86_64
       - nrf54l15dk/nrf54l15/cpuapp
+    # prj.conf configures the UART backend, which the frontend replaces.
+    extra_args: CONF_FILE=frontend.conf
     extra_configs:
       - CONFIG_LOG_BACKEND_UART=n
       - CONFIG_LOG_BACKEND_RTT=n

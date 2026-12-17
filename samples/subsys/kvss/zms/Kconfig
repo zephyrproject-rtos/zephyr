@@ -13,4 +13,7 @@ config DELETE_ITERATION
 	default 10
 	range 1 MAX_ITERATIONS
 
+configdefault LOG_BLOCK_IN_THREAD
+	default y
+
 source "Kconfig.zephyr"

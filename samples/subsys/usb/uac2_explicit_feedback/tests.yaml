@@ -20,6 +20,7 @@ tests:
     tags:
       - usb
       - i2s
+    filter: CONFIG_DT_HAS_NORDIC_NRF_CLOCK_ENABLED
     extra_configs:
       - CONFIG_CLOCK_CONTROL_NRF=y
       - CONFIG_WARN_DEPRECATED=n

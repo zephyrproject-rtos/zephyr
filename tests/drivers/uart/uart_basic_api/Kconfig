@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+choice UART_NATIVE_PTY_0
+	default UART_NATIVE_PTY_0_ON_STDINOUT
+endchoice
+
+source "Kconfig.zephyr"

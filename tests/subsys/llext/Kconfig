@@ -3,6 +3,9 @@
 
 mainmenu "LLEXT tests"
 
+configdefault LLEXT_HEAP_SIZE
+	default 64
+
 source "Kconfig.zephyr"
 
 config LLEXT_INC_IN_TEXT

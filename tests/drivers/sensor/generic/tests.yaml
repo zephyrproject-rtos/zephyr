@@ -8,6 +8,7 @@ tests:
       - drivers
       - sensor
   drivers.sensor.generic.fpu:
+    filter: CONFIG_CPU_HAS_FPU
     extra_args: CONF_FILE=prj_fpu.conf
     tags:
       - drivers

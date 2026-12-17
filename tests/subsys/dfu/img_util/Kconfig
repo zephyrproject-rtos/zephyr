@@ -1,0 +1,7 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault FLASH_SIMULATOR_DOUBLE_WRITES
+	default y if IMG_ERASE_PROGRESSIVELY
+
+source "Kconfig.zephyr"

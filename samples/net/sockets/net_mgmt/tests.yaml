@@ -15,6 +15,7 @@ tests:
       - CONFIG_USERSPACE=n
   sample.net.sockets.net_mgmt.usermode:
     tags: userspace
+    filter: CONFIG_ARCH_HAS_USERSPACE
     extra_configs:
       - CONFIG_USERSPACE=y
       - CONFIG_MAX_THREAD_BYTES=4

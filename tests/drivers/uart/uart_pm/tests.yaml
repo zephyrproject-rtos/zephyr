@@ -57,7 +57,9 @@ tests:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=n
-      - CONFIG_UART_0_ENHANCED_POLL_OUT=y
+      # CONFIG_UART_0_ENHANCED_POLL_OUT is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ENHANCED_POLL_OUT=y
     platform_exclude:
       - nrf54h20dk/nrf54h20/cpuapp
       - nrf54l15dk/nrf54l15/cpuapp
@@ -72,16 +74,22 @@ tests:
   drivers.uart.pm.int_driven:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=y
-      - CONFIG_UART_0_INTERRUPT_DRIVEN=y
+      # CONFIG_UART_0_INTERRUPT_DRIVEN is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_INTERRUPT_DRIVEN=y
       - CONFIG_UART_ASYNC_API=n
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.pm.int_driven.enhanced_poll:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=y
-      - CONFIG_UART_0_INTERRUPT_DRIVEN=y
+      # CONFIG_UART_0_INTERRUPT_DRIVEN is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_INTERRUPT_DRIVEN=y
       - CONFIG_UART_ASYNC_API=n
-      - CONFIG_UART_0_ENHANCED_POLL_OUT=y
+      # CONFIG_UART_0_ENHANCED_POLL_OUT is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ENHANCED_POLL_OUT=y
     platform_exclude:
       - nrf54h20dk/nrf54h20/cpuapp
       - nrf54l15dk/nrf54l15/cpuapp
@@ -94,15 +102,21 @@ tests:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=y
-      - CONFIG_UART_0_ASYNC=y
+      # CONFIG_UART_0_ASYNC is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ASYNC=y
       - CONFIG_UART_0_ENHANCED_POLL_OUT=n
 
   drivers.uart.pm.async.enhanced_poll:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=n
       - CONFIG_UART_ASYNC_API=y
-      - CONFIG_UART_0_ASYNC=y
-      - CONFIG_UART_0_ENHANCED_POLL_OUT=y
+      # CONFIG_UART_0_ASYNC is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ASYNC=y
+      # CONFIG_UART_0_ENHANCED_POLL_OUT is y by default where UART0 exists, and cannot be set
+      # on SoCs without it.
+      # - CONFIG_UART_0_ENHANCED_POLL_OUT=y
     platform_exclude:
       - nrf54h20dk/nrf54h20/cpuapp
       - nrf54l15dk/nrf54l15/cpuapp

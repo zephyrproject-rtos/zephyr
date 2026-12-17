@@ -46,4 +46,94 @@ configdefault BT_CTLR_ISO_TX_SDU_LEN_MAX
 
 endif # BT_AUDIO && BT_LL_SW_SPLIT
 
+# extra-audio.conf settings for features that some audio scenarios disable
+if BT_AUDIO
+
+configdefault BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT
+	default 4
+
+configdefault BT_BAP_BROADCAST_SRC_STREAM_COUNT
+	default 2
+
+configdefault BT_BAP_BROADCAST_SNK_SUBGROUP_COUNT
+	default 1
+
+configdefault BT_BAP_BROADCAST_SNK_STREAM_COUNT
+	default 2
+
+configdefault BT_VCP_VOL_REND_VOCS_INSTANCE_COUNT
+	default 1
+
+configdefault BT_VCP_VOL_REND_AICS_INSTANCE_COUNT
+	default 1
+
+configdefault BT_VCP_VOL_CTLR_MAX_VOCS_INST
+	default 1
+
+configdefault BT_VCP_VOL_CTLR_MAX_AICS_INST
+	default 1
+
+configdefault BT_VCP_VOL_REND_VOL_FLAGS_NOTIFIABLE
+	default y
+
+configdefault BT_MICP_MIC_DEV_AICS_INSTANCE_COUNT
+	default 1
+
+configdefault BT_MICP_MIC_CTLR_MAX_AICS_INST
+	default 1
+
+configdefault BT_MCP_MEDIA_CONTROL_SERVER_OBJECTS
+	default y
+
+configdefault BT_CCP_CALL_CONTROL_SERVER_BEARER_COUNT
+	default 2
+
+configdefault BT_TBS_BEARER_COUNT
+	default 1
+
+configdefault BT_CCP_CALL_CONTROL_CLIENT_BEARER_COUNT
+	default 2
+
+configdefault BT_TBS_CLIENT_MAX_CALLS
+	default 2
+
+configdefault BT_MCC_OTS
+	default y
+
+configdefault BT_OTS_SECONDARY_SVC
+	default y
+
+configdefault BT_HAS
+	default y
+
+configdefault BT_HAS_PRESET_NAME_DYNAMIC
+	default y
+
+configdefault BT_HAS_FEATURES_NOTIFIABLE
+	default y
+
+configdefault BT_CAP_ACCEPTOR
+	default y
+
+configdefault BT_CAP_ACCEPTOR_SET_MEMBER
+	default y
+
+configdefault BT_CAP_INITIATOR
+	default y
+
+configdefault BT_CAP_HANDOVER
+	default y
+
+configdefault BT_TMAP
+	default y
+
+configdefault BT_GMAP
+	default y
+
+endif # BT_AUDIO
+
+# prj.conf setting; prj_br.conf builds (BT_CLASSIC) leave it disabled
+configdefault LOG_RUNTIME_FILTERING
+	default y if !BT_CLASSIC
+
 source "Kconfig.zephyr"

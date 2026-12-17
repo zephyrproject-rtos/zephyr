@@ -48,5 +48,8 @@ config NET_SAMPLE_SNTP_SERVER_PORT
 	help
 	  SNTP server port to get the time from network
 
+configdefault NET_DHCPV4_OPTION_CALLBACKS
+	default y
+
 source "samples/net/common/Kconfig"
 source "Kconfig.zephyr"

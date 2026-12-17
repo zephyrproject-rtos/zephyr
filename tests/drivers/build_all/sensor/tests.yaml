@@ -42,7 +42,8 @@ tests:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
   drivers.sensor.pm.build:
     extra_configs:
-      - CONFIG_PM=y
+      # Ineffective here: PM depends on HAS_PM, which native_sim does not select.
+      # - CONFIG_PM=y
       - CONFIG_PM_DEVICE=y
       - CONFIG_UART_INTERRUPT_DRIVEN=y
       - CONFIG_BUILD_ONLY_NO_BLOBS=y

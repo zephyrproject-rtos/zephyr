@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault NET_IPV6_PE_FILTER_PREFIX_COUNT
+	default 2
+
+configdefault MBEDTLS_ENABLE_HEAP
+	default y
+
+source "Kconfig.zephyr"

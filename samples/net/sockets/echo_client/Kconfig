@@ -20,5 +20,26 @@ config NET_SAMPLE_SEND_ITERATIONS
 	  Send sample data this many times before exiting. A value of
 	  zero means that the sample application is run forever.
 
+configdefault MAX_THREAD_BYTES
+	default 3
+
+configdefault NET_IF_MAX_IPV4_COUNT
+	default 3
+
+configdefault NET_IF_UNICAST_IPV6_ADDR_COUNT
+	default 3
+
+configdefault NET_IF_MCAST_IPV6_ADDR_COUNT
+	default 4
+
+configdefault NET_IF_MAX_IPV6_COUNT
+	default 3
+
+configdefault NET_CONFIG_MY_IPV6_ADDR
+	default "2001:db8::2"
+
+configdefault NET_CONFIG_PEER_IPV6_ADDR
+	default "2001:db8::1"
+
 source "samples/net/common/Kconfig"
 source "Kconfig.zephyr"

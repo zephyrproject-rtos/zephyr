@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault MAX_THREAD_BYTES
+	default 4
+
+configdefault KOBJECT_RODATA_AREA_EXTRA_BYTES
+	default 256
+
+source "Kconfig.zephyr"

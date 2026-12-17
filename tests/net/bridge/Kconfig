@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault NET_IF_MAX_IPV6_COUNT
+	default 4
+
+configdefault NET_IF_MAX_IPV4_COUNT
+	default 4
+
+source "Kconfig.zephyr"

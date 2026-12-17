@@ -1,6 +1,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 STMicroelectronics
 # SPDX-License-Identifier: Apache-2.0
 
+# The benchmark loop calls hash_compute() thousands of times per case;
+# keep the log level quiet so the BENCH result lines stay readable.
+choice CRYPTO_LOG_LEVEL_CHOICE
+	default CRYPTO_LOG_LEVEL_WRN
+endchoice
+
 source "Kconfig.zephyr"
 
 config HASH_BENCH_IO_ALIGNMENT_BYTES

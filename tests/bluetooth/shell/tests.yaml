@@ -192,7 +192,8 @@ tests:
   bluetooth.shell.bt_ctlr_dtm:
     build_only: true
     extra_args:
-      - CONFIG_BT_CTLR_DTM_HCI=y
+      # native_sim has no Bluetooth controller (HAS_BT_CTLR), so DTM over HCI is unavailable there.
+      - platform:nrf52840dk/nrf52840:CONFIG_BT_CTLR_DTM_HCI=y
     platform_allow:
       - nrf52840dk/nrf52840
       - native_sim
@@ -303,12 +304,16 @@ tests:
       - CONFIG_BT_MCC_OTS=n
   bluetooth.audio.shell.no_pac_snk:
     <<: *audio_shell_config
-    extra_configs:
-      - CONFIG_BT_PAC_SNK=n
+    # Ineffective here: BT_BAP_UNICAST_SERVER selects BT_PAC_SNK while
+    # BT_ASCS_MAX_ASE_SNK_COUNT > 0.
+    # extra_configs:
+    #   - CONFIG_BT_PAC_SNK=n
   bluetooth.audio.shell.no_pac_src:
     <<: *audio_shell_config
-    extra_configs:
-      - CONFIG_BT_PAC_SRC=n
+    # Ineffective here: BT_BAP_UNICAST_SERVER selects BT_PAC_SRC while
+    # BT_ASCS_MAX_ASE_SRC_COUNT > 0.
+    # extra_configs:
+    #   - CONFIG_BT_PAC_SRC=n
   bluetooth.audio.shell.only_unicast_client:
     <<: *audio_shell_config
     extra_configs:

@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault MAX_THREAD_BYTES
+	default 3
+
+configdefault COMMON_LIBC_MALLOC_ARENA_SIZE
+	default 0
+
+source "Kconfig.zephyr"

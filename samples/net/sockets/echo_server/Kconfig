@@ -48,5 +48,20 @@ source "samples/subsys/usb/common/Kconfig.sample_usbd"
 
 endif
 
+configdefault NET_SOCKETS_TLS_MAX_CONTEXTS
+	default 32 if SHELL_BACKEND_WEBSOCKET
+
+configdefault NET_IF_UNICAST_IPV6_ADDR_COUNT
+	default 3
+
+configdefault NET_IF_MCAST_IPV6_ADDR_COUNT
+	default 4
+
+configdefault NET_CONFIG_MY_IPV6_ADDR
+	default "2001:db8::1"
+
+configdefault NET_CONFIG_PEER_IPV6_ADDR
+	default "2001:db8::2"
+
 source "samples/net/common/Kconfig"
 source "Kconfig.zephyr"

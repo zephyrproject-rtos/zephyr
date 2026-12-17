@@ -26,4 +26,11 @@ config SAMPLE_BUS_SEM
 
 endchoice
 
+configdefault SEMIHOST
+	default y
+
+choice TRACING_BACKEND_CHOICE
+	default TRACING_BACKEND_SEMIHOST
+endchoice
+
 source "Kconfig.zephyr"

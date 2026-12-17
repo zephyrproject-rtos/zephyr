@@ -13,5 +13,8 @@ config SAMPLE_PERIOD
 	help
 	  Print statistics after every n. seconds
 
+configdefault LOG_BUFFER_SIZE
+	default 4096
+
 
 source "Kconfig.zephyr"

@@ -17,5 +17,6 @@ tests:
       - driver
       - flash
       - userspace
+    filter: CONFIG_ARCH_HAS_USERSPACE
     extra_configs:
       - CONFIG_USERSPACE=y

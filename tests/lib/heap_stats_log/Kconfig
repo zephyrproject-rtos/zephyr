@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+configdefault SYS_HEAP_STATS_TRACKED_HEAPS
+	default 64
+
+configdefault SYS_HEAP_STATS_MAX_TRACKED_THREADS
+	default 4
+
+source "Kconfig.zephyr"

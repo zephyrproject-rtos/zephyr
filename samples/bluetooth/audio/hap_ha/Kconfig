@@ -6,6 +6,9 @@
 
 mainmenu "Bluetooth: Hearing Aid"
 
+configdefault BT_HAS_PRESET_NAME_DYNAMIC
+	default y
+
 menu "Zephyr"
 source "Kconfig.zephyr"
 endmenu

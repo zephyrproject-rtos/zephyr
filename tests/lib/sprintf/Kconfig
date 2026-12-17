@@ -1,0 +1,10 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_SPRINTF_FPU
+	bool "Use the FPU on platforms that have one"
+
+configdefault FPU
+	default y if TEST_SPRINTF_FPU
+
+source "Kconfig.zephyr"

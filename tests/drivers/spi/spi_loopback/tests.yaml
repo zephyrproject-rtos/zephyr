@@ -27,7 +27,7 @@ tests:
     extra_configs:
       - CONFIG_SPI_LOOPBACK_TEST_BUSY_DEINIT=y
   drivers.spi.loopback.lpspi.dma:
-    filter: DT_HAS_NXP_LPSPI_ENABLED and DT_HAS_NXP_MCUX_EDMA_ENABLED
+    filter: CONFIG_DT_HAS_NXP_LPSPI_ENABLED and CONFIG_DT_HAS_NXP_MCUX_EDMA_ENABLED
     extra_configs:
       - CONFIG_SPI_NXP_LPSPI_DMA=y
   drivers.spi.loopback.lpspi.async.unset:
@@ -36,7 +36,7 @@ tests:
       - CONFIG_SPI_NXP_LPSPI_DMA=n
       - CONFIG_SPI_ASYNC=n
   drivers.spi.loopback.lpspi.dma.async.unset:
-    filter: DT_HAS_NXP_LPSPI_ENABLED and DT_HAS_NXP_MCUX_EDMA_ENABLED
+    filter: CONFIG_DT_HAS_NXP_LPSPI_ENABLED and CONFIG_DT_HAS_NXP_MCUX_EDMA_ENABLED
     extra_configs:
       - CONFIG_SPI_NXP_LPSPI_DMA=y
       - CONFIG_SPI_ASYNC=n
@@ -390,7 +390,9 @@ tests:
   drivers.spi.nrf54h_fast_8mhz_port2:
     extra_args:
       - DTC_OVERLAY_FILE="boards/nrf54h20dk_nrf54h20_cpuapp_fast_p2.overlay"
-      - CONFIG_NRF_REGTOOL_VERBOSITY=2
+      # Ineffective here: NRF_REGTOOL_VERBOSITY depends on SOC_SERIES_NRF92, nrf-regtool
+      # is not used on nRF54H20.
+      # - CONFIG_NRF_REGTOOL_VERBOSITY=2
     platform_allow:
       - nrf54h20dk/nrf54h20/cpuapp
   drivers.spi.nrf54h_flpr_fast_8mhz:

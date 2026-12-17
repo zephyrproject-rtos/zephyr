@@ -5,4 +5,8 @@ config RING_BUFFER_TEST
 	bool
 	default y
 
+choice RNG_GENERATOR_CHOICE
+	default XOSHIRO_RANDOM_GENERATOR if ENTROPY_HAS_DRIVER
+endchoice
+
 source "Kconfig.zephyr"

@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+# Applies to prj.conf and log_thread.conf, the configurations that disable LOG_PRINTK.
+configdefault LOG_SPEED
+	default y if !LOG_PRINTK
+
+configdefault MPSC_CLEAR_ALLOCATED
+	default y if !LOG_PRINTK
+
+source "Kconfig.zephyr"

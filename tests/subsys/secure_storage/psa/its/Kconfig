@@ -1,0 +1,8 @@
+# Copyright (c) 2026 Nordic Semiconductor ASA
+# SPDX-License-Identifier: Apache-2.0
+
+# PSA Crypto needs some heap, but MINIMAL_LIBC has none by default.
+configdefault COMMON_LIBC_MALLOC_ARENA_SIZE
+	default 2048 if SECURE_STORAGE_ITS_TRANSFORM_IMPLEMENTATION_AEAD
+
+source "Kconfig.zephyr"

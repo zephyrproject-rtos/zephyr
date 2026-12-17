@@ -15,6 +15,7 @@ tests:
     tags: cmsis_rtos
     min_ram: 32
     min_flash: 34
+    filter: CONFIG_DT_HAS_NORDIC_NRF_CLOCK_ENABLED
     extra_configs:
       - CONFIG_CLOCK_CONTROL_NRF=y
       - CONFIG_WARN_DEPRECATED=n

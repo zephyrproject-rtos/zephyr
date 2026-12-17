@@ -15,6 +15,7 @@ common:
 tests:
   mgmt.mcumgr.img.mgmt.slot.info: {}
   mgmt.mcumgr.img.mgmt.slot.info.too.large:
+    sysbuild: true
     extra_args:
       - FILE_SUFFIX=too_large
   mgmt.mcumgr.slot.info.dual.slot:

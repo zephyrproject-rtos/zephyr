@@ -52,6 +52,7 @@ tests:
       - CONF_FILE=prj_minimal.conf
   sample.bluetooth.peripheral_hr.bt_ll_sw_split.minimal:
     harness: bluetooth
+    filter: CONFIG_DT_HAS_ZEPHYR_BT_HCI_LL_SW_SPLIT_ENABLED
     platform_allow:
       - bbc_microbit
       - nrf52dk/nrf52832

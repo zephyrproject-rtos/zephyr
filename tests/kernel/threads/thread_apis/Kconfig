@@ -3,6 +3,9 @@
 
 mainmenu "Thread APIs test"
 
+configdefault MAX_THREAD_BYTES
+	default 3
+
 source "Kconfig.zephyr"
 
 config THREAD_API_UNMAPPED_ADDRESS
