@@ -148,6 +148,18 @@ MODEM_CHAT_SCRIPT_DEFINE(dlci_setup_chat_script, dlci_setup_chat_cmds, abort_mat
 			 modem_cellular_chat_callback_handler, 1);
 #endif
 
+#if DT_ANY_INST_HAS_BOOL_STATUS_OKAY(vendor_session_scripts)
+MODEM_CHAT_SCRIPT_CMDS_DEFINE(detach_chat_cmds,
+			      MODEM_CHAT_SCRIPT_CMD_RESP(MODEM_CELLULAR_TEST_DETACH_CMD, ok_match));
+MODEM_CHAT_SCRIPT_DEFINE(detach_chat_script, detach_chat_cmds, abort_matches,
+			 modem_cellular_chat_callback_handler, 1);
+
+MODEM_CHAT_SCRIPT_CMDS_DEFINE(attach_chat_cmds,
+			      MODEM_CHAT_SCRIPT_CMD_RESP(MODEM_CELLULAR_TEST_ATTACH_CMD, ok_match));
+MODEM_CHAT_SCRIPT_DEFINE(attach_chat_script, attach_chat_cmds, abort_matches,
+			 modem_cellular_chat_callback_handler, 1);
+#endif
+
 #ifdef CONFIG_EMUL
 static int modem_cellular_test_emul_init(const struct emul *target, const struct device *parent)
 {
@@ -162,6 +174,10 @@ static const struct uart_emul_device_api test_emul_api;
 
 #define TEST_SCRIPT(inst, property, script)                                                        \
 	COND_CODE_1(DT_INST_PROP(inst, property), (NULL), (&script))
+
+/* The optional script when @p property is set */
+#define TEST_VENDOR_SCRIPT(inst, property, script)                                                 \
+	COND_CODE_1(DT_INST_PROP(inst, property), (&(script)), (NULL))
 
 #define INIT_SCRIPT(inst)                                                                          \
 	COND_CODE_1(DT_INST_PROP(inst, multi_init_script), (NULL),                                 \
@@ -197,6 +213,10 @@ static const struct uart_emul_device_api test_emul_api;
 							shutdown_chat_script),                     \
 				.dlci_setup = TEST_SCRIPT(inst, no_dlci_setup_script,              \
 							  dlci_setup_chat_script),                 \
+				.detach = TEST_VENDOR_SCRIPT(inst, vendor_session_scripts,         \
+							     detach_chat_script),                  \
+				.attach = TEST_VENDOR_SCRIPT(inst, vendor_session_scripts,         \
+							     attach_chat_script),                  \
 			},                                                                         \
 		.unsol_matches = {.matches = test_unsol, .size = ARRAY_SIZE(test_unsol)},          \
 		.chat_delimiter = "\r",                                                            \
