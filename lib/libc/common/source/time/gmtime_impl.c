@@ -13,6 +13,8 @@
 #include <zephyr/toolchain.h>
 #include <time.h>
 
+#include "time_impl.h"
+
 /* A signed type with the representation of time_t without its
  * implications.
  */
@@ -78,8 +80,7 @@ static void time_civil_from_days(bigint_type z,
  * due to time zone, leap seconds, or a different epoch must be
  * applied to @p time before invoking this function.
  */
-struct tm *gmtime_r(const time_t *ZRESTRICT timep,
-		    struct tm *ZRESTRICT result)
+struct tm *z_gmtime_impl(const time_t *ZRESTRICT timep, struct tm *ZRESTRICT result)
 {
 	time_t z = *timep;
 	bigint_type days = (z >= 0 ? z : z - 86399) / 86400;

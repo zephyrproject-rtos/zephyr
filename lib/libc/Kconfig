@@ -151,6 +151,7 @@ config ARCMWDT_LIBC
 config EXTERNAL_LIBC
 	bool "External C library"
 	select COMMON_LIBC_STRNLEN_S
+	select TC_PROVIDES_POSIX_C_LANG_SUPPORT_R
 	help
 	  Build with external/user provided C library.
 
