@@ -1000,7 +1000,7 @@ static int i2c_mspm0_reset_target(const struct device *dev)
 	return 0;
 }
 
-static void i2c_mspm0_isr_target(const struct device *dev)
+static void i2c_mspm0_isr_target(const struct device *dev, uint32_t irq)
 {
 	const struct i2c_mspm0_config *config = dev->config;
 	struct i2c_mspm0_data *data = dev->data;
@@ -1009,7 +1009,7 @@ static void i2c_mspm0_isr_target(const struct device *dev)
 	uint8_t tx_byte;
 	uint8_t rx_byte;
 
-	switch (i2c_get_pending_interrupt(base)) {
+	switch (irq) {
 	case I2C_CPU_INT_IIDX_STAT_TSTARTFG:
 		data->state = I2C_MSPM0_TARGET_STARTED;
 		/* Flush TX FIFO to clear out any stale data */
@@ -1258,13 +1258,19 @@ static inline void i2c_mspm0_isr(const struct device *dev)
 		 * TIMEOUT_A is shared; when a controller transfer is active
 		 * treat it as a controller interrupt.
 		 */
-		uint32_t mis =
-			i2c_get_enabled_interrupt_status(base, TI_MSPM0_CONTROLLER_INTERRUPTS_ALL);
+		uint32_t mis = i2c_get_enabled_interrupt_status(
+			base, TI_MSPM0_CONTROLLER_INTERRUPTS_ALL | I2C_CPU_INT_IMASK_TSTART_SET);
 
-		if (mis != 0) {
+		if ((mis & TI_MSPM0_CONTROLLER_INTERRUPTS_ALL) != 0U) {
 			i2c_mspm0_isr_controller(dev);
+		} else if ((mis & I2C_CPU_INT_IMASK_TSTART_SET) != 0U) {
+			/* Wakeup latency can leave START and data pending together.
+			 * Handle START before IIDX selects and clears a data event.
+			 */
+			i2c_clear_interrupt_status(base, I2C_CPU_INT_IMASK_TSTART_SET);
+			i2c_mspm0_isr_target(dev, I2C_CPU_INT_IIDX_STAT_TSTARTFG);
 		} else {
-			i2c_mspm0_isr_target(dev);
+			i2c_mspm0_isr_target(dev, i2c_get_pending_interrupt(base));
 		}
 		return;
 	}
