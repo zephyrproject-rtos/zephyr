@@ -55,6 +55,14 @@ static inline bool mcux_lpc_rtc_highres_is_running(RTC_Type *base)
 	return (base->CTRL & enables) == enables;
 }
 
+#define COUNTER_LPC_RTC_ENABLE_WAKEUP(node_id, enable, result)				\
+	IF_ENABLED(UTIL_AND(IS_ENABLED(CONFIG_PM), enable), (				\
+		COND_CODE_1(DT_NODE_HAS_PROP(node_id, wakeup_ctrls), (			\
+			const struct wuc_dt_spec wakeup = WUC_DT_SPEC_GET(node_id);	\
+			(result) = wuc_enable_wakeup_source_dt(&wakeup);			\
+		), (NXP_ENABLE_WAKEUP_SIGNAL(DT_IRQN(node_id));))				\
+	))
+
 #if CONFIG_COUNTER_MCUX_LPC_RTC_1HZ
 
 #define DT_DRV_COMPAT nxp_lpc_rtc
@@ -314,20 +322,17 @@ static DEVICE_API(counter, mcux_rtc_driver_api) = {
 				&mcux_rtc_driver_api);					\
 	static int mcux_lpc_rtc_irq_config_##id(const struct device *dev)	\
 	{									\
+		int ret = 0;							\
+										\
 		IRQ_CONNECT(DT_INST_IRQN(id),					\
 			DT_INST_IRQ(id, priority),				\
 			mcux_lpc_rtc_isr, DEVICE_DT_INST_GET(id), 0);		\
 		irq_enable(DT_INST_IRQN(id));					\
-		IF_ENABLED(CONFIG_PM, (                                                            \
-			if (DT_INST_PROP(id, wakeup_source)) {                                     \
-				COND_CODE_1(DT_INST_NODE_HAS_PROP(id, wakeup_ctrls), (             \
-					const struct wuc_dt_spec wakeup =                          \
-						WUC_DT_SPEC_INST_GET(id);                          \
-					return wuc_enable_wakeup_source_dt(&wakeup);               \
-				), (NXP_ENABLE_WAKEUP_SIGNAL(DT_INST_IRQN(id));))                  \
-			}                                                                          \
-		))                                                                                 \
-		return 0;                                                                          \
+		COUNTER_LPC_RTC_ENABLE_WAKEUP(DT_DRV_INST(id),			\
+			UTIL_OR(DT_INST_PROP(id, wakeup_source),			\
+				DT_PROP_OR(COUNTER_LPC_RTC_WAKE_NODE(id), wakeup_source, 0)), \
+			ret)							\
+		return ret;							\
 	}
 
 DT_INST_FOREACH_STATUS_OKAY(COUNTER_LPC_RTC_DEVICE)
@@ -581,23 +586,17 @@ static DEVICE_API(counter, mcux_rtc_highres_driver_api) = {
 				&mcux_rtc_highres_driver_api);					\
 	static int mcux_lpc_rtc_highres_irq_config_##id(const struct device *dev)		\
 	{											\
+		int ret = 0;									\
+												\
 		COND_CODE_1(COUNTER_LPC_RTC_HIGHRES_HAS_SECONDS_COUNTER(id), (), (		\
-		IRQ_CONNECT(DT_IRQN(DT_INST_PARENT(id)),                                           \
-			DT_IRQ(DT_INST_PARENT(id), priority),                                      \
-			mcux_lpc_rtc_highres_isr,                                                  \
-			DEVICE_DT_INST_GET(id), 0);                                                \
-		irq_enable(DT_IRQN(DT_INST_PARENT(id)));                                           \
-		IF_ENABLED(CONFIG_PM, (                                                            \
-			if (DT_INST_PROP(id, wakeup_source)) {                                     \
-				COND_CODE_1(DT_NODE_HAS_PROP(DT_INST_PARENT(id), wakeup_ctrls), (  \
-					const struct wuc_dt_spec wakeup =                          \
-						WUC_DT_SPEC_GET(DT_INST_PARENT(id));               \
-					return wuc_enable_wakeup_source_dt(&wakeup);               \
-				), (NXP_ENABLE_WAKEUP_SIGNAL(DT_IRQN(DT_INST_PARENT(id)));))       \
-			}                                                                          \
-		))                                                                                 \
-		))                                                                                 \
-		return 0;                                                                          \
+			IRQ_CONNECT(DT_IRQN(DT_INST_PARENT(id)),				\
+				    DT_IRQ(DT_INST_PARENT(id), priority),			\
+				    mcux_lpc_rtc_highres_isr, DEVICE_DT_INST_GET(id), 0);	\
+			irq_enable(DT_IRQN(DT_INST_PARENT(id)));				\
+			COUNTER_LPC_RTC_ENABLE_WAKEUP(DT_INST_PARENT(id),			\
+						      DT_INST_PROP(id, wakeup_source), ret)	\
+		))										\
+		return ret;									\
 	}
 
 DT_INST_FOREACH_STATUS_OKAY(COUNTER_LPC_RTC_HIGHRES_DEVICE)
