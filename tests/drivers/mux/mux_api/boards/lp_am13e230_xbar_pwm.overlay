@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Retarget mux_api onto the AM13E2 PWM XBAR. Only G0SEL/G1SEL registers
+ * are programmed, so no external signal wiring is needed.
+ */
+
+#include <zephyr/dt-bindings/mux/ti_am13e2_xbar_pwm.h>
+
+&xbar1 {
+	status = "disabled";
+};
+
+&xbar_pwm {
+	status = "okay";
+};
+
+/* Replace the Input-XBAR consumer from lp_am13e230.overlay. */
+&mux_consumer {
+	mux-controls = <&xbar_pwm AM13E2_XBAR_PWM_INPUTXBAR1(0)>;
+	/* TRIP2 <- INPUTXBAR2, enabled in DT for apply/get. */
+	mux-states = <&xbar_pwm AM13E2_XBAR_PWM_INPUTXBAR2(1) 1>;
+};

@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+TI_AM13E2_XBAR_PWREN_PROP := ti,pwren
+
+config MUX_TI_AM13E2_XBAR_IN
+	bool "TI AM13E2 Input XBAR driver"
+	default y
+	depends on DT_HAS_TI_AM13E2_XBAR_IN_ENABLED
+	select SYSCON if \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_AM13E2_XBAR_IN),$(TI_AM13E2_XBAR_PWREN_PROP))
+	help
+	  Enable the TI AM13E2 Input XBAR (crossbar) multiplexer driver.
+
+config MUX_TI_AM13E2_XBAR_OUT
+	bool "TI AM13E2 Output XBAR driver"
+	default y
+	depends on DT_HAS_TI_AM13E2_XBAR_OUT_ENABLED
+	select SYSCON if \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_AM13E2_XBAR_OUT),$(TI_AM13E2_XBAR_PWREN_PROP))
+	help
+	  Enable the TI AM13E2 Output XBAR (crossbar) multiplexer driver.
+	  Shares the GSEL engine in mux_ti_am13e2_xbar_out.c with PWM XBAR.
+
+config MUX_TI_AM13E2_XBAR_PWM
+	bool "TI AM13E2 PWM XBAR driver"
+	default y
+	depends on DT_HAS_TI_AM13E2_XBAR_PWM_ENABLED
+	select SYSCON if \
+		$(dt_compat_any_has_prop,$(DT_COMPAT_TI_AM13E2_XBAR_PWM),$(TI_AM13E2_XBAR_PWREN_PROP))
+	help
+	  Enable the TI AM13E2 PWM XBAR (crossbar) multiplexer driver.
+	  Routes sources onto MCPWM Trip Zone inputs TZ1-TZ8.
+	  Shares the GSEL engine in mux_ti_am13e2_xbar_out.c with Output XBAR.
