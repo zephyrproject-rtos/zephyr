@@ -443,6 +443,80 @@ ZTEST(ptp_clock_wakeup, test_delay_rejects_unrealistic_sample)
 	zassert_equal(ptp_clk.current_ds.mean_delay, 0, "unrealistic delay should be ignored");
 }
 
+ZTEST(ptp_clock_wakeup, test_delay_rejects_one_second_timestamp_error)
+{
+	const int64_t delay = 100;
+	const uint64_t dreq_tx = 1500;
+
+	ptp_clk.timestamp.t1 = 1000 - delay;
+	ptp_clk.timestamp.t2 = 1000;
+	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+
+	/* receiveTimestamp of the Delay_Resp one second high: sample of about +0.5 s */
+	ptp_clock_delay(dreq_tx, dreq_tx + delay + NSEC_PER_SEC);
+	zassert_equal(ptp_clk.current_ds.mean_delay, (ptp_timeinterval)delay << 16,
+		      "a +0.5 s delay sample should be ignored");
+
+	/* egress timestamp of the Delay_Req one second high: sample of about -0.5 s */
+	ptp_clock_delay(dreq_tx + NSEC_PER_SEC, dreq_tx + delay);
+	zassert_equal(ptp_clk.current_ds.mean_delay, (ptp_timeinterval)delay << 16,
+		      "a -0.5 s delay sample should be ignored");
+}
+
+ZTEST(ptp_clock_wakeup, test_delay_accepts_configured_maximum_only)
+{
+	const int64_t max_ns = CONFIG_PTP_MEAN_DELAY_MAX_NS;
+
+	/* t1 == t3 and t2 == t4 - 2 x max_ns: delay == ((t2 - t3) + (t4 - t1)) / 2 */
+	ptp_clk.timestamp.t1 = 1000;
+	ptp_clk.timestamp.t2 = 1000;
+
+	ptp_clock_delay(1000, 1000 + 2 * max_ns);
+	zassert_equal(ptp_clk.current_ds.mean_delay, (ptp_timeinterval)max_ns << 16,
+		      "delay sample at the configured limit should be accepted");
+
+	ptp_clock_delay(1000, 1000 + 2 * max_ns + 2);
+	zassert_equal(ptp_clk.current_ds.mean_delay, (ptp_timeinterval)max_ns << 16,
+		      "delay sample above the configured limit should be ignored");
+
+	ptp_clock_delay(1000 + 2 * max_ns + 2, 1000);
+	zassert_equal(ptp_clk.current_ds.mean_delay, (ptp_timeinterval)max_ns << 16,
+		      "delay sample below the negative limit should be ignored");
+
+	ptp_clock_delay(1000 + 2 * max_ns, 1000);
+	zassert_equal(ptp_clk.current_ds.mean_delay, clock_ns_to_timeinterval(-max_ns),
+		      "delay sample at the negative limit should be accepted");
+}
+
+ZTEST(ptp_clock_wakeup, test_one_second_delay_error_does_not_step_locked_clock)
+{
+	const uint64_t sync_rx = NSEC_PER_SEC;
+	const int64_t delay = 100;
+	const uint64_t dreq_tx = sync_rx + 1000;
+
+	fake_ptp_clock_time.second = 1;
+	ptp_clk.current_ds.mean_delay = (ptp_timeinterval)delay << 16;
+	for (int i = 0; i < SYNC_SERVO_LOCK_SAMPLES; i++) {
+		ptp_clock_synchronize(sync_rx, sync_rx - delay, true);
+	}
+	zassert_true(ptp_clk.sync_servo_locked, "servo should lock");
+
+	/* Without the bound, this +0.5 s sample makes the next Syncs locked outliers,
+	 * the second one resets the servo, the third steps the PHC by 0.5 s, and the
+	 * next valid delay sample steps it back.
+	 */
+	ptp_clock_delay(dreq_tx, dreq_tx + delay + NSEC_PER_SEC);
+	for (int i = 0; i < SYNC_SERVO_OUTLIER_SAMPLES + 1; i++) {
+		ptp_clock_synchronize(sync_rx, sync_rx - delay, true);
+	}
+
+	zassert_equal(fake_ptp_clock_set_calls, 0, "the PHC should not be stepped");
+	zassert_true(ptp_clk.sync_servo_locked, "servo should stay locked");
+	zassert_equal(ptp_clk.sync_servo_outlier_samples, 0, "no Sync should be an outlier");
+	zassert_equal(ptp_clk.current_ds.mean_delay, (ptp_timeinterval)delay << 16,
+		      "mean delay should keep the last valid sample");
+}
+
 ZTEST(ptp_clock_wakeup, test_pdelay_updates_mean_link_delay_with_corrections)
 {
 	struct ptp_port port = {0};
