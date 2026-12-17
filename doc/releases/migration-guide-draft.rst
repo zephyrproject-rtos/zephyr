@@ -1114,6 +1114,12 @@ Serial
   :kconfig:option:`DT_HAS_INFINEON_UART_ENABLED` must use
   :kconfig:option:`DT_HAS_INFINEON_SCB_UART_ENABLED` instead.
 
+* The TI K3 and AM261x SoCs no longer select :kconfig:option:`CONFIG_UART_NS16550_VARIANT_NS16750`
+  by default. Their UART nodes get the 64-byte FIFO size from the ``fifo-size`` default of
+  :dtcompatible:`ti,am654-uart`. A UART node of these SoCs that lists only ``"ns16550"`` now gets
+  the 16-byte FIFO size of the default variant, unless it sets ``fifo-size``. An image for these
+  SoCs that also drives a 16750 UART must now select that variant itself. (:github:`127279`)
+
 SPI
 ===
 
