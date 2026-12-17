@@ -18,6 +18,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/kernel.h>
 #include <zephyr/sys/__assert.h>
@@ -193,7 +196,7 @@ ZTEST(libc_common, test_memset)
 /**
  * @brief Test string length function
  *
- * @see strlen(), strnlen().
+ * @see strlen(), strnlen(), strnlen_s().
  *
  */
 ZTEST(libc_common, test_strlen)
@@ -204,6 +207,11 @@ ZTEST(libc_common, test_strlen)
 
 	zassert_equal(strnlen(buffer, 3), 3, "strnlen failed");
 	zassert_equal(strnlen(buffer, BUFSIZE), 5, "strnlen failed");
+
+	zassert_equal(strnlen_s(buffer, 3), 3, "strnlen_s failed");
+	zassert_equal(strnlen_s(buffer, BUFSIZE), 5, "strnlen_s failed");
+	zassert_equal(strnlen_s(buffer, 0), 0, "strnlen_s failed");
+	zassert_equal(strnlen_s(NULL, BUFSIZE), 0, "strnlen_s failed");
 }
 
 /**

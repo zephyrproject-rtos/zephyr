@@ -30,6 +30,9 @@ char *strtok_r(char *__restrict __s, const char *__restrict __delim,
 #if __POSIX_VISIBLE < 200809L
 size_t strnlen(const char *__s, size_t __maxlen);
 #endif
+#if defined(__STDC_WANT_LIB_EXT1__) && (__STDC_WANT_LIB_EXT1__ == 1)
+size_t strnlen_s(const char *__s, size_t __maxsize);
+#endif
 
 #ifdef __cplusplus
 }
