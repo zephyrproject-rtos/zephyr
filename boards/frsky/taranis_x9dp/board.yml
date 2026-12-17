@@ -1,0 +1,6 @@
+board:
+  name: taranis_x9dp
+  full_name: FrSky Taranis X9D Plus
+  vendor: FrSky
+  socs:
+    - name: stm32f205xx
