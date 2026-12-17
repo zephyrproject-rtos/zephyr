@@ -101,8 +101,10 @@ config COMMON_LIBC_REALLOCARRAY
 
 config COMMON_LIBC_STRNLEN
 	bool
+	select COMMON_LIBC_STRNLEN_S
+	select DEPRECATED
 	help
-	  common implementation of strnlen().
+	  Deprecated. Please use CONFIG_POSIX_C_LIB_EXT instead.
 
 config COMMON_LIBC_STRNLEN_S
 	bool
