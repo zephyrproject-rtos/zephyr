@@ -33,3 +33,15 @@ properties:
   bt-hci-vs-ext:
     type: boolean
     description: Zephyr HCI vendor extensions are supported
+  bt-hci-ext:
+    type: string-array
+    description: |
+      Zephyr extensions of the HCI protocol that the controller uses.
+
+      adv-report-chan-idx: the controller appends the primary advertising channel
+      index (37 to 39) of a received legacy advertising PDU to its advertising
+      report, one octet after RSSI in LE Advertising Report events, and one octet
+      after Data, not counted in Data_Length, in LE Extended Advertising Report
+      events of legacy advertising PDUs.
+    enum:
+      - "adv-report-chan-idx"
