@@ -796,6 +796,31 @@ ZTEST(ptp_port_events, test_event_gen_delay_resp_time_receiver_updates_delay)
 		      "delay interval should be updated from response");
 }
 
+ZTEST(ptp_port_events, test_event_gen_delay_resp_from_other_sender_is_ignored)
+{
+	struct ptp_port port;
+	struct ptp_msg req;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	memset(&req, 0, sizeof(req));
+	req.header.sequence_id = net_htons(3);
+	sys_slist_append(&port.delay_req_list, &req.node);
+
+	/* A Delay_Resp of the previous time transmitter, in flight after a change */
+	init_rx_msg(PTP_MSG_DELAY_RESP, 0x50);
+	set_clk_id(&fake_parent_ds.port_id.clk_id, 0x51);
+	fake_parent_ds.port_id.port_number = 1;
+	scripted_rx_msg.header.sequence_id = 3;
+	scripted_rx_msg.delay_resp.req_port_id = port.port_ds.id;
+
+	zassert_equal(ptp_port_event_gen(&port, PTP_SOCKET_GENERAL), PTP_EVT_NONE,
+		      "Delay_Resp should not change port event state");
+	zassert_equal(clock_delay_calls, 0,
+		      "a Delay_Resp from another sender should not give a delay sample");
+	zassert_equal_ptr(sys_slist_peek_head(&port.delay_req_list), &req.node,
+			  "the pending Delay_Req should stay");
+}
+
 static int8_t delay_resp_interval_result(uint8_t flags, int8_t log_msg_interval)
 {
 	struct ptp_port port;
@@ -1143,6 +1168,154 @@ ZTEST(ptp_port_events, test_time_transmitter_change_resets_sync_interval)
 	zassert_equal(port.port_ds.log_sync_interval, CONFIG_PTP_SYNC_LOG_INTERVAL,
 		      "interval of the previous time transmitter kept");
 	stop_port_timers(&port);
+}
+
+static struct ptp_port_id sender_port_id(uint8_t sender_id)
+{
+	struct ptp_port_id id = {.port_number = 2};
+
+	/* The same source port ID as init_rx_msg() gives */
+	set_clk_id(&id.clk_id, sender_id);
+
+	return id;
+}
+
+static void feed_two_step_msg(struct ptp_port *port, enum ptp_msg_type type, uint8_t sender_id,
+			      uint16_t sequence_id, uint64_t second)
+{
+	init_rx_msg(type, sender_id);
+	scripted_rx_msg.header.sequence_id = sequence_id;
+
+	if (type == PTP_MSG_SYNC) {
+		scripted_rx_msg.header.flags[0] = PTP_MSG_TWO_STEP_FLAG;
+		scripted_rx_msg.timestamp.host.second = second;
+		scripted_rx_msg.rx_timestamp_valid = true;
+	} else {
+		scripted_rx_msg.timestamp.protocol.second = second;
+	}
+
+	ptp_port_event_gen(port, type == PTP_MSG_SYNC ? PTP_SOCKET_EVENT : PTP_SOCKET_GENERAL);
+}
+
+/* A Sync or Follow_Up of the previous time transmitter waits in the cache. The
+ * new one can send the other message with the same sequence ID: they must not
+ * pair. The port stays a time receiver, so only the change can clear the cache.
+ */
+static void check_sync_cache_across_time_transmitter_change(enum ptp_msg_type first_type,
+							    enum ptp_msg_type second_type)
+{
+	struct ptp_port port;
+	struct ptp_msg *cached;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	port.state_machine = ptp_state_machine;
+
+	fake_parent_ds.port_id = sender_port_id(0x60);
+	feed_two_step_msg(&port, first_type, 0x60, 11, 3);
+
+	fake_parent_ds.port_id = sender_port_id(0x70);
+	ptp_port_event_handle(&port, PTP_EVT_RS_TIME_RECEIVER, true);
+	feed_two_step_msg(&port, second_type, 0x70, 11, 4);
+	stop_port_timers(&port);
+
+	cached = port.last_sync_fup;
+	zassert_equal(port.port_ds.state, PTP_PS_TIME_RECEIVER, "port should stay a time receiver");
+	zassert_equal(clock_sync_calls, 0, "messages of two time transmitters were paired");
+	zassert_not_null(cached, "the message of the new time transmitter should wait");
+	zassert_equal(ptp_msg_type(cached), second_type, "unexpected cached message type");
+	zassert_true(ptp_port_id_eq(&cached->header.src_port_id, &fake_parent_ds.port_id),
+		     "cached message should come from the new time transmitter");
+}
+
+ZTEST(ptp_port_events, test_time_transmitter_change_drops_cached_follow_up)
+{
+	check_sync_cache_across_time_transmitter_change(PTP_MSG_FOLLOW_UP, PTP_MSG_SYNC);
+}
+
+ZTEST(ptp_port_events, test_time_transmitter_change_drops_cached_sync)
+{
+	check_sync_cache_across_time_transmitter_change(PTP_MSG_SYNC, PTP_MSG_FOLLOW_UP);
+}
+
+/* The clock has no mean delay for the path of a new time transmitter, so the
+ * first Delay_Req must not wait for the Delay_Req interval of the previous one.
+ */
+ZTEST(ptp_port_events, test_time_transmitter_change_restarts_delay_req_timer)
+{
+	const uint32_t max_ms = 2U * (MSEC_PER_SEC << CONFIG_PTP_MIN_DELAY_REQ_LOG_INTERVAL);
+	struct ptp_port port;
+	uint32_t remaining_ms;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	port.state_machine = ptp_state_machine;
+	/* Interval of 2^7 s learned from the previous time transmitter */
+	port.port_ds.log_min_delay_req_interval = 7;
+	k_timer_start(&port.timers.delay, K_SECONDS(128), K_NO_WAIT);
+	/* Half of the random span: the timer then runs for one interval */
+	fake_random_value = BIT(14) - 1;
+
+	ptp_port_event_handle(&port, PTP_EVT_RS_TIME_RECEIVER, true);
+	remaining_ms = k_timer_remaining_get(&port.timers.delay);
+	stop_port_timers(&port);
+
+	zassert_equal(port.port_ds.state, PTP_PS_TIME_RECEIVER, "port should stay a time receiver");
+	zassert_equal(
+		port.port_ds.log_min_delay_req_interval, CONFIG_PTP_MIN_DELAY_REQ_LOG_INTERVAL,
+		"the Delay_Req interval of the previous time transmitter should be forgotten");
+	zassert_true(remaining_ms <= max_ms, "next Delay_Req in %u ms, expected at most %u ms",
+		     remaining_ms, max_ms);
+}
+
+static enum ptp_port_state lost_and_back_state_machine(enum ptp_port_state state,
+						       enum ptp_port_event event, bool tt_diff)
+{
+	ARG_UNUSED(tt_diff);
+
+	if (event == PTP_EVT_ANNOUNCE_RECEIPT_TIMEOUT_EXPIRES) {
+		return PTP_PS_LISTENING;
+	}
+
+	if (event == PTP_EVT_RS_TIME_RECEIVER) {
+		return PTP_PS_TIME_RECEIVER;
+	}
+
+	return state;
+}
+
+/* The time transmitter is lost (Announce receipt timeout, port LISTENING), and
+ * a later state decision selects the time transmitter of the record @p back.
+ */
+static void lose_and_select_again(struct ptp_port *port, struct ptp_foreign_tt_clock *back)
+{
+	enum ptp_port_event event;
+
+	port->state_machine = lost_and_back_state_machine;
+	atomic_set_bit(&port->timeouts, PTP_PORT_TIMER_ANNOUNCE_TO);
+	event = ptp_port_timer_event_gen(port, &port->timers.announce);
+	ptp_port_event_handle(port, event, false);
+
+	port->best = back;
+	ptp_port_event_handle(port, PTP_EVT_RS_TIME_RECEIVER, false);
+	stop_port_timers(port);
+}
+
+ZTEST(ptp_port_events, test_time_receiver_entry_drops_cached_follow_up)
+{
+	struct ptp_port port;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	fake_parent_ds.port_id = sender_port_id(0x60);
+	feed_two_step_msg(&port, PTP_MSG_FOLLOW_UP, 0x60, 11, 3);
+	zassert_not_null(port.last_sync_fup, "Follow_Up should wait for its Sync");
+
+	/* Nothing clears the cache in LISTENING. After the loss, a Sync with the
+	 * same sequence ID (for example of a restarted time transmitter) must not
+	 * pair with this Follow_Up.
+	 */
+	lose_and_select_again(&port, NULL);
+
+	zassert_equal(port.port_ds.state, PTP_PS_TIME_RECEIVER, "port should be a time receiver");
+	zassert_is_null(port.last_sync_fup, "Follow_Up from before the loss should be released");
 }
 
 ZTEST(ptp_port_events, test_event_gen_sync_without_rx_timestamp_is_dropped)
@@ -1736,6 +1909,104 @@ ZTEST(ptp_port_events, test_hybrid_send_failures_do_not_trigger_fallback)
 
 	zassert_equal(transport_sendto_calls, 1,
 		      "a Delay_Req the timeTransmitter never saw must not count as unanswered");
+}
+
+/* A foreign record that holds the latest Announce of its time transmitter, as
+ * port_announce_msg_process() keeps it while another one is the best.
+ */
+static void init_foreign_with_announce(struct ptp_port *port, struct ptp_foreign_tt_clock *foreign,
+				       struct ptp_msg *announce, uint8_t sender_id,
+				       uint8_t addr_byte)
+{
+	memset(announce, 0, sizeof(*announce));
+	announce->header.src_port_id.port_number = sender_id;
+	set_clk_id(&announce->header.src_port_id.clk_id, sender_id);
+	memset(&announce->addr, addr_byte, sizeof(announce->addr));
+
+	memset(foreign, 0, sizeof(*foreign));
+	k_fifo_init(&foreign->messages);
+	foreign->port = port;
+	foreign->dataset.sender = announce->header.src_port_id;
+	k_fifo_put(&foreign->messages, announce);
+	foreign->messages_count = 1;
+}
+
+ZTEST(ptp_port_events, test_hybrid_time_transmitter_change_uses_new_address)
+{
+	struct ptp_foreign_tt_clock foreign_a, foreign_b;
+	struct ptp_msg announce_a, announce_b;
+	struct ptp_port port;
+	uint8_t addr_b[sizeof(port.tt_addr)];
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	port.state_machine = ptp_state_machine;
+	select_time_transmitter(&port, &foreign_a, &announce_a, 0xB1, TT_ADDR_A);
+
+	/* The Announce that made B the best came while A was the best, so it is
+	 * only in the record of B. The next Announce of B can come seconds later.
+	 */
+	init_foreign_with_announce(&port, &foreign_b, &announce_b, 0xB2, TT_ADDR_B);
+	port.best = &foreign_b;
+	ptp_port_event_handle(&port, PTP_EVT_RS_TIME_RECEIVER, true);
+	transport_sendto_calls = 0;
+	send_delay_req(&port);
+
+	memset(addr_b, TT_ADDR_B, sizeof(addr_b));
+	zassert_equal(transport_sendto_calls, 1, "Delay_Req should be sent unicast");
+	zassert_mem_equal(&last_tx_msg.addr, addr_b, sizeof(addr_b),
+			  "Delay_Req should go to the new timeTransmitter at once");
+}
+
+ZTEST(ptp_port_events, test_hybrid_time_transmitter_change_without_announce_is_multicast)
+{
+	struct ptp_foreign_tt_clock foreign_a, foreign_b;
+	struct ptp_msg announce_a;
+	struct ptp_port port;
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	port.state_machine = ptp_state_machine;
+	select_time_transmitter(&port, &foreign_a, &announce_a, 0xB1, TT_ADDR_A);
+
+	/* No Announce gives the address of the new timeTransmitter */
+	memset(&foreign_b, 0, sizeof(foreign_b));
+	k_fifo_init(&foreign_b.messages);
+	foreign_b.port = &port;
+	port.best = &foreign_b;
+	ptp_port_event_handle(&port, PTP_EVT_RS_TIME_RECEIVER, true);
+	transport_sendto_calls = 0;
+	transport_send_calls = 0;
+	send_delay_req(&port);
+
+	zassert_equal(transport_sendto_calls, 0,
+		      "Delay_Req should not go to the previous timeTransmitter");
+	zassert_equal(transport_send_calls, 1, "Delay_Req not sent");
+	zassert_false(last_delay_req_was_unicast(),
+		      "multicast Delay_Req should not carry the unicast flag");
+}
+
+ZTEST(ptp_port_events, test_hybrid_time_receiver_entry_uses_address_of_best)
+{
+	struct ptp_foreign_tt_clock foreign, foreign_back;
+	struct ptp_msg announce, announce_back;
+	struct ptp_port port;
+	uint8_t addr_b[sizeof(port.tt_addr)];
+
+	init_port(&port, PTP_PS_TIME_RECEIVER);
+	select_time_transmitter(&port, &foreign, &announce, 0xB1, TT_ADDR_A);
+
+	/* The timeout clears the address. The Announce messages of the time
+	 * transmitter that comes back arrive in LISTENING and go to its record only.
+	 * It comes back with another address, so the old one must not be used.
+	 */
+	init_foreign_with_announce(&port, &foreign_back, &announce_back, 0xB1, TT_ADDR_B);
+	lose_and_select_again(&port, &foreign_back);
+	transport_sendto_calls = 0;
+	send_delay_req(&port);
+
+	memset(addr_b, TT_ADDR_B, sizeof(addr_b));
+	zassert_equal(transport_sendto_calls, 1, "Delay_Req should be sent unicast at once");
+	zassert_mem_equal(&last_tx_msg.addr, addr_b, sizeof(addr_b),
+			  "Delay_Req should go to the address of the selected timeTransmitter");
 }
 
 #endif /* CONFIG_PTP_NETWORK_MODE_HYBRID */

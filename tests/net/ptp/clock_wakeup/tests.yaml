@@ -14,6 +14,15 @@ tests:
   net.ptp.clock_wakeup.outlier_threshold:
     extra_configs:
       - CONFIG_PTP_SERVO_OUTLIER_THRESHOLD_MS=60
+  net.ptp.clock_wakeup.mean_delay_max:
+    extra_configs:
+      - CONFIG_PTP_MEAN_DELAY_MAX_NS=2000000
+  net.ptp.clock_wakeup.mean_delay_max_1s:
+    extra_configs:
+      - CONFIG_PTP_MEAN_DELAY_MAX_NS=1000000000
+  net.ptp.clock_wakeup.mean_delay_max_1ns:
+    extra_configs:
+      - CONFIG_PTP_MEAN_DELAY_MAX_NS=1
   net.ptp.clock_wakeup.scaled_gains:
     extra_configs:
       - CONFIG_PTP_SERVO_SCALE_GAINS_BY_SYNC_INTERVAL=y
