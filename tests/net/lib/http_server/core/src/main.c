@@ -6866,6 +6866,43 @@ ZTEST(server_function_tests, test_http2_static_fs)
 				strlen(TEST_STATIC_FS_PAYLOAD), HTTP2_FLAG_END_STREAM);
 }
 
+/* A response to an empty file has no content, so its HEADERS frame must end
+ * the stream.
+ */
+ZTEST(server_function_tests, test_http2_static_fs_empty_file)
+{
+	static const uint8_t request_get_static_fs[] = {
+		TEST_HTTP2_MAGIC,
+		TEST_HTTP2_SETTINGS,
+		TEST_HTTP2_SETTINGS_ACK,
+		TEST_HTTP2_HEADERS_GET_STATIC_FS(TEST_STREAM_ID_1),
+	};
+	struct fs_file_t file;
+	size_t offset = 0;
+	int ret;
+
+	ret = setup_fs("");
+	zassert_equal(ret, TC_PASS, "Failed to mount fs");
+
+	/* Empty the file the setup wrote */
+	fs_file_t_init(&file);
+	ret = fs_open(&file, TEST_DIR_PATH "/" TEST_FILE, FS_O_WRITE | FS_O_TRUNC);
+	zassert_ok(ret, "Failed to truncate the file (%d)", ret);
+	ret = fs_close(&file);
+	zassert_ok(ret, "Failed to close the file (%d)", ret);
+
+	ret = zsock_send(client_fd, request_get_static_fs, sizeof(request_get_static_fs), 0);
+	zassert_not_equal(ret, -1, "send() failed (%d)", errno);
+
+	memset(buf, 0, sizeof(buf));
+
+	expect_http2_settings_frame(&offset, false);
+	expect_http2_settings_frame(&offset, true);
+	expect_http2_headers_frame(&offset, TEST_STREAM_ID_1,
+				   HTTP2_FLAG_END_HEADERS | HTTP2_FLAG_END_STREAM, NULL, 0);
+	zassert_equal(offset, 0, "Unexpected data after the headers");
+}
+
 /* HPACK-encoded "GET /static_file.html?v=1" request, encoded as above. */
 #define TEST_HTTP2_HEADERS_GET_STATIC_FS_QUERY(_stream_id) \
 	0x00, 0x00, 0x19, 0x01, 0x05, 0x00, 0x00, 0x00, _stream_id, \
