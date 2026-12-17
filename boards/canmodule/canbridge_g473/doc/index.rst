@@ -13,8 +13,15 @@ Hardware
 ********
 
 The CANBRIDGE G473 is equipped with a high-performance STM32G473 microcontroller.
-The board features galvanic isolation, status LEDs, and onboard LIN and RS422
-interfaces for expanded connectivity (hardware design ready, currently non-activated in devicetree).
+The board features status LEDs, an onboard LIN interface
+(TJA1021 transceiver on USART3, enabled in devicetree as ``lin3``) and an RS422
+interface (hardware design ready, currently non-activated in devicetree).
+
+The TJA1021 SLP_N pin is driven by the ``lin-transceiver-gpio`` driver, so the
+transceiver is only awake while the LIN controller is started. The LIN commander
+pull-up (INH, diode and 1 kOhm resistor) is a soldering option; without it the
+board works as a LIN responder or bus monitor. The LIN transceiver is not fitted
+on every board.
 
 Default Zephyr Peripheral Mapping
 =================================
@@ -27,6 +34,7 @@ Default Zephyr Peripheral Mapping
 - CAN_TX3 : PB3
 - LIN_RX : PB11
 - LIN_TX : PB10
+- LIN_SLP_N : PB2
 - ledCAN1 : PC13
 - ledCAN2 : PB7
 - ledCAN3 : PA15
