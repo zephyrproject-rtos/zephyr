@@ -11,7 +11,8 @@ menuconfig TURN
 	help
 	  TURN client as defined in RFC 8656: the allocation of a relayed
 	  transport address on a TURN server over UDP, with the long-term
-	  credential mechanism of RFC 8489 section 9.2. It does no I/O.
+	  credential mechanism of RFC 8489 section 9.2, the permissions of
+	  peers on it and the data relayed to and from them. It does no I/O.
 
 	  A server that names no password algorithm takes the MD5 key of
 	  the credentials, so PSA_WANT_ALG_MD5 is enabled by default with
