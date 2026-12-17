@@ -13,7 +13,11 @@ if(NOT CONFIG_TC_PROVIDES_POSIX_C_LANG_SUPPORT_R)
   zephyr_library_sources(
     asctime_r.c
     ctime_r.c
-    gmtime_r.c
-    localtime_r.c
   )
+  if(NOT CONFIG_STD_C23)
+    zephyr_library_sources(
+      gmtime_r.c
+      localtime_r.c
+    )
+  endif()
 endif()

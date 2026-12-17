@@ -10,6 +10,6 @@ if BT_CTS
 
 config BT_CTS_HELPER_API
 	bool "Helper APIs to encode and decode CTS formatted time"
-	select POSIX_C_LANG_SUPPORT_R # gmtime_r()
+	select POSIX_C_LANG_SUPPORT_R if !STD_C23 # gmtime_r()
 
 endif

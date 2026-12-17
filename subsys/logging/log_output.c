@@ -194,7 +194,7 @@ static int timestamp_print(const struct log_output *output,
 	ms = (remainder * 1000U) / freq;
 	us = (1000 * (remainder * 1000U - (ms * freq))) / freq;
 
-#if defined(CONFIG_POSIX_C_LANG_SUPPORT_R)
+#if defined(CONFIG_POSIX_C_LANG_SUPPORT_R) || defined(CONFIG_STD_C23)
 	if (IS_ENABLED(CONFIG_LOG_BACKEND_NET) && flags & LOG_OUTPUT_FLAG_FORMAT_SYSLOG) {
 		struct tm tm_timestamp = {0};
 		time_t time_seconds = total_seconds;
@@ -213,7 +213,7 @@ static int timestamp_print(const struct log_output *output,
 				       tm_timestamp.tm_min, tm_timestamp.tm_sec, ms * 1000U + us);
 #endif /* CONFIG_REQUIRES_FULL_LIBC */
 	}
-#endif /* CONFIG_POSIX_C_LANG_SUPPORT_R */
+#endif /* CONFIG_POSIX_C_LANG_SUPPORT_R || CONFIG_STD_C23 */
 
 	if (IS_ENABLED(CONFIG_LOG_OUTPUT_FORMAT_CUSTOM_TIMESTAMP)) {
 		return log_custom_timestamp_print(output, timestamp, print_formatted);
@@ -229,7 +229,7 @@ static int timestamp_print(const struct log_output *output,
 				       total_seconds, ms * 1000U + us);
 	}
 
-#if defined(CONFIG_POSIX_C_LANG_SUPPORT_R)
+#if defined(CONFIG_POSIX_C_LANG_SUPPORT_R) || defined(CONFIG_STD_C23)
 	if (IS_ENABLED(CONFIG_LOG_OUTPUT_FORMAT_DATE_TIMESTAMP)) {
 		struct tm tm_timestamp = {0};
 		time_t time_seconds = total_seconds;
@@ -267,7 +267,7 @@ static int timestamp_print(const struct log_output *output,
 				       tm_timestamp.tm_min, tm_timestamp.tm_sec, ms * 1000U + us);
 #endif /* CONFIG_REQUIRES_FULL_LIBC */
 	}
-#endif /* CONFIG_POSIX_C_LANG_SUPPORT_R */
+#endif /* CONFIG_POSIX_C_LANG_SUPPORT_R || CONFIG_STD_C23 */
 
 	hours = total_seconds / 3600U;
 	seconds = (uint32_t)(total_seconds - hours * 3600U);
