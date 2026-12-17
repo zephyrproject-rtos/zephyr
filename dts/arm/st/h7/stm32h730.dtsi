@@ -7,6 +7,10 @@
 #include <st/h7/stm32h725.dtsi>
 
 / {
+	chosen {
+		zephyr,crypto-hash = &hash;
+	};
+
 	soc {
 		compatible = "st,stm32h730", "st,stm32h7", "simple-bus";
 
