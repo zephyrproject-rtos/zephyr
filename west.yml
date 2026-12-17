@@ -254,7 +254,7 @@ manifest:
       groups:
         - hal
     - name: hal_st
-      revision: 066d2f481ce6c35a94730a3bc4bd05e9fb0e767c
+      revision: 2f47174e459092f3f25605ddb781ebca5e93be84
       path: modules/hal/st
       groups:
         - hal
