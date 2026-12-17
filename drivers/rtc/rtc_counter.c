@@ -6,6 +6,9 @@
 
 #define DT_DRV_COMPAT zephyr_rtc_counter
 
+#undef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L /* for gmtime_r() */
+
 #include <zephyr/drivers/rtc.h>
 #include <zephyr/drivers/counter.h>
 #include <zephyr/device.h>

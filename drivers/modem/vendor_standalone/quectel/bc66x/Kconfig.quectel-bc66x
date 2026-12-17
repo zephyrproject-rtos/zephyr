@@ -10,6 +10,7 @@ config MODEM_QUECTEL_BC66X
 	depends on MODEM_CHAT
 	depends on MODEM_BACKEND_UART
 	depends on MODEM_PIPE
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
 
 	# Networking
 	depends on NETWORKING

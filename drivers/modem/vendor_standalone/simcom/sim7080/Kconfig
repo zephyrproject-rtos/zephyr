@@ -12,6 +12,7 @@ config MODEM_SIM7080
 	select NET_OFFLOAD
 	select NET_SOCKETS_OFFLOAD
 	imply GPIO
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
 	help
 	  Enables the driver for the Sim7080 modem.
 

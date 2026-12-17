@@ -48,6 +48,7 @@ source "subsys/net/l2/canbus/Kconfig"
 
 config NET_L2_WIFI_UTILS
 	bool
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
 	help
 	  This provides utility functions for Wi-Fi subsystem.
 

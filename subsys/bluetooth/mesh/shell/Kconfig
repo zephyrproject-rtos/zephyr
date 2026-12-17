@@ -92,6 +92,7 @@ config BT_MESH_SHELL_DFD_SRV
 	bool "Support for Firmware Distribution Server shell commands"
 	depends on BT_MESH_DFD_SRV
 	default y
+	select POSIX_C_LANG_SUPPORT_R # strtok_r()
 	help
 	  Firmware Distribution Server shell support.
 

@@ -8,5 +8,6 @@ config COUNTER_MICROCHIP_MCP7940N
 	default y if !RTC
 	depends on DT_HAS_MICROCHIP_MCP7940N_ENABLED
 	select I2C
+	select POSIX_C_LANG_SUPPORT_R # gmtime_r()
 	help
 	  Enable RTC driver based on Microchip MCP7940N I2C device.

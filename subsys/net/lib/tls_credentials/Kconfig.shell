@@ -6,6 +6,7 @@ menuconfig TLS_CREDENTIALS_SHELL
 	depends on TLS_CREDENTIALS
 	depends on SHELL
 	depends on BASE64
+	select POSIX_C_LANG_SUPPORT_R # gmtime_r()
 	help
 	  Enable shell commands to manage TLS credentials.
 
