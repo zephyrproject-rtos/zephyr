@@ -1314,11 +1314,20 @@ int net_context_listen(struct net_context *context, int backlog)
 	return -EOPNOTSUPP;
 }
 
-static int context_create_ipv4_new(struct net_context *context,
-				   struct net_pkt *pkt,
-				   const struct net_in_addr *src,
-				   const struct net_in_addr *dst,
-				   bool dont_fragment)
+/* True if the interface still has the source address that context_sendto()
+ * selected, and the address is preferred.
+ */
+static bool is_selected_ipv4_src_usable(struct net_if *iface,
+					const struct net_in_addr *selected_src)
+{
+	struct net_if_addr *ifaddr = net_if_ipv4_addr_lookup_by_iface(iface, selected_src);
+
+	return ifaddr != NULL && ifaddr->addr_state == NET_ADDR_PREFERRED;
+}
+
+static int context_create_ipv4_new(struct net_context *context, struct net_pkt *pkt,
+				   const struct net_in_addr *src, const struct net_in_addr *dst,
+				   bool dont_fragment, const struct net_in_addr *selected_src)
 {
 	if (!src) {
 		NET_ASSERT(net_context_is_local_addr_set(context));
@@ -1328,8 +1337,17 @@ static int context_create_ipv4_new(struct net_context *context,
 
 	if (net_ipv4_is_addr_unspecified(src)
 	    || net_ipv4_is_addr_mcast(src)) {
-		src = net_if_ipv4_select_src_addr(net_pkt_iface(pkt),
-						  (struct net_in_addr *)dst);
+		/* Do not select again what context_sendto() selected for this
+		 * destination and the interface of the packet.
+		 */
+		if (selected_src != NULL &&
+		    is_selected_ipv4_src_usable(net_pkt_iface(pkt), selected_src)) {
+			src = selected_src;
+		} else {
+			src = net_if_ipv4_select_src_addr(net_pkt_iface(pkt),
+							  (struct net_in_addr *)dst);
+		}
+
 		/* If src address is still unspecified, do not create pkt */
 		if (net_ipv4_is_addr_unspecified(src)) {
 			NET_WARN("DROP: src addr is unspecified");
@@ -1410,8 +1428,8 @@ int net_context_create_ipv4_new(struct net_context *context,
 				const struct net_in_addr *src,
 				const struct net_in_addr *dst)
 {
-	return context_create_ipv4_new(context, pkt, src, dst,
-				       context->options.dont_fragment);
+	return context_create_ipv4_new(context, pkt, src, dst, context->options.dont_fragment,
+				       NULL);
 }
 #endif /* CONFIG_NET_IPV4 */
 
@@ -2909,15 +2927,11 @@ static struct net_if *get_msg_src_iface(struct net_context *context,
 	return get_gateway_iface(family, dst);
 }
 
-static int context_setup_udp_packet(struct net_context *context,
-				    net_sa_family_t family,
-				    struct net_pkt *pkt,
-				    const void *buf,
-				    size_t len,
+static int context_setup_udp_packet(struct net_context *context, net_sa_family_t family,
+				    struct net_pkt *pkt, const void *buf, size_t len,
 				    const struct net_msghdr *msg,
-				    const struct net_sockaddr *dst_addr,
-				    net_socklen_t addrlen,
-				    bool dont_fragment)
+				    const struct net_sockaddr *dst_addr, net_socklen_t addrlen,
+				    bool dont_fragment, const struct net_in_addr *selected_src4)
 {
 	int ret = -EINVAL;
 	uint16_t dst_port = 0U;
@@ -2965,7 +2979,7 @@ static int context_setup_udp_packet(struct net_context *context,
 		}
 
 		ret = context_create_ipv4_new(context, pkt, have_src ? &src4 : NULL,
-					      &addr4->sin_addr, dont_fragment);
+					      &addr4->sin_addr, dont_fragment, selected_src4);
 	}
 
 	if (ret < 0) {
@@ -3537,6 +3551,8 @@ static int context_sendto(struct net_context *context,
 	struct net_if *iface = NULL;
 	struct net_pkt *pkt = NULL;
 	struct net_sockaddr_in mapped;
+	struct net_in_addr selected_src4;
+	bool have_selected_src4 = false;
 	bool dont_fragment = COND_CASE_1(CONFIG_NET_IPV4, (context->options.dont_fragment),
 					 CONFIG_NET_IPV6, (context->options.dont_fragment),
 					 (false));
@@ -3769,7 +3785,18 @@ static int context_sendto(struct net_context *context,
 				iface = get_msg_src_iface(context, msghdr, NET_AF_INET,
 							  &addr4->sin_addr);
 				if (iface == NULL) {
-					iface = net_if_ipv4_select_src_iface(&addr4->sin_addr);
+					const struct net_in_addr *src = NULL;
+
+					/* Kept for context_create_ipv4_new(). An
+					 * unspecified address is not kept, so that
+					 * function selects on this interface.
+					 */
+					iface = net_if_ipv4_select_src_iface_addr(&addr4->sin_addr,
+										  &src);
+					if (src != NULL && !net_ipv4_is_addr_unspecified(src)) {
+						selected_src4 = *src;
+						have_selected_src4 = true;
+					}
 				}
 
 				net_context_set_iface(context, iface);
@@ -4039,8 +4066,9 @@ skip_alloc:
 
 		ret = net_try_send_data(pkt, timeout);
 	} else if (IS_ENABLED(CONFIG_NET_UDP) && proto == NET_IPPROTO_UDP) {
-		ret = context_setup_udp_packet(context, family, pkt, buf, len, msghdr,
-					       dst_addr, addrlen, dont_fragment);
+		ret = context_setup_udp_packet(context, family, pkt, buf, len, msghdr, dst_addr,
+					       addrlen, dont_fragment,
+					       have_selected_src4 ? &selected_src4 : NULL);
 		if (ret < 0) {
 			goto fail;
 		}
@@ -4355,8 +4383,7 @@ static int udp_dplpmtud_send_probe(struct net_context *context, uint16_t size,
 					      true);
 	} else if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
 		ret = context_create_ipv4_new(context, pkt, NULL,
-					      &net_sin(&context->remote)->sin_addr,
-					      true);
+					      &net_sin(&context->remote)->sin_addr, true, NULL);
 	} else {
 		ret = -EAFNOSUPPORT;
 	}
