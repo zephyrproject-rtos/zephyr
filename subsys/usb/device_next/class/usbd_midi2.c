@@ -157,8 +157,35 @@ struct usbd_midi_data {
 	uint8_t tx_queue_buf[MIDI_QUEUE_SIZE];
 	struct ring_buf tx_queue;
 	uint8_t altsetting;
+	enum usbd_midi_status status;
 	struct usbd_midi_ops ops;
 };
+
+static void usbd_midi_set_status(const struct device *dev, const enum usbd_midi_status status)
+{
+	struct usbd_midi_data *data = dev->data;
+
+	if (data->status == status) {
+		return;
+	}
+
+	data->status = status;
+	if (data->ops.status_changed_cb) {
+		data->ops.status_changed_cb(dev, status);
+	}
+}
+
+/* Report the status that corresponds to the active alternate */
+static void usbd_midi_set_enabled(const struct device *dev)
+{
+	struct usbd_midi_data *data = dev->data;
+
+	if (data->altsetting == MIDI2_ALTERNATE) {
+		usbd_midi_set_status(dev, USBD_MIDI_STATUS_MIDI2);
+	} else {
+		usbd_midi_set_status(dev, USBD_MIDI_STATUS_MIDI1);
+	}
+}
 
 static void usbd_midi2_recv(const struct device *dev, struct net_buf *const buf)
 {
@@ -218,7 +245,6 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 				   const uint8_t iface, const uint8_t alternate)
 {
 	const struct device *dev = usbd_class_get_private(class_data);
-	bool ready = false;
 	struct usbd_midi_data *data = dev->data;
 
 	LOG_DBG("update for %s: if=%u, alt=%u", dev->name, iface, alternate);
@@ -230,7 +256,6 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 		break;
 	case MIDI2_ALTERNATE:
 		data->altsetting = MIDI2_ALTERNATE;
-		ready = true;
 		LOG_INF("%s set USB-MIDI2.0 altsetting", dev->name);
 		break;
 	}
@@ -238,15 +263,15 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 	/* Drop the data queued for the previous alternate */
 	ring_buf_reset(&data->tx_queue);
 
-	if (data->ops.ready_cb) {
-		data->ops.ready_cb(dev, ready);
-	}
+	usbd_midi_set_enabled(dev);
 }
 
 static void usbd_midi_class_enable(struct usbd_class_data *const class_data)
 {
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
+
+	usbd_midi_set_enabled(dev);
 
 	LOG_DBG("Enable %s", dev->name);
 	k_work_submit(&data->rx_work);
@@ -257,9 +282,7 @@ static void usbd_midi_class_disable(struct usbd_class_data *const class_data)
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
 
-	if (data->ops.ready_cb) {
-		data->ops.ready_cb(dev, false);
-	}
+	usbd_midi_set_status(dev, USBD_MIDI_STATUS_DISABLED);
 
 	LOG_DBG("Disable %s", dev->name);
 	k_work_cancel(&data->rx_work);
@@ -274,9 +297,7 @@ static void usbd_midi_class_suspended(struct usbd_class_data *const class_data)
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
 
-	if (data->ops.ready_cb) {
-		data->ops.ready_cb(dev, false);
-	}
+	usbd_midi_set_status(dev, USBD_MIDI_STATUS_DISABLED);
 
 	LOG_DBG("Suspend %s", dev->name);
 	k_work_cancel(&data->rx_work);
@@ -287,9 +308,7 @@ static void usbd_midi_class_resumed(struct usbd_class_data *const class_data)
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
 
-	if (data->altsetting == MIDI2_ALTERNATE && data->ops.ready_cb) {
-		data->ops.ready_cb(dev, true);
-	}
+	usbd_midi_set_enabled(dev);
 
 	LOG_DBG("Resume %s", dev->name);
 	k_work_submit(&data->rx_work);
@@ -509,7 +528,7 @@ int usbd_midi_send(const struct device *dev, const struct midi_ump ump)
 	uint32_t word;
 
 	LOG_DBG("Send MT=%X group=%X", UMP_MT(ump), UMP_GROUP(ump));
-	if (data->altsetting != MIDI2_ALTERNATE) {
+	if (data->status != USBD_MIDI_STATUS_MIDI2) {
 		LOG_WRN("MIDI2.0 is not enabled");
 		return -EIO;
 	}
@@ -539,6 +558,13 @@ void usbd_midi_set_ops(const struct device *dev, const struct usbd_midi_ops *ops
 	}
 
 	LOG_DBG("Set ops for %s to %p", dev->name, ops);
+}
+
+enum usbd_midi_status usbd_midi_get_status(const struct device *dev)
+{
+	const struct usbd_midi_data *data = dev->data;
+
+	return data->status;
 }
 
 /* Group Terminal Block unique identification number, type and protocol
