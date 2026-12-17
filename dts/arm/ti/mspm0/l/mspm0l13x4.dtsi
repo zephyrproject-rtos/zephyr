@@ -37,6 +37,7 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 			interrupts = <25 0>;
+			zephyr,disabling-power-states = <&stdby1>;
 			status = "disabled";
 		};
 	};
