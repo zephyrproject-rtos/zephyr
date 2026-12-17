@@ -15,6 +15,8 @@ config HEAP_MEM_POOL_ADD_SIZE_ESP_BT
 		SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2)
 	default 34816 if BT_HCI_RAW && (SOC_SERIES_ESP32C3 || SOC_SERIES_ESP32S3)
 	default 25600 if BT_HCI_RAW
+	default 56320 if ESP32_BT_LE_CTLR_ADV_FAST_TX_EN && !ESP32_BT_LE_MSYS_BUF_FROM_HEAP
+	default 43008 if ESP32_BT_LE_CTLR_ADV_FAST_TX_EN
 	default 16384 if SOC_SERIES_ESP32 && BT_CLASSIC
 	default 13312 if SOC_SERIES_ESP32
 	default 33792 if SOC_SERIES_ESP32C3 || SOC_SERIES_ESP32S3
@@ -26,9 +28,10 @@ config HEAP_MEM_POOL_ADD_SIZE_ESP_BT
 	  System heap reserved for the Bluetooth controller. The default
 	  covers the default controller configuration, one connection with
 	  legacy advertising, and includes the MSYS pools when they are
-	  allocated at controller init. Applications that raise the
-	  controller limits for more connections, advertising sets or
-	  extended advertising need a larger value.
+	  allocated at controller init and the fast advertising TX buffers
+	  when that option is enabled. Applications that raise the controller
+	  limits for more connections, advertising sets or extended
+	  advertising need a larger value.
 	  On ESP32 each LE connection reserves about 1 KB at controller init
 	  and each BR/EDR link about 1.3 KB. On ESP32-C3 and ESP32-S3 each
 	  activity reserves about 830 bytes. On ESP32-C2, ESP32-C5, ESP32-C6,
@@ -866,7 +869,8 @@ config ESP32_BT_LE_CTLR_ADV_FAST_TX_EN
 	help
 	  Run the BLE controller advertising TX path from IRAM to reduce the
 	  latency from advertising enable to the first packet on air.
-	  This places about 22 KB of controller code in IRAM.
+	  This places about 22 KB of controller code in IRAM and reserves
+	  about 15 KB of heap at controller init.
 
 config ESP32_BT_LE_CTLR_ADV_RAND_CH_IDX_EN
 	bool "Randomize advertising channel index"
