@@ -624,7 +624,10 @@ enum usbd_midi_status usbd_midi_get_status(const struct device *dev)
 	BUILD_ASSERT(DT_REG_ADDR(node) < 16,                               \
 		     "Group Terminal Block address must be within 0..15"); \
 	BUILD_ASSERT(DT_REG_ADDR(node) + DT_REG_SIZE(node) <= 16,          \
-		     "Too many Group Terminals in this Block");
+		     "Too many Group Terminals in this Block");            \
+	BUILD_ASSERT(!DT_PROP(node, usb_midi1_compat) ||                   \
+			     DT_REG_SIZE(node) == 1,                       \
+		     "usb-midi1-compat requires exactly one Group Terminal");
 
 #define USBD_MIDI_VALIDATE_INSTANCE(n) \
 	DT_INST_FOREACH_CHILD(n, USBD_MIDI_VALIDATE_GRPTRM_BLOCK)
