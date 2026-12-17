@@ -115,9 +115,9 @@ Libraries / Subsystems
     :ref:`bt_gatt_over_br`.
   * A scanner can get the advertising channel index a legacy advertising PDU was received on
     in :c:member:`bt_le_scan_recv_info.chan_idx`
-    (:kconfig:option:`CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX`), when used with a Controller that
-    appends the channel index to the advertising reports. The Zephyr Controller appends it
-    when :kconfig:option:`CONFIG_BT_CTLR_ADV_REPORT_CHAN_IDX` is enabled.
+    (:kconfig:option:`CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX`), when the HCI device lists
+    ``adv-report-chan-idx`` in its ``bt-hci-ext`` devicetree property. The Zephyr Controller
+    supports it.
 
 * Display
 
