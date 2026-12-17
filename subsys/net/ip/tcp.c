@@ -5252,6 +5252,21 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 					(void)k_sem_take(&conn->tx_sem, K_NO_WAIT);
 				}
 			}
+
+			/* In fast recovery, also on the duplicate ACK that
+			 * started it, send the data not sent before that the
+			 * inflated cwnd allows (RFC 5681 section 3.2, step 5).
+			 * After an RTO, the data from conn->seq up to send_max
+			 * was sent before: it waits for the ACKs. A send error
+			 * does not close the connection here: the
+			 * retransmission timer runs, tries again, and closes
+			 * the connection after the last retry.
+			 */
+			if (dup_ack && tcp_ca_in_fast_recovery(conn) &&
+			    (net_tcp_seq_cmp(conn->seq + (uint32_t)conn->unacked_len,
+					     conn->send_max) >= 0)) {
+				(void)tcp_send_queued_data(conn);
+			}
 		}
 #endif
 		/* An ACK of new data starts the retransmission timer again

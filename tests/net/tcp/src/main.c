@@ -3886,7 +3886,7 @@ static struct net_context *new_reno_connect(uint32_t cwnd_segs, uint32_t ssthres
 /* Send one write of segs full-sized segments */
 static void new_reno_send(struct net_context *ctx, uint32_t segs)
 {
-	static const uint8_t data[3U * TESTER_SACK_MSS];
+	static const uint8_t data[5U * TESTER_SACK_MSS];
 	uint32_t len = segs * TESTER_SACK_MSS;
 	int ret;
 
@@ -4309,6 +4309,202 @@ ZTEST(net_tcp, test_client_new_reno_rto_send_window)
 	ret = net_context_send(ctx, data, mss, NULL, K_NO_WAIT, NULL);
 	zexpect_equal(ret, -EAGAIN, "Write after the RTO (%d)", ret);
 
+	rtt_hold = false;
+	rtt_close(ctx);
+#endif
+}
+
+/* Test case scenario IPv4, the peer does not offer SACK
+ *   connect, set cwnd to 10 MSS in slow start, send 9 segments, then one
+ *   write of 5 segments: cwnd lets only one of them out,
+ *   the first segment is lost, the peer sends two duplicate ACKs, and
+ *   limited transmit sends two new segments,
+ *   the third duplicate ACK starts the fast recovery: ssthresh 5 MSS,
+ *   cwnd 8 MSS, 12 MSS in flight,
+ *   the peer sends five more duplicate ACKs,
+ *   expect cwnd to grow by 1 MSS for each of them (RFC 5681 section 3.2,
+ *   step 4), and the next new segment as soon as cwnd is above the data
+ *   in flight, without a new write of the application (step 5).
+ */
+ZTEST(net_tcp, test_client_new_reno_fast_recovery_new_data)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_CONGESTION_AVOIDANCE);
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+	const uint32_t mss = TESTER_SACK_MSS;
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+
+	ctx = new_reno_connect(10U, 16U);
+	conn = ctx->tcp;
+	base = conn->seq;
+	for (int i = 0; i < 9; i++) {
+		new_reno_send(ctx, 1U);
+	}
+
+	new_reno_send(ctx, 5U);
+	zassert_equal(rtt_segments, 10U, "%u segments sent", rtt_segments);
+
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base);
+	}
+
+	/* Two segments of limited transmit and the fast retransmit */
+	zexpect_equal(rtt_segments, 13U, "%u segments after three duplicate ACKs", rtt_segments);
+	zexpect_equal(rtt_last_seq, base, "Fast retransmit of %u", rtt_last_seq - base);
+	zexpect_equal(conn->ca.cwnd, 8U * mss, "cwnd %u after the fast retransmit", conn->ca.cwnd);
+	if ((rtt_segments != 13U) || (conn->ca.cwnd != (8U * mss))) {
+		/* The next steps need this state; the test must still close
+		 * the connection.
+		 */
+		goto close;
+	}
+
+	rtt_segments = 0U;
+	for (int i = 0; i < 4; i++) {
+		rtt_inject_ack(base);
+	}
+
+	zexpect_equal(rtt_segments, 0U, "%u segments with cwnd %u at or below the flight",
+		      rtt_segments, conn->ca.cwnd);
+
+	rtt_inject_ack(base);
+	zexpect_equal(conn->ca.cwnd, 13U * mss, "cwnd %u after eight duplicate ACKs",
+		      conn->ca.cwnd);
+	zexpect_equal(rtt_segments, 1U, "%u segments after the eighth duplicate ACK", rtt_segments);
+	if (rtt_segments > 0U) {
+		zexpect_equal(rtt_tx_seq[0], base + (12U * mss), "Sent %u, expected %u",
+			      rtt_tx_seq[0] - base, 12U * mss);
+	}
+
+close:
+	rtt_hold = false;
+	rtt_close(ctx);
+#endif
+}
+
+/* Test case scenario IPv4, the peer does not offer SACK
+ *   connect, set cwnd to 2 MSS in slow start, send one segment, then one
+ *   write of 4 segments: cwnd lets one of them out,
+ *   the first segment is lost, the peer sends two duplicate ACKs, and
+ *   limited transmit sends two new segments: 4 MSS in flight,
+ *   the third duplicate ACK starts the fast recovery: ssthresh 2 MSS,
+ *   cwnd 5 MSS,
+ *   expect the fast retransmit and, on the same duplicate ACK, the last
+ *   new segment (RFC 5681 section 3.2, step 5).
+ */
+ZTEST(net_tcp, test_client_new_reno_fast_recovery_new_data_at_start)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_CONGESTION_AVOIDANCE);
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+	const uint32_t mss = TESTER_SACK_MSS;
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+
+	ctx = new_reno_connect(2U, 16U);
+	conn = ctx->tcp;
+	base = conn->seq;
+	new_reno_send(ctx, 1U);
+	new_reno_send(ctx, 4U);
+	zassert_equal(rtt_segments, 2U, "%u segments sent", rtt_segments);
+
+	rtt_inject_ack(base);
+	rtt_inject_ack(base);
+	zexpect_equal(rtt_segments, 4U, "%u segments after two duplicate ACKs", rtt_segments);
+	if (rtt_segments != 4U) {
+		/* The next step needs this state; the test must still close
+		 * the connection.
+		 */
+		goto close;
+	}
+
+	rtt_segments = 0U;
+	rtt_inject_ack(base);
+	zexpect_equal(conn->ca.ssthresh, 2U * mss, "ssthresh %u after the fast retransmit",
+		      conn->ca.ssthresh);
+	zexpect_equal(conn->ca.cwnd, 5U * mss, "cwnd %u after the fast retransmit", conn->ca.cwnd);
+	zexpect_equal(rtt_segments, 2U, "%u segments after the third duplicate ACK", rtt_segments);
+	if (rtt_segments == 2U) {
+		zexpect_equal(rtt_tx_seq[0], base, "Fast retransmit of %u", rtt_tx_seq[0] - base);
+		zexpect_equal(rtt_tx_seq[1], base + (4U * mss), "Sent %u, expected %u",
+			      rtt_tx_seq[1] - base, 4U * mss);
+	}
+
+close:
+	rtt_hold = false;
+	rtt_close(ctx);
+#endif
+}
+
+/* Test case scenario IPv4, the peer does not offer SACK
+ *   connect, set cwnd to 4 MSS in slow start, send four segments, the
+ *   peer answers none,
+ *   expect the first segment again after the RTO,
+ *   the peer acknowledges it, and the second and third segment go out
+ *   again,
+ *   the peer sends three duplicate ACKs,
+ *   expect only the fast retransmit: the fourth segment was sent before,
+ *   and in fast recovery the stack sends only data that was not sent
+ *   before (RFC 5681 section 3.2, step 5).
+ * Without SACK there is no RFC 6582 "recover" point, so the duplicate ACKs
+ * after an RTO start a fast recovery; this is the only case where data
+ * below send_max is not yet acknowledged in fast recovery. With a recover
+ * point, this test must change.
+ */
+ZTEST(net_tcp, test_client_new_reno_fast_recovery_no_sent_data)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_FAST_RETRANSMIT);
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_TCP_CONGESTION_AVOIDANCE);
+
+#if defined(CONFIG_NET_TCP_FAST_RETRANSMIT) && defined(CONFIG_NET_TCP_CONGESTION_AVOIDANCE)
+	const uint32_t mss = TESTER_SACK_MSS;
+	struct net_context *ctx;
+	struct tcp *conn;
+	uint32_t base;
+
+	ctx = new_reno_connect(4U, 16U);
+	conn = ctx->tcp;
+	base = conn->seq;
+	for (int i = 0; i < 4; i++) {
+		new_reno_send(ctx, 1U);
+	}
+
+	zassert_equal(rtt_segments, 4U, "%u segments sent", rtt_segments);
+
+	/* Wait for the RTO, but not for the second one after the backoff */
+	k_msleep((net_tcp_get_rto(conn) * 5U) / 4U);
+	zexpect_equal(rtt_segments, 5U, "%u segments after the RTO", rtt_segments);
+	if (rtt_segments != 5U) {
+		/* The next steps need the retransmission after the RTO; the
+		 * test must still close the connection.
+		 */
+		goto close;
+	}
+
+	rtt_inject_ack(base + mss);
+	zexpect_equal(rtt_segments, 7U, "%u segments after the ACK of the first one", rtt_segments);
+	if (rtt_segments != 7U) {
+		goto close;
+	}
+
+	rtt_segments = 0U;
+	for (int i = 0; i < 3; i++) {
+		rtt_inject_ack(base + mss);
+	}
+
+	zexpect_true(conn->ca.pending_fast_retransmit_bytes > 0U, "Not in fast recovery");
+	zexpect_equal(rtt_segments, 1U, "%u segments after three duplicate ACKs", rtt_segments);
+	if (rtt_segments > 0U) {
+		zexpect_equal(rtt_tx_seq[0], base + mss, "Fast retransmit of %u",
+			      rtt_tx_seq[0] - base);
+	}
+
+close:
 	rtt_hold = false;
 	rtt_close(ctx);
 #endif
