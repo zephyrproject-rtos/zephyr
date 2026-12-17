@@ -36,6 +36,14 @@
 	divider = <2>;
 };
 
+&psram {
+	status = "okay";
+};
+
+&psram_nocache {
+	status = "okay";
+};
+
 &pinctrl {
 	uart1_default: uart1-default {
 		group-tx {

@@ -33,6 +33,12 @@ LOG_MODULE_REGISTER(memc_bflb_bl61x, CONFIG_MEMC_LOG_LEVEL);
 #define PSRAM_NODE DT_INST_PHANDLE(0, memory_region)
 #define PSRAM_SIZE DT_REG_SIZE(PSRAM_NODE)
 #define PSRAM_ADDR_MASK ((PSRAM_SIZE / MB(1)) - 1U)
+#define PSRAM_CTRL_DIVIDER DT_INST_PROP_OR(0, ctrl_divider, 1U)
+
+#ifdef CONFIG_DT_HAS_QCOM_QCR373_PSRAM_ENABLED
+BUILD_ASSERT(DT_REG_SIZE(DT_INST_PHANDLE(0, memory_region_nocache)) == PSRAM_SIZE,
+	     "PSRAM aliases must have the same size");
+#endif
 
 BUILD_ASSERT(!DT_NODE_HAS_STATUS_OKAY(PSRAM_NODE) ||
 	     (PSRAM_SIZE >= MB(4) && PSRAM_SIZE <= MB(32) &&
@@ -100,12 +106,12 @@ static void memc_bflb_bl61x_init_psram_clock(const struct device *dev, uint8_t s
 		QCR373_GLB_PSRAM_CLK_SEL_MSK | QCR373_GLB_PSRAM_CLK_DIV_MSK;
 	const uint32_t clock_bits =
 		FIELD_PREP(QCR373_GLB_PSRAM_CLK_SEL_MSK, source) |
-		FIELD_PREP(QCR373_GLB_PSRAM_CLK_DIV_MSK, cfg->psram_clock_divider - 1U);
+		FIELD_PREP(QCR373_GLB_PSRAM_CLK_DIV_MSK, cfg->psram_clock_divider);
 	const uint32_t clock_enable = QCR373_GLB_PSRAM_CLK_EN_MSK;
 
 	/* Set the controller divider before enabling its clock. */
 	tmp = sys_read32(cfg->base + PSRAM_CONFIGURE_OFFSET) & ~PSRAM_REG_PCK_S_DIV_MSK;
-	sys_write32(tmp | FIELD_PREP(PSRAM_REG_PCK_S_DIV_MSK, 1U),
+	sys_write32(tmp | FIELD_PREP(PSRAM_REG_PCK_S_DIV_MSK, PSRAM_CTRL_DIVIDER),
 		    cfg->base + PSRAM_CONFIGURE_OFFSET);
 #else
 	const uintptr_t clock_reg = GLB_BASE + GLB_PSRAM_CFG0_OFFSET;
@@ -312,7 +318,7 @@ static int memc_bflb_bl61x_init_psram(const struct device *dev)
 
 	tmp = sys_read32(cfg->base + PSRAM_CONFIGURE_OFFSET);
 	tmp &= PSRAM_REG_PCK_S_DIV_UMSK;
-	tmp |= 1 << PSRAM_REG_PCK_S_DIV_POS;
+	tmp |= FIELD_PREP(PSRAM_REG_PCK_S_DIV_MSK, PSRAM_CTRL_DIVIDER);
 	tmp &= PSRAM_REG_VENDOR_SEL_UMSK;
 	/* Winbond */
 	tmp |= 1 << PSRAM_REG_VENDOR_SEL_POS;

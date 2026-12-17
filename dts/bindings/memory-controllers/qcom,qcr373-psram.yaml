@@ -19,18 +19,33 @@ properties:
   memory-region:
     type: phandle
     required: true
-    description: PSRAM address and usable size.
+    description: Cacheable PSRAM region and usable size.
+
+  memory-region-nocache:
+    type: phandle
+    required: true
+    description: Uncached alias of the same PSRAM, with the same size.
 
   clock-source:
     type: int
     required: true
-    enum: [1, 2]
+    enum: [0, 1, 2]
     description: |
-      PSRAM parent clock. Use QCR373_PSRAM_CLK_SRC_480M (1) or
-      QCR373_PSRAM_CLK_SRC_320M (2).
+      PSRAM parent clock. Use QCR373_PSRAM_CLK_SRC_BCLK (0),
+      QCR373_PSRAM_CLK_SRC_480M (1) or QCR373_PSRAM_CLK_SRC_320M (2).
 
   clock-divider:
     type: int
-    required: true
-    enum: [1, 2, 3, 4]
-    description: Divide the PSRAM parent clock by this value.
+    default: 0
+    enum: [0, 1, 2, 3, 4, 5, 6, 7]
+    description: |
+      GLB_SYS_CFG2 divider encoding. The divisor is the value plus one.
+      The EVK uses the full parent clock by default.
+
+  ctrl-divider:
+    type: int
+    default: 1
+    enum: [0, 1, 2, 3, 4, 5, 6, 7]
+    description: |
+      PSRAM_CONFIGURE.PCK_S_DIV encoding. The default matches the
+      controller setting used with the EVK's 480 MHz parent clock.

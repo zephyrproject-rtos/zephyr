@@ -80,8 +80,12 @@
 	status = "okay";
 };
 
-&psram_ctrl {
-	clock-source = <QCR373_PSRAM_CLK_SRC_480M>;
+&psram {
+	status = "okay";
+};
+
+&psram_nocache {
+	status = "okay";
 };
 
 &sec_eng_trng {

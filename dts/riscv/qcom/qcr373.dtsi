@@ -86,12 +86,6 @@
 		#size-cells = <1>;
 	};
 
-	psram: memory@b8000000 {
-		compatible = "zephyr,memory-region", "mmio-sram";
-		reg = <0xb8000000 DT_SIZE_M(8)>;
-		zephyr,memory-region = "PSRAM";
-	};
-
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
@@ -197,6 +191,19 @@
 			reg = <0xa1000000 DT_SIZE_K(448)>;
 		};
 
+		psram: memory@b8000000 {
+			compatible = "zephyr,memory-region", "mmio-sram";
+			reg = <0xb8000000 DT_SIZE_M(8)>;
+			zephyr,memory-region = "PSRAM";
+			status = "disabled";
+		};
+
+		psram_nocache: memory@38000000 {
+			compatible = "mmio-sram";
+			reg = <0x38000000 DT_SIZE_M(8)>;
+			status = "disabled";
+		};
+
 		wifi_ram: memory@21070000 {
 			compatible = "zephyr,memory-region", "mmio-sram";
 			reg = <0x21070000 DT_SIZE_K(320)>;
@@ -270,12 +277,15 @@
 			status = "disabled";
 		};
 
-		psram_ctrl: memc@2000d000 {
+		psram_ctrl: memory-controller@2000d000 {
 			compatible = "qcom,qcr373-psram";
-			reg = <0x2000d000 0x1000>;
+			reg = <0x2000d000 DT_SIZE_K(4)>;
 			memory-region = <&psram>;
+			memory-region-nocache = <&psram_nocache>;
 			qcom,efuse = <&otp0>;
-			clock-divider = <1>;
+			clock-source = <QCR373_PSRAM_CLK_SRC_480M>;
+			clock-divider = <0>;
+			ctrl-divider = <1>;
 			status = "disabled";
 		};
 
