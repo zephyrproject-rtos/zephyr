@@ -862,6 +862,9 @@ will apply to the ``grandchild`` node in this DTS:
            };
    };
 
+A child node with a ``compatible`` property for which no binding is found also
+gets the contents of ``child-binding`` as its binding.
+
 .. _dt-bindings-bus:
 
 Bus

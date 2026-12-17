@@ -1765,15 +1765,14 @@ class Node:
 
                 self._binding = binding
                 return
-        else:
-            # No 'compatible' property. See if the parent binding has
-            # a compatible. This can come from one or more levels of
-            # nesting with 'child-binding:'.
 
-            binding_from_parent = self._binding_from_parent()
-            if binding_from_parent:
-                self._binding = binding_from_parent
-                return
+        # No 'compatible' property, or no binding matches any of its
+        # entries. See if the parent binding has a 'child-binding:'. This
+        # can come from one or more levels of nesting.
+        binding_from_parent = self._binding_from_parent()
+        if binding_from_parent:
+            self._binding = binding_from_parent
+            return
 
         # No binding found. For /cpus/cpu@N nodes without a compatible,
         # fall back to the binding loaded from cpu.yaml (if available).
