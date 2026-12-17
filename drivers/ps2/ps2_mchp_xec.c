@@ -69,7 +69,7 @@ static int ps2_xec_configure(const struct device *dev, ps2_callback_t callback_i
 	soc_ecia_girq_status_clear(config->girq_id, config->girq_bit);
 
 	/* Enable FSM and init instance in rx mode*/
-	regs->CTRL = MCHP_PS2_CTRL_EN_POS;
+	regs->CTRL = MCHP_PS2_CTRL_EN;
 
 	/* We enable the interrupts in the EC aggregator so that the
 	 * result  can be forwarded to the ARM NVIC
