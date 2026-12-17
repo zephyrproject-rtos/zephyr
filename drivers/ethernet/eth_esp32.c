@@ -36,7 +36,12 @@ LOG_MODULE_REGISTER(eth_esp32, CONFIG_ETHERNET_LOG_LEVEL);
 #define MAC_RESET_TIMEOUT_MS 100
 #define ETH_CRC_LENGTH       4
 
-#define ETH_ESP32_RGMII ESP32_EMAC_DT_IS_RGMII(DT_DRV_INST(0))
+/* True when the instance selects RGMII on a SoC with a gigabit capable MAC */
+#if SOC_EMAC_SUPPORT_1000M
+#define ETH_ESP32_RGMII ETH_DT_INST_CONN_TYPE_IS_RGMII(0)
+#else
+#define ETH_ESP32_RGMII 0
+#endif
 
 BUILD_ASSERT(DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, rmii) ||
 	     DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, mii) || ETH_ESP32_RGMII,

@@ -188,7 +188,6 @@
 			      "ptp_ref", "clk_mac_refout";
 		resets = <&cru_rst SRST_A_GMAC0>;
 		reset-names = "stmmaceth";
-		phy-connection-type = "rgmii";
 		snps,multicast-filter-bins = <64>;
 		snps,perfect-filter-entries = <5>;
 		rockchip,grf = <&sys_grf>;
@@ -219,7 +218,6 @@
 		clock-names = "stmmaceth", "clk_mac_ref", "pclk_mac", "aclk_mac", "ptp_ref";
 		resets = <&cru_rst SRST_A_GMAC1>;
 		reset-names = "stmmaceth";
-		phy-connection-type = "rgmii";
 		snps,multicast-filter-bins = <64>;
 		snps,perfect-filter-entries = <5>;
 		rockchip,grf = <&sys_grf>;

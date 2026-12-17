@@ -8,6 +8,20 @@ compatible: "microchip,ksz9131"
 include: ethernet-phy-common.yaml
 
 properties:
+  rx-internal-delay-ps:
+    const: 2000
+    description: |
+      RGMII RX clock delay of the PHY in picoseconds. The PHY only supports
+      2000. It is used if the phy-connection-type of the MAC is "rgmii-id"
+      or "rgmii-rxid".
+
+  tx-internal-delay-ps:
+    const: 2000
+    description: |
+      RGMII TX clock delay of the PHY in picoseconds. The PHY only supports
+      2000. It is used if the phy-connection-type of the MAC is "rgmii-id"
+      or "rgmii-txid".
+
   reset-gpios:
     type: phandle-array
     description: GPIO connected to PHY reset signal pin. Reset is active low.
@@ -17,20 +31,3 @@ properties:
   default-speeds:
     default: ["10BASE Half-Duplex", "10BASE Full-Duplex", "100BASE Half-Duplex",
               "100BASE Full-Duplex", "1000BASE Half-Duplex", "1000BASE Full-Duplex"]
-  microchip,rgmii-delay:
-    type: string
-    description: |
-      Configure KSZ9131 internal RGMII clock delay mode.
-
-      This property is only applicable when the PHY is connected
-      using an RGMII interface.
-
-      - "none": no internal delay
-      - "id": enable RX and TX delay
-      - "rxid": enable RX delay only
-      - "txid": enable TX delay only
-    enum:
-      - "none"
-      - "id"
-      - "rxid"
-      - "txid"

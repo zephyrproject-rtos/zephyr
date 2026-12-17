@@ -84,7 +84,7 @@ struct eth_stm32_tx_buffer_header {
 #define ETH_RGMII_MODE	HAL_ETH_RGMII_MODE
 
 #define STM32_ETH_PHY_MODE(inst) \
-	((DT_INST_ENUM_HAS_VALUE(inst, phy_connection_type, rgmii) ? ETH_RGMII_MODE : \
+	((ETH_DT_INST_CONN_TYPE_IS_RGMII(inst) ? ETH_RGMII_MODE : \
 	 (DT_INST_ENUM_HAS_VALUE(inst, phy_connection_type, gmii) ? ETH_GMII_MODE : \
 	 (DT_INST_ENUM_HAS_VALUE(inst, phy_connection_type, mii) ? ETH_MII_MODE : \
 								ETH_RMII_MODE))))

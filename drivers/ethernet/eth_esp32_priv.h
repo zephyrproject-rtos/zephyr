@@ -23,17 +23,6 @@
 #include <hal/emac_clk.h>
 #endif
 
-/* True when the node selects RGMII on a SoC with a gigabit capable MAC */
-#if SOC_EMAC_SUPPORT_1000M
-#define ESP32_EMAC_DT_IS_RGMII(node_id)                                                            \
-	(DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii) ||                                 \
-	 DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii_id) ||                              \
-	 DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii_rxid) ||                            \
-	 DT_ENUM_HAS_VALUE(node_id, phy_connection_type, rgmii_txid))
-#else
-#define ESP32_EMAC_DT_IS_RGMII(node_id) 0
-#endif
-
 /*
  * Find the IOMUX entry matching a specific GPIO number.
  * Returns the entry pointer, or the first entry if gpio_num < 0.

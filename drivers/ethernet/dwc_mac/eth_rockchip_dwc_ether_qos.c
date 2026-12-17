@@ -89,6 +89,7 @@ struct rk3588_gmac_config {
 	uint8_t id;
 	uint8_t tx_delay;
 	uint8_t rx_delay;
+	uint8_t conn_type;
 	bool clock_input;
 	struct reset_dt_spec reset;
 };
@@ -115,6 +116,9 @@ struct rk3588_gmac_config {
 #define RK3588_GMAC_RXCLK_DLY_DISABLE(id) GRF_CLR_BIT(2 * (id) + 3)
 #define RK3588_GMAC_TXCLK_DLY_CFG(val)    (((val) & 0xffU) | (0xffU << 16))
 #define RK3588_GMAC_RXCLK_DLY_CFG(val)    ((((val) & 0xffU) << 8) | (0xffU << 24))
+/* One step of the delay lines is about 31 ps */
+#define RK3588_GMAC_DLY_STEP_PS 31U
+
 #define RK3588_GMAC_TXCLK_RXCLK_DLY_CFG(tx, rx)                                                    \
 	(RK3588_GMAC_TXCLK_DLY_CFG(tx) | RK3588_GMAC_RXCLK_DLY_CFG(rx))
 #define RK3588_GRF_GMAC_CON7 0x031cU
@@ -132,6 +136,20 @@ static void rk3588_gmac_configure_clock_selection(const struct device *php_grf, 
 	syscon_write_reg(php_grf, RK3588_PHP_CLK_CON1, val);
 }
 
+/*
+ * The MAC adds a delay that the PCB does not add, unless its delay is not set
+ * or 0. Then the delay is left to the PHY.
+ */
+static bool rk3588_gmac_adds_tx_delay(const struct rk3588_gmac_config *cfg)
+{
+	return phy_conn_type_has_tx_delay(cfg->conn_type) && (cfg->tx_delay != 0U);
+}
+
+static bool rk3588_gmac_adds_rx_delay(const struct rk3588_gmac_config *cfg)
+{
+	return phy_conn_type_has_rx_delay(cfg->conn_type) && (cfg->rx_delay != 0U);
+}
+
 static void rk3588_gmac_grf_prepare(const struct rk3588_gmac_config *cfg)
 {
 	unsigned int id = cfg->id;
@@ -145,13 +163,13 @@ static void rk3588_gmac_grf_prepare(const struct rk3588_gmac_config *cfg)
 	syscon_write_reg(cfg->sys_grf, delay_con,
 			 RK3588_GMAC_TXCLK_RXCLK_DLY_CFG(cfg->tx_delay, cfg->rx_delay));
 
-	if (cfg->tx_delay != 0U) {
+	if (rk3588_gmac_adds_tx_delay(cfg)) {
 		con7 |= RK3588_GMAC_TXCLK_DLY_ENABLE(id);
 	} else {
 		con7 |= RK3588_GMAC_TXCLK_DLY_DISABLE(id);
 	}
 
-	if (cfg->rx_delay != 0U) {
+	if (rk3588_gmac_adds_rx_delay(cfg)) {
 		con7 |= RK3588_GMAC_RXCLK_DLY_ENABLE(id);
 	} else {
 		con7 |= RK3588_GMAC_RXCLK_DLY_DISABLE(id);
@@ -213,6 +231,27 @@ void dwmac_platform_link_speed_changed(const struct device *dev, enum phy_link_s
 	const struct rk3588_gmac_config *cfg = dev->config;
 
 	rk3588_gmac_grf_set_rgmii_speed(cfg->php_grf, cfg->id, speed);
+}
+
+/* The delays the MAC adds must not be added by the PHY as well. */
+void dwmac_platform_iface_init(const struct device *dev)
+{
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
+	const struct rk3588_gmac_config *cfg = dev->config;
+	bool rx = rk3588_gmac_adds_rx_delay(cfg);
+	bool tx = rk3588_gmac_adds_tx_delay(cfg);
+	int ret;
+
+	if (!rx && !tx) {
+		return;
+	}
+
+	ret = phy_set_conn_type(cfg->dwmac.phy_dev,
+				phy_conn_type_remove_delay(cfg->conn_type, rx, tx));
+	if (ret < 0) {
+		LOG_WRN("Failed to set the connection type of the PHY (%d)", ret);
+	}
 }
 
 /* Bus init and device instances */
@@ -282,12 +321,16 @@ int dwmac_bus_init(const struct device *dev)
 		.id = DT_CLOCKS_CELL_BY_IDX(node_id, idx, clkid),                                  \
 	}
 
+/* Delay line setting for a delay in picoseconds, 0 if the delay is not set */
+#define RK3588_GMAC_DLY(n, prop)                                                                   \
+	DIV_ROUND_CLOSEST(DT_INST_PROP_OR(n, prop, 0), RK3588_GMAC_DLY_STEP_PS)
+
 #define RK3588_GMAC_DEFINE(n)                                                                      \
 	BUILD_ASSERT(DT_INST_REG_ADDR(n) == RK3588_GMAC0_REG_ADDR ||                               \
 			     DT_INST_REG_ADDR(n) == RK3588_GMAC1_REG_ADDR,                         \
 		     "unknown RK3588 GMAC register address");                                      \
-	BUILD_ASSERT(DT_INST_ENUM_HAS_VALUE(n, phy_connection_type, rgmii),                        \
-		     "RK3588 GMAC requires phy-connection-type = \"rgmii\"");                      \
+	BUILD_ASSERT(ETH_DT_INST_CONN_TYPE_IS_RGMII(n),                                            \
+		     "RK3588 GMAC requires an RGMII phy-connection-type");                         \
                                                                                                    \
 	static struct dwmac_dma_desc __nocache_noinit                                              \
 		__aligned(CONFIG_DCACHE_LINE_SIZE) dwmac_tx_descs_##n[NB_TX_DESCS];                \
@@ -345,8 +388,9 @@ int dwmac_bus_init(const struct device *dev)
 		.sys_grf = DEVICE_DT_GET(DT_INST_PHANDLE(n, rockchip_grf)),                        \
 		.php_grf = DEVICE_DT_GET(DT_INST_PHANDLE(n, rockchip_php_grf)),                    \
 		.id = RK3588_GMAC_ID(n),                                                           \
-		.tx_delay = DT_INST_PROP(n, tx_delay),                                             \
-		.rx_delay = DT_INST_PROP(n, rx_delay),                                             \
+		.tx_delay = RK3588_GMAC_DLY(n, tx_internal_delay_ps),                              \
+		.rx_delay = RK3588_GMAC_DLY(n, rx_internal_delay_ps),                              \
+		.conn_type = DT_INST_ENUM_IDX(n, phy_connection_type),                             \
 		.clock_input = DT_INST_ENUM_HAS_VALUE(n, clock_in_out, input),                     \
 		.reset = RESET_DT_SPEC_INST_GET(n),                                                \
 	};                                                                                         \

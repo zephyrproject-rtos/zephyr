@@ -56,7 +56,7 @@
 	pinctrl-0 = <&pinmux_enet_qos>;
 	pinctrl-names = "default";
 	phy-handle = <&enet_qos_phy>;
-	phy-connection-type = "rgmii";
+	phy-connection-type = "rgmii-id";
 	zephyr,random-mac-address;
 	status = "okay";
 };
@@ -76,8 +76,6 @@
 		/* Shared with ENET_1G: PHY reset and interrupt lines. */
 		reset-gpios = <&gpio11 14 GPIO_ACTIVE_HIGH>;
 		int-gpios = <&gpio5 13 GPIO_ACTIVE_LOW>;
-		/* The MAC adds no RGMII delay, so the PHY must insert it. */
-		realtek,rgmii-delay = "id";
 		status = "okay";
 	};
 };

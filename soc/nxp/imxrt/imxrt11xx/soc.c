@@ -13,6 +13,7 @@
 #include <zephyr/linker/section_tags.h>
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/cache.h>
+#include <zephyr/net/phy.h>
 #include <fsl_clock.h>
 #include <fsl_gpc.h>
 #include <fsl_pmu.h>
@@ -473,7 +474,7 @@ __weak void clock_init(void)
 #endif
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(enet1g))
 	rootCfg.mux = kCLOCK_ENET2_ClockRoot_MuxSysPll1Div2;
-#if DT_ENUM_HAS_VALUE(DT_CHILD(DT_NODELABEL(enet1g), ethernet), phy_connection_type, rgmii)
+#if ETH_DT_CONN_TYPE_IS_RGMII(DT_CHILD(DT_NODELABEL(enet1g), ethernet))
 	/* 125 MHz ENET1G clock */
 	rootCfg.div = 4;
 	CLOCK_SetRootClock(kCLOCK_Root_Enet2, &rootCfg);
@@ -503,7 +504,7 @@ __weak void clock_init(void)
 #endif
 
 #if defined(CONFIG_ETH_NXP_DWC_ETHER_QOS) && DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(enet_qos))
-	BUILD_ASSERT(DT_ENUM_HAS_VALUE(DT_NODELABEL(enet_qos), phy_connection_type, rgmii),
+	BUILD_ASSERT(ETH_DT_CONN_TYPE_IS_RGMII(DT_NODELABEL(enet_qos)),
 			"RT11xx ENET_QOS: only RGMII is supported");
 
 	/* RGMII needs a 125 MHz reference clock: SysPll1Div2 / 4. */
