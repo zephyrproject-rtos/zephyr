@@ -1464,14 +1464,12 @@ void pl011_isr(const struct device *dev)
 }
 #endif /* PL011_USE_IRQ */
 
-#define PL011_IRQ_CONFIG_FUNC_BODY(n, prop, i)		\
-	{						\
-		IRQ_CONNECT(DT_IRQ_BY_IDX(n, i, irq),	\
-			DT_IRQ_BY_IDX(n, i, priority),	\
-			pl011_isr,			\
-			DEVICE_DT_GET(n),		\
-			0);				\
-		irq_enable(DT_IRQ_BY_IDX(n, i, irq));	\
+/* clang-format off */
+#define PL011_IRQ_CONFIG_FUNC_BODY(n, prop, i)                                                     \
+	{                                                                                          \
+		IRQ_CONNECT(DT_IRQ_BY_IDX(n, i, irq), DT_IRQ_BY_IDX(n, i, priority), pl011_isr,    \
+			    DEVICE_DT_GET(n), 0);                                                  \
+		irq_enable(DT_IRQ_BY_IDX(n, i, irq));                                              \
 	}
 
 #define PL011_NODE_USE_IRQ(n)                                                                      \
@@ -1532,31 +1530,31 @@ void pl011_isr(const struct device *dev)
 #define PL011_ASYNC_INIT(n)
 #endif /* CONFIG_UART_ASYNC_API */
 
-#define PL011_CONFIG_PORT(n)								\
-	IF_ENABLED(PL011_NODE_USE_IRQ(n), (						\
-		static void pl011_irq_config_func_##n(const struct device *dev)		\
-		{									\
-			DT_INST_FOREACH_PROP_ELEM(n, interrupt_names,			\
-			PL011_IRQ_CONFIG_FUNC_BODY)					\
-		};									\
-	))										\
-											\
-	static const struct pl011_config pl011_cfg_port_##n = {				\
-		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),					\
-		CLOCK_INIT(n)                                                           \
-		PINCTRL_INIT(n)	                                                        \
-		IRQ_CONFIG_FUNC_INIT(n)                                                 \
-		PL011_ASYNC_INIT(n)                                                     \
-		.fifo_disable = DT_INST_PROP(n, fifo_disable),                          \
-		.clk_enable_func = COMPAT_SPECIFIC_CLK_ENABLE_FUNC(n),		        \
-		.pwr_on_func = COMPAT_SPECIFIC_PWR_ON_FUNC(n),			        \
+#define PL011_CONFIG_PORT(n)                                                                       \
+	IF_ENABLED(PL011_NODE_USE_IRQ(n), (                                                        \
+		static void pl011_irq_config_func_##n(const struct device *dev)                    \
+		{                                                                                  \
+			DT_INST_FOREACH_PROP_ELEM(n, interrupt_names,                              \
+						  PL011_IRQ_CONFIG_FUNC_BODY)                      \
+		};                                                                                 \
+	))                                                                                         \
+                                                                                                   \
+	static const struct pl011_config pl011_cfg_port_##n = {                                    \
+		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
+		CLOCK_INIT(n)                                                                      \
+		PINCTRL_INIT(n)                                                                    \
+		IRQ_CONFIG_FUNC_INIT(n)                                                            \
+		PL011_ASYNC_INIT(n)                                                                \
+		.fifo_disable = DT_INST_PROP(n, fifo_disable),                                     \
+		.clk_enable_func = COMPAT_SPECIFIC_CLK_ENABLE_FUNC(n),                             \
+		.pwr_on_func = COMPAT_SPECIFIC_PWR_ON_FUNC(n),                                     \
 	};
 
 #define PL011_INIT(n)                                                                              \
 	PINCTRL_DEFINE(n)                                                                          \
 	PL011_ASYNC_DEFINE(n)                                                                      \
 	PL011_CONFIG_PORT(n)                                                                       \
-	PM_INST_DEFINE(n)									   \
+	PM_INST_DEFINE(n)                                                                          \
                                                                                                    \
 	static struct pl011_data pl011_data_port_##n = {                                           \
 		.uart_cfg =                                                                        \
@@ -1574,7 +1572,7 @@ void pl011_isr(const struct device *dev)
 				    (DT_INST_PROP_BY_PHANDLE(n, clocks, clock_frequency)), (0)),   \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, pl011_init, PM_INST_GET(n), &pl011_data_port_##n,		   \
+	DEVICE_DT_INST_DEFINE(n, pl011_init, PM_INST_GET(n), &pl011_data_port_##n,                 \
 			      &pl011_cfg_port_##n, PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY,      \
 			      PL011_DEVICE_API(n));
 
@@ -1592,28 +1590,24 @@ DT_INST_FOREACH_STATUS_OKAY(PL011_INIT)
 			DT_INST_FOREACH_PROP_ELEM(n, interrupt_names, PL011_IRQ_CONFIG_FUNC_BODY)  \
 		};                                                                                 \
 	))                                                                                         \
-	                                                                                           \
+                                                                                                   \
 	static const struct pl011_config pl011_cfg_sbsa_##n = {                                    \
 		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 		IF_ENABLED(PL011_NODE_USE_IRQ(n),                                                  \
-			   (.irq_config_func = pl011_irq_config_func_sbsa_##n,))		   \
+			   (.irq_config_func = pl011_irq_config_func_sbsa_##n,))                   \
 	};
 
-#define PL011_SBSA_INIT(n)					\
-	PL011_SBSA_CONFIG_PORT(n)				\
-								\
-	static struct pl011_data pl011_data_sbsa_##n = {	\
-		.sbsa = true,					\
-	};							\
-								\
-	DEVICE_DT_INST_DEFINE(n, pl011_init,			\
-			NULL,					\
-			&pl011_data_sbsa_##n,			\
-			&pl011_cfg_sbsa_##n,			\
-			PRE_KERNEL_1,				\
-			CONFIG_SERIAL_INIT_PRIORITY,		\
-			PL011_DEVICE_API(n));
+#define PL011_SBSA_INIT(n)                                                                         \
+	PL011_SBSA_CONFIG_PORT(n)                                                                  \
+                                                                                                   \
+	static struct pl011_data pl011_data_sbsa_##n = {                                           \
+		.sbsa = true,                                                                      \
+	};                                                                                         \
+                                                                                                   \
+	DEVICE_DT_INST_DEFINE(n, pl011_init, NULL, &pl011_data_sbsa_##n, &pl011_cfg_sbsa_##n,      \
+			      PRE_KERNEL_1, CONFIG_SERIAL_INIT_PRIORITY, PL011_DEVICE_API(n));
 
 DT_INST_FOREACH_STATUS_OKAY(PL011_SBSA_INIT)
 
 #endif /* CONFIG_UART_PL011_SBSA */
+/* clang-format on */
