@@ -4007,12 +4007,15 @@ error:
 	return -1;
 }
 
-static ssize_t send_tls(struct tls_context *ctx, const void *buf,
-			size_t len, int flags)
+/* A blocking call waits until end at the latest. The caller computes end, so
+ * that all the records that one sendmsg() call writes share one send timeout,
+ * as on a TCP socket. A non-blocking call does not wait and ignores end.
+ */
+static ssize_t send_tls(struct tls_context *ctx, const void *buf, size_t len, int flags,
+			k_timepoint_t end)
 {
 	const bool is_block = is_blocking(ctx->sock, flags);
 	k_timeout_t timeout;
-	k_timepoint_t end;
 	int ret;
 
 	if (ctx->error != 0) {
@@ -4028,10 +4031,8 @@ static ssize_t send_tls(struct tls_context *ctx, const void *buf,
 	if (!is_block) {
 		timeout = K_NO_WAIT;
 	} else {
-		timeout = ctx->options.timeout_tx;
+		timeout = sys_timepoint_timeout(end);
 	}
-
-	end = sys_timepoint_calc(timeout);
 
 	if (ctx->handshake_deferred) {
 		ret = tls_deferred_handshake(ctx, timeout);
@@ -4156,7 +4157,7 @@ static ssize_t sendto_dtls_client(struct tls_context *ctx, const void *buf,
 				  ctx->active_session->dtls_peer_addrlen);
 	}
 
-	return send_tls(ctx, buf, len, flags);
+	return send_tls(ctx, buf, len, flags, sys_timepoint_calc(ctx->options.timeout_tx));
 
 error:
 	errno = -ret;
@@ -4189,7 +4190,7 @@ static ssize_t sendto_dtls_server(struct tls_context *ctx, const void *buf,
 		return -1;
 	}
 
-	ret = send_tls(ctx, buf, len, flags);
+	ret = send_tls(ctx, buf, len, flags, sys_timepoint_calc(ctx->options.timeout_tx));
 	if (ret < 0 && errno != EAGAIN) {
 		(void)dtls_server_free_active_session(ctx);
 	}
@@ -4206,7 +4207,7 @@ ssize_t ztls_sendto_ctx(struct tls_context *ctx, const void *buf, size_t len,
 
 	/* TLS */
 	if (ctx->type == NET_SOCK_STREAM) {
-		return send_tls(ctx, buf, len, flags);
+		return send_tls(ctx, buf, len, flags, sys_timepoint_calc(ctx->options.timeout_tx));
 	}
 
 #if defined(CONFIG_NET_SOCKETS_ENABLE_DTLS)
@@ -4264,8 +4265,17 @@ static ssize_t tls_sendmsg_loop_and_send(struct tls_context *ctx,
 					 const struct net_msghdr *msg,
 					 int flags)
 {
+	/* One send timeout for the whole call, as on a TCP socket. send_tls()
+	 * writes at most one application data record per call, so with a
+	 * timeout for each call, a peer that takes one record just before each
+	 * timeout could hold the call for the number of records times the
+	 * timeout.
+	 */
+	const k_timepoint_t end = sys_timepoint_calc(ctx->options.timeout_tx);
 	ssize_t len = 0;
 	ssize_t ret;
+
+	ctx->flags = flags;
 
 	for (int i = 0; i < msg->msg_iovlen; i++) {
 		struct net_iovec *vec = msg->msg_iov + i;
@@ -4278,9 +4288,13 @@ static ssize_t tls_sendmsg_loop_and_send(struct tls_context *ctx,
 		while (sent < vec->iov_len) {
 			uint8_t *ptr = (uint8_t *)vec->iov_base + sent;
 
-			ret = ztls_sendto_ctx(ctx, ptr, vec->iov_len - sent,
-					      flags, msg->msg_name,
-					      msg->msg_namelen);
+			if (ctx->type == NET_SOCK_STREAM) {
+				ret = send_tls(ctx, ptr, vec->iov_len - sent, flags, end);
+			} else {
+				/* DTLS sends one datagram, in one call */
+				ret = ztls_sendto_ctx(ctx, ptr, vec->iov_len - sent, flags,
+						      msg->msg_name, msg->msg_namelen);
+			}
 			if (ret < 0) {
 				/* Report the data already written, as send()
 				 * does, so that the caller does not write it
