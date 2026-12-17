@@ -6,7 +6,6 @@
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/dac.h>
-#include <zephyr/drivers/dac/dac_emul.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/ztest.h>
@@ -140,7 +139,7 @@ ZTEST(dac_emul_tests, test_write_value_basic)
 	/* Verify the value was written */
 	uint32_t read_value;
 
-	ret = dac_emul_value_get(dac_emul0, 0, &read_value);
+	ret = dac_read_value(dac_emul0, 0, &read_value);
 	zassert_equal(ret, 0, "Read should succeed");
 	zassert_equal(read_value, test_value, "Read value should match written value");
 }
@@ -162,14 +161,14 @@ ZTEST(dac_emul_tests, test_write_value_boundary)
 
 	uint32_t value;
 
-	ret = dac_emul_value_get(dac_emul0, 0, &value);
+	ret = dac_read_value(dac_emul0, 0, &value);
 	zassert_equal(value, 0, "Min value should be 0");
 
 	/* Test maximum value (255 for 8-bit) */
 	ret = dac_write_value(dac_emul0, 0, 255);
 	zassert_equal(ret, 0, "Write max value should succeed");
 
-	ret = dac_emul_value_get(dac_emul0, 0, &value);
+	ret = dac_read_value(dac_emul0, 0, &value);
 	zassert_equal(value, 255, "Max value should be 255");
 }
 
@@ -213,7 +212,7 @@ ZTEST(dac_emul_tests, test_write_value_invalid_channel)
 ZTEST(dac_emul_tests, test_read_value_unconfigured_channel)
 {
 	uint32_t value;
-	int ret = dac_emul_value_get(dac_emul_unconfigured, 0, &value);
+	int ret = dac_read_value(dac_emul_unconfigured, 0, &value);
 
 	zassert_equal(ret, -ENXIO, "Read from unconfigured channel should return -ENXIO");
 	zassert_equal(value, 0, "Value should be 0 for unconfigured channel");
@@ -222,7 +221,7 @@ ZTEST(dac_emul_tests, test_read_value_unconfigured_channel)
 ZTEST(dac_emul_tests, test_read_value_invalid_channel)
 {
 	uint32_t value;
-	int ret = dac_emul_value_get(dac_emul0, 10, &value);
+	int ret = dac_read_value(dac_emul0, 10, &value);
 
 	zassert_equal(ret, -EINVAL, "Read from invalid channel should return -EINVAL");
 }
@@ -239,28 +238,8 @@ ZTEST(dac_emul_tests, test_read_value_null_pointer)
 	zassert_equal(ret, 0, "Setup should succeed");
 
 	/* Try to read with NULL pointer */
-	ret = dac_emul_value_get(dac_emul0, 0, NULL);
+	ret = dac_read_value(dac_emul0, 0, NULL);
 	zassert_equal(ret, -EINVAL, "NULL pointer should return -EINVAL");
-}
-
-ZTEST(dac_emul_tests, test_read_value_api)
-{
-	struct dac_channel_cfg cfg = {
-		.channel_id = 1,
-		.resolution = 12,
-	};
-	uint32_t value;
-	int ret;
-
-	zassert_ok(dac_channel_setup(dac_emul0, &cfg));
-	zassert_ok(dac_write_value(dac_emul0, 1, 1234));
-
-	ret = dac_read_value(dac_emul0, 1, &value);
-	zassert_ok(ret, "Read back should succeed");
-	zassert_equal(value, 1234, "Read back value should match written value");
-
-	zassert_equal(dac_read_value(dac_emul0, 10, &value), -EINVAL);
-	zassert_equal(dac_read_value(dac_emul_unconfigured, 0, &value), -ENXIO);
 }
 
 ZTEST(dac_emul_tests, test_read_value_dt)
@@ -272,7 +251,7 @@ ZTEST(dac_emul_tests, test_read_value_dt)
 	zassert_ok(dac_write_value_dt(&dac_spec, 1000));
 	zassert_ok(dac_read_value_dt(&dac_spec, &value));
 	zassert_equal(value, 1000);
-	zassert_ok(dac_emul_value_get(dac_emul_many, 5, &value));
+	zassert_ok(dac_read_value(dac_emul_many, 5, &value));
 	zassert_equal(value, 1000);
 }
 
@@ -317,7 +296,7 @@ ZTEST(dac_emul_tests, test_different_resolutions)
 		/* Read back and verify */
 		uint32_t value;
 
-		ret = dac_emul_value_get(dac_emul0, tests[i].channel, &value);
+		ret = dac_read_value(dac_emul0, tests[i].channel, &value);
 		zassert_equal(ret, 0, "Read from channel %u should succeed", tests[i].channel);
 		zassert_equal(value, tests[i].test_value, "Channel %u value mismatch",
 			      tests[i].channel);
@@ -364,11 +343,11 @@ ZTEST(dac_emul_tests, test_multiple_devices_independent)
 	/* Verify both devices maintain independent values */
 	uint32_t value0, value1;
 
-	ret = dac_emul_value_get(dac_emul0, 0, &value0);
+	ret = dac_read_value(dac_emul0, 0, &value0);
 	zassert_equal(ret, 0, "Read device 0 should succeed");
 	zassert_equal(value0, 100, "Device 0 value should be unchanged");
 
-	ret = dac_emul_value_get(dac_emul_many, 0, &value1);
+	ret = dac_read_value(dac_emul_many, 0, &value1);
 	zassert_equal(ret, 0, "Read device 1 should succeed");
 	zassert_equal(value1, 2000, "Device 1 value should be correct");
 }
@@ -448,7 +427,7 @@ ZTEST(dac_emul_tests, test_concurrent_writes)
 
 	uint32_t value;
 
-	ret = dac_emul_value_get(dac_emul_many, 0, &value);
+	ret = dac_read_value(dac_emul_many, 0, &value);
 	zassert_equal(ret, 0, "Read after concurrent access should succeed");
 	zassert_equal(value, 123, "Value should be correct");
 }
@@ -477,7 +456,7 @@ ZTEST(dac_emul_tests, test_many_channels)
 	for (uint8_t ch = 0; ch < 16; ch++) {
 		uint32_t value;
 
-		int ret = dac_emul_value_get(dac_emul_many, ch, &value);
+		int ret = dac_read_value(dac_emul_many, ch, &value);
 
 		zassert_equal(ret, 0, "Read from channel %u should succeed", ch);
 		zassert_equal(value, ch * 10, "Channel %u value mismatch", ch);
@@ -506,7 +485,7 @@ ZTEST(dac_emul_tests, test_32bit_resolution)
 	/* Read back */
 	uint32_t value;
 
-	ret = dac_emul_value_get(dac_emul_many, 0, &value);
+	ret = dac_read_value(dac_emul_many, 0, &value);
 
 	zassert_equal(ret, 0, "Read should succeed");
 	zassert_equal(value, max_val, "Value should match");
@@ -529,13 +508,13 @@ ZTEST(dac_emul_tests, test_1bit_resolution)
 
 	uint32_t value;
 
-	ret = dac_emul_value_get(dac_emul_many, 0, &value);
+	ret = dac_read_value(dac_emul_many, 0, &value);
 	zassert_equal(value, 0, "Value should be 0");
 
 	ret = dac_write_value(dac_emul_many, 0, 1);
 	zassert_equal(ret, 0, "Write 1 should succeed");
 
-	ret = dac_emul_value_get(dac_emul_many, 0, &value);
+	ret = dac_read_value(dac_emul_many, 0, &value);
 	zassert_equal(value, 1, "Value should be 1");
 
 	/* Test invalid value (2) */
