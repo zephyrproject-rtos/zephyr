@@ -256,6 +256,12 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_HTTP_SERVER` now implies :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`,
     which adds a semaphore and the linger option to each network context and a delayed work item to
     each TCP connection.
+  * HTTP server: the new :kconfig:option:`CONFIG_HTTP_SERVER_RESPONSE_SEND_TIMEOUT` limits the
+    time that the server waits in send calls for the answer to one batch of received data. A client
+    that takes a little data before each send timeout can keep the server thread, and thus all
+    other clients, for the whole response. The default 0 gives no limit. Set a limit, for example
+    30 seconds, for a server that untrusted clients can reach. The server then also drops a
+    response that needs more time than the limit to go out on a slow link.
   * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
     filters received messages by domain number. PTP instances using different domain numbers can
     share a network.
