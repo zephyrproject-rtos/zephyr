@@ -60,7 +60,7 @@ int arch_float_disable(struct k_thread *thread)
 #endif /* CONFIG_LAZY_FPU_SHARING */
 }
 
-extern int z_float_enable(struct k_thread *thread, unsigned int options);
+extern void z_float_enable(struct k_thread *thread, unsigned int options);
 
 int arch_float_enable(struct k_thread *thread, unsigned int options)
 {
@@ -76,7 +76,9 @@ int arch_float_enable(struct k_thread *thread, unsigned int options)
 		return -EINVAL;
 	}
 
-	return z_float_enable(thread, options);
+	z_float_enable(thread, options);
+
+	return 0;
 #else
 	ARG_UNUSED(thread);
 	return -ENOTSUP;
