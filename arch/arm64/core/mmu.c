@@ -1437,6 +1437,22 @@ int arch_mem_unmap(void *addr, size_t size)
 	return ret;
 }
 
+#ifdef CONFIG_ARM64_STACK_PROTECTION
+void z_arm64_stack_guard_unmap(void *stack_obj)
+{
+	int ret;
+
+	/* A stack object that is used again has no guard mapping any more */
+	if (arch_page_phys_get(stack_obj, NULL) != 0) {
+		return;
+	}
+
+	ret = arch_mem_unmap(stack_obj, Z_ARM64_STACK_GUARD_SIZE);
+	__ASSERT(ret == 0, "cannot unmap the stack guard at %p", stack_obj);
+	ARG_UNUSED(ret);
+}
+#endif /* CONFIG_ARM64_STACK_PROTECTION */
+
 int arch_page_phys_get(void *virt, uintptr_t *phys)
 {
 	uint64_t par;
