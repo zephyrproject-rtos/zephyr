@@ -1964,7 +1964,10 @@ int supplicant_status(const struct device *dev __unused, struct net_if *iface,
 		status->iface_mode = get_iface_mode(ssid->mode);
 
 		if (wpa_s->connection_set == 1) {
-			status->link_mode = wpa_s->connection_he ? WIFI_6 :
+			status->link_mode = wpa_s->connection_eht ? WIFI_7 :
+					(wpa_s->connection_he && is_6ghz_freq(wpa_s->assoc_freq)) ?
+						WIFI_6E :
+					wpa_s->connection_he ? WIFI_6 :
 					wpa_s->connection_vht ? WIFI_5 :
 					wpa_s->connection_ht ? WIFI_4 :
 					wpa_s->connection_g ? WIFI_3 :
