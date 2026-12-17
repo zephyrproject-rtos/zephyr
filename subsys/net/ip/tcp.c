@@ -2923,6 +2923,26 @@ static int tcp_send_data(struct tcp *conn)
 	return tcp_send_data_max(conn, INT_MAX);
 }
 
+#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
+/* Send the first unacknowledged segment again. It resends the start of the
+ * unacknowledged data only: data not sent yet would move send_max beyond the
+ * restored unacked_len. The ACK of a resent segment gives no RTT sample
+ * (Karn).
+ */
+static void tcp_resend_first_unacked(struct tcp *conn)
+{
+	int temp_unacked_len = conn->unacked_len;
+
+	conn->unacked_len = 0;
+
+	(void)tcp_send_data_max(conn, temp_unacked_len);
+	tcp_rtt_cancel(conn);
+
+	/* Restore the current transmission */
+	conn->unacked_len = temp_unacked_len;
+}
+#endif /* CONFIG_NET_TCP_FAST_RETRANSMIT */
+
 #ifdef CONFIG_NET_TCP_SACK_SEND
 
 /* Loss recovery sends one segment at a time */
@@ -5197,20 +5217,8 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			 */
 			if (dup_ack && (conn->data_mode == TCP_DATA_MODE_SEND) &&
 			    (conn->dup_ack_cnt == DUPLICATE_ACK_RETRANSMIT_TRHESHOLD)) {
-				/* Apply a fast retransmit. It resends the start of
-				 * the unacknowledged data only: data not sent yet
-				 * would move send_max beyond the restored unacked_len.
-				 */
-				int temp_unacked_len = conn->unacked_len;
-
-				conn->unacked_len = 0;
-
-				(void)tcp_send_data_max(conn, temp_unacked_len);
-				tcp_rtt_cancel(conn);
-
-				/* Restore the current transmission */
-				conn->unacked_len = temp_unacked_len;
-
+				/* Apply a fast retransmit */
+				tcp_resend_first_unacked(conn);
 				tcp_ca_fast_retransmit(conn);
 				if (tcp_window_full(conn)) {
 					(void)k_sem_take(&conn->tx_sem, K_NO_WAIT);
