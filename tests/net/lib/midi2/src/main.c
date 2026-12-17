@@ -11,15 +11,19 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 
-#define HOST_PORT 5673
+#define HOST_PORT   5673
+#define SECRET_PORT 5674
+#define EXTRA_PORT  5675
 
 #define CMD_INVITATION                 0x01
 #define CMD_INVITATION_WITH_AUTH       0x02
 #define CMD_INVITATION_WITH_USER_AUTH  0x03
 #define CMD_INVITATION_REPLY_ACCEPTED  0x10
+#define CMD_INVITATION_REPLY_AUTH      0x12
 #define CMD_INVITATION_REPLY_USER_AUTH 0x13
 #define CMD_BYE                        0xF0
 #define CMD_BYE_REPLY                  0xF1
+#define CAP_INV_WITH_AUTH              BIT(0)
 #define CAP_INV_WITH_USER_AUTH         BIT(1)
 #define AUTH_STATE_FIRST_REQUEST       0x00
 #define AUTH_STATE_INCORRECT_DIGEST    0x01
@@ -29,6 +33,7 @@
 
 #define TEST_USER     "user"
 #define TEST_PASSWORD "secret"
+#define TEST_SECRET   "shared"
 
 /* "bobby" needs zero padding, and is listed before "bobb", a prefix of it */
 NETMIDI2_EP_DEFINE_WITH_USERS(host_ep, "zt", NULL, 0,
@@ -36,8 +41,15 @@ NETMIDI2_EP_DEFINE_WITH_USERS(host_ep, "zt", NULL, 0,
 			      {.name = "bobby", .password = "pw1"},
 			      {.name = "bobb", .password = "pw2"});
 
+/* Hosted next to host_ep, CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS is 2 */
+NETMIDI2_EP_DEFINE_WITH_AUTH(secret_ep, "zs", NULL, 0, TEST_SECRET);
+
+/* One endpoint more than CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS */
+NETMIDI2_EP_DEFINE(extra_ep, "zx", NULL, 0);
+
 struct client {
 	int sock;
+	uint16_t port;
 	uint8_t nonce[NETMIDI2_NONCE_SIZE];
 };
 
@@ -45,7 +57,7 @@ static void client_send(const struct client *c, const uint8_t *buf, size_t len)
 {
 	struct net_sockaddr_in host = {
 		.sin_family = NET_AF_INET,
-		.sin_port = net_htons(HOST_PORT),
+		.sin_port = net_htons(c->port),
 	};
 	ssize_t ret;
 
@@ -67,27 +79,43 @@ static size_t client_recv(const struct client *c, uint8_t *buf, size_t size)
 	return ret;
 }
 
-static void client_open(struct client *c)
+/* Open a client of the endpoint that listens on port */
+static void client_open_port(struct client *c, uint16_t port)
 {
+	c->port = port;
 	c->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
 	zassert_true(c->sock >= 0, "Cannot create client socket (%d)", -errno);
 }
 
-/* Send an invitation and store the nonce from the authentication request */
-static void client_invite(struct client *c)
+static void client_open(struct client *c)
+{
+	client_open_port(c, HOST_PORT);
+}
+
+/*
+ * Send an invitation with the capabilities caps, expect the authentication
+ * request reply_cmd and store its nonce.
+ */
+static void client_invite_caps(struct client *c, uint8_t caps, uint8_t reply_cmd)
 {
 	uint8_t pkt[8] = {'M', 'I', 'D', 'I'};
 	uint8_t reply[64];
 	size_t len;
 
-	sys_put_be32((CMD_INVITATION << 24) | CAP_INV_WITH_USER_AUTH, &pkt[4]);
+	sys_put_be32((CMD_INVITATION << 24) | caps, &pkt[4]);
 	client_send(c, pkt, sizeof(pkt));
 
 	len = client_recv(c, reply, sizeof(reply));
-	zassert_equal(reply[4], CMD_INVITATION_REPLY_USER_AUTH);
+	zassert_equal(reply[4], reply_cmd);
 	zassert_equal(reply[7], AUTH_STATE_FIRST_REQUEST);
 	zassert_true(len >= 8 + NETMIDI2_NONCE_SIZE);
 	memcpy(c->nonce, &reply[8], NETMIDI2_NONCE_SIZE);
+}
+
+/* Send an invitation to the user authentication endpoint and store the nonce */
+static void client_invite(struct client *c)
+{
+	client_invite_caps(c, CAP_INV_WITH_USER_AUTH, CMD_INVITATION_REPLY_USER_AUTH);
 }
 
 /*
@@ -307,10 +335,93 @@ ZTEST(netmidi2, test_invitation_with_auth_on_user_ep_rejected)
 	client_bye(&c);
 }
 
+/*
+ * Both endpoints receive. Establish a session with the shared secret
+ * endpoint, which was started second, and then with the user endpoint.
+ */
+ZTEST(netmidi2, test_shared_secret_ep_accepted)
+{
+	uint8_t digest[DIGEST_SIZE];
+	uint8_t reply[64];
+	struct client c;
+	uint8_t state;
+
+	client_open_port(&c, SECRET_PORT);
+	client_invite_caps(&c, CAP_INV_WITH_AUTH, CMD_INVITATION_REPLY_AUTH);
+
+	compute_user_digest(c.nonce, "", TEST_SECRET, digest);
+	zexpect_equal(client_auth_cmd(&c, CMD_INVITATION_WITH_AUTH, digest, "", &state, reply),
+		      CMD_INVITATION_REPLY_ACCEPTED, "Shared secret was not accepted");
+
+	client_bye(&c);
+
+	check_user_accepted(TEST_USER, TEST_PASSWORD);
+}
+
+/*
+ * The host asked for Invitation with Authentication. An Invitation with User
+ * Authentication gets the Authentication Required reply again, and the
+ * pending session still accepts the invitation that was asked for.
+ */
+ZTEST(netmidi2, test_invitation_with_user_auth_on_secret_ep_rejected)
+{
+	uint8_t digest[DIGEST_SIZE];
+	uint8_t reply[64];
+	struct client c;
+	uint8_t state;
+
+	client_open_port(&c, SECRET_PORT);
+	client_invite_caps(&c, CAP_INV_WITH_AUTH | CAP_INV_WITH_USER_AUTH,
+			   CMD_INVITATION_REPLY_AUTH);
+
+	compute_user_digest(c.nonce, "", TEST_SECRET, digest);
+	zexpect_equal(client_auth_cmd(&c, CMD_INVITATION_WITH_USER_AUTH, digest, TEST_USER, &state,
+				      reply),
+		      CMD_INVITATION_REPLY_AUTH,
+		      "Invitation with User Authentication did not get Authentication Required");
+	zexpect_equal(state, AUTH_STATE_INCORRECT_DIGEST);
+
+	/* The reply carries the nonce for the next invitation */
+	memcpy(c.nonce, &reply[8], NETMIDI2_NONCE_SIZE);
+	compute_user_digest(c.nonce, "", TEST_SECRET, digest);
+
+	zexpect_equal(client_auth_cmd(&c, CMD_INVITATION_WITH_AUTH, digest, "", &state, reply),
+		      CMD_INVITATION_REPLY_ACCEPTED,
+		      "Session did not stay pending after the rejection");
+
+	client_bye(&c);
+}
+
+/*
+ * Starting one endpoint more than CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS fails
+ * and closes the socket it opened, so its port is free again.
+ */
+ZTEST(netmidi2, test_endpoint_limit)
+{
+	struct net_sockaddr_in addr = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(EXTRA_PORT),
+	};
+	int sock;
+
+	extra_ep.addr4.sin_port = net_htons(EXTRA_PORT);
+	zexpect_equal(netmidi2_host_ep_start(&extra_ep), -ENOMEM,
+		      "Endpoint over the limit was started");
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "Cannot create socket (%d)", -errno);
+	zexpect_ok(zsock_bind(sock, (struct net_sockaddr *)&addr, sizeof(addr)),
+		   "Port of the failed endpoint is still bound (%d)", -errno);
+	zsock_close(sock);
+}
+
 static void *netmidi2_setup(void)
 {
 	host_ep.addr4.sin_port = net_htons(HOST_PORT);
 	zassert_ok(netmidi2_host_ep_start(&host_ep));
+
+	secret_ep.addr4.sin_port = net_htons(SECRET_PORT);
+	zassert_ok(netmidi2_host_ep_start(&secret_ep));
 
 	return NULL;
 }
