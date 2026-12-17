@@ -1,0 +1,51 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&trgsync0 {
+	status = "okay";
+
+	hsp0_last_channel: channel@7 {
+		reg = <7>;
+		invert-polarity;
+		enable-functional-clock;
+		functional-clock-source = <1>;
+		stretch-cycles = <32>;
+	};
+};
+
+&trgsync1 {
+	status = "okay";
+
+	hsp1_start_disabled: channel@0 {
+		reg = <0>;
+		invert-polarity;
+		start-disabled;
+	};
+};
+
+&trgsync2 {
+	status = "okay";
+
+	wake_disabled: channel@2 {
+		reg = <2>;
+		invert-polarity;
+		status = "disabled";
+	};
+
+	wake_last_channel: channel@3 {
+		reg = <3>;
+		enable-functional-clock;
+		functional-clock-source = <1>;
+		stretch-cycles = <4>;
+	};
+};
+
+/ {
+	mux_consumer: mux-consumer {
+		compatible = "vnd,mux-consumer-test";
+		mux-controls = <&trgsync0 7>;
+		mux-states = <&trgsync0 7 1>;
+	};
+};
