@@ -69,6 +69,13 @@ extern void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack, ch
 /* Stack pointer manipulation */
 extern char *arch_k_thread_stack_buffer(k_thread_stack_t *stack);
 
+#ifndef CONFIG_MULTITHREADING
+FUNC_NORETURN void z_hexagon_switch_to_main_no_multithreading(k_thread_entry_t main_entry,
+							      void *p1, void *p2, void *p3);
+
+#define ARCH_SWITCH_TO_MAIN_NO_MULTITHREADING z_hexagon_switch_to_main_no_multithreading
+#endif /* !CONFIG_MULTITHREADING */
+
 #ifdef __cplusplus
 }
 #endif
