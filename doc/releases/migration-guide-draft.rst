@@ -1405,6 +1405,23 @@ Bluetooth HCI
   previous address layout and changes the generated address on affected devices. Previously bonded
   peers may need to remove the old bond and pair with the device again.
 
+* The Espressif HCI driver (:dtcompatible:`espressif,esp32-bt-hci`) now sizes its controller for
+  one connection by default. :kconfig:option:`CONFIG_ESP32_BT_LE_MAX_CONNECTIONS` on ESP32-C2,
+  ESP32-C5, ESP32-C6, ESP32-C61 and ESP32-H2 and :kconfig:option:`CONFIG_ESP32_BT_CTLR_LE_MAX_CONN`
+  on ESP32 default to 1 instead of 2 or 3, :kconfig:option:`CONFIG_ESP32_BT_CTLR_LE_MAX_ACT` on
+  ESP32-C3 and ESP32-S3 defaults to 4 instead of 6, and
+  :kconfig:option:`CONFIG_ESP32_BT_CTLR_BR_EDR_MAX_ACL_CONN` on ESP32 defaults to 1 instead of 2.
+  :kconfig:option:`CONFIG_HEAP_MEM_POOL_ADD_SIZE_ESP_BT` now defaults to a value per SoC that
+  covers that configuration, which is smaller than before on ESP32, ESP32-C2, ESP32-C5, ESP32-C6,
+  ESP32-C61 and ESP32-H2. Applications that use more connections, advertising sets or extended
+  advertising must raise these controller options and
+  :kconfig:option:`CONFIG_HEAP_MEM_POOL_ADD_SIZE_ESP_BT`. HCI raw builds keep the previous
+  defaults. On ESP32-C2, ESP32-C5, ESP32-C6, ESP32-C61 and ESP32-H2 the controller no longer takes
+  its buffer counts from :kconfig:option:`CONFIG_BT_BUF_ACL_TX_COUNT` and
+  :kconfig:option:`CONFIG_BT_BUF_EVT_RX_COUNT`. Applications that raise those must also raise
+  :kconfig:option:`CONFIG_ESP32_BT_LE_ACL_BUF_COUNT` and
+  :kconfig:option:`CONFIG_ESP32_BT_LE_HCI_EVT_HI_BUF_COUNT`.
+
 Bluetooth Host
 ==============
 
