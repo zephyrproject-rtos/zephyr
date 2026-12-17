@@ -8,6 +8,10 @@
 #include <zephyr/dt-bindings/display/panel.h>
 
 / {
+	chosen {
+		zephyr,crypto-hash = &hash;
+	};
+
 	soc {
 		compatible = "st,stm32h750", "st,stm32h7", "simple-bus";
 

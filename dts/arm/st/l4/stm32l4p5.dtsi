@@ -11,6 +11,10 @@
 /delete-node/ &quadspi;
 
 / {
+	chosen {
+		zephyr,crypto-hash = &hash;
+	};
+
 	clocks {
 		clk_hsi48: clk-hsi48 {
 			compatible = "fixed-clock";
