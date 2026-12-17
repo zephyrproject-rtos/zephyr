@@ -641,7 +641,7 @@ static void dwc2_handle_xfer_next(const struct device *dev,
 			 * for interrupt handler to ignore it.
 			 */
 			if (bi->status) {
-				priv->ignore_ep0_nakeff = 1;
+				atomic_set_bit(&priv->flags, DWC2_FLAG_IGNORE_EP0_NAKEFF);
 			}
 
 			dwc2_clear_control_in_nak(dev);
@@ -674,7 +674,7 @@ static int dwc2_handle_evt_setup(const struct device *dev)
 	 * transfer beforehand. In Buffer DMA the SETUP can be copied to any EP0
 	 * OUT buffer. If there is any buffer queued, it is obsolete now.
 	 */
-	priv->ignore_ep0_nakeff = 0;
+	atomic_clear_bit(&priv->flags, DWC2_FLAG_IGNORE_EP0_NAKEFF);
 	udc_dwc2_ep_disable(dev, cfg_in, false, true);
 	atomic_and(&priv->xfer_finished, ~(BIT(0) | BIT(16)));
 
@@ -929,7 +929,7 @@ static void dwc2_enter_hibernation(const struct device *dev)
 	(void)dwc2_quirk_post_hibernation_entry(dev);
 
 	/* Mark that the core is hibernated */
-	priv->hibernated = 1;
+	atomic_set_bit(&priv->flags, DWC2_FLAG_HIBERNATED);
 	LOG_DBG("Hibernated");
 }
 
@@ -1207,7 +1207,7 @@ static void udc_dwc2_ep_disable(const struct device *dev,
 	dxepctl_reg = dwc2_get_dxepctl_reg(dev, cfg->addr);
 	dxepctl = sys_read32(dxepctl_reg);
 
-	if (priv->hibernated) {
+	if (atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 		/* Currently USB stack calls this function while hibernated,
 		 * for example if usbd_disable() is called. We cannot access the
 		 * real registers when hibernated, so just modify backup values
@@ -1315,7 +1315,7 @@ static int udc_dwc2_ep_deactivate(const struct device *dev,
 	mem_addr_t dxepctl_reg;
 	uint32_t dxepctl;
 
-	if (priv->hibernated) {
+	if (atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 		/* If usbd_disable() is called when core is hibernated, modify
 		 * backup registers instead of real ones.
 		 */
@@ -1967,9 +1967,9 @@ static int dwc2_handle_disable(const struct device *dev)
 
 	config->irq_disable_func(dev);
 
-	if (priv->hibernated) {
+	if (atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 		dwc2_exit_hibernation(dev, false, true);
-		priv->hibernated = 0;
+		atomic_clear_bit(&priv->flags, DWC2_FLAG_HIBERNATED);
 		priv->pending_tx_flush = 0;
 	}
 
@@ -2236,7 +2236,7 @@ static void dwc2_on_bus_reset(const struct device *dev)
 	sys_clear_bits((mem_addr_t)&base->dcfg, USB_DWC2_DCFG_DEVADDR_MASK);
 
 	/* Speed enumeration must happen after reset. */
-	priv->enumdone = 0;
+	atomic_clear_bit(&priv->flags, DWC2_FLAG_ENUMDONE);
 }
 
 static void dwc2_handle_enumdone(const struct device *dev)
@@ -2247,7 +2247,7 @@ static void dwc2_handle_enumdone(const struct device *dev)
 
 	dsts = sys_read32((mem_addr_t)&base->dsts);
 	priv->enumspd = usb_dwc2_get_dsts_enumspd(dsts);
-	priv->enumdone = 1;
+	atomic_set_bit(&priv->flags, DWC2_FLAG_ENUMDONE);
 
 	k_event_post(&priv->drv_evt, BIT(DWC2_DRV_EVT_ENUM_DONE));
 }
@@ -2387,7 +2387,8 @@ static inline void dwc2_handle_iepint(const struct device *dev)
 
 			if (!(diepctl & USB_DWC2_DEPCTL_NAKSTS)) {
 				/* Ignore stale NAK effective interrupt */
-			} else if (n == 0 && priv->ignore_ep0_nakeff) {
+			} else if (n == 0 &&
+				   atomic_test_bit(&priv->flags, DWC2_FLAG_IGNORE_EP0_NAKEFF)) {
 				/* Status stage enabled endpoint. NAK will be
 				 * cleared in STSPHSERCVD interrupt.
 				 */
@@ -2785,7 +2786,7 @@ static void udc_dwc2_isr_handler(const struct device *dev)
 	uint32_t int_status;
 	uint32_t gintmsk;
 
-	if (priv->hibernated) {
+	if (atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 		uint32_t gpwrdn = sys_read32((mem_addr_t)&base->gpwrdn);
 		bool reset, resume = false;
 
@@ -2914,7 +2915,7 @@ static void dwc2_handle_hibernation_exit(const struct device *dev,
 	dwc2_exit_hibernation(dev, rwup, bus_reset);
 	dwc2_restore_device_registers(dev, rwup);
 
-	priv->hibernated = 0;
+	atomic_clear_bit(&priv->flags, DWC2_FLAG_HIBERNATED);
 	if (!rwup) {
 		LOG_DBG("Hibernation exit complete");
 	}
@@ -3037,7 +3038,7 @@ static ALWAYS_INLINE void dwc2_thread_handler(void *const arg)
 	if (evt & BIT(DWC2_DRV_EVT_XFER)) {
 		k_event_clear(&priv->drv_evt, BIT(DWC2_DRV_EVT_XFER));
 
-		if (!priv->hibernated) {
+		if (!atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 			LOG_DBG("New transfer(s) in the queue");
 			eps = atomic_clear(&priv->xfer_new);
 		} else {
@@ -3060,7 +3061,7 @@ static ALWAYS_INLINE void dwc2_thread_handler(void *const arg)
 	if (evt & BIT(DWC2_DRV_EVT_EP_FINISHED)) {
 		k_event_clear(&priv->drv_evt, BIT(DWC2_DRV_EVT_EP_FINISHED));
 
-		if (!priv->hibernated) {
+		if (!atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 			eps = atomic_clear(&priv->xfer_finished);
 		} else {
 			/* Events will be handled after hibernation exit */
@@ -3098,7 +3099,7 @@ static ALWAYS_INLINE void dwc2_thread_handler(void *const arg)
 		k_event_clear(&priv->drv_evt, BIT(DWC2_DRV_EVT_REMOTE_WAKEUP) |
 			      BIT(DWC2_DRV_EVT_ENTER_HIBERNATION));
 
-		if (priv->hibernated) {
+		if (atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 			config->irq_disable_func(dev);
 
 			dwc2_handle_hibernation_exit(dev, true, false);
@@ -3139,7 +3140,7 @@ static ALWAYS_INLINE void dwc2_thread_handler(void *const arg)
 		prev = k_event_clear(&priv->drv_evt, hibernation_exit_events);
 		bus_reset = prev & BIT(DWC2_DRV_EVT_HIBERNATION_EXIT_BUS_RESET);
 
-		if (priv->hibernated) {
+		if (atomic_test_bit(&priv->flags, DWC2_FLAG_HIBERNATED)) {
 			dwc2_handle_hibernation_exit(dev, false, bus_reset);
 		}
 
