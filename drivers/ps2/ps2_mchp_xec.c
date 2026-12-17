@@ -111,6 +111,7 @@ static int ps2_xec_write(const struct device *dev, uint8_t value)
 
 	if (unlikely(i == PS2_TIMEOUT)) {
 		LOG_DBG("PS2 write timed out");
+		k_sem_give(&data->tx_lock);
 		return -ETIMEDOUT;
 	}
 
