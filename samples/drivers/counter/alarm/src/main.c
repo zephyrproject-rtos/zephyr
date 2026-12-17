@@ -58,6 +58,9 @@ struct counter_alarm_cfg alarm_cfg;
 #define SAMPLE_TIMER DT_NODELABEL(counter0_1)
 #elif defined(CONFIG_COUNTER_AMBIQ)
 #define SAMPLE_TIMER DT_NODELABEL(counter0)
+#elif defined(CONFIG_COUNTER_ARM_TIMER_MEM)
+/* Any enabled memory-mapped timer frame. The sample uses one alarm. */
+#define SAMPLE_TIMER DT_COMPAT_GET_ANY_STATUS_OKAY(arm_armv7_timer_mem_frame)
 #elif defined(CONFIG_COUNTER_SNPS_DW)
 #define SAMPLE_TIMER DT_NODELABEL(timer0)
 #elif defined(CONFIG_COUNTER_TIMER_RPI_PICO)
