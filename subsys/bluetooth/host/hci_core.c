@@ -6386,8 +6386,6 @@ int bt_send(struct net_buf *buf)
 
 	LOG_DBG("buf %p len %u type %u", buf, buf->len, type);
 
-	bt_monitor_send(bt_monitor_opcode(type, BT_MONITOR_TX), buf->data + 1, buf->len - 1);
-
 	return bt_hci_send(bt_dev.hci, buf);
 }
 
@@ -6528,8 +6526,6 @@ static int bt_recv_unsafe(struct net_buf *buf)
 {
 	/* Don't pull the type, since we still need it in the rx queue */
 	uint8_t type = buf->data[0];
-
-	bt_monitor_send(bt_monitor_opcode(type, BT_MONITOR_RX), buf->data + 1, buf->len - 1);
 
 	LOG_DBG("buf %p len %u", buf, buf->len);
 
