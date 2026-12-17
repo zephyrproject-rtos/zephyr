@@ -174,12 +174,13 @@ View-based access control
 *************************
 
 With :kconfig:option:`CONFIG_SNMP_VACM`, the View-based Access Control Model of :rfc:`3415` decides
-what a request may access, by a policy that the application sets with :c:func:`snmp_agent_set_vacm`.
-The policy maps the security model and the security name of a request to a group, and the group to
-an access entry, whose read view applies to GET, GETNEXT and GETBULK and whose write view to SET. A
-view is made of families of subtrees that are included or excluded; of the families that contain an
-object identifier, the one with the longest subtree decides. A mask turns sub-identifiers of a
-subtree into wildcards, for example to give access to one row of a table in all its columns.
+what a request may access and which notifications a receiver gets, by a policy that the application
+sets with :c:func:`snmp_agent_set_vacm`. The policy maps a security model and a security name to a
+group, and the group to an access entry, whose read view applies to GET, GETNEXT and GETBULK, whose
+write view to SET and whose notify view to notifications. A view is made of families of subtrees
+that are included or excluded; of the families that contain an object identifier, the one with the
+longest subtree decides. A mask turns sub-identifiers of a subtree into wildcards, for example to
+give access to one row of a table in all its columns.
 
 .. code-block:: c
 
@@ -231,11 +232,20 @@ entry has no view for the operation, is answered with ``authorizationError``, un
 bindings. ``snmpInBadCommunityUses`` counts the messages answered with ``authorizationError`` or
 ``noAccess``.
 
+A notification goes to a receiver only when the notify view of the receiver's security model and
+security name contains the notification and the names of the bindings the application passes. This
+follows :rfc:`3413` section 3.3, except that ``sysUpTime.0`` and ``snmpTrapOID.0``, the bindings the
+agent adds, are not checked. A version 1 receiver is checked with the identifier of the
+notification, not with the enterprise of its Trap-PDU.
+
+The policy above has no notify view, so with it no receiver gets a notification: a receiver needs a
+group for its security model and security name whose access entry has a ``notify_view``.
+
 Like the community table, the policy is used in place and changed at runtime by setting another one.
 Until the application sets one, :c:macro:`SNMP_SECURITY_NAME_READ` and
-:c:macro:`SNMP_SECURITY_NAME_WRITE` may read and write every object as without the option. The
-policy is local: the agent implements none of the MIB modules that would let a manager change it,
-and it has only the default context.
+:c:macro:`SNMP_SECURITY_NAME_WRITE` may read and write every object as without the option, and every
+receiver gets every notification. The policy is local: the agent implements none of the MIB modules
+that would let a manager change it, and it has only the default context.
 
 Storage
 *******

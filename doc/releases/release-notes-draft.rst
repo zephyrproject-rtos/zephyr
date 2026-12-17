@@ -471,7 +471,7 @@ Libraries / Subsystems
       groups of :rfc:`3418`, the SNMP-MPD-MIB of :rfc:`3412` and, with
       :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB`, the SNMP-FRAMEWORK-MIB of :rfc:`3411`.
       With :kconfig:option:`CONFIG_SNMP_VACM`, the View-based Access Control Model of :rfc:`3415`
-      decides what a request may access.
+      decides what a request may access and which notifications a receiver gets.
 
 * PTP Clock
 

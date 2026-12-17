@@ -211,7 +211,10 @@ ZTEST(snmp_vacm, test_access)
 		{.group_name = "monitoring",
 		 .security_model = SNMP_SECURITY_MODEL_V1,
 		 .read_view = "row"},
-		{.group_name = "admins", .read_view = "nested", .write_view = "undefined"},
+		{.group_name = "admins",
+		 .read_view = "nested",
+		 .write_view = "undefined",
+		 .notify_view = "row"},
 	};
 	static const struct snmp_view views[] = {
 		VIEW("nested", nested_families),
@@ -245,6 +248,12 @@ ZTEST(snmp_vacm, test_access)
 	zassert_false(snmp_access_view(&config, &principal, SNMP_VIEW_READ, &view));
 	principal = (struct snmp_principal){SNMP_SECURITY_MODEL_V2C, "orphan"};
 	zassert_false(snmp_access_view(&config, &principal, SNMP_VIEW_READ, &view));
+
+	principal = (struct snmp_principal){SNMP_SECURITY_MODEL_V2C, "admin"};
+	zassert_true(snmp_access_view(&config, &principal, SNMP_VIEW_NOTIFY, &view));
+	zassert_equal_ptr(view, &views[1]);
+	principal = (struct snmp_principal){SNMP_SECURITY_MODEL_V2C, "monitor"};
+	zassert_false(snmp_access_view(&config, &principal, SNMP_VIEW_NOTIFY, &view));
 
 	/* A view name the policy has no view of is a view without objects */
 	principal = (struct snmp_principal){SNMP_SECURITY_MODEL_V2C, "admin"};
@@ -284,6 +293,7 @@ ZTEST(snmp_vacm, test_invalid_policies)
 		{{.group_name = NULL}},
 		{{.group_name = "g", .security_model = (enum snmp_security_model)7}},
 		{{.group_name = "g", .read_view = ""}},
+		{{.group_name = "g", .notify_view = "123456789012345678901234567890123"}},
 	};
 	static const struct snmp_vacm_access same_access[] = {
 		{.group_name = "g", .read_view = "v"},

@@ -79,7 +79,8 @@ static bool access_valid(const struct snmp_vacm_access *access, size_t count)
 
 		if (!name_valid(entry->group_name) || !model_valid(entry->security_model, true) ||
 		    (entry->read_view != NULL && !name_valid(entry->read_view)) ||
-		    (entry->write_view != NULL && !name_valid(entry->write_view))) {
+		    (entry->write_view != NULL && !name_valid(entry->write_view)) ||
+		    (entry->notify_view != NULL && !name_valid(entry->notify_view))) {
 			return false;
 		}
 
@@ -247,6 +248,9 @@ static bool policy_view(const struct snmp_vacm_config *config,
 	switch (type) {
 	case SNMP_VIEW_WRITE:
 		view_name = access->write_view;
+		break;
+	case SNMP_VIEW_NOTIFY:
+		view_name = access->notify_view;
 		break;
 	default:
 		view_name = access->read_view;

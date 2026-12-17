@@ -344,6 +344,9 @@ static void before(void *fixture)
 	ARG_UNUSED(fixture);
 
 	zassert_ok(snmp_agent_set_communities(communities, ARRAY_SIZE(communities)));
+	if (IS_ENABLED(CONFIG_SNMP_VACM)) {
+		zassert_ok(snmp_agent_set_vacm(NULL));
+	}
 	snmp_mib2_snmp_set_authen_traps(true);
 	zassert_ok(snmp_agent_set_notification_targets(NULL, 0));
 	target_count = 0;
@@ -364,6 +367,8 @@ static void after(void *fixture)
 	ARG_UNUSED(fixture);
 
 	(void)snmp_agent_stop();
+	/* A failed test leaves no policy to the suites that reset none */
+	(void)snmp_agent_set_vacm(NULL);
 	drain(receiver_v2c);
 	drain(receiver_v1);
 }
@@ -817,6 +822,102 @@ ZTEST(snmp_notify, test_notification_bindings)
 			      -EMSGSIZE);
 		expect_silence(receiver_v2c);
 	}
+
+	zassert_ok(snmp_agent_stop());
+}
+
+/* RFC 3413 section 3.3: a notification goes only to the receivers whose
+ * notify view contains it and the names of its bindings.
+ */
+ZTEST(snmp_notify, test_notify_view)
+{
+	static const uint32_t own[] = {1, 3, 6, 1, 4, 1, 99999, 0, 7};
+	static const uint32_t test_a[] = {TEST_OID_A};
+	static const uint32_t a_inst[] = {TEST_OID_A, 0};
+	static const uint32_t b_inst[] = {TEST_OID_B, 0};
+	static const struct snmp_view_family v2_families[] = {
+		{.subtree = snmp_traps, .subtree_len = ARRAY_SIZE(snmp_traps)},
+		{.subtree = test_a, .subtree_len = ARRAY_SIZE(test_a)},
+	};
+	static const struct snmp_view_family v1_families[] = {
+		{.subtree = snmp_traps, .subtree_len = ARRAY_SIZE(snmp_traps)},
+		{.subtree = own, .subtree_len = ARRAY_SIZE(own)},
+	};
+	static const struct snmp_view views[] = {
+		{"v2", v2_families, ARRAY_SIZE(v2_families)},
+		{"v1", v1_families, ARRAY_SIZE(v1_families)},
+	};
+	static const struct snmp_vacm_group groups[] = {
+		{"v2", SNMP_SECURITY_MODEL_V2C, "trapv2"},
+		{"v1", SNMP_SECURITY_MODEL_V1, "trapv1"},
+	};
+	static const struct snmp_vacm_access access[] = {
+		{.group_name = "v2", .notify_view = "v2"},
+		{.group_name = "v1", .notify_view = "v1"},
+	};
+	static const struct snmp_vacm_config policy = {
+		.groups = groups,
+		.group_count = ARRAY_SIZE(groups),
+		.access = access,
+		.access_count = ARRAY_SIZE(access),
+		.views = views,
+		.view_count = ARRAY_SIZE(views),
+	};
+	/* Without the group of the version 1 receiver */
+	static const struct snmp_vacm_config v2_only = {
+		.groups = groups,
+		.group_count = 1,
+		.access = access,
+		.access_count = ARRAY_SIZE(access),
+		.views = views,
+		.view_count = ARRAY_SIZE(views),
+	};
+	const struct snmp_varbind in_v2 = {
+		.oid = a_inst, .oid_len = ARRAY_SIZE(a_inst), .value = {.type = SNMP_TYPE_INTEGER}};
+	const struct snmp_varbind in_none = {
+		.oid = b_inst, .oid_len = ARRAY_SIZE(b_inst), .value = {.type = SNMP_TYPE_INTEGER}};
+	struct trap t;
+
+	if (!IS_ENABLED(CONFIG_SNMP_VACM)) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(snmp_agent_set_vacm(&policy));
+	add_target(RECEIVER_V2C_PORT, SNMP_VERSION_V2C, "trapv2");
+	add_target(RECEIVER_V1_PORT, SNMP_VERSION_V1, "trapv1");
+
+	/* coldStart is in both views */
+	zassert_ok(snmp_agent_start());
+	expect_trap(receiver_v2c, &t);
+	expect_trap(receiver_v1, &t);
+
+	/* A binding outside a view keeps the notification from its receiver */
+	zassert_ok(snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), &in_v2, 1));
+	expect_trap(receiver_v2c, &t);
+	expect_silence(receiver_v1);
+
+	zassert_ok(snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), &in_none, 1));
+	expect_silence(receiver_v2c);
+	expect_silence(receiver_v1);
+
+	/* A version 1 receiver is checked with the identifier of version 2,
+	 * not with the enterprise of the Trap-PDU
+	 */
+	zassert_ok(snmp_agent_notify(own, ARRAY_SIZE(own), NULL, 0));
+	expect_silence(receiver_v2c);
+	expect_trap(receiver_v1, &t);
+
+	/* A receiver without a group gets nothing */
+	zassert_ok(snmp_agent_set_vacm(&v2_only));
+	zassert_ok(snmp_agent_notify(cold_start, ARRAY_SIZE(cold_start), NULL, 0));
+	expect_trap(receiver_v2c, &t);
+	expect_silence(receiver_v1);
+
+	/* Without a policy, every receiver gets every notification */
+	zassert_ok(snmp_agent_set_vacm(NULL));
+	zassert_ok(snmp_agent_notify(own, ARRAY_SIZE(own), &in_none, 1));
+	expect_trap(receiver_v2c, &t);
+	expect_trap(receiver_v1, &t);
 
 	zassert_ok(snmp_agent_stop());
 }

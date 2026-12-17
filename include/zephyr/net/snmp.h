@@ -580,6 +580,8 @@ struct snmp_vacm_access {
 	const char *read_view;
 	/** View of SET, or NULL for none. */
 	const char *write_view;
+	/** View of the notifications to receivers of the group, or NULL for none. */
+	const char *notify_view;
 };
 
 /** @brief A policy of view-based access control. */
@@ -615,9 +617,15 @@ struct snmp_vacm_config {
  * instance outside the write view is answered with noAccess. A view name that
  * no view of the policy has is a view without objects.
  *
+ * A notification is sent to a receiver only when the notify view of its
+ * security model and security name contains the identifier of the
+ * notification and the name of every binding the application passes, which
+ * follows @rfc{3413,section-3.3} except that sysUpTime.0 and snmpTrapOID.0,
+ * the bindings the agent adds, are not checked.
+ *
  * Without a policy, SNMP_SECURITY_NAME_READ may read every object,
- * SNMP_SECURITY_NAME_WRITE may also write, and other security names may
- * do neither.
+ * SNMP_SECURITY_NAME_WRITE may also write, other security names may do
+ * neither, and every receiver gets every notification.
  *
  * The policy is not copied, and can be changed like the community table,
  * with the same restrictions on callbacks of the agent and on the locks they
@@ -753,7 +761,9 @@ int snmp_agent_set_notification_targets(const struct snmp_notification_target *t
  * derived from the notification identifier, and the bindings follow
  * unchanged. A notification whose bindings carry a Counter64 value cannot be
  * expressed in version 1 and is not sent to those receivers. Nor is it sent
- * to a receiver for which the community table has no community string.
+ * to a receiver for which the community table has no community string, or,
+ * with a policy of view-based access control, to one whose notify view does
+ * not contain it, see snmp_agent_set_vacm().
  *
  * The bindings are encoded before this function returns; the buffers they
  * reference need not outlive the call.

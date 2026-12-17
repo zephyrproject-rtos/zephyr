@@ -26,6 +26,7 @@ LOG_MODULE_DECLARE(net_snmp, CONFIG_SNMP_LOG_LEVEL);
 #include "snmp_ber.h"
 #include "snmp_notify.h"
 #include "snmp_transport.h"
+#include "snmp_vacm.h"
 #include "snmp_varbind.h"
 
 /* The standard notifications are snmpTraps.1 to snmpTraps.6 */
@@ -414,6 +415,30 @@ static int validate_notification(const uint32_t *notification, size_t len,
 	return 0;
 }
 
+/* Whether the notify view of a receiver's principal contains the notification
+ * and the name of every binding of the application, RFC 3413 section 3.3
+ * without sysUpTime.0 and snmpTrapOID.0.
+ */
+static bool in_notify_view(const struct snmp_vacm_config *policy,
+			   const struct snmp_principal *principal, const uint32_t *notification,
+			   size_t len, const struct snmp_varbind *bindings, size_t count)
+{
+	const struct snmp_view *view;
+
+	if (!snmp_access_view(policy, principal, SNMP_VIEW_NOTIFY, &view) ||
+	    !snmp_view_contains(view, notification, len)) {
+		return false;
+	}
+
+	for (size_t i = 0U; i < count; i++) {
+		if (!snmp_view_contains(view, bindings[i].oid, bindings[i].oid_len)) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snmp_varbind *bindings,
 		      size_t count)
 {
@@ -434,13 +459,18 @@ int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snm
 
 	(void)k_mutex_lock(&notify_lock, K_FOREVER);
 
-	/* The community table stays the same for every receiver, and whoever
-	 * replaces it waits in snmp_notify_wait().
+	/* The community table and the policy stay the same for every receiver,
+	 * and whoever replaces one of them waits in snmp_notify_wait().
 	 */
 	snmp_access_get(&access);
 
 	for (size_t i = 0U; i < target_count; i++) {
 		const struct snmp_notification_target *t = &target_table[i];
+		const struct snmp_principal principal = {
+			.security_model = (t->version == SNMP_VERSION_V1) ? SNMP_SECURITY_MODEL_V1
+									  : SNMP_SECURITY_MODEL_V2C,
+			.security_name = t->security_name,
+		};
 		const char *community;
 		struct snmp_ber_writer w;
 		size_t total;
@@ -454,6 +484,13 @@ int snmp_agent_notify(const uint32_t *notification, size_t len, const struct snm
 		community = snmp_community_for_notification(&access, t->security_name, t->addr);
 		if (community == NULL) {
 			LOG_WRN("No community for security name %s, skipping receiver",
+				t->security_name);
+			continue;
+		}
+
+		if (!in_notify_view(access.policy, &principal, notification, len, bindings,
+				    count)) {
+			LOG_DBG("Not in the notify view of %s, skipping receiver",
 				t->security_name);
 			continue;
 		}

@@ -19,6 +19,7 @@
 enum snmp_view_type {
 	SNMP_VIEW_READ,
 	SNMP_VIEW_WRITE,
+	SNMP_VIEW_NOTIFY,
 };
 
 /* How much of a subtree a view contains. */
@@ -30,8 +31,9 @@ enum snmp_view_coverage {
 
 /*
  * The access of a principal without a policy of view-based access control:
- * SNMP_SECURITY_NAME_WRITE may read and write every object and
- * SNMP_SECURITY_NAME_READ may read it.
+ * SNMP_SECURITY_NAME_WRITE may read and write every object,
+ * SNMP_SECURITY_NAME_READ may read it, and every receiver gets every
+ * notification.
  */
 static inline bool snmp_access_builtin(const struct snmp_principal *principal,
 				       enum snmp_view_type type)
@@ -44,14 +46,16 @@ static inline bool snmp_access_builtin(const struct snmp_principal *principal,
 		       strcmp(name, SNMP_SECURITY_NAME_READ) == 0;
 	case SNMP_VIEW_WRITE:
 		return strcmp(name, SNMP_SECURITY_NAME_WRITE) == 0;
+	case SNMP_VIEW_NOTIFY:
+		return true;
 	default:
 		return false;
 	}
 }
 
 #if defined(CONFIG_SNMP_VACM)
-/* The policy, NULL for none. A request uses the one that it began with
- * instead.
+/* The policy, NULL for none. A request or a notification uses the one that
+ * it began with instead.
  */
 const struct snmp_vacm_config *snmp_vacm_policy(void);
 
@@ -59,7 +63,8 @@ const struct snmp_vacm_config *snmp_vacm_policy(void);
  * Steps 1 to 4 of isAccessAllowed of RFC 3415: whether the principal has a
  * view of the type in a policy, which is then in *view, NULL for every
  * object. Without a policy, NULL, the access is that of
- * snmp_access_builtin(). The policy is the one that a request began with.
+ * snmp_access_builtin(). The policy is the one that a request or a
+ * notification began with.
  */
 bool snmp_access_view(const struct snmp_vacm_config *policy, const struct snmp_principal *principal,
 		      enum snmp_view_type type, const struct snmp_view **view);

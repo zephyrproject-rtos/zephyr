@@ -299,6 +299,7 @@ void snmp_access_get(struct snmp_access *access)
 	snmp_access_lock();
 	access->communities = community_table;
 	access->community_count = community_count;
+	access->policy = snmp_vacm_policy();
 	snmp_access_unlock();
 }
 

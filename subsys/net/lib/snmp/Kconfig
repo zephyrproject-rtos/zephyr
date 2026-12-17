@@ -100,11 +100,13 @@ config SNMP_SET_ENABLE
 config SNMP_VACM
 	bool "View-based access control"
 	help
-	  Decide what a request may access with the View-based Access Control
-	  Model of RFC 3415, by a policy of groups and MIB views that the
-	  application sets with snmp_agent_set_vacm(). Until it sets one, the
-	  security names SNMP_SECURITY_NAME_READ and SNMP_SECURITY_NAME_WRITE
-	  may read and write every object as without this option.
+	  Decide what a request may access and which notifications a receiver
+	  gets with the View-based Access Control Model of RFC 3415, by a
+	  policy of groups and MIB views that the application sets with
+	  snmp_agent_set_vacm(). Until it sets one, the security names
+	  SNMP_SECURITY_NAME_READ and SNMP_SECURITY_NAME_WRITE may read and
+	  write every object, and every receiver gets every notification, as
+	  without this option.
 
 config SNMP_STORAGE_RAM
 	bool "Keep the manager-writable objects in RAM"

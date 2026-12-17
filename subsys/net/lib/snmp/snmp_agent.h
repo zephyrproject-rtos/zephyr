@@ -109,16 +109,19 @@ size_t snmp_process_message(const struct net_sockaddr *src, const uint8_t *in, s
 int snmp_access_replace_begin(void);
 void snmp_access_replace_end(void);
 
-/* The community table that a notification uses. */
+/* The community table and the policy of view-based access control, NULL for
+ * none, that a notification uses.
+ */
 struct snmp_access {
 	const struct snmp_community *communities;
 	size_t community_count;
+	const struct snmp_vacm_config *policy;
 };
 
 /*
- * Note the community table for the notification that is being sent: it is
- * not released before snmp_notify_wait() has returned to whoever replaces
- * it. It waits neither for a request nor for that.
+ * Note the community table and the policy for the notification that is
+ * being sent: neither is released before snmp_notify_wait() has returned to
+ * whoever replaces it. It waits neither for a request nor for that.
  */
 void snmp_access_get(struct snmp_access *access);
 
