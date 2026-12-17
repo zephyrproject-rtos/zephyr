@@ -40,24 +40,29 @@ static ALWAYS_INLINE
 bool atomic_cas(atomic_t *target, atomic_val_t oldval, atomic_val_t newval)
 {
 	atomic_val_t mem_val;
-	uint32_t result = 0;
+	uint32_t result;
 
-	__asm__ volatile(
-		"	l32ex %0, %3	;" /* mem_val = *addr and set exclusive monitor		*/
-		"	bne %0, %4, 1f	;" /* Goto 1 if mem_val != oldval			*/
-		"	s32ex %1, %3	;" /* Try exclusive store *addr = newval		*/
-		"	getex %2	;" /* Get exclusive store result			*/
-		"	j 2f		;" /* Store success so jump to 2 to return		*/
-		"			;"
-		"1:			;" /* 1: Fail as *addr has unexpected value		*/
-		"	clrex		;" /*    Clear the monitor and return			*/
-		"			;"
-		"2:			;"
-		: "=&r"(mem_val), "+&r"(newval), "+&r"(result)
-		: "r"(target), "r"(oldval)
-		: "memory");
+	/* S32EX also fails without a store to *addr, for example when an
+	 * interrupt handler uses the exclusive monitor between L32EX and S32EX.
+	 * Retry in that case, so this only fails if *addr != oldval.
+	 */
+	do {
+		__asm__ volatile(
+			"l32ex %0, %2	;" /* mem_val = *addr and set exclusive monitor	*/
+			"bne %0, %3, 1f	;" /* Goto 1 if mem_val != oldval			*/
+			"mov %1, %4	;" /* S32EX writes to %1, so we need scratch register	*/
+			"s32ex %1, %2	;" /* Try exclusive store *addr = newval		*/
+			"getex %1	;" /* Get exclusive store result			*/
+			"j 2f		;" /* Jump to 2 to return or retry			*/
+			"1:		;" /* 1: Fail as *addr has unexpected value		*/
+			"clrex		;" /*    Clear the monitor and return			*/
+			"2:		;"
+			: "=&r"(mem_val), "=&r"(result)
+			: "r"(target), "r"(oldval), "r"(newval)
+			: "memory");
+	} while ((mem_val == oldval) && (result == 0U));
 
-	return result == 1;
+	return mem_val == oldval;
 }
 
 /** Implementation of @ref atomic_ptr_cas. */
