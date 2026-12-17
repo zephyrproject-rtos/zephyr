@@ -141,7 +141,7 @@ static void zsock_flush_recv_q(struct net_context *ctx)
 	k_fifo_cancel_wait(&ctx->recv_q);
 
 	/* Wake reader if it was sleeping */
-	(void)k_condvar_signal(&ctx->cond.recv);
+	(void)k_condvar_broadcast(&ctx->cond.recv);
 }
 
 /* Release a connection that accept() has not returned */
