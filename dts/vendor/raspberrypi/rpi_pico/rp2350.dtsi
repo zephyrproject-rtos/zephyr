@@ -23,6 +23,7 @@
 
 	chosen {
 		zephyr,entropy = &rng;
+		zephyr,crypto-hash = &sha256;
 	};
 
 	cpus {
