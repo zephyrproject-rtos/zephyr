@@ -12,6 +12,7 @@
 
 #include "usbh_device.h"
 #include "usbh_ch9.h"
+#include "class/usbh_hub.h"
 #include "usbh_desc.h"
 #include "usbh_host.h"
 #include "usbh_class.h"
@@ -38,10 +39,106 @@ __weak void usbh_device_removed_notify(struct usb_device *udev)
 	ARG_UNUSED(udev);
 }
 
-K_MEM_SLAB_DEFINE_STATIC_TYPE(usb_device_slab, struct usb_device,
-			      CONFIG_USBH_USB_DEVICE_MAX);
+K_MEM_SLAB_DEFINE_STATIC_TYPE(usb_device_slab, struct usb_device, CONFIG_USBH_USB_DEVICE_MAX);
 
 K_HEAP_DEFINE(usb_device_heap, CONFIG_USBH_USB_DEVICE_HEAP);
+
+#define USBH_BULK_UNPLUG_DEFER_MS 50
+
+/**
+ * Deferred bulk-unplug targets a hub downstream port, not a @c usb_device
+ * pointer (the device object may be freed before the work runs).
+ */
+struct bulk_unplug_defer {
+	struct usbh_context *ctx;
+	struct usb_device *hub;
+	uint8_t hub_port;
+};
+
+static struct bulk_unplug_defer bulk_unplug_defer_slot;
+static struct k_work_delayable bulk_unplug_work;
+
+static bool bulk_unplug_defer_active(const struct bulk_unplug_defer *d)
+{
+	return d->ctx != NULL && d->hub != NULL && d->hub_port != 0U;
+}
+
+static void bulk_unplug_defer_clear(void)
+{
+	bulk_unplug_defer_slot.ctx = NULL;
+	bulk_unplug_defer_slot.hub = NULL;
+	bulk_unplug_defer_slot.hub_port = 0U;
+}
+
+static void bulk_unplug_defer_cancel_for(const struct usb_device *udev)
+{
+	if (udev == NULL || !bulk_unplug_defer_active(&bulk_unplug_defer_slot)) {
+		return;
+	}
+
+	if (bulk_unplug_defer_slot.ctx == udev->ctx && bulk_unplug_defer_slot.hub == udev->hub &&
+	    bulk_unplug_defer_slot.hub_port == udev->hub_port) {
+		(void)k_work_cancel_delayable(&bulk_unplug_work);
+		bulk_unplug_defer_clear();
+	}
+}
+
+static void bulk_unplug_work_fn(struct k_work *work)
+{
+	struct usbh_context *ctx;
+	struct usb_device *hub;
+	uint8_t hub_port;
+	struct usb_device *udev;
+
+	ARG_UNUSED(work);
+
+	if (!bulk_unplug_defer_active(&bulk_unplug_defer_slot)) {
+		return;
+	}
+
+	ctx = bulk_unplug_defer_slot.ctx;
+	hub = bulk_unplug_defer_slot.hub;
+	hub_port = bulk_unplug_defer_slot.hub_port;
+	bulk_unplug_defer_clear();
+
+	udev = usbh_device_find_by_port(ctx, hub, hub_port);
+	if (udev == NULL) {
+		usbh_hub_force_port_scan(hub, hub_port);
+		return;
+	}
+
+	if (atomic_test_bit(&udev->lifecycle, USBH_DEV_LC_REMOVED)) {
+		usbh_hub_force_port_scan(hub, hub_port);
+		return;
+	}
+
+	LOG_INF("bulk transport error on addr %u — disconnect hub port %u + rescan", udev->addr,
+		hub_port);
+
+	usbh_device_disconnect(ctx, udev);
+	usbh_hub_force_port_scan(hub, hub_port);
+}
+
+void usbh_device_notify_bulk_transport_error(struct usb_device *udev)
+{
+	if (udev == NULL || udev->hub == NULL || udev->hub_port == 0U) {
+		return;
+	}
+
+	bulk_unplug_defer_slot.ctx = udev->ctx;
+	bulk_unplug_defer_slot.hub = udev->hub;
+	bulk_unplug_defer_slot.hub_port = udev->hub_port;
+	(void)k_work_reschedule(&bulk_unplug_work, K_MSEC(USBH_BULK_UNPLUG_DEFER_MS));
+}
+
+static int bulk_unplug_work_init(void)
+{
+	k_work_init_delayable(&bulk_unplug_work, bulk_unplug_work_fn);
+
+	return 0;
+}
+
+SYS_INIT(bulk_unplug_work_init, POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT);
 
 static void release_device_address(struct usbh_context *const uhs_ctx, uint8_t addr);
 
@@ -106,6 +203,12 @@ static struct usb_device *disconnect_claim_locked(struct usbh_context *const ctx
 
 static void device_teardown_after_claim(struct usb_device *udev, bool notify)
 {
+	bulk_unplug_defer_cancel_for(udev);
+
+	if (udev->hub != NULL) {
+		usbh_hub_orphan_port_child(udev);
+	}
+
 	if (notify) {
 		usbh_device_disconnecting_notify(udev);
 	}
@@ -200,6 +303,33 @@ void usbh_device_disconnect_lowest_root(struct usbh_context *const ctx)
 	if (udev != NULL) {
 		device_teardown_after_claim(udev, true);
 	}
+}
+
+/*
+ * Host-core (PR2) routes UHC_EVT_DEV_REMOVED by port. Transient PORTSC CCS
+ * glitches are filtered in the HCD before this event is posted. A root-hub
+ * teardown runs hub class removal, which recursively disconnects descendants.
+ */
+bool usbh_device_handle_root_removed(struct usbh_context *const ctx, uint8_t port)
+{
+	if (ctx == NULL || port == 0U) {
+		return false;
+	}
+
+	usbh_device_disconnect_root_port(ctx, port);
+
+	return true;
+}
+
+bool usbh_device_handle_root_removed_lowest(struct usbh_context *const ctx)
+{
+	if (ctx == NULL) {
+		return false;
+	}
+
+	usbh_device_disconnect_lowest_root(ctx);
+
+	return true;
 }
 
 void usbh_device_disconnect_root_port(struct usbh_context *const ctx, uint8_t port)
@@ -608,8 +738,7 @@ enum ep_op {
 	EP_OP_DOWN, /* Disable endpoint and update endpoint pointers */
 };
 
-static void assign_ep_desc_ptr(struct usb_device *const udev,
-			       const uint8_t ep, void *const ptr)
+static void assign_ep_desc_ptr(struct usb_device *const udev, const uint8_t ep, void *const ptr)
 {
 	uint8_t idx = USB_EP_GET_IDX(ep) & 0xF;
 
@@ -620,8 +749,7 @@ static void assign_ep_desc_ptr(struct usb_device *const udev,
 	}
 }
 
-static int handle_ep_op(struct usb_device *const udev,
-			const enum ep_op op, const uint8_t ep,
+static int handle_ep_op(struct usb_device *const udev, const enum ep_op op, const uint8_t ep,
 			struct usb_ep_descriptor *const ep_desc)
 {
 	switch (op) {
@@ -642,8 +770,7 @@ static int handle_ep_op(struct usb_device *const udev,
 	return 0;
 }
 
-static int device_interface_modify(struct usb_device *const udev,
-				   const enum ep_op op,
+static int device_interface_modify(struct usb_device *const udev, const enum ep_op op,
 				   const uint8_t iface, const uint8_t alt)
 {
 	struct usb_cfg_descriptor *cfg_desc = udev->cfg_desc;
@@ -686,19 +813,17 @@ static int device_interface_modify(struct usb_device *const udev,
 				return err;
 			}
 
-			LOG_INF("Modify interface %u ep 0x%02x by op %u",
-				iface, ep_desc->bEndpointAddress, op);
+			LOG_INF("Modify interface %u ep 0x%02x by op %u", iface,
+				ep_desc->bEndpointAddress, op);
 		}
 
 		dhp = (void *)((uint8_t *)dhp + dhp->bLength);
 	}
 
-
 	return found_iface ? 0 : -ENODATA;
 }
 
-int usbh_device_interface_set(struct usb_device *const udev,
-			      const uint8_t iface, const uint8_t alt,
+int usbh_device_interface_set(struct usb_device *const udev, const uint8_t iface, const uint8_t alt,
 			      const bool dry)
 {
 	uint8_t cur_alt;
@@ -1095,8 +1220,8 @@ static int usbh_device_set_configuration_locked(struct usb_device *const udev, c
 		return -EINVAL;
 	}
 
-	LOG_INF("Configuration %u bNumInterfaces %u",
-		cfg_desc.bConfigurationValue, cfg_desc.bNumInterfaces);
+	LOG_INF("Configuration %u bNumInterfaces %u", cfg_desc.bConfigurationValue,
+		cfg_desc.bNumInterfaces);
 
 	err = parse_configuration_descriptor(udev);
 	if (err) {
@@ -1584,8 +1709,7 @@ struct usb_device *usbh_device_find_root_by_port(struct usbh_context *const ctx,
 	return udev;
 }
 
-int usbh_device_connect(struct usbh_context *const ctx,
-			struct usb_device *const udev)
+int usbh_device_connect(struct usbh_context *const ctx, struct usb_device *const udev)
 {
 	int err;
 

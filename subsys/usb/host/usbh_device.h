@@ -15,8 +15,7 @@
 bool usbh_device_accepts_io(const struct usb_device *udev, int *err_out);
 
 /* Callback type to be used for e.g. synchronous requests */
-typedef int (*usbh_udev_cb_t)(struct usb_device *const udev,
-			      struct uhc_transfer *const xfer);
+typedef int (*usbh_udev_cb_t)(struct usb_device *const udev, struct uhc_transfer *const xfer);
 
 /*
  * This will return the first available USB device; for a single-point
@@ -42,8 +41,7 @@ void usbh_device_free(struct usb_device *const udev);
 int usbh_device_init(struct usb_device *const udev);
 
 /* Set USB device interface alternate */
-int usbh_device_interface_set(struct usb_device *const udev,
-			      const uint8_t iface, const uint8_t alt,
+int usbh_device_interface_set(struct usb_device *const udev, const uint8_t iface, const uint8_t alt,
 			      const bool dry);
 
 /* Set USB device address */
@@ -82,13 +80,25 @@ void usbh_device_disconnect_root_port(struct usbh_context *const ctx, uint8_t po
 
 void usbh_device_disconnect_lowest_root(struct usbh_context *const ctx);
 
+/**
+ * @brief Handle HCD root-port removal (PR2 port-routed events).
+ *
+ * Disconnects the root @c usb_device on @p port after the HCD reports stable
+ * link-down. Hub class removal recursively disconnects configured descendants.
+ *
+ * @retval true Disconnect was requested (or no device on port).
+ * @retval false Invalid arguments.
+ */
+bool usbh_device_handle_root_removed(struct usbh_context *const ctx, uint8_t port);
+
+/** @see usbh_device_handle_root_removed() for port 0 / lowest root. */
+bool usbh_device_handle_root_removed_lowest(struct usbh_context *const ctx);
+
 /* Weak lifecycle hooks: see <zephyr/usb/usbh_hooks.h> */
 
 /* Wrappers around to avoid glue UHC calls. */
-static inline struct uhc_transfer *usbh_xfer_alloc(struct usb_device *udev,
-						   const uint8_t ep,
-						   usbh_udev_cb_t cb,
-						   void *const cb_priv)
+static inline struct uhc_transfer *usbh_xfer_alloc(struct usb_device *udev, const uint8_t ep,
+						   usbh_udev_cb_t cb, void *const cb_priv)
 {
 	struct usbh_context *const ctx = udev->ctx;
 	int err;
@@ -100,8 +110,7 @@ static inline struct uhc_transfer *usbh_xfer_alloc(struct usb_device *udev,
 	return uhc_xfer_alloc(ctx->dev, ep, udev, cb, cb_priv);
 }
 
-static inline int usbh_xfer_buf_add(const struct usb_device *udev,
-				    struct uhc_transfer *const xfer,
+static inline int usbh_xfer_buf_add(const struct usb_device *udev, struct uhc_transfer *const xfer,
 				    struct net_buf *buf)
 {
 	struct usbh_context *const ctx = udev->ctx;
@@ -109,8 +118,7 @@ static inline int usbh_xfer_buf_add(const struct usb_device *udev,
 	return uhc_xfer_buf_add(ctx->dev, xfer, buf);
 }
 
-static inline struct net_buf *usbh_xfer_buf_alloc(struct usb_device *udev,
-						  const size_t size)
+static inline struct net_buf *usbh_xfer_buf_alloc(struct usb_device *udev, const size_t size)
 {
 	struct usbh_context *const ctx = udev->ctx;
 
@@ -135,8 +143,7 @@ int usbh_xfer_enqueue(const struct usb_device *udev, struct uhc_transfer *const 
 
 int usbh_xfer_enqueue_outer_held(const struct usb_device *udev, struct uhc_transfer *const xfer);
 
-static inline int usbh_xfer_dequeue(const struct usb_device *udev,
-				    struct uhc_transfer *const xfer)
+static inline int usbh_xfer_dequeue(const struct usb_device *udev, struct uhc_transfer *const xfer)
 {
 	struct usbh_context *const ctx = udev->ctx;
 

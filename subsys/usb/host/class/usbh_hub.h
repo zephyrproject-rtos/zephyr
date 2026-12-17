@@ -34,6 +34,7 @@ struct usbh_hub_data {
 	const struct usb_ep_descriptor *int_ep;
 	struct uhc_transfer *interrupt_transfer;
 	struct k_work hub_work;
+	struct k_work_delayable irq_restart_work;
 	struct k_mutex lock;
 	union {
 		struct usb_hub_descriptor hub_desc;
@@ -45,5 +46,11 @@ struct usbh_hub_data {
 	uint8_t port_count;
 	bool connected;
 };
+
+/** Clear parent hub port child pointer when the device is torn down out-of-band. */
+void usbh_hub_orphan_port_child(struct usb_device *child);
+
+/** Poll hub @a port (GET_PORT_STATUS) and run normal connect/disconnect logic. */
+void usbh_hub_force_port_scan(struct usb_device *hub, uint8_t port);
 
 #endif /* _USBH_HUB_H_ */
