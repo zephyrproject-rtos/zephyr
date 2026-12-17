@@ -38,7 +38,6 @@ LOG_MODULE_REGISTER(swdp, CONFIG_DP_DRIVER_LOG_LEVEL);
 #define SWDP_DEFAULT_SWCLK_FREQUENCY	1000000U
 
 #define DELAY_FAST_CYCLES		2U
-#define DELAY_SLOW_CYCLES		3U
 
 struct sw_config {
 	struct gpio_dt_spec clk;
@@ -448,7 +447,7 @@ static int sw_set_pins(const struct device *dev,
 		}
 	}
 
-	if (config->dout_reg != NULL) {
+	if (config->dout.port != NULL) {
 		if (pins & BIT(SWDP_SWDIO_PIN)) {
 			if (value & BIT(SWDP_SWDIO_PIN)) {
 				gpio_pin_set_dt(&config->dout, 1);
@@ -525,7 +524,16 @@ static int sw_set_clock(const struct device *dev, const uint32_t clock)
 	struct sw_cfg_data *sw_data = dev->data;
 	uint32_t delay;
 
-	if (clock >= MAX_SWJ_CLOCK(DELAY_FAST_CYCLES, config->port_write_cycles)) {
+	if (SWDP_BIT_OVERHEAD_CYCLES != 0U) {
+		const uint32_t delay_step = 2U * DELAY_SLOW_CYCLES;
+
+		if (clock >= CPU_CLOCK / (SWDP_BIT_OVERHEAD_CYCLES + delay_step)) {
+			delay = 1U;
+		} else {
+			delay = DIV_ROUND_CLOSEST(CPU_CLOCK - clock * SWDP_BIT_OVERHEAD_CYCLES,
+						  clock * delay_step);
+		}
+	} else if (clock >= MAX_SWJ_CLOCK(DELAY_FAST_CYCLES, config->port_write_cycles)) {
 		sw_data->fast_clock = true;
 		delay = 1U;
 	} else {
