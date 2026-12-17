@@ -1529,6 +1529,11 @@ Bluetooth HCI
   previous address layout and changes the generated address on affected devices. Previously bonded
   peers may need to remove the old bond and pair with the device again.
 
+* The common binding of Bluetooth HCI devices, :zephyr_file:`dts/bindings/bluetooth/bt-hci.yaml`,
+  now declares the ``bt-hci`` device class, so the device class check
+  (:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`) applies to Bluetooth HCI drivers. The binding of
+  an out-of-tree HCI driver has to include ``bt-hci.yaml`` or declare the class itself.
+
 * The Espressif HCI driver (:dtcompatible:`espressif,esp32-bt-hci`) now sizes its controller for
   one connection by default. :kconfig:option:`CONFIG_ESP32_BT_LE_MAX_CONNECTIONS` on ESP32-C2,
   ESP32-C5, ESP32-C6, ESP32-C61 and ESP32-H2 and :kconfig:option:`CONFIG_ESP32_BT_CTLR_LE_MAX_CONN`
