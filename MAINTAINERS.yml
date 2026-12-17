@@ -721,6 +721,7 @@ Bluetooth Controller:
     - erbr-ot
     - Tronil
     - Thalley
+    - jhedberg
   files:
     - doc/services/connectivity/bluetooth/bluetooth-ctlr-arch.rst
     - doc/services/connectivity/bluetooth/img/ctlr*
