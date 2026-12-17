@@ -12,6 +12,10 @@
 #include <zephyr/dt-bindings/pinctrl/sf32lb52x-pinctrl.h>
 
 / {
+	chosen {
+		zephyr,crypto-hash = &crypto;
+	};
+
 	cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
