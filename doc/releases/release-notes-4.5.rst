@@ -699,6 +699,7 @@ Issues fixed
 
 The following issues are addressed by this release:
 
+* :github:`55671` - Network stack running out of RX buffers with small TCP packets
 * :github:`87581` - GPIO: PCAL6534 expander lacks support for last 2 channels
 * :github:`117115` - Pico-W and Pico2-W GPIO Driver not reliably working due to missing second parameter
 * :github:`120349` - Bluetooth LE host qualification for 4.5 release
@@ -727,6 +728,7 @@ The following issues are addressed by this release:
 * :github:`123240` - drivers: i2c: infineon_pdl: controller transfers time out after target unregister
 * :github:`123241` - drivers: i2c: infineon_pdl: transfers keep timing out after one transfer timeout
 * :github:`123242` - drivers: i2c: infineon_pdl: transfer returns success before completing with a target registered
+* :github:`123244` - i2s: LPCXpresso55S69 i2s_api test stops after invalid-state diagnostic
 * :github:`123281` - dts: nxp: mcxw70: IEEE 802.15.4 EUI-64 cell causes boot hang on provisioned boards
 * :github:`123293` - boards: shields: nxp_m2_2el_2ll_ieee802154: devicetree error on ``mimxrt1060_evk@C`` (nxp,bt-hci-uart required GPIOs)
 * :github:`123294` - Bluetooth: Classic: Kept L2CAP PDU buffer is empty or holds the next PDU
@@ -745,6 +747,7 @@ The following issues are addressed by this release:
 * :github:`123933` - net: ipv4: Header length not checked against the packet length
 * :github:`123944` - boards: nxp: rw612: warning at boot - insufficient IPv6 net_if addresses for dual network interfaces
 * :github:`123946` - MCXW72: OpenThread standalone fails to initialize settings at boot
+* :github:`123994` - soc: espressif: esp32s3: PSRAM heap can run past the mapped PSRAM without an error
 * :github:`123998` - kvss: zms: ATEs with invalid data ranges corrupt the data write address on mount
 * :github:`124016` - drivers: net: nsos: closing a socket with a pending poll leaves it registered, crashing
 * :github:`124018` - net: dns: build fails with ``CONFIG_DNS_RESOLVER_RANDOMIZE_SOURCE_PORT=n``
@@ -780,7 +783,7 @@ The following issues are addressed by this release:
 * :github:`124701` - net: ocpp: use-after-free and unterminated string reads in OCPP client
 * :github:`124720` - drivers: counter: renesas_ra_ulpt: alarms fire with incorrect period.
 * :github:`124730` - stm32: AES crypto driver for stm32c5 does not handle 256 bit keys
-* :github:`124756` - IEEE 802.15.4 MCX-W driver — incorrect FCS handling for stripped Imm-ACKs breaks communication
+* :github:`124756` - IEEE 802.15.4 MCX-W driver - incorrect FCS handling for stripped Imm-ACKs breaks communication
 * :github:`124762` - drivers: ieee802154: mcxw: OpenThread advertises a wrong link frame counter
 * :github:`124764` - mgmt: mcumgr: Bluetooth transport executes queued requests after disconnect
 * :github:`124771` - fs: ext2: creating a file with a long name hangs because direntry_heap size does not include heap metadata
@@ -807,12 +810,15 @@ The following issues are addressed by this release:
 * :github:`125312` - net: quic: Stream IDs skip numbers and late STREAM frames reopen closed streams
 * :github:`125316` - net: quic: RESET_STREAM carries a final size of 0, and sending goes on after a reset
 * :github:`125345` - mgmt: mcumgr: settings_mgmt_read() leaks value buffer on allocation failure
+* :github:`125418` - Bluetooth: TBS: URI list truncated, Status Flags read returns Optional Opcodes, call leaks on -EBUSY
 * :github:`125486` - drivers: dma: mcux_edma: a block needing more than 0x7FFF major loops never completes
 * :github:`125487` - xtensa: userspace: arch_buffer_validate() accepts sizes that wrap, and syscalls return with interrupts masked
 * :github:`125488` - Bluetooth: Classic: HID: Interrupt channel rejected while Control is configuring, and device instance released with a channel still attached
 * :github:`125489` - xtensa: userspace: interrupt during window spill in xtensa_userspace_enter() corrupts the stack
 * :github:`125498` - drivers: modem: hl78xx: close() leaks the socket slot of an unconnected stream socket, and failure paths free a slot the application still holds
 * :github:`125499` - drivers: spi: lpspi: bus lock released from the ISR lets the next caller take a pending completion and return before its transfer ends
+* :github:`125568` - Bluetooth: Audio: VCS and AICS accept a 2-octet Set Absolute Volume / Set Gain Setting
+* :github:`125569` - Bluetooth: TBS: Client: rediscovery zeroes subscriptions that are still on the GATT subscription list
 * :github:`125632` - llext: tests fail on Xtensa platforms that use instruction local memory
 * :github:`125638` - mcuboot: Update to 2.5.1
 * :github:`125775` - Bluetooth Controller: Excess idle current after bt_disable() on nRF54L15
@@ -836,16 +842,20 @@ The following issues are addressed by this release:
 * :github:`126512` - net: ocpp: charge point stays offline after reconnect, pong corrupts OCPP frames
 * :github:`126641` - drivers: sdhc: stm32: SD cards stay at 1-bit Default Speed; CMD6 and polled reads hang on STM32N6
 * :github:`126648` - drivers: sdhc: stm32: R1 card status errors are ignored for most commands
+* :github:`126678` - Bluetooth: Audio: avoid direct sys/errno.h includes
 * :github:`126679` - net: sockets: tls: close() or SHUT_RD while another thread is blocked in recv()
 * :github:`126755` - Bluetooth: HCI: RX buffer length checks in the stm32wba, spi_st, da1469x, sf32lb and ameba drivers
 * :github:`126770` - drivers: mbox: ra: events received while channel disabled are dropped
 * :github:`126772` - mgmt: mcumgr: transport: udp: DTLS replies fail with ENOTCONN due to oversized address length
 * :github:`126782` - mgmt: mcumgr: transport: udp: smp_udp_ud_init() can read past the client host address
 * :github:`126854` - kernel: userspace: k_object_alloc() hands out driver-typed objects backed by uninitialised memory
+* :github:`126936` - Bluetooth: Mesh: GATT Proxy leaks adv buffers when the link drops with notifications queued
 * :github:`126965` - net: socket: service: stale poll result delivered to a reopened fd on v4.5-branch
 * :github:`126971` - net: quic: socket service handler blocks on a socket with nothing to read on v4.5-branch
 * :github:`127005` - dt-bindings: gpio: renesas: Undefine the RA drive-strength macros
 * :github:`127044` - unbounded ARP pending queue starves the shared TX net_pkt pool
+* :github:`127066` - samples: net: openthread: rw612: long OT CLI commands get truncated on shell UART
+* :github:`127095` - STM32: b_u585i_iot02a 'ns' variant authenticated boot uses RSA-3072 key by default
 * :github:`127177` - net: quic: Stream list of a connection changed and walked without its lock
 * :github:`127225` - net: sockets: tcp: races between receiving data, accept() and close() crash or lose data
 * :github:`127322` - Bluetooth: Controller: wrong aux chain disabled when stopping scan aux chains
@@ -857,9 +867,11 @@ The following issues are addressed by this release:
 * :github:`127741` - net: sockets: recvfrom(), recvmsg() and getsockopt() do not honour the caller's buffer lengths
 * :github:`127743` - drivers: flash: soc_flash_lpc: read and write do not check the offset and length
 * :github:`127745` - drivers: ethernet: mchp_gmac_g1: TX completion reclaims buffers DMA is still sending
-* :github:`127751` - [Backport v4.5-branch] Failed to backport #120926
+* :github:`120503` - drivers: dma: mcux_lpc: dma_stop() on an unconfigured channel indexes channel_data[-1]
 * :github:`127752` - logging: backend: ble: output after a disconnect passes a NULL connection to bt_gatt_get_mtu()
 * :github:`127756` - modbus: serial: ASCII mode writes past uart_buf for responses longer than about 123 bytes
+* :github:`127807` - net: ipv6: forwarding adds a self next-hop /128 route for off-link sources
+* :github:`127827` - net: lib: coap: server accepts critical options with an invalid length
 * :github:`127899` - Bluetooth: Classic: SDP: client logs treat a record handle as a UUID pointer
 * :github:`127900` - Bluetooth: Host: a kept disconnected connection object still points at reused key slots
 * :github:`127901` - modbus: server: read responses overflow tx_adu.data when CONFIG_MODBUS_BUFFER_SIZE is below 255
@@ -881,10 +893,12 @@ The following issues are addressed by this release:
 * :github:`128033` - drivers: video: stm32_venc: EWL chunk table overflows after a few encoder sessions
 * :github:`128034` - net: gptp: Pdelay requester passes a NULL packet to the response handlers
 * :github:`128037` - drivers: spi: nxp_lpspi: transfer with word size 0 divides by zero instead of returning -EINVAL
+* :github:`128196` - drivers: flash: RA OSPI_B writes on probe and rejects final-sector erase
 * :github:`128203` - net: quic: new server connection can be freed under the receive path when the listening socket is closed
 * :github:`128205` - net: quic: endpoint can be freed and reused while a queued packet for it is still being handled
 * :github:`128207` - Bluetooth: Controller: AUX_CONNECT_REQ rx nodes leak when the primary scan event is aborted
 * :github:`128263` - net: conn: conn_raw_socket_deliver() reads the packet length after handing the packet to the socket
+* :github:`128312` - drivers: ieee802154: mcxw: TX stops when CSL channel differs from the main channel
 * :github:`128339` - drivers: wifi: esp_hosted_mcu: reported SSID length includes trailing NUL
 * :github:`128549` - drivers: ethernet: lan9250: TX and RX paths do not bound the frame length
 * :github:`128550` - Bluetooth: Classic: SCO lookup dereferences a NULL ACL pointer after the ACL link goes down
@@ -901,10 +915,16 @@ The following issues are addressed by this release:
 * :github:`128775` - Bluetooth: SMP: any encryption of the link during pairing ends phase 2
 * :github:`128870` - drivers: adc: infineon_autanalog_sar: buffer size check ignores extra samplings
 * :github:`128877` - drivers: adc: hppass_sar: sequence buffer size check ignores extra samplings
+* :github:`128879` - drivers: ethernet: virtio: TX buffer is overwritten while the device still reads the previous frame
 * :github:`128884` - net: sockets: zsock_fcntl_impl() verifier passes any cmd through to the socket ioctl method
+* :github:`128885` - net: dsa: dsa_xmit() passes a NULL packet from the tag protocol to the conduit driver
 * :github:`129027` - drivers: wifi: airoc: transmit path overruns frame_buf for frames larger than 1514 bytes
 * :github:`129032` - drivers: i3c: i3cm_it51xxx: direct CCC after a failed multi-target CCC uses a stale target index
 * :github:`129033` - drivers: adc: ad7124: channel_setup() writes past channel_setup_cfg[] for channel_id >= 16
+* :github:`129234` - net: lib: coap: OSCORE server keeps the outer Class E options of a request
+* :github:`129336` - usb: device_next: dfu: download to a block other than 0 uses an uninitialized flash image context
+* :github:`129351` - net: lib: midi2: Invitation with User Authentication can be accepted for an unknown user
+* :github:`129889` - net: coap: duplicate Doxygen return value- #128435
 
 .. _zephyr_4.5:
 
