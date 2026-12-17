@@ -17,7 +17,9 @@
 
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/buf.h>
+#include <zephyr/bluetooth/hci_types.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/bluetooth.h>
 #include <zephyr/drivers/uart_pipe.h>
 #include <zephyr/init.h>
 #include <zephyr/kernel.h>
@@ -422,6 +424,66 @@ void bt_monitor_new_index(uint8_t type, uint8_t bus, const bt_addr_t *addr,
 
 	bt_monitor_send(BT_MONITOR_NEW_INDEX, &pkt, sizeof(pkt));
 }
+
+enum bt_monitor_dir {
+	BT_MONITOR_TX,
+	BT_MONITOR_RX,
+};
+
+static uint8_t bt_monitor_opcode(uint8_t type, enum bt_monitor_dir dir)
+{
+	switch (type) {
+	case BT_HCI_H4_CMD:
+		return BT_MONITOR_COMMAND_PKT;
+	case BT_HCI_H4_EVT:
+		return BT_MONITOR_EVENT_PKT;
+	case BT_HCI_H4_ACL:
+		if (dir == BT_MONITOR_TX) {
+			return BT_MONITOR_ACL_TX_PKT;
+		} else {
+			return BT_MONITOR_ACL_RX_PKT;
+		}
+	case BT_HCI_H4_ISO:
+		if (dir == BT_MONITOR_TX) {
+			return BT_MONITOR_ISO_TX_PKT;
+		} else {
+			return BT_MONITOR_ISO_RX_PKT;
+		}
+	default:
+		return BT_MONITOR_NOP;
+	}
+}
+
+static void monitor_hci_packet(struct net_buf_simple *buf, enum bt_monitor_dir dir)
+{
+	uint8_t type;
+
+	if (buf->len == 0U) {
+		return;
+	}
+
+	type = net_buf_simple_pull_u8(buf);
+	bt_monitor_send(bt_monitor_opcode(type, dir), buf->data, buf->len);
+}
+
+static void monitor_hci_recv(const struct device *dev, struct net_buf_simple *buf)
+{
+	ARG_UNUSED(dev);
+
+	monitor_hci_packet(buf, BT_MONITOR_RX);
+}
+
+static void monitor_hci_send(const struct device *dev, struct net_buf_simple *buf)
+{
+	ARG_UNUSED(dev);
+
+	monitor_hci_packet(buf, BT_MONITOR_TX);
+}
+
+BT_HCI_CB_DEFINE(monitor) = {
+	.recv = monitor_hci_recv,
+	.send = monitor_hci_send,
+};
 
 #if !defined(CONFIG_UART_CONSOLE) && !defined(CONFIG_RTT_CONSOLE) && !defined(CONFIG_LOG_PRINTK)
 static int monitor_console_out(int c)
