@@ -15,4 +15,7 @@ configdefault CACHE_MANAGEMENT
 configdefault CLOCK_CONTROL
 	default y
 
+configdefault DMA_BCM2835_MAX_CBS_PER_CHANNEL
+	default 32
+
 endif
