@@ -357,12 +357,15 @@ ZTEST(net_pkt_filter_test_suite, test_npf_example2)
  * Ethernet MAC address filtering
  */
 
-static struct net_eth_addr mac_address_list[4] = {
+static const struct net_eth_addr mac_address_list_init[4] = {
 	{ { 0x11, 0x11, 0x11, 0x11, 0x11, 0x11 } },
 	{ { 0x22, 0x22, 0x22, 0x22, 0x22, 0x22 } },
 	{ { 0x33, 0x33, 0x33, 0x33, 0x33, 0x33 } },
 	{ { 0x44, 0x44, 0x44, 0x44, 0x44, 0x44 } },
 };
+
+/* The test puts other addresses into this list */
+static struct net_eth_addr mac_address_list[ARRAY_SIZE(mac_address_list_init)];
 
 static NPF_ETH_SRC_ADDR_MATCH(matched_src_addr, mac_address_list);
 static NPF_ETH_DST_ADDR_MATCH(matched_dst_addr, mac_address_list);
@@ -377,6 +380,11 @@ static NPF_RULE(accept_unmatched_dst_addr, NET_OK, unmatched_dst_addr);
 static void test_npf_eth_mac_address(void)
 {
 	struct net_pkt *pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
+
+	/* The addresses of the packet must not be in the list to begin with,
+	 * also when the test has run before.
+	 */
+	memcpy(mac_address_list, mac_address_list_init, sizeof(mac_address_list));
 
 	/* make sure pkt is initially accepted */
 	zassert_true(net_pkt_filter_recv_ok(pkt), "");
