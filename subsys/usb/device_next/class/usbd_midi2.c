@@ -72,6 +72,15 @@ struct usb_midi_header_descriptor {
 	uint16_t wTotalLength;
 } __packed;
 
+/* midi10 6.2.2 Class-Specific MS Bulk Data Endpoint Descriptor */
+struct usb_midi1_cs_endpoint_descriptor {
+	uint8_t bLength;
+	uint8_t bDescriptorType;
+	uint8_t bDescriptorSubtype;
+	uint8_t bNumEmbMIDIJack;
+	uint8_t baAssocJackID[16];
+} __packed;
+
 /* midi20 5.3.2 Class-Specific MIDI Streaming Data Endpoint Descriptor */
 struct usb_midi_cs_endpoint_descriptor {
 	uint8_t bLength;
@@ -116,10 +125,10 @@ struct usbd_midi_descriptors {
 	struct usb_midi_header_descriptor if1_0_ms_header;
 	struct usb_ep_descriptor if1_0_out_ep_fs;
 	struct usb_ep_descriptor if1_0_out_ep_hs;
-	struct usb_midi_cs_endpoint_descriptor if1_0_cs_out_ep;
+	struct usb_midi1_cs_endpoint_descriptor if1_0_cs_out_ep;
 	struct usb_ep_descriptor if1_0_in_ep_fs;
 	struct usb_ep_descriptor if1_0_in_ep_hs;
-	struct usb_midi_cs_endpoint_descriptor if1_0_cs_in_ep;
+	struct usb_midi1_cs_endpoint_descriptor if1_0_cs_in_ep;
 
 	/* MidiStreaming 2.0 on altsetting 1 */
 	struct usb_if_descriptor if1_1_std;
@@ -725,7 +734,7 @@ enum usbd_midi_status usbd_midi_get_status(const struct device *dev)
 			.bLength = 4,                                                    \
 			.bDescriptorType = USB_DESC_CS_ENDPOINT,                         \
 			.bDescriptorSubtype = MS_GENERAL,                                \
-			.bNumGrpTrmBlock = 0,                                            \
+			.bNumEmbMIDIJack = 0,                                            \
 		},                                                                       \
 		.if1_0_in_ep_fs = {                                                      \
 			.bLength = sizeof(struct usb_ep_descriptor),                     \
@@ -745,7 +754,7 @@ enum usbd_midi_status usbd_midi_get_status(const struct device *dev)
 			.bLength = 4,                                                    \
 			.bDescriptorType = USB_DESC_CS_ENDPOINT,                         \
 			.bDescriptorSubtype = MS_GENERAL,                                \
-			.bNumGrpTrmBlock = 0,                                            \
+			.bNumEmbMIDIJack = 0,                                            \
 		},                                                                       \
 		.if1_1_std = {                                                           \
 			.bLength = sizeof(struct usb_if_descriptor),                     \
