@@ -46,3 +46,12 @@ tests:
     platform_allow:
       - native_sim
       - native_sim/native/64
+  sd.sdmmc.emul.spi:
+    depends_on: []
+    harness: ztest
+    filter: dt_compat_enabled("zephyr,sdmmc-disk")
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=boards/native_sim_spi.overlay
+    platform_allow:
+      - native_sim
+      - native_sim/native/64
