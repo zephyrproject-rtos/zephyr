@@ -46,10 +46,14 @@ BUILD_ASSERT((BLOB_BLOCK_STATUS_MSG_MAXLEN + BT_MESH_MODEL_OP_LEN(BT_MESH_BLOB_O
 static void cancel(struct bt_mesh_blob_srv *srv);
 static void suspend(struct bt_mesh_blob_srv *srv);
 
-static inline uint32_t block_count_get(const struct bt_mesh_blob_srv *srv)
+static uint32_t total_blocks(size_t size, uint8_t block_size_log)
 {
-	return DIV_ROUND_UP(srv->state.xfer.size,
-				(1U << srv->state.xfer.block_size_log));
+	return DIV_ROUND_UP(size, (1U << block_size_log));
+}
+
+static uint32_t block_count_get(const struct bt_mesh_blob_srv *srv)
+{
+	return total_blocks(srv->state.xfer.size, srv->state.xfer.block_size_log);
 }
 
 static inline uint32_t max_chunk_size(const struct bt_mesh_blob_srv *srv)
@@ -62,6 +66,11 @@ static inline uint32_t max_chunk_count(const struct bt_mesh_blob_srv *srv)
 {
 	return MIN(8 * (srv->state.mtu_size - 6),
 		   CONFIG_BT_MESH_BLOB_CHUNK_COUNT_MAX);
+}
+
+static uint32_t max_total_blocks(uint16_t mtu_size)
+{
+	return 8 * (mtu_size - 19);
 }
 
 static inline uint32_t missing_chunks(const struct bt_mesh_blob_block *block)
@@ -448,6 +457,7 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 	uint8_t block_size_log;
 	uint32_t block_count;
 	uint16_t mtu_size;
+	uint16_t xfer_mtu_size;
 	int err;
 
 	mode = (net_buf_simple_pull_u8(buf) >> 6);
@@ -508,6 +518,8 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 		goto rsp;
 	}
 
+	xfer_mtu_size = MIN(mtu_size, MTU_SIZE_MAX);
+
 	if (size > CONFIG_BT_MESH_BLOB_SIZE_MAX) {
 		LOG_WRN("Too large");
 		status = BT_MESH_BLOB_ERR_BLOB_TOO_LARGE;
@@ -520,9 +532,17 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 		goto rsp;
 	}
 
+	block_count = total_blocks(size, block_size_log);
+	if (block_count > max_total_blocks(xfer_mtu_size)) {
+		LOG_WRN("Too many blocks (%u, max: %u)", block_count,
+			max_total_blocks(xfer_mtu_size));
+		status = BT_MESH_BLOB_ERR_INVALID_PARAM;
+		goto rsp;
+	}
+
 	srv->state.cli = ctx->addr;
 	srv->state.app_idx = ctx->app_idx;
-	srv->state.mtu_size = MIN(mtu_size, MTU_SIZE_MAX);
+	srv->state.mtu_size = xfer_mtu_size;
 	srv->state.xfer.id = id;
 	srv->state.xfer.size = size;
 	srv->state.xfer.mode = mode;
@@ -530,7 +550,6 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 	srv->state.xfer.chunk_size = 0xffff;
 	srv->block.number = 0xffff;
 
-	block_count = block_count_get(srv);
 	if (block_count > BT_MESH_BLOB_BLOCKS_MAX) {
 		LOG_WRN("Invalid block count (%u)", block_count);
 		status = BT_MESH_BLOB_ERR_INVALID_PARAM;
