@@ -220,6 +220,53 @@ static void nrf_mram_hw_erase_word(uint32_t addr)
 #endif /* !CONFIG_TRUSTED_EXECUTION_NONSECURE */
 
 /**
+ * @brief Performs a single write-and-verify attempt for one MRAM_WORD_SIZE word.
+ *
+ * The secure build uses normal write mode, so the word is erased first if it is
+ * not already erased. The non-secure build has no access to the MRAMC erase and
+ * uses direct write mode, which erases the word itself.
+ *
+ * @param addr  Destination address. Must be aligned to MRAM_WORD_SIZE (16 bytes).
+ * @param data  Pointer to the source data buffer.
+ *
+ * @retval 0    Write succeeded and verified.
+ * @retval -EIO Verification failed.
+ */
+static int nrf_mram_write_word_once(uint32_t addr, void *data)
+{
+#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+	if (nrf_mramc_verify_data(addr, NULL, MRAM_WORD_SIZE, true)) {
+		nrf_mram_hw_erase_word(addr);
+		if (!nrf_mramc_verify_data(addr, data, MRAM_WORD_SIZE, false)) {
+			/* The data is the erase value, so the erase was enough. */
+			return 0;
+		}
+	}
+#endif
+
+	nrf_mramc_set_wen(MRAMC_CONFIG_WEN_WRITE);
+
+	/* Check if data address is aligned to 4 bytes */
+	if (((uintptr_t)data % 4) == 0) {
+		uint32_t *mram_start = (uint32_t *)addr;
+		uint32_t *mram_end = mram_start + MRAM_WORD_SIZE / sizeof(uint32_t);
+		uint32_t *data_ptr = (uint32_t *)data;
+
+		/* Aligned: use fast uint32_t copies */
+		while (mram_start < mram_end) {
+			*mram_start++ = *data_ptr++;
+		}
+	} else {
+		/* Not aligned: use memcpy */
+		memcpy((void *)addr, data, MRAM_WORD_SIZE);
+	}
+
+	nrf_mramc_set_wen(MRAMC_CONFIG_WEN_DISABLE);
+
+	return nrf_mramc_verify_data(addr, data, MRAM_WORD_SIZE, false);
+}
+
+/**
  * @brief Writes a word with MRAM_WORD_SIZE to MRAM and verifies the written data.
  *
  * The secure build uses normal write mode, so the word is erased first if it is
@@ -242,36 +289,7 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, void *data)
 	}
 
 	while (retries--) {
-#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
-		if (nrf_mramc_verify_data(addr, NULL, MRAM_WORD_SIZE, true)) {
-			nrf_mram_hw_erase_word(addr);
-			if (!nrf_mramc_verify_data(addr, data, MRAM_WORD_SIZE, false)) {
-				/* The data is the erase value, so the erase was enough. */
-				return 0;
-			}
-		}
-#endif
-
-		nrf_mramc_set_wen(MRAMC_CONFIG_WEN_WRITE);
-
-		/* Check if data address is aligned to 4 bytes */
-		if (((uintptr_t)data % 4) == 0) {
-			uint32_t *mram_start = (uint32_t *)addr;
-			uint32_t *mram_end = mram_start + MRAM_WORD_SIZE / sizeof(uint32_t);
-			uint32_t *data_ptr = (uint32_t *)data;
-
-			/* Aligned: use fast uint32_t copies */
-			while (mram_start < mram_end) {
-				*mram_start++ = *data_ptr++;
-			}
-		} else {
-			/* Not aligned: use memcpy */
-			memcpy((void *)addr, data, MRAM_WORD_SIZE);
-		}
-
-		nrf_mramc_set_wen(MRAMC_CONFIG_WEN_DISABLE);
-
-		if (!nrf_mramc_verify_data(addr, data, MRAM_WORD_SIZE, false)) {
+		if (!nrf_mram_write_word_once(addr, data)) {
 			return 0;
 		}
 		LOG_ERR("MRAM write verification failed at address 0x%x, retrying... (%u retries "
@@ -282,6 +300,35 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, void *data)
 	LOG_ERR("MRAM write failed at address 0x%x, after %u retries ",
 		addr, retries);
 	return -EIO;
+}
+
+/**
+ * @brief Performs a single erase-and-verify attempt for one MRAM_WORD_SIZE word.
+ *
+ * Uses the MRAMC hardware word erase. The non-secure build writes the erase
+ * value in direct write mode, which erases the word itself.
+ *
+ * @param addr  Destination address. Must be aligned to MRAM_WORD_SIZE (16 bytes).
+ *
+ * @retval 0    Erase succeeded and verified.
+ * @retval -EIO Verification failed.
+ */
+static int nrf_mram_erase_word_once(uint32_t addr)
+{
+#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
+	nrf_mram_hw_erase_word(addr);
+#else
+	uint32_t *mram_start = (uint32_t *)addr;
+	uint32_t *mram_end = mram_start + MRAM_WORD_SIZE / sizeof(uint32_t);
+
+	nrf_mramc_set_wen(MRAMC_CONFIG_WEN_WRITE);
+	while (mram_start < mram_end) {
+		*mram_start++ = ERASE_VALUE;
+	}
+	nrf_mramc_set_wen(MRAMC_CONFIG_WEN_DISABLE);
+#endif
+
+	return nrf_mramc_verify_data(addr, NULL, MRAM_WORD_SIZE, true);
 }
 
 /**
@@ -305,20 +352,7 @@ static int nrf_mram_erase_and_verify_word(uint32_t addr)
 	}
 
 	while (retries--) {
-#if !defined(CONFIG_TRUSTED_EXECUTION_NONSECURE)
-		nrf_mram_hw_erase_word(addr);
-#else
-		uint32_t *mram_start = (uint32_t *)addr;
-		uint32_t *mram_end = mram_start + MRAM_WORD_SIZE / sizeof(uint32_t);
-
-		nrf_mramc_set_wen(MRAMC_CONFIG_WEN_WRITE);
-		while (mram_start < mram_end) {
-			*mram_start++ = ERASE_VALUE;
-		}
-		nrf_mramc_set_wen(MRAMC_CONFIG_WEN_DISABLE);
-#endif
-
-		if (!nrf_mramc_verify_data(addr, NULL, MRAM_WORD_SIZE, true)) {
+		if (!nrf_mram_erase_word_once(addr)) {
 			return 0;
 		}
 		LOG_ERR("MRAM erase verification failed at address 0x%x, retrying... (%u retries "
