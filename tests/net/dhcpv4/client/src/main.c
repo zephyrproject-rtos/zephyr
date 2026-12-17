@@ -1231,6 +1231,9 @@ NET_DEVICE_INIT(net_dhcpv4_test, "net_dhcpv4_test",
 static struct net_dhcpv4_option_callback opt_domain_cb;
 static struct net_dhcpv4_option_callback opt_pop3_cb;
 static struct net_dhcpv4_option_callback opt_invalid_cb;
+#endif
+#if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS) ||                                                 \
+	defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS_VENDOR_SPECIFIC)
 static uint8_t buffer[15];
 #endif
 #ifdef CONFIG_NET_DHCPV4_OPTION_CALLBACKS_VENDOR_SPECIFIC
@@ -1380,6 +1383,11 @@ static void option_pop3_cb(struct net_dhcpv4_option_callback *cb,
 	k_event_post(&events, EVT_OPTION_POP3);
 }
 
+#endif /* CONFIG_NET_DHCPV4_OPTION_CALLBACKS */
+
+#if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS) ||                                                 \
+	defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS_VENDOR_SPECIFIC)
+
 static void option_invalid_cb(struct net_dhcpv4_option_callback *cb,
 			      size_t length,
 			      enum net_dhcpv4_msg_type msg_type,
@@ -1393,6 +1401,8 @@ static void option_invalid_cb(struct net_dhcpv4_option_callback *cb,
 	/* This function should never be called. If it is, the parser took a wrong turn. */
 	zassert_unreachable("Unexpected callback - incorrect parsing of vendor specific options");
 }
+
+#endif
 
 #ifdef CONFIG_NET_DHCPV4_OPTION_CALLBACKS_VENDOR_SPECIFIC
 
@@ -1446,8 +1456,6 @@ static void vendor_specific_empty_cb(struct net_dhcpv4_option_callback *cb,
 }
 
 #endif /* CONFIG_NET_DHCPV4_OPTION_CALLBACKS_VENDOR_SPECIFIC */
-
-#endif /* CONFIG_NET_DHCPV4_OPTION_CALLBACKS */
 
 ZTEST(dhcpv4_tests, test_dhcp)
 {
