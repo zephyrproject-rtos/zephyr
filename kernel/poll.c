@@ -545,6 +545,33 @@ static inline void z_vrfy_k_poll_signal_init(struct k_poll_signal *sig)
 #include <zephyr/syscalls/k_poll_signal_init_mrsh.c>
 #endif /* CONFIG_USERSPACE */
 
+#ifdef CONFIG_DYNAMIC_OBJECTS
+/*
+ * Called when the last permission on a dynamically allocated poll signal is
+ * cleared. Refuse while a k_poll() event is registered on it, so that it is
+ * not freed with the event still linked into its poll_events list. The
+ * caller keeps it allocated.
+ *
+ * poll_lock is not taken, for the reason given at z_mutex_cleanup(): the
+ * caller may hold the scheduler spinlock, which this file takes after
+ * poll_lock. An event is unlinked from poll_events before its poller is
+ * woken, and neither k_poll() nor the triggered work handler touches the
+ * object again once the event is unlinked, so an empty list leaves nothing
+ * pointing into the object. The other objects with poll_events check them
+ * the same way in their own cleanup.
+ */
+int z_poll_signal_cleanup(struct k_poll_signal *sig, bool locked)
+{
+	ARG_UNUSED(locked);
+
+	if (!sys_dlist_is_empty(&sig->poll_events)) {
+		return -EBUSY;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_DYNAMIC_OBJECTS */
+
 void z_impl_k_poll_signal_reset(struct k_poll_signal *sig)
 {
 	sig->signaled = 0U;
