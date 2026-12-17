@@ -1568,8 +1568,19 @@ static ssize_t zsock_recv_dgram(struct net_context *ctx,
 
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
 		timeout = K_NO_WAIT;
+
+		if (k_fifo_is_empty(&ctx->recv_q) && !sock_is_eof(ctx) &&
+		    (flags & ZSOCK_MSG_PEEK) == 0) {
+			int err = sock_take_error(ctx);
+
+			if (err != 0) {
+				errno = err;
+				return -1;
+			}
+		}
 	} else {
 		k_timepoint_t end;
+		int err;
 		int ret;
 
 		timeout = zsock_get_rcvtimeo(ctx);
@@ -1580,18 +1591,40 @@ static ssize_t zsock_recv_dgram(struct net_context *ctx,
 				return 0;
 			}
 
-			if (sock_is_error(ctx)) {
-				errno = sock_get_error(ctx);
+			if ((flags & ZSOCK_MSG_PEEK) == 0) {
+				err = sock_take_error(ctx);
+			} else if (sock_is_error(ctx)) {
+				err = sock_get_error(ctx);
+			} else {
+				err = 0;
+			}
+
+			if (err != 0) {
+				errno = err;
 				return -1;
 			}
 
 			ret = zsock_wait_data(ctx, &timeout);
-			if (ret < 0 && k_fifo_is_empty(&ctx->recv_q)) {
-				if (sock_is_eof(ctx) && ret != -EINTR) {
-					return 0;
+			if (!k_fifo_is_empty(&ctx->recv_q)) {
+				break;
+			}
+
+			if (sock_is_eof(ctx)) {
+				if (ret == -EINTR) {
+					errno = EINTR;
+					return -1;
 				}
 
-				errno = -ret;
+				return 0;
+			}
+
+			if (ret == -EINVAL && ctx->cond.lock == NULL) {
+				errno = EINVAL;
+				return -1;
+			}
+
+			if (!sock_is_error(ctx) && sys_timepoint_expired(end)) {
+				errno = EAGAIN;
 				return -1;
 			}
 
@@ -2464,7 +2497,6 @@ static enum net_context_option udp_opt_to_net_opt(int optname)
 int zsock_getsockopt_ctx(struct net_context *ctx, int level, int optname,
 			 void *optval, net_socklen_t *optlen)
 {
-	k_spinlock_key_t key;
 	int ret;
 
 	switch (level) {
@@ -2481,11 +2513,7 @@ int zsock_getsockopt_ctx(struct net_context *ctx, int level, int optname,
 				return 0;
 			}
 
-			key = k_spin_lock(&zsock_flag_lock);
-			*(int *)optval = sock_get_error(ctx);
-			ctx->sock_error = 0;
-			sock_set_flag_locked(ctx, SOCK_ERROR, 0);
-			k_spin_unlock(&zsock_flag_lock, key);
+			*(int *)optval = sock_take_error(ctx);
 
 			return 0;
 		}

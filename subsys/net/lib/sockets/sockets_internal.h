@@ -129,6 +129,22 @@ static inline int sock_get_error(struct net_context *ctx)
 	return ctx->sock_error;
 }
 
+static inline int sock_take_error(struct net_context *ctx)
+{
+	k_spinlock_key_t key = k_spin_lock(&zsock_flag_lock);
+	int err = 0;
+
+	if (sock_get_flag(ctx, SOCK_ERROR) != 0U) {
+		err = ctx->sock_error;
+	}
+
+	ctx->sock_error = 0;
+	sock_set_flag_locked(ctx, SOCK_ERROR, 0);
+	k_spin_unlock(&zsock_flag_lock, key);
+
+	return err;
+}
+
 size_t msghdr_non_empty_iov_count(const struct net_msghdr *msg);
 
 #if defined(CONFIG_NET_SOCKETS_OBJ_CORE)

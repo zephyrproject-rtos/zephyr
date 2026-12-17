@@ -1564,9 +1564,12 @@ Networking
 
 * Reading ``SO_ERROR`` with :c:func:`zsock_getsockopt` now clears the error of a datagram or raw
   socket. When an offload driver reports a link error on such a socket, :c:func:`zsock_poll` no
-  longer returns ``POLLIN`` and ``POLLHUP``, and a blocking :c:func:`zsock_recv` with no datagram
-  queued fails with the error until ``SO_ERROR`` is read. If another thread reads it first, the
-  :c:func:`zsock_recv` waits for the rest of its timeout.
+  longer returns ``POLLIN`` and ``POLLHUP``, and :c:func:`zsock_recv`, blocking or not, reports
+  the error once and clears it, as reading ``SO_ERROR`` does. A datagram queued before the error
+  is returned first. With ``ZSOCK_MSG_PEEK`` it leaves the error set and reports it only if it is
+  a blocking call. Of several threads blocked in :c:func:`zsock_recv`, one gets the error. If
+  another thread reads the error first, a blocking :c:func:`zsock_recv` waits for the rest of its
+  timeout.
 
 * With :kconfig:option:`CONFIG_NET_SOCKETS_ENABLE_DTLS` and
   :kconfig:option:`CONFIG_MBEDTLS_SSL_SRV_C` enabled, :c:func:`zsock_poll` now has room for one
