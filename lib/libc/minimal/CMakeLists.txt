@@ -53,3 +53,8 @@ add_custom_command(
   DEPENDS include/errno.h
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
 )
+
+if(CONFIG_STD_C23)
+  zephyr_library_sources(${ZEPHYR_BASE}/subsys/portability/posix/c_lang_support_r/gmtime_r.c)
+  zephyr_library_sources(${ZEPHYR_BASE}/subsys/portability/posix/c_lang_support_r/localtime_r.c)
+endif()
