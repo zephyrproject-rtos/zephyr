@@ -24,6 +24,7 @@ LOG_MODULE_DECLARE(soc, CONFIG_SOC_LOG_LEVEL);
 #define MCXW7_SPC_ADDR (SPC_Type *)DT_REG_ADDR(DT_INST(0, nxp_spc))
 
 #define MCXW7_LPWKUP_DELAY_10MHz (0xAAU)
+#define MCXW7_SPC_RETRY_POLLS 1000U
 
 #ifdef CONFIG_SOC_SERIES_MCXW7XX_SHUTDOWN_UNUSED_RAM
 
@@ -370,6 +371,19 @@ __weak void set_spc_configuration(void)
 	}
 
 	status = SPC_SetLowPowerModeRegulatorsConfig(MCXW7_SPC_ADDR, &low_power_regulator);
+	if (status == kStatus_SPC_Busy) {
+		/*
+		 * A Core LDO drive change can assert BUSY between regulator steps.
+		 * Bound the wait by polls because the system timer is not initialized yet.
+		 */
+		for (uint32_t i = 0U; i < MCXW7_SPC_RETRY_POLLS; i++) {
+			if (!SPC_GetBusyStatusFlag(MCXW7_SPC_ADDR)) {
+				status = SPC_SetLowPowerModeRegulatorsConfig(
+					MCXW7_SPC_ADDR, &low_power_regulator);
+				break;
+			}
+		}
+	}
 	if (status != kStatus_Success) {
 		LOG_ERR("SPC low-power regulator config failed (%d)", status);
 	}
