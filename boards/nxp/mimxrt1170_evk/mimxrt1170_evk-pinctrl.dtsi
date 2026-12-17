@@ -151,7 +151,7 @@
 	pinmux_enet1g_ptp: pinmux_enet1g_ptp {};
 
 	/* These pads are shared with ENET_1G, so enabling &enet_qos requires
-	 * disabling &enet1g_mac.
+	 * disabling &enet1g.
 	 */
 	pinmux_enet_qos: pinmux_enet_qos {
 		group0 {

@@ -417,17 +417,13 @@ default interface: ``CONFIG_NET_CONFIG_MY_IPV4_ADDR`` and DHCP apply to the
 Using a single Ethernet port
 ----------------------------
 
-An overlay that drops one port disables the instance and its child nodes: the MAC,
-the MDIO bus, the PHY and the PTP clock. See :ref:`dt-important-props` for the
+An overlay that drops one port disables the instance and its child nodes: the MDIO
+bus, the PHY and the PTP clock. See :ref:`dt-important-props` for the
 ``status`` property. To use only the 1G port, disable the 100M instance:
 
 .. code-block:: devicetree
 
    &enet {
-       status = "disabled";
-   };
-
-   &enet_mac {
        status = "disabled";
    };
 
@@ -448,10 +444,6 @@ To use only the 100M port, disable the 1G instance:
 .. code-block:: devicetree
 
    &enet1g {
-       status = "disabled";
-   };
-
-   &enet1g_mac {
        status = "disabled";
    };
 

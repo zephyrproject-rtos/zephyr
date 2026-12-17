@@ -45,14 +45,14 @@ configdefault ETH_DRIVER
 # loopback. VLAN builds with tags keep the core default, which sizes this from
 # NET_VLAN_COUNT.
 configdefault NET_IF_MAX_IPV4_COUNT
-	default 3 if $(dt_nodelabel_enabled,enet_mac) && $(dt_nodelabel_enabled,enet1g_mac) && \
+	default 3 if $(dt_nodelabel_enabled,enet) && $(dt_nodelabel_enabled,enet1g) && \
 		NET_LOOPBACK && !(NET_VLAN && NET_VLAN_COUNT > 0)
-	default 2 if $(dt_nodelabel_enabled,enet_mac) && $(dt_nodelabel_enabled,enet1g_mac) && \
+	default 2 if $(dt_nodelabel_enabled,enet) && $(dt_nodelabel_enabled,enet1g) && \
 		!(NET_VLAN && NET_VLAN_COUNT > 0)
 
 configdefault NET_IF_MAX_IPV6_COUNT
-	default 3 if $(dt_nodelabel_enabled,enet_mac) && $(dt_nodelabel_enabled,enet1g_mac) && \
+	default 3 if $(dt_nodelabel_enabled,enet) && $(dt_nodelabel_enabled,enet1g) && \
 		NET_LOOPBACK && !(NET_VLAN && NET_VLAN_COUNT > 0)
-	default 2 if $(dt_nodelabel_enabled,enet_mac) && $(dt_nodelabel_enabled,enet1g_mac) && \
+	default 2 if $(dt_nodelabel_enabled,enet) && $(dt_nodelabel_enabled,enet1g) && \
 		!(NET_VLAN && NET_VLAN_COUNT > 0)
 endif

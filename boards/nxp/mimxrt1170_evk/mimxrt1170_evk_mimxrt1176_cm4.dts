@@ -84,10 +84,6 @@
 	status = "disabled";
 };
 
-&enet1g_mac {
-	status = "disabled";
-};
-
 &enet1g_mdio {
 	status = "disabled";
 };

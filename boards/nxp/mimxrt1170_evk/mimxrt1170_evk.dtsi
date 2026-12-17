@@ -142,10 +142,6 @@ arduino_serial: &lpuart2 {
 &enet {
 	pinctrl-0 = <&pinmux_enet>;
 	pinctrl-names = "default";
-	status = "okay";
-};
-
-&enet_mac {
 	phy-handle = <&phy>;
 	phy-connection-type = "rmii";
 	zephyr,random-mac-address;
@@ -177,9 +173,6 @@ arduino_serial: &lpuart2 {
 	pinctrl-0 = <&pinmux_enet1g>;
 	pinctrl-names = "default";
 	status = "okay";
-};
-
-&enet1g_mac {
 	phy-handle = <&enet1g_phy>;
 	phy-connection-type = "rgmii";
 	zephyr,random-mac-address;

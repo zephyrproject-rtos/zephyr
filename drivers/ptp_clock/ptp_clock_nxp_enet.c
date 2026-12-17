@@ -25,7 +25,7 @@ LOG_MODULE_REGISTER(ptp_clock_nxp_enet);
 
 struct ptp_clock_nxp_enet_config {
 	const struct pinctrl_dev_config *pincfg;
-	const struct device *module_dev;
+	const struct device *mac_dev;
 	const struct device *port;
 	const struct device *clock_dev;
 	struct device *clock_subsys;
@@ -34,10 +34,6 @@ struct ptp_clock_nxp_enet_config {
 
 struct ptp_clock_nxp_enet_data {
 	ENET_Type *base;
-	enet_handle_t *enet_handle;
-	struct k_mutex ptp_mutex;
-	/* The timer is only started when its clock rate is usable */
-	bool ptp_running;
 };
 
 /* ATINC.INC holds the tick in whole nanoseconds, in 7 bits */
@@ -57,17 +53,19 @@ static bool ptp_clock_nxp_enet_rate_usable(uint32_t rate)
 static int ptp_clock_nxp_enet_set(const struct device *dev,
 				struct net_ptp_time *tm)
 {
+	const struct ptp_clock_nxp_enet_config *config = dev->config;
+	struct nxp_enet_mac_data *mac_data = config->mac_dev->data;
 	struct ptp_clock_nxp_enet_data *data = dev->data;
 	enet_ptp_time_t enet_time;
 
-	if (!data->ptp_running) {
+	if (!mac_data->ptp_running) {
 		return -ENODEV;
 	}
 
 	enet_time.second = tm->second;
 	enet_time.nanosecond = tm->nanosecond;
 
-	ENET_Ptp1588SetTimer(data->base, data->enet_handle, &enet_time);
+	ENET_Ptp1588SetTimer(data->base, &mac_data->enet_handle, &enet_time);
 
 	return 0;
 }
@@ -75,16 +73,18 @@ static int ptp_clock_nxp_enet_set(const struct device *dev,
 static int ptp_clock_nxp_enet_get(const struct device *dev,
 				struct net_ptp_time *tm)
 {
+	const struct ptp_clock_nxp_enet_config *config = dev->config;
+	struct nxp_enet_mac_data *mac_data = config->mac_dev->data;
 	struct ptp_clock_nxp_enet_data *data = dev->data;
 	enet_ptp_time_t enet_time;
 
-	if (!data->ptp_running) {
+	if (!mac_data->ptp_running) {
 		tm->second = 0;
 		tm->nanosecond = 0;
 		return -ENODEV;
 	}
 
-	ENET_Ptp1588GetTimer(data->base, data->enet_handle, &enet_time);
+	ENET_Ptp1588GetTimer(data->base, &mac_data->enet_handle, &enet_time);
 
 	tm->second = enet_time.second;
 	tm->nanosecond = enet_time.nanosecond;
@@ -95,11 +95,13 @@ static int ptp_clock_nxp_enet_get(const struct device *dev,
 static int ptp_clock_nxp_enet_adjust(const struct device *dev,
 					int increment)
 {
+	const struct ptp_clock_nxp_enet_config *config = dev->config;
+	struct nxp_enet_mac_data *mac_data = config->mac_dev->data;
 	struct ptp_clock_nxp_enet_data *data = dev->data;
 	int ret = 0;
 	int key;
 
-	if (!data->ptp_running) {
+	if (!mac_data->ptp_running) {
 		return -ENODEV;
 	}
 
@@ -160,6 +162,7 @@ static int ptp_clock_nxp_enet_adjust_rate(const struct device *dev,
 					int64_t scaled_ppm)
 {
 	const struct ptp_clock_nxp_enet_config *config = dev->config;
+	struct nxp_enet_mac_data *mac_data = config->mac_dev->data;
 	struct ptp_clock_nxp_enet_data *data = dev->data;
 	uint32_t enet_ref_pll_rate;
 	uint32_t cor;
@@ -169,7 +172,7 @@ static int ptp_clock_nxp_enet_adjust_rate(const struct device *dev,
 	int inc_corr;
 	int ret;
 
-	if (!data->ptp_running) {
+	if (!mac_data->ptp_running) {
 		return -ENODEV;
 	}
 
@@ -207,7 +210,7 @@ static int ptp_clock_nxp_enet_adjust_rate(const struct device *dev,
 		return -EINVAL;
 	}
 
-	k_mutex_lock(&data->ptp_mutex, K_FOREVER);
+	k_mutex_lock(&mac_data->ptp_mutex, K_FOREVER);
 
 	/*
 	 * INC_CORR and COR are written one after the other. Keep an interrupt from running the
@@ -217,92 +220,67 @@ static int ptp_clock_nxp_enet_adjust_rate(const struct device *dev,
 	ENET_Ptp1588AdjustTimer(data->base, inc_corr, cor);
 	irq_unlock(key);
 
-	k_mutex_unlock(&data->ptp_mutex);
+	k_mutex_unlock(&mac_data->ptp_mutex);
 
 	return 0;
-}
-
-void nxp_enet_ptp_clock_callback(const struct device *dev,
-			enum nxp_enet_callback_reason event,
-			void *cb_data)
-{
-	const struct ptp_clock_nxp_enet_config *config = dev->config;
-	struct ptp_clock_nxp_enet_data *data = dev->data;
-	struct nxp_enet_ptp_data *ptp_data;
-
-	__ASSERT(cb_data != NULL, "ptp data is NULL");
-
-	ptp_data = (struct nxp_enet_ptp_data *)cb_data;
-
-	if (event == NXP_ENET_MODULE_RESET) {
-		enet_ptp_config_t ptp_config;
-		uint32_t enet_ref_pll_rate;
-		uint32_t cor = 0U;
-		int inc_corr = 0;
-		uint8_t ptp_multicast[6] = { 0x01, 0x1B, 0x19, 0x00, 0x00, 0x00 };
-		uint8_t ptp_peer_multicast[6] = { 0x01, 0x80, 0xC2, 0x00, 0x00, 0x0E };
-
-		ENET_AddMulticastGroup(data->base, ptp_multicast);
-		ENET_AddMulticastGroup(data->base, ptp_peer_multicast);
-
-		/* only for ERRATA_2579 */
-		ptp_config.channel = kENET_PtpTimerChannel3;
-
-		/* Share the mutex with mac driver */
-		ptp_data->ptp_mutex = &data->ptp_mutex;
-		/* Get enet handle from mac driver */
-		data->enet_handle = ptp_data->enet;
-
-		if (clock_control_get_rate(config->clock_dev, config->clock_subsys,
-					   &enet_ref_pll_rate) < 0) {
-			LOG_ERR("Cannot read the 1588 timer clock rate, timer not started");
-			return;
-		}
-		ptp_config.ptp1588ClockSrc_Hz = enet_ref_pll_rate;
-
-		/* The fractional part of the tick must also be within reach of the correction */
-		if (!ptp_clock_nxp_enet_rate_usable(enet_ref_pll_rate) ||
-		    (ptp_clock_nxp_enet_correction(enet_ref_pll_rate, 1.0, &inc_corr, &cor) != 0)) {
-			LOG_ERR("1588 timer clock of %u Hz is not usable, timer not started",
-				enet_ref_pll_rate);
-			return;
-		}
-
-		ENET_Ptp1588SetChannelMode(data->base, kENET_PtpTimerChannel3,
-				kENET_PtpChannelPulseHighonCompare, true);
-		ENET_Ptp1588StartTimer(data->base, ptp_config.ptp1588ClockSrc_Hz);
-
-		/* Make up for the fractional part of the tick that the start above cut off */
-		ENET_Ptp1588AdjustTimer(data->base, inc_corr, cor);
-
-		data->ptp_running = true;
-		ptp_data->ptp_running = true;
-		ENET_EnableInterrupts(data->base, ENET_TS_INTERRUPT);
-	}
 }
 
 static int ptp_clock_nxp_enet_init(const struct device *port)
 {
 	const struct ptp_clock_nxp_enet_config *config = port->config;
+	struct nxp_enet_mac_data *mac_data = config->mac_dev->data;
 	struct ptp_clock_nxp_enet_data *data = port->data;
+	uint32_t enet_ref_pll_rate;
+	uint32_t cor = 0U;
+	int inc_corr = 0;
+	uint8_t ptp_multicast[6] = {0x01, 0x1B, 0x19, 0x00, 0x00, 0x00};
+	uint8_t ptp_peer_multicast[6] = {0x01, 0x80, 0xC2, 0x00, 0x00, 0x0E};
 	int ret;
 
-	data->base = (ENET_Type *)DEVICE_MMIO_GET(config->module_dev);
+	data->base = (ENET_Type *)DEVICE_MMIO_GET(config->mac_dev);
 
 	ret = pinctrl_apply_state(config->pincfg, PINCTRL_STATE_DEFAULT);
 	if (ret) {
 		return ret;
 	}
 
-	k_mutex_init(&data->ptp_mutex);
+	ENET_AddMulticastGroup(data->base, ptp_multicast);
+	ENET_AddMulticastGroup(data->base, ptp_peer_multicast);
 
 	config->irq_config_func();
+
+	if (clock_control_get_rate(config->clock_dev, config->clock_subsys,
+				   &enet_ref_pll_rate) < 0) {
+		LOG_ERR("Cannot read the 1588 timer clock rate, timer not started");
+		return 0;
+	}
+
+	/* The fractional part of the tick must also be within reach of the correction */
+	if (!ptp_clock_nxp_enet_rate_usable(enet_ref_pll_rate) ||
+	    (ptp_clock_nxp_enet_correction(enet_ref_pll_rate, 1.0, &inc_corr, &cor) != 0)) {
+		LOG_ERR("1588 timer clock of %u Hz is not usable, timer not started",
+			enet_ref_pll_rate);
+		return 0;
+	}
+
+	/* only for ERRATA_2579 */
+	ENET_Ptp1588SetChannelMode(data->base, kENET_PtpTimerChannel3,
+				   kENET_PtpChannelPulseHighonCompare, true);
+	ENET_Ptp1588StartTimer(data->base, enet_ref_pll_rate);
+
+	/* Make up for the fractional part of the tick that the start above cut off */
+	ENET_Ptp1588AdjustTimer(data->base, inc_corr, cor);
+
+	mac_data->ptp_running = true;
+	ENET_EnableInterrupts(data->base, ENET_TS_INTERRUPT);
 
 	return 0;
 }
 
 static void ptp_clock_nxp_enet_isr(const struct device *dev)
 {
+	const struct ptp_clock_nxp_enet_config *config = dev->config;
+	struct nxp_enet_mac_data *mac_data = config->mac_dev->data;
 	struct ptp_clock_nxp_enet_data *data = dev->data;
 	enet_ptp_timer_channel_t channel;
 
@@ -315,7 +293,7 @@ static void ptp_clock_nxp_enet_isr(const struct device *dev)
 		}
 	}
 
-	ENET_TimeStampIRQHandler(data->base, data->enet_handle);
+	ENET_TimeStampIRQHandler(data->base, &mac_data->enet_handle);
 
 	irq_unlock(irq_lock_key);
 }
@@ -342,7 +320,7 @@ static DEVICE_API(ptp_clock, ptp_clock_nxp_enet_api) = {
 										\
 	static const struct ptp_clock_nxp_enet_config				\
 		ptp_clock_nxp_enet_##n##_config = {				\
-			.module_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),		\
+			.mac_dev = DEVICE_DT_GET(DT_INST_PARENT(n)),		\
 			.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),		\
 			.port = DEVICE_DT_INST_GET(n),				\
 			.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),	\
