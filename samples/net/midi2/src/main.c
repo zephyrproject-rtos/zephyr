@@ -33,39 +33,37 @@ static const struct gpio_dt_spec act_led = GPIO_DT_SPEC_GET(ACT_LED_NODE, gpios)
 
 
 #if !DT_NODE_EXISTS(SERIAL_NODE)
+#define CONFIGURE_SERIAL()
 #define send_external_midi1(...)
 #else /* DT_NODE_EXISTS(SERIAL_NODE) */
+#include <zephyr/audio/midi1_ump.h>
 #include <zephyr/drivers/uart.h>
 
 static const struct device *const uart_dev = DEVICE_DT_GET(SERIAL_NODE);
+static struct midi1_ump_tx midi1_tx;
+
+#define CONFIGURE_SERIAL() midi1_ump_tx_init(&midi1_tx, NULL)
 
 static inline void send_external_midi1(const struct midi_ump ump)
 {
+	uint8_t buf[MIDI1_UMP_TX_MAX_BYTES];
+	int len;
+
 	/* Only send MIDI events aimed at the external output */
 	if (UMP_GROUP(ump) != DT_REG_ADDR(DT_NODELABEL(ext_midi_out))) {
 		return;
 	}
 
-	switch (UMP_MIDI_COMMAND(ump)) {
-	case UMP_MIDI_PROGRAM_CHANGE:
-		SET_LED(1);
-		uart_poll_out(uart_dev, UMP_MIDI_STATUS(ump));
-		uart_poll_out(uart_dev, UMP_MIDI1_P1(ump));
-		SET_LED(0);
-		break;
-
-	case UMP_MIDI_NOTE_OFF:
-	case UMP_MIDI_NOTE_ON:
-	case UMP_MIDI_AFTERTOUCH:
-	case UMP_MIDI_CONTROL_CHANGE:
-	case UMP_MIDI_PITCH_BEND:
-		SET_LED(1);
-		uart_poll_out(uart_dev, UMP_MIDI_STATUS(ump));
-		uart_poll_out(uart_dev, UMP_MIDI1_P1(ump));
-		uart_poll_out(uart_dev, UMP_MIDI1_P2(ump));
-		SET_LED(0);
-		break;
+	len = midi1_ump_tx_encode(&midi1_tx, ump, k_uptime_get_32(), buf, sizeof(buf), NULL);
+	if (len <= 0) {
+		return;
 	}
+
+	SET_LED(1);
+	for (int i = 0; i < len; i++) {
+		uart_poll_out(uart_dev, buf[i]);
+	}
+	SET_LED(0);
 }
 #endif /* DT_NODE_EXISTS(SERIAL_NODE) */
 
@@ -86,11 +84,15 @@ static void netmidi2_callback(struct netmidi2_session *session,
 			      const struct midi_ump ump)
 {
 	switch (UMP_MT(ump)) {
+	case UMP_MT_SYS_RT_COMMON:
 	case UMP_MT_MIDI1_CHANNEL_VOICE:
+	case UMP_MT_DATA_64:
 		send_external_midi1(ump);
 		break;
 	case UMP_MT_UMP_STREAM:
 		handle_ump_stream(session, ump);
+		break;
+	default:
 		break;
 	}
 }
@@ -133,6 +135,7 @@ DNS_SD_REGISTER_SERVICE(midi_dns, CONFIG_NET_HOSTNAME "-" CONFIG_BOARD,
 int main(void)
 {
 	CONFIGURE_LED();
+	CONFIGURE_SERIAL();
 
 	midi_server.rx_packet_cb = netmidi2_callback;
 	netmidi2_host_ep_start(&midi_server);
