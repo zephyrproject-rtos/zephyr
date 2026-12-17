@@ -90,6 +90,7 @@ static uint64_t mcux_lpc_ostick_get_compensated_timer_value(void)
 #define TIMER_CORE_COUNTER_WIDTH 64
 #define TIMER_CORE_COUNTER_NONATOMIC
 #define TIMER_CORE_ALARM_MAX_CYCLES MAX_CYC
+#define TIMER_CORE_HAVE_NO_TIMEOUT
 
 static inline uint64_t timer_driver_cycle_get(void)
 {
@@ -114,8 +115,7 @@ static inline void timer_driver_set_compare(uint64_t cycles)
 	/* A new deadline supersedes both the overflow remainder and the wait
 	 * forever state carried from the last one, so the companion recomputes
 	 * from MATCH rather than resuming a chain the kernel has just replaced.
-	 * sys_clock_no_timeout() sets wait_forever after calling this, so its
-	 * own arming is not cleared here.
+	 * timer_driver_no_timeout() sets wait_forever again after this write.
 	 */
 	counter_remaining_ticks = 0;
 #if defined(MCUX_OS_TIMER_LPM)
@@ -135,6 +135,19 @@ static inline void timer_driver_set_compare(uint64_t cycles)
 			break;
 		}
 	}
+}
+
+static void timer_driver_no_timeout(void)
+{
+	/* Program the longest wait the hardware can hold. wait_forever records
+	 * the state for the counter-overflow wakeup path, which the core knows
+	 * nothing about, and is why this hook exists at all.
+	 */
+	timer_driver_set_compare(timer_driver_cycle_get() + MAX_CYC);
+	counter_remaining_ticks = 0;
+#if defined(MCUX_OS_TIMER_LPM)
+	wait_forever = true;
+#endif
 }
 
 #include "system_timer_generic.h"
@@ -398,28 +411,6 @@ static void mcux_os_timer_set_lp_counter_timeout(void)
 bool z_nxp_os_timer_ignore_timer_wakeup(void)
 {
 	return (wait_forever || counter_remaining_ticks);
-}
-
-void sys_clock_no_timeout(void)
-{
-	/* Called from reprogram_next() and from sys_clock_idle_enter(), both
-	 * with the clock lock already held.
-	 */
-	__ASSERT(sys_clock_is_locked(), "system clock lock not held");
-
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
-		return;
-	}
-
-	/* Program the longest wait the hardware can hold. wait_forever records
-	 * the state for the counter-overflow wakeup path, which the core knows
-	 * nothing about, and is why this hook exists at all.
-	 */
-	timer_driver_set_compare(timer_driver_cycle_get() + MAX_CYC);
-	counter_remaining_ticks = 0;
-#if defined(MCUX_OS_TIMER_LPM)
-	wait_forever = true;
-#endif
 }
 
 void sys_clock_idle_enter(uint32_t ticks)
