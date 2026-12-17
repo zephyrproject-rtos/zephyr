@@ -5,6 +5,10 @@
  */
 
 / {
+	chosen {
+		zephyr,crypto-hash = &hash;
+	};
+
 	soc {
 		cryp: crypto@54002000 {
 			compatible = "st,stm32-cryp";
