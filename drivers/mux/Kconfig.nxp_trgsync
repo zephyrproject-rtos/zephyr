@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config MUX_NXP_TRGSYNC
+	bool "NXP TRGSYNC MUX driver"
+	default y
+	depends on DT_HAS_NXP_IMX_RT2660_TRGSYNC_ENABLED
+	depends on HAS_MCUX
+	help
+	  Configure NXP trigger synchronizer channels from devicetree at boot
+	  and expose their enable state through the MUX API.
