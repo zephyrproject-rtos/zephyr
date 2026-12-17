@@ -159,6 +159,31 @@ int zperf_udp_gso_setup(int sock, const struct zperf_upload_params *param,
  */
 void zperf_udp_gso_release(int segments);
 
+/* Set up an upload socket of protocol proto for zero-copy sends if the
+ * upload asks for them. Return 1 if it does, 0 if not, or a negative error:
+ * -EBUSY if another upload sends with zero copy, -EINVAL if a UDP upload
+ * also asks for several datagrams per call, -ENOTSUP without zero-copy
+ * support. With 1, the caller fills each buffer it gets from zperf_zc_buf(),
+ * sends it with zperf_zc_send() and ends with zperf_zc_release().
+ */
+int zperf_zc_setup(int sock, const struct zperf_upload_params *param, int proto);
+
+/* Get the next buffer to fill, once the stack is done with the sends from
+ * it. The buffer is aligned for any object. Return 0, or -ETIMEDOUT if the
+ * sends do not complete within a second.
+ */
+int zperf_zc_buf(int sock, uint8_t **buf);
+
+/* Send data from the buffer that zperf_zc_buf() gave last, without copying
+ * it. Several calls may send parts of it. Return as zsock_send() does.
+ */
+ssize_t zperf_zc_send(int sock, const uint8_t *buf, size_t len);
+
+/* Wait for the sends in progress of an upload that zperf_zc_setup() set up
+ * as zc, and release the buffers.
+ */
+void zperf_zc_release(int sock, int zc);
+
 void zperf_async_work_submit(enum session_proto proto, int session_id, struct k_work *work);
 
 /* What zperf_api.c calls to do the work of the public functions of the same

@@ -370,6 +370,317 @@ void zperf_udp_gso_release(int segments)
 #endif
 }
 
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+#define ZC_BUF_COUNT CONFIG_NET_ZPERF_ZEROCOPY_BUF_COUNT
+
+/* The clients build their headers in place, with 32-bit fields among them */
+#define ZC_BUF_ALIGN __alignof__(z_max_align_t)
+#define ZC_BUF_SIZE  ROUND_UP(PACKET_SIZE_MAX, ZC_BUF_ALIGN)
+
+/* Sends whose completion has not been read yet, at most: one bit each in
+ * zc_done
+ */
+#define ZC_ID_WINDOW NUM_BITS(zc_done)
+
+/* How long to wait for the stack to be done with a send */
+#define ZC_WAIT K_SECONDS(1)
+
+/* The buffers of zero-copy sends, for one upload at a time. An upload fills
+ * them in turn and sends each with one or more calls, as a TCP send can take
+ * part of the data. A buffer is filled again only once every send up to the
+ * last one from it has completed.
+ */
+static uint8_t zc_bufs[ZC_BUF_COUNT][ZC_BUF_SIZE] __aligned(ZC_BUF_ALIGN);
+static uint32_t zc_buf_last_id[ZC_BUF_COUNT];
+static bool zc_buf_used[ZC_BUF_COUNT];
+static int zc_cur;
+
+/* The socket counts its zero-copy sends from 0. Every send before
+ * zc_done_id has completed, and bit n of zc_done is set when send
+ * zc_done_id + n has.
+ */
+static uint32_t zc_next_id;
+static uint32_t zc_done_id;
+static uint64_t zc_done;
+
+static uint32_t zc_copied;
+static atomic_t zc_bufs_taken;
+
+static void zc_complete(uint32_t first, uint32_t last)
+{
+	uint32_t id = first;
+
+	while (true) {
+		uint32_t bit = id - zc_done_id;
+
+		if (bit < ZC_ID_WINDOW) {
+			zc_done |= BIT64(bit);
+		}
+
+		if (id == last) {
+			break;
+		}
+
+		id++;
+	}
+
+	while ((zc_done & BIT64(0)) != 0U) {
+		zc_done >>= 1;
+		zc_done_id++;
+	}
+}
+
+/* Read the notifications in the error queue. Return the number read. */
+static int zc_read_completions(int sock)
+{
+	uint8_t control[NET_CMSG_SPACE(sizeof(struct net_sock_extended_err) +
+				       sizeof(struct net_sockaddr_in6))]
+		__aligned(__alignof__(struct net_cmsghdr));
+	int count = 0;
+
+	while (true) {
+		struct net_msghdr msg = { 0 };
+		struct net_sock_extended_err ee;
+		struct net_cmsghdr *cmsg;
+
+		msg.msg_control = control;
+		msg.msg_controllen = sizeof(control);
+
+		if (zsock_recvmsg(sock, &msg, ZSOCK_MSG_ERRQUEUE) < 0) {
+			break;
+		}
+
+		count++;
+
+		cmsg = NET_CMSG_FIRSTHDR(&msg);
+		if (cmsg == NULL || cmsg->cmsg_len < NET_CMSG_LEN(sizeof(ee))) {
+			continue;
+		}
+
+		memcpy(&ee, NET_CMSG_DATA(cmsg), sizeof(ee));
+		if (ee.ee_origin != ZSOCK_SO_EE_ORIGIN_ZEROCOPY || ee.ee_errno != 0U) {
+			continue;
+		}
+
+		if (ee.ee_code == ZSOCK_SO_EE_CODE_ZEROCOPY_COPIED) {
+			zc_copied += ee.ee_data - ee.ee_info + 1U;
+		}
+
+		zc_complete(ee.ee_info, ee.ee_data);
+	}
+
+	return count;
+}
+
+/* Wait until a notification is queued, or the time is up */
+static void zc_poll(int sock, k_timepoint_t end)
+{
+	struct zsock_pollfd pfd = {
+		.fd = sock,
+		/* POLLERR is reported without asking for it */
+		.events = 0,
+	};
+	k_timeout_t left = sys_timepoint_timeout(end);
+
+	(void)zsock_poll(&pfd, 1, (int)k_ticks_to_ms_ceil32(left.ticks));
+}
+
+static bool zc_buf_free(int i)
+{
+	/* No send from it, or every send up to its last one has completed */
+	return !zc_buf_used[i] || (int32_t)(zc_buf_last_id[i] - zc_done_id) < 0;
+}
+
+static bool zc_window_open(int unused)
+{
+	ARG_UNUSED(unused);
+
+	return zc_next_id - zc_done_id < ZC_ID_WINDOW;
+}
+
+static bool zc_all_done(int unused)
+{
+	ARG_UNUSED(unused);
+
+	return zc_done_id == zc_next_id;
+}
+
+/* Read completions until done(arg) holds. Return 0, or -ETIMEDOUT if it
+ * does not within ZC_WAIT.
+ */
+static int zc_wait_for(int sock, bool (*done)(int arg), int arg)
+{
+	k_timepoint_t end = sys_timepoint_calc(ZC_WAIT);
+
+	while (!done(arg)) {
+		if (zc_read_completions(sock) > 0) {
+			continue;
+		}
+
+		if (sys_timepoint_expired(end)) {
+			return -ETIMEDOUT;
+		}
+
+		zc_poll(sock, end);
+	}
+
+	return 0;
+}
+
+int zperf_zc_setup(int sock, const struct zperf_upload_params *param, int proto)
+{
+	int one = 1;
+
+	if (!param->options.zerocopy) {
+		return 0;
+	}
+
+	if (proto == NET_IPPROTO_UDP && param->options.udp_segments > 1U) {
+		NET_ERR("Zero copy cannot be combined with several datagrams per call");
+		return -EINVAL;
+	}
+
+	if (!atomic_cas(&zc_bufs_taken, 0, 1)) {
+		NET_ERR("Another upload sends with zero copy");
+		return -EBUSY;
+	}
+
+	if (zsock_setsockopt(sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_ZEROCOPY, &one, sizeof(one)) < 0) {
+		int ret = -errno;
+
+		NET_ERR("Cannot set SO_ZEROCOPY (%d)", -ret);
+		atomic_clear(&zc_bufs_taken);
+		return ret;
+	}
+
+	(void)memset(zc_bufs, 'z', sizeof(zc_bufs));
+	(void)memset(zc_buf_used, 0, sizeof(zc_buf_used));
+	zc_cur = ZC_BUF_COUNT - 1;
+	zc_next_id = 0U;
+	zc_done_id = 0U;
+	zc_done = 0U;
+	zc_copied = 0U;
+
+	return 1;
+}
+
+int zperf_zc_buf(int sock, uint8_t **buf)
+{
+	int next = (zc_cur + 1) % ZC_BUF_COUNT;
+	int ret;
+
+	ret = zc_wait_for(sock, zc_buf_free, next);
+	if (ret < 0) {
+		NET_ERR("Zero-copy sends before %u did not complete", zc_buf_last_id[next] + 1U);
+		return ret;
+	}
+
+	zc_cur = next;
+	zc_buf_used[next] = false;
+	*buf = zc_bufs[next];
+
+	return 0;
+}
+
+ssize_t zperf_zc_send(int sock, const uint8_t *buf, size_t len)
+{
+	k_timepoint_t end;
+	ssize_t ret;
+
+	if (zc_wait_for(sock, zc_window_open, 0) < 0) {
+		NET_ERR("Zero-copy send %u did not complete", zc_done_id);
+		errno = ETIMEDOUT;
+		return -1;
+	}
+
+	end = sys_timepoint_calc(ZC_WAIT);
+
+	while (true) {
+		ret = zsock_send(sock, buf, len, ZSOCK_MSG_ZEROCOPY);
+		if (ret >= 0) {
+			zc_buf_last_id[zc_cur] = zc_next_id;
+			zc_buf_used[zc_cur] = true;
+			zc_next_id++;
+			break;
+		}
+
+		/* ENOBUFS: every notification is taken, by sends in progress
+		 * or by completions not read yet.
+		 */
+		if (errno != ENOBUFS || sys_timepoint_expired(end)) {
+			break;
+		}
+
+		if (zc_read_completions(sock) == 0) {
+			zc_poll(sock, end);
+		}
+	}
+
+	return ret;
+}
+
+void zperf_zc_release(int sock, int zc)
+{
+	if (zc <= 0) {
+		return;
+	}
+
+	(void)zc_wait_for(sock, zc_all_done, 0);
+
+	if (zc_copied > 0U) {
+		NET_WARN("The stack copied %u of %u zero-copy sends", zc_copied, zc_next_id);
+	}
+
+	if (!zc_all_done(0)) {
+		/* The stack may still read them, so no other upload gets them */
+		NET_ERR("%u zero-copy sends did not complete, the buffers stay taken",
+			zc_next_id - zc_done_id);
+		return;
+	}
+
+	atomic_clear(&zc_bufs_taken);
+}
+#else
+int zperf_zc_setup(int sock, const struct zperf_upload_params *param, int proto)
+{
+	ARG_UNUSED(sock);
+	ARG_UNUSED(proto);
+
+	if (!param->options.zerocopy) {
+		return 0;
+	}
+
+	NET_ERR("Zero-copy sends are not supported");
+
+	return -ENOTSUP;
+}
+
+int zperf_zc_buf(int sock, uint8_t **buf)
+{
+	ARG_UNUSED(sock);
+	ARG_UNUSED(buf);
+
+	return -ENOTSUP;
+}
+
+ssize_t zperf_zc_send(int sock, const uint8_t *buf, size_t len)
+{
+	ARG_UNUSED(sock);
+	ARG_UNUSED(buf);
+	ARG_UNUSED(len);
+
+	errno = ENOTSUP;
+
+	return -1;
+}
+
+void zperf_zc_release(int sock, int zc)
+{
+	ARG_UNUSED(sock);
+	ARG_UNUSED(zc);
+}
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
+
 void zperf_async_work_submit(enum session_proto proto, int session_id, struct k_work *work)
 {
 #if defined(CONFIG_ZPERF_SESSION_PER_THREAD)

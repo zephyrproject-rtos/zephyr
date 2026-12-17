@@ -77,6 +77,8 @@ struct zperf_upload_params {
 		uint32_t report_interval_ms;
 		/* UDP datagrams per send call with UDP_SEGMENT, 0 or 1 for one */
 		uint16_t udp_segments;
+		/* Send with MSG_ZEROCOPY */
+		bool zerocopy;
 	} options;
 };
 

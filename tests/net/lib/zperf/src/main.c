@@ -253,6 +253,33 @@ BUILD_ASSERT(CONFIG_NET_ZPERF_UDP_GSO_BUF_SIZE / TEST_PACKET_SIZE == TEST_GSO_SE
 	     "The send buffer must hold exactly TEST_GSO_SEGMENTS test datagrams");
 #endif
 
+/* The server got every datagram of an upload once and in order */
+static void check_udp_upload_complete(const struct zperf_results *client_results)
+{
+	int ret;
+
+	zexpect_equal(client_results->nb_packets_lost, 0U, "%u datagrams lost",
+		      client_results->nb_packets_lost);
+	zexpect_equal(client_results->nb_packets_outorder, 0U, "%u datagrams out of order",
+		      client_results->nb_packets_outorder);
+	zexpect_equal(client_results->nb_packets_rcvd, client_results->nb_packets_sent,
+		      "Server received %u of %u datagrams", client_results->nb_packets_rcvd,
+		      client_results->nb_packets_sent);
+
+	ret = k_sem_take(&session_finished, TEST_TIMEOUT);
+	zassert_ok(ret, "Timed out waiting for UDP server session to finish");
+	zassert_equal(server_last_status, ZPERF_SESSION_FINISHED,
+		      "UDP server session did not finish cleanly (status %d)", server_last_status);
+
+	/* An iperf3 client does not get the reordering count back, so check
+	 * the sequence numbers on the server too.
+	 */
+	zexpect_equal(server_results.nb_packets_lost, 0U, "Server lost %u datagrams",
+		      server_results.nb_packets_lost);
+	zexpect_equal(server_results.nb_packets_outorder, 0U,
+		      "Server saw %u datagrams out of order", server_results.nb_packets_outorder);
+}
+
 static void check_udp_upload_gso(uint16_t segments)
 {
 	struct zperf_download_params download_param = {
@@ -280,26 +307,7 @@ static void check_udp_upload_gso(uint16_t segments)
 	zexpect_equal((client_results.nb_packets_sent - UDP_FIN_PACKETS) % TEST_GSO_SEGMENTS,
 		      0U, "%u datagrams sent, not whole blocks of %u",
 		      client_results.nb_packets_sent - UDP_FIN_PACKETS, TEST_GSO_SEGMENTS);
-	zexpect_equal(client_results.nb_packets_lost, 0U, "%u datagrams lost",
-		      client_results.nb_packets_lost);
-	zexpect_equal(client_results.nb_packets_outorder, 0U, "%u datagrams out of order",
-		      client_results.nb_packets_outorder);
-	zexpect_equal(client_results.nb_packets_rcvd, client_results.nb_packets_sent,
-		      "Server received %u of %u datagrams", client_results.nb_packets_rcvd,
-		      client_results.nb_packets_sent);
-
-	ret = k_sem_take(&session_finished, TEST_TIMEOUT);
-	zassert_ok(ret, "Timed out waiting for UDP server session to finish");
-	zassert_equal(server_last_status, ZPERF_SESSION_FINISHED,
-		      "UDP server session did not finish cleanly (status %d)", server_last_status);
-
-	/* An iperf3 client does not get the reordering count back, so check
-	 * the sequence numbers on the server too.
-	 */
-	zexpect_equal(server_results.nb_packets_lost, 0U, "Server lost %u datagrams",
-		      server_results.nb_packets_lost);
-	zexpect_equal(server_results.nb_packets_outorder, 0U,
-		      "Server saw %u datagrams out of order", server_results.nb_packets_outorder);
+	check_udp_upload_complete(&client_results);
 }
 
 ZTEST(zperf_api, test_udp_upload_gso)
@@ -383,6 +391,163 @@ ZTEST(zperf_api, test_udp_upload_gso_not_supported)
 
 	ret = zperf_udp_upload(&upload_param, &client_results);
 	zexpect_equal(ret, -ENOTSUP, "UDP_SEGMENT upload without NET_UDP_GSO returned %d",
+		      ret);
+}
+
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+#define TEST_ZC_BUF_COUNT CONFIG_NET_ZPERF_ZEROCOPY_BUF_COUNT
+#else
+#define TEST_ZC_BUF_COUNT 0
+#endif
+
+ZTEST(zperf_api, test_udp_upload_zerocopy)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	struct zperf_download_params download_param = {
+		.port = TEST_PORT,
+	};
+	struct zperf_upload_params upload_param;
+	struct zperf_results client_results = { 0 };
+	int ret;
+
+	ret = zperf_udp_download(&download_param, server_session_cb, NULL);
+	zassert_ok(ret, "Failed to start UDP server (%d)", ret);
+
+	fill_upload_params(&upload_param);
+	upload_param.options.zerocopy = true;
+
+	ret = zperf_udp_upload(&upload_param, &client_results);
+	zassert_ok(ret, "UDP upload with zero copy failed (%d)", ret);
+
+	/* A buffer is used again only after its send completed, so an upload
+	 * that sends more datagrams than there are buffers has read the
+	 * completions from the error queue.
+	 */
+	zexpect_true(client_results.nb_packets_sent > 2U * TEST_ZC_BUF_COUNT,
+		     "Only %u datagrams sent", client_results.nb_packets_sent);
+
+	check_udp_upload_complete(&client_results);
+}
+
+/* There is one set of zero-copy buffers: while an upload has it, another
+ * upload that asks for zero copy fails, and once it is released it can be
+ * had again.
+ */
+ZTEST(zperf_api, test_udp_upload_zerocopy_busy)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	struct zperf_download_params download_param = {
+		.port = TEST_PORT,
+	};
+	struct zperf_upload_params upload_param;
+	struct zperf_results client_results = { 0 };
+	int sock;
+	int zc;
+	int ret;
+
+	ret = zperf_udp_download(&download_param, server_session_cb, NULL);
+	zassert_ok(ret, "Failed to start UDP server (%d)", ret);
+
+	fill_upload_params(&upload_param);
+	upload_param.options.zerocopy = true;
+
+	/* Stands for an upload that is sending with zero copy */
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "Failed to create a socket (%d)", errno);
+
+	zc = zperf_zc_setup(sock, &upload_param, NET_IPPROTO_UDP);
+	zassert_equal(zc, 1, "Setup returned %d", zc);
+
+	ret = zperf_udp_upload(&upload_param, &client_results);
+	zexpect_equal(ret, -EBUSY, "Upload with the buffers taken returned %d", ret);
+
+	zperf_zc_release(sock, zc);
+
+	zc = zperf_zc_setup(sock, &upload_param, NET_IPPROTO_UDP);
+	zexpect_equal(zc, 1, "Setup after the release returned %d", zc);
+
+	zperf_zc_release(sock, zc);
+	zsock_close(sock);
+}
+
+/* The clients write their headers into the buffers, which faults on targets
+ * without unaligned access unless the buffers are aligned.
+ */
+ZTEST(zperf_api, test_zerocopy_buffers_aligned)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	struct zperf_upload_params upload_param;
+	uint8_t *buf;
+	int sock;
+	int zc;
+	int ret;
+
+	fill_upload_params(&upload_param);
+	upload_param.options.zerocopy = true;
+
+	sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(sock >= 0, "Failed to create a socket (%d)", errno);
+
+	zc = zperf_zc_setup(sock, &upload_param, NET_IPPROTO_UDP);
+	zassert_equal(zc, 1, "Setup returned %d", zc);
+
+	/* Nothing is sent, so every buffer is free */
+	for (int i = 0; i < TEST_ZC_BUF_COUNT; i++) {
+		ret = zperf_zc_buf(sock, &buf);
+		zexpect_ok(ret, "Buffer %d not given (%d)", i, ret);
+		zexpect_true(IS_ALIGNED(buf, __alignof__(z_max_align_t)), "Buffer %d at %p", i,
+			     (void *)buf);
+	}
+
+	zperf_zc_release(sock, zc);
+	zsock_close(sock);
+}
+
+ZTEST(zperf_api, test_udp_upload_zerocopy_with_gso)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	struct zperf_download_params download_param = {
+		.port = TEST_PORT,
+	};
+	struct zperf_upload_params upload_param;
+	struct zperf_results client_results = { 0 };
+	int ret;
+
+	ret = zperf_udp_download(&download_param, server_session_cb, NULL);
+	zassert_ok(ret, "Failed to start UDP server (%d)", ret);
+
+	fill_upload_params(&upload_param);
+	upload_param.options.zerocopy = true;
+	upload_param.options.udp_segments = TEST_GSO_SEGMENTS;
+
+	ret = zperf_udp_upload(&upload_param, &client_results);
+	zexpect_equal(ret, -EINVAL, "Zero copy with several datagrams per call returned %d",
+		      ret);
+}
+
+ZTEST(zperf_api, test_udp_upload_zerocopy_not_supported)
+{
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	struct zperf_download_params download_param = {
+		.port = TEST_PORT,
+	};
+	struct zperf_upload_params upload_param;
+	struct zperf_results client_results = { 0 };
+	int ret;
+
+	ret = zperf_udp_download(&download_param, server_session_cb, NULL);
+	zassert_ok(ret, "Failed to start UDP server (%d)", ret);
+
+	fill_upload_params(&upload_param);
+	upload_param.options.zerocopy = true;
+
+	ret = zperf_udp_upload(&upload_param, &client_results);
+	zexpect_equal(ret, -ENOTSUP, "Zero copy upload without NET_SOCKETS_ZEROCOPY returned %d",
 		      ret);
 }
 
@@ -736,6 +901,66 @@ ZTEST(zperf_api, test_tcp_upload_download)
 		     "TCP server did not report any received data");
 
 	check_tcp_total(server_results.total_len, client_results.total_len);
+}
+
+/* TCP copies the data of zero-copy sends for now, but the upload still goes
+ * through its buffers and the completions of the sends from them.
+ */
+ZTEST(zperf_api, test_tcp_upload_zerocopy)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	struct zperf_download_params download_param = {
+		.port = TEST_PORT,
+	};
+	struct zperf_upload_params upload_param;
+	struct zperf_results client_results = { 0 };
+	int ret;
+
+	ret = zperf_tcp_download(&download_param, server_session_cb, NULL);
+	zassert_ok(ret, "Failed to start TCP server (%d)", ret);
+
+	fill_upload_params(&upload_param);
+	upload_param.options.zerocopy = true;
+
+	ret = zperf_tcp_upload(&upload_param, &client_results);
+	zassert_ok(ret, "TCP upload with zero copy failed (%d)", ret);
+
+	/* More blocks than buffers, so the buffers were filled again */
+	zexpect_true(client_results.nb_packets_sent > TEST_ZC_BUF_COUNT,
+		     "Only %u blocks sent", client_results.nb_packets_sent);
+	zexpect_equal(client_results.nb_packets_errors, 0U, "%u send errors",
+		      client_results.nb_packets_errors);
+
+	ret = k_sem_take(&session_finished, TEST_TIMEOUT);
+	zassert_ok(ret, "Timed out waiting for TCP server session to finish");
+	zassert_equal(server_last_status, ZPERF_SESSION_FINISHED,
+		      "TCP server session did not finish cleanly (status %d)",
+		      server_last_status);
+
+	check_tcp_total(server_results.total_len, client_results.total_len);
+}
+
+ZTEST(zperf_api, test_tcp_upload_zerocopy_not_supported)
+{
+	Z_TEST_SKIP_IFDEF(CONFIG_NET_SOCKETS_ZEROCOPY);
+
+	struct zperf_download_params download_param = {
+		.port = TEST_PORT,
+	};
+	struct zperf_upload_params upload_param;
+	struct zperf_results client_results = { 0 };
+	int ret;
+
+	ret = zperf_tcp_download(&download_param, server_session_cb, NULL);
+	zassert_ok(ret, "Failed to start TCP server (%d)", ret);
+
+	fill_upload_params(&upload_param);
+	upload_param.options.zerocopy = true;
+
+	ret = zperf_tcp_upload(&upload_param, &client_results);
+	zexpect_equal(ret, -ENOTSUP, "Zero copy upload without NET_SOCKETS_ZEROCOPY returned %d",
+		      ret);
 }
 
 ZTEST(zperf_api, test_udp_upload_async)

@@ -314,6 +314,25 @@ datagram with its UDP and IP headers must fit the path MTU, or the upload fails.
 buffer for the datagrams of a call, so only one upload at a time can use ``-g``. Another upload
 with ``-g`` fails with ``-EBUSY`` while it runs.
 
+Zero-Copy Sends
+***************
+
+With :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY`, an upload can send its data without copying
+it, see :ref:`socket_zerocopy`. The ``-Z`` option of the ``upload`` and ``upload2`` commands of
+``zperf udp`` and ``zperf tcp``, or ``options.zerocopy`` in the upload parameters, turns this on:
+
+.. code-block:: console
+
+   zperf udp upload -Z 192.0.2.2 5001 10 1K 0
+
+Each packet is sent from one of :kconfig:option:`CONFIG_NET_ZPERF_ZEROCOPY_BUF_COUNT` buffers.
+zperf fills a buffer again only after the socket error queue reports the sends from it complete,
+and the upload fails if that takes more than a second. When the stack copies the data anyway, for
+example on an interface whose driver does not allow it, zperf logs how many sends were copied. TCP
+sockets copy the data for now, so every TCP send is counted as copied. There is one set of
+buffers, so only one upload at a time can use ``-Z``. Another upload with ``-Z`` fails with
+``-EBUSY`` while it runs. ``-Z`` cannot be combined with ``-g``.
+
 Custom Data Upload
 ******************
 

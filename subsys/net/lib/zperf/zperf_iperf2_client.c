@@ -186,6 +186,7 @@ static int udp_upload(int sock, int port,
 			  sizeof(struct zperf_client_hdr_v1)] __aligned(4);
 	uint8_t *hdr_buf = udp_sample_packet;
 	int segments;
+	int zc;
 	int ret;
 
 	if (packet_size > PACKET_SIZE_MAX) {
@@ -196,8 +197,14 @@ static int udp_upload(int sock, int port,
 		packet_size = header_size;
 	}
 
+	zc = zperf_zc_setup(sock, param, NET_IPPROTO_UDP);
+	if (zc < 0) {
+		return zc;
+	}
+
 	segments = zperf_udp_gso_setup(sock, param, packet_size, &buf);
 	if (segments < 0) {
+		zperf_zc_release(sock, zc);
 		return segments;
 	}
 
@@ -232,6 +239,18 @@ static int udp_upload(int sock, int port,
 		usecs64 = param->unix_offset_us + k_ticks_to_us_floor64(loop_time - start_time);
 		secs = usecs64 / USEC_PER_SEC;
 		usecs = usecs64 % USEC_PER_SEC;
+
+		/* A zero-copy send has a buffer of its own, which the stack may
+		 * still read while the next one is filled.
+		 */
+		if (zc > 0) {
+			ret = zperf_zc_buf(sock, &buf);
+			if (ret < 0) {
+				goto release;
+			}
+
+			hdr_buf = buf;
+		}
 
 		for (int i = 0; i < segments; i++) {
 			uint8_t *pkt = buf + i * packet_size;
@@ -277,7 +296,12 @@ static int udp_upload(int sock, int port,
 		}
 
 		/* Send the packet */
-		ret = zsock_send(sock, buf, segments * packet_size, 0);
+		if (zc > 0) {
+			ret = zperf_zc_send(sock, buf, packet_size);
+		} else {
+			ret = zsock_send(sock, buf, segments * packet_size, 0);
+		}
+
 		if (ret < 0) {
 			NET_ERR("Failed to send the packet (%d)", errno);
 			ret = -errno;
@@ -301,6 +325,7 @@ static int udp_upload(int sock, int port,
 
 release:
 	zperf_udp_gso_release(segments);
+	zperf_zc_release(sock, zc);
 	if (ret < 0) {
 		return ret;
 	}
@@ -514,10 +539,11 @@ static char tcp_sample_packet[PACKET_SIZE_MAX];
 static struct zperf_async_upload_context tcp_async_upload_ctx;
 #endif /* !CONFIG_ZPERF_SESSION_PER_THREAD */
 
-static ssize_t sendall(int sock, const void *buf, size_t len)
+static ssize_t sendall(int sock, const void *buf, size_t len, bool zerocopy)
 {
 	while (len) {
-		ssize_t out_len = zsock_send(sock, buf, len, 0);
+		ssize_t out_len = zerocopy ? zperf_zc_send(sock, buf, len) :
+					     zsock_send(sock, buf, len, 0);
 
 		if (out_len < 0) {
 			return out_len;
@@ -530,7 +556,7 @@ static ssize_t sendall(int sock, const void *buf, size_t len)
 	return 0;
 }
 
-static int tcp_upload(int sock,
+static int tcp_upload(int sock, int zc,
 		      unsigned int duration_in_ms,
 		      const struct zperf_upload_params *param,
 		      struct zperf_results *results,
@@ -561,10 +587,26 @@ static int tcp_upload(int sock,
 	(void)memset(tcp_sample_packet, 0, sizeof(uint32_t));
 
 	do {
+		uint8_t *buf = (uint8_t *)tcp_sample_packet;
+
+		/* A zero-copy send has a buffer of its own, which the stack may
+		 * still read while the next one is filled.
+		 */
+		if (zc > 0) {
+			ret = zperf_zc_buf(sock, &buf);
+			if (ret < 0) {
+				nb_errors++;
+				break;
+			}
+
+			/* The "flags" field, as in the sample packet */
+			(void)memset(buf, 0, sizeof(uint32_t));
+		}
+
 		/* Load custom data payload if requested */
 		if (param->data_loader != NULL) {
 			ret = param->data_loader(param->data_loader_ctx, *data_offset,
-				tcp_sample_packet, packet_size);
+				buf, packet_size);
 			if (ret < 0) {
 				NET_ERR("Failed to load data for offset %llu", *data_offset);
 				return ret;
@@ -573,7 +615,7 @@ static int tcp_upload(int sock,
 		*data_offset += packet_size;
 
 		/* Send the packet */
-		ret = sendall(sock, tcp_sample_packet, packet_size);
+		ret = sendall(sock, buf, packet_size, zc > 0);
 		if (ret < 0) {
 			ret = -errno;
 			nb_errors++;
@@ -633,6 +675,7 @@ int zperf_iperf2_tcp_upload(const struct zperf_upload_params *param,
 {
 	uint64_t data_offset = 0;
 	int sock;
+	int zc;
 	int ret;
 
 
@@ -643,8 +686,15 @@ int zperf_iperf2_tcp_upload(const struct zperf_upload_params *param,
 		return sock;
 	}
 
-	ret = tcp_upload(sock, param->duration_ms, param, result, &data_offset);
+	zc = zperf_zc_setup(sock, param, NET_IPPROTO_TCP);
+	if (zc < 0) {
+		zsock_close(sock);
+		return zc;
+	}
 
+	ret = tcp_upload(sock, zc, param->duration_ms, param, result, &data_offset);
+
+	zperf_zc_release(sock, zc);
 	zsock_close(sock);
 
 	return ret;
@@ -686,6 +736,7 @@ static void tcp_upload_async_work(struct k_work *work)
 	struct zperf_upload_params param = upload_ctx->param;
 	uint64_t data_offset = 0;
 	int sock;
+	int zc;
 
 	upload_ctx->callback(ZPERF_SESSION_STARTED, NULL,
 			     upload_ctx->user_data);
@@ -697,6 +748,14 @@ static void tcp_upload_async_work(struct k_work *work)
 	if (sock < 0) {
 		upload_ctx->callback(ZPERF_SESSION_ERROR, NULL,
 				     upload_ctx->user_data);
+		return;
+	}
+
+	zc = zperf_zc_setup(sock, &param, NET_IPPROTO_TCP);
+	if (zc < 0) {
+		upload_ctx->callback(ZPERF_SESSION_ERROR, NULL,
+				     upload_ctx->user_data);
+		zsock_close(sock);
 		return;
 	}
 
@@ -720,7 +779,7 @@ static void tcp_upload_async_work(struct k_work *work)
 			} else {
 				round_duration = report_interval;
 			}
-			ret = tcp_upload(sock, round_duration, &param, &periodic_result,
+			ret = tcp_upload(sock, zc, round_duration, &param, &periodic_result,
 				&data_offset);
 			if (ret < 0) {
 				upload_ctx->callback(ZPERF_SESSION_ERROR, NULL,
@@ -738,7 +797,7 @@ static void tcp_upload_async_work(struct k_work *work)
 		result->packet_size = periodic_result.packet_size;
 
 	} else {
-		ret = tcp_upload(sock, param.duration_ms, &param, result, &data_offset);
+		ret = tcp_upload(sock, zc, param.duration_ms, &param, result, &data_offset);
 		if (ret < 0) {
 			upload_ctx->callback(ZPERF_SESSION_ERROR, NULL,
 					     upload_ctx->user_data);
@@ -749,6 +808,7 @@ static void tcp_upload_async_work(struct k_work *work)
 	upload_ctx->callback(ZPERF_SESSION_FINISHED, result,
 			     upload_ctx->user_data);
 cleanup:
+	zperf_zc_release(sock, zc);
 	zsock_close(sock);
 }
 
