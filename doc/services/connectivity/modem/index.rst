@@ -225,9 +225,13 @@ detaches from the packet domain instead.
 trying the deactivation first. Both act only when ``AT+CGACT?`` reports the context active, and the
 first dial after a detach attaches again (``AT+CGATT=1``).
 
+:kconfig:option:`CONFIG_MODEM_CELLULAR_DETACH_ON_POWER_OFF` detaches
+before the modem is powered off, whether the shutdown script, the power
+key or neither then powers it down.
+
 The detach and attach use ``AT+CGATT`` unless the vendor configuration
 provides its own ``detach`` and ``attach`` scripts. A failed or timed out
-step does not stop the hang-up.
+step does not stop the hang-up or the power-off.
 
 Shutdown
 ---------

@@ -237,7 +237,7 @@ struct modem_cellular_data {
 	bool cmux_bus_opened;
 	/** Step the data session end has reached. */
 	uint8_t end_session_step;
-	/** Set when a suspend arrived while the data session was ending. */
+	/** Set when the data session ends before powering off, rather than on hang-up. */
 	bool end_session_power_off;
 	/** Set when the last AT+CGACT? reported the data call's PDP context active. */
 	bool context_active;
@@ -296,7 +296,8 @@ struct modem_cellular_config_scripts {
 	const struct modem_chat_script *dlci_setup;
 	/**
 	 * Optional script that detaches the modem from the packet domain, ending the data
-	 * session, when a hang-up ends it. NULL uses a common script sending AT+CGATT=0.
+	 * session, when a hang-up or power-off ends it. NULL uses a common script sending
+	 * AT+CGATT=0.
 	 */
 	const struct modem_chat_script *detach;
 	/**
