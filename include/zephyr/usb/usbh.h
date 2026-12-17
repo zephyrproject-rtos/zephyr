@@ -227,6 +227,13 @@ int usbh_disable(struct usbh_context *uhs_ctx);
 bool usbh_device_still_connected(const struct usb_device *udev);
 
 /**
+ * @brief Downstream device bulk I/O failed (likely unplug). Host rescans hub ports.
+ *
+ * Called from xHCI after transaction-error quiesce; must run in thread context.
+ */
+void usbh_device_notify_bulk_transport_error(struct usb_device *udev);
+
+/**
  * @brief Shutdown the USB host support
  *
  * This function completely disables the USB host support.
