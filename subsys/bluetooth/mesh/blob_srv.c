@@ -80,7 +80,13 @@ static uint8_t max_block_size_log(uint16_t mtu_size)
 	return MIN(LOG2(max_block_size), BLOB_BLOCK_SIZE_LOG_MAX);
 }
 
-static inline uint32_t missing_chunks(const struct bt_mesh_blob_block *block)
+static uint32_t max_blob_size(uint16_t mtu_size)
+{
+	return MIN((uint64_t)max_total_blocks(mtu_size) << max_block_size_log(mtu_size),
+		   CONFIG_BT_MESH_BLOB_SIZE_MAX);
+}
+
+static uint32_t missing_chunks(const struct bt_mesh_blob_block *block)
 {
 	return sys_bitmap_count_set(block->missing, sizeof(block->missing) * BITS_PER_BYTE);
 }
@@ -527,8 +533,8 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 
 	xfer_mtu_size = MIN(mtu_size, MTU_SIZE_MAX);
 
-	if (size > CONFIG_BT_MESH_BLOB_SIZE_MAX) {
-		LOG_WRN("Too large");
+	if (size > max_blob_size(xfer_mtu_size)) {
+		LOG_WRN("Too large (%zu, max: %u)", size, max_blob_size(xfer_mtu_size));
 		status = BT_MESH_BLOB_ERR_BLOB_TOO_LARGE;
 		goto rsp;
 	}
