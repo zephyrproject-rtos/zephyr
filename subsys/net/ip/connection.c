@@ -576,6 +576,13 @@ static bool conn_are_endpoints_valid(struct net_pkt *pkt, uint8_t family,
 	bool is_my_src_addr;
 	bool is_same_src_and_dst_addr;
 
+	/* End-points with different ports are always valid. Test the ports
+	 * first, as the source address test below locks each interface.
+	 */
+	if (src_port != dst_port) {
+		return true;
+	}
+
 	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
 		is_my_src_addr = net_ipv4_is_my_addr_raw(ip_hdr->ipv4->src);
 		is_same_src_and_dst_addr = net_ipv4_addr_cmp_raw(
@@ -588,9 +595,7 @@ static bool conn_are_endpoints_valid(struct net_pkt *pkt, uint8_t family,
 		return true;
 	}
 
-	bool is_same_src_and_dst_port = src_port == dst_port;
-	bool are_invalid_endpoints =
-		(is_same_src_and_dst_addr || is_my_src_addr) && is_same_src_and_dst_port;
+	bool are_invalid_endpoints = is_same_src_and_dst_addr || is_my_src_addr;
 
 	return !are_invalid_endpoints;
 }
