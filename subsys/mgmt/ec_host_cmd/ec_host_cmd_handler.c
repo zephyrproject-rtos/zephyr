@@ -10,6 +10,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/mgmt/ec_host_cmd/ec_host_cmd.h>
 #include <zephyr/mgmt/ec_host_cmd/backend.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/iterable_sections.h>
 #include <zephyr/sys/util.h>
 #include <stdio.h>
@@ -71,7 +72,7 @@ static struct ec_host_cmd ec_host_cmd = {
 
 #ifdef CONFIG_EC_HOST_CMD_IN_PROGRESS_STATUS
 /* Indicates that a command has sent EC_HOST_CMD_IN_PROGRESS but hasn't sent a final status */
-static bool cmd_in_progress;
+static atomic_t cmd_in_progress;
 
 /* The final result of the last command that has sent EC_HOST_CMD_IN_PROGRESS */
 static enum ec_host_cmd_status saved_status = EC_HOST_CMD_UNAVAILABLE;
@@ -100,7 +101,7 @@ static uint8_t cal_checksum(const uint8_t *const buffer, const size_t size)
 #ifdef CONFIG_EC_HOST_CMD_IN_PROGRESS_STATUS
 bool ec_host_cmd_send_in_progress_ended(void)
 {
-	return !cmd_in_progress;
+	return !atomic_get(&cmd_in_progress);
 }
 
 enum ec_host_cmd_status ec_host_cmd_send_in_progress_status(void)
@@ -115,11 +116,10 @@ enum ec_host_cmd_status ec_host_cmd_send_in_progress_status(void)
 enum ec_host_cmd_status ec_host_cmd_send_in_progress_continue(ec_host_cmd_in_progress_cb_t cb,
 							      void *user_data)
 {
-	if (cmd_in_progress) {
+	if (!atomic_cas(&cmd_in_progress, 0, 1)) {
 		return EC_HOST_CMD_BUSY;
 	}
 
-	cmd_in_progress = true;
 	cb_in_progress = cb;
 	user_data_in_progress = user_data;
 	saved_status = EC_HOST_CMD_UNAVAILABLE;
@@ -139,7 +139,7 @@ static void handler_in_progress(struct k_work *work)
 		LOG_ERR("HC incorrect IN_PROGRESS callback");
 	}
 	cb_in_progress = NULL;
-	cmd_in_progress = false;
+	atomic_set(&cmd_in_progress, 0);
 }
 #endif /* CONFIG_EC_HOST_CMD_IN_PROGRESS_STATUS */
 
