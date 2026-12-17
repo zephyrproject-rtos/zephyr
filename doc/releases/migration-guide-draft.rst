@@ -1461,6 +1461,13 @@ Networking
   than the configured value. On networks using a nonzero PTP domain number, set
   :kconfig:option:`CONFIG_PTP_DOMAIN_NUMBER` to match the network.
 
+* The :ref:`IEEE 1588 PTP stack <ptp_interface>` now ignores E2E path delay samples outside
+  :kconfig:option:`CONFIG_PTP_MEAN_DELAY_MAX_NS` (10 ms by default; the limit was 1 s) and keeps
+  the last valid mean path delay. At start-up, after a clock step, after a change of the time
+  transmitter or of the receiver port and when a time transmitter comes back after a loss, the clock
+  does not synchronize until a sample is inside the limit. On paths with a longer delay, including
+  the latency of software timestamping, raise the option.
+
 * The ``ZFD_IOCTL_POLL_PREPARE``, ``ZFD_IOCTL_POLL_UPDATE``, and
   ``ZFD_IOCTL_POLL_OFFLOAD`` requests have been deprecated. Implement ``poll_prepare``,
   ``poll_update``, and ``poll_offload`` in :c:struct:`fd_op_vtable` instead. Out-of-tree ioctl
