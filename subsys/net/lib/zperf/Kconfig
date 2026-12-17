@@ -123,6 +123,21 @@ config NET_ZPERF_UDP_GSO_BUF_SIZE
 	  one upload at a time can send several datagrams per call; another
 	  upload that asks for it fails with -EBUSY.
 
+config NET_ZPERF_ZEROCOPY_BUF_COUNT
+	int "Zero-copy send buffers"
+	depends on NET_SOCKETS_ZEROCOPY
+	default 4
+	range 1 64
+	help
+	  Number of buffers that an upload with zero-copy sends fills in
+	  turn, each of NET_ZPERF_MAX_PACKET_SIZE bytes. A buffer is filled
+	  again only after the socket error queue reports the sends from it
+	  complete, so this limits the buffers in use by sends in progress.
+	  Each send in progress takes one of the
+	  NET_SOCKETS_ZEROCOPY_NOTIF_COUNT notifications. There is one set of
+	  buffers, so only one upload at a time can send with zero copy;
+	  another upload that asks for it fails with -EBUSY.
+
 config NET_ZPERF_SERVER
 	bool "zperf server support"
 	select NET_SOCKETS_SERVICE
