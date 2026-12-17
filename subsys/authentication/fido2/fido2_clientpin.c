@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* Required for strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/logging/log.h>
 #include <zephyr/authentication/fido2/fido2_storage.h>
@@ -313,7 +314,7 @@ enum fido2_status fido2_clientpin_cmd_set_pin(uint8_t protocol, const uint8_t *p
 	}
 
 	/* Remove trailng 0s */
-	new_pin_len = strnlen((const char *)padded_pin, FIDO2_PIN_PADDED_SIZE);
+	new_pin_len = strnlen_s((const char *)padded_pin, FIDO2_PIN_PADDED_SIZE);
 	if (new_pin_len < CONFIG_FIDO2_MIN_PIN_LENGTH) {
 		return FIDO2_ERR_PIN_POLICY_VIOLATION;
 	}
@@ -442,7 +443,7 @@ enum fido2_status fido2_clientpin_cmd_change_pin(uint8_t protocol, const uint8_t
 	}
 
 	/* Remove trailng 0s */
-	new_pin_len = strnlen((const char *)padded_pin, FIDO2_PIN_PADDED_SIZE);
+	new_pin_len = strnlen_s((const char *)padded_pin, FIDO2_PIN_PADDED_SIZE);
 	if (new_pin_len < CONFIG_FIDO2_MIN_PIN_LENGTH) {
 		return FIDO2_ERR_PIN_POLICY_VIOLATION;
 	}

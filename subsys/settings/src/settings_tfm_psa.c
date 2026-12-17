@@ -6,6 +6,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <config_tfm.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/kernel.h>
@@ -174,7 +178,7 @@ static int load_entries(void)
 	}
 
 	for (i = 0; i < CONFIG_SETTINGS_TFM_PSA_NUM_ENTRIES; i++) {
-		if (strnlen(entries[i].name, SETTINGS_MAX_NAME_LEN) != 0) {
+		if (strnlen_s(entries[i].name, SETTINGS_MAX_NAME_LEN) != 0) {
 			entries_count++;
 		}
 	}
@@ -211,7 +215,7 @@ static int settings_psa_load(struct settings_store *cs, const struct settings_lo
 	int ret;
 
 	for (i = 0; i < entries_count; i++) {
-		if (strnlen(entries[i].name, SETTINGS_MAX_NAME_LEN) != 0) {
+		if (strnlen_s(entries[i].name, SETTINGS_MAX_NAME_LEN) != 0) {
 			/*
 			 * Pass the key to the settings handler with it's index as an argument,
 			 * to be read during callback function later.

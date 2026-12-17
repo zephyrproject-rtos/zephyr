@@ -5,8 +5,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* for strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <ctype.h>
 #include <errno.h>
@@ -1627,7 +1628,7 @@ int z_cbvprintf_impl(cbprintf_cb __out, void *ctx, const char *fp,
 			size_t len;
 
 			if (precision >= 0) {
-				len = strnlen(bps, precision);
+				len = strnlen_s(bps, precision);
 			} else {
 				len = strlen(bps);
 			}

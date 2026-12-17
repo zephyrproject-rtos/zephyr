@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* For strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/kernel.h>
 #include <stdio.h>
@@ -336,7 +337,7 @@ static int cmd_delete_network(const struct shell *sh, size_t argc, char *argv[])
 		return -EINVAL;
 	}
 
-	if (strnlen(argv[1], WIFI_SSID_MAX_LEN + 1) > WIFI_SSID_MAX_LEN) {
+	if (strnlen_s(argv[1], WIFI_SSID_MAX_LEN + 1) > WIFI_SSID_MAX_LEN) {
 		shell_error(sh, "SSID too long");
 		return -EINVAL;
 	}

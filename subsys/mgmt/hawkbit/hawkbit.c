@@ -9,6 +9,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -294,7 +298,7 @@ static int hawkbit_settings_set(const char *name, size_t len, settings_read_cb r
 #ifdef CONFIG_HAWKBIT_SET_SETTINGS_RUNTIME
 	if (settings_name_steq(name, "server_addr", &next) && !next) {
 		rc = read_cb(cb_arg, &hb_cfg.server_addr, MIN(len, sizeof(hb_cfg.server_addr)));
-		if (strnlen(hb_cfg.server_addr, sizeof(hb_cfg.server_addr)) ==
+		if (strnlen_s(hb_cfg.server_addr, sizeof(hb_cfg.server_addr)) ==
 		    sizeof(hb_cfg.server_addr)) {
 			memset(hb_cfg.server_addr, 0, sizeof(hb_cfg.server_addr));
 			return -EINVAL;
@@ -814,7 +818,7 @@ int hawkbit_set_config(struct hawkbit_runtime_config *config)
 {
 	if (k_sem_take(&probe_sem, HAWKBIT_SET_SERVER_TIMEOUT) == 0) {
 		if (config->server_addr != NULL) {
-			if (strnlen(config->server_addr, sizeof(hb_cfg.server_addr)) ==
+			if (strnlen_s(config->server_addr, sizeof(hb_cfg.server_addr)) ==
 			    sizeof(hb_cfg.server_addr)) {
 				LOG_ERR("%s too long: %s", "hawkbit/server_addr",
 					config->server_addr);
@@ -826,8 +830,9 @@ int hawkbit_set_config(struct hawkbit_runtime_config *config)
 		}
 #ifdef CONFIG_HAWKBIT_USE_DOMAIN_NAME
 		if (config->server_domain != NULL) {
-			if (strnlen(config->server_domain, CONFIG_HAWKBIT_DOMAIN_NAME_MAX_LEN + 1)
-			    > CONFIG_HAWKBIT_DOMAIN_NAME_MAX_LEN) {
+			if (strnlen_s(config->server_domain,
+				      CONFIG_HAWKBIT_DOMAIN_NAME_MAX_LEN + 1) >
+			    CONFIG_HAWKBIT_DOMAIN_NAME_MAX_LEN) {
 				LOG_ERR("%s too long: %s", "hawkbit/server_domain",
 					config->server_domain);
 				return -EINVAL;

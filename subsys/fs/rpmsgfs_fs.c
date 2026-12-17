@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <openamp/rpmsg.h>
 #include <zephyr/fs/rpmsgfs.h>
 #include <zephyr/fs/fs.h>
@@ -155,7 +159,7 @@ static ssize_t rpmsgfs_get_remote_path(const char *absolute_path, const struct f
 {
 	struct rpmsgfs_s *priv = mp->storage_dev;
 	const char *relative_path = absolute_path + mp->mountp_len;
-	size_t relative_path_size = strnlen(relative_path, MAX_PATH_LEN + 1);
+	size_t relative_path_size = strnlen_s(relative_path, MAX_PATH_LEN + 1);
 
 	if (relative_path_size > MAX_PATH_LEN) {
 		return -ENOMEM;
@@ -827,7 +831,7 @@ static int rpmsgfs_mount(struct fs_mount_t *mountp)
 		return -ENOMEM;
 	}
 
-	priv->remote_root_size = strnlen(mountp->fs_data, MAX_PATH_LEN + 1);
+	priv->remote_root_size = strnlen_s(mountp->fs_data, MAX_PATH_LEN + 1);
 	if (priv->remote_root_size > MAX_PATH_LEN) {
 		ret = -ENOMEM;
 		goto _error;

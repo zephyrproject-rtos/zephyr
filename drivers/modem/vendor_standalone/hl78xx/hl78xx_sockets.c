@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* Required for strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 #include <string.h>
 #include <stdlib.h>
 #include <stddef.h>
@@ -2292,7 +2293,7 @@ static int format_ip_and_setup_tls(struct hl78xx_socket_data *socket_data,
 		 * MDM_MAX_HOSTNAME_LEN - 1 bytes and ensure NUL-termination to
 		 * avoid writing past the hostname buffer.
 		 */
-		size_t actual_len = strnlen(ip_str, ip_str_len);
+		size_t actual_len = strnlen_s(ip_str, ip_str_len);
 		size_t copy_len = MIN(actual_len, (size_t)MDM_MAX_HOSTNAME_LEN - 1);
 
 		if (copy_len > 0) {

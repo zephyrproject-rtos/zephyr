@@ -6,6 +6,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/kernel.h>
 #include <ksched.h>
@@ -20,7 +23,7 @@ void run_libc(void)
 	int len;
 
 	len = strlen(const_string);
-	len = strnlen(const_string, len);
+	len = strnlen_s(const_string, len);
 
 	memset(new_string, 0, sizeof(new_string));
 	if (memcmp(const_string, new_string, 0) != 0) {
