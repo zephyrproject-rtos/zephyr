@@ -44,7 +44,8 @@ config MINIMAL_LIBC_TIME
 	select COMMON_LIBC_CTIME
 	default y
 	help
-	  Enable time() and gmtime_r() for the minimal libc.
+	  Enable time() and the time conversion functions for the minimal libc.
+	  gmtime_r() also requires CONFIG_POSIX_C_LANG_SUPPORT_R.
 
 	  In order to make use of the non-reentrant gmtime(), it is necessary
 	  to set CONFIG_MINIMAL_LIBC_NON_REENTRANT_FUNCTIONS=y.

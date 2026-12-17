@@ -12,10 +12,11 @@ config COMMON_LIBC_ASCTIME
 	  common implementation of asctime().
 
 config COMMON_LIBC_ASCTIME_R
-	bool "Thread-safe version of asctime()"
+	bool "Thread-safe version of asctime() [DEPRECATED]"
 	select COMMON_LIBC_ASCTIME
+	select DEPRECATED
 	help
-	  common implementation of asctime_r().
+	  Deprecated. Please use CONFIG_POSIX_C_LANG_SUPPORT_R instead.
 
 config COMMON_LIBC_CTIME
 	bool
@@ -24,10 +25,11 @@ config COMMON_LIBC_CTIME
 	  common implementation of ctime().
 
 config COMMON_LIBC_CTIME_R
-	bool "Thread-safe version of ctime()"
+	bool "Thread-safe version of ctime() [DEPRECATED]"
 	select COMMON_LIBC_CTIME
+	select DEPRECATED
 	help
-	  common implementation of ctime_r().
+	  Deprecated. Please use CONFIG_POSIX_C_LANG_SUPPORT_R instead.
 
 config COMMON_LIBC_GMTIME_R
 	bool
