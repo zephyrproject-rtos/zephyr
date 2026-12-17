@@ -48,6 +48,14 @@
 			label = "LED_STAT";
 		};
 	};
+
+	/* TJA1021, SLP_N on PB2: the transceiver sleeps while SLP_N is low */
+	lin_transceiver: lin-transceiver {
+		compatible = "lin-transceiver-gpio";
+		enable-gpios = <&gpiob 2 GPIO_ACTIVE_HIGH>;
+		max-bitrate = <20000>;
+		#phy-cells = <0>;
+	};
 };
 
 &clk_hse {
@@ -113,5 +121,12 @@ zephyr_udc0: &usb {
 	pinctrl-names = "default";
 	clocks = <&rcc STM32_CLOCK(APB1, 25)>,
 		 <&rcc STM32_SRC_PLL_Q FDCAN_SEL(1)>;
+	status = "okay";
+};
+
+&lin3 {
+	pinctrl-0 = <&usart3_tx_pb10 &usart3_rx_pb11>;
+	pinctrl-names = "default";
+	phys = <&lin_transceiver>;
 	status = "okay";
 };
