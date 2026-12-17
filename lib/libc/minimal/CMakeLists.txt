@@ -7,6 +7,7 @@ set_property(TARGET linker PROPERTY c_library "")
 zephyr_system_include_directories(include)
 
 zephyr_library()
+zephyr_library_include_directories(${ZEPHYR_BASE}/lib/libc/common/source/time)
 
 set(GEN_DIR ${ZEPHYR_BINARY_DIR}/include/generated)
 set(STRERROR_TABLE_H ${GEN_DIR}/libc/minimal/strerror_table.h)
