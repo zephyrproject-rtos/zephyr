@@ -19,15 +19,16 @@ config HEAP_MEM_POOL_ADD_SIZE_ESP_BT
 	default 13312 if SOC_SERIES_ESP32
 	default 33792 if SOC_SERIES_ESP32C3 || SOC_SERIES_ESP32S3
 	default 36864 if SOC_SERIES_ESP32C2
-	default 37888 if SOC_SERIES_ESP32H2
+	default 37888 if SOC_SERIES_ESP32H2 || !ESP32_BT_LE_MSYS_BUF_FROM_HEAP
 	default 25600
 	default 0
 	help
 	  System heap reserved for the Bluetooth controller. The default
 	  covers the default controller configuration, one connection with
-	  legacy advertising. Applications that raise the controller limits
-	  for more connections, advertising sets or extended advertising
-	  need a larger value.
+	  legacy advertising, and includes the MSYS pools when they are
+	  allocated at controller init. Applications that raise the
+	  controller limits for more connections, advertising sets or
+	  extended advertising need a larger value.
 	  On ESP32 each LE connection reserves about 1 KB at controller init
 	  and each BR/EDR link about 1.3 KB. On ESP32-C3 and ESP32-S3 each
 	  activity reserves about 830 bytes. On ESP32-C2, ESP32-C5, ESP32-C6,
@@ -485,11 +486,14 @@ config ESP32_BT_LE_MSYS_2_BLOCK_SIZE
 
 config ESP32_BT_LE_MSYS_BUF_FROM_HEAP
 	bool "Msys mbuf from heap"
-	default y
+	default y if !ESP_WIFI_HEAP_SYSTEM
 	depends on SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6
 	depends on ESP32_BT_LE_MSYS_INIT_IN_CONTROLLER
 	help
 	  Allocate MSYS mbufs from heap instead of mempool when set.
+	  Disabled by default when Wi-Fi buffers use the system heap, so
+	  the pools, about 10.5 KB, are allocated at controller init and
+	  Wi-Fi traffic cannot take the heap that BLE needs for ACL data.
 
 config ESP32_BT_LE_ACL_BUF_COUNT
 	int "ACL buffer count"
