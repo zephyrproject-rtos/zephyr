@@ -152,6 +152,8 @@ struct usbd_midi_data {
 	struct usbd_class_data *class_data;
 	struct k_work rx_work;
 	struct k_work tx_work;
+	/* Set while a buffer is enqueued on the bulk OUT endpoint */
+	atomic_t rx_enqueued;
 	uint8_t tx_queue_buf[MIDI_QUEUE_SIZE];
 	struct ring_buf tx_queue;
 	uint8_t altsetting;
@@ -200,6 +202,7 @@ static int usbd_midi_class_request(struct usbd_class_data *const class_data,
 	}
 	if (USB_EP_DIR_IS_OUT(info->ep)) {
 		usbd_midi2_recv(dev, buf);
+		atomic_clear(&data->rx_enqueued);
 		k_work_submit(&data->rx_work);
 	} else {
 		LOG_HEXDUMP_DBG(buf->data, buf->len, "Tx DATA complete");
@@ -441,9 +444,14 @@ static void usbd_midi_rx_work(struct k_work *work)
 	struct net_buf *buf;
 	int ret;
 
+	if (atomic_set(&data->rx_enqueued, 1) != 0) {
+		return;
+	}
+
 	buf = usbd_midi_buf_alloc(usbd_midi_get_bulk_out(data->class_data));
 	if (buf == NULL) {
 		LOG_WRN("Unable to allocate Rx net_buf");
+		atomic_clear(&data->rx_enqueued);
 		return;
 	}
 
@@ -452,6 +460,7 @@ static void usbd_midi_rx_work(struct k_work *work)
 	if (ret) {
 		LOG_ERR("Failed to enqueue Rx net_buf -> %d", ret);
 		net_buf_unref(buf);
+		atomic_clear(&data->rx_enqueued);
 	}
 }
 
