@@ -1475,13 +1475,23 @@ static int dtls_server_rx(void *ctx, unsigned char *buf, size_t len)
 	msg.msg_controllen = sizeof(cmsg_storage.buf);
 
 	received = zsock_recvmsg(tls_ctx->sock, &msg, ZSOCK_MSG_DONTWAIT);
+	if (received >= 0) {
+		addrlen = msg.msg_namelen;
+		dtls_server_local_addr_from_cmsg(&msg, &local_addr);
+	} else if (errno == EOPNOTSUPP || errno == ENOTSUP) {
+		/* Some offloaded sockets have no recvmsg(). Read the packet
+		 * without its local address, so replies go out with sendto().
+		 */
+		addrlen = sizeof(addr);
+		received = zsock_recvfrom(tls_ctx->sock, buf, len, ZSOCK_MSG_DONTWAIT,
+					  net_sad(&addr), &addrlen);
+	}
+
 	if (received < 0) {
 		NET_ERR("DTLS server RX: failure %d", errno);
 		return MBEDTLS_ERR_NET_RECV_FAILED;
 	}
 
-	addrlen = msg.msg_namelen;
-	dtls_server_local_addr_from_cmsg(&msg, &local_addr);
 	tls_ctx->active_session->dtls_local_addr = local_addr;
 
 	dtls_server_refresh_session_timeout(tls_ctx->active_session);
