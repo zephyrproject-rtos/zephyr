@@ -235,6 +235,9 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 		break;
 	}
 
+	/* Drop the data queued for the previous alternate */
+	ring_buf_reset(&data->tx_queue);
+
 	if (data->ops.ready_cb) {
 		data->ops.ready_cb(dev, ready);
 	}
@@ -244,10 +247,6 @@ static void usbd_midi_class_enable(struct usbd_class_data *const class_data)
 {
 	const struct device *dev = usbd_class_get_private(class_data);
 	struct usbd_midi_data *data = dev->data;
-
-	if (data->altsetting == MIDI2_ALTERNATE && data->ops.ready_cb) {
-		data->ops.ready_cb(dev, true);
-	}
 
 	LOG_DBG("Enable %s", dev->name);
 	k_work_submit(&data->rx_work);
@@ -264,6 +263,10 @@ static void usbd_midi_class_disable(struct usbd_class_data *const class_data)
 
 	LOG_DBG("Disable %s", dev->name);
 	k_work_cancel(&data->rx_work);
+
+	/* The default alternate is active when the host configures the device */
+	data->altsetting = MIDI1_ALTERNATE;
+	ring_buf_reset(&data->tx_queue);
 }
 
 static void usbd_midi_class_suspended(struct usbd_class_data *const class_data)
