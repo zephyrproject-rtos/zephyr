@@ -10,22 +10,23 @@ include:
   - name: ethernet-phy-reset-gpios.yaml
 
 properties:
-  motorcomm,rx-delay-sel:
-    type: int
+  rx-internal-delay-ps:
+    enum: [0, 150, 300, 450, 600, 750, 900, 1050, 1200, 1350, 1500, 1650,
+           1800, 1950, 2100, 2250, 1900, 2050, 2200, 2350, 2500, 2650, 2800,
+           2950, 3100, 3250, 3400, 3550, 3700, 3850, 4000, 4150]
     description: |
-      RGMII RX_CLK delay train configuration, about 150ps per step.
-      See RGMII_Config1 (EXT_0xA003) register for details
-  motorcomm,tx-delay-sel:
-    type: int
+      RGMII RX clock delay of the PHY in picoseconds. For the values from 1900
+      on in the second half of the list, the PHY enables its additional RX
+      clock delay of about 1900 ps, see the Chip_Config (EXT_0xA001) register.
+      The delay is used if the phy-connection-type of the MAC is "rgmii-id" or
+      "rgmii-rxid". The default is 1950.
+  tx-internal-delay-ps:
+    enum: [0, 150, 300, 450, 600, 750, 900, 1050, 1200, 1350, 1500, 1650,
+           1800, 1950, 2100, 2250]
     description: |
-      RGMII TX_CLK delay train configuration, about 150ps per step, used
-      at all link speeds.
-      See RGMII_Config1 (EXT_0xA003) register for details
-  motorcomm,rxc-delay-en:
-    type: boolean
-    description: |
-      Enable the PHY RX_CLK delay of about 2 ns.
-      See Chip_Config (EXT_0xA001) register for details
+      RGMII TX clock delay of the PHY in picoseconds. It is used at all speeds
+      if the phy-connection-type of the MAC is "rgmii-id" or "rgmii-txid". The
+      default is 1950.
   default-speeds:
     default: ["10BASE Half-Duplex", "10BASE Full-Duplex", "100BASE Half-Duplex",
               "100BASE Full-Duplex", "1000BASE Half-Duplex", "1000BASE Full-Duplex"]

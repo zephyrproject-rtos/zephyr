@@ -117,8 +117,7 @@
 	phy: ethernet-phy@0 {
 		compatible = "motorcomm,yt8531";
 		reg = <0>;
-		motorcomm,rxc-delay-en;
-		motorcomm,tx-delay-sel = <13>;
+		rx-internal-delay-ps = <1900>;
 	};
 };
 

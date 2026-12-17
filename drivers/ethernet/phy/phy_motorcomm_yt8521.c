@@ -69,6 +69,8 @@ LOG_MODULE_REGISTER(phy_motorcomm_yt85xx, CONFIG_PHY_LOG_LEVEL);
 #define YT8521_RC1R_RX_DELAY_MASK GENMASK(13, 10)
 #define YT8521_RC1R_TX_DELAY_MASK GENMASK(3, 0)
 #define YT8521_RC1R_FE_TX_DELAY_MASK GENMASK(7, 4)
+/* Number of settings of the delay trains */
+#define YT8521_RC1R_DELAY_SELS 16U
 
 #define YTPHY_WOL_CONFIG_REG 0xA00A
 #define YTPHY_WCR_ENABLE     BIT(3)
@@ -84,6 +86,7 @@ struct mc_ytphy_config {
 	uint8_t rx_delay_sel;
 	uint8_t tx_delay_sel;
 	bool rxc_delay_en;
+	uint8_t conn_type;
 	enum phy_link_speed default_speeds;
 #if ANY_RESET_GPIO
 	const struct gpio_dt_spec reset_gpio;
@@ -240,26 +243,64 @@ finalize_reset:
 	return ret;
 }
 
-static int mc_ytphy_cfg_clock_delay(const struct device *dev)
+static int mc_ytphy_cfg_clock_delay(const struct device *dev, uint8_t conn_type)
 {
 	const struct mc_ytphy_config *const cfg = dev->config;
+	uint8_t rx_delay_sel = 0;
+	uint8_t tx_delay_sel = 0;
+	bool rxc_delay_en = false;
 	uint16_t mask, val = 0;
 	int ret;
 
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		/* Keep the delays from the strapping */
+		return 0;
+	}
+
+	if (phy_conn_type_has_rx_delay(conn_type)) {
+		rx_delay_sel = cfg->rx_delay_sel;
+		rxc_delay_en = cfg->rxc_delay_en;
+	}
+
+	if (phy_conn_type_has_tx_delay(conn_type)) {
+		tx_delay_sel = cfg->tx_delay_sel;
+	}
+
 	ret = mc_ytphy_modify_ext(dev, YT8521_CHIP_CONFIG_REG, YT8521_CCR_RXC_DLY_EN,
-				  cfg->rxc_delay_en ? YT8521_CCR_RXC_DLY_EN : 0);
+				  rxc_delay_en ? YT8521_CCR_RXC_DLY_EN : 0);
 	if (ret) {
 		return ret;
 	}
 
+	/* The TX delay is the same at all speeds */
 	mask = YT8521_RC1R_RX_DELAY_MASK | YT8521_RC1R_TX_DELAY_MASK | YT8521_RC1R_FE_TX_DELAY_MASK;
 
-	val |= FIELD_PREP(YT8521_RC1R_RX_DELAY_MASK, cfg->rx_delay_sel);
-	val |= FIELD_PREP(YT8521_RC1R_TX_DELAY_MASK, cfg->tx_delay_sel);
-	val |= FIELD_PREP(YT8521_RC1R_FE_TX_DELAY_MASK, cfg->tx_delay_sel);
+	val |= FIELD_PREP(YT8521_RC1R_RX_DELAY_MASK, rx_delay_sel);
+	val |= FIELD_PREP(YT8521_RC1R_TX_DELAY_MASK, tx_delay_sel);
+	val |= FIELD_PREP(YT8521_RC1R_FE_TX_DELAY_MASK, tx_delay_sel);
 
 	return mc_ytphy_modify_ext(dev, YT8521_RGMII_CONFIG1_REG, mask, val);
 }
+
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+static int mc_ytphy_set_conn_type(const struct device *dev, uint8_t conn_type)
+{
+	DEVICE_DT_ASSUME_ANY(dev, motorcomm_yt8521, motorcomm_yt8531);
+
+	struct mc_ytphy_data *const data = dev->data;
+	int ret;
+
+	if (!phy_conn_type_is_rgmii(conn_type)) {
+		return -ENOTSUP;
+	}
+
+	k_sem_take(&data->sem, K_FOREVER);
+	ret = mc_ytphy_cfg_clock_delay(dev, conn_type);
+	k_sem_give(&data->sem);
+
+	return ret;
+}
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 
 static int mc_ytphy_resume(const struct device *dev)
 {
@@ -624,8 +665,8 @@ static int mc_ytphy_init(const struct device *dev)
 		return -EIO;
 	}
 
-	/* Enable clock delay */
-	mc_ytphy_cfg_clock_delay(dev);
+	/* Configure the RGMII clock delays */
+	mc_ytphy_cfg_clock_delay(dev, config->conn_type);
 
 	mc_ytphy_resume(dev);
 
@@ -664,6 +705,9 @@ static DEVICE_API(ethphy, mc_ytphy_driver_api) = {
 	.cfg_link = mc_ytphy_cfg_link,
 	.read = mc_ytphy_read,
 	.write = mc_ytphy_write,
+#if defined(CONFIG_ETH_PHY_API_CONN_TYPE)
+	.set_conn_type = mc_ytphy_set_conn_type,
+#endif /* CONFIG_ETH_PHY_API_CONN_TYPE */
 };
 
 #if ANY_RESET_GPIO
@@ -673,13 +717,20 @@ static DEVICE_API(ethphy, mc_ytphy_driver_api) = {
 #define MC_YTPHY_RESET_GPIO(n)
 #endif
 
+/*
+ * The delays are the index of the delay in the enum of the binding, 13 is 1950 ps.
+ * The second half of the RX delays also enables the additional RX delay of the PHY.
+ */
+#define MC_YTPHY_RX_DELAY_IDX(n) DT_INST_ENUM_IDX_OR(n, rx_internal_delay_ps, 13)
+
 #define MC_YTPHY_CONFIG(n)                                                                         \
 	static const struct mc_ytphy_config mc_ytphy_config_##n = {                                \
 		.phy_addr = DT_INST_REG_ADDR(n),                                                   \
 		.mdio = DEVICE_DT_GET(DT_INST_BUS(n)),                                             \
-		.rx_delay_sel = DT_INST_PROP_OR(n, motorcomm_rx_delay_sel, 0),                     \
-		.tx_delay_sel = DT_INST_PROP_OR(n, motorcomm_tx_delay_sel, 0),                     \
-		.rxc_delay_en = DT_INST_PROP(n, motorcomm_rxc_delay_en),                           \
+		.rx_delay_sel = MC_YTPHY_RX_DELAY_IDX(n) % YT8521_RC1R_DELAY_SELS,                 \
+		.rxc_delay_en = MC_YTPHY_RX_DELAY_IDX(n) >= YT8521_RC1R_DELAY_SELS,                \
+		.tx_delay_sel = DT_INST_ENUM_IDX_OR(n, tx_internal_delay_ps, 13),                  \
+		.conn_type = ETH_PHY_DT_INST_CONN_TYPE(n, PHY_CONN_TYPE_UNKNOWN),                  \
 		.default_speeds = PHY_INST_GENERATE_DEFAULT_SPEEDS(n),                             \
 		MC_YTPHY_RESET_GPIO(n)                                                             \
 	};
