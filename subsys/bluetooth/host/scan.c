@@ -46,6 +46,11 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(bt_scan);
 
+/* Length of the channel index that an HCI device with the adv-report-chan-idx extension appends to
+ * advertising reports of legacy advertising PDUs
+ */
+#define ADV_REPORT_CHAN_IDX_LEN 1U
+
 struct scanner_state {
 	ATOMIC_DEFINE(scan_flags, BT_LE_SCAN_USER_NUM_FLAGS);
 	struct bt_le_scan_param explicit_scan_param;
@@ -1000,23 +1005,26 @@ void bt_hci_le_adv_ext_report(struct net_buf *buf)
 			 */
 			create_ext_adv_info(evt, &scan_info, &direct_addr);
 
-#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
-			if (buf->len < evt->length + sizeof(scan_info.chan_idx)) {
-				LOG_ERR("Unexpected end of buffer");
-				break;
-			}
+			if (bt_drv_ext_adv_report_chan_idx()) {
+				/* The channel index follows Data */
+				if (buf->len < (uint16_t)evt->length + ADV_REPORT_CHAN_IDX_LEN) {
+					LOG_ERR("Unexpected end of buffer");
+					break;
+				}
 
-			scan_info.chan_idx = buf->data[evt->length];
+#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
+				scan_info.chan_idx = buf->data[evt->length];
 #endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
+			}
 
 			le_adv_recv(&evt->addr, &scan_info, &buf->b, evt->length);
 
-#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
-			net_buf_pull(buf, evt->length + sizeof(scan_info.chan_idx));
-			continue;
-#else /* !CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
+			if (bt_drv_ext_adv_report_chan_idx()) {
+				net_buf_pull(buf, (size_t)evt->length + ADV_REPORT_CHAN_IDX_LEN);
+				continue;
+			}
+
 			goto cont;
-#endif /* !CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
 		}
 
 		is_new_advertiser = reassembling_advertiser.state == FRAG_ADV_INACTIVE ||
@@ -1884,11 +1892,12 @@ void bt_hci_le_adv_report(struct net_buf *buf)
 
 		evt = net_buf_pull_mem(buf, sizeof(*evt));
 
-		evt_len_expected = (uint16_t)(evt->length + sizeof(adv_info.rssi));
+		evt_len_expected = (uint16_t)evt->length + sizeof(adv_info.rssi);
 
-#if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
-		evt_len_expected += (uint16_t)sizeof(adv_info.chan_idx);
-#endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
+		if (bt_drv_ext_adv_report_chan_idx()) {
+			/* The channel index follows RSSI */
+			evt_len_expected += ADV_REPORT_CHAN_IDX_LEN;
+		}
 
 		if (buf->len < evt_len_expected) {
 			LOG_ERR("Unexpected end of buffer");
@@ -1901,7 +1910,9 @@ void bt_hci_le_adv_report(struct net_buf *buf)
 		create_legacy_adv_info(evt->evt_type, evt->data[evt->length], &adv_info);
 
 #if defined(CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX)
-		adv_info.chan_idx = evt->data[evt->length + 1U];
+		if (bt_drv_ext_adv_report_chan_idx()) {
+			adv_info.chan_idx = evt->data[evt->length + sizeof(adv_info.rssi)];
+		}
 #endif /* CONFIG_BT_HCI_ADV_REPORT_CHAN_IDX */
 
 		le_adv_recv(&evt->addr, &adv_info, &buf->b, evt->length);
