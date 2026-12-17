@@ -35,6 +35,10 @@
 #include "lsm6dsk320x.h"
 #endif
 
+#if DT_HAS_COMPAT_STATUS_OKAY(st_ism6hgk256x)
+#include "ism6hgk256x.h"
+#endif
+
 LOG_MODULE_REGISTER(LSM6DSVXXX, CONFIG_SENSOR_LOG_LEVEL);
 
 static int lsm6dsvxxx_accel_config(const struct device *dev,
@@ -533,7 +537,7 @@ static int lsm6dsvxxx_pm_action(const struct device *dev, enum pm_device_action 
 #define LSM6DSVXXX_CONFIG_COMMON(inst, prefix)					\
 	.chip_api = &prefix##_chip_api,						\
 	.accel_bit_shift = prefix##_accel_bit_shift,				\
-	.temp_sensitivity = DT_NODE_HAS_COMPAT(DT_DRV_INST(inst), st_lsm6dsk320x) ? 256 : 355, \
+	.temp_sensitivity = (DT_NODE_HAS_COMPAT(DT_DRV_INST(inst), st_lsm6dsk320x) || DT_NODE_HAS_COMPAT(DT_DRV_INST(inst), st_ism6hgk256x)) ? 256 : 355, \
 	.accel_scaler = prefix##_accel_scaler,					\
 	.accel_odr = DT_INST_PROP(inst, accel_odr),				\
 	IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, accel_hg_odr),			\
@@ -698,5 +702,9 @@ DT_INST_FOREACH_STATUS_OKAY_VARGS(LSM6DSVXXX_DEFINE, DT_DRV_COMPAT)
 #undef DT_DRV_COMPAT
 
 #define DT_DRV_COMPAT st_lsm6dsk320x
+DT_INST_FOREACH_STATUS_OKAY_VARGS(LSM6DSVXXX_DEFINE, DT_DRV_COMPAT)
+#undef DT_DRV_COMPAT
+
+#define DT_DRV_COMPAT st_ism6hgk256x
 DT_INST_FOREACH_STATUS_OKAY_VARGS(LSM6DSVXXX_DEFINE, DT_DRV_COMPAT)
 #undef DT_DRV_COMPAT

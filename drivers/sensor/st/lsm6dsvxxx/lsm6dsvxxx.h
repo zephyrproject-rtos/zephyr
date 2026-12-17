@@ -28,7 +28,8 @@
 	(DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lsm6dsv320x, bus) ||\
 	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lsm6dsv80x, bus)  ||\
 	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_ism6hg256x, bus) ||\
-	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lsm6dsk320x, bus))
+	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lsm6dsk320x, bus) ||\
+	 DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_ism6hgk256x, bus))
 
 #if DT_HAS_COMPAT_STATUS_OKAY(st_lsm6dsv320x)
 #include "lsm6dsv320x_reg.h"
@@ -48,6 +49,11 @@
 #if DT_HAS_COMPAT_STATUS_OKAY(st_lsm6dsk320x)
 #include "lsm6dsk320x_reg.h"
 #include <zephyr/dt-bindings/sensor/lsm6dsk320x.h>
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(st_ism6hgk256x)
+#include "ism6hgk256x_reg.h"
+#include <zephyr/dt-bindings/sensor/ism6hgk256x.h>
 #endif
 
 #if LSM6DSVXXX_ANY_INST_ON_BUS_STATUS_OKAY(i2c)
