@@ -18,6 +18,8 @@ LOG_MODULE_REGISTER(net_sock, CONFIG_NET_SOCKETS_LOG_LEVEL);
 
 #include "sockets_internal.h"
 
+struct k_spinlock zsock_flag_lock;
+
 #define VTABLE_CALL(fn, sock, ...)			     \
 	({						     \
 		const struct socket_op_vtable *vtable;	     \
