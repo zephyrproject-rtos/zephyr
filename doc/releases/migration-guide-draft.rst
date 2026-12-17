@@ -1177,6 +1177,13 @@ Serial
   :kconfig:option:`DT_HAS_INFINEON_UART_ENABLED` must use
   :kconfig:option:`DT_HAS_INFINEON_SCB_UART_ENABLED` instead.
 
+* The ns16550 driver now takes each node's FIFO size from the ``fifo-size`` devicetree property,
+  16 by default, instead of from the UART variant.
+  :kconfig:option:`CONFIG_UART_NS16550_VARIANT_NS16750` and
+  :kconfig:option:`CONFIG_UART_NS16550_VARIANT_NS16950` no longer make it 64 or 128. A board that
+  selects one of them must set ``fifo-size = <64>`` or ``<128>`` on its UART nodes, as the in-tree
+  Intel and Cyclone V boards now do. (:github:`127279`)
+
 SPI
 ===
 

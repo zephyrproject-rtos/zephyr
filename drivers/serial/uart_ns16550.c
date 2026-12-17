@@ -356,6 +356,7 @@ struct uart_ns16550_dev_config {
 	uint32_t pcp;
 #endif
 	uint8_t reg_interval;
+	uint8_t fifo_size;
 #if DT_ANY_INST_ON_BUS_STATUS_OKAY(pcie)
 	struct pcie_dev *pcie;
 #endif
@@ -820,13 +821,7 @@ static int ns16550_configure(const struct device *dev, const struct uart_config 
 #endif /* CONFIG_UART_NS16550_VARIANT_NS16450 */
 
 	if ((ns16550_inbyte(dev_cfg, IIR(dev)) & IIR_FE) == IIR_FE) {
-#ifdef CONFIG_UART_NS16550_VARIANT_NS16750
-		dev_data->fifo_size = 64;
-#elif defined(CONFIG_UART_NS16550_VARIANT_NS16950)
-		dev_data->fifo_size = 128;
-#else
-		dev_data->fifo_size = 16;
-#endif
+		dev_data->fifo_size = dev_cfg->fifo_size;
 	} else {
 		dev_data->fifo_size = 1;
 	}
@@ -2227,6 +2222,7 @@ static DEVICE_API(uart, uart_ns16550_driver_api) = {
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(n, pcp),                            \
 			(.pcp = DT_INST_PROP_OR(n, pcp, 0),))                        \
 		.reg_interval = (1 << DT_INST_PROP(n, reg_shift)),                   \
+		.fifo_size = DT_INST_PROP(n, fifo_size),                             \
 		IF_ENABLED(CONFIG_PINCTRL,                                           \
 			(.pincfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),))              \
 		IF_ENABLED(DT_INST_NODE_HAS_PROP(n, resets),                         \
