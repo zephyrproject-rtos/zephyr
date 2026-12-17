@@ -32,3 +32,21 @@ static inline int z_vrfy_dac_write_value(const struct device *dev,
 				      value);
 }
 #include <zephyr/syscalls/dac_write_value_mrsh.c>
+
+static inline int z_vrfy_dac_read_value(const struct device *dev, uint8_t channel, uint32_t *value)
+{
+	uint32_t val;
+	int ret;
+
+	/* read_value is optional, the implementation returns -ENOSYS if absent */
+	K_OOPS(K_SYSCALL_OBJ(dev, K_OBJ_DRIVER_DAC));
+	K_OOPS(K_SYSCALL_MEMORY_WRITE(value, sizeof(*value)));
+
+	ret = z_impl_dac_read_value(dev, channel, &val);
+	if (ret == 0) {
+		K_OOPS(k_usermode_to_copy(value, &val, sizeof(val)));
+	}
+
+	return ret;
+}
+#include <zephyr/syscalls/dac_read_value_mrsh.c>
