@@ -81,6 +81,7 @@ config HTTP_CLIENT_MULTIPROTOCOL
 	bool "Multiprotocol HTTP client API [EXPERIMENTAL]"
 	select HTTP_PARSER
 	select EXPERIMENTAL
+	select POSIX_C_LIB_EXT # strcasecmp(), strncasecmp()
 	help
 	  HTTP client API designed to carry HTTP/1.1, HTTP/2 and HTTP/3 over
 	  pluggable transports. Only HTTP/2 is implemented so far.
@@ -226,6 +227,7 @@ menuconfig HTTP_SERVER
 	select ZVFS_EVENTFD
 	imply NET_IPV4_MAPPING_TO_IPV6 if NET_IPV4 && NET_IPV6
 	imply NET_CONTEXT_LINGER if NET_TCP
+	select POSIX_C_LIB_EXT # strcasecmp(), strncasecmp(), strnlen()
 	help
 	  HTTP1, HTTP2 and HTTP3 server support.
 

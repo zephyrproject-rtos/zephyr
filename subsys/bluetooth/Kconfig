@@ -418,6 +418,7 @@ config BT_SHELL
 	select GETOPT_LONG
 	select BT_PRIVATE_SHELL
 	select BT_TICKER_NEXT_SLOT_GET if BT_LL_SW_SPLIT
+	imply POSIX_C_LIB_EXT # strncasecmp()
 	help
 	  Activate shell module that provides Bluetooth commands to the
 	  console.
