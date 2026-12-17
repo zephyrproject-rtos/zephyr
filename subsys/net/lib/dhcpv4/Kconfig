@@ -38,15 +38,12 @@ config NET_DHCPV4_OPTION_CALLBACKS
 config NET_DHCPV4_MAX_REQUESTED_OPTIONS
 	int "Maximum number of requested options"
 	depends on NET_DHCPV4_OPTION_CALLBACKS
-	default 10
-	range 3 254 if NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED
-	range 3 $(UINT8_MAX)
+	default 7
+	range 0 $(UINT8_MAX)
 	help
-	  Maximum number of requested options that can be added to the
-	  DHCPv4 request message. The options are added using the
-	  net_dhcpv4_add_option_callback() API. The limit is one lower
-	  with NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED, which adds option 108
-	  to the list.
+	  Maximum number of options that can be added to the DHCPv4 request
+	  message using the net_dhcpv4_add_option_callback() API, in addition
+	  to the options always requested by the network stack.
 
 config NET_DHCPV4_OPTION_CALLBACKS_VENDOR_SPECIFIC
 	bool "Encapsulated vendor specific option callbacks"
