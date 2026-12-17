@@ -15,6 +15,9 @@
 
 #include <zephyr/irq.h>
 #include <zephyr/logging/log.h>
+
+#include <esp_private/esp_clk_utils.h>
+
 LOG_MODULE_DECLARE(clock_control, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
 #if defined(CONFIG_SOC_SERIES_ESP32P4)
@@ -390,7 +393,12 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 	}
 #endif
 
+	/* Enter the MSPI speed mode for XTAL, which the switch may pass through */
+	esp_clk_utils_mspi_speed_mode_sync_before_cpu_freq_switching(cpu_cfg->xtal_freq,
+								     cpu_cfg->xtal_freq);
 	rtc_clk_cpu_freq_set_config(&new_config);
+	esp_clk_utils_mspi_speed_mode_sync_after_cpu_freq_switching(new_config.source_freq_mhz,
+								    new_config.freq_mhz);
 
 	esp_cpu_set_cycle_count((uint64_t)esp_cpu_get_cycle_count() * cpu_cfg->cpu_freq /
 				old_config.freq_mhz);
