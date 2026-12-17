@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - logging
+    - log_backend
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+  integration_platforms:
+    - native_sim
+
+tests:
+  logging.backend.ram.retention:
+    extra_configs:
+      - CONFIG_LOG_MODE_DEFERRED=y
+  logging.backend.ram.retention.immediate:
+    extra_configs:
+      - CONFIG_LOG_MODE_IMMEDIATE=y
