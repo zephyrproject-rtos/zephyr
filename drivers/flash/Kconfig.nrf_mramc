@@ -23,6 +23,17 @@ if !TRUSTED_EXECUTION_NONSECURE
 
 rsource "Kconfig.nrf_radio_sync"
 
+config NRF_MRAMC_SYNC_WORDS_PER_WINDOW
+	int "Maximum MRAM words processed per radio sync execution window"
+	default 4
+	range 1 32
+	depends on !SOC_FLASH_NRF_RADIO_SYNC_NONE
+	help
+	  Maximum number of 16-byte MRAM word write or erase attempts executed
+	  within a single radio synchronization execution window. Larger values
+	  reduce synchronization overhead for bulk operations at the cost of
+	  longer execution windows.
+
 endif
 
 config NRF_MRAMC_REGION_ADDRESS_RESOLUTION
