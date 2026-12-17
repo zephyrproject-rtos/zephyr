@@ -69,6 +69,9 @@ tests:
       - frdm_mcxn947/mcxn947/cpu0
       - it51xxx_evb/it51526aw
       - kit_psc3m6_eval
+      - lp_mspm0g3507
+      - lp_mspm0g3519
+      - lp_mspm0l2228
       - max32655evkit/max32655/m4
       - max32662evkit
       - max32666evkit/max32666/cpu0
