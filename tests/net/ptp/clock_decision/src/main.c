@@ -543,6 +543,8 @@ ZTEST(ptp_clock_decision, test_same_transmitter_reappearing_does_not_report_tt_d
 	ptp_clock_handle_state_decision_evt();
 
 	assert_single_event(&port, PTP_EVT_RS_TIME_RECEIVER);
+	clock_current_ds_mut()->mean_delay = 0xBBBB;
+	servo_reset_calls = 0;
 
 	map_port(&port, PTP_PS_LISTENING, NULL);
 	ptp_clock_state_decision_req();
@@ -551,6 +553,9 @@ ZTEST(ptp_clock_decision, test_same_transmitter_reappearing_does_not_report_tt_d
 	zassert_is_null(ptp_clock_best_time_transmitter(),
 			"best transmitter should disappear during source loss");
 	assert_single_event(&port, PTP_EVT_NONE);
+	zassert_equal(ptp_clock_current_ds()->mean_delay, 0xBBBB,
+		      "source loss alone should not change the path state");
+	zassert_equal(servo_reset_calls, 0, "source loss should keep the PHC rate for holdover");
 
 	init_foreign(&foreign_reappeared, &port, make_foreign_desc(0x57, 8, 120, 100, 6),
 		     &msg_reappeared);
@@ -562,6 +567,77 @@ ZTEST(ptp_clock_decision, test_same_transmitter_reappearing_does_not_report_tt_d
 	zassert_equal(ptp_clock_best_time_transmitter(), &foreign_reappeared,
 		      "reappeared transmitter should be selected");
 	assert_single_event(&port, PTP_EVT_RS_TIME_RECEIVER);
+	/* The path can have changed during the loss */
+	zassert_equal(ptp_clock_current_ds()->mean_delay, 0,
+		      "the mean delay from before the loss should be forgotten");
+	zassert_equal(servo_reset_calls, 1, "the servo should start again");
+	zassert_equal(last_rate_scaled_ppm, 0, "the servo should start at the nominal rate");
+}
+
+ZTEST(ptp_clock_decision, test_unchanged_selection_keeps_path_state)
+{
+	struct ptp_port port;
+	struct ptp_foreign_tt_clock foreign;
+	struct ptp_msg msg;
+
+	init_announce_msg(&msg, 0x86, 111, 112, 6, 44, 0x5A);
+	init_port(&port, 0x48, 1);
+	init_foreign(&foreign, &port, make_foreign_desc(0x5D, 8, 120, 100, 6), &msg);
+	map_port(&port, PTP_PS_TIME_RECEIVER, &foreign);
+
+	ptp_clock_state_decision_req();
+	ptp_clock_handle_state_decision_evt();
+
+	clock_current_ds_mut()->mean_delay = 0xBBBB;
+	servo_reset_calls = 0;
+	map_port(&port, PTP_PS_TIME_RECEIVER, &foreign);
+
+	/* State decisions also run with no change of the selection */
+	ptp_clock_state_decision_req();
+	ptp_clock_handle_state_decision_evt();
+
+	assert_single_event(&port, PTP_EVT_RS_TIME_RECEIVER);
+	zassert_equal(ptp_clock_current_ds()->mean_delay, 0xBBBB,
+		      "the same path should keep its mean delay");
+	zassert_equal(servo_reset_calls, 0, "the same path should keep the servo state");
+}
+
+ZTEST(ptp_clock_decision, test_port_fault_with_no_decision_resets_path_state)
+{
+	struct ptp_port port;
+	struct ptp_foreign_tt_clock foreign_initial;
+	struct ptp_foreign_tt_clock foreign_back;
+	struct ptp_msg msg_initial;
+	struct ptp_msg msg_back;
+
+	init_announce_msg(&msg_initial, 0x87, 111, 112, 6, 44, 0x5A);
+	init_announce_msg(&msg_back, 0x87, 111, 112, 6, 44, 0x5A);
+	init_port(&port, 0x49, 1);
+	init_foreign(&foreign_initial, &port, make_foreign_desc(0x5E, 8, 120, 100, 6),
+		     &msg_initial);
+	map_port(&port, PTP_PS_TIME_RECEIVER, &foreign_initial);
+
+	ptp_clock_state_decision_req();
+	ptp_clock_handle_state_decision_evt();
+
+	clock_current_ds_mut()->mean_delay = 0xBBBB;
+	servo_reset_calls = 0;
+
+	/* A fault of the port takes it to LISTENING with no state decision, and
+	 * the same time transmitter is then selected again.
+	 */
+	port.port_ds.state = PTP_PS_LISTENING;
+	init_foreign(&foreign_back, &port, make_foreign_desc(0x5E, 8, 120, 100, 6), &msg_back);
+	map_port(&port, PTP_PS_TIME_RECEIVER, &foreign_back);
+
+	ptp_clock_state_decision_req();
+	ptp_clock_handle_state_decision_evt();
+
+	assert_single_event(&port, PTP_EVT_RS_TIME_RECEIVER);
+	zassert_equal(ptp_clock_current_ds()->mean_delay, 0,
+		      "the mean delay from before the fault should be forgotten");
+	zassert_equal(servo_reset_calls, 1, "the servo should start again");
+	zassert_equal(last_rate_scaled_ppm, 0, "the servo should start at the nominal rate");
 }
 
 ZTEST(ptp_clock_decision, test_local_grandmaster_does_not_replace_selected_transmitter)
@@ -630,6 +706,8 @@ ZTEST(ptp_clock_decision, test_different_transmitter_reports_tt_diff)
 	map_port(&passive_port, PTP_PS_PASSIVE, NULL);
 	init_foreign(&foreign_new, &port, make_foreign_desc(0x59, 9, 120, 100, 6), &msg_new);
 	map_port(&port, PTP_PS_TIME_RECEIVER, &foreign_new);
+	clock_current_ds_mut()->mean_delay = 0xBBBB;
+	servo_reset_calls = 0;
 
 	ptp_clock_state_decision_req();
 	ptp_clock_handle_state_decision_evt();
@@ -638,6 +716,50 @@ ZTEST(ptp_clock_decision, test_different_transmitter_reports_tt_diff)
 		      "new transmitter should be selected");
 	assert_single_event_with_tt_diff(&port, PTP_EVT_RS_TIME_RECEIVER, true);
 	assert_single_event(&passive_port, PTP_EVT_RS_PASSIVE);
+	zassert_equal(ptp_clock_current_ds()->mean_delay, 0,
+		      "the mean delay of the previous path should be forgotten");
+	zassert_equal(servo_reset_calls, 1, "the servo should start again");
+	zassert_equal(last_rate_scaled_ppm, 0, "the servo should start at the nominal rate");
+}
+
+ZTEST(ptp_clock_decision, test_same_transmitter_on_other_port_reports_tt_diff)
+{
+	struct ptp_port port_a;
+	struct ptp_port port_b;
+	struct ptp_foreign_tt_clock foreign_on_a;
+	struct ptp_foreign_tt_clock foreign_on_b;
+	struct ptp_msg msg_on_a;
+	struct ptp_msg msg_on_b;
+
+	init_announce_msg(&msg_on_a, 0x85, 111, 112, 6, 44, 0x5A);
+	init_announce_msg(&msg_on_b, 0x85, 111, 112, 6, 44, 0x5A);
+	init_port(&port_a, 0x47, 1);
+	init_port(&port_b, 0x47, 2);
+	init_foreign(&foreign_on_a, &port_a, make_foreign_desc(0x5C, 8, 120, 100, 6), &msg_on_a);
+	map_port(&port_a, PTP_PS_TIME_RECEIVER, &foreign_on_a);
+	map_port(&port_b, PTP_PS_LISTENING, NULL);
+
+	ptp_clock_state_decision_req();
+	ptp_clock_handle_state_decision_evt();
+
+	assert_single_event(&port_a, PTP_EVT_RS_TIME_RECEIVER);
+
+	/* The same time transmitter, now received on the other port: another path */
+	init_foreign(&foreign_on_b, &port_b, make_foreign_desc(0x5C, 8, 120, 100, 6), &msg_on_b);
+	map_port(&port_a, PTP_PS_LISTENING, NULL);
+	map_port(&port_b, PTP_PS_TIME_RECEIVER, &foreign_on_b);
+	clock_current_ds_mut()->mean_delay = 0xBBBB;
+	servo_reset_calls = 0;
+
+	ptp_clock_state_decision_req();
+	ptp_clock_handle_state_decision_evt();
+
+	zassert_equal(ptp_clock_best_time_transmitter(), &foreign_on_b,
+		      "the time transmitter on the other port should be selected");
+	assert_single_event_with_tt_diff(&port_b, PTP_EVT_RS_TIME_RECEIVER, true);
+	zassert_equal(ptp_clock_current_ds()->mean_delay, 0,
+		      "the mean delay of the path through the first port should be forgotten");
+	zassert_equal(servo_reset_calls, 1, "the servo should start again");
 }
 
 ZTEST(ptp_clock_decision, test_getters_reflect_selected_best)
