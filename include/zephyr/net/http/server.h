@@ -551,6 +551,11 @@ struct http_client_ctx {
 	 */
 	struct k_work_delayable inactivity_timer;
 
+	/** Time that the server waited in sends for the answer to the data
+	 *  that the client sent last, in ticks.
+	 */
+	int64_t send_wait_ticks;
+
 	/** Websocket security key. */
 	IF_ENABLED(CONFIG_WEBSOCKET, (uint8_t ws_sec_key[HTTP_SERVER_WS_MAX_SEC_KEY_LEN]));
 

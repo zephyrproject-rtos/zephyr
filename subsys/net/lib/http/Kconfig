@@ -435,6 +435,30 @@ config HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT
 	  connection; without it, the connection stays until its queued data is
 	  sent.
 
+config HTTP_SERVER_RESPONSE_SEND_TIMEOUT
+	int "Time limit to send a response to a client (seconds)"
+	default 0
+	range 0 3600
+	help
+	  The server thread sends a response with blocking sends. While a
+	  client takes its data slowly, the thread waits, and no other client
+	  gets an answer. This option limits the time that the server waits in
+	  sends for the answer to one batch of data that it received from a
+	  client. Pipelined HTTP/1 requests and HTTP/2 frames that come in one
+	  batch share the limit. Only the time inside the send calls is
+	  counted, with the TLS encryption and the work of the network stack
+	  in these calls. The time of resource callbacks and file reads is not
+	  counted. When the limit is reached, the next send fails, and the
+	  server drops the connection as after a send timeout. With
+	  NET_CONTEXT_LINGER, the drop resets the TCP connection. A send that
+	  has started can still wait for the send timeout of the socket (see
+	  HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT).
+	  The server cannot tell a client that reads slowly from a slow link.
+	  Thus the server also drops a response that needs more time than the
+	  limit to go out on a slow link. Set a limit, for example 30 seconds,
+	  for a server that untrusted clients can reach. HTTP/3 streams do not
+	  use this limit. 0 means no limit.
+
 config HTTP_SERVER_WEBSOCKET
 	bool "Allow upgrading to Websocket connection"
 	select PSA_WANT_ALG_SHA_1
