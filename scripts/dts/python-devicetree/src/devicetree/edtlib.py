@@ -550,8 +550,8 @@ class Binding:
 
         for key, val in raw.items():
             if (key.endswith("-cells")
-                and not isinstance(val, list)
-                or not all(isinstance(elem, str) for elem in val)):
+                and (not isinstance(val, list)
+                     or not all(isinstance(elem, str) for elem in val))):
                 _err(f"malformed '{key}:' in {self.path}, "
                      "expected a list of strings")
 
