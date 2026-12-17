@@ -178,6 +178,7 @@ static int dac_emul_init(const struct device *dev)
 static DEVICE_API(dac, dac_emul_driver_api) = {
 	.channel_setup = dac_emul_channel_setup,
 	.write_value = dac_emul_write_value,
+	.read_value = dac_emul_value_get,
 };
 
 #define DAC_EMUL_INIT(inst)                                                                        \

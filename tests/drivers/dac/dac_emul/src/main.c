@@ -22,6 +22,8 @@ LOG_MODULE_REGISTER(dac_emul_test);
 static const struct device *dac_emul0 = DEVICE_DT_GET(DAC_EMUL0_NODE);
 static const struct device *dac_emul_unconfigured = DEVICE_DT_GET(DAC_EMUL_UNCONFIGURED_NODE);
 static const struct device *dac_emul_many = DEVICE_DT_GET(DAC_EMUL_MANY_NODE);
+static const struct device *dac_no_readback = DEVICE_DT_GET(DT_NODELABEL(dac_no_readback));
+static const struct dac_dt_spec dac_spec = DAC_DT_SPEC_GET(DT_PATH(zephyr_user));
 
 /*** Setup and Teardown ***/
 
@@ -239,6 +241,47 @@ ZTEST(dac_emul_tests, test_read_value_null_pointer)
 	/* Try to read with NULL pointer */
 	ret = dac_emul_value_get(dac_emul0, 0, NULL);
 	zassert_equal(ret, -EINVAL, "NULL pointer should return -EINVAL");
+}
+
+ZTEST(dac_emul_tests, test_read_value_api)
+{
+	struct dac_channel_cfg cfg = {
+		.channel_id = 1,
+		.resolution = 12,
+	};
+	uint32_t value;
+	int ret;
+
+	zassert_ok(dac_channel_setup(dac_emul0, &cfg));
+	zassert_ok(dac_write_value(dac_emul0, 1, 1234));
+
+	ret = dac_read_value(dac_emul0, 1, &value);
+	zassert_ok(ret, "Read back should succeed");
+	zassert_equal(value, 1234, "Read back value should match written value");
+
+	zassert_equal(dac_read_value(dac_emul0, 10, &value), -EINVAL);
+	zassert_equal(dac_read_value(dac_emul_unconfigured, 0, &value), -ENXIO);
+}
+
+ZTEST(dac_emul_tests, test_read_value_dt)
+{
+	uint32_t value;
+
+	zassert_true(dac_is_ready_dt(&dac_spec));
+	zassert_ok(dac_channel_setup_dt(&dac_spec));
+	zassert_ok(dac_write_value_dt(&dac_spec, 1000));
+	zassert_ok(dac_read_value_dt(&dac_spec, &value));
+	zassert_equal(value, 1000);
+	zassert_ok(dac_emul_value_get(dac_emul_many, 5, &value));
+	zassert_equal(value, 1000);
+}
+
+ZTEST(dac_emul_tests, test_read_value_not_supported)
+{
+	uint32_t value;
+
+	zassert_true(device_is_ready(dac_no_readback));
+	zassert_equal(dac_read_value(dac_no_readback, 0, &value), -ENOSYS);
 }
 
 /*** Multiple Resolution Tests ***/
