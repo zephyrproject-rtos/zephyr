@@ -33,7 +33,7 @@ uart2: &scb2_uart {
 	pinctrl-0 = <&p3_3_scb2_uart_tx &p3_2_scb2_uart_rx &p3_1_scb2_uart_rts &p3_0_scb2_uart_cts>;
 	pinctrl-names = "default";
 
-	dmas = <&dma0 8>, <&dma0 9>;
+	dmas = <&dma0 8 0>, <&dma0 9 0>;
 	dma-names = "tx", "rx";
 	status = "okay";
 };

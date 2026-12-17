@@ -17,7 +17,7 @@
 	pinctrl-0 = <&p6_3_scb3_uart_tx &p6_2_scb3_uart_rx>;
 	pinctrl-names = "default";
 
-	dmas = <&dma0 0>, <&dma0 1>;
+	dmas = <&dma0 0 0>, <&dma0 1 0>;
 	dma-names = "tx", "rx";
 	status = "okay";
 };

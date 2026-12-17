@@ -8,9 +8,26 @@ title: Infineon CAT1 DMA
 description: |
   DMA for Infineon CAT1 devices
 
+  A DMA specifier has two cells: the channel and the slot. On a controller
+  with mux-controls, the slot is the TR_SEL value of the trigger
+  multiplexer output that drives the channel: the number of the input in its
+  group for a multiplexer group, or IFX_TRIGMUX_1TO1_ON for a one-to-one
+  group. A slot of 0 leaves the trigger route of the channel unchanged. On
+  other controllers the slot is 0.
+
+  Example, DW0 of PSOC Edge E84:
+    mux-controls = <&trigmux0 0 0>,
+                   <&trigmux0 IFX_TRIGMUX_1TO1_GROUP(0) 0>;
+    infineon,trigger-channels = <0 8>, <8 8>;
+
+  Example, channels 0 and 1 triggered by SCB5 on PSOC Edge E84:
+    dmas = <&dma0 0 PSE84_PERI_0_TRIG_IN_MUX_0_SCB_TX_TR_OUT5>,
+           <&dma0 1 PSE84_PERI_0_TRIG_IN_MUX_0_SCB_RX_TR_OUT5>;
+    dma-names = "tx", "rx";
+
 compatible: "infineon,dma"
 
-include: [dma-controller.yaml, "infineon,system-interrupts.yaml"]
+include: [dma-controller.yaml, "infineon,system-interrupts.yaml", mux-consumer.yaml]
 
 properties:
   reg:
@@ -23,12 +40,29 @@ properties:
     description: Required for cat1c devices
 
   "#dma-cells":
-    const: 1
+    const: 2
 
   enable-chaining:
     type: boolean
     description: |
       This property can be used to enable descriptor chaining
 
+  mux-controls:
+    description: |
+      Trigger multiplexer outputs that drive the trigger inputs of the
+      channels: <&trigmux group output>. output is the output that drives
+      the first channel of the infineon,trigger-channels entry at the same
+      index. All entries use the same trigger multiplexer.
+
+  infineon,trigger-channels:
+    type: array
+    description: |
+      Channels driven by each mux-controls entry: <first-channel count>, one
+      entry per mux-controls entry, in ascending channel order without
+      overlap. The count channels from first-channel are driven by
+      consecutive outputs of the group, starting at the output of the
+      mux-controls entry. A channel not listed has no trigger source.
+
 dma-cells:
   - channel
+  - slot

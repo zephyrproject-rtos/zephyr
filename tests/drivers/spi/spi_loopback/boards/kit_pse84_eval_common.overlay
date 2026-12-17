@@ -15,7 +15,7 @@ spi1: &scb10_spi {
 
 	clocks = <&peri0_group1_16bit_2>;
 
-	dmas = <&dma0 0>, <&dma0 1>;
+	dmas = <&dma0 0 0>, <&dma0 1 0>;
 	dma-names = "tx", "rx";
 	status = "okay";
 
