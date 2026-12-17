@@ -5727,25 +5727,40 @@ ZTEST(net_socket_udp, test_driver_error_before_recv_fails_blocked_recv)
 	start_blocked_recv(sock, blocked_recv_fn);
 	check_blocked_recv_returns(-1);
 	zassert_equal(blocked_recv_errno, ENOTCONN, "errno %d", blocked_recv_errno);
-	check_so_error(sock, ENOTCONN);
+	check_so_error(sock, 0);
 
 	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
 }
 
-ZTEST(net_socket_udp, test_driver_error_fails_recv_until_read)
+static void check_recv_fails(int sock, int flags, int expected)
+{
+	char buf[sizeof(TEST_STR_SMALL)];
+	ssize_t ret = zsock_recv(sock, buf, sizeof(buf), flags);
+
+	zassert_equal(ret, -1, "recv returned %d", (int)ret);
+	zassert_equal(errno, expected, "errno %d", errno);
+}
+
+ZTEST(net_socket_udp, test_recv_clears_driver_error)
 {
 	char buf[sizeof(TEST_STR_SMALL)];
 	struct net_sockaddr_in addr;
 	int sock = prepare_blocked_recv_sock(&addr);
+	struct zsock_pollfd pfd = {
+		.fd = sock,
+		.events = ZSOCK_POLLIN,
+	};
 	ssize_t ret;
 
 	pass_null_packet(sock, -ENETDOWN);
 
-	for (int i = 0; i < 2; i++) {
-		start_blocked_recv(sock, blocked_recv_fn);
-		check_blocked_recv_returns(-1);
-		zassert_equal(blocked_recv_errno, ENETDOWN, "errno %d", blocked_recv_errno);
-	}
+	start_blocked_recv(sock, blocked_recv_fn);
+	check_blocked_recv_returns(-1);
+	zassert_equal(blocked_recv_errno, ENETDOWN, "errno %d", blocked_recv_errno);
+
+	zassert_ok(zsock_poll(&pfd, 1, 0), "revents 0x%x", pfd.revents);
+	check_recv_fails(sock, ZSOCK_MSG_DONTWAIT, EAGAIN);
+	check_so_error(sock, 0);
 
 	pass_datagram(sock, TEST_STR_SMALL, STRLEN(TEST_STR_SMALL));
 	ret = zsock_recv(sock, buf, sizeof(buf), 0);
@@ -5800,10 +5815,12 @@ ZTEST(net_socket_udp, test_recv_waits_on_if_so_error_is_read_first)
 	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
 }
 
-ZTEST(net_socket_udp, test_driver_error_ends_every_blocked_recv)
+ZTEST(net_socket_udp, test_driver_error_ends_one_blocked_recv)
 {
 	struct net_sockaddr_in addr;
 	int sock = prepare_blocked_recv_sock(&addr);
+	bool first_done;
+	bool second_done;
 	int ret;
 
 	start_blocked_recv(sock, blocked_recv_fn);
@@ -5814,17 +5831,25 @@ ZTEST(net_socket_udp, test_driver_error_ends_every_blocked_recv)
 	check_blocked_recv_waits();
 
 	pass_null_packet(sock, -ENETDOWN);
-	check_blocked_recv_returns(-1);
-	zassert_equal(blocked_recv_errno, ENETDOWN, "errno %d", blocked_recv_errno);
+	first_done = k_thread_join(&blocked_recv_thread,
+				   K_MSEC(BLOCKED_RECV_TIMEOUT_MS / 5)) == 0;
+	second_done = k_thread_join(&second_recv_thread,
+				    K_MSEC(BLOCKED_RECV_TIMEOUT_MS / 5)) == 0;
 
-	ret = k_thread_join(&second_recv_thread, K_MSEC(BLOCKED_RECV_TIMEOUT_MS / 5));
+	zassert_ok(zsock_shutdown(sock, ZSOCK_SHUT_RD), "shutdown failed (%d)", errno);
+	ret = k_thread_join(&second_recv_thread, K_MSEC(2 * BLOCKED_RECV_TIMEOUT_MS));
 	if (ret != 0) {
 		k_thread_abort(&second_recv_thread);
 	}
 
+	check_blocked_recv_returns(first_done ? -1 : 0);
 	zassert_ok(ret, "the second thread did not return (%d)", ret);
-	zassert_equal(second_recv_ret, -1, "returned %d", (int)second_recv_ret);
-	zassert_equal(second_recv_errno, ENETDOWN, "errno %d", second_recv_errno);
+	zassert_true(first_done != second_done, "the first thread %s, the second %s",
+		     first_done ? "returned" : "waited", second_done ? "returned" : "waited");
+	zassert_equal(second_recv_ret, second_done ? -1 : 0, "returned %d",
+		      (int)second_recv_ret);
+	zassert_equal(first_done ? blocked_recv_errno : second_recv_errno, ENETDOWN,
+		      "errno %d", first_done ? blocked_recv_errno : second_recv_errno);
 
 	zassert_ok(zsock_close(sock), "close failed (%d)", errno);
 }
