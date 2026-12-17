@@ -14,6 +14,8 @@ if(NOT CONFIG_EXTERNAL_LIBC)
   add_subdirectory_ifdef(CONFIG_XTENSA_LIBC       xclib)
 
   add_subdirectory(common)
+else()
+  add_subdirectory(external)
 endif()
 
 zephyr_sources(
