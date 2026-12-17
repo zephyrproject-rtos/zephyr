@@ -802,8 +802,11 @@ class ProjectBuilder(FilterBuilder):
         logger.debug(f"filtering {self.instance.name}")
         self.instance.status = TwisterStatus.FILTER
         self.instance.reason = RUNTIME_FILTER_REASON
-        results.filtered_runtime_increment()
-        self.instance.add_missing_case_status(TwisterStatus.FILTER)
+        if self.options.integration:
+            change_skip_to_error_if_integration(self.options, self.instance)
+        if self.instance.status == TwisterStatus.FILTER:
+            results.filtered_runtime_increment()
+        self.instance.add_missing_case_status(self.instance.status)
 
     def _op_filter(self, processing_queue, processing_ready, message, lock, results):
         next_op = None
