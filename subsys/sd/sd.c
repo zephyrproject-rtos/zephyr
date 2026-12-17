@@ -118,7 +118,7 @@ static int sd_common_init(struct sd_card *card)
 	ret = sd_retry(sd_send_interface_condition, card, CONFIG_SD_RETRY_COUNT);
 	if (ret == -ETIMEDOUT) {
 		LOG_INF("Card does not support CMD8, assuming legacy card");
-		return sd_idle(card);
+		return 0;
 	} else if (ret) {
 		LOG_ERR("Card error on CMD8");
 		return ret;
