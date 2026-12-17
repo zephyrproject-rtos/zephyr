@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* for strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <errno.h>
 #include <string.h>
@@ -171,7 +172,7 @@ static int settings_zms_load_subtree(struct settings_store *cs, const struct set
 	ssize_t rc1;
 	ssize_t rc2;
 	uint32_t name_hash;
-	size_t name_len = strnlen(arg->subtree, SETTINGS_FULL_NAME_LEN);
+	size_t name_len = strnlen_s(arg->subtree, SETTINGS_FULL_NAME_LEN);
 
 	name_hash = sys_hash32(arg->subtree, name_len) & ZMS_HASH_MASK;
 	for (int i = 0; i <= cf->hash_collision_num; i++) {
@@ -217,7 +218,7 @@ static uint32_t settings_zms_find_hash_from_name(struct settings_zms *cf, const 
 	uint32_t name_hash = 0;
 	int rc = 0;
 	char r_name[SETTINGS_FULL_NAME_LEN];
-	size_t name_len = strnlen(name, SETTINGS_FULL_NAME_LEN);
+	size_t name_len = strnlen_s(name, SETTINGS_FULL_NAME_LEN);
 
 	name_hash = sys_hash32(name, name_len) & ZMS_HASH_MASK;
 	for (int i = 0; i <= cf->hash_collision_num; i++) {
@@ -415,7 +416,7 @@ static int settings_zms_save(struct settings_store *cs, const char *name, const 
 	}
 
 	/* get the name length */
-	name_len = strnlen(name, SETTINGS_FULL_NAME_LEN);
+	name_len = strnlen_s(name, SETTINGS_FULL_NAME_LEN);
 
 	/* Find out if we are doing a delete */
 	delete = ((value == NULL) || (val_len == 0));

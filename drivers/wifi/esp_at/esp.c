@@ -9,6 +9,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(wifi_esp_at, CONFIG_WIFI_LOG_LEVEL);
@@ -470,7 +473,7 @@ MODEM_CMD_DIRECT_DEFINE(on_cmd_cwjap_status)
 	}
 
 	strncpy(status->ssid, ssid, sizeof(status->ssid));
-	status->ssid_len = strnlen(status->ssid, sizeof(status->ssid));
+	status->ssid_len = strnlen_s(status->ssid, sizeof(status->ssid));
 
 	err = net_bytes_from_str(status->bssid, sizeof(status->bssid), bssid);
 	if (err) {

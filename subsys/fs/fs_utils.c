@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#define _POSIX_C_SOURCE 200809L /* for strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <errno.h>
 #include <string.h>
@@ -69,7 +71,7 @@ int fs_mkdir_p(const char *abs_path)
 		return 0;
 	}
 
-	size_t len = strnlen(abs_path, CONFIG_FILE_SYSTEM_UTILS_MAX_PATH_LEN);
+	size_t len = strnlen_s(abs_path, CONFIG_FILE_SYSTEM_UTILS_MAX_PATH_LEN);
 
 	if (len >= CONFIG_FILE_SYSTEM_UTILS_MAX_PATH_LEN) {
 		return -ENAMETOOLONG;

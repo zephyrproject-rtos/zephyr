@@ -2,6 +2,10 @@
  * Copyright (c) 2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <zephyr/kernel.h>
 #include <zephyr/net/http/server.h>
 #include <zephyr/net/http/service.h>
@@ -242,8 +246,8 @@ static void extract_dataset_fields(const otOperationalDataset *dataset,
 
 	/* Extract network name */
 	if (dataset->mComponents.mIsNetworkNamePresent) {
-		size_t name_len = strnlen((const char *)dataset->mNetworkName.m8,
-					  OT_NETWORK_NAME_MAX_SIZE);
+		size_t name_len =
+			strnlen_s((const char *)dataset->mNetworkName.m8, OT_NETWORK_NAME_MAX_SIZE);
 
 		memcpy(fields->network_name, dataset->mNetworkName.m8, name_len);
 		fields->network_name[name_len] = '\0';

@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* for strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <errno.h>
 #include <limits.h>
@@ -243,7 +244,7 @@ static int append_string(cbprintf_convert_cb cb, void *ctx, const char *str, uin
 /* Length of a string argument, bounded by its precision if it has one. */
 static size_t str_arg_len(const char *s, int prec)
 {
-	return (prec < 0) ? strlen(s) : strnlen(s, (size_t)prec);
+	return (prec < 0) ? strlen(s) : strnlen_s(s, (size_t)prec);
 }
 
 int cbvprintf_package(void *packaged, size_t len, uint32_t flags,

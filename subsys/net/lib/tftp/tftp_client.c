@@ -6,6 +6,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(tftp_client, CONFIG_TFTP_LOG_LEVEL);
@@ -47,7 +50,7 @@ ZTESTABLE_STATIC size_t make_request(uint8_t *buf, int request,
 	ptr += 2;
 
 	/* Copy the name of the remote file. */
-	len = strnlen(remote_file, TFTP_MAX_FILENAME_SIZE);
+	len = strnlen_s(remote_file, TFTP_MAX_FILENAME_SIZE);
 	strncpy(ptr, remote_file, TFTP_MAX_FILENAME_SIZE);
 	ptr += len;
 	*ptr++ = '\0';
@@ -58,7 +61,7 @@ ZTESTABLE_STATIC size_t make_request(uint8_t *buf, int request,
 	}
 
 	/* Copy the mode of operation. */
-	len = strnlen(mode, TFTP_MAX_MODE_SIZE);
+	len = strnlen_s(mode, TFTP_MAX_MODE_SIZE);
 	strncpy(ptr, mode, TFTP_MAX_MODE_SIZE);
 	ptr += len;
 	*ptr++ = '\0';
@@ -68,11 +71,11 @@ ZTESTABLE_STATIC size_t make_request(uint8_t *buf, int request,
 
 static bool request_fits(const char *remote_file, const char *mode)
 {
-	if (strnlen(remote_file, TFTP_MAX_FILENAME_SIZE + 1) > TFTP_MAX_FILENAME_SIZE) {
+	if (strnlen_s(remote_file, TFTP_MAX_FILENAME_SIZE + 1) > TFTP_MAX_FILENAME_SIZE) {
 		return false;
 	}
 
-	return mode == NULL || strnlen(mode, TFTP_MAX_MODE_SIZE + 1) <= TFTP_MAX_MODE_SIZE;
+	return mode == NULL || strnlen_s(mode, TFTP_MAX_MODE_SIZE + 1) <= TFTP_MAX_MODE_SIZE;
 }
 
 static const void *sa_addr(const struct net_sockaddr *sa)

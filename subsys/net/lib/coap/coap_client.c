@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#undef _POSIX_C_SOURCE
-#define _POSIX_C_SOURCE 200809L /* Required for strnlen() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <string.h>
 #include <zephyr/logging/log.h>
@@ -593,7 +594,7 @@ int coap_client_req(struct coap_client *client, int sock, const struct net_socka
 		return -EINVAL;
 	}
 
-	pathlen = strnlen(req->path, MAX_PATH_SIZE);
+	pathlen = strnlen_s(req->path, MAX_PATH_SIZE);
 
 	if (pathlen == 0 || pathlen == MAX_PATH_SIZE) {
 		return -EINVAL;

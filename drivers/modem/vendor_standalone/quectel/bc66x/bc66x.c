@@ -18,6 +18,9 @@
 
 #undef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L /* Required for strtok_r() */
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
@@ -1139,7 +1142,7 @@ static int bc66x_set_apn(const struct device *dev, const char *new_apn)
 		return -EAGAIN;
 	}
 
-	size_t new_apn_len = strnlen(new_apn, BC66X_MAX_APN_LENGTH);
+	size_t new_apn_len = strnlen_s(new_apn, BC66X_MAX_APN_LENGTH);
 
 	if (new_apn_len >= BC66X_MAX_APN_LENGTH) {
 		LOG_ERR("APN string must be less than %d bytes", BC66X_MAX_APN_LENGTH);

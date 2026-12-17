@@ -4,6 +4,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <stdint.h>
 #include <string.h>
 
@@ -246,7 +250,7 @@ static void esp_hosted_mcu_rx_data(const uint8_t *payload, uint16_t len, uint8_t
  */
 static uint8_t esp_hosted_mcu_ssid_len(const uint8_t *ssid, size_t size)
 {
-	return strnlen((const char *)ssid, MIN(size, WIFI_SSID_MAX_LEN));
+	return strnlen_s((const char *)ssid, MIN(size, WIFI_SSID_MAX_LEN));
 }
 
 /* Map an esp_wifi wifi_auth_mode_t to the Zephyr security enum. */

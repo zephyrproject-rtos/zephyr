@@ -11,6 +11,9 @@
 #endif
 
 #define _POSIX_C_SOURCE 200809L
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
 
 #include "eswifi_log.h"
 LOG_MODULE_REGISTER(LOG_MODULE_NAME);
@@ -552,7 +555,7 @@ int eswifi_mgmt_iface_status(const struct device *dev,
 	}
 
 	status->state = WIFI_STATE_COMPLETED;
-	status->ssid_len = strnlen(sta->ssid, WIFI_SSID_MAX_LEN);
+	status->ssid_len = strnlen_s(sta->ssid, WIFI_SSID_MAX_LEN);
 	strncpy(status->ssid, sta->ssid, status->ssid_len);
 	/* The ISM43362 is a 2.4 GHz only part and does not report the channel
 	 * it is on, so the band cannot be derived from the channel here.

@@ -8,6 +8,10 @@
 #define LOG_MODULE_NAME net_lwm2m_obj_firmware
 #define LOG_LEVEL CONFIG_LWM2M_LOG_LEVEL
 
+#ifndef __STDC_WANT_LIB_EXT1__
+#define __STDC_WANT_LIB_EXT1__ 1 /* for strnlen_s() */
+#endif
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 
@@ -501,7 +505,7 @@ static int package_uri_write_cb(uint16_t obj_inst_id, uint16_t res_id,
 	state = lwm2m_firmware_get_update_state_inst(obj_inst_id);
 	pull = state == STATE_DOWNLOADING && !push_active[obj_inst_id];
 	lwm2m_registry_unlock();
-	empty_uri = data_len == 0 || strnlen(data, data_len) == 0;
+	empty_uri = data_len == 0 || strnlen_s(data, data_len) == 0;
 
 	if (empty_uri) {
 		/* Nothing can stop an update; tell the server rather than pretend */
