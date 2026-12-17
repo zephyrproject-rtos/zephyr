@@ -13,6 +13,7 @@ config ETH_DWC_XGMAC
 	depends on DT_HAS_SNPS_DWCXGMAC_ENABLED
 	select ETH_PHY_DRIVER
 	select NET_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
+	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
 	help
 	  This is a driver for the Synopsys DesignWare XGMAC, also referred to
 	  as "DesignWare Cores Ethernet XGMAC". Hardware versions
@@ -20,6 +21,9 @@ config ETH_DWC_XGMAC
 
 	  Platform specific glue support is also required. This driver is
 	  currently available on targets using the Intel Agilex5 series.
+
+	  DMA descriptor rings use __nocache and therefore require
+	  CONFIG_NOCACHE_MEMORY on platforms with cache support.
 
 if  ETH_DWC_XGMAC
 
