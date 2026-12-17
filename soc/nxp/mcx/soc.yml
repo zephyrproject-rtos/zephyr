@@ -53,6 +53,11 @@ family:
   series:
   - name: mcxa1x3
     socs:
+    - name: mcxa132
+    - name: mcxa133
+    - name: mcxa142
+    - name: mcxa143
+    - name: mcxa152
     - name: mcxa153
   - name: mcxa1x6
     socs:
@@ -80,6 +85,9 @@ family:
     - name: mcxa366
   - name: mcxaxx4
     socs:
+    - name: mcxa173
+    - name: mcxa174
+    - name: mcxa343
     - name: mcxa344
   - name: mcxaxx7
     socs:
@@ -172,6 +180,16 @@ runners:
         - mcxe32b/cpu0
         - mcxe32b/cpu1
       - qualifiers:
+        - mcxa132
+      - qualifiers:
+        - mcxa133
+      - qualifiers:
+        - mcxa142
+      - qualifiers:
+        - mcxa143
+      - qualifiers:
+        - mcxa152
+      - qualifiers:
         - mcxa153
       - qualifiers:
         - mcxa144
@@ -242,6 +260,12 @@ runners:
       - qualifiers:
         - mcxw236
       - qualifiers:
+        - mcxa173
+      - qualifiers:
+        - mcxa174
+      - qualifiers:
+        - mcxa343
+      - qualifiers:
         - mcxa344
       - qualifiers:
         - mcxl255/cpu0
@@ -307,6 +331,16 @@ runners:
         - mcxe32b/cpu0
         - mcxe32b/cpu1
       - qualifiers:
+        - mcxa132
+      - qualifiers:
+        - mcxa133
+      - qualifiers:
+        - mcxa142
+      - qualifiers:
+        - mcxa143
+      - qualifiers:
+        - mcxa152
+      - qualifiers:
         - mcxa153
       - qualifiers:
         - mcxa156
@@ -344,6 +378,12 @@ runners:
         - mcxw235
       - qualifiers:
         - mcxw236
+      - qualifiers:
+        - mcxa173
+      - qualifiers:
+        - mcxa174
+      - qualifiers:
+        - mcxa343
       - qualifiers:
         - mcxa344
       - qualifiers:
