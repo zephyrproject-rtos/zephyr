@@ -132,6 +132,15 @@ config FILE_SYSTEM_GETATTR
 	help
 	  Enables function fs_getattr that can be used to query file and directory attributes.
 
+config FILE_SYSTEM_PAGE_LENDING
+	bool
+	depends on MMU
+	help
+	  fs_page() hands out the page a file system keeps a file's bytes in,
+	  so a cache of mapped files maps it in place instead of a copy of it.
+	  File systems that keep their files in memory implement it; for the
+	  others the call reports -ENOTSUP.
+
 config FUSE_FS_ACCESS
 	bool "FUSE based access to file system partitions"
 	depends on ARCH_POSIX

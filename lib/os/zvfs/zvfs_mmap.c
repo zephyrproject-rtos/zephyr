@@ -206,6 +206,8 @@ struct pc_file {
 	size_t retained;
 	off_t size;
 	struct timespec mtime;
+	/* its file system lends its own pages: mapped in place, never read or written back */
+	bool lends;
 };
 
 /* a page frame: a page of a file, or the copy a mapping took of one */
@@ -218,6 +220,8 @@ struct pc_page {
 	int refs;
 	/* a file page written through a shared mapping, not yet written back */
 	bool dirty;
+	/* the file system's own page: the frame is not the cache's */
+	bool lent;
 };
 
 static sys_dlist_t pc_files = SYS_DLIST_STATIC_INIT(&pc_files);
@@ -234,6 +238,7 @@ static struct pc_page pc_zero = {
 };
 
 static void pc_kernel_prot(struct zvfs_mapping *m, int prot);
+static int pc_page_apply(struct zvfs_mapping *m, size_t idx);
 #if defined(CONFIG_USERSPACE) || defined(CONFIG_MEM_BUS_FAULT_HOOK)
 static int pc_pages_apply(struct zvfs_mapping *m);
 #endif
@@ -276,7 +281,7 @@ static void pc_frame_free(struct k_mem_page_frame *pf)
 /* whether the pages of @a f may outlive its mappings: a file known by serial number, still named */
 static inline bool pc_retains(const struct pc_file *f)
 {
-	return IS_ENABLED(CONFIG_ZVFS_PAGE_CACHE_RETAIN) && (f->ino != 0) && !f->stale;
+	return IS_ENABLED(CONFIG_ZVFS_PAGE_CACHE_RETAIN) && (f->ino != 0) && !f->stale && !f->lends;
 }
 
 /* the kept pages of @a f, which has no mapping, and the file; list_lock held */
@@ -287,7 +292,9 @@ static void pc_file_drop(struct pc_file *f)
 
 	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&f->pages, pg, next, node) {
 		sys_dlist_remove(&pg->node);
-		pc_frame_free(pg->pf);
+		if (!pg->lent) {
+			pc_frame_free(pg->pf);
+		}
 		k_free(pg);
 	}
 	sys_dlist_remove(&f->node);
@@ -365,7 +372,9 @@ static void pc_page_put(struct pc_page *pg)
 	if (pg->file != NULL) {
 		sys_dlist_remove(&pg->node);
 	}
-	pc_frame_free(pg->pf);
+	if (!pg->lent) {
+		pc_frame_free(pg->pf);
+	}
 	k_free(pg);
 }
 
@@ -456,6 +465,53 @@ static bool pc_file_is(const struct pc_file *f, const struct zvfs_stat *st, cons
 	return f->obj == obj;
 }
 
+#ifdef CONFIG_FILE_SYSTEM_PAGE_LENDING
+/* whether the file system behind @a m lends its own pages */
+static bool pc_file_lends(const struct zvfs_mapping *m)
+{
+	void *page;
+
+	if (zvfs_fdtable_call_ioctl(m->vtable, m->obj, ZFD_IOCTL_PAGE, (off_t)0, 0, &page) == 0) {
+		return true;
+	}
+
+	/* a hole, or an empty file */
+	return (errno == ENOENT) || (errno == ENXIO);
+}
+
+/* the file system's own page for @a pg, a hole filled first */
+static int pc_page_lend(const struct zvfs_mapping *m, struct pc_page *pg)
+{
+	void *page;
+	uintptr_t phys;
+
+	if ((zvfs_fdtable_call_ioctl(m->vtable, m->obj, ZFD_IOCTL_PAGE,
+				     (off_t)(pg->index * MMAP_PAGE), 1, &page) != 0) ||
+	    (arch_page_phys_get(page, &phys) != 0)) {
+		return -1;
+	}
+	pg->pf = k_mem_phys_to_page_frame(phys);
+	pg->lent = true;
+
+	return 0;
+}
+#else
+static inline bool pc_file_lends(const struct zvfs_mapping *m)
+{
+	ARG_UNUSED(m);
+
+	return false;
+}
+
+static inline int pc_page_lend(const struct zvfs_mapping *m, struct pc_page *pg)
+{
+	ARG_UNUSED(m);
+	ARG_UNUSED(pg);
+
+	return -1;
+}
+#endif /* CONFIG_FILE_SYSTEM_PAGE_LENDING */
+
 /* the file behind @a m, joined or created; mmap_lock held */
 static struct pc_file *pc_file_get(const struct zvfs_mapping *m)
 {
@@ -507,6 +563,8 @@ static struct pc_file *pc_file_get(const struct zvfs_mapping *m)
 	f->size = known ? st.size : 0;
 	f->mtime = known ? st.mtime : (struct timespec){0};
 	f->obj = m->obj;
+	/* found again by device and serial number when the file is cut */
+	f->lends = known && pc_file_lends(m);
 	sys_dlist_init(&f->pages);
 	f->refs = 1;
 	K_SPINLOCK(&list_lock) {
@@ -574,15 +632,23 @@ static struct pc_page *pc_page_get(const struct zvfs_mapping *m, struct pc_file 
 		errno = ENOMEM;
 		return NULL;
 	}
+	pg->file = f;
+	pg->index = index;
+	pg->refs = 1;
+	/* within the file, the file system's own page where it lends one; else a copy */
+	if (f->lends && (index * MMAP_PAGE < size) && (pc_page_lend(m, pg) == 0)) {
+		K_SPINLOCK(&list_lock) {
+			sys_dlist_append(&f->pages, &pg->node);
+		}
+
+		return pg;
+	}
 	pg->pf = pc_frame_alloc();
 	if (pg->pf == NULL) {
 		k_free(pg);
 		errno = ENOMEM;
 		return NULL;
 	}
-	pg->file = f;
-	pg->index = index;
-	pg->refs = 1;
 	if (pc_page_read(m, pg, size) < 0) {
 		pc_frame_free(pg->pf);
 		k_free(pg);
@@ -757,6 +823,113 @@ fail:
 
 	return -1;
 }
+
+#ifdef CONFIG_FILE_SYSTEM_PAGE_LENDING
+/* a page of zeros of the cache's own for page @a index of @a f, or the kernel's */
+static struct pc_page *pc_page_zeroed(struct pc_file *f, size_t index)
+{
+	struct pc_page *pg = k_calloc(1, sizeof(*pg));
+
+	if (pg != NULL) {
+		pg->pf = pc_frame_alloc();
+	}
+	if ((pg == NULL) || (pg->pf == NULL) || (pc_window_map(pc_page_phys(pg)) != 0)) {
+		if ((pg != NULL) && (pg->pf != NULL)) {
+			pc_frame_free(pg->pf);
+		}
+		k_free(pg);
+		return &pc_zero;
+	}
+	memset(pc_window, 0, MMAP_PAGE);
+	pc_window_unmap();
+	pg->file = f;
+	pg->index = index;
+	K_SPINLOCK(&list_lock) {
+		sys_dlist_append(&f->pages, &pg->node);
+	}
+
+	return pg;
+}
+
+/* every view of the lent page @a old, in every mapping of its file, onto @a new; list_lock held */
+static void pc_page_replace(struct pc_page *old, struct pc_page *new)
+{
+	struct zvfs_mapping *r;
+
+	SYS_DLIST_FOR_EACH_CONTAINER(&mappings, r, node) {
+		size_t first = r->off / MMAP_PAGE;
+
+		if (!mapping_cached(r) || (r->pc != old->file)) {
+			continue;
+		}
+		if ((r->kview != NULL) && (r->mem != NULL)) {
+			for (size_t j = 0; j < r->mem_size / MMAP_PAGE; j++) {
+				uint8_t *page = (uint8_t *)r->mem + j * MMAP_PAGE;
+
+				if (r->kview[j] != old) {
+					continue;
+				}
+				(void)arch_mem_unmap(page, MMAP_PAGE);
+				(void)arch_mem_map(page, pc_page_phys(new), MMAP_PAGE,
+						   (new == &pc_zero) ? 0 : K_MEM_PERM_RW);
+				r->kview[j] = new;
+				new->refs++;
+				pc_page_put(old);
+			}
+		}
+		if ((old->index >= first) && (old->index < first + r->len / MMAP_PAGE) &&
+		    (r->pages[old->index - first] == old)) {
+			r->pages[old->index - first] = new;
+			new->refs++;
+			(void)pc_page_apply(r, old->index - first);
+			pc_page_put(old);
+		}
+	}
+}
+
+void z_zvfs_mmap_truncate_begin(uint32_t dev, uint64_t ino, size_t size)
+{
+	/* pages wholly past the new end */
+	size_t first = DIV_ROUND_UP(size, MMAP_PAGE);
+	struct pc_file *f = NULL;
+	struct pc_file *it;
+	struct pc_page *pg;
+	struct pc_page *next;
+
+	(void)k_mutex_lock(&mmap_lock, K_FOREVER);
+	if (ino == 0) {
+		return;
+	}
+	K_SPINLOCK(&list_lock) {
+		SYS_DLIST_FOR_EACH_CONTAINER(&pc_files, it, node) {
+			if (it->lends && (it->dev == dev) && (it->ino == ino)) {
+				f = it;
+				break;
+			}
+		}
+	}
+	if (f == NULL) {
+		return;
+	}
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&f->pages, pg, next, node) {
+		struct pc_page *zero;
+
+		if (!pg->lent || (pg->index < first)) {
+			continue;
+		}
+		/* the mappings keep a page there, past the end of the file */
+		zero = pc_page_zeroed(f, pg->index);
+		K_SPINLOCK(&list_lock) {
+			pc_page_replace(pg, zero);
+		}
+	}
+}
+
+void z_zvfs_mmap_truncate_end(void)
+{
+	k_mutex_unlock(&mmap_lock);
+}
+#endif /* CONFIG_FILE_SYSTEM_PAGE_LENDING */
 
 void z_zvfs_mmap_unlinked(uint32_t dev, uint64_t ino)
 {
@@ -1113,12 +1286,15 @@ static int pc_page_prot(const struct zvfs_mapping *m, size_t idx)
 	const struct pc_page *pg = m->pages[idx];
 	int prot = m->prot;
 
-	if (mapping_private(m)) {
+	if (pg == &pc_zero) {
+		/* the kernel's page of zeros */
+		prot &= ~ZVFS_PROT_WRITE;
+	} else if (mapping_private(m)) {
 		/* a page the mapping shares: copied on write */
 		if (!pc_page_exclusive(pg)) {
 			prot &= ~ZVFS_PROT_WRITE;
 		}
-	} else if (m->dirty && !pg->dirty) {
+	} else if (m->dirty && !pg->dirty && !pg->lent) {
 		/* a shared mapping's clean page: the first write marks it */
 		prot &= ~ZVFS_PROT_WRITE;
 	}
@@ -1245,7 +1421,7 @@ static int pc_refill(struct zvfs_mapping *m, size_t start, size_t end)
 	int ret = 0;
 
 	for (size_t idx = start / MMAP_PAGE; (ret == 0) && (idx * MMAP_PAGE < end); idx++) {
-		if (m->pages[idx]->file != NULL) {
+		if ((m->pages[idx]->file != NULL) && !m->pages[idx]->lent) {
 			ret = pc_page_read(m, m->pages[idx], size);
 		}
 	}
@@ -1435,7 +1611,8 @@ static void pc_resize(const void *obj, size_t size)
 			SYS_DLIST_FOR_EACH_CONTAINER(&f->pages, pg, node) {
 				size_t ps = pg->index * MMAP_PAGE;
 
-				if ((ps + MMAP_PAGE > lo) && (ps < hi)) {
+				/* a lent page is the file's, which zeroed it itself */
+				if (!pg->lent && (ps + MMAP_PAGE > lo) && (ps < hi)) {
 					pc_page_zero(pg, MAX(lo, ps) - ps,
 						     MIN(hi, ps + MMAP_PAGE) - ps);
 				}
@@ -1670,7 +1847,7 @@ static int mapping_writeback(struct zvfs_mapping *m, size_t start, size_t end)
 			struct pc_page *pg = m->pages[idx];
 			size_t ps = idx * MMAP_PAGE;
 
-			if (!pg->dirty) {
+			if (!pg->dirty || pg->lent) {
 				continue;
 			}
 			if (mapping_write_range(m, MAX(ps, start), MIN(ps + MMAP_PAGE, end)) < 0) {

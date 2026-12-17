@@ -516,9 +516,11 @@ int z_impl_zvfs_truncate(const char *path, off_t length)
 		return -1;
 	}
 
+	if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY) || IS_ENABLED(CONFIG_FILE_SYSTEM_PAGE_LENDING)) {
+		zvfs_fs_identity(r, &st);
+	}
 	if (IS_ENABLED(CONFIG_ZVFS_TEXT_BUSY)) {
 		/* not while a process runs the file */
-		zvfs_fs_identity(r, &st);
 		res = z_zvfs_text_write_get(st.dev, st.ino);
 		if (res < 0) {
 			return zvfs_err(res);
@@ -545,7 +547,14 @@ int z_impl_zvfs_truncate(const char *path, off_t length)
 		return zvfs_err(res);
 	}
 
+	if (IS_ENABLED(CONFIG_FILE_SYSTEM_PAGE_LENDING)) {
+		/* the file system's pages lent to mappings come back before it cuts them */
+		z_zvfs_mmap_truncate_begin(st.dev, st.ino, (size_t)length);
+	}
 	res = fs_truncate(&ptr->file, length);
+	if (IS_ENABLED(CONFIG_FILE_SYSTEM_PAGE_LENDING)) {
+		z_zvfs_mmap_truncate_end();
+	}
 	close_res = fs_close(&ptr->file);
 	zvfs_fs_desc_free(ptr);
 	if (res == 0) {

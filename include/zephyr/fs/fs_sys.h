@@ -227,6 +227,19 @@ struct fs_file_system_t {
 	 */
 	int (*utime)(struct fs_mount_t *mountp, const char *name,
 					const struct timespec times[2]);
+#if defined(CONFIG_FILE_SYSTEM_PAGE_LENDING) || defined(__DOXYGEN__)
+	/**
+	 * The file system's own page that holds a byte of an open file.
+	 *
+	 * @param filp File object.
+	 * @param off Offset in the file, a multiple of the MMU page size.
+	 * @param create Allocate a page of zeros where the file has a hole.
+	 * @param page The page's address, the file's while it is open and at
+	 *        least @p off + 1 bytes long.
+	 * @return 0 on success, negative errno code on fail.
+	 */
+	int (*page)(struct fs_file_t *filp, off_t off, bool create, void **page);
+#endif
 #if defined(CONFIG_FILE_SYSTEM_GC) || defined(__DOXYGEN__)
 	/**
 	 * Attempt to proactively clean file system

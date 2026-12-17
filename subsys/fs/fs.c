@@ -363,6 +363,21 @@ int fs_truncate(struct fs_file_t *zfp, off_t length)
 	return rc;
 }
 
+#ifdef CONFIG_FILE_SYSTEM_PAGE_LENDING
+int fs_page(struct fs_file_t *zfp, off_t off, bool create, void **page)
+{
+	if (zfp->mp == NULL) {
+		return -EBADF;
+	}
+
+	if (zfp->mp->fs->page == NULL) {
+		return -ENOTSUP;
+	}
+
+	return zfp->mp->fs->page(zfp, off, create, page);
+}
+#endif /* CONFIG_FILE_SYSTEM_PAGE_LENDING */
+
 int fs_sync(struct fs_file_t *zfp)
 {
 	int rc = -EINVAL;
