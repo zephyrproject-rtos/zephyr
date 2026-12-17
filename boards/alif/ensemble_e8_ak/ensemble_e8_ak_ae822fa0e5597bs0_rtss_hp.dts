@@ -50,3 +50,11 @@
 		status = "disabled";
 	};
 };
+
+&refclk_cntbase1 {
+	status = "okay";
+};
+
+&s32k_cntbase1 {
+	status = "okay";
+};
