@@ -195,6 +195,122 @@ void message_reply_timeout_cb_default(struct lwm2m_message *msg)
 	msg->message_timeout_cb(msg);
 }
 
+#define NO_MAX_AGE         -1
+#define SCRIPT_MAX_REPLIES 8
+
+struct scripted_reply {
+	uint8_t code;
+	int max_age;
+};
+
+static struct scripted_reply script[SCRIPT_MAX_REPLIES];
+static int script_len;
+static int script_pos;
+static int64_t reply_times[SCRIPT_MAX_REPLIES + 1];
+static int engine_stops[SCRIPT_MAX_REPLIES + 1];
+
+static uint8_t coap_header_get_code_fake_scripted(const struct coap_packet *cpkt)
+{
+	if (script_pos < script_len) {
+		return script[script_pos].code;
+	}
+
+	return COAP_RESPONSE_CODE_CREATED;
+}
+
+static int coap_find_options_fake_scripted(const struct coap_packet *cpkt, uint16_t code,
+					   struct coap_option *options, uint16_t veclen)
+{
+	if (code == COAP_OPTION_MAX_AGE) {
+		if (script_pos < script_len && script[script_pos].max_age != NO_MAX_AGE) {
+			return 1;
+		}
+
+		return 0;
+	}
+
+	return coap_find_options_do_registration_reply_cb_ok(cpkt, code, options, veclen);
+}
+
+static unsigned int coap_option_value_to_int_fake_scripted(const struct coap_option *option)
+{
+	return script[script_pos].max_age;
+}
+
+static void message_reply_cb_scripted(struct lwm2m_message *msg)
+{
+	if (script_pos < ARRAY_SIZE(reply_times)) {
+		reply_times[script_pos] = k_uptime_get();
+		engine_stops[script_pos] = lwm2m_engine_stop_fake.call_count;
+	}
+
+	message_reply_cb_default(msg);
+	script_pos++;
+}
+
+static void script_replies(const struct scripted_reply *replies, int count)
+{
+	zassert_true(count <= SCRIPT_MAX_REPLIES);
+	memcpy(script, replies, count * sizeof(*replies));
+	script_len = count;
+	script_pos = 0;
+	memset(reply_times, 0, sizeof(reply_times));
+	memset(engine_stops, 0, sizeof(engine_stops));
+
+	coap_header_get_code_fake.custom_fake = coap_header_get_code_fake_scripted;
+	coap_find_options_fake.custom_fake = coap_find_options_fake_scripted;
+	coap_option_value_to_int_fake.custom_fake = coap_option_value_to_int_fake_scripted;
+	test_prepare_pending_message_cb(&message_reply_cb_scripted);
+}
+
+static bool wait_for_replies(int count, uint32_t timeout_s)
+{
+	int64_t end = k_uptime_get() + timeout_s * MSEC_PER_SEC;
+
+	while (script_pos < count) {
+		if (k_uptime_get() > end) {
+			return false;
+		}
+		k_sleep(K_MSEC(100));
+	}
+
+	return true;
+}
+
+static void assert_reply_interval(int n, uint32_t expected_s)
+{
+	int64_t interval = reply_times[n] - reply_times[n - 1];
+
+	zassert_true(interval >= expected_s * MSEC_PER_SEC &&
+			     interval < expected_s * MSEC_PER_SEC + 200,
+		     "request %d sent %lld ms after the previous answer, expected %u s", n,
+		     interval, expected_s);
+}
+
+static bool event_seen(enum lwm2m_rd_client_event event)
+{
+	for (int i = 0; i < show_lwm2m_event_fake.call_count; i++) {
+		if (show_lwm2m_event_fake.arg0_history[i] == event) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+static int count_events(enum lwm2m_rd_client_event event)
+{
+	int count = 0;
+
+	for (int i = 0; i < show_lwm2m_event_fake.call_count; i++) {
+		if (show_lwm2m_event_fake.arg0_history[i] == event) {
+			count++;
+		}
+	}
+
+	return count;
+}
+
 ZTEST_SUITE(lwm2m_rd_client, NULL, NULL, my_suite_before, my_suite_after, NULL);
 
 ZTEST(lwm2m_rd_client, test_start_registration_ok)
@@ -394,6 +510,138 @@ ZTEST(lwm2m_rd_client, test_start_registration_update_fail)
 	lwm2m_rd_client_update();
 	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_FAILURE),
 		     NULL);
+}
+
+ZTEST(lwm2m_rd_client, test_registration_service_unavailable)
+{
+	/* Max-Age 1 is below the backoff, so the waits are 1, 2, 4 and 4 s */
+	const struct scripted_reply replies[] = {
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 1},
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 1},
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 1},
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 1},
+	};
+	int server_disable_calls = lwm2m_server_disable_fake.call_count;
+
+	(void)memset(&ctx, 0x0, sizeof(ctx));
+
+	lwm2m_rd_client_init();
+	test_lwm2m_engine_start_service();
+	wait_for_service(1);
+
+	/* Bootstrap on registration failure is enabled */
+	lwm2m_get_bool_fake.custom_fake = lwm2m_get_bool_fake_true;
+	script_replies(replies, ARRAY_SIZE(replies));
+	zassert_true(lwm2m_rd_client_start(&ctx, "Test", 0, lwm2m_event_cb, lwm2m_observe_cb) == 0,
+		     NULL);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
+		     NULL);
+	zassert_equal(script_pos, ARRAY_SIZE(replies) + 1);
+
+	assert_reply_interval(1, 1);
+	assert_reply_interval(2, 2);
+	assert_reply_interval(3, 4);
+	assert_reply_interval(4, 4);
+
+	zassert_equal(lwm2m_server_disable_fake.call_count, server_disable_calls);
+	zassert_equal(engine_stops[ARRAY_SIZE(replies)], engine_stops[0]);
+	zassert_false(event_seen(LWM2M_RD_CLIENT_EVENT_REGISTRATION_FAILURE));
+	zassert_false(event_seen(LWM2M_RD_CLIENT_EVENT_NETWORK_ERROR));
+	zassert_false(event_seen(LWM2M_RD_CLIENT_EVENT_BOOTSTRAP_REG_COMPLETE));
+	zassert_false(event_seen(LWM2M_RD_CLIENT_EVENT_BOOTSTRAP_REG_FAILURE));
+}
+
+ZTEST(lwm2m_rd_client, test_registration_update_service_unavailable)
+{
+	const struct scripted_reply replies[] = {
+		{COAP_RESPONSE_CODE_CREATED, NO_MAX_AGE},
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 2},
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 2},
+	};
+	int server_disable_calls = lwm2m_server_disable_fake.call_count;
+
+	(void)memset(&ctx, 0x0, sizeof(ctx));
+
+	lwm2m_rd_client_init();
+	test_lwm2m_engine_start_service();
+	wait_for_service(1);
+
+	script_replies(replies, ARRAY_SIZE(replies));
+	zassert_true(lwm2m_rd_client_start(&ctx, "Test", 0, lwm2m_event_cb, lwm2m_observe_cb) == 0,
+		     NULL);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
+		     NULL);
+
+	lwm2m_rd_client_update();
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REG_UPDATE_COMPLETE), NULL);
+	zassert_equal(script_pos, ARRAY_SIZE(replies) + 1);
+
+	assert_reply_interval(2, 2);
+	assert_reply_interval(3, 2);
+
+	zassert_equal(count_events(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE), 1);
+	zassert_false(event_seen(LWM2M_RD_CLIENT_EVENT_REGISTRATION_FAILURE));
+	zassert_equal(lwm2m_server_disable_fake.call_count, server_disable_calls);
+	zassert_equal(engine_stops[ARRAY_SIZE(replies)], engine_stops[1]);
+}
+
+ZTEST(lwm2m_rd_client, test_update_during_service_unavailable_wait)
+{
+	const struct scripted_reply replies[] = {
+		{COAP_RESPONSE_CODE_CREATED, NO_MAX_AGE},
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 3},
+	};
+
+	(void)memset(&ctx, 0x0, sizeof(ctx));
+
+	lwm2m_rd_client_init();
+	test_lwm2m_engine_start_service();
+	wait_for_service(1);
+
+	script_replies(replies, ARRAY_SIZE(replies));
+	zassert_true(lwm2m_rd_client_start(&ctx, "Test", 0, lwm2m_event_cb, lwm2m_observe_cb) == 0,
+		     NULL);
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
+		     NULL);
+
+	lwm2m_rd_client_update();
+	zassert_true(wait_for_replies(2, 5));
+
+	lwm2m_rd_client_update();
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REG_UPDATE_COMPLETE), NULL);
+	zassert_equal(script_pos, ARRAY_SIZE(replies) + 1);
+	assert_reply_interval(2, 3);
+}
+
+ZTEST(lwm2m_rd_client, test_service_unavailable_max_age)
+{
+	const struct scripted_reply replies[] = {
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 3},
+		/* No Max-Age: 60 s */
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, NO_MAX_AGE},
+		/* Max-Age 0: the third backoff, 4 s */
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 0},
+		/* Capped at EXCHANGE_LIFETIME */
+		{COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE, 1000},
+	};
+
+	(void)memset(&ctx, 0x0, sizeof(ctx));
+
+	lwm2m_rd_client_init();
+	test_lwm2m_engine_start_service();
+	wait_for_service(1);
+
+	script_replies(replies, ARRAY_SIZE(replies));
+	zassert_true(lwm2m_rd_client_start(&ctx, "Test", 0, lwm2m_event_cb, lwm2m_observe_cb) == 0,
+		     NULL);
+	zassert_true(wait_for_replies(ARRAY_SIZE(replies) + 1, 400));
+	zassert_true(expect_lwm2m_rd_client_event(LWM2M_RD_CLIENT_EVENT_REGISTRATION_COMPLETE),
+		     NULL);
+
+	assert_reply_interval(1, 3);
+	assert_reply_interval(2, 60);
+	assert_reply_interval(3, 4);
+	assert_reply_interval(4, 247);
 }
 
 ZTEST(lwm2m_rd_client, test_registration_update_timeout)

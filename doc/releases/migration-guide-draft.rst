@@ -1652,6 +1652,16 @@ Networking
   :kconfig:option:`CONFIG_WEBSOCKET_DEDICATED_HEAP`, fails to link. Such applications need to set
   :kconfig:option:`CONFIG_HEAP_MEM_POOL_SIZE`.
 
+* The :ref:`LwM2M <lwm2m_interface>` RD client now retries a Register or Update that the server
+  answers with 5.03 Service Unavailable, after the response's Max-Age, or 60 seconds when it has
+  none. The wait is at least the network-error backoff for the number of 5.03 answers in a row,
+  and at most 247 seconds. Such an answer no longer raises
+  :c:enumerator:`LWM2M_RD_CLIENT_EVENT_REGISTRATION_FAILURE`, no longer disables the server or
+  leads to bootstrap, and keeps the connection. An Update answered 5.03 is sent again instead of
+  being replaced by a full Register, and raises :c:enumerator:`LWM2M_RD_CLIENT_EVENT_REG_UPDATE`
+  again. Applications that relied on the failure event, or on the fallback to bootstrap, to deal
+  with a busy server no longer get either for a 5.03 answer. (:github:`130091`)
+
 Ethernet
 ========
 

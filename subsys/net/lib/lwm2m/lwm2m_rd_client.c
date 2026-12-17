@@ -74,6 +74,7 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 #define EXCHANGE_LIFETIME	247U
 #define MINIMUM_PERIOD		15
 #define DISABLE_TIMEOUT		(K_SECONDS(CONFIG_LWM2M_RD_CLIENT_MAX_RETRIES * EXCHANGE_LIFETIME))
+#define DEFAULT_MAX_AGE         60U
 
 static void sm_handle_registration_update_failure(void);
 static int sm_send_registration_msg(void);
@@ -121,6 +122,7 @@ struct lwm2m_rd_client_info {
 	uint8_t engine_state;
 	uint8_t retries;
 	uint8_t retry_delay;
+	uint8_t unavailable_retries;
 	enum lwm2m_socket_states socket_state;
 
 	int64_t last_update;
@@ -427,12 +429,18 @@ void engine_trigger_update(bool update_objects)
 	}
 
 	client.trigger_update = true;
-	/* short delay for Ack, then trigger an update */
-	next_event_at(k_uptime_get() + DELAY_FOR_ACK);
-
 	if (update_objects) {
 		client.update_objects = true;
 	}
+
+	/* An Update waiting out a 5.03 is sent when the wait ends */
+	if (client.engine_state == ENGINE_UPDATE_REGISTRATION && client.unavailable_retries > 0) {
+		k_mutex_unlock(&client.mutex);
+		return;
+	}
+
+	/* short delay for Ack, then trigger an update */
+	next_event_at(k_uptime_get() + DELAY_FOR_ACK);
 	k_mutex_unlock(&client.mutex);
 }
 
@@ -452,6 +460,35 @@ static inline const char *code2str(uint8_t code)
 	}
 
 	return "Unknown";
+}
+
+/* Retry after a 5.03's Max-Age, RFC 7252 5.9.3.4 */
+static bool sm_retry_if_unavailable(const struct coap_packet *response, uint8_t code,
+				    enum sm_engine_state sm_state)
+{
+	struct coap_option option;
+	uint32_t max_age = DEFAULT_MAX_AGE;
+	uint32_t backoff;
+	uint32_t delay;
+
+	if (code != COAP_RESPONSE_CODE_SERVICE_UNAVAILABLE) {
+		return false;
+	}
+
+	if (coap_find_options(response, COAP_OPTION_MAX_AGE, &option, 1) == 1) {
+		max_age = coap_option_value_to_int(&option);
+	}
+
+	backoff = 1U << client.unavailable_retries;
+	if (client.unavailable_retries < CONFIG_LWM2M_RD_CLIENT_MAX_RETRIES) {
+		client.unavailable_retries++;
+	}
+
+	delay = CLAMP(max_age, backoff, EXCHANGE_LIFETIME);
+	LOG_WRN("Server unavailable (5.03), retrying in %u s", delay);
+	set_sm_state_delayed(sm_state, (int64_t)delay * MSEC_PER_SEC);
+
+	return true;
 }
 
 /* state machine reply callbacks */
@@ -551,6 +588,7 @@ static int do_registration_reply_cb(const struct coap_packet *response,
 		client.last_update = k_uptime_get();
 		client.server_disabled = false;
 		client.retries = 0;
+		client.unavailable_retries = 0;
 
 		memcpy(client.server_ep, options[1].value,
 		       options[1].len);
@@ -559,6 +597,10 @@ static int do_registration_reply_cb(const struct coap_packet *response,
 		LOG_INF("Registration Done (EP='%s')",
 			client.server_ep);
 
+		return 0;
+	}
+
+	if (sm_retry_if_unavailable(response, code, ENGINE_SEND_REGISTRATION)) {
 		return 0;
 	}
 
@@ -597,8 +639,13 @@ static int do_update_reply_cb(const struct coap_packet *response,
 		client.last_update = k_uptime_get();
 		client.server_disabled = false;
 		client.retries = 0;
+		client.unavailable_retries = 0;
 		set_sm_state(ENGINE_REGISTRATION_DONE);
 		LOG_INF("Update Done");
+		return 0;
+	}
+
+	if (sm_retry_if_unavailable(response, code, ENGINE_UPDATE_REGISTRATION)) {
 		return 0;
 	}
 
@@ -1612,6 +1659,7 @@ int lwm2m_rd_client_start(struct lwm2m_ctx *client_ctx, const char *ep_name,
 	client.ctx->srv_obj_inst = -1;
 	client.ctx->sec_obj_inst = -1;
 	client.retries = 0;
+	client.unavailable_retries = 0;
 
 	strncpy(client.ep_name, ep_name, CLIENT_EP_LEN - 1);
 	client.ep_name[CLIENT_EP_LEN - 1] = '\0';

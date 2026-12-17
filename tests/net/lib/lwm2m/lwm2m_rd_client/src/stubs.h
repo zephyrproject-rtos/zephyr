@@ -38,6 +38,7 @@ DECLARE_FAKE_VALUE_FUNC(int, coap_find_options, const struct coap_packet *, uint
 int coap_find_options_do_registration_reply_cb_ok(const struct coap_packet *cpkt, uint16_t code,
 						  struct coap_option *options, uint16_t veclen);
 DECLARE_FAKE_VALUE_FUNC(uint16_t, coap_next_id);
+DECLARE_FAKE_VALUE_FUNC(unsigned int, coap_option_value_to_int, const struct coap_option *);
 
 /* zephyr/net/lwm2m.h */
 DECLARE_FAKE_VALUE_FUNC(int, lwm2m_engine_start, struct lwm2m_ctx *);
@@ -104,6 +105,7 @@ DECLARE_FAKE_VALUE_FUNC(int, do_register_op_link_format, struct lwm2m_message *)
 		FUNC(coap_packet_append_payload_marker)                                            \
 		FUNC(coap_find_options)                                                            \
 		FUNC(coap_next_id)                                                                 \
+		FUNC(coap_option_value_to_int)                                                     \
 		FUNC(lwm2m_engine_start)                                                           \
 		FUNC(lwm2m_engine_stop)                                                            \
 		FUNC(lwm2m_get_u32)                                                                \

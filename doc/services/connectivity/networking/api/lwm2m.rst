@@ -637,6 +637,8 @@ The events are prefixed with ``LWM2M_RD_CLIENT_EVENT_``.
      - REGISTRATION_FAILURE
      - Registration to LwM2M server failed.
        Occurs if server rejects the registration attempt.
+       A 5.03 Service Unavailable answer is not a rejection: the client retries after the
+       answer's Max-Age without this event.
    * - 5
      - REGISTRATION_COMPLETE
      - Registration to LwM2M server successful.

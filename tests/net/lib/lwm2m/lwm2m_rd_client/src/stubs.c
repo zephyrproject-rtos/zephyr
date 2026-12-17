@@ -55,6 +55,7 @@ int coap_find_options_do_registration_reply_cb_ok(const struct coap_packet *cpkt
 }
 
 DEFINE_FAKE_VALUE_FUNC(uint16_t, coap_next_id);
+DEFINE_FAKE_VALUE_FUNC(unsigned int, coap_option_value_to_int, const struct coap_option *);
 
 /* zephyr/net/lwm2m.h */
 DEFINE_FAKE_VALUE_FUNC(int, lwm2m_engine_start, struct lwm2m_ctx *);
