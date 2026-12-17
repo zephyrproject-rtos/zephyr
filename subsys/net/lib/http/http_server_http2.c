@@ -559,8 +559,9 @@ static int handle_http2_static_fs_resource(struct http_resource_detail_static_fs
 			res_detail.content_encoding = http_compression_text(chosen_compression);
 		}
 	}
-	ret = send_headers_frame(client, HTTP_200_OK, frame->stream_identifier, &res_detail, 0,
-				 NULL, 0);
+	/* An empty file has no DATA frame to end the stream, so the HEADERS frame ends it */
+	ret = send_headers_frame(client, HTTP_200_OK, frame->stream_identifier, &res_detail,
+				 (file_size == 0) ? HTTP2_FLAG_END_STREAM : 0, NULL, 0);
 	if (ret < 0) {
 		LOG_DBG("Cannot write to socket (%d)", ret);
 		goto out;
