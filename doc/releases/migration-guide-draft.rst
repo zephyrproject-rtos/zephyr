@@ -1562,6 +1562,9 @@ Networking
   socket now returns 0 instead of waiting. With a receive timeout it returned -1 with ``EAGAIN``
   before.
 
+* Reading ``SO_ERROR`` with :c:func:`zsock_getsockopt` now clears the error of a datagram or raw
+  socket.
+
 * With :kconfig:option:`CONFIG_NET_SOCKETS_ENABLE_DTLS` and
   :kconfig:option:`CONFIG_MBEDTLS_SSL_SRV_C` enabled, :c:func:`zsock_poll` now has room for one
   more ``struct k_poll_event`` per TLS context
