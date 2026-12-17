@@ -13,6 +13,8 @@
  * mechanism of @rfc{8489,section-9.2}. The functions do no I/O: the caller
  * moves the datagrams and tells the time, as with the Binding transaction of
  * <zephyr/net/stun.h>.
+ *
+ * Data goes to and comes from the peers in Send and Data indications.
  */
 
 #ifndef ZEPHYR_INCLUDE_NET_TURN_H_
@@ -47,6 +49,10 @@ extern "C" {
 #define TURN_METHOD_ALLOCATE          0x003U
 /** Refresh. */
 #define TURN_METHOD_REFRESH           0x004U
+/** Send. */
+#define TURN_METHOD_SEND              0x006U
+/** Data. */
+#define TURN_METHOD_DATA              0x007U
 /** CreatePermission. */
 #define TURN_METHOD_CREATE_PERMISSION 0x008U
 /** @} */
@@ -60,6 +66,8 @@ extern "C" {
 #define TURN_ATTR_LIFETIME            0x000DU
 /** XOR-PEER-ADDRESS. */
 #define TURN_ATTR_XOR_PEER_ADDRESS    0x0012U
+/** DATA. */
+#define TURN_ATTR_DATA                0x0013U
 /** XOR-RELAYED-ADDRESS. */
 #define TURN_ATTR_XOR_RELAYED_ADDRESS 0x0016U
 /** REQUESTED-TRANSPORT. */
@@ -392,6 +400,70 @@ int turn_allocation_next_step(struct turn_allocation *a, uint32_t now_ms,
  */
 int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sockaddr *from,
 				const uint8_t *buf, size_t len);
+
+/**
+ * @brief Build a Send indication
+ *
+ * Writes into @p buf a Send indication that asks the server to relay @p data from the relayed
+ * address to @p peer (@rfc{8656,section-11.1}): XOR-PEER-ADDRESS, DATA and FINGERPRINT. An
+ * indication is not answered and not sent again. It can be built in any state of the
+ * allocation, a transaction in flight included.
+ *
+ * @param a Allocation with a permission in force for the IP address of @p peer.
+ * @param peer Address and port of the peer.
+ * @param data Data; may be NULL if @p data_len is 0.
+ * @param data_len Its length.
+ * @param txid A new transaction id, cryptographically random (@rfc{8489,section-5}).
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] buf Buffer for the indication.
+ * @param buf_size Its size.
+ *
+ * @return The length of the indication in bytes.
+ * @retval -EINVAL NULL argument, @p data is NULL while @p data_len is not 0, or @p data_len is
+ *         over 65535.
+ * @retval -EPERM No permission in force for the IP address of @p peer
+ *         (@rfc{8656,section-11.1}).
+ * @retval -EMSGSIZE The indication does not fit into @p buf, or its attributes take more than
+ *         the 65535 bytes the Length of a STUN header counts (@rfc{8489,section-5}).
+ */
+int turn_send_build(const struct turn_allocation *a, const struct net_sockaddr *peer,
+		    const uint8_t *data, size_t data_len, const uint8_t txid[STUN_TXID_SIZE],
+		    uint32_t now_ms, uint8_t *buf, size_t buf_size);
+
+/**
+ * @brief Read the data of a Data indication
+ *
+ * Takes a Data indication of the server: data a peer sent to the relayed address
+ * (@rfc{8656,section-11.4}). The indication is not authenticated. Data from an IP address
+ * without a permission in force is refused, and so is data that arrives before the
+ * CreatePermission transaction of its peer has succeeded.
+ *
+ * Give each datagram from the server to this function first, and one it returns -ENOENT for to
+ * turn_allocation_on_datagram(): that function returns -EALREADY whenever no transaction is in
+ * flight, whatever the datagram.
+ *
+ * @param a Allocation.
+ * @param from Where the datagram came from.
+ * @param buf Datagram.
+ * @param len Its length.
+ * @param now_ms The caller's millisecond clock.
+ * @param[out] peer Address and port of the peer that sent the data, set on success.
+ * @param[out] data The data, inside @p buf, set on success.
+ * @param[out] data_len Its length, possibly 0, set on success.
+ *
+ * @retval 0 Success.
+ * @retval -EINVAL NULL argument.
+ * @retval -ENOENT Not a Data indication.
+ * @retval -EACCES Not from the server.
+ * @retval -EBADMSG Malformed, it failed the FINGERPRINT check, it has a comprehension-required
+ *         attribute nobody understands (@rfc{8489,section-6.3.2}), or it lacks a valid
+ *         XOR-PEER-ADDRESS or DATA; an indication that reports an ICMP packet instead of data
+ *         is one of these.
+ * @retval -EPERM No permission in force for the IP address of the peer.
+ */
+int turn_data_parse(const struct turn_allocation *a, const struct net_sockaddr *from,
+		    const uint8_t *buf, size_t len, uint32_t now_ms,
+		    struct net_sockaddr_storage *peer, const uint8_t **data, size_t *data_len);
 
 #ifdef __cplusplus
 }

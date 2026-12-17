@@ -8,6 +8,7 @@
  * TURN allocation, RFC 8656 sections 7 to 10: the Allocate, Refresh and
  * CreatePermission transactions with the long-term credential mechanism of
  * RFC 8489 section 9.2.
+ * Section 11: the Send and Data indications.
  * No sockets and no clock: the caller moves the bytes and tells the time.
  */
 
@@ -126,6 +127,20 @@ static bool permission_is_active(const struct turn_permission *p, uint32_t now_m
 	int32_t remaining_ms = (int32_t)(p->expires_ms - now_ms);
 
 	return holds_peer && remaining_ms > 0;
+}
+
+/* Is a permission in force for the IP address of the peer? */
+static bool permitted(const struct turn_allocation *a, const struct net_sockaddr *peer,
+		      uint32_t now_ms)
+{
+	for (size_t i = 0U; i < ARRAY_SIZE(a->permissions); i++) {
+		const struct turn_permission *p = &a->permissions[i];
+
+		if (permission_is_active(p, now_ms) && peer_ip_equal(net_sad(&p->peer), peer)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /* Empty the entries whose permission has run out. */
@@ -861,5 +876,85 @@ int turn_allocation_on_datagram(struct turn_allocation *a, const struct net_sock
 	} else {
 		permission_succeeded(a);
 	}
+	return 0;
+}
+
+int turn_send_build(const struct turn_allocation *a, const struct net_sockaddr *peer,
+		    const uint8_t *data, size_t data_len, const uint8_t txid[STUN_TXID_SIZE],
+		    uint32_t now_ms, uint8_t *buf, size_t buf_size)
+{
+	uint16_t type = stun_msg_type_compose(TURN_METHOD_SEND, STUN_CLASS_INDICATION);
+	struct stun_builder ind = {0};
+	int rc = 0;
+
+	if (a == NULL || peer == NULL || txid == NULL || buf == NULL) {
+		return -EINVAL;
+	}
+	/* Data only to a peer with a permission (RFC 8656 section 11.1). */
+	if (!permitted(a, peer, now_ms)) {
+		return -EPERM;
+	}
+
+	rc = stun_builder_init(&ind, buf, buf_size, type, txid);
+	if (rc != 0) {
+		return rc;
+	}
+	rc = stun_add_xor_address(&ind, TURN_ATTR_XOR_PEER_ADDRESS, peer);
+	if (rc != 0) {
+		return rc;
+	}
+	rc = stun_add_attr(&ind, TURN_ATTR_DATA, data, data_len);
+	if (rc != 0) {
+		return rc;
+	}
+	return stun_finish_plain(&ind);
+}
+
+int turn_data_parse(const struct turn_allocation *a, const struct net_sockaddr *from,
+		    const uint8_t *buf, size_t len, uint32_t now_ms,
+		    struct net_sockaddr_storage *peer, const uint8_t **data, size_t *data_len)
+{
+	static const uint16_t known[] = {
+		TURN_ATTR_XOR_PEER_ADDRESS,
+		TURN_ATTR_DATA,
+	};
+	uint16_t type = stun_msg_type_compose(TURN_METHOD_DATA, STUN_CLASS_INDICATION);
+	struct net_sockaddr_storage sender = {0};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg msg = {0};
+
+	if (a == NULL || from == NULL || buf == NULL || peer == NULL || data == NULL ||
+	    data_len == NULL) {
+		return -EINVAL;
+	}
+	if (!stun_has_valid_header(buf, len) || sys_get_be16(buf) != type) {
+		return -ENOENT;
+	}
+	if (!net_sockaddr_cmp(from, net_sad(&a->server))) {
+		return -EACCES;
+	}
+	if (stun_parse(buf, len, &msg) != 0 ||
+	    (msg.has_fingerprint && stun_verify_fingerprint(&msg) != 0)) {
+		return -EBADMSG;
+	}
+
+	/* RFC 8489 section 6.3.2, then RFC 8656 section 11.4: the peer, its
+	 * permission, the data.
+	 */
+	if (stun_unknown_attrs(&msg, known, ARRAY_SIZE(known), NULL, 0U) != 0 ||
+	    stun_get_xor_address(&msg, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&sender)) != 0) {
+		return -EBADMSG;
+	}
+	if (!permitted(a, net_sad(&sender), now_ms)) {
+		return -EPERM;
+	}
+	if (stun_find_attr(&msg, TURN_ATTR_DATA, &value, &value_len) != 0) {
+		return -EBADMSG;
+	}
+
+	memcpy(peer, &sender, sizeof(*peer));
+	*data = value;
+	*data_len = value_len;
 	return 0;
 }
