@@ -282,8 +282,13 @@ static int renesas_ra_eth_tx(const struct device *dev, struct net_pkt *pkt)
 {
 	fsp_err_t err = FSP_SUCCESS;
 	struct renesas_ra_eth_context *ctx = dev->data;
-	uint16_t len = net_pkt_get_len(pkt);
+	size_t len = net_pkt_get_len(pkt);
 	static uint8_t tx_buf[NET_ETH_MAX_FRAME_SIZE];
+
+	if (len > NET_ETH_MAX_FRAME_SIZE) {
+		LOG_DBG("TX packet too large");
+		return -EMSGSIZE;
+	}
 
 	if (net_pkt_read(pkt, tx_buf, len)) {
 		goto error;
