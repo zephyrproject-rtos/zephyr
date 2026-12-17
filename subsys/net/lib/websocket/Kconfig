@@ -11,6 +11,7 @@ config WEBSOCKET_CLIENT
 	select PSA_CRYPTO
 	select PSA_WANT_ALG_SHA_1
 	select EXPERIMENTAL
+	select POSIX_C_LIB_EXT # strncasecmp()
 	help
 	  Enable Websocket client library.
 

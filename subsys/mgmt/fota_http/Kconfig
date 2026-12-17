@@ -12,6 +12,7 @@ menuconfig FOTA_HTTP
 	depends on IMG_MANAGER
 	depends on MCUBOOT_IMG_MANAGER
 	select IMG_ERASE_PROGRESSIVELY
+	select POSIX_C_LIB_EXT # strncasecmp()
 	help
 	  Download a firmware image from an HTTP server and write it straight
 	  into the MCUboot slot that is not currently running, then request

@@ -78,6 +78,7 @@ config NET_L2_WIFI_SHELL
 	select NET_L2_WIFI_UTILS
 	select SHELL_GETOPT
 	select GETOPT_LONG
+	select POSIX_C_LIB_EXT # strncasecmp()
 	help
 	  This can be used for controlling Wi-Fi through the console via
 	  exposing a shell module named "wifi".
