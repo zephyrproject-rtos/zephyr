@@ -7,6 +7,9 @@
 /** @file
  * @brief Utility functions to be used by the Wi-Fi subsystem.
  */
+#undef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L /* for strtok_r() */
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(net_wifi_utils, CONFIG_NET_L2_WIFI_MGMT_LOG_LEVEL);
 
@@ -21,9 +24,6 @@ LOG_MODULE_REGISTER(net_wifi_utils, CONFIG_NET_L2_WIFI_MGMT_LOG_LEVEL);
 #include <zephyr/net/wifi.h>
 #include <zephyr/net/wifi_mgmt.h>
 #include <zephyr/net/wifi_utils.h>
-
-/* Ensure 'strtok_r' is available even with -std=c99. */
-char *strtok_r(char *str, const char *delim, char **saveptr);
 
 static const uint8_t valid_5g_chans_20mhz[] = {32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 96, 100,
 	104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144, 149, 153, 157, 159, 161,

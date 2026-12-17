@@ -6,6 +6,9 @@
  * A mailbox client command shell on sip_svc service to communicate with SDM.
  */
 
+#undef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L /* for strtok_r() */
+
 #include <zephyr/kernel.h>
 #include <zephyr/sip_svc/sip_svc.h>
 #include <zephyr/drivers/sip_svc/sip_svc_agilex_mailbox.h>

@@ -5,6 +5,7 @@ config RTC_EMUL
 	bool "Emulated RTC driver"
 	default y
 	depends on DT_HAS_ZEPHYR_RTC_EMUL_ENABLED
+	select POSIX_C_LANG_SUPPORT_R # localtime_r()
 	help
 	  Enable emulated Real-Time Clock (RTC) driver.
 

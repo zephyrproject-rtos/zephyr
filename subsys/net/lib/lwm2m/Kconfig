@@ -545,6 +545,7 @@ config LWM2M_RW_SENML_JSON_SUPPORT
 config LWM2M_RW_CBOR_SUPPORT
 	bool "support for CBOR writer"
 	depends on ZCBOR
+	select POSIX_C_LANG_SUPPORT_R # gmtime_r()
 	help
 	  Include support for writing CBOR data
 

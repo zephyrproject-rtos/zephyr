@@ -11,6 +11,9 @@
 
 #define DT_DRV_COMPAT st_stm32_rtc
 
+#undef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L /* for gmtime_r() */
+
 #include <time.h>
 
 #include <zephyr/drivers/clock_control/stm32_clock_control.h>
