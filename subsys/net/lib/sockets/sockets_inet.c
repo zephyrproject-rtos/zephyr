@@ -1544,14 +1544,24 @@ static ssize_t zsock_recv_dgram(struct net_context *ctx,
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
 		timeout = K_NO_WAIT;
 	} else {
+		k_timepoint_t end;
 		int ret;
 
 		timeout = zsock_get_rcvtimeo(ctx);
+		end = sys_timepoint_calc(timeout);
 
-		ret = zsock_wait_data(ctx, &timeout);
-		if (ret < 0) {
-			errno = -ret;
-			return -1;
+		while (k_fifo_is_empty(&ctx->recv_q)) {
+			if (sock_is_eof(ctx)) {
+				return 0;
+			}
+
+			ret = zsock_wait_data(ctx, &timeout);
+			if (ret < 0) {
+				errno = -ret;
+				return -1;
+			}
+
+			timeout = sys_timepoint_timeout(end);
 		}
 	}
 
