@@ -18,7 +18,9 @@ LOG_MODULE_REGISTER(net_midi2, CONFIG_NET_MIDI2_LOG_LEVEL);
 
 #define NETMIDI2_BUFSIZE 256
 
-NET_BUF_POOL_DEFINE(netmidi2_pool, 2 + CONFIG_NETMIDI2_HOST_MAX_CLIENTS,
+/* Every client session of every endpoint can hold a Tx buffer */
+NET_BUF_POOL_DEFINE(netmidi2_pool,
+		    2 + CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS * CONFIG_NETMIDI2_HOST_MAX_CLIENTS,
 		    NETMIDI2_BUFSIZE, 0, NULL);
 
 /**
@@ -777,7 +779,8 @@ end:
 	net_buf_unref(rxbuf);
 }
 
-NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(netmidi2_service, netmidi2_service_handler, 1);
+NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(netmidi2_service, netmidi2_service_handler,
+				      CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS);
 
 int netmidi2_host_ep_start(struct netmidi2_ep *ep)
 {
@@ -823,9 +826,14 @@ int netmidi2_host_ep_start(struct netmidi2_ep *ep)
 
 	ep->pollsock.fd = sock;
 	ep->pollsock.events = ZSOCK_POLLIN;
-	ret = net_socket_service_register(&netmidi2_service, &ep->pollsock, 1, ep);
+	ret = net_socket_service_register_single_fd(&netmidi2_service, &ep->pollsock, ep);
 	if (ret < 0) {
 		zsock_close(sock);
+		if (ret == -ENOMEM) {
+			LOG_ERR("Already hosting %d endpoints", CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS);
+			return -ENOMEM;
+		}
+
 		LOG_ERR("Failed to register service: %d", ret);
 		return -EIO;
 	}

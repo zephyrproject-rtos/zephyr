@@ -236,12 +236,14 @@ struct netmidi2_ep {
 /**
  * @brief      Start hosting a network (UDP) Universal MIDI Packet endpoint
  *
- * Only one endpoint can be hosted at a time. Starting a second endpoint
- * replaces the first one in the socket service, and the first endpoint
- * stops receiving.
+ * Up to CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS endpoints can be hosted at the
+ * same time, each on its own UDP port.
  *
  * @param      ep    The network endpoint to start
- * @return     0 on success, -errno on error
+ * @retval     0 on success
+ * @retval     -ENOMEM if CONFIG_NETMIDI2_HOST_MAX_ENDPOINTS endpoints are already
+ *             hosted, or the socket cannot be created
+ * @retval     -EIO if the socket cannot be bound or registered
  */
 int netmidi2_host_ep_start(struct netmidi2_ep *ep);
 
