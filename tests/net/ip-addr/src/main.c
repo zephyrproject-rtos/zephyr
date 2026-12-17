@@ -641,6 +641,43 @@ ZTEST(ip_addr_fn, test_ipv4_ll_address_select)
 	zassert_equal_ptr(iface, second_iface, "Wrong iface selected");
 }
 
+/* A link-local destination selects the same address with and without a given
+ * interface. An interface that is down still gives its first link-local
+ * address.
+ */
+ZTEST(ip_addr_fn, test_ipv4_ll_address_select_scoped)
+{
+	const struct net_in_addr lladdr4_1 = {{{169, 254, 10, 1}}};
+	const struct net_in_addr lladdr4_2 = {{{169, 254, 30, 1}}};
+	const struct net_in_addr netmask_1 = {{{255, 255, 0, 0}}};
+	const struct net_in_addr netmask_2 = {{{255, 255, 255, 0}}};
+	const struct net_in_addr dst4 = {{{169, 254, 30, 5}}};
+	const struct net_in_addr *selected;
+	struct net_in_addr selected_down;
+	int ret;
+
+	zassert_not_null(net_if_ipv4_addr_add(second_iface, &lladdr4_1, NET_ADDR_MANUAL, 0));
+	net_if_ipv4_set_netmask_by_addr(second_iface, &lladdr4_1, &netmask_1);
+	zassert_not_null(net_if_ipv4_addr_add(second_iface, &lladdr4_2, NET_ADDR_MANUAL, 0));
+	net_if_ipv4_set_netmask_by_addr(second_iface, &lladdr4_2, &netmask_2);
+
+	selected = net_if_ipv4_select_src_addr(second_iface, &dst4);
+	zassert_equal(selected->s_addr, lladdr4_2.s_addr,
+		      "Scoped link-local destination did not select the best match");
+	selected = net_if_ipv4_select_src_addr(NULL, &dst4);
+	zassert_equal(selected->s_addr, lladdr4_2.s_addr,
+		      "Unscoped link-local destination did not select the best match");
+
+	/* Bring the interface up again before any assertion can end the test. */
+	zassert_ok(net_if_down(second_iface), "Cannot bring the interface down");
+	selected_down = *net_if_ipv4_select_src_addr(second_iface, &dst4);
+	ret = net_if_up(second_iface);
+
+	zassert_ok(ret, "Cannot bring the interface up");
+	zassert_equal(selected_down.s_addr, lladdr4_1.s_addr,
+		      "Interface that is down did not give its first link-local address");
+}
+
 ZTEST(ip_addr_fn, test_ipv4_addresses)
 {
 	const struct net_in_addr *out;
@@ -1154,6 +1191,55 @@ ZTEST(ip_addr_fn, test_scoped_multicast_uses_loopback)
 	selected = net_if_ipv4_select_src_addr(second_iface, &destination);
 	zassert_equal(selected->s_addr, loopback_addr.s_addr,
 		      "Scoped multicast did not select the loopback source");
+}
+
+/* Multicast has no common prefix with 127/8, nor with an address below
+ * 128.0.0.0, so the best match alone would take the address added last.
+ */
+ZTEST(ip_addr_fn, test_scoped_multicast_skips_loopback)
+{
+	const struct net_in_addr test_addr = {{{10, 0, 0, 1}}};
+	const struct net_in_addr netmask = {{{255, 0, 0, 0}}};
+	const struct net_in_addr destination = {{{224, 0, 0, 2}}};
+	const struct net_in_addr *selected;
+
+	zassert_not_null(net_if_ipv4_addr_add(second_iface, &test_addr, NET_ADDR_MANUAL, 0),
+			 "Test IPv4 address add failed");
+	net_if_ipv4_set_netmask_by_addr(second_iface, &test_addr, &netmask);
+	add_loopback_addr();
+
+	selected = net_if_ipv4_select_src_addr(second_iface, &destination);
+	zassert_equal(selected->s_addr, test_addr.s_addr,
+		      "Scoped multicast selected the loopback source");
+	selected = net_if_ipv4_select_src_addr(NULL, &destination);
+	zassert_equal(selected->s_addr, test_addr.s_addr,
+		      "Unscoped multicast selected another source");
+}
+
+/* With CONFIG_NET_IPV4_AUTO, a link-local address is the last choice before
+ * the loopback one. Without it, a link-local address is not used for multicast.
+ */
+ZTEST(ip_addr_fn, test_scoped_multicast_link_local_before_loopback)
+{
+	const struct net_in_addr loopback_addr = NET_INADDR_LOOPBACK_INIT;
+	const struct net_in_addr link_local_addr = {{{169, 254, 10, 1}}};
+	const struct net_in_addr netmask = {{{255, 255, 0, 0}}};
+	const struct net_in_addr destination = {{{224, 0, 0, 2}}};
+	const struct net_in_addr *selected;
+
+	zassert_not_null(net_if_ipv4_addr_add(second_iface, &link_local_addr, NET_ADDR_MANUAL, 0),
+			 "Link-local IPv4 address add failed");
+	net_if_ipv4_set_netmask_by_addr(second_iface, &link_local_addr, &netmask);
+	add_loopback_addr();
+
+	selected = net_if_ipv4_select_src_addr(second_iface, &destination);
+	if (IS_ENABLED(CONFIG_NET_IPV4_AUTO)) {
+		zassert_equal(selected->s_addr, link_local_addr.s_addr,
+			      "Scoped multicast did not select the link-local source");
+	} else {
+		zassert_equal(selected->s_addr, loopback_addr.s_addr,
+			      "Scoped multicast did not select the loopback source");
+	}
 }
 
 ZTEST(ip_addr_fn, test_unscoped_multicast_rejects_loopback)

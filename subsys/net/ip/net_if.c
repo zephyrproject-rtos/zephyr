@@ -5070,6 +5070,7 @@ const struct net_in_addr *net_if_ipv4_select_src_addr(struct net_if *dst_iface,
 	const struct net_in_addr *src = NULL;
 	uint8_t best_match = 0U;
 	bool allow_loopback;
+	bool scoped_mcast;
 
 	if (dst == NULL) {
 		return NULL;
@@ -5078,10 +5079,11 @@ const struct net_in_addr *net_if_ipv4_select_src_addr(struct net_if *dst_iface,
 	/* An unspecified destination is used while binding a wildcard socket. */
 	allow_loopback = net_ipv4_is_addr_loopback(dst) || net_ipv4_is_addr_unspecified(dst);
 
-	/* Allow loopback sources for multicast explicitly scoped to an interface. */
-	if (dst_iface != NULL && net_ipv4_is_addr_mcast(dst)) {
-		allow_loopback = true;
-	}
+	/* Multicast explicitly scoped to an interface can use a loopback source,
+	 * so that multicast through the loopback interface works. Record it before
+	 * the route lookup below can set dst_iface.
+	 */
+	scoped_mcast = dst_iface != NULL && net_ipv4_is_addr_mcast(dst);
 
 	if (dst_iface == NULL && !net_ipv4_is_ll_addr(dst)) {
 		dst_iface = net_if_ipv4_select_route_iface(dst);
@@ -5112,7 +5114,15 @@ const struct net_in_addr *net_if_ipv4_select_src_addr(struct net_if *dst_iface,
 
 	} else {
 		if (dst_iface) {
-			src = net_if_ipv4_get_ll(dst_iface, NET_ADDR_PREFERRED);
+			/* Select as without a given interface, so that both give the
+			 * same address. The best match skips an interface that is down,
+			 * net_if_ipv4_get_ll() does not: keep it for that case.
+			 */
+			src = net_if_ipv4_get_best_match(dst_iface, dst, &best_match, true,
+							 allow_loopback, true);
+			if (src == NULL) {
+				src = net_if_ipv4_get_ll(dst_iface, NET_ADDR_PREFERRED);
+			}
 		} else {
 			struct net_in_addr *addr;
 
@@ -5145,6 +5155,17 @@ const struct net_in_addr *net_if_ipv4_select_src_addr(struct net_if *dst_iface,
 			 * address available.
 			 */
 			src = net_if_ipv4_get_ll(dst_iface, NET_ADDR_PREFERRED);
+		}
+
+		/* Use a loopback source for scoped multicast only when the steps
+		 * above select no other address of the interface (a link-local
+		 * one only with CONFIG_NET_IPV4_AUTO). Otherwise the result
+		 * depends on the order of the addresses, and differs from the
+		 * selection without a given interface.
+		 */
+		if (src == NULL && scoped_mcast) {
+			src = net_if_ipv4_get_best_match(dst_iface, dst, &best_match, false, true,
+							 !IS_ENABLED(CONFIG_NET_IPV4_ROUTE));
 		}
 
 		if (!src) {
