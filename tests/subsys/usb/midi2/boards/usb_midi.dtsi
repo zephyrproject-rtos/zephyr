@@ -1,0 +1,44 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	/* Groups of the USB-MIDI 1.0 cables: 0, 5 and 7 on the OUT endpoint;
+	 * 0, 2 and 7 on the IN endpoint. The synth block has no cable.
+	 */
+	usb_midi: usb_midi {
+		compatible = "zephyr,midi2-device";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		status = "okay";
+
+		midi_in_out@0 {
+			reg = <0 1>;
+			protocol = "midi1-up-to-128b";
+			usb-midi1-compat;
+		};
+
+		midi_in@2 {
+			reg = <2 1>;
+			terminal-type = "input-only";
+			usb-midi1-compat;
+		};
+
+		synth@3 {
+			reg = <3 2>;
+			protocol = "midi2";
+		};
+
+		midi_out@5 {
+			reg = <5 1>;
+			terminal-type = "output-only";
+			usb-midi1-compat;
+		};
+
+		midi_in_out@7 {
+			reg = <7 1>;
+			usb-midi1-compat;
+		};
+	};
+};
