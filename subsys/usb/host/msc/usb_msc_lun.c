@@ -212,6 +212,15 @@ static int usb_msc_scsi_exec(const struct device *dev, struct scsi_xfer *xfer)
 				 data_in ? &in_data : NULL, lun->uhc, xfer->timeout_ms);
 	k_mutex_unlock(&bot->cmd_lock);
 
+	if ((ret == -EIO || ret == -ENODEV) && lun->udev != NULL && lun->udev->hub != NULL) {
+		usbh_device_notify_bulk_transport_error(lun->udev);
+	} else if ((ret == -EIO || ret == -ENODEV) && lun->udev != NULL &&
+		   usbh_device_accepts_io(lun->udev, NULL)) {
+		LOG_INF("MSC transport err %d — disconnect addr %u (hub port replug)", ret,
+			lun->udev->addr);
+		usbh_device_disconnect((struct usbh_context *)lun->udev->ctx, lun->udev);
+	}
+
 	if (ret == 0) {
 		/*
 		 * BOT may return success after a DATA-IN STALL when CSW is GOOD but no
@@ -219,8 +228,7 @@ static int usb_msc_scsi_exec(const struct device *dev, struct scsi_xfer *xfer)
 		 * as SCSI GOOD with an unfilled initiator buffer. Short DATA-IN with
 		 * len > 0 (e.g. REQUEST SENSE 28/32) remains valid.
 		 */
-		if (data_in && xfer->data_len > 0U &&
-		    (in_data == NULL || in_data->len == 0U)) {
+		if (data_in && xfer->data_len > 0U && (in_data == NULL || in_data->len == 0U)) {
 			if (in_data != NULL) {
 				usbh_xfer_buf_free(lun->udev, in_data);
 			}
