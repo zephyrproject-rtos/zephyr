@@ -2594,6 +2594,7 @@ static int quic_stream_close_vmeth(void *obj)
 	struct quic_stream *stream = obj;
 	struct quic_endpoint *ep;
 	int sock = stream->sock;
+	bool app_closed;
 	int state;
 
 	NET_DBG("[ST:%p/%d] Closing stream id %" PRIu64 ", sock %d",
@@ -2604,15 +2605,21 @@ static int quic_stream_close_vmeth(void *obj)
 	 */
 	ep = quic_stream_endpoint_get(stream);
 
+	k_mutex_lock(&streams_lock, K_FOREVER);
+	app_closed = stream->conn != NULL && stream->conn->app_closed;
+	k_mutex_unlock(&streams_lock);
+
 	/*
 	 * Send FIN to the peer to cleanly terminate the send side of the stream.
 	 * Skip if:
 	 *   - No endpoint (connection already gone)
+	 *   - The application closed the connection: it ends with its last
+	 *     stream, and the peer is told nothing about the streams
 	 *   - Stream was reset (RESET_STREAM already sent/received)
 	 *   - FIN was already sent (DATA_SENT or DATA_RECVD)
 	 *   - The stream is receive-only, a unidirectional stream of the peer
 	 */
-	if (ep != NULL && ep->crypto.application.initialized &&
+	if (ep != NULL && ep->crypto.application.initialized && !app_closed &&
 	    !quic_stream_id_is_receive_only(ep, stream->id)) {
 		state = quic_stream_get_state(stream);
 

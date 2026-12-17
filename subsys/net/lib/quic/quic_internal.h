@@ -1483,9 +1483,9 @@ __net_socket struct quic_context {
 	bool accept_closed;
 
 	/** The application closed the socket, so the streams it closes are
-	 * released at once instead of waiting for the ACKs of their data.
-	 * Written under streams_lock, where a closed stream is kept, so not a
-	 * bit field.
+	 * released at once instead of waiting for the ACKs of their data,
+	 * and the peer is told nothing about them. Written under
+	 * streams_lock, where a closed stream is kept, so not a bit field.
 	 */
 	bool app_closed;
 
