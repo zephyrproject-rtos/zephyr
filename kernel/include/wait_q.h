@@ -106,11 +106,11 @@ static inline struct k_thread *z_waitq_head(_wait_q_t *w)
 	 * protected by a spinlock held by the caller. On those systems there
 	 * is no need to lock the scheduler's spinlock. However, on SMP systems
 	 * the caller controlled spinlock is insufficient as the thread timeout
-	 * handler may be running on another CPU. Use LOCK_SCHED_SPINLOCK
+	 * handler may be running on another CPU. Use LOCK_SCHED_SPINLOCK_NESTED
 	 * to protect the scope as necessary.
 	 */
 
-	LOCK_SCHED_SPINLOCK {
+	LOCK_SCHED_SPINLOCK_NESTED {
 		thread = z_waitq_head_locked(w);
 	}
 
