@@ -67,9 +67,9 @@ static void on_midi_packet(const struct device *dev, const struct midi_ump ump)
 
 static void on_status_changed(const struct device *dev, const enum usbd_midi_status status)
 {
-	/* Light up the LED (if any) when USB-MIDI2.0 is enabled */
+	/* Light up the LED (if any) when the USB-MIDI interface is enabled */
 	if (led.port) {
-		gpio_pin_set_dt(&led, status == USBD_MIDI_STATUS_MIDI2);
+		gpio_pin_set_dt(&led, status != USBD_MIDI_STATUS_DISABLED);
 	}
 }
 
