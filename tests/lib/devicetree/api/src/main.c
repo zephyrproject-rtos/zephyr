@@ -5281,6 +5281,11 @@ ZTEST(devicetree_api, test_device_class_kconfig)
 	/* $(dt_class_enabled,...) sees classes declared in bindings */
 	zassert_true(IS_ENABLED(CONFIG_TEST_DT_CLASS_ENABLED));
 	zassert_false(IS_ENABLED(CONFIG_TEST_DT_CLASS_ENABLED_MISSING));
+
+	/* $(dt_class_enabled_num,...) counts the nodes that DT_NUM_CLASS_STATUS_OKAY() counts */
+	zassert_equal(CONFIG_TEST_DT_CLASS_ENABLED_NUM, DT_NUM_CLASS_STATUS_OKAY(vnd_class_a));
+	zassert_true(CONFIG_TEST_DT_CLASS_ENABLED_NUM > 0);
+	zassert_equal(CONFIG_TEST_DT_CLASS_ENABLED_NUM_MISSING, 0);
 }
 
 ZTEST_SUITE(devicetree_api, NULL, NULL, NULL, NULL, NULL);
