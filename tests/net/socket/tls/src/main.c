@@ -2836,6 +2836,186 @@ ZTEST(net_socket_tls, test_so_sndtimeo)
 	k_sleep(TCP_TEARDOWN_TIMEOUT);
 }
 
+/* A blocking sendmsg() of several TLS records to a peer that reads slowly. The
+ * peer window has room for one record, and the peer reads all its data every
+ * SLOW_PEER_READ_INTERVAL_MS, which is shorter than the send timeout. So the
+ * sender can write one more record each time. SO_SNDTIMEO must limit the whole
+ * call, as on a TCP socket: when the time ends, the call returns the count of
+ * the records sent. With a new timeout for each record, the call waits for all
+ * of them: about 930 ms on native_sim. The partial count shows the old
+ * behavior. The time check only shows that the call ends near the send
+ * timeout, with a margin for platforms that run in real time, such as
+ * qemu_x86.
+ */
+#define SLOW_PEER_SNDTIMEO_MS      500
+#define SLOW_PEER_READ_INTERVAL_MS 300
+#define SLOW_PEER_MAX_CALL_MS      (SLOW_PEER_SNDTIMEO_MS + 2 * SLOW_PEER_READ_INTERVAL_MS)
+/* One buffer per record: a record carries 1024 bytes at most here (see
+ * PARTIAL_TEST_CHUNKED_PAYLOAD_LEN).
+ */
+#define SLOW_PEER_RECORD_LEN       1024
+#define SLOW_PEER_RECORDS          6
+/* Room for one record of 1024 bytes, but not two (see
+ * PARTIAL_TEST_CHUNKED_RCVBUF).
+ */
+#define SLOW_PEER_RCVBUF           1700
+#define SLOW_PEER_MAX_TRIES        20
+#define SLOW_PEER_MAX_WAITS        10
+
+struct slow_peer {
+	struct k_work_delayable work;
+	int sock;
+	atomic_t rx_len;
+};
+
+static struct slow_peer slow_peer_state;
+static uint8_t slow_peer_payload[SLOW_PEER_RECORDS * SLOW_PEER_RECORD_LEN];
+/* Room for one more record, to see duplicated data */
+static uint8_t slow_peer_rx[sizeof(partial_test_prime) - 1 + sizeof(slow_peer_payload) +
+			    SLOW_PEER_RECORD_LEN];
+
+/* Read all the data that the socket has now, then read again later. Stop when
+ * the socket is closed, so that a failed test does not read from the sockets of
+ * a later test.
+ */
+static void slow_peer_read(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct slow_peer *peer = CONTAINER_OF(dwork, struct slow_peer, work);
+	size_t rx_len = (size_t)atomic_get(&peer->rx_len);
+	bool closed = false;
+	ssize_t ret;
+
+	while (rx_len < sizeof(slow_peer_rx)) {
+		ret = zsock_recv(peer->sock, slow_peer_rx + rx_len, sizeof(slow_peer_rx) - rx_len,
+				 ZSOCK_MSG_DONTWAIT);
+		if (ret > 0) {
+			rx_len += ret;
+			continue;
+		}
+
+		closed = !((ret < 0) && (errno == EAGAIN));
+		break;
+	}
+
+	atomic_set(&peer->rx_len, rx_len);
+
+	if (!closed) {
+		test_work_reschedule(dwork, K_MSEC(SLOW_PEER_READ_INTERVAL_MS));
+	}
+}
+
+ZTEST(net_socket_tls, test_sendmsg_sndtimeo_whole_call)
+{
+	const size_t prime_len = sizeof(partial_test_prime) - 1;
+	const size_t expected_len = prime_len + sizeof(slow_peer_payload);
+	struct timeval timeo_optval = {
+		.tv_sec = 0,
+		.tv_usec = SLOW_PEER_SNDTIMEO_MS * USEC_PER_MSEC,
+	};
+	struct net_iovec iov[SLOW_PEER_RECORDS];
+	struct net_msghdr msg = {.msg_iov = iov, .msg_iovlen = ARRAY_SIZE(iov)};
+	int optval = SLOW_PEER_RCVBUF;
+	uint32_t start_time, time_diff;
+	size_t rx_len;
+	ssize_t first_ret;
+	int first_errno;
+	size_t sent;
+	int tries = 0;
+	ssize_t ret;
+
+	for (size_t i = 0; i < sizeof(slow_peer_payload); i++) {
+		slow_peer_payload[i] = (uint8_t)((i % 251U) * 7U + 3U);
+	}
+
+	for (int i = 0; i < SLOW_PEER_RECORDS; i++) {
+		iov[i].iov_base = slow_peer_payload + i * SLOW_PEER_RECORD_LEN;
+		iov[i].iov_len = SLOW_PEER_RECORD_LEN;
+	}
+
+	test_prepare_tls_connection(NET_AF_INET6);
+
+	ret = zsock_setsockopt(c_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_SNDTIMEO, &timeo_optval,
+			       sizeof(timeo_optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	ret = zsock_setsockopt(new_sock, ZSOCK_SOL_SOCKET, ZSOCK_SO_RCVBUF, &optval,
+			       sizeof(optval));
+	zassert_equal(ret, 0, "zsock_setsockopt() failed (%d)", errno);
+
+	/* The sender learns the small window from the ACK of this data. */
+	ret = zsock_send(c_sock, partial_test_prime, prime_len, 0);
+	zassert_equal(ret, prime_len, "zsock_send() failed (%d)", errno);
+	k_sleep(K_MSEC(150));
+
+	slow_peer_state.sock = new_sock;
+	atomic_set(&slow_peer_state.rx_len, 0);
+	k_work_init_delayable(&slow_peer_state.work, slow_peer_read);
+	test_work_reschedule(&slow_peer_state.work, K_MSEC(SLOW_PEER_READ_INTERVAL_MS));
+
+	start_time = k_uptime_get_32();
+	first_ret = zsock_sendmsg(c_sock, &msg, 0);
+	first_errno = errno;
+	time_diff = k_uptime_get_32() - start_time;
+
+	/* Send the rest, as the callers in the tree do. */
+	sent = (first_ret > 0) ? first_ret : 0;
+	partial_test_skip_sent(&msg, sent);
+
+	while (sent < sizeof(slow_peer_payload) && tries < SLOW_PEER_MAX_TRIES) {
+		ret = zsock_sendmsg(c_sock, &msg, 0);
+		tries++;
+
+		if (ret < 0) {
+			if (errno != EAGAIN) {
+				break;
+			}
+
+			continue;
+		}
+
+		sent += ret;
+		partial_test_skip_sent(&msg, ret);
+	}
+
+	/* Let the peer read the last records, and once more to see any data after
+	 * them. Stop it before the checks, so that it does not stay active after a
+	 * failed check.
+	 */
+	for (int i = 0; i < SLOW_PEER_MAX_WAITS; i++) {
+		if ((size_t)atomic_get(&slow_peer_state.rx_len) >= expected_len) {
+			break;
+		}
+
+		k_sleep(K_MSEC(SLOW_PEER_READ_INTERVAL_MS));
+	}
+
+	k_sleep(K_MSEC(SLOW_PEER_READ_INTERVAL_MS));
+	test_work_wait(&slow_peer_state.work);
+	rx_len = (size_t)atomic_get(&slow_peer_state.rx_len);
+
+	printk("first sendmsg() returned %zd after %u ms\n", first_ret, time_diff);
+	zassert_true(first_ret > 0 && (size_t)first_ret < sizeof(slow_peer_payload),
+		     "expected a partial count, got %zd (errno %d)", first_ret, first_errno);
+	zassert_true(time_diff >= SLOW_PEER_SNDTIMEO_MS,
+		     "sendmsg() returned after %u ms, before the send timeout", time_diff);
+	zassert_true(time_diff < SLOW_PEER_MAX_CALL_MS,
+		     "sendmsg() took %u ms, the send timeout did not limit the whole call",
+		     time_diff);
+	zassert_equal(sent, sizeof(slow_peer_payload),
+		      "sender did not finish (%zu of %zu bytes, errno %d)", sent,
+		      sizeof(slow_peer_payload), errno);
+	zassert_equal(rx_len, expected_len, "peer got %zu bytes, expected %zu", rx_len,
+		      expected_len);
+	zassert_mem_equal(slow_peer_rx, partial_test_prime, prime_len, "invalid data received");
+	zassert_mem_equal(slow_peer_rx + prime_len, slow_peer_payload, sizeof(slow_peer_payload),
+			  "invalid data received");
+
+	test_sockets_close();
+
+	k_sleep(TCP_TEARDOWN_TIMEOUT);
+}
+
 ZTEST(net_socket_tls, test_shutdown_rd_synchronous)
 {
 	test_prepare_tls_connection(NET_AF_INET6);
