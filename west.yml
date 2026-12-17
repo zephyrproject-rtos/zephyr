@@ -408,7 +408,7 @@ manifest:
       groups:
         - tee
     - name: uoscore-uedhoc
-      revision: 0dd5a4a9c85f0d71f9b4f604f812174af949a551
+      revision: 7098f42a98ff89d6860f8a6e9a92dddbb433c53b
       path: modules/lib/uoscore-uedhoc
     - name: zcbor
       revision: ba7a3b7139e6a3d24513384b58fe8bfd6894f2a8
