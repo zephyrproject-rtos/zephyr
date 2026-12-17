@@ -910,6 +910,8 @@ int lwm2m_init_message(struct lwm2m_message *msg)
 		return 0;
 	}
 
+	msg->suspend_count = lwm2m_rd_client_suspend_count();
+
 	lwm2m_client_lock(msg->ctx);
 
 	msg->pending = coap_pending_next_unused(msg->ctx->pendings, ARRAY_SIZE(msg->ctx->pendings));
@@ -3244,7 +3246,7 @@ static void notify_message_timeout_cb(struct lwm2m_message *msg)
 						       &msg->path, msg->reply->user_data);
 			}
 
-			lwm2m_rd_client_timeout(client_ctx);
+			lwm2m_rd_client_timeout(msg);
 		}
 	}
 
@@ -3792,7 +3794,7 @@ static void do_send_timeout_cb(struct lwm2m_message *msg)
 		msg->send_status_cb(LWM2M_SEND_STATUS_TIMEOUT);
 	}
 	LOG_WRN("Send Timeout");
-	lwm2m_rd_client_timeout(msg->ctx);
+	lwm2m_rd_client_timeout(msg);
 }
 
 #if defined(CONFIG_LWM2M_RESOURCE_DATA_CACHE_SUPPORT)
