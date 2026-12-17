@@ -1,0 +1,13 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Muhammad Waleed Badar
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&dma {
+	status = "okay";
+};
+
+&uart0 {
+	dmas = <&dma 12>, <&dma 14>;
+	dma-names = "tx", "rx";
+};
