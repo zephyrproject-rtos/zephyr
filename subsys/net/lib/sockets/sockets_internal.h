@@ -14,6 +14,9 @@
 #define SOCK_EOF 1
 #define SOCK_NONBLOCK 2
 #define SOCK_ERROR 4
+#define SOCK_ERROR_WAKE 8
+
+#define ZSOCK_POLL_TAG_ERROR 4
 
 int zsock_close_ctx(struct net_context *ctx, int sock);
 int zsock_poll_internal(struct zsock_pollfd *fds, int nfds, k_timeout_t timeout);
