@@ -56,21 +56,28 @@ static uint32_t block_count_get(const struct bt_mesh_blob_srv *srv)
 	return total_blocks(srv->state.xfer.size, srv->state.xfer.block_size_log);
 }
 
-static inline uint32_t max_chunk_size(const struct bt_mesh_blob_srv *srv)
+static uint32_t max_chunk_size(uint16_t mtu_size)
 {
-	return MIN((srv->state.mtu_size - 2 - BT_MESH_MODEL_OP_LEN(BT_MESH_BLOB_OP_CHUNK)),
+	return MIN((mtu_size - 2 - BT_MESH_MODEL_OP_LEN(BT_MESH_BLOB_OP_CHUNK)),
 		   BLOB_RX_CHUNK_SIZE);
 }
 
-static inline uint32_t max_chunk_count(const struct bt_mesh_blob_srv *srv)
+static uint32_t max_chunk_count(uint16_t mtu_size)
 {
-	return MIN(8 * (srv->state.mtu_size - 6),
+	return MIN(8 * (mtu_size - 6),
 		   CONFIG_BT_MESH_BLOB_CHUNK_COUNT_MAX);
 }
 
 static uint32_t max_total_blocks(uint16_t mtu_size)
 {
 	return 8 * (mtu_size - 19);
+}
+
+static uint8_t max_block_size_log(uint16_t mtu_size)
+{
+	uint32_t max_block_size = max_chunk_count(mtu_size) * max_chunk_size(mtu_size);
+
+	return MIN(LOG2(max_block_size), BLOB_BLOCK_SIZE_LOG_MAX);
 }
 
 static inline uint32_t missing_chunks(const struct bt_mesh_blob_block *block)
@@ -526,8 +533,10 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 		goto rsp;
 	}
 
-	if (block_size_log < BLOB_BLOCK_SIZE_LOG_MIN || block_size_log > BLOB_BLOCK_SIZE_LOG_MAX) {
-		LOG_WRN("Invalid block size: %u", block_size_log);
+	if (block_size_log < BLOB_BLOCK_SIZE_LOG_MIN ||
+	    block_size_log > max_block_size_log(xfer_mtu_size)) {
+		LOG_WRN("Invalid block size: %u (max: %u)", block_size_log,
+			max_block_size_log(xfer_mtu_size));
 		status = BT_MESH_BLOB_ERR_INVALID_BLOCK_SIZE;
 		goto rsp;
 	}
@@ -688,13 +697,14 @@ static int handle_block_start(const struct bt_mesh_model *mod, struct bt_mesh_ms
 	/* The chunk count is also bounded by the missing chunks bitmap, which does not depend on
 	 * the MTU size restored from persistent storage.
 	 */
-	if (!chunk_size || chunk_size > max_chunk_size(srv) ||
+	if (!chunk_size || chunk_size > max_chunk_size(srv->state.mtu_size) ||
 	    (DIV_ROUND_UP((1 << srv->state.xfer.block_size_log), chunk_size) >
-	     MIN(max_chunk_count(srv), sizeof(srv->block.missing) * BITS_PER_BYTE))) {
+	     MIN(max_chunk_count(srv->state.mtu_size),
+		 sizeof(srv->block.missing) * BITS_PER_BYTE))) {
 		LOG_WRN("Invalid chunk size: (chunk size: %u, max: %u, block log: %u, count: %u)",
-			chunk_size, max_chunk_size(srv),
+			chunk_size, max_chunk_size(srv->state.mtu_size),
 			srv->state.xfer.block_size_log,
-			max_chunk_count(srv));
+			max_chunk_count(srv->state.mtu_size));
 		status = BT_MESH_BLOB_ERR_INVALID_CHUNK_SIZE;
 		goto rsp;
 	}
