@@ -44,6 +44,7 @@ property type whose value is a single integer, i.e. ``int`` and
    $(dt_chosen_reg_size_hex,<property in /chosen>[,<index>,<unit>])
    $(dt_chosen_reg_size_int,<property in /chosen>[,<index>,<unit>])
    $(dt_class_enabled,<class name>)
+   $(dt_class_enabled_num,<class name>)
    $(dt_compat_all_has_prop,<compatible string>,<prop>[,<value>])
    $(dt_compat_any_has_prop,<compatible string>,<prop>[,<value>])
    $(dt_compat_any_on_bus,<compatible string>,<prop>)
