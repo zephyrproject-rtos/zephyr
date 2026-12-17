@@ -11,3 +11,10 @@ description: |
 compatible: "zephyr,sdhc-emul"
 
 include: [sdhc.yaml, sdhc-emul-host.yaml, sdhc-emul-common.yaml]
+
+properties:
+  spi-mode:
+    type: boolean
+    description: |
+      If present, the emulator presents as an SD card in SPI mode instead of
+      SD mode. Only the "sd", "sdhc" and "sdxc" card types support SPI mode.

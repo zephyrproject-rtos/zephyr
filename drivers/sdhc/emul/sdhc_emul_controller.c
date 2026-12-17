@@ -149,7 +149,6 @@ static int sdhc_emul_ctlr_get_host_props(const struct device *dev,
 	props->hs200_support = cfg->hs200;
 	props->hs400_support = cfg->hs400;
 	props->hs400_enhanced_strobe_support = cfg->enhanced_strobe;
-	props->is_spi = false;
 
 	return 0;
 }
