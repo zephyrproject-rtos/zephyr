@@ -12,6 +12,8 @@
 
 #ifdef CONFIG_CRYPTO_MBEDTLS_SHIM
 #define CRYPTO_DRV_NAME CONFIG_CRYPTO_MBEDTLS_SHIM_DRV_NAME
+#elif DT_HAS_CHOSEN(zephyr_crypto_hash) && DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(zephyr_crypto_hash))
+#define CRYPTO_DEV_NODE DT_CHOSEN(zephyr_crypto_hash)
 #elif DT_HAS_COMPAT_STATUS_OKAY(microchip_sha_g1_crypto)
 #define CRYPTO_DEV_COMPAT microchip_sha_g1_crypto
 #elif DT_HAS_COMPAT_STATUS_OKAY(renesas_smartbond_crypto)
@@ -388,6 +390,8 @@ static inline const struct device *get_crypto_dev(void)
 {
 #ifdef CRYPTO_DRV_NAME
 	const struct device *dev = device_get_binding(CRYPTO_DRV_NAME);
+#elif defined(CRYPTO_DEV_NODE)
+	const struct device *dev = DEVICE_DT_GET(CRYPTO_DEV_NODE);
 #else
 	const struct device *dev = DEVICE_DT_GET_ONE(CRYPTO_DEV_COMPAT);
 #endif
