@@ -268,7 +268,8 @@ static int generate_accel_output(const uint8_t *buffer, int count, uint16_t xl_c
 				 void *data_out)
 {
 	struct sensor_three_axis_data *out = data_out;
-	const struct lsm6dsvxxx_fifo_data *edata = (const struct lsm6dsvxxx_fifo_data *)buffer;
+	const struct lsm6dsvxxx_fifo_data *edata =
+		CONTAINER_OF(header, struct lsm6dsvxxx_fifo_data, header);
 	int16_t x, y, z;
 	const struct lsm6dsvxxx_config *cfg = header->cfg;
 	const int32_t scale = cfg->accel_scaler[header->accel_fs];
@@ -299,7 +300,8 @@ static int generate_gyro_output(const uint8_t *buffer, int count, uint16_t gy_co
 				 void *data_out)
 {
 	struct sensor_three_axis_data *out = data_out;
-	const struct lsm6dsvxxx_fifo_data *edata = (const struct lsm6dsvxxx_fifo_data *)buffer;
+	const struct lsm6dsvxxx_fifo_data *edata =
+		CONTAINER_OF(header, struct lsm6dsvxxx_fifo_data, header);
 	int16_t x, y, z;
 	const int32_t scale = gyro_scaler[header->gyro_fs];
 
@@ -330,7 +332,8 @@ static int generate_temp_output(const uint8_t *buffer, int count, uint16_t temp_
 				 void *data_out)
 {
 	struct sensor_q31_data *out = data_out;
-	const struct lsm6dsvxxx_fifo_data *edata = (const struct lsm6dsvxxx_fifo_data *)buffer;
+	const struct lsm6dsvxxx_fifo_data *edata =
+		CONTAINER_OF(header, struct lsm6dsvxxx_fifo_data, header);
 	int16_t t;
 	int64_t t_uC;
 
@@ -358,7 +361,8 @@ static int generate_game_rot_output(const uint8_t *buffer, int count, uint16_t g
 				    void *data_out)
 {
 	struct sensor_game_rotation_vector_data *out = data_out;
-	const struct lsm6dsvxxx_fifo_data *edata = (const struct lsm6dsvxxx_fifo_data *)buffer;
+	const struct lsm6dsvxxx_fifo_data *edata =
+		CONTAINER_OF(header, struct lsm6dsvxxx_fifo_data, header);
 	const struct lsm6dsvxxx_config *cfg = header->cfg;
 	union { float32_t f; uint32_t i; } x, y, z;
 	float32_t w;
@@ -397,7 +401,8 @@ static int generate_gbias_output(const uint8_t *buffer, int count, uint16_t gbia
 				 void *data_out)
 {
 	struct sensor_three_axis_data *out = data_out;
-	const struct lsm6dsvxxx_fifo_data *edata = (const struct lsm6dsvxxx_fifo_data *)buffer;
+	const struct lsm6dsvxxx_fifo_data *edata =
+		CONTAINER_OF(header, struct lsm6dsvxxx_fifo_data, header);
 	int16_t x, y, z;
 	const int32_t scale = gyro_scaler[0]; /* 125 dpds */
 
@@ -427,7 +432,8 @@ static int generate_gravity_output(const uint8_t *buffer, int count, uint16_t gr
 				   void *data_out)
 {
 	struct sensor_three_axis_data *out = data_out;
-	const struct lsm6dsvxxx_fifo_data *edata = (const struct lsm6dsvxxx_fifo_data *)buffer;
+	const struct lsm6dsvxxx_fifo_data *edata =
+		CONTAINER_OF(header, struct lsm6dsvxxx_fifo_data, header);
 	const struct lsm6dsvxxx_config *cfg = header->cfg;
 	float32_t x, y, z;
 
