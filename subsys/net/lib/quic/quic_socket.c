@@ -1240,6 +1240,10 @@ static int quic_send_stream_fin(struct quic_stream *stream, struct quic_endpoint
 	stream->tx_fin_sent = true;
 	k_mutex_unlock(&stream->tx_lock);
 
+#if defined(CONFIG_NET_TEST)
+	quic_test_fin_stream_id = stream->id;
+#endif
+
 	NET_DBG("[ST:%p/%d] Sent FIN for stream %" PRIu64 " at offset %" PRIu64,
 		stream, quic_get_by_stream(stream), stream->id, stream->bytes_sent);
 

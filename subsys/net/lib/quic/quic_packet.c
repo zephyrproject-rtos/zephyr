@@ -30,6 +30,7 @@ uint16_t quic_test_reply_budget_spent;
 uint64_t quic_test_reset_final_size;
 uint64_t quic_test_reset_error_code;
 uint64_t quic_test_crypto_close_code;
+uint64_t quic_test_fin_stream_id;
 #endif
 
 static bool quic_reply_budget_take(struct quic_reply_budget *budget)
