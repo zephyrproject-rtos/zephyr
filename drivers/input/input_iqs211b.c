@@ -250,13 +250,13 @@ static void iqs211b_work_handler(struct k_work *work)
 		}
 
 		if (k_uptime_get() < data->retry_deadline) {
-			k_work_reschedule(dwork, K_MSEC(IQS211B_RETRY_INTERVAL_MS));
+			input_work_reschedule(dwork, K_MSEC(IQS211B_RETRY_INTERVAL_MS));
 			return;
 		}
 
 		LOG_ERR("Failed to read the status: %d", ret);
 		data->retry_deadline = 0;
-		k_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_IQS211B_PERIOD_MS));
+		input_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_IQS211B_PERIOD_MS));
 		return;
 	}
 
@@ -269,13 +269,13 @@ static void iqs211b_work_handler(struct k_work *work)
 		if (ret < 0) {
 			LOG_ERR("Failed to reconfigure the sensor: %d", ret);
 		}
-		k_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_IQS211B_PERIOD_MS));
+		input_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_IQS211B_PERIOD_MS));
 		return;
 	}
 
 	iqs211b_report(dev, flags);
 
-	k_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_IQS211B_PERIOD_MS));
+	input_work_reschedule(dwork, K_MSEC(CONFIG_INPUT_IQS211B_PERIOD_MS));
 }
 
 static int iqs211b_pm_action(const struct device *dev, enum pm_device_action action)
@@ -289,7 +289,7 @@ static int iqs211b_pm_action(const struct device *dev, enum pm_device_action act
 		data->retry_deadline = 0;
 		return 0;
 	case PM_DEVICE_ACTION_RESUME:
-		k_work_reschedule(&data->work, K_NO_WAIT);
+		input_work_reschedule(&data->work, K_NO_WAIT);
 		return 0;
 	default:
 		return -ENOTSUP;
