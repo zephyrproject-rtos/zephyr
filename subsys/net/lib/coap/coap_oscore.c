@@ -46,10 +46,23 @@ struct coap_oscore_context {
 	uint8_t id_context_len;
 	struct k_mutex lock;
 	atomic_t refcount;
+	/* Idle lifetime, 0 for contexts that never expire. Only contexts added
+	 * without a handle expire, so the pool owns their base reference and
+	 * reclaims the slot once they have expired. Constant while live.
+	 */
+	uint32_t lifetime_ms;
+	/* Guarded by oscore_ctx_pool_lock. */
+	int64_t expires_at;
 };
 
 static struct coap_oscore_context oscore_ctx_pool[CONFIG_COAP_OSCORE_MAX_CONTEXTS];
 static K_MUTEX_DEFINE(oscore_ctx_pool_lock);
+
+/* Caller holds oscore_ctx_pool_lock. */
+static bool coap_oscore_context_expired(const struct coap_oscore_context *c, int64_t now)
+{
+	return c->lifetime_ms != 0U && now >= c->expires_at;
+}
 
 static bool coap_oscore_refcount_inc_unless_zero(atomic_t *v)
 {
@@ -237,6 +250,24 @@ static bool oscore_err_needs_echo_challenge(enum err oscore_err)
 	}
 }
 
+/* RFC 8613 Section 7.2.1: once the Sender Sequence Number is exhausted the
+ * context must not process any more messages. An expiring context is expired at
+ * once so that it stops matching requests and its slot is reused. Any other
+ * context stays until the application removes it. The caller holds a reference.
+ */
+static void coap_oscore_context_ssn_exhausted(struct coap_oscore_context *c)
+{
+	LOG_WRN("OSCORE Sender Sequence Number exhausted, a new context is required");
+
+	if (c->lifetime_ms == 0U) {
+		return;
+	}
+
+	k_mutex_lock(&oscore_ctx_pool_lock, K_FOREVER);
+	c->expires_at = k_uptime_get();
+	k_mutex_unlock(&oscore_ctx_pool_lock);
+}
+
 int coap_oscore_protect(uint8_t *coap_msg, uint32_t coap_msg_len, uint8_t *oscore_msg,
 			uint32_t *oscore_msg_len, struct coap_oscore_context *ctx)
 {
@@ -250,7 +281,7 @@ int coap_oscore_protect(uint8_t *coap_msg, uint32_t coap_msg_len, uint8_t *oscor
 	result = coap2oscore(coap_msg, coap_msg_len, oscore_msg, oscore_msg_len, &ctx->ctx);
 	k_mutex_unlock(&ctx->lock);
 	if (result == oscore_ssn_overflow) {
-		LOG_WRN("OSCORE Sender Sequence Number exhausted, a new context is required");
+		coap_oscore_context_ssn_exhausted(ctx);
 	}
 	if (result != ok) {
 		LOG_ERR("OSCORE protection failed: %d", result);
@@ -446,6 +477,7 @@ int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 	uint8_t kid_len;
 	uint8_t id_context_len;
 	int ret;
+	int64_t now;
 	bool identity_match_found = false;
 	bool context_candidates[CONFIG_COAP_OSCORE_MAX_CONTEXTS] = {false};
 
@@ -506,13 +538,15 @@ int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 	 * in phase 1 keeps each candidate alive after the pool lock is dropped, and
 	 * distinct contexts therefore decrypt concurrently.
 	 */
+	now = k_uptime_get();
 	k_mutex_lock(&oscore_ctx_pool_lock, K_FOREVER);
 	for (int i = 0; i < CONFIG_COAP_OSCORE_MAX_CONTEXTS; i++) {
 		if (!coap_oscore_refcount_inc_unless_zero(&oscore_ctx_pool[i].refcount)) {
 			continue;
 		}
 
-		if (context_has_identity(&oscore_ctx_pool[i], kid, kid_len, id_context,
+		if (!coap_oscore_context_expired(&oscore_ctx_pool[i], now) &&
+		    context_has_identity(&oscore_ctx_pool[i], kid, kid_len, id_context,
 					 id_context_len)) {
 			identity_match_found = true;
 			context_candidates[i] = true;
@@ -540,7 +574,7 @@ int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 		k_mutex_unlock(&oscore_ctx_pool[i].lock);
 
 		if (result == oscore_ssn_overflow) {
-			LOG_WRN("OSCORE Sender Sequence Number exhausted, a new context is required");
+			coap_oscore_context_ssn_exhausted(&oscore_ctx_pool[i]);
 		}
 
 		if (result != ok && !oscore_err_needs_echo_challenge(result)) {
@@ -570,15 +604,22 @@ int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 		return -EACCES;
 	}
 
+	if ((*ctx)->lifetime_ms != 0U) {
+		k_mutex_lock(&oscore_ctx_pool_lock, K_FOREVER);
+		(*ctx)->expires_at = k_uptime_get() + (*ctx)->lifetime_ms;
+		k_mutex_unlock(&oscore_ctx_pool_lock);
+	}
+
 	LOG_DBG("OSCORE verified message: %u -> %u bytes", oscore_msg_len, *coap_msg_len);
 	return 0;
 }
 
-int coap_oscore_context_add(const struct coap_oscore_init_params *params,
-			    struct coap_oscore_context **ctx)
+static int oscore_context_add(const struct coap_oscore_init_params *params, uint32_t lifetime_ms,
+			      struct coap_oscore_context **ctx)
 {
 	struct coap_oscore_context *slot = NULL;
 	enum err result;
+	int64_t now;
 
 	if (params == NULL || ctx == NULL ||
 	    params->aead_alg != COAP_OSCORE_AEAD_AES_CCM_16_64_128 ||
@@ -619,10 +660,21 @@ int coap_oscore_context_add(const struct coap_oscore_init_params *params,
 	}
 #endif
 
+	now = k_uptime_get();
 	k_mutex_lock(&oscore_ctx_pool_lock, K_FOREVER);
 
 	for (int i = 0; i < CONFIG_COAP_OSCORE_MAX_CONTEXTS; i++) {
 		if (atomic_get(&oscore_ctx_pool[i].refcount) == 0) {
+			slot = &oscore_ctx_pool[i];
+			break;
+		}
+
+		/* Reclaim an expired context that is no longer referenced. Only
+		 * contexts without an application handle expire.
+		 */
+		if (coap_oscore_context_expired(&oscore_ctx_pool[i], now) &&
+		    atomic_cas(&oscore_ctx_pool[i].refcount, 1, 0)) {
+			memset(&oscore_ctx_pool[i], 0, sizeof(oscore_ctx_pool[i]));
 			slot = &oscore_ctx_pool[i];
 			break;
 		}
@@ -679,12 +731,54 @@ int coap_oscore_context_add(const struct coap_oscore_init_params *params,
 		return -EINVAL;
 	}
 
+	slot->lifetime_ms = lifetime_ms;
+	slot->expires_at = now + lifetime_ms;
+
 	/* Needs to be last since after this the slot will be visible as live */
 	atomic_set(&slot->refcount, 1);
 
 	*ctx = slot;
 	k_mutex_unlock(&oscore_ctx_pool_lock);
 	return 0;
+}
+
+int coap_oscore_context_add(const struct coap_oscore_init_params *params,
+			    struct coap_oscore_context **ctx)
+{
+	return oscore_context_add(params, 0U, ctx);
+}
+
+int coap_oscore_context_add_expiring(const struct coap_oscore_init_params *params,
+				     uint32_t lifetime_ms)
+{
+	struct coap_oscore_context *ctx;
+
+	if (lifetime_ms == 0U) {
+		return -EINVAL;
+	}
+
+	return oscore_context_add(params, lifetime_ms, &ctx);
+}
+
+bool coap_oscore_recipient_id_in_use(const uint8_t *recipient_id, uint8_t recipient_id_len)
+{
+	int64_t now = k_uptime_get();
+	bool in_use = false;
+
+	k_mutex_lock(&oscore_ctx_pool_lock, K_FOREVER);
+	for (int i = 0; i < CONFIG_COAP_OSCORE_MAX_CONTEXTS; i++) {
+		const struct coap_oscore_context *c = &oscore_ctx_pool[i];
+
+		if (atomic_get(&c->refcount) != 0 && !coap_oscore_context_expired(c, now) &&
+		    c->recipient_id_len == recipient_id_len &&
+		    memcmp(c->recipient_id, recipient_id, recipient_id_len) == 0) {
+			in_use = true;
+			break;
+		}
+	}
+	k_mutex_unlock(&oscore_ctx_pool_lock);
+
+	return in_use;
 }
 
 int coap_oscore_context_remove(struct coap_oscore_context *ctx)
