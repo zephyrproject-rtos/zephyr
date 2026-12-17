@@ -34,6 +34,12 @@ properties:
     type: boolean
     description: Query every modem info string as part of the init script
 
+  vendor-session-scripts:
+    type: boolean
+    description: |
+      Detach from and attach to the packet domain with the test commands instead
+      of the common AT+CGATT scripts
+
   startup-time-ms:
     type: int
     default: 1

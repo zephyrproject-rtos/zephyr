@@ -19,6 +19,10 @@ extern "C" {
 #define MODEM_CELLULAR_TEST_SHUTDOWN_CMD     "AT+ZEPHYRTEST=SHUTDOWN"
 #define MODEM_CELLULAR_TEST_DLCI_SETUP_CMD   "AT+ZEPHYRTEST=DLCI_SETUP"
 
+/* Sent by instances with the vendor-session-scripts property */
+#define MODEM_CELLULAR_TEST_DETACH_CMD "AT+ZEPHYRTEST=DETACH"
+#define MODEM_CELLULAR_TEST_ATTACH_CMD "AT+ZEPHYRTEST=ATTACH"
+
 /*
  * Optional serving cell report in answer to MODEM_CELLULAR_TEST_PERIODIC_CMD, all fields decimal:
  * +ZEPHYRTESTSC: <mcc>,<mnc>,<gci>,<tac>,<earfcn>,<band>,<phys_cell_id>,<rsrp>,<rsrq>
