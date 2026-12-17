@@ -12,7 +12,26 @@
 #include <zephyr/sys/barrier.h>
 #include <ironside/se/versions.h>
 
-#if defined(CONFIG_MRAM_LATENCY) && defined(CONFIG_SOC_SERIES_NRF54H)
+#if defined(CONFIG_HAS_IRONSIDE_SE)
+#include <ironside/se/boot_report.h>
+#endif
+
+#if defined(CONFIG_HAS_IRONSIDE_SE) && defined(IRONSIDE_SE_BOOT_REPORT)
+#define HAS_IRONSIDE_VERSION 1
+#if defined(CONFIG_SOC_SERIES_NRF54H)
+#define IRONSIDE_SE_SUPPORT_READY_VER IRONSIDE_SE_V23_1_2_21
+#elif defined(CONFIG_SOC_SERIES_NRF92)
+#define IRONSIDE_SE_SUPPORT_READY_VER IRONSIDE_SE_V23_5_0_28
+#endif
+#else
+#define HAS_IRONSIDE_VERSION 0
+#endif
+
+#if defined(CONFIG_NRF_MRAM_CHECK_READY_BIT) && !defined(IRONSIDE_SE_SUPPORT_READY_VER)
+#error "MRAM polling requires a supported Ironside SE version"
+#endif
+
+#if defined(CONFIG_MRAM_LATENCY) && HAS_IRONSIDE_VERSION
 #define USE_MRAM_LATENCY_SERVICE 1
 #else
 #define USE_MRAM_LATENCY_SERVICE 0
@@ -20,9 +39,6 @@
 
 #if USE_MRAM_LATENCY_SERVICE
 #include "../soc/nordic/common/mram_latency.h"
-#endif
-#if defined(CONFIG_HAS_IRONSIDE_SE)
-#include <ironside/se/boot_report.h>
 #endif
 
 LOG_MODULE_REGISTER(flash_nrf_mram, CONFIG_FLASH_LOG_LEVEL);
@@ -43,8 +59,6 @@ LOG_MODULE_REGISTER(flash_nrf_mram, CONFIG_FLASH_LOG_LEVEL);
 #define ERASE_VALUE 0xff
 
 #define SOC_NRF_MRAM_BANK_11_ADDRESS (DT_REG_ADDR(DT_NODELABEL(mram11)))
-
-#define IRONSIDE_SE_SUPPORT_READY_VER IRONSIDE_SE_V23_1_2_21
 
 BUILD_ASSERT(MRAM_START > 0, "nordic,mram: start address expected to be non-zero");
 BUILD_ASSERT((WRITE_BLOCK_SIZE % MRAM_WORD_SIZE) == 0,
@@ -109,6 +123,130 @@ static uint32_t nrf_mram_detect_corrupt_word(uint32_t addr)
 	return faulted;    /* 0 = read succeeded, non-zero = bus fault occurred */
 }
 
+#if defined(CONFIG_NRF_MRAM_CHECK_READY_BIT)
+static inline NRF_MRAMC_Type *nrf_mram_ctrl(uint32_t addr)
+{
+	return (addr < SOC_NRF_MRAM_BANK_11_ADDRESS) ? NRF_MRAMC110 : NRF_MRAMC111;
+}
+
+static int nrf_mram_poll(volatile const uint32_t *reg)
+{
+	if (WAIT_FOR(*reg != 0U, CONFIG_NRF_MRAM_READY_TIMEOUT_US, NULL)) {
+		return 0;
+	}
+
+	return -ETIMEDOUT;
+}
+#endif
+
+#if defined(CONFIG_NRF_MRAM_CHECK_READY_BIT)
+static inline int nrf_mram_wait_ready(const struct device *dev, uint32_t addr)
+{
+	const struct nrf_mram_data_t *mram_data = dev->data;
+
+	if (mram_data->ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
+		return nrf_mram_poll(&nrf_mram_ctrl(addr)->READY);
+	}
+
+	return 0;
+}
+#else
+static inline int nrf_mram_wait_ready(const struct device *dev, uint32_t addr)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(addr);
+
+	return 0;
+}
+#endif
+
+#if defined(CONFIG_NRF_MRAM_CHECK_READY_BIT)
+static inline int nrf_mram_wait_write_done(const struct device *dev, uint32_t addr)
+{
+	const struct nrf_mram_data_t *mram_data = dev->data;
+	int ret = 0;
+
+	if (mram_data->ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
+		barrier_dsync_fence_full();
+#if defined(CONFIG_NRF_MRAM_CHECK_READYNEXT_BIT)
+		ret = nrf_mram_poll(&nrf_mram_ctrl(addr)->READYNEXT);
+
+		if (ret) {
+			return ret;
+		}
+#endif
+		ret = nrf_mram_wait_ready(dev, addr);
+	}
+
+	return ret;
+}
+#else
+static inline int nrf_mram_wait_write_done(const struct device *dev, uint32_t addr)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(addr);
+
+	return 0;
+}
+#endif
+
+/**
+ * Prepare MRAM for write operation.
+ *
+ * In case of an error returned by the latency call,
+ * the operation is not retried and -EIO is returned instead.
+ *
+ * @param dev   Pointer to the device structure for the MRAM controller.
+ * @retval 0    Success
+ * @retval -EIO I/O error occurred
+ */
+static int nrf_mram_write_prepare(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+#if defined(CONFIG_NRF_MRAM_CHECK_READY_BIT)
+#if USE_MRAM_LATENCY_SERVICE
+	const struct nrf_mram_data_t *nrf_mram_data = dev->data;
+
+	if (nrf_mram_data->ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
+		int rc = mram_no_latency_sync_request();
+
+		if (rc) {
+			return -EIO;
+		}
+	}
+#endif
+#endif
+	return 0;
+}
+
+/**
+ * Release MRAM after write operation.
+ *
+ * In case of an error returned by the latency call,
+ * the operation is not retried and -EIO is returned instead.
+ *
+ * @param dev   Pointer to the device structure for the MRAM controller.
+ * @retval 0    Success
+ * @retval -EIO I/O error occurred
+ */
+static int nrf_mram_write_release(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+#if defined(CONFIG_NRF_MRAM_CHECK_READY_BIT)
+#if USE_MRAM_LATENCY_SERVICE
+	const struct nrf_mram_data_t *nrf_mram_data = dev->data;
+
+	if (nrf_mram_data->ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
+		int rc = mram_no_latency_sync_release();
+
+		if (rc) {
+			return -EIO;
+		}
+	}
+#endif
+#endif
+	return 0;
+}
 
 /**
  * Write data to an aligned MRAM word and verify the write succeeded.
@@ -117,18 +255,29 @@ static uint32_t nrf_mram_detect_corrupt_word(uint32_t addr)
  * to confirm the write did not leave a corrupted word. The operation is retried
  * up to CONFIG_NRF_MRAM_MAX_RETRIES times before returning an error.
  *
+ * @param dev   Pointer to the device structure for the MRAM controller.
  * @param addr  Destination address. Must be aligned to MRAM_WORD_SIZE (16 bytes).
  * @param data  Pointer to the source data buffer.
  * @param len   Number of bytes to write. Must be a multiple of MRAM_WORD_SIZE.
+ * @param[out] retries      Number of retries attempted.
  *
- * @retval 0       Write succeeded and no corruption was detected.
- * @retval -EIO    Write failed after all retries.
+ * @retval 0          Write succeeded and no corruption was detected.
+ * @retval -EINVAL    Invalid argument (e.g., retries is NULL).
+ * @retval -EIO       Write failed after all retries.
+ * @retval -ETIMEDOUT Write timed out waiting for MRAM ready signal.
  */
-static int nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_t len)
+static int nrf_mram_write_and_verify_word(const struct device *dev, uint32_t addr, const void *data,
+					  size_t len, uint8_t *retries)
 {
-	uint8_t retries = CONFIG_NRF_MRAM_MAX_RETRIES;
+	int ret;
 
-	while (retries--) {
+	if (!retries) {
+		return -EINVAL;
+	}
+
+	*retries = 0;
+
+	while (*retries < CONFIG_NRF_MRAM_MAX_RETRIES) {
 		/* Check if data address is aligned to 4 bytes */
 		if (((uintptr_t)data % 4) == 0) {
 			/* Aligned: use fast uint32_t copies */
@@ -140,12 +289,16 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_
 			memcpy((void *)addr, data, len);
 		}
 
+		ret = nrf_mram_wait_write_done(dev, addr);
+		if (ret) {
+			return ret;
+		}
+
 		if (!nrf_mram_detect_corrupt_word(addr)) {
 			return 0;
 		}
-		LOG_ERR("MRAM write verification failed at address 0x%x, retrying... (%u retries "
-			"left)",
-			addr, retries);
+
+		(*retries)++;
 	}
 
 	return -EIO;
@@ -159,52 +312,46 @@ static int nrf_mram_write_and_verify_word(uint32_t addr, const void *data, size_
  * a corrupted word. The operation is retried up to CONFIG_NRF_MRAM_MAX_RETRIES
  * times before returning an error.
  *
+ * @param dev   Pointer to the device structure for the MRAM controller.
  * @param addr  Destination address. Must be aligned to MRAM_WORD_SIZE (16 bytes).
  * @param len   Number of bytes to erase. Must be a multiple of MRAM_WORD_SIZE.
+ * @param[out] retries      Number of retries attempted.
  *
- * @retval 0       Erase succeeded and no corruption was detected.
- * @retval -EIO    Erase failed after all retries.
+ * @retval 0          Erase succeeded and no corruption was detected.
+ * @retval -EIO       Erase failed after all retries.
+ * @retval -EINVAL    Invalid argument (e.g., retries is NULL).
+ * @retval -ETIMEDOUT Erase timed out waiting for MRAM ready signal.
  */
-static int nrf_mram_erase_and_verify_word(uint32_t addr, size_t len)
+static int nrf_mram_erase_and_verify_word(const struct device *dev, uint32_t addr, size_t len,
+					  uint8_t *retries)
 {
-	uint8_t retries = CONFIG_NRF_MRAM_MAX_RETRIES;
+	int ret;
 
-	while (retries--) {
+	if (!retries) {
+		return -EINVAL;
+	}
+
+	*retries = 0;
+
+	while (*retries < CONFIG_NRF_MRAM_MAX_RETRIES) {
 		for (size_t i = 0; i < len / 4; i++) {
 			((uint32_t *)addr)[i] = 0xffffffffU;
 		}
+
+		ret = nrf_mram_wait_write_done(dev, addr);
+		if (ret) {
+			return ret;
+		}
+
 		if (!nrf_mram_detect_corrupt_word(addr)) {
 			return 0;
 		}
-		LOG_ERR("MRAM erase verification failed at address 0x%x, retrying... (%u retries "
-			"left)",
-			addr, retries);
+
+		(*retries)++;
 	}
 
 	return -EIO;
 }
-
-#if USE_MRAM_LATENCY_SERVICE
-static inline bool nrf_mram_ready(uint32_t addr, uint32_t ironside_se_ver)
-{
-	if (ironside_se_ver < IRONSIDE_SE_SUPPORT_READY_VER) {
-		return true;
-	}
-
-	if (addr < SOC_NRF_MRAM_BANK_11_ADDRESS) {
-		return (bool)NRF_MRAMC110->READY;
-	} else {
-		return (bool)NRF_MRAMC111->READY;
-	}
-}
-#else
-static inline bool nrf_mram_ready(uint32_t addr, uint32_t ironside_se_ver)
-{
-	ARG_UNUSED(addr);
-	ARG_UNUSED(ironside_se_ver);
-	return true;
-}
-#endif
 
 /**
  * @param[in,out] offset      Relative offset into memory, from the driver API.
@@ -252,8 +399,11 @@ static int nrf_mram_read(const struct device *dev, off_t offset, void *data, siz
 static int nrf_mram_write(const struct device *dev, off_t offset, const void *data, size_t len)
 {
 	struct nrf_mram_data_t *nrf_mram_data = dev->data;
-	uint32_t ironside_se_ver = nrf_mram_data->ironside_se_ver;
 	int ret = 0;
+	int prep_rc = 0;
+	int rel_rc = 0;
+	uint8_t retries = 0;
+	uint32_t last_addr = 0;
 
 	const uintptr_t addr = validate_and_map_addr(offset, len, true);
 
@@ -261,57 +411,70 @@ static int nrf_mram_write(const struct device *dev, off_t offset, const void *da
 		return -EINVAL;
 	}
 
+	if (len == 0) {
+		return 0;
+	}
+
 	LOG_DBG("write: %p:%zu", (void *)addr, len);
 
 	k_mutex_lock(&nrf_mram_data->nrf_mram_mutex, K_FOREVER);
 
-	if (ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
-#if USE_MRAM_LATENCY_SERVICE
-		int rc = mram_no_latency_sync_request();
-
-		if (rc) {
-			LOG_ERR("Failed to request no-latency mode for MRAM write");
-			ret = -EIO;
-			goto unlock;
-		}
-#endif
+	prep_rc = nrf_mram_write_prepare(dev);
+	if (prep_rc) {
+		goto unlock;
 	}
 
 	for (uint32_t i = 0; i < (len / MRAM_WORD_SIZE); i++) {
-		while (!nrf_mram_ready(addr + (i * MRAM_WORD_SIZE), ironside_se_ver)) {
-			/* Wait until MRAM controller is ready */
+		const uint32_t waddr = addr + (i * MRAM_WORD_SIZE);
+
+		retries = 0;
+		last_addr = waddr;
+		if (i == 0) {
+			ret = nrf_mram_wait_ready(dev, waddr);
 		}
-		ret = nrf_mram_write_and_verify_word(
-			addr + (i * MRAM_WORD_SIZE),
-			(void *)((uintptr_t)data + (i * MRAM_WORD_SIZE)), MRAM_WORD_SIZE);
+		if (ret == 0) {
+			ret = nrf_mram_write_and_verify_word(dev, waddr,
+				(const void *)((uintptr_t)data + (i * MRAM_WORD_SIZE)),
+				MRAM_WORD_SIZE, &retries);
+		}
 		if (ret) {
-			goto latency_release;
+			break;
 		}
 	}
 
-latency_release:
-	if (ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
-#if USE_MRAM_LATENCY_SERVICE
-		int rc = mram_no_latency_sync_release();
-
-		if (rc) {
-			LOG_ERR("Failed to release no-latency mode for MRAM write");
-			ret = -EIO;
-		}
-#endif
-	}
-#if USE_MRAM_LATENCY_SERVICE
+	rel_rc = nrf_mram_write_release(dev);
 unlock:
-#endif
 	k_mutex_unlock(&nrf_mram_data->nrf_mram_mutex);
-	return ret;
+
+	if (prep_rc) {
+		LOG_ERR("Failed to prepare MRAM for write %d", prep_rc);
+		return prep_rc;
+	}
+
+	if (ret) {
+		if (retries == 0) {
+			LOG_ERR("write failed: %d", ret);
+		} else {
+			LOG_ERR("write failed at address 0x%08x after %d retries: %d",
+				last_addr, retries, ret);
+		}
+	}
+
+	if (rel_rc) {
+		LOG_ERR("Failed to release MRAM after write %d", rel_rc);
+	}
+
+	return ret ? ret : rel_rc;
 }
 
 static int nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
 {
 	struct nrf_mram_data_t *nrf_mram_data = dev->data;
-	uint32_t ironside_se_ver = nrf_mram_data->ironside_se_ver;
 	int ret = 0;
+	int prep_rc = 0;
+	int rel_rc = 0;
+	uint8_t retries = 0;
+	uint32_t last_addr = 0;
 
 	const uintptr_t addr = validate_and_map_addr(offset, size, true);
 
@@ -319,49 +482,60 @@ static int nrf_mram_erase(const struct device *dev, off_t offset, size_t size)
 		return -EINVAL;
 	}
 
+	if (size == 0) {
+		return 0;
+	}
+
 	LOG_DBG("erase: %p:%zu", (void *)addr, size);
 
 	k_mutex_lock(&nrf_mram_data->nrf_mram_mutex, K_FOREVER);
 
-	/* Ensure that the mramc banks are powered on */
-	if (ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
-#if USE_MRAM_LATENCY_SERVICE
-		int rc = mram_no_latency_sync_request();
-
-		if (rc) {
-			LOG_ERR("Failed to request no-latency mode for MRAM erase");
-			ret = -EIO;
-			goto unlock;
-		}
-#endif
+	prep_rc = nrf_mram_write_prepare(dev);
+	if (prep_rc) {
+		goto unlock;
 	}
 
 	for (uint32_t i = 0; i < (size / MRAM_WORD_SIZE); i++) {
-		while (!nrf_mram_ready(addr + (i * MRAM_WORD_SIZE), ironside_se_ver)) {
-			/* Wait until MRAM controller is ready */
+		const uint32_t waddr = addr + (i * MRAM_WORD_SIZE);
+
+		retries = 0;
+		last_addr = waddr;
+		if (i == 0) {
+			ret = nrf_mram_wait_ready(dev, waddr);
 		}
-		ret = nrf_mram_erase_and_verify_word(addr + (i * MRAM_WORD_SIZE), MRAM_WORD_SIZE);
+		if (ret == 0) {
+			ret = nrf_mram_erase_and_verify_word(dev,
+							     waddr,
+							     MRAM_WORD_SIZE, &retries);
+		}
 		if (ret) {
-			goto latency_release;
+			break;
 		}
 	}
 
-latency_release:
-	if (ironside_se_ver >= IRONSIDE_SE_SUPPORT_READY_VER) {
-#if USE_MRAM_LATENCY_SERVICE
-		int rc = mram_no_latency_sync_release();
-
-		if (rc) {
-			LOG_ERR("Failed to release no-latency mode for MRAM erase");
-			ret = -EIO;
-		}
-#endif
-	}
-#if USE_MRAM_LATENCY_SERVICE
+	rel_rc = nrf_mram_write_release(dev);
 unlock:
-#endif
 	k_mutex_unlock(&nrf_mram_data->nrf_mram_mutex);
-	return ret;
+
+	if (prep_rc) {
+		LOG_ERR("Failed to prepare MRAM for erase %d", prep_rc);
+		return prep_rc;
+	}
+
+	if (ret) {
+		if (retries == 0) {
+			LOG_ERR("erase failed: %d", ret);
+		} else {
+			LOG_ERR("erase failed at address 0x%08x after %d retries: %d",
+				last_addr, retries, ret);
+		}
+	}
+
+	if (rel_rc) {
+		LOG_ERR("Failed to release MRAM after erase %d", rel_rc);
+	}
+
+	return ret ? ret : rel_rc;
 }
 
 static int nrf_mram_get_size(const struct device *dev, uint64_t *size)
@@ -418,12 +592,11 @@ static DEVICE_API(flash, nrf_mram_api) = {
 static int nrf_mram_init(const struct device *dev)
 {
 	struct nrf_mram_data_t *nrf_mram_data = dev->data;
-#if defined(CONFIG_HAS_IRONSIDE_SE) && defined(IRONSIDE_SE_BOOT_REPORT)
+
+#if HAS_IRONSIDE_VERSION
 	nrf_mram_data->ironside_se_ver = IRONSIDE_SE_BOOT_REPORT->ironside_se_version_int;
-#else
-	nrf_mram_data->ironside_se_ver = 0;
-#endif
 	LOG_DBG("Ironside SE version: %u", nrf_mram_data->ironside_se_ver);
+#endif
 
 	k_mutex_init(&nrf_mram_data->nrf_mram_mutex);
 
