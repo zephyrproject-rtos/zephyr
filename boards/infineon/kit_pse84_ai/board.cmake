@@ -26,7 +26,8 @@ board_runner_args(openocd "--gdb-init=maint flush register-cache")
 board_runner_args(openocd "--gdb-init=tb main")
 board_runner_args(openocd "--gdb-init=continue")
 
-board_runner_args(probe-rs "--chip=PSE846GPS4DBZC4A")
+string(TOUPPER "${CONFIG_SOC}" probe_rs_chip)
+board_runner_args(probe-rs "--chip=${probe_rs_chip}")
 
 include(${ZEPHYR_BASE}/boards/common/openocd.board.cmake)
 include(${ZEPHYR_BASE}/boards/common/probe-rs.board.cmake)
