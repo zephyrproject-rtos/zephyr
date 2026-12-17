@@ -28,6 +28,12 @@
 #include <zephyr/drivers/clock_control.h>
 #endif
 
+#ifdef CONFIG_UART_ASYNC_API
+#include <zephyr/cache.h>
+#include <zephyr/drivers/dma.h>
+#include <zephyr/sys/minmax.h>
+#endif
+
 #ifdef CONFIG_CPU_CORTEX_M
 #include <cmsis_compiler.h>
 #endif
@@ -38,6 +44,68 @@
 	(CONFIG_UART_INTERRUPT_DRIVEN &&                                                           \
 	 (DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(arm_pl011, interrupts) ||                             \
 	  DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(arm_sbsa_uart, interrupts)))
+
+#ifdef CONFIG_UART_ASYNC_API
+/* Characters per transmit DMA transfer */
+#define PL011_ASYNC_TX_WORDS 64U
+/* Characters per receive DMA transfer */
+#define PL011_ASYNC_RX_WORDS 32U
+/* A received word never has the reserved upper bits set */
+#define PL011_ASYNC_RX_EMPTY UINT32_MAX
+#define PL011_ASYNC_RX_ERROR_MASK GENMASK(11, 8)
+#define PL011_ASYNC_RX_POLL_US 10000
+#define PL011_ASYNC_RX_POLLS_PER_TIMEOUT 16
+
+struct pl011_dma_stream {
+	const struct device *dev;
+	uint32_t slot;
+};
+
+struct pl011_async_config {
+	struct pl011_dma_stream tx;
+	struct pl011_dma_stream rx;
+	/* Data register address as the DMA controller sees it */
+	uintptr_t dr_addr;
+	uint32_t *tx_words;
+	/* One word per DMA buffer alignment unit */
+	uint8_t *rx_ring;
+	size_t rx_stride;
+	struct dma_block_config *rx_blocks;
+};
+
+struct pl011_async_data {
+	const struct device *dev;
+	uart_callback_t callback;
+	void *user_data;
+
+	int32_t tx_channel;
+	const uint8_t *tx_buf;
+	size_t tx_len;
+	size_t tx_sent;
+	size_t tx_chunk;
+	bool tx_dma_done;
+	k_timepoint_t tx_deadline;
+	struct k_work_delayable tx_work;
+
+	int32_t rx_channel;
+	bool rx_enabled;
+	bool rx_activity;
+	bool rx_draining;
+	bool rx_disable_pending;
+	bool rx_first_word;
+	uint32_t rx_shutdowns;
+	uint8_t *rx_buf;
+	size_t rx_len;
+	size_t rx_offset;
+	size_t rx_pos;
+	uint8_t *rx_next_buf;
+	size_t rx_next_len;
+	int32_t rx_timeout;
+	k_timepoint_t rx_idle_deadline;
+	uint32_t rx_ring_idx;
+	struct k_work_delayable rx_work;
+};
+#endif /* CONFIG_UART_ASYNC_API */
 
 struct pl011_config {
 	DEVICE_MMIO_ROM;
@@ -53,6 +121,9 @@ struct pl011_config {
 #endif
 #if PL011_USE_IRQ
 	uart_irq_config_func_t irq_config_func;
+#endif
+#ifdef CONFIG_UART_ASYNC_API
+	struct pl011_async_config async;
 #endif
 	bool fifo_disable;
 	int (*clk_enable_func)(const struct device *dev, uint32_t clk);
@@ -70,6 +141,9 @@ struct pl011_data {
 	uart_irq_callback_user_data_t irq_cb;
 	struct k_spinlock irq_cb_lock;
 	void *irq_cb_data;
+#endif
+#ifdef CONFIG_UART_ASYNC_API
+	struct pl011_async_data async;
 #endif
 };
 
@@ -556,11 +630,763 @@ static void pl011_irq_callback_set(const struct device *dev,
 	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
 
 	struct pl011_data *data = dev->data;
+	uint32_t key = irq_lock();
 
 	data->irq_cb = cb;
 	data->irq_cb_data = cb_data;
+
+#if defined(CONFIG_UART_ASYNC_API) && defined(CONFIG_UART_EXCLUSIVE_API_CALLBACKS)
+	data->async.callback = NULL;
+	data->async.user_data = NULL;
+#endif
+
+	irq_unlock(key);
 }
 #endif /* PL011_USE_IRQ */
+
+#ifdef CONFIG_UART_ASYNC_API
+static void pl011_async_event(const struct device *dev, struct uart_event *evt)
+{
+	struct pl011_data *data = dev->data;
+
+	if (data->async.callback != NULL) {
+		data->async.callback(dev, evt, data->async.user_data);
+	}
+}
+
+/* The DMA controller may be initialized after the UART */
+/* Returns a negative value for a stream that cannot be used */
+static int32_t pl011_async_channel_request(const struct pl011_dma_stream *stream)
+{
+	if ((stream->dev == NULL) || !device_is_ready(stream->dev)) {
+		return -ENODEV;
+	}
+
+	return dma_request_channel(stream->dev, NULL);
+}
+
+/* Called with interrupts locked */
+static void pl011_async_tx_finish(const struct device *dev, enum uart_event_type type)
+{
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	struct uart_event evt = {
+		.type = type,
+		.data.tx.buf = async->tx_buf,
+		.data.tx.len = async->tx_sent,
+	};
+
+	(void)k_work_cancel_delayable(&async->tx_work);
+	get_uart(dev)->dmacr &= ~PL011_DMACR_TXDMAE;
+	async->tx_buf = NULL;
+	pl011_async_event(dev, &evt);
+}
+
+static int pl011_async_tx_chunk_start(const struct device *dev, dma_callback_t dma_callback)
+{
+	const struct pl011_config *config = dev->config;
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	uint32_t *words = config->async.tx_words;
+	size_t remaining = async->tx_len - async->tx_sent;
+	size_t chunk = min(remaining, (size_t)PL011_ASYNC_TX_WORDS);
+	size_t chunk_bytes = chunk * sizeof(uint32_t);
+	struct dma_block_config block = {
+		.source_address = (uintptr_t)words,
+		.dest_address = config->async.dr_addr,
+		.block_size = chunk_bytes,
+		.source_addr_adj = DMA_ADDR_ADJ_INCREMENT,
+		.dest_addr_adj = DMA_ADDR_ADJ_NO_CHANGE,
+	};
+	struct dma_config dma_cfg = {
+		.channel_direction = MEMORY_TO_PERIPHERAL,
+		.dma_slot = config->async.tx.slot,
+		.source_data_size = sizeof(uint32_t),
+		.dest_data_size = sizeof(uint32_t),
+		.block_count = 1,
+		.head_block = &block,
+		.dma_callback = dma_callback,
+		.user_data = (void *)dev,
+	};
+	int ret;
+
+	for (size_t i = 0; i < chunk; i++) {
+		words[i] = async->tx_buf[async->tx_sent + i];
+	}
+	(void)sys_cache_data_flush_range(words, chunk_bytes);
+
+	ret = dma_config(config->async.tx.dev, async->tx_channel, &dma_cfg);
+	if (ret != 0) {
+		return ret;
+	}
+
+	async->tx_chunk = chunk;
+
+	return dma_start(config->async.tx.dev, async->tx_channel);
+}
+
+/*
+ * The DMA transfer is over once the last character is in the FIFO. The
+ * UART has no interrupt for the end of the transmission, so the busy flag
+ * is polled once per character time. Called with interrupts locked.
+ */
+static void pl011_async_tx_wait_idle(const struct device *dev)
+{
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	uint32_t baudrate = max(data->uart_cfg.baudrate, 1U);
+	uint32_t char_time_us = (10U * USEC_PER_SEC) / baudrate;
+
+	if ((get_uart(dev)->fr & PL011_FR_BUSY) == 0U) {
+		pl011_async_tx_finish(dev, UART_TX_DONE);
+		return;
+	}
+
+	(void)k_work_reschedule(&async->tx_work, K_USEC(char_time_us));
+}
+
+static void pl011_async_tx_dma_callback(const struct device *dma_dev, void *user_data,
+					uint32_t channel, int status)
+{
+	const struct device *dev = user_data;
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	uint32_t key = irq_lock();
+
+	ARG_UNUSED(dma_dev);
+	ARG_UNUSED(channel);
+
+	if ((async->tx_buf == NULL) || async->tx_dma_done) {
+		irq_unlock(key);
+		return;
+	}
+
+	if (status < 0) {
+		pl011_async_tx_finish(dev, UART_TX_ABORTED);
+		irq_unlock(key);
+		return;
+	}
+
+	async->tx_sent += async->tx_chunk;
+	if (async->tx_sent == async->tx_len) {
+		async->tx_dma_done = true;
+		pl011_async_tx_wait_idle(dev);
+	} else if (pl011_async_tx_chunk_start(dev, pl011_async_tx_dma_callback) != 0) {
+		pl011_async_tx_finish(dev, UART_TX_ABORTED);
+	} else {
+		/* The next chunk is on its way */
+	}
+
+	irq_unlock(key);
+}
+
+static int pl011_async_tx(const struct device *dev, const uint8_t *buf, size_t len,
+			  int32_t timeout)
+{
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	uint32_t key;
+	int ret;
+
+	if ((buf == NULL) || (len == 0)) {
+		return -EINVAL;
+	}
+
+	key = irq_lock();
+
+	if (async->tx_buf != NULL) {
+		irq_unlock(key);
+		return -EBUSY;
+	}
+
+	if (async->tx_channel < 0) {
+		irq_unlock(key);
+		return -ENOTSUP;
+	}
+
+	async->tx_buf = buf;
+	async->tx_len = len;
+	async->tx_sent = 0;
+	async->tx_dma_done = false;
+	get_uart(dev)->dmacr |= PL011_DMACR_TXDMAE;
+
+	ret = pl011_async_tx_chunk_start(dev, pl011_async_tx_dma_callback);
+	if (ret != 0) {
+		get_uart(dev)->dmacr &= ~PL011_DMACR_TXDMAE;
+		async->tx_buf = NULL;
+		irq_unlock(key);
+		return ret;
+	}
+
+	/* Without flow control nothing can hold the transfer back */
+	async->tx_deadline = sys_timepoint_calc(K_FOREVER);
+	if ((timeout != SYS_FOREVER_US) &&
+	    (data->uart_cfg.flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS)) {
+		async->tx_deadline = sys_timepoint_calc(K_USEC(timeout));
+		(void)k_work_reschedule(&async->tx_work, K_USEC(timeout));
+	}
+
+	irq_unlock(key);
+
+	return 0;
+}
+
+static int pl011_async_tx_abort(const struct device *dev)
+{
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
+	const struct pl011_config *config = dev->config;
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	struct dma_status status = {0};
+	uint32_t key = irq_lock();
+	size_t pending_words;
+
+	if (async->tx_buf == NULL) {
+		irq_unlock(key);
+		return -EFAULT;
+	}
+
+	if (!async->tx_dma_done) {
+		/* A paused controller moves no more words, which makes the count final */
+		(void)dma_suspend(config->async.tx.dev, async->tx_channel);
+		if (dma_get_status(config->async.tx.dev, async->tx_channel, &status) == 0) {
+			pending_words = DIV_ROUND_UP(status.pending_length, sizeof(uint32_t));
+			if (pending_words < async->tx_chunk) {
+				async->tx_sent += async->tx_chunk - pending_words;
+			}
+		}
+		(void)dma_stop(config->async.tx.dev, async->tx_channel);
+	}
+
+	pl011_async_tx_finish(dev, UART_TX_ABORTED);
+
+	irq_unlock(key);
+
+	return 0;
+}
+
+/* Runs at the transmit deadline and, once the DMA transfer is over, once per character */
+static void pl011_async_tx_work_handler(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct pl011_async_data *async = CONTAINER_OF(dwork, struct pl011_async_data, tx_work);
+	uint32_t key = irq_lock();
+	k_timeout_t remaining = sys_timepoint_timeout(async->tx_deadline);
+
+	if (async->tx_buf == NULL) {
+		/* The transfer ended before the work item ran */
+	} else if (sys_timepoint_expired(async->tx_deadline)) {
+		(void)pl011_async_tx_abort(async->dev);
+	} else if (async->tx_dma_done) {
+		pl011_async_tx_wait_idle(async->dev);
+	} else if (!K_TIMEOUT_EQ(remaining, K_FOREVER)) {
+		/* Armed for an earlier transfer */
+		(void)k_work_reschedule(&async->tx_work, remaining);
+	} else {
+		/* No deadline to wait for */
+	}
+
+	irq_unlock(key);
+}
+
+static uint32_t *pl011_async_rx_word(const struct device *dev, uint32_t idx)
+{
+	const struct pl011_config *config = dev->config;
+
+	return (uint32_t *)(config->async.rx_ring + (idx * config->async.rx_stride));
+}
+
+/* Called with interrupts locked */
+static void pl011_async_rx_report(const struct device *dev)
+{
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	struct uart_event evt = {
+		.type = UART_RX_RDY,
+		.data.rx.buf = async->rx_buf,
+		.data.rx.offset = async->rx_offset,
+		.data.rx.len = async->rx_pos - async->rx_offset,
+	};
+
+	if (evt.data.rx.len == 0) {
+		return;
+	}
+
+	async->rx_offset = async->rx_pos;
+	pl011_async_event(dev, &evt);
+}
+
+/* Called with interrupts locked */
+static void pl011_async_rx_release(const struct device *dev, uint8_t **buf)
+{
+	struct uart_event evt = {
+		.type = UART_RX_BUF_RELEASED,
+		.data.rx_buf.buf = *buf,
+	};
+
+	if (*buf == NULL) {
+		return;
+	}
+
+	*buf = NULL;
+	pl011_async_event(dev, &evt);
+}
+
+/* Called with interrupts locked */
+static void pl011_async_rx_shutdown(const struct device *dev)
+{
+	const struct pl011_config *config = dev->config;
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	struct uart_event evt = {
+		.type = UART_RX_DISABLED,
+	};
+
+	get_uart(dev)->dmacr &= ~PL011_DMACR_RXDMAE;
+	(void)dma_stop(config->async.rx.dev, async->rx_channel);
+	(void)k_work_cancel_delayable(&async->rx_work);
+	async->rx_enabled = false;
+	async->rx_disable_pending = false;
+	async->rx_shutdowns++;
+
+	pl011_async_rx_report(dev);
+	pl011_async_rx_release(dev, &async->rx_buf);
+	pl011_async_rx_release(dev, &async->rx_next_buf);
+	pl011_async_event(dev, &evt);
+}
+
+/* Called with interrupts locked */
+static void pl011_async_rx_buf_full(const struct device *dev)
+{
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	uint8_t *full_buf = async->rx_buf;
+	struct uart_event evt = {
+		.type = UART_RX_BUF_REQUEST,
+	};
+
+	pl011_async_rx_report(dev);
+
+	async->rx_buf = async->rx_next_buf;
+	async->rx_len = async->rx_next_len;
+	async->rx_next_buf = NULL;
+	async->rx_offset = 0;
+	async->rx_pos = 0;
+
+	pl011_async_rx_release(dev, &full_buf);
+
+	if (async->rx_buf == NULL) {
+		pl011_async_rx_shutdown(dev);
+		return;
+	}
+
+	pl011_async_event(dev, &evt);
+}
+
+/* Called with interrupts locked */
+static void pl011_async_rx_error(const struct device *dev, uint32_t word)
+{
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	struct uart_event evt = {
+		.type = UART_RX_STOPPED,
+		.data.rx_stop.data.buf = async->rx_buf,
+		.data.rx_stop.data.offset = async->rx_offset,
+		.data.rx_stop.data.len = async->rx_pos - async->rx_offset,
+	};
+
+	if ((word & PL011_DR_OE) != 0) {
+		evt.data.rx_stop.reason = UART_ERROR_OVERRUN;
+	} else if ((word & PL011_DR_BE) != 0) {
+		evt.data.rx_stop.reason = UART_BREAK;
+	} else if ((word & PL011_DR_PE) != 0) {
+		evt.data.rx_stop.reason = UART_ERROR_PARITY;
+	} else {
+		evt.data.rx_stop.reason = UART_ERROR_FRAMING;
+	}
+
+	/* The shutdown reports the data received before the error */
+	pl011_async_event(dev, &evt);
+	pl011_async_rx_shutdown(dev);
+}
+
+/*
+ * Move the words the DMA controller has written into the receive buffer.
+ * A word is marked empty again once it is taken, which is how the next
+ * call finds where the new ones start. A callback may ask to disable the
+ * receiver, which is done once the drain is over. Called with interrupts
+ * locked.
+ */
+static void pl011_async_rx_drain(const struct device *dev)
+{
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+
+	async->rx_draining = true;
+
+	while (async->rx_enabled && !async->rx_disable_pending) {
+		uint32_t *slot = pl011_async_rx_word(dev, async->rx_ring_idx);
+		uint32_t word;
+
+		(void)sys_cache_data_invd_range(slot, sizeof(*slot));
+		word = *slot;
+		if (word == PL011_ASYNC_RX_EMPTY) {
+			break;
+		}
+
+		*slot = PL011_ASYNC_RX_EMPTY;
+		(void)sys_cache_data_flush_range(slot, sizeof(*slot));
+		async->rx_ring_idx = (async->rx_ring_idx + 1U) % PL011_ASYNC_RX_WORDS;
+
+		if (async->rx_first_word) {
+			/* The first character carries an overrun from before the enable */
+			word &= ~PL011_DR_OE;
+			async->rx_first_word = false;
+		}
+
+		if ((word & PL011_ASYNC_RX_ERROR_MASK) != 0) {
+			pl011_async_rx_error(dev, word);
+			break;
+		}
+
+		async->rx_buf[async->rx_pos] = (uint8_t)word;
+		async->rx_pos++;
+		async->rx_activity = true;
+
+		if (async->rx_pos == async->rx_len) {
+			pl011_async_rx_buf_full(dev);
+		}
+	}
+
+	async->rx_draining = false;
+
+	if (async->rx_enabled && async->rx_disable_pending) {
+		pl011_async_rx_shutdown(dev);
+	}
+}
+
+static void pl011_async_rx_dma_callback(const struct device *dma_dev, void *user_data,
+					uint32_t channel, int status)
+{
+	const struct device *dev = user_data;
+	const struct pl011_config *config = dev->config;
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	uint32_t key = irq_lock();
+	uint32_t shutdowns = async->rx_shutdowns;
+	int ret = status;
+
+	ARG_UNUSED(dma_dev);
+	ARG_UNUSED(channel);
+
+	/* The words written before an error are taken as well */
+	pl011_async_rx_drain(dev);
+
+	if (async->rx_shutdowns != shutdowns) {
+		/* The drain ended the reception, and a callback may have started another */
+		irq_unlock(key);
+		return;
+	}
+
+	/*
+	 * The transfer stops when every word is written, and the FIFO of the
+	 * UART holds what arrives until the words are taken and it is started
+	 * again.
+	 */
+	if (async->rx_enabled && (ret >= 0)) {
+		ret = dma_start(config->async.rx.dev, async->rx_channel);
+	}
+
+	if (async->rx_enabled && (ret < 0)) {
+		pl011_async_rx_shutdown(dev);
+	}
+
+	irq_unlock(key);
+}
+
+/*
+ * Report the received data once the line has been idle for the receive
+ * timeout, and return how long the next poll can wait. Called with
+ * interrupts locked.
+ */
+static k_timeout_t pl011_async_rx_idle_check(const struct device *dev, k_timeout_t period)
+{
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	k_timepoint_t next_poll = sys_timepoint_calc(period);
+
+	if (async->rx_activity) {
+		async->rx_activity = false;
+		async->rx_idle_deadline = sys_timepoint_calc(K_USEC(async->rx_timeout));
+		return period;
+	}
+
+	if (async->rx_pos == async->rx_offset) {
+		return period;
+	}
+
+	if (sys_timepoint_expired(async->rx_idle_deadline)) {
+		pl011_async_rx_report(dev);
+		return period;
+	}
+
+	/* The report may be due before the next poll */
+	if (sys_timepoint_cmp(async->rx_idle_deadline, next_poll) < 0) {
+		return sys_timepoint_timeout(async->rx_idle_deadline);
+	}
+
+	return period;
+}
+
+/*
+ * The transfer gives no interrupt for a single character, so it is polled.
+ * A character is noticed at most a sixteenth of the receive timeout late,
+ * which is how late the idle report can be.
+ */
+static void pl011_async_rx_poll(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct pl011_async_data *async = CONTAINER_OF(dwork, struct pl011_async_data, rx_work);
+	bool has_timeout = async->rx_timeout != SYS_FOREVER_US;
+	int32_t period_us = PL011_ASYNC_RX_POLL_US;
+	k_timeout_t delay;
+	uint32_t key = irq_lock();
+
+	if (!async->rx_enabled) {
+		irq_unlock(key);
+		return;
+	}
+
+	if (has_timeout) {
+		period_us = max(async->rx_timeout / PL011_ASYNC_RX_POLLS_PER_TIMEOUT, 1);
+	}
+
+	delay = K_USEC(period_us);
+
+	pl011_async_rx_drain(async->dev);
+
+	if (async->rx_enabled && has_timeout) {
+		delay = pl011_async_rx_idle_check(async->dev, delay);
+	}
+
+	if (async->rx_enabled) {
+		(void)k_work_reschedule(&async->rx_work, delay);
+	}
+
+	irq_unlock(key);
+}
+
+static int pl011_async_rx_enable(const struct device *dev, uint8_t *buf, size_t len,
+				 int32_t timeout)
+{
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
+	const struct pl011_config *config = dev->config;
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	struct dma_block_config *blocks = config->async.rx_blocks;
+	struct dma_config dma_cfg = {
+		.channel_direction = PERIPHERAL_TO_MEMORY,
+		.dma_slot = config->async.rx.slot,
+		.source_data_size = sizeof(uint32_t),
+		.dest_data_size = sizeof(uint32_t),
+		.block_count = PL011_ASYNC_RX_WORDS,
+		.head_block = blocks,
+		.dma_callback = pl011_async_rx_dma_callback,
+		.user_data = (void *)dev,
+	};
+	struct uart_event evt = {
+		.type = UART_RX_BUF_REQUEST,
+	};
+	size_t ring_size = PL011_ASYNC_RX_WORDS * config->async.rx_stride;
+	uint32_t *slot;
+	uint32_t key;
+	int ret;
+
+	if ((buf == NULL) || (len == 0)) {
+		return -EINVAL;
+	}
+
+	key = irq_lock();
+
+	if (async->rx_enabled) {
+		irq_unlock(key);
+		return -EBUSY;
+	}
+
+	if (async->rx_channel < 0) {
+		irq_unlock(key);
+		return -ENOTSUP;
+	}
+
+	/* One word per block: the controller may hold back a partly filled block */
+	for (uint32_t i = 0; i < PL011_ASYNC_RX_WORDS; i++) {
+		slot = pl011_async_rx_word(dev, i);
+
+		*slot = PL011_ASYNC_RX_EMPTY;
+		blocks[i] = (struct dma_block_config){
+			.source_address = config->async.dr_addr,
+			.dest_address = (uintptr_t)slot,
+			.block_size = sizeof(uint32_t),
+			.source_addr_adj = DMA_ADDR_ADJ_NO_CHANGE,
+			.dest_addr_adj = DMA_ADDR_ADJ_INCREMENT,
+		};
+
+		if (i > 0U) {
+			blocks[i - 1U].next_block = &blocks[i];
+		}
+	}
+	(void)sys_cache_data_flush_and_invd_range(config->async.rx_ring, ring_size);
+
+	ret = dma_config(config->async.rx.dev, async->rx_channel, &dma_cfg);
+	if (ret != 0) {
+		irq_unlock(key);
+		return ret;
+	}
+
+	async->rx_buf = buf;
+	async->rx_len = len;
+	async->rx_offset = 0;
+	async->rx_pos = 0;
+	async->rx_next_buf = NULL;
+	async->rx_timeout = timeout;
+	async->rx_idle_deadline = sys_timepoint_calc(K_FOREVER);
+	async->rx_activity = false;
+	async->rx_disable_pending = false;
+	async->rx_first_word = true;
+	async->rx_ring_idx = 0;
+
+	/* What was received while the receiver was disabled is stale */
+	while ((get_uart(dev)->fr & PL011_FR_RXFE) == 0U) {
+		(void)get_uart(dev)->dr;
+	}
+
+	get_uart(dev)->dmacr |= PL011_DMACR_RXDMAE;
+
+	ret = dma_start(config->async.rx.dev, async->rx_channel);
+	if (ret != 0) {
+		get_uart(dev)->dmacr &= ~PL011_DMACR_RXDMAE;
+		async->rx_buf = NULL;
+		async->rx_len = 0;
+		irq_unlock(key);
+		return ret;
+	}
+
+	async->rx_enabled = true;
+	pl011_async_event(dev, &evt);
+	(void)k_work_reschedule(&async->rx_work, K_NO_WAIT);
+
+	irq_unlock(key);
+
+	return 0;
+}
+
+static int pl011_async_rx_buf_rsp(const struct device *dev, uint8_t *buf, size_t len)
+{
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	uint32_t key = irq_lock();
+	int ret = 0;
+
+	if ((buf == NULL) || (len == 0)) {
+		ret = -EINVAL;
+	} else if (!async->rx_enabled) {
+		ret = -EACCES;
+	} else if (async->rx_next_buf != NULL) {
+		ret = -EBUSY;
+	} else {
+		async->rx_next_buf = buf;
+		async->rx_next_len = len;
+	}
+
+	irq_unlock(key);
+
+	return ret;
+}
+
+static int pl011_async_rx_disable(const struct device *dev)
+{
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
+	const struct pl011_config *config = dev->config;
+	struct pl011_data *data = dev->data;
+	struct pl011_async_data *async = &data->async;
+	uint32_t key = irq_lock();
+	uint32_t shutdowns = async->rx_shutdowns;
+
+	if (!async->rx_enabled) {
+		irq_unlock(key);
+		return -EFAULT;
+	}
+
+	if (async->rx_draining) {
+		/* Called from a callback of the drain, which finishes the job */
+		async->rx_disable_pending = true;
+		irq_unlock(key);
+		return 0;
+	}
+
+	/* Stop the controller first so that the drain takes every word received */
+	get_uart(dev)->dmacr &= ~PL011_DMACR_RXDMAE;
+	(void)dma_stop(config->async.rx.dev, async->rx_channel);
+
+	/*
+	 * Filling the last buffer shuts the receiver down as well, and the
+	 * callback may have enabled it again by the time the drain returns.
+	 */
+	pl011_async_rx_drain(dev);
+	if (async->rx_shutdowns == shutdowns) {
+		pl011_async_rx_shutdown(dev);
+	}
+
+	irq_unlock(key);
+
+	return 0;
+}
+
+static int pl011_async_callback_set(const struct device *dev, uart_callback_t callback,
+				    void *user_data)
+{
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
+	const struct pl011_config *config = dev->config;
+	struct pl011_data *data = dev->data;
+	uint32_t key;
+
+	if ((config->async.tx.dev == NULL) && (config->async.rx.dev == NULL)) {
+		return -ENOSYS;
+	}
+
+	key = irq_lock();
+
+	data->async.callback = callback;
+	data->async.user_data = user_data;
+
+#if PL011_USE_IRQ && defined(CONFIG_UART_EXCLUSIVE_API_CALLBACKS)
+	data->irq_cb = NULL;
+	data->irq_cb_data = NULL;
+#endif
+
+	irq_unlock(key);
+
+	return 0;
+}
+
+#define PL011_ASYNC_API                                                                            \
+	.callback_set = pl011_async_callback_set,                                                  \
+	.tx = pl011_async_tx,                                                                      \
+	.tx_abort = pl011_async_tx_abort,                                                          \
+	.rx_enable = pl011_async_rx_enable,                                                        \
+	.rx_buf_rsp = pl011_async_rx_buf_rsp,                                                      \
+	.rx_disable = pl011_async_rx_disable,
+#else
+#define PL011_ASYNC_API
+#endif /* CONFIG_UART_ASYNC_API */
 
 static __maybe_unused DEVICE_API(uart, pl011_driver_api_noirq) = {
 	.poll_in = pl011_poll_in,
@@ -570,6 +1396,7 @@ static __maybe_unused DEVICE_API(uart, pl011_driver_api_noirq) = {
 	.configure = pl011_runtime_configure,
 	.config_get = pl011_runtime_config_get,
 #endif
+	PL011_ASYNC_API
 };
 
 #if PL011_USE_IRQ
@@ -594,6 +1421,7 @@ static DEVICE_API(uart, pl011_driver_api) = {
 	.irq_err_disable = pl011_irq_err_disable,
 	.irq_is_pending = pl011_irq_is_pending,
 	.irq_callback_set = pl011_irq_callback_set,
+	PL011_ASYNC_API
 };
 #endif /* PL011_USE_IRQ */
 
@@ -684,6 +1512,14 @@ static int pl011_init(const struct device *dev)
 		config->irq_config_func(dev);
 		data->sw_call_txdrdy = true;
 	}
+#endif
+
+#ifdef CONFIG_UART_ASYNC_API
+	data->async.dev = dev;
+	data->async.tx_channel = pl011_async_channel_request(&config->async.tx);
+	data->async.rx_channel = pl011_async_channel_request(&config->async.rx);
+	k_work_init_delayable(&data->async.tx_work, pl011_async_tx_work_handler);
+	k_work_init_delayable(&data->async.rx_work, pl011_async_rx_poll);
 #endif
 
 	if (!data->sbsa) {
@@ -786,6 +1622,54 @@ void pl011_isr(const struct device *dev)
 				 (&pl011_driver_api), (&pl011_driver_api_noirq))),                 \
 		    (&pl011_driver_api_noirq))
 
+#ifdef CONFIG_UART_ASYNC_API
+#define PL011_DMA_HAS(n, name)                                                                     \
+	COND_CODE_1(DT_INST_DMAS_HAS_NAME(n, name),                                                \
+		    (DT_NODE_HAS_STATUS_OKAY(DT_INST_DMAS_CTLR_BY_NAME(n, name))), (0))
+
+/* Controllers name the request cell either "slot" or "dreq" */
+#define PL011_DMA_SLOT(n, name)                                                                    \
+	DT_INST_PHA_BY_NAME_OR(n, dmas, name, slot, DT_INST_PHA_BY_NAME_OR(n, dmas, name, dreq, 0))
+
+#define PL011_DMA_STREAM(n, name)                                                                  \
+	COND_CODE_1(PL011_DMA_HAS(n, name),                                                        \
+		    ({                                                                             \
+			    .dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_NAME(n, name)),              \
+			    .slot = PL011_DMA_SLOT(n, name),                                       \
+		    }),                                                                            \
+		    ({0}))
+
+#define PL011_DMA_ALIGN(n, name)                                                                   \
+	MAX(DT_PROP_OR(DT_INST_DMAS_CTLR_BY_NAME(n, name), dma_buf_addr_alignment, 4), 4)
+
+#define PL011_ASYNC_TX_DEFINE(n)                                                                   \
+	static uint32_t pl011_tx_words_##n[PL011_ASYNC_TX_WORDS] __aligned(PL011_DMA_ALIGN(n, tx));
+
+#define PL011_ASYNC_RX_DEFINE(n)                                                                   \
+	static uint8_t pl011_rx_ring_##n[PL011_ASYNC_RX_WORDS * PL011_DMA_ALIGN(n, rx)]            \
+		__aligned(PL011_DMA_ALIGN(n, rx));                                                 \
+	static struct dma_block_config pl011_rx_blocks_##n[PL011_ASYNC_RX_WORDS];
+
+#define PL011_ASYNC_DEFINE(n)                                                                      \
+	IF_ENABLED(PL011_DMA_HAS(n, tx), (PL011_ASYNC_TX_DEFINE(n)))                               \
+	IF_ENABLED(PL011_DMA_HAS(n, rx), (PL011_ASYNC_RX_DEFINE(n)))
+
+#define PL011_ASYNC_INIT(n)                                                                        \
+	.async = {                                                                                 \
+		.tx = PL011_DMA_STREAM(n, tx),                                                     \
+		.rx = PL011_DMA_STREAM(n, rx),                                                     \
+		.dr_addr = DT_INST_REG_ADDR(n),                                                    \
+		IF_ENABLED(PL011_DMA_HAS(n, tx), (.tx_words = pl011_tx_words_##n,))                \
+		IF_ENABLED(PL011_DMA_HAS(n, rx),                                                   \
+			   (.rx_ring = pl011_rx_ring_##n,                                          \
+			    .rx_stride = PL011_DMA_ALIGN(n, rx),                                   \
+			    .rx_blocks = pl011_rx_blocks_##n,))                                    \
+	},
+#else
+#define PL011_ASYNC_DEFINE(n)
+#define PL011_ASYNC_INIT(n)
+#endif /* CONFIG_UART_ASYNC_API */
+
 #define PL011_CONFIG_PORT(n)								\
 	IF_ENABLED(PL011_NODE_USE_IRQ(n), (						\
 		static void pl011_irq_config_func_##n(const struct device *dev)		\
@@ -800,6 +1684,7 @@ void pl011_isr(const struct device *dev)
 		CLOCK_INIT(n)                                                           \
 		PINCTRL_INIT(n)	                                                        \
 		IRQ_CONFIG_FUNC_INIT(n)                                                 \
+		PL011_ASYNC_INIT(n)                                                     \
 		.fifo_disable = DT_INST_PROP(n, fifo_disable),                          \
 		.clk_enable_func = COMPAT_SPECIFIC_CLK_ENABLE_FUNC(n),		        \
 		.pwr_on_func = COMPAT_SPECIFIC_PWR_ON_FUNC(n),			        \
@@ -807,6 +1692,7 @@ void pl011_isr(const struct device *dev)
 
 #define PL011_INIT(n)                                                                              \
 	PINCTRL_DEFINE(n)                                                                          \
+	PL011_ASYNC_DEFINE(n)                                                                      \
 	PL011_CONFIG_PORT(n)                                                                       \
 	PM_INST_DEFINE(n)									   \
                                                                                                    \
