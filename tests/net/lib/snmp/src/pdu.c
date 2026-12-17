@@ -672,6 +672,7 @@ ZTEST(snmp_pdu, test_v1_counter64)
 	const struct req_vb next_within[] = {VB_NULL(TEST_OID_U_COL1, 1, 9)};
 	const struct req_vb set[] = {VB_INT(1, TEST_OID_U_COL1, 1, 9)};
 	const struct req_vb carries[] = {VB_TAG(SNMP_BER_TAG_COUNTER64, TEST_OID_A, 0)};
+	size_t u_calls = test_u_get_calls();
 	const struct response *rsp;
 
 	/* GET answers noSuchName for the Counter64 binding */
@@ -692,6 +693,9 @@ ZTEST(snmp_pdu, test_v1_counter64)
 	zassert_not_null(rsp);
 	expect_ok(rsp, 1);
 	expect_oid(&rsp->vb[0], OID(TEST_OID_D, 0), OID_LEN(TEST_OID_D, 0));
+
+	/* Without a call of the getter */
+	zassert_equal(test_u_get_calls(), u_calls);
 
 	/* SNMPv2c still sees the column */
 	rsp = exchange(V2C, "public", SNMP_BER_TAG_GET_NEXT_REQUEST, 0, 0, next_into,

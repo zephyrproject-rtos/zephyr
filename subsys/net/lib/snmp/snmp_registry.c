@@ -139,12 +139,24 @@ static void next_row_cb(void *row, void *user_data)
 	next_offer(ctx, obj->oid_len + (size_t)len, row);
 }
 
+/* Whether the filter leaves out every instance of an object. */
+static bool filtered_out(const struct snmp_registry_filter *filter, const struct snmp_object *obj)
+{
+	return filter != NULL && filter->no_counter64 && obj->syntax == SNMP_TYPE_COUNTER64;
+}
+
 const struct snmp_object *snmp_registry_next(const uint32_t *target, size_t target_len,
+					     const struct snmp_registry_filter *filter,
 					     uint32_t *inst, size_t *inst_len, void **row)
 {
 	struct next_ctx ctx = {.target = target, .target_len = target_len, .inst = inst};
 
 	STRUCT_SECTION_FOREACH(snmp_object, obj) {
+		/* Its rows are not even looked at */
+		if (filtered_out(filter, obj)) {
+			continue;
+		}
+
 		/* A target past the object, and not inside it, has nothing to offer. */
 		if (!snmp_oid_has_prefix(target, target_len, obj->oid, obj->oid_len) &&
 		    snmp_oid_cmp(target, target_len, obj->oid, obj->oid_len) > 0) {

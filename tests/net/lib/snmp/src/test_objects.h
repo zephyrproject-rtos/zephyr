@@ -100,6 +100,9 @@ enum test_get_mode {
 
 void test_set_get_mode(enum test_get_mode mode);
 
+/* Number of times the getter of table u was called */
+size_t test_u_get_calls(void);
+
 /* Let the getter of c call hook, or nothing when it is NULL. The hook runs
  * inside a request and must not fail an assertion, which would end the thread
  * without the request: the agent would wait for its end for ever.

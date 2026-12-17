@@ -400,11 +400,20 @@ static int t_col2_get(const struct snmp_object *obj, void *row, struct snmp_valu
 	return 0;
 }
 
+static size_t u_get_calls;
+
+size_t test_u_get_calls(void)
+{
+	return u_get_calls;
+}
+
 static int u_col1_get(const struct snmp_object *obj, void *row, struct snmp_value *val)
 {
 	const struct test_row *r = row;
 
 	ARG_UNUSED(obj);
+
+	u_get_calls++;
 
 	val->u64 = (uint64_t)r->value;
 

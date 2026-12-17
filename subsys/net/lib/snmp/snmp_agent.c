@@ -669,12 +669,13 @@ static int get_value(const struct snmp_object *obj, void *row, struct snmp_value
  * Find the instance after oid whose getter succeeds and leave it in oid.
  * An instance whose getter reports -ENOENT vanished between enumeration and
  * access and is skipped; for a version 1 request Counter64 instances are not
- * in view, RFC 3584 4.2.2.1.
+ * in view, RFC 3584 4.2.2.1, and their getters are not called.
  *
  * Returns 0, -ENOENT at the end of the view, or the getter's error.
  */
 static int fetch_next(uint32_t *oid, size_t *oid_len, struct snmp_value *val, bool v1)
 {
+	const struct snmp_registry_filter filter = {.no_counter64 = v1};
 	uint32_t *next = request_oid;
 	size_t next_len;
 
@@ -683,7 +684,7 @@ static int fetch_next(uint32_t *oid, size_t *oid_len, struct snmp_value *val, bo
 		void *row;
 		int ret;
 
-		obj = snmp_registry_next(oid, *oid_len, next, &next_len, &row);
+		obj = snmp_registry_next(oid, *oid_len, &filter, next, &next_len, &row);
 		if (obj == NULL) {
 			return -ENOENT;
 		}
@@ -691,20 +692,11 @@ static int fetch_next(uint32_t *oid, size_t *oid_len, struct snmp_value *val, bo
 		memcpy(oid, next, next_len * sizeof(uint32_t));
 		*oid_len = next_len;
 
+		/* An instance that vanished is passed over */
 		ret = get_value(obj, row, val);
-		if (ret == -ENOENT) {
-			continue;
-		}
-
-		if (ret != 0) {
+		if (ret != -ENOENT) {
 			return ret;
 		}
-
-		if (v1 && val->type == SNMP_TYPE_COUNTER64) {
-			continue;
-		}
-
-		return 0;
 	}
 }
 
@@ -734,13 +726,13 @@ static struct snmp_status process_get(const struct snmp_request *req, struct snm
 
 		switch (lookup_name(name, name_len, cut, &obj, &row)) {
 		case SNMP_LOOKUP_FOUND:
+			/* Counter64 is not in view for version 1, RFC 3584 4.2.2.1. */
+			if (v1 && obj->syntax == SNMP_TYPE_COUNTER64) {
+				return (struct snmp_status){SNMP_ERR_NO_SUCH_NAME, index};
+			}
+
 			ret = get_value(obj, row, &val);
 			if (ret == 0) {
-				/* Counter64 is not in view for version 1, RFC 3584 4.2.2.1. */
-				if (v1 && val.type == SNMP_TYPE_COUNTER64) {
-					return (struct snmp_status){SNMP_ERR_NO_SUCH_NAME, index};
-				}
-
 				break;
 			}
 
