@@ -1378,6 +1378,10 @@ Networking
   handshake stalls can now report ``POLLHUP`` once its session expires
   (:kconfig:option:`CONFIG_NET_SOCKETS_DTLS_TIMEOUT`), not only when the next datagram arrives.
 
+* After :c:func:`zsock_shutdown` with ``ZSOCK_SHUT_RD``, a blocking receive on a datagram or raw
+  socket now returns 0 instead of waiting. With a receive timeout it returned -1 with ``EAGAIN``
+  before.
+
 * With :kconfig:option:`CONFIG_NET_SOCKETS_ENABLE_DTLS` and
   :kconfig:option:`CONFIG_MBEDTLS_SSL_SRV_C` enabled, :c:func:`zsock_poll` now has room for one
   more ``struct k_poll_event`` per TLS context

@@ -531,8 +531,7 @@ __syscall int zsock_close(int sock);
  * @details
  * See POSIX.1-2017 article
  * http://pubs.opengroup.org/onlinepubs/9699919799/functions/shutdown.html
- * for normative description, but currently this function has no effect in
- * Zephyr and provided solely for compatibility with existing code.
+ * for normative description.
  * This function is also exposed as `shutdown()`
  * if @kconfig{CONFIG_POSIX_API} is defined.
  */
