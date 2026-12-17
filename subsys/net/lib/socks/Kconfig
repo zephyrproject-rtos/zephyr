@@ -3,6 +3,7 @@
 
 menuconfig SOCKS
 	bool "SOCKS5 proxy"
+	depends on NET_CONTEXT_SYNC_RECV
 	help
 	  Enable SOCKS5 proxy support
 
