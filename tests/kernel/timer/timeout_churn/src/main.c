@@ -1,8 +1,10 @@
 /*
  * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <timeout_q.h>
 #include <zephyr/ztest.h>
 
 /**
@@ -312,6 +314,50 @@ ZTEST(timeout_churn, test_timeout_churn_overdue_rearm)
 	k_timer_status_sync(&churn_timer);
 
 	zassert_true((k_uptime_get() - t0) < SWEEP_FIRE_BOUND_MS);
+}
+
+/**
+ * @brief Verify cancellation does not strand an overdue catch-up alarm.
+ *
+ * A background timeout prevents the queue-empty cancellation path, so skip
+ * when the queue is not empty.
+ */
+ZTEST(timeout_churn, test_timeout_churn_overdue_cancel_rearm)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_SYSTEM_CLOCK_SLOPPY_IDLE);
+	Z_TEST_SKIP_IFNDEF(CONFIG_TICKLESS_KERNEL);
+	Z_TEST_SKIP_IFDEF(CONFIG_SMP);
+	Z_TEST_SKIP_IFDEF(CONFIG_SOC_POSIX);
+
+	unsigned int key = irq_lock();
+	bool empty = z_get_next_timeout_expiry() == K_TICKS_FOREVER;
+
+	if (empty) {
+		/* Make the first arm overdue without letting an announce clear
+		 * catch-up before the abort empties the queue.
+		 */
+		k_busy_wait(k_ticks_to_us_ceil32(2U));
+		k_timer_start(&churn_timer, K_TIMEOUT_ABS_TICKS(0), K_NO_WAIT);
+		k_timer_stop(&churn_timer);
+		k_timer_start(&churn_timer, K_TIMEOUT_ABS_TICKS(0), K_NO_WAIT);
+	}
+	irq_unlock(key);
+
+	if (!empty) {
+		TC_PRINT("Skipping queue-empty cancellation: another timeout is pending\n");
+		ztest_test_skip();
+	}
+
+	uint32_t start = k_cycle_get_32();
+	uint32_t limit = k_ms_to_cyc_ceil32(SWEEP_FIRE_BOUND_MS);
+
+	/* A stranded clock cannot expire a sleep or advance announced uptime. */
+	while (atomic_get(&churn_expiries) == 0 && (k_cycle_get_32() - start) < limit) {
+		k_busy_wait(1U);
+	}
+	k_timer_stop(&churn_timer);
+
+	zassert_true(atomic_get(&churn_expiries) > 0, "overdue timer stalled after cancellation");
 }
 
 /**
