@@ -1211,15 +1211,11 @@ static struct adc_stm32wb0_data adc_data = {
 		.channel_direction = PERIPHERAL_TO_MEMORY,
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(
 			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
-		.source_data_size = STM32_DMA_CONFIG_PERIPHERAL_DATA_SIZE(
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
-		.dest_data_size = STM32_DMA_CONFIG_MEMORY_DATA_SIZE(
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
+		.source_data_size = sizeof(uint16_t),
+		.dest_data_size = sizeof(uint16_t),
 		/* single transfers (burst length = data size) */
-		.source_burst_length = STM32_DMA_CONFIG_PERIPHERAL_DATA_SIZE(
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
-		.dest_burst_length = STM32_DMA_CONFIG_MEMORY_DATA_SIZE(
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(ADC_INSTANCE, 0)),
+		.source_burst_length = sizeof(uint16_t),
+		.dest_burst_length = sizeof(uint16_t),
 		.block_count = 1,
 		.dma_callback = adc_stm32wb0_dma_callback,
 		/* head_block and user_data are initialized at runtime */

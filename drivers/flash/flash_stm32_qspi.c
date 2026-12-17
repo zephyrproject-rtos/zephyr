@@ -1563,6 +1563,8 @@ static int flash_stm32_qspi_init(const struct device *dev)
 	dma_cfg->channel_direction = PERIPHERAL_TO_MEMORY;
 	/* HACK: This field is used to inform driver that it is overridden */
 	dma_cfg->linked_channel = STM32_DMA_HAL_OVERRIDE;
+	dma_cfg->source_burst_length = 4;
+	dma_cfg->dest_burst_length = 4;
 	ret = dma_config(dev_data->dma.dev, dev_data->dma.channel, dma_cfg);
 	if (ret != 0) {
 		return ret;
@@ -1758,10 +1760,8 @@ static int flash_stm32_qspi_init(const struct device *dev)
 				   DT_PHANDLE_BY_NAME(node, dmas, dir)),\
 	.cfg = {							\
 		.dma_slot = DT_DMAS_CELL_BY_NAME(node, dir, slot),	\
-		.source_data_size = STM32_DMA_CONFIG_PERIPHERAL_DATA_SIZE( \
-					DMA_CHANNEL_CONFIG(node, dir)), \
-		.dest_data_size = STM32_DMA_CONFIG_MEMORY_DATA_SIZE(    \
-					DMA_CHANNEL_CONFIG(node, dir)), \
+		.source_data_size = 1U,					\
+		.dest_data_size = 1U,					\
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(		\
 					DMA_CHANNEL_CONFIG(node, dir)), \
 		.dma_callback = qspi_dma_callback,			\

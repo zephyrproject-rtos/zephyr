@@ -411,10 +411,8 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 14)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI23_SEL(0)>;
 			interrupts = <59 0>;
-			dmas = <&gpdma1 1 53
-				(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)
-				&gpdma1 0 54
-				(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&gpdma1 1 53 STM32_DMA_PRIORITY_HIGH
+				&gpdma1 0 54 STM32_DMA_PRIORITY_HIGH>;
 			dma-names = "rx", "tx";
 			status = "disabled";
 		};
@@ -441,10 +439,8 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 15)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI23_SEL(0)>;
 			interrupts = <60 0>;
-			dmas = <&gpdma1 1 55
-				(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)
-				&gpdma1 0 56
-				(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&gpdma1 1 55 STM32_DMA_PRIORITY_HIGH
+				&gpdma1 0 56 STM32_DMA_PRIORITY_HIGH>;
 			dma-names = "rx", "tx";
 			status = "disabled";
 		};
@@ -739,10 +735,8 @@
 			clocks = <&rcc STM32_CLOCK(APB2, 12)>,
 				 <&rcc STM32_SRC_PLL1_Q SPI1_SEL(0)>;
 			interrupts = <58 0>;
-			dmas = <&gpdma1 1 51
-				(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)
-				&gpdma1 0 52
-				(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&gpdma1 1 51 STM32_DMA_PRIORITY_HIGH
+				&gpdma1 0 52 STM32_DMA_PRIORITY_HIGH>;
 			dma-names = "rx", "tx";
 			status = "disabled";
 		};
@@ -878,7 +872,7 @@
 
 			sai1_a: sai1a@42005804 {
 				reg = <0x42005804 0x20>;
-				dmas = <&gpdma1 1 63 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dmas = <&gpdma1 1 63 STM32_DMA_PRIORITY_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				status = "disabled";
@@ -886,7 +880,7 @@
 
 			sai1_b: sai1b@42005824 {
 				reg = <0x42005824 0x20>;
-				dmas = <&gpdma1 0 64 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dmas = <&gpdma1 0 64 STM32_DMA_PRIORITY_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				status = "disabled";
@@ -906,7 +900,7 @@
 
 			sai2_a: sai2a@42005c04 {
 				reg = <0x42005c04 0x20>;
-				dmas = <&gpdma1 1 65 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dmas = <&gpdma1 1 65 STM32_DMA_PRIORITY_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				status = "disabled";
@@ -914,7 +908,7 @@
 
 			sai2_b: sai2b@42005c24 {
 				reg = <0x42005c24 0x20>;
-				dmas = <&gpdma1 0 66 (STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+				dmas = <&gpdma1 0 66 STM32_DMA_PRIORITY_HIGH>;
 				#address-cells = <1>;
 				#size-cells = <0>;
 				status = "disabled";
@@ -1154,10 +1148,8 @@
 			#size-cells = <0>;
 			clocks = <&rcc STM32_CLOCK(APB4, 5)>;
 			interrupts = <63 0>;
-			dmas = <&gpdma1 1 61
-				(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)
-				&gpdma1 0 62
-				(STM32_DMA_16BITS | STM32_DMA_PRIORITY_HIGH)>;
+			dmas = <&gpdma1 1 61 STM32_DMA_PRIORITY_HIGH
+				&gpdma1 0 62 STM32_DMA_PRIORITY_HIGH>;
 			dma-names = "rx", "tx";
 			status = "disabled";
 		};

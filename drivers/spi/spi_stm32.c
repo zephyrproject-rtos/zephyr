@@ -2849,15 +2849,6 @@ static int spi_stm32_init(const struct device *dev)
 	.dma_cfg = {								\
 		.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),			\
 		.channel_direction = src_dev##_TO_##dest_dev,			\
-		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-		.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-		/* use single transfers (burst length = data size) */		\
-		.source_burst_length = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
-		.dest_burst_length = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(			\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),		\
 		.dma_callback = dma_callback,					\

@@ -6,7 +6,7 @@
 
 &octospi1 {
 	/* DMA stream channel between [1-8] */
-	dmas = <&dma1 1 41 0x480>; /* request 41 for OCTOSPI1 */
+	dmas = <&dma1 1 41 STM32_DMA_DEFAULT>; /* request 41 for OCTOSPI1 */
 	dma-names = "tx_rx";
 };
 

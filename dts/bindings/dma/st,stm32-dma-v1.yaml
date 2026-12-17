@@ -16,16 +16,6 @@ description: |
     or a value between <dma-generators>+1  ..  <dma-generators>+<dma-requests>
     3. channel-config: A 32bit mask specifying the DMA channel configuration
     which is device dependent. See stm32_dma.h:
-        -bit 11-12 : Peripheral data size
-               0x0: STM32_DMA_PERIPH_8BITS: Byte (8 bits)
-               0x1: STM32_DMA_PERIPH_16BITS: Half-word (16 bits)
-               0x2: STM32_DMA_PERIPH_32BITS: Word (32 bits)
-               0x3: reserved
-        -bit 13-14 : Memory data size
-               0x0: STM32_DMA_MEM_8BITS: Byte (8 bits)
-               0x1: STM32_DMA_MEM_16BITS: Half-word (16 bits)
-               0x2: STM32_DMA_MEM_32BITS: Word (32 bits)
-               0x3: reserved
         -bit 15: Peripheral Increment Offset Size
                0x0: STM32_DMA_OFFSET_LINKED_BUS: offset size is linked to the peripheral bus width
                0x1: STM32_DMA_OFFSET_FIXED_4: offset size is fixed to 4 (32-bit alignment)

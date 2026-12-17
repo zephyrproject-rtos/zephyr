@@ -5,7 +5,8 @@
  */
 
 &sdmmc1 {
-	dmas = <&dma2 6 4 0x30000 0x00>, <&dma2 3 4 0x30000 0x00>;
+	dmas = <&dma2 6 4 STM32_DMA_PRIORITY_VERY_HIGH 0>,
+	       <&dma2 3 4 STM32_DMA_PRIORITY_VERY_HIGH 0>;
 	dma-names = "tx", "rx";
 };
 

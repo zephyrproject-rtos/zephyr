@@ -418,15 +418,11 @@ void i2c_stm32_dma_rx_cb(const struct device *dma_dev __unused, void *user_data 
 				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
 			.channel_priority = STM32_DMA_CONFIG_PRIORITY(				\
 				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
-			.source_data_size = STM32_DMA_CONFIG_##src##_DATA_SIZE(			\
-				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
-			.dest_data_size = STM32_DMA_CONFIG_##dest##_DATA_SIZE(			\
-				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
+			.source_data_size = 1U,							\
+			.dest_data_size = 1U,							\
 			/* single transfers (burst length = data size) */			\
-			.source_burst_length = STM32_DMA_CONFIG_##src##_DATA_SIZE(		\
-				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
-			.dest_burst_length = STM32_DMA_CONFIG_##dest##_DATA_SIZE(		\
-				STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),			\
+			.source_burst_length = 1U,						\
+			.dest_burst_length = 1U,						\
 			.dma_callback = i2c_stm32_dma_##dir##_cb,				\
 		},))
 

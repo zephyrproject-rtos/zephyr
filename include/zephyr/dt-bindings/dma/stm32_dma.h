@@ -44,13 +44,19 @@
 #define STM32_DMA_MEM_NO_INC			STM32_DMA_CH_CFG_MEM_ADDR_INC(0)
 #define STM32_DMA_MEM_INC			STM32_DMA_CH_CFG_MEM_ADDR_INC(1)
 
-/** DMA  Peripheral data size config on bits 11, 12 */
+/** DMA  Peripheral data size config on bits 11, 12
+ *
+ * @deprecated Use field 'source_data_size' and 'source_burst_length' of @ref dma_config instead
+ */
 #define STM32_DMA_CH_CFG_PERIPH_WIDTH(val)	((val & 0x3) << 11)
 #define STM32_DMA_PERIPH_8BITS			STM32_DMA_CH_CFG_PERIPH_WIDTH(0)
 #define STM32_DMA_PERIPH_16BITS			STM32_DMA_CH_CFG_PERIPH_WIDTH(1)
 #define STM32_DMA_PERIPH_32BITS			STM32_DMA_CH_CFG_PERIPH_WIDTH(2)
 
-/** DMA  Memory data size config on bits 13, 14 */
+/** DMA  Memory data size config on bits 13, 14
+ *
+ * @deprecated Use field 'dest_data_size' and 'dest_burst_length' of @ref dma_config instead
+ */
 #define STM32_DMA_CH_CFG_MEM_WIDTH(val)		((val & 0x3) << 13)
 #define STM32_DMA_MEM_8BITS			STM32_DMA_CH_CFG_MEM_WIDTH(0)
 #define STM32_DMA_MEM_16BITS			STM32_DMA_CH_CFG_MEM_WIDTH(1)
@@ -81,15 +87,16 @@
 #define STM32_DMA_PERIPH_TX	(STM32_DMA_MEMORY_TO_PERIPH | STM32_DMA_MEM_INC)
 #define STM32_DMA_PERIPH_RX	(STM32_DMA_PERIPH_TO_MEMORY | STM32_DMA_MEM_INC)
 
+/**
+ * @deprecated See above
+ */
 #define STM32_DMA_16BITS	(STM32_DMA_PERIPH_16BITS | STM32_DMA_MEM_16BITS)
 #define STM32_DMA_32BITS	(STM32_DMA_PERIPH_32BITS | STM32_DMA_MEM_32BITS)
 
 /** DMA  Default configuration */
 #define STM32_DMA_DEFAULT	(STM32_DMA_MODE_NORMAL |	\
 				 STM32_DMA_OFFSET_LINKED_BUS |	\
-				 STM32_DMA_PERIPH_8BITS |	\
-				 STM32_DMA_MEM_8BITS |		\
-				 STM32_DMA_PRIORITY_LOW)	\
+				 STM32_DMA_PRIORITY_LOW)
 
 /** @} */
 

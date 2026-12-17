@@ -597,15 +597,11 @@ static void video_stm32_dcmi_irq_config_func(const struct device *dev)
 	.cfg = {									\
 		.dma_slot = STM32_DT_INST_DMA_SLOT_BY_IDX(index, 0),			\
 		.channel_direction = src_dev##_TO_##dest_dev,				\
-		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(		\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
-		.dest_data_size = STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(		\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
+		.source_data_size = 4U,							\
+		.dest_data_size = 4U,							\
 		/* single transfers on the DCMI side, 4 beat bursts to memory */	\
-		.source_burst_length = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(		\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
-		.dest_burst_length = 4 * STM32_DMA_CONFIG_##dest_dev##_DATA_SIZE(	\
-			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
+		.source_burst_length = 4U,						\
+		.dest_burst_length = 16U,						\
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(				\
 			STM32_DT_INST_DMA_CHANNEL_CONFIG_BY_IDX(index, 0)),		\
 		.dma_callback = dcmi_dma_callback,					\
