@@ -22,6 +22,9 @@
 
 #include "certificate.h"
 
+/* ID of the last stream the QUIC stack sent a FIN for */
+extern uint64_t quic_test_fin_stream_id;
+
 #define SERVER_IPV4_ADDR "127.0.0.1"
 #define SERVER_PORT 18443
 #define ALT_SVC_DISABLED_PORT 18444
@@ -1777,8 +1780,8 @@ static int start_h3_session_with_control_data(const uint8_t *data, size_t len)
 	return control_fd;
 }
 
-/* The server gave up on the connection and still serves a new one */
-static void expect_connection_closed_and_server_alive(void)
+/* The server gave up on the connection */
+static void expect_connection_closed(void)
 {
 	int64_t end = k_uptime_get() + RECV_TIMEOUT_S * MSEC_PER_SEC;
 	struct zsock_pollfd pfd = {
@@ -1802,6 +1805,12 @@ static void expect_connection_closed_and_server_alive(void)
 
 	zassert_true((pfd.revents & ZSOCK_POLLHUP) != 0,
 		     "Connection was not closed (0x%x)", pfd.revents);
+}
+
+/* As above, and the server still serves a new connection */
+static void expect_connection_closed_and_server_alive(void)
+{
+	expect_connection_closed();
 
 	close_h3_client();
 
@@ -1855,6 +1864,62 @@ ZTEST(server_h3_tests, test_h3_malformed_settings_closes_connection)
 
 	(void)send_control_stream_data(settings, sizeof(settings));
 
+	expect_connection_closed_and_server_alive();
+}
+
+ZTEST(server_h3_tests, test_h3_server_close_leaves_critical_streams_alone)
+{
+	/* A setting identifier without its value */
+	static const uint8_t settings[] = { H3_FRAME_SETTINGS, 0x01, 0x01 };
+
+	/* No stream has this ID: a FIN for a stream of the server replaces it */
+	quic_test_fin_stream_id = UINT64_MAX;
+
+	(void)send_control_stream_data(settings, sizeof(settings));
+
+	expect_connection_closed();
+
+	zassert_equal(quic_test_fin_stream_id, UINT64_MAX,
+		      "A FIN was sent for stream %" PRIu64, quic_test_fin_stream_id);
+}
+
+/* A server close with a response under way: the request stream gets no FIN,
+ * which would make the part sent so far look like the whole response.
+ */
+ZTEST(server_h3_tests, test_h3_server_close_ends_no_request_stream)
+{
+	/* A setting identifier without its value */
+	static const uint8_t settings[] = { H3_FRAME_SETTINGS, 0x01, 0x01 };
+	static const uint8_t payload[] = "chunk";
+	uint8_t response[MAX_RESPONSE_SIZE];
+	uint8_t data_frame[64];
+	uint8_t headers[32];
+	int stream_fd;
+	size_t len;
+	int ret;
+
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	len = build_headers_frame(headers, HTTP_POST, "/streaming");
+	send_all(stream_fd, headers, len);
+	len = build_data_frame(data_frame, payload, sizeof(payload) - 1);
+	send_all(stream_fd, data_frame, len);
+
+	/* The first part of the response, with more to come */
+	wait_for_socket_event(stream_fd, ZSOCK_POLLIN, RECV_TIMEOUT_S * MSEC_PER_SEC,
+			      "the start of the response");
+	ret = zsock_recv(stream_fd, response, sizeof(response), 0);
+	zassert_true(ret > 0, "No response on the request stream (%d)", errno);
+
+	quic_test_fin_stream_id = UINT64_MAX;
+
+	(void)send_control_stream_data(settings, sizeof(settings));
+
+	expect_connection_closed();
+
+	zassert_equal(quic_test_fin_stream_id, UINT64_MAX,
+		      "A FIN was sent for stream %" PRIu64, quic_test_fin_stream_id);
+
+	/* The streams of the closed connection are free for a new one */
 	expect_connection_closed_and_server_alive();
 }
 
