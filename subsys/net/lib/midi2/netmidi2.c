@@ -60,6 +60,9 @@ NET_BUF_POOL_DEFINE(netmidi2_pool, 2 + CONFIG_NETMIDI2_HOST_MAX_CLIENTS,
 #define NAK_COMMAND_MALFORMED		0x03
 #define NAK_BAD_PING_REPLY		0x20
 
+/* See netmidi10: 6.16 / Table 27: List of Bye Reasons */
+#define BYE_AUTH_FAILED			0x43
+
 /* Logging macros that include the peer's address:port */
 #define SESS_LOG_DBG(_s, _fmt, ...) SESS_LOG(DBG, _s, _fmt, ##__VA_ARGS__)
 #define SESS_LOG_INF(_s, _fmt, ...) SESS_LOG(INFO, _s, _fmt, ##__VA_ARGS__)
@@ -627,6 +630,16 @@ static int netmidi2_dispatch_cmdpkt(struct netmidi2_ep *ep,
 			netmidi2_quick_nak(ep, peer_addr, peer_addr_len,
 					   NAK_COMMAND_NOT_EXPECTED, cmd_header);
 			LOG_WRN("No session to authenticate found");
+			return -1;
+		}
+
+		/* Accept only the invitation that the Invitation Reply asked for */
+		if ((ep->auth_type == NETMIDI2_AUTH_USER_PASSWORD) !=
+		    (cmd_code == COMMAND_INVITATION_WITH_USER_AUTH)) {
+			SESS_LOG_WRN(session, "Invitation for another authentication type");
+			netmidi2_quick_reply(ep, peer_addr, peer_addr_len, COMMAND_BYE,
+					     BYE_AUTH_FAILED << 8, NULL, 0);
+			netmidi2_free_session(session);
 			return -1;
 		}
 
