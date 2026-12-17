@@ -198,10 +198,11 @@ static uint8_t oscore_err_to_coap_code(enum err oscore_err)
 	case oscore_invalid_algorithm_hkdf:
 		return COAP_RESPONSE_CODE_BAD_OPTION;
 
-	/* Security context not found, replay detected or Echo/freshness
-	 * validation failure => 4.01 Unauthorized (RFC 8613 Section 8.2,
-	 * step 3 and Appendix B.1.2).
+	/* Security context not found or no longer usable, replay detected or
+	 * Echo/freshness validation failure => 4.01 Unauthorized (RFC 8613
+	 * Sections 7.2.1 and 8.2, step 3, and Appendix B.1.2).
 	 */
+	case oscore_ssn_overflow:
 	case oscore_kid_recipient_id_mismatch:
 	case token_mismatch:
 	case first_request_after_reboot:
@@ -248,6 +249,9 @@ int coap_oscore_protect(uint8_t *coap_msg, uint32_t coap_msg_len, uint8_t *oscor
 	k_mutex_lock(&ctx->lock, K_FOREVER);
 	result = coap2oscore(coap_msg, coap_msg_len, oscore_msg, oscore_msg_len, &ctx->ctx);
 	k_mutex_unlock(&ctx->lock);
+	if (result == oscore_ssn_overflow) {
+		LOG_WRN("OSCORE Sender Sequence Number exhausted, a new context is required");
+	}
 	if (result != ok) {
 		LOG_ERR("OSCORE protection failed: %d", result);
 		return -EACCES;
@@ -534,6 +538,10 @@ int coap_oscore_verify(const struct coap_packet *request, uint8_t *oscore_msg,
 		result = oscore2coap(oscore_msg, oscore_msg_len, coap_msg, coap_msg_len,
 				     &oscore_ctx_pool[i].ctx);
 		k_mutex_unlock(&oscore_ctx_pool[i].lock);
+
+		if (result == oscore_ssn_overflow) {
+			LOG_WRN("OSCORE Sender Sequence Number exhausted, a new context is required");
+		}
 
 		if (result != ok && !oscore_err_needs_echo_challenge(result)) {
 			(void)coap_oscore_context_dec_refcount(&oscore_ctx_pool[i]);
