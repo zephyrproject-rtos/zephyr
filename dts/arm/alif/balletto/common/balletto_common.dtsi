@@ -492,6 +492,32 @@
 	};
 };
 
+#include <alif/common/system_timer.dtsi>
+
+&refclk_cntbase0 {
+	interrupts = <67 0>;
+};
+
+&refclk_cntbase1 {
+	interrupts = <68 0>;
+};
+
+&refclk_cntbase2 {
+	interrupts = <69 0>;
+};
+
+&refclk_cntbase3 {
+	interrupts = <70 0>;
+};
+
+&s32k_cntbase0 {
+	interrupts = <71 0>;
+};
+
+&s32k_cntbase1 {
+	interrupts = <72 0>;
+};
+
 &nvic {
 	arm,num-irq-priority-bits = <8>;
 };

@@ -214,3 +214,34 @@
 	interrupts = <39 0>, <40 0>;
 	interrupt-names = "recv", "send";
 };
+
+/* REFCLK_TMR frames 0-3, then S32KCLK_TMR frames 0-1. */
+&refclk_cntbase0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <67 0>;
+};
+
+&refclk_cntbase1 {
+	interrupt-parent = <&nvic>;
+	interrupts = <68 0>;
+};
+
+&refclk_cntbase2 {
+	interrupt-parent = <&nvic>;
+	interrupts = <69 0>;
+};
+
+&refclk_cntbase3 {
+	interrupt-parent = <&nvic>;
+	interrupts = <70 0>;
+};
+
+&s32k_cntbase0 {
+	interrupt-parent = <&nvic>;
+	interrupts = <71 0>;
+};
+
+&s32k_cntbase1 {
+	interrupt-parent = <&nvic>;
+	interrupts = <72 0>;
+};

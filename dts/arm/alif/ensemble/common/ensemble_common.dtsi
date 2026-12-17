@@ -445,3 +445,5 @@
 		};
 	};
 };
+
+#include <alif/common/system_timer.dtsi>

@@ -1,0 +1,79 @@
+/*
+ * SPDX-FileCopyrightText: Copyright Analog Devices, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Memory-mapped system timers. REFCLK_TMR counts at SYST_REFCLK.
+ * S32KCLK_TMR counts at S32K_CLK. Each frame is one compare channel on
+ * that timer's counter. The frames stay disabled until a board enables
+ * the one it uses.
+ */
+
+&soc {
+	refclk_tmr: timer@1a220000 {
+		compatible = "arm,armv7-timer-mem-block";
+		reg = <0x1a220000 0x1000>,
+		      <0x1a200000 0x1000>;
+		ranges;
+		reg-names = "ctl", "control";
+		clocks = <&clockctrl ALIF_REFCLK_TMR_CLK>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		status = "okay";
+
+		refclk_cntbase0: frame@1a230000 {
+			compatible = "arm,armv7-timer-mem-frame";
+			reg = <0x1a230000 0x1000>;
+			frame-number = <0>;
+			status = "disabled";
+		};
+
+		refclk_cntbase1: frame@1a240000 {
+			compatible = "arm,armv7-timer-mem-frame";
+			reg = <0x1a240000 0x1000>;
+			frame-number = <1>;
+			status = "disabled";
+		};
+
+		refclk_cntbase2: frame@1a250000 {
+			compatible = "arm,armv7-timer-mem-frame";
+			reg = <0x1a250000 0x1000>;
+			frame-number = <2>;
+			status = "disabled";
+		};
+
+		refclk_cntbase3: frame@1a260000 {
+			compatible = "arm,armv7-timer-mem-frame";
+			reg = <0x1a260000 0x1000>;
+			frame-number = <3>;
+			status = "disabled";
+		};
+	};
+
+	s32kclk_tmr: timer@1a420000 {
+		compatible = "arm,armv7-timer-mem-block";
+		reg = <0x1a420000 0x1000>,
+		      <0x1a400000 0x1000>;
+		ranges;
+		reg-names = "ctl", "control";
+		clocks = <&clockctrl ALIF_S32KCLK_TMR_CLK>;
+		#address-cells = <1>;
+		#size-cells = <1>;
+		status = "okay";
+
+		s32k_cntbase0: frame@1a430000 {
+			compatible = "arm,armv7-timer-mem-frame";
+			reg = <0x1a430000 0x1000>;
+			frame-number = <0>;
+			status = "disabled";
+		};
+
+		s32k_cntbase1: frame@1a440000 {
+			compatible = "arm,armv7-timer-mem-frame";
+			reg = <0x1a440000 0x1000>;
+			frame-number = <1>;
+			status = "disabled";
+		};
+	};
+};
