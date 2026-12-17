@@ -247,7 +247,7 @@ static const struct device *const period_devs[] = {
 #ifdef CONFIG_COUNTER_MCUX_RTC_JDP
 	DEVS_FOR_DT_COMPAT(nxp_rtc_jdp)
 #endif
-#ifdef CONFIG_COUNTER_MCUX_LPC_RTC
+#ifdef CONFIG_COUNTER_MCUX_LPC_RTC_1HZ
 	DEVS_FOR_DT_COMPAT(nxp_lpc_rtc)
 #endif
 #ifdef CONFIG_COUNTER_RTC_STM32

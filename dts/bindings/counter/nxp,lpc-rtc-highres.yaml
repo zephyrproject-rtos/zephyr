@@ -1,7 +1,11 @@
-# Copyright 2023, NXP
+# Copyright 2023, 2026 NXP
 # SPDX-License-Identifier: Apache-2.0
 
-description: Driver that uses the NXP LPC RTC High resolution counter
+description: |
+  NXP LPC RTC high-resolution counter.
+
+  Each nxp,lpc-rtc parent can have one high-resolution counter child. The
+  child uses the parent's interrupt and wakeup controller.
 
 compatible: "nxp,lpc-rtc-highres"
 

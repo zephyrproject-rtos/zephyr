@@ -241,12 +241,20 @@ static DEVICE_API(counter, mcux_rtc_driver_api) = {
 	.get_top_value = mcux_lpc_rtc_get_top_value,
 };
 
+#define COUNTER_LPC_RTC_WAKE_CHILD(node_id)						\
+	IF_ENABLED(DT_NODE_HAS_COMPAT(node_id, nxp_lpc_rtc_highres), (node_id,))
+
+#define COUNTER_LPC_RTC_WAKE_NODE(id)							\
+	COND_CODE_1(IS_ENABLED(CONFIG_COUNTER_MCUX_LPC_RTC_HIGHRES),			\
+		(GET_ARG_N(1, DT_INST_FOREACH_CHILD_STATUS_OKAY(id, COUNTER_LPC_RTC_WAKE_CHILD) \
+			      DT_INVALID_NODE)), (DT_INVALID_NODE))
+
 #define COUNTER_LPC_RTC_DEVICE(id)						\
 	static int mcux_lpc_rtc_irq_config_##id(const struct device *dev);	\
 	static const struct mcux_lpc_rtc_config mcux_lpc_rtc_config_##id = {	\
 		.base = (RTC_Type *)DT_INST_REG_ADDR(id),			\
 		.irq_config_func = mcux_lpc_rtc_irq_config_##id,		\
-		.rtc_dev = DEVICE_DT_GET_OR_NULL(DT_INST_CHILD(id, rtc_highres)),	\
+		.rtc_dev = DEVICE_DT_GET_OR_NULL(COUNTER_LPC_RTC_WAKE_NODE(id)),	\
 		.info = {						\
 			.max_top_value = UINT32_MAX,			\
 			.freq = 1,					\
@@ -446,11 +454,22 @@ static DEVICE_API(counter, mcux_rtc_highres_driver_api) = {
 	.get_top_value = mcux_lpc_rtc_highres_get_top_value,
 };
 
+#define COUNTER_LPC_RTC_HIGHRES_HAS_SECONDS_COUNTER(id)					\
+	UTIL_AND(IS_ENABLED(CONFIG_COUNTER_MCUX_LPC_RTC_1HZ),				\
+		 DT_NODE_HAS_COMPAT_STATUS(DT_INST_PARENT(id), nxp_lpc_rtc, okay))
+
+#define COUNTER_LPC_RTC_HIGHRES_COUNT(node_id)							\
+	+ DT_NODE_HAS_COMPAT(node_id, nxp_lpc_rtc_highres)
+
 #define COUNTER_LPC_RTC_HIGHRES_DEVICE(id)							\
+	BUILD_ASSERT((0 DT_FOREACH_CHILD_STATUS_OKAY(DT_INST_PARENT(id),			\
+						    COUNTER_LPC_RTC_HIGHRES_COUNT)) == 1,	\
+		     "Only one high-resolution counter is supported per RTC");			\
 	static int mcux_lpc_rtc_highres_irq_config_##id(const struct device *dev);		\
 	static const struct mcux_lpc_rtc_config mcux_lpc_rtc_highres_config_##id = {		\
 		.base = (RTC_Type *)DT_REG_ADDR(DT_INST_PARENT(id)),				\
-		.rtc_dev = DEVICE_DT_GET_OR_NULL(DT_INST_PARENT(id)),				\
+		.rtc_dev = COND_CODE_1(COUNTER_LPC_RTC_HIGHRES_HAS_SECONDS_COUNTER(id),		\
+				      (DEVICE_DT_GET(DT_INST_PARENT(id))), (NULL)),		\
 		.irq_config_func = mcux_lpc_rtc_highres_irq_config_##id,			\
 		.info = {									\
 			.max_top_value = UINT16_MAX,						\
@@ -467,7 +486,7 @@ static DEVICE_API(counter, mcux_rtc_highres_driver_api) = {
 				&mcux_rtc_highres_driver_api);					\
 	static int mcux_lpc_rtc_highres_irq_config_##id(const struct device *dev)		\
 	{											\
-		COND_CODE_1(IS_ENABLED(DT_HAS_COMPAT_STATUS_OKAY(nxp_lpc_rtc)), (), (              \
+		COND_CODE_1(COUNTER_LPC_RTC_HIGHRES_HAS_SECONDS_COUNTER(id), (), (		\
 		IRQ_CONNECT(DT_IRQN(DT_INST_PARENT(id)),                                           \
 			DT_IRQ(DT_INST_PARENT(id), priority),                                      \
 			mcux_lpc_rtc_isr,                                                          \
