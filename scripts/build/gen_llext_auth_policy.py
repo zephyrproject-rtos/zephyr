@@ -38,6 +38,8 @@ TOP_KEYS = {'production', 'pins', 'anchors'}
 ANCHOR_KEYS = {'name', 'key', 'psa_key_id', 'alg', 'policy'}
 POLICY_KEYS = {
     'namespace',
+    'import_groups',
+    'linkable_providers',
     'min_counter',
     'claim_unpinned',
     'abi_required',
@@ -314,6 +316,14 @@ def load_anchor(idx, a, cfg, base_dir):
     if not ns:
         raise PolicyError(f'{where}.policy: namespace needs at least one entry')
     ns_uuids = check_unique(f'{where}.policy.namespace', [vid_uuid(v) for v in ns])
+    providers = check_list(f'{where}.policy.linkable_providers', pol.get('linkable_providers', ns))
+    providers = check_unique(f'{where}.policy.linkable_providers', [vid_uuid(v) for v in providers])
+
+    groups = check_list(f'{where}.policy.import_groups', pol.get('import_groups', []))
+    for g in groups:
+        if not isinstance(g, str) or cfg.get(f'CONFIG_LLEXT_EXPORT_SYMBOL_GROUP_{g}') != 'y':
+            raise PolicyError(f'{where}.policy: import group "{g}" is not enabled')
+    check_unique(f'{where}.policy.import_groups', groups)
 
     min_counter = check_int(f'{where}.policy.min_counter', pol.get('min_counter', 0), 0, U32_MAX)
 
@@ -330,6 +340,8 @@ def load_anchor(idx, a, cfg, base_dir):
         'psa_key_id': psa_key_id,
         'key_path': key_path,
         'ns': ns_uuids,
+        'providers': providers,
+        'groups': groups,
         'min_counter': min_counter,
         'claim_unpinned': pol.get('claim_unpinned', False),
         'abi_required': pol.get('abi_required', True),
@@ -422,6 +434,10 @@ def emit(anchors, pins, keyhash_len):
             f'static const uint8_t anchor{i}_key[] = {{\n{c_bytes(a["psa_key"], chr(9))}\n}};'
         )
         out.append(c_uuid_list(f'anchor{i}_ns', a['ns']))
+        out.append(c_uuid_list(f'anchor{i}_providers', a['providers']))
+        if a['groups']:
+            groups = ', '.join(c_str(g) for g in a['groups'])
+            out.append(f'static const char *const anchor{i}_groups[] = {{{groups}}};\n')
 
     out.append('const struct llext_auth_anchor llext_auth_anchors[] = {')
     for i, a in enumerate(anchors):
@@ -433,6 +449,10 @@ def emit(anchors, pins, keyhash_len):
             f'\t\t.key_len = sizeof(anchor{i}_key),',
             f'\t\t.ns = anchor{i}_ns,',
             f'\t\t.ns_cnt = {len(a["ns"])},',
+            f'\t\t.providers = {f"anchor{i}_providers" if a["providers"] else "NULL"},',
+            f'\t\t.providers_cnt = {len(a["providers"])},',
+            f'\t\t.import_groups = {f"anchor{i}_groups" if a["groups"] else "NULL"},',
+            f'\t\t.import_groups_cnt = {len(a["groups"])},',
             f'\t\t.psa_key_id = {a["psa_key_id"]:#x},',
             f'\t\t.min_counter = {a["min_counter"]}U,',
             '\t\t.keyhash = {',

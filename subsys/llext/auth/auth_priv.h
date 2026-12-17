@@ -60,12 +60,16 @@ struct llext_auth_anchor {
 	const char *name;
 	const uint8_t *key;
 	const uint8_t (*ns)[UUID_SIZE];
+	const uint8_t (*providers)[UUID_SIZE];
+	const char *const *import_groups;
 	uint32_t psa_key_id;
 	uint32_t min_counter;
 	uint16_t key_len;
 	uint8_t keyhash[LLEXT_AUTH_MAX_DIGEST_LEN];
 	uint8_t alg;
 	uint8_t ns_cnt;
+	uint8_t providers_cnt;
+	uint8_t import_groups_cnt;
 	bool claim_unpinned;
 	bool abi_required;
 };
@@ -146,9 +150,11 @@ struct llext_auth_ctx {
 	const struct llext_auth_anchor *anchor;
 	const char *name;
 	enum llext_auth_outcome overridden;
+	enum llext_auth_outcome link_outcome;
 	enum llext_auth_outcome loader_outcome;
 	bool has_abi;
 	bool reserved;
+	bool linking;
 };
 
 extern struct llext_auth_ctx llext_auth_cur;

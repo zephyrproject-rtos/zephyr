@@ -8,11 +8,13 @@ menuconfig LLEXT_AUTH
 	select EXPERIMENTAL
 	select PSA_CRYPTO
 	select PSA_WANT_ALG_SHA_256
+	select LLEXT_EXPORT_GROUP_TAGS
 	help
 	  Only load extensions wrapped in a signed MCUboot image whose
 	  signature verifies against a trust anchor of the Policy File, and
 	  enforce the policy of that anchor: vendor namespace, security
-	  counter floor, ABI version and name binding.
+	  counter floor, ABI version, name binding and the groups and
+	  extensions the extension may link against.
 
 if LLEXT_AUTH
 

@@ -58,6 +58,11 @@ void llext_publish(struct llext *ext, const char *name);
 
 int llext_auth_load(struct llext_loader *ldr, const char *name, struct llext **ext,
 		    const struct llext_load_param *ldr_parm);
+int llext_auth_check_builtin(const char *name, const void *addr);
+bool llext_auth_strict(void);
+int llext_auth_check_abs(const char *name);
+bool llext_auth_provider_eligible(const struct llext *provider);
+void llext_auth_link_fail(enum llext_auth_outcome outcome);
 
 /*
  * Relocation (llext_link.c)

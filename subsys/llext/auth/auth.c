@@ -10,10 +10,15 @@
 #include <string.h>
 #include <psa/crypto.h>
 #include <zephyr/init.h>
+#include <zephyr/llext/symbol.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/sys/iterable_sections.h>
 #include <zephyr/sys/printk.h>
 
 #include "auth_priv.h"
 #include "../llext_priv.h"
+
+LOG_MODULE_DECLARE(llext, CONFIG_LLEXT_LOG_LEVEL);
 
 /* Used only under llext_lock */
 struct llext_auth_ctx llext_auth_cur;
@@ -44,7 +49,10 @@ static enum llext_auth_outcome load_new(struct llext_loader *ldr, struct llext *
 		return LLEXT_AUTH_NO_MEM;
 	}
 
+	ctx->linking = true;
 	ret = do_llext_load(ldr, *ext, ldr_parm);
+	ctx->linking = false;
+
 	if (ret == 0) {
 		(*ext)->auth = ctx->info;
 		llext_publish(*ext, ctx->name);
@@ -53,6 +61,10 @@ static enum llext_auth_outcome load_new(struct llext_loader *ldr, struct llext *
 
 	llext_free_metadata(*ext);
 	*ext = NULL;
+
+	if (ctx->link_outcome != LLEXT_AUTH_ACCEPTED) {
+		return ctx->link_outcome;
+	}
 
 	if (ctx->loader_outcome != LLEXT_AUTH_ACCEPTED) {
 		return ctx->loader_outcome;
@@ -172,6 +184,82 @@ int llext_auth_load(struct llext_loader *ldr, const char *name, struct llext **e
 
 out:
 	return ret != 0 ? ret : llext_auth_errno(outcome);
+}
+
+void llext_auth_link_fail(enum llext_auth_outcome outcome)
+{
+	if (llext_auth_cur.link_outcome == LLEXT_AUTH_ACCEPTED) {
+		llext_auth_cur.link_outcome = outcome;
+	}
+}
+
+int llext_auth_check_builtin(const char *name, const void *addr)
+{
+	const struct llext_auth_anchor *a = llext_auth_cur.anchor;
+	const char *group = NULL;
+
+	if (!llext_auth_cur.linking || a == NULL) {
+		/* Unsigned, or the anchor check was overridden */
+		return 0;
+	}
+
+	/* Aliases share an address, so any of their groups may allow it */
+	TYPE_SECTION_FOREACH(const struct llext_export_group_tag, llext_export_group_tag, tag) {
+		if (tag->addr != addr) {
+			continue;
+		}
+
+		group = tag->group;
+		for (size_t i = 0; i < a->import_groups_cnt; i++) {
+			if (strcmp(a->import_groups[i], group) == 0) {
+				return 0;
+			}
+		}
+	}
+
+	LOG_ERR("%s: symbol %s (group %s) not in the Import Groups of anchor %s",
+		llext_auth_cur.name, name, group != NULL ? group : "?", a->name);
+
+	if (llext_auth_override(&llext_auth_cur, LLEXT_AUTH_IMPORT_DENIED) ==
+	    LLEXT_AUTH_ACCEPTED) {
+		return 0;
+	}
+
+	llext_auth_link_fail(LLEXT_AUTH_IMPORT_DENIED);
+
+	return -EACCES;
+}
+
+bool llext_auth_strict(void)
+{
+	return llext_auth_cur.linking && llext_auth_cur.info.trust == LLEXT_AUTH_VERIFIED;
+}
+
+int llext_auth_check_abs(const char *name)
+{
+	if (!llext_auth_strict()) {
+		return 0;
+	}
+
+	/* An absolute address can reach any built-in, whatever its group */
+	LOG_ERR("%s: relocation against absolute symbol %s", llext_auth_cur.name, name);
+
+	if (llext_auth_override(&llext_auth_cur, LLEXT_AUTH_IMPORT_DENIED) ==
+	    LLEXT_AUTH_ACCEPTED) {
+		return 0;
+	}
+
+	llext_auth_link_fail(LLEXT_AUTH_IMPORT_DENIED);
+
+	return -EACCES;
+}
+
+bool llext_auth_provider_eligible(const struct llext *provider)
+{
+	const struct llext_auth_anchor *a = llext_auth_cur.anchor;
+
+	return provider->auth.trust == LLEXT_AUTH_VERIFIED &&
+	       llext_auth_vid_in(provider->auth.id.vid, a->providers, a->providers_cnt);
 }
 
 struct by_identity {
