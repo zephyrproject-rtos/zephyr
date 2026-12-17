@@ -2,27 +2,33 @@
  * Copyright (c) 2026 The Zephyr Project Contributors
  * SPDX-License-Identifier: Apache-2.0
  *
- * Display driver for the AXS15231B display controller, connected over SPI
- * in half-duplex quad mode (QSPI). The init sequence and protocol follow
- * the vendor reference BSP for this controller.
+ * Display driver for the AXS15231B display controller, connected over QSPI
+ * in half-duplex quad mode. The init sequence and protocol follow the
+ * vendor reference BSP for this controller.
  *
- * The controller protocol wraps every register and pixel write in a QSPI
- * envelope: a 32-bit command word on a single line, followed by the
- * payload on 4 lines, all inside one chip-select window. Zephyr's SPI
- * driver has no command phase concept, so each envelope is assembled
- * from two spi_write() calls with SPI_HOLD_ON_CS keeping CS asserted
- * across both. The quad data phase additionally drives IO2/IO3
- * (WP/HOLD), which the board must route from pinctrl.
+ * Every write envelope starts with a four-byte header
+ * [opcode][0x00][reg][0x00] sent as plain single-line data with CS held.
+ * Register and column-address parameters follow in the same single-line
+ * mode; only colour data follows in a separate quad-mode transfer without
+ * command or address phases, matching the reference BSP's tx_param() and
+ * tx_color() transactions. IO2/IO3 (WP/HOLD) must therefore be routed by
+ * the board pinctrl.
+ *
+ * The AXS devicetree node is a child of the MSPI controller, so the
+ * mspi-device binding supplies its reg and mspi-* properties; the driver
+ * derives the bus and chip-enable from that parent.
  *
  * The vendor BSP configures SPI mode 3, but this controller only latches in
  * mode 0, so the driver uses mode 0.
  *
  * Addressing: the panel QSPI write sequence has no row-address window
  * (CASET only, vendor parity): RAMWR restarts at y=0 and RAMWRC continues
- * from the panel's internal pointer, so writes must cover the panel
- * top-to-bottom in full-width bands. CONFIG_AXS15231B_SHADOW_BUFFER keeps
+ * from the panel's internal pointer, so the driver sends the whole frame
+ * from y=0 in one colour envelope. The MSPI driver splits the payload into
+ * hardware-sized chunks with CS held. CONFIG_AXS15231B_SHADOW_BUFFER keeps
  * a full-frame shadow buffer, letting display_write() target arbitrary
- * (x, y) windows and streaming the merged frame back sequentially.
+ * (x, y) windows; the merged frame is sent in full when a frame ends.
+ * Without it, display_write() accepts only full-frame writes.
  *
  * Colors: the controller takes high-byte-first RGB565, reported as Zephyr
  * PIXEL_FORMAT_RGB_565X.
@@ -39,7 +45,7 @@
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/display.h>
-#include <zephyr/drivers/spi.h>
+#include <zephyr/drivers/mspi.h>
 #ifdef CONFIG_AXS15231B_SHADOW_BUFFER
 #include <zephyr/multi_heap/shared_multi_heap.h>
 #endif
@@ -47,9 +53,9 @@
 
 LOG_MODULE_REGISTER(display_axs15231b, CONFIG_DISPLAY_LOG_LEVEL);
 
-/* SPI envelope opcodes (byte 0 of the 32-bit command phase) */
-#define AXS_OPCODE_WRITE_CMD   0x02U /* write, single-line data phase */
-#define AXS_OPCODE_WRITE_COLOR 0x32U /* write, quad (4-line) data phase */
+/* QSPI envelope opcodes (first byte of the command phase) */
+#define AXS_OPCODE_WRITE_CMD   0x02U /* register write */
+#define AXS_OPCODE_WRITE_COLOR 0x32U /* pixel memory write */
 
 /* Panel registers / commands */
 #define AXS_REG_SWRESET 0x01U
@@ -65,9 +71,6 @@ LOG_MODULE_REGISTER(display_axs15231b, CONFIG_DISPLAY_LOG_LEVEL);
 
 #define AXS_COLMOD_RGB565 0x55U /* 16 bpp, big-endian */
 
-/* Payload always on 4 data lines; the command phase stays single-line. */
-#define AXS_DATA_LINES SPI_LINES_QUAD
-
 static inline uint8_t axs_hi(uint16_t v)
 {
 	return (uint8_t)((v >> 8) & 0xFFU);
@@ -78,11 +81,12 @@ static inline uint8_t axs_lo(uint16_t v)
 	return (uint8_t)(v & 0xFFU);
 }
 
-/* Panel DT interface: one SPI dt-spec per envelope phase */
+/* Panel DT interface: bus and chip-enable come from the MSPI parent node. */
 struct axs15231b_config {
-	const struct spi_dt_spec *cmd;      /* command word (CS held) in window */
-	const struct spi_dt_spec *cmd_free; /* command word, ends the window */
-	const struct spi_dt_spec *data;     /* payload (quad lines) */
+	const struct device *bus;
+	struct mspi_dev_id dev_id;
+	struct mspi_dev_cfg dev_cfg;
+	enum mspi_xfer_mode xfer_mode;
 	uint16_t width;
 	uint16_t height;
 };
@@ -92,9 +96,8 @@ struct axs15231b_config {
 struct axs15231b_data {
 	enum display_orientation orientation;
 #ifdef CONFIG_AXS15231B_SHADOW_BUFFER
-	/* Full-frame shadow buffer and last row merged but not streamed */
+	/* Full-frame shadow buffer */
 	uint8_t *shadow;
-	uint16_t dirty_end;
 #endif
 };
 
@@ -201,132 +204,178 @@ static const struct axs15231b_init_step axs_init_table[] = {
 	{0x11, 0, 120, NULL},       {0x2C, 4, 0, axs_dat_29},
 };
 
-/* envelope helper: 32-bit single-line command word [opcode][w2][w1][w0] */
-static int axs_send_word(const struct device *dev, const struct spi_config *cfg,
-			 uint8_t opcode, uint8_t w2, uint8_t w1, uint8_t w0)
-{
-	uint8_t word[4] = {opcode, w2, w1, w0};
-	struct spi_buf tx_buf = {.buf = word, .len = sizeof(word)};
-	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
+#define AXS_XFER_TIMEOUT_MS  1000U
 
-	return spi_write(DEV_CFG(dev)->cmd->bus, cfg, &tx);
+#define AXS_MSPI_DEV_ID(inst) MSPI_DEVICE_ID_DT_INST(inst)
+
+#define AXS_MSPI_DEV_CFG(inst) MSPI_DEVICE_CONFIG_DT_INST(inst)
+
+#define AXS_XFER_MODE(inst)                                                                       \
+	COND_CODE_1(DT_PROP_OR(DT_INST_BUS(inst), dma_enabled, 0), (MSPI_DMA), (MSPI_PIO))
+
+static int axs_set_io_mode(const struct device *dev, enum mspi_io_mode io_mode)
+{
+	const struct axs15231b_config *dev_cfg = DEV_CFG(dev);
+	struct mspi_dev_cfg cfg = dev_cfg->dev_cfg;
+
+	cfg.io_mode = io_mode;
+	return mspi_dev_config(dev_cfg->bus, &dev_cfg->dev_id,
+			       MSPI_DEVICE_CONFIG_IO_MODE, &cfg);
+}
+
+static int axs_send_data(const struct device *dev, const uint8_t *data, size_t len,
+			 bool hold_ce)
+{
+	const struct axs15231b_config *dev_cfg = DEV_CFG(dev);
+	struct mspi_xfer_packet packet = {
+		.dir = MSPI_TX,
+		.cb_mask = MSPI_BUS_NO_CB,
+		.num_bytes = (uint32_t)len,
+		.data_buf = (uint8_t *)data,
+	};
+	struct mspi_xfer xfer = {
+		.async = false,
+		.xfer_mode = dev_cfg->xfer_mode,
+		.cmd_length = 0U,
+		.addr_length = 0U,
+		.hold_ce = hold_ce,
+		.packets = &packet,
+		.num_packet = 1,
+		.timeout = AXS_XFER_TIMEOUT_MS,
+	};
+
+	return mspi_transceive(dev_cfg->bus, &dev_cfg->dev_id, &xfer);
+}
+
+static int axs_send_header(const struct device *dev, uint8_t opcode, uint8_t reg,
+			   bool hold_ce)
+{
+	uint8_t header[4] = {opcode, 0x00U, reg, 0x00U};
+
+	return axs_send_data(dev, header, sizeof(header), hold_ce);
+}
+
+static void axs_release_ce(const struct device *dev)
+{
+	uint8_t dummy = 0U;
+	int ret;
+
+	ret = axs_send_data(dev, &dummy, sizeof(dummy), false);
+	if (ret != 0) {
+		LOG_ERR("CS release failed (%d)", ret);
+	}
+}
+
+/*
+ * One AXS envelope in one chip-select window. The four-byte header is
+ * always sent as single-line data. The payload, when present, is sent as
+ * single-line data for register writes or as quad data for pixel writes.
+ */
+static int axs_xfer(const struct device *dev, uint8_t opcode, uint8_t reg,
+		    const uint8_t *data, size_t len, bool payload_quad)
+{
+	const struct axs15231b_config *dev_cfg = DEV_CFG(dev);
+	const enum mspi_io_mode payload_mode =
+		payload_quad ? dev_cfg->dev_cfg.io_mode : MSPI_IO_MODE_SINGLE;
+	int ret;
+	int restore_ret;
+
+	ret = axs_set_io_mode(dev, MSPI_IO_MODE_SINGLE);
+	if (ret != 0) {
+		LOG_ERR("cmd 0x%02X: single-line mode failed (%d)", reg, ret);
+		return ret;
+	}
+
+	ret = axs_send_header(dev, opcode, reg, len > 0U);
+	if (ret != 0) {
+		LOG_ERR("cmd 0x%02X: header failed (%d)", reg, ret);
+		goto restore;
+	}
+
+	if (len > 0U) {
+		if (payload_mode != MSPI_IO_MODE_SINGLE) {
+			ret = axs_set_io_mode(dev, payload_mode);
+			if (ret != 0) {
+				LOG_ERR("cmd 0x%02X: payload mode failed (%d)", reg, ret);
+				axs_release_ce(dev);
+				goto restore;
+			}
+		}
+
+		ret = axs_send_data(dev, data, len, false);
+		if (ret != 0) {
+			LOG_ERR("cmd 0x%02X: payload %zu B failed (%d)", reg, len, ret);
+		}
+	}
+
+restore:
+	restore_ret = axs_set_io_mode(dev, dev_cfg->dev_cfg.io_mode);
+	if (restore_ret != 0) {
+		LOG_ERR("cmd 0x%02X: mode restore failed (%d)", reg, restore_ret);
+		if (ret == 0) {
+			ret = restore_ret;
+		}
+	}
+
+	return ret;
 }
 
 /* register write without payload: single CS window */
 static int axs_write_cmd(const struct device *dev, uint8_t reg)
 {
-	return axs_send_word(dev, &DEV_CFG(dev)->cmd_free->config, AXS_OPCODE_WRITE_CMD, 0x00,
-			     reg, 0x00);
+	return axs_xfer(dev, AXS_OPCODE_WRITE_CMD, reg, NULL, 0U, false);
 }
 
-/*
- * Register write with payload in one CS window: [0x02][0x00][reg][0x00]
- * (with SPI_HOLD_ON_CS) followed by the payload with the configured line
- * mode; the payload transfer releases CS at the end.
- */
+/* register write with single-line payload in one CS window */
 static int axs_write_reg(const struct device *dev, uint8_t reg, const uint8_t *payload,
 			 size_t payload_len)
 {
-	struct spi_buf tx_buf = {.buf = (void *)payload, .len = payload_len};
-	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
-	int ret;
-
-	ret = axs_send_word(dev, &DEV_CFG(dev)->cmd->config, AXS_OPCODE_WRITE_CMD, 0x00,
-			    reg, 0x00);
-	if (ret != 0) {
-		LOG_ERR("cmd 0x%02X: word transfer failed (%d)", reg, ret);
-		return ret;
-	}
-
-	ret = spi_write(DEV_CFG(dev)->data->bus, &DEV_CFG(dev)->data->config, &tx);
-	if (ret != 0) {
-		LOG_ERR("cmd 0x%02X: payload %zu B failed (%d)", reg, payload_len, ret);
-	}
-
-	return ret;
+	return axs_xfer(dev, AXS_OPCODE_WRITE_CMD, reg, payload, payload_len, false);
 }
 
-/*
- * Pixel write for one contiguous block of `len` bytes starting at column x:
- * CASET window, then [0x32][0x00][RAMWR|RAMWRC][0x00] + pixel data. RAMWR
- * only when the flush starts at y=0, otherwise RAMWRC continues from the
- * panel's internal address pointer (as draw_bitmap() in the reference BSP).
- */
-static int axs_write_window(const struct device *dev, uint16_t x, uint16_t width,
-			    const uint8_t *pixels, size_t len, bool at_y0)
+/* Column window for columns [x, x + width - 1]; no row window on this panel. */
+static int axs_set_caset(const struct device *dev, uint16_t x, uint16_t width)
 {
 	uint8_t caset[4] = {axs_hi(x), axs_lo(x),
 			    axs_hi((uint16_t)(x + width - 1U)),
 			    axs_lo((uint16_t)(x + width - 1U))};
-	uint8_t color_word[4] = {AXS_OPCODE_WRITE_COLOR, 0x00,
-				 at_y0 ? AXS_REG_RAMWR : AXS_REG_RAMWRC, 0x00};
-	int ret;
 
-	ret = axs_send_word(dev, &DEV_CFG(dev)->cmd->config, AXS_OPCODE_WRITE_CMD, 0x00,
-			    AXS_REG_CASET, 0x00);
-	if (ret != 0) {
-		LOG_ERR("CASET: word transfer failed (%d)", ret);
-		return ret;
-	}
-
-	struct spi_buf caset_buf = {.buf = caset, .len = sizeof(caset)};
-	const struct spi_buf_set caset_tx = {.buffers = &caset_buf, .count = 1};
-
-	ret = spi_write(DEV_CFG(dev)->data->bus, &DEV_CFG(dev)->data->config, &caset_tx);
-	if (ret != 0) {
-		LOG_ERR("CASET: payload failed (%d)", ret);
-		return ret;
-	}
-
-	struct spi_buf color_buf = {.buf = color_word, .len = sizeof(color_word)};
-	const struct spi_buf_set color_tx = {.buffers = &color_buf, .count = 1};
-
-	ret = spi_write(DEV_CFG(dev)->cmd->bus, &DEV_CFG(dev)->cmd->config, &color_tx);
-	if (ret != 0) {
-		LOG_ERR("color: word transfer failed (%d)", ret);
-		return ret;
-	}
-
-	struct spi_buf tx_buf = {.buf = (void *)pixels, .len = len};
-	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
-
-	ret = spi_write(DEV_CFG(dev)->data->bus, &DEV_CFG(dev)->data->config, &tx);
-	if (ret != 0) {
-		LOG_ERR("color: pixel buffer %zu B failed (%d)", len, ret);
-	}
-
-	return ret;
+	return axs_xfer(dev, AXS_OPCODE_WRITE_CMD, AXS_REG_CASET, caset, sizeof(caset), false);
 }
 
-#ifdef CONFIG_AXS15231B_SHADOW_BUFFER
 /*
- * Stream shadow framebuffer rows 0..end to the panel. Rows cannot be
- * skipped (RAMWR restarts at y=0, RAMWRC continues from the panel's
- * internal pointer), so writing a band requires streaming every row above
- * it. Always one envelope per row (each <= 640 B = a single DMA chunk,
- * the hardware-verified path): a full-frame single envelope would be
- * split into many 4092 B DMA chunks by the SPI driver, and that
- * multi-chunk stream was measured as corrupted (DMA + quad + mode 0).
+ * Colour data envelope: [0x32][0x00][RAMWR|RAMWRC][0x00] + pixel data.
+ * RAMWR only when the stream starts at y=0, otherwise RAMWRC continues
+ * from the panel's internal address pointer (as draw_bitmap() in the
+ * reference BSP).
+ *
+ * As in the reference BSP, the four-byte header goes out as plain
+ * single-line data with CS held, then the colour payload follows in a
+ * separate quad-mode transfer without command or address phases.
  */
-static int axs15231b_flush_shadow(const struct device *dev, uint16_t end)
+static int axs_write_color(const struct device *dev, const uint8_t *pixels, size_t len,
+			   bool at_y0)
+{
+	return axs_xfer(dev, AXS_OPCODE_WRITE_COLOR,
+			at_y0 ? AXS_REG_RAMWR : AXS_REG_RAMWRC,
+			pixels, len, true);
+}
+
+/* Send the complete contiguous frame to the panel in one colour envelope. */
+static int axs_write_frame(const struct device *dev, const uint8_t *frame)
 {
 	const struct axs15231b_config *dev_cfg = DEV_CFG(dev);
-	const struct axs15231b_data *data = dev->data;
-	uint16_t row;
 	int ret;
 
-	for (row = 0U; row <= end; row++) {
-		ret = axs_write_window(dev, 0U, dev_cfg->width,
-				       data->shadow + (size_t)2U * dev_cfg->width * row,
-				       (size_t)2U * dev_cfg->width, row == 0U);
-		if (ret != 0) {
-			return ret;
-		}
+	ret = axs_set_caset(dev, 0U, dev_cfg->width);
+	if (ret != 0) {
+		return ret;
 	}
 
-	return 0;
+	size_t frame_len = 2U * dev_cfg->width * dev_cfg->height;
+
+	return axs_write_color(dev, frame, frame_len, true);
 }
-#endif
 
 /* Panel has no dedicated reset line wired: software reset, as the reference BSP */
 static int axs15231b_panel_reset(const struct device *dev)
@@ -349,12 +398,19 @@ static int axs15231b_init(const struct device *dev)
 	uint8_t colmod = AXS_COLMOD_RGB565;
 	int ret;
 
-	if (!device_is_ready(dev_cfg->cmd->bus)) {
-		LOG_ERR("SPI bus %s not ready", dev_cfg->cmd->bus->name);
+	if (!device_is_ready(dev_cfg->bus)) {
+		LOG_ERR("MSPI bus %s not ready", dev_cfg->bus->name);
 		return -ENODEV;
 	}
 
-	LOG_INF("panel init start (payload lines: quad)");
+	ret = mspi_dev_config(dev_cfg->bus, &dev_cfg->dev_id, MSPI_DEVICE_CONFIG_ALL,
+			      &dev_cfg->dev_cfg);
+	if (ret != 0) {
+		LOG_ERR("mspi_dev_config failed (%d)", ret);
+		return ret;
+	}
+
+	LOG_DBG("panel init start (MSPI, quad data)");
 
 	ret = axs15231b_panel_reset(dev);
 	if (ret != 0) {
@@ -414,19 +470,39 @@ static int axs15231b_init(const struct device *dev)
 	}
 
 	memset(data->shadow, 0, shadow_size);
-	LOG_INF("shadow framebuffer %zu B allocated", shadow_size);
-
-	/*
-	 * The panel write pointer state is unknown after init: force the
-	 * first write to refresh the whole frame.
-	 */
-	data->dirty_end = dev_cfg->height - 1U;
+	LOG_DBG("shadow framebuffer %zu B allocated", shadow_size);
 #endif
 
-	LOG_INF("AXS15231B initialized (%ux%u)", dev_cfg->width, dev_cfg->height);
+	LOG_DBG("AXS15231B initialized (%ux%u)", dev_cfg->width, dev_cfg->height);
 
 	return 0;
 }
+
+#ifdef CONFIG_AXS15231B_SHADOW_BUFFER
+static int fill_shadow_framebuffer(const struct device *dev, uint16_t x, uint16_t y,
+				   const struct display_buffer_descriptor *desc,
+				   const uint8_t *src)
+{
+	const struct axs15231b_config *dev_cfg = DEV_CFG(dev);
+	struct axs15231b_data *data = dev->data;
+
+	if (data->shadow == NULL) {
+		LOG_ERR("write: shadow buffer not allocated");
+		return -ENOMEM;
+	}
+
+	for (uint16_t row = 0U; row < desc->height; row++) {
+		uint8_t *dst = data->shadow +
+				(size_t)2U * dev_cfg->width * (y + row) +
+				(size_t)2U * x;
+
+		memcpy(dst, src + (size_t)2U * desc->pitch * row,
+		       (size_t)2U * desc->width);
+	}
+
+	return 0;
+}
+#endif
 
 static int axs15231b_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			   const struct display_buffer_descriptor *desc, const void *buf)
@@ -464,22 +540,9 @@ static int axs15231b_write(const struct device *dev, const uint16_t x, const uin
 	struct axs15231b_data *data = dev->data;
 	int ret;
 
-	if (data->shadow == NULL) {
-		LOG_ERR("write: shadow buffer not allocated");
-		return -ENOMEM;
-	}
-
-	for (uint16_t row = 0U; row < desc->height; row++) {
-		uint8_t *dst = data->shadow +
-				(size_t)2U * dev_cfg->width * (y + row) +
-				(size_t)2U * x;
-
-		memcpy(dst, src + (size_t)2U * desc->pitch * row,
-		       (size_t)2U * desc->width);
-	}
-
-	if ((y + desc->height - 1U) > data->dirty_end) {
-		data->dirty_end = y + desc->height - 1U;
+	ret = fill_shadow_framebuffer(dev, x, y, desc, src);
+	if (ret != 0) {
+		return ret;
 	}
 
 	/* Hold the frame back until the write ending it arrives */
@@ -487,37 +550,17 @@ static int axs15231b_write(const struct device *dev, const uint16_t x, const uin
 		return 0;
 	}
 
-	ret = axs15231b_flush_shadow(dev, data->dirty_end);
-	if (ret != 0) {
-		return ret;
+	return axs_write_frame(dev, data->shadow);
+#else
+	if ((x != 0U) || (y != 0U) || (desc->width != dev_cfg->width) ||
+	    (desc->height != dev_cfg->height) || (desc->pitch != dev_cfg->width) ||
+	    desc->frame_incomplete) {
+		LOG_ERR("write: shadow buffer disabled, partial writes unavailable");
+		return -ENOTSUP;
 	}
 
-	data->dirty_end = 0U;
-
-	return 0;
+	return axs_write_frame(dev, src);
 #endif
-
-	/*
-	 * Always one envelope per row (each <= 640 B = a single DMA chunk, the
-	 * hardware-verified path): a full-frame single envelope would be split
-	 * into many 4092 B DMA chunks by the SPI driver, and that multi-chunk
-	 * stream was measured as corrupted (DMA + quad + mode 0).
-	 * Also the panel QSPI write sequence has no row-address window (CASET
-	 * only, vendor parity); RAMWR restarts at y=0, RAMWRC continues.
-	 */
-	for (uint16_t row = 0U; row < desc->height; row++) {
-		int ret;
-
-		ret = axs_write_window(dev, x, desc->width,
-				       src + (size_t)2U * desc->pitch * row,
-				       (size_t)2U * desc->width,
-				       (y == 0U) && (row == 0U));
-		if (ret != 0) {
-			return ret;
-		}
-	}
-
-	return 0;
 }
 
 static int axs15231b_blanking_on(const struct device *dev)
@@ -561,14 +604,6 @@ static int axs15231b_blanking_off(const struct device *dev)
 	}
 	k_msleep(10);
 
-#ifdef CONFIG_AXS15231B_SHADOW_BUFFER
-	/*
-	 * The panel write pointer state across sleep is unknown: mark the
-	 * whole frame dirty so the next write refreshes it in full.
-	 */
-	((struct axs15231b_data *)dev->data)->dirty_end = DEV_CFG(dev)->height - 1U;
-#endif
-
 	return 0;
 }
 
@@ -609,19 +644,12 @@ static DEVICE_API(display, axs15231b_display_api) = {
 	.set_pixel_format = axs15231b_set_pixel_format,
 };
 
-#define AXS_SPI_OP_BASE (SPI_OP_MODE_CONTROLLER | SPI_TRANSFER_MSB | SPI_WORD_SET(8))
-
 #define AXS15231B_INIT(inst)                                                                      \
-	static const struct spi_dt_spec axs15231b_spec_cmd_free_##inst =                          \
-		SPI_DT_SPEC_INST_GET(inst, AXS_SPI_OP_BASE | SPI_LINES_SINGLE);                   \
-	static const struct spi_dt_spec axs15231b_spec_cmd_##inst =                               \
-		SPI_DT_SPEC_INST_GET(inst, AXS_SPI_OP_BASE | SPI_LINES_SINGLE | SPI_HOLD_ON_CS);  \
-	static const struct spi_dt_spec axs15231b_spec_data_##inst =                              \
-		SPI_DT_SPEC_INST_GET(inst, AXS_SPI_OP_BASE | AXS_DATA_LINES);                     \
 	static const struct axs15231b_config axs15231b_config_##inst = {                          \
-		.cmd = &axs15231b_spec_cmd_##inst,                                                \
-		.cmd_free = &axs15231b_spec_cmd_free_##inst,                                      \
-		.data = &axs15231b_spec_data_##inst,                                              \
+		.bus = DEVICE_DT_GET(DT_INST_BUS(inst)),                                          \
+		.dev_id = AXS_MSPI_DEV_ID(inst),                                                  \
+		.dev_cfg = AXS_MSPI_DEV_CFG(inst),                                                \
+		.xfer_mode = AXS_XFER_MODE(inst),                                                 \
 		.width = DT_INST_PROP(inst, width),                                               \
 		.height = DT_INST_PROP(inst, height),                                             \
 	};                                                                                        \

@@ -13,6 +13,6 @@ description: |
   including its native resolution, backlight and reset wiring, is described
   by the board devicetree.
 
-include: [spi-device.yaml, display-controller.yaml]
+include: [mspi-device.yaml, display-controller.yaml]
 
 compatible: "axs,axs15231b"
