@@ -804,10 +804,12 @@ static void tcp_new_reno_dup_ack(struct tcp *conn)
 }
 #endif /* CONFIG_NET_TCP_FAST_RETRANSMIT */
 
-static void tcp_new_reno_pkts_acked(struct tcp *conn, uint32_t acked_len)
+/* Returns true for a partial ACK in fast recovery */
+static bool tcp_new_reno_pkts_acked(struct tcp *conn, uint32_t acked_len)
 {
 	int32_t new_win = conn->ca.cwnd;
 	int32_t win_inc = MIN(acked_len, conn_mss(conn));
+	bool partial_ack = false;
 
 	if (conn->ca.pending_fast_retransmit_bytes == 0) {
 		if (conn->ca.cwnd < conn->ca.ssthresh) {
@@ -833,8 +835,7 @@ static void tcp_new_reno_pkts_acked(struct tcp *conn, uint32_t acked_len)
 			 * only on a partial ACK of less than 1 MSS, which adds
 			 * back nothing: it keeps cwnd at 1 MSS or more, so that
 			 * the send path does not stall until the RTO.
-			 * Step 3 also retransmits the first unacknowledged
-			 * segment. This code does not do that.
+			 * The caller does the retransmission part of step 3.
 			 */
 			conn->ca.pending_fast_retransmit_bytes -= acked_len;
 			conn->ca.cwnd =
@@ -843,9 +844,12 @@ static void tcp_new_reno_pkts_acked(struct tcp *conn, uint32_t acked_len)
 				conn->ca.cwnd += mss;
 			}
 			conn->ca.cwnd = MAX(conn->ca.cwnd, mss);
+			partial_ack = true;
 		}
 	}
 	tcp_new_reno_log(conn, "pkts_acked");
+
+	return partial_ack;
 }
 
 static void tcp_ca_init(struct tcp *conn)
@@ -886,6 +890,11 @@ static void tcp_ca_dup_ack(struct tcp *conn)
 	tcp_new_reno_dup_ack(conn);
 }
 
+static bool tcp_ca_in_fast_recovery(struct tcp *conn)
+{
+	return conn->ca.pending_fast_retransmit_bytes > 0U;
+}
+
 /* Limited transmit (RFC 3042, RFC 5681 section 3.2, step 1): on the first
  * and second duplicate ACK, outside the fast recovery, one segment of data
  * not sent before can go out for each duplicate ACK, up to cwnd + 2 MSS of
@@ -904,9 +913,12 @@ static bool tcp_ca_limited_transmit(struct tcp *conn)
 }
 #endif /* CONFIG_NET_TCP_FAST_RETRANSMIT */
 
-static void tcp_ca_pkts_acked(struct tcp *conn, uint32_t acked_len)
+/* Returns true for a partial ACK in fast recovery (RFC 6582 section 3.2,
+ * step 3): the caller sends the first unacknowledged segment again.
+ */
+static bool tcp_ca_pkts_acked(struct tcp *conn, uint32_t acked_len)
 {
-	tcp_new_reno_pkts_acked(conn, acked_len);
+	return tcp_new_reno_pkts_acked(conn, acked_len);
 }
 
 /* The congestion window of the send limits: cwnd, and 1 MSS more for each
@@ -955,6 +967,14 @@ static inline uint32_t tcp_ca_cwnd(struct tcp *conn)
 
 static void tcp_ca_dup_ack(struct tcp *conn) { }
 
+/* Without congestion avoidance there is no fast recovery state */
+static bool tcp_ca_in_fast_recovery(struct tcp *conn)
+{
+	ARG_UNUSED(conn);
+
+	return false;
+}
+
 /* Without a congestion window, only the send window limits the data */
 static bool tcp_ca_limited_transmit(struct tcp *conn)
 {
@@ -964,7 +984,13 @@ static bool tcp_ca_limited_transmit(struct tcp *conn)
 }
 #endif /* CONFIG_NET_TCP_FAST_RETRANSMIT */
 
-static void tcp_ca_pkts_acked(struct tcp *conn, uint32_t acked_len) { }
+static bool tcp_ca_pkts_acked(struct tcp *conn, uint32_t acked_len)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(acked_len);
+
+	return false;
+}
 
 #endif
 
@@ -2923,7 +2949,6 @@ static int tcp_send_data(struct tcp *conn)
 	return tcp_send_data_max(conn, INT_MAX);
 }
 
-#ifdef CONFIG_NET_TCP_FAST_RETRANSMIT
 /* Send the first unacknowledged segment again. It resends the start of the
  * unacknowledged data only: data not sent yet would move send_max beyond the
  * restored unacked_len. The ACK of a resent segment gives no RTT sample
@@ -2941,7 +2966,6 @@ static void tcp_resend_first_unacked(struct tcp *conn)
 	/* Restore the current transmission */
 	conn->unacked_len = temp_unacked_len;
 }
-#endif /* CONFIG_NET_TCP_FAST_RETRANSMIT */
 
 #ifdef CONFIG_NET_TCP_SACK_SEND
 
@@ -5213,10 +5237,14 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			/* Only do fast retransmit when not already in a resend
 			 * state, and only on the duplicate ACK that brings the
 			 * count to the threshold: the other ACKs do not change
-			 * the count.
+			 * the count. In fast recovery, a partial ACK resets the
+			 * count and resends the first unacknowledged segment
+			 * already, and duplicate ACKs do not start the fast
+			 * retransmit again (RFC 6582 section 3.2, step 3).
 			 */
 			if (dup_ack && (conn->data_mode == TCP_DATA_MODE_SEND) &&
-			    (conn->dup_ack_cnt == DUPLICATE_ACK_RETRANSMIT_TRHESHOLD)) {
+			    (conn->dup_ack_cnt == DUPLICATE_ACK_RETRANSMIT_TRHESHOLD) &&
+			    !tcp_ca_in_fast_recovery(conn)) {
 				/* Apply a fast retransmit */
 				tcp_resend_first_unacked(conn);
 				tcp_ca_fast_retransmit(conn);
@@ -5237,6 +5265,7 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 
 		if (net_tcp_seq_cmp(th_ack(th), conn->seq) > 0) {
 			uint32_t len_acked = th_ack(th) - conn->seq;
+			bool partial_ack = false;
 
 			NET_DBG("[%p] len_acked=%u", conn, len_acked);
 
@@ -5267,7 +5296,7 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			 * the ACK that ends it leaves cwnd at ssthresh.
 			 */
 			if (!sack_recovering && !tcp_sack_in_recovery(conn)) {
-				tcp_ca_pkts_acked(conn, len_acked);
+				partial_ack = tcp_ca_pkts_acked(conn, len_acked);
 			}
 
 			conn->send_data_total -= len_acked;
@@ -5291,6 +5320,17 @@ static enum net_verdict tcp_in(struct tcp *conn, struct net_pkt *pkt,
 			tcp_nbr_reachability_hint(conn);
 
 			conn_send_data_dump(conn);
+
+			/* A partial ACK in fast recovery: the next segment
+			 * after the acknowledged data is lost too, so send it
+			 * again now, not at the RTO (RFC 6582 section 3.2,
+			 * step 3). Then the queued data that cwnd allows
+			 * follows below. After an RTO, the data is resent from
+			 * conn->seq already.
+			 */
+			if (partial_ack && (conn->data_mode == TCP_DATA_MODE_SEND)) {
+				tcp_resend_first_unacked(conn);
+			}
 
 			if (conn->data_mode == TCP_DATA_MODE_RESEND) {
 				conn->unacked_len = 0;
