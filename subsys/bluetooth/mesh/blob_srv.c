@@ -494,6 +494,12 @@ static int handle_xfer_start(const struct bt_mesh_model *mod, struct bt_mesh_msg
 		return -EINVAL;
 	}
 
+	/* BLOB Size value 0 is Prohibited (MshMBTv1.0 3.1.1.2). */
+	if (size == 0U) {
+		LOG_WRN("Invalid BLOB size 0");
+		return -EINVAL;
+	}
+
 	if (srv->phase == BT_MESH_BLOB_XFER_PHASE_INACTIVE) {
 		status = BT_MESH_BLOB_ERR_WRONG_PHASE;
 		LOG_WRN("Uninitialized");
@@ -1066,6 +1072,9 @@ uint8_t bt_mesh_blob_srv_progress(const struct bt_mesh_blob_srv *srv)
 	}
 
 	total = block_count_get(srv);
+	if (total == 0U) {
+		return 0;
+	}
 
 	received = 0;
 	for (int i = 0; i < total; ++i) {
