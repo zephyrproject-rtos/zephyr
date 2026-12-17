@@ -343,6 +343,9 @@ static int usbd_midi_class_init(struct usbd_class_data *const class_data)
 
 	LOG_DBG("Init %s device class", dev->name);
 
+	/* Interface numbers are assigned by the stack before this call */
+	desc->if0_cs.baInterfaceNr1 = desc->if1_0_std.bInterfaceNumber;
+
 	for (size_t i = 0; i < ARRAY_SIZE(desc->grptrm_blocks); i++) {
 		struct usbd_desc_node *name = config->grptrm_names[i];
 
