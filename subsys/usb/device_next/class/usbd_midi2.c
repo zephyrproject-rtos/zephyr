@@ -12,6 +12,7 @@
 #include <zephyr/usb/class/usbd_midi2.h>
 #include <zephyr/usb/usbd.h>
 
+#include "usbd_midi1.h"
 #include "usbd_uac2_macros.h"
 
 #include <zephyr/logging/log.h>
@@ -187,6 +188,13 @@ struct usbd_midi_config {
 	struct usb_desc_header const *const *hs_descs;
 	/* Group Terminal Block names, NULL for a block without a label */
 	struct usbd_desc_node *const *grptrm_names;
+	/* MIDI 2.0 group of each USB-MIDI 1.0 cable, indexed by cable number */
+	const uint8_t *midi1_out_groups;
+	const uint8_t *midi1_in_groups;
+	uint8_t n_midi1_out_cables;
+	uint8_t n_midi1_in_cables;
+	/* SysEx state of each USB-MIDI 1.0 IN cable */
+	struct usbd_midi1_sysex *midi1_sysex;
 };
 
 /* Device driver data */
@@ -226,6 +234,49 @@ static void usbd_midi_set_enabled(const struct device *dev)
 		usbd_midi_set_status(dev, USBD_MIDI_STATUS_MIDI2);
 	} else {
 		usbd_midi_set_status(dev, USBD_MIDI_STATUS_MIDI1);
+	}
+}
+
+/* Drop the data that is not sent yet */
+static void usbd_midi_tx_reset(const struct device *dev)
+{
+	const struct usbd_midi_config *config = dev->config;
+	struct usbd_midi_data *data = dev->data;
+
+	ring_buf_reset(&data->tx_queue);
+	for (size_t i = 0; i < config->n_midi1_in_cables; i++) {
+		config->midi1_sysex[i].len = 0;
+	}
+}
+
+static void usbd_midi1_recv(const struct device *dev, struct net_buf *const buf)
+{
+	const struct usbd_midi_config *config = dev->config;
+	struct usbd_midi_data *data = dev->data;
+	struct midi_ump ump;
+
+	LOG_HEXDUMP_DBG(buf->data, buf->len, "MIDI1 - Rx DATA");
+	while (buf->len >= USBD_MIDI1_EVENT_SIZE) {
+		const uint8_t *event = net_buf_pull_mem(buf, USBD_MIDI1_EVENT_SIZE);
+		const uint8_t cable = USBD_MIDI1_EVENT_CN(event);
+
+		if (cable >= config->n_midi1_out_cables) {
+			LOG_DBG("No Group Terminal Block for cable %u", cable);
+			continue;
+		}
+
+		if (usbd_midi1_event_to_ump(event, config->midi1_out_groups[cable], &ump)) {
+			LOG_HEXDUMP_DBG(event, USBD_MIDI1_EVENT_SIZE, "Invalid event packet");
+			continue;
+		}
+
+		if (data->ops.rx_packet_cb) {
+			data->ops.rx_packet_cb(dev, ump);
+		}
+	}
+
+	if (buf->len) {
+		LOG_HEXDUMP_WRN(buf->data, buf->len, "Trailing data in Rx buffer");
 	}
 }
 
@@ -270,7 +321,11 @@ static int usbd_midi_class_request(struct usbd_class_data *const class_data,
 		LOG_ERR("Transfer error %d", err);
 	}
 	if (USB_EP_DIR_IS_OUT(info->ep)) {
-		usbd_midi2_recv(dev, buf);
+		if (data->altsetting == MIDI2_ALTERNATE) {
+			usbd_midi2_recv(dev, buf);
+		} else {
+			usbd_midi1_recv(dev, buf);
+		}
 		atomic_clear(&data->rx_enqueued);
 		k_work_submit(&data->rx_work);
 	} else {
@@ -294,7 +349,7 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 	switch (alternate) {
 	case MIDI1_ALTERNATE:
 		data->altsetting = MIDI1_ALTERNATE;
-		LOG_WRN("%s set USB-MIDI1.0 altsetting (not implemented !)", dev->name);
+		LOG_INF("%s set USB-MIDI1.0 altsetting", dev->name);
 		break;
 	case MIDI2_ALTERNATE:
 		data->altsetting = MIDI2_ALTERNATE;
@@ -303,7 +358,7 @@ static void usbd_midi_class_update(struct usbd_class_data *const class_data,
 	}
 
 	/* Drop the data queued for the previous alternate */
-	ring_buf_reset(&data->tx_queue);
+	usbd_midi_tx_reset(dev);
 
 	usbd_midi_set_enabled(dev);
 }
@@ -331,7 +386,7 @@ static void usbd_midi_class_disable(struct usbd_class_data *const class_data)
 
 	/* The default alternate is active when the host configures the device */
 	data->altsetting = MIDI1_ALTERNATE;
-	ring_buf_reset(&data->tx_queue);
+	usbd_midi_tx_reset(dev);
 }
 
 static void usbd_midi_class_suspended(struct usbd_class_data *const class_data)
@@ -562,6 +617,47 @@ static int usbd_midi_preinit(const struct device *dev)
 	return 0;
 }
 
+static int usbd_midi1_send(const struct device *dev, const struct midi_ump *const ump)
+{
+	const struct usbd_midi_config *config = dev->config;
+	struct usbd_midi_data *data = dev->data;
+	uint8_t events[USBD_MIDI1_MAX_EVENTS * USBD_MIDI1_EVENT_SIZE];
+	struct usbd_midi1_sysex sysex;
+	uint8_t cable = 0;
+	size_t buflen;
+	int ret;
+
+	while (cable < config->n_midi1_in_cables &&
+	       config->midi1_in_groups[cable] != UMP_GROUP(*ump)) {
+		cable++;
+	}
+
+	if (cable == config->n_midi1_in_cables) {
+		LOG_DBG("No USB-MIDI1.0 cable for group %u", UMP_GROUP(*ump));
+		return -ENOTSUP;
+	}
+
+	sysex = config->midi1_sysex[cable];
+	ret = usbd_midi1_ump_to_events(ump, cable, &sysex, events);
+	if (ret < 0) {
+		return ret;
+	}
+
+	buflen = ret * USBD_MIDI1_EVENT_SIZE;
+	if (buflen > ring_buf_space_get(&data->tx_queue)) {
+		LOG_WRN("Not enough space in tx queue");
+		return -ENOBUFS;
+	}
+
+	config->midi1_sysex[cable] = sysex;
+	if (buflen > 0) {
+		ring_buf_put(&data->tx_queue, events, buflen);
+		k_work_submit(&data->tx_work);
+	}
+
+	return 0;
+}
+
 int usbd_midi_send(const struct device *dev, const struct midi_ump ump)
 {
 	struct usbd_midi_data *data = dev->data;
@@ -570,9 +666,13 @@ int usbd_midi_send(const struct device *dev, const struct midi_ump ump)
 	uint32_t word;
 
 	LOG_DBG("Send MT=%X group=%X", UMP_MT(ump), UMP_GROUP(ump));
-	if (data->status != USBD_MIDI_STATUS_MIDI2) {
-		LOG_WRN("MIDI2.0 is not enabled");
+	if (data->status == USBD_MIDI_STATUS_DISABLED) {
+		LOG_WRN("USB-MIDI is not enabled");
 		return -EIO;
+	}
+
+	if (data->altsetting == MIDI1_ALTERNATE) {
+		return usbd_midi1_send(dev, &ump);
 	}
 
 	if (buflen > ring_buf_space_get(&data->tx_queue)) {
@@ -732,6 +832,12 @@ enum usbd_midi_status usbd_midi_get_status(const struct device *dev)
 
 #define N_MIDI1_OUT_CABLES(n) sizeof((uint8_t[]){MIDI1_OUT_EP_JACK_IDS(n)})
 #define N_MIDI1_IN_CABLES(n)  sizeof((uint8_t[]){MIDI1_IN_EP_JACK_IDS(n)})
+
+/* MIDI 2.0 group of each cable, in the order of the cable numbers */
+#define MIDI1_OUT_CABLE_GROUP_SEP(node) \
+	MIDI1_IF_COMPAT(node, output_only, DT_REG_ADDR(node),)
+#define MIDI1_IN_CABLE_GROUP_SEP(node) \
+	MIDI1_IF_COMPAT(node, input_only, DT_REG_ADDR(node),)
 
 #define USBD_MIDI1_DEFINE_IN_JACK(name, jack_type, jack_id)                     \
 	static const struct usb_midi1_in_jack_descriptor name = {               \
@@ -994,6 +1100,14 @@ enum usbd_midi_status usbd_midi_get_status(const struct device *dev)
 	USBD_MIDI_VALIDATE_INSTANCE(n)                                       \
 	USBD_MIDI_DEFINE_DESCRIPTORS(n);                                     \
 	USBD_MIDI_DEFINE_GRPTRM_NAMES(n);                                    \
+	static const uint8_t usbd_midi1_out_groups_##n[] = {                 \
+		DT_INST_FOREACH_CHILD(n, MIDI1_OUT_CABLE_GROUP_SEP)          \
+	};                                                                   \
+	static const uint8_t usbd_midi1_in_groups_##n[] = {                  \
+		DT_INST_FOREACH_CHILD(n, MIDI1_IN_CABLE_GROUP_SEP)           \
+	};                                                                   \
+	static struct usbd_midi1_sysex                                       \
+		usbd_midi1_sysex_##n[N_MIDI1_IN_CABLES(n)];                  \
 	USBD_DEFINE_CLASS(midi_##n, &usbd_midi_class_api,                    \
 			  (void *)DEVICE_DT_GET(DT_DRV_INST(n)), NULL);      \
 	static const struct usbd_midi_config usbd_midi_config_##n = {        \
@@ -1001,6 +1115,11 @@ enum usbd_midi_status usbd_midi_get_status(const struct device *dev)
 		.fs_descs = usbd_midi_desc_array_fs_##n,                     \
 		.hs_descs = usbd_midi_desc_array_hs_##n,                     \
 		.grptrm_names = usbd_midi_grptrm_names_##n,                  \
+		.midi1_out_groups = usbd_midi1_out_groups_##n,               \
+		.midi1_in_groups = usbd_midi1_in_groups_##n,                 \
+		.n_midi1_out_cables = N_MIDI1_OUT_CABLES(n),                 \
+		.n_midi1_in_cables = N_MIDI1_IN_CABLES(n),                   \
+		.midi1_sysex = usbd_midi1_sysex_##n,                         \
 	};                                                                   \
 	static struct usbd_midi_data usbd_midi_data_##n = {                  \
 		.class_data = &midi_##n,                                     \

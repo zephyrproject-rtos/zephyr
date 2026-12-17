@@ -60,9 +60,14 @@ struct usbd_midi_ops {
  * @brief      Send a Universal MIDI Packet to the host
  * @param[in]  dev   The MIDI2 device
  * @param[in]  ump   The packet to send, in Universal MIDI Packet format
+ * @remark     With the USB-MIDI 1.0 alternate setting, the packet is converted
+ *             to USB-MIDI 1.0 event packets.
  * @return     0 on success, all other values should be treated as error
- *             -EIO if USB MIDI 2.0 is not enabled by the host
+ *             -EIO if the interface is not enabled by the host, or is suspended
  *             -ENOBUFS if there is no space in the TX buffer
+ *             -ENOTSUP if the USB-MIDI 1.0 alternate setting is enabled, and it
+ *             does not support the message type or the group of the packet
+ *             -EINVAL if the packet cannot be converted because it is not valid
  */
 int usbd_midi_send(const struct device *dev, const struct midi_ump ump);
 
