@@ -526,6 +526,30 @@ ZTEST(test_log_api, test_log_arguments)
 	process_and_validate(false, false);
 }
 
+/*
+ * Transient stack strings passed through a const char * must be copied inline
+ * in deferred mode even when CONFIG_LOG_MSG_APPEND_RO_STRING_LOC is enabled.
+ */
+ZTEST(test_log_api, test_log_transient_const_str)
+{
+	char stack_buf[] = "hello";
+	const char *transient = stack_buf;
+	log_timestamp_t exp_timestamp = TIMESTAMP_INIT_VAL;
+
+	if (!IS_ENABLED(CONFIG_LOG_MODE_DEFERRED)) {
+		ztest_test_skip();
+	}
+
+	log_setup(false);
+
+	MOCK_LOG_FRONT_BACKEND_RECORD("val ro hello");
+	LOG_INF("val %s %s", "ro", transient);
+	/* Overwrite before deferred processing to catch stored pointers. */
+	memcpy(stack_buf, "XXXXX", sizeof(stack_buf) - 1);
+
+	process_and_validate(false, false);
+}
+
 /* Function comes from the file which is part of test module. It is
  * expected that logs coming from it will have same source_id as current
  * module (this file).
