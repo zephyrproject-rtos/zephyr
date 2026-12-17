@@ -19,50 +19,18 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/hci.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
-#include <zephyr/drivers/bluetooth.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/drivers/uart/serial_test.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 
+#include <fake_hci.h>
+
 #include "monitor.h"
-
-/* Minimal fake HCI driver to satisfy the zephyr,bt-hci chosen node; the
- * monitor is initialized via SYS_INIT and does not need bt_enable().
- */
-#define DT_DRV_COMPAT zephyr_bt_hci_test
-
-static int fake_driver_open(const struct device *dev)
-{
-	ARG_UNUSED(dev);
-
-	return -ENOSYS;
-}
-
-static int fake_driver_send(const struct device *dev, struct net_buf *buf)
-{
-	ARG_UNUSED(dev);
-	ARG_UNUSED(buf);
-
-	return -ENOSYS;
-}
-
-static DEVICE_API(bt_hci, fake_driver_api) = {
-	.open = fake_driver_open,
-	.send = fake_driver_send,
-};
-
-#define TEST_DEVICE_INIT(inst) \
-	static struct bt_hci_driver_data fake_driver_data_##inst; \
-	static const struct bt_hci_driver_config fake_driver_config_##inst = \
-		BT_DT_HCI_DRIVER_CONFIG_INST_GET(inst); \
-	DEVICE_DT_INST_DEFINE(inst, NULL, NULL, &fake_driver_data_##inst, \
-			      &fake_driver_config_##inst, POST_KERNEL, \
-			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &fake_driver_api)
-
-DT_INST_FOREACH_STATUS_OKAY(TEST_DEVICE_INIT)
 
 static const struct device *const mon_uart = DEVICE_DT_GET(DT_CHOSEN(zephyr_bt_mon_uart));
 
@@ -122,6 +90,8 @@ static void capture(void)
 
 struct stream_stats {
 	uint32_t records;      /* well-formed records of TEST_OPCODE */
+	uint32_t cmd_pkts;     /* BT_MONITOR_COMMAND_PKT records */
+	uint32_t evt_pkts;     /* BT_MONITOR_EVENT_PKT records */
 	uint32_t last_seq;     /* sequence number of the last such record */
 	uint32_t seq_errors;   /* out-of-order or corrupt payloads */
 	uint32_t acl_tx_drops; /* accumulated from extended headers */
@@ -191,7 +161,11 @@ static void parse_stream(struct stream_stats *st)
 			}
 		}
 
-		if (opcode == TEST_OPCODE) {
+		if (opcode == BT_MONITOR_COMMAND_PKT) {
+			st->cmd_pkts++;
+		} else if (opcode == BT_MONITOR_EVENT_PKT) {
+			st->evt_pkts++;
+		} else if (opcode == TEST_OPCODE) {
 			uint32_t seq;
 
 			if (payload_len != TEST_PAYLOAD_LEN) {
@@ -241,7 +215,16 @@ static void monitor_test_before(void *fixture)
 	tx_seq = 0;
 }
 
-ZTEST_SUITE(bt_monitor_irq, NULL, NULL, monitor_test_before, NULL, NULL);
+static void *monitor_test_setup(void)
+{
+	if (!bt_is_ready()) {
+		zassert_ok(bt_enable(NULL), "Bluetooth init failed");
+	}
+
+	return NULL;
+}
+
+ZTEST_SUITE(bt_monitor_irq, NULL, monitor_test_setup, monitor_test_before, NULL, NULL);
 
 ZTEST(bt_monitor_irq, test_single_record)
 {
@@ -309,4 +292,21 @@ ZTEST(bt_monitor_irq, test_overflow_drops_whole_records)
 	zassert_equal(st.records + st.acl_tx_drops, sent,
 		      "records (%u) + drops (%u) != sent (%u)",
 		      st.records, st.acl_tx_drops, sent);
+}
+
+ZTEST(bt_monitor_irq, test_hci_callbacks)
+{
+	struct stream_stats st;
+	int err;
+
+	/* Send an HCI command; fake_hci replies with Command Complete */
+	err = bt_hci_cmd_send_sync(BT_HCI_OP_READ_LOCAL_VERSION_INFO, NULL, NULL);
+	zassert_ok(err, "bt_hci_cmd_send_sync failed (%d)", err);
+
+	capture();
+	parse_stream(&st);
+
+	zassert_equal(st.parse_errors, 0);
+	zassert_equal(st.cmd_pkts, 1);
+	zassert_equal(st.evt_pkts, 1);
 }
