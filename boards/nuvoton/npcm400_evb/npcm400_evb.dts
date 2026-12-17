@@ -24,3 +24,12 @@
 		watchdog0 = &twd0;
 	};
 };
+
+&tach1 {
+	pinctrl-0 = <&tach4_gpioa1>;
+	pinctrl-names = "default";
+	pin-select = <NPCM_TACH_PIN_SELECT_4>;
+	sample-clk = <NPCM_TACH_FREQ_LFCLK>;
+	pulses-per-round = <2>;
+	status = "okay";
+};
