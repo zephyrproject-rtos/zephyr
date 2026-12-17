@@ -1734,6 +1734,29 @@ Modbus
   :kconfig:option:`CONFIG_MODBUS_DEDICATED_WORKQUEUE_STACK_SIZE`, provided by the common dedicated
   workqueue template. Update application configuration files to use the new options.
 
+POSIX
+=====
+
+* :kconfig:option:`CONFIG_POSIX_AEP_CHOICE_NONE` is now the default POSIX profile, and
+  :kconfig:option:`CONFIG_POSIX_AEP_CHOICE_ZEPHYR` is deprecated, so builds no longer enable
+  :kconfig:option:`CONFIG_POSIX_C_LIB_EXT` or :kconfig:option:`CONFIG_POSIX_C_LANG_SUPPORT_R`
+  by default. Applications and libraries that call POSIX functions enable the Option Group that
+  provides them: :kconfig:option:`CONFIG_POSIX_C_LIB_EXT` for ``fnmatch()``, ``getentropy()``,
+  ``getopt()``, ``strcasecmp()``, ``strdup()``, ``strnlen()`` and the rest of that group, and
+  :kconfig:option:`CONFIG_POSIX_C_LANG_SUPPORT_R` for ``asctime_r()``, ``ctime_r()``,
+  ``rand_r()``, ``strtok_r()`` and, in builds that are not C23, ``gmtime_r()`` and
+  ``localtime_r()``.
+* With :kconfig:option:`CONFIG_LOG_TIMESTAMP_USE_REALTIME`, log timestamps default to the date
+  format only with :kconfig:option:`CONFIG_POSIX_C_LANG_SUPPORT_R` or
+  :kconfig:option:`CONFIG_STD_C23`. C17 builds that relied on the old default fall back to the
+  time format; set :kconfig:option:`CONFIG_POSIX_C_LANG_SUPPORT_R` to keep the date.
+* With picolibc, ``arc4random()`` needs ``getentropy()``, which Zephyr provides through
+  :kconfig:option:`CONFIG_POSIX_C_LIB_EXT`.
+* :kconfig:option:`CONFIG_COMMON_LIBC_STRNLEN` is deprecated in favour of
+  :kconfig:option:`CONFIG_POSIX_C_LIB_EXT`, and :kconfig:option:`CONFIG_COMMON_LIBC_ASCTIME_R`
+  and :kconfig:option:`CONFIG_COMMON_LIBC_CTIME_R` in favour of
+  :kconfig:option:`CONFIG_POSIX_C_LANG_SUPPORT_R`.
+
 Shell
 =====
 
