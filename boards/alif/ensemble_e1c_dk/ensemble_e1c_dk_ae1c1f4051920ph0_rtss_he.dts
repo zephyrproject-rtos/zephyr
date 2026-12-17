@@ -141,6 +141,14 @@
 	status = "okay";
 };
 
+&refclk_cntbase0 {
+	status = "okay";
+};
+
+&s32k_cntbase0 {
+	status = "okay";
+};
+
 mikrobus_i2c: &i2c1 {};
 
 &crc0 {

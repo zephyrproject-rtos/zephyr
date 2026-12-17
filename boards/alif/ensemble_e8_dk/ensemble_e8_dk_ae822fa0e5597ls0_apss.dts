@@ -70,3 +70,7 @@
 		status = "okay";
 	};
 };
+
+&refclk_cntbase2 {
+	status = "okay";
+};
