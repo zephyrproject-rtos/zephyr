@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+# SPDX-License-Identifier: Apache-2.0
+
+config LOG_BACKEND_RAM
+	bool "RAM backend"
+	select LOG_BACKEND_SUPPORTS_FORMAT_TIMESTAMP
+	select LOG_OUTPUT
+	help
+	  Keep formatted log output in a RAM ring buffer of its own, to be read back
+	  afterwards with a debugger, a monitor or a host tool (see the dump header
+	  and byte stream format in log_backend_ram.c).
+
+	  The UART backend drives the console UART device, so it needs
+	  CONFIG_UART_CONSOLE and there is nothing for a core that has no console of
+	  its own - e.g. one that gave its only serial to another core. Without this
+	  backend such a core has no log output at all: LOG_ERR trap and fatal reports
+	  are dropped and it just stops silently.
+
+	  The buffer is this backend's own, not the RAM console's (CONFIG_RAM_CONSOLE):
+	  that one belongs to printk, and mixing the two leaves a dump unable to tell
+	  which line came from where. No default - keeping logs in RAM is a deliberate
+	  choice. This backend captures the formatted text output byte stream.
+
+	  This backend only captures logs. There is no runtime consumer or export
+	  interface yet: it is meant for crash dumps and for cores without a console
+	  of their own (e.g. multicore tests), read back with a debugger, a monitor or
+	  a host tool. How the capture should fit a unified SoC log backend with a
+	  runtime export path is left to a separate design discussion.
+
+if LOG_BACKEND_RAM
+
+config LOG_BACKEND_RAM_BUFFER_SIZE
+	int "Size of the log buffer in RAM"
+	default 4096
+	range 512 16384 if !RING_BUFFER_LARGE
+	range 512 4194304 if RING_BUFFER_LARGE
+	help
+	  Size of the data ring, in bytes. Must be a power of two and at least 512.
+	  The buffer keeps the newest formatted output bytes and discards the oldest
+	  bytes when it fills up, so this is how much recent history a dump can show
+	  - size it by "how much do I need to see around a crash", not by log
+	  volume. Sizes above 16384 need CONFIG_RING_BUFFER_LARGE, which also
+	  widens every ring_buf instance in the build.
+
+config LOG_BACKEND_RAM_AUTOSTART
+	bool "Autostart the RAM backend"
+	default y
+	help
+	  Start the backend automatically on boot.
+
+
+endif # LOG_BACKEND_RAM
