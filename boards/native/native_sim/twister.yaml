@@ -25,6 +25,7 @@ supported:
   - gpio
   - rtc
   - hwinfo
+  - sdhc
 vendor: zephyr
 variants:
   native_sim/native:
