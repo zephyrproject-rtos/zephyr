@@ -9,7 +9,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/arch/hexagon/thread.h>
 #include <kernel_internal.h>
+#include <hexagon_arch.h>
 #include <hexagon_hvx.h>
+#include <hexagon_vm.h>
 
 extern void z_hexagon_thread_start(void);
 
@@ -106,3 +108,54 @@ int arch_coprocessors_disable(struct k_thread *thread)
 	return -ENOTSUP;
 #endif
 }
+
+#ifndef CONFIG_MULTITHREADING
+K_KERNEL_STACK_ARRAY_DECLARE(z_interrupt_stacks, CONFIG_MP_MAX_NUM_CPUS, CONFIG_ISR_STACK_SIZE);
+K_THREAD_STACK_DECLARE(z_main_stack, CONFIG_MAIN_STACK_SIZE);
+
+/* Runs on z_main_stack: call main_entry with interrupts enabled, then idle */
+static FUNC_NORETURN void hexagon_main_no_multithreading(k_thread_entry_t main_entry, void *p1,
+							 void *p2, void *p3)
+{
+	if (IS_ENABLED(CONFIG_HW_STACK_PROTECTION)) {
+		/* The reserved area below the buffer holds the event headroom */
+		hexagon_set_framelimit((uintptr_t)K_THREAD_STACK_BUFFER(z_main_stack));
+	}
+
+	(void)hexagon_vm_setie(VM_INT_ENABLE);
+
+	main_entry(p1, p2, p3);
+
+	(void)arch_irq_lock();
+	while (true) {
+		k_cpu_idle();
+	}
+}
+
+FUNC_NORETURN void z_hexagon_switch_to_main_no_multithreading(k_thread_entry_t main_entry,
+							      void *p1, void *p2, void *p3)
+{
+	register k_thread_entry_t r0 __asm__("r0") = main_entry;
+	register void *r1 __asm__("r1") = p1;
+	register void *r2 __asm__("r2") = p2;
+	register void *r3 __asm__("r3") = p3;
+	uintptr_t main_stack = ROUND_DOWN((uintptr_t)K_THREAD_STACK_BUFFER(z_main_stack) +
+						  K_THREAD_STACK_SIZEOF(z_main_stack),
+					  ARCH_STACK_PTR_ALIGN);
+
+	_kernel.cpus[0].id = 0;
+	_kernel.cpus[0].irq_stack = K_KERNEL_STACK_BUFFER(z_interrupt_stacks[0]) +
+				    K_KERNEL_STACK_SIZEOF(z_interrupt_stacks[0]);
+
+	/* Leave the boot stack for good; r30 = 0 ends backtraces */
+	__asm__ volatile("r29 = %[sp]\n\t"
+			 "r30 = #0\n\t"
+			 "jumpr %[entry]"
+			 :
+			 : [sp] "r"(main_stack), [entry] "r"(hexagon_main_no_multithreading),
+			   "r"(r0), "r"(r1), "r"(r2), "r"(r3)
+			 : "memory");
+
+	CODE_UNREACHABLE;
+}
+#endif /* !CONFIG_MULTITHREADING */
