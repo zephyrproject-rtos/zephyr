@@ -19,6 +19,10 @@
 #include "npcx.dtsi"
 
 / {
+	chosen {
+		zephyr,crypto-hash = &sha0;
+	};
+
 	cpus {
 		cpu0: cpu@0 {
 			cpu-power-states = <&suspend_to_idle0 &suspend_to_idle1>;
