@@ -208,6 +208,10 @@ class Binding:
       If nodes with this binding's 'compatible' appear on a bus, a string
       describing the bus type (like "i2c"). None otherwise.
 
+    additional_properties:
+      True if nodes with this binding may have properties that the binding
+      does not declare. Such properties are ignored. False by default.
+
     child_binding:
       If this binding describes the properties of child nodes, then
       this is a Binding object for those children; it is None otherwise.
@@ -363,6 +367,11 @@ class Binding:
         return self.raw.get('on-bus')
 
     @property
+    def additional_properties(self) -> bool:
+        "See the class docstring"
+        return self.raw.get('additional-properties', False)
+
+    @property
     def included_binding_paths(self) -> list[str]:
         "See the class docstring"
         return sorted(self._included_binding_paths)
@@ -487,7 +496,7 @@ class Binding:
         # removed by _load_raw() already.
         ok_top = {"title", "description", "compatible", "bus",
                   "on-bus", "class", "properties", "child-binding",
-                  "examples"}
+                  "additional-properties", "examples"}
 
         # Descriptive errors for legacy bindings.
         legacy_errors = {
@@ -525,6 +534,11 @@ class Binding:
             and not isinstance(raw["on-bus"], str)):
             _err(f"malformed 'on-bus:' value in {self.path}, "
                  "expected string")
+
+        if ("additional-properties" in raw
+            and not isinstance(raw["additional-properties"], bool)):
+            _err(f"malformed 'additional-properties:' value in {self.path}, "
+                 "expected true/false")
 
         if "class" in raw:
             cls = raw["class"]
@@ -2132,7 +2146,15 @@ class Node:
         return None
 
     def _check_undeclared_props(self) -> None:
-        # Checks that all properties are declared in the binding
+        # Checks that all properties are declared in the binding, unless the
+        # binding allows additional properties
+
+        if TYPE_CHECKING:
+            assert self._binding
+
+        if self._binding.additional_properties:
+            return
+
         wl = {"compatible", "status", "ranges", "dma-ranges", "phandle",
               "interrupt-parent", "interrupts-extended", "device_type"}
 
@@ -2142,9 +2164,6 @@ class Node:
                 or prop_name.startswith("#")
                 or prop_name in wl):
                 continue
-
-            if TYPE_CHECKING:
-                assert self._binding
 
             if prop_name not in self._binding.prop2specs:
                 _err(f"'{prop_name}' appears in {self._node.path} in "
