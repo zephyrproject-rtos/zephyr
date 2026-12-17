@@ -272,6 +272,16 @@ static void timeout_wheel_add_timeout(struct _timeout *to)
 /* Remove the specified timeout. */
 static void timeout_wheel_remove_timeout(struct _timeout *to)
 {
+	if ((to->flags & (_TIMEOUT_FLAG_TIMER_WHEEL_SOON |
+			  _TIMEOUT_FLAG_TIMER_WHEEL_LATER)) == 0U) {
+		/* 'distant' entries are deltas from their predecessor */
+		struct _timeout *next = timeout_wheel_next_distant(to);
+
+		if (next != NULL) {
+			next->dticks += to->dticks;
+		}
+	}
+
 	sys_dlist_remove(&to->node);
 
 	if (to->flags & _TIMEOUT_FLAG_TIMER_WHEEL_SOON) {
