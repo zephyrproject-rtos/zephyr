@@ -23,7 +23,7 @@ extern "C" {
  * @brief Interfaces for Digital-to-Analog Converters.
  * @defgroup dac_interface DAC
  * @since 2.3
- * @version 1.1.1
+ * @version 1.2.0
  * @ingroup io_interfaces
  * @{
  *
@@ -462,6 +462,12 @@ typedef int (*dac_api_write_value)(const struct device *dev,
 				    uint8_t channel, uint32_t value);
 
 /**
+ * @brief Type definition of DAC API function for reading back a channel value.
+ * See dac_read_value() for argument descriptions.
+ */
+typedef int (*dac_api_read_value)(const struct device *dev, uint8_t channel, uint32_t *value);
+
+/**
  * @driver_ops{DAC}
  */
 __subsystem struct dac_driver_api {
@@ -469,6 +475,8 @@ __subsystem struct dac_driver_api {
 	dac_api_channel_setup channel_setup;
 	/** @driver_ops_mandatory @copybrief dac_write_value */
 	dac_api_write_value   write_value;
+	/** @driver_ops_optional @copybrief dac_read_value */
+	dac_api_read_value read_value;
 };
 
 /** @} */
@@ -550,6 +558,54 @@ static inline int dac_write_value_dt(const struct dac_dt_spec *spec,
 	}
 
 	return dac_write_value(spec->dev, spec->channel_id, value);
+}
+
+/**
+ * @brief Read back the current value of a DAC channel
+ *
+ * Returns the value currently applied to the DAC output registers of the
+ * channel, in the same units as dac_write_value(). This is optional
+ * functionality that is not supported by all drivers.
+ *
+ * @param dev         Pointer to the device structure for the driver instance.
+ * @param channel     Number of the channel to be read.
+ * @param[out] value  Data currently in the DAC output registers.
+ *
+ * @retval 0        On success.
+ * @retval -EINVAL  If a parameter with an invalid value has been provided.
+ * @retval -ENOSYS  If reading back channel values is not supported by the driver.
+ * @retval -errno   Another negative error code on failure.
+ */
+__syscall int dac_read_value(const struct device *dev, uint8_t channel, uint32_t *value);
+
+static inline int z_impl_dac_read_value(const struct device *dev, uint8_t channel, uint32_t *value)
+{
+	const struct dac_driver_api *api = DEVICE_API_GET(dac, dev);
+
+	if (api->read_value == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->read_value(dev, channel, value);
+}
+
+/**
+ * @brief Read back the current value of a DAC channel from a struct dac_dt_spec.
+ *
+ * @param spec        DAC specification from Devicetree.
+ * @param[out] value  Data currently in the DAC output registers.
+ *
+ * @return A value from dac_read_value() or -ENOTSUP if information from
+ * Devicetree is not valid.
+ * @see dac_read_value()
+ */
+static inline int dac_read_value_dt(const struct dac_dt_spec *spec, uint32_t *value)
+{
+	if (!spec->channel_cfg_dt_node_exists) {
+		return -ENOTSUP;
+	}
+
+	return dac_read_value(spec->dev, spec->channel_id, value);
 }
 
 /**
