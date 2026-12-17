@@ -22,6 +22,9 @@
 
 #include "certificate.h"
 
+/* Error code of the last RESET_STREAM the QUIC stack built */
+extern uint64_t quic_test_reset_error_code;
+
 /* ID of the last stream the QUIC stack sent a FIN for */
 extern uint64_t quic_test_fin_stream_id;
 
@@ -1904,8 +1907,12 @@ ZTEST(server_h3_tests, test_h3_server_close_leaves_critical_streams_alone)
 	/* A setting identifier without its value */
 	static const uint8_t settings[] = { H3_FRAME_SETTINGS, 0x01, 0x01 };
 
-	/* No stream has this ID: a FIN for a stream of the server replaces it */
+	/* No stream has this ID and no error code this value. A FIN for a
+	 * stream of the server would replace the first, and the RESET_STREAM
+	 * that the client answers a STOP_SENDING with the second.
+	 */
 	quic_test_fin_stream_id = UINT64_MAX;
+	quic_test_reset_error_code = UINT64_MAX;
 
 	(void)send_control_stream_data(settings, sizeof(settings));
 
@@ -1913,6 +1920,9 @@ ZTEST(server_h3_tests, test_h3_server_close_leaves_critical_streams_alone)
 
 	zassert_equal(quic_test_fin_stream_id, UINT64_MAX,
 		      "A FIN was sent for stream %" PRIu64, quic_test_fin_stream_id);
+	zassert_equal(quic_test_reset_error_code, UINT64_MAX,
+		      "Server stopped a critical stream (0x%" PRIx64 ")",
+		      quic_test_reset_error_code);
 }
 
 /* A server close with a response under way: the request stream gets no FIN,
