@@ -271,8 +271,9 @@ void normal_call(unsigned long a0, unsigned long a1, unsigned long a2, unsigned 
 	case 1:
 		zassert_equal(a0, 0x32000003, "%s failed with ret %lx", __func__, a0);
 		res->a0 = OPTEE_SMC_RETURN_RPC_PREFIX | OPTEE_SMC_RPC_FUNC_FREE;
-		res->a1 = a1;
-		res->a2 = a2;
+		/* The buffer cookie from the alloc reply */
+		res->a1 = a4;
+		res->a2 = a5;
 		res->a3 = a3;
 		res->a4 = a4;
 		res->a5 = a5;
