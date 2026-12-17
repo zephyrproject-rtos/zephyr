@@ -20,7 +20,7 @@ config POSIX_API
 
 choice POSIX_AEP_CHOICE
 	prompt "POSIX Subprofile"
-	default POSIX_AEP_CHOICE_ZEPHYR
+	default POSIX_AEP_CHOICE_NONE
 	help
 	  This choice is intended to help users select the correct POSIX profile for their
 	  application. Choices are based on IEEE 1003.13-2003 (now inactive / reserved) and
@@ -40,8 +40,8 @@ config POSIX_AEP_CHOICE_ZEPHYR
 	select POSIX_C_LIB_EXT
 	select POSIX_C_LANG_SUPPORT_R
 	help
-	  Zephyr expects certain POSIX functions to be available throughout the build environment,
-	  such as gmtime_r(), strnlen(), strtok_r(), and possibly others.
+	  Enable the POSIX functions that need no operating system support, such as gmtime_r(),
+	  strnlen() and strtok_r().
 
 	  These functions are divided into two standalone Option Groups that may be enabled
 	  independently of the remainder of the POSIX API implementation; namely POSIX_C_LIB_EXT and
