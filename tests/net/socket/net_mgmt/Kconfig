@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_NET_MGMT_OWNED_INFO
+	bool
+	default y
+	depends on NET_MGMT_EVENT_INFO && MEMREF
+	select NET_MGMT_EVENT_OWNED_INFO
+
+source "Kconfig.zephyr"
