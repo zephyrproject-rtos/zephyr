@@ -26,3 +26,8 @@ zephyr_sources_ifdef(CONFIG_COAP_CLIENT_TCP
 zephyr_sources_ifdef(CONFIG_COAP_OSCORE
   coap_oscore.c
 )
+
+zephyr_sources_ifdef(CONFIG_COAP_EDHOC
+  coap_edhoc.c
+  coap_edhoc_transport.c
+)
