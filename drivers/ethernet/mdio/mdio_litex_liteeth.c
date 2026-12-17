@@ -164,7 +164,7 @@ static DEVICE_API(mdio, mdio_litex_driver_api) = {
 };
 
 #define MDIO_LITEX_DEVICE(inst)                                                                    \
-	static struct mdio_litex_config mdio_litex_dev_config_##inst = {                           \
+	static const struct mdio_litex_config mdio_litex_dev_config_##inst = {                     \
 		.w_addr = DT_INST_REG_ADDR_BY_NAME(inst, mdio_w),                                  \
 		.r_addr = DT_INST_REG_ADDR_BY_NAME(inst, mdio_r),                                  \
 	};                                                                                         \

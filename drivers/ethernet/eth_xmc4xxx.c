@@ -1098,7 +1098,7 @@ BUILD_ASSERT(DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, mii) ||
 		     DT_INST_ENUM_HAS_VALUE(0, phy_connection_type, rmii),
 	     "Only mii and rmii are supported");
 
-static struct eth_xmc4xxx_config eth_xmc4xxx_cfg = {
+static const struct eth_xmc4xxx_config eth_xmc4xxx_cfg = {
 	.regs = (ETH_GLOBAL_TypeDef *)DT_INST_REG_ADDR(0),
 	.irq_config_func = eth_xmc4xxx_irq_config,
 	.phy_dev = DEVICE_DT_GET(DT_INST_PHANDLE(0, phy_handle)),

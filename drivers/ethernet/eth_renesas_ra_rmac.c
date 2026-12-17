@@ -580,7 +580,7 @@ static struct eswm_renesas_ra_data eswm_data = {
 	.fsp_ctrl = &eswm_ctrl,
 	.fsp_cfg = &eswm_cfg,
 };
-static struct eswm_renesas_ra_config eswm_config = {
+static const struct eswm_renesas_ra_config eswm_config = {
 	.gwcaclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, gwcaclk)),
 	.pclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, pclk)),
 	.eswclk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR_BY_NAME(0, eswclk)),
