@@ -157,7 +157,7 @@ static int pl011_set_baudrate(const struct device *dev,
 	 */
 	if ((bauddiv < (1u << PL011_FBRD_WIDTH))
 		|| (bauddiv > (65535u << PL011_FBRD_WIDTH))) {
-		return -EINVAL;
+		return -ENOTSUP;
 	}
 
 	uart->ibrd = bauddiv >> PL011_FBRD_WIDTH;
