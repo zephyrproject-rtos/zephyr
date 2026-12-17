@@ -61,11 +61,35 @@ config NET_L2_ETHERNET_MCAST_FILTER_COUNT
 	  socket multicast memberships are stored here, and several IP
 	  multicast addresses can map to the same link layer address.
 
+	  The addresses of all the interfaces come from one pool, which has
+	  this number of them for each of the network interfaces that
+	  NET_L2_ETHERNET_MCAST_FILTER_IFACE_COUNT describes. An interface that
+	  needs more of them than this uses the ones that the others have left.
+
 	  Every subsystem that needs the addresses states how many of them it
 	  can use with its own NET_L2_ETHERNET_MCAST_FILTER_ADD_COUNT_ option.
 	  Those are summed up at build time, and the larger of that sum and
 	  this option is used, so this only needs to be set when an
 	  application needs more addresses than the subsystems asked for.
+
+config NET_L2_ETHERNET_MCAST_FILTER_IFACE_COUNT
+	int "Number of Ethernet network interfaces that listen to L2 multicast"
+	default $(max,1,$(dt_class_enabled_num,ethernet))
+	range 1 $(UINT8_MAX)
+	help
+	  Number of Ethernet network interfaces that the L2 multicast addresses
+	  are counted for. The default is the number of Ethernet controllers
+	  that are enabled in the devicetree, and only needs to be set for
+	  interfaces that the devicetree does not have.
+
+	  A subsystem that puts network interfaces on top of the Ethernet
+	  ones, and has their groups tracked, states how many with its own
+	  NET_L2_ETHERNET_MCAST_FILTER_ADD_IFACES_ option. Those are added to
+	  this option at build time.
+
+	  The larger of that sum, NET_IF_MAX_IPV4_COUNT and
+	  NET_IF_MAX_IPV6_COUNT is used, as every network interface that has
+	  IPv4 or IPv6 can join groups.
 
 config NET_L2_ETHERNET_ACCEPT_MISMATCH_L3_L2_ADDR
 	bool "Accept mismatched L3 and L2 addresses"
@@ -91,6 +115,14 @@ config NET_VLAN_COUNT
 	  This is useful if you do not want to receive any other VLAN
 	  tagged frames than tag 0. This will save some memory as the
 	  VLAN virtual interface is not created in this case.
+
+config NET_L2_ETHERNET_MCAST_FILTER_ADD_IFACES_VLAN
+	int
+	default NET_VLAN_COUNT
+	depends on NET_VLAN
+	help
+	  Every VLAN interface has its multicast groups tracked for the
+	  Ethernet interface it is attached to.
 
 config NET_VLAN_TXRX_DEBUG
 	bool "Debug received and sent packets in VLAN"

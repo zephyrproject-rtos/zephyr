@@ -16,6 +16,7 @@
 #include <zephyr/types.h>
 #include <stdbool.h>
 #include <zephyr/sys/atomic.h>
+#include <zephyr/sys/slist.h>
 
 #include <zephyr/net/net_ip.h>
 #include <zephyr/net/net_pkt.h>
@@ -432,8 +433,8 @@ enum ethernet_if_types {
  * guarantee holds for them too. Source addresses and unicast destination
  * addresses are not tracked and are passed to the driver as they are.
  *
- * The number of multicast addresses an interface can track is limited, so
- * joining a group fails with -ENOMEM once the interface is out of room, and
+ * The number of multicast addresses that can be tracked is limited, so
+ * joining a group fails with -ENOMEM once the interfaces are out of room, and
  * unsetting a multicast address that was never set fails with -ENOENT.
  */
 struct ethernet_filter {
@@ -447,10 +448,11 @@ struct ethernet_filter {
 
 /** @cond INTERNAL_HIDDEN */
 
-/* How many L2 multicast addresses one interface can track. The build system
- * sums up what the subsystems asked for and gives the result here, the
- * Kconfig value is only the floor and is used if the header is compiled
- * outside of a Zephyr build.
+/* How many L2 multicast addresses there are for each network interface. The
+ * build system sums up what the subsystems asked for and gives the result
+ * here, the Kconfig value is only the floor and is used if the header is
+ * compiled outside of a Zephyr build. An interface can track more of them
+ * than this, as it uses the ones that the other interfaces have left.
  */
 #ifndef NET_ETH_MCAST_FILTER_COUNT
 #define NET_ETH_MCAST_FILTER_COUNT CONFIG_NET_L2_ETHERNET_MCAST_FILTER_COUNT
@@ -476,15 +478,13 @@ struct net_eth_mcast_addr {
 	/** Multicast MAC address */
 	struct net_eth_addr addr;
 
-	/** Reference counter. Used to track the multicast group joining and
-	 * leaving from the IP level and from the packet sockets.
-	 */
-	atomic_t atomic_ref;
+	/** @cond INTERNAL_HIDDEN */
+	/* Node in the L2 multicast addresses of the interface */
+	sys_snode_t node;
 
-	/** Is this address used or not */
-	uint8_t is_used : 1;
-
-	uint8_t _unused : 7;
+	/* Number of users that have joined the group */
+	unsigned int ref;
+	/** @endcond */
 };
 
 /** @cond INTERNAL_HIDDEN */
@@ -761,8 +761,11 @@ struct ethernet_context {
 #endif
 
 #if defined(NET_ETH_MCAST_FILTER_SUPPORTED)
-	/** L2 multicast addresses this interface listens to */
-	struct net_eth_mcast_addr mcast_addrs[NET_ETH_MCAST_FILTER_COUNT];
+	/** L2 multicast addresses this interface listens to, a list of
+	 * struct net_eth_mcast_addr
+	 */
+	sys_slist_t mcast_addrs;
+
 #endif
 
 	/** Is network carrier up */
@@ -1015,8 +1018,8 @@ typedef void (*net_eth_mcast_addr_cb_t)(struct net_if *iface,
  * @param iface Network interface
  * @param addr Multicast MAC address to join
  *
- * @return 0 if ok, -ENOMEM if the interface cannot track another address,
- * <0 for any other error
+ * @return 0 if ok, -ENOMEM if no more addresses can be tracked, <0 for any
+ * other error
  */
 int net_eth_mcast_addr_add(struct net_if *iface,
 			   const struct net_eth_addr *addr);
