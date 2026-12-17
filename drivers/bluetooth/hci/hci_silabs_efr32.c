@@ -54,6 +54,18 @@ struct efr_hci_data {
 /* FIXME: this function should come from the SiSDK headers! */
 int16_t BTLE_LL_SetMaxPower(int16_t power);
 
+/* Link layer configuration flag "Enable Advertisement Channel Info" (flag 0x00000008 of the
+ * HCI_VS_SiliconLabs_Configure command, set flags key). With it the Controller adds
+ * the primary advertising channel index of a received legacy advertising PDU as the last octet
+ * of Data, counted in Data_Length, in LE Advertising Report and LE Extended Advertising Report
+ * events.
+ */
+#define EFR_LL_FLAG_ADV_CHAN_INFO 0x00000008U
+
+/* The HCI device lists adv-report-chan-idx in its bt-hci-ext devicetree property */
+#define EFR_HCI_ADV_REPORT_CHAN_IDX \
+	(DT_INST_ENUM_HAS_VALUE(0, bt_hci_ext, adv_report_chan_idx) != 0)
+
 const struct {
 	uint32_t buffer_memory_size;
 } sli_bluetooth_common_default_config = {
@@ -140,9 +152,80 @@ static bool efr_hci_is_evt_discardable(const struct bt_hci_evt_hdr *hdr, const u
 	}
 }
 
+/* Move the channel index that the Controller adds to the reports of legacy advertising PDUs
+ * (EFR_LL_FLAG_ADV_CHAN_INFO) to where the adv-report-chan-idx HCI extension puts it: after
+ * RSSI in LE Advertising Report, after Data and not counted in Data_Length in LE Extended
+ * Advertising Report. The event length does not change.
+ */
+static void efr_hci_adv_report_chan_idx(uint8_t *params, size_t params_len)
+{
+	const struct bt_hci_evt_le_meta_event *meta_evt = (void *)params;
+	size_t off = sizeof(*meta_evt) + 1U;
+	uint8_t num_reports;
+
+	if (params_len < off) {
+		return;
+	}
+
+	num_reports = params[sizeof(*meta_evt)];
+
+	switch (meta_evt->subevent) {
+	case BT_HCI_EVT_LE_ADVERTISING_REPORT:
+		for (uint8_t i = 0U; i < num_reports; i++) {
+			struct bt_hci_evt_le_advertising_info *info = (void *)&params[off];
+			uint8_t chan_idx;
+
+			/* Data, channel index, RSSI */
+			if ((params_len - off) < sizeof(*info) ||
+			    info->length == 0U ||
+			    (params_len - off) < (sizeof(*info) + (size_t)info->length + 1U)) {
+				LOG_WRN("Advertising report without channel index");
+				return;
+			}
+
+			/* Data, RSSI, channel index */
+			chan_idx = info->data[info->length - 1U];
+			info->data[info->length - 1U] = info->data[info->length];
+			info->data[info->length] = chan_idx;
+			info->length--;
+
+			off += sizeof(*info) + (size_t)info->length + 2U;
+		}
+		break;
+	case BT_HCI_EVT_LE_EXT_ADVERTISING_REPORT:
+		for (uint8_t i = 0U; i < num_reports; i++) {
+			struct bt_hci_evt_le_ext_advertising_info *info = (void *)&params[off];
+			uint16_t evt_type;
+
+			if ((params_len - off) < sizeof(*info) ||
+			    (params_len - off) < (sizeof(*info) + (size_t)info->length)) {
+				return;
+			}
+
+			evt_type = sys_le16_to_cpu(info->evt_type);
+			if ((evt_type & BT_HCI_LE_ADV_EVT_TYPE_LEGACY) != 0U) {
+				if (info->length == 0U) {
+					LOG_WRN("Advertising report without channel index");
+					return;
+				}
+
+				/* The channel index stays in place, after Data */
+				info->length--;
+				off += 1U;
+			}
+
+			off += sizeof(*info) + (size_t)info->length;
+		}
+		break;
+	default:
+		break;
+	}
+}
+
 static struct net_buf *efr_hci_recv_evt(const uint8_t *data, const uint16_t len)
 {
 	struct net_buf *buf;
+	uint8_t *evt;
 	bool discardable;
 	size_t buf_tailroom;
 	const struct bt_hci_evt_hdr *hdr = (void *)data;
@@ -168,7 +251,12 @@ static struct net_buf *efr_hci_recv_evt(const uint8_t *data, const uint16_t len)
 		return NULL;
 	}
 
-	net_buf_add_mem(buf, data, len);
+	evt = net_buf_add_mem(buf, data, len);
+
+	if (EFR_HCI_ADV_REPORT_CHAN_IDX &&
+	    hdr->evt == BT_HCI_EVT_LE_META_EVENT) {
+		efr_hci_adv_report_chan_idx(&evt[sizeof(*hdr)], (size_t)len - sizeof(*hdr));
+	}
 
 	return buf;
 }
@@ -331,6 +419,10 @@ static int efr_hci_open(const struct device *dev)
 	}
 
 	efr_hci_set_tx_power(CONFIG_BT_CTLR_TX_PWR_ANTENNA);
+
+	if (EFR_HCI_ADV_REPORT_CHAN_IDX) {
+		sl_btctrl_set_config_flags(EFR_LL_FLAG_ADV_CHAN_INFO);
+	}
 
 	if (IS_ENABLED(CONFIG_BT_CHANNEL_SOUNDING)) {
 		/* The Controller takes the number of Channel Sounding antennas from RAIL, which
