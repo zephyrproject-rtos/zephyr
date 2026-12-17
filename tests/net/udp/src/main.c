@@ -48,10 +48,13 @@ LOG_MODULE_REGISTER(net_test, NET_LOG_LEVEL);
 #define NET_LOG_ENABLED 1
 #endif
 #include "net_private.h"
+#include "net_stats.h"
 
 static bool test_failed;
 static bool fail = true;
 static struct k_sem recv_lock;
+static K_SEM_DEFINE(rx_check_recv_lock, 0, UINT_MAX);
+static K_SEM_DEFINE(icmpv4_sent_lock, 0, UINT_MAX);
 static char payload[] = { 'f', 'o', 'o', 'b', 'a', 'r', '\0' };
 
 struct net_udp_context {
@@ -102,6 +105,10 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 	DBG("Data was sent successfully\n");
 
 	send_status = 0;
+
+	if (net_pkt_family(pkt) == NET_AF_INET && NET_IPV4_HDR(pkt)->proto == NET_IPPROTO_ICMP) {
+		k_sem_give(&icmpv4_sent_lock);
+	}
 
 	return 0;
 }
@@ -639,6 +646,272 @@ ZTEST(udp_fn_tests, test_udp)
 
 	zassert_true((net_udp_unregister(NULL) < 0), "Unregister udp failed");
 	zassert_false(test_failed, "udp tests failed");
+}
+
+#define RX_CHECK_PORT       4242
+#define RX_CHECK_OTHER_PORT 4243
+
+static const struct net_in_addr rx_check_my_addr = {{{192, 0, 2, 1}}};
+static const struct net_in_addr rx_check_my_addr2 = {{{192, 0, 2, 3}}};
+static const struct net_in_addr rx_check_peer_addr = {{{192, 0, 2, 9}}};
+static const struct net_in_addr rx_check_subnet_bcast = {{{192, 0, 2, 255}}};
+static const struct net_in_addr rx_check_bcast = {{{255, 255, 255, 255}}};
+static const struct net_in6_addr rx_check_my_addr6 = {
+	{{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x1}}};
+
+static enum net_verdict rx_check_recv(struct net_conn *conn, struct net_pkt *pkt,
+				      union net_ip_header *ip_hdr,
+				      union net_proto_header *proto_hdr, void *user_data)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(ip_hdr);
+	ARG_UNUSED(proto_hdr);
+	ARG_UNUSED(user_data);
+
+	net_pkt_unref(pkt);
+	k_sem_give(&rx_check_recv_lock);
+
+	return NET_OK;
+}
+
+static struct net_if *rx_check_setup(void)
+{
+	struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+
+	zassert_not_null(net_if_ipv4_addr_add(iface, &rx_check_my_addr, NET_ADDR_MANUAL, 0),
+			 "Cannot add the address");
+
+	/* The address has the default /24 netmask */
+	zassert_true(net_if_ipv4_is_addr_bcast(iface, &rx_check_subnet_bcast),
+		     "Not the subnet broadcast address");
+
+	return iface;
+}
+
+static void rx_check_teardown(struct net_if *iface)
+{
+	zassert_true(net_if_ipv4_addr_rm(iface, &rx_check_my_addr), "Cannot remove the address");
+}
+
+/* Make an IPv4 UDP datagram as if it came from the network or, with
+ * loopback set, from the loopback path.
+ */
+static struct net_pkt *rx_check_ipv4_pkt(struct net_if *iface, const struct net_in_addr *src,
+					 const struct net_in_addr *dst, uint16_t src_port,
+					 uint16_t dst_port, bool loopback)
+{
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_alloc_with_buffer(iface, 0, NET_AF_INET, NET_IPPROTO_UDP, K_SECONDS(1));
+	zassert_not_null(pkt, "Out of mem");
+
+	zassert_ok(net_ipv4_create(pkt, src, dst), "Cannot create the IPv4 header");
+	zassert_ok(net_udp_create(pkt, net_htons(src_port), net_htons(dst_port)),
+		   "Cannot create the UDP header");
+
+	net_pkt_cursor_init(pkt);
+	net_ipv4_finalize(pkt, NET_IPPROTO_UDP);
+	net_pkt_set_loopback(pkt, loopback);
+
+	return pkt;
+}
+
+/* Same as rx_check_ipv4_pkt(), for IPv6 */
+static struct net_pkt *rx_check_ipv6_pkt(struct net_if *iface, const struct net_in6_addr *src,
+					 const struct net_in6_addr *dst, uint16_t src_port,
+					 uint16_t dst_port, bool loopback)
+{
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_alloc_with_buffer(iface, 0, NET_AF_INET6, NET_IPPROTO_UDP, K_SECONDS(1));
+	zassert_not_null(pkt, "Out of mem");
+
+	zassert_ok(net_ipv6_create(pkt, src, dst), "Cannot create the IPv6 header");
+	zassert_ok(net_udp_create(pkt, net_htons(src_port), net_htons(dst_port)),
+		   "Cannot create the UDP header");
+
+	net_pkt_cursor_init(pkt);
+	net_ipv6_finalize(pkt, NET_IPPROTO_UDP);
+	net_pkt_set_loopback(pkt, loopback);
+
+	return pkt;
+}
+
+/* Put the datagram in the receive path and wait for the semaphore */
+static bool rx_check_input(struct net_pkt *pkt, struct k_sem *sem)
+{
+	int ret;
+
+	k_sem_reset(sem);
+
+	ret = net_recv_data(net_pkt_iface(pkt), pkt);
+	zassert_ok(ret, "Cannot receive the packet (%d)", ret);
+
+	return k_sem_take(sem, TIMEOUT) == 0;
+}
+
+/* Tell if the listener got the IPv4 datagram */
+static bool rx_check_ipv4_delivered(struct net_if *iface, const struct net_in_addr *src,
+				    const struct net_in_addr *dst, uint16_t src_port,
+				    uint16_t dst_port, bool loopback)
+{
+	return rx_check_input(rx_check_ipv4_pkt(iface, src, dst, src_port, dst_port, loopback),
+			      &rx_check_recv_lock);
+}
+
+/* Tell if the listener got the IPv6 datagram */
+static bool rx_check_ipv6_delivered(struct net_if *iface, const struct net_in6_addr *src,
+				    const struct net_in6_addr *dst, uint16_t src_port,
+				    uint16_t dst_port, bool loopback)
+{
+	return rx_check_input(rx_check_ipv6_pkt(iface, src, dst, src_port, dst_port, loopback),
+			      &rx_check_recv_lock);
+}
+
+/* Tell if a datagram from a peer caused an ICMP error */
+static bool rx_check_icmp_error(struct net_if *iface, const struct net_in_addr *dst)
+{
+	return rx_check_input(rx_check_ipv4_pkt(iface, &rx_check_peer_addr, dst,
+						RX_CHECK_OTHER_PORT, RX_CHECK_PORT, false),
+			      &icmpv4_sent_lock);
+}
+
+/* A datagram with a broadcast source is dropped. The ports differ, so only
+ * the IPv4 input checks can drop it.
+ */
+ZTEST(udp_fn_tests, test_udp_ipv4_bcast_src_dropped)
+{
+	struct net_if *iface = rx_check_setup();
+	struct net_conn_handle *handle;
+	int ret;
+
+	ret = net_udp_register(NET_AF_INET, NULL, NULL, 0, RX_CHECK_PORT, NULL, rx_check_recv, NULL,
+			       &handle);
+	zassert_ok(ret, "Cannot register the listener (%d)", ret);
+
+	zexpect_true(rx_check_ipv4_delivered(iface, &rx_check_peer_addr, &rx_check_my_addr,
+					     RX_CHECK_OTHER_PORT, RX_CHECK_PORT, false),
+		     "Datagram from a peer not delivered");
+
+	zexpect_false(rx_check_ipv4_delivered(iface, &rx_check_bcast, &rx_check_my_addr,
+					      RX_CHECK_OTHER_PORT, RX_CHECK_PORT, false),
+		      "Datagram from the broadcast address delivered");
+	zexpect_false(rx_check_ipv4_delivered(iface, &rx_check_subnet_bcast, &rx_check_my_addr,
+					      RX_CHECK_OTHER_PORT, RX_CHECK_PORT, false),
+		      "Datagram from the subnet broadcast address delivered");
+	zexpect_false(rx_check_ipv4_delivered(iface, &rx_check_bcast, &rx_check_my_addr,
+					      RX_CHECK_OTHER_PORT, RX_CHECK_PORT, true),
+		      "Looped back datagram from the broadcast address delivered");
+	zexpect_false(rx_check_ipv4_delivered(iface, &rx_check_subnet_bcast, &rx_check_my_addr,
+					      RX_CHECK_OTHER_PORT, RX_CHECK_PORT, true),
+		      "Looped back datagram from the subnet broadcast address delivered");
+
+	zassert_ok(net_udp_unregister(handle), "Cannot unregister the listener");
+	rx_check_teardown(iface);
+}
+
+/* A datagram with equal source and destination ports is dropped when its
+ * source is the destination or another of our addresses. A packet from the
+ * network with one of our addresses as its source is dropped before, by the
+ * IP input, so these datagrams come from the loopback path.
+ */
+ZTEST(udp_fn_tests, test_udp_ipv4_same_port_own_src)
+{
+	struct net_if *iface = rx_check_setup();
+	struct net_conn_handle *handle;
+	int ret;
+
+	zassert_not_null(net_if_ipv4_addr_add(iface, &rx_check_my_addr2, NET_ADDR_MANUAL, 0),
+			 "Cannot add the second address");
+
+	ret = net_udp_register(NET_AF_INET, NULL, NULL, 0, RX_CHECK_PORT, NULL, rx_check_recv, NULL,
+			       &handle);
+	zassert_ok(ret, "Cannot register the listener (%d)", ret);
+
+	zexpect_true(rx_check_ipv4_delivered(iface, &rx_check_peer_addr, &rx_check_my_addr,
+					     RX_CHECK_PORT, RX_CHECK_PORT, false),
+		     "Datagram from a peer with equal ports not delivered");
+	zexpect_true(rx_check_ipv4_delivered(iface, &rx_check_my_addr2, &rx_check_my_addr,
+					     RX_CHECK_OTHER_PORT, RX_CHECK_PORT, true),
+		     "Datagram from our other address with other ports not delivered");
+
+	zexpect_false(rx_check_ipv4_delivered(iface, &rx_check_my_addr2, &rx_check_my_addr,
+					      RX_CHECK_PORT, RX_CHECK_PORT, true),
+		      "Datagram from our other address with equal ports delivered");
+	zexpect_false(rx_check_ipv4_delivered(iface, &rx_check_my_addr, &rx_check_my_addr,
+					      RX_CHECK_PORT, RX_CHECK_PORT, true),
+		      "Datagram to its own address and port delivered");
+
+	zassert_ok(net_udp_unregister(handle), "Cannot unregister the listener");
+	zassert_true(net_if_ipv4_addr_rm(iface, &rx_check_my_addr2),
+		     "Cannot remove the second address");
+	rx_check_teardown(iface);
+}
+
+/* Same as test_udp_ipv4_same_port_own_src() for IPv6, with the destination
+ * address as the source
+ */
+ZTEST(udp_fn_tests, test_udp_ipv6_same_port_own_src)
+{
+	struct net_if *iface = net_if_get_first_by_type(&NET_L2_GET_NAME(DUMMY));
+	struct net_conn_handle *handle;
+	int ret;
+
+	zassert_not_null(net_if_ipv6_addr_add(iface, &rx_check_my_addr6, NET_ADDR_MANUAL, 0),
+			 "Cannot add the address");
+
+	ret = net_udp_register(NET_AF_INET6, NULL, NULL, 0, RX_CHECK_PORT, NULL, rx_check_recv,
+			       NULL, &handle);
+	zassert_ok(ret, "Cannot register the listener (%d)", ret);
+
+	zexpect_true(rx_check_ipv6_delivered(iface, &rx_check_my_addr6, &rx_check_my_addr6,
+					     RX_CHECK_OTHER_PORT, RX_CHECK_PORT, true),
+		     "Datagram to our address and other port not delivered");
+	zexpect_false(rx_check_ipv6_delivered(iface, &rx_check_my_addr6, &rx_check_my_addr6,
+					      RX_CHECK_PORT, RX_CHECK_PORT, true),
+		      "Datagram to its own address and port delivered");
+
+	zassert_ok(net_udp_unregister(handle), "Cannot unregister the listener");
+	zassert_true(net_if_ipv6_addr_rm(iface, &rx_check_my_addr6), "Cannot remove the address");
+}
+
+/* No ICMP error is sent about a datagram to the subnet broadcast address
+ * that no connection takes. The connection layer does not even try to send
+ * one: net_icmpv4_send_error() would refuse it and count it as an ICMP drop.
+ */
+ZTEST(udp_fn_tests, test_udp_ipv4_subnet_bcast_no_listener)
+{
+	struct net_if *iface = rx_check_setup();
+	net_stats_t icmp_drop;
+
+	zexpect_true(rx_check_icmp_error(iface, &rx_check_my_addr),
+		     "No ICMP error for a unicast datagram");
+
+	icmp_drop = GET_STAT(iface, icmp.drop);
+	zexpect_false(rx_check_icmp_error(iface, &rx_check_subnet_bcast),
+		      "ICMP error for a subnet broadcast datagram");
+	zexpect_equal(GET_STAT(iface, icmp.drop), icmp_drop,
+		      "ICMP error tried for a subnet broadcast datagram");
+
+	rx_check_teardown(iface);
+}
+
+/* The same for a datagram to 255.255.255.255 that no connection takes */
+ZTEST(udp_fn_tests, test_udp_ipv4_bcast_no_listener)
+{
+	struct net_if *iface = rx_check_setup();
+	net_stats_t icmp_drop;
+
+	zexpect_true(rx_check_icmp_error(iface, &rx_check_my_addr),
+		     "No ICMP error for a unicast datagram");
+
+	icmp_drop = GET_STAT(iface, icmp.drop);
+	zexpect_false(rx_check_icmp_error(iface, &rx_check_bcast),
+		      "ICMP error for a broadcast datagram");
+	zexpect_equal(GET_STAT(iface, icmp.drop), icmp_drop,
+		      "ICMP error tried for a broadcast datagram");
+
+	rx_check_teardown(iface);
 }
 
 #if defined(CONFIG_NET_UDP_OPTIONS)
