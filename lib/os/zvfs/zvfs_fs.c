@@ -464,6 +464,16 @@ static int fs_ioctl_vmeth(void *obj, unsigned int request, va_list args)
 		}
 		break;
 	}
+#ifdef CONFIG_FILE_SYSTEM_PAGE_LENDING
+	case ZFD_IOCTL_PAGE: {
+		off_t off = va_arg(args, off_t);
+		int create = va_arg(args, int);
+		void **page = va_arg(args, void **);
+
+		rc = fs_page(&ptr->file, off, create != 0, page);
+		break;
+	}
+#endif /* CONFIG_FILE_SYSTEM_PAGE_LENDING */
 	case ZFD_IOCTL_TRUNCATE: {
 		off_t length;
 

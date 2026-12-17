@@ -225,6 +225,7 @@ config ZVFS_PAGE_CACHE
 	select MEM_WRITE_FAULT_HOOK
 	select ZVFS_MMAP_DIRTY_TRACK
 	select MEM_BUS_FAULT_HOOK if SIGNAL_FAULT
+	select FILE_SYSTEM_PAGE_LENDING if FILE_SYSTEM
 	help
 	  The mappings of a file share its pages: a page is read once into a
 	  page frame of its own and mapped into every mapping of it, in every

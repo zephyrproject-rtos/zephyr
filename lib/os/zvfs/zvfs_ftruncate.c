@@ -26,12 +26,25 @@ static inline int zvfs_ftruncate_wrap(struct fd_entry *entry, int cmd, ...)
 int z_impl_zvfs_ftruncate(int fd, off_t length)
 {
 	struct fd_entry *entry = zvfs_fd_entry_get(fd);
+	struct zvfs_stat st;
+	bool lent;
+	int res;
 
 	if (entry == NULL) {
 		return -1;
 	}
 
-	if (zvfs_ftruncate_wrap(entry, ZFD_IOCTL_TRUNCATE, length) < 0) {
+	/* a file system's pages lent to mappings come back before it cuts them */
+	lent = IS_ENABLED(CONFIG_FILE_SYSTEM_PAGE_LENDING) && (length >= 0) &&
+	       (zvfs_ftruncate_wrap(entry, ZFD_IOCTL_STAT, &st) == 0);
+	if (lent) {
+		z_zvfs_mmap_truncate_begin(st.dev, st.ino, (size_t)length);
+	}
+	res = zvfs_ftruncate_wrap(entry, ZFD_IOCTL_TRUNCATE, length);
+	if (lent) {
+		z_zvfs_mmap_truncate_end();
+	}
+	if (res < 0) {
 		return -1;
 	}
 	if (length >= 0) {

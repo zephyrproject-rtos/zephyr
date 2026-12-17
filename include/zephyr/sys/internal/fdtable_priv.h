@@ -307,6 +307,26 @@ static inline void z_zvfs_mmap_resize(const void *obj, size_t size)
 }
 #endif /* CONFIG_MEM_BUS_FAULT_HOOK */
 
+#ifdef CONFIG_FILE_SYSTEM_PAGE_LENDING
+/*
+ * The file of @a dev and @a ino is about to be cut to @a size: the pages its file system lent
+ * past it come back first. The mappings stay locked until z_zvfs_mmap_truncate_end().
+ */
+void z_zvfs_mmap_truncate_begin(uint32_t dev, uint64_t ino, size_t size);
+void z_zvfs_mmap_truncate_end(void);
+#else
+static inline void z_zvfs_mmap_truncate_begin(uint32_t dev, uint64_t ino, size_t size)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(ino);
+	ARG_UNUSED(size);
+}
+
+static inline void z_zvfs_mmap_truncate_end(void)
+{
+}
+#endif /* CONFIG_FILE_SYSTEM_PAGE_LENDING */
+
 /**
  * @brief Set the file offset of an open file description.
  *

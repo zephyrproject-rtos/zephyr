@@ -443,6 +443,11 @@ enum {
 	/** Set the access and modification times: (const struct timespec times[2]) */
 	ZFD_IOCTL_UTIME,
 	ZFD_IOCTL_MMAP,
+	/**
+	 * The file system's page that holds a byte of the file:
+	 * (off_t off, int create, void **page)
+	 */
+	ZFD_IOCTL_PAGE,
 	/** Statistics of the file system that holds the object: (struct zvfs_statvfs *buf) */
 	ZFD_IOCTL_STATVFS,
 	/** Read the next directory entry: (struct zvfs_dirent *ent); 1 at the end */

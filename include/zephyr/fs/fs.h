@@ -14,11 +14,13 @@
 #ifndef ZEPHYR_INCLUDE_FS_FS_H_
 #define ZEPHYR_INCLUDE_FS_FS_H_
 
+#include <errno.h>
 #include <sys/types.h>
 #include <time.h>
 
 #include <zephyr/sys/dlist.h>
 #include <zephyr/fs/fs_interface.h>
+#include <zephyr/toolchain.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -518,6 +520,40 @@ off_t fs_tell(struct fs_file_t *zfp);
  * @retval <0 an other negative errno code on error.
  */
 int fs_truncate(struct fs_file_t *zfp, off_t length);
+
+#if defined(CONFIG_FILE_SYSTEM_PAGE_LENDING) || defined(__DOXYGEN__)
+/**
+ * @brief The file system's own page that holds a byte of an open file
+ *
+ * For a cache of mapped files to map in place. The page stays the file's
+ * while the file is open and at least @p off + 1 bytes long.
+ *
+ * @kconfig_dep{CONFIG_FILE_SYSTEM_PAGE_LENDING}
+ *
+ * @param zfp Pointer to the file object
+ * @param off Offset in the file, a multiple of the MMU page size
+ * @param create Allocate a page of zeros where the file has a hole
+ * @param page The page's address
+ *
+ * @retval 0 on success;
+ * @retval -EBADF when invoked on zfp that represents unopened/closed file;
+ * @retval -ENOENT when the file has a hole at @p off and @p create is false;
+ * @retval -ENXIO when @p off is at or past the end of the file;
+ * @retval -ENOTSUP when the file system keeps no pages of its own;
+ * @retval <0 an other negative errno code on error.
+ */
+int fs_page(struct fs_file_t *zfp, off_t off, bool create, void **page);
+#else
+static inline int fs_page(struct fs_file_t *zfp, off_t off, bool create, void **page)
+{
+	ARG_UNUSED(zfp);
+	ARG_UNUSED(off);
+	ARG_UNUSED(create);
+	ARG_UNUSED(page);
+
+	return -ENOTSUP;
+}
+#endif /* CONFIG_FILE_SYSTEM_PAGE_LENDING */
 
 /**
  * @brief Flush cached write data buffers of an open file
