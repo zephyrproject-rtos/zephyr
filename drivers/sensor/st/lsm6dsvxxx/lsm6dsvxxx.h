@@ -22,6 +22,7 @@
 #include <zephyr/rtio/regmap.h>
 #include <zephyr/drivers/sensor_clock.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/sys/mpsc_lockfree.h>
 
 #define LSM6DSVXXX_ANY_INST_ON_BUS_STATUS_OKAY(bus) \
 	(DT_HAS_COMPAT_ON_BUS_STATUS_OKAY(st_lsm6dsv320x, bus) ||\
@@ -186,7 +187,21 @@ struct lsm6dsvxxx_ibi_payload {
 	uint8_t mlc_status;
 } __packed;
 
+/*
+ * Pending Sensor SQEs use their intrusive queue node. Only the active
+ * polling request owns a receive buffer and a private bus SQE chain.
+ */
+struct lsm6dsvxxx_polling {
+	struct k_spinlock lock;
+	struct mpsc queue;
+	struct rtio_iodev_sqe *active;
+	bool driving;
+	bool done;
+	int result;
+};
+
 struct lsm6dsvxxx_data {
+	struct lsm6dsvxxx_polling polling;
 	const struct device *dev;
 	int16_t acc[3];
 	uint32_t acc_gain;
