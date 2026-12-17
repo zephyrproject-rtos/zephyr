@@ -369,6 +369,21 @@ config PTP_PEER_DELAY_MAX_NS
 	  update meanLinkDelay. Adjust this sanity threshold to the expected network
 	  topology and PTP profile; it is not a clock-accuracy requirement.
 
+config PTP_MEAN_DELAY_MAX_NS
+	int "Maximum accepted E2E path delay in nanoseconds"
+	default 10000000
+	range 1 1000000000
+	help
+	  Maximum absolute value of an E2E delay sample (Delay_Req and Delay_Resp)
+	  accepted as a valid measurement. Samples outside this range are treated as
+	  invalid timestamp data and do not update meanDelay. A timestamp with an
+	  error of one second gives a sample of about 0.5 s, which would make the
+	  next Sync messages outliers and then step a locked clock. If every sample
+	  is outside this range, the clock does not synchronize: set it above the
+	  largest expected path delay, including the latency of software
+	  timestamping. Adjust this sanity threshold to the expected network
+	  topology and PTP profile; it is not a clock-accuracy requirement.
+
 config PTP_SERVO_STEP_THRESHOLD_MS
 	int "Offset above which the clock is stepped, in milliseconds"
 	default 1000

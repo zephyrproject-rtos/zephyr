@@ -970,8 +970,9 @@ void ptp_clock_delay(uint64_t egress, uint64_t ingress)
 		 (int64_t)(ptp_clk.timestamp.t4 - ptp_clk.timestamp.t1)) /
 		2LL;
 
-	if (llabs(delay) > (int64_t)NSEC_PER_SEC) {
-		LOG_WRN("Ignoring unrealistic delay sample: %lldns", delay);
+	if (llabs(delay) > (int64_t)CONFIG_PTP_MEAN_DELAY_MAX_NS) {
+		LOG_WRN_RATELIMIT("Ignoring unrealistic delay sample: %lldns (limit %dns)", delay,
+				  CONFIG_PTP_MEAN_DELAY_MAX_NS);
 		return;
 	}
 
