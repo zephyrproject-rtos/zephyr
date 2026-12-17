@@ -1451,6 +1451,11 @@ Bluetooth HCI
   :kconfig:option:`CONFIG_ESP32_BT_LE_ACL_BUF_COUNT` and
   :kconfig:option:`CONFIG_ESP32_BT_LE_HCI_EVT_HI_BUF_COUNT`.
 
+* The common binding of Bluetooth HCI devices, :zephyr_file:`dts/bindings/bluetooth/bt-hci.yaml`,
+  now declares the ``bt-hci`` device class, so the device class check
+  (:kconfig:option:`CONFIG_DEVICE_DT_CLASS_CHECK`) applies to Bluetooth HCI drivers. The binding of
+  an out-of-tree HCI driver has to include ``bt-hci.yaml`` or declare the class itself.
+
 Bluetooth Host
 ==============
 
