@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP MCX Module Reset and Clock Control (MRCC).
+
+  Each specifier has one cell. For an "ip" clock with gate control,
+  MRCC_CLK_GATE encodes the gate register byte offset and bit.
+  MRCC_CLK_IP additionally encodes a peripheral type and zero-based
+  instance for rate queries. Use MRCC_CLK_RATE for a rate query
+  without gate control, such as the MRCC clock supplied to LPTMR
+  or the comparator's additional round-robin clock. For singleton
+  clocks, use instance zero. Gate operations on a rate-only
+  specifier are not supported.
+  The optional "source" specifier encodes the MRCC selector
+  and divider register byte offsets for the same peripheral, the raw mux
+  value, and the division factor. The consumer applies it through
+  clock_control_configure(). Only one consumer may configure a given
+  peripheral clock.
+
+  Pass MRCC_NO_SEL with a mux value of zero to leave the mux unchanged,
+  or MRCC_NO_DIV with a division factor of zero to leave the divider
+  unchanged. When programming the divider, use a factor from 1 through 16.
+  Use the hardware mux value defined for the selected register. The driver
+  trusts the register offsets and values provided by devicetree.
+  Omit "source" when neither the mux nor the divider needs configuration.
+
+  For example, using the macros from nxp_mrcc_clock.h:
+    clocks = <&mrcc MRCC_CLK_IP(0x70, 8, MRCC_PERIPH_LPUART, 0)>,
+             <&mrcc MRCC_CLK_CFG(0x120, 2, 0x124, 1)>;
+    clock-names = "ip", "source";
+
+compatible: "nxp,mcx-mrcc"
+
+include: [base.yaml, clock-controller.yaml]
+
+properties:
+  reg:
+    required: true
+
+  "#clock-cells":
+    const: 1
+
+clock-cells:
+  - name

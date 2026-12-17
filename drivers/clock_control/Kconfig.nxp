@@ -58,6 +58,13 @@ config CLOCK_CONTROL_MCUX_SYSCON
 	help
 	  Enable support for mcux clock driver.
 
+config CLOCK_CONTROL_NXP_MRCC
+	bool "NXP MRCC clock driver"
+	default y
+	depends on DT_HAS_NXP_MCX_MRCC_ENABLED
+	help
+	  Enable MCXC4X PORT and LPUART clock gates and LPUART source selection.
+
 config CLOCK_CONTROL_NXP_MC_CGM
 	bool "NXP MC_CGM clock driver"
 	default y
