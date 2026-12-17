@@ -211,8 +211,8 @@ Security Considerations
    algorithm of the context (:rfc:`8613#section-7.2.1`). The uoscore library enforces this
    limit. Once it is reached, requests for the context are rejected with 4.01
    (Unauthorized), and notifications to its observers are dropped rather than sent
-   unprotected. The context stays until the application removes it and installs a new
-   one.
+   unprotected. A context added with :c:func:`coap_oscore_context_add` stays until the
+   application removes it and installs a new one.
 
 2. **Master secret protection**: Master secrets must be stored securely (e.g., in
    secure storage or derived from EDHOC).
