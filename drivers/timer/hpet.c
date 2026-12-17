@@ -255,6 +255,7 @@ static inline void hpet_int_sts_set(uint32_t val)
  */
 #define TIMER_CORE_BACKEND_COMPARE_EXACT
 #define TIMER_CORE_COUNTER_WIDTH 64
+#define TIMER_CORE_HAVE_NO_TIMEOUT
 #if defined(CONFIG_SMP) && defined(CONFIG_QEMU_TARGET)
 #define TIMER_CORE_COUNTER_NONMONOTONIC
 #endif
@@ -267,6 +268,25 @@ static inline uint64_t timer_driver_cycle_get(void)
 static inline void timer_driver_set_compare(uint64_t cycles)
 {
 	hpet_timer_comparator_set(cycles);
+}
+
+static void timer_driver_no_timeout(void)
+{
+	/* Nothing pending: park the comparator where it cannot match, in one
+	 * register write. The counter keeps running, which is what this hook
+	 * requires.
+	 *
+	 * QEMU's HPET model converts the distance to the target into nanoseconds
+	 * in a signed 64-bit value, so an extreme target overflows and the timer
+	 * fires immediately and forever. Cap the distance there. 2^48 cycles is
+	 * over three hundred days at 10 MHz, and stays overflow-free for any
+	 * counter period up to tens of microseconds.
+	 */
+	if (IS_ENABLED(CONFIG_QEMU_TARGET)) {
+		hpet_timer_comparator_set(hpet_counter_get() + BIT64(48));
+	} else {
+		hpet_timer_comparator_set(UINT64_MAX);
+	}
 }
 
 #include "system_timer_generic.h"
@@ -314,31 +334,6 @@ void smp_timer_init(void)
 	 * configured to deliver interrupts to every CPU, so there's
 	 * nothing to do at initialization on auxiliary CPUs.
 	 */
-}
-
-void sys_clock_no_timeout(void)
-{
-	__ASSERT(sys_clock_is_locked(), "system clock lock not held");
-
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
-		return;
-	}
-
-	/* Nothing pending: park the comparator where it cannot match, in one
-	 * register write. The counter keeps running, which is what this hook
-	 * requires.
-	 *
-	 * QEMU's HPET model converts the distance to the target into nanoseconds
-	 * in a signed 64-bit value, so an extreme target overflows and the timer
-	 * fires immediately and forever. Cap the distance there. 2^48 cycles is
-	 * over three hundred days at 10 MHz, and stays overflow-free for any
-	 * counter period up to tens of microseconds.
-	 */
-	if (IS_ENABLED(CONFIG_QEMU_TARGET)) {
-		hpet_timer_comparator_set(hpet_counter_get() + BIT64(48));
-	} else {
-		hpet_timer_comparator_set(UINT64_MAX);
-	}
 }
 
 void sys_clock_idle_enter(uint32_t ticks)

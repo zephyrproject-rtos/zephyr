@@ -45,7 +45,6 @@ LOG_MODULE_REGISTER(ifx_cat1_lp_timer, CONFIG_KERNEL_LOG_LEVEL);
 
 cyhal_lptimer_t lptimer_obj;
 
-/* Set while sys_clock_no_timeout() holds the match interrupt masked. */
 static bool lptimer_event_masked;
 
 static void lptimer_event_set(bool enable)
@@ -65,6 +64,7 @@ static void lptimer_event_set(bool enable)
  * and nothing here needs to scale.
  */
 #define TIMER_CORE_BACKEND_COMPARE_EXACT
+#define TIMER_CORE_HAVE_NO_TIMEOUT
 
 BUILD_ASSERT(LPTIMER_FREQ == CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC,
 	     "the lp-timer counts clk_lf, so CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC must be "
@@ -84,6 +84,15 @@ static inline void timer_driver_set_compare(uint32_t cycles)
 	cyhal_lptimer_set_match(&lptimer_obj, cycles);
 }
 
+static void timer_driver_no_timeout(void)
+{
+	/* Keep the counter running for the cycle getters. The next arm
+	 * reenables the match interrupt.
+	 */
+	lptimer_event_masked = true;
+	lptimer_event_set(false);
+}
+
 #include "system_timer_generic.h"
 
 static void lptimer_interrupt_handler(void *handler_arg, cyhal_lptimer_event_t event)
@@ -92,23 +101,6 @@ static void lptimer_interrupt_handler(void *handler_arg, cyhal_lptimer_event_t e
 	CY_UNUSED_PARAMETER(event);
 
 	timer_core_announce();
-}
-
-void sys_clock_no_timeout(void)
-{
-	if (!IS_ENABLED(CONFIG_TICKLESS_KERNEL)) {
-		/* On a ticking kernel this interrupt drives the tick, and
-		 * nothing would unmask it again.
-		 */
-		return;
-	}
-
-	/* No announcement is wanted, so mask the match interrupt. The counter
-	 * keeps running, which is what sys_clock_cycle_get_32() reads, and the
-	 * next arming unmasks it.
-	 */
-	lptimer_event_masked = true;
-	lptimer_event_set(false);
 }
 
 static int sys_clock_driver_init(void)
@@ -150,7 +142,7 @@ static int sys_clock_driver_init(void)
 	}
 
 	/* Unmask the match interrupt once here rather than on every arming.
-	 * Only sys_clock_no_timeout() masks it again.
+	 * Only timer_driver_no_timeout() masks it again.
 	 */
 	lptimer_event_set(true);
 
