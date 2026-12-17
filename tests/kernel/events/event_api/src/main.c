@@ -110,9 +110,9 @@ ZTEST(events_api, test_k_event_init)
 	 * useful check is to verify that the waitq is empty.
 	 */
 
-
-	thread = z_waitq_head(&event.wait_q);
-
+	Z_SCHED_SPINLOCK {
+		thread = z_waitq_head_locked(&event.wait_q);
+	};
 	zassert_is_null(thread, NULL);
 	zassert_true(event.events == 0);
 }
