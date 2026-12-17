@@ -42,6 +42,8 @@ struct ps2_xec_config {
 struct ps2_xec_data {
 	ps2_callback_t callback_isr;
 	struct k_sem tx_lock;
+	/* set by ps2_disable_callback(), cleared by ps2_enable_callback() */
+	bool inhibited;
 };
 
 static int ps2_xec_configure(const struct device *dev, ps2_callback_t callback_isr)
@@ -57,6 +59,7 @@ static int ps2_xec_configure(const struct device *dev, ps2_callback_t callback_i
 	}
 
 	data->callback_isr = callback_isr;
+	data->inhibited = false;
 
 	/* In case the self test for a PS2 device already finished and
 	 * set the SOURCE bit to 1 we clear it before enabling the
@@ -142,6 +145,7 @@ static int ps2_xec_inhibit_interface(const struct device *dev)
 		return -EACCES;
 	}
 
+	data->inhibited = true;
 	regs->CTRL = 0x00;
 	regs->STATUS = MCHP_PS2_STATUS_RW1C_MASK;
 	soc_ecia_girq_status_clear(config->girq_id, config->girq_bit);
@@ -159,6 +163,7 @@ static int ps2_xec_enable_interface(const struct device *dev)
 	struct ps2_regs *const regs = config->regs;
 
 	soc_ecia_girq_status_clear(config->girq_id, config->girq_bit);
+	data->inhibited = false;
 	regs->CTRL = MCHP_PS2_CTRL_EN;
 
 	k_sem_give(&data->tx_lock);
@@ -170,6 +175,7 @@ static int ps2_xec_enable_interface(const struct device *dev)
 static int ps2_xec_pm_action(const struct device *dev, enum pm_device_action action)
 {
 	const struct ps2_xec_config *const devcfg = dev->config;
+	struct ps2_xec_data *const data = dev->data;
 	struct ps2_regs *const regs = devcfg->regs;
 	int ret = 0;
 
@@ -192,7 +198,9 @@ static int ps2_xec_pm_action(const struct device *dev, enum pm_device_action act
 			soc_ecia_girq_status_clear(devcfg->girq_id_wk, devcfg->girq_bit_wk);
 		} else {
 			ret = pinctrl_apply_state(devcfg->pcfg, PINCTRL_STATE_DEFAULT);
-			regs->CTRL |= MCHP_PS2_CTRL_EN;
+			if (!data->inhibited) {
+				regs->CTRL |= MCHP_PS2_CTRL_EN;
+			}
 		}
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
@@ -269,9 +277,10 @@ static void ps2_xec_isr(const struct device *dev)
 	}
 
 	/* The control register reverts to RX automatically after
-	 * transmitting the data
+	 * transmitting the data. Keep the channel inhibited while
+	 * callbacks are disabled.
 	 */
-	regs->CTRL = MCHP_PS2_CTRL_EN;
+	regs->CTRL = data->inhibited ? 0x00 : MCHP_PS2_CTRL_EN;
 }
 
 static DEVICE_API(ps2, ps2_xec_driver_api) = {
