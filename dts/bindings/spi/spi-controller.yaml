@@ -62,3 +62,12 @@ properties:
     description: |
       The overrun character (ORC) is used when all bytes from the TX buffer
       are sent, but the transfer continues due to RX.
+
+# Child nodes without a binding of their own are still SPI devices. Allow
+# properties specific to the device, as its binding is not known.
+child-binding:
+  include:
+    - name: spi-device.yaml
+      property-blocklist:
+        - compatible
+  additional-properties: true
