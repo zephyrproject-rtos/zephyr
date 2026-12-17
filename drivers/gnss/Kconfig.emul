@@ -7,7 +7,7 @@ config GNSS_EMUL
 	depends on DT_HAS_ZEPHYR_GNSS_EMUL_ENABLED
 	depends on GNSS_REFERENCE_FRAME_WGS84
 	select TIMEOUT_64BIT
-	select POSIX_C_LANG_SUPPORT_R # gmtime_r()
+	select POSIX_C_LANG_SUPPORT_R if !STD_C23 # gmtime_r()
 	help
 	  Enable emulated GNSS driver.
 
