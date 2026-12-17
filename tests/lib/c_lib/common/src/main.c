@@ -217,7 +217,7 @@ ZTEST(libc_common, test_strlen)
 /**
  * @brief Test string compare function
  *
- * @see strcmp(), strncasecmp().
+ * @see strcmp(), strcasecmp(), strncasecmp().
  *
  */
 ZTEST(libc_common, test_strcmp)
@@ -228,6 +228,12 @@ ZTEST(libc_common, test_strcmp)
 	zassert_true((strcmp(buffer, "fffff") < 0), "strcmp less ...");
 	zassert_str_equal(buffer, "eeeee", "strcmp equal ...");
 	zassert_true((strcmp(buffer, "ddddd") > 0), "strcmp greater ...");
+
+	zassert_true((strcasecmp(buffer, "FFFFF") < 0), "strcasecmp less ...");
+	zassert_true((strcasecmp(buffer, "DDDDD") > 0), "strcasecmp greater ...");
+	zassert_true((strcasecmp(buffer, "EEEEE") == 0), "strcasecmp equal ...");
+	zassert_true((strcasecmp(buffer, "EEEEEE") < 0), "strcasecmp shorter ...");
+	zassert_true((strcasecmp(buffer, "EEEE") > 0), "strcasecmp longer ...");
 
 	zassert_true((strncasecmp(buffer, "FFFFF", 3) < 0), "strncasecmp less ...");
 	zassert_true((strncasecmp(buffer, "DDDDD", 3) > 0), "strncasecmp equal ...");

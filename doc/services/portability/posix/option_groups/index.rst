@@ -111,7 +111,7 @@ Enable this option group with :kconfig:option:`CONFIG_POSIX_C_LIB_EXT`.
     optopt, yes
     stpcpy(),
     stpncpy(),
-    strcasecmp(),
+    strcasecmp(), yes
     strdup(),
     strfmon(),
     strncasecmp(), yes

@@ -11,5 +11,7 @@ zephyr_library_sources(
   fnmatch.c
   getentropy.c
   getopt_shim.c
+  strcasecmp.c
+  strncasecmp.c
   strnlen.c
 )
