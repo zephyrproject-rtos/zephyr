@@ -630,6 +630,14 @@ static int netmidi2_dispatch_cmdpkt(struct netmidi2_ep *ep,
 			return -1;
 		}
 
+		/* Accept only the invitation that the Invitation Reply asked for */
+		if ((ep->auth_type == NETMIDI2_AUTH_USER_PASSWORD) !=
+		    (cmd_code == COMMAND_INVITATION_WITH_USER_AUTH)) {
+			netmidi2_send_invitation_reply(session, AUTH_STATE_INCORRECT_DIGEST);
+			SESS_LOG_WRN(session, "Invitation for another authentication type");
+			return -1;
+		}
+
 		if (!netmidi2_auth_session(session, rx, payload_len)) {
 			SESS_LOG_WRN(session, "Invalid auth digest");
 			netmidi2_send_invitation_reply(session, AUTH_STATE_INCORRECT_DIGEST);
