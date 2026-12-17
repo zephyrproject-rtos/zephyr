@@ -1328,7 +1328,7 @@ static int wait(int sock, int timeout, int event)
 
 	if (ret == 1) {
 		if (fds.revents & ZSOCK_POLLNVAL) {
-			return -EBADF;
+			return -EINTR;
 		}
 
 		if (fds.revents & ZSOCK_POLLERR) {

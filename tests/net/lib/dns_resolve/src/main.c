@@ -1574,8 +1574,7 @@ static void check_forwarded_only_query(struct dns_resolve_context *ctx, int serv
 			       dns_result_record_cb, &observed, DNS_TIMEOUT);
 	zassert_equal(ret, 0, "MX query rejected with a forwarding callback (%d)", ret);
 
-	k_yield();
-	zassert_equal(send_count, 1U, "Expected a query to the first server only");
+	wait_for_send_count(1U);
 
 	/* The resolver cannot parse the answer to this type: the forwarded
 	 * reply ends the query, with an answer record or without (NXDOMAIN).
