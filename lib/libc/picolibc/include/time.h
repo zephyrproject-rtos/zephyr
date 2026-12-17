@@ -29,4 +29,10 @@ typedef __pid_t pid_t;
 
 #include_next <time.h>
 
+/* ISO C23 declares these, which older picolibc declares only for POSIX */
+#if defined(__STDC_VERSION__) && (__STDC_VERSION__ > 201710L)
+struct tm *gmtime_r(const time_t *restrict timer, struct tm *restrict result);
+struct tm *localtime_r(const time_t *restrict timer, struct tm *restrict result);
+#endif
+
 #endif /* ZEPHYR_LIB_LIBC_PICOLIBC_INCLUDE_TIME_H_ */
