@@ -171,19 +171,17 @@ ZTEST(threads_scheduling_1cpu, test_priority_preemptible_wait_prio)
 	k_thread_priority_set(k_current_get(), old_prio);
 }
 
-extern void idle(void *p1, void *p2, void *p3);
-
 /**
  * @brief Verify thread priority validation accepts/rejects the right values.
  *
  * @details
  * The kernel's priority-validity check must accept legal application priorities
- * (and the idle priority only for the idle entry) and reject out-of-range
- * values. The test runs a table of priority/entry combinations through both
+ * (and the idle priority only for idle threads) and reject out-of-range
+ * values. The test runs a table of priority/options combinations through both
  * validity checks and confirms each expected accept/reject result.
  *
  * Test steps:
- * - Iterate a table of {priority, entry, expected-valid} cases.
+ * - Iterate a table of {priority, options, expected-valid} cases.
  * - For each, check the internal validity predicate and the Z_VALID_PRIO macro.
  *
  * Expected result:
@@ -195,25 +193,25 @@ ZTEST(threads_scheduling, test_bad_priorities)
 {
 	struct prio_test {
 		int prio;
-		void *entry;
+		uint32_t options;
 		bool result;
 	} testcases[] = {
-		{ K_IDLE_PRIO, idle, true },
-		{ K_IDLE_PRIO, NULL, false },
-		{ K_HIGHEST_APPLICATION_THREAD_PRIO - 1, NULL, false },
-		{ K_LOWEST_APPLICATION_THREAD_PRIO + 1, NULL, false },
-		{ K_HIGHEST_APPLICATION_THREAD_PRIO, NULL, true },
-		{ K_LOWEST_APPLICATION_THREAD_PRIO, NULL, true },
-		{ CONFIG_MAIN_THREAD_PRIORITY, NULL, true }
+		{ K_IDLE_PRIO, K_IDLE_THREAD, true },
+		{ K_IDLE_PRIO, 0U, false },
+		{ K_HIGHEST_APPLICATION_THREAD_PRIO - 1, 0U, false },
+		{ K_LOWEST_APPLICATION_THREAD_PRIO + 1, 0U, false },
+		{ K_HIGHEST_APPLICATION_THREAD_PRIO, 0U, true },
+		{ K_LOWEST_APPLICATION_THREAD_PRIO, 0U, true },
+		{ CONFIG_MAIN_THREAD_PRIORITY, 0U, true }
 	};
 
 	for (int i = 0; i < ARRAY_SIZE(testcases); i++) {
 		zassert_equal(_is_valid_prio(testcases[i].prio,
-					     testcases[i].entry),
+					     testcases[i].options),
 			      testcases[i].result, "failed check %d", i);
 		/* XXX why are these even separate APIs? */
 		zassert_equal(Z_VALID_PRIO(testcases[i].prio,
-					   testcases[i].entry),
+					   testcases[i].options),
 			      testcases[i].result, "failed check %d", i);
 	}
 }

@@ -780,20 +780,19 @@ static inline void init_thread_name(struct k_thread *thread, const char *name)
 }
 
 /* Set the thread's initial SMP CPU affinity mask. */
-static inline void init_thread_cpu_mask(struct k_thread *thread, k_thread_entry_t entry)
+static inline void init_thread_cpu_mask(struct k_thread *thread)
 {
 #ifdef CONFIG_SCHED_CPU_MASK
 	if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_PIN_ONLY)) {
 		thread->base.cpu_mask = 1; /* must specify only one cpu */
 	} else if (IS_ENABLED(CONFIG_SCHED_CPU_MASK_DEFAULT_SINGLE_CPU) &&
-		   !z_is_idle_thread_entry(entry)) {
+		   !z_is_idle_thread_object(thread)) {
 		thread->base.cpu_mask = BIT(0); /* default to logical cpu 0 */
 	} else {
 		thread->base.cpu_mask = -1; /* allow all cpus */
 	}
 #else
 	ARG_UNUSED(thread);
-	ARG_UNUSED(entry);
 #endif /* CONFIG_SCHED_CPU_MASK */
 }
 
@@ -874,7 +873,7 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 {
 	char *stack_ptr;
 
-	Z_ASSERT_VALID_PRIO(prio, entry);
+	Z_ASSERT_VALID_PRIO(prio, options);
 
 	assert_thread_not_reused(new_thread);
 
@@ -906,7 +905,7 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	init_thread_custom_data(new_thread);
 	add_thread_to_monitor(new_thread, entry, p1, p2, p3);
 	init_thread_name(new_thread, name);
-	init_thread_cpu_mask(new_thread, entry);
+	init_thread_cpu_mask(new_thread);
 	init_thread_from_parent(new_thread, _current, options);
 
 	/* _current may be NULL if the dummy thread is not used */
@@ -1059,8 +1058,9 @@ k_tid_t z_impl_k_thread_create(struct k_thread *new_thread,
 {
 	__ASSERT(!arch_is_in_isr(), "Threads may not be created in ISRs");
 
+	/* Idle threads are only created by the kernel at boot */
 	z_setup_new_thread(new_thread, stack, stack_size, entry, p1, p2, p3,
-			  prio, options, NULL);
+			  prio, options & ~(uint32_t)K_IDLE_THREAD, NULL);
 
 	thread_schedule_new(new_thread, delay);
 
@@ -1111,15 +1111,16 @@ k_tid_t z_vrfy_k_thread_create(struct k_thread *new_thread,
 				    total_size, stack_obj_size));
 
 	/* User threads may only create other user threads and they can't
-	 * be marked as essential
+	 * be marked as essential or idle
 	 */
 	K_OOPS(K_SYSCALL_VERIFY(options & K_USER));
 	K_OOPS(K_SYSCALL_VERIFY(!(options & K_ESSENTIAL)));
+	K_OOPS(K_SYSCALL_VERIFY(!(options & K_IDLE_THREAD)));
 
 	/* Check validity of prio argument; must be the same or worse priority
 	 * than the caller
 	 */
-	K_OOPS(K_SYSCALL_VERIFY(_is_valid_prio(prio, NULL)));
+	K_OOPS(K_SYSCALL_VERIFY(_is_valid_prio(prio, 0U)));
 	K_OOPS(K_SYSCALL_VERIFY(z_is_prio_lower_or_equal(prio,
 							_current->base.prio)));
 
@@ -1647,11 +1648,8 @@ void z_dummy_thread_init(struct k_thread *dummy_thread)
 
 void z_impl_k_thread_priority_set(k_tid_t thread, int prio)
 {
-	/*
-	 * Use NULL, since we cannot know what the entry point is (we do not
-	 * keep track of it) and idle cannot change its priority.
-	 */
-	Z_ASSERT_VALID_PRIO(prio, NULL);
+	/* Idle threads cannot change their priority, so pass no options. */
+	Z_ASSERT_VALID_PRIO(prio, 0U);
 
 	bool need_sched = z_thread_prio_set((struct k_thread *)thread, prio);
 
@@ -1665,7 +1663,7 @@ void z_impl_k_thread_priority_set(k_tid_t thread, int prio)
 static inline void z_vrfy_k_thread_priority_set(k_tid_t thread, int prio)
 {
 	K_OOPS(K_SYSCALL_OBJ(thread, K_OBJ_THREAD));
-	K_OOPS(K_SYSCALL_VERIFY_MSG(_is_valid_prio(prio, NULL),
+	K_OOPS(K_SYSCALL_VERIFY_MSG(_is_valid_prio(prio, 0U),
 				    "invalid thread priority %d", prio));
 #ifndef CONFIG_USERSPACE_THREAD_MAY_RAISE_PRIORITY
 	K_OOPS(K_SYSCALL_VERIFY_MSG((int8_t)prio >= thread->base.prio,

@@ -36,6 +36,7 @@ enum {
 	THREAD_WAKEUP_NULL,
 	THREAD_CREATE_SUPERVISOR,
 	THREAD_CREATE_ESSENTIAL,
+	THREAD_CREATE_IDLE,
 	THREAD_REUSE_ACTIVE_THREAD_ID
 } neg_case;
 
@@ -158,6 +159,21 @@ static void tThread_entry_negative(void *p1, void *p2, void *p3)
 			test_thread, NULL, NULL, NULL,
 			K_PRIO_PREEMPT(THREAD_TEST_PRIORITY),
 			K_USER | K_ESSENTIAL, K_NO_WAIT);
+		break;
+	case THREAD_CREATE_IDLE:
+		/* Creating an idle thread (K_IDLE_THREAD flag) is only
+		 * rejected in user context; supervisor creation masks the
+		 * flag out instead. Skip otherwise.
+		 */
+		if (!k_is_user_context()) {
+			ztest_test_skip();
+			break;
+		}
+		ztest_set_fault_valid(true);
+		k_thread_create(&test_tdata, test_stack, STACK_SIZE,
+			test_thread, NULL, NULL, NULL,
+			K_PRIO_PREEMPT(THREAD_TEST_PRIORITY),
+			K_USER | K_IDLE_THREAD, K_NO_WAIT);
 		break;
 	case THREAD_REUSE_ACTIVE_THREAD_ID:
 		ztest_set_fault_valid(true);
@@ -636,6 +652,36 @@ ZTEST_USER(thread_error_case, test_thread_create_supervisor_denied)
 ZTEST_USER(thread_error_case, test_thread_create_essential_denied)
 {
 	create_negative_test_thread(THREAD_CREATE_ESSENTIAL);
+}
+
+/**
+ * @brief Verify that a user thread cannot create an idle thread.
+ *
+ * @ingroup kernel_thread_tests
+ *
+ * @details
+ * Idle threads are only created by the kernel at boot. Supervisor creation
+ * masks K_IDLE_THREAD out, while the system call handler rejects it from user
+ * mode.
+ *
+ * All cases in this suite share one mechanism: a worker thread, running in
+ * user mode when the test case does, arms the ztest fatal-error hook and then
+ * makes the offending call. The call must not return -- reaching the code
+ * after it fails the test -- so a pass means the error really was caught.
+ *
+ * Test steps:
+ * - Spawn a worker thread and arm the ztest fatal-error hook.
+ * - Make the offending call from that thread.
+ * - Join the worker thread.
+ *
+ * Expected result:
+ * - The call raises the expected fatal error and never returns.
+ *
+ * @see k_thread_create()
+ */
+ZTEST_USER(thread_error_case, test_thread_create_idle_denied)
+{
+	create_negative_test_thread(THREAD_CREATE_IDLE);
 }
 
 /* Grant the test thread access to all shared kernel objects. */
