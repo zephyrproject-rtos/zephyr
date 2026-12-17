@@ -16,3 +16,6 @@ tests:
     extra_configs:
       - CONFIG_SAMPLE_SNMP_TRAP_RECEIVER="192.0.2.2"
       - CONFIG_SAMPLE_SNMP_TRAP_V1=y
+  sample.net.snmp_agent.vacm:
+    extra_args:
+      - EXTRA_CONF_FILE=overlay-vacm.conf
