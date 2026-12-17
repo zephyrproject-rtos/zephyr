@@ -10,6 +10,10 @@
 #include "psc3.cm33.dtsi"
 
 / {
+	chosen {
+		zephyr,crypto-hash = &mxcryptolite_crypto;
+	};
+
 	soc {
 		dma0: dw@52180000 {
 			compatible = "infineon,dma";
