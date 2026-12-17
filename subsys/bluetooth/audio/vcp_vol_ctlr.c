@@ -472,8 +472,12 @@ static uint8_t vcs_discover_func(struct bt_conn *conn,
 		} else if (bt_uuid_cmp(chrc->uuid, BT_UUID_VCS_FLAGS) == 0) {
 			LOG_DBG("Volume Flags");
 			vol_ctlr->vol_flag_handle = chrc->value_handle;
-			sub_params = &vol_ctlr->vol_flag_sub_params;
-			sub_params->disc_params = &vol_ctlr->vol_flag_sub_disc_params;
+
+			/* Notify is optional for Volume Flags */
+			if ((chrc->properties & BT_GATT_CHRC_NOTIFY) != 0U) {
+				sub_params = &vol_ctlr->vol_flag_sub_params;
+				sub_params->disc_params = &vol_ctlr->vol_flag_sub_disc_params;
+			}
 		}
 
 		if (sub_params != NULL) {
