@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+
+board:
+  name: jc3248w535en
+  full_name: Guition JC3248W535EN
+  vendor: guition
+  socs:
+  - name: esp32s3
