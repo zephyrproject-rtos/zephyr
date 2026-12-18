@@ -148,6 +148,27 @@ bool xtensa_is_frame_pointer_valid(_xtensa_irq_stack_frame_raw_t *frame)
 	return true;
 }
 
+/*
+ * Return the PS of the context that raised the exception being handled.
+ *
+ * The frame of an exception taken in a user thread is saved on the stack of
+ * that thread, which other threads in its memory domain can write to. Do not
+ * decide from it where an exception came from: for an exception taken in
+ * thread context the entry code keeps a copy of PS in the thread, which is
+ * also the one the exit code restores. A nested exception is saved on the
+ * interrupt stack.
+ */
+static inline uint32_t excint_origin_ps(const _xtensa_irq_bsa_t *bsa)
+{
+#ifdef CONFIG_USERSPACE
+	if ((arch_curr_cpu()->nested == 1U) && (_current != NULL)) {
+		return _current->arch.return_ps;
+	}
+#endif /* CONFIG_USERSPACE */
+
+	return bsa->ps;
+}
+
 void xtensa_dump_stack(const void *stack)
 {
 	_xtensa_irq_stack_frame_raw_t *frame = (void *)stack;
@@ -798,6 +819,22 @@ void *xtensa_excint1_c(void *esf)
 				 */
 				cause = XTENSA_EXCCAUSE_CUSTOM_ZEPHYR_EXCEPTION;
 				reason = bsa->a2;
+
+				/* xtensa_arch_except() is reachable from user
+				 * mode (it lives in the shared .text mapping),
+				 * so a user thread can call it directly and
+				 * bypass the sanitizing done by the
+				 * xtensa_user_fault syscall. A user thread may
+				 * only raise an oops or a stack-check failure;
+				 * clamp any other reason it supplies so it
+				 * cannot forge a kernel panic or drive fatal
+				 * policy with an arbitrary code.
+				 */
+				if (IS_ENABLED(CONFIG_USERSPACE) &&
+				    ((excint_origin_ps(bsa) & PS_RING_MASK) != 0U) &&
+				    (reason != K_ERR_STACK_CHK_FAIL)) {
+					reason = K_ERR_KERNEL_OOPS;
+				}
 			} else if (pc == (void *)&xtensa_arch_kernel_oops_epc) {
 				/* This intentional ill is from xtensa_arch_kernel_oops().
 				 * Kernel OOPS has to be explicitly raised so we can simply
