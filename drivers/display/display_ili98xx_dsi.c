@@ -229,6 +229,10 @@ static int ili98xx_dsi_init(const struct device *dev)
 	mdev.timings.vsync = ILI98XX_DSI_VSYNC;
 	mdev.pixfmt = cfg->pixel_format;
 
+	if (cfg->cmd_init) {
+		mdev.mode_flags &= ~MIPI_DSI_MODE_VIDEO;
+	}
+
 	ret = mipi_dsi_attach(cfg->mipi_dsi, cfg->channel, &mdev);
 	if (ret < 0) {
 		LOG_ERR("Could not attach to MIPI-DSI host");
@@ -247,6 +251,16 @@ static int ili98xx_dsi_init(const struct device *dev)
 	if (ret) {
 		LOG_ERR("DSI init sequence failed! (%d)", ret);
 		return ret;
+	}
+
+	if (cfg->cmd_init && (cfg->mode_flags & MIPI_DSI_MODE_VIDEO)) {
+		mdev.mode_flags |= MIPI_DSI_MODE_VIDEO;
+		/* Reattach in video mode */
+		ret = mipi_dsi_attach(cfg->mipi_dsi, cfg->channel, &mdev);
+		if (ret < 0) {
+			LOG_ERR("Could not reattach to MIPI-DSI host in video mode");
+			return ret;
+		}
 	}
 
 	return 0;
@@ -276,6 +290,7 @@ static int ili98xx_dsi_init(const struct device *dev)
 				(MIPI_DSI_MODE_LPM), (0)) |                                        \
 			COND_CODE_1(DT_PROP(INST_DT_ILI98XX_DSI(n, t), burst_mode),                \
 				(MIPI_DSI_MODE_VIDEO_BURST), (0)),                                 \
+		.cmd_init = DT_PROP(INST_DT_ILI98XX_DSI(n, t), cmd_init),                          \
 		.regs_init_fn = INST_DT_ILI98XX_INIT_SEQ(n, t),                                    \
 	};                                                                                         \
                                                                                                    \

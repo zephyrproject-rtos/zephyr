@@ -22,3 +22,10 @@ properties:
     required: true
     description:
       Pixel format. Available formats in dt-bindings/mipi_dsi/mipi_dsi.h.
+
+  cmd-init:
+    type: boolean
+    description:
+      Set to send initialization commands in command mode, before switching to
+      video mode. If present, a panel that typically runs in video mode will
+      perform initialization in command mode before reattaching in video mode.

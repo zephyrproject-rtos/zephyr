@@ -146,6 +146,7 @@ struct ili98xx_dsi_config {
 	uint16_t height;
 	uint8_t channel;
 	uint16_t mode_flags;
+	bool cmd_init;
 	int (*regs_init_fn)(const struct device *dev);
 };
 
