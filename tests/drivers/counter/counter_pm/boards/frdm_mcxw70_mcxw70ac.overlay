@@ -1,0 +1,23 @@
+/* SPDX-FileCopyrightText: Copyright 2026 NXP */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/ {
+	aliases {
+		counter-pm-counter = &lpit_0_channel0;
+		counter-pm-owner = &lpit_0;
+		lpit-peer = &lpit_0_channel2;
+	};
+};
+
+&lpit_0 {
+	enable-run-in-doze;
+	status = "okay";
+};
+
+&lpit_0_channel0 {
+	status = "okay";
+};
+
+&lpit_0_channel2 {
+	status = "okay";
+};
