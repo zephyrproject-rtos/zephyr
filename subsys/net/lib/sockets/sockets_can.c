@@ -33,6 +33,10 @@ struct can_recv {
 	struct net_context *ctx;
 	socketcan_id_t can_id;
 	socketcan_id_t can_mask;
+	/* Driver filter installed for this receiver, or -1 when another
+	 * receiver with the same filter owns it.
+	 */
+	int filter_id;
 };
 
 static struct can_recv receivers[CONFIG_NET_SOCKETS_CAN_RECEIVERS];
@@ -391,6 +395,13 @@ static ssize_t can_sock_write_vmeth(void *obj, const void *buffer,
 	return zcan_sendto_ctx(obj, buffer, count, 0, NULL, 0);
 }
 
+static bool is_same_filter(const struct can_recv *recv, struct net_if *iface,
+			   socketcan_id_t can_id, socketcan_id_t can_mask)
+{
+	return recv->iface == iface &&
+	       (recv->can_id & recv->can_mask) == (can_id & can_mask);
+}
+
 static bool is_already_attached(struct socketcan_filter *sfilter,
 				struct net_if *iface,
 				struct net_context *ctx)
@@ -398,10 +409,10 @@ static bool is_already_attached(struct socketcan_filter *sfilter,
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(receivers); i++) {
-		if (receivers[i].ctx != ctx && receivers[i].iface == iface &&
-		    ((receivers[i].can_id & receivers[i].can_mask) ==
-		     (UNALIGNED_GET(&sfilter->can_id) &
-		      UNALIGNED_GET(&sfilter->can_mask)))) {
+		if (receivers[i].ctx != NULL && receivers[i].ctx != ctx &&
+		    is_same_filter(&receivers[i], iface,
+				   UNALIGNED_GET(&sfilter->can_id),
+				   UNALIGNED_GET(&sfilter->can_mask))) {
 			return true;
 		}
 	}
@@ -409,13 +420,11 @@ static bool is_already_attached(struct socketcan_filter *sfilter,
 	return false;
 }
 
-static int close_socket(struct net_context *ctx)
+static int remove_driver_filter(struct net_if *iface, int filter_id)
 {
 	const struct canbus_driver_api *api;
-	struct net_if *iface;
 	const struct device *dev;
 
-	iface = net_context_get_iface(ctx);
 	dev = net_if_get_device(iface);
 	api = dev->api;
 
@@ -423,41 +432,57 @@ static int close_socket(struct net_context *ctx)
 		return -ENOTSUP;
 	}
 
-	api->close(dev, net_context_get_can_filter_id(ctx));
+	api->close(dev, filter_id);
 
 	return 0;
 }
 
-static int can_close_socket(struct net_context *ctx)
+/* Free a receiver slot. A driver filter that the slot owns is handed to
+ * another receiver with the same filter, or removed if there is none.
+ */
+static int release_receiver(struct can_recv *recv)
 {
-	int i, ret;
+	int filter_id = recv->filter_id;
+	int i;
+
+	recv->ctx = NULL;
+	recv->filter_id = -1;
+
+	if (filter_id < 0) {
+		return 0;
+	}
 
 	for (i = 0; i < ARRAY_SIZE(receivers); i++) {
-		if (receivers[i].ctx == ctx) {
-			struct socketcan_filter sfilter;
-
-			receivers[i].ctx = NULL;
-
-			sfilter.can_id = receivers[i].can_id;
-			sfilter.can_mask = receivers[i].can_mask;
-
-			if (!is_already_attached(&sfilter,
-						net_context_get_iface(ctx),
-						ctx)) {
-				/* We can detach now as there are no other
-				 * sockets that have same filter.
-				 */
-				ret = close_socket(ctx);
-				if (ret < 0) {
-					return ret;
-				}
-			}
-
+		if (receivers[i].ctx != NULL && receivers[i].filter_id < 0 &&
+		    is_same_filter(&receivers[i], recv->iface, recv->can_id,
+				   recv->can_mask)) {
+			receivers[i].filter_id = filter_id;
 			return 0;
 		}
 	}
 
-	return 0;
+	return remove_driver_filter(recv->iface, filter_id);
+}
+
+static int can_close_socket(struct net_context *ctx)
+{
+	int i, ret = 0;
+
+	/* Release every receiver of the socket, so the receive callback no
+	 * longer finds it and each driver filter it installed is handed over
+	 * or removed.
+	 */
+	for (i = 0; i < ARRAY_SIZE(receivers); i++) {
+		if (receivers[i].ctx == ctx) {
+			int err = release_receiver(&receivers[i]);
+
+			if (err < 0) {
+				ret = err;
+			}
+		}
+	}
+
+	return ret;
 }
 
 static int can_sock_close_vmeth(void *obj)
@@ -593,6 +618,7 @@ static int can_register_receiver(struct net_if *iface, struct net_context *ctx,
 		receivers[i].iface = iface;
 		receivers[i].can_id = can_id;
 		receivers[i].can_mask = can_mask;
+		receivers[i].filter_id = -1;
 
 		return i;
 	}
@@ -611,7 +637,24 @@ static void can_unregister_receiver(struct net_if *iface,
 		    receivers[i].iface == iface &&
 		    receivers[i].can_id == can_id &&
 		    receivers[i].can_mask == can_mask) {
-			receivers[i].ctx = NULL;
+			(void)release_receiver(&receivers[i]);
+			return;
+		}
+	}
+}
+
+static void set_receiver_filter_id(struct net_if *iface, struct net_context *ctx,
+				   const struct socketcan_filter *sfilter, int filter_id)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(receivers); i++) {
+		if (receivers[i].ctx == ctx &&
+		    receivers[i].iface == iface &&
+		    receivers[i].can_id == UNALIGNED_GET(&sfilter->can_id) &&
+		    receivers[i].can_mask == UNALIGNED_GET(&sfilter->can_mask) &&
+		    receivers[i].filter_id < 0) {
+			receivers[i].filter_id = filter_id;
 			return;
 		}
 	}
@@ -736,6 +779,9 @@ static int can_sock_setsockopt_vmeth(void *obj, int level, int optname,
 			if (ret < 0) {
 				break;
 			}
+
+			set_receiver_filter_id(iface, obj, sfilter,
+					       net_context_get_can_filter_id(obj));
 		}
 
 		if (ret < 0) {
