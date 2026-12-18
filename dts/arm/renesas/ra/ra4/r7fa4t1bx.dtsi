@@ -118,6 +118,7 @@
 			clocks = <&pclkb 0 0>, <&pclka 0 0>;
 			clock-names = "opclk", "ramclk";
 			dll-max-freq = <DT_FREQ_M(40)>;
+			renesas,afl-max-rules = <32>;
 			status = "disabled";
 
 			canfd0: canfd0 {
