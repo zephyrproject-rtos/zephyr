@@ -9,3 +9,11 @@ config COUNTER_MCUX_LPIT
 			DT_HAS_NXP_LPIT_ENABLED
 	help
 	  Enable support for the NXP Low Power Periodic Interrupt Timer (LPIT).
+	  With device PM, an idle LPIT module can suspend and gate its own
+	  clock. Channel periods and callbacks are retained across power loss.
+	  Running channels prevent device suspend. For runtime PM, hold a
+	  reference to the Counter channel while using its hardware and stop it
+	  before releasing the reference. To runtime-manage the module, enable
+	  power domain support and runtime PM on the module and all enabled
+	  channels. Each channel uses the module as its power domain for shared
+	  clock management.
