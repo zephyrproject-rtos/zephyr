@@ -734,10 +734,11 @@ I2S
 Input
 =====
 
-* The ``timeout`` parameter has been removed from :c:func:`input_report_key`,
-  :c:func:`input_report_rel`, :c:func:`input_report_abs`, and
-  :c:func:`input_touchscreen_report_pos`. These helpers now default to :c:macro:`K_FOREVER`.
-  Callers that require an explicit timeout must use :c:func:`input_report`.
+* The ``timeout`` parameter has been removed from :c:func:`input_report`,
+  :c:func:`input_report_key`, :c:func:`input_report_rel`,
+  :c:func:`input_report_abs`, and :c:func:`input_touchscreen_report_pos`.
+  These helpers now default to :c:macro:`K_FOREVER`. Callers that require an
+  explicit timeout must use :c:func:`input_report_timeout`.
 
 * Synchronization is now reported as a separate event (:c:macro:`INPUT_EV_SYN` with code
   :c:macro:`INPUT_SYN_REPORT`) instead of a ``sync`` field on :c:struct:`input_event`:

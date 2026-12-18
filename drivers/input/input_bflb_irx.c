@@ -194,7 +194,7 @@ static void bflb_irx_isr_handle_prot(const struct device *dev)
 	data_count = sys_read32(cfg->reg + IRRX_DATA_COUNT_OFFSET) & IR_STS_IRRX_DATA_CNT_MASK;
 
 	data = sys_read32(cfg->reg + IRRX_DATA_WORD0_OFFSET);
-	ret = input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN, data, K_FOREVER);
+	ret = input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN, data);
 	if (ret < 0) {
 		LOG_ERR("Message failed to be enqueued: %d", ret);
 	} else {
@@ -207,7 +207,7 @@ static void bflb_irx_isr_handle_prot(const struct device *dev)
 	if (data == 0) {
 		return;
 	}
-	ret = input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN, data, K_FOREVER);
+	ret = input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN, data);
 	if (ret < 0) {
 		LOG_ERR("Message failed to be enqueued: %d", ret);
 	} else {
@@ -234,7 +234,7 @@ static void bflb_irx_isr_handle_pw(const struct device *dev)
 		}
 		x = sys_read32(cfg->reg + IR_FIFO_RDATA_OFFSET);
 		ret = input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN,
-				   IRX_PW_TO_US(data->clock_rate, x), K_FOREVER);
+				   IRX_PW_TO_US(data->clock_rate, x));
 		if (ret < 0) {
 			LOG_ERR("Message failed to be enqueued: %d", ret);
 			break;
@@ -276,7 +276,7 @@ static void bflb_irx_isr_handle_pw(const struct device *dev)
 	while (sys_read32(cfg->reg + IRRX_SWM_FIFO_CONFIG_0_OFFSET) & IR_RX_FIFO_CNT_MASK) {
 		x = sys_read32(cfg->reg + IRRX_SWM_FIFO_RDATA_OFFSET);
 		ret = input_report(dev, INPUT_EV_MSC, INPUT_MSC_SCAN,
-				   IRX_PW_TO_US(data->clock_rate, x), K_FOREVER);
+				   IRX_PW_TO_US(data->clock_rate, x));
 		if (ret < 0) {
 			LOG_ERR("Message failed to be enqueued: %d", ret);
 			break;

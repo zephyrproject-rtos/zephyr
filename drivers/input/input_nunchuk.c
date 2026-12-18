@@ -89,15 +89,15 @@ static void nunchuk_poll(struct k_work *work)
 
 	if (accel_x != data->accel_x) {
 		data->accel_x = accel_x;
-		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_X, accel_x, K_FOREVER);
+		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_X, accel_x);
 	}
 	if (accel_y != data->accel_y) {
 		data->accel_y = accel_y;
-		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_Y, accel_y, K_FOREVER);
+		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_Y, accel_y);
 	}
 	if (accel_z != data->accel_z) {
 		data->accel_z = accel_z;
-		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_Z, accel_z, K_FOREVER);
+		input_report(dev, INPUT_EV_DEVICE, INPUT_NUNCHUK_ACCEL_Z, accel_z);
 	}
 #endif /* CONFIG_INPUT_NUNCHUK_ACCELERATION */
 

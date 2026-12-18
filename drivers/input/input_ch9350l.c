@@ -123,7 +123,7 @@ static void ch9350l_kb(const struct device *dev, const uint8_t *values, uint8_t 
 		}
 		if (!found && lkbv[j] != 0) {
 			if (input_report(dev, INPUT_EV_KEY,
-					 ch9350l_kb_map(dev, lkbv[j]), 0, K_FOREVER) != 0) {
+					 ch9350l_kb_map(dev, lkbv[j]), 0) != 0) {
 				LOG_ERR("Input failed to be enqueued");
 			}
 		}
@@ -138,7 +138,7 @@ static void ch9350l_kb(const struct device *dev, const uint8_t *values, uint8_t 
 		}
 		if (!found && values[i] != 0) {
 			if (input_report(dev, INPUT_EV_KEY,
-					 ch9350l_kb_map(dev, values[i]), 1, K_FOREVER) != 0) {
+					 ch9350l_kb_map(dev, values[i]), 1) != 0) {
 				LOG_ERR("Input failed to be enqueued");
 			}
 		}
@@ -173,18 +173,18 @@ static void ch9350l_mouse(const struct device *dev, const uint8_t *values, uint8
 	const int16_t x = CH9350L_RAWMOUSE_TO_REL(raw_x);
 	const int16_t y = CH9350L_RAWMOUSE_TO_REL(raw_y);
 
-	input_report(dev, INPUT_EV_REL, INPUT_REL_X, x, K_FOREVER);
-	input_report(dev, INPUT_EV_REL, INPUT_REL_Y, y, K_FOREVER);
+	input_report(dev, INPUT_EV_REL, INPUT_REL_X, x);
+	input_report(dev, INPUT_EV_REL, INPUT_REL_Y, y);
 
 	for (size_t i = 0; i < 8; i++) {
 		if (button & BIT(i) && !(data->last_mouse_btns & BIT(i))) {
 			if (input_report(dev, INPUT_EV_DEVICE,
-					 ch9350l_mouse_map(dev, BIT(i)), 1, K_FOREVER) != 0) {
+					 ch9350l_mouse_map(dev, BIT(i)), 1) != 0) {
 				LOG_ERR("Input failed to be enqueued");
 			}
 		} else if (data->last_mouse_btns & BIT(i) && !(button & BIT(i))) {
 			if (input_report(dev, INPUT_EV_DEVICE,
-					 ch9350l_mouse_map(dev, BIT(i)), 0, K_FOREVER) != 0) {
+					 ch9350l_mouse_map(dev, BIT(i)), 0) != 0) {
 				LOG_ERR("Input failed to be enqueued");
 			}
 		} else {
