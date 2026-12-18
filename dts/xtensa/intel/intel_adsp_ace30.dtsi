@@ -646,6 +646,21 @@
 			interrupt-parent = <&core_intc>;
 		};
 
+		dpdma0: dma@161000 {
+			compatible = "intel,adsp-dpdma";
+			reg = <0x00161000 0x800>;
+			shim = <0x00161800 0x10>;
+			#dma-cells = <1>;
+			dma-channels = <2>;
+			dma-buf-addr-alignment = <64>;
+			dma-buf-size-alignment = <8>;
+			dma-copy-alignment = <8>;
+			interrupts = <28 0 0>;
+			interrupt-parent = <&ace_intc>;
+			zephyr,pm-device-runtime-auto;
+			status = "okay";
+		};
+
 		imria1: imria1@162080 {
 			compatible = "intel,adsp-imria1";
 			reg = <0x162080 0x0008>;
