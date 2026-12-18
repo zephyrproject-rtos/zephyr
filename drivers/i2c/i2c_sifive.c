@@ -333,7 +333,7 @@ static DEVICE_API(i2c, i2c_sifive_api) = {
 /* Device instantiation */
 
 #define I2C_SIFIVE_INIT(n) \
-	static struct i2c_sifive_cfg i2c_sifive_cfg_##n = { \
+	static const struct i2c_sifive_cfg i2c_sifive_cfg_##n = { \
 		.base = DT_INST_REG_ADDR(n), \
 		.f_sys = SIFIVE_PERIPHERAL_CLOCK_FREQUENCY, \
 		.f_bus = DT_INST_PROP(n, clock_frequency), \
