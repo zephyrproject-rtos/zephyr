@@ -71,6 +71,11 @@ Libraries / Subsystems
     :c:func:`barrier_isync_fence_full` ``ISYNC``, and the barrier API emits
     fences with XCC too.
 
+* Audio
+
+  * The ES8311 codec can control its supply and external amplifier, allowing playback
+    on boards with switched audio power. See :kconfig:option:`CONFIG_AUDIO_CODEC_ES8311`.
+
 * Bluetooth
 
   * Added a HID Service server (:kconfig:option:`CONFIG_BT_HIDS`), the service
