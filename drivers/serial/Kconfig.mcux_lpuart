@@ -9,6 +9,7 @@ config UART_MCUX_LPUART
 	select SERIAL_HAS_DRIVER
 	select SERIAL_SUPPORT_INTERRUPT
 	select PINCTRL
+	select PM_POLICY_DEVICE_CONSTRAINTS if PM && PM_DEVICE
 	help
 	  Enable the MCUX LPUART driver.
 

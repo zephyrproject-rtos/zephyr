@@ -46,6 +46,10 @@ LOG_MODULE_REGISTER(uart_mcux_lpuart, LOG_LEVEL_ERR);
 #define LPUART_HAS_MCR 1
 #endif
 
+#if defined(CONFIG_PM) && defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS)
+#define LPUART_HAS_PM_DEVICE_CONSTRAINTS 1
+#endif
+
 #if LPUART_ASYNC_ENABLE && defined(CONFIG_UART_INTERRUPT_DRIVEN)
 /* there are already going to be build errors, but at least this message will
  * be the first error from this driver making the reason clear
@@ -72,6 +76,9 @@ struct mcux_lpuart_config {
 	uint32_t baud_rate;
 	uint8_t flow_ctrl;
 	uint8_t parity;
+#ifdef LPUART_HAS_PM_DEVICE_CONSTRAINTS
+	bool pm_device_constraints;
+#endif
 	bool rs485_de_active_low;
 	bool loopback_en;
 	bool single_wire;
@@ -190,6 +197,44 @@ static inline bool mcux_lpuart_pm_active(const struct device *dev)
 #endif
 }
 
+static inline void mcux_lpuart_pm_constraints_get(const struct device *dev)
+{
+#ifdef LPUART_HAS_PM_DEVICE_CONSTRAINTS
+	const struct mcux_lpuart_config *config = dev->config;
+
+	if (config->pm_device_constraints) {
+		pm_policy_device_power_lock_get(dev);
+		return;
+	}
+#else
+	ARG_UNUSED(dev);
+#endif
+
+#ifdef CONFIG_PM
+	pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+#endif
+}
+
+static inline void mcux_lpuart_pm_constraints_put(const struct device *dev)
+{
+#ifdef LPUART_HAS_PM_DEVICE_CONSTRAINTS
+	const struct mcux_lpuart_config *config = dev->config;
+
+	if (config->pm_device_constraints) {
+		pm_policy_device_power_lock_put(dev);
+		return;
+	}
+#else
+	ARG_UNUSED(dev);
+#endif
+
+#ifdef CONFIG_PM
+	pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+#endif
+}
+
 #ifdef CONFIG_PM
 static void mcux_lpuart_pm_policy_state_lock_get(const struct device *dev)
 {
@@ -197,8 +242,7 @@ static void mcux_lpuart_pm_policy_state_lock_get(const struct device *dev)
 
 	if (!data->pm_state_lock_on) {
 		data->pm_state_lock_on = true;
-		pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
-		pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		mcux_lpuart_pm_constraints_get(dev);
 	}
 }
 
@@ -208,8 +252,7 @@ static void mcux_lpuart_pm_policy_state_lock_put(const struct device *dev)
 
 	if (data->pm_state_lock_on) {
 		data->pm_state_lock_on = false;
-		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
-		pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+		mcux_lpuart_pm_constraints_put(dev);
 	}
 }
 #endif /* CONFIG_PM */
@@ -2236,6 +2279,13 @@ static DEVICE_API(uart, mcux_lpuart_driver_api) = {
 				? UART_CFG_FLOW_CTRL_RS485   \
 				: UART_CFG_FLOW_CTRL_NONE
 
+#ifdef LPUART_HAS_PM_DEVICE_CONSTRAINTS
+#define LPUART_PM_DEVICE_CONSTRAINTS_INIT(n) \
+	.pm_device_constraints = DT_INST_NODE_HAS_PROP(n, zephyr_disabling_power_states),
+#else
+#define LPUART_PM_DEVICE_CONSTRAINTS_INIT(n)
+#endif
+
 #define LPUART_MCUX_DECLARE_CFG(n)                                      \
 static const struct mcux_lpuart_config mcux_lpuart_##n##_config = {     \
 	DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                 \
@@ -2249,6 +2299,7 @@ static const struct mcux_lpuart_config mcux_lpuart_##n##_config = {     \
 	.baud_rate = DT_INST_PROP(n, current_speed),                          \
 	.flow_ctrl = FLOW_CONTROL(n),                                         \
 	.parity = DT_INST_ENUM_IDX(n, parity),                                \
+	LPUART_PM_DEVICE_CONSTRAINTS_INIT(n)                                  \
 	.rs485_de_active_low = DT_INST_PROP(n, nxp_rs485_de_active_low),      \
 	.loopback_en = DT_INST_PROP(n, nxp_loopback),                         \
 	.single_wire = DT_INST_PROP(n, single_wire),	                      \
