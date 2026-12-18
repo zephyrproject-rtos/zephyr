@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2016-2019 Nordic Semiconductor ASA
  * Copyright (c) 2016 Vinayak Kariappa Chettimada
+ * Copyright (c) 2026 Silicon Laboratories Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -701,6 +702,13 @@ void ull_scan_done(struct node_rx_event_done *done)
 
 	/* Prevent duplicate terminate event generation */
 	lll->duration_reload = 0U;
+
+	/* Stop auxiliary PDU reception, as on scan disable: once the terminate
+	 * event is dequeued the scan set counts as disabled and the resolving
+	 * list can change
+	 */
+	lll->is_stop = 1U;
+	cpu_dmb();
 
 	handle = ull_scan_handle_get(scan);
 	LL_ASSERT_DBG(handle < BT_CTLR_SCAN_SET);
