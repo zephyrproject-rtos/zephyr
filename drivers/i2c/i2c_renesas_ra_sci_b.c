@@ -897,7 +897,7 @@ static DEVICE_API(i2c, renesas_ra_sci_b_i2c_driver_api) = {
 				.clock_settings.snfr_value =                                       \
 					DT_INST_PROP(index, noise_filter_clock_select),            \
 				.clock_settings.bitrate_modulation = DT_INST_NODE_HAS_PROP(        \
-					DT_DRV_INST(index), bit_rate_modulation),                  \
+					index, bit_rate_modulation),                  \
 				.clock_settings.clock_source = SCI_B_I2C_CLOCK_SOURCE_SCISPICLK,   \
 			},                                                                         \
 		SCI_B_I2C_TRANSFER_CONFIGURE(index)};                                              \
