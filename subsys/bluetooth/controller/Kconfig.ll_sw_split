@@ -1146,7 +1146,15 @@ config BT_CTLR_LLCP_COMMON_TX_CTRL_BUF_NUM
 
 config BT_CTLR_LLCP_LOCAL_PROC_CTX_BUF_NUM
 	int "Number of local control procedure contexts to be available across all connections"
-	default 6 if BT_AUTO_DATA_LEN_UPDATE=y && BT_CTLR_LLCP_CONN < 4
+	# Room for the application next to the procedures the Host starts on
+	# connection establishment: feature exchange, automatic PHY update, version
+	# exchange, data length update, and on a central the encryption that
+	# bt_gatt_connected() starts for a bonded peer.
+	default 6 if (BT_AUTO_PHY_CENTRAL_1M || BT_AUTO_PHY_CENTRAL_2M || \
+		BT_AUTO_PHY_CENTRAL_CODED || BT_AUTO_PHY_PERIPHERAL_1M || \
+		BT_AUTO_PHY_PERIPHERAL_2M || BT_AUTO_PHY_PERIPHERAL_CODED || \
+		(BT_HCI_HOST && BT_REMOTE_VERSION) || (BT_SMP && BT_CENTRAL) || \
+		BT_AUTO_DATA_LEN_UPDATE) && BT_CTLR_LLCP_CONN < 4
 	default 2 if BT_CTLR_LLCP_CONN = 1
 	default BT_CTLR_LLCP_CONN if BT_CTLR_LLCP_CONN > 1
 	range 2 $(UINT8_MAX)
