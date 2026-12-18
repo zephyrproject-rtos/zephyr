@@ -159,6 +159,7 @@ struct can_renesas_ra_global_cfg {
 
 struct can_renesas_ra_global_data {
 	canfd_global_cfg_t fsp_canfd_global_cfg;
+	struct k_mutex mutex;
 };
 
 struct can_renesas_ra_filter {
@@ -245,10 +246,14 @@ static inline int get_free_filter_id(const struct device *dev)
 
 static void update_afl_rule(const struct device *dev, uint32_t afl_offset)
 {
+	const struct can_renesas_ra_cfg *cfg = dev->config;
+	struct can_renesas_ra_global_data *global_data = cfg->global_dev->data;
 	struct can_renesas_ra_data *data = dev->data;
 	R_CANFD_Type *reg = data->fsp_canfd_ctrl.p_reg;
 	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
 	uint32_t afl_entry = afl_offset + ((chan_idx == 1U) ? CANFD_CFG_AFL_CH0_RULE_NUM : 0U);
+
+	k_mutex_lock(&global_data->mutex, K_FOREVER);
 
 	/* Ignore AFL entry which will be changed */
 #if BSP_FEATURE_CANFD_LITE
@@ -271,6 +276,8 @@ static void update_afl_rule(const struct device *dev, uint32_t afl_offset)
 	/* Lock AFL entry access */
 	reg->CFDGAFLECTR = 0U;
 	reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+
+	k_mutex_unlock(&global_data->mutex);
 }
 
 static void set_afl_rule(const struct device *dev, const struct can_filter *filter,
@@ -450,9 +457,12 @@ static int can_renesas_ra_get_capabilities(const struct device *dev, can_mode_t 
 
 static int can_renesas_ra_start(const struct device *dev)
 {
+	const struct can_renesas_ra_cfg *cfg = dev->config;
+	struct can_renesas_ra_global_data *global_data = cfg->global_dev->data;
 	struct can_renesas_ra_data *data = dev->data;
 	const can_api_t *can_api = data->fsp_can.p_api;
 	const struct device *transceiver_dev = can_get_transceiver(dev);
+	bool rxf_disabled = false;
 	int ret = 0;
 
 	if (!device_is_ready(dev)) {
@@ -477,8 +487,20 @@ static int can_renesas_ra_start(const struct device *dev)
 						 ? &data->data_timing
 						 : &classic_can_data_timing_default);
 
+	k_mutex_lock(&global_data->mutex, K_FOREVER);
+
 	if (data->fsp_canfd_ctrl.open != 0) {
+		if (!BSP_FEATURE_CANFD_LITE) {
+			/* Mask shared RX FIFO IRQ while close/open clears gp_ctrl[ch] */
+			irq_disable(VECTOR_NUMBER_CAN_RXF);
+			rxf_disabled = true;
+		}
+
 		if (FSP_SUCCESS != can_api->close(data->fsp_can.p_ctrl)) {
+			if (rxf_disabled) {
+				irq_enable(VECTOR_NUMBER_CAN_RXF);
+			}
+			k_mutex_unlock(&global_data->mutex);
 			LOG_DBG("CAN close failed");
 			ret = -EIO;
 			goto end;
@@ -486,10 +508,20 @@ static int can_renesas_ra_start(const struct device *dev)
 	}
 
 	if (FSP_SUCCESS != can_api->open(data->fsp_can.p_ctrl, data->fsp_can.p_cfg)) {
+		if (rxf_disabled) {
+			irq_enable(VECTOR_NUMBER_CAN_RXF);
+		}
+		k_mutex_unlock(&global_data->mutex);
 		LOG_DBG("CAN open failed");
 		ret = -EIO;
 		goto end;
 	}
+
+	if (rxf_disabled) {
+		irq_enable(VECTOR_NUMBER_CAN_RXF);
+	}
+
+	k_mutex_unlock(&global_data->mutex);
 
 	if ((data->common.mode & CAN_MODE_LOOPBACK) != 0) {
 		if (FSP_SUCCESS != can_api->modeTransition(data->fsp_can.p_ctrl,
@@ -1069,7 +1101,10 @@ static int can_renesas_ra_init(const struct device *dev)
 static int can_renesas_ra_global_init(const struct device *dev)
 {
 	const struct can_renesas_ra_global_cfg *cfg = dev->config;
+	struct can_renesas_ra_global_data *data = dev->data;
 	int ret;
+
+	k_mutex_init(&data->mutex);
 
 	ret = clock_control_on(cfg->op_clk, (clock_control_subsys_t)&cfg->op_subsys);
 	if (ret < 0) {
