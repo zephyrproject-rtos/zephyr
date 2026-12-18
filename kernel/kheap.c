@@ -66,7 +66,7 @@ static void *z_heap_alloc_helper(struct k_heap *heap, size_t align, size_t bytes
 	while (ret == NULL) {
 		ret = sys_heap_allocator(&heap->heap, align, bytes);
 
-		if (!IS_ENABLED(CONFIG_MULTITHREADING) || (ret != NULL)) {
+		if (!IS_ENABLED(CONFIG_MULTITHREADING) || (ret != NULL) || (bytes == 0U)) {
 			break;
 		}
 

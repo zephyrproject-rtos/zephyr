@@ -820,3 +820,54 @@ static const struct heap_alloc_case heap_size_cases[] = {
 ZTEST_DEFINE_PARAM_VALUES_ARRAY(heap_alloc_sizes, heap_size_cases);
 ZTEST_INSTANTIATE_TEST_SUITE_P(sizes, k_heap_api,
 			       test_k_heap_alloc_size, heap_alloc_sizes);
+
+/**
+ * @brief Test k_heap_alloc() with size 0 and a timeout.
+ *
+ * @details The call returns NULL without waiting for the timeout.
+ *
+ * @ingroup k_heap_api_tests
+ * @see k_heap_alloc()
+ */
+ZTEST(k_heap_api, test_k_heap_alloc_zero_no_wait)
+{
+	int64_t start = k_uptime_ticks();
+
+	zassert_is_null(k_heap_alloc(&k_heap_test, 0, K_TICKS(10)),
+			"k_heap_alloc with size 0 should return NULL");
+	zassert_true(k_uptime_ticks() - start < 10, "k_heap_alloc with size 0 waited");
+}
+
+/**
+ * @brief Test k_heap_aligned_alloc() with size 0 and a timeout.
+ *
+ * @details The call returns NULL without waiting for the timeout.
+ *
+ * @ingroup k_heap_api_tests
+ * @see k_heap_aligned_alloc()
+ */
+ZTEST(k_heap_api, test_k_heap_aligned_alloc_zero_no_wait)
+{
+	int64_t start = k_uptime_ticks();
+
+	zassert_is_null(k_heap_aligned_alloc(&k_heap_test, 8, 0, K_TICKS(10)),
+			"k_heap_aligned_alloc with size 0 should return NULL");
+	zassert_true(k_uptime_ticks() - start < 10, "k_heap_aligned_alloc with size 0 waited");
+}
+
+/**
+ * @brief Test k_heap_calloc() with size 0 and a timeout.
+ *
+ * @details The call returns NULL without waiting for the timeout.
+ *
+ * @ingroup k_heap_api_tests
+ * @see k_heap_calloc()
+ */
+ZTEST(k_heap_api, test_k_heap_calloc_zero_no_wait)
+{
+	int64_t start = k_uptime_ticks();
+
+	zassert_is_null(k_heap_calloc(&k_heap_test, 0, 4, K_TICKS(10)),
+			"k_heap_calloc with size 0 should return NULL");
+	zassert_true(k_uptime_ticks() - start < 10, "k_heap_calloc with size 0 waited");
+}
