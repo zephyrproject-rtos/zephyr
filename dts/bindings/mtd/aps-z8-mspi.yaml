@@ -6,3 +6,20 @@ description: AP Memory pSRAM Version Z8 on MSPI bus
 compatible: "aps-z8"
 
 include: [mspi-device.yaml, "jedec,jesd216.yaml"]
+
+properties:
+  read-latency:
+    type: int
+    description: |
+      Read latency of the pSRAM in clock cycles, written to MR0. Defaults
+      to rx-dummy. The pSRAM counts its latency from the last address
+      clock, so rx-dummy, the cycles between address and data, is one
+      less than the latency.
+
+  write-latency:
+    type: int
+    description: |
+      Write latency of the pSRAM in clock cycles, written to MR4. Defaults
+      to tx-dummy. The pSRAM counts its latency from the last address
+      clock, so tx-dummy, the cycles between address and data, is one
+      less than the latency.
