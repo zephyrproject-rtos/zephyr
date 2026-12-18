@@ -25,13 +25,15 @@ class BossacBinaryRunner(ZephyrBinaryRunner):
     '''Runner front-end for bossac.'''
 
     def __init__(self, cfg, bossac='bossac', port=DEFAULT_BOSSAC_PORT,
-                 speed=DEFAULT_BOSSAC_SPEED, boot_delay=0, erase=False):
+                 speed=DEFAULT_BOSSAC_SPEED, boot_delay=0, erase=False,
+                 reset_to_bootloader=False):
         super().__init__(cfg)
         self.bossac = bossac
         self.port = port
         self.speed = speed
         self.boot_delay = boot_delay
         self.erase = erase
+        self.reset_to_bootloader = reset_to_bootloader
 
     @classmethod
     def name(cls):
@@ -56,12 +58,21 @@ class BossacBinaryRunner(ZephyrBinaryRunner):
                             point number) to wait between putting the board
                             into bootloader mode and running bossac;
                             default is no delay''')
+        parser.add_argument('--reset-to-bootloader', default=False,
+                            action='store_true',
+                            help='''reset into the SAM-BA bootloader by opening
+                            the serial port at 1200 baud before flashing; boards
+                            using the extended SAM-BA protocol do this
+                            unconditionally. On boards whose USB-to-serial
+                            bridge is wired to ERASE, such as the Arduino Due,
+                            the touch also erases the flash''')
 
     @classmethod
     def do_create(cls, cfg, args):
         return BossacBinaryRunner(cfg, bossac=args.bossac,
                                   port=args.bossac_port, speed=args.speed,
-                                  boot_delay=args.delay, erase=args.erase)
+                                  boot_delay=args.delay, erase=args.erase,
+                                  reset_to_bootloader=args.reset_to_bootloader)
 
     def read_help(self):
         """Run bossac --help and return the output as a list of lines"""
@@ -197,7 +208,7 @@ class BossacBinaryRunner(ZephyrBinaryRunner):
             # GNU coreutils uses a capital F flag for 'file'
             flag = '-F' if self.is_gnu_coreutils_stty() else '-f'
 
-            if self.is_extended_samba_protocol():
+            if self.is_extended_samba_protocol() or self.reset_to_bootloader:
                 self.speed = '1200'
 
             cmd_stty = ['stty', flag, self.port, 'raw', 'ispeed', self.speed,
