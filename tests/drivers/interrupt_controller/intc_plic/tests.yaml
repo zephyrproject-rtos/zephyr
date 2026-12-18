@@ -7,6 +7,12 @@ common:
 
 tests:
   drivers.interrupt_controller.intc_plic: {}
+  drivers.interrupt_controller.intc_plic.smp:
+    platform_allow:
+      - qemu_riscv64/qemu_virt_riscv64/smp
+    integration_platforms:
+      - qemu_riscv64/qemu_virt_riscv64/smp
+    filter: CONFIG_SMP
   drivers.interrupt_controller.intc_plic.alt_mapping:
     extra_args:
       DTC_OVERLAY_FILE="./alt_mapping.overlay"
