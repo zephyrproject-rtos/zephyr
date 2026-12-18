@@ -274,7 +274,7 @@ manifest:
       groups:
         - hal
     - name: hal_ti
-      revision: 5e2cb42ecb5c3dbf8eed8e96b8d52248c5e06797
+      revision: d06c08449f0cf5050d24374c65b998ccd6dba3cc
       path: modules/hal/ti
       groups:
         - hal
