@@ -385,8 +385,7 @@ struct net_icmp_hdr *net_icmpv6_input(struct net_pkt *pkt, struct net_pkt_data_a
 		return NULL;
 	}
 
-	if (net_if_need_calc_rx_checksum(net_pkt_iface(pkt), NET_IF_CHECKSUM_IPV6_ICMP) ||
-	    net_pkt_is_ip_reassembled(pkt)) {
+	if (net_pkt_need_calc_rx_payload_checksum(pkt, NET_IF_CHECKSUM_IPV6_ICMP)) {
 		uint16_t chksum = 0;
 
 		ret = net_calc_chksum_icmpv6(pkt, &chksum);
