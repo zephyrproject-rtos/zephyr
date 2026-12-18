@@ -57,8 +57,9 @@
 	};
 };
 
+/* Connect E22 and E23 on the board to connect the sub-clock crystal (Y1) to the MCU. */
 &subclk {
-	status = "okay";
+	status = "disabled";
 };
 
 &pll {
