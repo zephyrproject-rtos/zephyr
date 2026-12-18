@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/irq.h>
 #include <zephyr/ztest.h>
 
 uint32_t local_irq_to_reg_index(uint32_t local_irq);
@@ -60,4 +61,27 @@ ZTEST(intc_plic, test_hart_context_mapping)
 		zassert_equal(plic_hart_contexts_0[i - first].hartid, hartid[i]);
 		zassert_equal(plic_hart_contexts_0[i - first].context, context);
 	}
+}
+
+/*
+ * An interrupt is enabled only on the CPUs that have a context on the PLIC. In S-mode with
+ * `alt_mapping.overlay`, Zephyr boots on hart 0, which has no supervisor context.
+ */
+ZTEST(intc_plic, test_irq_enable)
+{
+	const unsigned int irq = DT_IRQN(DT_NODELABEL(uart0));
+	const bool has_context = !(IS_ENABLED(CONFIG_RISCV_S_MODE) &&
+				   IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING));
+
+	irq_enable(irq);
+	if (!has_context) {
+		zassert_false(irq_is_enabled(irq), "enabled in another context");
+	} else if (arch_num_cpus() == 1U) {
+		zassert_true(irq_is_enabled(irq));
+	} else {
+		/* With more CPUs, the result also depends on CONFIG_PLIC_IRQ_AFFINITY */
+	}
+
+	irq_disable(irq);
+	zassert_false(irq_is_enabled(irq));
 }
