@@ -1495,3 +1495,457 @@ ZTEST(turn, test_permission_runs_out)
 	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, PERMISSION_LIFETIME_MS, &step));
 	zassert_equal(alloc.permissions[0].peer.ss_family, NET_AF_UNSPEC);
 }
+
+static const uint8_t payload[] = {'h', 'e', 'l', 'l', 'o'};
+
+/* Give the peer a permission, the transaction starting at now_ms. */
+static void permit(const struct net_sockaddr *peer, uint32_t now_ms)
+{
+	const struct response_spec permitted = {
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+
+	zassert_ok(turn_create_permission_start(&alloc, peer, txid3, now_ms, &step));
+	zassert_ok(deliver(&permitted));
+	zassert_equal(alloc.fail, TURN_ALLOCATION_FAIL_NONE);
+}
+
+/* What a Data indication carries besides its type. */
+struct data_spec {
+	const struct net_sockaddr *peer;
+	/* An XOR-PEER-ADDRESS value to add as it is, 20 bytes. */
+	const uint8_t *peer_raw;
+	bool has_data;
+	const uint8_t *data;
+	size_t data_len;
+	/* The type of one more attribute, with four bytes of value; 0 for none. */
+	uint16_t extra_attr;
+};
+
+/* Build a Data indication of the server into the response buffer. Returns the length. */
+static size_t data_indication(const struct data_spec *spec)
+{
+	static const uint8_t txid[STUN_TXID_SIZE] = {4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4};
+	uint8_t value[sizeof(uint32_t)] = {0};
+	struct stun_builder b = {0};
+	int len = 0;
+
+	zassert_ok(stun_builder_init(&b, response, sizeof(response),
+				     stun_msg_type_compose(TURN_METHOD_DATA, STUN_CLASS_INDICATION),
+				     txid));
+	if (spec->peer != NULL) {
+		zassert_ok(stun_add_xor_address(&b, TURN_ATTR_XOR_PEER_ADDRESS, spec->peer));
+	}
+	if (spec->peer_raw != NULL) {
+		zassert_ok(stun_add_attr(&b, TURN_ATTR_XOR_PEER_ADDRESS, spec->peer_raw, 20U));
+	}
+	if (spec->has_data) {
+		zassert_ok(stun_add_attr(&b, TURN_ATTR_DATA, spec->data, spec->data_len));
+	}
+	if (spec->extra_attr != 0U) {
+		zassert_ok(stun_add_attr(&b, spec->extra_attr, value, sizeof(value)));
+	}
+	len = stun_finish_plain(&b);
+	zassert_true(len > 0, "the indication is not built (%d)", len);
+	return (size_t)len;
+}
+
+/* A Send indication carries the peer with its port, the data and FINGERPRINT,
+ * and no credentials. It goes to any port of an IP address with a permission
+ * in force, and to no other IP address.
+ */
+ZTEST(turn, test_send_indication)
+{
+	static const uint8_t txid[STUN_TXID_SIZE] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage other;
+	struct net_sockaddr_storage got;
+	uint8_t buf[MSG_SIZE] = {0};
+	const uint8_t *value = NULL;
+	uint16_t value_len = 0U;
+	struct stun_msg m = {0};
+	int len = 0;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	addr_set_ipv4(&other, 11U, 5000U);
+	allocate_md5();
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid, 0U,
+				      buf, sizeof(buf)),
+		      -EPERM);
+	permit(net_sad(&peer), 0U);
+
+	len = turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid, 1000U, buf,
+			      sizeof(buf));
+	zassert_true(len > 0, "no indication (%d)", len);
+	zassert_ok(stun_parse(buf, (size_t)len, &m));
+	zassert_equal(m.type, stun_msg_type_compose(TURN_METHOD_SEND, STUN_CLASS_INDICATION));
+	zassert_mem_equal(m.txid, txid, sizeof(txid));
+	zassert_ok(stun_get_xor_address(&m, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&got)));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), net_sad(&peer)));
+	zassert_ok(stun_find_attr(&m, TURN_ATTR_DATA, &value, &value_len));
+	zassert_equal(value_len, sizeof(payload));
+	zassert_mem_equal(value, payload, sizeof(payload));
+	zassert_true(m.has_fingerprint);
+	zassert_ok(stun_verify_fingerprint(&m));
+	zassert_false(m.has_integrity);
+	zassert_false(m.has_integrity_sha256);
+	zassert_is_null(m.username);
+
+	addr_set_ipv4(&peer, 10U, 6000U);
+	len = turn_send_build(&alloc, net_sad(&peer), NULL, 0U, txid, 1000U, buf, sizeof(buf));
+	zassert_true(len > 0, "no indication (%d)", len);
+	zassert_ok(stun_parse(buf, (size_t)len, &m));
+	zassert_ok(stun_find_attr(&m, TURN_ATTR_DATA, &value, &value_len));
+	zassert_equal(value_len, 0U);
+
+	zassert_equal(turn_send_build(&alloc, net_sad(&other), payload, sizeof(payload), txid,
+				      1000U, buf, sizeof(buf)),
+		      -EPERM);
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid,
+				      PERMISSION_LIFETIME_MS, buf, sizeof(buf)),
+		      -EPERM);
+}
+
+/* Data goes out while a request is in flight and after a 438, and not after
+ * the allocation is deleted. Arguments the indication cannot take are refused.
+ */
+ZTEST(turn, test_send_indication_states)
+{
+	static const uint8_t txid[STUN_TXID_SIZE] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+	const struct response_spec stale = {
+		.error_code = 438U,
+		.realm = REALM,
+		.nonce = "a-new-nonce-of-the-server",
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	const struct response_spec released = {
+		.has_lifetime = true,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer;
+	uint8_t buf[MSG_SIZE] = {0};
+	int len = 0;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	permit(net_sad(&peer), 0U);
+
+	zassert_equal(turn_send_build(NULL, net_sad(&peer), payload, sizeof(payload), txid, 0U, buf,
+				      sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_send_build(&alloc, NULL, payload, sizeof(payload), txid, 0U, buf,
+				      sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), NULL, 1U, txid, 0U, buf, sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), payload, UINT16_MAX + 1U, txid, 0U,
+				      buf, sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), NULL, 0U,
+				      buf, sizeof(buf)),
+		      -EINVAL);
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid, 0U,
+				      NULL, sizeof(buf)),
+		      -EINVAL);
+	len = turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid, 0U, buf,
+			      sizeof(buf));
+	zassert_true(len > 0, "no indication (%d)", len);
+	for (size_t size = 0U; size < (size_t)len; size++) {
+		zassert_true(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid,
+					     0U, buf, size) < 0,
+			     "an indication in %zu bytes", size);
+	}
+
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, 0U, &step));
+	zassert_true(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid, 0U,
+				     buf, sizeof(buf)) > 0);
+	zassert_ok(deliver(&stale));
+	zassert_equal(alloc.state, TURN_ALLOCATION_CHALLENGED);
+	zassert_true(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid, 0U,
+				     buf, sizeof(buf)) > 0);
+
+	memset(&alloc, 0, sizeof(alloc));
+	allocate_md5();
+	permit(net_sad(&peer), 0U);
+	zassert_ok(turn_refresh_start(&alloc, 0U, txid2, 0U, &step));
+	zassert_ok(deliver(&released));
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid, 0U,
+				      buf, sizeof(buf)),
+		      -EPERM);
+}
+
+/* A Data indication from a peer with a permission, on any port of its IP
+ * address, gives the peer and the data, which stays in the datagram. Empty data
+ * and an unknown comprehension-optional attribute are taken.
+ */
+ZTEST(turn, test_data_indication)
+{
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage sender;
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	addr_set_ipv4(&sender, 10U, 6000U);
+	allocate_md5();
+	permit(net_sad(&peer), 0U);
+
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&sender),
+		.has_data = true,
+		.data = payload,
+		.data_len = sizeof(payload),
+		.extra_attr = 0x8030U,
+	});
+	zassert_ok(turn_data_parse(&alloc, net_sad(&server), response, len, 1000U, &got, &data,
+				   &data_len));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), net_sad(&sender)));
+	zassert_equal(data_len, sizeof(payload));
+	zassert_mem_equal(data, payload, sizeof(payload));
+	zassert_true(data > response && data < response + len);
+
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&sender),
+		.has_data = true,
+	});
+	zassert_ok(turn_data_parse(&alloc, net_sad(&server), response, len, 1000U, &got, &data,
+				   &data_len));
+	zassert_equal(data_len, 0U);
+}
+
+/* Data indications that are refused: from elsewhere than the server, without
+ * the peer or the data, an ICMP report, with a comprehension-required attribute
+ * nobody understands, with a broken FINGERPRINT, and from an IP address
+ * without a permission in force, before its permission is granted included.
+ */
+ZTEST(turn, test_data_indication_refused)
+{
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage other;
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	addr_set_ipv4(&other, 11U, 5000U);
+	allocate_md5();
+	zassert_ok(turn_create_permission_start(&alloc, net_sad(&peer), txid3, 0U, &step));
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&peer), .has_data = true, .data = payload,
+		.data_len = sizeof(payload),
+	});
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EPERM);
+	zassert_ok(deliver(&(struct response_spec){.key = md5_key, .key_len = sizeof(md5_key)}));
+
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&peer), .has_data = true, .data = payload,
+		.data_len = sizeof(payload),
+	});
+	zassert_equal(turn_data_parse(&alloc, net_sad(&peer), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EACCES);
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len,
+				      PERMISSION_LIFETIME_MS, &got, &data, &data_len),
+		      -EPERM);
+	response[len - 1U] ^= 0x01U;
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EBADMSG);
+
+	len = data_indication(&(struct data_spec){.has_data = true, .data = payload,
+						  .data_len = sizeof(payload)});
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EBADMSG);
+	len = data_indication(&(struct data_spec){.peer = net_sad(&peer)});
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EBADMSG);
+	/* ICMP (RFC 8656 section 18.13) in place of DATA. */
+	len = data_indication(&(struct data_spec){.peer = net_sad(&peer), .extra_attr = 0x8004U});
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EBADMSG);
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&peer), .has_data = true, .data = payload,
+		.data_len = sizeof(payload), .extra_attr = 0x0030U,
+	});
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EBADMSG);
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&other), .has_data = true, .data = payload,
+		.data_len = sizeof(payload),
+	});
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EPERM);
+
+	zassert_equal(turn_data_parse(NULL, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -EINVAL);
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, NULL, &data,
+				      &data_len),
+		      -EINVAL);
+}
+
+/* Each datagram from the server goes to turn_data_parse() first and, on
+ * -ENOENT, to turn_allocation_on_datagram(): a Data indication with no
+ * transaction in flight and with one, and the response to a Refresh request.
+ */
+ZTEST(turn, test_datagram_routing)
+{
+	static const uint8_t txid[STUN_TXID_SIZE] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+	const struct response_spec refreshed = {
+		.has_lifetime = true,
+		.lifetime_s = 600U,
+		.key = md5_key,
+		.key_len = sizeof(md5_key),
+	};
+	struct net_sockaddr_storage peer;
+	struct net_sockaddr_storage got;
+	uint8_t buf[MSG_SIZE] = {0};
+	const uint8_t *data = NULL;
+	size_t data_len = 0U;
+	size_t len = 0U;
+	int send_len = 0;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	permit(net_sad(&peer), 0U);
+
+	len = data_indication(&(struct data_spec){
+		.peer = net_sad(&peer), .has_data = true, .data = payload,
+		.data_len = sizeof(payload),
+	});
+	zassert_ok(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				   &data_len));
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len),
+		      -EALREADY);
+
+	zassert_ok(turn_refresh_start(&alloc, 600U, txid2, 0U, &step));
+	zassert_ok(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				   &data_len));
+	zassert_equal(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len),
+		      -ENOENT);
+
+	len = respond(&refreshed);
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      -ENOENT);
+	zassert_ok(turn_allocation_on_datagram(&alloc, net_sad(&server), response, len));
+	zassert_equal(alloc.state, TURN_ALLOCATION_ALLOCATED);
+
+	send_len = turn_send_build(&alloc, net_sad(&peer), payload, sizeof(payload), txid, 0U, buf,
+				   sizeof(buf));
+	zassert_true(send_len > 0, "no indication (%d)", send_len);
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), buf, (size_t)send_len, 0U, &got,
+				      &data, &data_len),
+		      -ENOENT);
+}
+
+/* The attributes of an indication fit the 16-bit Length of the header: with an
+ * IPv4 peer, DATA and FINGERPRINT, 65508 bytes of data do, one more does not.
+ */
+ZTEST(turn, test_send_indication_length)
+{
+	static const uint8_t txid[STUN_TXID_SIZE] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+	static uint8_t data[65509];
+	static uint8_t buf[STUN_HEADER_SIZE + 65536];
+	struct net_sockaddr_storage peer;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv4(&peer, 10U, 5000U);
+	allocate_md5();
+	permit(net_sad(&peer), 0U);
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), data, sizeof(data) - 1U, txid, 0U,
+				      buf, sizeof(buf)),
+		      STUN_HEADER_SIZE + 65532);
+	zassert_equal(turn_send_build(&alloc, net_sad(&peer), data, sizeof(data), txid, 0U, buf,
+				      sizeof(buf)),
+		      -EMSGSIZE);
+}
+
+/* Send and Data with an IPv6 peer on an IPv6 relayed address. */
+ZTEST(turn, test_send_and_data_ipv6)
+{
+	static const uint8_t txid[STUN_TXID_SIZE] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5};
+	struct response_spec success = allocate_success(md5_key, sizeof(md5_key), false);
+	struct net_sockaddr_in6 relayed6;
+	struct net_sockaddr_in6 peer6;
+	struct net_sockaddr_storage got;
+	uint8_t buf[MSG_SIZE] = {0};
+	const uint8_t *data = NULL;
+	size_t data_len = 0U;
+	struct stun_msg m = {0};
+	size_t len = 0U;
+	int send_len = 0;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_NET_IPV6);
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	addr_set_ipv6(&relayed6, 2U, 49152U);
+	addr_set_ipv6(&peer6, 10U, 5000U);
+	success.relayed = (const struct net_sockaddr *)&relayed6;
+	allocate_until_authenticated(NONCE, NULL, 0U);
+	zassert_ok(deliver(&success));
+	permit((const struct net_sockaddr *)&peer6, 0U);
+
+	send_len = turn_send_build(&alloc, (const struct net_sockaddr *)&peer6, payload,
+				   sizeof(payload), txid, 0U, buf, sizeof(buf));
+	zassert_true(send_len > 0, "no indication (%d)", send_len);
+	zassert_ok(stun_parse(buf, (size_t)send_len, &m));
+	zassert_ok(stun_get_xor_address(&m, TURN_ATTR_XOR_PEER_ADDRESS, net_sad(&got)));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), (const struct net_sockaddr *)&peer6));
+
+	len = data_indication(&(struct data_spec){
+		.peer = (const struct net_sockaddr *)&peer6, .has_data = true, .data = payload,
+		.data_len = sizeof(payload),
+	});
+	zassert_ok(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				   &data_len));
+	zassert_true(net_sockaddr_cmp(net_sad(&got), (const struct net_sockaddr *)&peer6));
+	zassert_equal(data_len, sizeof(payload));
+}
+
+/* A Data indication with an IPv6 peer is refused as malformed by a build
+ * without IPv6, and for want of a permission by one with it.
+ */
+ZTEST(turn, test_data_indication_ipv6_peer)
+{
+	static const uint8_t peer_raw[20] = {0x00, 0x02, 0x12, 0x34, [19] = 0x01};
+	struct net_sockaddr_storage got;
+	const uint8_t *data = NULL;
+	size_t data_len = 0U;
+	size_t len = 0U;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_PSA_WANT_ALG_MD5);
+
+	allocate_md5();
+	len = data_indication(&(struct data_spec){
+		.peer_raw = peer_raw, .has_data = true, .data = payload,
+		.data_len = sizeof(payload),
+	});
+	zassert_equal(turn_data_parse(&alloc, net_sad(&server), response, len, 0U, &got, &data,
+				      &data_len),
+		      IS_ENABLED(CONFIG_NET_IPV6) ? -EPERM : -EBADMSG);
+}
