@@ -48,6 +48,7 @@ static K_SEM_DEFINE(sem_per_sync_lost, 0, 1);
 static K_SEM_DEFINE(sem_per_big_info, 0, 1);
 static K_SEM_DEFINE(sem_big_sync, 0, 1);
 static K_SEM_DEFINE(sem_big_sync_lost, 0, 1);
+static K_SEM_DEFINE(sem_big_stopped, 0, 1);
 
 static const char *phy2str(uint8_t phy)
 {
@@ -271,6 +272,17 @@ static struct bt_iso_chan_ops iso_ops = {
 	.disconnected	= iso_disconnected,
 };
 
+static void big_stopped(struct bt_iso_big *big, uint8_t reason)
+{
+	LOG_INF("BIG %p stopped with reason 0x%02x", big, reason);
+
+	k_sem_give(&sem_big_stopped);
+}
+
+static struct bt_iso_big_cb big_callbacks = {
+	.stopped = big_stopped,
+};
+
 static struct bt_iso_chan_io_qos iso_rx_qos;
 
 static struct bt_iso_chan_qos bis_iso_qos = {
@@ -425,6 +437,15 @@ static int cleanup(struct bt_le_per_adv_sync *sync, struct bt_iso_big *big)
 		big_err = bt_iso_big_terminate(big);
 		if (big_err != 0) {
 			LOG_ERR("BIG terminate failed (err %d)", big_err);
+		} else {
+			/* The BIG and its channels stay in use until it has stopped, which can
+			 * be after bt_iso_big_terminate() has returned.
+			 */
+			LOG_INF("Waiting for BIG to stop");
+			big_err = k_sem_take(&sem_big_stopped, K_FOREVER);
+			if (big_err != 0) {
+				LOG_ERR("failed to take sem_big_stopped (err %d)", big_err);
+			}
 		}
 	}
 
@@ -445,6 +466,7 @@ static void reset_sems(void)
 	(void)k_sem_reset(&sem_per_big_info);
 	(void)k_sem_reset(&sem_big_sync);
 	(void)k_sem_reset(&sem_big_sync_lost);
+	(void)k_sem_reset(&sem_big_stopped);
 }
 
 int test_run_receiver(void)
@@ -463,6 +485,13 @@ int test_run_receiver(void)
 	if (!callbacks_registered) {
 		bt_le_per_adv_sync_cb_register(&sync_callbacks);
 		bt_le_scan_cb_register(&scan_callbacks);
+
+		err = bt_iso_big_register_cb(&big_callbacks);
+		if (err != 0) {
+			LOG_ERR("Failed to register BIG callbacks (err %d)", err);
+			return err;
+		}
+
 		callbacks_registered = true;
 	}
 
