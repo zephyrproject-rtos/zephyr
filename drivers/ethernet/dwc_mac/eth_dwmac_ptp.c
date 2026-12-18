@@ -47,6 +47,8 @@ static void dwmac_ptp_wait_for_clear(mm_reg_t base, uint32_t reg, uint32_t mask)
 
 static int dwmac_ptp_set(const struct device *dev, struct net_ptp_time *tm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct dwmac_ptp_config *cfg = dev->config;
 	const struct device *eth_dev = cfg->eth_dev;
 	struct dwmac_priv *p = eth_dev->data;
@@ -68,6 +70,8 @@ static int dwmac_ptp_set(const struct device *dev, struct net_ptp_time *tm)
 
 static int dwmac_ptp_get(const struct device *dev, struct net_ptp_time *tm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct dwmac_ptp_config *cfg = dev->config;
 	const struct device *eth_dev = cfg->eth_dev;
 	struct dwmac_priv *p = eth_dev->data;
@@ -90,6 +94,8 @@ static int dwmac_ptp_get(const struct device *dev, struct net_ptp_time *tm)
 
 static int dwmac_ptp_adjust(const struct device *dev, int increment)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct dwmac_ptp_config *cfg = dev->config;
 	const struct device *eth_dev = cfg->eth_dev;
 	struct dwmac_priv *p = eth_dev->data;
@@ -124,8 +130,10 @@ static int dwmac_ptp_adjust(const struct device *dev, int increment)
 	return 0;
 }
 
-static int dwmac_ptp_rate_adjust(const struct device *dev, double ratio)
+static int dwmac_ptp_adjust_rate(const struct device *dev, int64_t scaled_ppm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct dwmac_ptp_config *cfg = dev->config;
 	const struct device *eth_dev = cfg->eth_dev;
 	struct dwmac_priv *p = eth_dev->data;
@@ -133,11 +141,9 @@ static int dwmac_ptp_rate_adjust(const struct device *dev, double ratio)
 	mm_reg_t base = DEVICE_MMIO_GET(eth_dev);
 	uint32_t addend_val;
 
-	if (ratio <= 0.0 || ratio > 2.0) {
+	if (ptp_clock_adjust_by_scaled_ppm(data->default_addend, scaled_ppm, &addend_val) != 0) {
 		return -EINVAL;
 	}
-
-	addend_val = (uint32_t)((double)data->default_addend * ratio);
 
 	K_SPINLOCK(&p->spinlock) {
 		sys_write32(addend_val, base + DWMAC_PTP_ADDEND_REG);
@@ -153,6 +159,8 @@ static int dwmac_ptp_rate_adjust(const struct device *dev, double ratio)
 
 static int dwmac_ptp_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct dwmac_ptp_config *cfg = dev->config;
 	const struct device *eth_dev = cfg->eth_dev;
 	const struct dwmac_config *eth_cfg = eth_dev->config;
@@ -253,6 +261,21 @@ static int dwmac_ptp_init(const struct device *dev)
 
 	sys_write32(ctrl, base + DWMAC_PTP_CTRL_REG);
 
+	/*
+	 * From DWC ether_1000 v3.70 on, and in the QoS core, PPSCTRL selects
+	 * bit (30 - PPSCTRL) of the sub-second field as the PPS output. In
+	 * digital rollover that field wraps at 10^9 - 1, so bit 30 never
+	 * toggles and the reset value of 0 leaves the output stuck low.
+	 * Select bit 29 instead, which gives one pulse per second.
+	 */
+	if (IS_ENABLED(CONFIG_PTP_CLOCK_DWC_MAC_DIGITAL_ROLLOVER) &&
+	    (IS_ENABLED(CONFIG_ETH_DWC_ETHER_QOS_CORE) ||
+	     FIELD_GET(DWMAC_VERSION_SNPSVER, sys_read32(base + DWMAC_VERSION_REG)) >=
+		     DWMAC_CORE_3_70)) {
+		sys_write32(FIELD_PREP(DWMAC_PTP_PPSCR_PPSCTRL, 1),
+			base + DWMAC_PTP_PPSCR_REG);
+	}
+
 	return 0;
 }
 
@@ -260,11 +283,13 @@ static DEVICE_API(ptp_clock, dwmac_ptp_api) = {
 	.set = dwmac_ptp_set,
 	.get = dwmac_ptp_get,
 	.adjust = dwmac_ptp_adjust,
-	.rate_adjust = dwmac_ptp_rate_adjust,
+	.adjust_rate = dwmac_ptp_adjust_rate,
 };
 
 const struct device *dwmac_get_ptp_clock(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	const struct dwmac_config *config = dev->config;
 
 	return config->ptp_clock;

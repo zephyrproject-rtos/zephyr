@@ -318,6 +318,10 @@ static int cmd_csip_set_coordinator_discover(const struct shell *sh,
 	}
 
 	conn = conns[member_index];
+	if (conn == NULL) {
+		shell_error(sh, "Member %lu is not connected", member_index);
+		return -ENOEXEC;
+	}
 
 	shell_print(sh, "Discovering for member[%u] (%s)",
 		    (uint8_t)member_index, bt_conn_dst_str(conn));
@@ -476,7 +480,7 @@ static int cmd_csip_set_coordinator_release_set(const struct shell *sh,
 static int cmd_csip_set_coordinator_lock(const struct shell *sh, size_t argc,
 					 char *argv[])
 {
-	int err;
+	int err = 0;
 	unsigned long member_index = 0;
 	const struct bt_csip_set_coordinator_set_member *lock_member[1];
 
@@ -515,7 +519,7 @@ static int cmd_csip_set_coordinator_lock(const struct shell *sh, size_t argc,
 static int cmd_csip_set_coordinator_release(const struct shell *sh, size_t argc,
 					    char *argv[])
 {
-	int err;
+	int err = 0;
 	unsigned long member_index = 0;
 	const struct bt_csip_set_coordinator_set_member *lock_member[1];
 
@@ -555,7 +559,7 @@ static int cmd_csip_set_coordinator_release(const struct shell *sh, size_t argc,
 static int cmd_csip_set_coordinator_ordered_access(const struct shell *sh,
 						   size_t argc, char *argv[])
 {
-	int err;
+	int err = 0;
 	unsigned long member_count = (unsigned long)ARRAY_SIZE(set_members);
 	const struct bt_csip_set_coordinator_set_member *members[ARRAY_SIZE(set_members)];
 

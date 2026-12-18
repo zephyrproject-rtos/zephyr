@@ -100,7 +100,7 @@ static void renesas_ra_callback_adapter(touch_callback_args_t *p_args)
 	struct renesas_ra_ctsu_group_data *data = dev->data;
 
 	if (p_args->event == CTSU_EVENT_SCAN_COMPLETE) {
-		k_work_submit(&data->reading_work);
+		input_work_submit(&data->reading_work);
 	}
 
 	k_sem_give(&ctsu_data->scanning);
@@ -336,7 +336,8 @@ __maybe_unused static void ctsu_renesas_ra_button_cb(const struct device *dev, v
 	const struct ctsu_device_cfg *cfg = dev->config;
 	const bool *p_pressed = data;
 
-	input_report_key(dev, cfg->event_code, *p_pressed, false, K_NO_WAIT);
+	input_report_key(dev, cfg->event_code, *p_pressed);
+	input_sync(dev);
 }
 
 __maybe_unused static void ctsu_renesas_ra_slider_cb(const struct device *dev, void *data)
@@ -344,7 +345,8 @@ __maybe_unused static void ctsu_renesas_ra_slider_cb(const struct device *dev, v
 	const struct ctsu_device_cfg *cfg = dev->config;
 	uint16_t *p_data = data;
 
-	input_report_abs(dev, cfg->event_code, *p_data, false, K_NO_WAIT);
+	input_report_abs(dev, cfg->event_code, *p_data);
+	input_sync(dev);
 }
 
 #define ctsu_renesas_ra_wheel_cb ctsu_renesas_ra_slider_cb

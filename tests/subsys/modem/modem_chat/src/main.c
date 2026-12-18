@@ -47,6 +47,17 @@ static struct modem_pipe *mock_pipe;
 #define MODEM_CHAT_UTEST_ON_RESTART_SCRIPT_CALLBACK_BIT	 (12)
 
 static atomic_t callback_called;
+static atomic_t pipe_events;
+static struct modem_pipe *observed_pipe;
+static void *observed_user_data;
+
+/* Called with the pipe spinlock held, so record values and assert in the test */
+static void on_pipe_event(struct modem_pipe *pipe, enum modem_pipe_event event, void *user_data)
+{
+	observed_pipe = pipe;
+	observed_user_data = user_data;
+	atomic_set_bit(&pipe_events, event);
+}
 
 /*************************************************************************************************/
 /*                                  Script callbacks args copy                                   */
@@ -325,6 +336,7 @@ static void *test_modem_chat_setup(void)
 {
 	const struct modem_chat_config cmd_config = {
 		.user_data = &cmd_user_data,
+		.pipe_callback = on_pipe_event,
 		.receive_buf = cmd_receive_buf,
 		.receive_buf_size = ARRAY_SIZE(cmd_receive_buf),
 		.delimiter = cmd_delimiter,
@@ -357,6 +369,9 @@ static void test_modem_chat_before(void *f)
 {
 	/* Reset callback called */
 	atomic_set(&callback_called, 0);
+	atomic_set(&pipe_events, 0);
+	observed_pipe = NULL;
+	observed_user_data = NULL;
 	script_result_script_chat = NULL;
 	restart_script_result = MODEM_CHAT_SCRIPT_RESULT_TIMEOUT;
 	restart_script_run_ret = -EALREADY;
@@ -381,6 +396,22 @@ static uint8_t buffer[4096];
 /*************************************************************************************************/
 /*                                           Tests                                               */
 /*************************************************************************************************/
+ZTEST(modem_chat, test_pipe_events_observed)
+{
+	modem_pipe_notify_receive_ready(mock_pipe);
+	modem_pipe_notify_transmit_idle(mock_pipe);
+	modem_pipe_notify_closed(mock_pipe);
+	/* Restore the shared fixture to the open state expected by later tests. */
+	modem_pipe_notify_opened(mock_pipe);
+
+	for (int event = MODEM_PIPE_EVENT_OPENED; event <= MODEM_PIPE_EVENT_CLOSED; event++) {
+		zassert_true(atomic_test_bit(&pipe_events, event), "pipe event %d not observed",
+			     event);
+	}
+	zassert_equal(observed_pipe, mock_pipe);
+	zassert_equal(observed_user_data, &cmd_user_data);
+}
+
 ZTEST(modem_chat, test_script_no_error)
 {
 	bool called;
@@ -637,6 +668,44 @@ ZTEST(modem_chat, test_start_script_then_time_out)
 		     "Script result callback user data is incorrect");
 	zassert_equal(script_result_script_chat, &script_cmds[0],
 		      "Script result callback script chat is incorrect");
+}
+
+ZTEST(modem_chat, test_release_cancels_work_items)
+{
+	struct k_work_sync sync;
+
+	zassert_ok(modem_chat_run_script_async(&cmd, &script_timeout_cmd),
+		   "Failed to start script");
+	k_msleep(100);
+	zassert_equal(modem_backend_mock_get(&mock, buffer, ARRAY_SIZE(buffer)),
+		      sizeof("AT\r\n") - 1, "Request not sent as expected");
+
+	modem_backend_mock_put(&mock, ok_response, sizeof(ok_response) - 1);
+	k_msleep(100);
+	zassert_true(k_work_delayable_is_pending(&cmd.script_timeout_work),
+		     "Script timeout work was not scheduled");
+	zassert_true(k_work_delayable_is_pending(&cmd.script_send_timeout_work),
+		     "Script send timeout work was not scheduled");
+
+	modem_chat_release(&cmd);
+
+	zexpect_equal(k_work_busy_get(&cmd.script_run_work), 0,
+		      "Script run work was not cancelled");
+	zexpect_equal(k_work_delayable_busy_get(&cmd.script_timeout_work), 0,
+		      "Script timeout work was not cancelled");
+	zexpect_equal(k_work_busy_get(&cmd.script_abort_work), 0,
+		      "Script abort work was not cancelled");
+	zexpect_equal(k_work_busy_get(&cmd.script_send_work), 0,
+		      "Script send work was not cancelled");
+	zexpect_equal(k_work_delayable_busy_get(&cmd.script_send_timeout_work), 0,
+		      "Script send timeout work was not cancelled");
+	zexpect_equal(k_work_busy_get(&cmd.receive_work), 0,
+		      "Receive work was not cancelled");
+
+	/* Keep the test suite safe when either expectation fails. */
+	k_work_cancel_delayable_sync(&cmd.script_timeout_work, &sync);
+	k_work_cancel_delayable_sync(&cmd.script_send_timeout_work, &sync);
+	zassert_ok(modem_chat_attach(&cmd, mock_pipe), "Failed to reattach modem chat");
 }
 
 ZTEST(modem_chat, test_script_with_partial_matches)

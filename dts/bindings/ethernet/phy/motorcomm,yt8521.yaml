@@ -5,7 +5,9 @@ description: Motorcomm YT8521 Ethernet PHY
 
 compatible: "motorcomm,yt8521"
 
-include: ethernet-phy-common.yaml
+include:
+  - name: ethernet-phy-common.yaml
+  - name: ethernet-phy-reset-gpios.yaml
 
 properties:
   motorcomm,rx-delay-sel:
@@ -16,8 +18,14 @@ properties:
   motorcomm,tx-delay-sel:
     type: int
     description: |
-      RGMII RX_CLK delay train configuration, about 150ps per step.
+      RGMII TX_CLK delay train configuration, about 150ps per step, used
+      at all link speeds.
       See RGMII_Config1 (EXT_0xA003) register for details
+  motorcomm,rxc-delay-en:
+    type: boolean
+    description: |
+      Enable the PHY RX_CLK delay of about 2 ns.
+      See Chip_Config (EXT_0xA001) register for details
   default-speeds:
     default: ["10BASE Half-Duplex", "10BASE Full-Duplex", "100BASE Half-Duplex",
               "100BASE Full-Duplex", "1000BASE Half-Duplex", "1000BASE Full-Duplex"]

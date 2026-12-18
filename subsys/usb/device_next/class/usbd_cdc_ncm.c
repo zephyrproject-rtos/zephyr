@@ -349,6 +349,7 @@ static int verify_nth16(struct cdc_ncm_eth_data *const data,
 {
 	const struct nth16 *nthdr16 = &ntb->nth;
 	const struct ndp16 *ndphdr16;
+	uint16_t blen;
 
 	if (len < sizeof(ntb->nth)) {
 		LOG_DBG("DROP: %s len %d", "", len);
@@ -381,15 +382,24 @@ static int verify_nth16(struct cdc_ncm_eth_data *const data,
 		return -EINVAL;
 	}
 
-	if (sys_le16_to_cpu(nthdr16->wBlockLength) != len) {
-		LOG_DBG("DROP: %s len %d", "block",
-			sys_le16_to_cpu(nthdr16->wBlockLength));
+	/* If wBlockLength is 0, the block is terminated by a short packet
+	 * (NCM 3.2.1, Table 3-1), so the NTB is the whole transfer.
+	 * Windows hosts append one zero byte to an NTB with a length that is
+	 * a multiple of the bulk MPS and do not count it in wBlockLength, so
+	 * accept one trailing byte.
+	 */
+	blen = sys_le16_to_cpu(nthdr16->wBlockLength);
+	if (blen == 0) {
+		blen = len;
+	}
+
+	if (blen > len || (len - blen) > 1) {
+		LOG_DBG("DROP: %s %u len %d", "block", blen, len);
 		return -EINVAL;
 	}
 
-	if (sys_le16_to_cpu(nthdr16->wBlockLength) > CDC_NCM_RECV_NTB_MAX_SIZE) {
-		LOG_DBG("DROP: %s len %d", "block max",
-			sys_le16_to_cpu(nthdr16->wBlockLength));
+	if (blen > CDC_NCM_RECV_NTB_MAX_SIZE) {
+		LOG_DBG("DROP: %s len %d", "block max", blen);
 		return -EINVAL;
 	}
 
@@ -408,6 +418,14 @@ static int verify_nth16(struct cdc_ncm_eth_data *const data,
 	    (sizeof(struct ndp16) + 2U * sizeof(struct ndp16_datagram))) {
 		LOG_DBG("DROP: %s len %d", "ndp16",
 			sys_le16_to_cpu(ndphdr16->wLength));
+		return -EINVAL;
+	}
+
+	/* The whole datagram pointer table must be within the received data */
+	if (sys_le16_to_cpu(nthdr16->wNdpIndex) + sys_le16_to_cpu(ndphdr16->wLength) > len) {
+		LOG_DBG("DROP: %s end %d (%d)", "ndp16",
+			sys_le16_to_cpu(nthdr16->wNdpIndex) + sys_le16_to_cpu(ndphdr16->wLength),
+			len);
 		return -EINVAL;
 	}
 
@@ -501,8 +519,6 @@ static int check_frame(struct cdc_ncm_eth_data *data, struct net_buf *const buf)
 	return 0;
 }
 
-#define NET_PKT_ALLOC_TIMEOUT 100 /* ms */
-
 static int cdc_ncm_acl_out_cb(struct usbd_class_data *const c_data,
 			      struct net_buf *const buf, const int err)
 {
@@ -534,7 +550,7 @@ static int cdc_ncm_acl_out_cb(struct usbd_class_data *const c_data,
 	/* Temporary source pkt we use to copy one Ethernet frame from
 	 * the list of USB net_buf's.
 	 */
-	src = net_pkt_alloc(K_MSEC(NET_PKT_ALLOC_TIMEOUT));
+	src = net_pkt_rx_alloc(K_NO_WAIT);
 	if (src == NULL) {
 		LOG_ERR("src packet alloc fail");
 		goto restart_out_transfer;
@@ -571,7 +587,7 @@ static int cdc_ncm_acl_out_cb(struct usbd_class_data *const c_data,
 			break;
 		}
 
-		pkt = net_pkt_rx_alloc_with_buffer(data->iface, len, NET_AF_UNSPEC, 0, K_FOREVER);
+		pkt = net_pkt_rx_alloc_with_buffer(data->iface, len, NET_AF_UNSPEC, 0, K_NO_WAIT);
 		if (!pkt) {
 			LOG_ERR("No memory for net_pkt");
 			goto unref_packet;
@@ -654,6 +670,7 @@ static int usbd_cdc_ncm_request(struct usbd_class_data *const c_data,
 	}
 
 	if (bi->ep == cdc_ncm_get_bulk_in(c_data)) {
+		net_buf_unref(buf);
 		k_sem_give(&data->sync_sem);
 		return 0;
 	}
@@ -1065,9 +1082,15 @@ static int cdc_ncm_send(const struct device *dev, struct net_pkt *const pkt)
 		return -EACCES;
 	}
 
+	if (k_sem_take(&data->sync_sem, K_MSEC(CONFIG_USBD_CDC_NCM_TX_TIMEOUT)) != 0) {
+		LOG_DBG("Previous transfer still pending, drop");
+		return -ETIMEDOUT;
+	}
+
 	buf = cdc_ncm_buf_alloc(cdc_ncm_get_bulk_in(c_data));
 	if (buf == NULL) {
 		LOG_ERR("Failed to allocate buffer");
+		k_sem_give(&data->sync_sem);
 		return -ENOMEM;
 	}
 
@@ -1096,6 +1119,7 @@ static int cdc_ncm_send(const struct device *dev, struct net_pkt *const pkt)
 	if (net_pkt_read(pkt, buf->data + buf->len, len)) {
 		LOG_ERR("Failed copy net_pkt");
 		net_buf_unref(buf);
+		k_sem_give(&data->sync_sem);
 
 		return -ENOBUFS;
 	}
@@ -1111,12 +1135,9 @@ static int cdc_ncm_send(const struct device *dev, struct net_pkt *const pkt)
 		LOG_ERR("Failed to enqueue net_buf for 0x%02x",
 			cdc_ncm_get_bulk_in(c_data));
 		net_buf_unref(buf);
+		k_sem_give(&data->sync_sem);
 		return ret;
 	}
-
-	k_sem_take(&data->sync_sem, K_FOREVER);
-
-	net_buf_unref(buf);
 
 	return 0;
 }
@@ -1225,7 +1246,7 @@ static const struct usbd_class_api usbd_cdc_ncm_api = {
 	.get_desc = usbd_cdc_ncm_get_desc,
 };
 
-static const struct ethernet_api cdc_ncm_eth_api = {
+static DEVICE_API(ethernet, cdc_ncm_eth_api) = {
 	.iface_api.init = cdc_ncm_iface_init,
 	.set_config = cdc_ncm_set_config,
 	.get_capabilities = cdc_ncm_get_capabilities,
@@ -1420,7 +1441,7 @@ const static struct usb_desc_header *const cdc_ncm_hs_desc_##n[] = {		\
 	static struct cdc_ncm_eth_data eth_data_##n = {				\
 		.c_data = &cdc_ncm_##n,						\
 		.mac_addr = DT_INST_PROP_OR(n, local_mac_address, {0}),		\
-		.sync_sem = Z_SEM_INITIALIZER(eth_data_##n.sync_sem, 0, 1),	\
+		.sync_sem = Z_SEM_INITIALIZER(eth_data_##n.sync_sem, 1, 1),	\
 		.mac_desc_data = &mac_desc_data_##n,				\
 		.desc = &cdc_ncm_desc_##n,					\
 		.fs_desc = cdc_ncm_fs_desc_##n,					\

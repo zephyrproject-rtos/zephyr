@@ -1,0 +1,18 @@
+common:
+  platform_allow:
+    - esp32p4x_function_ev_board/esp32p4/hpcore
+  integration_platforms:
+    - esp32p4x_function_ev_board/esp32p4/hpcore
+  tags:
+    - kernel
+tests:
+  arch.riscv.espressif.save_restore_pie: {}
+  arch.riscv.espressif.save_restore_pie.fpu_sharing:
+    extra_configs:
+      - CONFIG_FPU=y
+      - CONFIG_FPU_SHARING=y
+  arch.riscv.espressif.save_restore_pie.userspace:
+    extra_configs:
+      - CONFIG_USERSPACE=y
+      - CONFIG_APPLICATION_DEFINED_SYSCALL=y
+      - CONFIG_ZTEST_FATAL_HOOK=y

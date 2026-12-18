@@ -43,6 +43,8 @@ struct wdt_crsas_ma2_data {
 
 static void wdt_crsas_ma2_ws0_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_crsas_ma2_config *cfg = dev->config;
 	struct wdt_crsas_ma2_data *data = dev->data;
 
@@ -62,6 +64,8 @@ static void wdt_crsas_ma2_ws0_isr(const struct device *dev)
 
 static void wdt_crsas_ma2_ws1_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_crsas_ma2_config *cfg = dev->config;
 
 	/* If this ISR is reached, then the watchdog reset pin wasn't
@@ -78,6 +82,8 @@ static void wdt_crsas_ma2_ws1_isr(const struct device *dev)
 
 static int wdt_crsas_ma2_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_crsas_ma2_config *cfg = dev->config;
 	struct wdt_crsas_ma2_data *data = dev->data;
 
@@ -97,6 +103,8 @@ static int wdt_crsas_ma2_disable(const struct device *dev)
 static int wdt_crsas_ma2_install_timeout(const struct device *dev,
 					 const struct wdt_timeout_cfg *timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_crsas_ma2_config *cfg = dev->config;
 	struct wdt_crsas_ma2_data *data = dev->data;
 	uint32_t clk_freq;
@@ -177,6 +185,8 @@ out:
 
 static int wdt_crsas_ma2_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_crsas_ma2_config *cfg = dev->config;
 	struct wdt_crsas_ma2_data *data = dev->data;
 
@@ -203,6 +213,8 @@ static int wdt_crsas_ma2_setup(const struct device *dev, uint8_t options)
 
 static int wdt_crsas_ma2_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_crsas_ma2_config *cfg = dev->config;
 	struct wdt_crsas_ma2_data *data = dev->data;
 
@@ -225,6 +237,8 @@ static int wdt_crsas_ma2_feed(const struct device *dev, int channel_id)
 
 static int wdt_crsas_ma2_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_crsas_ma2_config *cfg = dev->config;
 
 	/* Make sure watchdog starts disabled */

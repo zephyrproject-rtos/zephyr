@@ -584,7 +584,7 @@ int arm_core_mpu_buffer_validate(const void *addr, size_t size, int write)
 /**
  * @brief configure fixed (static) MPU regions.
  */
-void arm_core_mpu_configure_static_mpu_regions(
+int arm_core_mpu_configure_static_mpu_regions(
 	const struct z_arm_mpu_partition static_regions[],
 	const uint8_t regions_num, const uint32_t background_area_start,
 	const uint32_t background_area_end)
@@ -595,7 +595,10 @@ void arm_core_mpu_configure_static_mpu_regions(
 
 		__ASSERT(0, "Configuring %u static MPU regions failed\n",
 			regions_num);
+		return -EINVAL;
 	}
+
+	return 0;
 }
 
 /**

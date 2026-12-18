@@ -26,14 +26,14 @@ ZTEST(ramfunc, test_ramfunc)
 	 * inside SRAM, and that ram_function(.) is located inside
 	 * the .ramfunc section.
 	 */
-	zassert_true((uint32_t)&__ramfunc_size != 0,
+	zassert_true((uintptr_t)&__ramfunc_size != 0,
 		".ramfunc linker section is empty");
-	zassert_true(((uint32_t)&__ramfunc_start >= (uint32_t)&_image_ram_start)
-			&& ((uint32_t)&__ramfunc_end < (uint32_t)&_image_ram_end),
+	zassert_true(((uintptr_t)&__ramfunc_start >= (uintptr_t)&_image_ram_start)
+			&& ((uintptr_t)&__ramfunc_end < (uintptr_t)&_image_ram_end),
 			".ramfunc linker section not in RAM");
 	zassert_true(
-		(((uint32_t)&__ramfunc_start) <= (uint32_t)ram_function) &&
-		(((uint32_t)&__ramfunc_end) > (uint32_t)ram_function),
+		(((uintptr_t)&__ramfunc_start) <= (uintptr_t)ram_function) &&
+		(((uintptr_t)&__ramfunc_end) > (uintptr_t)ram_function),
 		"ram_function not loaded into .ramfunc");
 
 	/* If we build with User Mode support, verify that the

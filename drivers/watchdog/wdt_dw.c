@@ -54,6 +54,8 @@ struct dw_wdt_dev_cfg {
 
 static int dw_wdt_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct dw_wdt_dev_data *const dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 	int ret;
@@ -73,6 +75,8 @@ static int dw_wdt_setup(const struct device *dev, uint8_t options)
 
 static int dw_wdt_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	__maybe_unused const struct dw_wdt_dev_cfg *const dev_config = dev->config;
 	struct dw_wdt_dev_data *const dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
@@ -105,6 +109,8 @@ static int dw_wdt_install_timeout(const struct device *dev, const struct wdt_tim
 
 static int dw_wdt_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
 	/* Only channel 0 is supported */
@@ -119,6 +125,8 @@ static int dw_wdt_feed(const struct device *dev, int channel_id)
 
 int dw_wdt_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = -ENOTSUP;
 	/*
 	 * Once watchdog is enabled by setting WDT_EN bit watchdog cannot be disabled by clearing
@@ -203,6 +211,8 @@ static int dw_wdt_init(const struct device *dev)
 #if DT_ANY_INST_HAS_PROP_STATUS_OKAY(interrupts)
 static void dw_wdt_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct dw_wdt_dev_data *const dev_data = dev->data;
 	uintptr_t reg_base = DEVICE_MMIO_GET(dev);
 
@@ -227,9 +237,6 @@ static void dw_wdt_isr(const struct device *dev)
 #endif
 
 /* Bindings to the platform */
-#define DW_WDT_IRQ_FLAGS(inst) \
-	COND_CODE_1(DT_INST_IRQ_HAS_CELL(inst, flags), (DT_INST_IRQ(inst, flags)), (0))
-
 #define DW_WDT_RESET_SPEC_INIT(inst) \
 	.reset_spec = RESET_DT_SPEC_INST_GET(inst),
 
@@ -237,7 +244,7 @@ static void dw_wdt_isr(const struct device *dev)
 	static void dw_wdt##inst##_irq_config(void)                                                \
 	{                                                                                          \
 		IRQ_CONNECT(DT_INST_IRQN(inst), DT_INST_IRQ(inst, priority), dw_wdt_isr,           \
-			DEVICE_DT_INST_GET(inst), DW_WDT_IRQ_FLAGS(inst));                         \
+			DEVICE_DT_INST_GET(inst), DT_INST_IRQ_OR(inst, flags, 0));                 \
 		irq_enable(DT_INST_IRQN(inst));                                                    \
 	}
 
@@ -267,7 +274,7 @@ static void dw_wdt_isr(const struct device *dev)
 			(.clk_freq = DT_INST_PROP_BY_PHANDLE(inst, clocks, clock_frequency))))),   \
 	};											   \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &dw_wdt_init, NULL, &wdt_dw##inst##_data,                      \
+	DEVICE_DT_INST_DEFINE(inst, dw_wdt_init, NULL, &wdt_dw##inst##_data,                       \
 			      &wdt_dw##inst##_config, POST_KERNEL,                                 \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEVICE, &dw_wdt_api);
 

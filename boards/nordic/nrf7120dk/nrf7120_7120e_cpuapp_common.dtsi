@@ -26,34 +26,6 @@
 		nordic,vtf-region = &vtf_region_default;
 	};
 
-	/* Single IPC channel: 4KB + 16KB shared memory for TX+RX */
-	reserved-memory {
-		#address-cells = <1>;
-		#size-cells = <1>;
-		ranges;
-
-		ipc_shm_area_cpuapp_cpuuma: memory@200c0000 {
-			compatible = "mmio-sram";
-			reg = <0x200c0000 0x5000>;
-			ranges = <0x0 0x200c0000 0x5000>;
-			#address-cells = <1>;
-			#size-cells = <1>;
-			status = "okay";
-
-			ipc_shm_cpuapp_cpuuma_0: memory@0 {
-				reg = <0x0 0x800>;
-			};
-
-			ipc_shm_cpuuma_cpuapp_0: memory@800 {
-				reg = <0x800 0x800>;
-			};
-
-			ipc_shm_sparembox: memory@1000 {
-				reg = <0x1000 0x4000>;
-			};
-		};
-	};
-
 	ipc {
 		ipc0: ipc0 {
 			compatible = "zephyr,ipc-icmsg";
@@ -67,8 +39,22 @@
 	};
 };
 
+/* Single IPC channel: 4KB + 16KB shared memory for TX+RX */
+&ipc_shm_area_cpuapp_cpuuma {
+	ipc_shm_cpuapp_cpuuma_0: memory@0 {
+		reg = <0x0 0x800>;
+	};
+
+	ipc_shm_cpuuma_cpuapp_0: memory@800 {
+		reg = <0x800 0x800>;
+	};
+
+	ipc_shm_sparembox: memory@1000 {
+		reg = <0x1000 0x4000>;
+	};
+};
+
 &wicr {
-	status = "okay";
 	data-vtfaddress = <&vtf_region_default>;
 	firmware-lmacinitpc = <&wifi_lmac_rom>;
 	firmware-umacinitpc = <&wifi_umac_rom>;
@@ -77,9 +63,6 @@
 	ipcconfig-commandmbox = <&ipc_shm_cpuapp_cpuuma_0>;
 	ipcconfig-eventmbox = <&ipc_shm_cpuuma_cpuapp_0>;
 	ipcconfig-sparembox = <&ipc_shm_sparembox>;
-};
-
-&cpuapp_sram {
 	status = "okay";
 };
 
@@ -135,6 +118,14 @@
 	status = "okay";
 };
 
+&ipct10 {
+	status = "okay";
+};
+
+&nrf_radio_coex {
+	status = "okay";
+};
+
 &temp {
 	status = "okay";
 };
@@ -160,11 +151,11 @@
 };
 
 &spi00 {
-	status = "okay";
 	cs-gpios = <&gpio2 5 GPIO_ACTIVE_LOW>;
 	pinctrl-0 = <&spi00_default>;
 	pinctrl-1 = <&spi00_sleep>;
 	pinctrl-names = "default", "sleep";
+	status = "okay";
 };
 
 &adc {
@@ -175,13 +166,11 @@
 	status = "okay";
 };
 
-&wifi_antsw {
+&antsw {
 	status = "okay";
 };
 
 &wifi {
-	status = "okay";
-	nordic,wifi-xo-freq-offset = <0x0>;
 
 	/* Transmit power ceilings for the nRF7120 DK RF front-end. */
 	wifi-max-tx-pwr-2g-dsss = <21>;
@@ -193,6 +182,7 @@
 	wifi-max-tx-pwr-5g-mid-mcs7 = <13>;
 	wifi-max-tx-pwr-5g-high-mcs0 = <12>;
 	wifi-max-tx-pwr-5g-high-mcs7 = <12>;
+	nordic,wifi-xo-freq-offset = <0x0>;
 
 	/*
 	 * Net antenna gain of the DK RF path, i.e. antenna gain less path loss.
@@ -203,6 +193,7 @@
 	nordic,wifi-ant-gain-5g-band1 = <0>;
 	nordic,wifi-ant-gain-5g-band2 = <0>;
 	nordic,wifi-ant-gain-5g-band3 = <0>;
+	status = "okay";
 };
 
 &audio_auxpll {
@@ -235,12 +226,11 @@ zephyr_uhc0: &usbhs {
 };
 
 &mspi00 {
-	status = "disabled";
 	op-mode = "MSPI_OP_MODE_CONTROLLER";
+	status = "disabled";
 
 	mx25u25645g: flash@0 {
 		compatible = "jedec,nor";
-		status = "disabled";
 		reg = <0>;
 		jedec-id = [c2 25 39];
 		sfdp-bfp = [e5 20 fb ff ff ff ff 0f 44 eb 08 6b 08 3b 04 bb
@@ -262,12 +252,13 @@ zephyr_uhc0: &usbhs {
 		mspi-cpp-mode = "MSPI_CPP_MODE_0";
 		mspi-endian = "MSPI_BIG_ENDIAN";
 		mspi-ce-polarity = "MSPI_CE_ACTIVE_LOW";
+		status = "disabled";
 	};
 };
 
 &mspi01 {
-	status = "disabled";
 	op-mode = "MSPI_OP_MODE_CONTROLLER";
+	status = "disabled";
 
 	is66wvs8m8f: memory@0 {
 		compatible = "is66wv";

@@ -21,11 +21,19 @@ extern "C" {
 #endif
 
 /**
- * @brief Network buffer library
- * @defgroup net_buf Network Buffer Library
+ * @brief Simple network buffer library
+ * @defgroup net_buf_simple Simple Network Buffer Library
  * @since 1.0
- * @version 1.1.0
+ * @version 1.4.0
  * @ingroup os_services
+ *
+ * The functions that add, push, pull or remove data check with an assertion
+ * that the operation fits in the buffer. With
+ * @kconfig{CONFIG_NET_BUF_HARDENING} the check is always made, together with a
+ * check that the length and pointers of the buffer are consistent, and an
+ * operation that fails it leaves the buffer unchanged: functions that return a
+ * pointer return NULL, functions that return a value return 0, and functions
+ * that return nothing do not write.
  * @{
  */
 
@@ -188,6 +196,16 @@ static inline void net_buf_simple_reset(struct net_buf_simple *buf)
  */
 void net_buf_simple_clone(const struct net_buf_simple *original,
 			  struct net_buf_simple *clone);
+
+/**
+ * @brief Initialize buffer with the given headroom.
+ *
+ * The buffer is not expected to contain any data when this API is called.
+ *
+ * @param buf Buffer to initialize.
+ * @param reserve How much headroom to reserve.
+ */
+void net_buf_simple_reserve(struct net_buf_simple *buf, size_t reserve);
 
 /**
  * @brief Prepare data to be added at the end of the buffer
@@ -1034,6 +1052,19 @@ static inline void net_buf_simple_restore(struct net_buf_simple *buf,
 }
 
 /**
+ * @}
+ */
+
+/**
+ * @brief Network buffer library
+ * @defgroup net_buf Network Buffer Library
+ * @since 1.0
+ * @version 1.1.0
+ * @ingroup os_services
+ * @{
+ */
+
+/**
  * Flag indicating that the buffer's associated data pointer, points to
  * externally allocated memory. Therefore once ref goes down to zero, the
  * pointed data will not need to be deallocated. This never needs to be
@@ -1066,12 +1097,13 @@ struct net_buf {
 	 * ref/unref; `ref`, `flags`, `pool_id` and `user_data_size` are
 	 * byte-level views into the same storage.
 	 *
-	 * atomic_inc/dec on ref_word add/subtract 1 to/from the whole
-	 * word, but because the byte-struct layout below places `ref`
-	 * at the least-significant byte of `ref_word` regardless of
-	 * endianness, and because the ref count never overflows past
-	 * 254 (already implicit in its uint8_t domain), only the ref
-	 * byte changes -- the other three bytes are untouched.
+	 * Incrementing and decrementing ref_word adds or subtracts 1
+	 * to/from the whole word, but because the byte-struct layout
+	 * below places `ref` at the least-significant byte of `ref_word`
+	 * regardless of endianness, and because net_buf_ref() leaves a
+	 * count of 255 alone and net_buf_unref() a count of 255 or 0,
+	 * only the ref byte changes -- the other three bytes are
+	 * untouched.
 	 *
 	 * On 32-bit architectures atomic_t is 4 bytes and the byte
 	 * struct fills the slot exactly. On 64-bit, atomic_t is 8 bytes;
@@ -1274,7 +1306,8 @@ extern const struct net_buf_data_alloc net_buf_heap_alloc;
  * extern declaration.
  *
  * The data payload of the buffers will be allocated from the heap using
- * k_malloc, so CONFIG_HEAP_MEM_POOL_SIZE must be set to a positive value.
+ * k_aligned_alloc, so CONFIG_HEAP_MEM_POOL_SIZE must be set to a positive
+ * value. The data of a new buffer is aligned for any type (max_align_t).
  * This kind of pool does not support blocking on the data allocation, so
  * the timeout passed to net_buf_alloc will be always treated as K_NO_WAIT
  * when trying to allocate the data. This means that allocation failures,
@@ -1344,6 +1377,42 @@ extern const struct net_buf_data_cb net_buf_fixed_cb;
 		.cb = &net_buf_fixed_cb,                                       \
 		.alloc_data = (void *)&net_buf_fixed_##_name,                  \
 		.max_alloc_size = _data_size,                                  \
+	};                                                                     \
+	static STRUCT_SECTION_ITERABLE(net_buf_pool, _name) =                  \
+		NET_BUF_POOL_INITIALIZER(_name, &net_buf_fixed_alloc_##_name,  \
+					 _net_buf_##_name, _count, _ud_size,   \
+					 _destroy)
+
+/**
+ *
+ * @brief Define a new pool for buffers based on fixed-size data. Align the
+ *        start of each buffer's data to the specified alignment.
+ *
+ * Same as NET_BUF_POOL_FIXED_DEFINE(), except that the start of the data of
+ * each buffer is aligned to @p _align, and the data size of each buffer is
+ * @p _data_size rounded up to a multiple of @p _align. The alignment must be
+ * a power of 2.
+ *
+ * @param _name      Name of the pool variable.
+ * @param _count     Number of buffers in the pool.
+ * @param _data_size Minimum data payload per buffer.
+ * @param _ud_size   User data space to reserve per buffer.
+ * @param _destroy   Optional destroy callback when buffer is freed.
+ * @param _align     Alignment of the start of each buffer's data.
+ */
+#define NET_BUF_POOL_FIXED_ALIGN_DEFINE(_name, _count, _data_size, _ud_size,   \
+					_destroy, _align)                      \
+	BUILD_ASSERT(IS_POWER_OF_TWO(_align), "alignment must be a power of 2"); \
+	_NET_BUF_ARRAY_DEFINE(_name, _count, _ud_size);                        \
+	static uint8_t __noinit __aligned(MAX(_align, sizeof(void *)))         \
+		net_buf_data_##_name[_count][ROUND_UP(_data_size, _align)];    \
+	static const struct net_buf_pool_fixed net_buf_fixed_##_name = {       \
+		.data_pool = (uint8_t *)net_buf_data_##_name,                  \
+	};                                                                     \
+	static const struct net_buf_data_alloc net_buf_fixed_alloc_##_name = { \
+		.cb = &net_buf_fixed_cb,                                       \
+		.alloc_data = (void *)&net_buf_fixed_##_name,                  \
+		.max_alloc_size = ROUND_UP(_data_size, _align),                \
 	};                                                                     \
 	static STRUCT_SECTION_ITERABLE(net_buf_pool, _name) =                  \
 		NET_BUF_POOL_INITIALIZER(_name, &net_buf_fixed_alloc_##_name,  \
@@ -1585,7 +1654,9 @@ struct net_buf * __must_check net_buf_alloc_len(struct net_buf_pool *pool,
  * @brief Allocate a new buffer from a pool but with external data pointer.
  *
  * Allocate a new buffer from a pool, where the data pointer comes from the
- * user and not from the pool.
+ * user and not from the pool. The buffer starts with @a size bytes of data
+ * and no tailroom. The data is not freed together with the buffer, and has to
+ * stay valid for as long as the buffer exists.
  *
  * @param pool Which pool to allocate the buffer from.
  * @param data External data pointer
@@ -1638,6 +1709,36 @@ static inline void net_buf_destroy(struct net_buf *buf)
 }
 
 /**
+ * @brief Take a buffer back into use instead of destroying it
+ *
+ * This helper is only intended for a buffer that a custom destroy callback was
+ * called for, in place of net_buf_destroy(): in the callback itself, or later,
+ * when the callback has set the buffer aside instead of destroying it. The
+ * buffer does not return to its pool, where another allocator could get it
+ * first.
+ *
+ * The buffer is left as net_buf_alloc() returns one: reset, without
+ * fragments, with zeroed user data and with one reference, which the caller
+ * owns. It keeps its data area.
+ *
+ * A buffer with external data, see net_buf_alloc_with_data(), cannot be
+ * taken back into use: the data belongs to the user that passed it in. Its
+ * destroy callback has to call net_buf_destroy().
+ *
+ * The pointer passed in is set to NULL, as net_buf_take() does with a
+ * reference that moves: the returned reference is the only way to the buffer
+ * from here on, so the caller is left without a pointer that it could still
+ * destroy.
+ *
+ * @param orig Pointer to the buffer pointer that the destroy callback was
+ *             called with, or that it set aside. Will be set to NULL on
+ *             return.
+ *
+ * @return The buffer, with one reference that the caller owns.
+ */
+struct net_buf *__must_check net_buf_reuse(struct net_buf **orig);
+
+/**
  * @brief Reset buffer
  *
  * Reset buffer data and flags so it can be reused for other purposes.
@@ -1647,17 +1748,12 @@ static inline void net_buf_destroy(struct net_buf *buf)
 void net_buf_reset(struct net_buf *buf);
 
 /**
- * @brief Initialize buffer with the given headroom.
- *
- * The buffer is not expected to contain any data when this API is called.
- *
- * @param buf Buffer to initialize.
- * @param reserve How much headroom to reserve.
- */
-void net_buf_simple_reserve(struct net_buf_simple *buf, size_t reserve);
-
-/**
  * @brief Put a buffer into a list
+ *
+ * The list is modified under a spinlock that net_buf_slist_put(),
+ * net_buf_slist_get() and net_buf_slist_purge() share, so a list that is only
+ * accessed through these functions can be used from several threads and from
+ * interrupt handlers.
  *
  * @param list Which list to append the buffer to.
  * @param buf Buffer.
@@ -1667,16 +1763,51 @@ void net_buf_slist_put(sys_slist_t *list, struct net_buf *buf);
 /**
  * @brief Get a buffer from a list.
  *
+ * The list is modified under the same spinlock as in net_buf_slist_put().
+ *
  * @param list Which list to take the buffer from.
  *
- * @return New buffer or NULL if the FIFO is empty.
+ * @return Buffer, or NULL if the list is empty.
  */
 struct net_buf * __must_check net_buf_slist_get(sys_slist_t *list);
+
+/**
+ * @brief Unreference all buffers in a list.
+ *
+ * The list is emptied in one step under the same spinlock as in
+ * net_buf_slist_put(), and the buffers are unreferenced after the spinlock has
+ * been released, so buffers put into the list meanwhile stay in it.
+ *
+ * @param list Which list to purge.
+ */
+#if defined(CONFIG_NET_BUF_LOG)
+void net_buf_slist_purge_debug(sys_slist_t *list, const char *func, int line);
+#define net_buf_slist_purge(_list) net_buf_slist_purge_debug(_list, __func__, __LINE__)
+#else
+void net_buf_slist_purge(sys_slist_t *list);
+#endif
+
+/**
+ * @brief Unreference all buffers in a FIFO.
+ *
+ * Buffers are taken from the FIFO until it is empty, so buffers put into it
+ * meanwhile are unreferenced as well.
+ *
+ * @param fifo Which FIFO to purge.
+ */
+#if defined(CONFIG_NET_BUF_LOG)
+void net_buf_fifo_purge_debug(struct k_fifo *fifo, const char *func, int line);
+#define net_buf_fifo_purge(_fifo) net_buf_fifo_purge_debug(_fifo, __func__, __LINE__)
+#else
+void net_buf_fifo_purge(struct k_fifo *fifo);
+#endif
 
 /**
  * @brief Decrements the reference count of a buffer.
  *
  * The buffer is put back into the pool if the reference count reaches zero.
+ * A saturated reference count (see net_buf_ref()) is left as it is, and the
+ * buffer is not put back.
  *
  * @param buf A valid pointer on a buffer
  */
@@ -1691,6 +1822,9 @@ void net_buf_unref(struct net_buf *buf);
 /**
  * @brief Increment the reference count of a buffer.
  *
+ * The reference count tracks up to 254 references. At 255 it saturates: it
+ * no longer changes, and the buffer is never put back into its pool.
+ *
  * @param buf A valid pointer on a buffer
  *
  * @return the buffer newly referenced
@@ -1702,6 +1836,11 @@ struct net_buf * __must_check net_buf_ref(struct net_buf *buf);
  *
  * This performs an atomic exchange on @p orig. setting it to NULL and
  * returning the previous value.
+ *
+ * The exchange guarantees that when several contexts take or drop the same
+ * pointer at the same time, only one of them gets the buffer. Where no other
+ * context can access @p orig, net_buf_take_plain() moves the pointer at no
+ * cost.
  *
  * Use it where ownership of the reference moves, so that the previous owner
  * is left without a pointer to a buffer it no longer owns:
@@ -1723,6 +1862,36 @@ struct net_buf * __must_check net_buf_ref(struct net_buf *buf);
 static inline struct net_buf *__must_check net_buf_take(struct net_buf **orig)
 {
 	return (struct net_buf *)atomic_ptr_clear((atomic_ptr_t *)orig);
+}
+
+/**
+ * @brief Move a buffer pointer without an atomic exchange.
+ *
+ * Same as net_buf_take(), but @p orig is read and set to NULL with plain
+ * accesses. Use it where no other context can access @p orig at the same
+ * time: a local variable, or a field that only the caller's context uses or
+ * that the caller protects with a lock. The compiler then drops the store
+ * when the pointer is not read again, so the move costs no code:
+ *
+ * @code{.c}
+ * k_fifo_put(&tx_queue, net_buf_take_plain(&buf));
+ * @endcode
+ *
+ * As with net_buf_take(), passing `net_buf_take_plain(&buf)` as an argument
+ * is only correct for calls that always take ownership.
+ *
+ * @param orig Pointer to the buffer pointer to transfer. Will be set to NULL
+ *		on return.
+ *
+ * @return The buffer originally pointed to by @p orig
+ */
+static inline struct net_buf *__must_check net_buf_take_plain(struct net_buf **orig)
+{
+	struct net_buf *buf = *orig;
+
+	*orig = NULL;
+
+	return buf;
 }
 
 /** @brief Drop a buffer reference and clear the pointer.
@@ -1773,8 +1942,8 @@ static inline void * __must_check net_buf_user_data(const struct net_buf *buf)
 /**
  * @brief Copy user data from one to another buffer.
  *
- * @param dst A valid pointer to a buffer gettings its user data overwritten.
- * @param src A valid pointer to a buffer gettings its user data copied. User data size must be
+ * @param dst A valid pointer to a buffer getting its user data overwritten.
+ * @param src A valid pointer to a buffer getting its user data copied. User data size must be
  *            equal to or exceed @a dst.
  *
  * @return 0 on success or negative error number on failure.
@@ -2860,15 +3029,17 @@ typedef struct net_buf * __must_check (*net_buf_allocator_cb)(k_timeout_t timeou
  * @param buf Network buffer.
  * @param len Total length of input data
  * @param value Data to be added
- * @param timeout Timeout is passed to the net_buf allocator callback.
+ * @param timeout Timeout for each allocation of a new fragment, not for the
+ *        call as a whole. It is passed to the net_buf allocator callback.
  * @param allocate_cb When a new net_buf is required, use this callback.
  * @param user_data A user data pointer to be supplied to the allocate_cb.
  *        This pointer is can be anything from a mem_pool or a net_pkt, the
  *        logic is left up to the allocate_cb function.
  *
- * @return Length of data actually added. This may be less than input
- *         length if other timeout than K_FOREVER was used, and there
- *         were no free fragments in a pool to accommodate all data.
+ * @return Length of data actually added. This is less than the input
+ *         length if a new fragment could not be allocated. That can also
+ *         happen with K_FOREVER, since some types of data allocators do not
+ *         wait (such as the HEAP type).
  */
 size_t net_buf_append_bytes(struct net_buf *buf, size_t len,
 			    const void *value, k_timeout_t timeout,
@@ -2896,7 +3067,7 @@ size_t net_buf_data_match(const struct net_buf *buf, size_t offset, const void *
  * @details Skip N number of bytes starting from fragment's offset. If the total
  * length of data is placed in multiple fragments, this function will skip from
  * all fragments until it reaches N number of bytes.  Any fully skipped buffers
- * are removed from the net_buf list.
+ * are removed from the net_buf list and unreferenced.
  *
  * @param buf Network buffer.
  * @param len Total length of data to be skipped.

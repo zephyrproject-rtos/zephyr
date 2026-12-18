@@ -88,6 +88,30 @@
 		};
 	};
 
+	uart0_default: uart0_default {
+		group1 {
+			pinmux = <AMEBA_PINMUX('A', 18, AMEBA_UART0_TXD)>,
+				 <AMEBA_PINMUX('A', 19, AMEBA_UART0_RXD)>;
+			bias-pull-up;
+		};
+	};
+
+	uart1_default: uart1_default {
+		group1 {
+			pinmux = <AMEBA_PINMUX('A', 20, AMEBA_UART1_TXD)>,
+				 <AMEBA_PINMUX('A', 21, AMEBA_UART1_RXD)>;
+			bias-pull-up;
+		};
+	};
+
+	uart2_default: uart2_default {
+		group1 {
+			pinmux = <AMEBA_PINMUX('A', 25, AMEBA_UART2_TXD)>,
+				 <AMEBA_PINMUX('A', 26, AMEBA_UART2_RXD)>;
+			bias-pull-up;
+		};
+	};
+
 	/* NOTE: PA17~PA2O CANNOT be selected by ADC and CTC simultaneously!!! */
 	/omit-if-no-ref/ adc_in0_pa20: adc_in0_pa20 {
 		pinmux = <AMEBA_PINMUX('A', 20, AMEBA_ADC)>;
@@ -127,5 +151,18 @@
 	/omit-if-no-ref/ adc_in7_pa12: adc_in7_pa12 {
 		pinmux = <AMEBA_PINMUX('A', 12, AMEBA_ADC)>;
 		digital-input-disable;
+	};
+
+	i2s0_default: i2s0_default {
+		group1 {
+			pinmux = <AMEBA_PINMUX('A', 4, AMEBA_I2S0_DIO0)>,
+				 <AMEBA_PINMUX('A', 5, AMEBA_I2S0_DIO1)>,
+				 <AMEBA_PINMUX('A', 6, AMEBA_I2S0_DIO2)>,
+				 <AMEBA_PINMUX('A', 7, AMEBA_I2S0_DIO3)>,
+				 <AMEBA_PINMUX('A', 8, AMEBA_I2S0_MCLK)>,
+				 <AMEBA_PINMUX('B', 16, AMEBA_I2S0_BCLK)>,
+				 <AMEBA_PINMUX('B', 17, AMEBA_I2S0_WS)>;
+			bias-pull-up;
+		};
 	};
 };

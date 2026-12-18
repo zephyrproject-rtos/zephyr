@@ -267,11 +267,12 @@ static void i2s_renesas_ra_free_stream(struct i2s_config *cfg,
 	stream->mem_block_len = 0;
 }
 
-static int i2s_renesas_ra_put_stream(struct k_msgq *msgq, struct renesas_ra_ssie_stream *stream)
+static int i2s_renesas_ra_put_stream(struct k_msgq *msgq, struct renesas_ra_ssie_stream *stream,
+				     k_timeout_t timeout)
 {
 	__ASSERT((msgq != NULL && stream != NULL), "Invalid parameter");
 
-	return k_msgq_put(msgq, stream, K_NO_WAIT);
+	return k_msgq_put(msgq, stream, timeout);
 }
 
 static int i2s_renesas_ra_get_stream(struct k_msgq *msgq, struct renesas_ra_ssie_stream *stream,
@@ -453,6 +454,8 @@ static void renesas_ra_ssie_idle_tx_handle(const struct device *dev)
 	}
 
 	if (dev_data->state == I2S_STATE_RUNNING) {
+		/* An underflow stopped the transfer before its block was done */
+		i2s_renesas_ra_free_stream(&dev_data->tx_cfg, &dev_data->tx_stream);
 		renesas_ra_ssie_tx_start_transfer(dev);
 	}
 }
@@ -496,7 +499,7 @@ static void renesas_ra_ssie_rx_callback(const struct device *dev)
 		return;
 	}
 
-	ret = i2s_renesas_ra_put_stream(&dev_data->rx_queue, &dev_data->rx_stream);
+	ret = i2s_renesas_ra_put_stream(&dev_data->rx_queue, &dev_data->rx_stream, K_NO_WAIT);
 	if (ret < 0) {
 		dev_data->state = I2S_STATE_ERROR;
 		free_stream = true;
@@ -547,7 +550,7 @@ stop:
 		return;
 	}
 
-	ret = i2s_renesas_ra_put_stream(&dev_data->rx_queue, &dev_data->rx_stream);
+	ret = i2s_renesas_ra_put_stream(&dev_data->rx_queue, &dev_data->rx_stream, K_NO_WAIT);
 	if (ret < 0) {
 		dev_data->state = I2S_STATE_ERROR;
 		goto free;
@@ -629,6 +632,7 @@ static void renesas_ra_ssie_idle_callback(const struct device *dev)
 	struct renesas_ra_ssie_data *dev_data = dev->data;
 
 	if (dev_data->trigger_drop) {
+		i2s_renesas_ra_free_stream(&dev_data->tx_cfg, &dev_data->tx_stream);
 		dev_data->state = I2S_STATE_READY;
 		return;
 	}
@@ -1016,7 +1020,8 @@ static int i2s_renesas_ra_ssie_write(const struct device *dev, void *mem_block, 
 		return -EIO;
 	}
 
-	ret = i2s_renesas_ra_put_stream(&dev_data->tx_queue, &tx_stream);
+	ret = i2s_renesas_ra_put_stream(&dev_data->tx_queue, &tx_stream,
+					SYS_TIMEOUT_MS(dev_data->tx_cfg.timeout));
 	if (ret < 0) {
 		return ret;
 	}
@@ -1028,8 +1033,9 @@ static int i2s_renesas_ra_ssie_read(const struct device *dev, void **mem_block, 
 {
 	struct renesas_ra_ssie_data *dev_data = dev->data;
 	struct renesas_ra_ssie_stream rx_stream;
-	k_timeout_t timeout =
-		(dev_data->state == I2S_STATE_ERROR) ? K_NO_WAIT : K_MSEC(dev_data->rx_cfg.timeout);
+	k_timeout_t timeout = (dev_data->state == I2S_STATE_ERROR)
+				      ? K_NO_WAIT
+				      : SYS_TIMEOUT_MS(dev_data->rx_cfg.timeout);
 	int ret;
 
 	if (!dev_data->rx_configured) {
@@ -1174,6 +1180,7 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 #define SSIE_RA_HALF_DUPLEX_INIT(index)                                                            \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, ssi_rt, irq)] =                                    \
 		EVENT_SSI_TXI(DT_INST_PROP(index, channel));                                       \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SSI_TXI(DT_INST_PROP(index, channel)));             \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, ssi_rt, irq),                                       \
 		    DT_INST_IRQ_BY_NAME(index, ssi_rt, priority), ssi_rt_isr,                      \
 		    DEVICE_DT_INST_GET(index), 0);                                                 \
@@ -1182,12 +1189,14 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 #define SSIE_RA_FULL_DUPLEX_INIT(index)                                                            \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, ssi_txi, irq)] =                                   \
 		EVENT_SSI_TXI(DT_INST_PROP(index, channel));                                       \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SSI_TXI(DT_INST_PROP(index, channel)));             \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, ssi_txi, irq),                                      \
 		    DT_INST_IRQ_BY_NAME(index, ssi_txi, priority), ssi_txi_isr, (NULL), 0);        \
 	irq_enable(DT_INST_IRQ_BY_NAME(index, ssi_txi, irq));                                      \
                                                                                                    \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, ssi_rxi, irq)] =                                   \
 		EVENT_SSI_RXI(DT_INST_PROP(index, channel));                                       \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SSI_RXI(DT_INST_PROP(index, channel)));             \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, ssi_rxi, irq),                                      \
 		    DT_INST_IRQ_BY_NAME(index, ssi_rxi, priority), ssi_rxi_isr, (NULL), 0);        \
 	irq_enable(DT_INST_IRQ_BY_NAME(index, ssi_rxi, irq));
@@ -1285,6 +1294,7 @@ static DEVICE_API(i2s, i2s_renesas_ra_drv_api) = {
 		/* ssi_if */                                                                       \
 		R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, ssi_if, irq)] =                            \
 			EVENT_SSI_INT(DT_INST_PROP(index, channel));                               \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(EVENT_SSI_INT(DT_INST_PROP(index, channel)));     \
 		IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, ssi_if, irq),                               \
 			    DT_INST_IRQ_BY_NAME(index, ssi_if, priority), ssi_int_isr, (NULL), 0); \
 		irq_enable(DT_INST_IRQ_BY_NAME(index, ssi_if, irq));                               \

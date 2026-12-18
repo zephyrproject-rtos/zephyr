@@ -30,6 +30,7 @@ LOG_MODULE_REGISTER(net_http_server, CONFIG_NET_HTTP_SERVER_LOG_LEVEL);
 
 #include "../../ip/net_private.h"
 #include "headers/server_internal.h"
+#include "headers/http2_internal.h"
 
 BUILD_ASSERT(CONFIG_HTTP_SERVER_VERSION > 0,
 	     "HTTP server requires at least HTTP/1.x, HTTP/2 or HTTP/3 support");
@@ -43,13 +44,20 @@ BUILD_ASSERT(CONFIG_HTTP_SERVER_VERSION > 0,
 
 #define INACTIVITY_TIMEOUT K_SECONDS(CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT)
 
+#if (defined(CONFIG_HTTP_SERVER_VERSION_1) || defined(CONFIG_HTTP_SERVER_VERSION_2)) &&            \
+	defined(CONFIG_HTTP_SERVER_VERSION_3)
+#define HTTP_SERVER_SOCKETS_PER_SERVICE 2
+#else
+#define HTTP_SERVER_SOCKETS_PER_SERVICE 1
+#endif
 #define HTTP_SERVER_MAX_SERVICES CONFIG_HTTP_SERVER_NUM_SERVICES
 #define HTTP_SERVER_MAX_CLIENTS  CONFIG_HTTP_SERVER_MAX_CLIENTS
-#define HTTP_SERVER_SOCK_COUNT (1 + HTTP_SERVER_MAX_SERVICES + \
-				HTTP_SERVER_MAX_CLIENTS  + HTTP3_SERVER_MAX_STREAMS)
+#define HTTP_SERVER_SOCK_COUNT                                                                     \
+	(1 + HTTP_SERVER_SOCKETS_PER_SERVICE * HTTP_SERVER_MAX_SERVICES +                          \
+	 HTTP_SERVER_MAX_CLIENTS + HTTP3_SERVER_MAX_STREAMS)
 struct http_server_ctx {
-	int listen_fds; /* max value of 1 + MAX_SERVICES */
-	int client_fds; /* max value of 1 + MAX_CLIENTS */
+	int listen_fds; /* max value of 1 + SOCKETS_PER_SERVICE * MAX_SERVICES */
+	int client_fds; /* max value of listen_fds + MAX_CLIENTS */
 
 	/* First pollfd is eventfd that can be used to stop the server,
 	 * then we have the server listen sockets,
@@ -84,6 +92,7 @@ static int get_h3_stream_slot(const struct http_client_ctx *client, int stream_f
 static void reset_h3_stream_slot(struct http_client_ctx *client, int slot);
 static void restore_h3_stream_state(struct http_client_ctx *client, int slot);
 static void store_h3_stream_state(struct http_client_ctx *client, int slot);
+static void close_all_sockets(struct http_server_ctx *ctx);
 
 HTTP_SERVER_CONTENT_TYPE(html, "text/html")
 HTTP_SERVER_CONTENT_TYPE(css, "text/css")
@@ -138,6 +147,16 @@ static int setup_h1_h2_socket(const struct http_service_desc *svc, int af,
 			LOG_ERR("%s: setsockopt(%s): %d", "h1/2", "TLS_SEC_TAG_LIST", errno);
 			zsock_close(fd);
 			return -errno;
+		}
+
+		/* Run the TLS handshake in the server loop rather than in
+		 * accept(), so that a client slow to complete it does not
+		 * hold up the other clients. Sockets that do not support it
+		 * keep the handshake in accept().
+		 */
+		if (zsock_setsockopt(fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HANDSHAKE_ON_ACCEPT, &(int){0},
+				     sizeof(int)) < 0) {
+			LOG_DBG("%s: setsockopt(%s): %d", "h1/2", "TLS_HANDSHAKE_ON_ACCEPT", errno);
 		}
 
 #if defined(CONFIG_HTTP_SERVER_TLS_USE_ALPN)
@@ -290,10 +309,10 @@ out:
 
 int http_server_init(struct http_server_ctx *ctx)
 {
-	int failed = 0, count = 0;
+	int count = 0;
 	int svc_count;
 	net_socklen_t len;
-	int fd, af, i;
+	int fd, af, i, required_fds;
 	bool h3 = false, h2 = false, h1 = false;
 	struct net_sockaddr_storage addr_storage;
 	const union {
@@ -369,7 +388,6 @@ int http_server_init(struct http_server_ctx *ctx)
 			addr.addr4->sin_port = net_htons(*svc->port);
 		} else {
 			LOG_ERR("Neither IPv4 nor IPv6 is enabled");
-			failed++;
 			break;
 		}
 
@@ -417,9 +435,7 @@ int http_server_init(struct http_server_ctx *ctx)
 
 		if (h1 || h2) {
 			fd = setup_h1_h2_socket(svc, af, addr.addr, len);
-			if (fd < 0) {
-				failed++;
-			} else {
+			if (fd >= 0) {
 				if (IS_ENABLED(CONFIG_NET_HTTP_SERVER_LOG_LEVEL_DBG)) {
 					char ver_str[sizeof("/1.1/2")] = {0};
 
@@ -446,9 +462,7 @@ int http_server_init(struct http_server_ctx *ctx)
 
 		if (h3 && IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
 			fd = setup_h3_socket(svc, af, addr.addr, len);
-			if (fd < 0) {
-				failed++;
-			} else {
+			if (fd >= 0) {
 				LOG_DBG("Initialized HTTP%s Service %s:%u", "/3",
 					svc->host ? svc->host : "<any>", *svc->port);
 
@@ -460,8 +474,8 @@ int http_server_init(struct http_server_ctx *ctx)
 		}
 	}
 
-	if (failed >= svc_count) {
-		LOG_ERR("All services failed (%d)", failed);
+	if (count == 1) {
+		LOG_ERR("All services failed");
 		/* Close eventfd socket */
 		zsock_close(ctx->fds[0].fd);
 		return -ESRCH;
@@ -470,10 +484,13 @@ int http_server_init(struct http_server_ctx *ctx)
 	ctx->listen_fds = count;
 	ctx->client_fds = ctx->listen_fds + HTTP_SERVER_MAX_CLIENTS;
 
-	if (!IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3) &&
-	    ctx->client_fds > ARRAY_SIZE(ctx->fds)) {
+	required_fds = ctx->client_fds + HTTP3_SERVER_MAX_STREAMS;
+	if (required_fds > ARRAY_SIZE(ctx->fds)) {
 		LOG_ERR("HTTP server fd table size mismatch: %d slots required, %zu allocated",
-			ctx->client_fds, ARRAY_SIZE(ctx->fds));
+			required_fds, ARRAY_SIZE(ctx->fds));
+		/* Close sockets */
+		close_all_sockets(ctx);
+		return -ENOMEM;
 	}
 
 	return 0;
@@ -484,6 +501,9 @@ static int accept_new_client(int server_fd)
 	int new_socket;
 	net_socklen_t addrlen;
 	struct net_sockaddr_storage sa;
+	struct zsock_timeval send_timeout = {
+		.tv_sec = CONFIG_HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT,
+	};
 
 	memset(&sa, 0, sizeof(sa));
 	addrlen = sizeof(sa);
@@ -493,6 +513,22 @@ static int accept_new_client(int server_fd)
 		new_socket = -errno;
 		LOG_DBG("[%d] accept failed (%d)", server_fd, new_socket);
 		return new_socket;
+	}
+
+	if (IS_ENABLED(CONFIG_HTTP_SERVER_TCP_NODELAY)) {
+		if (zsock_setsockopt(new_socket, NET_IPPROTO_TCP, ZSOCK_TCP_NODELAY,
+				     &(int){1}, sizeof(int)) < 0) {
+			LOG_DBG("[%d] failed to set TCP_NODELAY (%d)", new_socket, errno);
+		}
+	}
+
+	/* A client that stops reading must not keep the server thread in a
+	 * send forever. The inactivity timer cannot stop such a send: it only
+	 * shuts down the receive side of the socket.
+	 */
+	if (zsock_setsockopt(new_socket, ZSOCK_SOL_SOCKET, ZSOCK_SO_SNDTIMEO, &send_timeout,
+			     sizeof(send_timeout)) < 0) {
+		LOG_DBG("[%d] failed to set SO_SNDTIMEO (%d)", new_socket, errno);
 	}
 
 	const char * const addrstr =
@@ -537,42 +573,47 @@ static void close_all_sockets(struct http_server_ctx *ctx)
 	}
 }
 
-static void client_release_resources(struct http_client_ctx *client)
+static void release_dynamic_resource(struct http_client_ctx *client,
+				     struct http_resource_detail *detail)
 {
-	struct http_resource_detail *detail;
 	struct http_resource_detail_dynamic *dynamic_detail;
 	struct http_request_ctx request_ctx;
-	struct http_response_ctx response_ctx;
+	struct http_response_ctx response_ctx = { 0 };
 
+	if (detail == NULL || detail->type != HTTP_RESOURCE_TYPE_DYNAMIC) {
+		return;
+	}
+
+	dynamic_detail = (struct http_resource_detail_dynamic *)detail;
+
+	if (dynamic_detail->holder != client) {
+		return;
+	}
+
+	/* If the client still holds the resource at this point,
+	 * it means the transaction was not complete. Release
+	 * the resource and notify application.
+	 */
+	dynamic_detail->holder = NULL;
+
+	if (dynamic_detail->cb == NULL) {
+		return;
+	}
+
+	populate_request_ctx(&request_ctx, NULL, 0, NULL);
+
+	dynamic_detail->cb(client, HTTP_SERVER_TRANSACTION_ABORTED, &request_ctx, &response_ctx,
+			   dynamic_detail->user_data);
+}
+
+static void client_release_resources(struct http_client_ctx *client)
+{
 	HTTP_SERVICE_FOREACH(service) {
 		HTTP_SERVICE_FOREACH_RESOURCE(service, resource) {
-			detail = resource->detail;
-
-			if (detail->type != HTTP_RESOURCE_TYPE_DYNAMIC) {
-				continue;
-			}
-
-			dynamic_detail = (struct http_resource_detail_dynamic *)detail;
-
-			if (dynamic_detail->holder != client) {
-				continue;
-			}
-
-			/* If the client still holds the resource at this point,
-			 * it means the transaction was not complete. Release
-			 * the resource and notify application.
-			 */
-			dynamic_detail->holder = NULL;
-
-			if (dynamic_detail->cb == NULL) {
-				continue;
-			}
-
-			populate_request_ctx(&request_ctx, NULL, 0, NULL);
-
-			dynamic_detail->cb(client, HTTP_SERVER_TRANSACTION_ABORTED, &request_ctx,
-					   &response_ctx, dynamic_detail->user_data);
+			release_dynamic_resource(client, resource->detail);
 		}
+
+		release_dynamic_resource(client, service->res_fallback);
 	}
 }
 
@@ -594,6 +635,11 @@ void http_server_release_client(struct http_client_ctx *client)
 	(void)k_work_cancel_delayable(&client->inactivity_timer);
 
 	client_release_resources(client);
+
+#if defined(CONFIG_HTTP_SERVER_VERSION_2)
+	http_hpack_dynamic_table_free(client->hpack_table);
+	client->hpack_table = NULL;
+#endif
 
 	client->service->data->num_clients--;
 
@@ -741,7 +787,13 @@ static void init_client_ctx(struct http_client_ctx *client, const struct http_se
 	client->server_state = HTTP_SERVER_PREFACE_STATE;
 	client->has_upgrade_header = false;
 	client->preface_sent = false;
+	client->settings_acked = false;
 	client->window_size = HTTP_SERVER_INITIAL_WINDOW_SIZE;
+	client->hpack_table = NULL;
+	client->hpack_table_missed = false;
+	client->send_window_size = HTTP2_INITIAL_WINDOW_SIZE;
+	client->peer_initial_window_size = HTTP2_INITIAL_WINDOW_SIZE;
+	client->send_timed_out = false;
 
 	if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3)) {
 		client->is_h3 = false;
@@ -807,6 +859,23 @@ int enter_http_done_state(struct http_client_ctx *client)
 	return -EAGAIN;
 }
 
+/* An HTTP/2 DATA, HEADERS, CONTINUATION or SETTINGS frame without payload
+ * leaves nothing in the buffer once its header is parsed. It still has to be
+ * processed now: it may end the header block or the request, and the client
+ * may send nothing more until it is answered.
+ */
+static bool http2_empty_frame_pending(const struct http_client_ctx *client)
+{
+	if (!IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2) || client->current_frame.length != 0) {
+		return false;
+	}
+
+	return client->server_state == HTTP_SERVER_FRAME_DATA_STATE ||
+	       client->server_state == HTTP_SERVER_FRAME_HEADERS_STATE ||
+	       client->server_state == HTTP_SERVER_FRAME_CONTINUATION_STATE ||
+	       client->server_state == HTTP_SERVER_FRAME_SETTINGS_STATE;
+}
+
 static int handle_http_request(struct http_client_ctx *client)
 {
 	int ret = -EINVAL;
@@ -858,6 +927,14 @@ static int handle_http_request(struct http_client_ctx *client)
 			ret = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2) ?
 				handle_http_frame_priority(client) : -ENOTSUP;
 			break;
+		case HTTP_SERVER_FRAME_PING_STATE:
+			ret = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2) ?
+				handle_http_frame_ping(client) : -ENOTSUP;
+			break;
+		case HTTP_SERVER_FRAME_UNKNOWN_STATE:
+			ret = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2) ?
+				handle_http_frame_unknown(client) : -ENOTSUP;
+			break;
 		case HTTP_SERVER_FRAME_PADDING_STATE:
 			ret = IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_2) ?
 				handle_http_frame_padding(client) : -ENOTSUP;
@@ -869,7 +946,7 @@ static int handle_http_request(struct http_client_ctx *client)
 			ret = handle_http_done(client);
 			break;
 		}
-	} while (ret >= 0 && client->data_len > 0);
+	} while (ret >= 0 && (client->data_len > 0 || http2_empty_frame_pending(client)));
 
 	if (ret < 0 && ret != -EAGAIN) {
 		return ret;
@@ -1288,6 +1365,8 @@ static void handle_http_data(struct http_server_ctx *ctx, int i)
 	if (ret < 0 && ret != -EAGAIN) {
 		if (ret == -ENOTCONN) {
 			LOG_DBG("Client closed connection while handling request");
+		} else if (client->send_timed_out) {
+			LOG_DBG("Client did not take the response in time (%d)", ret);
 		} else {
 			LOG_ERR("HTTP request handling error (%d)", ret);
 		}
@@ -1353,6 +1432,16 @@ static void handle_h3_uni_stream(struct http_server_ctx *ctx, int i,
 		}
 
 		if (ret < 0) {
+			if (h3_ctx != NULL &&
+			    (stream_fd == h3_ctx->peer_control_stream ||
+			     stream_fd == h3_ctx->peer_qpack_encoder_stream ||
+			     stream_fd == h3_ctx->peer_qpack_decoder_stream)) {
+				/* The stream was taken into use before it
+				 * failed, handle it like a failure later on.
+				 */
+				goto critical_stream_failed;
+			}
+
 			zsock_close(stream_fd);
 			invalidate_poll_fd(&ctx->fds[i]);
 			return;
@@ -1362,10 +1451,23 @@ static void handle_h3_uni_stream(struct http_server_ctx *ctx, int i,
 	/* Identified: pass to the appropriate stream data handler */
 	ret = h3_handle_uni_stream_data(client, stream_fd);
 	if (ret < 0) {
-		/* Stream ended or errored */
-		zsock_close(stream_fd);
-		invalidate_poll_fd(&ctx->fds[i]);
+		goto critical_stream_failed;
 	}
+
+	return;
+
+critical_stream_failed:
+	/*
+	 * The control stream and the QPACK streams are critical: when one of
+	 * them is closed or carries invalid data, the connection cannot go on
+	 * (RFC 9114 ch. 6.2.1 and ch. 7.2.4, RFC 9204 ch. 4.2). Close the
+	 * whole connection. Closing only the stream here would leave its fd
+	 * number recorded in the connection context, and the connection
+	 * teardown would later close whatever socket has that number by then.
+	 */
+	LOG_DBG("[%p] H3: critical stream fd %d failed (%d), closing connection",
+		client, stream_fd, ret);
+	close_h3_or_plain_client(client, ctx->fds, ARRAY_SIZE(ctx->fds));
 }
 
 /*
@@ -1602,7 +1704,7 @@ static int compare_strings(const char *path, const char *resource)
 	return 1; /* Strings are not equal */
 }
 
-static int path_len_without_query(const char *path)
+int http_server_path_len_without_query(const char *path)
 {
 	int len = 0;
 
@@ -1613,12 +1715,8 @@ static int path_len_without_query(const char *path)
 	return len;
 }
 
-static bool skip_this(struct http_resource_desc *resource, bool is_websocket)
+static bool skip_this(const struct http_resource_detail *detail, bool is_websocket)
 {
-	struct http_resource_detail *detail;
-
-	detail = (struct http_resource_detail *)resource->detail;
-
 	if (is_websocket) {
 		if (detail->type != HTTP_RESOURCE_TYPE_WEBSOCKET) {
 			return true;
@@ -1632,16 +1730,25 @@ static bool skip_this(struct http_resource_desc *resource, bool is_websocket)
 	return false;
 }
 
-/* Resolves '.' / '..' in the path portion of the URL (everything before the first '?' or '#')
- * so the caller-visible buffer holds a canonical form. The query/fragment portion is preserved
- * unchanged. The output is always shorter or equal in length, so the in-place rewrite is safe.
+/* Drops a fragment, which is not part of a request target (RFC 9112 section 3.2.1), and resolves
+ * '.' / '..' in the path portion of the URL (everything before the first '?') so the
+ * caller-visible buffer holds a canonical form. The query portion is preserved unchanged. The
+ * output is always shorter or equal in length, so the in-place rewrite is safe.
  */
 void http_server_remove_dot_segments(char *path)
 {
+	char *fragment = strchr(path, '#');
 	char *in = path;
 	char *out = path;
-	char *query = strpbrk(path, "?#");
-	size_t qtail_len = (query != NULL) ? strlen(query) : 0;
+	char *query;
+	size_t qtail_len;
+
+	if (fragment != NULL) {
+		*fragment = '\0';
+	}
+
+	query = strchr(path, '?');
+	qtail_len = (query != NULL) ? strlen(query) : 0;
 
 	while ((*in != '\0') && (in != query)) {
 		if (in[0] == '.') {
@@ -1709,7 +1816,7 @@ struct http_resource_detail *get_resource_detail(const struct http_service_desc 
 						 const char *path, int *path_len, bool is_websocket)
 {
 	HTTP_SERVICE_FOREACH_RESOURCE(service, resource) {
-		if (skip_this(resource, is_websocket)) {
+		if (skip_this(resource->detail, is_websocket)) {
 			continue;
 		}
 
@@ -1725,26 +1832,40 @@ struct http_resource_detail *get_resource_detail(const struct http_service_desc 
 		HTTP_SERVICE_FOREACH_RESOURCE(service, resource) {
 			int ret;
 
-			if (skip_this(resource, is_websocket)) {
+			if (skip_this(resource->detail, is_websocket)) {
 				continue;
 			}
 
 			ret = fnmatch(resource->resource, path, (FNM_PATHNAME | FNM_LEADING_DIR));
 			if (ret == 0) {
-				*path_len = path_len_without_query(path);
+				*path_len = http_server_path_len_without_query(path);
 				return resource->detail;
 			}
 		}
 	}
 
-	if (service->res_fallback != NULL) {
-		*path_len = path_len_without_query(path);
+	if (service->res_fallback != NULL && !skip_this(service->res_fallback, is_websocket)) {
+		*path_len = http_server_path_len_without_query(path);
 		return service->res_fallback;
 	}
 
 	NET_DBG("No match for %s", path);
 
 	return NULL;
+}
+
+/* Like fs_stat(), but only a regular file counts: a directory of that name
+ * is not something the server can serve.
+ */
+static int stat_file(const char *fname, struct fs_dirent *dirent)
+{
+	int ret = fs_stat(fname, dirent);
+
+	if ((ret == 0) && (dirent->type != FS_DIR_ENTRY_FILE)) {
+		return -ENOENT;
+	}
+
+	return ret;
 }
 
 int http_server_find_file(char *fname, size_t fname_size, size_t *file_size,
@@ -1758,7 +1879,7 @@ int http_server_find_file(char *fname, size_t fname_size, size_t *file_size,
 		*chosen_compression = HTTP_NONE;
 		if (IS_BIT_SET(supported_compression, HTTP_BR)) {
 			snprintk(fname + len, fname_size - len, ".br");
-			ret = fs_stat(fname, &dirent);
+			ret = stat_file(fname, &dirent);
 			if (ret == 0) {
 				*chosen_compression = HTTP_BR;
 				goto return_filename;
@@ -1766,7 +1887,7 @@ int http_server_find_file(char *fname, size_t fname_size, size_t *file_size,
 		}
 		if (IS_BIT_SET(supported_compression, HTTP_GZIP)) {
 			snprintk(fname + len, fname_size - len, ".gz");
-			ret = fs_stat(fname, &dirent);
+			ret = stat_file(fname, &dirent);
 			if (ret == 0) {
 				*chosen_compression = HTTP_GZIP;
 				goto return_filename;
@@ -1774,7 +1895,7 @@ int http_server_find_file(char *fname, size_t fname_size, size_t *file_size,
 		}
 		if (IS_BIT_SET(supported_compression, HTTP_ZSTD)) {
 			snprintk(fname + len, fname_size - len, ".zst");
-			ret = fs_stat(fname, &dirent);
+			ret = stat_file(fname, &dirent);
 			if (ret == 0) {
 				*chosen_compression = HTTP_ZSTD;
 				goto return_filename;
@@ -1782,7 +1903,7 @@ int http_server_find_file(char *fname, size_t fname_size, size_t *file_size,
 		}
 		if (IS_BIT_SET(supported_compression, HTTP_COMPRESS)) {
 			snprintk(fname + len, fname_size - len, ".lzw");
-			ret = fs_stat(fname, &dirent);
+			ret = stat_file(fname, &dirent);
 			if (ret == 0) {
 				*chosen_compression = HTTP_COMPRESS;
 				goto return_filename;
@@ -1790,7 +1911,7 @@ int http_server_find_file(char *fname, size_t fname_size, size_t *file_size,
 		}
 		if (IS_BIT_SET(supported_compression, HTTP_DEFLATE)) {
 			snprintk(fname + len, fname_size - len, ".zz");
-			ret = fs_stat(fname, &dirent);
+			ret = stat_file(fname, &dirent);
 			if (ret == 0) {
 				*chosen_compression = HTTP_DEFLATE;
 				goto return_filename;
@@ -1799,7 +1920,7 @@ int http_server_find_file(char *fname, size_t fname_size, size_t *file_size,
 		/* No compressed file found, try the original filename */
 		fname[len] = '\0';
 	}
-	ret = fs_stat(fname, &dirent);
+	ret = stat_file(fname, &dirent);
 	if (ret != 0) {
 		return -ENOENT;
 	}
@@ -1809,10 +1930,58 @@ return_filename:
 	return ret;
 }
 
+static bool path_has_extension(const char *path, int len)
+{
+	for (int i = len - 1; i >= 0 && path[i] != '/'; i--) {
+		if (path[i] == '.') {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+int http_server_find_static_fs_file(const struct http_resource_detail_static_fs *static_fs_detail,
+				    char *url, char *fname, size_t fname_size, char *content_type,
+				    size_t content_type_size, size_t *file_size,
+				    uint8_t supported_compression,
+				    enum http_compression *chosen_compression)
+{
+	int len = http_server_path_len_without_query(url);
+	int ret;
+
+	if (len == 1) {
+		/* url is just the leading slash, use index.html as filename */
+		snprintk(fname, fname_size, "%s/index.html", static_fs_detail->fs_path);
+	} else {
+		http_server_get_content_type_from_extension(url, content_type, content_type_size);
+		snprintk(fname, fname_size, "%s%.*s", static_fs_detail->fs_path, len, url);
+	}
+
+	ret = http_server_find_file(fname, fname_size, file_size, supported_compression,
+				    chosen_compression);
+	if (ret == 0 || static_fs_detail->fallback_file == NULL || path_has_extension(url, len)) {
+		return ret;
+	}
+
+	/* A path without an extension is a client-side route, serve the fallback file.
+	 * A missing asset keeps its 404.
+	 */
+	snprintk(fname, fname_size, "%s/%s", static_fs_detail->fs_path,
+		 static_fs_detail->fallback_file);
+	strncpy(content_type, "text/html", content_type_size);
+	http_server_get_content_type_from_extension(fname, content_type, content_type_size);
+
+	NET_DBG("%.*s not found, serving %s", len, url, fname);
+
+	return http_server_find_file(fname, fname_size, file_size, supported_compression,
+				     chosen_compression);
+}
+
 void http_server_get_content_type_from_extension(char *url, char *content_type,
 						 size_t content_type_size)
 {
-	size_t url_len = strlen(url);
+	size_t url_len = http_server_path_len_without_query(url);
 
 	HTTP_SERVER_CONTENT_TYPE_FOREACH(ct) {
 		char *ext;
@@ -1830,13 +1999,52 @@ void http_server_get_content_type_from_extension(char *url, char *content_type,
 	}
 }
 
+/* Map a send that timed out to -ETIMEDOUT and mark the client, so that the
+ * client is closed with no 500 response. Make that close abortive (SO_LINGER
+ * with a zero time), so that the connections of peers that keep a zero window
+ * do not pile up. A send times out with EAGAIN after SO_SNDTIMEO, or, on a TCP
+ * socket without TLS, with ENOBUFS after CONFIG_NET_SOCKET_MAX_SEND_WAIT. On a
+ * TLS socket ENOBUFS means that no network buffer was free. HTTP/3 stream
+ * errors are returned unchanged.
+ */
+static int handle_send_error(struct http_client_ctx *client, int err)
+{
+	static const struct net_linger abort_on_close = {
+		.l_onoff = 1,
+		.l_linger = 0,
+	};
+	bool timeout = (err == EAGAIN);
+
+	if (IS_ENABLED(CONFIG_HTTP_SERVER_VERSION_3) && client->is_h3) {
+		return -err;
+	}
+
+	if ((err == ENOBUFS) && (client->service != NULL)) {
+		bool is_tls = COND_CODE_1(CONFIG_NET_SOCKETS_SOCKOPT_TLS,
+					  (client->service->sec_tag_list != NULL), (false));
+
+		timeout = !is_tls;
+	}
+
+	if (!timeout) {
+		return -err;
+	}
+
+	client->send_timed_out = true;
+
+	(void)zsock_setsockopt(client->fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_LINGER, &abort_on_close,
+			       sizeof(abort_on_close));
+
+	return -ETIMEDOUT;
+}
+
 int http_server_sendall(struct http_client_ctx *client, const void *buf, size_t len)
 {
 	while (len) {
 		ssize_t out_len = zsock_send(client->fd, buf, len, 0);
 
 		if (out_len < 0) {
-			return -errno;
+			return handle_send_error(client, errno);
 		}
 
 		buf = (const char *)buf + out_len;
@@ -1876,7 +2084,7 @@ int http_server_sendall_iov(struct http_client_ctx *client, struct net_iovec *io
 
 		if (out_len < 0) {
 			if (errno != EOPNOTSUPP && errno != ENOTSUP) {
-				return -errno;
+				return handle_send_error(client, errno);
 			}
 
 			/* The socket does not support sendmsg(), send the remaining
@@ -1932,6 +2140,28 @@ bool http_response_is_provided(struct http_response_ctx *rsp)
 {
 	if (rsp->status != 0 || rsp->header_count > 0 || rsp->body_len > 0) {
 		return true;
+	}
+
+	return false;
+}
+
+bool http_server_is_connection_specific_header(const char *name)
+{
+	/* Connection-specific fields that HTTP/2 and HTTP/3 forbid
+	 * (RFC 9113, Section 8.2.2 and RFC 9114, Section 4.2).
+	 */
+	static const char *const fields[] = {
+		"connection",
+		"keep-alive",
+		"proxy-connection",
+		"transfer-encoding",
+		"upgrade",
+	};
+
+	ARRAY_FOR_EACH(fields, i) {
+		if (strcasecmp(name, fields[i]) == 0) {
+			return true;
+		}
 	}
 
 	return false;
@@ -2015,5 +2245,5 @@ again:
 	}
 }
 
-K_THREAD_DEFINE(http_server_tid, CONFIG_HTTP_SERVER_STACK_SIZE,
-		http_server_thread, NULL, NULL, NULL, THREAD_PRIORITY, 0, 0);
+K_KERNEL_THREAD_DEFINE(http_server_tid, CONFIG_HTTP_SERVER_STACK_SIZE,
+		       http_server_thread, NULL, NULL, NULL, THREAD_PRIORITY, 0, 0);

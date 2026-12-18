@@ -127,10 +127,11 @@ static void iodev_end_txn(const struct device *dev, int result)
 	struct spi_dt_spec *spi_spec = sqe->iodev->data;
 	struct spi_config *spi_cfg = &spi_spec->config;
 
+	if ((spi_cfg->operation & SPI_HOLD_ON_CS) == 0) {
+		spi_nrfx_spim_common_cs_clear(dev, spi_cfg);
+	}
+
 	if (spi_rtio_complete(spi_rtio_ctx, result) == false) {
-		if ((spi_cfg->operation & SPI_HOLD_ON_CS) == 0) {
-			spi_nrfx_spim_common_cs_clear(dev, spi_cfg);
-		}
 		pm_device_runtime_put(dev);
 		return;
 	}
@@ -169,6 +170,8 @@ static int driver_api_transceive(const struct device *dev,
 				 const struct spi_buf_set *tx_bufs,
 				 const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct driver_config *dev_config = dev->config;
 
 	return spi_rtio_transceive(dev_config->spi_rtio_ctx, spi_cfg, tx_bufs, rx_bufs);
@@ -182,6 +185,8 @@ static int driver_api_transceive_async(const struct device *dev,
 				       spi_callback_t cb,
 				       void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct driver_config *dev_config = dev->config;
 
 	return spi_rtio_transceive_cb(dev_config->spi_rtio_ctx,
@@ -200,6 +205,8 @@ static void spim_wake_handler(const struct device *dev)
 
 static void driver_api_iodev_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct driver_config *dev_config = dev->config;
 	struct spi_rtio *spi_rtio_ctx = dev_config->spi_rtio_ctx;
 
@@ -220,6 +227,8 @@ static DEVICE_API(spi, driver_api) = {
 
 static int driver_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct driver_config *dev_config = dev->config;
 	int ret;
 
@@ -236,6 +245,8 @@ static int driver_init(const struct device *dev)
 #ifdef CONFIG_DEVICE_DEINIT_SUPPORT
 static int driver_deinit(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_nrfx_spim_common_deinit(dev);
 }
 #endif

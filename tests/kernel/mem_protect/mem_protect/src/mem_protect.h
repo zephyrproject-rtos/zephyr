@@ -63,10 +63,12 @@ static inline void set_fault_valid(bool valid)
 #elif defined(CONFIG_RISCV)
 #if defined(CONFIG_RISCV_PMP)
 #define MEM_REGION_ALLOC (CONFIG_PMP_GRANULARITY)
+#elif defined(CONFIG_RISCV_MMU)
+#define MEM_REGION_ALLOC (CONFIG_MMU_PAGE_SIZE)
 #else
 #define MEM_REGION_ALLOC (4)
 #endif
-#elif defined(CONFIG_XTENSA)
+#elif defined(CONFIG_XTENSA) || defined(CONFIG_HEXAGON)
 #define MEM_REGION_ALLOC (4096)
 #else
 #error "Test suite not compatible for the given architecture"
@@ -82,9 +84,18 @@ static inline void set_fault_valid(bool valid)
 	(defined(CONFIG_RISCV) && defined(CONFIG_64BIT)))
 #define TEST_HEAP_SIZE	(2 << CONFIG_MAX_THREAD_BYTES) * 1024
 #define MAX_OBJ 512
+#elif defined(CONFIG_HEXAGON)
+/* struct k_thread embeds the privileged stack */
+#define TEST_HEAP_SIZE	(2 << CONFIG_MAX_THREAD_BYTES) * (256 + CONFIG_PRIVILEGED_STACK_SIZE)
+/* Pointer-array bound in test_kobj_create_out_of_memory() */
+#define MAX_OBJ 4096
 #else
-#define TEST_HEAP_SIZE	(2 << CONFIG_MAX_THREAD_BYTES) * 256
-#define MAX_OBJ 256
+/* Room for (2 << CONFIG_MAX_THREAD_BYTES) dynamic thread objects, each with
+ * its dyn_obj header and heap chunk overhead.
+ */
+#define TEST_HEAP_SIZE	((2 << CONFIG_MAX_THREAD_BYTES) * MAX(256, sizeof(struct k_thread) + 64))
+/* Each dynamic object takes at least 32 bytes of the heap */
+#define MAX_OBJ (TEST_HEAP_SIZE / 32)
 #endif
 
 #ifndef _TEST_SYSCALLS_H_

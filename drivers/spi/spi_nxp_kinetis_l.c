@@ -73,6 +73,35 @@ static int spi_nxp_kinetis_l_configure(const struct device *dev, const struct sp
 		return -ENOTSUP;
 	}
 
+	uint32_t best_diff = UINT32_MAX;
+	uint8_t best_sppr = 0, best_spr = 0;
+	bool found = false;
+
+	for (int spr = 0; spr <= 8; spr++) {
+		for (int sppr = 0; sppr <= 7; sppr++) {
+			/* baud_rate_divisor = (SPPR + 1) * 2^(SPR + 1) */
+			uint32_t divisor = (sppr + 1) * (1U << (spr + 1));
+			uint32_t calc_frequency = clock_frequency / divisor;
+
+			if (calc_frequency <= config->frequency) {
+				uint32_t diff = config->frequency - calc_frequency;
+
+				if (diff < best_diff) {
+					best_diff = diff;
+					best_sppr = sppr;
+					best_spr = spr;
+					found = true;
+				}
+			}
+		}
+	}
+
+	if (!found) {
+		LOG_ERR("Frequency %u Hz is too low, the slowest supported is %u Hz",
+			config->frequency, clock_frequency / (8U * 512U));
+		return -EINVAL;
+	}
+
 	base->C1 &= ~SPI_C1_SPE_MASK;
 
 	base->C1 = SPI_C1_MSTR_MASK;
@@ -89,27 +118,6 @@ static int spi_nxp_kinetis_l_configure(const struct device *dev, const struct sp
 		base->C1 |= SPI_C1_CPHA_MASK;
 	}
 
-	uint32_t best_diff = UINT32_MAX;
-	uint8_t best_sppr = 0, best_spr = 0;
-
-	for (int spr = 0; spr <= 8; spr++) {
-		for (int sppr = 0; sppr <= 7; sppr++) {
-			/* baud_rate_divisor = (SPPR + 1) * 2^(SPR + 1) */
-			uint32_t divisor = (sppr + 1) * (1U << (spr + 1));
-			uint32_t calc_frequency = clock_frequency / divisor;
-
-			if (calc_frequency <= config->frequency) {
-				uint32_t diff = config->frequency - calc_frequency;
-
-				if (diff < best_diff) {
-					best_diff = diff;
-					best_sppr = sppr;
-					best_spr = spr;
-				}
-			}
-		}
-	}
-
 	base->BR = SPI_BR_SPPR(best_sppr) | SPI_BR_SPR(best_spr);
 
 	base->C1 |= SPI_C1_SPE_MASK;
@@ -121,6 +129,8 @@ static int spi_nxp_kinetis_l_transceive(const struct device *dev, const struct s
 					const struct spi_buf_set *tx_bufs,
 					const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_nxp_kinetis_l_config *cfg = dev->config;
 	struct spi_nxp_kinetis_l_data *data = dev->data;
 	SPI_Type *base = cfg->base;
@@ -176,6 +186,8 @@ static int spi_nxp_kinetis_l_transceive(const struct device *dev, const struct s
 
 static int spi_nxp_kinetis_l_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_nxp_kinetis_l_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->context);
@@ -190,6 +202,8 @@ static DEVICE_API(spi, spi_nxp_kinetis_l_api) = {
 
 static int spi_nxp_kinetis_l_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_nxp_kinetis_l_config *dev_config = dev->config;
 	struct spi_nxp_kinetis_l_data *data = dev->data;
 	int error;

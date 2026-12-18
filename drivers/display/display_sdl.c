@@ -64,7 +64,7 @@ struct sdl_display_data {
 	void *background_texture;
 	void *round_disp_mask;
 	bool display_on;
-	enum display_pixel_format current_pixel_format;
+	pixel_format_t current_pixel_format;
 	uint8_t *buf;
 	uint8_t *read_buf;
 	double angle;
@@ -1252,6 +1252,25 @@ static int sdl_display_blanking_on(const struct device *dev)
 	return 0;
 }
 
+static const pixel_format_t sdl_display_supported_pixel_formats[] = {
+	PIXEL_FORMAT_ARGB_8888,
+	PIXEL_FORMAT_XRGB_8888,
+	PIXEL_FORMAT_RGB_888,
+	PIXEL_FORMAT_BGR_888,
+	PIXEL_FORMAT_ABGR_8888,
+	PIXEL_FORMAT_RGBA_8888,
+	PIXEL_FORMAT_BGRA_8888,
+	PIXEL_FORMAT_MONO01,
+	PIXEL_FORMAT_MONO10,
+	PIXEL_FORMAT_RGB_565,
+	PIXEL_FORMAT_RGB_565X,
+	PIXEL_FORMAT_L_8,
+	PIXEL_FORMAT_AL_88,
+	PIXEL_FORMAT_I_4,
+	COLOR_DITHER_SUPPORTED_FORMATS,
+	0
+};
+
 static void sdl_display_get_capabilities(
 	const struct device *dev, struct display_capabilities *capabilities)
 {
@@ -1263,20 +1282,7 @@ static void sdl_display_get_capabilities(
 #endif /* CONFIG_DISPLAY_COLOR_PALETTE */
 	capabilities->x_resolution = config->width;
 	capabilities->y_resolution = config->height;
-	capabilities->supported_pixel_formats = PIXEL_FORMAT_ARGB_8888 |
-		PIXEL_FORMAT_XRGB_8888 |
-		PIXEL_FORMAT_RGB_888 |
-		PIXEL_FORMAT_BGR_888 |
-		PIXEL_FORMAT_ABGR_8888 |
-		PIXEL_FORMAT_RGBA_8888 |
-		PIXEL_FORMAT_BGRA_8888 |
-		PIXEL_FORMAT_MONO01 |
-		PIXEL_FORMAT_MONO10 |
-		PIXEL_FORMAT_RGB_565 |
-		PIXEL_FORMAT_RGB_565X |
-		PIXEL_FORMAT_L_8 |
-		PIXEL_FORMAT_AL_88 |
-		PIXEL_FORMAT_I_4;
+	capabilities->supported_pixel_formats = sdl_display_supported_pixel_formats;
 	capabilities->current_pixel_format = disp_data->current_pixel_format;
 	capabilities->screen_info =
 		(IS_ENABLED(CONFIG_SDL_DISPLAY_MONO_VTILED) ? SCREEN_INFO_MONO_VTILED : 0) |
@@ -1286,7 +1292,7 @@ static void sdl_display_get_capabilities(
 }
 
 static int sdl_display_set_pixel_format(const struct device *dev,
-					const enum display_pixel_format pixel_format)
+					const pixel_format_t pixel_format)
 {
 	struct sdl_display_data *disp_data = dev->data;
 
@@ -1379,7 +1385,7 @@ static DEVICE_API(display, sdl_display_api) = {
 #define HAS_COLOR_PALETTE(n) DT_NODE_EXISTS(DT_INST_CHILD(n, color_palette))
 
 #define DISPLAY_SDL_DEFINE(n)                                                                      \
-	COND_CODE_1(HAS_COLOR_PALETTE(n), (DISPLAY_COLOR_DITHER_DEFINE(n);), ())                   \
+	COND_CODE_1(HAS_COLOR_PALETTE(n), (DISPLAY_COLOR_DITHER_INST_DEFINE(n);), ())              \
 	static const struct sdl_display_config sdl_config_##n = {                                  \
 		.height = DT_INST_PROP(n, height),                                                 \
 		.width = DT_INST_PROP(n, width),                                                   \
@@ -1396,14 +1402,14 @@ static DEVICE_API(display, sdl_display_api) = {
 	K_MSGQ_DEFINE_STATIC_TYPE(sdl_task_msgq_##n, struct sdl_display_task, 1);                  \
 	static struct sdl_display_data sdl_data_##n = {                                            \
 		COND_CODE_1(HAS_COLOR_PALETTE(n),                                                  \
-			    (.color_dither = DISPLAY_COLOR_DITHER_INIT(n),), ())                   \
-		.current_pixel_format = DT_INST_PROP(n, pixel_format),                             \
+			    (.color_dither = DISPLAY_COLOR_DITHER_INST_INIT(n),), ())              \
+		.current_pixel_format = PIX_FMT_DT_INST(n),                                        \
 		.buf = sdl_buf_##n,                                                                \
 		.read_buf = sdl_read_buf_##n,                                                      \
 		.task_msgq = &sdl_task_msgq_##n,                                                   \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &sdl_display_init, NULL, &sdl_data_##n, &sdl_config_##n,          \
+	DEVICE_DT_INST_DEFINE(n, sdl_display_init, NULL, &sdl_data_##n, &sdl_config_##n,           \
 			      POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, &sdl_display_api);        \
                                                                                                    \
 	static void sdl_display_cleanup_##n(void)                                                  \

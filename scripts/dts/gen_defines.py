@@ -33,6 +33,7 @@ def main():
     global header_file
     global flash_area_num
     global ZEPHYR_BASE
+    global WORKSPACE_DIR
 
     args = parse_args()
 
@@ -44,6 +45,11 @@ def main():
         ZEPHYR_BASE = pathlib.Path(base_path)
     else:
         ZEPHYR_BASE = pathlib.Path(__file__).resolve().parents[2]
+
+    # abspath() also collapses the "<zephyr base>/.." given when west is not used
+    WORKSPACE_DIR = None
+    if args.workspace_dir:
+        WORKSPACE_DIR = pathlib.Path(os.path.abspath(args.workspace_dir))
 
     with open(args.edt_pickle, 'rb') as f:
         edt = pickle.load(f)
@@ -121,6 +127,7 @@ def main():
 
         write_chosen(edt)
         write_global_macros(edt)
+        write_cpu_macros(edt)
 
     # Output text file with all binding files, if argument is provided
     if args.deps_out is not None:
@@ -170,6 +177,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--deps-out", help="path to dependencies file to output")
     parser.add_argument("--edt-pickle", help="path to read pickled edtlib.EDT object from")
     parser.add_argument("--zephyr-base", help="path to zephyr base")
+    parser.add_argument(
+        "--workspace-dir",
+        help="path to the workspace root; paths below it are written relative to it",
+    )
 
     return parser.parse_args()
 
@@ -252,17 +263,24 @@ Binding (compatible = {node.matching_compat}):
 
 def relativize(path) -> str | None:
     # If 'path' is within $ZEPHYR_BASE, returns it relative to $ZEPHYR_BASE,
-    # with a "$ZEPHYR_BASE/..." hint at the start of the string. Otherwise,
-    # returns 'path' unchanged.
+    # with a "$ZEPHYR_BASE/..." hint at the start of the string. If it is
+    # elsewhere within the workspace, returns it relative to the workspace
+    # root, as the comments in zephyr.dts do. Otherwise, returns 'path'
+    # unchanged. This keeps the header identical across checkout locations.
 
-    if ZEPHYR_BASE is None:
-        return path
+    if ZEPHYR_BASE is not None:
+        try:
+            return "$ZEPHYR_BASE/" + pathlib.Path(path).relative_to(ZEPHYR_BASE).as_posix()
+        except ValueError:
+            pass
 
-    try:
-        return str("$ZEPHYR_BASE" / pathlib.Path(path).relative_to(ZEPHYR_BASE))
-    except ValueError:
-        # Not within ZEPHYR_BASE
-        return path
+    if WORKSPACE_DIR is not None:
+        try:
+            return pathlib.Path(path).relative_to(WORKSPACE_DIR).as_posix()
+        except ValueError:
+            pass
+
+    return path
 
 
 def write_idents_and_existence(node: edtlib.Node) -> None:
@@ -1002,6 +1020,9 @@ def prop2value(prop: edtlib.Property) -> edtlib.PropertyValType:
     if prop.type == "int":
         return prop.val
 
+    if prop.type == "var-uint64":
+        return prop.val
+
     if prop.type == "boolean":
         return 1 if prop.val else 0
 
@@ -1273,6 +1294,15 @@ def write_global_macros(edt: edtlib.EDT):
     for macro, value in for_each_macros.items():
         out_define(macro, value)
 
+    out_comment("Macro for iterating over the device classes that bindings declare\n")
+    out_dt_define(
+        "FOREACH_CLASS_VARGS_HELPER(fn, ...)",
+        " ".join(
+            f"fn({cls}, __VA_ARGS__)"
+            for cls in sorted({str2ident(cls) for cls in edt.declared_classes})
+        ),
+    )
+
     class2okay: defaultdict = defaultdict(list)
     for node in edt.nodes:
         if node.status == "okay":
@@ -1335,6 +1365,53 @@ def write_global_macros(edt: edtlib.EDT):
             out_comment("Includes descendants on this bus, excludes devices behind child buses")
             out_dt_define(f"{bus_id}_DESCENDANT_NUM_ON_BUS_{bus_ident}", count)
             out_dt_define(f"{bus_id}_DESCENDANT_NUM_ON_BUS_{bus_ident}_STATUS_OKAY", count_ok)
+
+
+def write_cpu_macros(edt: edtlib.EDT):
+    # Emits helpers for iterating over CPU nodes (edt.cpus) and a count.
+    # cpu.h's public DT_FOREACH_CPU* macros delegate directly to these
+    # helpers, replacing the old C-preprocessor device_type filter.
+
+    okay_cpus = [n for n in edt.cpus if n.status == "okay"]
+
+    out_comment("Macros for iterating over CPU nodes and querying CPU count")
+    out_dt_define(
+        "FOREACH_CPU_HELPER(fn)",
+        " ".join(f"fn(DT_{node.z_path_id})" for node in edt.cpus),
+    )
+    out_dt_define(
+        "FOREACH_CPU_SEP_HELPER(fn, sep)",
+        " DT_DEBRACKET_INTERNAL sep ".join(f"fn(DT_{node.z_path_id})" for node in edt.cpus),
+    )
+    out_dt_define(
+        "FOREACH_CPU_VARGS_HELPER(fn, ...)",
+        " ".join(f"fn(DT_{node.z_path_id}, __VA_ARGS__)" for node in edt.cpus),
+    )
+    out_dt_define(
+        "FOREACH_CPU_SEP_VARGS_HELPER(fn, sep, ...)",
+        " DT_DEBRACKET_INTERNAL sep ".join(
+            f"fn(DT_{node.z_path_id}, __VA_ARGS__)" for node in edt.cpus
+        ),
+    )
+    out_dt_define(
+        "FOREACH_CPU_OKAY_HELPER(fn)",
+        " ".join(f"fn(DT_{node.z_path_id})" for node in okay_cpus),
+    )
+    out_dt_define(
+        "FOREACH_CPU_OKAY_SEP_HELPER(fn, sep)",
+        " DT_DEBRACKET_INTERNAL sep ".join(f"fn(DT_{node.z_path_id})" for node in okay_cpus),
+    )
+    out_dt_define(
+        "FOREACH_CPU_OKAY_VARGS_HELPER(fn, ...)",
+        " ".join(f"fn(DT_{node.z_path_id}, __VA_ARGS__)" for node in okay_cpus),
+    )
+    out_dt_define(
+        "FOREACH_CPU_OKAY_SEP_VARGS_HELPER(fn, sep, ...)",
+        " DT_DEBRACKET_INTERNAL sep ".join(
+            f"fn(DT_{node.z_path_id}, __VA_ARGS__)" for node in okay_cpus
+        ),
+    )
+    out_dt_define("CPU_NUM", len(edt.cpus))
 
 
 def str2ident(s: str) -> str:

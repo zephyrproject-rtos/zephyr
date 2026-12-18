@@ -9,10 +9,12 @@
 #include "pic32cz_ca80_cult-pinctrl.dtsi"
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/i2c/i2c.h>
+#include <dt-bindings/adc/adc.h>
+#include <dt-bindings/adc/mchp_pic32cz_ca_adc.h>
 
 / {
-	model = "PIC32CZ CA80 Curiosity Ultra";
 	compatible = "pic32cz_ca80,cult", "microchip,pic32cz8110ca80208", "microchip,pic32cz";
+	model = "PIC32CZ CA80 Curiosity Ultra";
 
 	chosen {
 		zephyr,sram = &sram0;
@@ -20,6 +22,7 @@
 		zephyr,flash-controller = &nvmctrl;
 		zephyr,console = &sercom1;
 		zephyr,shell-uart = &sercom1;
+		zephyr,entropy = &trng;
 	};
 
 	aliases {
@@ -64,36 +67,36 @@
 
 &flash0 {
 	partitions {
+		ranges;
 		#address-cells = <1>;
 		#size-cells = <1>;
-		ranges;
 
 		/* 128kB for boot partition */
 		boot_partition: partition@0 {
 			compatible = "zephyr,mapped-partition";
-			label = "mcuboot";
 			reg = <0x00000000 DT_SIZE_K(128)>;
+			label = "mcuboot";
 		};
 
 		/* 3.75MB for slot0 partition */
 		slot0_partition: partition@4000000 {
 			compatible = "zephyr,mapped-partition";
-			label = "image-0";
 			reg = <0x04000000 DT_SIZE_K(3840)>;
+			label = "image-0";
 		};
 
 		/* 3.75MB for slot1 partition */
 		slot1_partition: partition@43c0000 {
 			compatible = "zephyr,mapped-partition";
-			label = "image-1";
 			reg = <0x043c0000 DT_SIZE_K(3840)>;
+			label = "image-1";
 		};
 
 		/* 512kB for storage partition */
 		storage_partition: partition@4780000 {
 			compatible = "zephyr,mapped-partition";
-			label = "storage";
 			reg = <0x04780000 DT_SIZE_K(512)>;
+			label = "storage";
 		};
 	};
 };
@@ -104,6 +107,7 @@
 
 &clock {
 	compatible = "microchip,pic32cz-ca-clock";
+	flash-address-wait-state-en = <1>;
 
 	xosc: xosc {
 		compatible = "microchip,pic32cz-ca-xosc";
@@ -179,6 +183,12 @@
 			gclkperiph-src = "gclk0";
 			gclkperiph-en = <1>;
 		};
+
+		tcc1 {
+			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_TCC1>;
+			gclkperiph-src = "gclk0";
+			gclkperiph-en = <1>;
+		};
 	};
 
 	mclkdomain: mclkdomain {
@@ -206,6 +216,11 @@
 
 		sercom2 {
 			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_SERCOM2>;
+			mclk-en = <1>;
+		};
+
+		tcc1 {
+			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_TCC1>;
 			mclk-en = <1>;
 		};
 	};
@@ -275,5 +290,40 @@ i2c0: &sercom9 {
 
 &rtc {
 	prescaler = <1024>;
+	status = "okay";
+};
+
+&adc {
+	ctrl-clock-div = <1>;
+	adc-wkup-clock-count = <6>;
+	status = "okay";
+};
+
+&adc1 {
+	pinctrl-0 = <&adc1_default>;
+	pinctrl-names = "default";
+	adc-div-ratio = <1>;
+	#io-channel-cells = <1>;
+	status = "okay";
+};
+
+&adc2 {
+	pinctrl-0 = <&adc2_default>;
+	pinctrl-names = "default";
+	#io-channel-cells = <1>;
+	adc-div-ratio = <1>;
+	status = "okay";
+};
+
+&tcc1 {
+	compatible = "microchip,tcc-g1-pwm";
+	#pwm-cells = <3>;
+	prescaler = <16>;
+	pinctrl-0 = <&tcc1_pwm_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&eic {
 	status = "okay";
 };

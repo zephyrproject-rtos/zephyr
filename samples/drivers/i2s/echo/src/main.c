@@ -13,12 +13,12 @@
 #include <string.h>
 
 
-#if DT_NODE_EXISTS(DT_NODELABEL(i2s_rxtx))
-#define I2S_RX_NODE  DT_NODELABEL(i2s_rxtx)
+#if DT_NODE_EXISTS(DT_NODELABEL(i2s_rxtx0))
+#define I2S_RX_NODE  DT_NODELABEL(i2s_rxtx0)
 #define I2S_TX_NODE  I2S_RX_NODE
 #else
-#define I2S_RX_NODE  DT_NODELABEL(i2s_rx)
-#define I2S_TX_NODE  DT_NODELABEL(i2s_tx)
+#define I2S_RX_NODE  DT_NODELABEL(i2s_rx0)
+#define I2S_TX_NODE  DT_NODELABEL(i2s_tx0)
 #endif
 
 #define RAM_SIZE (DT_CHOSEN_SRAM_ADDR / 1024)
@@ -39,12 +39,12 @@
 #define TIMEOUT             1000
 
 #define SW0_NODE        DT_ALIAS(sw0)
-#ifdef CONFIG_TOGGLE_ECHO_EFFECT_SW0
+#ifdef CONFIG_SAMPLE_TOGGLE_ECHO_EFFECT_SW0
 static struct gpio_dt_spec sw0_spec = GPIO_DT_SPEC_GET(SW0_NODE, gpios);
 #endif
 
 #define SW1_NODE        DT_ALIAS(sw1)
-#ifdef CONFIG_STOP_START_STREAMS_SW1
+#ifdef CONFIG_SAMPLE_STOP_START_STREAMS_SW1
 static struct gpio_dt_spec sw1_spec = GPIO_DT_SPEC_GET(SW1_NODE, gpios);
 #endif
 
@@ -56,7 +56,7 @@ static int16_t echo_block[SAMPLES_PER_BLOCK];
 static volatile bool echo_enabled = true;
 static K_SEM_DEFINE(toggle_transfer, 1, 1);
 
-#ifdef CONFIG_TOGGLE_ECHO_EFFECT_SW0
+#ifdef CONFIG_SAMPLE_TOGGLE_ECHO_EFFECT_SW0
 static void sw0_handler(const struct device *dev, struct gpio_callback *cb,
 			uint32_t pins)
 {
@@ -67,7 +67,7 @@ static void sw0_handler(const struct device *dev, struct gpio_callback *cb,
 }
 #endif
 
-#ifdef CONFIG_STOP_START_STREAMS_SW1
+#ifdef CONFIG_SAMPLE_STOP_START_STREAMS_SW1
 static void sw1_handler(const struct device *dev, struct gpio_callback *cb,
 			uint32_t pins)
 {
@@ -79,7 +79,7 @@ static bool init_buttons(void)
 {
 	int ret;
 
-#ifdef CONFIG_TOGGLE_ECHO_EFFECT_SW0
+#ifdef CONFIG_SAMPLE_TOGGLE_ECHO_EFFECT_SW0
 	static struct gpio_callback sw0_cb_data;
 
 	if (!gpio_is_ready_dt(&sw0_spec)) {
@@ -107,7 +107,7 @@ static bool init_buttons(void)
 	printk("Press \"%s\" to toggle the echo effect\n", sw0_spec.port->name);
 #endif
 
-#ifdef CONFIG_STOP_START_STREAMS_SW1
+#ifdef CONFIG_SAMPLE_STOP_START_STREAMS_SW1
 	static struct gpio_callback sw1_cb_data;
 
 	if (!gpio_is_ready_dt(&sw1_spec)) {

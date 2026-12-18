@@ -87,6 +87,8 @@ void uart2_wui_isr(const struct device *gpio, struct gpio_callback *cb,
 static inline int uart_it8xxx2_pm_action(const struct device *dev,
 					 enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_it8xxx2_config *const config = dev->config;
 	int ret = 0;
 
@@ -127,6 +129,8 @@ static void uart_it8xxx2_rx_refresh_timeout(struct k_work *work)
 
 static int uart_it8xxx2_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_it8xxx2_config *const config = dev->config;
 	int status;
 

@@ -1,0 +1,76 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/adc/infineon-hppass-sar.h>
+#include <zephyr/dt-bindings/mfd/infineon-hppass.h>
+
+/ {
+	zephyr,user {
+		/* Group 0 (adc_read), then the channels of groups 1 and 2. */
+		io-channels = <&adc0 12>, <&adc0 0>, <&adc0 1>;
+		wm-trigger = <1>;
+		poll-trigger = <7>;
+	};
+};
+
+&hppass_analog0 {
+	trig-in-1-type = <IFX_HPPASS_TR_FW_PULSE>;
+	trig-in-7-type = <IFX_HPPASS_TR_FW_PULSE>;
+};
+
+&adc0 {
+	fifo-chan-id;
+
+	channel@0 {
+		reg = <0>;
+		fifo-sel = <IFX_HPPASS_SAR_FIFO_0>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,resolution = <12>;
+	};
+
+	/* Two 16-word buffers: buffer 0 interrupts at 4 words, buffer 1 is polled. */
+	fifo {
+		compatible = "infineon,hppass-sar-fifo";
+		fifo-levels = <4 0>;
+	};
+
+	sequencer {
+		compatible = "infineon,hppass-sar-sequencer";
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		group@0 {
+			reg = <0>;
+			infineon,channel-mask = <0x1000>;
+			infineon,trigger-source = <IFX_HPPASS_SAR_TRIG_0>;
+		};
+
+		group@1 {
+			reg = <1>;
+			infineon,channel-mask = <0x1>;
+			infineon,trigger-source = <IFX_HPPASS_SAR_TRIG_1>;
+		};
+
+		group@2 {
+			reg = <2>;
+			infineon,channel-mask = <0x2>;
+			infineon,trigger-source = <IFX_HPPASS_SAR_TRIG_7>;
+		};
+	};
+
+	channel@1 {
+		reg = <1>;
+		fifo-sel = <IFX_HPPASS_SAR_FIFO_1>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,resolution = <12>;
+	};
+};

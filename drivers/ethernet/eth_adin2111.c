@@ -519,6 +519,8 @@ static int eth_adin2111_reg_write_generic(const struct device *dev,
 int eth_adin2111_reg_read(const struct device *dev, const uint16_t reg,
 			  uint32_t *val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adin2111, adi_adin1110);
+
 	struct adin2111_data *ctx = dev->data;
 	int rval;
 
@@ -534,6 +536,8 @@ int eth_adin2111_reg_read(const struct device *dev, const uint16_t reg,
 int eth_adin2111_reg_write(const struct device *dev, const uint16_t reg,
 			   const uint32_t val)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adin2111, adi_adin1110);
+
 	struct adin2111_data *ctx = dev->data;
 	int rval;
 
@@ -647,9 +651,6 @@ static int adin2111_read_fifo(const struct device *dev, const uint16_t port_idx)
 		return ret;
 	}
 
-	eth_stats_update_bytes_rx(iface, fsize_real);
-	eth_stats_update_pkts_rx(iface);
-
 	return ret;
 }
 
@@ -673,6 +674,9 @@ static void adin2111_offload_thread(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	const struct device *dev = p1;
+
+	DEVICE_DT_ASSUME_ANY(dev, adi_adin2111, adi_adin1110);
+
 	struct adin2111_data *ctx = dev->data;
 	const struct adin2111_config *adin_cfg = dev->config;
 	const bool is_adin2111 = (adin_cfg->id == ADIN2111_MAC);
@@ -1221,15 +1225,25 @@ static void adin2111_port_iface_init(struct net_if *iface)
 	}
 }
 
-static enum ethernet_hw_caps adin2111_port_get_capabilities(const struct device *dev __unused,
+static enum ethernet_hw_caps adin2111_port_get_capabilities(const struct device *dev,
 							    struct net_if *iface __unused)
 {
-	return ETHERNET_LINK_10BASE |
+	const struct adin2111_port_config *cfg = dev->config;
+	const struct adin2111_config *adin_cfg = cfg->adin->config;
+	enum ethernet_hw_caps caps;
+
+	caps = ETHERNET_LINK_10BASE |
 		ETHERNET_HW_FILTERING
-#if defined(CONFIG_NET_LLDP)
-		| ETHERNET_LLDP
-#endif
 		| ETHERNET_PROMISC_MODE;
+
+	/* The two ports forward frames with an unknown destination to each
+	 * other, see the CONFIG2 setup in adin2111_init()
+	 */
+	if (adin_cfg->id == ADIN2111_MAC) {
+		caps |= ETHERNET_HW_PORT_FORWARDING;
+	}
+
+	return caps;
 }
 
 static int adin2111_port_set_config(const struct device *dev,
@@ -1362,6 +1376,8 @@ int eth_adin2111_sw_reset(const struct device *dev, uint16_t delay)
 
 static int adin2111_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, adi_adin2111, adi_adin1110);
+
 	const struct adin2111_config *cfg = dev->config;
 	const bool is_adin2111 = (cfg->id == ADIN2111_MAC);
 	struct adin2111_data *ctx = dev->data;
@@ -1511,7 +1527,7 @@ static int adin2111_init(const struct device *dev)
 	return ret;
 }
 
-static const struct ethernet_api adin2111_port_api = {
+static DEVICE_API(ethernet, adin2111_port_api) = {
 	.iface_api.init = adin2111_port_iface_init,
 	.get_capabilities = adin2111_port_get_capabilities,
 	.set_config = adin2111_port_set_config,

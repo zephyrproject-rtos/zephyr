@@ -134,11 +134,34 @@ static void btp_send_cap_unicast_stop_completed_ev(uint8_t cig_id, uint8_t statu
 	tester_event(BTP_SERVICE_ID_CAP, BTP_CAP_EV_UNICAST_STOP_COMPLETED, &ev, sizeof(ev));
 }
 
+static bool cap_start_pending_set_cb(struct bt_bap_stream *stream, void *user_data)
+{
+	struct bt_cap_stream *cap_stream = CONTAINER_OF(stream, struct bt_cap_stream, bap_stream);
+	struct btp_bap_unicast_stream *u_stream =
+		CONTAINER_OF(cap_stream, struct btp_bap_unicast_stream, audio_stream.cap_stream);
+
+	u_stream->cap_start_pending = *(const bool *)user_data;
+
+	return true;
+}
+
+static void cap_start_pending_set(bool pending)
+{
+	int err;
+
+	err = bt_bap_unicast_group_foreach_stream(u_group->cig, cap_start_pending_set_cb, &pending);
+	if (err != 0) {
+		LOG_ERR("Failed to set start pending: %d", err);
+	}
+}
+
 static void unicast_start_complete_cb(int err, struct bt_conn *conn)
 {
 	ARG_UNUSED(conn);
 
 	LOG_DBG("");
+
+	cap_start_pending_set(false);
 
 	if (err != 0) {
 		LOG_DBG("Failed to unicast-start, err %d", err);
@@ -394,9 +417,13 @@ static uint8_t btp_cap_unicast_audio_start(const void *cmd, uint16_t cmd_len,
 	start_param.count = stream_count;
 	start_param.stream_params = stream_params;
 
+	/* CAP does the Receiver Start Ready, so the tester shall not do it again */
+	cap_start_pending_set(true);
+
 	err = bt_cap_initiator_unicast_audio_start(&start_param);
 	if (err != 0) {
 		LOG_ERR("Failed to start unicast audio: %d", err);
+		cap_start_pending_set(false);
 
 		return BTP_STATUS_FAILED;
 	}

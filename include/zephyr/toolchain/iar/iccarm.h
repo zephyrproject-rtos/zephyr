@@ -93,9 +93,15 @@
 #define ALIAS_OF(of) __attribute__((alias(#of)))
 
 #define FUNC_ALIAS(real_func, new_alias, return_type) \
-	return_type new_alias() ALIAS_OF(real_func)
+	__typeof__(real_func) new_alias ALIAS_OF(real_func)
 
 #define CODE_UNREACHABLE __builtin_unreachable()
+#define CODE_ASSUME(cond)                                                                          \
+	do {                                                                                       \
+		if (!(cond)) {                                                                     \
+			__builtin_unreachable();                                                   \
+		}                                                                                  \
+	} while (false)
 #define FUNC_NORETURN    __attribute__((__noreturn__))
 
 #define _NODATA_SECTION(segment)  __attribute__((section(#segment)))
@@ -248,9 +254,14 @@ do {                                                                    \
  #define __attribute_nonnull(...) __attribute__((nonnull(__VA_ARGS__)))
 #endif
 
-/* __weak is an ICCARM built-in, but it doesn't work in all positions */
-/* the Zephyr uses it so we replace it with an attribute((weak))      */
+/*
+ * Provide a Zephyr-friendly __weak for HAL code that expects it.
+ * Some HALs (via CMSIS) define it before this header is
+ * included, so guard against redefinition.
+ */
+#ifndef __weak
 #define __weak __attribute__((__weak__))
+#endif
 
 /* Builtins */
 

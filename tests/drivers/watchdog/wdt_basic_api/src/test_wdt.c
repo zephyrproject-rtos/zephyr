@@ -507,7 +507,7 @@ static int test_wdt_no_callback_2(void)
 }
 #endif
 
-#if TEST_WDT_BAD_MAX_WINDOW
+#if WDT_TEST_BAD_MAX_WINDOW
 static int test_wdt_bad_window_max(void)
 {
 	int err;
@@ -576,7 +576,11 @@ static int test_wdt_enable_wait_mode(void)
 
 	err = wdt_setup(wdt, (WDT_OPT_PAUSE_HALTED_BY_DBG | WDT_OPT_PAUSE_IN_SLEEP));
 	if (err == -ENOTSUP) {
-		TC_PRINT("- pausing watchdog in sleep mode or by debugger is not supported\n");
+		TC_PRINT("- pausing watchdog by debugger is not supported\n");
+		err = wdt_setup(wdt, WDT_OPT_PAUSE_IN_SLEEP);
+	}
+	if (err == -ENOTSUP) {
+		TC_PRINT("- pausing watchdog in sleep mode is not supported\n");
 		err = wdt_setup(wdt, 0);
 	}
 	if (err < 0) {
@@ -643,7 +647,7 @@ ZTEST(wdt_basic_test_suite, test_wdt)
 #endif
 	}
 	if (m_testcase_index == 5U) {
-#if TEST_WDT_BAD_MAX_WINDOW
+#if WDT_TEST_BAD_MAX_WINDOW
 		zassert_true(test_wdt_bad_window_max() == TC_PASS);
 #endif
 		m_testcase_index++;

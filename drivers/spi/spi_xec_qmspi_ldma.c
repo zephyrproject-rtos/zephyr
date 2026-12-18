@@ -506,6 +506,8 @@ static int mec5_qspi_xfr_check1(const struct spi_config *config)
 static int mec5_qspi_xfr_sync(const struct device *dev, const struct spi_config *config,
 			      const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = mec5_qspi_xfr_check1(config);
 
 	if (ret != 0) {
@@ -520,6 +522,8 @@ static int mec5_qspi_xfr_async(const struct device *dev, const struct spi_config
 			       const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs,
 			       spi_callback_t cb, void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret = mec5_qspi_xfr_check1(config);
 
 	if (ret != 0) {
@@ -532,6 +536,8 @@ static int mec5_qspi_xfr_async(const struct device *dev, const struct spi_config
 
 static int mec5_qspi_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mec5_qspi_data *qdata = dev->data;
 	int ret = 0;
 
@@ -722,6 +728,8 @@ static void mec5_qspi_ctx_next(const struct device *dev)
 
 static void mec5_qspi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mec5_qspi_data *data = dev->data;
 	const struct mec5_qspi_config *devcfg = dev->config;
 	mm_reg_t qb = devcfg->regbase;
@@ -815,6 +823,8 @@ static int mec5_qspi_init(const struct device *dev)
 #ifdef CONFIG_PM_DEVICE
 static int mec5_qspi_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct mec5_qspi_config *devcfg = dev->config;
 	mm_reg_t qb = devcfg->regbase;
 	int ret = 0;

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <ti/mspm0/g/mspm0g.dtsi>
+#include <ti/mspm0/g/mspm0g1x0x_g3x0x.dtsi>
 
 / {
 	soc {
@@ -32,8 +32,22 @@
 		dac0: dac@40018000 {
 			compatible = "ti,mspm0-dac";
 			reg = <0x40018000 0x2000>;
-			status = "disabled";
 			#io-channel-cells = <1>;
+			status = "disabled";
+		};
+
+		opa0: opa@40020000 {
+			compatible = "ti,mspm0-opa";
+			reg = <0x40020000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			status = "disabled";
+		};
+
+		opa1: opa@40022000 {
+			compatible = "ti,mspm0-opa";
+			reg = <0x40022000 0x2000>;
+			clocks = <&ckm MSPM0_CLOCK_ULPCLK>;
+			status = "disabled";
 		};
 
 		aes: aes@40442000 {

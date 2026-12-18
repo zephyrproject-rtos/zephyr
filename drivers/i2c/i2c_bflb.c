@@ -323,6 +323,8 @@ static void i2c_bflb_clean(const struct device *dev)
 
 static int i2c_bflb_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_bflb_cfg *config = dev->config;
 	struct i2c_bflb_data *data = dev->data;
 	uint32_t speed_freq;
@@ -658,6 +660,8 @@ static int i2c_bflb_transfer(const struct device *dev,
 			     uint8_t num_msgs,
 			     uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_bflb_data *data = dev->data;
 	bool addr_10b = false;
 	int num_msgs_combined;
@@ -717,6 +721,8 @@ out:
 
 static int i2c_bflb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_bflb_cfg *config = dev->config;
 	struct i2c_bflb_data *data = dev->data;
 	int err;
@@ -738,6 +744,8 @@ static int i2c_bflb_init(const struct device *dev)
 #ifdef CONFIG_DEVICE_DEINIT_SUPPORT
 static int i2c_bflb_deinit(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_bflb_cfg *config = dev->config;
 	uint32_t tmp;
 

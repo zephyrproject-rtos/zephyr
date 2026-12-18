@@ -1,6 +1,5 @@
 /*
- * Copyright 2025 NXP
- *
+ * SPDX-FileCopyrightText: Copyright 2025-2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -16,9 +15,9 @@
 		#size-cells = <0>;
 
 		cpu0: cpu@0 {
-			device_type = "cpu";
 			compatible = "arm,cortex-m7";
 			reg = <0>;
+			device_type = "cpu";
 			clock-frequency = <DT_FREQ_M(800)>;
 			cpu-power-states = <&wait &stop &suspend>;
 
@@ -79,9 +78,9 @@
 
 		irqsteer: interrupt-controller@44680000 {
 			compatible = "nxp,irqsteer-intc";
+			reg = <0x44680000 DT_SIZE_K(64)>;
 			#size-cells = <0>;
 			#address-cells = <1>;
-			reg = <0x44680000 DT_SIZE_K(64)>;
 			nxp,irq-offset = <238>;
 			nxp,num-irqs = <960>;
 
@@ -229,6 +228,11 @@
 	};
 };
 
+&netc {
+	interrupt-parent = <&irqsteer_master5>;
+	interrupts = <15 0>;
+};
+
 &nvic {
 	arm,num-irq-priority-bits = <4>;
 };
@@ -240,6 +244,11 @@
 
 &mu5 {
 	status = "okay";
+};
+
+/* OS-neutral link name; "_for_m70" identifies the accessing core. */
+mu_a55_m70_for_m70: &mu11_b {
+	interrupts = <126 0>;
 };
 
 &mu_m70_m71_for_m70 {

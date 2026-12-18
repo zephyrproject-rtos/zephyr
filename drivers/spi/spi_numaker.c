@@ -210,6 +210,8 @@ static int spi_numaker_transceive(const struct device *dev, const struct spi_con
 				  const struct spi_buf_set *tx_bufs,
 				  const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_numaker_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 	const struct spi_numaker_config *dev_cfg = dev->config;
@@ -275,6 +277,8 @@ done:
 
 static int spi_numaker_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_numaker_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 
@@ -296,6 +300,8 @@ static DEVICE_API(spi, spi_numaker_driver_api) = {
 
 static int spi_numaker_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_numaker_data *data = dev->data;
 	const struct spi_numaker_config *dev_cfg = dev->config;
 	int err = 0;
@@ -355,7 +361,7 @@ done:
 		SPI_CONTEXT_INIT_LOCK(spi_numaker_data_##inst, ctx),                               \
 		SPI_CONTEXT_INIT_SYNC(spi_numaker_data_##inst, ctx),                               \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(inst), ctx)};                          \
-	static struct spi_numaker_config spi_numaker_config_##inst = {                             \
+	static const struct spi_numaker_config spi_numaker_config_##inst = {                       \
 		.spi = (SPI_T *)DT_INST_REG_ADDR(inst),                                            \
 		.is_qspi = DT_INST_NODE_HAS_PROP(inst, qspi),                                      \
 		.reset = RESET_DT_SPEC_INST_GET(inst),                                             \

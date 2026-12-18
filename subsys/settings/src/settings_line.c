@@ -198,8 +198,13 @@ static int settings_line_raw_read_until(off_t seek, char *out, size_t len_req,
 		}
 
 		off = seek - off;
+		if ((size_t)off >= read_size) {
+			break;
+		}
+
 		len = read_size - off;
 		len = MIN(rem_size, len);
+		len = MIN(len, sizeof(temp_buf) - (size_t)off);
 
 		if (until_char != NULL) {
 			char *pend;
@@ -252,6 +257,10 @@ size_t settings_line_val_get_len(off_t val_off, void *read_cb_ctx)
 
 	len = settings_io_cb.get_len_cb(read_cb_ctx);
 
+	if ((size_t)val_off > len) {
+		return 0;
+	}
+
 	return len - val_off;
 }
 
@@ -284,6 +293,14 @@ int settings_line_entry_copy(void *dst_ctx, off_t dst_off, void *src_ctx,
 
 		rc = settings_io_cb.read_cb(src_ctx, src_off, buf, &chunk_size);
 		if (rc) {
+			break;
+		}
+
+		if (chunk_size == 0) {
+			/* The source ended before the entry did, e.g. a truncated entry. Without
+			 * this check the loop would never end, as len would not decrease.
+			 */
+			rc = -EIO;
 			break;
 		}
 

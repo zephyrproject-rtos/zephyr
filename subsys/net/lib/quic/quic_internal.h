@@ -14,6 +14,7 @@
 #include <zephyr/net/dplpmtud.h>
 #include <zephyr/net/tls_credentials.h>
 #include <zephyr/net/net_ip.h>
+#include <zephyr/net/quic.h>
 
 #if !defined(MBEDTLS_ALLOW_PRIVATE_ACCESS)
 #define MBEDTLS_ALLOW_PRIVATE_ACCESS
@@ -74,6 +75,14 @@ struct quic_buffer {
 #define QUIC_AEAD_TAG_LEN 16
 #define QUIC_RESET_TOKEN_LEN 16
 
+/* Packet protection levels a CONNECTION_CLOSE is sent at: 1-RTT, Handshake
+ * and Initial
+ */
+#define QUIC_CLOSE_LEVELS_MAX 3
+
+/* Largest value a variable-length integer holds (RFC 9000 ch. 16) */
+#define QUIC_VARINT_MAX ((1ULL << 62) - 1)
+
 #define MAX_QUIC_MIN_INITIAL_SIZE 1200
 #define MAX_QUIC_FRAME_SIZE 1300
 
@@ -129,6 +138,12 @@ struct quic_buffer {
 BUILD_ASSERT(QUIC_SENT_PKT_HISTORY_RESERVE < CONFIG_QUIC_SENT_PKT_HISTORY_SIZE,
 	     "The reserve must leave room for stream data packets");
 
+/** One range of packet numbers acknowledged by an ACK frame */
+struct quic_ack_range {
+	uint64_t start;  /* lowest acked pkt_num in this range (inclusive) */
+	uint64_t end;    /* highest acked pkt_num in this range (inclusive) */
+};
+
 /**
  * Information about a sent packet for RTT measurement and loss detection.
  * This is stored in a ring buffer per packet number space.
@@ -167,10 +182,30 @@ struct quic_sent_pkt_info {
 	 * current quic_stream_send() behaviour.
 	 */
 	bool has_stream_frame;
-	bool stream_fin;
+
+	/* RESET_STREAM frame carried by this packet, sent again from the
+	 * values below when the packet is lost, until one RESET_STREAM for
+	 * the stream is acknowledged. A packet carries either this or a
+	 * STREAM frame.
+	 */
+	bool has_reset_stream;
+
 	uint64_t stream_id;
-	uint64_t stream_offset;   /* byte offset within the stream */
-	uint16_t stream_data_len; /* payload bytes in this frame */
+
+	union {
+		/* When has_stream_frame is true */
+		struct {
+			uint64_t stream_offset;   /* byte offset within the stream */
+			uint16_t stream_data_len; /* payload bytes in this frame */
+			bool stream_fin;
+		};
+
+		/* When has_reset_stream is true */
+		struct {
+			uint64_t reset_final_size;
+			uint64_t reset_error_code;
+		};
+	};
 };
 
 #include "quic_tls.h"
@@ -286,6 +321,11 @@ enum quic_tls_error_code {
 #define QUIC_INITIAL_MAX_STREAMS_UNI              0x09
 #define QUIC_INITIAL_SOURCE_CONNECTION_ID         0x0f
 #define QUIC_RETRY_SOURCE_CONNECTION_ID           0x10
+
+/* The highest stream limit, as a larger one would allow stream IDs that do
+ * not fit in a variable-length integer (RFC 9000 ch. 4.6)
+ */
+#define QUIC_MAX_STREAMS_LIMIT BIT64(60)
 
 enum quic_address_token_type {
 	QUIC_TOKEN_NONE = 0,
@@ -535,6 +575,11 @@ struct quic_crypto_context {
 	/** Are the settings initialized
 	 */
 	bool initialized;
+
+	/** The keys of this level were discarded for good (RFC 9001
+	 * ch. 4.9) and must not be set up again for this connection.
+	 */
+	bool discarded;
 };
 
 /**
@@ -663,6 +708,23 @@ struct quic_long_header_info {
 	size_t pn_offset;
 };
 
+/* A peer can leave at most as many stream IDs of a type unused as it may
+ * still open, and that is bounded by the streams we allow it.
+ */
+#define QUIC_STREAM_SEQ_GAPS_MAX MAX(CONFIG_QUIC_MAX_STREAMS_BIDI, CONFIG_QUIC_MAX_STREAMS_UNI)
+
+/**
+ * The sequence numbers of one type of peer-initiated streams that have been
+ * opened: every number below @a next, except the @a gap_count numbers in
+ * @a gaps. A gap is a stream that a higher one opened implicitly (RFC 9000
+ * ch. 2.1) and that has not been used yet.
+ */
+struct quic_stream_seq_set {
+	uint64_t next;
+	uint64_t gaps[QUIC_STREAM_SEQ_GAPS_MAX];
+	uint8_t gap_count;
+};
+
 /**
  * QUIC endpoint information
  */
@@ -755,6 +817,16 @@ struct quic_endpoint {
 		uint64_t handshake;
 		uint64_t application;
 	} rx_pn;
+
+	/** The Initial and the Handshake packet of the peer whose frames
+	 * are being handled, when it asks for an acknowledgment: a reply at
+	 * that level carries it, and it is sent alone when there is none.
+	 * Indexed by the level, under send_lock.
+	 */
+	struct {
+		uint64_t pkt_num;
+		bool pending;
+	} handshake_ack[2];
 
 	/** The real UDP socket to use when sending QUIC data to peer.
 	 * Different QUIC connections may share the same UDP socket.
@@ -859,7 +931,6 @@ struct quic_endpoint {
 		uint64_t max_data;       /* Max data we allow peer to send */
 		uint64_t bytes_received; /* Connection flow-control credit consumed */
 		uint64_t max_data_sent;  /* Last MAX_DATA value we sent */
-		bool need_window_update; /* Flag to send MAX_DATA */
 	} rx_fc;
 
 #if defined(CONFIG_QUIC_SERVER_ANTI_AMPLIFICATION_LIMIT)
@@ -893,7 +964,21 @@ struct quic_endpoint {
 		uint64_t open_uni;   /* peer-initiated uni  streams currently open */
 		uint64_t total_bidi; /* peer-initiated bidi streams ever opened */
 		uint64_t total_uni;  /* peer-initiated uni  streams ever opened */
+		/* Which peer-initiated streams were opened, so that a late
+		 * frame for a closed one does not open it again.
+		 */
+		struct quic_stream_seq_set opened_bidi;
+		struct quic_stream_seq_set opened_uni;
 	} rx_sl;
+
+	/** The limits the peer set on the streams opened here, kept in
+	 * peer_params, as far as the peer was told that they block us
+	 * (RFC 9000 ch. 4.6).
+	 */
+	struct {
+		uint64_t blocked_sent_bidi; /* bidi limit STREAMS_BLOCKED was last sent for */
+		uint64_t blocked_sent_uni;  /* uni limit STREAMS_BLOCKED was last sent for */
+	} tx_sl;
 
 	/** Peer's transport parameters */
 	struct {
@@ -912,8 +997,24 @@ struct quic_endpoint {
 
 	/** Idle timeout tracking */
 	struct {
-		/** Last time we received ANY packet from peer (in milliseconds) */
+		/** Protects last_rx_time, pto_floor_ms, negotiated_timeout_ms,
+		 * idle_timeout_disabled and ack_eliciting_sent. The sending
+		 * and receiving threads write them and the idle timeout check
+		 * reads them. Nothing else is locked while it is held.
+		 */
+		struct k_spinlock lock;
+
+		/** Start of the current idle period (in milliseconds): the
+		 * last time a packet from the peer was received and
+		 * authenticated, or the time the first ack-eliciting packet
+		 * after that was sent.
+		 */
 		int64_t last_rx_time;
+
+		/** Three PTO periods (milliseconds), the lower bound of the
+		 * idle timeout. Updated with the RTT estimate.
+		 */
+		uint64_t pto_floor_ms;
 
 		/** Negotiated idle timeout (milliseconds)
 		 *  = MIN(our max_idle_timeout, peer's max_idle_timeout)
@@ -925,11 +1026,16 @@ struct quic_endpoint {
 
 		/** Flag to disable idle timeout (when negotiated to 0) */
 		bool idle_timeout_disabled;
+
+		/** An ack-eliciting packet was sent since the last packet
+		 * from the peer was received and authenticated.
+		 */
+		bool ack_eliciting_sent;
 	} idle;
 
 	/** Handshake timeout tracking */
 	struct {
-		/** Time when endpoint was created / handshake started */
+		/** Time when the handshake started */
 		int64_t start_time;
 
 		/** Maximum time allowed for handshake completion (milliseconds) */
@@ -937,6 +1043,11 @@ struct quic_endpoint {
 
 		/** Flag indicating handshake is complete */
 		bool completed;
+
+		/** Flag indicating the handshake has started, and start_time
+		 * with it
+		 */
+		bool started;
 
 		/** Semaphore to wait for handshake completion */
 		struct k_sem sem;
@@ -1008,6 +1119,20 @@ struct quic_endpoint {
 	 * transport parameters and any Path MTU Discovery we perform.
 	 */
 	uint16_t max_tx_payload_size;
+
+	/** The reference held for the endpoint list of a context has been
+	 * dropped. References left are held by whoever is using the endpoint
+	 * at the moment. Not a bit field: it is written under contexts_lock,
+	 * the bits below are not.
+	 */
+	bool list_ref_dropped;
+
+	/** The peer closed the connection, which is draining: nothing is
+	 * sent to the peer any more (RFC 9000 ch. 10.2.2). Not a bit field,
+	 * so that the receive path writes it without touching the bits
+	 * below.
+	 */
+	bool draining;
 
 	/** Is this endpoint in a server role.
 	 */
@@ -1143,6 +1268,9 @@ __net_socket struct quic_stream {
 	 */
 	uint64_t stop_sending_error_code;
 
+	/** Final size of the receiving half, from the peer's FIN or RESET_STREAM */
+	uint64_t peer_final_size;
+
 	/** BSD socket private data */
 	void *socket_data;
 
@@ -1167,8 +1295,41 @@ __net_socket struct quic_stream {
 		struct k_mutex data_available;
 	} cond;
 
-	/** Protects tx_buf, bytes_acked, and acked_ooo state. */
+	/** Protects tx_buf, bytes_acked, acked_ooo, tx_reset, tx_final_size,
+	 * tx_reset_error_code, tx_fin_sent and tx_fin_acked.
+	 */
 	struct k_mutex tx_lock;
+
+	/** Final size sent in RESET_STREAM, fixed when tx_reset is set */
+	uint64_t tx_final_size;
+
+	/** Error code sent in RESET_STREAM, fixed when tx_reset is set */
+	uint64_t tx_reset_error_code;
+
+	/** Application error code of the first RESET_STREAM from the peer,
+	 * valid once peer_reset_received is set.
+	 */
+	uint64_t peer_reset_error_code;
+
+	/** The peer reset the stream, see peer_reset_error_code. Set by the
+	 * receive path after the code is stored, read by getsockopt().
+	 */
+	atomic_t peer_reset_received;
+
+	/** The application closed the stream before its data and FIN were
+	 * acknowledged, and the stream kept the reference of the
+	 * application, see quic_stream_keep_until_acked().
+	 */
+	atomic_t tx_kept;
+
+	/** RESET_STREAM sent, on STOP_SENDING or by the application */
+	bool tx_reset;
+
+	/** FIN sent, at the end of the data sent */
+	bool tx_fin_sent;
+
+	/** A packet with the FIN was acknowledged */
+	bool tx_fin_acked;
 
 	/** Receive buffer */
 	struct quic_stream_rx_buffer rx_buf;
@@ -1179,20 +1340,39 @@ __net_socket struct quic_stream {
 	/** Stream priority (to order streams within a connection) */
 	uint8_t priority;
 
-	/** Flag indicating stream needs window update (MAX_STREAM_DATA) */
-	bool need_window_update : 1;
+	/** Read half shut down via shutdown(SHUT_RD), discard incoming data.
+	 * Not a bit-field: the application sets it in shutdown() while the
+	 * receive path writes the bit-fields below, and a write to a
+	 * bit-field rewrites the bits next to it as well.
+	 */
+	bool read_closed;
 
-	/** Read half shut down via shutdown(SHUT_RD), discard incoming data */
-	bool read_closed : 1;
-
-	/** TX side reset because peer sent STOP_SENDING */
-	bool tx_reset : 1;
+	/** peer_final_size is known (RFC 9000 ch. 4.5). Not a bit-field: it
+	 * is written under the stream mutex, the bit-fields below are not.
+	 */
+	bool final_size_known;
 
 	/** A rejected 0-RTT FIN must be replayed after queued data is resent. */
 	bool replay_fin_pending : 1;
 
 	/** RX side of this stream has carried accepted 0-RTT data. */
 	bool received_early_data : 1;
+};
+
+/** Bits of the flags of a context */
+enum quic_context_flag {
+	/** A CONNECTION_CLOSE frame was received from the peer */
+	QUIC_CONTEXT_PEER_CLOSED,
+
+	/** Close with an application error instead of a transport NO_ERROR */
+	QUIC_CONTEXT_APP_CLOSE,
+};
+
+/** Index of the counter of our own streams of one direction */
+enum quic_stream_id_counter_index {
+	QUIC_STREAM_ID_COUNTER_BIDI, /**< Bidirectional streams */
+	QUIC_STREAM_ID_COUNTER_UNI,  /**< Unidirectional streams */
+	QUIC_STREAM_ID_COUNTER_COUNT,
 };
 
 /**
@@ -1243,6 +1423,11 @@ __net_socket struct quic_context {
 		struct k_sem stream_sem;
 	} incoming;
 
+	/** Raised when the peer raises its limit of bidirectional streams or
+	 * the connection ends, for a poll() that waits for POLLOUT.
+	 */
+	struct k_poll_signal stream_credit;
+
 #if defined(CONFIG_NET_STATISTICS_QUIC)
 	struct net_stats_quic stats;
 	uint64_t stats_started_at_ms;
@@ -1252,11 +1437,37 @@ __net_socket struct quic_context {
 	bool stats_metadata_valid;
 #endif /* CONFIG_NET_STATISTICS_QUIC */
 
-	/** Stream id counter */
-	uint64_t stream_id_counter;
+	/** Sequence number of the next stream of our own, per direction,
+	 * indexed by enum quic_stream_id_counter_index. The IDs of each
+	 * stream type are used in order (RFC 9000 ch. 2.1), so the two
+	 * directions need their own count. Use quic_stream_id_counter() to
+	 * pick one.
+	 */
+	uint64_t stream_id_counter[QUIC_STREAM_ID_COUNTER_COUNT];
 
 	/** Error code to be passed to application when connection is closed. */
 	int error_code;
+
+	/** The connection was closed, by the peer or by its endpoint going
+	 * away. Reported as POLLHUP, whether or not streams are still waiting
+	 * to be accepted.
+	 */
+	bool closed;
+
+	/** Bits of enum quic_context_flag. Atomic, as the receive path and
+	 * the application each set bits of their own.
+	 */
+	atomic_t flags;
+
+	/** The CONNECTION_CLOSE frame received from the peer, written before
+	 * QUIC_CONTEXT_PEER_CLOSED is set and not after
+	 */
+	struct quic_peer_close peer_close;
+
+	/** Application error code sent when the connection is closed, written
+	 * before QUIC_CONTEXT_APP_CLOSE is set
+	 */
+	uint64_t app_close_code;
 
 	/** Stream priority */
 	uint8_t stream_priority;
@@ -1264,9 +1475,68 @@ __net_socket struct quic_context {
 	/** Streams connected to this context */
 	sys_slist_t streams;
 
+	/** Nothing is accepted on the context any more, neither connections
+	 * nor streams: the application closed the socket, or the connection
+	 * was never accepted. Written under contexts_lock, where connections
+	 * and streams are queued, so not a bit field.
+	 */
+	bool accept_closed;
+
+	/** The application closed the socket, so the streams it closes are
+	 * released at once instead of waiting for the ACKs of their data.
+	 * Written under streams_lock, where a closed stream is kept, so not a
+	 * bit field.
+	 */
+	bool app_closed;
+
 	/** Information whether this context is the listening one */
 	bool is_listening : 1;
 };
+
+/**
+ * The counter of our own streams of the direction of a stream ID or a
+ * stream type. Both carry the direction in the same bit, so
+ * QUIC_STREAM_UNIDIRECTIONAL tests either.
+ */
+static inline uint64_t *quic_stream_id_counter(struct quic_context *ctx, uint64_t id_or_type)
+{
+	enum quic_stream_id_counter_index idx =
+		(id_or_type & QUIC_STREAM_UNIDIRECTIONAL) != 0U ? QUIC_STREAM_ID_COUNTER_UNI
+							       : QUIC_STREAM_ID_COUNTER_BIDI;
+
+	return &ctx->stream_id_counter[idx];
+}
+
+/**
+ * Tell whether a stream is send-only for this endpoint. Bit 0 of a stream
+ * ID is the initiator, 0 for the client and 1 for the server, and bit 1 is
+ * set for a unidirectional stream (RFC 9000 ch. 2.1). A unidirectional
+ * stream is send-only for the endpoint that opened it.
+ */
+static inline bool quic_stream_id_is_send_only(const struct quic_endpoint *ep,
+					       uint64_t stream_id)
+{
+	return (stream_id & 2U) != 0U && ((stream_id & 1U) != 0U) == ep->is_server;
+}
+
+/**
+ * Tell whether a stream is receive-only for this endpoint: a
+ * unidirectional stream that the peer opened.
+ */
+static inline bool quic_stream_id_is_receive_only(const struct quic_endpoint *ep,
+						  uint64_t stream_id)
+{
+	return (stream_id & 2U) != 0U && ((stream_id & 1U) != 0U) != ep->is_server;
+}
+
+/**
+ * Tell whether a stream was opened by this endpoint, from bit 0 of its ID
+ * (RFC 9000 ch. 2.1).
+ */
+static inline bool quic_stream_id_is_local(const struct quic_endpoint *ep, uint64_t stream_id)
+{
+	return ((stream_id & 1U) != 0U) == ep->is_server;
+}
 
 #if defined(CONFIG_QUIC_STATS_HISTORY)
 struct quic_closed_context_stats {
@@ -1463,6 +1733,11 @@ int quic_flush_deferred_crypto(struct quic_endpoint *ep);
 bool quic_recovery_tx_slot_available(struct quic_endpoint *ep,
 				     enum quic_secret_level level);
 void quic_crypto_context_destroy(struct quic_crypto_context *ctx);
+void quic_endpoint_discard_keys(struct quic_endpoint *ep,
+				enum quic_secret_level level);
+void quic_endpoint_restart_idle_timer(struct quic_endpoint *ep);
+int quic_send_packet(struct quic_endpoint *ep, enum quic_secret_level level,
+		     const uint8_t *payload, size_t payload_len);
 void quic_key_update_destroy(struct quic_key_update *ku);
 bool quic_setup_ciphers_ex(struct quic_ciphers *ciphers,
 			   psa_algorithm_t hash_alg,
@@ -1497,6 +1772,12 @@ void quic_recovery_on_packet_sent(struct quic_endpoint *ep,
 				  bool ack_eliciting,
 				  bool dplpmtud_probe,
 				  uint16_t dplpmtud_probe_size);
+void quic_recovery_on_ack_received(struct quic_endpoint *ep,
+				   enum quic_secret_level level,
+				   const struct quic_ack_range *ranges,
+				   int range_count,
+				   uint64_t ack_delay_us);
+int quic_pto_probe(struct quic_endpoint *ep);
 void quic_dplpmtud_refresh_state(struct quic_endpoint *ep);
 void quic_dplpmtud_on_probe_acked(struct quic_endpoint *ep, uint16_t probe_size);
 void quic_dplpmtud_on_probe_lost(struct quic_endpoint *ep, uint16_t probe_size);
@@ -1516,6 +1797,9 @@ int handle_crypto_frame(struct quic_endpoint *ep,
 			 const uint8_t *data,
 			 size_t len,
 			 size_t *consumed);
+int send_client_certificate(struct quic_tls_context *ctx);
+int quic_tls_client_start(struct quic_tls_context *ctx);
+void quic_tls_free(struct quic_tls_context *ctx);
 int parse_certificate(struct quic_tls_context *ctx,
 		      const uint8_t *data, size_t len);
 int parse_client_hello(struct quic_tls_context *ctx,
@@ -1529,6 +1813,26 @@ int handle_crypto_level_packet(struct quic_endpoint *ep,
 			       size_t payload_len,
 			       size_t total_packet_len,
 			       bool *ack_only);
+bool quic_handshake_payload_is_ack_eliciting(const uint8_t *payload, size_t len);
+size_t quic_take_handshake_ack(struct quic_endpoint *ep, enum quic_secret_level level,
+			       uint8_t *buf, size_t size);
+int quic_tls_send_callback(void *user_data, enum quic_secret_level level,
+			   const uint8_t *data, size_t len);
+int quic_build_connection_close(uint8_t *frame, size_t frame_len,
+				uint8_t type, uint64_t error_code,
+				uint64_t frame_type, const char *reason);
+void quic_close_frame_at_level(enum quic_secret_level level, uint8_t *type,
+			       uint64_t *error_code, uint64_t *frame_type,
+			       const char **reason);
+size_t quic_close_levels(const struct quic_endpoint *ep,
+			 enum quic_secret_level levels[QUIC_CLOSE_LEVELS_MAX]);
+int quic_endpoint_send_close(struct quic_endpoint *ep, uint8_t type, uint64_t error_code,
+			     uint64_t frame_type, const char *reason);
+int quic_stream_recv(struct quic_stream *stream, uint8_t *buf,
+		     size_t buf_len, int32_t timeout);
+int tls_check_message_order(const struct quic_tls_context *ctx,
+			    enum quic_secret_level level,
+			    uint8_t msg_type);
 int process_handshake_message(struct quic_tls_context *ctx,
 			      uint8_t msg_type,
 			      const uint8_t *msg, size_t msg_len,
@@ -1557,6 +1861,13 @@ bool quic_token_claim_nonce(const uint8_t *nonce, uint64_t expires_at_sec);
  * can observe the per-payload cap without reaching into the parser's stack.
  */
 extern uint16_t quic_test_reply_budget_spent;
+
+/* Final size of the last RESET_STREAM that was built */
+extern uint64_t quic_test_reset_final_size;
+extern uint64_t quic_test_reset_error_code;
+
+/* Error code of the last CONNECTION_CLOSE sent for a CRYPTO frame */
+extern uint64_t quic_test_crypto_close_code;
 void quic_token_cache_store(const struct net_sockaddr *remote_addr,
 			    const uint8_t *token, size_t token_len);
 size_t quic_token_cache_take(const struct net_sockaddr *remote_addr,
@@ -1569,6 +1880,11 @@ int process_long_header(struct quic_endpoint *ep,
 			net_socklen_t addrlen,
 			struct quic_long_header_info *info,
 			size_t datagram_len);
+struct quic_stream *quic_find_stream(struct quic_context *ctx,
+				     struct quic_endpoint *ep,
+				     uint64_t stream_id);
+void quic_stream_unref_deferred(struct quic_stream *stream);
+extern struct k_work quic_stream_release_work;
 
 /* Server session-ticket cache helpers (single-use / freshness). */
 struct quic_server_ticket_entry;
@@ -1582,5 +1898,27 @@ bool tls_server_ticket_cache_lookup(const uint8_t *ticket, size_t ticket_len,
 void tls_server_ticket_cache_consume(const uint8_t *ticket, size_t ticket_len);
 bool tls_ticket_age_acceptable(uint64_t issued_at_ms, uint32_t ticket_age_add,
 			       uint32_t obfuscated_ticket_age, uint64_t now_ms);
+void quic_test_context_unref(struct quic_context *ctx);
+void quic_test_stream_unref(struct quic_stream *stream);
+void quic_test_streams_lock(bool lock);
+void quic_connection_accept_enqueue(struct quic_endpoint *child_ep);
+struct quic_stream *quic_get_stream(struct quic_context *conn);
+bool quic_ctx_queue_incoming_stream(struct quic_context *ctx, struct quic_stream *stream);
+void quic_endpoint_notify_streams_closed(struct quic_endpoint *ep);
+void quic_release_orphan_client_endpoints(const struct net_sockaddr *remote_addr);
+struct quic_endpoint *quic_test_endpoint_alloc(void);
+void quic_test_endpoint_unref(struct quic_endpoint *ep);
+void quic_test_check_idle_timeouts(void);
+void quic_test_stop_idle_timeout_checker(void);
+bool quic_test_idle_timeout_checker_is_pending(void);
+void quic_test_receive_data(int sock, struct quic_endpoint *ep_hint);
+void quic_readvertise_flow_control(struct quic_endpoint *ep);
+
+bool stream_seq_was_opened(const struct quic_stream_seq_set *set, uint64_t seq);
+bool stream_seq_gaps_fit(const struct quic_stream_seq_set *set, uint64_t seq);
+void stream_seq_mark_opened(struct quic_stream_seq_set *set, uint64_t seq);
+void quic_endpoint_init_idle_timeout(struct quic_endpoint *ep);
+void quic_endpoint_negotiate_idle_timeout(struct quic_endpoint *ep);
+int64_t quic_endpoint_idle_timeout_ms(const struct quic_endpoint *ep);
 
 #endif /* CONFIG_NET_TEST */

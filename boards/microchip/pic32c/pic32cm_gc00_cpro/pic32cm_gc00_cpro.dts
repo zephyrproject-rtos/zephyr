@@ -11,8 +11,8 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
-	model = "PIC32CM GC00 Curiosity Pro";
 	compatible = "microchip,pic32cm_gc00_cpro";
+	model = "PIC32CM GC00 Curiosity Pro";
 
 	chosen {
 		zephyr,sram = &sram0;
@@ -21,6 +21,8 @@
 		zephyr,code-partition = &slot0_partition;
 		zephyr,console = &sercom4;
 		zephyr,shell-uart = &sercom4;
+		zephyr,canbus = &can0;
+		zephyr,romstart = &boot_partition;
 	};
 
 	aliases {
@@ -63,9 +65,38 @@
 
 &flash0 {
 	partitions {
+		ranges;
 		#address-cells = <1>;
 		#size-cells = <1>;
-		ranges;
+
+		/* 16 KB for MCUboot in BFM */
+		boot_partition: partition@0 {
+			compatible = "zephyr,memory-region", "zephyr,mapped-partition";
+			reg = <0x0 DT_SIZE_K(16)>;
+			label = "mcuboot";
+			zephyr,memory-region = "BOOT_FLASH";
+		};
+
+		/* 240 KB for slot0 (primary image) in PFM */
+		slot0_partition: partition@4000000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x4000000 DT_SIZE_K(240)>;
+			label = "image-0";
+		};
+
+		/* 240 KB for slot1 (upgrade image) in PFM */
+		slot1_partition: partition@403c000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x403c000 DT_SIZE_K(240)>;
+			label = "image-1";
+		};
+
+		/* 32 KB for storage partition in PFM */
+		storage_partition: partition@4078000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x4078000 DT_SIZE_K(32)>;
+			label = "storage";
+		};
 
 		/*
 		 * MCUboot partition layout for PIC32CM GC00 (16 KB BFM, 512 KB PFM):
@@ -78,34 +109,6 @@
 		 *   slot1:   0x403C000 - 0x4077FFF  (240 KB) - upgrade image in PFM
 		 *   storage: 0x4078000 - 0x407FFFF  (32 KB)  - scratch / NV storage
 		 */
-
-		/* 16 KB for MCUboot in BFM */
-		boot_partition: partition@0 {
-			label = "mcuboot";
-			compatible = "zephyr,mapped-partition";
-			reg = <0x0 DT_SIZE_K(16)>;
-		};
-
-		/* 240 KB for slot0 (primary image) in PFM */
-		slot0_partition: partition@4000000 {
-			label = "image-0";
-			compatible = "zephyr,mapped-partition";
-			reg = <0x4000000 DT_SIZE_K(240)>;
-		};
-
-		/* 240 KB for slot1 (upgrade image) in PFM */
-		slot1_partition: partition@403c000 {
-			label = "image-1";
-			compatible = "zephyr,mapped-partition";
-			reg = <0x403c000 DT_SIZE_K(240)>;
-		};
-
-		/* 32 KB for storage partition in PFM */
-		storage_partition: partition@4078000 {
-			label = "storage";
-			compatible = "zephyr,mapped-partition";
-			reg = <0x4078000 DT_SIZE_K(32)>;
-		};
 	};
 };
 
@@ -163,6 +166,13 @@
 			gclkgen-src = "pll0-clkout0";
 			gclkgen-en = <1>;
 		};
+
+		gclkgen2 {
+			subsystem = <CLOCK_MCHP_GCLKGEN_ID_GEN2>;
+			gclkgen-div-factor = <3>;
+			gclkgen-src = "pll0-clkout0";
+			gclkgen-en = <1>;
+		};
 	};
 
 	gclkperiph: gclkperiph {
@@ -172,6 +182,18 @@
 		sercom1 {
 			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_SERCOM1_CORE>;
 			gclkperiph-src = "gclk0";
+			gclkperiph-en = <1>;
+		};
+
+		can0 {
+			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_CAN0>;
+			gclkperiph-src = "gclk2";
+			gclkperiph-en = <1>;
+		};
+
+		can1 {
+			subsystem = <CLOCK_MCHP_GCLKPERIPH_ID_CAN1>;
+			gclkperiph-src = "gclk2";
 			gclkperiph-en = <1>;
 		};
 	};
@@ -191,6 +213,16 @@
 
 		sercom1 {
 			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_SERCOM1>;
+			mclk-en = <1>;
+		};
+
+		can0 {
+			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_CAN0>;
+			mclk-en = <1>;
+		};
+
+		can1 {
+			subsystem = <CLOCK_MCHP_MCLKPERIPH_ID_CAN1>;
 			mclk-en = <1>;
 		};
 	};
@@ -252,5 +284,38 @@ i2c0: &sercom1 {
 	cs-gpios = <&portc 17 GPIO_ACTIVE_LOW>;
 	dmas = <&dmac 2 8>, <&dmac 3 9>;
 	dma-names = "rx", "tx";
+	status = "okay";
+};
+
+&can0 {
+	pinctrl-0 = <&can0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	can-transceiver {
+		max-bitrate = <5000000>;
+	};
+};
+
+&can1 {
+	pinctrl-0 = <&can1_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	can-transceiver {
+		max-bitrate = <5000000>;
+	};
+};
+
+&adc {
+	ctrl-clock-div = <0>;
+	adc-wkup-clock-count = <11>;
+	status = "okay";
+};
+
+&adc0 {
+	adc-div-ratio = <2>;
+	pinctrl-0 = <&adc0_default>;
+	pinctrl-names = "default";
 	status = "okay";
 };

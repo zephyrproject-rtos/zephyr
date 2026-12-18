@@ -36,6 +36,8 @@ struct usart_si32_data {
 
 static int usart_si32_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 	int ret = -1;
 
@@ -49,6 +51,8 @@ static int usart_si32_poll_in(const struct device *dev, unsigned char *c)
 
 static void usart_si32_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	while (SI32_USART_A_read_tx_fifo_count(config->usart) ||
@@ -61,6 +65,8 @@ static void usart_si32_poll_out(const struct device *dev, unsigned char c)
 
 static int usart_si32_err_check(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 	int ret = 0;
 
@@ -89,6 +95,8 @@ static int usart_si32_err_check(const struct device *dev)
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static int usart_si32_fifo_fill(const struct device *dev, const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 	int i;
 
@@ -107,6 +115,8 @@ static int usart_si32_fifo_fill(const struct device *dev, const uint8_t *tx_data
 
 static int usart_si32_fifo_read(const struct device *dev, uint8_t *rx_data, const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 	int i;
 
@@ -123,6 +133,8 @@ static int usart_si32_fifo_read(const struct device *dev, uint8_t *rx_data, cons
 
 static void usart_si32_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	SI32_USART_A_enable_tx_data_request_interrupt(config->usart);
@@ -130,6 +142,8 @@ static void usart_si32_irq_tx_enable(const struct device *dev)
 
 static void usart_si32_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	SI32_USART_A_disable_tx_data_request_interrupt(config->usart);
@@ -137,6 +151,8 @@ static void usart_si32_irq_tx_disable(const struct device *dev)
 
 static int usart_si32_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	return SI32_USART_A_is_tx_data_request_interrupt_pending(config->usart);
@@ -144,6 +160,8 @@ static int usart_si32_irq_tx_ready(const struct device *dev)
 
 static int usart_si32_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	return SI32_USART_A_is_tx_complete(config->usart);
@@ -151,6 +169,8 @@ static int usart_si32_irq_tx_complete(const struct device *dev)
 
 static void usart_si32_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	SI32_USART_A_enable_rx_data_request_interrupt(config->usart);
@@ -158,6 +178,8 @@ static void usart_si32_irq_rx_enable(const struct device *dev)
 
 static void usart_si32_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	SI32_USART_A_disable_rx_data_request_interrupt(config->usart);
@@ -165,6 +187,8 @@ static void usart_si32_irq_rx_disable(const struct device *dev)
 
 static int usart_si32_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	return SI32_USART_A_is_rx_data_request_interrupt_pending(config->usart);
@@ -172,6 +196,8 @@ static int usart_si32_irq_rx_ready(const struct device *dev)
 
 static void usart_si32_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	SI32_USART_A_enable_rx_error_interrupts(config->usart);
@@ -180,6 +206,8 @@ static void usart_si32_irq_err_enable(const struct device *dev)
 
 static void usart_si32_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 
 	SI32_USART_A_disable_rx_error_interrupts(config->usart);
@@ -188,12 +216,16 @@ static void usart_si32_irq_err_disable(const struct device *dev)
 
 static int usart_si32_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return usart_si32_irq_rx_ready(dev) || usart_si32_irq_tx_ready(dev);
 }
 
 static void usart_si32_irq_callback_set(const struct device *dev, uart_irq_callback_user_data_t cb,
 					void *cb_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct usart_si32_data *data = dev->data;
 
 	data->callback = cb;
@@ -202,6 +234,8 @@ static void usart_si32_irq_callback_set(const struct device *dev, uart_irq_callb
 
 static void usart_si32_irq_handler(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct usart_si32_data *data = dev->data;
 
 	if (data->callback) {
@@ -235,6 +269,8 @@ static DEVICE_API(uart, usart_si32_driver_api) = {
 
 static int usart_si32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct usart_si32_config *config = dev->config;
 	struct usart_si32_data *data = dev->data;
 	uint32_t apb_freq;

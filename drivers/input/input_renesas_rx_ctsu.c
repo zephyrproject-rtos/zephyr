@@ -85,6 +85,7 @@ struct renesas_rx_ctsu_config {
 };
 
 struct renesas_rx_ctsu_data {
+	struct input_common_data common;
 	const struct device *dev;
 	/** Data processing */
 	struct k_work data_process_work;
@@ -147,7 +148,7 @@ static void ctsu_scan_callback(ctsu_callback_args_t *p_arg)
 		return;
 	}
 
-	k_work_submit(&data->data_process_work);
+	input_work_submit(&data->data_process_work);
 }
 
 static void process_data(struct k_work *work)
@@ -174,8 +175,7 @@ static void process_data(struct k_work *work)
 			int index = config->button_position_index[button_position];
 
 			input_report_key(dev, config->buttons[index].event,
-					 data->curr_buttons_data & BIT(button_position), true,
-					 K_FOREVER);
+					 data->curr_buttons_data & BIT(button_position));
 		}
 		button_position++;
 		changed_buttons = changed_buttons >> 1;
@@ -188,7 +188,7 @@ static void process_data(struct k_work *work)
 	for (int i = 0; i < num_sliders; i++) {
 		if (data->curr_sliders_position[i] != data->prev_sliders_position[i]) {
 			input_report_abs(dev, config->sliders[i].event,
-					 data->curr_sliders_position[i], true, K_FOREVER);
+					 data->curr_sliders_position[i]);
 		}
 		data->prev_sliders_position[i] = data->curr_sliders_position[i];
 	}
@@ -199,17 +199,19 @@ static void process_data(struct k_work *work)
 	for (int i = 0; i < num_wheels; i++) {
 		if (data->curr_wheels_position[i] != data->prev_wheels_position[i]) {
 			input_report_abs(dev, config->wheels[i].event,
-					 data->curr_wheels_position[i], true, K_FOREVER);
+					 data->curr_wheels_position[i]);
 		}
 		data->prev_wheels_position[i] = data->curr_wheels_position[i];
 	}
+
+	input_sync(dev);
 }
 
 static void timer_callback(struct k_timer *timer)
 {
 	struct renesas_rx_ctsu_data *data =
 		CONTAINER_OF(timer, struct renesas_rx_ctsu_data, scan_timer);
-	k_work_submit(&data->scan_work);
+	input_work_submit(&data->scan_work);
 }
 
 static void trigger_scan(struct k_work *work)

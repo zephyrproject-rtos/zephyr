@@ -16,7 +16,12 @@ LOG_MODULE_REGISTER(tls_configuration_sample, LOG_LEVEL_INF);
 #include <zephyr/net/net_if.h>
 #include <zephyr/sys/util.h>
 
-#if defined(CONFIG_NET_TEST)
+#if defined(CONFIG_TLS_CONFIGURATIONS_PSK_FORMAT_OPAQUE)
+/* Needed to create the PSA key storing PSK. */
+#include <psa/crypto.h>
+#endif
+
+#if defined(CONFIG_NET_SOCKETS_TEST_SESSION_CACHE)
 #include <mbedtls/ssl.h>
 
 int ztls_get_cached_session(int fd, mbedtls_ssl_session *session);
@@ -27,32 +32,30 @@ int ztls_get_cached_session(int fd, mbedtls_ssl_session *session);
 #define USE_PSK_KEY_EXCHANGE
 #endif
 
+/* All credential related variables are declared globally because
+ * tls_credentials_volatile only takes a reference to them, it doesn't make
+ * a copy.
+ */
 #if defined(USE_PSK_KEY_EXCHANGE)
 static const unsigned char psk[] = { 0x01, 0x02, 0x03, 0x04, 0x05 };
 static const char psk_id[] = "PSK_identity";
-#endif /* USE_PSK_KEY_EXCHANGE */
-
+#if defined(CONFIG_TLS_CONFIGURATIONS_PSK_FORMAT_OPAQUE)
+static psa_key_id_t psk_key_id = PSA_KEY_ID_NULL;
+#endif /* CONFIG_TLS_CONFIGURATIONS_PSK_FORMAT_OPAQUE */
+#else /* USE_PSK_KEY_EXCHANGE */
 /* Server certificate is only used when not using PSK key exchanges for simplicity. */
-#if !defined(USE_PSK_KEY_EXCHANGE)
 #define USE_CERTIFICATE
 static const unsigned char certificate[] = {
 #include "ec.crt.inc"
 };
-#endif
+#endif /* USE_PSK_KEY_EXCHANGE */
 
 #define APP_BANNER "TLS socket configuration sample"
 
 #define INVALID_SOCKET (-1)
 
-enum {
-	_PLACEHOLDER_TAG_ = 0,
-#if defined(USE_CERTIFICATE)
-	CA_CERTIFICATE_TAG,
-#endif
-#if defined(USE_PSK_KEY_EXCHANGE)
-	PSK_TAG,
-#endif
-};
+/* Credentials have different types, so they can all share the same tag. */
+#define CREDENTIALS_TAG 1
 
 static int socket_fd = INVALID_SOCKET;
 static struct zsock_pollfd fds[1];
@@ -61,9 +64,9 @@ static struct zsock_pollfd fds[1];
 #define TEST_STRING "hello world\n"
 static uint8_t test_buf[sizeof(TEST_STRING)];
 
+#if defined(CONFIG_NET_SOCKETS_TEST_SESSION_CACHE)
 static int check_cached_ticket(void)
 {
-#if defined(CONFIG_NET_TEST)
 	mbedtls_ssl_session session;
 	int ret;
 
@@ -75,10 +78,55 @@ static int check_cached_ticket(void)
 
 	mbedtls_ssl_session_free(&session);
 	return ret;
-#else
-	return 0;
-#endif
 }
+
+#if defined(USE_CERTIFICATE)
+static int check_hostname_scoped(void)
+{
+	mbedtls_ssl_session session;
+	int ret;
+
+	/*
+	 * main() connected with "localhost" and that session is cached. The
+	 * cache is keyed per hostname: a different name on the same address must
+	 * not find it (resuming it would reuse a session established for another
+	 * server), while "localhost" still does. Resumption is not observable
+	 * from the client side, so the cache lookup is checked directly.
+	 */
+	ret = zsock_setsockopt(socket_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, "other",
+			       sizeof("other"));
+	if (ret < 0) {
+		LOG_ERR("Failed to set TLS_HOSTNAME option (%d)", errno);
+		return -errno;
+	}
+
+	mbedtls_ssl_session_init(&session);
+	ret = ztls_get_cached_session(socket_fd, &session);
+	mbedtls_ssl_session_free(&session);
+	if (ret != -ENOENT) {
+		LOG_ERR("A different hostname matched the cached session (%d)", ret);
+		return -EINVAL;
+	}
+
+	ret = zsock_setsockopt(socket_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_HOSTNAME, "localhost",
+			       sizeof("localhost"));
+	if (ret < 0) {
+		LOG_ERR("Failed to set TLS_HOSTNAME option (%d)", errno);
+		return -errno;
+	}
+
+	mbedtls_ssl_session_init(&session);
+	ret = ztls_get_cached_session(socket_fd, &session);
+	mbedtls_ssl_session_free(&session);
+	if (ret != 0) {
+		LOG_ERR("The original hostname did not match its session (%d)", ret);
+		return -EINVAL;
+	}
+
+	return 0;
+}
+#endif /* USE_CERTIFICATE */
+#endif /* CONFIG_NET_SOCKETS_TEST_SESSION_CACHE */
 
 static int wait_for_event(void)
 {
@@ -103,7 +151,7 @@ static int create_socket(void)
 
 	addr.sin_family = NET_AF_INET;
 	addr.sin_port = net_htons(CONFIG_SERVER_PORT);
-	zsock_inet_pton(NET_AF_INET, "127.0.0.1", &addr.sin_addr);
+	zsock_inet_pton(NET_AF_INET, CONFIG_SERVER_ADDR, &addr.sin_addr);
 
 #if defined(CONFIG_MBEDTLS_SSL_PROTO_TLS1_3)
 	socket_fd = zsock_socket(addr.sin_family, NET_SOCK_STREAM, NET_IPPROTO_TLS_1_3);
@@ -116,12 +164,7 @@ static int create_socket(void)
 	}
 
 	sec_tag_t sec_tag_list[] = {
-#if defined(USE_CERTIFICATE)
-		CA_CERTIFICATE_TAG,
-#endif
-#if defined(USE_PSK_KEY_EXCHANGE)
-		PSK_TAG,
-#endif
+		CREDENTIALS_TAG,
 	};
 
 	ret = zsock_setsockopt(socket_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_SEC_TAG_LIST, sec_tag_list,
@@ -141,7 +184,7 @@ static int create_socket(void)
 	}
 #endif
 
-#if defined(CONFIG_NET_TEST)
+#if defined(CONFIG_NET_SOCKETS_TEST_SESSION_CACHE)
 	int session_cache = ZSOCK_TLS_SESSION_CACHE_ENABLED;
 
 	ret = zsock_setsockopt(socket_fd, ZSOCK_SOL_TLS, ZSOCK_TLS_SESSION_CACHE,
@@ -172,12 +215,55 @@ void close_socket(void)
 	}
 }
 
+#if defined(CONFIG_TLS_CONFIGURATIONS_PSK_FORMAT_OPAQUE)
+/* Import the PSK into PSA with the same policy that Mbed TLS uses for raw PSKs. */
+static int import_opaque_psk(void)
+{
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	psa_status_t status;
+
+	/* Only TLS 1.2 is supported: hash matches TLS_PSK_WITH_AES_256_CBC_SHA384.
+	 * PSK in TLS 1.3 is under investigation.
+	 */
+	psa_set_key_type(&attr, PSA_KEY_TYPE_DERIVE);
+	psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_DERIVE);
+	psa_set_key_algorithm(&attr, PSA_ALG_TLS12_PSK_TO_MS(PSA_ALG_SHA_384));
+
+	status = psa_import_key(&attr, psk, sizeof(psk), &psk_key_id);
+	psa_reset_key_attributes(&attr);
+	if (status != PSA_SUCCESS) {
+		LOG_ERR("Failed to import PSK into PSA: %d", status);
+		return -EIO;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_TLS_CONFIGURATIONS_PSK_FORMAT_OPAQUE */
+
+/* Wait until the interface has been assigned an IPv4 address. */
+static int wait_for_ipv4_addr(void)
+{
+	struct net_if *iface = net_if_get_default();
+	k_timeout_t timeout = K_SECONDS(CONFIG_TEST_IPV4_ADDR_TIMEOUT);
+	k_timepoint_t end = sys_timepoint_calc(timeout);
+
+	while (net_if_ipv4_get_global_addr(iface, NET_ADDR_PREFERRED) == NULL) {
+		if (sys_timepoint_expired(end)) {
+			LOG_ERR("Timeout waiting for an IPv4 address");
+			return -ETIMEDOUT;
+		}
+		k_sleep(K_MSEC(100));
+	}
+
+	return 0;
+}
+
 static int setup_credentials(void)
 {
 	__maybe_unused int err;
 
 #if defined(USE_CERTIFICATE)
-	err = tls_credential_add(CA_CERTIFICATE_TAG,
+	err = tls_credential_add(CREDENTIALS_TAG,
 				TLS_CREDENTIAL_CA_CERTIFICATE,
 				certificate,
 				sizeof(certificate));
@@ -188,14 +274,29 @@ static int setup_credentials(void)
 #endif
 
 #if defined(USE_PSK_KEY_EXCHANGE)
-	err = tls_credential_add(PSK_TAG,
+#if defined(CONFIG_TLS_CONFIGURATIONS_PSK_FORMAT_OPAQUE)
+	err = import_opaque_psk();
+	if (err < 0) {
+		return err;
+	}
+
+	err = tls_credential_add(CREDENTIALS_TAG,
+				TLS_CREDENTIAL_PSK_PSA,
+				&psk_key_id,
+				sizeof(psk_key_id));
+	if (err < 0) {
+		LOG_ERR("Failed to register opaque PSK: %d", err);
+	}
+#else
+	err = tls_credential_add(CREDENTIALS_TAG,
 				TLS_CREDENTIAL_PSK,
 				psk,
 				sizeof(psk));
 	if (err < 0) {
 		LOG_ERR("Failed to register PSK: %d", err);
 	}
-	err = tls_credential_add(PSK_TAG,
+#endif /* CONFIG_TLS_CONFIGURATIONS_PSK_FORMAT_OPAQUE */
+	err = tls_credential_add(CREDENTIALS_TAG,
 				TLS_CREDENTIAL_PSK_ID,
 				psk_id,
 				sizeof(psk_id) - 1);
@@ -215,6 +316,16 @@ int main(void)
 	LOG_INF(APP_BANNER);
 
 	setup_credentials();
+
+	/* On native_sim target sockets are offloaded to the host PC, so the
+	 * Zephyr TCP/IP stack is not used (i.e. no IPv4 to wait for).
+	 */
+	if (!IS_ENABLED(CONFIG_NET_NATIVE_OFFLOADED_SOCKETS)) {
+		ret = wait_for_ipv4_addr();
+		if (ret < 0) {
+			goto exit;
+		}
+	}
 
 	ret = create_socket();
 	if (ret < 0) {
@@ -264,11 +375,20 @@ int main(void)
 		LOG_DBG("Received: %s", test_buf);
 	}
 
+#if defined(CONFIG_NET_SOCKETS_TEST_SESSION_CACHE)
 	ret = check_cached_ticket();
 	if (ret < 0) {
 		LOG_ERR("TLS session ticket was not cached (%d)", ret);
 		goto exit;
 	}
+#endif /* CONFIG_NET_SOCKETS_TEST_SESSION_CACHE */
+
+#if defined(CONFIG_NET_SOCKETS_TEST_SESSION_CACHE) && defined(USE_CERTIFICATE)
+	ret = check_hostname_scoped();
+	if (ret < 0) {
+		goto exit;
+	}
+#endif
 
 	ret = memcmp(TEST_STRING, test_buf, data_len);
 	if (ret != 0) {

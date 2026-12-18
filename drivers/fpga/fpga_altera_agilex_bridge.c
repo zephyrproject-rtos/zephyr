@@ -7,6 +7,7 @@
 #define DT_DRV_COMPAT altr_socfpga_agilex_bridge
 
 #include <errno.h>
+#include <string.h>
 #include <zephyr/device.h>
 #include <zephyr/sip_svc/sip_svc.h>
 #include <zephyr/drivers/sip_svc/sip_svc_agilex_smc.h>
@@ -16,11 +17,18 @@
 
 LOG_MODULE_REGISTER(fpga_altera, CONFIG_FPGA_LOG_LEVEL);
 
+K_MEM_SLAB_DEFINE_STATIC(fpga_cmd_slab, FPGA_MB_CMD_ADDR_MEM_SIZE,
+			 CONFIG_ALTERA_AGILEX_BRIDGE_FPGA_BUF_POOL_SIZE, sizeof(uint32_t));
+K_MEM_SLAB_DEFINE_STATIC(fpga_resp_slab, FPGA_MB_RESPONSE_MEM_SIZE,
+			 CONFIG_ALTERA_AGILEX_BRIDGE_FPGA_BUF_POOL_SIZE, sizeof(uint32_t));
+
 struct fpga_bridge_dev_data {
 	/* SiP SVC controller */
 	struct sip_svc_controller *mailbox_smc_dev;
 	/* SiP SVC client token id */
 	uint32_t mailbox_client_token;
+	/* Pre-close cancel command buffer (serialized by SiP SVC channel state) */
+	uint32_t cancel_cmd;
 };
 
 #define MAX_TIMEOUT_MSECS (1 * 1000UL)
@@ -61,7 +69,6 @@ static int32_t svc_client_open(const struct device *dev)
 static int32_t svc_client_close(const struct device *dev)
 {
 	int32_t err;
-	uint32_t cmd_size = sizeof(uint32_t);
 	struct sip_svc_request request;
 
 	if (!dev) {
@@ -71,20 +78,15 @@ static int32_t svc_client_close(const struct device *dev)
 
 	struct fpga_bridge_dev_data *const data = (struct fpga_bridge_dev_data *const)(dev->data);
 
-	uint32_t *cmd_addr = (uint32_t *)k_malloc(cmd_size);
-
-	if (!cmd_addr) {
-		return -ENOMEM;
-	}
-
 	/* Fill the SiP SVC buffer with CANCEL request */
-	*cmd_addr = MAILBOX_CANCEL_COMMAND;
+	data->cancel_cmd = MAILBOX_CANCEL_COMMAND;
 
 	request.header = SIP_SVC_PROTO_HEADER(SIP_SVC_PROTO_CMD_ASYNC, 0);
+	SIP_SVC_PROTO_HEADER_SET_FLAGS(request.header, SIP_SVC_PROTO_FLAG_NO_FREE_CMD);
 	request.a0 = SMC_FUNC_ID_MAILBOX_SEND_COMMAND;
 	request.a1 = 0;
-	request.a2 = (uint64_t)cmd_addr;
-	request.a3 = (uint64_t)cmd_size;
+	request.a2 = (uint64_t)(uintptr_t)&data->cancel_cmd;
+	request.a3 = sizeof(data->cancel_cmd);
 	request.a4 = 0;
 	request.a5 = 0;
 	request.a6 = 0;
@@ -95,8 +97,16 @@ static int32_t svc_client_close(const struct device *dev)
 
 	err = sip_svc_close(data->mailbox_smc_dev, data->mailbox_client_token, &request);
 	if (err) {
-		k_free(cmd_addr);
 		LOG_ERR("Mailbox client close fail (%d)", err);
+		if (err == -ENOTSUP) {
+			/* Pre-close CANCEL enqueue failed before channel state changed;
+			 * close without pre-close request so the channel is not left OPEN.
+			 */
+			if (sip_svc_close(data->mailbox_smc_dev,
+					  data->mailbox_client_token, NULL) != 0) {
+				LOG_ERR("Fallback mailbox client close fail");
+			}
+		}
 	}
 
 	return err;
@@ -143,19 +153,14 @@ static void smc_callback(uint32_t c_token, struct sip_svc_response *response)
 
 	/* Condition to check only for the mailbox command not for the non-mailbox command */
 	if (response->resp_data_size) {
-		resp_data = (uint32_t *)response->resp_data_addr;
-		resp_len = response->resp_data_size / 4;
+		resp_data = (uint32_t *)(uintptr_t)response->resp_data_addr;
+		resp_len = response->resp_data_size / sizeof(uint32_t);
+		if (resp_len > ARRAY_SIZE(private_data->mbox_response_data)) {
+			resp_len = ARRAY_SIZE(private_data->mbox_response_data);
+		}
 		private_data->mbox_response_len = resp_len;
 		if (resp_data && resp_len) {
 			response_header = (union mailbox_response_header)resp_data[0];
-			private_data->mbox_response_data =
-				(uint32_t *)k_malloc(sizeof(uint32_t) * resp_len);
-			if (!private_data->mbox_response_data) {
-				LOG_ERR("Failed to allocate memory for mailbox response data");
-				k_free((char *)response->resp_data_addr);
-				k_sem_give(&(private_data->smc_sem));
-				return;
-			}
 			for (mbox_idx = 0; mbox_idx < resp_len; mbox_idx++) {
 				LOG_DBG("\t\t[%4d] %08x", mbox_idx, resp_data[mbox_idx]);
 				private_data->mbox_response_data[mbox_idx] = resp_data[mbox_idx];
@@ -169,12 +174,20 @@ static void smc_callback(uint32_t c_token, struct sip_svc_response *response)
 		LOG_DBG("Response Data size is zero !!");
 	}
 
-	/* Client only responsible to free the response data memory space,
-	 * the command data memory space had been freed by SiP SVC service.
+	/* Return caller-managed command and response buffers to their fixed pools.
+	 * Use the pointers saved in private_data so buffers are released even when
+	 * a terminal-error callback delivers a zero response->resp_data_addr.
 	 */
-	if (response->resp_data_addr) {
-		LOG_DBG("\tFree response memory %p", (char *)response->resp_data_addr);
-		k_free((char *)response->resp_data_addr);
+	if (private_data->cmd_addr) {
+		LOG_DBG("\tFree command memory %p", private_data->cmd_addr);
+		k_mem_slab_free(&fpga_cmd_slab, private_data->cmd_addr);
+		private_data->cmd_addr = NULL;
+	}
+
+	if (private_data->resp_addr) {
+		LOG_DBG("\tFree response memory %p", private_data->resp_addr);
+		k_mem_slab_free(&fpga_resp_slab, private_data->resp_addr);
+		private_data->resp_addr = NULL;
 	}
 
 	k_sem_give(&(private_data->smc_sem));
@@ -212,22 +225,24 @@ static int32_t smc_send(const struct device *dev, uint32_t cmd_type, uint64_t fu
 	}
 
 	if (cmd_type == SIP_SVC_PROTO_CMD_ASYNC) {
-		cmd_addr = (uint32_t *)k_malloc(FPGA_MB_CMD_ADDR_MEM_SIZE);
-		if (!cmd_addr) {
+		if (k_mem_slab_alloc(&fpga_cmd_slab, (void **)&cmd_addr, K_NO_WAIT) != 0) {
 			LOG_ERR("Failed to allocate command memory");
 			return -ENOMEM;
 		}
+		memset(cmd_addr, 0, FPGA_MB_CMD_ADDR_MEM_SIZE);
 		cmd_addr[MBOX_CMD_HEADER_INDEX] =
 			MBOX_REQUEST_HEADER(cmd_request[SMC_REQUEST_A2_INDEX], 0, 0);
-		resp_addr = (uint32_t *)k_malloc(FPGA_MB_RESPONSE_MEM_SIZE);
-		if (!resp_addr) {
-			k_free(cmd_addr);
+		if (k_mem_slab_alloc(&fpga_resp_slab, (void **)&resp_addr, K_NO_WAIT) != 0) {
+			k_mem_slab_free(&fpga_cmd_slab, cmd_addr);
 			return -ENOMEM;
 		}
+		memset(resp_addr, 0, FPGA_MB_RESPONSE_MEM_SIZE);
 
-		request.a2 = (uint64_t)cmd_addr;
+		private_data->cmd_addr = cmd_addr;
+		private_data->resp_addr = resp_addr;
+		request.a2 = (uint64_t)(uintptr_t)cmd_addr;
 		request.a3 = sizeof(uint32_t);
-		request.resp_data_addr = (uint64_t)resp_addr;
+		request.resp_data_addr = (uint64_t)(uintptr_t)resp_addr;
 		request.resp_data_size = FPGA_MB_RESPONSE_MEM_SIZE;
 
 #if defined(CONFIG_LOG)
@@ -245,6 +260,9 @@ static int32_t smc_send(const struct device *dev, uint32_t cmd_type, uint64_t fu
 
 	/* Fill SiP SVC request buffer */
 	request.header = SIP_SVC_PROTO_HEADER(cmd_type, 0);
+	if (cmd_type == SIP_SVC_PROTO_CMD_ASYNC) {
+		SIP_SVC_PROTO_HEADER_SET_FLAGS(request.header, SIP_SVC_PROTO_FLAG_NO_FREE_CMD);
+	}
 	request.a0 = function_identifier;
 	request.a1 = 0;
 	request.a4 = 0;
@@ -257,11 +275,13 @@ static int32_t smc_send(const struct device *dev, uint32_t cmd_type, uint64_t fu
 	trans_id = sip_svc_send(data->mailbox_smc_dev, data->mailbox_client_token, &request,
 				smc_callback);
 
-	if (trans_id == SIP_SVC_ID_INVALID) {
-		LOG_ERR("SiP SVC send request fail");
+	if (trans_id < 0) {
+		LOG_ERR("SiP SVC send request fail (%d)", trans_id);
 		if (cmd_type == SIP_SVC_PROTO_CMD_ASYNC) {
-			k_free(cmd_addr);
-			k_free(resp_addr);
+			k_mem_slab_free(&fpga_cmd_slab, cmd_addr);
+			k_mem_slab_free(&fpga_resp_slab, resp_addr);
+			private_data->cmd_addr = NULL;
+			private_data->resp_addr = NULL;
 		}
 		return -EBUSY;
 	}
@@ -304,7 +324,7 @@ static int32_t fpga_config_ready_check(const struct device *dev)
 {
 	uint32_t smc_cmd[2] = {0};
 	int32_t ret = 0;
-	struct sip_svc_private_data priv_data;
+	struct sip_svc_private_data priv_data = {0};
 
 	/* Initialize the semaphore */
 	k_sem_init(&(priv_data.smc_sem), 0, 1);
@@ -322,22 +342,33 @@ static int32_t fpga_config_ready_check(const struct device *dev)
 
 	k_sem_take(&(priv_data.smc_sem), K_FOREVER);
 
-	/* Verify the SMC response */
-	if (!priv_data.response.resp_data_size &&
-		priv_data.mbox_response_len != FPGA_CONFIG_STATUS_RESPONSE_LEN) {
+	/* Verify the SMC response status */
+	if (SIP_SVC_PROTO_HEADER_GET_CODE(priv_data.response.header) != SIP_SVC_PROTO_STATUS_OK ||
+	    priv_data.response.a0 != 0) {
+		LOG_ERR("SMC mailbox command failed (header=0x%08x, a0=0x%lx)",
+			priv_data.response.header, priv_data.response.a0);
+		return -EIO;
+	}
+
+	/* Verify the mailbox response length */
+	if (priv_data.response.resp_data_size == 0 ||
+	    priv_data.mbox_response_len < FPGA_CONFIG_STATUS_RESPONSE_LEN) {
+		LOG_ERR("Invalid mailbox response size (%u bytes, %u words)",
+			priv_data.response.resp_data_size, priv_data.mbox_response_len);
 		return -EINVAL;
 	}
 
-	if (!priv_data.mbox_response_data) {
-		LOG_ERR("Failed to allocate memory for mailbox response data");
-		return -ENOMEM;
+	struct fpga_config_status *status =
+		(struct fpga_config_status *)priv_data.mbox_response_data;
+
+	if (status->header.mailbox_resp_header.error_code != 0) {
+		LOG_ERR("Mailbox response error code: 0x%x",
+			status->header.mailbox_resp_header.error_code);
+		return -EIO;
 	}
 
 	/* Verify the FPGA config status response */
-	ret = fpga_reconfig_status_validate(
-		(struct fpga_config_status *)priv_data.mbox_response_data);
-
-	k_free(priv_data.mbox_response_data);
+	ret = fpga_reconfig_status_validate(status);
 
 	return ret;
 }
@@ -346,7 +377,7 @@ static int32_t socfpga_bridges_reset(const struct device *dev, uint32_t enable)
 {
 	uint32_t smc_cmd[2] = {0};
 	int ret = 0;
-	struct sip_svc_private_data priv_data;
+	struct sip_svc_private_data priv_data = {0};
 
 	if (!dev) {
 		LOG_ERR("No such device found");
@@ -409,9 +440,13 @@ static int altera_fpga_on(const struct device *dev)
 		LOG_ERR("Bridge reset failed");
 	}
 
-	/* Ignoring the return value to return bridge reset status */
-	if (svc_client_close(dev)) {
+	int32_t close_ret = svc_client_close(dev);
+
+	if (close_ret) {
 		LOG_ERR("Unregistering & Closing failed");
+		if (!ret) {
+			ret = close_ret;
+		}
 	}
 
 	return ret;
@@ -447,9 +482,13 @@ static int altera_fpga_off(const struct device *dev)
 		LOG_ERR("Bridge reset failed");
 	}
 
-	/* Ignoring the return value to return bridge reset status */
-	if (svc_client_close(dev)) {
+	int32_t close_ret = svc_client_close(dev);
+
+	if (close_ret) {
 		LOG_ERR("Unregistering & Closing failed");
+		if (!ret) {
+			ret = close_ret;
+		}
 	}
 
 	return ret;

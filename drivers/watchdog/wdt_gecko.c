@@ -99,6 +99,8 @@ static bool wdt_gecko_is_enabled(WDOG_TypeDef *wdog)
 
 static int wdt_gecko_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	struct wdt_gecko_data *data = dev->data;
 	WDOG_TypeDef *wdog = config->base;
@@ -151,6 +153,8 @@ static int wdt_gecko_setup(const struct device *dev, uint8_t options)
 
 static int wdt_gecko_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	struct wdt_gecko_data *data = dev->data;
 	WDOG_TypeDef *wdog = config->base;
@@ -171,6 +175,8 @@ static int wdt_gecko_disable(const struct device *dev)
 static int wdt_gecko_install_timeout(const struct device *dev,
 				     const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	struct wdt_gecko_data *data = dev->data;
 	uint32_t installed_timeout;
@@ -266,6 +272,8 @@ static int wdt_gecko_install_timeout(const struct device *dev,
 
 static int wdt_gecko_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	WDOG_TypeDef *wdog = config->base;
 
@@ -287,6 +295,8 @@ static int wdt_gecko_feed(const struct device *dev, int channel_id)
 #if defined(_WDOG_IF_MASK)
 static void wdt_gecko_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_gecko_cfg *config = dev->config;
 	struct wdt_gecko_data *data = dev->data;
 	WDOG_TypeDef *wdog = config->base;
@@ -306,11 +316,6 @@ static int wdt_gecko_init(const struct device *dev)
 {
 	const struct wdt_gecko_cfg *config = dev->config;
 
-#ifdef CONFIG_WDT_DISABLE_AT_BOOT
-	/* Ignore any errors */
-	wdt_gecko_disable(dev);
-#endif
-
 	/* Enable ULFRCO (1KHz) oscillator */
 	CMU_OscillatorEnable(cmuOsc_ULFRCO, true, false);
 
@@ -320,7 +325,14 @@ static int wdt_gecko_init(const struct device *dev)
 #if defined(_SILICON_LABS_32B_SERIES_2)
 	CMU_ClockSelectSet(config->clock, cmuSelect_ULFRCO);
 	/* Enable Watchdog clock. */
-	CMU_ClockEnable(cmuClock_WDOG0, true);
+	CMU_ClockEnable(config->clock, true);
+#endif
+
+#ifdef CONFIG_WDT_DISABLE_AT_BOOT
+	/* Peripheral clock must be enabled before accessing registers.
+	 * Ignore any errors.
+	 */
+	wdt_gecko_disable(dev);
 #endif
 
 	/* Enable IRQs */
@@ -349,7 +361,7 @@ static DEVICE_API(wdt, wdt_gecko_driver_api) = {
 	};                                                                                         \
 	static struct wdt_gecko_data wdt_gecko_data_##index;                                       \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(index, &wdt_gecko_init, NULL, &wdt_gecko_data_##index,               \
+	DEVICE_DT_INST_DEFINE(index, wdt_gecko_init, NULL, &wdt_gecko_data_##index,                \
 			      &wdt_gecko_cfg_##index, POST_KERNEL,                                 \
 			      CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, &wdt_gecko_driver_api);         \
                                                                                                    \

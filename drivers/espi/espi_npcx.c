@@ -18,6 +18,7 @@
 #include <zephyr/sys/util.h>
 #include <soc.h>
 #include "espi_utils.h"
+#include "soc_espi.h"
 #include "soc_host.h"
 #include "soc_miwu.h"
 
@@ -247,7 +248,7 @@ static void espi_init_wui_callback(const struct device *dev,
 		miwu_dev_callback_handler_t handler)
 {
 	/* VW signal which has no wake-up input source */
-	if (wui->table == NPCX_MIWU_TABLE_NONE) {
+	if (npcx_miwu_wui_is_none(wui)) {
 		return;
 	}
 
@@ -290,7 +291,7 @@ static void espi_npcx_flash_fake_request(const struct device *dev)
 	struct espi_reg *const inst = HAL_INSTANCE(dev);
 	struct espi_npcx_data *const data = dev->data;
 
-	inst->FLASHCTL &= ~BIT(NPCX_FLASHCTL_AMTEN);
+	npcx_flashctl_update(inst, BIT(NPCX_FLASHCTL_AMTEN), 0);
 
 	data->fake_req_flag = true;
 
@@ -355,11 +356,7 @@ static void espi_bus_cfg_update_isr(const struct device *dev)
 	 * to configuration.
 	 */
 	if (IS_BIT_SET(inst->ESPICFG, NPCX_ESPICFG_FLCHANMODE)) {
-#if defined(CONFIG_ESPI_TAF_AUTO_MODE)
-		inst->FLASHCTL |= BIT(NPCX_FLASHCTL_SAF_AUTO_READ);
-#else
-		inst->FLASHCTL &= ~BIT(NPCX_FLASHCTL_SAF_AUTO_READ);
-#endif
+		npcx_flashctl_config_taf_auto_read(inst);
 	}
 #endif
 }
@@ -1274,7 +1271,7 @@ static int espi_npcx_flash_read(const struct device *dev,
 					  0);
 
 	/* Set the FLASHCTL.FLASH_ACC_TX_AVAIL bit to 1 to enqueue the packet */
-	inst->FLASHCTL |= BIT(NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL);
+	npcx_flashctl_update(inst, 0, BIT(NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL));
 
 	/* Wait until get flash package or timeout */
 	ret = k_sem_take(&data->flash_rx_lock, K_MSEC(ESPI_FLASH_MAX_TIMEOUT));
@@ -1334,7 +1331,7 @@ static int espi_npcx_flash_write(const struct device *dev,
 	}
 
 	/* Set the FLASHCTL.FLASH_ACC_TX_AVAIL bit to 1 to enqueue the packet */
-	inst->FLASHCTL |= BIT(NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL);
+	npcx_flashctl_update(inst, 0, BIT(NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL));
 
 	/* Wait until get flash package or timeout */
 	ret = k_sem_take(&data->flash_rx_lock, K_MSEC(ESPI_FLASH_MAX_TIMEOUT));
@@ -1368,7 +1365,7 @@ static int espi_npcx_flash_erase(const struct device *dev,
 					  0);
 
 	/* Set the FLASHCTL.FLASH_ACC_TX_AVAIL bit to 1 to enqueue the packet */
-	inst->FLASHCTL |= BIT(NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL);
+	npcx_flashctl_update(inst, 0, BIT(NPCX_FLASHCTL_FLASH_ACC_TX_AVAIL));
 
 	/* Wait until get flash package or timeout */
 	ret = k_sem_take(&data->flash_rx_lock, K_MSEC(ESPI_FLASH_MAX_TIMEOUT));

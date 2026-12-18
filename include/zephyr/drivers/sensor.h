@@ -442,6 +442,9 @@ enum sensor_attribute {
 	 */
 	SENSOR_ATTR_COMMON_COUNT,
 
+	/** FIFO watermark threshold, expressed in driver-specific FIFO units. */
+	SENSOR_ATTR_FIFO_WATERMARK,
+
 	/**
 	 * This and higher values are sensor specific.
 	 * Refer to the sensor header file.
@@ -805,10 +808,10 @@ struct sensor_read_config {
  *     {SENSOR_TRIG_FIFO_FULL, SENSOR_STREAM_DATA_NOP});
  *
  * int main(void) {
- *   struct rtio_sqe *handle;
+ *   rtio_sqe_handle_t handle;
  *   sensor_stream(&imu_stream, &rtio, NULL, &handle);
  *   k_msleep(1000);
- *   rtio_sqe_cancel(handle);
+ *   rtio_sqe_cancel(&rtio, handle);
  * }
  * @endcode
  */
@@ -1106,7 +1109,7 @@ static inline int z_impl_sensor_reconfigure_read_iodev(const struct rtio_iodev *
 }
 
 static inline int sensor_stream(const struct rtio_iodev *iodev, struct rtio *ctx, void *userdata,
-				struct rtio_sqe **handle)
+				rtio_sqe_handle_t *handle)
 {
 	if (IS_ENABLED(CONFIG_USERSPACE)) {
 		struct rtio_sqe sqe;
@@ -1120,7 +1123,7 @@ static inline int sensor_stream(const struct rtio_iodev *iodev, struct rtio *ctx
 			return -ENOMEM;
 		}
 		if (handle != NULL) {
-			*handle = sqe;
+			*handle = rtio_sqe_handle(ctx, sqe);
 		}
 		rtio_sqe_prep_read_multishot(sqe, iodev, RTIO_PRIO_NORM, userdata);
 	}
@@ -1402,6 +1405,21 @@ static inline float sensor_value_to_float(const struct sensor_value *val)
 }
 
 /**
+ * @brief Helper function for converting struct sensor_value to q31.
+ *
+ * @param val A pointer to a sensor_value struct.
+ * @param shift The number of bits to right shift the input value.
+ * @return The converted value.
+ */
+static inline q31_t sensor_value_to_q31(const struct sensor_value *val, int8_t shift)
+{
+	int64_t whole = (int64_t)val->val1 * (INT64_C(1) << 31);
+	int64_t frac = (((int64_t)val->val2) * (INT64_C(1) << 31)) / 1000000;
+
+	return (q31_t)CLAMP((whole + frac) >> shift, INT32_MIN, INT32_MAX);
+}
+
+/**
  * @brief Helper function for converting struct sensor_value to fixed-point.
  *
  * @param val A pointer to a fixed-point value in Qm.n format.
@@ -1496,22 +1514,27 @@ static inline int sensor_value_from_float(struct sensor_value *val, float inp)
 static inline int sensor_value_from_fixed_point(struct sensor_value *val, uint32_t inp, uint8_t m,
 						uint8_t n, bool is_signed)
 {
-	uint8_t num_bits = m + n + (is_signed ? 1U : 0U);
+	const uint8_t int_bits = m + (is_signed ? 1U : 0U);
+	bool neg;
 
-	if (m > 31 || !IN_RANGE(n, 1, 32) || !IN_RANGE(num_bits, 1, 32)) {
+	if (m > 31 || n == 0 || int_bits + n > 32) {
 		return -EINVAL;
 	}
 
-	inp &= BIT64_MASK(num_bits);
+	inp <<= 32 - int_bits - n;
+	neg = is_signed && (inp & BIT(31)) != 0;
 
-	int64_t inp_int64 = is_signed ? sign_extend_64((uint64_t)inp, m + n) : (int64_t)inp;
+	if (neg) {
+		inp = 0U - inp;
+	}
 
-	val->val1 = arithmetic_shift_right(inp_int64 + (inp_int64 < 0 ? BIT64_MASK(n) : 0), n);
+	val->val1 = (int32_t)((inp >> 1) >> (31 - int_bits));
+	val->val2 = (int32_t)(((uint64_t)(inp << int_bits) * 1000000U) >> 32);
 
-	inp_int64 -= ((int64_t)val->val1 << n);
-	inp_int64 *= 1000000LL;
-
-	val->val2 = arithmetic_shift_right(inp_int64 + (inp_int64 < 0 ? BIT64_MASK(n) : 0), n);
+	if (neg) {
+		val->val1 = -val->val1;
+		val->val2 = -val->val2;
+	}
 
 	return 0;
 }
@@ -1694,7 +1717,7 @@ static inline int sensor_value_from_micro(struct sensor_value *val, int64_t micr
  * @param out Resulting sum.
  * @return 0 if successful, negative errno code if failure.
  */
-static inline int sensor_value_add(struct sensor_value *inp1, struct sensor_value *inp2,
+static inline int sensor_value_add(const struct sensor_value *inp1, const struct sensor_value *inp2,
 				   struct sensor_value *out)
 {
 	int64_t val1 = (int64_t)inp1->val1 + (int64_t)inp2->val1;
@@ -1726,8 +1749,8 @@ static inline int sensor_value_add(struct sensor_value *inp1, struct sensor_valu
  * @param out Resulting difference.
  * @return 0 if successful, negative errno code if failure.
  */
-static inline int sensor_value_subtract(struct sensor_value *inp1, struct sensor_value *inp2,
-					struct sensor_value *out)
+static inline int sensor_value_subtract(const struct sensor_value *inp1,
+					const struct sensor_value *inp2, struct sensor_value *out)
 {
 	int64_t val1 = (int64_t)inp1->val1 - (int64_t)inp2->val1;
 	int32_t val2 = inp1->val2 - inp2->val2;
@@ -1758,8 +1781,8 @@ static inline int sensor_value_subtract(struct sensor_value *inp1, struct sensor
  * @param out Resulting product.
  * @return 0 if successful, negative errno code if failure.
  */
-static inline int sensor_value_multiply(struct sensor_value *inp1, struct sensor_value *inp2,
-					struct sensor_value *out)
+static inline int sensor_value_multiply(const struct sensor_value *inp1,
+					const struct sensor_value *inp2, struct sensor_value *out)
 {
 	int64_t val1 = (int64_t)inp1->val1 * inp2->val1;
 	int64_t val2 = (int64_t)inp1->val1 * inp2->val2 + (int64_t)inp1->val2 * inp2->val1 +
@@ -1786,7 +1809,7 @@ static inline int sensor_value_multiply(struct sensor_value *inp1, struct sensor
  * @param out Scaled output.
  * @return 0 if successful, negative errno code if failure.
  */
-static inline int sensor_value_scale(struct sensor_value *inp, int32_t scalar,
+static inline int sensor_value_scale(const struct sensor_value *inp, int32_t scalar,
 				     struct sensor_value *out)
 {
 	int64_t val1 = (int64_t)inp->val1 * scalar;
@@ -1804,10 +1827,6 @@ static inline int sensor_value_scale(struct sensor_value *inp, int32_t scalar,
 
 	return 0;
 }
-
-/**
- * @}
- */
 
 /**
  * @brief Get the decoder name for the current driver
@@ -1844,6 +1863,10 @@ static inline int sensor_value_scale(struct sensor_value *inp, int32_t scalar,
 #define SENSOR_DECODER_API_DT_DEFINE()                                                             \
 	COND_CODE_1(DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT), (), (static))                        \
 	const STRUCT_SECTION_ITERABLE(sensor_decoder_api, SENSOR_DECODER_NAME())
+
+/**
+ * @}
+ */
 
 #define Z_MAYBE_SENSOR_DECODER_DECLARE_INTERNAL_IDX(node_id, prop, idx)                            \
 	extern const struct sensor_decoder_api UTIL_CAT(                                           \

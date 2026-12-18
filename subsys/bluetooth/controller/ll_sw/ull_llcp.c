@@ -36,9 +36,9 @@
 #include "lll_sync.h"
 #include "lll_sync_iso.h"
 #include "lll_scan.h"
-#include "lll/lll_adv_types.h"
+#include "lll_adv_types.h"
 #include "lll_adv.h"
-#include "lll/lll_adv_pdu.h"
+#include "lll_adv_pdu.h"
 
 #include "ull_tx_queue.h"
 
@@ -68,7 +68,12 @@
 
 #define LLCTRL_PDU_SIZE (offsetof(struct pdu_data, llctrl) + sizeof(struct pdu_data_llctrl))
 #define PROC_CTX_BUF_SIZE WB_UP(sizeof(struct proc_ctx))
-#define TX_CTRL_BUF_SIZE WB_UP(offsetof(struct node_tx, pdu) + LLCTRL_PDU_SIZE)
+
+#define NODE_TX_USER_OVERHEAD COND_CODE_1(CONFIG_BT_CTLR_TX_PDU_META, \
+					  (BT_CTLR_USER_TX_BUFFER_OVERHEAD), (0U))
+
+#define TX_CTRL_BUF_SIZE WB_UP(offsetof(struct node_tx, pdu) + LLCTRL_PDU_SIZE + \
+			       NODE_TX_USER_OVERHEAD)
 #define NTF_BUF_SIZE WB_UP(offsetof(struct node_rx_pdu, pdu) + LLCTRL_PDU_SIZE)
 #define OFFSET_BASE_MAX_VALUE 0x1FFF
 
@@ -1561,10 +1566,15 @@ void ull_lp_past_offset_calc_reply(struct ll_conn *conn, uint32_t offset_us,
 		ctx->data.periodic_sync.offset_us = offset_us;
 #endif /* CONFIG_BT_PERIPHERAL */
 
-		ctx->data.periodic_sync.sync_conn_event_count =
-			ull_conn_event_counter_at_prepare(conn) - 1U;
+		/* NOTE: This is called in ULL_LOW context after the connection ticker
+		 *       callback has incremented conn->event_counter by (lazy + 1), hence
+		 *       ull_conn_event_counter_at_prepare() would count the skipped
+		 *       connection events twice. The offset_us is relative to the
+		 *       prepared connection event, i.e. conn->event_counter - 1.
+		 */
+		ctx->data.periodic_sync.sync_conn_event_count = conn->event_counter - 1U;
 		ctx->data.periodic_sync.conn_event_count =
-			ull_conn_event_counter_at_prepare(conn) + conn_event_offset - 1U;
+			conn->event_counter + conn_event_offset - 1U;
 
 		ctx->data.periodic_sync.sync_info.evt_cntr = pa_event_counter;
 

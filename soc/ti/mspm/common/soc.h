@@ -15,4 +15,6 @@
 
 #include <cmsis_core_m_defaults.h>
 
+#include "soc_peripheral_delay.h"
+
 #endif /* _MSPM0_SOC_H */

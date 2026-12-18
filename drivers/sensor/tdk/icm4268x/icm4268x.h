@@ -7,12 +7,14 @@
 #ifndef ZEPHYR_DRIVERS_SENSOR_ICM4268X_H_
 #define ZEPHYR_DRIVERS_SENSOR_ICM4268X_H_
 
+#include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/spi.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/dt-bindings/sensor/icm42688.h>
 #include <zephyr/dt-bindings/sensor/icm42686.h>
+#include <zephyr/dt-bindings/sensor/iim42653.h>
 #include <stdlib.h>
 #include "icm4268x_bus.h"
 
@@ -24,6 +26,7 @@ struct alignment {
 enum icm4268x_variant {
 	ICM4268X_VARIANT_ICM42688 = 0,
 	ICM4268X_VARIANT_ICM42686 = 1,
+	ICM4268X_VARIANT_IIM42653 = 2,
 };
 
 /** Helper struct used to map between values and DT-options (e.g: DT_ACCEL_FS) */
@@ -35,6 +38,7 @@ struct icm4268x_reg_val_pair {
 static const uint8_t table_accel_fs_to_reg_array_size[] = {
 	[ICM4268X_VARIANT_ICM42688] = 4, /* FS16 to FS2 */
 	[ICM4268X_VARIANT_ICM42686] = 5, /* FS32 to FS2 */
+	[ICM4268X_VARIANT_IIM42653] = 4, /* FS32 to FS4 */
 };
 
 static const struct icm4268x_reg_val_pair table_accel_fs_to_reg[][5] = {
@@ -50,6 +54,12 @@ static const struct icm4268x_reg_val_pair table_accel_fs_to_reg[][5] = {
 		{.val = 8, .reg = ICM42686_DT_ACCEL_FS_8},
 		{.val = 4, .reg = ICM42686_DT_ACCEL_FS_4},
 		{.val = 2, .reg = ICM42686_DT_ACCEL_FS_2},
+	},
+	[ICM4268X_VARIANT_IIM42653] = {
+		{.val = 32, .reg = IIM42653_DT_ACCEL_FS_32},
+		{.val = 16, .reg = IIM42653_DT_ACCEL_FS_16},
+		{.val = 8, .reg = IIM42653_DT_ACCEL_FS_8},
+		{.val = 4, .reg = IIM42653_DT_ACCEL_FS_4},
 	},
 };
 
@@ -81,6 +91,7 @@ static inline void icm4268x_accel_reg_to_fs(uint8_t fs, enum icm4268x_variant va
 static const uint8_t table_gyro_fs_to_reg_array_size[] = {
 	[ICM4268X_VARIANT_ICM42688] = 8, /* FS2000 to FS15_625 */
 	[ICM4268X_VARIANT_ICM42686] = 8, /* FS4000 to FS31_25 */
+	[ICM4268X_VARIANT_IIM42653] = 8, /* FS4000 to FS31_25 */
 };
 
 static const struct icm4268x_reg_val_pair table_gyro_fs_to_reg[][8] = {
@@ -103,6 +114,16 @@ static const struct icm4268x_reg_val_pair table_gyro_fs_to_reg[][8] = {
 		{.val = 12500000,  .reg = ICM42686_DT_GYRO_FS_125},
 		{.val = 6250000,   .reg = ICM42686_DT_GYRO_FS_62_5},
 		{.val = 3125000,   .reg = ICM42686_DT_GYRO_FS_31_25},
+	},
+	[ICM4268X_VARIANT_IIM42653] = {
+		{.val = 400000000, .reg = IIM42653_DT_GYRO_FS_4000},
+		{.val = 200000000, .reg = IIM42653_DT_GYRO_FS_2000},
+		{.val = 100000000, .reg = IIM42653_DT_GYRO_FS_1000},
+		{.val = 50000000,  .reg = IIM42653_DT_GYRO_FS_500},
+		{.val = 25000000,  .reg = IIM42653_DT_GYRO_FS_250},
+		{.val = 12500000,  .reg = IIM42653_DT_GYRO_FS_125},
+		{.val = 6250000,   .reg = IIM42653_DT_GYRO_FS_62_5},
+		{.val = 3125000,   .reg = IIM42653_DT_GYRO_FS_31_25},
 	},
 };
 
@@ -404,6 +425,8 @@ struct icm4268x_dev_cfg {
 	struct spi_dt_spec spi;
 	struct gpio_dt_spec gpio_int1;
 	struct gpio_dt_spec gpio_int2;
+	const struct device *clk_dev;
+	clock_control_subsys_t clk_subsys;
 };
 
 /**
@@ -470,6 +493,12 @@ static const struct icm4268x_reg_val_pair table_accel_sensitivity_to_reg[][5] = 
 		{.val = 8192, .reg = ICM42686_DT_ACCEL_FS_4},
 		{.val = 16384, .reg = ICM42686_DT_ACCEL_FS_2},
 	},
+	[ICM4268X_VARIANT_IIM42653] = {
+		{.val = 1024, .reg = IIM42653_DT_ACCEL_FS_32},
+		{.val = 2048, .reg = IIM42653_DT_ACCEL_FS_16},
+		{.val = 4096, .reg = IIM42653_DT_ACCEL_FS_8},
+		{.val = 8192, .reg = IIM42653_DT_ACCEL_FS_4},
+	},
 };
 
 /**
@@ -527,6 +556,16 @@ static const struct icm4268x_reg_val_pair table_gyro_sensitivity_to_reg[][8] = {
 		{.val = 5243,   .reg = ICM42686_DT_GYRO_FS_62_5},
 		{.val = 10486,   .reg = ICM42686_DT_GYRO_FS_31_25},
 	},
+	[ICM4268X_VARIANT_IIM42653] = {
+		{.val = 82, .reg = IIM42653_DT_GYRO_FS_4000},
+		{.val = 164, .reg = IIM42653_DT_GYRO_FS_2000},
+		{.val = 328, .reg = IIM42653_DT_GYRO_FS_1000},
+		{.val = 655,  .reg = IIM42653_DT_GYRO_FS_500},
+		{.val = 1310,  .reg = IIM42653_DT_GYRO_FS_250},
+		{.val = 2620,  .reg = IIM42653_DT_GYRO_FS_125},
+		{.val = 5243,   .reg = IIM42653_DT_GYRO_FS_62_5},
+		{.val = 10486,   .reg = IIM42653_DT_GYRO_FS_31_25},
+	},
 };
 
 /**
@@ -574,16 +613,14 @@ static inline void icm4268x_gyro_rads(const struct icm4268x_cfg *cfg, int32_t in
  */
 static inline void icm4268x_temp_c(int32_t in, int32_t *out_c, int32_t *out_uc)
 {
-	int64_t sensitivity = 13248; /* value equivalent for x100 1c */
+	const int32_t sensitivity = 13248;
+	int32_t temperature = in * 100 + 25 * sensitivity;
+	int32_t whole = temperature / sensitivity;
+	int32_t remainder = temperature - whole * sensitivity;
 
-	/* Offset by 25 degrees Celsius */
-	int64_t in100 = (in * 100) + (25 * sensitivity);
-
-	/* Whole celsius */
-	*out_c = in100 / sensitivity;
-
-	/* Micro celsius */
-	*out_uc = ((in100 - (*out_c) * sensitivity) * INT64_C(1000000)) / sensitivity;
+	*out_c = whole;
+	/* 1000000 / 13248 = 15625 / 207 */
+	*out_uc = remainder * 15625 / 207;
 }
 
 #endif /* ZEPHYR_DRIVERS_SENSOR_ICM4268X_H_ */

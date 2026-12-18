@@ -26,7 +26,7 @@ There is a limited set of such conditions:
 - a kernel FIFO contains data ready to be retrieved
 - a kernel LIFO contains data ready to be retrieved
 - a kernel message queue contains data ready to be retrieved
-- a kernel pipe contains data ready to be retrieved
+- a kernel pipe contains data ready to be retrieved, or has been closed
 - a poll signal is raised
 
 A thread that wants to wait on multiple conditions must define an array of
@@ -151,6 +151,9 @@ not in priority order.
 In case of success, :c:func:`k_poll` returns 0. If it times out, it returns
 -:c:macro:`EAGAIN`.
 
+More than one event can be ready when :c:func:`k_poll` returns, so the state
+of every event must be checked, not only the first ready one.
+
 .. code-block:: c
 
     // assume there is no contention on this semaphore and FIFO
@@ -162,23 +165,38 @@ In case of success, :c:func:`k_poll` returns 0. If it times out, it returns
         if (rc == 0) {
             if (events[0].state == K_POLL_STATE_SEM_AVAILABLE) {
                 k_sem_take(events[0].sem, 0);
-            } else if (events[1].state == K_POLL_STATE_FIFO_DATA_AVAILABLE) {
+            }
+            if (events[1].state == K_POLL_STATE_FIFO_DATA_AVAILABLE) {
                 data = k_fifo_get(events[1].fifo, 0);
                 // handle data
-            } else if (events[2].state == K_POLL_STATE_MSGQ_DATA_AVAILABLE) {
+            }
+            if (events[2].state == K_POLL_STATE_MSGQ_DATA_AVAILABLE) {
                 ret = k_msgq_get(events[2].msgq, buf, K_NO_WAIT);
                 // handle data
-            } else if (events[3].state == K_POLL_STATE_PIPE_DATA_AVAILABLE) {
+            }
+            if (events[3].state == K_POLL_STATE_PIPE_DATA_AVAILABLE) {
                 bytes_read = k_pipe_read(events[3].pipe, buf, bytes_to_read, K_NO_WAIT);
-                // handle data
+                if (bytes_read == -EPIPE) {
+                    // pipe is closed
+                } else {
+                    // handle data
+                }
             }
         } else {
             // handle timeout
         }
+
+        events[0].state = K_POLL_STATE_NOT_READY;
+        events[1].state = K_POLL_STATE_NOT_READY;
+        events[2].state = K_POLL_STATE_NOT_READY;
+        events[3].state = K_POLL_STATE_NOT_READY;
     }
 
-When :c:func:`k_poll` is called in a loop, the events state must be reset
-to :c:macro:`K_POLL_STATE_NOT_READY` by the user.
+The kernel sets the state of an event when it becomes ready, but never
+clears it. Before the events are passed to :c:func:`k_poll` again, the state
+of each event must be reset to :c:macro:`K_POLL_STATE_NOT_READY` by the user,
+whether the previous call succeeded or timed out. For example, when
+:c:func:`k_poll` is called in a loop:
 
 .. code-block:: c
 
@@ -199,7 +217,12 @@ to :c:macro:`K_POLL_STATE_NOT_READY` by the user.
             }
             if (events[3].state == K_POLL_STATE_PIPE_DATA_AVAILABLE) {
                 bytes_read = k_pipe_read(events[3].pipe, buf, bytes_to_read, K_NO_WAIT);
-                // handle data
+                if (bytes_read == -EPIPE) {
+                    // closed pipe stays ready; stop polling it
+                    events[3].type = K_POLL_TYPE_IGNORE;
+                } else {
+                    // handle data
+                }
             }
             events[0].state = K_POLL_STATE_NOT_READY;
             events[1].state = K_POLL_STATE_NOT_READY;
@@ -322,6 +345,9 @@ on one object each, saving possibly large amounts of stack space.
 
 Use a poll signal as a lightweight binary semaphore if only one thread pends on
 it.
+
+See the :zephyr:code-sample:`kernel-poll` sample for a complete dispatcher that
+waits on multiple kinds of kernel objects and handles polling timeouts.
 
 .. note::
     Because objects are only signaled if no other thread is waiting for them to

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <zephyr/dt-bindings/display/panel.h>
 #include <zephyr/dt-bindings/gpio/arduino-header-r3.h>
 
 / {
@@ -24,9 +23,9 @@
 
 		ili9488_buydisplay_3_5_tft_touch_arduino: ili9488@0 {
 			compatible = "ilitek,ili9488";
-			mipi-max-frequency = <25000000>;
 			reg = <0>;
-			pixel-format = <PANEL_PIXEL_FORMAT_RGB888>;
+			mipi-max-frequency = <25000000>;
+			pixel-format = "bgr24";
 			width = <320>;
 			height = <480>;
 			rotation = <0>;
@@ -40,8 +39,8 @@
 };
 
 &arduino_spi {
-	status = "okay";
 	cs-gpios = <&arduino_header ARDUINO_HEADER_R3_D9 GPIO_ACTIVE_LOW>;
+	status = "okay";
 };
 
 &arduino_i2c {

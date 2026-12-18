@@ -276,6 +276,17 @@ struct lora_modem_config {
 	/** Set to true to disable the 16-bit payload CRC */
 	bool packet_crc_disable;
 
+	/** Set to true to disable the explicit lora header */
+	bool explicit_header_disable;
+
+	/**
+	 * Fixed packet length when explicit lora header is disabled.
+	 * Make sure that @a data_len from @ref lora_send and @ref lora_send_async
+	 * matches this setting. Otherwise @c -EINVAL is returned.
+	 * Ignored when @c explicit_header_disable is false.
+	 */
+	uint8_t implicit_packet_length;
+
 	/** Channel Activity Detection parameters. */
 	struct {
 		/** CAD mode. See @ref lora_cad_mode for details. */
@@ -314,6 +325,10 @@ typedef void (*lora_recv_cb)(const struct device *dev, uint8_t *data, uint16_t s
 
 /**
  * @brief Callback API for channel activity detection asynchronously
+ *
+ * Do not call LoRa functions that wait for the radio from the callback, such
+ * as @ref lora_send, @ref lora_recv or @ref lora_cad. The callback runs where
+ * their completion is handled, so they would only return on their timeout.
  *
  * @param dev               LoRa device
  * @param activity_detected true if LoRa activity was detected on the channel

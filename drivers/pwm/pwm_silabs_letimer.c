@@ -167,7 +167,7 @@ static DEVICE_API(pwm, silabs_letimer_pwm_api) = {
 		.run_in_debug = DT_PROP(DT_INST_PARENT(inst), run_in_debug),                       \
 		.clock_div = DT_ENUM_IDX(DT_INST_PARENT(inst), clock_div),                         \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &silabs_letimer_pwm_init, PM_DEVICE_DT_INST_GET(inst), NULL,   \
+	DEVICE_DT_INST_DEFINE(inst, silabs_letimer_pwm_init, PM_DEVICE_DT_INST_GET(inst), NULL,    \
 			      &letimer_pwm_config_##inst, POST_KERNEL, CONFIG_PWM_INIT_PRIORITY,   \
 			      &silabs_letimer_pwm_api);
 

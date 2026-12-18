@@ -111,7 +111,7 @@ static int cmd_has_client_discover(const struct shell *sh, size_t argc, char **a
 
 static int cmd_has_client_read_presets(const struct shell *sh, size_t argc, char **argv)
 {
-	int err;
+	int err = 0;
 	const uint8_t index = shell_strtoul(argv[1], 16, &err);
 	const uint8_t count = shell_strtoul(argv[2], 10, &err);
 

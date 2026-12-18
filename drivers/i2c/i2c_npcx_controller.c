@@ -293,6 +293,23 @@ static void i2c_ctrl_config_bus_freq(const struct device *dev,
 	i2c_ctrl_bank_sel(dev, NPCX_I2C_BANK_FIFO);
 }
 
+/*
+ * SMBnCTL3 SCL_LVL/SDA_LVL locate in 'Normal' bank. Switch back to 'FIFO' bank
+ * when leaving in case the other utilities access the registers there.
+ */
+void i2c_ctrl_hold_bus(const struct device *dev, int stall)
+{
+	i2c_ctrl_bank_sel(dev, NPCX_I2C_BANK_NORMAL);
+
+	if (stall) {
+		i2c_ctrl_stall_scl(dev);
+	} else {
+		i2c_ctrl_free_scl(dev);
+	}
+
+	i2c_ctrl_bank_sel(dev, NPCX_I2C_BANK_FIFO);
+}
+
 /* I2C controller local functions */
 static int i2c_ctrl_wait_stop_completed(const struct device *dev, int timeout)
 {
@@ -318,6 +335,38 @@ static int i2c_ctrl_wait_stop_completed(const struct device *dev, int timeout)
 	} else {
 		return -ETIMEDOUT;
 	}
+}
+
+static bool i2c_ctrl_toggle_scls(const struct device *dev)
+{
+	struct smb_reg *const inst = HAL_I2C_INSTANCE(dev);
+
+	/* Drive the clock high. */
+	i2c_ctrl_free_scl(dev);
+	k_busy_wait(I2C_RECOVER_BUS_DELAY_US);
+	/*
+	 * Toggle SCL to generate 9 clocks. If the I2C target releases the SDA, we can stop
+	 * toggle the SCL and issue a STOP.
+	 */
+	for (int j = 0; j < 9; j++) {
+		if (IS_BIT_SET(inst->SMBCTL3, NPCX_SMBCTL3_SDA_LVL)) {
+			break;
+		}
+		i2c_ctrl_stall_scl(dev);
+		k_busy_wait(I2C_RECOVER_BUS_DELAY_US);
+		i2c_ctrl_free_scl(dev);
+		k_busy_wait(I2C_RECOVER_BUS_DELAY_US);
+	}
+	/* Drive the SDA line to issue STOP. */
+	i2c_ctrl_stall_sda(dev);
+	k_busy_wait(I2C_RECOVER_BUS_DELAY_US);
+	i2c_ctrl_free_sda(dev);
+	k_busy_wait(I2C_RECOVER_BUS_DELAY_US);
+	if (i2c_ctrl_is_scl_sda_both_high(dev)) {
+		return true;
+	}
+
+	return false;
 }
 
 static int i2c_ctrl_wait_idle_completed(const struct device *dev, int timeout)
@@ -351,10 +400,8 @@ static int i2c_ctrl_recovery(const struct device *dev)
 		data->oper_state = NPCX_I2C_ERROR_RECOVERY;
 	}
 
-	/* Step 1: Make sure the bus is not stalled before exit in FIFO mode. */
-#if defined(CONFIG_I2C_NPCX_FIFO_DRIVEN)
-	i2c_ctrl_fifo_hold_bus(dev, 0);
-#endif
+	/* Step 1: Make sure the bus is not stalled before exit. */
+	i2c_ctrl_hold_bus(dev, 0);
 
 	/*
 	 * Step 2: Abort data, wait for STOP condition completed.
@@ -392,10 +439,9 @@ static int i2c_ctrl_recovery(const struct device *dev)
 
 static int i2c_ctrl_wait_completion(const struct device *dev)
 {
-	const struct i2c_ctrl_config *const config = dev->config;
 	struct i2c_ctrl_data *const data = dev->data;
 
-	if (k_sem_take(&data->sync_sem, config->transfer_timeout) == 0) {
+	if (k_sem_take(&data->sync_sem, data->transfer_timeout) == 0) {
 		return data->trans_err;
 	} else {
 		return -ETIMEDOUT;
@@ -433,7 +479,7 @@ static int i2c_ctrl_proc_write_msg(const struct device *dev,
 		data->oper_state = NPCX_I2C_WRITE_DATA;
 #if defined(CONFIG_I2C_NPCX_DMA_DRIVEN)
 		/* Start the following DMA transmitted transaction */
-		i2c_ctrl_dma_proceed_write(dev);
+		i2c_ctrl_dma_proceed_write(dev, NPCX_I2C_DMA_SCL_HOLD);
 #endif
 		i2c_ctrl_irq_enable(dev, 1);
 
@@ -479,7 +525,7 @@ static int i2c_ctrl_proc_read_msg(const struct device *dev, struct i2c_msg *msg)
 		data->oper_state = NPCX_I2C_READ_DATA;
 #if defined(CONFIG_I2C_NPCX_DMA_DRIVEN)
 		/* Start DMA received transaction */
-		i2c_ctrl_dma_proceed_read(dev);
+		i2c_ctrl_dma_proceed_read(dev, NPCX_I2C_DMA_SCL_HOLD);
 #endif
 #if defined(CONFIG_I2C_NPCX_FIFO_DRIVEN)
 		/* Setup threshold of RX FIFO first */
@@ -487,7 +533,7 @@ static int i2c_ctrl_proc_read_msg(const struct device *dev, struct i2c_msg *msg)
 				(msg->flags & I2C_MSG_STOP) != 0);
 
 		/* Release bus */
-		i2c_ctrl_fifo_hold_bus(dev, 0);
+		i2c_ctrl_hold_bus(dev, 0);
 #endif
 		/* Enable i2c interrupt first */
 		i2c_ctrl_irq_enable(dev, 1);
@@ -642,6 +688,8 @@ static void i2c_ctrl_target_isr(const struct device *dev, uint8_t status)
 /* I2C controller isr function */
 static void i2c_ctrl_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct smb_reg *const inst = HAL_I2C_INSTANCE(dev);
 	struct i2c_ctrl_data *const data = dev->data;
 	uint8_t status = inst->SMBST & NPCX_VALID_SMBST_MASK;
@@ -712,10 +760,11 @@ static void i2c_ctrl_isr(const struct device *dev)
 #if defined(CONFIG_I2C_NPCX_DMA_DRIVEN)
 	if (IS_BIT_SET(dma_status, NPCX_DMA_CTL_IRQSTS)) {
 		if (data->is_write) {
-			return i2c_ctrl_handle_write_dma_int_event(dev);
+			i2c_ctrl_handle_write_dma_int_event(dev);
 		} else {
-			return i2c_ctrl_handle_read_dma_int_event(dev);
+			i2c_ctrl_handle_read_dma_int_event(dev);
 		}
+		return;
 	}
 #endif
 
@@ -732,14 +781,14 @@ void npcx_i2c_ctrl_mutex_lock(const struct device *i2c_dev)
 {
 	struct i2c_ctrl_data *const data = i2c_dev->data;
 
-	k_sem_take(&data->lock_sem, K_FOREVER);
+	(void)k_mutex_lock(&data->lock_mutex, K_FOREVER);
 }
 
 void npcx_i2c_ctrl_mutex_unlock(const struct device *i2c_dev)
 {
 	struct i2c_ctrl_data *const data = i2c_dev->data;
 
-	k_sem_give(&data->lock_sem);
+	(void)k_mutex_unlock(&data->lock_mutex);
 }
 
 int npcx_i2c_ctrl_configure(const struct device *i2c_dev, uint32_t dev_config)
@@ -804,6 +853,13 @@ int npcx_i2c_ctrl_recover_bus(const struct device *dev)
 {
 	struct smb_reg *const inst = HAL_I2C_INSTANCE(dev);
 	int ret = 0;
+
+	/*
+	 * The module might still stall SCL from a suspended transaction. Release
+	 * it first, otherwise the SCL/SDA levels below reflect our own driving
+	 * instead of the bus state.
+	 */
+	i2c_ctrl_hold_bus(dev, 0);
 
 	i2c_ctrl_bank_sel(dev, NPCX_I2C_BANK_NORMAL);
 
@@ -1040,7 +1096,7 @@ static void i2c_target_wk_isr(const struct device *dev, struct npcx_wui *wui)
 #endif /* CONFIG_I2C_TARGET */
 
 int npcx_i2c_ctrl_transfer(const struct device *i2c_dev, struct i2c_msg *msgs, uint8_t num_msgs,
-			   uint16_t addr, uint8_t port)
+			   uint16_t addr, uint8_t port, k_timeout_t timeout)
 {
 	struct i2c_ctrl_data *const data = i2c_dev->data;
 	int ret = 0;
@@ -1080,6 +1136,7 @@ int npcx_i2c_ctrl_transfer(const struct device *i2c_dev, struct i2c_msg *msgs, u
 
 	/* Start i2c transaction */
 	data->port = port;
+	data->transfer_timeout = timeout;
 	data->trans_err = 0;
 	data->addr = addr;
 
@@ -1196,7 +1253,7 @@ static int i2c_ctrl_init(const struct device *dev)
 #endif /* CONFIG_I2C_TARGET */
 
 	/* initialize mutex and semaphore for i2c/smb controller */
-	k_sem_init(&data->lock_sem, 1, 1);
+	k_mutex_init(&data->lock_mutex);
 	k_sem_init(&data->sync_sem, 0, K_SEM_MAX_LIMIT);
 
 	/* Initialize driver status machine */
@@ -1232,7 +1289,6 @@ static int i2c_ctrl_init(const struct device *dev)
 		.base = DT_INST_REG_ADDR(inst),                                                    \
 		.irq = DT_INST_IRQN(inst),                                                         \
 		.clk_cfg = NPCX_DT_CLK_CFG_ITEM(inst),                                             \
-		.transfer_timeout = I2C_DT_INST_TRANSFER_TIMEOUT(inst),                            \
 		IF_ENABLED(CONFIG_I2C_TARGET, (                                                    \
 			.smb_wui = NPCX_DT_WUI_ITEM_BY_NAME(inst, smb_wui),                        \
 			.wakeup_source = DT_INST_PROP_OR(inst, wakeup_source, 0)                   \

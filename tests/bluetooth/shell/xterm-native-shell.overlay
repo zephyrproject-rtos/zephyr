@@ -13,8 +13,9 @@
  */
 
 &uart1 {
-	status = "disabled";
 	compatible = "zephyr,native-pty-uart";
+	status = "disabled";
+	/delete-property/ current-speed-is-enum;
 	/delete-property/ pinctrl-0;
 	/delete-property/ pinctrl-1;
 	/delete-property/ pinctrl-names;
@@ -26,8 +27,9 @@
 };
 
 &uart0 {
-	status = "okay";
 	compatible = "zephyr,native-pty-uart";
+	status = "okay";
+	/delete-property/ current-speed-is-enum;
 	/delete-property/ pinctrl-0;
 	/delete-property/ pinctrl-1;
 	/delete-property/ pinctrl-names;

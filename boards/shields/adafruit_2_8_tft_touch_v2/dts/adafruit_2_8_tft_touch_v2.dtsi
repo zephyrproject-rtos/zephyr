@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <zephyr/dt-bindings/display/panel.h>
 #include <zephyr/dt-bindings/gpio/arduino-header-r3.h>
 
 / {
@@ -23,11 +22,11 @@
 
 		adafruit_2_8_tft_touch_v2_ili9340: ili9340@0 {
 			compatible = "ilitek,ili9340";
-			mipi-max-frequency = <15151515>;
 			reg = <0>;
+			mipi-max-frequency = <15151515>;
 			width = <240>;
 			height = <320>;
-			pixel-format = <PANEL_PIXEL_FORMAT_RGB_888>;
+			pixel-format = "bgr24";
 			rotation = <270>;
 			v-mirror;
 			red-blue-swap;
@@ -42,15 +41,15 @@
 };
 
 &arduino_spi {
-	status = "okay";
 	cs-gpios = <&arduino_header ARDUINO_HEADER_R3_D10 GPIO_ACTIVE_LOW>,
 		   <&arduino_header ARDUINO_HEADER_R3_D4 GPIO_ACTIVE_LOW>;
+	status = "okay";
 
 	adafruit_2_8_tft_touch_v2_sdhc: sdhc@1 {
 		compatible = "zephyr,sdhc-spi-slot";
 		reg = <1>;
-		status = "okay";
 		spi-max-frequency = <24000000>;
+		status = "okay";
 
 		mmc {
 			compatible = "zephyr,sdmmc-disk";

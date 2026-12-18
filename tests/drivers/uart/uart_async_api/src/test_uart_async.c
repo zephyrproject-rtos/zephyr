@@ -221,21 +221,33 @@ static void tdata_check_recv_buffers(const uint8_t *tx_buf, uint32_t sent_bytes,
 	}
 }
 
-static void single_read(enum uart_config_data_bits data_bits)
+static void single_read(enum uart_config_data_bits data_bits, uint32_t baudrate)
 {
-	struct uart_config uart_cfg;
+	struct uart_config uart_cfg, uart_cfg_backup;
 	static const uint8_t tx_buf[] = "0123456789";
 	uint32_t sent_bytes = 0;
+	uint32_t tx_time_ms;
+	uint32_t tx_timeout_us;
+	uint32_t timeout_ms = 50;
 	int rv;
 
 	memset(&tdata, 0, sizeof(tdata));
 	tdata.supply_second_buffer = true;
 
 	zassert_ok(uart_config_get(uart_dev, &uart_cfg));
+	uart_cfg_backup = uart_cfg;
+
+	if (baudrate != 0) {
+		uart_cfg.baudrate = baudrate;
+	}
+	/* Estimate how long it takes to transfer 5 bytes. */
+	tx_time_ms = (5 * 11 * 10000) / uart_cfg.baudrate + 5;
+	tx_timeout_us = tx_time_ms * USEC_PER_MSEC;
+
 	uart_cfg.data_bits = data_bits;
 	rv = uart_configure(uart_dev, &uart_cfg);
 	if (rv == -ENOTSUP) {
-		/* If frame size is not supported, just continue. */
+		/* If frame size or baudrate is not supported, just continue. */
 		return;
 	}
 	zassert_ok(rv);
@@ -243,11 +255,15 @@ static void single_read(enum uart_config_data_bits data_bits)
 	zassert_not_equal(memcmp(tx_buf, tdata.rx_first_buffer, 5), 0,
 			  "Initial buffer check failed");
 
-	uart_rx_enable(uart_dev, tdata.rx_first_buffer, 10, 50 * USEC_PER_MSEC);
+	zassert_ok(uart_rx_enable(uart_dev, tdata.rx_first_buffer, 10, timeout_ms * USEC_PER_MSEC),
+		   "uart_rx_enable failed");
 	zassert_equal(k_sem_take(&rx_rdy, K_MSEC(100)), -EAGAIN,
 		      "RX_RDY not expected at this point");
 
-	rv = uart_tx(uart_dev, tx_buf, 5, 100 * USEC_PER_MSEC);
+	/* Scale the TX timeout with the baudrate so slow transfers have enough
+	 * time to complete while the timeout remains bounded.
+	 */
+	rv = uart_tx(uart_dev, tx_buf, 5, tx_timeout_us);
 	if (rv == -ENOTSUP) {
 		uart_rx_disable(uart_dev);
 		ztest_test_skip();
@@ -255,18 +271,20 @@ static void single_read(enum uart_config_data_bits data_bits)
 	zassert_ok(rv, "uart_tx failed");
 	sent_bytes += 5;
 
-	zassert_equal(k_sem_take(&tx_done, K_MSEC(100)), 0, "TX_DONE timeout");
-	zassert_equal(k_sem_take(&rx_rdy, K_MSEC(105)), 0, "RX_RDY timeout");
+	zassert_equal(k_sem_take(&tx_done, K_MSEC(tx_time_ms)), 0, "TX_DONE timeout");
+	zassert_equal(k_sem_take(&rx_rdy, K_MSEC(timeout_ms + tx_time_ms)), 0, "RX_RDY timeout");
 	zassert_equal(k_sem_take(&rx_rdy, K_MSEC(100)), -EAGAIN,
 		      "Extra RX_RDY received");
 
 	tdata_check_recv_buffers(tx_buf, sent_bytes, data_bits);
 
-	uart_tx(uart_dev, tx_buf + sent_bytes, 5, 100 * USEC_PER_MSEC);
+	rv = uart_tx(uart_dev, tx_buf + sent_bytes, 5, tx_timeout_us);
+	/* Check submission now, rather than reporting a misleading TX_DONE timeout. */
+	zassert_ok(rv, "uart_tx failed");
 	sent_bytes += 5;
 
-	zassert_equal(k_sem_take(&tx_done, K_MSEC(100)), 0, "TX_DONE timeout");
-	zassert_equal(k_sem_take(&rx_rdy, K_MSEC(100)), 0, "RX_RDY timeout");
+	zassert_equal(k_sem_take(&tx_done, K_MSEC(tx_time_ms)), 0, "TX_DONE timeout");
+	zassert_equal(k_sem_take(&rx_rdy, K_MSEC(timeout_ms + tx_time_ms)), 0, "RX_RDY timeout");
 	zassert_equal(k_sem_take(&rx_buf_released, K_MSEC(100)),
 		      0,
 		      "RX_BUF_RELEASED timeout");
@@ -280,20 +298,50 @@ static void single_read(enum uart_config_data_bits data_bits)
 	tdata_check_recv_buffers(tx_buf, sent_bytes, data_bits);
 
 	zassert_equal(tdata.tx_aborted_count, 0, "TX aborted triggered");
+
+	zassert_ok(uart_configure(uart_dev, &uart_cfg_backup));
 }
 
 ZTEST_USER(uart_async_single_read, test_single_read)
 {
-	/* This basic test is used also to check non-standard frame sizes.*/
+	/* This basic test is used also to check non-standard frame sizes and various baudrates.*/
 	static const uint8_t data_bits[] = {
 		UART_CFG_DATA_BITS_5,
 		UART_CFG_DATA_BITS_6,
 		UART_CFG_DATA_BITS_7,
 		UART_CFG_DATA_BITS_8,
 	};
+	static const uint32_t baudrate[] = {
+		300,
+		600,
+		1200,
+		2400,
+		4800,
+		9600,
+		14400,
+		19200,
+		28800,
+		31250,
+		38400,
+		56000,
+		57600,
+		76800,
+		115200,
+		230400,
+		250000,
+		460800,
+		921600,
+		1000000,
+		2000000,
+		4000000,
+	};
 
 	ARRAY_FOR_EACH(data_bits, i) {
-		single_read(data_bits[i]);
+		single_read(data_bits[i], 0);
+	}
+
+	ARRAY_FOR_EACH(baudrate, i) {
+		single_read(UART_CFG_DATA_BITS_8, baudrate[i]);
 	}
 }
 
@@ -632,11 +680,17 @@ static void read_abort_timeout(struct k_timer *timer)
 	zassert_equal(err, 0, "Unexpected err:%d", err);
 }
 
+static uint32_t read_abort_orig_baudrate;
+
 static void *read_abort_setup(void)
 {
 	static int idx;
+	struct uart_config cfg;
 
 	uart_async_test_init(idx++);
+
+	zassert_equal(uart_config_get(uart_dev, &cfg), 0);
+	read_abort_orig_baudrate = cfg.baudrate;
 
 	test_read_abort_rx_cnt = 0;
 	test_read_abort_rx_buf_req_once = false;
@@ -644,6 +698,31 @@ static void *read_abort_setup(void)
 	uart_callback_set(uart_dev, test_read_abort_callback, NULL);
 
 	return NULL;
+}
+
+/* Called after the test, also when it was aborted by a failed assertion. In that case RX could
+ * be left enabled and the baudrate lowered, which would break the following test suites.
+ */
+static void read_abort_after(void *fixture)
+{
+	struct uart_config cfg;
+
+	ARG_UNUSED(fixture);
+
+	k_timer_stop(&read_abort_timer);
+	k_sem_reset(&rx_disabled);
+	(void)uart_tx_abort(uart_dev);
+	if (uart_rx_disable(uart_dev) == 0) {
+		/* Disabling is asynchronous. Wait for it to finish, otherwise the next
+		 * uart_rx_enable() may fail with -EBUSY.
+		 */
+		(void)k_sem_take(&rx_disabled, K_MSEC(100));
+	}
+
+	if (uart_config_get(uart_dev, &cfg) == 0 && cfg.baudrate != read_abort_orig_baudrate) {
+		cfg.baudrate = read_abort_orig_baudrate;
+		(void)uart_configure(uart_dev, &cfg);
+	}
 }
 
 /* Calculate how many microseconds it will take to transfer the given data at the given baudrate. */
@@ -702,7 +781,9 @@ ZTEST_USER(uart_async_read_abort, test_read_abort)
 	err = uart_tx(uart_dev, tx_buf, tx_len, SYS_FOREVER_US);
 	zassert_ok(err);
 	zassert_ok(k_sem_take(&tx_done, K_USEC(tx_timeout_us)), "TX_DONE timeout");
-	zassert_ok(k_sem_take(&rx_rdy, K_USEC(tx_timeout_us + rx_timeout_us)), "RX_RDY timeout");
+	zassert_ok(k_sem_take(&rx_rdy, K_USEC(tx_timeout_us + rx_timeout_us +
+					      calc_uart_xfer_time(cfg.baudrate, 10))),
+		   "RX_RDY timeout");
 	zassert_equal(memcmp(tx_buf, rx_buf, tx_len), 0, "Buffers not equal");
 
 	tx_len = 95;
@@ -1189,6 +1270,13 @@ static ZTEST_BMEM uint8_t tx_buffer[VAR_LENGTH_TX_BUF_SIZE];
 	zassert_true(ret == 0, "[buff=%zu][tx=%zu]Failed to TX: %d\n", buf_len, tx_len, ret);
 	zassert_equal(k_sem_take(&tx_done, K_MSEC(100)), 0, "TX_DONE timeout");
 
+	/* Some drivers report TX_DONE while the last bytes are still being shifted out,
+	 * so wait for the loopback to deliver them before disabling RX.
+	 */
+	for (uint32_t i = 0U; (var_length_buf_rx_idx < tx_len) && (i < 100U); i++) {
+		k_msleep(1);
+	}
+
 	uart_rx_disable(uart_dev);
 	zassert_equal(k_sem_take(&rx_disabled, K_MSEC(500)), 0,
 		      "[buff=%zu][tx=%zu]RX_DISABLED timeout\n", buf_len, tx_len);
@@ -1235,7 +1323,7 @@ ZTEST_SUITE(uart_async_double_buf, NULL, double_buffer_setup,
 		NULL, NULL, NULL);
 
 ZTEST_SUITE(uart_async_read_abort, NULL, read_abort_setup,
-		NULL, NULL, NULL);
+		NULL, read_abort_after, NULL);
 
 ZTEST_SUITE(uart_async_chain_write, NULL, chained_write_setup,
 		NULL, NULL, NULL);

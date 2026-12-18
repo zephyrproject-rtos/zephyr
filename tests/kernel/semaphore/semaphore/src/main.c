@@ -406,6 +406,44 @@ ZTEST_INSTANTIATE_TEST_SUITE_P(cases, semaphore,
 			       test_sem_init_validity, sem_init_cases_vals);
 
 /**
+ * @brief Verify k_sem_init() sets the initial semaphore count.
+ *
+ * @details
+ * A semaphore initialized at run time with a non-zero initial count must
+ * actually hold that many "units": it can be taken exactly that many times
+ * without blocking, after which a further no-wait take fails with -EBUSY.
+ * This proves the initial value is set and semantically effective, rather
+ * than only being reported back by the count getter.
+ *
+ * Test steps:
+ * - Initialize a semaphore with initial count 3 and a larger maximum.
+ * - Verify the reported count equals 3.
+ * - Take the semaphore three times with K_NO_WAIT; all must succeed.
+ * - Attempt a fourth no-wait take and verify it fails with -EBUSY.
+ * - Verify the count is now 0.
+ *
+ * Expected result:
+ * - Exactly the initial number of takes succeed and the count tracks them.
+ *
+ * @ingroup kernel_semaphore_tests
+ * @see k_sem_init(), k_sem_take(), k_sem_count_get()
+ */
+ZTEST_USER(semaphore, test_k_sem_init_initial_count)
+{
+	const uint32_t initial = 3U;
+
+	expect_k_sem_init_nomsg(&msg_sema, initial, SEM_MAX_VAL, 0);
+	expect_k_sem_count_get_nomsg(&msg_sema, initial);
+
+	for (uint32_t i = 0; i < initial; i++) {
+		expect_k_sem_take_nomsg(&msg_sema, K_NO_WAIT, 0);
+	}
+
+	expect_k_sem_take_nomsg(&msg_sema, K_NO_WAIT, -EBUSY);
+	expect_k_sem_count_get_nomsg(&msg_sema, 0);
+}
+
+/**
  * @brief Verify k_sem_reset() sets the semaphore count back to zero.
  *
  * @details
@@ -782,7 +820,9 @@ ZTEST(semaphore_1cpu, test_sem_take_timeout_isr)
  * @details
  * Several threads of differing priorities wait on the same semaphore. When the
  * semaphore is given, the highest-priority (and, among equal priorities, the
- * longest-waiting) thread must be the one that acquires it.
+ * longest-waiting) thread must be the one that acquires it, and each such
+ * give passes the semaphore to the woken thread directly: the count read
+ * back afterwards must still be zero.
  * @ingroup kernel_semaphore_tests
  * @see k_sem_take()
  */
@@ -857,6 +897,9 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
 	k_sem_give(&multiple_thread_sem);
 	k_sleep(K_MSEC(200));
 
+	/* given to a waiter: the count stays at zero */
+	expect_k_sem_count_get_nomsg(&multiple_thread_sem, 0);
+
 	/* check which threads completed */
 	expect_k_sem_count_get(&high_prio_long_sem, 1,
 			"High priority and long waiting thread "
@@ -875,6 +918,9 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
 	k_sem_give(&multiple_thread_sem);
 	k_sleep(K_MSEC(200));
 
+	/* given to a waiter: the count stays at zero */
+	expect_k_sem_count_get_nomsg(&multiple_thread_sem, 0);
+
 	/* check which threads completed */
 	expect_k_sem_count_get(&high_prio_long_sem, 1U,
 		"High priority and long waiting thread executed again: %u != %u");
@@ -892,6 +938,9 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
 	k_sem_give(&multiple_thread_sem);
 	k_sleep(K_MSEC(200));
 
+	/* given to a waiter: the count stays at zero */
+	expect_k_sem_count_get_nomsg(&multiple_thread_sem, 0);
+
 	/* check which threads completed */
 	expect_k_sem_count_get(&high_prio_long_sem, 1U,
 		"High priority and long waiting thread executed again: %u != %u");
@@ -908,6 +957,9 @@ ZTEST_USER(semaphore, test_sem_take_multiple)
 	/* enable the low prio thread(thread_1) to run */
 	k_sem_give(&multiple_thread_sem);
 	k_sleep(K_MSEC(200));
+
+	/* given to a waiter: the count stays at zero */
+	expect_k_sem_count_get_nomsg(&multiple_thread_sem, 0);
 
 	/* check the thread completed */
 	expect_k_sem_count_get(&high_prio_long_sem, 1U,
@@ -1423,6 +1475,8 @@ ZTEST(semaphore, test_sem_multi_take_timeout_diff_sem)
  * That variable is a critical section and can't be changed by two threads
  * at the same time.
  * @ingroup kernel_semaphore_tests
+ * @see k_sem_take()
+ * @see k_sem_give()
  */
 ZTEST(semaphore_1cpu, test_sem_queue_mutual_exclusion)
 {

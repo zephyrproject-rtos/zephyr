@@ -37,6 +37,9 @@ LOG_MODULE_REGISTER(ieee802154_silabs_efr32, CONFIG_IEEE802154_DRIVER_LOG_LEVEL)
 #include <openthread/error.h>
 #include <openthread/link.h>
 #include <openthread-core-zephyr-config.h>
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+#include "utils/link_metrics.h"
+#endif
 #endif
 
 #include <sli_crypto.h>
@@ -650,6 +653,11 @@ static int sl_802154_security_process_tx(struct sl_802154_data *data, uint8_t *b
 #define SL_802154_RX_TO_ENH_ACK_TX_US          256
 #define SL_802154_PHR_DURATION_US              (SL_802154_PHR_BYTES * OT_RADIO_SYMBOL_TIME * 2)
 #define SL_802154_CSMA_BACKOFF_TIME_US         150
+/*
+ * How long to keep RX on after a data-request ACK with frame pending, matching
+ * OpenThread's OPENTHREAD_CONFIG_MAC_DATA_POLL_TIMEOUT default (100 ms).
+ */
+#define SL_802154_PENDING_DATA_TIMEOUT_US      (100U * USEC_PER_MSEC)
 
 #define SL_802154_FLAG_ONGOING_TX_DATA      0
 #define SL_802154_FLAG_ONGOING_TX_ACK       1
@@ -796,6 +804,117 @@ static void sl_802154_set_radio_to_idle(sl_rail_handle_t handle)
 	}
 }
 
+/*
+ * An idle period has started when rx_on_when_idle is clear, no transmit is
+ * in progress, no scheduled receive is pending or started, and the driver is
+ * not waiting for a frame announced by frame pending. Idling during a
+ * transmit, including the ACK wait after it, suppresses the ACK and the ACK
+ * timeout. A CSL window or a pending-data wait must keep the receiver up.
+ */
+static bool sl_802154_is_idle_period(struct sl_802154_data *data)
+{
+	return !data->radio_data.rx_on_when_idle &&
+	       !data->mac_data.em_pending_data &&
+	       !sl_802154_state_is_rx_scheduled(&data->radio_data.state) &&
+	       !sl_802154_state_is_scheduled_rx_started(&data->radio_data.state) &&
+	       !sl_802154_state_is_tx_data_ongoing(&data->radio_data.state);
+}
+
+/*
+ * Release the radio after an operation. Idle only when an idle period has
+ * started: sl_rail_idle() is enough to leave receive current when the radio
+ * would otherwise return to RX. Yield always. Yield matters when
+ * sl_802154_set_radio_to_idle() skips sl_rail_idle() because the radio is
+ * already idle, e.g. after a scheduled RX window has ended. Callers that must
+ * not yield during a CSL window call this only when sl_802154_is_idle_period()
+ * is true.
+ */
+static void sl_802154_end_radio_operation(struct sl_802154_data *data)
+{
+	if (sl_802154_is_idle_period(data)) {
+		sl_802154_set_radio_to_idle(data->radio_data.rail_handle);
+	}
+	(void)sl_802154_yield_radio(data->radio_data.rail_handle);
+}
+
+static void sl_802154_pending_data_timeout_callback(struct sl_rail_multi_timer *tmr,
+						    sl_rail_time_t expected_time,
+						    void *callback_arg);
+
+static void sl_802154_pending_data_timer_cancel(struct sl_802154_data *data)
+{
+	if (!data->radio_data.rail_initialized) {
+		return;
+	}
+
+	(void)sl_rail_cancel_multi_timer(data->radio_data.rail_handle,
+					 &data->radio_data.pending_data_timer);
+}
+
+static void sl_802154_pending_data_clear(struct sl_802154_data *data)
+{
+	if (!data->mac_data.em_pending_data) {
+		return;
+	}
+
+	data->mac_data.em_pending_data = false;
+	sl_802154_pending_data_timer_cancel(data);
+}
+
+/*
+ * Keep RX on after a data-request ACK with frame pending until the queued
+ * frame arrives or this timeout fires (ieee802154_radio.h RX_ON_WHEN_IDLE).
+ */
+static void sl_802154_pending_data_start(struct sl_802154_data *data)
+{
+	sl_rail_status_t status;
+	uint8_t seq;
+
+	data->mac_data.pending_data_seq++;
+	seq = data->mac_data.pending_data_seq;
+	data->mac_data.em_pending_data = true;
+
+	if (!data->radio_data.rail_initialized) {
+		return;
+	}
+
+	(void)sl_rail_cancel_multi_timer(data->radio_data.rail_handle,
+					 &data->radio_data.pending_data_timer);
+	status = sl_rail_set_multi_timer(data->radio_data.rail_handle,
+					 &data->radio_data.pending_data_timer,
+					 SL_802154_PENDING_DATA_TIMEOUT_US, SL_RAIL_TIME_DELAY,
+					 sl_802154_pending_data_timeout_callback,
+					 UINT_TO_POINTER(seq));
+	if (status != SL_RAIL_STATUS_NO_ERROR) {
+		/* Cannot wait: drop the pending-data hold and idle if allowed. */
+		data->mac_data.em_pending_data = false;
+		sl_802154_end_radio_operation(data);
+	}
+}
+
+static void sl_802154_pending_data_timeout_callback(struct sl_rail_multi_timer *tmr,
+						    sl_rail_time_t expected_time,
+						    void *callback_arg)
+{
+	struct sl_802154_radio_data *radio_data =
+		CONTAINER_OF(tmr, struct sl_802154_radio_data, pending_data_timer);
+	struct sl_802154_data *data =
+		CONTAINER_OF(radio_data, struct sl_802154_data, radio_data);
+	uint8_t seq = (uint8_t)POINTER_TO_UINT(callback_arg);
+
+	ARG_UNUSED(expected_time);
+
+	if (!data->mac_data.em_pending_data || seq != data->mac_data.pending_data_seq) {
+		return;
+	}
+
+	data->mac_data.em_pending_data = false;
+	/* end_radio_operation always yields; only call it when an idle period has started. */
+	if (sl_802154_is_idle_period(data)) {
+		sl_802154_end_radio_operation(data);
+	}
+}
+
 /*************************************************************************************************/
 /* Source match table helpers */
 
@@ -807,7 +926,7 @@ static int sl_802154_src_match_short_add(struct sl_802154_source_match_data *md,
 	uint16_t a = sys_get_le16(addr_le);
 	int ret = 0;
 
-	for (uint8_t i = 0; i < md->short_addr_count; i++) {
+	for (size_t i = 0; i < md->short_addr_count; i++) {
 		if (md->short_addrs[i] == a) {
 			goto exit; /* already present */
 		}
@@ -830,7 +949,7 @@ static int sl_802154_src_match_short_remove(struct sl_802154_source_match_data *
 	uint16_t a = sys_get_le16(addr_le);
 	int ret = 0;
 
-	for (uint8_t i = 0; i < md->short_addr_count; i++) {
+	for (size_t i = 0; i < md->short_addr_count; i++) {
 		if (md->short_addrs[i] == a) {
 			/* Remove short_addr without shifting the whole array by index.
 			 * If the removed address was not the last one, overwrite
@@ -864,7 +983,7 @@ static int sl_802154_src_match_ext_add(struct sl_802154_source_match_data *md, c
 	unsigned int key = irq_lock();
 	int ret = 0;
 
-	for (uint8_t i = 0; i < md->ext_addr_count; i++) {
+	for (size_t i = 0; i < md->ext_addr_count; i++) {
 		if (memcmp(md->ext_addrs[i], addr, IEEE802154_EXT_ADDR_LENGTH) == 0) {
 			goto exit;
 		}
@@ -886,7 +1005,7 @@ static int sl_802154_src_match_ext_remove(struct sl_802154_source_match_data *md
 	unsigned int key = irq_lock();
 	int ret = 0;
 
-	for (uint8_t i = 0; i < md->ext_addr_count; i++) {
+	for (size_t i = 0; i < md->ext_addr_count; i++) {
 		if (memcmp(md->ext_addrs[i], addr, IEEE802154_EXT_ADDR_LENGTH) == 0) {
 			/* Remove ext_addr without shifting the whole array by index.
 			 * If the removed address was not the last one, overwrite
@@ -923,7 +1042,7 @@ static bool sl_802154_src_match_short_contains(struct sl_802154_source_match_dat
 	unsigned int key = irq_lock();
 	bool found = false;
 
-	for (uint8_t i = 0; i < md->short_addr_count; i++) {
+	for (size_t i = 0; i < md->short_addr_count; i++) {
 		if (md->short_addrs[i] == short_addr) {
 			found = true;
 			break;
@@ -939,7 +1058,7 @@ static bool sl_802154_src_match_ext_contains(struct sl_802154_source_match_data 
 	unsigned int key = irq_lock();
 	bool found = false;
 
-	for (uint8_t i = 0; i < md->ext_addr_count; i++) {
+	for (size_t i = 0; i < md->ext_addr_count; i++) {
 		if (memcmp(md->ext_addrs[i], addr, IEEE802154_EXT_ADDR_LENGTH) == 0) {
 			found = true;
 			break;
@@ -1312,6 +1431,43 @@ static bool sl_802154_match_ack_src_addr(struct sl_802154_data *data)
 		      IEEE802154_EXT_ADDR_LENGTH) == 0;
 }
 
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+/* Build an otMacAddress from the received source address for link-metrics lookup.
+ * A short address is returned as a host integer, and an extended address is
+ * byte-swapped out of its on-air order. Returns false when the frame has no
+ * usable source address.
+ */
+static bool sl_802154_get_ot_src_addr(struct sl_802154_data *data, otMacAddress *src)
+{
+	struct sl_802154_pan_id_layout pl;
+	struct ieee802154_address *src_addr;
+
+	src->mType = OT_MAC_ADDRESS_TYPE_NONE;
+	if (data->rx_mhr.src_addr == NULL) {
+		return false;
+	}
+
+	pl = sl_802154_pan_id_layout_get(data->rx_mhr.fs);
+	src_addr = pl.src_pan_present ? &data->rx_mhr.src_addr->plain.addr
+				      : &data->rx_mhr.src_addr->comp.addr;
+
+	if (data->rx_mhr.fs->fc.src_addr_mode == IEEE802154_ADDR_MODE_SHORT) {
+		src->mType = OT_MAC_ADDRESS_TYPE_SHORT;
+		src->mAddress.mShortAddress =
+			sys_get_le16((uint8_t *)&src_addr->short_addr);
+	} else if (data->rx_mhr.fs->fc.src_addr_mode ==
+		   IEEE802154_ADDR_MODE_EXTENDED) {
+		src->mType = OT_MAC_ADDRESS_TYPE_EXTENDED;
+		sys_memcpy_swap(src->mAddress.mExtAddress.m8, src_addr->ext_addr,
+				IEEE802154_EXT_ADDR_LENGTH);
+	} else {
+		return false;
+	}
+
+	return true;
+}
+#endif
+
 static void sl_802154_reset_ack_metadata(struct sl_802154_data *data)
 {
 	data->mac_data.ack_seb = false;
@@ -1340,6 +1496,11 @@ static int sl_802154_write_enhanced_ack(struct sl_802154_data *data,
 	bool match;
 	int peek_rc;
 	size_t ie_total;
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+	otMacAddress src_addr;
+	uint8_t link_metrics_data[OT_ENH_PROBING_IE_DATA_MAX_SIZE];
+	uint8_t link_metrics_data_len = 0;
+#endif
 
 	/* RAIL will generate an Immediate ACK for us.
 	 * For an Enhanced ACK, we need to generate the whole packet ourselves.
@@ -1380,9 +1541,13 @@ static int sl_802154_write_enhanced_ack(struct sl_802154_data *data,
 	csl_ie_present = false;
 	match = sl_802154_match_ack_src_addr(data);
 
-	if (IS_ENABLED(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)) {
-		link_metrics_ie_present = match && (data->ack_ie.link_metrics_header_ie.length > 0);
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+	if (sl_802154_get_ot_src_addr(data, &src_addr)) {
+		link_metrics_data_len = otLinkMetricsEnhAckGenData(
+			&src_addr, data->last_lqi, data->last_rssi, link_metrics_data);
+		link_metrics_ie_present = link_metrics_data_len > 0;
 	}
+#endif
 
 	if (SL_802154_HAS_CSL_SUPPORT) {
 		csl_ie_present = match && (data->ack_ie.csl_header_ie.length > 0);
@@ -1392,6 +1557,18 @@ static int sl_802154_write_enhanced_ack(struct sl_802154_data *data,
 
 	enh_ack_mhr_length = sl_802154_construct_enh_ack_mhr(data, ie_present);
 	enh_ack_len = SL_802154_PHR_BYTES + enh_ack_mhr_length;
+
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+	/* Header IEs must be in increasing element-ID order: Vendor-Specific
+	 * (0x00), then CSL (0x1a).
+	 */
+	if (link_metrics_ie_present) {
+		ie_total = otMacFrameGenerateEnhAckProbingIe(
+			data->enh_ack_buffer + enh_ack_len, link_metrics_data,
+			link_metrics_data_len);
+		enh_ack_len += (uint8_t)ie_total;
+	}
+#endif
 
 	if (SL_802154_HAS_CSL_SUPPORT && csl_ie_present) {
 		/* This should be set to the expected length of the packet is being received.
@@ -1409,16 +1586,6 @@ static int sl_802154_write_enhanced_ack(struct sl_802154_data *data,
 		ie_total = IEEE802154_HEADER_IE_HEADER_LENGTH + data->ack_ie.csl_header_ie.length;
 
 		memcpy(data->enh_ack_buffer + enh_ack_len, &data->ack_ie.csl_header_ie, ie_total);
-		enh_ack_len += (uint8_t)ie_total;
-	}
-
-	if (IS_ENABLED(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT) && link_metrics_ie_present) {
-		/* Append Link Metrics IE after CSL to match the SiSDK PAL ordering. */
-		ie_total = IEEE802154_HEADER_IE_HEADER_LENGTH +
-			   data->ack_ie.link_metrics_header_ie.length;
-
-		memcpy(data->enh_ack_buffer + enh_ack_len,
-		       &data->ack_ie.link_metrics_header_ie, ie_total);
 		enh_ack_len += (uint8_t)ie_total;
 	}
 
@@ -1547,7 +1714,7 @@ static void sl_802154_resume_background_rx_if_idle_enabled(struct sl_802154_data
 static void sl_802154_handle_tx_failed(struct sl_802154_data *data)
 {
 	sl_802154_state_clear_tx_data_and_wait_for_ack(&data->radio_data.state);
-	sl_802154_yield_radio(data->radio_data.rail_handle);
+	sl_802154_end_radio_operation(data);
 }
 
 static void sl_802154_handle_ack_timeout(struct sl_802154_data *data)
@@ -1558,8 +1725,8 @@ static void sl_802154_handle_ack_timeout(struct sl_802154_data *data)
 	sl_802154_state_set_waiting_for_ack(&data->radio_data.state, false);
 	data->ack_errno = -ENOMSG;
 	k_sem_give(&data->ack_wait);
-	sl_802154_yield_radio(data->radio_data.rail_handle);
-	data->mac_data.em_pending_data = false;
+	sl_802154_pending_data_clear(data);
+	sl_802154_end_radio_operation(data);
 }
 
 static void sl_802154_handle_rx_failed(const struct device *dev,
@@ -1699,13 +1866,18 @@ ack_free:
 ack_complete:
 	k_sem_give(&data->ack_wait);
 	sl_802154_state_clear_tx_data_and_wait_for_ack(&data->radio_data.state);
+	/*
+	 * A valid ACK of a MAC command with frame pending set must stay awake
+	 * for the queued frame until it arrives or the pending-data timeout
+	 * fires. Every other ACK, including a MAC command with frame pending
+	 * clear, has nothing left to receive.
+	 */
 	if (tx_is_data_request && data->rx_mhr.fs->fc.frame_pending) {
-		data->mac_data.em_pending_data = true;
+		sl_802154_pending_data_start(data);
+		return;
 	}
 invalid_ack:
-	if (!tx_is_data_request) {
-		sl_802154_yield_radio(data->radio_data.rail_handle);
-	}
+	sl_802154_end_radio_operation(data);
 }
 
 static void sl_802154_handle_rx_data(const struct device *dev, uint16_t length,
@@ -1727,13 +1899,13 @@ static void sl_802154_handle_rx_data(const struct device *dev, uint16_t length,
 	if (!pkt) {
 		LOG_ERR("No pkt available");
 		sl_802154_handle_rx_failed(dev, IEEE802154_RX_FAIL_OTHER);
-		return;
+		goto rx_done;
 	}
 	if (net_pkt_write(pkt, data->rx_buffer, length) < 0) {
 		LOG_ERR("Failed to write to a packet.");
 		sl_802154_handle_rx_failed(dev, IEEE802154_RX_FAIL_OTHER);
 		net_pkt_unref(pkt);
-		return;
+		goto rx_done;
 	}
 	net_pkt_set_ieee802154_lqi(pkt, pkt_details->lqi);
 	net_pkt_set_ieee802154_rssi_dbm(pkt, pkt_details->rssi_dbm);
@@ -1746,23 +1918,35 @@ static void sl_802154_handle_rx_data(const struct device *dev, uint16_t length,
 	net_pkt_cursor_init(pkt);
 
 	net_status = net_recv_data(data->iface, pkt);
-
 	if (net_status < 0) {
 		LOG_ERR("RCV Packet dropped by NET stack: %d", net_status);
 		net_pkt_unref(pkt);
-		return;
 	}
 
+rx_done:
+	/*
+	 * Delivered or not: AR frames leave the radio up for the auto-ACK
+	 * (ended on TXACK_PACKET_SENT / TXACK failure). Everything else ends
+	 * the operation here when an idle period has started.
+	 */
 	if (data->rx_mhr.fs->fc.ar) {
+		if (data->mac_data.em_pending_data) {
+			/* Frame arrived; stop the wait timer. Clear the hold
+			 * after the auto-ACK finishes.
+			 */
+			sl_802154_pending_data_timer_cancel(data);
+		}
 		sl_802154_state_set_tx_ack_ongoing(&data->radio_data.state, true);
 	} else if (data->mac_data.em_pending_data) {
-		/* We received a frame that does not require an ACK as result of a data
-		 * poll: we yield the radio here.
+		/* Unacknowledged frame after a MAC command whose ACK had frame
+		 * pending set: the transaction is done, so yield the radio.
 		 */
-		(void)sl_802154_yield_radio(data->radio_data.rail_handle);
-		data->mac_data.em_pending_data = false;
+		sl_802154_pending_data_clear(data);
+		sl_802154_end_radio_operation(data);
+	} else if (sl_802154_is_idle_period(data)) {
+		sl_802154_end_radio_operation(data);
 	} else {
-		/* Plain unacknowledged frame outside a data poll: nothing to do. */
+		/* CSL window or receiver kept on: nothing to do. */
 	}
 }
 
@@ -1826,6 +2010,11 @@ static void sl_802154_handle_rx_pkt(const struct device *dev)
 	if (pkt_details.is_ack) {
 		sl_802154_handle_rx_ack(dev, l2_length, &pkt_details);
 	} else {
+		/* Enhanced ACK probing uses the metrics from
+		 * the most recently completed received data frame.
+		 */
+		data->last_lqi = pkt_details.lqi;
+		data->last_rssi = pkt_details.rssi_dbm;
 		sl_802154_handle_rx_data(dev, l2_length, &pkt_details);
 	}
 }
@@ -1867,7 +2056,7 @@ static void sl_802154_handle_tx_completion(struct sl_802154_data *data, sl_rail_
 				sl_802154_state_set_waiting_for_ack(&data->radio_data.state, true);
 			} else {
 				sl_802154_state_set_tx_data_ongoing(&data->radio_data.state, false);
-				(void)sl_802154_yield_radio(data->radio_data.rail_handle);
+				sl_802154_end_radio_operation(data);
 			}
 			data->tx_errno = 0;
 		}
@@ -1914,7 +2103,14 @@ static void sl_802154_rail_events_callback(sl_rail_handle_t handle, sl_rail_even
 
 	/* Process scheduled events for Thread 1.2+ */
 	if (!IS_ENABLED(CONFIG_OPENTHREAD_THREAD_VERSION_1_1)) {
-		if (events & SL_RAIL_EVENT_RX_SCHEDULED_RX_STARTED) {
+		/*
+		 * SL_RAIL_EVENT_RX_SCHEDULED_RX_STARTED has the same value as
+		 * SL_RAIL_EVENT_TX_SCHEDULED_TX_STARTED. Starting a transmit
+		 * cancels a scheduled receive, so this is a receive start only
+		 * while one is still pending.
+		 */
+		if (((events & SL_RAIL_EVENT_RX_SCHEDULED_RX_STARTED) != 0U) &&
+		    sl_802154_state_is_rx_scheduled(&data->radio_data.state)) {
 			sl_802154_state_set_scheduled_rx_started(&data->radio_data.state, true);
 		}
 
@@ -1927,7 +2123,7 @@ static void sl_802154_rail_events_callback(sl_rail_handle_t handle, sl_rail_even
 			} else if (data->event_handler != NULL) {
 				data->event_handler(dev, IEEE802154_EVENT_RX_OFF, NULL);
 			} else {
-				sl_802154_set_radio_to_idle(data->radio_data.rail_handle);
+				sl_802154_end_radio_operation(data);
 			}
 		}
 	}
@@ -1938,23 +2134,22 @@ static void sl_802154_rail_events_callback(sl_rail_handle_t handle, sl_rail_even
 	}
 
 	/* Process ACK events */
-	if (events & SL_RAIL_EVENT_TXACK_PACKET_SENT) {
+	if ((events & (SL_RAIL_EVENT_TXACK_PACKET_SENT | SL_RAIL_EVENT_TXACK_ABORTED |
+		       SL_RAIL_EVENT_TXACK_UNDERFLOW | SL_RAIL_EVENT_TXACK_BLOCKED)) != 0U) {
 		sl_802154_state_set_tx_ack_ongoing(&data->radio_data.state, false);
-		/* We successfully sent out an ACK.
-		 * We acked the packet we received after a poll: we can yield now.
+		/*
+		 * Auto-ACK finished (sent or failed). Clear a pending-data hold
+		 * from the preceding poll, then idle when an idle period has
+		 * started.
 		 */
 		if (data->mac_data.em_pending_data) {
-			(void)sl_802154_yield_radio(data->radio_data.rail_handle);
-			data->mac_data.em_pending_data = false;
+			sl_802154_pending_data_clear(data);
+			sl_802154_end_radio_operation(data);
+		} else if (sl_802154_is_idle_period(data)) {
+			sl_802154_end_radio_operation(data);
+		} else {
+			/* CSL window or receiver kept on: nothing to do. */
 		}
-	}
-
-	if (events & (SL_RAIL_EVENT_TXACK_ABORTED | SL_RAIL_EVENT_TXACK_UNDERFLOW)) {
-		sl_802154_state_set_tx_ack_ongoing(&data->radio_data.state, false);
-	}
-
-	if (events & SL_RAIL_EVENT_TXACK_BLOCKED) {
-		/* Do nothing */
 	}
 
 	/* Deal with ACK timeout after possible RX completion in case RAIL
@@ -2186,8 +2381,12 @@ static sl_rail_status_t sl_802154_schedule_next_reading(sl_rail_handle_t handle,
 				       SL_RAIL_TIME_DELAY, sl_802154_rail_timer_callback, handle);
 }
 
-/* Teardown without callback; for sync-error paths that return an errno. */
-static void sl_802154_energy_scan_cleanup(sl_rail_handle_t handle, struct sl_802154_data *data)
+/*
+ * Teardown without callback. radio_in_scan_rx is true when sl_rail_start_rx()
+ * for the scan succeeded and left the radio in receive.
+ */
+static void sl_802154_energy_scan_cleanup(sl_rail_handle_t handle, struct sl_802154_data *data,
+					  bool radio_in_scan_rx)
 {
 	sl_rail_cancel_multi_timer(handle, &data->radio_data.rail_timer);
 	data->ed_scan_data.in_progress = false;
@@ -2195,6 +2394,21 @@ static void sl_802154_energy_scan_cleanup(sl_rail_handle_t handle, struct sl_802
 
 	(void)sl_rail_config_rx_options(handle, SL_RAIL_RX_OPTION_DISABLE_FRAME_DETECTION,
 					SL_RAIL_RX_OPTIONS_NONE);
+
+	if (!radio_in_scan_rx) {
+		return;
+	}
+
+	/*
+	 * start_rx() for the scan leaves the radio in RX with frame detection
+	 * disabled. Restore idle-period / rx_on_when_idle behavior once the
+	 * scan ends or fails after RX was started.
+	 */
+	if (data->radio_data.rx_on_when_idle) {
+		sl_802154_resume_background_rx_if_idle_enabled(data);
+	} else {
+		sl_802154_end_radio_operation(data);
+	}
 }
 
 /* Async termination; always invokes the user callback. */
@@ -2206,7 +2420,7 @@ static void sl_802154_energy_scan_finalize(sl_rail_handle_t handle)
 	energy_scan_done_cb_t cb = data->ed_scan_data.energy_scan_done;
 	int8_t result = data->ed_scan_data.max_reading;
 
-	sl_802154_energy_scan_cleanup(handle, data);
+	sl_802154_energy_scan_cleanup(handle, data, true);
 
 	if (cb != NULL) {
 		cb(dev, result);
@@ -2282,6 +2496,9 @@ static int silabs_efr32_attr_get(const struct device *dev, enum ieee802154_attr 
 static void silabs_efr32_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	uint8_t eui64[SL_802154_EUI64_BYTES] = {0};
 	ssize_t got;
@@ -2331,6 +2548,8 @@ static int silabs_efr32_cca(const struct device *dev)
 
 static int silabs_efr32_set_channel(const struct device *dev, uint16_t channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (channel < OT_RADIO_2P4GHZ_OQPSK_CHANNEL_MIN ||
@@ -2345,6 +2564,8 @@ static int silabs_efr32_set_channel(const struct device *dev, uint16_t channel)
 static int silabs_efr32_filter(const struct device *dev, bool set, enum ieee802154_filter_type type,
 			       const struct ieee802154_filter *filter)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (set && filter == NULL) {
@@ -2381,6 +2602,8 @@ static int silabs_efr32_filter(const struct device *dev, bool set, enum ieee8021
 
 static int silabs_efr32_set_txpower(const struct device *dev, int16_t dbm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	sl_rail_tx_power_t tx_power;
 	sl_rail_status_t status;
@@ -2437,7 +2660,8 @@ static void sl_802154_cancel_scheduled_rx(struct sl_802154_data *data)
 		return;
 	}
 
-	sl_802154_set_radio_to_idle(data->radio_data.rail_handle);
+	/* A scheduled RX that has not started leaves the radio state IDLE; idle anyway. */
+	(void)sl_802154_idle_radio(data->radio_data.rail_handle);
 	sl_802154_state_set_scheduled_rx_pending(&data->radio_data.state, false);
 	sl_802154_state_set_scheduled_rx_started(&data->radio_data.state, false);
 }
@@ -2621,6 +2845,8 @@ static sl_rail_status_t sl_802154_start_tx(struct sl_802154_data *data,
 
 static int silabs_efr32_start(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (!data->radio_data.rail_initialized) {
@@ -2638,25 +2864,37 @@ static int silabs_efr32_start(const struct device *dev)
 
 static int silabs_efr32_stop(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (sl_802154_state_is_tx_data_ongoing(&data->radio_data.state)) {
 		return -EBUSY;
 	}
 
-	if (data->radio_data.rail_initialized) {
-		sl_802154_set_radio_to_idle(data->radio_data.rail_handle);
-	}
-
+	sl_802154_pending_data_clear(data);
 	sl_802154_state_set_rx_started(&data->radio_data.state, false);
 	sl_802154_state_set_scheduled_rx_pending(&data->radio_data.state, false);
 	sl_802154_state_set_scheduled_rx_started(&data->radio_data.state, false);
+
+	if (data->radio_data.rail_initialized) {
+		/*
+		 * Always idle on stop, even when rx_on_when_idle is still set.
+		 * Yield for the already-idle case; see
+		 * sl_802154_end_radio_operation().
+		 */
+		sl_802154_set_radio_to_idle(data->radio_data.rail_handle);
+		(void)sl_802154_yield_radio(data->radio_data.rail_handle);
+	}
+
 	return 0;
 }
 
 static int silabs_efr32_tx(const struct device *dev, enum ieee802154_tx_mode mode,
 			   struct net_pkt *pkt, struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	sl_rail_status_t status;
 	sl_rail_tx_options_t tx_options = SL_RAIL_TX_OPTIONS_DEFAULT;
@@ -2772,6 +3010,8 @@ static int silabs_efr32_tx(const struct device *dev, enum ieee802154_tx_mode mod
 static int silabs_efr32_energy_scan_start(const struct device *dev, uint16_t duration,
 					  energy_scan_done_cb_t done_cb)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_rail_status_t status;
 	struct sl_802154_data *data = dev->data;
 	sl_rail_handle_t handle = data->radio_data.rail_handle;
@@ -2818,14 +3058,14 @@ static int silabs_efr32_energy_scan_start(const struct device *dev, uint16_t dur
 
 	status = sl_rail_start_rx(handle, data->current_channel, &rx_scheduler_info);
 	if (status != SL_RAIL_STATUS_NO_ERROR) {
-		sl_802154_energy_scan_cleanup(handle, data);
+		sl_802154_energy_scan_cleanup(handle, data, false);
 		return -EIO;
 	}
 
 	/* Schedule initial timer for first sample */
 	status = sl_802154_schedule_next_reading(handle, &data->radio_data.rail_timer);
 	if (status != SL_RAIL_STATUS_NO_ERROR) {
-		sl_802154_energy_scan_cleanup(handle, data);
+		sl_802154_energy_scan_cleanup(handle, data, true);
 		return -EBUSY;
 	}
 
@@ -2836,6 +3076,8 @@ static int silabs_efr32_energy_scan_start(const struct device *dev, uint16_t dur
 
 static net_time_t silabs_efr32_get_time(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	uint32_t now_32_us;
 	uint64_t ns64;
@@ -2856,6 +3098,8 @@ static net_time_t silabs_efr32_get_time(const struct device *dev)
 
 static uint8_t silabs_efr32_get_acc(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct sl_802154_config *cfg = dev->config;
 	uint32_t ppm = cfg->hfxo_accuracy_ppm;
 
@@ -2962,9 +3206,8 @@ static int sl_802154_configure_rx_on_when_idle(struct sl_802154_data *data, bool
 		return 0;
 	}
 
-	if (!sl_802154_state_is_rx_scheduled(&data->radio_data.state) &&
-	    !sl_802154_state_is_scheduled_rx_started(&data->radio_data.state)) {
-		sl_802154_set_radio_to_idle(data->radio_data.rail_handle);
+	if (sl_802154_is_idle_period(data)) {
+		sl_802154_end_radio_operation(data);
 	}
 
 	return 0;
@@ -3101,6 +3344,54 @@ static int sl_802154_configure_mac_keys(const struct device *dev, struct sl_8021
 	return 0;
 }
 
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+static int sl_802154_configure_link_metrics(const struct ieee802154_config *config)
+{
+	static const uint8_t thread_oui[] = IEEE802154_OPENTHREAD_THREAD_IE_VENDOR_OUI;
+	const uint8_t *ie = (const uint8_t *)config->ack_ie.header_ie;
+	otLinkMetrics metrics = {0};
+	otExtAddress ext_addr;
+	otError error;
+
+	if (config->ack_ie.header_ie->length == 0) {
+		memcpy(ext_addr.m8, config->ack_ie.ext_addr, sizeof(ext_addr.m8));
+		error = otLinkMetricsConfigureEnhAckProbing(config->ack_ie.short_addr,
+							   &ext_addr, metrics);
+		return error == OT_ERROR_NONE ? 0 : -ENOENT;
+	}
+
+	if (config->ack_ie.header_ie->length < sizeof(thread_oui) + 1 ||
+	    memcmp(&ie[IEEE802154_HEADER_IE_HEADER_LENGTH], thread_oui,
+		   sizeof(thread_oui)) != 0 ||
+	    ie[IEEE802154_HEADER_IE_HEADER_LENGTH + sizeof(thread_oui)] != 0) {
+		return -ENOTSUP;
+	}
+
+	for (size_t i = IEEE802154_HEADER_IE_HEADER_LENGTH + sizeof(thread_oui) + 1;
+	     i < IEEE802154_HEADER_IE_HEADER_LENGTH + config->ack_ie.header_ie->length; i++) {
+		switch (ie[i]) {
+		case 0x01:
+			metrics.mRssi = true;
+			break;
+		case 0x02:
+			metrics.mLinkMargin = true;
+			break;
+		case 0x03:
+			metrics.mLqi = true;
+			break;
+		default:
+			return -ENOTSUP;
+		}
+	}
+
+	memcpy(ext_addr.m8, config->ack_ie.ext_addr, sizeof(ext_addr.m8));
+	error = otLinkMetricsConfigureEnhAckProbing(config->ack_ie.short_addr, &ext_addr,
+						   metrics);
+
+	return error == OT_ERROR_NONE ? 0 : error == OT_ERROR_NO_BUFS ? -ENOMEM : -EINVAL;
+}
+#endif
+
 static int sl_802154_configure_enh_ack_header_ie(const struct device *dev,
 						 struct sl_802154_data *data,
 						 const struct ieee802154_config *config)
@@ -3120,39 +3411,50 @@ static int sl_802154_configure_enh_ack_header_ie(const struct device *dev,
 		return -ENOTSUP;
 	}
 
-	data->ack_ie.short_addr = sys_get_le16((const uint8_t *)&config->ack_ie.short_addr);
-	sys_memcpy_swap(data->ack_ie.ext_addr, config->ack_ie.ext_addr, IEEE802154_EXT_ADDR_LENGTH);
+	if (config->ack_ie.header_ie != NULL && config->ack_ie.header_ie->length > 0) {
+		element_id = ieee802154_header_ie_get_element_id(config->ack_ie.header_ie);
 
-	if (config->ack_ie.header_ie == NULL || config->ack_ie.header_ie->length == 0) {
-		sl_802154_clear_enh_ack_header_ie(data);
-		return 0;
-	}
-
-	element_id = ieee802154_header_ie_get_element_id(config->ack_ie.header_ie);
-
-	if (element_id == IEEE802154_HEADER_IE_ELEMENT_ID_VENDOR_SPECIFIC_IE &&
-	    IS_ENABLED(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)) {
-		ie_total = IEEE802154_HEADER_IE_HEADER_LENGTH + config->ack_ie.header_ie->length;
-		if (ie_total > sizeof(data->ack_ie.link_metrics_header_ie)) {
-			return -EMSGSIZE;
+		if (element_id == IEEE802154_HEADER_IE_ELEMENT_ID_VENDOR_SPECIFIC_IE &&
+		    IS_ENABLED(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)) {
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+			return sl_802154_configure_link_metrics(config);
+#endif
+		} else if (element_id == IEEE802154_HEADER_IE_ELEMENT_ID_CSL_IE &&
+			   SL_802154_HAS_CSL_SUPPORT) {
+			data->ack_ie.short_addr =
+				sys_get_le16((const uint8_t *)&config->ack_ie.short_addr);
+			sys_memcpy_swap(data->ack_ie.ext_addr, config->ack_ie.ext_addr,
+					IEEE802154_EXT_ADDR_LENGTH);
+			ie_total = IEEE802154_HEADER_IE_HEADER_LENGTH +
+				   config->ack_ie.header_ie->length;
+			if (ie_total > sizeof(data->ack_ie.csl_header_ie)) {
+				return -EMSGSIZE;
+			}
+			memcpy(&data->ack_ie.csl_header_ie, config->ack_ie.header_ie, ie_total);
+			return 0;
 		}
-		memcpy(&data->ack_ie.link_metrics_header_ie, config->ack_ie.header_ie, ie_total);
-	} else if (element_id == IEEE802154_HEADER_IE_ELEMENT_ID_CSL_IE &&
-		   SL_802154_HAS_CSL_SUPPORT) {
-		ie_total = IEEE802154_HEADER_IE_HEADER_LENGTH + config->ack_ie.header_ie->length;
-		if (ie_total > sizeof(data->ack_ie.csl_header_ie)) {
-			return -EMSGSIZE;
-		}
-		memcpy(&data->ack_ie.csl_header_ie, config->ack_ie.header_ie, ie_total);
-	} else {
+
 		return -ENOTSUP;
 	}
+
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+	/* A zero-length Vendor IE clears one probing entry and leaves the CSL peer alone. */
+	if (config->ack_ie.header_ie != NULL) {
+		return sl_802154_configure_link_metrics(config);
+	}
+#endif
+
+	data->ack_ie.short_addr = sys_get_le16((const uint8_t *)&config->ack_ie.short_addr);
+	sys_memcpy_swap(data->ack_ie.ext_addr, config->ack_ie.ext_addr, IEEE802154_EXT_ADDR_LENGTH);
+	sl_802154_clear_enh_ack_header_ie(data);
 	return 0;
 }
 
 static int silabs_efr32_configure(const struct device *dev, enum ieee802154_config_type type,
 				  const struct ieee802154_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 
 	if (config == NULL) {
@@ -3220,6 +3522,8 @@ static int silabs_efr32_configure(const struct device *dev, enum ieee802154_conf
 #if defined(CONFIG_IEEE802154_CARRIER_FUNCTIONS)
 static int silabs_efr32_continuous_carrier(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	sl_rail_tx_options_t tx_options = SL_RAIL_TX_OPTIONS_DEFAULT;
 	struct sl_802154_data *data = dev->data;
 	sl_rail_status_t ret;
@@ -3257,7 +3561,7 @@ static const struct sl_802154_config silabs_efr32_radio_cfg = {
 						 (0)),
 };
 
-static const struct ieee802154_radio_api silabs_efr32_radio_api = {
+static DEVICE_API(ieee802154_radio, silabs_efr32_radio_api) = {
 	.iface_api.init = silabs_efr32_iface_init,
 	.get_capabilities = silabs_efr32_get_capabilities,
 	.cca = silabs_efr32_cca,
@@ -3281,6 +3585,8 @@ static const struct ieee802154_radio_api silabs_efr32_radio_api = {
 /* Returns 0 on success, negative errno on failure. */
 static int silabs_efr32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sl_802154_data *data = dev->data;
 	const struct sl_802154_config *cfg = dev->config;
 	int r;
@@ -3295,6 +3601,11 @@ static int silabs_efr32_init(const struct device *dev)
 	if (cfg->irq_config_func != NULL) {
 		cfg->irq_config_func(dev);
 	}
+
+#if defined(CONFIG_OPENTHREAD_LINK_METRICS_SUBJECT)
+	/* Same default as SL_OPENTHREAD_RECEIVE_SENSITIVITY in the SiLabs PAL. */
+	otLinkMetricsInit(-100);
+#endif
 
 	sl_openthread_init();
 

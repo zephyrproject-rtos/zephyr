@@ -15,7 +15,7 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
-#include <soc.h>
+#include <zephyr/arch/cpu.h>
 #include <stdbool.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/net_if.h>
@@ -59,6 +59,8 @@ struct eth_litex_config {
 
 static int eth_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eth_litex_config *config = dev->config;
 	struct eth_litex_dev_data *context = dev->data;
 
@@ -71,6 +73,8 @@ static int eth_initialize(const struct device *dev)
 
 static int eth_tx(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint16_t len;
 	struct eth_litex_dev_data *context = dev->data;
 	const struct eth_litex_config *config = dev->config;
@@ -82,8 +86,8 @@ static int eth_tx(const struct device *dev, struct net_pkt *pkt)
 		     UINT_TO_POINTER(config->tx_buf_addr + (context->txslot * ETH_LITEX_SLOT_SIZE)),
 		     len);
 
-	litex_write8(context->txslot, config->tx_slot_addr);
-	litex_write16(len, config->tx_length_addr);
+	sys_write8(context->txslot, config->tx_slot_addr);
+	sys_write16(len, config->tx_length_addr);
 
 	/* wait for the device to be ready to transmit */
 	ret = k_sem_take(&context->sem_tx_ready, MAX_TX_FAILURE);
@@ -92,7 +96,7 @@ static int eth_tx(const struct device *dev, struct net_pkt *pkt)
 		return -EIO;
 	};
 	/* start transmitting */
-	litex_write8(1, config->tx_start_addr);
+	sys_write8(1, config->tx_start_addr);
 
 	/* change slot */
 	context->txslot = (context->txslot + 1) % config->tx_buf_n;
@@ -114,10 +118,10 @@ static void eth_rx(const struct device *port)
 	}
 
 	/* get frame's length */
-	len = litex_read16(config->rx_length_addr);
+	len = sys_read16(config->rx_length_addr);
 
 	/* which slot is the frame in */
-	rxslot = litex_read8(config->rx_slot_addr);
+	rxslot = sys_read8(config->rx_slot_addr);
 
 	/* obtain rx buffer */
 	pkt = net_pkt_rx_alloc_with_buffer(config->iface, len, NET_AF_UNSPEC, 0,
@@ -146,22 +150,24 @@ static void eth_rx(const struct device *port)
 
 static void eth_irq_handler(const struct device *port)
 {
+	DEVICE_DT_INST_ASSUME_ANY(port);
+
 	struct eth_litex_dev_data *context = port->data;
 	const struct eth_litex_config *config = port->config;
 	/* check sram reader events (tx) */
-	if (litex_read8(config->tx_ev_pending_addr) & BIT(0)) {
+	if (sys_read8(config->tx_ev_pending_addr) & BIT(0)) {
 		k_sem_give(&context->sem_tx_ready);
 
 		/* ack reader irq */
-		litex_write8(BIT(0), config->tx_ev_pending_addr);
+		sys_write8(BIT(0), config->tx_ev_pending_addr);
 	}
 
 	/* check sram writer events (rx) */
-	if (litex_read8(config->rx_ev_pending_addr) & BIT(0)) {
+	if (sys_read8(config->rx_ev_pending_addr) & BIT(0)) {
 		eth_rx(port);
 
 		/* ack writer irq */
-		litex_write8(BIT(0), config->rx_ev_pending_addr);
+		sys_write8(BIT(0), config->rx_ev_pending_addr);
 	}
 }
 
@@ -186,34 +192,40 @@ static int eth_set_config(const struct device *dev __unused,
 
 static int eth_start(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_litex_dev_data *context = dev->data;
 	const struct eth_litex_config *config = dev->config;
 
-	if (litex_read8(config->tx_ready_addr)) {
+	if (sys_read8(config->tx_ready_addr)) {
 		k_sem_give(&context->sem_tx_ready);
 	}
 
-	litex_write8(BIT(0), config->tx_ev_pending_addr);
-	litex_write8(BIT(0), config->rx_ev_pending_addr);
+	sys_write8(BIT(0), config->tx_ev_pending_addr);
+	sys_write8(BIT(0), config->rx_ev_pending_addr);
 
-	litex_write8(1, config->tx_ev_enable_addr);
-	litex_write8(1, config->rx_ev_enable_addr);
+	sys_write8(1, config->tx_ev_enable_addr);
+	sys_write8(1, config->rx_ev_enable_addr);
 
 	return 0;
 }
 
 static int eth_stop(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eth_litex_config *config = dev->config;
 
-	litex_write8(0, config->tx_ev_enable_addr);
-	litex_write8(0, config->rx_ev_enable_addr);
+	sys_write8(0, config->tx_ev_enable_addr);
+	sys_write8(0, config->rx_ev_enable_addr);
 
 	return 0;
 }
 
 static const struct device *eth_get_phy(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eth_litex_config *config = dev->config;
 
 	return config->phy_dev;
@@ -231,6 +243,9 @@ static void phy_link_state_changed(const struct device *phy_dev __unused,
 static void eth_iface_init(struct net_if *iface)
 {
 	const struct device *port = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(port);
+
 	const struct eth_litex_config *config = port->config;
 	uint8_t mac_addr[NET_ETH_ADDR_LEN] = {0};
 
@@ -241,6 +256,9 @@ static void eth_iface_init(struct net_if *iface)
 
 	/* set MAC address */
 	(void)net_if_set_link_addr(iface, mac_addr, sizeof(mac_addr), NET_LINK_ETHERNET);
+
+	/* Each packet is copied into the TX frame buffer before it is sent */
+	net_if_set_tx_sg_frags(iface, NET_IF_TX_SG_FRAGS_UNLIMITED);
 
 	if (config->phy_dev == NULL) {
 		LOG_WRN("No PHY device");
@@ -266,13 +284,10 @@ static enum ethernet_hw_caps eth_caps(const struct device *dev __unused,
 #ifdef CONFIG_NET_PROMISCUOUS_MODE
 		ETHERNET_PROMISC_MODE |
 #endif
-#ifdef CONFIG_NET_LLDP
-		ETHERNET_LLDP |
-#endif
 		ETHERNET_LINK_10BASE | ETHERNET_LINK_100BASE | ETHERNET_LINK_1000BASE;
 }
 
-static const struct ethernet_api eth_api = {
+static DEVICE_API(ethernet, eth_api) = {
 	.iface_api.init = eth_iface_init,
 	.start = eth_start,
 	.stop = eth_stop,

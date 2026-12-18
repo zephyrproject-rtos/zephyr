@@ -10,13 +10,13 @@
 #include <ti/am62x_m4.dtsi>
 
 / {
-	model = "PHYTEC phyBOARD-Lyra AM62x M4";
 	compatible = "phytec,phyboard-lyra-am62xx-m4", "ti,am625";
+	model = "PHYTEC phyBOARD-Lyra AM62x M4";
 
 	chosen {
 		zephyr,sram = &sram0;
-		zephyr,console = &uart0;
-		zephyr,shell-uart = &uart0;
+		zephyr,console = &mcu_uart0;
+		zephyr,shell-uart = &mcu_uart0;
 		zephyr,ipc_shm = &ddr0;
 		zephyr,sram1 = &ddr1;
 	};
@@ -27,8 +27,17 @@
 
 	cpus {
 		cpu@0 {
-			status = "okay";
 			clock-frequency = <400000000>;
+			status = "okay";
+		};
+	};
+
+	leds: leds {
+		compatible = "gpio-leds";
+
+		heartbeat_led: led_0 {
+			gpios = <&mcu_gpio0 0 GPIO_ACTIVE_HIGH>;
+			label = "Heartbeat LED";
 		};
 	};
 
@@ -48,15 +57,6 @@
 		reg = <0x9cc01000 (DT_SIZE_M(14) - DT_SIZE_K(4))>;
 		zephyr,memory-region = "DDR";
 	};
-
-	leds: leds {
-		compatible = "gpio-leds";
-
-		heartbeat_led: led_0 {
-			gpios = <&gpio0 0 GPIO_ACTIVE_HIGH>;
-			label = "Heartbeat LED";
-		};
-	};
 };
 
 &pinctrl {
@@ -73,14 +73,14 @@
 	};
 };
 
-&uart0 {
+&mcu_uart0 {
 	current-speed = <115200>;
 	pinctrl-0 = <&mcu_uart0_rx_default &mcu_uart0_tx_default>;
 	pinctrl-names = "default";
 	status = "okay";
 };
 
-&gpio0 {
+&mcu_gpio0 {
 	pinctrl-0 = <&mcu_gpio0_led_default>;
 	pinctrl-names = "default";
 	status = "okay";

@@ -201,7 +201,7 @@ static uint8_t *heap_data_alloc(struct net_buf *buf, size_t *size,
 	struct net_buf_pool *buf_pool = net_buf_pool_get(buf->pool_id);
 	atomic_t *ref_count;
 
-	ref_count = k_malloc(GET_ALIGN(buf_pool) + *size);
+	ref_count = k_aligned_alloc(GET_ALIGN(buf_pool), GET_ALIGN(buf_pool) + *size);
 	if (!ref_count) {
 		return NULL;
 	}
@@ -233,6 +233,7 @@ static const struct net_buf_data_cb net_buf_heap_cb = {
 const struct net_buf_data_alloc net_buf_heap_alloc = {
 	.cb = &net_buf_heap_cb,
 	.max_alloc_size = 0,
+	.alignment = __alignof__(z_max_align_t),
 };
 
 #endif /* K_HEAP_MEM_POOL_SIZE > 0 */
@@ -250,6 +251,27 @@ static uint8_t *data_ref(struct net_buf *buf, uint8_t *data)
 
 	return pool->alloc->cb->ref(buf, data);
 }
+
+#if defined(CONFIG_NET_BUF_POOL_USAGE)
+/* Count one more buffer of the pool as in use */
+static void pool_usage_inc(struct net_buf_pool *pool)
+{
+	atomic_val_t avail = atomic_dec(&pool->avail_count) - 1;
+	k_spinlock_key_t key;
+
+	__ASSERT_NO_MSG(avail >= 0);
+
+	/* A concurrent call must not overwrite a higher value with its own */
+	key = k_spin_lock(&pool->lock);
+	pool->max_used = max(pool->max_used, pool->buf_count - avail);
+	k_spin_unlock(&pool->lock, key);
+}
+#else
+static void pool_usage_inc(struct net_buf_pool *pool)
+{
+	ARG_UNUSED(pool);
+}
+#endif /* CONFIG_NET_BUF_POOL_USAGE */
 
 #if defined(CONFIG_NET_BUF_LOG)
 struct net_buf *net_buf_alloc_len_debug(struct net_buf_pool *pool, size_t size,
@@ -361,12 +383,8 @@ success:
 	memset(buf->user_data, 0, buf->user_data_size);
 	net_buf_reset(buf);
 
-#if defined(CONFIG_NET_BUF_POOL_USAGE)
-	atomic_dec(&pool->avail_count);
-	__ASSERT_NO_MSG(atomic_get(&pool->avail_count) >= 0);
-	pool->max_used = max(pool->max_used,
-			     pool->buf_count - atomic_get(&pool->avail_count));
-#endif
+	pool_usage_inc(pool);
+
 	return buf;
 }
 
@@ -445,6 +463,57 @@ struct net_buf *net_buf_slist_get(sys_slist_t *list)
 }
 
 #if defined(CONFIG_NET_BUF_LOG)
+void net_buf_slist_purge_debug(sys_slist_t *list, const char *func, int line)
+#else
+void net_buf_slist_purge(sys_slist_t *list)
+#endif
+{
+	k_spinlock_key_t key;
+	sys_snode_t *node;
+
+	__ASSERT_NO_MSG(list != NULL);
+
+	/* Destroy callbacks may use the list functions, so they must not run under the lock */
+	key = k_spin_lock(&net_buf_slist_lock);
+	node = sys_slist_peek_head(list);
+	sys_slist_init(list);
+	k_spin_unlock(&net_buf_slist_lock, key);
+
+	while (node != NULL) {
+		struct net_buf *buf = CONTAINER_OF(node, struct net_buf, node);
+
+		/* Read the link before the buffer may go back to its pool */
+		node = sys_slist_peek_next_no_check(node);
+#if defined(CONFIG_NET_BUF_LOG)
+		net_buf_unref_debug(buf, func, line);
+#else
+		net_buf_unref(buf);
+#endif
+	}
+}
+
+#if defined(CONFIG_NET_BUF_LOG)
+void net_buf_fifo_purge_debug(struct k_fifo *fifo, const char *func, int line)
+#else
+void net_buf_fifo_purge(struct k_fifo *fifo)
+#endif
+{
+	struct net_buf *buf;
+
+	__ASSERT_NO_MSG(fifo != NULL);
+
+	buf = k_fifo_get(fifo, K_NO_WAIT);
+	while (buf != NULL) {
+#if defined(CONFIG_NET_BUF_LOG)
+		net_buf_unref_debug(buf, func, line);
+#else
+		net_buf_unref(buf);
+#endif
+		buf = k_fifo_get(fifo, K_NO_WAIT);
+	}
+}
+
+#if defined(CONFIG_NET_BUF_LOG)
 void net_buf_unref_debug(struct net_buf *buf, const char *func, int line)
 #else
 void net_buf_unref(struct net_buf *buf)
@@ -470,11 +539,12 @@ void net_buf_unref(struct net_buf *buf)
 		/* A zero count must not be decremented, not even by an unref
 		 * racing with the last one: the borrow would go into the other
 		 * bytes of ref_word of a buffer that has already been freed.
+		 * A saturated count stays as it is, see net_buf_ref().
 		 */
 		do {
 			old_word = atomic_get(&buf->ref_word);
 			old_ref = (uint8_t)old_word;
-			if (old_ref == 0U) {
+			if ((old_ref == 0U) || (old_ref == UINT8_MAX)) {
 				break;
 			}
 		} while (!atomic_cas(&buf->ref_word, old_word, old_word - 1));
@@ -519,13 +589,63 @@ void net_buf_unref(struct net_buf *buf)
 
 struct net_buf *net_buf_ref(struct net_buf *buf)
 {
+	atomic_val_t old_word;
+	uint8_t old_ref;
+
 	__ASSERT_NO_MSG(buf);
 
-	__maybe_unused uint8_t old_ref = atomic_inc(&buf->ref_word);
+	/* A count that reaches UINT8_MAX saturates: it is neither incremented
+	 * nor decremented any more, so the buffer is never freed. Incrementing
+	 * it would carry into the other bytes of ref_word and let the buffer be
+	 * freed while it is still referenced.
+	 */
+	do {
+		old_word = atomic_get(&buf->ref_word);
+		old_ref = (uint8_t)old_word;
+		if (old_ref == UINT8_MAX) {
+			break;
+		}
+	} while (!atomic_cas(&buf->ref_word, old_word, old_word + 1));
 
-	__ASSERT(old_ref != 0xff, "buf %p ref count overflow", buf);
+	__ASSERT(old_ref < (UINT8_MAX - 1U), "buf %p ref count saturated", buf);
+	if (old_ref >= (UINT8_MAX - 1U)) {
+		NET_BUF_ERR("buf %p ref count saturated", buf);
+	}
+
 	NET_BUF_DBG("buf %p (old) ref %u pool_id %u",
 		    buf, old_ref, buf->pool_id);
+	return buf;
+}
+
+struct net_buf *net_buf_reuse(struct net_buf **orig)
+{
+	struct net_buf *buf;
+
+	__ASSERT_NO_MSG(orig != NULL);
+
+	/* Not net_buf_take(): that moves a reference, and this buffer has none.
+	 * Nothing else can reach the pointer of a destroy callback, so it needs
+	 * no atomic exchange either.
+	 */
+	buf = *orig;
+	*orig = NULL;
+
+	__ASSERT_NO_MSG(buf != NULL);
+	__ASSERT(buf->ref == 0U, "buf %p is referenced", buf);
+	__ASSERT((buf->flags & NET_BUF_EXTERNAL_DATA) == 0U, "buf %p has external data", buf);
+
+	NET_BUF_DBG("buf %p pool_id %u", buf, buf->pool_id);
+
+	buf->ref = 1U;
+	(void)memset(buf->user_data, 0, buf->user_data_size);
+	net_buf_reset(buf);
+
+	/* net_buf_unref() has counted the buffer as available. Other buffers
+	 * of the pool may have been allocated since, so this can be a new
+	 * maximum.
+	 */
+	pool_usage_inc(net_buf_pool_get(buf->pool_id));
+
 	return buf;
 }
 

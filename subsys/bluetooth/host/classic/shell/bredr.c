@@ -22,6 +22,7 @@
 
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/addr.h>
+#include <zephyr/bluetooth/att.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/l2cap.h>
@@ -288,19 +289,13 @@ static void l2cap_connected(struct bt_l2cap_chan *chan)
 static void l2cap_disconnected(struct bt_l2cap_chan *chan)
 {
 #if defined(CONFIG_BT_L2CAP_RET_FC)
-	struct net_buf *buf;
 	struct l2cap_br_chan *br_chan = CONTAINER_OF(chan, struct l2cap_br_chan, chan.chan);
 #endif /* CONFIG_BT_L2CAP_RET_FC */
 
 	bt_shell_print("Channel %p disconnected", chan);
 
 #if defined(CONFIG_BT_L2CAP_RET_FC)
-	do {
-		buf = k_fifo_get(&br_chan->l2cap_recv_fifo, K_NO_WAIT);
-		if (buf != NULL) {
-			net_buf_unref(buf);
-		}
-	} while (buf != NULL);
+	net_buf_fifo_purge(&br_chan->l2cap_recv_fifo);
 #endif /* CONFIG_BT_L2CAP_RET_FC */
 }
 
@@ -480,6 +475,83 @@ static int cmd_l2cap_register(const struct shell *sh, size_t argc, char *argv[])
 	return 0;
 }
 
+#if defined(CONFIG_BT_ATT_BR)
+static void att_br_connected(struct bt_conn *conn, int err)
+{
+	if (err != 0) {
+		bt_shell_error("ATT bearer failed to connect (err %d)", err);
+		return;
+	}
+
+	bt_shell_print("ATT bearer connected");
+}
+
+static void att_br_disconnected(struct bt_conn *conn)
+{
+	bt_shell_print("ATT bearer disconnected");
+}
+
+static struct bt_att_br_cb att_br_cb = {
+	.connected = att_br_connected,
+	.disconnected = att_br_disconnected,
+};
+
+/* Registered by the first ATT command, as discovery_cb is. A bearer that
+ * the peer connects before is not reported.
+ */
+static void att_br_cb_init(void)
+{
+	static bool registered;
+
+	if (!registered) {
+		(void)bt_att_br_cb_register(&att_br_cb);
+		registered = true;
+	}
+}
+
+static int cmd_att_connect(const struct shell *sh, size_t argc, char *argv[])
+{
+	int err;
+
+	if (default_conn == NULL) {
+		shell_error(sh, "Not connected");
+		return -ENOEXEC;
+	}
+
+	att_br_cb_init();
+
+	err = bt_att_br_connect(default_conn);
+	if (err != 0) {
+		shell_error(sh, "ATT connect failed (err %d)", err);
+		return -ENOEXEC;
+	}
+
+	shell_print(sh, "ATT connection pending");
+
+	return 0;
+}
+
+static int cmd_att_disconnect(const struct shell *sh, size_t argc, char *argv[])
+{
+	int err;
+
+	if (default_conn == NULL) {
+		shell_error(sh, "Not connected");
+		return -ENOEXEC;
+	}
+
+	att_br_cb_init();
+
+	err = bt_att_br_disconnect(default_conn);
+	if (err != 0) {
+		shell_error(sh, "ATT disconnect failed (err %d)", err);
+		return -ENOEXEC;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_BT_ATT_BR */
+
 static int cmd_l2cap_connect(const struct shell *sh, size_t argc, char *argv[])
 {
 	uint16_t psm;
@@ -646,6 +718,7 @@ static int cmd_l2cap_credits(const struct shell *sh, size_t argc, char *argv[])
 }
 #endif /* CONFIG_BT_L2CAP_RET_FC */
 
+#if defined(CONFIG_BT_TESTING)
 static void l2cap_br_echo_req(struct bt_conn *conn, uint8_t identifier, struct net_buf *buf)
 {
 	bt_shell_print("Incoming ECHO REQ data identifier %u len %u", identifier, buf->len);
@@ -763,6 +836,7 @@ static int cmd_l2cap_echo_rsp(const struct shell *sh, size_t argc, char *argv[])
 
 	return 0;
 }
+#endif /* CONFIG_BT_TESTING */
 
 static int cmd_discoverable(const struct shell *sh, size_t argc, char *argv[])
 {
@@ -1658,13 +1732,10 @@ static int cmd_select(const struct shell *sh, size_t argc, char *argv[])
 		return -ENOEXEC;
 	}
 
-	if (default_conn != NULL) {
-		bt_conn_unref(default_conn);
-	}
+	bt_conn_drop(&default_conn);
+	default_conn = bt_conn_take(&conn);
 
-	default_conn = conn;
-
-	shell_print(sh, "Selected conn is now: %s", bt_conn_dst_str(conn));
+	shell_print(sh, "Selected conn is now: %s", bt_conn_dst_str(default_conn));
 
 	return 0;
 }
@@ -2095,6 +2166,7 @@ static int cmd_default_handler(const struct shell *sh, size_t argc, char **argv)
 	"<window: window in units of 0.625 ms> "                                                   \
 	"<type: 0 for standard, 1 for interlaced>]"
 
+#if defined(CONFIG_BT_TESTING)
 SHELL_STATIC_SUBCMD_SET_CREATE(echo_cmds,
 	SHELL_CMD_ARG(register, NULL, HELP_NONE, cmd_l2cap_echo_reg, 1, 0),
 	SHELL_CMD_ARG(unregister, NULL, HELP_NONE, cmd_l2cap_echo_unreg, 1, 0),
@@ -2102,6 +2174,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(echo_cmds,
 	SHELL_CMD_ARG(rsp, NULL, "<identifier> <length of data>", cmd_l2cap_echo_rsp, 3, 0),
 	SHELL_SUBCMD_SET_END
 );
+#endif /* CONFIG_BT_TESTING */
 
 #if defined(CONFIG_BT_L2CAP_CONNLESS)
 SHELL_STATIC_SUBCMD_SET_CREATE(connless_cmds,
@@ -2126,7 +2199,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(l2cap_cmds,
 #if defined(CONFIG_BT_L2CAP_RET_FC)
 	SHELL_CMD_ARG(credits, NULL, HELP_NONE, cmd_l2cap_credits, 1, 0),
 #endif /* CONFIG_BT_L2CAP_RET_FC */
+#if defined(CONFIG_BT_TESTING)
 	SHELL_CMD(echo, &echo_cmds, "L2CAP BR ECHO commands", cmd_default_handler),
+#endif /* CONFIG_BT_TESTING */
 #if defined(CONFIG_BT_L2CAP_CONNLESS)
 	SHELL_CMD(connless, &connless_cmds, "L2CAP connectionless commands", cmd_default_handler),
 #endif /* CONFIG_BT_L2CAP_CONNLESS */
@@ -2134,6 +2209,10 @@ SHELL_STATIC_SUBCMD_SET_CREATE(l2cap_cmds,
 );
 
 SHELL_STATIC_SUBCMD_SET_CREATE(br_cmds,
+#if defined(CONFIG_BT_ATT_BR)
+	SHELL_CMD_ARG(att-connect, NULL, HELP_NONE, cmd_att_connect, 1, 0),
+	SHELL_CMD_ARG(att-disconnect, NULL, HELP_NONE, cmd_att_disconnect, 1, 0),
+#endif /* CONFIG_BT_ATT_BR */
 	SHELL_CMD_ARG(auth-pincode, NULL, "<pincode>", cmd_auth_pincode, 2, 0),
 	SHELL_CMD_ARG(connect, NULL, "<address>", cmd_connect, 2, 0),
 	SHELL_CMD_ARG(bonds, NULL, HELP_NONE, cmd_bonds, 1, 0),

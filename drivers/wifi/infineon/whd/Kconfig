@@ -1,0 +1,39 @@
+# Copyright (c) 2023 Cypress Semiconductor Corporation (an Infineon company) or
+# an affiliate of Cypress Semiconductor Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+if WIFI_AIROC_WHD
+
+config AIROC_WIFI_EVENT_TASK_STACK_SIZE
+	int "Event Task Stack Size"
+	default 4096
+
+config AIROC_WIFI_EVENT_TASK_PRIO
+	int "Event Task Priority"
+	default 4
+
+config AIROC_WLAN_MFG_FIRMWARE
+	bool "WLAN Manufacturing Firmware"
+	help
+	  Enable WLAN Manufacturing Firmware.
+
+config WHD_WIFI_COUNTRY
+	string "Wifi country option"
+	default "WHD_COUNTRY_UNITED_STATES" if CYW55572 || CYW55500
+	default "WHD_COUNTRY_AUSTRALIA"
+	help
+	  Sets the country, this will operate in for wifi initialization
+	  parameters. See the wifi-host-driver's whd_country_code_t for legal options.
+
+config WHD_DISABLE_SDIO_PULLUP_DURING_SPI_SLEEP
+	bool "Disable SDIO pullups during SPI sleep"
+	help
+	  Clears SDIO pullups when the SPI bus is configured for sleep.
+	  By default, this option is set to n, so SDIO pullups will be enabled.
+
+config IFX_WIFI_SOFTAP_SUPPORT
+	bool
+	help
+	  Enable WiFi SoftAP support in the driver
+
+endif # WIFI_AIROC_WHD

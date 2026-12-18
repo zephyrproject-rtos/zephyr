@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* i2s-node0 is the transmitter/receiver */
+/* i2s-rxtx0 is the transmitter/receiver */
 
 / {
 	aliases {
-		i2s-node0 = &i2s0;
+		i2s-rxtx0 = &i2s0;
 	};
 };
 
@@ -30,9 +30,9 @@
 };
 
 &i2s0 {
-	status = "okay";
 
 	interrupts = <I2S0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>,
 		     <I2S0_INTR_SOURCE IRQ_DEFAULT_PRIORITY 0>;
 	interrupt-names = "rx", "tx";
+	status = "okay";
 };

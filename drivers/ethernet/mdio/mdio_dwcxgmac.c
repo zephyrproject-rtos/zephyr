@@ -142,17 +142,23 @@ static int mdio_transfer(const struct device *dev, uint8_t prtad, uint8_t devad,
 static int mdio_dwcxgmac_read(const struct device *dev, uint8_t prtad, uint8_t regad,
 			      uint16_t *data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mdio_transfer(dev, prtad, regad, MDIO_READ_CMD, 0, data);
 }
 
 static int mdio_dwcxgmac_write(const struct device *dev, uint8_t prtad, uint8_t regad,
 			       uint16_t data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return mdio_transfer(dev, prtad, regad, MDIO_WRITE_CMD, data, NULL);
 }
 
 static int mdio_dwcxgmac_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mdio_dwcxgmac_dev_data *const data = (struct mdio_dwcxgmac_dev_data *)dev->data;
 	__maybe_unused const struct mdio_dwcxgmac_dev_config *const cfg = dev->config;
 	mem_addr_t ioaddr;
@@ -209,7 +215,7 @@ static DEVICE_API(mdio, mdio_dwcxgmac_driver_api) = {
 #define MDIO_DWCXGMAC_DEVICE(n)                                                                    \
 	MDIO_DWCXGMAC_CONFIG(n);                                                                   \
 	static struct mdio_dwcxgmac_dev_data mdio_dwcxgmac_dev_data##n;                            \
-	DEVICE_DT_INST_DEFINE(n, &mdio_dwcxgmac_initialize, NULL, &mdio_dwcxgmac_dev_data##n,      \
+	DEVICE_DT_INST_DEFINE(n, mdio_dwcxgmac_initialize, NULL, &mdio_dwcxgmac_dev_data##n,       \
 			      &mdio_dwcxgmac_dev_config_##n, POST_KERNEL,                          \
 			      CONFIG_MDIO_INIT_PRIORITY, &mdio_dwcxgmac_driver_api);
 

@@ -31,15 +31,6 @@
 void riscv_aplic_direct_mode_enable(const struct device *dev, bool enable);
 
 /**
- * @brief Check if a riscv APLIC-specific interrupt line is enabled
- *
- * @param local_irq Local IRQ number to check
- *
- * @return 1 if enabled, 0 otherwise
- */
-int riscv_aplic_is_enabled(uint32_t local_irq);
-
-/**
  * @brief Configure the priority for a specified interrupt source
  *        for a domain with direct delivery mode enabled.
  *

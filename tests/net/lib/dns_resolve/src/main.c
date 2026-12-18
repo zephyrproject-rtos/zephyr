@@ -83,6 +83,12 @@ static struct k_sem wait_data2;
 static uint16_t current_dns_id;
 static struct dns_addrinfo addrinfo;
 static uint8_t send_count;
+/* Set by check_query_route() so that only its queries are recorded */
+static bool record_queries;
+static uint16_t last_query_dst_port;
+static bool last_query_mcast;
+static uint8_t last_query_msg[128];
+static size_t last_query_msg_len;
 static uint8_t success_send_count;
 static bool auto_response = true;
 
@@ -294,8 +300,36 @@ static void cname_build_answer(struct net_pkt *pkt)
 	net_ipv4_addr_copy_raw((uint8_t *)&cname_to, NET_IPV4_HDR(pkt)->src);
 }
 
+/* Copy the DNS message of the query in pkt to last_query_msg. Not inlined, so
+ * that its locals do not grow the frame of sender_iface(), which also runs on
+ * the small stack of the work queue that sends the DNS queries.
+ */
+static __noinline void capture_query_msg(struct net_pkt *pkt)
+{
+	size_t hdr_len = net_pkt_family(pkt) == NET_AF_INET ? NET_IPV4UDPH_LEN : NET_IPV6UDPH_LEN;
+	size_t len = net_pkt_get_len(pkt) - hdr_len;
+	bool overwrite = net_pkt_is_being_overwritten(pkt);
+	struct net_pkt_cursor backup;
+
+	last_query_msg_len = 0U;
+
+	net_pkt_cursor_backup(pkt, &backup);
+	net_pkt_set_overwrite(pkt, true);
+	net_pkt_cursor_init(pkt);
+
+	if (len <= sizeof(last_query_msg) && net_pkt_skip(pkt, hdr_len) == 0 &&
+	    net_pkt_read(pkt, last_query_msg, len) == 0) {
+		last_query_msg_len = len;
+	}
+
+	net_pkt_cursor_restore(pkt, &backup);
+	net_pkt_set_overwrite(pkt, overwrite);
+}
+
 static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 {
+	struct net_udp_hdr *query_udp;
+
 	if (!pkt->frags) {
 		DBG("No data to send!\n");
 		return -ENODATA;
@@ -307,6 +341,25 @@ static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 
 	send_count++;
 
+	/* Queries are also sent from the work queue running the DNS query
+	 * timeouts, whose stack is small, so record them only for the tests
+	 * that look at them.
+	 */
+	if (record_queries) {
+		query_udp = net_udp_get_hdr(pkt, NULL);
+		if (query_udp != NULL) {
+			last_query_dst_port = net_ntohs(query_udp->dst_port);
+		}
+
+		if (net_pkt_family(pkt) == NET_AF_INET) {
+			last_query_mcast = net_ipv4_is_addr_mcast_raw(NET_IPV4_HDR(pkt)->dst);
+		} else {
+			last_query_mcast = net_ipv6_is_addr_mcast_raw(NET_IPV6_HDR(pkt)->dst);
+		}
+
+		capture_query_msg(pkt);
+	}
+
 	if (cname_test && net_pkt_family(pkt) == NET_AF_INET) {
 		struct net_udp_hdr *udp = net_udp_get_hdr(pkt, NULL);
 
@@ -315,7 +368,7 @@ static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 			cname_ports[cname_queries] = net_ntohs(udp->src_port);
 			if (cname_queries == 0) {
 				cname_build_answer(pkt);
-				k_work_submit(&cname_inject_work);
+				net_work_submit(&cname_inject_work);
 			}
 
 			cname_queries++;
@@ -360,7 +413,7 @@ static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 			ctx = dns_resolve_get_default();
 			slot = get_slot_by_id(ctx, current_dns_id);
 			if (slot >= 0) {
-				k_work_submit(&multi_server_response_work);
+				net_work_submit(&multi_server_response_work);
 			}
 		}
 #else
@@ -404,7 +457,7 @@ return 0;
 
 struct net_if_test net_iface1_data;
 
-static struct dummy_api net_iface_api = {
+static DEVICE_API(dummy, net_iface_api) = {
 	.iface_api.init = net_iface_init,
 	.send = sender_iface,
 };
@@ -1368,9 +1421,7 @@ ZTEST(dns_resolve, test_dns_query_ipv4_timeout_fallback_accepts_late_reply)
 				DNS_TIMEOUT);
 	zassert_equal(ret, 0, "Cannot create IPv4 timeout fallback query");
 
-	k_yield();
-
-	zassert_equal(send_count, 1U, "Expected initial query to first server only");
+	wait_for_send_count(1U);
 
 	wait_for_send_count(2U);
 
@@ -1422,10 +1473,8 @@ ZTEST(dns_resolve, test_dns_query_ipv4_drops_reply_from_unqueried_server)
 				DNS_TIMEOUT);
 	zassert_equal(ret, 0, "Cannot create IPv4 query");
 
-	k_yield();
-
 	/* In sequential mode only the first server has been queried so far. */
-	zassert_equal(send_count, 1U, "Expected initial query to first server only");
+	wait_for_send_count(1U);
 
 	/* A valid-looking reply that arrives on the socket of a server we have
 	 * not queried for this slot must be ignored. Otherwise any open server
@@ -1481,9 +1530,7 @@ ZTEST(dns_resolve, test_dns_query_ipv4_nodata_fallback)
 				DNS_TIMEOUT);
 	zassert_equal(ret, 0, "Cannot create IPv4 fallback query");
 
-	k_yield();
-
-	zassert_equal(send_count, 1U, "Expected initial query to first server only");
+	wait_for_send_count(1U);
 	zassert_true(ctx->servers[0].sock >= 0, "First DNS server socket is invalid");
 
 	inject_empty_dns_response(ctx, 0, current_dns_id, NAME4, DNS_QUERY_TYPE_A);
@@ -1497,6 +1544,96 @@ ZTEST(dns_resolve, test_dns_query_ipv4_nodata_fallback)
 	success_send_count = 0U;
 
 	verify_cancelled();
+}
+
+#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
+#define TEST_QTYPE_MX ((enum dns_query_type)15)
+
+static int fw_count;
+
+static void dns_fw_cb(struct net_buf *dns_data, size_t buf_len, void *user_data)
+{
+	ARG_UNUSED(dns_data);
+	ARG_UNUSED(buf_len);
+	ARG_UNUSED(user_data);
+
+	fw_count++;
+}
+
+static void check_forwarded_only_query(struct dns_resolve_context *ctx, int server,
+				       bool with_answer)
+{
+	struct observed_status observed = { 0 };
+	int ret;
+
+	fw_count = 0;
+	send_count = 0U;
+	k_sem_reset(&wait_data2);
+
+	ret = dns_resolve_name(ctx, NAME4, TEST_QTYPE_MX, &current_dns_id,
+			       dns_result_record_cb, &observed, DNS_TIMEOUT);
+	zassert_equal(ret, 0, "MX query rejected with a forwarding callback (%d)", ret);
+
+	k_yield();
+	zassert_equal(send_count, 1U, "Expected a query to the first server only");
+
+	/* The resolver cannot parse the answer to this type: the forwarded
+	 * reply ends the query, with an answer record or without (NXDOMAIN).
+	 */
+	if (with_answer) {
+		inject_success_dns_response(ctx, server, current_dns_id, NAME4,
+					    TEST_QTYPE_MX);
+	} else {
+		inject_empty_dns_response(ctx, server, current_dns_id, NAME4,
+					  TEST_QTYPE_MX);
+	}
+
+	zassert_equal(fw_count, 1, "Reply not forwarded (%d)", fw_count);
+	zassert_equal(observed.callback_count, 1, "Expected one final status, got %d",
+		      observed.callback_count);
+	zassert_equal(observed.status, DNS_EAI_ALLDONE, "Unexpected final status %d",
+		      observed.status);
+
+	/* The other server is not asked */
+	k_msleep(100);
+	zassert_equal(send_count, 1U, "Query sent to another server (%u)", send_count);
+	zassert_equal(fw_count, 1, "Unexpected forwarded reply after the end");
+
+	verify_cancelled();
+}
+#endif /* CONFIG_DNS_RESOLVER_PACKET_FORWARDING */
+
+ZTEST(dns_resolve, test_dns_query_forwarded_any_type)
+{
+	Z_TEST_SKIP_IFNDEF(CONFIG_DNS_RESOLVER_PACKET_FORWARDING);
+	Z_TEST_SKIP_IFDEF(CONFIG_DNS_RESOLVER_QUERY_ALL_AVAILABLE_SERVERS);
+
+#if defined(CONFIG_DNS_RESOLVER_PACKET_FORWARDING)
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	struct observed_status observed = { 0 };
+	int first_server;
+	int ret;
+
+	first_server = get_active_unicast_server_idx(ctx, 0);
+	zassert_true(first_server >= 0, "Need first active DNS server");
+	zassert_true(get_active_unicast_server_idx(ctx, 1) >= 0,
+		     "Need second active DNS server");
+
+	/* Without a forwarding callback, a type the resolver cannot parse is rejected */
+	ret = dns_resolve_name(ctx, NAME4, TEST_QTYPE_MX, &current_dns_id,
+			       dns_result_record_cb, &observed, DNS_TIMEOUT);
+	zassert_equal(ret, -EINVAL, "MX query accepted without forwarding callback (%d)", ret);
+
+	dns_resolve_enable_packet_forwarding(ctx, dns_fw_cb);
+	timeout_query = false;
+	auto_response = false;
+
+	check_forwarded_only_query(ctx, first_server, true);
+	check_forwarded_only_query(ctx, first_server, false);
+
+	dns_resolve_enable_packet_forwarding(ctx, NULL);
+	auto_response = true;
+#endif /* CONFIG_DNS_RESOLVER_PACKET_FORWARDING */
 }
 
 ZTEST(dns_resolve, test_dns_query_ipv4_timeout_all_servers)
@@ -1566,9 +1703,7 @@ ZTEST(dns_resolve, test_dns_query_ipv4_all_servers_refused)
 				DNS_TIMEOUT);
 	zassert_equal(ret, 0, "Cannot create IPv4 refusal query");
 
-	k_yield();
-
-	zassert_equal(send_count, 1U, "Expected initial query to first server only");
+	wait_for_send_count(1U);
 
 	for (int nth = 0; nth < active_servers; nth++) {
 		int server_idx = get_active_unicast_server_idx(ctx, nth);
@@ -1579,10 +1714,7 @@ ZTEST(dns_resolve, test_dns_query_ipv4_all_servers_refused)
 					    NAME4, DNS_QUERY_TYPE_A);
 
 		if (nth < active_servers - 1) {
-			k_yield();
-			zassert_equal(send_count, nth + 2,
-				      "Expected fallback to server %d after refusal",
-				      nth + 2);
+			wait_for_send_count(nth + 2);
 		}
 	}
 
@@ -1869,6 +2001,7 @@ ZTEST(dns_resolve, test_dns_hostname_resolve_ipv4)
 
 	DBG("Query %s -> address  %s\n", hostname,
 	    net_sprint_ipv4_addr(&net_sin(addrinfos[0].ai_addr)->sin_addr));
+	zsock_freeaddrinfo(addrinfos);
 
 	hostname[strlen(hostname) - 1] = '\0';
 	ret = zsock_getaddrinfo(hostname, NULL, &hints, &addrinfos);
@@ -1894,6 +2027,7 @@ ZTEST(dns_resolve, test_dns_hostname_resolve_ipv6)
 
 	DBG("Query %s -> address  %s\n", hostname,
 	    net_sprint_ipv6_addr(&net_sin6(addrinfos[0].ai_addr)->sin6_addr));
+	zsock_freeaddrinfo(addrinfos);
 
 	hostname[strlen(hostname) - 1] = '\0';
 	ret = zsock_getaddrinfo(hostname, NULL, &hints, &addrinfos);
@@ -1919,6 +2053,7 @@ ZTEST(dns_resolve, test_dns_localhost_resolve_ipv4)
 	zassert_equal(memcmp(&net_sin(addrinfos[0].ai_addr)->sin_addr,
 			     &addr, sizeof(struct net_in_addr)),
 		      0, "not loopback address");
+	zsock_freeaddrinfo(addrinfos);
 }
 
 ZTEST(dns_resolve, test_dns_localhost_resolve_ipv6)
@@ -1940,6 +2075,7 @@ ZTEST(dns_resolve, test_dns_localhost_resolve_ipv6)
 	zassert_equal(memcmp(&net_sin6(addrinfos[0].ai_addr)->sin6_addr,
 			     &addr, sizeof(struct net_in6_addr)),
 		      0, "not loopback address");
+	zsock_freeaddrinfo(addrinfos);
 }
 
 ZTEST(dns_resolve, test_dns_unpack_name)
@@ -2420,12 +2556,8 @@ ZTEST(dns_resolve, test_dns_query_all_servers_ipv4)
 
 	DBG("Multi-server Query id %u\n", current_dns_id);
 
-	k_yield(); /* mandatory so that net_if send func gets to run */
-
 	/* Query must have been sent to every server */
-	zassert_equal(send_count, EXPECTED_SERVER_COUNT,
-		      "Query should be sent to all %d servers, got %u",
-		      EXPECTED_SERVER_COUNT, send_count);
+	wait_for_send_count(EXPECTED_SERVER_COUNT);
 
 	success_server = get_active_unicast_server_idx(ctx, 0);
 	zassert_true(success_server >= 0, "Cannot find active DNS server");
@@ -2475,12 +2607,8 @@ ZTEST(dns_resolve, test_dns_query_all_servers_ipv6)
 
 	DBG("Multi-server Query id %u\n", current_dns_id);
 
-	k_yield(); /* mandatory so that net_if send func gets to run */
-
 	/* Query must have been sent to every server */
-	zassert_equal(send_count, EXPECTED_SERVER_COUNT,
-		      "Query should be sent to all %d servers, got %u",
-		      EXPECTED_SERVER_COUNT, send_count);
+	wait_for_send_count(EXPECTED_SERVER_COUNT);
 
 	success_server = get_active_server_idx(ctx, 0);
 	zassert_true(success_server >= 0, "Cannot find active DNS server");
@@ -2528,11 +2656,7 @@ ZTEST(dns_resolve, test_dns_query_all_servers_mixed_failures_ipv4)
 				DNS_TIMEOUT);
 	zassert_equal(ret, 0, "Cannot create IPv4 query");
 
-	k_yield();
-
-	zassert_equal(send_count, EXPECTED_SERVER_COUNT,
-		      "Query should be sent to all %d servers, got %u",
-		      EXPECTED_SERVER_COUNT, send_count);
+	wait_for_send_count(EXPECTED_SERVER_COUNT);
 
 	first_server = get_active_server_idx(ctx, 0);
 	second_server = get_active_server_idx(ctx, 1);
@@ -2583,11 +2707,7 @@ ZTEST(dns_resolve, test_dns_query_all_servers_all_fail_ipv4)
 				DNS_TIMEOUT);
 	zassert_equal(ret, 0, "Cannot create IPv4 query");
 
-	k_yield();
-
-	zassert_equal(send_count, EXPECTED_SERVER_COUNT,
-		      "Query should be sent to all %d servers, got %u",
-		      EXPECTED_SERVER_COUNT, send_count);
+	wait_for_send_count(EXPECTED_SERVER_COUNT);
 
 	ARRAY_FOR_EACH(ctx->servers, i) {
 		if (ctx->servers[i].sock < 0) {
@@ -2649,11 +2769,7 @@ ZTEST(dns_resolve, test_dns_query_all_servers_drops_reply_from_unqueried_server)
 				DNS_TIMEOUT);
 	zassert_equal(ret, 0, "Cannot create IPv4 query");
 
-	k_yield();
-
-	zassert_equal(send_count, active - 1,
-		      "Query-all should skip the disabled server, got %u sends",
-		      send_count);
+	wait_for_send_count(active - 1);
 
 	/* A valid-looking reply that arrives on the server we did not query
 	 * must be dropped even in query-all mode.
@@ -2774,11 +2890,7 @@ ZTEST(dns_resolve, test_dns_query_all_servers_llmnr_enabled_dns_fanout)
 				DNS_TIMEOUT);
 	zassert_equal(ret, 0, "Cannot create DNS query");
 
-	k_yield();
-
-	zassert_equal(send_count, EXPECTED_SERVER_COUNT,
-		      "Normal DNS query should fan out to %d configured servers, got %u",
-		      EXPECTED_SERVER_COUNT, send_count);
+	wait_for_send_count(EXPECTED_SERVER_COUNT);
 
 	success_server = get_active_server_idx(ctx, 0);
 	zassert_true(success_server >= 0, "Cannot find active DNS server");
@@ -2793,14 +2905,17 @@ ZTEST(dns_resolve, test_dns_query_all_servers_llmnr_enabled_dns_fanout)
 
 #endif /* CONFIG_DNS_RESOLVER_QUERY_ALL_AVAILABLE_SERVERS */
 
-/* Renewing a server's source port while a reply from that server waits to
- * be dispatched must not deadlock. The dispatch holds the dispatcher's lock
- * and waits for the resolver lock, which the thread renewing the port holds,
- * so the renewal must not wait for the dispatch.
+/* A lookup started while a reply from its server waits to be dispatched must
+ * not deadlock. The dispatch holds the dispatcher's lock and waits for the
+ * resolver lock, which the thread starting the lookup holds. The lookup's
+ * first send is deferred to the work queue, which takes the resolver lock once
+ * the dispatch is over, so nothing waits on the dispatch and the query leaves
+ * from a renewed port like any other.
  */
 static K_THREAD_STACK_DEFINE(renew_stack, 2048);
 static struct k_thread renew_thread;
 static volatile int renew_ret;
+static uint16_t renew_dns_id;
 
 static void renew_inject_reply(const struct net_in_addr *from, uint16_t to_port)
 {
@@ -2835,7 +2950,6 @@ static void renew_worker(void *p1, void *p2, void *p3)
 	struct dns_resolve_context *ctx = p1;
 	struct dns_server_info *server = p2;
 	struct net_sockaddr *local = net_sad(&server->dispatcher.local_addr_storage);
-	uint16_t dns_id = 0U;
 
 	ARG_UNUSED(p3);
 
@@ -2849,14 +2963,10 @@ static void renew_worker(void *p1, void *p2, void *p3)
 	 */
 	k_msleep(100);
 
-	renew_ret = dns_get_addr_info(NAME4, DNS_QUERY_TYPE_A, &dns_id, dns_result_cb_dummy,
+	renew_ret = dns_get_addr_info(NAME4, DNS_QUERY_TYPE_A, &renew_dns_id, dns_result_cb_dummy,
 				      NULL, DNS_TIMEOUT);
 
 	k_mutex_unlock(&ctx->lock);
-
-	if (renew_ret == 0) {
-		(void)dns_cancel_addr_info(dns_id);
-	}
 }
 
 ZTEST(dns_resolve, test_dns_source_port_renewal_during_dispatch)
@@ -2893,15 +3003,24 @@ ZTEST(dns_resolve, test_dns_source_port_renewal_during_dispatch)
 			renew_worker, ctx, server, NULL, K_PRIO_PREEMPT(8), 0, K_NO_WAIT);
 
 	zassert_ok(k_thread_join(&renew_thread, K_SECONDS(3)),
-		   "renewing the source port during a dispatch deadlocked");
-	/* Let the dispatch that was waiting finish */
-	k_msleep(50);
+		   "starting a lookup during a dispatch deadlocked");
+
+	/* Let the dispatch that was waiting finish and the deferred send go out */
+	for (int i = 0; i < 20 && query_src_port == 0U; i++) {
+		k_msleep(50);
+	}
+
+	if (renew_ret == 0) {
+		(void)dns_cancel_addr_info(renew_dns_id);
+	}
 
 	zassert_false(test_failed, "could not deliver the reply");
-	zassert_ok(renew_ret, "the query was not sent (%d)", renew_ret);
-	zassert_equal(query_src_port, old_port,
-		      "the query left from port %u; the port should have been kept (%u)",
-		      query_src_port, old_port);
+	zassert_ok(renew_ret, "the lookup was not accepted (%d)", renew_ret);
+	zassert_not_equal(query_src_port, 0U, "the query was not sent");
+	zassert_not_equal(query_src_port, old_port,
+			  "the query left from port %u, the dispatch's; sent after it, the port "
+			  "should have been renewed",
+			  query_src_port);
 }
 
 /* Regression tests for the poll slots the resolver keeps in ctx->fds.
@@ -3131,4 +3250,187 @@ ZTEST(dns_resolve, test_dns_poll_slot_free_for_new_server)
 	(void)dns_resolve_close(&test_ctx);
 }
 
-ZTEST_SUITE(dns_resolve, NULL, test_init, NULL, NULL, NULL);
+struct query_capture {
+	uint8_t msg[sizeof(last_query_msg)];
+	size_t len;
+	uint16_t hash;
+};
+
+/* Start a query for name, check that it went to the multicast group on
+ * expected_port, store the message sent and the hash the resolver matches
+ * replies against, then cancel the query
+ */
+static void check_query_route(const char *name, uint16_t expected_port,
+			      struct query_capture *capture)
+{
+	struct dns_resolve_context *ctx = dns_resolve_get_default();
+	int64_t end = k_uptime_get() + DNS_TIMEOUT;
+	uint16_t dns_id;
+	int slot;
+	int ret;
+
+	timeout_query = true;
+	send_count = 0U;
+	last_query_dst_port = 0U;
+	last_query_mcast = false;
+	last_query_msg_len = 0U;
+	record_queries = true;
+
+	ret = dns_get_addr_info(name, DNS_QUERY_TYPE_A, &dns_id, dns_result_cb_timeout,
+				INT_TO_POINTER(DNS_EAI_CANCELED), DNS_TIMEOUT);
+	zassert_equal(ret, 0, "Cannot create query for %s (%d)", name, ret);
+
+	while (send_count == 0U && k_uptime_get() < end) {
+		k_msleep(THREAD_SLEEP);
+	}
+
+	record_queries = false;
+
+	zexpect_equal(last_query_dst_port, expected_port, "%s was sent to port %u, expected %u",
+		      name, last_query_dst_port, expected_port);
+	zexpect_true(last_query_mcast, "%s was sent to a unicast server", name);
+	zexpect_true(last_query_msg_len > DNS_MSG_HEADER_SIZE, "No query captured for %s", name);
+
+	if (expected_port == 5353U) {
+		/* RFC 6762 ch. 18.1 */
+		zexpect_equal(dns_id, 0U, "mDNS query for %s has id %u", name, dns_id);
+	}
+
+	/* The id is random for LLMNR, so it is left out of the comparison */
+	memcpy(capture->msg, last_query_msg, last_query_msg_len);
+	capture->len = last_query_msg_len;
+	capture->msg[0] = 0U;
+	capture->msg[1] = 0U;
+
+	slot = get_slot_by_id(ctx, dns_id);
+	zassert_true(slot >= 0, "No pending query for %s", name);
+	capture->hash = ctx->queries[slot].query_hash;
+
+	ret = dns_cancel_addr_info(dns_id);
+	zassert_equal(ret, 0, "Cannot cancel query for %s", name);
+	zassert_equal(k_sem_take(&wait_data, WAIT_TIME), 0, "No callback for %s", name);
+
+	verify_cancelled();
+}
+
+/* The absolute and relative forms of a name are the same name, so their
+ * queries must be identical on the wire and match the same replies.
+ */
+static void check_same_query(const struct query_capture *relative,
+			     const struct query_capture *absolute)
+{
+	zexpect_equal(absolute->len, relative->len, "Absolute query is %zu bytes, relative %zu",
+		      absolute->len, relative->len);
+	zexpect_mem_equal(absolute->msg, relative->msg, MIN(absolute->len, relative->len),
+			  "Absolute and relative queries differ");
+	zexpect_equal(absolute->hash, relative->hash, "Query hashes differ: 0x%04x and 0x%04x",
+		      absolute->hash, relative->hash);
+}
+
+ZTEST(dns_resolve, test_dns_query_mdns_absolute_name)
+{
+	static struct query_capture relative, absolute;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_MDNS_RESOLVER);
+
+	/* RFC 6762 ch. 3: a query for a name ending with ".local." goes to mDNS */
+	check_query_route(NAME_MDNS, 5353U, &relative);
+	check_query_route(NAME_MDNS ".", 5353U, &absolute);
+	check_same_query(&relative, &absolute);
+}
+
+ZTEST(dns_resolve, test_dns_query_llmnr_absolute_name)
+{
+	static struct query_capture relative, absolute;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_LLMNR_RESOLVER);
+
+	/* RFC 4795 ch. 3: LLMNR is used for single-label names */
+	check_query_route(NAME_LLMNR, 5355U, &relative);
+	check_query_route(NAME_LLMNR ".", 5355U, &absolute);
+	check_same_query(&relative, &absolute);
+}
+
+/* A multicast DNS server is not asked for an ordinary name, so a context with
+ * only that server has no server for NAME4: the lookup is refused at once,
+ * with no callback and no slot kept.
+ */
+ZTEST(dns_resolve, test_dns_query_no_eligible_server)
+{
+	static const char *const servers[] = {"224.0.0.251:5353", NULL};
+	uint16_t dns_id = 1U;
+	int ret;
+
+	if (test_ctx.state == DNS_RESOLVE_CONTEXT_ACTIVE) {
+		(void)dns_resolve_close(&test_ctx);
+	}
+
+	ret = dns_resolve_init_with_svc(&test_ctx, (const char **)servers, NULL, &test_resolve_svc,
+					0, NULL);
+	zassert_equal(ret, 0, "Cannot init test resolver context (%d)", ret);
+
+	ret = dns_resolve_name(&test_ctx, NAME4, DNS_QUERY_TYPE_A, &dns_id, dns_result_cb_timeout,
+			       INT_TO_POINTER(DNS_EAI_CANCELED), DNS_TIMEOUT);
+	zassert_equal(ret, -ENOENT, "A name no server takes was accepted (%d)", ret);
+	zassert_equal(dns_id, 0U, "A refused lookup was given id %u", dns_id);
+	zassert_is_null(test_ctx.queries[0].cb, "The slot of a refused lookup was kept");
+
+	k_msleep(THREAD_SLEEP);
+	zassert_equal(k_sem_take(&wait_data, K_NO_WAIT), -EBUSY, "A refused lookup called back");
+
+	ret = dns_resolve_close(&test_ctx);
+	zassert_equal(ret, 0, "Cannot close test resolver context (%d)", ret);
+}
+
+/* The first query is sent from the work queue, after dns_get_addr_info() has
+ * returned: the name is packed from the resolver's own copy, so the caller
+ * may reuse its buffer as soon as the call returns.
+ */
+ZTEST(dns_resolve, test_dns_query_name_copied)
+{
+	/* NAME4 as the labels of a question */
+	static const uint8_t qname[] = "\0014\006zephyr\004test";
+	int64_t end = k_uptime_get() + DNS_TIMEOUT;
+	char name[] = NAME4;
+	uint16_t dns_id;
+	int ret;
+
+	timeout_query = true;
+	send_count = 0U;
+	last_query_msg_len = 0U;
+	record_queries = true;
+
+	ret = dns_get_addr_info(name, DNS_QUERY_TYPE_A, &dns_id, dns_result_cb_timeout,
+				INT_TO_POINTER(DNS_EAI_CANCELED), DNS_TIMEOUT);
+	zassert_equal(ret, 0, "Cannot create query (%d)", ret);
+
+	memset(name, 'x', strlen(name));
+
+	while (send_count == 0U && k_uptime_get() < end) {
+		k_msleep(THREAD_SLEEP);
+	}
+
+	record_queries = false;
+
+	zassert_true(last_query_msg_len >=
+			     DNS_MSG_HEADER_SIZE + sizeof(qname) + DNS_QTYPE_LEN + DNS_QCLASS_LEN,
+		     "No query captured (%zu bytes)", last_query_msg_len);
+	zassert_mem_equal(&last_query_msg[DNS_MSG_HEADER_SIZE], qname, sizeof(qname),
+			  "The query does not carry the name as it was given");
+
+	ret = dns_cancel_addr_info(dns_id);
+	zassert_equal(ret, 0, "Cannot cancel query (%d)", ret);
+	zassert_equal(k_sem_take(&wait_data, WAIT_TIME), 0, "No callback for the cancelled query");
+
+	verify_cancelled();
+}
+
+static void test_before(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	k_sem_reset(&wait_data);
+	k_sem_reset(&wait_data2);
+}
+
+ZTEST_SUITE(dns_resolve, NULL, test_init, test_before, NULL, NULL);

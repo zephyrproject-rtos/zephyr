@@ -34,9 +34,9 @@ struct ctx_pkt_slab_info {
 	bool pkt_source_found;
 };
 
+#if defined(CONFIG_NET_CONTEXT_NET_PKT_POOL)
 static void check_context_pool(struct net_context *context, void *user_data)
 {
-#if defined(CONFIG_NET_CONTEXT_NET_PKT_POOL)
 	if (!net_context_is_used(context)) {
 		return;
 	}
@@ -49,8 +49,8 @@ static void check_context_pool(struct net_context *context, void *user_data)
 			info->pkt_source_found = true;
 		}
 	}
-#endif /* CONFIG_NET_CONTEXT_NET_PKT_POOL */
 }
+#endif /* CONFIG_NET_CONTEXT_NET_PKT_POOL */
 
 static bool is_pkt_ptr_valid(const void *ptr)
 {
@@ -62,7 +62,8 @@ static bool is_pkt_ptr_valid(const void *ptr)
 		return true;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_CONTEXT_NET_PKT_POOL)) {
+#if defined(CONFIG_NET_CONTEXT_NET_PKT_POOL)
+	{
 		struct ctx_pkt_slab_info info;
 
 		info.ptr = ptr;
@@ -74,28 +75,23 @@ static bool is_pkt_ptr_valid(const void *ptr)
 			return true;
 		}
 	}
+#endif /* CONFIG_NET_CONTEXT_NET_PKT_POOL */
 
 	return false;
 }
 
+BUILD_ASSERT(sizeof(unsigned long) == sizeof(uintptr_t),
+	     "unsigned long must hold a pointer");
+
 static struct net_pkt *get_net_pkt(const char *ptr_str)
 {
-	uint8_t buf[sizeof(intptr_t)];
-	intptr_t ptr = 0;
-	size_t len;
-	int i;
+	unsigned long ptr;
+	int err = 0;
 
-	if (ptr_str[0] == '0' && ptr_str[1] == 'x') {
-		ptr_str += 2;
-	}
-
-	len = hex2bin(ptr_str, strlen(ptr_str), buf, sizeof(buf));
-	if (!len) {
+	/* strtoul() takes an optional "0x" prefix with base 16. */
+	ptr = shell_strtoul(ptr_str, 16, &err);
+	if (err != 0 || ptr == 0) {
 		return NULL;
-	}
-
-	for (i = len - 1; i >= 0; i--) {
-		ptr |= buf[i] << 8 * (len - 1 - i);
 	}
 
 	return (struct net_pkt *)ptr;
@@ -170,13 +166,6 @@ static int cmd_net_pkt(const struct shell *sh, size_t argc, char *argv[])
 	return 0;
 }
 
-SHELL_STATIC_SUBCMD_SET_CREATE(net_cmd_pkt,
-	SHELL_CMD(--help, NULL,
-		  SHELL_HELP("Print information about given net_pkt", "<ptr in hex>"),
-		  cmd_net_pkt),
-	SHELL_SUBCMD_SET_END
-);
-
-SHELL_SUBCMD_ADD((net), pkt, &net_cmd_pkt,
-		 "net_pkt information.",
+SHELL_SUBCMD_ADD((net), pkt, NULL,
+		 SHELL_HELP("Print information about given net_pkt", "<ptr in hex>"),
 		 cmd_net_pkt, 2, 0);

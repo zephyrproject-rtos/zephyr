@@ -11,8 +11,10 @@ toolchain:
   - zephyr
   - gnuarmemb
 supported:
+  - adc
   - uart
   - i2c
+  - gpio
   - mbox
   - rtc
   - input

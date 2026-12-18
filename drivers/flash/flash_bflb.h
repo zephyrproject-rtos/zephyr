@@ -54,6 +54,26 @@ enum flash_bflb_bus_mode {
 	BUS_QIO = 4,
 };
 
+enum flash_bflb_sf_wrap_mode {
+	FLASH_BFLB_SF_WRAP_MODE_BYPASS = 0,
+	FLASH_BFLB_SF_WRAP_MODE_HANDLE = 1,
+	FLASH_BFLB_SF_WRAP_MODE_BYPASS_SPLIT = 2,
+	FLASH_BFLB_SF_WRAP_MODE_HANDLE_SPLIT = 3,
+};
+
+enum flash_bflb_sf_wrap_length {
+	FLASH_BFLB_SF_WRAP_LENGTH_8 = 0,
+	FLASH_BFLB_SF_WRAP_LENGTH_16 = 1,
+	FLASH_BFLB_SF_WRAP_LENGTH_32 = 2,
+	FLASH_BFLB_SF_WRAP_LENGTH_64 = 3,
+	FLASH_BFLB_SF_WRAP_LENGTH_128 = 4,
+	FLASH_BFLB_SF_WRAP_LENGTH_256 = 5,
+	FLASH_BFLB_SF_WRAP_LENGTH_512 = 6,
+	FLASH_BFLB_SF_WRAP_LENGTH_1024 = 7,
+	FLASH_BFLB_SF_WRAP_LENGTH_2048 = 8,
+	FLASH_BFLB_SF_WRAP_LENGTH_4096 = 9,
+};
+
 /* Raw flash configuration data structure */
 struct bflb_header_flash_cfg {
 	/* Serial flash interface mode,
@@ -289,6 +309,7 @@ struct flash_bflb_device_registers {
 	uint8_t busy_index;
 	uint8_t busy_bit;
 	uint8_t busy_read_len;
+	uint8_t busy_bit_value;
 };
 
 struct flash_bflb_pad_cfg {
@@ -297,6 +318,8 @@ struct flash_bflb_pad_cfg {
 	uint8_t             read_delay;
 	bool                clock_invert;
 	bool                rx_clock_invert;
+	uint8_t             manual_read_delay;
+	bool                manual_rx_clock_invert;
 	uint8_t             dod;
 	uint8_t             did;
 	uint8_t             csd;
@@ -309,6 +332,8 @@ struct flash_bflb_device_cfg {
 	uint8_t                            auto_spi_mode;
 	uint8_t                            manual_spi_mode;
 	bool                               use_qpi;
+	enum flash_bflb_sf_wrap_mode       wrap_mode;
+	enum flash_bflb_sf_wrap_length     wrap_length;
 	struct flash_bflb_device_commands  cmd;
 	struct flash_bflb_device_registers reg;
 	struct flash_bflb_pad_cfg          pad;
@@ -319,6 +344,8 @@ struct flash_bflb_device_cfg {
 	uint8_t                            jedec_id[3];
 	uint32_t                          *init_seq;
 	size_t                             init_seq_len;
+	uint32_t                          *init_seq_delays;
+	size_t                             init_seq_delays_len;
 	uint8_t                           *quirk_bytes_write;
 	size_t                             quirk_bytes_write_len;
 	uint8_t                           *quirk_bytes_read;

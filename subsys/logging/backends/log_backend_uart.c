@@ -38,11 +38,6 @@ struct lbu_cb_ctx {
 	COND_CODE_1(DT_HAS_CHOSEN(zephyr_log_uart), (ctx->uart_dev),                               \
 		    (DEVICE_DT_GET(DT_CHOSEN(zephyr_console))))
 
-/* Fixed size to avoid auto-added trailing '\0'.
- * Used if CONFIG_LOG_BACKEND_UART_OUTPUT_DICTIONARY_HEX.
- */
-static const char LOG_HEX_SEP[10] = "##ZLOGV1##";
-
 static void uart_callback(const struct device *dev,
 			  struct uart_event *evt,
 			  void *user_data)
@@ -86,7 +81,8 @@ static int char_out(uint8_t *data, size_t length, void *ctx)
 	struct lbu_data *lb_data = cb_ctx->data;
 	const struct device *uart_dev = LBU_UART_DEV(cb_ctx);
 
-	if (pm_device_runtime_get(uart_dev) < 0) {
+	if (!IS_ENABLED(CONFIG_LOG_PROCESS_THREAD) &&
+	    (pm_device_runtime_get(uart_dev) < 0)) {
 		/* Enabling the UART instance has failed but this
 		 * function MUST return the number of bytes consumed.
 		 */
@@ -114,11 +110,13 @@ static int char_out(uint8_t *data, size_t length, void *ctx)
 
 	(void)err;
 cleanup:
-	/* Use async put to avoid useless device suspension/resumption
-	 * when tranmiting chain of chars.
-	 * As errors cannot be returned, ignore the return value
-	 */
-	(void)pm_device_runtime_put_async(uart_dev, K_MSEC(1));
+	if (!IS_ENABLED(CONFIG_LOG_PROCESS_THREAD)) {
+		/* Use async put to avoid useless device suspension/resumption
+		 * when tranmiting chain of chars.
+		 * As errors cannot be returned, ignore the return value
+		 */
+		(void)pm_device_runtime_put_async(uart_dev, K_MSEC(1));
+	}
 
 	return length;
 }
@@ -154,17 +152,21 @@ static void log_backend_uart_init(struct log_backend const *const backend)
 
 	log_output_ctx_set(ctx->output, (void *)ctx);
 
+	/* Print a separator so the output can be fed into log parser directly. This is useful when
+	 * capturing from UART directly where there might be other output (e.g. bootloader).
+	 */
 	if (IS_ENABLED(CONFIG_LOG_BACKEND_UART_OUTPUT_DICTIONARY_HEX)) {
-		/* Print a separator so the output can be fed into
-		 * log parser directly. This is useful when capturing
-		 * from UART directly where there might be other output
-		 * (e.g. bootloader).
-		 */
-		for (int i = 0; i < sizeof(LOG_HEX_SEP); i++) {
-			uart_poll_out(uart_dev, LOG_HEX_SEP[i]);
-		}
+		static const char hex_sep[LOG_DICT_SEP_LEN] = LOG_DICT_HEX_SEP;
 
-		return;
+		for (int i = 0; i < sizeof(hex_sep); i++) {
+			uart_poll_out(uart_dev, hex_sep[i]);
+		}
+	} else if (IS_ENABLED(CONFIG_LOG_BACKEND_UART_OUTPUT_DICTIONARY_BIN)) {
+		static const uint8_t init_msg[] = LOG_DICT_BIN_SEP;
+
+		for (int i = 0; i < sizeof(init_msg); i++) {
+			uart_poll_out(uart_dev, init_msg[i]);
+		}
 	}
 
 	if (IS_ENABLED(CONFIG_LOG_BACKEND_UART_ASYNC)) {
@@ -217,12 +219,36 @@ static void dropped(const struct log_backend *const backend, uint32_t cnt)
 	}
 }
 
+static void notify(const struct log_backend *const backend,
+		   enum log_backend_evt event,
+		   union log_backend_evt_arg *arg)
+{
+	const struct lbu_cb_ctx *ctx = backend->cb->ctx;
+	const struct device *uart_dev = LBU_UART_DEV(ctx);
+
+	ARG_UNUSED(ctx);
+	ARG_UNUSED(arg);
+
+	switch (event) {
+	case LOG_BACKEND_EVT_PROCESS_THREAD_START:
+		(void)pm_device_runtime_get(uart_dev);
+		break;
+	case LOG_BACKEND_EVT_PROCESS_THREAD_DONE:
+		(void)pm_device_runtime_put(uart_dev);
+		break;
+	default:
+		break;
+	}
+}
+
 const struct log_backend_api log_backend_uart_api = {
 	.process = process,
 	.panic = panic,
 	.init = log_backend_uart_init,
 	.dropped = IS_ENABLED(CONFIG_LOG_MODE_IMMEDIATE) ? NULL : dropped,
 	.format_set = format_set,
+	.notify = (IS_ENABLED(CONFIG_LOG_PROCESS_THREAD) &&
+		   IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)) ? notify : NULL,
 };
 
 #if defined(CONFIG_LOG_BACKEND_UART_ASYNC) && defined(CONFIG_SOC_FAMILY_STM32) &&                  \

@@ -34,6 +34,16 @@ Supported Features
 
 .. zephyr:board-supported-hw::
 
+
+Known issues
+************
+
+- The LPSPI1_SIN line is forced low by the combined action of U30 and U12C.
+  To prevent this condition when accessing the NOR flash, you must first disable
+  U30. On a Rev A board, this is done by shorting JP6; on a Rev B board, you
+  remove the jumper from JP23. Disabling U30 releases the LPSPI1_SIN signal,
+  allowing normal flash operation.
+
 Fetch Binary Blobs
 ******************
 
@@ -112,13 +122,13 @@ Openthread applications
    :zephyr-app: samples/net/sockets/echo_server
    :board: frdm_mcxw70
    :goals: build
-   :gen-args: -DEXTRA_CONF_FILE=overlay-ot.conf
+   :gen-args: -DEXTRA_CONF_FILE=ot.conf
 
 .. zephyr-app-commands::
    :zephyr-app: samples/net/sockets/echo_client
    :board: frdm_mcxw70
    :goals: build
-   :gen-args: -DEXTRA_CONF_FILE=overlay-ot.conf
+   :gen-args: -DEXTRA_CONF_FILE=ot.conf
 
 Application Flashing
 ====================

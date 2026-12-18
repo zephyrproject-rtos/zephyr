@@ -1,0 +1,22 @@
+# Copyright (c) 2026 Siemens AG
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  drivers.relay.build:
+    build_only: true
+    min_ram: 32
+    tags:
+      - drivers
+      - relay
+    integration_platforms:
+      - native_sim
+      - qemu_x86
+  drivers.relay.build.mikroe_relay_2_click:
+    build_only: true
+    tags:
+      - drivers
+      - relay
+      - shield
+    platform_allow:
+      - ek_ra8m1
+    extra_args: SHIELD=mikroe_relay_2_click

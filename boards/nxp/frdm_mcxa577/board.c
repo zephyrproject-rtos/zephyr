@@ -5,12 +5,13 @@
 #include <zephyr/init.h>
 #include <zephyr/device.h>
 #include <zephyr/dt-bindings/clock/mcux_lpc_syscon_clock.h>
+#include <flash_clock_setup.h>
 #include <fsl_clock.h>
 #include <fsl_spc.h>
 #include <soc.h>
-#if defined(CONFIG_UDC_NXP_EHCI)
-#define SCG_TRIM_UNLOCK_KEY     0x5a5a0001U
-#define BOARD_XTAL_FREQ_HZ      24000000U
+#if defined(CONFIG_UDC_NXP_EHCI) || defined(CONFIG_UHC_NXP_EHCI)
+#define SCG_TRIM_UNLOCK_KEY 0x5a5a0001U
+#define BOARD_XTAL_FREQ_HZ  24000000U
 #endif
 
 /* Core clock frequency: 200MHz from PLL */
@@ -47,6 +48,11 @@ void board_early_init_hook(void)
 	CLOCK_SetupExtClocking(24000000U);       /*!< Enable OSC with 24000000 HZ */
 	CLOCK_SetSysOscMonitorMode(
 		kSCG_SysOscMonitorDisable); /* System OSC Clock Monitor is disabled */
+
+	if (IS_ENABLED(CONFIG_FLASH_MCUX_FLEXSPI_XIP)) {
+		/* Reconfiguring PLL1 would stop the ROM's FlexSPI clock. */
+		flexspi_select_clock(kFRO_HF_to_FLEXSPI);
+	}
 
 	/*!< Set up PLL1 */
 	const pll_setup_t pll1Setup = {.pllctrl = SCG_SPLLCTRL_SOURCE(0U) | SCG_SPLLCTRL_SELI(53U) |
@@ -278,7 +284,7 @@ void board_early_init_hook(void)
 	CLOCK_AttachClk(kPll1ClkDiv_to_CTIMER4);
 #endif
 
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(os_timer))
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(ostimer0))
 	CLOCK_AttachClk(kCLK_1M_to_OSTIMER);
 #endif
 
@@ -351,8 +357,12 @@ void board_early_init_hook(void)
 	/* Connect ENET to internal TENBASET_PHY0 */
 	SYSCON->ENET_CTRL = SYSCON_ENET_CTRL_PHY_SEL(1) | SYSCON_ENET_CTRL_PHY_INTF(0);
 #else
-	/* Connect ENET to external PHY over RMII */
-	SYSCON->ENET_CTRL = SYSCON_ENET_CTRL_PHY_SEL(0) | SYSCON_ENET_CTRL_PHY_INTF(1);
+	/*
+	 * Connect ENET to external PHY over MII (Rev B pilot board).
+	 * PHY_INTF: 0 = MII, 1 = RMII. MII avoids ERR053383, under which
+	 * ENET can intermittently fail to receive in RMII mode.
+	 */
+	SYSCON->ENET_CTRL = SYSCON_ENET_CTRL_PHY_SEL(0) | SYSCON_ENET_CTRL_PHY_INTF(0);
 #endif
 #endif
 
@@ -363,11 +373,16 @@ void board_early_init_hook(void)
 #endif
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(flexspi))
-	/* FRO_HF (192 MHz) / 4 = 48 MHz FlexSPI root clock */
-	CLOCK_SetClockDiv(kCLOCK_DivFLEXSPI0, 4U);
-	CLOCK_AttachClk(kFRO_HF_to_FLEXSPI);
-	CLOCK_EnableClock(kCLOCK_GateFLEXSPI0);
-	RESET_ReleasePeripheralReset(kFLEXSPI0_RST_SHIFT_RSTn);
+	if (IS_ENABLED(CONFIG_FLASH_MCUX_FLEXSPI_XIP)) {
+		/* PLL1 is stable; restore it without resetting FlexSPI or changing the divider. */
+		flexspi_select_clock(kPll1Clk_to_FLEXSPI);
+	} else {
+		/* FRO_HF (192 MHz) / 4 = 48 MHz FlexSPI root clock */
+		CLOCK_SetClockDiv(kCLOCK_DivFLEXSPI0, 4U);
+		CLOCK_AttachClk(kFRO_HF_to_FLEXSPI);
+		CLOCK_EnableClock(kCLOCK_GateFLEXSPI0);
+		RESET_ReleasePeripheralReset(kFLEXSPI0_RST_SHIFT_RSTn);
+	}
 #endif
 
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(flexio0))
@@ -401,7 +416,8 @@ void board_early_init_hook(void)
 	CLOCK_EnableClock(kCLOCK_GateTSI0);
 #endif
 
-#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(usb0)) && defined(CONFIG_UDC_NXP_EHCI)
+#if ((DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(usb0)) && defined(CONFIG_UDC_NXP_EHCI)) ||              \
+	(DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(usbh0)) && defined(CONFIG_UHC_NXP_EHCI)))
 	/* Voltage delay for USB LDO ramp-up */
 	SPC0->ACTIVE_VDELAY = 0x0500;
 	SPC0->ACTIVE_CFG |= SPC_ACTIVE_CFG_CORELDO_VDD_DS_MASK;

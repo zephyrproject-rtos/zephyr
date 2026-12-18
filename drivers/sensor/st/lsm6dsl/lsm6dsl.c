@@ -338,6 +338,10 @@ static int lsm6dsl_sample_fetch_accel(const struct device *dev)
 	data->accel_sample_z = (int16_t)((uint16_t)(buf[4]) |
 				((uint16_t)(buf[5]) << 8));
 
+#if defined(CONFIG_LSM6DSL_TRIGGER)
+	atomic_set_bit(&data->data_ready_read, LSM6DSL_SHIFT_INT1_CTRL_DRDY_XL);
+#endif
+
 	return 0;
 }
 
@@ -358,6 +362,10 @@ static int lsm6dsl_sample_fetch_gyro(const struct device *dev)
 				((uint16_t)(buf[3]) << 8));
 	data->gyro_sample_z = (int16_t)((uint16_t)(buf[4]) |
 				((uint16_t)(buf[5]) << 8));
+
+#if defined(CONFIG_LSM6DSL_TRIGGER)
+	atomic_set_bit(&data->data_ready_read, LSM6DSL_SHIFT_INT1_CTRL_DRDY_G);
+#endif
 
 	return 0;
 }

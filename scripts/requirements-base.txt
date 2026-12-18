@@ -4,7 +4,7 @@
 # part of the recommended workflow
 
 # used by various build scripts
-pyelftools>=0.29
+pyelftools>=0.32
 
 # used by dts generation to parse binding YAMLs, also used by
 # twister to parse YAMLs, by west, zephyr_module,...
@@ -24,7 +24,7 @@ pyserial
 requests>=2.33.0
 semver
 tqdm>=4.67.1
-reuse>=6.0.0
+reuse>=6.3.0
 spdx-python-model>=0.0.5
 
 # for ram/rom reports

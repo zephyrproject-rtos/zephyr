@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Microchip Technology Inc.
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Microchip Technology Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -7,15 +7,20 @@
 /dts-v1/;
 #include <microchip/pic32c/pic32ck_sg_gc/pic32ck_sg01/pic32ck2051sg01144.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
+#include "pic32ck_sg01_cult-pinctrl.dtsi"
+#include <zephyr/dt-bindings/i2c/i2c.h>
 
 / {
-	model = "PIC32CK SG01 Curiosity Ultra";
 	compatible = "microchip,pic32ck_sg01_cult";
+	model = "PIC32CK SG01 Curiosity Ultra";
 
 	chosen {
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash1;
 		zephyr,code-partition = &code_partition;
+		zephyr,console = &sercom5;
+		zephyr,shell-uart = &sercom5;
+		zephyr,romstart = &boot_partition;
 	};
 
 	aliases {
@@ -23,6 +28,9 @@
 		led1 = &led1;
 		sw0 = &button0;
 		sw1 = &button1;
+		spi0 = &sercom2;
+		i2c0 = &sercom4;
+		eeprom-0 = &at24_eeprom;
 	};
 
 	leds {
@@ -58,34 +66,35 @@
 
 &flash0 {
 	partitions {
+		ranges;
 		#address-cells = <1>;
 		#size-cells = <1>;
-		ranges;
 
 		boot_partition: partition@0 {
-			label = "boot_flash";
-			compatible = "zephyr,mapped-partition";
+			compatible = "zephyr,memory-region", "zephyr,mapped-partition";
 			reg = <0x0 DT_SIZE_K(128)>;
+			label = "boot_flash";
+			zephyr,memory-region = "BOOT_FLASH";
 		};
 	};
 };
 
 &flash1 {
 	partitions {
+		ranges;
 		#address-cells = <1>;
 		#size-cells = <1>;
-		ranges;
 
 		code_partition: partition@0 {
-			label = "program_flash";
 			compatible = "zephyr,mapped-partition";
 			reg = <0x0 DT_SIZE_K(2032)>;
+			label = "program_flash";
 		};
 
 		storage_partition: partition@1fc000 {
-			label = "storage";
 			compatible = "zephyr,mapped-partition";
 			reg = <0x1fc000 DT_SIZE_K(16)>;
+			label = "storage";
 		};
 	};
 };
@@ -263,4 +272,49 @@
 
 &portd {
 	status = "okay";
+};
+
+&sercom5 {
+	compatible = "microchip,sercom-g1-uart";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	current-speed = <115200>;
+	data-bits = <8>;
+	parity = "none";
+	stop-bits = "1";
+	rxpo = <1>;
+	txpo = <0>;
+	pinctrl-0 = <&sercom5_uart_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&sercom2 {
+	compatible = "microchip,sercom-g1-spi";
+	dipo = <3>;
+	dopo = <0>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	pinctrl-0 = <&sercom2_spi_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&sercom4 {
+	compatible = "microchip,sercom-g1-i2c";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	clock-frequency = <I2C_BITRATE_FAST>;
+	pinctrl-0 = <&sercom4_i2c_default>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	at24_eeprom: eeprom@56 {
+		compatible = "atmel,at24";
+		reg = <0x56>;
+		size = <256>;
+		pagesize = <16>;
+		address-width = <8>;
+		timeout = <5>;
+	};
 };

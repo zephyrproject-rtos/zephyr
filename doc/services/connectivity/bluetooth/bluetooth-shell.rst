@@ -13,6 +13,7 @@ For specific Bluetooth functionality see also the following shell documentation
 
    shell/audio/bap.rst
    shell/audio/bap_broadcast_assistant.rst
+   shell/audio/bap_broadcast_sink.rst
    shell/audio/bap_scan_delegator.rst
    shell/audio/cap.rst
    shell/audio/ccp.rst
@@ -24,10 +25,13 @@ For specific Bluetooth functionality see also the following shell documentation
    shell/audio/pbp.rst
    shell/classic/a2dp.rst
    shell/classic/avrcp.rst
+   shell/classic/bip.rst
+   shell/classic/ftp.rst
    shell/classic/goep.rst
    shell/classic/hfp.rst
    shell/classic/l2cap.rst
    shell/classic/map.rst
+   shell/classic/opp.rst
    shell/classic/pbap.rst
    shell/classic/spp.rst
    shell/host/gap.rst

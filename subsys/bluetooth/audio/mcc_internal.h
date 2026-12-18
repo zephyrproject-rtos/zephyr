@@ -81,11 +81,11 @@ struct mcs_instance_t {
 #ifdef CONFIG_BT_MCC_OTS
 	uint16_t scp_handle;
 	uint16_t search_results_obj_id_handle;
+	uint16_t ots_obj_changed_handle;
 #endif /* CONFIG_BT_MCC_OTS */
 #if defined(CONFIG_BT_MCC_READ_CONTENT_CONTROL_ID)
 	uint16_t content_control_id_handle;
 #endif /* defined(CONFIG_BT_MCC_READ_CONTENT_CONTROL_ID) */
-
 
 	/* The write buffer is used for
 	 * - track position    (4 octets)
@@ -93,22 +93,22 @@ struct mcs_instance_t {
 	 * - playing order     (1 octet)
 	 * - the control point (5 octets)
 	 *                     (1 octet opcode + optionally 4 octet param)
-	 *                     (mpl_cmd.opcode + mpl_cmd.param)
+	 *                     (bt_mcs_cmd.opcode + bt_mcs_cmd.param)
 	 * If the object transfer client is included, it is also used for
 	 * - object IDs (6 octets - BT_OTS_OBJ_ID_SIZE) and
-	 * - the search control point (64 octets - SEARCH_LEN_MAX)
+	 * - the search control point (64 octets - BT_MCS_SEARCH_LEN_MAX)
 	 *
 	 * If there is no OTC, the largest is control point
 	 * If OTC is included, the largest is the search control point
 	 */
 #ifdef CONFIG_BT_MCC_OTS
-	char write_buf[SEARCH_LEN_MAX];
+	uint8_t write_buf[BT_MCS_SEARCH_LEN_MAX];
 #else
 	/* Trick to be able to use sizeof on members of a struct type */
-	/* TODO: Rewrite the mpl_cmd to have the "use_param" parameter */
+	/* TODO: Rewrite the bt_mcs_cmd to have the "use_param" parameter */
 	/* separately, and the opcode and param alone as a struct */
-	char write_buf[sizeof(((struct mpl_cmd *)0)->opcode) +
-		       sizeof(((struct mpl_cmd *)0)->param)];
+	uint8_t write_buf[sizeof(((struct bt_mcs_cmd *)0)->opcode) +
+			  sizeof(((struct bt_mcs_cmd *)0)->param)];
 #endif /* CONFIG_BT_MCC_OTS */
 
 	struct bt_gatt_discover_params  discover_params;

@@ -22,6 +22,20 @@
 #define INVALID_CONN_ID ((uint8_t) -1)
 #define INVALID_TXN_ID ((int) -1)
 
+#if defined(CONFIG_OCPP_BASIC_AUTH)
+#define OCPP_AUTH_HDR_PREFIX "Authorization: Basic "
+#define OCPP_AUTH_HDR_SUFFIX "\r\n"
+#define OCPP_AUTH_USERNAME_MAX_LEN ((size_t)CONFIG_OCPP_BASIC_AUTH_USERNAME_MAX_LEN)
+#define OCPP_AUTH_PASSWORD_MIN_LEN ((size_t)OCPP_BASIC_AUTH_PASSWORD_MIN_LEN)
+#define OCPP_AUTH_PASSWORD_MAX_LEN ((size_t)CONFIG_OCPP_BASIC_AUTH_PASSWORD_MAX_LEN)
+/* username:password */
+#define OCPP_AUTH_CRED_MAX_LEN (OCPP_AUTH_USERNAME_MAX_LEN + 1U + OCPP_AUTH_PASSWORD_MAX_LEN)
+/* header line with the base64 encoded credentials and the terminator */
+#define OCPP_AUTH_HDR_SIZE                                                     \
+	((sizeof(OCPP_AUTH_HDR_PREFIX) - 1U) +                                 \
+	 (4U * ((OCPP_AUTH_CRED_MAX_LEN + 2U) / 3U)) + sizeof(OCPP_AUTH_HDR_SUFFIX))
+#endif
+
 #define to_session(ptr) CONTAINER_OF(ptr, struct ocpp_session, node)
 
 enum ocpp_pdu_msg {
@@ -39,6 +53,8 @@ enum ocpp_pdu_msg {
 	PDU_CHANGE_AVAILABILITY,
 	PDU_UNLOCK_CONNECTOR,
 	PDU_RESET,
+	PDU_STATUS_NOTIFICATION,
+	PDU_DATA_TRANSFER,
 
 	PDU_MSG_END,
 
@@ -111,8 +127,6 @@ enum ocpp_wamp_rpc {
 	OCPP_WAMP_RPC_ERR = '4'
 };
 
-typedef int (*ocpp_msg_fp_t)(char *buf, ...);
-
 struct boot_notif {
 	enum boot_status status;
 	int interval;
@@ -120,20 +134,61 @@ struct boot_notif {
 };
 
 struct ocpp_idtag_info {
-	char idtag[CISTR20];
-	char p_idtag[CISTR20];
+	char idtag[CISTR20 + 1];
+	char p_idtag[CISTR20 + 1];
 	enum ocpp_auth_status auth_status;
 	char exptime[CISTR25];
 };
 
+struct ocpp_session;
+
+/* Builds the PDUs sent to the central system */
+struct ocpp_frame_ops {
+	int (*bootnotif)(char *buf, int len, struct ocpp_session *ses, struct ocpp_cp_info *cpi);
+	int (*authorize)(char *buf, int len, struct ocpp_session *ses);
+	int (*start_txn)(char *buf, int len, struct ocpp_session *ses, int wh, int reserv_id,
+			 char *timestamp);
+	int (*stop_txn)(char *buf, int len, struct ocpp_session *ses, int wh, char *reason,
+			char *timestamp);
+	int (*meter_val)(char *buf, int len, struct ocpp_session *ses, char *timestamp, char *val,
+			 const char *measurand, const char *unit);
+	int (*heartbeat)(char *buf, int len, struct ocpp_session *ses);
+	int (*status_notif)(char *buf, int len, struct ocpp_session *ses, int conn_id,
+			    const char *status, const char *error, char *timestamp);
+	int (*getconfig)(char *buf, int len, char *key, char *val, bool is_rw, char *uid);
+	int (*status_resp)(char *buf, int len, const char *res, char *uid);
+};
+
+/* Parses the PDUs received from the central system */
+struct ocpp_parse_ops {
+	int (*bootnotif)(char *json, struct boot_notif *binfo);
+	/* idTagInfo, in Authorize and StopTransaction responses */
+	int (*authorize)(char *json, struct ocpp_idtag_info *idtag_info);
+	int (*start_txn)(char *json, int *idtxn, struct ocpp_idtag_info *idtag_info);
+	int (*heartbeat)(char *json, struct timeval *date);
+	int (*getconfig)(char *json, char *key);
+	int (*changeconfig)(char *json, char *key, char *val);
+	int (*remote_start_txn)(char *json, int *idcon, char *idtag);
+	int (*remote_stop_txn)(char *json, int *idtxn);
+	int (*unlock_connector)(char *json, int *idcon);
+	int (*reset)(char *json, enum ocpp_reset_type *type);
+	int (*change_availability)(char *json, int *idcon, enum ocpp_availability_type *type);
+	int (*data_transfer)(char *json, const char **vendor, const char **msgid,
+			     const char **data);
+};
+
 struct ocpp_upstream_info {
 	struct k_mutex ws_sndlock; /* to server */
+	struct k_mutex ws_txlock; /* one websocket frame on the wire at a time */
 	struct k_poll_signal ws_rspsig; /* wait for resp parsed */
 	int tcpsock;
 	int wssock;
 	struct k_thread tinfo;
 	char recv_buf[CONFIG_OCPP_RECV_BUFFER_SIZE];
 	char wsrecv_buf[CONFIG_OCPP_RECV_BUFFER_SIZE * 2];
+#if defined(CONFIG_OCPP_BASIC_AUTH)
+	char auth_hdr[OCPP_AUTH_HDR_SIZE]; /* handshake header, empty if unused */
+#endif
 
 	struct ocpp_cs_info csi;
 };
@@ -141,8 +196,8 @@ struct ocpp_upstream_info {
 struct ocpp_info {
 	struct k_mutex ilock; /* internal to lib */
 	sys_slist_t slist; /* session list */
-	ocpp_msg_fp_t *cfn;
-	ocpp_msg_fp_t *pfn;
+	const struct ocpp_frame_ops *cfn;
+	const struct ocpp_parse_ops *pfn;
 	bool is_cs_offline;
 	struct k_timer hb_timer;
 	struct k_timer mtr_timer;
@@ -154,6 +209,7 @@ struct ocpp_info {
 	bool is_cs_connected; /* central system */
 
 	ocpp_user_notify_callback_t cb;
+	struct k_mutex cblock; /* one user callback at a time */
 	void *user_data;
 	enum ocpp_cp_state state;
 	/* only for pdu message from internal thread (ocpp_internal_handler) */
@@ -161,8 +217,9 @@ struct ocpp_info {
 };
 
 struct ocpp_session {
-	struct k_mutex slock; /* session lock */
-	char idtag[CISTR20];
+	bool is_busy;
+	bool is_closing;
+	char idtag[CISTR20 + 1];
 	bool is_active;
 	uint8_t idcon;
 	int idtxn;
@@ -189,15 +246,26 @@ struct internal_msg {
 	union ocpp_io_value usr;
 };
 
-void ocpp_parser_init(ocpp_msg_fp_t **cfn, ocpp_msg_fp_t **pfn);
+void ocpp_parser_init(const struct ocpp_frame_ops **cfn, const struct ocpp_parse_ops **pfn);
+int ocpp_basic_auth_hdr(const struct ocpp_basic_auth *auth, char *hdr, size_t hdr_len);
 int parse_rpc_msg(char *msg, int msglen, char *uid, int uidlen,
 		  int *pdu, bool *is_rsp);
+int ocpp_notify_user(struct ocpp_info *ctx, enum ocpp_notify_reason reason,
+		     union ocpp_io_value *io);
 int ocpp_send_to_server(struct ocpp_wamp_rpc_msg *snd, k_timeout_t timeout);
+int ocpp_ws_send(struct ocpp_info *ctx, const uint8_t *msg, size_t len,
+		 enum websocket_opcode opcode, int32_t timeout);
 int ocpp_receive_from_server(struct ocpp_wamp_rpc_msg *rcv, uint32_t *msg_type,
 			     uint32_t timeout);
 
 int ocpp_unlock_connector(struct ocpp_info *ctx,
 			  struct internal_msg *msg, char *uid);
+int ocpp_reset(struct ocpp_info *ctx, struct internal_msg *msg, char *uid);
+int ocpp_change_availability(struct ocpp_info *ctx, struct internal_msg *msg,
+			     char *uid);
+int ocpp_clear_cache(struct ocpp_info *ctx, char *uid);
+int ocpp_data_transfer(struct ocpp_info *ctx, struct internal_msg *msg,
+		       char *uid);
 int ocpp_get_configuration(enum ocpp_key key, struct ocpp_info *ctx, char *uid);
 int ocpp_boot_notification(ocpp_session_handle_t hndl,
 			   struct ocpp_cp_info *cpi);

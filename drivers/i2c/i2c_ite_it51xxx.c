@@ -299,7 +299,7 @@ struct i2c_it51xxx_config {
 	struct gpio_dt_spec scl_gpios;
 	/* SDA GPIO cells */
 	struct gpio_dt_spec sda_gpios;
-	int transfer_timeout_ms;
+	k_timeout_t transfer_timeout;
 	mm_reg_t host_base;
 	mm_reg_t target_base;
 	mm_reg_t i2cbase;
@@ -1456,6 +1456,8 @@ static void i2c_standard_port_set_frequency(const struct device *dev, int freq_h
 
 static int i2c_it51xxx_configure(const struct device *dev, uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it51xxx_config *config = dev->config;
 	struct i2c_it51xxx_data *const data = dev->data;
 	uint32_t freq_set;
@@ -1494,6 +1496,8 @@ static int i2c_it51xxx_configure(const struct device *dev, uint32_t dev_config_r
 
 static int i2c_it51xxx_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it51xxx_data *const data = dev->data;
 	uint32_t speed;
 
@@ -1521,6 +1525,8 @@ static int i2c_it51xxx_get_config(const struct device *dev, uint32_t *dev_config
 static int i2c_it51xxx_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it51xxx_config *config = dev->config;
 	struct i2c_it51xxx_data *data = dev->data;
 	int ret;
@@ -1597,7 +1603,7 @@ static int i2c_it51xxx_transfer(const struct device *dev, struct i2c_msg *msgs, 
 		}
 #endif
 		/* Wait for the transfer to complete */
-		ret = k_sem_take(&data->device_sync_sem, K_MSEC(config->transfer_timeout_ms));
+		ret = k_sem_take(&data->device_sync_sem, config->transfer_timeout);
 		/*
 		 * The irq will be enabled at the condition of start or repeat start of I2C.
 		 * If timeout occurs without being wake up during suspend(ex: interrupt is not
@@ -1689,6 +1695,8 @@ static const struct i2c_bitbang_io i2c_it51xxx_bitbang_io = {
 
 static int i2c_it51xxx_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it51xxx_config *config = dev->config;
 	struct i2c_it51xxx_data *data = dev->data;
 	int ret;
@@ -1725,6 +1733,8 @@ static int i2c_it51xxx_recover_bus(const struct device *dev)
 static int i2c_it51xxx_target_register(const struct device *dev,
 				       struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it51xxx_config *config = dev->config;
 	struct i2c_it51xxx_data *data = dev->data;
 	uint8_t slsta;
@@ -1822,6 +1832,8 @@ static int i2c_it51xxx_target_register(const struct device *dev,
 static int i2c_it51xxx_target_unregister(const struct device *dev,
 					 struct i2c_target_config *target_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it51xxx_config *config = dev->config;
 	struct i2c_it51xxx_data *data = dev->data;
 	bool match_reg = false;
@@ -1891,6 +1903,8 @@ static DEVICE_API(i2c, i2c_it51xxx_driver_api) = {
 
 static int i2c_it51xxx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it51xxx_data *data = dev->data;
 	const struct i2c_it51xxx_config *config = dev->config;
 	int error, status;
@@ -2051,7 +2065,7 @@ BUILD_ASSERT((NUM_FIFO_CTRL_OFFSET_INSTS == 0) ||
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                                      \
 		.scl_gpios = GPIO_DT_SPEC_INST_GET(inst, scl_gpios),                               \
 		.sda_gpios = GPIO_DT_SPEC_INST_GET(inst, sda_gpios),                               \
-		.transfer_timeout_ms = I2C_DT_INST_TRANSFER_TIMEOUT_MS(inst),                      \
+		.transfer_timeout = I2C_DT_INST_TRANSFER_TIMEOUT(inst),                            \
 		.bitrate = DT_INST_PROP(inst, clock_frequency),                                    \
 		.i2c_irq_base = DT_INST_IRQ_BY_IDX(inst, 0, irq),                                  \
 		.i2cs_irq_base = DT_INST_IRQ_BY_IDX(inst, 1, irq),                                 \

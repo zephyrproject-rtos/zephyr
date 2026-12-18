@@ -151,11 +151,18 @@ as described below:
 
          pip install -U -r %HOMEPATH$\zephyrproject\zephyr\doc\requirements.txt
 
-      Open a ``cmd.exe`` window as **Administrator** and run the following command:
+      Open a ``cmd.exe`` window and run the following command:
 
       .. code-block:: console
 
-         choco install doxygen.install graphviz strawberryperl miktex rsvg-convert imagemagick
+         winget install DimitriVanHeesch.Doxygen Graphviz.Graphviz StrawberryPerl.StrawberryPerl MiKTeX.MiKTeX ImageMagick.ImageMagick
+
+      .. note::
+         ``rsvg-convert`` is not available through winget. It is only needed to
+         build the PDF documentation, which otherwise falls back to ImageMagick
+         for SVG conversion, with lower quality for some diagrams. To use it,
+         install it separately, for example from MSYS2
+         (``mingw-w64-x86_64-librsvg``), and add it to your ``PATH``.
 
       .. note::
          On Windows, the Sphinx executable ``sphinx-build.exe`` is placed in
@@ -334,9 +341,9 @@ with a web browser:
       $ python3 -m http.server -d _build/html --bind 127.0.0.1
 
 Alternatively, the documentation can be built with the ``make html-live``
-(or ``make html-live-fast``) command, which will build the documentation, host
-it locally, and watch the documentation directory for changes. When changes are
-observed, it will automatically rebuild the documentation and refresh the hosted
+(or ``make html-live-fast`` or ``make html-live-minimal``) command, which will build the
+documentation, host it locally, and watch the documentation directory for changes.
+When changes are observed, it will automatically rebuild the documentation and refresh the hosted
 files.
 
 Building the Doxygen documentation standalone

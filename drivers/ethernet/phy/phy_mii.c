@@ -30,8 +30,8 @@ struct phy_mii_dev_config {
 	const struct device * const mdio;
 #if ANY_RESET_GPIO
 	const struct gpio_dt_spec reset_gpio;
-	uint32_t reset_assert_duration_us;
-	uint32_t reset_deassertion_timeout_ms;
+	uint32_t reset_assert_us;
+	uint32_t reset_deassert_us;
 #endif /* ANY_RESET_GPIO */
 };
 
@@ -117,7 +117,7 @@ static int reset(const struct device *dev)
 		}
 
 		/* assertion time */
-		k_busy_wait(cfg->reset_assert_duration_us);
+		k_busy_wait(cfg->reset_assert_us);
 
 		ret = gpio_pin_set_dt(&cfg->reset_gpio, 0);
 		if (ret < 0) {
@@ -125,7 +125,7 @@ static int reset(const struct device *dev)
 			return ret;
 		}
 
-		k_msleep(cfg->reset_deassertion_timeout_ms);
+		k_usleep(cfg->reset_deassert_us);
 
 		return 0;
 	}
@@ -230,8 +230,6 @@ static int update_link_state(const struct device *dev)
 		return -EAGAIN;
 	}
 
-	data->state.is_up = true;
-
 	LOG_DBG("PHY (%d) Starting MII PHY auto-negotiate sequence", cfg->phy_addr);
 
 	data->autoneg_timeout = sys_timepoint_calc(K_MSEC(CONFIG_PHY_AUTONEG_TIMEOUT_MS));
@@ -330,6 +328,9 @@ static void monitor_work_handler(struct k_work *work)
 	struct phy_mii_dev_data *const data =
 		CONTAINER_OF(dwork, struct phy_mii_dev_data, monitor_work);
 	const struct device *dev = data->dev;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 
 	if (k_mutex_lock(&data->mutex, K_NO_WAIT) == 0) {
@@ -358,18 +359,24 @@ static void monitor_work_handler(struct k_work *work)
 static int phy_mii_read(const struct device *dev, uint16_t reg_addr,
 			uint32_t *data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return phy_mii_reg_read(dev, reg_addr, (uint16_t *)data);
 }
 
 static int phy_mii_write(const struct device *dev, uint16_t reg_addr,
 			 uint32_t data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return phy_mii_reg_write(dev, reg_addr, (uint16_t)data);
 }
 
 static int phy_mii_cfg_link(const struct device *dev, enum phy_link_speed adv_speeds,
 			    enum phy_cfg_link_flag flags)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct phy_mii_dev_data *const data = dev->data;
 	const struct phy_mii_dev_config *const cfg = dev->config;
 	int ret = 0;
@@ -417,6 +424,8 @@ cfg_link_end:
 static int phy_mii_get_link_state(const struct device *dev,
 				  struct phy_link_state *state)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct phy_mii_dev_data *const data = dev->data;
 
 	k_mutex_lock(&data->mutex, K_FOREVER);
@@ -452,6 +461,8 @@ static void invoke_link_cb(const struct device *dev)
 static int phy_mii_link_cb_set(const struct device *dev, phy_callback_t cb,
 			       void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct phy_mii_dev_data *const data = dev->data;
 
 	data->cb = cb;
@@ -468,6 +479,8 @@ static int phy_mii_link_cb_set(const struct device *dev, phy_callback_t cb,
 
 static int phy_mii_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct phy_mii_dev_config *const cfg = dev->config;
 	struct phy_mii_dev_data *const data = dev->data;
 	uint32_t phy_id;
@@ -529,10 +542,8 @@ static DEVICE_API(ethphy, phy_mii_driver_api) = {
 #define RESET_GPIO(n)							 \
 	.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(n,			 \
 			 reset_gpios, {0}),				 \
-	.reset_assert_duration_us = DT_INST_PROP_OR(n,			 \
-			 reset_assert_duration_us, 0),			 \
-	.reset_deassertion_timeout_ms = DT_INST_PROP_OR(n,		 \
-			 reset_deassertion_timeout_ms, 0),
+	.reset_assert_us = DT_INST_PROP_OR(n, reset_assert_us, 0),	 \
+	.reset_deassert_us = DT_INST_PROP_OR(n, reset_deassert_us, 0),
 #else
 #define RESET_GPIO(n)
 #endif /* ANY_RESET_GPIO */
@@ -556,7 +567,7 @@ static struct phy_mii_dev_data phy_mii_dev_data_##n;
 	PHY_MII_CONFIG(n);						\
 	PHY_MII_DATA(n);						\
 	DEVICE_DT_INST_DEFINE(n,					\
-			      &phy_mii_init,				\
+			      phy_mii_init,				\
 			      NULL,					\
 			      &phy_mii_dev_data_##n,			\
 			      &phy_mii_dev_config_##n, POST_KERNEL,	\

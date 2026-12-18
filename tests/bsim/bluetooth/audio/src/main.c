@@ -18,7 +18,6 @@ extern struct bst_test_list *test_tbs_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_tbs_client_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_mcs_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_mcc_install(struct bst_test_list *tests);
-extern struct bst_test_list *test_media_controller_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_unicast_client_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_unicast_server_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_broadcast_source_install(struct bst_test_list *tests);
@@ -34,8 +33,6 @@ extern struct bst_test_list *test_cap_handover_central_install(struct bst_test_l
 extern struct bst_test_list *test_cap_handover_peripheral_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_has_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_has_client_install(struct bst_test_list *tests);
-extern struct bst_test_list *test_ias_install(struct bst_test_list *tests);
-extern struct bst_test_list *test_ias_client_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_tmap_client_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_tmap_server_install(struct bst_test_list *tests);
 extern struct bst_test_list *test_pacs_notify_client_install(struct bst_test_list *tests);
@@ -60,7 +57,6 @@ bst_test_install_t test_installers[] = {
 	test_tbs_client_install,
 	test_mcs_install,
 	test_mcc_install,
-	test_media_controller_install,
 	test_unicast_client_install,
 	test_unicast_server_install,
 	test_broadcast_source_install,
@@ -76,8 +72,6 @@ bst_test_install_t test_installers[] = {
 	test_cap_handover_peripheral_install,
 	test_has_install,
 	test_has_client_install,
-	test_ias_install,
-	test_ias_client_install,
 	test_tmap_server_install,
 	test_tmap_client_install,
 	test_pacs_notify_client_install,

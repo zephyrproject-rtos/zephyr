@@ -43,6 +43,7 @@ LOG_MODULE_DECLARE(net_route, ROUTE_LOG_LEVEL);
 
 #include <zephyr/net/virtual.h>
 
+#include "net_private.h"
 #include "route.h"
 #include "route_ipv4.h"
 #include "route_ipv6.h"
@@ -246,7 +247,7 @@ static void route_update_lifetime_locked(struct net_route_table *table,
 					&route->lifetime.node);
 	sys_slist_append(&table->active_route_lifetime_timers,
 			 &route->lifetime.node);
-	k_work_reschedule(&table->route_lifetime_timer, K_NO_WAIT);
+	net_work_reschedule(&table->route_lifetime_timer, K_NO_WAIT);
 }
 
 static int route_delete_locked(struct net_route_table *table,
@@ -302,7 +303,7 @@ static void route_lifetime_timeout(struct k_work *work)
 	}
 
 	if (next_update != UINT32_MAX) {
-		k_work_reschedule(&table->route_lifetime_timer, K_MSEC(next_update));
+		net_work_reschedule(&table->route_lifetime_timer, K_MSEC(next_update));
 	}
 
 	k_mutex_unlock(&table->lock);
@@ -470,6 +471,33 @@ int net_route_table_del(struct net_route_table *table,
 	return ret;
 }
 
+int net_route_table_del_exact(struct net_route_table *table,
+			      struct net_if *iface,
+			      const struct net_addr *addr,
+			      uint8_t prefix_len,
+			      const struct net_addr *nexthop)
+{
+	struct net_addr normalized_addr;
+	struct net_route_entry *route;
+	int ret = -ENOENT;
+
+	route_copy_addr(&normalized_addr, addr);
+	if (!route_apply_prefix(&normalized_addr, prefix_len)) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&table->lock, K_FOREVER);
+
+	route = route_find_exact_locked(table, iface, &normalized_addr, prefix_len);
+	if (route != NULL && route_addr_cmp(&route->nexthop, nexthop)) {
+		ret = route_delete_locked(table, route);
+	}
+
+	k_mutex_unlock(&table->lock);
+
+	return ret;
+}
+
 int net_route_table_del_by_nexthop(struct net_route_table *table,
 				   struct net_if *iface,
 				   const struct net_addr *nexthop)
@@ -588,17 +616,23 @@ int net_route_packet_if(struct net_pkt *pkt, struct net_if *iface)
 	net_pkt_set_orig_iface(pkt, net_pkt_iface(pkt));
 	net_pkt_set_iface(pkt, iface);
 
+	/* Re-sending a received packet is forwarding even on the ingress
+	 * interface; the flag drives the TTL and hop limit decrement.
+	 */
 	if ((IS_ENABLED(CONFIG_NET_IPV4_FORWARDING) &&
 	     net_pkt_family(pkt) == NET_PF_INET) ||
 	    (IS_ENABLED(CONFIG_NET_IPV6_FORWARDING) &&
 	     net_pkt_family(pkt) == NET_PF_INET6)) {
-		forwarding = net_pkt_orig_iface(pkt) != iface;
+		forwarding = true;
 	}
 
 	net_pkt_set_forwarding(pkt, forwarding);
 
 	if (forwarding) {
 		int ret = 0;
+
+		/* The transport layer checksum is the sender's */
+		net_pkt_set_chksum_done(pkt, true);
 
 		if (IS_ENABLED(CONFIG_NET_IPV4_FORWARDING) &&
 		    net_pkt_family(pkt) == NET_PF_INET) {

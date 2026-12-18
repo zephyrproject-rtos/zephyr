@@ -19,6 +19,7 @@
 #include <zephyr/bluetooth/hci_types.h>
 #include <soc.h>
 #include <zephyr/pm/policy.h>
+#include <zephyr/nvmem.h>
 
 #include <fwk_platform_ble.h>
 #include <fwk_platform.h>
@@ -233,21 +234,15 @@ int nxp_nbu_set_tx_power(int8_t level_dbm, uint8_t handle_type)
 
 #if defined(CONFIG_HCI_NXP_ENABLE_AUTO_SLEEP) || defined(CONFIG_HCI_NXP_SET_CAL_DATA) ||           \
 	defined(CONFIG_BT_HCI_SET_PUBLIC_ADDR)
-static int nxp_bt_send_vs_command(uint16_t opcode, const uint8_t *params, uint8_t params_len)
+/* The caller frames each command in a buffer of its own size, so that a build
+ * reserves stack only for the commands it sends.
+ */
+static int nxp_bt_send_vs_command(uint16_t opcode, struct net_buf_simple *cmd)
 {
 	const struct device *dev = DEVICE_DT_GET(DT_DRV_INST(0));
 	struct bt_nxp_data *data = dev->data;
 
-	/* The calibration data is the longest of the vendor commands */
-	BT_HCI_PKT_CMD_DEFINE(cmd, HCI_CMD_STORE_BT_CAL_DATA_PARAM_LENGTH);
-
-	if (params_len > HCI_CMD_STORE_BT_CAL_DATA_PARAM_LENGTH) {
-		return -EINVAL;
-	}
-
-	(void)net_buf_simple_add_mem(&cmd, params, params_len);
-
-	return bt_hci_lockstep_cmd_send_sync(&data->lockstep, opcode, &cmd, NULL);
+	return bt_hci_lockstep_cmd_send_sync(&data->lockstep, opcode, cmd, NULL);
 }
 #endif
 
@@ -261,8 +256,12 @@ static int nxp_bt_enable_controller_autosleep(void)
 		0x00U  /* Idle timeout MSB */
 	};
 
+	BT_HCI_PKT_CMD_DEFINE(cmd, sizeof(params));
+
+	(void)net_buf_simple_add_mem(&cmd, params, sizeof(params));
+
 	/* Send the command */
-	return nxp_bt_send_vs_command(opcode, params, HCI_CMD_SET_BT_SLEEP_MODE_PARAM_LENGTH);
+	return nxp_bt_send_vs_command(opcode, &cmd);
 }
 
 static int nxp_bt_set_host_sleep_config(void)
@@ -273,8 +272,12 @@ static int nxp_bt_set_host_sleep_config(void)
 		0xFFU, /* BT_HIU_WAKE_GAP_WAIT_FOR_IRQ */
 	};
 
+	BT_HCI_PKT_CMD_DEFINE(cmd, sizeof(params));
+
+	(void)net_buf_simple_add_mem(&cmd, params, sizeof(params));
+
 	/* Send the command */
-	return nxp_bt_send_vs_command(opcode, params, HCI_CMD_BT_HOST_SLEEP_CONFIG_PARAM_LENGTH);
+	return nxp_bt_send_vs_command(opcode, &cmd);
 }
 #endif /* CONFIG_HCI_NXP_ENABLE_AUTO_SLEEP */
 
@@ -283,8 +286,12 @@ static int bt_nxp_set_calibration_data(void)
 {
 	uint16_t opcode = BT_OP(BT_OGF_VS, HCI_CMD_STORE_BT_CAL_DATA_OCF);
 
+	BT_HCI_PKT_CMD_DEFINE(cmd, sizeof(hci_cal_data_params));
+
+	(void)net_buf_simple_add_mem(&cmd, hci_cal_data_params, sizeof(hci_cal_data_params));
+
 	/* Send the command */
-	return nxp_bt_send_vs_command(opcode, hci_cal_data_params, sizeof(hci_cal_data_params));
+	return nxp_bt_send_vs_command(opcode, &cmd);
 }
 
 #if defined(CONFIG_HCI_NXP_SET_CAL_DATA_ANNEX100)
@@ -292,38 +299,106 @@ static int bt_nxp_set_calibration_data_annex100(void)
 {
 	uint16_t opcode = BT_OP(BT_OGF_VS, HCI_CMD_STORE_BT_CAL_DATA_ANNEX100_OCF);
 
+	BT_HCI_PKT_CMD_DEFINE(cmd, sizeof(hci_cal_data_annex100_params));
+
+	(void)net_buf_simple_add_mem(&cmd, hci_cal_data_annex100_params,
+				     sizeof(hci_cal_data_annex100_params));
+
 	/* Send the command */
-	return nxp_bt_send_vs_command(opcode, hci_cal_data_annex100_params,
-				      sizeof(hci_cal_data_annex100_params));
+	return nxp_bt_send_vs_command(opcode, &cmd);
 }
 #endif /* CONFIG_HCI_NXP_SET_CAL_DATA_ANNEX100 */
 
 #endif /* CONFIG_HCI_NXP_SET_CAL_DATA */
 
 #if defined(CONFIG_BT_HCI_SET_PUBLIC_ADDR)
+#if DT_INST_NODE_HAS_PROP(0, nvmem_cells)
+#define BD_ADDR_NVMEM_CELL(node_id, prop, idx) NVMEM_CELL_GET_BY_IDX(node_id, idx),
+
+/* Candidate BD address cells (MSB first), in order of precedence */
+static const struct nvmem_cell bd_addr_cells[] = {
+	DT_FOREACH_PROP_ELEM(DT_DRV_INST(0), nvmem_cells, BD_ADDR_NVMEM_CELL)};
+
+/**
+ * @brief Get the BD address provisioned in non-volatile memory
+ *
+ * Cells are tried in the order given by the nvmem-cells property. A cell is skipped
+ * if it cannot be read or if it is blank (all 0x00 or all 0xff).
+ *
+ * @param addr Buffer for the address, least significant byte first
+ * @return 0 if a provisioned address was found, negative errno otherwise
+ */
+static int bt_nxp_get_provisioned_addr(uint8_t addr[BT_ADDR_SIZE])
+{
+	uint8_t raw[BT_ADDR_SIZE];
+
+	ARRAY_FOR_EACH(bd_addr_cells, i) {
+		const struct nvmem_cell *cell = &bd_addr_cells[i];
+		bool blank_00 = true;
+		bool blank_ff = true;
+		int ret;
+
+		if (cell->size != BT_ADDR_SIZE) {
+			LOG_WRN("BD address cell %zu has unexpected size %zu", i, cell->size);
+			continue;
+		}
+
+		ret = nvmem_cell_read(cell, raw, 0, sizeof(raw));
+		if (ret < 0) {
+			LOG_DBG("BD address cell %zu not readable: %d", i, ret);
+			continue;
+		}
+
+		ARRAY_FOR_EACH(raw, j) {
+			blank_00 &= (raw[j] == 0x00U);
+			blank_ff &= (raw[j] == 0xFFU);
+		}
+
+		if (blank_00 || blank_ff) {
+			LOG_DBG("BD address cell %zu not provisioned", i);
+			continue;
+		}
+
+		/* Stored MSB first, HCI expects LSB first */
+		sys_memcpy_swap(addr, raw, sizeof(raw));
+		return 0;
+	}
+
+	return -ENOENT;
+}
+#endif /* DT_INST_NODE_HAS_PROP(0, nvmem_cells) */
+
 static int bt_nxp_set_mac_address(const bt_addr_t *public_addr)
 {
-	uint8_t bleDeviceAddress[BT_ADDR_SIZE] = {0};
+	uint8_t bd_addr[BT_ADDR_SIZE] = {0};
 	uint16_t opcode = BT_OP(BT_OGF_VS, HCI_SET_MAC_ADDR_CMD);
-	uint8_t addrOUI[BD_ADDR_OUI_PART_SIZE] = {BD_ADDR_OUI};
+	uint8_t addr_oui[BD_ADDR_OUI_PART_SIZE] = {BD_ADDR_OUI};
 	uint8_t uid[16] = {0};
-	uint8_t uuidLen;
+	uint8_t uid_len;
 	uint32_t unique_val_crc = 0;
 	uint8_t params[HCI_CMD_BT_HOST_SET_MAC_ADDR_PARAM_LENGTH] = {BT_USER_BD, 0x06U};
+
+	BT_HCI_PKT_CMD_DEFINE(cmd, sizeof(params));
 
 	/* If no public address is provided by the user, use a unique address made
 	 * from the device's UID (unique ID)
 	 */
 	if (bt_addr_eq(public_addr, BT_ADDR_ANY) || bt_addr_eq(public_addr, BT_ADDR_NONE)) {
-		PLATFORM_GetMCUUid(uid, &uuidLen);
+#if DT_INST_NODE_HAS_PROP(0, nvmem_cells)
+		if (bt_nxp_get_provisioned_addr(bd_addr) == 0) {
+			LOG_INF("Using BD address provisioned in NVM");
+			goto send;
+		}
+#endif
+		PLATFORM_GetMCUUid(uid, &uid_len);
 
-		if (uuidLen > 0) {
+		if (uid_len > 0) {
 			/* Calculate a 32-bit IEEE CRC over the entire unique ID (uid)
 			 * Initial CRC value is 0xFFFFFFFFU for maximum randomization
 			 */
-			unique_val_crc = crc32_ieee_update(HCI_BT_MAC_ADDR_CRC_SEED, uid, uuidLen);
+			unique_val_crc = crc32_ieee_update(HCI_BT_MAC_ADDR_CRC_SEED, uid, uid_len);
 			/* Copy the lower 3 bytes (24 bits) of the CRC result */
-			memcpy((void *)bleDeviceAddress, (const void *)&unique_val_crc,
+			memcpy((void *)bd_addr, (const void *)&unique_val_crc,
 			       BD_ADDR_UUID_PART_SIZE);
 		} else {
 			LOG_ERR("UUID is empty, cannot generate address.");
@@ -331,27 +406,39 @@ static int bt_nxp_set_mac_address(const bt_addr_t *public_addr)
 		}
 
 		/* Set 3 MSB of MAC address from OUI */
-		memcpy((void *)(bleDeviceAddress + BD_ADDR_UUID_PART_SIZE), (void *)addrOUI,
+		memcpy((void *)(bd_addr + BD_ADDR_UUID_PART_SIZE), (void *)addr_oui,
 		       BD_ADDR_OUI_PART_SIZE);
 	} else {
-		bt_addr_copy((bt_addr_t *)bleDeviceAddress, public_addr);
+		bt_addr_copy((bt_addr_t *)bd_addr, public_addr);
 	}
 
-	memcpy(&params[2], (const void *)bleDeviceAddress,
-	       BD_ADDR_UUID_PART_SIZE + BD_ADDR_OUI_PART_SIZE);
+#if DT_INST_NODE_HAS_PROP(0, nvmem_cells)
+send:
+#endif
+	memcpy(&params[2], (const void *)bd_addr, BD_ADDR_UUID_PART_SIZE + BD_ADDR_OUI_PART_SIZE);
+
+	(void)net_buf_simple_add_mem(&cmd, params, sizeof(params));
 
 	/* Send the command */
-	return nxp_bt_send_vs_command(opcode, params, HCI_CMD_BT_HOST_SET_MAC_ADDR_PARAM_LENGTH);
+	return nxp_bt_send_vs_command(opcode, &cmd);
 }
 #endif /* CONFIG_BT_HCI_SET_PUBLIC_ADDR */
 
-static bool is_hci_event_discardable(const uint8_t *evt_data)
+static bool is_hci_event_discardable(const uint8_t *evt_data, size_t len,
+				     bool *truncated)
 {
 	bool ret = false;
 	uint8_t evt_type = evt_data[0];
 
+	*truncated = false;
+
 	switch (evt_type) {
 	case BT_HCI_EVT_LE_META_EVENT: {
+		if (len <= sizeof(struct bt_hci_evt_hdr)) {
+			*truncated = true;
+			return false;
+		}
+
 		uint8_t subevt_type = evt_data[sizeof(struct bt_hci_evt_hdr)];
 
 		switch (subevt_type) {
@@ -360,11 +447,23 @@ static bool is_hci_event_discardable(const uint8_t *evt_data)
 			break;
 #if defined(CONFIG_BT_EXT_ADV)
 		case BT_HCI_EVT_LE_EXT_ADVERTISING_REPORT: {
-			const struct bt_hci_evt_le_ext_advertising_report *ext_adv =
-				(void *)&evt_data[3];
-			uint16_t adv_evt_type = sys_le16_to_cpu(ext_adv->adv_info[0].evt_type);
+			const size_t ext_adv_off = BT_HCI_EVT_HDR_SIZE +
+				sizeof(struct bt_hci_evt_le_meta_event);
+			const struct bt_hci_evt_le_ext_advertising_report *adv;
+			uint16_t adv_evt_type;
+			const size_t min_len = ext_adv_off + sizeof(*adv) +
+				sizeof(adv->adv_info[0].evt_type);
 
-			return (ext_adv->num_reports == 1) &&
+			if (len < min_len) {
+				*truncated = true;
+				return false;
+			}
+
+			adv = (const void *)&evt_data[ext_adv_off];
+			adv_evt_type =
+				sys_le16_to_cpu(adv->adv_info[0].evt_type);
+
+			return (adv->num_reports == 1) &&
 			       ((adv_evt_type & BT_HCI_LE_ADV_EVT_TYPE_LEGACY) != 0);
 		}
 #endif
@@ -386,23 +485,28 @@ static struct net_buf *bt_evt_recv(uint8_t *data, size_t len)
 	uint8_t payload_len;
 	uint8_t evt_hdr;
 	bool discardable_evt;
+	bool truncated;
 	size_t space_in_buffer;
-
-	payload_len = data[1];
-	evt_hdr = data[0];
-	discardable_evt = false;
 
 	/* Data Check */
 	if (len < BT_HCI_EVT_HDR_SIZE) {
 		LOG_ERR("Event header is missing");
 		return NULL;
 	}
+	payload_len = data[1];
+	evt_hdr = data[0];
+
 	if ((len - BT_HCI_EVT_HDR_SIZE) != payload_len) {
 		LOG_ERR("Event payload length is incorrect");
 		return NULL;
 	}
 
-	discardable_evt = is_hci_event_discardable(data);
+	discardable_evt = is_hci_event_discardable(data, len, &truncated);
+	if (truncated) {
+		LOG_ERR("Truncated HCI event fields (evt=0x%02x, len=%zu)",
+			evt_hdr, len);
+		return NULL;
+	}
 
 	/* Allocate a buffer for the HCI Event */
 	buf = bt_buf_get_evt(evt_hdr, discardable_evt, (discardable_evt ? K_NO_WAIT : K_FOREVER));
@@ -533,8 +637,8 @@ static void bt_rx_thread(void *p1, void *p2, void *p3)
 	}
 }
 
-K_THREAD_DEFINE(nxp_hci_rx_thread, CONFIG_BT_DRV_RX_STACK_SIZE, bt_rx_thread, NULL, NULL, NULL,
-		K_PRIO_COOP(CONFIG_BT_DRIVER_RX_HIGH_PRIO), 0, 0);
+K_KERNEL_THREAD_DEFINE(nxp_hci_rx_thread, CONFIG_BT_DRV_RX_STACK_SIZE, bt_rx_thread, NULL, NULL,
+		       NULL, K_PRIO_COOP(CONFIG_BT_DRIVER_RX_HIGH_PRIO), 0, 0);
 
 /* Drain all frames that bt_rx_thread may be holding or that are buffered
  * in rx_msgq, then wait until the thread acknowledges the drain barrier.

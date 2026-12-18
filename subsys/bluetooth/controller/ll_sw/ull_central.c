@@ -29,9 +29,9 @@
 #include "lll.h"
 #include "lll_clock.h"
 #include "lll/lll_vendor.h"
-#include "lll/lll_adv_types.h"
+#include "lll_adv_types.h"
 #include "lll_adv.h"
-#include "lll/lll_adv_pdu.h"
+#include "lll_adv_pdu.h"
 #include "lll_chan.h"
 #include "lll_scan.h"
 #include "lll/lll_df_types.h"
@@ -330,6 +330,10 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 	ull_hdr_init(&conn->ull);
 	lll_hdr_init(&conn->lll, conn);
 
+#if defined(CONFIG_BT_CTLR_CONN_META)
+	lll_conn_meta_init(conn_lll);
+#endif /* CONFIG_BT_CTLR_CONN_META */
+
 conn_is_valid:
 #if defined(CONFIG_BT_CTLR_PHY)
 	ready_delay_us = lll_radio_tx_ready_delay_get(conn_lll->phy_tx,
@@ -364,6 +368,21 @@ conn_is_valid:
 	slot_us = max_tx_time + max_rx_time;
 	slot_us += conn_lll->tifs_rx_us + (EVENT_CLOCK_JITTER_US << 1);
 	slot_us += ready_delay_us;
+
+#if !defined(CONFIG_BT_CTLR_CENTRAL_SPACING) || (CONFIG_BT_CTLR_CENTRAL_SPACING == 0U)
+	/* Let's be considerate of peripheral window widening and space multiple centrals
+	 * accordingly by including it in the time reservation.
+	 */
+	const uint8_t sca_acl_value_500_ppm = 0U; /* SCA value for 500 ppm, for ACL intervals */
+	uint32_t periph_window_widening_periodic_max_us =
+		DIV_ROUND_UP(((lll_clock_ppm_local_get() +
+			       lll_clock_ppm_get(sca_acl_value_500_ppm)) *
+			      ((uint32_t)interval * CONN_INT_UNIT_US)), USEC_PER_SEC);
+
+	slot_us += periph_window_widening_periodic_max_us << 1U;
+#endif /* !CONFIG_BT_CTLR_CENTRAL_SPACING || (CONFIG_BT_CTLR_CENTRAL_SPACING == 0U) */
+
+	/* Add event overheads */
 	slot_us += EVENT_OVERHEAD_START_US + EVENT_OVERHEAD_END_US;
 
 	conn->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(slot_us);

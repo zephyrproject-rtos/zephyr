@@ -7,6 +7,10 @@
 
 /* Copied from linker.ld */
 
+#ifndef MPU_ALIGN
+#define MPU_ALIGN(region_size) MMU_ALIGN
+#endif
+
 SECTION_DATA_PROLOGUE(.ramfunc,,)
 {
 	__ramfunc_region_start = .;

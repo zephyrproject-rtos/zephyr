@@ -11,6 +11,8 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/sensor.h>
 #include <zephyr/drivers/adc.h>
+#include <zephyr/dt-bindings/adc/stm32_adc.h>
+#include <zephyr/linker/section_tags.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/nvmem.h>
 #include <zephyr/pm/device_runtime.h>
@@ -35,7 +37,6 @@ struct stm32_vref_data {
 	 * (VREFINT = Num / <ADC read data>)
 	 */
 	int32_t vrefint_cal_numerator;
-	int16_t sample_buffer;
 	int16_t raw; /* raw adc Sensor value */
 };
 
@@ -49,31 +50,13 @@ struct stm32_vref_config {
 	const struct device *adc;
 	struct adc_channel_cfg adc_cfg;
 	ADC_TypeDef *adc_base;
+	/* Must be in non-cacheable memory when ADC uses DMA */
+	int16_t *sample_buffer;
 
 	calib_info_t vrefint_cal;
 	int cal_mv;
 	uint8_t cal_shift;
 };
-
-static void stm32_vref_enable_vrefsensor_channel(ADC_TypeDef *adc)
-{
-	const uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
-
-	LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
-					path | LL_ADC_PATH_INTERNAL_VREFINT);
-
-#ifdef LL_ADC_DELAY_VREFINT_STAB_US
-	k_usleep(LL_ADC_DELAY_VREFINT_STAB_US);
-#endif
-}
-
-__maybe_unused static void stm32_vref_disable_vrefsensor_channel(ADC_TypeDef *adc)
-{
-	const uint32_t path = LL_ADC_GetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc));
-
-	LL_ADC_SetCommonPathInternalCh(STM32_ADC_COMMON_INSTANCE(adc),
-					path & ~LL_ADC_PATH_INTERNAL_VREFINT);
-}
 
 static int stm32_vref_sample_fetch(const struct device *dev, enum sensor_channel chan)
 {
@@ -89,26 +72,20 @@ static int stm32_vref_sample_fetch(const struct device *dev, enum sensor_channel
 	k_mutex_lock(&data->mutex, K_FOREVER);
 	pm_device_runtime_get(cfg->adc);
 
-#ifndef CONFIG_STM32_VREF_INJECTED
-	rc = adc_channel_setup(cfg->adc, &cfg->adc_cfg);
-	if (rc) {
-		LOG_DBG("Setup AIN%u got %d", cfg->adc_cfg.channel_id, rc);
-		goto unlock;
+	if (!IS_ENABLED(CONFIG_STM32_VREF_INJECTED)) {
+		rc = adc_channel_setup(cfg->adc, &cfg->adc_cfg);
+		if (rc) {
+			LOG_DBG("Setup AIN%u got %d", cfg->adc_cfg.channel_id, rc);
+			goto unlock;
+		}
 	}
-
-	stm32_vref_enable_vrefsensor_channel(cfg->adc_base);
-#endif /* CONFIG_STM32_VREF_INJECTED */
 
 	rc = adc_read(cfg->adc, sp);
 	if (rc == 0) {
-		data->raw = data->sample_buffer;
+		data->raw = *cfg->sample_buffer;
 	}
 
-#ifndef CONFIG_STM32_VREF_INJECTED
-	stm32_vref_disable_vrefsensor_channel(cfg->adc_base);
-
 unlock:
-#endif /* CONFIG_STM32_VREF_INJECTED */
 	pm_device_runtime_put(cfg->adc);
 	k_mutex_unlock(&data->mutex);
 
@@ -156,8 +133,8 @@ static int stm32_vref_init(const struct device *dev)
 
 	*asp = (struct adc_sequence){
 		.channels = BIT(cfg->adc_cfg.channel_id),
-		.buffer = &data->sample_buffer,
-		.buffer_size = sizeof(data->sample_buffer),
+		.buffer = cfg->sample_buffer,
+		.buffer_size = sizeof(*cfg->sample_buffer),
 		.resolution = MEAS_RES,
 #ifdef CONFIG_STM32_VREF_INJECTED
 		.priority = 1,
@@ -191,36 +168,17 @@ static int stm32_vref_init(const struct device *dev)
 
 	data->vrefint_cal_numerator = cfg->cal_mv * (vrefint_cal >> cfg->cal_shift);
 
-#ifdef CONFIG_STM32_VREF_INJECTED
-	int rc = adc_channel_setup(cfg->adc, &cfg->adc_cfg);
+	if (IS_ENABLED(CONFIG_STM32_VREF_INJECTED)) {
+		int rc = adc_channel_setup(cfg->adc, &cfg->adc_cfg);
 
-	if (rc != 0) {
-		LOG_DBG("Setup AIN%u got %d", cfg->adc_cfg.channel_id, rc);
-		return rc;
+		if (rc != 0) {
+			LOG_DBG("Setup AIN%u got %d", cfg->adc_cfg.channel_id, rc);
+			return rc;
+		}
 	}
-
-	stm32_vref_enable_vrefsensor_channel(cfg->adc_base);
-#endif /* CONFIG_STM32_VREF_INJECTED */
 
 	return 0;
 }
-
-/**
- * Verify that the ADC instance which this driver uses to measure internal
- * voltage reference is enabled. On STM32 MCUs with more than one ADC, it is
- * possible to compile this driver even if the ADC used for measurement is
- * disabled. In such cases, fail build with an explicit error message.
- */
-#if !DT_NODE_HAS_STATUS_OKAY(DT_INST_IO_CHANNELS_CTLR(0))
-
-/* Use BUILD_ASSERT to get preprocessing on the message */
-BUILD_ASSERT(0,	"ADC '" DT_NODE_FULL_NAME(DT_INST_IO_CHANNELS_CTLR(0)) "' needed by "
-		"Vref sensor '" DT_NODE_FULL_NAME(DT_DRV_INST(0)) "' is not enabled");
-
-/* To reduce noise in the compiler error log, do not attempt
- * to instantiate device if the sensor's ADC is not enabled.
- */
-#else
 
 #if defined(CONFIG_STM32_VREF_READ_CALIB_VIA_NVMEM)
 #define VREFINT_CAL_INIT(inst) NVMEM_CELL_INST_GET_BY_IDX(inst, 0)
@@ -232,27 +190,46 @@ BUILD_ASSERT(0,	"ADC '" DT_NODE_FULL_NAME(DT_INST_IO_CHANNELS_CTLR(0)) "' needed
 	VREFINT_CAL_INIT_INNER(DT_INST_NVMEM_CELL(inst))
 #endif /* CONFIG_STM32_VREF_READ_CALIB_VIA_NVMEM */
 
-static struct stm32_vref_data stm32_vref_dev_data;
+#define STM32_VREF_DEFINE(inst)									\
+	BUILD_ASSERT(DT_INST_PROP(inst, vrefint_cal_resolution) >= MEAS_RES,			\
+		"VREFINT calibration resolution is too low");					\
+												\
+	static struct stm32_vref_data stm32_vref_dev_data_##inst;				\
+												\
+	static int16_t stm32_vref_sample_buffer_##inst __nocache;				\
+												\
+	static const struct stm32_vref_config stm32_vref_dev_config_##inst = {			\
+		.adc = DEVICE_DT_GET(DT_INST_IO_CHANNELS_CTLR(inst)),				\
+		.adc_base = (ADC_TypeDef *)DT_REG_ADDR(DT_INST_IO_CHANNELS_CTLR(inst)),		\
+		.sample_buffer = &stm32_vref_sample_buffer_##inst,				\
+		.adc_cfg = {.gain = ADC_GAIN_1,							\
+			    .reference = ADC_REF_INTERNAL,					\
+			    .acquisition_time = ADC_ACQ_TIME_MAX,				\
+			    .channel_id = DT_INST_IO_CHANNELS_INPUT(inst),			\
+			    .differential = 0,							\
+			    .input_positive = STM32_ADC_INPUT_VREFINT},				\
+												\
+		.vrefint_cal = VREFINT_CAL_INIT(inst),						\
+		.cal_mv = DT_INST_PROP(inst, vrefint_cal_mv),					\
+		.cal_shift = (DT_INST_PROP(inst, vrefint_cal_resolution) - MEAS_RES),		\
+	};											\
+	SENSOR_DEVICE_DT_INST_DEFINE(inst, stm32_vref_init, NULL,				\
+				     &stm32_vref_dev_data_##inst,				\
+				     &stm32_vref_dev_config_##inst,				\
+				     POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY,			\
+				     &stm32_vref_driver_api);
 
-static const struct stm32_vref_config stm32_vref_dev_config = {
-	.adc = DEVICE_DT_GET(DT_INST_IO_CHANNELS_CTLR(0)),
-	.adc_base = (ADC_TypeDef *)DT_REG_ADDR(DT_INST_IO_CHANNELS_CTLR(0)),
-	.adc_cfg = {.gain = ADC_GAIN_1,
-		    .reference = ADC_REF_INTERNAL,
-		    .acquisition_time = ADC_ACQ_TIME_MAX,
-		    .channel_id = DT_INST_IO_CHANNELS_INPUT(0),
-		    .differential = 0},
+/*
+ * Wrapper which prevents expansion of STM32_VREF_DEFINE() if the corresponding ADC
+ * is not enabled to reduce noise in the compiler error, ensuring only a clear error
+ * message is shown instead.
+ */
+#define STM32_VREF_DEFINE_OR_BUILD_ERROR(inst)							\
+	COND_CODE_1(DT_NODE_HAS_STATUS_OKAY(DT_INST_IO_CHANNELS_CTLR(inst)),			\
+		(STM32_VREF_DEFINE(inst)),							\
+		(BUILD_ASSERT(0,								\
+			"ADC '" DT_NODE_FULL_NAME(DT_INST_IO_CHANNELS_CTLR(inst)) "' needed by "\
+			"Vref sensor '" DT_NODE_FULL_NAME(DT_DRV_INST(inst)) "' is not enabled"	\
+		);))
 
-	.vrefint_cal = VREFINT_CAL_INIT(0),
-	.cal_mv = DT_INST_PROP(0, vrefint_cal_mv),
-	.cal_shift = (DT_INST_PROP(0, vrefint_cal_resolution) - MEAS_RES),
-};
-
-/* Make sure no series with unsupported configuration can be added silently */
-BUILD_ASSERT(DT_INST_PROP(0, vrefint_cal_resolution) >= MEAS_RES,
-	"VREFINT calibration resolution is too low");
-
-SENSOR_DEVICE_DT_INST_DEFINE(0, stm32_vref_init, NULL, &stm32_vref_dev_data, &stm32_vref_dev_config,
-			     POST_KERNEL, CONFIG_SENSOR_INIT_PRIORITY, &stm32_vref_driver_api);
-
-#endif /* !DT_NODE_HAS_STATUS_OKAY(DT_INST_IO_CHANNELS_CTLR(0)) */
+DT_INST_FOREACH_STATUS_OKAY(STM32_VREF_DEFINE_OR_BUILD_ERROR)

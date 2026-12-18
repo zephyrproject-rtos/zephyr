@@ -37,6 +37,27 @@ void z_riscv_custom_stack_guard_disable(void);
 bool z_riscv_custom_stack_guard_is_fault(struct arch_esf *esf);
 #endif /* CONFIG_CUSTOM_STACK_GUARD */
 
+#ifdef CONFIG_RISCV_HAS_CUSTOM_CHECK_RESCHEDULE
+/*
+ * Called from the ISR wrapper on the way back to thread context, when a
+ * reschedule is pending. @esf is the context the trap interrupted. Return
+ * false to resume it without rescheduling.
+ */
+bool z_riscv_custom_check_reschedule(const struct arch_esf *esf);
+#endif /* CONFIG_RISCV_HAS_CUSTOM_CHECK_RESCHEDULE */
+
+#ifdef CONFIG_RISCV_HAS_CUSTOM_FAULT_HANDLER
+/* Called first by z_riscv_fault(). Return true when the exception is
+ * resolved and the faulting context can resume.
+ */
+bool z_riscv_custom_fault_handler(struct arch_esf *esf);
+#endif /* CONFIG_RISCV_HAS_CUSTOM_FAULT_HANDLER */
+
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+void z_riscv_custom_thread_init(struct k_thread *thread);
+void z_riscv_custom_thread_abort(struct k_thread *thread);
+#endif /* CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT */
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -86,6 +107,18 @@ static ALWAYS_INLINE void arch_kernel_init(void)
 #ifdef CONFIG_RISCV_USER_COUNTER_ACCESS
 	z_riscv_counteren_init();
 #endif
+#if defined(CONFIG_RISCV_LANDING_PADS) && !defined(CONFIG_RISCV_S_MODE)
+	csr_set(mseccfg, MSECCFG_MLPE);
+#elif defined(CONFIG_RISCV_LANDING_PADS)
+
+#if defined(CONFIG_RISCV_S_MODE_EXTERNAL_SBI)
+/* TODO: Implement SBI FWFT call once FWFT extension is supported in M-mode SBI runtime */
+#endif
+
+#if defined(CONFIG_USERSPACE)
+	csr_set(senvcfg, SENVCFG_LPE);
+#endif
+#endif
 #ifdef CONFIG_CUSTOM_STACK_GUARD
 	z_riscv_custom_stack_guard_init();
 #endif /* CONFIG_CUSTOM_STACK_GUARD */
@@ -109,6 +142,25 @@ arch_switch(void *switch_to, void **switched_from)
 void z_riscv_fatal_error(unsigned int reason,
 				       const struct arch_esf *esf);
 
+#ifdef CONFIG_RISCV_MMU
+uintptr_t z_riscv_kernel_satp(void);
+#ifdef CONFIG_RISCV_MMU_STACK_GUARD
+void z_riscv_mmu_map_guard_page(const struct k_thread *thread);
+#endif
+#ifdef CONFIG_USERSPACE
+void z_riscv_mmu_map_user_stack(struct k_thread *thread);
+#ifdef CONFIG_MEM_DOMAIN_ISOLATED_STACKS
+void z_riscv_mmu_switch_stack_perms(struct k_thread *old_thread,
+				    struct k_thread *new_thread);
+#endif /* CONFIG_MEM_DOMAIN_ISOLATED_STACKS */
+__attribute__((noreturn)) void z_riscv_userspace_enter(k_thread_entry_t entry,
+						       void *p1, void *p2,
+						       void *p3,
+						       unsigned long user_sp,
+						       uintptr_t domain_satp);
+#endif /* CONFIG_USERSPACE */
+#endif /* CONFIG_RISCV_MMU */
+
 static inline bool arch_is_in_isr(void)
 {
 #ifdef CONFIG_SMP
@@ -122,10 +174,6 @@ static inline bool arch_is_in_isr(void)
 #endif
 }
 
-extern FUNC_NORETURN void z_riscv_userspace_enter(k_thread_entry_t user_entry,
-						 void *p1, void *p2, void *p3,
-						 uint32_t stack_end,
-						 uint32_t stack_start);
 
 #ifdef CONFIG_IRQ_OFFLOAD
 int z_irq_do_offload(void);

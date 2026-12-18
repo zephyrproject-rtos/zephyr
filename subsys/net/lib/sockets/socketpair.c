@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <limits.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/internal/syscall_handler.h>
@@ -11,6 +13,17 @@
 #include <zephyr/sys/fdtable.h>
 
 #include "sockets_internal.h"
+
+#ifndef SSIZE_MAX
+#define SSIZE_MAX ((ssize_t)(SIZE_MAX >> 1))
+#endif
+
+/*
+ * Local limit for the socketpair implementation. The POSIX IOV_MAX is
+ * enforced by the socket layer; TCP and UDP do not impose it here, so keep
+ * this name private instead of redefining the public limit macro.
+ */
+#define SPAIR_IOV_MAX 16
 
 enum {
 	SPAIR_SIG_CANCEL, /**< operation has been canceled */
@@ -62,17 +75,16 @@ K_MEM_SLAB_DEFINE_STATIC_TYPE(spair_slab, struct spair, CONFIG_NET_SOCKETPAIR_MA
 /* forward declaration */
 static const struct socket_op_vtable spair_fd_op_vtable;
 
-#undef sock_is_nonblock
 /** Determine if a @ref spair is in non-blocking mode */
-static inline bool sock_is_nonblock(const struct spair *spair)
+static inline bool spair_is_nonblock(const struct spair *sp)
 {
-	return !!(spair->flags & SPAIR_FLAG_NONBLOCK);
+	return (sp->flags & SPAIR_FLAG_NONBLOCK) != 0U;
 }
 
 /** Determine if a @ref spair is connected */
-static inline bool sock_is_connected(const struct spair *spair)
+static inline bool spair_is_connected(const struct spair *sp)
 {
-	const struct spair *remote = zvfs_get_fd_obj(spair->remote,
+	const struct spair *remote = zvfs_get_fd_obj(sp->remote,
 		(const struct fd_op_vtable *)&spair_fd_op_vtable, 0);
 
 	if (remote == NULL) {
@@ -82,11 +94,10 @@ static inline bool sock_is_connected(const struct spair *spair)
 	return true;
 }
 
-#undef sock_is_eof
 /** Determine if a @ref spair has encountered end-of-file */
-static inline bool sock_is_eof(const struct spair *spair)
+static inline bool spair_is_eof(const struct spair *sp)
 {
-	return !sock_is_connected(spair);
+	return !spair_is_connected(sp);
 }
 
 /**
@@ -393,11 +404,13 @@ out:
  * @param obj the address of an @ref spair object cast to `void *`
  * @param buffer the buffer to write
  * @param count the number of bytes to write from @p buffer
+ * @param dontwait do not wait for space; report @ref EAGAIN if the peer
+ * buffer is full
  *
  * @return on success, a number > 0 representing the number of bytes written
  * @return -1 on error, with @ref errno set appropriately.
  */
-static ssize_t spair_write(void *obj, const void *buffer, size_t count)
+static ssize_t spair_write_common(void *obj, const void *buffer, size_t count, bool dontwait)
 {
 	int res;
 	size_t avail;
@@ -406,7 +419,7 @@ static ssize_t spair_write(void *obj, const void *buffer, size_t count)
 	bool have_local_sem = false;
 	bool have_remote_sem = false;
 	bool will_block = false;
-	struct spair *const spair = (struct spair *)obj;
+	struct spair *const sp = (struct spair *)obj;
 	struct spair *remote = NULL;
 
 	if (obj == NULL || buffer == NULL || count == 0) {
@@ -415,8 +428,8 @@ static ssize_t spair_write(void *obj, const void *buffer, size_t count)
 		goto out;
 	}
 
-	res = k_sem_take(&spair->sem, K_NO_WAIT);
-	is_nonblock = sock_is_nonblock(spair);
+	res = k_sem_take(&sp->sem, K_NO_WAIT);
+	is_nonblock = spair_is_nonblock(sp) || dontwait;
 	if (res < 0) {
 		if (is_nonblock) {
 			errno = EAGAIN;
@@ -424,18 +437,18 @@ static ssize_t spair_write(void *obj, const void *buffer, size_t count)
 			goto out;
 		}
 
-		res = k_sem_take(&spair->sem, K_FOREVER);
+		res = k_sem_take(&sp->sem, K_FOREVER);
 		if (res < 0) {
 			errno = -res;
 			res = -1;
 			goto out;
 		}
-		is_nonblock = sock_is_nonblock(spair);
+		is_nonblock = spair_is_nonblock(sp) || dontwait;
 	}
 
 	have_local_sem = true;
 
-	remote = zvfs_get_fd_obj(spair->remote,
+	remote = zvfs_get_fd_obj(sp->remote,
 		(const struct fd_op_vtable *)&spair_fd_op_vtable, 0);
 
 	if (remote == NULL) {
@@ -461,7 +474,7 @@ static ssize_t spair_write(void *obj, const void *buffer, size_t count)
 
 	have_remote_sem = true;
 
-	avail = spair_write_avail(spair);
+	avail = spair_write_avail(sp);
 
 	if (avail == 0) {
 		if (is_nonblock) {
@@ -499,7 +512,7 @@ static ssize_t spair_write(void *obj, const void *buffer, size_t count)
 				goto out;
 			}
 
-			remote = zvfs_get_fd_obj(spair->remote,
+			remote = zvfs_get_fd_obj(sp->remote,
 				(const struct fd_op_vtable *)
 				&spair_fd_op_vtable, 0);
 
@@ -549,7 +562,7 @@ static ssize_t spair_write(void *obj, const void *buffer, size_t count)
 	}
 
 	bytes_written = ring_buf_put(&remote->recv_q, (void *)buffer, count);
-	if (spair_write_avail(spair) == 0) {
+	if (spair_write_avail(sp) == 0) {
 		k_poll_signal_reset(&remote->writeable);
 	}
 
@@ -563,11 +576,16 @@ out:
 	if (remote != NULL && have_remote_sem) {
 		k_sem_give(&remote->sem);
 	}
-	if (spair != NULL && have_local_sem) {
-		k_sem_give(&spair->sem);
+	if (sp != NULL && have_local_sem) {
+		k_sem_give(&sp->sem);
 	}
 
 	return res;
+}
+
+static ssize_t spair_write(void *obj, const void *buffer, size_t count)
+{
+	return spair_write_common(obj, buffer, count, false);
 }
 
 /**
@@ -600,11 +618,12 @@ out:
  * @param obj the address of an @ref spair object cast to `void *`
  * @param buffer the buffer in which to read
  * @param count the number of bytes to read
+ * @param dontwait do not wait for data; report @ref EAGAIN if none is queued
  *
  * @return on success, a number > 0 representing the number of bytes written
  * @return -1 on error, with @ref errno set appropriately.
  */
-static ssize_t spair_read(void *obj, void *buffer, size_t count)
+static ssize_t spair_read_common(void *obj, void *buffer, size_t count, bool dontwait)
 {
 	int res;
 	bool is_connected;
@@ -613,7 +632,7 @@ static ssize_t spair_read(void *obj, void *buffer, size_t count)
 	size_t bytes_read;
 	bool have_local_sem = false;
 	bool will_block = false;
-	struct spair *const spair = (struct spair *)obj;
+	struct spair *const sp = (struct spair *)obj;
 
 	if (obj == NULL || buffer == NULL || count == 0) {
 		errno = EINVAL;
@@ -621,8 +640,8 @@ static ssize_t spair_read(void *obj, void *buffer, size_t count)
 		goto out;
 	}
 
-	res = k_sem_take(&spair->sem, K_NO_WAIT);
-	is_nonblock = sock_is_nonblock(spair);
+	res = k_sem_take(&sp->sem, K_NO_WAIT);
+	is_nonblock = spair_is_nonblock(sp) || dontwait;
 	if (res < 0) {
 		if (is_nonblock) {
 			errno = EAGAIN;
@@ -630,19 +649,19 @@ static ssize_t spair_read(void *obj, void *buffer, size_t count)
 			goto out;
 		}
 
-		res = k_sem_take(&spair->sem, K_FOREVER);
+		res = k_sem_take(&sp->sem, K_FOREVER);
 		if (res < 0) {
 			errno = -res;
 			res = -1;
 			goto out;
 		}
-		is_nonblock = sock_is_nonblock(spair);
+		is_nonblock = spair_is_nonblock(sp) || dontwait;
 	}
 
 	have_local_sem = true;
 
-	is_connected = sock_is_connected(spair);
-	avail = spair_read_avail(spair);
+	is_connected = spair_is_connected(sp);
+	avail = spair_read_avail(sp);
 
 	if (avail == 0) {
 		if (!is_connected) {
@@ -674,22 +693,22 @@ static ssize_t spair_read(void *obj, void *buffer, size_t count)
 				K_POLL_EVENT_INITIALIZER(
 					K_POLL_TYPE_SIGNAL,
 					K_POLL_MODE_NOTIFY_ONLY,
-					&spair->readable
+					&sp->readable
 				),
 			};
 
-			k_sem_give(&spair->sem);
+			k_sem_give(&sp->sem);
 			have_local_sem = false;
 
 			res = k_poll(events, ARRAY_SIZE(events), K_FOREVER);
 			__ASSERT(res == 0, "k_poll() failed: %d", res);
 
-			res = k_sem_take(&spair->sem, K_FOREVER);
+			res = k_sem_take(&sp->sem, K_FOREVER);
 			__ASSERT(res == 0, "failed to take local sem: %d", res);
 
 			have_local_sem = true;
 
-			k_poll_signal_check(&spair->readable, &signaled,
+			k_poll_signal_check(&sp->readable, &signaled,
 					    &result);
 			if (!signaled) {
 				continue;
@@ -719,13 +738,13 @@ static ssize_t spair_read(void *obj, void *buffer, size_t count)
 		}
 	}
 
-	bytes_read = ring_buf_get(&spair->recv_q, (void *)buffer, count);
-	if (spair_read_avail(spair) == 0 && !sock_is_eof(spair)) {
-		k_poll_signal_reset(&spair->readable);
+	bytes_read = ring_buf_get(&sp->recv_q, (void *)buffer, count);
+	if (spair_read_avail(sp) == 0 && !spair_is_eof(sp)) {
+		k_poll_signal_reset(&sp->readable);
 	}
 
 	if (is_connected) {
-		res = k_poll_signal_raise(&spair->writeable, SPAIR_SIG_DATA);
+		res = k_poll_signal_raise(&sp->writeable, SPAIR_SIG_DATA);
 		__ASSERT(res == 0, "k_poll_signal_raise() failed: %d", res);
 	}
 
@@ -733,14 +752,19 @@ static ssize_t spair_read(void *obj, void *buffer, size_t count)
 
 out:
 
-	if (spair != NULL && have_local_sem) {
-		k_sem_give(&spair->sem);
+	if (sp != NULL && have_local_sem) {
+		k_sem_give(&sp->sem);
 	}
 
 	return res;
 }
 
-static int zsock_poll_prepare_ctx(struct spair *const spair,
+static ssize_t spair_read(void *obj, void *buffer, size_t count)
+{
+	return spair_read_common(obj, buffer, count, false);
+}
+
+static int spair_poll_prepare_ctx(struct spair *const obj,
 				  struct zsock_pollfd *const pfd,
 				  struct k_poll_event **pev,
 				  struct k_poll_event *pev_end)
@@ -753,7 +777,7 @@ static int zsock_poll_prepare_ctx(struct spair *const spair,
 	if (pfd->events & ZSOCK_POLLIN) {
 
 		/* Tell poll() to short-circuit wait */
-		if (sock_is_eof(spair)) {
+		if (spair_is_eof(obj)) {
 			res = -EALREADY;
 			goto out;
 		}
@@ -764,13 +788,13 @@ static int zsock_poll_prepare_ctx(struct spair *const spair,
 		}
 
 		/* Wait until data has been written to the local end */
-		(*pev)->obj = &spair->readable;
+		(*pev)->obj = &obj->readable;
 	}
 
 	if (pfd->events & ZSOCK_POLLOUT) {
 
 		/* Tell poll() to short-circuit wait */
-		if (!sock_is_connected(spair)) {
+		if (!spair_is_connected(obj)) {
 			res = -EALREADY;
 			goto out;
 		}
@@ -780,7 +804,7 @@ static int zsock_poll_prepare_ctx(struct spair *const spair,
 			goto out;
 		}
 
-		remote = zvfs_get_fd_obj(spair->remote,
+		remote = zvfs_get_fd_obj(obj->remote,
 			(const struct fd_op_vtable *)
 			&spair_fd_op_vtable, 0);
 
@@ -814,7 +838,7 @@ out:
 	return res;
 }
 
-static int zsock_poll_update_ctx(struct spair *const spair,
+static int spair_poll_update_ctx(struct spair *const obj,
 				 struct zsock_pollfd *const pfd,
 				 struct k_poll_event **pev)
 {
@@ -825,12 +849,12 @@ static int zsock_poll_update_ctx(struct spair *const spair,
 	bool have_remote_sem = false;
 
 	if (pfd->events & ZSOCK_POLLOUT) {
-		if (!sock_is_connected(spair)) {
+		if (!spair_is_connected(obj)) {
 			pfd->revents |= ZSOCK_POLLHUP;
 			goto pollout_done;
 		}
 
-		remote = zvfs_get_fd_obj(spair->remote,
+		remote = zvfs_get_fd_obj(obj->remote,
 			(const struct fd_op_vtable *) &spair_fd_op_vtable, 0);
 
 		__ASSERT(remote != NULL, "remote is NULL");
@@ -843,7 +867,7 @@ static int zsock_poll_update_ctx(struct spair *const spair,
 
 		have_remote_sem = true;
 
-		if (spair_write_avail(spair) > 0) {
+		if (spair_write_avail(obj) > 0) {
 			pfd->revents |= ZSOCK_POLLOUT;
 			goto pollout_done;
 		}
@@ -865,19 +889,19 @@ static int zsock_poll_update_ctx(struct spair *const spair,
 pollout_done:
 
 	if (pfd->events & ZSOCK_POLLIN) {
-		if (sock_is_eof(spair)) {
+		if (spair_is_eof(obj)) {
 			pfd->revents |= ZSOCK_POLLIN;
 			goto pollin_done;
 		}
 
-		if (spair_read_avail(spair) > 0) {
+		if (spair_read_avail(obj) > 0) {
 			pfd->revents |= ZSOCK_POLLIN;
 			goto pollin_done;
 		}
 
 		/* check to see if op was canceled */
 		signaled = false;
-		k_poll_signal_check(&spair->readable, &signaled, &result);
+		k_poll_signal_check(&obj->readable, &signaled, &result);
 		if (signaled) {
 			/* Cannot be SPAIR_SIG_DATA, because
 			 * spair_read_avail() would have
@@ -901,12 +925,46 @@ pollin_done:
 	return res;
 }
 
+static int spair_poll_prepare(void *obj, struct zvfs_pollfd *pfd, struct k_poll_event **pev,
+			      struct k_poll_event *pev_end)
+{
+	int res;
+	struct spair *const spair = (struct spair *)obj;
+
+	if (spair == NULL) {
+		return -EINVAL;
+	}
+
+	res = k_sem_take(&spair->sem, K_FOREVER);
+	__ASSERT(res == 0, "failed to take local sem: %d", res);
+
+	res = spair_poll_prepare_ctx(spair, pfd, pev, pev_end);
+	k_sem_give(&spair->sem);
+
+	return res;
+}
+
+static int spair_poll_update(void *obj, struct zvfs_pollfd *pfd, struct k_poll_event **pev)
+{
+	int res;
+	struct spair *const spair = (struct spair *)obj;
+
+	if (spair == NULL) {
+		return -EINVAL;
+	}
+
+	res = k_sem_take(&spair->sem, K_FOREVER);
+	__ASSERT(res == 0, "failed to take local sem: %d", res);
+
+	res = spair_poll_update_ctx(spair, pfd, pev);
+	k_sem_give(&spair->sem);
+
+	return res;
+}
+
 static int spair_ioctl(void *obj, unsigned int request, va_list args)
 {
 	int res;
-	struct zsock_pollfd *pfd;
-	struct k_poll_event **pev;
-	struct k_poll_event *pev_end;
 	int flags = 0;
 	bool have_local_sem = false;
 	struct spair *const spair = (struct spair *)obj;
@@ -928,7 +986,7 @@ static int spair_ioctl(void *obj, unsigned int request, va_list args)
 
 	switch (request) {
 		case ZVFS_F_GETFL: {
-			if (sock_is_nonblock(spair)) {
+			if (spair_is_nonblock(spair)) {
 				flags |= ZVFS_O_NONBLOCK;
 			}
 
@@ -962,23 +1020,6 @@ static int spair_ioctl(void *obj, unsigned int request, va_list args)
 			*nbytes = spair_read_avail(spair);
 
 			res = 0;
-			goto out;
-		}
-
-		case ZFD_IOCTL_POLL_PREPARE: {
-			pfd = va_arg(args, struct zsock_pollfd *);
-			pev = va_arg(args, struct k_poll_event **);
-			pev_end = va_arg(args, struct k_poll_event *);
-
-			res = zsock_poll_prepare_ctx(obj, pfd, pev, pev_end);
-			goto out;
-		}
-
-		case ZFD_IOCTL_POLL_UPDATE: {
-			pfd = va_arg(args, struct zsock_pollfd *);
-			pev = va_arg(args, struct k_poll_event **);
-
-			res = zsock_poll_update_ctx(obj, pfd, pev);
 			goto out;
 		}
 
@@ -1043,79 +1084,188 @@ static ssize_t spair_sendto(void *obj, const void *buf, size_t len,
 			    int flags, const struct net_sockaddr *dest_addr,
 			    net_socklen_t addrlen)
 {
-	ARG_UNUSED(flags);
 	ARG_UNUSED(dest_addr);
 	ARG_UNUSED(addrlen);
 
-	return spair_write(obj, buf, len);
+	if ((flags & ~ZSOCK_MSG_DONTWAIT) != 0) {
+		errno = EOPNOTSUPP;
+		return -1;
+	}
+
+	return spair_write_common(obj, buf, len,
+				  (flags & ZSOCK_MSG_DONTWAIT) != 0);
 }
 
 static ssize_t spair_sendmsg(void *obj, const struct net_msghdr *msg,
 			     int flags)
 {
-	ARG_UNUSED(flags);
-
-	int res;
 	size_t len = 0;
-	bool is_connected;
-	size_t avail;
-	bool is_nonblock;
-	struct spair *const spair = (struct spair *)obj;
+	ssize_t total = 0;
+	struct spair *const sp = (struct spair *)obj;
 
-	if (spair == NULL || msg == NULL) {
+	if (sp == NULL || msg == NULL) {
 		errno = EINVAL;
-		res = -1;
-		goto out;
+		return -1;
 	}
 
-	is_connected = sock_is_connected(spair);
-	avail = is_connected ? spair_write_avail(spair) : 0;
-	is_nonblock = sock_is_nonblock(spair);
+	if ((flags & ~ZSOCK_MSG_DONTWAIT) != 0) {
+		errno = EOPNOTSUPP;
+		return -1;
+	}
+
+	if (!spair_is_connected(sp)) {
+		errno = EPIPE;
+		return -1;
+	}
+
+	if (msg->msg_iov == NULL) {
+		errno = ENOMEM;
+		return -1;
+	}
+
+	if ((msg->msg_iovlen == 0) || (msg->msg_iovlen > SPAIR_IOV_MAX)) {
+		errno = EMSGSIZE;
+		return -1;
+	}
 
 	for (size_t i = 0; i < msg->msg_iovlen; ++i) {
-		/* check & msg->msg_iov[i]? */
-		/* check & msg->msg_iov[i].iov_base? */
+		if ((msg->msg_iov[i].iov_len > 0) &&
+		    (msg->msg_iov[i].iov_base == NULL)) {
+			errno = EFAULT;
+			return -1;
+		}
+
+		if (msg->msg_iov[i].iov_len > (size_t)SSIZE_MAX - len) {
+			errno = EINVAL;
+			return -1;
+		}
+
 		len += msg->msg_iov[i].iov_len;
 	}
 
-	if (!is_connected) {
-		errno = EPIPE;
-		res = -1;
-		goto out;
-	}
-
 	if (len == 0) {
-		res = 0;
-		goto out;
-	}
-
-	if (len > avail && is_nonblock) {
-		errno = EMSGSIZE;
-		res = -1;
-		goto out;
+		return 0;
 	}
 
 	for (size_t i = 0; i < msg->msg_iovlen; ++i) {
-		res = spair_write(spair, msg->msg_iov[i].iov_base,
-			msg->msg_iov[i].iov_len);
-		if (res == -1) {
-			goto out;
+		size_t off = 0;
+
+		while (off < msg->msg_iov[i].iov_len) {
+			ssize_t res;
+
+			res = spair_write_common(sp,
+				(const uint8_t *)msg->msg_iov[i].iov_base + off,
+				msg->msg_iov[i].iov_len - off,
+				(flags & ZSOCK_MSG_DONTWAIT) != 0);
+			if (res < 0) {
+				/* A stream socket returns the number of bytes
+				 * already sent; the next call reports the error.
+				 */
+				return (total > 0) ? total : -1;
+			}
+
+			if (res == 0) {
+				return total;
+			}
+
+			off += (size_t)res;
+			total += res;
 		}
 	}
 
-	res = len;
+	return total;
+}
 
-out:
-	return res;
+static ssize_t spair_recvmsg(void *obj, struct net_msghdr *msg, int flags)
+{
+	ssize_t total = 0;
+	size_t total_len = 0;
+	struct spair *const sp = (struct spair *)obj;
+
+	if (sp == NULL || msg == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	if ((flags & ~ZSOCK_MSG_DONTWAIT) != 0) {
+		errno = EOPNOTSUPP;
+		return -1;
+	}
+
+	/* PF_UNIX connected sockets carry neither a peer address nor
+	 * ancillary data.
+	 */
+	msg->msg_namelen = 0;
+	msg->msg_controllen = 0;
+	msg->msg_flags = 0;
+
+	if (msg->msg_iov == NULL) {
+		errno = ENOMEM;
+		return -1;
+	}
+
+	if ((msg->msg_iovlen == 0) || (msg->msg_iovlen > SPAIR_IOV_MAX)) {
+		errno = EMSGSIZE;
+		return -1;
+	}
+
+	for (size_t i = 0; i < msg->msg_iovlen; ++i) {
+		if (msg->msg_iov[i].iov_len > (size_t)SSIZE_MAX - total_len) {
+			errno = EINVAL;
+			return -1;
+		}
+
+		total_len += msg->msg_iov[i].iov_len;
+	}
+
+	for (size_t i = 0; i < msg->msg_iovlen; ++i) {
+		struct net_iovec *iov = &msg->msg_iov[i];
+		ssize_t res;
+
+		if (iov->iov_len == 0) {
+			continue;
+		}
+
+		if (iov->iov_base == NULL) {
+			errno = EFAULT;
+			return (total > 0) ? total : -1;
+		}
+
+		/* A stream socket returns the data that is already available
+		 * rather than waiting for every iovec to be filled. Once some
+		 * data has been received, ask the read path not to wait again;
+		 * the decision is made under the socket lock.
+		 */
+		res = spair_read_common(sp, iov->iov_base, iov->iov_len,
+					((flags & ZSOCK_MSG_DONTWAIT) != 0) || (total > 0));
+		if (res < 0) {
+			return (total > 0) ? total : -1;
+		}
+
+		total += res;
+
+		if (res == 0) {
+			break;
+		}
+
+		if ((size_t)res < iov->iov_len) {
+			break;
+		}
+	}
+
+	return total;
 }
 
 static ssize_t spair_recvfrom(void *obj, void *buf, size_t max_len,
 			      int flags, struct net_sockaddr *src_addr,
 			      net_socklen_t *addrlen)
 {
-	(void)flags;
 	(void)src_addr;
-	(void)addrlen;
+
+	if ((flags & ~ZSOCK_MSG_DONTWAIT) != 0) {
+		errno = EOPNOTSUPP;
+		return -1;
+	}
 
 	if (addrlen != NULL) {
 		/* Protocol (PF_UNIX) does not support addressing with connected
@@ -1130,20 +1280,54 @@ static ssize_t spair_recvfrom(void *obj, void *buf, size_t max_len,
 		*addrlen = 0;
 	}
 
-	return spair_read(obj, buf, max_len);
+	return spair_read_common(obj, buf, max_len,
+				 (flags & ZSOCK_MSG_DONTWAIT) != 0);
+}
+
+static int spair_get_int_opt(void *optval, net_socklen_t *optlen, int value)
+{
+	if (optval == NULL) {
+		errno = EFAULT;
+		return -1;
+	}
+
+	if (optlen == NULL || *optlen != sizeof(int)) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	*(int *)optval = value;
+
+	return 0;
 }
 
 static int spair_getsockopt(void *obj, int level, int optname,
 			    void *optval, net_socklen_t *optlen)
 {
 	ARG_UNUSED(obj);
-	ARG_UNUSED(level);
-	ARG_UNUSED(optname);
-	ARG_UNUSED(optval);
-	ARG_UNUSED(optlen);
 
-	errno = ENOPROTOOPT;
-	return -1;
+	if (level != ZSOCK_SOL_SOCKET) {
+		errno = ENOPROTOOPT;
+		return -1;
+	}
+
+	switch (optname) {
+	case ZSOCK_SO_TYPE:
+		return spair_get_int_opt(optval, optlen, NET_SOCK_STREAM);
+
+	case ZSOCK_SO_ERROR:
+		return spair_get_int_opt(optval, optlen, 0);
+
+	case ZSOCK_SO_PROTOCOL:
+		return spair_get_int_opt(optval, optlen, 0);
+
+	case ZSOCK_SO_DOMAIN:
+		return spair_get_int_opt(optval, optlen, NET_AF_UNIX);
+
+	default:
+		errno = ENOPROTOOPT;
+		return -1;
+	}
 }
 
 static int spair_setsockopt(void *obj, int level, int optname,
@@ -1183,6 +1367,8 @@ static const struct socket_op_vtable spair_fd_op_vtable = {
 		.write = spair_write,
 		.close2 = spair_close,
 		.ioctl = spair_ioctl,
+		.poll_prepare = spair_poll_prepare,
+		.poll_update = spair_poll_update,
 	},
 	.bind = spair_bind,
 	.connect = spair_connect,
@@ -1191,6 +1377,7 @@ static const struct socket_op_vtable spair_fd_op_vtable = {
 	.sendto = spair_sendto,
 	.sendmsg = spair_sendmsg,
 	.recvfrom = spair_recvfrom,
+	.recvmsg = spair_recvmsg,
 	.getsockopt = spair_getsockopt,
 	.setsockopt = spair_setsockopt,
 };

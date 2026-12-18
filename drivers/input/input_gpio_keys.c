@@ -56,6 +56,7 @@ struct gpio_keys_config {
 };
 
 struct gpio_keys_data {
+	struct input_common_data common;
 #ifdef CONFIG_PM_DEVICE
 	atomic_t suspended;
 #endif
@@ -87,7 +88,7 @@ static void gpio_keys_poll_pin(const struct device *dev, int key_index)
 		pin_data->cb_data.pin_state = new_pressed;
 		LOG_DBG("Report event %s %d, code=%d", dev->name, new_pressed,
 			pin_cfg->zephyr_code);
-		input_report_key(dev, pin_cfg->zephyr_code, new_pressed, true, K_FOREVER);
+		input_report_key(dev, pin_cfg->zephyr_code, new_pressed);
 	}
 }
 
@@ -110,7 +111,9 @@ static __maybe_unused void gpio_keys_poll_pins(struct k_work *work)
 		gpio_keys_poll_pin(dev, i);
 	}
 
-	k_work_reschedule(dwork, K_MSEC(cfg->debounce_interval_ms));
+	input_sync(dev);
+
+	input_work_reschedule(dwork, K_MSEC(cfg->debounce_interval_ms));
 }
 
 static __maybe_unused void gpio_keys_change_deferred(struct k_work *work)
@@ -131,6 +134,7 @@ static __maybe_unused void gpio_keys_change_deferred(struct k_work *work)
 #endif
 
 	gpio_keys_poll_pin(dev, key_index);
+	input_sync(dev);
 }
 
 static void gpio_keys_interrupt(const struct device *dev, struct gpio_callback *cbdata,
@@ -145,7 +149,7 @@ static void gpio_keys_interrupt(const struct device *dev, struct gpio_callback *
 	ARG_UNUSED(dev); /* GPIO device pointer. */
 	ARG_UNUSED(pins);
 
-	k_work_reschedule(&pin_data->work, K_MSEC(cfg->debounce_interval_ms));
+	input_work_reschedule(&pin_data->work, K_MSEC(cfg->debounce_interval_ms));
 }
 
 static int gpio_keys_interrupt_configure(const struct gpio_dt_spec *gpio_spec,
@@ -212,7 +216,7 @@ static int gpio_keys_init(const struct device *dev)
 
 	if (cfg->polling_mode) {
 		/* use pin 0 work to poll all the pins periodically */
-		k_work_reschedule(&pin_data[0].work, K_MSEC(cfg->debounce_interval_ms));
+		input_work_reschedule(&pin_data[0].work, K_MSEC(cfg->debounce_interval_ms));
 	}
 
 	ret = pm_device_runtime_enable(dev);
@@ -298,8 +302,8 @@ static int gpio_keys_pm_action(const struct device *dev,
 			}
 
 			if (cfg->polling_mode) {
-				k_work_reschedule(&pin_data[0].work,
-						  K_MSEC(cfg->debounce_interval_ms));
+				input_work_reschedule(&pin_data[0].work,
+						      K_MSEC(cfg->debounce_interval_ms));
 			} else {
 				pin_data[i].cb_data.pin_state = gpio_pin_get_dt(gpio);
 				ret = gpio_pin_interrupt_configure_dt(gpio, GPIO_INT_EDGE_BOTH);

@@ -39,17 +39,17 @@ void ptp_tlv_free(struct ptp_tlv_container *tlv_container)
 	tlv_free_calls++;
 }
 
-int ptp_tlv_post_recv(struct ptp_tlv *tlv)
+int ptp_tlv_post_recv(struct ptp_tlv **p_tlv)
 {
-	last_post_recv_tlv = tlv;
+	last_post_recv_tlv = *p_tlv;
 	tlv_post_recv_calls++;
 
 	return tlv_post_recv_ret;
 }
 
-void ptp_tlv_pre_send(struct ptp_tlv *tlv)
+void ptp_tlv_pre_send(struct ptp_tlv **p_tlv)
 {
-	last_pre_send_tlv = tlv;
+	last_pre_send_tlv = *p_tlv;
 	tlv_pre_send_calls++;
 }
 
@@ -171,8 +171,63 @@ ZTEST(ptp_msg_post_recv, test_unsupported_major_version_is_rejected)
 	init_header(&msg, PTP_MSG_SYNC, sizeof(struct ptp_sync_msg));
 	msg.header.version = 1;
 
-	zassert_equal(ptp_msg_post_recv(&port, &msg, sizeof(struct ptp_sync_msg)), -EBADMSG,
+	zassert_equal(ptp_msg_post_recv(&port, &msg, sizeof(struct ptp_sync_msg)), -EPROTONOSUPPORT,
 		      "unsupported PTP version should be rejected");
+}
+
+ZTEST(ptp_msg_post_recv, test_message_shorter_than_header_is_rejected)
+{
+	struct ptp_port port = {0};
+	struct ptp_msg msg;
+
+	init_msg_list(&msg);
+	init_header(&msg, PTP_MSG_SYNC, sizeof(struct ptp_sync_msg));
+
+	zassert_equal(ptp_msg_post_recv(&port, &msg, 0), -EBADMSG,
+		      "empty message should be rejected");
+	zassert_equal(ptp_msg_post_recv(&port, &msg, sizeof(struct ptp_header) - 1), -EBADMSG,
+		      "message shorter than the header should be rejected");
+
+	/* The version field is not trusted before the header is complete */
+	msg.header.version = 1;
+	zassert_equal(ptp_msg_post_recv(&port, &msg, sizeof(struct ptp_header) - 1), -EBADMSG,
+		      "truncated message of another version should be malformed");
+}
+
+ZTEST(ptp_msg_post_recv, test_version_is_checked_before_type_and_length)
+{
+	struct ptp_port port = {0};
+	struct ptp_msg msg;
+
+	/* Undefined type, other version: the type means nothing for this stack */
+	init_msg_list(&msg);
+	init_header(&msg, PTP_MSG_SYNC, sizeof(struct ptp_sync_msg));
+	msg.header.type_major_sdo_id = 0x0F;
+	msg.header.version = 1;
+
+	zassert_equal(ptp_msg_post_recv(&port, &msg, sizeof(struct ptp_header)),
+		      -EPROTONOSUPPORT, "unsupported version with undefined type");
+
+	/* Defined type, other version, too short for this stack's Sync */
+	init_msg_list(&msg);
+	init_header(&msg, PTP_MSG_SYNC, sizeof(struct ptp_sync_msg));
+	msg.header.version = 1;
+
+	zassert_equal(ptp_msg_post_recv(&port, &msg, sizeof(struct ptp_header)),
+		      -EPROTONOSUPPORT, "unsupported version with short length");
+}
+
+ZTEST(ptp_msg_post_recv, test_undefined_type_is_rejected)
+{
+	struct ptp_port port = {0};
+	struct ptp_msg msg;
+
+	init_msg_list(&msg);
+	init_header(&msg, PTP_MSG_SYNC, sizeof(struct ptp_sync_msg));
+	msg.header.type_major_sdo_id = 0x0F;
+
+	zassert_equal(ptp_msg_post_recv(&port, &msg, sizeof(struct ptp_msg)), -EBADMSG,
+		      "undefined message type should be rejected");
 }
 
 ZTEST(ptp_msg_post_recv, test_delay_resp_post_recv_converts_header_timestamp_and_port)
@@ -451,7 +506,7 @@ ZTEST(ptp_msg_post_recv, test_add_tlv_uses_suffix_and_existing_tail)
 	zassert_not_null(first, "first TLV allocation failed");
 	first->type = PTP_TLV_TYPE_PAD;
 	first->length = 2;
-	sys_slist_append(&msg.tlvs, &tlv_pool[0].node);
+	zassert_equal(sys_slist_len(&msg.tlvs), 1, "first TLV not linked to message");
 	zassert_equal((uint8_t *)first, msg.announce.suffix, "first TLV placement mismatch");
 	zassert_equal(msg.header.msg_length,
 		      sizeof(struct ptp_announce_msg) + sizeof(struct ptp_tlv) + 2,
@@ -459,6 +514,7 @@ ZTEST(ptp_msg_post_recv, test_add_tlv_uses_suffix_and_existing_tail)
 
 	second = ptp_msg_add_tlv(&msg, sizeof(struct ptp_tlv));
 	zassert_not_null(second, "second TLV allocation failed");
+	zassert_equal(sys_slist_len(&msg.tlvs), 2, "second TLV not linked to message");
 	zassert_equal((uint8_t *)second,
 		      msg.announce.suffix + sizeof(struct ptp_tlv) + first->length,
 		      "second TLV placement mismatch");

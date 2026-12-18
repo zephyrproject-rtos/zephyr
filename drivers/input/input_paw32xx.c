@@ -72,6 +72,7 @@ struct paw32xx_config {
 };
 
 struct paw32xx_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work motion_work;
 	struct gpio_callback motion_cb;
@@ -218,12 +219,13 @@ static void paw32xx_motion_work_handler(struct k_work *work)
 
 	LOG_DBG("x=%4d y=%4d", x, y);
 
-	input_report_rel(dev, cfg->axis_x, x, false, K_FOREVER);
-	input_report_rel(dev, cfg->axis_y, y, true, K_FOREVER);
+	input_report_rel(dev, cfg->axis_x, x);
+	input_report_rel(dev, cfg->axis_y, y);
+	input_sync(dev);
 
 	/* Trigger one more scan if more data is available. */
 	if (gpio_pin_get_dt(&cfg->motion_gpio)) {
-		k_work_submit(&data->motion_work);
+		input_work_submit(&data->motion_work);
 	}
 }
 
@@ -234,7 +236,7 @@ static void paw32xx_motion_handler(const struct device *gpio_dev,
 	struct paw32xx_data *data = CONTAINER_OF(
 			cb, struct paw32xx_data, motion_cb);
 
-	k_work_submit(&data->motion_work);
+	input_work_submit(&data->motion_work);
 }
 
 int paw32xx_set_resolution(const struct device *dev, uint16_t res_cpi)

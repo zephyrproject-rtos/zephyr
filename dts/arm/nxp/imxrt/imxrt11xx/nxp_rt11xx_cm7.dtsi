@@ -1,5 +1,5 @@
 /*
- * Copyright 2021-2023 NXP
+ * Copyright 2021-2023, 2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -14,9 +14,9 @@
 
 	cpus {
 		cpu0: cpu@0 {
-			device_type = "cpu";
 			compatible = "arm,cortex-m7";
 			reg = <0>;
+			device_type = "cpu";
 
 			#address-cells = <1>;
 			#size-cells = <1>;
@@ -92,6 +92,20 @@
 		};
 
 		/*
+		 * RTWDOG3 resets the Cortex-M7. Clock source 1 is the 32 kHz LPO,
+		 * divided by 256 so the 16-bit counter reaches about 512 s.
+		 */
+		rtwdog3: watchdog@40038000 {
+			compatible = "nxp,rtwdog";
+			reg = <0x40038000 0x10>;
+			interrupts = <113 0>;
+			clocks = <&lpo32k>;
+			clk-source = <1>;
+			clk-divider = <256>;
+			status = "disabled";
+		};
+
+		/*
 		 * M7 uses different addresses from the M4 core for GPIO2 and
 		 * GPIO3, see pg. 1460 of RT1170 ref manual for example
 		 */
@@ -111,6 +125,13 @@
 			#gpio-cells = <2>;
 		};
 
+		mailbox_a: mailbox@40c48000 {
+			compatible = "nxp,imx-mu";
+			reg = <0x40c48000 0x4000>;
+			interrupts = <118 0>;
+			rdc = <0>;
+		};
+
 		fgpio2: gpio@42008000 {
 			compatible = "nxp,imx-gpio";
 			reg = <0x42008000 0x4000>;
@@ -124,13 +145,6 @@
 			reg = <0x4200c000 0x4000>;
 			gpio-controller;
 			#gpio-cells = <2>;
-		};
-
-		mailbox_a: mailbox@40c48000 {
-			compatible = "nxp,imx-mu";
-			reg = <0x40c48000 0x4000>;
-			interrupts = <118 0>;
-			rdc = <0>;
 		};
 	};
 };

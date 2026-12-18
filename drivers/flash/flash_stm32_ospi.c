@@ -5,6 +5,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/*
+ * **************************************************************************
+ * OSPI flash controller driver for stm32 series with octospi periherals
+ * This driver is based on the stm32Cube HAL OSPI driver
+ * with one octospi DTS NODE
+ *
+ * WARNING :
+ *  This driver will be deprecated in favor of its MSPI alternative
+ *  following v4.5.0
+ *
+ * **************************************************************************
+ */
+
 #define DT_DRV_COMPAT st_stm32_ospi_nor
 
 #include <errno.h>
@@ -14,6 +27,7 @@
 #include <zephyr/sys/util.h>
 #include <soc.h>
 #include <stm32_bitops.h>
+#include <zephyr/cache.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/clock_control/stm32_clock_control.h>
 #include <zephyr/drivers/clock_control.h>
@@ -121,6 +135,8 @@ struct flash_stm32_ospi_data {
 	uint16_t page_size;
 	/* Address width in bytes */
 	uint8_t address_width;
+	/* JESD216 DW16 enter_4ba bits 0-1, applied once SFDP reading is done */
+	uint8_t enter_4ba;
 	/* Read operation dummy cycles */
 	uint8_t read_dummy;
 	uint32_t read_opcode;
@@ -1117,6 +1133,35 @@ static int stm32_ospi_abort(const struct device *dev)
 }
 #endif /* CONFIG_FLASH_STM32_NOR_MEMMAP */
 
+static uint8_t spi_nor_convert_erase_to_4b(const uint8_t opcode)
+{
+	switch (opcode) {
+	case SPI_NOR_CMD_SE:
+		return SPI_NOR_CMD_SE_4B;
+	case SPI_NOR_CMD_BE_32K:
+		return SPI_NOR_CMD_BE_32K_4B;
+	case SPI_NOR_CMD_BE:
+		return SPI_NOR_CMD_BE_4B;
+	default:
+		/* use provided */
+		return opcode;
+	}
+}
+
+static void stm32_ospi_invalidate_mmap_cache(off_t addr, size_t size)
+{
+	size_t line_size = sys_cache_data_line_size_get();
+
+	if (line_size != 0 && IS_ENABLED(CONFIG_DCACHE) &&
+	    IS_ENABLED(CONFIG_FLASH_STM32_NOR_MEMMAP) &&
+	    IS_ENABLED(CONFIG_CACHE_MANAGEMENT)) {
+		uintptr_t start = ROUND_DOWN(STM32_OSPI_BASE_ADDRESS + addr, line_size);
+		uintptr_t end = ROUND_UP(STM32_OSPI_BASE_ADDRESS + addr + size, line_size);
+
+		sys_cache_data_invd_range((void *)start, end - start);
+	}
+}
+
 /*
  * Function to erase the flash : chip or sector with possible OSPI/SPI and STR/DTR
  * to erase the complete chip (using dedicated command) :
@@ -1151,6 +1196,9 @@ static int flash_stm32_ospi_erase(const struct device *dev, off_t addr,
 		LOG_ERR("Error: wrong sector size 0x%x", size);
 		return -ENOTSUP;
 	}
+
+	const off_t erase_addr = addr;
+	const size_t erase_size = size;
 
 	ospi_lock_thread(dev);
 
@@ -1258,6 +1306,9 @@ static int flash_stm32_ospi_erase(const struct device *dev, off_t addr,
 				/* In OPI mode, do not use the SFDP SPI opcode (bet->cmd). */
 				if (dev_cfg->data_mode == OSPI_OPI_MODE) {
 					cmd_erase.Instruction = SPI_NOR_OCMD_SE;
+				} else if (IS_ENABLED(DT_INST_PROP(0, four_byte_opcodes))) {
+					cmd_erase.Instruction =
+						spi_nor_convert_erase_to_4b(bet->cmd);
 				} else {
 					cmd_erase.Instruction = bet->cmd;
 				}
@@ -1294,6 +1345,8 @@ static int flash_stm32_ospi_erase(const struct device *dev, off_t addr,
 	goto end_erase;
 
 end_erase:
+	stm32_ospi_invalidate_mmap_cache(erase_addr, erase_size);
+
 	ospi_unlock_thread(dev);
 
 	return ret;
@@ -1427,6 +1480,9 @@ static int flash_stm32_ospi_write(const struct device *dev, off_t addr,
 		return 0;
 	}
 
+	const off_t write_addr = addr;
+	const size_t write_size = size;
+
 	ospi_lock_thread(dev);
 
 #ifdef CONFIG_FLASH_STM32_NOR_MEMMAP
@@ -1539,6 +1595,8 @@ static int flash_stm32_ospi_write(const struct device *dev, off_t addr,
 	goto end_write;
 
 end_write:
+	stm32_ospi_invalidate_mmap_cache(write_addr, write_size);
+
 	ospi_unlock_thread(dev);
 
 	return ret;
@@ -2067,13 +2125,9 @@ static int spi_nor_process_bfp(const struct device *dev,
 			 * if it is enough to use 0xB7 instruction without
 			 * write enable to switch to 4 bytes addressing mode.
 			 * If bit 1 is set, a write enable is needed.
+			 * The switch is deferred: SFDP reads use a 3-byte address.
 			 */
-			if (dw16.enter_4ba & 0x3) {
-				if (stm32_ospi_program_addr_4b(dev, dw16.enter_4ba & 2)) {
-					LOG_ERR("Unable to enter 4B mode.");
-					return -EIO;
-				}
-			}
+			data->enter_4ba = dw16.enter_4ba & 0x3;
 		}
 	}
 
@@ -2472,7 +2526,7 @@ static int flash_stm32_ospi_init(const struct device *dev)
 
 			if (ret != 0) {
 				LOG_ERR("SFDP BFP failed: %d", ret);
-				break;
+				return ret;
 			}
 		}
 		if (id == JESD216_SFDP_PARAM_ID_4B_ADDR_INSTR) {
@@ -2509,6 +2563,14 @@ static int flash_stm32_ospi_init(const struct device *dev)
 			}
 		}
 		++php;
+	}
+
+	if (dev_data->enter_4ba != 0U) {
+		ret = stm32_ospi_program_addr_4b(dev, (dev_data->enter_4ba & 2U) != 0U);
+		if (ret != 0) {
+			LOG_ERR("Unable to enter 4B mode.");
+			return -EIO;
+		}
 	}
 
 #if defined(CONFIG_FLASH_PAGE_LAYOUT)

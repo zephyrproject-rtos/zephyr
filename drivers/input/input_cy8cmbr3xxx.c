@@ -165,6 +165,7 @@ struct cy8cmbr3xxx_config {
 };
 
 struct cy8cmbr3xxx_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work work;
 	struct gpio_callback int_gpio_cb;
@@ -311,8 +312,7 @@ static int cy8cmbr3xxx_process(const struct device *dev)
 	for (uint8_t i = 0; i < config->input_codes_count; i++) {
 		single_button_state = button_state & BIT(i);
 		if (single_button_state != (data->prev_button_state & BIT(i))) {
-			input_report_key(dev, config->input_codes[i], single_button_state, true,
-					 K_FOREVER);
+			input_report_key(dev, config->input_codes[i], single_button_state);
 		}
 	}
 	data->prev_button_state = button_state;
@@ -323,6 +323,7 @@ static int cy8cmbr3xxx_process(const struct device *dev)
 					   sizeof(uint8_t));
 		if (ret < 0) {
 			LOG_ERR("Failed to read proximity status (%d)", ret);
+			input_sync(dev);
 			return ret;
 		}
 
@@ -330,11 +331,13 @@ static int cy8cmbr3xxx_process(const struct device *dev)
 			single_proximity_state = proximity_state & BIT(i);
 			if (single_proximity_state != (data->prev_proximity_state & BIT(i))) {
 				input_report_key(dev, config->proximity_codes[i],
-						 single_proximity_state, true, K_FOREVER);
+						 single_proximity_state);
 			}
 		}
 		data->prev_proximity_state = proximity_state;
 	}
+
+	input_sync(dev);
 
 	return 0;
 }
@@ -351,7 +354,7 @@ static void cy8cmbr3xxx_isr_handler(const struct device *dev, struct gpio_callba
 {
 	struct cy8cmbr3xxx_data *data = CONTAINER_OF(cb, struct cy8cmbr3xxx_data, int_gpio_cb);
 
-	k_work_submit(&data->work);
+	input_work_submit(&data->work);
 }
 
 static void cy8cmbr3xxx_reset(const struct device *dev)

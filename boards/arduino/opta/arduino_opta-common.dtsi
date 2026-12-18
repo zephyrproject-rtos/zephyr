@@ -116,10 +116,9 @@
 };
 
 &adc12_common {
+	vref-mv = <10000>;
 	st,adc-prescaler = <4>;
 	st,adc-clock-source = "SYNC";
-	vref-mv = <10000>;
-	status = "okay";
 };
 
 &adc1 {
@@ -127,6 +126,7 @@
 	pinctrl-names = "default";
 	#address-cells = <1>;
 	#size-cells = <0>;
+	status = "okay";
 
 	a0: channel@0 {
 		reg = <0>;
@@ -150,6 +150,7 @@
 	pinctrl-names = "default";
 	#address-cells = <1>;
 	#size-cells = <0>;
+	status = "okay";
 
 	a3: channel@9 {
 		reg = <9>;
@@ -161,10 +162,9 @@
 };
 
 &adc3_common {
+	vref-mv = <10000>;
 	st,adc-prescaler = <4>;
 	st,adc-clock-source = "SYNC";
-	vref-mv = <10000>;
-	status = "okay";
 };
 
 &adc3 {
@@ -172,6 +172,7 @@
 	pinctrl-names = "default";
 	#address-cells = <1>;
 	#size-cells = <0>;
+	status = "okay";
 
 	a1: channel@0 {
 		reg = <0>;
@@ -224,7 +225,6 @@ sdhc: &sdmmc1 {
 	pwr-gpios = <&gpioj 1 GPIO_ACTIVE_HIGH>;
 	power-delay-ms = <50>;
 	interrupts = <49 0>;
-	interrupt-names = "event";
 	min-bus-freq = <DT_FREQ_K(400)>;
 	max-bus-freq = <DT_FREQ_M(208)>;
 	hw-flow-control;
@@ -232,9 +232,9 @@ sdhc: &sdmmc1 {
 	status = "okay";
 
 	wifi: airoc-wifi {
-		status = "okay";
 		compatible = "infineon,airoc-wifi";
 		wifi-reg-on-gpios = <&gpioj 1 GPIO_ACTIVE_HIGH>;
 		wifi-host-wake-gpios = <&gpioj 5 GPIO_ACTIVE_HIGH>;
+		status = "okay";
 	};
 };

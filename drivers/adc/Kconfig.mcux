@@ -16,6 +16,7 @@ config ADC_MCUX_ADC16
 	default y
 	depends on DT_HAS_NXP_KINETIS_ADC16_ENABLED
 	select PINCTRL
+	select REGULATOR if $(dt_compat_any_has_prop,$(DT_COMPAT_NXP_KINETIS_ADC16),bandgap-supply)
 	help
 	  Enable the MCUX ADC16 driver.
 
@@ -33,6 +34,9 @@ config ADC_MCUX_LPADC
 	select ADC_CONFIGURABLE_INPUTS
 	select REGULATOR
 	select PINCTRL
+	# A sequence drops its device runtime reference from the watermark
+	# interrupt, which needs pm_device_runtime_put_async().
+	select PM_DEVICE_RUNTIME_ASYNC if PM_DEVICE_RUNTIME
 	depends on DT_HAS_NXP_LPC_LPADC_ENABLED
 	help
 	  Enable the MCUX LPADC driver.

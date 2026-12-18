@@ -6,7 +6,7 @@ common:
 tests:
   application_development.ram_context_for_isr:
     # Exclude mps3/corstone310 because it uses another mechanism to support relocation
-    # of the vector table (CONFIG_ROMSTART_RELOCATION_ROM).
+    # of the vector table (chosen `zephyr,romstart` node).
     platform_exclude:
       - mps3/corstone310/an555
       - mps3/corstone310/fvp
@@ -18,6 +18,7 @@ tests:
       - imx95_evk_15x15/mimx9596/m7
       - imx952_evk/mimx9529/m7
       - imx952_evk/mimx9529/m7/ddr
+      - imx95_var_dart/mimx9596/m7
       - imx943_evk/mimx94398/m33
       - imx943_evk/mimx94398/m33/ddr
       - frdm_mcxc444/mcxc444
@@ -26,8 +27,14 @@ tests:
       - hexiwear/mkw40z4
       - frdm_kw41z/mkw41z4
       - frdm_kl25z/mkl25z4
+      - mcx_n5xx_evk/mcxn547/cpu0/qspi
       - mcx_n9xx_evk/mcxn947/cpu0/qspi
       - frdm_k32l2b3/k32l2b31a
       - mr_navq95b/mimx9596/m7
       - mr_navq95b/mimx9596/m7/flash
       - mr_navq95b/mimx9596/m7/ddr
+      # Exclude devices that use CONFIG_DEVICE_DEPS as this is not a real driver, does not have
+      # dependencies and causes a linker warning which fails in CI
+      - nrf93m1dk@0.4.0/nrf54l15/cpuapp/ns
+      - nrf93m1dk@0.4.0/nrf54l15/cpuapp
+      - quill_nrf52840_mesh/nrf52840

@@ -14,7 +14,7 @@ logical Bluetooth devices.
 The shell allows the creation of multiple identities, to a maximum that is set by the Kconfig symbol
 :kconfig:option:`CONFIG_BT_ID_MAX`. To create a new identity, use :code:`bt id-create` command. You
 can then use it by selecting it with its ID :code:`bt id-select <id>`. Finally, you can list all the
-available identities with :code:`id-show`.
+available identities with :code:`bt id-show`.
 
 Scan for devices
 ****************
@@ -42,7 +42,7 @@ Here is an example of what you can expect:
 
 As you can see, this can lead to a high number of results. To reduce that number and easily find a
 specific device, you can enable scan filters. There are four types of filters: by name, by RSSI, by
-address and by periodic advertising interval. To apply a filter, use the :code:`bt scan-set-filter`
+address and by periodic advertising interval. To apply a filter, use the :code:`bt scan-filter-set`
 command followed by the type of filters. You can add multiple filters by using the commands again.
 
 For example, if you want to look only for devices with the name *test shell*:
@@ -283,6 +283,69 @@ Here is a simple example demonstrating the usage of EAD:
                                 [SCAN DATA END]
                         ...
 
+Decision-Based Advertising Filtering
+************************************
+
+Decision-Based Advertising Filtering lets a scanner decide, from a short decision PDU at the start
+of each advertising event, whether to receive the rest of the advertisement. With
+:kconfig:option:`CONFIG_BT_DECISION_BASED_ADV_FILTERING` enabled, the shell can act as the
+advertiser and as the scanner. The API is described in :c:group:`bt_le_decision`.
+
+An advertiser created with the :code:`decision` parameter, together with :code:`ext-adv`, starts
+each advertising event with a decision PDU. The :code:`decision-adva` and :code:`decision-adi`
+parameters also include the advertiser address and the Advertising Data Info in the decision PDUs.
+The :code:`bt adv-decision-data [key <key>] [data <data>]` command sets the decision data of the
+selected advertiser. The 16-octet key generates a Resolvable Tag of 6 octets, and the tag and the
+arbitrary data together hold at most 8 octets.
+
+A scanner builds its decision instructions with :code:`bt decision-add`, which adds one test. The
+tests form groups, and a decision PDU is accepted if all the tests in at least one group pass.
+Tests are added to the same group until :code:`or` is given as the first parameter, which starts a
+new group. For example :code:`bt decision-add or rssi -60 0`. A test passes on a match unless
+:code:`pass` is followed by one or more of :code:`match`, :code:`no-match` and :code:`absent`.
+:code:`bt decision-show` lists the tests, :code:`bt decision-clear` removes them and
+:code:`bt decision-apply` sends them to the Controller. Instructions must be applied after
+:code:`bt init`. Scanning with :code:`bt scan --decisions` also reports the advertisements that
+the instructions accept, and :code:`bt scan --decisions-only` reports only those. The
+:code:`decisions`, :code:`decisions-only` and :code:`decisions-fal` parameters of
+:code:`bt fal-connect` connect to devices that the instructions accept.
+
+Here is an example where the scanner only reports the advertiser:
+
+.. tabs::
+
+        .. group-tab:: Advertiser
+
+                .. code-block:: console
+
+                        uart:~$ bt init
+                        ...
+                        uart:~$ bt adv-create nconn-nscan ext-adv decision
+                        Created adv id: 0, adv: 0x81769a0
+                        uart:~$ bt adv-decision-data key 000102030405060708090a0b0c0d0e0f data 5a50
+                        uart:~$ bt adv-start
+                        Advertiser[0] 0x81769a0 set started
+
+        .. group-tab:: Scanner
+
+                .. code-block:: console
+
+                        uart:~$ bt init
+                        ...
+                        uart:~$ bt decision-add tag 000102030405060708090a0b0c0d0e0f
+                        Added test 0 to group 0
+                        uart:~$ bt decision-add data at-least 5a50
+                        Added test 1 to group 0
+                        uart:~$ bt decision-show
+                        Group 0
+                          tag 000102030405060708090a0b0c0d0e0f pass match
+                          data at-least 5a50 ffff pass match
+                        uart:~$ bt decision-apply
+                        Decision instructions set
+                        uart:~$ bt scan --decisions-only on
+                        Bluetooth active scan enabled
+                        ...
+
 Filter Accept List
 ******************
 
@@ -298,16 +361,16 @@ connect to those addresses automatically. Here is how to do it:
 The shell will then connect to the first available device. In the example, if both devices are
 advertising at the same time, we will connect to the first address added to the list.
 
-The Filter Accept List can also be used for scanning or advertising by using the option :code:`fal`.
-For example, if we want to scan for a bunch of selected addresses, we can set up a Filter Accept
-List:
+The Filter Accept List can also be used for scanning with the :code:`--fal` option of
+:code:`bt scan`, or for advertising with the :code:`fal` option of :code:`bt advertise`. For
+example, if we want to scan for a bunch of selected addresses, we can set up a Filter Accept List:
 
 .. code-block:: console
 
         uart:~$ bt fal-add R:65:4B:9E:83:AF:73
         uart:~$ bt fal-add R:73:72:82:B4:8F:B9
         uart:~$ bt fal-add R:5D:85:50:1C:72:64
-        uart:~$ bt scan on fal
+        uart:~$ bt scan --fal on
 
 You should see only those three addresses reported by the scanner.
 
@@ -339,3 +402,18 @@ The maximum number of paired devices is set using :kconfig:option:`CONFIG_BT_MAX
 remove a paired device using
 :code:`bt clear <address: P:XX:XX:XX:XX:XX:XX or R:XX:XX:XX:XX:XX:XX>`
 or remove all paired devices with the command :code:`bt clear all`.
+
+Encryption without pairing
+==========================
+
+With :kconfig:option:`CONFIG_BT_TAK`, two devices that share a key can encrypt the connection
+without pairing (see :ref:`bluetooth_le_host`). Once connected, run :code:`bt tak-mode` on both
+devices, then :code:`bt tak` with the same 32 hexadecimal digits, on the Peripheral first since the
+command of the Central starts encryption:
+
+.. code-block:: console
+
+        uart:~$ bt tak-mode
+        uart:~$ bt tak 000102030405060708090a0b0c0d0e0f
+
+Both devices then print a :code:`Security changed` line with level 2 and :code:`(TAK)`.

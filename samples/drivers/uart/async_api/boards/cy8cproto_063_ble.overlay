@@ -6,13 +6,13 @@
  */
 
 &dma0 {
+	compatible = "infineon,dma";
 	#address-cells = <1>;
 	#size-cells = <0>;
-	compatible = "infineon,dma";
 	status = "okay";
 };
 
-dut: &scb5 {
+dut: &scb5_uart {
 	dmas = <&dma0 22>, <&dma0 23>;
 	dma-names = "tx", "rx";
 };

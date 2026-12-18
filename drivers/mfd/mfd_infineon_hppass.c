@@ -26,10 +26,12 @@
 
 #include <errno.h>
 #include <zephyr/device.h>
+#include <zephyr/dt-bindings/mfd/infineon-hppass.h>
 #include <zephyr/init.h>
 #include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/slist.h>
 #include <zephyr/sys/sys_io.h>
 #include <zephyr/sys/util.h>
@@ -39,6 +41,10 @@
 #include "cy_hppass.h"
 #include "mfd_infineon_hppass_regs.h"
 
+/* The trigger count is the one PDL constant that tracks the revision. */
+BUILD_ASSERT(IS_ENABLED(CONFIG_MFD_INFINEON_HPPASS_V3) == (CY_HPPASS_TRIG_NUM == 16U),
+	     "HPPASS compatible does not match the device's MCPASS revision");
+
 LOG_MODULE_REGISTER(mfd_infineon_hppass, CONFIG_MFD_LOG_LEVEL);
 
 /* Driver data and config structures */
@@ -46,6 +52,17 @@ LOG_MODULE_REGISTER(mfd_infineon_hppass, CONFIG_MFD_LOG_LEVEL);
 struct ifx_hppass_mfd_data {
 	sys_slist_t callbacks;
 	struct k_mutex start_lock;
+#ifdef CONFIG_PM_DEVICE
+	/* BLOCK_STATUS.READY latched at SUSPEND; RESUME only re-powers if set. */
+	bool ac_was_ready;
+	/* Volatile SAR calibration, saved/restored around DeepSleep. */
+	struct {
+		uint32_t caloffst[IFX_HPPASS_SAR_CAL_OFFST_SIZE];
+		uint32_t callin[IFX_HPPASS_SAR_CAL_LIN_TABLE_SIZE];
+		uint32_t calgainc;
+		uint32_t calgainf;
+	} sar_cal;
+#endif
 };
 
 /*
@@ -60,9 +77,14 @@ union ifx_hppass_stt_tt_cfg0 {
 	struct {
 		uint32_t _rsv0:4;       /* [3:0]   rsvd */
 		uint32_t sar_unlock:1;  /* [4] */
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+		uint32_t _rsv1:2;       /* [6:5]   rsvd */
+		uint32_t csg_unlock:9;  /* [15:7] */
+#else
 		uint32_t _rsv1:3;       /* [7:5]   rsvd */
 		uint32_t csg_unlock:5;  /* [12:8]  per-CSG unlock (CSG_NUM=5) */
 		uint32_t _rsv2:3;       /* [15:13] rsvd */
+#endif
 		uint32_t dout_unlock:1; /* [16] */
 		uint32_t _rsv3:3;       /* [19:17] rsvd */
 		uint32_t dout:5;        /* [24:20] one bit per CSG channel (DOUT field is 5 wide) */
@@ -76,8 +98,13 @@ union ifx_hppass_stt_tt_cfg1 {
 	struct {
 		uint32_t br_addr:4;     /* [3:0] */
 		uint32_t _rsv0:4;       /* [7:4]   rsvd */
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+		uint32_t cond:7;        /* [14:8] */
+		uint32_t _rsv1:1;       /* [15]   rsvd */
+#else
 		uint32_t cond:6;        /* [13:8] */
 		uint32_t _rsv1:2;       /* [15:14] rsvd */
+#endif
 		uint32_t action:3;      /* [18:16] */
 		uint32_t intr_set:1;    /* [19] */
 		uint32_t cnt:12;        /* [31:20] */
@@ -88,20 +115,24 @@ union ifx_hppass_stt_tt_cfg1 {
 /* TT_CFG2: per-CSG enable + DAC trigger lanes (TRM 002-39445 §20.1.73). */
 union ifx_hppass_stt_tt_cfg2 {
 	struct {
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+		uint32_t csg_enable:9;  /* [8:0] */
+		uint32_t csg_dac_tr:9;  /* [17:9] */
+		uint32_t _rsv0:14;      /* [31:18] rsvd */
+#else
 		uint32_t csg_enable:5;  /* [4:0]   per-CSG enable (CSG_NUM=5) */
 		uint32_t _rsv0:3;       /* [7:5]   rsvd */
 		uint32_t csg_dac_tr:5;  /* [12:8]  per-CSG DAC trigger (CSG_NUM=5) */
 		uint32_t _rsv1:19;      /* [31:13] rsvd */
+#endif
 	};
 	uint32_t raw;
 };
 
 /*
  * TT_CFG3: SAR trigger group mask, SAR enable, and analog-route mux control
- * for up to 4 muxes (one unlock bit + a 2-bit channel-index select per mux).
- * Per TRM 002-39445 §20.1.74.  SAR_AROUTE_SEL is 2 bits wide per the
- * Registers TRM; declared as explicit 2-bit fields so a channel index of
- * 2 or 3 is not silently truncated.
+ * for 4 muxes. Each mux has one unlock bit and a 2-bit route selector on
+ * PSC3M5 (TRM 002-39445 §20.1.74), widened to 3 bits on MCPASS v3.
  */
 union ifx_hppass_stt_tt_cfg3 {
 	struct {
@@ -112,17 +143,25 @@ union ifx_hppass_stt_tt_cfg3 {
 		uint32_t sar_aroute_tr1:1;  /* [13] */
 		uint32_t sar_aroute_tr2:1;  /* [14] */
 		uint32_t sar_aroute_tr3:1;  /* [15] */
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+		uint32_t sar_aroute_sel0:3; /* [18:16] per-mux chan_idx */
+		uint32_t sar_aroute_sel1:3; /* [21:19] */
+		uint32_t sar_aroute_sel2:3; /* [24:22] */
+		uint32_t sar_aroute_sel3:3; /* [27:25] */
+		uint32_t _rsv1:4;          /* [31:28] rsvd */
+#else
 		uint32_t sar_aroute_sel0:2; /* [17:16] per-mux chan_idx */
 		uint32_t sar_aroute_sel1:2; /* [19:18] */
 		uint32_t sar_aroute_sel2:2; /* [21:20] */
 		uint32_t sar_aroute_sel3:2; /* [23:22] */
 		uint32_t _rsv1:8;           /* [31:24] rsvd */
+#endif
 	};
 	uint32_t raw;
 };
 
-BUILD_ASSERT(IFX_HPPASS_CSG_NUM == 5,
-	     "TT_CFG bitfield widths assume 5 CSG channels");
+BUILD_ASSERT(IFX_HPPASS_CSG_NUM == CY_HPPASS_CSG_NUM,
+	     "CSG topology must match the device's MCPASS revision");
 BUILD_ASSERT(IFX_HPPASS_SAR_MUX_NUM == 4,
 	     "TT_CFG3 bitfield layout assumes 4 SAR muxes");
 
@@ -149,15 +188,22 @@ union ifx_hppass_infra_startup_cfg {
  */
 union ifx_hppass_mmio_tr_level_out {
 	struct {
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+		uint32_t comp_msk:9;     /* [8:0] CMP_TR */
+		uint32_t _rsv0:15;
+		uint32_t limit_msk:8;    /* [31:24] SAR_RANGE_TR */
+#else
 		uint32_t comp_msk:8;     /* [7:0]  CMP_TR */
 		uint32_t limit_msk:8;    /* [15:8] SAR_RANGE_TR */
 		uint32_t _rsv0:16;
+#endif
 	};
 	uint32_t raw;
 };
 
 /*
- * 8 trigger slots packed into TR_IN_SEL and HW_TR_MODE.
+ * 8 trigger slots packed into TR_IN_SEL and HW_TR_MODE; v3 carries a second
+ * pair, TR_IN_SEL_2 and HW_TR_MODE_2, with the same field shape for slots 8-15.
  *   - HW_TR_MODE (§20.1.76): 4-bit field, 4-bit stride, contiguous.
  *   - TR_IN_SEL  (§20.1.75): 3-bit field at the low end of each 4-bit
  *     stride; bits 3, 7, 11, … 31 are reserved.
@@ -198,6 +244,12 @@ struct ifx_hppass_hw_cfg {
 	/* INFRA_HW_TR_MODE.  TRM 002-39445 §20.1.76. */
 	uint32_t hw_tr_mode;
 
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+	/* Slots 8-15.  INFRA_TR_IN_SEL_2 / INFRA_HW_TR_MODE_2, v3 only. */
+	uint32_t trig_in_sel_2;
+	uint32_t hw_tr_mode_2;
+#endif
+
 	/* MMIO_TR_PULSE_OUT[N].SEL.  TRM 002-39445 §20.1.102. */
 	cy_en_hppass_trig_out_pulse_t trig_pulse[CY_HPPASS_TRIG_NUM];
 
@@ -232,15 +284,13 @@ static inline bool ifx_hppass_ac_is_block_ready(const struct device *dev)
 
 /*
  * Replay the SFLASH-resident trim table into HPPASS infra registers, plus
- * the 16-entry SAR linearity calibration table.  Layout of SFLASH table is
- * fixed by silicon (Regs TRM 5.1.21).
+ * the SAR linearity calibration table.
+ * Layout of SFLASH table is fixed by silicon (Regs TRM 5.1.21).
  */
 #define IFX_HPPASS_TRIMS_ENTRIES_NUM 7
 
 static int ifx_hppass_apply_factory_trims(const struct device *dev)
 {
-	const struct ifx_hppass_mfd_config *config = dev->config;
-	mem_addr_t base = config->base;
 	struct trim_entry {
 		volatile uint32_t *addr;
 		uint32_t value;
@@ -259,6 +309,9 @@ static int ifx_hppass_apply_factory_trims(const struct device *dev)
 	for (uint32_t i = 0; i < IFX_HPPASS_TRIMS_ENTRIES_NUM; i++) {
 		*infra_trims->entry[i].addr = infra_trims->entry[i].value;
 	}
+
+	const struct ifx_hppass_mfd_config *config = dev->config;
+	mem_addr_t base = config->base;
 
 	for (uint8_t i = 0; i < IFX_HPPASS_SAR_CAL_LIN_TABLE_SIZE; i++) {
 		sys_write32(SFLASH_SAR_CAL_LIN_TABLE(i), base + IFX_HPPASS_SARADC_CALLIN(i));
@@ -286,9 +339,9 @@ static void ifx_hppass_stt_pack_one(const struct device *dev, uint8_t idx,
 	union ifx_hppass_stt_tt_cfg1 cfg1 = {.raw = 0};
 	union ifx_hppass_stt_tt_cfg2 cfg2 = {.raw = 0};
 	union ifx_hppass_stt_tt_cfg3 cfg3 = {.raw = 0};
-	uint8_t csg_unlock_msk = 0;
-	uint8_t csg_enable_msk = 0;
-	uint8_t csg_dac_trig_msk = 0;
+	uint16_t csg_unlock_msk = 0;
+	uint16_t csg_enable_msk = 0;
+	uint16_t csg_dac_trig_msk = 0;
 
 	/*
 	 * Fold the three per-CSG-slice boolean arrays into packed bitmasks
@@ -297,13 +350,13 @@ static void ifx_hppass_stt_pack_one(const struct device *dev, uint8_t idx,
 	 */
 	for (uint8_t slice_idx = 0; slice_idx < IFX_HPPASS_CSG_NUM; slice_idx++) {
 		if (entry->csg_unlock[slice_idx]) {
-			csg_unlock_msk |= (uint8_t)BIT(slice_idx);
+			csg_unlock_msk |= (uint16_t)BIT(slice_idx);
 		}
 		if (entry->csg_enable[slice_idx]) {
-			csg_enable_msk |= (uint8_t)BIT(slice_idx);
+			csg_enable_msk |= (uint16_t)BIT(slice_idx);
 		}
 		if (entry->csg_dac_trig[slice_idx]) {
-			csg_dac_trig_msk |= (uint8_t)BIT(slice_idx);
+			csg_dac_trig_msk |= (uint16_t)BIT(slice_idx);
 		}
 	}
 
@@ -375,6 +428,10 @@ static void ifx_hppass_trigger_in_configure(const struct device *dev)
 
 	sys_write32(config->init_cfg->trig_in_sel, base + IFX_HPPASS_INFRA_TR_IN_SEL);
 	sys_write32(config->init_cfg->hw_tr_mode, base + IFX_HPPASS_INFRA_HW_TR_MODE);
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+	sys_write32(config->init_cfg->trig_in_sel_2, base + IFX_HPPASS_INFRA_TR_IN_SEL_2);
+	sys_write32(config->init_cfg->hw_tr_mode_2, base + IFX_HPPASS_INFRA_HW_TR_MODE_2);
+#endif
 }
 
 /*
@@ -598,7 +655,7 @@ bool ifx_hppass_is_vdda_ok(const struct device *dev)
  * when the corresponding trigger input is configured CY_HPPASS_TR_FW_PULSE.
  * Safe while the AC is running.
  */
-void ifx_hppass_ac_set_fw_trigger_pulse(const struct device *dev, uint8_t mask)
+void ifx_hppass_ac_set_fw_trigger_pulse(const struct device *dev, uint16_t mask)
 {
 	const struct ifx_hppass_mfd_config *config = dev->config;
 
@@ -610,7 +667,7 @@ void ifx_hppass_ac_set_fw_trigger_pulse(const struct device *dev, uint8_t mask)
  * ifx_hppass_ac_clear_fw_trigger_level(); use this for cooperative stops
  * where the AC must observe the trigger no matter where it is in the STT.
  */
-void ifx_hppass_ac_set_fw_trigger_level(const struct device *dev, uint8_t mask)
+void ifx_hppass_ac_set_fw_trigger_level(const struct device *dev, uint16_t mask)
 {
 	const struct ifx_hppass_mfd_config *config = dev->config;
 
@@ -618,7 +675,7 @@ void ifx_hppass_ac_set_fw_trigger_level(const struct device *dev, uint8_t mask)
 } /* ifx_hppass_ac_set_fw_trigger_level() */
 
 /* Clear an asserted FW level trigger bit. */
-void ifx_hppass_ac_clear_fw_trigger_level(const struct device *dev, uint8_t mask)
+void ifx_hppass_ac_clear_fw_trigger_level(const struct device *dev, uint16_t mask)
 {
 	const struct ifx_hppass_mfd_config *config = dev->config;
 
@@ -732,6 +789,105 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 	return 0;
 } /* ifx_hppass_mfd_init() */
 
+#ifdef CONFIG_PM_DEVICE
+/* Save the volatile SAR calibration before DeepSleep resets it. */
+static void ifx_hppass_sar_cal_save(const struct device *dev)
+{
+	const struct ifx_hppass_mfd_config *config = dev->config;
+	struct ifx_hppass_mfd_data *data = dev->data;
+
+	for (uint8_t n = 0U; n < IFX_HPPASS_SAR_CAL_OFFST_SIZE; n++) {
+		data->sar_cal.caloffst[n] =
+			sys_read32(config->base + IFX_HPPASS_SARADC_CALOFFST(n));
+	}
+	for (uint8_t n = 0U; n < IFX_HPPASS_SAR_CAL_LIN_TABLE_SIZE; n++) {
+		data->sar_cal.callin[n] =
+			sys_read32(config->base + IFX_HPPASS_SARADC_CALLIN(n));
+	}
+	data->sar_cal.calgainc = sys_read32(config->base + IFX_HPPASS_SARADC_CALGAINC);
+	data->sar_cal.calgainf = sys_read32(config->base + IFX_HPPASS_SARADC_CALGAINF);
+} /* ifx_hppass_sar_cal_save() */
+
+/* Restore the SAR calibration after DeepSleep; the rest is retained. */
+static void ifx_hppass_sar_cal_restore(const struct device *dev)
+{
+	const struct ifx_hppass_mfd_config *config = dev->config;
+	struct ifx_hppass_mfd_data *data = dev->data;
+
+	for (uint8_t n = 0U; n < IFX_HPPASS_SAR_CAL_OFFST_SIZE; n++) {
+		sys_write32(data->sar_cal.caloffst[n],
+			    config->base + IFX_HPPASS_SARADC_CALOFFST(n));
+	}
+	for (uint8_t n = 0U; n < IFX_HPPASS_SAR_CAL_LIN_TABLE_SIZE; n++) {
+		sys_write32(data->sar_cal.callin[n],
+			    config->base + IFX_HPPASS_SARADC_CALLIN(n));
+	}
+	sys_write32(data->sar_cal.calgainc, config->base + IFX_HPPASS_SARADC_CALGAINC);
+	sys_write32(data->sar_cal.calgainf, config->base + IFX_HPPASS_SARADC_CALGAINF);
+} /* ifx_hppass_sar_cal_restore() */
+
+/*
+ * DeepSleep retains the HPPASS config (STT, startup, triggers, infra trims and
+ * INTR_MASK) but drops the block out of BLOCK_READY and resets the volatile SAR
+ * calibration.  RESUME reloads the calibration and re-runs the AC startup.
+ */
+static int ifx_hppass_mfd_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	struct ifx_hppass_mfd_data *data = dev->data;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_SUSPEND:
+		/* Refuse while the AC is executing. */
+		if (ifx_hppass_ac_is_running(dev)) {
+			return -EBUSY;
+		}
+		/* Witness block state for RESUME; save calibration only if up. */
+		data->ac_was_ready = ifx_hppass_ac_is_block_ready(dev);
+		if (data->ac_was_ready) {
+			ifx_hppass_sar_cal_save(dev);
+		}
+		break;
+	case PM_DEVICE_ACTION_RESUME: {
+		int ret;
+
+		/* Leave the block down if it was down before suspend. */
+		if (!data->ac_was_ready) {
+			break;
+		}
+
+		/*
+		 * Reload calibration (writable while ENABLED, which is retained),
+		 * then re-kick the AC to re-power SAR + CSG.
+		 */
+		ifx_hppass_sar_cal_restore(dev);
+		ret = ifx_hppass_ac_start(dev, 0, 0);
+		if (ret != 0 && ret != -EALREADY) {
+			return ret;
+		}
+		break;
+	}
+#if defined(CONFIG_PM_S2RAM) || defined(CONFIG_PM_DEVICE_POWER_DOMAIN)
+	case PM_DEVICE_ACTION_TURN_ON: {
+		int ret;
+
+		/* Full rebuild; the NVIC is restored by the platform resume path. */
+		ret = ifx_hppass_init_hw(dev);
+		if (ret != 0) {
+			return ret;
+		}
+		/* init_hw() never writes INTR_MASK, which the power loss cleared. */
+		ifx_hppass_update_hw_mask(dev);
+		break;
+	}
+#endif
+	default:
+		return -ENOTSUP;
+	}
+
+	return 0;
+} /* ifx_hppass_mfd_pm_action() */
+#endif /* CONFIG_PM_DEVICE */
+
 /*
  * Per-instance STT is basic or advanced, selected by whether ac-states is
  * present in DT.  Basic mode generates a 2-state STT: WAIT_FOR BLOCK_READY
@@ -781,6 +937,10 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 #define _CSG_IS_USED_2(n) _CSG_SLICE_USED(n, comparator_b0080, dac_b0084)
 #define _CSG_IS_USED_3(n) _CSG_SLICE_USED(n, comparator_b00c0, dac_b00c4)
 #define _CSG_IS_USED_4(n) _CSG_SLICE_USED(n, comparator_b0100, dac_b0104)
+#define _CSG_IS_USED_5(n) _CSG_SLICE_USED(n, comparator_b0140, dac_b0144)
+#define _CSG_IS_USED_6(n) _CSG_SLICE_USED(n, comparator_b0180, dac_b0184)
+#define _CSG_IS_USED_7(n) _CSG_SLICE_USED(n, comparator_b01c0, dac_b01c4)
+#define _CSG_IS_USED_8(n) _CSG_SLICE_USED(n, comparator_b0200, dac_b0204)
 
 #define CSG_IS_USED(n, slice)                                                                  \
 	COND_CODE_1(DT_NODE_HAS_STATUS(CSG_NODE(n), okay),                                     \
@@ -808,6 +968,7 @@ static int ifx_hppass_mfd_init(const struct device *dev)
  */
 
 #define IFX_HPPASS_BASIC_NUM_STT 2
+#define IFX_HPPASS_CSG_USED_ENTRY(i, n) (bool)CSG_IS_USED(n, i)
 
 /*
  * Basic-mode STT: two-entry table (WAIT_FOR(BLOCK_READY) → STOP).  Builds
@@ -825,16 +986,12 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 			.gpio_out_unlock = false,                                              \
 			.gpio_out_msk = 0,                                                    \
 			.csg_unlock = {                                                        \
-				(bool)CSG_IS_USED(n, 0), (bool)CSG_IS_USED(n, 1),              \
-				(bool)CSG_IS_USED(n, 2), (bool)CSG_IS_USED(n, 3),              \
-				(bool)CSG_IS_USED(n, 4),                                       \
+				LISTIFY(IFX_HPPASS_CSG_NUM, IFX_HPPASS_CSG_USED_ENTRY, (,), n) \
 			},                                                                     \
 			.csg_enable = {                                                        \
-				(bool)CSG_IS_USED(n, 0), (bool)CSG_IS_USED(n, 1),              \
-				(bool)CSG_IS_USED(n, 2), (bool)CSG_IS_USED(n, 3),              \
-				(bool)CSG_IS_USED(n, 4),                                       \
+				LISTIFY(IFX_HPPASS_CSG_NUM, IFX_HPPASS_CSG_USED_ENTRY, (,), n) \
 			},                                                                     \
-			.csg_dac_trig = {false, false, false, false, false},                   \
+			.csg_dac_trig = {false},                                              \
 			.sar_unlock = SAR_IS_USED(n),                                          \
 			.sar_enable = SAR_IS_USED(n),                                          \
 			.sar_grp_msk = 0,                                                     \
@@ -848,9 +1005,9 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 			.count = 1,                                                           \
 			.gpio_out_unlock = false,                                              \
 			.gpio_out_msk = 0,                                                    \
-			.csg_unlock = {false, false, false, false, false},                     \
-			.csg_enable = {false, false, false, false, false},                     \
-			.csg_dac_trig = {false, false, false, false, false},                   \
+			.csg_unlock = {false},                                                \
+			.csg_enable = {false},                                                \
+			.csg_dac_trig = {false},                                              \
 			.sar_unlock = false,                                                   \
 			.sar_enable = false,                                                   \
 			.sar_grp_msk = 0,                                                     \
@@ -860,21 +1017,51 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 
 /* Advanced-mode STT: built from ac-states phandle list. */
 
-/** Get the DT node id of the i-th ac-state phandle for instance n */
-#define AC_STATE_NODE(n, i) DT_INST_PHANDLE_BY_IDX(n, ac_states, i)
+/** Get the DT node id of the i-th ac-state phandle for HPPASS node n */
+#define AC_STATE_NODE(n, i) DT_PHANDLE_BY_IDX(n, ac_states, i)
 
 /** Number of AC states derived from the ac-states phandle list length */
 #define NUM_STT_STATES(n) DT_INST_PROP_LEN(n, ac_states)
+
+/* Translate DT identifiers only; the runtime STT API uses native condition codes. */
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+#define IFX_HPPASS_DT_CONDITION(cond)                                                         \
+	(IN_RANGE(cond, IFX_HPPASS_AC_COND_TRIG_0, IFX_HPPASS_AC_COND_TRIG_7)                 \
+		 ? IFX_HPPASS_CONDITION_TRIG_0 + (cond) - IFX_HPPASS_AC_COND_TRIG_0          \
+	 : IN_RANGE(cond, IFX_HPPASS_AC_COND_TRIG_8, IFX_HPPASS_AC_COND_TRIG_15)             \
+		 ? IFX_HPPASS_CONDITION_TRIG_8 + (cond) - IFX_HPPASS_AC_COND_TRIG_8          \
+	 : IN_RANGE(cond, IFX_HPPASS_AC_COND_CSG_0_COMP, IFX_HPPASS_AC_COND_CSG_8_COMP)       \
+		 ? IFX_HPPASS_CONDITION_CSG_0_COMP + (cond) - IFX_HPPASS_AC_COND_CSG_0_COMP  \
+	 : IN_RANGE(cond, IFX_HPPASS_AC_COND_CSG_5_DAC_DONE,                                  \
+		    IFX_HPPASS_AC_COND_CSG_8_DAC_DONE)                                     \
+		 ? IFX_HPPASS_CONDITION_CSG_5_DAC_DONE + (cond) -                           \
+			   IFX_HPPASS_AC_COND_CSG_5_DAC_DONE                               \
+	 : IN_RANGE(cond, IFX_HPPASS_AC_COND_REMAP_0, IFX_HPPASS_AC_COND_REMAP_2)             \
+		 ? IFX_HPPASS_CONDITION_REMAP_0 + (cond) - IFX_HPPASS_AC_COND_REMAP_0        \
+		 : (cond))
+#else
+#define IFX_HPPASS_DT_CONDITION(cond) (cond)
+#endif
+
+#define IFX_HPPASS_STT_CONDITION_CHECK(n, prop, i)                                           \
+	BUILD_ASSERT(IS_ENABLED(CONFIG_MFD_INFINEON_HPPASS_V3) ||                           \
+			     !IN_RANGE(DT_PROP(AC_STATE_NODE(n, i), ac_condition),          \
+				       IFX_HPPASS_AC_COND_CSG_5_COMP,                       \
+				       IFX_HPPASS_AC_COND_REMAP_2),                         \
+		     "AC condition requires MCPASS v3");
+
+#define IFX_HPPASS_CSG_STATE_PROP(slice, node, prop) \
+	(bool)DT_PROP(node, csg##slice##_##prop)
 
 /**
  * Build one struct ifx_hppass_ac_stt_entry initialiser from an ac-state
  * node.  Packed into TT_CFG0..3 (TRM 002-39445 §20.1.71-74) by
  * stt_pack_one().
  */
-#define IFX_HPPASS_STT_ENTRY(i, n)                                                             \
+#define IFX_HPPASS_STT_ENTRY(n, prop, i)                                                       \
 	{                                                                                      \
-		.condition = (enum ifx_hppass_condition)DT_PROP(AC_STATE_NODE(n, i),           \
-								ac_condition),                 \
+		.condition = (enum ifx_hppass_condition)IFX_HPPASS_DT_CONDITION(              \
+			DT_PROP(AC_STATE_NODE(n, i), ac_condition)),                         \
 		.action = (enum ifx_hppass_action)DT_PROP(AC_STATE_NODE(n, i), ac_action),     \
 		.branch_state_idx = (uint8_t)DT_PROP(AC_STATE_NODE(n, i), branch_state_idx),   \
 		.interrupt = (bool)DT_PROP(AC_STATE_NODE(n, i), ac_interrupt),                 \
@@ -882,25 +1069,16 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 		.gpio_out_unlock = (bool)DT_PROP(AC_STATE_NODE(n, i), gpio_out_unlock),        \
 		.gpio_out_msk = (uint8_t)DT_PROP(AC_STATE_NODE(n, i), gpio_out_msk),           \
 		.csg_unlock = {                                                                \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg0_unlock),                       \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg1_unlock),                       \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg2_unlock),                       \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg3_unlock),                       \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg4_unlock),                       \
+			LISTIFY(IFX_HPPASS_CSG_NUM, IFX_HPPASS_CSG_STATE_PROP, (,),           \
+				AC_STATE_NODE(n, i), unlock)                                 \
 		},                                                                             \
 		.csg_enable = {                                                                \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg0_enable),                       \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg1_enable),                       \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg2_enable),                       \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg3_enable),                       \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg4_enable),                       \
+			LISTIFY(IFX_HPPASS_CSG_NUM, IFX_HPPASS_CSG_STATE_PROP, (,),           \
+				AC_STATE_NODE(n, i), enable)                                 \
 		},                                                                             \
 		.csg_dac_trig = {                                                              \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg0_dac_trig),                     \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg1_dac_trig),                     \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg2_dac_trig),                     \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg3_dac_trig),                     \
-			(bool)DT_PROP(AC_STATE_NODE(n, i), csg4_dac_trig),                     \
+			LISTIFY(IFX_HPPASS_CSG_NUM, IFX_HPPASS_CSG_STATE_PROP, (,),           \
+				AC_STATE_NODE(n, i), dac_trig)                               \
 		},                                                                             \
 		.sar_unlock = (bool)DT_PROP(AC_STATE_NODE(n, i), sar_unlock),                  \
 		.sar_enable = (bool)DT_PROP(AC_STATE_NODE(n, i), sar_enable),                  \
@@ -919,8 +1097,9 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 
 /** Generate the advanced-mode STT array from ac-states phandles */
 #define IFX_HPPASS_ADVANCED_STT(n)                                                             \
+	DT_INST_FOREACH_PROP_ELEM(n, ac_states, IFX_HPPASS_STT_CONDITION_CHECK)                 \
 	static const struct ifx_hppass_ac_stt_entry ifx_hppass_stt_##n[] = {                   \
-		LISTIFY(NUM_STT_STATES(n), IFX_HPPASS_STT_ENTRY, (,), n)                       \
+		DT_INST_FOREACH_PROP_ELEM_SEP(n, ac_states, IFX_HPPASS_STT_ENTRY, (,))         \
 	};
 
 /** Number of STT entries — basic or advanced */
@@ -938,43 +1117,67 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 		((uint32_t)(bool)DT_INST_PROP_OR(n, startup_##idx##_csg_ready, 0) << 11)     \
 	}
 
-/* Packs MMIO_TR_LEVEL_OUT[idx] (TRM 002-39445 §20.1.101). */
+/* MCPASS v3 adds a ninth comparator trigger and moves the SAR-range triggers. */
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+#define IFX_HPPASS_TR_LEVEL_COMP_MSK  GENMASK(8, 0)
+#define IFX_HPPASS_TR_LEVEL_LIMIT_MSK GENMASK(31, 24)
+#else
+#define IFX_HPPASS_TR_LEVEL_COMP_MSK  GENMASK(7, 0)
+#define IFX_HPPASS_TR_LEVEL_LIMIT_MSK GENMASK(15, 8)
+#endif
+
+/* Packs MMIO_TR_LEVEL_OUT[idx] from comparator and SAR-range masks. */
 #define IFX_HPPASS_TRIG_LEVEL(n, idx)                                                          \
 	{ .raw =                                                                              \
-		FIELD_PREP(GENMASK(7, 0),                                                     \
+		FIELD_PREP(IFX_HPPASS_TR_LEVEL_COMP_MSK,                                      \
 			   (uint32_t)DT_INST_PROP_OR(n, trig_level_##idx##_comp_msk, 0)) |    \
-		FIELD_PREP(GENMASK(15, 8),                                                    \
+		FIELD_PREP(IFX_HPPASS_TR_LEVEL_LIMIT_MSK,                                     \
 			   (uint32_t)DT_INST_PROP_OR(n, trig_level_##idx##_limit_msk, 0))     \
 	}
 
 /*
- * INFRA_TR_IN_SEL slot field: 3-bit type code per slot at the low end of
- * a 4-bit stride; bit 3 of each stride is reserved (TRM 002-39445 §20.1.75).
+ * INFRA_TR_IN_SEL[_2] slot field: 3-bit type at the low end of a 4-bit stride,
+ * bit 3 of each stride reserved.  INFRA_HW_TR_MODE[_2]: 4-bit mode per slot
+ * (TRM 002-39445 §20.1.75-76).  pos is the field's position in its register:
+ * the slot itself for slots 0-7, and slot - 8 for the v3 _2 registers, where
+ * slots 8-15 restart at bit 0.
  */
-#define IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, slot)                                                  \
+#define IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, slot, pos)                                             \
 	(((uint32_t)DT_INST_PROP_OR(n, trig_in_##slot##_type, 0) &                            \
-	  BIT_MASK(IFX_HPPASS_TR_IN_SEL_WIDTH)) <<                                            \
-	 (IFX_HPPASS_TR_BITS_PER_SLOT * (slot)))
+	  BIT_MASK(IFX_HPPASS_TR_IN_SEL_WIDTH)) << (IFX_HPPASS_TR_BITS_PER_SLOT * (pos)))
 
-/* INFRA_HW_TR_MODE slot field: 4-bit mode code per slot (TRM 002-39445 §20.1.76). */
-#define IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, slot)                                               \
+#define IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, slot, pos)                                          \
 	(((uint32_t)DT_INST_PROP_OR(n, trig_in_##slot##_hw_mode, 0) &                         \
-	  BIT_MASK(IFX_HPPASS_HW_TR_MODE_WIDTH)) <<                                           \
-	 (IFX_HPPASS_TR_BITS_PER_SLOT * (slot)))
+	  BIT_MASK(IFX_HPPASS_HW_TR_MODE_WIDTH)) << (IFX_HPPASS_TR_BITS_PER_SLOT * (pos)))
 
 /* Pack 8 slot fields into INFRA_TR_IN_SEL (TRM 002-39445 §20.1.75). */
 #define IFX_HPPASS_PACK_TRIG_IN_SEL(n)                                                         \
-	(IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 0) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 1) |            \
-	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 2) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 3) |            \
-	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 4) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 5) |            \
-	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 6) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 7))
+	(IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 0, 0) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 1, 1) |      \
+	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 2, 2) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 3, 3) |      \
+	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 4, 4) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 5, 5) |      \
+	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 6, 6) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 7, 7))
 
 /* Pack 8 slot fields into INFRA_HW_TR_MODE (TRM 002-39445 §20.1.76). */
 #define IFX_HPPASS_PACK_HW_TR_MODE(n)                                                          \
-	(IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 0) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 1) |      \
-	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 2) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 3) |      \
-	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 4) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 5) |      \
-	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 6) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 7))
+	(IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 0, 0) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 1, 1) |\
+	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 2, 2) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 3, 3) |\
+	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 4, 4) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 5, 5) |\
+	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 6, 6) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 7, 7))
+
+#if defined(CONFIG_MFD_INFINEON_HPPASS_V3)
+/* Slots 8-15 live in the _2 registers and restart at bit 0, so pos = slot - 8. */
+#define IFX_HPPASS_PACK_TRIG_IN_SEL_2(n)                                                       \
+	(IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 8, 0) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 9, 1) |      \
+	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 10, 2) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 11, 3) |    \
+	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 12, 4) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 13, 5) |    \
+	 IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 14, 6) | IFX_HPPASS_TRIG_IN_TYPE_SLOT(n, 15, 7))
+
+#define IFX_HPPASS_PACK_HW_TR_MODE_2(n)                                                        \
+	(IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 8, 0) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 9, 1) |\
+	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 10, 2) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 11, 3) |\
+	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 12, 4) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 13, 5) |\
+	 IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 14, 6) | IFX_HPPASS_TRIG_IN_HW_MODE_SLOT(n, 15, 7))
+#endif
 
 /* MMIO_TR_LEVEL_CFG.BYPASS_SYNC slot bit (TRM 002-39445 §20.1.100). */
 #define IFX_HPPASS_PACK_SYNC_BYPASS_BIT(n, slot)                                               \
@@ -1012,6 +1215,9 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 		},                                                                             \
 		.trig_in_sel = IFX_HPPASS_PACK_TRIG_IN_SEL(n),                                \
 		.hw_tr_mode  = IFX_HPPASS_PACK_HW_TR_MODE(n),                                 \
+		IF_ENABLED(CONFIG_MFD_INFINEON_HPPASS_V3,                                     \
+			   (.trig_in_sel_2 = IFX_HPPASS_PACK_TRIG_IN_SEL_2(n),                \
+			    .hw_tr_mode_2 = IFX_HPPASS_PACK_HW_TR_MODE_2(n),))                 \
 		.trig_pulse = {                                                                \
 			(cy_en_hppass_trig_out_pulse_t)DT_INST_PROP_OR(n, trig_pulse_0, 0),   \
 			(cy_en_hppass_trig_out_pulse_t)DT_INST_PROP_OR(n, trig_pulse_1, 0),   \
@@ -1043,7 +1249,9 @@ static int ifx_hppass_mfd_init(const struct device *dev)
                                                                                                \
 	static struct ifx_hppass_mfd_data ifx_hppass_mfd_data_##n;                             \
                                                                                                \
-	DEVICE_DT_INST_DEFINE(n, &ifx_hppass_mfd_init, NULL,                                   \
+	PM_DEVICE_DT_INST_DEFINE(n, ifx_hppass_mfd_pm_action);                                 \
+                                                                                               \
+	DEVICE_DT_INST_DEFINE(n, &ifx_hppass_mfd_init, PM_DEVICE_DT_INST_GET(n),               \
 			      &ifx_hppass_mfd_data_##n,                                        \
 			      &ifx_hppass_mfd_config_##n, POST_KERNEL,                         \
 			      CONFIG_MFD_INFINEON_HPPASS_INIT_PRIORITY, NULL);                 \
@@ -1058,11 +1266,18 @@ static int ifx_hppass_mfd_init(const struct device *dev)
 
 DT_INST_FOREACH_STATUS_OKAY(IFX_HPPASS_MFD_INIT)
 
+#define IFX_HPPASS_DAC_CHILD(node) DT_NODE_HAS_COMPAT(node, infineon_hppass_dac_v3) &&
+#define IFX_HPPASS_DAC_ONLY(n)                                                                     \
+	(DT_INST_CHILD_NUM_STATUS_OKAY(n) > 0 &&                                                   \
+	 (DT_INST_FOREACH_CHILD_STATUS_OKAY(n, IFX_HPPASS_DAC_CHILD) 1))
+
 /*
  * APPLICATION-init hook for the AC one-shot unlock sweep.  Must run after
  * all POST_KERNEL device inits so child CFG writes happen
  * before the AC sees them.  Errors are logged; dependent drivers read
  * register reset values rather than failing to initialize.
+ * Standalone v3 DACs do not need the default AC sequence. Custom tables
+ * and configurations with other enabled children retain normal AC startup.
  */
 #define IFX_HPPASS_LATE_START(n)                                                                   \
 	{                                                                                          \
@@ -1071,11 +1286,14 @@ DT_INST_FOREACH_STATUS_OKAY(IFX_HPPASS_MFD_INIT)
                                                                                                    \
 		if (!device_is_ready(dev)) {                                                       \
 			LOG_ERR("HPPASS instance %d not ready; AC not started", (n));              \
-		} else {                                                                           \
+		} else if (!IS_ENABLED(CONFIG_MFD_INFINEON_HPPASS_V3) || HAS_AC_STATES(n) ||       \
+			   !IFX_HPPASS_DAC_ONLY(n)) {                                              \
 			ret = ifx_hppass_ac_start(dev, 0, IFX_HPPASS_ENSURE_RUNNING_TIMEOUT_US);   \
 			if (ret != 0 && ret != -EALREADY) {                                        \
 				LOG_ERR("ifx_hppass_ac_start(%s) -> %d", dev->name, ret);          \
 			}                                                                          \
+		} else {                                                                           \
+			/* Standalone v3 DACs do not require default AC startup. */                \
 		}                                                                                  \
 	}
 

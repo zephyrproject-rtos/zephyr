@@ -45,6 +45,7 @@ config VIDEO_BUFFER_POOL_ZEPHYR_REGION_NAME
 
 config VIDEO_BUFFER_USE_SHARED_MULTI_HEAP
 	bool "Use shared multi heap for video buffer"
+	default y if SHARED_MULTI_HEAP
 
 config VIDEO_BUFFER_SMH_ATTRIBUTE
 	int "Shared multi heap attribute for video buffer"
@@ -96,6 +97,7 @@ source "drivers/video/Kconfig.ov767x"
 source "drivers/video/Kconfig.ov7725"
 source "drivers/video/Kconfig.ov9655"
 source "drivers/video/Kconfig.renesas_ra_ceu"
+source "drivers/video/Kconfig.sc2336"
 source "drivers/video/Kconfig.st_mipid02"
 source "drivers/video/Kconfig.stm32_dcmi"
 source "drivers/video/Kconfig.stm32_dcmipp"

@@ -21,6 +21,10 @@
 #define MBEDTLS_SUPPORT (CAP_RAW_KEY | CAP_SEPARATE_IO_BUFS | CAP_SYNC_OPS | \
 		      CAP_NO_IV_PREFIX)
 
+#define CRYPTO_CIPHER_AES_128_KEY_LEN 16U
+#define CRYPTO_CIPHER_AES_192_KEY_LEN 24U
+#define CRYPTO_CIPHER_AES_256_KEY_LEN 32U
+
 #define LOG_LEVEL CONFIG_CRYPTO_LOG_LEVEL
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(mbedtls_shim);
@@ -211,15 +215,15 @@ static int mbedtls_aead(struct cipher_ctx *ctx, struct cipher_aead_pkt *apkt, ui
 		return -EIO;
 	}
 
-	status = psa_aead_set_nonce(&psa_op, nonce, nonce_len);
-	if (status != PSA_SUCCESS) {
-		LOG_ERR("psa_aead_set_nonce() failed (%d)", status);
-		goto error;
-	}
-
 	status = psa_aead_set_lengths(&psa_op, apkt->ad_len, apkt->pkt->in_len);
 	if (status != PSA_SUCCESS) {
 		LOG_ERR("psa_aead_set_lengths() failed (%d)", status);
+		goto error;
+	}
+
+	status = psa_aead_set_nonce(&psa_op, nonce, nonce_len);
+	if (status != PSA_SUCCESS) {
+		LOG_ERR("psa_aead_set_nonce() failed (%d)", status);
 		goto error;
 	}
 
@@ -288,7 +292,9 @@ static int mbedtls_cipher_session_setup(const struct device *dev,
 		return -EINVAL;
 	}
 
-	if (ctx->keylen != 16U) {
+	if (ctx->keylen != CRYPTO_CIPHER_AES_128_KEY_LEN &&
+	    ctx->keylen != CRYPTO_CIPHER_AES_192_KEY_LEN &&
+	    ctx->keylen != CRYPTO_CIPHER_AES_256_KEY_LEN) {
 		LOG_ERR("%u key size is not supported", ctx->keylen);
 		return -EINVAL;
 	}

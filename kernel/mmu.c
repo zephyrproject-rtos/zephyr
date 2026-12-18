@@ -48,6 +48,11 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
  */
 struct k_spinlock z_mm_lock;
 
+struct k_spinlock *z_mm_lock_get(void)
+{
+	return &z_mm_lock;
+}
+
 /*
  * General page frame management
  */
@@ -611,6 +616,21 @@ static int map_anon_page(void *addr, uint32_t flags, bool *recovered)
 	return 0;
 }
 
+/* Whether location is the token of a demand-mapped page never paged in */
+#if defined(CONFIG_DEMAND_MAPPING)
+static inline bool is_unpaged_anon_location(uintptr_t location)
+{
+	return (location == ARCH_UNPAGED_ANON_ZERO) || (location == ARCH_UNPAGED_ANON_UNINIT);
+}
+#elif defined(CONFIG_DEMAND_PAGING)
+static inline bool is_unpaged_anon_location(uintptr_t location)
+{
+	ARG_UNUSED(location);
+
+	return false;
+}
+#endif
+
 /**
  * Undo pages previously established by map_anon_page().
  *
@@ -642,13 +662,16 @@ static int unmap_anon_pages(void *virt, size_t sz)
 			/*
 			 * No pf is associated with this mapping.
 			 * Simply get rid of the MMU entry and free
-			 * corresponding backing store.
+			 * corresponding backing store. A demand-mapped
+			 * page that was never paged in has none.
 			 */
 			ret = arch_mem_unmap(pos, CONFIG_MMU_PAGE_SIZE);
 			__ASSERT(ret == 0, "%s: arch_mem_unmap() returned %d", __func__,
 				 ret);
 
-			k_mem_paging_backing_store_location_free(location);
+			if (!is_unpaged_anon_location(location)) {
+				k_mem_paging_backing_store_location_free(location);
+			}
 
 			if (ret != 0) {
 				goto unmap_anon_out;
@@ -1027,7 +1050,9 @@ int k_mem_update_flags(void *addr, size_t size, uint32_t flags)
 {
 	uintptr_t phys;
 	k_spinlock_key_t key;
-	int ret;
+	size_t offset;
+	uint8_t *pos;
+	int ret = 0;
 
 	k_mem_assert_virtual_region(addr, size);
 
@@ -1036,23 +1061,31 @@ int k_mem_update_flags(void *addr, size_t size, uint32_t flags)
 	/*
 	 * We can achieve desired result without explicit architecture support
 	 * by unmapping and remapping the same physical memory using new flags.
+	 * The region need not be physically contiguous (e.g. from k_mem_map()),
+	 * so this is done one page at a time.
 	 */
+	for (offset = 0; offset < size; offset += CONFIG_MMU_PAGE_SIZE) {
+		pos = (uint8_t *)addr + offset;
 
-	ret = arch_page_phys_get(addr, &phys);
-	if (ret < 0) {
-		goto out;
+		ret = arch_page_phys_get(pos, &phys);
+		if (ret < 0) {
+			goto out;
+		}
+
+		/* TODO: detect and handle paged-out memory as well */
+
+		ret = arch_mem_unmap(pos, CONFIG_MMU_PAGE_SIZE);
+		__ASSERT(ret == 0, "%s: arch_mem_unmap failed %d\n", __func__, ret);
+		if (ret != 0) {
+			goto out;
+		}
+
+		ret = arch_mem_map(pos, phys, CONFIG_MMU_PAGE_SIZE, flags);
+		__ASSERT(ret == 0, "%s: arch_mem_map failed %d\n", __func__, ret);
+		if (ret != 0) {
+			goto out;
+		}
 	}
-
-	/* TODO: detect and handle paged-out memory as well */
-
-	ret = arch_mem_unmap(addr, size);
-	__ASSERT(ret == 0, "%s: arch_mem_unmap failed %d\n", __func__, ret);
-	if (ret != 0) {
-		goto out;
-	}
-
-	ret = arch_mem_map(addr, phys, size, flags);
-	__ASSERT(ret == 0, "%s: arch_mem_map failed %d\n", __func__, ret);
 
 out:
 	k_spin_unlock(&z_mm_lock, key);
@@ -1331,8 +1364,6 @@ void z_mem_manage_init(void)
 	k_spinlock_key_t key = k_spin_lock(&z_mm_lock);
 
 	free_page_frame_list_init();
-
-	ARG_UNUSED(addr);
 
 #ifdef CONFIG_ARCH_HAS_RESERVED_PAGE_FRAMES
 	/* If some page frames are unavailable for use as memory, arch

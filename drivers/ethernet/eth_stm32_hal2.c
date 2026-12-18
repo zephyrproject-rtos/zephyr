@@ -216,6 +216,9 @@ static void phy_link_state_changed(const struct device *phy_dev, struct phy_link
 				   void *user_data)
 {
 	const struct device *dev = (const struct device *)user_data;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 
 	ARG_UNUSED(phy_dev);
@@ -230,6 +233,9 @@ static void phy_link_state_changed(const struct device *phy_dev, struct phy_link
 static void rx_thread(void *arg1, void *unused1, void *unused2)
 {
 	const struct device *dev = (const struct device *)arg1;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	uint32_t channels_mask;
 	uint32_t return_mask;
@@ -249,6 +255,8 @@ static void rx_thread(void *arg1, void *unused1, void *unused2)
 
 static int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	hal_eth_handle_t *heth = &dev_data->heth;
 	hal_eth_buffer_t eth_buffer[CONFIG_ETH_STM32_HAL_TX_MAX_BUF];
@@ -291,9 +299,17 @@ static int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 	tx_pkt_conf.attributes = HAL_ETH_TX_PKT_CTRL_CRCPAD;
 	tx_pkt_conf.crc_pad_ctrl = HAL_ETH_TX_PKT_CRC_PAD_INSERT;
 	tx_pkt_conf.notify = HAL_ETH_TX_PKT_NOTIFY_ENABLE;
-	tx_pkt_conf.csum_ctrl = IS_ENABLED(CONFIG_ETH_STM32_HW_CHECKSUM)
-					? HAL_ETH_TX_PKT_CSUM_PAYLOAD_HEADER_INSERT
-					: HAL_ETH_TX_PKT_CSUM_DISABLE;
+	/* The MAC computes the ICMPv4 checksum over the field as it is, so a
+	 * packet that carries its transport layer checksum already, a forwarded
+	 * one for example, gets the IPv4 header checksum only.
+	 */
+	if (!IS_ENABLED(CONFIG_ETH_STM32_HW_CHECKSUM)) {
+		tx_pkt_conf.csum_ctrl = HAL_ETH_TX_PKT_CSUM_DISABLE;
+	} else if (net_pkt_is_chksum_done(pkt)) {
+		tx_pkt_conf.csum_ctrl = HAL_ETH_TX_PKT_CSUM_HEADER_INSERT;
+	} else {
+		tx_pkt_conf.csum_ctrl = HAL_ETH_TX_PKT_CSUM_PAYLOAD_HEADER_INSERT;
+	}
 	if (IS_ENABLED(CONFIG_ETH_STM32_HW_CHECKSUM)) {
 		tx_pkt_conf.attributes |= HAL_ETH_TX_PKT_CTRL_CSUM;
 	}
@@ -320,6 +336,9 @@ static int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 static void eth_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	const struct eth_stm32_hal_dev_cfg *cfg = dev->config;
 
@@ -365,9 +384,6 @@ static enum ethernet_hw_caps eth_stm32_hal_get_capabilities(const struct device 
 #endif
 #if defined(CONFIG_NET_VLAN)
 		| ETHERNET_HW_VLAN
-#endif
-#if defined(CONFIG_NET_LLDP)
-		| ETHERNET_LLDP
 #endif
 		;
 }
@@ -489,6 +505,8 @@ static int eth_stm32_hal_channel_config(const struct device *dev)
 
 static int eth_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	const struct eth_stm32_hal_dev_cfg *cfg = dev->config;
 	hal_eth_handle_t *heth = &dev_data->heth;
@@ -497,11 +515,6 @@ static int eth_initialize(const struct device *dev)
 
 	k_sem_init(&dev_data->tx_int_sem, 0, 1);
 	k_event_init(&dev_data->rx_event);
-
-	if (!device_is_ready(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE))) {
-		LOG_ERR("clock control device not ready");
-		return -ENODEV;
-	}
 
 	/* Set up gated and source clocks */
 	for (size_t n = 0; n < cfg->pclken_cnt; n++) {
@@ -557,6 +570,8 @@ static int eth_initialize(const struct device *dev)
 
 static void eth_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	hal_eth_handle_t *heth = &dev_data->heth;
 
@@ -568,12 +583,15 @@ static int eth_stm32_hal_set_config(const struct device *dev,
 				    enum ethernet_config_type type,
 				    const struct ethernet_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	hal_eth_handle_t *heth = &dev_data->heth;
 	hal_eth_config_t eth_cfg = {0};
 
 	switch (type) {
 	case ETHERNET_CONFIG_TYPE_MAC_ADDRESS:
+		memcpy(dev_data->mac_addr, config->mac_address.addr, sizeof(dev_data->mac_addr));
 		HAL_ETH_GetConfig(heth, &eth_cfg);
 		memcpy(eth_cfg.mac_addr, dev_data->mac_addr, sizeof(dev_data->mac_addr));
 
@@ -589,7 +607,7 @@ static int eth_stm32_hal_set_config(const struct device *dev,
 	return -ENOTSUP;
 }
 
-static const struct ethernet_api eth_api = {
+static DEVICE_API(ethernet, eth_api) = {
 	.iface_api.init = eth_iface_init,
 	.get_capabilities = eth_stm32_hal_get_capabilities,
 	.get_phy = eth_stm32_hal_get_phy,

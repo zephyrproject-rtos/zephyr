@@ -177,6 +177,8 @@ static inline uint16_t swt_gen_service_key(const struct swt_nxp_s32_config *conf
 
 static int swt_nxp_s32_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct swt_nxp_s32_config *config = dev->config;
 	struct swt_nxp_s32_data *data = dev->data;
 	int err;
@@ -216,6 +218,8 @@ static int swt_nxp_s32_setup(const struct device *dev, uint8_t options)
 
 static int swt_nxp_s32_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct swt_nxp_s32_config *config = dev->config;
 	struct swt_nxp_s32_data *data = dev->data;
 	int err;
@@ -244,6 +248,8 @@ static int swt_nxp_s32_disable(const struct device *dev)
 static int swt_nxp_s32_install_timeout(const struct device *dev,
 				       const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct swt_nxp_s32_config *config = dev->config;
 	struct swt_nxp_s32_data *data = dev->data;
 	bool window_mode = false;
@@ -288,6 +294,8 @@ static int swt_nxp_s32_install_timeout(const struct device *dev,
 
 static int swt_nxp_s32_feed(const struct device *dev, int channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct swt_nxp_s32_config *config = dev->config;
 	bool match_unlock_seq = false;
 	int err = 0;
@@ -336,6 +344,8 @@ static int swt_nxp_s32_feed(const struct device *dev, int channel)
 
 static void swt_nxp_s32_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct swt_nxp_s32_config *config = dev->config;
 	struct swt_nxp_s32_data *data = dev->data;
 	uint32_t reg_val;
@@ -408,8 +418,7 @@ static DEVICE_API(wdt, swt_nxp_s32_driver_api) = {
 											\
 		IRQ_CONNECT(DT_INST_IRQN(n), DT_INST_IRQ(n, priority),			\
 			    swt_nxp_s32_isr, DEVICE_DT_INST_GET(n),			\
-			    COND_CODE_1(DT_INST_IRQ_HAS_CELL(n, flags),			\
-					(DT_INST_IRQ(n, flags)), (0)));			\
+			    DT_INST_IRQ_OR(n, flags, 0));				\
 		irq_enable(DT_INST_IRQN(n));						\
 											\
 		return 0;								\

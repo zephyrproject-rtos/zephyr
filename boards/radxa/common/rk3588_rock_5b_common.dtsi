@@ -1,0 +1,61 @@
+/*
+ * Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <common/mem.h>
+
+/ {
+	chosen {
+		zephyr,console = &uart2;
+		zephyr,shell-uart = &uart2;
+		zephyr,sram = &dram;
+	};
+
+	aliases {
+		sdhc0 = &sdhci;
+	};
+
+	dram: memory@10000000 {
+		compatible = "mmio-sram";
+		reg = <0x10000000 DT_SIZE_M(128)>;
+		device_type = "memory";
+	};
+};
+
+&pinctrl {
+	status = "okay";
+};
+
+&sdhci {
+	status = "okay";
+};
+
+&emmc_disk {
+	status = "okay";
+};
+
+&uart2 {
+	current-speed = <1500000>;
+	status = "okay";
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&gpio2 {
+	status = "okay";
+};
+
+&gpio3 {
+	status = "okay";
+};
+
+&gpio4 {
+	status = "okay";
+};

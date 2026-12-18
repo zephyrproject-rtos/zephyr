@@ -28,10 +28,61 @@
 		};
 	};
 
+	eth_default: eth_default {
+		group0 {
+			/* RMII transmit and MDIO clock to the RTL8201FR PHY */
+			pinmux = <PIN_P6_0__ETH_TXD0_A>,
+				 <PIN_P10_5__ETH_TXD1_B>,
+				 <PIN_P10_6__ETH_TXEN_B>,
+				 <PIN_P11_2__ETH_MDC_B>;
+			drive-strength = <12>;
+			slew-rate = "fast";
+		};
+
+		group1 {
+			/* From the PHY: the 50 MHz reference clock and the receive signals */
+			pinmux = <PIN_P11_0__ETH_REFCLK_B>,
+				 <PIN_P11_3__ETH_RXD0_B>,
+				 <PIN_P11_4__ETH_RXD1_B>,
+				 <PIN_P11_5__ETH_CRS_DV_B>;
+			input-enable;
+		};
+
+		group2 {
+			pinmux = <PIN_P11_1__ETH_MDIO_B>;
+			input-enable;
+			drive-strength = <12>;
+			slew-rate = "fast";
+		};
+	};
+
+	gpio1_default: gpio1_default {
+		group0 {
+			/* BMI323 INT on P1_4 */
+			pinmux = <PIN_P1_4__GPIO>;
+			input-enable;
+		};
+	};
+
+	gpio6_default: gpio6_default {
+		group0 {
+			/* GT911 reset on P6_5 */
+			pinmux = <PIN_P6_5__GPIO>;
+		};
+	};
+
 	gpio7_default: gpio7_default {
 		group0 {
 			/* Multicolor LED0: green on P7_4 */
 			pinmux = <PIN_P7_4__GPIO>;
+		};
+	};
+
+	gpio9_default: gpio9_default {
+		group0 {
+			/* GT911 IRQ on P9_4 */
+			pinmux = <PIN_P9_4__GPIO>;
+			input-enable;
 		};
 	};
 
@@ -53,6 +104,40 @@
 				 <PIN_P15_4__LPGPIO>;
 			input-enable;
 			bias-pull-up;
+		};
+	};
+
+	pinctrl_i3c0: pinctrl_i3c0 {
+		group0 {
+			pinmux = <PIN_P7_6__I3C_SDA_D>,
+				 <PIN_P7_7__I3C_SCL_D>;
+			input-enable;
+		};
+	};
+
+	pinctrl_lpi3c0: pinctrl_lpi3c0 {
+		group0 {
+			pinmux = <PIN_P7_6__LPI3C_SDA_B>,
+				 <PIN_P7_7__LPI3C_SCL_B>;
+			input-enable;
+		};
+	};
+
+	i2c0_default: i2c0_default {
+		group0 {
+			pinmux = <PIN_P3_5__I2C0_SDA_B>,
+				 <PIN_P3_4__I2C0_SCL_B>;
+			input-enable;
+			drive-strength = <12>;
+		};
+	};
+
+	i2c1_default: i2c1_default {
+		group0 {
+			pinmux = <PIN_P7_2__I2C1_SDA_C>,
+				 <PIN_P7_3__I2C1_SCL_C>;
+			input-enable;
+			drive-strength = <12>;
 		};
 	};
 };

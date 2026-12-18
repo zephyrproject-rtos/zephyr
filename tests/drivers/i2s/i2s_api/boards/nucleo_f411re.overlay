@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* i2s-node0 is the transmitter/receiver */
+/* i2s-rx0 and i2s-tx0 share one half-duplex I2S: one direction at a time */
 
 / {
 	aliases {
-		i2s-node0 = &i2s1;
+		i2s-rx0 = &i2s1;
+		i2s-tx0 = &i2s1;
 	};
 };

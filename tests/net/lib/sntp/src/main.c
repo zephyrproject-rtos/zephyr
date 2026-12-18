@@ -1,6 +1,7 @@
 /*
  * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
  * SPDX-FileCopyrightText: Copyright (c) 2026 Dev It Wise
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Embeint Inc
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -37,10 +38,10 @@
 
 static int server_fd = -1;
 
-/* Seconds to advance the system clock between the request and the response,
- * to reach a round trip that does not fit in 32 bits of microseconds.
+/* Ticks to move the recorded send time back by, to reach a round trip
+ * that does not fit in 32 bits of microseconds.
  */
-static uint32_t clock_jump_s;
+static int64_t extra_round_trip_ticks;
 
 /* A well-formed response; a test overrides only the field it exercises.
  * The originate timestamp is left zero, filled in by exchange().
@@ -87,13 +88,7 @@ static int exchange(struct sntp_pkt *response, bool echo_originate, struct sntp_
 			     (struct net_sockaddr *)&client, &client_len);
 	zassert_equal(ret, (int)sizeof(request), "no request from the client: %d", ret);
 
-	if (clock_jump_s > 0) {
-		struct timespec now;
-
-		zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
-		now.tv_sec += clock_jump_s;
-		zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
-	}
+	ctx.tx_uptime_ticks -= extra_round_trip_ticks;
 
 	if (echo_originate) {
 		response->orig_tm_s = net_htonl((uint32_t)ctx.expected_orig_ts.seconds);
@@ -264,23 +259,17 @@ ZTEST(sntp_response, test_long_round_trip_is_measured)
 {
 	struct sntp_pkt response = response_template();
 	struct sntp_time ts;
-	struct timespec now;
 
 	/* No server turnaround, so the delay is half the round trip */
 	response.rx_tm_s = net_htonl(OFFSET_1970_JAN_1);
 	response.tx_tm_s = net_htonl(OFFSET_1970_JAN_1);
 
-	clock_jump_s = 3600;
+	extra_round_trip_ticks = k_sec_to_ticks_ceil64(3600);
 	zassert_ok(exchange(&response, true, &ts), "a valid response was rejected");
-	clock_jump_s = 0;
+	extra_round_trip_ticks = 0;
 
 	zexpect_within(ts.rsp_delay_us, 1800 * USEC_PER_SEC, USEC_PER_SEC,
 		       "half of an hour long round trip reported as %u", ts.rsp_delay_us);
-
-	/* Leave the clock where the rest of the suite expects it */
-	zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
-	now.tv_sec -= 3600;
-	zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
 }
 
 /* The clamps must not swallow what an ordinary exchange produces */
@@ -297,6 +286,179 @@ ZTEST(sntp_response, test_plausible_delay_and_uncertainty_are_reported)
 	zexpect_true(ts.rsp_delay_us < USEC_PER_SEC, "implausible delay %u", ts.rsp_delay_us);
 	zexpect_true(ts.uncertainty_us < USEC_PER_SEC, "implausible uncertainty %u",
 		     ts.uncertainty_us);
+}
+
+/* 2030-01-01 00:00:00 UTC */
+#define SERVER_UNIX_SECONDS 1893456000U
+/* Server timestamps are half a second past SERVER_UNIX_SECONDS */
+#define SERVER_FRACTION     0x80000000U
+#define SERVER_FRACTION_US  (USEC_PER_SEC / 2)
+/* Time the server takes to respond */
+#define SERVER_DELAY_MS     100
+/* Step applied to the client realtime clock while the request is in flight */
+#define REALTIME_STEP_S     1000
+
+/* The realtime clock is stepped while the request is in flight, which must
+ * not affect the measured round trip time or the reported time.
+ */
+ZTEST(sntp_response, test_query)
+{
+	struct net_sockaddr_in server = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SNTP_PORT),
+		.sin_addr = {{{127, 0, 0, 1}}},
+	};
+	struct net_sockaddr_in client;
+	net_socklen_t client_len = sizeof(client);
+	struct sntp_pkt pkt;
+	struct sntp_ctx ctx;
+	struct sntp_time ts;
+	struct timespec now;
+	uint64_t uptime_before_us;
+	uint64_t uptime_after_us;
+	uint32_t fraction_us;
+	int ret;
+
+	zassert_ok(sntp_init(&ctx, (struct net_sockaddr *)&server, sizeof(server)));
+	zassert_ok(sntp_send_async(&ctx));
+
+	ret = zsock_recvfrom(server_fd, &pkt, sizeof(pkt), 0, (struct net_sockaddr *)&client,
+			     &client_len);
+	zassert_equal(ret, (int)sizeof(pkt), "no request from the client: %d", ret);
+
+	zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
+	now.tv_sec += REALTIME_STEP_S;
+	zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
+
+	k_msleep(SERVER_DELAY_MS);
+
+	/* Server receive and transmit at the same instant, at a known time */
+	pkt.mode = MODE_SERVER;
+	pkt.stratum = 1;
+	pkt.precision = -20;
+	pkt.root_delay = 0;
+	pkt.root_dispersion = 0;
+	pkt.orig_tm_s = pkt.tx_tm_s;
+	pkt.orig_tm_f = pkt.tx_tm_f;
+	pkt.rx_tm_s = net_htonl(SERVER_UNIX_SECONDS + OFFSET_1970_JAN_1);
+	pkt.rx_tm_f = net_htonl(SERVER_FRACTION);
+	pkt.tx_tm_s = pkt.rx_tm_s;
+	pkt.tx_tm_f = pkt.rx_tm_f;
+
+	ret = zsock_sendto(server_fd, &pkt, sizeof(pkt), 0, (struct net_sockaddr *)&client,
+			   client_len);
+	zassert_equal(ret, (int)sizeof(pkt), "could not send the response: %d", ret);
+
+	uptime_before_us = k_ticks_to_us_near64(k_uptime_ticks());
+	ret = sntp_recv_response(&ctx, RECV_TIMEOUT_MS, &ts);
+	uptime_after_us = k_ticks_to_us_near64(k_uptime_ticks());
+	sntp_close(&ctx);
+
+	/* Leave the clock where the rest of the suite expects it */
+	zassert_ok(sys_clock_gettime(SYS_CLOCK_REALTIME, &now), "could not read the clock");
+	now.tv_sec -= REALTIME_STEP_S;
+	zassert_ok(sys_clock_settime(SYS_CLOCK_REALTIME, &now), "could not set the clock");
+
+	zassert_ok(ret, "a valid response was rejected");
+
+	/* The server takes no time to respond, so the response delay is half of the
+	 * round trip time, which is dominated by the server delay.
+	 */
+	zassert_between_inclusive(ts.rsp_delay_us, SERVER_DELAY_MS * USEC_PER_MSEC / 2,
+				  SERVER_DELAY_MS * USEC_PER_MSEC, "response delay %u us",
+				  ts.rsp_delay_us);
+
+	/* The reported time is the server time advanced by the response delay, with
+	 * the fraction in NTP format (units of 2^-32 seconds).
+	 */
+	fraction_us = ((uint64_t)ts.fraction * USEC_PER_SEC) >> 32;
+	zassert_equal(ts.seconds, SERVER_UNIX_SECONDS);
+	zassert_within(fraction_us, SERVER_FRACTION_US + ts.rsp_delay_us, 2,
+		       "fraction %u us, expected %u us", fraction_us,
+		       SERVER_FRACTION_US + ts.rsp_delay_us);
+	/* The reported time is valid at the uptime the response was received */
+	zassert_between_inclusive(ts.uptime_us, uptime_before_us, uptime_after_us, "uptime %llu us",
+				  ts.uptime_us);
+	zassert_between_inclusive(ts.uncertainty_us, ts.rsp_delay_us,
+				  ts.rsp_delay_us + USEC_PER_MSEC, "uncertainty %u us",
+				  ts.uncertainty_us);
+}
+
+/* sntp_simple_addr() waits 100 ms for the response to its first request
+ * and 200 ms for the second, so a first response sent after 150 ms is
+ * read while the client waits for the response to its second request.
+ */
+#define STALE_RESPONSE_DELAY_MS 150
+
+#define LATE_SERVER_STACK_SIZE 2048
+#define LATE_SERVER_PRIORITY   K_PRIO_PREEMPT(8)
+
+static struct k_thread late_server_thread_data;
+static K_THREAD_STACK_DEFINE(late_server_stack, LATE_SERVER_STACK_SIZE);
+
+/* Answer the first request late, never answer the second and answer the
+ * third at once. Returns when a request does not arrive within the server
+ * socket's receive timeout.
+ */
+static void late_server_thread(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	for (int i = 0; i < 3; i++) {
+		struct sntp_pkt response = response_template();
+		struct net_sockaddr_in client;
+		net_socklen_t client_len = sizeof(client);
+		struct sntp_pkt request;
+		int ret;
+
+		ret = zsock_recvfrom(server_fd, &request, sizeof(request), 0,
+				     (struct net_sockaddr *)&client, &client_len);
+		if (ret != (int)sizeof(request)) {
+			return;
+		}
+
+		if (i == 1) {
+			continue;
+		}
+
+		if (i == 0) {
+			k_msleep(STALE_RESPONSE_DELAY_MS);
+		}
+
+		response.orig_tm_s = request.tx_tm_s;
+		response.orig_tm_f = request.tx_tm_f;
+
+		(void)zsock_sendto(server_fd, &response, sizeof(response), 0,
+				   (struct net_sockaddr *)&client, client_len);
+	}
+}
+
+/* A response to an earlier request, read while waiting for the response
+ * to the current one, must not end sntp_simple_addr() before its timeout
+ * when the current response is lost as well.
+ */
+ZTEST(sntp_response, test_simple_retries_after_stale_response)
+{
+	struct net_sockaddr_in server = {
+		.sin_family = NET_AF_INET,
+		.sin_port = net_htons(SNTP_PORT),
+		.sin_addr = {{{127, 0, 0, 1}}},
+	};
+	struct sntp_time ts;
+	int ret;
+
+	k_thread_create(&late_server_thread_data, late_server_stack,
+			K_THREAD_STACK_SIZEOF(late_server_stack), late_server_thread, NULL, NULL,
+			NULL, LATE_SERVER_PRIORITY, 0, K_NO_WAIT);
+
+	ret = sntp_simple_addr((struct net_sockaddr *)&server, sizeof(server), 2000, &ts);
+
+	zassert_ok(k_thread_join(&late_server_thread_data, K_SECONDS(2)),
+		   "the server thread did not stop");
+
+	zassert_ok(ret, "sntp_simple_addr() gave up before its timeout: %d", ret);
 }
 
 static void *setup(void)

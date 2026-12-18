@@ -23,7 +23,7 @@ extern "C" {
  * @brief Interfaces for Digital-to-Analog Converters.
  * @defgroup dac_interface DAC
  * @since 2.3
- * @version 1.1.0
+ * @version 1.1.1
  * @ingroup io_interfaces
  * @{
  *
@@ -569,6 +569,7 @@ static inline int dac_write_value_dt(const struct dac_dt_spec *spec,
  * conversion fails the stored value is left unchanged.
  *
  * @retval 0 on successful conversion
+ * @retval -ERANGE if the input voltage is at or above the reference voltage
  */
 typedef int (*dac_x_to_raw_fn)(uint32_t ref_mv, uint8_t resolution, uint32_t *valp);
 
@@ -579,14 +580,11 @@ typedef int (*dac_x_to_raw_fn)(uint32_t ref_mv, uint8_t resolution, uint32_t *va
  */
 static inline int dac_millivolts_to_raw(uint32_t ref_mv, uint8_t resolution, uint32_t *valp)
 {
-	uint64_t dac_mv = (((uint64_t)*valp) << resolution) / (uint64_t)ref_mv;
-
-	if (dac_mv > (1UL << resolution)) {
-		__ASSERT(false, "conversion result is out of range");
+	if (*valp >= ref_mv) {
 		return -ERANGE;
 	}
 
-	*valp = (uint32_t)dac_mv;
+	*valp = (uint32_t)(((uint64_t)*valp << resolution) / ref_mv);
 
 	return 0;
 }
@@ -598,14 +596,13 @@ static inline int dac_millivolts_to_raw(uint32_t ref_mv, uint8_t resolution, uin
  */
 static inline int dac_microvolts_to_raw(uint32_t ref_mv, uint8_t resolution, uint32_t *valp)
 {
-	uint64_t dac_uv = (((uint64_t)*valp) << resolution) / (uint64_t)ref_mv / (uint64_t)1000;
+	uint64_t ref_uv = (uint64_t)ref_mv * 1000U;
 
-	if (dac_uv > (1UL << resolution)) {
-		__ASSERT(false, "conversion result is out of range");
+	if (*valp >= ref_uv) {
 		return -ERANGE;
 	}
 
-	*valp = (uint32_t)dac_uv;
+	*valp = (uint32_t)(((uint64_t)*valp << resolution) / ref_uv);
 
 	return 0;
 }

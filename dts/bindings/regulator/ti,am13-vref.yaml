@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  TI AM13 SYSCTL based analog voltage reference (VREF).
+
+  The reference is selected through the analog reference control register
+  of the system controller. Enabling the regulator selects the on-chip
+  reference at the configured voltage. Disabling it selects the external
+  reference on the VREF pins.
+
+compatible: "ti,am13-vref"
+
+include: [regulator.yaml, base.yaml]
+
+properties:
+  regulator-uv:
+    type: int
+    required: true
+    enum:
+      - 2500000
+      - 3300000
+    description: |
+      Reference range, in microvolts, seen by the ADC while the regulator is
+      enabled. This is the full scale of the conversion, and not the voltage
+      on the VREFHI pin.
+
+      - 2500000: the buffer drives 2.5 V onto VREFHI. The conversion range is
+        0 to 2.5 V.
+      - 3300000: the buffer drives 1.65 V onto VREFHI and the ADC halves its
+        input, so the conversion range is 0 to 3.3 V.

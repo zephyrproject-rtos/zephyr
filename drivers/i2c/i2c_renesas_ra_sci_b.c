@@ -110,6 +110,8 @@ void sci_b_i2c_tx_dmac_callback(sci_b_i2c_instance_ctrl_t *const p_ctrl);
 
 static int renesas_ra_sci_b_i2c_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_b_i2c_data *data = (struct sci_b_i2c_data *const)dev->data;
 
 	if (!(dev_config & I2C_MODE_CONTROLLER)) {
@@ -142,6 +144,8 @@ static int renesas_ra_sci_b_i2c_configure(const struct device *dev, uint32_t dev
 
 static int renesas_ra_sci_b_i2c_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_b_i2c_data *data = (struct sci_b_i2c_data *const)dev->data;
 	*dev_config = data->dev_config;
 	return 0;
@@ -152,6 +156,8 @@ static int renesas_ra_sci_b_i2c_get_config(const struct device *dev, uint32_t *d
 static int renesas_ra_sci_b_i2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 					 uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_b_i2c_data *data = (struct sci_b_i2c_data *const)dev->data;
 	struct i2c_msg *current, *next;
 	fsp_err_t fsp_err;
@@ -401,6 +407,8 @@ static int renesas_ra_sci_b_i2c_transfer_cb(const struct device *dev, struct i2c
 					    uint8_t num_msgs, uint16_t addr, i2c_callback_t cb,
 					    void *p_context)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct sci_b_i2c_data *data = dev->data;
 
 	int res = k_sem_take(&data->bus_lock, K_NO_WAIT);
@@ -811,6 +819,9 @@ static DEVICE_API(i2c, renesas_ra_sci_b_i2c_driver_api) = {
 		(                                                                                  \
 			R_ICU->IELSR[SCI_B_I2C_DMAC_IRQ(index, rx)] = EVENT_DMAC_INT(              \
 				     DT_INST_DMAS_CELL_BY_NAME(index, rx, channel));               \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				     EVENT_DMAC_INT(                                               \
+					     DT_INST_DMAS_CELL_BY_NAME(index, rx, channel)));      \
 			IRQ_CONNECT(SCI_B_I2C_DMAC_IRQ(index, rx),                                 \
 				    SCI_B_I2C_DMAC_IPL(index, rx),                                 \
 				    dmac_int_isr, NULL, 0);                                        \
@@ -821,6 +832,9 @@ static DEVICE_API(i2c, renesas_ra_sci_b_i2c_driver_api) = {
 		(                                                                                  \
 			R_ICU->IELSR[SCI_B_I2C_DMAC_IRQ(index, tx)] = EVENT_DMAC_INT(              \
 				     DT_INST_DMAS_CELL_BY_NAME(index, tx, channel));               \
+			BSP_ASSIGN_EVENT_TO_CURRENT_CORE(                                          \
+				     EVENT_DMAC_INT(                                               \
+					     DT_INST_DMAS_CELL_BY_NAME(index, tx, channel)));      \
 			IRQ_CONNECT(SCI_B_I2C_DMAC_IRQ(index, tx),                                 \
 				    SCI_B_I2C_DMAC_IPL(index, tx),                                 \
 				    dmac_int_isr, NULL, 0);                                        \

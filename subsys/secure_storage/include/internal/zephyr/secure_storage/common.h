@@ -5,9 +5,14 @@
 #define SECURE_STORAGE_COMMON_H
 
 /** @file zephyr/secure_storage/common.h Common definitions of the secure storage subsystem. */
+#include <zephyr/sys/util_macro.h>
 #include <stdint.h>
 
-/* A size-optimized version of `psa_storage_create_flags_t`. Used for storing the `create_flags`. */
+/** SYS_INIT level of the components that are initialized at boot time. */
+#define SECURE_STORAGE_INIT_LEVEL                                                                  \
+	COND_CODE_1(CONFIG_SECURE_STORAGE_INIT_LEVEL_POST_KERNEL, (POST_KERNEL), (APPLICATION))
+
+/** A size-optimized version of `psa_storage_create_flags_t`. Used for storing `create_flags`. */
 typedef uint8_t secure_storage_packed_create_flags_t;
 
 #define SECURE_STORAGE_ALL_CREATE_FLAGS \
@@ -15,5 +20,14 @@ typedef uint8_t secure_storage_packed_create_flags_t;
 	 PSA_STORAGE_FLAG_WRITE_ONCE | \
 	 PSA_STORAGE_FLAG_NO_CONFIDENTIALITY | \
 	 PSA_STORAGE_FLAG_NO_REPLAY_PROTECTION)
+
+#if defined(CONFIG_TF_PSA_CRYPTO_BUILTIN) || defined(CONFIG_TF_PSA_CRYPTO_CUSTOM)
+#include <mbedtls/platform_util.h>
+#define secure_storage_zeroize mbedtls_platform_zeroize
+#else
+#include <stddef.h>
+/** Zeroizes a buffer. */
+void secure_storage_zeroize(void *buf, size_t len);
+#endif
 
 #endif

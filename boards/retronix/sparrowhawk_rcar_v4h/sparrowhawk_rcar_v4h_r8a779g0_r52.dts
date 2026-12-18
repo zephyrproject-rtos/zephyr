@@ -10,13 +10,14 @@
 #include "sparrowhawk_rcar_v4h_r8a779g0_r52-pinctrl.dtsi"
 
 / {
-	model = "Retronix Sparrow Hawk on R-Car V4H";
 	compatible = "retronix,sparrowhawk-v4h-cr52";
+	model = "Retronix Sparrow Hawk on R-Car V4H";
 
 	chosen {
 		zephyr,sram = &sram0;
 		zephyr,console = &hscif1;
 		zephyr,shell-uart = &hscif1;
+		zephyr,canbus = &can3;
 	};
 };
 
@@ -29,6 +30,22 @@
 
 &hscif1 {
 	pinctrl-0 = <&hscif1_data_tx_default &hscif1_data_rx_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&can0_global {
+	status = "okay";
+};
+
+&can3 {
+	pinctrl-0 = <&can3_rx_default &can3_tx_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&can4 {
+	pinctrl-0 = <&can4_rx_default &can4_tx_default>;
 	pinctrl-names = "default";
 	status = "okay";
 };

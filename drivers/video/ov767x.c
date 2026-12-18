@@ -7,6 +7,7 @@
 
 #define DT_DRV_COMPAT ovti_ov7670
 
+#include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/video.h>
@@ -30,15 +31,21 @@ struct ov767x_config {
 	DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7675, pwdn_gpios)
 	struct gpio_dt_spec pwdn;
 #endif
+#if DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7670, clocks) ||                                     \
+	DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7675, clocks)
+	const struct device *clock_dev;
+	clock_control_subsys_t clock_subsys;
+#endif
 };
 
-struct ov767x_ctrls {
-	struct video_ctrl hflip;
-	struct video_ctrl vflip;
+enum ov767x_ctrl_idx {
+	OV767X_CTRL_HFLIP,
+	OV767X_CTRL_VFLIP,
+	OV767X_CTRL_COUNT,
 };
 
 struct ov767x_data {
-	struct ov767x_ctrls ctrls;
+	struct video_ctrl ctrls[OV767X_CTRL_COUNT];
 	struct video_format fmt;
 };
 
@@ -657,18 +664,9 @@ static int ov767x_get_fmt(const struct device *dev, struct video_format *fmt)
 
 static int ov767x_init_controls(const struct device *dev)
 {
-	int ret;
 	struct ov767x_data *drv_data = dev->data;
-	struct ov767x_ctrls *ctrls = &drv_data->ctrls;
 
-	ret = video_init_ctrl(&ctrls->hflip, dev, VIDEO_CID_HFLIP,
-			      (struct video_ctrl_range){.min = 0, .max = 1, .step = 1, .def = 0});
-	if (ret) {
-		return ret;
-	}
-
-	return video_init_ctrl(&ctrls->vflip, dev, VIDEO_CID_VFLIP,
-			       (struct video_ctrl_range){.min = 0, .max = 1, .step = 1, .def = 0});
+	return video_register_ctrls(drv_data->ctrls, ARRAY_SIZE(drv_data->ctrls), dev);
 }
 
 static int ov767x_init(const struct device *dev)
@@ -686,6 +684,23 @@ static int ov767x_init(const struct device *dev)
 		/* I2C device is not ready, return */
 		return -ENODEV;
 	}
+
+#if DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7670, clocks) ||                                     \
+	DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7675, clocks)
+	/* The sensor does not answer on SCCB without its input clock */
+	if (config->clock_dev != NULL) {
+		if (!device_is_ready(config->clock_dev)) {
+			return -ENODEV;
+		}
+		ret = clock_control_on(config->clock_dev, config->clock_subsys);
+		if (ret < 0) {
+			LOG_ERR("Could not enable input clock: %d", ret);
+			return ret;
+		}
+		/* At least 1ms of clock before the first SCCB access */
+		k_msleep(1);
+	}
+#endif
 
 #if DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7670, pwdn_gpios) ||                                 \
 	DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7675, pwdn_gpios)
@@ -789,15 +804,15 @@ static int ov767x_set_ctrl(const struct device *dev, uint32_t id)
 {
 	const struct ov767x_config *config = dev->config;
 	struct ov767x_data *drv_data = dev->data;
-	struct ov767x_ctrls *ctrls = &drv_data->ctrls;
+	struct video_ctrl *ctrls = drv_data->ctrls;
 
 	switch (id) {
 	case VIDEO_CID_HFLIP:
 		return i2c_reg_update_byte_dt(&config->bus, OV767X_MVFP, OV767X_MVFP_HFLIP,
-					      ctrls->hflip.val ? OV767X_MVFP_HFLIP : 0);
+					      ctrls[OV767X_CTRL_HFLIP].val ? OV767X_MVFP_HFLIP : 0);
 	case VIDEO_CID_VFLIP:
 		return i2c_reg_update_byte_dt(&config->bus, OV767X_MVFP, OV767X_MVFP_VFLIP,
-					      ctrls->vflip.val ? OV767X_MVFP_VFLIP : 0);
+					      ctrls[OV767X_CTRL_VFLIP].val ? OV767X_MVFP_VFLIP : 0);
 	default:
 		return -ENOTSUP;
 	}
@@ -811,17 +826,38 @@ static DEVICE_API(video, ov767x_api) = {
 	.set_ctrl = ov767x_set_ctrl,
 };
 
-#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(reset_gpios)
+#if DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7670, reset_gpios) ||                                \
+	DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7675, reset_gpios)
 #define OV767X_RESET_GPIO(inst) .reset = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {}),
 #else
 #define OV767X_RESET_GPIO(inst)
 #endif
 
-#if DT_ANY_INST_HAS_PROP_STATUS_OKAY(pwdn_gpios)
+#if DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7670, pwdn_gpios) ||                                 \
+	DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7675, pwdn_gpios)
 #define OV767X_PWDN_GPIO(inst) .pwdn = GPIO_DT_SPEC_INST_GET_OR(inst, pwdn_gpios, {}),
 #else
 #define OV767X_PWDN_GPIO(inst)
 #endif
+
+#if DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7670, clocks) ||                                     \
+	DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(ovti_ov7675, clocks)
+#define OV767X_CLOCK(inst)                                                                         \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, clocks),                                           \
+		    (.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(inst)),                        \
+		     .clock_subsys =                                                               \
+			     (clock_control_subsys_t)DT_INST_PHA_OR(inst, clocks, id, 0),),        \
+		    ())
+#else
+#define OV767X_CLOCK(inst)
+#endif
+
+/* Defined outside of OV767X_INIT() as its id parameter would replace the .id designators */
+#define OV767X_CTRLS_INIT                                                                          \
+	{                                                                                          \
+		[OV767X_CTRL_HFLIP] = {.id = VIDEO_CID_HFLIP},                                     \
+		[OV767X_CTRL_VFLIP] = {.id = VIDEO_CID_VFLIP},                                     \
+	}
 
 #define OV767X_INIT(inst, id)                                                                      \
 	static const struct ov767x_config ov##id##_config##inst = {                                \
@@ -829,9 +865,11 @@ static DEVICE_API(video, ov767x_api) = {
 		.camera_model = id,                                                                \
 		.fmts = ov##id##_fmts,                                                             \
 		.pclk_hb_disable = DT_INST_PROP(inst, pclk_hb_disable),                            \
-		OV767X_RESET_GPIO(inst)	OV767X_PWDN_GPIO(inst)};                                   \
+		OV767X_RESET_GPIO(inst) OV767X_PWDN_GPIO(inst) OV767X_CLOCK(inst)};                \
                                                                                                    \
-	static struct ov767x_data ov##id##_data##inst;                                             \
+	static struct ov767x_data ov##id##_data##inst = {                                          \
+		.ctrls = OV767X_CTRLS_INIT,                                                        \
+	};                                                                                         \
                                                                                                    \
 	DEVICE_DT_INST_DEFINE(inst, ov767x_init, NULL, &ov##id##_data##inst,                       \
 			      &ov##id##_config##inst, POST_KERNEL, CONFIG_VIDEO_INIT_PRIORITY,     \

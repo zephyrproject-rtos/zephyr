@@ -15,43 +15,58 @@
 		#address-cells = <1>;
 		#size-cells = <1>;
 
-		test_i2c: i2c@33335555 {
+		test_spi: spi@33334444 {
+			compatible = "vnd,spi";
+			reg = <0x33334444 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			clock-frequency = <2000000>;
+
+			/* one entry for every spi devices */
+			cs-gpios = <&test_gpio 0 0>,
+				   <&test_gpio 0 0>;
 			status = "okay";
+
+			test_spi_maxq10xx@0 {
+				compatible = "adi,maxq10xx";
+				reg = <0x0>;
+				spi-max-frequency = <0>;
+				status = "okay";
+
+				test_spi_maxq10xx_trng: trng {
+					compatible = "adi,maxq10xx-trng";
+					status = "okay";
+				};
+			};
+
+			test_spi_tle927x@1 {
+				compatible = "infineon,tle927x";
+				reg = <0x1>;
+				spi-max-frequency = <0>;
+				status = "okay";
+
+				test_tle927x_hwinfo: hwinfo {
+					compatible = "infineon,tle927x-hwinfo";
+				};
+
+				test_tle927x_can: can-transceiver {
+					compatible = "infineon,tle927x-can";
+					max-bitrate = <5000000>;
+					#phy-cells = <0>;
+				};
+			};
+		};
+
+		test_i2c: i2c@33335555 {
 			compatible = "vnd,i2c";
 			reg = <0x33335555 0x1000>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-
-			sc18is606: sc18is606@28 {
-				compatible = "nxp,sc18is606";
-				status = "okay";
-				reg = <0x28>;
-
-				spi_ext: sc18is606_spi {
-					compatible = "nxp,sc18is606-spi";
-					status = "okay";
-					#address-cells = <1>;
-					#size-cells = <0>;
-					frequency = <1875>;
-				};
-
-				gpio_ext: sc18is606_gpio {
-					compatible = "nxp,sc18is606-gpio";
-					status = "okay";
-					gpio-controller;
-					#gpio-cells = <2>;
-					ngpios = <3>;
-				};
-			};
+			status = "okay";
 
 			test_i2c_npm10xx: pmic@0 {
 				compatible = "nordic,npm10xx";
 				reg = <0x0>;
-			};
-
-			test_i2c_m5pm1: pmic@6e {
-				compatible = "m5stack,m5pm1";
-				reg = <0x6e>;
 			};
 
 			test_i2c_tla2528: tla2528@1 {
@@ -60,12 +75,49 @@
 				#io-channel-cells = <1>;
 			};
 
+			test_i2c_bq25896: bq25896@2 {
+				compatible = "ti,bq25896";
+				reg = <0x2>;
+			};
+
+			test_i2c_sy6970: sy6970@3 {
+				compatible = "silergy,sy6970";
+				reg = <0x3>;
+			};
+
+			sc18is606: sc18is606@28 {
+				compatible = "nxp,sc18is606";
+				reg = <0x28>;
+				status = "okay";
+
+				spi_ext: sc18is606_spi {
+					compatible = "nxp,sc18is606-spi";
+					#address-cells = <1>;
+					#size-cells = <0>;
+					frequency = <1875>;
+					status = "okay";
+				};
+
+				gpio_ext: sc18is606_gpio {
+					compatible = "nxp,sc18is606-gpio";
+					gpio-controller;
+					#gpio-cells = <2>;
+					ngpios = <3>;
+					status = "okay";
+				};
+			};
+
 			test_rv3028: rv3028@52 {
 				compatible = "microcrystal,rv3028";
 				reg = <0x52>;
 				int-gpios = <&test_gpio 0 0>;
 				backup-switch-mode = "disabled";
 				status = "okay";
+			};
+
+			test_i2c_m5pm1: pmic@6e {
+				compatible = "m5stack,m5pm1";
+				reg = <0x6e>;
 			};
 		};
 
@@ -80,51 +132,27 @@
 
 				test_i2c_ext: sc18im704_i2c {
 					compatible = "nxp,sc18im704-i2c";
-					status = "okay";
 					#address-cells = <1>;
 					#size-cells = <0>;
+					status = "okay";
 				};
 
 				test_gpio_ext: sc18im704_gpio {
 					compatible = "nxp,sc18im704-gpio";
-					status = "okay";
 					gpio-controller;
 					#gpio-cells = <2>;
 					ngpios = <8>;
+					status = "okay";
 				};
 			};
 		};
 
 		test_gpio: gpio@deadbeef {
 			compatible = "vnd,gpio";
-			gpio-controller;
 			reg = <0xdeadbeef 0x1000>;
+			gpio-controller;
 			#gpio-cells = <0x2>;
 			status = "okay";
-		};
-
-		test_spi: spi@33334444 {
-			#address-cells = <1>;
-			#size-cells = <0>;
-			compatible = "vnd,spi";
-			reg = <0x33334444 0x1000>;
-			status = "okay";
-			clock-frequency = <2000000>;
-
-			/* one entry for every spi devices */
-			cs-gpios = <&test_gpio 0 0>;
-
-			test_spi_maxq10xx@0 {
-				compatible = "adi,maxq10xx";
-				reg = <0x0>;
-				status = "okay";
-				spi-max-frequency = <0>;
-
-				test_spi_maxq10xx_trng: trng {
-					compatible = "adi,maxq10xx-trng";
-					status = "okay";
-				};
-			};
 		};
 	};
 };

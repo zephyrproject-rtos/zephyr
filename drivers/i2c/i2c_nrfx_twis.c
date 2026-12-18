@@ -185,6 +185,8 @@ static void shim_nrf_twis_event_handler(const struct device *dev, nrfx_twis_even
 static int shim_nrf_twis_pm_action_cb(const struct device *dev,
 				      enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	switch (action) {
 	case PM_DEVICE_ACTION_RESUME:
 		shim_nrf_twis_enable(dev);
@@ -206,6 +208,8 @@ static int shim_nrf_twis_pm_action_cb(const struct device *dev,
 static int shim_nrf_twis_target_register(const struct device *dev,
 					 struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shim_nrf_twis_data *dev_data = dev->data;
 	nrfx_twis_t *twis = &dev_data->twis;
 	int err;
@@ -241,6 +245,8 @@ static int shim_nrf_twis_target_register(const struct device *dev,
 static int shim_nrf_twis_target_unregister(const struct device *dev,
 					   struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shim_nrf_twis_data *dev_data = dev->data;
 
 	if (dev_data->target_config != target_config) {
@@ -259,6 +265,8 @@ static DEVICE_API(i2c, shim_nrf_twis_api) = {
 
 static int shim_nrf_twis_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shim_nrf_twis_data *dev_data = dev->data;
 	const struct shim_nrf_twis_config *dev_config = dev->config;
 	int err;
@@ -279,6 +287,8 @@ static int shim_nrf_twis_init(const struct device *dev)
 #ifdef CONFIG_DEVICE_DEINIT_SUPPORT
 static int shim_nrf_twis_deinit(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct shim_nrf_twis_data *dev_data = dev->data;
 
 	if (dev_data->target_config != NULL) {

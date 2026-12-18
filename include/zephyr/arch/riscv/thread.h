@@ -64,11 +64,21 @@ struct z_riscv_fp_context {
 };
 typedef struct z_riscv_fp_context z_riscv_fp_context_t;
 
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+#include <custom_thread_context.h>
+#ifdef RISCV_CUSTOM_THREAD_ALIGNMENT
+#define ARCH_DYNAMIC_OBJ_K_THREAD_ALIGNMENT RISCV_CUSTOM_THREAD_ALIGNMENT
+#endif
+#endif
+
 struct _thread_arch {
 #ifdef CONFIG_FPU_SHARING
 	struct z_riscv_fp_context saved_fp_context;
 	bool fpu_recently_used;
 	uint8_t exception_depth;
+#endif
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+	RISCV_CUSTOM_THREAD_MEMBERS;
 #endif
 #ifdef CONFIG_USERSPACE
 	unsigned long priv_stack_start;
@@ -83,8 +93,11 @@ struct _thread_arch {
 	unsigned long m_mode_pmpaddr_regs[CONFIG_PMP_SLOTS];
 	unsigned long m_mode_pmpcfg_regs[CONFIG_PMP_SLOTS / (__riscv_xlen / 8)];
 #endif
-#if defined(CONFIG_CPP) && !defined(CONFIG_FPU_SHARING) && !defined(CONFIG_USERSPACE) &&           \
-	!defined(CONFIG_PMP_STACK_GUARD)
+#ifdef CONFIG_RISCV_MMU
+	uintptr_t satp; /* SATP value for this thread's address space */
+#endif
+#if defined(CONFIG_CPP) && !defined(CONFIG_FPU_SHARING) && !defined(CONFIG_USERSPACE) && \
+	!defined(CONFIG_PMP_STACK_GUARD) && !defined(CONFIG_RISCV_MMU)
 	/* Empty struct has size 0 in C, size 1 in C++. Force them to be the same. */
 	uint8_t unused_cpp_size_compatibility;
 #endif
@@ -100,7 +113,15 @@ typedef struct _thread_arch _thread_arch_t;
 /* Exported accessor for the per-thread user-mode flag, used by
  * arch_is_user_context() so loadable extensions can resolve it.
  */
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern bool z_riscv_thread_is_user_mode(void);
+
+#ifdef __cplusplus
+}
+#endif
 #endif
 
 #endif /* _ASMLANGUAGE */

@@ -212,6 +212,8 @@ static void spi_opentitan_xfer(const struct device *dev, const bool gpio_cs_cont
 
 static int spi_opentitan_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_opentitan_cfg *cfg = dev->config;
 	struct spi_opentitan_data *data = dev->data;
 	int err;
@@ -243,6 +245,8 @@ static int spi_opentitan_transceive(const struct device *dev,
 			  const struct spi_buf_set *tx_bufs,
 			  const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc = 0;
 	bool gpio_cs_control = false;
 	struct spi_opentitan_data *data = dev->data;
@@ -294,6 +298,8 @@ static int spi_opentitan_transceive_async(const struct device *dev,
 static int spi_opentitan_release(const struct device *dev,
 			   const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_opentitan_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -319,7 +325,7 @@ static DEVICE_API(spi, spi_opentitan_api) = {
 		SPI_CONTEXT_INIT_SYNC(spi_opentitan_data_##n, ctx), \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx)	\
 	}; \
-	static struct spi_opentitan_cfg spi_opentitan_cfg_##n = { \
+	static const struct spi_opentitan_cfg spi_opentitan_cfg_##n = { \
 		.base = DT_INST_REG_ADDR(n), \
 		.f_input = DT_INST_PROP(n, clock_frequency), \
 	}; \

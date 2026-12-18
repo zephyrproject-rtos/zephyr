@@ -263,6 +263,12 @@ extern "C" {
  *  In such case it's the application's responsibility to verify the provided
  *  certificates and decide whether to proceed or abort the handshake.
  *
+ *  For TLS clients, hostname verification still applies. If no hostname is
+ *  configured with @ref ZSOCK_TLS_HOSTNAME and peer verification is required,
+ *  the handshake fails before the callback is invoked. Applications that
+ *  verify the server identity in the callback should set
+ *  @ref ZSOCK_TLS_HOSTNAME to NULL.
+ *
  *  The option is only available if CONFIG_NET_SOCKETS_TLS_CERT_VERIFY_CALLBACK
  *  Kconfig option is enabled.
  */
@@ -280,6 +286,47 @@ extern "C" {
  *  Requires CONFIG_NET_SOCKETS_TLS_SET_MAX_FRAGMENT_LENGTH.
  */
 #define ZSOCK_TLS_MAX_FRAGMENT_LENGTH 21
+/** Socket option to configure TLS server socket behavior on accept().
+ *  Set on a listening TLS socket, inherited by the sockets accept() returns.
+ *  Accepts a pointer to an int, 1 or 0.
+ *  If set, accept() executes the whole TLS handshake with the new client before
+ *  it returns, and reports a failed handshake as an error of accept() itself.
+ *  This is the default behavior.
+ *  Otherwise, accept() returns the new socket right after the TCP connection is
+ *  accepted, and the handshake advances in consecutive recv(), send() and
+ *  poll() calls on that socket. A non-blocking recv() or send() fails with
+ *  EAGAIN while the handshake is in progress, a blocking one waits for it.
+ *  poll() reports POLLIN only once the handshake has completed and application
+ *  data is available, and POLLOUT only once the handshake has completed.
+ *  A handshake that fails, or does not complete within
+ *  CONFIG_NET_SOCKETS_TLS_CONNECT_TIMEOUT of accept(), puts the socket in error
+ *  state: recv() and send() fail with ECONNABORTED or ETIMEDOUT and poll()
+ *  reports POLLERR. The timeout is checked whenever the socket is used, so an
+ *  application that polls the socket without a timeout should keep its own
+ *  timer. Socket options describing the session, such as
+ *  TLS_CIPHERSUITE_USED or TLS_CERT_VERIFY_RESULT, are valid only once the
+ *  handshake has completed.
+ *  Clearing it lets a server serve other clients while one client is slow to
+ *  complete its handshake.
+ */
+#define ZSOCK_TLS_HANDSHAKE_ON_ACCEPT 22
+/** Write-only socket option to configure a trusted CA callback for the socket.
+ *  The option accepts a pointer to a @ref zsock_tls_trusted_ca_cb structure,
+ *  which contains pointers to the actual callback function and
+ *  application-defined context.
+ *
+ *  If set, the TLS backend asks the callback for the certificates that may
+ *  have signed a certificate of the peer, and verifies the peer against them.
+ *  The CA certificates of the security tags set with
+ *  @ref ZSOCK_TLS_SEC_TAG_LIST are not used and not parsed for the socket, so
+ *  a large set of CA certificates does not take memory in every socket.
+ *  A server that asks for a client certificate sends an empty list of CA
+ *  names in its request.
+ *
+ *  The option is only available if CONFIG_NET_SOCKETS_TLS_TRUSTED_CA_CALLBACK
+ *  Kconfig option is enabled.
+ */
+#define ZSOCK_TLS_TRUSTED_CA_CALLBACK 23
 
 /* Valid values for @ref ZSOCK_TLS_MAX_FRAGMENT_LENGTH option */
 #define ZSOCK_TLS_MFL_DEFAULT -1 /**< Use the global Kconfig-derived MFL. */
@@ -316,6 +363,21 @@ extern "C" {
 #define ZSOCK_TLS_DTLS_CID_STATUS_DOWNLINK	1 /**< CID is in use by us */
 #define ZSOCK_TLS_DTLS_CID_STATUS_UPLINK	2 /**< CID is in use by peer */
 #define ZSOCK_TLS_DTLS_CID_STATUS_BIDIRECTIONAL	3 /**< CID is in use by us and peer */
+
+/** Data structure for @ref ZSOCK_TLS_TRUSTED_CA_CALLBACK socket option. */
+struct zsock_tls_trusted_ca_cb {
+	/** A pointer to the trusted CA callback function.
+	 *
+	 *  The actual callback function type is defined by Mbed TLS, see
+	 *  documentation of mbedtls_x509_crt_ca_cb_t. The callback must return
+	 *  a newly allocated list of certificates (mbedtls_calloc()), which the
+	 *  TLS backend frees after use, so it cannot return a shared chain.
+	 */
+	void *cb;
+
+	/** A pointer to an opaque context passed to the callback. */
+	void *ctx;
+};
 
 /** Data structure for @ref ZSOCK_TLS_CERT_VERIFY_CALLBACK socket option. */
 struct zsock_tls_cert_verify_cb {
@@ -972,7 +1034,13 @@ int zsock_sendmsg_all(int sock, const struct net_msghdr *msg, int flags,
 #define ZSOCK_SO_ERROR 4
 /** Bypass normal routing and send directly to host (ignored, for compatibility) */
 #define ZSOCK_SO_DONTROUTE 5
-/** Transmission of broadcast messages is supported (ignored, for compatibility) */
+/**
+ * Permit sending to a broadcast address. In the native stack, sending or
+ * connecting to an IPv4 broadcast address fails with EACCES while the flag is
+ * cleared. A new socket starts with the flag set, unless
+ * @kconfig{CONFIG_NET_INITIAL_SO_BROADCAST} is disabled. Offloaded sockets
+ * may start with the flag cleared.
+ */
 #define ZSOCK_SO_BROADCAST 6
 
 /** Size of socket send buffer */
@@ -1054,6 +1122,13 @@ int zsock_sendmsg_all(int sock, const struct net_msghdr *msg, int flags,
 #define ZSOCK_TCP_KEEPINTVL 3
 /** Number of keepalives before dropping connection */
 #define ZSOCK_TCP_KEEPCNT 4
+/**
+ * ACK received data with PSH set immediately (1, the default), or delay the
+ * ACK like for other data (0), so that a reply sent within the delay carries
+ * it. Unlike Linux, the setting stays until it is changed again. Turning it
+ * on sends a pending delayed ACK at once.
+ */
+#define ZSOCK_TCP_QUICKACK 12
 
 /** @} */
 
@@ -1095,6 +1170,12 @@ int zsock_sendmsg_all(int sock, const struct net_msghdr *msg, int flags,
 #define ZSOCK_UDP_OPT_DPLPMTUD 15
 /** Let the application echo REQ->RES itself instead of the stack (int boolean) */
 #define ZSOCK_UDP_OPT_DPLPMTUD_APP_RESPOND 16
+/**
+ * Send each buffer as a series of UDP datagrams with this many payload bytes,
+ * the last one possibly shorter (int, 0 = off). Also a control message type
+ * with a uint16_t value that applies to one sendmsg() call.
+ */
+#define ZSOCK_UDP_SEGMENT 103
 
 /** cmsg types for IPPROTO_UDP level in ancillary data */
 #define ZSOCK_UDP_OPT_CMSG_APC    1  /**< uint32_t CRC32c */

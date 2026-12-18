@@ -34,6 +34,9 @@ static struct k_fifo no_wait_fifo;
 static struct k_lifo no_wait_lifo;
 static struct k_poll_signal no_wait_signal;
 K_PIPE_DEFINE(no_wait_pipe, 32, 1);
+K_PIPE_DEFINE(closed_empty_pipe, 32, 1);
+K_PIPE_DEFINE(closed_data_pipe, 32, 1);
+K_PIPE_DEFINE(close_wake_pipe, 32, 1);
 static struct k_poll_signal test_signal;
 #ifndef CONFIG_USERSPACE
 static struct k_msgq no_wait_msgq;
@@ -717,6 +720,108 @@ ZTEST(poll_api_1cpu, test_poll_cancel_main_high_prio)
 	test_poll_cancel(false);
 }
 
+#define CANCEL_POLL_TIMEOUT_MS 2000
+#define CANCEL_POLL_SETTLE_MS 20
+#define CANCEL_POLL_WAIT_MS (CANCEL_POLL_TIMEOUT_MS + 1000)
+
+struct cancel_poll_waiter {
+	struct k_poll_event event;
+	int rc;
+};
+
+static struct k_fifo cancel_all_fifo;
+static struct cancel_poll_waiter cancel_poll_waiters[2];
+static struct k_thread cancel_poll_threads[2];
+static K_THREAD_STACK_ARRAY_DEFINE(cancel_poll_stacks, 2, STACK_SIZE);
+
+static void cancel_poll_waiter_thread(void *p1, void *p2, void *p3)
+{
+	struct cancel_poll_waiter *waiter = p1;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_poll_event_init(&waiter->event, K_POLL_TYPE_FIFO_DATA_AVAILABLE,
+			  K_POLL_MODE_NOTIFY_ONLY, &cancel_all_fifo);
+	waiter->rc = k_poll(&waiter->event, 1, K_MSEC(CANCEL_POLL_TIMEOUT_MS));
+}
+
+ZTEST(poll_api, test_poll_cancel_wakes_every_waiter)
+{
+	k_fifo_init(&cancel_all_fifo);
+
+	for (size_t i = 0; i < ARRAY_SIZE(cancel_poll_waiters); i++) {
+		cancel_poll_waiters[i].rc = -EINVAL;
+		(void)k_thread_create(&cancel_poll_threads[i], cancel_poll_stacks[i],
+				      K_THREAD_STACK_SIZEOF(cancel_poll_stacks[i]),
+				      cancel_poll_waiter_thread, &cancel_poll_waiters[i], NULL,
+				      NULL, K_PRIO_PREEMPT(1), 0, K_NO_WAIT);
+	}
+
+	(void)k_sleep(K_MSEC(CANCEL_POLL_SETTLE_MS));
+	k_fifo_cancel_wait(&cancel_all_fifo);
+
+	for (size_t i = 0; i < ARRAY_SIZE(cancel_poll_threads); i++) {
+		zassert_equal(k_thread_join(&cancel_poll_threads[i], K_FOREVER), 0);
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(cancel_poll_waiters); i++) {
+		zassert_equal(cancel_poll_waiters[i].rc, -EINTR, "waiter %zu", i);
+		zassert_equal(cancel_poll_waiters[i].event.state, K_POLL_STATE_CANCELLED,
+			      "waiter %zu", i);
+	}
+}
+
+struct cancel_work_poll {
+	struct k_work_poll work;
+	struct k_poll_event event;
+	struct k_sem done;
+	int result;
+};
+
+static struct cancel_work_poll cancel_work_polls[2];
+
+static void cancel_work_poll_handler(struct k_work *work)
+{
+	struct k_work_poll *pwork = CONTAINER_OF(work, struct k_work_poll, work);
+	struct cancel_work_poll *item = CONTAINER_OF(pwork, struct cancel_work_poll, work);
+
+	item->result = pwork->poll_result;
+	k_sem_give(&item->done);
+}
+
+ZTEST(poll_api, test_poll_cancel_submits_every_work_poll)
+{
+	int rc[ARRAY_SIZE(cancel_work_polls)];
+
+	k_fifo_init(&cancel_all_fifo);
+
+	for (size_t i = 0; i < ARRAY_SIZE(cancel_work_polls); i++) {
+		struct cancel_work_poll *item = &cancel_work_polls[i];
+
+		item->result = -EINVAL;
+		zassert_ok(k_sem_init(&item->done, 0, 1));
+		k_work_poll_init(&item->work, cancel_work_poll_handler);
+		k_poll_event_init(&item->event, K_POLL_TYPE_FIFO_DATA_AVAILABLE,
+				  K_POLL_MODE_NOTIFY_ONLY, &cancel_all_fifo);
+		zassert_ok(k_work_poll_submit(&item->work, &item->event, 1,
+					      K_MSEC(CANCEL_POLL_TIMEOUT_MS)));
+	}
+
+	k_fifo_cancel_wait(&cancel_all_fifo);
+
+	for (size_t i = 0; i < ARRAY_SIZE(cancel_work_polls); i++) {
+		rc[i] = k_sem_take(&cancel_work_polls[i].done, K_MSEC(CANCEL_POLL_WAIT_MS));
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(cancel_work_polls); i++) {
+		zassert_equal(rc[i], 0, "item %zu", i);
+		zassert_equal(cancel_work_polls[i].result, 0, "item %zu", i);
+		zassert_equal(cancel_work_polls[i].event.state, K_POLL_STATE_CANCELLED,
+			      "item %zu", i);
+	}
+}
+
 /* verify multiple pollers */
 static K_SEM_DEFINE(multi_sem, 0, 1);
 
@@ -1076,7 +1181,8 @@ void poll_test_grant_access(void)
 			      &no_wait_lifo, &no_wait_signal, &wait_sem, &wait_fifo,
 			      &wait_lifo, &cancel_fifo, &non_cancel_fifo, &wait_signal,
 			      &test_thread, &test_signal, &test_stack, &multi_sem,
-			      &multi_reply, &no_wait_pipe, &wait_pipe);
+			      &multi_reply, &no_wait_pipe, &wait_pipe,
+			      &closed_empty_pipe, &closed_data_pipe, &close_wake_pipe);
 }
 
 
@@ -1239,4 +1345,111 @@ ZTEST(poll_api, test_poll_signal_persist)
 	zassert_equal(k_poll(&event, 1, K_NO_WAIT), -EAGAIN,
 		      "a reset signal should no longer be ready");
 	zassert_equal(event.state, K_POLL_STATE_NOT_READY);
+}
+
+/**
+ * @brief Closed pipes must be poll-ready so k_pipe_read() can return -EPIPE
+ *
+ * @ingroup kernel_poll_tests
+ *
+ * @details k_pipe_read() on a closed empty pipe returns -EPIPE immediately.
+ * k_poll() must do the same rather than wait forever. After leftover data is
+ * drained, a closed pipe stays readable so a poll loop can observe the hangup.
+ *
+ * @see k_poll(), k_pipe_close(), k_pipe_read()
+ */
+ZTEST_USER(poll_api, test_poll_pipe_closed)
+{
+	struct k_poll_event empty_ev = K_POLL_EVENT_INITIALIZER(
+		K_POLL_TYPE_PIPE_DATA_AVAILABLE,
+		K_POLL_MODE_NOTIFY_ONLY,
+		&closed_empty_pipe);
+	struct k_poll_event data_ev = K_POLL_EVENT_INITIALIZER(
+		K_POLL_TYPE_PIPE_DATA_AVAILABLE,
+		K_POLL_MODE_NOTIFY_ONLY,
+		&closed_data_pipe);
+	uint8_t data[] = {0x11, 0x22, 0x33};
+	uint8_t out[sizeof(data)];
+	int rc;
+
+	k_pipe_close(&closed_empty_pipe);
+
+	rc = k_poll(&empty_ev, 1, K_NO_WAIT);
+	zassert_equal(rc, 0, "closed empty pipe should be poll-ready");
+	zassert_equal(empty_ev.state, K_POLL_STATE_PIPE_DATA_AVAILABLE);
+	zassert_equal(k_pipe_read(&closed_empty_pipe, out, 1, K_NO_WAIT), -EPIPE);
+
+	empty_ev.state = K_POLL_STATE_NOT_READY;
+	rc = k_poll(&empty_ev, 1, K_NO_WAIT);
+	zassert_equal(rc, 0, "closed pipe must stay poll-ready after a failed read");
+	zassert_equal(empty_ev.state, K_POLL_STATE_PIPE_DATA_AVAILABLE);
+
+	zassert_equal(k_pipe_write(&closed_data_pipe, data, sizeof(data), K_NO_WAIT),
+		      sizeof(data));
+	k_pipe_close(&closed_data_pipe);
+
+	rc = k_poll(&data_ev, 1, K_NO_WAIT);
+	zassert_equal(rc, 0);
+	zassert_equal(data_ev.state, K_POLL_STATE_PIPE_DATA_AVAILABLE);
+	zassert_equal(k_pipe_read(&closed_data_pipe, out, sizeof(out), K_NO_WAIT),
+		      sizeof(data));
+	zassert_mem_equal(out, data, sizeof(data));
+
+	data_ev.state = K_POLL_STATE_NOT_READY;
+	rc = k_poll(&data_ev, 1, K_NO_WAIT);
+	zassert_equal(rc, 0, "closed pipe should stay readable after drain");
+	zassert_equal(data_ev.state, K_POLL_STATE_PIPE_DATA_AVAILABLE);
+	zassert_equal(k_pipe_read(&closed_data_pipe, out, 1, K_NO_WAIT), -EPIPE);
+}
+
+static void poll_pipe_close_helper(void *p1, void *p2, void *p3)
+{
+	(void)p1;
+	(void)p2;
+	(void)p3;
+
+	k_sleep(K_MSEC(50));
+	k_pipe_close(&close_wake_pipe);
+}
+
+/**
+ * @brief Closing a pipe must wake a thread blocked in k_poll()
+ *
+ * @ingroup kernel_poll_tests
+ *
+ * @details Start k_poll() on an empty pipe, then close it from a higher
+ * priority thread. The poller must wake with PIPE_DATA_AVAILABLE so it can
+ * read and observe -EPIPE, matching k_pipe_read() waiters.
+ *
+ * @see k_poll(), k_pipe_close()
+ */
+ZTEST(poll_api_1cpu, test_poll_pipe_close_wakes)
+{
+	const int main_low_prio = 10;
+	int old_prio = k_thread_priority_get(k_current_get());
+	struct k_poll_event event;
+	uint8_t byte;
+	int rc;
+	k_tid_t tid;
+
+	k_poll_event_init(&event, K_POLL_TYPE_PIPE_DATA_AVAILABLE,
+			  K_POLL_MODE_NOTIFY_ONLY, &close_wake_pipe);
+
+	k_thread_priority_set(k_current_get(), main_low_prio);
+
+	tid = k_thread_create(&test_thread, test_stack,
+			      K_THREAD_STACK_SIZEOF(test_stack),
+			      poll_pipe_close_helper, NULL, NULL, NULL,
+			      main_low_prio - 1, K_USER | K_INHERIT_PERMS,
+			      K_NO_WAIT);
+
+	rc = k_poll(&event, 1, K_SECONDS(1));
+
+	k_thread_priority_set(k_current_get(), old_prio);
+
+	zassert_equal(rc, 0, "close must wake a blocked pipe poller");
+	zassert_equal(event.state, K_POLL_STATE_PIPE_DATA_AVAILABLE);
+	zassert_equal(k_pipe_read(&close_wake_pipe, &byte, 1, K_NO_WAIT), -EPIPE);
+
+	k_thread_abort(tid);
 }

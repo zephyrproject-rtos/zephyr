@@ -29,6 +29,7 @@ LOG_MODULE_REGISTER(net_test, NET_LOG_LEVEL);
 #include <zephyr/net/promiscuous.h>
 
 #include "arp.h"
+#include "bridge/bridge_internal.h"
 
 #if NET_LOG_LEVEL >= LOG_LEVEL_DBG
 #define DBG(fmt, ...) printk(fmt, ##__VA_ARGS__)
@@ -52,6 +53,9 @@ struct eth_fake_context {
 	 * cache-miss variant of the local-TX regression test).
 	 */
 	bool arp_seen;
+	/* Destination MAC of the last IPv6 UDP frame seen on this interface */
+	struct net_eth_addr last_ipv6_dst;
+	bool last_ipv6_seen;
 };
 
 static void eth_fake_iface_init(struct net_if *iface)
@@ -95,6 +99,21 @@ static int eth_fake_send(const struct device *dev,
 
 	if (eth_hdr->type == net_htons(NET_ETH_PTYPE_ARP)) {
 		ctx->arp_seen = true;
+		return 0;
+	}
+
+	if (eth_hdr->type == net_htons(NET_ETH_PTYPE_IPV6)) {
+		struct net_ipv6_hdr ip_hdr;
+
+		/* Only the test's UDP frames, not the stack's own ND/MLD traffic */
+		net_pkt_set_overwrite(pkt, true);
+		net_pkt_cursor_init(pkt);
+		if (net_pkt_skip(pkt, sizeof(*eth_hdr)) == 0 &&
+		    net_pkt_read(pkt, &ip_hdr, sizeof(ip_hdr)) == 0 &&
+		    ip_hdr.nexthdr == NET_IPPROTO_UDP) {
+			memcpy(&ctx->last_ipv6_dst, &eth_hdr->dst, sizeof(ctx->last_ipv6_dst));
+			ctx->last_ipv6_seen = true;
+		}
 		return 0;
 	}
 
@@ -146,13 +165,13 @@ static int eth_fake_set_config(const struct device *dev,
 		break;
 
 	default:
-		return -EINVAL;
+		return -ENOTSUP;
 	}
 
 	return 0;
 }
 
-static const struct ethernet_api eth_fake_api_funcs = {
+static DEVICE_API(ethernet, eth_fake_api_funcs) = {
 	.iface_api.init = eth_fake_iface_init,
 	.get_capabilities = eth_fake_get_capabilities,
 	.set_config = eth_fake_set_config,
@@ -198,7 +217,7 @@ static void iface_cb(struct net_if *iface, void *user_data)
 	DBG("Interface %p [%d]\n", iface, net_if_get_by_iface(iface));
 
 	if (net_if_l2(iface) == &NET_L2_GET_NAME(ETHERNET)) {
-		const struct ethernet_api *api =
+		const struct ethernet_driver_api *api =
 			net_if_get_device(iface)->api;
 
 		/*
@@ -558,6 +577,55 @@ static void test_local_ipv4_tx_unicast_arp_miss(void)
  * is flooded out the other member ports. If the request were dropped (e.g. due
  * to a mismatched bridge link address length), no reply would be produced.
  */
+static void check_ipv4_dst(const struct net_eth_addr *expected)
+{
+	bool checked = false;
+
+	for (int i = 0; i < 3; i++) {
+		zassert_false(eth_fake_data[i].arp_seen,
+			      "iface %d: ARP sent for non-unicast dst",
+			      net_if_get_by_iface(eth_fake_data[i].iface));
+		if (!eth_fake_data[i].last_ipv4_seen) {
+			continue;
+		}
+
+		checked = true;
+
+		zassert_mem_equal(&eth_fake_data[i].last_ipv4_dst, expected, sizeof(*expected),
+				  "iface %d: wrong IPv4 frame dst MAC",
+				  net_if_get_by_iface(eth_fake_data[i].iface));
+	}
+
+	zassert_true(checked, "no IPv4 frame egressed any member port");
+}
+
+/* Locally originated IPv4 broadcast and multicast must leave the member ports
+ * directly, without ARP: the limited broadcast used to be dropped ("Gateway not
+ * set"), subnet broadcast and multicast used to trigger an ARP request.
+ */
+static void test_local_ipv4_tx_bcast_mcast(void)
+{
+	struct net_in_addr bcast = { { { 255, 255, 255, 255 } } };
+	struct net_in_addr subnet_bcast = { { { 192, 0, 2, 255 } } };
+	struct net_in_addr mcast = { { { 224, 0, 0, 251 } } };
+	struct net_eth_addr mcast_mac = {
+		.addr = { 0x01, 0x00, 0x5e, 0x00, 0x00, 0xfb }
+	};
+
+	ensure_bridge_ipv4();
+
+	send_local_ipv4(&bcast);
+	check_ipv4_dst(net_eth_broadcast_addr());
+
+	send_local_ipv4(&subnet_bcast);
+	check_ipv4_dst(net_eth_broadcast_addr());
+
+	send_local_ipv4(&mcast);
+	check_ipv4_dst(&mcast_mac);
+
+	check_free_packet_count();
+}
+
 static void test_local_unicast_delivered_to_bridge(void)
 {
 	struct net_in_addr peer_ip = { { { 192, 0, 2, 9 } } };
@@ -621,6 +689,70 @@ static void test_local_unicast_delivered_to_bridge(void)
 }
 #endif /* CONFIG_NET_IPV4 */
 
+#if defined(CONFIG_NET_IPV6)
+/* Locally originated IPv6 multicast must leave the member ports with its
+ * 33:33:xx:xx:xx:xx MAC, not broadcast: the ports see the family reset to
+ * AF_UNSPEC, so the Ethernet layer does not map the address itself.
+ */
+static void test_local_ipv6_tx_mcast(void)
+{
+	const struct net_eth_addr expected = {
+		.addr = { 0x33, 0x33, 0x00, 0x00, 0x00, 0x01 }
+	};
+	static uint8_t payload[] = { 'p', 'i', 'n', 'g' };
+	struct net_ipv6_hdr ip_hdr = { 0 };
+	struct net_in6_addr dst;
+	bool checked = false;
+	struct net_pkt *pkt;
+	int i, ret;
+
+	for (i = 0; i < 3; i++) {
+		eth_fake_data[i].last_ipv6_seen = false;
+	}
+
+	pkt = net_pkt_alloc_with_buffer(bridge, sizeof(ip_hdr) + sizeof(payload),
+					NET_AF_INET6, NET_IPPROTO_UDP, K_FOREVER);
+	zassert_not_null(pkt, "");
+
+	net_ipv6_addr_create_ll_allnodes_mcast(&dst);
+	ip_hdr.vtc = 0x60;
+	ip_hdr.len = net_htons(sizeof(payload));
+	ip_hdr.nexthdr = NET_IPPROTO_UDP;
+	ip_hdr.hop_limit = 1;
+	net_ipv6_addr_copy_raw(ip_hdr.dst, (uint8_t *)&dst);
+
+	ret = net_pkt_write(pkt, &ip_hdr, sizeof(ip_hdr));
+	zassert_equal(ret, 0, "");
+	ret = net_pkt_write(pkt, payload, sizeof(payload));
+	zassert_equal(ret, 0, "");
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_family(pkt, NET_AF_INET6);
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IPV6);
+
+	net_if_queue_tx(bridge, pkt);
+
+	/* give time to the processing threads to run */
+	k_sleep(K_MSEC(100));
+
+	for (i = 0; i < 3; i++) {
+		if (!eth_fake_data[i].last_ipv6_seen) {
+			continue;
+		}
+
+		checked = true;
+
+		zassert_mem_equal(&eth_fake_data[i].last_ipv6_dst, &expected, sizeof(expected),
+				  "iface %d: wrong IPv6 frame dst MAC",
+				  net_if_get_by_iface(eth_fake_data[i].iface));
+	}
+
+	zassert_true(checked, "no IPv6 frame egressed any member port");
+
+	check_free_packet_count();
+}
+#endif /* CONFIG_NET_IPV6 */
+
 static void test_recv_with_bridge(void)
 {
 	int i, j;
@@ -659,9 +791,170 @@ static void test_recv_with_bridge(void)
 			zassert_equal(hdr->dst.addr[4], src_if_idx, "");
 			zassert_equal(hdr->src.addr[3], src_if_idx, "");
 
+			/* The bridge sends it on with the checksums of its sender */
+			zexpect_true(net_pkt_is_chksum_done(pkt), "Forwarded frame not marked");
+
 			net_pkt_unref(pkt);
 		}
 	}
+
+	check_free_packet_count();
+}
+
+/* A frame that no other port can take is freed, not kept by the bridge.
+ * The received frame is on the RX pool and its forwarded copy on the TX
+ * pool, so a leak shows in one of them.
+ */
+static void test_recv_no_forwarding_port(void)
+{
+	struct k_mem_slab *rx, *tx;
+	uint32_t rx_free, tx_free;
+
+	net_pkt_get_info(&rx, &tx, NULL, NULL);
+
+	/* test_recv_with_bridge() leaves what fake_iface[1] sent */
+	for (int i = 0; i < 3; i++) {
+		if (eth_fake_data[i].sent_pkt != NULL) {
+			net_pkt_unref(eth_fake_data[i].sent_pkt);
+			eth_fake_data[i].sent_pkt = NULL;
+		}
+	}
+
+	net_if_down(fake_iface[1]);
+	net_if_down(fake_iface[2]);
+
+	rx_free = k_mem_slab_num_free_get(rx);
+	tx_free = k_mem_slab_num_free_get(tx);
+
+	_recv_data(fake_iface[0]);
+
+	/* give time to the processing threads to run */
+	k_sleep(K_MSEC(100));
+
+	zexpect_equal(k_mem_slab_num_free_get(rx), rx_free, "RX packet leaked");
+	zexpect_equal(k_mem_slab_num_free_get(tx), tx_free, "TX packet leaked");
+
+	for (int i = 0; i < 3; i++) {
+		zexpect_is_null(eth_fake_data[i].sent_pkt, "Frame sent on fake_iface[%d]", i);
+	}
+
+	net_if_up(fake_iface[1]);
+	net_if_up(fake_iface[2]);
+}
+
+/* Release what the fake driver kept and tell which ports sent a frame */
+static uint32_t collect_sent(void)
+{
+	uint32_t sent = 0U;
+
+	for (int i = 0; i < 3; i++) {
+		if (eth_fake_data[i].sent_pkt != NULL) {
+			sent |= BIT(i);
+			net_pkt_unref(eth_fake_data[i].sent_pkt);
+			eth_fake_data[i].sent_pkt = NULL;
+		}
+	}
+
+	return sent;
+}
+
+/* Receive a frame from src to dst on fake_iface[idx] and tell which ports
+ * sent it on.
+ */
+static uint32_t recv_frame_and_collect(int idx, const struct net_eth_addr *src,
+				       const struct net_eth_addr *dst)
+{
+	static const uint8_t data[] = {'r', 's', 'v', 'd'};
+	struct net_eth_hdr eth_hdr;
+	struct net_pkt *pkt;
+
+	pkt = net_pkt_rx_alloc_with_buffer(fake_iface[idx], sizeof(eth_hdr) + sizeof(data),
+					   NET_AF_UNSPEC, 0, K_FOREVER);
+	zassert_not_null(pkt, "");
+
+	memcpy(&eth_hdr.dst, dst, sizeof(eth_hdr.dst));
+	memcpy(&eth_hdr.src, src, sizeof(eth_hdr.src));
+	eth_hdr.type = net_htons(NET_ETH_PTYPE_ALL);
+
+	zassert_equal(net_pkt_write(pkt, &eth_hdr, sizeof(eth_hdr)), 0, "");
+	zassert_equal(net_pkt_write(pkt, data, sizeof(data)), 0, "");
+	zassert_equal(net_recv_data(fake_iface[idx], pkt), 0, "");
+
+	/* give time to the processing threads to run */
+	k_sleep(K_MSEC(20));
+
+	return collect_sent();
+}
+
+/* The reserved addresses 01-80-C2-00-00-00 to 01-80-C2-00-00-0F are never
+ * forwarded, the address after them is.
+ */
+static void test_recv_reserved_addresses(void)
+{
+	static const struct net_eth_addr src = {{0x02, 0x00, 0x5e, 0x30, 0x00, 0x01}};
+	struct net_eth_addr dst = {{0x01, 0x80, 0xc2, 0x00, 0x00, 0x00}};
+
+	/* Release what an earlier test left in the fake driver */
+	(void)collect_sent();
+
+	for (uint8_t last = 0x00; last <= 0x0f; last++) {
+		dst.addr[5] = last;
+		zexpect_equal(recv_frame_and_collect(0, &src, &dst), 0U,
+			      "Frame to 01:80:c2:00:00:%02x forwarded", last);
+	}
+
+	dst.addr[5] = 0x10;
+	zexpect_equal(recv_frame_and_collect(0, &src, &dst), BIT(1) | BIT(2),
+		      "Frame to 01:80:c2:00:00:10 not forwarded");
+
+	check_free_packet_count();
+}
+
+/* Receive a frame on fake_iface[idx] and tell which ports sent it on */
+static uint32_t recv_and_collect(int idx)
+{
+	_recv_data(fake_iface[idx]);
+
+	/* give time to the processing threads to run */
+	k_sleep(K_MSEC(100));
+
+	return collect_sent();
+}
+
+/* A port that is not forwarding neither sends nor passes on frames */
+static void test_port_state_gating(void)
+{
+	static const enum eth_bridge_port_state blocked[] = {
+		ETH_BRIDGE_PORT_STATE_DISCARDING,
+		ETH_BRIDGE_PORT_STATE_LEARNING,
+	};
+	int ret;
+
+	(void)collect_sent();
+
+	zexpect_equal(eth_bridge_port_get_state(fake_iface[1]), ETH_BRIDGE_PORT_STATE_FORWARDING,
+		      "A new port is not forwarding");
+
+	ARRAY_FOR_EACH(blocked, i) {
+		ret = eth_bridge_port_set_state(bridge, fake_iface[1], blocked[i]);
+		zassert_equal(ret, 0, "Cannot set port state %d (%d)", blocked[i], ret);
+
+		zexpect_equal(recv_and_collect(0), BIT(2), "Flood reached a port in state %d",
+			      blocked[i]);
+		zexpect_equal(recv_and_collect(1), 0U, "Frame from a port in state %d forwarded",
+			      blocked[i]);
+	}
+
+	ret = eth_bridge_port_set_state(bridge, fake_iface[1], ETH_BRIDGE_PORT_STATE_FORWARDING);
+	zassert_equal(ret, 0, "Cannot set the port forwarding (%d)", ret);
+
+	zexpect_equal(recv_and_collect(0), BIT(1) | BIT(2), "Flood not restored");
+	zexpect_equal(recv_and_collect(1), BIT(0) | BIT(2), "Forwarding not restored");
+
+	zexpect_equal(eth_bridge_port_set_state(bridge, fake_iface[1], 42), -EINVAL,
+		      "Invalid state accepted");
+	zexpect_equal(eth_bridge_port_set_state(bridge, bridge, ETH_BRIDGE_PORT_STATE_FORWARDING),
+		      -ENOENT, "State set on an interface that is not a port");
 
 	check_free_packet_count();
 }
@@ -718,6 +1011,364 @@ static void test_recv_with_bridge_fdb(void)
 	check_free_packet_count();
 }
 
+/* Destination of the frames _recv_data() builds on fake_iface[idx] */
+static void recv_data_dst(int idx, struct net_eth_addr *mac)
+{
+	mac->addr[0] = 0xb2;
+	mac->addr[1] = 0x11;
+	mac->addr[2] = 0x22;
+	mac->addr[3] = 0x33;
+	mac->addr[4] = net_if_get_by_iface(fake_iface[idx]);
+	mac->addr[5] = 0x55;
+}
+
+struct fdb_count_data {
+	struct net_if *iface;
+	uint8_t flags;
+	int count;
+};
+
+static void fdb_count_cb(struct eth_bridge_fdb_entry *entry, void *user_data)
+{
+	struct fdb_count_data *data = user_data;
+
+	if (entry->iface == data->iface && (entry->flags & data->flags) != 0U) {
+		data->count++;
+	}
+}
+
+/* Count the static FDB entries of a port; learning adds dynamic ones */
+static int fdb_count(struct net_if *iface)
+{
+	struct fdb_count_data data = {
+		.iface = iface,
+		.flags = ETHERNET_BRIDGE_FDB_FLAG_STATIC,
+	};
+
+	eth_bridge_fdb_foreach(fdb_count_cb, &data);
+
+	return data.count;
+}
+
+/* A frame whose destination has an FDB entry on its ingress port is
+ * filtered: it is not sent back out of that port, nor flooded.
+ */
+static void test_recv_with_bridge_fdb_ingress(void)
+{
+	struct net_eth_addr mac;
+	int ret;
+
+	recv_data_dst(0, &mac);
+
+	/* Moves the entry test_recv_with_bridge_fdb() put on fake_iface[1] */
+	ret = eth_bridge_fdb_add(&mac, fake_iface[0]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+
+	_recv_data(fake_iface[0]);
+
+	/* give time to the processing threads to run */
+	k_sleep(K_MSEC(100));
+
+	for (int i = 0; i < 3; i++) {
+		zexpect_is_null(eth_fake_data[i].sent_pkt, "Frame sent on fake_iface[%d]", i);
+
+		if (eth_fake_data[i].sent_pkt != NULL) {
+			net_pkt_unref(eth_fake_data[i].sent_pkt);
+			eth_fake_data[i].sent_pkt = NULL;
+		}
+	}
+
+	ret = eth_bridge_fdb_del(&mac, fake_iface[0]);
+	zexpect_equal(ret, 0, "Cannot delete FDB entry (%d)", ret);
+
+	check_free_packet_count();
+}
+
+/* Deleting the FDB entries of a port deletes all of them and only those */
+static void test_fdb_del_iface(void)
+{
+	struct net_eth_addr mac = {.addr = {0x02, 0x00, 0x5e, 0x10, 0x00, 0x00}};
+	int ret;
+
+	for (int i = 0; i < 3; i++) {
+		mac.addr[5] = i;
+		ret = eth_bridge_fdb_add(&mac, fake_iface[1]);
+		zassert_equal(ret, 0, "Cannot add FDB entry %d (%d)", i, ret);
+	}
+
+	mac.addr[5] = 0x10;
+	ret = eth_bridge_fdb_add(&mac, fake_iface[2]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+
+	zexpect_equal(fdb_count(fake_iface[1]), 3, "Unexpected entries on fake_iface[1]");
+
+	ret = eth_bridge_fdb_del_iface(fake_iface[1]);
+	zexpect_equal(ret, 0, "Cannot delete entries of fake_iface[1] (%d)", ret);
+
+	zexpect_equal(fdb_count(fake_iface[1]), 0, "Entries left on fake_iface[1]");
+	zexpect_equal(fdb_count(fake_iface[2]), 1, "Entry of fake_iface[2] deleted");
+
+	ret = eth_bridge_fdb_del_iface(fake_iface[2]);
+	zexpect_equal(ret, 0, "Cannot delete entries of fake_iface[2] (%d)", ret);
+	zexpect_equal(fdb_count(fake_iface[2]), 0, "Entries left on fake_iface[2]");
+}
+
+/* A NULL interface deletes from every interface, as the API documents */
+static void test_fdb_del_any_iface(void)
+{
+	/* A multicast address can have an entry on several ports */
+	struct net_eth_addr mcast = {.addr = {0x01, 0x00, 0x5e, 0x10, 0x00, 0x01}};
+	struct net_eth_addr ucast = {.addr = {0x02, 0x00, 0x5e, 0x10, 0x00, 0x20}};
+	int ret;
+
+	ret = eth_bridge_fdb_add(&mcast, fake_iface[0]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+	ret = eth_bridge_fdb_add(&mcast, fake_iface[1]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+	ret = eth_bridge_fdb_add(&ucast, fake_iface[2]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+
+	ret = eth_bridge_fdb_del(&mcast, NULL);
+	zexpect_equal(ret, 0, "Cannot delete address from any interface (%d)", ret);
+	zexpect_equal(fdb_count(fake_iface[0]), 0, "Entry left on fake_iface[0]");
+	zexpect_equal(fdb_count(fake_iface[1]), 0, "Entry left on fake_iface[1]");
+	zexpect_equal(fdb_count(fake_iface[2]), 1, "Other address deleted");
+
+	ret = eth_bridge_fdb_del(&mcast, NULL);
+	zexpect_equal(ret, -ENOENT, "Deleted a missing address (%d)", ret);
+
+	ret = eth_bridge_fdb_add(&mcast, fake_iface[0]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+
+	ret = eth_bridge_fdb_del_iface(NULL);
+	zexpect_equal(ret, 0, "Cannot delete entries of every interface (%d)", ret);
+
+	for (int i = 0; i < 3; i++) {
+		zexpect_equal(fdb_count(fake_iface[i]), 0, "Entries left on fake_iface[%d]", i);
+	}
+}
+
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_FDB_LEARNING)
+static int fdb_count_all(void)
+{
+	int count = 0;
+
+	for (int i = 0; i < 3; i++) {
+		struct fdb_count_data data = {
+			.iface = fake_iface[i],
+			.flags = ETHERNET_BRIDGE_FDB_FLAG_STATIC | ETHERNET_BRIDGE_FDB_FLAG_DYNAMIC,
+		};
+
+		eth_bridge_fdb_foreach(fdb_count_cb, &data);
+		count += data.count;
+	}
+
+	return count;
+}
+
+/* The source of a received frame is learned, so that frames to it go out
+ * of its port only, and follow it when it moves to another port.
+ */
+static void test_fdb_learning(void)
+{
+	static const struct net_eth_addr station = {{0x02, 0x00, 0x5e, 0x20, 0x00, 0x01}};
+	static const struct net_eth_addr peer = {{0x02, 0x00, 0x5e, 0x20, 0x00, 0x02}};
+	int ret;
+
+	(void)collect_sent();
+
+	/* Unknown yet: flooded, and learned on fake_iface[0] */
+	zexpect_equal(recv_frame_and_collect(0, &station, &peer), BIT(1) | BIT(2),
+		      "Frame to an unknown destination not flooded");
+	zexpect_equal(recv_frame_and_collect(1, &peer, &station), BIT(0),
+		      "Frame to a learned station not sent to its port only");
+
+	/* The station moves to fake_iface[2]; the peer was learned meanwhile */
+	zexpect_equal(recv_frame_and_collect(2, &station, &peer), BIT(1),
+		      "Frame to a learned station not sent to its port only");
+	zexpect_equal(recv_frame_and_collect(1, &peer, &station), BIT(2),
+		      "Learned entry did not follow the station");
+
+	ret = eth_bridge_fdb_del((struct net_eth_addr *)&station, fake_iface[2]);
+	zexpect_equal(ret, 0, "Cannot delete the learned entry (%d)", ret);
+	ret = eth_bridge_fdb_del((struct net_eth_addr *)&peer, fake_iface[1]);
+	zexpect_equal(ret, 0, "Cannot delete the learned entry (%d)", ret);
+
+	check_free_packet_count();
+}
+
+/* A frame with the bridge's own address as source is not learned, and a
+ * frame for the bridge is delivered to it, not sent to a port.
+ */
+static void test_fdb_learning_own_address(void)
+{
+	static const struct net_eth_addr peer = {{0x02, 0x00, 0x5e, 0x23, 0x00, 0x02}};
+	struct net_eth_addr own;
+	int entries;
+
+	memcpy(own.addr, net_if_get_link_addr(bridge)->addr, sizeof(own.addr));
+	(void)collect_sent();
+	entries = fdb_count_all();
+
+	(void)recv_frame_and_collect(0, &own, &peer);
+	zexpect_equal(fdb_count_all(), entries, "The bridge address was learned");
+
+	zassert_equal(eth_bridge_fdb_add(&own, fake_iface[0]), 0, "");
+	zexpect_equal(recv_frame_and_collect(1, &peer, &own), 0U,
+		      "Frame to the bridge address sent to a port");
+	zassert_equal(eth_bridge_fdb_del(&own, fake_iface[0]), 0, "");
+	zassert_equal(eth_bridge_fdb_del((struct net_eth_addr *)&peer, fake_iface[1]), 0, "");
+
+	check_free_packet_count();
+}
+
+/* Learning never changes a static entry */
+static void test_fdb_learning_keeps_static(void)
+{
+	static const struct net_eth_addr station = {{0x02, 0x00, 0x5e, 0x21, 0x00, 0x01}};
+	static const struct net_eth_addr peer = {{0x02, 0x00, 0x5e, 0x21, 0x00, 0x02}};
+	int ret;
+
+	(void)collect_sent();
+
+	ret = eth_bridge_fdb_add((struct net_eth_addr *)&station, fake_iface[0]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+
+	/* The station shows up behind another port */
+	(void)recv_frame_and_collect(2, &station, &peer);
+
+	zexpect_equal(recv_frame_and_collect(1, &peer, &station), BIT(0),
+		      "Static entry changed by learning");
+	zexpect_equal(fdb_count(fake_iface[0]), 1, "Static entry lost");
+
+	ret = eth_bridge_fdb_del((struct net_eth_addr *)&station, fake_iface[0]);
+	zexpect_equal(ret, 0, "Cannot delete FDB entry (%d)", ret);
+	(void)eth_bridge_fdb_del((struct net_eth_addr *)&peer, fake_iface[1]);
+
+	check_free_packet_count();
+}
+
+/* A flush removes the entries of one port or of the whole bridge */
+static void test_fdb_flush(void)
+{
+	static const struct net_eth_addr a = {{0x02, 0x00, 0x5e, 0x23, 0x00, 0x01}};
+	static const struct net_eth_addr b = {{0x02, 0x00, 0x5e, 0x23, 0x00, 0x02}};
+	static const struct net_eth_addr c = {{0x02, 0x00, 0x5e, 0x23, 0x00, 0x03}};
+	int ret;
+
+	(void)collect_sent();
+
+	/* Start from an empty table: earlier tests leave learned entries */
+	eth_bridge_fdb_flush(bridge, NULL, false);
+	zassert_equal(fdb_count_all(), 0, "Entries left after a full flush");
+
+	/* a learned on fake_iface[0], b learned on fake_iface[2] */
+	(void)recv_frame_and_collect(0, &a, &b);
+	(void)recv_frame_and_collect(2, &b, &a);
+
+	ret = eth_bridge_fdb_add((struct net_eth_addr *)&c, fake_iface[0]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+
+	zassert_equal(fdb_count_all(), 3, "Unexpected FDB entries");
+
+	eth_bridge_fdb_flush(bridge, fake_iface[0], true);
+
+	zexpect_equal(fdb_count_all(), 2, "Not only the learned entry of the port removed");
+	zexpect_equal(fdb_count(fake_iface[0]), 1, "Static entry removed by a dynamic flush");
+	zexpect_equal(recv_frame_and_collect(1, &c, &a), BIT(0) | BIT(2),
+		      "Frame to a flushed station not flooded");
+
+	eth_bridge_fdb_flush(bridge, NULL, false);
+
+	zexpect_equal(fdb_count_all(), 0, "Entries left after a full flush");
+
+	check_free_packet_count();
+}
+
+#if CONFIG_NET_ETHERNET_BRIDGE_FDB_AGEING_TIME < 5
+/* A learned entry ages out, a static one does not */
+static void test_fdb_ageing(void)
+{
+	static const struct net_eth_addr station = {{0x02, 0x00, 0x5e, 0x24, 0x00, 0x01}};
+	static const struct net_eth_addr fixed = {{0x02, 0x00, 0x5e, 0x24, 0x00, 0x02}};
+	static const struct net_eth_addr peer = {{0x02, 0x00, 0x5e, 0x24, 0x00, 0x03}};
+	int ret;
+
+	(void)collect_sent();
+
+	ret = eth_bridge_fdb_add((struct net_eth_addr *)&fixed, fake_iface[2]);
+	zassert_equal(ret, 0, "Cannot add FDB entry (%d)", ret);
+
+	(void)recv_frame_and_collect(0, &station, &peer);
+
+	zexpect_equal(recv_frame_and_collect(1, &peer, &station), BIT(0), "Station not learned");
+
+	/* No frame from the station: its entry expires. The peer is also
+	 * learned, on fake_iface[1], and expires as well.
+	 */
+	k_sleep(K_SECONDS(CONFIG_NET_ETHERNET_BRIDGE_FDB_AGEING_TIME + 2));
+
+	zexpect_equal(fdb_count_all(), 1, "Learned entries not aged out");
+	zexpect_equal(fdb_count(fake_iface[2]), 1, "Static entry aged out");
+
+	ret = eth_bridge_fdb_del((struct net_eth_addr *)&fixed, fake_iface[2]);
+	zexpect_equal(ret, 0, "Cannot delete FDB entry (%d)", ret);
+
+	/* Nothing to forward to now: the frame floods */
+	zexpect_equal(recv_frame_and_collect(1, &peer, &station), BIT(0) | BIT(2),
+		      "Frame to an aged out station not flooded");
+
+	eth_bridge_fdb_flush(bridge, NULL, false);
+
+	check_free_packet_count();
+}
+#endif
+
+/* With a full table nothing more is learned, so frames are flooded */
+static void test_fdb_learning_table_full(void)
+{
+	struct net_eth_addr src = {{0x02, 0x00, 0x5e, 0x22, 0x00, 0x00}};
+	static const struct net_eth_addr peer = {{0x02, 0x00, 0x5e, 0x22, 0x01, 0x00}};
+	int free_entries;
+
+	(void)collect_sent();
+
+	free_entries = CONFIG_NET_ETHERNET_BRIDGE_FDB_MAX_ENTRIES - fdb_count_all();
+	zassert_true(free_entries > 0, "FDB already full");
+
+	for (int i = 0; i < free_entries; i++) {
+		src.addr[5] = (uint8_t)i;
+		(void)recv_frame_and_collect(0, &src, &peer);
+	}
+
+	zexpect_equal(fdb_count_all(), CONFIG_NET_ETHERNET_BRIDGE_FDB_MAX_ENTRIES,
+		      "Table not full");
+
+	/* One more station: not learned */
+	src.addr[5] = (uint8_t)free_entries;
+	(void)recv_frame_and_collect(0, &src, &peer);
+
+	zexpect_equal(recv_frame_and_collect(1, &peer, &src), BIT(0) | BIT(2),
+		      "Frame to a station not learned is not flooded");
+
+	/* A static entry still fits, in place of a learned one */
+	zexpect_equal(eth_bridge_fdb_add((struct net_eth_addr *)&peer, fake_iface[1]), 0,
+		      "Learned entries keep a static one out");
+	zexpect_equal(fdb_count(fake_iface[1]), 1, "Static entry not added");
+	zexpect_equal(fdb_count_all(), CONFIG_NET_ETHERNET_BRIDGE_FDB_MAX_ENTRIES,
+		      "Table not full");
+
+	for (int i = 0; i < 3; i++) {
+		zexpect_equal(eth_bridge_fdb_del_iface(fake_iface[i]), 0,
+			      "Cannot flush fake_iface[%d]", i);
+	}
+
+	zexpect_equal(fdb_count_all(), 0, "Entries left");
+
+	check_free_packet_count();
+}
+#endif /* CONFIG_NET_ETHERNET_BRIDGE_FDB_LEARNING */
+
 static void test_recv_after_bridging(void)
 {
 	int ret;
@@ -764,10 +1415,30 @@ ZTEST(net_eth_bridge, test_net_eth_bridge)
 #if defined(CONFIG_NET_IPV4)
 	test_local_ipv4_tx_unicast();
 	test_local_ipv4_tx_unicast_arp_miss();
+	test_local_ipv4_tx_bcast_mcast();
 	test_local_unicast_delivered_to_bridge();
 #endif
+#if defined(CONFIG_NET_IPV6)
+	test_local_ipv6_tx_mcast();
+#endif
 	test_recv_with_bridge();
+	test_recv_no_forwarding_port();
+	test_recv_reserved_addresses();
+	test_port_state_gating();
 	test_recv_with_bridge_fdb();
+	test_recv_with_bridge_fdb_ingress();
+	test_fdb_del_iface();
+	test_fdb_del_any_iface();
+#if defined(CONFIG_NET_ETHERNET_BRIDGE_FDB_LEARNING)
+	test_fdb_learning();
+	test_fdb_learning_own_address();
+	test_fdb_learning_keeps_static();
+	test_fdb_flush();
+#if CONFIG_NET_ETHERNET_BRIDGE_FDB_AGEING_TIME < 5
+	test_fdb_ageing();
+#endif
+	test_fdb_learning_table_full();
+#endif
 	DBG("After bridging\n");
 	test_recv_after_bridging();
 }

@@ -87,7 +87,13 @@ static inline bool is_condition_met(struct k_poll_event *event, uint32_t *state)
 		}
 		break;
 	case K_POLL_TYPE_PIPE_DATA_AVAILABLE:
-		if (!ring_buf_is_empty(&event->pipe->buf)) {
+		/*
+		 * A closed pipe is readable: k_pipe_read() returns any
+		 * remaining bytes, then -EPIPE. Without the closed check,
+		 * k_poll() waits forever on a closed empty pipe.
+		 */
+		if (!ring_buf_is_empty(&event->pipe->buf) ||
+		    (event->pipe->flags & PIPE_FLAG_OPEN) == 0U) {
 			*state = K_POLL_STATE_PIPE_DATA_AVAILABLE;
 			return true;
 		}
@@ -107,22 +113,43 @@ static struct k_thread *poller_thread(struct z_poller *p)
 	return p ? CONTAINER_OF(p, struct k_thread, poller) : NULL;
 }
 
+/* The thread whose priority orders a poller among an object's waiters: the
+ * polling thread itself, or the queue thread that runs a triggered work item.
+ */
+static struct k_thread *poller_prio_thread(struct z_poller *p)
+{
+	if (p->mode == MODE_POLL) {
+		return poller_thread(p);
+	}
+
+	return CONTAINER_OF(p, struct k_work_poll, poller)->workq->thread_id;
+}
+
+static int32_t poller_prio_cmp(struct z_poller *p1, struct z_poller *p2)
+{
+	struct k_thread *t1 = poller_prio_thread(p1);
+	struct k_thread *t2 = poller_prio_thread(p2);
+
+	if ((t1 == NULL) || (t2 == NULL)) {
+		return (t1 != NULL) ? 1 : ((t2 != NULL) ? -1 : 0);
+	}
+
+	return z_sched_prio_cmp(t1, t2);
+}
+
 static inline void add_event(sys_dlist_t *events, struct k_poll_event *event,
 			     struct z_poller *poller)
 {
 	struct k_poll_event *pending;
 
 	pending = (struct k_poll_event *)sys_dlist_peek_tail(events);
-	if ((pending == NULL) ||
-		(z_sched_prio_cmp(poller_thread(pending->poller),
-							   poller_thread(poller)) > 0)) {
+	if ((pending == NULL) || (poller_prio_cmp(pending->poller, poller) > 0)) {
 		sys_dlist_append(events, &event->_node);
 		return;
 	}
 
 	SYS_DLIST_FOR_EACH_CONTAINER(events, pending, _node) {
-		if (z_sched_prio_cmp(poller_thread(poller),
-					poller_thread(pending->poller)) > 0) {
+		if (poller_prio_cmp(poller, pending->poller) > 0) {
 			sys_dlist_insert(&pending->_node, &event->_node);
 			return;
 		}
@@ -481,6 +508,24 @@ bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state)
 	return (poll_event != NULL);
 }
 
+bool z_handle_obj_poll_events_all(sys_dlist_t *events, uint32_t state)
+{
+	struct k_poll_event *poll_event;
+	bool signaled = false;
+	k_spinlock_key_t key = k_spin_lock(&poll_lock);
+
+	poll_event = (struct k_poll_event *)sys_dlist_get(events);
+	while (poll_event != NULL) {
+		(void)signal_poll_event(poll_event, state);
+		signaled = true;
+		poll_event = (struct k_poll_event *)sys_dlist_get(events);
+	}
+
+	k_spin_unlock(&poll_lock, key);
+
+	return signaled;
+}
+
 void z_impl_k_poll_signal_init(struct k_poll_signal *sig)
 {
 	sys_dlist_init(&sig->poll_events);
@@ -594,9 +639,6 @@ static void triggered_work_handler(struct k_work *work)
 	twork->real_handler(work);
 }
 
-extern int z_work_submit_to_queue(struct k_work_q *queue,
-			 struct k_work *work);
-
 static void triggered_work_expiration_handler(struct _timeout *timeout)
 {
 	struct k_work_poll *twork =
@@ -659,6 +701,7 @@ static int triggered_work_cancel(struct k_work_poll *work,
 		 */
 		while (z_try_abort_timeout(&work->timeout) == -EAGAIN) {
 			k_spin_unlock(&poll_lock, key);
+			z_timeout_wait_inflight(&work->timeout);
 			key = k_spin_lock(&poll_lock);
 		}
 
@@ -765,7 +808,7 @@ int k_work_poll_submit_to_queue(struct k_work_q *work_q,
 			 "Some events were not registered!\n");
 
 		/* Setup timeout if such action is requested */
-		z_add_timeout(&work->timeout, triggered_work_expiration_handler, timeout);
+		(void)z_add_timeout(&work->timeout, triggered_work_expiration_handler, timeout);
 
 		/* From now, any event will result in submitted work. */
 		work->poller.mode = MODE_TRIGGERED;

@@ -28,6 +28,7 @@ LOG_MODULE_REGISTER(net_eth_bridge, CONFIG_NET_ETHERNET_BRIDGE_LOG_LEVEL);
 
 #include "net_private.h"
 #include "arp.h"
+#include "bridge_internal.h"
 
 #if defined(CONFIG_NET_ETHERNET_BRIDGE_TXRX_DEBUG)
 #define DEBUG_TX 1
@@ -105,6 +106,8 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 	const struct device *dev = net_if_get_device(br);
 	struct eth_bridge_iface_context *ctx;
 	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+	enum eth_bridge_port_state state = ETH_BRIDGE_PORT_STATE_FORWARDING;
+	size_t added = SIZE_MAX;
 	bool found = false;
 	int count = 0;
 	int ret;
@@ -138,16 +141,32 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 		found = true;
 	}
 
-	ARRAY_FOR_EACH(ctx->eth_iface, i) {
-		if (!found && ctx->eth_iface[i] == NULL) {
-			ctx->eth_iface[i] = iface;
+	/* With the spanning tree running, a new port forwards only once the
+	 * protocol has given it a role, and it must be one the protocol can
+	 * block.
+	 */
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_STP) && eth_bridge_stp_is_running(ctx)) {
+		if (!found && !eth_bridge_stp_port_supported(iface)) {
+			unlock_bridge(ctx);
+			return -ENOTSUP;
+		}
+
+		state = ETH_BRIDGE_PORT_STATE_DISCARDING;
+	}
+
+	ARRAY_FOR_EACH(ctx->ports, i) {
+		if (!found && ctx->ports[i].iface == NULL) {
+			ctx->ports[i].iface = iface;
+			(void)atomic_set(&ctx->ports[i].state, state);
 			eth_ctx->bridge = br;
+			eth_ctx->bridge_port = (uint8_t)i;
+			added = i;
 			found = true;
 		}
 
 		/* Calculate how many interfaces are added to this bridge */
-		if (ctx->eth_iface[i] != NULL) {
-			struct ethernet_context *tmp = net_if_l2_data(ctx->eth_iface[i]);
+		if (ctx->ports[i].iface != NULL) {
+			struct ethernet_context *tmp = net_if_l2_data(ctx->ports[i].iface);
 
 			NET_ASSERT(tmp != NULL);
 
@@ -155,6 +174,10 @@ int eth_bridge_iface_add(struct net_if *br, struct net_if *iface)
 				count++;
 			}
 		}
+	}
+
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_STP) && added != SIZE_MAX) {
+		eth_bridge_stp_port_added(ctx, added);
 	}
 
 	unlock_bridge(ctx);
@@ -234,16 +257,22 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 #endif
 	lock_bridge(ctx);
 
-	ARRAY_FOR_EACH(ctx->eth_iface, i) {
-		if (!found && ctx->eth_iface[i] == iface) {
-			ctx->eth_iface[i] = NULL;
+	ARRAY_FOR_EACH(ctx->ports, i) {
+		if (!found && ctx->ports[i].iface == iface) {
+			if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_STP)) {
+				eth_bridge_stp_port_removed(ctx, i);
+			}
+
+			ctx->ports[i].iface = NULL;
+			(void)atomic_set(&ctx->ports[i].state, ETH_BRIDGE_PORT_STATE_DISCARDING);
 			eth_ctx->bridge = NULL;
+			eth_ctx->bridge_port = 0U;
 			found = true;
 		}
 
 		/* Calculate how many interfaces are added to this bridge */
-		if (ctx->eth_iface[i] != NULL) {
-			struct ethernet_context *tmp = net_if_l2_data(ctx->eth_iface[i]);
+		if (ctx->ports[i].iface != NULL) {
+			struct ethernet_context *tmp = net_if_l2_data(ctx->ports[i].iface);
 
 			NET_ASSERT(tmp != NULL);
 
@@ -269,6 +298,57 @@ int eth_bridge_iface_remove(struct net_if *br, struct net_if *iface)
 	ctx->count = count;
 
 	return 0;
+}
+
+enum eth_bridge_port_state eth_bridge_port_get_state(struct net_if *iface)
+{
+	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+	struct eth_bridge_iface_context *ctx;
+	const struct device *dev;
+
+	if (eth_ctx == NULL || eth_ctx->bridge == NULL) {
+		return ETH_BRIDGE_PORT_STATE_DISCARDING;
+	}
+
+	dev = net_if_get_device(eth_ctx->bridge);
+
+	NET_ASSERT(dev != NULL);
+
+	ctx = dev->data;
+
+	return (enum eth_bridge_port_state)atomic_get(&ctx->ports[eth_ctx->bridge_port].state);
+}
+
+int eth_bridge_port_set_state(struct net_if *br, struct net_if *iface,
+			      enum eth_bridge_port_state state)
+{
+	struct ethernet_context *eth_ctx = net_if_l2_data(iface);
+	struct eth_bridge_iface_context *ctx;
+	const struct device *dev;
+	int ret = -ENOENT;
+
+	if (state != ETH_BRIDGE_PORT_STATE_DISCARDING && state != ETH_BRIDGE_PORT_STATE_LEARNING &&
+	    state != ETH_BRIDGE_PORT_STATE_FORWARDING) {
+		return -EINVAL;
+	}
+
+	dev = net_if_get_device(br);
+
+	NET_ASSERT(dev != NULL);
+
+	ctx = dev->data;
+
+	lock_bridge(ctx);
+
+	if (eth_ctx != NULL && eth_ctx->bridge == br &&
+	    ctx->ports[eth_ctx->bridge_port].iface == iface) {
+		(void)atomic_set(&ctx->ports[eth_ctx->bridge_port].state, state);
+		ret = 0;
+	}
+
+	unlock_bridge(ctx);
+
+	return ret;
 }
 
 static void set_laa_unicast(uint8_t *linkaddr)
@@ -384,7 +464,7 @@ static void bridge_iface_init(struct net_if *iface)
 	net_if_flag_set(iface, NET_IF_IPV6);
 	net_if_flag_clear(iface, NET_IF_FORWARD_MULTICASTS);
 
-	net_virtual_set_flags(iface, NET_L2_PROMISC_MODE);
+	net_virtual_set_flags(iface, NET_L2_PROMISC_MODE | NET_L2_ETHERNET_FRAMES);
 
 	snprintk(name, sizeof(name), "bridge%d", ctx->id);
 	net_if_set_name(iface, name);
@@ -418,6 +498,10 @@ static void bridge_iface_init(struct net_if *iface)
 			     vctx->lladdr.len, vctx->lladdr.type);
 
 	ctx->is_setup = false;
+
+	if (IS_ENABLED(CONFIG_NET_ETHERNET_BRIDGE_STP)) {
+		eth_bridge_stp_init(ctx);
+	}
 }
 
 static enum virtual_interface_caps bridge_get_capabilities(struct net_if *iface)
@@ -480,9 +564,10 @@ static int bridge_iface_stop(const struct device *dev)
  * the bridge interface before it is flooded to the member ports.
  *
  * A bridge interface can own an IP address and therefore originate traffic of
- * its own. For IPv6 the neighbor is resolved in net_ipv6_prepare_for_send() on
- * the interface the packet is sent on, so the destination link address is
- * already known by the time it reaches this layer. IPv4 is different: its
+ * its own. For IPv6 unicast the neighbor is resolved in
+ * net_ipv6_prepare_for_send() on the interface the packet is sent on, so the
+ * destination link address is already known by the time it reaches this layer.
+ * IPv6 multicast is left unresolved there and is mapped here. IPv4 is different: its
  * destination link address is normally resolved later, in the Ethernet L2 send
  * routine. But the bridge forwards packets to its member ports with the family
  * reset to AF_UNSPEC (so the already-built header of *forwarded* frames is not
@@ -500,6 +585,24 @@ static int bridge_iface_stop(const struct device *dev)
  */
 static struct net_pkt *bridge_resolve_local_dst(struct net_if *bridge, struct net_pkt *pkt)
 {
+#if defined(CONFIG_NET_IPV6)
+	/* The ports no longer see the IPv6 family, so they would send a
+	 * multicast destination to the broadcast address: map it here.
+	 */
+	if (!net_pkt_is_l2_bridged(pkt) &&
+	    net_pkt_ll_proto_type(pkt) == NET_ETH_PTYPE_IPV6 &&
+	    net_pkt_lladdr_dst(pkt)->len == 0 &&
+	    net_ipv6_is_addr_mcast_raw(NET_IPV6_HDR(pkt)->dst)) {
+		struct net_eth_addr mac;
+
+		net_eth_ipv6_mcast_to_mac_addr((struct net_in6_addr *)NET_IPV6_HDR(pkt)->dst,
+					       &mac);
+		(void)net_linkaddr_create(net_pkt_lladdr_dst(pkt), mac.addr, sizeof(mac.addr),
+					  NET_LINK_ETHERNET);
+		return pkt;
+	}
+#endif /* CONFIG_NET_IPV6 */
+
 #if defined(CONFIG_NET_IPV4) && defined(CONFIG_NET_ARP)
 	struct net_pkt *arp_pkt = NULL;
 	int ret;
@@ -513,6 +616,26 @@ static struct net_pkt *bridge_resolve_local_dst(struct net_if *bridge, struct ne
 	if (net_pkt_is_l2_bridged(pkt) ||
 	    net_pkt_ll_proto_type(pkt) != NET_ETH_PTYPE_IP ||
 	    net_pkt_lladdr_dst(pkt)->len > 0) {
+		return pkt;
+	}
+
+	/* Broadcast and multicast need no ARP, as in the Ethernet L2 send path.
+	 * Without an address yet (e.g. a DHCP discover to 255.255.255.255), ARP
+	 * would fail looking for a gateway and drop the packet. The ports send
+	 * an unresolved destination to the broadcast address; a multicast one
+	 * gets its MAC here, since the ports no longer see the IPv4 family.
+	 */
+	if (net_ipv4_is_addr_mcast_raw(NET_IPV4_HDR(pkt)->dst)) {
+		struct net_eth_addr mac;
+
+		net_eth_ipv4_mcast_to_mac_addr((struct net_in_addr *)NET_IPV4_HDR(pkt)->dst,
+					       &mac);
+		(void)net_linkaddr_create(net_pkt_lladdr_dst(pkt), mac.addr, sizeof(mac.addr),
+					  NET_LINK_ETHERNET);
+		return pkt;
+	}
+
+	if (net_ipv4_is_addr_bcast_raw(bridge, NET_IPV4_HDR(pkt)->dst)) {
 		return pkt;
 	}
 
@@ -556,13 +679,17 @@ static enum net_verdict bridge_iface_send_process(struct net_if *iface,
 	struct eth_bridge_iface_context *ctx;
 	struct net_if *orig_iface;
 	struct net_pkt *send_pkt;
+	uint32_t fwd_ports = 0U;
 	int fwd_iface_num = 0;
+
+	BUILD_ASSERT(NET_ETHERNET_BRIDGE_ETH_INTERFACE_COUNT <= 32,
+		     "The port mask holds at most 32 ports");
 
 	NET_ASSERT(dev != NULL);
 
 	ctx = dev->data;
 
-	/* Resolve the destination link address of locally originated IPv4
+	/* Resolve the destination link address of locally originated
 	 * traffic before flooding, otherwise the Ethernet layer defaults it to
 	 * broadcast (see bridge_resolve_local_dst).
 	 */
@@ -577,30 +704,48 @@ static enum net_verdict bridge_iface_send_process(struct net_if *iface,
 
 	orig_iface = net_pkt_orig_iface(pkt);
 
-	/* Get interface number to forward */
-	ARRAY_FOR_EACH(ctx->eth_iface, i) {
-		if (ctx->eth_iface[i] != NULL && ctx->eth_iface[i] != orig_iface) {
-			/* Skip it if not up */
-			if (!net_if_flag_is_set(ctx->eth_iface[i], NET_IF_UP)) {
+	/* Pick the ports to forward to once, so that a port going down or
+	 * changing its state meanwhile cannot make the count below wrong.
+	 */
+	ARRAY_FOR_EACH(ctx->ports, i) {
+		struct net_if *port_iface = ctx->ports[i].iface;
+
+		if (port_iface != NULL && port_iface != orig_iface) {
+			/* Skip it if not up or not forwarding */
+			if (!net_if_flag_is_set(port_iface, NET_IF_UP) ||
+			    atomic_get(&ctx->ports[i].state) != ETH_BRIDGE_PORT_STATE_FORWARDING) {
 				continue;
 			}
+
+			fwd_ports |= BIT(i);
 			fwd_iface_num++;
 		}
 	}
 
-	/* Forward pkt to other interfaces */
-	ARRAY_FOR_EACH(ctx->eth_iface, i) {
-		if (ctx->eth_iface[i] != NULL && ctx->eth_iface[i] != orig_iface) {
-			/* Skip it if not up */
-			if (!net_if_flag_is_set(ctx->eth_iface[i], NET_IF_UP)) {
-				continue;
-			}
+	if (fwd_iface_num == 0) {
+		NET_DBG("DROP: no port to forward to");
+		net_pkt_unref(pkt);
+		unlock_bridge(ctx);
+		return NET_OK;
+	}
 
+	/* Forward pkt to other interfaces */
+	ARRAY_FOR_EACH(ctx->ports, i) {
+		struct net_if *port_iface = ctx->ports[i].iface;
+
+		if ((fwd_ports & BIT(i)) != 0U) {
 			/* Clone the packet if we have more than two interfaces in the bridge
 			 * because the first send might mess the data part of the message.
+			 * A bridged frame already carries its Ethernet header, a locally
+			 * originated packet gets it from the port, so let the port reserve
+			 * the header space for it.
 			 */
 			if (fwd_iface_num > 1) {
-				send_pkt = net_pkt_clone(pkt, K_NO_WAIT);
+				if (net_pkt_is_l2_bridged(pkt)) {
+					send_pkt = net_pkt_tx_clone_raw(pkt, port_iface, K_NO_WAIT);
+				} else {
+					send_pkt = net_pkt_tx_clone(pkt, port_iface, K_NO_WAIT);
+				}
 				if (send_pkt == NULL) {
 					NET_DBG("DROP: clone failed");
 					break;
@@ -608,17 +753,18 @@ static enum net_verdict bridge_iface_send_process(struct net_if *iface,
 			}
 
 			net_pkt_set_family(send_pkt, NET_AF_UNSPEC);
-			net_pkt_set_iface(send_pkt, ctx->eth_iface[i]);
-			net_if_queue_tx(ctx->eth_iface[i], send_pkt);
+			net_pkt_set_iface(send_pkt, port_iface);
+			net_if_queue_tx(port_iface, send_pkt);
 
-			NET_DBG("Send iface %d pkt %p (ref %d)",
-				net_if_get_by_iface(ctx->eth_iface[i]),
+			NET_DBG("Send iface %d pkt %p (ref %d)", net_if_get_by_iface(port_iface),
 				send_pkt, (int)atomic_get(&send_pkt->atomic_ref));
 		}
 	}
 
-	/* Free pkt if cloned pkt is used to send */
-	if (send_pkt != pkt) {
+	/* With more than one port only clones are sent, also when a clone
+	 * failed, so the original is ours to free.
+	 */
+	if (fwd_iface_num > 1) {
 		net_pkt_unref(pkt);
 	}
 
@@ -681,7 +827,7 @@ static int bridge_iface_attach(struct net_if *br,
 	return -ENOTSUP;
 }
 
-static const struct virtual_interface_api bridge_iface_api = {
+static DEVICE_API(virtual_interface, bridge_iface_api) = {
 	.iface_api.init = bridge_iface_init,
 
 	.get_capabilities = bridge_get_capabilities,

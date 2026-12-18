@@ -25,6 +25,7 @@ LOG_MODULE_REGISTER(net_mdns_responder, CONFIG_MDNS_RESPONDER_LOG_LEVEL);
 #include <limits.h>
 
 #include <zephyr/random/random.h>
+#include <zephyr/sys/crc.h>
 #include <zephyr/net/mld.h>
 #include <zephyr/net/net_core.h>
 #include <zephyr/net/net_ip.h>
@@ -37,10 +38,14 @@ LOG_MODULE_REGISTER(net_mdns_responder, CONFIG_MDNS_RESPONDER_LOG_LEVEL);
 
 #include "dns_sd.h"
 #include "dns_pack.h"
+#include "dns_internal.h"
 #include "ipv6.h"
 #include "../../ip/net_stats.h"
 
 #include "net_private.h"
+
+static const char IPV4_PTR_SUFFIX[] = "in-addr.arpa";
+static const char IPV6_PTR_SUFFIX[] = "ip6.arpa";
 
 /*
  * GCC complains about struct net_sockaddr accesses due to the various
@@ -260,7 +265,7 @@ static K_KERNEL_STACK_DEFINE(mdns_work_q_stack, CONFIG_MDNS_WORKQ_STACK_SIZE);
 static void do_init_listener(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(init_listener_timer, do_init_listener);
 static int failed_probes;
-static int probe_count;
+static atomic_t probe_count;
 static int announce_count;
 static bool do_announce;
 static bool init_listener_done;
@@ -278,6 +283,8 @@ static struct mdns_monitor_iface_addr mon_if[
 	(NET_IF_MAX_IPV4_ADDR + NET_IF_MAX_IPV6_ADDR)];
 #endif
 
+/* Serializes the external record table with the readers walking it */
+static K_MUTEX_DEFINE(external_records_lock);
 static const struct dns_sd_rec *external_records;
 static size_t external_records_count;
 
@@ -513,8 +520,7 @@ struct answer_ctx {
 	bool legacy;
 };
 
-static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
-			      uint16_t addr_len, const uint8_t *addr,
+static bool add_answer_common(struct answer_ctx *ctx, uint32_t ttl, size_t addr_len,
 			      bool include_name_ptr)
 {
 	uint16_t name_len = 0;
@@ -526,7 +532,7 @@ static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
 	if (net_buf_tailroom(ctx->query) < (DNS_QTYPE_LEN + DNS_QCLASS_LEN +
 					    DNS_TTL_LEN + DNS_RDLENGTH_LEN +
 					    addr_len + name_len)) {
-		return;
+		return false;
 	}
 
 	if (include_name_ptr) {
@@ -542,14 +548,44 @@ static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
 	 * is not a multicast DNS cache and would read bit 15 as part of the
 	 * class.
 	 */
-	net_buf_add_be16(ctx->query,
-			 ctx->legacy ? DNS_CLASS_IN
-				     : (DNS_CLASS_IN | DNS_CLASS_FLUSH));
+	net_buf_add_be16(ctx->query, ctx->legacy ? DNS_CLASS_IN : (DNS_CLASS_IN | DNS_CLASS_FLUSH));
 	net_buf_add_be32(ctx->query, ttl);
 	net_buf_add_be16(ctx->query, addr_len);
-	net_buf_add_mem(ctx->query, addr, addr_len);
 
 	ctx->answer_count++;
+	return true;
+}
+
+#define HOSTNAME_SUFFIX "local"
+
+static void add_hostname_answer(struct answer_ctx *ctx, uint32_t ttl,
+			      bool include_name_ptr)
+{
+	const char *hostname = net_hostname_get();
+	uint8_t hostname_len = strlen(hostname);
+	/* hostname + suffix + one prefix byte each + null terminator (sizeof) */
+	int record_len = hostname_len + sizeof(HOSTNAME_SUFFIX) + 2;
+
+	if (!add_answer_common(ctx, ttl, record_len, include_name_ptr)) {
+		return;
+	}
+
+	net_buf_add_u8(ctx->query, hostname_len);
+	net_buf_add_mem(ctx->query, hostname, hostname_len);
+	net_buf_add_u8(ctx->query, sizeof(HOSTNAME_SUFFIX) - 1);
+	/* The null byte terminates the entire string */
+	net_buf_add_mem(ctx->query, HOSTNAME_SUFFIX, sizeof(HOSTNAME_SUFFIX));
+}
+
+static void add_a_aaaa_answer(struct answer_ctx *ctx, uint32_t ttl,
+			      uint16_t addr_len, const uint8_t *addr,
+			      bool include_name_ptr)
+{
+	if (!add_answer_common(ctx, ttl, addr_len, include_name_ptr)) {
+		return;
+	}
+
+	net_buf_add_mem(ctx->query, addr, addr_len);
 }
 
 static void answer_addr_cb(struct net_if *iface, struct net_if_addr *ifaddr,
@@ -619,6 +655,8 @@ static int create_answer(struct net_buf *query, enum dns_rr_type qtype,
 		net_if_ipv4_addr_foreach(iface, answer_addr_cb, &ctx);
 	} else if ((qtype == DNS_RR_TYPE_AAAA) && IS_ENABLED(CONFIG_NET_IPV6)) {
 		net_if_ipv6_addr_foreach(iface, answer_addr_cb, &ctx);
+	} else if (qtype == DNS_RR_TYPE_PTR) {
+		add_hostname_answer(&ctx, legacy ? MDNS_LEGACY_TTL : MDNS_TTL, legacy);
 	} else {
 		return -EINVAL;
 	}
@@ -638,6 +676,229 @@ static int create_answer(struct net_buf *query, enum dns_rr_type qtype,
 	return 0;
 }
 
+#if defined(CONFIG_NET_TEST)
+static atomic_t fail_next_send;
+
+/* Test-only helper: the next answer fails to go out, as if zsock_sendto() had
+ * failed, so that a test can see what a failed send leaves behind.
+ */
+void mdns_test_fail_next_send(void)
+{
+	atomic_set(&fail_next_send, 1);
+}
+
+static void mdns_test_clear_fail_next_send(void)
+{
+	atomic_set(&fail_next_send, 0);
+}
+#endif /* CONFIG_NET_TEST */
+
+static ssize_t answer_sendto(int sock, const uint8_t *msg, size_t len,
+			     const struct net_sockaddr *dst, net_socklen_t dst_len)
+{
+#if defined(CONFIG_NET_TEST)
+	if (atomic_cas(&fail_next_send, 1, 0)) {
+		errno = EIO;
+		return -1;
+	}
+#endif /* CONFIG_NET_TEST */
+
+	return zsock_sendto(sock, msg, len, 0, dst, dst_len);
+}
+
+/* RFC 6762 section 6: a record is multicast on an interface at most once a
+ * second, or, to answer a probe, once every 250 ms.
+ */
+#define MULTICAST_INTERVAL_MS 1000
+#define PROBE_ANSWER_INTERVAL_MS 250
+
+/* An answer is remembered by a hash of its message after the identifier, which
+ * holds its records, with its interface and address family: the same question
+ * on the same link gets the same message.
+ */
+struct sent_answer {
+	int64_t sent_at;
+	uint32_t hash;
+	int ifindex;
+	net_sa_family_t family;
+	bool used;
+};
+
+/* One multicast answer's key, and what may_multicast() did to the table for
+ * it, for forget_multicast() to undo
+ */
+struct multicast_mark {
+	struct sent_answer prev; /* what the slot it wrote held before */
+	int64_t sent_at;         /* the time may_multicast() recorded */
+	uint32_t hash;
+	int ifindex;
+	net_sa_family_t family;
+};
+
+#if CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0
+static struct sent_answer sent_answers[CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE];
+static struct k_spinlock sent_answers_lock;
+
+/* Skips the 16-bit identifier, which is the querier's in a unicast answer and
+ * 0 in a multicast one. Every caller passes a whole message, at least a DNS
+ * header long, so len can't wrap.
+ */
+static uint32_t answer_hash(const uint8_t *msg, size_t len)
+{
+	return crc32_ieee(msg + sizeof(uint16_t), len - sizeof(uint16_t));
+}
+
+static bool matches(const struct sent_answer *entry, const struct multicast_mark *mark)
+{
+	return entry->used && entry->hash == mark->hash && entry->ifindex == mark->ifindex &&
+	       entry->family == mark->family;
+}
+
+/* Whether the answer with mark's key may be multicast now, min_interval_ms
+ * after it last was. If so, it is remembered as sent: in its own entry, else an
+ * unused one, else the one sent longest ago. The mark keeps what that entry held
+ * before and the time written, for forget_multicast().
+ */
+static bool may_multicast(struct multicast_mark *mark, int min_interval_ms)
+{
+	const int64_t now = k_uptime_get();
+	struct sent_answer *slot = NULL;
+	bool allowed = true;
+
+	K_SPINLOCK(&sent_answers_lock) {
+		ARRAY_FOR_EACH_PTR(sent_answers, entry) {
+			if (matches(entry, mark)) {
+				allowed = now - entry->sent_at >= min_interval_ms;
+				slot = entry;
+				break; /* the loop over the entries, not the lock's block */
+			}
+
+			if (slot == NULL ||
+			    (slot->used && (!entry->used || entry->sent_at < slot->sent_at))) {
+				slot = entry;
+			}
+		}
+
+		if (allowed) {
+			mark->prev = *slot;
+			mark->sent_at = now;
+			*slot = (struct sent_answer){
+				.sent_at = now,
+				.hash = mark->hash,
+				.ifindex = mark->ifindex,
+				.family = mark->family,
+				.used = true,
+			};
+		}
+	}
+
+	return allowed;
+}
+
+/* Undoes what may_multicast() did for an answer that wasn't sent: its entry
+ * gets back what it held before, so the next copy of the query is answered as
+ * if this one had never been, and an answer it evicted is remembered again. An
+ * entry rewritten since, by a later send of the same answer, is left alone:
+ * that one went out. Only may_multicast() writes the same answer with the same
+ * time, as it refuses the answer again within 250 ms.
+ */
+static void forget_multicast(const struct multicast_mark *mark)
+{
+	K_SPINLOCK(&sent_answers_lock) {
+		ARRAY_FOR_EACH_PTR(sent_answers, entry) {
+			if (matches(entry, mark) && entry->sent_at == mark->sent_at) {
+				*entry = mark->prev;
+				break; /* the loop over the entries, not the lock's block */
+			}
+		}
+	}
+}
+
+#if defined(CONFIG_NET_TEST)
+/* Test-only helper: forget every answer sent, so that a test may send the
+ * query an earlier test sent and get its answer.
+ */
+void mdns_test_reset_rate_limit(void)
+{
+	K_SPINLOCK(&sent_answers_lock) {
+		memset(sent_answers, 0, sizeof(sent_answers));
+	}
+
+	mdns_test_clear_fail_next_send();
+}
+#endif /* CONFIG_NET_TEST */
+#else
+static inline uint32_t answer_hash(const uint8_t *msg, size_t len)
+{
+	ARG_UNUSED(msg);
+	ARG_UNUSED(len);
+
+	return 0;
+}
+
+static inline bool may_multicast(struct multicast_mark *mark, int min_interval_ms)
+{
+	ARG_UNUSED(mark);
+	ARG_UNUSED(min_interval_ms);
+
+	return true;
+}
+
+static inline void forget_multicast(const struct multicast_mark *mark)
+{
+	ARG_UNUSED(mark);
+}
+
+#if defined(CONFIG_NET_TEST)
+void mdns_test_reset_rate_limit(void)
+{
+	mdns_test_clear_fail_next_send();
+}
+#endif /* CONFIG_NET_TEST */
+#endif /* CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0 */
+
+/* Sends the answer in msg, unless the same answer was multicast on iface less
+ * than min_interval_ms ago; 0 sends it in any case, and doesn't count it as
+ * multicast. An answer that fails to go out is undone in the table, so it
+ * neither holds back the next copy of the query nor erases an earlier multicast.
+ * Returns 0 when it was sent or left out, or a negative errno.
+ */
+static int send_answer(int sock, struct net_if *iface, net_sa_family_t family,
+		       int min_interval_ms, const uint8_t *msg, size_t len,
+		       const struct net_sockaddr *dst, net_socklen_t dst_len)
+{
+	struct multicast_mark mark = {0};
+	int ret;
+
+	if (min_interval_ms > 0) {
+		mark.hash = answer_hash(msg, len);
+		mark.ifindex = net_if_get_by_iface(iface);
+		mark.family = family;
+
+		if (!may_multicast(&mark, min_interval_ms)) {
+			NET_DBG("Answer multicast on iface %d within %d ms, not sent again",
+				mark.ifindex, min_interval_ms);
+			return 0;
+		}
+	}
+
+	ret = answer_sendto(sock, msg, len, dst, dst_len);
+	if (ret < 0) {
+		ret = -errno;
+		NET_DBG("Cannot send %s reply (%d)", "mDNS", ret);
+
+		if (min_interval_ms > 0) {
+			forget_multicast(&mark);
+		}
+
+		return ret;
+	}
+
+	net_stats_update_dns_sent(iface);
+
+	return 0;
+}
+
 static int send_response(int sock,
 			 net_sa_family_t family,
 			 struct net_sockaddr *src_addr,
@@ -645,7 +906,8 @@ static int send_response(int sock,
 			 struct net_buf *query,
 			 enum dns_rr_type qtype,
 			 struct net_if *recv_if,
-			 uint16_t dns_id)
+			 uint16_t dns_id,
+			 int min_interval_ms)
 {
 	struct net_if *iface;
 	net_socklen_t dst_len;
@@ -681,16 +943,8 @@ static int send_response(int sock,
 		return -ENOMEM;
 	}
 
-	ret = zsock_sendto(sock, query->data, query->len, 0,
+	return send_answer(sock, iface, family, min_interval_ms, query->data, query->len,
 			   (struct net_sockaddr *)&dst, dst_len);
-	if (ret < 0) {
-		ret = -errno;
-		NET_DBG("Cannot send %s reply (%d)", "mDNS", ret);
-	} else {
-		net_stats_update_dns_sent(iface);
-	}
-
-	return ret;
 }
 
 static void send_sd_response(int sock,
@@ -699,7 +953,9 @@ static void send_sd_response(int sock,
 			     size_t addrlen,
 			     struct net_buf *result,
 			     struct net_if *recv_if,
-			     enum dns_rr_type qtype)
+			     enum dns_rr_type qtype,
+			     uint16_t dns_id,
+			     int min_interval_ms)
 {
 	struct net_if *iface;
 	net_socklen_t dst_len;
@@ -727,7 +983,9 @@ static void send_sd_response(int sock,
 	};
 	size_t n = ARRAY_SIZE(label);
 	size_t rec_num;
-	size_t ext_rec_num = external_records_count;
+	size_t ext_rec_num;
+	struct dns_sd_legacy_query legacy_query;
+	const struct dns_sd_legacy_query *legacy = NULL;
 	COND_CODE_1(IS_ENABLED(CONFIG_NET_IPV6),
 		    (struct net_sockaddr_in6), (struct net_sockaddr_in)) dst;
 
@@ -818,12 +1076,38 @@ static void send_sd_response(int sock,
 		service_type_enum = true;
 	}
 
+	/* An answer to a legacy unicast query repeats the question, RFC 6762
+	 * 6.7. Its name, now extracted, is encoded right after the header, where
+	 * every answer below keeps it and puts its records after it.
+	 */
+	if (is_legacy_query(src_addr)) {
+		ret = init_name_labels(result);
+		if (ret < 0) {
+			NET_DBG("unable to repeat the question (%d)", ret);
+			return;
+		}
+
+		net_buf_add_be16(result, qtype);
+		net_buf_add_be16(result, DNS_CLASS_IN);
+
+		legacy_query.id = dns_id;
+		legacy_query.question_len = result->len - DNS_MSG_HEADER_SIZE;
+		legacy = &legacy_query;
+	}
+
 	/* Each response is encoded from result->data over the extracted query,
 	 * so the whole area behind the data pointer is available to it.
 	 */
 	result_size = result->len + net_buf_tailroom(result);
 
 	DNS_SD_COUNT(&rec_num);
+
+	/* Held for the whole walk so an unregister returns only once the
+	 * table is no longer referenced.
+	 */
+	k_mutex_lock(&external_records_lock, K_FOREVER);
+
+	ext_rec_num = external_records_count;
 
 	while (rec_num > 0 || ext_rec_num > 0) {
 		/*
@@ -848,16 +1132,18 @@ static void send_sd_response(int sock,
 			/* Construct the response */
 			if (service_type_enum) {
 				ret = dns_sd_handle_service_type_enum(record, addr4, addr6,
-								      result->data, result_size);
+								      result->data, result_size,
+								      legacy);
 			} else if (qtype == DNS_RR_TYPE_PTR) {
 				ret = dns_sd_handle_ptr_query(iface, record, addr4, addr6,
-							      result->data, result_size, false);
+							      result->data, result_size, false,
+							      legacy);
 			} else if (qtype == DNS_RR_TYPE_SRV) {
 				ret = dns_sd_handle_srv_query(iface, record, addr4, addr6,
-							      result->data, result_size);
+							      result->data, result_size, legacy);
 			} else if (qtype == DNS_RR_TYPE_TXT) {
 				ret = dns_sd_handle_txt_query(record, addr4, addr6,
-							      result->data, result_size);
+							      result->data, result_size, legacy);
 			} else {
 				continue;
 			}
@@ -871,16 +1157,84 @@ static void send_sd_response(int sock,
 			result->len = ret;
 
 			/* Send the response */
-			ret = zsock_sendto(sock, result->data, result->len, 0,
-					   (struct net_sockaddr *)&dst, dst_len);
-			if (ret < 0) {
-				NET_DBG("Cannot send %s reply (%d)", "mDNS", ret);
-				continue;
-			} else {
-				net_stats_update_dns_sent(iface);
-			}
+			(void)send_answer(sock, iface, family, min_interval_ms, result->data,
+					  result->len, (struct net_sockaddr *)&dst, dst_len);
 		}
 	}
+
+	k_mutex_unlock(&external_records_lock);
+}
+
+ZTESTABLE_STATIC bool mdns_responder_parse_ptrv4(const char *ptrv4, struct net_in_addr *out)
+{
+	for (int group = 3; group >= 0; group--) {
+		uint16_t number = 0;
+		int digits = 0;
+
+		while (*ptrv4 >= '0' && *ptrv4 <= '9' && digits < 3) {
+			number = number * 10 + (*ptrv4++-'0');
+			digits++;
+		}
+
+		if (digits == 0 || number > UINT8_MAX || *ptrv4++ != '.') {
+			return false;
+		}
+
+		out->s4_addr[group] = number;
+	}
+
+	return strcasecmp(ptrv4, IPV4_PTR_SUFFIX) == 0;
+}
+
+ZTESTABLE_STATIC bool mdns_responder_parse_ptrv6(const char *ptrv6, struct net_in6_addr *out)
+{
+	uint32_t digit_char;
+	uint8_t digit_byte;
+
+	memset(out->s6_addr16, 0, sizeof(out->s6_addr16));
+
+	for (int i = 31; i >= 0; i--) {
+		digit_char = *ptrv6++;
+
+		if (digit_char >= '0' && digit_char <= '9') {
+			digit_byte = digit_char - '0';
+		} else if (digit_char >= 'a' && digit_char <= 'f') {
+			digit_byte = digit_char - 'a' + 10;
+		} else if (digit_char >= 'A' && digit_char <= 'F') {
+			digit_byte = digit_char - 'A' + 10;
+		} else {
+			return false;
+		}
+
+		if (*ptrv6++ != '.') {
+			return false;
+		}
+
+		if (i % 2 == 1) {
+			out->s6_addr[i / 2] |= digit_byte;
+		} else {
+			out->s6_addr[i / 2] |= digit_byte << 4;
+		}
+	}
+
+	return strcasecmp(ptrv6, IPV6_PTR_SUFFIX) == 0;
+}
+
+static bool is_own_reverse_name(const char *name, struct net_if *iface)
+{
+	struct net_in6_addr addr6;
+	struct net_in_addr addr4;
+	struct net_if_addr *ifaddr = NULL;
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && mdns_responder_parse_ptrv4(name, &addr4)) {
+		ifaddr = net_if_ipv4_addr_lookup_by_iface(iface, &addr4);
+	} else if (IS_ENABLED(CONFIG_NET_IPV6) &&
+		mdns_responder_parse_ptrv6(name, &addr6)) {
+		ifaddr = net_if_ipv6_addr_lookup_by_iface(iface, &addr6);
+	}
+
+	return ifaddr != NULL && (ifaddr->addr_state == NET_ADDR_PREFERRED ||
+		ifaddr->addr_state == NET_ADDR_DEPRECATED);
 }
 
 static int dns_read(int sock,
@@ -897,6 +1251,7 @@ static int dns_read(int sock,
 	struct net_buf *result;
 	struct dns_msg_t dns_msg;
 	uint16_t dns_id = 0U;
+	int min_interval_ms;
 	int data_len;
 	int queries;
 	int ret;
@@ -922,6 +1277,18 @@ static int dns_read(int sock,
 
 	queries = ret;
 
+	/* RFC 6762 section 6 limits multicast answers, not the unicast answer to a
+	 * legacy query. An answer to a probe, a query with records in its
+	 * authority section, defends a name and may be multicast sooner.
+	 */
+	if (is_legacy_query(src_addr)) {
+		min_interval_ms = 0;
+	} else if (dns_header_nscount(dns_msg.msg) != 0) {
+		min_interval_ms = PROBE_ANSWER_INTERVAL_MS;
+	} else {
+		min_interval_ms = MULTICAST_INTERVAL_MS;
+	}
+
 	NET_DBG("Received %d %s from %s:%u", queries,
 		queries > 1 ? "queries" : "query",
 		net_sprint_addr(family,
@@ -945,33 +1312,36 @@ static int dns_read(int sock,
 			goto quit;
 		}
 
-		/* Handle only .local queries */
-		lquery = strrchr(result->data, '.');
-		if (!lquery || memcmp(lquery, (const void *){ ".local" }, 7)) {
-			continue;
-		}
-
 		NET_DBG("[%d] query %s/%s label %s (%d bytes)", queries,
 			dns_qtype_to_str(qtype), "IN",
 			result->data, ret);
 
-		/* If the query matches to our hostname, then send reply.
-		 * We skip the first dot, and make sure there is dot after
-		 * matching hostname.
-		 */
-		if (!strncasecmp(hostname, result->data, hostname_len) &&
-		    (result->len) >= hostname_len &&
-		    &result->data[hostname_len] == lquery) {
-			NET_DBG("%s %s %s to our hostname %s%s", "mDNS",
-				family == NET_AF_INET ? "IPv4" : "IPv6", "query",
-				hostname, ".local");
-			send_response(sock, family, src_addr, addrlen,
-				      result, qtype, recv_if, dns_id);
-		} else if (IS_ENABLED(CONFIG_MDNS_RESPONDER_DNS_SD) &&
-			   (qtype == DNS_RR_TYPE_PTR || qtype == DNS_RR_TYPE_SRV ||
-			    qtype == DNS_RR_TYPE_TXT)) {
-			send_sd_response(sock, family, src_addr, addrlen, result, recv_if,
-					 qtype);
+		/* Handle only .local queries */
+		lquery = strrchr(result->data, '.');
+		if (lquery != NULL && memcmp(lquery, (const void *){".local"}, 7) == 0) {
+			/* If the query matches to our hostname, then send reply.
+			 * We skip the first dot, and make sure there is dot after
+			 * matching hostname.
+			 */
+			if (strncasecmp(hostname, result->data, hostname_len) == 0 &&
+			    (result->len) >= hostname_len &&
+			    &result->data[hostname_len] == lquery &&
+				qtype != DNS_RR_TYPE_PTR) {
+
+				NET_DBG("%s %s %s to our hostname %s%s", "mDNS",
+					family == NET_AF_INET ? "IPv4" : "IPv6", "query", hostname,
+					".local");
+				send_response(sock, family, src_addr, addrlen, result, qtype,
+					      recv_if, dns_id, min_interval_ms);
+			} else if (IS_ENABLED(CONFIG_MDNS_RESPONDER_DNS_SD) &&
+				   (qtype == DNS_RR_TYPE_PTR || qtype == DNS_RR_TYPE_SRV ||
+				    qtype == DNS_RR_TYPE_TXT)) {
+				send_sd_response(sock, family, src_addr, addrlen, result, recv_if,
+						 qtype, dns_id, min_interval_ms);
+			}
+		} else if (qtype == DNS_RR_TYPE_PTR && is_own_reverse_name(result->data, recv_if)) {
+			send_response(sock, family, src_addr, addrlen, result, qtype, recv_if,
+				      dns_id, min_interval_ms);
 		}
 
 	} while (--queries);
@@ -1097,6 +1467,18 @@ static void probe_cb(enum dns_resolve_status status,
 
 	NET_DBG("status %d", status);
 
+	/* The query is still active while its last callback runs, so closing the
+	 * context below cancels it and gets us here once more.
+	 */
+	if (ud->ctx->probe_ctx.state == DNS_RESOLVE_CONTEXT_DEACTIVATING) {
+		return;
+	}
+
+	if (status != DNS_EAI_ALLDONE && status != DNS_EAI_CANCELED &&
+	    status != DNS_EAI_SYSTEM) {
+		return;
+	}
+
 	if (status == DNS_EAI_ALLDONE) {
 		/* We got a reply, so we can stop probing as there was reply
 		 * to our query.
@@ -1106,24 +1488,24 @@ static void probe_cb(enum dns_resolve_status status,
 
 		NET_WARN("mDNS probe received data, will not use \"%s\" name.",
 			 ud->query);
+	}
 
-		dns_resolve_close(&ud->ctx->probe_ctx);
+	dns_resolve_close(&ud->ctx->probe_ctx);
 
-	} else if (status == DNS_EAI_CANCELED) {
-		if (--probe_count <= 0) {
-			int ret;
+	/* The last probe to end starts the responder, unless it found a conflict.
+	 * A conflict found by another probe is checked by the handler.
+	 */
+	if (atomic_dec(&probe_count) <= 1 && status == DNS_EAI_CANCELED) {
+		int ret;
 
-			dns_resolve_close(&ud->ctx->probe_ctx);
-
-			/* Schedule a handler that will initialize the listener
-			 * and start announcing the services.
-			 */
-			ret = k_work_reschedule_for_queue(&mdns_work_q,
-							  &init_listener_timer,
-							  K_NO_WAIT);
-			if (ret < 0) {
-				NET_DBG("Cannot schedule %s init work (%d)", "mDNS", ret);
-			}
+		/* Schedule a handler that will initialize the listener
+		 * and start announcing the services.
+		 */
+		ret = k_work_reschedule_for_queue(&mdns_work_q,
+						  &init_listener_timer,
+						  K_NO_WAIT);
+		if (ret < 0) {
+			NET_DBG("Cannot schedule %s init work (%d)", "mDNS", ret);
 		}
 	}
 }
@@ -1199,7 +1581,7 @@ static int send_probe(struct mdns_responder_context *ctx)
 		goto fail;
 	}
 
-	probe_count++;
+	atomic_inc(&probe_count);
 
 	return 0;
 
@@ -2265,7 +2647,7 @@ static struct net_buf *create_unsolicited_mdns_answer(struct net_if *iface,
 		}
 
 		net_buf_add_be16(answer, type);
-		net_buf_add_be16(answer, DNS_CLASS_IN);
+		net_buf_add_be16(answer, DNS_CLASS_IN | DNS_CLASS_FLUSH);
 		net_buf_add_be32(answer, ttl);
 
 		if (type == DNS_RR_TYPE_A) {
@@ -2323,7 +2705,7 @@ static void send_dns_sd_announce(struct net_if *iface, int sock, net_sa_family_t
 	struct net_buf *answer;
 	size_t answer_size;
 	size_t rec_num;
-	size_t ext_rec_num = external_records_count;
+	size_t ext_rec_num;
 	int ret;
 
 	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
@@ -2346,6 +2728,10 @@ static void send_dns_sd_announce(struct net_if *iface, int sock, net_sa_family_t
 
 	DNS_SD_COUNT(&rec_num);
 
+	k_mutex_lock(&external_records_lock, K_FOREVER);
+
+	ext_rec_num = external_records_count;
+
 	while (rec_num > 0 || ext_rec_num > 0) {
 		if (rec_num > 0) {
 			DNS_SD_GET(rec_num - 1, &record);
@@ -2356,7 +2742,7 @@ static void send_dns_sd_announce(struct net_if *iface, int sock, net_sa_family_t
 		}
 
 		ret = dns_sd_handle_ptr_query(iface, record, addr4, addr6, answer->data,
-					      answer_size, true);
+					      answer_size, true, NULL);
 		if (ret < 0) {
 			continue;
 		}
@@ -2372,6 +2758,8 @@ static void send_dns_sd_announce(struct net_if *iface, int sock, net_sa_family_t
 			net_stats_update_dns_sent(iface);
 		}
 	}
+
+	k_mutex_unlock(&external_records_lock);
 
 	net_buf_unref(answer);
 }
@@ -2581,12 +2969,17 @@ static int mdns_responder_init(void)
 
 int mdns_responder_set_ext_records(const struct dns_sd_rec *records, size_t count)
 {
-	if (records == NULL || count == 0) {
+	/* NULL with a zero count unregisters the records */
+	if ((records == NULL && count > 0) || (records != NULL && count == 0)) {
 		return -EINVAL;
 	}
 
+	k_mutex_lock(&external_records_lock, K_FOREVER);
+
 	external_records = records;
 	external_records_count = count;
+
+	k_mutex_unlock(&external_records_lock);
 
 	return 0;
 }

@@ -49,11 +49,13 @@ LOG_MODULE_REGISTER(i3c_stm32, CONFIG_I3C_LOG_LEVEL);
 #define STM32_I3C_SCLL_PP_MIN_NS  32ull
 #define STM32_I3C_SCLH_I3C_MIN_NS 32ull
 
-#define STM32_I3C_TBUF_FMP_MIN_NS 500.0
-#define STM32_I3C_TBUF_FM_MIN_NS  1300.0
-#define STM32_I3C_TCAS_MIN_NS     38.4
+#define STM32_I3C_TBUF_FMP_MIN_NS 500ULL
+#define STM32_I3C_TBUF_FM_MIN_NS  1300ULL
 
 #define STM32_I3C_TRANSFER_TIMEOUT K_MSEC(100)
+
+/* The IBI data register holds a single 32-bit word */
+#define STM32_I3C_IBI_MAX_PAYLOAD_SIZE 4U
 
 #ifdef CONFIG_I3C_STM32_DMA
 K_HEAP_DEFINE(stm32_i3c_fifo_heap, CONFIG_I3C_STM32_DMA_FIFO_HEAP_SIZE);
@@ -151,6 +153,8 @@ struct i3c_stm32_data {
 	struct k_sem device_sync_sem; /* Sync between device communication messages */
 	struct k_mutex bus_mutex;     /* Sync between transfers */
 	struct i3c_stm32_msg curr_msg;
+	int transfer_error;
+	bool transfer_active;
 	uint8_t target_addr;    /* Current target xfer address */
 	uint8_t num_msgs;       /* Number of messages to send on bus */
 #ifdef CONFIG_I3C_STM32_DMA
@@ -173,7 +177,13 @@ struct i3c_stm32_data {
 		uint8_t addr[4];  /* List of target addresses */
 		uint8_t num_addr; /* Number of valid addresses */
 	} ibi;
-	bool hj_pm_lock;           /* Used as flag for setting pm */
+	bool hj_pm_lock; /* Used as flag for setting pm */
+#ifdef CONFIG_I3C_TARGET
+	/* Signals completion of an IBI raised by us as a target */
+	struct k_sem ibi_sem;
+	/* Set by the error ISR when the IBI in flight did not complete */
+	bool ibi_err;
+#endif /*CONFIG_I3C_TARGET*/
 #endif
 
 #ifdef CONFIG_I3C_TARGET
@@ -623,7 +633,7 @@ static int i3c_stm32_config_clk_wave(const struct device *dev)
 	clk_wave = ((uint32_t)sclh_i2c << 24) | ((uint32_t)scll_od << 16) |
 		   ((uint32_t)sclh_i3c << 8) | (scll_pp);
 
-	LOG_DBG("TimigReg0 = 0x%08x", clk_wave);
+	LOG_DBG("TimingReg0 = 0x%08x", clk_wave);
 
 	/* TIMINGR0 is read-only while the peripheral is enabled. */
 	i3c_enable_state = LL_I3C_IsEnabled(i3c);
@@ -697,9 +707,9 @@ static int i3c_stm32_config_get(const struct device *dev, enum i3c_config_type t
 }
 
 #ifdef CONFIG_I3C_CONTROLLER
-static uint8_t i3c_stm32_calc_free_timing(uint64_t min_ns, uint32_t i3c_clock)
+static uint8_t i3c_stm32_calc_free_timing(uint64_t min_ps, uint32_t i3c_clock)
 {
-	uint32_t cycles = min_ns * i3c_clock / 1000000000ULL;
+	uint32_t cycles = (min_ps * i3c_clock) / 1000000000000ULL;
 
 	return (uint8_t)((cycles + 1) / 2);
 }
@@ -715,12 +725,12 @@ static int i3c_stm32_configure_free_timing(const struct device *dev, uint32_t i3
 	if (i2c_bus_freq != 0) {
 		if (i2c_bus_freq > 400000) {
 			/* Mixed bus with I2C FM+ device */
-			free_timing = i3c_stm32_calc_free_timing(STM32_I3C_TBUF_FMP_MIN_NS,
-				i3c_clock);
+			free_timing = i3c_stm32_calc_free_timing(
+				STM32_I3C_TBUF_FMP_MIN_NS * 1000ULL, i3c_clock);
 		} else {
 			/* Mixed bus with I2C FM device */
-			free_timing = i3c_stm32_calc_free_timing(STM32_I3C_TBUF_FM_MIN_NS,
-				i3c_clock);
+			free_timing = i3c_stm32_calc_free_timing(
+				STM32_I3C_TBUF_FM_MIN_NS * 1000ULL, i3c_clock);
 		}
 	} else {
 		if (config->drv_cfg.dev_list.num_i2c > 0) {
@@ -731,20 +741,19 @@ static int i3c_stm32_configure_free_timing(const struct device *dev, uint32_t i3
 				    I3C_LVR_I2C_FM_MODE) {
 					/* Mixed bus with I2C FM device */
 					free_timing = i3c_stm32_calc_free_timing(
-						STM32_I3C_TBUF_FM_MIN_NS,
-						i3c_clock);
+						STM32_I3C_TBUF_FM_MIN_NS * 1000ULL, i3c_clock);
 				} else {
 					/* Mixed bus with I2C FM+ device */
 					free_timing = i3c_stm32_calc_free_timing(
-						STM32_I3C_TBUF_FMP_MIN_NS,
-						i3c_clock);
+						STM32_I3C_TBUF_FMP_MIN_NS * 1000ULL, i3c_clock);
 				}
 			} else {
 				return -EINVAL;
 			}
 		} else {
 			/* Pure I3C bus */
-			free_timing = i3c_stm32_calc_free_timing(STM32_I3C_TCAS_MIN_NS, i3c_clock);
+			free_timing = i3c_stm32_calc_free_timing(
+				data->drv_data.ctrl_config.tcas_ps, i3c_clock);
 		}
 	}
 	LL_I3C_SetFreeTiming(i3c, free_timing);
@@ -760,10 +769,12 @@ static int i3c_stm32_config_ctrl_bus_char(const struct device *dev, enum i3c_con
 	I3C_TypeDef *i3c = config->i3c;
 	uint32_t i3c_clock = 0;
 	uint8_t aval = 0;
+	/* Set kern_clk_idx = 1, if independent kernel clock is used */
+	uint32_t kern_clk_idx = (config->pclk_len > 1U) ? 1U : 0U;
 
-	if (clock_control_get_rate(clk, (clock_control_subsys_t)&config->pclken[0], &i3c_clock) <
-	    0) {
-		LOG_ERR("Failed call clock_control_get_rate(pclken[0])");
+	if (clock_control_get_rate(clk, (clock_control_subsys_t)&config->pclken[kern_clk_idx],
+				   &i3c_clock) < 0) {
+		LOG_ERR("Failed call clock_control_get_rate(pclken[%u])", kern_clk_idx);
 		return -EIO;
 	}
 
@@ -803,10 +814,14 @@ static int i3c_stm32_configure(const struct device *dev, enum i3c_config_type ty
 		if (ctrl_cfg->scl.i3c == 0U) {
 			return -EINVAL;
 		}
+		if (!IN_RANGE(ctrl_cfg->tcas_ps, I3C_BUS_TCAS_MIN_PS, I3C_BUS_TCAS_MAX_PS)) {
+			return -EINVAL;
+		}
 		data->drv_data.ctrl_config.scl.i3c = ctrl_cfg->scl.i3c;
 		data->drv_data.ctrl_config.scl.i2c = ctrl_cfg->scl.i2c;
 		data->drv_data.ctrl_config.scl_od_min = ctrl_cfg->scl_od_min;
 		data->drv_data.ctrl_config.scl_pp_min = ctrl_cfg->scl_pp_min;
+		data->drv_data.ctrl_config.tcas_ps = ctrl_cfg->tcas_ps;
 	}
 
 	ret = i3c_stm32_activate(dev);
@@ -819,7 +834,7 @@ static int i3c_stm32_configure(const struct device *dev, enum i3c_config_type ty
 	if (type == I3C_CONFIG_CONTROLLER) {
 		ret = i3c_stm32_config_clk_wave(dev);
 		if (ret != 0) {
-			LOG_ERR("TimigReg0 timing could not be calculated, err=%d", ret);
+			LOG_ERR("TimingReg0 timing could not be calculated, err=%d", ret);
 			return ret;
 		}
 	}
@@ -936,12 +951,12 @@ static void i3c_stm32_flush_all_fifo(const struct device *dev)
 }
 #endif /* CONFIG_I3C_CONTROLLER */
 
-static void i3c_stm32_log_err_type(const struct device *dev)
+static void i3c_stm32_log_err_type(const struct device *dev, bool noack_expected)
 {
 	const struct i3c_stm32_config *config = dev->config;
 	I3C_TypeDef *i3c = config->i3c;
 
-	if (LL_I3C_IsActiveFlag_ANACK(i3c)) {
+	if (LL_I3C_IsActiveFlag_ANACK(i3c) && !noack_expected) {
 		LOG_ERR("Address NACK");
 	}
 
@@ -949,7 +964,7 @@ static void i3c_stm32_log_err_type(const struct device *dev)
 		LOG_ERR("Control/Status FIFO underrun/overrun");
 	}
 
-	if (LL_I3C_IsActiveFlag_DOVR(i3c)) {
+	if (LL_I3C_IsActiveFlag_DOVR(i3c) && !noack_expected) {
 		LOG_ERR("TX/RX FIFO underrun/overrun");
 	}
 
@@ -1343,15 +1358,19 @@ static int i3c_stm32_transfer_begin(const struct device *dev)
 #endif
 
 	/* Begin transmission */
+	data->transfer_error = -EIO;
+	data->transfer_active = true;
 	LL_I3C_RequestTransfer(i3c);
 
 	/* Wait for whole transfer to complete */
 	if (k_sem_take(&data->device_sync_sem, STM32_I3C_TRANSFER_TIMEOUT) != 0) {
+		data->transfer_active = false;
 		return -ETIMEDOUT;
 	}
+	data->transfer_active = false;
 
 	if (data->msg_state == STM32_I3C_MSG_ERR) {
-		return -EIO;
+		return data->transfer_error;
 	}
 
 	return 0;
@@ -1385,7 +1404,9 @@ static int i3c_stm32_i3c_transfer(const struct device *dev, struct i3c_device_de
 	ret = i3c_stm32_transfer_begin(dev);
 	if (ret != 0) {
 		i3c_stm32_clear_err(dev, false);
-		LOG_ERR("Failed to transfer messages, err=%d", ret);
+		if (ret != -ENODATA) {
+			LOG_ERR("Failed to transfer messages, err=%d", ret);
+		}
 		return ret;
 	}
 
@@ -1655,11 +1676,22 @@ static void i3c_stm32_target_init(const struct device *dev, uint8_t mipi_instanc
 	/* Disable optional target-side features */
 	LL_I3C_DisableControllerRoleReq(i3c);
 	LL_I3C_DisableHotJoin(i3c);
-	LL_I3C_DisableIBI(i3c);
 
 	/* Configure baseline target capabilities and protocol defaults. */
-	LL_I3C_SetDeviceIBIPayload(i3c, LL_I3C_IBI_NO_ADDITIONAL_DATA);
+#ifdef CONFIG_I3C_USE_IBI
+	/*
+	 * Allow IBIs; the controller may still gate them at runtime via
+	 * ENEC/DISEC. IBIEN is only writable while the peripheral is disabled.
+	 */
+	LL_I3C_EnableIBI(i3c);
+
+	/* Advertise in the BCR that our IBIs carry a Mandatory Data Byte */
+	LL_I3C_SetDeviceIBIPayload(i3c, LL_I3C_IBI_ADDITIONAL_DATA);
 	LL_I3C_ConfigNbIBIAddData(i3c, LL_I3C_PAYLOAD_1_BYTE);
+#else
+	LL_I3C_DisableIBI(i3c);
+	LL_I3C_SetDeviceIBIPayload(i3c, LL_I3C_IBI_NO_ADDITIONAL_DATA);
+#endif /* CONFIG_I3C_USE_IBI */
 	LL_I3C_SetGrpAddrHandoffSupport(i3c, LL_I3C_HANDOFF_GRP_ADDR_NOT_SUPPORTED);
 	LL_I3C_SetDataTurnAroundTime(i3c, LL_I3C_TURNAROUND_TIME_TSCO_LESS_12NS);
 	LL_I3C_SetMiddleByteTurnAround(i3c, 0);
@@ -1672,13 +1704,18 @@ static void i3c_stm32_target_init(const struct device *dev, uint8_t mipi_instanc
 	/* Enable I3C block */
 	LL_I3C_Enable(i3c);
 
-	/* Disable Interrupts */
+	/* Enable Interrupts */
 	LL_I3C_EnableIT_DAUPD(i3c);
 	LL_I3C_EnableIT_FC(i3c);
 	LL_I3C_EnableIT_RXFNE(i3c);
 	LL_I3C_EnableIT_TXFNF(i3c);
 	LL_I3C_EnableIT_ERR(i3c);
 	LL_I3C_EnableIT_WKP(i3c);
+
+#ifdef CONFIG_I3C_USE_IBI
+	/* Signals that an IBI we requested has finished on the bus */
+	LL_I3C_EnableIT_IBIEND(i3c);
+#endif /* CONFIG_I3C_USE_IBI */
 
 	data->msg_state = STM32_I3C_MSG_IDLE;
 	data->sf_state = STM32_I3C_SF_IDLE;
@@ -1694,6 +1731,12 @@ static int i3c_stm32_init(const struct device *dev)
 	int ret;
 
 	k_mutex_init(&data->bus_mutex);
+
+#if defined(CONFIG_I3C_USE_IBI) && defined(CONFIG_I3C_TARGET)
+	/* Given by the IBIEND/error ISR in either role; empty so a request blocks */
+	k_sem_init(&data->ibi_sem, 0, 1);
+#endif /* CONFIG_I3C_USE_IBI && CONFIG_I3C_TARGET */
+
 	config->irq_config_func(dev);
 
 #ifdef CONFIG_I3C_TARGET
@@ -2156,6 +2199,14 @@ static void i3c_stm32_event_isr(void *arg)
 		i3c_stm32_isr_controller_ibi(dev);
 	}
 #endif /*CONFIG_I3C_CONTROLLER*/
+
+#ifdef CONFIG_I3C_TARGET
+	/* Our IBI finished. Clear the sticky flag or the ISR re-fires forever */
+	if (LL_I3C_IsActiveFlag_IBIEND(i3c) && LL_I3C_IsEnabledIT_IBIEND(i3c)) {
+		LL_I3C_ClearFlag_IBIEND(i3c);
+		k_sem_give(&data->ibi_sem);
+	}
+#endif /*CONFIG_I3C_TARGET*/
 #endif /*CONFIG_I3C_USE_IBI*/
 
 	if (LL_I3C_IsActiveFlag_WKP(i3c)) {
@@ -2167,6 +2218,17 @@ static void i3c_stm32_event_isr(void *arg)
 		LL_I3C_ClearFlag_DAUPD(i3c);
 	}
 #endif /*CONFIG_I3C_TARGET*/
+}
+
+/* True when the active private transfer expects an address NACK from the target */
+static bool i3c_stm32_noack_expected(struct i3c_stm32_data *data)
+{
+	struct i3c_stm32_msg *curr_msg = &data->curr_msg;
+
+	return data->transfer_active &&
+	       curr_msg->msg_type == LL_I3C_CONTROLLER_MTYPE_PRIVATE &&
+	       curr_msg->xfer_msg_idx < curr_msg->num_msgs &&
+	       (curr_msg->i3c_msg_ptr->flags & I3C_MSG_NOACK_EXPECTED) != 0U;
 }
 
 /* Handles the I3C error ISR */
@@ -2184,7 +2246,11 @@ static int i3c_stm32_error(void *arg)
 	}
 #endif /* CONFIG_I3C_STM32_COMBINED_INTERRUPT */
 
-	i3c_stm32_log_err_type(dev);
+	bool noack_expected = i3c_stm32_noack_expected(data) &&
+			      (LL_I3C_IsActiveFlag_ANACK(i3c) != 0U);
+
+	i3c_stm32_log_err_type(dev, noack_expected);
+	data->transfer_error = noack_expected ? -ENODATA : -EIO;
 
 	LL_I3C_ClearFlag_ERR(i3c);
 
@@ -2192,8 +2258,17 @@ static int i3c_stm32_error(void *arg)
 
 	k_sem_give(&data->device_sync_sem);
 
-	(void)pm_device_runtime_put(dev);
-	pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+#if defined(CONFIG_I3C_USE_IBI) && defined(CONFIG_I3C_TARGET)
+	/* A NACKed/aborted IBI never raises IBIEND; release the waiter here */
+	data->ibi_err = true;
+	k_sem_give(&data->ibi_sem);
+#endif /* CONFIG_I3C_USE_IBI && CONFIG_I3C_TARGET */
+
+	/* Only controller transfers take a PM reference; the target waiter frees its own */
+	if (ll_i3c_is_in_controller_mode(i3c)) {
+		(void)pm_device_runtime_put(dev);
+		pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	}
 
 	return 1;
 }
@@ -2359,6 +2434,102 @@ int i3c_stm32_ibi_disable(const struct device *dev, struct i3c_device_desc *targ
 }
 #endif /* CONFIG_I3C_CONTROLLER*/
 
+#ifdef CONFIG_I3C_TARGET
+/* Loads the payload and asks the hardware to start an IBI, without waiting for it */
+static int i3c_stm32_target_ibi_start_tir(const struct device *dev, struct i3c_ibi *request)
+{
+	const struct i3c_stm32_config *config = dev->config;
+	I3C_TypeDef *i3c = config->i3c;
+	uint32_t payload = 0;
+
+	/* Without a dynamic address there is nothing to arbitrate with */
+	if (LL_I3C_GetOwnDynamicAddress(i3c) == 0U) {
+		LOG_ERR("No dynamic address assigned, cannot raise an IBI");
+		return -EINVAL;
+	}
+
+	/* IBIEN tracks the controller's current permission (set/cleared by ENEC/DISEC) */
+	if (!LL_I3C_IsEnabledIBI(i3c)) {
+		LOG_ERR("IBIs are currently disabled by the controller");
+		return -EACCES;
+	}
+
+	if (request->payload_len > STM32_I3C_IBI_MAX_PAYLOAD_SIZE) {
+		LOG_ERR("IBI payload of %u bytes exceeds the %u byte limit", request->payload_len,
+			STM32_I3C_IBI_MAX_PAYLOAD_SIZE);
+		return -ENOMEM;
+	}
+
+	/* The payload must match the MDB capability we advertised in the BCR */
+	if (LL_I3C_GetDeviceIBIPayload(i3c) == LL_I3C_IBI_ADDITIONAL_DATA) {
+		if ((request->payload == NULL) || (request->payload_len == 0U)) {
+			LOG_ERR("IBI requires a mandatory data byte");
+			return -EINVAL;
+		}
+	} else if (request->payload_len != 0U) {
+		LOG_ERR("IBI must not carry a payload");
+		return -EINVAL;
+	}
+
+	/* IBIDR is little endian, so the mandatory data byte goes in the LSB */
+	for (uint8_t i = 0; i < request->payload_len; i++) {
+		payload |= (uint32_t)request->payload[i] << (i * 8U);
+	}
+
+	LL_I3C_SetIBIPayload(i3c, payload);
+
+	/* Kicks off the IBI; bus arbitration then runs in hardware */
+	LL_I3C_TargetHandleMessage(i3c, LL_I3C_TARGET_MTYPE_IBI, request->payload_len);
+
+	return 0;
+}
+
+static int i3c_stm32_target_ibi_raise(const struct device *dev, struct i3c_ibi *request)
+{
+	struct i3c_stm32_data *data = dev->data;
+	int ret;
+
+	if (request == NULL) {
+		return -EINVAL;
+	}
+
+	/* Hot-join and controller-role requests are not supported yet */
+	if (request->ibi_type != I3C_IBI_TARGET_INTR) {
+		return -ENOTSUP;
+	}
+
+	/* Only one IBI in flight: there is a single IBIDR register */
+	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	/* Drop a stale completion from a prior timed-out request */
+	k_sem_reset(&data->ibi_sem);
+	data->ibi_err = false;
+
+	/* Keep the peripheral out of suspend while we wait */
+	(void)pm_device_runtime_get(dev);
+	pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+
+	ret = i3c_stm32_target_ibi_start_tir(dev, request);
+	if (ret == 0) {
+		/* Timeout-bounded: the controller decides when (or whether) to answer */
+		if (k_sem_take(&data->ibi_sem, STM32_I3C_TRANSFER_TIMEOUT) != 0) {
+			LOG_ERR("IBI request timed out");
+			ret = -ETIMEDOUT;
+		} else if (data->ibi_err) {
+			LOG_ERR("IBI request failed on the bus");
+			ret = -EIO;
+		}
+	}
+
+	pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+	(void)pm_device_runtime_put(dev);
+
+	k_mutex_unlock(&data->bus_mutex);
+
+	return ret;
+}
+#endif /* CONFIG_I3C_TARGET */
+
 #endif /* CONFIG_I3C_USE_IBI */
 
 #ifdef CONFIG_I3C_STM32_DMA
@@ -2473,6 +2644,9 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 	.ibi_enable = i3c_stm32_ibi_enable,
 	.ibi_disable = i3c_stm32_ibi_disable,
 #endif /*CONFIG_I3C_CONTROLLER*/
+#ifdef CONFIG_I3C_TARGET
+	.ibi_raise = i3c_stm32_target_ibi_raise,
+#endif /*CONFIG_I3C_TARGET*/
 #endif /*CONFIG_I3C_USE_IBI*/
 #ifdef CONFIG_I3C_RTIO
 	.iodev_submit = i3c_iodev_submit_fallback,
@@ -2486,13 +2660,12 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 };
 
 #ifdef CONFIG_I3C_STM32_DMA
-#define STM32_I3C_DMA_CHANNEL_INIT(index, dir, dir_cap, src_dev, dest_dev)                         \
+#define STM32_I3C_DMA_CHANNEL_INIT(index, dir, src_dev, dest_dev)                                  \
 	.dma_dev = DEVICE_DT_GET(STM32_DT_INST_DMA_CTLR(index, dir)),                              \
 	.dma_channel = DT_INST_DMAS_CELL_BY_NAME(index, dir, channel),                             \
 	.dma_cfg = {                                                                               \
 		.dma_slot = STM32_DT_INST_DMA_SLOT(index, dir),                                    \
-		.channel_direction =                                                               \
-			STM32_DMA_CONFIG_DIRECTION(STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),  \
+		.channel_direction =  src_dev##_TO_##dest_dev,                                     \
 		.channel_priority =                                                                \
 			STM32_DMA_CONFIG_PRIORITY(STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),   \
 		.source_data_size = STM32_DMA_CONFIG_##src_dev##_DATA_SIZE(                        \
@@ -2507,22 +2680,20 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 		.block_count = 1,                                                                  \
 		.dma_callback = i3c_stm32_dma_##dir##_cb,                                          \
 	},                                                                                         \
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(                               \
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),                                     \
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(                              \
-		STM32_DT_INST_DMA_CHANNEL_CONFIG(index, dir)),                                     \
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,                                        \
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,                                       \
 	.fifo_threshold = STM32_DMA_FEATURES_FIFO_THRESHOLD(STM32_DT_INST_DMA_FEATURES(index, dir)),
 #endif
 
 #ifdef CONFIG_I3C_STM32_DMA
-#define STM32_I3C_DMA_CHANNEL(index, dir, DIR, src, dest)                                          \
+#define STM32_I3C_DMA_CHANNEL(index, dir, src, dest)                                               \
 	.dma_##dir = {                                                                             \
 		COND_CODE_1(DT_INST_DMAS_HAS_NAME(index, dir),                                     \
-			    (STM32_I3C_DMA_CHANNEL_INIT(index, dir, DIR, src, dest)),              \
+			    (STM32_I3C_DMA_CHANNEL_INIT(index, dir, src, dest)),                   \
 			    (NULL))                                                                \
 	},
 #else
-#define STM32_I3C_DMA_CHANNEL(index, dir, DIR, src, dest)
+#define STM32_I3C_DMA_CHANNEL(index, dir, src, dest)
 #endif
 
 #ifdef CONFIG_I3C_STM32_COMBINED_INTERRUPT
@@ -2598,10 +2769,11 @@ static DEVICE_API(i3c, i3c_stm32_driver_api) = {
 		.drv_data.ctrl_config.scl_od_min.high_ns = DT_INST_PROP(index, od_thigh_min_ns),   \
 		.drv_data.ctrl_config.scl_od_min.low_ns = DT_INST_PROP(index, od_tlow_min_ns),     \
 		.drv_data.ctrl_config.scl_pp_min.high_ns = DT_INST_PROP(index, pp_thigh_min_ns),   \
-		STM32_I3C_DMA_CHANNEL(index, rx, RX, PERIPHERAL, MEMORY)                           \
-		STM32_I3C_DMA_CHANNEL(index, tx, TX, MEMORY, PERIPHERAL)                           \
-		STM32_I3C_DMA_CHANNEL(index, tc, TC, MEMORY, PERIPHERAL)                           \
-		STM32_I3C_DMA_CHANNEL(index, rs, RS, PERIPHERAL, MEMORY)};                         \
+		.drv_data.ctrl_config.tcas_ps = DT_INST_PROP(index, tcas_ps),                      \
+		STM32_I3C_DMA_CHANNEL(index, rx, PERIPHERAL, MEMORY)                               \
+		STM32_I3C_DMA_CHANNEL(index, tx, MEMORY, PERIPHERAL)                               \
+		STM32_I3C_DMA_CHANNEL(index, tc, MEMORY, PERIPHERAL)                               \
+		STM32_I3C_DMA_CHANNEL(index, rs, PERIPHERAL, MEMORY)};	                           \
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(index, i3c_stm32_pm_action);                                      \
                                                                                                    \

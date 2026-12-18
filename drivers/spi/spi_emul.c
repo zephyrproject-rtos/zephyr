@@ -67,6 +67,8 @@ static struct spi_emul *spi_emul_find(const struct device *dev, unsigned int chi
 static int spi_emul_io(const struct device *dev, const struct spi_config *config,
 		       const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_emul *emul;
 	const struct spi_emul_api *api;
 	int ret;
@@ -109,6 +111,8 @@ static int spi_emul_release(const struct device *dev, const struct spi_config *c
  */
 static int spi_emul_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_emul_data *data = dev->data;
 
 	sys_slist_init(&data->emuls);
@@ -146,7 +150,7 @@ static DEVICE_API(spi, spi_emul_api) = {
 #define SPI_EMUL_INIT(n)                                                                           \
 	static const struct emul_link_for_bus emuls_##n[] = {                                      \
 		DT_FOREACH_CHILD_STATUS_OKAY(DT_DRV_INST(n), EMUL_LINK_AND_COMMA)};                \
-	static struct emul_list_for_bus spi_emul_cfg_##n = {                                       \
+	static const struct emul_list_for_bus spi_emul_cfg_##n = {                                 \
 		.children = emuls_##n,                                                             \
 		.num_children = ARRAY_SIZE(emuls_##n),                                             \
 	};                                                                                         \

@@ -14,6 +14,7 @@ tests:
       - disco_l475_iot1
       - esp32h2_devkitm
       - esp32s3_devkitc/esp32s3/procpu
+      - esp32s31_function_coreboard/esp32s31/hpcore
       - mr_canhubk3
       - nucleo_c071rb
       - nucleo_c5a3zg
@@ -24,9 +25,11 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
+      - nucleo_h7p5ii
       - nucleo_l073rz
       - nucleo_l152re
       - nucleo_l476rg
@@ -44,6 +47,9 @@ tests:
       - stm32l562e_dk
       - stm32n6570_dk/stm32n657xx/sb
       - stm32u083c_dk
+      - lp_mspm0g3519
+      - lp_mspm0g3507
+      - lp_mspm0l2228
     integration_platforms:
       - nucleo_h753zi
     extra_configs:
@@ -62,6 +68,7 @@ tests:
       - frdm_mcxn236
       - frdm_mcxn947/mcxn947/cpu0
       - it51xxx_evb/it51526aw
+      - kit_psc3m6_eval
       - max32655evkit/max32655/m4
       - max32662evkit
       - max32666evkit/max32666/cpu0
@@ -84,16 +91,23 @@ tests:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20a/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
+      - nrf54lv10dk/nrf54lv10a/cpuapp
+      - nrf54lv10dk/nrf54lv10a/cpuapp/ns
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
+      - nrf7120dk/nrf7120/cpuapp/ns
       - ophelia4ev/nrf54l15/cpuapp
       - pic32cm_jh01_cpro
       - pic32cm_sg00_cpro
       - pic32cx_sg41_cult
       - pic32cz_ca80_cult
       - pic32cz_ca90_cult
+      - rtl8752h_evb/rtl8752hjl
+      - rtl87x2g_evb_a/rtl8762gku
       - sam_e54_xpro
       - s32k5xxcvb/s32k566/m7
       - s32k5xxcvb/s32k566/r52
+      - pic32ck_gc01_cult
     integration_platforms:
       - max32690evkit/max32690/m4
       - nrf54l15dk/nrf54l15/cpuapp
@@ -109,6 +123,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -140,6 +155,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -174,6 +190,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -210,6 +227,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi
@@ -245,6 +263,7 @@ tests:
       - nucleo_f746zg
       - nucleo_g071rb
       - nucleo_g474re
+      - nucleo_g564re
       - nucleo_h503rb
       - nucleo_h563zi
       - nucleo_h753zi

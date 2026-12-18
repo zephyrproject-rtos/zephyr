@@ -15,7 +15,7 @@ foreach(report ram rom)
   add_custom_target(
     ${report}_report
     ${PYTHON_EXECUTABLE}
-    ${ZEPHYR_BASE}/scripts/footprint/size_report
+    ${ZEPHYR_BASE}/scripts/footprint/size_report.py
     -k ${ZEPHYR_BINARY_DIR}/${KERNEL_ELF_NAME}
     -z ${ZEPHYR_BASE}
     -o ${CMAKE_BINARY_DIR}
@@ -49,7 +49,7 @@ if(CONFIG_BUILD_WITH_TFM)
     add_custom_target(
       tfm_${report}_report
       ${PYTHON_EXECUTABLE}
-      ${ZEPHYR_BASE}/scripts/footprint/size_report
+      ${ZEPHYR_BASE}/scripts/footprint/size_report.py
       -k $<TARGET_PROPERTY:tfm,TFM_S_ELF_FILE>
       -z ${ZEPHYR_BASE}
       -o ${CMAKE_BINARY_DIR}
@@ -83,7 +83,7 @@ if(CONFIG_TFM_BL2)
     add_custom_target(
       bl2_${report}_report
       ${PYTHON_EXECUTABLE}
-      ${ZEPHYR_BASE}/scripts/footprint/size_report
+      ${ZEPHYR_BASE}/scripts/footprint/size_report.py
       -k $<TARGET_PROPERTY:tfm,BL2_ELF_FILE>
       -z ${ZEPHYR_BASE}
       -o ${CMAKE_BINARY_DIR}
@@ -155,6 +155,23 @@ if(NOT ${PAHOLE} STREQUAL PAHOLE-NOTFOUND)
             $<TARGET_PROPERTY:zephyr_property_target,${report}_DEPENDENCIES>
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     USES_TERMINAL
+    )
+endif()
+
+if(CONFIG_GEN_ISR_TABLES AND NOT CONFIG_ISR_TABLES_LOCAL_DECLARATION)
+  # Decoded view of the intlist (level/line decomposition, table slot and
+  # aggregator window map). .intList is discarded from the final image, so
+  # this reads the same pre-link ELF that isr_tables.c is generated from.
+  add_custom_target(
+    isr_intlist
+    ${PYTHON_EXECUTABLE}
+    ${ZEPHYR_BASE}/scripts/build/dump_isr_intlist.py
+    --kernel $<TARGET_FILE:${ZEPHYR_LINK_STAGE_EXECUTABLE}>
+    --intlist-section .intList
+    --intlist-section intList
+    DEPENDS ${ZEPHYR_LINK_STAGE_EXECUTABLE}
+    USES_TERMINAL
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     )
 endif()
 

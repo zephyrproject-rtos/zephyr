@@ -75,16 +75,22 @@ enum {
 	BT_CONN_USER,                         /* user I/O when pairing */
 	BT_CONN_BR_PAIRING,                   /* BR connection in pairing context */
 	BT_CONN_BR_PAIRED,                    /* BR connection pairing is done */
+	BT_CONN_BR_IO_CAPA_INVALID,           /* BR peer sent invalid IO capabilities */
 	BT_CONN_BR_NOBOND,                    /* SSP no bond pairing tracker */
 	BT_CONN_BR_GENERAL_BONDING,           /* BR general bonding */
 	BT_CONN_BR_PAIRING_INITIATOR,         /* local host starts authentication */
 	BT_CONN_CLEANUP,                      /* Disconnected, pending cleanup */
+	BT_CONN_TX_FAILED,                    /* Sending failed, pending disconnect */
 	BT_CONN_AUTO_INIT_PROCEDURES_DONE,    /* Auto-initiated procedures have run */
 	BT_CONN_PERIPHERAL_PARAM_UPDATE,      /* If periph param update timer fired */
 	BT_CONN_PERIPHERAL_PARAM_AUTO_UPDATE, /* If periph param auto update on timer fired */
 	BT_CONN_PERIPHERAL_PARAM_SET,         /* If periph param were set from app */
 	BT_CONN_PERIPHERAL_PARAM_L2CAP,       /* If should force L2CAP for CPUP */
 	BT_CONN_FORCE_PAIR,                   /* Pairing even with existing keys. */
+	BT_CONN_LE_NON_PAIRED,                /* Non-paired security model: no SMP, TAK only */
+	BT_CONN_LE_TAK_PRESENT,               /* bt_conn.le.tak holds a key for the Central */
+	BT_CONN_LE_TAK_ENC_CLAIMED,           /* A TAK is being put to use, no result yet */
+	BT_CONN_LE_TAK_ENC_PENDING,           /* ... and an Encryption Change event will follow */
 #if defined(CONFIG_BT_GATT_CLIENT)
 	BT_CONN_ATT_MTU_EXCHANGED,            /* If ATT MTU has been exchanged. */
 #endif /* CONFIG_BT_GATT_CLIENT */
@@ -108,6 +114,13 @@ struct bt_conn_le {
 	bt_addr_le_t init_addr;
 	bt_addr_le_t resp_addr;
 
+#if defined(CONFIG_BT_GAP_AUTO_UPDATE_CONN_PARAMS)
+	/* In the gap that the alignment of interval_us leaves after the
+	 * addresses, where it takes no room of its own.
+	 */
+	uint8_t  conn_param_retry_countdown;
+#endif
+
 	uint32_t interval_us;
 	uint16_t interval_min;
 	uint16_t interval_max;
@@ -117,10 +130,6 @@ struct bt_conn_le {
 	uint16_t pending_latency;
 	uint16_t pending_timeout;
 
-#if defined(CONFIG_BT_GAP_AUTO_UPDATE_CONN_PARAMS)
-	uint8_t  conn_param_retry_countdown;
-#endif
-
 	/** @brief Remote LE features
 	 *
 	 * Available after `atomic_test_bit(conn->flags, BT_CONN_LE_FEATURES_EXCHANGED)`.
@@ -129,6 +138,10 @@ struct bt_conn_le {
 	uint8_t features[8];
 
 	struct bt_keys *keys;
+
+#if defined(CONFIG_BT_TAK) && defined(CONFIG_BT_PERIPHERAL)
+	uint8_t tak[BT_CONN_LE_TAK_SIZE];
+#endif /* CONFIG_BT_TAK && CONFIG_BT_PERIPHERAL */
 
 #if defined(CONFIG_BT_USER_PHY_UPDATE)
 	struct bt_conn_le_phy_info phy;
@@ -157,6 +170,17 @@ struct bt_conn_br {
 
 	struct bt_keys_link_key	*link_key;
 
+	/* Flush timeout in milliseconds that the Automatic Flush Timeout of the
+	 * link was set to, 0 if it was not. Set once, by the first flushable
+	 * channel, and kept until the link is disconnected.
+	 */
+	uint16_t		auto_flush_to;
+
+	/* Whether the L2CAP PDU being sent is automatically flushable. This is
+	 * an attribute of that PDU only, taken from its channel.
+	 */
+	bool			tx_pdu_flushable;
+
 #if defined(CONFIG_BT_POWER_MODE_CONTROL)
 	/* For power mode */
 	uint8_t mode;
@@ -166,6 +190,9 @@ struct bt_conn_br {
 struct bt_conn_sco {
 	/* Reference to ACL Connection */
 	struct bt_conn          *acl;
+
+	/* Address of the peer at setup, as the reference can go away at any time */
+	bt_addr_t               dst;
 
 	/* Reference to the struct bt_sco_chan */
 	struct bt_sco_chan      *chan;
@@ -181,6 +208,9 @@ struct bt_conn_iso {
 #if defined(CONFIG_BT_ISO_UNICAST)
 	/* Reference to ACL Connection */
 	struct bt_conn          *acl;
+
+	/* Address of the peer at setup, as the reference can go away at any time */
+	bt_addr_le_t            dst;
 #endif /* CONFIG_BT_ISO_UNICAST */
 
 	/* Reference to the struct bt_iso_chan */
@@ -227,11 +257,11 @@ struct bt_conn {
 	/* Which local identity address this connection uses */
 	uint8_t                    id;
 
-#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CLASSIC)
+#if defined(CONFIG_BT_LE_ENCRYPTION) || defined(CONFIG_BT_CLASSIC)
 	bt_security_t		sec_level;
 	bt_security_t		required_sec_level;
 	uint8_t			encrypt;
-#endif /* CONFIG_BT_SMP || CONFIG_BT_CLASSIC */
+#endif /* CONFIG_BT_LE_ENCRYPTION || CONFIG_BT_CLASSIC */
 
 #if defined(CONFIG_BT_DF_CONNECTION_CTE_RX)
 	/**
@@ -246,10 +276,27 @@ struct bt_conn {
 	uint8_t			err;
 
 	bt_conn_state_t state;
+
+	/* Next buffer should be an ACL/ISO HCI fragment. Kept with the other
+	 * single-byte members, where it takes no room of its own.
+	 */
+	bool			next_is_frag;
+
 	struct net_buf		*rx;
 
 	/* Pending TX that are awaiting the NCP event. len(tx_pending) == in_ll */
 	sys_slist_t		tx_pending;
+
+	/* Holds the number of packets that have been sent to the controller but
+	 * not yet ACKd (by receiving an Number of Completed Packets). This
+	 * variable can be used for deriving a QoS or waterlevel scheme in order
+	 * to maximize throughput/latency.
+	 * It's an optimization so we don't chase `tx_pending` all the time.
+	 *
+	 * Placed here so that deferred_work, which is aligned to eight bytes,
+	 * follows without a gap in the common configurations.
+	 */
+	atomic_t		in_ll;
 
 	/* Completed TX for which we need to call the callback */
 	sys_slist_t		tx_complete;
@@ -331,17 +378,6 @@ struct bt_conn {
 	 */
 	sys_snode_t		_conn_ready;
 
-	/* Holds the number of packets that have been sent to the controller but
-	 * not yet ACKd (by receiving an Number of Completed Packets). This
-	 * variable can be used for deriving a QoS or waterlevel scheme in order
-	 * to maximize throughput/latency.
-	 * It's an optimization so we don't chase `tx_pending` all the time.
-	 */
-	atomic_t		in_ll;
-
-	/* Next buffer should be an ACL/ISO HCI fragment */
-	bool			next_is_frag;
-
 	/* Must be at the end so that everything else in the structure can be
 	 * memset to zero without affecting the ref.
 	 */
@@ -421,25 +457,6 @@ void bt_conn_reset_rx_state(struct bt_conn *conn);
 /* Process incoming data for a connection */
 void bt_conn_recv(struct bt_conn *conn, struct net_buf *buf, uint8_t flags);
 
-/* Send data over a connection
- *
- * Buffer ownership is transferred to stack in case of success.
- *
- * Calling this from RX thread is assumed to never fail so the return can be
- * ignored.
- */
-int bt_conn_send_cb(struct bt_conn *conn, struct net_buf *buf,
-		    bt_conn_tx_cb_t cb, void *user_data);
-
-/* Thin wrapper over `bt_conn_send_cb`
- *
- * Used to set the TS_Flag bit in `buf`'s metadata.
- *
- * Return values & buf ownership same as parent.
- */
-int bt_conn_send_iso_cb(struct bt_conn *conn, struct net_buf *buf,
-			bt_conn_tx_cb_t cb, bool has_ts);
-
 /* Check if a connection object with the peer already exists */
 bool bt_conn_exists_le(uint8_t id, const bt_addr_le_t *peer);
 
@@ -467,8 +484,6 @@ void bt_sco_cleanup(struct bt_conn *sco_conn);
 
 /* Look up an existing sco connection by BT address */
 struct bt_conn *bt_conn_lookup_addr_sco(const bt_addr_t *peer);
-
-void bt_conn_disconnect_all(uint8_t id);
 
 /* Allocate new connection object */
 struct bt_conn *bt_conn_new(struct bt_conn *conns, size_t size);
@@ -515,6 +530,12 @@ struct bt_conn *bt_conn_lookup_state_le(uint8_t id, const bt_addr_le_t *peer,
 void bt_conn_set_state(struct bt_conn *conn, bt_conn_state_t state);
 
 void bt_conn_connected(struct bt_conn *conn);
+
+/* Disconnect a new BR/EDR link that the Host does not accept, and tell the
+ * application. The connection is in BT_CONN_INITIATING with its handle set, the
+ * caller runs on the Bluetooth workqueue (bt_workq) and keeps its reference.
+ */
+void bt_conn_br_refuse(struct bt_conn *conn, uint8_t reason);
 
 void bt_conn_br_role_changed(struct bt_conn *conn, uint8_t status);
 
@@ -577,6 +598,42 @@ bool bt_conn_ltk_present(const struct bt_conn *conn);
 int bt_conn_le_start_encryption(struct bt_conn *conn, uint8_t rand[8],
 				uint8_t ediv[2], const uint8_t *ltk, size_t len);
 
+/* The connection uses the non-paired security model (Core 7.0 Vol 3 Part C 10.6.2) */
+static inline bool bt_conn_le_non_paired(const struct bt_conn *conn)
+{
+	return IS_ENABLED(CONFIG_BT_TAK) && atomic_test_bit(conn->flags, BT_CONN_LE_NON_PAIRED);
+}
+
+/* The link is encrypted with a TAK */
+static inline bool bt_conn_le_tak_encrypted(const struct bt_conn *conn)
+{
+#if defined(CONFIG_BT_TAK)
+	return bt_conn_le_non_paired(conn) && conn->encrypt != 0U;
+#else
+	ARG_UNUSED(conn);
+
+	return false;
+#endif /* CONFIG_BT_TAK */
+}
+
+#if defined(CONFIG_BT_TAK)
+/* The encryption that bt_conn_le_tak_set() started, if there is one, has ended */
+void bt_conn_le_tak_enc_done(struct bt_conn *conn);
+#else
+static inline void bt_conn_le_tak_enc_done(struct bt_conn *conn)
+{
+	ARG_UNUSED(conn);
+}
+#endif /* CONFIG_BT_TAK */
+
+/* Peripheral: keep the key that bt_conn_le_tak_set() got until the Long Term Key Request */
+int bt_conn_le_tak_store(struct bt_conn *conn, const uint8_t tak[BT_CONN_LE_TAK_SIZE]);
+
+/* Peripheral: move the key for a Long Term Key Request out of the connection. False if there
+ * is none.
+ */
+bool bt_conn_le_tak_take(struct bt_conn *conn, uint8_t ltk[BT_CONN_LE_TAK_SIZE]);
+
 /* Notify higher layers that RPA was resolved */
 void bt_conn_identity_resolved(struct bt_conn *conn);
 
@@ -608,27 +665,6 @@ struct net_buf *bt_conn_create_pdu_timeout(struct net_buf_pool *pool,
 
 #define bt_conn_create_pdu(_pool, _reserve) \
 	bt_conn_create_pdu_timeout(_pool, _reserve, K_FOREVER)
-#endif
-
-/* Prepare a PDU to be sent over a connection */
-#if defined(CONFIG_NET_BUF_LOG)
-struct net_buf *bt_conn_create_frag_timeout_debug(size_t reserve,
-						  k_timeout_t timeout,
-						  const char *func, int line);
-
-#define bt_conn_create_frag_timeout(_reserve, _timeout) \
-	bt_conn_create_frag_timeout_debug(_reserve, _timeout, \
-					  __func__, __LINE__)
-
-#define bt_conn_create_frag(_reserve) \
-	bt_conn_create_frag_timeout_debug(_reserve, K_FOREVER, \
-					  __func__, __LINE__)
-#else
-struct net_buf *bt_conn_create_frag_timeout(size_t reserve,
-					    k_timeout_t timeout);
-
-#define bt_conn_create_frag(_reserve) \
-	bt_conn_create_frag_timeout(_reserve, K_FOREVER)
 #endif
 
 /* Initialize connection management */

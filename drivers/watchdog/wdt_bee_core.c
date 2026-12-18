@@ -73,6 +73,8 @@ static void core_wdt_bee_isr(const struct device *dev)
 
 static int core_wdt_bee_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct core_wdt_bee_data *data = dev->data;
 
 	if (options & (WDT_OPT_PAUSE_IN_SLEEP | WDT_OPT_PAUSE_HALTED_BY_DBG)) {
@@ -105,6 +107,8 @@ static int core_wdt_bee_disable(const struct device *dev)
 static int core_wdt_bee_install_timeout(const struct device *dev,
 					const struct wdt_timeout_cfg *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct core_wdt_bee_data *data = dev->data;
 
 	if (config->window.min != 0U || config->window.max == 0U) {
@@ -161,6 +165,8 @@ static DEVICE_API(wdt, core_wdt_bee_api) = {
 
 static int core_wdt_bee_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifndef CONFIG_SOC_SERIES_RTL8752H
 	const struct core_wdt_bee_config *config = dev->config;
 #endif

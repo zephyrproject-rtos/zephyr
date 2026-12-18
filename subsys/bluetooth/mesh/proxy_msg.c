@@ -74,6 +74,15 @@ static struct bt_mesh_adv *proxy_queue_get(struct bt_mesh_proxy_role *role)
 			    gatt_bearer[bt_conn_index(role->conn)]);
 }
 
+static void proxy_queue_clear(struct bt_mesh_proxy_role *role)
+{
+	struct bt_mesh_adv *adv;
+
+	while ((adv = proxy_queue_get(role))) {
+		bt_mesh_adv_unref(adv);
+	}
+}
+
 static void proxy_sar_timeout(struct k_work *work)
 {
 	struct bt_mesh_proxy_role *role;
@@ -83,13 +92,7 @@ static void proxy_sar_timeout(struct k_work *work)
 
 	role = CONTAINER_OF(dwork, struct bt_mesh_proxy_role, sar_timer);
 
-	while (!k_fifo_is_empty(&role->pending)) {
-		struct bt_mesh_adv *adv = proxy_queue_get(role);
-
-		__ASSERT_NO_MSG(adv);
-
-		bt_mesh_adv_unref(adv);
-	}
+	proxy_queue_clear(role);
 
 	if (role->conn) {
 		bt_conn_disconnect(role->conn,
@@ -226,13 +229,6 @@ int bt_mesh_proxy_msg_send(struct bt_conn *conn, uint8_t type,
 	return 0;
 }
 
-static void buf_send_end(struct bt_conn *conn, void *user_data)
-{
-	struct bt_mesh_adv *adv = user_data;
-
-	bt_mesh_adv_unref(adv);
-}
-
 static int proxy_relay_send(struct bt_conn *conn, struct bt_mesh_adv *adv)
 {
 	int err;
@@ -246,18 +242,11 @@ static int proxy_relay_send(struct bt_conn *conn, struct bt_mesh_adv *adv)
 	net_buf_simple_add_mem(&msg, adv->b.data, adv->b.len);
 
 	err = bt_mesh_proxy_msg_send(conn, BT_MESH_PROXY_NET_PDU,
-				     &msg, buf_send_end, bt_mesh_adv_ref(adv));
+				     &msg, NULL, NULL);
 
 	bt_mesh_adv_send_start(0, err, &adv->ctx);
 	if (err) {
 		LOG_ERR("Failed to send proxy message (err %d)", err);
-
-		/* If segment_and_send() fails the buf_send_end() callback will
-		 * not be called, so we need to clear the user data (net_buf,
-		 * which is just opaque data to segment_and send) reference given
-		 * to segment_and_send() here.
-		 */
-		bt_mesh_adv_unref(adv);
 	}
 
 	return err;
@@ -344,6 +333,7 @@ void bt_mesh_proxy_role_cleanup(struct bt_mesh_proxy_role *role)
 	 * there's no active connection.
 	 */
 	(void)k_work_cancel_delayable(&role->sar_timer);
+	proxy_queue_clear(role);
 	bt_conn_drop(&role->conn);
 
 	conn_count--;

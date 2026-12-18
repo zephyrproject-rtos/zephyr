@@ -3,7 +3,7 @@
 Additional Zephyr extension commands
 ####################################
 
-This page documents miscellaneous :ref:`west-zephyr-extensions`.
+This page documents miscellaneous Zephyr :ref:`extension commands <west-extensions>`.
 
 .. _west-boards:
 
@@ -28,6 +28,7 @@ Additional help about the formatting options can be found by running::
   west boards -h
 
 .. _west-completion:
+.. _west-shell-completion:
 
 Shell completion scripts: ``west completion``
 *********************************************
@@ -41,6 +42,70 @@ It currently supports the following shells:
 - zsh
 - fish
 - powershell (board qualifiers only)
+
+To enable shell completion, obtain the completion script for your shell and
+have it sourced:
+
+.. tabs::
+
+  .. group-tab:: bash
+
+    *One-time setup*:
+
+    .. code-block:: bash
+
+      source <(west completion bash)
+
+    *Permanent setup*:
+
+    .. code-block:: bash
+
+      west completion bash > ~/west-completion.bash; printf '\n%s\n' "source ~/west-completion.bash" >> ~/.bashrc
+
+  .. group-tab:: zsh
+
+    *One-time setup*:
+
+    .. code-block:: zsh
+
+      source <(west completion zsh)
+
+    *Permanent setup*:
+
+    .. code-block:: zsh
+
+      west completion zsh > "${fpath[1]}/_west"
+
+  .. group-tab:: fish
+
+    *One-time setup*:
+
+    .. code-block:: fish
+
+      west completion fish | source
+
+    *Permanent setup*:
+
+    .. code-block:: fish
+
+      west completion fish > $HOME/.config/fish/completions/west.fish
+
+  .. group-tab:: powershell
+
+    *One-time setup*:
+
+    .. code-block:: powershell
+
+      west completion powershell | Out-String | Invoke-Expression
+
+    *Permanent setup*:
+
+    .. code-block:: powershell
+
+      Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+      New-item -type file -force $PROFILE
+      west completion powershell > $HOME/west-completion.ps1
+      (Add-Content -Path $PROFILE -Value ". '{$HOME/west-completion.ps1}'")
 
 Additional instructions are available in the command's help::
 
@@ -90,7 +155,8 @@ select another version with the ``--spdx-version`` option.
 
 SPDX 2.3 is a superset of 2.2 and adds fields such as ``PrimaryPackagePurpose``. Pick SPDX 2.x for
 compatibility with tooling that does not yet understand SPDX 3; pick SPDX 3.0 or above for the
-richer, machine-readable build provenance described in :ref:`west-spdx-build-profile`.
+richer, machine-readable build provenance described in :ref:`west-spdx-build-profile`. SPDX 3.1
+also records the size of every file (``software_artifactSize``).
 
 .. note::
 
@@ -114,8 +180,8 @@ Generating SPDX documents
 
       west spdx -d BUILD_DIR
 
-   This generates SPDX 2.3 tag-value documents by default. To generate SPDX 2.2
-   or 3.0 documents instead, pass ``--spdx-version``:
+   This generates SPDX 2.3 tag-value documents by default. To generate SPDX 2.2,
+   3.0 or 3.1 documents instead, pass ``--spdx-version``:
 
    .. code-block:: bash
 
@@ -148,9 +214,18 @@ JSON-LD format:
 
 For SPDX 3.0, every document declares conformance to the Core, Software and Simple Licensing
 profiles, and :file:`build.jsonld` additionally declares the :ref:`Build profile
-<west-spdx-build-profile>` that captures how the artifacts were produced.
+<west-spdx-build-profile>` that captures how the artifacts were produced. Element IDs are full
+IRIs under the namespace prefix (``-n``), so the documents of separate builds, such as the images
+of a :ref:`sysbuild <sysbuild>` build, can be combined into one graph as long as each build has its
+own prefix, which the default prefix guarantees. An element defined in one document and referenced
+from another, such as a source file of the ``zephyr`` document used by the build, is imported
+through an ``ExternalMap`` rather than copied.
 
-Every file in the bill-of-materials is scanned so that its hashes (SHA256, SHA1 and MD5) can be
+Every document names The Zephyr Project as its author, and the generating tool together with the
+Zephyr version it comes from (``Creator`` lines in SPDX 2.x, ``createdBy`` and ``createdUsing`` in
+SPDX 3).
+
+Every file in the bill-of-materials is scanned so that its hashes (SHA512, SHA256 and SHA1) can be
 recorded, together with its license and copyright.
 
 Both are resolved with the third-party :command:`reuse` tool from the REUSE group, so ``west spdx``
@@ -167,11 +242,71 @@ What is found is written out as ``LicenseInfoInFile``, ``LicenseConcluded`` and
    Copyright extraction uses heuristics that may not capture complete notice text, so
    ``FileCopyrightText`` content is best-effort. This aligns with SPDX specification recommendations.
 
+.. _west-spdx-package-id:
+
+Package identification
+----------------------
+
+Every package records where it came from, so that the SBOM can be matched against vulnerability
+databases:
+
+- a **supplier**, the owner of the repository the sources were checked out from: The Zephyr
+  Project for Zephyr and the modules hosted under ``zephyrproject-rtos``, the repository's
+  namespace otherwise.
+
+- a **PURL** (Package URL) built from the repository the sources were checked out from, pinned to
+  the release tag when the checked-out revision is tagged and to the revision itself otherwise. It
+  identifies the exact tree that was built, which for a fork is the fork's own repository.
+
+- a **CPE** (Common Platform Enumeration) name, which identifies the product and version rather
+  than the checkout, and so does not depend on which remote the sources came from.
+
+For Zephyr itself, the CPE is ``cpe:2.3:o:zephyrproject:zephyr:<version>:<update>:*:*:*:*:*:*``,
+built from the version reported by Zephyr's :zephyr_file:`VERSION` file. Any ``EXTRAVERSION``
+becomes the CPE ``update`` field, so a release candidate is recorded as
+``cpe:2.3:o:zephyrproject:zephyr:4.4.0:rc3:*:*:*:*:*:*`` and a final release as
+``cpe:2.3:o:zephyrproject:zephyr:4.4.0:-:*:*:*:*:*:*``. Both the ``zephyr`` source package and the
+Zephyr entry in ``modules-deps`` carry it.
+
+Modules are identified the same way, and can additionally declare curated references (for instance
+the upstream project's CPE, when the module is a fork) in their :file:`zephyr/module.yml`. See
+:ref:`modules <modules-vulnerability-monitoring>`.
+
+Each module, and Zephyr itself, appears as two packages:
+
+- ``<module>-sources``, in the ``zephyr`` document, lists the files of the checked-out tree that
+  went into the build.
+
+- ``<module>-deps``, in ``modules-deps``, carries no files and identifies the upstream module for
+  vulnerability tracking. One is emitted for every module of the west manifest, whether or not its
+  code is built.
+
+A ``VARIANT_OF`` relationship (``hasVariant`` in SPDX 3) ties the two together, and each package
+carries a comment stating its role.
+
+.. _west-spdx-blobs:
+
+Prebuilt libraries
+------------------
+
+Prebuilt libraries linked into the image, such as the :ref:`binary blobs <bin-blobs>` of a vendor
+HAL, are listed although no build target produces them. ``west spdx`` reads them from each
+target's link command, resolving ``-lNAME`` flags against the ``-L`` search directories as the
+linker does, attributes each library to the module it comes from, and links it to the target's
+output with a ``STATIC_LINK`` relationship (``hasStaticLink`` in SPDX 3).
+
+When the library is a blob declared in the module's :file:`zephyr/module.yml` and fetched with
+:ref:`west blobs <west-blobs>`, its file entry also records the blob's version and download URL,
+plus its description in SPDX 3. ``west spdx`` warns when the file's SHA256 differs from the one the
+module declares.
+
 Relationships
 -------------
 
 SPDX relationships are created to indicate dependencies between CMake build targets, build targets
 that are linked together, and source files that are compiled to generate the built library files.
+CMake utility targets, such as ``menuconfig`` or ``ram_report``, produce no software and are left
+out.
 
 The two specification families express build provenance differently:
 
@@ -180,7 +315,8 @@ The two specification families express build provenance differently:
 
 - In **SPDX 3.0**, that provenance is carried by the :ref:`Build profile <west-spdx-build-profile>`
   instead, using ``hasInput``/``hasOutput``/``usesTool`` relationships scoped to the ``build``
-  lifecycle.
+  lifecycle. Each build target's package also points at the artifact it produces, such as a
+  static library or the final image, with a ``hasDistributionArtifact`` relationship.
 
 .. _west-spdx-build-profile:
 
@@ -585,14 +721,14 @@ To install the Zephyr SDK, run:
 
 This command may run in interactive mode and prompt for SDK or
 toolchain selection. When specific toolchains are provided via
-``--toolchains``, the command runs non-interactively, which is
+``--gnu-toolchains``, the command runs non-interactively, which is
 recommended for automation.
 
-To install specific toolchains only, use the ``--toolchains`` option:
+To install specific toolchains only, use the ``--gnu-toolchains`` option:
 
 .. code-block:: console
 
-   west sdk install --toolchains arm-zephyr-eabi riscv64-zephyr-elf
+   west sdk install --gnu-toolchains arm-zephyr-eabi riscv64-zephyr-elf
 
 If you are unsure which toolchains you need, run ``west sdk list`` first
 to see the available options and avoid downloading unnecessary

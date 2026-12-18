@@ -16,13 +16,13 @@ config SAMPLE_FREQ
 	  Audio sample frequency in Hz. The selected frequency must be supported
 	  by the audio codec.
 
-config TOGGLE_ECHO_EFFECT_SW0
+config SAMPLE_TOGGLE_ECHO_EFFECT_SW0
 	bool "Toggle echo effect when pressing sw0"
 	depends on $(dt_alias_enabled,sw0)
 	select GPIO
 	default y
 
-config STOP_START_STREAMS_SW1
+config SAMPLE_STOP_START_STREAMS_SW1
 	bool "Start/stop I2S streams when pressing sw1"
 	depends on $(dt_alias_enabled,sw1)
 	select GPIO

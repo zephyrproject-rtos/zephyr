@@ -989,7 +989,7 @@ static const struct udc_api usbfsotg_api = {
 		     DEVICE_DT_INST_GET(n), 0)))
 
 #define USBFSOTG_DEVICE_DEFINE(n)						\
-	K_THREAD_STACK_DEFINE(usbfsotg_stack_##n,				\
+	K_KERNEL_STACK_DEFINE(usbfsotg_stack_##n,				\
 			      CONFIG_UDC_KINETIS_STACK_SIZE);			\
 										\
 	static void usbfsotg_thread_##n(void *dev, void *arg1, void *arg2)	\
@@ -1005,7 +1005,7 @@ static const struct udc_api usbfsotg_api = {
 										\
 		k_thread_create(&priv->thread_data,				\
 				usbfsotg_stack_##n,				\
-				K_THREAD_STACK_SIZEOF(usbfsotg_stack_##n),	\
+				K_KERNEL_STACK_SIZEOF(usbfsotg_stack_##n),	\
 				usbfsotg_thread_##n,				\
 				(void *)dev, NULL, NULL,			\
 				K_PRIO_COOP(CONFIG_UDC_KINETIS_THREAD_PRIORITY),\
@@ -1033,7 +1033,7 @@ static const struct udc_api usbfsotg_api = {
 	static struct udc_ep_config						\
 		ep_cfg_in_##n[DT_INST_PROP(n, num_bidir_endpoints)];		\
 										\
-	static struct usbfsotg_config priv_config_##n = {			\
+	static const struct usbfsotg_config priv_config_##n = {			\
 		.base = (USB_Type *)DT_INST_REG_ADDR(n),			\
 		.bdt = bdt_##n,							\
 		.irq_enable_func = udc_irq_enable_func##n,			\

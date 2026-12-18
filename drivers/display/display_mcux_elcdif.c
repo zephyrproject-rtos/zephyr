@@ -31,8 +31,12 @@ LOG_MODULE_REGISTER(display_mcux_elcdif, CONFIG_DISPLAY_LOG_LEVEL);
 /* Define the heap size. 512 bytes of padding are included for kernel heap structures */
 K_HEAP_DEFINE(display_heap, CONFIG_MCUX_ELCDIF_FB_NUM * CONFIG_MCUX_ELCDIF_FB_SIZE + 512);
 
-static const uint32_t supported_fmts =
-	PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_XRGB_8888 | PIXEL_FORMAT_RGB_888;
+static const pixel_format_t mcux_elcdif_supported_pixel_formats[] = {
+	PIXEL_FORMAT_RGB_565,
+	PIXEL_FORMAT_XRGB_8888,
+	PIXEL_FORMAT_RGB_888,
+	0,
+};
 
 struct mcux_elcdif_config {
 	LCDIF_Type *base;
@@ -57,7 +61,7 @@ struct mcux_elcdif_data {
 	const uint8_t *active_fb;
 	/* Pointers to driver allocated framebuffers */
 	uint8_t *fb[CONFIG_MCUX_ELCDIF_FB_NUM];
-	enum display_pixel_format pixel_format;
+	pixel_format_t pixel_format;
 	size_t pixel_bytes;
 	size_t fb_bytes;
 	elcdif_rgb_mode_config_t rgb_mode;
@@ -66,6 +70,8 @@ struct mcux_elcdif_data {
 	struct mcux_elcdif_cb_data cb;
 	/* Tracks index of next active driver framebuffer */
 	uint8_t next_idx;
+	/* The next framebuffer contains an unfinished partial update. */
+	bool draw_pending;
 #ifndef CONFIG_MCUX_ELCDIF_START_ON_INIT
 	bool running;
 #endif
@@ -85,6 +91,17 @@ static void mcux_elcdif_pxp_callback(const struct device *dma_dev, void *user_da
 }
 #endif /* CONFIG_MCUX_ELCDIF_PXP */
 
+static void mcux_elcdif_flush_rows(uint8_t *row, size_t row_bytes, size_t pitch_bytes,
+				   uint16_t height)
+{
+#ifdef CONFIG_HAS_MCUX_CACHE
+	if (height > 0U) {
+		DCACHE_CleanByRange((uint32_t)row,
+				    ((size_t)(height - 1U) * pitch_bytes) + row_bytes);
+	}
+#endif
+}
+
 static int mcux_elcdif_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			     const struct display_buffer_descriptor *desc, const void *buf)
 {
@@ -93,6 +110,7 @@ static int mcux_elcdif_write(const struct device *dev, const uint16_t x, const u
 	int h_idx;
 	const uint8_t *src;
 	uint8_t *dst;
+	uint8_t *row;
 	int ret = 0;
 	bool full_fb = false;
 
@@ -106,6 +124,7 @@ static int mcux_elcdif_write(const struct device *dev, const uint16_t x, const u
 		/* We can use the display buffer directly, no need to copy it */
 		LOG_DBG("Setting FB from %p->%p", (void *)dev_data->active_fb, (void *)buf);
 		dev_data->active_fb = buf;
+		dev_data->draw_pending = false;
 		full_fb = true;
 	} else if ((x == 0) && (y == 0) && (desc->width == config->rgb_mode.panelHeight) &&
 		   (desc->height == config->rgb_mode.panelWidth) && (desc->pitch == desc->width) &&
@@ -115,13 +134,15 @@ static int mcux_elcdif_write(const struct device *dev, const uint16_t x, const u
 		 */
 		LOG_DBG("Setting FB from %p->%p", (void *)dev_data->active_fb, (void *)buf);
 		dev_data->active_fb = buf;
+		dev_data->draw_pending = false;
 		full_fb = true;
 	} else {
 		/* We must use partial framebuffer copy */
 		if (CONFIG_MCUX_ELCDIF_FB_NUM == 0) {
 			LOG_ERR("Partial display refresh requires driver framebuffers");
 			return -ENOTSUP;
-		} else if (dev_data->active_fb != dev_data->fb[dev_data->next_idx]) {
+		} else if (!dev_data->draw_pending &&
+			   (dev_data->active_fb != dev_data->fb[dev_data->next_idx])) {
 			/*
 			 * We must copy the entire current framebuffer to new
 			 * buffer, since we will change the active buffer
@@ -130,16 +151,30 @@ static int mcux_elcdif_write(const struct device *dev, const uint16_t x, const u
 			src = dev_data->active_fb;
 			dst = dev_data->fb[dev_data->next_idx];
 			memcpy(dst, src, dev_data->fb_bytes);
+
+#ifdef CONFIG_HAS_MCUX_CACHE
+			DCACHE_CleanByRange((uint32_t)dst, dev_data->fb_bytes);
+#endif
 		}
 		/* Now, write the display update into active framebuffer */
 		src = buf;
-		dst = dev_data->fb[dev_data->next_idx];
-		dst += dev_data->pixel_bytes * (y * config->rgb_mode.panelWidth + x);
+		row = dev_data->fb[dev_data->next_idx];
+		row += dev_data->pixel_bytes * (y * config->rgb_mode.panelWidth + x);
+		dst = row;
 
 		for (h_idx = 0; h_idx < desc->height; h_idx++) {
 			memcpy(dst, src, dev_data->pixel_bytes * desc->width);
 			src += dev_data->pixel_bytes * desc->pitch;
 			dst += dev_data->pixel_bytes * config->rgb_mode.panelWidth;
+		}
+
+		mcux_elcdif_flush_rows(row, dev_data->pixel_bytes * desc->width,
+				       dev_data->pixel_bytes * config->rgb_mode.panelWidth,
+				       desc->height);
+
+		dev_data->draw_pending = desc->frame_incomplete;
+		if (dev_data->draw_pending) {
+			return 0;
 		}
 
 		LOG_DBG("Setting FB from %p->%p", (void *)dev_data->active_fb,
@@ -149,7 +184,9 @@ static int mcux_elcdif_write(const struct device *dev, const uint16_t x, const u
 	}
 
 #ifdef CONFIG_HAS_MCUX_CACHE
-	DCACHE_CleanByRange((uint32_t)dev_data->active_fb, dev_data->fb_bytes);
+	if (full_fb) {
+		DCACHE_CleanByRange((uint32_t)dev_data->active_fb, dev_data->fb_bytes);
+	}
 #endif
 
 #ifdef CONFIG_MCUX_ELCDIF_PXP
@@ -283,12 +320,20 @@ static int mcux_elcdif_display_blanking_on(const struct device *dev)
 }
 
 static int mcux_elcdif_set_pixel_format(const struct device *dev,
-					const enum display_pixel_format pixel_format)
+					const pixel_format_t pixel_format)
 {
 	struct mcux_elcdif_data *dev_data = dev->data;
 	const struct mcux_elcdif_config *config = dev->config;
+	bool supported = false;
 
-	if (!(pixel_format & supported_fmts)) {
+	for (int i = 0; mcux_elcdif_supported_pixel_formats[i] != 0; i++) {
+		if (mcux_elcdif_supported_pixel_formats[i] == pixel_format) {
+			supported = true;
+			break;
+		}
+	}
+
+	if (!supported) {
 		LOG_ERR("Unsupported pixel format");
 		return -ENOTSUP;
 	}
@@ -297,6 +342,7 @@ static int mcux_elcdif_set_pixel_format(const struct device *dev,
 	dev_data->pixel_bytes = DISPLAY_BITS_PER_PIXEL(pixel_format) / BITS_PER_BYTE;
 	dev_data->fb_bytes =
 		config->rgb_mode.panelWidth * config->rgb_mode.panelHeight * dev_data->pixel_bytes;
+	dev_data->draw_pending = false;
 
 	for (int i = 0; i < CONFIG_MCUX_ELCDIF_FB_NUM; i++) {
 		k_heap_free(&display_heap, dev_data->fb[i]);
@@ -340,7 +386,7 @@ static void mcux_elcdif_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = config->rgb_mode.panelWidth;
 	capabilities->y_resolution = config->rgb_mode.panelHeight;
-	capabilities->supported_pixel_formats = supported_fmts;
+	capabilities->supported_pixel_formats = mcux_elcdif_supported_pixel_formats;
 	capabilities->current_pixel_format = ((struct mcux_elcdif_data *)dev->data)->pixel_format;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 	capabilities->supported_events =
@@ -391,13 +437,8 @@ static int mcux_elcdif_unregister_event_cb(const struct device *dev, uint32_t re
 
 	k_sem_take(&dev_data->cb_sem, K_FOREVER);
 
-	if (reg_handle != 1U) {
-		LOG_ERR("Unregistration failed: invalid registration handle");
-		k_sem_give(&dev_data->cb_sem);
-		return -EINVAL;
-	}
 	if ((dev_data->cb.dev != dev) || (reg_handle != dev_data->cb.out_reg_handle)) {
-		LOG_ERR("Unregistration failed: device does not match");
+		LOG_ERR("Unregistration failed: not the owner, or already unregistered");
 		k_sem_give(&dev_data->cb_sem);
 		return -EPERM;
 	}
@@ -556,9 +597,9 @@ static DEVICE_API(display, mcux_elcdif_api) = {
 			   (.pxp = DEVICE_DT_GET(DT_INST_PHANDLE(id, nxp_pxp)),))};                \
 	static struct mcux_elcdif_data mcux_elcdif_data_##id = {                                   \
 		.next_idx = 0,                                                                     \
-		.pixel_format = DT_INST_PROP(id, pixel_format),                                    \
+		.pixel_format = PIX_FMT_DT_INST(id),                                               \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, &mcux_elcdif_init, NULL, &mcux_elcdif_data_##id,                 \
+	DEVICE_DT_INST_DEFINE(id, mcux_elcdif_init, NULL, &mcux_elcdif_data_##id,                  \
 			      &mcux_elcdif_config_##id, POST_KERNEL, CONFIG_DISPLAY_INIT_PRIORITY, \
 			      &mcux_elcdif_api);                                                   \
 	static void mcux_elcdif_config_func_##id(const struct device *dev)                         \

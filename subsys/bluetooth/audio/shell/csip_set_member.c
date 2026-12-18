@@ -75,7 +75,7 @@ static struct bt_csip_set_member_cb csip_set_member_cbs = {
 
 static int cmd_csip_set_member_register(const struct shell *sh, size_t argc, char **argv)
 {
-	int err;
+	int err = 0;
 	struct bt_csip_set_member_register_param param = {
 		.set_size = 2,
 		.rank = 1,
@@ -85,8 +85,9 @@ static int cmd_csip_set_member_register(const struct shell *sh, size_t argc, cha
 			  0x22, 0xfd, 0xa1, 0x21, 0x09, 0x7d, 0x7d, 0x45 },
 		.cb = &csip_set_member_cbs,
 	};
+	size_t argn = 1U;
 
-	for (size_t argn = 1U; argn < argc; argn++) {
+	while (argn < argc) {
 		const char *arg = argv[argn];
 		if (strcmp(arg, "size") == 0) {
 			unsigned long set_size;
@@ -158,6 +159,8 @@ static int cmd_csip_set_member_register(const struct shell *sh, size_t argc, cha
 			shell_help(sh);
 			return SHELL_CMD_HELP_PRINTED;
 		}
+
+		argn++;
 	}
 
 	err = bt_csip_set_member_register(&param, &svc_inst);
@@ -302,6 +305,11 @@ static int cmd_csip_set_member_lock(const struct shell *sh, size_t argc, char *a
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 
+	if (svc_inst == NULL) {
+		shell_error(sh, "CSIP set member not registered");
+		return -ENOEXEC;
+	}
+
 	err = bt_csip_set_member_lock(svc_inst, true, false);
 	if (err != 0) {
 		shell_error(sh, "Failed to set lock: %d", err);
@@ -326,6 +334,11 @@ static int cmd_csip_set_member_release(const struct shell *sh, size_t argc,
 			shell_error(sh, "Unknown parameter: %s", argv[1]);
 			return -ENOEXEC;
 		}
+	}
+
+	if (svc_inst == NULL) {
+		shell_error(sh, "CSIP set member not registered");
+		return -ENOEXEC;
 	}
 
 	err = bt_csip_set_member_lock(svc_inst, false, force);
@@ -363,9 +376,11 @@ static int cmd_csip_set_member_sirk_rsp(const struct shell *sh, size_t argc, cha
 
 static int cmd_csip_set_member(const struct shell *sh, size_t argc, char **argv)
 {
-	ARG_UNUSED(argc);
-
-	shell_error(sh, "%s unknown parameter: %s", argv[0], argv[1]);
+	if (argc > 1) {
+		shell_error(sh, "%s unknown parameter: %s", argv[0], argv[1]);
+	} else {
+		shell_error(sh, "%s Missing subcommand", argv[0]);
+	}
 
 	return -ENOEXEC;
 }

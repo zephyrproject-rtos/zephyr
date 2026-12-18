@@ -4,11 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#ifdef CONFIG_DT_HAS_SWERV_PIC_ENABLED
-#define DT_DRV_COMPAT swerv_pic
-#else
 #define DT_DRV_COMPAT cdns_swerv_pic
-#endif
 
 /**
  * @brief SweRV PIC driver
@@ -25,6 +21,12 @@
 #define SWERV_PIC_MAX_NUM	CONFIG_NUM_IRQS
 #define SWERV_PIC_MAX_ID	(SWERV_PIC_MAX_NUM + CONFIG_SWERV_PIC_MAX_GENERIC_IRQ)
 #define SWERV_PIC_MAX_PRIO		16
+
+#if defined(CONFIG_64BIT)
+#define SWERV_PIC_MEIHAP_ID_SHIFT	3U
+#else
+#define SWERV_PIC_MEIHAP_ID_SHIFT	2U
+#endif
 
 #define SWERV_PIC_mpiccfg		0x3000
 #define SWERV_PIC_meipl(s)		(0x0 + (s)*4)
@@ -123,27 +125,28 @@ int swerv_pic_get_irq(void)
 
 static void swerv_pic_irq_handler(const void *arg)
 {
-	uint32_t tmp;
+	uintptr_t tmp;
 	uint32_t irq;
-	const struct _isr_table_entry *ite;
+	struct _isr_table_entry ite;
 
 	/* trigger the capture of the interrupt source ID */
 	__asm__ swerv_pic_writecsr(meicpct, 0);
 
 	__asm__ swerv_pic_readcsr(meihap, tmp);
-	irq = (tmp >> 2) & 0xff;
+	irq = (tmp >> SWERV_PIC_MEIHAP_ID_SHIFT) & 0xffU;
 
 	save_irq = irq;
 
-	if (irq == 0U || irq >= 64) {
+	/* irq is masked to 0xff above; 0 is the sentinel, so 1-255 are all valid sources. */
+	if (irq == 0U || irq >= 256U) {
 		z_irq_spurious(NULL);
 	}
 	irq += CONFIG_SWERV_PIC_MAX_GENERIC_IRQ;
 
-	/* Call the corresponding IRQ handler in _sw_isr_table */
-	ite = (const struct _isr_table_entry *)&_sw_isr_table[irq];
-	if (ite->isr) {
-		ite->isr(ite->arg);
+	/* Call the corresponding IRQ handler in the software ISR table */
+	z_sw_isr_table_lookup(irq, &ite);
+	if (ite.isr != NULL) {
+		ite.isr(ite.arg);
 	}
 
 	swerv_pic_write(SWERV_PIC_meigwclr(irq), 0);

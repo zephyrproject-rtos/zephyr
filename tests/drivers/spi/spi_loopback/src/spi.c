@@ -43,6 +43,16 @@ static struct spi_dt_spec spi_slow = SPI_DT_SPEC_GET(SPI_SLOW_DEV, SPI_OP(FRAME_
 
 static struct spi_dt_spec *loopback_specs[2] = {&spi_slow, &spi_fast};
 static char *spec_names[2] = {"SLOW", "FAST"};
+
+/*
+ * Frames clocked without transmit data carry the overrun character of the controller, or 0 when
+ * the controller does not declare one.
+ */
+#define SPI_LOOPBACK_OVERRUN(dev)                                                                  \
+	((SPI_SDO_OVERRUN_DT(DT_BUS(dev)) == SPI_SDO_OVERRUN_UNKNOWN)                              \
+		 ? 0U                                                                              \
+		 : (uint8_t)SPI_SDO_OVERRUN_DT(DT_BUS(dev)))
+
 static int spec_idx;
 
 /* Driver may need to reconfigure due to different spi config for the
@@ -312,6 +322,19 @@ static void spi_loopback_compare_bufs(const uint8_t *buf1, const uint8_t *buf2, 
 	}
 }
 
+/* compare frames clocked without transmit data with the overrun character */
+static void spi_loopback_compare_overrun(const uint8_t *buf, size_t size)
+{
+	/* Same order as loopback_specs */
+	static const uint8_t loopback_overrun[2] = {SPI_LOOPBACK_OVERRUN(SPI_SLOW_DEV),
+						    SPI_LOOPBACK_OVERRUN(SPI_FAST_DEV)};
+	uint8_t expected[BUF_SIZE];
+
+	zassert_true(size <= sizeof(expected));
+	(void)memset(expected, loopback_overrun[spec_idx], size);
+	spi_loopback_compare_bufs(expected, buf, size, buffer_print_tx, buffer_print_rx);
+}
+
 /*
  **************
  * Test cases *
@@ -491,7 +514,6 @@ ZTEST(spi_loopback, test_spi_complete_loop_mode_3)
 ZTEST(spi_loopback, test_spi_null_tx_buf)
 {
 	struct spi_dt_spec *spec = loopback_specs[spec_idx];
-	static const uint8_t expected_nop_return_buf[BUF_SIZE] = { 0 };
 	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 1,
 							      NULL, BUF_SIZE);
 	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1,
@@ -501,8 +523,7 @@ ZTEST(spi_loopback, test_spi_null_tx_buf)
 
 	spi_loopback_transceive(spec, &tx, &rx, 2);
 
-	spi_loopback_compare_bufs(expected_nop_return_buf, buffer_rx, BUF_SIZE,
-				  buffer_print_rx, buffer_print_rx);
+	spi_loopback_compare_overrun(buffer_rx, BUF_SIZE);
 }
 
 ZTEST(spi_loopback, test_spi_rx_half_start)
@@ -595,10 +616,7 @@ ZTEST(spi_loopback, test_spi_rx_bigger_than_tx)
 	spi_loopback_compare_bufs(buffer_tx, buffer_rx, tx_buf_size,
 				  buffer_print_tx, buffer_print_rx);
 
-	static const uint8_t all_zeroes_buf[BUF_SIZE] = {0};
-
-	spi_loopback_compare_bufs(all_zeroes_buf, buffer_rx + tx_buf_size, BUF_SIZE - tx_buf_size,
-				  buffer_print_tx, buffer_print_rx);
+	spi_loopback_compare_overrun(buffer_rx + tx_buf_size, BUF_SIZE - tx_buf_size);
 }
 
 /* test transferring different buffers on the same dma channels */
@@ -619,7 +637,6 @@ ZTEST(spi_loopback, test_spi_complete_large_transfers)
 ZTEST(spi_loopback, test_spi_null_tx_buf_set)
 {
 	struct spi_dt_spec *spec = loopback_specs[spec_idx];
-	static const uint8_t expected_nop_return_buf[BUF_SIZE] = { 0 };
 	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1,
 							      buffer_rx, BUF_SIZE);
 
@@ -627,8 +644,7 @@ ZTEST(spi_loopback, test_spi_null_tx_buf_set)
 
 	spi_loopback_transceive(spec, NULL, &rx, 2);
 
-	spi_loopback_compare_bufs(expected_nop_return_buf, buffer_rx, BUF_SIZE,
-				  buffer_print_rx, buffer_print_rx);
+	spi_loopback_compare_overrun(buffer_rx, BUF_SIZE);
 }
 
 ZTEST(spi_loopback, test_spi_null_rx_buf_set)
@@ -701,9 +717,7 @@ ZTEST(spi_loopback, test_spi_same_buf_cmd)
 	spi_loopback_compare_bufs(tx_data, buffer_rx, 1,
 				  buffer_print_tx, buffer_print_rx);
 
-	static const char zeros[BUF_SIZE - 1] = {0};
-
-	zassert_ok(memcmp(buffer_rx+1, zeros, BUF_SIZE - 1));
+	spi_loopback_compare_overrun(buffer_rx + 1, BUF_SIZE - 1);
 }
 
 
@@ -935,6 +949,18 @@ ZTEST(spi_loopback, test_spi_deinit)
 	zassert_ok(device_init(dev));
 }
 
+/* A transfer that fits in the TX FIFO, so its TX DMA can complete before the bus starts */
+ZTEST(spi_loopback, test_spi_transceive_short)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 1, buffer_tx, 2);
+	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1, buffer_rx, 2);
+
+	memset(buffer_rx, 0, BUF_SIZE);
+	spi_loopback_transceive(spec, &tx, &rx, 2);
+	spi_loopback_compare_bufs(buffer_tx, buffer_rx, 2, buffer_print_tx, buffer_print_rx);
+}
+
 #if (CONFIG_SPI_ASYNC)
 static struct k_poll_signal async_sig = K_POLL_SIGNAL_INITIALIZER(async_sig);
 static struct k_poll_event async_evt =
@@ -987,17 +1013,18 @@ ZTEST(spi_loopback, test_spi_async_call)
 	memset(large_buffer_rx, 0, sizeof(large_buffer_rx));
 
 	zassert_ok(pm_device_runtime_get(spec->bus));
-	k_sem_give(&start_async);
 
 	int ret = spi_transceive_signal(spec->bus, &spec->config, &tx, &rx, &async_sig);
 
-	if (ret == -ENOTSUP) {
+	if (ret == -ENOTSUP || ret == -ENOSYS) {
 		TC_PRINT("Skipping ASYNC test");
 		pm_device_runtime_put(spec->bus);
+		ztest_test_skip();
 		return;
 	}
 
 	zassert_false(ret, "SPI transceive failed, code %d", ret);
+	k_sem_give(&start_async);
 
 	k_sem_take(&caller, K_FOREVER);
 	pm_device_runtime_put(spec->bus);
@@ -1034,7 +1061,7 @@ ZTEST(spi_loopback, test_spi_transceive_cb)
 	zassert_ok(pm_device_runtime_get(spec->bus));
 	int ret = spi_transceive_cb(spec->bus, &spec->config, &tx, &rx, spi_async_cb, &cb_sem);
 
-	if (ret == -ENOTSUP) {
+	if (ret == -ENOTSUP || ret == -ENOSYS) {
 		TC_PRINT("spi_transceive_cb not supported, skipping\n");
 		zassert_ok(pm_device_runtime_put(spec->bus));
 		ztest_test_skip();
@@ -1051,6 +1078,68 @@ ZTEST(spi_loopback, test_spi_transceive_cb)
 	/* Verify loopback data */
 	spi_loopback_compare_bufs(buffer_tx, buffer_rx, BUF_SIZE, buffer_print_tx, buffer_print_rx);
 }
+
+/* A transfer that fits in the TX FIFO, so its TX DMA can complete before the bus starts */
+ZTEST(spi_loopback, test_spi_transceive_cb_short)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	static K_SEM_DEFINE(short_cb_sem, 0, 1);
+
+	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 1, buffer_tx, 2);
+	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1, buffer_rx, 2);
+
+	memset(buffer_rx, 0, BUF_SIZE);
+
+	zassert_ok(pm_device_runtime_get(spec->bus));
+	int ret = spi_transceive_cb(spec->bus, &spec->config, &tx, &rx, spi_async_cb,
+				    &short_cb_sem);
+
+	if (ret == -ENOTSUP || ret == -ENOSYS) {
+		zassert_ok(pm_device_runtime_put(spec->bus));
+		ztest_test_skip();
+		return;
+	}
+	zassert_ok(ret, "SPI transceive_cb failed, code %d", ret);
+	zassert_ok(k_sem_take(&short_cb_sem, K_MSEC(2000)), "SPI transceive_cb timeout");
+	zassert_ok(pm_device_runtime_put(spec->bus));
+	spi_loopback_compare_bufs(buffer_tx, buffer_rx, 2, buffer_print_tx, buffer_print_rx);
+}
+
+#if defined(CONFIG_SPI_LOOPBACK_TEST_BUSY_DEINIT)
+/* Exercise device_deinit() against a transfer that is still in flight. A single
+ * large buffer is big enough that the driver runs it through the DMA channels
+ * instead of the FIFO, so device_deinit() hits the DMA channel-state busy check
+ * and rejects the teardown with -EBUSY. Only drivers that implement that busy
+ * guard enable this case (CONFIG_SPI_LOOPBACK_TEST_BUSY_DEINIT).
+ */
+ZTEST(spi_loopback, test_spi_deinit_busy)
+{
+	struct spi_dt_spec *spec = loopback_specs[spec_idx];
+	const struct device *dev = spec->bus;
+	const struct spi_buf_set tx = spi_loopback_setup_xfer(tx_bufs_pool, 1,
+							      large_buffer_tx, BUF3_SIZE);
+	const struct spi_buf_set rx = spi_loopback_setup_xfer(rx_bufs_pool, 1,
+							      large_buffer_rx, BUF3_SIZE);
+
+	memset(large_buffer_rx, 0, sizeof(large_buffer_rx));
+
+	k_sem_give(&start_async);
+
+	zassert_ok(spi_transceive_signal(spec->bus, &spec->config, &tx, &rx, &async_sig),
+		   "SPI transceive failed");
+
+	/* The transfer is in flight, so the driver must reject de-initialization. */
+	zassert_equal(device_deinit(dev), -EBUSY, "deinit did not reject busy device");
+
+	/* Once the transfer unwinds the device is idle and must de-initialize and
+	 * re-initialize cleanly.
+	 */
+	k_sem_take(&caller, K_FOREVER);
+	zassert_false(result, "SPI async transceive failed, result %d", result);
+	zassert_ok(device_deinit(dev));
+	zassert_ok(device_init(dev));
+}
+#endif /* CONFIG_SPI_LOOPBACK_TEST_BUSY_DEINIT */
 #endif
 
 ZTEST(spi_extra_api_features, test_spi_lock_release)

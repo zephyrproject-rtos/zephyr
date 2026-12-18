@@ -33,9 +33,9 @@
 #include "lll_conn_iso.h"
 #include "lll_sync.h"
 #include "lll_sync_iso.h"
-#include "lll/lll_adv_types.h"
+#include "lll_adv_types.h"
 #include "lll_adv.h"
-#include "lll/lll_adv_pdu.h"
+#include "lll_adv_pdu.h"
 
 #include "ll_sw/ull_tx_queue.h"
 
@@ -47,6 +47,7 @@
 #include "ull_sync_types.h"
 #include "ull_adv_types.h"
 #include "ull_adv_internal.h"
+#include "ull_filter.h"
 
 #include "ull_internal.h"
 #include "ull_scan_internal.h"
@@ -138,6 +139,35 @@ int ull_scan_aux_reset(void)
 	return 0;
 }
 
+bool ull_scan_aux_lll_ext_hdr_is_complete(const struct pdu_adv *pdu)
+{
+	const struct pdu_adv_com_ext_adv *com_hdr = &pdu->adv_ext_ind;
+	const struct pdu_adv_ext_hdr *hdr = &com_hdr->ext_hdr;
+	uint8_t len;
+
+	if (pdu->len < (PDU_AC_EXT_HEADER_SIZE_MIN + com_hdr->ext_hdr_len)) {
+		return false;
+	}
+
+	if (com_hdr->ext_hdr_len == 0U) {
+		return true;
+	}
+
+	len = sizeof(*hdr);
+	len += (hdr->adv_addr != 0U) ? ADVA_SIZE : 0U;
+	len += (hdr->tgt_addr != 0U) ? TARGETA_SIZE : 0U;
+	len += (hdr->cte_info != 0U) ? CTEINFO_SIZE : 0U;
+	len += (hdr->adi != 0U) ? sizeof(struct pdu_adv_adi) : 0U;
+	len += (hdr->aux_ptr != 0U) ? sizeof(struct pdu_adv_aux_ptr) : 0U;
+	len += (hdr->sync_info != 0U) ? sizeof(struct pdu_adv_sync_info) : 0U;
+	len += (hdr->tx_pwr != 0U) ? TXPOWER_SIZE : 0U;
+
+	return com_hdr->ext_hdr_len >= len;
+}
+
+bool ull_scan_aux_ext_hdr_is_complete(const struct pdu_adv *pdu)
+	ALIAS_OF(ull_scan_aux_lll_ext_hdr_is_complete);
+
 static void rx_release_put(struct node_rx_pdu *rx)
 {
 	rx->hdr.type = NODE_RX_TYPE_RELEASE;
@@ -165,6 +195,23 @@ static inline struct ll_sync_iso_set *
 #endif /* !CONFIG_BT_CTLR_SYNC_ISO */
 }
 #endif /* CONFIG_BT_CTLR_SYNC_PERIODIC */
+
+static void anon_allow_set(struct node_rx_ftr *ftr, const struct ll_scan_set *scan)
+{
+#if defined(CONFIG_BT_CTLR_FILTER_ACCEPT_LIST)
+	/* Whether the scanner filter policy lets anonymous advertising be
+	 * reported is recorded now, as the scan parameters and the Filter
+	 * Accept List can change before the report is generated. A policy that
+	 * uses the list needs its anonymous entry.
+	 */
+	ftr->anon_allow = (scan != NULL) &&
+			  (((scan->lll.filter_policy & SCAN_FP_FILTER) == 0U) ||
+			   ull_filter_ull_fal_anon_listed());
+#else
+	ARG_UNUSED(ftr);
+	ARG_UNUSED(scan);
+#endif /* CONFIG_BT_CTLR_FILTER_ACCEPT_LIST */
+}
 
 #if !defined(CONFIG_BT_CTLR_SCAN_AUX_USE_CHAINS)
 void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
@@ -417,6 +464,8 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 
 	ftr->aux_sched = 0U;
 
+	anon_allow_set(ftr, scan);
+
 	pdu = (void *)rx->pdu;
 	p = (void *)&pdu->adv_ext_ind;
 	if (!pdu->len || !p->ext_hdr_len) {
@@ -437,6 +486,34 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 			ftr->aux_data_len = aux->data_len;
 		} else {
 			ftr->aux_data_len = data_len;
+		}
+
+		goto ull_scan_aux_rx_flush;
+	}
+
+	/* The fields of an incomplete extended header can lie beyond the PDU:
+	 * walk none of them, schedule nothing and take no data from it.
+	 */
+	if (!ull_scan_aux_ext_hdr_is_complete(pdu)) {
+		if (IS_ENABLED(CONFIG_BT_CTLR_SYNC_PERIODIC) && sync_lll) {
+			struct ll_sync_set *sync_set;
+
+			sync_set = HDR_LLL2ULL(sync_lll);
+			ftr->aux_data_len = sync_set->data_len;
+			sync_set->data_len = 0U;
+		} else if (aux) {
+			ftr->aux_data_len = aux->data_len;
+		} else {
+			ftr->aux_data_len = 0U;
+		}
+
+		if (is_scan_req) {
+			LL_ASSERT_DBG(aux && aux->rx_last);
+
+			aux->rx_last->rx_ftr.extra = rx;
+			aux->rx_last = rx;
+
+			return;
 		}
 
 		goto ull_scan_aux_rx_flush;
@@ -645,7 +722,6 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 
 	/* Calculate the aux offset from start of the scan window */
 	aux_offset_us += ftr->radio_end_us;
-	aux_offset_us -= pdu_us;
 	aux_offset_us -= EVENT_TICKER_RES_MARGIN_US;
 	aux_offset_us -= EVENT_JITTER_US;
 	aux_offset_us -= ready_delay_us;
@@ -660,19 +736,18 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 		uint32_t ticks_now;
 		uint32_t diff;
 
-		/* CPU execution overhead to setup the radio for reception plus the
-		 * minimum prepare tick offset. And allow one additional event in
-		 * between as overhead (say, an advertising event in between got closed
-		 * when reception for auxiliary PDU is being setup).
+		/* CPU execution overhead to setup the radio for reception. And
+		 * allow one additional event in between as overhead (say, an
+		 * advertising event in between got closed when reception for
+		 * auxiliary PDU is being setup).
 		 */
-		overhead_us = (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US +
-			       HAL_TICKER_TICKS_TO_US(HAL_TICKER_CNTR_CMP_OFFSET_MIN)) << 1;
+		overhead_us = (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US) << 1;
 
 		ticks_now = ticker_ticks_now_get();
-		ticks_at_expire = ftr->ticks_anchor + ticks_aux_offset -
-				  HAL_TICKER_US_TO_TICKS(overhead_us);
-		diff = ticker_ticks_diff_get(ticks_now, ticks_at_expire);
-		if ((diff & BIT(HAL_TICKER_CNTR_MSBIT)) == 0U) {
+		ticks_at_expire = ftr->ticks_anchor + ticks_aux_offset;
+		diff = ticker_ticks_diff_get(ticks_at_expire, ticks_now);
+		if (((diff & BIT(HAL_TICKER_CNTR_MSBIT)) != 0U) ||
+		    (diff < HAL_TICKER_US_TO_TICKS(overhead_us))) {
 			goto ull_scan_aux_rx_flush;
 		}
 	}
@@ -883,8 +958,13 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 		aux->rx_head = rx;
 	}
 
+	/* Initialize the window size for the Auxiliary PDU reception. */
+	lll_aux->window_size_us = window_size_us;
+	lll_aux->window_size_us += ((EVENT_TICKER_RES_MARGIN_US + EVENT_JITTER_US +
+				     window_widening_us) << 1);
+
 	aux->ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(
-		EVENT_OVERHEAD_START_US + ready_delay_us +
+		EVENT_OVERHEAD_START_US + ready_delay_us + lll_aux->window_size_us +
 		PDU_AC_MAX_US(PDU_AC_EXT_PAYLOAD_RX_SIZE, lll_aux->phy) +
 		EVENT_OVERHEAD_END_US);
 
@@ -895,11 +975,6 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 		ticks_slot_overhead = 0U;
 	}
 	ticks_slot_offset += HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US);
-
-	/* Initialize the window size for the Auxiliary PDU reception. */
-	lll_aux->window_size_us = window_size_us;
-	lll_aux->window_size_us += ((EVENT_TICKER_RES_MARGIN_US + EVENT_JITTER_US +
-				     window_widening_us) << 1);
 
 #if (CONFIG_BT_CTLR_ULL_HIGH_PRIO == CONFIG_BT_CTLR_ULL_LOW_PRIO)
 	/* disable ticker job, in order to chain yield and start to reduce
@@ -1313,6 +1388,35 @@ int ull_scan_aux_stop(struct ll_scan_aux_set *aux)
 	ret = mayfly_enqueue(TICKER_USER_ID_THREAD, TICKER_USER_ID_ULL_HIGH,
 			     0, &mfy);
 	LL_ASSERT_ERR(!ret);
+
+	return 0;
+}
+
+int ull_scan_aux_stop_by_parent(const void *parent)
+{
+	LL_ASSERT_DBG(parent != NULL);
+
+	for (uint8_t handle = 0U; handle < CONFIG_BT_CTLR_SCAN_AUX_SET; handle++) {
+		struct ll_scan_aux_set *aux = &ll_scan_aux_pool[handle];
+		void *aux_parent;
+		int err;
+
+		if (aux->parent != parent) {
+			continue;
+		}
+
+		err = ull_scan_aux_stop(aux);
+		if (err != 0 && err != -EALREADY) {
+			return err;
+		}
+
+		/* Use a local variable to assert on auxiliary context's release.
+		 * Under race condition a released aux context can be allocated for
+		 * reception of chain PDU of a periodic sync role.
+		 */
+		aux_parent = aux->parent;
+		LL_ASSERT_DBG(!aux_parent || (aux_parent != parent));
+	}
 
 	return 0;
 }
@@ -1828,6 +1932,8 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 
 	ftr->aux_sched = 0U;
 
+	anon_allow_set(ftr, scan);
+
 	if (chain) {
 		chain->aux_sched = 0U;
 
@@ -1854,6 +1960,28 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 			ftr->aux_data_len = chain->data_len;
 		} else {
 			ftr->aux_data_len = data_len;
+		}
+
+		goto ull_scan_aux_rx_flush;
+	}
+
+	/* The fields of an incomplete extended header can lie beyond the PDU:
+	 * walk none of them, schedule nothing and take no data from it.
+	 */
+	if (!ull_scan_aux_ext_hdr_is_complete(pdu)) {
+		if (chain) {
+			ftr->aux_data_len = chain->data_len;
+		} else {
+			ftr->aux_data_len = 0U;
+		}
+
+		if (is_scan_req) {
+			LL_ASSERT_DBG(chain && chain->rx_last);
+
+			chain->rx_last->rx_ftr.extra = rx;
+			chain->rx_last = rx;
+
+			return;
 		}
 
 		goto ull_scan_aux_rx_flush;
@@ -2057,7 +2185,6 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 
 	/* Calculate the aux offset from start of the scan window */
 	aux_offset_us += ftr->radio_end_us;
-	aux_offset_us -= pdu_us;
 	aux_offset_us -= EVENT_TICKER_RES_MARGIN_US;
 	aux_offset_us -= EVENT_JITTER_US;
 	aux_offset_us -= ready_delay_us;
@@ -2076,13 +2203,12 @@ void ull_scan_aux_setup(memq_link_t *link, struct node_rx_pdu *rx)
 		/* CPU execution overhead to setup the radio for reception */
 		overhead_us = EVENT_OVERHEAD_START_US;
 #else /* !CONFIG_BT_TICKER_SLOT_AGNOSTIC */
-		/* CPU execution overhead to setup the radio for reception plus the
-		 * minimum prepare tick offset. And allow one additional event in
-		 * between as overhead (say, an advertising event in between got closed
-		 * when reception for auxiliary PDU is being setup).
+		/* CPU execution overhead to setup the radio for reception. And
+		 * allow one additional event in between as overhead (say, an
+		 * advertising event in between got closed when reception for
+		 * auxiliary PDU is being setup).
 		 */
-		overhead_us = (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US +
-			       HAL_TICKER_TICKS_TO_US(HAL_TICKER_CNTR_CMP_OFFSET_MIN)) << 1;
+		overhead_us = (EVENT_OVERHEAD_END_US + EVENT_OVERHEAD_START_US) << 1;
 #endif /* !CONFIG_BT_TICKER_SLOT_AGNOSTIC */
 
 		ticks_now = ticker_ticks_now_get();
@@ -2535,7 +2661,7 @@ static void scan_aux_stop_all_chains_for_parent(void *parent)
 
 				/* Call lll_disable */
 				disabling = true;
-				mfy.param = &curr->lll;
+				mfy.param = &chain->lll;
 				ret = mayfly_enqueue(TICKER_USER_ID_ULL_HIGH, TICKER_USER_ID_LLL, 0,
 				     &mfy);
 				LL_ASSERT_ERR(!ret);
@@ -2787,7 +2913,7 @@ static void chain_start_ticker(struct ll_scan_aux_chain *chain, bool replace)
 	ready_delay_us = lll_radio_rx_ready_delay_get(chain->lll.phy, PHY_FLAGS_S8);
 
 	scan_aux_set.ull.ticks_slot = HAL_TICKER_US_TO_TICKS_CEIL(
-		EVENT_OVERHEAD_START_US + ready_delay_us +
+		EVENT_OVERHEAD_START_US + ready_delay_us + chain->lll.window_size_us +
 		PDU_AC_MAX_US(PDU_AC_EXT_PAYLOAD_RX_SIZE, chain->lll.phy) +
 		EVENT_OVERHEAD_END_US);
 

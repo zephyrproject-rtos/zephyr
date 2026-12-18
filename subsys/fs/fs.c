@@ -18,6 +18,9 @@
 #include <zephyr/sys/minmax.h>
 
 #include <zephyr/logging/log.h>
+
+#include "fs_internal.h"
+
 LOG_MODULE_REGISTER(fs, CONFIG_FS_LOG_LEVEL);
 
 /* list of mounted file systems */
@@ -78,8 +81,7 @@ static const struct fs_file_system_t *fs_type_get(int type)
 	return (ep != NULL) ? ep->fstp : NULL;
 }
 
-static int fs_get_mnt_point(struct fs_mount_t **mnt_pntp,
-			    const char *name, size_t *match_len)
+int fs_get_mnt_point(struct fs_mount_t **mnt_pntp, const char *name, size_t *match_len)
 {
 	struct fs_mount_t *mnt_p = NULL, *itr;
 	size_t longest_match = 0;
@@ -183,7 +185,10 @@ int fs_open(struct fs_file_t *zfp, const char *file_name, fs_mode_t flags)
 	zfp->mp = mp;
 	rc = mp->fs->open(zfp, file_name, flags);
 	if (rc < 0) {
-		LOG_ERR("file open error (%d)", rc);
+		/* A file that doesn't exist is a valid open response, as for fs_stat() */
+		if (rc != -ENOENT) {
+			LOG_ERR("file open error (%d)", rc);
+		}
 		zfp->mp = NULL;
 		return rc;
 	}
@@ -365,6 +370,7 @@ int fs_opendir(struct fs_dir_t *zdp, const char *abs_path)
 {
 	struct fs_mount_t *mp;
 	int rc = -EINVAL;
+	size_t match_len = 0;
 
 	if ((abs_path == NULL) || (abs_path[0] != '/')) {
 		LOG_ERR("invalid directory name!!");
@@ -376,8 +382,11 @@ int fs_opendir(struct fs_dir_t *zdp, const char *abs_path)
 	}
 
 
-	if (strcmp(abs_path, "/") == 0) {
-		/* Open VFS root dir, marked by zdp->mp == NULL */
+	if ((strcmp(abs_path, "/") == 0) &&
+	    ((fs_get_mnt_point(&mp, abs_path, &match_len) < 0) || (match_len != 1))) {
+		/* Nothing is mounted at the root itself: open the virtual VFS
+		 * root dir that lists mount points, marked by zdp->mp == NULL
+		 */
 		k_mutex_lock(&mutex, K_FOREVER);
 
 		zdp->mp = NULL;
@@ -664,6 +673,40 @@ int fs_stat(const char *abs_path, struct fs_dirent *entry)
 	return rc;
 }
 
+#if defined(CONFIG_FILE_SYSTEM_GETATTR)
+int fs_getattr(const char *abs_path, struct fs_attr *attr)
+{
+	struct fs_mount_t *mp;
+	int rc;
+	size_t mp_len;
+
+	if ((abs_path == NULL) || (abs_path[0] != '/') || (attr == NULL)) {
+		LOG_ERR("invalid file or dir name!!");
+		return -EINVAL;
+	}
+
+	rc = fs_get_mnt_point(&mp, abs_path, &mp_len);
+	if (rc < 0) {
+		LOG_ERR("mount point not found!!");
+		return rc;
+	}
+
+	CHECKIF(mp->fs->getattr == NULL) {
+		return -ENOTSUP;
+	}
+
+	memset(attr, 0, sizeof(*attr));
+
+	rc = mp->fs->getattr(mp, abs_path, attr);
+	if (rc < 0) {
+		LOG_ERR("failed to get file or dir attributes (%d)", rc);
+		return rc;
+	}
+
+	return 0;
+}
+#endif /* CONFIG_FILE_SYSTEM_GETATTR */
+
 int fs_statvfs(const char *abs_path, struct fs_statvfs *stat)
 {
 	struct fs_mount_t *mp;
@@ -809,15 +852,22 @@ int fs_mount(struct fs_mount_t *mp)
 	/* Check if mount point already exists */
 	SYS_DLIST_FOR_EACH_NODE(&fs_mnt_list, node) {
 		itr = CONTAINER_OF(node, struct fs_mount_t, node);
-		/* continue if length does not match */
-		if (len != itr->mountp_len) {
-			continue;
-		}
 
-		CHECKIF(mp->fs_data == itr->fs_data) {
+		/* A file system's private state may only be owned by a single
+		 * mount point, no matter how the mount point strings compare,
+		 * fs_data may still be NULL here for file systems that
+		 * allocate their state while mounting, such as ext2, and NULL
+		 * must not be treated as a collision.
+		 */
+		if ((mp->fs_data != NULL) && (mp->fs_data == itr->fs_data)) {
 			LOG_ERR("file system already mounted!!");
 			rc = -EBUSY;
 			goto mount_err;
+		}
+
+		/* continue if length does not match */
+		if (len != itr->mountp_len) {
+			continue;
 		}
 
 		if (strncmp(mp->mnt_point, itr->mnt_point, len) == 0) {

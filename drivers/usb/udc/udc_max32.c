@@ -142,6 +142,7 @@ static void udc_event_xfer_in(const struct device *dev, struct udc_ep_config *ep
 
 	ret = MXC_USB_WriteEndpoint(ep_request);
 	if (ret != 0) {
+		buf = udc_buf_get(ep_cfg);
 		udc_ep_set_busy(ep_cfg, false);
 		LOG_ERR("Failed to start IN transfer: ep 0x%02x error: %x", ep_cfg->addr, ret);
 		udc_submit_ep_event(dev, buf, -ECONNREFUSED);
@@ -202,6 +203,7 @@ static void udc_event_xfer_out(const struct device *dev, struct udc_ep_config *e
 	udc_ep_set_busy(ep_cfg, true);
 	ret = MXC_USB_ReadEndpoint(ep_request);
 	if (ret != 0) {
+		buf = udc_buf_get(ep_cfg);
 		udc_ep_set_busy(ep_cfg, false);
 		LOG_ERR("Failed to start OUT transfer: ep 0x%02x error: %x", ep_cfg->addr, ret);
 		udc_submit_ep_event(dev, buf, -ECONNREFUSED);
@@ -796,7 +798,7 @@ static const struct udc_api udc_max32_api = {
 		irq_enable(DT_INST_IRQN(n));                                                       \
 	}                                                                                          \
                                                                                                    \
-	K_THREAD_STACK_DEFINE(udc_max32_stack_##n, CONFIG_UDC_MAX32_THREAD_STACK_SIZE);            \
+	K_KERNEL_STACK_DEFINE(udc_max32_stack_##n, CONFIG_UDC_MAX32_THREAD_STACK_SIZE);            \
                                                                                                    \
 	static void udc_max32_thread_##n(void *dev, void *arg1, void *arg2)                        \
 	{                                                                                          \
@@ -810,7 +812,7 @@ static const struct udc_api udc_max32_api = {
 		struct udc_max32_data *priv = udc_get_private(dev);                                \
                                                                                                    \
 		k_thread_create(&priv->thread_data, udc_max32_stack_##n,                           \
-				K_THREAD_STACK_SIZEOF(udc_max32_stack_##n), udc_max32_thread_##n,  \
+				K_KERNEL_STACK_SIZEOF(udc_max32_stack_##n), udc_max32_thread_##n,  \
 				(void *)dev, NULL, NULL,                                           \
 				K_PRIO_COOP(CONFIG_UDC_MAX32_THREAD_PRIORITY), K_ESSENTIAL,        \
 				K_NO_WAIT);                                                        \

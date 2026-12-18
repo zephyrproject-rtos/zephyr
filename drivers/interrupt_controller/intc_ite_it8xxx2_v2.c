@@ -80,7 +80,7 @@ void ite_intc_isr_clear(unsigned int irq)
 {
 	uint32_t group, index;
 
-	if (irq > CONFIG_NUM_IRQS) {
+	if (irq >= CONFIG_NUM_IRQS) {
 		return;
 	}
 
@@ -94,7 +94,7 @@ void __soc_ram_code ite_intc_irq_enable(unsigned int irq)
 {
 	uint32_t group, index;
 
-	if (irq > CONFIG_NUM_IRQS) {
+	if (irq >= CONFIG_NUM_IRQS) {
 		return;
 	}
 
@@ -105,6 +105,12 @@ void __soc_ram_code ite_intc_irq_enable(unsigned int irq)
 	unsigned int key = irq_lock();
 
 	IT8XXX2_INTC_IER(group) |= BIT(index);
+	ier_setting[group] |= BIT(index);
+	/*
+	 * This load operation will guarantee the above modification of
+	 * SOC's register can be seen by any following instructions.
+	 */
+	IT8XXX2_INTC_IER(group);
 
 	irq_unlock(key);
 }
@@ -113,7 +119,7 @@ void __soc_ram_code ite_intc_irq_disable(unsigned int irq)
 {
 	uint32_t group, index;
 
-	if (irq > CONFIG_NUM_IRQS) {
+	if (irq >= CONFIG_NUM_IRQS) {
 		return;
 	}
 
@@ -124,6 +130,7 @@ void __soc_ram_code ite_intc_irq_disable(unsigned int irq)
 	unsigned int key = irq_lock();
 
 	IT8XXX2_INTC_IER(group) &= ~BIT(index);
+	ier_setting[group] &= ~BIT(index);
 	/*
 	 * This load operation will guarantee the above modification of
 	 * SOC's register can be seen by any following instructions.
@@ -137,7 +144,7 @@ void ite_intc_irq_polarity_set(unsigned int irq, unsigned int flags)
 {
 	uint32_t group, index;
 
-	if (irq > CONFIG_NUM_IRQS) {
+	if (irq >= CONFIG_NUM_IRQS) {
 		return;
 	}
 
@@ -165,7 +172,7 @@ int __soc_ram_code ite_intc_irq_is_enable(unsigned int irq)
 {
 	uint32_t group, index;
 
-	if (irq > CONFIG_NUM_IRQS) {
+	if (irq >= CONFIG_NUM_IRQS) {
 		return 0;
 	}
 

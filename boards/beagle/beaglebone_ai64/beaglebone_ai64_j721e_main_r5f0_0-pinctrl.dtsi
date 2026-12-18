@@ -8,7 +8,7 @@
 
 #include <zephyr/dt-bindings/pinctrl/ti-k3-pinctrl.h>
 
-&pinctrl {
+&main_pinctrl {
 	uart2_tx_default: uart2_tx_default {
 		/* 0x1c is address of padconfig register of p8.34 and 14 is mux mode */
 		pinmux = <K3_PINMUX(0x1c, PIN_OUTPUT, MUX_MODE_14)>;

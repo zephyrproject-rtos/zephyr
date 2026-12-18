@@ -7,6 +7,7 @@
 
 #define DT_DRV_COMPAT realtek_rts5912_uart
 
+#include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/uart.h>
@@ -93,7 +94,7 @@ static void uart_rts5912_pm_state_exit(const struct device *dev, enum pm_state s
 			pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
 			k_work_reschedule(&rx_refresh_timeout_work, delay);
 		}
-		NVIC_ClearPendingIRQ(dev_data->rx_wakeup_pin_num);
+		k_irq_clear_pending(dev_data->rx_wakeup_pin_num);
 		irq_disable(dev_data->rx_wakeup_pin_num);
 		break;
 	default:
@@ -115,8 +116,9 @@ static void uart_rx_wait(const struct device *dev, void *user_data)
 
 static int rts5912_uart_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_rts5912_device_config *const dev_cfg = dev->config;
-	struct uart_rts5912_dev_data *const dev_data = dev->data;
 	int rc;
 
 	if (!device_is_ready(dev_cfg->clk_dev)) {
@@ -134,6 +136,7 @@ static int rts5912_uart_init(const struct device *dev)
 	}
 
 #if defined(CONFIG_PM)
+	struct uart_rts5912_dev_data *const dev_data = dev->data;
 	const uint32_t uart_reg = uart_ns16550_get_port(dev_cfg->uart_dev);
 	uint32_t wf_cycle_count = k_us_to_cyc_ceil32(RTS5912_MAXIMUM_UART_POLLING_TIME_US);
 	uint32_t wf_start = k_cycle_get_32();

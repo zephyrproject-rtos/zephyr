@@ -9,10 +9,19 @@ toolchain:
 ram: 128
 flash: 512
 supported:
+  - adc
   - uart
   - gpio
   - can
+  - counter
   - dac
+  - dma
+  - hwinfo
+  - pwm
+  - i2c
   - spi
   - vref
+  - trng
+  - watchdog
+  - rtc
 vendor: ti

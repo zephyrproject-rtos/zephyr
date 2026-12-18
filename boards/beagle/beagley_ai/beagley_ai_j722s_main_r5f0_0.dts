@@ -12,13 +12,14 @@
 #include <freq.h>
 
 / {
-	model = "BeagleBoard.org BeagleY-AI";
 	compatible = "beagle,beagley-ai";
+	model = "BeagleBoard.org BeagleY-AI";
 
 	chosen {
 		zephyr,sram = &ddr1;
-		zephyr,console = &uart1;
-		zephyr,shell-uart = &uart1;
+		zephyr,romstart = &atcm;
+		zephyr,console = &rpmsg0;
+		zephyr,shell-uart = &rpmsg0;
 		zephyr,ipc = &ipc0;
 		zephyr,ipc_shm = &ddr0;
 	};
@@ -27,6 +28,17 @@
 		cpu@0 {
 			status = "okay";
 		};
+	};
+
+	ipc0: ipc {
+		compatible = "zephyr,mbox-ipm";
+		mboxes = <&main_mbox3 0>, <&main_mbox3 1>;
+		mbox-names = "tx", "rx";
+	};
+
+	rpmsg0: rpmsg0 {
+		compatible = "rpmsg-uart";
+		status = "okay";
 	};
 
 	ddr0: memory@a2000000 {
@@ -45,17 +57,8 @@
 		reg = <0xa2200000 DT_SIZE_M(14)>;
 		zephyr,memory-region = "DRAM";
 	};
-
-	ipc0: ipc {
-		compatible = "zephyr,mbox-ipm";
-		mboxes = <&mbox3 0>, <&mbox3 1>;
-		mbox-names = "tx", "rx";
-	};
 };
 
-&uart1 {
+&main_spinlock0 {
 	status = "okay";
-	pinctrl-0 = <&uart1_tx_default &uart1_rx_default>;
-	pinctrl-names = "default";
-	current-speed = <115200>;
 };

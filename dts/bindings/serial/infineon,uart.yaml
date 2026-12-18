@@ -5,7 +5,13 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-description: Infineon CAT1 UART
+description: |
+  Deprecated binding for the Infineon SCB in UART mode, selected by
+  overriding 'compatible' on the SCB node itself.
+
+  Enable the SCB's "infineon,scb-uart" child node instead. This compatible
+  is kept only so that existing out-of-tree boards keep building, and will be
+  removed in a future release.
 
 compatible: "infineon,uart"
 

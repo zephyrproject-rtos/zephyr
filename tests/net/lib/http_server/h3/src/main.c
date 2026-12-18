@@ -8,7 +8,10 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <string.h>
+#include <strings.h>
 
+#include <zephyr/fs/fs.h>
+#include <zephyr/fs/littlefs.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/http/server.h>
 #include <zephyr/net/http/service.h>
@@ -30,7 +33,11 @@
 
 #define H3_FRAME_DATA 0x00
 #define H3_FRAME_HEADERS 0x01
+#define H3_FRAME_CANCEL_PUSH 0x03
 #define H3_FRAME_SETTINGS 0x04
+#define H3_FRAME_PUSH_PROMISE 0x05
+#define H3_FRAME_GOAWAY 0x07
+#define H3_FRAME_MAX_PUSH_ID 0x0d
 
 #define H3_UNI_STREAM_CONTROL 0x00
 #define H3_UNI_STREAM_PUSH 0x01
@@ -41,6 +48,7 @@
 #define QPACK_STATIC_METHOD_GET 17
 #define QPACK_STATIC_METHOD_POST 20
 #define QPACK_STATIC_STATUS_200 25
+#define QPACK_STATIC_STATUS_404 27
 #define QPACK_STATIC_STATUS_425 70
 #define QPACK_STATIC_USER_AGENT 95
 
@@ -82,7 +90,7 @@ static const struct http_service_config alt_svc_disabled_service_cfg = {
 };
 
 HTTPS_SERVICE_DEFINE(test_http_service, SERVER_IPV4_ADDR,
-		     &test_http_service_port, 1, 1, NULL, NULL,
+		     &test_http_service_port, 2, 1, NULL, NULL,
 		     &test_http_service_cfg,
 		     server_sec_tags, sizeof(server_sec_tags));
 
@@ -110,6 +118,9 @@ static size_t dynamic_bytes_received;
 static bool dynamic_more_seen;
 static bool dynamic_final_seen;
 static bool dynamic_complete;
+/* Lets a test keep the server thread busy inside the dynamic callback */
+static int dynamic_cb_stall_ms;
+static volatile bool dynamic_cb_stalling;
 
 static int dynamic_cb(struct http_client_ctx *client,
 		      enum http_transaction_status status,
@@ -127,6 +138,12 @@ static int dynamic_cb(struct http_client_ctx *client,
 	if (status == HTTP_SERVER_TRANSACTION_COMPLETE) {
 		dynamic_complete = true;
 		return 0;
+	}
+
+	if (dynamic_cb_stall_ms > 0 && status == HTTP_SERVER_REQUEST_DATA_MORE) {
+		dynamic_cb_stalling = true;
+		k_msleep(dynamic_cb_stall_ms);
+		dynamic_cb_stalling = false;
 	}
 
 	if (request_ctx->data_len > 0) {
@@ -164,6 +181,41 @@ static struct http_resource_detail_dynamic dynamic_resource_detail = {
 HTTP_RESOURCE_DEFINE(dynamic_resource, test_http_service, "/dynamic",
 		     &dynamic_resource_detail);
 
+static const struct http_header response_header_headers[] = {
+	{.name = "Test-Header", .value = "test_data"},
+};
+
+static int response_header_cb(struct http_client_ctx *client,
+			      enum http_transaction_status status,
+			      const struct http_request_ctx *request_ctx,
+			      struct http_response_ctx *response_ctx, void *user_data)
+{
+	ARG_UNUSED(client);
+	ARG_UNUSED(request_ctx);
+	ARG_UNUSED(user_data);
+
+	if (status == HTTP_SERVER_REQUEST_DATA_FINAL) {
+		response_ctx->headers = response_header_headers;
+		response_ctx->header_count = ARRAY_SIZE(response_header_headers);
+		response_ctx->final_chunk = true;
+	}
+
+	return 0;
+}
+
+static struct http_resource_detail_dynamic response_header_resource_detail = {
+	.common = {
+		.type = HTTP_RESOURCE_TYPE_DYNAMIC,
+		.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+		.content_type = "text/plain",
+	},
+	.cb = response_header_cb,
+	.user_data = NULL,
+};
+
+HTTP_RESOURCE_DEFINE(response_header_resource, test_http_service, "/response_header",
+		     &response_header_resource_detail);
+
 static int streaming_dynamic_cb(struct http_client_ctx *client,
 				enum http_transaction_status status,
 				const struct http_request_ctx *request_ctx,
@@ -198,6 +250,46 @@ static struct http_resource_detail_dynamic streaming_resource_detail = {
 
 HTTP_RESOURCE_DEFINE(streaming_resource, test_http_service, "/streaming",
 		     &streaming_resource_detail);
+
+static int connection_specific_cb(struct http_client_ctx *client,
+				  enum http_transaction_status status,
+				  const struct http_request_ctx *request_ctx,
+				  struct http_response_ctx *response_ctx, void *user_data)
+{
+	static const struct http_header headers[] = {
+		{.name = "Connection", .value = "1"},
+		{.name = "keep-alive", .value = "1"},
+		{.name = "proxy-connection", .value = "1"},
+		{.name = "transfer-encoding", .value = "1"},
+		{.name = "upgrade", .value = "1"},
+		{.name = "test-header", .value = "test_data"},
+	};
+
+	ARG_UNUSED(client);
+	ARG_UNUSED(request_ctx);
+	ARG_UNUSED(user_data);
+
+	if (status == HTTP_SERVER_REQUEST_DATA_FINAL) {
+		response_ctx->headers = headers;
+		response_ctx->header_count = ARRAY_SIZE(headers);
+		response_ctx->final_chunk = true;
+	}
+
+	return 0;
+}
+
+static struct http_resource_detail_dynamic connection_specific_resource_detail = {
+	.common = {
+		.type = HTTP_RESOURCE_TYPE_DYNAMIC,
+		.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+		.content_type = "text/plain",
+	},
+	.cb = connection_specific_cb,
+	.user_data = NULL,
+};
+
+HTTP_RESOURCE_DEFINE(connection_specific_resource, test_http_service, "/connection_specific",
+		     &connection_specific_resource_detail);
 
 struct test_headers_clone {
 	uint8_t buffer[CONFIG_HTTP_SERVER_CAPTURE_HEADER_BUFFER_SIZE];
@@ -404,6 +496,30 @@ static enum http_status h3_decode_response_status(const uint8_t *buf, size_t len
 	pos += qpack_decode_prefixed_int(buf + pos, len - pos, 7, &ignored);
 
 	zassert_true(pos < len, "Missing response status field");
+
+	if ((buf[pos] & 0xf0U) == 0x50U) {
+		/* Literal field line with a static name reference, used for
+		 * the status codes that have no static table entry.
+		 */
+		uint64_t value_len;
+		unsigned int status = 0U;
+
+		pos += qpack_decode_prefixed_int(buf + pos, len - pos, 4, &ignored);
+		zassert_true(pos < len, "Missing response status value");
+		zassert_equal(buf[pos] & 0x80U, 0U, "Unexpected Huffman coded status");
+		pos += qpack_decode_prefixed_int(buf + pos, len - pos, 7, &value_len);
+		zassert_true(value_len == 3U && pos + value_len <= len,
+			     "Unexpected status value length %" PRIu64, value_len);
+
+		for (size_t i = 0; i < value_len; i++) {
+			zassert_true(buf[pos + i] >= '0' && buf[pos + i] <= '9',
+				     "Unexpected status character 0x%02x", buf[pos + i]);
+			status = status * 10U + (buf[pos + i] - '0');
+		}
+
+		return (enum http_status)status;
+	}
+
 	zassert_true((buf[pos] & 0xc0U) == 0xc0U,
 		     "Expected indexed static status field, got 0x%02x", buf[pos]);
 	pos += qpack_decode_prefixed_int(buf + pos, len - pos, 6, &status_index);
@@ -411,12 +527,62 @@ static enum http_status h3_decode_response_status(const uint8_t *buf, size_t len
 	switch (status_index) {
 	case QPACK_STATIC_STATUS_200:
 		return HTTP_200_OK;
+	case QPACK_STATIC_STATUS_404:
+		return HTTP_404_NOT_FOUND;
 	case QPACK_STATIC_STATUS_425:
 		return HTTP_425_TOO_EARLY;
 	default:
 		zassert_unreachable("Unexpected status index %" PRIu64, status_index);
 		return HTTP_500_INTERNAL_SERVER_ERROR;
 	}
+}
+
+/* Walk the field lines of a response field section and report whether one of
+ * them carries a literal name equal to name, ignoring case. The server only
+ * emits indexed static fields, literals with a static name reference and
+ * literals without a name reference, none of them Huffman coded.
+ */
+static bool h3_field_section_has_name(const uint8_t *buf, size_t len, const char *name)
+{
+	uint64_t ignored;
+	uint64_t name_len;
+	uint64_t value_len;
+	bool found = false;
+	size_t pos = 0;
+
+	pos += qpack_decode_prefixed_int(buf + pos, len - pos, 8, &ignored);
+	pos += qpack_decode_prefixed_int(buf + pos, len - pos, 7, &ignored);
+
+	while (pos < len) {
+		if ((buf[pos] & 0xc0U) == 0xc0U) {
+			pos += qpack_decode_prefixed_int(buf + pos, len - pos, 6, &ignored);
+			continue;
+		}
+
+		if ((buf[pos] & 0xf0U) == 0x50U) {
+			pos += qpack_decode_prefixed_int(buf + pos, len - pos, 4, &ignored);
+		} else {
+			zassert_equal(buf[pos] & 0xf8U, 0x20U, "Unexpected field line 0x%02x",
+				      buf[pos]);
+			pos += qpack_decode_prefixed_int(buf + pos, len - pos, 3, &name_len);
+			zassert_true(name_len <= len - pos, "Field name exceeds the section");
+
+			if (name_len == strlen(name) &&
+			    strncasecmp((const char *)buf + pos, name, name_len) == 0) {
+				found = true;
+			}
+
+			pos += name_len;
+		}
+
+		zassert_true(pos < len, "Missing field value");
+		zassert_equal(buf[pos] & 0x80U, 0U, "Unexpected Huffman coded value");
+		pos += qpack_decode_prefixed_int(buf + pos, len - pos, 7, &value_len);
+		zassert_true(value_len <= len - pos, "Field value exceeds the section");
+		pos += value_len;
+	}
+
+	return found;
 }
 
 static size_t build_headers_frame(uint8_t *buf,
@@ -464,7 +630,8 @@ static size_t build_header_capture_headers_frame(uint8_t *buf, size_t buflen,
 						 enum http_method method,
 						 const char *path,
 						 const char *user_agent,
-						 const char *test_header)
+						 const char *test_header,
+						 bool never_indexed)
 {
 	uint8_t frame_header[4];
 	size_t path_len = strlen(path);
@@ -501,7 +668,10 @@ static size_t build_header_capture_headers_frame(uint8_t *buf, size_t buflen,
 		pos += path_len;
 	}
 
-	ret = qpack_encode_int(buf + pos, buflen - pos, 4, 0x50U,
+	/* N bit: never insert into a dynamic table (RFC 9204 Sections 4.5.4
+	 * and 4.5.6); 01NT for a name reference, 001NH for a literal name.
+	 */
+	ret = qpack_encode_int(buf + pos, buflen - pos, 4, never_indexed ? 0x70U : 0x50U,
 			       QPACK_STATIC_USER_AGENT);
 	zassert_true(ret > 0, "Failed to encode user-agent name index");
 	pos += ret;
@@ -511,7 +681,7 @@ static size_t build_header_capture_headers_frame(uint8_t *buf, size_t buflen,
 	memcpy(buf + pos, user_agent, user_agent_len);
 	pos += user_agent_len;
 
-	ret = qpack_encode_int(buf + pos, buflen - pos, 3, 0x20U,
+	ret = qpack_encode_int(buf + pos, buflen - pos, 3, never_indexed ? 0x30U : 0x20U,
 			       sizeof("test-header") - 1);
 	zassert_true(ret > 0, "Failed to encode header name length");
 	pos += ret;
@@ -845,7 +1015,7 @@ static void start_h3_session(bool split_control_stream)
 	zassert_true(seen_qpack_decoder, "Did not accept server QPACK decoder stream");
 }
 
-static void expect_static_get_response(int stream_fd)
+static void expect_get_response(int stream_fd, const char *expected_body)
 {
 	uint8_t response[MAX_RESPONSE_SIZE];
 	size_t offset = 0;
@@ -873,9 +1043,13 @@ static void expect_static_get_response(int stream_fd)
 
 	consumed = h3_decode_varint(response + offset, response_len - offset, &frame_len);
 	offset += consumed;
-	zassert_equal(frame_len, strlen(TEST_STATIC_PAYLOAD), "Unexpected DATA length");
-	zassert_mem_equal(response + offset, TEST_STATIC_PAYLOAD, frame_len,
-			  "Unexpected DATA payload");
+	zassert_equal(frame_len, strlen(expected_body), "Unexpected DATA length");
+	zassert_mem_equal(response + offset, expected_body, frame_len, "Unexpected DATA payload");
+}
+
+static void expect_static_get_response(int stream_fd)
+{
+	expect_get_response(stream_fd, TEST_STATIC_PAYLOAD);
 }
 
 static void expect_headers_only_response(int stream_fd)
@@ -1043,6 +1217,8 @@ static void http_server_h3_before(void *fixture)
 	dynamic_more_seen = false;
 	dynamic_final_seen = false;
 	dynamic_complete = false;
+	dynamic_cb_stall_ms = 0;
+	dynamic_cb_stalling = false;
 	memset(&request_headers_clone, 0, sizeof(request_headers_clone));
 	header_capture_calls = 0;
 	tracked_stream_count = 0;
@@ -1256,6 +1432,57 @@ ZTEST(server_h3_tests, test_h3_headers_only_fin_completes_dynamic_request)
 	untrack_stream_fd(stream_fd);
 }
 
+static bool contains_bytes(const uint8_t *buf, size_t len, const char *str)
+{
+	size_t str_len = strlen(str);
+
+	for (size_t i = 0; i + str_len <= len; i++) {
+		if (memcmp(buf + i, str, str_len) == 0) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* An application header name goes out in lowercase (RFC 9114, Section 4.2) */
+ZTEST(server_h3_tests, test_h3_response_header_name_is_lowercase)
+{
+	uint8_t request[32];
+	uint8_t response[MAX_RESPONSE_SIZE];
+	size_t request_len;
+	size_t response_len;
+	size_t offset = 0;
+	uint64_t frame_type;
+	uint64_t frame_len;
+	int stream_fd;
+	int ret;
+
+	start_h3_session(false);
+
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	request_len = build_headers_frame(request, HTTP_GET, "/response_header");
+	send_all(stream_fd, request, request_len);
+	shutdown_stream_send(stream_fd);
+
+	response_len = read_stream_to_eof(stream_fd, response, sizeof(response));
+	zassert_true(response_len > 0, "Empty H3 response");
+
+	offset += h3_decode_varint(response + offset, response_len - offset, &frame_type);
+	zassert_equal(frame_type, H3_FRAME_HEADERS, "Expected HEADERS frame");
+	offset += h3_decode_varint(response + offset, response_len - offset, &frame_len);
+	zassert_true(offset + frame_len <= response_len, "HEADERS frame exceeds buffer");
+
+	zassert_true(contains_bytes(response + offset, frame_len, "test-header"),
+		     "Header name not sent in lowercase");
+	zassert_false(contains_bytes(response + offset, frame_len, "Test-Header"),
+		      "Header name sent as given");
+
+	ret = zsock_close(stream_fd);
+	zassert_ok(ret, "Failed to close GET stream (%d)", errno);
+	untrack_stream_fd(stream_fd);
+}
+
 ZTEST(server_h3_tests, test_h3_interleaved_streams_keep_request_state_separate)
 {
 	static const uint8_t payload[] = TEST_DYNAMIC_POST_PAYLOAD;
@@ -1319,6 +1546,177 @@ ZTEST(server_h3_tests, test_h3_reuses_connection_for_multiple_get_streams)
 	}
 }
 
+/* More rounds than the server has QUIC contexts, streams or clients, so
+ * that anything left behind by a round stops a later one.
+ */
+/* HTTP/3 forbids connection-specific fields (RFC 9114, Section 4.2) */
+ZTEST(server_h3_tests, test_h3_response_drops_connection_specific_headers)
+{
+	static const char *const dropped[] = {
+		"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade",
+	};
+	uint8_t request[32];
+	uint8_t response[MAX_RESPONSE_SIZE];
+	size_t request_len;
+	size_t response_len;
+	size_t offset = 0;
+	uint64_t frame_type;
+	uint64_t frame_len;
+	int stream_fd;
+	int ret;
+
+	start_h3_session(false);
+
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	request_len = build_headers_frame(request, HTTP_GET, "/connection_specific");
+	send_all(stream_fd, request, request_len);
+	shutdown_stream_send(stream_fd);
+
+	response_len = read_stream_to_eof(stream_fd, response, sizeof(response));
+	zassert_true(response_len > 0, "Empty H3 response");
+
+	offset += h3_decode_varint(response + offset, response_len - offset, &frame_type);
+	zassert_equal(frame_type, H3_FRAME_HEADERS, "Expected HEADERS frame");
+	offset += h3_decode_varint(response + offset, response_len - offset, &frame_len);
+	zassert_true(frame_len <= response_len - offset, "HEADERS frame exceeds buffer");
+
+	ARRAY_FOR_EACH(dropped, i) {
+		zexpect_false(h3_field_section_has_name(response + offset, frame_len, dropped[i]),
+			      "Header '%s' sent", dropped[i]);
+	}
+
+	zexpect_true(h3_field_section_has_name(response + offset, frame_len, "test-header"),
+		     "End-to-end header not sent");
+
+	ret = zsock_close(stream_fd);
+	zassert_ok(ret, "Failed to close GET stream (%d)", errno);
+	untrack_stream_fd(stream_fd);
+}
+
+#define REJECTED_UNI_STREAM_ROUNDS 8
+#define SERVER_STALL_MS 200
+
+/* Open a unidirectional stream and send its first bytes (or just end it
+ * when there are none) while the server thread is kept busy in the dynamic
+ * resource callback. The server then finds the stream and its data waiting
+ * together, and has to judge the stream at the time it accepts it.
+ * Returns the fd of the unidirectional stream.
+ */
+static int send_uni_stream_to_busy_server(const uint8_t *buf, size_t len)
+{
+	static const uint8_t payload[] = "x";
+	uint8_t headers[32];
+	uint8_t data_frame[16];
+	size_t headers_len;
+	size_t data_len;
+	int post_fd;
+	int uni_fd;
+	int ret;
+
+	dynamic_cb_stall_ms = SERVER_STALL_MS;
+
+	post_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	headers_len = build_headers_frame(headers, HTTP_POST, "/dynamic");
+	send_all(post_fd, headers, headers_len);
+	data_len = build_data_frame(data_frame, payload, sizeof(payload) - 1);
+	send_all(post_fd, data_frame, data_len);
+
+	zassert_true(WAIT_FOR(dynamic_cb_stalling, RECV_TIMEOUT_S * USEC_PER_SEC, k_msleep(1)),
+		     "Server did not enter the dynamic callback");
+
+	uni_fd = open_client_stream(QUIC_STREAM_UNIDIRECTIONAL);
+	if (len > 0) {
+		send_all(uni_fd, buf, len);
+	} else {
+		ret = zsock_shutdown(uni_fd, ZSOCK_SHUT_WR);
+		zassert_ok(ret, "Failed to end the unidirectional stream (%d)", errno);
+	}
+
+	zassert_true(dynamic_cb_stalling, "Server was not busy while the stream was sent");
+	dynamic_cb_stall_ms = 0;
+
+	return uni_fd;
+}
+
+ZTEST(server_h3_tests, test_h3_duplicate_control_stream_releases_everything)
+{
+	uint8_t control_buf[8];
+	size_t control_len;
+
+	control_len = build_control_settings_stream(control_buf);
+
+	for (int i = 0; i < REJECTED_UNI_STREAM_ROUNDS; i++) {
+		struct zsock_pollfd pfd;
+		int ret;
+
+		if (i > 0) {
+			connect_h3_client(NULL);
+		}
+
+		start_h3_session(false);
+
+		/* A second control stream is a connection error */
+		(void)send_uni_stream_to_busy_server(control_buf, control_len);
+
+		pfd.fd = client_conn_fd;
+		pfd.events = ZSOCK_POLLIN;
+		pfd.revents = 0;
+		ret = zsock_poll(&pfd, 1, RECV_TIMEOUT_S * MSEC_PER_SEC);
+		zassert_true(ret > 0 && (pfd.revents & ZSOCK_POLLHUP) != 0,
+			     "Round %d: connection not closed on duplicate control stream (0x%x)",
+			     i, pfd.revents);
+
+		close_h3_client();
+	}
+
+	/* Nothing was left behind: a new connection gets the full service */
+	connect_h3_client(NULL);
+	start_h3_session(false);
+
+	for (int i = 0; i < 3; i++) {
+		send_get_and_expect_static(false);
+	}
+}
+
+ZTEST(server_h3_tests, test_h3_uni_stream_closed_before_type_is_tolerated)
+{
+	for (int i = 0; i < REJECTED_UNI_STREAM_ROUNDS; i++) {
+		int uni_fd;
+		int ret;
+
+		if (i > 0) {
+			connect_h3_client(NULL);
+		}
+
+		start_h3_session(false);
+
+		/* A unidirectional stream that ends before its stream type was
+		 * sent must be tolerated: the connection keeps working.
+		 */
+		uni_fd = send_uni_stream_to_busy_server(NULL, 0);
+		k_msleep(2 * SERVER_STALL_MS);
+
+		/* Both ends run in this process and share one fd table, so
+		 * give the fd back before the next request needs two more.
+		 */
+		ret = zsock_close(uni_fd);
+		zassert_ok(ret, "Round %d: failed to close the stream (%d)", i, errno);
+		untrack_stream_fd(uni_fd);
+
+		send_get_and_expect_static(false);
+
+		close_h3_client();
+	}
+
+	/* Nothing was left behind: a new connection gets the full service */
+	connect_h3_client(NULL);
+	start_h3_session(false);
+
+	for (int i = 0; i < 3; i++) {
+		send_get_and_expect_static(false);
+	}
+}
+
 ZTEST(server_h3_tests, test_h3_multiple_data_callbacks_send_headers_once)
 {
 	static const uint8_t payload_a[] = "chunk-a";
@@ -1352,6 +1750,138 @@ ZTEST(server_h3_tests, test_h3_multiple_data_callbacks_send_headers_once)
 	untrack_stream_fd(stream_fd);
 }
 
+/* Open the client control stream and send the given bytes after the stream
+ * type. Returns the control stream.
+ */
+static int send_control_stream_data(const uint8_t *data, size_t len)
+{
+	static const uint8_t stream_type[] = { H3_UNI_STREAM_CONTROL };
+	int control_fd;
+
+	control_fd = open_client_stream(QUIC_STREAM_UNIDIRECTIONAL);
+	send_all(control_fd, stream_type, sizeof(stream_type));
+	send_all(control_fd, data, len);
+
+	return control_fd;
+}
+
+/* As above, and accept the streams the server opens */
+static int start_h3_session_with_control_data(const uint8_t *data, size_t len)
+{
+	bool seen[3];
+	int control_fd;
+
+	control_fd = send_control_stream_data(data, len);
+	accept_server_uni_streams(&seen[0], &seen[1], &seen[2]);
+
+	return control_fd;
+}
+
+/* The server gave up on the connection and still serves a new one */
+static void expect_connection_closed_and_server_alive(void)
+{
+	int64_t end = k_uptime_get() + RECV_TIMEOUT_S * MSEC_PER_SEC;
+	struct zsock_pollfd pfd = {
+		.fd = client_conn_fd,
+		.events = ZSOCK_POLLIN,
+	};
+
+	/* Streams the server opened earlier may still be waiting to be
+	 * accepted and make the socket readable, so keep looking until the
+	 * hang-up shows.
+	 */
+	do {
+		pfd.revents = 0;
+		(void)zsock_poll(&pfd, 1, 50);
+		if ((pfd.revents & ZSOCK_POLLHUP) != 0) {
+			break;
+		}
+
+		k_msleep(10);
+	} while (k_uptime_get() < end);
+
+	zassert_true((pfd.revents & ZSOCK_POLLHUP) != 0,
+		     "Connection was not closed (0x%x)", pfd.revents);
+
+	close_h3_client();
+
+	connect_h3_client(NULL);
+	start_h3_session(false);
+	send_get_and_expect_static(false);
+}
+
+/* End the sending side of a client stream, the peer sees the stream FIN */
+static void end_client_stream(int fd)
+{
+	int ret;
+
+	ret = zsock_shutdown(fd, ZSOCK_SHUT_WR);
+	zassert_ok(ret, "Failed to end stream %d (%d)", fd, errno);
+}
+
+ZTEST(server_h3_tests, test_h3_closed_control_stream_closes_connection)
+{
+	static const uint8_t settings[] = { H3_FRAME_SETTINGS, 0x00 };
+	int control_fd;
+
+	control_fd = start_h3_session_with_control_data(settings, sizeof(settings));
+	send_get_and_expect_static(false);
+
+	end_client_stream(control_fd);
+
+	expect_connection_closed_and_server_alive();
+}
+
+ZTEST(server_h3_tests, test_h3_closed_qpack_stream_closes_connection)
+{
+	static const uint8_t stream_type[] = { H3_UNI_STREAM_QPACK_ENCODER };
+	int qpack_fd;
+
+	start_h3_session(false);
+
+	qpack_fd = open_client_stream(QUIC_STREAM_UNIDIRECTIONAL);
+	send_all(qpack_fd, stream_type, sizeof(stream_type));
+	send_get_and_expect_static(false);
+
+	end_client_stream(qpack_fd);
+
+	expect_connection_closed_and_server_alive();
+}
+
+ZTEST(server_h3_tests, test_h3_malformed_settings_closes_connection)
+{
+	/* A setting identifier without its value */
+	static const uint8_t settings[] = { H3_FRAME_SETTINGS, 0x01, 0x01 };
+
+	(void)send_control_stream_data(settings, sizeof(settings));
+
+	expect_connection_closed_and_server_alive();
+}
+
+ZTEST(server_h3_tests, test_h3_client_goaway_keeps_connection)
+{
+	static const uint8_t settings_and_goaway[] = {
+		H3_FRAME_SETTINGS, 0x00,
+		H3_FRAME_GOAWAY, 0x01, 0x00,
+	};
+	int control_fd;
+
+	control_fd = start_h3_session_with_control_data(settings_and_goaway,
+							sizeof(settings_and_goaway));
+
+	/* Requests are still served */
+	for (int i = 0; i < 2; i++) {
+		send_get_and_expect_static(false);
+	}
+
+	/* The server still follows the control stream: it notices when the
+	 * stream ends, which is a connection error.
+	 */
+	end_client_stream(control_fd);
+
+	expect_connection_closed_and_server_alive();
+}
+
 ZTEST(server_h3_tests, test_h3_get_captures_request_headers)
 {
 	uint8_t headers[128];
@@ -1367,7 +1897,7 @@ ZTEST(server_h3_tests, test_h3_get_captures_request_headers)
 							 HTTP_GET,
 							 "/header_capture",
 							 "h3-test-agent/1.0",
-							 "capture-me");
+							 "capture-me", false);
 	send_all(stream_fd, headers, headers_len);
 	expect_headers_only_response(stream_fd);
 
@@ -1383,6 +1913,44 @@ ZTEST(server_h3_tests, test_h3_get_captures_request_headers)
 	zassert_mem_equal(hdrs[1].name, "Test-Header", strlen("Test-Header"),
 			  "Unexpected second captured header name");
 	zassert_mem_equal(hdrs[1].value, "capture-me", strlen("capture-me"),
+			  "Unexpected second captured header value");
+
+	ret = zsock_close(stream_fd);
+	zassert_ok(ret, "Failed to close header capture stream (%d)", errno);
+	untrack_stream_fd(stream_fd);
+}
+
+ZTEST(server_h3_tests, test_h3_get_captures_never_indexed_request_headers)
+{
+	uint8_t headers[128];
+	size_t headers_len;
+	struct http_header *hdrs = request_headers_clone.headers;
+	int stream_fd;
+	int ret;
+
+	start_h3_session(false);
+
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	headers_len = build_header_capture_headers_frame(headers, sizeof(headers),
+							 HTTP_GET,
+							 "/header_capture",
+							 "h3-never-agent/1.0",
+							 "never-capture", true);
+	send_all(stream_fd, headers, headers_len);
+	expect_headers_only_response(stream_fd);
+
+	zassert_equal(request_headers_clone.count, 2,
+		      "Unexpected captured header count");
+	zexpect_equal(request_headers_clone.status, HTTP_HEADER_STATUS_OK,
+		      "Unexpected captured header status");
+	zexpect_mem_equal(hdrs[0].name, "User-Agent", strlen("User-Agent"),
+			  "Unexpected first captured header name");
+	zexpect_mem_equal(hdrs[0].value, "h3-never-agent/1.0",
+			  strlen("h3-never-agent/1.0"),
+			  "Unexpected first captured header value");
+	zexpect_mem_equal(hdrs[1].name, "Test-Header", strlen("Test-Header"),
+			  "Unexpected second captured header name");
+	zexpect_mem_equal(hdrs[1].value, "never-capture", strlen("never-capture"),
 			  "Unexpected second captured header value");
 
 	ret = zsock_close(stream_fd);
@@ -1408,7 +1976,7 @@ ZTEST(server_h3_tests, test_h3_post_captures_request_headers_on_first_data_callb
 							 HTTP_POST,
 							 "/header_capture",
 							 "h3-post-agent/1.0",
-							 "post-capture");
+							 "post-capture", false);
 	send_all(stream_fd, headers, headers_len);
 
 	data_len = build_data_frame(data_frame, payload, sizeof(payload) - 1);
@@ -1454,7 +2022,7 @@ ZTEST(server_h3_tests, test_h3_resumed_early_get_reaches_callback)
 	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
 	headers_len = build_header_capture_headers_frame(headers, sizeof(headers),
 							 HTTP_GET, "/header_capture",
-							 "h3-0rtt", "early-get");
+							 "h3-0rtt", "early-get", false);
 	send_all(stream_fd, headers, headers_len);
 
 	expect_headers_only_status_response(stream_fd, HTTP_200_OK);
@@ -1496,6 +2064,110 @@ ZTEST(server_h3_tests, test_h3_resumed_early_post_is_rejected_with_425)
 	ret = zsock_close(stream_fd);
 	zassert_ok(ret, "Failed to close rejected early POST stream (%d)", errno);
 	untrack_stream_fd(stream_fd);
+}
+
+ZTEST(server_h3_tests, test_h3_409_closes_stream_not_connection)
+{
+	static const char http1_request[] =
+		"POST /dynamic HTTP/1.1\r\n"
+		"Host: localhost\r\n"
+		"Content-Length: 8\r\n"
+		"\r\n"
+		"half";
+	static const char http1_rest[] = "rest";
+	static const uint8_t refused_body[] = "refused!";
+	uint8_t request[96];
+	size_t request_len;
+	int https_fd;
+	int stream_fd;
+	int ret;
+
+	start_h3_session(false);
+
+	/* An HTTP/1.1 client holds the dynamic resource for as long as its
+	 * request body is incomplete.
+	 */
+	https_fd = connect_https_client(SERVER_PORT);
+	send_all(https_fd, (const uint8_t *)http1_request, sizeof(http1_request) - 1);
+	zassert_true(WAIT_FOR(dynamic_more_seen, RECV_TIMEOUT_S * USEC_PER_SEC, k_msleep(10)),
+		     "HTTP/1.1 client did not take the dynamic resource");
+
+	/* The HTTP/3 request for the held resource is refused with 409. Its
+	 * headers and its body arrive together, as for any small POST.
+	 */
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	request_len = build_headers_frame(request, HTTP_POST, "/dynamic");
+	request_len += build_data_frame(request + request_len, refused_body,
+					sizeof(refused_body) - 1);
+	send_all(stream_fd, request, request_len);
+	expect_headers_only_status_response(stream_fd, HTTP_409_CONFLICT);
+
+	/* Neither the body of the refused request nor the end of its stream
+	 * may reach the callback, which is serving the holder.
+	 */
+	shutdown_stream_send(stream_fd);
+	k_msleep(100);
+	zassert_equal(dynamic_bytes_received, 4U,
+		      "Body of the refused request was passed to the callback (%zu bytes)",
+		      dynamic_bytes_received);
+	zassert_false(dynamic_final_seen, "Refused request ended the holder's request");
+
+	ret = zsock_close(stream_fd);
+	zassert_ok(ret, "Failed to close refused POST stream (%d)", errno);
+	untrack_stream_fd(stream_fd);
+
+	/* Only that request stream is finished: the HTTP/3 connection keeps
+	 * serving requests.
+	 */
+	send_get_and_expect_static(false);
+
+	/* The holder was not disturbed and can finish its request. */
+	zassert_false(dynamic_complete, "Holder transaction ended by the refused request");
+	send_all(https_fd, (const uint8_t *)http1_rest, sizeof(http1_rest) - 1);
+	zassert_true(WAIT_FOR(dynamic_complete, RECV_TIMEOUT_S * USEC_PER_SEC, k_msleep(10)),
+		     "HTTP/1.1 client could not finish its request");
+	zassert_equal(dynamic_bytes_received, 8U, "Unexpected dynamic payload length");
+
+	ret = zsock_close(https_fd);
+	zassert_ok(ret, "Failed to close HTTPS client socket (%d)", errno);
+}
+
+ZTEST(server_h3_tests, test_h3_405_does_not_pass_the_body_on)
+{
+	static const uint8_t refused_body[] = "refused!";
+	uint8_t request[96];
+	size_t request_len;
+	int stream_fd;
+	int ret;
+
+	start_h3_session(false);
+
+	/* The dynamic resource only takes POST. A GET with a body, sent in
+	 * one go, is refused, and its body must not reach the callback.
+	 */
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	request_len = build_headers_frame(request, HTTP_GET, "/dynamic");
+	request_len += build_data_frame(request + request_len, refused_body,
+					sizeof(refused_body) - 1);
+	send_all(stream_fd, request, request_len);
+	expect_headers_only_status_response(stream_fd, HTTP_405_METHOD_NOT_ALLOWED);
+
+	shutdown_stream_send(stream_fd);
+	k_msleep(100);
+
+	zassert_equal(dynamic_bytes_received, 0U,
+		      "Body of the refused request was passed to the callback (%zu bytes)",
+		      dynamic_bytes_received);
+	zassert_false(dynamic_more_seen, "Callback was called for the refused request");
+	zassert_false(dynamic_final_seen, "Callback was called for the refused request");
+	zassert_false(dynamic_complete, "Callback was called for the refused request");
+
+	ret = zsock_close(stream_fd);
+	zassert_ok(ret, "Failed to close refused stream (%d)", errno);
+	untrack_stream_fd(stream_fd);
+
+	/* The connection is not affected */
+	send_get_and_expect_static(false);
 }
 
 ZTEST(server_h3_function_tests, test_qpack_encode_int)
@@ -1623,6 +2295,32 @@ ZTEST(server_h3_function_tests, test_h3_qpack_truncated_after_name_ref)
 		     ret);
 }
 
+/* Two field lines whose value is an empty string with the Huffman flag, one
+ * with a static and one with a literal name, then the path.
+ */
+static const uint8_t qpack_block_empty_huffman_values[] = {
+	0x00,                      /* Required Insert Count = 0 */
+	0x00,                      /* Delta Base = 0 */
+	0x50, 0x80,                /* :authority, value: H = 1, length 0 */
+	0x23, 'x', '-', 'a', 0x80, /* x-a, value: H = 1, length 0 */
+	0x51, 0x02, '/', 'x',      /* :path /x */
+};
+
+ZTEST(server_h3_function_tests, test_h3_qpack_empty_huffman_value)
+{
+	static struct http_client_ctx client;
+	int ret;
+
+	memset(&client, 0, sizeof(client));
+	client.fd = -1;
+
+	ret = h3_parse_qpack_headers(&client, qpack_block_empty_huffman_values,
+				     sizeof(qpack_block_empty_huffman_values));
+	zassert_ok(ret, "Parser refused an empty Huffman-coded value (ret %d)", ret);
+	zassert_str_equal((const char *)client.url_buffer, "/x",
+			  "Field line after the empty values was not parsed");
+}
+
 ZTEST(server_h3_tests, test_http1_alt_svc_is_service_scoped)
 {
 	expect_http1_alt_svc_response(SERVER_PORT, true, SERVER_PORT,
@@ -1630,6 +2328,234 @@ ZTEST(server_h3_tests, test_http1_alt_svc_is_service_scoped)
 	expect_http1_alt_svc_response(ALT_SVC_DISABLED_PORT, false, 0U, 0U);
 }
 
+/* Send a frame that is a connection error on a request stream and check that
+ * the server closes the connection and keeps running.
+ */
+static void expect_request_stream_frame_closes_connection(const uint8_t *frame,
+							  size_t frame_len)
+{
+	struct zsock_pollfd pfd;
+	uint8_t buf[8];
+	int stream_fd;
+	int ret;
+
+	start_h3_session(false);
+
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	send_all(stream_fd, frame, frame_len);
+
+	/* The connection error closes the stream: the fd becomes readable
+	 * and recv() reports end of stream rather than response data.
+	 */
+	pfd.fd = stream_fd;
+	pfd.events = ZSOCK_POLLIN | ZSOCK_POLLHUP;
+	pfd.revents = 0;
+	ret = zsock_poll(&pfd, 1, RECV_TIMEOUT_S * MSEC_PER_SEC);
+	zassert_true(ret > 0, "Stream not closed after frame 0x%02x on request stream", frame[0]);
+
+	ret = zsock_recv(stream_fd, buf, sizeof(buf), 0);
+	zassert_true(ret <= 0, "Unexpected response data after frame 0x%02x (%d)", frame[0], ret);
+
+	/* The whole connection must be closed, not only the request stream:
+	 * the connection socket reports that the peer hung up.
+	 */
+	pfd.fd = client_conn_fd;
+	pfd.events = ZSOCK_POLLIN;
+	pfd.revents = 0;
+	ret = zsock_poll(&pfd, 1, RECV_TIMEOUT_S * MSEC_PER_SEC);
+	zassert_true(ret > 0, "Connection not closed after frame 0x%02x on request stream",
+		     frame[0]);
+	zassert_true((pfd.revents & ZSOCK_POLLHUP) != 0,
+		     "Connection still open after frame 0x%02x on request stream (0x%x)",
+		     frame[0], pfd.revents);
+
+	/* Tear down this connection and confirm the server survived by
+	 * serving a fresh connection.
+	 */
+	close_h3_client();
+	k_msleep(100);
+
+	connect_h3_client(NULL);
+	start_h3_session(false);
+	send_get_and_expect_static(false);
+}
+
+ZTEST(server_h3_tests, test_h3_goaway_on_request_stream_is_connection_error)
+{
+	static const uint8_t frame[] = { H3_FRAME_GOAWAY, 0x01, 0x00 };
+
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+}
+
+ZTEST(server_h3_tests, test_h3_settings_on_request_stream_is_connection_error)
+{
+	static const uint8_t frame[] = { H3_FRAME_SETTINGS, 0x00 };
+
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+}
+
+ZTEST(server_h3_tests, test_h3_cancel_push_on_request_stream_is_connection_error)
+{
+	static const uint8_t frame[] = { H3_FRAME_CANCEL_PUSH, 0x01, 0x00 };
+
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+}
+
+ZTEST(server_h3_tests, test_h3_max_push_id_on_request_stream_is_connection_error)
+{
+	static const uint8_t frame[] = { H3_FRAME_MAX_PUSH_ID, 0x01, 0x00 };
+
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+}
+
+ZTEST(server_h3_tests, test_h3_push_promise_on_request_stream_is_connection_error)
+{
+	static const uint8_t frame[] = { H3_FRAME_PUSH_PROMISE, 0x01, 0x00 };
+
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+}
+
+/* The server offers no dynamic table, so a field section must not refer to it
+ * (RFC 9204 Sections 2.2.3 and 4.5.1.1).
+ */
+ZTEST(server_h3_tests, test_h3_dynamic_table_reference_is_connection_error)
+{
+	static const uint8_t frame[] = {
+		H3_FRAME_HEADERS, 0x05,
+		0x00,                            /* Required Insert Count = 0 */
+		0x00,                            /* Delta Base = 0 */
+		0xc0U | QPACK_STATIC_METHOD_GET,
+		0xc0U | QPACK_STATIC_PATH_SLASH,
+		0x80,                            /* indexed, dynamic table, index 0 */
+	};
+
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+}
+
+ZTEST(server_h3_tests, test_h3_required_insert_count_is_connection_error)
+{
+	static const uint8_t frame[] = {
+		H3_FRAME_HEADERS, 0x04,
+		0x01,                            /* Required Insert Count = 1 */
+		0x00,                            /* Delta Base = 0 */
+		0xc0U | QPACK_STATIC_METHOD_GET,
+		0xc0U | QPACK_STATIC_PATH_SLASH,
+	};
+
+	expect_request_stream_frame_closes_connection(frame, sizeof(frame));
+}
+
 ZTEST_SUITE(server_h3_function_tests, NULL, NULL, NULL, NULL, NULL);
 ZTEST_SUITE(server_h3_tests, NULL, http_server_h3_setup,
 	    http_server_h3_before, http_server_h3_after, http_server_h3_teardown);
+
+FS_LITTLEFS_DECLARE_DEFAULT_CONFIG(test_fs_storage);
+
+#define TEST_FS_MNTP          "/lfs"
+#define TEST_FS_FALLBACK_FILE "index.html"
+#define TEST_FS_PAYLOAD       "<html>fallback</html>"
+
+static struct fs_mount_t test_fs_mnt = {
+	.type = FS_LITTLEFS,
+	.fs_data = &test_fs_storage,
+	.storage_dev = (void *)PARTITION_ID(storage_partition),
+	.mnt_point = TEST_FS_MNTP,
+};
+
+static struct http_resource_detail_static_fs static_fs_fallback_detail = {
+	.common = {
+		.type = HTTP_RESOURCE_TYPE_STATIC_FS,
+		.bitmask_of_supported_http_methods = BIT(HTTP_GET),
+	},
+	.fs_path = TEST_FS_MNTP,
+	.fallback_file = TEST_FS_FALLBACK_FILE,
+};
+
+/* Neither path exists under TEST_FS_MNTP */
+HTTP_RESOURCE_DEFINE(static_fs_route_resource, test_http_service, "/route",
+		     &static_fs_fallback_detail);
+HTTP_RESOURCE_DEFINE(static_fs_asset_resource, test_http_service, "/missing.js",
+		     &static_fs_fallback_detail);
+
+static void setup_fallback_file(void)
+{
+	struct fs_file_t file;
+	ssize_t written;
+	int ret;
+
+	ret = fs_mount(&test_fs_mnt);
+	zassert_true(ret == 0 || ret == -EBUSY, "Failed to mount fs (%d)", ret);
+
+	fs_file_t_init(&file);
+	ret = fs_open(&file, TEST_FS_MNTP "/" TEST_FS_FALLBACK_FILE,
+		      FS_O_CREATE | FS_O_WRITE | FS_O_TRUNC);
+	zassert_ok(ret, "Failed to create fallback file (%d)", ret);
+
+	written = fs_write(&file, TEST_FS_PAYLOAD, strlen(TEST_FS_PAYLOAD));
+	zassert_equal(written, strlen(TEST_FS_PAYLOAD), "Failed to write fallback file");
+
+	ret = fs_close(&file);
+	zassert_ok(ret, "Failed to close fallback file (%d)", ret);
+}
+
+static int send_get(const char *path)
+{
+	uint8_t request[64];
+	size_t request_len;
+	int stream_fd;
+
+	stream_fd = open_client_stream(QUIC_STREAM_BIDIRECTIONAL);
+	request_len = build_headers_frame(request, HTTP_GET, path);
+	send_all(stream_fd, request, request_len);
+
+	return stream_fd;
+}
+
+/* Checks the status only, a 404 is followed by an empty DATA frame */
+static void expect_response_status(int stream_fd, enum http_status expected_status)
+{
+	uint8_t response[MAX_RESPONSE_SIZE];
+	size_t offset = 0;
+	size_t response_len;
+	uint64_t frame_type;
+	uint64_t frame_len;
+
+	response_len = read_stream_to_eof(stream_fd, response, sizeof(response));
+	zassert_true(response_len > 0, "Empty H3 response");
+
+	offset += h3_decode_varint(response + offset, response_len - offset, &frame_type);
+	zassert_equal(frame_type, H3_FRAME_HEADERS, "Expected HEADERS frame");
+
+	offset += h3_decode_varint(response + offset, response_len - offset, &frame_len);
+	zassert_true(offset + frame_len <= response_len, "HEADERS frame exceeds buffer");
+	zassert_equal(h3_decode_response_status(response + offset, frame_len), expected_status,
+		      "Unexpected HTTP/3 response status");
+}
+
+static void close_stream(int stream_fd)
+{
+	int ret;
+
+	ret = zsock_close(stream_fd);
+	zassert_ok(ret, "Failed to close stream (%d)", errno);
+	untrack_stream_fd(stream_fd);
+}
+
+/* A missing path without an extension gets the fallback file, a missing path with
+ * an extension still gets 404.
+ */
+ZTEST(server_h3_tests, test_h3_static_fs_fallback_file)
+{
+	int stream_fd;
+
+	setup_fallback_file();
+	start_h3_session(false);
+
+	stream_fd = send_get("/route");
+	expect_get_response(stream_fd, TEST_FS_PAYLOAD);
+	close_stream(stream_fd);
+
+	stream_fd = send_get("/missing.js");
+	expect_response_status(stream_fd, HTTP_404_NOT_FOUND);
+	close_stream(stream_fd);
+}

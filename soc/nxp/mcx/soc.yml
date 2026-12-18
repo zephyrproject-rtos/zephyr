@@ -24,6 +24,7 @@ family:
   - name: mcxc141
   - name: mcxc142
   - name: mcxc242
+  - name: mcxc243
   - name: mcxc444
 - name: mcxe
   series:
@@ -40,6 +41,14 @@ family:
     - name: mcxe316
     - name: mcxe317
     - name: mcxe31b
+- name: mcxe
+  series:
+  - name: mcxe32x
+    socs:
+    - name: mcxe32b
+      cpuclusters:
+      - name: cpu0
+      - name: cpu1
 - name: mcxa
   series:
   - name: mcxa1x3
@@ -47,9 +56,25 @@ family:
     - name: mcxa153
   - name: mcxa1x6
     socs:
+    - name: mcxa144
+    - name: mcxa145
+    - name: mcxa146
+    - name: mcxa154
+    - name: mcxa155
     - name: mcxa156
   - name: mcxaxx6
     socs:
+    - name: mcxa175
+    - name: mcxa176
+    - name: mcxa185
+    - name: mcxa186
+    - name: mcxa255
+    - name: mcxa256
+    - name: mcxa265
+    - name: mcxa345
+    - name: mcxa355
+    - name: mcxa356
+    - name: mcxa365
     - name: mcxa346
     - name: mcxa266
     - name: mcxa366
@@ -126,6 +151,8 @@ runners:
       - qualifiers:
         - mcxc242
       - qualifiers:
+        - mcxc243
+      - qualifiers:
         - mcxc444
       - qualifiers:
         - mcxe245
@@ -142,9 +169,44 @@ runners:
       - qualifiers:
         - mcxe31b
       - qualifiers:
+        - mcxe32b/cpu0
+        - mcxe32b/cpu1
+      - qualifiers:
         - mcxa153
       - qualifiers:
+        - mcxa144
+      - qualifiers:
+        - mcxa145
+      - qualifiers:
+        - mcxa146
+      - qualifiers:
+        - mcxa154
+      - qualifiers:
+        - mcxa155
+      - qualifiers:
         - mcxa156
+      - qualifiers:
+        - mcxa175
+      - qualifiers:
+        - mcxa176
+      - qualifiers:
+        - mcxa185
+      - qualifiers:
+        - mcxa186
+      - qualifiers:
+        - mcxa255
+      - qualifiers:
+        - mcxa256
+      - qualifiers:
+        - mcxa265
+      - qualifiers:
+        - mcxa345
+      - qualifiers:
+        - mcxa355
+      - qualifiers:
+        - mcxa356
+      - qualifiers:
+        - mcxa365
       - qualifiers:
         - mcxa346
       - qualifiers:
@@ -224,6 +286,8 @@ runners:
       - qualifiers:
         - mcxc242
       - qualifiers:
+        - mcxc243
+      - qualifiers:
         - mcxc444
       - qualifiers:
         - mcxe245
@@ -239,6 +303,9 @@ runners:
         - mcxe317
       - qualifiers:
         - mcxe31b
+      - qualifiers:
+        - mcxe32b/cpu0
+        - mcxe32b/cpu1
       - qualifiers:
         - mcxa153
       - qualifiers:

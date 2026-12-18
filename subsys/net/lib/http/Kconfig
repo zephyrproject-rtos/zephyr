@@ -32,10 +32,38 @@ config HTTP_PARSER_MAX_HEADER_SIZE
 	  To remove the effective limit on the size of the header, configure this option to a very
 	  large number.
 
+config HTTP_HUFFMAN_DECODE_BUFFER_SIZE
+	int "Size of the buffer used for decoding Huffman-encoded strings"
+	default HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE \
+		if HTTP_SERVER && HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE != 0
+	default 256
+	range 64 $(UINT32_MAX)
+	depends on HTTP2_COMMON || HTTP_SERVER_VERSION_3
+	help
+	  Size of the buffer used for decoding Huffman-encoded strings in
+	  HPACK (HTTP/2) and QPACK (HTTP/3) compressed headers. This
+	  effectively limits the maximum length of an individual HTTP header
+	  supported. Shared by the HTTP server and the multiprotocol HTTP client.
+
+config HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE
+	int "Size of the Huffman decoding buffer [DEPRECATED]"
+	default 0
+	depends on HTTP_SERVER
+	help
+	  This symbol is deprecated, use HTTP_HUFFMAN_DECODE_BUFFER_SIZE instead.
+	  When set to a non-zero value it is used as the default for
+	  HTTP_HUFFMAN_DECODE_BUFFER_SIZE, for backward compatibility.
+
+config HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE_DEPRECATED
+	bool
+	default y if HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE != 0
+	depends on HTTP_SERVER
+	select DEPRECATED
+
 config HTTP_CLIENT
 	bool "HTTP client API"
 	select HTTP_PARSER
-	select HTTP_PARSER_URL
+	select NET_URL
 	help
 	  HTTP client API
 
@@ -49,6 +77,145 @@ config HTTP_CLIENT_SEND_BUF_SIZE
 	  constructing and sending request headers. Larger values can reduce
 	  socket send calls at the cost of additional stack usage.
 
+config HTTP_CLIENT_MULTIPROTOCOL
+	bool "Multiprotocol HTTP client API [EXPERIMENTAL]"
+	select HTTP_PARSER
+	select EXPERIMENTAL
+	help
+	  HTTP client API designed to carry HTTP/1.1, HTTP/2 and HTTP/3 over
+	  pluggable transports. Only HTTP/2 is implemented so far.
+
+if HTTP_CLIENT_MULTIPROTOCOL
+
+config HTTP_CLIENT_MAX_INSTANCES
+	int "Maximum number of concurrent asynchronous sessions"
+	default 1
+	range 1 $(UINT8_MAX)
+	depends on HTTP_CLIENT_TRANSPORT_TCP
+	help
+	  Maximum number of asynchronous sessions the TCP and TLS transports
+	  can serve at a time, each taking a socket service slot. Synchronous
+	  sessions and application transports are not counted.
+
+config HTTP_CLIENT_WORKQUEUE_STACK_SIZE
+	int "Stack size of the HTTP client work queue"
+	default 4096 if HTTP_CLIENT_TRANSPORT_TLS
+	default 2048
+	range 1024 $(UINT16_MAX)
+	help
+	  Stack size of the work queue that enforces the deadlines of
+	  asynchronous transactions. A timed out stream is reset from it,
+	  which sends on the transport, and the application is notified from
+	  it through the response callback. The queue is started on the first
+	  asynchronous session.
+
+config HTTP_CLIENT_WORKQUEUE_PRIORITY
+	int "Priority of the HTTP client work queue"
+	default NUM_PREEMPT_PRIORITIES
+	help
+	  Priority of the work queue that enforces the deadlines of
+	  asynchronous transactions. The value is clamped to the range of
+	  application thread priorities, so the default is the lowest one.
+
+config HTTP_CLIENT_RX_BUFFER_SIZE
+	int "HTTP client RX buffer size"
+	default 512
+	range 64 $(UINT16_MAX)
+	help
+	  Size of the per-session receive buffer used to buffer incoming data
+	  from the transport. A single response header field must fit in the
+	  buffer; body data is delivered in chunks of any size.
+
+config HTTP_CLIENT_TX_BUFFER_SIZE
+	int "HTTP client TX buffer size"
+	default 256
+	range 64 $(UINT16_MAX)
+	help
+	  Size of the per-session transmit buffer used to encode request
+	  headers. A header block larger than the buffer is sent as several
+	  frames, so the size only bounds a single header field.
+
+config HTTP_CLIENT_HEADERS_BUFFER_SIZE
+	int "HTTP client headers buffer size"
+	default 512
+	range 64 $(UINT16_MAX)
+	help
+	  Size of the headers buffer used by HTTP client when passing headers
+	  to the application via callback. The buffer size specifies the maximum
+	  header size received in the response that can be processed by the
+	  application. If possible, multiple headers will be encoded in the buffer
+	  and passed to the application in a single callback call.
+
+config HTTP_CLIENT_MAX_CONTENT_TYPE_LENGTH
+	int "Maximum Content-Type and Content-Encoding value length"
+	default 64
+	range 16 256
+	help
+	  Size of the response context buffers holding the Content-Type and
+	  Content-Encoding values, terminating NUL included. Longer values
+	  are truncated.
+
+config HTTP_CLIENT_MAX_STREAMS
+	int "Maximum concurrent streams per HTTP client instance"
+	default 1
+	range 1 $(UINT8_MAX)
+	help
+	  Maximum number of concurrent HTTP streams per HTTP client instance.
+	  Only makes sense to increase it for HTTP/2 and HTTP/3.
+
+config HTTP_CLIENT_SEND_TIMEOUT
+	int "Send timeout for the socket transports (milliseconds)"
+	default 10000
+	range 1 $(INT32_MAX)
+	depends on HTTP_CLIENT_TRANSPORT_TCP
+	help
+	  Maximum time a single send on the TCP or TLS transport may block
+	  before the session is ended. Bounds how long a peer that stops
+	  reading can stall a thread sending a request, or the receive context
+	  of an asynchronous session sending a control frame.
+
+config HTTP_CLIENT_TRANSPORT_TCP
+	bool "HTTP client TCP transport"
+	depends on NET_TCP
+	select NET_SOCKETS
+	select NET_SOCKETS_SERVICE
+	default y
+	help
+	  TCP transport for the HTTP client. Asynchronous sessions receive
+	  through the socket service.
+
+config HTTP_CLIENT_TRANSPORT_TLS
+	bool "HTTP client TLS transport"
+	depends on HTTP_CLIENT_TRANSPORT_TCP && NET_SOCKETS_SOCKOPT_TLS
+	default y
+	imply MBEDTLS_SSL_ALPN
+	help
+	  TLS transport for the HTTP client, built on top of the TCP transport.
+	  The HTTP version is negotiated with ALPN, which the TLS socket
+	  implementation has to support.
+
+config HTTP_CLIENT_VERSION_2
+	bool
+	select HTTP2_COMMON
+	default y
+	help
+	  HTTP/2 support in the HTTP client. Always enabled, as it is the only
+	  protocol version implemented.
+
+config HTTP_CLIENT_HTTP2_WINDOW_SIZE
+	int "HTTP/2 receive window size"
+	depends on HTTP_CLIENT_VERSION_2
+	default 65535
+	range 65535 2147483647
+	help
+	  Flow control credit, in bytes, that the client grants the server on
+	  the connection and on each stream. The server never has more than
+	  this much response data in flight, so a window smaller than the TCP
+	  receive window throttles a transfer, while a larger one buys
+	  nothing.
+
+endif # HTTP_CLIENT_MULTIPROTOCOL
+
 menuconfig HTTP_SERVER
 	bool "HTTP Server [EXPERIMENTAL]"
 	select HTTP_PARSER
@@ -58,6 +225,7 @@ menuconfig HTTP_SERVER
 	select ZVFS
 	select ZVFS_EVENTFD
 	imply NET_IPV4_MAPPING_TO_IPV6 if NET_IPV4 && NET_IPV6
+	imply NET_CONTEXT_LINGER if NET_TCP
 	help
 	  HTTP1, HTTP2 and HTTP3 server support.
 
@@ -80,6 +248,8 @@ config HTTP_SERVER_VERSION_1
 config HTTP_SERVER_VERSION_2
 	bool "HTTP/2 support"
 	select NET_TCP if NET_NATIVE
+	select HTTP2_COMMON
+	select BASE64
 	default y
 	help
 	  Support HTTP/2 version.
@@ -166,15 +336,6 @@ config HTTP_SERVER_CLIENT_BUFFER_SIZE
 	help
 	  This setting determines the buffer size for each client.
 
-config HTTP_SERVER_HUFFMAN_DECODE_BUFFER_SIZE
-	int "Size of the buffer used for decoding Huffman-encoded strings"
-	default 256
-	range 64 $(UINT32_MAX)
-	help
-	  Size of the buffer used for decoding Huffman-encoded strings when
-	  processing HPACK compressed headers. This effectively limits the
-	  maximum length of an individual HTTP header supported.
-
 config HTTP_SERVER_MAX_URL_LENGTH
 	int "Maximum HTTP URL Length"
 	default 256
@@ -199,6 +360,23 @@ config HTTP_SERVER_MAX_HEADER_LEN
 	  internal header processing, and only needs to be increased if the
 	  application wishes to access headers of a greater length.
 
+config HTTP_SERVER_HPACK_DYNAMIC_TABLE_COUNT
+	int "Number of HPACK dynamic tables shared by the HTTP/2 clients"
+	depends on HTTP_SERVER_VERSION_2
+	default 1
+	range 0 HTTP_SERVER_MAX_CLIENTS
+	help
+	  The server advertises an HPACK dynamic table size of 0, but a client
+	  may use the protocol default of 4096 bytes until it has acknowledged
+	  that, and browsers do so for the requests they send together with
+	  the connection preface. A client takes a table from this pool when
+	  such a request adds an entry and returns it with the acknowledgment,
+	  so one table serves every client but those setting up a connection
+	  at the same moment. Each table takes about 4 KB of RAM. While the
+	  pool is empty, the requests the server cannot decode are refused
+	  with RST_STREAM(REFUSED_STREAM), which makes the client retry them.
+	  0 disables the pool.
+
 config HTTP_SERVER_HTTP2_MAX_HEADER_FRAME_LEN
 	int "Maximum HTTP/2 response header frame length"
 	default 64
@@ -209,6 +387,9 @@ config HTTP_SERVER_HTTP2_MAX_HEADER_FRAME_LEN
 	  value is sufficient for the standard headers included with a response,
 	  and only needs to be increased if the application wishes to send
 	  additional response headers.
+	  Two buffers of this size are allocated on the stack of the HTTP
+	  server thread, so CONFIG_HTTP_SERVER_STACK_SIZE has to be
+	  sufficiently large when raising this value.
 
 config HTTP_SERVER_CAPTURE_HEADERS
 	bool "Allow capturing HTTP headers for application use"
@@ -245,7 +426,14 @@ config HTTP_SERVER_CLIENT_INACTIVITY_TIMEOUT
 	help
 	  This timeout specifies maximum time the client may remain inactive
 	  (i. e. not sending or receiving any data) before the server drops the
-	  connection.
+	  connection. It also limits a send to a client: a send that gets no
+	  room for this time fails, and the server drops the connection. On a
+	  TLS socket, each record must go out in this time. On a TCP socket
+	  without TLS this limit needs NET_CONTEXT_SNDTIMEO, and
+	  NET_SOCKET_MAX_SEND_WAIT also limits the send. HTTP/3 streams do not
+	  use this limit. With NET_CONTEXT_LINGER, this drop resets the TCP
+	  connection; without it, the connection stays until its queued data is
+	  sent.
 
 config HTTP_SERVER_WEBSOCKET
 	bool "Allow upgrading to Websocket connection"
@@ -257,6 +445,19 @@ config HTTP_SERVER_WEBSOCKET
 	  upgraded to a Websocket connection. The user can then define a Websocket
 	  handler that is called after upgrading to handle the Websocket network
 	  traffic.
+
+config HTTP_SERVER_TCP_NODELAY
+	bool "Disable Nagle's algorithm on accepted connections"
+	default y
+	help
+	  Set TCP_NODELAY on every accepted TCP connection. The server sends
+	  a response in more than one piece whenever the socket cannot gather
+	  them, which is the case for every TLS socket, where each piece
+	  becomes its own record. With Nagle's algorithm enabled the second
+	  piece waits until the client acknowledges the first, and a client
+	  that delays its acknowledgements holds every response back by that
+	  delay, typically 40 ms or more. Disable this option to keep Nagle's
+	  algorithm and send fewer, larger segments at the cost of latency.
 
 config HTTP_SERVER_RESOURCE_WILDCARD
 	bool "Allow wildcard matching of resources"
@@ -323,6 +524,8 @@ config HTTP_SERVER_STATIC_FS_RESPONSE_SIZE
 	  The size of a single chunk when serving static files from the file system.
 	  This config value must be large enough to hold the headers in a single chunk.
 	  If set to 0, the server will use the minimal viable buffer size for the response.
+	  Over HTTP/2 it is the payload size of a DATA frame, limited to 16384 bytes,
+	  and 64 bytes if set to 0.
 	  Please note that it is allocated on the stack of the HTTP server thread,
 	  so CONFIG_HTTP_SERVER_STACK_SIZE has to be sufficiently large.
 
@@ -337,10 +540,15 @@ config HTTP_SERVER_COMPLETE_STATUS_PHRASES
 
 endif
 
+# Hidden option for the HTTP/2 frame and HPACK code shared by server and client
+config HTTP2_COMMON
+	bool
+
 # Hidden option to avoid having multiple individual options that are ORed together
 config HTTP
 	bool
-	depends on (HTTP_PARSER_URL || HTTP_PARSER || HTTP_CLIENT || HTTP_SERVER)
+	depends on (HTTP_PARSER_URL || HTTP_PARSER || HTTP_CLIENT || \
+		HTTP_CLIENT_MULTIPROTOCOL || HTTP_SERVER)
 	default y
 
 module = NET_HTTP

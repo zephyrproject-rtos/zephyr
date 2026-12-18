@@ -104,6 +104,27 @@ static uint64_t waiting_ack_until_us;
  */
 static uint8_t phy_channel = DEFAULT_CHANNEL;
 
+/* CSL RX slots are requested by OpenThread from its own thread, while CCA and
+ * TX run from the radio workqueue. A CSL RX slot on another channel aborts the
+ * radio, so skip the slot while a CCA or a TX is in progress.
+ */
+static K_MUTEX_DEFINE(radio_op_lock);
+static bool radio_op_busy;
+
+static void radio_op_begin(void)
+{
+	k_mutex_lock(&radio_op_lock, K_FOREVER);
+	radio_op_busy = true;
+	k_mutex_unlock(&radio_op_lock);
+}
+
+static void radio_op_end(void)
+{
+	k_mutex_lock(&radio_op_lock, K_FOREVER);
+	radio_op_busy = false;
+	k_mutex_unlock(&radio_op_lock);
+}
+
 /* Private functions */
 static void rf_abort(void);
 static void rf_set_channel(uint8_t channel);
@@ -389,7 +410,7 @@ static int mcxw_set_pan_id(const struct device *dev, uint16_t aPanId)
 
 static int mcxw_set_extended_address(const struct device *dev, const uint8_t *ieee_addr)
 {
-	struct mcxw_context *mcxw_radio = dev->data;
+	ARG_UNUSED(dev);
 
 	macToPlmeMessage_t msg;
 
@@ -397,7 +418,14 @@ static int mcxw_set_extended_address(const struct device *dev, const uint8_t *ie
 	msg.msgData.setReq.PibAttribute = gPhyPibLongAddress_c;
 	msg.msgData.setReq.PibAttributeValue = *(uint64_t *)ieee_addr;
 
-	memcpy(mcxw_radio->mac, ieee_addr, 8);
+	/*
+	 * Do NOT update mcxw_radio->mac here.  That buffer holds the
+	 * factory-assigned IEEE EUI-64 (read at boot) and is referenced
+	 * by the net_if link address.  Overwriting it would cause
+	 * otPlatRadioGetIeeeEui64() to return the operational extended
+	 * address instead of the factory EUI-64, breaking the Joiner ID
+	 * derivation during Thread commissioning.
+	 */
 
 	(void)MAC_PLME_SapHandler(&msg, ot_phy_ctx);
 
@@ -422,6 +450,8 @@ static int mcxw_set_short_address(const struct device *dev, uint16_t aShortAddre
 static int mcxw_filter(const struct device *dev, bool set, enum ieee802154_filter_type type,
 		       const struct ieee802154_filter *filter)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	LOG_DBG("Applying filter %u", type);
 
 	if (!set) {
@@ -476,6 +506,8 @@ static uint8_t mcxw_get_acc(const struct device *dev)
 
 static int mcxw_start(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	if (mcxw_radio->state == RADIO_STATE_RECEIVE) {
@@ -493,6 +525,8 @@ static int mcxw_start(const struct device *dev)
 
 static int mcxw_stop(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	if (mcxw_radio->state == RADIO_STATE_DISABLED) {
@@ -500,6 +534,16 @@ static int mcxw_stop(const struct device *dev)
 	}
 
 	stop_csl_receiver();
+
+	/*
+	 * Force rx_on_when_idle back to 0 and push gPhyPibRxOnWhenIdle=0 to the NBU
+	 * here. rf_rx_on_idle() only sends the PIB when the value changes, so if the
+	 * receiver was left on (MED/scan) the software flag and the NBU PIB could get
+	 * out of sync and the NBU receiver would stay on (about 14 mA). Doing this on
+	 * every stop re-synchronizes both to 0 (receiver off, about 6.9 mA), matching
+	 * the clean state reached after a factory reset.
+	 */
+	rf_rx_on_idle(RX_ON_IDLE_STOP);
 
 	mcxw_radio->state = RADIO_STATE_DISABLED;
 
@@ -580,23 +624,35 @@ static int handle_ack(struct mcxw_context *mcxw_radio)
 {
 	uint8_t len;
 	uint8_t alloc_len;
+	bool is_stripped_imm_ack;
 	struct net_pkt *pkt;
 	int err = 0;
 
 	len = mcxw_radio->rx_ack_frame.length;
 
-	/* NBU firmware strips FCS on Imm-ACKs after hardware verification,
-	 * but Enh-ACKs are delivered with FCS included.
-	 * OpenThread expects the PSDU to always include FCS.
-	 * Append 2 dummy FCS bytes for Imm-ACKs only.
+	/* NBU firmware strips the FCS on Imm-ACKs after hardware verification,
+	 * whereas Enh-ACKs are delivered with their FCS included. OpenThread
+	 * expects the PSDU to always include the FCS. A stripped Imm-ACK has an
+	 * exact length of FC(2) + seq(1) = 3 bytes (IEEE802154_IMM_ACK_LENGTH -
+	 * IEEE802154_FCS_LENGTH). Matching both this exact length and the ACK
+	 * frame type (lowest 3 bits of the first Frame Control octet) before
+	 * appending the 2 dummy FCS bytes makes the intent explicit and avoids
+	 * altering any other short frame that happens to have the same length
+	 * but a different frame type.
 	 */
+	is_stripped_imm_ack =
+		(len == (IEEE802154_IMM_ACK_LENGTH - IEEE802154_FCS_LENGTH)) &&
+		((mcxw_radio->rx_ack_frame.psdu[0] & IEEE802154_FRM_TYPE_MASK) ==
+		 IEEE802154_FRM_TYPE_ACK);
+
 	alloc_len = len;
-	if (len > 0 && len < IEEE802154_IMM_ACK_LENGTH) {
+	if (is_stripped_imm_ack) {
 		alloc_len = len + IEEE802154_FCS_LENGTH;
 	}
 
 	pkt = net_pkt_rx_alloc_with_buffer(mcxw_radio->iface, alloc_len,
 					   NET_AF_UNSPEC, 0, K_NO_WAIT);
+
 	if (!pkt) {
 		LOG_ERR("No free packet available.");
 		err = -ENOMEM;
@@ -609,7 +665,7 @@ static int handle_ack(struct mcxw_context *mcxw_radio)
 		goto free_ack;
 	}
 
-	if (len > 0 && len < IEEE802154_IMM_ACK_LENGTH) {
+	if (is_stripped_imm_ack) {
 		static const uint8_t dummy_fcs[IEEE802154_FCS_LENGTH] = {0};
 
 		if (net_pkt_write(pkt, dummy_fcs, IEEE802154_FCS_LENGTH) < 0) {
@@ -647,9 +703,11 @@ static void mcxw_tx_started(const struct device *dev, struct net_pkt *pkt, struc
 	}
 }
 
-static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struct net_pkt *pkt,
-		   struct net_buf *frag)
+static int mcxw_tx_internal(const struct device *dev, enum ieee802154_tx_mode mode,
+			    struct net_pkt *pkt, struct net_buf *frag)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 	/* tx_data buffer has reserved memory for both macToPdDataMessage_t and actual data frame
 	 * after
@@ -670,7 +728,10 @@ static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struc
 	}
 
 	mcxw_radio->tx_frame.length = payload_len + IEEE802154_FCS_LENGTH;
-	memcpy(mcxw_radio->tx_frame.psdu, payload, payload_len);
+	/* Work on the caller's frame so that the header updates (CSL IE, Frame
+	 * Counter reported by the NBU) are visible to the upper layer.
+	 */
+	mcxw_radio->tx_frame.psdu = payload;
 
 	mcxw_radio->tx_frame.sec_processed = net_pkt_ieee802154_frame_secured(pkt);
 	mcxw_radio->tx_frame.hdr_updated = net_pkt_ieee802154_mac_hdr_rdy(pkt);
@@ -696,10 +757,8 @@ static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struc
 	msg->msgData.dataReq.CCABeforeTx = gPhyNoCCABeforeTx_c;
 	msg->msgData.dataReq.startTime = gPhySeqStartAsap_c;
 
-	/* tx_frame.psdu will point to tx_frame.tx_data data buffer after macToPdDataMessage_t
-	 * structure
-	 */
-	msg->msgData.dataReq.pPsdu = mcxw_radio->tx_frame.psdu;
+	/* The PHY transport requires the PSDU right after the request header */
+	msg->msgData.dataReq.pPsdu = mcxw_radio->tx_data + sizeof(macToPdDataMessage_t);
 
 	if (ieee802154_is_ar_flag_set(frag)) {
 		msg->msgData.dataReq.ackRequired = gPhyRxAckRqd_c;
@@ -796,6 +855,8 @@ static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struc
 
 #endif
 
+	memcpy(msg->msgData.dataReq.pPsdu, payload, payload_len);
+
 	k_sem_reset(&mcxw_radio->tx_wait);
 
 	mcxw_radio_state tmp_state = mcxw_radio->state;
@@ -807,10 +868,31 @@ static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struc
 		mcxw_tx_started(dev, pkt, frag);
 	} else {
 		mcxw_radio->state = tmp_state;
+		mcxw_radio->tx_frame.psdu = NULL;
+		mcxw_radio->tx_frame.length = 0;
 		return -EIO;
 	}
 
 	k_sem_take(&mcxw_radio->tx_wait, K_FOREVER);
+
+	/* The caller's frame is no longer owned by the driver */
+	mcxw_radio->tx_frame.psdu = NULL;
+	mcxw_radio->tx_frame.length = 0;
+
+	/* Propagate the security flags back to the net_pkt so that the
+	 * OT platform layer (radio.c) can report the correct values to
+	 * OpenThread via otPlatRadioTxDone(). This mirrors what the
+	 * Nordic driver does in its TX Done path (ieee802154_nrf5.c).
+	 *
+	 * Without this, the net_pkt retains the pre-TX flag values and
+	 * OT never learns that the NBU has encrypted the frame and
+	 * updated the header (Frame Counter). On MAC-layer retries OT
+	 * then re-submits the frame with the original (stale) flags,
+	 * and the driver skips gPhyUpdHDr — the NBU reuses the old
+	 * Frame Counter, causing the receiver to reject the frame.
+	 */
+	net_pkt_set_ieee802154_frame_secured(pkt, mcxw_radio->tx_frame.sec_processed);
+	net_pkt_set_ieee802154_mac_hdr_rdy(pkt, mcxw_radio->tx_frame.hdr_updated);
 
 	switch (mcxw_radio->tx_status) {
 	case 0:
@@ -822,6 +904,18 @@ static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struc
 	default:
 		return -(mcxw_radio->tx_status);
 	}
+}
+
+static int mcxw_tx(const struct device *dev, enum ieee802154_tx_mode mode, struct net_pkt *pkt,
+		   struct net_buf *frag)
+{
+	int ret;
+
+	radio_op_begin();
+	ret = mcxw_tx_internal(dev, mode, pkt, frag);
+	radio_op_end();
+
+	return ret;
 }
 
 void mcxw_rx_thread(void *arg1, void *arg2, void *arg3)
@@ -936,6 +1030,7 @@ void mcxw_set_pan_coord(bool aEnable)
 static int mcxw_energy_scan(const struct device *dev, uint16_t duration,
 			    energy_scan_done_cb_t done_cb)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	int status = 0;
 	phyStatus_t phy_status;
@@ -970,6 +1065,8 @@ static int mcxw_energy_scan(const struct device *dev, uint16_t duration,
 
 static int mcxw_set_txpower(const struct device *dev, int16_t dbm)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	LOG_DBG("%d", dbm);
@@ -1071,6 +1168,13 @@ static void mcxw_receive_at(uint8_t channel, uint32_t start, uint32_t duration)
 {
 	macToPlmeMessage_t msg;
 
+	k_mutex_lock(&radio_op_lock, K_FOREVER);
+	if (radio_op_busy) {
+		/* The parent retries on a next CSL slot */
+		k_mutex_unlock(&radio_op_lock);
+		return;
+	}
+
 	__ASSERT_NO_MSG(mcxw_ctx.state == RADIO_STATE_SLEEP);
 	mcxw_ctx.state = RADIO_STATE_RECEIVE;
 
@@ -1094,6 +1198,8 @@ static void mcxw_receive_at(uint8_t channel, uint32_t start, uint32_t duration)
 	msg.msgData.setTRxStateReq.startTime = start / IEEE802154_SYMBOL_TIME_US;
 
 	(void)MAC_PLME_SapHandler(&msg, ot_phy_ctx);
+
+	k_mutex_unlock(&radio_op_lock);
 }
 
 static void mcxw_enable_csl(uint16_t period)
@@ -1237,14 +1343,20 @@ static void rf_abort(void)
 
 static int mcxw_cca(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	macToPlmeMessage_t msg;
 	phyStatus_t phy_status;
 
 	struct mcxw_context *mcxw_radio = dev->data;
 
+	radio_op_begin();
+
 	msg.msgType = gPlmeCcaReq_c;
 	msg.msgData.ccaReq.ccaType = gPhyCCAMode1_c;
 	msg.msgData.ccaReq.contCcaMode = gPhyContCcaDisabled;
+
+	mcxw_radio->state = RADIO_STATE_CCA;
 
 	phy_status = MAC_PLME_SapHandler(&msg, ot_phy_ctx);
 
@@ -1252,16 +1364,33 @@ static int mcxw_cca(const struct device *dev)
 
 	k_sem_take(&mcxw_radio->cca_wait, K_FOREVER);
 
-	return (mcxw_radio->tx_status > 0) ? -EBUSY : 0;
+	radio_op_end();
+
+	if (mcxw_radio->tx_status == EIO) {
+		/* abort or timeout */
+		return -EIO;
+	} else if (mcxw_radio->tx_status > 0) {
+		/* channel busy */
+		return -EBUSY;
+	}
+
+	return 0;
 }
 
 static int mcxw_set_channel(const struct device *dev, uint16_t channel)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
+	int ret = 0;
 
 	LOG_DBG("Set channel: %u -> %u", mcxw_radio->channel, channel);
 
-	if (channel == mcxw_radio->channel) {
+	/* After a CSL RX slot on another channel, the PHY may still be on the
+	 * CSL channel: only skip the change if the PHY is on the requested
+	 * channel too.
+	 */
+	if (channel == mcxw_radio->channel && channel == phy_channel) {
 		return 0;
 	}
 
@@ -1273,7 +1402,18 @@ static int mcxw_set_channel(const struct device *dev, uint16_t channel)
 	/* Permanent change, restart RX if radio is active */
 	bool restart_rx = (mcxw_radio->state == RADIO_STATE_RECEIVE);
 
-	return rf_change_channel(channel, false, restart_rx);
+	ret = rf_change_channel(channel, false, restart_rx);
+
+	if (ret == 0 && !restart_rx && mcxw_ctx.csl_period == 0U) {
+		macToPlmeMessage_t msg;
+
+		msg.msgType = gPlmeSetReq_c;
+		msg.msgData.setReq.PibAttribute = gPhyPibRxOnWhenIdle;
+		msg.msgData.setReq.PibAttributeValue = (uint64_t)rx_on_when_idle;
+		(void)MAC_PLME_SapHandler(&msg, ot_phy_ctx);
+	}
+
+	return ret;
 }
 
 static net_time_t mcxw_get_time_ns(const struct device *dev)
@@ -1510,7 +1650,11 @@ phyStatus_t plme_mac_sap_handler(void *msg, instanceId_t instance)
 		rf_restart_rx_if_enabled();
 		break;
 	case gPlmeTimeoutInd_c:
-		if (RADIO_STATE_TRANSMIT == mcxw_ctx.state) {
+		if (RADIO_STATE_CCA == mcxw_ctx.state) {
+			mcxw_ctx.tx_status = EIO;
+			set_rx_state();
+			k_sem_give(&mcxw_ctx.cca_wait);
+		} else if (RADIO_STATE_TRANSMIT == mcxw_ctx.state) {
 			/* Ack timeout */
 #if OPENTHREAD_CONFIG_THREAD_VERSION >= OT_THREAD_VERSION_1_2
 			if (is_keyid_mode_1(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length) &&
@@ -1537,20 +1681,28 @@ phyStatus_t plme_mac_sap_handler(void *msg, instanceId_t instance)
 		}
 		break;
 	case gPlmeAbortInd_c:
-		/* TX Packet was loaded into TX Packet RAM but the TX/TR seq did not ended ok */
+		if (RADIO_STATE_CCA == mcxw_ctx.state) {
+			mcxw_ctx.tx_status = EIO;
+			set_rx_state();
+			k_sem_give(&mcxw_ctx.cca_wait);
+		} else {
+			/* the TX/TR seq did not end ok */
 #if OPENTHREAD_CONFIG_THREAD_VERSION >= OT_THREAD_VERSION_1_2
-		if (is_keyid_mode_1(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length) &&
-		    !mcxw_ctx.tx_frame.sec_processed && !mcxw_ctx.tx_frame.hdr_updated) {
-			set_frame_counter(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length,
-					  plme_msg->fc);
-			mcxw_ctx.tx_frame.hdr_updated = true;
-		}
+			if (RADIO_STATE_TRANSMIT == mcxw_ctx.state &&
+				is_keyid_mode_1(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length) &&
+				!mcxw_ctx.tx_frame.sec_processed &&
+				!mcxw_ctx.tx_frame.hdr_updated) {
+				set_frame_counter(mcxw_ctx.tx_frame.psdu, mcxw_ctx.tx_frame.length,
+						  plme_msg->fc);
+				mcxw_ctx.tx_frame.hdr_updated = true;
+			}
 #endif
 
-		set_rx_state();
-		mcxw_ctx.tx_status = EIO;
+			set_rx_state();
+			mcxw_ctx.tx_status = EIO;
 
-		k_sem_give(&mcxw_ctx.tx_wait);
+			k_sem_give(&mcxw_ctx.tx_wait);
+		}
 		break;
 	default:
 		/* PWR_AllowDeviceToSleep(); */
@@ -1699,6 +1851,8 @@ static enum ieee802154_hw_caps mcxw_get_capabilities(const struct device *dev)
 
 static int mcxw_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	macToPlmeMessage_t msg;
@@ -1735,8 +1889,6 @@ static int mcxw_init(const struct device *dev)
 	rf_set_channel(DEFAULT_CHANNEL);
 
 	mcxw_radio->tx_frame.length = 0;
-	/* Make the psdu point to the space after macToPdDataMessage_t in the data buffer */
-	mcxw_radio->tx_frame.psdu = mcxw_radio->tx_data + sizeof(macToPdDataMessage_t);
 
 	/* Use the board-provided dedicated counter for radio timestamps. */
 	mcxw_radio->counter = DEVICE_DT_GET(MCXW_TIMESTAMP_COUNTER_NODE);
@@ -1773,6 +1925,9 @@ static int mcxw_init(const struct device *dev)
 static void mcxw_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct mcxw_context *mcxw_radio = dev->data;
 
 	mcxw_get_eui64(mcxw_radio->mac);
@@ -1820,7 +1975,7 @@ static void set_rx_state(void)
 	}
 }
 
-static const struct ieee802154_radio_api mcxw71_radio_api = {
+static DEVICE_API(ieee802154_radio, mcxw71_radio_api) = {
 	.iface_api.init = mcxw_iface_init,
 
 	.get_capabilities = mcxw_get_capabilities,

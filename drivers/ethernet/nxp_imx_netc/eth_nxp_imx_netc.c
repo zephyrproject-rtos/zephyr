@@ -1,6 +1,5 @@
 /*
- * Copyright 2024-2025 NXP
- *
+ * SPDX-FileCopyrightText: Copyright 2024-2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -61,6 +60,8 @@ static void netc_eth_pkt_get_timestamp(struct net_pkt *pkt, const struct device 
 
 const struct device *netc_eth_get_ptp_clock(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	const struct netc_eth_config *cfg = dev->config;
 
 	return cfg->ptp_clock;
@@ -118,6 +119,11 @@ static status_t netc_eth_get_tx_response(const struct device *dev, swt_tsr_resp_
 
 int netc_eth_rx(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
+#ifdef CONFIG_DT_HAS_NXP_IMX_NETC_VSI_ENABLED
+	const struct netc_eth_config *cfg = dev->config;
+#endif
 	struct netc_eth_data *data = dev->data;
 	struct net_if *iface_dst = data->iface;
 #if defined(NETC_SWITCH_NO_TAG_DRIVER_SUPPORT)
@@ -125,6 +131,7 @@ int netc_eth_rx(const struct device *dev)
 	struct dsa_switch_context *dsa_switch_ctx = ctx->dsa_switch_ctx;
 #endif
 	netc_frame_attr_t attr = {0};
+	uint8_t *rx_frame = data->rx_frame;
 	struct net_pkt *pkt;
 	int ret = 0;
 	status_t result;
@@ -160,11 +167,32 @@ int netc_eth_rx(const struct device *dev)
 	}
 #endif
 	/* Receive frame */
-	result = EP_ReceiveFrameCopy(&data->handle, 0, data->rx_frame, length, &attr);
+	result = EP_ReceiveFrameCopy(&data->handle, 0, rx_frame, length, &attr);
 	if (result != kStatus_Success) {
 		LOG_ERR("Error on received frame");
 		return -EIO;
 	}
+
+#ifdef CONFIG_DT_HAS_NXP_IMX_NETC_VSI_ENABLED
+	/*
+	 * For VSI connected to switch internally. Switch tag will be removed by hardware per RM.
+	 * However, the truth is it won't be removed for some frames, like gPTP.
+	 * So, we need a workaround to check and remove tag manually.
+	 */
+	if (cfg->is_vsi && (length > NET_ETH_ADDR_LEN * 2 + NETC_SWITCH_TAG_FORWARD_LEN)) {
+		uint16_t *type = (uint16_t *)(&rx_frame[NET_ETH_ADDR_LEN * 2]);
+
+		if (*type == NETC_SWITCH_ETHER_TYPE) {
+			rx_frame += NETC_SWITCH_TAG_FORWARD_LEN;
+			length -= NETC_SWITCH_TAG_FORWARD_LEN;
+
+			for (int i = 1; i <= (NET_ETH_ADDR_LEN * 2); i++) {
+				rx_frame[NET_ETH_ADDR_LEN * 2 - i] =
+					data->rx_frame[NET_ETH_ADDR_LEN * 2 - i];
+			}
+		}
+	}
+#endif
 
 #if defined(NETC_SWITCH_NO_TAG_DRIVER_SUPPORT)
 	if (ctx->dsa_port == DSA_CONDUIT_PORT) {
@@ -178,7 +206,7 @@ int netc_eth_rx(const struct device *dev)
 		return -ENOBUFS;
 	}
 
-	ret = net_pkt_write(pkt, data->rx_frame, length);
+	ret = net_pkt_write(pkt, rx_frame, length);
 	if (ret != 0) {
 		eth_stats_update_errors_rx(iface_dst);
 		net_pkt_unref(pkt);
@@ -211,6 +239,9 @@ int netc_eth_rx(const struct device *dev)
 static void netc_eth_rx_thread(void *arg1, void *unused1, void *unused2)
 {
 	const struct device *dev = (const struct device *)arg1;
+
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	struct netc_eth_data *data = dev->data;
 	int ret;
 	int work;
@@ -249,6 +280,9 @@ void netc_eth_tx_coalesce_init(struct netc_eth_data *data)
 static void netc_tx_isr_handler(const void *arg)
 {
 	const struct device *dev = (const struct device *)arg;
+
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	struct netc_eth_data *data = dev->data;
 
 	/* Clear both Tx flags (per-frame and threshold). */
@@ -259,6 +293,9 @@ static void netc_tx_isr_handler(const void *arg)
 static void netc_rx_isr_handler(const void *arg)
 {
 	const struct device *dev = (const struct device *)arg;
+
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	struct netc_eth_data *data = dev->data;
 
 	EP_CleanRxIntrFlags(&data->handle, 1);
@@ -312,6 +349,8 @@ static void msgintr_isr(void)
  */
 void netc_eth_msgintr_arm(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	const struct netc_eth_config *config = dev->config;
 	struct netc_eth_data *data = dev->data;
 	uint32_t msg_addr = MSGINTR_GetIntrSelectAddr(NETC_MSGINTR, NETC_MSGINTR_CHANNEL);
@@ -351,6 +390,8 @@ void netc_eth_msgintr_arm(const struct device *dev)
 
 int netc_eth_init_common(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	const struct netc_eth_config *config = dev->config;
 	struct netc_eth_data *data = dev->data;
 	netc_msix_entry_t msix_entry[config->msix_entry_num];
@@ -381,7 +422,8 @@ int netc_eth_init_common(const struct device *dev)
 	/* MSIX entry configuration */
 #ifdef CONFIG_ETH_NXP_IMX_NETC_MSI_GIC
 	int ret;
-	uint32_t msg_addr;
+	uint64_t msg_addr;
+	unsigned int first_intid;
 
 	if (config->msi_dev == NULL) {
 		LOG_ERR("MSI device is not configured");
@@ -392,29 +434,22 @@ int netc_eth_init_common(const struct device *dev)
 		LOG_ERR("Failed to setup device ID for MSI: %d", ret);
 		return ret;
 	}
-	data->tx_intid = its_alloc_intid(config->msi_dev);
-	data->rx_intid = its_alloc_intid(config->msi_dev);
+	ret = its_alloc_map_intids(config->msi_dev, config->msi_device_id, 2U, &first_intid);
+	if (ret != 0) {
+		LOG_ERR("Failed to allocate MSI INTIDs: %d", ret);
+		return ret;
+	}
+
+	data->tx_intid = first_intid;
+	data->rx_intid = first_intid + 1;
 
 	msg_addr = its_get_msi_addr(config->msi_dev);
 	msix_entry[NETC_TX_MSIX_ENTRY_IDX].control = kNETC_MsixIntrMaskBit;
 	msix_entry[NETC_TX_MSIX_ENTRY_IDX].msgAddr = msg_addr;
 	msix_entry[NETC_TX_MSIX_ENTRY_IDX].msgData = NETC_TX_MSIX_ENTRY_IDX;
-	ret = its_map_intid(config->msi_dev, config->msi_device_id, NETC_TX_MSIX_ENTRY_IDX,
-			    data->tx_intid);
-	if (ret != 0) {
-		LOG_ERR("Failed to map TX MSI interrupt: %d", ret);
-		return ret;
-	}
-
 	msix_entry[NETC_RX_MSIX_ENTRY_IDX].control = kNETC_MsixIntrMaskBit;
 	msix_entry[NETC_RX_MSIX_ENTRY_IDX].msgAddr = msg_addr;
 	msix_entry[NETC_RX_MSIX_ENTRY_IDX].msgData = NETC_RX_MSIX_ENTRY_IDX;
-	ret = its_map_intid(config->msi_dev, config->msi_device_id, NETC_RX_MSIX_ENTRY_IDX,
-			    data->rx_intid);
-	if (ret != 0) {
-		LOG_ERR("Failed to map RX MSI interrupt: %d", ret);
-		return ret;
-	}
 
 	if (!irq_is_enabled(data->tx_intid)) {
 		irq_connect_dynamic(data->tx_intid, 0, netc_tx_isr_handler, dev, 0);
@@ -528,6 +563,8 @@ static status_t netc_eth_tx_submit(struct netc_eth_data *data, netc_frame_struct
 
 int netc_eth_tx(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	struct netc_eth_data *data = dev->data;
 	netc_buffer_struct_t buff;
 	netc_frame_struct_t frame = {.buffArray = &buff, .length = 1};
@@ -696,6 +733,8 @@ enum ethernet_hw_caps netc_eth_get_capabilities(const struct device *dev __maybe
 #if defined(CONFIG_NET_STATISTICS_ETHERNET)
 struct net_stats_eth *netc_eth_get_stats(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	struct netc_eth_data *data = dev->data;
 	const struct netc_eth_config *cfg = dev->config;
 
@@ -720,6 +759,8 @@ struct net_stats_eth *netc_eth_get_stats(const struct device *dev, struct net_if
 int netc_eth_set_config(const struct device *dev, struct net_if *iface __unused,
 			enum ethernet_config_type type, const struct ethernet_config *config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nxp_imx_netc_psi, nxp_imx_netc_vsi);
+
 	struct netc_eth_data *data = dev->data;
 	const struct netc_eth_config *cfg = dev->config;
 	status_t result;

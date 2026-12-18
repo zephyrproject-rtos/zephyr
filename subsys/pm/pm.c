@@ -37,6 +37,24 @@ static struct k_spinlock pm_forced_state_lock;
 static struct k_spinlock pm_notifier_lock;
 
 /*
+ * Default for a timer driver without its own sys_clock_idle_enter(). Before
+ * that hook existed, this path called sys_clock_set_timeout() with idle set
+ * only when the power state had an exit latency to bring the deadline forward
+ * by, and never without a deadline. A driver keying on the idle argument may
+ * reprogram its hardware on that call, so keep making it under the same
+ * conditions.
+ */
+void __weak sys_clock_idle_enter(sys_clock_ticks_t ticks)
+{
+	uint32_t exit_latency_ticks =
+		EXIT_LATENCY_US_TO_TICKS(z_cpus_pm_state[CPU_ID]->exit_latency_us);
+
+	if ((ticks != SYS_CLOCK_IDLE_FOREVER) && (exit_latency_ticks > 0U)) {
+		sys_clock_set_timeout(ticks, true);
+	}
+}
+
+/*
  * Function called to notify when the system is entering / exiting a
  * power state
  */
@@ -119,23 +137,13 @@ void pm_system_resume(void)
 	 * complete before the idle thread restores its saved interrupt key.
 	 */
 	if (atomic_test_and_clear_bit(z_post_ops_required, id)) {
-		/*
-		 * The SoC hook runs first: it restores whatever the state took from
-		 * the hardware, a gated clock or a powered-down rail for instance,
-		 * and the system timer can depend on any of it.
-		 */
-		pm_state_exit_post_ops(z_cpus_pm_state[id]->state,
-				       z_cpus_pm_state[id]->substate_id);
-		/*
-		 * The system timer comes back before the devices do. A driver is
-		 * entitled to delay in its resume handler, and k_busy_wait() reads
-		 * the system timer, which sys_clock_idle_enter() is free to have
-		 * stopped -- it does exactly that with SYSTEM_TIMER_RESET_BY_LPM,
-		 * and the read would never advance.
-		 */
+		if (IS_ENABLED(CONFIG_PM_EARLY_SYSTEM_TIMER_RESUME)) {
+			pm_state_exit_post_ops(z_cpus_pm_state[id]->state,
+					       z_cpus_pm_state[id]->substate_id);
 #ifdef CONFIG_SYS_CLOCK_EXISTS
-		sys_clock_idle_exit();
+			sys_clock_idle_exit();
 #endif /* CONFIG_SYS_CLOCK_EXISTS */
+		}
 #ifdef CONFIG_PM_DEVICE_SYSTEM_MANAGED
 		if (atomic_add(&_cpus_active, 1) == 0) {
 			if ((z_cpus_pm_state[id]->state != PM_STATE_RUNTIME_IDLE) &&
@@ -144,7 +152,16 @@ void pm_system_resume(void)
 			}
 		}
 #endif
+		if (!IS_ENABLED(CONFIG_PM_EARLY_SYSTEM_TIMER_RESUME)) {
+			pm_state_exit_post_ops(z_cpus_pm_state[id]->state,
+					       z_cpus_pm_state[id]->substate_id);
+		}
 		pm_state_notify(false);
+#ifdef CONFIG_SYS_CLOCK_EXISTS
+		if (!IS_ENABLED(CONFIG_PM_EARLY_SYSTEM_TIMER_RESUME)) {
+			sys_clock_idle_exit();
+		}
+#endif /* CONFIG_SYS_CLOCK_EXISTS */
 		z_cpus_pm_state[id] = NULL;
 		_kernel.idle = 0;
 	}
@@ -238,9 +255,10 @@ bool pm_system_suspend(int32_t kernel_ticks)
 	 * sys_clock_idle_exit(). A real deadline is brought forward to
 	 * accommodate the time the CPU needs to fully wake up.
 	 */
-	uint32_t idle_ticks = (ticks == K_TICKS_FOREVER)
-		? SYS_CLOCK_IDLE_FOREVER
-		: (uint32_t)MAX(0, (int64_t)ticks - (int64_t)exit_latency_ticks);
+	sys_clock_ticks_t idle_ticks =
+		(ticks == K_TICKS_FOREVER)
+			? SYS_CLOCK_IDLE_FOREVER
+			: (sys_clock_ticks_t)MAX(0, (int64_t)ticks - (int64_t)exit_latency_ticks);
 
 	key = sys_clock_lock();
 	sys_clock_idle_enter(idle_ticks);
@@ -267,7 +285,10 @@ bool pm_system_suspend(int32_t kernel_ticks)
 	if (!IS_ENABLED(CONFIG_PM_STATE_SET_IRQ_UNLOCKED)) {
 		_kernel.idle = 0;
 	}
-	pm_state_set(z_cpus_pm_state[id]->state, z_cpus_pm_state[id]->substate_id);
+	/* pm_system_resume() clears z_cpus_pm_state[id] before the exit trace. */
+	enum pm_state state = z_cpus_pm_state[id]->state;
+
+	pm_state_set(state, z_cpus_pm_state[id]->substate_id);
 
 	/* Wake up sequence starts here */
 
@@ -279,9 +300,7 @@ bool pm_system_suspend(int32_t kernel_ticks)
 
 	pm_system_resume();
 	k_sched_unlock();
-	SYS_PORT_TRACING_FUNC_EXIT(pm, system_suspend, ticks,
-				   z_cpus_pm_state[id] ?
-				   z_cpus_pm_state[id]->state : PM_STATE_ACTIVE);
+	SYS_PORT_TRACING_FUNC_EXIT(pm, system_suspend, ticks, state);
 
 	return true;
 }

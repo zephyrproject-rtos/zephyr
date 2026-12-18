@@ -66,7 +66,8 @@ static void modem_backend_uart_async_event_handler(const struct device *dev,
 
 	case UART_TX_ABORTED:
 		if (modem_backend_uart_async_is_open(backend)) {
-			LOG_WRN("Transmit aborted (%zu sent)", evt->data.tx.len);
+			LOG_WRN("%s: Transmit aborted (%zu sent)", backend->uart->name,
+				evt->data.tx.len);
 		}
 		atomic_clear_bit(&backend->async.common.state,
 				 MODEM_BACKEND_UART_ASYNC_STATE_TRANSMITTING_BIT);
@@ -77,21 +78,27 @@ static void modem_backend_uart_async_event_handler(const struct device *dev,
 	case UART_RX_BUF_REQUEST:
 		if (!atomic_test_and_set_bit(&backend->async.common.state,
 					     MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF0_USED_BIT)) {
-			uart_rx_buf_rsp(backend->uart, backend->async.receive_bufs[0],
-					backend->async.receive_buf_size);
+			if (uart_rx_buf_rsp(backend->uart, backend->async.receive_bufs[0],
+					    backend->async.receive_buf_size) < 0) {
+				atomic_clear_bit(&backend->async.common.state,
+						 MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF0_USED_BIT);
+			}
 
 			break;
 		}
 
 		if (!atomic_test_and_set_bit(&backend->async.common.state,
 					     MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF1_USED_BIT)) {
-			uart_rx_buf_rsp(backend->uart, backend->async.receive_bufs[1],
-					backend->async.receive_buf_size);
+			if (uart_rx_buf_rsp(backend->uart, backend->async.receive_bufs[1],
+					    backend->async.receive_buf_size) < 0) {
+				atomic_clear_bit(&backend->async.common.state,
+						 MODEM_BACKEND_UART_ASYNC_STATE_RX_BUF1_USED_BIT);
+			}
 
 			break;
 		}
 
-		LOG_WRN("No receive buffer available");
+		LOG_WRN("%s: No receive buffer available", backend->uart->name);
 		break;
 
 	case UART_RX_BUF_RELEASED:
@@ -109,7 +116,7 @@ static void modem_backend_uart_async_event_handler(const struct device *dev,
 			break;
 		}
 
-		LOG_WRN("Unknown receive buffer released");
+		LOG_WRN("%s: Unknown receive buffer released", backend->uart->name);
 		break;
 
 	case UART_RX_RDY:
@@ -124,7 +131,8 @@ static void modem_backend_uart_async_event_handler(const struct device *dev,
 			ring_buf_reset(&backend->async.receive_rb);
 			k_spin_unlock(&backend->async.receive_rb_lock, key);
 
-			LOG_WRN("Receive buffer overrun (dropped %u + %u)",
+			backend->receive_dropped += (buf_size - received) + evt->data.rx.len;
+			LOG_WRN("%s: Receive buffer overrun (dropped %u + %u)", backend->uart->name,
 				buf_size - received, (unsigned int)evt->data.rx.len);
 			break;
 		}
@@ -139,7 +147,8 @@ static void modem_backend_uart_async_event_handler(const struct device *dev,
 		break;
 
 	case UART_RX_STOPPED:
-		LOG_WRN("Receive stopped for reasons: %u", (uint8_t)evt->data.rx_stop.reason);
+		LOG_WRN("%s: Receive stopped for reasons: %u", backend->uart->name,
+			(uint8_t)evt->data.rx_stop.reason);
 		break;
 
 	default:
@@ -181,6 +190,10 @@ static int modem_backend_uart_async_open(void *data)
 			     CONFIG_MODEM_BACKEND_UART_ASYNC_RECEIVE_IDLE_TIMEOUT_MS * 1000L);
 	if (ret < 0) {
 		atomic_clear(&backend->async.common.state);
+		if (backend->dtr_gpio != NULL) {
+			gpio_pin_set_dt(backend->dtr_gpio, 0);
+		}
+		(void)pm_device_runtime_put_async(backend->uart, K_NO_WAIT);
 		return ret;
 	}
 
@@ -250,7 +263,8 @@ static int modem_backend_uart_async_transmit_chain(void *data,
 #endif
 
 	if (ret != 0) {
-		LOG_ERR("Failed to %s %u bytes. (%d)", "start async transmit for", offset, ret);
+		LOG_ERR("%s: Failed to %s %u bytes. (%d)", backend->uart->name,
+			"start async transmit for", offset, ret);
 		return ret;
 	}
 

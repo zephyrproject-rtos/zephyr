@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: am261x_lp/am2612/r5f0_0
+name: TI AM261x LaunchPad (R5FSS0 Core 0)
+type: mcu
+arch: arm
+toolchain:
+  - zephyr
+ram: 1024
+vendor: ti

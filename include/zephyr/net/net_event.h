@@ -172,6 +172,7 @@ enum {
 	NET_EVENT_IPV4_CMD_ACD_FAILED_VAL,
 	NET_EVENT_IPV4_CMD_ACD_CONFLICT_VAL,
 	NET_EVENT_IPV4_CMD_PMTU_CHANGED_VAL,
+	NET_EVENT_IPV4_CMD_DHCP_V6ONLY_VAL,
 
 	NET_EVENT_IPV4_CMD_MAX
 };
@@ -197,6 +198,7 @@ enum net_event_ipv4_cmd {
 	NET_MGMT_CMD(NET_EVENT_IPV4_CMD_ACD_FAILED),
 	NET_MGMT_CMD(NET_EVENT_IPV4_CMD_ACD_CONFLICT),
 	NET_MGMT_CMD(NET_EVENT_IPV4_CMD_PMTU_CHANGED),
+	NET_MGMT_CMD(NET_EVENT_IPV4_CMD_DHCP_V6ONLY),
 };
 
 /* L4 network events */
@@ -226,6 +228,8 @@ enum {
 	NET_EVENT_L4_CMD_DNS_SERVERS_RECONFIGURED_VAL,
 	NET_EVENT_L4_CMD_IF_CONNECTED_VAL,
 	NET_EVENT_L4_CMD_IF_DISCONNECTED_VAL,
+	NET_EVENT_L4_CMD_DNS_READY_VAL,
+	NET_EVENT_L4_CMD_DNS_LOST_VAL,
 
 	NET_EVENT_L4_CMD_MAX
 };
@@ -252,6 +256,8 @@ enum net_event_l4_cmd {
 	NET_MGMT_CMD(NET_EVENT_L4_CMD_DNS_SERVERS_RECONFIGURED),
 	NET_MGMT_CMD(NET_EVENT_L4_CMD_IF_CONNECTED),
 	NET_MGMT_CMD(NET_EVENT_L4_CMD_IF_DISCONNECTED),
+	NET_MGMT_CMD(NET_EVENT_L4_CMD_DNS_READY),
+	NET_MGMT_CMD(NET_EVENT_L4_CMD_DNS_LOST),
 };
 
 /** @endcond */
@@ -451,6 +457,13 @@ enum net_event_l4_cmd {
 #define NET_EVENT_IPV4_PMTU_CHANGED				\
 	(NET_EVENT_IPV4_BASE | NET_EVENT_IPV4_CMD_PMTU_CHANGED)
 
+/** Event emitted when the IPv4 DHCP client stops for a while because the
+ * server prefers the interface to run IPv6-only (RFC 8925). The event info
+ * is a uint32_t, the number of seconds before the client starts again.
+ */
+#define NET_EVENT_IPV4_DHCP_V6ONLY				\
+	(NET_EVENT_IPV4_BASE | NET_EVENT_IPV4_CMD_DHCP_V6ONLY)
+
 /** Event emitted when the system is considered to be connected.
  * The connected in this context means that the network interface is up,
  * and the interface has either IPv4 or IPv6 address assigned to it.
@@ -541,6 +554,14 @@ enum net_event_l4_cmd {
 /** Event emitted when an interface is not considered connected. */
 #define NET_EVENT_L4_IF_DISCONNECTED			\
 	(NET_EVENT_L4_BASE | NET_EVENT_L4_CMD_IF_DISCONNECTED)
+
+/** Event emitted when name resolution becomes available. */
+#define NET_EVENT_L4_DNS_READY				\
+	(NET_EVENT_L4_BASE | NET_EVENT_L4_CMD_DNS_READY)
+
+/** Event emitted when name resolution is no longer available. */
+#define NET_EVENT_L4_DNS_LOST				\
+	(NET_EVENT_L4_BASE | NET_EVENT_L4_CMD_DNS_LOST)
 
 /**
  * @brief Network Management event information structure

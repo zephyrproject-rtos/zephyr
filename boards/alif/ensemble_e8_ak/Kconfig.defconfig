@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+# Default configurations applied to the E8 AK boards
+
+if BOARD_ENSEMBLE_E8_AK
+
+configdefault I2C_DW_CLOCK_SPEED
+	default 100
+
+if INPUT
+
+# The controller has an interrupt line, so there is no reason to poll it.
+configdefault INPUT_GT911_INTERRUPT
+	default y
+
+endif # INPUT
+
+configdefault ETH_DRIVER
+	default y if $(dt_nodelabel_enabled,eth)
+
+endif # BOARD_ENSEMBLE_E8_AK

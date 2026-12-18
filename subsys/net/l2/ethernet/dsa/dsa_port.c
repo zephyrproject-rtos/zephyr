@@ -41,8 +41,10 @@ int dsa_port_initialize(const struct device *dev)
 
 		/* Provide DSA information to the conduit port */
 		eth_ctx_conduit = net_if_l2_data(dsa_switch_ctx->iface_conduit);
-		eth_ctx_conduit->dsa_switch_ctx = dsa_switch_ctx;
-		eth_ctx_conduit->dsa_port = DSA_CONDUIT_PORT;
+		if (eth_ctx_conduit != NULL) {
+			eth_ctx_conduit->dsa_switch_ctx = dsa_switch_ctx;
+			eth_ctx_conduit->dsa_port = DSA_CONDUIT_PORT;
+		}
 	}
 
 	if (cfg->ethernet_connection == NULL) {
@@ -190,7 +192,7 @@ static int dsa_get_config(const struct device *dev,
 	return dsa_switch_ctx->dapi->get_config(dev, type, config);
 }
 
-const struct ethernet_api dsa_eth_api = {
+DEVICE_API(ethernet, dsa_eth_api) = {
 	.iface_api.init = dsa_port_iface_init,
 	.get_phy = dsa_port_get_phy,
 	.send = dsa_xmit,

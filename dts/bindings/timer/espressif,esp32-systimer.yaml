@@ -13,3 +13,10 @@ properties:
 
   interrupts:
     required: true
+
+  clock-frequency:
+    type: int
+    required: true
+    description: |
+      Counter tick rate in Hz. Used as the default of
+      CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC.

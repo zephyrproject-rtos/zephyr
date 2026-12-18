@@ -13,14 +13,18 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
 #include <zephyr/cache.h>
-#include <zephyr/dt-bindings/display/panel.h>
 
 LOG_MODULE_REGISTER(display_mcux_lcdifv3, CONFIG_DISPLAY_LOG_LEVEL);
 
 #define MCUX_LCDIFV3_FB_PITCH_ALIGN (64U)
 
-static const uint32_t mcux_lcdifv3_supported_fmts = PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_ARGB_8888 |
-						    PIXEL_FORMAT_RGB_888 | PIXEL_FORMAT_ABGR_8888;
+static const pixel_format_t mcux_lcdifv3_supported_pixel_formats[] = {
+	PIXEL_FORMAT_RGB_565,
+	PIXEL_FORMAT_ARGB_8888,
+	PIXEL_FORMAT_RGB_888,
+	PIXEL_FORMAT_ABGR_8888,
+	0,
+};
 
 /* Required by DEVICE_MMIO_NAMED_* macros */
 #define DEV_CFG(_dev)  ((const struct mcux_lcdifv3_config *)(_dev)->config)
@@ -48,10 +52,8 @@ struct mcux_lcdifv3_data {
 	DEVICE_MMIO_NAMED_RAM(reg_base);
 	/* Pointer to active framebuffer */
 	const uint8_t *active_fb;
-	/* DT value: PANEL_PIXEL_FORMAT_* */
-	uint32_t panel_pixel_format;
 	/* Runtime/Zephyr value: PIXEL_FORMAT_* */
-	enum display_pixel_format pixel_format;
+	pixel_format_t pixel_format;
 	lcdifv3_buffer_config_t buffer_config;
 	uint8_t *fb[CONFIG_MCUX_LCDIFV3_FB_NUM];
 	uint8_t pixel_bytes;
@@ -59,6 +61,8 @@ struct mcux_lcdifv3_data {
 	/* Tracks index of next active driver framebuffer */
 	uint8_t next_idx;
 	size_t fb_bytes;
+	/* The next framebuffer contains an unfinished partial update. */
+	bool draw_pending;
 };
 
 static void dump_reg(LCDIF_Type *base)
@@ -79,6 +83,16 @@ static void dump_reg(LCDIF_Type *base)
 	LOG_DBG("CTRLDESCL_5: 0x%x", base->CTRLDESCL_5[0]);
 }
 
+static void mcux_lcdifv3_flush_rows(uint8_t *row, size_t row_bytes, size_t pitch_bytes,
+				    uint16_t height)
+{
+	if (height > 0U) {
+		size_t size = ((size_t)(height - 1U) * pitch_bytes) + row_bytes;
+
+		sys_cache_data_flush_and_invd_range(row, size);
+	}
+}
+
 static int mcux_lcdifv3_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			      const struct display_buffer_descriptor *desc, const void *buf)
 {
@@ -88,8 +102,8 @@ static int mcux_lcdifv3_write(const struct device *dev, const uint16_t x, const 
 	uint32_t h_idx;
 	const uint8_t *src;
 	uint8_t *dst;
+	uint8_t *row;
 	uint32_t src_stride_bytes = (uint32_t)desc->pitch * data->pixel_bytes;
-	uint32_t cache_flush_size = data->fb_bytes;
 
 	__ASSERT((src_stride_bytes * desc->height) <= desc->buf_size, "Input buffer too small");
 
@@ -101,12 +115,16 @@ static int mcux_lcdifv3_write(const struct device *dev, const uint16_t x, const 
 		/* We can use the display buffer directly, without copying */
 		LOG_DBG("Setting FB from %p->%p", (void *)(uintptr_t)data->active_fb, (void *)buf);
 		data->active_fb = buf;
+		data->draw_pending = false;
+
+		sys_cache_data_flush_and_invd_range((void *)(uintptr_t)data->active_fb,
+						    src_stride_bytes * desc->height);
 	} else {
 		/* We must use partial framebuffer copy */
 		if (CONFIG_MCUX_LCDIFV3_FB_NUM == 0) {
 			LOG_ERR("Partial display refresh requires driver framebuffers");
 			return -ENOTSUP;
-		} else if (data->active_fb != data->fb[data->next_idx]) {
+		} else if (!data->draw_pending && (data->active_fb != data->fb[data->next_idx])) {
 			/*
 			 * Copy the entirety of the current framebuffer to new
 			 * buffer, since we are changing the active buffer address
@@ -114,28 +132,34 @@ static int mcux_lcdifv3_write(const struct device *dev, const uint16_t x, const 
 			src = data->active_fb;
 			dst = data->fb[data->next_idx];
 			memcpy(dst, src, data->fb_bytes);
+
+			sys_cache_data_flush_and_invd_range(dst, data->fb_bytes);
 		}
 		/* Write the display update to the active framebuffer */
 		src = buf;
-		dst = data->fb[data->next_idx];
-		dst += y * data->buffer_config.strideBytes + x * data->pixel_bytes;
+		row = data->fb[data->next_idx];
+		row += y * data->buffer_config.strideBytes + x * data->pixel_bytes;
+		dst = row;
 
 		for (h_idx = 0; h_idx < desc->height; h_idx++) {
 			memcpy(dst, src, data->pixel_bytes * desc->width);
 			src += src_stride_bytes;
 			dst += data->buffer_config.strideBytes;
 		}
+
+		mcux_lcdifv3_flush_rows(row, (size_t)data->pixel_bytes * desc->width,
+					data->buffer_config.strideBytes, desc->height);
+
+		data->draw_pending = desc->frame_incomplete;
+		if (data->draw_pending) {
+			return 0;
+		}
+
 		LOG_DBG("Setting FB from %p->%p", (void *)(uintptr_t)data->active_fb,
 			(void *)data->fb[data->next_idx]);
 		/* Set new active framebuffer */
 		data->active_fb = data->fb[data->next_idx];
 	}
-
-	if (data->active_fb == buf) {
-		cache_flush_size = src_stride_bytes * desc->height;
-	}
-
-	sys_cache_data_flush_and_invd_range((void *)(uintptr_t)data->active_fb, cache_flush_size);
 
 	k_sem_reset(&data->sem);
 
@@ -168,21 +192,16 @@ static void mcux_lcdifv3_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = config->display_config.panelWidth;
 	capabilities->y_resolution = config->display_config.panelHeight;
-	capabilities->supported_pixel_formats = mcux_lcdifv3_supported_fmts;
+	capabilities->supported_pixel_formats = mcux_lcdifv3_supported_pixel_formats;
 	capabilities->current_pixel_format = dev_data->pixel_format;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 }
 
 static int mcux_lcdifv3_set_pixel_format(const struct device *dev,
-					 const enum display_pixel_format pixel_format)
+					 const pixel_format_t pixel_format)
 {
 	const struct mcux_lcdifv3_config *config = dev->config;
 	struct mcux_lcdifv3_data *dev_data = dev->data;
-
-	if (!(pixel_format & mcux_lcdifv3_supported_fmts)) {
-		LOG_ERR("Unsupported pixel format");
-		return -ENOTSUP;
-	}
 
 	switch (pixel_format) {
 	case PIXEL_FORMAT_RGB_565:
@@ -202,6 +221,7 @@ static int mcux_lcdifv3_set_pixel_format(const struct device *dev,
 		dev_data->pixel_bytes = 4;
 		break;
 	default:
+		LOG_ERR("Unsupported pixel format");
 		return -ENOTSUP;
 	}
 
@@ -213,6 +233,7 @@ static int mcux_lcdifv3_set_pixel_format(const struct device *dev,
 			 MCUX_LCDIFV3_FB_PITCH_ALIGN);
 	dev_data->fb_bytes =
 		dev_data->buffer_config.strideBytes * config->display_config.panelHeight;
+	dev_data->draw_pending = false;
 
 	return 0;
 }
@@ -285,25 +306,6 @@ static int mcux_lcdifv3_init(const struct device *dev)
 	LCDIF_Type *base = (LCDIF_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
 	config->irq_config_func(dev);
-
-	/* Set default pixel format obtained from device tree */
-	switch (data->panel_pixel_format) {
-	case PANEL_PIXEL_FORMAT_RGB_565:
-		data->pixel_format = PIXEL_FORMAT_RGB_565;
-		break;
-	case PANEL_PIXEL_FORMAT_RGB_888:
-		data->pixel_format = PIXEL_FORMAT_RGB_888;
-		break;
-	case PANEL_PIXEL_FORMAT_ARGB_8888:
-		data->pixel_format = PIXEL_FORMAT_ARGB_8888;
-		break;
-	case PANEL_PIXEL_FORMAT_ABGR_8888:
-		data->pixel_format = PIXEL_FORMAT_ABGR_8888;
-		break;
-	default:
-		LOG_ERR("Pixel format not supported");
-		return -ENOTSUP;
-	}
 
 	ret = mcux_lcdifv3_set_pixel_format(dev, data->pixel_format);
 	if (ret) {
@@ -385,7 +387,7 @@ static DEVICE_API(display, mcux_lcdifv3_api) = {
 	MCUX_LCDIFV3_FRAMEBUFFER_DECL(id);                                                         \
 	static struct mcux_lcdifv3_data mcux_lcdifv3_data_##id = {                                 \
 		.next_idx = 0,                                                                     \
-		.panel_pixel_format = DT_INST_PROP(id, pixel_format),                              \
+		.pixel_format = PIX_FMT_DT_INST(id),                                         \
 	};                                                                                         \
 	static const struct mcux_lcdifv3_config mcux_lcdifv3_config_##id = {                       \
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(id)),                             \
@@ -430,7 +432,7 @@ static DEVICE_API(display, mcux_lcdifv3_api) = {
 			},                                                                         \
 		.fb_ptr = MCUX_LCDIFV3_FRAMEBUFFER(id),                                            \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, &mcux_lcdifv3_init, NULL, &mcux_lcdifv3_data_##id,               \
+	DEVICE_DT_INST_DEFINE(id, mcux_lcdifv3_init, NULL, &mcux_lcdifv3_data_##id,                \
 			      &mcux_lcdifv3_config_##id, POST_KERNEL,                              \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &mcux_lcdifv3_api);
 

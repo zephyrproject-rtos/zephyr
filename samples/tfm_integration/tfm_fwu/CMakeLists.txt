@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
 # SPDX-License-Identifier: Apache-2.0
 
-cmake_minimum_required(VERSION 3.20.0)
+cmake_minimum_required(VERSION 3.28.0)
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
@@ -14,6 +14,8 @@ if(CONFIG_TFM_MCUBOOT_ENCRYPTION)
 else()
   set(SWAPPED_APP_IMAGE "${SWAPPED_APP_BUILD_DIR}/zephyr_ns_signed.bin")
 endif()
+
+set_source_files_properties(${SWAPPED_APP_IMAGE} PROPERTIES GENERATED TRUE)
 
 generate_inc_file_for_target(
     app

@@ -49,10 +49,22 @@ static sys_slist_t dhcpv4_ifaces;
 static void dhcpv4_timeout(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(timeout_work, dhcpv4_timeout);
 
-static struct net_mgmt_event_callback mgmt4_if_cb;
-#if defined(CONFIG_NET_IPV4_ACD)
-static struct net_mgmt_event_callback mgmt4_acd_cb;
-#endif
+/* Network event handlers can run in the thread raising the event, with the
+ * locks it holds for it, while the client raises events and calls into the
+ * interface with lock held. The handlers therefore only record the event
+ * under pending_lock and leave acting on it to event_work. The requested
+ * address is written under both locks, so that the address conflict
+ * handler can read it under pending_lock.
+ */
+#define DHCPV4_EVENT_IF_DOWN      BIT(0)
+#define DHCPV4_EVENT_IF_UP        BIT(1)
+#define DHCPV4_EVENT_ACD_FAILED   BIT(2)
+#define DHCPV4_EVENT_ACD_CONFLICT BIT(3)
+#define DHCPV4_EVENT_ACD          (DHCPV4_EVENT_ACD_FAILED | DHCPV4_EVENT_ACD_CONFLICT)
+
+static struct k_spinlock pending_lock;
+static void dhcpv4_event_work(struct k_work *work);
+static K_WORK_DEFINE(event_work, dhcpv4_event_work);
 
 #if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS)
 static sys_slist_t option_callbacks = SYS_SLIST_STATIC_INIT(&option_callbacks);
@@ -93,6 +105,9 @@ static inline bool dhcpv4_add_cookie(struct net_pkt *pkt)
 }
 
 #if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS)
+BUILD_ASSERT(CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS >= ARRAY_SIZE(min_req_options),
+	     "CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS is smaller than the default options");
+
 static void dhcpv4_option_callback_get_unique_types(uint8_t *types)
 {
 	struct net_dhcpv4_option_callback *cb, *tmp;
@@ -153,22 +168,72 @@ static bool dhcpv4_add_msg_type(struct net_pkt *pkt, uint8_t type)
 					      1, &type);
 }
 
+#if defined(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED)
+/* RFC 8925 3.2: an interface asks for the IPv6-Only Preferred option only
+ * if it can do without IPv4.
+ */
+static bool dhcpv4_ipv6_only_capable(struct net_if *iface)
+{
+	return iface->config.dhcpv4.ipv6_only_capable &&
+	       net_if_flag_is_set(iface, NET_IF_IPV6);
+}
+
+/* List option 108 once if @p capable, and not at all otherwise, whoever else
+ * asked for it. Returns the new number of options in @p list, which has room
+ * for one more than @p count.
+ */
+static size_t dhcpv4_req_list_set_ipv6_only(uint8_t *list, size_t count, bool capable)
+{
+	size_t out = 0;
+
+	for (size_t i = 0; i < count; i++) {
+		if (list[i] != DHCPV4_OPTIONS_IPV6_ONLY_PREFERRED) {
+			list[out] = list[i];
+			out++;
+		}
+	}
+
+	if (capable) {
+		list[out] = DHCPV4_OPTIONS_IPV6_ONLY_PREFERRED;
+		out++;
+	}
+
+	return out;
+}
+#endif /* CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED */
+
+#if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS)
+#define DHCPV4_REQ_LIST_MAX CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS
+#else
+#define DHCPV4_REQ_LIST_MAX ARRAY_SIZE(min_req_options)
+#endif
+
 /* Add DHCPv4 minimum required options for server to reply.
  * Can be added more if needed.
  */
-static bool dhcpv4_add_req_options(struct net_pkt *pkt)
+static bool dhcpv4_add_req_options(struct net_pkt *pkt, struct net_if *iface)
 {
+	/* One more for the IPv6-Only Preferred option. */
+	uint8_t data[DHCPV4_REQ_LIST_MAX + 1];
+	size_t count;
+
 #ifdef CONFIG_NET_DHCPV4_OPTION_CALLBACKS
-	uint8_t data[CONFIG_NET_DHCPV4_MAX_REQUESTED_OPTIONS];
-
 	dhcpv4_option_callback_get_unique_types(data);
-
-	return dhcpv4_add_option_length_value(pkt, DHCPV4_OPTIONS_REQ_LIST,
-		unique_types_in_callbacks + ARRAY_SIZE(min_req_options), data);
+	count = unique_types_in_callbacks + ARRAY_SIZE(min_req_options);
 #else
-	return dhcpv4_add_option_length_value(pkt, DHCPV4_OPTIONS_REQ_LIST,
-					      ARRAY_SIZE(min_req_options), min_req_options);
+	memcpy(data, min_req_options, sizeof(min_req_options));
+	count = ARRAY_SIZE(min_req_options);
 #endif
+
+#if defined(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED)
+	iface->config.dhcpv4.ipv6_only_requested = dhcpv4_ipv6_only_capable(iface);
+	count = dhcpv4_req_list_set_ipv6_only(data, count,
+					      iface->config.dhcpv4.ipv6_only_requested);
+#else
+	ARG_UNUSED(iface);
+#endif
+
+	return dhcpv4_add_option_length_value(pkt, DHCPV4_OPTIONS_REQ_LIST, count, data);
 }
 
 static bool dhcpv4_add_server_id(struct net_pkt *pkt,
@@ -274,6 +339,9 @@ static struct net_pkt *dhcpv4_create_message(struct net_if *iface, uint8_t type,
 #if defined(CONFIG_NET_DHCPV4_OPTION_CALLBACKS)
 		size += unique_types_in_callbacks;
 #endif
+		if (IS_ENABLED(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED)) {
+			size += 1U;
+		}
 	}
 
 #if defined(CONFIG_NET_HOSTNAME_ENABLE)
@@ -344,7 +412,7 @@ static struct net_pkt *dhcpv4_create_message(struct net_if *iface, uint8_t type,
 
 	if ((type == NET_DHCPV4_MSG_TYPE_DISCOVER ||
 	     type == NET_DHCPV4_MSG_TYPE_REQUEST) &&
-	    !dhcpv4_add_req_options(pkt)) {
+	    !dhcpv4_add_req_options(pkt, iface)) {
 		goto fail;
 	}
 
@@ -385,7 +453,7 @@ static void dhcpv4_immediate_timeout(struct net_if_dhcpv4 *dhcpv4)
 	NET_DBG("force timeout dhcpv4=%p", dhcpv4);
 	dhcpv4->timer_start = k_uptime_get() - 1;
 	dhcpv4->request_time = 0U;
-	k_work_reschedule(&timeout_work, K_NO_WAIT);
+	net_work_reschedule(&timeout_work, K_NO_WAIT);
 }
 
 /* Must be invoked with lock held. */
@@ -400,7 +468,7 @@ static void dhcpv4_set_timeout(struct net_if_dhcpv4 *dhcpv4,
 	 * event; also this timeout may replace the current timeout
 	 * event.  Delegate scheduling to the timeout manager.
 	 */
-	k_work_reschedule(&timeout_work, K_NO_WAIT);
+	net_work_reschedule(&timeout_work, K_NO_WAIT);
 }
 
 /* Set a new timeout w/o updating base time. Used for RENEWING and REBINDING to
@@ -582,6 +650,7 @@ static uint32_t dhcpv4_send_request(struct net_if *iface)
 	case NET_DHCPV4_SELECTING:
 	case NET_DHCPV4_BOUND:
 	case NET_DHCPV4_DECLINE:
+	case NET_DHCPV4_V6ONLY_WAIT:
 		/* Not possible */
 		NET_ASSERT(0, "Invalid state %s",
 			   net_dhcpv4_state_name(iface->config.dhcpv4.state));
@@ -686,9 +755,9 @@ fail:
 	}
 
 	/* Nothing was sent, so try again after a short random delay. */
-	return sys_rand32_get() %
+	return sys_rand8_get() %
 			(CONFIG_NET_DHCPV4_INITIAL_DELAY_MAX -
-			 DHCPV4_INITIAL_DELAY_MIN) +
+			 DHCPV4_INITIAL_DELAY_MIN + 1U) +
 			DHCPV4_INITIAL_DELAY_MIN;
 }
 
@@ -720,6 +789,39 @@ fail:
 	}
 }
 
+/* A conflict reported on the address being replaced no longer concerns the
+ * client. Must be invoked with lock held.
+ */
+static void dhcpv4_set_requested_ip(struct net_if *iface, const struct net_in_addr *addr)
+{
+	K_SPINLOCK(&pending_lock) {
+		iface->config.dhcpv4.requested_ip = *addr;
+		iface->config.dhcpv4.pending_events &= (uint8_t)~DHCPV4_EVENT_ACD;
+	}
+}
+
+/* Take @p events off those pending and return the ones that were. */
+static uint8_t dhcpv4_take_events(struct net_if *iface, uint8_t events)
+{
+	uint8_t taken = 0U;
+
+	K_SPINLOCK(&pending_lock) {
+		taken = iface->config.dhcpv4.pending_events & events;
+		iface->config.dhcpv4.pending_events &= (uint8_t)~events;
+	}
+
+	return taken;
+}
+
+static void dhcpv4_post_events(struct net_if *iface, uint8_t events)
+{
+	K_SPINLOCK(&pending_lock) {
+		iface->config.dhcpv4.pending_events |= events;
+	}
+
+	(void)net_work_submit(&event_work);
+}
+
 /* The leased address sits on the interface for as long as the client is in
  * one of the bound states.
  */
@@ -736,6 +838,7 @@ static bool dhcpv4_has_bound_addr(struct net_if *iface)
 	case NET_DHCPV4_SELECTING:
 	case NET_DHCPV4_REQUESTING:
 	case NET_DHCPV4_DECLINE:
+	case NET_DHCPV4_V6ONLY_WAIT:
 		break;
 	}
 
@@ -842,7 +945,7 @@ static void dhcpv4_enter_selecting(struct net_if *iface)
 	 * so, because a handler for what it raises can start the client.
 	 */
 	addr = iface->config.dhcpv4.requested_ip;
-	iface->config.dhcpv4.requested_ip.s_addr = NET_INADDR_ANY;
+	dhcpv4_set_requested_ip(iface, net_ipv4_unspecified_address());
 
 	dhcpv4_leave_lease(iface, NET_DHCPV4_SELECTING, &addr);
 }
@@ -870,13 +973,15 @@ static uint32_t dhcpv4_restart_with_discover(struct net_if *iface)
 
 static void dhcpv4_enter_requesting(struct net_if *iface, struct dhcp_msg *msg)
 {
+	struct net_in_addr offered;
+
 	iface->config.dhcpv4.attempts = 0U;
 	iface->config.dhcpv4.state = NET_DHCPV4_REQUESTING;
 	NET_DBG("enter state=%s",
 		net_dhcpv4_state_name(iface->config.dhcpv4.state));
 
-	memcpy(iface->config.dhcpv4.requested_ip.s4_addr,
-	       msg->yiaddr, sizeof(msg->yiaddr));
+	memcpy(offered.s4_addr, msg->yiaddr, sizeof(msg->yiaddr));
+	dhcpv4_set_requested_ip(iface, &offered);
 
 	dhcpv4_send_request(iface);
 }
@@ -944,6 +1049,35 @@ static void dhcpv4_enter_rebinding(struct net_if *iface)
 	dhcpv4_generate_xid(iface);
 	NET_DBG("enter state=%s",
 		net_dhcpv4_state_name(iface->config.dhcpv4.state));
+}
+
+/* RFC 8925 3.2: the server prefers the interface to run IPv6-only, so give
+ * up on IPv4 for @p wait seconds. A new network attachment ends the wait
+ * earlier: an interface coming up again forces the timeout, and a restart
+ * starts the client over.
+ * Must be invoked with lock held.
+ */
+static void dhcpv4_enter_v6only_wait(struct net_if *iface, uint32_t wait)
+{
+	struct net_in_addr addr = iface->config.dhcpv4.requested_ip;
+
+	NET_INFO("IPv6-only preferred, IPv4 configuration stopped for %us", wait);
+
+	iface->config.dhcpv4.attempts = 0U;
+	dhcpv4_set_requested_ip(iface, net_ipv4_unspecified_address());
+
+	dhcpv4_leave_lease(iface, NET_DHCPV4_V6ONLY_WAIT, &addr);
+
+	/* A callback on what the teardown raised can have taken the client
+	 * elsewhere.
+	 */
+	if (iface->config.dhcpv4.state != NET_DHCPV4_V6ONLY_WAIT) {
+		return;
+	}
+
+	dhcpv4_set_timeout(&iface->config.dhcpv4, wait);
+
+	net_mgmt_event_notify_with_info(NET_EVENT_IPV4_DHCP_V6ONLY, iface, &wait, sizeof(wait));
 }
 
 static uint32_t dhcpv4_manage_timers(struct net_if *iface, int64_t now)
@@ -1032,6 +1166,8 @@ static uint32_t dhcpv4_manage_timers(struct net_if *iface, int64_t now)
 		}
 
 		return dhcpv4_send_request(iface);
+	case NET_DHCPV4_V6ONLY_WAIT:
+		return dhcpv4_restart_with_discover(iface);
 	}
 
 	return UINT32_MAX;
@@ -1064,8 +1200,8 @@ static void dhcpv4_timeout(struct k_work *work)
 	if (timeout_update != UINT32_MAX) {
 		NET_DBG("Waiting for %us", timeout_update);
 
-		k_work_reschedule(&timeout_work,
-				  K_SECONDS(timeout_update));
+		net_work_reschedule(&timeout_work,
+				    K_SECONDS(timeout_update));
 	}
 }
 
@@ -1143,6 +1279,83 @@ static int dhcpv4_parse_option_vendor(struct net_pkt *pkt, struct net_if *iface,
 }
 
 #endif /* CONFIG_NET_DHCPV4_OPTION_CALLBACKS_VENDOR_SPECIFIC */
+
+/*
+ * Read the message type and the server identifier without applying any
+ * options or invoking callbacks. Option 53 need not be the first option, so
+ * inspect the complete option list. The server identifier is optional here;
+ * server_id_found tells whether it was present.
+ *
+ * The IPv6-Only Preferred option is read here too, because a reply carrying
+ * it is one whose other options the client does not apply. v6only_wait is
+ * the time to wait, at least MIN_V6ONLY_WAIT and at most what the timers can
+ * count, or zero without a valid option.
+ */
+static bool dhcpv4_get_msg_type(struct net_pkt *pkt, enum net_dhcpv4_msg_type *msg_type,
+				struct net_in_addr *server_id, bool *server_id_found,
+				uint32_t *v6only_wait)
+{
+	struct net_pkt_cursor backup;
+	uint8_t cookie[sizeof(magic_cookie)];
+	uint8_t type, length, value;
+	bool found = false;
+
+	*server_id_found = false;
+	*v6only_wait = 0U;
+
+	net_pkt_cursor_backup(pkt, &backup);
+
+	if (net_pkt_read(pkt, cookie, sizeof(cookie)) != 0 ||
+	    memcmp(cookie, magic_cookie, sizeof(cookie)) != 0) {
+		return false;
+	}
+
+	while (net_pkt_read_u8(pkt, &type) == 0) {
+		if (type == DHCPV4_OPTIONS_END) {
+			net_pkt_cursor_restore(pkt, &backup);
+			return found;
+		}
+
+		if (type == DHCPV4_OPTIONS_PAD) {
+			continue;
+		}
+
+		if (net_pkt_read_u8(pkt, &length) != 0) {
+			return false;
+		}
+
+		if (type == DHCPV4_OPTIONS_MSG_TYPE) {
+			if (found || length != 1U || net_pkt_read_u8(pkt, &value) != 0) {
+				return false;
+			}
+
+			*msg_type = value;
+			found = true;
+		} else if (type == DHCPV4_OPTIONS_SERVER_ID && length == sizeof(*server_id)) {
+			if (net_pkt_read(pkt, server_id->s4_addr, length) != 0) {
+				return false;
+			}
+
+			*server_id_found = true;
+		} else if (IS_ENABLED(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED) &&
+			   type == DHCPV4_OPTIONS_IPV6_ONLY_PREFERRED && length == 4U) {
+			/* RFC 8925 3.1: any other length makes the option one
+			 * to ignore, which the skip below does.
+			 */
+			uint32_t wait;
+
+			if (net_pkt_read_be32(pkt, &wait) != 0) {
+				return false;
+			}
+
+			*v6only_wait = CLAMP(wait, DHCPV4_MIN_V6ONLY_WAIT, DHCPV4_MAX_V6ONLY_WAIT);
+		} else if (net_pkt_skip(pkt, length) != 0) {
+			return false;
+		}
+	}
+
+	return false;
+}
 
 /* Parse DHCPv4 options and retrieve relevant information
  * as per RFC 2132.
@@ -1636,6 +1849,31 @@ end:
 	return true;
 }
 
+/* RFC 8925 3.2: an offer, or the answer to an INIT-REBOOT request, with the
+ * option the client asked for sends the client off IPv4. Any other reply with
+ * it leaves the client on the address it holds.
+ */
+static bool dhcpv4_ipv6_only_preferred(struct net_if *iface, enum net_dhcpv4_msg_type msg_type,
+				       uint32_t v6only_wait)
+{
+#if defined(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED)
+	enum net_dhcpv4_state state = iface->config.dhcpv4.state;
+
+	if (v6only_wait == 0U || !iface->config.dhcpv4.ipv6_only_requested) {
+		return false;
+	}
+
+	return (msg_type == NET_DHCPV4_MSG_TYPE_OFFER && state == NET_DHCPV4_SELECTING) ||
+	       (msg_type == NET_DHCPV4_MSG_TYPE_ACK && state == NET_DHCPV4_INIT_REBOOT);
+#else
+	ARG_UNUSED(iface);
+	ARG_UNUSED(msg_type);
+	ARG_UNUSED(v6only_wait);
+
+	return false;
+#endif
+}
+
 static inline void dhcpv4_handle_msg_offer(struct net_if *iface,
 					   struct dhcp_msg *msg)
 {
@@ -1648,6 +1886,7 @@ static inline void dhcpv4_handle_msg_offer(struct net_if *iface,
 	case NET_DHCPV4_REBINDING:
 	case NET_DHCPV4_BOUND:
 	case NET_DHCPV4_DECLINE:
+	case NET_DHCPV4_V6ONLY_WAIT:
 		break;
 	case NET_DHCPV4_SELECTING:
 		dhcpv4_enter_requesting(iface, msg);
@@ -1664,6 +1903,7 @@ static void dhcpv4_handle_msg_ack(struct net_if *iface)
 	case NET_DHCPV4_SELECTING:
 	case NET_DHCPV4_BOUND:
 	case NET_DHCPV4_DECLINE:
+	case NET_DHCPV4_V6ONLY_WAIT:
 		break;
 	case NET_DHCPV4_INIT_REBOOT:
 	case NET_DHCPV4_REQUESTING: {
@@ -1720,32 +1960,31 @@ static void dhcpv4_handle_msg_nak(struct net_if *iface)
 		break;
 	case NET_DHCPV4_INIT:
 	case NET_DHCPV4_SELECTING:
-	case NET_DHCPV4_REQUESTING:
-		if (memcmp(&iface->config.dhcpv4.request_server_addr,
-			   &iface->config.dhcpv4.response_src_addr,
-			   sizeof(iface->config.dhcpv4.request_server_addr)) == 0) {
-			bool requesting = iface->config.dhcpv4.state ==
-					  NET_DHCPV4_REQUESTING;
+	case NET_DHCPV4_REQUESTING: {
+		/* dhcpv4_reply_is_expected() lets only a NAK from the
+		 * requesting server through in these states.
+		 */
+		bool requesting = iface->config.dhcpv4.state == NET_DHCPV4_REQUESTING;
 
-			LOG_DBG("NAK from requesting server %s, restart config",
-				net_sprint_ipv4_addr(&iface->config.dhcpv4.request_server_addr));
-			/* A server that offers and then refuses would otherwise
-			 * drive a discover loop as fast as it answers. A NAK in
-			 * the other two states leaves the discover the client
-			 * already has in flight to its own schedule.
-			 */
-			if (dhcpv4_entered_selecting(iface) && requesting) {
-				(void)dhcpv4_set_restart_timeout(&iface->config.dhcpv4);
-			}
-		} else {
-			LOG_DBG("NAK from non-requesting server %s, ignore it",
-				net_sprint_ipv4_addr(&iface->config.dhcpv4.response_src_addr));
+		LOG_DBG("NAK from requesting server %s, restart config",
+			net_sprint_ipv4_addr(&iface->config.dhcpv4.request_server_addr));
+		/* A server that offers and then refuses would otherwise
+		 * drive a discover loop as fast as it answers. A NAK in
+		 * the other two states leaves the discover the client
+		 * already has in flight to its own schedule.
+		 */
+		if (dhcpv4_entered_selecting(iface) && requesting) {
+			(void)dhcpv4_set_restart_timeout(&iface->config.dhcpv4);
 		}
+
 		break;
+	}
 	case NET_DHCPV4_BOUND:
 	case NET_DHCPV4_DECLINE:
 	/* A stopped client has no exchange to restart. */
 	case NET_DHCPV4_DISABLED:
+	/* Nor has one waiting to start the next. */
+	case NET_DHCPV4_V6ONLY_WAIT:
 		break;
 	case NET_DHCPV4_RENEWING:
 	case NET_DHCPV4_REBINDING:
@@ -1783,6 +2022,48 @@ static void dhcpv4_handle_reply(struct net_if *iface,
 	}
 }
 
+/*
+ * Must be invoked with lock held, before parsing options with side effects.
+ * Keep this consistent with the OFFER, ACK and NAK handlers above.
+ *
+ * A NAK names its sender in the server identifier option. The IP source is
+ * a relay agent's address when the NAK was relayed, so it is compared only
+ * when the server identifier is missing.
+ */
+static bool dhcpv4_reply_is_expected(struct net_if *iface, enum net_dhcpv4_msg_type msg_type,
+				     const uint8_t *src_addr, const struct net_in_addr *server_id)
+{
+	enum net_dhcpv4_state state = iface->config.dhcpv4.state;
+
+	switch (msg_type) {
+	case NET_DHCPV4_MSG_TYPE_OFFER:
+		return state == NET_DHCPV4_SELECTING;
+	case NET_DHCPV4_MSG_TYPE_ACK:
+		return state == NET_DHCPV4_INIT_REBOOT || state == NET_DHCPV4_REQUESTING ||
+		       state == NET_DHCPV4_RENEWING || state == NET_DHCPV4_REBINDING;
+	case NET_DHCPV4_MSG_TYPE_NAK:
+		if (state == NET_DHCPV4_INIT_REBOOT || state == NET_DHCPV4_RENEWING ||
+		    state == NET_DHCPV4_REBINDING) {
+			return true;
+		}
+
+		if (state == NET_DHCPV4_BOUND || state == NET_DHCPV4_DECLINE ||
+		    state == NET_DHCPV4_V6ONLY_WAIT) {
+			return false;
+		}
+
+		if (server_id != NULL) {
+			return net_ipv4_addr_cmp(&iface->config.dhcpv4.request_server_addr,
+						 server_id);
+		}
+
+		return memcmp(iface->config.dhcpv4.request_server_addr.s4_addr, src_addr,
+			      sizeof(struct net_in_addr)) == 0;
+	default:
+		return false;
+	}
+}
+
 static enum net_verdict net_dhcpv4_input(struct net_conn *conn,
 					 struct net_pkt *pkt,
 					 union net_ip_header *ip_hdr,
@@ -1792,6 +2073,9 @@ static enum net_verdict net_dhcpv4_input(struct net_conn *conn,
 	NET_PKT_DATA_ACCESS_DEFINE(dhcp_access, struct dhcp_msg);
 	enum net_verdict verdict = NET_DROP;
 	enum net_dhcpv4_msg_type msg_type = 0;
+	struct net_in_addr server_id;
+	bool server_id_found;
+	uint32_t v6only_wait;
 	struct dhcp_msg *msg;
 	struct net_if *iface;
 	int ret;
@@ -1877,14 +2161,31 @@ static enum net_verdict net_dhcpv4_input(struct net_conn *conn,
 		goto drop;
 	}
 
-	if (!dhcpv4_parse_options(pkt, iface, &msg_type)) {
+	if (!dhcpv4_get_msg_type(pkt, &msg_type, &server_id, &server_id_found, &v6only_wait)) {
+		NET_DBG("Invalid DHCPv4 message type or option list");
 		goto drop;
 	}
 
-	memcpy(&iface->config.dhcpv4.response_src_addr, ip_hdr->ipv4->src,
+	if (!dhcpv4_reply_is_expected(iface, msg_type, ip_hdr->ipv4->src,
+				      server_id_found ? &server_id : NULL)) {
+		NET_DBG("Ignore reply state=%s msg=%s",
+			net_dhcpv4_state_name(iface->config.dhcpv4.state),
+			net_dhcpv4_msg_type_name(msg_type));
+		goto drop;
+	}
+
+	if (dhcpv4_ipv6_only_preferred(iface, msg_type, v6only_wait)) {
+		dhcpv4_enter_v6only_wait(iface, v6only_wait);
+	} else {
+		if (!dhcpv4_parse_options(pkt, iface, &msg_type)) {
+			goto drop;
+		}
+
+		memcpy(&iface->config.dhcpv4.response_src_addr, ip_hdr->ipv4->src,
 		       sizeof(struct net_in_addr));
 
-	dhcpv4_handle_reply(iface, msg_type, msg);
+		dhcpv4_handle_reply(iface, msg_type, msg);
+	}
 
 	net_pkt_unref(pkt);
 
@@ -1896,35 +2197,39 @@ drop:
 	return verdict;
 }
 
-static void dhcpv4_iface_event_handler(struct net_mgmt_event_callback *cb,
-				       uint64_t mgmt_event, struct net_if *iface)
+/* Must be invoked with lock held. */
+static void dhcpv4_handle_conflict(struct net_if *iface, bool remove_addr)
 {
-	sys_snode_t *node = NULL;
+	NET_DBG("Conflict on DHCP assigned address %s, starting over",
+		net_sprint_ipv4_addr(&iface->config.dhcpv4.requested_ip));
 
-	switch (mgmt_event) {
-#ifdef CONFIG_NET_DHCPV4_RESTART_ON_IF_UP
-	case NET_EVENT_IF_UP:
-		break;
-#endif /* CONFIG_NET_DHCPV4_RESTART_ON_IF_UP */
-	case NET_EVENT_IF_DOWN:
-		break;
-	default:
-		return;
+	iface->config.dhcpv4.state = NET_DHCPV4_DECLINE;
+
+	dhcpv4_drop_config(iface);
+
+	if (remove_addr) {
+		/* Need to remove address explicitly in this case. */
+		dhcpv4_remove_addr(iface, &iface->config.dhcpv4.requested_ip);
 	}
 
-	k_mutex_lock(&lock, K_FOREVER);
-
-	SYS_SLIST_FOR_EACH_NODE(&dhcpv4_ifaces, node) {
-		if (node == &iface->config.dhcpv4.node) {
-			break;
-		}
+	/* A callback on what the line above raised can have taken the client
+	 * elsewhere, and then there is no decline left to send.
+	 */
+	if (iface->config.dhcpv4.state == NET_DHCPV4_DECLINE) {
+		dhcpv4_immediate_timeout(&iface->config.dhcpv4);
 	}
+}
 
-	if (node == NULL) {
-		goto out;
-	}
+/* Act on the events recorded for @p iface, each taken just before it is
+ * acted on: a callback on what one of them raises can stop the client,
+ * which drops the rest.
+ * Must be invoked with lock held.
+ */
+static void dhcpv4_handle_events(struct net_if *iface)
+{
+	uint8_t events;
 
-	if (mgmt_event == NET_EVENT_IF_DOWN) {
+	if (dhcpv4_take_events(iface, DHCPV4_EVENT_IF_DOWN) != 0U) {
 		NET_DBG("Interface %p going down", iface);
 
 		if (dhcpv4_has_bound_addr(iface)) {
@@ -1942,78 +2247,111 @@ static void dhcpv4_iface_event_handler(struct net_mgmt_event_callback *cb,
 					   : NET_DHCPV4_INIT,
 					   &iface->config.dhcpv4.requested_ip);
 		}
-	} else if (IS_ENABLED(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP) &&
-		   (mgmt_event == NET_EVENT_IF_UP)) {
+	}
+
+	/* An interface that went down again since has nothing to send on. */
+	if (dhcpv4_take_events(iface, DHCPV4_EVENT_IF_UP) != 0U && net_if_is_up(iface)) {
 		NET_DBG("Interface %p coming up", iface);
 
-		/* We should not call dhcpv4_send_request() directly here as
-		 * the CONFIG_NET_MGMT_EVENT_STACK_SIZE is not large
-		 * enough. Instead we can force a request timeout
-		 * which will then call dhcpv4_send_request() automatically.
-		 */
+		/* The timeout handler sends the request. */
 		dhcpv4_immediate_timeout(&iface->config.dhcpv4);
 	}
 
-out:
-	k_mutex_unlock(&lock);
+	if (IS_ENABLED(CONFIG_NET_IPV4_ACD)) {
+		events = dhcpv4_take_events(iface, DHCPV4_EVENT_ACD);
+		if (events != 0U) {
+			dhcpv4_handle_conflict(iface, (events & DHCPV4_EVENT_ACD_CONFLICT) != 0U);
+		}
+	}
 }
 
-#if defined(CONFIG_NET_IPV4_ACD)
-static void dhcpv4_acd_event_handler(struct net_mgmt_event_callback *cb,
-				     uint64_t mgmt_event, struct net_if *iface)
+static void dhcpv4_event_work(struct k_work *work)
 {
-	sys_snode_t *node = NULL;
-	struct net_in_addr *addr;
+	struct net_if_dhcpv4 *current, *next;
 
-	if (mgmt_event != NET_EVENT_IPV4_ACD_FAILED &&
-	    mgmt_event != NET_EVENT_IPV4_ACD_CONFLICT) {
-		return;
-	}
-
-	if (cb->info_length != sizeof(struct net_in_addr)) {
-		return;
-	}
-
-	addr = (struct net_in_addr *)cb->info;
+	ARG_UNUSED(work);
 
 	k_mutex_lock(&lock, K_FOREVER);
 
-	SYS_SLIST_FOR_EACH_NODE(&dhcpv4_ifaces, node) {
-		if (node == &iface->config.dhcpv4.node) {
-			break;
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&dhcpv4_ifaces, current, next, node) {
+		struct net_if *iface = CONTAINER_OF(
+			CONTAINER_OF(current, struct net_if_config, dhcpv4),
+			struct net_if, config);
+
+		dhcpv4_handle_events(iface);
+	}
+
+	k_mutex_unlock(&lock);
+}
+
+static void dhcpv4_iface_event_handler(uint64_t mgmt_event, struct net_if *iface,
+				       void *info __unused, size_t info_length __unused,
+				       void *user_data __unused)
+{
+	switch (mgmt_event) {
+#ifdef CONFIG_NET_DHCPV4_RESTART_ON_IF_UP
+	case NET_EVENT_IF_UP:
+		dhcpv4_post_events(iface, DHCPV4_EVENT_IF_UP);
+		break;
+#endif /* CONFIG_NET_DHCPV4_RESTART_ON_IF_UP */
+	case NET_EVENT_IF_DOWN:
+		dhcpv4_post_events(iface, DHCPV4_EVENT_IF_DOWN);
+		break;
+	default:
+		break;
+	}
+}
+
+/* Catch network interface UP or DOWN events and renew the address
+ * if interface is coming back up again.
+ */
+NET_MGMT_REGISTER_EVENT_HANDLER(dhcpv4_iface_events,
+				IS_ENABLED(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP) ?
+				(NET_EVENT_IF_UP | NET_EVENT_IF_DOWN) : NET_EVENT_IF_DOWN,
+				dhcpv4_iface_event_handler, NULL);
+
+#if defined(CONFIG_NET_IPV4_ACD)
+static void dhcpv4_acd_event_handler(uint64_t mgmt_event, struct net_if *iface,
+				     void *info, size_t info_length,
+				     void *user_data __unused)
+{
+	uint8_t event;
+	bool requested = false;
+
+	switch (mgmt_event) {
+	case NET_EVENT_IPV4_ACD_FAILED:
+		event = DHCPV4_EVENT_ACD_FAILED;
+		break;
+	case NET_EVENT_IPV4_ACD_CONFLICT:
+		event = DHCPV4_EVENT_ACD_CONFLICT;
+		break;
+	default:
+		return;
+	}
+
+	if (info_length != sizeof(struct net_in_addr)) {
+		return;
+	}
+
+	/* Compared and recorded in one go, so that a conflict is never
+	 * recorded for an address the client has since moved away from.
+	 */
+	K_SPINLOCK(&pending_lock) {
+		requested = net_ipv4_addr_cmp(&iface->config.dhcpv4.requested_ip,
+					      (const struct net_in_addr *)info);
+		if (requested) {
+			iface->config.dhcpv4.pending_events |= event;
 		}
 	}
 
-	if (node == NULL) {
-		goto out;
+	if (requested) {
+		(void)net_work_submit(&event_work);
 	}
-
-	if (!net_ipv4_addr_cmp(&iface->config.dhcpv4.requested_ip, addr)) {
-		goto out;
-	}
-
-	NET_DBG("Conflict on DHCP assigned address %s, starting over",
-		net_sprint_ipv4_addr(addr));
-
-	iface->config.dhcpv4.state = NET_DHCPV4_DECLINE;
-
-	dhcpv4_drop_config(iface);
-
-	if (mgmt_event == NET_EVENT_IPV4_ACD_CONFLICT) {
-		/* Need to remove address explicitly in this case. */
-		dhcpv4_remove_addr(iface, &iface->config.dhcpv4.requested_ip);
-	}
-
-	/* A callback on what the line above raised can have taken the client
-	 * elsewhere, and then there is no decline left to send.
-	 */
-	if (iface->config.dhcpv4.state == NET_DHCPV4_DECLINE) {
-		dhcpv4_immediate_timeout(&iface->config.dhcpv4);
-	}
-
-out:
-	k_mutex_unlock(&lock);
 }
+
+NET_MGMT_REGISTER_EVENT_HANDLER(dhcpv4_acd_events,
+				NET_EVENT_IPV4_ACD_FAILED | NET_EVENT_IPV4_ACD_CONFLICT,
+				dhcpv4_acd_event_handler, NULL);
 #endif /* CONFIG_NET_IPV4_ACD */
 
 const char *net_dhcpv4_state_name(enum net_dhcpv4_state state)
@@ -2027,7 +2365,8 @@ const char *net_dhcpv4_state_name(enum net_dhcpv4_state state)
 		"renewing",
 		"rebinding",
 		"bound",
-		"decline,"
+		"decline",
+		"v6only-wait",
 	};
 
 	__ASSERT_NO_MSG(state >= 0 && state < ARRAY_SIZE(name));
@@ -2081,12 +2420,6 @@ static void dhcpv4_start_internal(struct net_if *iface, bool first_start)
 		 */
 		iface->config.dhcpv4.attempts = 0U;
 
-		/* Random delay before sending the initial discover message,
-		 * drawn separately from the transaction identifier so that
-		 * one cannot be guessed from the other.
-		 */
-		entropy = sys_rand32_get();
-
 		/* RFC 2131 4.1: choose the identifier so that two clients are
 		 * unlikely to pick the same one. It stays put for the whole of
 		 * the exchange that follows; the next exchange draws another.
@@ -2101,18 +2434,20 @@ static void dhcpv4_start_internal(struct net_if *iface, bool first_start)
 		 */
 		if (first_start &&
 		    iface->config.dhcpv4.state == NET_DHCPV4_INIT) {
+			/* Random delay before sending the initial discover message,
+			 * drawn separately from the transaction identifier so that
+			 * one cannot be guessed from the other.
+			 */
+			entropy = sys_rand8_get();
+
 			timeout = entropy % (CONFIG_NET_DHCPV4_INITIAL_DELAY_MAX -
-					DHCPV4_INITIAL_DELAY_MIN) + DHCPV4_INITIAL_DELAY_MIN;
+					DHCPV4_INITIAL_DELAY_MIN + 1U) + DHCPV4_INITIAL_DELAY_MIN;
 		}
 
 		NET_DBG("wait timeout=%us", timeout);
 
-		if (sys_slist_is_empty(&dhcpv4_ifaces)) {
-			net_mgmt_add_event_callback(&mgmt4_if_cb);
-#if defined(CONFIG_NET_IPV4_ACD)
-			net_mgmt_add_event_callback(&mgmt4_acd_cb);
-#endif
-		}
+		/* Events from before the start are not this client's. */
+		(void)dhcpv4_take_events(iface, UINT8_MAX);
 
 		sys_slist_append(&dhcpv4_ifaces,
 				 &iface->config.dhcpv4.node);
@@ -2128,6 +2463,7 @@ static void dhcpv4_start_internal(struct net_if *iface, bool first_start)
 	case NET_DHCPV4_REBINDING:
 	case NET_DHCPV4_BOUND:
 	case NET_DHCPV4_DECLINE:
+	case NET_DHCPV4_V6ONLY_WAIT:
 		break;
 	}
 
@@ -2222,22 +2558,20 @@ void net_dhcpv4_stop(struct net_if *iface)
 	case NET_DHCPV4_REBINDING:
 	case NET_DHCPV4_BOUND:
 	case NET_DHCPV4_DECLINE:
+	case NET_DHCPV4_V6ONLY_WAIT:
 		/* The node and the machinery shared with it go first, so that
 		 * a callback on the removals below that restarts the client
 		 * finds both the way a client starting from cold does.
 		 */
 		sys_slist_find_and_remove(&dhcpv4_ifaces,
 					  &iface->config.dhcpv4.node);
+		(void)dhcpv4_take_events(iface, UINT8_MAX);
 
 		if (sys_slist_is_empty(&dhcpv4_ifaces)) {
 			/* Best effort cancel.  Handler is safe to invoke if
 			 * cancellation is unsuccessful.
 			 */
 			(void)k_work_cancel_delayable(&timeout_work);
-			net_mgmt_del_event_callback(&mgmt4_if_cb);
-#if defined(CONFIG_NET_IPV4_ACD)
-			net_mgmt_del_event_callback(&mgmt4_acd_cb);
-#endif
 		}
 
 		dhcpv4_leave_lease(iface, NET_DHCPV4_DISABLED,
@@ -2269,7 +2603,7 @@ int net_dhcpv4_set_reboot_hint(struct net_if *iface,
 	if (iface->config.dhcpv4.state != NET_DHCPV4_DISABLED) {
 		ret = -EBUSY;
 	} else {
-		iface->config.dhcpv4.requested_ip = *requested_ip;
+		dhcpv4_set_requested_ip(iface, requested_ip);
 	}
 
 	k_mutex_unlock(&lock);
@@ -2277,11 +2611,38 @@ int net_dhcpv4_set_reboot_hint(struct net_if *iface,
 	return ret;
 }
 
+int net_dhcpv4_set_ipv6_only_capable(struct net_if *iface, bool capable)
+{
+#if defined(CONFIG_NET_DHCPV4_OPTION_IPV6_ONLY_PREFERRED)
+	k_mutex_lock(&lock, K_FOREVER);
+
+	iface->config.dhcpv4.ipv6_only_capable = capable;
+
+	/* RFC 8925 3.2: an interface that needs IPv4 ignores the option, also
+	 * in a reply to a message that asked for it, and does not sit out a
+	 * wait it gave.
+	 */
+	if (!capable) {
+		iface->config.dhcpv4.ipv6_only_requested = false;
+
+		if (iface->config.dhcpv4.state == NET_DHCPV4_V6ONLY_WAIT) {
+			dhcpv4_immediate_timeout(&iface->config.dhcpv4);
+		}
+	}
+
+	k_mutex_unlock(&lock);
+
+	return 0;
+#else
+	ARG_UNUSED(iface);
+	ARG_UNUSED(capable);
+
+	return -ENOTSUP;
+#endif
+}
+
 int net_dhcpv4_init(void)
 {
-	uint64_t events =
-		IS_ENABLED(CONFIG_NET_DHCPV4_RESTART_ON_IF_UP) ?
-		(NET_EVENT_IF_UP | NET_EVENT_IF_DOWN) : NET_EVENT_IF_DOWN;
 	struct net_sockaddr_storage local_addr_storage = { 0 };
 	struct net_sockaddr *local_addr = net_sad(&local_addr_storage);
 	int ret;
@@ -2303,17 +2664,6 @@ int net_dhcpv4_init(void)
 		NET_DBG("UDP callback registration failed");
 		return ret;
 	}
-
-	/* Catch network interface UP or DOWN events and renew the address
-	 * if interface is coming back up again.
-	 */
-	net_mgmt_init_event_callback(&mgmt4_if_cb, dhcpv4_iface_event_handler,
-				     events);
-#if defined(CONFIG_NET_IPV4_ACD)
-	net_mgmt_init_event_callback(&mgmt4_acd_cb, dhcpv4_acd_event_handler,
-				     NET_EVENT_IPV4_ACD_FAILED |
-				     NET_EVENT_IPV4_ACD_CONFLICT);
-#endif
 
 	return 0;
 }
@@ -2338,6 +2688,7 @@ bool net_dhcpv4_accept_unicast(struct net_pkt *pkt)
 	case NET_DHCPV4_INIT:
 	case NET_DHCPV4_BOUND:
 	case NET_DHCPV4_DECLINE:
+	case NET_DHCPV4_V6ONLY_WAIT:
 		return false;
 	case NET_DHCPV4_INIT_REBOOT:
 	case NET_DHCPV4_SELECTING:

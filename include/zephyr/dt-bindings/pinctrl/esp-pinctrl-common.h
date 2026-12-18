@@ -75,6 +75,36 @@
 	 (((pin) & ESP32_PIN_NUM_MASK) << ESP32_PIN_NUM_SHIFT))
 
 /**
+ * @name Ethernet RGMII signal slots
+ * @{
+ */
+#define ESP_RGMII_TX_CLK     0  /**< RGMII transmit clock */
+#define ESP_RGMII_TX_CTL     1  /**< RGMII transmit control */
+#define ESP_RGMII_TXD0       2  /**< RGMII transmit data 0 */
+#define ESP_RGMII_TXD1       3  /**< RGMII transmit data 1 */
+#define ESP_RGMII_TXD2       4  /**< RGMII transmit data 2 */
+#define ESP_RGMII_TXD3       5  /**< RGMII transmit data 3 */
+#define ESP_RGMII_RX_CLK     6  /**< RGMII receive clock */
+#define ESP_RGMII_RX_CTL     7  /**< RGMII receive control */
+#define ESP_RGMII_RXD0       8  /**< RGMII receive data 0 */
+#define ESP_RGMII_RXD1       9  /**< RGMII receive data 1 */
+#define ESP_RGMII_RXD2       10 /**< RGMII receive data 2 */
+#define ESP_RGMII_RXD3       11 /**< RGMII receive data 3 */
+#define ESP_RGMII_SLOT_COUNT 12 /**< Number of ESP_RGMII_* signal slots above */
+/** @} */
+
+/**
+ * @brief Construct an Ethernet RGMII pinmux value
+ *
+ * RGMII cells share the RMII cell layout. The Ethernet driver interprets
+ * the slot according to the configured PHY connection type.
+ *
+ * @param pin   GPIO pin number
+ * @param slot  RGMII signal slot (ESP_RGMII_*)
+ */
+#define ESP32_RGMII_PINMUX(pin, slot) ESP32_RMII_PINMUX(pin, slot)
+
+/**
  * @brief ESP32 pin configuration bit field.
  *
  * This field encodes pin configuration options used by the ESP32
@@ -87,6 +117,7 @@
  * - output level [ 4 : 5 ]
  * - input/output enable override [ 6 : 7 ]
  * - sleep hold   [ 8 ]
+ * - output invert [ 9 ]
  *
  * These values are combined into a single integer and later
  * translated into GPIO configuration flags by the driver.
@@ -106,6 +137,8 @@
 #define ESP32_PIN_EN_DIR_MASK      0x3U
 #define ESP32_PIN_SLEEP_HOLD_SHIFT 8U   /**< Sleep hold bit */
 #define ESP32_PIN_SLEEP_HOLD_MASK  0x1U /**< Sleep hold mask */
+#define ESP32_PIN_OUT_INV_SHIFT    9U   /**< Output invert bit */
+#define ESP32_PIN_OUT_INV_MASK     0x1U /**< Output invert mask */
 /** @} */
 
 /**
@@ -149,6 +182,13 @@
 /** @} */
 
 /**
+ * @name ESP32 output invert configuration
+ * @{
+ */
+#define ESP32_PIN_OUT_INV_EN 0x1 /**< Invert the output signal */
+/** @} */
+
+/**
  * @brief Internal flags used by the ESP32 pinctrl driver.
  *
  * These flags are derived from the pin configuration bit field
@@ -169,6 +209,7 @@
 #define ESP32_PIN_OUT_EN_FLAG   BIT(9)
 #define ESP32_PIN_IN_EN_FLAG    BIT(10)
 #define ESP32_SLEEP_HOLD_FLAG   BIT(11) /**< Sleep hold enable bit */
+#define ESP32_OUT_INV_FLAG      BIT(12) /**< Output invert bit */
 /** @} */
 
 #endif /* ZEPHYR_INCLUDE_DT_BINDINGS_PINCTRL_ESP_PINCTRL_COMMON_H_ */

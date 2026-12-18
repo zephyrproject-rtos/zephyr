@@ -9,11 +9,13 @@
  * Common devicetree content for the kit_psc3m5_evk secure board variants.
  */
 
+#include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/gpio/mikro-bus.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
-	model = "The Infineon PSOC™ Control C3M5 Evaluation Kit";
 	compatible = "infineon,kit_psc3m5_evk", "infineon,PSC3M5";
+	model = "The Infineon PSOC™ Control C3M5 Evaluation Kit";
 
 	aliases {
 		led0 = &user_led0;
@@ -67,6 +69,29 @@
 		max-bitrate = <5000000>;
 		#phy-cells = <0>;
 	};
+
+	mikrobus_header: mikrobus-connector {
+		compatible = "mikro-bus";
+		#gpio-cells = <2>;
+		gpio-map-mask = <0xffffffff 0xffffffc0>;
+		gpio-map-pass-thru = <0 0x3f>;
+		gpio-map = /* AN = PASS[0].SAR[0].CH[4], ADC only, no GPIO */
+			   /* RST is XRES_L_MCU, not usable as GPIO */
+			   <MIKROBUS_CS 0 &gpio_prt9 5 0>,
+			   <MIKROBUS_SCK 0 &gpio_prt7 0 0>,
+			   <MIKROBUS_MISO 0 &gpio_prt7 2 0>,
+			   <MIKROBUS_MOSI 0 &gpio_prt7 1 0>,
+			   <MIKROBUS_PWM 0 &gpio_prt5 1 0>,
+			   <MIKROBUS_INT 0 &gpio_prt7 7 0>,
+			   <MIKROBUS_RX 0 &gpio_prt3 2 0>,
+			   <MIKROBUS_TX 0 &gpio_prt3 3 0>,
+			   <MIKROBUS_SCL 0 &gpio_prt9 0 0>,
+			   <MIKROBUS_SDA 0 &gpio_prt9 2 0>;
+	};
+
+	mikrobus_adc: zephyr,user {
+		io-channels = <&adc0 4>;
+	};
 };
 
 &gpio_prt0 {
@@ -102,25 +127,60 @@
 	status = "okay";
 };
 
-uart3: &scb3 {
-	compatible = "infineon,uart";
+&gpio_prt9 {
 	status = "okay";
+};
+
+uart3: &scb3_uart {
 	current-speed = <115200>;
 
 	clocks = <&peri0_group4_8bit_0>;
 
 	pinctrl-0 = <&p6_3_scb3_uart_tx &p6_2_scb3_uart_rx &p6_1_scb3_uart_rts &p6_0_scb3_uart_cts>;
 	pinctrl-names = "default";
+	status = "okay";
 };
 
 &peri0_group4_8bit_0 {
-	status = "okay";
 	clock-div = <86>;
+	status = "okay";
+};
+
+/*
+ * P9.0 (SCL) and P9.2 (SDA) reach the Arduino, mikroBUS, Shield2Go and
+ * expansion headers and the KitProg3 USB-I2C bridge.
+ *
+ * Note: the I2C driver sets SCB0's divider from the bus speed, so no other
+ * peripheral may share it.
+ */
+i2c0: &scb0_i2c {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	clocks = <&peri0_group4_16_5bit_1>;
+
+	pinctrl-0 = <&p9_0_scb0_i2c_scl &p9_2_scb0_i2c_sda>;
+	pinctrl-names = "default";
+	scl-gpios = <&gpio_prt9 0 GPIO_OPEN_DRAIN>;
+	sda-gpios = <&gpio_prt9 2 GPIO_OPEN_DRAIN>;
+	status = "okay";
+};
+
+&peri0_group4_16_5bit_1 {
+	clock-div = <10>;
+	status = "okay";
+};
+
+mikrobus_i2c: &i2c0 {};
+
+/* Shared with arduino_spi and enabled by the shield; max 20 MHz (CLK_HF2 / 4) */
+mikrobus_spi: &scb2_spi {
+	cs-gpios = <&mikrobus_header MIKROBUS_CS GPIO_ACTIVE_LOW>;
 };
 
 &peri0_group4_16_5bit_0 {
-	status = "okay";
 	clock-div = <1>;
+	status = "okay";
 };
 
 &canfd0 {
@@ -128,11 +188,11 @@ uart3: &scb3 {
 };
 
 &can1 {
-	status = "okay";
 	clocks = <&peri0_group4_16_5bit_0>;
 	pinctrl-0 = <&p5_2_can1_rx &p5_3_can1_tx>;
 	pinctrl-names = "default";
 	phys = <&can_phy>;
+	status = "okay";
 };
 
 &watchdog0 {
@@ -162,7 +222,6 @@ uart3: &scb3 {
  * dpll_lp0 is set to "okay".
  */
 &dpll_lp0 {
-	status = "okay";
 	clock-frequency = <180000000>;
 
 	feedback-div = <45>;
@@ -170,6 +229,7 @@ uart3: &scb3 {
 	output-div = <2>;
 	fraction-div = <0>;
 	dco-mode-enable;
+	status = "okay";
 };
 
 /* This dpll_lp1 is on "clock path" 2. So HF clocks sourced
@@ -177,7 +237,6 @@ uart3: &scb3 {
  * dpll_lp1 is set to "okay".
  */
 &dpll_lp1 {
-	status = "okay";
 	clock-frequency = <240000000>;
 
 	feedback-div = <60>;
@@ -185,6 +244,7 @@ uart3: &scb3 {
 	output-div = <2>;
 	fraction-div = <0>;
 	dco-mode-enable;
+	status = "okay";
 };
 
 &path_mux0 {
@@ -258,17 +318,28 @@ uart3: &scb3 {
 };
 
 &peri0_group5_16bit_0 {
-	status = "okay";
 	clock-div = <2>;
+	status = "okay";
 };
 
 &adc0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
 	status = "okay";
+
+	/* On-board potentiometer on AN_B4, the first input of mux sampler 0. */
+	channel@c {
+		reg = <12>;
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,resolution = <12>;
+	};
 };
 
 &csg0 {
-	status = "okay";
 	clocks = <&peri0_group5_16bit_0>;
+	status = "okay";
 };
 
 &dac0 {
@@ -292,31 +363,33 @@ uart3: &scb3 {
 };
 
 &comp0 {
-	status = "okay";
 	positive-input = "ain-pa";
 	negative-input = "dac";
+	status = "okay";
 };
 
 &comp1 {
-	status = "okay";
 	positive-input = "ain-pa";
 	negative-input = "dac";
+	status = "okay";
 };
 
 &comp2 {
-	status = "okay";
 	positive-input = "ain-pa";
 	negative-input = "dac";
+	status = "okay";
 };
 
 &comp3 {
-	status = "okay";
 	positive-input = "ain-pa";
 	negative-input = "dac";
+	status = "okay";
 };
 
 &comp4 {
-	status = "okay";
 	positive-input = "ain-pa";
 	negative-input = "dac";
+	status = "okay";
 };
+
+#include "arduino_r3_connector.dtsi"

@@ -43,7 +43,7 @@ enum backend_state {
 
 #define RPMSG_HEADER_SIZE 16U
 
-K_THREAD_STACK_ARRAY_DEFINE(mbox_stack, NUM_INSTANCES, WQ_STACK_SIZE);
+K_KERNEL_STACK_ARRAY_DEFINE(mbox_stack, NUM_INSTANCES, WQ_STACK_SIZE);
 
 struct backend_data_t {
 	/* IPC RPMSG-Lite Instance */
@@ -829,7 +829,7 @@ static int open(const struct device *instance)
 		rc = rpmsg_lite_wait_for_link_up(
 			ipc_rpmsg_inst->rpmsg_lite_inst,
 			CONFIG_IPC_SERVICE_BACKEND_RPMSG_LITE_LINK_UP_TIMEOUT_MS);
-		if (rc != RL_SUCCESS) {
+		if (rc != RL_TRUE) {
 			err = -ETIMEDOUT;
 			goto error;
 		}

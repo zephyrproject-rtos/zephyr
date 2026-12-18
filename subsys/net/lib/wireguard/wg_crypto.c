@@ -438,6 +438,9 @@ static void add_new_keypair(struct wg_peer *peer, struct wg_keypair *new_keypair
 			peer->session.keypair.next.is_valid = false;
 			peer->session.keypair.next.is_sending_valid = false;
 			peer->session.keypair.next.is_receiving_valid = false;
+
+			/* Destroy current keypairs PSA key */
+			keypair_destroy(&peer->session.keypair.current);
 		} else {
 			/* Move current to prev */
 			peer->session.keypair.prev = peer->session.keypair.current;
@@ -452,10 +455,12 @@ static void add_new_keypair(struct wg_peer *peer, struct wg_keypair *new_keypair
 		memcpy(&peer->session.keypair.current, new_keypair,
 		       sizeof(struct wg_keypair));
 	} else {
-		/* Destroy the old prev keypair's PSA keys */
+		/* Destroy the unconfirmed next and old prev, then install the
+		 * new keypair as next
+		 */
+		keypair_destroy(&peer->session.keypair.next);
 		keypair_destroy(&peer->session.keypair.prev);
 
-		/* Move next to prev (responder flow) */
 		memcpy(&peer->session.keypair.next, new_keypair,
 		       sizeof(struct wg_keypair));
 	}
@@ -1408,15 +1413,8 @@ ZTESTABLE_STATIC int wg_process_data_message(struct wg_iface_context *ctx,
 	keypair_update(peer, keypair);
 
 	/* Check to see if we should rekey */
-	if (keypair->sending_counter >= REKEY_AFTER_MESSAGES) {
+	if (should_rekey_keypair(keypair)) {
 		peer->send_handshake = true;
-	} else if (keypair->is_initiator) {
-		uint32_t remaining_sec =
-			k_ticks_to_sec_floor32(sys_timepoint_timeout(keypair->expires).ticks);
-
-		if (remaining_sec <= (REJECT_AFTER_TIME - REKEY_AFTER_TIME)) {
-			peer->send_handshake = true;
-		}
 	}
 
 	/* A 16-byte payload decrypts to an empty plaintext, i.e. this is a
@@ -1431,6 +1429,16 @@ ZTESTABLE_STATIC int wg_process_data_message(struct wg_iface_context *ctx,
 		vpn_stats_update_keepalive_rx(ctx);
 		ret = 0;
 		goto out;
+	}
+
+	/* Data, not a keepalive: if we have nothing to send back within
+	 * KEEPALIVE_TIMEOUT, send a keepalive, or the peer starts a new
+	 * handshake when it hears nothing for KEEPALIVE_TIMEOUT + REKEY_TIMEOUT.
+	 */
+	if (!peer->passive_keepalive) {
+		peer->passive_keepalive = true;
+		peer->passive_keepalive_at =
+			sys_timepoint_calc(K_SECONDS(KEEPALIVE_TIMEOUT));
 	}
 
 	/* We then need to copy the decrypted data into a net_pkt so that it can

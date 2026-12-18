@@ -86,13 +86,14 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 
 #if defined(CONFIG_USERSPACE)
 	/* Clear user thread context */
+#ifdef CONFIG_RISCV_PMP
 	z_riscv_pmp_usermode_init(thread);
+#endif
 	thread->arch.priv_stack_start = 0;
 #endif /* CONFIG_USERSPACE */
 
 	/* Assign thread entry point and mstatus.MPRV mode. */
-	if (IS_ENABLED(CONFIG_USERSPACE)
-	    && (thread->base.user_options & K_USER)) {
+	if (IS_ENABLED(CONFIG_USERSPACE) && k_thread_is_user_thread(thread)) {
 		/* User thread */
 		stack_init->mepc = (unsigned long)k_thread_user_mode_enter;
 
@@ -117,6 +118,10 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 	stack_init->soc_context = soc_esf_init;
 #endif
 
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+	z_riscv_custom_thread_init(thread);
+#endif
+
 #ifdef CONFIG_RISCV_SOC_HAS_ISR_STACKING
 	SOC_ISR_STACKING_ESR_INIT;
 #endif
@@ -130,6 +135,14 @@ void arch_new_thread(struct k_thread *thread, k_thread_stack_t *stack,
 
 	/* where to go when returning from z_riscv_switch() */
 	thread->callee_saved.ra = (unsigned long)z_riscv_thread_start;
+
+#ifdef CONFIG_RISCV_MMU
+	thread->arch.satp = z_riscv_kernel_satp();
+#endif
+
+#ifdef CONFIG_RISCV_MMU_STACK_GUARD
+	z_riscv_mmu_map_guard_page(thread);
+#endif
 
 	/* our switch handle is the thread pointer itself */
 	thread->switch_handle = thread;
@@ -165,9 +178,9 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 					      CONFIG_PRIVILEGED_STACK_SIZE);
 
 #ifdef CONFIG_INIT_STACKS
-	/* Initialize the privileged stack */
-	(void)memset((void *)_current->arch.priv_stack_start, 0xaa,
-		     Z_STACK_PTR_ALIGN(K_KERNEL_STACK_RESERVED + CONFIG_PRIVILEGED_STACK_SIZE));
+	/* Initialize the privileged stack, leaving its guard area untouched */
+	(void)memset((void *)(_current->arch.priv_stack_start + K_KERNEL_STACK_RESERVED), 0xaa,
+		     top_of_priv_stack - _current->arch.priv_stack_start - K_KERNEL_STACK_RESERVED);
 #endif /* CONFIG_INIT_STACKS */
 
 	top_of_user_stack = Z_STACK_PTR_ALIGN(
@@ -203,8 +216,10 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 #endif
 
 	/* Set up Physical Memory Protection */
+#ifdef CONFIG_RISCV_PMP
 	z_riscv_pmp_usermode_prepare(_current);
 	z_riscv_pmp_usermode_enable(_current);
+#endif
 
 	/* preserve stack pointer for next exception entry */
 	arch_curr_cpu()->arch.user_exc_sp = top_of_priv_stack;
@@ -216,6 +231,25 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 	z_riscv_custom_stack_guard_disable();
 #endif /* CONFIG_CUSTOM_STACK_GUARD */
 
+#ifdef CONFIG_RISCV_MMU
+	/*
+	 * Map the thread's stack with PTE_USER=1 in the domain page tables.
+	 * This is needed here (not just in arch_mem_domain_thread_add) because
+	 * a kernel thread that drops to user mode via k_thread_user_mode_enter
+	 * is not created with K_USER, so thread_add skips the stack mapping.
+	 * This call is idempotent for threads already mapped via thread_add.
+	 */
+	z_riscv_mmu_map_user_stack(_current);
+
+	/*
+	 * Switch to domain SATP and SRET into user mode via the helper
+	 * that lives in the exception.entry section.  That section has
+	 * PTE_USER=0 in the domain page tables, allowing S-mode to execute
+	 * the csrw satp/sfence.vma/sret sequence safely.
+	 */
+	z_riscv_userspace_enter(user_entry, p1, p2, p3,
+				top_of_user_stack, _current->arch.satp);
+#else
 	register void *a0 __asm__("a0") = user_entry;
 	register void *a1 __asm__("a1") = p1;
 	register void *a2 __asm__("a2") = p2;
@@ -234,6 +268,7 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 	: "r" (a0), "r" (a1), "r" (a2), "r" (a3), "r" (top_of_user_stack)
 	: "memory");
 #endif
+#endif /* CONFIG_RISCV_MMU */
 
 	CODE_UNREACHABLE;
 }
@@ -241,6 +276,8 @@ FUNC_NORETURN void arch_user_mode_enter(k_thread_entry_t user_entry,
 int arch_thread_priv_stack_space_get(const struct k_thread *thread, size_t *stack_size,
 				     size_t *unused_ptr)
 {
+	uintptr_t priv_stack_bottom;
+
 	if (!IS_ENABLED(CONFIG_INIT_STACKS) || !IS_ENABLED(CONFIG_THREAD_STACK_INFO)) {
 		/*
 		 * This is needed to ensure that the call to z_stack_space_get() below is properly
@@ -250,13 +287,19 @@ int arch_thread_priv_stack_space_get(const struct k_thread *thread, size_t *stac
 		return -EINVAL;
 	}
 
-	if ((thread->base.user_options & K_USER) != K_USER) {
+	if (!k_thread_is_user_thread(thread)) {
 		return -EINVAL;
 	}
 
-	*stack_size = Z_STACK_PTR_ALIGN(K_KERNEL_STACK_RESERVED + CONFIG_PRIVILEGED_STACK_SIZE);
+	if (thread->arch.priv_stack_start == 0) {
+		return -EINVAL;
+	}
 
-	return z_stack_space_get((void *)thread->arch.priv_stack_start, *stack_size, unused_ptr);
+	priv_stack_bottom = thread->arch.priv_stack_start + K_KERNEL_STACK_RESERVED;
+	*stack_size = Z_STACK_PTR_ALIGN(priv_stack_bottom + CONFIG_PRIVILEGED_STACK_SIZE) -
+		      priv_stack_bottom;
+
+	return z_stack_space_get((void *)priv_stack_bottom, *stack_size, unused_ptr);
 }
 
 #endif /* CONFIG_USERSPACE */
@@ -305,7 +348,7 @@ FUNC_NORETURN void z_riscv_switch_to_main_no_multithreading(k_thread_entry_t mai
 	__asm__ volatile (
 	"mv sp, %0\n"
 	"call z_riscv_custom_stack_guard_enable\n"
-	"csrs " RV_STATUS_CSR ", %2\n"
+	"csrs " STRINGIFY(RV_STATUS_CSR) ", %2\n"
 	"jalr ra, %1, 0\n"
 	:
 	: "r" (main_stack), "r" (s1), "K" (RV_STATUS_IE), "r" (a0)
@@ -313,7 +356,7 @@ FUNC_NORETURN void z_riscv_switch_to_main_no_multithreading(k_thread_entry_t mai
 #else
 	__asm__ volatile (
 	"mv sp, %0\n"
-	"csrs " RV_STATUS_CSR ", %2\n"
+	"csrs " STRINGIFY(RV_STATUS_CSR) ", %2\n"
 	"jalr ra, %1, 0\n"
 	:
 	: "r" (main_stack), "r" (main_entry), "K" (RV_STATUS_IE)
@@ -323,6 +366,7 @@ FUNC_NORETURN void z_riscv_switch_to_main_no_multithreading(k_thread_entry_t mai
 	/* infinite loop */
 	irq_lock();
 	while (true) {
+		k_cpu_idle();
 	}
 
 	CODE_UNREACHABLE; /* LCOV_EXCL_LINE */
@@ -331,8 +375,14 @@ FUNC_NORETURN void z_riscv_switch_to_main_no_multithreading(k_thread_entry_t mai
 
 int arch_coprocessors_disable(struct k_thread *thread)
 {
+#ifdef CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT
+	z_riscv_custom_thread_abort(thread);
+#endif
+
 #ifdef CONFIG_FPU_SHARING
 	return arch_float_disable(thread);
+#elif defined(CONFIG_RISCV_HAS_CUSTOM_THREAD_CONTEXT)
+	return 0;
 #else
 	return -ENOTSUP;
 #endif

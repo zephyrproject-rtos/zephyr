@@ -6,13 +6,13 @@ Overview
 The Seeed Studio XIAO STM32C5 is a compact development board based on the
 STM32C5A3CG SoC (Cortex-M33, 144 MHz, 256 KB SRAM, 1 MB flash). It offers the
 standard XIAO form factor with a 16-pin castellated connector exposing UART,
-I2C, SPI, ADC and two FDCAN buses, an on-board LSM6DSL IMU, a CAN transceiver,
-a user LED, a BOOT button, battery charging with a voltage-divider enable, and
-a USB-C connector for power, programming (TinyUF2 bootloader) and a CDC-ACM
-virtual serial port.
+I2C, SPI, ADC and two FDCAN buses, an on-board LSM6DS3TR-C IMU, a CAN
+transceiver, a user LED, a BOOT button, battery charging with a voltage-divider
+enable, and a USB-C connector for power, programming (TinyUF2 bootloader) and a
+CDC-ACM virtual serial port.
 
-For more details see the `Seeed Studio XIAO STM32C5`_ board documentation
-and examples repository.
+For more details see the `Seeed Studio XIAO STM32C5`_ getting started guide
+and the `XIAO STM32C5 examples`_ repository.
 
 .. figure:: img/xiao_stm32c5.webp
    :align: center
@@ -39,8 +39,9 @@ Supported Features
 Connections and IOs
 ===================
 
-The board uses the standard XIAO pinout. Default mapping of D0-D15 is as
-follows:
+The board uses the standard XIAO pinout. Default mapping of D0-D14 and D18
+is as follows. A board re-spin renamed the D15 header net and silkscreen
+to D18; both names refer to PB14.
 
 .. rst-class:: rst-columns
 
@@ -59,13 +60,13 @@ follows:
 * D12 : PB9 (FDCAN1_TX)
 * D13 : PB5 (FDCAN2_RX)
 * D14 : PB13 (FDCAN2_TX)
-* D15 : PB14 (CAN transceiver standby)
+* D18 : PB14 (CAN transceiver standby)
 
 On-board devices:
 
 * User LED: PB12 (active low)
 * BOOT button: PH2/BOOT0
-* LSM6DSL IMU: I2C2 (0x6A), interrupt on PC13
+* LSM6DS3TR-C IMU: I2C2 (0x6A), interrupt on PC13
 * Battery voltage divider enable: PA15
 * CAN transceiver standby: PB14
 
@@ -114,6 +115,8 @@ References
 .. target-notes::
 
 .. _`Seeed Studio XIAO STM32C5`:
+   https://wiki.seeedstudio.com/xiao_stm32c5_getting_started/
+.. _`XIAO STM32C5 examples`:
    https://github.com/Seeed-Studio/platform-seeedboards/tree/main/examples/seeed-xiao-stm32c5
 .. _STM32CubeProgrammer:
    https://www.st.com/en/development-tools/stm32cubeprog.html

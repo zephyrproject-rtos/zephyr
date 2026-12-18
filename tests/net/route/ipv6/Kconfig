@@ -1,0 +1,21 @@
+# Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "IPv6 route test application"
+
+config NET_ROUTE_TEST_VPN
+	bool
+	default y
+	select NET_VPN
+	help
+	  Enable the VPN handling of the network stack, which only a VPN
+	  implementation selects otherwise, for the VPN interface of the test.
+
+config TEST_NET_ROUTE_RIO
+	bool "Tests of the Route Information option"
+	depends on NET_L2_ETHERNET && NET_IPV6_ND
+	help
+	  Test the routes learned from the Route Information option of the
+	  Router Advertisement.
+
+source "Kconfig.zephyr"

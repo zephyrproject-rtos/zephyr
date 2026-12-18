@@ -6,6 +6,9 @@
 
 #include <zephyr/kernel.h>
 #include <kernel_internal.h>
+#include <kernel_arch_func.h>
+
+extern char _interrupt_stack[];
 
 /**
  * z_prep_c - Architecture-specific C entry point.
@@ -16,6 +19,14 @@
  */
 FUNC_NORETURN void z_prep_c(void)
 {
+	if (IS_ENABLED(CONFIG_THREAD_LOCAL_STORAGE)) {
+		z_hexagon_boot_tls_init(_interrupt_stack);
+	}
+
+	if (IS_ENABLED(CONFIG_SMP)) {
+		z_hexagon_gp_blocks[0].cpu = &_kernel.cpus[0];
+	}
+
 	z_cstart();
 	CODE_UNREACHABLE;
 }

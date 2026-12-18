@@ -66,11 +66,10 @@ MODEM_CELLULAR_OK_CHAT_MATCH_DEFINE(nrf93m1_iccid_match, "%ICCID: ", "",
 				    modem_cellular_chat_on_iccid);
 
 MODEM_CHAT_SCRIPT_CMDS_DEFINE(nordic_nrf93m1_network_chat_script_cmds,
-			      MODEM_CHAT_SCRIPT_CMD_RESP("AT+CEREG=2", ok_match),
-			      MODEM_CHAT_SCRIPT_CMD_RESP("AT+CFUN=1", ok_match),
-			      MODEM_CHAT_SCRIPT_CMD_RESP_NONE("", 500),
 			      MODEM_CHAT_SCRIPT_CMD_RESP_MULT("AT+CIMI", cimi_match),
-			      MODEM_CHAT_SCRIPT_CMD_RESP_MULT("AT%ICCID", nrf93m1_iccid_match));
+			      MODEM_CHAT_SCRIPT_CMD_RESP_MULT("AT%ICCID", nrf93m1_iccid_match),
+			      MODEM_CHAT_SCRIPT_CMD_RESP("AT+CEREG=2", ok_match),
+			      MODEM_CHAT_SCRIPT_CMD_RESP("AT+CFUN=1", ok_match));
 
 MODEM_CHAT_SCRIPT_DEFINE(nordic_nrf93m1_network_chat_script,
 			 nordic_nrf93m1_network_chat_script_cmds, abort_matches,
@@ -90,14 +89,6 @@ MODEM_CHAT_SCRIPT_CMDS_DEFINE(nordic_nrf93m1_shutdown_chat_script_cmds,
 MODEM_CHAT_SCRIPT_DEFINE(nordic_nrf93m1_shutdown_chat_script,
 			 nordic_nrf93m1_shutdown_chat_script_cmds, abort_matches,
 			 modem_cellular_chat_callback_handler, 10);
-
-/* Basic cell information for only the serving cell */
-MODEM_CHAT_SCRIPT_CMDS_DEFINE(nordic_nrf93m1_periodic_chat_script_cmds,
-			      MODEM_CHAT_SCRIPT_CMD_RESP("AT%BCINFO=0,4,0,1", ok_match));
-
-MODEM_CHAT_SCRIPT_DEFINE(nordic_nrf93m1_periodic_chat_script,
-			 nordic_nrf93m1_periodic_chat_script_cmds, abort_matches,
-			 modem_cellular_chat_callback_handler, 4);
 
 static void nrf93m1_on_bcinfosc(struct modem_chat *chat, char **argv, uint16_t argc,
 				void *user_data)
@@ -155,7 +146,7 @@ static bool nrf93m1_ifc_required(void *user_data)
 	struct nrf93m1_modem_cellular_data *vendor_data =
 		CONTAINER_OF(data, struct nrf93m1_modem_cellular_data, data);
 	const struct modem_cellular_config *config = data->dev->config;
-	const struct nrf93m1_modem_cellular_config *vendor_config = config->vendor_specific;
+	const struct nrf93m1_modem_cellular_config *vendor_config = config->vendor->vendor_inst;
 
 	/* IFC configuration should only be sent if the bus supports HWFC and it is not already
 	 * enabled.
@@ -163,13 +154,12 @@ static bool nrf93m1_ifc_required(void *user_data)
 	return vendor_config->bus_has_hwfc && !vendor_data->hwfc_enabled;
 }
 
-static const struct modem_cellular_vendor_config nrf93m1_vendor = {
+static const struct modem_cellular_vendor_config_common nrf93m1_vendor = {
 	/* clang-format off */
 	.scripts = {
 		.init = &nordic_nrf93m1_init_chat_script,
 		.network = &nordic_nrf93m1_network_chat_script,
 		.dial = &nordic_nrf93m1_dial_chat_script,
-		.periodic = &nordic_nrf93m1_periodic_chat_script,
 		.shutdown = &nordic_nrf93m1_shutdown_chat_script,
 		.dlci_setup = &nordic_nrf93m1_dlci_setup_chat_script,
 	},
@@ -179,6 +169,8 @@ static const struct modem_cellular_vendor_config nrf93m1_vendor = {
 	},
 	/* clang-format on */
 	.chat_delimiter = "\r\n",
+	.baudrate_update_delay_ms = 300,
+	.reset_power_on_delay_ms = 500,
 	.power_pulse_duration_ms = 100,
 	.reset_pulse_duration_ms = 500,
 	/* In practice RDY event short circuits this timeout */
@@ -193,11 +185,24 @@ static const struct modem_cellular_vendor_config nrf93m1_vendor = {
 	static const struct nrf93m1_modem_cellular_config nrf93m1_vendor_cfg##inst = {             \
 		.bus_has_hwfc = DT_PROP(DT_INST_BUS(inst), hw_flow_control),                       \
 	};                                                                                         \
+	MODEM_CELLULAR_COMMON_BAUDRATE_CHAT_SCRIPT(inst);                                          \
+                                                                                                   \
+	static const struct modem_cellular_vendor_config_inst MODEM_CELLULAR_INST_NAME(            \
+		vendor_config_inst, inst) = {                                                      \
+		MODEM_CELLULAR_VENDOR_CONFIG_INST_TARGET_BAUDRATE(inst),                           \
+	};                                                                                         \
+                                                                                                   \
+	static const struct modem_cellular_vendor_config MODEM_CELLULAR_INST_NAME(vendor_config,   \
+										  inst) = {        \
+		.common = &nrf93m1_vendor,                                                         \
+		.instance = &MODEM_CELLULAR_INST_NAME(vendor_config_inst, inst),                   \
+		.vendor_inst = &nrf93m1_vendor_cfg##inst,                                          \
+	};                                                                                         \
                                                                                                    \
 	static struct nrf93m1_modem_cellular_data MODEM_CELLULAR_INST_NAME(data, inst);            \
                                                                                                    \
 	MODEM_CELLULAR_DEFINE_AND_INIT_USER_PIPES(inst, (user_pipe_0, 3), (user_pipe_1, 4))        \
                                                                                                    \
-	MODEM_CELLULAR_DEFINE_INSTANCE(inst, &nrf93m1_vendor, &nrf93m1_vendor_cfg##inst)
+	MODEM_CELLULAR_DEFINE_INSTANCE(inst, &MODEM_CELLULAR_INST_NAME(vendor_config, inst))
 
 DT_INST_FOREACH_STATUS_OKAY(MODEM_CELLULAR_DEVICE_NORDIC_NRF93M1)

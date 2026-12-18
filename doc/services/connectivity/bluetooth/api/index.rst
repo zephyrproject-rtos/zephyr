@@ -17,6 +17,8 @@ Bluetooth Classic Host and profiles
    classic/avrcp.rst
    classic/goep.rst
    classic/bip.rst
+   classic/ftp.rst
+   classic/opp.rst
 
 Bluetooth LE Audio
 ==================
@@ -39,6 +41,7 @@ Bluetooth LE Host
    :maxdepth: 1
 
    services.rst
+   profiles.rst
    gap.rst
    gatt.rst
    att.rst

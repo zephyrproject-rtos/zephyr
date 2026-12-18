@@ -142,10 +142,25 @@ LOG_MODULE_REGISTER(nxp_dai_sai);
  * is computed as follows:
  *	handshake = CHANNEL_ID | (MUX_VALUE << 8)
  * The channel ID and MUX value are each encoded in 8 bits.
+ *
+ * NOTE: the DMA specifier cell names differ per DMA controller binding.
+ * nxp,edma and nxp,sdma declare dma-cells as [channel, mux] while
+ * nxp,mcux-edma declares them as [mux, source]. In both cases the first
+ * cell encodes the low byte and the second cell encodes the high byte, so
+ * we select the proper cell names based on which binding is in use.
  */
+#define _SAI_DMAS_IDX_BY_NAME(inst, dir)\
+	DT_PHA_ELEM_IDX_BY_NAME(DT_DRV_INST(inst), dmas, dir)
+
+#define _SAI_TX_RX_DMA_HANDSHAKE(inst, dir, lo_cell, hi_cell)\
+	((DT_INST_DMAS_CELL_BY_NAME(inst, dir, lo_cell) & GENMASK(7, 0)) |\
+	 ((DT_INST_DMAS_CELL_BY_NAME(inst, dir, hi_cell) << 8) & GENMASK(15, 8)))
+
 #define SAI_TX_RX_DMA_HANDSHAKE(inst, dir)\
-	((DT_INST_DMAS_CELL_BY_NAME(inst, dir, channel) & GENMASK(7, 0)) |\
-	 ((DT_INST_DMAS_CELL_BY_NAME(inst, dir, mux) << 8) & GENMASK(15, 8)))
+	COND_CODE_1(DT_PHA_HAS_CELL_AT_IDX(DT_DRV_INST(inst), dmas,\
+					   _SAI_DMAS_IDX_BY_NAME(inst, dir), channel),\
+		    (_SAI_TX_RX_DMA_HANDSHAKE(inst, dir, channel, mux)),\
+		    (_SAI_TX_RX_DMA_HANDSHAKE(inst, dir, mux, source)))
 
 /* used to retrieve the number of supported transmission/receive lines */
 #define SAI_DLINE_COUNT(base)\
@@ -245,6 +260,27 @@ struct sai_clock_data {
 	const char **clock_names;
 };
 
+/* this needs to perfectly match SOF's struct sof_ipc_dai_sai_params */
+struct sai_bespoke_config {
+	uint32_t reserved0;
+
+	uint16_t reserved1;
+	uint16_t mclk_id;
+	uint32_t mclk_direction;
+
+	/* CLOCK-related data */
+	uint32_t mclk_rate;
+	uint32_t fsync_rate;
+	uint32_t bclk_rate;
+
+	/* TDM-related data */
+	uint32_t tdm_slots;
+	uint32_t rx_slots;
+	uint32_t tx_slots;
+	uint16_t tdm_slot_width;
+	uint16_t reserved2;
+};
+
 struct sai_data {
 	mm_reg_t regmap;
 	sai_transceiver_t rx_config;
@@ -254,6 +290,8 @@ struct sai_data {
 	enum dai_state tx_state;
 	enum dai_state rx_state;
 	struct dai_config cfg;
+	/* last configuration committed to the hardware */
+	struct sai_bespoke_config bespoke;
 };
 
 struct sai_config {
@@ -279,27 +317,6 @@ struct sai_config {
 	uint32_t tx_dline;
 	uint32_t rx_dline;
 	const struct pinctrl_dev_config *pincfg;
-};
-
-/* this needs to perfectly match SOF's struct sof_ipc_dai_sai_params */
-struct sai_bespoke_config {
-	uint32_t reserved0;
-
-	uint16_t reserved1;
-	uint16_t mclk_id;
-	uint32_t mclk_direction;
-
-	/* CLOCK-related data */
-	uint32_t mclk_rate;
-	uint32_t fsync_rate;
-	uint32_t bclk_rate;
-
-	/* TDM-related data */
-	uint32_t tdm_slots;
-	uint32_t rx_slots;
-	uint32_t tx_slots;
-	uint16_t tdm_slot_width;
-	uint16_t reserved2;
 };
 
 #ifdef CONFIG_SAI_HAS_MCLK_CONFIG_OPTION

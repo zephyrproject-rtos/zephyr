@@ -11,7 +11,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <sys/errno.h>
 #include <zephyr/autoconf.h>
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/assigned_numbers.h>
@@ -625,6 +624,17 @@ static bool codec_cfg_and_data_eq(const struct bt_audio_codec_cfg *a,
 	       util_eq(a->data, a->data_len, b->data, b->data_len);
 }
 
+static bool qos_cfg_negotiated_eq(const struct bt_bap_qos_cfg *a, const struct bt_bap_qos_cfg *b)
+{
+	if (a == NULL || b == NULL) {
+		return false;
+	}
+
+	/* ASE QoS status does not contain the CIS test parameters (Max_PDU, BN and NSE) */
+	return a->interval == b->interval && a->framing == b->framing && a->phy == b->phy &&
+	       a->sdu == b->sdu && a->rtn == b->rtn && a->latency == b->latency && a->pd == b->pd;
+}
+
 static void update_proc_done_cnt(struct bt_cap_common_proc *active_proc)
 {
 	const enum bt_cap_common_subproc_type subproc_type = active_proc->subproc_type;
@@ -673,7 +683,7 @@ static void update_proc_done_cnt(struct bt_cap_common_proc *active_proc)
 					 */
 					__ASSERT(err == 0, "Failed to get QoS from stream %p: %d",
 						 bap_stream, err);
-					if (bt_bap_qos_cfg_eq(bap_stream->qos, &qos)) {
+					if (qos_cfg_negotiated_eq(bap_stream->qos, &qos)) {
 						proc_done_cnt++;
 					}
 				} else if (state < BT_BAP_EP_STATE_CODEC_CONFIGURED) {
@@ -863,7 +873,7 @@ get_next_proc_param(struct bt_cap_common_proc *active_proc)
 				 */
 				__ASSERT(err == 0, "Failed to get QoS from stream %p: %d",
 					 bap_stream, err);
-				if (!bt_bap_qos_cfg_eq(bap_stream->qos, &qos)) {
+				if (!qos_cfg_negotiated_eq(bap_stream->qos, &qos)) {
 					return proc_param;
 				}
 			}
@@ -994,9 +1004,9 @@ bool bt_cap_initiator_valid_unicast_group_param(const struct bt_cap_unicast_grou
 		return false;
 	}
 
-	if (param->params_count > CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT) {
+	if (param->params_count > CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT) {
 		LOG_DBG("Too many streams provided: %u/%u", param->params_count,
-			UNICAST_GROUP_STREAM_CNT);
+			UNICAST_GROUP_CIS_CNT);
 		return false;
 	}
 
@@ -1011,9 +1021,9 @@ bool bt_cap_initiator_valid_unicast_group_param(const struct bt_cap_unicast_grou
 
 struct cap_to_bap_unicast_params {
 	struct bt_bap_unicast_group_stream_param
-		stream_params[CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT * 2U];
+		stream_params[CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT * 2U];
 	struct bt_bap_unicast_group_stream_pair_param
-		pair_params[CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT];
+		pair_params[CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT];
 	struct bt_bap_unicast_group_param group_param;
 };
 
@@ -1060,6 +1070,7 @@ static void cap_to_bap_unicast_group_param(const struct bt_cap_unicast_group_par
 {
 	bap_params->group_param.params_count = param->params_count;
 	bap_params->group_param.packing = param->packing;
+	bap_params->group_param.sca = param->sca;
 #if defined(CONFIG_BT_ISO_TEST_PARAMS)
 	bap_params->group_param.c_to_p_ft = param->c_to_p_ft;
 	bap_params->group_param.p_to_c_ft = param->p_to_c_ft;
@@ -1268,10 +1279,10 @@ bool bt_cap_initiator_valid_unicast_audio_start_param(
 		return false;
 	}
 
-	if (param->count > CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT) {
+	if (param->count > CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT) {
 		LOG_DBG("param->count (%zu) is larger than "
-			"CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT (%d)",
-			param->count, CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT);
+			"CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT (%d)",
+			param->count, CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT);
 		return false;
 	}
 
@@ -1677,7 +1688,7 @@ int bt_cap_initiator_unicast_audio_start(const struct bt_cap_unicast_audio_start
 void bt_cap_initiator_codec_configured(struct bt_cap_stream *cap_stream)
 {
 	struct bt_conn
-		*conns[MIN(CONFIG_BT_MAX_CONN, CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT)];
+		*conns[MIN(CONFIG_BT_MAX_CONN, CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT)];
 	struct bt_cap_common_proc *active_proc = bt_cap_common_get_active_proc();
 	struct bt_cap_initiator_proc_param *proc_param;
 	struct bt_bap_unicast_group *unicast_group;
@@ -2362,10 +2373,10 @@ static bool valid_unicast_audio_update_param(const struct bt_cap_unicast_audio_u
 		return false;
 	}
 
-	if (param->count > CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT) {
+	if (param->count > CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT) {
 		LOG_DBG("param->count (%zu) is larger than "
-			"CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT (%d)",
-			param->count, CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT);
+			"CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT (%d)",
+			param->count, CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT);
 		return false;
 	}
 
@@ -2685,10 +2696,10 @@ bool bt_cap_initiator_valid_unicast_audio_stop_param(
 		return false;
 	}
 
-	if (param->count > CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT) {
+	if (param->count > CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT) {
 		LOG_DBG("param->count (%zu) is larger than "
-			"CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT (%d)",
-			param->count, CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_STREAM_COUNT);
+			"CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT (%d)",
+			param->count, CONFIG_BT_BAP_UNICAST_CLIENT_GROUP_CIS_COUNT);
 		return false;
 	}
 
@@ -2939,6 +2950,8 @@ void bt_cap_initiator_disabled(struct bt_cap_stream *cap_stream)
 
 			bt_cap_common_abort_proc(next_bap_stream->conn, err);
 			cap_initiator_unicast_audio_proc_complete(active_proc);
+
+			return;
 		}
 	} else {
 		struct bt_cap_initiator_proc_param *proc_param;

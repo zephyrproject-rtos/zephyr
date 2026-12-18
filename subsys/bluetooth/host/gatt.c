@@ -20,6 +20,7 @@
 #include <zephyr/bluetooth/att.h>
 #include <zephyr/bluetooth/hci.h>
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/classic/classic.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/hci_types.h>
 #include <zephyr/bluetooth/uuid.h>
@@ -64,6 +65,248 @@ LOG_MODULE_REGISTER(bt_gatt);
 
 static uint16_t last_static_handle;
 
+#if defined(CONFIG_BT_ATT_BR)
+/* GATT state is keyed by bt_addr_le_t. A BR/EDR peer is stored with its
+ * BD_ADDR as a public address, the same convention as the BR/EDR link keys
+ * in the settings (classic/keys_br.c). These two functions are the only
+ * place where the conversion is done.
+ */
+static void gatt_br_addr_to_peer(const bt_addr_t *addr, bt_addr_le_t *peer)
+{
+	peer->type = BT_ADDR_LE_PUBLIC;
+	bt_addr_copy(&peer->a, addr);
+}
+
+/* BD_ADDR of a stored peer, or NULL if the peer cannot be a BR/EDR peer */
+static const bt_addr_t *gatt_br_peer_to_addr(uint8_t id, const bt_addr_le_t *peer)
+{
+	if (id != BT_ID_DEFAULT || peer->type != BT_ADDR_LE_PUBLIC) {
+		return NULL;
+	}
+
+	return &peer->a;
+}
+
+/* Storage for the peer addresses returned by gatt_br_conn_dst() */
+static bt_addr_le_t br_peer_addr[CONFIG_BT_MAX_CONN];
+
+static const bt_addr_le_t *gatt_br_conn_dst(const struct bt_conn *conn)
+{
+	bt_addr_le_t *peer = &br_peer_addr[bt_conn_index(conn)];
+
+	gatt_br_addr_to_peer(&conn->br.dst, peer);
+
+	return peer;
+}
+
+static bool gatt_br_conn_is_peer(const struct bt_conn *conn, uint8_t id, const bt_addr_le_t *peer)
+{
+	const bt_addr_t *addr = gatt_br_peer_to_addr(id, peer);
+
+	return addr != NULL && id == conn->id && bt_addr_eq(addr, &conn->br.dst);
+}
+
+static bool gatt_br_bond_exists(uint8_t id, const bt_addr_le_t *peer)
+{
+	const bt_addr_t *addr = gatt_br_peer_to_addr(id, peer);
+	struct bt_conn *conn;
+	bool bonded;
+
+	if ((addr == NULL) || !bt_br_bond_exists(addr)) {
+		return false;
+	}
+
+	/* The link key of a pairing without bonding is kept until its ACL
+	 * has disconnected, and GATT handles the disconnection before.
+	 */
+	conn = bt_conn_lookup_addr_br(addr);
+	if (conn == NULL) {
+		return true;
+	}
+
+	bonded = !atomic_test_bit(conn->flags, BT_CONN_BR_NOBOND);
+	bt_conn_unref(conn);
+
+	return bonded;
+}
+
+/* A BR/EDR connection is a GATT peer only while its ATT bearer is connected */
+static struct bt_conn *gatt_br_conn_lookup(uint8_t id, const bt_addr_le_t *peer)
+{
+	const bt_addr_t *addr = gatt_br_peer_to_addr(id, peer);
+	struct bt_conn *conn;
+
+	if (addr == NULL) {
+		return NULL;
+	}
+
+	conn = bt_conn_lookup_addr_br(addr);
+	if (conn != NULL && !bt_att_br_chan_connected(conn)) {
+		bt_conn_drop(&conn);
+	}
+
+	return conn;
+}
+
+/* The BR/EDR counterpart of bt_gatt_le_bond_deleted() */
+static void gatt_br_bond_deleted(const bt_addr_t *addr)
+{
+	bt_addr_le_t peer;
+
+	gatt_br_addr_to_peer(addr, &peer);
+
+	/* The LE bond of a dual-mode peer uses the same state */
+	if (bt_le_bond_exists(BT_ID_DEFAULT, &peer)) {
+		return;
+	}
+
+	(void)bt_gatt_clear(BT_ID_DEFAULT, &peer);
+}
+#endif /* CONFIG_BT_ATT_BR */
+
+/* Accessors for the peer identity that GATT state is keyed by */
+static const bt_addr_le_t *gatt_conn_dst(const struct bt_conn *conn)
+{
+#if defined(CONFIG_BT_ATT_BR)
+	if (bt_conn_is_br(conn)) {
+		return gatt_br_conn_dst(conn);
+	}
+#endif /* CONFIG_BT_ATT_BR */
+
+	return &conn->le.dst;
+}
+
+static bool gatt_conn_is_peer(const struct bt_conn *conn, uint8_t id, const bt_addr_le_t *peer)
+{
+#if defined(CONFIG_BT_ATT_BR)
+	if (bt_conn_is_br(conn)) {
+		return gatt_br_conn_is_peer(conn, id, peer);
+	}
+#endif /* CONFIG_BT_ATT_BR */
+
+	return bt_conn_is_peer_addr_le(conn, id, peer);
+}
+
+static bool gatt_bond_exists(uint8_t id, const bt_addr_le_t *peer)
+{
+	if (bt_le_bond_exists(id, peer)) {
+		return true;
+	}
+
+#if defined(CONFIG_BT_ATT_BR)
+	return gatt_br_bond_exists(id, peer);
+#else
+	return false;
+#endif /* CONFIG_BT_ATT_BR */
+}
+
+#if defined(CONFIG_BT_SMP)
+/* The key that tells Insufficient Encryption from Insufficient Authentication
+ * on an unencrypted link: an LTK on LE, a link key on BR/EDR
+ */
+static bool gatt_conn_key_present(const struct bt_conn *conn)
+{
+#if defined(CONFIG_BT_ATT_BR)
+	if (bt_conn_is_br(conn)) {
+		return conn->br.link_key != NULL;
+	}
+#endif /* CONFIG_BT_ATT_BR */
+
+	return bt_conn_ltk_present(conn);
+}
+
+/* The key of the link comes from (LE) Secure Connections */
+static bool gatt_conn_key_sc(const struct bt_conn *conn)
+{
+	const struct bt_keys *keys;
+
+#if defined(CONFIG_BT_ATT_BR)
+	if (bt_conn_is_br(conn)) {
+		return (conn->br.link_key != NULL) &&
+		       ((conn->br.link_key->flags & BT_LINK_KEY_SC) != 0U);
+	}
+#endif /* CONFIG_BT_ATT_BR */
+
+	keys = conn->le.keys;
+
+	return (keys != NULL) && ((keys->flags & BT_KEYS_SC) != 0);
+}
+#endif /* CONFIG_BT_SMP */
+
+static bool gatt_conn_bonded(const struct bt_conn *conn)
+{
+	return gatt_bond_exists(conn->id, gatt_conn_dst(conn));
+}
+
+/* Look up a connection with an ATT bearer to a peer of the GATT state */
+static struct bt_conn *gatt_conn_lookup(uint8_t id, const bt_addr_le_t *peer)
+{
+	struct bt_conn *conn = bt_conn_lookup_addr_le(id, peer);
+
+#if defined(CONFIG_BT_ATT_BR)
+	/* A pending or disconnected LE connection does not hide a BR/EDR one */
+	if (conn == NULL || conn->state != BT_CONN_CONNECTED) {
+		struct bt_conn *br_conn = gatt_br_conn_lookup(id, peer);
+
+		if (br_conn != NULL) {
+			if (conn != NULL) {
+				bt_conn_unref(conn);
+			}
+
+			conn = br_conn;
+		}
+	}
+#endif /* CONFIG_BT_ATT_BR */
+
+	return conn;
+}
+
+static struct bt_conn *gatt_conn_lookup_connected(uint8_t id, const bt_addr_le_t *peer)
+{
+	struct bt_conn *conn = bt_conn_lookup_state_le(id, peer, BT_CONN_CONNECTED);
+
+#if defined(CONFIG_BT_ATT_BR)
+	if (conn == NULL) {
+		conn = gatt_br_conn_lookup(id, peer);
+		if (conn != NULL && conn->state != BT_CONN_CONNECTED) {
+			bt_conn_drop(&conn);
+		}
+	}
+#endif /* CONFIG_BT_ATT_BR */
+
+	return conn;
+}
+
+/* Whether the other connection of a dual-mode peer, LE or BR/EDR with its ATT
+ * bearer, is up and so uses the GATT state that both share
+ */
+static bool gatt_peer_other_conn(const struct bt_conn *conn)
+{
+#if defined(CONFIG_BT_ATT_BR)
+	const bt_addr_le_t *peer = gatt_conn_dst(conn);
+	struct bt_conn *other;
+	bool found;
+
+	if (bt_conn_is_br(conn)) {
+		other = bt_conn_lookup_state_le(conn->id, peer, BT_CONN_CONNECTED);
+	} else {
+		other = gatt_br_conn_lookup(conn->id, peer);
+	}
+
+	found = (other != NULL) && (other != conn) && (other->state == BT_CONN_CONNECTED);
+
+	if (other != NULL) {
+		bt_conn_unref(other);
+	}
+
+	return found;
+#else
+	ARG_UNUSED(conn);
+
+	return false;
+#endif /* CONFIG_BT_ATT_BR */
+}
+
 /* Persistent storage format for GATT CCC */
 struct ccc_store {
 	uint16_t handle;
@@ -92,6 +335,48 @@ static sys_slist_t callback_list = SYS_SLIST_STATIC_INIT(&callback_list);
 
 #if defined(CONFIG_BT_GATT_DYNAMIC_DB)
 static sys_slist_t db;
+
+/* Held while db is iterated or changed, and for db_iters. Changes are also
+ * made under the host lock, so code that holds the host lock can read db
+ * without it. It is never held while another lock is taken or while the stack
+ * calls out of the GATT core, so that it can be taken under any other lock, as
+ * in the settings handlers that iterate db.
+ */
+static K_MUTEX_DEFINE(db_mutex);
+
+static void db_lock(void)
+{
+	__maybe_unused int err = k_mutex_lock(&db_mutex, K_FOREVER);
+
+	__ASSERT(err == 0, "failed to lock the GATT database (err %d)", err);
+}
+
+static void db_unlock(void)
+{
+	__maybe_unused int err = k_mutex_unlock(&db_mutex);
+
+	__ASSERT(err == 0, "failed to unlock the GATT database (err %d)", err);
+}
+
+#define DB_LOCK_ASSERT()                                                                           \
+	__ASSERT(db_mutex.owner == k_current_get(), "GATT database lock not held by %p",           \
+		 k_current_get())
+
+/* An iteration of db lets go of db_mutex while it calls back into an
+ * attribute. This record of it keeps other threads from unregistering svc
+ * meanwhile, so that the iteration can carry on from svc, and the callback can
+ * use svc. The thread itself can unregister svc from the callback: the iteration
+ * then finds its place again by handle, and the record goes on keeping other
+ * threads out, in case the callback registers svc again.
+ */
+struct db_iter {
+	sys_snode_t node;
+	const struct bt_gatt_service *svc;
+	k_tid_t thread;
+	bool svc_unregistered;
+};
+
+static sys_slist_t db_iters;
 #endif /* CONFIG_BT_GATT_DYNAMIC_DB */
 
 enum gatt_global_flags {
@@ -236,17 +521,17 @@ static int bt_gatt_clear_sc(uint8_t id, const bt_addr_le_t *addr)
 
 static void sc_clear(struct bt_conn *conn)
 {
-	if (bt_le_bond_exists(conn->id, &conn->le.dst)) {
+	if (gatt_conn_bonded(conn)) {
 		int err;
 
-		err = bt_gatt_clear_sc(conn->id, &conn->le.dst);
+		err = bt_gatt_clear_sc(conn->id, gatt_conn_dst(conn));
 		if (err) {
 			LOG_ERR("Failed to clear SC %d", err);
 		}
 	} else {
 		struct gatt_sc_cfg *cfg;
 
-		cfg = find_sc_cfg(conn->id, &conn->le.dst);
+		cfg = find_sc_cfg(conn->id, gatt_conn_dst(conn));
 		if (cfg) {
 			clear_sc_cfg(cfg);
 		}
@@ -289,7 +574,7 @@ static bool update_range(uint16_t *start, uint16_t *end, uint16_t new_start,
 	return true;
 }
 
-static void sc_save(uint8_t id, bt_addr_le_t *peer, uint16_t start, uint16_t end)
+static void sc_save(uint8_t id, const bt_addr_le_t *peer, uint16_t start, uint16_t end)
 {
 	struct gatt_sc_cfg *cfg;
 	bool modified = false;
@@ -320,7 +605,7 @@ static void sc_save(uint8_t id, bt_addr_le_t *peer, uint16_t start, uint16_t end
 	modified = update_range(&cfg->data.start, &cfg->data.end, start, end);
 
 done:
-	if (IS_ENABLED(CONFIG_BT_SETTINGS) && modified && bt_le_bond_exists(cfg->id, &cfg->peer)) {
+	if (IS_ENABLED(CONFIG_BT_SETTINGS) && modified && gatt_bond_exists(cfg->id, &cfg->peer)) {
 		sc_store(cfg);
 	}
 }
@@ -334,7 +619,7 @@ static ssize_t sc_ccc_cfg_write(struct bt_conn *conn,
 		/* Create a new SC configuration entry if subscribed; the CCC
 		 * value is a bit field and Reserved bits are ignored.
 		 */
-		sc_save(conn->id, &conn->le.dst, 0, 0);
+		sc_save(conn->id, gatt_conn_dst(conn), 0, 0);
 	} else {
 		sc_clear(conn);
 	}
@@ -475,7 +760,7 @@ static struct gatt_cf_cfg *find_cf_cfg(struct bt_conn *conn)
 			if (bt_addr_le_eq(&cfg->peer, BT_ADDR_LE_ANY)) {
 				return cfg;
 			}
-		} else if (bt_conn_is_peer_addr_le(conn, cfg->id, &cfg->peer)) {
+		} else if (gatt_conn_is_peer(conn, cfg->id, &cfg->peer)) {
 			return cfg;
 		}
 	}
@@ -555,7 +840,7 @@ static ssize_t cf_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 		return BT_GATT_ERR(BT_ATT_ERR_VALUE_NOT_ALLOWED);
 	}
 
-	bt_addr_le_copy(&cfg->peer, &conn->le.dst);
+	bt_addr_le_copy(&cfg->peer, gatt_conn_dst(conn));
 	cfg->id = conn->id;
 	set_change_aware(cfg, true);
 
@@ -900,11 +1185,11 @@ static void remove_cf_cfg(struct bt_conn *conn)
 	 * trusted relationship the characteristic value shall be set to the
 	 * default value at each connection.
 	 */
-	if (!bt_le_bond_exists(conn->id, &conn->le.dst)) {
+	if (!gatt_conn_bonded(conn)) {
 		clear_cf_cfg(cfg);
 	} else {
 		/* Update address in case it has changed */
-		bt_addr_le_copy(&cfg->peer, &conn->le.dst);
+		bt_addr_le_copy(&cfg->peer, gatt_conn_dst(conn));
 	}
 }
 
@@ -1031,13 +1316,13 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 		.private_addr = private_addr,
 		.id_addr      = id_addr
 	};
-	bool is_bonded = bt_le_bond_exists(conn->id, &conn->le.dst);
+	bool is_bonded = gatt_conn_bonded(conn);
 
 	bt_gatt_foreach_attr(0x0001, 0xffff, convert_to_id_on_match, &user_data);
 
 	/* Store the ccc */
 	if (is_bonded) {
-		gatt_store_ccc(conn->id, &conn->le.dst);
+		gatt_store_ccc(conn->id, gatt_conn_dst(conn));
 	}
 
 	/* Update the cf addresses and store it if we get a match */
@@ -1046,7 +1331,7 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 	if (cfg) {
 		bt_addr_le_copy(&cfg->peer, id_addr);
 		if (is_bonded) {
-			bt_gatt_store_cf(conn->id, &conn->le.dst);
+			bt_gatt_store_cf(conn->id, gatt_conn_dst(conn));
 		}
 	}
 
@@ -1079,13 +1364,25 @@ static void bt_gatt_identity_resolved(struct bt_conn *conn, const bt_addr_le_t *
 
 static void bt_gatt_pairing_complete(struct bt_conn *conn, bool bonded)
 {
+	/* Pairings over BR/EDR are reported too. Without the ATT bearer GATT
+	 * has no state for a BR/EDR peer. With it, the state may not be loaded
+	 * yet, with CONFIG_BT_SETTINGS_CCC_LAZY_LOADING, before the bearer
+	 * connects. Storing it then would overwrite the stored state with an
+	 * empty one.
+	 */
+	if (!bt_conn_is_le(conn) &&
+	    (!IS_ENABLED(CONFIG_BT_ATT_BR) ||
+	     (!bt_att_br_chan_connected(conn) && !gatt_peer_other_conn(conn)))) {
+		return;
+	}
+
 	if (bonded) {
 		/* Store the ccc and cf data */
-		gatt_store_ccc(conn->id, &(conn->le.dst));
-		bt_gatt_store_cf(conn->id, &conn->le.dst);
+		gatt_store_ccc(conn->id, gatt_conn_dst(conn));
+		bt_gatt_store_cf(conn->id, gatt_conn_dst(conn));
 
 		if (IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED)) {
-			struct gatt_sc_cfg *cfg = find_sc_cfg(conn->id, &conn->le.dst);
+			struct gatt_sc_cfg *cfg = find_sc_cfg(conn->id, gatt_conn_dst(conn));
 
 			/* A client may subscribe to Service Changed before it
 			 * bonds, in which case sc_save() created the entry but
@@ -1152,6 +1449,8 @@ static void gatt_insert(struct bt_gatt_service *svc, uint16_t last_handle)
 {
 	struct bt_gatt_service *tmp, *prev = NULL;
 
+	DB_LOCK_ASSERT();
+
 	if (last_handle == 0 || svc->attrs[0].handle > last_handle) {
 		sys_slist_append(&db, &svc->node);
 		return;
@@ -1170,6 +1469,32 @@ static void gatt_insert(struct bt_gatt_service *svc, uint16_t last_handle)
 
 		prev = tmp;
 	}
+}
+
+/* Find the first attribute in db with a handle of at least handle */
+static bool db_find(uint16_t handle, struct bt_gatt_service **found, size_t *attr_index)
+{
+	struct bt_gatt_service *svc;
+
+	DB_LOCK_ASSERT();
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&db, svc, node) {
+		/* The application owns svc and could have emptied it */
+		__ASSERT(svc->attr_count > 0U, "GATT service %p has no attributes", svc);
+		if (svc->attr_count == 0U || svc->attrs[svc->attr_count - 1].handle < handle) {
+			continue;
+		}
+
+		for (size_t i = 0; i < svc->attr_count; i++) {
+			if (svc->attrs[i].handle >= handle) {
+				*found = svc;
+				*attr_index = i;
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 static int gatt_register(struct bt_gatt_service *svc)
@@ -1212,7 +1537,9 @@ populate:
 			bt_uuid_str(attrs->uuid), attrs->perm);
 	}
 
+	db_lock();
 	gatt_insert(svc, last_handle);
+	db_unlock();
 
 	return 0;
 }
@@ -1372,7 +1699,7 @@ static struct ds_peer *gatt_delayed_store_alloc(uint8_t id,
 static void gatt_delayed_store_enqueue(uint8_t id, const bt_addr_le_t *peer_addr,
 				       enum delayed_store_flags flag)
 {
-	bool bonded = bt_le_bond_exists(id, peer_addr);
+	bool bonded = gatt_bond_exists(id, peer_addr);
 	struct ds_peer *el = gatt_delayed_store_find(id, peer_addr);
 
 	if (bonded) {
@@ -1407,7 +1734,7 @@ static void gatt_store_ccc_cf(uint8_t id, const bt_addr_le_t *peer_addr)
 {
 	struct ds_peer *el = gatt_delayed_store_find(id, peer_addr);
 
-	if (bt_le_bond_exists(id, peer_addr)) {
+	if (gatt_bond_exists(id, peer_addr)) {
 		if (!IS_ENABLED(CONFIG_BT_SETTINGS_CCC_STORE_ON_WRITE) ||
 		    (IS_ENABLED(CONFIG_BT_SETTINGS_CCC_STORE_ON_WRITE) && el &&
 		     atomic_test_and_clear_bit(el->flags, DELAYED_STORE_CCC))) {
@@ -1496,6 +1823,15 @@ void bt_gatt_init(void)
 	 */
 	bt_conn_auth_info_cb_register(&gatt_conn_auth_info_cb);
 #endif /* CONFIG_BT_SETTINGS && CONFIG_BT_SMP */
+
+#if defined(CONFIG_BT_ATT_BR)
+	/* The state of a bonded peer is kept in RAM without settings too */
+	static struct bt_conn_auth_info_cb gatt_br_auth_info_cb = {
+		.br_bond_deleted = gatt_br_bond_deleted,
+	};
+
+	(void)bt_conn_auth_info_cb_register(&gatt_br_auth_info_cb);
+#endif /* CONFIG_BT_ATT_BR */
 
 	if (IS_ENABLED(CONFIG_BT_GATT_AUTO_READ_CENTRAL_ADDR_RES)) {
 		static struct bt_conn_auth_info_cb central_addr_res_auth_info_cb = {
@@ -1586,7 +1922,7 @@ static void db_changed(void)
 			 * becomes change-aware in which case the error response
 			 * shall be sent again.
 			 */
-			conn = bt_conn_lookup_addr_le(BT_ID_DEFAULT, &cfg->peer);
+			conn = gatt_conn_lookup(BT_ID_DEFAULT, &cfg->peer);
 			if (conn) {
 				bt_att_clear_out_of_sync_sent(conn);
 				bt_conn_unref(conn);
@@ -1610,12 +1946,11 @@ static void gatt_unregister_ccc(struct bt_gatt_ccc_managed_user_data *ccc)
 			struct bt_conn *conn;
 			bool store = true;
 
-			conn = bt_conn_lookup_addr_le(cfg->id, &cfg->peer);
+			conn = gatt_conn_lookup(cfg->id, &cfg->peer);
 			if (conn) {
 				if (conn->state == BT_CONN_CONNECTED) {
 #if defined(CONFIG_BT_SETTINGS_CCC_STORE_ON_WRITE)
-					gatt_delayed_store_enqueue(conn->id,
-								   &conn->le.dst,
+					gatt_delayed_store_enqueue(conn->id, gatt_conn_dst(conn),
 								   DELAYED_STORE_CCC);
 #endif
 					store = false;
@@ -1625,7 +1960,7 @@ static void gatt_unregister_ccc(struct bt_gatt_ccc_managed_user_data *ccc)
 			}
 
 			if (IS_ENABLED(CONFIG_BT_SETTINGS) && store &&
-			    bt_le_bond_exists(cfg->id, &cfg->peer)) {
+			    gatt_bond_exists(cfg->id, &cfg->peer)) {
 				gatt_store_ccc(cfg->id, &cfg->peer);
 			}
 
@@ -1634,11 +1969,52 @@ static void gatt_unregister_ccc(struct bt_gatt_ccc_managed_user_data *ccc)
 	}
 }
 
+/* Whether another thread's iteration is calling back into an attribute of svc */
+static bool db_iter_in_svc(const struct bt_gatt_service *svc)
+{
+	struct db_iter *iter;
+
+	DB_LOCK_ASSERT();
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&db_iters, iter, node) {
+		if (iter->svc == svc && iter->thread != k_current_get()) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
+/* Tell the iterations of this thread that call back into svc that it is gone */
+static void db_iters_svc_unregistered(const struct bt_gatt_service *svc)
+{
+	struct db_iter *iter;
+
+	DB_LOCK_ASSERT();
+
+	SYS_SLIST_FOR_EACH_CONTAINER(&db_iters, iter, node) {
+		if (iter->svc == svc) {
+			iter->svc_unregistered = true;
+		}
+	}
+}
+
 static int gatt_unregister(struct bt_gatt_service *svc)
 {
+	db_lock();
+
+	if (db_iter_in_svc(svc)) {
+		db_unlock();
+		return -EBUSY;
+	}
+
 	if (!sys_slist_find_and_remove(&db, &svc->node)) {
+		db_unlock();
 		return -ENOENT;
 	}
+
+	db_iters_svc_unregistered(svc);
+	db_unlock();
 
 	for (uint16_t i = 0; i < svc->attr_count; i++) {
 		struct bt_gatt_attr *attr = &svc->attrs[i];
@@ -1683,10 +2059,10 @@ int bt_gatt_service_register(struct bt_gatt_service *svc)
 
 	bt_dev_lock();
 
-	/* The RX-path readers of the database (the ATT request handlers
-	 * iterating the attributes) do not take the host lock and rely on
-	 * cooperative scheduling: hold the scheduler lock as well so that
-	 * they cannot preempt a preemptible caller mid-update.
+	/* The database itself is under db_mutex, but the RX-path readers of
+	 * the other state that is changed here do not take the host lock and
+	 * rely on cooperative scheduling: hold the scheduler lock as well so
+	 * that they cannot preempt a preemptible caller mid-update.
 	 */
 	k_sched_lock();
 
@@ -1967,6 +2343,16 @@ ssize_t bt_gatt_attr_read_chrc(struct bt_conn *conn,
 	return bt_gatt_attr_read(conn, attr, buf, len, offset, &pdu, value_len);
 }
 
+/* Whether attr has the UUID and the user data asked for. A NULL uuid or
+ * attr_data matches any attribute.
+ */
+static bool gatt_attr_matches(const struct bt_gatt_attr *attr, const struct bt_uuid *uuid,
+			      const void *attr_data)
+{
+	return (uuid == NULL || bt_uuid_cmp(uuid, attr->uuid) == 0) &&
+	       (attr_data == NULL || attr_data == attr->user_data);
+}
+
 static uint8_t gatt_foreach_iter(const struct bt_gatt_attr *attr,
 				 uint16_t handle, uint16_t start_handle,
 				 uint16_t end_handle,
@@ -1986,13 +2372,7 @@ static uint8_t gatt_foreach_iter(const struct bt_gatt_attr *attr,
 		return BT_GATT_ITER_CONTINUE;
 	}
 
-	/* Match attribute UUID if set */
-	if (uuid && bt_uuid_cmp(uuid, attr->uuid)) {
-		return BT_GATT_ITER_CONTINUE;
-	}
-
-	/* Match attribute user_data if set */
-	if (attr_data && attr_data != attr->user_data) {
+	if (!gatt_attr_matches(attr, uuid, attr_data)) {
 		return BT_GATT_ITER_CONTINUE;
 	}
 
@@ -2007,40 +2387,91 @@ static uint8_t gatt_foreach_iter(const struct bt_gatt_attr *attr,
 	return result;
 }
 
+/* Iterate db with the matching of gatt_foreach_iter(). db_mutex is held while
+ * the attributes are found and matched, and let go of while the iteration calls
+ * back into them. Services can then be added or removed, but only this thread
+ * can remove the one that the iteration is in (see struct db_iter).
+ */
 static void foreach_attr_type_dyndb(uint16_t start_handle, uint16_t end_handle,
 				    const struct bt_uuid *uuid,
 				    const void *attr_data, uint16_t num_matches,
 				    bt_gatt_attr_func_t func, void *user_data)
 {
 #if defined(CONFIG_BT_GATT_DYNAMIC_DB)
-	size_t i;
 	struct bt_gatt_service *svc;
+	struct db_iter iter;
+	size_t attr_index;
 
-	SYS_SLIST_FOR_EACH_CONTAINER(&db, svc, node) {
-		struct bt_gatt_service *next;
+	db_lock();
 
-		next = SYS_SLIST_PEEK_NEXT_CONTAINER(svc, node);
-		if (next) {
-			/* Skip ahead if start is not within service handles */
-			if (next->attrs[0].handle <= start_handle) {
+	if (!db_find(start_handle, &svc, &attr_index)) {
+		db_unlock();
+		return;
+	}
+
+	while (true) {
+		const struct bt_gatt_attr *attr;
+		uint16_t handle;
+		uint8_t result;
+
+		if (attr_index >= svc->attr_count) {
+			/* Go on with the next service, also past an empty one */
+			svc = SYS_SLIST_PEEK_NEXT_CONTAINER(svc, node);
+			if (svc == NULL) {
+				break;
+			}
+
+			attr_index = 0;
+			continue;
+		}
+
+		attr = &svc->attrs[attr_index];
+		handle = attr->handle;
+		if (handle > end_handle) {
+			break;
+		}
+
+		if (gatt_attr_matches(attr, uuid, attr_data)) {
+			/* num_matches counts the matches that are still to
+			 * be called back for
+			 */
+			num_matches--;
+
+			iter.svc = svc;
+			iter.thread = k_current_get();
+			iter.svc_unregistered = false;
+			sys_slist_append(&db_iters, &iter.node);
+			db_unlock();
+
+			result = func(attr, handle, user_data);
+
+			db_lock();
+			(void)sys_slist_find_and_remove(&db_iters, &iter.node);
+
+			if (result == BT_GATT_ITER_STOP || num_matches == 0U) {
+				break;
+			}
+
+			if (iter.svc_unregistered) {
+				/* The callback unregistered the service: carry on
+				 * after the attribute just visited.
+				 */
+				if (handle == BT_ATT_LAST_ATTRIBUTE_HANDLE) {
+					break;
+				}
+
+				if (!db_find(handle + 1U, &svc, &attr_index)) {
+					break;
+				}
+
 				continue;
 			}
 		}
 
-		for (i = 0; i < svc->attr_count; i++) {
-			struct bt_gatt_attr *attr = &svc->attrs[i];
-
-			if (gatt_foreach_iter(attr, attr->handle,
-					      start_handle,
-					      end_handle,
-					      uuid, attr_data,
-					      &num_matches,
-					      func, user_data) ==
-			    BT_GATT_ITER_STOP) {
-				return;
-			}
-		}
+		attr_index++;
 	}
+
+	db_unlock();
 #endif /* CONFIG_BT_GATT_DYNAMIC_DB */
 }
 
@@ -2110,8 +2541,7 @@ static struct bt_gatt_ccc_cfg *find_ccc_cfg(const struct bt_conn *conn,
 		struct bt_gatt_ccc_cfg *cfg = &ccc->cfg[i];
 
 		if (conn) {
-			if (bt_conn_is_peer_addr_le(conn, cfg->id,
-						    &cfg->peer)) {
+			if (gatt_conn_is_peer(conn, cfg->id, &cfg->peer)) {
 				return cfg;
 			}
 		} else if (bt_addr_le_eq(&cfg->peer, BT_ADDR_LE_ANY)) {
@@ -2152,7 +2582,7 @@ static void gatt_ccc_changed(const struct bt_gatt_attr *attr,
 		/* `ccc->value` shall be a summary of connected peers' CCC values, but
 		 * `ccc->cfg` can contain entries for bonded but not connected peers.
 		 */
-		struct bt_conn *conn = bt_conn_lookup_addr_le(ccc->cfg[i].id, &ccc->cfg[i].peer);
+		struct bt_conn *conn = gatt_conn_lookup(ccc->cfg[i].id, &ccc->cfg[i].peer);
 
 		if (conn) {
 			/* Leave out Reserved bits, which a receiver ignores:
@@ -2266,10 +2696,13 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 	if ((value & (BT_GATT_CCC_NOTIFY | BT_GATT_CCC_INDICATE)) != 0) {
 		uint8_t properties;
 
-		/* Reject configurations the characteristic cannot deliver. If
-		 * the declaration cannot be located the write is let through,
-		 * so that a database built by other means than the
-		 * BT_GATT_CHARACTERISTIC() macros keeps working.
+		/* Reject configurations the characteristic cannot deliver
+		 * with Write Request Rejected, the code for a write that
+		 * cannot be fulfilled (Core Specification Supplement, Part B,
+		 * Section 2.4). If the declaration cannot be located the
+		 * write is let through, so that a database built by other
+		 * means than the BT_GATT_CHARACTERISTIC() macros keeps
+		 * working.
 		 */
 		if (ccc_get_chrc_props(attr, &properties)) {
 			if (((value & BT_GATT_CCC_NOTIFY) != 0 &&
@@ -2278,7 +2711,7 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 			     (properties & BT_GATT_CHRC_INDICATE) == 0)) {
 				LOG_DBG("CCC 0x%04x value 0x%04x unsupported by properties 0x%02x",
 					bt_gatt_attr_get_handle(attr), value, properties);
-				return BT_GATT_ERR(BT_ATT_ERR_CCC_IMPROPER_CONF);
+				return BT_GATT_ERR(BT_ATT_ERR_WRITE_REQ_REJECTED);
 			}
 		}
 	}
@@ -2299,7 +2732,7 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 			return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);
 		}
 
-		bt_addr_le_copy(&cfg->peer, &conn->le.dst);
+		bt_addr_le_copy(&cfg->peer, gatt_conn_dst(conn));
 		cfg->id = conn->id;
 	}
 
@@ -2330,7 +2763,7 @@ ssize_t bt_gatt_attr_write_ccc(struct bt_conn *conn,
 	if (value_changed) {
 #if defined(CONFIG_BT_SETTINGS_CCC_STORE_ON_WRITE)
 		/* Enqueue CCC store if value has changed for the connection */
-		gatt_delayed_store_enqueue(conn->id, &conn->le.dst, DELAYED_STORE_CCC);
+		gatt_delayed_store_enqueue(conn->id, gatt_conn_dst(conn), DELAYED_STORE_CCC);
 #endif
 	}
 
@@ -2401,11 +2834,14 @@ struct notify_data {
 
 #if defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE)
 
+/* Pending notification batch of each connection. The notifying threads, the
+ * flush work and the disconnection cleanup all take and send or drop these
+ * buffers, so every access holds the host lock.
+ */
 static struct net_buf *nfy_mult[CONFIG_BT_MAX_CONN];
 
 static int gatt_notify_mult_send(struct bt_conn *conn, struct net_buf *buf)
 {
-	int ret;
 	uint8_t *pdu = buf->data;
 	/* PDU structure is [Opcode (1)] [Handle (2)] [Length (2)] [Value (Length)] */
 	uint16_t first_attr_len = sys_get_le16(&pdu[3]);
@@ -2428,17 +2864,14 @@ static int gatt_notify_mult_send(struct bt_conn *conn, struct net_buf *buf)
 		LOG_DBG("Converted BT_ATT_OP_NOTIFY_MULT with single attr to BT_ATT_OP_NOTIFY");
 	}
 
-	ret = bt_att_send(conn, buf);
-	if (ret < 0) {
-		net_buf_unref(buf);
-	}
-
-	return ret;
+	return bt_att_send(conn, buf);
 }
 
 static void notify_mult_process(struct k_work *work)
 {
 	int i;
+
+	bt_dev_lock();
 
 	/* Send to any connection with an allocated buffer */
 	for (i = 0; i < ARRAY_SIZE(nfy_mult); i++) {
@@ -2452,6 +2885,8 @@ static void notify_mult_process(struct k_work *work)
 			bt_conn_unref(conn);
 		}
 	}
+
+	bt_dev_unlock();
 }
 
 K_WORK_DELAYABLE_DEFINE(nfy_mult_work, notify_mult_process);
@@ -2473,10 +2908,14 @@ static int gatt_notify_flush(struct bt_conn *conn)
 	int err = 0;
 	struct net_buf **buf = &nfy_mult[bt_conn_index(conn)];
 
+	bt_dev_lock();
+
 	if (*buf) {
 		err = gatt_notify_mult_send(conn, *buf);
 		*buf = NULL;
 	}
+
+	bt_dev_unlock();
 
 	return err;
 }
@@ -2485,7 +2924,9 @@ static void cleanup_notify(struct bt_conn *conn)
 {
 	struct net_buf **buf = &nfy_mult[bt_conn_index(conn)];
 
+	bt_dev_lock();
 	net_buf_drop(buf);
+	bt_dev_unlock();
 }
 
 static void gatt_add_nfy_to_buf(struct net_buf *buf,
@@ -2505,45 +2946,85 @@ static int gatt_notify_mult(struct bt_conn *conn, uint16_t handle,
 			    struct bt_gatt_notify_params *params)
 {
 	struct net_buf **buf = &nfy_mult[bt_conn_index(conn)];
+	struct net_buf *new_buf;
+	int ret;
+
+	LOG_DBG("handle 0x%04x len %u", handle, params->len);
+
+	bt_dev_lock();
 
 	/* Check if we can fit more data into it, in case it doesn't fit send
-	 * the existing buffer and proceed to create a new one
+	 * the existing buffer and proceed to create a new one. The ATT buffers
+	 * are sized for the local ATT_MTU, which the negotiated one can be
+	 * smaller than.
 	 */
 	if (*buf && ((net_buf_tailroom(*buf) < sizeof(struct bt_att_notify_mult) + params->len) ||
+	    ((*buf)->len + sizeof(struct bt_att_notify_mult) + params->len >
+	     bt_att_get_mtu(conn)) ||
 	    !bt_att_tx_meta_data_match(*buf, params->func, params->user_data,
 				       BT_ATT_CHAN_OPT(params)))) {
-		int ret;
-
 		ret = gatt_notify_mult_send(conn, *buf);
 		*buf = NULL;
 		if (ret < 0) {
+			bt_dev_unlock();
 			return ret;
 		}
 	}
 
-	if (!*buf) {
-		*buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT,
-					 sizeof(struct bt_att_notify_mult) + params->len);
-		if (!*buf) {
-			return -ENOMEM;
-		}
-
-		bt_att_set_tx_meta_data(*buf, params->func, params->user_data,
-					BT_ATT_CHAN_OPT(params));
-	} else {
+	if (*buf != NULL) {
 		/* Increment the number of handles, ensuring the notify callback
 		 * gets called once for every attribute.
 		 */
 		bt_att_increment_tx_meta_data_attr_count(*buf, 1);
+		gatt_add_nfy_to_buf(*buf, handle, params);
+		bt_work_schedule(&nfy_mult_work, K_MSEC(CONFIG_BT_GATT_NOTIFY_MULTIPLE_FLUSH_MS));
+		bt_dev_unlock();
+
+		return 0;
 	}
 
-	LOG_DBG("handle 0x%04x len %u", handle, params->len);
-	gatt_add_nfy_to_buf(*buf, handle, params);
+	bt_dev_unlock();
+
+	/* The allocation can block, so the host lock is not held across it */
+	new_buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT,
+				    sizeof(struct bt_att_notify_mult) + params->len);
+	if (new_buf == NULL) {
+		return -ENOMEM;
+	}
+
+	bt_att_set_tx_meta_data(new_buf, params->func, params->user_data, BT_ATT_CHAN_OPT(params));
+	gatt_add_nfy_to_buf(new_buf, handle, params);
+
+	bt_dev_lock();
+
+	/* During the allocation the connection may have been disconnected,
+	 * and its cleanup would not drop a buffer stored after it, or another
+	 * thread may have started a batch.
+	 */
+	if (conn->state != BT_CONN_CONNECTED) {
+		bt_dev_unlock();
+		net_buf_unref(new_buf);
+		return -ENOTCONN;
+	}
+
+	if (*buf != NULL) {
+		ret = gatt_notify_mult_send(conn, *buf);
+		*buf = NULL;
+		if (ret < 0) {
+			bt_dev_unlock();
+			net_buf_unref(new_buf);
+			return ret;
+		}
+	}
+
+	*buf = new_buf;
 
 	/* Use `bt_work_schedule` to keep the original deadline, instead of
 	 * re-setting the timeout whenever a new notification is appended.
 	 */
 	bt_work_schedule(&nfy_mult_work, K_MSEC(CONFIG_BT_GATT_NOTIFY_MULTIPLE_FLUSH_MS));
+
+	bt_dev_unlock();
 
 	return 0;
 }
@@ -2593,7 +3074,26 @@ static int gatt_notify(struct bt_conn *conn, uint16_t handle,
 
 #if defined(CONFIG_BT_GATT_NOTIFY_MULTIPLE) && (CONFIG_BT_GATT_NOTIFY_MULTIPLE_FLUSH_MS != 0)
 	if (gatt_cf_notify_multi(conn)) {
-		return gatt_notify_mult(conn, handle, params);
+		const size_t mult_overhead =
+			sizeof(struct bt_att_notify_mult) - sizeof(struct bt_att_notify);
+		const int max_ntf_size =
+			bt_att_get_max_notify_size(conn, BT_ATT_CHAN_OPT(params));
+		int err;
+
+		/* Not connected anymore, or invalid channel options */
+		if (max_ntf_size < 0) {
+			return max_ntf_size;
+		}
+
+		if ((size_t)max_ntf_size >= mult_overhead + params->len) {
+			return gatt_notify_mult(conn, handle, params);
+		}
+
+		/* Keep already batched notifications ahead of this one. */
+		err = gatt_notify_flush(conn);
+		if (err < 0) {
+			return err;
+		}
 	}
 #endif /* CONFIG_BT_GATT_NOTIFY_MULTIPLE */
 
@@ -2815,8 +3315,7 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 				continue;
 			}
 
-			conn = bt_conn_lookup_state_le(cfg->id, &cfg->peer,
-						       BT_CONN_CONNECTED);
+			conn = gatt_conn_lookup_connected(cfg->id, &cfg->peer);
 			if (!conn) {
 				struct sc_data *sc;
 
@@ -2845,7 +3344,7 @@ static uint8_t notify_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 			continue;
 		}
 
-		conn = bt_conn_lookup_addr_le(cfg->id, &cfg->peer);
+		conn = gatt_conn_lookup(cfg->id, &cfg->peer);
 		if (!conn) {
 			continue;
 		}
@@ -3087,8 +3586,17 @@ static int gatt_notify_multiple_verify_params(struct bt_conn *conn,
 	const struct bt_gatt_attr *attr = NULL;
 
 	for (uint16_t i = 0; i < num_params; i++) {
-		/* Compute the total data length. */
-		*total_len += params[i].len;
+		/* Compute the total PDU length: each value is preceded by its
+		 * handle and length.
+		 */
+		*total_len += sizeof(struct bt_att_notify_mult) + params[i].len;
+
+		/* PDU length is specified with a 16-bit value. Checking it
+		 * for every value also keeps the sum from wrapping.
+		 */
+		if (*total_len > UINT16_MAX) {
+			return -ERANGE;
+		}
 
 		/* If attribute is a characteristic declaration, resolve to the value
 		 * attribute to ensure the correct permissions are checked
@@ -3131,14 +3639,8 @@ static int gatt_notify_multiple_verify_params(struct bt_conn *conn,
 		}
 	}
 
-	/* PDU length is specified with a 16-bit value. */
-	if (*total_len > UINT16_MAX) {
-		return -ERANGE;
-	}
-
 	/* Check there is a bearer with a high enough MTU. */
-	if (bt_att_get_mtu(conn) <
-	    (sizeof(struct bt_att_notify_mult) + *total_len)) {
+	if (bt_att_get_mtu(conn) < (sizeof(struct bt_att_hdr) + *total_len)) {
 		return -ERANGE;
 	}
 
@@ -3173,8 +3675,7 @@ int bt_gatt_notify_multiple(struct bt_conn *conn,
 	gatt_notify_flush(conn);
 
 	/* Build the PDU */
-	buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT,
-				sizeof(struct bt_att_notify_mult) + total_len);
+	buf = bt_att_create_pdu(conn, BT_ATT_OP_NOTIFY_MULT, total_len);
 	if (!buf) {
 		return -ENOMEM;
 	}
@@ -3282,16 +3783,33 @@ uint16_t bt_gatt_get_uatt_mtu(struct bt_conn *conn)
 	return bt_att_get_uatt_mtu(conn);
 }
 
-uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
-			uint16_t mask)
+static bool gatt_attr_is_readable(const struct bt_gatt_attr *attr)
+{
+	return (bt_gatt_attr_deferred_read(attr) != NULL) || (attr->read != NULL);
+}
+
+/* A Write Command needs the Write Command method of a deferred attribute, any
+ * other write its write method
+ */
+static bool gatt_attr_is_writable(const struct bt_gatt_attr *attr, uint8_t op)
+{
+	if (op == BT_ATT_OP_WRITE_CMD) {
+		return (bt_gatt_attr_deferred_write_cmd(attr) != NULL) || (attr->write != NULL);
+	}
+
+	return (bt_gatt_attr_deferred_write(attr) != NULL) || (attr->write != NULL);
+}
+
+static uint8_t gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			       uint16_t mask, uint8_t op)
 {
 	if ((mask & BT_GATT_PERM_READ) &&
-	    (!(attr->perm & BT_GATT_PERM_READ_MASK) || !attr->read)) {
+	    (!(attr->perm & BT_GATT_PERM_READ_MASK) || !gatt_attr_is_readable(attr))) {
 		return BT_ATT_ERR_READ_NOT_PERMITTED;
 	}
 
 	if ((mask & BT_GATT_PERM_WRITE) &&
-	    (!(attr->perm & BT_GATT_PERM_WRITE_MASK) || !attr->write)) {
+	    (!(attr->perm & BT_GATT_PERM_WRITE_MASK) || !gatt_attr_is_writable(attr, op))) {
 		return BT_ATT_ERR_WRITE_NOT_PERMITTED;
 	}
 
@@ -3319,9 +3837,28 @@ uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr
 
 	if (mask &
 	    (BT_GATT_PERM_ENCRYPT_MASK | BT_GATT_PERM_AUTHEN_MASK | BT_GATT_PERM_LESC_MASK)) {
+		/* Core 7.0 Vol 3 Part C 10.3.3: a TAK meets a requirement only where the profile
+		 * permits it.
+		 */
+		if (bt_conn_le_non_paired(conn)) {
+			if (!bt_conn_le_tak_encrypted(conn)) {
+				return BT_ATT_ERR_INSUFFICIENT_ENCRYPTION;
+			}
+
+			if ((attr->perm & BT_GATT_PERM_TAK) != 0U) {
+				return 0;
+			}
+
+			if ((mask & (BT_GATT_PERM_AUTHEN_MASK | BT_GATT_PERM_LESC_MASK)) != 0U) {
+				return BT_ATT_ERR_AUTHENTICATION;
+			}
+
+			return BT_ATT_ERR_INSUFFICIENT_ENCRYPTION;
+		}
+
 #if defined(CONFIG_BT_SMP)
 		if (!conn->encrypt) {
-			if (bt_conn_ltk_present(conn)) {
+			if (gatt_conn_key_present(conn)) {
 				return BT_ATT_ERR_INSUFFICIENT_ENCRYPTION;
 			} else {
 				return BT_ATT_ERR_AUTHENTICATION;
@@ -3335,9 +3872,7 @@ uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr
 		}
 
 		if (mask & BT_GATT_PERM_LESC_MASK) {
-			const struct bt_keys *keys = conn->le.keys;
-
-			if (!keys || (keys->flags & BT_KEYS_SC) == 0) {
+			if (!gatt_conn_key_sc(conn)) {
 				return BT_ATT_ERR_AUTHENTICATION;
 			}
 		}
@@ -3348,6 +3883,40 @@ uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr
 
 	return 0;
 }
+
+uint8_t bt_gatt_check_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			   uint16_t mask)
+{
+	/* A write is checked as a request */
+	return gatt_check_perm(conn, attr, mask, BT_ATT_OP_WRITE_REQ);
+}
+
+#if defined(CONFIG_BT_GATT_DEFERRED_RSP)
+uint8_t bt_gatt_check_write_perm(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				 uint8_t op)
+{
+	return gatt_check_perm(conn, attr, BT_GATT_PERM_WRITE_MASK, op);
+}
+
+int bt_gatt_deferred_rsp(uint32_t id, const void *data, uint16_t len)
+{
+	if ((data == NULL) && (len != 0U)) {
+		return -EINVAL;
+	}
+
+	return bt_att_rsp(id, data, len);
+}
+
+int bt_gatt_deferred_error_rsp(uint32_t id, int err)
+{
+	/* BT_GATT_ERR() of an ATT error code, 0x01 to 0xff */
+	if ((err >= 0) || (err < -UINT8_MAX)) {
+		return -EINVAL;
+	}
+
+	return bt_att_rsp_error(id, (uint8_t)-err);
+}
+#endif /* CONFIG_BT_GATT_DEFERRED_RSP */
 
 static void sc_restore_rsp(struct bt_conn *conn,
 			   struct bt_gatt_indicate_params *params, uint8_t err)
@@ -3376,7 +3945,7 @@ static void sc_restore_rsp(struct bt_conn *conn,
 #endif /* CONFIG_BT_GATT_CACHING */
 
 	if (!err && IS_ENABLED(CONFIG_BT_GATT_SERVICE_CHANGED)) {
-		struct gatt_sc_cfg *gsc_cfg = find_sc_cfg(conn->id, &conn->le.dst);
+		struct gatt_sc_cfg *gsc_cfg = find_sc_cfg(conn->id, gatt_conn_dst(conn));
 
 		if (gsc_cfg) {
 			sc_reset(gsc_cfg);
@@ -3392,7 +3961,7 @@ static void sc_restore(struct bt_conn *conn)
 	struct gatt_sc_cfg *cfg;
 	uint8_t index;
 
-	cfg = find_sc_cfg(conn->id, &conn->le.dst);
+	cfg = find_sc_cfg(conn->id, gatt_conn_dst(conn));
 	if (!cfg) {
 		LOG_DBG("no SC data found");
 		return;
@@ -3444,8 +4013,7 @@ static uint8_t update_ccc(const struct bt_gatt_attr *attr, uint16_t handle,
 		struct bt_gatt_ccc_cfg *cfg = &ccc->cfg[i];
 
 		/* Ignore configuration for different peer or not active */
-		if (!cfg->value ||
-		    !bt_conn_is_peer_addr_le(conn, cfg->id, &cfg->peer)) {
+		if (cfg->value == 0U || !gatt_conn_is_peer(conn, cfg->id, &cfg->peer)) {
 			continue;
 		}
 
@@ -3518,11 +4086,11 @@ static uint8_t disconnected_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 			continue;
 		}
 
-		if (!bt_conn_is_peer_addr_le(conn, cfg->id, &cfg->peer)) {
+		if (!gatt_conn_is_peer(conn, cfg->id, &cfg->peer)) {
 			struct bt_conn *tmp;
 
 			/* Skip if there is another peer connected */
-			tmp = bt_conn_lookup_addr_le(cfg->id, &cfg->peer);
+			tmp = gatt_conn_lookup(cfg->id, &cfg->peer);
 			if (tmp) {
 				if (tmp->state == BT_CONN_CONNECTED) {
 					value_used = true;
@@ -3531,8 +4099,28 @@ static uint8_t disconnected_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 				bt_conn_unref(tmp);
 			}
 		} else {
+#if defined(CONFIG_BT_ATT_BR)
+			struct bt_conn *other;
+
+			/* A dual-mode peer shares the configuration between its LE
+			 * and BR/EDR connections, keep it while the other one is up.
+			 */
+			other = gatt_conn_lookup(cfg->id, &cfg->peer);
+			if (other != NULL) {
+				bool other_connected =
+					(other != conn) && (other->state == BT_CONN_CONNECTED);
+
+				bt_conn_unref(other);
+
+				if (other_connected) {
+					value_used = true;
+					continue;
+				}
+			}
+#endif /* CONFIG_BT_ATT_BR */
+
 			/* Clear value if not paired */
-			if (!bt_le_bond_exists(conn->id, &conn->le.dst)) {
+			if (!gatt_conn_bonded(conn)) {
 				if (ccc == &sc_ccc) {
 					sc_clear(conn);
 				}
@@ -3540,7 +4128,7 @@ static uint8_t disconnected_cb(const struct bt_gatt_attr *attr, uint16_t handle,
 				clear_ccc_cfg(cfg);
 			} else {
 				/* Update address in case it has changed */
-				bt_addr_le_copy(&cfg->peer, &conn->le.dst);
+				bt_addr_le_copy(&cfg->peer, gatt_conn_dst(conn));
 			}
 		}
 	}
@@ -3595,14 +4183,21 @@ bool bt_gatt_is_subscribed(struct bt_conn *conn,
 			return false;
 		}
 
+		/* Each lookup is an iteration of its own, and another thread can
+		 * unregister the service in between
+		 */
 		attr = bt_gatt_attr_next(attr);
-		__ASSERT(attr, "No more attributes\n");
+		if (attr == NULL) {
+			return false;
+		}
 	}
 
 	/* Check if attribute is a characteristic value */
 	if (bt_uuid_cmp(attr->uuid, BT_UUID_GATT_CCC) != 0) {
 		attr = bt_gatt_attr_next(attr);
-		__ASSERT(attr, "No more attributes\n");
+		if (attr == NULL) {
+			return false;
+		}
 	}
 
 	/* Find the CCC Descriptor */
@@ -3684,7 +4279,7 @@ static struct gatt_sub *gatt_sub_find(struct bt_conn *conn)
 			if (bt_addr_le_eq(&sub->peer, BT_ADDR_LE_ANY)) {
 				return sub;
 			}
-		} else if (bt_conn_is_peer_addr_le(conn, sub->id, &sub->peer)) {
+		} else if (gatt_conn_is_peer(conn, sub->id, &sub->peer)) {
 			return sub;
 		}
 	}
@@ -3700,7 +4295,7 @@ static struct gatt_sub *gatt_sub_add(struct bt_conn *conn)
 	if (!sub) {
 		sub = gatt_sub_find(NULL);
 		if (sub) {
-			bt_addr_le_copy(&sub->peer, &conn->le.dst);
+			bt_addr_le_copy(&sub->peer, gatt_conn_dst(conn));
 			sub->id = conn->id;
 		}
 	}
@@ -3839,7 +4434,7 @@ static void gatt_sub_update(struct bt_conn *conn, struct gatt_sub *sub)
 	}
 
 	/* Update address */
-	bt_addr_le_copy(&sub->peer, &conn->le.dst);
+	bt_addr_le_copy(&sub->peer, gatt_conn_dst(conn));
 }
 
 static void remove_subscriptions(struct bt_conn *conn)
@@ -3857,7 +4452,7 @@ static void remove_subscriptions(struct bt_conn *conn)
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&sub->list, params, tmp, node) {
 		atomic_clear_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_SENT);
 
-		if (!bt_le_bond_exists(conn->id, &conn->le.dst) ||
+		if (!gatt_conn_bonded(conn) ||
 		    (atomic_test_bit(params->flags, BT_GATT_SUBSCRIBE_FLAG_VOLATILE))) {
 			/* Remove subscription */
 			params->value = 0U;
@@ -3903,6 +4498,11 @@ int bt_gatt_exchange_mtu(struct bt_conn *conn,
 
 	if (conn->state != BT_CONN_CONNECTED) {
 		return -ENOTCONN;
+	}
+
+	/* Core v6.2 Vol 3 Part G 4.3.1: not used on a BR/EDR physical link */
+	if (!bt_conn_is_le(conn)) {
+		return -ENOTSUP;
 	}
 
 	/* This request shall only be sent once during a connection by the client. */
@@ -5226,12 +5826,11 @@ int bt_gatt_write_without_response_cb(struct bt_conn *conn, uint16_t handle,
 #endif
 
 	if (sign) {
-		buf = bt_att_create_pdu(conn, BT_ATT_OP_SIGNED_WRITE_CMD,
-					sizeof(*cmd) + length + 12);
-	} else {
-		buf = bt_att_create_pdu(conn, BT_ATT_OP_WRITE_CMD,
-					sizeof(*cmd) + length);
+		/* Data signing was removed in Core Specification 6.3 */
+		return -ENOTSUP;
 	}
+
+	buf = bt_att_create_pdu(conn, BT_ATT_OP_WRITE_CMD, sizeof(*cmd) + length);
 	if (!buf) {
 		return -ENOMEM;
 	}
@@ -5280,12 +5879,23 @@ static int gatt_cancel_encode(struct net_buf *buf, size_t len, void *user_data)
 	return 0;
 }
 
+static void gatt_cancel_all_writes_rsp(struct bt_conn *conn, int err, const void *pdu,
+				       uint16_t length, void *user_data)
+{
+	struct bt_gatt_write_params *params = user_data;
+
+	LOG_DBG("err %d", err);
+
+	/* The write was cancelled because the response did not match the request */
+	params->func(conn, BT_ATT_ERR_INVALID_PDU, params);
+}
+
 static int gatt_cancel_all_writes(struct bt_conn *conn,
 			   struct bt_gatt_write_params *params)
 {
 	LOG_DBG("");
 
-	return gatt_req_send(conn, gatt_write_rsp, params, gatt_cancel_encode,
+	return gatt_req_send(conn, gatt_cancel_all_writes_rsp, params, gatt_cancel_encode,
 			     BT_ATT_OP_EXEC_WRITE_REQ,
 			     sizeof(struct bt_att_exec_write_req),
 			     BT_ATT_CHAN_OPT(params));
@@ -5582,6 +6192,8 @@ static int gatt_ccc_discover(struct bt_conn *conn,
 	err = bt_gatt_discover(conn, params->disc_params);
 	if (err) {
 		LOG_DBG("CCC Discovery failed (err %d)", err);
+		/* Not in progress, so a later subscribe can retry */
+		params->disc_params->func = NULL;
 		return err;
 	}
 	return 0;
@@ -5822,7 +6434,7 @@ static void add_subscriptions(struct bt_conn *conn)
 	struct gatt_sub *sub;
 	struct bt_gatt_subscribe_params *params;
 
-	if (!bt_le_bond_exists(conn->id, &conn->le.dst)) {
+	if (!gatt_conn_bonded(conn)) {
 		return;
 	}
 
@@ -6080,20 +6692,21 @@ void bt_gatt_connected(struct bt_conn *conn)
 	data.conn = conn;
 	data.sec = BT_SECURITY_L1;
 
-	/* Load CCC settings from backend if bonded */
-	if (IS_ENABLED(CONFIG_BT_SETTINGS_CCC_LAZY_LOADING) &&
-	    bt_le_bond_exists(conn->id, &conn->le.dst)) {
+	/* Load CCC settings from backend if bonded. The other connection of a
+	 * dual-mode peer has loaded them already, and may have changed them.
+	 */
+	if (IS_ENABLED(CONFIG_BT_SETTINGS_CCC_LAZY_LOADING) && gatt_conn_bonded(conn) &&
+	    !gatt_peer_other_conn(conn)) {
 		char key[BT_SETTINGS_KEY_MAX];
 
 		if (conn->id) {
 			char id_str[4];
 
 			u8_to_dec(id_str, sizeof(id_str), conn->id);
-			bt_settings_encode_key(key, sizeof(key), "ccc",
-					       &conn->le.dst, id_str);
+			bt_settings_encode_key(key, sizeof(key), "ccc", gatt_conn_dst(conn),
+					       id_str);
 		} else {
-			bt_settings_encode_key(key, sizeof(key), "ccc",
-					       &conn->le.dst, NULL);
+			bt_settings_encode_key(key, sizeof(key), "ccc", gatt_conn_dst(conn), NULL);
 		}
 
 		settings_load_subtree_direct(key, ccc_set_direct, (void *)key);
@@ -6129,13 +6742,23 @@ void bt_gatt_connected(struct bt_conn *conn)
 	}
 
 #if defined(CONFIG_BT_GATT_AUTO_UPDATE_MTU)
-	int err;
+	if (bt_conn_is_le(conn)) {
+		int err;
 
-	err = bt_gatt_exchange_mtu(conn, &gatt_exchange_params);
-	if (err) {
-		LOG_WRN("MTU Exchange failed (err %d)", err);
+		err = bt_gatt_exchange_mtu(conn, &gatt_exchange_params);
+		if (err != 0) {
+			LOG_WRN("MTU Exchange failed (err %d)", err);
+		}
 	}
 #endif /* CONFIG_BT_GATT_AUTO_UPDATE_MTU */
+
+	/* The ATT bearer over BR/EDR connects on an encrypted link only, so the
+	 * encryption change was before the bearer could be used (resubscription,
+	 * Service Changed for a change-unaware peer), or there was none at all.
+	 */
+	if (IS_ENABLED(CONFIG_BT_ATT_BR) && bt_conn_is_br(conn)) {
+		bt_gatt_encrypt_change(conn);
+	}
 }
 
 void bt_gatt_att_max_mtu_changed(struct bt_conn *conn, uint16_t tx, uint16_t rx)
@@ -6145,6 +6768,18 @@ void bt_gatt_att_max_mtu_changed(struct bt_conn *conn, uint16_t tx, uint16_t rx)
 	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&callback_list, cb, tmp, node) {
 		if (cb->att_mtu_updated) {
 			cb->att_mtu_updated(conn, tx, rx);
+		}
+	}
+}
+
+void bt_gatt_execute_write_ended(struct bt_conn *conn,
+				 enum bt_gatt_execute_write_outcome outcome, uint8_t att_err)
+{
+	struct bt_gatt_cb *cb, *tmp;
+
+	SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&callback_list, cb, tmp, node) {
+		if (cb->execute_write_ended != NULL) {
+			cb->execute_write_ended(conn, outcome, att_err);
 		}
 	}
 }
@@ -6264,6 +6899,14 @@ void bt_gatt_encrypt_change(struct bt_conn *conn)
 	struct conn_data data;
 
 	LOG_DBG("conn %p", conn);
+
+	/* A BR/EDR link is encrypted before the ATT bearer connects (Core v6.2
+	 * Vol 3 Part G 5.1.2), this is called again from bt_gatt_connected().
+	 */
+	if (IS_ENABLED(CONFIG_BT_ATT_BR) && bt_conn_is_br(conn) &&
+	    !bt_att_br_chan_connected(conn)) {
+		return;
+	}
 
 	data.conn = conn;
 	data.sec = BT_SECURITY_L1;
@@ -6737,6 +7380,18 @@ static void bt_gatt_clear_subscriptions(uint8_t id, const bt_addr_le_t *addr)
 	}
 }
 
+void bt_gatt_le_bond_deleted(uint8_t id, const bt_addr_le_t *addr)
+{
+#if defined(CONFIG_BT_ATT_BR)
+	/* The BR/EDR bond of a dual-mode peer uses the same state */
+	if (gatt_br_bond_exists(id, addr)) {
+		return;
+	}
+#endif /* CONFIG_BT_ATT_BR */
+
+	(void)bt_gatt_clear(id, addr);
+}
+
 int bt_gatt_clear(uint8_t id, const bt_addr_le_t *addr)
 {
 	int err;
@@ -6778,19 +7433,28 @@ void bt_gatt_disconnected(struct bt_conn *conn)
 #endif /* CONFIG_BT_GATT_NOTIFY_MULTIPLE */
 
 	if (IS_ENABLED(CONFIG_BT_SETTINGS)) {
-		gatt_store_ccc_cf(conn->id, &conn->le.dst);
+		gatt_store_ccc_cf(conn->id, gatt_conn_dst(conn));
 	}
 
-	/* Make sure to clear the CCC entry when using lazy loading */
-	if (IS_ENABLED(CONFIG_BT_SETTINGS_CCC_LAZY_LOADING) &&
-	    bt_le_bond_exists(conn->id, &conn->le.dst)) {
+	/* Make sure to clear the CCC entry when using lazy loading, unless the
+	 * other connection of a dual-mode peer still uses it
+	 */
+	if (IS_ENABLED(CONFIG_BT_SETTINGS_CCC_LAZY_LOADING) && gatt_conn_bonded(conn) &&
+	    !gatt_peer_other_conn(conn)) {
 		struct addr_with_id addr_with_id = {
-			.addr = &conn->le.dst,
+			.addr = gatt_conn_dst(conn),
 			.id = conn->id,
 		};
 		bt_gatt_foreach_attr(0x0001, 0xffff,
 				     remove_peer_from_attr,
 				     &addr_with_id);
+	}
+
+	/* The subscriptions and the Client Features are keyed by the peer as
+	 * well, so the other connection of a dual-mode peer keeps them
+	 */
+	if (gatt_peer_other_conn(conn)) {
+		return;
 	}
 
 #if defined(CONFIG_BT_GATT_CLIENT)

@@ -11,6 +11,7 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
       - esp32c3_devkitc
       - esp8684_devkitm
+      - esp32s31_function_coreboard/esp32s31/hpcore
   esp.wifi.sec.wpa2:
     tags: wifi
     filter: CONFIG_WIFI_ESP32
@@ -22,6 +23,7 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
       - esp32c3_devkitc
       - esp8684_devkitm
+      - esp32s31_function_coreboard/esp32s31/hpcore
   esp.wifi.sec.wpa2.pm:
     tags: wifi
     filter: CONFIG_WIFI_ESP32
@@ -32,7 +34,7 @@ tests:
       - CONFIG_HEAP_MEM_POOL_ADD_SIZE_WIFI_TEST=16384
       - CONFIG_LOG=y
       - CONFIG_SOC_LOG_LEVEL_DBG=y
-      - CONFIG_SOC_ESP32_PM_SLEEP_STATS=y
+      - CONFIG_SOC_FAMILY_ESPRESSIF_PM_SLEEP_STATS=y
     platform_allow:
       - esp32_devkitc/esp32/procpu
       - esp32s2_devkitc
@@ -52,3 +54,4 @@ tests:
       - esp32s3_devkitc/esp32s3/procpu
       - esp32c3_devkitc
       - esp8684_devkitm
+      - esp32s31_function_coreboard/esp32s31/hpcore

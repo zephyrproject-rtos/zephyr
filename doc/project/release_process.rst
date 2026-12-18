@@ -215,29 +215,20 @@ The following criteria apply during all release phases.
   each affected area; Unless the changes to a given area are considered trivial
   enough, in which case approvals by other affected subsystems
   maintainers/collaborators would suffice.
-* Four eye principle on the organisation level. We already require at least 2
-  approvals (basic four eye principle), however, such reviews and approvals
-  might be unintentionally biased in the case where the submitter is from the
-  same organisation as the approvers. To allow for project wide review and
-  approvals, the merge criteria is extended with the guidelines below:
+* Four-eyes principle across organizations: Every change shall require
+  cross-organizational approval or merging, as specified below, to mitigate
+  potential organizational bias.
 
-  * Changes or additions to common and shared code shall have approvals from
-    different organisations (at least one approval from an
-    organisation different than the submitters').
-    Common and shared code is defined as anything that does not fall under
-    :file:`soc`, :file:`boards` and :file:`drivers/*/*`.
-  * Changes or additions to hardware support (driver, SoC, boards) shall at
-    least have the merger be from a different organisation. This applies only
-    to implementation of an API supporting vendor specific hardware and not the
-    APIs.
-  * Release engineers may make exceptions for areas with contributions primarily
-    coming from one organisation and where reviews from other organisations are
-    not possible, however, merges shall be completed by a person from a different
-    organisation. In such cases, the minimum review period of at least 2 days
-    shall be strictly followed to allow for additional reviews.
-  * Release engineers shall not merge code changes originating and reviewed
-    only by their own organisation. To be able to merge such changes, at least
-    one review shall be from a different organisation.
+  * Common and shared code, which is everything outside :file:`soc`,
+    :file:`boards` and :file:`drivers/*/*`, shall have at least one approval
+    from a different organization.
+  * Vendor-specific hardware support (SoCs, boards and driver implementations,
+    but not driver APIs) shall either have an approval from a different
+    organization or be merged by someone from a different organization.
+  * Release engineers may apply the hardware support rule to common code in an
+    area where contributions come primarily from one organization and no outside
+    reviewer is available. The full review period of 2 business days then
+    applies, even to trivial changes.
 
 * A minimum review period of 2 business days, 4 hours for trivial changes (see
   :ref:`review_time`).
@@ -281,7 +272,8 @@ Below is the high level criteria to be met for each release:
   architecture/architecture variant/Hardware features)
 - All applicable samples/tests shall build on Tiers 0, 1 and 2
 - All high and critical static analysis and security issues addressed
-- Release Notes are up-to-date.
+- Release notes, migration guide and change inventory are complete, see
+  :ref:`release_documentation`.
 
 Blocker Bugs
 ============
@@ -354,8 +346,8 @@ This table documents milestones associated with each release.
      - Hard Freeze (RC3)
      - Only blocker bug fixes after RC3, documentation improvements and changes
        to release notes are allowed.
-       Release notes need to be complete by this checkpoint. Release Criteria is
-       met.
+       Release notes and migration guide need to be complete by this checkpoint
+       and the change inventory regenerated. Release Criteria is met.
      - Release Manager
    * - T-0W
      - Release
@@ -603,6 +595,28 @@ Release Checklist
 Each release has a GitHub issue associated with it that contains the full
 checklist. After a release is complete, a checklist for the next release is
 created.
+
+:zephyr_file:`scripts/release/check_release.py` verifies the items of the
+checklist that can be checked from the repository and GitHub: the
+:zephyr_file:`VERSION` file, the tags and release branch, the release notes and
+migration guide, the supported and end-of-life releases in the documentation,
+release blocker issues, milestones, labels and the GitHub release. Run it for
+each release candidate, the final release and after the release, for example::
+
+    $ git fetch upstream --tags
+    $ ./scripts/release/check_release.py rc 4.6.0-rc1 --pre-tag
+    $ ./scripts/release/check_release.py final 4.6.0
+    $ ./scripts/release/check_release.py post-release 4.6.0 --ref upstream/main
+
+Release Documentation
+=====================
+
+The working drafts ``doc/releases/release-notes-draft.rst`` and
+``doc/releases/migration-guide-draft.rst`` are renamed to the release version
+when the stabilization phase starts, and new drafts for the following release
+are created from the templates. The change inventory is regenerated for each
+release candidate and for the release, as described in
+:ref:`change_inventory_guidelines`.
 
 Tagging
 =======

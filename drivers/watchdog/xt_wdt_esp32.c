@@ -97,7 +97,7 @@ static void IRAM_ATTR esp32_xt_wdt_isr(void *arg)
 		return;
 	}
 
-	REG_WRITE(RTC_CNTL_INT_CLR_REG, status);
+	REG_WRITE(RTC_CNTL_INT_CLR_REG, RTC_CNTL_XTAL32K_DEAD_INT_CLR);
 
 	clk_cfg.rtc.rtc_slow_clock_src = ESP32_RTC_SLOW_CLK_SRC_RC_SLOW;
 
@@ -131,8 +131,8 @@ static int esp32_xt_wdt_init(const struct device *dev)
 		return -EFAULT;
 	}
 
-	REG_WRITE(RTC_CNTL_INT_ENA_REG, 0);
-	REG_WRITE(RTC_CNTL_INT_CLR_REG, UINT32_MAX);
+	CLEAR_PERI_REG_MASK(RTC_CNTL_INT_ENA_REG, RTC_CNTL_XTAL32K_DEAD_INT_ENA);
+	REG_WRITE(RTC_CNTL_INT_CLR_REG, RTC_CNTL_XTAL32K_DEAD_INT_CLR);
 
 	return 0;
 }
@@ -146,7 +146,7 @@ static DEVICE_API(wdt, esp32_xt_wdt_api) = {
 
 static struct esp32_xt_wdt_data esp32_xt_wdt_data0;
 
-static struct esp32_xt_wdt_config esp32_xt_wdt_config0 = {
+static const struct esp32_xt_wdt_config esp32_xt_wdt_config0 = {
 	.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(0)),
 	.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(0, offset),
 	.irq_source = DT_INST_IRQ_BY_IDX(0, 0, irq),
@@ -155,7 +155,7 @@ static struct esp32_xt_wdt_config esp32_xt_wdt_config0 = {
 };
 
 DEVICE_DT_DEFINE(DT_NODELABEL(xt_wdt),
-		 &esp32_xt_wdt_init,
+		 esp32_xt_wdt_init,
 		 NULL,
 		 &esp32_xt_wdt_data0,
 		 &esp32_xt_wdt_config0,

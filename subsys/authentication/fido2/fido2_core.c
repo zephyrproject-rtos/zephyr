@@ -42,7 +42,7 @@ static struct fido2_msg rx_dequeue_msg;
 
 K_MSGQ_DEFINE_STATIC_TYPE(fido2_msgq, struct fido2_msg, 2);
 
-static K_THREAD_STACK_DEFINE(fido2_stack, CONFIG_FIDO2_THREAD_STACK_SIZE);
+static K_KERNEL_STACK_DEFINE(fido2_stack, CONFIG_FIDO2_THREAD_STACK_SIZE);
 static struct k_thread fido2_thread;
 
 /* Kept these out to keep thread stack light */
@@ -690,7 +690,7 @@ static enum fido2_status handle_get_assertion(uint8_t *cbor_in, size_t cbor_in_l
 		return FIDO2_ERR_OTHER;
 	}
 
-	/* Store sates for getNextAssertion */
+	/* Store states for getNextAssertion */
 	if (ga_params.num_allow == 0 && found_creds_count > 1) {
 		ga_next_count = found_creds_count;
 		ga_next_index = 1;
@@ -808,7 +808,8 @@ static enum fido2_status handle_client_pin(uint8_t *cbor_in, size_t cbor_in_len,
 		return fido2_clientpin_cmd_set_pin(
 			cp_params.pin_uv_auth_protocol, cp_params.key_agreement,
 			cp_params.key_agreement_len, cp_params.new_pin_enc,
-			cp_params.new_pin_enc_len, cp_params.pin_uv_auth_param);
+			cp_params.new_pin_enc_len, cp_params.pin_uv_auth_param,
+			cp_params.pin_uv_auth_param_len);
 	case FIDO2_CLIENTPIN_CHANGE_PIN:
 		if (!cp_params.has_pin_uv_auth_protocol || !cp_params.has_pin_uv_auth_param ||
 		    !cp_params.has_new_pin_enc || !cp_params.has_pin_hash_enc ||
@@ -819,7 +820,8 @@ static enum fido2_status handle_client_pin(uint8_t *cbor_in, size_t cbor_in_len,
 			cp_params.pin_uv_auth_protocol, cp_params.key_agreement,
 			cp_params.key_agreement_len, cp_params.pin_hash_enc,
 			cp_params.pin_hash_enc_len, cp_params.new_pin_enc,
-			cp_params.new_pin_enc_len, cp_params.pin_uv_auth_param);
+			cp_params.new_pin_enc_len, cp_params.pin_uv_auth_param,
+			cp_params.pin_uv_auth_param_len);
 	case FIDO2_CLIENTPIN_GET_PIN_TOKEN: /* Backwards compatibility */
 		if (!cp_params.has_pin_uv_auth_protocol || !cp_params.has_key_agreement ||
 		    !cp_params.has_pin_hash_enc) {
@@ -1091,7 +1093,7 @@ int fido2_start(void)
 
 	atomic_set(&fido2_running, 1);
 
-	k_thread_create(&fido2_thread, fido2_stack, K_THREAD_STACK_SIZEOF(fido2_stack),
+	k_thread_create(&fido2_thread, fido2_stack, K_KERNEL_STACK_SIZEOF(fido2_stack),
 			fido2_thread_fn, NULL, NULL, NULL, CONFIG_FIDO2_THREAD_PRIORITY, 0,
 			K_NO_WAIT);
 	k_thread_name_set(&fido2_thread, "fido2");

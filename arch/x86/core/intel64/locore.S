@@ -671,8 +671,21 @@ except: /*
 	pushq (%r11)	/* Stashed R11 */
 	movq $0, (%r11) /* Cover our tracks */
 
-	/* We're done, it's safe to re-enable interrupts. */
+	/*
+	 * The exception frame is fully built, but interrupts may only be
+	 * re-enabled if they were enabled in the interrupted context.
+	 * Kernel code holding the IRQ lock must not be preempted by an
+	 * interrupt taken while the exception is being serviced. This
+	 * matches the 32-bit x86 policy (see _exception_enter in
+	 * ia32/excstub.S).
+	 *
+	 * In the transplanted frame RFLAGS is at offset 40(%rsp), and
+	 * the IF bit is bit 1 of its second byte.
+	 */
+	testb $0x2, 41(%rsp)
+	jz 2f
 	sti
+2:
 #endif /* CONFIG_X86_KPTI */
 #endif /* CONFIG_USERSPACE */
 
@@ -978,9 +991,31 @@ irq_dispatch:
 	call z_sched_usage_stop
 	popq %rcx
 #endif
+
+/* CONFIG_SYS_IDLE_HOOKS also needs this hook, for the same reason as on the
+ * 32-bit path; see the comment in arch/x86/core/ia32/intstub.S.
+ */
+#if defined(CONFIG_TRACING_ISR) || defined(CONFIG_SYS_IDLE_HOOKS)
+	/* RCX still holds the vector number the dispatch below indexes with, so
+	 * save it. It is pushed twice to keep RSP 16-byte aligned for the call.
+	 */
+	pushq %rcx
+	pushq %rcx
+	call sys_trace_isr_enter
+	popq %rcx
+	popq %rcx
+#endif
+
 	movq x86_irq_funcs(,%rcx,8), %rax
 	movq x86_irq_args(,%rcx,8), %rdi
 	call *%rax
+
+#if defined(CONFIG_TRACING_ISR)
+	/* Nothing is live across this call: the EOI sequence below recomputes
+	 * RAX/RCX/RDX and reloads RSI from the TSS.
+	 */
+	call sys_trace_isr_exit
+#endif
 
 	xorq %rax, %rax
 #ifdef CONFIG_X2APIC

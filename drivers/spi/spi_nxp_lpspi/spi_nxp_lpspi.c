@@ -219,19 +219,19 @@ static inline void lpspi_end_xfer(const struct device *dev)
 	struct lpspi_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 
-	spi_context_complete(ctx, dev, 0);
-
 #ifdef CONFIG_CPU_CORTEX_M
 	const struct lpspi_config *config = dev->config;
 	NVIC_ClearPendingIRQ(config->irqn);
 #endif
 
 	if (!(ctx->config->operation & SPI_HOLD_ON_CS)) {
-		base->TCR &= ~(LPSPI_TCR_CONT_MASK | LPSPI_TCR_CONTC_MASK);
+		base->TCR = lpspi_read_tcr(base) & ~(LPSPI_TCR_CONT_MASK | LPSPI_TCR_CONTC_MASK);
 		/* don't need to wait for TCR since we are at end of xfer + in IRQ context */
 	}
 	spi_context_cs_control(ctx, false);
-	spi_context_release(&data->ctx, 0);
+
+	/* Last, as the caller may start the next transfer as soon as it is woken */
+	spi_context_complete(ctx, dev, 0);
 }
 
 static void lpspi_isr(const struct device *dev)
@@ -279,7 +279,7 @@ static void lpspi_isr(const struct device *dev)
 		 * in order to get last bit clocked out on bus. So all we need to do is touch the
 		 * TCR by writing to fifo through TCR register and wait for final RX interrupt.
 		 */
-		base->TCR = base->TCR;
+		base->TCR = lpspi_read_tcr(base);
 		return;
 	}
 
@@ -326,10 +326,10 @@ static void lpspi_controller_setup_native_cs(const struct device *dev,
 	 * to also set CONTC in order to continue the previous command to keep CS
 	 * asserted.
 	 */
-	if (spi_cfg->operation & SPI_HOLD_ON_CS || base->TCR & LPSPI_TCR_CONTC_MASK) {
-		base->TCR |= LPSPI_TCR_CONTC_MASK | LPSPI_TCR_CONT_MASK;
+	if (spi_cfg->operation & SPI_HOLD_ON_CS || lpspi_read_tcr(base) & LPSPI_TCR_CONTC_MASK) {
+		base->TCR = lpspi_read_tcr(base) | LPSPI_TCR_CONTC_MASK | LPSPI_TCR_CONT_MASK;
 	} else {
-		base->TCR |= LPSPI_TCR_CONT_MASK;
+		base->TCR = lpspi_read_tcr(base) | LPSPI_TCR_CONT_MASK;
 	}
 
 	/* tcr is written to tx fifo */
@@ -373,13 +373,14 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 		return -EINVAL;
 	}
 
-	spi_context_buffers_setup(ctx, tx_bufs, rx_bufs, lpspi_data->word_size_bytes);
 	lpspi_data->lpspi_op_mode = op_mode;
 
 	ret = lpspi_configure(dev, spi_cfg);
 	if (ret) {
 		goto error;
 	}
+
+	spi_context_buffers_setup(ctx, tx_bufs, rx_bufs, lpspi_data->word_size_bytes);
 
 	base->CR |= LPSPI_CR_RRF_MASK;
 	base->IER = 0;
@@ -410,7 +411,7 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 		base->CFGR1 |= LPSPI_CFGR1_AUTOPCS_MASK;
 	}
 
-	base->CR |= LPSPI_CR_MEN_MASK;
+	lpspi_enable(base, true);
 
 	if (op_mode == SPI_OP_MODE_CONTROLLER) {
 		lpspi_controller_setup_native_cs(dev, spi_cfg);
@@ -422,11 +423,17 @@ static int transceive(const struct device *dev, const struct spi_config *spi_cfg
 	base->IER |= LPSPI_IER_TDIE_MASK | LPSPI_IER_RDIE_MASK;
 
 	ret = spi_context_wait_for_completion(ctx);
-	if (ret >= 0) {
+	/* spi_context_complete() releases the lock of an asynchronous transfer, and
+	 * by now ctx may already belong to the next caller.
+	 */
+	if (asynchronous && ret >= 0) {
 		return ret;
 	}
 
 error:
+	/* Not from the ISR: the next caller could then take this caller's
+	 * completion from the shared semaphore.
+	 */
 	spi_context_release(ctx, ret);
 	return ret;
 }

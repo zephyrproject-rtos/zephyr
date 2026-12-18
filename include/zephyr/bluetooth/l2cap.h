@@ -15,7 +15,7 @@
  * @brief L2CAP
  * @defgroup bt_l2cap L2CAP
  * @since 1.0
- * @version 1.0.0
+ * @version 1.1.2
  * @ingroup bluetooth
  * @{
  */
@@ -304,6 +304,8 @@ struct bt_l2cap_le_chan {
 
 	struct k_work			rx_work;
 	struct k_fifo			rx_queue;
+	/* Calls bt_l2cap_chan_ops.status on behalf of the TX processor */
+	struct k_work			status_work;
 
 	bt_l2cap_chan_state_t		state;
 	/** Remote PSM to be connected */
@@ -313,6 +315,14 @@ struct bt_l2cap_le_chan {
 	/** Opcode of the pending request. Used to match responses with requests. */
 	uint8_t                         pending_req;
 	bt_security_t			required_sec_level;
+
+	/** @cond INTERNAL_HIDDEN */
+	/* Server that accepted this channel, NULL when the channel was
+	 * initiated locally. Keeps a reference to that server for as long as
+	 * the channel lives.
+	 */
+	struct bt_l2cap_server		*_server;
+	/** @endcond */
 
 	/* Response Timeout eXpired (RTX) timer */
 	struct k_work_delayable		rtx_work;
@@ -521,8 +531,8 @@ struct bt_l2cap_br_chan {
 	struct bt_l2cap_br_endpoint     rx;
 	/** Channel Transmission Endpoint */
 	struct bt_l2cap_br_endpoint     tx;
-	/* For internal use only */
-	atomic_t                        flags[1];
+	/** Channel flags, for internal use only */
+	ATOMIC_DEFINE(flags, 64);
 
 	bt_l2cap_chan_state_t           state;
 	/** Remote PSM to be connected */
@@ -530,10 +540,32 @@ struct bt_l2cap_br_chan {
 	/** Helps match request context during CoC */
 	uint8_t                         ident;
 	bt_security_t                   required_sec_level;
+	/** Send the PDUs automatically flushable, set before connecting. The
+	 *  configuration announces @kconfig{CONFIG_BT_L2CAP_TX_FLUSH_TO} as flush
+	 *  timeout, and once the peer accepted it the Automatic Flush Timeout of
+	 *  the ACL link is set to it, so that the Controller discards the PDUs it
+	 *  could not deliver in time. A peer that proposes another flush timeout
+	 *  gets it, 0xffff for none. The Automatic Flush Timeout applies to the
+	 *  whole link and is set once, by the first flushable channel of the
+	 *  link. A later flushable channel announces that value, and is not
+	 *  flushed if it ends up with another one. The PDUs of the other channels
+	 *  stay non-flushable.
+	 *  Ignored if @kconfig{CONFIG_BT_L2CAP_TX_FLUSH_TO} is 0, if the channel
+	 *  is not in Basic mode, or if the Controller does not support the
+	 *  Non-flushable Packet Boundary Flag.
+	 */
+	bool                            flushable;
 
 	/* Response Timeout eXpired (RTX) timer */
 	struct k_work_delayable	        rtx_work;
 	struct k_work_sync              rtx_sync;
+
+	/** @cond INTERNAL_HIDDEN */
+
+	/** Retry worker for deferred signaling operations */
+	struct k_work_delayable         retry_work;
+
+	/** @endcond */
 
 	/** @internal To be used with @ref bt_conn.upper_data_ready */
 	sys_snode_t                     _pdu_ready;
@@ -541,6 +573,8 @@ struct bt_l2cap_br_chan {
 	atomic_t                        _pdu_ready_lock;
 	/** @internal List of net bufs not yet sent to lower layer */
 	sys_slist_t                     _pdu_tx_queue;
+	/** @internal Flush Timeout option in milliseconds, 0 for none, 0xffff if not flushed */
+	uint16_t                        _flush_timeout;
 
 #if defined(CONFIG_BT_L2CAP_RET_FC) || defined(__DOXYGEN__)
 	/** @internal Holds the remaining length of current sending buffer */
@@ -872,6 +906,22 @@ struct bt_l2cap_server {
 	int (*accept)(struct bt_conn *conn, struct bt_l2cap_server *server,
 		      struct bt_l2cap_chan **chan);
 
+	/** @brief A link encrypted with a Transient Application Key meets @ref sec_level.
+	 *
+	 *  This does not tell which application supplied the key: a server that has
+	 *  to can check the connection in its accept() callback.
+	 */
+	bool			tak;
+
+	/** @cond INTERNAL_HIDDEN */
+#if defined(CONFIG_BT_L2CAP_DYNAMIC_CHANNEL)
+	/* References held on this server: one while a connection request for
+	 * it is being handled, and one per channel it accepted.
+	 */
+	atomic_t _refs;
+#endif /* CONFIG_BT_L2CAP_DYNAMIC_CHANNEL */
+	/** @endcond */
+
 	sys_snode_t node;
 };
 
@@ -890,11 +940,33 @@ struct bt_l2cap_server {
  *  a GATT service, and that's how L2CAP clients discover how to connect to
  *  the server.
  *
+ *  Registering a server that is already registered fails with @c -EALREADY.
+ *
  *  @param server Server structure.
  *
  *  @return 0 in case of success or negative value in case of error.
  */
 int bt_l2cap_server_register(struct bt_l2cap_server *server);
+
+/** @brief Unregister L2CAP server.
+ *
+ *  Unregister the L2CAP server for a PSM, making the PSM available for
+ *  registration again.
+ *
+ *  @note The call does not wait for the server to become idle: while a
+ *  connection request for this server is being handled, or channels it has
+ *  accepted are still connected, it fails with @c -EBUSY instead. This also
+ *  covers a call from the server's own callbacks.
+ *
+ *  @param server Server structure.
+ *
+ *  @retval 0 Success.
+ *  @retval -EINVAL @p server is NULL.
+ *  @retval -EBUSY A connection request for @p server is being handled, or
+ *                 channels it accepted are still connected.
+ *  @retval -ENOENT @p server was not registered.
+ */
+int bt_l2cap_server_unregister(struct bt_l2cap_server *server);
 
 /** @brief Register L2CAP server on BR/EDR oriented connection.
  *
@@ -941,6 +1013,7 @@ int bt_l2cap_br_server_unregister(struct bt_l2cap_server *server);
  *  @param psm Channel PSM to connect to.
  *
  *  @return 0 in case of success or negative value in case of error.
+ *  @retval -EINVAL @p conn is not an LE connection.
  */
 int bt_l2cap_ecred_chan_connect(struct bt_conn *conn,
 				struct bt_l2cap_chan **chans, uint16_t psm);
@@ -1017,6 +1090,11 @@ int bt_l2cap_ecred_chan_reconfigure_explicit(struct bt_l2cap_chan **chans, size_
  *  the location (address) of bt_l2cap_chan type object which is a member
  *  of both transport dedicated objects.
  *
+ *  @note For BR/EDR connections, this function does not wait for a signaling buffer. If signaling
+ *  buffers are temporarily unavailable, the connection request will be retried asynchronously.
+ *  The return value 0 indicates that the connection process has been successfully initiated, not
+ *  that the connection request PDU has been sent.
+ *
  *  @warning It is the responsibility of the caller to zero out the
  *  parent of the chan object.
  *
@@ -1025,6 +1103,7 @@ int bt_l2cap_ecred_chan_reconfigure_explicit(struct bt_l2cap_chan **chans, size_
  *  @param psm Channel PSM to connect to.
  *
  *  @return 0 in case of success or negative value in case of error.
+ *  @retval -EINVAL @p conn is neither a BR/EDR nor an LE connection.
  */
 int bt_l2cap_chan_connect(struct bt_conn *conn, struct bt_l2cap_chan *chan,
 			  uint16_t psm);
@@ -1036,9 +1115,20 @@ int bt_l2cap_chan_connect(struct bt_conn *conn, struct bt_l2cap_chan *chan,
  *  Regarding to input parameter, to get details see reference description
  *  to bt_l2cap_chan_connect() API above.
  *
+ *  @note This function does not wait for a signaling buffer. If signaling buffers are
+ *  temporarily unavailable, the disconnection request will be retried asynchronously, except in
+ *  the case of ``-ENOMEM`` below. The return value 0 indicates that the disconnection process has
+ *  been successfully initiated, not that the disconnection request PDU has been sent.
+ *
  *  @param chan Channel object.
  *
- *  @return 0 in case of success or negative value in case of error.
+ *  @retval 0 Disconnection initiated.
+ *  @retval -ENOTCONN The channel has no connection.
+ *  @retval -EALREADY A BR/EDR channel is already being disconnected.
+ *  @retval -ENOMEM No buffer for the request of an LE channel that is not connected or that waits
+ *                  for the response to a request of its own. The channel is left as it is: a
+ *                  disconnection in progress continues, and otherwise the call can be repeated
+ *                  once the pending request has completed.
  */
 int bt_l2cap_chan_disconnect(struct bt_l2cap_chan *chan);
 

@@ -12,19 +12,25 @@ LOG_MODULE_REGISTER(ll_sys_if_adapt);
 
 #include <ll_sys.h>
 #include <ll_intf_cmn.h>
-#if defined(CONFIG_BT_STM32WBA_USE_TEMP_BASED_CALIB)
+#if defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB)
 #include <zephyr/drivers/sensor.h>
-#endif /* defined(CONFIG_BT_STM32WBA_USE_TEMP_BASED_CALIB) */
+#endif /* defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB) */
 #if defined(CONFIG_BT_STM32WBA)
 extern struct k_mutex ble_ctrl_stack_mutex;
 #endif /* CONFIG_BT_STM32WBA */
 extern struct k_work_q ll_work_q;
 struct k_work ll_sys_work;
 
-#if defined(CONFIG_BT_STM32WBA_USE_TEMP_BASED_CALIB)
+#if defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB)
 static const struct device *dev_temp_sensor = DEVICE_DT_GET(DT_ALIAS(die_temp0));
 static struct k_work temp_calibration_work;
-#endif /* defined(CONFIG_BT_STM32WBA_USE_TEMP_BASED_CALIB) */
+#endif /* defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB) */
+
+void ll_sys_bg_process_deinit(void);
+
+#if defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB)
+static void ll_sys_bg_temperature_measurement_deinit(void);
+#endif /* defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB) */
 
 static void ll_sys_bg_process_handler(struct k_work *work)
 {
@@ -52,7 +58,20 @@ void ll_sys_bg_process_init(void)
 	k_work_init(&ll_sys_work, &ll_sys_bg_process_handler);
 }
 
- #if defined(CONFIG_BT_STM32WBA_USE_TEMP_BASED_CALIB)
+/**
+ * @brief  Link Layer background process de-initialization
+ * @param  None
+ * @retval None
+ */
+void ll_sys_bg_process_deinit(void)
+{
+	/* no background process de-initialization required */
+#if defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB)
+	ll_sys_bg_temperature_measurement_deinit();
+#endif /* defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB) */
+}
+
+#if defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB)
 
 /**
  * @brief  Link Layer temperature calibration function
@@ -108,6 +127,16 @@ void ll_sys_bg_temperature_measurement_init(void)
 }
 
 /**
+ * @brief  Link Layer temperature request background process de-initialization
+ * @param  None
+ * @retval None
+ */
+void ll_sys_bg_temperature_measurement_deinit(void)
+{
+	/* no temperature measurement background process de-initialization required */
+}
+
+/**
  * @brief  Request background task processing for temperature measurement
  * @param  None
  * @retval None
@@ -124,4 +153,4 @@ void ll_sys_bg_temperature_measurement(void)
 	}
 }
 
-#endif /* defined(CONFIG_BT_STM32WBA_USE_TEMP_BASED_CALIB) */
+#endif /* defined(CONFIG_SOC_SERIES_STM32WBAX_LL_USE_TEMP_BASED_RADIO_CALIB) */

@@ -94,6 +94,8 @@ static void i2c_atciic100_default_control(const struct device *dev)
 static int i2c_atciic100_configure(const struct device *dev,
 		uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_atciic100_dev_data_t *dev_data = dev->data;
 	uint32_t reg = 0;
 	int ret = 0;
@@ -150,6 +152,8 @@ unlock:
 static int i2c_atciic100_transfer(const struct device *dev,
 	struct i2c_msg *msgs, uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_atciic100_dev_data_t *dev_data = dev->data;
 	int ret = 0;
 	int count = 0;
@@ -653,6 +657,8 @@ static void andes_i2c_target_event(const struct device *dev,
 static int i2c_atciic100_target_register(const struct device *dev,
 	struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_atciic100_dev_data_t *dev_data = dev->data;
 	uint16_t reg_addr = 0;
 	uint32_t reg;
@@ -677,6 +683,8 @@ static int i2c_atciic100_target_register(const struct device *dev,
 static int i2c_atciic100_target_unregister(const struct device *dev,
 	struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t reg;
 
 	/* Disable all I2C interrupts */
@@ -747,6 +755,8 @@ static DEVICE_API(i2c, i2c_atciic100_driver) = {
 
 static int i2c_atciic100_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_atciic100_config *dev_cfg = dev->config;
 
 	/* Disable all interrupts. */

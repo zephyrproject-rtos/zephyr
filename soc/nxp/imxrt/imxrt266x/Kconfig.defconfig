@@ -7,6 +7,9 @@ if SOC_SERIES_IMXRT266X
 config GPIO
 	default y
 
+config I2S_HAS_PLL_SETTING
+	default n
+
 endif # SOC_SERIES_IMXRT266X
 
 # Scoped to the core, not the die: NVIC vector count, this core's L1, the
@@ -48,5 +51,12 @@ config SYS_CLOCK_HW_CYCLES_PER_SEC
 	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency) \
 		if CORTEX_M_SYSTICK && \
 		!$(dt_nodelabel_bool_prop,systick,external-clock-source)
+
+# J-Link's RTT control block search covers the on-chip SRAM, not the TCMs or
+# the XSPI PSRAM that RAM starts at, so place the block where the board's
+# rtt-custom-section alias points.
+choice SEGGER_RTT_SECTION
+	default SEGGER_RTT_SECTION_CUSTOM_DTS_REGION if $(dt_alias_enabled,rtt-custom-section)
+endchoice
 
 endif # SOC_SERIES_IMXRT266X_CM85

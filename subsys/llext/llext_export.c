@@ -154,4 +154,43 @@ EXPORT_SYMBOL(__ac_pop_none);
 EXPORT_SYMBOL(__ac_pop_nonev);
 #endif
 
-#include <zephyr/syscall_exports_llext.c>
+#ifdef CONFIG_HEXAGON
+/* Callee-saved register spill helpers from compiler-rt, used by clang at -Os */
+extern void __save_r16_through_r17(void);
+extern void __restore_r16_through_r17_and_deallocframe(void);
+extern void __restore_r16_through_r17_and_deallocframe_before_tailcall(void);
+extern void __save_r16_through_r19(void);
+extern void __restore_r16_through_r19_and_deallocframe(void);
+extern void __restore_r16_through_r19_and_deallocframe_before_tailcall(void);
+extern void __save_r16_through_r21(void);
+extern void __restore_r16_through_r21_and_deallocframe(void);
+extern void __restore_r16_through_r21_and_deallocframe_before_tailcall(void);
+extern void __save_r16_through_r23(void);
+extern void __restore_r16_through_r23_and_deallocframe(void);
+extern void __restore_r16_through_r23_and_deallocframe_before_tailcall(void);
+extern void __save_r16_through_r25(void);
+extern void __restore_r16_through_r25_and_deallocframe(void);
+extern void __restore_r16_through_r25_and_deallocframe_before_tailcall(void);
+extern void __save_r16_through_r27(void);
+extern void __restore_r16_through_r27_and_deallocframe(void);
+extern void __restore_r16_through_r27_and_deallocframe_before_tailcall(void);
+
+EXPORT_SYMBOL(__save_r16_through_r17);
+EXPORT_SYMBOL(__restore_r16_through_r17_and_deallocframe);
+EXPORT_SYMBOL(__restore_r16_through_r17_and_deallocframe_before_tailcall);
+EXPORT_SYMBOL(__save_r16_through_r19);
+EXPORT_SYMBOL(__restore_r16_through_r19_and_deallocframe);
+EXPORT_SYMBOL(__restore_r16_through_r19_and_deallocframe_before_tailcall);
+EXPORT_SYMBOL(__save_r16_through_r21);
+EXPORT_SYMBOL(__restore_r16_through_r21_and_deallocframe);
+EXPORT_SYMBOL(__restore_r16_through_r21_and_deallocframe_before_tailcall);
+EXPORT_SYMBOL(__save_r16_through_r23);
+EXPORT_SYMBOL(__restore_r16_through_r23_and_deallocframe);
+EXPORT_SYMBOL(__restore_r16_through_r23_and_deallocframe_before_tailcall);
+EXPORT_SYMBOL(__save_r16_through_r25);
+EXPORT_SYMBOL(__restore_r16_through_r25_and_deallocframe);
+EXPORT_SYMBOL(__restore_r16_through_r25_and_deallocframe_before_tailcall);
+EXPORT_SYMBOL(__save_r16_through_r27);
+EXPORT_SYMBOL(__restore_r16_through_r27_and_deallocframe);
+EXPORT_SYMBOL(__restore_r16_through_r27_and_deallocframe_before_tailcall);
+#endif /* CONFIG_HEXAGON */

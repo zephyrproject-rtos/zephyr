@@ -6,6 +6,7 @@
 
 #include <zephyr/ztest.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/devicetree/counter-alarm.h>
 #include <zephyr/devicetree/counter-capture.h>
 #include <zephyr/devicetree/nvmem.h>
 #include <zephyr/device.h>
@@ -14,25 +15,26 @@
 
 #include <stdlib.h>
 
-#define TEST_CHILDREN	DT_PATH(test, test_children)
-#define TEST_DEADBEEF	DT_PATH(test, gpio_deadbeef)
-#define TEST_ABCD1234	DT_PATH(test, gpio_abcd1234)
-#define TEST_ALIAS	DT_ALIAS(test_alias)
-#define TEST_NODELABEL	DT_NODELABEL(test_nodelabel)
-#define TEST_INST	DT_INST(0, vnd_gpio_device)
-#define TEST_ARRAYS	DT_NODELABEL(test_arrays)
-#define TEST_PH		DT_NODELABEL(test_phandles)
-#define TEST_INTC	DT_NODELABEL(test_intc)
-#define TEST_INTC2	DT_NODELABEL(test_intc2)
-#define TEST_IRQ	DT_NODELABEL(test_irq)
-#define TEST_IRQ_EXT	DT_NODELABEL(test_irq_extended)
-#define TEST_TEMP	DT_NODELABEL(test_temp_sensor)
-#define TEST_DAC	DT_NODELABEL(test_dac_outputs)
-#define TEST_REG	DT_NODELABEL(test_reg)
-#define TEST_VENDOR	DT_NODELABEL(test_vendor)
-#define TEST_MODEL	DT_NODELABEL(test_vendor)
-#define TEST_ENUM_0	DT_NODELABEL(test_enum_0)
-#define TEST_64BIT	DT_NODELABEL(test_reg_64)
+#define TEST_CHILDREN   DT_PATH(test, test_children)
+#define TEST_DEADBEEF   DT_PATH(test, gpio_deadbeef)
+#define TEST_ABCD1234   DT_PATH(test, gpio_abcd1234)
+#define TEST_ALIAS      DT_ALIAS(test_alias)
+#define TEST_NODELABEL  DT_NODELABEL(test_nodelabel)
+#define TEST_INST       DT_INST(0, vnd_gpio_device)
+#define TEST_ARRAYS     DT_NODELABEL(test_arrays)
+#define TEST_VAR_UINT64 DT_NODELABEL(test_var_uint64)
+#define TEST_PH         DT_NODELABEL(test_phandles)
+#define TEST_INTC       DT_NODELABEL(test_intc)
+#define TEST_INTC2      DT_NODELABEL(test_intc2)
+#define TEST_IRQ        DT_NODELABEL(test_irq)
+#define TEST_IRQ_EXT    DT_NODELABEL(test_irq_extended)
+#define TEST_TEMP       DT_NODELABEL(test_temp_sensor)
+#define TEST_DAC        DT_NODELABEL(test_dac_outputs)
+#define TEST_REG        DT_NODELABEL(test_reg)
+#define TEST_VENDOR     DT_NODELABEL(test_vendor)
+#define TEST_MODEL      DT_NODELABEL(test_vendor)
+#define TEST_ENUM_0     DT_NODELABEL(test_enum_0)
+#define TEST_64BIT      DT_NODELABEL(test_reg_64)
 
 #define TEST_I2C DT_NODELABEL(test_i2c)
 #define TEST_I2C_DEV DT_PATH(test, i2c_11112222, test_i2c_dev_10)
@@ -1063,6 +1065,26 @@ ZTEST(devicetree_api, test_irq)
 	zassert_true(DT_IRQ_HAS_CELL(TEST_IRQ, priority), "");
 	zassert_false(DT_IRQ_HAS_CELL(TEST_IRQ, foo), "");
 
+	/* DT_IRQ_HAS_CELL_AT_NAME */
+	zassert_true(DT_IRQ_HAS_CELL_AT_NAME(TEST_IRQ, err, irq), "");
+	zassert_true(DT_IRQ_HAS_CELL_AT_NAME(TEST_IRQ, done, priority), "");
+	zassert_false(DT_IRQ_HAS_CELL_AT_NAME(TEST_IRQ, err, foo), "");
+	zassert_false(DT_IRQ_HAS_CELL_AT_NAME(TEST_IRQ, alpha, irq), "");
+
+	/* DT_IRQ_BY_IDX_OR */
+	zassert_equal(DT_IRQ_BY_IDX_OR(TEST_IRQ, 1, priority, -1), 5, "");
+	zassert_equal(DT_IRQ_BY_IDX_OR(TEST_IRQ, 1, foo, -1), -1, "");
+	zassert_equal(DT_IRQ_BY_IDX_OR(TEST_IRQ, 3, irq, -1), -1, "");
+
+	/* DT_IRQ_BY_NAME_OR */
+	zassert_equal(DT_IRQ_BY_NAME_OR(TEST_IRQ, stat, priority, -1), 5, "");
+	zassert_equal(DT_IRQ_BY_NAME_OR(TEST_IRQ, stat, foo, -1), -1, "");
+	zassert_equal(DT_IRQ_BY_NAME_OR(TEST_IRQ, alpha, irq, -1), -1, "");
+
+	/* DT_IRQ_OR */
+	zassert_equal(DT_IRQ_OR(TEST_IRQ, priority, -1), 3, "");
+	zassert_equal(DT_IRQ_OR(TEST_IRQ, foo, -1), -1, "");
+
 	/* DT_IRQ_HAS_NAME */
 	zassert_true(DT_IRQ_HAS_NAME(TEST_IRQ, err), "");
 	zassert_true(DT_IRQ_HAS_NAME(TEST_IRQ, stat), "");
@@ -1143,6 +1165,22 @@ ZTEST(devicetree_api, test_irq)
 	/* DT_INST_IRQ */
 	zassert_equal(DT_INST_IRQ(0, irq), 30, "");
 	zassert_equal(DT_INST_IRQ(0, priority), 3, "");
+
+	/* DT_INST_IRQ_HAS_CELL_AT_NAME */
+	zassert_true(DT_INST_IRQ_HAS_CELL_AT_NAME(0, stat, priority), "");
+	zassert_false(DT_INST_IRQ_HAS_CELL_AT_NAME(0, stat, foo), "");
+
+	/* DT_INST_IRQ_BY_IDX_OR */
+	zassert_equal(DT_INST_IRQ_BY_IDX_OR(0, 2, priority, -1), 7, "");
+	zassert_equal(DT_INST_IRQ_BY_IDX_OR(0, 2, foo, -1), -1, "");
+
+	/* DT_INST_IRQ_BY_NAME_OR */
+	zassert_equal(DT_INST_IRQ_BY_NAME_OR(0, done, priority, -1), 7, "");
+	zassert_equal(DT_INST_IRQ_BY_NAME_OR(0, done, foo, -1), -1, "");
+
+	/* DT_INST_IRQ_OR */
+	zassert_equal(DT_INST_IRQ_OR(0, priority, -1), 3, "");
+	zassert_equal(DT_INST_IRQ_OR(0, foo, -1), -1, "");
 
 	/* DT_INST_IRQN */
 #ifndef CONFIG_MULTI_LEVEL_INTERRUPTS
@@ -1915,6 +1953,82 @@ ZTEST(devicetree_api, test_pwms)
 
 #undef DT_DRV_COMPAT
 #define DT_DRV_COMPAT vnd_phandle_holder
+ZTEST(devicetree_api, test_counter_alarms)
+{
+	/* DT_COUNTER_ALARMS_CTLR_BY_IDX */
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR_BY_IDX(TEST_PH, counter_alarms, 0),
+				  TEST_COUNTER_CTLR_1));
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR_BY_IDX(TEST_PH, counter_alarms, 1),
+				  TEST_COUNTER_CTLR_2));
+
+	/* DT_COUNTER_ALARMS_CTLR_BY_NAME */
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR_BY_NAME(TEST_PH, counter_alarms, alpha),
+				  TEST_COUNTER_CTLR_1));
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR_BY_NAME(TEST_PH, counter_alarms, beta),
+				  TEST_COUNTER_CTLR_2));
+
+	/* DT_COUNTER_ALARMS_CTLR */
+	zexpect_true(DT_SAME_NODE(DT_COUNTER_ALARMS_CTLR(TEST_PH, counter_alarms),
+				  TEST_COUNTER_CTLR_1));
+
+	/* DT_COUNTER_ALARMS_CELL_BY_IDX */
+	zexpect_equal(DT_COUNTER_ALARMS_CELL_BY_IDX(TEST_PH, counter_alarms, 1, channel), 3);
+
+	/* DT_COUNTER_ALARMS_CELL_BY_NAME */
+	zexpect_equal(DT_COUNTER_ALARMS_CELL_BY_NAME(TEST_PH, counter_alarms, alpha, channel), 1);
+
+	/* DT_COUNTER_ALARMS_CELL */
+	zexpect_equal(DT_COUNTER_ALARMS_CELL(TEST_PH, counter_alarms, channel), 1);
+
+	/* DT_COUNTER_ALARMS_CHANNEL_BY_IDX */
+	zexpect_equal(DT_COUNTER_ALARMS_CHANNEL_BY_IDX(TEST_PH, counter_alarms, 1), 3);
+
+	/* DT_COUNTER_ALARMS_CHANNEL_BY_NAME */
+	zexpect_equal(DT_COUNTER_ALARMS_CHANNEL_BY_NAME(TEST_PH, counter_alarms, beta), 3);
+
+	/* DT_COUNTER_ALARMS_CHANNEL */
+	zexpect_equal(DT_COUNTER_ALARMS_CHANNEL(TEST_PH, counter_alarms), 1);
+
+	/* DT_INST */
+	zassert_equal(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT), 1);
+
+	/* DT_INST_COUNTER_ALARMS_CTLR_BY_IDX */
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR_BY_IDX(0, counter_alarms, 0),
+				  TEST_COUNTER_CTLR_1));
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR_BY_IDX(0, counter_alarms, 1),
+				  TEST_COUNTER_CTLR_2));
+
+	/* DT_INST_COUNTER_ALARMS_CTLR_BY_NAME */
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR_BY_NAME(0, counter_alarms, alpha),
+				  TEST_COUNTER_CTLR_1));
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR_BY_NAME(0, counter_alarms, beta),
+				  TEST_COUNTER_CTLR_2));
+
+	/* DT_INST_COUNTER_ALARMS_CTLR */
+	zexpect_true(DT_SAME_NODE(DT_INST_COUNTER_ALARMS_CTLR(0, counter_alarms),
+				  TEST_COUNTER_CTLR_1));
+
+	/* DT_INST_COUNTER_ALARMS_CELL_BY_IDX */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CELL_BY_IDX(0, counter_alarms, 1, channel), 3);
+
+	/* DT_INST_COUNTER_ALARMS_CELL_BY_NAME */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CELL_BY_NAME(0, counter_alarms, beta, channel), 3);
+
+	/* DT_INST_COUNTER_ALARMS_CELL */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CELL(0, counter_alarms, channel), 1);
+
+	/* DT_INST_COUNTER_ALARMS_CHANNEL_BY_IDX */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CHANNEL_BY_IDX(0, counter_alarms, 1), 3);
+
+	/* DT_INST_COUNTER_ALARMS_CHANNEL_BY_NAME */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CHANNEL_BY_NAME(0, counter_alarms, alpha), 1);
+
+	/* DT_INST_COUNTER_ALARMS_CHANNEL */
+	zexpect_equal(DT_INST_COUNTER_ALARMS_CHANNEL(0, counter_alarms), 1);
+}
+
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT vnd_phandle_holder
 ZTEST(devicetree_api, test_counter_captures)
 {
 	/* DT_COUNTER_CAPTURES_CTLR_BY_IDX */
@@ -2172,6 +2286,52 @@ ZTEST(devicetree_api, test_arrays)
 	zassert_true(!strcmp(DT_PROP_BY_IDX(TEST_ARRAYS, c, 1), c[1]), "");
 
 	zassert_equal(DT_PROP_LEN(TEST_ARRAYS, c), 2, "");
+}
+
+/*
+ * Compile-time check: var-uint64 is a scalar type so gen_defines.py must NOT
+ * emit a _LEN macro for it. If it did, the DT_PROP_LEN_OR expansion below
+ * would reference an undefined identifier and this file would fail to compile.
+ * The fact that this translation unit compiles is the proof.
+ *
+ * We use the absent property (val_with_or has no _EXISTS) so DT_PROP_LEN_OR
+ * safely returns the fallback without touching _LEN.
+ */
+BUILD_ASSERT(DT_PROP_LEN_OR(TEST_VAR_UINT64, val_with_or, 0) == 0,
+	     "absent var-uint64 property must have no _LEN macro");
+
+ZTEST(devicetree_api, test_var_uint64_prop)
+{
+	/*
+	 * 1-cell value: DT_PROP must return a plain scalar integer,
+	 * not a brace-initializer list.
+	 */
+	zassert_equal(DT_PROP(TEST_VAR_UINT64, val_32), 100000000, "");
+
+	/*
+	 * 2-cell value <1 0>: assembled as (1 << 32) | 0 = 4294967296.
+	 * Cast to uint64_t to avoid truncation on 32-bit hosts.
+	 */
+	zassert_equal((uint64_t)DT_PROP(TEST_VAR_UINT64, val_64), (uint64_t)UINT64_C(4294967296),
+		      "");
+
+	/* DT_PROP_OR: property present - must return the property value */
+	zassert_equal(DT_PROP_OR(TEST_VAR_UINT64, val_32, 0), 100000000, "");
+
+	/* DT_PROP_OR: property absent - must return the fallback */
+	zassert_equal(DT_PROP_OR(TEST_VAR_UINT64, val_with_or, 999), 999, "");
+
+	/* DT_NODE_HAS_PROP: present property must return 1 */
+	zassert_equal(DT_NODE_HAS_PROP(TEST_VAR_UINT64, val_32), 1, "");
+
+	/* DT_NODE_HAS_PROP: absent property must return 0 */
+	zassert_equal(DT_NODE_HAS_PROP(TEST_VAR_UINT64, val_with_or), 0, "");
+
+	/*
+	 * default: in binding is used when property is absent from DTS.
+	 * val-with-default has default: 42 and is not set in the overlay.
+	 */
+	zassert_equal(DT_PROP(TEST_VAR_UINT64, val_with_default), 42, "");
 }
 
 ZTEST(devicetree_api, test_foreach)
@@ -5095,6 +5255,25 @@ ZTEST(devicetree_api, test_device_class)
 	DT_FOREACH_CLASS_STATUS_OKAY_VARGS(vnd_class_b, ADD_ARG_CLASS_OKAY, 2)
 	zassert_equal(count, 4);
 #undef ADD_ARG_CLASS_OKAY
+}
+
+ZTEST(devicetree_api, test_device_class_declared)
+{
+#define CLASS_NAME(cls, ...) STRINGIFY(cls),
+	static const char *const classes[] = {DT_FOREACH_CLASS_VARGS_HELPER(CLASS_NAME, 0)};
+#undef CLASS_NAME
+	bool has_class_a = false;
+	bool has_service = false;
+
+	for (size_t i = 0; i < ARRAY_SIZE(classes); i++) {
+		has_class_a = has_class_a || strcmp(classes[i], "vnd_class_a") == 0;
+		has_service = has_service || strcmp(classes[i], "vnd_service") == 0;
+		zassert_true(strcmp(classes[i], "vnd_no_such_class") != 0);
+	}
+
+	zassert_true(has_class_a);
+	/* Class declared in a base binding without a compatible */
+	zassert_true(has_service);
 }
 
 ZTEST(devicetree_api, test_device_class_kconfig)

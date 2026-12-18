@@ -268,6 +268,9 @@ static int sdio_read_cccr(struct sd_card *card)
 	if (data & SDIO_CCCR_CAPS_SMB) {
 		card->cccr_flags |= SDIO_SUPPORT_MULTIBLOCK;
 	}
+	if (data & SDIO_CCCR_CAPS_LSC) {
+		card->cccr_flags |= SDIO_LOW_SPEED_CARD;
+	}
 	if (cccr_ver >= SDIO_CCCR_CCCR_REV_2_00) {
 		/* Read high speed properties */
 		ret = sdio_io_rw_direct(card, SDIO_IO_READ, SDIO_FUNC_NUM_0,
@@ -353,7 +356,7 @@ static int sdio_read_cis(struct sdio_func *func,
 			 uint32_t tuple_count)
 {
 	int ret;
-	char *data = func->card->card_buffer;
+	uint8_t *data = func->card->card_buffer;
 	uint32_t cis_ptr = 0, num = 0;
 	uint8_t tpl_code, tpl_link;
 	bool match_tpl = false;
@@ -469,15 +472,12 @@ static inline void sdio_select_bus_speed(struct sd_card *card)
 	if (card->host_props.host_caps.sdr104_support &&
 		(card->cccr_flags & SDIO_SUPPORT_SDR104)) {
 		card->card_speed = SD_TIMING_SDR104;
-		card->switch_caps.uhs_max_dtr = UHS_SDR104_MAX_DTR;
 	} else if (card->host_props.host_caps.ddr50_support &&
 		(card->cccr_flags & SDIO_SUPPORT_DDR50)) {
 		card->card_speed = SD_TIMING_DDR50;
-		card->switch_caps.uhs_max_dtr = UHS_DDR50_MAX_DTR;
 	} else if (card->host_props.host_caps.sdr50_support &&
 		(card->cccr_flags & SDIO_SUPPORT_SDR50)) {
 		card->card_speed = SD_TIMING_SDR50;
-		card->switch_caps.uhs_max_dtr = UHS_SDR50_MAX_DTR;
 	} else if (card->host_props.host_caps.high_spd_support &&
 		(card->cccr_flags & SDIO_SUPPORT_HS)) {
 		card->card_speed = SD_TIMING_HIGH_SPEED;
@@ -497,27 +497,27 @@ static int sdio_set_bus_speed(struct sd_card *card)
 	switch (card->card_speed) {
 	/* Set bus clock speed */
 	case SD_TIMING_SDR104:
-		bus_clock = MIN(card->host_props.f_max, card->switch_caps.uhs_max_dtr);
+		bus_clock = UHS_SDR104_MAX_DTR;
 		target_speed = SDIO_CCCR_SPEED_SDR104;
 		timing = SDHC_TIMING_SDR104;
 		break;
 	case SD_TIMING_DDR50:
-		bus_clock = MIN(card->host_props.f_max, card->switch_caps.uhs_max_dtr);
+		bus_clock = UHS_DDR50_MAX_DTR;
 		target_speed = SDIO_CCCR_SPEED_DDR50;
 		timing = SDHC_TIMING_DDR50;
 		break;
 	case SD_TIMING_SDR50:
-		bus_clock = MIN(card->host_props.f_max, card->switch_caps.uhs_max_dtr);
+		bus_clock = UHS_SDR50_MAX_DTR;
 		target_speed = SDIO_CCCR_SPEED_SDR50;
 		timing = SDHC_TIMING_SDR50;
 		break;
 	case SD_TIMING_HIGH_SPEED:
-		bus_clock = MIN(card->host_props.f_max, card->switch_caps.hs_max_dtr);
+		bus_clock = card->switch_caps.hs_max_dtr;
 		target_speed = SDIO_CCCR_SPEED_SDR25;
 		timing = SDHC_TIMING_HS;
 		break;
 	case SD_TIMING_DEFAULT:
-		bus_clock = MIN(card->host_props.f_max, MHZ(25));
+		bus_clock = MHZ(25);
 		target_speed = SDIO_CCCR_SPEED_SDR12;
 		timing = SDHC_TIMING_LEGACY;
 		break;
@@ -525,6 +525,7 @@ static int sdio_set_bus_speed(struct sd_card *card)
 		/* No need to change bus speed */
 		return 0;
 	}
+	bus_clock = MIN(card->host_props.f_max, bus_clock);
 	/* Read the bus speed register */
 	ret = sdio_io_rw_direct(card, SDIO_IO_READ, SDIO_FUNC_NUM_0,
 		SDIO_CCCR_SPEED, 0, &speed_reg);
@@ -666,10 +667,12 @@ int sdio_card_init(struct sd_card *card)
 		return ret;
 	}
 
-	/* If card and host support 4 bit bus, enable it */
-	if (IS_ENABLED(CONFIG_SDHC_SUPPORTS_NATIVE_MODE) &&
-		((card->cccr_flags & SDIO_SUPPORT_HS) ||
-		(card->cccr_flags & SDIO_SUPPORT_4BIT_LS_BUS))) {
+	/* Every full speed card supports the 4 bit bus, a low speed card only
+	 * when it reports 4BLS
+	 */
+	if (IS_ENABLED(CONFIG_SDHC_SUPPORTS_NATIVE_MODE) && card->host_props.bus_4_bit_support &&
+	    (!(card->cccr_flags & SDIO_LOW_SPEED_CARD) ||
+	     (card->cccr_flags & SDIO_SUPPORT_4BIT_LS_BUS))) {
 		/* Raise bus width to 4 bits */
 		ret = sdio_set_bus_width(card, SDHC_BUS_WIDTH4BIT);
 		if (ret) {

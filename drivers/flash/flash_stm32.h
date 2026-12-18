@@ -11,6 +11,7 @@
 
 #include <zephyr/drivers/flash.h>
 #include "stm32_hsem.h"
+#include <stm32_flash_shared.h>
 
 #if DT_NODE_HAS_PROP(DT_INST(0, st_stm32_flash_controller), clocks) || \
 	DT_NODE_HAS_PROP(DT_INST(0, st_stm32h7_flash_controller), clocks)
@@ -39,6 +40,11 @@ struct flash_stm32_priv {
 	/* Flash Write block size is extracted from device tree */
 	/* as flash node property 'write-block-size' */
 #endif
+
+/* Let's wait for double the max erase time to be sure that the operation is
+ * completed.
+ */
+#define STM32_FLASH_TIMEOUT (2 * DT_PROP(DT_INST(0, st_stm32_nv_flash), max_erase_time))
 
 #if defined(CONFIG_SOC_SERIES_STM32H5X)
 /* FLASH register names differ for this series */
@@ -74,11 +80,11 @@ struct flash_stm32_priv {
 					 *  secured or non-secured mode
 					 */
 #define FLASH_STM32_SR		SR
-#if defined(CONFIG_SOC_SERIES_STM32C5X)
+#if defined(CONFIG_SOC_SERIES_STM32C5X) || defined(CONFIG_SOC_SERIES_STM32G5X)
 #define FLASH_STM32_CCR		CCR
-#else /* CONFIG_SOC_SERIES_STM32C5X */
+#else /* CONFIG_SOC_SERIES_STM32C5X || CONFIG_SOC_SERIES_STM32G5X */
 #define FLASH_STM32_CCR		FLASH_STM32_SR
-#endif /* CONFIG_SOC_SERIES_STM32C5X */
+#endif /* CONFIG_SOC_SERIES_STM32C5X || CONFIG_SOC_SERIES_STM32G5X */
 #endif
 
 #define FLASH_STM32_PRIV(dev) ((struct flash_stm32_priv *)((dev)->data))
@@ -266,9 +272,9 @@ struct flash_stm32_priv {
 
 #endif /* !defined(CONFIG_SOC_SERIES_STM32G0X) */
 
-#if defined(CONFIG_SOC_SERIES_STM32C5X)
+#if defined(CONFIG_SOC_SERIES_STM32C5X) || defined(CONFIG_SOC_SERIES_STM32G5X)
 #define FLASH_STM32_SR_ERRORS	LL_FLASH_FLAG_ERRORS_ALL
-#else /* CONFIG_SOC_SERIES_STM32C5X */
+#else /* CONFIG_SOC_SERIES_STM32C5X || CONFIG_SOC_SERIES_STM32G5X */
 #define FLASH_STM32_SR_ERRORS  (FLASH_STM32_SR_OPERR |			\
 				FLASH_STM32_SR_PGERR |			\
 				FLASH_STM32_SR_PROGERR |		\
@@ -280,7 +286,7 @@ struct flash_stm32_priv {
 				FLASH_STM32_SR_FASTERR |		\
 				FLASH_STM32_SR_RDERR |			\
 				FLASH_STM32_SR_PGPERR)
-#endif /* CONFIG_SOC_SERIES_STM32C5X */
+#endif /* CONFIG_SOC_SERIES_STM32C5X || CONFIG_SOC_SERIES_STM32G5X */
 
 #define FLASH_STM32_RDP0 0xAA
 #define FLASH_STM32_RDP2 0xCC
@@ -356,28 +362,6 @@ int flash_stm32_block_erase_loop(const struct device *dev,
 int flash_stm32_wait_flash_idle(const struct device *dev);
 
 uint32_t flash_stm32_option_bytes_read(const struct device *dev);
-
-#if defined(CONFIG_OTP_STM32_NVM_PROGRAMMING_SUPPORT)
-/** @cond INTERNAL_HIDDEN */
-/*
- * Program half-words into an OTP area located in embedded NVM.
- *
- * Called by the STM32 NVM OTP driver (drivers/otp/otp_nvm_stm32.c). The default
- * implementation in flash_stm32.c returns -ENOSYS; series that support it
- * provide a strong definition in their flash driver (e.g. flash_stm32l5x.c for
- * STM32H5). The programming is serialized against regular flash operations
- * using the flash driver's own lock.
- *
- * @param dev      flash controller device (parent of the OTP node)
- * @param otp_base memory-mapped base address of the OTP area
- * @param offset   byte offset within the OTP area (half-word aligned)
- * @param data     source buffer
- * @param len      number of bytes to program (multiple of a half-word)
- */
-int flash_stm32_otp_program(const struct device *dev, uint8_t *otp_base, off_t offset,
-			    const void *data, size_t len);
-/** @endcond **/
-#endif /* CONFIG_OTP_STM32_NVM_PROGRAMMING_SUPPORT */
 
 int flash_stm32_option_bytes_write(const struct device *dev, uint32_t mask,
 				   uint32_t value);

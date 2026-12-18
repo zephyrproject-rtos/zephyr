@@ -483,6 +483,8 @@ ZTEST(mem_protect_domain, test_mem_domain_migration)
  * -# Try to add overlap_part to the memory domain. When adding the new
  *  partition to the memory domain the system will assert that new partition
  *  overlaps with the existing partition ro_part .
+ * -# Try to initialize a new memory domain with both overlapping partitions
+ *  in its partition array and check that the initialization is rejected too.
  *
  * Expected Test Result:
  * - Must happen an assertion error indicating that the new partition overlaps
@@ -498,14 +500,147 @@ ZTEST(mem_protect_domain, test_mem_domain_migration)
  * @ingroup kernel_memprotect_tests
  *
  * @see k_mem_domain_add_partition()
+ * @see k_mem_domain_init()
  */
 ZTEST(mem_protect_domain, test_mem_part_overlap)
 {
+	static struct k_mem_domain overlap_domain;
+	struct k_mem_partition *overlap_parts[] = { &ro_part, &overlap_part };
+
 	set_fault_valid(false);
 
 	zassert_not_equal(
 		k_mem_domain_add_partition(&test_domain, &overlap_part),
 		0, "should fail to add memory partition");
+
+	/* The partitions are checked before any architecture-specific
+	 * initialization, so the rejected init leaves nothing to
+	 * de-initialize.
+	 */
+	zassert_equal(
+		k_mem_domain_init(&overlap_domain, ARRAY_SIZE(overlap_parts),
+				  overlap_parts),
+		-EINVAL, "should fail to initialize with overlapping partitions");
+}
+
+/**
+ * @brief Test rejection of a writable and executable partition
+ *
+ * @details
+ * With write-XOR-execute enforcement enabled, a memory partition that is
+ * both writable and executable must not make it into a memory domain,
+ * whether it is added to an existing domain or included at
+ * initialization.
+ *
+ * Test steps:
+ * - Build a partition whose attribute allows both write and execute.
+ * - Try to add it to a freshly initialized, empty domain.
+ * - Try to initialize another domain containing it.
+ *
+ * Expected result:
+ * - Both calls reject the partition with -EINVAL.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @see k_mem_domain_add_partition()
+ * @see k_mem_domain_init()
+ */
+ZTEST(mem_protect_domain, test_mem_part_wx_rejected)
+{
+#if defined(CONFIG_EXECUTE_XOR_WRITE) && defined(K_MEM_PARTITION_P_RWX_U_RWX)
+	static volatile uint8_t __aligned(MEM_REGION_ALLOC) wx_buf[MEM_REGION_ALLOC];
+	static struct k_mem_domain wx_domain;
+	struct k_mem_partition wx_part = {
+		.start = (uintptr_t)wx_buf,
+		.size = sizeof(wx_buf),
+		.attr = K_MEM_PARTITION_P_RWX_U_RWX,
+	};
+	struct k_mem_partition *wx_parts[] = {&wx_part};
+
+	if (!(K_MEM_PARTITION_IS_WRITABLE(wx_part.attr) &&
+	      K_MEM_PARTITION_IS_EXECUTABLE(wx_part.attr))) {
+		/* The MPU attribute macros do not classify this attribute as
+		 * both writable and executable, so rejection does not apply.
+		 */
+		ztest_test_skip();
+	}
+
+	set_fault_valid(false);
+
+	/* Use an empty domain: test_domain is already at the partition limit
+	 * and would reject any partition with -ENOSPC.
+	 */
+	zassert_equal(k_mem_domain_init(&wx_domain, 0, NULL), 0,
+		      "failed to initialize an empty domain");
+
+	zassert_equal(k_mem_domain_add_partition(&wx_domain, &wx_part), -EINVAL,
+		      "writable and executable partition was accepted");
+
+	zassert_equal(k_mem_domain_init(&wx_domain, ARRAY_SIZE(wx_parts), wx_parts), -EINVAL,
+		      "domain init accepted a writable and executable partition");
+
+	if (IS_ENABLED(CONFIG_ARCH_MEM_DOMAIN_SUPPORTS_DEINIT)) {
+		/* Release the architecture state the successful empty
+		 * initialization allocated for the scratch domain.
+		 */
+		zassert_ok(k_mem_domain_deinit(&wx_domain),
+			   "failed to release the scratch domain");
+	}
+#else
+	ztest_test_skip();
+#endif
+}
+
+/**
+ * @brief Test overlap detection after a partition has been removed
+ *
+ * @details
+ * Removing a partition leaves an unused slot in the domain's partition
+ * array, so used slots can be located beyond num_partitions. The overlap
+ * check must still find them.
+ *
+ * Test steps:
+ * - Remove ro_part from the full domain. Unless ro_part occupied the last
+ *   slot, a used slot is now located at index num_partitions.
+ * - Try to add a partition overlapping the one in the last slot.
+ * - Add ro_part back.
+ *
+ * Expected result:
+ * - Adding the overlapping partition fails.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @see k_mem_domain_add_partition(), k_mem_domain_remove_partition()
+ */
+ZTEST(mem_protect_domain, test_mem_part_overlap_after_remove)
+{
+	int last = arch_mem_domain_max_partitions_get() - 1;
+	struct k_mem_partition overlap_last;
+	int ret;
+
+	set_fault_valid(false);
+
+	zassert_equal(
+		k_mem_domain_remove_partition(&test_domain, &ro_part),
+		0, "failed to remove memory partition");
+
+	overlap_last = test_domain.partitions[last];
+	if (overlap_last.size == 0U) {
+		/* ro_part was in the last slot, nothing to test */
+		ret = -EINVAL;
+	} else {
+		overlap_last.attr = K_MEM_PARTITION_P_RO_U_RO;
+		ret = k_mem_domain_add_partition(&test_domain, &overlap_last);
+		if (ret == 0) {
+			k_mem_domain_remove_partition(&test_domain, &overlap_last);
+		}
+	}
+
+	zassert_equal(
+		k_mem_domain_add_partition(&test_domain, &ro_part),
+		0, "failed to add memory partition");
+
+	zassert_not_equal(ret, 0, "should fail to add memory partition");
 }
 
 extern struct k_spinlock z_mem_domain_lock;
@@ -545,6 +680,41 @@ ZTEST(mem_protect_domain, test_mem_part_assert_add_overmax)
 	zassert_not_equal(
 		k_mem_domain_add_partition(&test_domain, &exceed_part),
 		0, "should fail to add memory partition");
+}
+
+/**
+ * @brief Test that inheriting partitions into a full domain fails cleanly
+ *
+ * @details
+ * - Put a thread into the test domain, whose partition table is full.
+ * - Try to make the test domain inherit that thread's partitions: there is
+ *   no room for them, so k_mem_domain_inherit_thread_partitions() must return
+ *   -ENOSPC and leave the domain as it was.
+ *
+ * @ingroup kernel_memprotect_tests
+ *
+ * @see k_mem_domain_inherit_thread_partitions()
+ */
+ZTEST(mem_protect_domain, test_mem_domain_inherit_overmax)
+{
+	uint8_t num_partitions = test_domain.num_partitions;
+
+	zassert_equal(num_partitions, arch_mem_domain_max_partitions_get(),
+		      "domain still have room of partitions(%d).", num_partitions);
+
+	set_fault_valid(false);
+
+	k_thread_create(&child_thread, child_stack, K_THREAD_STACK_SIZEOF(child_stack),
+			rw_part_access, NULL, NULL, NULL, 0, K_USER, K_FOREVER);
+	k_thread_name_set(&child_thread, "child_thread");
+	k_mem_domain_add_thread(&test_domain, &child_thread);
+
+	zassert_equal(k_mem_domain_inherit_thread_partitions(&test_domain, &child_thread), -ENOSPC,
+		      "should fail to inherit partitions into a full domain");
+	zassert_equal(test_domain.num_partitions, num_partitions,
+		      "failed call changed the memory domain");
+
+	k_thread_abort(&child_thread);
 }
 
 
@@ -593,15 +763,13 @@ ZTEST(mem_protect_domain, test_mem_domain_init_fail)
 	/* init another domain fail */
 	set_fault_valid(false);
 
+	/* The partitions are checked before any architecture-specific
+	 * initialization, so a failed init leaves nothing to de-initialize.
+	 */
 	zassert_not_equal(
 		k_mem_domain_init(&test_domain_fail, ARRAY_SIZE(no_parts),
 				  no_parts),
 		0, "should fail to initialize memory domain");
-
-#if defined(CONFIG_ARCH_MEM_DOMAIN_SUPPORTS_DEINIT)
-	zassert_equal(k_mem_domain_deinit(&test_domain_fail), 0,
-		      "cannot de-initialize memory domain");
-#endif /* CONFIG_ARCH_MEM_DOMAIN_SUPPORTS_DEINIT */
 }
 
 /**

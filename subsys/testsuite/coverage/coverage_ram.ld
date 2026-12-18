@@ -76,8 +76,33 @@ SECTION_PROLOGUE(_GCOV_BSS_SECTION_NAME, (NOLOAD),)
 	MPU_MIN_SIZE_ALIGN
 	__gcov_bss_start = .;
 	*(".bss.__gcov0.*");
+	/* Counters of up to 8 bytes go to the small data section */
+	*(".sbss.__gcov0.*");
 	. = ALIGN(4);
 	MPU_MIN_SIZE_ALIGN
+	__gcov_bss_end = .;
+} GROUP_NOLOAD_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
+#endif
+
+#ifdef CONFIG_XTENSA
+SECTION_PROLOGUE(_GCOV_BSS_SECTION_NAME, (NOLOAD),)
+{
+#ifdef CONFIG_MMU
+	. = ALIGN(CONFIG_MMU_PAGE_SIZE);
+#elif defined(CONFIG_MPU)
+	. = ALIGN(XCHAL_MPU_ALIGN);
+#else
+	. = ALIGN(4);
+#endif
+	__gcov_bss_start = .;
+	*(".bss.__gcov0$*");
+#ifdef CONFIG_MMU
+	. = ALIGN(CONFIG_MMU_PAGE_SIZE);
+#elif defined(CONFIG_MPU)
+	. = ALIGN(XCHAL_MPU_ALIGN);
+#else
+	. = ALIGN(4);
+#endif
 	__gcov_bss_end = .;
 } GROUP_NOLOAD_LINK_IN(RAMABLE_REGION, ROMABLE_REGION)
 #endif

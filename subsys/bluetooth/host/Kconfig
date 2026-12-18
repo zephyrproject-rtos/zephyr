@@ -44,20 +44,23 @@ config BT_HCI_TX_PRIO
 	default 7
 
 config BT_RX_STACK_SIZE
-	int "Size of the receiving thread stack"
+	int "Size of the Bluetooth workqueue stack"
+	default 4096 if ARM64
 	default 768 if BT_HCI_RAW
+	default 4096 if NO_OPTIMIZATIONS
 	default 3092 if BT_MESH_GATT_CLIENT
 	default 2800 if BT_MESH_PB_GATT
 	default 2600 if BT_MESH
 	default 2048 if BT_AUDIO
 	default 1200
 	help
-	  Size of the receiving thread stack. This is the context from
-	  which all event callbacks to the application occur. The
-	  default value is sufficient for basic operation, but if the
-	  application needs to do advanced things in its callbacks that
-	  require extra stack space, this value can be increased to
-	  accommodate for that.
+	  Size of the stack of the Bluetooth workqueue, the thread in
+	  which the Host processes received data and runs its deferred
+	  work. Most of the callbacks that the application gets from a
+	  context internal to the stack run in this thread. The default
+	  value is sufficient for basic operation, but if the application
+	  needs extra stack space in its callbacks, this value can be
+	  increased to accommodate for that.
 
 config BT_RX_PRIO
 	# Hidden option for Co-Operative Rx thread priority
@@ -85,6 +88,8 @@ config BT_TX_PROCESSOR_THREAD_PRIO
 
 config BT_TX_PROCESSOR_STACK_SIZE
 	int "TX processor thread stack size"
+	default 4096 if ARM64
+	default 2048 if NO_OPTIMIZATIONS
 	default 1024
 	help
 	  Size of the TX processor thread stack. How much stack is needed depends on which
@@ -161,13 +166,17 @@ config BT_BUF_EVT_DISCARDABLE_COUNT
 
 config BT_HOST_CRYPTO
 	bool "Use crypto functionality implemented in the Bluetooth host"
-	default y if !BT_CTLR_CRYPTO
+	default y
+	depends on !BT_CTLR_CRYPTO
 	select PSA_CRYPTO
 	select PSA_WANT_KEY_TYPE_AES
 	select PSA_WANT_ALG_ECB_NO_PADDING
+	imply MBEDTLS_AES_ROM_TABLES if PSA_CRYPTO_PROVIDER_MBEDTLS
 	help
 	  The option adds the AES encryption support using PSA Crypto API
 	  library if this is not provided by the controller implementation.
+	  In a combined build with BT_CTLR_CRYPTO enabled, the Controller
+	  provides these functions instead.
 
 config BT_HOST_CRYPTO_PRNG
 	bool "Use PSA crypto API library for random number generation"
@@ -182,6 +191,11 @@ config BT_HOST_CRYPTO_PRNG
 	  which will not consume additional resources, but may take a long time,
 	  depending on the length of the random data.
 	  This method is generally recommended within 16 bytes.
+
+	  The HCI calls use HCI_LE_Rand, which a Controller without LE does not
+	  support. With BT_CLASSIC and BT_PRIVACY, keep this option enabled to
+	  use such a Controller: bt_enable() fails otherwise, since the identity
+	  resolving key cannot be generated.
 
 config BT_SETTINGS
 	bool "Store Bluetooth state and configuration persistently"
@@ -284,24 +298,68 @@ config BT_FILTER_ACCEPT_LIST
 	  advertising reports.
 	  Connections can be established automatically for accepted peers.
 
+config BT_LIM_ADV
+	bool "Limited discoverable mode advertising"
+	default y
+	depends on BT_BROADCASTER
+	help
+	  Stop advertising BT_LIM_ADV_TIMEOUT seconds after bt_le_adv_start()
+	  or bt_le_adv_update_data() gave its advertising data the
+	  BT_LE_AD_LIMITED flag, as the limited discoverable mode requires.
+	  Without this option both functions reject such advertising data
+	  with -ENOTSUP, and each advertising set does without the timer for
+	  it. The bt_le_ext_adv_*() functions do not use the timer: their
+	  limit is the timeout or event count given to bt_le_ext_adv_start().
+
 config BT_LIM_ADV_TIMEOUT
 	int "Timeout for limited advertising in 1s units"
 	default 30
 	range 1 180
-	depends on BT_BROADCASTER
+	depends on BT_LIM_ADV
 	help
 	  After this timeout is reached, advertisement with BT_LE_AD_LIMITED flag
 	  set shall be terminated. As per BT Core Spec 5.2, Vol 3, Part C,
 	  Appendix A (NORMATIVE): TIMERS AND CONSTANTS it's required to be no more
 	  than 180s.
 
+config BT_CONN_ACCEPT_TIMEOUT
+	hex "Bluetooth Connection Accept Timeout"
+	depends on BT_CLASSIC && !BT_ISO_PERIPHERAL
+	default 0x1f40
+	range 0x00a0 0xb540
+	help
+	  This option sets the connection accept timeout, that is how long the
+	  controller waits for the host to accept or reject an incoming BR/EDR
+	  connection request before rejecting it itself. The value is in
+	  0.625 ms units. It is only programmed if the controller reports
+	  support for HCI_Write_Connection_Accept_Timeout.
+
+	  The host answers BR/EDR connection requests synchronously from its RX
+	  context, so this timeout only comes into play when the host itself is
+	  stalled.
+
+	  The controller applies the same parameter to LE CIS requests: when
+	  the application's accept callback in hci_le_cis_req() has not
+	  returned by the time it expires, the controller rejects the request
+	  on its own. The host would then send its accept for a request that
+	  is already gone, an outcome the ISO API does not handle, so the
+	  option is not offered when BT_ISO_PERIPHERAL is enabled.
+
+	  The bounds are the mandatory range from Core Specification 6.3,
+	  Vol 4, Part E, Section 6.7. Lower values down to 0x0001 are allowed
+	  by the specification but need not be supported.
+
 config BT_CONN_TX_USER_DATA_SIZE
 	int
-	default 32 if 64BIT
-	default 16
+	default 32 if 64BIT && BT_CLASSIC
+	default 16 if 64BIT || BT_CLASSIC
+	default 8
 	help
 	  Necessary user_data size for stack usage. Mostly used for passing
-	  callbacks around. See `struct closure` in conn_internal.h.
+	  callbacks around. See `struct closure` in conn_internal.h, which is
+	  all that LE stores there. Classic needs room for larger per-buffer
+	  state, such as `struct l2cap_br_closure` and the AVCTP and AVRCP TX
+	  state.
 
 config BT_CONN_FRAG_COUNT
 	int
@@ -386,6 +444,62 @@ endchoice # BT_AUTO_PHY_CENTRAL
 
 endif # BT_PHY_UPDATE
 
+if BT_FRAME_SPACE_UPDATE
+
+config BT_AUTO_FRAME_SPACE_UPDATE
+	bool
+	default y if (BT_AUTO_FRAME_SPACE_UPDATE_CENTRAL || \
+		BT_AUTO_FRAME_SPACE_UPDATE_PERIPHERAL) && \
+		(BT_AUTO_FRAME_SPACE_UPDATE_1M || BT_AUTO_FRAME_SPACE_UPDATE_2M || \
+		BT_AUTO_FRAME_SPACE_UPDATE_CODED)
+
+config BT_AUTO_FRAME_SPACE_UPDATE_CENTRAL
+	bool "Auto-initiate Frame Space Update in the central role"
+	depends on BT_CENTRAL
+	default y
+	help
+	  Request the lowest supported ACL inter-frame spacing on connections where the
+	  local device is the central. Takes effect for the PHYs enabled by
+	  BT_AUTO_FRAME_SPACE_UPDATE_1M, BT_AUTO_FRAME_SPACE_UPDATE_2M and
+	  BT_AUTO_FRAME_SPACE_UPDATE_CODED.
+
+config BT_AUTO_FRAME_SPACE_UPDATE_PERIPHERAL
+	bool "Auto-initiate Frame Space Update in the peripheral role"
+	depends on BT_PERIPHERAL
+	help
+	  Request the lowest supported ACL inter-frame spacing on connections where the
+	  local device is the peripheral. Takes effect for the PHYs enabled by
+	  BT_AUTO_FRAME_SPACE_UPDATE_1M, BT_AUTO_FRAME_SPACE_UPDATE_2M and
+	  BT_AUTO_FRAME_SPACE_UPDATE_CODED.
+
+config BT_AUTO_FRAME_SPACE_UPDATE_1M
+	bool "Auto-initiate Frame Space Update on 1M PHY"
+	help
+	  Request the lowest supported ACL inter-frame spacing for the 1M PHY on
+	  connection establishment. All selected PHYs share one request, so the resulting
+	  spacing is the highest of their individual minimums and may exceed what a
+	  single PHY would give.
+
+config BT_AUTO_FRAME_SPACE_UPDATE_2M
+	bool "Auto-initiate Frame Space Update on 2M PHY"
+	help
+	  Request the lowest supported ACL inter-frame spacing for the 2M PHY on
+	  connection establishment. Ignored if the local Controller does not support
+	  the 2M PHY. All selected PHYs share one request, so the resulting spacing is
+	  the highest of their individual minimums and may exceed what a single PHY
+	  would give.
+
+config BT_AUTO_FRAME_SPACE_UPDATE_CODED
+	bool "Auto-initiate Frame Space Update on Coded PHY"
+	help
+	  Request the lowest supported ACL inter-frame spacing for the Coded PHY on
+	  connection establishment. Ignored if the local Controller does not support
+	  the Coded PHY. All selected PHYs share one request, so the resulting spacing
+	  is the highest of their individual minimums and may exceed what a single PHY
+	  would give.
+
+endif # BT_FRAME_SPACE_UPDATE
+
 config BT_USER_DATA_LEN_UPDATE
 	bool "User control of Data Length Update Procedure"
 	depends on BT_DATA_LEN_UPDATE
@@ -420,8 +534,15 @@ config BT_REMOTE_INFO
 	  established and the application will be notified when this information
 	  is available through the remote_info_available connection callback.
 
+config BT_LE_ENCRYPTION
+	bool
+	help
+	  Encryption of LE connections and the connection security level. Selected by the
+	  options that can provide a key.
+
 config BT_SMP
 	bool "Security Manager Protocol support"
+	select BT_LE_ENCRYPTION
 	select BT_CRYPTO
 	select BT_RPA
 	select BT_ECC if !BT_SMP_OOB_LEGACY_PAIR_ONLY
@@ -453,107 +574,6 @@ config BT_PASSKEY_KEYPRESS
 	help
 	  Enable support for receiving and sending Keypress Notifications during
 	  Passkey Entry during pairing.
-
-config BT_PRIVACY
-	bool "Device privacy"
-	help
-	  Enable privacy for the local device. This makes the device use Resolvable
-	  Private Addresses (RPAs) by default.
-
-	  Note:
-	  Establishing connections as a directed advertiser, or to a directed
-	  advertiser is only possible if the controller also supports privacy.
-
-config BT_PRIVACY_RANDOMIZE_IR
-	bool "Randomize identity root for fallback identities"
-	depends on BT_PRIVACY
-	select BT_SETTINGS
-	help
-	  Enabling this option will cause the Host to ignore controller-provided
-	  identity roots (IR). The Host will instead use bt_rand to generate
-	  identity resolving keys (IRK) and store them in the settings subsystem.
-
-	  Setting this config may come with a performance penalty to boot time,
-	  as the hardware RNG may need time to generate entropy and will block
-	  Bluetooth initialization.
-
-	  This option increases privacy, as explained in the following text.
-
-	  The IR determines the IRK of the identity. The IRK is used to both
-	  generate and resolve (recognize) the private addresses of an identity.
-	  The IRK is a shared secret, distributed to peers bonded to that
-	  identity.
-
-	  An attacker that has stolen or once bonded and retained the IRK can
-	  forever resolve addresses from that IRK, even if that bond has been
-	  deleted locally.
-
-	  Deleting an identity should ideally delete the IRK as well and thereby
-	  restore anonymity from previously bonded peers. But unless this config
-	  is set, this does not always happen.
-
-	  In particular, a factory reset function that wipes the data in the
-	  settings subsystem may not affect the controller-provided IRs. If
-	  those IRs are reused, this device can be tracked across factory resets.
-
-	  For optimal privacy, a new IRK (i.e., identity) should be used per
-	  bond. However, this naturally limits advertisements from that identity
-	  to be recognizable by only that one bonded device.
-
-	  A description of the exact effect of this setting follows.
-
-	  If the application has not setup an identity before calling
-	  settings_load()/settings_load_subtree("bt") after bt_enable(), the
-	  Host will automatically try to load saved identities from the settings
-	  subsystem, and if there are none, set up the default identity
-	  (BT_ID_DEFAULT).
-
-	  If the controller has a public address (HCI_Read_BD_ADDR), that becomes
-	  the address of the default identity. The Host will by default try to
-	  obtain the IR for that identity from the controller (by Zephyr HCI
-	  Read_Key_Hierarchy_Roots). Setting this config randomizes the IR
-	  instead.
-
-	  If the controller does not have a public address, the Host will try
-	  to source the default identity from the static address information
-	  from controller (Zephyr HCI Read_Static_Addresses). This results in an
-	  identity for each entry in Read_Static_Addresses. Setting this config
-	  randomizes the IRs during this process.
-
-config BT_RPA_TIMEOUT
-	int "Resolvable Private Address timeout"
-	depends on BT_PRIVACY
-	default 900
-	range 1 $(UINT16_MAX)
-	help
-	  This option defines how often resolvable private address is rotated.
-	  Value is provided in seconds and defaults to 900 seconds (15 minutes).
-
-config BT_RPA_TIMEOUT_DYNAMIC
-	bool "Support setting the Resolvable Private Address timeout at runtime"
-	depends on BT_PRIVACY
-	help
-	  This option allows the user to override the default value of
-	  the Resolvable Private Address timeout using dedicated APIs.
-
-config BT_RPA_SHARING
-	bool "Share the Resolvable Private Address between advertising sets"
-	depends on BT_PRIVACY && BT_EXT_ADV
-	help
-	  This option configures the advertising sets linked with the same
-	  Bluetooth identity to use the same Resolvable Private Address in
-	  a given rotation period. After the RPA timeout, the new RPA is
-	  generated and shared between the advertising sets in the subsequent
-	  rotation period. When this option is disabled, the generated RPAs
-	  of the advertising sets differ from each other in a given rotation
-	  period.
-
-config BT_SIGNING
-	bool "Data signing support [DEPRECATED]"
-	select DEPRECATED
-	help
-	  This option enables data signing which is used for transferring
-	  authenticated data in an unencrypted connection.
 
 config BT_SMP_APP_PAIRING_ACCEPT
 	bool "Accept or reject pairing initiative"
@@ -620,8 +640,8 @@ config BT_SMP_DERIVE_LTK
 	  Derivation (Core Specification 6.3, Vol 3, Part H, Section 2.4.2.5).
 
 	  Disabling this refuses that procedure as a whole rather than only the
-	  LTK: the IRK, the identity address and the CSRK are not distributed
-	  over BR/EDR either, so RPAs from a peer bonded only over BR/EDR can
+	  LTK: the IRK and the identity address are not distributed over BR/EDR
+	  either, so RPAs from a peer bonded only over BR/EDR can
 	  no longer be resolved. That is intended, because the identity
 	  information on its own already creates an LE bond entry. The BR/EDR
 	  Security Manager fixed channel is also left out of the L2CAP
@@ -810,9 +830,20 @@ config BT_SMP_MIN_ENC_KEY_SIZE
 
 endif # BT_SMP
 
+config BT_TAK
+	bool "Transient Application Key (TAK) encryption [EXPERIMENTAL]"
+	select BT_LE_ENCRYPTION
+	select EXPERIMENTAL
+	help
+	  Support for the non-paired security model, LE security mode 4 level 2:
+	  the application authenticates the peer with a protocol of its own and
+	  supplies the key that encrypts the connection, without pairing or
+	  bonding. See bt_conn_le_non_paired_set() and bt_conn_le_tak_set().
+
 rsource "Kconfig.l2cap"
 rsource "Kconfig.gatt"
 rsource "../services/Kconfig"
+rsource "../profiles/Kconfig"
 
 config BT_MAX_PAIRED
 	int "Maximum number of paired devices"
@@ -863,6 +894,111 @@ config BT_CONN_PARAM_RETRY_TIMEOUT
 	  to attempt requesting again the preferred connection parameters.
 
 endif # BT_CONN
+
+config BT_PRIVACY
+	bool "Device privacy"
+	depends on BT_BROADCASTER || BT_OBSERVER
+	depends on BT_SMP || !BT_CONN
+	select BT_RPA
+	help
+	  Enable privacy for the local device. This makes the device use Resolvable
+	  Private Addresses (RPAs) by default.
+
+	  How the RPAs are rotated is described in the "Resolvable Private Address
+	  rotation" section of
+	  https://docs.zephyrproject.org/latest/services/connectivity/bluetooth/api/gap.html
+
+	  Note:
+	  Establishing connections as a directed advertiser, or to a directed
+	  advertiser is only possible if the controller also supports privacy.
+
+config BT_PRIVACY_RANDOMIZE_IR
+	bool "Randomize identity root for fallback identities"
+	depends on BT_PRIVACY
+	select BT_SETTINGS
+	help
+	  Enabling this option will cause the Host to ignore controller-provided
+	  identity roots (IR). The Host will instead use bt_rand to generate
+	  identity resolving keys (IRK) and store them in the settings subsystem.
+
+	  Setting this config may come with a performance penalty to boot time,
+	  as the hardware RNG may need time to generate entropy and will block
+	  Bluetooth initialization.
+
+	  This option increases privacy, as explained in the following text.
+
+	  The IR determines the IRK of the identity. The IRK is used to both
+	  generate and resolve (recognize) the private addresses of an identity.
+	  The IRK is a shared secret, distributed to peers bonded to that
+	  identity.
+
+	  An attacker that has stolen or once bonded and retained the IRK can
+	  forever resolve addresses from that IRK, even if that bond has been
+	  deleted locally.
+
+	  Deleting an identity should ideally delete the IRK as well and thereby
+	  restore anonymity from previously bonded peers. But unless this config
+	  is set, this does not always happen.
+
+	  In particular, a factory reset function that wipes the data in the
+	  settings subsystem may not affect the controller-provided IRs. If
+	  those IRs are reused, this device can be tracked across factory resets.
+
+	  For optimal privacy, a new IRK (i.e., identity) should be used per
+	  bond. However, this naturally limits advertisements from that identity
+	  to be recognizable by only that one bonded device.
+
+	  A description of the exact effect of this setting follows.
+
+	  If the application has not setup an identity before calling
+	  settings_load()/settings_load_subtree("bt") after bt_enable(), the
+	  Host will automatically try to load saved identities from the settings
+	  subsystem, and if there are none, set up the default identity
+	  (BT_ID_DEFAULT).
+
+	  If the controller has a public address (HCI_Read_BD_ADDR), that becomes
+	  the address of the default identity. The Host will by default try to
+	  obtain the IR for that identity from the controller (by Zephyr HCI
+	  Read_Key_Hierarchy_Roots). Setting this config randomizes the IR
+	  instead.
+
+	  If the controller does not have a public address, the Host will try
+	  to source the default identity from the static address information
+	  from controller (Zephyr HCI Read_Static_Addresses). This results in an
+	  identity for each entry in Read_Static_Addresses. Setting this config
+	  randomizes the IRs during this process.
+
+config BT_RPA_TIMEOUT
+	int "Resolvable Private Address timeout"
+	depends on BT_PRIVACY
+	default 900
+	range 1 $(UINT16_MAX)
+	help
+	  This option defines how often resolvable private address is rotated.
+	  Value is provided in seconds and defaults to 900 seconds (15 minutes).
+
+	  How the RPAs are rotated is described in the "Resolvable Private Address
+	  rotation" section of
+	  https://docs.zephyrproject.org/latest/services/connectivity/bluetooth/api/gap.html
+
+config BT_RPA_TIMEOUT_DYNAMIC
+	bool "Support setting the Resolvable Private Address timeout at runtime"
+	depends on BT_PRIVACY
+	help
+	  This option allows the user to override the default value of
+	  the Resolvable Private Address timeout using dedicated APIs.
+
+config BT_RPA_SHARING
+	bool "Share the Resolvable Private Address between advertising sets"
+	depends on BT_PRIVACY && BT_EXT_ADV
+	help
+	  This option configures the advertising sets linked with the same
+	  Bluetooth identity to use the same Resolvable Private Address in
+	  a given rotation period. After the RPA timeout, the new RPA is
+	  generated and shared between the advertising sets in the subsequent
+	  rotation period. When this option is disabled, the generated RPAs
+	  of the advertising sets differ from each other in a given rotation
+	  period.
 
 if BT_OBSERVER
 config BT_BACKGROUND_SCAN_INTERVAL
@@ -1077,7 +1213,7 @@ config BT_ECC
 	select PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_IMPORT
 	select PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_EXPORT
 	select PSA_WANT_ECC_SECP_R1_256
-	imply MBEDTLS_PSA_P256M_DRIVER_ENABLED if MBEDTLS_PSA_CRYPTO_C
+	imply MBEDTLS_PSA_P256M_DRIVER_ENABLED if PSA_CRYPTO_PROVIDER_MBEDTLS
 	help
 	  If this option is set, internal APIs will be available to perform ECDH operations through
 	  the long work queue (or system work queue). The operations are used e.g. by LE Secure
@@ -1087,10 +1223,14 @@ endif # BT_HCI_HOST
 
 config BT_HOST_CCM
 	bool "Host side AES-CCM module"
+	select PSA_CRYPTO
+	select PSA_WANT_KEY_TYPE_AES
+	select PSA_WANT_ALG_CCM
+	imply MBEDTLS_AES_ROM_TABLES if PSA_CRYPTO_PROVIDER_MBEDTLS
 	help
-	  Enables the software based AES-CCM engine in the host. Will use the
-	  controller's AES encryption functions if available, or BT_HOST_CRYPTO
-	  otherwise.
+	  Enables AES-CCM in the Bluetooth host using the PSA Crypto AEAD API.
+	  PSA Crypto must be initialized before the first call; with Mbed TLS
+	  as the provider, MBEDTLS_INIT does that at boot.
 
 config BT_PER_ADV_SYNC_BUF_SIZE
 	int "Maximum periodic advertising report size"

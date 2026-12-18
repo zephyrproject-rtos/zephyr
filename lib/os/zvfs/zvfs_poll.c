@@ -17,13 +17,16 @@ bool net_socket_is_tls(void *obj);
 #define net_socket_is_tls(obj) false
 #endif
 
+#define ZVFS_POLL_EVENTS_MAX \
+	(CONFIG_ZVFS_POLL_MAX + MIN(CONFIG_ZVFS_POLL_MAX, CONFIG_ZVFS_POLL_EXTRA_EVENTS))
+
 int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 {
 	bool retry;
 	int ret = 0;
 	int i;
 	struct zvfs_pollfd *pfd;
-	struct k_poll_event poll_events[CONFIG_ZVFS_POLL_MAX];
+	struct k_poll_event poll_events[ZVFS_POLL_EVENTS_MAX];
 	struct k_poll_event *pev;
 	struct k_poll_event *pev_end = poll_events + ARRAY_SIZE(poll_events);
 	const struct fd_op_vtable *vtable;
@@ -48,13 +51,14 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 		ctx = zvfs_get_fd_obj_and_vtable(pfd->fd, &vtable, &lock);
 		if (ctx == NULL) {
 			/* Will set POLLNVAL in return loop */
+			timeout = K_NO_WAIT;
+			end = sys_timepoint_calc(timeout);
 			continue;
 		}
 
 		(void)k_mutex_lock(lock, K_FOREVER);
 
-		result = zvfs_fdtable_call_ioctl(vtable, ctx, ZFD_IOCTL_POLL_PREPARE, pfd, &pev,
-						 pev_end);
+		result = zvfs_fdtable_call_poll_prepare(vtable, ctx, pfd, &pev, pev_end);
 		if (result == -EALREADY) {
 			/* If POLL_PREPARE returned with EALREADY, it means
 			 * it already detected that some socket is ready. In
@@ -99,8 +103,8 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 			poll_timeout = k_ticks_to_ms_floor32(timeout.ticks);
 		}
 
-		return zvfs_fdtable_call_ioctl(offl_vtable, offl_ctx, ZFD_IOCTL_POLL_OFFLOAD, fds,
-					       nfds, poll_timeout);
+		return zvfs_fdtable_call_poll_offload(offl_vtable, offl_ctx, fds,
+					nfds, poll_timeout);
 	}
 
 	timeout = sys_timepoint_timeout(end);
@@ -136,8 +140,7 @@ int zvfs_poll_internal(struct zvfs_pollfd *fds, int nfds, k_timeout_t timeout)
 
 			(void)k_mutex_lock(lock, K_FOREVER);
 
-			result = zvfs_fdtable_call_ioctl(vtable, ctx, ZFD_IOCTL_POLL_UPDATE, pfd,
-							 &pev);
+			result = zvfs_fdtable_call_poll_update(vtable, ctx, pfd, &pev);
 			k_mutex_unlock(lock);
 
 			if (result == -EAGAIN) {

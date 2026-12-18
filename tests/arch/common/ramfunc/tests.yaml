@@ -4,8 +4,13 @@ tests:
     tags:
       - arm
       - userspace
+      - xip
     arch_allow:
       - arm
+      - arm64
       - riscv
+    platform_exclude:
+      - adp_xc7k/ae350_d25f/lm
+      - adp_xc7k/ae350_d23/clic/lm
     extra_configs:
       - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=0

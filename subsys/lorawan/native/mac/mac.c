@@ -30,6 +30,7 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/lorawan/packets.h>
 
 #include "mac_internal.h"
 #include <radio.h>
@@ -38,7 +39,6 @@
 LOG_MODULE_REGISTER(lorawan_native_mac, CONFIG_LORAWAN_LOG_LEVEL);
 
 #define RX_SETUP_MARGIN_MS	50
-#define RX2_DELAY_OFFSET_MS	1000
 #define RX_TIMEOUT_MARGIN_MS	100
 
 /* PHY frame overhead: MHDR(1) + FHDR(7) + FPort(1) + MIC(4) */
@@ -85,6 +85,31 @@ static int mac_try_rx_window(struct lwan_ctx *ctx,
 	return -EAGAIN;
 }
 
+int mac_lbt_check(struct lwan_ctx *ctx, uint32_t freq, uint8_t dr_idx)
+{
+	const struct lwan_region_ops *region = ctx->region;
+	uint32_t bandwidth_hz;
+	uint32_t scan_time_ms;
+	int16_t threshold_dbm;
+	int ret;
+
+	ARG_UNUSED(dr_idx);
+
+	if (region->get_lbt_params == NULL) {
+		return 0;
+	}
+
+	ret = region->get_lbt_params(freq, &bandwidth_hz, &threshold_dbm, &scan_time_ms);
+	if (ret == -ENOTSUP) {
+		return 0;
+	}
+	if (ret != 0) {
+		return ret;
+	}
+
+	return radio_lbt(freq, bandwidth_hz, threshold_dbm, scan_time_ms);
+}
+
 int mac_do_tx_rx(struct lwan_ctx *ctx, const struct mac_tx_params *params)
 {
 	const struct lwan_region_ops *region = ctx->region;
@@ -95,10 +120,14 @@ int mac_do_tx_rx(struct lwan_ctx *ctx, const struct mac_tx_params *params)
 	int64_t tx_done_time;
 	int ret;
 
-	ret = region->get_tx_params(params->tx_dr_idx, ctx->mac.tx_power_idx,
+	ret = lwan_region_tx_params(ctx, params->tx_dr_idx, ctx->mac.tx_power_idx,
 				    &tx_dr, &tx_power);
 	if (ret != 0) {
 		return ret;
+	}
+
+	if (region->clamp_tx_power != NULL) {
+		region->clamp_tx_power(params->tx_freq, &tx_power);
 	}
 
 	LOG_INF("TX: freq=%u dr=%u power=%d", params->tx_freq, params->tx_dr_idx,
@@ -123,7 +152,7 @@ int mac_do_tx_rx(struct lwan_ctx *ctx, const struct mac_tx_params *params)
 	}
 
 	/* --- RX1 window --- */
-	ret = region->get_rx1_params(params->tx_freq, params->tx_dr_idx,
+	ret = lwan_region_rx1_params(ctx, params->tx_freq, params->tx_dr_idx,
 				     ctx->session.rx1_dr_offset,
 				     &rx_freq, &rx_dr);
 	if (ret != 0) {
@@ -173,9 +202,8 @@ static void mac_do_set_datarate(struct lwan_ctx *ctx,
 	}
 
 	if (ctx->region == NULL ||
-	    ctx->region->get_tx_params((uint8_t)dr_req->dr,
-				       ctx->mac.tx_power_idx,
-				       &p, &power) != 0) {
+	    lwan_region_tx_params(ctx, (uint8_t)dr_req->dr,
+				  ctx->mac.tx_power_idx, &p, &power) != 0) {
 		ret = -EINVAL;
 	} else {
 		ctx->current_dr = dr_req->dr;
@@ -217,7 +245,8 @@ static void mac_do_set_channels_mask(struct lwan_ctx *ctx,
 
 	for (size_t i = 0; i < ctx->channel_count; i++) {
 		uint16_t word = mask_req->channels_mask[i / 16];
-		bool enabled = (word & BIT(i % 16)) != 0;
+		bool enabled = ctx->channels[i].frequency != 0 &&
+			       (word & BIT(i % 16)) != 0;
 
 		ctx->channels[i].enabled = enabled;
 	}
@@ -261,6 +290,37 @@ static void mac_do_link_check(struct lwan_ctx *ctx,
 	mac_do_send(ctx, &send_msg);
 }
 
+static void mac_do_join_airtime(struct lwan_ctx *ctx,
+				const struct lwan_req *req)
+{
+	struct lwan_dr_params tx_dr;
+	uint32_t tx_freq;
+	int32_t delay_ms;
+	uint8_t tx_dr_idx;
+	int8_t tx_power;
+	int ret;
+
+	/* Determine the datarate of the join request. The datarate is still reported when
+	 * every join channel is currently duty-cycle blocked.
+	 */
+	ret = ctx->region->select_join_channel(ctx->channels, ctx->channel_count, &tx_freq,
+					       &tx_dr_idx, &delay_ms);
+	if ((ret != 0) && (ret != -ENOBUFS)) {
+		engine_signal_result(req, ret);
+		return;
+	}
+
+	/* Get the transmit parameters */
+	ret = ctx->region->get_tx_params(tx_dr_idx, ctx->mac.tx_power_idx, &tx_dr, &tx_power);
+	if (ret == 0) {
+		/* Get the airtime for the join request packet */
+		ret = radio_airtime_params(tx_dr.sf, tx_dr.bw,
+					   sizeof(struct lorawan_pkt_join_request));
+	}
+
+	engine_signal_result(req, ret);
+}
+
 void mac_process_req(struct lwan_ctx *ctx, const struct lwan_req *req)
 {
 	switch (req->type) {
@@ -284,6 +344,9 @@ void mac_process_req(struct lwan_ctx *ctx, const struct lwan_req *req)
 		break;
 	case LWAN_REQ_LINK_CHECK:
 		mac_do_link_check(ctx, req);
+		break;
+	case LWAN_REQ_JOIN_AIRTIME:
+		mac_do_join_airtime(ctx, req);
 		break;
 	default:
 		LOG_WRN("Unknown request type: %d", req->type);

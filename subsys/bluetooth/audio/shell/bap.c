@@ -51,7 +51,6 @@
 #include <zephyr/sys/time_units.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_macro.h>
-#include <zephyr/sys/clock.h>
 #include <zephyr/toolchain.h>
 
 #include "audio.h"
@@ -63,9 +62,32 @@
 	(IS_ENABLED(CONFIG_BT_BAP_BROADCAST_SOURCE) || IS_ENABLED(CONFIG_BT_BAP_UNICAST_CLIENT))
 
 #define GENERATE_SINE_SUPPORTED (IS_ENABLED(CONFIG_LIBLC3) && !IS_ENABLED(CONFIG_USBD_AUDIO2_CLASS))
+#define MAX_SDU_SIZE            310U /* enough for stereo in a single stream with 48_6_1 */
+
+static enum bt_audio_location supported_sink_audio_location = DEFAULT_LOCATION;
+static enum bt_audio_location supported_source_audio_location = DEFAULT_LOCATION;
+#if defined(CONFIG_LIBLC3)
+/* LIBLC3 only supports 8, 16, 24, 32 and 48 KHz sampling frequencies */
+static const enum bt_audio_codec_cap_freq supported_sampling_freq =
+	BT_AUDIO_CODEC_CAP_FREQ_8KHZ | BT_AUDIO_CODEC_CAP_FREQ_16KHZ |
+	BT_AUDIO_CODEC_CAP_FREQ_24KHZ | BT_AUDIO_CODEC_CAP_FREQ_32KHZ |
+	BT_AUDIO_CODEC_CAP_FREQ_48KHZ;
+#else
+static const enum bt_audio_codec_cap_freq supported_sampling_freq = BT_AUDIO_CODEC_CAP_FREQ_ANY;
+#endif /* CONFIG_LIBLC3*/
+static const enum bt_audio_codec_cap_frame_dur supported_frame_dur =
+	BT_AUDIO_CODEC_CAP_DURATION_ANY;
+static const uint16_t supported_min_octets_per_codec_frame = 30U;
+static const uint16_t supported_max_octets_per_codec_frame = 155U;
+static const enum bt_audio_codec_cap_chan_count supported_chan_count =
+	BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(1U, 2U);
+
+static const struct bt_audio_codec_cap bap_lc3_codec_cap = BT_AUDIO_CODEC_CAP_LC3(
+	supported_sampling_freq, supported_frame_dur, supported_chan_count,
+	supported_min_octets_per_codec_frame, supported_max_octets_per_codec_frame,
+	MAX_CODEC_FRAMES_PER_SDU, DEFAULT_CONTEXT);
 
 #if defined(CONFIG_BT_BAP_UNICAST)
-
 struct shell_stream unicast_streams[CONFIG_BT_ISO_MAX_CHAN] = {0};
 
 #if defined(CONFIG_BT_BAP_UNICAST_CLIENT)
@@ -84,10 +106,6 @@ struct bt_bap_ep *srcs[CONFIG_BT_MAX_CONN][CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SRC_
 struct shell_stream broadcast_source_streams[CONFIG_BT_BAP_BROADCAST_SRC_STREAM_COUNT] = {0};
 struct broadcast_source default_source = {0};
 #endif /* CONFIG_BT_BAP_BROADCAST_SOURCE */
-#if defined(CONFIG_BT_BAP_BROADCAST_SINK)
-static struct shell_stream broadcast_sink_streams[CONFIG_BT_BAP_BROADCAST_SNK_STREAM_COUNT];
-static struct broadcast_sink default_broadcast_sink;
-#endif /* CONFIG_BT_BAP_BROADCAST_SINK */
 
 #if defined(CONFIG_BT_BAP_UNICAST) || defined(CONFIG_BT_BAP_BROADCAST_SOURCE)
 static struct bt_bap_stream *default_stream;
@@ -216,11 +234,9 @@ void bap_foreach_stream(void (*func)(struct shell_stream *sh_stream, void *data)
 	}
 #endif /* CONFIG_BT_BAP_BROADCAST_SOURCE */
 
-#if defined(CONFIG_BT_BAP_BROADCAST_SINK)
-	for (size_t i = 0U; i < ARRAY_SIZE(broadcast_sink_streams); i++) {
-		func(&broadcast_sink_streams[i], data);
+	if (IS_ENABLED(CONFIG_BT_BAP_BROADCAST_SINK)) {
+		bap_broadcast_sink_foreach_stream(func, data);
 	}
-#endif /* CONFIG_BT_BAP_BROADCAST_SINK */
 }
 
 #if defined(CONFIG_LIBLC3)
@@ -258,6 +274,7 @@ static int get_lc3_chan_alloc_from_index(const struct shell_stream *sh_stream, u
 #endif /* CONFIG_LIBLC3 */
 
 #if defined(CONFIG_BT_AUDIO_TX)
+
 static size_t tx_streaming_cnt;
 
 size_t bap_get_tx_streaming_cnt(void)
@@ -294,12 +311,10 @@ uint16_t get_next_seq_num(struct bt_bap_stream *bap_stream)
 /* For the first call-back we push multiple audio frames to the buffer to use the
  * controller ISO buffer to handle jitter.
  */
-#define PRIME_COUNT 2U
-#define SINE_TX_POOL_SIZE (BT_ISO_SDU_BUF_SIZE(CONFIG_BT_ISO_TX_MTU))
+#define PRIME_COUNT       2U
+#define SINE_TX_POOL_SIZE (BT_ISO_SDU_BUF_SIZE(MAX_SDU_SIZE))
 NET_BUF_POOL_FIXED_DEFINE(sine_tx_pool, CONFIG_BT_ISO_TX_BUF_COUNT, SINE_TX_POOL_SIZE,
 			  CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
-
-#include "math.h"
 
 #define AUDIO_VOLUME            (INT16_MAX - 3000) /* codec does clipping above INT16_MAX - 3000 */
 #define AUDIO_TONE_FREQUENCY_HZ   400U
@@ -583,6 +598,20 @@ const struct named_lc3_preset *bap_get_named_preset(bool is_unicast, enum bt_aud
 }
 
 #if defined(CONFIG_BT_BAP_UNICAST)
+static uint8_t stream_dir(const struct bt_bap_stream *stream)
+{
+	struct bt_bap_ep_info ep_info;
+	__maybe_unused int err;
+
+	__ASSERT(stream != NULL, "Invalid stream");
+	__ASSERT(stream->ep != NULL, "Invalid stream ep");
+
+	err = bt_bap_ep_get_info(stream->ep, &ep_info);
+	__ASSERT(err == 0, "Failed to get EP info: %d", err);
+
+	return ep_info.dir;
+}
+
 static void set_unicast_stream(struct bt_bap_stream *stream)
 {
 	default_stream = stream;
@@ -640,6 +669,208 @@ static struct bt_bap_stream *stream_alloc(void)
 	return NULL;
 }
 
+bool supported_lc3_config(const struct bt_audio_codec_cap *codec_cap,
+			  enum bt_audio_location location,
+			  const struct bt_audio_codec_cfg *codec_cfg)
+{
+	struct bt_audio_codec_octets_per_codec_frame cap_octets_per_codec_frame;
+	enum bt_audio_codec_cap_chan_count cap_chan_count;
+	enum bt_audio_codec_cap_frame_dur cap_frame_dur;
+	enum bt_audio_codec_cfg_frame_dur cfg_frame_dur;
+	enum bt_audio_codec_cap_freq cap_sampling_freq;
+	enum bt_audio_codec_cfg_freq cfg_sampling_freq;
+	enum bt_audio_location chan_allocation;
+	uint8_t cfg_frame_blocks_per_sdu;
+	uint8_t cap_frame_blocks_per_sdu;
+	uint16_t cfg_octets_per_frame;
+	size_t chan_bits_cnt;
+	int ret;
+
+	/* Verify sampling frequency */
+	ret = bt_audio_codec_cfg_get_freq(codec_cfg);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cfg sampling frequency: %d", ret);
+		return false; /* mandatory field for LC3 */
+	}
+
+	cfg_sampling_freq = (enum bt_audio_codec_cfg_freq)ret;
+
+	ret = bt_audio_codec_cap_get_freq(codec_cap);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cap sampling frequency: %d", ret);
+		return false; /* mandatory field for LC3 */
+	}
+
+	cap_sampling_freq = (enum bt_audio_codec_cap_freq)ret;
+
+	/* codec_cfg frequencies starts from 0x01 and correspond to the codec_cap frequency bits -
+	 * 1, so that 0x01 == BIT(0), 0x02 = BIT(1), etc., so we can check with BIT(x - 1)
+	 */
+	if ((BIT(cfg_sampling_freq - 1U) & cap_sampling_freq) == 0) {
+		bt_shell_warn("Unsupported sampling frequency: 0x%02X (0x%04X)",
+			      (uint8_t)cfg_sampling_freq, (uint16_t)cap_sampling_freq);
+		return false;
+	}
+
+	/* Verify frame duration */
+	ret = bt_audio_codec_cfg_get_frame_dur(codec_cfg);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cfg sampling frame duration: %d", ret);
+		return false; /* mandatory field for LC3 */
+	}
+
+	cfg_frame_dur = (enum bt_audio_codec_cfg_frame_dur)ret;
+
+	ret = bt_audio_codec_cap_get_frame_dur(codec_cap);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cap sampling frame duration: %d", ret);
+		return false; /* mandatory field for LC3 */
+	}
+
+	cap_frame_dur = (enum bt_audio_codec_cap_frame_dur)ret;
+
+	/* codec_cfg frame durations starts from 0x00 and correspond to the codec_cap duration
+	 * bits, so that 0x00 == BIT(0), 0x01 = BIT(1), etc., so we can check with BIT(x)
+	 */
+	if ((BIT(cfg_frame_dur) & cap_frame_dur) == 0) {
+		bt_shell_warn("Unsupported frame duration: 0x%02X (0x%02X)", (uint8_t)cfg_frame_dur,
+			      (uint8_t)cap_frame_dur);
+		return false;
+	}
+
+	/* Verify channel allocation */
+	ret = bt_audio_codec_cfg_get_chan_allocation(codec_cfg, &chan_allocation, true);
+	if (ret < 0) {
+		bt_shell_warn("Could not get channel allocation: %d", ret);
+		return false; /* With fallback to mono, this shall not fail */
+	}
+
+	if (chan_allocation != BT_AUDIO_LOCATION_MONO_AUDIO &&
+	    (chan_allocation & location) != chan_allocation) {
+		bt_shell_warn("Unsupported audio location: 0x%08X (0x%08X)", chan_allocation,
+			      location);
+		return false;
+	}
+
+	ret = bt_audio_codec_cap_get_supported_audio_chan_counts(codec_cap, true);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cap chan count: %d", ret);
+		return false; /* With fallback to mono, this shall not fail */
+	}
+
+	cap_chan_count = (enum bt_audio_codec_cap_chan_count)ret;
+
+	/* Compare the number of bits in `chan_allocation` to the number of channels we support.
+	 * BIT(0) is 1, BIT(1) is 2, etc.
+	 */
+	chan_bits_cnt = sys_count_bits(&chan_allocation, sizeof(uint32_t));
+	if (chan_bits_cnt > 0U /* !mono */ &&
+	    (BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(chan_bits_cnt) & cap_chan_count) == 0) {
+		bt_shell_warn(
+			"Unsupported audio location count: %u (0x%02X) for chan_alloc 0x%08X ",
+			chan_bits_cnt, cap_chan_count, (uint32_t)chan_allocation);
+		return false;
+	}
+
+	/* Verify octets per frame */
+	ret = bt_audio_codec_cfg_get_octets_per_frame(codec_cfg);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cfg octets per codec frame: %d", ret);
+		return false; /* mandatory field for LC3 */
+	}
+
+	cfg_octets_per_frame = (uint16_t)ret;
+
+	ret = bt_audio_codec_cap_get_octets_per_frame(codec_cap, &cap_octets_per_codec_frame);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cap octets per codec frame: %d", ret);
+		return false; /* mandatory field for LC3 */
+	}
+
+	if (!IN_RANGE(cfg_octets_per_frame, cap_octets_per_codec_frame.min,
+		      cap_octets_per_codec_frame.max)) {
+		bt_shell_warn("Unsupported octets per codec frame: 0x%04X (0x%04X - 0x%04X)",
+			      (uint16_t)ret, cap_octets_per_codec_frame.min,
+			      cap_octets_per_codec_frame.max);
+		return false;
+	}
+
+	/* Verify frame blocks per SDU */
+	ret = bt_audio_codec_cfg_get_frame_blocks_per_sdu(codec_cfg, true);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cfg frame blocks per SDU: %d", ret);
+		return false; /* With fallback to 1, this shall not fail */
+	}
+
+	cfg_frame_blocks_per_sdu = (uint8_t)ret;
+
+	ret = bt_audio_codec_cap_get_max_codec_frames_per_sdu(codec_cap, true);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cap frame blocks per SDU: %d", ret);
+		return false; /* With fallback to 1, this shall not fail */
+	}
+
+	cap_frame_blocks_per_sdu = (uint8_t)ret;
+
+	if (!IN_RANGE(cfg_frame_blocks_per_sdu, 1U, cap_frame_blocks_per_sdu)) {
+		bt_shell_warn("Unsupported codec frames blocks per SDU: 0x%02X (0x%02X)",
+			      (uint8_t)ret, cap_frame_blocks_per_sdu);
+		return false;
+	}
+
+	return true;
+}
+
+static bool supported_lc3_config_meta(struct bt_conn *conn, enum bt_audio_dir dir,
+				      const uint8_t meta[], size_t meta_len)
+{
+	if (IS_ENABLED(CONFIG_BT_CAP_ACCEPTOR)) {
+		struct bt_audio_codec_cfg codec_cfg;
+		enum bt_audio_context stream_ctxs;
+		enum bt_audio_context avail_ctxs;
+		int ret;
+
+		__ASSERT_NO_MSG(meta_len <= sizeof(codec_cfg.meta));
+		/* Copy to a struct bt_audio_codec_cfg to be able to use the bt_audio_codec_cfg
+		 * functions
+		 */
+		(void)memcpy(codec_cfg.meta, meta, meta_len);
+		codec_cfg.meta_len = meta_len;
+
+		ret = bt_audio_codec_cfg_meta_get_stream_context(&codec_cfg);
+		if (ret < 0) {
+			bt_shell_warn("Could not get streaming context: %d", ret);
+			return false; /* mandatory field for CAP */
+		}
+
+		stream_ctxs = (enum bt_audio_context)ret;
+
+		avail_ctxs = bt_pacs_get_available_contexts_for_conn(conn, dir);
+		if ((stream_ctxs & avail_ctxs) != stream_ctxs) {
+			/* Not a true subset of available contexts*/
+			bt_shell_warn("Unsupported streaming context: 0x%08X (0x%08X)",
+				      (uint32_t)stream_ctxs, (uint32_t)avail_ctxs);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static bool bap_supported_lc3_config_data(enum bt_audio_dir dir,
+					  const struct bt_audio_codec_cfg *codec_cfg)
+{
+	const enum bt_audio_location location = dir == BT_AUDIO_DIR_SINK
+							? supported_sink_audio_location
+							: supported_source_audio_location;
+
+	if (IS_ENABLED(CONFIG_BT_GMAP) && gmap_supported_lc3_config_data(dir, codec_cfg)) {
+		return true;
+	}
+
+	return supported_lc3_config(&bap_lc3_codec_cap, location, codec_cfg);
+}
+
 static int lc3_config(struct bt_conn *conn, const struct bt_bap_ep *ep, enum bt_audio_dir dir,
 		      const struct bt_audio_codec_cfg *codec_cfg, struct bt_bap_stream **stream,
 		      struct bt_bap_qos_cfg_pref *const pref, struct bt_bap_ascs_rsp *rsp)
@@ -647,6 +878,18 @@ static int lc3_config(struct bt_conn *conn, const struct bt_bap_ep *ep, enum bt_
 	bt_shell_print("ASE Codec Config: conn %p ep %p dir %u", conn, ep, dir);
 
 	print_codec_cfg(0, codec_cfg);
+
+	/* ASCS only verifies non-codec-configuration data (codec ID etc.), so check if we support
+	 * the supported LC3 parameters
+	 */
+	if (!bap_supported_lc3_config_data(dir, codec_cfg)) {
+
+		bt_shell_print("Unsupported codec_cfg data");
+
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CAP_UNSUPPORTED,
+				       BT_BAP_ASCS_REASON_NONE);
+		return -ENOTSUP;
+	}
 
 	*stream = stream_alloc();
 	if (*stream == NULL) {
@@ -670,12 +913,20 @@ static int lc3_reconfig(struct bt_bap_stream *stream, enum bt_audio_dir dir,
 			const struct bt_audio_codec_cfg *codec_cfg,
 			struct bt_bap_qos_cfg_pref *const pref, struct bt_bap_ascs_rsp *rsp)
 {
-	ARG_UNUSED(dir);
-	ARG_UNUSED(rsp);
-
 	bt_shell_print("ASE Codec Reconfig: stream %p", stream);
 
 	print_codec_cfg(0, codec_cfg);
+
+	/* ASCS only verifies non-CC data (codec ID etc.), so check if we support the supported LC3
+	 * parameters
+	 */
+	if (!bap_supported_lc3_config_data(dir, codec_cfg)) {
+		bt_shell_print("Unsupported codec_cfg data");
+
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CAP_UNSUPPORTED,
+				       BT_BAP_ASCS_REASON_NONE);
+		return -ENOTSUP;
+	}
 
 	if (default_stream == NULL) {
 		set_unicast_stream(stream);
@@ -689,31 +940,98 @@ static int lc3_reconfig(struct bt_bap_stream *stream, enum bt_audio_dir dir,
 static int lc3_qos(struct bt_bap_stream *stream, const struct bt_bap_qos_cfg *qos,
 		   struct bt_bap_ascs_rsp *rsp)
 {
+	enum bt_audio_location chan_allocation;
+	enum bt_audio_codec_cfg_frame_dur frame_dur;
+	uint16_t frame_dur_us;
+	uint8_t frame_blocks_per_sdu;
+	uint16_t octets_per_frame;
+	uint16_t expected_sdu_size;
+	int ret;
 	ARG_UNUSED(rsp);
 
 	bt_shell_print("QoS: stream %p %p", stream, qos);
 
 	print_qos(qos);
 
-	return 0;
-}
+	if (IS_ENABLED(CONFIG_LIBLC3)) {
+		/* We only support unframed for LIBLC3 */
+		if (qos->framing == BT_BAP_QOS_CFG_FRAMING_FRAMED) {
+			bt_shell_warn("Framed SDUs not supported");
 
-static int lc3_enable(struct bt_bap_stream *stream, const uint8_t meta[], size_t meta_len,
-		      struct bt_bap_ascs_rsp *rsp)
-{
-	ARG_UNUSED(meta);
-	ARG_UNUSED(rsp);
+			*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CONF_UNSUPPORTED,
+					       BT_BAP_ASCS_REASON_FRAMING);
+			return -ENOTSUP;
+		}
 
-	bt_shell_print("Enable: stream %p meta_len %zu", stream, meta_len);
+		/* Verify SDU interval is a multiple of frame duration which it must be for unframed
+		 */
+		ret = bt_audio_codec_cfg_get_frame_dur(stream->codec_cfg);
+		if (ret < 0) {
+			bt_shell_warn("Could not get codec_cfg sampling frame duration: %d", ret);
+			*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED,
+					       BT_BAP_ASCS_REASON_NONE);
+			return -ENOTSUP; /* mandatory field for LC3 */
+		}
 
-	return 0;
-}
+		frame_dur = (enum bt_audio_codec_cfg_frame_dur)ret;
+		ret = bt_audio_codec_cfg_frame_dur_to_frame_dur_us(frame_dur);
+		/* Frame duration is verified in bt_audio_codec_cfg_get_frame_dur */
+		__ASSERT(ret > 0, "Could not get convert frame_dur %d to microseconds: %d",
+			 frame_dur, ret);
+		frame_dur_us = (uint16_t)ret;
 
-static int lc3_start(struct bt_bap_stream *stream, struct bt_bap_ascs_rsp *rsp)
-{
-	ARG_UNUSED(rsp);
+		if ((qos->interval % frame_dur_us) != 0U) {
+			bt_shell_warn("SDU interval %u not a multiple of frame duration %u",
+				      qos->interval, frame_dur_us);
+			*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CONF_REJECTED,
+					       BT_BAP_ASCS_REASON_INTERVAL);
+			return -ENOTSUP;
+		}
+	}
 
-	bt_shell_print("Start: stream %p", stream);
+	/* Verify that the SDU size matches the number of channels, frame blocks and octets per
+	 * frame
+	 */
+	ret = bt_audio_codec_cfg_get_octets_per_frame(stream->codec_cfg);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cfg octets per codec frame: %d", ret);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		return -ENOTSUP; /* mandatory field for LC3 */
+	}
+
+	octets_per_frame = (uint16_t)ret;
+
+	/* Verify frame blocks per SDU */
+	ret = bt_audio_codec_cfg_get_frame_blocks_per_sdu(stream->codec_cfg, true);
+	if (ret < 0) {
+		bt_shell_warn("Could not get codec_cfg frame blocks per SDU: %d", ret);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		return -ENOTSUP; /* mandatory field for LC3 */
+	}
+
+	frame_blocks_per_sdu = (uint8_t)ret;
+
+	ret = bt_audio_codec_cfg_get_chan_allocation(stream->codec_cfg, &chan_allocation, true);
+	if (ret < 0) {
+		bt_shell_warn("Could not get channel allocation: %d", ret);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_UNSPECIFIED, BT_BAP_ASCS_REASON_NONE);
+		return -ENOTSUP; /* With fallback to mono, this shall not fail */
+	}
+
+	expected_sdu_size =
+		octets_per_frame * bt_audio_get_chan_count(chan_allocation) * frame_blocks_per_sdu;
+
+	if (qos->sdu < expected_sdu_size) {
+		bt_shell_warn("Invalid SDU size (%u < %u)", qos->sdu, expected_sdu_size);
+		*rsp = BT_BAP_ASCS_RSP(BT_BAP_ASCS_RSP_CODE_CONF_INVALID, BT_BAP_ASCS_REASON_SDU);
+		return -ENOTSUP; /* With fallback to 1, this shall not fail */
+	}
+
+	if (qos->sdu > expected_sdu_size) {
+		bt_shell_warn("SDU size larger than necessary (%u > %u)", qos->sdu,
+			      expected_sdu_size);
+		/* Not invalid, just warn */
+	}
 
 	return 0;
 }
@@ -731,12 +1049,61 @@ static bool meta_data_func_cb(struct bt_data *data, void *user_data)
 	return true;
 }
 
+static int lc3_enable(struct bt_bap_stream *stream, const uint8_t meta[], size_t meta_len,
+		      struct bt_bap_ascs_rsp *rsp)
+{
+	const bool metadata_is_known =
+		bt_audio_data_parse(meta, meta_len, meta_data_func_cb, rsp) == 0;
+
+	if (!metadata_is_known) {
+		return -EINVAL;
+	}
+
+	if (!supported_lc3_config_meta(stream->conn, stream_dir(stream), meta, meta_len)) {
+		bt_shell_print("Unsupported codec_cfg meta");
+
+		*rsp = BT_BAP_ASCS_RSP(
+			BT_BAP_ASCS_RSP_CODE_METADATA_REJECTED,
+			(enum bt_bap_ascs_reason)BT_AUDIO_METADATA_TYPE_STREAM_CONTEXT);
+		return -ENOTSUP;
+	}
+
+	bt_shell_print("Enable: stream %p meta_len %zu", stream, meta_len);
+
+	return 0;
+}
+
+static int lc3_start(struct bt_bap_stream *stream, struct bt_bap_ascs_rsp *rsp)
+{
+	ARG_UNUSED(rsp);
+
+	bt_shell_print("Start: stream %p", stream);
+
+	return 0;
+}
+
 static int lc3_metadata(struct bt_bap_stream *stream, const uint8_t meta[], size_t meta_len,
 			struct bt_bap_ascs_rsp *rsp)
 {
 	bt_shell_print("Metadata: stream %p meta_len %zu", stream, meta_len);
 
-	return bt_audio_data_parse(meta, meta_len, meta_data_func_cb, rsp);
+	const bool metadata_is_known =
+		bt_audio_data_parse(meta, meta_len, meta_data_func_cb, rsp) == 0;
+
+	if (!metadata_is_known) {
+		return -EINVAL;
+	}
+
+	if (!supported_lc3_config_meta(stream->conn, stream_dir(stream), meta, meta_len)) {
+		bt_shell_print("Unsupported codec_cfg meta");
+
+		*rsp = BT_BAP_ASCS_RSP(
+			BT_BAP_ASCS_RSP_CODE_METADATA_REJECTED,
+			(enum bt_bap_ascs_reason)BT_AUDIO_METADATA_TYPE_STREAM_CONTEXT);
+		return -ENOTSUP;
+	}
+
+	return 0;
 }
 
 static int lc3_disable(struct bt_bap_stream *stream, struct bt_bap_ascs_rsp *rsp)
@@ -834,20 +1201,6 @@ static void disconnected_cb(struct bt_conn *conn, uint8_t reason)
 BT_CONN_CB_DEFINE(conn_callbacks) = {
 	.disconnected = disconnected_cb,
 };
-
-static uint8_t stream_dir(const struct bt_bap_stream *stream)
-{
-	struct bt_bap_ep_info ep_info;
-	__maybe_unused int err;
-
-	__ASSERT(stream != NULL, "Invalid stream");
-	__ASSERT(stream->ep != NULL, "Invalid stream ep");
-
-	err = bt_bap_ep_get_info(stream->ep, &ep_info);
-	__ASSERT(err == 0, "Failed to get EP info: %d", err);
-
-	return ep_info.dir;
-}
 
 static void print_remote_codec_cap(const struct bt_conn *conn,
 				   const struct bt_audio_codec_cap *codec_cap,
@@ -1328,26 +1681,25 @@ static int set_group_param(
 		return -ENOEXEC;
 	}
 
-	group_param->packing = BT_ISO_PACKING_SEQUENTIAL;
 	group_param->params = pair_param;
 	group_param->params_count = MAX(source_cnt, sink_cnt);
 
 	return 0;
 }
 
-static int create_unicast_group(const struct shell *sh)
+static int create_unicast_group(const struct shell *sh,
+				struct bt_bap_unicast_group_param *group_param)
 {
 	struct bt_bap_unicast_group_stream_pair_param pair_param[ARRAY_SIZE(unicast_streams)] = {0};
 	struct bt_bap_unicast_group_stream_param stream_params[ARRAY_SIZE(unicast_streams)] = {0};
-	struct bt_bap_unicast_group_param group_param = {0};
 	int err;
 
-	err = set_group_param(sh, &group_param, pair_param, stream_params);
+	err = set_group_param(sh, group_param, pair_param, stream_params);
 	if (err != 0) {
 		return err;
 	}
 
-	err = bt_bap_unicast_group_create(&group_param, &default_unicast_group.bap_group);
+	err = bt_bap_unicast_group_create(group_param, &default_unicast_group.bap_group);
 	if (err != 0) {
 		shell_error(sh, "Unable to create default unicast group: %d", err);
 
@@ -1357,19 +1709,19 @@ static int create_unicast_group(const struct shell *sh)
 	return 0;
 }
 
-static int reconfig_unicast_group(const struct shell *sh)
+static int reconfig_unicast_group(const struct shell *sh,
+				  struct bt_bap_unicast_group_param *group_param)
 {
 	struct bt_bap_unicast_group_stream_pair_param pair_param[ARRAY_SIZE(unicast_streams)] = {0};
 	struct bt_bap_unicast_group_stream_param stream_params[ARRAY_SIZE(unicast_streams)] = {0};
-	struct bt_bap_unicast_group_param group_param = {0};
 	int err;
 
-	err = set_group_param(sh, &group_param, pair_param, stream_params);
+	err = set_group_param(sh, group_param, pair_param, stream_params);
 	if (err != 0) {
 		return err;
 	}
 
-	err = bt_bap_unicast_group_reconfig(default_unicast_group.bap_group, &group_param);
+	err = bt_bap_unicast_group_reconfig(default_unicast_group.bap_group, group_param);
 	if (err != 0) {
 		shell_error(sh, "Unable to create default unicast group: %d", err);
 
@@ -1381,10 +1733,77 @@ static int reconfig_unicast_group(const struct shell *sh)
 
 static int cmd_qos(const struct shell *sh, size_t argc, char *argv[])
 {
+	struct bt_bap_unicast_group_param group_param = {
+		.packing = BT_ISO_PACKING_SEQUENTIAL,
+	};
+	size_t argn = 1U;
 	int err;
 
-	ARG_UNUSED(argc);
-	ARG_UNUSED(argv);
+	while (argn < argc) {
+		const char *arg = argv[argn];
+		unsigned long val;
+
+		argn++;
+		if (argn == argc) {
+			shell_help(sh);
+
+			return SHELL_CMD_HELP_PRINTED;
+		}
+
+		err = 0;
+		val = shell_strtoul(argv[argn], 0, &err);
+
+		if (strcmp(arg, "packing") == 0) {
+			if (val > BT_ISO_PACKING_INTERLEAVED) {
+				err = -EINVAL;
+			}
+
+			group_param.packing = (uint8_t)val;
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+		} else if (strcmp(arg, "iso_interval") == 0) {
+			if (!IN_RANGE(val, BT_ISO_ISO_INTERVAL_MIN, BT_ISO_ISO_INTERVAL_MAX)) {
+				err = -EINVAL;
+			}
+
+			group_param.iso_interval = (uint16_t)val;
+		} else if (strcmp(arg, "c_to_p_ft") == 0) {
+			if (!IN_RANGE(val, BT_ISO_FT_MIN, BT_ISO_FT_MAX)) {
+				err = -EINVAL;
+			}
+
+			group_param.c_to_p_ft = (uint8_t)val;
+		} else if (strcmp(arg, "p_to_c_ft") == 0) {
+			if (!IN_RANGE(val, BT_ISO_FT_MIN, BT_ISO_FT_MAX)) {
+				err = -EINVAL;
+			}
+
+			group_param.p_to_c_ft = (uint8_t)val;
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+		} else {
+			shell_error(sh, "Invalid argument: %s", arg);
+			shell_help(sh);
+
+			return -ENOEXEC;
+		}
+
+		if (err != 0) {
+			shell_error(sh, "Failed to parse argument: %s: %s (%d)", arg, argv[argn],
+				    err);
+
+			return -ENOEXEC;
+		}
+
+		argn++;
+	}
+
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+	if ((group_param.iso_interval != 0U) != (group_param.c_to_p_ft != 0U) ||
+	    (group_param.iso_interval != 0U) != (group_param.p_to_c_ft != 0U)) {
+		shell_error(sh, "iso_interval, c_to_p_ft and p_to_c_ft must be set together");
+
+		return -EINVAL;
+	}
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
 
 	if (default_stream == NULL) {
 		shell_print(sh, "No stream selected");
@@ -1403,12 +1822,12 @@ static int cmd_qos(const struct shell *sh, size_t argc, char *argv[])
 	}
 
 	if (default_unicast_group.bap_group == NULL) {
-		err = create_unicast_group(sh);
+		err = create_unicast_group(sh, &group_param);
 		if (err != 0) {
 			return err;
 		}
 	} else {
-		err = reconfig_unicast_group(sh);
+		err = reconfig_unicast_group(sh, &group_param);
 		if (err != 0) {
 			return err;
 		}
@@ -1703,13 +2122,14 @@ static int cmd_release(const struct shell *sh, size_t argc, char *argv[])
 static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_t argc,
 				      char *argv[], struct bt_audio_codec_cfg *codec_cfg)
 {
-	for (; argn < argc; argn++) {
+	while (argn < argc) {
 		const char *arg = argv[argn];
 		unsigned long val;
 		int err = 0;
 
 		if (strcmp(arg, "freq") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1738,7 +2158,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "dur") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1767,7 +2188,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "chan_alloc") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1797,7 +2219,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "frame_len") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1826,7 +2249,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "frame_blks") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1859,6 +2283,8 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 			argn--;
 			break;
 		}
+
+		argn++;
 	}
 
 	return argn;
@@ -1867,13 +2293,14 @@ static ssize_t parse_config_data_args(const struct shell *sh, size_t argn, size_
 static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_t argc,
 				      char *argv[], struct bt_audio_codec_cfg *codec_cfg)
 {
-	for (; argn < argc; argn++) {
+	while (argn < argc) {
 		const char *arg = argv[argn];
 		unsigned long val;
 		int err = 0;
 
 		if (strcmp(arg, "pref_ctx") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1903,7 +2330,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "stream_ctx") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1933,7 +2361,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "program_info") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1941,7 +2370,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 
 			arg = argv[argn];
 
-			err = bt_audio_codec_cfg_meta_set_program_info(codec_cfg, arg, strlen(arg));
+			err = bt_audio_codec_cfg_meta_set_program_info(
+				codec_cfg, (const uint8_t *)arg, strlen(arg));
 			if (err != 0) {
 				shell_error(sh, "Failed to set program info with value %s: %d", arg,
 					    err);
@@ -1949,7 +2379,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "lang") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1963,7 +2394,7 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 
-			err = bt_audio_codec_cfg_meta_set_lang(codec_cfg, arg);
+			err = bt_audio_codec_cfg_meta_set_lang(codec_cfg, (const uint8_t *)arg);
 			if (err < 0) {
 				shell_error(sh, "Failed to set lang with value %s: %d", arg, err);
 
@@ -1973,7 +2404,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 			uint8_t ccid_list[CONFIG_BT_AUDIO_CODEC_CFG_MAX_DATA_SIZE];
 			size_t ccid_list_len;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -1997,7 +2429,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "parental_rating") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2028,7 +2461,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "program_info_uri") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2036,8 +2470,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 
 			arg = argv[argn];
 
-			err = bt_audio_codec_cfg_meta_set_program_info_uri(codec_cfg, arg,
-									   strlen(arg));
+			err = bt_audio_codec_cfg_meta_set_program_info_uri(
+				codec_cfg, (const uint8_t *)arg, strlen(arg));
 			if (err < 0) {
 				shell_error(sh, "Failed to set program info URI with value %s: %d",
 					    arg, err);
@@ -2045,7 +2479,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 				return -1;
 			}
 		} else if (strcmp(arg, "audio_active_state") == 0) {
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2088,7 +2523,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 			uint8_t extended[CONFIG_BT_AUDIO_CODEC_CFG_MAX_DATA_SIZE];
 			size_t extended_len;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2115,7 +2551,8 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 			uint8_t vendor[CONFIG_BT_AUDIO_CODEC_CFG_MAX_DATA_SIZE];
 			size_t vendor_len;
 
-			if (++argn == argc) {
+			argn++;
+			if (argn == argc) {
 				shell_help(sh);
 
 				return -1;
@@ -2142,16 +2579,120 @@ static ssize_t parse_config_meta_args(const struct shell *sh, size_t argn, size_
 			argn--;
 			break;
 		}
+
+		argn++;
 	}
 
 	return argn;
 }
 
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+static ssize_t parse_test_qos_args(const struct shell *sh, size_t argn, size_t argc, char *argv[],
+				   struct bt_bap_qos_cfg *qos, bool unicast)
+{
+	while (argn < argc) {
+		const char *arg = argv[argn];
+		unsigned long val;
+		int err = 0;
+
+		if (strcmp(arg, "nse") == 0) {
+			argn++;
+			if (argn == argc) {
+				shell_help(sh);
+
+				return -1;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err != 0) {
+				shell_error(sh, "Failed to parse NSE from %s: %d", argv[argn], err);
+
+				return -1;
+			}
+
+			if (val < BT_ISO_NSE_MIN || val > BT_ISO_NSE_MAX) {
+				shell_error(sh, "Invalid NSE %lu (range %u-%u)", val,
+					    BT_ISO_NSE_MIN, BT_ISO_NSE_MAX);
+
+				return -1;
+			}
+
+			qos->num_subevents = (uint8_t)val;
+		} else if (strcmp(arg, "bn") == 0) {
+			argn++;
+			if (argn == argc) {
+				shell_help(sh);
+
+				return -1;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err != 0) {
+				shell_error(sh, "Failed to parse BN from %s: %d", argv[argn], err);
+
+				return -1;
+			}
+
+			if (val < BT_ISO_BN_MIN || val > BT_ISO_BN_MAX) {
+				shell_error(sh, "Invalid BN %lu (range %u-%u)", val, BT_ISO_BN_MIN,
+					    BT_ISO_BN_MAX);
+
+				return -1;
+			}
+
+			qos->burst_number = (uint8_t)val;
+		} else if (strcmp(arg, "max_pdu") == 0) {
+			const uint16_t min_pdu =
+				unicast ? BT_ISO_CONNECTED_PDU_MIN : BT_ISO_BROADCAST_PDU_MIN;
+
+			argn++;
+			if (argn == argc) {
+				shell_help(sh);
+
+				return -1;
+			}
+
+			val = shell_strtoul(argv[argn], 0, &err);
+			if (err != 0) {
+				shell_error(sh, "Failed to parse max PDU from %s: %d", argv[argn],
+					    err);
+
+				return -1;
+			}
+
+			if (val < min_pdu || val > BT_ISO_PDU_MAX) {
+				shell_error(sh, "Invalid max PDU %lu (range %u-%u)", val, min_pdu,
+					    BT_ISO_PDU_MAX);
+
+				return -1;
+			}
+
+			qos->max_pdu = (uint16_t)val;
+		} else { /* we are no longer parsing QoS values */
+			/* Decrement to return taken argument */
+			argn--;
+			break;
+		}
+
+		argn++;
+	}
+
+	return argn;
+}
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+
 static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 {
-	const struct named_lc3_preset *named_preset;
+	/**
+	 * Pointer to the global default preset in function of the role. This global object may be
+	 * changed by user-specified preset and custom parameters
+	 */
+	struct named_lc3_preset *named_preset;
+	/** Backup of the current preset before applying changes requested by the user */
+	struct named_lc3_preset preset_backup;
 	enum bt_audio_dir dir;
 	bool unicast = true;
+	int err;
 
 	if (!strcmp(argv[1], "sink")) {
 		dir = BT_AUDIO_DIR_SINK;
@@ -2171,89 +2712,101 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 
 	if (argc > 2) {
 		struct bt_audio_codec_cfg *codec_cfg;
+		/* the preset selected by the user */
+		const struct named_lc3_preset *selected_preset;
 
-		named_preset = bap_get_named_preset(unicast, dir, argv[2]);
-		if (named_preset == NULL) {
+		selected_preset = bap_get_named_preset(unicast, dir, argv[2]);
+		if (selected_preset == NULL) {
 			shell_error(sh, "Unable to parse named_preset %s", argv[2]);
 			return -ENOEXEC;
 		}
-
-		if (!strcmp(argv[1], "sink")) {
-			named_preset = memcpy(&default_sink_preset, named_preset,
-					      sizeof(default_sink_preset));
-			codec_cfg = &default_sink_preset.preset.codec_cfg;
-		} else if (!strcmp(argv[1], "source")) {
-			named_preset = memcpy(&default_source_preset, named_preset,
-					      sizeof(default_sink_preset));
-			codec_cfg = &default_source_preset.preset.codec_cfg;
-		} else if (!strcmp(argv[1], "broadcast")) {
-			named_preset = memcpy(&default_broadcast_source_preset, named_preset,
-					      sizeof(default_sink_preset));
-			codec_cfg = &default_broadcast_source_preset.preset.codec_cfg;
-		} else {
-			shell_error(sh, "Invalid dir: %s", argv[1]);
-
-			return -ENOEXEC;
-		}
+		/* Backup the current preset before applying the selected preset */
+		(void)memcpy(&preset_backup, named_preset, sizeof(preset_backup));
+		(void)memcpy(named_preset, selected_preset, sizeof(*named_preset));
+		codec_cfg = &named_preset->preset.codec_cfg;
 
 		if (argc > 3) {
-			struct bt_audio_codec_cfg codec_cfg_backup;
+			size_t argn = 3U;
 
-			memcpy(&codec_cfg_backup, codec_cfg, sizeof(codec_cfg_backup));
-
-			for (size_t argn = 3U; argn < argc; argn++) {
+			while (argn < argc) {
 				const char *arg = argv[argn];
 
 				if (strcmp(arg, "config") == 0) {
 					ssize_t ret;
 
-					if (++argn == argc) {
+					argn++;
+					if (argn == argc) {
 						shell_help(sh);
 
-						memcpy(codec_cfg, &codec_cfg_backup,
-						       sizeof(codec_cfg_backup));
-
-						return SHELL_CMD_HELP_PRINTED;
+						err = SHELL_CMD_HELP_PRINTED;
+						goto restore;
 					}
 
 					ret = parse_config_data_args(sh, argn, argc, argv,
 								     codec_cfg);
 					if (ret < 0) {
-						memcpy(codec_cfg, &codec_cfg_backup,
-						       sizeof(codec_cfg_backup));
-
-						return -ENOEXEC;
+						err = -ENOEXEC;
+						goto restore;
 					}
 
 					argn = ret;
 				} else if (strcmp(arg, "meta") == 0) {
 					ssize_t ret;
 
-					if (++argn == argc) {
+					argn++;
+					if (argn == argc) {
 						shell_help(sh);
 
-						memcpy(codec_cfg, &codec_cfg_backup,
-						       sizeof(codec_cfg_backup));
-
-						return SHELL_CMD_HELP_PRINTED;
+						err = SHELL_CMD_HELP_PRINTED;
+						goto restore;
 					}
 
 					ret = parse_config_meta_args(sh, argn, argc, argv,
 								     codec_cfg);
 					if (ret < 0) {
-						memcpy(codec_cfg, &codec_cfg_backup,
-						       sizeof(codec_cfg_backup));
-
-						return -ENOEXEC;
+						err = -ENOEXEC;
+						goto restore;
 					}
 
 					argn = ret;
-				} else {
+
+				}
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+				else if (strcmp(arg, "qos") == 0) {
+					ssize_t ret;
+
+					argn++;
+					if (argn == argc) {
+						shell_help(sh);
+
+						err = SHELL_CMD_HELP_PRINTED;
+						goto restore;
+					}
+
+					ret = parse_test_qos_args(sh, argn, argc, argv,
+								  &named_preset->preset.qos,
+								  unicast);
+					if (ret < 0) {
+						err = -ENOEXEC;
+						goto restore;
+					}
+
+					argn = ret;
+				}
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+				else {
 					shell_error(sh, "Invalid argument: %s", arg);
 					shell_help(sh);
 
-					return -ENOEXEC;
+					err = -ENOEXEC;
+					goto restore;
 				}
+
+				if (argn >= argc) {
+					break;
+				}
+
+				argn++;
 			}
 		}
 	}
@@ -2264,277 +2817,12 @@ static int cmd_preset(const struct shell *sh, size_t argc, char *argv[])
 	print_qos(&named_preset->preset.qos);
 
 	return 0;
+
+restore:
+	(void)memcpy(named_preset, &preset_backup, sizeof(*named_preset));
+	return err;
 }
 #endif /* IS_BAP_INITIATOR */
-
-#if defined(CONFIG_BT_BAP_BROADCAST_SINK)
-#define PA_SYNC_INTERVAL_TO_TIMEOUT_RATIO 20 /* Set the timeout relative to interval */
-#define PA_SYNC_SKIP         5U
-
-struct bt_broadcast_info {
-	uint32_t broadcast_id;
-	char broadcast_name[BT_AUDIO_BROADCAST_NAME_LEN_MAX + 1];
-};
-
-static struct broadcast_sink_auto_scan {
-	struct broadcast_sink *broadcast_sink;
-	struct bt_broadcast_info broadcast_info;
-} auto_scan = {
-	.broadcast_info = {
-		.broadcast_id = BT_BAP_INVALID_BROADCAST_ID,
-	},
-};
-
-static void clear_auto_scan(void)
-{
-	memset(&auto_scan, 0, sizeof(auto_scan));
-	auto_scan.broadcast_info.broadcast_id = BT_BAP_INVALID_BROADCAST_ID;
-}
-
-static uint16_t interval_to_sync_timeout(uint16_t interval)
-{
-	uint32_t interval_us;
-	uint32_t timeout;
-
-	/* Add retries and convert to unit in 10's of ms */
-	interval_us = BT_GAP_PER_ADV_INTERVAL_TO_US(interval);
-	timeout =
-		BT_GAP_US_TO_PER_ADV_SYNC_TIMEOUT(interval_us) * PA_SYNC_INTERVAL_TO_TIMEOUT_RATIO;
-
-	/* Enforce restraints */
-	timeout = CLAMP(timeout, BT_GAP_PER_ADV_MIN_TIMEOUT, BT_GAP_PER_ADV_MAX_TIMEOUT);
-
-	return (uint16_t)timeout;
-}
-
-static bool scan_check_and_get_broadcast_values(struct bt_data *data, void *user_data)
-{
-	struct bt_broadcast_info *sr_info = (struct bt_broadcast_info *)user_data;
-	struct bt_uuid_16 adv_uuid;
-
-	switch (data->type) {
-	case BT_DATA_SVC_DATA16:
-		if (data->data_len < BT_UUID_SIZE_16 + BT_AUDIO_BROADCAST_ID_SIZE) {
-			return true;
-		}
-
-		if (!bt_uuid_create(&adv_uuid.uuid, data->data, BT_UUID_SIZE_16)) {
-			return true;
-		}
-
-		if (bt_uuid_cmp(&adv_uuid.uuid, BT_UUID_BROADCAST_AUDIO) != 0) {
-			return true;
-		}
-
-		sr_info->broadcast_id = sys_get_le24(data->data + BT_UUID_SIZE_16);
-		return true;
-	case BT_DATA_BROADCAST_NAME:
-		if (!IN_RANGE(data->data_len, BT_AUDIO_BROADCAST_NAME_LEN_MIN,
-			      BT_AUDIO_BROADCAST_NAME_LEN_MAX)) {
-			return false;
-		}
-
-		memcpy(sr_info->broadcast_name, data->data, data->data_len);
-		sr_info->broadcast_name[data->data_len] = '\0';
-		return true;
-	default:
-		return true;
-	}
-}
-
-static void pa_sync_broadcast_sink(const struct bt_le_scan_recv_info *info)
-{
-	struct bt_le_per_adv_sync_param create_params = {0};
-	struct bt_le_local_features feature;
-	int err;
-
-	err = bt_le_get_local_features(&feature);
-	if (err != 0) {
-		bt_shell_error("Failed to get local features: %d", err);
-		return;
-	}
-
-	err = bt_le_scan_stop();
-	if (err != 0) {
-		bt_shell_error("Could not stop scan: %d", err);
-	}
-
-	bt_addr_le_copy(&create_params.addr, info->addr);
-	if (BT_FEAT_LE_PER_ADV_ADI_SUPP(feature.features)) {
-		create_params.options = BT_LE_PER_ADV_SYNC_OPT_FILTER_DUPLICATE;
-	} else {
-		create_params.options = BT_LE_PER_ADV_SYNC_OPT_NONE;
-	}
-	create_params.sid = info->sid;
-	create_params.skip = PA_SYNC_SKIP;
-	create_params.timeout = interval_to_sync_timeout(info->interval);
-
-	bt_shell_print("Attempting to PA sync to the broadcaster");
-	err = bt_le_per_adv_sync_create(&create_params, &per_adv_syncs[selected_per_adv_sync]);
-	if (err != 0) {
-		bt_shell_error("Could not create Broadcast PA sync: %d", err);
-	} else {
-		struct bt_le_per_adv_sync *pa_sync = per_adv_syncs[selected_per_adv_sync];
-		struct scan_delegator_sync_state *sync_state = NULL;
-
-		default_broadcast_sink.pa_sync = pa_sync;
-
-		sync_state = scan_delegator_sync_state_get_by_values(
-			auto_scan.broadcast_info.broadcast_id, info->addr->type, info->sid);
-		if (sync_state == NULL) {
-			sync_state = scan_delegator_sync_state_new();
-
-			if (sync_state == NULL) {
-				bt_shell_error("Could not get new sync state");
-
-				return;
-			}
-		}
-
-		sync_state->pa_sync = pa_sync;
-		sync_state->broadcast_id = auto_scan.broadcast_info.broadcast_id;
-	}
-}
-
-static void broadcast_scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_simple *ad)
-{
-	struct bt_broadcast_info sr_info = {0};
-	bool identified_broadcast = false;
-
-	sr_info.broadcast_id = BT_BAP_INVALID_BROADCAST_ID;
-
-	if (!passes_scan_filter(info, ad)) {
-		return;
-	}
-
-	bt_data_parse(ad, scan_check_and_get_broadcast_values, (void *)&sr_info);
-
-	/* Verify that it is a BAP broadcaster*/
-	if (sr_info.broadcast_id == BT_BAP_INVALID_BROADCAST_ID) {
-		return;
-	}
-
-	bt_shell_print("Found broadcaster with ID 0x%06X (%s) and addr %s and sid 0x%02X (scanning "
-		       "for 0x%06X (%s))",
-		       sr_info.broadcast_id, sr_info.broadcast_name, bt_addr_le_str(info->addr),
-		       info->sid, auto_scan.broadcast_info.broadcast_id,
-		       auto_scan.broadcast_info.broadcast_name);
-
-	if ((auto_scan.broadcast_info.broadcast_id == BT_BAP_INVALID_BROADCAST_ID) &&
-	    (strlen(auto_scan.broadcast_info.broadcast_name) == 0U)) {
-		/* no op */
-		return;
-	}
-
-	if (sr_info.broadcast_id == auto_scan.broadcast_info.broadcast_id) {
-		identified_broadcast = true;
-	} else if ((strlen(auto_scan.broadcast_info.broadcast_name) != 0U) &&
-		   is_substring(auto_scan.broadcast_info.broadcast_name, sr_info.broadcast_name)) {
-		auto_scan.broadcast_info.broadcast_id = sr_info.broadcast_id;
-		identified_broadcast = true;
-	} else {
-		/* no op */
-		return;
-	}
-
-	bt_shell_print("Found matched broadcast with address %s%s", bt_addr_le_str(info->addr),
-		       info->interval > 0U ? "" : " but is not syncable");
-
-	if (info->interval > 0U && identified_broadcast && auto_scan.broadcast_sink != NULL) {
-		pa_sync_broadcast_sink(info);
-	}
-}
-
-static void base_recv(struct bt_bap_broadcast_sink *sink, const struct bt_bap_base *base,
-		      size_t base_size)
-{
-	/* Don't print duplicates */
-	if (base_size != default_broadcast_sink.base_size ||
-	    memcmp(base, &default_broadcast_sink.received_base, base_size) != 0) {
-		bt_shell_print("Received BASE from sink %p:", sink);
-		(void)memcpy(&default_broadcast_sink.received_base, base, base_size);
-		default_broadcast_sink.base_size = base_size;
-
-		print_base(base);
-	}
-}
-
-static void syncable(struct bt_bap_broadcast_sink *sink, const struct bt_iso_biginfo *biginfo)
-{
-	if (default_broadcast_sink.bap_sink == sink) {
-		if (default_broadcast_sink.syncable) {
-			return;
-		}
-
-		bt_shell_print("Sink %p is ready to sync %s encryption", sink,
-			       biginfo->encryption ? "with" : "without");
-		default_broadcast_sink.syncable = true;
-	}
-}
-
-static void bap_pa_sync_synced_cb(struct bt_le_per_adv_sync *sync,
-				  struct bt_le_per_adv_sync_synced_info *info)
-{
-	ARG_UNUSED(info);
-
-	if (auto_scan.broadcast_sink != NULL && auto_scan.broadcast_sink->pa_sync == sync) {
-		bt_shell_print("PA synced to broadcast with broadcast ID 0x%06x",
-			       auto_scan.broadcast_info.broadcast_id);
-
-		if (auto_scan.broadcast_sink->bap_sink == NULL) {
-			bt_shell_print("Attempting to create the sink");
-			int err;
-
-			err = bt_bap_broadcast_sink_create(sync,
-							   auto_scan.broadcast_info.broadcast_id,
-							   &auto_scan.broadcast_sink->bap_sink);
-			if (err != 0) {
-				bt_shell_error("Could not create broadcast sink: %d", err);
-			}
-		} else {
-			bt_shell_print("Sink is already created");
-		}
-	}
-
-	clear_auto_scan();
-}
-
-static void bap_pa_sync_terminated_cb(struct bt_le_per_adv_sync *sync,
-				      const struct bt_le_per_adv_sync_term_info *info)
-{
-	ARG_UNUSED(info);
-
-	if (default_broadcast_sink.pa_sync == sync) {
-		default_broadcast_sink.syncable = false;
-		(void)memset(&default_broadcast_sink.received_base, 0,
-			     sizeof(default_broadcast_sink.received_base));
-	}
-
-	clear_auto_scan();
-}
-
-static void broadcast_scan_timeout_cb(void)
-{
-	bt_shell_print("Scan timeout");
-
-	clear_auto_scan();
-}
-
-static struct bt_bap_broadcast_sink_cb sink_cbs = {
-	.base_recv = base_recv,
-	.syncable = syncable,
-};
-
-static struct bt_le_per_adv_sync_cb bap_pa_sync_cb = {
-	.synced = bap_pa_sync_synced_cb,
-	.term = bap_pa_sync_terminated_cb,
-};
-
-static struct bt_le_scan_cb bap_scan_cb = {
-	.timeout = broadcast_scan_timeout_cb,
-	.recv = broadcast_scan_recv,
-};
-#endif /* CONFIG_BT_BAP_BROADCAST_SINK */
 
 #if defined(CONFIG_BT_AUDIO_RX)
 static size_t rx_streaming_cnt;
@@ -2741,9 +3029,8 @@ static void lc3_decoder_thread_func(void *arg1, void *arg2, void *arg3)
 
 #endif /* CONFIG_LIBLC3*/
 
-static void audio_recv(struct bt_bap_stream *stream,
-		       const struct bt_iso_recv_info *info,
-		       struct net_buf *buf)
+void bap_stream_recv_cb(struct bt_bap_stream *stream, const struct bt_iso_recv_info *info,
+			struct net_buf *buf)
 {
 	struct shell_stream *sh_stream = shell_stream_from_bap_stream(stream);
 
@@ -2890,7 +3177,7 @@ static void stream_metadata_updated_cb(struct bt_bap_stream *stream)
 }
 #endif /* CONFIG_BT_BAP_UNICAST */
 
-static void stream_started_cb(struct bt_bap_stream *bap_stream)
+void bap_stream_started_cb(struct bt_bap_stream *bap_stream)
 {
 	struct shell_stream *sh_stream = shell_stream_from_bap_stream(bap_stream);
 	struct bt_bap_ep_info info = {0};
@@ -3110,21 +3397,6 @@ static void update_usb_streams(struct shell_stream *sh_stream)
 
 static void clear_stream_data(struct shell_stream *sh_stream)
 {
-#if defined(CONFIG_BT_BAP_BROADCAST_SINK)
-	if (IS_ARRAY_ELEMENT(broadcast_sink_streams, sh_stream)) {
-		if (default_broadcast_sink.stream_cnt != 0U) {
-			default_broadcast_sink.stream_cnt--;
-		}
-
-		if (default_broadcast_sink.stream_cnt == 0U) {
-			/* All streams in the broadcast sink has been terminated */
-			memset(&default_broadcast_sink.received_base, 0,
-			       sizeof(default_broadcast_sink.received_base));
-			default_broadcast_sink.syncable = false;
-		}
-	}
-#endif /* CONFIG_BT_BAP_BROADCAST_SINK */
-
 #if defined(CONFIG_BT_AUDIO_RX)
 	if (sh_stream->is_rx) {
 		rx_streaming_cnt--;
@@ -3148,7 +3420,7 @@ static void clear_stream_data(struct shell_stream *sh_stream)
 	sh_stream->is_rx = sh_stream->is_tx = false;
 }
 
-static void stream_stopped_cb(struct bt_bap_stream *stream, uint8_t reason)
+void bap_stream_stopped_cb(struct bt_bap_stream *stream, uint8_t reason)
 {
 	struct shell_stream *sh_stream = shell_stream_from_bap_stream(stream);
 
@@ -3224,9 +3496,10 @@ static void stream_released_cb(struct bt_bap_stream *stream)
 }
 #endif /* CONFIG_BT_BAP_UNICAST */
 
+#if defined(CONFIG_BT_BAP_UNICAST) || defined(CONFIG_BT_BAP_BROADCAST_SOURCE)
 static struct bt_bap_stream_ops stream_ops = {
 #if defined(CONFIG_BT_AUDIO_RX)
-	.recv = audio_recv,
+	.recv = bap_stream_recv_cb,
 #endif /* CONFIG_BT_AUDIO_RX */
 #if defined(CONFIG_BT_BAP_UNICAST)
 	.codec_configured = stream_codec_configured_cb,
@@ -3234,12 +3507,13 @@ static struct bt_bap_stream_ops stream_ops = {
 	.enabled = stream_enabled_cb,
 	.metadata_updated = stream_metadata_updated_cb,
 #endif /* CONFIG_BT_BAP_UNICAST */
-	.started = stream_started_cb,
-	.stopped = stream_stopped_cb,
+	.started = bap_stream_started_cb,
+	.stopped = bap_stream_stopped_cb,
 #if defined(CONFIG_LIBLC3) && defined(CONFIG_BT_AUDIO_TX)
 	.sent = lc3_sent_cb,
 #endif
 };
+#endif /* CONFIG_BT_BAP_UNICAST || CONFIG_BT_BAP_BROADCAST_SOURCE */
 
 #if defined(CONFIG_BT_BAP_BROADCAST_SOURCE)
 static int cmd_select_broadcast_source(const struct shell *sh, size_t argc,
@@ -3268,13 +3542,14 @@ static int cmd_select_broadcast_source(const struct shell *sh, size_t argc,
 	return 0;
 }
 
-static int cmd_create_broadcast(const struct shell *sh, size_t argc,
-				char *argv[])
+static int cmd_create_broadcast(const struct shell *sh, size_t argc, char *argv[])
 {
 	struct bt_bap_broadcast_source_stream_param
 		stream_params[ARRAY_SIZE(broadcast_source_streams)];
 	struct bt_bap_broadcast_source_subgroup_param subgroup_param;
-	struct bt_bap_broadcast_source_param create_param = {0};
+	struct bt_bap_broadcast_source_param create_param = {
+		.packing = BT_ISO_PACKING_SEQUENTIAL,
+	};
 	const struct named_lc3_preset *named_preset;
 	uint32_t broadcast_id = 0U;
 	size_t i;
@@ -3336,6 +3611,90 @@ static int cmd_create_broadcast(const struct shell *sh, size_t argc,
 
 				return -ENOEXEC;
 			}
+		} else if (strcmp(arg, "packing") == 0) {
+			unsigned long val;
+
+			i++;
+			if (i == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			err = 0;
+			val = shell_strtoul(argv[i], 0, &err);
+			if (err != 0 || val > BT_ISO_PACKING_INTERLEAVED) {
+				shell_error(sh, "Invalid packing: %s", argv[i]);
+
+				return -ENOEXEC;
+			}
+
+			create_param.packing = (uint8_t)val;
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+		} else if (strcmp(arg, "iso_interval") == 0) {
+			unsigned long val;
+
+			i++;
+			if (i == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			err = 0;
+			val = shell_strtoul(argv[i], 0, &err);
+			if (err != 0 ||
+			    !IN_RANGE(val, BT_ISO_ISO_INTERVAL_MIN, BT_ISO_ISO_INTERVAL_MAX)) {
+				shell_error(sh, "Invalid iso_interval: %s", argv[i]);
+
+				return -ENOEXEC;
+			}
+
+			create_param.iso_interval = (uint16_t)val;
+		} else if (strcmp(arg, "irc") == 0) {
+			unsigned long val;
+
+			i++;
+			if (i == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			err = 0;
+			val = shell_strtoul(argv[i], 0, &err);
+			if (err != 0 || !IN_RANGE(val, BT_ISO_IRC_MIN, BT_ISO_IRC_MAX)) {
+				shell_error(sh, "Invalid irc: %s", argv[i]);
+
+				return -ENOEXEC;
+			}
+
+			create_param.irc = (uint8_t)val;
+		} else if (strcmp(arg, "pto") == 0) {
+			unsigned long val;
+
+			i++;
+			if (i == argc) {
+				shell_help(sh);
+
+				return SHELL_CMD_HELP_PRINTED;
+			}
+
+			err = 0;
+			val = shell_strtoul(argv[i], 0, &err);
+			if (err != 0 || val > BT_ISO_PTO_MAX) {
+				shell_error(sh, "Invalid pto: %s", argv[i]);
+
+				return -ENOEXEC;
+			}
+
+			create_param.pto = (uint8_t)val;
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+		} else {
+			shell_error(sh, "Invalid argument: %s", arg);
+			shell_help(sh);
+
+			return -ENOEXEC;
 		}
 
 		i++;
@@ -3351,7 +3710,6 @@ static int cmd_create_broadcast(const struct shell *sh, size_t argc,
 	shell_print(sh, "Generated broadcast_id 0x%06X", broadcast_id);
 
 	copy_broadcast_source_preset(&default_source, named_preset);
-
 	(void)memset(stream_params, 0, sizeof(stream_params));
 	for (i = 0U; i < ARRAY_SIZE(stream_params); i++) {
 		stream_params[i].stream =
@@ -3375,6 +3733,7 @@ static int cmd_create_broadcast(const struct shell *sh, size_t argc,
 	shell_print(sh, "Broadcast source created: preset %s",
 		    named_preset->name);
 	default_source.broadcast_id = broadcast_id;
+	default_source.is_cap = false;
 
 	if (default_stream == NULL) {
 		default_stream = bap_stream_from_shell_stream(&broadcast_source_streams[0]);
@@ -3468,296 +3827,6 @@ static int cmd_delete_broadcast(const struct shell *sh, size_t argc,
 }
 #endif /* CONFIG_BT_BAP_BROADCAST_SOURCE */
 
-#if defined(CONFIG_BT_BAP_BROADCAST_SINK)
-static int create_broadcast_sink(const struct shell *sh, struct bt_le_per_adv_sync *per_adv_sync,
-				 uint32_t broadcast_id)
-{
-	struct scan_delegator_sync_state *sync_state = NULL;
-	int err;
-
-	shell_print(sh, "Creating broadcast sink with broadcast ID 0x%06X", broadcast_id);
-
-	err = bt_bap_broadcast_sink_create(per_adv_sync, broadcast_id,
-					   &default_broadcast_sink.bap_sink);
-	if (err != 0) {
-		shell_error(sh, "Failed to create broadcast sink: %d", err);
-
-		return -ENOEXEC;
-	}
-
-	default_broadcast_sink.pa_sync = per_adv_sync;
-
-	/* Lookup sync_state by PA sync or by values */
-	sync_state = scan_delegator_sync_state_get_by_pa(per_adv_sync);
-	if (sync_state == NULL) {
-		struct bt_le_per_adv_sync_info sync_info;
-
-		err = bt_le_per_adv_sync_get_info(per_adv_sync, &sync_info);
-		if (err != 0) {
-			bt_shell_error("Failed to get sync info: %d", err);
-			err = bt_bap_broadcast_sink_delete(default_broadcast_sink.bap_sink);
-			if (err != 0) {
-				bt_shell_error("Failed to delete broadcast sink: %d", err);
-			}
-
-			return -ENOEXEC;
-		}
-
-		sync_state = scan_delegator_sync_state_get_by_values(
-			auto_scan.broadcast_info.broadcast_id, sync_info.addr.type, sync_info.sid);
-	}
-
-	if (sync_state == NULL) {
-		sync_state = scan_delegator_sync_state_new();
-
-		if (sync_state == NULL) {
-			bt_shell_error("Could not get new sync state");
-			err = bt_bap_broadcast_sink_delete(default_broadcast_sink.bap_sink);
-			if (err != 0) {
-				bt_shell_error("Failed to delete broadcast sink: %d", err);
-			}
-
-			return -ENOEXEC;
-		}
-	}
-
-	sync_state->pa_sync = per_adv_sync;
-	sync_state->broadcast_id = (uint32_t)broadcast_id;
-
-	return 0;
-}
-
-static int cmd_create_broadcast_sink(const struct shell *sh, size_t argc, char *argv[])
-{
-	struct bt_le_per_adv_sync *per_adv_sync = per_adv_syncs[selected_per_adv_sync];
-
-	ARG_UNUSED(argc);
-
-	unsigned long broadcast_id;
-	int err = 0;
-
-	broadcast_id = shell_strtoul(argv[1], 0, &err);
-	if (err != 0) {
-		shell_error(sh, "Could not parse broadcast_id: %d", err);
-
-		return -ENOEXEC;
-	}
-
-	if (broadcast_id > BT_AUDIO_BROADCAST_ID_MAX) {
-		shell_error(sh, "Invalid broadcast_id: %lu", broadcast_id);
-
-		return -ENOEXEC;
-	}
-
-	if (per_adv_sync == NULL) {
-		const struct bt_le_scan_param param = {
-			.type = BT_LE_SCAN_TYPE_PASSIVE,
-			.options = BT_LE_SCAN_OPT_NONE,
-			.interval = BT_GAP_SCAN_FAST_INTERVAL,
-			.window = BT_GAP_SCAN_FAST_WINDOW,
-			.timeout = 1000U, /* 10ms units -> 10 second timeout */
-		};
-
-		shell_print(sh, "No PA sync available, starting scanning for broadcast_id");
-
-		err = bt_le_scan_start(&param, NULL);
-		if (err != 0) {
-			shell_print(sh, "Fail to start scanning: %d", err);
-
-			return -ENOEXEC;
-		}
-
-		auto_scan.broadcast_sink = &default_broadcast_sink;
-		auto_scan.broadcast_info.broadcast_id = broadcast_id;
-	} else {
-		return create_broadcast_sink(sh, per_adv_sync, (uint32_t)broadcast_id);
-	}
-
-	return 0;
-}
-
-static int cmd_create_sink_by_name(const struct shell *sh, size_t argc, char *argv[])
-{
-	const struct bt_le_scan_param param = {
-		.type = BT_LE_SCAN_TYPE_PASSIVE,
-		.options = BT_LE_SCAN_OPT_NONE,
-		.interval = BT_GAP_SCAN_FAST_INTERVAL,
-		.window = BT_GAP_SCAN_FAST_WINDOW,
-		.timeout = 1000U, /* 10ms units -> 10 second timeout */
-	};
-	char *broadcast_name;
-	int err = 0;
-
-	ARG_UNUSED(argc);
-
-	broadcast_name = argv[1];
-	if (!IN_RANGE(strlen(broadcast_name), BT_AUDIO_BROADCAST_NAME_LEN_MIN,
-		      BT_AUDIO_BROADCAST_NAME_LEN_MAX)) {
-		shell_error(sh, "Broadcast name should be minimum %d and maximum %d characters",
-			    BT_AUDIO_BROADCAST_NAME_LEN_MIN, BT_AUDIO_BROADCAST_NAME_LEN_MAX);
-
-		return -ENOEXEC;
-	}
-
-	shell_print(sh, "Starting scanning for broadcast_name");
-
-	err = bt_le_scan_start(&param, NULL);
-	if (err != 0) {
-		shell_print(sh, "Fail to start scanning: %d", err);
-
-		return -ENOEXEC;
-	}
-
-	memcpy(auto_scan.broadcast_info.broadcast_name, broadcast_name, strlen(broadcast_name));
-	auto_scan.broadcast_info.broadcast_name[strlen(broadcast_name)] = '\0';
-
-	auto_scan.broadcast_info.broadcast_id = BT_BAP_INVALID_BROADCAST_ID;
-	auto_scan.broadcast_sink = &default_broadcast_sink;
-
-	return 0;
-}
-
-static int cmd_sync_broadcast(const struct shell *sh, size_t argc, char *argv[])
-{
-	struct bt_bap_stream *streams[ARRAY_SIZE(broadcast_sink_streams)];
-	uint8_t bcode[BT_ISO_BROADCAST_CODE_SIZE] = {0};
-	bool bcode_set = false;
-	uint32_t bis_bitfield;
-	size_t stream_cnt;
-	int err = 0;
-
-	bis_bitfield = 0U;
-	stream_cnt = 0U;
-	for (size_t argn = 1U; argn < argc; argn++) {
-		const char *arg = argv[argn];
-
-		if (strcmp(argv[argn], "bcode") == 0) {
-			size_t len;
-
-			if (++argn == argc) {
-				shell_help(sh);
-
-				return SHELL_CMD_HELP_PRINTED;
-			}
-
-			arg = argv[argn];
-
-			len = hex2bin(arg, strlen(arg), bcode, sizeof(bcode));
-			if (len == 0) {
-				shell_print(sh, "Invalid broadcast code: %s", arg);
-
-				return -ENOEXEC;
-			}
-
-			bcode_set = true;
-		} else if (strcmp(argv[argn], "bcode_str") == 0) {
-			if (++argn == argc) {
-				shell_help(sh);
-
-				return SHELL_CMD_HELP_PRINTED;
-			}
-
-			arg = argv[argn];
-
-			if (strlen(arg) == 0U || strlen(arg) > sizeof(bcode)) {
-				shell_print(sh, "Invalid broadcast code: %s", arg);
-
-				return -ENOEXEC;
-			}
-
-			memcpy(bcode, arg, strlen(arg));
-			bcode_set = true;
-		} else {
-			unsigned long val;
-
-			val = shell_strtoul(arg, 0, &err);
-			if (err != 0) {
-				shell_error(sh, "Could not parse BIS index val: %d", err);
-
-				return -ENOEXEC;
-			}
-
-			if (!IN_RANGE(val, BT_ISO_BIS_INDEX_MIN, BT_ISO_BIS_INDEX_MAX)) {
-				shell_error(sh, "Invalid index: %lu", val);
-
-				return -ENOEXEC;
-			}
-
-			bis_bitfield |= BT_ISO_BIS_INDEX_BIT(val);
-			stream_cnt++;
-		}
-	}
-
-	if (default_broadcast_sink.bap_sink == NULL) {
-		shell_error(sh, "No sink available");
-		return -ENOEXEC;
-	}
-
-	(void)memset(streams, 0, sizeof(streams));
-	for (size_t i = 0U; i < ARRAY_SIZE(streams); i++) {
-		streams[i] = bap_stream_from_shell_stream(&broadcast_sink_streams[i]);
-	}
-
-	err = bt_bap_broadcast_sink_sync(default_broadcast_sink.bap_sink, bis_bitfield, streams,
-					 bcode_set ? bcode : NULL);
-	if (err != 0) {
-		shell_error(sh, "Failed to sync to broadcast: %d", err);
-		return err;
-	}
-
-	default_broadcast_sink.stream_cnt = stream_cnt;
-
-	return 0;
-}
-
-static int cmd_stop_broadcast_sink(const struct shell *sh, size_t argc,
-				   char *argv[])
-{
-	int err;
-
-	ARG_UNUSED(argc);
-	ARG_UNUSED(argv);
-
-	if (default_broadcast_sink.bap_sink == NULL) {
-		shell_error(sh, "No sink available");
-		return -ENOEXEC;
-	}
-
-	err = bt_bap_broadcast_sink_stop(default_broadcast_sink.bap_sink);
-	if (err != 0) {
-		shell_error(sh, "Failed to stop sink: %d", err);
-		return err;
-	}
-
-	return err;
-}
-
-static int cmd_term_broadcast_sink(const struct shell *sh, size_t argc,
-				   char *argv[])
-{
-	int err;
-
-	ARG_UNUSED(argc);
-	ARG_UNUSED(argv);
-
-	if (default_broadcast_sink.bap_sink == NULL) {
-		shell_error(sh, "No sink available");
-		return -ENOEXEC;
-	}
-
-	err = bt_bap_broadcast_sink_delete(default_broadcast_sink.bap_sink);
-	if (err != 0) {
-		shell_error(sh, "Failed to term sink: %d", err);
-		return err;
-	}
-
-	default_broadcast_sink.bap_sink = NULL;
-	default_broadcast_sink.syncable = false;
-
-	return err;
-}
-#endif /* CONFIG_BT_BAP_BROADCAST_SINK */
-
 static int cmd_set_loc(const struct shell *sh, size_t argc, char *argv[])
 {
 	int err = 0;
@@ -3796,6 +3865,12 @@ static int cmd_set_loc(const struct shell *sh, size_t argc, char *argv[])
 	if (err != 0) {
 		shell_error(sh, "Set available contexts err %d", err);
 		return -ENOEXEC;
+	}
+
+	if (dir == BT_AUDIO_DIR_SINK) {
+		supported_sink_audio_location = loc;
+	} else {
+		supported_source_audio_location = loc;
 	}
 
 	return 0;
@@ -3863,7 +3938,7 @@ static int cmd_context(const struct shell *sh, size_t argc, char *argv[])
 
 static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 {
-	int err, i;
+	int err;
 
 	if (initialized) {
 		shell_print(sh, "Already initialized");
@@ -3878,10 +3953,6 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 	}
 
 	if (IS_ENABLED(CONFIG_BT_PACS)) {
-		static const struct bt_audio_codec_cap lc3_codec_cap = BT_AUDIO_CODEC_CAP_LC3(
-			BT_AUDIO_CODEC_CAP_FREQ_ANY, BT_AUDIO_CODEC_CAP_DURATION_ANY,
-			BT_AUDIO_CODEC_CAP_CHAN_COUNT_SUPPORT(1U, 2U), 30U, 155U,
-			MAX_CODEC_FRAMES_PER_SDU, DEFAULT_CONTEXT);
 		const struct bt_pacs_register_param pacs_param = {
 			IF_ENABLED(CONFIG_BT_PAC_SNK, (.snk_pac = true,))
 			IF_ENABLED(CONFIG_BT_PAC_SNK_LOC, (.snk_loc = true,))
@@ -3889,10 +3960,10 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 			IF_ENABLED(CONFIG_BT_PAC_SRC_LOC, (.src_loc = true,))
 		};
 		static struct bt_pacs_cap cap_sink = {
-			.codec_cap = &lc3_codec_cap,
+			.codec_cap = &bap_lc3_codec_cap,
 		};
 		static struct bt_pacs_cap cap_source = {
-			.codec_cap = &lc3_codec_cap,
+			.codec_cap = &bap_lc3_codec_cap,
 		};
 
 		err = bt_pacs_register(&pacs_param);
@@ -3910,7 +3981,8 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 		}
 
 		if (IS_ENABLED(CONFIG_BT_PAC_SNK_LOC)) {
-			err = bt_pacs_set_location(BT_AUDIO_DIR_SINK, DEFAULT_LOCATION);
+			err = bt_pacs_set_location(BT_AUDIO_DIR_SINK,
+						   supported_sink_audio_location);
 			__ASSERT(err == 0, "Failed to set sink location: %d", err);
 		}
 
@@ -3926,7 +3998,8 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 		}
 
 		if (IS_ENABLED(CONFIG_BT_PAC_SRC_LOC)) {
-			err = bt_pacs_set_location(BT_AUDIO_DIR_SOURCE, DEFAULT_LOCATION);
+			err = bt_pacs_set_location(BT_AUDIO_DIR_SOURCE,
+						   supported_source_audio_location);
 			__ASSERT(err == 0, "Failed to set source location: %d", err);
 		}
 	}
@@ -3970,7 +4043,7 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 #endif /* CONFIG_BT_BAP_UNICAST_SERVER */
 
 #if defined(CONFIG_BT_BAP_UNICAST)
-	for (i = 0; i < ARRAY_SIZE(unicast_streams); i++) {
+	for (size_t i = 0U; i < ARRAY_SIZE(unicast_streams); i++) {
 		bt_bap_stream_cb_register(bap_stream_from_shell_stream(&unicast_streams[i]),
 					  &stream_ops);
 
@@ -3985,19 +4058,8 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 	}
 #endif /* CONFIG_BT_BAP_UNICAST */
 
-#if defined(CONFIG_BT_BAP_BROADCAST_SINK)
-	bt_bap_broadcast_sink_register_cb(&sink_cbs);
-	bt_le_per_adv_sync_cb_register(&bap_pa_sync_cb);
-	bt_le_scan_cb_register(&bap_scan_cb);
-
-	for (i = 0; i < ARRAY_SIZE(broadcast_sink_streams); i++) {
-		bt_bap_stream_cb_register(bap_stream_from_shell_stream(&broadcast_sink_streams[i]),
-					  &stream_ops);
-	}
-#endif /* CONFIG_BT_BAP_BROADCAST_SOURCE */
-
 #if defined(CONFIG_BT_BAP_BROADCAST_SOURCE)
-	for (i = 0; i < ARRAY_SIZE(broadcast_source_streams); i++) {
+	for (size_t i = 0U; i < ARRAY_SIZE(broadcast_source_streams); i++) {
 		bt_bap_stream_cb_register(
 			bap_stream_from_shell_stream(&broadcast_source_streams[i]), &stream_ops);
 	}
@@ -4044,12 +4106,12 @@ static int cmd_init(const struct shell *sh, size_t argc, char *argv[])
 
 #if defined(CONFIG_BT_AUDIO_TX)
 
-#define DATA_MTU CONFIG_BT_ISO_TX_MTU
-NET_BUF_POOL_FIXED_DEFINE(tx_pool, 1, DATA_MTU, CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
+NET_BUF_POOL_FIXED_DEFINE(tx_pool, 1, BT_ISO_SDU_BUF_SIZE(MAX_SDU_SIZE),
+			  CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
 
 static int cmd_send(const struct shell *sh, size_t argc, char *argv[])
 {
-	static uint8_t data[DATA_MTU - BT_ISO_CHAN_SEND_RESERVE];
+	static uint8_t data[MAX_SDU_SIZE];
 	int ret, len;
 	struct net_buf *buf;
 
@@ -4260,30 +4322,31 @@ static int cmd_print_ase_info(const struct shell *sh, size_t argc, char *argv[])
 	"[program_info_uri <URI>]" HELP_SEP "[audio_active_state <state>]" HELP_SEP                \
 	"[bcast_flag]" HELP_SEP "[extended <meta>]" HELP_SEP "[vendor <meta>]]"
 
+#if defined(CONFIG_BT_ISO_TEST_PARAMS)
+#define HELP_CIG_TEST_PARAMS " [iso_interval <interval>] [c_to_p_ft <ft>] [p_to_c_ft <ft>]"
+#define HELP_BIG_TEST_PARAMS " [iso_interval <interval>] [irc <irc>] [pto <pto>]"
+#define HELP_CFG_QOS                                                                               \
+	"\n[qos" HELP_SEP "[nse <nse>]" HELP_SEP "[bn <bn>]" HELP_SEP "[max_pdu <max_pdu>]]"
+#else
+#define HELP_CIG_TEST_PARAMS ""
+#define HELP_BIG_TEST_PARAMS ""
+#define HELP_CFG_QOS ""
+#endif /* CONFIG_BT_ISO_TEST_PARAMS */
+
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	bap_cmds,
 	SHELL_CMD_ARG(init, NULL, NULL, cmd_init, 1,
 		      IS_ENABLED(CONFIG_BT_BAP_UNICAST_SERVER) ? 2 : 0),
 #if defined(CONFIG_BT_BAP_BROADCAST_SOURCE)
 	SHELL_CMD_ARG(select_broadcast, NULL, "<stream>", cmd_select_broadcast_source, 2, 0),
-	SHELL_CMD_ARG(create_broadcast, NULL, "[preset <preset_name>] [enc <broadcast_code>]",
-		      cmd_create_broadcast, 1, 2),
+	SHELL_CMD_ARG(create_broadcast, NULL,
+		      "[preset <preset_name>] [enc <broadcast_code>] [packing <packing>]"
+		      HELP_BIG_TEST_PARAMS,
+		      cmd_create_broadcast, 1, IS_ENABLED(CONFIG_BT_ISO_TEST_PARAMS) ? 12 : 6),
 	SHELL_CMD_ARG(start_broadcast, NULL, "", cmd_start_broadcast, 1, 0),
 	SHELL_CMD_ARG(stop_broadcast, NULL, "", cmd_stop_broadcast, 1, 0),
 	SHELL_CMD_ARG(delete_broadcast, NULL, "", cmd_delete_broadcast, 1, 0),
 #endif /* CONFIG_BT_BAP_BROADCAST_SOURCE */
-#if defined(CONFIG_BT_BAP_BROADCAST_SINK)
-	SHELL_CMD_ARG(create_broadcast_sink, NULL, "0x<broadcast_id>", cmd_create_broadcast_sink, 2,
-		      0),
-	SHELL_CMD_ARG(create_sink_by_name, NULL, "<broadcast_name>", cmd_create_sink_by_name, 2, 0),
-	SHELL_CMD_ARG(sync_broadcast, NULL,
-		      "0x<bis_index> [[[0x<bis_index>] 0x<bis_index>] ...] "
-		      "[bcode <broadcast code> || bcode_str <broadcast code as string>]",
-		      cmd_sync_broadcast, 2, ARRAY_SIZE(broadcast_sink_streams) + 1),
-	SHELL_CMD_ARG(stop_broadcast_sink, NULL, "Stops broadcast sink", cmd_stop_broadcast_sink, 1,
-		      0),
-	SHELL_CMD_ARG(term_broadcast_sink, NULL, "", cmd_term_broadcast_sink, 1, 0),
-#endif /* CONFIG_BT_BAP_BROADCAST_SINK */
 #if defined(CONFIG_BT_BAP_UNICAST)
 #if defined(CONFIG_BT_BAP_UNICAST_CLIENT)
 	SHELL_CMD_ARG(discover, NULL, "[dir: sink, source]", cmd_discover, 1, 1),
@@ -4291,7 +4354,10 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 		      "<direction: sink, source> <index> [loc <loc_bits>] [preset <preset_name>]",
 		      cmd_config, 3, 4),
 	SHELL_CMD_ARG(connect, NULL, "Connect the CIS of the stream", cmd_connect, 1, 0),
-	SHELL_CMD_ARG(qos, NULL, "Send QoS configure for Unicast Group", cmd_qos, 1, 0),
+	SHELL_CMD_ARG(qos, NULL,
+		      "Send QoS configure for Unicast Group [packing <packing>]"
+		      HELP_CIG_TEST_PARAMS,
+		      cmd_qos, 1, IS_ENABLED(CONFIG_BT_ISO_TEST_PARAMS) ? 8 : 2),
 	SHELL_CMD_ARG(enable, NULL, "[context]", cmd_enable, 1, 1),
 	SHELL_CMD_ARG(stop, NULL, NULL, cmd_stop, 1, 0),
 	SHELL_CMD_ARG(list, NULL, NULL, cmd_list, 1, 0),
@@ -4308,8 +4374,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 #endif /* CONFIG_BT_BAP_UNICAST */
 #if IS_BAP_INITIATOR
 	SHELL_CMD_ARG(preset, NULL,
-		      "<sink, source, broadcast> [preset] " HELP_CFG_DATA " " HELP_CFG_META,
-		      cmd_preset, 2, 34),
+		      "<sink, source, broadcast> [preset] " HELP_CFG_DATA " " HELP_CFG_META
+		      " " HELP_CFG_QOS,
+		      cmd_preset, 2, IS_ENABLED(CONFIG_BT_ISO_TEST_PARAMS) ? 41 : 34),
 #endif /* IS_BAP_INITIATOR */
 #if defined(CONFIG_BT_AUDIO_TX)
 	SHELL_CMD_ARG(send, NULL, "Send to Audio Stream [data]", cmd_send, 1, 1),

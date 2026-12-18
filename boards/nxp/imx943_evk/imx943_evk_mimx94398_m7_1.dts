@@ -8,10 +8,15 @@
 
 #include <nxp/imx/nxp_imx943_m7_1.dtsi>
 #include "imx943_evk-pinctrl.dtsi"
+#include "imx943_evk_a55_mcore_ipc.dtsi"
 
 / {
-	model = "NXP i.MX943 EVK board";
 	compatible = "nxp,imx943_evk";
+	model = "NXP i.MX943 EVK board";
+
+	aliases {
+		watchdog0 = &wdog6;
+	};
 
 	chosen {
 		zephyr,flash = &itcm;
@@ -32,20 +37,20 @@
 		pinctrl-0 = <&flexio1_io5_default>;
 		pinctrl-names = "default";
 
+		status = "okay";
+
 		pwm_1 {
 			pin-id = <5>;
 			prescaler = <1>;
 		};
-
-		status = "okay";
 	};
 };
 
 &lpuart12 {
-	status = "okay";
 	current-speed = <115200>;
 	pinctrl-0 = <&lpuart12_default>;
 	pinctrl-names = "default";
+	status = "okay";
 };
 
 &gpt_hw_timer3 {
@@ -53,5 +58,9 @@
 };
 
 &tstmr2 {
+	status = "okay";
+};
+
+&wdog6 {
 	status = "okay";
 };

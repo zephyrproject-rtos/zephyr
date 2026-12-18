@@ -94,6 +94,15 @@ tests:
     filter: CONFIG_FLASH_HAS_DRIVER_ENABLED
     platform_allow:
       - pic32cm_sg00_cpro
+  drivers.flash.common.nrf_rram.isr_write:
+    platform_allow:
+      - nrf54l15dk/nrf54l15/cpuapp
+    extra_configs:
+      - CONFIG_TEST_FORCE_STORAGE_PARTITION=y
+      - CONFIG_TEST_FLASH_WRITE_FROM_ISR=y
+      - CONFIG_ASSERT=y
+    integration_platforms:
+      - nrf54l15dk/nrf54l15/cpuapp
   drivers.flash.common.no_explicit_erase:
     platform_allow:
       - nrf54l15dk/nrf54l05/cpuapp
@@ -116,6 +125,7 @@ tests:
     platform_allow:
       - nrf54h20dk/nrf54h20/cpuapp
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     harness_config:
       fixture: gpio_loopback
   drivers.flash.common.nrf54lm20a:
@@ -215,6 +225,7 @@ tests:
     integration_platforms:
       - stm32h573i_dk
     platform_allow:
+      - b_u585i_iot02a
       - stm32h573i_dk
       - stm32l562e_dk
     extra_args:
@@ -267,6 +278,11 @@ tests:
       - DTC_OVERLAY_FILE="./socs/ra8_ospi_b_nor.overlay"
     extra_conf_files:
       - ${ZEPHYR_BASE}/tests/drivers/flash/common/socs/ra8_ospi_b_nor.conf
+  drivers.flash.common.mspi_runtime_sfdp:
+    platform_allow:
+      - nrf7120dk/nrf7120/cpuapp
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE=boards/nrf7120dk_nrf7120_cpuapp_runtime_sfdp.overlay
   drivers.flash.common.mspi_single_io:
     platform_allow:
       - nrf54h20dk/nrf54h20/cpuapp
@@ -324,16 +340,37 @@ tests:
       fixture: mikroe_flash_5_click
     platform_allow:
       - frdm_mcxn947/mcxn947/cpu0
+      - ek_ra8m1
     extra_args:
       - SHIELD=mikroe_flash_5_click
       - DTC_OVERLAY_FILE="./boards/mikroe_flash_5_click.overlay"
       - EXTRA_CONF_FILE="./boards/mikroe_flash_5_click.conf"
+  drivers.flash.common.spi_nand.mikroe_flash_8_click:
+    harness_config:
+      fixture: mikroe_flash_8_click
+    platform_allow:
+      - frdm_mcxn947/mcxn947/cpu0
+      - ek_ra8m1
+    extra_args:
+      - SHIELD=mikroe_flash_8_click
+      - DTC_OVERLAY_FILE="./boards/mikroe_flash_8_click.overlay"
+      - EXTRA_CONF_FILE="./boards/mikroe_flash_8_click.conf"
+  drivers.flash.common.spi_nand.mikroe_flash_15_click:
+    harness_config:
+      fixture: mikroe_flash_15_click
+    platform_allow:
+      - ek_ra8m1
+    extra_args:
+      - SHIELD=mikroe_flash_15_click
+      - DTC_OVERLAY_FILE="./boards/mikroe_flash_15_click.overlay"
+      - EXTRA_CONF_FILE="./boards/mikroe_flash_15_click.conf"
   drivers.flash.common.spi_nand.w25n01gv:
     harness_config:
       fixture: w25n01gv
     platform_allow:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     extra_args:
       - FILE_SUFFIX="w25n01gv"
       - EXTRA_CONF_FILE="./boards/mikroe_flash_5_click.conf"
@@ -343,14 +380,14 @@ tests:
       - versalnet_rpu/amd_versalnet_rpu
   drivers.flash.common.andestech_qspi_nor:
     platform_allow:
-      - adp_xc7k/ae350
-      - adp_xc7k/ae350/clic
+      - adp_xc7k/ae350_a25
+      - adp_xc7k/ae350_d23/clic
     extra_args:
       - CONF_FILE="./prj.conf ./boards/${BOARD}_andestech_qspi_nor.conf"
   drivers.flash.common.andestech_qspi_nor_xip:
     platform_allow:
-      - adp_xc7k/ae350
-      - adp_xc7k/ae350/clic
+      - adp_xc7k/ae350_a25
+      - adp_xc7k/ae350_d23/clic
     extra_args:
       - DTC_OVERLAY_FILE="./boards/${BOARD}_andestech_qspi_nor_xip.overlay"
       - CONF_FILE="./prj.conf ./boards/${BOARD}_andestech_qspi_nor_xip.conf"
@@ -376,7 +413,6 @@ tests:
       - kit_pse84_ai/pse846gps2dbzc4a/m55
     extra_configs:
       - CONFIG_TEST_FORCE_STORAGE_PARTITION=y
-      - CONFIG_TEST_DRIVER_FLASH_SIZE=-1
     integration_platforms:
       - kit_pse84_eval/pse846gps2dbzc4a/m33
   drivers.flash.common.stm32.xspi_driver_relocation:

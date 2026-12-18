@@ -73,6 +73,8 @@ struct uart_aesc_config {
 
 static void uart_aesc_poll_out(const struct device *dev, unsigned char c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 
 	while ((sys_read32(data->reg_base + UART_AESC_FIFO_STATUS) &
@@ -85,6 +87,8 @@ static void uart_aesc_poll_out(const struct device *dev, unsigned char c)
 
 static int uart_aesc_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	uint32_t val;
 
@@ -102,6 +106,8 @@ static int uart_aesc_poll_in(const struct device *dev, unsigned char *c)
 static int uart_aesc_fifo_fill(const struct device *dev,
 			       const uint8_t *tx_data, int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	int i = 0;
 
@@ -116,6 +122,8 @@ static int uart_aesc_fifo_fill(const struct device *dev,
 static int uart_aesc_fifo_read(const struct device *dev, uint8_t *rx_data,
 			       const int size)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	int i = 0;
 	uint32_t val;
@@ -133,6 +141,8 @@ static int uart_aesc_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void uart_aesc_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	uint32_t ie = sys_read32(data->reg_base + UART_AESC_IE);
 
@@ -141,6 +151,8 @@ static void uart_aesc_irq_tx_enable(const struct device *dev)
 
 static void uart_aesc_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	uint32_t ie = sys_read32(data->reg_base + UART_AESC_IE);
 
@@ -149,6 +161,8 @@ static void uart_aesc_irq_tx_disable(const struct device *dev)
 
 static int uart_aesc_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 
 	return !!(sys_read32(data->reg_base + UART_AESC_FIFO_STATUS) &
@@ -157,6 +171,8 @@ static int uart_aesc_irq_tx_ready(const struct device *dev)
 
 static int uart_aesc_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 
 	return !!(sys_read32(data->reg_base + UART_AESC_IP) &
@@ -165,6 +181,8 @@ static int uart_aesc_irq_tx_complete(const struct device *dev)
 
 static void uart_aesc_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	uint32_t ie = sys_read32(data->reg_base + UART_AESC_IE);
 
@@ -173,6 +191,8 @@ static void uart_aesc_irq_rx_enable(const struct device *dev)
 
 static void uart_aesc_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	uint32_t ie = sys_read32(data->reg_base + UART_AESC_IE);
 
@@ -181,6 +201,8 @@ static void uart_aesc_irq_rx_disable(const struct device *dev)
 
 static int uart_aesc_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 
 	return !!(sys_read32(data->reg_base + UART_AESC_FIFO_STATUS) &
@@ -189,6 +211,8 @@ static int uart_aesc_irq_rx_ready(const struct device *dev)
 
 static void uart_aesc_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	uint32_t error_enable = sys_read32(data->reg_base + UART_AESC_ERROR_ENABLE);
 
@@ -199,6 +223,8 @@ static void uart_aesc_irq_err_enable(const struct device *dev)
 
 static void uart_aesc_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	uint32_t error_enable = sys_read32(data->reg_base + UART_AESC_ERROR_ENABLE);
 
@@ -209,6 +235,8 @@ static void uart_aesc_irq_err_disable(const struct device *dev)
 
 static int uart_aesc_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 
 	/* ip already returns pending & masks, so any set bit means active IRQ */
@@ -219,6 +247,8 @@ static void uart_aesc_irq_callback_set(const struct device *dev,
 					uart_irq_callback_user_data_t cb,
 					void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 
 	data->irq_cb = cb;
@@ -227,6 +257,8 @@ static void uart_aesc_irq_callback_set(const struct device *dev,
 
 static void uart_aesc_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_aesc_data *data = DEV_DATA(dev);
 	uint32_t pending;
 	uint32_t err_pending;
@@ -245,6 +277,8 @@ static void uart_aesc_isr(const struct device *dev)
 
 static int uart_aesc_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
 	const struct uart_aesc_config *cfg = DEV_CFG(dev);
 	volatile uintptr_t *base_addr =

@@ -52,6 +52,8 @@ static bool i2c_nrfx_twim_rtio_start(const struct device *dev, int *status)
 	struct i2c_dt_spec *dt_spec = sqe->iodev->data;
 	struct rtio_iodev_sqe *iodev_sqe;
 	int error;
+	const uint8_t *buf;
+	uint32_t buf_len;
 
 	switch (sqe->op) {
 	case RTIO_OP_RX:
@@ -61,29 +63,37 @@ static bool i2c_nrfx_twim_rtio_start(const struct device *dev, int *status)
 				break;
 			}
 
+			/*
+			 * We will copy the message buffer to the user RX buffer if RX operation
+			 * completes successfully. The user_rx_buf != NULL indicates the current
+			 * operation is an RX operation using the message buffer.
+			 */
 			data->user_rx_buf = sqe->rx.buf;
 			data->user_rx_buf_size = sqe->rx.buf_len;
+
 			error = i2c_nrfx_twim_msg_transfer(dev, I2C_MSG_READ | sqe->iodev_flags,
 							   config->common.msg_buf,
 							   data->user_rx_buf_size,
 							   dt_spec->addr);
+			if (error) {
+				/* RX operation using the message buffer was not started */
+				data->user_rx_buf = NULL;
+			}
 		} else {
-			data->user_rx_buf = NULL;
 			error = i2c_nrfx_twim_msg_transfer(dev, I2C_MSG_READ | sqe->iodev_flags,
 							   sqe->rx.buf, sqe->rx.buf_len,
 							   dt_spec->addr);
 		}
 		break;
 	case RTIO_OP_TINY_TX:
-		error = i2c_nrfx_twim_msg_transfer(dev, I2C_MSG_WRITE | sqe->iodev_flags,
-						   sqe->tiny_tx.buf, sqe->tiny_tx.buf_len,
-						   dt_spec->addr);
-		break;
 	case RTIO_OP_TX:
+		buf = sqe->op == RTIO_OP_TX ? sqe->tx.buf : sqe->tiny_tx.buf;
+		buf_len = sqe->op == RTIO_OP_TX ? sqe->tx.buf_len : sqe->tiny_tx.buf_len;
+
 		/* If buffer is not accessible by DMA, copy it into the internal driver buffer */
-		if (!nrf_dma_accessible_check(&config->common.twim, sqe->tx.buf)) {
+		if (!nrf_dma_accessible_check(&config->common.twim, buf)) {
 			/* Validate buffer will fit */
-			if (sqe->tx.buf_len > config->common.msg_buf_size) {
+			if (buf_len > config->common.msg_buf_size) {
 				LOG_ERR("Need to use the internal driver "
 					"buffer but its size is insufficient "
 					"(%u > %u). "
@@ -91,17 +101,16 @@ static bool i2c_nrfx_twim_rtio_start(const struct device *dev, int *status)
 					"zephyr,flash-buf-max-size property "
 					"(the one with greater value) in the "
 					"\"%s\"' node.",
-					sqe->tx.buf_len, config->common.msg_buf_size, dev->name);
+					buf_len, config->common.msg_buf_size, dev->name);
 				error = -ENOSPC;
 				break;
 			}
 
-			memcpy(config->common.msg_buf, sqe->tx.buf, sqe->tx.buf_len);
-			sqe->tx.buf = config->common.msg_buf;
+			memcpy(config->common.msg_buf, buf, buf_len);
+			buf = config->common.msg_buf;
 		}
 		error = i2c_nrfx_twim_msg_transfer(dev, I2C_MSG_WRITE | sqe->iodev_flags,
-						   (uint8_t *)sqe->tx.buf, sqe->tx.buf_len,
-						   dt_spec->addr);
+						   (uint8_t *)buf, buf_len, dt_spec->addr);
 		break;
 	case RTIO_OP_I2C_CONFIGURE:
 		*status = i2c_nrfx_twim_configure(dev, sqe->i2c_config);
@@ -150,6 +159,8 @@ static void i2c_nrfx_twim_rtio_complete(const struct device *dev, int status)
 
 static int i2c_nrfx_twim_rtio_configure(const struct device *dev, uint32_t i2c_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 	struct i2c_rtio *ctx = config->ctx;
 
@@ -159,6 +170,8 @@ static int i2c_nrfx_twim_rtio_configure(const struct device *dev, uint32_t i2c_c
 static int i2c_nrfx_twim_rtio_transfer(const struct device *dev, struct i2c_msg *msgs,
 				       uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 	struct i2c_rtio *ctx = config->ctx;
 
@@ -167,6 +180,8 @@ static int i2c_nrfx_twim_rtio_transfer(const struct device *dev, struct i2c_msg 
 
 static int i2c_nrfx_twim_rtio_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 	struct i2c_rtio *ctx = config->ctx;
 
@@ -175,6 +190,8 @@ static int i2c_nrfx_twim_rtio_recover_bus(const struct device *dev)
 
 static void i2c_nrfx_twim_rtio_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_seq)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 	struct i2c_rtio *ctx = config->ctx;
 	int ret;
@@ -203,8 +220,14 @@ static void event_handler(nrfx_twim_event_t const *p_event, void *p_context)
 	struct i2c_nrfx_twim_rtio_data *data = dev->data;
 	int status = p_event->type == NRFX_TWIM_EVT_DONE ? 0 : -EIO;
 
-	if (data->user_rx_buf) {
-		memcpy(data->user_rx_buf, config->common.msg_buf, data->user_rx_buf_size);
+	/* RX user buffer is only set if we are doing an RX operation using the message buffer */
+	if (data->user_rx_buf != NULL) {
+		/* Copy message buffer to user RX buffer if RX operation successful */
+		if (status == 0) {
+			memcpy(data->user_rx_buf, config->common.msg_buf, data->user_rx_buf_size);
+		}
+
+		data->user_rx_buf = NULL;
 	}
 
 	i2c_nrfx_twim_rtio_complete(dev, status);
@@ -219,6 +242,8 @@ static DEVICE_API(i2c, i2c_nrfx_twim_driver_api) = {
 
 static int i2c_nrfx_twim_rtio_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_nrfx_twim_rtio_config *config = dev->config;
 
 	i2c_rtio_init(config->ctx, dev);
@@ -228,6 +253,8 @@ static int i2c_nrfx_twim_rtio_init(const struct device *dev)
 #ifdef CONFIG_DEVICE_DEINIT_SUPPORT
 static int i2c_nrfx_twim_rtio_deinit(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return i2c_nrfx_twim_common_deinit(dev);
 }
 #endif

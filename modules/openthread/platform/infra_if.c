@@ -12,7 +12,6 @@
 #include <common/code_utils.hpp>
 #include <platform-zephyr.h>
 #include <zephyr/kernel.h>
-#include <zephyr/net/ethernet.h>
 #include <zephyr/net/icmp.h>
 #include <zephyr/net/mld.h>
 #include <zephyr/net/net_if.h>
@@ -21,7 +20,6 @@
 #include <zephyr/net/openthread.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/socket_service.h>
-#include <icmpv6.h>
 
 #if defined(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_NAT64_TRANSLATOR)
 #include <zephyr/net/net_pkt_filter.h>
@@ -44,7 +42,6 @@ static void handle_ra_from_ot(const uint8_t *buffer, uint16_t buffer_length);
 
 static struct zsock_pollfd sockfd_raw[MAX_SERVICES];
 static void raw_receive_handler(struct net_socket_service_event *evt);
-static void remove_checksums_for_eth_offloading(uint8_t *buf, uint16_t len);
 static bool infra_if_nat64_try_consume_packet(struct npf_test *test, struct net_pkt *pkt);
 static int raw_infra_if_sock = -1;
 
@@ -189,27 +186,40 @@ static void handle_ra_from_ot(const uint8_t *buffer, uint16_t buffer_length)
 	struct net_if_addr *ifaddr = NULL;
 	struct net_in6_addr addr_to_add_from_pio = {0};
 	struct net_in6_addr nexthop = {0};
-	uint8_t i = sizeof(struct net_icmp_hdr) + sizeof(struct net_icmpv6_ra_hdr);
+	uint16_t i = sizeof(struct net_icmp_hdr) + sizeof(struct net_icmpv6_ra_hdr);
 
 	while (i + sizeof(struct net_icmpv6_nd_opt_hdr) <= buffer_length) {
 		const struct net_icmpv6_nd_opt_hdr *opt_hdr =
 			(const struct net_icmpv6_nd_opt_hdr *)&buffer[i];
+		const uint8_t *opt_data = &buffer[i + sizeof(struct net_icmpv6_nd_opt_hdr)];
+		uint16_t opt_len = opt_hdr->len * 8U;
 
-		i += sizeof(struct net_icmpv6_nd_opt_hdr);
+		/* Option length is in units of 8 octets, option header included */
+		if ((opt_len == 0U) || (opt_len > buffer_length - i)) {
+			break;
+		}
+
 		switch (opt_hdr->type) {
 		case NET_ICMPV6_ND_OPT_PREFIX_INFO:
 			const struct net_icmpv6_nd_opt_prefix_info *pio =
-				(const struct net_icmpv6_nd_opt_prefix_info *)&buffer[i];
+				(const struct net_icmpv6_nd_opt_prefix_info *)opt_data;
+
+			if (opt_len < sizeof(struct net_icmpv6_nd_opt_hdr) +
+					      sizeof(struct net_icmpv6_nd_opt_prefix_info)) {
+				break;
+			}
+
 			prefix_added = net_if_ipv6_prefix_add(ail_iface_ptr,
 							      (struct net_in6_addr *)pio->prefix,
 							      pio->prefix_len, pio->valid_lifetime);
-			i += sizeof(struct net_icmpv6_nd_opt_prefix_info);
 			if (net_ipv6_addr_generate_iid(
 				ail_iface_ptr, (struct net_in6_addr *)pio->prefix,
 				COND_CODE_1(CONFIG_NET_IPV6_IID_STABLE,
-				     ((uint8_t *)&ail_iface_ptr->config.ip.ipv6->network_counter),
+				     ((uint8_t *)&net_if_get_config(ail_iface_ptr)->ip.ipv6
+							->network_counter),
 				     (NULL)), COND_CODE_1(CONFIG_NET_IPV6_IID_STABLE,
-				     (sizeof(ail_iface_ptr->config.ip.ipv6->network_counter)),
+				     (sizeof(net_if_get_config(ail_iface_ptr)->ip.ipv6
+							->network_counter)),
 				     (0U)), 0U, &addr_to_add_from_pio,
 				net_if_get_link_addr(ail_iface_ptr)) < 0) {
 				break;
@@ -223,14 +233,27 @@ static void handle_ra_from_ot(const uint8_t *buffer, uint16_t buffer_length)
 					     NET_ADDR_AUTOCONF, pio->valid_lifetime);
 			break;
 		case NET_ICMPV6_ND_OPT_ROUTE:
-			uint8_t prefix_field_len = (opt_hdr->len - 1) * 8;
-			const otIp6Address *br_omr_addr = get_ot_slaac_address(ot_instance);
-
 			const struct net_icmpv6_nd_opt_route_info *rio =
-				(const struct net_icmpv6_nd_opt_route_info *)&buffer[i];
+				(const struct net_icmpv6_nd_opt_route_info *)opt_data;
+			const otIp6Address *br_omr_addr;
+			uint16_t prefix_field_len;
 
-			i += sizeof(struct net_icmpv6_nd_opt_route_info);
-			memcpy(&rio_prefix.s6_addr, &buffer[i], prefix_field_len);
+			if (opt_len < sizeof(struct net_icmpv6_nd_opt_hdr) +
+					      sizeof(struct net_icmpv6_nd_opt_route_info)) {
+				break;
+			}
+
+			/* Prefix field is 0, 8 or 16 octets long (RFC 4191) */
+			prefix_field_len = opt_len - sizeof(struct net_icmpv6_nd_opt_hdr) -
+					   sizeof(struct net_icmpv6_nd_opt_route_info);
+			if (prefix_field_len > sizeof(rio_prefix.s6_addr)) {
+				break;
+			}
+
+			memset(&rio_prefix, 0, sizeof(rio_prefix));
+			memcpy(&rio_prefix.s6_addr, opt_data + sizeof(*rio), prefix_field_len);
+
+			br_omr_addr = get_ot_slaac_address(ot_instance);
 			if (!otIp6IsAddressUnspecified(br_omr_addr)) {
 				memcpy(&nexthop.s6_addr, br_omr_addr->mFields.m8,
 				       sizeof(br_omr_addr->mFields.m8));
@@ -246,6 +269,8 @@ static void handle_ra_from_ot(const uint8_t *buffer, uint16_t buffer_length)
 		default:
 			break;
 		}
+
+		i += opt_len;
 	}
 }
 
@@ -406,61 +431,11 @@ otError infra_if_send_raw_message(uint8_t *buf, uint16_t len)
 {
 	otError error = OT_ERROR_NONE;
 
-	remove_checksums_for_eth_offloading(buf, len);
-
 	VerifyOrExit(zsock_send(raw_infra_if_sock, buf, len, 0) > 0,
 		     error = OT_ERROR_FAILED);
 
 exit:
 	return error;
-}
-
-static void remove_checksums_for_eth_offloading(uint8_t *buf, uint16_t len)
-{
-	struct net_ipv4_hdr *ipv4_hdr = (struct net_ipv4_hdr *)buf;
-	uint8_t *pkt_cursor = NULL;
-	struct ethernet_config config;
-
-	if ((net_eth_get_hw_capabilities(ail_iface_ptr) & ETHERNET_HW_TX_CHKSUM_OFFLOAD) == 0) {
-		return; /* No checksum offload capabilities*/
-	}
-
-	if (net_eth_get_hw_config(ail_iface_ptr, ETHERNET_CONFIG_TYPE_TX_CHECKSUM_SUPPORT,
-				  &config) != 0) {
-		return; /* No TX checksum capabilities*/
-	}
-
-	pkt_cursor = buf + (ipv4_hdr->vhl & 0x0F) * 4;
-
-	if ((config.chksum_support & NET_IF_CHECKSUM_IPV4_HEADER) != 0) {
-		ipv4_hdr->chksum = 0;
-	}
-
-	switch (ipv4_hdr->proto) {
-	case NET_IPPROTO_ICMP:
-		if ((config.chksum_support & NET_IF_CHECKSUM_IPV4_ICMP) != 0) {
-			struct net_icmp_hdr *icmp_hdr = (struct net_icmp_hdr *)pkt_cursor;
-
-			icmp_hdr->chksum = 0;
-		}
-	break;
-	case NET_IPPROTO_UDP:
-		if ((config.chksum_support & NET_IF_CHECKSUM_IPV4_UDP) != 0) {
-			struct net_udp_hdr *udp_hdr = (struct net_udp_hdr *)pkt_cursor;
-
-			udp_hdr->chksum = 0;
-		}
-	break;
-	case NET_IPPROTO_TCP:
-		if ((config.chksum_support & NET_IF_CHECKSUM_IPV4_TCP) != 0) {
-			struct net_tcp_hdr *tcp_hdr = (struct net_tcp_hdr *)pkt_cursor;
-
-			tcp_hdr->chksum = 0;
-		}
-	break;
-	default:
-		break;
-	}
 }
 
 static bool infra_if_nat64_try_consume_packet(struct npf_test *test, struct net_pkt *pkt)

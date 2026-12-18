@@ -37,8 +37,9 @@
 			reg = <0x43001400 0x400>;
 			interrupts = <113 0>;
 			clocks = <&mclkperiph CLOCK_MCHP_MCLKPERIPH_ID_APBD_TC6>,
-				 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_TC6>;
-			clock-names = "mclk", "gclk";
+				 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_TC6>,
+				 <&mclkperiph CLOCK_MCHP_MCLKPERIPH_ID_APBD_TC7>;
+			clock-names = "mclk", "gclk", "client_mclk";
 			max-bit-width = <16>;
 			channels = <2>;
 			status = "disabled";
@@ -53,6 +54,20 @@
 			clock-names = "mclk", "gclk";
 			max-bit-width = <16>;
 			channels = <2>;
+			status = "disabled";
+		};
+
+		sdhc1: sdhc@46000000 {
+			compatible = "microchip,sdhc-g1";
+			reg = <0x46000000 0x234>;
+			interrupts = <136 0>;
+			interrupt-names = "sdhc-int";
+			clocks = <&mclkperiph CLOCK_MCHP_MCLKPERIPH_ID_AHB_SDHC1>,
+				 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_SDHC1>,
+				 <&gclkperiph CLOCK_MCHP_GCLKPERIPH_ID_SDHC1_SLOW>;
+			clock-names = "mclk", "gclk", "gclk-slow";
+			min-bus-freq = <400000>;
+			max-bus-freq = <25000000>;
 			status = "disabled";
 		};
 	};

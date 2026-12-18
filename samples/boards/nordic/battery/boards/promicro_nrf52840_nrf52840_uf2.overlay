@@ -1,0 +1,7 @@
+/*
+ * Copyright (c) 2026 Maksim Salau
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include "promicro_nrf52840_nrf52840.overlay"

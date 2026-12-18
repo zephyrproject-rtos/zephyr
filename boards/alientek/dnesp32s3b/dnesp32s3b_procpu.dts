@@ -8,11 +8,10 @@
 #include <espressif/partitions_0x0_amp_16M.dtsi>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include "dnesp32s3b-pinctrl.dtsi"
-#include <zephyr/dt-bindings/display/panel.h>
 
 / {
-	model = "DNESP32S3B PROCPU";
 	compatible = "alientek,dnesp32s3b";
+	model = "DNESP32S3B PROCPU";
 
 	aliases {
 		led0 = &ledb;
@@ -91,11 +90,11 @@
 };
 
 &uart0 {
-	status = "okay";
 	pinctrl-0 = <&uart0_default>;
 	pinctrl-names = "default";
 
 	current-speed = <115200>;
+	status = "okay";
 };
 
 &gpio0 {
@@ -107,11 +106,11 @@
 };
 
 &i2c0 {
-	status = "okay";
 	pinctrl-0 = <&i2c0_default>;
 	pinctrl-names = "default";
 
 	clock-frequency = <I2C_BITRATE_STANDARD>;
+	status = "okay";
 
 	io_expander: xl9555@20 {
 		compatible = "nxp,pca9555";
@@ -144,14 +143,14 @@
 };
 
 &lcd_cam {
-	status = "okay";
 	pinctrl-0 = <&lcd_cam_default>;
 	pinctrl-names = "default";
+	status = "okay";
 };
 
 &lcd_cam_disp {
-	status = "okay";
 	cs-gpios = <&gpio0 1 GPIO_ACTIVE_LOW>;
+	status = "okay";
 
 	st7789v: st7789v@0 {
 		compatible = "sitronix,st7789v";
@@ -166,7 +165,7 @@
 		gctrl = <0x35>;
 		mdac = <0x60>; /* RGB order, swap XY, mirror X */
 		lcm = <0x2c>;
-		pixel-format = <PANEL_PIXEL_FORMAT_RGB_565>;
+		pixel-format = "rgb565";
 		gamma = <0x01>;
 		porch-param = [0c 0c 00 33 33];
 		cmd2en-param = [5a 69 02 01];

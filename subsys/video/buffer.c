@@ -152,6 +152,17 @@ int video_enqueue(const struct device *dev, struct video_buffer *buf)
 		return -EINVAL;
 	}
 
+	if (video_buf[buf->index].buffer == NULL) {
+		LOG_ERR("Buffer %u is not allocated", buf->index);
+		return -EINVAL;
+	}
+
+	/* The driver gets the pool entry, so memory of the caller would be ignored */
+	if (buf->buffer != NULL && buf->buffer != video_buf[buf->index].buffer) {
+		LOG_ERR("Buffer %u does not match the pool entry", buf->index);
+		return -EINVAL;
+	}
+
 	video_buf[buf->index].type = buf->type;
 
 	return video_driver_enqueue(dev, &video_buf[buf->index]);
@@ -186,7 +197,8 @@ int video_transfer_buffer(const struct device *src, const struct device *sink,
 
 int video_set_signal(const struct device *dev, struct k_poll_signal *sig)
 {
-	if (dev == NULL || sig == NULL) {
+	/* sig == NULL is valid: it unregisters the current signal */
+	if (dev == NULL) {
 		return -EINVAL;
 	}
 

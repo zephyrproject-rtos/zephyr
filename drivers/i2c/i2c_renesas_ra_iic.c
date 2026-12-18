@@ -21,6 +21,7 @@
 #if CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY
 #include <zephyr/drivers/gpio.h>
 #include "i2c_bitbang.h"
+#include "i2c-priv.h"
 #endif /* CONFIG_I2C_RENESAS_RA_IIC_BUS_RECOVERY */
 
 #include <zephyr/logging/log.h>
@@ -98,6 +99,8 @@ struct ra_iic_ctrl_bitrate {
 
 static int i2c_ra_iic_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_ra_iic_config *config = dev->config;
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
 	uint32_t desire_bitrate;
@@ -160,6 +163,8 @@ static int i2c_ra_iic_configure(const struct device *dev, uint32_t dev_config)
 
 static int i2c_ra_iic_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
 	*dev_config = data->dev_config;
 
@@ -169,6 +174,8 @@ static int i2c_ra_iic_get_config(const struct device *dev, uint32_t *dev_config)
 static int i2c_ra_iic_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 			       uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ra_iic_data *data = (struct i2c_ra_iic_data *const)dev->data;
 	struct i2c_msg *current, *next;
 	fsp_err_t fsp_err = FSP_SUCCESS;
@@ -736,6 +743,8 @@ static int calc_iic_target_clock_setting(const struct device *dev, const uint32_
 
 static int i2c_ra_iic_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ra_iic_data *data = dev->data;
 	fsp_err_t fsp_err;
 	int ret;
@@ -798,6 +807,8 @@ RELEASE_BUS:
 
 static int i2c_ra_iic_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ra_iic_data *data = dev->data;
 	fsp_err_t fsp_err;
 	int ret = 0;
@@ -860,6 +871,8 @@ static int i2c_ra_iic_bitbang_get_sda(void *io_context)
 
 static int i2c_ra_iic_recover(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_ra_iic_config *config = dev->config;
 	struct i2c_ra_iic_data *data = dev->data;
 	struct i2c_bitbang bitbang_ctx;
@@ -870,6 +883,7 @@ static int i2c_ra_iic_recover(const struct device *dev)
 	};
 
 	uint32_t bitrate_cfg;
+	fsp_err_t fsp_err;
 	int ret = 0;
 
 	if (!gpio_is_ready_dt(&config->scl)) {
@@ -883,6 +897,14 @@ static int i2c_ra_iic_recover(const struct device *dev)
 	}
 
 	k_mutex_lock(&data->bus_mutex, K_FOREVER);
+
+	/* Stop the IIC peripheral: disables its interrupts so that the
+	 * bit-banged clocks/STOP cannot raise spurious IIC events.
+	 */
+	fsp_err = R_IIC_MASTER_Close(&data->control_ctrl);
+	if (fsp_err != FSP_SUCCESS) {
+		LOG_WRN("Failed to close I2C controller (FSP_ERR=%d)", fsp_err);
+	}
 
 	ret = gpio_pin_configure_dt(&config->scl, GPIO_OUTPUT_HIGH);
 	if (ret != 0) {
@@ -914,6 +936,19 @@ static int i2c_ra_iic_recover(const struct device *dev)
 
 restore:
 	(void)pinctrl_apply_state(config->pcfg, PINCTRL_STATE_DEFAULT);
+
+	/* Drop any completion event signalled before or during the recovery. */
+	k_sem_reset(&data->complete_sem);
+
+	/* Full IIC reset with the pins back on the peripheral: clears BBSY/MST
+	 * and the FSP transfer state left over from the failed transfer.
+	 */
+	fsp_err = R_IIC_MASTER_Open(&data->control_ctrl, &data->ctrl_fconfig);
+	if (fsp_err != FSP_SUCCESS) {
+		LOG_ERR("Failed to reopen I2C controller (FSP_ERR=%d)", fsp_err);
+		ret = -EIO;
+	}
+
 	k_mutex_unlock(&data->bus_mutex);
 
 	return ret;

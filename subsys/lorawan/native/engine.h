@@ -69,6 +69,7 @@ enum lwan_req_type {
 	LWAN_REQ_SET_CONF_MSG_TRIES,
 	LWAN_REQ_SET_CHANNELS_MASK,
 	LWAN_REQ_LINK_CHECK,
+	LWAN_REQ_JOIN_AIRTIME,
 };
 
 struct lwan_req {
@@ -90,6 +91,10 @@ struct lwan_req {
 
 void engine_init(struct lwan_ctx *ctx);
 int engine_post_req_wait(struct lwan_req *req);
+
+#if defined(CONFIG_ZTEST)
+void engine_stop(void);
+#endif /* CONFIG_ZTEST */
 
 /* Called by MAC handlers to unblock the waiting caller. */
 void engine_signal_result(const struct lwan_req *req, int result);

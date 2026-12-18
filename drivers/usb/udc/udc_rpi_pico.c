@@ -393,6 +393,7 @@ static void rpi_pico_handle_xfer_next(const struct device *dev,
 	}
 
 	if (err != 0) {
+		buf = udc_buf_get(cfg);
 		udc_submit_ep_event(dev, buf, -ECONNREFUSED);
 	} else {
 		udc_ep_set_busy(cfg, true);
@@ -583,6 +584,7 @@ static void rpi_pico_isr_handler(const struct device *dev)
 	uint32_t handled = 0;
 
 	if (status & USB_INTS_DEV_SOF_BITS) {
+		(void)sys_read32((mm_reg_t)&base->sof_rd);
 		handled |= USB_INTS_DEV_SOF_BITS;
 		udc_submit_sof_event(dev);
 	}
@@ -1010,6 +1012,10 @@ static int udc_rpi_pico_disable(const struct device *dev)
 	}
 
 	config->irq_disable_func(dev);
+
+	/* Remove the pull-up on DP so that the host sees the device disconnect */
+	sie_dp_pullup(dev, false);
+
 	LOG_DBG("Disable device %p", dev);
 
 	return 0;
@@ -1141,7 +1147,7 @@ static const struct udc_api udc_rpi_pico_api = {
 
 #define UDC_RPI_PICO_DEVICE_DEFINE(n)							\
 	UDC_RPI_PICO_PINCTRL_DT_INST_DEFINE(n);						\
-	K_THREAD_STACK_DEFINE(udc_rpi_pico_stack_##n, CONFIG_UDC_RPI_PICO_STACK_SIZE);	\
+	K_KERNEL_STACK_DEFINE(udc_rpi_pico_stack_##n, CONFIG_UDC_RPI_PICO_STACK_SIZE);	\
 											\
 	SYS_MEM_BLOCKS_DEFINE_STATIC_WITH_EXT_BUF(rpi_pico_mb_##n,			\
 						  64U, 58U,				\
@@ -1160,7 +1166,7 @@ static const struct udc_api udc_rpi_pico_api = {
 											\
 		k_thread_create(&priv->thread_data,					\
 				udc_rpi_pico_stack_##n,					\
-				K_THREAD_STACK_SIZEOF(udc_rpi_pico_stack_##n),		\
+				K_KERNEL_STACK_SIZEOF(udc_rpi_pico_stack_##n),		\
 				udc_rpi_pico_thread_##n,				\
 				(void *)dev, NULL, NULL,				\
 				K_PRIO_COOP(CONFIG_UDC_RPI_PICO_THREAD_PRIORITY),	\

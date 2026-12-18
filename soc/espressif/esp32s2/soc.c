@@ -45,10 +45,10 @@ void IRAM_ATTR __esp_platform_app_start(void)
 
 	esp_efuse_init_virtual();
 
-#if CONFIG_ESP_SPIRAM
+#if CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM
 	esp_init_psram();
 
-	/* Init Shared Multi Heap for PSRAM */
+#if CONFIG_SHARED_MULTI_HEAP
 	int err = esp_psram_smh_init();
 
 	if (err) {
@@ -56,6 +56,7 @@ void IRAM_ATTR __esp_platform_app_start(void)
 	}
 #endif
 
+#endif
 	/* Start Zephyr */
 	z_prep_c();
 

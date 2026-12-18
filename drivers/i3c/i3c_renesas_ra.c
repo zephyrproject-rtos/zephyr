@@ -1132,6 +1132,7 @@ static DEVICE_API(i3c, i3c_renesas_ra_api) = {
 
 #define I3C_RENESAS_RA_IRQ_EN(index, isr_name, isr_func, event_name)                               \
 	R_ICU->IELSR[DT_INST_IRQ_BY_NAME(index, isr_name, irq)] = BSP_PRV_IELS_ENUM(event_name);   \
+	BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(event_name));                           \
 	IRQ_CONNECT(DT_INST_IRQ_BY_NAME(index, isr_name, irq),                                     \
 		    DT_INST_IRQ_BY_NAME(index, isr_name, priority), isr_func,                      \
 		    DEVICE_DT_INST_GET(index), 0);                                                 \

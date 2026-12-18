@@ -39,6 +39,7 @@ elseif(CONFIG_BT_MESH_GATT_PROXY)
   src/test_suspend.c
   src/test_beacon.c
   src/test_provision.c
+  src/test_gatt_srv.c
  )
 
 elseif(CONFIG_BT_CTLR_LOW_LAT)
@@ -71,6 +72,11 @@ else()
   src/test_cdb.c
  )
 
+endif()
+
+if(CONFIG_BT_MESH_GATT_PROXY)
+  add_subdirectory(${ZEPHYR_BASE}/tests/bluetooth/common/testlib testlib)
+  target_link_libraries(app PRIVATE testlib)
 endif()
 
 zephyr_include_directories(

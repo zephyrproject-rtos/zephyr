@@ -26,6 +26,7 @@ LOG_MODULE_REGISTER(mdns_resp_test);
 #include <zephyr/ztest.h>
 
 #include "dns_pack.h"
+#include "dns_internal.h"
 
 #define NULL_CHAR_SIZE 1
 #define EXT_RECORDS_NUM 3
@@ -110,6 +111,20 @@ static struct net_in6_addr sender_ll_addr = {{{
 
 static struct net_in6_addr extra_addr = { { { 0x20, 0x01, 0x0d, 0xb8, 1, 0, 0, 0,
 					      0, 0, 0, 0, 0, 0, 0, 0x1 } } };
+
+/* 169.254.12.3: link-local (RFC 6762 4), and octets of one, two and three digits */
+static const uint8_t ipv4_rev_name[] = {
+	1, '3', 2, '1', '2', 3, '2', '5', '4', 3, '1', '6', '9',
+	7, 'i', 'n', '-', 'a', 'd', 'd', 'r', 4, 'a', 'r', 'p', 'a', 0,
+};
+
+/* 169.254.12.4 is not on any interface */
+static const uint8_t ipv4_other_rev_name[] = {
+	1, '4', 2, '1', '2', 3, '2', '5', '4', 3, '1', '6', '9',
+	7, 'i', 'n', '-', 'a', 'd', 'd', 'r', 4, 'a', 'r', 'p', 'a', 0,
+};
+
+static const struct net_in_addr extra_addr4 = { { { 169, 254, 12, 3 } } };
 
 static bool test_started;
 static struct k_sem wait_data;
@@ -257,7 +272,7 @@ static int sender_iface(const struct device *dev, struct net_pkt *pkt)
 	return 0;
 }
 
-static struct dummy_api net_iface_api = {
+static DEVICE_API(dummy, net_iface_api) = {
 	.iface_api.init = net_iface_init,
 	.send = sender_iface,
 };
@@ -302,7 +317,7 @@ static void net_iface_init2(struct net_if *iface)
 	net_if_flag_set(iface, NET_IF_IPV6_NO_ND);
 }
 
-static struct dummy_api net_iface_api2 = {
+static DEVICE_API(dummy, net_iface_api2) = {
 	.iface_api.init = net_iface_init2,
 	.send = sender_iface,
 };
@@ -340,8 +355,6 @@ static void *test_setup(void)
 		records[i].text = services[i].text;
 		records[i].port = &services[i].port;
 	}
-
-	mdns_responder_set_ext_records(records, EXT_RECORDS_NUM);
 
 	/* The semaphore is there to wait the data to be received. */
 	k_sem_init(&wait_data, 0, UINT_MAX);
@@ -400,9 +413,19 @@ static void free_ext_record(struct dns_sd_rec *rec)
 	}
 }
 
+extern void mdns_test_reset_rate_limit(void);
+extern void mdns_test_fail_next_send(void);
+
 static void before(void *d)
 {
 	ARG_UNUSED(d);
+
+	/* Tests send the same queries: each starts with no answer sent */
+	mdns_test_reset_rate_limit();
+
+	/* Re-register every time: a test may unregister the records */
+	zassert_ok(mdns_responder_set_ext_records(records, EXT_RECORDS_NUM),
+		   "Failed to register the external records");
 
 	responses_count = 0;
 	test_started = true;
@@ -421,6 +444,8 @@ static void cleanup(void *d)
 		}
 	}
 
+	(void)net_if_ipv4_addr_rm(iface1, &extra_addr4);
+
 	/* Clear semaphore counter */
 	while (k_sem_take(&wait_data, K_NO_WAIT) == 0) {
 		/* NOP */
@@ -433,6 +458,37 @@ static void cleanup(void *d)
 	}
 
 	mh_reset_capture();
+}
+
+static void check_ptr_resp(struct net_pkt *pkt, const uint8_t *exp_name, size_t exp_name_len)
+{
+	/* zephyr.local */
+	static const uint8_t zephyr_local[] = {
+		6, 'z', 'e', 'p', 'h', 'y', 'r', 5, 'l', 'o', 'c', 'a', 'l', 0,
+	};
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+	uint8_t name[128];
+	uint8_t rdata[sizeof(zephyr_local)];
+
+	zassert_true(exp_name_len <= sizeof(name), "Name too long");
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zexpect_equal(net_ntohs(resp_header.ancount), 1, "Invalid answer count");
+
+	zassert_ok(net_pkt_read(pkt, name, exp_name_len), "net_pkt read failed");
+	zexpect_mem_equal(name, exp_name, exp_name_len, "Wrong answer name");
+
+	zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)), "net_pkt read failed");
+	zexpect_equal(net_ntohs(resp_record.type), DNS_RR_TYPE_PTR, "Invalid record type");
+	zassert_equal(net_ntohs(resp_record.rdlength), sizeof(zephyr_local), "Invalid rdlength");
+
+	zassert_ok(net_pkt_read(pkt, rdata, sizeof(rdata)), "net_pkt read failed");
+	zexpect_mem_equal(rdata, zephyr_local, sizeof(zephyr_local), "Wrong host name");
 }
 
 /* A query from port 5353 is one multicast DNS responder talking to another; a
@@ -575,7 +631,10 @@ ZTEST(test_mdns_responder, test_external_records)
 	/* Remove record from the middle */
 	free_ext_record(records[1]);
 
-	/* Repeat service type enumeration */
+	/* Repeat service type enumeration: the records that stay are answered
+	 * again only once the answers sent less than a second ago are forgotten
+	 */
+	mdns_test_reset_rate_limit();
 	send_msg(dns_sd_service_enumeration_query, sizeof(dns_sd_service_enumeration_query));
 
 	/* Expect 3 packets */
@@ -591,6 +650,56 @@ ZTEST(test_mdns_responder, test_external_records)
 				     sizeof(payload_foo_tcp_local));
 	check_service_type_enum_resp(response_pkts[6], payload_custom_tcp_local,
 				     sizeof(payload_custom_tcp_local));
+}
+
+/* NULL with a zero count unregisters the external records, so only the
+ * statically registered services are enumerated afterwards.
+ */
+ZTEST(test_mdns_responder, test_external_records_clear)
+{
+	int res;
+
+	zassert_not_null(alloc_ext_record("bar", "_foo", "_tcp", "local", NULL, 0, 5353),
+			 "Failed to alloc the record");
+
+	zassert_equal(mdns_responder_set_ext_records(NULL, 1), -EINVAL,
+		      "NULL records with a non-zero count must be rejected");
+	zassert_equal(mdns_responder_set_ext_records(records, 0), -EINVAL,
+		      "Zero count with non-NULL records must be rejected");
+
+	zassert_ok(mdns_responder_set_ext_records(NULL, 0),
+		   "Failed to unregister the external records");
+
+	send_msg(dns_sd_service_enumeration_query, sizeof(dns_sd_service_enumeration_query));
+
+	/* Expect the static service only */
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	zassert_ok(res, "Did not receive a response");
+
+	check_service_type_enum_resp(response_pkts[0], payload_foo_udp_local,
+				     sizeof(payload_foo_udp_local));
+
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	zassert_equal(res, -EAGAIN, "Unexpected response after unregistering the records");
+
+	/* Registering again brings the external record back */
+	zassert_ok(mdns_responder_set_ext_records(records, EXT_RECORDS_NUM),
+		   "Failed to register the external records");
+
+	/* The static service was answered less than a second ago */
+	mdns_test_reset_rate_limit();
+
+	send_msg(dns_sd_service_enumeration_query, sizeof(dns_sd_service_enumeration_query));
+
+	for (int i = 0; i < 2; ++i) {
+		res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+		zassert_ok(res, "Did not receive a response number %d", i + 1);
+	}
+
+	check_service_type_enum_resp(response_pkts[1], payload_foo_udp_local,
+				     sizeof(payload_foo_udp_local));
+	check_service_type_enum_resp(response_pkts[2], payload_foo_tcp_local,
+				     sizeof(payload_foo_tcp_local));
 }
 
 static void skip_labels(struct net_pkt *pkt)
@@ -695,6 +804,146 @@ ZTEST(test_mdns_responder, test_basic_query)
 	check_basic_query_resp(response_pkts[0]);
 }
 
+ZTEST(test_mdns_responder, test_ptr_to_domain)
+{
+	static uint8_t zephyr_local_query[] = {
+		/* Header */
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01
+	};
+	int res;
+
+	/* Send PTR mDNS query for zephyr.local */
+	send_msg(zephyr_local_query, sizeof(zephyr_local_query));
+
+	/* Expect no response */
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	zassert_not_ok(res, "Spurious response");
+}
+
+static void check_ipv6_ptr_query_resp(uint8_t *exp_queried_record, struct net_pkt *pkt)
+{
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+
+	/* zephyr.local */
+	const uint8_t zephyr_local[] = {0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72,
+					0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00};
+	uint8_t actual_response[sizeof(zephyr_local)];
+	uint8_t actual_queried_record[74];
+
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+
+	/* Jump to DNS payload */
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+
+	/* Header */
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zassert_equal(net_ntohs(resp_header.ancount), 1, "Invalid record count");
+	zassert_ok(net_pkt_read(pkt, actual_queried_record, sizeof(actual_queried_record)),
+		   "net_pkt read failed");
+
+	zassert_mem_equal(actual_queried_record, exp_queried_record, sizeof(actual_queried_record),
+			  "Wrong answer received");
+
+	/* PTR record */
+	zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)), "net_pkt read failed");
+	zassert_equal(net_ntohs(resp_record.type), DNS_RR_TYPE_PTR, "Invalid record type");
+	zassert_equal(net_ntohs(resp_record.rdlength), sizeof(zephyr_local), "Invalid record len");
+	zassert_ok(net_pkt_read(pkt, actual_response, sizeof(zephyr_local)), "net_pkt read failed");
+	zassert_mem_equal(actual_response, zephyr_local, sizeof(zephyr_local), "Wrong hostname");
+}
+
+ZTEST(test_mdns_responder, test_ipv6_ptr_query)
+{
+	static const char hex[] = "0123456789abcdef";
+	const size_t ptr_offset = 12;
+	static uint8_t ipv6_ptr_query[] = {
+		/* Header */
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+
+		/* Reverse IPv6 address (32 nibble labels) */
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+
+		/* ip6.arpa */
+		0x03, 0x69, 0x70, 0x36, 0x04, 0x61, 0x72, 0x70, 0x61, 0x00,
+
+		/* PTR, IN */
+		0x00, 0x0c, 0x00, 0x01};
+	size_t offset = ptr_offset;
+	int res;
+
+	/* Construct reversed IPv6 address from extra_addr */
+	for (int i = 15; i >= 0; i--) {
+		uint8_t byte = extra_addr.s6_addr[i];
+
+		ipv6_ptr_query[offset + 1] = hex[byte & 0x0f];
+		offset += 2;
+
+		ipv6_ptr_query[offset + 1] = hex[byte >> 4];
+		offset += 2;
+	}
+
+	/* Send IPv6 reverse DNS PTR query */
+	send_msg(ipv6_ptr_query, sizeof(ipv6_ptr_query));
+
+	/* Expect response */
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	zassert_ok(res, "Did not receive a response");
+
+	check_ipv6_ptr_query_resp(&ipv6_ptr_query[ptr_offset], response_pkts[0]);
+}
+
+ZTEST(test_mdns_responder, test_ipv6_aaaa_query)
+{
+	static const char hex[] = "0123456789abcdef";
+	const size_t ptr_offset = 12;
+	static uint8_t ipv6_ptr_query[] = {
+		/* Header */
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+
+		/* Reverse IPv6 address (32 nibble labels) */
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+		0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00,
+
+		/* ip6.arpa */
+		0x03, 0x69, 0x70, 0x36, 0x04, 0x61, 0x72, 0x70, 0x61, 0x00,
+
+		/* AAAA, IN */
+		0x00, 0x1c, 0x00, 0x01};
+	size_t offset = ptr_offset;
+	int res;
+
+	/* Construct reversed IPv6 address from extra_addr */
+	for (int i = 15; i >= 0; i--) {
+		uint8_t byte = extra_addr.s6_addr[i];
+
+		ipv6_ptr_query[offset + 1] = hex[byte & 0x0f];
+		offset += 2;
+
+		ipv6_ptr_query[offset + 1] = hex[byte >> 4];
+		offset += 2;
+	}
+
+	/* Send IPv6 reverse DNS AAAA query */
+	send_msg(ipv6_ptr_query, sizeof(ipv6_ptr_query));
+
+	/* Expect no response */
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	zassert_not_ok(res, "Spurious response");
+}
+
 /* RFC 6762 6.7: a query that did not come from port 5353 is a one-off lookup,
  * and the answer to it has to be one a conventional resolver understands. It
  * repeats the identifier and the question, leaves the cache flush bit clear,
@@ -754,6 +1003,307 @@ ZTEST(test_mdns_responder, test_legacy_unicast_query)
 	zassert_true(net_ntohl(resp_record.ttl) <= 10,
 		     "Answer TTL is %u, which is too long to hand to a cache that "
 		     "knows nothing of multicast DNS", net_ntohl(resp_record.ttl));
+}
+
+/* RFC 6762 6.7 and 10.2: an answer to a legacy unicast query for a DNS-SD name
+ * repeats the query's identifier and question, and none of its records carries
+ * the cache flush bit or lives longer than ten seconds, just as for the
+ * hostname. The query's question is its bytes after the header.
+ */
+static void check_legacy_dns_sd_resp(const uint8_t *query, size_t query_len, uint16_t ancount,
+				     uint16_t arcount)
+{
+	const size_t question_len = query_len - sizeof(struct dns_header);
+	struct dns_header resp_header;
+	struct dns_rr resp_record;
+	uint8_t question[64];
+	struct net_pkt *pkt;
+
+	zassert_true(question_len <= sizeof(question), "Question too long for the test");
+
+	send_msg_from_port(query, query_len, 45678);
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Did not receive a response");
+
+	pkt = response_pkts[0];
+	net_pkt_cursor_init(pkt);
+	net_pkt_set_overwrite(pkt, true);
+	zassert_ok(net_pkt_skip(pkt, NET_IPV6UDPH_LEN), "net_pkt skip failed");
+
+	zassert_ok(net_pkt_read(pkt, &resp_header, sizeof(resp_header)), "net_pkt read failed");
+	zassert_mem_equal(&resp_header.id, query, sizeof(resp_header.id),
+			  "Answer does not repeat the identifier");
+	zassert_equal(net_ntohs(resp_header.qdcount), 1, "Answer does not repeat the question");
+	zassert_equal(net_ntohs(resp_header.ancount), ancount, "Invalid answer count");
+	zassert_equal(net_ntohs(resp_header.arcount), arcount, "Invalid additional record count");
+
+	zassert_ok(net_pkt_read(pkt, question, question_len), "net_pkt read failed");
+	zassert_mem_equal(question, &query[sizeof(resp_header)], question_len,
+			  "Repeated question differs from the query's");
+
+	for (int i = 0; i < ancount + arcount; i++) {
+		skip_labels(pkt);
+		zassert_ok(net_pkt_read(pkt, &resp_record, sizeof(resp_record)),
+			   "net_pkt read failed");
+		zassert_equal(net_ntohs(resp_record.class_), DNS_CLASS_IN,
+			      "Record %d of type %u has class 0x%04x", i,
+			      net_ntohs(resp_record.type), net_ntohs(resp_record.class_));
+		zassert_true(net_ntohl(resp_record.ttl) <= 10, "Record %d of type %u has TTL %u", i,
+			     net_ntohs(resp_record.type), net_ntohl(resp_record.ttl));
+		zassert_ok(net_pkt_skip(pkt, net_ntohs(resp_record.rdlength)),
+			   "net_pkt skip failed");
+	}
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_ptr_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x7e, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _foo._udp.local */
+		0x04, 0x5f, 0x66, 0x6f, 0x6f, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05, 0x6c,
+		0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+
+	/* PTR, with TXT, SRV and two AAAA as additional records */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 4U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_srv_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x7f, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr._foo._udp.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72,
+		0x04, 0x5f, 0x66, 0x6f, 0x6f,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* SRV record */
+		0x00, 0x21, 0x00, 0x01,
+	};
+
+	/* SRV, with two AAAA as additional records */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 2U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_txt_query)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x80, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* zephyr._foo._udp.local */
+		0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72,
+		0x04, 0x5f, 0x66, 0x6f, 0x6f,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* TXT record */
+		0x00, 0x10, 0x00, 0x01,
+	};
+
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 0U);
+}
+
+ZTEST(test_mdns_responder, test_legacy_dns_sd_service_type_enum)
+{
+	static const uint8_t query[] = {
+		/* Header, with an identifier the answer has to repeat */
+		0x51, 0x81, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+		/* _services._dns-sd._udp.local */
+		0x09, 0x5f, 0x73, 0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x73,
+		0x07, 0x5f, 0x64, 0x6e, 0x73, 0x2d, 0x73, 0x64,
+		0x04, 0x5f, 0x75, 0x64, 0x70,
+		0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+		/* PTR record */
+		0x00, 0x0c, 0x00, 0x01,
+	};
+
+	/* The first service type, one answer per packet */
+	check_legacy_dns_sd_resp(query, sizeof(query), 1U, 0U);
+}
+
+/* zephyr.local, AAAA */
+static const uint8_t rate_limit_query[] = {
+	/* Header */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* zephyr.local */
+	0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* AAAA record */
+	0x00, 0x1c, 0x00, 0x01
+};
+
+/* _foo._udp.local, PTR */
+static const uint8_t rate_limit_other_query[] = {
+	/* Header */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	/* _foo._udp.local */
+	0x04, 0x5f, 0x66, 0x6f, 0x6f, 0x04, 0x5f, 0x75, 0x64, 0x70, 0x05, 0x6c,
+	0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* PTR record */
+	0x00, 0x0c, 0x00, 0x01
+};
+
+/* RFC 6762 section 6: an answer is multicast on an interface at most once a
+ * second, so a query asked again within the second, here or by another host,
+ * gets no second copy; a different question still gets its answer.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_multicast_answer)
+{
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "First query not answered");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0) {
+		zassert_equal(res, -EAGAIN, "Same answer multicast twice within a second");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Another question not answered");
+
+	/* More than a second after the first answer, with the two waits above */
+	k_sleep(K_MSEC(1000));
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Query not answered again after a second");
+}
+
+/* The answer to a legacy query goes back to the querier alone, which saw no
+ * earlier answer: the limit doesn't apply to it.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_spares_legacy_queries)
+{
+	for (int i = 0; i < 2; i++) {
+		send_msg_from_port(rate_limit_query, sizeof(rate_limit_query), 45678);
+		zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Legacy query %d not answered",
+			   i + 1);
+	}
+}
+
+/* A probe for zephyr.local: a query with records in its authority section */
+static const uint8_t rate_limit_probe[] = {
+	/* Header, NSCOUNT = 1 */
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+	/* zephyr.local */
+	0x06, 0x7a, 0x65, 0x70, 0x68, 0x79, 0x72, 0x05, 0x6c, 0x6f, 0x63, 0x61, 0x6c, 0x00,
+	/* AAAA record, unicast response (a real probe asks for ANY,
+	 * which the responder doesn't answer)
+	 */
+	0x00, 0x1c, 0x80, 0x01,
+	/* Authority: zephyr.local (a pointer to the question), AAAA, the
+	 * address the prober wants
+	 */
+	0xc0, 0x0c, 0x00, 0x1c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x78, 0x00, 0x10,
+	0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x99,
+};
+
+/* RFC 6762 section 6: an answer to a probe (a query with records in its
+ * authority section) defends a name, and may be multicast 250 ms after the
+ * same answer, not a second. It counts as multicast like any other.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_probe_answer)
+{
+	const bool limited = CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0;
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN, "Probe answered within 250 ms of the same answer");
+	} else {
+		zassert_ok(res, "Without the limit, every probe is answered");
+	}
+
+	/* More than 250 ms after the answer, with the wait above */
+	k_sleep(K_MSEC(50));
+
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Probe not answered after 250 ms");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN, "Query answered within a second of the probe's answer");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+}
+
+/* An answer whose send fails doesn't count as multicast, and doesn't erase
+ * the same answer's earlier multicast either: here a probe's answer, allowed
+ * 250 ms after the query's, fails, and the query's answer still holds back the
+ * next copy of the query for the rest of its second.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_failed_send)
+{
+	const bool limited = CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE > 0;
+	int res;
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	/* More than 250 ms after the answer, so the probe's answer is allowed */
+	k_sleep(K_MSEC(300));
+
+	mdns_test_fail_next_send();
+	send_msg(rate_limit_probe, sizeof(rate_limit_probe));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "The probe's answer went out although its send failed");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	res = k_sem_take(&wait_data, RESPONSE_TIMEOUT);
+	if (limited) {
+		zassert_equal(res, -EAGAIN,
+			      "Query answered within a second of the first answer, which the "
+			      "failed send erased");
+	} else {
+		zassert_ok(res, "Without the limit, every query is answered");
+	}
+
+	/* More than a second after the first answer, with the waits above */
+	k_sleep(K_MSEC(300));
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Query not answered again after a second");
+}
+
+/* In a table of one entry, an answer that finds no entry of its own evicts the
+ * only one. If its send fails, the evicted answer is remembered again, and the
+ * failed one leaves nothing behind.
+ */
+ZTEST(test_mdns_responder, test_rate_limit_failed_send_evicts)
+{
+	if (CONFIG_MDNS_RESPONDER_RATE_LIMIT_SIZE != 1) {
+		ztest_test_skip();
+	}
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Query not answered");
+
+	mdns_test_fail_next_send();
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "The other answer went out although its send failed");
+
+	send_msg(rate_limit_query, sizeof(rate_limit_query));
+	zassert_equal(k_sem_take(&wait_data, RESPONSE_TIMEOUT), -EAGAIN,
+		      "Query answered again within a second: the failed send erased the "
+		      "answer it evicted");
+
+	send_msg(rate_limit_other_query, sizeof(rate_limit_other_query));
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT),
+		   "Other question not answered after its failed send");
 }
 
 static void check_basic_dns_sd_query_resp(struct net_pkt *pkt)
@@ -1028,6 +1578,9 @@ static bool responder_answers_query(void)
 	while (k_sem_take(&wait_data, K_NO_WAIT) == 0) {
 		/* drain stale responses */
 	}
+
+	/* The same query again within a second would get no answer */
+	mdns_test_reset_rate_limit();
 
 	send_msg(recovery_probe_query, sizeof(recovery_probe_query));
 
@@ -1596,6 +2149,148 @@ ZTEST(test_mdns_responder, test_multihomed_aaaa_on_recv_iface)
 	mh_check_aaaa_on_iface(mh_response_pkt, iface2, iface1);
 
 	mh_reset_capture();
+}
+
+static void add_extra_addr4(void)
+{
+	zassert_not_null(net_if_ipv4_addr_add(iface1, &extra_addr4, NET_ADDR_MANUAL, 0),
+			 "Failed to add IPv4 addr");
+}
+
+static void send_name_query(const uint8_t *name, size_t name_len, uint16_t qtype)
+{
+	static uint8_t query[DNS_MSG_HEADER_SIZE + 128 + 4];
+	size_t len = 0;
+
+	zassert_true(name_len <= 128, "Name too long");
+
+	memset(query, 0, DNS_MSG_HEADER_SIZE);
+	query[5] = 1; /* QDCOUNT */
+	len += DNS_MSG_HEADER_SIZE;
+
+	memcpy(&query[len], name, name_len);
+	len += name_len;
+
+	sys_put_be16(qtype, &query[len]);
+	len += sizeof(uint16_t);
+	sys_put_be16(DNS_CLASS_IN, &query[len]);
+	len += sizeof(uint16_t);
+
+	send_msg(query, len);
+}
+
+ZTEST(test_mdns_responder, test_ipv4_ptr_query)
+{
+	add_extra_addr4();
+
+	send_name_query(ipv4_rev_name, sizeof(ipv4_rev_name), DNS_RR_TYPE_PTR);
+
+	zassert_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Did not receive a response");
+
+	check_ptr_resp(response_pkts[0], ipv4_rev_name, sizeof(ipv4_rev_name));
+}
+
+ZTEST(test_mdns_responder, test_ipv4_ptr_query_other_addr)
+{
+	add_extra_addr4();
+
+	send_name_query(ipv4_other_rev_name, sizeof(ipv4_other_rev_name), DNS_RR_TYPE_PTR);
+
+	zexpect_not_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Spurious response");
+}
+
+ZTEST(test_mdns_responder, test_ipv4_a_query_reverse_name)
+{
+	add_extra_addr4();
+
+	send_name_query(ipv4_rev_name, sizeof(ipv4_rev_name), DNS_RR_TYPE_A);
+
+	zexpect_not_ok(k_sem_take(&wait_data, RESPONSE_TIMEOUT), "Spurious response");
+}
+
+static void test_ptrv4(const char *str, const struct net_in_addr *expected)
+{
+	struct net_in_addr actual;
+	bool ret = mdns_responder_parse_ptrv4(str, &actual);
+
+	zexpect_equal(ret, (expected != NULL));
+	if (expected != NULL) {
+		zexpect_mem_equal(&actual, expected, sizeof(struct net_in_addr));
+	}
+}
+
+ZTEST(test_mdns_responder, test_ptrv4)
+{
+	test_ptrv4("0.0.0.0.in-addr.arpa", &(struct net_in_addr){.s4_addr = {}});
+	test_ptrv4("4.3.2.1.in-addr.arpa", &(struct net_in_addr){.s4_addr = {1, 2, 3, 4}});
+	test_ptrv4("004.3.2.1.in-addr.arpa", &(struct net_in_addr){.s4_addr = {1, 2, 3, 4}});
+	test_ptrv4("103.102.101.100.in-addr.arpa",
+		   &(struct net_in_addr){.s4_addr = {100, 101, 102, 103}});
+	test_ptrv4("1.2.0.10.in-addr.arpa", &(struct net_in_addr){.s4_addr = {10, 0, 2, 1}});
+	test_ptrv4("1.2.0.10.IN-addr.arpa", &(struct net_in_addr){.s4_addr = {10, 0, 2, 1}});
+	test_ptrv4("1.2.0.10.IN-ADDR.ARPA", &(struct net_in_addr){.s4_addr = {10, 0, 2, 1}});
+
+	/* four zeros */
+	test_ptrv4("0000.0.0.0.in-addr.arpa", NULL);
+	/* 256 is out of bounds */
+	test_ptrv4("256.0.0.0.in-addr.arpa", NULL);
+	/* . at the end */
+	test_ptrv4("0.0.0.0.in-addr.arpa.", NULL);
+	/* space at the end */
+	test_ptrv4("0.0.0.0.in-addr.arpa ", NULL);
+	/* one group too many */
+	test_ptrv4("0.0.0.0.0.in-addr.arpa", NULL);
+	/* one group is missing */
+	test_ptrv4("0.0.0.in-addr.arpa", NULL);
+	/* one group is empty */
+	test_ptrv4("0..0.0.in-addr.arpa", NULL);
+}
+
+static void test_ptrv6(const char *str, const struct net_in6_addr *expected)
+{
+	struct net_in6_addr actual;
+	bool ret = mdns_responder_parse_ptrv6(str, &actual);
+
+	zexpect_equal(ret, (expected != NULL));
+	if (expected != NULL) {
+		zexpect_mem_equal(&actual, expected, sizeof(struct net_in6_addr));
+	}
+}
+
+ZTEST(test_mdns_responder, test_ptrv6)
+{
+	test_ptrv6("1.a.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa",
+		   &(struct net_in6_addr){.s6_addr = {0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00,
+						      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+						      0x0f, 0xa1}});
+
+	test_ptrv6("1.a.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.IP6.ARPA",
+		   &(struct net_in6_addr){.s6_addr = {0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00,
+						      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+						      0x0f, 0xa1}});
+
+	test_ptrv6("1.a.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.ARPA",
+		   &(struct net_in6_addr){.s6_addr = {0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00,
+						      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+						      0x0f, 0xa1}});
+
+	/* g not a valid digit */
+	test_ptrv6("g.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa",
+		   NULL);
+	/* "00" is invalid */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.00.ip6.arpa",
+		   NULL);
+	/* . at the end */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa.",
+		   NULL);
+	/* space at the end */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa ",
+		   NULL);
+	/* one group is missing */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa", NULL);
+	/* one group too much */
+	test_ptrv6("0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa",
+		   NULL);
 }
 
 ZTEST_SUITE(test_mdns_responder, NULL, test_setup, before, cleanup, NULL);

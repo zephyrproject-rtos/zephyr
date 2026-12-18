@@ -46,6 +46,8 @@ static inline void wdt_bflb_unlock(uintptr_t base)
 
 static int wdt_bflb_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_bflb_config *cfg = dev->config;
 	struct wdt_bflb_data *data = dev->data;
 	uint32_t tmp;
@@ -113,6 +115,8 @@ static int wdt_bflb_setup(const struct device *dev, uint8_t options)
 
 static int wdt_bflb_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_bflb_config *cfg = dev->config;
 	uint32_t tmp;
 
@@ -126,6 +130,8 @@ static int wdt_bflb_disable(const struct device *dev)
 
 static int wdt_bflb_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *timeout)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_bflb_data *data = dev->data;
 	uint32_t ticks;
 
@@ -164,6 +170,8 @@ static int wdt_bflb_install_timeout(const struct device *dev, const struct wdt_t
 
 static int wdt_bflb_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_bflb_config *cfg = dev->config;
 
 	if (channel_id != 0) {
@@ -178,6 +186,8 @@ static int wdt_bflb_feed(const struct device *dev, int channel_id)
 
 static void wdt_bflb_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_bflb_config *cfg = dev->config;
 	struct wdt_bflb_data *data = dev->data;
 	uint32_t tmp;
@@ -203,6 +213,8 @@ static void wdt_bflb_isr(const struct device *dev)
 
 static int wdt_bflb_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_bflb_config *cfg = dev->config;
 
 	cfg->irq_config();

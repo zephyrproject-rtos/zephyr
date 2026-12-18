@@ -272,6 +272,7 @@ static void _test_kernel_cpu_idle(int atomic)
 				k_cpu_idle();
 			}
 		} while ((idle_loops++ < CONFIG_MAX_IDLE_WAKES) && (idle_timer_done == false));
+		irq_unlock(key);
 		zassert_true(idle_timer_done,
 			     "The CPU was waken spuriously too many times (%d > %d)",
 			     idle_loops, CONFIG_MAX_IDLE_WAKES);
@@ -300,6 +301,7 @@ static void _test_kernel_cpu_idle(int atomic)
 			unsigned int key = irq_lock();
 
 			k_cpu_atomic_idle(key);
+			irq_unlock(key);
 		} else {
 			k_cpu_idle();
 		}
@@ -343,6 +345,10 @@ ZTEST(context_cpu_idle, test_cpu_idle_atomic)
 	 * check below does not apply.
 	 */
 	TC_PRINT("Skipped: k_cpu_atomic_idle() is a no-op on ARM/ARM64\n");
+	ztest_test_skip();
+#elif defined(CONFIG_TRICORE)
+	/* TriCore cannot re-enable interrupts atomically with WAIT. */
+	TC_PRINT("Skipped: k_cpu_atomic_idle() does not wait on TriCore\n");
 	ztest_test_skip();
 #else
 	_test_kernel_cpu_idle(1);

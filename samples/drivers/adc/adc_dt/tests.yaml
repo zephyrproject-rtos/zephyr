@@ -12,9 +12,12 @@ tests:
     platform_allow:
       - nucleo_l073rz
       - nucleo_h753zi
+      - nucleo_wl33cc1
       - disco_l475_iot1
       - cc3220sf_launchxl
       - cc3235sf_launchxl
+      - cy8cproto_062s2_43439
+      - cy8cproto_062s3_4343w
       - cy8cproto_063_ble
       - stm32l496g_disco
       - stm32h735g_disco
@@ -26,6 +29,8 @@ tests:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20a/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
+      - nrf54lv10dk/nrf54lv10a/cpuapp
+      - nrf54lv10dk/nrf54lv10a/cpuapp/ns
       - ophelia4ev/nrf54l15/cpuapp
       - mec172xevb_assy6906
       - gd32f350r_eval
@@ -35,8 +40,13 @@ tests:
       - esp32_devkitc/esp32/procpu
       - esp32s2_devkitc
       - esp32c3_devkitc
+      - esp_sensairshuttle/esp32c5/hpcore
       - gd32l233r_eval
+      - lpcxpresso55s06
+      - lpcxpresso55s16
+      - lpcxpresso55s28
       - lpcxpresso55s36
+      - lpcxpresso55s69/lpc55s69/cpu0
       - mr_canhubk3
       - longan_nano
       - longan_nano/gd32vf103/lite
@@ -56,12 +66,19 @@ tests:
       - frdm_mcxa344
       - frdm_mcxe247
       - frdm_mcxa577
+      - frdm_mcxw71
+      - frdm_mcxw72
+      - frdm_imxrt1152/mimxrt1152
       - s32k148_evb
       - raytac_an54lq_db_15/nrf54l15/cpuapp
       - mck_ra4t1
       - fpb_ra8e1
       - raytac_an54lv_db_15/nrf54l15/cpuapp
       - frdm_mcxl255/mcxl255/cpu0
+      - kit_psc3m6_eval/psc3m6ges3ahq1
+      - kit_psc3m5_evk/psc3m5fds2afq1
+      - flipper_zero
+      - mimxrt2660_evk/mimxrt2663/cm85
     integration_platforms:
       - nucleo_l073rz
       - nrf52840dk/nrf52840

@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 
 from spdx_python_model import v3_0_1 as spdx
 
-from zspdx.licenses import get_license_ids
 from zspdx.model import (
     NOASSERTION,
     ComponentPurpose,
@@ -105,26 +104,11 @@ class SPDX3Serializer:
         # re-serializing them in every document that mentions them.
         self._element_home = None
 
-        # Namespace prefixes for shortened IDs
-        self.namespace_prefixes = {}
-        if self.sbom_data.namespace_prefix:
-            prefix = "zephyr"
-            uri = self.sbom_data.namespace_prefix.rstrip("/") + "/"
-            self.namespace_prefixes[uri] = prefix
-
-    def _shorten_id(self, full_uri: str) -> str:
-        """Shorten a URI-based ID using known namespace prefixes."""
-        for ns_uri, prefix in self.namespace_prefixes.items():
-            if full_uri.startswith(ns_uri):
-                return full_uri.replace(ns_uri, f"{prefix}:", 1)
-        return full_uri
-
     def _generate_package_id(self, component_name: str) -> str:
         """Generate URI-based ID for a package."""
         normalized = normalize_spdx_name(component_name)
         namespace = self.sbom_data.namespace_prefix.rstrip("/")
-        full_uri = f"{namespace}/packages/{normalized}"
-        return self._shorten_id(full_uri)
+        return f"{namespace}/packages/{normalized}"
 
     def _generate_file_id(self, file_path: str) -> str:
         """Generate URI-based ID for a file."""
@@ -133,14 +117,12 @@ class SPDX3Serializer:
         # Remove "SPDXRef-" prefix and normalize
         normalized_id = unique_id.replace("SPDXRef-", "").replace("_", "-")
         namespace = self.sbom_data.namespace_prefix.rstrip("/")
-        full_uri = f"{namespace}/files/{normalized_id}"
-        return self._shorten_id(full_uri)
+        return f"{namespace}/files/{normalized_id}"
 
     def _generate_relationship_id(self, index: int) -> str:
         """Generate URI-based ID for a relationship."""
         namespace = self.sbom_data.namespace_prefix.rstrip("/")
-        full_uri = f"{namespace}/relationships/{index}"
-        return self._shorten_id(full_uri)
+        return f"{namespace}/relationships/{index}"
 
     def _purpose_to_spdx3(self, purpose: ComponentPurpose) -> spdx.software_SoftwarePurpose:
         """Convert ComponentPurpose enum to SPDX 3.0 SoftwarePurpose."""
@@ -166,13 +148,13 @@ class SPDX3Serializer:
         if self.tool is None:
             # Create the creator agent (required by createdBy)
             self.creator_agent = spdx.SoftwareAgent()
-            self.creator_agent._id = self._shorten_id(f"{namespace}/agents/west-spdx-agent")
+            self.creator_agent._id = f"{namespace}/agents/west-spdx-agent"
             self.creator_agent.name = "West SPDX Generator"
             self.elements.append(self.creator_agent)
 
             # Create the tool (for createdUsing)
             self.tool = spdx.Tool()
-            self.tool._id = self._shorten_id(f"{namespace}/tools/west-spdx")
+            self.tool._id = f"{namespace}/tools/west-spdx"
             self.tool.name = self.sbom_data.metadata.get("tool_name") or "West SPDX Tool"
             # SPDX 3.0 has no Tool version field; record it as a packageUrl external
             # identifier, mirroring how the Build profile tools carry their version.
@@ -186,7 +168,7 @@ class SPDX3Serializer:
 
         if self.creation_info is None:
             self.creation_info = spdx.CreationInfo()
-            self.creation_info._id = self._shorten_id(f"{namespace}/creationinfo")
+            self.creation_info._id = f"{namespace}/creationinfo"
             self.creation_info.created = datetime.now(UTC)
             # createdBy references the Agent that created this SPDX document (REQUIRED)
             self.creation_info.createdBy.append(self.creator_agent._id)
@@ -225,7 +207,7 @@ class SPDX3Serializer:
             namespace = self.sbom_data.namespace_prefix.rstrip("/")
             slug = normalize_spdx_name(name).lower().replace(" ", "-")
             agent = spdx.Organization()
-            agent._id = self._shorten_id(f"{namespace}/agents/{slug}")
+            agent._id = f"{namespace}/agents/{slug}"
             agent.name = name
             agent.creationInfo = self.creation_info._id
             self.elements.append(agent)
@@ -246,7 +228,7 @@ class SPDX3Serializer:
         """
         namespace = self.sbom_data.namespace_prefix.rstrip("/")
         tool = spdx.Tool()
-        tool._id = self._shorten_id(f"{namespace}/tools/{key}")
+        tool._id = f"{namespace}/tools/{key}"
         tool.name = name
         tool.creationInfo = self.creation_info._id
 
@@ -345,7 +327,7 @@ class SPDX3Serializer:
 
         namespace = self.sbom_data.namespace_prefix.rstrip("/")
         self.build = spdx.build_Build()
-        self.build._id = self._shorten_id(f"{namespace}/builds/default")
+        self.build._id = f"{namespace}/builds/default"
         self.build.creationInfo = self.creation_info._id
         self.build.build_buildType = self._DEFAULT_BUILD_TYPE
 
@@ -500,9 +482,7 @@ class SPDX3Serializer:
         """
         namespace = self.sbom_data.namespace_prefix.rstrip("/")
         target_build = spdx.build_Build()
-        target_build._id = self._shorten_id(
-            f"{namespace}/builds/{normalize_spdx_name(component.name)}"
-        )
+        target_build._id = f"{namespace}/builds/{normalize_spdx_name(component.name)}"
         target_build.creationInfo = self.creation_info._id
         target_build.build_buildType = self.build.build_buildType
         # per-language compile flags and defines used to produce this artifact
@@ -636,6 +616,16 @@ class SPDX3Serializer:
         self.component_elements[component.name] = package
         return package
 
+    @staticmethod
+    def _is_final_image(file_obj: SBOMFile) -> bool:
+        """Whether ``file_obj`` is the artifact of the application (final image) target."""
+        component = file_obj.component
+        return (
+            component is not None
+            and component.purpose == ComponentPurpose.APPLICATION
+            and component.target_build_file is file_obj
+        )
+
     def _create_software_file(self, file_obj: SBOMFile) -> spdx.software_File:
         """Convert SBOMFile to SPDX 3.0 software_File."""
         file_element = spdx.software_File()
@@ -644,8 +634,11 @@ class SPDX3Serializer:
         file_element.creationInfo = self.creation_info._id
         file_element.software_fileKind = spdx.software_FileKindType.file
 
-        # File purpose (default to file)
-        file_element.software_primaryPurpose = spdx.software_SoftwarePurpose.file
+        if self._is_final_image(file_obj):
+            file_element.software_primaryPurpose = spdx.software_SoftwarePurpose.executable
+            file_element.software_additionalPurpose.append(spdx.software_SoftwarePurpose.firmware)
+        else:
+            file_element.software_primaryPurpose = spdx.software_SoftwarePurpose.file
 
         # Copyright
         file_element.software_copyrightText = file_obj.copyright_text or NOASSERTION
@@ -665,8 +658,8 @@ class SPDX3Serializer:
                     hash_obj.algorithm = spdx.HashAlgorithm.sha1
                 elif hash_type == "SHA256":
                     hash_obj.algorithm = spdx.HashAlgorithm.sha256
-                elif hash_type == "MD5":
-                    hash_obj.algorithm = spdx.HashAlgorithm.md5
+                elif hash_type == "SHA512":
+                    hash_obj.algorithm = spdx.HashAlgorithm.sha512
                 else:
                     _logger.warning(f"Unknown hash algorithm: {hash_type}")
                     continue
@@ -788,19 +781,15 @@ class SPDX3Serializer:
             return None
 
         license_expr = spdx.simplelicensing_LicenseExpression()
-        standard_licenses = get_license_ids()
-
-        # Check if it's a standard license ID
-        if license_str in standard_licenses:
-            license_expr._id = f"https://spdx.org/licenses/{license_str}"
-        else:
-            # Custom license - use a namespace-based ID
-            namespace = self.sbom_data.namespace_prefix.rstrip("/")
-            # Normalize the license string for use in URI
-            normalized = normalize_spdx_name(
-                license_str.replace(" ", "-").replace("(", "").replace(")", "")
-            )
-            license_expr._id = self._shorten_id(f"{namespace}/licenses/{normalized}")
+        # License List licenses are defined here too, under the build namespace:
+        # spdx.org does not serve SPDX 3 elements at https://spdx.org/licenses/<id>,
+        # and defining that IRI in every build would give it one creationInfo per build.
+        namespace = self.sbom_data.namespace_prefix.rstrip("/")
+        # Normalize the license string for use in URI
+        normalized = normalize_spdx_name(
+            license_str.replace(" ", "-").replace("(", "").replace(")", "")
+        )
+        license_expr._id = f"{namespace}/licenses/{normalized}"
 
         license_expr.simplelicensing_licenseExpression = license_str
         license_expr.creationInfo = self.creation_info._id
@@ -898,7 +887,7 @@ class SPDX3Serializer:
         return document
 
     def _new_spdx_document(self, sbom_doc: SBOMDocument) -> spdx.SpdxDocument:
-        """Build the SpdxDocument shell: identity, namespaces, name and licensing."""
+        """Build the SpdxDocument shell: identity, name and licensing."""
         document = spdx.SpdxDocument()
 
         # Use the document's own namespace when set, otherwise the global prefix.
@@ -907,13 +896,7 @@ class SPDX3Serializer:
             if sbom_doc.namespace
             else self.sbom_data.namespace_prefix.rstrip("/")
         )
-        document._id = self._shorten_id(f"{namespace}/documents/{sbom_doc.name}")
-
-        for uri, prefix in self.namespace_prefixes.items():
-            ns_map = spdx.NamespaceMap()
-            ns_map.prefix = prefix
-            ns_map.namespace = uri
-            document.namespaceMap.append(ns_map)
+        document._id = f"{namespace}/documents/{sbom_doc.name}"
 
         document.name = self._DOCUMENT_NAMES.get(
             sbom_doc.name, f"Zephyr {sbom_doc.name.capitalize()}"
@@ -1065,21 +1048,39 @@ class SPDX3Serializer:
         components,
         sbom_doc: SBOMDocument,
     ):
-        """Attach the selected elements, imports and root components to the document."""
+        """Attach the selected elements, imports and root Sbom to the document."""
         for element in self.elements:
             if self._belongs_in_document(element, document._id, element_ids):
                 document.element.append(element)
 
         self._add_external_maps(document, import_ids)
 
+        sbom = self._new_sbom(document)
         for component in components:
             package = self.component_elements.get(component.name)
             if package:
-                document.rootElement.append(package)
+                sbom.rootElement.append(package)
 
         # The Build element is a root of the build document.
         if self.build and sbom_doc.name == self._BUILD_DOCUMENT:
-            document.rootElement.append(self.build)
+            sbom.rootElement.append(self.build)
+
+        document.element.append(sbom)
+        document.rootElement.append(sbom)
+
+    def _new_sbom(self, document: spdx.SpdxDocument) -> spdx.software_Sbom:
+        """Create the ``software_Sbom`` that holds a document's root elements.
+
+        Rooting the document at an Sbom records the SBOM type, here ``build`` as every document
+        is generated from a build directory.
+        """
+        sbom = spdx.software_Sbom()
+        sbom._id = f"{document._id}/sbom"
+        sbom.name = document.name
+        sbom.creationInfo = self.creation_info._id
+        sbom.software_sbomType.append(spdx.software_SbomType.build)
+        self.elements.append(sbom)
+        return sbom
 
     def _add_external_maps(self, document: spdx.SpdxDocument, import_ids: set):
         """Declare elements used by, but defined outside, this document.
@@ -1120,6 +1121,7 @@ class SPDX3Serializer:
             self._create_files()
             self._create_relationships()
             self._create_contains_relationships()
+            self._create_distribution_artifact_relationships()
             self._create_build_relationships()
             self._create_license_relationships()
             self._create_documents()
@@ -1208,6 +1210,28 @@ class SPDX3Serializer:
         contains_rel.creationInfo = self.creation_info._id
         self.elements.append(contains_rel)
         self.relationship_elements.append(contains_rel)
+
+    def _create_distribution_artifact_relationships(self):
+        """Link each build target's package to the artifact it is distributed as.
+
+        The package already ``contains`` that file among others; ``hasDistributionArtifact``
+        singles it out as the deployable form, which carries the component's file name and hashes.
+        """
+        for component in self.sbom_data.components.values():
+            if not component.target_build_file:
+                continue
+            package = self.component_elements.get(component.name)
+            build_file = self.file_elements.get(component.target_build_file.path)
+            if not package or not build_file:
+                continue
+            rel = spdx.Relationship()
+            rel._id = self._generate_relationship_id(len(self.relationship_elements))
+            rel.relationshipType = spdx.RelationshipType.hasDistributionArtifact
+            rel.from_ = package._id
+            rel.to = [build_file._id]
+            rel.creationInfo = self.creation_info._id
+            self.elements.append(rel)
+            self.relationship_elements.append(rel)
 
     def _create_license_relationships(self):
         """Create concluded/declared license relationships for packages and files."""

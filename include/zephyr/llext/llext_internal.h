@@ -24,9 +24,38 @@ extern "C" {
 struct llext_elf_sect_map {
 	enum llext_mem mem_idx;
 	size_t offset;
+	bool detached;
 };
 
 const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx);
+
+/*
+ * ET_DYN files are loaded as one contiguous image. In this configuration
+ * llext_load_elf_data() accepts no other ELF type.
+ */
+#define LLEXT_ET_DYN_IMAGE                                                                         \
+	(IS_ENABLED(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB) && IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN))
+
+/* The ET_DYN image of ext is allocated. */
+static inline bool llext_has_et_dyn_image(const struct llext *ext)
+{
+	return LLEXT_ET_DYN_IMAGE && ext->dyn_base != 0U;
+}
+
+/* loaded address minus link VMA. */
+static inline uintptr_t llext_et_dyn_bias(const struct llext *ext)
+{
+	return ext->dyn_base - ext->dyn_link_vma;
+}
+
+static inline void *llext_lookup_vma(const struct llext *ext, uintptr_t vma)
+{
+	if (vma < ext->dyn_link_vma || vma - ext->dyn_link_vma >= ext->dyn_span) {
+		return NULL;
+	}
+
+	return (void *)(vma + llext_et_dyn_bias(ext));
+}
 
 
 static inline const char *llext_string(const struct llext_loader *ldr, const struct llext *ext,
@@ -44,6 +73,10 @@ static inline uintptr_t llext_get_reloc_instruction_location(struct llext_loader
 							     int shndx,
 							     const elf_rela_t *rela)
 {
+	if (llext_has_et_dyn_image(ext)) {
+		return (uintptr_t)llext_lookup_vma(ext, rela->r_offset);
+	}
+
 	return (uintptr_t) llext_loaded_sect_ptr(ldr, ext, shndx) + rela->r_offset;
 }
 
@@ -95,6 +128,24 @@ int llext_read_symbol(struct llext_loader *ldr, struct llext *ext, const elf_rel
  * @returns 0 on success or a negative error code
  */
 int arch_elf_veneer_init(struct llext_loader *ldr, struct llext *ext);
+
+/**
+ * @brief Reserve a veneer table for relocations against undefined symbols
+ *
+ * Helper for arch_elf_veneer_init(). Sizes ldr->sects[LLEXT_MEM_VENEER] for
+ * one entry per relocation against an undefined symbol whose type is
+ * accepted by @p needs_veneer. The table is zero-filled when allocated.
+ *
+ * @param[in] ldr           Extension loader data and context
+ * @param[in] ext           Extension being linked
+ * @param[in] needs_veneer  Whether a relocation type may need a veneer
+ * @param[in] size          Size of one veneer entry
+ * @param[in] align         Alignment of the veneer table
+ * @retval 0 Success
+ * @retval -EIO Relocation or symbol could not be read
+ */
+int llext_reserve_veneers(struct llext_loader *ldr, struct llext *ext,
+			  bool (*needs_veneer)(uint32_t type), size_t size, size_t align);
 
 /**
  * @brief Architecture specific function for local binding relocations

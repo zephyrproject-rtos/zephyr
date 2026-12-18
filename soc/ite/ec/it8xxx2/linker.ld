@@ -67,6 +67,35 @@
 
 #include <zephyr/linker/linker-devnull.h>
 
+#ifdef CONFIG_SOC_IT8XXX2_SWITCH_IN_RAM
+#define ITE_ILM_SWITCH_FILES *libarch__riscv__core.a:*
+#else
+#define ITE_ILM_SWITCH_FILES
+#endif
+#ifdef CONFIG_SOC_IT8XXX2_SERIAL_IN_RAM
+#define ITE_ILM_SERIAL_FILES *libdrivers__serial.a:*
+#else
+#define ITE_ILM_SERIAL_FILES
+#endif
+#ifdef CONFIG_SOC_IT8XXX2_KERNEL_IN_RAM
+#define ITE_ILM_KERNEL_FILES *libkernel.a:*
+#else
+#define ITE_ILM_KERNEL_FILES
+#endif
+#ifdef CONFIG_SOC_IT8XXX2_ZEPHYR_IN_RAM
+#define ITE_ILM_ZEPHYR_FILES *libzephyr.a:*
+#else
+#define ITE_ILM_ZEPHYR_FILES
+#endif
+#define ITE_ILM_EXCLUDE_FILES \
+	*libclang_rt.builtins*.a:save.* \
+	*libclang_rt.builtins*.a:restore.* \
+	*libgcc.a:save-restore.* \
+	ITE_ILM_SWITCH_FILES \
+	ITE_ILM_SERIAL_FILES \
+	ITE_ILM_KERNEL_FILES \
+	ITE_ILM_ZEPHYR_FILES
+
 MEMORY
 {
 #ifdef CONFIG_XIP
@@ -162,52 +191,12 @@ SECTIONS
 		KEEP(*(".openocd_debug.*"))
 
 		__text_region_start = .;
-#ifndef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		*(.text)
-		*(".text.*")
-#endif
-
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		*(EXCLUDE_FILE (
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_SWITCH_IN_RAM
-			*libarch__riscv__core.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_SERIAL_IN_RAM
-			*libdrivers__serial.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_KERNEL_IN_RAM
-			*libkernel.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_ZEPHYR_IN_RAM
-			*libzephyr.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		)
-			.text
-		)
-#endif
-
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		*(EXCLUDE_FILE (
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_SWITCH_IN_RAM
-			*libarch__riscv__core.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_SERIAL_IN_RAM
-			*libdrivers__serial.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_KERNEL_IN_RAM
-			*libkernel.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_ZEPHYR_IN_RAM
-			*libzephyr.a:*
-#endif
-#ifdef CONFIG_SOC_IT8XXX2_LIBRARY_TO_RAM
-		)
-			.text.*
-		)
-#endif
+		/* GNU ld scopes EXCLUDE_FILE to a single section pattern while lld only
+		 * parses EXCLUDE_FILE inside *(...), so apply it to .text and .text.*
+		 * separately.
+		 */
+		*(EXCLUDE_FILE(ITE_ILM_EXCLUDE_FILES) .text)
+		*(EXCLUDE_FILE(ITE_ILM_EXCLUDE_FILES) .text.*)
 		*(.gnu.linkonce.t.*)
 #include <zephyr/linker/kobject-text.ld>
 
@@ -226,6 +215,12 @@ SECTIONS
 		/* Specially-tagged functions in SoC sources */
 		KEEP(*(.__ram_code))
 		*(.__ram_code.*)
+		/* Keep RISC-V -msave-restore millicode in ILM so __soc_ram_code
+		 * (e.g. flash_ite_it8xxx2) never fetches from flash while SPI
+		 * flash is in follow/erase/write mode. */
+		*libclang_rt.builtins*.a:save.*(.text .text.*)
+		*libclang_rt.builtins*.a:restore.*(.text .text.*)
+		*libgcc.a:save-restore.*(.text .text.*)
 #ifdef CONFIG_SOC_IT8XXX2_EXCEPTIONS_IN_RAM
 		KEEP(*(".exception.entry.*"))
 		*(".exception.other.*")
@@ -488,6 +483,15 @@ SECTIONS
 	KEEP(*(.gnu.attributes))
 	}
 
+/* Output section descriptions are needed for these sections to suppress
+ * warnings when "--orphan-handling=warn" is set for lld.
+ */
+#if defined(CONFIG_LLVM_USE_LLD)
+    SECTION_PROLOGUE(.symtab, 0,) { *(.symtab) }
+    SECTION_PROLOGUE(.strtab, 0,) { *(.strtab) }
+    SECTION_PROLOGUE(.shstrtab, 0,) { *(.shstrtab) }
+#endif
+
     /* Sections generated from 'zephyr,memory-region' nodes */
     LINKER_DT_SECTIONS()
 
@@ -497,13 +501,20 @@ SECTIONS
  */
 #ifdef CONFIG_XIP
 /* Must be last in romable region */
-SECTION_PROLOGUE(.last_section,(NOLOAD),)
+SECTION_PROLOGUE(.last_section,,)
 {
+  /* .last_section contains a fixed word to ensure location counter and actual
+   * rom region data usage match when CONFIG_LINKER_LAST_SECTION_ID=y. */
+  KEEP(*(.last_section))
+  /* __rom_region_size is used when configuring the PMP entry of the ROM region.
+   * Addresses (pmpaddr) in PMP registers need to be aligned to 4. Align
+   * __rom_region_size to 4 to meet that requirement. */
+  MPU_MIN_SIZE_ALIGN
 } GROUP_LINK_IN(ROMABLE_REGION)
 
 /* To provide the image size as a const expression,
  * calculate this value here. */
-__rom_region_end = LOADADDR(.last_section);
+__rom_region_end = LOADADDR(.last_section) + SIZEOF(.last_section);
 __rom_region_size = __rom_region_end - __rom_region_start;
 #endif
 

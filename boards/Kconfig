@@ -59,13 +59,6 @@ config ESPRESSIF_QEMU_TARGET
 	  CONFIG_ESPRESSIF_QEMU. Board files use this symbol to opt into
 	  the espressif_qemu emu platform (SUPPORTED_EMU_PLATFORMS).
 
-config NET_DRIVERS
-	bool
-	default y if QEMU_TARGET && NETWORKING
-	help
-	  When building for a qemu target then NET_DRIVERS will be default
-	  enabled to allow for easy use of SLIP or PPP
-
 rsource "Kconfig.v2"
 
 # Parse shields references
@@ -114,7 +107,6 @@ config QEMU_IVSHMEM_PLAIN_MEM_SIZE
 
 config QEMU_UEFI_BOOT
 	bool "QEMU uses UEFI to boot up"
-	default n
 	depends on BUILD_OUTPUT_EFI && QEMU_TARGET && X86_64
 	help
 	  This option indicates that QEMU will use UEFI bootable method
@@ -148,9 +140,11 @@ config QEMU_DEVICE_LOADER
 	  When enabled, QEMU will use the device loader functionality to load
 	  the ELF file instead of the "-kernel" option. On certain architectures,
 	  such as RISC-V, QEMU is designed to load the lowest address of
-	  the ELF rather than the entry point within the ELF. This option is
-	  used to enable logic at the board.cmake level that uses "-device,loader"
-	  rather than "-kernel" for loading
+	  the ELF rather than the entry point (e_entry) within the ELF. This option
+	  is used to enable logic at the board.cmake level that uses QEMU's generic
+	  loader to load the ELF into memory and set each CPU's PC to e_entry.
+	  See https://www.qemu.org/docs/master/system/generic-loader.html for details
+	  on QEMU's generic loader functionality.
 
 config QEMU_VIRTIO_BLK_LOGICAL_BLOCK_SIZE
 	int "QEMU virtio-blk logical block size"

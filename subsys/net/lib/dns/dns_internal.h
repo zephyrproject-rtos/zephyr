@@ -8,6 +8,8 @@
 #include <zephyr/net_buf.h>
 #include <zephyr/net/dns_resolve.h>
 
+#include <stdbool.h>
+
 #include "dns_pack.h"
 
 /**
@@ -34,4 +36,11 @@ int dns_validate_msg(struct dns_resolve_context *ctx,
 		     struct net_buf *dns_cname,
 		     uint16_t *query_hash,
 		     int recv_server_idx);
+
+#endif
+
+#if defined(CONFIG_ZTEST)
+bool mdns_responder_parse_ptrv4(const char *ptrv4, struct net_in_addr *out);
+bool mdns_responder_parse_ptrv6(const char *ptrv6, struct net_in6_addr *out);
+
 #endif

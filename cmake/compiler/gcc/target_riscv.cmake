@@ -138,6 +138,10 @@ if(CONFIG_RISCV_ISA_EXT_ZBS)
   string(APPEND riscv_march "_zbs")
 endif()
 
+if(CONFIG_RISCV_ISA_EXT_ZICFILP)
+  string(APPEND riscv_march "_zicfilp")
+endif()
+
 # Check whether we already imply Zmmul by selecting the M extension; if not - enable it
 if(NOT CONFIG_RISCV_ISA_EXT_M AND
    CONFIG_RISCV_ISA_EXT_ZMMUL AND
@@ -186,6 +190,11 @@ if(CONFIG_RISCV_ISA_EXT_XTHEAD_VECTOR)
   string(APPEND riscv_march "_xtheadvector")
 endif()
 
+# Andes extensions
+if(CONFIG_RISCV_ISA_EXT_XANDES)
+  string(APPEND riscv_march "_xandes")
+endif()
+
 if(CONFIG_RISCV_ISA_EXT_SMAIA)
   string(APPEND riscv_march "_smaia")
 endif()
@@ -202,6 +211,10 @@ list(APPEND RISCV_C_FLAGS
      -march=${riscv_march}
      -mcmodel=${riscv_mcmodel}
      )
+if(CONFIG_RISCV_LANDING_PADS)
+  list(APPEND RISCV_C_FLAGS -fcf-protection=branch)
+endif()
+
 list(APPEND TOOLCHAIN_C_FLAGS ${RISCV_C_FLAGS})
 list(APPEND TOOLCHAIN_GROUPED_LD_FLAGS RISCV_C_FLAGS)
 
@@ -227,5 +240,16 @@ set(LLEXT_APPEND_FLAGS
   -march=${riscv_march}
   -mcmodel=${riscv_mcmodel}
   -mno-relax
-  -msmall-data-limit=0
   )
+
+# Clang -fPIC ignores -msmall-data-limit and promotes that to an error.
+if(NOT (CONFIG_LLEXT_BUILD_PIC AND COMPILER STREQUAL "clang"))
+  list(APPEND LLEXT_APPEND_FLAGS -msmall-data-limit=0)
+endif()
+
+if(TOOLCHAIN_HAS_LLEXT_LLD)
+  set(LLEXT_SHAREDLIB_LINK_FLAGS -fuse-ld=lld)
+  if(TOOLCHAIN_LLEXT_LLD_DIR)
+    list(APPEND LLEXT_SHAREDLIB_LINK_FLAGS -B${TOOLCHAIN_LLEXT_LLD_DIR})
+  endif()
+endif()

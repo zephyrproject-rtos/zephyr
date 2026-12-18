@@ -13,8 +13,8 @@
 
 	clocks {
 		clk_hsi48: clk-hsi48 {
-			#clock-cells = <0>;
 			compatible = "fixed-clock";
+			#clock-cells = <0>;
 			clock-frequency = <DT_FREQ_M(48)>;
 			status = "disabled";
 		};
@@ -35,6 +35,11 @@
 			clocks = <&rcc STM32_CLOCK(APB1, 23)>,
 				 <&rcc STM32_SRC_HSI48 HSI48_SEL(1)>;
 			status = "disabled";
+
+			otgfs_phy: usb-phy {
+				compatible = "usb-nop-xceiv";
+				#phy-cells = <0>;
+			};
 		};
 
 		rng: rng@40025000 {
@@ -46,16 +51,11 @@
 		};
 	};
 
-	otgfs_phy: otgfs_phy {
-		compatible = "usb-nop-xceiv";
-		#phy-cells = <0>;
-	};
-
 	dac1: dac@40007400 {
 		compatible = "st,stm32-dac";
 		reg = <0x40007400 0x400>;
 		clocks = <&rcc STM32_CLOCK(APB1, 29)>;
-		status = "disabled";
 		#io-channel-cells = <1>;
+		status = "disabled";
 	};
 };

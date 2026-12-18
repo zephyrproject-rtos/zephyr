@@ -113,6 +113,9 @@ LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 	 BIT(R_CANFD_CFDC_CTR_BORIE_Pos) | /* Bus-Off Recovery Interrupt Enable */                 \
 	 BIT(R_CANFD_CFDC_CTR_OLIE_Pos))   /* Overload Interrupt Enable */
 
+/* Error warning limit: TEC or REC at or above this value means error-warning */
+#define CAN_RENESAS_RA_ERROR_WARNING_LIMIT 96U
+
 /*
  * Global Error IRQ configurations: refer to '34.2.12 CFDGCTR : Global Control Register' - RA8M1 MCU
  * group HWM
@@ -715,6 +718,20 @@ static int can_renesas_ra_get_state(const struct device *dev, enum can_state *st
 		return 0;
 	}
 
+	if (data->fsp_canfd_ctrl.open == 0) {
+		/* The channel is only opened by the first can_start(), registers not mapped yet */
+		if (state != NULL) {
+			*state = CAN_STATE_STOPPED;
+		}
+
+		if (err_cnt != NULL) {
+			err_cnt->tx_err_cnt = 0U;
+			err_cnt->rx_err_cnt = 0U;
+		}
+
+		return 0;
+	}
+
 	if (FSP_SUCCESS != can_api->infoGet(data->fsp_can.p_ctrl, &fsp_info)) {
 		LOG_DBG("CAN get state info failed");
 		return -EIO;
@@ -723,16 +740,15 @@ static int can_renesas_ra_get_state(const struct device *dev, enum can_state *st
 	if (state != NULL) {
 		if (!data->common.started) {
 			*state = CAN_STATE_STOPPED;
+		} else if ((fsp_info.status & CANFD_STATUS_BUS_OFF) != 0U) {
+			*state = CAN_STATE_BUS_OFF;
+		} else if ((fsp_info.status & CANFD_STATUS_ERROR_PASSIVE) != 0U) {
+			*state = CAN_STATE_ERROR_PASSIVE;
+		} else if ((fsp_info.error_count_transmit >= CAN_RENESAS_RA_ERROR_WARNING_LIMIT) ||
+			   (fsp_info.error_count_receive >= CAN_RENESAS_RA_ERROR_WARNING_LIMIT)) {
+			*state = CAN_STATE_ERROR_WARNING;
 		} else {
-			if ((fsp_info.error_code & R_CANFD_CFDC_ERFL_BOEF_Msk) != 0) {
-				*state = CAN_STATE_BUS_OFF;
-			} else if ((fsp_info.error_code & R_CANFD_CFDC_ERFL_EPF_Msk) != 0) {
-				*state = CAN_STATE_ERROR_PASSIVE;
-			} else if ((fsp_info.error_code & R_CANFD_CFDC_ERFL_EWF_Msk) != 0) {
-				*state = CAN_STATE_ERROR_WARNING;
-			} else if ((fsp_info.error_code & R_CANFD_CFDC_ERFL_BEF_Msk) != 0) {
-				*state = CAN_STATE_ERROR_ACTIVE;
-			}
+			*state = CAN_STATE_ERROR_ACTIVE;
 		}
 	}
 
@@ -1042,6 +1058,8 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 	{                                                                                          \
 		R_ICU->IELSR_b[VECTOR_NUMBER_CAN_GLERR].IELS = BSP_PRV_IELS_ENUM(EVENT_CAN_GLERR); \
 		R_ICU->IELSR_b[VECTOR_NUMBER_CAN_RXF].IELS = BSP_PRV_IELS_ENUM(EVENT_CAN_RXF);     \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_CAN_GLERR));              \
+		BSP_ASSIGN_EVENT_TO_CURRENT_CORE(BSP_PRV_IELS_ENUM(EVENT_CAN_RXF));                \
 		IRQ_CONNECT(VECTOR_NUMBER_CAN_GLERR, DT_IRQ_BY_NAME(id, glerr, priority),          \
 			    canfd_error_isr, NULL, 0);                                             \
 		IRQ_CONNECT(VECTOR_NUMBER_CAN_RXF, DT_IRQ_BY_NAME(id, rxf, priority),              \

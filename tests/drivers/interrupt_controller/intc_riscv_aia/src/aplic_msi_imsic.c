@@ -13,6 +13,14 @@
  */
 
 #include <stdint.h>
+#include <zephyr/arch/cpu.h>
+#include <zephyr/arch/riscv/icsr.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/irq.h>
+#include <zephyr/irq_multilevel.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/sys_io.h>
+#include <zephyr/sys/util.h>
 #include <zephyr/ztest.h>
 #include <zephyr/drivers/interrupt_controller/riscv_aplic.h>
 #include <zephyr/drivers/interrupt_controller/riscv_imsic.h>
@@ -146,54 +154,73 @@ ZTEST(intc_riscv_aia, test_imsic_eidelivery_modes)
 	zassert_equal(0x00000001, eidelivery_mmsi, "EIDELIVERY MMSI enabled");
 }
 
-/* Test IMSIC EIE register indexing */
+/*
+ * Read the enable bit of an EIID straight from the interrupt file, using the
+ * register layout from the AIA specification instead of the driver's own
+ * indexing: eie registers are numbered in steps of 32 identities and are XLEN
+ * bits wide, so on RV64 only the even-numbered ones exist.
+ */
+static bool imsic_eie_bit_is_set(uint32_t eiid)
+{
+	uint32_t reg = ICSR_EIE0 + (eiid / 32U);
+	uint32_t bit = eiid % 32U;
+
+	if (IS_ENABLED(CONFIG_64BIT)) {
+		reg = ICSR_EIE0 + (2U * (eiid / 64U));
+		bit = eiid % 64U;
+	}
+
+	return (micsr_read(reg) & BIT(bit)) != 0;
+}
+
+/* Test IMSIC EIE register indexing against the real interrupt file */
 ZTEST(intc_riscv_aia, test_imsic_eie_indexing)
 {
-	/* IMSIC implements 8 EIE registers (EIE0-EIE7), 32 IDs each = 256 total EIIDs */
+	/* Identities on both sides of every 32- and 64-identity boundary */
+	static const uint32_t eiids[] = {31, 32, 33, 63, 64, 65, 95, 96, 127, 128, 191, 192, 255};
+	const uint32_t num_ids = DT_PROP(DT_COMPAT_GET_ANY_STATUS_OKAY(riscv_imsic), riscv_num_ids);
 
-	/* Test EIID to EIE register mapping */
-	/* EIID 0-31 -> EIE0, EIID 32-63 -> EIE1, etc. */
+	ARRAY_FOR_EACH(eiids, i) {
+		uint32_t eiid = eiids[i];
+		unsigned int key;
+		bool was_enabled, reg_start, api_on, reg_on, api_off, reg_off;
 
-	/* Test register index calculation: eiid / 32 */
-	uint32_t reg_index_0 = 0 / 32U;
+		if (eiid >= MIN(num_ids, CONFIG_NUM_IRQS)) {
+			continue;
+		}
 
-	zassert_equal(0, reg_index_0, "EIID 0 -> EIE0");
+		/*
+		 * The IMSIC API acts on the interrupt file of the current hart,
+		 * so do not let the thread migrate while exercising it.
+		 */
+		key = irq_lock();
 
-	uint32_t reg_index_31 = 31 / 32U;
+		was_enabled = riscv_imsic_is_enabled(eiid) != 0;
 
-	zassert_equal(0, reg_index_31, "EIID 31 -> EIE0");
+		/* Start from a disabled identity so that enabling is a real transition */
+		riscv_imsic_disable_eiid(eiid);
+		reg_start = imsic_eie_bit_is_set(eiid);
 
-	uint32_t eiid_32 = 32;
-	uint32_t reg_index_32 = eiid_32 / 32U;
+		riscv_imsic_enable_eiid(eiid);
+		api_on = riscv_imsic_is_enabled(eiid) != 0;
+		reg_on = imsic_eie_bit_is_set(eiid);
 
-	zassert_equal(1, reg_index_32, "EIID 32 -> EIE1");
+		riscv_imsic_disable_eiid(eiid);
+		api_off = riscv_imsic_is_enabled(eiid) != 0;
+		reg_off = imsic_eie_bit_is_set(eiid);
 
-	uint32_t reg_index_65 = 65 / 32U;
+		if (was_enabled) {
+			riscv_imsic_enable_eiid(eiid);
+		}
 
-	zassert_equal(2, reg_index_65, "EIID 65 -> EIE2");
+		irq_unlock(key);
 
-	uint32_t reg_index_255 = 255 / 32U;
-
-	zassert_equal(7, reg_index_255, "EIID 255 -> EIE7");
-
-	/* Test bit position calculation: eiid % 32 */
-
-	uint32_t bit_0 = 0 % 32U;
-
-	zassert_equal(0, bit_0, "EIID 0 -> bit 0");
-
-	uint32_t bit_31 = 31 % 32U;
-
-	zassert_equal(31, bit_31, "EIID 31 -> bit 31");
-
-	uint32_t eiid_32_bit = 32;
-	uint32_t bit_32 = eiid_32_bit % 32U;
-
-	zassert_equal(0, bit_32, "EIID 32 -> bit 0");
-
-	uint32_t bit_65 = 65 % 32U;
-
-	zassert_equal(1, bit_65, "EIID 65 -> bit 1");
+		zassert_false(reg_start, "EIID %u enable bit set before enabling", eiid);
+		zassert_true(api_on, "EIID %u not reported as enabled", eiid);
+		zassert_true(reg_on, "EIID %u enable bit not set in its eie register", eiid);
+		zassert_false(api_off, "EIID %u still reported as enabled", eiid);
+		zassert_false(reg_off, "EIID %u enable bit still set in its eie register", eiid);
+	}
 }
 
 /* Test IMSIC EIE bit manipulation */
@@ -314,4 +341,187 @@ ZTEST(intc_riscv_aia, test_eiid_range_boundaries)
 	uint32_t eiid_overflow = 0xFFFFFFFFU;
 
 	zassert_equal(0x7FF, eiid_overflow & APLIC_TARGET_EIID_MASK, "EIID overflow masking");
+}
+
+/*
+ * Runtime Tests
+ */
+
+#define APLIC_BASE DT_REG_ADDR(DT_COMPAT_GET_ANY_STATUS_OKAY(riscv_aplic))
+
+#define TEST_IRQ_ID    9 /* First APLIC source not used in DT */
+#define TEST_IRQ_ID_L2 (IRQ_TO_L2(TEST_IRQ_ID) | CONFIG_2ND_LVL_INTR_00_OFFSET)
+
+#define TEST_IRQ_PRIORITY 1
+
+#define IRQ_CTL_STACK_SIZE (1024 + CONFIG_TEST_EXTRA_STACK_SIZE)
+
+static K_THREAD_STACK_DEFINE(irq_ctl_stack, IRQ_CTL_STACK_SIZE);
+static struct k_thread irq_ctl_thread;
+
+static K_SEM_DEFINE(test_isr_sem, 0, 1);
+static volatile uint32_t test_isr_cpu;
+
+static bool test_isr_connected;
+
+static void test_isr(const void *arg)
+{
+	ARG_UNUSED(arg);
+
+	test_isr_cpu = arch_curr_cpu()->id;
+	k_sem_give(&test_isr_sem);
+}
+
+static void test_isr_connect(void)
+{
+	irq_connect_dynamic(TEST_IRQ_ID_L2, TEST_IRQ_PRIORITY, test_isr, NULL, APLIC_SM_EDGE_RISE);
+	test_isr_connected = true;
+}
+
+/*
+ * Disconnect the handler after each test, also after one that failed half-way,
+ * so that the next test does not connect it twice.
+ */
+static void test_isr_disconnect(const struct ztest_unit_test *test, void *data)
+{
+	ARG_UNUSED(test);
+	ARG_UNUSED(data);
+
+	if (!test_isr_connected) {
+		return;
+	}
+
+	irq_disable(TEST_IRQ_ID_L2);
+	irq_disconnect_dynamic(TEST_IRQ_ID_L2, TEST_IRQ_PRIORITY, test_isr, NULL,
+			       APLIC_SM_EDGE_RISE);
+	test_isr_connected = false;
+}
+
+ZTEST_RULE(intc_riscv_aia_test_isr, NULL, test_isr_disconnect);
+
+enum irq_ctl_op {
+	IRQ_CTL_ENABLE,
+	IRQ_CTL_DISABLE,
+	IRQ_CTL_QUERY,
+};
+
+struct irq_ctl_req {
+	enum irq_ctl_op op;
+	uint32_t ran_on;
+	int enabled;
+};
+
+static void irq_ctl_entry(void *p1, void *p2, void *p3)
+{
+	struct irq_ctl_req *req = p1;
+	unsigned int key;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	/* Report the CPU that the call really runs on */
+	key = irq_lock();
+
+	req->ran_on = arch_curr_cpu()->id;
+
+	switch (req->op) {
+	case IRQ_CTL_ENABLE:
+		irq_enable(TEST_IRQ_ID_L2);
+		break;
+	case IRQ_CTL_DISABLE:
+		irq_disable(TEST_IRQ_ID_L2);
+		break;
+	case IRQ_CTL_QUERY:
+		req->enabled = irq_is_enabled(TEST_IRQ_ID_L2);
+		break;
+	default:
+		break;
+	}
+
+	irq_unlock(key);
+}
+
+/*
+ * Run one operation on the test interrupt from a thread of its own, pinned to
+ * the given CPU, and return what a query found.
+ */
+static int test_irq_ctl_on_cpu(unsigned int cpu, enum irq_ctl_op op)
+{
+	struct irq_ctl_req req = {.op = op, .ran_on = UINT32_MAX};
+	k_tid_t tid;
+
+	tid = k_thread_create(&irq_ctl_thread, irq_ctl_stack, K_THREAD_STACK_SIZEOF(irq_ctl_stack),
+			      irq_ctl_entry, &req, NULL, NULL, K_PRIO_PREEMPT(0), 0, K_FOREVER);
+#ifdef CONFIG_SCHED_CPU_MASK
+	zassert_ok(k_thread_cpu_pin(tid, cpu), "cannot pin a thread to CPU %u", cpu);
+#endif
+	k_thread_start(tid);
+	zassert_ok(k_thread_join(tid, K_SECONDS(1)), "thread for CPU %u did not finish", cpu);
+	zassert_equal(cpu, req.ran_on, "thread ran on CPU %u, expected CPU %u", req.ran_on, cpu);
+
+	return req.enabled;
+}
+
+/* Test that an interrupt is delivered to the CPU that enabled it */
+ZTEST(intc_riscv_aia, test_aia_irq_enable_routes_to_enabling_cpu)
+{
+	/* Unpinned threads may all run on CPU 0, and the test would prove nothing */
+	if (arch_num_cpus() > 1 && !IS_ENABLED(CONFIG_SCHED_CPU_MASK)) {
+		Z_TEST_SKIP();
+	}
+
+	test_isr_connect();
+
+	for (unsigned int cpu = 0; cpu < arch_num_cpus(); cpu++) {
+		int ret;
+
+		k_sem_reset(&test_isr_sem);
+		test_isr_cpu = UINT32_MAX;
+
+		/*
+		 * irq_enable() sets the enable bit of the identity in the
+		 * interrupt file of the CPU it runs on, so the interrupt can
+		 * only be taken if the source is routed to that same CPU.
+		 */
+		test_irq_ctl_on_cpu(cpu, IRQ_CTL_ENABLE);
+
+		/* Make the source pending, as its device would */
+		sys_write32(TEST_IRQ_ID, APLIC_BASE + APLIC_SETIPNUM);
+		ret = k_sem_take(&test_isr_sem, K_SECONDS(1));
+
+		test_irq_ctl_on_cpu(cpu, IRQ_CTL_DISABLE);
+
+		zassert_ok(ret, "interrupt enabled from CPU %u was not taken", cpu);
+		zassert_equal(cpu, test_isr_cpu, "interrupt enabled from CPU %u ran on CPU %u", cpu,
+			      test_isr_cpu);
+	}
+}
+
+/* Test that every CPU sees the same enable state, whichever CPU changed it */
+ZTEST(intc_riscv_aia, test_aia_irq_is_enabled_on_every_cpu)
+{
+	/* Unpinned threads may all run on CPU 0, and the test would prove nothing */
+	if (arch_num_cpus() > 1 && !IS_ENABLED(CONFIG_SCHED_CPU_MASK)) {
+		Z_TEST_SKIP();
+	}
+
+	test_isr_connect();
+
+	for (unsigned int cpu = 0; cpu < arch_num_cpus(); cpu++) {
+		test_irq_ctl_on_cpu(cpu, IRQ_CTL_ENABLE);
+
+		for (unsigned int other = 0; other < arch_num_cpus(); other++) {
+			zassert_true(test_irq_ctl_on_cpu(other, IRQ_CTL_QUERY),
+				     "enabled from CPU %u, disabled as seen from CPU %u", cpu,
+				     other);
+		}
+
+		test_irq_ctl_on_cpu(cpu, IRQ_CTL_DISABLE);
+
+		for (unsigned int other = 0; other < arch_num_cpus(); other++) {
+			zassert_false(test_irq_ctl_on_cpu(other, IRQ_CTL_QUERY),
+				      "disabled from CPU %u, enabled as seen from CPU %u", cpu,
+				      other);
+		}
+	}
 }

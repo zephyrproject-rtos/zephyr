@@ -6,6 +6,7 @@
 
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
+#include <zephyr/kernel/dedicated_workq.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/iterable_sections.h>
 
@@ -37,16 +38,25 @@ bool input_queue_empty(void)
 }
 
 int input_report(const struct device *dev,
-		 uint8_t type, uint16_t code, int32_t value, bool sync,
+		 uint8_t type, uint16_t code, int32_t value,
 		 k_timeout_t timeout)
 {
+	struct input_common_data *common = (dev != NULL) ? dev->data : NULL;
 	struct input_event evt = {
 		.dev = dev,
-		.sync = sync,
 		.type = type,
 		.code = code,
 		.value = value,
 	};
+
+	if (type == INPUT_EV_SYN) {
+		if (!IS_ENABLED(CONFIG_INPUT_SYNC)) {
+			return 0;
+		}
+		if (common != NULL && !common->sync_pending) {
+			return 0;
+		}
+	}
 
 #ifdef CONFIG_INPUT_MODE_THREAD
 	int ret;
@@ -63,8 +73,16 @@ int input_report(const struct device *dev,
 		return ret;
 	}
 
+	if (IS_ENABLED(CONFIG_INPUT_SYNC) && common != NULL) {
+		common->sync_pending = (type != INPUT_EV_SYN);
+	}
+
 	return 0;
 #else
+	if (IS_ENABLED(CONFIG_INPUT_SYNC) && common != NULL) {
+		common->sync_pending = (type != INPUT_EV_SYN);
+	}
+
 	input_process(&evt);
 	return 0;
 #endif
@@ -96,10 +114,12 @@ static void input_thread(void *p1, void *p2, void *p3)
 	COND_CODE_1(CONFIG_INPUT_THREAD_PRIORITY_OVERRIDE, \
 		    (CONFIG_INPUT_THREAD_PRIORITY), (K_LOWEST_APPLICATION_THREAD_PRIO))
 
-K_THREAD_DEFINE(input,
-		CONFIG_INPUT_THREAD_STACK_SIZE,
-		input_thread,
-		NULL, NULL, NULL,
-		INPUT_THREAD_PRIORITY, 0, 0);
+K_KERNEL_THREAD_DEFINE(input,
+		       CONFIG_INPUT_THREAD_STACK_SIZE,
+		       input_thread,
+		       NULL, NULL, NULL,
+		       INPUT_THREAD_PRIORITY, 0, 0);
 
 #endif /* CONFIG_INPUT_MODE_THREAD */
+
+K_DEDICATED_WORK_QUEUE_DEFINE(input, INPUT);

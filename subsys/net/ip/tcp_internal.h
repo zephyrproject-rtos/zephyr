@@ -50,6 +50,7 @@ enum tcp_conn_option {
 	TCP_OPT_KEEPIDLE = 3,
 	TCP_OPT_KEEPINTVL = 4,
 	TCP_OPT_KEEPCNT = 5,
+	TCP_OPT_QUICKACK = 6,
 };
 
 /**
@@ -63,6 +64,23 @@ enum tcp_conn_option {
 uint16_t net_tcp_get_supported_mss(const struct tcp *conn);
 #else
 static inline uint16_t net_tcp_get_supported_mss(const struct tcp *conn)
+{
+	ARG_UNUSED(conn);
+	return 0;
+}
+#endif
+
+/**
+ * @brief Obtains the current retransmission timeout of a TCP context
+ *
+ * @param conn TCP context
+ *
+ * @return RTO in milliseconds, with its randomization and backoff
+ */
+#if defined(CONFIG_NET_NATIVE_TCP)
+uint32_t net_tcp_get_rto(const struct tcp *conn);
+#else
+static inline uint32_t net_tcp_get_rto(const struct tcp *conn)
 {
 	ARG_UNUSED(conn);
 	return 0;

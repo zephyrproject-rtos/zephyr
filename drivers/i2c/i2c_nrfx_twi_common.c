@@ -133,6 +133,8 @@ int i2c_nrfx_twi_msg_transfer(const struct device *dev, uint8_t flags,
 #ifdef CONFIG_PM_DEVICE
 int twi_nrfx_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nordic_nrf_twi);
+
 	const struct i2c_nrfx_twi_config *config = dev->config;
 	struct i2c_nrfx_twi_common_data *data = dev->data;
 	int ret = 0;

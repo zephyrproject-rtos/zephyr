@@ -7,20 +7,32 @@
 #include <st/l0/stm32l010.dtsi>
 
 / {
-	sram0: memory@20000000 {
-		reg = <0x20000000 DT_SIZE_K(2)>;
-	};
-
 	soc {
+		eeprom: eeprom@8080000 {
+			reg = <0x08080000 512>;
+		};
+
 		flash-controller@40022000 {
 			flash0: flash@8000000 {
 				reg = <0x08000000 DT_SIZE_K(16)>;
 				ranges = <0 0x8000000 DT_SIZE_K(16)>;
 			};
 		};
+	};
 
-		eeprom: eeprom@8080000 {
-			reg = <0x08080000 512>;
-		};
+	/* STM32L011 is calibrated at 130 °C only (TS_CAL2), so use the one-point method */
+	die_temp: dietemp {
+		compatible = "st,stm32c0-temp-cal";
+		nvmem-cells = <&ts_cal2_otp>;
+		nvmem-cell-names = "TS_CAL1";
+		ts-cal1-temp = <130>;
+		ts-cal-vrefanalog = <3000>;
+		avgslope = "1.61";
+		io-channels = <&adc1 18>;
+		status = "disabled";
+	};
+
+	sram0: memory@20000000 {
+		reg = <0x20000000 DT_SIZE_K(2)>;
 	};
 };

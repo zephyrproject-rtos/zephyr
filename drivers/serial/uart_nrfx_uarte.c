@@ -16,6 +16,7 @@
 #include <hal/nrf_timer.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/minmax.h>
+#include <zephyr/sys/div64.h>
 #include <zephyr/kernel.h>
 #include <zephyr/cache.h>
 #include <soc.h>
@@ -323,7 +324,7 @@ struct uarte_nrfx_data {
 #define UARTE_CFG_FLAG_VOLATILE_BAUDRATE BIT(5)
 
 /* Formula for getting the baudrate settings is following:
- * 2^12 * floor(2^20 / round(f_PCLK / desired_baudrate)) where f_PCLK is a frequency that
+ * 2^12 * round(2^20 / round(f_PCLK / desired_baudrate)) where f_PCLK is a frequency that
  * drives the UARTE.
  *
  * @param f_pclk Frequency of the clock that drives the peripheral.
@@ -332,7 +333,7 @@ struct uarte_nrfx_data {
  * @return Baudrate setting to be written to the BAUDRATE register
  */
 #define UARTE_GET_CUSTOM_BAUDRATE(f_pclk, baudrate)                                                \
-	((BIT(20) / DIV_ROUND_CLOSEST(f_pclk, baudrate)) << 12)
+	(DIV_ROUND_CLOSEST(BIT(20), DIV_ROUND_CLOSEST(f_pclk, baudrate)) << 12)
 
 /* Macro for converting numerical baudrate to register value. It is convenient
  * to use this approach because for constant input it can calculate nrf setting
@@ -394,6 +395,8 @@ struct uarte_nrfx_config {
 #ifdef CONFIG_UART_USE_RUNTIME_CONFIGURE
 	/* None-zero in case of high speed instances. Baudrate is adjusted by that ratio. */
 	uint32_t clock_freq;
+	uint32_t max_baudrate;
+	bool use_baudrate_formula;
 #else
 #ifdef UARTE_HAS_FRAME_TIMEOUT
 	uint32_t baudrate;
@@ -591,8 +594,12 @@ static int baudrate_set(const struct device *dev, uint32_t baudrate)
 	const struct uarte_nrfx_config *config = dev->config;
 	nrf_uarte_baudrate_t nrf_baudrate;
 
+	if (baudrate > config->max_baudrate) {
+		return -ENOTSUP;
+	}
+
 	/* calculated baudrate divisor */
-	if (UARTE_ANY_HIGH_SPEED && (config->clock_freq > NRF_UARTE_BASE_FREQUENCY_16MHZ)) {
+	if (config->use_baudrate_formula) {
 		nrf_baudrate = UARTE_GET_CUSTOM_BAUDRATE(config->clock_freq, baudrate);
 	} else {
 		nrf_baudrate = NRF_BAUDRATE(baudrate);
@@ -748,6 +755,30 @@ static bool is_tx_ready(const struct device *dev)
 static int wait_tx_ready(const struct device *dev)
 {
 	unsigned int key;
+	bool isr_mode = k_is_in_isr() || k_is_pre_kernel();
+
+	if (isr_mode) {
+		while (1) {
+			key = irq_lock();
+			if (is_tx_ready(dev)) {
+#if UARTE_ANY_ASYNC
+				struct uarte_nrfx_data *data = dev->data;
+				NRF_UARTE_Type *uarte = get_uarte_instance(dev);
+
+				if (data->async && data->async->tx.len &&
+				    data->async->tx.amount < 0) {
+					data->async->tx.amount = nrf_uarte_tx_amount_get(uarte);
+				}
+#endif
+				break;
+			}
+
+			irq_unlock(key);
+			Z_SPIN_DELAY(3);
+		}
+
+		return key;
+	}
 
 	do {
 		/* wait arbitrary time before back off. */
@@ -1851,11 +1882,7 @@ static void notify_uart_rx_rdy(const struct device *dev, size_t len)
 #ifdef UARTE_HAS_FRAME_TIMEOUT
 static uint32_t us_to_bauds(uint32_t baudrate, int32_t timeout)
 {
-	/* Divide baudrate by 1000 to avoid 64 bit division. This approach is not 100% accurate
-	 * but error is insignificant (within few bauds). Precise timeout my be more important
-	 * for higher baudrates but inaccuracy diminishes with higher baudrate.
-	 */
-	uint32_t bauds = ((baudrate / 1000) * timeout) / 1000;
+	uint32_t bauds = (uint32_t)sys_div64_u32_const((uint64_t)baudrate * timeout, 1000000);
 
 	return MIN(bauds, UARTE_FRAMETIMEOUT_COUNTERTOP_Msk);
 }
@@ -2713,30 +2740,11 @@ static int uarte_nrfx_poll_in(const struct device *dev, unsigned char *c)
 static void uarte_nrfx_poll_out(const struct device *dev, unsigned char c)
 {
 	const struct uarte_nrfx_config *config = dev->config;
-	bool isr_mode = k_is_in_isr() || k_is_pre_kernel();
 	struct uarte_nrfx_data *data = dev->data;
 	NRF_UARTE_Type *uarte = get_uarte_instance(dev);
 	unsigned int key;
 
-	if (isr_mode) {
-		while (1) {
-			key = irq_lock();
-			if (is_tx_ready(dev)) {
-#if UARTE_ANY_ASYNC
-				if (data->async && data->async->tx.len &&
-					data->async->tx.amount < 0) {
-					data->async->tx.amount = nrf_uarte_tx_amount_get(uarte);
-				}
-#endif
-				break;
-			}
-
-			irq_unlock(key);
-			Z_SPIN_DELAY(3);
-		}
-	} else {
-		key = wait_tx_ready(dev);
-	}
+	key = wait_tx_ready(dev);
 
 	if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)) {
 		if (!(data->flags & UARTE_FLAG_POLL_OUT)) {
@@ -2755,9 +2763,11 @@ static void uarte_nrfx_poll_out(const struct device *dev, unsigned char c)
 
 	irq_unlock(key);
 
-	if (IS_ENABLED(CONFIG_UART_NRFX_UARTE_NO_IRQ)) {
+	if (IS_ENABLED(CONFIG_UART_NRFX_UARTE_POLL_OUT_WAIT)) {
 		key = wait_tx_ready(dev);
-		if (!IS_ENABLED(UARTE_HAS_ENDTX_STOPTX_SHORT) &&
+
+		if (IS_ENABLED(CONFIG_UART_NRFX_UARTE_NO_IRQ) &&
+		    !IS_ENABLED(UARTE_HAS_ENDTX_STOPTX_SHORT) &&
 		    !(config->flags & UARTE_CFG_FLAG_PPI_ENDTX)) {
 			nrf_uarte_task_trigger(uarte, NRF_UARTE_TASK_STOPTX);
 			nrf_uarte_event_clear(uarte, NRF_UARTE_EVENT_TXSTOPPED);
@@ -2765,14 +2775,17 @@ static void uarte_nrfx_poll_out(const struct device *dev, unsigned char c)
 			}
 		}
 
-		if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)) {
-			if (!(data->flags & UARTE_FLAG_POLL_OUT)) {
-				data->flags &= ~UARTE_FLAG_POLL_OUT;
-				pm_device_runtime_put(dev);
+		if (IS_ENABLED(CONFIG_UART_NRFX_UARTE_NO_IRQ)) {
+			if (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME)) {
+				if (data->flags & UARTE_FLAG_POLL_OUT) {
+					data->flags &= ~UARTE_FLAG_POLL_OUT;
+					pm_device_runtime_put(dev);
+				}
+			} else if (LOW_POWER_ENABLED(config)) {
+				uarte_disable_locked(dev, UARTE_FLAG_LOW_POWER_TX);
 			}
-		} else if (LOW_POWER_ENABLED(config)) {
-			uarte_disable_locked(dev, UARTE_FLAG_LOW_POWER_TX);
 		}
+
 		irq_unlock(key);
 	}
 }
@@ -2845,8 +2858,8 @@ static void uarte_nrfx_irq_tx_enable(const struct device *dev)
 
 	unsigned int key = irq_lock();
 
-	already_enabled = data->int_driven->tx_irq_enabled;
-	if (!already_enabled) {
+	already_enabled = data->int_driven->tx_irq_enabled || data->int_driven->disable_tx_irq;
+	if (!data->int_driven->tx_irq_enabled) {
 		data->int_driven->disable_tx_irq = false;
 		data->int_driven->tx_irq_enabled = true;
 		nrf_uarte_int_enable(uarte, NRF_UARTE_INT_TXSTOPPED_MASK);
@@ -3308,9 +3321,6 @@ static int uarte_instance_deinit(const struct device *dev)
 
 #define UARTE_TIMER_REG(node) (NRF_TIMER_Type *)DT_REG_ADDR(node)
 
-#define UARTE_TIMER_NODE(idx) \
-	DT_NODELABEL(NRFX_CONCAT(timer, CONFIG_UART_##idx##_NRF_HW_ASYNC_TIMER))
-
 #define UARTE_TIMER_IRQN(idx) DT_IRQN(DT_PHANDLE(UARTE(idx), timer))
 
 #define UARTE_TIMER_IRQ_PRIO(idx) DT_IRQ(DT_PHANDLE(UARTE(idx), timer), priority)
@@ -3330,9 +3340,7 @@ static int uarte_instance_deinit(const struct device *dev)
 #define UARTE_COUNT_BYTES_WITH_TIMER_COMMON_CONFIG(idx)                            \
 	.timer_regs = COND_CODE_1(UARTE_USE_TIMER_PROP(idx),                       \
 		(UARTE_TIMER_REG(DT_PHANDLE(UARTE(idx), timer))),                  \
-		(COND_CODE_1(CONFIG_UART_##idx##_NRF_HW_ASYNC,                     \
-			(UARTE_TIMER_REG(UARTE_TIMER_NODE(idx))),                  \
-			(NULL)))),                                                 \
+		(NULL)),                                                           \
 	.uarte_irqn = DT_IRQN(UARTE(idx)),
 
 #define UARTE_COUNT_BYTES_WITH_TIMER_CONFIG(idx)					\
@@ -3435,14 +3443,15 @@ static int uarte_instance_deinit(const struct device *dev)
  * must have baudrate adjust to the ratio between UARTE clocking frequency and 16 MHz.
  * Additionally, >1Mbaud speeds are calculated using a formula.
  */
-#define UARTE_GET_BAUDRATE2(f_pclk, current_speed)					\
-	((f_pclk > NRF_UARTE_BASE_FREQUENCY_16MHZ) && (current_speed > 1000000)) ?	\
-		UARTE_GET_CUSTOM_BAUDRATE(f_pclk, current_speed) :			\
-		(NRF_BAUDRATE(current_speed) / UARTE_GET_BAUDRATE_DIV(f_pclk))
+#define UARTE_GET_BAUDRATE2(idx, f_pclk, current_speed)                                            \
+	!UARTE_PROP(idx, current_speed_is_enum)                                                    \
+	? UARTE_GET_CUSTOM_BAUDRATE(f_pclk, current_speed)                                         \
+	: (NRF_BAUDRATE(current_speed) / UARTE_GET_BAUDRATE_DIV(f_pclk))
 
 /* Convert DT current-speed to a value that is written to the BAUDRATE register. */
-#define UARTE_GET_BAUDRATE(idx) \
-	UARTE_GET_BAUDRATE2(NRF_PERIPH_GET_FREQUENCY(UARTE(idx)), UARTE_PROP(idx, current_speed))
+#define UARTE_GET_BAUDRATE(idx)                                                                    \
+	UARTE_GET_BAUDRATE2(idx, NRF_PERIPH_GET_FREQUENCY(UARTE(idx)),                             \
+			    UARTE_PROP(idx, current_speed))
 
 /* Macro for setting nRF specific configuration structures. */
 #define UARTE_NRF_CONFIG(idx) {							\
@@ -3548,12 +3557,17 @@ static int uarte_instance_deinit(const struct device *dev)
 		IF_ENABLED(CONFIG_UART_##idx##_INTERRUPT_DRIVEN,	       \
 			    (.int_driven = &uarte##idx##_int_driven,))	       \
 	};								       \
-	COND_CODE_1(CONFIG_UART_USE_RUNTIME_CONFIGURE, (),		       \
+	COND_CODE_1(CONFIG_UART_USE_RUNTIME_CONFIGURE,			       \
+		(BUILD_ASSERT(UARTE_PROP(idx, current_speed) <=		       \
+			      UARTE_PROP(idx, max_speed),		       \
+			      "current-speed exceeds max-speed");),	       \
 		(BUILD_ASSERT(UARTE_GET_BAUDRATE(idx) > 0,		       \
 			      "Unsupported baudrate");))		       \
 	static MAYBE_CONST struct uarte_nrfx_config uarte_##idx##z_config = {  \
 		COND_CODE_1(CONFIG_UART_USE_RUNTIME_CONFIGURE,		       \
-			(.clock_freq = NRF_PERIPH_GET_FREQUENCY(UARTE(idx)),), \
+			(.clock_freq = NRF_PERIPH_GET_FREQUENCY(UARTE(idx)),   \
+			.max_baudrate = UARTE_PROP(idx, max_speed),	       \
+			.use_baudrate_formula = !UARTE_PROP(idx, current_speed_is_enum),),\
 		    (IF_ENABLED(UARTE_HAS_FRAME_TIMEOUT,		       \
 			(.baudrate = UARTE_PROP(idx, current_speed),))	       \
 		     .nrf_baudrate = UARTE_GET_BAUDRATE(idx),		       \
@@ -3618,6 +3632,10 @@ static int uarte_instance_deinit(const struct device *dev)
 				.tx_buff_size = sizeof(uarte##idx##_tx_buffer),\
 			};))
 
+#define UART_NRF_UARTE_DEVICE_DEFINE(idx) UART_NRF_UARTE_DEVICE(idx);
+#define UART_NRF_UARTE_DEVICE_SKIP(idx)
 #define COND_UART_NRF_UARTE_DEVICE(unused, prefix, i, _) \
-	IF_ENABLED(CONFIG_HAS_HW_NRF_UARTE##prefix##i, (UART_NRF_UARTE_DEVICE(prefix##i);))
+	COND_CODE_1(CONFIG_HAS_HW_NRF_UARTE##prefix##i, \
+		    (UART_NRF_UARTE_DEVICE_DEFINE), (UART_NRF_UARTE_DEVICE_SKIP))(prefix##i)
+
 UARTE_FOR_EACH_INSTANCE(COND_UART_NRF_UARTE_DEVICE, (), ())

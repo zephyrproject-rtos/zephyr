@@ -25,21 +25,42 @@ from twisterlib.twister_main import main as twister_main
 AGNOSTIC = os.path.join(TEST_DATA, 'tests', 'dummy', 'agnostic')
 GROUP2 = os.path.join(AGNOSTIC, 'group2')
 
-# xt-sim declares 'toolchain: [xcc]', so it is rejected under the Zephyr SDK
-# unless --force-toolchain is given. --force-platform is needed alongside it to
-# get past the suites' platform_allow list.
-UNSUPPORTED_TOOLCHAIN_PLATFORM = 'xt-sim'
+# Synthetic board declaring only 'toolchain: [xcc]' so the test is decoupled
+# from real in-tree boards gaining Zephyr SDK support. --force-platform is
+# needed alongside it to get past the suites' platform_allow list.
+UNSUPPORTED_TOOLCHAIN_PLATFORM = 'unsupported_tc_board'
 
 
 @mock.patch.object(TestPlan, 'TEST_DEFINITION_FILENAME', TEST_FILENAME_MOCK)
 class TestForceToolchain:
     """Tests for --force-toolchain option."""
 
-    def _plan_size(self, out_path, extra):
+    @pytest.fixture
+    def board_root(self, tmp_path):
+        board_dir = tmp_path / 'boards' / 'others' / UNSUPPORTED_TOOLCHAIN_PLATFORM
+        board_dir.mkdir(parents=True)
+        (board_dir / 'board.yml').write_text(
+            f'board:\n'
+            f'  name: {UNSUPPORTED_TOOLCHAIN_PLATFORM}\n'
+            f'  full_name: Unsupported Toolchain Test Board\n'
+            f'  vendor: others\n'
+            f'  socs:\n'
+            f'    - name: atom\n',
+            encoding='utf-8',
+        )
+        (board_dir / 'twister.yaml').write_text(
+            'type: mcu\narch: xtensa\ntoolchain:\n  - xcc\n',
+            encoding='utf-8',
+        )
+        return tmp_path / 'boards'
+
+    def _plan_size(self, out_path, board_root, extra):
         args = [
             '-i',
             '--outdir',
             out_path,
+            '--board-root',
+            str(board_root),
             '-T',
             AGNOSTIC,
             '-y',
@@ -51,14 +72,14 @@ class TestForceToolchain:
         return len(read_testplan(out_path)['testsuites'])
 
     @pytest.mark.fast
-    def test_platform_filtered_without_force_toolchain(self, out_path):
+    def test_platform_filtered_without_force_toolchain(self, out_path, board_root):
         """A platform that does not list the active toolchain is filtered out."""
-        assert self._plan_size(out_path, []) == 0
+        assert self._plan_size(out_path, board_root, []) == 0
 
     @pytest.mark.fast
-    def test_force_toolchain_keeps_unsupported_platform(self, out_path):
+    def test_force_toolchain_keeps_unsupported_platform(self, out_path, board_root):
         """--force-toolchain suppresses the toolchain compatibility filter."""
-        assert self._plan_size(out_path, ['--force-toolchain']) > 0
+        assert self._plan_size(out_path, board_root, ['--force-toolchain']) > 0
 
 
 @mock.patch.object(TestPlan, 'TEST_DEFINITION_FILENAME', TEST_FILENAME_MOCK)

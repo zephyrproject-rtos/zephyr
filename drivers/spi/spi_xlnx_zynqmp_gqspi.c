@@ -245,7 +245,7 @@ static int xlnx_zynqmp_gqspi_configure(const struct device *dev, const struct sp
 		LOG_ERR("unsupported frequency %d", spi_cfg->frequency);
 		return -ENOTSUP;
 	}
-	data->spi_cfg &= ~GQSPI_CFG_BAUD_RATE_DIV_MASK;
+	data->spi_cfg &= ~(GQSPI_CFG_BAUD_RATE_DIV_MASK << GQSPI_CFG_BAUD_RATE_DIV_SHIFT);
 	data->spi_cfg |= (baud_div << GQSPI_CFG_BAUD_RATE_DIV_SHIFT);
 
 	if (spi_cfg->operation & SPI_MODE_CPHA) {
@@ -494,6 +494,8 @@ static int xlnx_zynqmp_gqspi_transceive_blocking(const struct device *dev,
 						 const struct spi_buf_set *tx_bufs,
 						 const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return xlnx_zynqmp_gqspi_transceive(dev, spi_cfg, tx_bufs, rx_bufs, false, NULL, NULL);
 }
 
@@ -504,12 +506,16 @@ static int xlnx_zynqmp_gqspi_transceive_async(const struct device *dev,
 					      const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 					      void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return xlnx_zynqmp_gqspi_transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
 
 static int xlnx_zynqmp_gqspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_zynqmp_gqspi_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -519,6 +525,8 @@ static int xlnx_zynqmp_gqspi_release(const struct device *dev, const struct spi_
 
 static void xlnx_zynqmp_gqspi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct xlnx_zynqmp_gqspi_data *data = dev->data;
 	const uint32_t isr = xlnx_zynqmp_gqspi_read32(dev, GQSPI_ISR);
 	const uint32_t masked = isr & ~xlnx_zynqmp_gqspi_read32(dev, GQSPI_IMASK);

@@ -127,6 +127,7 @@ struct stmpe811_config {
 };
 
 struct stmpe811_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work processing_work;
 	struct gpio_callback int_gpio_cb;
@@ -349,8 +350,9 @@ static void stmpe811_report_touch(const struct device *dev)
 		y = clamp(y, 0, common->screen_height);
 	}
 
-	input_touchscreen_report_pos(dev, x, y, K_FOREVER);
-	input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+	input_touchscreen_report_pos(dev, x, y);
+	input_report_key(dev, INPUT_BTN_TOUCH, 1);
+	input_sync(dev);
 }
 
 static int stmpe811_process(const struct device *dev)
@@ -412,7 +414,8 @@ static int stmpe811_process(const struct device *dev)
 
 		/* TOUCH interrupt + no touch detected in TSC_CTRL reg <=> release */
 		if (!(tsc_ctrl & STMPE811_TSC_CTRL_BIT_TOUCH_DET)) {
-			input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+			input_report_key(dev, INPUT_BTN_TOUCH, 0);
+			input_sync(dev);
 		}
 	}
 
@@ -430,7 +433,7 @@ static void stmpe811_work_handler(struct k_work *work)
 	 * IRQ is edge-triggered, so otherwise it would never be triggered again.
 	 */
 	if (gpio_pin_get_dt(&config->int_gpio)) {
-		k_work_submit(&data->processing_work);
+		input_work_submit(&data->processing_work);
 	}
 }
 
@@ -439,7 +442,7 @@ static void stmpe811_interrupt_handler(const struct device *dev, struct gpio_cal
 {
 	struct stmpe811_data *data = CONTAINER_OF(cb, struct stmpe811_data, int_gpio_cb);
 
-	k_work_submit(&data->processing_work);
+	input_work_submit(&data->processing_work);
 }
 
 static int stmpe811_verify_chip_id(const struct device *dev)

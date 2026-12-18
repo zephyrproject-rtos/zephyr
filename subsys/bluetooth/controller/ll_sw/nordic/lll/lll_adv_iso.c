@@ -680,6 +680,11 @@ static void isr_tx_common(void *param,
 		return;
 	}
 
+	/* Call to ensure packet/event timer accumulates the elapsed time
+	 * under single timer use, and/or wait for PHYEND when using PLLEN state.
+	 */
+	(void)radio_is_tx_done();
+
 	lll_isr_tx_status_reset();
 
 	/* Calculate the Access Address for the BIS event */

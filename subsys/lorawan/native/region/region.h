@@ -17,6 +17,21 @@
 extern "C" {
 #endif
 
+/*
+ * Join-Accept CFList (RP002-1.0.5, 3.3.1): five entries and a type octet in
+ * 16 bytes. Type 0 lists frequencies and belongs to the dynamic channel plan
+ * regions; type 1 lists channel masks and belongs to the fixed plan ones,
+ * which 3.3.1 forbids from accepting type 0.
+ */
+#define LWAN_CFLIST_SIZE        16
+#define LWAN_CFLIST_TYPE_OFFSET 15
+#define LWAN_CFLIST_ENTRIES     5
+
+#define LWAN_CFLIST_TYPE_FREQ    0
+#define LWAN_CFLIST_FREQ_STEP_HZ 100
+
+#define LWAN_CFLIST_TYPE_CH_MASK 1
+
 struct lwan_channel {
 	/* Frequency in Hz */
 	uint32_t frequency;
@@ -38,6 +53,36 @@ struct lwan_dr_params {
 };
 
 struct lwan_region_ops {
+	/**
+	 * @brief Datarate the RX2 window uses until a Join-Accept names one.
+	 *
+	 * The network picks the RX2 datarate in the Join-Accept, but the
+	 * window that receives the Join-Accept itself opens before that, on
+	 * whatever the region calls its default. Leaving the field out means
+	 * DR0, which is the default the regions that want DR0 already have.
+	 */
+	uint8_t default_rx2_dr;
+
+	/**
+	 * @brief Maximum EIRP the band allows, in dBm.
+	 *
+	 * The TXPower index counts down from this, so a TxParamSetupReq that
+	 * lowers it moves the whole ladder rather than trimming its bottom.
+	 * Only a region that takes that command needs the field; leaving it
+	 * out means the command cannot reach it.
+	 */
+	int8_t max_eirp_dbm;
+
+	/**
+	 * @brief Uplink dwell time limit the region boots under.
+	 *
+	 * A band whose regulator caps how long a device may hold the channel
+	 * tells the device to assume the cap is in force from boot until a
+	 * TxParamSetupReq says otherwise. Leaving the field out means no cap,
+	 * which is what the bands without one want.
+	 */
+	bool default_ul_dwell_time;
+
 	/**
 	 * @brief Get the default channels for this region.
 	 *
@@ -103,13 +148,13 @@ struct lwan_region_ops {
 	/**
 	 * @brief Apply a CFList from join accept.
 	 *
-	 * @param cflist 16-byte CFList from join accept.
+	 * @param cflist CFList from the Join-Accept, LWAN_CFLIST_SIZE bytes.
 	 * @param ch Channel array to update.
 	 * @param count In: current count; Out: updated count.
 	 * @return 0 on success, negative errno on failure.
 	 */
-	int (*apply_cflist)(const uint8_t cflist[16],
-			    struct lwan_channel *ch, size_t *count);
+	int (*apply_cflist)(const uint8_t cflist[LWAN_CFLIST_SIZE], struct lwan_channel *ch,
+			    size_t *count);
 
 	/**
 	 * @brief Validate a datarate index for this region.
@@ -157,7 +202,8 @@ struct lwan_region_ops {
 	 * @param ch Channel array.
 	 * @param count Number of channels.
 	 * @param freq Output: selected frequency.
-	 * @param dr Output: selected datarate index.
+	 * @param dr Output (on success or -ENOBUFS): datarate index the
+	 *           join request will use.
 	 * @param delay_ms Output (only on -ENOBUFS): ms until the earliest
 	 *                 matching channel opens.  Not touched on success
 	 *                 or -ENOENT.
@@ -190,13 +236,122 @@ struct lwan_region_ops {
 				    uint32_t *freq, int32_t *delay_ms);
 
 	/**
+	 * @brief Cap the TX power for one channel.
+	 *
+	 * A plan whose EIRP limit is not the same across its whole
+	 * frequency range needs the cap applied per channel, which
+	 * get_tx_params() cannot do because it never sees the channel.
+	 * Left NULL where one limit covers the plan.
+	 *
+	 * @param freq Frequency the stack is about to transmit on.
+	 * @param power_dbm TX power, lowered in place where the channel
+	 *                  calls for it.
+	 */
+	void (*clamp_tx_power)(uint32_t freq, int8_t *power_dbm);
+
+	/**
+	 * @brief Get the listen-before-talk parameters for a channel.
+	 *
+	 * A region that keeps the air clear with LBT rather than a duty
+	 * cycle reports the RSSI the channel has to stay under and how long
+	 * to listen before deciding. Left NULL by the regions that do not
+	 * work that way.
+	 *
+	 * @param freq Frequency the stack is about to transmit on.
+	 * @param bandwidth_hz Output: how wide a slice around the channel to
+	 *                     measure, which is usually wider than the
+	 *                     channel itself.
+	 * @param threshold_dbm Output: the channel counts as busy at or
+	 *                      above this RSSI.
+	 * @param scan_time_ms Output: how long to listen.
+	 * @return 0 when LBT applies to this channel, -ENOTSUP when it does
+	 *         not.
+	 */
+	int (*get_lbt_params)(uint32_t freq, uint32_t *bandwidth_hz, int16_t *threshold_dbm,
+			      uint32_t *scan_time_ms);
+
+	/**
+	 * @brief How many further channels to draw when one is busy.
+	 *
+	 * Selection draws at random, so each retry is a fresh draw. Only
+	 * read where get_lbt_params() is set; zero there means the first
+	 * busy channel ends the attempt.
+	 */
+	uint8_t max_lbt_retries;
+
+	/**
 	 * @brief Record a completed TX for duty cycle tracking.
 	 *
 	 * @param freq TX frequency in Hz.
 	 * @param airtime_ms On-air time in milliseconds.
 	 */
 	void (*record_tx)(uint32_t freq, uint32_t airtime_ms);
+
+	/**
+	 * @brief Get TX parameters while an uplink dwell time limit applies.
+	 *
+	 * Only a region that caps how long a device may hold the channel
+	 * has these, and only such a region takes a TxParamSetupReq. The
+	 * rest leave both dwell ops out, and the command goes unanswered
+	 * the way an unimplemented one does.
+	 *
+	 * Arguments and return match @ref get_tx_params. A datarate whose
+	 * frame cannot fit the limit is refused.
+	 */
+	int (*get_dwell_tx_params)(uint8_t dr, uint8_t tx_power_idx,
+				   struct lwan_dr_params *p, int8_t *power_dbm);
+
+	/**
+	 * @brief Get RX1 parameters while a downlink dwell time limit applies.
+	 *
+	 * Arguments and return match @ref get_rx1_params.
+	 */
+	int (*get_dwell_rx1_params)(uint32_t tx_freq, uint8_t tx_dr,
+				    uint8_t offset, uint32_t *rx1_freq,
+				    struct lwan_dr_params *p);
+
+#if defined(CONFIG_ZTEST)
+	/** Reset region state to its boot-time defaults. */
+	void (*reset)(void);
+#endif /* CONFIG_ZTEST */
 };
+
+struct lwan_ctx;
+
+/**
+ * @brief Get TX parameters for the dwell time the session is under.
+ *
+ * Routes to @ref lwan_region_ops.get_dwell_tx_params while an uplink
+ * dwell time limit is in force, and to @ref lwan_region_ops.get_tx_params
+ * otherwise.
+ */
+int lwan_region_tx_params(const struct lwan_ctx *ctx, uint8_t dr,
+			  uint8_t tx_power_idx, struct lwan_dr_params *p,
+			  int8_t *power_dbm);
+
+/**
+ * @brief Get RX1 parameters for the dwell time the session is under.
+ *
+ * Routes to @ref lwan_region_ops.get_dwell_rx1_params while a downlink
+ * dwell time limit is in force, and to @ref lwan_region_ops.get_rx1_params
+ * otherwise.
+ */
+int lwan_region_rx1_params(const struct lwan_ctx *ctx, uint32_t tx_freq,
+			   uint8_t tx_dr, uint8_t offset, uint32_t *rx1_freq,
+			   struct lwan_dr_params *p);
+
+/**
+ * @brief Lowest datarate the region accepts for an uplink right now.
+ *
+ * A band that caps how long a device may hold the channel leaves its
+ * slowest datarates without a payload while that cap is in force, so the
+ * floor moves with the dwell time a TxParamSetupReq set. The lookup walks
+ * up from DR0 and returns the first datarate the region takes.
+ *
+ * @param ctx LoRaWAN context.
+ * @return Lowest usable datarate, or DR0 if the region takes none.
+ */
+uint8_t lwan_region_min_dr(const struct lwan_ctx *ctx);
 
 /* Returns NULL if the region is not supported by this backend */
 const struct lwan_region_ops *lwan_region_get(enum lorawan_region region);

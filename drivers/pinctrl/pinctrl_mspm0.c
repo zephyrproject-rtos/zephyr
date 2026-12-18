@@ -12,22 +12,9 @@ LOG_MODULE_REGISTER(pinctrl_mspm0, CONFIG_PINCTRL_LOG_LEVEL);
 
 #define DT_DRV_COMPAT ti_mspm0_pinctrl
 
-#define MSPM0_PINCM(pinmux)		(pinmux >> 0x10)
-#define MSPM0_PIN_FUNCTION(pinmux)	(pinmux & 0x3F)
+#define MSPM0_PIN_FUNCTION(pinmux)	((pinmux) & 0x3F)
 
-/*
- * PINCM register array layout differs by SoC family:
- *   MSPM: IOMUX_BASE + 4 (RESERVED0 word before PINCM[0])
- *   AM13: IOMUX_BASE + 0 (PINCM[0] is the first register)
- * Each PINCM register is 4 bytes wide.
- * Bit 7 (PC) must be set to connect the pin to a peripheral function.
- */
-#if defined(CONFIG_SOC_SERIES_AM13E)
-#define PINCM_BASE_OFFSET 0U
-#else
-#define PINCM_BASE_OFFSET 4U
-#endif
-#define MSPM0_PINCM_ADDR(n)      (DT_INST_REG_ADDR(0) + PINCM_BASE_OFFSET + (uint32_t)(n) * 4U)
+/* Bit 7 (PC) must be set to connect the pin to a peripheral function. */
 #define MSPM0_PINCM_PC_CONNECTED BIT(7)
 
 int pinctrl_configure_pins(const pinctrl_soc_pin_t *pins,
@@ -45,7 +32,7 @@ int pinctrl_configure_pins(const pinctrl_soc_pin_t *pins,
 		pin_cm = MSPM0_PINCM(pins[i].pinmux);
 		pin_function = MSPM0_PIN_FUNCTION(pins[i].pinmux);
 		iomux = pins[i].iomux;
-		addr = MSPM0_PINCM_ADDR(pin_cm);
+		addr = MSPM0_PINCM_ADDR(DT_INST_REG_ADDR(0), pin_cm);
 
 		/* Check for invalid pull-up/pull-down configuration */
 		if (((iomux >> MSP_GPIO_RESISTOR_PULL_UP) & 0x1) &&

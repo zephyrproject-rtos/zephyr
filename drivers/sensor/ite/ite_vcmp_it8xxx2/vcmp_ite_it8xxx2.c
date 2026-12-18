@@ -323,9 +323,9 @@ static int vcmp_it8xxx2_init(const struct device *dev)
 		struct sensor_value val;
 
 		if (config->comparison == IT8XXX2_VCMP_LESS_OR_EQUAL) {
-			attr = SENSOR_ATTR_LOWER_VOLTAGE_THRESH;
+			attr = (enum sensor_attribute)SENSOR_ATTR_LOWER_VOLTAGE_THRESH;
 		} else {
-			attr = SENSOR_ATTR_UPPER_VOLTAGE_THRESH;
+			attr = (enum sensor_attribute)SENSOR_ATTR_UPPER_VOLTAGE_THRESH;
 		}
 
 		val.val1 = config->threshold_mv;

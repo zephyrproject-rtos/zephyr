@@ -29,7 +29,8 @@ set(ext_names
 )
 
 if(CONFIG_ARM)
-  if(NOT CONFIG_CPU_CORTEX_M0 AND NOT CONFIG_CPU_CORTEX_M0PLUS AND NOT CONFIG_CPU_CORTEX_M1)
+  if(NOT CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND
+     NOT CONFIG_CPU_CORTEX_M0 AND NOT CONFIG_CPU_CORTEX_M0PLUS AND NOT CONFIG_CPU_CORTEX_M1)
     list(APPEND ext_names movwmovt)
   endif()
 endif()
@@ -71,8 +72,8 @@ if(CONFIG_LLEXT_VENEERS)
     OUTPUT  ${ext_bin}
     SOURCES ${PROJECT_SOURCE_DIR}/src/veneer_ext.c
   )
-  # -mno-long-calls overrides the global -mlong-calls so direct BL instructions
-  # are emitted, producing R_ARM_THM_CALL relocations that exercise the veneer.
+  # -mno-long-calls overrides a global -mlong-calls so direct branches are
+  # emitted, producing relocations that exercise the veneer.
   get_target_property(veneer_lib veneer_ext lib_target)
   target_compile_options(${veneer_lib} PRIVATE -mno-long-calls)
   generate_inc_file_for_target(app ${ext_bin} ${ext_inc})
@@ -80,16 +81,79 @@ endif()
 
 # An extension referencing the thread-local errno, exercising the AArch64
 # local-exec TLS relocations (R_AARCH64_TLSLE_ADD_TPREL_*). Only arm64
-# implements these in arch_elf_relocate(); a libc whose errno is genuinely
-# __thread (toolchain picolibc with thread-local storage) is enabled by the
-# llext.tls scenario.
-if(CONFIG_ARM64 AND CONFIG_THREAD_LOCAL_STORAGE)
+# implements these in arch_elf_relocate(). Local-exec TLS relocations are not
+# valid in an ET_DYN shared library. A libc whose errno is genuinely __thread
+# (toolchain picolibc with thread-local storage) is enabled by the llext.tls
+# scenario.
+if(CONFIG_ARM64 AND CONFIG_THREAD_LOCAL_STORAGE AND
+   NOT CONFIG_LLEXT_TYPE_ELF_SHAREDLIB)
   add_llext_target(tls_ext
     OUTPUT  ${PROJECT_BINARY_DIR}/llext/tls.llext
     SOURCES ${PROJECT_SOURCE_DIR}/src/tls_ext.c
   )
   generate_inc_file_for_target(app ${PROJECT_BINARY_DIR}/llext/tls.llext
     ${ZEPHYR_BINARY_DIR}/include/generated/tls.inc
+  )
+
+  # The same extension with the HI12 addend moved past 2**24, which is outside
+  # the range AAELF64 defines for R_AARCH64_TLSLE_ADD_TPREL_HI12, so loading it
+  # has to be refused.
+  set(tls_oob_bin ${PROJECT_BINARY_DIR}/llext/tls_oob.llext)
+  add_custom_command(
+    OUTPUT ${tls_oob_bin}
+    COMMAND ${PYTHON_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tprel_oob.py
+            ${PROJECT_BINARY_DIR}/llext/tls.llext ${tls_oob_bin}
+    DEPENDS ${PROJECT_BINARY_DIR}/llext/tls.llext
+            ${PROJECT_SOURCE_DIR}/tprel_oob.py
+  )
+  generate_inc_file_for_target(app ${tls_oob_bin}
+    ${ZEPHYR_BINARY_DIR}/include/generated/tls_oob.inc
+  )
+
+  # And one where the addend is untouched but the symbol value wraps the unsigned
+  # offset back below 2**24, so only bounding the operands before the addition
+  # catches it.
+  set(tls_wrap_bin ${PROJECT_BINARY_DIR}/llext/tls_wrap.llext)
+  add_custom_command(
+    OUTPUT ${tls_wrap_bin}
+    COMMAND ${PYTHON_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tprel_oob.py
+            --wrap-symbol errno
+            ${PROJECT_BINARY_DIR}/llext/tls.llext ${tls_wrap_bin}
+    DEPENDS ${PROJECT_BINARY_DIR}/llext/tls.llext
+            ${PROJECT_SOURCE_DIR}/tprel_oob.py
+  )
+  generate_inc_file_for_target(app ${tls_wrap_bin}
+    ${ZEPHYR_BINARY_DIR}/include/generated/tls_wrap.inc
+  )
+
+  # And one where both operands stay inside the checked range and only their sum
+  # crosses 2**24, so the guard on the computed offset is the one that fires.
+  set(tls_sum_bin ${PROJECT_BINARY_DIR}/llext/tls_sum.llext)
+  add_custom_command(
+    OUTPUT ${tls_sum_bin}
+    COMMAND ${PYTHON_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tprel_oob.py
+            --sum-only
+            ${PROJECT_BINARY_DIR}/llext/tls.llext ${tls_sum_bin}
+    DEPENDS ${PROJECT_BINARY_DIR}/llext/tls.llext
+            ${PROJECT_SOURCE_DIR}/tprel_oob.py
+  )
+  generate_inc_file_for_target(app ${tls_sum_bin}
+    ${ZEPHYR_BINARY_DIR}/include/generated/tls_sum.inc
+  )
+
+  # And one where both operands stay inside the checked range and the offset
+  # lands on -1, which is the signed side of the same guard.
+  set(tls_neg_bin ${PROJECT_BINARY_DIR}/llext/tls_neg.llext)
+  add_custom_command(
+    OUTPUT ${tls_neg_bin}
+    COMMAND ${PYTHON_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tprel_oob.py
+            --negative
+            ${PROJECT_BINARY_DIR}/llext/tls.llext ${tls_neg_bin}
+    DEPENDS ${PROJECT_BINARY_DIR}/llext/tls.llext
+            ${PROJECT_SOURCE_DIR}/tprel_oob.py
+  )
+  generate_inc_file_for_target(app ${tls_neg_bin}
+    ${ZEPHYR_BINARY_DIR}/include/generated/tls_neg.inc
   )
 endif()
 
@@ -122,7 +186,24 @@ if(CONFIG_LLEXT_TYPE_ELF_RELOCATABLE AND CONFIG_XTENSA AND CONFIG_LLEXT_STORAGE_
   )
 endif()
 
-if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND CONFIG_RISCV AND CONFIG_RISCV_ISA_EXT_C)
+if(CONFIG_LLEXT_TYPE_ELF_RELOCATABLE AND CONFIG_XTENSA)
+  # A copy of hello_world with a relocation offset past the end of .text
+  set(ext_bin ${PROJECT_BINARY_DIR}/llext/reloc_offset_oob.llext)
+  add_custom_command(
+    OUTPUT ${ext_bin}
+    COMMAND ${PYTHON_EXECUTABLE} ${PROJECT_SOURCE_DIR}/reloc_offset_oob.py
+            ${PROJECT_BINARY_DIR}/llext/hello_world.llext ${ext_bin}
+    DEPENDS ${PROJECT_BINARY_DIR}/llext/hello_world.llext
+            ${PROJECT_SOURCE_DIR}/reloc_offset_oob.py
+  )
+  generate_inc_file_for_target(app ${ext_bin}
+    ${ZEPHYR_BINARY_DIR}/include/generated/reloc_offset_oob.inc
+  )
+endif()
+
+# Non-PIC PCREL_HI20, which a shared link rejects
+if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND NOT CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND
+   CONFIG_RISCV AND CONFIG_RISCV_ISA_EXT_C)
   add_llext_target(riscv_edge_case_cb_type_ext
     OUTPUT  ${PROJECT_BINARY_DIR}/llext/riscv_edge_case_cb_type_ext.llext
     SOURCES ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_cb_type.c ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_cb_type_trigger.S
@@ -132,7 +213,7 @@ if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND CONFIG_RISCV AND CONFIG_RISCV_ISA_EXT_C)
   )
 endif()
 
-if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND CONFIG_RISCV)
+if(NOT CONFIG_LLEXT_TYPE_ELF_OBJECT AND NOT CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND CONFIG_RISCV)
   add_llext_target(riscv_edge_case_non_paired_hi20_lo12_ext
     OUTPUT  ${PROJECT_BINARY_DIR}/llext/riscv_edge_case_non_paired_hi20_lo12_ext.llext
     SOURCES ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_non_paired_hi20_lo12.c ${PROJECT_SOURCE_DIR}/src/riscv_edge_case_non_paired_hi20_lo12_trigger.S

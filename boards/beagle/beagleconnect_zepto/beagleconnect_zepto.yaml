@@ -23,3 +23,5 @@ supported:
   - gpio
   - rtc
   - adc
+  - spi
+  - pwm

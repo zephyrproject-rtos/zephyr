@@ -355,7 +355,6 @@ static void tla202x_perform_read(const struct device *dev)
 static void adc_context_start_sampling(struct adc_context *ctx)
 {
 	struct tla202x_data *data = CONTAINER_OF(ctx, struct tla202x_data, ctx);
-	const struct device *dev = data->dev;
 
 	data->channels = ctx->sequence.channels;
 	data->repeat_buffer = data->buffer;
@@ -363,7 +362,7 @@ static void adc_context_start_sampling(struct adc_context *ctx)
 #ifdef CONFIG_ADC_ASYNC
 	k_sem_give(&data->acq_lock);
 #else
-	tla202x_perform_read(dev);
+	tla202x_perform_read(data->dev);
 #endif
 }
 
@@ -427,8 +426,9 @@ static DEVICE_API(adc, tla202x_driver_api) = {
 };
 
 #define TLA202X_THREAD_INIT(t, n)                                                                  \
-	K_THREAD_DEFINE(adc_##t##_##n##_thread, ACQ_THREAD_STACK_SIZE, tla202x_acq_thread_fn,      \
-			DEVICE_DT_INST_GET(n), NULL, NULL, ACQ_THREAD_PRIORITY, 0, 0);
+	K_KERNEL_THREAD_DEFINE(adc_##t##_##n##_thread, ACQ_THREAD_STACK_SIZE,                      \
+			       tla202x_acq_thread_fn, DEVICE_DT_INST_GET(n), NULL, NULL,           \
+			       ACQ_THREAD_PRIORITY, 0, 0);
 
 #define TLA202X_INIT(n, t, pga, channels)                                                          \
 	IF_ENABLED(CONFIG_ADC_ASYNC, (TLA202X_THREAD_INIT(t, n)))                                  \

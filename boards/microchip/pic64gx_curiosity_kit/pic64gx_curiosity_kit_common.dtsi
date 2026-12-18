@@ -10,8 +10,8 @@
 #include <mem.h>
 
 / {
-	model = "Microchip PIC64GX Curiosity Kit";
 	compatible = "microchip,pic64gx-curiosity-kit", "microchip,pic64gx";
+	model = "Microchip PIC64GX Curiosity Kit";
 
 	aliases {
 		led0 = &led1;
@@ -86,6 +86,22 @@
 			zephyr,code = <INPUT_KEY_1>;
 		};
 	};
+};
+
+&msspll {
+	status = "okay";
+};
+
+&cpu_clk {
+	status = "okay";
+};
+
+&axi_clk {
+	status = "okay";
+};
+
+&ahb_clk {
+	status = "okay";
 };
 
 &gpio1 {

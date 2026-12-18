@@ -109,7 +109,7 @@ static int ptp_init(void)
 
 	tid = k_thread_create(&ptp_thread_data, ptp_stack, K_KERNEL_STACK_SIZEOF(ptp_stack),
 			      ptp_thread, NULL, NULL, NULL,
-			      K_PRIO_COOP(1), 0, K_NO_WAIT);
+			      K_PRIO_COOP(CONFIG_PTP_SERVICE_THREAD_PRIO), 0, K_NO_WAIT);
 	k_thread_name_set(&ptp_thread_data, "PTP");
 
 	return 0;

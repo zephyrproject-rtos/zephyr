@@ -1,6 +1,6 @@
 common:
   tags: llext
-  filter: not CONFIG_SOC_ESP32_APPCPU_TARGET
+  filter: not CONFIG_SOC_FAMILY_ESPRESSIF_APPCPU_TARGET
   platform_exclude:
     # platforms with active issues
     - numaker_pfm_m487        # See #63167
@@ -43,6 +43,7 @@ tests:
       - arc
       - x86
       - openrisc
+      - hexagon
     filter: not CONFIG_MPU and not CONFIG_MMU
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
@@ -57,6 +58,7 @@ tests:
       - arc
       - x86
       - openrisc
+      - hexagon
     filter: not CONFIG_MPU and not CONFIG_MMU
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
@@ -68,16 +70,20 @@ tests:
       - arm # Currently not supported on RISC-V
       - xtensa
       - arc
+      - hexagon
     filter: CONFIG_ARCH_HAS_USERSPACE
     extra_configs:
       - CONFIG_USERSPACE=y
       - CONFIG_LLEXT_VENEERS=y
       - CONFIG_LLEXT_STORAGE_WRITABLE=n
+      - arch:hexagon:CONFIG_HEXAGON_MMU=y
+      - arch:hexagon:CONFIG_LLEXT_HEAP_SIZE=128
   llext.readonly_mpu.memblk:
     arch_allow:
       - arm # Currently not supported on RISC-V
       - xtensa
       - arc
+      - hexagon
     filter: CONFIG_ARCH_HAS_USERSPACE and not CONFIG_MPU_REQUIRES_POWER_OF_TWO_ALIGNMENT
     extra_configs:
       - CONFIG_USERSPACE=y
@@ -85,6 +91,7 @@ tests:
       - CONFIG_LLEXT_HEAP_MEMBLK=y
       - CONFIG_LLEXT_EXT_HEAP_SIZE=64
       - CONFIG_LLEXT_HEAP_MEMBLK_BLOCK_SIZE=8192
+      - arch:hexagon:CONFIG_HEXAGON_MMU=y
   llext.readonly_mpu.memblk.power_of_two_alignment:
     arch_allow:
       - arm # Currently not supported on RISC-V
@@ -117,12 +124,25 @@ tests:
       # stay executable. Data-execution prevention installs a locked catch-all
       # PMP entry that makes all RAM non-executable, so it must be off here.
       - CONFIG_PMP_DATA_EXECUTION_PREVENTION=n
+  # A coarse PMP granularity keeps the extension text from being used in place
+  # in the ELF buffer, so it is copied while detached sections stay in place.
+  llext.writable_mpu.pmp_granularity_128:
+    filter: CONFIG_ARCH_HAS_USERSPACE and CONFIG_RISCV_PMP
+    integration_platforms:
+      - qemu_riscv32
+    extra_configs:
+      - CONFIG_USERSPACE=y
+      - CONFIG_LLEXT_STORAGE_WRITABLE=y
+      - CONFIG_LLEXT_TYPE_ELF_RELOCATABLE=y
+      - CONFIG_PMP_DATA_EXECUTION_PREVENTION=n
+      - CONFIG_PMP_GRANULARITY=128
   llext.readonly_mmu:
     arch_allow:
       - arm64
       - arm
       - riscv
       - x86
+      - hexagon
     platform_exclude:
       - qemu_x86_tiny/atom       # See #105603
     filter: CONFIG_MMU or CONFIG_RISCV_PMP
@@ -138,12 +158,14 @@ tests:
       # with no way to mark the region executable. Setting an unknown symbol to
       # 'n' is a no-op, so this is safe on the MMU arches.
       - CONFIG_PMP_DATA_EXECUTION_PREVENTION=n
+      - arch:hexagon:CONFIG_HEXAGON_MMU=y
   llext.readonly_mmu.memblk:
     arch_allow:
       - arm64
       - arm
       - riscv
       - x86
+      - hexagon
     filter: CONFIG_MMU or CONFIG_RISCV_PMP
     integration_platforms:
       - qemu_cortex_a53         # ARM Cortex-A53 (ARMv8-A ISA)
@@ -156,6 +178,7 @@ tests:
       # See note above: RISC-V executes loaded code from RAM in machine mode,
       # which is incompatible with DEP's locked catch-all PMP entry.
       - CONFIG_PMP_DATA_EXECUTION_PREVENTION=n
+      - arch:hexagon:CONFIG_HEXAGON_MMU=y
   llext.writable:
     arch_allow:
       - arm
@@ -164,6 +187,7 @@ tests:
       - arc
       - x86
       - openrisc
+      - hexagon
     integration_platforms:
       - qemu_xtensa/dc233c      # Xtensa ISA
       - esp32_devkitc/esp32/procpu # Xtensa ISA
@@ -179,6 +203,7 @@ tests:
       - arc
       - x86
       - openrisc
+      - hexagon
     integration_platforms:
       - qemu_xtensa/dc233c      # Xtensa ISA
       - esp32_devkitc/esp32/procpu # Xtensa ISA
@@ -195,6 +220,7 @@ tests:
       - arc
       - x86
       - openrisc
+      - hexagon
     integration_platforms:
       - qemu_xtensa/dc233c      # Xtensa ISA
       - esp32_devkitc/esp32/procpu # Xtensa ISA
@@ -214,6 +240,7 @@ tests:
       - arc
       - x86
       - openrisc
+      - hexagon
     integration_platforms:
       - qemu_xtensa/dc233c      # Xtensa ISA
       - esp32_devkitc/esp32/procpu # Xtensa ISA
@@ -230,6 +257,7 @@ tests:
       - arc
       - x86
       - openrisc
+      - hexagon
     integration_platforms:
       - qemu_xtensa/dc233c      # Xtensa ISA
       - esp32_devkitc/esp32/procpu # Xtensa ISA
@@ -263,6 +291,7 @@ tests:
     arch_allow:
       - arm
       - arc
+      - hexagon
     filter: not CONFIG_MPU and not CONFIG_MMU
     extra_conf_files: ['no_mem_protection.conf']
     extra_configs:
@@ -283,6 +312,40 @@ tests:
       - CONFIG_PICOLIBC=y
       - CONFIG_THREAD_LOCAL_STORAGE=y
 
+  # ET_DYN image is not split into per-region MPU partitions.
+  llext.et_dyn:
+    arch_allow:
+      - arm
+      - arm64
+      - riscv
+      - x86
+      - arc
+    filter: CONFIG_LLEXT_TYPE_ELF_SHAREDLIB and not CONFIG_MPU and not CONFIG_MMU
+    extra_conf_files: ['no_mem_protection.conf']
+    extra_configs:
+      - CONFIG_LLEXT_TYPE_ELF_SHAREDLIB=y
+      - CONFIG_LLEXT_HEAP_SIZE=128
+    integration_platforms:
+      - mps2/an521/cpu0         # ARM Cortex-M33
+      - qemu_riscv32
+      - qemu_riscv64
+      - qemu_x86
+      - qemu_arc/qemu_arc_hs
+  # ET_DYN image with per-page MMU permissions from PT_LOAD p_flags.
+  llext.et_dyn.mmu:
+    arch_allow:
+      - arm
+      - arm64
+      - x86
+    platform_exclude:
+      - qemu_x86_tiny/atom       # See #105603
+    filter: CONFIG_LLEXT_TYPE_ELF_SHAREDLIB and CONFIG_MMU
+    extra_configs:
+      - CONFIG_LLEXT_TYPE_ELF_SHAREDLIB=y
+      - CONFIG_LLEXT_HEAP_SIZE=128
+    integration_platforms:
+      - qemu_cortex_a53
+      - qemu_x86_64
   llext.semihost:
     arch_allow:
       - arm
@@ -290,8 +353,12 @@ tests:
       - riscv
       - xtensa
     platform_allow:
+      - mps2/an383
       - mps2/an385
+      - mps2/an521/cpu0
+      - qemu_cortex_a9
       - qemu_cortex_a53
+      - qemu_cortex_r5
       - qemu_xtensa/dc233c
       - qemu_riscv32
     extra_conf_files: ['no_mem_protection.conf']

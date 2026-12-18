@@ -7,6 +7,7 @@ tests:
     filter: not CONFIG_I2S_TEST_USE_GPIO_LOOPBACK
     platform_exclude:
       - frdm_mcxe31b/mcxe31b
+      - frdm_mcxe32b/mcxe32b/cpu0
       - frdm_mcxn947/mcxn947/cpu0
       - mcx_n9xx_evk/mcxn947/cpu0
       - mimxrt595_evk/mimxrt595s/cm33
@@ -16,6 +17,7 @@ tests:
       - frdm_mcxn236/mcxn236
       - mimxrt1180_evk/mimxrt1189/cm33
       - mimxrt1180_evk/mimxrt1189/cm7
+      - mimxrt2660_evk/mimxrt2663/cm85
       - phyboard_atlas/mimxrt1176/cm7
   drivers.i2s.gpio_loopback:
     depends_on:

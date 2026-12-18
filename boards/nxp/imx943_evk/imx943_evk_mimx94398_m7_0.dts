@@ -1,6 +1,5 @@
 /*
- * Copyright 2025 NXP
- *
+ * SPDX-FileCopyrightText: Copyright 2025-2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  */
 
@@ -8,10 +7,16 @@
 
 #include <nxp/imx/nxp_imx943_m7_0.dtsi>
 #include "imx943_evk-pinctrl.dtsi"
+#include "imx943_evk_mimx94398_cm.dtsi"
+#include "imx943_evk_a55_mcore_ipc.dtsi"
 
 / {
-	model = "NXP i.MX943 EVK board";
 	compatible = "nxp,imx943_evk";
+	model = "NXP i.MX943 EVK board";
+
+	aliases {
+		watchdog0 = &wdog5;
+	};
 
 	chosen {
 		zephyr,flash = &itcm;
@@ -32,20 +37,20 @@
 		pinctrl-0 = <&flexio1_io5_default>;
 		pinctrl-names = "default";
 
+		status = "okay";
+
 		pwm_1 {
 			pin-id = <5>;
 			prescaler = <1>;
 		};
-
-		status = "okay";
 	};
 };
 
 &lpuart11 {
-	status = "okay";
 	current-speed = <115200>;
 	pinctrl-0 = <&lpuart11_default>;
 	pinctrl-names = "default";
+	status = "okay";
 };
 
 &gpt_hw_timer2 {
@@ -53,5 +58,9 @@
 };
 
 &tstmr2 {
+	status = "okay";
+};
+
+&wdog5 {
 	status = "okay";
 };

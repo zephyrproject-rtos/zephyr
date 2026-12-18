@@ -314,6 +314,7 @@ char *z_vrfy_net_addr_ntop(net_sa_family_t family, const void *src,
 	struct net_in_addr addr4;
 	char *out;
 	const void *addr;
+	size_t len;
 
 	K_OOPS(K_SYSCALL_MEMORY_WRITE(dst, size));
 
@@ -329,12 +330,17 @@ char *z_vrfy_net_addr_ntop(net_sa_family_t family, const void *src,
 		return 0;
 	}
 
-	out = z_impl_net_addr_ntop(family, addr, str, sizeof(str));
+	out = z_impl_net_addr_ntop(family, addr, str, MIN(size, sizeof(str)));
 	if (!out) {
 		return 0;
 	}
 
-	K_OOPS(k_usermode_to_copy((void *)dst, str, MIN(size, sizeof(str))));
+	/* Copy the string and its terminator only, as the rest of str is
+	 * not initialized.
+	 */
+	len = strlen(str) + 1U;
+
+	K_OOPS(k_usermode_to_copy((void *)dst, str, MIN(size, len)));
 
 	return dst;
 }
@@ -847,11 +853,28 @@ int net_calc_chksum(struct net_pkt *pkt, uint8_t proto, uint16_t *out_chksum)
 #if defined(CONFIG_NET_NATIVE_IPV4)
 int net_calc_chksum_ipv4(struct net_pkt *pkt, uint16_t *out_chksum)
 {
+	size_t hdr_len = net_pkt_ip_hdr_len(pkt) + net_pkt_ipv4_opts_len(pkt);
 	uint16_t sum;
 
-	sum = calc_chksum(0, pkt->buffer->data,
-			  net_pkt_ip_hdr_len(pkt) +
-			  net_pkt_ipv4_opts_len(pkt));
+	if (pkt->buffer == NULL) {
+		return -EINVAL;
+	}
+
+	if (pkt->buffer->len >= hdr_len) {
+		sum = calc_chksum(0, pkt->buffer->data, hdr_len);
+	} else {
+		struct net_pkt_cursor backup;
+
+		/* The options continue in the next fragments */
+		if (net_pkt_get_len(pkt) < hdr_len) {
+			return -EINVAL;
+		}
+
+		net_pkt_cursor_backup(pkt, &backup);
+		net_pkt_cursor_init(pkt);
+		sum = pkt_calc_chksum(pkt, 0, hdr_len);
+		net_pkt_cursor_restore(pkt, &backup);
+	}
 
 	sum = (sum == 0U) ? 0xffff : net_htons(sum);
 
@@ -1106,9 +1129,10 @@ bool net_ipaddr_parse(const char *str, size_t str_len, struct net_sockaddr *addr
 const char *net_ipaddr_parse_mask(const char *str, size_t str_len,
 				  struct net_sockaddr *addr, uint8_t *mask_len)
 {
-	const char *next = NULL, *mask_ptr = NULL;
-	int parsed_mask_len = -1;
+	const char *next = NULL, *mask_ptr = NULL, *mask_end = NULL;
+	uint8_t max_mask_len;
 	bool ret = false;
+	size_t i;
 
 	if (str == NULL || str_len == 0 || addr == NULL || mask_len == NULL) {
 		return NULL;
@@ -1118,10 +1142,9 @@ const char *net_ipaddr_parse_mask(const char *str, size_t str_len,
 		return NULL;
 	}
 
-	for (int i = 0; i < str_len; i++) {
+	for (i = 0; i < str_len && str[i] != '\0'; i++) {
 		if (str[i] == ',' || str[i] == ' ') {
 			next = str + i + 1;
-			str_len = next - str - 1;
 			break;
 		}
 
@@ -1130,18 +1153,11 @@ const char *net_ipaddr_parse_mask(const char *str, size_t str_len,
 		}
 	}
 
+	str_len = i;
+
 	if (mask_ptr != NULL) {
-		char *endptr;
-
-		parsed_mask_len = strtoul(mask_ptr + 1, &endptr, 10);
-		if (*endptr != '\0') {
-			if (next == NULL) {
-				return NULL;
-			}
-		}
-
+		mask_end = str + str_len;
 		str_len = mask_ptr - str;
-		*mask_len = (uint8_t)parsed_mask_len;
 	}
 
 #if defined(CONFIG_NET_IPV4) && defined(CONFIG_NET_IPV6)
@@ -1160,12 +1176,30 @@ const char *net_ipaddr_parse_mask(const char *str, size_t str_len,
 		return NULL;
 	}
 
-	if (parsed_mask_len < 0) {
-		if (addr->sa_family == NET_AF_INET) {
-			*mask_len = 32;
-		} else if (addr->sa_family == NET_AF_INET6) {
-			*mask_len = 128;
+	max_mask_len = (addr->sa_family == NET_AF_INET) ? 32U : 128U;
+
+	if (mask_ptr != NULL) {
+		const char *ptr = mask_ptr + 1;
+		unsigned int parsed_mask_len = 0U;
+
+		for (; ptr < mask_end; ptr++) {
+			if (isdigit((unsigned char)*ptr) == 0) {
+				return NULL;
+			}
+
+			parsed_mask_len = parsed_mask_len * 10U + (unsigned int)(*ptr - '0');
+			if (parsed_mask_len > max_mask_len) {
+				return NULL;
+			}
 		}
+
+		if (ptr == mask_ptr + 1) {
+			return NULL;
+		}
+
+		*mask_len = (uint8_t)parsed_mask_len;
+	} else {
+		*mask_len = max_mask_len;
 	}
 
 	if (next != NULL) {
@@ -1189,7 +1223,7 @@ int net_mask_len_to_netmask(net_sa_family_t family, uint8_t mask_len, struct net
 
 		mask4->sin_family = NET_AF_INET;
 		mask4->sin_port = 0;
-		addr4->s_addr = net_htonl(UINT32_MAX << (32 - mask_len));
+		addr4->s_addr = (mask_len == 0U) ? 0U : net_htonl(UINT32_MAX << (32 - mask_len));
 
 	} else if (family == NET_AF_INET6) {
 		struct net_in6_addr *addr6 = &net_sin6(mask)->sin6_addr;

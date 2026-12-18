@@ -122,9 +122,16 @@ BUILD_ASSERT(ARRAY_SIZE(auto_ibi_base) >= CONFIG_IT51XXX_AUTO_IBI_MAX_TARGETS,
 
 #define I3C_IBI_HJ_ADDR 0x02
 
+#define I3C_BUS_PP_MAX_HZ       KHZ(12500) /* max. frequency in push-pull mode */
 #define I3C_BUS_TLOW_PP_MIN_NS  24  /* T_LOW period in push-pull mode */
 #define I3C_BUS_THIGH_PP_MIN_NS 24  /* T_HIGH period in push-pull mode */
 #define I3C_BUS_TLOW_OD_MIN_NS  200 /* T_LOW period in open-drain mode */
+
+#define LEGACY_I2C_FM_FREQUENCY   KHZ(400)
+#define LEGACY_I2C_FM_TLOW_MIN_NS 1300
+
+#define LEGACY_I2C_FM_PLUS_FREQUENCY   MHZ(1)
+#define LEGACY_I2C_FM_PLUS_TLOW_MIN_NS 500
 
 enum it51xxx_cycle_types {
 	PRIVATE_WRITE_TRANSFER = 0,
@@ -408,34 +415,77 @@ static int it51xxx_start_i3c_i2c_private_xfer(const struct device *dev, const ui
 	return 0;
 }
 
+static bool it51xxx_any_i2c_fm_mode(const struct i3c_dev_list *dev_list)
+{
+	for (uint8_t i = 0; i < dev_list->num_i2c; i++) {
+		if (I3C_LVR_I2C_MODE(dev_list->i2c[i].lvr) == I3C_LVR_I2C_FM_MODE) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static inline int it51xxx_set_i2c_clock(const struct device *dev)
 {
 	const struct it51xxx_i3cm_config *cfg = dev->config;
 	struct it51xxx_i3cm_data *data = dev->data;
 	struct i3c_config_controller *config_cntlr = &data->common.ctrl_config;
-	uint32_t t_high_period_ns, t_low_period_ns;
+	uint32_t i2c_scl_hz, t_high_period_ns, t_low_period_ns;
 	uint32_t t_high, t_low;
 	uint16_t t_hddat =
 		(cfg->clocks.i2c_scl_hddat > 0xFFFF) ? 0xFFFF : cfg->clocks.i2c_scl_hddat;
 
-	/* high_period_ns = ns_per_sec / config_cntlr->scl.i2c / 2;
-	 * high_period_ns = (t_high + 1) * 20.8
-	 * t_high = ((ns_per_sec / config_cntlr->scl.i2c / 2) / 20.8) - 1
-	 */
-	t_high_period_ns = NSEC_PER_SEC / config_cntlr->scl.i2c / 2;
-	t_high = DIV_ROUND_UP(t_high_period_ns * 10, 208) - 1;
+	i2c_scl_hz = config_cntlr->scl.i2c;
 
-	/* t_low_period_ns = (ns_per_sec / config_cntlr->scl.i2c) - high_period_ns
+	/* derive from the legacy-virtual-register (lvr) of the
+	 * attached i2c devices if `i2c-scl-hz` is not set in dts
+	 */
+	if (i2c_scl_hz == 0) {
+		i2c_scl_hz = it51xxx_any_i2c_fm_mode(&cfg->common.dev_list)
+				     ? LEGACY_I2C_FM_FREQUENCY
+				     : LEGACY_I2C_FM_PLUS_FREQUENCY;
+	}
+
+	/* t_low_period_ns = ns_per_sec / i2c_scl_hz / 2
 	 * t_low_period_ns = (t_low + 1 + t_hddat + 1) * 20.8
 	 * t_low = (t_low_period_ns / 20.8) - t_hddat - 2
+	 *
+	 * <note> (mipi i3c basic v1.1.1, table 85)
+	 *        enforce the min. SCL low time:
+	 *        - fase-mode      1300ns
+	 *        - fase-mode plus  500ns
 	 */
-	t_low_period_ns = (NSEC_PER_SEC / config_cntlr->scl.i2c) - t_high_period_ns;
+	t_low_period_ns = NSEC_PER_SEC / i2c_scl_hz / 2;
+	switch (i2c_scl_hz) {
+	case LEGACY_I2C_FM_FREQUENCY:
+		t_low_period_ns = t_low_period_ns < LEGACY_I2C_FM_TLOW_MIN_NS
+					  ? LEGACY_I2C_FM_TLOW_MIN_NS
+					  : t_low_period_ns;
+		break;
+	case LEGACY_I2C_FM_PLUS_FREQUENCY:
+		t_low_period_ns = t_low_period_ns < LEGACY_I2C_FM_PLUS_TLOW_MIN_NS
+					  ? LEGACY_I2C_FM_PLUS_TLOW_MIN_NS
+					  : t_low_period_ns;
+		break;
+	default:
+		break;
+	}
 	t_low = DIV_ROUND_UP(t_low_period_ns * 10, 208) - t_hddat - 2;
+
+	/* t_high_period_ns = (ns_per_sec / i2c_scl_hz) - t_low_period_ns
+	 * high_period_ns = (t_high + 1) * 20.8
+	 * t_high = ((ns_per_sec / i2c_scl_hz / 2) / 20.8) - 1
+	 */
+	t_high_period_ns = (NSEC_PER_SEC / i2c_scl_hz) - t_low_period_ns;
+	t_high = DIV_ROUND_UP(t_high_period_ns * 10, 208) - 1;
 
 	if (t_high > 0xFFFF || t_low > 0xFFFF) {
 		LOG_INST_ERR(cfg->log, "invalid t_high(0x%x) or t_low(0x%x) setting", t_high,
 			     t_low);
+		return -EINVAL;
 	}
+
+	config_cntlr->scl.i2c = i2c_scl_hz;
 
 	sys_write8(BYTE_0(t_high), cfg->base + I3CM30_I2C_THDSTA_SUSTO_LB);
 	sys_write8(BYTE_1(t_high), cfg->base + I3CM31_I2C_THDSTA_SUSTO_HB);
@@ -470,6 +520,11 @@ static inline int it51xxx_set_i3c_clock(const struct device *dev)
 	uint8_t tcbs = (cfg->clocks.i3c_scl_tcbs > 0xff) ? 0xff : cfg->clocks.i3c_scl_tcbs;
 	uint8_t tcasr = (cfg->clocks.i3c_scl_tcasr > 0xff) ? 0xff : cfg->clocks.i3c_scl_tcasr;
 	uint8_t tcbsr = (cfg->clocks.i3c_scl_tcbsr > 0xff) ? 0xff : cfg->clocks.i3c_scl_tcbsr;
+
+	if (config_cntlr->scl.i3c > I3C_BUS_PP_MAX_HZ) {
+		LOG_INST_WRN(cfg->log, "capped at %d Hz for push-pull mode", I3C_BUS_PP_MAX_HZ);
+		config_cntlr->scl.i3c = I3C_BUS_PP_MAX_HZ;
+	}
 
 	pp_freq = config_cntlr->scl.i3c;
 	od_freq = cfg->clocks.i3c_od_scl_hz;
@@ -571,21 +626,32 @@ static int it51xxx_prepare_priv_xfer(const struct device *dev)
 	struct i3c_msg *i3c_msgs = data->curr_msg.i3c_msgs;
 	struct i2c_msg *i2c_msgs = data->curr_msg.i2c_msgs;
 	bool more_transfer = false, send_broadcast = false, emit_stop, is_read;
+	size_t curr_idx = data->curr_msg.curr_idx;
+	size_t next_idx = curr_idx + 1;
+	bool is_last = next_idx == data->curr_msg.num_msgs;
 	int ret = 0;
 	uint8_t cycle_type;
 
+	if (curr_idx >= data->curr_msg.num_msgs) {
+		LOG_INST_ERR(cfg->log, "invalid current message index");
+		return -EINVAL;
+	}
+
 	if (it51xxx_curr_msg_is_i3c(dev)) {
-		emit_stop = i3c_msgs[data->curr_msg.curr_idx].flags & I3C_MSG_STOP;
-		is_read =
-			(i3c_msgs[data->curr_msg.curr_idx].flags & I3C_MSG_RW_MASK) == I3C_MSG_READ;
+		emit_stop = i3c_msgs[curr_idx].flags & I3C_MSG_STOP;
+		is_read = (i3c_msgs[curr_idx].flags & I3C_MSG_RW_MASK) == I3C_MSG_READ;
 	} else {
-		emit_stop = i2c_msgs[data->curr_msg.curr_idx].flags & I2C_MSG_STOP;
-		is_read =
-			(i2c_msgs[data->curr_msg.curr_idx].flags & I2C_MSG_RW_MASK) == I2C_MSG_READ;
+		emit_stop = i2c_msgs[curr_idx].flags & I2C_MSG_STOP;
+		is_read = (i2c_msgs[curr_idx].flags & I2C_MSG_RW_MASK) == I2C_MSG_READ;
+	}
+
+	if (!emit_stop && is_last) {
+		LOG_INST_WRN(cfg->log, "missing stop flag in the last message");
+		emit_stop = true;
 	}
 
 	if (emit_stop) {
-		if ((data->curr_msg.curr_idx + 1) != data->curr_msg.num_msgs) {
+		if (!is_last) {
 			LOG_INST_ERR(cfg->log, "invalid message: too much messages");
 			return -EINVAL;
 		}
@@ -598,11 +664,6 @@ static int it51xxx_prepare_priv_xfer(const struct device *dev)
 		bool next_is_read;
 		bool next_is_restart;
 
-		if ((data->curr_msg.curr_idx + 1) > data->curr_msg.num_msgs) {
-			LOG_INST_ERR(cfg->log, "invalid message: too few messages");
-			return -EINVAL;
-		}
-
 		if (is_read) {
 			LOG_INST_ERR(cfg->log,
 				     "invalid message: multiple msgs initiated from the read flag");
@@ -610,15 +671,13 @@ static int it51xxx_prepare_priv_xfer(const struct device *dev)
 		}
 
 		if (it51xxx_curr_msg_is_i3c(dev)) {
-			next_is_read = (i3c_msgs[data->curr_msg.curr_idx + 1].flags &
-					I3C_MSG_RW_MASK) == I3C_MSG_READ;
-			next_is_restart = ((i3c_msgs[data->curr_msg.curr_idx + 1].flags &
-					    I3C_MSG_RESTART) == I3C_MSG_RESTART);
+			next_is_read = (i3c_msgs[next_idx].flags & I3C_MSG_RW_MASK) == I3C_MSG_READ;
+			next_is_restart =
+				((i3c_msgs[next_idx].flags & I3C_MSG_RESTART) == I3C_MSG_RESTART);
 		} else {
-			next_is_read = (i2c_msgs[data->curr_msg.curr_idx + 1].flags &
-					I2C_MSG_RW_MASK) == I2C_MSG_READ;
-			next_is_restart = ((i2c_msgs[data->curr_msg.curr_idx + 1].flags &
-					    I2C_MSG_RESTART) == I2C_MSG_RESTART);
+			next_is_read = (i2c_msgs[next_idx].flags & I2C_MSG_RW_MASK) == I2C_MSG_READ;
+			next_is_restart =
+				((i2c_msgs[next_idx].flags & I2C_MSG_RESTART) == I2C_MSG_RESTART);
 		}
 
 		if (!next_is_read && !next_is_restart) {
@@ -639,8 +698,8 @@ static int it51xxx_prepare_priv_xfer(const struct device *dev)
 		}
 	}
 
-	if (it51xxx_curr_msg_is_i3c(dev) && data->curr_msg.curr_idx == 0 &&
-	    !(i3c_msgs[data->curr_msg.curr_idx].flags & I3C_MSG_NBCH)) {
+	if (it51xxx_curr_msg_is_i3c(dev) && curr_idx == 0 &&
+	    !(i3c_msgs[curr_idx].flags & I3C_MSG_NBCH)) {
 		send_broadcast = true;
 	}
 
@@ -653,12 +712,68 @@ static int it51xxx_prepare_priv_xfer(const struct device *dev)
 	return 0;
 }
 
+static int it51xxx_i3cm_i2c_get_config(const struct device *dev, uint32_t *dev_config)
+{
+	struct it51xxx_i3cm_data *data = dev->data;
+	struct i3c_config_controller *ctrl_config = &data->common.ctrl_config;
+	uint32_t speed;
+
+	switch (ctrl_config->scl.i2c) {
+	case KHZ(100):
+		speed = I2C_SPEED_STANDARD;
+		break;
+	case LEGACY_I2C_FM_FREQUENCY:
+		speed = I2C_SPEED_FAST;
+		break;
+	case LEGACY_I2C_FM_PLUS_FREQUENCY:
+		speed = I2C_SPEED_FAST_PLUS;
+		break;
+	default:
+		return -ERANGE;
+	}
+
+	*dev_config = I2C_MODE_CONTROLLER | I2C_SPEED_SET(speed);
+
+	return 0;
+}
+
+static int it51xxx_i3cm_i2c_configure(const struct device *dev, uint32_t config)
+{
+	struct it51xxx_i3cm_data *data = dev->data;
+	struct i3c_config_controller *ctrl_config = &data->common.ctrl_config;
+	int ret;
+
+	switch (I2C_SPEED_GET(config)) {
+	case I2C_SPEED_STANDARD:
+		ctrl_config->scl.i2c = KHZ(100);
+		break;
+	case I2C_SPEED_FAST:
+		ctrl_config->scl.i2c = LEGACY_I2C_FM_FREQUENCY;
+		break;
+	case I2C_SPEED_FAST_PLUS:
+		ctrl_config->scl.i2c = LEGACY_I2C_FM_PLUS_FREQUENCY;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&data->lock, K_FOREVER);
+	ret = it51xxx_set_i2c_clock(dev);
+	k_mutex_unlock(&data->lock);
+
+	return ret;
+}
+
 static int it51xxx_i3cm_i2c_api_transfer(const struct device *dev, struct i2c_msg *msgs,
 					 uint8_t num_msgs, uint16_t addr)
 {
 	const struct it51xxx_i3cm_config *cfg = dev->config;
 	struct it51xxx_i3cm_data *data = dev->data;
 	int ret;
+
+	if (num_msgs == 0) {
+		return 0;
+	}
 
 	if (!msgs) {
 		return -EINVAL;
@@ -861,6 +976,7 @@ static int it51xxx_start_direct_ccc_xfer(const struct device *dev, struct i3c_cc
 		cycle_type = DIRECT_CCC_WRITE_TRANSFER;
 	}
 
+	data->ccc_msgs.target_idx = 0;
 	data->ccc_msgs.payload = payload;
 	data->msg_state = IT51XXX_I3CM_MSG_DIRECT_CCC;
 	more_transfer = (payload->targets.num_targets > 1) ? true : false;
@@ -955,6 +1071,10 @@ static int it51xxx_i3cm_transfer(const struct device *dev, struct i3c_device_des
 
 	if (!msgs || target->dynamic_addr == 0U) {
 		return -EINVAL;
+	}
+
+	if (num_msgs == 0) {
+		return 0;
 	}
 
 	for (uint8_t i = 0; i < num_msgs; i++) {
@@ -1172,6 +1292,22 @@ static int it51xxx_i3cm_ibi_disable(const struct device *dev, struct i3c_device_
 }
 #endif /* CONFIG_I3C_USE_IBI */
 
+static const char *i3c_bus_mode_to_str(enum i3c_bus_mode mode)
+{
+	switch (mode) {
+	case I3C_BUS_MODE_PURE:
+		return "pure";
+	case I3C_BUS_MODE_MIXED_FAST:
+		return "mixed fast";
+	case I3C_BUS_MODE_MIXED_LIMITED:
+		return "mixed limited";
+	case I3C_BUS_MODE_MIXED_SLOW:
+		return "mixed slow";
+	default:
+		return "invalid";
+	}
+}
+
 static int it51xxx_i3cm_init(const struct device *dev)
 {
 	const struct it51xxx_i3cm_config *cfg = dev->config;
@@ -1192,9 +1328,11 @@ static int it51xxx_i3cm_init(const struct device *dev)
 	k_sem_init(&data->msg_sem, 0, 1);
 	k_mutex_init(&data->lock);
 
-	if (i3c_bus_mode(&cfg->common.dev_list) != I3C_BUS_MODE_PURE) {
-		LOG_INST_ERR(cfg->log, "only support pure mode currently");
-		return -ENOTSUP;
+	LOG_INST_INF(cfg->log, "i3c bus mode: %s",
+		     i3c_bus_mode_to_str(i3c_bus_mode(&cfg->common.dev_list)));
+
+	if (i3c_bus_mode(&cfg->common.dev_list) == I3C_BUS_MODE_INVALID) {
+		return -EINVAL;
 	}
 
 	ret = i3c_addr_slots_init(dev);
@@ -1416,6 +1554,10 @@ static int it51xxx_private_next_xfer(const struct device *dev)
 	}
 
 	if (is_write && next_is_write && !next_is_restart) {
+		if (it51xxx_curr_msg_is_i3c(dev)) {
+			i3c_msgs[data->curr_msg.curr_idx].num_xfer =
+				i3c_msgs[data->curr_msg.curr_idx].len;
+		}
 		data->curr_msg.curr_idx++;
 	} else {
 		LOG_INST_ERR(cfg->log, "unknown next private xfer message");
@@ -1653,7 +1795,7 @@ static void it51xxx_i3cm_isr(const struct device *dev)
 			if (data->msg_state == IT51XXX_I3CM_MSG_DAA) {
 				LOG_INST_DBG(cfg->log, "isr: no target should be assigned address");
 			} else {
-				LOG_INST_ERR(cfg->log, "isr: no target responses");
+				LOG_INST_DBG(cfg->log, "isr: no target responses");
 				data->msg_state = IT51XXX_I3CM_MSG_ERROR;
 			}
 		}
@@ -1683,10 +1825,8 @@ static void it51xxx_i3cm_isr(const struct device *dev)
 		case IT51XXX_I3CM_MSG_DIRECT_CCC:
 			data->ccc_msgs.payload->ccc.num_xfer = data->ccc_msgs.payload->ccc.data_len;
 			it51xxx_direct_ccc_xfer_end(dev);
-			data->ccc_msgs.target_idx = 0;
 			break;
 		case IT51XXX_I3CM_MSG_ERROR:
-			LOG_INST_ERR(cfg->log, "isr: message status error");
 			data->error_is_detected = true;
 			break;
 		case IT51XXX_I3CM_MSG_DAA:
@@ -1758,6 +1898,8 @@ out:
 }
 
 static DEVICE_API(i3c, it51xxx_i3cm_api) = {
+	.i2c_api.get_config = it51xxx_i3cm_i2c_get_config,
+	.i2c_api.configure = it51xxx_i3cm_i2c_configure,
 	.i2c_api.transfer = it51xxx_i3cm_i2c_api_transfer,
 #ifdef CONFIG_I2C_RTIO
 	.i2c_api.iodev_submit = i2c_iodev_submit_fallback,

@@ -15,13 +15,17 @@ menuconfig BMA4XX
 	select I2C_RTIO
 	select RTIO_WORKQ
 	help
-	  Enable driver for Bosch BMA4XX (I2C-based)
+	  Enable driver for Bosch BMA42x accelerometers (I2C-based), tested
+	  with the BMA422.
+
+	  The BMA400 is NOT supported by this driver: it has a different
+	  register map. Use the BMA400 driver (compatible "bosch,bma400")
+	  instead.
 
 if BMA4XX
 
 config BMA4XX_TEMPERATURE
 	bool "Allow reading the BMA4XX die temperature"
-	default n
 	help
 	  Allow reading the BMA4xx's on-chip temperature sensor. This creates
 	  extra bus activity and increases code size.

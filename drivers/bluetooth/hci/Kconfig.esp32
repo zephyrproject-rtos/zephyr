@@ -2,14 +2,27 @@
 
 if BT_ESP32
 
+config ESP32_BT_LE_BTDM_CTRL
+	def_bool SOC_SERIES_ESP32S31
+	help
+	  The Bluetooth controller runs on the BTDM port. LE controller
+	  options that this port does not read are hidden.
+
 config HEAP_MEM_POOL_ADD_SIZE_ESP_BT
 	int
+	default 65536 if SOC_SERIES_ESP32S31
 	default 50000 if SOC_SERIES_ESP32C2 || SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || \
 		SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2
 	default 25600
 	default 0
 	help
 	  Additional heap size reserved for Bluetooth driver usage.
+
+configdefault BT_BUF_ACL_RX_SIZE
+	default 255 if BT_CONN && !BT_CLASSIC
+
+configdefault BT_HCI_ACL_FLOW_CONTROL
+	default y if BT_BUF_ACL_RX_SIZE >= 255 && !BT_CLASSIC && !SOC_SERIES_ESP32S31
 
 choice ESP_BT_HEAP
 	prompt "Bluetooth heap type"
@@ -247,6 +260,16 @@ config ESP32_BT_CTLR_CHECK_CONNECT_IND_ACCESS_ADDRESS
 	help
 	  Perform strict validation of Access Address in CONNECT_IND PDUs to improve security.
 
+config ESP32_BT_CTLR_LE_MIN_CONN_INTERVAL
+	bool "Allow connection intervals below 7.5 ms"
+	depends on SOC_SERIES_ESP32C3 || SOC_SERIES_ESP32S3
+	imply BT_CONN_PARAM_ANY
+	help
+	  Allow the controller to accept connection intervals down to
+	  3.75 ms, below the 7.5 ms minimum of the Bluetooth Core
+	  specification. Short intervals leave little time per connection
+	  event, so avoid large payloads when such an interval is in use.
+
 choice ESP32_BT_CTLR_COEX_PHY_CODED_TX_RX_TLIM
 	prompt "Coexistence PHY coded TX/RX time limit"
 	depends on ESP32_SW_COEXIST_ENABLE
@@ -271,7 +294,7 @@ config ESP32_BT_CTLR_COEX_PHY_CODED_TX_RX_TLIM_EFF
 endmenu # ESP32 Bluetooth Controller Configuration
 
 if SOC_SERIES_ESP32C2 || SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || \
-	SOC_SERIES_ESP32H2
+	SOC_SERIES_ESP32H2 || SOC_SERIES_ESP32S31
 
 menu "Espressif HCI Config"
 
@@ -299,6 +322,7 @@ menuconfig ESP32_BT_LE_50_FEATURE_SUPPORT
 config ESP32_BT_LE_LL_CFG_FEAT_LE_2M_PHY
 	bool "2M PHY support"
 	depends on ESP32_BT_LE_50_FEATURE_SUPPORT
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	default y if BT_CTLR_PHY_2M
 	help
 	  Allow use of 2M PHY for higher data rates in BLE connections.
@@ -337,6 +361,7 @@ config ESP32_BT_LE_EXT_ADV_MAX_SIZE
 
 config ESP32_BT_LE_ENABLE_PERIODIC_ADV
 	bool "Periodic advertising support"
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	default y if BT_CTLR_ADV_PERIODIC
 	help
 	  Enable periodic advertising to synchronize broadcast events.
@@ -355,7 +380,7 @@ config ESP32_BT_LE_MAX_PERIODIC_SYNCS
 	depends on ESP32_BT_LE_50_FEATURE_SUPPORT
 	range 0 3 if SOC_SERIES_ESP32C2
 	range 0 8 if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || \
-		SOC_SERIES_ESP32H2
+		SOC_SERIES_ESP32H2 || SOC_SERIES_ESP32S31
 	default BT_PER_ADV_SYNC_MAX if BT_PER_ADV_SYNC
 	default 3 if BT_HCI_RAW && SOC_SERIES_ESP32C2
 	default 8 if BT_HCI_RAW
@@ -479,6 +504,7 @@ endmenu
 
 config ESP32_BT_LE_CONTROLLER_TASK_STACK_SIZE
 	int "Controller task stack size"
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	default 4096
 	help
 	  Stack size for the BLE controller task.
@@ -520,6 +546,7 @@ config ESP32_BT_LE_SM_SC_DEBUG_KEYS
 config ESP32_BT_LE_LL_CFG_FEAT_LE_ENCRYPTION
 	bool "LE encryption"
 	depends on ESP32_BT_LE_SECURITY_ENABLE
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	default y if BT_CTLR_LE_ENC
 	help
 	  Support link-layer encryption for BLE connections.
@@ -536,6 +563,8 @@ config ESP32_BT_LE_CRYPTO_STACK_MBEDTLS
 	select PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY
 	select PSA_WANT_ECC_SECP_R1_256
 	select PSA_WANT_ALG_ECDH
+	select PSA_WANT_KEY_TYPE_AES if SOC_SERIES_ESP32S31
+	select PSA_WANT_ALG_CMAC if SOC_SERIES_ESP32S31
 	# Keep access to legacy crypto headers
 	select MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 	help
@@ -543,6 +572,7 @@ config ESP32_BT_LE_CRYPTO_STACK_MBEDTLS
 
 config ESP32_BT_LE_WHITELIST_SIZE
 	int "BLE whitelist size"
+	range 1 15 if SOC_SERIES_ESP32S31
 	range 1 31
 	default 12
 	help
@@ -564,6 +594,7 @@ config ESP32_BT_LE_LL_SCA
 
 config ESP32_BT_LE_LL_PEER_SCA_SET_ENABLE
 	bool "Use constant peer SCA"
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	help
 	  Enable setting of constant peer SCA, use this if peer device has SCA larger than 500 PPM.
 	  Enable this option, the controller will always use ESP32_BT_LE_LL_PEER_SCA as the peer SCA value
@@ -581,10 +612,11 @@ config ESP32_BT_LE_MAX_CONNECTIONS
 	int "Max concurrent connections"
 	range 1 2 if SOC_SERIES_ESP32C2
 	range 1 35 if SOC_SERIES_ESP32H2
-	range 1 70 if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6
+	range 1 70 if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || \
+		SOC_SERIES_ESP32S31
 	default 2 if SOC_SERIES_ESP32C2
 	default 3 if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || \
-		SOC_SERIES_ESP32H2
+		SOC_SERIES_ESP32H2 || SOC_SERIES_ESP32S31
 	help
 	  Maximum number of BLE connections. Each uses ~1 KB of DRAM.
 
@@ -612,8 +644,9 @@ config ESP32_BT_LE_COEX_PHY_CODED_TX_RX_TLIM_EFF
 config ESP32_BT_LE_SLEEP_ENABLE
 	bool "BLE sleep mode"
 	depends on PM && TICKLESS_KERNEL
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	default y
-	select MAC_BB_PD if SOC_SERIES_ESP32C6
+	select ESP32_MAC_BB_PD if SOC_SERIES_ESP32C6
 	help
 	  Allow controller to enter low-power sleep during idle periods.
 
@@ -635,11 +668,13 @@ endchoice
 
 config ESP32_BT_LE_USE_ESP_TIMER
 	bool "Use esp-timer for callouts"
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	default y
 	help
 	  Use high-priority esp-timer for controller callouts.
 
-if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2
+if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2 || \
+	SOC_SERIES_ESP32S31
 
 config ESP32_BT_LE_SCAN_DUPL
 	bool "BLE scan duplicate filtering"
@@ -689,11 +724,13 @@ config ESP32_BT_LE_SCAN_DUPL_CACHE_REFRESH_PERIOD
 
 config ESP32_BT_LE_MSYS_INIT_IN_CONTROLLER
 	bool "Init MSYS mbuf in controller"
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	default y
 	help
 	  Allocate MSYS mbufs within the controller instead of the host.
 
-endif # SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2
+endif # SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2 || \
+	SOC_SERIES_ESP32S31
 
 config ESP32_BT_LE_TX_CCA_ENABLED
 	bool "TX CCA feature"
@@ -710,10 +747,12 @@ config ESP32_BT_LE_CCA_RSSI_THRESH
 
 config ESP32_BT_LE_CTLR_CHECK_CONNECT_IND_ACCESS_ADDRESS
 	bool "Enhanced Access Address check in CONNECT_IND"
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	help
 	  Strictly verify Access Address in CONNECT_IND PDUs for improved security.
 
 menu "BLE ACL Configurations"
+	depends on !ESP32_BT_LE_BTDM_CTRL
 
 config ESP32_BT_LE_CTLR_LLCP_CONN_UPDATE
 	bool "BLE ACL connection update procedure"
@@ -736,13 +775,14 @@ endmenu
 
 config BT_CTLR_SCAN_BACKOFF_UPPERLIMITMAX
 	int "Scan backoff upper limit value"
+	depends on !ESP32_BT_LE_BTDM_CTRL
 	range 1 256
 	default 32
 	help
 	  Upperlimitmax value (power of 2) for scan backoff procedure.
 
 endif # SOC_SERIES_ESP32C2 || SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || \
-	SOC_SERIES_ESP32H2
+	SOC_SERIES_ESP32H2 || SOC_SERIES_ESP32S31
 
 if SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32C61 || SOC_SERIES_ESP32C6 || SOC_SERIES_ESP32H2
 

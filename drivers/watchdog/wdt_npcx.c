@@ -93,7 +93,7 @@ struct miwu_callback miwu_cb;
 #define HAL_INSTANCE(dev) ((struct twd_reg *)((const struct wdt_npcx_config *)(dev)->config)->base)
 
 /* WDT local inline functions */
-static inline int wdt_t0out_reload(const struct device *dev)
+static inline int wdt_t0out_reload(const struct device *dev, bool wait_complete)
 {
 	struct twd_reg *const inst = HAL_INSTANCE(dev);
 	uint64_t st;
@@ -112,6 +112,9 @@ static inline int wdt_t0out_reload(const struct device *dev)
 		if (k_uptime_get() - st > NPCX_T0CSR_RST_SET_TIMEOUT) {
 			return 0;
 		}
+	}
+	if (!wait_complete) {
+		return 0;
 	}
 	/* Wait for timer is loaded and restart */
 	st = k_uptime_get();
@@ -184,6 +187,8 @@ static void wdt_config_t0out_interrupt(const struct device *dev)
 static int wdt_npcx_install_timeout(const struct device *dev,
 				   const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_npcx_data *const data = dev->data;
 	struct twd_reg *const inst = HAL_INSTANCE(dev);
 
@@ -221,6 +226,8 @@ static int wdt_npcx_install_timeout(const struct device *dev,
 
 static int wdt_npcx_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct twd_reg *const inst = HAL_INSTANCE(dev);
 	const struct wdt_npcx_config *const config = dev->config;
 	struct wdt_npcx_data *const data = dev->data;
@@ -283,7 +290,7 @@ static int wdt_npcx_setup(const struct device *dev, uint8_t options)
 	LOG_DBG("WDT setup: TWDT0, WDCNT are %d, %d", inst->TWDT0, inst->WDCNT);
 
 	/* Reload and restart T0 timer */
-	rv = wdt_t0out_reload(dev);
+	rv = wdt_t0out_reload(dev, true);
 
 	/* Configure t0 timer interrupt and its isr. */
 	wdt_config_t0out_interrupt(dev);
@@ -296,16 +303,18 @@ static int wdt_npcx_setup(const struct device *dev, uint8_t options)
 
 static int wdt_npcx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_npcx_config *const config = dev->config;
 	struct wdt_npcx_data *const data = dev->data;
 	struct twd_reg *const inst = HAL_INSTANCE(dev);
-	uint16_t min_wnd_t;
+	uint32_t min_wnd_t;
 
 	/*
 	 * Ensure we have waited at least 3 watchdog ticks before
 	 * stopping watchdog
 	 */
-	min_wnd_t = DIV_ROUND_UP(3 * NPCX_WDT_CLK, 32 * (1 << inst->WDCP));
+	min_wnd_t = DIV_ROUND_UP(3U * MSEC_PER_SEC * (1U << inst->WDCP), NPCX_WDT_CLK / 32U);
 	while (k_uptime_get() - data->last_watchdog_touch < min_wnd_t) {
 		continue;
 	}
@@ -328,6 +337,8 @@ static int wdt_npcx_disable(const struct device *dev)
 
 static int wdt_npcx_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(channel_id);
 	struct wdt_npcx_data *const data = dev->data;
 	struct twd_reg *const inst = HAL_INSTANCE(dev);
@@ -337,7 +348,7 @@ static int wdt_npcx_feed(const struct device *dev, int channel_id)
 	data->last_watchdog_touch = k_uptime_get();
 
 	/* Reload and restart T0 timer */
-	return wdt_t0out_reload(dev);
+	return wdt_t0out_reload(dev, false);
 }
 
 /* WDT driver registration */
@@ -350,6 +361,8 @@ static DEVICE_API(wdt, wdt_npcx_driver_api) = {
 
 static int wdt_npcx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct twd_reg *const inst = HAL_INSTANCE(dev);
 
 #ifdef CONFIG_WDT_DISABLE_AT_BOOT

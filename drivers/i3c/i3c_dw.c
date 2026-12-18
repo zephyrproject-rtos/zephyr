@@ -56,10 +56,12 @@ LOG_MODULE_REGISTER(i3c_dw, CONFIG_I3C_DW_LOG_LEVEL);
 #define HW_CAP_DEVICE_ROLE_SEC_MASTER 0x3 /* dual-role       */
 #define HW_CAP_DEVICE_ROLE_SLAVE      0x4 /* target only     */
 
-/* Dual-role rejects SIR/MR via the reject registers; controller-only uses the DAT
- * entry (databook Table 2-1).
+/* SIR/MR reject registers are defined by both IC_DEVICE_ROLE and IC_HAS_IBI_DATA != 1
+ * - the latter we can't directly probe.  Flag if we could have these registers based
+ * on role, so at run-time it can be determined if we actually do. See databook
+ * sections 5.2.13/5.2.14
  */
-#define DW_IBI_REJECT_VIA_REG(role) ((role) == HW_CAP_DEVICE_ROLE_SEC_MASTER)
+#define DW_IBI_REJECT_REG_MAY_EXIST(role) ((role) == HW_CAP_DEVICE_ROLE_SEC_MASTER)
 /* BUS_AVAILABLE_TIME/BUS_IDLE_TIMING exist for 1 < IC_DEVICE_ROLE < 5. */
 #define DW_HAS_BUS_IDLE(role)                                                                      \
 	((role) == HW_CAP_DEVICE_ROLE_SEC_MASTER || (role) == HW_CAP_DEVICE_ROLE_SLAVE)
@@ -145,7 +147,7 @@ LOG_MODULE_REGISTER(i3c_dw, CONFIG_I3C_DW_LOG_LEVEL);
 #define IBI_QUEUE_CTRL     0x24
 #define IBI_MR_REQ_REJECT  0x2C
 #define IBI_SIR_REQ_REJECT 0x30
-#define IBI_SIR_REQ_ID(x)  ((((x) & GENMASK(6, 5)) >> 5) + ((x) & GENMASK(4, 0)))
+#define IBI_SIR_REQ_ID(x)  (((((x) & GENMASK(6, 5)) >> 5) + ((x) & GENMASK(4, 0))) % 32U)
 #define IBI_REQ_REJECT_ALL GENMASK(31, 0)
 
 #define RESET_CTRL            0x34
@@ -202,7 +204,12 @@ LOG_MODULE_REGISTER(i3c_dw, CONFIG_I3C_DW_LOG_LEVEL);
 #endif
 
 #define QUEUE_STATUS_LEVEL             0x4c
+/* Valid only if IC_HAS_IBI_DATA=1: number of IBI status entries. Reserved otherwise. */
 #define QUEUE_STATUS_IBI_STATUS_CNT(x) (((x) & GENMASK(28, 24)) >> 24)
+/*
+ * IC_HAS_IBI_DATA=0: number of valid IBI status entries.
+ * IC_HAS_IBI_DATA=1: number of valid IBI data entries (payload dwords).
+ */
 #define QUEUE_STATUS_IBI_BUF_BLR(x)    (((x) & GENMASK(23, 16)) >> 16)
 #define QUEUE_STATUS_LEVEL_RESP(x)     (((x) & GENMASK(15, 8)) >> 8)
 #define QUEUE_STATUS_LEVEL_CMD(x)      ((x) & GENMASK(7, 0))
@@ -227,8 +234,14 @@ LOG_MODULE_REGISTER(i3c_dw, CONFIG_I3C_DW_LOG_LEVEL);
 #define SLV_MIPI_ID_VALUE_SLV_MIPI_MFG_ID_MASK GENMASK(15, 1)
 #define SLV_MIPI_ID_VALUE_SLV_MIPI_MFG_ID(x)   ((x) & SLV_MIPI_ID_VALUE_SLV_MIPI_MFG_ID_MASK)
 #define SLV_MIPI_ID_VALUE_SLV_PROV_ID_SEL      BIT(0)
+/* The register's lower half is PID[47:32]: MFG ID in [15:1], type selector in [0]. */
+#define SLV_MIPI_ID_VALUE_PID_HI_MASK          GENMASK(15, 0)
 
 #define SLV_PID_VALUE 0x74
+
+/* Halves of the 48-bit PID, as split across SLV_MIPI_ID_VALUE and SLV_PID_VALUE. */
+#define I3C_PID_HI_MASK GENMASK64(47, 32)
+#define I3C_PID_LO_MASK GENMASK64(31, 0)
 
 #define SLV_CHAR_CTRL                      0x78
 #define SLV_CHAR_CTRL_MAX_DATA_SPEED_LIMIT BIT(0)
@@ -252,8 +265,10 @@ LOG_MODULE_REGISTER(i3c_dw, CONFIG_I3C_DW_LOG_LEVEL);
 #define SLV_DEBUG_STATUS 0x88
 
 #define SLV_INTR_REQ                        0x8c
-#define SLV_INTR_REQ_SIR_DATA_LENGTH(x)     (((x) << 16) & GENMASK(23, 16))
-#define SLV_INTR_REQ_MDB(x)                 (((x) << 8) & GENMASK(15, 8))
+#define SLV_INTR_REQ_SIR_DATA_LENGTH_MASK   GENMASK(23, 16)
+#define SLV_INTR_REQ_SIR_DATA_LENGTH(x)     (((x) << 16) & SLV_INTR_REQ_SIR_DATA_LENGTH_MASK)
+#define SLV_INTR_REQ_MDB_MASK               GENMASK(15, 8)
+#define SLV_INTR_REQ_MDB(x)                 (((x) << 8) & SLV_INTR_REQ_MDB_MASK)
 #define SLV_INTR_REQ_IBI_STS(x)             (((x) & GENMASK(9, 8)) >> 8)
 #define SLV_INTR_REQ_IBI_STS_IBI_ACCEPT     0x01
 #define SLV_INTR_REQ_IBI_STS_IBI_NO_ATTEMPT 0x03
@@ -370,7 +385,6 @@ LOG_MODULE_REGISTER(i3c_dw, CONFIG_I3C_DW_LOG_LEVEL);
 #define I3C_BUS_I2C_FM_TLOW_MIN_NS  1300
 #define I3C_BUS_I2C_FMP_TLOW_MIN_NS 500
 #define I3C_BUS_THIGH_MAX_NS        41
-#define I3C_BUS_TCAS_PS             38400
 #define I3C_PERIOD_NS               1000000000ULL
 #define I3C_PERIOD_PS               (I3C_PERIOD_NS * 1000ULL)
 
@@ -464,6 +478,9 @@ struct dw_i3c_data {
 
 	/* IC_DEVICE_ROLE, cached from HW_CAPABILITY */
 	uint8_t role;
+
+	/* IBI_SIR/MR_REQ_REJECT are implemented, probed once at init */
+	bool ibi_reject_via_reg;
 
 	/* fifo depth is in words (32b) */
 	uint8_t ibififodepth;
@@ -693,6 +710,26 @@ static void dw_i3c_intr_disable(const struct device *dev, uint32_t bits)
 	sys_write32(mask, dw_i3c_regs(dev) + INTR_STATUS_EN);
 	sys_write32(mask, dw_i3c_regs(dev) + INTR_SIGNAL_EN);
 }
+
+#ifdef CONFIG_I3C_TARGET
+/**
+ * @brief Drop RX bytes left in the FIFO at dynamic address assignment.
+ *
+ * Any unsupported CCC carrying a payload will accumulate in the RX FIFO -
+ * it should be discarded as no transfer will claim it.
+ *
+ * @param dev Pointer to the I3C device structure.
+ */
+static void dw_i3c_target_flush_rx_residue(const struct device *dev)
+{
+	uint32_t rx_lvl = DATA_BUFFER_STATUS_LEVEL_RX(
+		sys_read32(dw_i3c_regs(dev) + DATA_BUFFER_STATUS_LEVEL));
+
+	while (rx_lvl-- > 0U) {
+		(void)sys_read32(dw_i3c_regs(dev) + RX_TX_DATA_PORT);
+	}
+}
+#endif /* CONFIG_I3C_TARGET */
 
 /**
  * @brief Enqueue pending commands into the Command Queue as space allows.
@@ -1037,6 +1074,7 @@ static int get_i3c_addr_pos(const struct device *dev, uint8_t addr, bool sa)
 	}
 
 	dw_i3c_device_data = desc->controller_priv;
+	__ASSERT((dw_i3c_device_data != NULL), "Known device with no DAT slot bound");
 
 	return dw_i3c_device_data->id;
 }
@@ -1511,7 +1549,6 @@ static int dw_i3c_controller_ibi_crr_response(struct i3c_device_desc *target, bo
 static int i3c_dw_endis_ibi(const struct device *dev, struct i3c_device_desc *target, bool en)
 {
 	struct dw_i3c_data *data = dev->data;
-	uint32_t role = data->role;
 	uint32_t bitpos, sir_con;
 	struct i3c_ccc_events i3c_events;
 	int ret;
@@ -1540,7 +1577,7 @@ static int i3c_dw_endis_ibi(const struct device *dev, struct i3c_device_desc *ta
 	/* The DAT entry carries the IBI payload flag and SIR gating for every role;
 	 * a secondary controller gates SIR again in IBI_SIR_REQ_REJECT.
 	 */
-	if (DW_IBI_REJECT_VIA_REG(role)) {
+	if (data->ibi_reject_via_reg) {
 		sir_con = sys_read32(dw_i3c_regs(dev) + IBI_SIR_REQ_REJECT);
 		/* Map dynamic address to its SIR reject-bit position. */
 		bitpos = IBI_SIR_REQ_ID(target->dynamic_addr);
@@ -1575,26 +1612,34 @@ static int dw_i3c_controller_disable_ibi(const struct device *dev, struct i3c_de
 	return i3c_dw_endis_ibi(dev, target, false);
 }
 
-static void dw_i3c_handle_tir(const struct device *dev, uint32_t ibi_status)
+static void dw_i3c_ibi_discard_payload(const struct device *dev, uint8_t nbytes)
+{
+	while (nbytes >= BYTES_PER_DWORD) {
+		(void)sys_read32(dw_i3c_regs(dev) + IBI_QUEUE_STATUS);
+		nbytes -= BYTES_PER_DWORD;
+	}
+	if (nbytes > 0U) {
+		(void)sys_read32(dw_i3c_regs(dev) + IBI_QUEUE_STATUS);
+	}
+}
+
+static void dw_i3c_handle_tir(const struct device *dev, uint32_t ibi_status, bool has_ibi_data)
 {
 	uint8_t ibi_data[CONFIG_I3C_IBI_MAX_PAYLOAD_SIZE];
 	uint8_t addr, len;
 	int pos;
 
 	addr = IBI_QUEUE_IBI_ADDR(ibi_status);
-	len = IBI_QUEUE_STATUS_DATA_LEN(ibi_status);
+	len = has_ibi_data ? IBI_QUEUE_STATUS_DATA_LEN(ibi_status) : 0U;
 
 	pos = get_i3c_addr_pos(dev, addr, false);
 	if (pos < 0) {
 		LOG_ERR("%s: Invalid Slave address", dev->name);
+		dw_i3c_ibi_discard_payload(dev, len);
 		return;
 	}
 
 	struct i3c_device_desc *desc = i3c_dev_list_i3c_addr_find(dev, addr);
-
-	if (desc == NULL) {
-		return;
-	}
 
 	if (len > 0) {
 		read_ibi_fifo(dev, ibi_data, len);
@@ -1638,23 +1683,55 @@ static void dw_i3c_handle_mr(const struct device *dev, uint32_t ibi_status)
 	}
 }
 
+/*
+ * Number of IBI status dwords to pop, and whether this IP has a separate
+ * IBI data buffer (IC_HAS_IBI_DATA).
+ *
+ * IBI_STATUS_CNT is reserved (reads 0) when IC_HAS_IBI_DATA=0; in that
+ * case IBI_BUF_BLR is the status count. When IC_HAS_IBI_DATA=1,
+ * IBI_STATUS_CNT is the status count and IBI_BUF_BLR is payload dwords.
+ */
+static uint32_t dw_i3c_ibi_status_count(uint32_t status_level, bool *has_ibi_data)
+{
+	uint32_t nstat = QUEUE_STATUS_IBI_STATUS_CNT(status_level);
+
+	if (nstat != 0U) {
+		if (has_ibi_data != NULL) {
+			*has_ibi_data = true;
+		}
+		return nstat;
+	}
+
+	if (has_ibi_data != NULL) {
+		*has_ibi_data = false;
+	}
+
+	return QUEUE_STATUS_IBI_BUF_BLR(status_level);
+}
+
 static void ibis_handle(const struct device *dev)
 {
-	uint32_t nibis, ibi_stat;
+	uint32_t status_level, nibis, ibi_stat;
+	bool has_ibi_data;
 	int32_t i;
 
-	nibis = sys_read32(dw_i3c_regs(dev) + QUEUE_STATUS_LEVEL);
-	nibis = QUEUE_STATUS_IBI_STATUS_CNT(nibis);
+	status_level = sys_read32(dw_i3c_regs(dev) + QUEUE_STATUS_LEVEL);
+	nibis = dw_i3c_ibi_status_count(status_level, &has_ibi_data);
+
 	for (i = 0; i < nibis; i++) {
 		ibi_stat = sys_read32(dw_i3c_regs(dev) + IBI_QUEUE_STATUS);
 		if (IBI_TYPE_SIRQ(ibi_stat)) {
-			dw_i3c_handle_tir(dev, ibi_stat);
+			dw_i3c_handle_tir(dev, ibi_stat, has_ibi_data);
 		} else if (IBI_TYPE_HJ(ibi_stat)) {
 			dw_i3c_handle_hj(dev, ibi_stat);
 		} else if (IBI_TYPE_MR(ibi_stat)) {
 			dw_i3c_handle_mr(dev, ibi_stat);
 		} else {
 			LOG_ERR("%s: Unknown IBI type", dev->name);
+			if (has_ibi_data) {
+				dw_i3c_ibi_discard_payload(dev,
+							   IBI_QUEUE_STATUS_DATA_LEN(ibi_stat));
+			}
 		}
 	}
 }
@@ -1732,6 +1809,11 @@ static int dw_i3c_target_ibi_raise_tir(const struct device *dev, struct i3c_ibi 
 			return -EINVAL;
 		}
 
+		/* Clear stale MDB/SIR_DATA_LENGTH: the IP does not auto-clear
+		 * between IBIs.
+		 */
+		slv_intr_req &= ~(SLV_INTR_REQ_SIR_DATA_LENGTH_MASK | SLV_INTR_REQ_MDB_MASK);
+
 		/* MDB should be the first byte of the payload */
 		slv_intr_req |= SLV_INTR_REQ_MDB(request->payload[0]) |
 				SLV_INTR_REQ_SIR_DATA_LENGTH(request->payload_len - 1);
@@ -1755,6 +1837,11 @@ static int dw_i3c_target_ibi_raise_tir(const struct device *dev, struct i3c_ibi 
 	/* wait for SLV_IBI_RESP update */
 	status = k_sem_take(&data->ibi_sts_sem, K_MSEC(100));
 	if (status != 0) {
+		/* The request stays armed here and the IP keeps re-arbitrating for it;
+		 * SLV_INTR_REQ.SIR is not writable once in flight, so there is nothing
+		 * the target can withdraw.
+		 */
+		LOG_WRN("%s: no IBI TIR status within timeout", dev->name);
 		return -ETIMEDOUT;
 	}
 
@@ -1922,6 +2009,7 @@ static int i3c_dw_irq(const struct device *dev)
 #endif /* CONFIG_I3C_USE_IBI */
 		/* DA has been assigned, could happen after a IBI HJ request */
 		if (status & INTR_DYN_ADDR_ASSGN_STAT) {
+			dw_i3c_target_flush_rx_residue(dev);
 #ifdef CONFIG_I3C_USE_IBI
 			k_sem_give(&data->sem_hj);
 #endif /* CONFIG_I3C_USE_IBI */
@@ -1995,7 +2083,7 @@ static int dw_i3c_init_scl_timing(const struct device *dev, struct i3c_config_co
 	struct dw_i3c_data *data = dev->data;
 	uint32_t core_rate, scl_timing, bus_free;
 #ifdef CONFIG_I3C_CONTROLLER
-	uint32_t hcnt, lcnt, fmlcnt, fmplcnt, free_cnt, i2c_scl_hz, tlow_min_ns;
+	uint32_t hcnt, lcnt, fmlcnt, fmplcnt, tcas_ps, tcas_cnt, i2c_scl_hz, tlow_min_ns;
 #endif /* CONFIG_I3C_CONTROLLER */
 
 	if (clock_control_get_rate(config->clock, config->clock_subsys, &core_rate) != 0) {
@@ -2007,8 +2095,19 @@ static int dw_i3c_init_scl_timing(const struct device *dev, struct i3c_config_co
 
 	__ASSERT((ctrl_cfg != NULL), "Controller configuration should not be NULL");
 
+	if (ctrl_cfg->scl.i3c == 0U) {
+		LOG_ERR("%s: I3C SCL rate not set", dev->name);
+		return -EINVAL;
+	}
+
 	if (ctrl_cfg->scl_od_min.low_ns < I3C_OD_TLOW_MIN_NS) {
 		LOG_ERR("%s: Open Drain Low Period is out of range", dev->name);
+		return -EINVAL;
+	}
+
+	tcas_ps = ctrl_cfg->tcas_ps;
+	if (!IN_RANGE(tcas_ps, I3C_BUS_TCAS_MIN_PS, I3C_BUS_TCAS_MAX_PS)) {
+		LOG_ERR("%s: tCAS is out of range", dev->name);
 		return -EINVAL;
 	}
 
@@ -2084,21 +2183,22 @@ static int dw_i3c_init_scl_timing(const struct device *dev, struct i3c_config_co
 
 	bus_free = sys_read32(dw_i3c_regs(dev) + BUS_FREE_TIMING);
 	bus_free &= ~BUS_I3C_MST_FREE_MASK;
+
+	tcas_cnt = DIV_ROUND_UP(tcas_ps * (uint64_t)core_rate, I3C_PERIOD_PS);
+
 	if (data->mode != I3C_BUS_MODE_PURE) {
 		/*
-		 * Mixed bus: Set bus free timing to match tLOW of I2C timing. If any i2c devices
-		 * only support fast mode, then it to the tLOW of that, otherwise set to the tLOW
-		 * of fast mode plus.
+		 * Mixed bus: MST_FREE is I2C tLOW. Use FM tLOW if any attached
+		 * I2C device is FM-only, otherwise FM+. Take the larger of that
+		 * and requested tCAS because DW fuses tCAS into the same count.
 		 */
-		bus_free |= BUS_I3C_MST_FREE(i3c_any_i2c_fast_mode(&config->common.dev_list)
-						     ? fmlcnt
-						     : fmplcnt);
+		lcnt = i3c_any_i2c_fast_mode(&config->common.dev_list) ? fmlcnt : fmplcnt;
+		bus_free |= BUS_I3C_MST_FREE(MAX(lcnt, tcas_cnt));
 		sys_write32(sys_read32(dw_i3c_regs(dev) + DEVICE_CTRL) | DEV_CTRL_I2C_SLAVE_PRESENT,
 			    dw_i3c_regs(dev) + DEVICE_CTRL);
 	} else {
-		/* Pure bus: Set bus free timing to t_cas of 38.4ns */
-		free_cnt = DIV_ROUND_UP(I3C_BUS_TCAS_PS * (uint64_t)core_rate, I3C_PERIOD_PS);
-		bus_free |= BUS_I3C_MST_FREE(free_cnt);
+		/* Pure bus: MST_FREE times tCAS / tCBP / Sr / STOP-to-START. */
+		bus_free |= BUS_I3C_MST_FREE(tcas_cnt);
 		sys_write32(sys_read32(dw_i3c_regs(dev) + DEVICE_CTRL) &
 				~DEV_CTRL_I2C_SLAVE_PRESENT, dw_i3c_regs(dev) + DEVICE_CTRL);
 	}
@@ -2760,10 +2860,11 @@ static int dw_i3c_config_get(const struct device *dev, enum i3c_config_type type
 		target_config->supported_hdr = SLV_CHAR_CTRL_HDR_CAP(reg);
 
 		reg = sys_read32(dw_i3c_regs(dev) + SLV_MIPI_ID_VALUE);
-		target_config->pid = ((uint64_t)reg) << 32;
+		target_config->pid = FIELD_PREP(I3C_PID_HI_MASK,
+						FIELD_GET(SLV_MIPI_ID_VALUE_PID_HI_MASK, reg));
 		target_config->pid_random = (bool)!!(reg & SLV_MIPI_ID_VALUE_SLV_PROV_ID_SEL);
 		reg = sys_read32(dw_i3c_regs(dev) + SLV_PID_VALUE);
-		target_config->pid |= reg;
+		target_config->pid |= FIELD_PREP(I3C_PID_LO_MASK, reg);
 
 		target_config->enabled = !dw_i3c_is_current_controller(dev);
 #else
@@ -2841,17 +2942,18 @@ static int dw_i3c_configure(const struct device *dev, enum i3c_config_type type,
 		 * written to in bcr
 		 */
 		val |= SLV_CHAR_CTRL_BCR(target_cfg->bcr);
-		val |= SLV_CHAR_CTRL_DCR(target_cfg->dcr) << 8;
+		val |= FIELD_PREP(SLV_CHAR_CTRL_DCR_MASK, target_cfg->dcr);
 		/* HDR CAPs is not settable */
 		sys_write32(val, dw_i3c_regs(dev) + SLV_CHAR_CTRL);
 
 		val = sys_read32(dw_i3c_regs(dev) + SLV_MIPI_ID_VALUE);
 		val &= ~(SLV_MIPI_ID_VALUE_SLV_MIPI_MFG_ID_MASK |
 			 SLV_MIPI_ID_VALUE_SLV_PROV_ID_SEL);
-		val |= (uint32_t)(target_cfg->pid >> 16);
+		val |= (uint32_t)FIELD_PREP(SLV_MIPI_ID_VALUE_PID_HI_MASK,
+					    FIELD_GET(I3C_PID_HI_MASK, target_cfg->pid));
 		sys_write32(val, dw_i3c_regs(dev) + SLV_MIPI_ID_VALUE);
 
-		val = (uint32_t)(target_cfg->pid & 0xFFFFFFFF);
+		val = (uint32_t)FIELD_GET(I3C_PID_LO_MASK, target_cfg->pid);
 		sys_write32(val, dw_i3c_regs(dev) + SLV_PID_VALUE);
 #else
 		return -ENOTSUP;
@@ -2920,7 +3022,7 @@ static struct i3c_device_desc *dw_i3c_device_find(const struct device *dev,
 static int dw_i3c_recover_bus(const struct device *dev)
 {
 	struct dw_i3c_data *data = dev->data;
-	uint32_t nibis;
+	uint32_t level, ndwords;
 	int ret;
 
 
@@ -2934,12 +3036,19 @@ static int dw_i3c_recover_bus(const struct device *dev)
 		return ret;
 	}
 
-	/* Drain any pending IBIs so the controller is not blocked by
-	 * an unread IBI queue when we try to resume.
+	/* Drain pending IBI status entries. IBI_STATUS_CNT is the IBI count
+	 * only when IC_HAS_IBI_DATA=1; otherwise it is reserved and
+	 * IBI_BUF_BLR holds the status count. Leftover IBI data (BLR when
+	 * IC_HAS_IBI_DATA=1) is dropped by RESET_CTRL_IBI_QUEUE below.
 	 */
-	nibis = QUEUE_STATUS_IBI_STATUS_CNT(sys_read32(dw_i3c_regs(dev) + QUEUE_STATUS_LEVEL));
-	while (nibis--) {
+	level = sys_read32(dw_i3c_regs(dev) + QUEUE_STATUS_LEVEL);
+	ndwords = QUEUE_STATUS_IBI_STATUS_CNT(level);
+	if (ndwords == 0U) {
+		ndwords = QUEUE_STATUS_IBI_BUF_BLR(level);
+	}
+	while (ndwords > 0U) {
 		(void)sys_read32(dw_i3c_regs(dev) + IBI_QUEUE_STATUS);
+		ndwords--;
 	}
 
 	/* Flush command / response / data FIFOs and the IBI queue.
@@ -3200,10 +3309,12 @@ static int dw_i3c_init(const struct device *dev)
 		return -ENOTSUP;
 	}
 
-	/* disable ibi (dual-role rejects via these regs */
-	if (DW_IBI_REJECT_VIA_REG(role)) {
+	/* Reject every SIR/MR by default; the readback says whether that took. */
+	if (DW_IBI_REJECT_REG_MAY_EXIST(role)) {
 		sys_write32(IBI_REQ_REJECT_ALL, dw_i3c_regs(dev) + IBI_SIR_REQ_REJECT);
 		sys_write32(IBI_REQ_REJECT_ALL, dw_i3c_regs(dev) + IBI_MR_REQ_REJECT);
+		data->ibi_reject_via_reg =
+			sys_read32(dw_i3c_regs(dev) + IBI_SIR_REQ_REJECT) == IBI_REQ_REJECT_ALL;
 	}
 
 	/* disable hot-join */
@@ -3351,6 +3462,7 @@ static DEVICE_API(i3c, dw_i3c_api) = {
 		.common.ctrl_config.scl.i2c = DT_INST_PROP_OR(n, i2c_scl_hz, 0),                   \
 		.common.ctrl_config.scl_od_min.high_ns = DT_INST_PROP(n, od_thigh_min_ns),         \
 		.common.ctrl_config.scl_od_min.low_ns = DT_INST_PROP(n, od_tlow_min_ns),           \
+		.common.ctrl_config.tcas_ps = DT_INST_PROP(n, tcas_ps),                            \
 	};                                                                                         \
 	static const struct dw_i3c_config dw_i3c_cfg_##n = {                                       \
 		DEVICE_MMIO_NAMED_ROM_INIT(regs, DT_DRV_INST(n)),                                  \
@@ -3430,6 +3542,7 @@ BUILD_ASSERT(IS_ENABLED(CONFIG_HAS_MCHP_MEC_I3C),
 		.common.ctrl_config.scl.i2c = DT_INST_PROP_OR(n, i2c_scl_hz, 0),                   \
 		.common.ctrl_config.scl_od_min.high_ns = DT_INST_PROP(n, od_thigh_min_ns),         \
 		.common.ctrl_config.scl_od_min.low_ns = DT_INST_PROP(n, od_tlow_min_ns),           \
+		.common.ctrl_config.tcas_ps = DT_INST_PROP(n, tcas_ps),                            \
 	};                                                                                         \
 	static const struct dw_i3c_config xec_i3c_cfg_##n = {                                      \
 		DEVICE_MMIO_NAMED_ROM_INIT(regs, DT_DRV_INST(n)),                                  \

@@ -59,6 +59,8 @@ struct i2c_mcux_data {
 static int i2c_mcux_configure(const struct device *dev,
 			      uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	struct i2c_mcux_data *data = dev->data;
 	const struct i2c_mcux_config *config = dev->config;
@@ -152,6 +154,8 @@ static uint32_t i2c_mcux_convert_flags(int msg_flags)
 static int i2c_mcux_transfer(const struct device *dev, struct i2c_msg *msgs,
 			     uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	struct i2c_mcux_data *data = dev->data;
 	i2c_master_transfer_t transfer;
@@ -284,6 +288,8 @@ static void i2c_mcux_async_iter(const struct device *dev)
 static int i2c_mcux_transfer_cb(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				   uint16_t addr, i2c_callback_t cb, void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_mcux_data *data = dev->data;
 
 	int res = k_sem_take(&data->lock, K_NO_WAIT);
@@ -308,6 +314,15 @@ static int i2c_mcux_transfer_cb(const struct device *dev, struct i2c_msg *msgs, 
 #endif /* CONFIG_I2C_CALLBACK */
 
 #ifdef CONFIG_I2C_TARGET
+/* Without start detection, the SDK reports each (repeated) start addressed
+ * to us as an address match event.
+ */
+#if defined(FSL_FEATURE_I2C_HAS_START_STOP_DETECT) && FSL_FEATURE_I2C_HAS_START_STOP_DETECT
+#define I2C_MCUX_TARGET_START_EVENT kI2C_SlaveStartEvent
+#else
+#define I2C_MCUX_TARGET_START_EVENT kI2C_SlaveAddressMatchEvent
+#endif
+
 static int i2c_mcux_target_start_handler(struct i2c_mcux_data *data, i2c_slave_transfer_t *transfer)
 {
 	const struct i2c_target_callbacks *target_cb = data->target_cfg->callbacks;
@@ -411,7 +426,7 @@ static void i2c_mcux_target_transfer_cb(I2C_Type *base, i2c_slave_transfer_t *tr
 	ARG_UNUSED(base);
 
 	switch (transfer->event) {
-	case kI2C_SlaveStartEvent:
+	case I2C_MCUX_TARGET_START_EVENT:
 		/* start or repeated start of a transfer */
 		ret = i2c_mcux_target_start_handler(data, transfer);
 		break;
@@ -446,6 +461,8 @@ static void i2c_mcux_target_transfer_cb(I2C_Type *base, i2c_slave_transfer_t *tr
 static int i2c_mcux_target_register(const struct device *dev,
 				    struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	const struct i2c_mcux_config *config = dev->config;
 	struct i2c_mcux_data *data = dev->data;
@@ -477,7 +494,7 @@ static int i2c_mcux_target_register(const struct device *dev,
 	I2C_SlaveTransferCreateHandle(base, &data->target_handle, i2c_mcux_target_transfer_cb,
 				      (void *)dev);
 	I2C_SlaveTransferNonBlocking(base, &data->target_handle,
-				     kI2C_SlaveStartEvent | kI2C_SlaveCompletionEvent);
+				     I2C_MCUX_TARGET_START_EVENT | kI2C_SlaveCompletionEvent);
 
 	return 0;
 }
@@ -485,6 +502,8 @@ static int i2c_mcux_target_register(const struct device *dev,
 static int i2c_mcux_target_unregister(const struct device *dev,
 				      struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	struct i2c_mcux_data *data = dev->data;
 
@@ -505,6 +524,8 @@ static int i2c_mcux_target_unregister(const struct device *dev,
 
 static void i2c_mcux_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	struct i2c_mcux_data *data = dev->data;
 
@@ -521,6 +542,8 @@ static void i2c_mcux_isr(const struct device *dev)
 
 static int i2c_mcux_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	const struct i2c_mcux_config *config = dev->config;
 	struct i2c_mcux_data *data = dev->data;

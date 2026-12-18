@@ -56,7 +56,8 @@ K_KERNEL_STACK_DEFINE(modem_workq_stack, CONFIG_MODEM_HL78XX_RX_WORKQ_STACK_SIZE
 static struct k_work_q modem_workq;
 hl78xx_evt_monitor_dispatcher_t event_dispatcher;
 
-static void hl78xx_event_handler(struct hl78xx_data *data, enum hl78xx_event evt);
+static void hl78xx_event_handler(struct hl78xx_data *data, enum hl78xx_event evt,
+				 const struct modem_chat_script *script);
 static int hl78xx_on_idle_state_enter(struct hl78xx_data *data);
 
 struct hl78xx_state_handlers {
@@ -173,6 +174,8 @@ static const char *hl78xx_event_str(enum hl78xx_event event)
 #endif /* CONFIG_MODEM_HL78XX_NTN_SUPPORT */
 	case MODEM_HL78XX_EVENT_PHONE_FUNCTIONALITY_CHANGED:
 		return "phone functionality changed";
+	case MODEM_HL78XX_EVENT_LTE_RESTORE_REQUESTED:
+		return "lte restore requested";
 #ifdef CONFIG_HL78XX_GNSS
 	case MODEM_HL78XX_EVENT_GNSS_START_REQUESTED:
 		return "gnss event start requested";
@@ -192,8 +195,6 @@ static const char *hl78xx_event_str(enum hl78xx_event event)
 		return "gnss mode enter requested";
 	case MODEM_HL78XX_EVENT_GNSS_MODE_EXIT_REQUESTED:
 		return "gnss mode exit requested";
-	case MODEM_HL78XX_EVENT_LTE_RESTORE_REQUESTED:
-		return "lte restore requested";
 #endif /* CONFIG_HL78XX_GNSS */
 #ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
 	case MODEM_HL78XX_EVENT_DEVICE_ASLEEP:
@@ -240,6 +241,12 @@ static void hl78xx_log_event(enum hl78xx_event evt)
 static void hl78xx_enter_restart_fallback_state(struct hl78xx_data *data)
 {
 	const struct hl78xx_config *config = data->devices.hl78xx->config;
+
+	/* A reset abandons whatever the chat was doing, as a requested restart
+	 * does: a script started before it would keep the chat through the
+	 * reset and refuse the post-restart script that listens for +KSUP.
+	 */
+	hl78xx_chat_abort_active_script(data);
 
 	if (hl78xx_gpio_is_enabled(&config->mdm_gpio_pwr_on)) {
 		hl78xx_enter_state(data, MODEM_HL78XX_STATE_POWER_ON_PULSE);
@@ -463,6 +470,15 @@ static bool hl78xx_should_request_kcellmeas_manual(struct hl78xx_data *data)
 	const struct hl78xx_config *config = data->devices.hl78xx->config;
 
 #ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
+	/* After a carrier-off the host has no addresses and no DNS state, and
+	 * the measurement that brings the carrier back follows a wake, not a
+	 * registration: a registration that comes back after a coverage loss
+	 * has no wake behind it, so the wait requests the measurement itself.
+	 */
+	if (data->status.lpm.host_config_lost) {
+		return true;
+	}
+
 	if (data->status.kcellmeas.bootstrap_done) {
 		return false;
 	}
@@ -545,30 +561,170 @@ static void hl78xx_log_state_changed(enum hl78xx_state last_state, enum hl78xx_s
 	LOG_INF("switch from %s to %s", hl78xx_state_str(last_state), hl78xx_state_str(new_state));
 }
 
+/**
+ * @brief Tell whether an event reports the result of a chat script.
+ */
+static bool hl78xx_is_script_result(enum hl78xx_event evt)
+{
+	return (evt == MODEM_HL78XX_EVENT_SCRIPT_SUCCESS) ||
+	       (evt == MODEM_HL78XX_EVENT_SCRIPT_FAILED) ||
+	       (evt == MODEM_HL78XX_EVENT_AT_CMD_TIMEOUT);
+}
+
 static void hl78xx_event_dispatch_handler(struct k_work *item)
 {
 	struct hl78xx_data *data =
 		CONTAINER_OF(item, struct hl78xx_data, events.event_dispatch_work);
-	uint8_t events[sizeof(data->events.event_buf)];
+	struct hl78xx_queued_event events[HL78XX_EVENT_QUEUE_SIZE];
+	uint32_t len;
 	uint8_t events_cnt;
 
 	k_mutex_lock(&data->events.event_rb_lock, K_FOREVER);
-	events_cnt = (uint8_t)ring_buf_get(&data->events.event_rb, events,
-					   sizeof(data->events.event_buf));
+	len = ring_buf_get(&data->events.event_rb, (uint8_t *)events, sizeof(events));
+	events_cnt = (uint8_t)(len / sizeof(events[0]));
 	k_mutex_unlock(&data->events.event_rb_lock);
 	LOG_DBG("dequeued %d events", events_cnt);
 
 	for (uint8_t i = 0; i < events_cnt; i++) {
-		hl78xx_event_handler(data, (enum hl78xx_event)events[i]);
+		enum hl78xx_event evt = (enum hl78xx_event)events[i].evt;
+
+		/* A result counts as queued until its turn comes */
+		if (hl78xx_is_script_result(evt)) {
+			(void)atomic_dec(&data->events.script_results_queued);
+		}
+		hl78xx_event_handler(data, evt, events[i].script);
 	}
+}
+
+/**
+ * @brief Queue an event for the state machine.
+ *
+ * @param data Driver data
+ * @param evt Event
+ * @param script Script whose result the event reports, NULL for any other event
+ */
+static void hl78xx_queue_event(struct hl78xx_data *data, enum hl78xx_event evt,
+			       const struct modem_chat_script *script)
+{
+	const struct hl78xx_queued_event event = {.evt = (uint8_t)evt, .script = script};
+
+	k_mutex_lock(&data->events.event_rb_lock, K_FOREVER);
+	/* Whole events only: the dispatch reads the queue event by event */
+	if (ring_buf_space_get(&data->events.event_rb) >= sizeof(event)) {
+		(void)ring_buf_put(&data->events.event_rb, (const uint8_t *)&event, sizeof(event));
+		if (hl78xx_is_script_result(evt)) {
+			(void)atomic_inc(&data->events.script_results_queued);
+		}
+	}
+	k_mutex_unlock(&data->events.event_rb_lock);
+	k_work_submit_to_queue(&modem_workq, &data->events.event_dispatch_work);
 }
 
 void hl78xx_delegate_event(struct hl78xx_data *data, enum hl78xx_event evt)
 {
-	k_mutex_lock(&data->events.event_rb_lock, K_FOREVER);
-	ring_buf_put(&data->events.event_rb, (uint8_t *)&evt, 1);
-	k_mutex_unlock(&data->events.event_rb_lock);
-	k_work_submit_to_queue(&modem_workq, &data->events.event_dispatch_work);
+	hl78xx_queue_event(data, evt, NULL);
+}
+
+void hl78xx_delegate_script_result(struct hl78xx_data *data, enum hl78xx_event evt,
+				   const struct modem_chat_script *script)
+{
+	hl78xx_queue_event(data, evt, script);
+}
+
+/**
+ * @brief Defer the start of the script of the current state to the state timer.
+ *
+ * Until the state starts its script, a script result is that of another
+ * script: one that ended before, the one the state aborted, or one that took
+ * the chat since. See hl78xx_is_stale_script_result().
+ */
+static void hl78xx_defer_script_start(struct hl78xx_data *data)
+{
+	data->events.script_start_deferred = true;
+	hl78xx_reschedule_timer(data, K_MSEC(100));
+}
+
+/**
+ * @brief Tell whether a script result must be kept from the current state.
+ *
+ * A state that waits to start its script has no result of its own to get: a
+ * success would end it without its script, and a failure would be taken for
+ * the failure of that script. An AT command timeout still reaches
+ * RUN_INIT_SCRIPT then. It says that the modem left a command unanswered, and
+ * the state resets the modem for it instead of waiting for its own script to
+ * time out as well.
+ *
+ * A state that started its script takes the result of that script only. The
+ * chat gives itself up before it reports the script that ended, so the state
+ * can find the chat free and start its script before that report is queued.
+ *
+ * @param data Driver data
+ * @param evt Script result
+ * @param script Script that produced the result, NULL when no chat script did
+ */
+static bool hl78xx_is_stale_script_result(struct hl78xx_data *data, enum hl78xx_event evt,
+					  const struct modem_chat_script *script)
+{
+	if (data->events.script_start_deferred) {
+		return (evt != MODEM_HL78XX_EVENT_AT_CMD_TIMEOUT) ||
+		       (data->status.state != MODEM_HL78XX_STATE_RUN_INIT_SCRIPT);
+	}
+
+	return (data->events.state_script != NULL) && (script != data->events.state_script);
+}
+
+/**
+ * @brief Start the script the current state waits for, or defer the start.
+ *
+ * The start is deferred while another script holds the chat, each holder being
+ * bounded by its own timeout, while the previous run of the script has not
+ * reported, and while a script result is queued: a result queued before the
+ * start is handled while the start is still deferred, with the timeout
+ * exception of hl78xx_is_stale_script_result().
+ *
+ * It is also deferred while a script that its state left has not reported: a
+ * state that is entered again could start that script before its first run is
+ * reported, and take the report for the result of the second run. The chat
+ * reports a script as soon as it has given it up, and a chat that was released
+ * reports nothing: once the chat is found free, the next attempt no longer
+ * waits for that report.
+ *
+ * @param data Driver data
+ * @param run_script Function that starts the script
+ *
+ * @retval 0 The script started
+ * @retval -EBUSY The start is deferred to the state timer
+ * @retval -errno The script could not be started
+ */
+static int hl78xx_start_state_script(struct hl78xx_data *data,
+				     int (*run_script)(struct hl78xx_data *data))
+{
+	int ret = -EBUSY;
+
+	if (data->events.unreported_script != NULL) {
+		if (!modem_chat_is_running(&data->chat)) {
+			/* The report comes before the next attempt, or never */
+			data->events.unreported_script = NULL;
+		}
+	} else if (atomic_get(&data->events.script_results_queued) == 0) {
+		ret = run_script(data);
+	} else {
+		/* The queued result is handled first */
+	}
+
+	if (ret == -EBUSY) {
+		hl78xx_defer_script_start(data);
+	} else if (ret == 0) {
+		data->events.script_start_deferred = false;
+#ifdef CONFIG_MODEM_HL78XX_POWER_DOWN
+		/* An abort the power down asked for earlier is not that of this script */
+		data->status.lpm.power_down.script_aborted = false;
+#endif /* CONFIG_MODEM_HL78XX_POWER_DOWN */
+	} else {
+		/* The caller decides what a script that cannot start means */
+	}
+
+	return ret;
 }
 
 void hl78xx_enter_lte_restore_state(struct hl78xx_data *data)
@@ -770,6 +926,10 @@ void hl78xx_on_ksup(struct modem_chat *chat, char **argv, uint16_t argc, void *u
 		config->variant->on_ksup_lpm(data);
 #else
 		LOG_DBG("Modem unexpected restart detected %d", module_status);
+		/* The sockets of the ended session are gone with it; closing
+		 * them in the new one gets +CME ERROR: 910 (08-10 bench).
+		 */
+		hl78xx_invalidate_socket_contexts(data);
 		hl78xx_reset_modem_session_state(data);
 #ifdef CONFIG_HL78XX_GNSS
 		hl78xx_gnss_reset_session_state(data);
@@ -1637,6 +1797,7 @@ static int hl78xx_dynamic_cmd_send_impl(struct hl78xx_data *data,
 {
 	int ret = 0;
 	int script_ret = 0;
+	bool terminal_error;
 	k_timeout_t tx_lock_timeout =
 		run_async ? K_NO_WAIT
 			  : K_SECONDS(req->response_timeout > 0 ? req->response_timeout
@@ -1652,7 +1813,6 @@ static int hl78xx_dynamic_cmd_send_impl(struct hl78xx_data *data,
 		hl78xx_dynamic_cmd_feed_lpm_timers(data, req->response_timeout);
 	}
 #endif /* CONFIG_MODEM_HL78XX_LOW_POWER_MODE */
-	hl78xx_dynamic_cmd_reset_terminal_result(data);
 
 	ret = k_mutex_lock(&data->tx_lock, tx_lock_timeout);
 	if (ret == -EAGAIN) {
@@ -1667,6 +1827,11 @@ static int hl78xx_dynamic_cmd_send_impl(struct hl78xx_data *data,
 		LOG_DBG("Failed to acquire tx_lock for sending command: %d", ret);
 		return ret;
 	}
+
+	/* The terminal result is shared by every command: reset and read it
+	 * under tx_lock, or a command of another thread resets it in flight.
+	 */
+	hl78xx_dynamic_cmd_reset_terminal_result(data);
 
 	ret = hl78xx_dynamic_cmd_prepare_script(data, req, run_async);
 	if (ret < 0) {
@@ -1690,6 +1855,10 @@ static int hl78xx_dynamic_cmd_send_impl(struct hl78xx_data *data,
 		LOG_DBG("Chat script executed successfully.");
 	}
 
+	terminal_error =
+		!run_async && (script_ret == 0) &&
+		(data->at_cmd_capture.terminal_result == HL78XX_AT_CMD_TERMINAL_RESULT_ERROR);
+
 	ret = k_mutex_unlock(&data->tx_lock);
 	if (ret < 0) {
 		if (req->user_cmd == false) {
@@ -1698,8 +1867,7 @@ static int hl78xx_dynamic_cmd_send_impl(struct hl78xx_data *data,
 		return script_ret < 0 ? script_ret : ret;
 	}
 
-	if (!run_async && script_ret == 0 &&
-	    data->at_cmd_capture.terminal_result == HL78XX_AT_CMD_TERMINAL_RESULT_ERROR) {
+	if (terminal_error) {
 		if (req->user_cmd == false) {
 			errno = EIO;
 		}
@@ -2151,12 +2319,49 @@ static int hl78xx_on_await_power_on_state_enter(struct hl78xx_data *data)
 	return 0;
 }
 
+#ifndef CONFIG_MODEM_HL78XX_AUTOBAUD_AT_BOOT
+/**
+ * @brief Start the script that listens for the boot of the modem, or defer
+ *        its start.
+ */
+static void hl78xx_start_post_restart_script(struct hl78xx_data *data)
+{
+	int ret;
+
+	if (modem_chat_is_running(&data->chat)) {
+		/* A script started while the modem was reset holds the chat, and
+		 * the script that listens for +KSUP cannot start. Abort it: the
+		 * abort runs on the chat work queue, after this event, and the
+		 * script starts on the state timer. A driver script reports the
+		 * abort as a failure, which is not that of the post-restart script.
+		 */
+		LOG_WRN("Chat busy at the post-restart script: aborting the active script");
+		hl78xx_chat_abort_active_script(data);
+	}
+
+	ret = hl78xx_start_state_script(data, hl78xx_run_post_restart_script_async);
+	if ((ret < 0) && (ret != -EBUSY)) {
+		LOG_ERR("Post-restart script did not start: %d", ret);
+		hl78xx_enter_state(data, MODEM_HL78XX_STATE_RECOVERY);
+	}
+}
+#endif /* !CONFIG_MODEM_HL78XX_AUTOBAUD_AT_BOOT */
+
 static void hl78xx_await_power_on_event_handler(struct hl78xx_data *data, enum hl78xx_event evt)
 {
 	const struct hl78xx_config *config = data->devices.hl78xx->config;
 
 	switch (evt) {
 	case MODEM_HL78XX_EVENT_TIMEOUT:
+#ifndef CONFIG_MODEM_HL78XX_AUTOBAUD_AT_BOOT
+		if (data->events.script_start_deferred) {
+			/* Not the start-up wait: the bus is open, and the script
+			 * that listens for +KSUP waits for the chat.
+			 */
+			hl78xx_start_post_restart_script(data);
+			break;
+		}
+#endif /* !CONFIG_MODEM_HL78XX_AUTOBAUD_AT_BOOT */
 		hl78xx_resume_uart(config);
 		modem_pipe_attach(data->uart_pipe, hl78xx_bus_pipe_handler, data);
 		modem_pipe_open_async(data->uart_pipe);
@@ -2171,13 +2376,13 @@ static void hl78xx_await_power_on_event_handler(struct hl78xx_data *data, enum h
 #ifdef CONFIG_MODEM_HL78XX_AUTOBAUD_AT_BOOT
 		hl78xx_enter_state(data, MODEM_HL78XX_STATE_SET_BAUDRATE);
 #else
-		hl78xx_run_post_restart_script_async(data);
+		hl78xx_start_post_restart_script(data);
 #endif /* CONFIG_MODEM_HL78XX_AUTOBAUD_AT_BOOT */
 		break;
 
 	case MODEM_HL78XX_EVENT_SCRIPT_SUCCESS:
 		(void)hl78xx_get_uart_config(data);
-		/* Reset per-cycle flag so AT_CMD_READY is dispatched exactly once. */
+		/* Reset the per-session flag so AT_CMD_READY is dispatched once for it. */
 		data->status.at_cmd_ready_sent = false;
 		LOG_DBG("Current baudrate after post-restart script: %d",
 			data->status.uart.current_baudrate);
@@ -2276,18 +2481,56 @@ static void hl78xx_set_baudrate_event_handler(struct hl78xx_data *data, enum hl7
 static int hl78xx_on_run_init_script_state_enter(struct hl78xx_data *data)
 {
 	const struct hl78xx_config *config = data->devices.hl78xx->config;
+	int ret;
 
 	if (hl78xx_gpio_is_enabled(&config->mdm_gpio_wake)) {
 		gpio_pin_set_dt(&config->mdm_gpio_wake, 1);
 		LOG_DBG("Set WAKE pin to 1 for init script");
 	}
 
-	return hl78xx_run_init_script_async(data);
+	if (modem_chat_is_running(&data->chat)) {
+		/* Another script holds the chat: after a restart the modem made on
+		 * its own, the script of a command still waiting for its answer; on
+		 * an LTE restore, a command of another thread. Abort it: the abort
+		 * runs on the chat work queue, after this event, and the init
+		 * script starts on the timeout. A driver script reports the abort
+		 * as a failure, which is not the init script's.
+		 */
+		LOG_WRN("Chat busy at the init script: aborting the active script");
+		hl78xx_chat_abort_active_script(data);
+	}
+
+	ret = hl78xx_start_state_script(data, hl78xx_run_init_script_async);
+
+	return (ret == -EBUSY) ? 0 : ret;
 }
 
 static void hl78xx_run_init_script_event_handler(struct hl78xx_data *data, enum hl78xx_event evt)
 {
 	switch (evt) {
+	case MODEM_HL78XX_EVENT_TIMEOUT: {
+		int ret;
+
+		if (!data->events.script_start_deferred) {
+			/* A timer the previous state left running: no start is due */
+			break;
+		}
+#ifdef CONFIG_MODEM_HL78XX_POWER_DOWN
+		if (data->status.lpm.power_down.shutdown_pending) {
+			/* Wait for the decision on the pending power down */
+			hl78xx_reschedule_timer(data, K_MSEC(100));
+			break;
+		}
+#endif /* CONFIG_MODEM_HL78XX_POWER_DOWN */
+		/* The start deferred by the entry or by a power down */
+		ret = hl78xx_start_state_script(data, hl78xx_run_init_script_async);
+		if ((ret < 0) && (ret != -EBUSY)) {
+			LOG_ERR("Init script did not start: %d", ret);
+			hl78xx_enter_state(data, MODEM_HL78XX_STATE_RECOVERY);
+		}
+		break;
+	}
+
 	case MODEM_HL78XX_EVENT_SCRIPT_SUCCESS:
 		hl78xx_confirm_recovery(data, MODEM_HL78XX_STATE_RUN_INIT_SCRIPT, evt);
 
@@ -2303,6 +2546,25 @@ static void hl78xx_run_init_script_event_handler(struct hl78xx_data *data, enum 
 
 	case MODEM_HL78XX_EVENT_AT_CMD_TIMEOUT:
 	case MODEM_HL78XX_EVENT_SCRIPT_FAILED:
+#ifdef CONFIG_MODEM_HL78XX_POWER_DOWN
+		if ((evt == MODEM_HL78XX_EVENT_SCRIPT_FAILED) &&
+		    (data->status.lpm.power_down.shutdown_pending ||
+		     data->status.lpm.power_down.script_aborted)) {
+			/* The power down aborted the init script to take the chat
+			 * and owns the modem from here: a reset would race its
+			 * power off. If the power down is aborted, also before
+			 * this failure is handled, the timeout starts the init
+			 * script again, as after a busy entry: a command sent on
+			 * the free chat meanwhile is waited for, and a script
+			 * result is not the init script's.
+			 */
+			LOG_INF("Init script stopped for a pending power down");
+			data->status.lpm.power_down.script_aborted = false;
+			hl78xx_clear_script_failure(data);
+			hl78xx_defer_script_start(data);
+			break;
+		}
+#endif /* CONFIG_MODEM_HL78XX_POWER_DOWN */
 		hl78xx_enter_state(data, MODEM_HL78XX_STATE_RECOVERY);
 		break;
 
@@ -2658,6 +2920,16 @@ static void hl78xx_enable_gprs_event_handler(struct hl78xx_data *data, enum hl78
 		hl78xx_delegate_event(data, MODEM_HL78XX_EVENT_REGISTERED);
 		break;
 
+	case MODEM_HL78XX_EVENT_MDM_RESTART:
+		/* The restart arrived while this state ran its commands, so their
+		 * result is already queued behind it: the init script starts once
+		 * that result has been dropped (hl78xx_start_state_script()). Not
+		 * through AWAIT_REGISTERED, whose entry would announce the AT
+		 * channel right before the init script takes it.
+		 */
+		hl78xx_enter_state(data, MODEM_HL78XX_STATE_RUN_INIT_SCRIPT);
+		break;
+
 	case MODEM_HL78XX_EVENT_SOCKET_READY:
 		hl78xx_enter_state(data, MODEM_HL78XX_STATE_CARRIER_ON);
 		break;
@@ -2680,7 +2952,7 @@ static int hl78xx_on_await_registered_state_enter(struct hl78xx_data *data)
 		LOG_DBG("AT_CMD_READY dispatched from await-registered handler");
 		event_dispatcher_dispatch(&at_ready_evt);
 	} else {
-		LOG_DBG("AT_CMD_READY already sent this power cycle, skipping await-registered "
+		LOG_DBG("AT_CMD_READY already sent this session, skipping await-registered "
 			"dispatch");
 	}
 
@@ -2872,10 +3144,16 @@ static int hl78xx_carrier_on_pdp_ready(struct hl78xx_data *data)
 	if (config->variant->carrier_on_enter_lpm) {
 		ret = config->variant->carrier_on_enter_lpm(data, &is_lpm);
 
-		if (ret != 0) {
+		if ((ret != 0) && !data->status.lpm.host_config_lost) {
 			return 0;
 		}
 	}
+
+	/* A carrier-off since the last carrier-on removed the addresses and
+	 * the DNS state, so the host needs the restore even where the wake
+	 * classification would skip it.
+	 */
+	is_lpm = is_lpm || data->status.lpm.host_config_lost;
 
 #ifdef CONFIG_MODEM_HL78XX_POWER_DOWN
 	LOG_DBG("POWER_DOWN: current=%d previous=%d", data->status.lpm.power_down.current,
@@ -2903,18 +3181,22 @@ static int hl78xx_on_carrier_on_state_enter(struct hl78xx_data *data)
 	int ret;
 
 #ifdef CONFIG_HL78XX_GNSS
-	/* Check and process any pending GNSS mode entry request */
-	if (hl78xx_gnss_is_pending(data)) {
-		const struct hl78xx_config *config = data->devices.hl78xx->config;
+	/* A GNSS mode request queued while the modem was registering must not
+	 * be executed here: entering GNSS mode now takes the carrier that just
+	 * came up (CFUN=4) and discards a fresh registration -- a 7-minute-old
+	 * queued request once killed a registration and stranded a device.
+	 * Drop the request and tell the application it was blocked; it decides
+	 * whether and when to ask again.
+	 */
+	if (hl78xx_gnss_check_and_clear_pending(data)) {
+		struct hl78xx_evt gnss_evt = {
+			.type = HL78XX_GNSS_EVENT_START_BLOCKED,
+			.content.status = false,
+		};
 
-		if (config->variant->carrier_on_gnss_pending &&
-		    config->variant->carrier_on_gnss_pending(data)) {
-			return 0;
-		}
-
-		LOG_INF("Processing pending GNSS mode request (queued before modem ready)");
-		hl78xx_enter_state(data, MODEM_HL78XX_STATE_RUN_GNSS_INIT_SCRIPT);
-		return 0;
+		LOG_WRN("Dropping queued GNSS mode request: the carrier is on, notifying the "
+			"application");
+		event_dispatcher_dispatch(&gnss_evt);
 	}
 	notif_carrier_on(data->devices.hl78xx);
 #endif /* CONFIG_HL78XX_GNSS */
@@ -2927,9 +3209,10 @@ static int hl78xx_on_carrier_on_state_enter(struct hl78xx_data *data)
 		 * CGCONTRDP would report the previous cycle's address and the
 		 * DNS refresh would then latch ready on a link that cannot
 		 * carry traffic. Drop the carrier instead - that notifies the
-		 * application the link is down, closes any sockets and re-runs
-		 * the GPRS enable script for a fresh attach, and lets the search
-		 * policy move on to another RAT.
+		 * application the link is down, removes its addresses, re-runs the
+		 * GPRS enable script for a fresh attach while the modem is still
+		 * registered or waits for it to register again, and lets the
+		 * search policy move on to another RAT.
 		 *
 		 * Retrying in place is not an option: a second AT+CGACT=1,1
 		 * costs another 190 s, more than the whole budget the
@@ -2940,10 +3223,25 @@ static int hl78xx_on_carrier_on_state_enter(struct hl78xx_data *data)
 			/* The activation was cut short by the power down, which
 			 * owns the state machine from here. Dropping to
 			 * CARRIER_OFF would re-run the GPRS enable script and
-			 * take the interface back off the shutdown.
+			 * take the interface back off the shutdown. An aborted
+			 * power down hands the failure back.
 			 */
 			LOG_INF("PDP activation abandoned for a pending power down");
-			return ret;
+			/* A shutdown confirmed at once has left CARRIER_ON while the
+			 * activation was still in flight: nothing to hand back then.
+			 */
+			if (data->status.state == MODEM_HL78XX_STATE_CARRIER_ON) {
+				data->status.lpm.power_down.pdp_activation_held = true;
+			}
+			/* An abort that landed between the check above and the
+			 * record found nothing held and replayed nothing: take the
+			 * failure here, as the abort would have.
+			 */
+			if (data->status.lpm.power_down.shutdown_pending ||
+			    (data->status.state != MODEM_HL78XX_STATE_CARRIER_ON)) {
+				return ret;
+			}
+			data->status.lpm.power_down.pdp_activation_held = false;
 		}
 #endif /* CONFIG_MODEM_HL78XX_POWER_DOWN */
 		hl78xx_enter_state(data, MODEM_HL78XX_STATE_CARRIER_OFF);
@@ -2963,12 +3261,62 @@ static void hl78xx_carrier_on_timeout_handler(struct hl78xx_data *data
 	struct hl78xx_evt ready_event = {.type = HL78XX_LTE_DNS_READY};
 	int ret;
 
+#ifdef CONFIG_MODEM_HL78XX_POWER_DOWN
+	if (data->status.lpm.power_down.pdp_activation_held) {
+		if (data->status.lpm.power_down.shutdown_pending) {
+			/* A timeout queued before the activation failed: the
+			 * shutdown still owns the state machine, and the failure
+			 * stays held for its abort.
+			 */
+			return;
+		}
+		/* The power down that cut the PDP activation short was
+		 * aborted: the carrier has no context to offer, so take it
+		 * down as a failed activation does.
+		 */
+		data->status.lpm.power_down.pdp_activation_held = false;
+		hl78xx_enter_state(data, MODEM_HL78XX_STATE_CARRIER_OFF);
+		return;
+	}
+#endif /* CONFIG_MODEM_HL78XX_POWER_DOWN */
+
 #ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
 #ifdef CONFIG_MODEM_HL78XX_PSM
 	if (data->status.lpm.awaiting_psm_confirmation) {
-		LOG_WRN("PSM confirmation timeout - deregistration likely due to "
-			"coverage loss, not low power transition");
+		bool resume_step;
+
+		if (k_work_delayable_remaining_get(&data->work.timeout_work) > 0) {
+			/* Not the window's expiry, since the timer is still running:
+			 * either the expiry of a deadline a later report has moved,
+			 * or a timeout queued before the window took the timer over,
+			 * whose step is due again when the window ends.
+			 */
+			if (data->status.lpm.psm_window_expiry_voided) {
+				data->status.lpm.psm_window_expiry_voided = false;
+			} else {
+				data->status.lpm.psm_window_displaced_step = true;
+			}
+			return;
+		}
+		resume_step = data->status.lpm.psm_window_displaced_step;
 		data->status.lpm.awaiting_psm_confirmation = false;
+		data->status.lpm.psm_window_displaced_step = false;
+		/* The reschedule cancels an expiry a report voided while its timer
+		 * was due but not yet announced: nothing else clears the mark.
+		 */
+		data->status.lpm.psm_window_expiry_voided = false;
+		if (!hl78xx_is_registered(data)) {
+			LOG_WRN("PSM confirmation timeout - deregistration likely due to "
+				"coverage loss, not low power transition");
+			data->status.carrier_off_registration_loss = true;
+			hl78xx_enter_state(data, MODEM_HL78XX_STATE_CARRIER_OFF);
+		} else if (resume_step) {
+			/* Registered again: the step the window displaced is still due */
+			LOG_DBG("PSM window over, registered: resuming the carrier-on step");
+			hl78xx_start_timer(data, K_SECONDS(2));
+		} else {
+			/* Registered again and no step displaced: the carrier stays on */
+		}
 		return;
 	}
 #endif /* CONFIG_MODEM_HL78XX_PSM */
@@ -3015,6 +3363,8 @@ static void hl78xx_carrier_on_timeout_handler(struct hl78xx_data *data
 
 	LOG_DBG("DNS work callback succeeded");
 #ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
+	/* The host configuration a carrier-off removed is complete again */
+	data->status.lpm.host_config_lost = false;
 	if (config->variant->carrier_on_dns_complete) {
 		config->variant->carrier_on_dns_complete(data);
 	}
@@ -3033,6 +3383,24 @@ static void hl78xx_carrier_on_timeout_handler(struct hl78xx_data *data
 #endif /* CONFIG_MODEM_HL78XX_POWER_DOWN */
 }
 
+/**
+ * @brief Arm a carrier-on step, or record it while the PSM window holds the timer.
+ *
+ * A timer that is only started does not replace the window's deadline, so
+ * the step is recorded as displaced and runs when the window ends with the
+ * modem registered.
+ */
+static void hl78xx_carrier_on_arm_step(struct hl78xx_data *data, k_timeout_t timeout)
+{
+#ifdef CONFIG_MODEM_HL78XX_PSM
+	if (data->status.lpm.awaiting_psm_confirmation) {
+		data->status.lpm.psm_window_displaced_step = true;
+		return;
+	}
+#endif /* CONFIG_MODEM_HL78XX_PSM */
+	hl78xx_start_timer(data, timeout);
+}
+
 static void hl78xx_carrier_on_event_handler(struct hl78xx_data *data, enum hl78xx_event evt)
 {
 #ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
@@ -3041,12 +3409,12 @@ static void hl78xx_carrier_on_event_handler(struct hl78xx_data *data, enum hl78x
 
 	switch (evt) {
 	case MODEM_HL78XX_EVENT_SCRIPT_SUCCESS:
-		hl78xx_start_timer(data, K_SECONDS(2));
+		hl78xx_carrier_on_arm_step(data, K_SECONDS(2));
 
 		break;
 	case MODEM_HL78XX_EVENT_SCRIPT_FAILED:
 		LOG_WRN("carrier_on script failed, retrying after backoff");
-		hl78xx_start_timer(data, K_SECONDS(5));
+		hl78xx_carrier_on_arm_step(data, K_SECONDS(5));
 		break;
 
 	case MODEM_HL78XX_EVENT_TIMEOUT:
@@ -3068,21 +3436,48 @@ static void hl78xx_carrier_on_event_handler(struct hl78xx_data *data, enum hl78x
 			break;
 		}
 #ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
+#ifdef CONFIG_MODEM_HL78XX_PSM
 		/* Start a brief timer to distinguish PSM-entry from real network loss.
 		 * If GPIO6 fires DEVICE_ASLEEP within this window, the modem is entering
-		 * PSM and we transition to SLEEP. Otherwise, the deregistration is due
-		 * to coverage loss or SIM issue and we go to AWAIT_REGISTERED.
+		 * PSM and we transition to SLEEP. Otherwise the timeout handler takes
+		 * the carrier down, unless the modem has registered again by then.
 		 */
-		hl78xx_start_timer(data, K_SECONDS(MDM_REGISTRATION_TIMEOUT));
-#ifdef CONFIG_MODEM_HL78XX_PSM
+		if (!data->status.lpm.awaiting_psm_confirmation) {
+			/* The window takes over the state timer; a carrier-on step
+			 * it displaces is due again if the registration comes back.
+			 */
+			data->status.lpm.psm_window_displaced_step =
+				k_work_delayable_remaining_get(&data->work.timeout_work) > 0;
+		} else if (k_work_delayable_remaining_get(&data->work.timeout_work) == 0) {
+			/* The window has expired and its timeout is queued behind
+			 * this report: moving the deadline voids that timeout.
+			 */
+			data->status.lpm.psm_window_expiry_voided = true;
+		} else {
+			/* The window is running: the reschedule below moves its deadline */
+		}
+		hl78xx_reschedule_timer(data, K_SECONDS(MDM_REGISTRATION_TIMEOUT));
 		data->status.lpm.awaiting_psm_confirmation = true;
 		if (config->variant->carrier_on_deregistered_psm) {
 			config->variant->carrier_on_deregistered_psm(data);
 		}
+#else
+		/* Without PSM a deregistration cannot be a sleep entry: the link is
+		 * gone. Take the same path as a failed PDP activation, with the same
+		 * power-down guard.
+		 */
+#ifdef CONFIG_MODEM_HL78XX_POWER_DOWN
+		if (data->status.lpm.power_down.shutdown_pending) {
+			LOG_INF("Registration lost during a pending power down");
+			break;
+		}
+#endif /* CONFIG_MODEM_HL78XX_POWER_DOWN */
+		data->status.carrier_off_registration_loss = true;
+		hl78xx_enter_state(data, MODEM_HL78XX_STATE_CARRIER_OFF);
 #endif /* CONFIG_MODEM_HL78XX_PSM */
-		break;
 #else
 		hl78xx_enter_state(data, MODEM_HL78XX_STATE_AWAIT_REGISTERED);
+		hl78xx_start_timer(data, K_SECONDS(MDM_REGISTRATION_TIMEOUT));
 #endif /* CONFIG_MODEM_HL78XX_LOW_POWER_MODE */
 		break;
 #ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
@@ -3183,6 +3578,18 @@ static int hl78xx_on_carrier_on_state_leave(struct hl78xx_data *data)
 	hl78xx_stop_timer(data);
 #ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
 	data->status.lpm.restore_pending = false;
+#ifdef CONFIG_MODEM_HL78XX_PSM
+	/* The window, and the step it displaced, end with the state: left
+	 * open, it would take the next carrier-on's first timeout for its
+	 * expiry.
+	 */
+	data->status.lpm.awaiting_psm_confirmation = false;
+	data->status.lpm.psm_window_displaced_step = false;
+	data->status.lpm.psm_window_expiry_voided = false;
+#endif /* CONFIG_MODEM_HL78XX_PSM */
+#ifdef CONFIG_MODEM_HL78XX_POWER_DOWN
+	data->status.lpm.power_down.pdp_activation_held = false;
+#endif /* CONFIG_MODEM_HL78XX_POWER_DOWN */
 #endif /* CONFIG_MODEM_HL78XX_LOW_POWER_MODE */
 	return 0;
 }
@@ -3304,6 +3711,9 @@ static int hl78xx_on_fota_state_leave(struct hl78xx_data *data)
 static int hl78xx_on_carrier_off_state_enter(struct hl78xx_data *data)
 {
 	notif_carrier_off(data->devices.hl78xx);
+#ifdef CONFIG_MODEM_HL78XX_LOW_POWER_MODE
+	data->status.lpm.host_config_lost = true;
+#endif /* CONFIG_MODEM_HL78XX_LOW_POWER_MODE */
 	/* Check whether or not there is any sockets are connected,
 	 * if true, wait until sockets are closed properly
 	 */
@@ -3322,6 +3732,29 @@ static void hl78xx_carrier_off_event_handler(struct hl78xx_data *data, enum hl78
 	case MODEM_HL78XX_EVENT_SCRIPT_SUCCESS:
 	case MODEM_HL78XX_EVENT_SCRIPT_FAILED:
 	case MODEM_HL78XX_EVENT_TIMEOUT:
+		if ((!hl78xx_is_registered(data) || data->status.carrier_off_registration_loss) &&
+		    (data->status.apn.state != APN_STATE_REFRESH_REQUESTED)) {
+			/* Registration loss: the modem keeps its configuration and
+			 * PDP context and searches again by itself. Wait for it, as
+			 * the build without low-power mode does, also when it has
+			 * registered again during this wait: the GPRS enable would
+			 * detach it. The registration timer does not end the wait:
+			 * it logs a modem still unregistered, or, where the build
+			 * requests the signal quality by hand, requests it for one
+			 * that registered. An APN the application changed meanwhile
+			 * is applied by the GPRS enable, so that change still takes
+			 * the LTE restore path. A GNSS request made during this
+			 * wait stays pending with the others: GNSS does not start
+			 * on an unregistered modem, so the check below comes after.
+			 */
+			hl78xx_enter_state(data, MODEM_HL78XX_STATE_AWAIT_REGISTERED);
+			hl78xx_start_timer(data, K_SECONDS(MDM_REGISTRATION_TIMEOUT));
+			if (hl78xx_is_registered(data)) {
+				/* The registration this state dropped while waiting */
+				hl78xx_delegate_event(data, MODEM_HL78XX_EVENT_REGISTERED);
+			}
+			break;
+		}
 #ifdef CONFIG_HL78XX_GNSS
 		/*
 		 * Check if GNSS mode entry is pending - if so, transition to airplane mode
@@ -3347,7 +3780,14 @@ static void hl78xx_carrier_off_event_handler(struct hl78xx_data *data, enum hl78
 		break;
 
 	case MODEM_HL78XX_EVENT_DEREGISTERED:
-		hl78xx_enter_state(data, MODEM_HL78XX_STATE_AWAIT_REGISTERED);
+		/* An unregistered modem keeps reporting while it searches. The
+		 * timeout of this state decides where to go: leaving on a report
+		 * would skip its APN refresh and GNSS request checks.
+		 */
+		break;
+
+	case MODEM_HL78XX_EVENT_MDM_RESTART:
+		hl78xx_enter_state(data, MODEM_HL78XX_STATE_RUN_INIT_SCRIPT);
 		break;
 
 	case MODEM_HL78XX_EVENT_SUSPEND:
@@ -3362,6 +3802,7 @@ static void hl78xx_carrier_off_event_handler(struct hl78xx_data *data, enum hl78
 static int hl78xx_on_carrier_off_state_leave(struct hl78xx_data *data)
 {
 	hl78xx_stop_timer(data);
+	data->status.carrier_off_registration_loss = false;
 	return 0;
 }
 
@@ -3374,6 +3815,7 @@ static int hl78xx_on_sleep_state_enter(struct hl78xx_data *data)
 		gpio_pin_set_dt(&config->mdm_gpio_wake, 0);
 		LOG_DBG("Set WAKE pin to 0");
 	}
+	data->status.sleep_wake_timer_armed = false;
 #ifdef CONFIG_MODEM_HL78XX_EDRX
 	/* Cancel the eDRX idle timer since we are already entering sleep */
 	hl78xx_edrx_idle_cancel(data);
@@ -3429,6 +3871,7 @@ static void hl78xx_sleep_event_handler(struct hl78xx_data *data, enum hl78xx_eve
 			LOG_DBG("Set WAKE pin to 1");
 		}
 		hl78xx_resume_uart(config);
+		data->status.sleep_wake_timer_armed = true;
 		hl78xx_start_timer(data, K_MSEC(config->startup_time_ms));
 		break;
 	case MODEM_HL78XX_EVENT_DEVICE_AWAKE:
@@ -3439,6 +3882,14 @@ static void hl78xx_sleep_event_handler(struct hl78xx_data *data, enum hl78xx_eve
 		hl78xx_delegate_event(data, MODEM_HL78XX_EVENT_RESUME);
 		break;
 	case MODEM_HL78XX_EVENT_TIMEOUT:
+		if (!data->status.sleep_wake_timer_armed) {
+			/* A timeout the previous state queued before it left: not
+			 * the wake settling, and the modem is still asleep.
+			 */
+			LOG_DBG("Ignoring a timeout that SLEEP did not arm");
+			break;
+		}
+		data->status.sleep_wake_timer_armed = false;
 		LOG_DBG("Modem wakeup settling complete, reopening UART pipe");
 		modem_pipe_attach(data->uart_pipe, hl78xx_bus_pipe_handler, data);
 		modem_pipe_open_async(data->uart_pipe);
@@ -3494,6 +3945,24 @@ static int hl78xx_on_airplane_mode_state_enter(struct hl78xx_data *data)
 	return hl78xx_run_cfun_query_script_async(data);
 }
 
+/**
+ * @brief Enter AIRPLANE again for the session that a restart of the modem began.
+ *
+ * Waits on the state timer while a script still holds the chat, the aborted
+ * one or a command sent since, while the query of the ended session has not
+ * reported, or while a script result is still queued.
+ */
+static void hl78xx_airplane_restart_entry(struct hl78xx_data *data)
+{
+	if (modem_chat_is_running(&data->chat) || (data->events.state_script != NULL) ||
+	    (atomic_get(&data->events.script_results_queued) > 0)) {
+		hl78xx_defer_script_start(data);
+		return;
+	}
+
+	hl78xx_enter_state(data, MODEM_HL78XX_STATE_AIRPLANE);
+}
+
 static void hl78xx_airplane_mode_event_handler(struct hl78xx_data *data, enum hl78xx_event evt)
 {
 	switch (evt) {
@@ -3505,7 +3974,7 @@ static void hl78xx_airplane_mode_event_handler(struct hl78xx_data *data, enum hl
 			LOG_DBG("AT_CMD_READY dispatched from airplane-mode handler");
 			event_dispatcher_dispatch(&at_ready_evt);
 		} else {
-			LOG_DBG("AT_CMD_READY already sent this power cycle, skipping "
+			LOG_DBG("AT_CMD_READY already sent this session, skipping "
 				"airplane-mode dispatch");
 		}
 #ifdef CONFIG_HL78XX_GNSS
@@ -3518,16 +3987,37 @@ static void hl78xx_airplane_mode_event_handler(struct hl78xx_data *data, enum hl
 #endif /* CONFIG_HL78XX_GNSS */
 		break;
 
+	case MODEM_HL78XX_EVENT_LTE_RESTORE_REQUESTED:
+		LOG_INF("LTE_RESTORE_REQUESTED: entering RUN_INIT_SCRIPT on modem_workq");
+		hl78xx_enter_state(data, MODEM_HL78XX_STATE_RUN_INIT_SCRIPT);
+		break;
+
+	case MODEM_HL78XX_EVENT_MDM_RESTART:
+		/* The modem restarted while it waited in airplane mode, and the new
+		 * session is not configured. Enter the state again: the entry sets
+		 * airplane mode on the new session and its result announces the AT
+		 * channel. A script that still waits for the ended session is
+		 * aborted first, and the entry follows on the timeout.
+		 */
+		LOG_DBG("Modem restart detected %d", __LINE__);
+		data->status.boot.init_sequence_completed = false;
+		if (modem_chat_is_running(&data->chat)) {
+			hl78xx_chat_abort_active_script(data);
+		}
+		hl78xx_airplane_restart_entry(data);
+		break;
+
+	case MODEM_HL78XX_EVENT_TIMEOUT:
+		if (data->events.script_start_deferred) {
+			hl78xx_airplane_restart_entry(data);
+		}
+		break;
+
 #ifdef CONFIG_HL78XX_GNSS
 	case MODEM_HL78XX_EVENT_GNSS_MODE_ENTER_REQUESTED:
 		/* User explicitly requested GNSS mode while in airplane state */
 		LOG_INF("GNSS mode requested - transitioning to GNSS init state");
 		hl78xx_enter_state(data, MODEM_HL78XX_STATE_RUN_GNSS_INIT_SCRIPT);
-		break;
-
-	case MODEM_HL78XX_EVENT_LTE_RESTORE_REQUESTED:
-		LOG_INF("LTE_RESTORE_REQUESTED: entering RUN_INIT_SCRIPT on modem_workq");
-		hl78xx_enter_state(data, MODEM_HL78XX_STATE_RUN_INIT_SCRIPT);
 		break;
 #endif /* CONFIG_HL78XX_GNSS */
 
@@ -3549,10 +4039,68 @@ static int hl78xx_on_airplane_mode_state_leave(struct hl78xx_data *data)
 {
 	return 0;
 }
+
+/**
+ * @brief Send the power-off script, or defer its start.
+ *
+ * A script that still holds the chat is aborted first: a command in flight
+ * when the state is entered, the power-off script that a restart of the modem
+ * orphaned, or a command that took the chat after it.
+ */
+static void hl78xx_init_power_off_send(struct hl78xx_data *data)
+{
+	int ret;
+
+	if (modem_chat_is_running(&data->chat)) {
+		/* The power-off waits for no other script: the abort runs on the
+		 * chat work queue, after this event, and the script starts on the
+		 * state timer.
+		 */
+		hl78xx_chat_abort_active_script(data);
+	}
+
+	ret = hl78xx_start_state_script(data, hl78xx_run_pwroff_script_async);
+	if (ret == 0) {
+		/* Backstop for a modem that never answers the detach - a GSM PDP
+		 * activation cut short by this shutdown can still be occupying the
+		 * modem itself for another couple of minutes. Nothing else arms a
+		 * timer in this state, so without this the shutdown would have no
+		 * way to finish and the modem would stay powered. Armed again for
+		 * each attempt.
+		 */
+		data->status.power_off_backstop_armed = true;
+		hl78xx_reschedule_timer(data, K_SECONDS(HL78XX_SCRIPT_TIMEOUT_POWEROFF + 5));
+	} else if (ret != -EBUSY) {
+		LOG_WRN("Power off script could not be started (%d); powering down anyway", ret);
+		hl78xx_enter_state(data, MODEM_HL78XX_STATE_IDLE);
+	} else {
+		/* Deferred: the state timer starts the script */
+	}
+}
+
+/**
+ * @brief Tell whether a timeout in INIT_POWER_OFF is the expiry of its backstop.
+ *
+ * A timeout that the previous state queued before it left reaches this state
+ * while the backstop it armed at its entry is still running, and one that
+ * follows a detach report finds the backstop stopped. Neither says that the
+ * power-off script got no answer.
+ */
+static bool hl78xx_power_off_backstop_expired(struct hl78xx_data *data)
+{
+	return data->status.power_off_backstop_armed &&
+	       (k_work_delayable_remaining_get(&data->work.timeout_work) == 0);
+}
+
 /* pwroff script moved to hl78xx_chat.c */
 static int hl78xx_on_init_power_off_state_enter(struct hl78xx_data *data)
 {
-	int ret;
+	/* The modem has yet to report the detach of this power-off, a change
+	 * against the status of this session only: that status is kept until
+	 * the next session starts.
+	 */
+	enum cellular_registration_status reg_status =
+		data->status.registration.network_state_current;
 
 	/* This session is ending: whatever the driver believed about the
 	 * modem's functionality or GNSS engine must not survive into the next
@@ -3560,6 +4108,8 @@ static int hl78xx_on_init_power_off_state_enter(struct hl78xx_data *data)
 	 * through the cache).
 	 */
 	hl78xx_reset_modem_session_state(data);
+	data->status.registration.network_state_current = reg_status;
+	data->status.power_off_backstop_armed = false;
 #ifdef CONFIG_HL78XX_GNSS
 	hl78xx_gnss_reset_session_state(data);
 #endif /* CONFIG_HL78XX_GNSS */
@@ -3571,26 +4121,29 @@ static int hl78xx_on_init_power_off_state_enter(struct hl78xx_data *data)
 	 * IMSI detach before powering down IS recommended by the AT command manual
 	 *
 	 */
-	ret = hl78xx_run_pwroff_script_async(data);
-	if (ret < 0) {
-		LOG_WRN("Power off script could not be started (%d); powering down anyway", ret);
-		hl78xx_enter_state(data, MODEM_HL78XX_STATE_IDLE);
-		return 0;
-	}
-
-	/* Backstop for a modem that never answers the detach - a GSM PDP
-	 * activation cut short by this shutdown can still be occupying the modem
-	 * itself for another couple of minutes. Nothing else arms a timer in this
-	 * state, so without this the shutdown would have no way to finish and the
-	 * modem would stay powered.
-	 */
-	hl78xx_start_timer(data, K_SECONDS(HL78XX_SCRIPT_TIMEOUT_POWEROFF + 5));
+	hl78xx_init_power_off_send(data);
 
 	return 0;
 }
 
 static void hl78xx_init_power_off_event_handler(struct hl78xx_data *data, enum hl78xx_event evt)
 {
+	if (evt == MODEM_HL78XX_EVENT_TIMEOUT) {
+		if (data->events.script_start_deferred) {
+			/* Not the backstop: the power-off script waits for the chat */
+			hl78xx_init_power_off_send(data);
+			return;
+		}
+		if (!hl78xx_power_off_backstop_expired(data)) {
+			/* Not the backstop either: taken for it, a timeout the
+			 * previous state left queued ended the power-off as soon
+			 * as it began, with the modem still on.
+			 */
+			LOG_DBG("Ignoring a timeout that is not the power-off backstop");
+			return;
+		}
+	}
+
 	switch (evt) {
 	case MODEM_HL78XX_EVENT_SCRIPT_SUCCESS:
 		hl78xx_stop_timer(data);
@@ -3610,21 +4163,25 @@ static void hl78xx_init_power_off_event_handler(struct hl78xx_data *data, enum h
 		break;
 
 	case MODEM_HL78XX_EVENT_DEREGISTERED:
-		hl78xx_stop_timer(data);
+		if (!data->events.script_start_deferred) {
+			hl78xx_stop_timer(data);
+			data->status.power_off_backstop_armed = false;
+		}
 		break;
 
 	case MODEM_HL78XX_EVENT_MDM_RESTART:
 		/* The modem rebooted underneath the power-off (its +KSUP banner
-		 * arrived while AT+CFUN=0/AT+CPWROFF was in flight), so the
-		 * response the script is waiting for will never come. The
-		 * decision to power off is already final: drop the orphaned
-		 * script and complete the power-off now instead of stalling
-		 * for the full script timeout with the board unrecoverable.
+		 * arrived while AT+CFUN=0/AT+CPWROFF was in flight): the response
+		 * the script is waiting for will never come, and the modem is on
+		 * again. Send the power-off to the new session once the chat is
+		 * free. The abort of the orphaned script reports a failure, and a
+		 * result of the first attempt can be queued behind this event:
+		 * neither ends the power-off, as script results are dropped until
+		 * the script has started again. Each attempt is still bounded by
+		 * the script timeout.
 		 */
-		LOG_WRN("Modem restarted during power-off; completing power-off immediately");
-		hl78xx_stop_timer(data);
-		hl78xx_chat_abort_active_script(data);
-		hl78xx_enter_state(data, MODEM_HL78XX_STATE_IDLE);
+		LOG_WRN("Modem restarted during power-off; sending the power-off again");
+		hl78xx_init_power_off_send(data);
 		break;
 
 	case MODEM_HL78XX_EVENT_SUSPEND:
@@ -3700,6 +4257,8 @@ static int hl78xx_on_idle_state_enter(struct hl78xx_data *data)
 	hl78xx_clear_recovery(data);
 
 	modem_chat_release(&data->chat);
+	/* A released chat reports no script */
+	data->events.unreported_script = NULL;
 	modem_pipe_attach(data->uart_pipe, hl78xx_bus_pipe_handler, data);
 	modem_pipe_close_async(data->uart_pipe);
 	return 0;
@@ -3757,6 +4316,7 @@ static int hl78xx_on_idle_state_leave(struct hl78xx_data *data)
 #ifdef CONFIG_MODEM_HL78XX_POWER_DOWN
 	data->status.lpm.power_down.is_power_down_requested = false;
 	data->status.lpm.power_down.shutdown_pending = false;
+	data->status.lpm.power_down.pdp_activation_held = false;
 	data->status.lpm.power_down.previous = data->status.lpm.power_down.current;
 	data->status.lpm.power_down.current = POWER_DOWN_EVENT_EXIT;
 
@@ -3806,6 +4366,18 @@ void hl78xx_enter_state(struct hl78xx_data *data, enum hl78xx_state state)
 		return;
 	}
 
+	if (data->events.script_start_deferred) {
+		/* The start the state deferred must not fire in the next state */
+		hl78xx_stop_timer(data);
+		data->events.script_start_deferred = false;
+	}
+	if (data->events.state_script != NULL) {
+		/* Left before its script reported: the next script waits for it */
+		data->events.unreported_script = data->events.state_script;
+	}
+	/* The next state waits for no script until it starts one */
+	data->events.state_script = NULL;
+
 	data->status.state = state;
 	ret = hl78xx_on_state_enter(data);
 
@@ -3814,7 +4386,8 @@ void hl78xx_enter_state(struct hl78xx_data *data, enum hl78xx_state state)
 	}
 }
 
-static void hl78xx_event_handler(struct hl78xx_data *data, enum hl78xx_event evt)
+static void hl78xx_event_handler(struct hl78xx_data *data, enum hl78xx_event evt,
+				 const struct modem_chat_script *script)
 {
 	enum hl78xx_state state;
 	enum hl78xx_state s;
@@ -3830,10 +4403,51 @@ static void hl78xx_event_handler(struct hl78xx_data *data, enum hl78xx_event evt
 		return;
 	}
 
+#ifdef CONFIG_HL78XX_GNSS
+	if ((evt == MODEM_HL78XX_EVENT_GNSS_MODE_ENTER_REQUESTED) &&
+	    !hl78xx_gnss_is_pending(data)) {
+		/* Dropped at the carrier-on entry or revoked by the application
+		 * while this event sat in the queue: no state may act on it.
+		 */
+		LOG_INF("Ignoring a GNSS mode request that is no longer pending");
+		return;
+	}
+#endif /* CONFIG_HL78XX_GNSS */
+
+	if (hl78xx_is_script_result(evt)) {
+		bool stale = hl78xx_is_stale_script_result(data, evt, script);
+
+		if (script == data->events.state_script) {
+			/* The script the state started has reported */
+			data->events.state_script = NULL;
+		}
+		if (script == data->events.unreported_script) {
+			/* So has the script that its state left */
+			data->events.unreported_script = NULL;
+		}
+		if (stale) {
+			LOG_DBG("Result of the aborted script ignored: %s", hl78xx_event_str(evt));
+			hl78xx_clear_script_failure(data);
+			return;
+		}
+	}
+
 	if ((int)s < MODEM_HL78XX_STATE_COUNT && hl78xx_state_table[s].on_event) {
 		hl78xx_state_table[s].on_event(data, evt);
 	} else {
 		LOG_ERR("%d unknown event %d", __LINE__, evt);
+	}
+
+	if (evt == MODEM_HL78XX_EVENT_MDM_RESTART) {
+		/* The AT channel of the ended session was announced once; the new
+		 * session is announced again at its AWAIT_REGISTERED or airplane
+		 * entry. A requested restart clears this itself. Cleared once the
+		 * state has taken the restart, not when the +KSUP is parsed: an
+		 * entry handled ahead of the restart, or one the state only passes
+		 * through on its way to the init chain, must not spend the
+		 * announcement.
+		 */
+		data->status.at_cmd_ready_sent = false;
 	}
 	if (state != s) {
 		hl78xx_log_state_changed(state, s);

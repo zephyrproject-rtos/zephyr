@@ -21,6 +21,9 @@
 #ifdef CONFIG_BMI323_BUS_I2C
 #include "bmi323_i2c.h"
 #endif
+#ifdef CONFIG_SENSOR_BMI323_BUS_I3C
+#include "bmi323_i3c.h"
+#endif
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(bosch_bmi323);
@@ -67,10 +70,15 @@ static int bosch_bmi323_bus_write_words(const struct device *dev, uint8_t offset
 	return bus->api->write_words(bus->context, offset, words, words_count);
 }
 
-static int32_t bosch_bmi323_lsb_from_fullscale(int64_t fullscale)
+#ifdef CONFIG_SENSOR_BMI323_BUS_I3C
+static int bosch_bmi323_bus_restore_da(const struct device *dev)
 {
-	return (fullscale * 1000) / INT16_MAX;
+	const struct bosch_bmi323_config *config = (const struct bosch_bmi323_config *)dev->config;
+	const struct bosch_bmi323_bus *bus = config->bus;
+
+	return bus->api->restore_da(bus->context);
 }
+#endif /* CONFIG_SENSOR_BMI323_BUS_I3C */
 
 /* lsb is the value of one 1/1000000 LSB */
 static int64_t bosch_bmi323_value_to_micro(int16_t value, int32_t lsb)
@@ -78,21 +86,22 @@ static int64_t bosch_bmi323_value_to_micro(int16_t value, int32_t lsb)
 	return ((int64_t)value) * lsb;
 }
 
-/* lsb is the value of one 1/1000000 LSB */
-static void bosch_bmi323_value_to_sensor_value(struct sensor_value *result, int16_t value,
-						   int32_t lsb)
+/* fullscale is the accelerometer range in milli-G */
+static void bosch_bmi323_acc_to_sensor_value(struct sensor_value *result, int16_t value,
+					     int64_t fullscale)
 {
-	int64_t ll_value = (int64_t)value * lsb;
-	int32_t int_part = (int32_t)(ll_value / 1000000);
-	int32_t frac_part = (int32_t)(ll_value % 1000000);
+	int64_t micro = ((int64_t)value * fullscale * SENSOR_G) / (1000LL * INT16_MAX);
 
-	result->val1 = int_part;
-	result->val2 = frac_part;
+	(void)sensor_value_from_micro(result, micro);
 }
 
-static bool bosch_bmi323_value_is_valid(int16_t value)
+/* fullscale is the gyroscope range in milli-dps */
+static void bosch_bmi323_gyro_to_sensor_value(struct sensor_value *result, int16_t value,
+					      int64_t fullscale)
 {
-	return ((uint16_t)value == 0x8000) ? false : true;
+	int64_t micro = ((int64_t)value * fullscale * SENSOR_PI) / (180000LL * INT16_MAX);
+
+	(void)sensor_value_from_micro(result, micro);
 }
 
 static int bosch_bmi323_validate_chip_id(const struct device *dev)
@@ -891,7 +900,6 @@ static int bosch_bmi323_driver_api_fetch_acc_samples(const struct device *dev)
 	struct sensor_value full_scale;
 	int16_t *buf = (int16_t *)data->acc_samples;
 	int ret;
-	int32_t lsb;
 
 	if (data->acc_full_scale == 0) {
 		ret = bosch_bmi323_driver_api_get_acc_full_scale(dev, &full_scale);
@@ -915,12 +923,10 @@ static int bosch_bmi323_driver_api_fetch_acc_samples(const struct device *dev)
 		return -ENODATA;
 	}
 
-	lsb = bosch_bmi323_lsb_from_fullscale(data->acc_full_scale);
-
 	/* Reuse vector backwards to avoid overwriting the raw values */
-	bosch_bmi323_value_to_sensor_value(&data->acc_samples[2], buf[2], lsb);
-	bosch_bmi323_value_to_sensor_value(&data->acc_samples[1], buf[1], lsb);
-	bosch_bmi323_value_to_sensor_value(&data->acc_samples[0], buf[0], lsb);
+	bosch_bmi323_acc_to_sensor_value(&data->acc_samples[2], buf[2], data->acc_full_scale);
+	bosch_bmi323_acc_to_sensor_value(&data->acc_samples[1], buf[1], data->acc_full_scale);
+	bosch_bmi323_acc_to_sensor_value(&data->acc_samples[0], buf[0], data->acc_full_scale);
 
 	data->acc_samples_valid = true;
 
@@ -933,7 +939,6 @@ static int bosch_bmi323_driver_api_fetch_gyro_samples(const struct device *dev)
 	struct sensor_value full_scale;
 	int16_t *buf = (int16_t *)data->gyro_samples;
 	int ret;
-	int32_t lsb;
 
 	if (data->gyro_full_scale == 0) {
 		ret = bosch_bmi323_driver_api_get_gyro_full_scale(dev, &full_scale);
@@ -958,12 +963,10 @@ static int bosch_bmi323_driver_api_fetch_gyro_samples(const struct device *dev)
 		return -ENODATA;
 	}
 
-	lsb = bosch_bmi323_lsb_from_fullscale(data->gyro_full_scale);
-
 	/* Reuse vector backwards to avoid overwriting the raw values */
-	bosch_bmi323_value_to_sensor_value(&data->gyro_samples[2], buf[2], lsb);
-	bosch_bmi323_value_to_sensor_value(&data->gyro_samples[1], buf[1], lsb);
-	bosch_bmi323_value_to_sensor_value(&data->gyro_samples[0], buf[0], lsb);
+	bosch_bmi323_gyro_to_sensor_value(&data->gyro_samples[2], buf[2], data->gyro_full_scale);
+	bosch_bmi323_gyro_to_sensor_value(&data->gyro_samples[1], buf[1], data->gyro_full_scale);
+	bosch_bmi323_gyro_to_sensor_value(&data->gyro_samples[0], buf[0], data->gyro_full_scale);
 
 	data->gyro_samples_valid = true;
 
@@ -1200,9 +1203,24 @@ static int bosch_bmi323_pm_resume(const struct device *dev)
 		return ret;
 	}
 
-	/* Soft reset restores chip to power-on defaults: 8g accel, 2000dps gyro */
-	data->acc_full_scale = 8000;  /* ±8G in milli-G */
-	data->gyro_full_scale = 2000000;  /* ±2000dps in micro-dps */
+#ifdef CONFIG_SENSOR_BMI323_BUS_I3C
+	if (data->async_bus_type == BMI323_BUS_I3C) {
+		/* I3C: wait in soft_reset (∆tPO) then SETDASA at slow OD. */
+		ret = bosch_bmi323_bus_restore_da(dev);
+
+		if (ret < 0) {
+			LOG_WRN("Failed to restore I3C dynamic address");
+
+			return ret;
+		}
+	}
+#endif /* CONFIG_SENSOR_BMI323_BUS_I3C */
+
+	if (!data->pm_state_saved) {
+		/* Soft reset restores chip to power-on defaults: 8g accel, 2000dps gyro */
+		data->acc_full_scale = 8000;  /* ±8G in milli-G */
+		data->gyro_full_scale = 2000000;  /* ±2000dps in milli-dps */
+	}
 
 	ret = bosch_bmi323_bus_init(dev);
 
@@ -1227,6 +1245,53 @@ static int bosch_bmi323_pm_resume(const struct device *dev)
 		return ret;
 	}
 
+	if (data->pm_state_saved) {
+		uint16_t buf[2];
+
+		buf[0] = data->saved_acc_conf;
+		buf[1] = data->saved_gyro_conf;
+
+		ret = bosch_bmi323_bus_write_words(dev, IMU_BOSCH_BMI323_REG_ACC_CONF, buf, 2);
+
+		if (ret < 0) {
+			LOG_WRN("Failed to restore acc/gyro config");
+
+			return ret;
+		}
+
+		buf[0] = data->saved_feature_io0;
+
+		ret = bosch_bmi323_bus_write_words(dev, IMU_BOSCH_BMI323_REG_FEATURE_IO0, buf, 1);
+
+		if (ret < 0) {
+			LOG_WRN("Failed to restore feature config");
+
+			return ret;
+		}
+
+		buf[0] = IMU_BOSCH_BMI323_REG_VALUE(FEATURE_IO_STATUS, STATUS, SET);
+
+		ret = bosch_bmi323_bus_write_words(dev, IMU_BOSCH_BMI323_REG_FEATURE_IO_STATUS, buf,
+						   1);
+
+		if (ret < 0) {
+			LOG_WRN("Failed to commit feature config");
+
+			return ret;
+		}
+
+		buf[0] = data->saved_int_map1;
+		buf[1] = data->saved_int_map2;
+
+		ret = bosch_bmi323_bus_write_words(dev, IMU_BOSCH_BMI323_REG_INT_MAP1, buf, 2);
+
+		if (ret < 0) {
+			LOG_WRN("Failed to restore interrupt mapping");
+
+			return ret;
+		}
+	}
+
 	ret = gpio_pin_interrupt_configure_dt(&config->int_gpio, GPIO_INT_EDGE_TO_ACTIVE);
 	if (ret < 0) {
 		LOG_WRN("Failed to configure int");
@@ -1239,12 +1304,62 @@ static int bosch_bmi323_pm_resume(const struct device *dev)
 static int bosch_bmi323_pm_suspend(const struct device *dev)
 {
 	const struct bosch_bmi323_config *config = (const struct bosch_bmi323_config *)dev->config;
+	struct bosch_bmi323_data *data = (struct bosch_bmi323_data *)dev->data;
+	uint16_t buf[2];
 	int ret;
 
 	ret = gpio_pin_interrupt_configure_dt(&config->int_gpio, GPIO_INT_DISABLE);
 	if (ret < 0) {
 		LOG_WRN("Failed to disable int");
 	}
+
+	ret = bosch_bmi323_bus_read_words(dev, IMU_BOSCH_BMI323_REG_ACC_CONF, buf, 2);
+
+	if (ret < 0) {
+		return ret;
+	}
+
+	data->saved_acc_conf = buf[0];
+	data->saved_gyro_conf = buf[1];
+
+	ret = bosch_bmi323_bus_read_words(dev, IMU_BOSCH_BMI323_REG_INT_MAP1, buf, 2);
+
+	if (ret < 0) {
+		return ret;
+	}
+
+	data->saved_int_map1 = buf[0];
+	data->saved_int_map2 = buf[1];
+
+	ret = bosch_bmi323_bus_read_words(dev, IMU_BOSCH_BMI323_REG_FEATURE_IO0, buf, 1);
+
+	if (ret < 0) {
+		return ret;
+	}
+
+	data->saved_feature_io0 = buf[0];
+	data->pm_state_saved = true;
+
+	data->acc_samples_valid = false;
+	data->gyro_samples_valid = false;
+	data->temperature_valid = false;
+
+#ifdef CONFIG_SENSOR_BMI323_BUS_I3C
+	/* Soft-reset drops the I3C dynamic address; disable accel/gyro instead. */
+	if (data->async_bus_type == BMI323_BUS_I3C) {
+		struct sensor_value disable = {
+			.val1 = 0,
+			.val2 = 0,
+		};
+
+		ret = bosch_bmi323_driver_api_set_acc_feature_mask(dev, &disable);
+		if (ret < 0) {
+			return ret;
+		}
+
+		return bosch_bmi323_driver_api_set_gyro_feature_mask(dev, &disable);
+	}
+#endif /* CONFIG_SENSOR_BMI323_BUS_I3C */
 
 	/* Soft reset device to put it into suspend */
 	return bosch_bmi323_soft_reset(dev);
@@ -1295,7 +1410,7 @@ static int bosch_bmi323_init(const struct device *dev)
 
 	/* Initialize to chip power-on defaults: 8g accel, 2000dps gyro */
 	data->acc_full_scale = 8000;  /* ±8G in milli-G */
-	data->gyro_full_scale = 2000000;  /* ±2000dps in micro-dps */
+	data->gyro_full_scale = 2000000;  /* ±2000dps in milli-dps */
 
 #ifdef CONFIG_SENSOR_ASYNC_API
 	/* Init MPSC ring buffer indices */
@@ -1331,8 +1446,9 @@ static int bosch_bmi323_init(const struct device *dev)
 
 #define BMI323_DEVICE_BUS(inst)                                                                    \
 	COND_CODE_1(DT_INST_ON_BUS(inst, spi), (BMI323_DEVICE_SPI_BUS(inst)),                      \
+	(COND_CODE_1(DT_INST_ON_BUS(inst, i3c), (BMI323_DEVICE_I3C_BUS(inst)),                     \
 	(COND_CODE_1(DT_INST_ON_BUS(inst, i2c), (BMI323_DEVICE_I2C_BUS(inst)),                     \
-	(BUILD_ASSERT(0, "Unsupported bus type for BMI323")))))
+	(BUILD_ASSERT(0, "Unsupported bus type for BMI323")))))))
 
 /* RTIO context definition - one per device instance */
 #ifdef CONFIG_SENSOR_ASYNC_API
@@ -1344,12 +1460,15 @@ static int bosch_bmi323_init(const struct device *dev)
 			    SPI_WORD_SET(8))
 #define BMI323_I2C_IODEV_DEFINE(inst) \
 	I2C_DT_IODEV_DEFINE(bmi323_iodev_##inst, DT_DRV_INST(inst))
+#define BMI323_I3C_IODEV_DEFINE(inst) \
+	I3C_DT_INST_IODEV_DEFINE(bmi323_iodev_##inst, inst)
 
 #define BMI323_BUS_IODEV(inst)         (&bmi323_iodev_##inst)
 #else
 #define BMI323_RTIO_DEFINE(inst)
 #define BMI323_SPI_IODEV_DEFINE(inst)
 #define BMI323_I2C_IODEV_DEFINE(inst)
+#define BMI323_I3C_IODEV_DEFINE(inst)
 #define BMI323_BUS_IODEV(inst)         NULL
 #endif
 
@@ -1357,14 +1476,14 @@ static int bosch_bmi323_init(const struct device *dev)
 
 #define BMI323_BUS_TYPE(inst)                                                                      \
 	COND_CODE_1(DT_INST_ON_BUS(inst, spi), (BMI323_BUS_SPI),                                   \
+	(COND_CODE_1(DT_INST_ON_BUS(inst, i3c), (BMI323_BUS_I3C),                                  \
 	(COND_CODE_1(DT_INST_ON_BUS(inst, i2c), (BMI323_BUS_I2C),                                  \
-	(BUILD_ASSERT(0, "Unsupported bus type for BMI323")))))
+	(BUILD_ASSERT(0, "Unsupported bus type for BMI323")))))))
 
 #ifdef CONFIG_SENSOR_ASYNC_API
 #define BMI323_RTIO_DATA_INIT(inst)                                                                \
 	.r = &bmi323_rtio_ctx_##inst,                                                           \
-	.bus_iodev = BMI323_BUS_IODEV(inst),                                                    \
-	.async_bus_type = BMI323_BUS_TYPE(inst),
+	.bus_iodev = BMI323_BUS_IODEV(inst),
 #else
 #define BMI323_RTIO_DATA_INIT(inst)
 #endif
@@ -1375,6 +1494,7 @@ static int bosch_bmi323_init(const struct device *dev)
 	BMI323_DEVICE_BUS(inst);                                                                   \
                                                                                                    \
 	static struct bosch_bmi323_data bosch_bmi323_data_##inst = {                               \
+		.async_bus_type = BMI323_BUS_TYPE(inst),                                           \
 		BMI323_RTIO_DATA_INIT(inst)                                                        \
 	}; \
                                                                                                \

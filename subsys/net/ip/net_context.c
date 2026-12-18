@@ -39,6 +39,7 @@ LOG_MODULE_REGISTER(net_ctx, CONFIG_NET_CONTEXT_LOG_LEVEL);
 #include "ipv4.h"
 #include "udp_internal.h"
 #include "tcp_internal.h"
+#include "route_ipv4.h"
 #include "net_stats.h"
 #include "pmtu.h"
 
@@ -586,6 +587,8 @@ int net_context_get(net_sa_family_t family, enum net_sock_type type, uint16_t pr
 		contexts[i].options.ipv4_mcast_loop =
 			IS_ENABLED(CONFIG_NET_INITIAL_IPV4_MCAST_LOOP);
 #endif
+		contexts[i].options.broadcast =
+			IS_ENABLED(CONFIG_NET_INITIAL_SO_BROADCAST);
 		if (IS_ENABLED(CONFIG_NET_IP)) {
 			(void)memset(&contexts[i].remote_storage, 0,
 				     sizeof(contexts[i].remote_storage));
@@ -1423,6 +1426,93 @@ int net_context_create_ipv6_new(struct net_context *context,
 }
 #endif /* CONFIG_NET_IPV6 */
 
+/* Get the interface the zone of a link-local or interface-local IPv6 peer
+ * names, NULL for other peers and for zone 0. Fails with -ENODEV if no
+ * interface has that index, and with -EINVAL if the socket is bound to another
+ * interface or to an address of another interface.
+ */
+static int get_zone_iface(struct net_context *context, const struct net_sockaddr_in6 *peer,
+			  struct net_if **iface)
+{
+	bool scoped = net_ipv6_is_ll_addr(&peer->sin6_addr) ||
+		      net_ipv6_is_addr_mcast_link(&peer->sin6_addr) ||
+		      net_ipv6_is_addr_mcast_iface(&peer->sin6_addr);
+
+	*iface = NULL;
+
+	if (!scoped || peer->sin6_scope_id == 0U) {
+		return 0;
+	}
+
+	*iface = net_if_get_by_index(peer->sin6_scope_id);
+	if (*iface == NULL) {
+		return -ENODEV;
+	}
+
+	if ((net_context_is_bound_to_iface(context) ||
+	     (net_context_is_local_addr_set(context) &&
+	      !net_ipv6_is_addr_unspecified(&net_sin6(&context->local)->sin6_addr))) &&
+	    net_context_get_iface(context) != *iface) {
+		return -EINVAL;
+	}
+
+	return 0;
+}
+
+/* A wildcard-bound context may have an interface from bind() or an earlier
+ * connect(). Select it again when the peer changes.
+ */
+static bool select_iface_from_peer(struct net_context *context)
+{
+	uint16_t proto = net_context_get_proto(context);
+
+	if ((proto != NET_IPPROTO_TCP && proto != NET_IPPROTO_UDP) ||
+	    net_context_is_bound_to_iface(context)) {
+		return false;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_OFFLOAD) &&
+	    net_if_is_ip_offloaded(net_context_get_iface(context))) {
+		return false;
+	}
+
+	if (!net_context_is_local_addr_set(context)) {
+		return true;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && net_context_get_family(context) == NET_AF_INET6) {
+		return net_ipv6_is_addr_unspecified(&net_sin6(&context->local)->sin6_addr);
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && net_context_get_family(context) == NET_AF_INET) {
+		return net_ipv4_is_addr_unspecified(&net_sin(&context->local)->sin_addr);
+	}
+
+	return false;
+}
+
+/* With the addresses checked, check_ip() turns packets to the host itself
+ * around before they reach L2, so they need no next hop.
+ */
+static bool ipv4_dst_is_turned_around(struct net_if *iface, const struct net_in_addr *dst)
+{
+	return IS_ENABLED(CONFIG_NET_IP_ADDR_CHECK) &&
+	       (net_ipv4_is_addr_loopback(dst) ||
+		(!net_ipv4_is_addr_bcast(iface, dst) &&
+		 net_if_ipv4_addr_lookup(dst, NULL) != NULL));
+}
+
+/* Check whether the socket may not send to the address because it is a
+ * broadcast address and SO_BROADCAST is cleared. An address is a subnet
+ * broadcast only on the interface the packet leaves through. Every interface
+ * is checked when that interface is not known yet (iface is NULL).
+ */
+static bool broadcast_refused(struct net_context *context, struct net_if *iface,
+			      const struct net_in_addr *addr)
+{
+	return !context->options.broadcast && net_ipv4_is_addr_bcast(iface, addr);
+}
+
 int net_context_connect(struct net_context *context,
 			const struct net_sockaddr *addr,
 			net_socklen_t addrlen,
@@ -1485,6 +1575,7 @@ int net_context_connect(struct net_context *context,
 	    net_context_get_family(context) == NET_AF_INET6) {
 		struct net_sockaddr_in6 *addr6 = (struct net_sockaddr_in6 *)
 							&context->remote;
+		struct net_if *zone_iface = NULL;
 
 		if (addrlen < sizeof(struct net_sockaddr_in6)) {
 			ret = -EINVAL;
@@ -1492,8 +1583,24 @@ int net_context_connect(struct net_context *context,
 		}
 
 		if (net_context_get_proto(context) == NET_IPPROTO_TCP &&
-		    net_ipv6_is_addr_mcast(&addr6->sin6_addr)) {
+		    net_ipv6_is_addr_mcast(&net_sin6(addr)->sin6_addr)) {
 			ret = -EADDRNOTAVAIL;
+			goto unlock;
+		}
+
+		if (IS_ENABLED(CONFIG_NET_IPV4_MAPPING_TO_IPV6) &&
+		    net_ipv6_addr_is_v4_mapped(&net_sin6(addr)->sin6_addr)) {
+			const struct net_in_addr *mapped = (const struct net_in_addr *)
+				&net_sin6(addr)->sin6_addr.s6_addr32[3];
+
+			if (broadcast_refused(context, net_context_get_iface(context), mapped)) {
+				ret = -EACCES;
+				goto unlock;
+			}
+		}
+
+		ret = get_zone_iface(context, net_sin6(addr), &zone_iface);
+		if (ret < 0) {
 			goto unlock;
 		}
 
@@ -1502,6 +1609,12 @@ int net_context_connect(struct net_context *context,
 
 		addr6->sin6_port = net_sin6(addr)->sin6_port;
 		addr6->sin6_family = NET_AF_INET6;
+
+		if (zone_iface != NULL) {
+			addr6->sin6_scope_id = net_sin6(addr)->sin6_scope_id;
+		} else {
+			addr6->sin6_scope_id = 0U;
+		}
 
 		if (!net_ipv6_is_addr_unspecified(&addr6->sin6_addr)) {
 			context->flags |= NET_CONTEXT_REMOTE_ADDR_SET;
@@ -1522,6 +1635,19 @@ int net_context_connect(struct net_context *context,
 			goto unlock;
 		}
 
+		/* Replace the previously selected interface with the one of the
+		 * zone, or else with the one the peer is reached through.
+		 */
+		if (zone_iface != NULL) {
+			net_context_set_iface(context, zone_iface);
+		} else if (select_iface_from_peer(context)) {
+			struct net_if *iface = net_if_ipv6_select_src_iface(&addr6->sin6_addr);
+
+			if (iface != NULL) {
+				net_context_set_iface(context, iface);
+			}
+		}
+
 		net_sin6(&context->local)->sin6_family = NET_AF_INET6;
 		net_sin6(local_addr)->sin6_family = NET_AF_INET6;
 		net_sin6(local_addr)->sin6_port = lport =
@@ -1537,17 +1663,30 @@ int net_context_connect(struct net_context *context,
 		   net_context_get_family(context) == NET_AF_INET) {
 		struct net_sockaddr_in *addr4 = (struct net_sockaddr_in *)
 							&context->remote;
+		struct net_if *iface = net_context_get_iface(context);
+		struct net_sockaddr_in remote_before = *addr4;
+		uint16_t flags_before = context->flags;
+		bool iface_from_peer;
 
 		if (addrlen < sizeof(struct net_sockaddr_in)) {
 			ret = -EINVAL;
 			goto unlock;
 		}
 
+		iface_from_peer = select_iface_from_peer(context);
+		if (iface_from_peer) {
+			iface = net_if_ipv4_select_src_iface(&net_sin(addr)->sin_addr);
+		}
+
 		if (net_context_get_proto(context) == NET_IPPROTO_TCP &&
-		    (net_ipv4_is_addr_mcast(&addr4->sin_addr) ||
-		     net_ipv4_is_addr_bcast(net_context_get_iface(context),
-					    &addr4->sin_addr))) {
+		    (net_ipv4_is_addr_mcast(&net_sin(addr)->sin_addr) ||
+		     net_ipv4_is_addr_bcast(iface, &net_sin(addr)->sin_addr))) {
 			ret = -EADDRNOTAVAIL;
+			goto unlock;
+		}
+
+		if (broadcast_refused(context, iface, &net_sin(addr)->sin_addr)) {
+			ret = -EACCES;
 			goto unlock;
 		}
 
@@ -1580,6 +1719,38 @@ int net_context_connect(struct net_context *context,
 				       &net_sin(&context->local)->sin_addr);
 
 			laddr = local_addr;
+		}
+
+		/* Fail now rather than send packets that L2 would drop. The
+		 * peer the context had before stays, as no new one was set.
+		 */
+		if (!iface_from_peer || iface == NULL) {
+			iface = net_context_get_iface(context);
+		}
+		if (addr4->sin_addr.s_addr != NET_INADDR_ANY && iface != NULL &&
+		    !net_if_is_ip_offloaded(iface) &&
+		    !ipv4_dst_is_turned_around(iface, &addr4->sin_addr)) {
+			const struct net_in_addr *src;
+
+			if (laddr != NULL &&
+			    !net_ipv4_is_addr_unspecified(&net_sin(laddr)->sin_addr)) {
+				src = &net_sin(laddr)->sin_addr;
+			} else {
+				src = net_if_ipv4_select_src_addr(iface, &addr4->sin_addr);
+			}
+
+			if (!net_ipv4_has_next_hop(iface, src, &addr4->sin_addr)) {
+				*addr4 = remote_before;
+				context->flags = (context->flags & ~NET_CONTEXT_REMOTE_ADDR_SET) |
+						 (flags_before & NET_CONTEXT_REMOTE_ADDR_SET);
+				ret = -ENETUNREACH;
+				goto unlock;
+			}
+		}
+
+		/* Commit the new interface only after the peer is known to be reachable. */
+		if (iface_from_peer && iface != NULL) {
+			net_context_set_iface(context, iface);
 		}
 	} else {
 		ret = -EINVAL; /* Not IPv4 or IPv6 */
@@ -1717,6 +1888,21 @@ __maybe_unused static int get_uint16_option(uint16_t option, int *value, uint32_
 	return 0;
 }
 
+__maybe_unused static int get_uint32_option(uint32_t option, int *value, uint32_t *len)
+{
+	if (value == NULL) {
+		return -EINVAL;
+	}
+
+	*value = (int)option;
+
+	if (len != NULL) {
+		*len = sizeof(int);
+	}
+
+	return 0;
+}
+
 static int get_context_priority(struct net_context *context,
 				void *value, uint32_t *len)
 {
@@ -1819,7 +2005,7 @@ static int get_context_rcvbuf(struct net_context *context,
 			      void *value, uint32_t *len)
 {
 #if defined(CONFIG_NET_CONTEXT_RCVBUF)
-	return get_uint16_option(context->options.rcvbuf,
+	return get_uint32_option(context->options.rcvbuf,
 				 value, len);
 #else
 	ARG_UNUSED(context);
@@ -1834,7 +2020,7 @@ static int get_context_sndbuf(struct net_context *context,
 				void *value, uint32_t *len)
 {
 #if defined(CONFIG_NET_CONTEXT_SNDBUF)
-	return get_uint16_option(context->options.sndbuf,
+	return get_uint32_option(context->options.sndbuf,
 				 value, len);
 #else
 	ARG_UNUSED(context);
@@ -1997,6 +2183,12 @@ static int get_context_reuseaddr(struct net_context *context,
 
 	return -ENOTSUP;
 #endif
+}
+
+static int get_context_broadcast(struct net_context *context,
+				 void *value, uint32_t *len)
+{
+	return get_bool_option(context->options.broadcast, value, len);
 }
 
 static int get_context_reuseport(struct net_context *context,
@@ -2228,6 +2420,33 @@ static int get_context_ipv6_mcast_loop(struct net_context *context,
 #endif
 }
 
+static int get_context_udp_segment(struct net_context *context,
+				   void *value, uint32_t *len)
+{
+#if defined(CONFIG_NET_UDP_GSO)
+	int val = context->options.udp_segment;
+
+	if (net_context_get_proto(context) != NET_IPPROTO_UDP) {
+		return -ENOPROTOOPT;
+	}
+
+	if (value == NULL || len == NULL || *len < sizeof(int)) {
+		return -EINVAL;
+	}
+
+	(void)memcpy(value, &val, sizeof(val));
+	*len = sizeof(val);
+
+	return 0;
+#else
+	ARG_UNUSED(context);
+	ARG_UNUSED(value);
+	ARG_UNUSED(len);
+
+	return -ENOTSUP;
+#endif
+}
+
 static int get_context_dont_fragment(struct net_context *context,
 				     void *value, uint32_t *len)
 {
@@ -2362,6 +2581,11 @@ static int context_parse_udp_option_cmsgs(const struct net_msghdr *msg,
 			}
 
 			return -EINVAL;
+#if defined(CONFIG_NET_UDP_GSO)
+		case ZSOCK_UDP_SEGMENT:
+			/* Not a UDP option, read by get_pkt_udp_segment() */
+			break;
+#endif
 		default:
 			return -EINVAL;
 		}
@@ -2398,7 +2622,8 @@ static int context_setup_udp_options(struct net_context *context,
 #endif /* CONFIG_NET_UDP_OPTIONS */
 
 static bool get_msg_src_addr_hint(const struct net_msghdr *msg, net_sa_family_t family,
-				  struct net_in6_addr *src6, struct net_in_addr *src4)
+				  struct net_in6_addr *src6, struct net_in_addr *src4,
+				  unsigned int *ifindex)
 {
 	struct net_cmsghdr *cmsg;
 
@@ -2414,6 +2639,7 @@ static bool get_msg_src_addr_hint(const struct net_msghdr *msg, net_sa_family_t 
 				(struct net_in6_pktinfo *)NET_CMSG_DATA(cmsg);
 
 			*src6 = info->ipi6_addr;
+			*ifindex = info->ipi6_ifindex;
 			return true;
 		}
 
@@ -2423,11 +2649,264 @@ static bool get_msg_src_addr_hint(const struct net_msghdr *msg, net_sa_family_t 
 			struct net_in_pktinfo *info = (struct net_in_pktinfo *)NET_CMSG_DATA(cmsg);
 
 			*src4 = info->ipi_spec_dst;
+			*ifindex = info->ipi_ifindex;
 			return true;
 		}
 	}
 
 	return false;
+}
+
+/* The interface that owns the unicast address the context is bound to, or
+ * NULL if it is bound to the unspecified or a multicast address, or to an
+ * address of another family (an AF_INET6 socket sending to an IPv4-mapped
+ * address), or not bound.
+ */
+static struct net_if *get_bound_addr_iface(struct net_context *context, net_sa_family_t family)
+{
+	struct net_if *iface = NULL;
+
+	if (!net_context_is_local_addr_set(context) || context->local.sa_family != family) {
+		return NULL;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
+		const struct net_in6_addr *addr = &net_sin6(&context->local)->sin6_addr;
+
+		if (!net_ipv6_is_addr_unspecified(addr)) {
+			(void)net_if_ipv6_addr_lookup(addr, &iface);
+		}
+	} else if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
+		const struct net_in_addr *addr = &net_sin(&context->local)->sin_addr;
+
+		if (!net_ipv4_is_addr_unspecified(addr)) {
+			(void)net_if_ipv4_addr_lookup(addr, &iface);
+		}
+	} else {
+		/* No other family has an address here. */
+	}
+
+	return iface;
+}
+
+/* The interface named by a non-zero IP_PKTINFO or IPV6_PKTINFO index in
+ * sendmsg(), or NULL in *iface without one. The index is checked whatever the
+ * state of the context. One with no interface fails with -ENODEV. One other
+ * than the interface the context is bound to (SO_BINDTODEVICE) fails with
+ * -EINVAL. On a context bound to a unicast address the index wins, as on
+ * Linux, even if its interface doesn't own that address: a packet for any of
+ * our addresses is accepted on any interface, so a reply must be able to go
+ * back through the interface it came in on. The exception is an IPv6
+ * link-local address, which is only valid on its own link: an index whose
+ * interface doesn't own it fails with -EINVAL, as on Linux, where binding to
+ * one ties the socket to its interface. On a connected context the index
+ * wins too, as the interface of a connected UDP context follows the packets it
+ * receives anyway.
+ */
+static int get_msg_ifindex_iface(struct net_context *context, const struct net_msghdr *msg,
+				 net_sa_family_t family, struct net_if **iface)
+{
+	struct net_in6_addr src6;
+	struct net_in_addr src4;
+	unsigned int ifindex = 0U;
+
+	*iface = NULL;
+
+	if (!get_msg_src_addr_hint(msg, family, &src6, &src4, &ifindex) || ifindex == 0U) {
+		return 0;
+	}
+
+	*iface = net_if_get_by_index((int)ifindex);
+	if (*iface == NULL) {
+		return -ENODEV;
+	}
+
+	if (net_context_is_bound_to_iface(context) && *iface != net_context_get_iface(context)) {
+		return -EINVAL;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6 &&
+	    net_context_is_local_addr_set(context) && context->local.sa_family == NET_AF_INET6) {
+		const struct net_in6_addr *addr = &net_sin6(&context->local)->sin6_addr;
+
+		/* A link-local address is only valid on its own link. */
+		if (net_ipv6_is_ll_addr(addr) &&
+		    net_if_ipv6_addr_lookup_by_iface(*iface, addr) == NULL) {
+			return -EINVAL;
+		}
+	}
+
+	return 0;
+}
+
+/* Whether dst is on-link on iface, or on any interface if iface is NULL.
+ * Multicast, broadcast and link-local destinations are on-link everywhere.
+ */
+static bool is_dst_onlink(struct net_if *iface, net_sa_family_t family, const void *dst)
+{
+	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
+		const struct net_in6_addr *dst6 = dst;
+
+		return net_ipv6_is_addr_mcast(dst6) || net_ipv6_is_ll_addr(dst6) ||
+		       net_if_ipv6_addr_onlink(&iface, dst6);
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
+		const struct net_in_addr *dst4 = dst;
+
+		/* A subnet broadcast address matches net_if_ipv4_addr_mask_cmp() below.
+		 * The limited broadcast address is on-link only with the native IPv4
+		 * stack, as in net_ipv4_is_addr_bcast().
+		 */
+		if (net_ipv4_is_addr_mcast(dst4) || net_ipv4_is_ll_addr(dst4) ||
+		    (IS_ENABLED(CONFIG_NET_NATIVE_IPV4) &&
+		     net_ipv4_addr_cmp(dst4, net_ipv4_broadcast_address()))) {
+			return true;
+		}
+
+		if (iface != NULL) {
+			return net_if_ipv4_addr_mask_cmp(iface, dst4);
+		}
+
+		STRUCT_SECTION_FOREACH(net_if, tmp) {
+			if (net_if_ipv4_addr_mask_cmp(tmp, dst4)) {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+/* Whether iface has a gateway or a default router (IPv4), or a default router
+ * (IPv6).
+ */
+static bool has_gateway(struct net_if *iface, net_sa_family_t family, const void *dst)
+{
+	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
+		return net_if_ipv6_router_find_default(iface, dst) != NULL;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
+		struct net_in_addr gw = net_if_ipv4_get_gw(iface);
+
+#if defined(CONFIG_NET_IPV4_ROUTE)
+		if (net_if_ipv4_router_find_default(iface, dst) != NULL) {
+			return true;
+		}
+#endif
+
+		return !net_ipv4_is_addr_unspecified(&gw);
+	}
+
+	return false;
+}
+
+/* The interface of the IPv4 route to dst, or NULL without one. If a route
+ * with the same prefix length goes through iface too, iface. IPv6 doesn't need
+ * this: net_ipv6_prepare_for_send() moves the packet to the interface of its
+ * route.
+ */
+static struct net_if *get_route_iface(struct net_if *iface, net_sa_family_t family,
+				      const void *dst)
+{
+#if defined(CONFIG_NET_IPV4_ROUTE)
+	if (family == NET_AF_INET && !net_ipv4_is_ll_addr(dst) && !net_ipv4_is_addr_mcast(dst)) {
+		struct net_route_entry *route = net_route_ipv4_lookup(NULL, dst);
+		struct net_route_entry *own;
+
+		if (route == NULL) {
+			return NULL;
+		}
+
+		own = net_route_ipv4_lookup(iface, dst);
+		if (own != NULL && own->prefix_len == route->prefix_len) {
+			return iface;
+		}
+
+		return route->iface;
+	}
+#else
+	ARG_UNUSED(iface);
+	ARG_UNUSED(family);
+	ARG_UNUSED(dst);
+#endif
+
+	return NULL;
+}
+
+/* The first interface with a gateway or a default router, or NULL. */
+static struct net_if *get_gateway_iface(net_sa_family_t family, const void *dst)
+{
+	STRUCT_SECTION_FOREACH(net_if, tmp) {
+		if (has_gateway(tmp, family, dst)) {
+			return tmp;
+		}
+	}
+
+	return NULL;
+}
+
+/* Find the interface to send through from the source address, for a context
+ * that is neither connected nor bound to an interface. The source address is
+ * the PKTINFO one from sendmsg(), else the unicast address the context is
+ * bound to. Several interfaces can reach a destination (two on one subnet, or
+ * each with a gateway), and then the one that owns the source address is used.
+ * An IPv4 route to the destination comes first, as in net_route_ipv4_get_info():
+ * its interface is used, or the source address's if a route of the same prefix
+ * length goes through it too. Otherwise the source address's interface is used
+ * only if it reaches the destination as directly as the others: if the
+ * destination is on-link on it, or on no interface and it has a gateway.
+ * Otherwise the interface with the destination on-link, or else one with a
+ * gateway, is used. NULL when there is no source address or no such interface,
+ * so that the destination alone decides.
+ */
+static struct net_if *get_msg_src_iface(struct net_context *context,
+					const struct net_msghdr *msg,
+					net_sa_family_t family, const void *dst)
+{
+	struct net_in6_addr src6;
+	struct net_in_addr src4;
+	unsigned int ifindex = 0U;
+	struct net_if *iface = NULL;
+	struct net_if *route_iface;
+
+	if (get_msg_src_addr_hint(msg, family, &src6, &src4, &ifindex)) {
+		if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
+			(void)net_if_ipv6_addr_lookup(&src6, &iface);
+		} else if (IS_ENABLED(CONFIG_NET_IPV4) && family == NET_AF_INET) {
+			(void)net_if_ipv4_addr_lookup(&src4, &iface);
+		} else {
+			/* No other family has an address here. */
+		}
+	}
+
+	if (iface == NULL) {
+		iface = get_bound_addr_iface(context, family);
+	}
+
+	if (iface == NULL) {
+		return NULL;
+	}
+
+	route_iface = get_route_iface(iface, family, dst);
+	if (route_iface != NULL) {
+		return route_iface;
+	}
+
+	if (is_dst_onlink(iface, family, dst)) {
+		return iface;
+	}
+
+	if (is_dst_onlink(NULL, family, dst)) {
+		return NULL;
+	}
+
+	if (has_gateway(iface, family, dst)) {
+		return iface;
+	}
+
+	return get_gateway_iface(family, dst);
 }
 
 static int context_setup_udp_packet(struct net_context *context,
@@ -2444,7 +2923,13 @@ static int context_setup_udp_packet(struct net_context *context,
 	uint16_t dst_port = 0U;
 	struct net_in6_addr src6;
 	struct net_in_addr src4;
-	bool have_src = get_msg_src_addr_hint(msg, family, &src6, &src4);
+	unsigned int ifindex = 0U;
+	bool have_src = get_msg_src_addr_hint(msg, family, &src6, &src4, &ifindex);
+
+	ret = bind_default(context);
+	if (ret < 0) {
+		return ret;
+	}
 
 	if (IS_ENABLED(CONFIG_NET_IPV6) && family == NET_AF_INET6) {
 		struct net_sockaddr_in6 *addr6 = (struct net_sockaddr_in6 *)dst_addr;
@@ -2454,9 +2939,15 @@ static int context_setup_udp_packet(struct net_context *context,
 		/* Only honor the hint if the address is still owned by this
 		 * packet's interface; otherwise fall back to normal source
 		 * selection, e.g. if it was removed by a rebind in the meantime.
+		 * With a PKTINFO index, as on Linux, an address that another
+		 * interface owns will do, unless it is link-local: a reply to a
+		 * packet that came in on one interface for another's address
+		 * then goes back the same way, from that address.
 		 */
 		if (have_src &&
-		    net_if_ipv6_addr_lookup_by_iface(net_pkt_iface(pkt), &src6) == NULL) {
+		    net_if_ipv6_addr_lookup_by_iface(net_pkt_iface(pkt), &src6) == NULL &&
+		    (ifindex == 0U || net_ipv6_is_ll_addr(&src6) ||
+		     net_if_ipv6_addr_lookup(&src6, NULL) == NULL)) {
 			have_src = false;
 		}
 
@@ -2468,7 +2959,8 @@ static int context_setup_udp_packet(struct net_context *context,
 		dst_port = addr4->sin_port;
 
 		if (have_src &&
-		    net_if_ipv4_addr_lookup_by_iface(net_pkt_iface(pkt), &src4) == NULL) {
+		    net_if_ipv4_addr_lookup_by_iface(net_pkt_iface(pkt), &src4) == NULL &&
+		    (ifindex == 0U || net_if_ipv4_addr_lookup(&src4, NULL) == NULL)) {
 			have_src = false;
 		}
 
@@ -2477,11 +2969,6 @@ static int context_setup_udp_packet(struct net_context *context,
 	}
 
 	if (ret < 0) {
-		return ret;
-	}
-
-	ret = bind_default(context);
-	if (ret) {
 		return ret;
 	}
 
@@ -2541,9 +3028,14 @@ static int context_setup_raw_ip_packet(net_sa_family_t family,
 			return -ENOBUFS;
 		}
 
+		hdr_len = (ipv4_hdr->vhl & 0x0F) * 4;
+		if (hdr_len < sizeof(struct net_ipv4_hdr) ||
+		    hdr_len > net_pkt_get_len(pkt)) {
+			return -EINVAL;
+		}
+
 		net_pkt_set_ip_hdr_len(pkt, sizeof(struct net_ipv4_hdr));
 
-		hdr_len = (ipv4_hdr->vhl & 0x0F) * 4;
 		if (hdr_len > sizeof(struct net_ipv4_hdr)) {
 			net_pkt_set_ipv4_opts_len(
 				pkt, hdr_len - sizeof(struct net_ipv4_hdr));
@@ -2740,7 +3232,8 @@ static int context_validate_dont_fragment_packet(struct net_pkt *pkt)
 {
 	uint16_t mtu;
 
-	if (!net_pkt_dont_fragment(pkt)) {
+	/* The datagrams of a block were checked against the MTU already */
+	if (!net_pkt_dont_fragment(pkt) || net_pkt_gso_type(pkt) != NET_GSO_NONE) {
 		return 0;
 	}
 
@@ -2903,6 +3396,133 @@ static bool get_pkt_dont_fragment(struct net_context *context,
 	return dont_fragment;
 }
 
+#if defined(CONFIG_NET_UDP_GSO)
+/* The UDP_SEGMENT size for this send: the control message if there is one,
+ * otherwise the socket option.
+ */
+static int get_pkt_udp_segment(struct net_context *context,
+			       const struct net_msghdr *msghdr,
+			       uint16_t *gso_size)
+{
+	struct net_cmsghdr *cmsg;
+
+	*gso_size = context->options.udp_segment;
+
+	if (msghdr == NULL || msghdr->msg_control == NULL || msghdr->msg_controllen == 0U) {
+		return 0;
+	}
+
+	for (cmsg = NET_CMSG_FIRSTHDR(msghdr); cmsg != NULL;
+	     cmsg = NET_CMSG_NXTHDR(msghdr, cmsg)) {
+		if (cmsg->cmsg_level != NET_IPPROTO_UDP ||
+		    cmsg->cmsg_type != ZSOCK_UDP_SEGMENT) {
+			continue;
+		}
+
+		if (cmsg->cmsg_len != NET_CMSG_LEN(sizeof(uint16_t))) {
+			return -EINVAL;
+		}
+
+		(void)memcpy(gso_size, NET_CMSG_DATA(cmsg), sizeof(*gso_size));
+		break;
+	}
+
+	return 0;
+}
+
+/* The MTU a datagram to dst must fit, the same one the IP fragmentation
+ * check uses for the block later.
+ */
+static uint16_t udp_segment_mtu(struct net_if *iface, net_sa_family_t family,
+				const struct net_sockaddr *dst)
+{
+	uint16_t mtu = net_if_get_mtu(iface);
+	int ret;
+
+	if ((IS_ENABLED(CONFIG_NET_IPV4_PMTU) && family == NET_AF_INET) ||
+	    (IS_ENABLED(CONFIG_NET_IPV6_PMTU) && family == NET_AF_INET6)) {
+		ret = net_pmtu_get_mtu(dst);
+		if (ret > 0) {
+			return ret;
+		}
+	}
+
+	return family == NET_AF_INET6 ? MAX(NET_IPV6_MTU, mtu) : MAX(NET_IPV4_MTU, mtu);
+}
+
+/* Check a send of len bytes in datagrams of gso_size bytes, as Linux does */
+static int context_check_udp_segment(struct net_context *context,
+				     struct net_if *iface,
+				     net_sa_family_t family,
+				     const struct net_sockaddr *dst,
+				     size_t len, uint16_t gso_size,
+				     bool has_udp_opts)
+{
+	size_t hdr_len = (family == NET_AF_INET6 ? NET_IPV6H_LEN : NET_IPV4H_LEN) +
+			 NET_UDPH_LEN;
+
+	if (iface != NULL && net_if_is_ip_offloaded(iface)) {
+		return -EOPNOTSUPP;
+	}
+
+	if (has_udp_opts) {
+		return -EINVAL;
+	}
+
+#if defined(CONFIG_NET_CONTEXT_TIMESTAMPING)
+	if ((context->options.timestamping & ZSOCK_SOF_TIMESTAMPING_TX_HARDWARE) != 0) {
+		return -EINVAL;
+	}
+#else
+	ARG_UNUSED(context);
+#endif
+
+	if (hdr_len + gso_size > udp_segment_mtu(iface, family, dst)) {
+		return -EINVAL;
+	}
+
+	if (DIV_ROUND_UP(len, gso_size) > CONFIG_NET_UDP_GSO_MAX_SEGMENTS) {
+		return -EINVAL;
+	}
+
+	if (len + hdr_len > UINT16_MAX) {
+		return -EMSGSIZE;
+	}
+
+	return 0;
+}
+
+/* Allocate a block for len payload bytes. Each datagram's payload gets
+ * buffers of its own, so that the segmenter can move them to the datagram
+ * without a copy.
+ */
+static struct net_pkt *context_alloc_udp_block(struct net_context *context,
+					       net_sa_family_t family,
+					       size_t len, uint16_t gso_size,
+					       k_timeout_t timeout)
+{
+	k_timepoint_t end = sys_timepoint_calc(timeout);
+	struct net_pkt *pkt;
+
+	pkt = context_alloc_pkt(context, family, 0, timeout);
+	if (pkt == NULL) {
+		return NULL;
+	}
+
+	for (size_t off = 0U; off < len; off += gso_size) {
+		if (net_pkt_alloc_buffer_exact(pkt, MIN(gso_size, len - off),
+					       sys_timepoint_timeout(end)) < 0) {
+			net_pkt_unref(pkt);
+			return NULL;
+		}
+	}
+
+	net_pkt_set_gso(pkt, NET_GSO_UDP_L4, gso_size);
+
+	return pkt;
+}
+#endif /* CONFIG_NET_UDP_GSO */
+
 static int context_sendto(struct net_context *context,
 			  const void *buf,
 			  size_t len,
@@ -2921,6 +3541,9 @@ static int context_sendto(struct net_context *context,
 					 CONFIG_NET_IPV6, (context->options.dont_fragment),
 					 (false));
 	net_sa_family_t family;
+#if defined(CONFIG_NET_UDP_GSO)
+	uint16_t gso_size = 0U;
+#endif
 	size_t alloc_len;
 	size_t tmp_len;
 	uint16_t proto;
@@ -2997,7 +3620,31 @@ static int context_sendto(struct net_context *context,
 
 		if (IS_ENABLED(CONFIG_NET_UDP) &&
 		    net_context_get_type(context) == NET_SOCK_DGRAM) {
-			if (net_ipv6_is_addr_mcast(&addr6->sin6_addr) &&
+			struct net_if *msg_iface;
+
+			/* A PKTINFO index wins over IPV6_MULTICAST_IF, and must
+			 * agree with the scope of a link-local destination.
+			 */
+			ret = get_msg_ifindex_iface(context, msghdr, NET_AF_INET6, &msg_iface);
+			if (ret < 0) {
+				return ret;
+			}
+
+			if (msg_iface != NULL) {
+				if (net_ipv6_is_ll_addr(&addr6->sin6_addr) &&
+				    COND_CODE_1(CONFIG_NET_IPV6,
+						(addr6->sin6_scope_id > 0 &&
+						 addr6->sin6_scope_id !=
+							(uint32_t)net_if_get_by_iface(msg_iface)),
+						(false))) {
+					return -EINVAL;
+				}
+
+				iface = msg_iface;
+				net_context_set_iface(context, iface);
+			}
+
+			if (iface == NULL && net_ipv6_is_addr_mcast(&addr6->sin6_addr) &&
 			    COND_CODE_1(CONFIG_NET_IPV6,
 					(context->options.ipv6_mcast_ifindex > 0), (false))) {
 				IF_ENABLED(CONFIG_NET_IPV6,
@@ -3005,7 +3652,7 @@ static int context_sendto(struct net_context *context,
 						   context->options.ipv6_mcast_ifindex)));
 			}
 
-			if (net_ipv6_is_ll_addr(&addr6->sin6_addr) &&
+			if (msg_iface == NULL && net_ipv6_is_ll_addr(&addr6->sin6_addr) &&
 			    !net_context_is_bound_to_iface(context) &&
 			    COND_CODE_1(CONFIG_NET_IPV6,
 					(addr6->sin6_scope_id > 0), (false))) {
@@ -3028,7 +3675,12 @@ static int context_sendto(struct net_context *context,
 			if (net_ipv6_is_addr_unspecified(
 				    &net_sin6(&context->remote)->sin6_addr) &&
 			    !net_context_is_bound_to_iface(context)) {
-				iface = net_if_ipv6_select_src_iface(&addr6->sin6_addr);
+				iface = get_msg_src_iface(context, msghdr, NET_AF_INET6,
+							  &addr6->sin6_addr);
+				if (iface == NULL) {
+					iface = net_if_ipv6_select_src_iface(&addr6->sin6_addr);
+				}
+
 				net_context_set_iface(context, iface);
 			}
 		}
@@ -3056,6 +3708,14 @@ static int context_sendto(struct net_context *context,
 		    net_ipv6_addr_is_v4_mapped(&net_sin6(dst_addr)->sin6_addr)) {
 			struct net_sockaddr_in6 *addr6 = (struct net_sockaddr_in6 *)dst_addr;
 
+			/* Only the unspecified IPv6 address has an IPv4 equivalent
+			 * to send from; an IPv4-mapped one cannot be bound.
+			 */
+			if (context->local.sa_family == NET_AF_INET6 &&
+			    !net_ipv6_is_addr_unspecified(&net_sin6(&context->local)->sin6_addr)) {
+				return -EINVAL;
+			}
+
 			mapped.sin_port = addr6->sin6_port;
 			mapped.sin_family = NET_AF_INET;
 			net_ipaddr_copy(&mapped.sin_addr,
@@ -3077,7 +3737,17 @@ static int context_sendto(struct net_context *context,
 
 		if (IS_ENABLED(CONFIG_NET_UDP) &&
 		    net_context_get_type(context) == NET_SOCK_DGRAM) {
-			if (net_ipv4_is_addr_mcast(&addr4->sin_addr) &&
+			/* A PKTINFO index wins over IP_MULTICAST_IF. */
+			ret = get_msg_ifindex_iface(context, msghdr, NET_AF_INET, &iface);
+			if (ret < 0) {
+				return ret;
+			}
+
+			if (iface != NULL) {
+				net_context_set_iface(context, iface);
+			}
+
+			if (iface == NULL && net_ipv4_is_addr_mcast(&addr4->sin_addr) &&
 			    COND_CODE_1(CONFIG_NET_IPV4,
 					(context->options.ipv4_mcast_ifindex > 0), (false))) {
 				IF_ENABLED(CONFIG_NET_IPV4,
@@ -3096,9 +3766,20 @@ static int context_sendto(struct net_context *context,
 		if (iface == NULL) {
 			if (net_sin(&context->remote)->sin_addr.s_addr == 0U &&
 			    !net_context_is_bound_to_iface(context)) {
-				iface = net_if_ipv4_select_src_iface(&addr4->sin_addr);
+				iface = get_msg_src_iface(context, msghdr, NET_AF_INET,
+							  &addr4->sin_addr);
+				if (iface == NULL) {
+					iface = net_if_ipv4_select_src_iface(&addr4->sin_addr);
+				}
+
 				net_context_set_iface(context, iface);
 			}
+		}
+
+		if (broadcast_refused(context,
+				      iface != NULL ? iface : net_context_get_iface(context),
+				      &addr4->sin_addr)) {
+			return -EACCES;
 		}
 
 	} else if (IS_ENABLED(CONFIG_NET_SOCKETS_PACKET) && family == NET_AF_PACKET) {
@@ -3225,9 +3906,47 @@ static int context_sendto(struct net_context *context,
 #endif /* CONFIG_NET_UDP_OPTIONS */
 
 	iface = net_context_get_iface(context);
-	if (iface && !net_if_is_up(iface)) {
-		return -ENETDOWN;
+	if (iface != NULL) {
+		/* Packet sockets can send before the link is operational. */
+		bool up = (family == NET_AF_PACKET) ?
+			  (net_if_is_admin_up(iface) && net_if_is_carrier_ok(iface) &&
+			   !net_if_flag_is_set(iface, NET_IF_SUSPENDED)) :
+			  net_if_is_up(iface);
+
+		if (!up) {
+			return -ENETDOWN;
+		}
 	}
+
+#if defined(CONFIG_NET_UDP_GSO)
+	if (net_context_get_proto(context) == NET_IPPROTO_UDP &&
+	    net_context_get_type(context) == NET_SOCK_DGRAM &&
+	    (family == NET_AF_INET || family == NET_AF_INET6)) {
+		ret = get_pkt_udp_segment(context, msghdr, &gso_size);
+		if (ret < 0) {
+			return ret;
+		}
+
+		if (gso_size > 0U) {
+			bool has_udp_opts = false;
+
+#if defined(CONFIG_NET_UDP_OPTIONS)
+			has_udp_opts = context->options.udp_opt.enabled != 0U ||
+				       udp_opts_ptr != NULL;
+#endif
+			ret = context_check_udp_segment(context, iface, family, dst_addr,
+							len, gso_size, has_udp_opts);
+			if (ret < 0) {
+				return ret;
+			}
+
+			/* A single datagram is sent as it is */
+			if (len <= gso_size) {
+				gso_size = 0U;
+			}
+		}
+	}
+#endif /* CONFIG_NET_UDP_GSO */
 
 	context->send_cb = cb;
 	context->user_data = user_data;
@@ -3239,7 +3958,15 @@ static int context_sendto(struct net_context *context,
 		goto skip_alloc;
 	}
 
-	pkt = context_alloc_pkt(context, family, alloc_len, PKT_WAIT_TIME);
+#if defined(CONFIG_NET_UDP_GSO)
+	if (gso_size > 0U) {
+		pkt = context_alloc_udp_block(context, family, len, gso_size, PKT_WAIT_TIME);
+	} else
+#endif
+	{
+		pkt = context_alloc_pkt(context, family, alloc_len, PKT_WAIT_TIME);
+	}
+
 	if (!pkt) {
 		NET_ERR("Failed to allocate net_pkt");
 		return -ENOBUFS;
@@ -3693,7 +4420,7 @@ static void udp_dplpmtud_kick(struct net_context *context)
 		/* Another transport is probing the shared per-destination entry
 		 * (RFC 9869 coexistence); back off and re-check later.
 		 */
-		(void)k_work_reschedule(timer,
+		(void)net_work_reschedule(timer,
 			K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_PROBE_TIMEOUT_MS));
 		return;
 	}
@@ -3703,19 +4430,19 @@ static void udp_dplpmtud_kick(struct net_context *context)
 		/* Search complete (or nothing to do): schedule a periodic raise
 		 * probe to detect a later PMTU increase.
 		 */
-		(void)k_work_reschedule(timer,
+		(void)net_work_reschedule(timer,
 			K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_RAISE_TIMEOUT_MS));
 		return;
 	}
 
 	ret = net_dplpmtud_on_path_probe_sent(path, (uint16_t)size);
 	if (ret == -EALREADY) {
-		(void)k_work_reschedule(timer,
+		(void)net_work_reschedule(timer,
 			K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_PROBE_TIMEOUT_MS));
 		return;
 	} else if (ret == -EMSGSIZE) {
 		net_dplpmtud_set_path_max_plpmtu(path, (uint16_t)(size - 1));
-		(void)k_work_reschedule(timer, K_NO_WAIT);
+		(void)net_work_reschedule(timer, K_NO_WAIT);
 		return;
 	} else if (ret < 0) {
 		return;
@@ -3744,7 +4471,7 @@ static void udp_dplpmtud_kick(struct net_context *context)
 			net_dplpmtud_set_path_max_plpmtu(path, (uint16_t)(size - 1));
 		}
 
-		(void)k_work_reschedule(timer,
+		(void)net_work_reschedule(timer,
 			K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_PROBE_TIMEOUT_MS));
 		return;
 	}
@@ -3752,7 +4479,7 @@ static void udp_dplpmtud_kick(struct net_context *context)
 	context->options.udp_opt.dplpmtud.token = token;
 	context->options.udp_opt.dplpmtud.probe_size = (uint16_t)size;
 
-	(void)k_work_reschedule(timer,
+	(void)net_work_reschedule(timer,
 		K_MSEC(CONFIG_NET_UDP_OPTIONS_DPLPMTUD_PROBE_TIMEOUT_MS));
 }
 
@@ -3943,8 +4670,8 @@ static void context_udp_dplpmtud_rx(struct net_context *context,
 		/* Launch the next probe from the timer work rather than
 		 * transmitting synchronously in the RX path.
 		 */
-		(void)k_work_reschedule(&context->options.udp_opt.dplpmtud.timer,
-					K_NO_WAIT);
+		(void)net_work_reschedule(&context->options.udp_opt.dplpmtud.timer,
+					  K_NO_WAIT);
 	}
 
 	/* Responder: echo a received REQ token back as RES, unless the
@@ -3956,7 +4683,7 @@ static void context_udp_dplpmtud_rx(struct net_context *context,
 	    udp_dplpmtud_echo_allowed(context)) {
 		if (udp_dplpmtud_stash_echo(context, ip_hdr, proto_hdr,
 					    info.req_token) == 0) {
-			(void)k_work_submit(
+			(void)net_work_submit(
 				&context->options.udp_opt.dplpmtud.echo_work);
 		}
 	}
@@ -3970,9 +4697,16 @@ enum net_verdict net_context_packet_received(struct net_conn *conn,
 					     void *user_data)
 {
 	struct net_context *context = find_context(conn);
+	net_context_recv_cb_t recv_cb;
 	enum net_verdict verdict = NET_DROP;
 
-	NET_ASSERT(context);
+	/* The connection is unregistered if the context was released after
+	 * the connection layer selected it.
+	 */
+	if (context == NULL) {
+		return NET_DROP;
+	}
+
 	NET_ASSERT(net_pkt_iface(pkt));
 
 	k_mutex_lock(&context->lock, K_FOREVER);
@@ -3980,9 +4714,6 @@ enum net_verdict net_context_packet_received(struct net_conn *conn,
 	net_context_set_iface(context, net_pkt_iface(pkt));
 	net_pkt_set_context(pkt, context);
 
-	/* If there is no callback registered, then we can only drop
-	 * the packet.
-	 */
 	if (!context_allow_udp_options(context, pkt)) {
 		goto unlock;
 	}
@@ -3994,7 +4725,14 @@ enum net_verdict net_context_packet_received(struct net_conn *conn,
 	}
 #endif /* CONFIG_NET_UDP_OPTIONS_DPLPMTUD */
 
-	if (!context->recv_cb) {
+	/* If there is no callback registered, then we can only drop
+	 * the packet.
+	 *
+	 * Snapshot the callback while holding the context lock. Another thread
+	 * may disable receiving immediately after the unlock below.
+	 */
+	recv_cb = context->recv_cb;
+	if (!recv_cb) {
 		goto unlock;
 	}
 
@@ -4009,7 +4747,7 @@ enum net_verdict net_context_packet_received(struct net_conn *conn,
 
 	k_mutex_unlock(&context->lock);
 
-	context->recv_cb(context, pkt, ip_hdr, proto_hdr, 0, user_data);
+	recv_cb(context, pkt, ip_hdr, proto_hdr, 0, user_data);
 
 	verdict = NET_OK;
 
@@ -4115,22 +4853,30 @@ static enum net_verdict net_context_raw_packet_received(
 					void *user_data)
 {
 	struct net_context *context = find_context(conn);
+	net_context_recv_cb_t recv_cb;
 
-	NET_ASSERT(context);
+	/* The connection is unregistered if the context was released after
+	 * the connection layer selected it.
+	 */
+	if (context == NULL) {
+		return NET_DROP;
+	}
+
 	NET_ASSERT(net_pkt_iface(pkt));
 
 	/* If there is no callback registered, then we can only drop
-	 * the packet.
+	 * the packet. Read the callback once, as close() can clear it
+	 * concurrently.
 	 */
-
-	if (!context->recv_cb) {
+	recv_cb = context->recv_cb;
+	if (recv_cb == NULL) {
 		return NET_DROP;
 	}
 
 	net_context_set_iface(context, net_pkt_iface(pkt));
 	net_pkt_set_context(pkt, context);
 
-	context->recv_cb(context, pkt, ip_hdr, proto_hdr, 0, user_data);
+	recv_cb(context, pkt, ip_hdr, proto_hdr, 0, user_data);
 
 #if defined(CONFIG_NET_CONTEXT_SYNC_RECV)
 	k_sem_give(&context->recv_data_wait);
@@ -4384,6 +5130,31 @@ __maybe_unused static int set_uint16_option(uint16_t *option, const void *value,
 
 }
 
+/* The value is an int, so max must not be above INT_MAX. */
+__maybe_unused static int set_uint32_option(uint32_t *option, const void *value, uint32_t len,
+					    uint32_t max)
+{
+	int v;
+
+	if (value == NULL) {
+		return -EINVAL;
+	}
+
+	if (len != sizeof(int)) {
+		return -EINVAL;
+	}
+
+	v = *((const int *)value);
+
+	if (v < 0 || (uint32_t)v > max) {
+		return -EINVAL;
+	}
+
+	*option = (uint32_t)v;
+
+	return 0;
+}
+
 static int set_context_priority(struct net_context *context,
 				const void *value, uint32_t len)
 {
@@ -4483,7 +5254,7 @@ static int set_context_rcvbuf(struct net_context *context,
 				const void *value, uint32_t len)
 {
 #if defined(CONFIG_NET_CONTEXT_RCVBUF)
-	return set_uint16_option(&context->options.rcvbuf, value, len);
+	return set_uint32_option(&context->options.rcvbuf, value, len, NET_TCP_MAX_WINDOW);
 #else
 	ARG_UNUSED(context);
 	ARG_UNUSED(value);
@@ -4497,7 +5268,7 @@ static int set_context_sndbuf(struct net_context *context,
 				const void *value, uint32_t len)
 {
 #if defined(CONFIG_NET_CONTEXT_SNDBUF)
-	return set_uint16_option(&context->options.sndbuf, value, len);
+	return set_uint32_option(&context->options.sndbuf, value, len, NET_TCP_MAX_WINDOW);
 #else
 	ARG_UNUSED(context);
 	ARG_UNUSED(value);
@@ -4687,6 +5458,37 @@ static int set_context_dont_fragment(struct net_context *context,
 #endif
 }
 
+static int set_context_udp_segment(struct net_context *context,
+				   const void *value, uint32_t len)
+{
+#if defined(CONFIG_NET_UDP_GSO)
+	int val;
+
+	if (net_context_get_proto(context) != NET_IPPROTO_UDP) {
+		return -ENOPROTOOPT;
+	}
+
+	if (value == NULL || len != sizeof(int)) {
+		return -EINVAL;
+	}
+
+	val = *((const int *)value);
+	if (val < 0 || val > UINT16_MAX) {
+		return -EINVAL;
+	}
+
+	context->options.udp_segment = (uint16_t)val;
+
+	return 0;
+#else
+	ARG_UNUSED(context);
+	ARG_UNUSED(value);
+	ARG_UNUSED(len);
+
+	return -ENOTSUP;
+#endif
+}
+
 static int set_context_reuseaddr(struct net_context *context,
 				 const void *value, uint32_t len)
 {
@@ -4699,6 +5501,12 @@ static int set_context_reuseaddr(struct net_context *context,
 
 	return -ENOTSUP;
 #endif
+}
+
+static int set_context_broadcast(struct net_context *context,
+				 const void *value, uint32_t len)
+{
+	return set_bool_option(&context->options.broadcast, value, len);
 }
 
 static int set_context_reuseport(struct net_context *context,
@@ -5275,6 +6083,9 @@ int net_context_set_option(struct net_context *context,
 	case NET_OPT_REUSEPORT:
 		ret = set_context_reuseport(context, value, len);
 		break;
+	case NET_OPT_BROADCAST:
+		ret = set_context_broadcast(context, value, len);
+		break;
 	case NET_OPT_IPV6_V6ONLY:
 		ret = set_context_ipv6_v6only(context, value, len);
 		break;
@@ -5315,6 +6126,9 @@ int net_context_set_option(struct net_context *context,
 		break;
 	case NET_OPT_DONT_FRAGMENT:
 		ret = set_context_dont_fragment(context, value, len);
+		break;
+	case NET_OPT_UDP_SEGMENT:
+		ret = set_context_udp_segment(context, value, len);
 		break;
 	case NET_OPT_LINGER:
 		ret = set_context_linger(context, value, len);
@@ -5410,6 +6224,9 @@ int net_context_get_option(struct net_context *context,
 	case NET_OPT_REUSEPORT:
 		ret = get_context_reuseport(context, value, len);
 		break;
+	case NET_OPT_BROADCAST:
+		ret = get_context_broadcast(context, value, len);
+		break;
 	case NET_OPT_IPV6_V6ONLY:
 		ret = get_context_ipv6_v6only(context, value, len);
 		break;
@@ -5442,6 +6259,9 @@ int net_context_get_option(struct net_context *context,
 		break;
 	case NET_OPT_DONT_FRAGMENT:
 		ret = get_context_dont_fragment(context, value, len);
+		break;
+	case NET_OPT_UDP_SEGMENT:
+		ret = get_context_udp_segment(context, value, len);
 		break;
 	case NET_OPT_LINGER:
 		ret = get_context_linger(context, value, len);

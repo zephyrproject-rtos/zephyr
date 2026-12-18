@@ -10,7 +10,6 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/memory-controller/stm32-fmc-nor-psram.h>
 #include <zephyr/dt-bindings/mipi_dbi/mipi_dbi.h>
-#include <zephyr/dt-bindings/display/panel.h>
 
 / {
 	leds {
@@ -40,6 +39,7 @@
 	aliases {
 		die-temp0 = &die_temp;
 		ext-nor0 = &ext_flash_ctrl;
+		sdhc0 = &sdhc;
 		volt-sensor0 = &vref;
 		volt-sensor1 = &vbat;
 	};
@@ -106,7 +106,7 @@
 					vdvs = <0x20>;
 					mdac = <0x00>;
 					gamma = <0x01>;
-					pixel-format = <PANEL_PIXEL_FORMAT_RGB_565X>;
+					pixel-format = "rgb565x";
 					lcm = <0x2c>;
 					porch-param = [0c 0c 00 33 33];
 					cmd2en-param = [5a 69 02 00];
@@ -126,9 +126,9 @@
 };
 
 &clk_msi {
-	status = "okay";
 	msi-range = <6>;
 	msi-pll-mode;
+	status = "okay";
 };
 
 &clk_lse {
@@ -178,14 +178,8 @@
 	pinctrl-names = "default";
 	scl-gpios = <&gpiob 6 GPIO_ACTIVE_HIGH>;
 	sda-gpios = <&gpiob 7 GPIO_ACTIVE_HIGH>;
-	status = "okay";
 	clock-frequency = <I2C_BITRATE_FAST>;
-
-	lsm6dso: lsm6dso@6a {
-		compatible = "st,lsm6dso";
-		reg = <0x6a>;
-		irq-gpios = <&gpiof 3 GPIO_ACTIVE_HIGH>;
-	};
+	status = "okay";
 
 	ft5336: ft5336@38 {
 		compatible = "focaltech,ft5336";
@@ -195,6 +189,12 @@
 		inverted-y;
 		screen-width = <240>;
 		screen-height = <240>;
+	};
+
+	lsm6dso: lsm6dso@6a {
+		compatible = "st,lsm6dso";
+		reg = <0x6a>;
+		irq-gpios = <&gpiof 3 GPIO_ACTIVE_HIGH>;
 	};
 };
 
@@ -242,6 +242,7 @@
 	ext_flash_ctrl: nor-flash-controller@0 {
 		compatible = "st,nor", "mxicy,mx25u", "jedec,nor";
 		reg = <0>;
+		ranges = <0x0 0x90000000 DT_SIZE_M(64)>;
 		size = <DT_SIZE_M(512)>; /* 512 Megabits */
 		mspi-max-frequency = <DT_FREQ_M(50)>;
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
@@ -253,21 +254,20 @@
 		address-length = "ADDR_4_BYTE";
 		use-4byte-addressing;
 		rx-dummy = <20>;
-		st,mem-type = "macronix";
 
 		#address-cells = <1>;
 		#size-cells = <1>;
-		ranges = <0x0 0x90000000 DT_SIZE_M(64)>;
+		st,mem-type = "macronix";
 		status = "okay";
 
 		ext_flash: mx25lm51245: ext-flash@0 {
 			compatible = "soc-nv-flash";
 			reg = <0x0 DT_SIZE_M(64)>;
+			ranges;
 			write-block-size = <1>;
 			erase-block-size = <DT_SIZE_K(4)>;
 			#address-cells = <1>;
 			#size-cells = <1>;
-			ranges;
 		};
 	};
 };
@@ -288,16 +288,16 @@
 	status = "okay";
 
 	pwm2: pwm {
-		status = "okay";
 		pinctrl-0 = <&tim2_ch1_pa0>;
 		pinctrl-names = "default";
+		status = "okay";
 	};
 };
 
 &dac1 {
-	status = "okay";
 	pinctrl-0 = <&dac1_out1_pa4>;
 	pinctrl-names = "default";
+	status = "okay";
 };
 
 &adc12_common {
@@ -329,8 +329,7 @@ zephyr_udc0: &usb {
 	status = "okay";
 };
 
-&sdmmc1 {
-	status = "okay";
+sdhc: &sdmmc1 {
 	disk-name = "SD";
 	pinctrl-0 = <&sdmmc1_d0_pc8
 		     &sdmmc1_d1_pc9
@@ -342,6 +341,19 @@ zephyr_udc0: &usb {
 	pinctrl-names = "default";
 	idma;
 	cd-gpios = <&gpiof 2 GPIO_ACTIVE_LOW>;
+	bus-width = <4>;
+	/* 48MHz / (2 * 1) = 24MHz bus clock for the legacy driver */
+	clk-div = <1>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
+	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &vref {

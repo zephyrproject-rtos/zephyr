@@ -65,7 +65,6 @@ struct uhc_renesas_ra_data {
 	struct uhc_renesas_ra_pipe dcp;
 	struct uhc_renesas_ra_pipe pipe[10];
 	struct uhc_renesas_ra_endpoint ep[10][16][2];
-	usb_speed_t speed;
 };
 
 struct uhc_renesas_ra_config {
@@ -252,8 +251,8 @@ static int uhc_renesas_ra_schedule_xfer(const struct device *dev, uint8_t dev_ad
 
 	if (USB_EP_GET_IDX(xfer->ep) == 0) {
 		/*
-		 * If there is a control xfer, the driver should maintaince control xfer stage
-		 * update properly to not conrrupt the control transfer seq
+		 * If there is a control xfer, the driver should update control xfer stage
+		 * properly to not corrupt the control transfer seq
 		 */
 		return uhc_renesas_ra_control_xfer(dev, xfer);
 	}
@@ -310,10 +309,36 @@ static bool is_configured_udev(const struct device *dev, uint8_t device_addr)
 	return true;
 }
 
+/*
+ * Find the nearest high-speed ancestor hub in udev's topology and the port on that
+ * hub leading towards udev. The controller performs split transactions against this
+ * hub, which is not necessarily udev's immediate parent when one or more full-speed
+ * hubs sit in between. hub_addr is left at 0 (root port) when udev has no high-speed
+ * hub ancestor.
+ */
+static void get_hs_hub_addr_port(struct usb_device *udev, uint8_t *hub_addr, uint8_t *hub_port)
+{
+	struct usb_device *node = udev;
+
+	*hub_addr = 0;
+	*hub_port = 0;
+
+	while (node->hub != NULL) {
+		if (node->hub->speed == USB_SPEED_SPEED_HS) {
+			*hub_addr = node->hub->addr;
+			*hub_port = node->hub_port;
+			return;
+		}
+		node = node->hub;
+	}
+}
+
 static int uhc_renesas_ra_configure_udev(const struct device *dev, struct usb_device *udev,
 					 uint8_t mxps0)
 {
 	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	uint8_t hub_addr;
+	uint8_t hub_port;
 	usb_speed_t speed;
 	fsp_err_t err;
 	int ret = 0;
@@ -333,12 +358,9 @@ static int uhc_renesas_ra_configure_udev(const struct device *dev, struct usb_de
 		return -ENOTSUP;
 	}
 
-	/*
-	 * TODO: hub_addr/hub_port are hardcoded to 0 (root port) as a temporary
-	 * workaround until struct usb_device gains a hub topology field, which
-	 * split transactions to devices behind a high-speed hub need.
-	 */
-	err = R_USBH_PortOpen(&priv->uhc_ctrl, udev->addr, speed, mxps0, 0, 0);
+	get_hs_hub_addr_port(udev, &hub_addr, &hub_port);
+
+	err = R_USBH_PortOpen(&priv->uhc_ctrl, udev->addr, speed, mxps0, hub_addr, hub_port);
 	if (err != FSP_SUCCESS) {
 		return -EIO;
 	}
@@ -376,6 +398,8 @@ static int uhc_renesas_ra_open_pipe(const struct device *dev, uint8_t dev_addr, 
 static int uhc_renesas_ra_open_dcp(const struct device *dev, struct uhc_transfer *const xfer)
 {
 	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	uint8_t hub_addr;
+	uint8_t hub_port;
 	usb_speed_t speed;
 	fsp_err_t err;
 
@@ -393,12 +417,10 @@ static int uhc_renesas_ra_open_dcp(const struct device *dev, struct uhc_transfer
 		return -ENOTSUP;
 	}
 
-	/*
-	 * TODO: hub_addr/hub_port are hardcoded to 0 (root port) as a temporary
-	 * workaround until struct usb_device gains a hub topology field, which
-	 * split transactions to devices behind a high-speed hub need.
-	 */
-	err = R_USBH_PortOpen(&priv->uhc_ctrl, xfer->udev->addr, speed, xfer->mps, 0, 0);
+	get_hs_hub_addr_port(xfer->udev, &hub_addr, &hub_port);
+
+	err = R_USBH_PortOpen(&priv->uhc_ctrl, xfer->udev->addr, speed, xfer->mps, hub_addr,
+			      hub_port);
 	if (err != FSP_SUCCESS) {
 		return -EIO;
 	}
@@ -494,27 +516,18 @@ static int uhc_renesas_ra_poll_port_speed(const struct device *dev)
 		}
 	}
 
-	uhc_submit_event(dev, UHC_EVT_RESETED, 0);
-
-	if (priv->speed != speed) {
-		uhc_submit_event(dev, UHC_EVT_DEV_REMOVED, 0);
-
-		/* Speed negociation completed. Update device speed */
-		switch (speed) {
-		case USB_SPEED_LS:
-			uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_LS, 0);
-			break;
-		case USB_SPEED_FS:
-			uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_FS, 0);
-			break;
-		case USB_SPEED_HS:
-			uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_HS, 0);
-			break;
-		default:
-			return -EINVAL;
-		}
-
-		priv->speed = speed;
+	switch (speed) {
+	case USB_SPEED_LS:
+		uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_LS, 0);
+		break;
+	case USB_SPEED_FS:
+		uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_FS, 0);
+		break;
+	case USB_SPEED_HS:
+		uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_HS, 0);
+		break;
+	default:
+		return -EINVAL;
 	}
 
 	return 0;
@@ -603,28 +616,67 @@ static int uhc_renesas_ra_dequeue_cancelled(const struct device *dev, uint8_t de
 	return 0;
 }
 
+/*
+ * Nothing queued for a device that is gone completes: the controller withdraws
+ * a pending setup stage on a detach and stops reporting the pipes of a released
+ * device. Hand every transfer back so its owner can release it, which also
+ * keeps it from blocking the pipe for the next device.
+ */
+static int uhc_renesas_ra_release_devices(const struct device *dev)
+{
+	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
+	struct uhc_transfer *xfer, *tmp;
+	fsp_err_t err;
+
+	if (!sys_dlist_is_empty(&priv->dcp.xfers_list)) {
+		(void)R_USBH_XferAbort(&priv->uhc_ctrl, 0, USB_CONTROL_EP_OUT);
+	}
+
+	for (int i = 1; i <= ARRAY_SIZE(priv->usbd_device); i++) {
+		if (!is_configured_udev(dev, i)) {
+			continue;
+		}
+
+		err = R_USBH_DeviceRelease(&priv->uhc_ctrl, i);
+		if (!(err == FSP_SUCCESS || err == FSP_ERR_ABORTED)) {
+			LOG_WRN("Error releasing device: %d", err);
+			return -EIO;
+		}
+	}
+
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&priv->dcp.xfers_list, xfer, tmp, node) {
+		uhc_xfer_return(dev, xfer, -ECONNRESET);
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(priv->pipe); i++) {
+		SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&priv->pipe[i].xfers_list, xfer, tmp, node) {
+			uhc_xfer_return(dev, xfer, -ECONNRESET);
+		}
+	}
+
+	memset(&priv->usbd_device, 0, sizeof(priv->usbd_device));
+	memset(&priv->ep, 0, sizeof(priv->ep));
+
+	return 0;
+}
+
 static void uhc_renesas_ra_device_attach(const struct device *dev, usbh_event_t *event)
 {
 	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
 	fsp_err_t err;
 
-	priv->speed = event->attach.speed;
-
-	switch (event->attach.speed) {
-	case USB_SPEED_LS:
-		uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_LS, 0);
-		break;
-	case USB_SPEED_FS:
-		uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_FS, 0);
-		break;
-	case USB_SPEED_HS:
-		uhc_submit_event(dev, UHC_EVT_DEV_CONNECTED_HS, 0);
-		break;
-	default:
+	if (event->attach.speed == USB_SPEED_INVALID) {
 		LOG_WRN("Spurious attach event");
 		return;
 	}
 
+	/* Drop what was queued for the previous device after it went away */
+	(void)uhc_renesas_ra_release_devices(dev);
+
+	/*
+	 * A high-speed device only switches to high speed during the reset, so
+	 * report the device once the reset has settled its speed.
+	 */
 	err = R_USBH_PortReset(&priv->uhc_ctrl);
 	if (err != FSP_SUCCESS) {
 		return;
@@ -635,23 +687,9 @@ static void uhc_renesas_ra_device_attach(const struct device *dev, usbh_event_t 
 
 static void uhc_renesas_ra_device_detach(const struct device *dev, usbh_event_t *hal_evt)
 {
-	struct uhc_renesas_ra_data *priv = uhc_get_private(dev);
-	fsp_err_t err;
-
-	for (int i = 1; i <= ARRAY_SIZE(priv->usbd_device); i++) {
-		if (!is_configured_udev(dev, i)) {
-			continue;
-		}
-
-		err = R_USBH_DeviceRelease(&priv->uhc_ctrl, i);
-		if (!(err == FSP_SUCCESS || err == FSP_ERR_ABORTED)) {
-			LOG_WRN("Error releasing device: %d", err);
-			return;
-		}
+	if (uhc_renesas_ra_release_devices(dev) != 0) {
+		return;
 	}
-
-	memset(&priv->usbd_device, 0, sizeof(priv->usbd_device));
-	memset(&priv->ep, 0, sizeof(priv->ep));
 
 	uhc_submit_event(dev, UHC_EVT_DEV_REMOVED, 0);
 }
@@ -979,12 +1017,12 @@ static int uhc_ra_driver_preinit(const struct device *dev)
 
 #define UHC_RENESAS_RA_DEVICE_DEFINE(n)                                                            \
 	PINCTRL_DT_DEFINE(DT_INST_PARENT(n));                                                      \
-	K_THREAD_STACK_DEFINE(uhc_renesas_ra_stack_##n, CONFIG_UHC_RENESAS_RA_STACK_SIZE);         \
+	K_KERNEL_STACK_DEFINE(uhc_renesas_ra_stack_##n, CONFIG_UHC_RENESAS_RA_STACK_SIZE);         \
                                                                                                    \
 	static const struct uhc_renesas_ra_config uhc_config_##n = {                               \
 		.pcfg = PINCTRL_DT_DEV_CONFIG_GET(DT_INST_PARENT(n)),                              \
 		.drv_stack = uhc_renesas_ra_stack_##n,                                             \
-		.drv_stack_size = K_THREAD_STACK_SIZEOF(uhc_renesas_ra_stack_##n),                 \
+		.drv_stack_size = K_KERNEL_STACK_SIZEOF(uhc_renesas_ra_stack_##n),                 \
 	};                                                                                         \
                                                                                                    \
 	static struct uhc_renesas_ra_data uhc_priv_data_##n = {                                    \

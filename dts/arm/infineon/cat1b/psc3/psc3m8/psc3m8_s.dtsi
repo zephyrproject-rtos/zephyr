@@ -1,0 +1,398 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <mem.h>
+#include "psc3m8.cm33.dtsi"
+
+/ {
+	soc {
+		dma0: dw@52180000 {
+			compatible = "infineon,dma";
+			reg = <0x52180000 0x10000>;
+			#dma-cells = <1>;
+			dma-channels = <16>;
+			interrupts = <40 4>, /* CH0 */
+				     <41 4>, /* CH1 */
+				     <42 4>, /* CH2 */
+				     <43 4>, /* CH3 */
+				     <44 4>, /* CH4 */
+				     <45 4>, /* CH5 */
+				     <46 4>, /* CH6 */
+				     <47 4>, /* CH7 */
+				     <48 4>, /* CH8 */
+				     <49 4>, /* CH9 */
+				     <50 4>, /* CH10 */
+				     <51 4>, /* CH11 */
+				     <52 4>, /* CH12 */
+				     <53 4>, /* CH13 */
+				     <54 4>, /* CH14 */
+				     <55 4>; /* CH15 */
+			status = "disabled";
+		};
+
+		ipc0: ipc@521d0000 {
+			compatible = "infineon,ipc";
+			reg = <0x521d0000 0x1200>;
+			interrupts = <26 4>;
+			#ipc-config-cells = <2>;
+			status = "disabled";
+		};
+
+		watchdog0: watchdog@5220c000 {
+			compatible = "infineon,watchdog";
+			reg = <0x5220c000 0x10>;
+			interrupts = <30 4>;
+			status = "disabled";
+		};
+
+		cryptolite0: crypto@52230000 {
+			compatible = "infineon,mxcryptolite";
+			reg = <0x52230000 0x10000>;
+
+			mxcryptolite_trng: mxcryptolite_trng {
+				compatible = "infineon,mxcryptolite-trng";
+				status = "disabled";
+			};
+
+			mxcryptolite_crypto: mxcryptolite_crypto {
+				compatible = "infineon,mxcryptolite-crypto";
+				status = "disabled";
+			};
+		};
+
+		pinctrl: pinctrl@52400000 {
+			compatible = "infineon,pinctrl";
+			reg = <0x52400000 0x20000>;
+		};
+
+		gpio_prt0: gpio@52410000 {
+			compatible = "infineon,gpio";
+			reg = <0x52410000 0x80>;
+			interrupts = <10 4>;
+			gpio-controller;
+			ngpios = <2>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt1: gpio@52410080 {
+			compatible = "infineon,gpio";
+			reg = <0x52410080 0x80>;
+			interrupts = <11 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt2: gpio@52410100 {
+			compatible = "infineon,gpio";
+			reg = <0x52410100 0x80>;
+			interrupts = <12 4>;
+			gpio-controller;
+			ngpios = <6>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt3: gpio@52410180 {
+			compatible = "infineon,gpio";
+			reg = <0x52410180 0x80>;
+			interrupts = <13 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt4: gpio@52410200 {
+			compatible = "infineon,gpio";
+			reg = <0x52410200 0x80>;
+			interrupts = <14 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt5: gpio@52410280 {
+			compatible = "infineon,gpio";
+			reg = <0x52410280 0x80>;
+			interrupts = <15 4>;
+			gpio-controller;
+			ngpios = <4>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt6: gpio@52410300 {
+			compatible = "infineon,gpio";
+			reg = <0x52410300 0x80>;
+			interrupts = <16 4>;
+			gpio-controller;
+			ngpios = <6>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt7: gpio@52410380 {
+			compatible = "infineon,gpio";
+			reg = <0x52410380 0x80>;
+			interrupts = <17 4>;
+			gpio-controller;
+			ngpios = <8>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt8: gpio@52410400 {
+			compatible = "infineon,gpio";
+			reg = <0x52410400 0x80>;
+			interrupts = <18 4>;
+			gpio-controller;
+			ngpios = <6>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		gpio_prt9: gpio@52410480 {
+			compatible = "infineon,gpio";
+			reg = <0x52410480 0x80>;
+			interrupts = <19 4>;
+			gpio-controller;
+			ngpios = <4>;
+			#gpio-cells = <2>;
+			status = "disabled";
+		};
+
+		canfd0: canfd@52800000 {
+			compatible = "infineon,canfd-controller";
+			reg = <0x52800000 0x1088>, <0x52810000 0x1000>;
+			ranges;
+			reg-names = "wrapper", "mram";
+			#address-cells = <1>;
+			#size-cells = <1>;
+			status = "disabled";
+
+			can0: can@52800000 {
+				compatible = "infineon,can";
+				reg = <0x52800000 0x200>, <0x52810000 0x800>;
+				reg-names = "m_can", "message_ram";
+				clk-dst = <0x30a>;
+				interrupts = <71 4>, <72 4>;
+				interrupt-names = "int0", "int1";
+				bosch,mram-cfg = <0x0 15 15 8 8 0 8 8>;
+				status = "disabled";
+			};
+
+			can1: can@52800200 {
+				compatible = "infineon,can";
+				reg = <0x52800200 0x200>, <0x52810000 0x1000>;
+				reg-names = "m_can", "message_ram";
+				clk-dst = <0x30b>;
+				interrupts = <73 4>, <74 4>;
+				interrupt-names = "int0", "int1";
+				bosch,mram-cfg = <0x800 15 15 8 8 0 8 8>;
+				status = "disabled";
+			};
+		};
+
+		scb0: scb@52820000 {
+			compatible = "infineon,mxscb-4.4", "infineon,scb";
+			reg = <0x52820000 0xfe0>;
+			interrupts = <23 4>;
+			clk-dst = <0x300>;
+			status = "disabled";
+
+			scb0_uart: uart0 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb0_i2c: i2c0 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb0_spi: spi0 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+		};
+
+		scb1: scb@52840000 {
+			compatible = "infineon,mxscb-4.4", "infineon,scb";
+			reg = <0x52840000 0xfe0>;
+			interrupts = <33 4>;
+			clk-dst = <0x302>;
+			status = "disabled";
+
+			scb1_uart: uart1 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb1_i2c: i2c1 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb1_spi: spi1 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+		};
+
+		scb2: scb@52850000 {
+			compatible = "infineon,mxscb-4.4", "infineon,scb";
+			reg = <0x52850000 0xfe0>;
+			interrupts = <34 4>;
+			clk-dst = <0x304>;
+			status = "disabled";
+
+			scb2_uart: uart2 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb2_i2c: i2c2 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb2_spi: spi2 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+		};
+
+		scb3: scb@52860000 {
+			compatible = "infineon,mxscb-4.4", "infineon,scb";
+			reg = <0x52860000 0xfe0>;
+			interrupts = <35 4>;
+			clk-dst = <0x306>;
+			status = "disabled";
+
+			scb3_uart: uart3 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb3_i2c: i2c3 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb3_spi: spi3 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+		};
+
+		scb4: scb@52870000 {
+			compatible = "infineon,mxscb-4.4", "infineon,scb";
+			reg = <0x52870000 0xfe0>;
+			interrupts = <36 4>;
+			clk-dst = <0x308>;
+			status = "disabled";
+
+			scb4_uart: uart4 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb4_i2c: i2c4 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb4_spi: spi4 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+		};
+
+		scb5: scb@53800000 {
+			compatible = "infineon,mxscb-4.4", "infineon,scb";
+			reg = <0x53800000 0xfe0>;
+			interrupts = <37 4>;
+			clk-dst = <0x500>;
+			status = "disabled";
+
+			scb5_uart: uart5 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb5_i2c: i2c5 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb5_spi: spi5 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+		};
+
+		scb6: scb@53810000 {
+			compatible = "infineon,mxscb-4.4", "infineon,scb";
+			reg = <0x53810000 0xfe0>;
+			interrupts = <38 4>;
+			clk-dst = <0x502>;
+			status = "disabled";
+
+			scb6_uart: uart6 {
+				compatible = "infineon,scb-uart";
+				status = "disabled";
+			};
+
+			scb6_i2c: i2c6 {
+				compatible = "infineon,scb-i2c";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+
+			scb6_spi: spi6 {
+				compatible = "infineon,scb-spi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+			};
+		};
+	};
+
+	sram0: memory@34000000 {
+		compatible = "mmio-sram";
+		reg = <0x34000000 0x20000>;
+	};
+};

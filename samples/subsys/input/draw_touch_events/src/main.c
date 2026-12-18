@@ -25,7 +25,9 @@ LOG_MODULE_REGISTER(sample, LOG_LEVEL_INF);
 #define HEIGHT    (DT_PROP(DT_CHOSEN(zephyr_display), height))
 #define CROSS_DIM (WIDTH / CONFIG_SCREEN_WIDTH_TO_CROSS_DIM)
 
-#define PIXEL_FORMAT (DT_PROP_OR(DT_CHOSEN(zephyr_display), pixel_format, PIXEL_FORMAT_ARGB_8888))
+#define PIXEL_FORMAT                                                                               \
+	COND_CODE_1(DT_NODE_HAS_PROP(DT_CHOSEN(zephyr_display), pixel_format),                     \
+		    (PIX_FMT_DT(DT_CHOSEN(zephyr_display))), (PIXEL_FORMAT_ARGB_8888))
 #define BPP          ((DISPLAY_BITS_PER_PIXEL(PIXEL_FORMAT)) / BITS_PER_BYTE)
 
 #define BUFFER_SIZE  (CROSS_DIM * CROSS_DIM * BPP)
@@ -48,17 +50,32 @@ static struct {
 
 static void touch_event_callback(struct input_event *evt, void *user_data)
 {
-	if (evt->code == INPUT_ABS_X) {
-		touch_point.x = evt->value;
-	}
-	if (evt->code == INPUT_ABS_Y) {
-		touch_point.y = evt->value;
-	}
-	if (evt->code == INPUT_BTN_TOUCH) {
-		touch_point.pressed = evt->value;
-	}
-	if (evt->sync) {
-		k_sem_give(&sync);
+	static bool dirty;
+
+	switch (evt->type) {
+	case INPUT_EV_ABS:
+		if (evt->code == INPUT_ABS_X) {
+			touch_point.x = evt->value;
+			dirty = true;
+		} else if (evt->code == INPUT_ABS_Y) {
+			touch_point.y = evt->value;
+			dirty = true;
+		}
+		break;
+	case INPUT_EV_KEY:
+		if (evt->code == INPUT_BTN_TOUCH) {
+			touch_point.pressed = evt->value;
+			dirty = true;
+		}
+		break;
+	case INPUT_EV_SYN:
+		if (evt->code == INPUT_SYN_REPORT && dirty) {
+			dirty = false;
+			k_sem_give(&sync);
+		}
+		break;
+	default:
+		break;
 	}
 }
 INPUT_CALLBACK_DEFINE(touch_dev, touch_event_callback, NULL);

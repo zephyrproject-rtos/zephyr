@@ -30,8 +30,12 @@ K_HEAP_DEFINE(display_heap, CONFIG_MCUX_LCDIFV2_FB_NUM * CONFIG_MCUX_LCDIFV2_FB_
 /* Layer address shall be 64-byte aligned */
 #define LCDIFV2_FB_ALIGN 64U
 
-static const uint32_t mcux_lcdifv2_supported_fmts =
-	PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_ARGB_8888 | PIXEL_FORMAT_RGB_888;
+static const pixel_format_t mcux_lcdifv2_supported_pixel_formats[] = {
+	PIXEL_FORMAT_RGB_565,
+	PIXEL_FORMAT_ARGB_8888,
+	PIXEL_FORMAT_RGB_888,
+	0,
+};
 
 struct mcux_lcdifv2_config {
 	LCDIFV2_Type *base;
@@ -46,13 +50,26 @@ struct mcux_lcdifv2_data {
 	const uint8_t *active_fb;
 	/* Pointers to driver allocated framebuffers */
 	uint8_t *fb[CONFIG_MCUX_LCDIFV2_FB_NUM];
-	enum display_pixel_format pixel_format;
+	pixel_format_t pixel_format;
 	size_t pixel_bytes;
 	size_t fb_bytes;
 	struct k_sem sem;
 	/* Tracks index of next active driver framebuffer */
 	uint8_t next_idx;
+	/* The next framebuffer contains an unfinished partial update. */
+	bool draw_pending;
 };
+
+static void mcux_lcdifv2_flush_rows(uint8_t *row, size_t row_bytes, size_t pitch_bytes,
+				    uint16_t height)
+{
+#ifdef CONFIG_HAS_MCUX_CACHE
+	if (height > 0U) {
+		DCACHE_CleanByRange((uint32_t)row,
+				    ((size_t)(height - 1U) * pitch_bytes) + row_bytes);
+	}
+#endif
+}
 
 static int mcux_lcdifv2_write(const struct device *dev, const uint16_t x, const uint16_t y,
 			      const struct display_buffer_descriptor *desc, const void *buf)
@@ -62,6 +79,7 @@ static int mcux_lcdifv2_write(const struct device *dev, const uint16_t x, const 
 	int h_idx;
 	const uint8_t *src;
 	uint8_t *dst;
+	uint8_t *row;
 	int ret = 0;
 	bool full_fb = false;
 
@@ -75,13 +93,15 @@ static int mcux_lcdifv2_write(const struct device *dev, const uint16_t x, const 
 		/* We can use the display buffer directly, no need to copy it */
 		LOG_DBG("Setting FB from %p->%p", (void *)dev_data->active_fb, (void *)buf);
 		dev_data->active_fb = buf;
+		dev_data->draw_pending = false;
 		full_fb = true;
 	} else {
 		/* We must use partial framebuffer copy */
 		if (CONFIG_MCUX_LCDIFV2_FB_NUM == 0) {
 			LOG_ERR("Partial display refresh requires driver framebuffers");
 			return -ENOTSUP;
-		} else if (dev_data->active_fb != dev_data->fb[dev_data->next_idx]) {
+		} else if (!dev_data->draw_pending &&
+			   (dev_data->active_fb != dev_data->fb[dev_data->next_idx])) {
 			/*
 			 * We must copy the entire current framebuffer to new
 			 * buffer, since we will change the active buffer
@@ -90,16 +110,30 @@ static int mcux_lcdifv2_write(const struct device *dev, const uint16_t x, const 
 			src = dev_data->active_fb;
 			dst = dev_data->fb[dev_data->next_idx];
 			memcpy(dst, src, dev_data->fb_bytes);
+
+#ifdef CONFIG_HAS_MCUX_CACHE
+			DCACHE_CleanByRange((uint32_t)dst, dev_data->fb_bytes);
+#endif
 		}
 		/* Now, write the display update into active framebuffer */
 		src = buf;
-		dst = dev_data->fb[dev_data->next_idx];
-		dst += dev_data->pixel_bytes * (y * config->display_config.panelWidth + x);
+		row = dev_data->fb[dev_data->next_idx];
+		row += dev_data->pixel_bytes * (y * config->display_config.panelWidth + x);
+		dst = row;
 
 		for (h_idx = 0; h_idx < desc->height; h_idx++) {
 			memcpy(dst, src, dev_data->pixel_bytes * desc->width);
 			src += dev_data->pixel_bytes * desc->pitch;
 			dst += dev_data->pixel_bytes * config->display_config.panelWidth;
+		}
+
+		mcux_lcdifv2_flush_rows(row, dev_data->pixel_bytes * desc->width,
+					dev_data->pixel_bytes * config->display_config.panelWidth,
+					desc->height);
+
+		dev_data->draw_pending = desc->frame_incomplete;
+		if (dev_data->draw_pending) {
+			return 0;
 		}
 
 		LOG_DBG("Setting FB from %p->%p", (void *)dev_data->active_fb,
@@ -109,7 +143,9 @@ static int mcux_lcdifv2_write(const struct device *dev, const uint16_t x, const 
 	}
 
 #ifdef CONFIG_HAS_MCUX_CACHE
-	DCACHE_CleanByRange((uint32_t)dev_data->active_fb, dev_data->fb_bytes);
+	if (full_fb) {
+		DCACHE_CleanByRange((uint32_t)dev_data->active_fb, dev_data->fb_bytes);
+	}
 #endif
 
 	/* Set framebuffer address for the layer */
@@ -155,12 +191,20 @@ static int mcux_lcdifv2_display_blanking_on(const struct device *dev)
 }
 
 static int mcux_lcdifv2_set_pixel_format(const struct device *dev,
-					 const enum display_pixel_format pixel_format)
+					 const pixel_format_t pixel_format)
 {
 	struct mcux_lcdifv2_data *dev_data = dev->data;
 	const struct mcux_lcdifv2_config *config = dev->config;
+	bool supported = false;
 
-	if (!(pixel_format & mcux_lcdifv2_supported_fmts)) {
+	for (int i = 0; mcux_lcdifv2_supported_pixel_formats[i] != 0; i++) {
+		if (mcux_lcdifv2_supported_pixel_formats[i] == pixel_format) {
+			supported = true;
+			break;
+		}
+	}
+
+	if (!supported) {
 		LOG_ERR("Unsupported pixel format");
 		return -ENOTSUP;
 	}
@@ -169,6 +213,7 @@ static int mcux_lcdifv2_set_pixel_format(const struct device *dev,
 	dev_data->pixel_bytes = DISPLAY_BITS_PER_PIXEL(pixel_format) / BITS_PER_BYTE;
 	dev_data->fb_bytes = config->display_config.panelWidth *
 			     config->display_config.panelHeight * dev_data->pixel_bytes;
+	dev_data->draw_pending = false;
 
 	/* Update frame buffer size according to the pixel format change. */
 	for (int i = 0; i < CONFIG_MCUX_LCDIFV2_FB_NUM; i++) {
@@ -218,7 +263,7 @@ static void mcux_lcdifv2_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = config->display_config.panelWidth;
 	capabilities->y_resolution = config->display_config.panelHeight;
-	capabilities->supported_pixel_formats = mcux_lcdifv2_supported_fmts;
+	capabilities->supported_pixel_formats = mcux_lcdifv2_supported_pixel_formats;
 	capabilities->current_pixel_format = ((struct mcux_lcdifv2_data *)dev->data)->pixel_format;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 }
@@ -337,9 +382,9 @@ static DEVICE_API(display, mcux_lcdifv2_api) = {
 	};                                                                                         \
 	static struct mcux_lcdifv2_data mcux_lcdifv2_data_##id = {                                 \
 		.next_idx = 0,                                                                     \
-		.pixel_format = DT_INST_PROP(id, pixel_format),                                    \
+		.pixel_format = PIX_FMT_DT_INST(id),                                               \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(id, &mcux_lcdifv2_init, NULL, &mcux_lcdifv2_data_##id,               \
+	DEVICE_DT_INST_DEFINE(id, mcux_lcdifv2_init, NULL, &mcux_lcdifv2_data_##id,                \
 			      &mcux_lcdifv2_config_##id, POST_KERNEL,                              \
 			      CONFIG_DISPLAY_INIT_PRIORITY, &mcux_lcdifv2_api);                    \
 	static void mcux_lcdifv2_config_func_##id(const struct device *dev)                        \

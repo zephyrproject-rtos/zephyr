@@ -113,6 +113,50 @@ properties:
     type: boolean
     description: Enable QPI, only 4-4-4 is supported
 
+  wrap-mode:
+    type: int
+    default: 1
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      Configure the serial flash controller macro wrap mode.
+      0 bypasses wrap commands to the macro in the original mode.
+      1 handles wrap commands in the original mode.
+      2 bypasses wrap commands to the macro and forces wrap 16*4 commands
+      to be split into two wrap 8*4 commands.
+      3 handles wrap commands and forces wrap 16*4 commands to be split
+      into two wrap 8*4 commands.
+      The default matches the vendor SDK for typical NOR flash. Boards with
+      different macro wrap requirements, including QIO and BL616CL boards,
+      should override this property in DTS.
+      The setting is used only on BL61x, BL808, and BL616CL SoCs; other
+      SoCs ignore it.
+
+  wrap-length:
+    type: int
+    default: 512
+    enum:
+      - 8
+      - 16
+      - 32
+      - 64
+      - 128
+      - 256
+      - 512
+      - 1024
+      - 2048
+      - 4096
+    description: |
+      Configure the serial flash controller macro wrap length in bytes.
+      The default of 512 bytes matches the vendor SDK for typical NOR flash.
+      Boards with different macro wrap requirements should override this
+      property in DTS.
+      It is used only on BL61x, BL808, and BL616CL SoCs; other SoCs
+      ignore it.
+
   sf-pad-is-external:
     type: boolean
     description: |
@@ -126,6 +170,8 @@ properties:
 
   read-dummy-cycles:
     type: int
+    min: 0
+    max: 32
     description: |
       Dummy cycles for automatic read mode.
       They are expressed in bytes of the address: 8 cycles with NIO, DO, QO, 4 with DIO, 2 with QIO.
@@ -143,6 +189,8 @@ properties:
 
   write-dummy-cycles:
     type: int
+    min: 0
+    max: 32
     description: |
       Dummy cycles for automatic write mode.
       They are expressed in bytes of the address: 8 cycles with NIO, DO, QO, 4 with DIO, 2 with QIO.
@@ -159,6 +207,11 @@ properties:
       If using this on internal flash this can be VERY dangerous, devcube / eflash loader is able
       to recover register settings in case of needs.
 
+  initialization-sequence-delays:
+    type: array
+    description: |
+      Delay to apply after each initialization command in microseconds. No delays by default.
+
   enter-qpi-command:
     type: int
     description: Command to enter QPI
@@ -174,12 +227,8 @@ properties:
   read-delay:
     type: int
     default: 1
-    enum:
-      - 0
-      - 1
-      - 2
-      - 3
-      - 4
+    min: 0
+    max: 8
     description: Flash Read delay. The default is appropriate for standard flash speed.
 
   clock-invert:
@@ -189,6 +238,16 @@ properties:
   rx-clock-invert:
     type: boolean
     description: Invert RX Clock Signal.
+
+  manual-read-delay:
+    type: int
+    min: 0
+    max: 8
+    description: Flash Read delay in manual mode. Defaults to read-delay if unset.
+
+  manual-rx-clock-invert:
+    type: boolean
+    description: Inverts rx-clock-invert for manual mode.
 
   quirk-bytes-write:
     type: uint8-array
@@ -201,24 +260,124 @@ properties:
   tune-di:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for data in (0-3). Fine tuning is not usually necessary.
 
   tune-do:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for data out (0-3). Fine tuning is not usually necessary.
 
   tune-cs:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for CS (0-3). Fine tuning is not usually necessary.
 
   tune-clk:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for CLK (0-3). Fine tuning is not usually necessary.
 
   tune-oe:
     type: int
     default: 0
+    min: 0
+    max: 3
     description: Fine tune pad delay for output enable (0-3). Fine tuning is not usually necessary.
+
+  reg-write-enable-index:
+    type: int
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    default: 0
+    description: |
+      Status register command to use when setting the Write Enable (WE) bit.
+
+      Possible values are:
+        - SPI_NOR_CMD_RDSR <0> = Read Status Register 1
+        - SPI_NOR_CMD_RDSR2 <1> = Read Status Register 2
+        - SPI_NOR_CMD_RDSR3 <2> = Read Status Register 3
+        - SPI_NOR_CMD_RDFLSR <3> = Read Flash Status Register (only when discovered via SFDP)
+
+  reg-write-enable-bit:
+    type: int
+    default: 0
+    description: Set the position of the Write Enable (WE) bit in the status register.
+
+  reg-write-enable-read-length:
+    type: int
+    default: 0
+    description: Number of bytes to read when reading the status register back for confirmation.
+
+  reg-quad-enable-index:
+    type: int
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    default: 0
+    description: |
+      Status register command to use when setting the Quad Enable (QE) bit.
+
+      Possible values are the same as reg-write-enable-index.
+
+  reg-quad-enable-bit:
+    type: int
+    default: 0
+    description: Set the position of the Quad Enable (QE) bit in the status register.
+
+  reg-quad-enable-read-length:
+    type: int
+    default: 0
+    description: Number of bytes to read when reading the status register back for confirmation.
+
+  reg-quad-enable-write-length:
+    type: int
+    default: 0
+    description: |
+      Number of bytes to write in the status register  when setting the Quad Enable (QE) bit.
+
+  reg-busy-index:
+    type: int
+    default: 0
+    enum:
+      - 0
+      - 1
+      - 2
+      - 3
+    description: |
+      Status register command to use when setting the Busy bit.
+
+      Possible values are the same as reg-write-enable-index.
+
+  reg-busy-bit:
+    type: int
+    default: 0
+    description: Set the position of the Busy bit in the status register.
+
+  reg-busy-read-length:
+    type: int
+    default: 0
+    description: Number of bytes to read when reading the status register.
+
+  reg-busy-bit-value:
+    type: int
+    default: 0
+    description: |
+      Value of the masked register when the device is ready (NOT busy anymore) to continue.
+
+      If reg-busy-bit = <4>, then reg-busy-bit-value needs to be:
+
+      - 0x10 (1 << 4) if the device has completed the operation when STATUS_REGISTER & BIT(4) == 1
+      - 0x00 (0 << 4) if the device has completed the operation when STATUS_REGISTER & BIT(4) == 0

@@ -459,38 +459,48 @@ static void process_ff_sf(struct isotp_recv_ctx *rctx, struct can_frame *frame)
 	net_buf_add_mem(rctx->buf, &frame->data[index], payload_len - index);
 }
 
-static inline void receive_add_mem(struct isotp_recv_ctx *rctx, uint8_t *data, size_t len)
+static inline int receive_add_mem(struct isotp_recv_ctx *rctx, uint8_t *data, size_t len)
 {
 	size_t tailroom = net_buf_tailroom(rctx->act_frag);
 
 	if (tailroom >= len) {
 		net_buf_add_mem(rctx->act_frag, data, len);
-		return;
+		return 0;
 	}
 
 	/* Use next fragment that is already allocated*/
 	net_buf_add_mem(rctx->act_frag, data, tailroom);
 	rctx->act_frag = rctx->act_frag->frags;
-	if (!rctx->act_frag) {
+	if (rctx->act_frag == NULL || net_buf_tailroom(rctx->act_frag) < (len - tailroom)) {
 		LOG_ERR("No fragment left to append data");
 		receive_report_error(rctx, ISOTP_N_BUFFER_OVERFLW);
-		return;
+		return -ENOBUFS;
 	}
 
 	net_buf_add_mem(rctx->act_frag, data + tailroom, len - tailroom);
+
+	return 0;
 }
 
 static void process_cf(struct isotp_recv_ctx *rctx, struct can_frame *frame)
 {
 	uint32_t *ud_rem_len = (uint32_t *)net_buf_user_data(rctx->buf);
-	int index = 0;
+	uint8_t index = 0U;
 	uint32_t data_len;
 	uint8_t can_dl = can_dlc_to_bytes(frame->dlc);
 
 	if ((rctx->rx_addr.flags & ISOTP_MSG_EXT_ADDR) != 0) {
-		if (frame->data[index++] != rctx->rx_addr.ext_addr) {
+		/* A frame without payload cannot carry the address extension */
+		if (can_dl == 0U || frame->data[index++] != rctx->rx_addr.ext_addr) {
 			return;
 		}
+	}
+
+	/* The frame must at least hold the PCI byte */
+	if (can_dl <= index) {
+		LOG_ERR("CF DL invalid");
+		receive_report_error(rctx, ISOTP_N_ERROR);
+		return;
 	}
 
 	if ((frame->data[index] & ISOTP_PCI_TYPE_MASK) != ISOTP_PCI_TYPE_CF) {
@@ -520,9 +530,10 @@ static void process_cf(struct isotp_recv_ctx *rctx, struct can_frame *frame)
 #endif
 
 	/* First frame defines the RX data length, consecutive frames
-	 * must have the same length (except the last frame)
+	 * must have the same length (except the last frame, which may be shorter)
 	 */
-	if (can_dl != rctx->rx_addr.dl && rctx->length > can_dl - index) {
+	if (can_dl > rctx->rx_addr.dl ||
+	    (can_dl < rctx->rx_addr.dl && rctx->length > (uint32_t)(can_dl - index))) {
 		LOG_ERR("CF DL invalid");
 		receive_report_error(rctx, ISOTP_N_ERROR);
 		return;
@@ -530,7 +541,10 @@ static void process_cf(struct isotp_recv_ctx *rctx, struct can_frame *frame)
 
 	LOG_DBG("Got CF irq. Appending data");
 	data_len = MIN(rctx->length, can_dl - index);
-	receive_add_mem(rctx, &frame->data[index], data_len);
+	if (receive_add_mem(rctx, &frame->data[index], data_len) != 0) {
+		return;
+	}
+
 	rctx->length -= data_len;
 	LOG_DBG("%d bytes remaining", rctx->length);
 
@@ -669,8 +683,6 @@ int isotp_bind(struct isotp_recv_ctx *rctx, const struct device *can_dev,
 
 void isotp_unbind(struct isotp_recv_ctx *rctx)
 {
-	struct net_buf *buf;
-
 	if (rctx->filter_id >= 0 && rctx->can_dev) {
 		can_remove_rx_filter(rctx->can_dev, rctx->filter_id);
 	}
@@ -682,9 +694,7 @@ void isotp_unbind(struct isotp_recv_ctx *rctx)
 
 	rctx->state = ISOTP_RX_STATE_UNBOUND;
 
-	while ((buf = k_fifo_get(&rctx->fifo, K_NO_WAIT))) {
-		net_buf_unref(buf);
-	}
+	net_buf_fifo_purge(&rctx->fifo);
 
 	k_fifo_cancel_wait(&rctx->fifo);
 
@@ -1139,12 +1149,12 @@ static void send_state_machine(struct isotp_send_ctx *sctx)
 
 		if (sctx->has_callback) {
 			sctx->fin_cb.cb(sctx->error_nr, sctx->fin_cb.arg);
+			sctx->state = ISOTP_TX_STATE_RESET;
 			free_send_ctx(&sctx);
 		} else {
 			k_sem_give(&sctx->fin_sem);
 		}
 
-		sctx->state = ISOTP_TX_STATE_RESET;
 		break;
 
 	default:
@@ -1278,6 +1288,7 @@ static int send(struct isotp_send_ctx *sctx, const struct device *can_dev,
 	if (!complete_cb) {
 		k_sem_take(&sctx->fin_sem, K_FOREVER);
 		ret = sctx->error_nr;
+		sctx->state = ISOTP_TX_STATE_RESET;
 		free_send_ctx(&sctx);
 		return ret;
 	}

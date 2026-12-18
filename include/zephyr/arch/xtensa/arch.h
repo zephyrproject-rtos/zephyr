@@ -22,7 +22,7 @@
 #include <zephyr/types.h>
 #include <zephyr/toolchain.h>
 #include <zephyr/arch/common/sys_bitops.h>
-#include <zephyr/arch/common/sys_io.h>
+#include <zephyr/arch/xtensa/sys_io.h>
 #include <zephyr/arch/common/ffs.h>
 #include <zephyr/sw_isr_table.h>
 #include <zephyr/arch/xtensa/syscall.h>
@@ -124,6 +124,14 @@ void xtensa_arch_kernel_oops(int reason_p, void *ssf);
 
 #endif
 
+/**
+ * @brief Raise a fatal exception on behalf of the calling thread.
+ *
+ * User threads may only raise K_ERR_KERNEL_OOPS or K_ERR_STACK_CHK_FAIL;
+ * any other reason is converted to K_ERR_KERNEL_OOPS.
+ *
+ * @param reason Fatal error reason (K_ERR_*).
+ */
 __syscall void xtensa_user_fault(unsigned int reason);
 
 #include <zephyr/syscalls/arch.h>

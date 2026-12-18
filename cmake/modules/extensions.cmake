@@ -1011,8 +1011,8 @@ See :zephyr_file:`tests/application_development/gen_inc_file` for an example of 
 
 #]=======================================================================]
 function(generate_inc_file
-    source_file    # The source file to be converted to hex
-    generated_file # The generated file
+    source_file
+    generated_file
     )
   add_custom_command(
     OUTPUT ${generated_file}
@@ -1027,12 +1027,36 @@ function(generate_inc_file
     )
 endfunction()
 
+#[=======================================================================[.rst:
+.. cmake:signature:: generate_inc_file_for_gen_target(<target> <source_file> <generated_file> <gen_target> ...)
+
+   Generate a file that can be included into the application at build time, and
+   make a target depend on the target that generates it.
+
+   Use this when a target generating ``generated_file`` already exists. To have
+   one created, use :cmake:command:`generate_inc_file_for_target` instead.
+
+   ``target``
+     The target that depends on the generated file
+
+   ``source_file``
+     The source file to be converted to hex
+
+   ``generated_file``
+     The generated file
+
+   ``gen_target``
+     The target that generates ``generated_file``
+
+   ``...``
+     Extra arguments are passed to file2hex.py
+
+#]=======================================================================]
 function(generate_inc_file_for_gen_target
-    target          # The cmake target that depends on the generated file
-    source_file     # The source file to be converted to hex
-    generated_file  # The generated file
-    gen_target      # The generated file target we depend on
-                    # Any additional arguments are passed on to file2hex.py
+    target
+    source_file
+    generated_file
+    gen_target
     )
   generate_inc_file(${source_file} ${generated_file} ${ARGN})
 
@@ -1042,11 +1066,32 @@ function(generate_inc_file_for_gen_target
   add_dependencies(${target} ${gen_target})
 endfunction()
 
+#[=======================================================================[.rst:
+.. cmake:signature:: generate_inc_file_for_target(<target> <source_file> <generated_file> ...)
+
+   Generate a file that can be included into the application at build time, and
+   make a target depend on it.
+
+   A target is created to run the conversion, and ``target`` is made to depend on
+   it, so that ``generated_file`` exists before anything in ``target`` is built.
+
+   ``target``
+     The target that depends on the generated file
+
+   ``source_file``
+     The source file to be converted to hex
+
+   ``generated_file``
+     The generated file
+
+   ``...``
+     Extra arguments are passed to file2hex.py
+
+#]=======================================================================]
 function(generate_inc_file_for_target
-    target          # The cmake target that depends on the generated file
-    source_file     # The source file to be converted to hex
-    generated_file  # The generated file
-                    # Any additional arguments are passed on to file2hex.py
+    target
+    source_file
+    generated_file
     )
   # Ensure 'generated_file' is generated before 'target' by creating a
   # 'custom_target' for it and setting up a dependency between the two
@@ -1055,7 +1100,7 @@ function(generate_inc_file_for_target
   # But first create a unique name for the custom target
   generate_unique_target_name_from_filename(${generated_file} generated_target_name)
 
-  add_custom_target(${generated_target_name} DEPENDS ${generated_file})
+  add_custom_target(${generated_target_name} DEPENDS ${generated_file} SOURCES ${source_file})
   generate_inc_file_for_gen_target(${target} ${source_file} ${generated_file} ${generated_target_name} ${ARGN})
 endfunction()
 
@@ -1907,7 +1952,7 @@ function(zephyr_linker_sources location)
     file(RELATIVE_PATH relpath ${ZEPHYR_BASE}/include ${path})
 
     # Create strings to be written into the file
-    set (include_str "/* Sort key: \"${SORT_KEY}\" */#include \"${relpath}\"")
+    set(include_str "/* Sort key: \"${SORT_KEY}\" */#include <${relpath}>")
 
     # Remove line from other snippet file, if already used
     get_property(old_path GLOBAL PROPERTY "snippet_files_used_${relpath}")
@@ -2068,10 +2113,13 @@ function(zephyr_code_relocate)
   # using set_property(APPEND) to produce a ";"-separated CMake list. This way,
   # each directive can embed multiple CMake lists, representing flags and files,
   # the latter of which can come from generator expressions.
+  # This metadata-only target is never linked. Use a native generator-expression
+  # property without source-file semantics: the File API resolves INTERFACE_SOURCES
+  # as file paths, while custom properties do not recursively evaluate expressions.
   get_property(code_rel_str TARGET code_data_relocation_target
-    PROPERTY INTERFACE_SOURCES)
+    PROPERTY INTERFACE_LINK_OPTIONS)
   set_property(TARGET code_data_relocation_target
-    PROPERTY INTERFACE_SOURCES
+    PROPERTY INTERFACE_LINK_OPTIONS
     "${code_rel_str}\n${CODE_REL_LOCATION}:${flag_list}:${file_list},${CODE_REL_FILTER}")
 endfunction()
 
@@ -7211,8 +7259,11 @@ function(add_llext_target target_name)
       # lld does not group sections by type in -r mode; an explicit grouping
       # script is required to prevent section interleaving that would cause
       # the LLEXT loader to see overlapping file-offset regions.
+      # -fuse-ld=lld and -nostdlib keep the compiler driver from picking
+      # its default linker and adding C library startup files or scripts.
       target_link_options(${llext_lib_target} PRIVATE
         $<TARGET_PROPERTY:linker,partial_linking>
+        -fuse-ld=lld -nostdlib
         -T ${ZEPHYR_BASE}/cmake/linker/llext_relocatable.ld)
     else()
       # GNU ld naturally groups sections by type; no grouping script is needed.
@@ -7231,7 +7282,7 @@ function(add_llext_target target_name)
       ${LLEXT_APPEND_FLAGS}
     )
 
-  elseif(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB)
+  elseif(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB AND NOT CONFIG_ARCH_HAS_LLEXT_ET_DYN)
 
     # Create a shared library
     add_library(${llext_lib_target} EXCLUDE_FROM_ALL SHARED ${source_files})
@@ -7244,6 +7295,36 @@ function(add_llext_target target_name)
     target_link_options(${llext_lib_target} PRIVATE
       ${LLEXT_APPEND_FLAGS}
     )
+
+  elseif(CONFIG_LLEXT_TYPE_ELF_SHAREDLIB)
+
+    add_executable(${llext_lib_target} EXCLUDE_FROM_ALL ${source_files})
+    target_link_options(${llext_lib_target} PRIVATE
+      -shared
+      -nostdlib
+      -nodefaultlibs
+      -nostartfiles
+      ${LLEXT_SHAREDLIB_LINK_FLAGS}
+      ${LLEXT_APPEND_FLAGS}
+      $<TARGET_PROPERTY:linker,llext_shared_linker>
+      $<TARGET_PROPERTY:linker,llext_shared_undefined>
+      # Separate pages for W^X, norelro keeps the GOT and .data contiguous
+      $<TARGET_PROPERTY:linker,llext_shared_layout>
+    )
+    get_target_property(llext_shared_supported linker llext_shared_supported)
+    # Kconfig cannot see linker properties, so catch a mismatch here.
+    # TODO: expose linker capabilities to Kconfig.
+    if(NOT llext_shared_supported)
+      message(FATAL_ERROR
+        "CONFIG_LLEXT_TYPE_ELF_SHAREDLIB is enabled, but linker '${LINKER}' "
+        "does not set llext_shared_supported"
+      )
+    endif()
+    set_target_properties(${llext_lib_target} PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/llext
+      SUFFIX ".so"
+    )
+    set(llext_lib_output $<TARGET_FILE:${llext_lib_target}>)
 
   endif()
 
@@ -7286,7 +7367,8 @@ function(add_llext_target target_name)
   add_custom_command(
     OUTPUT ${llext_pkg_input}
     COMMAND "$<IF:${has_post_build_cmds},${noop_cmd},${copy_cmd}>"
-    DEPENDS ${llext_proc_target}
+    # A phony dependency is order-only and would leave the packaged ELF stale.
+    DEPENDS ${llext_proc_target} ${llext_lib_output}
     COMMAND_EXPAND_LISTS
   )
 

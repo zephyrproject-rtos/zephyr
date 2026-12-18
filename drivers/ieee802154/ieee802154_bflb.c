@@ -583,6 +583,9 @@ static int bflb_ieee802154_ed_scan(const struct device *dev, uint16_t duration,
 static void bflb_ieee802154_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_ieee802154_data *data = dev->data;
 
 	data->iface = iface;
@@ -596,7 +599,7 @@ static void bflb_ieee802154_iface_init(struct net_if *iface)
 	ieee802154_init(iface);
 }
 
-static const struct ieee802154_radio_api bflb_ieee802154_radio_api = {
+static DEVICE_API(ieee802154_radio, bflb_ieee802154_radio_api) = {
 	.iface_api.init = bflb_ieee802154_iface_init,
 	.get_capabilities = bflb_ieee802154_get_capabilities,
 	.cca = bflb_ieee802154_cca,
@@ -614,6 +617,8 @@ static const struct ieee802154_radio_api bflb_ieee802154_radio_api = {
 
 static int bflb_ieee802154_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct bflb_ieee802154_data *data = dev->data;
 #if defined(CONFIG_SOC_SERIES_BL61X)
 	uint32_t cgen2;

@@ -200,18 +200,6 @@ static inline uint32_t calc_packet_count(const uint32_t size, const uint16_t mps
 	}
 }
 
-static inline uint8_t calc_next_pid(const uint8_t pid, const uint32_t pkt_cnt)
-{
-	/* If amount of packets are even - do not toggle */
-	if ((pkt_cnt & BIT(0)) == 0) {
-		return pid;
-	}
-
-	return (pid == USB_DWC2_HCTSIZ_PID_DATA0) ?
-		USB_DWC2_HCTSIZ_PID_DATA1 :
-		USB_DWC2_HCTSIZ_PID_DATA0;
-}
-
 static inline bool periodic_frame_overrun(uint16_t current_frame, uint16_t scheduled_frame)
 {
 	uint16_t delta;
@@ -759,7 +747,7 @@ static int port_resume(const struct device *const dev)
 		/* PRTSUSP is W1S, do not set Suspend */
 		hprt &= ~USB_DWC2_HPRT_PRTSUSP;
 	} else {
-		/* Resume suceeded */
+		/* Resume succeeded */
 		ret = 0;
 	}
 
@@ -1242,6 +1230,9 @@ static int ch_claim(const struct device *const dev,
 	LOG_DBG("Claimed channel%d for ep 0x%02x, xfer=%p, channel=%p",
 		ch->index, xfer->ep, (void *)xfer, (void *)ch);
 
+	ch->error_count = 0U;
+	ch->hcint_cplt_pending = 0U;
+
 	/* Save channel characteristics of the underlying channel */
 	ch->xfer = xfer;
 	ch->data = ch_data_get(priv, xfer->udev, xfer->ep);
@@ -1312,13 +1303,13 @@ static void ch_complete_data(const struct device *dev, struct uhc_dwc2_channel *
 {
 	struct uhc_transfer *const xfer = ch->xfer;
 	uint32_t actual_len = ch->length;
-	uint32_t pkt_cnt;
 	uint32_t hctsiz;
 	uint32_t remaining;
 
+	hctsiz = sys_read32((mem_addr_t)&ch->regs->hctsiz);
+
 	/* Add net buffer after IN stage */
 	if (USB_EP_DIR_IS_IN(xfer->ep)) {
-		hctsiz = sys_read32((mem_addr_t)&ch->regs->hctsiz);
 		remaining = usb_dwc2_get_hctsiz_xfersize(hctsiz);
 
 		/* Device may send a short packet, use the actual length */
@@ -1327,9 +1318,8 @@ static void ch_complete_data(const struct device *dev, struct uhc_dwc2_channel *
 		net_buf_add(xfer->buf, actual_len);
 	}
 
-	/* Precalculate next pid based on the packets actually transferred */
-	pkt_cnt = calc_packet_count(actual_len, xfer->mps);
-	ch->data->next_pid = calc_next_pid(ch->data->next_pid, pkt_cnt);
+	/* The core updates the PID in HCTSIZ for every packet, ZLPs included */
+	ch->data->next_pid = usb_dwc2_get_hctsiz_pid(hctsiz);
 
 	LOG_DBG("Data on channel%u, prog=%u, act=%u, len=%u, mps=%u, next_pid=%u",
 		ch->index, ch->length, actual_len, xfer->buf->len,
@@ -1696,6 +1686,29 @@ static inline void submit_new_device(const struct device *dev)
 	priv->has_device = true;
 }
 
+/*
+ * Give back the channels of a device that is gone. Its transfers are not
+ * returned: the host stack frees them along with the device.
+ */
+static void ch_release_all(const struct device *dev)
+{
+	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
+
+	for (uint8_t idx = 0; idx < priv->numhstchnl; idx++) {
+		struct uhc_dwc2_channel *const ch = &priv->ch[idx];
+
+		if (ch->xfer == NULL) {
+			continue;
+		}
+
+		LOG_DBG("Channel%u still held by the removed device", ch->index);
+		(void)atomic_set(&ch->events, 0);
+		ch->hcint_cplt_pending = 0U;
+		ch->error_count = 0U;
+		ch_release(dev, ch);
+	}
+}
+
 static inline void submit_dev_gone(const struct device *dev)
 {
 	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
@@ -1726,7 +1739,7 @@ static int validate_control_xfer(const struct uhc_transfer *xfer)
 		return -EINVAL;
 	}
 
-	/* For DMA, ponter should be DMA aligned */
+	/* For DMA, pointer should be DMA aligned */
 	if (!IS_ALIGNED(xfer->setup_pkt, 4)) {
 		LOG_ERR("Setup packet address %p is not 4-byte aligned",
 			xfer->setup_pkt);
@@ -2020,24 +2033,28 @@ static void port_handle_events(const struct device *dev, uint32_t event_mask)
 	}
 
 	if (event_mask & BIT(UHC_DWC2_EVENT_PORT_DISCONNECTION)) {
-		/* Port disconnected */
-		/* Debounce port disconnection */
+		/*
+		 * The core disables the port on a disconnect, so tear down even
+		 * if the line reads connected again after the debounce.
+		 */
 		if (port_debounce(dev, UHC_DWC2_EVENT_PORT_DISCONNECTION)) {
 			LOG_DBG("Port disconnected");
-			/* Notify upper layer */
-			submit_dev_gone(dev);
-			/* Reset the controller to handle new connection */
-			soft_reset(dev);
-			/* Prepare for device connection */
-			port_enable(dev);
 		} else {
-			/* TODO: Implement handling */
-			LOG_ERR("Port changed during debouncing disconnect");
+			LOG_WRN("Port reconnected during disconnect debounce");
 		}
+
+		ch_release_all(dev);
+		/* Notify upper layer */
+		submit_dev_gone(dev);
+		/* Reset the controller to handle new connection */
+		soft_reset(dev);
+		/* Prepare for device connection */
+		port_enable(dev);
 	}
 
 	if (event_mask & BIT(UHC_DWC2_EVENT_PORT_ERROR)) {
 		LOG_DBG("Port error");
+		ch_release_all(dev);
 		/* Notify upper layer */
 		submit_dev_gone(dev);
 		/* TODO: recover from the error */
@@ -2375,8 +2392,6 @@ static int uhc_dwc2_bus_resume(const struct device *const dev)
 
 static int uhc_dwc2_enqueue(const struct device *const dev, struct uhc_transfer *const xfer)
 {
-	uhc_lock_internal(dev, K_FOREVER);
-
 	(void)uhc_xfer_append(dev, xfer);
 
 	/*
@@ -2384,8 +2399,6 @@ static int uhc_dwc2_enqueue(const struct device *const dev, struct uhc_transfer 
 	 * in the list and is started later from the completion path.
 	 */
 	submit_pending(dev);
-
-	uhc_unlock_internal(dev);
 
 	return 0;
 }
@@ -2395,8 +2408,6 @@ static int uhc_dwc2_dequeue(const struct device *const dev, struct uhc_transfer 
 	struct uhc_dwc2_data *const priv = uhc_get_private(dev);
 	struct uhc_data *const data = dev->data;
 	struct uhc_transfer *tmp;
-
-	uhc_lock_internal(dev, K_FOREVER);
 
 	/*
 	 * Mark the queued transfer as cancelled. The dequeue process itself
@@ -2409,8 +2420,6 @@ static int uhc_dwc2_dequeue(const struct device *const dev, struct uhc_transfer 
 			break;
 		}
 	}
-
-	uhc_unlock_internal(dev);
 
 	return 0;
 }
@@ -2633,7 +2642,7 @@ static DEVICE_API(uhc, uhc_dwc2_api) = {
 /* Multi-instance device definition for DWC2 host controller */
 #define UHC_DWC2_DEVICE_DEFINE(n)						\
 										\
-	K_THREAD_STACK_DEFINE(uhc_dwc2_stack_##n,				\
+	K_KERNEL_STACK_DEFINE(uhc_dwc2_stack_##n,				\
 		CONFIG_UHC_DWC2_STACK_SIZE);					\
 										\
 	UHC_DWC2_IRQ_DT_INST_DEFINE(n)						\
@@ -2657,7 +2666,7 @@ static DEVICE_API(uhc, uhc_dwc2_api) = {
 		.quirk_data = UHC_DWC2_VENDOR_QUIRK_DATA_GET(n),		\
 		.quirk_config = UHC_DWC2_VENDOR_QUIRK_CONFIG_GET(n),		\
 		.stack = uhc_dwc2_stack_##n,					\
-		.stack_size = K_THREAD_STACK_SIZEOF(uhc_dwc2_stack_##n),	\
+		.stack_size = K_KERNEL_STACK_SIZEOF(uhc_dwc2_stack_##n),	\
 		.irq_enable_func = uhc_dwc2_irq_enable_func_##n,		\
 		.irq_disable_func = uhc_dwc2_irq_disable_func_##n,		\
 	};									\

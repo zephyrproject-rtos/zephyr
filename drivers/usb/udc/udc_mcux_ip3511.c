@@ -542,7 +542,15 @@ static int udc_mcux_ep_enqueue(const struct device *dev,
 		return 0;
 	}
 
-	return udc_mcux_ep_try_feed(dev, cfg);
+	/*
+	 * The buf is queued, so the buf belongs to the driver from
+	 * here on and must not be handed back to the caller.
+	 */
+	if (udc_mcux_ep_try_feed(dev, cfg) != 0) {
+		LOG_DBG("ep 0x%02x not fed", cfg->addr);
+	}
+
+	return 0;
 }
 
 static int udc_mcux_ep_dequeue(const struct device *dev,
@@ -604,7 +612,11 @@ static int udc_mcux_ep_clear_halt(const struct device *dev,
 {
 	(void)udc_mcux_control(dev, kUSB_DeviceControlEndpointUnstall, &cfg->addr);
 	/* transfer is enqueued after stalled */
-	return udc_mcux_ep_try_feed(dev, cfg);
+	if (udc_mcux_ep_try_feed(dev, cfg) != 0) {
+		LOG_DBG("ep 0x%02x not fed", cfg->addr);
+	}
+
+	return 0;
 }
 
 static int udc_mcux_ep_enable(const struct device *dev,
@@ -930,7 +942,7 @@ static usb_phy_config_struct_t phy_config_##n = {					\
 											\
 	PINCTRL_DT_INST_DEFINE(n);							\
 											\
-	K_THREAD_STACK_DEFINE(udc_mcux_stack_##n,					\
+	K_KERNEL_STACK_DEFINE(udc_mcux_stack_##n,					\
 			      CONFIG_UDC_NXP_IP3511_THREAD_STACK_SIZE);			\
 											\
 	static void udc_mcux_thread_##n(void *dev, void *arg1, void *arg2)		\
@@ -943,14 +955,14 @@ static usb_phy_config_struct_t phy_config_##n = {					\
 		struct udc_mcux_data *priv = udc_get_private(dev);			\
 											\
 		k_thread_create(&priv->thread_data, udc_mcux_stack_##n,			\
-				K_THREAD_STACK_SIZEOF(udc_mcux_stack_##n),		\
+				K_KERNEL_STACK_SIZEOF(udc_mcux_stack_##n),		\
 				udc_mcux_thread_##n, (void *)dev, NULL, NULL,		\
 				K_PRIO_COOP(CONFIG_UDC_NXP_IP3511_THREAD_PRIORITY),	\
 				K_ESSENTIAL, K_NO_WAIT);				\
 		k_thread_name_set(&priv->thread_data, dev->name);			\
 	}										\
 											\
-	static struct udc_mcux_config priv_config_##n = {				\
+	static const struct udc_mcux_config priv_config_##n = {				\
 		.base = DT_INST_REG_ADDR(n),						\
 		.irq_enable_func = udc_irq_enable_func##n,				\
 		.irq_disable_func = udc_irq_disable_func##n,				\

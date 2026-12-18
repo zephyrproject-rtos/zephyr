@@ -13,8 +13,8 @@
 #include <zephyr/dt-bindings/memory-controller/stm32-fmc-nor-psram.h>
 
 / {
-	model = "Armfly STM32H743XIH6 board";
 	compatible = "armfly,stm32h743xih6";
+	model = "Armfly STM32H743XIH6 board";
 
 	chosen {
 		zephyr,console = &usart1;
@@ -25,30 +25,6 @@
 		zephyr,itcm = &itcm;
 		zephyr,display = &ltdc;
 		zephyr,touch = &gt911;
-	};
-
-	sdram1: sdram@c0000000 {
-		compatible = "zephyr,memory-region", "mmio-sram";
-		device_type = "memory";
-		reg = <0xc0000000 DT_SIZE_M(32)>;
-		zephyr,memory-region = "SDRAM1";
-	};
-
-	fmc_extio: memory@60000000 {
-		compatible = "zephyr,memory-region";
-		reg = <0x60000000 DT_SIZE_K(64)>;
-		zephyr,memory-region = "FMC_EXTIO";
-		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_IO)>;
-	};
-
-	latch_gpio: gpio@60001000 {
-		compatible = "gpio-mmio-latch";
-		reg = <0x60001000 0x4>;
-		gpio-controller;
-		#gpio-cells = <2>;
-		ngpios = <32>;
-		initial-output = <0x00000f14>;
-		status = "disabled";
 	};
 
 	leds: leds {
@@ -132,6 +108,7 @@
 		sw7 = &joy_left;
 		backlight-pwm = &lcd_bl_pwm;
 		eeprom-0 = &eeprom0;
+		ext-nor0 = &ext_flash_ctrl;
 	};
 
 	backlight_pwm: backlight {
@@ -141,6 +118,30 @@
 			pwms = <&tim1_pwm 1 PWM_USEC(50) PWM_POLARITY_NORMAL>;
 			label = "lcd_backlight_pwm";
 		};
+	};
+
+	fmc_extio: memory@60000000 {
+		compatible = "zephyr,memory-region";
+		reg = <0x60000000 DT_SIZE_K(64)>;
+		zephyr,memory-region = "FMC_EXTIO";
+		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_IO)>;
+	};
+
+	latch_gpio: gpio@60001000 {
+		compatible = "gpio-mmio-latch";
+		reg = <0x60001000 0x4>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <32>;
+		initial-output = <0x00000f14>;
+		status = "disabled";
+	};
+
+	sdram1: sdram@c0000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0xc0000000 DT_SIZE_M(32)>;
+		device_type = "memory";
+		zephyr,memory-region = "SDRAM1";
 	};
 };
 
@@ -218,38 +219,15 @@
 &i2c1 {
 	pinctrl-0 = <&i2c1_scl_pb6 &i2c1_sda_pb9>;
 	pinctrl-names = "default";
-	status = "okay";
 	clock-frequency = <I2C_BITRATE_FAST>;
-
-	gt911: gt911@5d {
-		compatible = "goodix,gt911";
-		reg = <0x5d>;
-		irq-gpios = <&gpioh 7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
-		alt-addr = <0x14>;
-	};
-
-	mpu6050: mpu6050@68 {
-		compatible = "invensense,mpu6050";
-		reg = <0x68>;
-		status = "okay";
-		accel-fs = <2>;
-		gyro-fs = <250>;
-		smplrt-div = <249>;
-	};
+	status = "okay";
 
 	bh1750: bh1750@23 {
 		compatible = "rohm,bh1750";
 		reg = <0x23>;
-		status = "okay";
 		resolution = <1>;
 		mtreg = <69>;
-	};
-
-	bmp180: bmp180@77 {
-		compatible = "bosch,bmp180";
-		reg = <0x77>;
 		status = "okay";
-		osr-press = <3>;
 	};
 
 	eeprom0: eeprom@50 {
@@ -261,26 +239,64 @@
 		timeout = <5>;
 		status = "okay";
 	};
+
+	gt911: gt911@5d {
+		compatible = "goodix,gt911";
+		reg = <0x5d>;
+		irq-gpios = <&gpioh 7 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		alt-addr = <0x14>;
+	};
+
+	mpu6050: mpu6050@68 {
+		compatible = "invensense,mpu6050";
+		reg = <0x68>;
+		accel-fs = <2>;
+		gyro-fs = <250>;
+		smplrt-div = <249>;
+		status = "okay";
+	};
+
+	bmp180: bmp180@77 {
+		compatible = "bosch,bmp180";
+		reg = <0x77>;
+		osr-press = <3>;
+		status = "okay";
+	};
 };
 
 &quadspi {
+	compatible = "st,stm32-qspi-controller";
+	clock-names = "qspix";
+	clock-frequency = <DT_FREQ_M(50)>;
+	op-mode = "MSPI_OP_MODE_CONTROLLER";
 	pinctrl-names = "default";
 	pinctrl-0 = <&quadspi_clk_pf10 &quadspi_bk1_ncs_pg6
 		     &quadspi_bk1_io0_pf8 &quadspi_bk1_io1_pf9
 		     &quadspi_bk1_io2_pf7 &quadspi_bk1_io3_pf6>;
-
-	flash-id = <1>;
+	st,cs-high-time = <5>; /* >= 50 ns */
+	st,ssht-enable;
 	status = "okay";
 
-	w25q256_qspi: qspi-nor-flash@0 {
-		compatible = "st,stm32-qspi-nor";
+	ext_flash_ctrl: nor-flash-controller@0 {
+		compatible = "jedec,nor";
 		reg = <0>;
 		size = <DT_SIZE_M(256)>; /* 256 Mbits */
-		qspi-max-frequency = <100000000>;
-		cs-high-time = <1>;
+		jedec-id = [ef 40 19]; /* W25Q256JV */
+		sfdp-bfp = [e5 20 fb ff ff ff ff 0f
+			    44 eb 08 6b 08 3b 42 bb
+			    fe ff ff ff ff ff 00 00
+			    ff ff 40 eb 0c 20 0f 52
+			    10 d8 00 00 36 02 a6 00
+			    82 ea 14 d3 e9 63 76 33
+			    7a 75 7a 75 f7 a2 d5 5c
+			    19 f7 4d ff e9 70 f9 a5];
+		sfdp-ff84 = [ff 0a 00 fe 21 ff dc ff];
+		mspi-max-frequency = <DT_FREQ_M(50)>;
+		mspi-io-mode = "MSPI_IO_MODE_QUAD_1_1_4";
+		mspi-data-rate = "MSPI_DATA_RATE_SINGLE";
+		mspi-hardware-ce-num = <0>;
+		use-4byte-addressing;
 		status = "okay";
-		spi-bus-width = <4>;
-		writeoc = "PP_1_1_4";
 	};
 };
 
@@ -295,11 +311,11 @@
 		reg = <0>;
 		spi-max-frequency = <40000000>;
 		size = <DT_SIZE_M(64)>; /* 64 Mbits */
-		status = "okay";
 		jedec-id = [ef 40 17];
 		has-dpd;
 		t-enter-dpd = <3500>;
 		t-exit-dpd = <3500>;
+		status = "okay";
 
 		partitions {
 			compatible = "fixed-partitions";
@@ -307,15 +323,14 @@
 			#size-cells = <1>;
 
 			storage_partition: partition@0 {
-				label = "storage";
 				reg = <0x00000000 DT_SIZE_M(8)>;
+				label = "storage";
 			};
 		};
 	};
 };
 
 &sdmmc1 {
-	status = "okay";
 	pinctrl-0 = <&sdmmc1_d0_pc8
 		     &sdmmc1_d1_pc9
 		     &sdmmc1_d2_pc10
@@ -327,10 +342,10 @@
 	disk-name = "SD";
 	clocks = <&rcc STM32_CLOCK(AHB3, 16)>,
 		 <&rcc STM32_SRC_PLL2_R SDMMC_SEL(1)>;
+	status = "okay";
 };
 
 &fmc {
-	status = "okay";
 
 	pinctrl-0 = <&fmc_nbl0_pe0 &fmc_nbl1_pe1
 		     &fmc_nbl2_pi4 &fmc_nbl3_pi5
@@ -353,13 +368,14 @@
 		     &fmc_d24_pi0 &fmc_d25_pi1 &fmc_d26_pi2 &fmc_d27_pi3
 		     &fmc_d28_pi6 &fmc_d29_pi7 &fmc_d30_pi9 &fmc_d31_pi10>;
 	pinctrl-names = "default";
+	status = "okay";
 
 	sdram {
-		status = "okay";
 		power-up-delay = <100>;
 		num-auto-refresh = <8>;
 		mode-register = <0x230>;
 		refresh-rate = <1543>;
+		status = "okay";
 
 		bank@0 {
 			reg = <0>;
@@ -378,10 +394,10 @@
 	};
 
 	fmc_norsram: sram {
-		status = "okay";
 		compatible = "st,stm32-fmc-nor-psram";
 		#address-cells = <1>;
 		#size-cells = <0>;
+		status = "okay";
 
 		sram1@0 {
 			reg = <STM32_FMC_NORSRAM_BANK1>;
@@ -418,11 +434,15 @@
 	clocks = <&rcc STM32_CLOCK(APB3, 3)>,
 		 <&rcc STM32_SRC_PLL3_R NO_SEL>;
 	ext-sdram = <&sdram1>;
-	status = "okay";
 
 	width = <800>;
 	height = <480>;
-	pixel-format = <PANEL_PIXEL_FORMAT_RGB_888>;
+	pixel-format = "bgr24";
+
+	def-back-color-red = <0x00>;
+	def-back-color-green = <0x00>;
+	def-back-color-blue = <0x00>;
+	status = "okay";
 
 	display-timings {
 		compatible = "zephyr,panel-timing";
@@ -440,10 +460,6 @@
 		vback-porch = <10>;
 		vfront-porch = <10>;
 	};
-
-	def-back-color-red = <0x00>;
-	def-back-color-green = <0x00>;
-	def-back-color-blue = <0x00>;
 };
 
 &timers1 {
@@ -451,14 +467,13 @@
 
 	tim1_pwm: pwm {
 		compatible = "st,stm32-pwm";
-		status = "okay";
 		pinctrl-0 = <&tim1_ch1_pa8>;
 		pinctrl-names = "default";
+		status = "okay";
 	};
 };
 
 &mac {
-	status = "okay";
 	phy-connection-type = "rmii";
 	phy-handle = <&eth_phy>;
 	pinctrl-names = "default";
@@ -468,13 +483,14 @@
 		     &eth_crs_dv_pa7
 		     &eth_tx_en_pg11
 		     &eth_txd0_pg13
-		     &eth_txd1_pb13>;
+		     &eth_txd1_pb13
+		     &eth_mdio_pa2
+		     &eth_mdc_pc1>;
+	status = "okay";
 };
 
 &mdio {
 	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&eth_mdio_pa2 &eth_mdc_pc1>;
 
 	eth_phy: ethernet-phy@1 {
 		compatible = "ethernet-phy";

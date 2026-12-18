@@ -17,6 +17,7 @@ LOG_MODULE_REGISTER(LOG_DOMAIN);
 #include <zephyr/devicetree.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
+#include <zephyr/sys/sys_io.h>
 
 #include <zephyr/drivers/dai.h>
 #include <zephyr/irq.h>
@@ -29,10 +30,6 @@ static const uint32_t dmic_base[4] = {PDM0, PDM1, PDM2, PDM3};
 
 /* global data shared between all dmic instances */
 struct dai_dmic_global_shared dai_dmic_global;
-
-/* Helper macro to read 64-bit data using two 32-bit data read */
-#define sys_read64(addr)    (((uint64_t)(sys_read32(addr + 4)) << 32) | \
-			     sys_read32(addr))
 
 int dai_dmic_set_config_nhlt(struct dai_intel_dmic *dmic, const void *spec_config);
 
@@ -344,17 +341,13 @@ static void dai_dmic_probe(struct dai_intel_dmic *dmic)
 
 static int dai_dmic_remove(struct dai_intel_dmic *dmic)
 {
-	uint32_t active_fifos_mask = dai_dmic_global.active_fifos_mask;
-	uint32_t pause_mask = dai_dmic_global.pause_mask;
+	LOG_INF("dmic_remove(), probed_count = %ld",
+		atomic_get(&dai_dmic_global.probed_count));
 
-	LOG_INF("dmic_remove(), dmic_active_fifos_mask = 0x%x, dmic_pause_mask = 0x%x",
-		active_fifos_mask, pause_mask);
-
-	/* The next end tasks must be passed if another DAI FIFO still runs.
-	 * Note: dai_put() function that calls remove() applies the spinlock
-	 * so it is not needed here to protect access to mask bits.
+	/* The next end tasks must be passed if another DMIC DAI is still probed,
+	 * since the DMIC block is shared.
 	 */
-	if (active_fifos_mask || pause_mask) {
+	if (atomic_get(&dai_dmic_global.probed_count)) {
 		return 0;
 	}
 
@@ -813,6 +806,7 @@ static void dai_dmic_probe_wrapper(const struct device *dev)
 
 	if (dmic->sref == 0) {
 		dai_dmic_probe(dmic);
+		atomic_inc(&dai_dmic_global.probed_count);
 	}
 
 	dmic->sref++;
@@ -829,6 +823,7 @@ static int dai_dmic_remove_wrapper(const struct device *dev)
 	key = k_spin_lock(&dmic->lock);
 
 	if (--dmic->sref == 0) {
+		atomic_dec(&dai_dmic_global.probed_count);
 		ret = dai_dmic_remove(dmic);
 	}
 

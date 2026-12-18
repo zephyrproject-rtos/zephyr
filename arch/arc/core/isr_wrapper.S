@@ -248,13 +248,14 @@ rirq_path:
 .macro exit_tickless_idle
 #if defined(CONFIG_PM)
 	clri r0 /* do not interrupt exiting tickless idle operations */
-	MOVR r1, _kernel
+	MOVR r1, _kernel + _kernel_offset_to_idle
+	ld r3, [r1] /* 32-bit idle duration */
 	breq r3, 0, _skip_pm_save_idle_exit
 
-	st 0, [r1, _kernel_offset_to_idle] /* zero idle duration */
-	PUSHR blink
+	st 0, [r1] /* zero idle duration */
+	PUSHR r0
 	jl pm_system_resume
-	POPR blink
+	POPR r0
 
 _skip_pm_save_idle_exit:
 	seti r0

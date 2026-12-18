@@ -378,6 +378,22 @@ static enum net_verdict net_gptp_recv(struct net_if *iface, uint16_t ptype,
 		return NET_DROP;
 	}
 
+	/* An event message is only usable with its receive timestamp; the
+	 * driver leaves it unset when the hardware stamp could not be read.
+	 */
+	if (GPTP_IS_EVENT_MSG(hdr->message_type) &&
+	    !net_pkt_is_rx_timestamping(pkt)) {
+		int port = gptp_get_port_number(iface);
+
+		NET_DBG("No RX timestamp for event message %d", hdr->message_type);
+
+		if (port != -ENODEV) {
+			GPTP_STATS_INC(port, rx_ptp_packet_discard_count);
+		}
+
+		return NET_DROP;
+	}
+
 	/* Handle critical messages. */
 	if (!gptp_handle_critical_msg(iface, pkt)) {
 		k_fifo_put(&gptp_rx_queue, pkt);
@@ -587,6 +603,13 @@ static void gptp_state_machine(void)
 			}
 		} else {
 			GPTP_GLOBAL_DS()->selected_role[port] = GPTP_PORT_DISABLED;
+
+			/* Let the announce state machines see the port as
+			 * disabled, so that they drop what they hold and the
+			 * port role is selected again when the interface
+			 * returns.
+			 */
+			gptp_mi_port_bmca_state_machines(port);
 		}
 
 		port_ds->prev_ptt_port_enabled = port_ds->ptt_port_enabled;
@@ -985,6 +1008,9 @@ void net_gptp_init(void)
 #if defined(CONFIG_NET_GPTP_USE_DEFAULT_CLOCK_UPDATE)
 	precision_pi_init(&gptp_clock.pi, (double)CONFIG_PRECISION_TIMING_PI_KP / 1000.0,
 			  (double)CONFIG_PRECISION_TIMING_PI_KI / 1000.0);
+	precision_pi_set_limits(&gptp_clock.pi,
+				(double)CONFIG_PRECISION_TIMING_PI_INTEGRAL_LIMIT_PPM * 1000.0,
+				(double)CONFIG_PRECISION_TIMING_PI_OUTPUT_LIMIT_PPM * 1000.0);
 #endif
 
 	init_ports();

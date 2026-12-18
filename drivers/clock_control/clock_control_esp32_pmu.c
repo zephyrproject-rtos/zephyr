@@ -8,7 +8,7 @@
 /*
  * Clock implementation for SoCs whose slow and CPU clocks are managed
  * through the PMU and LP_CLKRST peripherals: ESP32-C5, ESP32-C6,
- * ESP32-C61, ESP32-H2 and ESP32-P4.
+ * ESP32-C61, ESP32-H2, ESP32-P4 and ESP32-S31.
  */
 
 #include "clock_control_esp32_priv.h"
@@ -17,14 +17,49 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_DECLARE(clock_control, CONFIG_CLOCK_CONTROL_LOG_LEVEL);
 
-int esp32_select_rtc_slow_clk(uint8_t slow_clk)
+#if defined(CONFIG_SOC_SERIES_ESP32P4)
+BUILD_ASSERT(DT_PROP(DT_INST(0, espressif_esp32_clock), slow_clk_src) !=
+		     ESP32_RTC_SLOW_CLK_32K_EXT_OSC,
+	     "ESP32-P4 has no external 32 kHz oscillator input");
+#elif defined(CONFIG_SOC_SERIES_ESP32S31)
+BUILD_ASSERT((DT_PROP(DT_INST(0, espressif_esp32_clock), slow_clk_src) ==
+	      ESP32_RTC_SLOW_CLK_SRC_RC_SLOW) ||
+		     (DT_PROP(DT_INST(0, espressif_esp32_clock), slow_clk_src) ==
+		      ESP32_RTC_SLOW_CLK_SRC_XTAL32K),
+	     "ESP32-S31 RTC slow clock source must be RC_SLOW or XTAL32K");
+#endif
+
+int esp32_select_rtc_slow_clk(uint8_t slow_clk, bool fallback)
 {
 	soc_rtc_slow_clk_src_t rtc_slow_clk_src = slow_clk;
+	soc_clk_freq_calculation_src_t cal_clk_32k = CLK_CAL_32K_XTAL;
+	bool clk_32k_src = (rtc_slow_clk_src == ESP32_RTC_SLOW_CLK_SRC_XTAL32K);
 	uint32_t cal_val = 0;
 	/* number of times to repeat 32k XTAL calibration
 	 * before giving up and switching to the internal RC
 	 */
-	int retry_32k_xtal = 3;
+	int retry_32k_xtal = CONFIG_CLOCK_CONTROL_ESP32_RTC_XTAL_CAL_RETRY;
+	bool revoke_32k = false;
+
+#if defined(CONFIG_SOC_SERIES_ESP32P4)
+	if (slow_clk == ESP32_RTC_SLOW_CLK_32K_EXT_OSC) {
+		return -ENOTSUP;
+	}
+#elif defined(CONFIG_SOC_SERIES_ESP32S31)
+	if ((slow_clk != ESP32_RTC_SLOW_CLK_SRC_RC_SLOW) &&
+	    (slow_clk != ESP32_RTC_SLOW_CLK_SRC_XTAL32K)) {
+		return -ENOTSUP;
+	}
+#else
+	if (slow_clk == ESP32_RTC_SLOW_CLK_32K_EXT_OSC) {
+		rtc_slow_clk_src = SOC_RTC_SLOW_CLK_SRC_OSC_SLOW;
+	}
+
+	if (rtc_slow_clk_src == SOC_RTC_SLOW_CLK_SRC_OSC_SLOW) {
+		cal_clk_32k = CLK_CAL_32K_OSC_SLOW;
+		clk_32k_src = true;
+	}
+#endif
 
 	/*
 	 * RTC slow clock calibration uses TIMG0 to count XTAL cycles.
@@ -33,22 +68,21 @@ int esp32_select_rtc_slow_clk(uint8_t slow_clk)
 	_timg_ll_enable_bus_clock(0, true);
 	_timg_ll_reset_register(0);
 	do {
-		if (rtc_slow_clk_src == ESP32_RTC_SLOW_CLK_SRC_XTAL32K) {
-			/* 32k XTAL oscillator needs to be enabled and running before it can
-			 * be used. Hardware doesn't have a direct way of checking if the
-			 * oscillator is running. Here we use rtc_clk_cal function to count
-			 * the number of main XTAL cycles in the given number of 32k XTAL
-			 * oscillator cycles. If the 32k XTAL has not started up, calibration
+		if (clk_32k_src) {
+			/* 32k XTAL oscillator or external 32k clock needs to be enabled and
+			 * running before it can be used. Hardware doesn't have a direct way
+			 * of checking if it is running. Here we use rtc_clk_cal function to
+			 * count the number of main XTAL cycles in the given number of 32k
+			 * clock cycles. If the 32k clock has not started up, calibration
 			 * will time out, returning 0.
 			 */
 			LOG_DBG("waiting for 32k oscillator to start up");
-			if (slow_clk == ESP32_RTC_SLOW_CLK_SRC_XTAL32K) {
+			if (rtc_slow_clk_src == ESP32_RTC_SLOW_CLK_SRC_XTAL32K) {
 				rtc_clk_32k_enable(true);
 			}
-#if !defined(CONFIG_SOC_SERIES_ESP32P4)
-			else if (slow_clk == ESP32_RTC_SLOW_CLK_32K_EXT_OSC) {
+#if !defined(CONFIG_SOC_SERIES_ESP32P4) && !defined(CONFIG_SOC_SERIES_ESP32S31)
+			else {
 				rtc_clk_32k_enable_external();
-			} else {
 			}
 #endif
 			/* When CLOCK_CONTROL_ESP32_RTC_CLK_CAL_CYCLES is set to 0, clock
@@ -56,16 +90,21 @@ int esp32_select_rtc_slow_clk(uint8_t slow_clk)
 			 */
 			if (CONFIG_CLOCK_CONTROL_ESP32_RTC_CLK_CAL_CYCLES > 0) {
 				cal_val =
-					rtc_clk_cal(CLK_CAL_32K_XTAL,
+					rtc_clk_cal(cal_clk_32k,
 						    CONFIG_CLOCK_CONTROL_ESP32_RTC_CLK_CAL_CYCLES);
 				if (cal_val != 0) {
 					/* calibration succeeded */
 				} else if (retry_32k_xtal > 0) {
 					retry_32k_xtal--;
 					continue;
-				} else {
-					LOG_ERR("32 kHz XTAL not found");
+				} else if (!fallback) {
+					LOG_ERR("32 kHz clock not found");
 					return -ENODEV;
+				} else {
+					LOG_WRN("32 kHz clock not found, switching to internal RC");
+					rtc_slow_clk_src = SOC_RTC_SLOW_CLK_SRC_RC_SLOW;
+					clk_32k_src = false;
+					revoke_32k = true;
 				}
 			}
 #if defined(CONFIG_SOC_SERIES_ESP32C6) || defined(CONFIG_SOC_SERIES_ESP32H2) ||                    \
@@ -80,18 +119,32 @@ int esp32_select_rtc_slow_clk(uint8_t slow_clk)
 #endif
 		rtc_clk_slow_src_set(rtc_slow_clk_src);
 
+		if (revoke_32k) {
+			if (cal_clk_32k == CLK_CAL_32K_XTAL) {
+				rtc_clk_32k_enable(false);
+			}
+#if !defined(CONFIG_SOC_SERIES_ESP32P4) && !defined(CONFIG_SOC_SERIES_ESP32S31)
+			else {
+				rtc_clk_32k_disable_external();
+			}
+#endif
+			revoke_32k = false;
+		}
+
 		/*
-		 * The source enums differ per SoC (ESP32-C5 has no RC32K,
-		 * ESP32-P4 has no OSC_SLOW), so each term is computed under the
-		 * SoC guard where its enum exists.
+		 * The source enums differ per SoC (ESP32-C5, ESP32-C61 and
+		 * ESP32-S31 have no RC32K, ESP32-P4 and ESP32-S31 have no
+		 * OSC_SLOW), so each term is computed under the SoC guard
+		 * where its enum exists.
 		 */
 		bool xpd_xtal32k = (rtc_slow_clk_src == ESP32_RTC_SLOW_CLK_SRC_XTAL32K);
 		bool xpd_rc32k = false;
 
-#if !defined(CONFIG_SOC_SERIES_ESP32P4)
+#if !defined(CONFIG_SOC_SERIES_ESP32P4) && !defined(CONFIG_SOC_SERIES_ESP32S31)
 		xpd_xtal32k |= (rtc_slow_clk_src == SOC_RTC_SLOW_CLK_SRC_OSC_SLOW);
 #endif
-#if !defined(CONFIG_SOC_SERIES_ESP32C5) && !defined(CONFIG_SOC_SERIES_ESP32C61)
+#if !defined(CONFIG_SOC_SERIES_ESP32C5) && !defined(CONFIG_SOC_SERIES_ESP32C61) &&                 \
+	!defined(CONFIG_SOC_SERIES_ESP32S31)
 		xpd_rc32k = (rtc_slow_clk_src == SOC_RTC_SLOW_CLK_SRC_RC32K);
 #endif
 
@@ -148,6 +201,12 @@ static void esp32_cpu_clock_init(const struct esp32_cpu_clock_config *cpu_cfg)
 	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_SCK_DCAP, rtc_clk_cfg.slow_clk_dcap);
 	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_ENIF_RTC_DREG, 1);
 	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_ENIF_DIG_DREG, 1);
+#elif defined(CONFIG_SOC_SERIES_ESP32S31)
+	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_SCK_DCAP, rtc_clk_cfg.slow_clk_dcap);
+	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_ENIF_RTC_DREG, 1);
+	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_ENIF_DIG_DREG, 1);
+	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_XPD_RTC_REG, 0);
+	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_XPD_DIG_REG, 0);
 #elif defined(CONFIG_SOC_SERIES_ESP32P4)
 	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_SCK_DCAP, rtc_clk_cfg.slow_clk_dcap);
 	REGI2C_WRITE_MASK(I2C_DIG_REG, I2C_DIG_REG_FORCE_RTC_DREG, 1);
@@ -165,8 +224,14 @@ static void esp32_cpu_clock_init(const struct esp32_cpu_clock_config *cpu_cfg)
 #endif
 	/* clang-format on */
 
+#if defined(CONFIG_SOC_SERIES_ESP32S31)
+	REG_SET_FIELD(LP_AONCLKRST_FOSC_DFREQ_REG, LP_AONCLKRST_FOSC_DFREQ,
+		      rtc_clk_cfg.clk_8m_dfreq);
+#else
 	REG_SET_FIELD(LP_CLKRST_FOSC_CNTL_REG, LP_CLKRST_FOSC_DFREQ, rtc_clk_cfg.clk_8m_dfreq);
-#if !defined(CONFIG_SOC_SERIES_ESP32C5) && !defined(CONFIG_SOC_SERIES_ESP32C61)
+#endif
+#if !defined(CONFIG_SOC_SERIES_ESP32C5) && !defined(CONFIG_SOC_SERIES_ESP32C61) &&                 \
+	!defined(CONFIG_SOC_SERIES_ESP32S31)
 	REG_SET_FIELD(LP_CLKRST_RC32K_CNTL_REG, LP_CLKRST_RC32K_DFREQ, rtc_clk_cfg.rc32k_dfreq);
 #endif
 
@@ -178,7 +243,7 @@ static void esp32_cpu_clock_init(const struct esp32_cpu_clock_config *cpu_cfg)
 	 * at sleep entry to read stale values (0) and write an invalid
 	 * regulator bias which brown-outs the core.
 	 */
-#if !defined(CONFIG_SOC_ESP32_ENABLE_PVT)
+#if !defined(CONFIG_SOC_FAMILY_ESPRESSIF_ENABLE_PVT) && !defined(CONFIG_SOC_SERIES_ESP32S31)
 	uint32_t hp_cali_dbias = get_act_hp_dbias();
 	uint32_t lp_cali_dbias = get_act_lp_dbias();
 
@@ -192,13 +257,14 @@ static void esp32_cpu_clock_init(const struct esp32_cpu_clock_config *cpu_cfg)
 			  hp_cali_dbias, PMU_HP_MODEM_HP_REGULATOR_DBIAS_S);
 	SET_PERI_REG_BITS(PMU_HP_SLEEP_LP_REGULATOR0_REG, PMU_HP_SLEEP_LP_REGULATOR_DBIAS,
 			  lp_cali_dbias, PMU_HP_SLEEP_LP_REGULATOR_DBIAS_S);
-#endif /* !CONFIG_SOC_ESP32_ENABLE_PVT */
+#endif /* !CONFIG_SOC_FAMILY_ESPRESSIF_ENABLE_PVT && !CONFIG_SOC_SERIES_ESP32S31 */
 
-#if !defined(CONFIG_SOC_SERIES_ESP32P4)
+#if !defined(CONFIG_SOC_SERIES_ESP32P4) && !defined(CONFIG_SOC_SERIES_ESP32S31)
 	clk_ll_rc_fast_tick_conf();
 #endif
 	esp_rom_output_tx_wait_idle(0);
-#if !defined(CONFIG_SOC_SERIES_ESP32C5) && !defined(CONFIG_SOC_SERIES_ESP32C61)
+#if !defined(CONFIG_SOC_SERIES_ESP32C5) && !defined(CONFIG_SOC_SERIES_ESP32C61) &&                 \
+	!defined(CONFIG_SOC_SERIES_ESP32S31)
 	rtc_clk_xtal_freq_update(rtc_clk_cfg.xtal_freq);
 #endif
 
@@ -218,14 +284,16 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 		clock_init_done = true;
 	}
 
-#if defined(CONFIG_ESP_CONSOLE_UART)
-	esp_rom_output_tx_wait_idle(CONFIG_ESP_CONSOLE_UART_NUM);
+#if defined(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART)
+	esp_rom_output_tx_wait_idle(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM);
 
 	if (cpu_cfg->clk_src == ESP32_CPU_CLK_SRC_XTAL) {
-		uart_ll_set_sclk(UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM), UART_SCLK_XTAL);
-		uart_ll_set_baudrate(UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM),
-				     CONFIG_ESP_CONSOLE_UART_BAUDRATE, cpu_cfg->xtal_freq * MHZ(1));
-		esp_rom_output_tx_wait_idle(CONFIG_ESP_CONSOLE_UART_NUM);
+		uart_ll_set_sclk(UART_LL_GET_HW(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM),
+				 UART_SCLK_XTAL);
+		uart_ll_set_baudrate(UART_LL_GET_HW(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM),
+				     CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_BAUDRATE,
+				     cpu_cfg->xtal_freq * MHZ(1));
+		esp_rom_output_tx_wait_idle(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM);
 	}
 #endif
 
@@ -256,6 +324,12 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 					? (new_config.source != SOC_CPU_CLK_SRC_XTAL)
 					: (cpu_cfg->clk_src != ESP32_CLK_SRC_RC_FAST ||
 					   new_config.source != SOC_CPU_CLK_SRC_RC_FAST)))) {
+#elif defined(CONFIG_SOC_SERIES_ESP32S31)
+	/* The PLL marker covers CPLL (80/160/320 MHz) and PLL_F240M (240 MHz) */
+	if (!ret || (cpu_cfg->clk_src == ESP32_CPU_CLK_SRC_PLL
+			     ? (new_config.source != SOC_CPU_CLK_SRC_CPLL &&
+				new_config.source != SOC_CPU_CLK_SRC_PLL_F240M)
+			     : (new_config.source != cpu_cfg->clk_src))) {
 #elif defined(CONFIG_SOC_SERIES_ESP32P4)
 	/*
 	 * P4 uses CPLL as its PLL source.
@@ -271,7 +345,7 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 		return -EINVAL;
 	}
 
-#if !defined(CONFIG_SOC_SERIES_ESP32P4)
+#if !defined(CONFIG_SOC_SERIES_ESP32P4) && !defined(CONFIG_SOC_SERIES_ESP32S31)
 	bool keep_pll = (cpu_cfg->clk_src == ESP32_CPU_CLK_SRC_XTAL);
 
 	if (keep_pll) {
@@ -304,6 +378,18 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 
 	unsigned int key = irq_lock();
 
+#if defined(CONFIG_SOC_SERIES_ESP32C6)
+	/* Leave the divided XTAL clock before the BBPLL is recalibrated */
+	if (new_config.source == SOC_CPU_CLK_SRC_PLL && old_config.source == SOC_CPU_CLK_SRC_XTAL &&
+	    old_config.div > 1) {
+		rtc_cpu_freq_config_t xtal_config;
+
+		if (rtc_clk_cpu_freq_mhz_to_config(cpu_cfg->xtal_freq, &xtal_config)) {
+			rtc_clk_cpu_freq_set_config(&xtal_config);
+		}
+	}
+#endif
+
 	rtc_clk_cpu_freq_set_config(&new_config);
 
 	esp_cpu_set_cycle_count((uint64_t)esp_cpu_get_cycle_count() * cpu_cfg->cpu_freq /
@@ -316,13 +402,13 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 	}
 #endif
 
-#if !defined(CONFIG_SOC_SERIES_ESP32P4)
+#if !defined(CONFIG_SOC_SERIES_ESP32P4) && !defined(CONFIG_SOC_SERIES_ESP32S31)
 	if (keep_pll) {
 		rtc_clk_bbpll_remove_consumer();
 	}
 #endif
 
-#if defined(CONFIG_ESP_CONSOLE_UART)
+#if defined(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART)
 #if defined(CONFIG_SOC_SERIES_ESP32C61)
 	/* On C61 the BBPLL (and thus PLL_F80M) is transiently disabled later in
 	 * boot - e.g. the ocode calibration in pmu_init calls
@@ -332,9 +418,11 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 	 * uart_ll_update() completes and TX never stalls.
 	 */
 	if (cpu_cfg->clk_src == ESP32_CPU_CLK_SRC_PLL) {
-		uart_ll_set_sclk(UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM), UART_SCLK_XTAL);
-		uart_ll_set_baudrate(UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM),
-				     CONFIG_ESP_CONSOLE_UART_BAUDRATE, cpu_cfg->xtal_freq * MHZ(1));
+		uart_ll_set_sclk(UART_LL_GET_HW(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM),
+				 UART_SCLK_XTAL);
+		uart_ll_set_baudrate(UART_LL_GET_HW(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM),
+				     CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_BAUDRATE,
+				     cpu_cfg->xtal_freq * MHZ(1));
 	}
 #elif defined(CONFIG_SOC_SERIES_ESP32P4)
 	if (cpu_cfg->clk_src == ESP32_CPU_CLK_SRC_PLL) {
@@ -348,9 +436,11 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 		 */
 		uint32_t uart_sclk_freq = (uint32_t)rtc_clk_xtal_freq_get() * MHZ(1);
 
-		uart_ll_set_sclk(UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM), UART_SCLK_XTAL);
-		uart_ll_set_baudrate(UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM),
-				     CONFIG_ESP_CONSOLE_UART_BAUDRATE, uart_sclk_freq);
+		uart_ll_set_sclk(UART_LL_GET_HW(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM),
+				 UART_SCLK_XTAL);
+		uart_ll_set_baudrate(UART_LL_GET_HW(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM),
+				     CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_BAUDRATE,
+				     uart_sclk_freq);
 	}
 #else
 	if (cpu_cfg->clk_src == ESP32_CPU_CLK_SRC_PLL) {
@@ -361,9 +451,11 @@ int esp32_cpu_clock_configure(const struct esp32_cpu_clock_config *cpu_cfg)
 #if defined(CONFIG_SOC_SERIES_ESP32C5)
 		esp_clk_tree_enable_src(UART_SCLK_DEFAULT, true);
 #endif
-		uart_ll_set_sclk(UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM), UART_SCLK_DEFAULT);
-		uart_ll_set_baudrate(UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM),
-				     CONFIG_ESP_CONSOLE_UART_BAUDRATE, uart_sclk_freq);
+		uart_ll_set_sclk(UART_LL_GET_HW(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM),
+				 UART_SCLK_DEFAULT);
+		uart_ll_set_baudrate(UART_LL_GET_HW(CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_NUM),
+				     CONFIG_SOC_FAMILY_ESPRESSIF_CONSOLE_UART_BAUDRATE,
+				     uart_sclk_freq);
 	}
 #endif
 #endif

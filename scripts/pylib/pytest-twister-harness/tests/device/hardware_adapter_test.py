@@ -204,6 +204,18 @@ def test_if_get_command_flash_command(device: HardwareAdapter) -> None:
     assert device.command == ['flash_command', '--build-dir', 'build', '--board-id', 'p_id', '--with-arg']
 
 
+@mock.patch('twister_harness.device.hardware_adapter.subprocess.Popen')
+def test_if_custom_script_gets_device_args(patched_popen, device: HardwareAdapter) -> None:
+    process = patched_popen.return_value.__enter__.return_value
+    process.communicate.return_value = (b'', b'')
+    process.returncode = 0
+    device.device_config.build_dir = Path('build')
+    device._run_custom_script(Path('script.sh'), 5.0)
+    assert patched_popen.call_args.args[0] == [
+        'script.sh', '--build-dir', 'build', '--board-id', 'p_id'
+    ]
+
+
 def test_if_hardware_adapter_raises_exception_empty_command(device: HardwareAdapter) -> None:
     device.command = []
     exception_msg = 'Flash command is empty, please verify if it was generated properly.'

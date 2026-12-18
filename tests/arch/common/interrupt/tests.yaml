@@ -1,4 +1,7 @@
 common:
+  # prj.conf turns on CONFIG_DYNAMIC_INTERRUPTS, which platforms using a
+  # switch-case software ISR table cannot provide.
+  filter: CONFIG_DYNAMIC_INTERRUPTS
   tags:
     - kernel
     - interrupt
@@ -34,6 +37,11 @@ tests:
     extra_configs:
       - CONFIG_QEMU_ICOUNT=y
       - CONFIG_MINIMAL_LIBC=y
+  arch.interrupt.riscv_nested:
+    arch_allow: riscv
+    filter: CONFIG_RISCV_HAS_NESTED_INTERRUPTS
+    extra_configs:
+      - CONFIG_RISCV_NESTED_INTERRUPTS=y
   arch.shared_interrupt:
     platform_exclude:
       # excluded because of failures during test_prevent_interruption
@@ -49,6 +57,10 @@ tests:
       - cdns_swerv/s400/pmp/whisper
       - cdns_swerv/s420/whisper
       - cdns_swerv/s420/64/whisper
+      # In S-mode only SSIP (IRQ 1) can be triggered from software; the
+      # shared interrupt test requires two independent triggerable IRQ lines.
+      - qemu_riscv64/qemu_virt_riscv64/smode
+      - qemu_riscv64/qemu_virt_riscv64/sv48
       # No trigger_irq implementation for the BCM2836 L1 + BCM2835 ARMC
       # interrupt controller pair in interrupt_util.h yet.
       - rpi_zero_2w
@@ -64,7 +76,10 @@ tests:
       - CONFIG_SHARED_INTERRUPTS=y
     # In S-mode only SSIP (IRQ 1) can be triggered from software; the
     # shared interrupt test requires two independent triggerable IRQ lines.
-    filter: not CONFIG_TRUSTED_EXECUTION_NONSECURE and not CONFIG_RISCV_S_MODE
+    # Writing MIP does not pend Espressif CPU interrupt lines.
+    filter: >
+      not CONFIG_TRUSTED_EXECUTION_NONSECURE and not CONFIG_RISCV_S_MODE
+      and not CONFIG_SOC_FAMILY_ESPRESSIF
   arch.shared_interrupt.lto: &shared-interrupt-lto
     platform_exclude:
       # excluded because of failures during test_prevent_interruption
@@ -79,6 +94,10 @@ tests:
       - cdns_swerv/s400/pmp/whisper
       - cdns_swerv/s420/whisper
       - cdns_swerv/s420/64/whisper
+      # In S-mode only SSIP (IRQ 1) can be triggered from software; the
+      # shared interrupt test requires two independent triggerable IRQ lines.
+      - qemu_riscv64/qemu_virt_riscv64/smode
+      - qemu_riscv64/qemu_virt_riscv64/sv48
       # On it8xxx2_evb, current trigger_irq implementation of RISC-V architecture
       # does not trigger interrupts
       - it8xxx2_evb
@@ -103,9 +122,11 @@ tests:
     # CONFIG_CODE_DATA_RELOCATION causes a build error (issue #69730)
     # In S-mode only SSIP (IRQ 1) can be triggered from software; the
     # shared interrupt test requires two independent triggerable IRQ lines.
+    # Writing MIP does not pend Espressif CPU interrupt lines.
     filter: >
       not CONFIG_TRUSTED_EXECUTION_NONSECURE and CONFIG_ISR_TABLES_LOCAL_DECLARATION_SUPPORTED
       and not CONFIG_CODE_DATA_RELOCATION and not CONFIG_RISCV_S_MODE
+      and not CONFIG_SOC_FAMILY_ESPRESSIF
   arch.shared_interrupt.lto.speed:
     <<: *shared-interrupt-lto
     extra_configs:

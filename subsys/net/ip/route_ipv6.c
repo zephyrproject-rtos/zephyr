@@ -120,6 +120,25 @@ int net_route_ipv6_del(struct net_route_entry *route)
 	return net_route_table_del(&route_ipv6_table, route);
 }
 
+int net_route_ipv6_del_exact(struct net_if *iface,
+			     const struct net_in6_addr *addr,
+			     uint8_t prefix_len,
+			     const struct net_in6_addr *nexthop)
+{
+	struct net_addr route_addr;
+	struct net_addr nexthop_addr;
+
+	NET_ASSERT(addr != NULL);
+	NET_ASSERT(iface != NULL);
+	NET_ASSERT(nexthop != NULL);
+
+	route_addr = route_ipv6_addr(addr);
+	nexthop_addr = route_ipv6_addr(nexthop);
+
+	return net_route_table_del_exact(&route_ipv6_table, iface, &route_addr,
+					 prefix_len, &nexthop_addr);
+}
+
 int net_route_ipv6_del_by_nexthop(struct net_if *iface,
 				  const struct net_in6_addr *nexthop)
 {
@@ -274,14 +293,18 @@ int net_route_ipv6_mcast_forward_packet(struct net_pkt *pkt,
 				continue;
 			}
 
-			pkt_cpy = net_pkt_clone(pkt, K_NO_WAIT);
+			pkt_cpy = net_pkt_tx_clone(pkt, route->ifaces[i], K_NO_WAIT);
 			if (pkt_cpy == NULL) {
 				err--;
 				continue;
 			}
 
 			net_pkt_set_forwarding(pkt_cpy, true);
+			net_pkt_set_chksum_done(pkt_cpy, true);
 			net_pkt_set_orig_iface(pkt_cpy, pkt->iface);
+			/* The clone carries the link address types of the ingress
+			 * L2, set them for the egress one.
+			 */
 			net_pkt_set_iface(pkt_cpy, route->ifaces[i]);
 
 			if (net_send_data(pkt_cpy) >= 0) {
@@ -513,9 +536,12 @@ int net_route_ipv6_packet(struct net_pkt *pkt, const struct net_in6_addr *nextho
 	orig_iface = net_pkt_orig_iface(pkt);
 	forwarding = net_pkt_forwarding(pkt);
 
+	/* A packet with an ingress interface was received for another host,
+	 * so re-sending it is forwarding even when out_iface is the one it
+	 * arrived on.
+	 */
 	if (orig_iface != NULL) {
-		forwarding = IS_ENABLED(CONFIG_NET_IPV6_FORWARDING) &&
-			     orig_iface != out_iface;
+		forwarding = IS_ENABLED(CONFIG_NET_IPV6_FORWARDING);
 		net_pkt_set_forwarding(pkt, forwarding);
 	}
 

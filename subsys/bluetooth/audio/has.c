@@ -32,7 +32,6 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_macro.h>
 #include <zephyr/sys/util_utf8.h>
-#include <zephyr/sys/clock.h>
 #include <zephyr/toolchain.h>
 
 #include "../bluetooth/host/settings.h"
@@ -1319,7 +1318,7 @@ static uint8_t handle_write_preset_name(struct bt_conn *conn, struct net_buf_sim
 
 	req = net_buf_simple_pull_mem(buf, sizeof(*req));
 
-	err = set_preset_name(req->index, req->name, buf->len);
+	err = set_preset_name(req->index, (const char *)req->name, buf->len);
 	if (err == -EINVAL) {
 		return BT_HAS_ERR_INVALID_PARAM_LEN;
 	} else if (err == -ENOENT) {

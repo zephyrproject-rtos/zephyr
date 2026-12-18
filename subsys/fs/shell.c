@@ -611,6 +611,72 @@ static int cmd_write(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static int cmd_write_text(const struct shell *sh, size_t argc, char **argv)
+{
+	char path[MAX_PATH_LEN];
+	struct fs_file_t file;
+	int err;
+	int flags = FS_O_CREATE | FS_O_WRITE;
+	bool append = false;
+	int arg_offset = 2;
+
+	create_abs_path(argv[1], path, sizeof(path));
+
+	if (argc > 2 && strcmp(argv[2], "-a") == 0) {
+		if (argc < 4) {
+			shell_error(sh, "Missing string argument");
+			return -EINVAL;
+		}
+		append = true;
+		arg_offset = 3;
+	} else {
+		flags |= FS_O_TRUNC;
+	}
+
+	fs_file_t_init(&file);
+	err = fs_open(&file, path, flags);
+	if (err != 0) {
+		shell_error(sh, "Failed to open %s (%d)", path, err);
+		return -EIO;
+	}
+
+	if (append) {
+		err = fs_seek(&file, 0, FS_SEEK_END);
+		if (err != 0) {
+			shell_error(sh, "Failed to seek %s (%d)", path, err);
+			fs_close(&file);
+			return -EIO;
+		}
+	}
+
+	for (int i = arg_offset; i < argc; i++) {
+		const char *str = argv[i];
+		size_t str_len = strlen(str);
+		ssize_t written = 0;
+
+		written = fs_write(&file, str, str_len);
+		if (written < 0 || written != str_len) {
+			shell_error(sh, "Failed to write %s (%d)", path, written);
+			fs_close(&file);
+			return -EIO;
+		}
+
+		/* Write a space between arguments, newline after the last one */
+		const char sep = (i < argc - 1) ? ' ' : '\n';
+
+		written = fs_write(&file, &sep, 1);
+		if (written != 1) {
+			shell_error(sh, "Failed to write %s (%d)", path, written);
+			fs_close(&file);
+			return -EIO;
+		}
+	}
+
+	fs_close(&file);
+
+	return 0;
+}
+
 #ifdef CONFIG_FILE_SYSTEM_SHELL_TEST_COMMANDS
 const static uint8_t speed_types[][4] = {"B", "KiB", "MiB", "GiB"};
 const static uint32_t speed_divisor = 1024;
@@ -882,12 +948,71 @@ static int cmd_mount_fat(const struct shell *sh, size_t argc, char **argv)
 #endif
 
 #if defined(CONFIG_FILE_SYSTEM_LITTLEFS)
+
+#if !defined(CONFIG_FS_LITTLEFS_BLK_DEV)
+struct flash_area_lookup {
+	const char *label;
+	uint8_t id;
+	bool found;
+};
+
+static void flash_area_lookup_cb(const struct flash_area *fa, void *user_data)
+{
+	struct flash_area_lookup *lookup = user_data;
+	const char *fa_label = flash_area_label(fa);
+
+	if (lookup->found) {
+		return;
+	}
+
+	if (fa_label != NULL && strcmp(fa_label, lookup->label) == 0) {
+		lookup->id = fa->fa_id;
+		lookup->found = true;
+	}
+}
+
+static int flash_area_id_by_label(const char *label, uint8_t *id)
+{
+	struct flash_area_lookup lookup = {
+		.label = label,
+		.id = 0,
+		.found = false,
+	};
+
+	flash_area_foreach(flash_area_lookup_cb, &lookup);
+
+	if (!lookup.found) {
+		return -ENOENT;
+	}
+
+	*id = lookup.id;
+	return 0;
+}
+#endif
+
 static int cmd_mount_littlefs(const struct shell *sh, size_t argc, char **argv)
 {
+	int res;
+
 	if (littlefs_mnt.mnt_point != NULL) {
 		shell_error(sh, "%s already mounted at %s", "littlefs", littlefs_mnt.mnt_point);
 		return -EBUSY;
 	}
+
+#if !defined(CONFIG_FS_LITTLEFS_BLK_DEV)
+	uint8_t area_id = STORAGE_PARTITION_ID;
+
+	if (argc > 2) {
+		res = flash_area_id_by_label(argv[2], &area_id);
+		if (res != 0) {
+			shell_error(sh, "Partition \"%s\" not found", argv[2]);
+			return -ENOENT;
+		}
+	}
+
+	littlefs_mnt.storage_dev = (void *)(uintptr_t)area_id;
+	littlefs_mnt.flags = (argc > 2) ? FS_MOUNT_FLAG_NO_FORMAT : 0;
+#endif
 
 	char *mntpt = mntpt_prepare(argv[1]);
 
@@ -898,7 +1023,7 @@ static int cmd_mount_littlefs(const struct shell *sh, size_t argc, char **argv)
 
 	littlefs_mnt.mnt_point = mntpt;
 
-	int res = fs_mount(&littlefs_mnt);
+	res = fs_mount(&littlefs_mnt);
 
 	if (res != 0) {
 		shell_error(sh, "Error mounting %s: %d", "littlefs", res);
@@ -947,27 +1072,29 @@ static int cmd_mount_rpmsgfs(const struct shell *sh, size_t argc, char **argv)
 }
 #endif
 
-SHELL_STATIC_SUBCMD_SET_CREATE(sub_fs_mount,
+SHELL_STATIC_SUBCMD_SET_CREATE(
+	sub_fs_mount,
 #if defined(CONFIG_FAT_FILESYSTEM_ELM)
-	SHELL_CMD_ARG(fat, NULL,
-		      SHELL_HELP("Mount fatfs", "<mount-point>"),
-		      cmd_mount_fat, 2, 0),
+	SHELL_CMD_ARG(fat, NULL, SHELL_HELP("Mount fatfs", "<mount-point>"), cmd_mount_fat, 2, 0),
 #endif
 
 #if defined(CONFIG_FILE_SYSTEM_LITTLEFS)
-	SHELL_CMD_ARG(littlefs, NULL,
-		      SHELL_HELP("Mount littlefs", "<mount-point>"),
+#if defined(CONFIG_FS_LITTLEFS_BLK_DEV)
+	SHELL_CMD_ARG(littlefs, NULL, SHELL_HELP("Mount littlefs", "<mount-point>"),
 		      cmd_mount_littlefs, 2, 0),
+#else
+	SHELL_CMD_ARG(littlefs, NULL,
+		      SHELL_HELP("Mount littlefs", "<mount-point> [<partition-label>]"),
+		      cmd_mount_littlefs, 2, 1),
+#endif
 #endif
 
 #if defined(CONFIG_FILE_SYSTEM_RPMSGFS)
-	SHELL_CMD_ARG(rpmsgfs, NULL,
-		      SHELL_HELP("Mount rpmsgfs", "<mount-point> [<remote-path>]"),
+	SHELL_CMD_ARG(rpmsgfs, NULL, SHELL_HELP("Mount rpmsgfs", "<mount-point> [<remote-path>]"),
 		      cmd_mount_rpmsgfs, 2, 1),
 #endif
 
-	SHELL_SUBCMD_SET_END
-);
+	SHELL_SUBCMD_SET_END);
 #endif
 
 SHELL_STATIC_SUBCMD_SET_CREATE(sub_fs,
@@ -994,6 +1121,10 @@ SHELL_STATIC_SUBCMD_SET_CREATE(sub_fs,
 		      cmd_trunc, 2, 255),
 	SHELL_CMD_ARG(write, NULL, SHELL_HELP("Write file", "<path> <data> [<data> ...]"),
 		      cmd_write, 3, 255),
+	SHELL_CMD_ARG(write_text, NULL,
+		      SHELL_HELP("Write strings to a file",
+			     "<path> [-a] <string> [<string> ...]"),
+		      cmd_write_text, 3, 255),
 #ifdef CONFIG_FILE_SYSTEM_SHELL_TEST_COMMANDS
 	SHELL_CMD_ARG(read_test, NULL, SHELL_HELP("Read file test", "<path> <repeat>"),
 		      cmd_read_test, 3, 0),

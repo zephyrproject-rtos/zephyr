@@ -15,8 +15,9 @@
 
 /** @cond INTERNAL_HIDDEN */
 struct timer_data {
-	int duration_count;
-	int stop_count;
+	/* Updated from ISR context; volatile keeps LTO from caching the reads. */
+	volatile int duration_count;
+	volatile int stop_count;
 };
 static void duration_expire(struct k_timer *timer);
 static void stop_expire(struct k_timer *timer);
@@ -24,7 +25,17 @@ static void stop_expire(struct k_timer *timer);
 /* TESTPOINT: init timer via K_TIMER_DEFINE */
 K_TIMER_DEFINE(ktimer, duration_expire, stop_expire);
 
-static ZTEST_BMEM struct timer_data tdata;
+/*
+ * tdata is written by the timer expiry/stop callbacks (duration_expire(),
+ * stop_expire()) that run asynchronously from the test thread, and polled by
+ * the test after a k_busy_wait(). Mark it volatile so the compiler reloads it
+ * on every access instead of caching it across the busy-wait: under LTO the
+ * whole-program optimizer otherwise proves nothing visible in k_busy_wait()
+ * writes tdata, caches duration_count, and constant-folds the comparisons
+ * (observed as "duration 0 not 1").
+ */
+static ZTEST_BMEM volatile struct timer_data tdata;
+
 /** @endcond */
 
 #define DURATION 100
@@ -221,7 +232,7 @@ ZTEST(clock, test_clock_cycle_32)
 		Z_SPIN_DELAY(50);
 	}
 
-	c1 = k_uptime_get_32();
+	c1 = k_cycle_get_32();
 	/*avoid cycle counter wrap around*/
 	if (c1 > c0) {
 		/* delta cycle should be greater than 1 milli-second*/
@@ -303,6 +314,23 @@ static void init_data_count(void)
 	tdata.stop_count = 0;
 }
 
+static void busy_wait(uint32_t duration_ms)
+{
+	if (!IS_ENABLED(CONFIG_ARCH_HAS_CUSTOM_BUSY_WAIT)) {
+		k_busy_wait(duration_ms * 1000);
+		return;
+	}
+
+	/* If custom busy wait is used then it might use different clock source than the system
+	 * clock so we keep polling the uptime clock until the duration elapses.
+	 */
+	uint32_t start = k_uptime_get_32();
+
+	while (k_uptime_get_32() - start < duration_ms) {
+		k_busy_wait(1);
+	}
+}
+
 /**
  * @brief Verify a kernel timer expires only after its millisecond duration elapses.
  *
@@ -326,16 +354,14 @@ static void init_data_count(void)
  *   stop-callback invocation.
  *
  * @see k_timer_start(), k_timer_stop(), k_busy_wait()
- *
  */
-
 ZTEST(clock, test_ms_time_duration)
 {
 	init_data_count();
 	k_timer_start(&ktimer, K_MSEC(DURATION), K_NO_WAIT);
 
 	/** TESTPOINT: waiting time less than duration and check the count*/
-	k_busy_wait(LESS_DURATION * 1000);
+	busy_wait(LESS_DURATION);
 	zassert_true(tdata.duration_count == 0);
 	zassert_true(tdata.stop_count == 0);
 
@@ -345,7 +371,7 @@ ZTEST(clock, test_ms_time_duration)
 
 	/** TESTPOINT: waiting time more than duration and check the count */
 	k_usleep(1);		/* align to tick */
-	k_busy_wait((DURATION + 1) * 1000);
+	busy_wait(DURATION + 1);
 	zassert_true(tdata.duration_count == 1, "duration %u not 1",
 		     tdata.duration_count);
 	zassert_true(tdata.stop_count == 0,

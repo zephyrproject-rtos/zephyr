@@ -50,6 +50,11 @@ extern "C" {
  * Enqueue an empty (capturing) or filled (output) video buffer in the driver’s
  * endpoint incoming queue.
  *
+ * The buffer must come from video_buffer_alloc(), video_buffer_aligned_alloc(),
+ * video_import_buffer() or video_dequeue(). The driver gets the buffer of the
+ * pool with the same index, with the given type. The other fields are not
+ * passed on.
+ *
  * @param dev Pointer to the device structure for the driver instance.
  * @param buf Pointer to the video buffer.
  *
@@ -171,6 +176,7 @@ int video_set_signal(const struct device *dev, struct k_poll_signal *sig);
  *
  * @retval 0 on success.
  * @retval -EINVAL Parameters are invalid.
+ * @retval -ERANGE Value outside of the control range.
  * @retval -ENOTSUP Format is not supported.
  * @retval -EIO General input / output error.
  */

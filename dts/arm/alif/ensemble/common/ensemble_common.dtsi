@@ -82,6 +82,18 @@
 			clock-div = <1>;
 			#clock-cells = <0>;
 		};
+
+		pll_clk1: pll-clk1 {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(800)>;
+			#clock-cells = <0>;
+		};
+
+		syst_refclk: syst-refclk {
+			compatible = "fixed-clock";
+			clock-frequency = <DT_FREQ_M(100)>;
+			#clock-cells = <0>;
+		};
 	};
 
 	soc: soc {
@@ -117,57 +129,138 @@
 			reg-names = "pinctrl", "lpgpio_pinctrl";
 		};
 
-		uart0: uart@49018000 {
-			compatible = "ns16550";
-			reg = <0x49018000 0x1000>;
-			clocks = <&clockctrl ALIF_UART0_SYST_PCLK>;
-			reg-shift = <2>;
-			current-speed = <115200>;
+		/* PHY power switches in the VBAT PWR_CTRL register */
+		phy_pwr: regulator@1a609008 {
+			compatible = "alif,phy-regulator";
+			reg = <0x1a609008 0x4>;
+			status = "disabled";
+
+			mipi_tx_dphy_reg: mipi-tx-dphy {
+				en-offset = <0>;
+			};
+
+			mipi_rx_dphy_reg: mipi-rx-dphy {
+				en-offset = <4>;
+			};
+
+			mipi_pll_dphy_reg: mipi-pll-dphy {
+				en-offset = <8>;
+			};
+
+			ldo_phy_reg: ldo-phy {
+				en-offset = <12>;
+			};
+
+			usb_phy_reg: usb-phy {
+				en-offset = <16>;
+			};
+		};
+
+		secpu_mhu0: mhu@40040000 {
+			compatible = "arm,mhuv2";
+			reg = <0x40040000 0x1000>, <0x40050000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
+			/* Used by SE services, so always enabled */
+			status = "okay";
+		};
+
+		secpu_mhu1: mhu@40060000 {
+			compatible = "arm,mhuv2";
+			reg = <0x40060000 0x1000>, <0x40070000 0x1000>;
+			reg-names = "recv", "send";
+			#mbox-cells = <1>;
 			status = "disabled";
 		};
 
-		uart1: uart@49019000 {
-			compatible = "ns16550";
-			reg = <0x49019000 0x1000>;
-			clocks = <&clockctrl ALIF_UART1_SYST_PCLK>;
-			reg-shift = <2>;
-			current-speed = <115200>;
+		/*
+		 * LPTIMER channels. All channels share one 4 KB register block
+		 * at 0x42001000, each occupying a 0x14 byte slice of it.
+		 * The E1C series implements only these two; E4, E6 and E8 add
+		 * LPTIMER2 and LPTIMER3 in ensemble_e4_e6_e8.dtsi.
+		 */
+		lptimer0: timer@42001000 {
+			compatible = "snps,dw-timers";
+			reg = <0x42001000 0x14>;
+			clocks = <&clockctrl ALIF_LPTIMER0_S32K_CLK>;
 			status = "disabled";
 		};
 
-		uart2: uart@4901a000 {
-			compatible = "ns16550";
-			reg = <0x4901a000 0x1000>;
-			clocks = <&clockctrl ALIF_UART2_SYST_PCLK>;
-			reg-shift = <2>;
-			current-speed = <115200>;
+		lptimer1: timer@42001014 {
+			compatible = "snps,dw-timers";
+			reg = <0x42001014 0x14>;
+			clocks = <&clockctrl ALIF_LPTIMER1_S32K_CLK>;
 			status = "disabled";
 		};
 
-		uart3: uart@4901b000 {
-			compatible = "ns16550";
-			reg = <0x4901b000 0x1000>;
-			clocks = <&clockctrl ALIF_UART3_SYST_PCLK>;
-			reg-shift = <2>;
-			current-speed = <115200>;
+		/*
+		 * LPGPIO sits in the Always-On domain and is reached through a
+		 * separate pin control region. It is only two pins wide on the
+		 * E1C; the E4/E6/E8 layer widens it to eight.
+		 */
+		lpgpio: gpio@42002000 {
+			compatible = "snps,designware-gpio";
+			reg = <0x42002000 0x1000>;
+			ngpios = <2>;
+			gpio-controller;
+			#gpio-cells = <2>;
 			status = "disabled";
 		};
 
-		uart4: uart@4901c000 {
-			compatible = "ns16550";
-			reg = <0x4901c000 0x1000>;
-			clocks = <&clockctrl ALIF_UART4_SYST_PCLK>;
-			reg-shift = <2>;
-			current-speed = <115200>;
+		sdmmc: sdmmc@48102000 {
+			compatible = "alif,dwcmshc";
+			reg = <0x48102000 0x1000>;
+			clocks = <&clockctrl ALIF_SDMMC_BCLK_CLK_100M>,
+				 <&clockctrl ALIF_SDMMC_TMCLK_USB>,
+				 <&clockctrl ALIF_SDMMC_AXI_HCLK_CLK>;
+			clock-names = "bclk", "tmclk", "hclk";
 			status = "disabled";
 		};
 
-		uart5: uart@4901d000 {
-			compatible = "ns16550";
-			reg = <0x4901d000 0x1000>;
-			clocks = <&clockctrl ALIF_UART5_SYST_PCLK>;
-			reg-shift = <2>;
-			current-speed = <115200>;
+		spi0: spi@48103000 {
+			compatible = "snps,designware-spi";
+			reg = <0x48103000 0x1000>;
+			clocks = <&clockctrl ALIF_SPI_SYST_HCLK>;
+			clock-frequency = <DT_FREQ_M(200)>;
+			fifo-depth = <16>;
+			max-xfer-size = <32>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi1: spi@48104000 {
+			compatible = "snps,designware-spi";
+			reg = <0x48104000 0x1000>;
+			clocks = <&clockctrl ALIF_SPI_SYST_HCLK>;
+			clock-frequency = <DT_FREQ_M(200)>;
+			fifo-depth = <16>;
+			max-xfer-size = <32>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		spi2: spi@48105000 {
+			compatible = "snps,designware-spi";
+			reg = <0x48105000 0x1000>;
+			clocks = <&clockctrl ALIF_SPI_SYST_HCLK>;
+			clock-frequency = <DT_FREQ_M(200)>;
+			fifo-depth = <16>;
+			max-xfer-size = <32>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		/*
+		 * One CRC accelerator. E4, E6 and E8 add a second instance in
+		 * ensemble_e4_e6_e8.dtsi. E1C has this instance only.
+		 */
+		crc0: crc@48107000 {
+			compatible = "alif,crc";
+			reg = <0x48107000 0x1000>;
+			clocks = <&clockctrl ALIF_CRC_SYST_HCLK>;
 			status = "disabled";
 		};
 
@@ -253,20 +346,6 @@
 		};
 
 		/*
-		 * LPGPIO sits in the Always-On domain and is reached through a
-		 * separate pin control region. It is only two pins wide on the
-		 * E1C; the E4/E6/E8 layer widens it to eight.
-		 */
-		lpgpio: gpio@42002000 {
-			compatible = "snps,designware-gpio";
-			reg = <0x42002000 0x1000>;
-			ngpios = <2>;
-			gpio-controller;
-			#gpio-cells = <2>;
-			status = "disabled";
-		};
-
-		/*
 		 * DesignWare I2C controllers.
 		 * hcnt-offset / lcnt-offset are the tuning offsets applied on top
 		 * of the values computed from the input clock and target speed.
@@ -274,6 +353,7 @@
 		 */
 		i2c0: i2c@49010000 {
 			compatible = "snps,designware-i2c";
+			reg = <0x49010000 0x1000>;
 			clocks = <&clockctrl ALIF_I2C0_SYST_PCLK>;
 			clock-frequency = <I2C_BITRATE_STANDARD>;
 			hcnt-offset = <0>;
@@ -282,12 +362,12 @@
 			hs-spike-len = <1>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			reg = <0x49010000 0x1000>;
 			status = "disabled";
 		};
 
 		i2c1: i2c@49011000 {
 			compatible = "snps,designware-i2c";
+			reg = <0x49011000 0x1000>;
 			clocks = <&clockctrl ALIF_I2C1_SYST_PCLK>;
 			clock-frequency = <I2C_BITRATE_STANDARD>;
 			hcnt-offset = <0>;
@@ -296,27 +376,71 @@
 			hs-spike-len = <1>;
 			#address-cells = <1>;
 			#size-cells = <0>;
-			reg = <0x49011000 0x1000>;
 			status = "disabled";
 		};
 
-		/*
-		 * LPTIMER channels. All channels share one 4 KB register block
-		 * at 0x42001000, each occupying a 0x14 byte slice of it.
-		 * The E1C series implements only these two; E4, E6 and E8 add
-		 * LPTIMER2 and LPTIMER3 in ensemble_e4_e6_e8.dtsi.
-		 */
-		lptimer0: timer@42001000 {
-			compatible = "snps,dw-timers";
-			reg = <0x42001000 0x14>;
-			clocks = <&clockctrl ALIF_LPTIMER0_S32K_CLK>;
+		uart0: uart@49018000 {
+			compatible = "ns16550";
+			reg = <0x49018000 0x1000>;
+			clocks = <&clockctrl ALIF_UART0_SYST_PCLK>;
+			reg-shift = <2>;
+			current-speed = <115200>;
 			status = "disabled";
 		};
 
-		lptimer1: timer@42001014 {
-			compatible = "snps,dw-timers";
-			reg = <0x42001014 0x14>;
-			clocks = <&clockctrl ALIF_LPTIMER1_S32K_CLK>;
+		uart1: uart@49019000 {
+			compatible = "ns16550";
+			reg = <0x49019000 0x1000>;
+			clocks = <&clockctrl ALIF_UART1_SYST_PCLK>;
+			reg-shift = <2>;
+			current-speed = <115200>;
+			status = "disabled";
+		};
+
+		uart2: uart@4901a000 {
+			compatible = "ns16550";
+			reg = <0x4901a000 0x1000>;
+			clocks = <&clockctrl ALIF_UART2_SYST_PCLK>;
+			reg-shift = <2>;
+			current-speed = <115200>;
+			status = "disabled";
+		};
+
+		uart3: uart@4901b000 {
+			compatible = "ns16550";
+			reg = <0x4901b000 0x1000>;
+			clocks = <&clockctrl ALIF_UART3_SYST_PCLK>;
+			reg-shift = <2>;
+			current-speed = <115200>;
+			status = "disabled";
+		};
+
+		uart4: uart@4901c000 {
+			compatible = "ns16550";
+			reg = <0x4901c000 0x1000>;
+			clocks = <&clockctrl ALIF_UART4_SYST_PCLK>;
+			reg-shift = <2>;
+			current-speed = <115200>;
+			status = "disabled";
+		};
+
+		uart5: uart@4901d000 {
+			compatible = "ns16550";
+			reg = <0x4901d000 0x1000>;
+			clocks = <&clockctrl ALIF_UART5_SYST_PCLK>;
+			reg-shift = <2>;
+			current-speed = <115200>;
+			status = "disabled";
+		};
+
+		i3c0: i3c@49034000 {
+			compatible = "snps,designware-i3c";
+			reg = <0x49034000 0x1000>;
+			#address-cells = <3>;
+			#size-cells = <0>;
+			clocks = <&clockctrl ALIF_I3C0_SYST_PCLK>;
+			i3c-scl-hz = <10000000>;
+			i2c-scl-hz = <400000>;
 			status = "disabled";
 		};
 	};

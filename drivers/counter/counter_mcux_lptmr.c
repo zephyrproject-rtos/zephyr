@@ -8,6 +8,7 @@
 #define DT_DRV_COMPAT nxp_lptmr
 
 #include <zephyr/devicetree.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/drivers/counter.h>
 #include <zephyr/irq.h>
@@ -29,14 +30,6 @@
 			      DT_CHOSEN(zephyr_system_timer))),		\
 		(0))
 
-/* True for the instance chosen as the system-timer low-power companion. */
-#if DT_HAS_CHOSEN(zephyr_system_timer_companion)
-#define COUNTER_MCUX_LPTMR_IS_COMPANION(n)				\
-	DT_SAME_NODE(DT_DRV_INST(n), DT_CHOSEN(zephyr_system_timer_companion))
-#else
-#define COUNTER_MCUX_LPTMR_IS_COMPANION(n) 0
-#endif /* DT_HAS_CHOSEN(zephyr_system_timer_companion) */
-
 #define COUNTER_MCUX_LPTMR_COUNT_USABLE(n) + (!COUNTER_MCUX_LPTMR_IS_SYSTEM_TIMER(n))
 
 #define COUNTER_MCUX_LPTMR_DEVICE_COUNT \
@@ -57,7 +50,6 @@ struct mcux_lptmr_config {
 	unsigned int irqn;
 	void (*irq_config_func)(const struct device *dev);
 	struct wuc_dt_spec wuc;
-	bool is_companion;
 	bool wakeup_source;
 };
 
@@ -188,11 +180,12 @@ static int mcux_lptmr_set_alarm(const struct device *dev, uint8_t chan_id,
 	}
 
 	/*
-	 * Arm the wakeup controller so the alarm can wake the SoC: for the
-	 * system-timer companion, or when enabled as a wakeup source at run time.
+	 * Arm the wakeup controller so the alarm can wake the SoC. Without
+	 * CONFIG_PM_DEVICE there is no run-time flag, so the devicetree
+	 * wakeup-source property is the only control.
 	 */
 	if (mcux_lptmr_is_wakeup_source(dev) &&
-	    (config->is_companion || pm_device_wakeup_is_enabled(dev))) {
+	    (!IS_ENABLED(CONFIG_PM_DEVICE) || pm_device_wakeup_is_enabled(dev))) {
 		int err = wuc_enable_wakeup_source_dt(&config->wuc);
 
 		if (err != 0) {
@@ -427,6 +420,7 @@ static void mcux_lptmr_isr(const struct device *dev)
 
 	flags = LPTMR_GetStatusFlags(config->base);
 	LPTMR_ClearStatusFlags(config->base, flags);
+	barrier_dsync_fence_full();
 
 #if defined(CONFIG_COUNTER_MCUX_LPTMR_ALARM)
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -605,7 +599,7 @@ static DEVICE_API(counter, mcux_lptmr_driver_api) = {
 		DT_INST_PROP(n, resolution) > 0,				\
 		"LPTMR resolution property should be a width between 0 and 32");\
 										\
-	static struct mcux_lptmr_config mcux_lptmr_config_##n = {		\
+	static const struct mcux_lptmr_config mcux_lptmr_config_##n = {		\
 		.info = {							\
 			.max_top_value =					\
 				GENMASK(DT_INST_PROP(n, resolution) - 1, 0),	\
@@ -626,7 +620,6 @@ static DEVICE_API(counter, mcux_lptmr_driver_api) = {
 		.irq_config_func = mcux_lptmr_irq_config_##n,			\
 		.wuc = COND_CODE_1(CONFIG_WUC,					\
 			(WUC_DT_SPEC_GET_OR(DT_DRV_INST(n), {0})), ({0})),	\
-		.is_companion = COUNTER_MCUX_LPTMR_IS_COMPANION(n),		\
 		.wakeup_source = DT_INST_PROP_OR(n, wakeup_source, 0),		\
 	};									\
 										\

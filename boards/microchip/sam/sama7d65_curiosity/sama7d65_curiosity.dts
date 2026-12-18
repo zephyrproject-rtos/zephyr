@@ -7,6 +7,7 @@
 
 /dts-v1/;
 #include <common/freq.h>
+#include "mchp_sodimm_connector.dtsi"
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/mfd/mfd_mchp_sam_flexcom.h>
@@ -15,8 +16,8 @@
 #include <microchip/sam/sama7/sama7d6/sama7d65.dtsi>
 
 / {
-	model = "SAMA7D65-Curiosity board";
 	compatible = "microchip,sama7d65curiosity", "microchip,sama7d6", "microchip,sama7";
+	model = "SAMA7D65-Curiosity board";
 
 	aliases {
 		eeprom-0 = &eeprom0;
@@ -32,6 +33,7 @@
 		zephyr,canbus = &mcan1;
 		zephyr,console = &uart6;
 		zephyr,shell-uart = &uart6;
+		zephyr,system-timer = &pit64b0;
 	};
 
 	clocks {
@@ -42,11 +44,6 @@
 		slow_xtal {
 			clock-frequency = <32768>;
 		};
-	};
-
-	ddram: ddram@60000000 {
-		compatible = "ddram";
-		reg = <0x60000000 DT_SIZE_M(1024)>;
 	};
 
 	leds {
@@ -94,6 +91,11 @@
 		blue_pwm_led: blue_pwm_led {
 			pwms = <&pwm 1 PWM_MSEC(20) PWM_POLARITY_INVERTED>;
 		};
+	};
+
+	ddram: ddram@60000000 {
+		compatible = "ddram";
+		reg = <0x60000000 DT_SIZE_M(1024)>;
 	};
 };
 
@@ -146,7 +148,6 @@
 };
 
 &gmac0 {
-	status = "okay";
 
 	pinctrl-0 = <&pinctrl_gmac0_default>;
 	pinctrl-names = "default";
@@ -156,39 +157,45 @@
 
 	nvmem-cells = <&eeprom0_eui48>;
 	nvmem-cell-names = "mac_address";
+	status = "okay";
 };
 
 &gmac0_mdio {
-	status = "okay";
 
 	pinctrl-0 = <&pinctrl_gmac0_mdio_default>;
 	pinctrl-names = "default";
+	status = "okay";
 
 	gmac0_phy: ethernet-phy@7 {
 		compatible = "microchip,lan8840";
+		reg = <7>;
 		int-gpios = <&pioc 1 GPIO_ACTIVE_LOW>;
 		microchip,rgmii-delay = "id";
-		reg = <7>;
 		status = "okay";
 	};
 };
 
+&gmac1_mdio {
+	pinctrl-0 = <&pinctrl_gmac1_mdio_default>;
+	pinctrl-names = "default";
+};
+
 &mcan1 {
-	status = "okay";
 	pinctrl-0 = <&pinctrl_can1_default>;
 	pinctrl-names = "default";
+	status = "okay";
 };
 
 &mcan2 {
-	status = "okay";
 	pinctrl-0 = <&pinctrl_can2_default>;
 	pinctrl-names = "default";
+	status = "okay";
 };
 
 &mcan3 {
-	status = "okay";
 	pinctrl-0 = <&pinctrl_can3_default>;
 	pinctrl-names = "default";
+	status = "okay";
 };
 
 &pinctrl {
@@ -245,6 +252,13 @@
 		};
 	};
 
+	pinctrl_gmac1_mdio_default: gmac1_mdio_default {
+		group1 {
+			pinmux = <PIN_PD25__G1_MDC>,
+				 <PIN_PD26__G1_MDIO>;
+		};
+	};
+
 	pinctrl_i2c10_default: i2c10-default {
 		group1 {
 			pinmux = <PIN_PB19__FLEXCOM10_IO1>,
@@ -269,6 +283,41 @@
 		group1 {
 			pinmux = <PIN_PD18__FLEXCOM6_IO0>,
 				 <PIN_PD19__FLEXCOM6_IO1>;
+			bias-disable;
+		};
+	};
+
+	mchp_sodimm_pinctrl_rgmii_default: mchp_sodimm_pinctrl_rgmii_default {
+		group1 {
+			pinmux = <PIN_PD22__G1_TX0>,
+				 <PIN_PD23__G1_TX1>,
+				 <PIN_PE0__G1_TX2>,
+				 <PIN_PE1__G1_TX3>,
+				 <PIN_PD27__G1_RX0>,
+				 <PIN_PD28__G1_RX1>,
+				 <PIN_PD30__G1_RX2>,
+				 <PIN_PD31__G1_RX3>,
+				 <PIN_PD21__G1_TXCTL>,
+				 <PIN_PE2__G1_RXCK>,
+				 <PIN_PD24__G1_RXCTL>;
+			bias-disable;
+		};
+
+		gmac_txck_default {
+			pinmux = <PIN_PD29__G1_REFCK>;
+			bias-pull-up;
+		};
+	};
+
+	mchp_sodimm_pinctrl_rmii_default: mchp_sodimm_pinctrl_rmii_default {
+		group1 {
+			pinmux = <PIN_PD22__G1_TX0>,
+				 <PIN_PD23__G1_TX1>,
+				 <PIN_PD27__G1_RX0>,
+				 <PIN_PD28__G1_RX1>,
+				 <PIN_PD21__G1_TXCTL>,
+				 <PIN_PE2__G1_RXCK>,
+				 <PIN_PD24__G1_RXCTL>;
 			bias-disable;
 		};
 	};
@@ -311,3 +360,9 @@ zephyr_udc0: &udphsa {
 	pinctrl-0 = <&pinctrl_usba_vbus_det>;
 	status = "okay";
 };
+
+mchp_sodimm_gmac: &gmac1 {};
+
+mchp_sodimm_gmac_mdio: &gmac1_mdio {};
+
+mchp_sodimm_i2c: &i2c10 {};

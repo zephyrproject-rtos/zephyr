@@ -410,6 +410,8 @@ static inline int fs26_exit_init_fs_state(const struct device *dev)
 
 static int wdt_nxp_fs26_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_nxp_fs26_data *data = dev->data;
 
 	if (channel_id != 0) {
@@ -427,6 +429,8 @@ static int wdt_nxp_fs26_feed(const struct device *dev, int channel_id)
 
 static int wdt_nxp_fs26_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_nxp_fs26_config *config = dev->config;
 	struct wdt_nxp_fs26_data *data = dev->data;
 	uint32_t regval;
@@ -480,6 +484,8 @@ static int wdt_nxp_fs26_setup(const struct device *dev, uint8_t options)
 static int wdt_nxp_fs26_install_timeout(const struct device *dev,
 					const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_nxp_fs26_data *data = dev->data;
 	uint32_t window_min;
 	uint8_t i;
@@ -554,6 +560,8 @@ static int wdt_nxp_fs26_install_timeout(const struct device *dev,
 
 static int wdt_nxp_fs26_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_nxp_fs26_config *config = dev->config;
 	struct wdt_nxp_fs26_data *data = dev->data;
 	struct fs26_spi_rx_frame rx_frame;
@@ -637,6 +645,8 @@ static void wdt_nxp_fs26_int_callback(const struct device *dev,
 
 static int wdt_nxp_fs26_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct wdt_nxp_fs26_config *config = dev->config;
 	struct wdt_nxp_fs26_data *data = dev->data;
 	struct fs26_spi_rx_frame rx_frame;

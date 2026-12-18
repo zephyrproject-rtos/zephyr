@@ -1,0 +1,289 @@
+/*
+ * Copyright (c) 2026 Aerlync Labs Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+#include <st/wba/stm32wba55Xg.dtsi>
+#include <st/wba/stm32wba55cgux-pinctrl.dtsi>
+#include "arduino_r3_connector.dtsi"
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+
+/ {
+	compatible = "st,stm32wba55g-dk1";
+	model = "STMicroelectronics STM32WBA55G Discovery kit board";
+
+	chosen {
+		zephyr,bt-c2h-uart = &usart1;
+		zephyr,console = &usart1;
+		zephyr,shell-uart = &usart1;
+		zephyr,sram = &sram0;
+		zephyr,flash = &flash0;
+		zephyr,code-partition = &slot0_partition;
+		zephyr,system-timer = &lptim1;
+		zephyr,display = &oled;
+	};
+
+	leds: leds {
+		compatible = "gpio-leds";
+
+		/*
+		 * LD3 is on PB15 (through SB2) on MB1802 revision B. Revision A
+		 * boards drive LD3 from PA0, which is also the OLED SPI3 SCK pin.
+		 */
+		blue_led_3: led_0 {
+			gpios = <&gpiob 15 GPIO_ACTIVE_HIGH>;
+			label = "User LD3";
+		};
+	};
+
+	adc-keys {
+		compatible = "adc-keys";
+		io-channels = <&adc4 8>;
+		keyup-threshold-mv = <3300>;
+
+		select_key {
+			press-thresholds-mv = <0>;
+			zephyr,code = <INPUT_KEY_ENTER>;
+		};
+
+		up_key {
+			press-thresholds-mv = <670>;
+			zephyr,code = <INPUT_KEY_UP>;
+		};
+
+		left_key {
+			press-thresholds-mv = <1320>;
+			zephyr,code = <INPUT_KEY_LEFT>;
+		};
+
+		right_key {
+			press-thresholds-mv = <2010>;
+			zephyr,code = <INPUT_KEY_RIGHT>;
+		};
+
+		down_key {
+			press-thresholds-mv = <2650>;
+			zephyr,code = <INPUT_KEY_DOWN>;
+		};
+	};
+
+	aliases {
+		led0 = &blue_led_3;
+		mcuboot-led0 = &blue_led_3;
+		rtc = &rtc;
+		die-temp0 = &die_temp;
+	};
+
+	sram0: memory@20000000 {
+		/*
+		 * Exclude the final 0x20 bytes (reserved for pm_s2ram)
+		 */
+		reg = <0x20000000 (DT_SIZE_K(128) - 0x20)>;
+	};
+
+	/*
+	 * Reserve a fixed retained RAM window for the S2RAM CPU context.
+	 */
+	pm_s2ram: memory@2001ffe0 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x2001ffe0 0x20>;
+		zephyr,memory-region = "PM_S2RAM";
+	};
+};
+
+&clk_lse {
+	status = "okay";
+};
+
+&clk_hse {
+	status = "okay";
+	/*
+	 * Disable HSE trim applied by Clock Control.
+	 * Board-specific init will apply trim from OTP.
+	 */
+	/delete-property/ hse-trimming;
+};
+
+&clk_hsi {
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&clk_hse>;
+	clock-frequency = <DT_FREQ_M(32)>;
+	ahb-prescaler = <1>;
+	ahb5-prescaler = <1>;
+	apb1-prescaler = <1>;
+	apb2-prescaler = <2>;
+	apb7-prescaler = <1>;
+};
+
+&pwr {
+	power-supply = "smps";
+};
+
+&iwdg {
+	status = "okay";
+};
+
+&rtc {
+	clocks = <&rcc STM32_CLOCK(APB7, 21)>,
+		 <&rcc STM32_SRC_LSE RTC_SEL(1)>;
+	prescaler = <32768>;
+	status = "okay";
+};
+
+&usart1 {
+	clocks = <&rcc STM32_CLOCK(APB2, 14)>,
+		 <&rcc STM32_SRC_HSI16 USART1_SEL(2)>;
+	pinctrl-0 = <&usart1_tx_pb12 &usart1_rx_pa8>;
+	pinctrl-1 = <&analog_pb12 &analog_pa8>;
+	pinctrl-names = "default", "sleep";
+	current-speed = <115200>;
+	status = "okay";
+};
+
+&usart2 {
+	clocks = <&rcc STM32_CLOCK(APB1, 17)>,
+		 <&rcc STM32_SRC_HSI16 USART2_SEL(2)>;
+	pinctrl-0 = <&usart2_tx_pb0 &usart2_rx_pa11>;
+	pinctrl-1 = <&analog_pb0 &analog_pa11>;
+	pinctrl-names = "default", "sleep";
+	current-speed = <115200>;
+	status = "okay";
+};
+
+&spi3 {
+	/* SPI3 is configured as TX only. PB9 pin (MISO) is used as D/C pin for OLED Display */
+	pinctrl-0 = <&spi3_sck_pa0 &spi3_mosi_pb8>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpioa 5 GPIO_ACTIVE_LOW>,
+		   <&gpioh 3 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	oled: ssd1315@1 {
+		compatible = "solomon,ssd1315";
+		reg = <1>;
+		spi-max-frequency = <DT_FREQ_M(8)>;
+		width = <128>;
+		height = <64>;
+		segment-offset = <0>;
+		page-offset = <0>;
+		display-offset = <0>;
+		multiplex-ratio = <63>;
+		segment-remap;
+		com-invdir;
+		prechargep = <0x22>;
+		data-cmd-gpios = <&gpiob 9 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&gpioa 12 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&i2c3 {
+	pinctrl-0 = <&i2c3_scl_pa6 &i2c3_sda_pa7>;
+	pinctrl-names = "default";
+	scl-gpios = <&gpioa 6 GPIO_ACTIVE_HIGH>;
+	sda-gpios = <&gpioa 7 GPIO_ACTIVE_HIGH>;
+	clock-frequency = <I2C_BITRATE_FAST>;
+	status = "okay";
+};
+
+&adc4_common {
+	st,adc-prescaler = <4>;
+	status = "okay";
+};
+
+&adc4 {
+	pinctrl-0 = <&adc4_in8_pa1>;
+	pinctrl-names = "default";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	channel@8 {
+		reg = <0x8>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+		zephyr,vref-mv = <3300>;
+	};
+};
+
+&die_temp {
+	status = "okay";
+};
+
+&vref {
+	status = "okay";
+};
+
+&lptim1 {
+	clocks = <&rcc STM32_CLOCK(APB7, 11)>,
+		 <&rcc STM32_SRC_LSE LPTIM1_SEL(3)>;
+	status = "okay";
+};
+
+&rng {
+	status = "okay";
+};
+
+&radio {
+	/* Use HASH IRQn as Radio SW IRQ (HASH peripheral must not be enabled!) */
+	interrupts = <66 0>, <61 14>;
+	interrupt-names = "radio", "radio-sw-low";
+
+	bt_hci_wba: bluetooth {
+		status = "okay";
+	};
+
+	ieee802154: ieee802154 {
+		status = "okay";
+	};
+};
+
+&pka {
+	interrupts = <62 7>;
+	status = "okay";
+};
+
+&aes {
+	status = "okay";
+};
+
+&crc {
+	status = "okay";
+};
+
+&flash0 {
+	partitions {
+		ranges;
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		boot_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00000000 DT_SIZE_K(64)>;
+			label = "mcuboot";
+		};
+
+		slot0_partition: partition@10000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00010000 DT_SIZE_K(448)>;
+			label = "image-0";
+		};
+
+		slot1_partition: partition@80000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x00080000 DT_SIZE_K(456)>;
+			label = "image-1";
+		};
+
+		storage_partition: partition@f2000 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x000f2000 DT_SIZE_K(56)>;
+			label = "storage";
+		};
+	};
+};

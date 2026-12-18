@@ -655,6 +655,12 @@ static void gptp_md_pdelay_req_state_machine(int port)
 			state->rcvd_pdelay_follow_up_ptr = NULL;
 		}
 
+		/* The buffers were released above; clear their counters too so
+		 * WAIT_RESP / WAIT_FOLLOW_UP do not handle a NULL packet.
+		 */
+		state->rcvd_pdelay_resp = 0U;
+		state->rcvd_pdelay_follow_up = 0U;
+
 		gptp_send_pdelay_req(port);
 
 		k_timer_stop(&state->pdelay_timer);
@@ -674,7 +680,8 @@ static void gptp_md_pdelay_req_state_machine(int port)
 	case GPTP_PDELAY_REQ_WAIT_RESP:
 		if (state->pdelay_timer_expired) {
 			state->state = GPTP_PDELAY_REQ_RESET;
-		} else if (state->rcvd_pdelay_resp != 0U) {
+		} else if (state->rcvd_pdelay_resp != 0U &&
+			   state->rcvd_pdelay_resp_ptr != NULL) {
 			pkt = state->rcvd_pdelay_resp_ptr;
 			if (!gptp_handle_pdelay_resp(port, pkt)) {
 				state->state = GPTP_PDELAY_REQ_WAIT_FOLLOW_UP;
@@ -688,7 +695,8 @@ static void gptp_md_pdelay_req_state_machine(int port)
 	case GPTP_PDELAY_REQ_WAIT_FOLLOW_UP:
 		if (state->pdelay_timer_expired) {
 			state->state = GPTP_PDELAY_REQ_RESET;
-		} else if (state->rcvd_pdelay_follow_up != 0U) {
+		} else if (state->rcvd_pdelay_follow_up != 0U &&
+			   state->rcvd_pdelay_follow_up_ptr != NULL) {
 			pkt = state->rcvd_pdelay_follow_up_ptr;
 			if (!gptp_handle_pdelay_follow_up(port, pkt)) {
 				gptp_md_pdelay_compute(port);
@@ -846,7 +854,8 @@ static void gptp_md_sync_receive_state_machine(int port)
 	}
 }
 
-static void gptp_md_sync_send_state_machine(int port)
+IF_DISABLED(CONFIG_ZTEST, (static))
+void gptp_md_sync_send_state_machine(int port)
 {
 	struct gptp_port_ds *port_ds;
 	struct gptp_sync_send_state *state;
@@ -921,6 +930,22 @@ static void gptp_md_sync_send_state_machine(int port)
 			net_pkt_unref(state->sync_ptr);
 			state->sync_ptr = NULL;
 
+			state->state = GPTP_SYNC_SEND_SEND_SYNC;
+		} else if (state->rcvd_md_sync) {
+			/* A queued Sync can lose its TX timestamp during a short
+			 * link outage without asCapable clearing. Do not let that
+			 * packet block synchronization forever: a fresh MDSync
+			 * supersedes it. Remove its callback before releasing the
+			 * reference, as on port disable, and send the fresh sample
+			 * on the next state-machine pass. The callback may
+			 * have fired after the check above, so clear its flag
+			 * too, or the next Sync would get a Follow_Up with this
+			 * stale timestamp before it is transmitted.
+			 */
+			gptp_sync_timestamp_cb_unregister(port);
+			net_pkt_unref(state->sync_ptr);
+			state->sync_ptr = NULL;
+			state->md_sync_timestamp_avail = false;
 			state->state = GPTP_SYNC_SEND_SEND_SYNC;
 		}
 

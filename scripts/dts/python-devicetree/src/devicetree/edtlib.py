@@ -1,6 +1,7 @@
 # Copyright (c) 2019 Nordic Semiconductor ASA
 # Copyright (c) 2019 Linaro Limited
 # Copyright 2025 NXP
+# Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
 # SPDX-License-Identifier: BSD-3-Clause
 
 # Tip: You can view just the documentation with 'pydoc3 devicetree.edtlib'
@@ -536,11 +537,10 @@ class Binding:
                 _err(f"malformed 'class:' value in {self.path}, "
                      "expected string or list of strings")
             for elem in classes:
-                if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", elem):
+                if not _CLASS_NAME_FULLMATCH(elem):
                     _err(f"malformed device class name '{elem}' in "
                          f"{self.path}, expected lowercase letters, "
-                         "digits, '-' and '_', starting with a letter "
-                         "or digit")
+                         "digits, '-' and '_', starting with a letter")
             if len(set(classes)) != len(classes):
                 _err(f"duplicate device class names in 'class:' in "
                      f"{self.path}")
@@ -566,7 +566,8 @@ class Binding:
         ok_prop_keys = {"description", "type", "required",
                         "enum", "const", "default", "deprecated",
                         "specifier-space", "min", "max", "min-len", "max-len",
-                        "dependency-mode"}
+                        "dependency-mode", "target-compatibles",
+                        "target-on-bus"}
 
         for prop_name, options in raw["properties"].items():
             for key in options:
@@ -657,6 +658,14 @@ class PropertySpec:
 
     specifier_space:
       The specifier space for the property as given in the binding, or None.
+
+    target_compatibles:
+      A list of compatible strings that referenced node(s) must match, or
+      None. This is only valid for 'phandle' and 'phandles' type properties.
+
+    target_on_bus:
+      A bus name (e.g. "i2c") that the referenced node(s) must appear on, or
+      None. This is only valid for 'phandle' and 'phandles' type properties.
 
     min:
       The minimum value the property may take as given in the binding, or None.
@@ -769,6 +778,16 @@ class PropertySpec:
     def specifier_space(self) -> Optional[str]:
         "See the class docstring"
         return self._raw.get("specifier-space")
+
+    @property
+    def target_compatibles(self) -> Optional[list[str]]:
+        "See the class docstring"
+        return self._raw.get("target-compatibles")
+
+    @property
+    def target_on_bus(self) -> Optional[str]:
+        "See the class docstring"
+        return self._raw.get("target-on-bus")
 
     @property
     def min(self) -> Optional[int]:
@@ -1756,8 +1775,15 @@ class Node:
                 self._binding = binding_from_parent
                 return
 
-        # No binding found
-        self._binding = None
+        # No binding found. For /cpus/cpu@N nodes without a compatible,
+        # fall back to the binding loaded from cpu.yaml (if available).
+        # This gives binding-less CPU nodes typed properties and a
+        # device_type default without requiring a compatible string.
+        # Nodes with a YAML binding return early above and never reach here.
+        if _is_cpu_node(self):
+            self._binding = self.edt._cpu_fallback_binding()
+        else:
+            self._binding = None
 
     def _binding_from_properties(self) -> None:
         # Sets up a Binding object synthesized from the properties in the node.
@@ -1988,6 +2014,28 @@ class Node:
         required = prop_spec.required
         default = prop_spec.default
         specifier_space = prop_spec.specifier_space
+        target_compatibles = prop_spec.target_compatibles
+        target_on_bus = prop_spec.target_on_bus
+
+        def validate_target(target: Node, index: Optional[int] = None) -> None:
+            idx = f"[{index}]" if index is not None else ""
+
+            if target_compatibles and not any(
+                    compat in target.compats for compat in target_compatibles):
+                _err(
+                    f"property '{name}{idx}' on {node.path} in {self.edt.dts_path} "
+                    f"points to {target.path}, but this node has compatibles "
+                    f"{target.compats!r}; expected one of {target_compatibles!r} "
+                    f"from 'target-compatibles' in {binding_path}"
+                )
+
+            if target_on_bus is not None and target_on_bus not in target.on_buses:
+                _err(
+                    f"property '{name}{idx}' on {node.path} in {self.edt.dts_path} "
+                    f"points to {target.path}, which is on bus(es) "
+                    f"{target.on_buses!r}; expected bus '{target_on_bus}' from "
+                    f"'target-on-bus' in {binding_path}"
+                )
 
         if prop and deprecated:
             msg = (
@@ -2028,6 +2076,16 @@ class Node:
         if prop_type == "int":
             return prop.to_num(signed_aware=True)
 
+        if prop_type == "var-uint64":
+            nums = prop.to_nums()
+            if len(nums) == 1:
+                return nums[0]
+            elif len(nums) == 2:
+                return (nums[0] << 32) | nums[1]
+            else:
+                _err(f"'{name}' in {node.path} has type 'var-uint64' but "
+                     f"{len(nums)} cells; expected 1 or 2")
+
         if prop_type == "array":
             return prop.to_nums(signed_aware=True)
 
@@ -2041,10 +2099,15 @@ class Node:
             return prop.to_strings()
 
         if prop_type == "phandle":
-            return self.edt._node2enode[prop.to_node()]
+            target = self.edt._node2enode[prop.to_node()]
+            validate_target(target)
+            return target
 
         if prop_type == "phandles":
-            return [self.edt._node2enode[node] for node in prop.to_nodes()]
+            targets = [self.edt._node2enode[node] for node in prop.to_nodes()]
+            for i, target in enumerate(targets):
+                validate_target(target, i)
+            return targets
 
         if prop_type == "phandle-array":
             # This type is a bit high-level for dtlib as it involves
@@ -2071,7 +2134,7 @@ class Node:
 
     def _check_undeclared_props(self) -> None:
         # Checks that all properties are declared in the binding
-        wl = {"compatible", "status", "ranges", "phandle",
+        wl = {"compatible", "status", "ranges", "dma-ranges", "phandle",
               "interrupt-parent", "interrupts-extended", "device_type"}
 
         for prop_name in self._node.props:
@@ -2414,6 +2477,13 @@ class EDT:
     nodes:
       A list of Node objects for the nodes that appear in the devicetree
 
+    cpus:
+      A list of Node objects for the /cpus/cpu@N nodes, in DTS source order
+      (depth-first pre-order, matching logical CPU numbering). Children of
+      /cpus whose name-without-unit-address is not "cpu" (e.g. "power-states")
+      are excluded. Nodes appear regardless of whether they have a compatible
+      property.
+
     compat2nodes:
       A collections.defaultdict that maps each 'compatible' string that appears
       on some Node to a list of Nodes with that compatible.
@@ -2456,6 +2526,11 @@ class EDT:
 
     bindings_dirs:
       The bindings directory paths passed to __init__()
+
+    declared_classes:
+      A sorted list of the device class names that the binding files in
+      bindings_dirs declare with 'class:'. Unlike Node.classes, this
+      includes the classes of bindings that no node uses.
 
     scc_order:
       A list of lists of Nodes. All elements of each list
@@ -2538,6 +2613,7 @@ class EDT:
 
         # Public attributes (the rest are properties)
         self.nodes: list[Node] = []
+        self.cpus: list[Node] = []
         self.compat2nodes: dict[str, list[Node]] = defaultdict(list)
         self.compat2okay: dict[str, list[Node]] = defaultdict(list)
         self.compat2notokay: dict[str, list[Node]] = defaultdict(list)
@@ -2547,6 +2623,7 @@ class EDT:
         self.dep_ord2node: dict[int, Node] = {}
         self.dts_path: str = dts # type: ignore
         self.bindings_dirs: list[str] = list(bindings_dirs)
+        self.declared_classes: list[str] = []
 
         # Saved kwarg values for internal use
         self._warn_reg_unit_address_mismatch: bool = warn_reg_unit_address_mismatch
@@ -2566,6 +2643,10 @@ class EDT:
             for path in self._binding_paths
         }
         self._node2enode: dict[dtlib_Node, Node] = {}
+        # Lazily populated by _cpu_fallback_binding(). None until the first
+        # binding-less /cpus/cpu@N node is initialized, or None for the
+        # lifetime of this EDT if cpu.yaml is not in bindings_dirs.
+        self._cpu_binding: Optional[Binding] = None
 
         if dts is not None:
             try:
@@ -2573,6 +2654,39 @@ class EDT:
             except DTError as e:
                 raise EDTError(e) from e
             self._finish_init()
+
+    def _cpu_fallback_binding(self) -> Optional["Binding"]:
+        # Returns the Binding loaded from cpu.yaml, for use as a fallback on
+        # /cpus/cpu@N nodes that have no 'compatible' property.
+        #
+        # The result is cached in self._cpu_binding so cpu.yaml is parsed at
+        # most once per EDT instance, regardless of how many binding-less CPU
+        # nodes exist. Each EDT instance has its own cache, so two EDT objects
+        # with different bindings_dirs are fully independent.
+        #
+        # Returns None if cpu.yaml is not present in bindings_dirs (e.g. a
+        # minimal test-bindings directory), in which case binding-less CPU
+        # nodes receive no fallback binding.
+        if self._cpu_binding is not None:
+            return self._cpu_binding
+
+        cpu_yaml_path = self._binding_fname2path.get("cpu.yaml")
+        if cpu_yaml_path is None:
+            return None
+
+        self._cpu_binding = Binding(
+            cpu_yaml_path,
+            self._binding_fname2path,
+            require_compatible=False,
+            require_description=False,
+        )
+        return self._cpu_binding
+
+    def _werror_msg(self, msg: str) -> None:
+        if self._werror:
+            _err(msg)
+        else:
+            _LOG.warning(msg)
 
     def _finish_init(self) -> None:
         # This helper exists to make the __deepcopy__() implementation
@@ -2776,13 +2890,20 @@ class EDT:
             "|".join(re.escape(compat) for compat in dt_compats)
         ).search
 
+        declared_classes: set[str] = set()
+
         for binding_path in self._binding_paths:
             with open(binding_path, encoding="utf-8") as f:
                 contents = f.read()
 
             # As an optimization, skip parsing files that don't contain any of
-            # the .dts 'compatible' strings, which should be reasonably safe
-            if not dt_compats_search(contents):
+            # the .dts 'compatible' strings, which should be reasonably safe.
+            # Files with a 'class:' key are parsed as well: the classes are
+            # collected from all binding files, since the file declaring a
+            # class is usually a base binding without a compatible.
+            has_compat = dt_compats_search(contents)
+            has_class = _CLASS_KEY_SEARCH(contents)
+            if not has_compat and not has_class:
                 continue
 
             # Load the binding and check that it actually matches one of the
@@ -2798,6 +2919,9 @@ class EDT:
                         f"'{binding_path}' appears in binding directories "
                         f"but isn't valid YAML: {e}")
 
+            if has_class:
+                declared_classes.update(_declared_classes(raw))
+
             # Convert the raw data to a Binding object, erroring out
             # if necessary.
             binding = self._binding(raw, binding_path, dt_compats)
@@ -2808,6 +2932,8 @@ class EDT:
                 if binding.compatible:
                     self._register_binding(binding)
                 binding = binding.child_binding
+
+        self.declared_classes = sorted(declared_classes)
 
     def _binding(self,
                  raw: Optional[dict],
@@ -2870,6 +2996,9 @@ class EDT:
             self.nodes.append(node)
             self._node2enode[dt_node] = node
 
+            if _is_cpu_node(node):
+                self.cpus.append(node)
+
         for node in self.nodes:
             # Initialize properties that may depend on other Node objects having
             # been created, because they (either always or sometimes) reference
@@ -2922,11 +3051,7 @@ class EDT:
                     # As an exception, the root node can have whatever
                     # compatibles it wants. Other nodes get checked.
                     elif node.path != '/':
-                        if self._werror:
-                            handler_fn: Any = _err
-                        else:
-                            handler_fn = _LOG.warning
-                        handler_fn(
+                        self._werror_msg(
                             f"node '{node.path}' compatible '{compat}' "
                             f"has unknown vendor prefix '{vendor}'")
 
@@ -2978,6 +3103,46 @@ class EDT:
             for compat in compatibles:
                 # This is also just for future-proofing.
                 assert isinstance(compat, str)
+
+        # CPU binding type-consistency check.
+        # Warn (or error with werror=True) when a vendor binding declares a
+        # cpu.yaml property with an incompatible type.  Nodes without a
+        # compatible used the cpu.yaml fallback directly; there is no vendor
+        # binding to blame, so they are skipped.
+        #
+        # Call _cpu_fallback_binding() explicitly here: if every CPU node has
+        # a compatible, the lazy accessor was never triggered during node init,
+        # so self._cpu_binding would still be None without this call.
+        cpu_binding = self._cpu_fallback_binding()
+        if cpu_binding is None:
+            return
+
+        for node in self.cpus:
+            if not node.compats:
+                # No compatible: node used the fallback binding. Nothing to
+                # compare against cpu.yaml.
+                continue
+
+            node_binding = node.binding
+            if node_binding is None:
+                continue
+
+            for prop_name, cpu_spec in cpu_binding.prop2specs.items():
+                if prop_name not in node_binding.prop2specs:
+                    continue
+
+                node_type = node_binding.prop2specs[prop_name].type
+                cpu_type = cpu_spec.type
+
+                if node_type == cpu_type:
+                    continue
+
+                msg = (
+                    f"CPU binding '{node_binding.path}' declares property "
+                    f"'{prop_name}' with type '{node_type}', but "
+                    f"cpu.yaml expects type '{cpu_type}'"
+                )
+                self._werror_msg(msg)
 
 
 def bindings_from_paths(yaml_paths: list[str],
@@ -3044,6 +3209,23 @@ def _dt_compats(dt: DT) -> set[str]:
             for node in dt.node_iter()
             if "compatible" in node.props
             for compat in node.props["compatible"].to_strings()}
+
+
+def _declared_classes(raw: Any) -> list[str]:
+    # Returns the device class names that the 'class:' keys of a parsed
+    # binding file declare, at the top level and in its child bindings.
+    # Malformed values are skipped: they are reported when the binding is
+    # loaded for a node.
+
+    classes = []
+    while isinstance(raw, dict):
+        cls = raw.get("class")
+        for elem in cls if isinstance(cls, list) else [cls]:
+            if isinstance(elem, str) and _CLASS_NAME_FULLMATCH(elem):
+                classes.append(elem)
+        raw = raw.get("child-binding")
+
+    return classes
 
 
 def _binding_paths(bindings_dirs: list[str]) -> list[str]:
@@ -3290,7 +3472,8 @@ def _check_prop_by_type(prop_name: str,
                         binding_path: Optional[str],
                         local_options: dict) -> None:
     # Binding._check_properties() helper. Checks 'type:', 'default:',
-    # 'const:', 'specifier-space:', 'min:' and 'max:' for the property
+    # 'const:', 'specifier-space:', 'target-compatibles:', 'target-on-bus:',
+    # 'min:' and 'max:' for the property
     # named 'prop_name'
 
     prop_type = options.get("type")
@@ -3300,12 +3483,14 @@ def _check_prop_by_type(prop_name: str,
     max_val = options.get("max")
     min_len = options.get("min-len")
     max_len = options.get("max-len")
+    target_compatibles = options.get("target-compatibles")
+    target_on_bus = options.get("target-on-bus")
 
     if prop_type is None:
         _err(f"missing 'type:' for '{prop_name}' in 'properties' in "
              f"'{binding_path}'")
 
-    ok_types = {"boolean", "int", "array", "uint8-array", "string",
+    ok_types = {"boolean", "int", "var-uint64", "array", "uint8-array", "string",
                 "string-array", "phandle", "phandles", "phandle-array",
                 "path", "compound"}
 
@@ -3325,25 +3510,51 @@ def _check_prop_by_type(prop_name: str,
              f"has type 'phandle-array' and its name does not end in 's', "
              f"but no 'specifier-space' was provided.")
 
+    if target_compatibles is not None:
+        if prop_type not in {"phandle", "phandles"}:
+            _err(f"'target-compatibles' in 'properties: {prop_name}' "
+                 f"has type '{prop_type}', expected 'phandle' or 'phandles'")
+
+        if not isinstance(target_compatibles, list):
+            _err(f"'target-compatibles' for '{prop_name}' in '{binding_path}' "
+                 "is not a list")
+
+        if not target_compatibles:
+            _err(f"'target-compatibles' for '{prop_name}' in '{binding_path}' "
+                 "must not be empty")
+
+        if not all(isinstance(compat, str) for compat in target_compatibles):
+            _err(f"'target-compatibles' for '{prop_name}' in '{binding_path}' "
+                 "must be a list of strings")
+
+    if target_on_bus is not None:
+        if prop_type not in {"phandle", "phandles"}:
+            _err(f"'target-on-bus' in 'properties: {prop_name}' "
+                 f"has type '{prop_type}', expected 'phandle' or 'phandles'")
+
+        if not isinstance(target_on_bus, str):
+            _err(f"'target-on-bus' for '{prop_name}' in '{binding_path}' "
+                 "is not a string")
+
     # If you change const_types, be sure to update the type annotation
     # for PropertySpec.const.
-    const_types = {"int", "array", "uint8-array", "string", "string-array"}
+    const_types = {"int", "var-uint64", "array", "uint8-array", "string", "string-array"}
     if const is not None:
         if prop_type not in const_types:
             _err(f"const in '{binding_path}' for property '{prop_name}' "
                  f"has type '{prop_type}', expected one of " +
                  ", ".join(const_types))
 
-        if prop_type in {"int", "array"}:
+        if prop_type in {"int", "var-uint64", "array"}:
             for subval in const if isinstance(const, list) else [const]:
                 if not _is_plain_int(subval):
                     _err(f"'const: {const}' for '{prop_name}' in "
                          f"'{binding_path}' is not an integer/array")
 
     if min_val is not None or max_val is not None:
-        if prop_type not in {"int", "array"}:
+        if prop_type not in {"int", "var-uint64", "array"}:
             _err(f"'min:'/'max:' in '{binding_path}' for '{prop_name}' "
-                 "requires 'type: int' or 'type: array', "
+                 "requires 'type: int', 'type: var-uint64', or 'type: array', "
                  f"but has type '{prop_type}'")
 
         if "enum" in options:
@@ -3425,6 +3636,7 @@ def _check_prop_by_type(prop_name: str,
         # PropertySpec.default.
 
         if (prop_type == "int" and _is_plain_int(default)
+            or prop_type == "var-uint64" and _is_plain_int(default)
             or prop_type == "string" and isinstance(default, str)):
             return True
 
@@ -3999,6 +4211,12 @@ _LOG = logging.getLogger(__name__)
 # Regular expression for non-alphanumeric-or-underscore characters.
 _NOT_ALPHANUM_OR_UNDERSCORE = re.compile(r'\W', re.ASCII)
 
+# Matches a valid device class name
+_CLASS_NAME_FULLMATCH = re.compile(r'[a-z][a-z0-9_-]*').fullmatch
+
+# Matches a binding file with a 'class:' key at any nesting level
+_CLASS_KEY_SEARCH = re.compile(r'^\s*class\s*:', re.MULTILINE).search
+
 
 def str_as_token(val: str) -> str:
     """Return a canonical representation of a string as a C token.
@@ -4064,8 +4282,7 @@ _BindingLoader.add_constructor("!include", _binding_include)
 # "Default" binding for properties which are defined by the spec.
 #
 # Zephyr: do not change the _DEFAULT_PROP_TYPES keys without
-# updating the documentation for the DT_PROP() macro in
-# include/devicetree.h.
+# updating the documentation for the DT_PROP() macro.
 #
 
 _DEFAULT_PROP_TYPES: dict[str, str] = {
@@ -4110,3 +4327,14 @@ _DEFAULT_PROP_SPECS: dict[str, PropertySpec] = {
     name: PropertySpec(name, _DEFAULT_PROP_BINDING)
     for name in _DEFAULT_PROP_TYPES
 }
+
+def _is_cpu_node(node: "Node") -> bool:
+    # Returns True if 'node' is a /cpus/cpu@N node per DT spec SS3.8:
+    # a direct child of /cpus whose name-without-unit-address is "cpu".
+    # This structural check is used both to populate edt.cpus and to
+    # decide whether to apply the cpu.yaml fallback in _init_binding().
+    return bool(
+        node.parent
+        and node.parent.path == "/cpus"
+        and node.name.split("@", 1)[0] == "cpu"
+    )

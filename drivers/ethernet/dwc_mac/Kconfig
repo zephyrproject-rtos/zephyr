@@ -10,6 +10,7 @@ DT_CHOSEN_Z_DTCM := zephyr,dtcm
 config ETH_DWC_ETHER_QOS_CORE
 	bool
 	depends on NET_BUF_FIXED_DATA_SIZE
+	select ETH_PHY_DRIVER
 	select CACHE_MANAGEMENT if DCACHE
 	# The DMA descriptor rings are not cache maintained, so they need an
 	# uncached region, which on ARM can only be carved out by the MPU.
@@ -23,6 +24,7 @@ config ETH_DWC_ETHER_QOS_CORE
 config ETH_DWC_ETHER_1000_CORE
 	bool
 	depends on NET_BUF_FIXED_DATA_SIZE
+	select ETH_PHY_DRIVER
 	select CACHE_MANAGEMENT if DCACHE
 	# The DMA descriptor rings are not cache maintained, so they need an
 	# uncached region, which on ARM can only be carved out by the MPU.
@@ -32,6 +34,19 @@ config ETH_DWC_ETHER_1000_CORE
 	  This is a driver for the Synopsys DesignWare Ethernet MAC 10/100/1G Universal,
 	  also referred to as "dwc_ether_mac10_100_1000_universal".
 	  IP version v3.x is supported.
+
+config ETH_ALIF_DWC_ETHER_QOS
+	bool "Driver for DWC Ethernet QoS-based Alif Ensemble"
+	depends on SOC_FAMILY_ENSEMBLE_RTSS || SOC_FAMILY_ENSEMBLE_APSS
+	depends on DT_HAS_ALIF_ENSEMBLE_ETH_ENABLED
+	select ETH_DWC_ETHER_QOS_CORE
+	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
+	select PINCTRL
+	select CLOCK_CONTROL
+	default y
+	help
+	  This enables the Synopsys DesignWare MAC driver on the Alif Ensemble
+	  SoCs.
 
 config ETH_ESP32_DWC_ETHER_1000
 	bool "Driver for DWC Ethernet MAC-based ESP32"
@@ -75,7 +90,9 @@ config ETH_NXP_DWC_ETHER_QOS
 	bool "Driver for DWC Ethernet QoS-based NXP"
 	depends on !ETH_NXP_ENET_QOS
 	depends on !ETH_NXP_S32_GMAC
-	depends on SOC_SERIES_MCXE31X || SOC_FAMILY_MCXN || SOC_FAMILY_MCXA || SOC_SERIES_S32K3
+	depends on SOC_SERIES_MCXE31X || SOC_SERIES_MCXE32X || SOC_FAMILY_MCXN \
+		|| SOC_FAMILY_MCXA || SOC_SERIES_S32K3 || SOC_SERIES_LPC54XXX \
+		|| SOC_SERIES_IMXRT11XX
 	depends on DT_HAS_NXP_ENET_QOS_ENABLED || DT_HAS_NXP_S32_GMAC_ENABLED
 	select ETH_DWC_ETHER_QOS_CORE
 	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
@@ -85,8 +102,9 @@ config ETH_NXP_DWC_ETHER_QOS
 	select CRC
 	default y
 	help
-	  This enables the Synopsys DesignWare MAC driver on NXP MCX N/MCX A/MCX E31
-	  and S32K3 series SoCs, where the IP is named EMAC.
+	  This enables the Synopsys DesignWare MAC driver on NXP MCX N/MCX A/MCX E31/E32,
+	  LPC546xx, S32K3 and i.MX RT11xx series SoCs (named EMAC on MCX E31 and
+	  S32K3, ENET_QOS on i.MX RT11xx).
 
 config ETH_STM32_DWC_ETHER_QOS
 	bool "Driver for DWC Ethernet QoS-based STM32"
@@ -113,13 +131,13 @@ config ETH_STM32_DWC_ETHER_1000
 	bool "Driver for DWC Ethernet MAC-based STM32"
 	depends on !ETH_STM32_HAL
 	depends on SOC_SERIES_STM32F7X || \
-		   SOC_SERIES_STM32F4X || \
-		   SOC_SERIES_STM32F2X || \
-		   SOC_SERIES_STM32F1X
+		SOC_SERIES_STM32F4X || \
+		SOC_SERIES_STM32F2X || \
+		SOC_SERIES_STM32F1X
 	depends on DT_HAS_ST_STM32_ETHERNET_ENABLED
 	select ETH_DWC_ETHER_1000_CORE
 	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT \
-				 && !$(dt_chosen_enabled,$(DT_CHOSEN_Z_DTCM))
+				&& !$(dt_chosen_enabled,$(DT_CHOSEN_Z_DTCM))
 	select PINCTRL
 	select RESET
 	select HWINFO
@@ -144,7 +162,7 @@ config ETH_ROCKCHIP_DWC_ETHER_QOS
 
 config ETH_DWMAC_MMU
 	bool "Synopsys DesignWare MAC driver for MMU based platforms"
-	depends on MMU
+	depends on CPU_HAS_MMU
 	depends on DT_HAS_SNPS_DESIGNWARE_ETHERNET_ENABLED
 	select ETH_DWC_ETHER_QOS_CORE
 	default y
@@ -210,7 +228,7 @@ rsource "Kconfig.mcast"
 
 config ETH_DWC_ETHER_TX_HW_CHECKSUM
 	bool "Use TX hardware checksum"
-	select NET_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
+	select NET_TX_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
 	depends on !SOC_SERIES_ESP32
 	depends on !SOC_SERIES_ESP32P4
 	default y
@@ -223,12 +241,12 @@ config ETH_DWC_ETHER_TX_HW_CHECKSUM
 config ETH_DWC_ETHER_TX_HW_CHECKSUM_EN
 	bool
 	depends on ETH_DWC_ETHER_TX_HW_CHECKSUM
-	depends on NET_CHECKSUM_OFFLOAD
+	depends on NET_TX_CHECKSUM_OFFLOAD
 	default y
 
 config ETH_DWC_ETHER_RX_HW_CHECKSUM
 	bool "Use RX hardware checksum"
-	select NET_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
+	select NET_RX_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
 	default y
 	help
 	  Enable receive checksum offload to enhance throughput
@@ -237,7 +255,7 @@ config ETH_DWC_ETHER_RX_HW_CHECKSUM
 config ETH_DWC_ETHER_RX_HW_CHECKSUM_EN
 	bool
 	depends on ETH_DWC_ETHER_RX_HW_CHECKSUM
-	depends on NET_CHECKSUM_OFFLOAD
+	depends on NET_RX_CHECKSUM_OFFLOAD
 	default y
 
 rsource "Kconfig.ptp"

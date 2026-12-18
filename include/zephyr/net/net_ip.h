@@ -17,7 +17,7 @@
  * @brief IPv4/IPv6 primitives and helpers
  * @defgroup ip_4_6 IPv4/IPv6 primitives and helpers
  * @since 1.0
- * @version 1.0.0
+ * @version 1.1.0
  * @ingroup networking
  * @{
  */
@@ -344,11 +344,18 @@ struct net_linger {
 #if !defined(NET_CMSG_NXTHDR)
 /**
  * Returns the next valid cmsghdr after the passed cmsghdr. It returns NULL
- * when there isn't enough space left in the buffer.
+ * when there isn't enough space left in the buffer, or when the length of
+ * the passed cmsghdr is not valid: too small to hold a header, as is the
+ * case in the unused, zeroed part of a buffer, or larger than what is left
+ * of the buffer.
  */
 #define NET_CMSG_NXTHDR(msghdr, cmsg)					 \
 	(((cmsg) == NULL) ? NET_CMSG_FIRSTHDR(msghdr) :			 \
-	 (((uint8_t *)(cmsg) + NET_ALIGN_H((cmsg)->cmsg_len) +		 \
+	 (((cmsg)->cmsg_len < sizeof(struct net_cmsghdr) ||		 \
+	   (cmsg)->cmsg_len > (size_t)((uint8_t *)((msghdr)->msg_control) + \
+				       (msghdr)->msg_controllen -	 \
+				       (uint8_t *)(cmsg)) ||		 \
+	   (uint8_t *)(cmsg) + NET_ALIGN_H((cmsg)->cmsg_len) +		 \
 	   NET_ALIGN_D(sizeof(struct net_cmsghdr)) >			 \
 	   (uint8_t *)((msghdr)->msg_control) + (msghdr)->msg_controllen) ? \
 	  NULL :							 \
@@ -640,6 +647,12 @@ struct net_icmp_hdr {
 	uint16_t chksum;
 } __packed;
 
+struct net_igmp_hdr {
+	uint8_t type;
+	uint8_t max_rsp;
+	uint16_t chksum;
+} __packed;
+
 struct net_udp_hdr {
 	uint16_t src_port;
 	uint16_t dst_port;
@@ -721,6 +734,8 @@ union net_ip_header {
 union net_proto_header {
 	struct net_udp_hdr *udp;
 	struct net_tcp_hdr *tcp;
+	struct net_icmp_hdr *icmp;
+	struct net_igmp_hdr *igmp;
 };
 
 #define NET_UDPH_LEN	8			/* Size of UDP header */
@@ -1201,7 +1216,7 @@ static inline bool net_ipv6_addr_cmp_raw(const uint8_t *addr1,
 /** @cond INTERNAL_HIDDEN */
 static inline bool net_ipv6_is_ll_addr_raw(const uint8_t *addr)
 {
-	return UNALIGNED_GET((uint16_t *)addr) == net_htons(0xFE80);
+	return (UNALIGNED_GET((uint16_t *)addr) & net_htons(0xFFC0)) == net_htons(0xFE80);
 }
 /** @endcond */
 
@@ -1226,7 +1241,7 @@ static inline bool net_ipv6_is_ll_addr(const struct net_in6_addr *addr)
  */
 static inline bool net_ipv6_is_sl_addr(const struct net_in6_addr *addr)
 {
-	return UNALIGNED_GET(&addr->s6_addr16[0]) == net_htons(0xFEC0);
+	return (UNALIGNED_GET(&addr->s6_addr16[0]) & net_htons(0xFFC0)) == net_htons(0xFEC0);
 }
 
 
@@ -2236,6 +2251,38 @@ static inline bool net_sockaddr_cmp(const struct net_sockaddr *a, const struct n
 		/* Invalid address family */
 		return false;
 	}
+}
+
+/**
+ * @brief Copy a socket address.
+ *
+ * Reads only as many bytes of @p src as its family defines, so @p src may point
+ * to a struct net_sockaddr_in or a struct net_sockaddr_in6. The bytes of @p dst
+ * the address does not fill are set to zero.
+ *
+ * @param dst Destination
+ * @param src IPv4 or IPv6 socket address
+ *
+ * @retval 0 Success.
+ * @retval -EAFNOSUPPORT The family of @p src is neither IPv4 nor IPv6, or the
+ *         build has no support for it. @p dst is all zero.
+ */
+static inline int net_sockaddr_copy(struct net_sockaddr_storage *dst,
+				    const struct net_sockaddr *src)
+{
+	memset(dst, 0, sizeof(*dst));
+
+	if (IS_ENABLED(CONFIG_NET_IPV4) && src->sa_family == NET_AF_INET) {
+		memcpy(dst, src, sizeof(struct net_sockaddr_in));
+		return 0;
+	}
+
+	if (IS_ENABLED(CONFIG_NET_IPV6) && src->sa_family == NET_AF_INET6) {
+		memcpy(dst, src, sizeof(struct net_sockaddr_in6));
+		return 0;
+	}
+
+	return -EAFNOSUPPORT;
 }
 
 /**

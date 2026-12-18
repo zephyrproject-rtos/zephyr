@@ -360,6 +360,7 @@ static int spi_gd32_transceive_impl(const struct device *dev,
 {
 	struct spi_gd32_data *data = dev->data;
 	const struct spi_gd32_config *cfg = dev->config;
+	uint8_t dfs = SPI_WORD_SIZE_GET(config->operation) == 8U ? 1U : 2U;
 	int ret;
 
 	spi_context_lock(&data->ctx, (cb != NULL), cb, userdata, config);
@@ -371,7 +372,7 @@ static int spi_gd32_transceive_impl(const struct device *dev,
 
 	SPI_CTL0(cfg->reg) |= SPI_CTL0_SPIEN;
 
-	spi_context_buffers_setup(&data->ctx, tx_bufs, rx_bufs, 1);
+	spi_context_buffers_setup(&data->ctx, tx_bufs, rx_bufs, dfs);
 
 	spi_context_cs_control(&data->ctx, true);
 
@@ -434,6 +435,8 @@ static int spi_gd32_transceive(const struct device *dev,
 			       const struct spi_buf_set *tx_bufs,
 			       const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_gd32_transceive_impl(dev, config, tx_bufs, rx_bufs, NULL, NULL);
 }
 
@@ -445,6 +448,8 @@ static int spi_gd32_transceive_async(const struct device *dev,
 				     spi_callback_t cb,
 				     void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return spi_gd32_transceive_impl(dev, config, tx_bufs, rx_bufs, cb, userdata);
 }
 #endif
@@ -563,6 +568,8 @@ static void spi_gd32_dma_callback(const struct device *dma_dev, void *arg,
 static int spi_gd32_release(const struct device *dev,
 			    const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_gd32_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -583,6 +590,8 @@ static DEVICE_API(spi, spi_gd32_driver_api) = {
 
 int spi_gd32_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_gd32_data *data = dev->data;
 	const struct spi_gd32_config *cfg = dev->config;
 	int ret;
@@ -675,7 +684,7 @@ int spi_gd32_init(const struct device *dev)
 		SPI_CONTEXT_INIT_LOCK(spi_gd32_data_##idx, ctx),	       \
 		SPI_CONTEXT_INIT_SYNC(spi_gd32_data_##idx, ctx),	       \
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(idx), ctx) };      \
-	static struct spi_gd32_config spi_gd32_config_##idx = {		       \
+	static const struct spi_gd32_config spi_gd32_config_##idx = {	       \
 		.reg = DT_INST_REG_ADDR(idx),				       \
 		.clkid = DT_INST_CLOCKS_CELL(idx, id),			       \
 		.reset = RESET_DT_SPEC_INST_GET(idx),			       \

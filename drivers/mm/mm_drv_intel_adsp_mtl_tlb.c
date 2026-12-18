@@ -140,6 +140,57 @@ static uint16_t tlb_perms_to_flags(uint16_t perms)
 }
 #endif
 
+#ifdef CONFIG_MMU
+/**
+ * Map a page in the MMU through both its cached and uncached aliases.
+ *
+ * The L2 TLB translates both aliases of a virtual page, but the MMU
+ * page tables hold them as separate entries. Only the part of the
+ * virtual space backed 1:1 by physical L2 is mapped statically through
+ * both aliases, so the uncached alias must be mapped here as well, or
+ * coherent accesses to pages beyond physical L2 end would fault.
+ * The uncached alias is never made executable.
+ *
+ * @param va Page-aligned cached virtual address.
+ * @param flags Access flags (SYS_MM_MEM_PERM_* and SYS_MM_MEM_CACHE_*)
+ * @return 0 on success, negative error code otherwise.
+ */
+static int tlb_mmu_map_page(uintptr_t va, uint32_t flags)
+{
+	uintptr_t va_uc = POINTER_TO_UINT(sys_cache_uncached_ptr_get(
+			(__sparse_force void __sparse_cache *)UINT_TO_POINTER(va)));
+	uint32_t flags_uc = (flags & ~(K_MEM_CACHE_MASK | K_MEM_PERM_EXEC)) | K_MEM_CACHE_NONE;
+	int ret;
+
+	ret = arch_mem_map(UINT_TO_POINTER(va), va, CONFIG_MM_DRV_PAGE_SIZE, flags);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return arch_mem_map(UINT_TO_POINTER(va_uc), va_uc, CONFIG_MM_DRV_PAGE_SIZE, flags_uc);
+}
+
+/**
+ * Unmap both the cached and uncached aliases of a page from the MMU.
+ *
+ * @param va Page-aligned cached virtual address.
+ * @return 0 on success, negative error code otherwise.
+ */
+static int tlb_mmu_unmap_page(uintptr_t va)
+{
+	void *va_uc = sys_cache_uncached_ptr_get(
+			(__sparse_force void __sparse_cache *)UINT_TO_POINTER(va));
+	int ret;
+
+	ret = arch_mem_unmap(UINT_TO_POINTER(va), CONFIG_MM_DRV_PAGE_SIZE);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return arch_mem_unmap(va_uc, CONFIG_MM_DRV_PAGE_SIZE);
+}
+#endif
+
 static int sys_mm_drv_hpsram_pwr(uint32_t bank_idx, bool enable, bool non_blocking)
 {
 #if defined(CONFIG_SOC_SERIES_INTEL_ADSP_ACE)
@@ -243,6 +294,17 @@ int sys_mm_drv_map_page(void *virt, uintptr_t phys, uint32_t flags)
 
 	entry_idx = get_tlb_entry_idx(va);
 
+	/* Do not replace an existing mapping, its physical page would leak */
+	if (tlb_entries[entry_idx] & TLB_ENABLE_BIT) {
+		k_spin_unlock(&tlb_lock, key);
+		if (UINT_TO_POINTER(phys) == NULL) {
+			sys_mem_blocks_free_contiguous(&L2_PHYS_SRAM_REGION,
+						       UINT_TO_POINTER(pa), 1);
+		}
+		ret = -EFAULT;
+		goto out;
+	}
+
 #ifdef CONFIG_SOC_INTEL_COMM_WIDGET
 	used_pages++;
 	sys_mm_drv_report_page_usage();
@@ -277,7 +339,7 @@ int sys_mm_drv_map_page(void *virt, uintptr_t phys, uint32_t flags)
 	tlb_entries[entry_idx] = entry;
 
 #ifdef CONFIG_MMU
-	ret = arch_mem_map(virt, va, CONFIG_MM_DRV_PAGE_SIZE, flags);
+	ret = tlb_mmu_map_page(va, flags);
 	__ASSERT(ret == 0, "arch_mem_map() failed %d\n", ret);
 	if (ret != 0) {
 		/* TODO: properly handle failed arch_mem_map(). */
@@ -391,7 +453,7 @@ static int sys_mm_drv_unmap_page_wflush(void *virt, bool flush_data)
 	if (flush_data) {
 		sys_cache_data_flush_range(virt, CONFIG_MM_DRV_PAGE_SIZE);
 #ifdef CONFIG_MMU
-		ret = arch_mem_unmap(virt, CONFIG_MM_DRV_PAGE_SIZE);
+		ret = tlb_mmu_unmap_page(va);
 		__ASSERT(ret == 0, "arch_mem_unmap() failed %d\n", ret);
 		if (ret != 0) {
 			k_panic();
@@ -480,7 +542,7 @@ int sys_mm_drv_update_page_flags(void *virt, uint32_t flags)
 	tlb_entries[entry_idx] = entry;
 
 #ifdef CONFIG_MMU
-	ret = arch_mem_map(virt, va, CONFIG_MM_DRV_PAGE_SIZE, flags);
+	ret = tlb_mmu_map_page(va, flags);
 	__ASSERT(ret == 0, "arch_mem_map() failed %d\n", ret);
 	if (ret != 0) {
 		/* TODO: properly handle failed arch_mem_map(); */
@@ -715,12 +777,15 @@ unlock_out:
 
 out:
 	/*
-	 * Since move is done in virtual space, need to
-	 * flush the cache to make sure the backing physical
-	 * pages have the new data.
+	 * Since move is done in virtual space, flush the new pages to
+	 * make sure the backing physical pages have the new data. The
+	 * old pages were flushed when they were unmapped, and cache
+	 * operations on them now fault where the MMU no longer maps
+	 * them. On errors the new pages may not be mapped either.
 	 */
-	sys_cache_data_flush_range(virt_new, size);
-	sys_cache_data_flush_and_invd_range(virt_old, size);
+	if (ret == 0) {
+		sys_cache_data_flush_range(virt_new, size);
+	}
 
 	return ret;
 }

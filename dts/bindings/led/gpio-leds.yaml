@@ -8,6 +8,10 @@ description: |
 
 compatible: "gpio-leds"
 
+include: base.yaml
+
+class: led
+
 child-binding:
   description: GPIO LED child node
 

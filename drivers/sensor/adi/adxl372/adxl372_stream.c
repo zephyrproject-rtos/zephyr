@@ -24,7 +24,6 @@ static void adxl372_fifo_flush_rtio(const struct device *dev)
 {
 	struct adxl372_data *data = dev->data;
 	uint8_t pow_reg = data->pwr_reg;
-	const struct adxl372_dev_config *cfg = dev->config;
 	uint8_t fifo_config;
 
 	pow_reg &= ~ADXL372_POWER_CTL_MODE_MSK;
@@ -56,7 +55,7 @@ static void adxl372_fifo_flush_rtio(const struct device *dev)
 	pow_reg = data->pwr_reg;
 
 	pow_reg &= ~ADXL372_POWER_CTL_MODE_MSK;
-	pow_reg |= ADXL372_POWER_CTL_MODE(cfg->op_mode);
+	pow_reg |= ADXL372_POWER_CTL_MODE(data->op_mode);
 
 	sqe = rtio_sqe_acquire(data->rtio_ctx);
 	struct rtio_sqe *complete_op = rtio_sqe_acquire(data->rtio_ctx);
@@ -68,13 +67,25 @@ static void adxl372_fifo_flush_rtio(const struct device *dev)
 	rtio_submit(data->rtio_ctx, 0);
 }
 
+/*
+ * End the stream with an error. The FIFO may still be full, keeping the
+ * edge-triggered interrupt line asserted; clearing fifo_full_irq makes the next
+ * stream reconfigure and flush the FIFO.
+ */
+static void adxl372_stream_fail(struct adxl372_data *data, struct rtio_iodev_sqe *iodev_sqe,
+				int err)
+{
+	data->fifo_full_irq = 0;
+	rtio_iodev_sqe_err(iodev_sqe, err);
+}
+
 void adxl372_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
 	const struct sensor_read_config *cfg =
 		(const struct sensor_read_config *)iodev_sqe->sqe.iodev->data;
 	struct adxl372_data *data = (struct adxl372_data *)dev->data;
 	const struct adxl372_dev_config *cfg_372 = dev->config;
-	uint8_t int_value = (uint8_t)~ADXL372_INT1_MAP_FIFO_FULL_MSK;
+	uint8_t int_value = 0;
 	uint8_t fifo_full_irq = 0;
 
 	int rc = gpio_pin_interrupt_configure_dt(&cfg_372->interrupt, GPIO_INT_DISABLE);
@@ -114,7 +125,7 @@ void adxl372_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iode
 		adxl372_configure_fifo(dev, current_fifo_mode, data->fifo_config.fifo_format,
 					data->fifo_config.fifo_samples);
 
-		rc = adxl372_set_op_mode(dev, cfg_372->op_mode);
+		rc = adxl372_set_op_mode(dev, data->op_mode);
 		if (rc < 0) {
 			return;
 		}
@@ -206,7 +217,7 @@ static void adxl372_process_fifo_samples_cb(struct rtio *r, const struct rtio_sq
 
 	if (rtio_sqe_rx_buf(current_sqe, min_read_size, ideal_read_size, &buf, &buf_len) != 0) {
 		LOG_ERR("Failed to get buffer");
-		rtio_iodev_sqe_err(current_sqe, -ENOMEM);
+		adxl372_stream_fail(data, current_sqe, -ENOMEM);
 		gpio_pin_interrupt_configure_dt(&cfg->interrupt, GPIO_INT_EDGE_TO_ACTIVE);
 		return;
 	}
@@ -221,6 +232,7 @@ static void adxl372_process_fifo_samples_cb(struct rtio *r, const struct rtio_sq
 	hdr->timestamp = data->timestamp;
 	hdr->int_status = data->status1;
 	hdr->accel_odr = data->odr;
+	hdr->chip_id = cfg->chip_id;
 	hdr->sample_set_size = sample_set_size;
 
 	if ((cfg->fifo_config.fifo_format == ADXL372_X_FIFO) ||
@@ -276,7 +288,7 @@ static void adxl372_process_fifo_samples_cb(struct rtio *r, const struct rtio_sq
 
 	/* Bail/cancel attempt to read sensor on any error */
 	if (res != 0) {
-		rtio_iodev_sqe_err(current_sqe, res);
+		adxl372_stream_fail(data, current_sqe, res);
 		return;
 	}
 
@@ -309,6 +321,7 @@ static void adxl372_process_status1_cb(struct rtio *r, const struct rtio_sqe *sq
 	uint8_t status1 = data->status1;
 
 	if (data->sqe == NULL) {
+		data->fifo_full_irq = 0;
 		return;
 	}
 
@@ -341,7 +354,7 @@ static void adxl372_process_status1_cb(struct rtio *r, const struct rtio_sqe *sq
 
 	bool fifo_full_irq = false;
 
-	if ((fifo_wmark_cfg != NULL) && (fifo_full_cfg != NULL) &&
+	if (((fifo_wmark_cfg != NULL) || (fifo_full_cfg != NULL)) &&
 	    FIELD_GET(ADXL372_INT1_MAP_FIFO_FULL_MSK, status1)) {
 		fifo_full_irq = true;
 	}
@@ -367,11 +380,20 @@ static void adxl372_process_status1_cb(struct rtio *r, const struct rtio_sqe *sq
 
 	/* Bail/cancel attempt to read sensor on any error */
 	if (res != 0) {
-		rtio_iodev_sqe_err(current_sqe, res);
+		adxl372_stream_fail(data, current_sqe, res);
 		return;
 	}
 
-	enum sensor_stream_data_opt data_opt = MIN(fifo_wmark_cfg->opt, fifo_full_cfg->opt);
+	/* fifo_full_irq is only set when at least one of the two triggers is configured */
+	enum sensor_stream_data_opt data_opt;
+
+	if (fifo_wmark_cfg == NULL) {
+		data_opt = fifo_full_cfg->opt;
+	} else if (fifo_full_cfg == NULL) {
+		data_opt = fifo_wmark_cfg->opt;
+	} else {
+		data_opt = MIN(fifo_wmark_cfg->opt, fifo_full_cfg->opt);
+	}
 
 	if (data_opt == SENSOR_STREAM_DATA_NOP || data_opt == SENSOR_STREAM_DATA_DROP) {
 		uint8_t *buf;
@@ -381,7 +403,7 @@ static void adxl372_process_status1_cb(struct rtio *r, const struct rtio_sqe *sq
 		data->sqe = NULL;
 		if (rtio_sqe_rx_buf(current_sqe, sizeof(struct adxl372_fifo_data),
 				    sizeof(struct adxl372_fifo_data), &buf, &buf_len) != 0) {
-			rtio_iodev_sqe_err(current_sqe, -ENOMEM);
+			adxl372_stream_fail(data, current_sqe, -ENOMEM);
 			gpio_pin_interrupt_configure_dt(&cfg->interrupt, GPIO_INT_EDGE_TO_ACTIVE);
 			return;
 		}
@@ -390,6 +412,7 @@ static void adxl372_process_status1_cb(struct rtio *r, const struct rtio_sqe *sq
 
 		memset(buf, 0, buf_len);
 		rx_data->is_fifo = 1;
+		rx_data->chip_id = cfg->chip_id;
 		rx_data->timestamp = data->timestamp;
 		rx_data->int_status = status1;
 		rx_data->fifo_byte_count = 0;
@@ -427,13 +450,14 @@ void adxl372_stream_irq_handler(const struct device *dev)
 	uint64_t cycles;
 	int rc;
 	if (data->sqe == NULL) {
+		data->fifo_full_irq = 0;
 		return;
 	}
 
 	rc = sensor_clock_get_cycles(&cycles);
 	if (rc != 0) {
 		LOG_ERR("Failed to get sensor clock cycles");
-		rtio_iodev_sqe_err(data->sqe, rc);
+		adxl372_stream_fail(data, data->sqe, rc);
 		return;
 	}
 

@@ -18,7 +18,7 @@
  * @brief Interfaces for display controllers.
  * @defgroup display_interface Display
  * @since 1.14
- * @version 0.10.0
+ * @version 0.11.0
  * @ingroup io_interfaces
  * @{
  *
@@ -31,6 +31,7 @@
 #include <zephyr/device.h>
 #include <errno.h>
 #include <stddef.h>
+#include <zephyr/pixel/formats.h>
 #include <zephyr/types.h>
 #include <zephyr/dt-bindings/display/panel.h>
 
@@ -39,259 +40,55 @@ extern "C" {
 #endif
 
 /**
- * @brief Display pixel formats
+ * @name PIXEL_FORMAT
  *
- * Display pixel format enumeration.
+ * Note that the display names describe the components from the most significant bit while the
+ * ``PIX_FMT_*`` names describe them in memory order, so for instance ``PIXEL_FORMAT_RGB_888`` is
+ * ``PIX_FMT_BGR24`` and ``PIXEL_FORMAT_ARGB_8888`` is ``PIX_FMT_BGRA32``.
  *
- * In case a pixel format consists out of multiple bytes the byte order is
- * big endian.
+ * @{
  */
-enum display_pixel_format {
-	/**
-	 * @brief 24-bit RGB format with 8 bits per component.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   Byte 1   Byte 2
-	 *   7......0 15.....8 23....16
-	 * | Bbbbbbbb Gggggggg Rrrrrrrr | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_RGB_888		= BIT(0), /**< 24-bit RGB */
-
-	/**
-	 * @brief 1-bit monochrome format with 1 bit per pixel, thus each byte represent 8 pixels
-	 * Two variants, with black being either represented by 0 or 1
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   | Byte 1   |
-	 *   7......0   7......0
-	 * | MMMMMMMM | MMMMMMMM | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_MONO01		= BIT(1), /**< Monochrome (0=Black 1=White) */
-	PIXEL_FORMAT_MONO10		= BIT(2), /**< Monochrome (1=Black 0=White) */
-
-	/**
-	 * @brief 32-bit RGB format with 8 bits per component and 8 bits for alpha.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   Byte 1   Byte 2   Byte 3
-	 *   7......0 15.....8 23....16 31....24
-	 * | Bbbbbbbb Gggggggg Rrrrrrrr Aaaaaaaa | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_ARGB_8888		= BIT(3), /**< 32-bit ARGB */
-
-	/**
-	 * @brief 16-bit RGB format packed into two bytes: 5 red bits [15:11], 6
-	 * green bits [10:5], 5 blue bits [4:0].
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   Byte 1   |
-	 *   7......0 15.....8
-	 * | gggBbbbb RrrrrGgg | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_RGB_565		= BIT(4),
-
-	/**
-	 * @brief 16-bit RGB format packed into two bytes. Byte swapped version of
-	 * the PIXEL_FORMAT_RGB_565 format.
-	 *
-	 * @code{.unparsed}
-	 *   7......0 15.....8
-	 * | RrrrrGgg gggBbbbb | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_RGB_565X		= BIT(5),
-
-	/**
-	 * @brief 8-bit Greyscale format
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   | Byte 1   |
-	 *   7......0   7......0
-	 * | Gggggggg | Gggggggg | ...
-	 * @endcode
-	 */
-	PIXEL_FORMAT_L_8		= BIT(6), /**< 8-bit Grayscale/Luminance, equivalent to */
-						  /**< GRAY, GREY, GRAY8, Y8, R8, etc...        */
-
-	/**
-	 * @brief 16-bit Greyscale format with 8-bit luminance and 8-bit for alpha
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0    Byte 1   |
-	 *   7......0  15.....8
-	 * | Gggggggg  Aaaaaaaa | ...
-	 * @endcode
-	 */
-	PIXEL_FORMAT_AL_88		= BIT(7), /**< 8-bit Grayscale/Luminance with alpha */
-
-	/**
-	 * @brief 32-bit RGB format with 8 bits per component and 8 bits unused.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   Byte 1   Byte 2   Byte 3
-	 *   7......0 15.....8 23....16 31....24
-	 * | Bbbbbbbb Gggggggg Rrrrrrrr Xxxxxxxx | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_XRGB_8888 = BIT(8), /**< 32-bit XRGB */
-
-	/**
-	 * @brief 24-bit BGR format with 8 bits per component.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   Byte 1   Byte 2
-	 *   7......0 15.....8 23....16
-	 * | Rrrrrrrr Gggggggg Bbbbbbbb | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_BGR_888 = BIT(9), /**< 24-bit BGR */
-
-	/**
-	 * @brief 32-bit BGR format with 8 bits per component and 8 bits for alpha.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   Byte 1   Byte 2   Byte 3
-	 *   7......0 15.....8 23....16 31....24
-	 * | Rrrrrrrr Gggggggg Bbbbbbbb Aaaaaaaa | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_ABGR_8888 = BIT(10), /**< 32-bit ABGR */
-
-	/**
-	 * @brief 32-bit RGB format with 8 bits per component and 8 bits for alpha.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   Byte 1   Byte 2   Byte 3
-	 *   7......0 15.....8 23....16 31....24
-	 * | Aaaaaaaa Bbbbbbbb Gggggggg Rrrrrrrr | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_RGBA_8888 = BIT(11), /**< 32-bit RGBA */
-
-	/**
-	 * @brief 32-bit BGR format with 8 bits per component and 8 bits for alpha.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   Byte 1   Byte 2   Byte 3
-	 *   7......0 15.....8 23....16 31....24
-	 * | Aaaaaaaa Rrrrrrrr Gggggggg Bbbbbbbb | ...
-	 * @endcode
-	 *
-	 */
-	PIXEL_FORMAT_BGRA_8888 = BIT(12), /**< 32-bit BGRA */
-
-	/**
-	 * @brief 4-bit indexed color format with 2 pixels packed per byte.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   | Byte 1   |
-	 *   7......0   7......0
-	 * | IiiiJjjj | KkkkLlll | ...
-	 * @endcode
-	 *
-	 * The high nibble stores the left pixel and the low nibble stores the
-	 * right pixel. Palette semantics are display-specific.
-	 */
-	PIXEL_FORMAT_I_4 = BIT(13), /**< Packed 4-bit indexed color */
-
-	/**
-	 * @brief 4-bit greyscale format with 2 pixels packed per byte.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   | Byte 1   |
-	 *   7......0   7......0
-	 * | GgggHhhh | IiiiJjjj | ...
-	 * @endcode
-	 *
-	 * The high nibble stores the left pixel and the low nibble stores the
-	 * right pixel.
-	 */
-	PIXEL_FORMAT_L_4 = BIT(14), /**< Packed 4-bit Grayscale/Luminance */
-
-	/**
-	 * @brief Packed YUV 4:2:2 format, two pixels per four bytes.
-	 *
-	 * Each pixel carries its own luminance and the two share a pair of
-	 * chrominance samples, so the format costs sixteen bits per pixel.
-	 *
-	 * Below shows how data are organized in memory.
-	 *
-	 * @code{.unparsed}
-	 *   Byte 0   | Byte 1   | Byte 2   | Byte 3   |
-	 *   7......0   7......0   7......0   7......0
-	 * | Yyyyyyyy | Uuuuuuuu | Yyyyyyyy | Vvvvvvvv | ...
-	 * @endcode
-	 *
-	 * Byte 0 is the luminance of the left pixel and byte 2 that of the
-	 * right one. A display advertising this format converts to RGB itself,
-	 * which is what makes it worth writing pictures out in.
-	 */
-	PIXEL_FORMAT_YUYV = BIT(15),
-};
-
 /**
- * @brief Bits required per pixel for display format
- *
- * This macro expands to the number of bits required for a given display
- * format. It can be used to allocate a framebuffer based on a given
- * display format type
+ * @brief Compatibility header for display pixel formats.
  */
-#define DISPLAY_BITS_PER_PIXEL(fmt)						\
-	((((fmt & PIXEL_FORMAT_RGB_888) >> 0) * 24U) +				\
-	(((fmt & PIXEL_FORMAT_MONO01) >> 1) * 1U) +				\
-	(((fmt & PIXEL_FORMAT_MONO10) >> 2) * 1U) +				\
-	(((fmt & PIXEL_FORMAT_ARGB_8888) >> 3) * 32U) +				\
-	(((fmt & PIXEL_FORMAT_RGB_565) >> 4) * 16U) +				\
-	(((fmt & PIXEL_FORMAT_RGB_565X) >> 5) * 16U) +				\
-	(((fmt & PIXEL_FORMAT_L_8) >> 6) * 8U) +				\
-	(((fmt & PIXEL_FORMAT_AL_88) >> 7) * 16U) +				\
-	(((fmt & PIXEL_FORMAT_XRGB_8888) >> 8) * 32U) +				\
-	(((fmt & PIXEL_FORMAT_BGR_888) >> 9) * 24U) +				\
-	(((fmt & PIXEL_FORMAT_ABGR_8888) >> 10) * 32U) +			\
-	(((fmt & PIXEL_FORMAT_RGBA_8888) >> 11) * 32U) +			\
-	(((fmt & PIXEL_FORMAT_BGRA_8888) >> 12) * 32U) +			\
-	(((fmt & PIXEL_FORMAT_I_4) >> 13) * 4U) +				\
-	(((fmt & PIXEL_FORMAT_L_4) >> 14) * 4U) +				\
-	(((fmt & PIXEL_FORMAT_YUYV) >> 15) * 16U))
+/** @brief Alias of PIX_FMT_BGR24. */
+#define	PIXEL_FORMAT_RGB_888	PIX_FMT_BGR24
+/** @brief Alias of PIX_FMT_BGRA32. */
+#define	PIXEL_FORMAT_ARGB_8888	PIX_FMT_BGRA32
+/** @brief Alias of PIX_FMT_RGB565. */
+#define	PIXEL_FORMAT_RGB_565	PIX_FMT_RGB565
+/** @brief Alias of PIX_FMT_RGB565X. */
+#define	PIXEL_FORMAT_RGB_565X	PIX_FMT_RGB565X
+/** @brief Alias of PIX_FMT_GREY. */
+#define	PIXEL_FORMAT_L_8	PIX_FMT_GREY
+/** @brief Alias of PIX_FMT_AL88. */
+#define	PIXEL_FORMAT_AL_88	PIX_FMT_AL88
+/** @brief Alias of PIX_FMT_BGRX32. */
+#define	PIXEL_FORMAT_XRGB_8888	PIX_FMT_BGRX32
+/** @brief Alias of PIX_FMT_RGB24. */
+#define	PIXEL_FORMAT_BGR_888	PIX_FMT_RGB24
+/** @brief Alias of PIX_FMT_RGBA32. */
+#define	PIXEL_FORMAT_ABGR_8888	PIX_FMT_RGBA32
+/** @brief Alias of PIX_FMT_ABGR32. */
+#define	PIXEL_FORMAT_RGBA_8888	PIX_FMT_ABGR32
+/** @brief Alias of PIX_FMT_ARGB32. */
+#define	PIXEL_FORMAT_BGRA_8888	PIX_FMT_ARGB32
+/** @brief Alias of PIX_FMT_YUYV. */
+#define	PIXEL_FORMAT_YUYV	PIX_FMT_YUYV
+/** @brief Alias of PIX_FMT_NV12. */
+#define	PIXEL_FORMAT_NV12	PIX_FMT_NV12
+/** @brief Alias of PIX_FMT_L4. */
+#define	PIXEL_FORMAT_L_4	PIX_FMT_L4
+/** @brief Alias of PIX_FMT_I4. */
+#define	PIXEL_FORMAT_I_4	PIX_FMT_I4
+/** @brief Alias of PIX_FMT_MONO01. */
+#define	PIXEL_FORMAT_MONO01	PIX_FMT_MONO01
+/** @brief Alias of PIX_FMT_MONO10. */
+#define	PIXEL_FORMAT_MONO10	PIX_FMT_MONO10
+/** @} */
+
+/** @brief Alias of PIX_FMT_BITS_PER_PIXEL. */
+#define	DISPLAY_BITS_PER_PIXEL(fmt)	PIX_FMT_BITS_PER_PIXEL(fmt)
 
 /**
  * @brief Display screen information
@@ -353,12 +150,14 @@ struct display_capabilities {
 	uint16_t x_resolution;
 	/** Display resolution in the Y direction */
 	uint16_t y_resolution;
-	/** Bitwise or of pixel formats supported by the display */
-	uint32_t supported_pixel_formats;
+	/** Zero-terminated table with static storage duration; it remains valid after
+	 * display_get_capabilities() returns and must not be modified.
+	 */
+	const pixel_format_t *supported_pixel_formats;
 	/** Information about display panel */
 	uint32_t screen_info;
 	/** Currently active pixel format for the display */
-	enum display_pixel_format current_pixel_format;
+	pixel_format_t current_pixel_format;
 	/** Current display orientation */
 	enum display_orientation current_orientation;
 	/** Supported callback events mask, 0 when event callback unsupported */
@@ -367,6 +166,34 @@ struct display_capabilities {
 	/** Color palette supported by the display, indexed by pixel value */
 	struct display_palette_color color_palette[CONFIG_DISPLAY_COLOR_PALETTE_MAX_SIZE];
 #endif /* defined(CONFIG_DISPLAY_COLOR_PALETTE) || defined(__DOXYGEN__) */
+};
+
+/** @brief Structure holding display timings. */
+struct display_timing {
+	/** Horizontal active video. */
+	uint32_t hactive;
+	/** Vertical active video. */
+	uint32_t vactive;
+	/** Horizontal sync length. */
+	uint32_t hsync_len;
+	/** Horizontal front porch. */
+	uint32_t hfront_porch;
+	/** Horizontal back porch. */
+	uint32_t hback_porch;
+	/** Vertical sync length. */
+	uint32_t vsync_len;
+	/** Vertical front porch. */
+	uint32_t vfront_porch;
+	/** Vertical back porch. */
+	uint32_t vback_porch;
+	/** Horizontal sync active high. */
+	bool hsync_active;
+	/** Vertical sync active high. */
+	bool vsync_active;
+	/** Data enable active high. */
+	bool de_active;
+	/** Pixel clock active high. */
+	bool pixelclk_active;
 };
 
 /** @brief Structure to describe display data buffer layout */
@@ -516,8 +343,7 @@ typedef void (*display_get_capabilities_api)(const struct device *dev,
  * See display_set_pixel_format() for argument description
  */
 typedef int (*display_set_pixel_format_api)(const struct device *dev,
-					    const enum display_pixel_format
-					    pixel_format);
+					    const pixel_format_t pixel_format);
 
 /**
  * @brief Callback API to set orientation used by the display.
@@ -526,6 +352,20 @@ typedef int (*display_set_pixel_format_api)(const struct device *dev,
 typedef int (*display_set_orientation_api)(const struct device *dev,
 					   const enum display_orientation
 					   orientation);
+
+/**
+ * @brief Callback API to set the timings used by the display.
+ * See display_set_timing() for argument description
+ */
+typedef int (*display_set_timing_api)(const struct device *dev,
+				      const struct display_timing *timing);
+
+/**
+ * @brief Callback API to get the timings used by the display.
+ * See display_get_timing() for argument description
+ */
+typedef int (*display_get_timing_api)(const struct device *dev,
+				      struct display_timing *timing);
 
 /**
  * @brief Callback API to register display event callback.
@@ -590,6 +430,14 @@ __subsystem struct display_driver_api {
 	 * @driver_ops_optional @copybrief display_set_orientation
 	 */
 	display_set_orientation_api set_orientation;
+	/**
+	 * @driver_ops_optional @copybrief display_set_timing
+	 */
+	display_set_timing_api set_timing;
+	/**
+	 * @driver_ops_optional @copybrief display_get_timing
+	 */
+	display_get_timing_api get_timing;
 	/**
 	 * @driver_ops_optional @copybrief display_register_event_cb
 	 */
@@ -814,6 +662,34 @@ static inline void display_get_capabilities(const struct device *dev,
 }
 
 /**
+ * @brief Check pixel_format support
+ *
+ * @param capabilities Pointer to capabilities structure retrieved via display_get_capabilities
+ * @param pixel_format Pixel format support to be checked
+ *
+ * @return true if format is supported else false.
+ */
+static inline bool display_is_pixel_format_supported(
+		const struct display_capabilities *capabilities,
+		const pixel_format_t pixel_format)
+{
+	size_t i = 0;
+
+	__ASSERT(capabilities != NULL, "display_capabilities struct is NULL");
+	__ASSERT(capabilities->supported_pixel_formats != NULL,
+		 "supported_pixel_format pointer is NULL");
+
+	while (capabilities->supported_pixel_formats[i] != 0) {
+		if (capabilities->supported_pixel_formats[i] == pixel_format) {
+			return true;
+		}
+		i++;
+	}
+
+	return false;
+}
+
+/**
  * @brief Set pixel format used by the display
  *
  * @param dev Pointer to device structure
@@ -828,7 +704,7 @@ static inline void display_get_capabilities(const struct device *dev,
  */
 static inline int
 display_set_pixel_format(const struct device *dev,
-			 const enum display_pixel_format pixel_format)
+			 const pixel_format_t pixel_format)
 {
 	const struct display_driver_api *api = DEVICE_API_GET(display, dev);
 
@@ -861,6 +737,60 @@ static inline int display_set_orientation(const struct device *dev,
 	}
 
 	return api->set_orientation(dev, orientation);
+}
+
+/**
+ * @brief Set display timings
+ *
+ * Sets the active area and display timings. Timings can be set at any time
+ * after the device is initialized. Whether they take effect immediately or
+ * are deferred (e.g. to the next frame) is driver specific. Devicetree
+ * timings, if any, are the default and are restored on reset or
+ * re-initialization.
+ *
+ * @param dev Pointer to device structure
+ * @param timing Timings to be used by display
+ *
+ * @return 0 on success else negative errno code.
+ * @retval -ENOSYS Not implemented.
+ * @retval -EINVAL Invalid timings.
+ * @retval -ENOMEM Active area does not fit the preallocated frame buffer.
+ * @retval -EIO Reconfig failure.
+ */
+static inline int display_set_timing(const struct device *dev,
+				     const struct display_timing *timing)
+{
+	const struct display_driver_api *api = DEVICE_API_GET(display, dev);
+
+	if (api->set_timing == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->set_timing(dev, timing);
+}
+
+/**
+ * @brief Get display timings
+ *
+ * Gets the timings currently used by the display.
+ *
+ * @param dev Pointer to device structure
+ * @param timing Pointer to timings structure to be filled
+ *
+ * @return 0 on success else negative errno code.
+ * @retval -ENOSYS Not implemented.
+ * @retval -ENODATA No timings set.
+ */
+static inline int display_get_timing(const struct device *dev,
+				     struct display_timing *timing)
+{
+	const struct display_driver_api *api = DEVICE_API_GET(display, dev);
+
+	if (api->get_timing == NULL) {
+		return -ENOSYS;
+	}
+
+	return api->get_timing(dev, timing);
 }
 
 /**

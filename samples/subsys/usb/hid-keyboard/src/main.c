@@ -17,7 +17,7 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
-static const uint8_t hid_report_desc[] = HID_KEYBOARD_REPORT_DESC();
+static const uint8_t hid_report_desc[] = HID_KEYBOARD_REPORT_DESC(HID_KEY_MENU);
 
 enum kb_leds_idx {
 	KB_LED_NUMLOCK = 0,
@@ -60,6 +60,10 @@ static void input_cb(struct input_event *evt, void *user_data)
 	struct kb_event kb_evt;
 
 	ARG_UNUSED(user_data);
+
+	if (evt->type != INPUT_EV_KEY) {
+		return;
+	}
 
 	kb_evt.code = evt->code;
 	kb_evt.value = evt->value;

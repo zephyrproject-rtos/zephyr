@@ -9,6 +9,7 @@
 #include <soc.h>
 #include <stm32_ll_lptim.h>
 #include <stm32_ll_bus.h>
+#include <stm32_ll_exti.h>
 #include <stm32_ll_rcc.h>
 #include <stm32_ll_pwr.h>
 #include <stm32_ll_system.h>
@@ -19,7 +20,7 @@
 #include <zephyr/irq.h>
 #include <zephyr/drivers/counter.h>
 #include <zephyr/drivers/reset.h>
-#include <zephyr/pm/policy.h>
+#include <zephyr/pm/pm.h>
 
 #include <zephyr/spinlock.h>
 
@@ -145,6 +146,32 @@ static void lptim_enable_autonomous_mode(void)
 		/* Note: LPTIM2, LPTIM5, LPTIM6 do not support autonomous mode */
 		break;
 	}
+}
+
+/**
+ * @brief Enable EXTI wake-up for the LPTIM instance in use
+ *
+ * Enables EXTI wake-up for whichever LPTIM instance is configured as the system
+ * timer.
+ */
+static void lptim_enable_exti_wakeup(void)
+{
+#ifdef CONFIG_SOC_SERIES_STM32WLX
+	/* Enable the LPTIM wakeup EXTI line */
+	LL_EXTI_EnableIT_0_31(LL_EXTI_LINE_29);
+#elif defined(CONFIG_SOC_SERIES_STM32H7X)
+	const uint32_t lptim_base = (uint32_t)LPTIM;
+
+	switch (lptim_base) {
+#if DT_NODE_EXISTS(DT_NODELABEL(lptim1))
+	case DT_REG_ADDR(DT_NODELABEL(lptim1)):
+		LL_EXTI_EnableIT_32_63(LL_EXTI_LINE_47);
+		break;
+#endif
+	default:
+		break;
+	}
+#endif
 }
 
 /**
@@ -326,7 +353,7 @@ void sys_clock_set_timeout(uint32_t ticks, bool idle)
 #ifdef CONFIG_STM32_LPTIM_STDBY_TIMER
 	const struct pm_state_info *next;
 
-	next = pm_policy_next_state(_current_cpu->id, ticks);
+	next = pm_state_next_get(_current_cpu->id);
 
 	/* Check if STANBY or STOP3 is requested */
 	timeout_stdby = false;
@@ -403,6 +430,11 @@ void sys_clock_set_timeout(uint32_t ticks, bool idle)
 	if (err < 0) {
 		return;
 	}
+
+	if (idle) {
+		return;
+	}
+
 	/* passing ticks==1 means "announce the next tick",
 	 * ticks value of zero is legal and
 	 * treated identically: it simply indicates the kernel would like the
@@ -442,14 +474,14 @@ void sys_clock_set_timeout(uint32_t ticks, bool idle)
 	if (next_arr > lptim_time_base) {
 		next_arr = lptim_time_base;
 	}
-	/* The new autoreload value must be LPTIM_GUARD_VALUE clock cycles
-	 * after current lptim to make sure we don't miss
-	 * an autoreload interrupt
+	/* The new autoreload value must be at least LPTIM_GUARD_VALUE clock
+	 * cycles after current lptim (once reduced by one below) to make sure
+	 * we don't miss an autoreload interrupt, and so that the check above
+	 * does not prevent the next call from updating it.
 	 */
-	else if (next_arr < (lp_time + LPTIM_GUARD_VALUE)) {
-		next_arr = lp_time + LPTIM_GUARD_VALUE;
+	else if (next_arr < (lp_time + LPTIM_GUARD_VALUE + 1)) {
+		next_arr = lp_time + LPTIM_GUARD_VALUE + 1;
 	}
-	/* with slow lptim_clock_freq, LPTIM_GUARD_VALUE of 1 is enough */
 	next_arr = next_arr - 1;
 
 	/* Update autoreload register */
@@ -628,10 +660,7 @@ static int sys_clock_driver_init(void)
 		    lptim_irq_handler, 0, 0);
 	irq_enable(DT_IRQN(LPTIM_SYSTIMER_NODE));
 
-#ifdef CONFIG_SOC_SERIES_STM32WLX
-	/* Enable the LPTIM wakeup EXTI line */
-	LL_EXTI_EnableIT_0_31(LL_EXTI_LINE_29);
-#endif
+	lptim_enable_exti_wakeup();
 
 	/* configure the LPTIM counter */
 	LL_LPTIM_SetClockSource(LPTIM, LL_LPTIM_CLK_SOURCE_INTERNAL);
@@ -746,7 +775,7 @@ void sys_clock_idle_exit(void)
 		accumulated_lptim_cnt += missed_lptim_cnt;
 
 		/* Announce the passed ticks to the kernel */
-		dticks = (missed_lptim_cnt * CONFIG_SYS_CLOCK_TICKS_PER_SEC)
+		dticks = ((uint64_t)missed_lptim_cnt * CONFIG_SYS_CLOCK_TICKS_PER_SEC)
 				/ lptim_clock_freq;
 		sys_clock_announce(dticks);
 

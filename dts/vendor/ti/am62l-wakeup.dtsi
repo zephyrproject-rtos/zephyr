@@ -7,6 +7,17 @@
  */
 
 / {
+	wkup_vtm0: vtm@b00000 {
+		compatible = "ti,vtm";
+		reg = <0xb00000 0x1000>,
+		      <0xb01000 0x1000>;
+		reg-names = "cfg1", "cfg2";
+		power-domains = <&wkup_vtm0_pd>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
 	wkup_pinctrl: pinctrl@4084000 {
 		compatible = "ti,k3-pinctrl";
 		reg = <0x04084000 0x24c>;
@@ -43,17 +54,6 @@
 		status = "disabled";
 	};
 
-	wkup_i2c0: i2c@2b200000 {
-		compatible = "ti,omap-i2c";
-		reg = <0x2b200000 0x100>;
-		#address-cells = <1>;
-		#size-cells = <0>;
-		power-domains = <&scmi_pds 57>;
-		clocks = <&scmi_clk 262>;
-		clock-names = "fck";
-		status = "disabled";
-	};
-
 	wkup_rtc0: rtc@2b1f0000 {
 		compatible = "ti,k3-rtc-counter";
 		reg = <0x2b1f0000 0x64>;
@@ -67,5 +67,16 @@
 			alarms-count = <2>;
 			status = "disabled";
 		};
+	};
+
+	wkup_i2c0: i2c@2b200000 {
+		compatible = "ti,omap-i2c";
+		reg = <0x2b200000 0x100>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		power-domains = <&scmi_pds 57>;
+		clocks = <&scmi_clk 262>;
+		clock-names = "fck";
+		status = "disabled";
 	};
 };

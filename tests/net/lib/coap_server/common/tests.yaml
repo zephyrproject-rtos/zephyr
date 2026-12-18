@@ -9,6 +9,10 @@ common:
     - tls
   integration_platforms:
     - native_sim
+    - native_sim/native/64
 
 tests:
   net.coap.server.secure: {}
+  net.coap.server.secure.poll_max_3:
+    extra_configs:
+      - CONFIG_ZVFS_POLL_MAX=3

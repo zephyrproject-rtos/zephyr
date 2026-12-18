@@ -8,6 +8,9 @@ toolchain:
   - gnuarmemb
 supported:
   - gpio
+  - i2c
   - serial
+  - spi
+  - watchdog
 ram: 32
 flash: 256

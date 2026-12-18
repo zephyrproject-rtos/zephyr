@@ -18,8 +18,10 @@ zephyr_library_sources(
   utils.c
   )
 
+zephyr_library_sources_ifdef(CONFIG_NET_CONTEXT net_context.c)
+
 if(CONFIG_NET_OFFLOAD)
-  zephyr_library_sources(net_context.c net_pkt.c)
+  zephyr_library_sources(net_pkt.c)
 endif()
 
 zephyr_library_sources_ifdef(CONFIG_NET_MGMT_EVENT   net_mgmt.c)
@@ -30,7 +32,6 @@ zephyr_library_sources_ifdef(CONFIG_NET_MGMT_EVENT   net_mgmt.c)
 zephyr_library_sources_ifdef(CONFIG_NET_IP icmp.c)
 
 if(CONFIG_NET_NATIVE)
-  zephyr_library_sources(net_context.c)
   zephyr_library_sources(net_pkt.c)
   zephyr_library_sources(net_tc.c)
   zephyr_library_sources_ifdef(CONFIG_NET_IP           connection.c)
@@ -47,6 +48,7 @@ if(CONFIG_NET_NATIVE)
   zephyr_library_sources_ifdef(CONFIG_NET_IPV6_FRAGMENT     ipv6_fragment.c)
   zephyr_library_sources_ifdef(CONFIG_NET_IPV4_FRAGMENT     ipv4_fragment.c)
   zephyr_library_sources_ifdef(CONFIG_NET_MGMT_EVENT   net_mgmt.c)
+  zephyr_library_sources_ifdef(CONFIG_NET_GSO          gso.c)
   zephyr_library_sources_ifdef(CONFIG_NET_PMTU         pmtu.c)
   zephyr_library_sources_ifdef(CONFIG_NET_IPV4_ROUTE   route_ipv4.c)
   zephyr_library_sources_ifdef(CONFIG_NET_PMTU_DPLPMTUD dplpmtud.c)
@@ -67,10 +69,6 @@ if(CONFIG_NET_NATIVE)
   zephyr_library_sources_ifdef(CONFIG_NET_CONNECTION_SOCKETS  connection.c)
   zephyr_library_sources_ifdef(CONFIG_NET_SOCKETS_PACKET      packet_socket.c)
   zephyr_library_sources_ifdef(CONFIG_NET_SOCKETS_CAN         canbus_socket.c)
-
-  if(CONFIG_NET_TCP_ISN_RFC6528 OR CONFIG_NET_IPV6_PE OR CONFIG_NET_IPV6_IID_STABLE)
-    zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
-  endif()
 endif()
 
 if(CONFIG_NET_PKT_ALLOC_STATS)

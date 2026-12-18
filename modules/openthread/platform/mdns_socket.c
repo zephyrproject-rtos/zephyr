@@ -58,6 +58,10 @@ NET_SOCKET_SERVICE_SYNC_DEFINE_STATIC(mdns_udp_service, mdns_receive_handler, MA
 
 otError mdns_plat_socket_init(otInstance *ot_instance, uint32_t ail_iface_idx)
 {
+	ARRAY_FOR_EACH(sockfd_udp, idx) {
+		sockfd_udp[idx].fd = -1;
+	}
+
 	ot_instance_ptr = ot_instance;
 	ail_iface_index = ail_iface_idx;
 
@@ -396,9 +400,14 @@ static void mdns_receive_handler(struct net_socket_service_event *evt)
 	net_socklen_t addrlen;
 	ssize_t len = 0;
 	struct otbr_msg_ctx *req = NULL;
+	uint8_t discard;
 
 	VerifyOrExit(evt->event.revents & ZSOCK_POLLIN);
-	VerifyOrExit(openthread_border_router_allocate_message((void **)&req) == OT_ERROR_NONE);
+	if (openthread_border_router_allocate_message((void **)&req) != OT_ERROR_NONE) {
+		/* Drop the datagram, so that it does not stay queued on the socket */
+		(void)zsock_recv(evt->event.fd, &discard, sizeof(discard), ZSOCK_MSG_DONTWAIT);
+		goto exit;
+	}
 
 #if defined(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4)
 	(void)zsock_getsockopt(evt->event.fd, ZSOCK_SOL_SOCKET, ZSOCK_SO_DOMAIN, &family, &optlen);
@@ -429,9 +438,12 @@ static void mdns_receive_handler(struct net_socket_service_event *evt)
 	req->cb = process_mdns_message;
 
 	openthread_border_router_post_message(req);
+	req = NULL;
 
 exit:
-	return;
+	if (req != NULL) {
+		openthread_border_router_deallocate_message((void *)req);
+	}
 }
 
 static void process_mdns_message(struct otbr_msg_ctx *msg_ctx_ptr)
@@ -446,7 +458,7 @@ static void process_mdns_message(struct otbr_msg_ctx *msg_ctx_ptr)
 	 * query/response that has to be sent.
 	 * Here, we calculate the approximate number of OT message buffers that will be required
 	 * to hold the incoming mDNS packet. If the number of free OT message buffers will drop
-	 * below the imposed limit after the conversion has been perfomed, the incoming packet
+	 * below the imposed limit after the conversion has been performed, the incoming packet
 	 * will be silently dropped.
 	 * A possible scenario would be when multipackets (TC bit set) are received from multiple
 	 * hosts, as mDNS module stores the incoming messages for a period of time.
@@ -484,7 +496,7 @@ void mdns_plat_monitor_interface(struct net_if *ail_iface)
 
 	otPlatMdnsHandleHostAddressRemoveAll(ot_instance_ptr, ail_iface_index);
 
-	ipv6 = ail_iface->config.ip.ipv6;
+	ipv6 = net_if_get_config(ail_iface)->ip.ipv6;
 	ARRAY_FOR_EACH(ipv6->unicast, idx) {
 		unicast = &ipv6->unicast[idx];
 
@@ -496,13 +508,13 @@ void mdns_plat_monitor_interface(struct net_if *ail_iface)
 		otPlatMdnsHandleHostAddressEvent(ot_instance_ptr, &ip6_addr, true,
 						 ail_iface_index);
 	}
-	if (IS_ENABLED(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4) &&
-	    IS_ENABLED(CONFIG_NET_IPV4_MAPPING_TO_IPV6) &&
+#if defined(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4)
+	if (IS_ENABLED(CONFIG_NET_IPV4_MAPPING_TO_IPV6) &&
 	    openthread_border_router_has_ipv4_connectivity()) {
 		struct net_if_ipv4 *ipv4 = NULL;
 		otIp4Address ip4_addr = {0};
 
-		ipv4 = ail_iface->config.ip.ipv4;
+		ipv4 = net_if_get_config(ail_iface)->ip.ipv4;
 		ARRAY_FOR_EACH(ipv4->unicast, idx) {
 			unicast = &ipv4->unicast[idx].ipv4;
 
@@ -516,6 +528,7 @@ void mdns_plat_monitor_interface(struct net_if *ail_iface)
 							 ail_iface_index);
 		}
 	}
+#endif /* CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_IPV4 */
 
 	net_if_unlock(ail_iface);
 }

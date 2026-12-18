@@ -43,7 +43,7 @@ LOG_MODULE_REGISTER(espi_saf, CONFIG_ESPI_LOG_LEVEL);
 #define TAF_ACTIVATION_DELAY_US 1000U
 
 /* Get QMSPI 0 encoded GIRQ information */
-#define XEC_QMSPI_ENC_GIRQ DT_PROP_BY_IDX(DT_INST(0, microchip_xec_qmspi_ldma), girqs, 0)
+#define XEC_QMSPI_ENC_GIRQ DT_PROP_BY_IDX(DT_NODELABEL(qspi0), girqs, 0)
 
 #define XEC_QMSPI_GIRQ MCHP_XEC_ECIA_GIRQ(XEC_QMSPI_ENC_GIRQ)
 #define XEC_QMSPI_GIRQ_POS MCHP_XEC_ECIA_GIRQ_POS(XEC_QMSPI_ENC_GIRQ)
@@ -181,7 +181,7 @@ static inline void mchp_taf_poll2_mask_wr(mm_reg_t taf_base, uint8_t cs, uint16_
 	}
 
 	rval = xec_tafs_field_prep(msk, (uint32_t)val);
-	soc_mmcr_mask_set(taf_base + 0, rval, msk);
+	soc_mmcr_mask_set(taf_base + XEC_TAFS_CFG_CS_POLL2_MASK_OFS, rval, msk);
 }
 
 /* Program the continuous mode entry opcode and optional prefix byte for the flash connect to

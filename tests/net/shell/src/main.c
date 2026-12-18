@@ -30,6 +30,8 @@ LOG_MODULE_REGISTER(net_test, NET_LOG_LEVEL);
 #include <zephyr/net/dummy.h>
 #include <zephyr/net/udp.h>
 #include <zephyr/random/random.h>
+#include <zephyr/shell/shell.h>
+#include <zephyr/shell/shell_dummy.h>
 
 #include "ipv4.h"
 #include "ipv6.h"
@@ -106,7 +108,7 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 
 struct net_udp_context net_udp_context_data;
 
-static struct dummy_api net_udp_if_api = {
+static DEVICE_API(dummy, net_udp_if_api) = {
 	.iface_api.init = net_udp_iface_init,
 	.send = tester_send,
 };
@@ -182,6 +184,10 @@ static void *test_setup(void)
 		zassert_true(0, "exiting");
 	}
 
+	/* The output of a command is captured only once the shell runs. */
+	zassert_true(WAIT_FOR(shell_ready(shell_backend_dummy_get_ptr()), 1000000, k_msleep(10)),
+		     "Dummy shell backend not ready");
+
 	return NULL;
 }
 
@@ -195,7 +201,7 @@ ZTEST(net_shell_test_suite, test_net_shell)
 
 	/* There is no foobar command */
 	ret = shell_execute_cmd(NULL, "net foobar");
-	zassert_equal(ret, 1, "");
+	zassert_equal(ret, -ENOEXEC, "");
 
 	/* The cache flushing commands are registered even when the
 	 * corresponding cache is not built in.
@@ -205,6 +211,146 @@ ZTEST(net_shell_test_suite, test_net_shell)
 
 	ret = shell_execute_cmd(NULL, "net arp flush");
 	zexpect_equal(ret, 0, "");
+}
+
+/* Return value of a command called with "--help": the shell prints the help
+ * itself, unless help option parsing is off and the option reaches the handler.
+ */
+#define HELP_RET (IS_ENABLED(CONFIG_SHELL_HELP_OPT_PARSE) ? SHELL_CMD_HELP_PRINTED : -ENOEXEC)
+
+static int exec_cmd(const char *cmd)
+{
+	shell_backend_dummy_clear_output(shell_backend_dummy_get_ptr());
+
+	return shell_execute_cmd(NULL, cmd);
+}
+
+static bool output_has(const char *str)
+{
+	size_t len;
+	const char *out = shell_backend_dummy_get_output(shell_backend_dummy_get_ptr(), &len);
+
+	return strstr(out, str) != NULL;
+}
+
+ZTEST(net_shell_test_suite, test_net_shell_pkt)
+{
+	int ret;
+
+	ret = exec_cmd("net pkt --help");
+	zexpect_equal(ret, HELP_RET, "net pkt --help (%d)", ret);
+	zexpect_true(output_has(IS_ENABLED(CONFIG_SHELL_HELP_OPT_PARSE) ? "Usage: pkt"
+									: "Invalid ptr value"),
+		     "");
+
+	ret = exec_cmd("net pkt");
+	zexpect_equal(ret, -EINVAL, "net pkt (%d)", ret);
+
+	ret = exec_cmd("net pkt xyz");
+	zexpect_equal(ret, -ENOEXEC, "net pkt xyz (%d)", ret);
+	zexpect_true(output_has("Invalid ptr value"), "");
+
+	ret = exec_cmd("net pkt 0x10");
+	zexpect_equal(ret, -ENOEXEC, "net pkt 0x10 (%d)", ret);
+	zexpect_true(output_has("not recognized as net_pkt"), "");
+
+	/* A real packet is found, with or without the "0x" prefix, whatever
+	 * the width of a pointer.
+	 */
+	static const char *const formats[] = {"net pkt 0x%lx", "net pkt %lx"};
+	struct net_pkt *pkt = net_pkt_alloc(K_NO_WAIT);
+	char cmd[32];
+
+	zassert_not_null(pkt, "Cannot allocate a net_pkt");
+
+	ARRAY_FOR_EACH(formats, i) {
+		snprintk(cmd, sizeof(cmd), formats[i], (unsigned long)(uintptr_t)pkt);
+		ret = exec_cmd(cmd);
+		zexpect_equal(ret, 0, "%s (%d)", cmd, ret);
+		zexpect_true(output_has("buffer chain"), "%s", cmd);
+	}
+
+	net_pkt_unref(pkt);
+}
+
+static void expect_ping_error(const char *cmd, const char *msg)
+{
+	int ret = exec_cmd(cmd);
+
+	zexpect_equal(ret, -ENOEXEC, "%s (%d)", cmd, ret);
+	zexpect_true(output_has(msg), "%s: no \"%s\"", cmd, msg);
+}
+
+ZTEST(net_shell_test_suite, test_net_shell_ping)
+{
+	int ret;
+
+	/* "ping" is a host argument, not a subcommand. */
+	expect_ping_error("net ping ping", "Invalid IP address");
+	expect_ping_error("net ping -c 3 ping", "Invalid IP address");
+	expect_ping_error("net ping 999.1.1.1", "Invalid IP address");
+
+	ret = exec_cmd("net ping --help");
+	zexpect_equal(ret, HELP_RET, "net ping --help (%d)", ret);
+	zexpect_true(output_has(IS_ENABLED(CONFIG_SHELL_HELP_OPT_PARSE) ? "Usage: ping"
+									: "Unrecognized argument"),
+		     "");
+
+	ret = exec_cmd("net ping");
+	zexpect_equal(ret, -EINVAL, "net ping (%d)", ret);
+
+	expect_ping_error("net ping -q", "Target host missing");
+	expect_ping_error("net ping -x 192.0.2.9", "Unrecognized argument");
+	expect_ping_error("net ping -c", "Parse error");
+	expect_ping_error("net ping -I 99 192.0.2.9", "Parse error");
+}
+
+ZTEST(net_shell_test_suite, test_net_shell_http_get_url_too_long)
+{
+	static char cmd[CONFIG_SHELL_CMD_BUFF_SIZE];
+	static const char prefix[] = "net http get http://a/p";
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_HTTP_CLIENT)) {
+		ztest_test_skip();
+	}
+
+	/* A path that does not fit into the URL buffer must be rejected instead
+	 * of overflowing it. The fragment is not part of the request target.
+	 */
+	memcpy(cmd, prefix, sizeof(prefix) - 1);
+	memset(cmd + sizeof(prefix) - 1, 'x', sizeof(cmd) - sizeof(prefix));
+	cmd[sizeof(cmd) - 1] = '\0';
+
+	ret = shell_execute_cmd(NULL, cmd);
+	zassert_equal(ret, -ENOBUFS, "Long path accepted (%d)", ret);
+
+	/* A fragment of the same length is not part of the request target. */
+	cmd[sizeof(prefix) - 1] = '#';
+
+	ret = shell_execute_cmd(NULL, cmd);
+	zassert_not_equal(ret, -ENOBUFS, "Long fragment rejected (%d)", ret);
+}
+
+ZTEST(net_shell_test_suite, test_net_shell_http_get_query_too_long)
+{
+	static char cmd[CONFIG_SHELL_CMD_BUFF_SIZE];
+	static const char prefix[] = "net http get http://a?";
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_HTTP_CLIENT) || IS_ENABLED(CONFIG_SHELL_WILDCARD)) {
+		ztest_test_skip();
+	}
+
+	/* Without a path the query is still part of the request target, so a
+	 * query that does not fit into the URL buffer must be rejected.
+	 */
+	memcpy(cmd, prefix, sizeof(prefix) - 1);
+	memset(cmd + sizeof(prefix) - 1, 'x', sizeof(cmd) - sizeof(prefix));
+	cmd[sizeof(cmd) - 1] = '\0';
+
+	ret = shell_execute_cmd(NULL, cmd);
+	zexpect_equal(ret, -ENOBUFS, "Long query accepted (%d)", ret);
 }
 
 ZTEST_SUITE(net_shell_test_suite, NULL, test_setup, NULL, NULL, NULL);

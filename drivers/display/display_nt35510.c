@@ -15,6 +15,7 @@
 #include <zephyr/drivers/display.h>
 #include <zephyr/drivers/mipi_dsi.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 #include "display_nt35510.h"
@@ -61,7 +62,7 @@ struct nt35510_config {
 };
 
 struct nt35510_data {
-	enum display_pixel_format pixel_format;
+	pixel_format_t pixel_format;
 	enum display_orientation orientation;
 	uint16_t xres;
 	uint16_t yres;
@@ -266,6 +267,12 @@ static int nt35510_set_brightness(const struct device *dev, const uint8_t bright
 	return nt35510_write_reg(dev, MIPI_DCS_SET_DISPLAY_BRIGHTNESS, &brightness, 1);
 }
 
+static const pixel_format_t nt35510_supported_pixel_formats[] = {
+	PIXEL_FORMAT_RGB_565,
+	PIXEL_FORMAT_RGB_888,
+	0,
+};
+
 static void nt35510_get_capabilities(const struct device *dev,
 				     struct display_capabilities *capabilities)
 {
@@ -274,13 +281,13 @@ static void nt35510_get_capabilities(const struct device *dev,
 
 	capabilities->x_resolution = cfg->width;
 	capabilities->y_resolution = cfg->height;
-	capabilities->supported_pixel_formats = PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_RGB_888;
+	capabilities->supported_pixel_formats = nt35510_supported_pixel_formats;
 	capabilities->current_pixel_format = data->pixel_format;
 	capabilities->current_orientation = data->orientation;
 }
 
 static int nt35510_set_pixel_format(const struct device *dev,
-				    const enum display_pixel_format pixel_format)
+				    const pixel_format_t pixel_format)
 {
 	struct nt35510_data *data = dev->data;
 
@@ -409,9 +416,36 @@ static int nt35510_init(const struct device *dev)
 	return 0;
 }
 
+#ifdef CONFIG_PM_DEVICE
+static int nt35510_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	int ret;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_RESUME:
+		ret = nt35510_write_reg(dev, MIPI_DCS_EXIT_SLEEP_MODE, NULL, 0);
+		break;
+	case PM_DEVICE_ACTION_SUSPEND:
+		ret = nt35510_write_reg(dev, MIPI_DCS_ENTER_SLEEP_MODE, NULL, 0);
+		break;
+	default:
+		return -ENOTSUP;
+	}
+
+	return ret;
+}
+#endif
+
+static int nt35510_write(const struct device *dev, const uint16_t x, const uint16_t y,
+			 const struct display_buffer_descriptor *desc, const void *buf)
+{
+	return -ENOTSUP;
+}
+
 static DEVICE_API(display, nt35510_api) = {
 	.blanking_on = nt35510_blanking_on,
 	.blanking_off = nt35510_blanking_off,
+	.write = nt35510_write,
 	.set_brightness = nt35510_set_brightness,
 	.get_capabilities = nt35510_get_capabilities,
 	.set_pixel_format = nt35510_set_pixel_format,
@@ -432,7 +466,9 @@ static DEVICE_API(display, nt35510_api) = {
 	static struct nt35510_data nt35510_data_##n = {                                            \
 		.pixel_format = DT_INST_PROP(n, pixel_format),                                     \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &nt35510_init, NULL, &nt35510_data_##n, &nt35510_config_##n,      \
-			      POST_KERNEL, CONFIG_DISPLAY_NT35510_INIT_PRIORITY, &nt35510_api);
+	PM_DEVICE_DT_INST_DEFINE(n, nt35510_pm_action);                                            \
+	DEVICE_DT_INST_DEFINE(n, nt35510_init, PM_DEVICE_DT_INST_GET(n), &nt35510_data_##n,        \
+			      &nt35510_config_##n, POST_KERNEL,                                    \
+			      CONFIG_DISPLAY_NT35510_INIT_PRIORITY, &nt35510_api);
 
 DT_INST_FOREACH_STATUS_OKAY(NT35510_DEFINE)

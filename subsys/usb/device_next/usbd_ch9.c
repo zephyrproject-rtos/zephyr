@@ -52,7 +52,8 @@ static int post_status_stage(struct usbd_context *const uds_ctx)
 		}
 	}
 
-	if (setup->bRequest == USB_SREQ_SET_FEATURE &&
+	if (USBD_SUPPORTS_HIGH_SPEED &&
+	    setup->bRequest == USB_SREQ_SET_FEATURE &&
 	    setup->wValue == USB_SFS_TEST_MODE) {
 		uint8_t mode = SF_TEST_MODE_SELECTOR(setup->wIndex);
 
@@ -130,11 +131,6 @@ static int sreq_set_configuration(struct usbd_context *const uds_ctx)
 
 	if (setup->wValue && !usbd_config_exist(uds_ctx, speed, setup->wValue)) {
 		return -EPERM;
-	}
-
-	if (setup->wValue == usbd_get_config_value(uds_ctx)) {
-		LOG_DBG("Already in the configuration %u", setup->wValue);
-		return 0;
 	}
 
 	ret = usbd_config_set(uds_ctx, setup->wValue);
@@ -279,6 +275,11 @@ static int sreq_set_feature(struct usbd_context *const uds_ctx)
 	}
 
 	if (unlikely(setup->wValue == USB_SFS_TEST_MODE)) {
+		if (!USBD_SUPPORTS_HIGH_SPEED) {
+			/* Test Mode is only required for High-Speed devices */
+			return -ENOTSUP;
+		}
+
 		return set_feature_test_mode(uds_ctx);
 	}
 
@@ -1118,6 +1119,8 @@ int usbd_handle_ctrl_xfer(struct usbd_context *const uds_ctx,
 	struct usb_setup_packet *setup = usbd_get_setup_pkt(uds_ctx);
 	struct net_buf *next_buf = NULL;
 	struct udc_buf_info *bi;
+	bool is_data_out;
+	bool is_setup;
 	int ret = 0;
 
 	bi = udc_get_buf_info(buf);
@@ -1126,13 +1129,16 @@ int usbd_handle_ctrl_xfer(struct usbd_context *const uds_ctx,
 		return -EIO;
 	}
 
+	is_setup = bi->setup;
+
 	LOG_DBG("Handle control %p ep 0x%02x, len %u, s:%u d:%u s:%u, err %d",
 		buf, bi->ep, buf->len, bi->setup, bi->data, bi->status, err);
 
 	if (err) {
+		is_data_out = bi->data && bi->ep == USB_CONTROL_EP_OUT;
 		net_buf_unref(buf);
 
-		if (bi->setup || (bi->data && bi->ep == USB_CONTROL_EP_OUT)) {
+		if (is_setup || is_data_out) {
 			return usbd_enqueue_setup(uds_ctx);
 		}
 
@@ -1180,7 +1186,7 @@ int usbd_handle_ctrl_xfer(struct usbd_context *const uds_ctx,
 			goto ctrl_xfer_stall;
 		}
 
-		if (bi->setup && reqtype_is_to_device(setup) && setup->wLength) {
+		if (is_setup && reqtype_is_to_device(setup) && setup->wLength) {
 			/*
 			 * Handler indicated that Data OUT should be received.
 			 * Allocate and enqueue buffer.

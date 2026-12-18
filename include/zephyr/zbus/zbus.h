@@ -602,6 +602,9 @@ struct zbus_async_listener_work {
 	struct k_fifo *message_fifo;
 	struct k_work_q *queue;
 	void (*callback)(const struct zbus_channel *chan, const void *msg);
+#if defined(CONFIG_TRACING_ZBUS)
+	const struct zbus_observer *obs;
+#endif
 };
 
 void async_listener_work_handler(struct k_work *item);
@@ -623,11 +626,15 @@ void async_listener_work_handler(struct k_work *item);
  */
 #define ZBUS_ASYNC_LISTENER_DEFINE_WITH_ENABLE(_name, _cb, _enable)               \
 	static K_FIFO_DEFINE(_zbus_observer_work_fifo_##_name);                   \
+	_ZBUS_OBS_EXTERN(_name);                                                  \
 	static struct zbus_async_listener_work _zbus_observer_work_##_name = {    \
 		.work = Z_WORK_INITIALIZER(async_listener_work_handler),          \
 		.message_fifo = &_CONCAT(_zbus_observer_work_fifo_, _name),       \
 		.queue = &k_sys_work_q,                                           \
 		.callback = _cb,                                                  \
+		IF_ENABLED(CONFIG_TRACING_ZBUS, (                                 \
+			.obs = &_name,                                            \
+		))                                                                \
 	};                                                                        \
 	static struct zbus_observer_data _CONCAT(_zbus_obs_data_, _name) = {      \
 		.enabled = _enable,                                               \
@@ -1016,6 +1023,10 @@ static inline void *zbus_chan_user_data(const struct zbus_channel *chan)
 
 /**
  * @brief Set the channel's msg subscriber `net_buf` pool.
+ *
+ * Async listeners read the message in place, so the data of the pool's
+ * buffers must be aligned for the message type, as with
+ * NET_BUF_POOL_HEAP_DEFINE() or NET_BUF_POOL_FIXED_ALIGN_DEFINE().
  *
  * @kconfig_dep{CONFIG_ZBUS_MSG_SUBSCRIBER_NET_BUF_POOL_ISOLATION}
  *

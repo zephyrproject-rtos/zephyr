@@ -246,6 +246,13 @@ Miscellaneous unit test concepts
 Lower Link Layer
 ****************
 
+LLL implementations with a page of their own:
+
+.. toctree::
+   :maxdepth: 1
+
+   bluetooth-ctlr-bsim-lll.rst
+
 LLL Execution
 =============
 

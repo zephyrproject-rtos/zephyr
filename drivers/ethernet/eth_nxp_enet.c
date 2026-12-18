@@ -68,6 +68,20 @@ LOG_MODULE_REGISTER(LOG_MODULE_NAME);
 
 #define RING_ID 0
 
+/* The longest frame of the network stack, with a VLAN and a DSA tag when enabled, and its FCS */
+#define ETH_NXP_ENET_MAX_FRAMELEN (NET_ETH_MAX_FRAME_SIZE + ENET_FRAME_CRC_LEN)
+#define ETH_NXP_ENET_BUFFER_SIZE \
+		ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, ENET_BUFF_ALIGNMENT)
+
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+/* A descriptor takes one net buffer, so a frame takes this many. */
+#define NXP_ENET_RX_BUFF_SIZE CONFIG_NET_BUF_DATA_SIZE
+#define NXP_ENET_RX_FRAME_BUFS \
+	DIV_ROUND_UP(ETH_NXP_ENET_MAX_FRAMELEN, NXP_ENET_RX_BUFF_SIZE)
+#else
+#define NXP_ENET_RX_BUFF_SIZE ETH_NXP_ENET_BUFFER_SIZE
+#endif
+
 enum mac_address_source {
 	MAC_ADDR_SOURCE_UNIQUE,
 	MAC_ADDR_SOURCE_FUSED,
@@ -103,18 +117,118 @@ struct nxp_enet_mac_data {
 	enet_handle_t enet_handle;
 	struct k_sem tx_buf_sem;
 	struct k_work rx_work;
+	struct k_work_delayable rx_resume_work;
 	const struct device *dev;
 	struct k_sem rx_thread_sem;
+#ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 	struct k_mutex rx_frame_buf_mutex;
+#endif
 #ifdef CONFIG_PTP_CLOCK_NXP_ENET
 	struct nxp_enet_ptp_data ptp;
 #endif
 	uint8_t *tx_frame_buf;
+#ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 	uint8_t *rx_frame_buf;
+#endif
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+	/*
+	 * The buffers out with the DMA: one per descriptor, plus a frame's
+	 * worth, since the SDK takes each replacement before it returns the
+	 * old buffer. Nothing touches a buffer while it is out here, so
+	 * buf->data still matches the address the SDK hands back.
+	 */
+	struct net_buf *rx_bufs[CONFIG_ETH_NXP_ENET_RX_BUFFERS + NXP_ENET_RX_FRAME_BUFS];
+	struct k_spinlock rx_bufs_lock;
+#endif
 };
 
-static K_THREAD_STACK_DEFINE(enet_rx_stack, CONFIG_ETH_NXP_ENET_RX_THREAD_STACK_SIZE);
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+static void *eth_nxp_enet_rx_alloc(ENET_Type *base, void *user_data, uint8_t ring_id)
+{
+	const struct device *dev = user_data;
+	struct nxp_enet_mac_data *data = dev->data;
+	struct net_buf *buf;
+	k_spinlock_key_t key;
+
+	ARG_UNUSED(base);
+	ARG_UNUSED(ring_id);
+
+	buf = net_pkt_get_reserve_rx_data(NXP_ENET_RX_BUFF_SIZE, K_NO_WAIT);
+	if (buf == NULL) {
+		return NULL;
+	}
+
+	key = k_spin_lock(&data->rx_bufs_lock);
+	ARRAY_FOR_EACH(data->rx_bufs, i) {
+		if (data->rx_bufs[i] == NULL) {
+			data->rx_bufs[i] = buf;
+			k_spin_unlock(&data->rx_bufs_lock, key);
+			return buf->data;
+		}
+	}
+	k_spin_unlock(&data->rx_bufs_lock, key);
+
+	/* More buffers out at once than the SDK says it takes: something is off. */
+	LOG_ERR_RATELIMIT("no slot for a receive buffer");
+	net_buf_unref(buf);
+
+	return NULL;
+}
+
+/* Takes the buffer back from the DMA. Unrefs it as well unless keep is asked. */
+static struct net_buf *eth_nxp_enet_rx_claim(struct nxp_enet_mac_data *data,
+					     void *addr, bool keep)
+{
+	k_spinlock_key_t key = k_spin_lock(&data->rx_bufs_lock);
+	struct net_buf *buf = NULL;
+
+	ARRAY_FOR_EACH(data->rx_bufs, i) {
+		if (data->rx_bufs[i] != NULL && data->rx_bufs[i]->data == addr) {
+			buf = data->rx_bufs[i];
+			data->rx_bufs[i] = NULL;
+			break;
+		}
+	}
+	k_spin_unlock(&data->rx_bufs_lock, key);
+
+	if (buf == NULL) {
+		LOG_ERR_RATELIMIT("receive buffer %p is not one of ours", addr);
+		return NULL;
+	}
+
+	if (!keep) {
+		net_buf_unref(buf);
+		return NULL;
+	}
+
+	return buf;
+}
+
+static void eth_nxp_enet_rx_free(ENET_Type *base, void *buffer, void *user_data, uint8_t ring_id)
+{
+	const struct device *dev = user_data;
+
+	ARG_UNUSED(base);
+	ARG_UNUSED(ring_id);
+
+	(void)eth_nxp_enet_rx_claim(dev->data, buffer, false);
+}
+#endif /* CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY */
+
+static K_KERNEL_STACK_DEFINE(enet_rx_stack, CONFIG_ETH_NXP_ENET_RX_THREAD_STACK_SIZE);
 static struct k_work_q rx_work_queue;
+
+/* Priority of the dedicated ENET RX drain thread. Cooperative by default;
+ * on a sustained 1G receive path that can be delayed long enough for the RX
+ * DMA to overrun its descriptors (kStatus_ENET_RxFrameError). Selecting
+ * ETH_NXP_ENET_RX_THREAD_PREEMPTIVE runs it preemptibly so it recycles
+ * descriptors promptly.
+ */
+#if defined(CONFIG_ETH_NXP_ENET_RX_THREAD_PREEMPTIVE)
+#define ENET_RX_THREAD_PRIO K_PRIO_PREEMPT(CONFIG_ETH_NXP_ENET_RX_THREAD_PRIORITY)
+#else
+#define ENET_RX_THREAD_PRIO K_PRIO_COOP(CONFIG_ETH_NXP_ENET_RX_THREAD_PRIORITY)
+#endif
 
 static int rx_queue_init(void)
 {
@@ -122,8 +236,8 @@ static int rx_queue_init(void)
 
 	k_work_queue_init(&rx_work_queue);
 	k_work_queue_start(&rx_work_queue, enet_rx_stack,
-			   K_THREAD_STACK_SIZEOF(enet_rx_stack),
-			   K_PRIO_COOP(CONFIG_ETH_NXP_ENET_RX_THREAD_PRIORITY),
+			   K_KERNEL_STACK_SIZEOF(enet_rx_stack),
+			   ENET_RX_THREAD_PRIO,
 			   &cfg);
 
 	return 0;
@@ -179,18 +293,138 @@ static inline void eth_wait_for_ptp_ts(const struct device *dev, struct net_pkt 
 static const struct device *eth_nxp_enet_get_ptp_clock(const struct device *dev,
 						       struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_enet_mac_config *config = dev->config;
 
 	return config->ptp_clock;
 }
+
+/* The descriptor holds the fraction of the second; the clock has the rest. */
+static void eth_nxp_enet_rx_timestamp(const struct device *dev, struct net_pkt *pkt,
+				      uint32_t nanosecond)
+{
+	const struct nxp_enet_mac_config *config = dev->config;
+	struct nxp_enet_mac_data *data = dev->data;
+	struct net_ptp_time ptp_time;
+
+	/* Without a running 1588 timer the frame has no timestamp */
+	if (!data->ptp.ptp_running) {
+		return;
+	}
+
+	k_mutex_lock(data->ptp.ptp_mutex, K_FOREVER);
+	ptp_clock_get(config->ptp_clock, &ptp_time);
+
+	/* The second turned over between the two readings. */
+	if (ptp_time.nanosecond < nanosecond) {
+		ptp_time.second--;
+	}
+
+	pkt->timestamp.nanosecond = nanosecond;
+	pkt->timestamp.second = ptp_time.second;
+	net_pkt_set_rx_timestamping(pkt, true);
+	k_mutex_unlock(data->ptp.ptp_mutex);
+}
+#else
+#define eth_nxp_enet_rx_timestamp(...)
 #endif /* CONFIG_PTP_CLOCK_NXP_ENET */
+
+/* With the accelerator on, the ENET inserts the IPv4 header checksum and the
+ * TCP, UDP and ICMP checksum into every frame it sends, and it needs the
+ * checksum fields cleared. The stack clears them only when it offloads the
+ * checksum, but a frame forwarded by a bridge, or sent by the bridge
+ * interface, has them filled in.
+ */
+static void eth_nxp_enet_clear_tx_chksum(uint8_t *frame, size_t len)
+{
+	const struct net_eth_hdr *eth_hdr = (const struct net_eth_hdr *)frame;
+	size_t ip_off = sizeof(struct net_eth_hdr);
+	uint16_t type;
+	size_t chksum_off;
+	size_t l4_off;
+	uint8_t proto;
+
+	if (len < ip_off) {
+		return;
+	}
+
+	type = eth_hdr->type;
+
+	/* The ENET also inserts the checksums of a frame with an 802.1Q tag */
+	if (type == net_htons(NET_ETH_PTYPE_VLAN)) {
+		ip_off = sizeof(struct net_eth_vlan_hdr);
+		if (len < ip_off) {
+			return;
+		}
+
+		type = ((const struct net_eth_vlan_hdr *)frame)->type;
+	}
+
+	if (type == net_htons(NET_ETH_PTYPE_IP)) {
+		struct net_ipv4_hdr *ipv4_hdr = (struct net_ipv4_hdr *)&frame[ip_off];
+
+		if (len < ip_off + sizeof(struct net_ipv4_hdr)) {
+			return;
+		}
+
+		ipv4_hdr->chksum = 0U;
+
+		/* The protocol checksum covers the whole datagram, which a
+		 * fragment does not carry, so the stack computes it in software
+		 * before fragmenting.
+		 */
+		if ((sys_get_be16(ipv4_hdr->offset) &
+		     (NET_IPV4_MORE_FRAG_MASK | NET_IPV4_FRAGH_OFFSET_MASK)) != 0U) {
+			return;
+		}
+
+		l4_off = ip_off + (size_t)(ipv4_hdr->vhl & 0x0fU) * 4U;
+		proto = ipv4_hdr->proto;
+	} else if (type == net_htons(NET_ETH_PTYPE_IPV6)) {
+		const struct net_ipv6_hdr *ipv6_hdr = (const struct net_ipv6_hdr *)&frame[ip_off];
+
+		if (len < ip_off + sizeof(struct net_ipv6_hdr)) {
+			return;
+		}
+
+		l4_off = ip_off + sizeof(struct net_ipv6_hdr);
+		proto = ipv6_hdr->nexthdr;
+	} else {
+		return;
+	}
+
+	switch (proto) {
+	case NET_IPPROTO_TCP:
+		chksum_off = l4_off + offsetof(struct net_tcp_hdr, chksum);
+		break;
+	case NET_IPPROTO_UDP:
+		chksum_off = l4_off + offsetof(struct net_udp_hdr, chksum);
+		break;
+	case NET_IPPROTO_ICMP:
+		chksum_off = l4_off + offsetof(struct net_icmp_hdr, chksum);
+		break;
+	default:
+		return;
+	}
+
+	if (chksum_off + sizeof(uint16_t) <= len) {
+		sys_put_be16(0U, &frame[chksum_off]);
+	}
+}
 
 static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_enet_mac_data *data = dev->data;
-	uint16_t total_len = net_pkt_get_len(pkt);
+	size_t total_len = net_pkt_get_len(pkt);
 	bool frame_is_timestamped;
 	status_t ret;
+
+	if (total_len > NET_ETH_MAX_FRAME_SIZE) {
+		return -EMSGSIZE;
+	}
 
 	/* Wait for a TX buffer descriptor to be available */
 	k_sem_take(&data->tx_buf_sem, K_FOREVER);
@@ -201,10 +435,26 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 		return ret;
 	}
 
-	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt);
+	if (IS_ENABLED(CONFIG_ETH_NXP_ENET_HW_ACCELERATION)) {
+		eth_nxp_enet_clear_tx_chksum(data->tx_frame_buf, total_len);
+	}
 
+	frame_is_timestamped = net_pkt_is_tx_timestamping(pkt);
+#if defined(CONFIG_PTP_CLOCK_NXP_ENET)
+	/*
+	 * Without a running 1588 timer there is no timestamp, and reading the timer when the
+	 * frame is reclaimed would wait forever with interrupts locked
+	 */
+	frame_is_timestamped = frame_is_timestamped && data->ptp.ptp_running;
+#endif
+
+	/*
+	 * The reclaim callback releases the packet given as frame context. Only a
+	 * timestamped frame gets a reference for it, in eth_wait_for_ptp_ts(), so
+	 * only that frame carries the packet.
+	 */
 	ret = ENET_SendFrame(data->base, &data->enet_handle, data->tx_frame_buf, total_len, RING_ID,
-			     frame_is_timestamped, pkt);
+			     frame_is_timestamped, frame_is_timestamped ? pkt : NULL);
 
 	if (ret != kStatus_Success) {
 		LOG_ERR("ENET_SendFrame error: %d", ret);
@@ -222,6 +472,8 @@ static int eth_nxp_enet_tx(const struct device *dev, struct net_pkt *pkt)
 static enum ethernet_hw_caps eth_nxp_enet_get_capabilities(const struct device *dev,
 							   struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_enet_mac_config *config = dev->config;
 	enum ethernet_hw_caps caps;
 
@@ -253,6 +505,8 @@ static int eth_nxp_enet_set_config(const struct device *dev,
 				   enum ethernet_config_type type,
 				   const struct ethernet_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_enet_mac_data *data = dev->data;
 
 	switch (type) {
@@ -304,9 +558,10 @@ static int eth_nxp_enet_get_config(const struct device *dev,
 	case ETHERNET_CONFIG_TYPE_TX_CHECKSUM_SUPPORT:
 		cfg->chksum_support = ETHERNET_CHECKSUM_SUPPORT_IPV4_HEADER	|
 				      ETHERNET_CHECKSUM_SUPPORT_IPV4_ICMP	|
-				      ETHERNET_CHECKSUM_SUPPORT_IPV6_HEADER	|
-				      ETHERNET_CHECKSUM_SUPPORT_TCP		|
-				      ETHERNET_CHECKSUM_SUPPORT_UDP;
+				      ETHERNET_CHECKSUM_SUPPORT_IPV4_TCP	|
+				      ETHERNET_CHECKSUM_SUPPORT_IPV4_UDP	|
+				      ETHERNET_CHECKSUM_SUPPORT_IPV6_TCP	|
+				      ETHERNET_CHECKSUM_SUPPORT_IPV6_UDP;
 		return 0;
 	default:
 		break;
@@ -315,18 +570,95 @@ static int eth_nxp_enet_get_config(const struct device *dev,
 	return -ENOTSUP;
 }
 
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 static int eth_nxp_enet_rx(const struct device *dev)
 {
-#if defined(CONFIG_PTP_CLOCK_NXP_ENET)
-	const struct nxp_enet_mac_config *config = dev->config;
-	struct net_ptp_time ptp_time;
-#endif
+	struct nxp_enet_mac_data *data = dev->data;
+	enet_buffer_struct_t bufs[NXP_ENET_RX_FRAME_BUFS] = {0};
+	enet_rx_frame_struct_t frame = { .rxBuffArray = bufs };
+	struct net_pkt *pkt = NULL;
+	struct net_if *iface;
+	status_t status;
+	uint16_t taken = 0;
+	unsigned int used = 0;
+	int err = -EIO;
+
+	status = ENET_GetRxFrame(data->base, &data->enet_handle, &frame, RING_ID);
+	if (status == kStatus_ENET_RxFrameEmpty) {
+		return 0;
+	} else if (status != kStatus_Success) {
+		/* The SDK already returned the buffers to the ring. */
+		eth_stats_update_errors_rx(get_iface(data));
+		/* RxFrameDrop: no net buffer was free to replace the ones of the frame */
+		return (status == kStatus_ENET_RxFrameDrop) ? -ENOMEM : -EIO;
+	}
+
+	pkt = net_pkt_rx_alloc_on_iface(get_iface(data), K_NO_WAIT);
+	if (pkt == NULL) {
+		err = -ENOMEM;
+		goto drop;
+	}
+
+	for (used = 0; used < ARRAY_SIZE(bufs) && bufs[used].buffer != NULL; used++) {
+		struct net_buf *buf;
+
+		if (bufs[used].length == 0) {
+			/* Nothing of the frame in it, but it is off the ring all the same. */
+			(void)eth_nxp_enet_rx_claim(data, bufs[used].buffer, false);
+			bufs[used].buffer = NULL;
+			continue;
+		}
+
+		buf = eth_nxp_enet_rx_claim(data, bufs[used].buffer, true);
+		if (buf == NULL) {
+			goto drop;
+		}
+
+		bufs[used].buffer = NULL;
+		net_buf_add(buf, bufs[used].length);
+		net_pkt_append_buffer(pkt, buf);
+		taken += bufs[used].length;
+	}
+
+	if (taken != frame.totLen) {
+		LOG_ERR_RATELIMIT("frame of %u bytes came back as %u", frame.totLen, taken);
+		goto drop;
+	}
+
+	eth_nxp_enet_rx_timestamp(dev, pkt, frame.rxAttribute.timestamp);
+
+	iface = get_iface(data);
+	if (net_recv_data(iface, pkt) < 0) {
+		goto drop;
+	}
+
+	return 1;
+drop:
+	/* Buffers on the packet go back with it; the rest are ours. */
+	for (; used < ARRAY_SIZE(bufs); used++) {
+		if (bufs[used].buffer != NULL) {
+			(void)eth_nxp_enet_rx_claim(data, bufs[used].buffer, false);
+		}
+	}
+
+	if (pkt != NULL) {
+		net_pkt_unref(pkt);
+	}
+
+	eth_stats_update_errors_rx(get_iface(data));
+
+	return err;
+}
+#else /* CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY */
+static int eth_nxp_enet_rx(const struct device *dev)
+{
 	struct nxp_enet_mac_data *data = dev->data;
 	uint32_t frame_length = 0U;
 	struct net_if *iface;
 	struct net_pkt *pkt = NULL;
 	status_t status;
 	uint32_t ts;
+	int err = -EIO;
 
 	status = ENET_GetRxFrameSize(&data->enet_handle,
 				     (uint32_t *)&frame_length, RING_ID);
@@ -335,7 +667,7 @@ static int eth_nxp_enet_rx(const struct device *dev)
 	} else if (status == kStatus_ENET_RxFrameError) {
 		enet_data_error_stats_t error_stats;
 
-		LOG_ERR("ENET_GetRxFrameSize return: %d", (int)status);
+		LOG_ERR_RATELIMIT("ENET_GetRxFrameSize return: %d", (int)status);
 
 		ENET_GetRxErrBeforeReadFrame(&data->enet_handle,
 					     &error_stats, RING_ID);
@@ -343,7 +675,7 @@ static int eth_nxp_enet_rx(const struct device *dev)
 	}
 
 	if (frame_length > NET_ETH_MAX_FRAME_SIZE) {
-		LOG_ERR("Frame too large (%d)", frame_length);
+		LOG_ERR_RATELIMIT("Frame too large (%d)", frame_length);
 		goto flush;
 	}
 
@@ -351,6 +683,7 @@ static int eth_nxp_enet_rx(const struct device *dev)
 	pkt = net_pkt_rx_alloc_with_buffer(data->iface, frame_length,
 					   NET_AF_UNSPEC, 0, K_NO_WAIT);
 	if (!pkt) {
+		err = -ENOMEM;
 		goto flush;
 	}
 
@@ -360,35 +693,16 @@ static int eth_nxp_enet_rx(const struct device *dev)
 	k_mutex_unlock(&data->rx_frame_buf_mutex);
 
 	if (status) {
-		LOG_ERR("ENET_ReadFrame failed: %d", (int)status);
+		LOG_ERR_RATELIMIT("ENET_ReadFrame failed: %d", (int)status);
 		goto error;
 	}
 
 	if (net_pkt_write(pkt, data->rx_frame_buf, frame_length)) {
-		LOG_ERR("Unable to write frame into the packet");
+		LOG_ERR_RATELIMIT("Unable to write frame into the packet");
 		goto error;
 	}
 
-#if defined(CONFIG_PTP_CLOCK_NXP_ENET)
-	k_mutex_lock(data->ptp.ptp_mutex, K_FOREVER);
-
-	/* Timestamp the packet using PTP clock. Add full second part
-	 * the hardware timestamp contains the fractional part of the second only
-	 */
-	ptp_clock_get(config->ptp_clock, &ptp_time);
-
-	/* If latest timestamp reloads after getting from Rx BD,
-	 * then second - 1 to make sure the actual Rx timestamp is accurate
-	 */
-	if (ptp_time.nanosecond < ts) {
-		ptp_time.second--;
-	}
-
-	pkt->timestamp.nanosecond = ts;
-	pkt->timestamp.second = ptp_time.second;
-	net_pkt_set_rx_timestamping(pkt, true);
-	k_mutex_unlock(data->ptp.ptp_mutex);
-#endif /* CONFIG_PTP_CLOCK_NXP_ENET */
+	eth_nxp_enet_rx_timestamp(dev, pkt, ts);
 
 	iface = get_iface(data);
 	if (net_recv_data(iface, pkt) < 0) {
@@ -409,7 +723,19 @@ error:
 		net_pkt_unref(pkt);
 	}
 	eth_stats_update_errors_rx(get_iface(data));
-	return -EIO;
+	return err;
+}
+#endif /* CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY */
+
+static void eth_nxp_enet_rx_resume(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct nxp_enet_mac_data *data =
+		CONTAINER_OF(dwork, struct nxp_enet_mac_data, rx_resume_work);
+
+	/* Stands in for the RX interrupt, which is still masked */
+	k_sem_give(&data->rx_thread_sem);
+	k_work_submit_to_queue(&rx_work_queue, &data->rx_work);
 }
 
 static void eth_nxp_enet_rx_thread(struct k_work *work)
@@ -417,17 +743,37 @@ static void eth_nxp_enet_rx_thread(struct k_work *work)
 	struct nxp_enet_mac_data *data =
 		CONTAINER_OF(work, struct nxp_enet_mac_data, rx_work);
 	const struct device *dev = data->dev;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int ret;
 
 	if (k_sem_take(&data->rx_thread_sem, K_FOREVER)) {
 		return;
 	}
 
+	/*
+	 * Keep reading after a dropped frame (-EIO) too. It has been consumed,
+	 * and the ISR already cleared the RX flags, so the frames still in the
+	 * ring would not raise another interrupt.
+	 */
 	do {
 		ret = eth_nxp_enet_rx(dev);
-	} while (ret == 1);
+	} while ((ret != 0) && (ret != -ENOMEM));
 
-	ENET_EnableInterrupts(data->base, kENET_RxFrameInterrupt | kENET_RxBufferInterrupt);
+	if (ret == 0) {
+		ENET_EnableInterrupts(data->base, kENET_RxFrameInterrupt | kENET_RxBufferInterrupt);
+		return;
+	}
+
+	/*
+	 * No packet buffer is free. This work queue is cooperative, so the network
+	 * stack, which frees the buffers, only runs once it blocks: keep the RX
+	 * interrupt masked and come back one tick later, which also picks up the
+	 * frames left in the ring. Meanwhile the MAC drops what does not fit in
+	 * the ring, at no CPU cost.
+	 */
+	k_work_schedule_for_queue(&rx_work_queue, &data->rx_resume_work, K_TICKS(1));
 }
 
 static void nxp_enet_phy_cb(const struct device *phy,
@@ -435,6 +781,9 @@ static void nxp_enet_phy_cb(const struct device *phy,
 				void *eth_dev)
 {
 	const struct device *dev = eth_dev;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_enet_mac_data *data = dev->data;
 	enet_mii_speed_t speed;
 	enet_mii_duplex_t duplex;
@@ -466,6 +815,9 @@ static void nxp_enet_phy_cb(const struct device *phy,
 static void eth_nxp_enet_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_enet_mac_data *data = dev->data;
 	const struct nxp_enet_mac_config *config = dev->config;
 
@@ -477,6 +829,9 @@ static void eth_nxp_enet_iface_init(struct net_if *iface)
 
 	ethernet_init(iface);
 	net_if_carrier_off(iface);
+
+	/* Each packet is copied into the TX frame buffer before it is sent */
+	net_if_set_tx_sg_frags(iface, NET_IF_TX_SG_FRAGS_UNLIMITED);
 
 	phy_link_callback_set(config->phy_dev, nxp_enet_phy_cb, (void *)dev);
 
@@ -505,6 +860,9 @@ static void eth_callback(ENET_Type *base, enet_handle_t *handle,
 			 enet_event_t event, enet_frame_info_t *frameinfo, void *param)
 {
 	const struct device *dev = param;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_enet_mac_data *data = dev->data;
 
 	switch (event) {
@@ -532,6 +890,8 @@ static void eth_callback(ENET_Type *base, enet_handle_t *handle,
 
 static void eth_nxp_enet_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_enet_mac_config *config __maybe_unused = dev->config;
 	struct nxp_enet_mac_data *data = dev->data;
 	unsigned int irq_lock_key = irq_lock();
@@ -567,6 +927,8 @@ static void eth_nxp_enet_isr(const struct device *dev)
 static const struct device *eth_nxp_enet_get_phy(const struct device *dev,
 						 struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_enet_mac_config *config = dev->config;
 
 	return config->phy_dev;
@@ -644,6 +1006,8 @@ static inline void nxp_enet_fused_mac(uint8_t *mac_addr)
 
 static int eth_nxp_enet_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_enet_mac_data *data = dev->data;
 	const struct nxp_enet_mac_config *config = dev->config;
 	enet_config_t enet_config;
@@ -652,7 +1016,9 @@ static int eth_nxp_enet_init(const struct device *dev)
 
 	data->base = (ENET_Type *)DEVICE_MMIO_GET(config->module_dev);
 
+#ifndef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
 	k_mutex_init(&data->rx_frame_buf_mutex);
+#endif
 	k_sem_init(&data->rx_thread_sem, 0, CONFIG_ETH_NXP_ENET_RX_BUFFERS);
 	k_sem_init(&data->tx_buf_sem,
 		   CONFIG_ETH_NXP_ENET_TX_BUFFERS, CONFIG_ETH_NXP_ENET_TX_BUFFERS);
@@ -660,6 +1026,7 @@ static int eth_nxp_enet_init(const struct device *dev)
 	k_sem_init(&data->ptp.ptp_ts_sem, 0, 1);
 #endif
 	k_work_init(&data->rx_work, eth_nxp_enet_rx_thread);
+	k_work_init_delayable(&data->rx_resume_work, eth_nxp_enet_rx_resume);
 
 	err = net_eth_mac_load(&config->mac_cfg, data->mac_addr);
 	if (err == -ENODATA) {
@@ -687,9 +1054,11 @@ static int eth_nxp_enet_init(const struct device *dev)
 		enet_config.macSpecialConfig |= kENET_ControlPromiscuousEnable;
 	}
 
-	if (IS_ENABLED(CONFIG_NET_VLAN)) {
-		enet_config.macSpecialConfig |= kENET_ControlVLANTagEnable;
-	}
+	/*
+	 * The length of a VLAN tag is part of this one. kENET_ControlVLANTagEnable is not
+	 * set, as all it does is replace this length by the one of a frame with a VLAN tag.
+	 */
+	enet_config.rxMaxFrameLen = ETH_NXP_ENET_MAX_FRAMELEN;
 
 	if (IS_ENABLED(CONFIG_ETH_NXP_ENET_HW_ACCELERATION)) {
 		enet_config.txAccelerConfig |=
@@ -717,12 +1086,42 @@ static int eth_nxp_enet_init(const struct device *dev)
 	enet_config.callback = eth_callback;
 	enet_config.userData = (void *)dev;
 
-	ENET_Up(data->base,
-		  &data->enet_handle,
-		  &enet_config,
-		  config->buffer_config,
-		  data->mac_addr,
-		  enet_module_clock_rate);
+#if defined(CONFIG_ETH_NXP_ENET_RX_INT_COALESCE) &&					\
+	defined(FSL_FEATURE_ENET_HAS_INTERRUPT_COALESCE) &&				\
+	FSL_FEATURE_ENET_HAS_INTERRUPT_COALESCE
+	/* Program hardware RX/TX interrupt coalescing so the MAC raises an
+	 * interrupt only after a batch of frames (or a hardware timer) rather
+	 * than once per frame. This amortizes the fixed per-interrupt and
+	 * RX-thread wake cost across many standard frames on the 1G path. Ring 0
+	 * only; the other rings (AVB-classified) are left uncoalesced.
+	 */
+	{
+		static enet_intcoalesce_config_t intcoalesce_cfg;
+
+		intcoalesce_cfg.rxCoalesceFrameCount[0] =
+			CONFIG_ETH_NXP_ENET_RX_COALESCE_FRAMES;
+		intcoalesce_cfg.rxCoalesceTimeCount[0] =
+			CONFIG_ETH_NXP_ENET_RX_COALESCE_TICKS;
+		intcoalesce_cfg.txCoalesceFrameCount[0] =
+			CONFIG_ETH_NXP_ENET_TX_COALESCE_FRAMES;
+		intcoalesce_cfg.txCoalesceTimeCount[0] =
+			CONFIG_ETH_NXP_ENET_TX_COALESCE_TICKS;
+		enet_config.intCoalesceCfg = &intcoalesce_cfg;
+	}
+#endif
+
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+	/* ENET_Up and ENET_Down take and return buffers through these. */
+	enet_config.rxBuffAlloc = eth_nxp_enet_rx_alloc;
+	enet_config.rxBuffFree = eth_nxp_enet_rx_free;
+#endif
+
+	/* It fails only when the receive ring cannot be filled. */
+	if (ENET_Up(data->base, &data->enet_handle, &enet_config, config->buffer_config,
+		    data->mac_addr, enet_module_clock_rate) != kStatus_Success) {
+		LOG_ERR("no buffers for the receive ring");
+		return -ENOMEM;
+	}
 
 #ifdef CONFIG_MDIO_NXP_ENET
 	nxp_enet_driver_cb(config->mdio, NXP_ENET_MDIO, NXP_ENET_MODULE_RESET, NULL);
@@ -758,6 +1157,8 @@ static int eth_nxp_enet_init(const struct device *dev)
 #if defined(CONFIG_NET_POWER_MANAGEMENT)
 static int eth_nxp_enet_device_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct nxp_enet_mac_config *config = dev->config;
 	struct nxp_enet_mac_data *data = dev->data;
 	int ret;
@@ -796,7 +1197,7 @@ static int eth_nxp_enet_device_pm_action(const struct device *dev, enum pm_devic
 #define ETH_NXP_ENET_PM_DEVICE_GET(n) NULL
 #endif /* CONFIG_NET_POWER_MANAGEMENT */
 
-static const struct ethernet_api api_funcs = {
+static DEVICE_API(ethernet, api_funcs) = {
 	.iface_api.init		= eth_nxp_enet_iface_init,
 	.get_capabilities	= eth_nxp_enet_get_capabilities,
 	.get_phy                = eth_nxp_enet_get_phy,
@@ -836,19 +1237,65 @@ static const struct ethernet_api api_funcs = {
 #define driver_cache_maintain	true
 #endif
 
-/* Use ENET_FRAME_MAX_VLANFRAMELEN for VLAN frame size
- * Use ENET_FRAME_MAX_FRAMELEN for Ethernet frame size
+
+/*
+ * Zero copy takes its buffers from the network buffer pool, so cache
+ * maintenance has to be on and the static buffers are not built at all.
  */
-#if defined(CONFIG_NET_VLAN)
-#if !defined(ENET_FRAME_MAX_VLANFRAMELEN)
-#define ENET_FRAME_MAX_VLANFRAMELEN (ENET_FRAME_MAX_FRAMELEN + 4)
-#endif
-#define ETH_NXP_ENET_BUFFER_SIZE \
-		ROUND_UP(ENET_FRAME_MAX_VLANFRAMELEN, ENET_BUFF_ALIGNMENT)
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+#define NXP_ENET_RX_FRAME_BUF_DECL(n)
+#define NXP_ENET_RX_FRAME_BUF_INIT(n)
 #else
-#define ETH_NXP_ENET_BUFFER_SIZE \
-		ROUND_UP(ENET_FRAME_MAX_FRAMELEN, ENET_BUFF_ALIGNMENT)
-#endif /* CONFIG_NET_VLAN */
+#define NXP_ENET_RX_FRAME_BUF_DECL(n)						\
+	static _nxp_enet_driver_buffer_section uint8_t				\
+		nxp_enet_##n##_rx_frame_buf[NET_ETH_MAX_FRAME_SIZE];
+#define NXP_ENET_RX_FRAME_BUF_INIT(n)						\
+	.rx_frame_buf = nxp_enet_##n##_rx_frame_buf,
+#endif
+
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+#define NXP_ENET_RX_BUFFERS_DECL(n)
+#define NXP_ENET_RX_BUFFER_ALIGN(n) NULL
+#else
+#define NXP_ENET_RX_BUFFERS_DECL(n)						\
+	static uint8_t __aligned(ENET_BUFF_ALIGNMENT)				\
+		_nxp_enet_dma_buffer_section					\
+		nxp_enet_##n##_rx_buffer[CONFIG_ETH_NXP_ENET_RX_BUFFERS]	\
+					[ETH_NXP_ENET_BUFFER_SIZE];
+#define NXP_ENET_RX_BUFFER_ALIGN(n) nxp_enet_##n##_rx_buffer[0]
+#endif
+
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+#define NXP_ENET_CACHE_MAINTAIN(n) true
+#else
+#define NXP_ENET_CACHE_MAINTAIN(n) driver_cache_maintain
+#endif
+
+#ifdef CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY
+/*
+ * What the SDK asserts at run time or states in the notes on
+ * ENET_GetRxFrame, checked at build time instead. It invalidates a whole
+ * buffer rather than the length of the frame in it, hence the alignment.
+ */
+BUILD_ASSERT(NXP_ENET_RX_BUFF_SIZE >= ENET_RX_MIN_BUFFERSIZE,
+	     "CONFIG_NET_BUF_DATA_SIZE is below the smallest receive buffer "
+	     "the ENET takes");
+BUILD_ASSERT((NXP_ENET_RX_BUFF_SIZE % ENET_BUFF_ALIGNMENT) == 0,
+	     "CONFIG_NET_BUF_DATA_SIZE has to be a multiple of the DMA "
+	     "alignment, or two buffers share a cache line");
+BUILD_ASSERT(CONFIG_NET_BUF_ALIGNMENT >= ENET_BUFF_ALIGNMENT,
+	     "CONFIG_NET_BUF_ALIGNMENT has to be at least the DMA alignment");
+BUILD_ASSERT(NXP_ENET_RX_BUFF_SIZE * CONFIG_ETH_NXP_ENET_RX_BUFFERS >
+	     ETH_NXP_ENET_MAX_FRAMELEN,
+	     "the receive ring has to hold more than one whole frame");
+BUILD_ASSERT(CONFIG_NET_BUF_RX_COUNT >=
+		     DT_NUM_INST_STATUS_OKAY(nxp_enet_mac) *
+			     (CONFIG_ETH_NXP_ENET_RX_BUFFERS + 2 * NXP_ENET_RX_FRAME_BUFS),
+	     "the receive descriptors hold a buffer each, a frame is taken out "
+	     "before its buffers come back, and the stack has to keep at least "
+	     "one more frame, so the pool needs that many for each enabled MAC");
+#endif /* CONFIG_ETH_NXP_ENET_RX_RECV_ZERO_COPY */
+
 
 #define NXP_ENET_PHY_MODE(node_id)							\
 	DT_ENUM_HAS_VALUE(node_id, phy_connection_type, mii) ? NXP_ENET_MII_MODE :	\
@@ -911,10 +1358,7 @@ static const struct ethernet_api api_funcs = {
 			enet_tx_bd_struct_t						\
 			nxp_enet_##n##_tx_buffer_desc[CONFIG_ETH_NXP_ENET_TX_BUFFERS];	\
 											\
-		static uint8_t __aligned(ENET_BUFF_ALIGNMENT)				\
-			_nxp_enet_dma_buffer_section					\
-			nxp_enet_##n##_rx_buffer[CONFIG_ETH_NXP_ENET_RX_BUFFERS]	\
-						[ETH_NXP_ENET_BUFFER_SIZE];		\
+		NXP_ENET_RX_BUFFERS_DECL(n)						\
 											\
 		static uint8_t __aligned(ENET_BUFF_ALIGNMENT)				\
 			_nxp_enet_dma_buffer_section					\
@@ -930,14 +1374,14 @@ static const struct ethernet_api api_funcs = {
 			.buffer_config = {{						\
 				.rxBdNumber = CONFIG_ETH_NXP_ENET_RX_BUFFERS,		\
 				.txBdNumber = CONFIG_ETH_NXP_ENET_TX_BUFFERS,		\
-				.rxBuffSizeAlign = ETH_NXP_ENET_BUFFER_SIZE,		\
+				.rxBuffSizeAlign = NXP_ENET_RX_BUFF_SIZE,		\
 				.txBuffSizeAlign = ETH_NXP_ENET_BUFFER_SIZE,		\
 				.rxBdStartAddrAlign = nxp_enet_##n##_rx_buffer_desc,	\
 				.txBdStartAddrAlign = nxp_enet_##n##_tx_buffer_desc,	\
-				.rxBufferAlign = nxp_enet_##n##_rx_buffer[0],		\
+				.rxBufferAlign = NXP_ENET_RX_BUFFER_ALIGN(n),		\
 				.txBufferAlign = nxp_enet_##n##_tx_buffer[0],		\
-				.rxMaintainEnable = driver_cache_maintain,		\
-				.txMaintainEnable = driver_cache_maintain,		\
+				.rxMaintainEnable = NXP_ENET_CACHE_MAINTAIN(n),		\
+				.txMaintainEnable = NXP_ENET_CACHE_MAINTAIN(n),		\
 				NXP_ENET_FRAMEINFO(n)					\
 			}},								\
 			.phy_mode = NXP_ENET_PHY_MODE(DT_DRV_INST(n)),			\
@@ -950,12 +1394,11 @@ static const struct ethernet_api api_funcs = {
 											\
 		static _nxp_enet_driver_buffer_section uint8_t				\
 			nxp_enet_##n##_tx_frame_buf[NET_ETH_MAX_FRAME_SIZE];		\
-		static _nxp_enet_driver_buffer_section uint8_t				\
-			nxp_enet_##n##_rx_frame_buf[NET_ETH_MAX_FRAME_SIZE];		\
+		NXP_ENET_RX_FRAME_BUF_DECL(n)						\
 											\
 		struct nxp_enet_mac_data nxp_enet_##n##_data = {			\
 			.tx_frame_buf = nxp_enet_##n##_tx_frame_buf,			\
-			.rx_frame_buf = nxp_enet_##n##_rx_frame_buf,			\
+			NXP_ENET_RX_FRAME_BUF_INIT(n)					\
 			.dev = DEVICE_DT_INST_GET(n),					\
 		};									\
 											\
@@ -982,6 +1425,8 @@ struct nxp_enet_mod_data {
 
 static int nxp_enet_mod_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, nxp_enet);
+
 	const struct nxp_enet_mod_config *config = dev->config;
 	int ret;
 

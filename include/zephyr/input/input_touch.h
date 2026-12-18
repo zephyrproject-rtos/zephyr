@@ -106,11 +106,9 @@ struct input_touchscreen_common_config {
  * @param dev Touchscreen controller
  * @param x X coordinate as reported by the controller
  * @param y Y coordinate as reported by the controller
- * @param timeout Timeout for reporting the event
  */
 void input_touchscreen_report_pos(const struct device *dev,
-		uint32_t x, uint32_t y,
-		k_timeout_t timeout);
+				  uint32_t x, uint32_t y);
 
 #ifdef __cplusplus
 }

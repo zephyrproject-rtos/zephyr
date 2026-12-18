@@ -10,8 +10,9 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net/http/hpack.h>
 #include <zephyr/net/net_core.h>
+#include <zephyr/sys/byteorder.h>
 
-LOG_MODULE_DECLARE(net_http_server, CONFIG_NET_HTTP_SERVER_LOG_LEVEL);
+LOG_MODULE_DECLARE(net_http_hpack, CONFIG_NET_HTTP_LOG_LEVEL);
 
 static inline bool http_hpack_key_is_static(uint32_t key)
 {
@@ -96,6 +97,185 @@ const struct hpack_table_entry *http_hpack_table_get(uint32_t key)
 	return &http_hpack_table_static[key];
 }
 
+/* The dynamic table pool. The server advertises a table size of 0, so a
+ * client needs a table only until it has acknowledged that, and a few tables
+ * serve all clients.
+ */
+#if HTTP_HPACK_DYNAMIC_TABLE_COUNT > 0
+static struct http_hpack_dynamic_table dynamic_tables[HTTP_HPACK_DYNAMIC_TABLE_COUNT];
+#endif
+
+/* Bytes in front of each entry's strings: name length and value length. */
+#define HPACK_DYNAMIC_ENTRY_HEADER_LEN 4
+
+struct http_hpack_dynamic_table *http_hpack_dynamic_table_alloc(void)
+{
+#if HTTP_HPACK_DYNAMIC_TABLE_COUNT > 0
+	ARRAY_FOR_EACH_PTR(dynamic_tables, table) {
+		if (table->in_use) {
+			continue;
+		}
+
+		table->data_len = 0;
+		table->count = 0;
+		table->size = 0;
+		table->max_size = HTTP_HPACK_DYNAMIC_TABLE_SIZE;
+		table->in_use = true;
+
+		return table;
+	}
+#endif
+
+	return NULL;
+}
+
+void http_hpack_dynamic_table_free(struct http_hpack_dynamic_table *table)
+{
+	if (table != NULL) {
+		table->in_use = false;
+	}
+}
+
+/* Entry at the given position counted from the oldest one. */
+static uint8_t *hpack_dynamic_entry(struct http_hpack_dynamic_table *table, uint32_t pos,
+				    uint16_t *name_len, uint16_t *value_len)
+{
+	uint8_t *entry = table->data;
+
+	NET_ASSERT(pos < table->count);
+
+	while (true) {
+		*name_len = sys_get_le16(entry);
+		*value_len = sys_get_le16(entry + sizeof(uint16_t));
+
+		if (pos == 0) {
+			return entry + HPACK_DYNAMIC_ENTRY_HEADER_LEN;
+		}
+
+		entry += HPACK_DYNAMIC_ENTRY_HEADER_LEN + *name_len + *value_len;
+		pos--;
+	}
+}
+
+static void hpack_dynamic_table_evict_to(struct http_hpack_dynamic_table *table, uint32_t max_size)
+{
+	while (table->size > max_size) {
+		uint16_t name_len, value_len;
+		uint16_t entry_len;
+
+		(void)hpack_dynamic_entry(table, 0, &name_len, &value_len);
+		entry_len = (uint16_t)(HPACK_DYNAMIC_ENTRY_HEADER_LEN + name_len + value_len);
+
+		memmove(table->data, table->data + entry_len, table->data_len - entry_len);
+		table->data_len -= entry_len;
+		table->count--;
+		table->size -= name_len + value_len + HTTP_HPACK_DYNAMIC_TABLE_ENTRY_OVERHEAD;
+	}
+}
+
+/* Adds the field as the newest entry and points the header at the copy
+ * in the table. An entry larger than the table empties it (RFC 7541,
+ * Section 4.4). name_in_table tells that the name is a dynamic table
+ * reference.
+ */
+static void hpack_dynamic_table_add(struct http_hpack_dynamic_table *table,
+				    struct http_hpack_header_buf *header, bool name_in_table)
+{
+	uint32_t entry_size = (uint32_t)(header->name_len + header->value_len +
+					 HTTP_HPACK_DYNAMIC_TABLE_ENTRY_OVERHEAD);
+	uint8_t *entry;
+
+	/* A name taken from the dynamic table does not survive the eviction
+	 * below, which moves the entries, so it goes to the decode buffer
+	 * like a Huffman string, with the same size limit.
+	 */
+	if (name_in_table) {
+		if (header->name_len > sizeof(header->buf) - header->datalen) {
+			header->oversized = true;
+			return;
+		}
+
+		memcpy(header->buf + header->datalen, header->name, header->name_len);
+		header->name = header->buf + header->datalen;
+		header->datalen += header->name_len;
+	}
+
+	if (entry_size > table->max_size) {
+		hpack_dynamic_table_evict_to(table, 0);
+		return;
+	}
+
+	hpack_dynamic_table_evict_to(table, table->max_size - entry_size);
+
+	/* The size accounting leaves room: every entry counts 32 bytes on
+	 * top of its strings and is stored with 4.
+	 */
+	entry = table->data + table->data_len;
+	sys_put_le16((uint16_t)header->name_len, entry);
+	sys_put_le16((uint16_t)header->value_len, entry + sizeof(uint16_t));
+	entry += HPACK_DYNAMIC_ENTRY_HEADER_LEN;
+	memcpy(entry, header->name, header->name_len);
+	memcpy(entry + header->name_len, header->value, header->value_len);
+
+	table->data_len +=
+		(uint16_t)(HPACK_DYNAMIC_ENTRY_HEADER_LEN + header->name_len + header->value_len);
+	table->count++;
+	table->size += entry_size;
+
+	header->name = entry;
+	header->value = entry + header->name_len;
+}
+
+/* Looks an index up in the static table and the dynamic table. Returns
+ * -EBADMSG for an index neither table has, -ENOENT for a dynamic table
+ * index while there is no table.
+ */
+static int hpack_resolve_index(uint32_t index, struct http_hpack_dynamic_table *table,
+			       struct http_hpack_header_buf *header)
+{
+	const struct hpack_table_entry *entry;
+	uint16_t name_len, value_len;
+	uint8_t *strings;
+	uint32_t pos;
+
+	if (index == 0) {
+		return -EBADMSG;
+	}
+
+	entry = http_hpack_table_get(index);
+	if (entry != NULL) {
+		if (entry->name == NULL) {
+			return -EBADMSG;
+		}
+
+		header->name = entry->name;
+		header->name_len = strlen(entry->name);
+		/* Static entries with an empty value store it as NULL. */
+		header->value = (entry->value != NULL) ? entry->value : "";
+		header->value_len = strlen(header->value);
+
+		return 0;
+	}
+
+	if (table == NULL) {
+		return -ENOENT;
+	}
+
+	/* The newest entry has the lowest dynamic index. */
+	pos = index - HTTP_HPACK_STATIC_TABLE_LAST_INDEX - 1;
+	if (pos >= table->count) {
+		return -EBADMSG;
+	}
+
+	strings = hpack_dynamic_entry(table, table->count - 1 - pos, &name_len, &value_len);
+	header->name = strings;
+	header->name_len = name_len;
+	header->value = strings + name_len;
+	header->value_len = value_len;
+
+	return 0;
+}
+
 static int http_hpack_find_index(struct http_hpack_header_buf *header,
 				 bool *name_only)
 {
@@ -133,6 +313,8 @@ static int http_hpack_find_index(struct http_hpack_header_buf *header,
 }
 
 #define HPACK_INTEGER_CONTINUATION_FLAG            0x80
+/* Shift of the last 7-bit group that fits a 32-bit integer. */
+#define HPACK_INTEGER_MAX_SHIFT                    28
 #define HPACK_STRING_HUFFMAN_FLAG                  0x80
 #define HPACK_STRING_PREFIX_LEN                    7
 
@@ -177,6 +359,8 @@ static int hpack_integer_decode(const uint8_t *buf, size_t datalen,
 	}
 
 	do {
+		uint32_t group;
+
 		buf++;
 		len++;
 
@@ -184,12 +368,15 @@ static int hpack_integer_decode(const uint8_t *buf, size_t datalen,
 			return -EAGAIN;
 		}
 
-		if (m >= sizeof(uint32_t) * 8) {
-			/* Can't handle integer that large. */
+		group = *buf & ~HPACK_INTEGER_CONTINUATION_FLAG;
+
+		/* Integers are limited to 32 bits (RFC 7541, Section 5.1). */
+		if (m > HPACK_INTEGER_MAX_SHIFT || ((group << m) >> m) != group ||
+		    *value > UINT32_MAX - (group << m)) {
 			return -EBADMSG;
 		}
 
-		*value += (uint32_t)(*buf & ~HPACK_INTEGER_CONTINUATION_FLAG) << m;
+		*value += group << m;
 		m += 7;
 
 	} while (*buf & HPACK_INTEGER_CONTINUATION_FLAG);
@@ -213,7 +400,13 @@ static int hpack_huffman_decode(const uint8_t *encoded_buf, size_t encoded_len,
 	NET_ASSERT(type == HPACK_HEADER_NAME || type == HPACK_HEADER_VALUE);
 
 	ret = http_hpack_huffman_decode(encoded_buf, encoded_len, buf, buflen);
-	if (ret < 0) {
+	if (ret == -ENOBUFS) {
+		/* The string length is explicit, so the entry can still be
+		 * consumed; the field is reported as oversized instead.
+		 */
+		header->oversized = true;
+		ret = 0;
+	} else if (ret < 0) {
 		return ret;
 	}
 
@@ -282,11 +475,11 @@ static int hpack_string_decode(const uint8_t *buf, size_t datalen,
 }
 
 static int hpack_handle_indexed(const uint8_t *buf, size_t datalen,
-				struct http_hpack_header_buf *header)
+				struct http_hpack_header_buf *header,
+				struct http_hpack_dynamic_table *table)
 {
-	const struct hpack_table_entry *entry;
 	uint32_t index;
-	int ret;
+	int ret, len;
 
 	ret = hpack_integer_decode(buf, datalen, HPACK_PREFIX_LEN_INDEXED,
 				   &index);
@@ -294,30 +487,26 @@ static int hpack_handle_indexed(const uint8_t *buf, size_t datalen,
 		return ret;
 	}
 
-	if (index == 0) {
-		return -EBADMSG;
+	len = ret;
+
+	ret = hpack_resolve_index(index, table, header);
+	if (ret < 0 && ret != -ENOENT) {
+		return ret;
 	}
 
-	entry = http_hpack_table_get(index);
-	if (entry == NULL) {
-		return -EBADMSG;
+	if (ret == -ENOENT) {
+		header->unresolved = true;
+		header->name_len = 0;
+		header->value_len = 0;
 	}
 
-	if (entry->name == NULL || entry->value == NULL) {
-		return -EBADMSG;
-	}
-
-	header->name = entry->name;
-	header->name_len = strlen(entry->name);
-	header->value = entry->value;
-	header->value_len = strlen(entry->value);
-
-	return ret;
+	return len;
 }
 
 static int hpack_handle_literal(const uint8_t *buf, size_t datalen,
 				struct http_hpack_header_buf *header,
-				uint8_t prefix_len)
+				struct http_hpack_dynamic_table *table, uint8_t prefix_len,
+				bool add_to_table)
 {
 	uint32_t index;
 	int ret, len;
@@ -346,21 +535,18 @@ static int hpack_handle_literal(const uint8_t *buf, size_t datalen,
 		datalen -= ret;
 	} else {
 		/* Indexed name. */
-		const struct hpack_table_entry *entry;
-
-		entry = http_hpack_table_get(index);
-		if (entry == NULL) {
-			return -EBADMSG;
+		ret = hpack_resolve_index(index, table, header);
+		if (ret < 0 && ret != -ENOENT) {
+			return ret;
 		}
 
-		if (entry->name == NULL) {
-			return -EBADMSG;
+		if (ret == -ENOENT) {
+			header->unresolved = true;
+			header->name_len = 0;
 		}
-
-		header->name = entry->name;
-		header->name_len = strlen(entry->name);
 	}
 
+	/* The value is consumed even when the name is unresolved. */
 	ret = hpack_string_decode(buf, datalen, HPACK_HEADER_VALUE, header);
 	if (ret < 0) {
 		return ret;
@@ -368,26 +554,42 @@ static int hpack_handle_literal(const uint8_t *buf, size_t datalen,
 
 	len += ret;
 
+	if (header->unresolved) {
+		header->value_len = 0;
+	} else if (add_to_table && table != NULL && !header->oversized) {
+		/* An oversized field is not stored: it ends the request, and
+		 * its decoded length is unknown.
+		 */
+		hpack_dynamic_table_add(table, header, index > HTTP_HPACK_STATIC_TABLE_LAST_INDEX);
+	} else {
+		/* Not added to the table. */
+	}
+
 	return len;
 }
 
 static int hpack_handle_literal_index(const uint8_t *buf, size_t datalen,
-			       struct http_hpack_header_buf *header)
+				      struct http_hpack_header_buf *header,
+				      struct http_hpack_dynamic_table *table)
 {
-	/* TODO Add dynamic table support, if needed. */
-
-	return hpack_handle_literal(buf, datalen, header,
-				    HPACK_PREFIX_LEN_LITERAL_INDEXING);
+	return hpack_handle_literal(buf, datalen, header, table, HPACK_PREFIX_LEN_LITERAL_INDEXING,
+				    true);
 }
 
 static int hpack_handle_literal_no_index(const uint8_t *buf, size_t datalen,
-				  struct http_hpack_header_buf *header)
+					 struct http_hpack_header_buf *header,
+					 struct http_hpack_dynamic_table *table)
 {
-	return hpack_handle_literal(buf, datalen, header,
-				    HPACK_PREFIX_LEN_LITERAL_NO_INDEXING);
+	return hpack_handle_literal(buf, datalen, header, table,
+				    HPACK_PREFIX_LEN_LITERAL_NO_INDEXING, false);
 }
 
-static int hpack_handle_dynamic_size_update(const uint8_t *buf, size_t datalen)
+/* The size requested is applied to the table, if any, and reported to the
+ * caller, who knows what it has advertised.
+ */
+static int hpack_handle_dynamic_size_update(const uint8_t *buf, size_t datalen,
+					    struct http_hpack_header_buf *header,
+					    struct http_hpack_dynamic_table *table)
 {
 	uint32_t max_size;
 	int ret;
@@ -398,13 +600,32 @@ static int hpack_handle_dynamic_size_update(const uint8_t *buf, size_t datalen)
 		return ret;
 	}
 
-	/* TODO Add dynamic table support, if needed. */
+	if (table != NULL) {
+		if (max_size > HTTP_HPACK_DYNAMIC_TABLE_SIZE) {
+			return -EBADMSG;
+		}
+
+		table->max_size = max_size;
+		hpack_dynamic_table_evict_to(table, max_size);
+	}
+
+	header->type = HTTP_HPACK_ENTRY_TABLE_SIZE_UPDATE;
+	header->table_size = max_size;
+	header->name_len = 0;
+	header->value_len = 0;
 
 	return ret;
 }
 
+bool http_hpack_entry_adds_to_table(const uint8_t *buf, size_t datalen)
+{
+	return datalen > 0 &&
+	       (*buf & HPACK_PREFIX_LITERAL_INDEXING_MASK) == HPACK_PREFIX_LITERAL_INDEXING;
+}
+
 int http_hpack_decode_header(const uint8_t *buf, size_t datalen,
-			     struct http_hpack_header_buf *header)
+			     struct http_hpack_header_buf *header,
+			     struct http_hpack_dynamic_table *table)
 {
 	uint8_t prefix;
 	int ret;
@@ -417,21 +638,24 @@ int http_hpack_decode_header(const uint8_t *buf, size_t datalen,
 		return -EAGAIN;
 	}
 
+	header->type = HTTP_HPACK_ENTRY_FIELD;
+	header->oversized = false;
+	header->unresolved = false;
 	prefix = *buf;
 
 	if ((prefix & HPACK_PREFIX_INDEXED_MASK) == HPACK_PREFIX_INDEXED) {
-		ret = hpack_handle_indexed(buf, datalen, header);
+		ret = hpack_handle_indexed(buf, datalen, header, table);
 	} else if ((prefix & HPACK_PREFIX_LITERAL_INDEXING_MASK) ==
 		   HPACK_PREFIX_LITERAL_INDEXING) {
-		ret = hpack_handle_literal_index(buf, datalen, header);
+		ret = hpack_handle_literal_index(buf, datalen, header, table);
 	} else if (((prefix & HPACK_PREFIX_LITERAL_NO_INDEXING_MASK) ==
 		    HPACK_PREFIX_LITERAL_NO_INDEXING) ||
 		   ((prefix & HPACK_PREFIX_LITERAL_NEVER_INDEXED_MASK) ==
 		    HPACK_PREFIX_LITERAL_NEVER_INDEXED)) {
-		ret = hpack_handle_literal_no_index(buf, datalen, header);
+		ret = hpack_handle_literal_no_index(buf, datalen, header, table);
 	} else if ((prefix & HPACK_PREFIX_DYNAMIC_TABLE_SIZE_MASK) ==
 		   HPACK_PREFIX_DYNAMIC_TABLE_SIZE_UPDATE) {
-		ret = hpack_handle_dynamic_size_update(buf, datalen);
+		ret = hpack_handle_dynamic_size_update(buf, datalen, header, table);
 	} else {
 		ret = -EINVAL;
 	}
@@ -604,7 +828,7 @@ int http_hpack_encode_header(uint8_t *buf, size_t buflen,
 
 	if (buf == NULL || header == NULL ||
 	    header->name == NULL || header->name_len == 0 ||
-	    header->value == NULL || header->value_len == 0) {
+	    (header->value == NULL && header->value_len > 0)) {
 		return -EINVAL;
 	}
 
@@ -625,4 +849,82 @@ int http_hpack_encode_header(uint8_t *buf, size_t buflen,
 	}
 
 	return len;
+}
+
+int http_hpack_encode_field(uint8_t *buf, size_t buflen, struct http_hpack_header_buf *header,
+			    const char *name, const char *value)
+{
+	header->name = name;
+	header->name_len = strlen(name);
+	header->value = value;
+	header->value_len = strlen(value);
+
+	return http_hpack_encode_header(buf, buflen, header);
+}
+
+/* Length of an integer as hpack_integer_encode() writes it. */
+static size_t hpack_integer_len(size_t value, uint8_t n)
+{
+	size_t limit = (1U << n) - 1U;
+	size_t len = 2;
+
+	if (value < limit) {
+		return 1;
+	}
+
+	value -= limit;
+
+	while (value >= 128U) {
+		len++;
+		value /= 128U;
+	}
+
+	return len;
+}
+
+/* Length of a string as hpack_string_encode() writes it. */
+static size_t hpack_string_len(enum hpack_string_type type, struct http_hpack_header_buf *header)
+{
+	const char *str = (type == HPACK_HEADER_NAME) ? header->name : header->value;
+	size_t str_len = (type == HPACK_HEADER_NAME) ? header->name_len : header->value_len;
+	int ret;
+
+	/* The shorter of the Huffman encoded string and the string itself. */
+	ret = http_hpack_huffman_encode(str, str_len, header->buf, sizeof(header->buf));
+	if (ret > 0 && (size_t)ret < str_len) {
+		str_len = (size_t)ret;
+	}
+
+	return hpack_integer_len(str_len, HPACK_STRING_PREFIX_LEN) + str_len;
+}
+
+int http_hpack_field_len(struct http_hpack_header_buf *header, const char *name,
+			 const char *value)
+{
+	bool name_only;
+	int index;
+
+	header->name = name;
+	header->name_len = strlen(name);
+	header->value = value;
+	header->value_len = strlen(value);
+
+	if (header->name_len == 0) {
+		return -EINVAL;
+	}
+
+	index = http_hpack_find_index(header, &name_only);
+	if (index < 0) {
+		return (int)(hpack_integer_len(0, HPACK_PREFIX_LEN_LITERAL_NEVER_INDEXED) +
+			     hpack_string_len(HPACK_HEADER_NAME, header) +
+			     hpack_string_len(HPACK_HEADER_VALUE, header));
+	}
+
+	if (name_only) {
+		return (int)(hpack_integer_len((size_t)index,
+					       HPACK_PREFIX_LEN_LITERAL_NEVER_INDEXED) +
+			     hpack_string_len(HPACK_HEADER_VALUE, header));
+	}
+
+	return (int)hpack_integer_len((size_t)index, HPACK_PREFIX_LEN_INDEXED);
 }

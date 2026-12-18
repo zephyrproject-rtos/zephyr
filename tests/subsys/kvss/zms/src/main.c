@@ -238,6 +238,113 @@ ZTEST_F(zms, test_zms_mount_fake_ate)
 		      fixture->fs.data_wra);
 }
 
+ZTEST_F(zms, test_zms_mount_invalid_external_data_ranges)
+{
+	struct zms_ate fake_ate;
+	uint8_t data[64] = {0};
+	uint64_t fake_addr;
+	off_t fake_offset;
+	ssize_t len;
+	int err;
+
+	err = zms_mount(&fixture->fs);
+	zassert_ok(err, "zms_mount failed: %d", err);
+
+	len = zms_write(&fixture->fs, TEST_DATA_ID, data, sizeof(data));
+	zassert_equal(len, sizeof(data), "zms_write failed: %zd", len);
+
+	/* Inject valid-looking ATEs into successive unwritten slots. Their data
+	 * ranges respectively move backwards, extend outside the sector, and
+	 * overlap the descending ATE area.
+	 */
+	fake_addr = fixture->fs.ate_wra;
+	for (size_t i = 0; i < 3; i++) {
+		memset(&fake_ate, 0, sizeof(fake_ate));
+		fake_ate.id = TEST_DATA_ID + 1 + i;
+		fake_ate.len = ZMS_DATA_IN_ATE_SIZE + 1;
+		fake_ate.cycle_cnt = fixture->fs.sector_cycle;
+
+		if (i == 0) {
+			fake_ate.offset = 0;
+		} else if (i == 1) {
+			fake_ate.offset = fixture->fs.sector_size;
+		} else {
+			fake_ate.offset = SECTOR_OFFSET(fake_addr);
+		}
+
+		fake_ate.crc8 =
+			crc8_ccitt(0xff, (uint8_t *)&fake_ate + SIZEOF_FIELD(struct zms_ate, crc8),
+				   sizeof(fake_ate) - SIZEOF_FIELD(struct zms_ate, crc8));
+		fake_offset = fixture->fs.offset +
+			      (fixture->fs.sector_size * SECTOR_NUM(fake_addr)) +
+			      SECTOR_OFFSET(fake_addr);
+		err = flash_write(fixture->fs.flash_device, fake_offset, &fake_ate,
+				  sizeof(fake_ate));
+		zassert_ok(err, "flash_write of fake ATE %zu failed: %d", i, err);
+
+		fake_addr -= fixture->fs.ate_size;
+	}
+
+	memset(&fixture->fs, 0, sizeof(fixture->fs));
+	(void)setup();
+	err = zms_mount(&fixture->fs);
+	zassert_ok(err, "zms_mount after reboot failed: %d", err);
+	zassert_equal(fixture->fs.data_wra, sizeof(data), "invalid ATE changed data_wra: %llx",
+		      fixture->fs.data_wra);
+}
+
+/*
+ * Garbage collection writes the first entry that it copies to the first ATE
+ * of the new write sector. When no other entry with data follows it, this ATE
+ * alone gives the data write address of the sector after a reboot. Verify
+ * that recovery reads it, otherwise the next write lands on the data of the
+ * entry.
+ */
+ZTEST_F(zms, test_zms_mount_first_ate_with_data)
+{
+	uint8_t data[32];
+	uint8_t rd_buf[32];
+	uint64_t data_wra;
+	uint64_t ate_wra;
+	ssize_t len;
+	int err;
+
+	err = zms_mount(&fixture->fs);
+	zassert_ok(err, "zms_mount failed: %d", err);
+
+	memset(data, 0xaa, sizeof(data));
+	len = zms_write(&fixture->fs, TEST_DATA_ID, data, sizeof(data));
+	zassert_equal(len, sizeof(data), "zms_write failed: %zd", len);
+
+	/* The last sector change garbage collects the sector of the entry. It is
+	 * the only entry to copy.
+	 */
+	for (uint32_t i = 0; i < fixture->fs.sector_count - 1; i++) {
+		err = zms_sector_use_next(&fixture->fs);
+		zassert_ok(err, "zms_sector_use_next failed: %d", err);
+	}
+	data_wra = fixture->fs.data_wra;
+	ate_wra = fixture->fs.ate_wra;
+
+	/* Simulate a reboot so recovery, rather than the live cursors, is used. */
+	memset(&fixture->fs, 0, sizeof(fixture->fs));
+	(void)setup();
+	err = zms_mount(&fixture->fs);
+	zassert_ok(err, "zms_mount after reboot failed: %d", err);
+	zassert_equal(fixture->fs.data_wra, data_wra, "wrong data_wra after reboot: %llx",
+		      fixture->fs.data_wra);
+	zassert_equal(fixture->fs.ate_wra, ate_wra, "wrong ate_wra after reboot: %llx",
+		      fixture->fs.ate_wra);
+
+	memset(rd_buf, 0x55, sizeof(rd_buf));
+	len = zms_write(&fixture->fs, TEST_DATA_ID + 1, rd_buf, sizeof(rd_buf));
+	zassert_equal(len, sizeof(rd_buf), "zms_write after reboot failed: %zd", len);
+
+	len = zms_read(&fixture->fs, TEST_DATA_ID, rd_buf, sizeof(rd_buf));
+	zassert_equal(len, sizeof(rd_buf), "zms_read failed: %zd", len);
+	zassert_mem_equal(rd_buf, data, sizeof(data), "data of the first ATE was overwritten");
+}
+
 #ifdef CONFIG_TEST_ZMS_SIMULATOR
 static int flash_sim_write_calls_find(struct stats_hdr *hdr, void *arg, const char *name,
 				      uint16_t off)

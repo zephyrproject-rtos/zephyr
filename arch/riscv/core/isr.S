@@ -35,6 +35,8 @@
 #define RV_SCRATCH   sscratch
 #define RV_CAUSE     scause
 #define RV_EPC       sepc
+#define RV_IE        sie
+#define RV_IEH       sieh
 #define RV_STATUS    sstatus
 #define RV_TVAL      stval
 #define STATUS_IE    SSTATUS_SIE
@@ -52,6 +54,8 @@
 #define RV_SCRATCH   mscratch
 #define RV_CAUSE     mcause
 #define RV_EPC       mepc
+#define RV_IE        mie
+#define RV_IEH       mieh
 #define RV_STATUS    mstatus
 #define RV_TVAL      mtval
 #define STATUS_IE    MSTATUS_IEN
@@ -130,6 +134,9 @@ GTEXT(z_riscv_fatal_error)
 GTEXT(z_get_next_switch_handle)
 GTEXT(z_riscv_switch)
 GTEXT(z_riscv_thread_start)
+#ifdef CONFIG_RISCV_MMU
+GTEXT(z_riscv_userspace_enter)
+#endif
 
 #ifdef CONFIG_TRACING
 GTEXT(sys_trace_isr_enter)
@@ -148,6 +155,37 @@ GTEXT(__soc_handle_all_irqs)
 GTEXT(z_riscv_custom_stack_guard_enable)
 GTEXT(z_riscv_custom_stack_guard_disable)
 #endif /* CONFIG_CUSTOM_STACK_GUARD */
+
+#ifdef CONFIG_RISCV_NESTED_INTERRUPTS
+#ifdef CONFIG_RISCV_HAS_CUSTOM_NESTED_INTERRUPTS
+#include <custom_nested_irq.inc>
+#else
+/*
+ * The interrupts each standard interrupt masks, in the priority order of the
+ * RISC-V privileged architecture specification: MEI > MSI > MTI > SEI > SSI >
+ * STI > LCOFI. MEI and SEI do not mask themselves, letting the next level
+ * interrupt controller decide what may preempt.
+ */
+.balign 4
+SECTION_VAR(RODATA, riscv_irq_mask_table)
+	.word 0x0000	/*  0: Reserved */
+	.word 0x2022	/*  1: SSI masks SSI, STI, LCOFI */
+	.word 0x0000	/*  2: Reserved */
+	.word 0x22aa	/*  3: MSI masks MSI, MTI, SEI, SSI, STI, LCOFI */
+	.word 0x0000	/*  4: Reserved */
+	.word 0x2020	/*  5: STI masks STI, LCOFI */
+	.word 0x0000	/*  6: Reserved */
+	.word 0x22a2	/*  7: MTI masks MTI, SEI, SSI, STI, LCOFI */
+	.word 0x0000	/*  8: Reserved */
+	.word 0x2022	/*  9: SEI masks SSI, STI, LCOFI */
+	.word 0x0000	/* 10: Reserved */
+	.word 0x22aa	/* 11: MEI masks MSI, MTI, SEI, SSI, STI, LCOFI */
+	.word 0x0000	/* 12: Reserved */
+	.word 0x2000	/* 13: LCOFI masks LCOFI */
+	.word 0x0000	/* 14: Reserved */
+	.word 0x0000	/* 15: Reserved */
+#endif /* CONFIG_RISCV_HAS_CUSTOM_NESTED_INTERRUPTS */
+#endif /* CONFIG_RISCV_NESTED_INTERRUPTS */
 
 /* exports */
 GTEXT(_isr_wrapper)
@@ -204,6 +242,14 @@ SECTION_FUNC(exception.entry, _isr_wrapper)
 	 * can't overflow the privileged stack. The esf will be allocated
 	 * later but it is safe to store our saved user sp here. */
 	sr t0, (-__struct_arch_esf_SIZEOF + __struct_arch_esf_sp_OFFSET)(sp)
+
+#ifdef CONFIG_RISCV_MMU
+	/* Switch to kernel address space before touching any kernel data. */
+	la t1, z_riscv_kernel_satp_val
+	lr t1, 0(t1)
+	csrw satp, t1
+	sfence.vma
+#endif /* CONFIG_RISCV_MMU */
 
 	/* Make sure tls pointer is sane */
 	lr t0, ___cpu_t_current_OFFSET(s0)
@@ -822,8 +868,88 @@ on_irq_stack:
 	li a0, 0
 #endif
 
+#ifdef CONFIG_RISCV_NESTED_INTERRUPTS
+#ifdef CONFIG_RISCV_HAS_CUSTOM_NESTED_INTERRUPTS
+	/*
+	 * Allow nesting. sp already points to the interrupt stack. The macro
+	 * must preserve s0-s11, a0 (ISR argument) and t1 (ISR address).
+	 */
+	__custom_nested_interrupts_enable
+#else
+	/*
+	 * Mask this interrupt and the lower priority ones, so only a higher
+	 * priority one can preempt the ISR. The masked bits are saved on the
+	 * interrupt stack and restored right after the ISR.
+	 */
+	csrr t0, RV_CAUSE
+	li a1, CONFIG_RISCV_MCAUSE_EXCEPTION_MASK
+	and t0, t0, a1
+	addi sp, sp, -16
+#if !defined(CONFIG_64BIT) && \
+	(defined(CONFIG_RISCV_ISA_EXT_SMAIA) || defined(CONFIG_RISCV_ISA_EXT_SSAIA))
+	/*
+	 * On RV32 with AIA, interrupt IDs 32–63 use mieh/sieh.
+	 * Mask the current and all lower-numbered interrupts in both mie/sie
+	 * and mieh/sieh.
+	 */
+	addi a1, t0, -32
+	bltz a1, 1f
+	li t2, 2
+	sll t2, t2, a1
+	addi t2, t2, -1
+	csrrc a1, RV_IEH, t2
+	and t2, t2, a1
+	sr t2, RV_REGSIZE(sp)
+	li t2, -1
+	j 3f
+1:
+	sr zero, RV_REGSIZE(sp)
+#endif
+	/*
+	 * A standard interrupt takes its mask from the table above. IDs 16 and
+	 * above are platform ones, so assume their IRQ number is the priority
+	 * and preemption level.
+	 */
+	li a1, 15
+	bgtu t0, a1, 2f
+	la a1, riscv_irq_mask_table
+	slli t0, t0, 2
+	add a1, a1, t0
+	lw t2, 0(a1)
+	j 3f
+2:
+	li t2, 2
+	sll t2, t2, t0
+	addi t2, t2, -1
+3:
+	csrrc a1, RV_IE, t2
+	and t2, t2, a1
+	sr t2, 0(sp)
+#endif /* CONFIG_RISCV_HAS_CUSTOM_NESTED_INTERRUPTS */
+#endif /* CONFIG_RISCV_NESTED_INTERRUPTS */
+
 	/* Call ISR function */
 	jalr ra, t1, 0
+
+#ifdef CONFIG_RISCV_NESTED_INTERRUPTS
+#ifdef CONFIG_RISCV_HAS_CUSTOM_NESTED_INTERRUPTS
+	/*
+	 * Disallow nesting. The macro must preserve s0-s11, restore sp to its
+	 * value before the enable macro, and leave interrupts disabled.
+	 */
+	__custom_nested_interrupts_disable
+#else
+	/* The ISR returns with interrupts disabled, so this cannot trap yet */
+	lr t1, 0(sp)
+	csrs RV_IE, t1
+#if !defined(CONFIG_64BIT) && \
+	(defined(CONFIG_RISCV_ISA_EXT_SMAIA) || defined(CONFIG_RISCV_ISA_EXT_SSAIA))
+	lr t1, RV_REGSIZE(sp)
+	csrs RV_IEH, t1
+#endif
+	addi sp, sp, 16
+#endif /* CONFIG_RISCV_HAS_CUSTOM_NESTED_INTERRUPTS */
+#endif /* CONFIG_RISCV_NESTED_INTERRUPTS */
 
 #ifdef CONFIG_TRACING_ISR
 	call sys_trace_isr_exit
@@ -876,6 +1002,14 @@ check_reschedule:
 	lr t0, _kernel_offset_to_ready_q_cache(t0)
 	beq t0, a1, no_reschedule
 #endif /* !CONFIG_SMP && !CONFIG_SCHED_THREAD_USAGE */
+
+#ifdef CONFIG_RISCV_HAS_CUSTOM_CHECK_RESCHEDULE
+	/* a0 = esf of the interrupted context, returns 0 to skip rescheduling */
+	mv a0, sp
+	call z_riscv_custom_check_reschedule
+	beqz a0, no_reschedule
+	lr a1, ___cpu_t_current_OFFSET(s0)
+#endif /* CONFIG_RISCV_HAS_CUSTOM_CHECK_RESCHEDULE */
 
 	/*
 	 * Get next thread to schedule with z_get_next_switch_handle().
@@ -972,6 +1106,16 @@ fp_trap_exit:
 	add t0, sp, __struct_arch_esf_SIZEOF
 	sr t0, _curr_cpu_arch_user_exc_sp(s0)
 
+#ifdef CONFIG_RISCV_MMU
+	/* Switch to the thread's domain SATP before returning to user mode.
+	 * This code runs from the exception.entry section which has PTE_USER=0
+	 * in the domain page tables, so S-mode can safely execute it. */
+	lr t0, ___cpu_t_current_OFFSET(s0)
+	lr t0, _thread_offset_to_satp(t0)
+	csrw satp, t0
+	sfence.vma
+#endif /* CONFIG_RISCV_MMU */
+
 	j 2f
 1:
 	/*
@@ -1003,3 +1147,25 @@ fp_trap_exit:
 #endif /* CONFIG_RISCV_SOC_HAS_ISR_STACKING */
 
 	TRAP_RET
+
+#ifdef CONFIG_RISCV_MMU
+/*
+ * z_riscv_userspace_enter - switch to domain SATP and SRET to user mode
+ *
+ * Called from arch_user_mode_enter() once sepc and sstatus are configured.
+ * Prototype:
+ *   void z_riscv_userspace_enter(k_thread_entry_t entry, void *p1,
+ *                                void *p2, void *p3,
+ *                                unsigned long user_sp,
+ *                                uintptr_t domain_satp);
+ * Arguments: a0=entry, a1=p1, a2=p2, a3=p3, a4=user_sp, a5=domain_satp
+ *
+ * MUST live in exception.entry so that the csrw+sfence.vma+sret sequence
+ * executes from a page with PTE_USER=0 in the domain SATP.
+ */
+SECTION_FUNC(exception.entry, z_riscv_userspace_enter)
+	csrw satp, a5
+	sfence.vma
+	mv sp, a4
+	TRAP_RET
+#endif /* CONFIG_RISCV_MMU */

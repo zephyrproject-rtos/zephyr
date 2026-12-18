@@ -32,6 +32,7 @@ enum dma_emul_channel_state {
 
 struct dma_emul_xfer_desc {
 	struct dma_config config;
+	enum dma_emul_channel_state state;
 };
 
 struct dma_emul_work {
@@ -87,8 +88,7 @@ static inline const char *const dma_emul_channel_state_to_string(enum dma_emul_c
 }
 
 /*
- * Repurpose the "_reserved" field for keeping track of internal
- * channel state.
+ * Internal channel state is kept in the per-channel transfer descriptor.
  *
  * Note: these must be called with data->lock locked!
  */
@@ -99,7 +99,7 @@ static enum dma_emul_channel_state dma_emul_get_channel_state(const struct devic
 
 	__ASSERT_NO_MSG(channel < config->num_channels);
 
-	return (enum dma_emul_channel_state)config->xfer[channel].config._reserved;
+	return config->xfer[channel].state;
 }
 
 static void dma_emul_set_channel_state(const struct device *dev, uint32_t channel,
@@ -112,7 +112,7 @@ static void dma_emul_set_channel_state(const struct device *dev, uint32_t channe
 	__ASSERT_NO_MSG(channel < config->num_channels);
 	__ASSERT_NO_MSG(state >= DMA_EMUL_CHANNEL_UNUSED && state <= DMA_EMUL_CHANNEL_STOPPED);
 
-	config->xfer[channel].config._reserved = state;
+	config->xfer[channel].state = state;
 }
 
 static const char *dma_emul_xfer_config_to_string(const struct dma_config *cfg)
@@ -573,7 +573,7 @@ static int dma_emul_init(const struct device *dev)
                                                                                                    \
 	BUILD_ASSERT(DMA_EMUL_INST_NUM_CHANNELS(_inst) <= 32, "invalid dma-channels property");    \
                                                                                                    \
-	static K_THREAD_STACK_DEFINE(work_q_stack_##_inst, DT_INST_PROP(_inst, stack_size));       \
+	static K_KERNEL_STACK_DEFINE(work_q_stack_##_inst, DT_INST_PROP(_inst, stack_size));       \
                                                                                                    \
 	static struct dma_emul_xfer_desc                                                           \
 		dma_emul_xfer_desc_##_inst[DMA_EMUL_INST_NUM_CHANNELS(_inst)];                     \
@@ -590,7 +590,7 @@ static int dma_emul_init(const struct device *dev)
 		.size_align = DT_INST_PROP_OR(_inst, dma_buf_size_alignment, 1),                   \
 		.copy_align = DT_INST_PROP_OR(_inst, dma_copy_alignment, 1),                       \
 		.work_q_stack = (k_thread_stack_t *)&work_q_stack_##_inst,                         \
-		.work_q_stack_size = K_THREAD_STACK_SIZEOF(work_q_stack_##_inst),                  \
+		.work_q_stack_size = K_KERNEL_STACK_SIZEOF(work_q_stack_##_inst),                  \
 		.work_q_priority = DT_INST_PROP_OR(_inst, priority, 0),                            \
 		.xfer = dma_emul_xfer_desc_##_inst,                                                \
 		.block = dma_emul_block_config_##_inst,                                            \

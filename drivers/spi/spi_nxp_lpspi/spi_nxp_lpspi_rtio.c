@@ -629,8 +629,9 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 	 * and the TCR read is defined, and cache it. Every later command write
 	 * reuses the cached value so no TCR readback happens mid-transfer.
 	 */
-	lpspi_data->tcr_cmd = (base->TCR & ~(LPSPI_TCR_PCS_MASK | LPSPI_TCR_RXMSK_MASK)) |
-			      LPSPI_TCR_PCS(spi_cfg->peripheral) | LPSPI_TCR_CONT_MASK;
+	lpspi_data->tcr_cmd =
+		(lpspi_read_tcr(base) & ~(LPSPI_TCR_PCS_MASK | LPSPI_TCR_RXMSK_MASK)) |
+		LPSPI_TCR_PCS(spi_cfg->peripheral) | LPSPI_TCR_CONT_MASK;
 	base->TCR = lpspi_data->tcr_cmd;
 	spi_context_cs_control(&data->ctx, true);
 
@@ -719,6 +720,8 @@ static void lpspi_rtio_iodev_complete(const struct device *dev, int status)
 
 static void lpspi_rtio_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpspi_data *data = (struct lpspi_data *)dev->data;
 	struct lpspi_driver_data *drv_data = (struct lpspi_driver_data *)data->driver_data;
 	struct spi_rtio *rtio_ctx = drv_data->rtio_ctx;
@@ -731,6 +734,8 @@ static void lpspi_rtio_submit(const struct device *dev, struct rtio_iodev_sqe *i
 static int transceive_rtio(const struct device *dev, const struct spi_config *spi_cfg,
 			   const struct spi_buf_set *tx_bufs, const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpspi_data *data = (struct lpspi_data *)dev->data;
 	struct lpspi_driver_data *drv_data = (struct lpspi_driver_data *)data->driver_data;
 	struct spi_rtio *rtio_ctx = drv_data->rtio_ctx;
@@ -745,6 +750,8 @@ static int transceive_rtio(const struct device *dev, const struct spi_config *sp
 
 static int lpspi_rtio_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct lpspi_data *data = dev->data;
 	struct lpspi_driver_data *drv_data = (struct lpspi_driver_data *)data->driver_data;
 	struct spi_rtio *rtio_ctx = drv_data->rtio_ctx;

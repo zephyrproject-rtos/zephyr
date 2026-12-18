@@ -31,6 +31,7 @@ config LV_Z_POINTER_INPUT
 	default y
 	depends on INPUT
 	depends on DT_HAS_ZEPHYR_LVGL_POINTER_INPUT_ENABLED || LV_Z_POINTER_FROM_CHOSEN_TOUCH
+	select INPUT_SYNC
 
 config LV_Z_POINTER_INPUT_MSGQ_COUNT
 	int "Input pointer queue message count"

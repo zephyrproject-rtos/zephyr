@@ -907,6 +907,8 @@ end:
 
 static int spi_ameba_release(const struct device *dev, const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_ameba_data *data = dev->data;
 
 	spi_context_unlock_unconditionally(&data->ctx);
@@ -1057,6 +1059,8 @@ static int spi_ameba_transceive(const struct device *dev, const struct spi_confi
 				const struct spi_buf_set *tx_bufs,
 				const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 #ifdef CONFIG_SPI_AMEBA_DMA
 	struct spi_ameba_data *data = dev->data;
 
@@ -1074,6 +1078,8 @@ static int spi_ameba_transceive_async(const struct device *dev, const struct spi
 				      const struct spi_buf_set *rx_bufs, spi_callback_t cb,
 				      void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	return transceive(dev, spi_cfg, tx_bufs, rx_bufs, true, cb, userdata);
 }
 #endif /* CONFIG_SPI_ASYNC */
@@ -1130,7 +1136,7 @@ static DEVICE_API(spi, ameba_spi_api) = {
 		SPI_CONTEXT_CS_GPIOS_INITIALIZE(DT_DRV_INST(n), ctx).initialized = false,          \
 		SPI_DMA_CHANNEL(n, rx) SPI_DMA_CHANNEL(n, tx) SPI_DMA_STATUS_SEM(n)};              \
                                                                                                    \
-	static struct spi_ameba_config spi_ameba_config_##n = {                                    \
+	static const struct spi_ameba_config spi_ameba_config_##n = {                              \
 		.SPIx = (SPI_TypeDef *)DT_INST_REG_ADDR(n),                                        \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \

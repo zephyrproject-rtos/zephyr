@@ -12,10 +12,19 @@ on:
       - 'scripts/build/**'
       - 'scripts/checkpatch.pl'
       - 'scripts/checkpatch/**'
+      - 'scripts/ci/check_compliance.py'
+      - 'scripts/ci/check_pr.py'
+      - 'scripts/ci/pr_checks/**'
       - 'scripts/cmake/**'
+      - 'scripts/coding_guidelines/**'
+      - 'scripts/coredump/**'
       - 'scripts/kconfig/**'
       - 'scripts/schemas/hardening-schema.yaml'
+      - 'scripts/tests/build/**'
+      - 'scripts/tests/ci/test_check_pr.py'
+      - 'scripts/tests/compliance/**'
       - 'scripts/tests/hardenconfig/**'
+      - 'samples/net/zperf/scripts/**'
       - '.github/workflows/scripts_tests.yml'
   pull_request:
     branches:
@@ -25,10 +34,19 @@ on:
       - 'scripts/build/**'
       - 'scripts/checkpatch.pl'
       - 'scripts/checkpatch/**'
+      - 'scripts/ci/check_compliance.py'
+      - 'scripts/ci/check_pr.py'
+      - 'scripts/ci/pr_checks/**'
       - 'scripts/cmake/**'
+      - 'scripts/coding_guidelines/**'
+      - 'scripts/coredump/**'
       - 'scripts/kconfig/**'
       - 'scripts/schemas/hardening-schema.yaml'
+      - 'scripts/tests/build/**'
+      - 'scripts/tests/ci/test_check_pr.py'
+      - 'scripts/tests/compliance/**'
       - 'scripts/tests/hardenconfig/**'
+      - 'samples/net/zperf/scripts/**'
       - '.github/workflows/scripts_tests.yml'
 
 permissions:
@@ -45,7 +63,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        python-version: ['3.12', '3.13']
+        python-version: ['3.12', '3.13', '3.14']
         os: [ubuntu-24.04]
     steps:
       - name: checkout
@@ -70,7 +88,7 @@ jobs:
           git log --graph --oneline HEAD...${PR_HEAD}
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -85,4 +103,7 @@ jobs:
           ZEPHYR_BASE: ./
         run: |
           echo "Run script tests"
-          pytest ./scripts/build ./scripts/checkpatch ./scripts/cmake ./scripts/kconfig ./scripts/tests/hardenconfig
+          pytest ./scripts/build ./scripts/checkpatch ./scripts/cmake ./scripts/coredump/tests \
+              ./scripts/kconfig ./scripts/tests/hardenconfig ./samples/net/zperf/scripts \
+              ./scripts/tests/build ./scripts/tests/compliance ./scripts/coding_guidelines \
+              ./scripts/tests/ci/test_check_pr.py

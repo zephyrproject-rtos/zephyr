@@ -58,6 +58,13 @@ ZTEST(semihost, test_file_ops)
 	zassert_equal(read, sizeof(r_buffer) - 1, "Read failed");
 	zassert_mem_equal(r_buffer, w_buffer + 1, sizeof(r_buffer) - 1, "Data not read");
 
+	/* A read crossing the end of the file returns the bytes available */
+	zassert_equal(semihost_seek(fd, 2 * sizeof(w_buffer) - 4), 0, "Seek failed");
+	memset(r_buffer, 0xff, sizeof(r_buffer));
+	read = semihost_read(fd, r_buffer, sizeof(r_buffer));
+	zassert_equal(read, 4, "Partial read returned %ld", read);
+	zassert_mem_equal(r_buffer, w_buffer + sizeof(w_buffer) - 4, 4, "Data not read");
+
 	/* Close the file */
 	zassert_equal(semihost_close(fd), 0, "Close failed");
 

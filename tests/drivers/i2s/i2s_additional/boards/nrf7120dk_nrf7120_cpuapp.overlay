@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* i2s-node0 is the transmitter/receiver */
+/* i2s-rxtx0 is the transmitter/receiver */
 
 / {
 	aliases {
-		i2s-node0 = &tdm;
+		i2s-rxtx0 = &tdm;
 	};
 };
 
@@ -24,8 +24,8 @@
 };
 
 &tdm {
-	status = "okay";
 	pinctrl-0 = <&tdm_default_alt>;
 	pinctrl-names = "default";
 	sck-clock-source = "ACLK";
+	status = "okay";
 };

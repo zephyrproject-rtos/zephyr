@@ -7,15 +7,13 @@
 #include <zephyr/drivers/clock_control.h>
 #include "nrf_clock_calibration.h"
 #include <zephyr/drivers/clock_control/nrf_clock_control.h>
+#include <nrfx_clock_lfclk.h>
 #if defined(CONFIG_CLOCK_CONTROL_NRF)
 #include <nrfx_clock.h>
-#else
-#include <nrfx_clock_lfclk.h>
-#ifdef CONFIG_NRFX_CLOCK_LFRC
+#elif defined(CONFIG_NRFX_CLOCK_LFRC)
 #include <nrfx_clock_lfrc.h>
 BUILD_ASSERT(NRF_LFRC_HAS_CALIBRATION,
 	     "Low Frequency RC Oscillator does not have calibration mechanism.");
-#endif
 #endif
 #include <zephyr/logging/log.h>
 #include <stdlib.h>

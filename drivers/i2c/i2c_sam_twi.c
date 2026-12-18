@@ -120,6 +120,8 @@ static int i2c_clk_set(const struct device *dev, Twi * const twi, uint32_t speed
 
 static int i2c_sam_twi_configure(const struct device *dev, uint32_t config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twi_dev_cfg *const dev_cfg = dev->config;
 	struct i2c_sam_twi_dev_data *const dev_data = dev->data;
 	Twi *const twi = dev_cfg->regs;
@@ -203,6 +205,8 @@ static int i2c_sam_twi_transfer(const struct device *dev,
 				struct i2c_msg *msgs,
 				uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twi_dev_cfg *const dev_cfg = dev->config;
 	struct i2c_sam_twi_dev_data *const dev_data = dev->data;
 	Twi *const twi = dev_cfg->regs;
@@ -263,18 +267,31 @@ unlock:
 
 static void i2c_sam_twi_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twi_dev_cfg *const dev_cfg = dev->config;
 	struct i2c_sam_twi_dev_data *const dev_data = dev->data;
 	Twi *const twi = dev_cfg->regs;
 	struct twi_msg *msg = &dev_data->msg;
+	uint32_t sr;
 	uint32_t isr_status;
 
 	/* Retrieve interrupt status */
-	isr_status = twi->TWI_SR & twi->TWI_IMR;
+	sr = twi->TWI_SR;
+	isr_status = sr & twi->TWI_IMR;
+
+	/*
+	 * The master receiver does not stretch SCL when RHR is not read in time, so
+	 * late servicing overwrites bytes. OVRE is clear-on-read: latch it here and
+	 * let the transfer run to its STOP.
+	 */
+	if (sr & TWI_SR_OVRE) {
+		msg->twi_sr |= TWI_SR_OVRE;
+	}
 
 	/* Not Acknowledged */
 	if (isr_status & TWI_SR_NACK) {
-		msg->twi_sr = isr_status;
+		msg->twi_sr |= isr_status;
 		goto tx_comp;
 	}
 
@@ -322,6 +339,8 @@ tx_comp:
 
 static int i2c_sam_twi_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_sam_twi_dev_cfg *const dev_cfg = dev->config;
 	struct i2c_sam_twi_dev_data *const dev_data = dev->data;
 	Twi *const twi = dev_cfg->regs;

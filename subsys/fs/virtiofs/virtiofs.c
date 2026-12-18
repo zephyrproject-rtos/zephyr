@@ -29,8 +29,12 @@ LOG_MODULE_REGISTER(virtiofs, CONFIG_VIRTIOFS_LOG_LEVEL);
  */
 #ifdef CONFIG_VIRTIOFS_NO_NOTIFICATION_QUEUE_SLOT
 #define REQUEST_QUEUE 1
+#define VIRTIOFS_NOTIFICATION_VIRTQ_STORAGE(i)
+#define VIRTIOFS_NOTIFICATION_VIRTQ_INIT(i)
 #else
 #define REQUEST_QUEUE 2
+#define VIRTIOFS_NOTIFICATION_VIRTQ_STORAGE(i) VIRTQ_STORAGE_DEFINE(virtiofs_notificationq_##i, 0);
+#define VIRTIOFS_NOTIFICATION_VIRTQ_INIT(i)    VIRTQ_INITIALIZER(virtiofs_notificationq_##i, 0),
 #endif
 
 /*
@@ -39,6 +43,56 @@ LOG_MODULE_REGISTER(virtiofs, CONFIG_VIRTIOFS_LOG_LEVEL);
  */
 #define QUEUE_COUNT (REQUEST_QUEUE + 1)
 
+#define VIRTIOFS_VIRTQS_STORAGE(i, _)                                                              \
+	VIRTQ_STORAGE_DEFINE(virtiofs_hiprioq_##i, 0);                                             \
+	VIRTIOFS_NOTIFICATION_VIRTQ_STORAGE(i)                                                     \
+	VIRTQ_STORAGE_DEFINE(virtiofs_requestq_##i, CONFIG_VIRTIOFS_MAX_VQUEUE_SIZE)
+
+#define VIRTIOFS_VIRTQS_INIT(i, _)                                                                 \
+	{                                                                                          \
+		VIRTQ_INITIALIZER(virtiofs_hiprioq_##i, 0),                                        \
+		VIRTIOFS_NOTIFICATION_VIRTQ_INIT(i)                                                \
+		VIRTQ_INITIALIZER(virtiofs_requestq_##i, CONFIG_VIRTIOFS_MAX_VQUEUE_SIZE),         \
+	}
+
+LISTIFY(CONFIG_VIRTIOFS_MAX_INSTANCES, VIRTIOFS_VIRTQS_STORAGE, (;));
+
+static struct virtq virtiofs_virtqs[CONFIG_VIRTIOFS_MAX_INSTANCES][QUEUE_COUNT] = {
+	LISTIFY(CONFIG_VIRTIOFS_MAX_INSTANCES, VIRTIOFS_VIRTQS_INIT, (,))
+};
+
+/* virtio device each set of virtqueues is used by */
+static const struct device *virtiofs_virtq_devs[CONFIG_VIRTIOFS_MAX_INSTANCES];
+
+static struct virtq *virtiofs_find_virtqs(const struct device *dev)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(virtiofs_virtq_devs); i++) {
+		if (virtiofs_virtq_devs[i] == dev) {
+			return virtiofs_virtqs[i];
+		}
+	}
+
+	return NULL;
+}
+
+static struct virtq *virtiofs_claim_virtqs(const struct device *dev)
+{
+	struct virtq *virtqs = virtiofs_find_virtqs(dev);
+
+	if (virtqs != NULL) {
+		return virtqs;
+	}
+
+	/* sets are never released, a device mounted again keeps its set */
+	for (size_t i = 0; i < ARRAY_SIZE(virtiofs_virtq_devs); i++) {
+		if (virtiofs_virtq_devs[i] == NULL) {
+			virtiofs_virtq_devs[i] = dev;
+			return virtiofs_virtqs[i];
+		}
+	}
+
+	return NULL;
+}
 
 struct virtio_fs_config {
 	char tag[36];
@@ -93,15 +147,19 @@ void virtiofs_recv_cb(void *opaque, uint32_t used_len)
 /* Largest buffer chain built by any of the FUSE requests below. */
 #define VIRTIOFS_MAX_CHAIN_BUFS 4
 
-static uint32_t virtiofs_send_receive(
-	const struct device *dev, uint16_t virtq, struct virtq_buf *bufs,
-	uint16_t bufs_size, uint16_t device_readable)
+static int virtiofs_send_receive_checked(const struct device *dev, uint16_t virtq,
+					 struct virtq_buf *bufs, uint16_t bufs_size,
+					 uint16_t device_readable, uint32_t *used_len)
 {
-	struct virtq *virtqueue = virtio_get_virtqueue(dev, virtq);
+	struct virtq *virtqs = virtiofs_find_virtqs(dev);
 	struct recv_cb_param cb_arg;
 	struct virtq_buf bounce_bufs[VIRTIOFS_MAX_CHAIN_BUFS];
 	size_t total_len = 0;
-	uint32_t used_len;
+
+	if (virtqs == NULL) {
+		LOG_ERR("device %s is not initialized", dev->name);
+		return -ENODEV;
+	}
 
 	__ASSERT(bufs_size <= ARRAY_SIZE(bounce_bufs),
 		 "buffer chain longer than VIRTIOFS_MAX_CHAIN_BUFS");
@@ -115,14 +173,13 @@ static uint32_t virtiofs_send_receive(
 	 * which the device cannot reach: the virtqueue programs descriptors with
 	 * k_mem_phys_addr(), which is only valid for the kernel's permanent RAM
 	 * mapping. Bounce every buffer through a heap allocation (part of that
-	 * mapping, and what the virtqueue itself uses) so requests issued from
-	 * any thread work.
+	 * mapping) so requests issued from any thread work.
 	 */
 	uint8_t *bounce = k_malloc(total_len);
 
 	if (bounce == NULL) {
 		LOG_ERR("failed to allocate %zu byte bounce buffer", total_len);
-		return 0;
+		return -ENOMEM;
 	}
 
 	size_t offset = 0;
@@ -138,14 +195,19 @@ static uint32_t virtiofs_send_receive(
 
 	k_sem_init(&cb_arg.sem, 0, 1);
 
-	virtq_add_buffer_chain(
-		virtqueue, bounce_bufs, bufs_size, device_readable, virtiofs_recv_cb, &cb_arg,
-		K_FOREVER
-	);
+	int ret = virtq_add_buffer_chain(&virtqs[virtq], bounce_bufs, bufs_size, device_readable,
+					 virtiofs_recv_cb, &cb_arg, K_FOREVER);
+
+	if (ret != 0) {
+		LOG_ERR("failed to enqueue request to virtqueue %u (err %d)", virtq, ret);
+		k_free(bounce);
+		return ret;
+	}
+
 	virtio_notify_virtqueue(dev, virtq);
 
 	k_sem_take(&cb_arg.sem, K_FOREVER);
-	used_len = cb_arg.used_len;
+	*used_len = cb_arg.used_len;
 
 	/* Propagate whatever the device wrote back to the caller's buffers. */
 	offset = 0;
@@ -158,21 +220,26 @@ static uint32_t virtiofs_send_receive(
 
 	k_free(bounce);
 
-	return used_len;
+	return 0;
 }
 
-static uint16_t virtiofs_queue_enum_cb(uint16_t queue_idx, uint16_t max_size, void *unused)
+static uint32_t virtiofs_send_receive(const struct device *dev, uint16_t virtq,
+				      struct virtq_buf *bufs, uint16_t bufs_size,
+				      uint16_t device_readable)
 {
-	if (queue_idx == REQUEST_QUEUE) {
-		return MIN(CONFIG_VIRTIOFS_MAX_VQUEUE_SIZE, max_size);
-	} else {
-		return 0;
-	}
+	uint32_t used_len = 0;
+
+	(void)virtiofs_send_receive_checked(dev, virtq, bufs, bufs_size, device_readable,
+					    &used_len);
+
+	return used_len;
 }
 
 int virtiofs_init(const struct device *dev, struct fuse_init_out *response)
 {
-	struct virtio_fs_config *fs_config = virtio_get_device_specific_config(dev);
+	size_t devcfg_len;
+	struct virtio_fs_config *fs_config =
+		virtio_get_device_specific_config(dev, &devcfg_len);
 	struct fuse_init_req req;
 	int ret = 0;
 
@@ -180,6 +247,13 @@ int virtiofs_init(const struct device *dev, struct fuse_init_out *response)
 		LOG_ERR("no virtio_fs_config present");
 		return -ENXIO;
 	}
+
+	if (devcfg_len < offsetof(struct virtio_fs_config, num_request_queues) +
+			  sizeof(fs_config->num_request_queues)) {
+		LOG_ERR("virtio_fs_config too short");
+		return -ENXIO;
+	}
+
 	if (fs_config->num_request_queues < 1) {
 		/* this shouldn't ever happen */
 		LOG_ERR("no request queue present");
@@ -191,7 +265,14 @@ int virtiofs_init(const struct device *dev, struct fuse_init_out *response)
 		return ret;
 	}
 
-	ret = virtio_init_virtqueues(dev, QUEUE_COUNT, virtiofs_queue_enum_cb, NULL);
+	struct virtq *virtqs = virtiofs_claim_virtqs(dev);
+
+	if (virtqs == NULL) {
+		LOG_ERR("no virtqueues left, increase CONFIG_VIRTIOFS_MAX_INSTANCES");
+		return -ENOMEM;
+	}
+
+	ret = virtio_init_virtqueues(dev, virtqs, QUEUE_COUNT);
 	if (ret != 0) {
 		LOG_ERR("failed to initialize fs virtqueues");
 		return ret;
@@ -473,7 +554,12 @@ int virtiofs_destroy(const struct device *dev)
 	};
 
 	LOG_INF("sending FUSE_DESTROY, unique=%" PRIu64, req.in_header.unique);
-	uint32_t used_len = virtiofs_send_receive(dev, REQUEST_QUEUE, buf, 2, 1);
+	uint32_t used_len;
+	int ret = virtiofs_send_receive_checked(dev, REQUEST_QUEUE, buf, 2, 1, &used_len);
+
+	if (ret != 0) {
+		return ret;
+	}
 
 	LOG_INF("received FUSE_DESTROY response, unique=%" PRIu64, req.out_header.unique);
 
@@ -559,6 +645,12 @@ int virtiofs_write(
 
 	if (valid_ret != 0) {
 		return valid_ret;
+	}
+
+	if (req.write_out.size > size) {
+		LOG_ERR("FUSE_WRITE response size 0x%x invalid for request %u", req.write_out.size,
+			size);
+		return -EIO;
 	}
 
 #ifdef CONFIG_VIRTIOFS_DEBUG
@@ -821,6 +913,18 @@ int virtiofs_readdir(
 
 	if (valid_ret != 0) {
 		return valid_ret;
+	}
+
+	/*
+	 * out_header.len is host-controlled; guard against underflow (smaller
+	 * than the header) and against returning more bytes than the dirent and
+	 * name buffers can hold.
+	 */
+	if (req.out_header.len < sizeof(req.out_header) ||
+	    (req.out_header.len - sizeof(req.out_header)) > dirent_size + name_size) {
+		LOG_ERR("FUSE_READDIR response length 0x%x invalid for buffers %u",
+			req.out_header.len, dirent_size + name_size);
+		return -EIO;
 	}
 
 	return req.out_header.len - sizeof(req.out_header);

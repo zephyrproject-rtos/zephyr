@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <zephyr/dt-bindings/display/panel.h>
-
 / {
 	zephyr,user {
 		io-channels = <&adc0 9>;
@@ -43,7 +41,7 @@
 			vdvs = <0x20>;
 			mdac = <0x60>;
 			gamma = <0x01>;
-			pixel-format = <PANEL_PIXEL_FORMAT_RGB_565X>;
+			pixel-format = "rgb565x";
 			lcm = <0x2c>;
 			porch-param = [0c 0c 00 33 33];
 			cmd2en-param = [5a 69 02 00];
@@ -96,9 +94,9 @@
 };
 
 &adc0 {
-	status = "okay";
 	#address-cells = <1>;
 	#size-cells = <0>;
+	status = "okay";
 
 	channel@9 {
 		reg = <9>;
@@ -112,17 +110,17 @@
 &spi3 {
 	#address-cells = <1>;
 	#size-cells = <0>;
-	status = "okay";
 	pinctrl-0 = <&spim3_default>;
 	pinctrl-names = "default";
 	clock-frequency = <25000000>;
 	cs-gpios = <&gpio0 12 GPIO_ACTIVE_LOW>; /* TF-CARD */
+	status = "okay";
 
 	sd0: sd@0 {
 		compatible = "zephyr,sdhc-spi-slot";
 		reg = <0>;
-		status = "okay";
 		spi-max-frequency = <25000000>;
+		status = "okay";
 
 		mmc {
 			compatible = "zephyr,sdmmc-disk";

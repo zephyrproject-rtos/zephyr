@@ -184,10 +184,7 @@ static void disconnected_cb(struct bt_l2cap_chan *l2cap_chan)
 
 #if !defined(CONFIG_BT_L2CAP_SEG_RECV)
 	/* release netbuf on premature disconnection */
-	if (chan->pending_credit) {
-		net_buf_unref(chan->pending_credit);
-		chan->pending_credit = NULL;
-	}
+	net_buf_drop(&chan->pending_credit);
 #endif
 
 	(void)memset(&ev, 0, sizeof(struct btp_l2cap_disconnected_ev));
@@ -314,10 +311,7 @@ static void br_disconnected_cb(struct bt_l2cap_chan *l2cap_chan)
 
 	/* release netbuf on premature disconnection */
 	ARRAY_FOR_EACH(chan->pending_credit, i) {
-		if (chan->pending_credit[i] != NULL) {
-			net_buf_unref(chan->pending_credit[i]);
-			chan->pending_credit[i] = NULL;
-		}
+		net_buf_drop(&chan->pending_credit[i]);
 	}
 
 	(void)memset(&ev, 0, sizeof(struct btp_l2cap_disconnected_ev));
@@ -562,14 +556,17 @@ static uint8_t _connect(const struct btp_l2cap_connect_v2_cmd *cp,
 		goto fail;
 	}
 
+	bt_conn_unref(conn);
 	return BTP_STATUS_SUCCESS;
 
 fail:
 	for (i = 0U; i < ARRAY_SIZE(allocated_channels); i++) {
 		if (allocated_channels[i]) {
-			channels[BT_L2CAP_LE_CHAN(allocated_channels[i])->ident].in_use = false;
+			chan = CONTAINER_OF(allocated_channels[i], struct channel, le.chan);
+			chan->in_use = false;
 		}
 	}
+	bt_conn_unref(conn);
 	return BTP_STATUS_FAILED;
 }
 
@@ -1234,6 +1231,7 @@ static uint8_t send_echo_req(const void *cmd, uint16_t cmd_len, void *rsp, uint1
 	data_len = sys_le16_to_cpu(cp->data_length);
 
 	if (data_len > DATA_MTU) {
+		bt_conn_unref(conn);
 		return BTP_STATUS_FAILED;
 	}
 
@@ -1279,6 +1277,7 @@ static uint8_t connless_send(const void *cmd, uint16_t cmd_len, void *rsp, uint1
 
 	if (data_len > DATA_MTU) {
 		LOG_ERR("Data length exceeds MAX buffer len (%u > %u)", data_len, DATA_MTU);
+		bt_conn_unref(conn);
 		return BTP_STATUS_FAILED;
 	}
 

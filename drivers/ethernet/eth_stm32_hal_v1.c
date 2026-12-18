@@ -58,6 +58,8 @@ void eth_stm32_setup_mac_filter(ETH_HandleTypeDef *heth)
 
 int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	ETH_HandleTypeDef *heth = &dev_data->heth;
 	size_t total_len;
@@ -85,6 +87,17 @@ int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 		return -ENOBUFS;
 	}
 
+	/* The HAL sets full checksum insertion in every descriptor. The MAC
+	 * computes the ICMPv4 checksum over the field as it is, so a packet
+	 * that carries its transport layer checksum already, a forwarded one
+	 * for example, gets the IPv4 header checksum only.
+	 */
+	if (IS_ENABLED(CONFIG_ETH_STM32_HW_CHECKSUM)) {
+		MODIFY_REG(dma_tx_desc->Status, ETH_DMATXDESC_CIC,
+			   net_pkt_is_chksum_done(pkt) ? ETH_DMATXDESC_CIC_IPV4HEADER
+						       : ETH_DMATXDESC_CIC_TCPUDPICMP_FULL);
+	}
+
 	hal_ret = HAL_ETH_TransmitFrame(heth, total_len);
 
 	if (hal_ret != HAL_OK) {
@@ -108,6 +121,8 @@ int eth_stm32_tx(const struct device *dev, struct net_pkt *pkt)
 
 struct net_pkt *eth_stm32_rx(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	ETH_HandleTypeDef *heth = &dev_data->heth;
 	struct net_pkt *pkt;
@@ -177,6 +192,8 @@ out:
 
 int eth_stm32_hal_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	const struct eth_stm32_hal_dev_cfg *cfg = dev->config;
 	ETH_HandleTypeDef *heth = &dev_data->heth;
@@ -208,6 +225,8 @@ int eth_stm32_hal_init(const struct device *dev)
 
 void eth_stm32_set_mac_config(const struct device *dev, struct phy_link_state *state)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	ETH_HandleTypeDef *heth = &dev_data->heth;
 	HAL_StatusTypeDef hal_ret;
@@ -225,6 +244,8 @@ void eth_stm32_set_mac_config(const struct device *dev, struct phy_link_state *s
 
 int eth_stm32_hal_start(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	ETH_HandleTypeDef *heth = &dev_data->heth;
 	HAL_StatusTypeDef hal_ret;
@@ -242,6 +263,8 @@ int eth_stm32_hal_start(const struct device *dev, struct net_if *iface __unused)
 
 int eth_stm32_hal_stop(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	ETH_HandleTypeDef *heth = &dev_data->heth;
 	HAL_StatusTypeDef hal_ret;
@@ -263,6 +286,8 @@ int eth_stm32_hal_set_config(const struct device *dev,
 			     enum ethernet_config_type type,
 			     const struct ethernet_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_stm32_hal_dev_data *dev_data = dev->data;
 	ETH_HandleTypeDef *heth = &dev_data->heth;
 

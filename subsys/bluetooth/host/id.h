@@ -17,6 +17,9 @@
 
 #define RPA_TIMEOUT_MS(_rpa_timeout) (_rpa_timeout * MSEC_PER_SEC)
 
+/* An RPA is considered new for this long after its timeout was started. */
+#define BT_ID_RPA_NEW_TIME_MS 500U
+
 static inline bool bt_id_rpa_is_new(void)
 {
 #if defined(CONFIG_BT_PRIVACY)
@@ -25,10 +28,7 @@ static inline bool bt_id_rpa_is_new(void)
 	 */
 	uint32_t remaining_ms = k_ticks_to_ms_floor32(
 		k_work_delayable_remaining_get(&bt_dev.rpa_update));
-	/* RPA is considered new if there is less than half a second since the
-	 * timeout was started.
-	 */
-	return remaining_ms > (RPA_TIMEOUT_MS(bt_dev.rpa_timeout) - 500);
+	return remaining_ms > (RPA_TIMEOUT_MS(bt_dev.rpa_update_timeout) - BT_ID_RPA_NEW_TIME_MS);
 #else
 	return false;
 #endif
@@ -59,9 +59,11 @@ bool bt_id_adv_random_addr_check(const struct bt_le_adv_param *param);
 
 bool bt_id_scan_random_addr_check(void);
 
+bool bt_id_conn_random_addr_check(void);
+
 int bt_id_set_adv_random_addr(struct bt_le_ext_adv *adv,
 			      const bt_addr_t *addr);
-int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv);
+int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options);
 
 int bt_id_set_private_addr(uint8_t id);
 

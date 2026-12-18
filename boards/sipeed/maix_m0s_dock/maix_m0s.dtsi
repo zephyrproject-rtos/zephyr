@@ -11,8 +11,8 @@
 #include "maix_m0s-pinctrl.dtsi"
 
 / {
-	model = "Sipeed M0S";
 	compatible = "bflb,bl616";
+	model = "Sipeed M0S";
 
 	chosen {
 		zephyr,flash = &gd25lq32d;
@@ -47,6 +47,9 @@
 	reg = <0xa0000000 0x400000>;
 	ranges = <0x0 0xa0000000 0x400000>;
 
+	pinctrl-0 = <&sf1_default>;
+	pinctrl-names = "default";
+
 	gd25lq32d: flash@0 {
 		compatible = "bflb,sf-flash", "soc-nv-flash";
 		reg = <0 0x400000>;
@@ -60,6 +63,8 @@
 		sf-pad = <1>;
 		jedec-id = [c8 60 16];
 		use-sfdp;
+		wrap-mode = <2>;
+		wrap-length = <32>;
 
 		partitions {
 			ranges;
@@ -68,34 +73,34 @@
 
 			boot_header_partition: partition@0 {
 				compatible = "zephyr,mapped-partition";
-				label = "boot_header";
 				reg = <0x00000000 0x2000>;
+				label = "boot_header";
 				read-only;
 			};
 
 			slot0_partition: partition@2000 {
 				compatible = "zephyr,mapped-partition";
-				label = "image-0";
 				reg = <0x00002000 (0x00200000 - 0x2000)>;
+				label = "image-0";
 				read-only;
 			};
 
 			storage_partition: partition@200000 {
 				compatible = "zephyr,mapped-partition";
-				label = "storage";
 				reg = <0x00200000 0x200000>;
+				label = "storage";
 			};
 		};
 	};
 };
 
 &uart0 {
-	status = "okay";
 	current-speed = <115200>;
 
 	pinctrl-0 = <&uart0_default>;
 	pinctrl-1 = <&uart0_sleep>;
 	pinctrl-names = "default", "sleep";
+	status = "okay";
 };
 
 &gpio0 {

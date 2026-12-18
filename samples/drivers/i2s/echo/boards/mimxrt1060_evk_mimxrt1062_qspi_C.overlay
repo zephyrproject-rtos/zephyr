@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-i2s_rx: &sai1 {
+i2s_rx0: &sai1 {
 	nxp,rx-sync-mode;
 	status = "okay";
 };
 
-i2s_tx: &sai1 {
-	status = "okay";
+i2s_tx0: &sai1 {
 	mclk-output;
+	status = "okay";
 };

@@ -76,6 +76,11 @@ if(CONFIG_BT_HCI_HOST)
     cs.c
     )
 
+  zephyr_library_sources_ifdef(
+    CONFIG_BT_DECISION_BASED_ADV_FILTERING
+    decision.c
+    )
+
   if(CONFIG_BT_DF)
     zephyr_library_sources(
       direction.c
@@ -112,14 +117,6 @@ if(CONFIG_BT_CONN_DISABLE_SECURITY)
     )
 endif()
 
-zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
 zephyr_library_include_directories_ifdef(CONFIG_BUILD_WITH_TFM
   $<TARGET_PROPERTY:tfm,TFM_BINARY_DIR>/api_ns/interface/include
 )
-
-# Bluetooth Mesh has test dependencies in the host.
-# In order to compile Bsim tests with these test features
-# and PSA enabled, the libraries must be linked.
-if(CONFIG_BT_MESH AND CONFIG_BT_TESTING)
-  zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
-endif()

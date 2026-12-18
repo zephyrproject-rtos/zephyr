@@ -16,14 +16,29 @@ config LORAWAN_NATIVE_DUTY_CYCLE
 	  Disable this option for testing or when duty cycle
 	  enforcement is handled externally.
 
+config LORAWAN_NATIVE_FIXED_PLAN
+	bool
+	help
+	  Selected by the regions RP002-1.0.5 2.2.2 calls fixed channel plan
+	  regions, which lay their channels out by formula and share the
+	  helpers in fixed_plan.c.
+
 config LORAWAN_NATIVE_MAX_CHANNELS
 	int
+	default 72 if LORAWAN_REGION_US915
+	default 72 if LORAWAN_REGION_AU915
+	default 24 if LORAWAN_REGION_AS923
+	default 24 if LORAWAN_REGION_KR920
+	default 24 if LORAWAN_REGION_RU864
 	default 16
 	help
 	  Sizes the per-session channel table.  Not user-tunable: the value
-	  is dictated by the selected region(s).  Currently only EU868 is
-	  implemented (16-channel plan).  Regions with larger channel plans
-	  will extend this config with 'default N if LORAWAN_REGION_X' lines
-	  when they land.
+	  is dictated by the selected region(s): EU868 asks for 16 channels,
+	  AS923, KR920 and RU864 for 24, AU915 and US915 for 72.  The lines
+	  are ordered largest plan first, because Kconfig takes the first
+	  default whose condition holds and a build with several regions has
+	  to size the table for the largest of them.  Regions with larger
+	  channel plans will extend this config with further
+	  'default N if LORAWAN_REGION_X' lines when they land.
 
 endif # LORA_MODULE_BACKEND_NATIVE

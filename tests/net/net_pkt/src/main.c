@@ -18,6 +18,11 @@
 
 #include <zephyr/ztest.h>
 
+#include <zephyr/logging/log.h>
+LOG_MODULE_REGISTER(net_test, CONFIG_NET_PKT_LOG_LEVEL);
+
+#include "net_private.h"
+
 static uint8_t mac_addr[sizeof(struct net_eth_addr)];
 static struct net_if *eth_if;
 static uint8_t small_buffer[CONFIG_NET_BUF_DATA_SIZE * 2 + 3];
@@ -56,7 +61,7 @@ int fake_dev_init(const struct device *dev)
 }
 
 #if defined(CONFIG_NET_L2_ETHERNET)
-static const struct ethernet_api fake_dev_api = {
+static DEVICE_API(ethernet, fake_dev_api) = {
 	.iface_api.init = fake_dev_iface_init,
 	.send = fake_dev_send,
 };
@@ -65,7 +70,7 @@ static const struct ethernet_api fake_dev_api = {
 #define _ETH_L2_CTX_TYPE NET_L2_GET_CTX_TYPE(ETHERNET_L2)
 #define L2_HDR_SIZE sizeof(struct net_eth_hdr)
 #else
-static const struct dummy_api fake_dev_api = {
+static DEVICE_API(dummy, fake_dev_api) = {
 	.iface_api.init = fake_dev_iface_init,
 	.send = fake_dev_send,
 };
@@ -782,6 +787,107 @@ ZTEST(net_pkt_test_suite, test_net_pkt_pull)
 	net_pkt_unref(dummy_pkt);
 }
 
+/* Three buffers: two full ones and a partial third */
+#define PULL_MID_TEST_PKT_DATA_SIZE ((2 * CONFIG_NET_BUF_DATA_SIZE) + 64)
+
+/* Pulling from a cursor inside the packet removes exactly the requested bytes
+ * at the cursor and keeps the data in front of it and after it, wherever the
+ * pulled range starts and ends relative to the buffer boundaries.
+ */
+ZTEST(net_pkt_test_suite, test_net_pkt_pull_from_cursor)
+{
+	static uint8_t pkt_data[PULL_MID_TEST_PKT_DATA_SIZE];
+	static uint8_t expected[PULL_MID_TEST_PKT_DATA_SIZE];
+	static uint8_t readback[PULL_MID_TEST_PKT_DATA_SIZE];
+	struct {
+		size_t skip;
+		size_t pull;
+	} cases[8];
+	struct net_pkt *pkt;
+	size_t total = sizeof(pkt_data);
+	size_t first_len;
+	size_t second_len;
+	size_t len;
+	size_t i;
+	int ret;
+
+	for (i = 0; i < total; i++) {
+		pkt_data[i] = (uint8_t)(i * 7U);
+	}
+
+	/* Find the buffer layout the allocator gives a packet of this size */
+	pkt = net_pkt_alloc_with_buffer(eth_if, total, NET_AF_UNSPEC, 0, K_NO_WAIT);
+	zassert_not_null(pkt, "Pkt not allocated");
+	zassert_ok(net_pkt_write(pkt, pkt_data, total), "Write packet failed");
+	zassert_not_null(pkt->buffer->frags, "Packet needs at least three buffers");
+	zassert_not_null(pkt->buffer->frags->frags, "Packet needs at least three buffers");
+	first_len = pkt->buffer->len;
+	second_len = pkt->buffer->frags->len;
+	net_pkt_unref(pkt);
+
+	zassert_true(first_len > 16U, "First buffer too short (%zu)", first_len);
+	zassert_true((first_len + second_len + 8U) < total, "Packet too short");
+
+	/* Inside the first buffer */
+	cases[0].skip = 8U;
+	cases[0].pull = 8U;
+	/* Up to the end of the first buffer */
+	cases[1].skip = first_len - 8U;
+	cases[1].pull = 8U;
+	/* Across the end of the first buffer */
+	cases[2].skip = first_len - 2U;
+	cases[2].pull = 8U;
+	/* The front of the second buffer */
+	cases[3].skip = first_len;
+	cases[3].pull = 8U;
+	/* All of the second buffer */
+	cases[4].skip = first_len;
+	cases[4].pull = second_len;
+	/* The tail of the first, all of the second and the front of the third */
+	cases[5].skip = first_len - 4U;
+	cases[5].pull = second_len + 8U;
+	/* From the front of the second buffer to the end of the packet */
+	cases[6].skip = first_len;
+	cases[6].pull = total - first_len;
+	/* From inside the first buffer to the end of the packet */
+	cases[7].skip = first_len - 4U;
+	cases[7].pull = total - first_len + 4U;
+
+	ARRAY_FOR_EACH(cases, c) {
+		size_t skip = cases[c].skip;
+		size_t pull = cases[c].pull;
+
+		memcpy(expected, pkt_data, skip);
+		memcpy(expected + skip, pkt_data + skip + pull, total - skip - pull);
+
+		pkt = net_pkt_alloc_with_buffer(eth_if, total, NET_AF_UNSPEC, 0, K_NO_WAIT);
+		zassert_not_null(pkt, "Pkt not allocated");
+		zassert_ok(net_pkt_write(pkt, pkt_data, total), "Write packet failed");
+
+		net_pkt_cursor_init(pkt);
+		net_pkt_set_overwrite(pkt, true);
+		zassert_ok(net_pkt_skip(pkt, skip), "Skip failed");
+
+		ret = net_pkt_pull(pkt, pull);
+		zexpect_ok(ret, "Pull of %zu at %zu failed (%d)", pull, skip, ret);
+
+		len = net_pkt_get_len(pkt);
+		zexpect_equal(len, total - pull, "Pull of %zu at %zu left %zu bytes", pull, skip,
+			      len);
+
+		/* Compare what is there, so a short packet fails on content too */
+		net_pkt_cursor_init(pkt);
+		memset(readback, 0, sizeof(readback));
+		len = MIN(len, total - pull);
+		ret = net_pkt_read(pkt, readback, len);
+		zexpect_ok(ret, "Read after pull of %zu at %zu failed", pull, skip);
+		zexpect_mem_equal(readback, expected, total - pull,
+				  "Pull of %zu at %zu changed other data", pull, skip);
+
+		net_pkt_unref(pkt);
+	}
+}
+
 ZTEST(net_pkt_test_suite, test_net_pkt_clone)
 {
 	uint8_t buf[26] = {"abcdefghijklmnopqrstuvwxyz"};
@@ -824,6 +930,7 @@ ZTEST(net_pkt_test_suite, test_net_pkt_clone)
 	net_pkt_set_tx_timestamping(pkt, true);
 	net_pkt_set_rx_timestamping(pkt, true);
 	net_pkt_set_forwarding(pkt, true);
+	net_pkt_set_loopback(pkt, true);
 
 	net_pkt_set_l2_bridged(pkt, true);
 	net_pkt_set_l2_processed(pkt, true);
@@ -868,6 +975,9 @@ ZTEST(net_pkt_test_suite, test_net_pkt_clone)
 	zassert_true(net_pkt_forwarding(cloned_pkt),
 		     "Cloned pkt forwarding flag mismatch");
 
+	zexpect_true(net_pkt_is_loopback(cloned_pkt),
+		     "Cloned pkt loopback flag mismatch");
+
 	zassert_true(net_pkt_is_l2_bridged(cloned_pkt),
 		     "Cloned pkt l2_bridged flag mismatch");
 
@@ -891,6 +1001,58 @@ ZTEST(net_pkt_test_suite, test_net_pkt_clone)
 
 	net_pkt_unref(pkt);
 	net_pkt_unref(cloned_pkt);
+}
+
+/* A TX clone is allocated for the given interface: net_pkt_tx_clone() lets
+ * the L2 reserve its header space, net_pkt_tx_clone_raw() copies the buffer
+ * as is.
+ */
+ZTEST(net_pkt_test_suite, test_net_pkt_tx_clone)
+{
+	uint8_t buf[26] = {"abcdefghijklmnopqrstuvwxyz"};
+	uint8_t read_buf[sizeof(buf)];
+	struct net_pkt *cloned_pkt;
+	struct net_pkt *pkt;
+	int ret;
+
+	pkt = net_pkt_rx_alloc_with_buffer(eth_if, sizeof(buf), NET_AF_UNSPEC, 0, K_NO_WAIT);
+	zassert_not_null(pkt, "Pkt not allocated");
+
+	ret = net_pkt_write(pkt, buf, sizeof(buf));
+	zassert_equal(ret, 0, "Pkt write failed");
+
+	cloned_pkt = net_pkt_tx_clone_raw(pkt, eth_if, K_NO_WAIT);
+	zassert_not_null(cloned_pkt, "Pkt not cloned");
+	zassert_equal(net_pkt_iface(cloned_pkt), eth_if, "Cloned pkt iface mismatch");
+	zassert_equal(net_pkt_get_len(cloned_pkt), sizeof(buf), "Cloned pkt length mismatch");
+	zassert_equal(net_buf_headroom(cloned_pkt->buffer), 0, "Raw clone has headroom");
+
+	net_pkt_cursor_init(cloned_pkt);
+	ret = net_pkt_read(cloned_pkt, read_buf, sizeof(read_buf));
+	zassert_equal(ret, 0, "Cloned pkt read failed");
+	zassert_mem_equal(read_buf, buf, sizeof(buf), "Cloned pkt data mismatch");
+
+	net_pkt_unref(cloned_pkt);
+
+	cloned_pkt = net_pkt_tx_clone(pkt, eth_if, K_NO_WAIT);
+	zassert_not_null(cloned_pkt, "Pkt not cloned");
+	zassert_equal(net_pkt_iface(cloned_pkt), eth_if, "Cloned pkt iface mismatch");
+	zassert_equal(net_pkt_get_len(cloned_pkt), sizeof(buf), "Cloned pkt length mismatch");
+
+	if (IS_ENABLED(CONFIG_NET_L2_ETHERNET_RESERVE_HEADER)) {
+		zassert_true(net_buf_headroom(cloned_pkt->buffer) >= sizeof(struct net_eth_hdr),
+			     "No link layer header space reserved");
+	} else {
+		zassert_equal(net_buf_headroom(cloned_pkt->buffer), 0, "Clone has headroom");
+	}
+
+	net_pkt_cursor_init(cloned_pkt);
+	ret = net_pkt_read(cloned_pkt, read_buf, sizeof(read_buf));
+	zassert_equal(ret, 0, "Cloned pkt read failed");
+	zassert_mem_equal(read_buf, buf, sizeof(buf), "Cloned pkt data mismatch");
+
+	net_pkt_unref(cloned_pkt);
+	net_pkt_unref(pkt);
 }
 
 NET_BUF_POOL_FIXED_DEFINE(test_net_pkt_headroom_pool, 4, 2, 4, NULL);
@@ -1535,5 +1697,271 @@ ZTEST(net_pkt_test_suite, test_net_pkt_frag_double_free)
 	zexpect_equal(frag->user_data_size, user_data_size, "User data size changed from %u to %u",
 		      user_data_size, frag->user_data_size);
 }
+
+ZTEST(net_pkt_test_suite, test_net_pkt_frag_ref_saturated)
+{
+	struct net_buf_pool *tx_data;
+	struct net_buf *frag;
+	atomic_val_t avail;
+
+	if (IS_ENABLED(CONFIG_ASSERT)) {
+		/* An assertion catches the saturation before it returns */
+		ztest_test_skip();
+	}
+
+	net_pkt_get_info(NULL, NULL, NULL, &tx_data);
+
+	frag = net_pkt_get_reserve_tx_data(16, K_NO_WAIT);
+	zassert_not_null(frag, "Failed to get fragment");
+
+	/* One reference more than the count can hold */
+	for (size_t i = 0; i < UINT8_MAX; i++) {
+		zassert_equal_ptr(net_pkt_frag_ref(frag), frag);
+	}
+
+	avail = atomic_get(&tx_data->avail_count);
+
+	/* The count no longer tells when the last reference is dropped, so the
+	 * fragment is never freed.
+	 */
+	for (size_t i = 0; i <= UINT8_MAX; i++) {
+		net_pkt_frag_unref(frag);
+	}
+
+	zassert_equal(atomic_get(&tx_data->avail_count), avail,
+		      "Fragment freed with a saturated reference count");
+	zassert_equal(frag->ref, UINT8_MAX, "Reference count changed to %u", frag->ref);
+	zexpect_equal(frag->flags, 0U, "Flags changed to 0x%02x", frag->flags);
+
+	/* All references have been dropped: give the fragment back to its pool */
+	frag->ref = 1U;
+	net_pkt_frag_unref(frag);
+	zassert_equal(atomic_get(&tx_data->avail_count), avail + 1, "Fragment not freed");
+}
+
+#if defined(CONFIG_NET_PKT_VIEWS)
+#define VIEW_FRAG_LEN 40U
+#define VIEW_FRAGS    3U
+
+static uint8_t view_pattern[VIEW_FRAG_LEN * VIEW_FRAGS];
+
+/* A TX packet with VIEW_FRAGS fragments of VIEW_FRAG_LEN bytes of a pattern */
+static struct net_pkt *view_src_alloc(struct net_buf *frags[VIEW_FRAGS])
+{
+	struct net_pkt *pkt;
+
+	for (size_t i = 0; i < sizeof(view_pattern); i++) {
+		view_pattern[i] = (uint8_t)(i * 7U + 1U);
+	}
+
+	pkt = net_pkt_alloc(K_NO_WAIT);
+	zassert_not_null(pkt, "Failed to get packet");
+
+	for (size_t i = 0; i < VIEW_FRAGS; i++) {
+		frags[i] = net_pkt_get_reserve_tx_data(VIEW_FRAG_LEN, K_NO_WAIT);
+		zassert_not_null(frags[i], "Failed to get fragment");
+		zassert_true(net_buf_tailroom(frags[i]) >= VIEW_FRAG_LEN, "Fragment too small");
+
+		net_buf_add_mem(frags[i], &view_pattern[i * VIEW_FRAG_LEN], VIEW_FRAG_LEN);
+		net_pkt_frag_add(pkt, frags[i]);
+	}
+
+	return pkt;
+}
+
+static size_t view_count(struct net_buf *views)
+{
+	size_t count = 0U;
+
+	for (struct net_buf *buf = views; buf != NULL; buf = buf->frags) {
+		count++;
+	}
+
+	return count;
+}
+
+static void view_expect_data(struct net_buf *views, size_t pos, size_t len)
+{
+	uint8_t data[sizeof(view_pattern)];
+	size_t copied;
+
+	copied = net_buf_linearize(data, sizeof(data), views, 0, len);
+	zexpect_equal(copied, len, "Copied %zu bytes instead of %zu", copied, len);
+	zexpect_mem_equal(data, &view_pattern[pos], len, "View data differs");
+}
+
+ZTEST(net_pkt_test_suite, test_net_pkt_view_data)
+{
+	struct net_buf *frags[VIEW_FRAGS];
+	struct net_pkt *src;
+	struct net_buf *views;
+
+	src = view_src_alloc(frags);
+
+	/* From inside the first fragment to inside the last one */
+	views = net_pkt_get_view(src, VIEW_FRAG_LEN - 10U, VIEW_FRAG_LEN + 20U, VIEW_FRAGS);
+	zassert_not_null(views, "No views");
+
+	zexpect_equal(view_count(views), 3U, "Got %zu views", view_count(views));
+	zexpect_equal(net_buf_frags_len(views), VIEW_FRAG_LEN + 20U, "Views of %zu bytes",
+		      net_buf_frags_len(views));
+	view_expect_data(views, VIEW_FRAG_LEN - 10U, VIEW_FRAG_LEN + 20U);
+
+	for (struct net_buf *view = views; view != NULL; view = view->frags) {
+		zexpect_equal(net_buf_headroom(view), 0U, "View has headroom");
+		zexpect_equal(net_buf_tailroom(view), 0U, "View has tailroom");
+	}
+
+	/* The source is left as it was */
+	zexpect_equal_ptr(src->buffer, frags[0], "Source buffer changed");
+	zexpect_equal(net_pkt_get_len(src), sizeof(view_pattern), "Source length changed");
+	zexpect_equal(frags[1]->len, VIEW_FRAG_LEN, "Source fragment changed");
+
+	net_pkt_frag_unref(views);
+
+	/* Exactly one whole fragment */
+	views = net_pkt_get_view(src, VIEW_FRAG_LEN, VIEW_FRAG_LEN, 1U);
+	zassert_not_null(views, "No view of one fragment");
+	zexpect_equal(view_count(views), 1U, "Got %zu views", view_count(views));
+	view_expect_data(views, VIEW_FRAG_LEN, VIEW_FRAG_LEN);
+	net_pkt_frag_unref(views);
+
+	for (size_t i = 0; i < VIEW_FRAGS; i++) {
+		zexpect_equal(frags[i]->ref, 1U, "Fragment %zu has %u references", i,
+			      frags[i]->ref);
+	}
+
+	net_pkt_unref(src);
+}
+
+ZTEST(net_pkt_test_suite, test_net_pkt_view_outlives_source)
+{
+	struct net_buf *frags[VIEW_FRAGS];
+	struct net_buf_pool *tx_data;
+	struct net_buf_pool *view_pool;
+	atomic_val_t data_avail;
+	atomic_val_t view_avail;
+	struct net_pkt *src;
+	struct net_buf *views;
+	struct net_buf *reused[CONFIG_NET_BUF_TX_COUNT];
+	struct net_buf *last;
+	uint8_t more[VIEW_FRAG_LEN / 2U];
+	size_t count = 0U;
+	size_t fill;
+
+	net_pkt_get_info(NULL, NULL, NULL, &tx_data);
+	data_avail = atomic_get(&tx_data->avail_count);
+
+	src = view_src_alloc(frags);
+
+	views = net_pkt_get_view(src, 0U, sizeof(view_pattern), VIEW_FRAGS);
+	zassert_not_null(views, "No views");
+
+	view_pool = net_buf_pool_get(views->pool_id);
+	view_avail = atomic_get(&view_pool->avail_count);
+
+	/* Drop the data in front of the last fragment, as TCP does when the
+	 * peer acknowledges it, then append to the last fragment.
+	 */
+	net_pkt_cursor_init(src);
+	net_pkt_set_overwrite(src, true);
+	zassert_ok(net_pkt_pull(src, 2U * VIEW_FRAG_LEN + 5U), "Pull failed");
+	net_pkt_trim_buffer(src);
+	zexpect_equal_ptr(src->buffer, frags[2], "Pulled fragments still linked");
+
+	last = net_buf_frag_last(src->buffer);
+	memset(more, 0xaa, sizeof(more));
+	if (net_buf_tailroom(last) >= sizeof(more)) {
+		net_buf_add_mem(last, more, sizeof(more));
+	}
+
+	view_expect_data(views, 0U, sizeof(view_pattern));
+
+	/* The source goes away, the views keep the data. Filling every free
+	 * fragment of the pool must not reach the data the views point into.
+	 */
+	net_pkt_unref(src);
+	zexpect_equal(atomic_get(&tx_data->avail_count), data_avail - VIEW_FRAGS,
+		      "Fragments freed while views point into them");
+
+	while (count < ARRAY_SIZE(reused)) {
+		reused[count] = net_pkt_get_reserve_tx_data(1U, K_NO_WAIT);
+		if (reused[count] == NULL) {
+			break;
+		}
+
+		fill = net_buf_tailroom(reused[count]);
+		memset(net_buf_add(reused[count], fill), 0x55, fill);
+		count++;
+	}
+
+	view_expect_data(views, 0U, sizeof(view_pattern));
+
+	while (count > 0U) {
+		net_pkt_frag_unref(reused[--count]);
+	}
+
+	net_pkt_frag_unref(views);
+	zexpect_equal(atomic_get(&tx_data->avail_count), data_avail, "Fragments not freed");
+	zexpect_equal(atomic_get(&view_pool->avail_count), view_avail + VIEW_FRAGS,
+		      "Views not freed");
+}
+
+ZTEST(net_pkt_test_suite, test_net_pkt_view_refused)
+{
+	struct net_buf *frags[VIEW_FRAGS];
+	struct net_buf_pool *view_pool;
+	struct net_buf *held[CONFIG_NET_BUF_VIEW_COUNT];
+	atomic_val_t view_avail;
+	struct net_pkt *src;
+	struct net_buf *views;
+	size_t count = 0U;
+
+	src = view_src_alloc(frags);
+
+	views = net_pkt_get_view(src, 0U, 1U, 1U);
+	zassert_not_null(views, "No view");
+	view_pool = net_buf_pool_get(views->pool_id);
+	net_pkt_frag_unref(views);
+	view_avail = atomic_get(&view_pool->avail_count);
+
+	zexpect_is_null(net_pkt_get_view(src, 0U, 0U, VIEW_FRAGS), "View of no data");
+	zexpect_is_null(net_pkt_get_view(src, 1U, sizeof(view_pattern), VIEW_FRAGS),
+			"View past the end");
+	zexpect_is_null(net_pkt_get_view(src, sizeof(view_pattern), 1U, VIEW_FRAGS),
+			"View from the end");
+	zexpect_is_null(net_pkt_get_view(src, VIEW_FRAG_LEN - 1U, 2U, 1U),
+			"Two views where one is allowed");
+
+	frags[1]->ref = UINT8_MAX - 1U;
+	zexpect_is_null(net_pkt_get_view(src, VIEW_FRAG_LEN, 1U, 1U),
+			"View of a fragment with a nearly saturated count");
+	frags[1]->ref = 1U;
+
+	zexpect_equal(atomic_get(&view_pool->avail_count), view_avail, "Views leaked");
+
+	/* Leave two views free, then ask for three */
+	while (atomic_get(&view_pool->avail_count) > 2) {
+		held[count] = net_pkt_get_view(src, 0U, 1U, 1U);
+		zassert_not_null(held[count], "No view left after %zu", count);
+		count++;
+	}
+
+	zexpect_is_null(net_pkt_get_view(src, 0U, sizeof(view_pattern), VIEW_FRAGS),
+			"Got three views with two free");
+	zexpect_equal(atomic_get(&view_pool->avail_count), 2, "Views leaked on failure");
+	zexpect_equal(frags[1]->ref, 1U, "Reference leaked on failure");
+	zexpect_equal(frags[2]->ref, 1U, "Reference leaked on failure");
+
+	while (count > 0U) {
+		net_pkt_frag_unref(held[--count]);
+	}
+
+	zexpect_equal(frags[0]->ref, 1U, "Reference leaked");
+	zexpect_equal(atomic_get(&view_pool->avail_count), view_avail, "Views leaked");
+
+	net_pkt_unref(src);
+}
+#endif /* CONFIG_NET_PKT_VIEWS */
 
 ZTEST_SUITE(net_pkt_test_suite, NULL, NULL, NULL, NULL, NULL);

@@ -126,9 +126,10 @@ if(CONFIG_SOC_VENDOR_SILABS_HAS_RADIO)
       )
     endif()
     zephyr_library_sources(src/sl_btctrl_hci_reset_shim.c)
-    zephyr_include_directories(config/ll)
-
-    zephyr_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
+    zephyr_include_directories(
+      config/ll
+      ${radio_dir}/rail_lib/protocol/ble
+    )
   endif()
 
   if(CONFIG_SOC_GECKO_USE_RAIL)
@@ -461,7 +462,11 @@ endif()
 zephyr_library_sources_ifdef(CONFIG_SILABS_SISDK_MSC       ${emlib_dir}/src/em_msc.c)
 zephyr_library_sources_ifdef(CONFIG_SILABS_SISDK_RMU       ${emlib_dir}/src/em_rmu.c)
 zephyr_library_sources_ifdef(CONFIG_SILABS_SISDK_RTCC      ${emlib_dir}/src/em_rtcc.c)
-zephyr_library_sources_ifdef(CONFIG_SILABS_SISDK_USART     ${emlib_dir}/src/em_usart.c)
+
+if(CONFIG_SILABS_SISDK_USART)
+  zephyr_library_sources_ifdef(CONFIG_SOC_FAMILY_SILABS_S2  ${emlib_dir}/src/em_usart.c)
+  zephyr_library_sources(${peripheral_dir}/src/sl_hal_usart.c)
+endif()
 
 if(CONFIG_SILABS_SISDK_EUSART)
   zephyr_library_sources_ifdef(CONFIG_SOC_FAMILY_SILABS_S2  ${emlib_dir}/src/em_eusart.c)

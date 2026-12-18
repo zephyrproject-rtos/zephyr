@@ -74,6 +74,11 @@ static struct adc_hdl {
 	DT_FOREACH_CLASS_STATUS_OKAY(adc, ADC_HDL_LIST_ENTRY)
 };
 
+union adc_sample {
+	int16_t s16;
+	int32_t s32;
+};
+
 static struct adc_hdl *get_adc(const char *device_label)
 {
 	for (int i = 0; i < ARRAY_SIZE(adc_list); i++) {
@@ -85,6 +90,15 @@ static struct adc_hdl *get_adc(const char *device_label)
 	/* This will never happen because ADC was prompted by shell */
 	__ASSERT_NO_MSG(false);
 	return NULL;
+}
+
+static int32_t get_sample_val(uint8_t resolution, union adc_sample sample)
+{
+	/*
+	 * No clear API contract, most drivers follow this rule but some drivers use int32_t for 16
+	 * bit resolution.
+	 */
+	return resolution > 16 ? sample.s32 : sample.s16;
 }
 
 static int cmd_adc_ch_id(const struct shell *sh, size_t argc, char **argv)
@@ -196,7 +210,7 @@ static int cmd_adc_gain(const struct shell *sh, size_t argc, char **argv,
 {
 	/* -2: index of ADC label name */
 	struct adc_hdl *adc = get_adc(argv[-2]);
-	enum adc_gain gain = (enum adc_gain)data;
+	enum adc_gain gain = (enum adc_gain)(uintptr_t)data;
 	int retval = -EINVAL;
 
 	if (!device_is_ready(adc->dev)) {
@@ -278,7 +292,7 @@ static int cmd_adc_ref(const struct shell *sh, size_t argc, char **argv,
 {
 	/* -2 index of ADC label name */
 	struct adc_hdl *adc = get_adc(argv[-2]);
-	enum adc_reference reference = (enum adc_reference)data;
+	enum adc_reference reference = (enum adc_reference)(uintptr_t)data;
 	int retval = -EINVAL;
 
 	if (!device_is_ready(adc->dev)) {
@@ -298,23 +312,69 @@ static int cmd_adc_ref(const struct shell *sh, size_t argc, char **argv,
 	return retval;
 }
 
+/* Periodic read state; samples are taken from a dedicated thread so that the
+ * shell thread stays free to deliver the key press that stops the read. The
+ * system workqueue is not used because some drivers complete reads through it.
+ */
+static struct {
+	struct k_thread thread;
+	const struct shell *sh;
+	const struct device *dev;
+	struct adc_sequence sequence;
+	union adc_sample sample;
+	k_timeout_t period;
+	bool thread_started; /* thread object has been created; needs a join before reuse */
+	atomic_t running;
+} adc_periodic;
+
+static K_KERNEL_STACK_DEFINE(adc_periodic_stack, CONFIG_ADC_SHELL_PERIODIC_READ_STACK_SIZE);
+static K_SEM_DEFINE(adc_periodic_stop, 0, 1);
+
+static void adc_periodic_read_thread(void *p1, void *p2, void *p3)
+{
+	int retval;
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	/* Wait one period between samples; a key press ends the wait and the read. */
+	while (k_sem_take(&adc_periodic_stop, adc_periodic.period) != 0) {
+		retval = adc_read(adc_periodic.dev, &adc_periodic.sequence);
+		if (retval < 0) {
+			/* Clear the bypass first so that the shell redraws the prompt. */
+			shell_set_bypass(adc_periodic.sh, NULL, NULL);
+			shell_error(adc_periodic.sh, "read failed: %d", retval);
+			break;
+		}
+
+		shell_print(adc_periodic.sh, "read: %d",
+			    get_sample_val(adc_periodic.sequence.resolution, adc_periodic.sample));
+	}
+
+	atomic_clear(&adc_periodic.running);
+}
+
+/* Any byte received while the periodic read runs stops it. Runs on the shell
+ * thread, which redraws the prompt once the bypass is cleared.
+ */
 static void adc_shell_read_bypass_cb(const struct shell *sh, uint8_t *data, size_t len,
 				     void *user_data)
 {
-	ARG_UNUSED(sh);
 	ARG_UNUSED(data);
 	ARG_UNUSED(len);
+	ARG_UNUSED(user_data);
 
-	*(bool *)user_data = true;
+	shell_set_bypass(sh, NULL, NULL);
+	k_sem_give(&adc_periodic_stop);
 }
 
-#define BUFFER_SIZE 1
 static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 {
 	uint8_t adc_channel_id = strtol(argv[1], NULL, 10);
 	/* -1 index of adc label name */
 	struct adc_hdl *adc = get_adc(argv[-1]);
-	int16_t m_sample_buffer[BUFFER_SIZE];
+	union adc_sample sample;
 	int retval;
 
 	if (!device_is_ready(adc->dev)) {
@@ -325,14 +385,14 @@ static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 	adc->channel_config.channel_id = adc_channel_id;
 	const struct adc_sequence sequence = {
 		.channels	= BIT(adc->channel_config.channel_id),
-		.buffer		= m_sample_buffer,
-		.buffer_size	= sizeof(m_sample_buffer),
+		.buffer		= &sample,
+		.buffer_size	= sizeof(sample),
 		.resolution	= adc->resolution,
 	};
 
 	retval = adc_read(adc->dev, &sequence);
 	if (retval >= 0) {
-		shell_print(sh, "read: %i", m_sample_buffer[0]);
+		shell_print(sh, "read: %d", get_sample_val(adc->resolution, sample));
 	}
 
 	if (argc == 2) { /* One-time print; Non-periodic */
@@ -347,30 +407,41 @@ static int cmd_adc_read(const struct shell *sh, size_t argc, char **argv)
 		return -EINVAL;
 	}
 
-	bool stop = false;
-	bool msg_one_shot = true;
-
-	shell_set_bypass(sh, adc_shell_read_bypass_cb, &stop);
-
-	while (!stop) {
-		retval = adc_read(adc->dev, &sequence);
-		if (retval >= 0) {
-			shell_print(sh, "read: %i", m_sample_buffer[0]);
-		} else {
-			break;
-		}
-
-		if (msg_one_shot) {
-			msg_one_shot = false;
-			shell_print(sh, "Hit any key to exit");
-		}
-
-		k_msleep(period_ms);
+	if (retval < 0) {
+		return retval;
 	}
 
-	shell_set_bypass(sh, NULL, NULL);
+	if (!atomic_cas(&adc_periodic.running, 0, 1)) {
+		shell_error(sh, "Periodic read is already running");
+		return -EBUSY;
+	}
 
-	return stop ? 0 : retval;
+	/* Winning the CAS means a previous read thread is at most unwinding; join it
+	 * before reusing its thread object and stack.
+	 */
+	if (adc_periodic.thread_started) {
+		(void)k_thread_join(&adc_periodic.thread, K_FOREVER);
+	}
+
+	adc_periodic.sh = sh;
+	adc_periodic.dev = adc->dev;
+	adc_periodic.sequence = sequence;
+	adc_periodic.sequence.buffer = &adc_periodic.sample;
+	adc_periodic.sequence.buffer_size = sizeof(adc_periodic.sample);
+	adc_periodic.period = K_MSEC(period_ms);
+	k_sem_reset(&adc_periodic_stop);
+
+	shell_print(sh, "Hit any key to exit");
+
+	/* The shell thread only invokes the bypass callback once this command returns. */
+	shell_set_bypass(sh, adc_shell_read_bypass_cb, NULL);
+	k_thread_create(&adc_periodic.thread, adc_periodic_stack,
+			K_KERNEL_STACK_SIZEOF(adc_periodic_stack), adc_periodic_read_thread, NULL,
+			NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+	(void)k_thread_name_set(&adc_periodic.thread, "adc_shell_read");
+	adc_periodic.thread_started = true;
+
+	return 0;
 }
 
 static void adc_shell_print_acq_time(const struct shell *sh, uint16_t acq_time)
@@ -442,22 +513,14 @@ SHELL_SUBCMD_DICT_SET_CREATE(sub_ref_cmds, cmd_adc_ref, (VDD_1, ADC_REF_VDD_1, "
 			     (EXTERNAL_0, ADC_REF_EXTERNAL0, "External, input 0"),
 			     (EXTERNAL_1, ADC_REF_EXTERNAL1, "External, input 1"));
 
-SHELL_SUBCMD_DICT_SET_CREATE(sub_gain_cmds, cmd_adc_gain,
-	(GAIN_1_6, ADC_GAIN_1_6, "x 1/6"),
-	(GAIN_1_5, ADC_GAIN_1_5, "x 1/5"),
-	(GAIN_1_4, ADC_GAIN_1_4, "x 1/4"),
-	(GAIN_1_3, ADC_GAIN_1_3, "x 1/3"),
-	(GAIN_1_2, ADC_GAIN_1_2, "x 1/2"),
-	(GAIN_2_3, ADC_GAIN_2_3, "x 2/3"),
-	(GAIN_1, ADC_GAIN_1, "x 1"),
-	(GAIN_2, ADC_GAIN_2, "x 2"),
-	(GAIN_3, ADC_GAIN_3, "x 3"),
-	(GAIN_4, ADC_GAIN_4, "x 4"),
-	(GAIN_8, ADC_GAIN_8, "x 8"),
-	(GAIN_16, ADC_GAIN_16, "x 16"),
-	(GAIN_32, ADC_GAIN_32, "x 32"),
-	(GAIN_64, ADC_GAIN_64, "x 64")
-);
+SHELL_SUBCMD_DICT_SET_CREATE(sub_gain_cmds, cmd_adc_gain, (GAIN_1_8, ADC_GAIN_1_8, "x 1/8"),
+			     (GAIN_1_6, ADC_GAIN_1_6, "x 1/6"), (GAIN_1_5, ADC_GAIN_1_5, "x 1/5"),
+			     (GAIN_1_4, ADC_GAIN_1_4, "x 1/4"), (GAIN_1_3, ADC_GAIN_1_3, "x 1/3"),
+			     (GAIN_1_2, ADC_GAIN_1_2, "x 1/2"), (GAIN_2_3, ADC_GAIN_2_3, "x 2/3"),
+			     (GAIN_1, ADC_GAIN_1, "x 1"), (GAIN_2, ADC_GAIN_2, "x 2"),
+			     (GAIN_3, ADC_GAIN_3, "x 3"), (GAIN_4, ADC_GAIN_4, "x 4"),
+			     (GAIN_8, ADC_GAIN_8, "x 8"), (GAIN_16, ADC_GAIN_16, "x 16"),
+			     (GAIN_32, ADC_GAIN_32, "x 32"), (GAIN_64, ADC_GAIN_64, "x 64"));
 
 SHELL_STATIC_SUBCMD_SET_CREATE(sub_channel_cmds,
 	SHELL_CMD_ARG(id, NULL, CMD_HELP_CH_ID, cmd_adc_ch_id, 2, 0),

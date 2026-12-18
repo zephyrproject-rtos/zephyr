@@ -7,5 +7,6 @@
 if SOC_FAMILY_TI_AM13
 
 rsource "*/Kconfig"
+rsource "../mspm_am13/Kconfig"
 
 endif # SOC_FAMILY_TI_AM13

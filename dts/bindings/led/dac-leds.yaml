@@ -9,6 +9,10 @@ description: |
 
 compatible: "dac-leds"
 
+include: base.yaml
+
+class: led
+
 child-binding:
   description: DAC LED child node
   properties:

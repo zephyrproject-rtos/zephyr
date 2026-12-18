@@ -119,6 +119,8 @@ struct rtp_packet {
 };
 
 struct rtp_session;
+struct srtp_policy;
+struct srtp_session_ctx;
 
 /**
  * @brief RTP packet receive callback type.
@@ -162,6 +164,8 @@ struct rtp_session_context {
 
 	/** RTP payload type field value used when transmitting. */
 	uint8_t payload_type;
+	/** DSCP value of transmitted packets; see @ref rtp_session_set_dscp. */
+	uint8_t dscp;
 
 	/** Callback invoked upon packet reception; required when role is @ref RTP_ROLE_SINK or
 	 *  @ref RTP_ROLE_BOTH.
@@ -253,6 +257,15 @@ struct rtp_session {
 	/** Number of active entries in @p csrc. */
 	size_t csrc_len;
 
+#if defined(CONFIG_SRTP) || defined(__DOXYGEN__)
+	/** SRTP state installed with @ref rtp_session_set_srtp; NULL when the
+	 *  session runs plain RTP.
+	 *
+	 *  @kconfig_dep{CONFIG_SRTP}
+	 */
+	struct srtp_session_ctx *srtp;
+#endif /* CONFIG_SRTP */
+
 #if CONFIG_RTP_LOG_LEVEL >= LOG_LEVEL_DBG
 	/** Human-readable session name used in debug log messages. */
 	const char *name;
@@ -301,6 +314,11 @@ int rtp_init_header_extension(struct rtp_header_extension *hdr_x, uint16_t defin
  * @brief Initialize an RTP session.
  *
  * Configure a session for transmit, receive, or both, as determined by @p role.
+ *
+ * The session is set up from scratch without reading its prior contents, so
+ * SRTP state installed with @ref rtp_session_set_srtp is not released here:
+ * call @ref rtp_session_clear_srtp before re-initializing a protected session,
+ * or its keys leak.
  *
  * @param session        Pointer to the RTP session to initialize.
  * @param iface          Network interface to use.
@@ -417,6 +435,34 @@ int rtp_session_add_csrc(struct rtp_session *session, uint32_t csrc);
 int rtp_session_remove_csrc(struct rtp_session *session, uint32_t csrc);
 
 /**
+ * @brief Set the DSCP value of transmitted packets.
+ *
+ * Set the Differentiated Services Code Point written in the IP header of the
+ * packets the session transmits. The packets also get the network priority
+ * the IP stack maps that DSCP to. @ref rtp_session_init sets the DSCP to 0.
+ *
+ * Setting a DSCP needs @kconfig{CONFIG_NET_IP_DSCP_ECN}. The socket transport
+ * applies the DSCP when the session is started, and @ref rtp_session_start
+ * fails if the socket rejects it, as it does without
+ * @kconfig{CONFIG_NET_CONTEXT_DSCP_ECN}.
+ *
+ * @note This function must be called before the session is started with
+ *       @ref rtp_session_start, as the behaviour on a running session depends
+ *       on the transport: the net_pkt transport applies the DSCP to the next
+ *       packet, while the socket transport only applies it when the session
+ *       is started again.
+ *
+ * @param session Pointer to the RTP session.
+ * @param dscp    DSCP value, from 0 to 63.
+ *
+ * @retval 0        On success.
+ * @retval -EINVAL  Invalid session or DSCP value.
+ * @retval -ENOTSUP @kconfig{CONFIG_NET_IP_DSCP_ECN} is not enabled.
+ * @retval negative Other errno value on failure.
+ */
+int rtp_session_set_dscp(struct rtp_session *session, uint8_t dscp);
+
+/**
  * @brief Send an RTP packet with an optional header extension and optional padding.
  *
  * @param session        Pointer to the RTP session.
@@ -456,6 +502,70 @@ static inline int rtp_session_send_simple(struct rtp_session *session, void *dat
 {
 	return rtp_session_send(session, data, len, delta_ts, 0, 0, NULL, NULL);
 }
+
+#if defined(CONFIG_SRTP) || defined(__DOXYGEN__)
+
+/**
+ * @brief Enable SRTP protection on an RTP session.
+ *
+ * Install SRTP crypto contexts for the transmit and/or receive direction of
+ * a session. Call after @ref rtp_session_init, which assigns the session's
+ * SSRC, and before @ref rtp_session_start. The @p srtp_ctx storage is
+ * provided by the application and must remain valid until
+ * @ref rtp_session_clear_srtp is called; the policy structures and their key
+ * material are copied and may be discarded afterwards.
+ *
+ * The SRTP state is keyed to the session's SSRC and is not released by
+ * @ref rtp_session_init and must be cleared with @ref rtp_session_clear_srtp
+ * before re-initializing the session. While SRTP is installed, @ref rtp_session_stop
+ * and @ref rtp_session_start preserve the RTP sequence number, keeping the
+ * packet index monotonic as required for a master key
+ * (@rfc{3711,section-3.3.1}). Installing SRTP again on the same session after
+ * a clear requires a fresh master key: the new transmit stream starts at
+ * rollover counter zero, so reusing the key would repeat packet indices and
+ * with them keystreams (@rfc{3711,section-9.1}).
+ *
+ * @note On the net_pkt transport, packets are staged in a buffer inside
+ *       @p srtp_ctx that is shared between transmit and receive; the receive
+ *       callback must therefore not transmit on the same session.
+ *
+ * @kconfig_dep{CONFIG_SRTP}
+ *
+ * @param session   Pointer to the RTP session.
+ * @param tx_policy Protection policy for transmitted packets, or NULL to
+ *                  leave the transmit direction unprotected.
+ * @param rx_policy Protection policy for received packets, or NULL to leave
+ *                  the receive direction unprotected.
+ * @param srtp_ctx  SRTP state storage for this session.
+ *
+ * @retval 0        On success.
+ * @retval negative Errno value on failure.
+ */
+int rtp_session_set_srtp(struct rtp_session *session, const struct srtp_policy *tx_policy,
+			 const struct srtp_policy *rx_policy, struct srtp_session_ctx *srtp_ctx);
+
+/**
+ * @brief Disable SRTP protection on an RTP session.
+ *
+ * Destroys all SRTP keys of the session and zeroizes the stored key material.
+ * Safe to call while the session is running: the call blocks until the
+ * packets being processed on the session have released its SRTP state;
+ * afterwards the session sends and receives plain RTP. It may be called from
+ * the receive callback, which on the net_pkt transport invalidates the packet
+ * passed to that callback. The @p srtp_ctx storage passed to
+ * @ref rtp_session_set_srtp must not be reused before this function returns.
+ * SRTP can be installed again afterwards with a fresh master key.
+ *
+ * @kconfig_dep{CONFIG_SRTP}
+ *
+ * @param session Pointer to the RTP session.
+ *
+ * @retval 0        On success.
+ * @retval negative Errno value on failure.
+ */
+int rtp_session_clear_srtp(struct rtp_session *session);
+
+#endif /* CONFIG_SRTP */
 
 /**
  * @brief Get the RTP version (V) field.

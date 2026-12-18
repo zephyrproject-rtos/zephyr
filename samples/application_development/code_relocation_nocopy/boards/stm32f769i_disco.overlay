@@ -1,0 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&ext_flash_ctrl {
+	memmap-config = <1 0 DT_SIZE_M(64) 1>;
+};

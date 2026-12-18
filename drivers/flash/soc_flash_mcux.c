@@ -52,6 +52,9 @@ LOG_MODULE_REGISTER(flash_mcux);
 #else
 #include "fsl_romapi.h"
 #endif
+#ifdef CONFIG_HAS_MCUX_SYSCON_LPCAC
+#include <fsl_cache_lpcac.h>
+#endif
 #define FLASH_Erase   FLASH_EraseSector
 #define FLASH_Program FLASH_ProgramPhrase
 #elif defined(CONFIG_MCUX_FLASH_K4_API)
@@ -60,7 +63,10 @@ LOG_MODULE_REGISTER(flash_mcux);
 #include "fsl_flash.h"
 #endif /* SOC_HAS_IAP && !CONFIG_SOC_LPC55S36*/
 
-#define SOC_NV_FLASH_NODE DT_CHILD(DT_DRV_INST(0), flash_0)
+#define SOC_NV_FLASH_NODE							\
+	COND_CODE_1(DT_NODE_EXISTS(DT_CHILD(DT_DRV_INST(0), flash_0)),		\
+		    (DT_CHILD(DT_DRV_INST(0), flash_0)),			\
+		    (SOC_NV_FLASH_CHILD_NODE(0)))
 
 #if defined(CONFIG_CHECK_BEFORE_READING) && !defined(CONFIG_SOC_SERIES_LPC55XXX)
 #define FMC_STATUS_FAIL	FLASH_INT_CLR_ENABLE_FAIL_MASK
@@ -150,16 +156,25 @@ static void clear_flash_caches(void)
 static void clear_flash_caches(void)
 {
 	volatile uint32_t *const nvm_ctrl = (volatile uint32_t *)0x40000400;
-	/* this bit clears the flash cache */
+	/* CLR_FLASH_CACHE (bit 5) is level-sensitive; strobe 1 then clear to 0 */
 	*nvm_ctrl |= BIT(5);
+	barrier_dsync_fence_full();
+	barrier_isync_fence_full();
+	*nvm_ctrl &= ~BIT(5);
 	volatile uint32_t *const lpcac_ctrl = (volatile uint32_t *)0x40000824;
-	/* this bit clears the code cache */
+	/* CLR_LPCAC (bit 1) is level-sensitive; strobe 1 then clear to 0 */
 	*lpcac_ctrl |= BIT(1);
+	barrier_dsync_fence_full();
+	barrier_isync_fence_full();
+	*lpcac_ctrl &= ~BIT(1);
 }
 #elif CONFIG_SOC_FAMILY_MCXA
 static void clear_flash_caches(void)
 {
 	SYSCON->LPCAC_CTRL |= SYSCON_LPCAC_CTRL_DIS_LPCAC(1U);
+#ifdef CONFIG_HAS_MCUX_SYSCON_LPCAC
+	L1CACHE_InvalidateCodeCache();
+#endif
 }
 #elif defined(CONFIG_CACHE_NXP_LMEM_CACHE)
 static void clear_flash_caches(void)

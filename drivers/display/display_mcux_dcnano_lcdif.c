@@ -36,6 +36,7 @@ struct mcux_dcnano_lcdif_config {
 	const struct gpio_dt_spec backlight_gpio;
 	struct reset_dt_spec reset;
 	lcdif_dpi_config_t dpi_config;
+	pixel_format_t default_pixel_format;
 	/* Pointer to start of first framebuffer */
 	uint8_t *fb_ptr;
 };
@@ -52,7 +53,20 @@ struct mcux_dcnano_lcdif_data {
 	uint32_t fb_bytes;
 	/* Tracks index of next active driver framebuffer */
 	uint8_t next_idx;
+	/* The next framebuffer contains an unfinished partial update. */
+	bool draw_pending;
 };
+
+static void mcux_dcnano_lcdif_flush_rows(uint8_t *row, size_t row_bytes, size_t pitch_bytes,
+					 uint16_t height)
+{
+#if defined(CONFIG_HAS_MCUX_CACHE) && defined(CONFIG_MCUX_DCNANO_LCDIF_MAINTAIN_CACHE)
+	if (height > 0U) {
+		CACHE64_CleanCacheByRange((uint32_t)row,
+					  ((size_t)(height - 1U) * pitch_bytes) + row_bytes);
+	}
+#endif
+}
 
 static int mcux_dcnano_lcdif_write(const struct device *dev, const uint16_t x,
 			     const uint16_t y,
@@ -64,26 +78,31 @@ static int mcux_dcnano_lcdif_write(const struct device *dev, const uint16_t x,
 	uint32_t h_idx;
 	const uint8_t *src;
 	uint8_t *dst;
+	uint8_t *row;
 
 	__ASSERT((data->pixel_bytes * desc->pitch * desc->height) <=
 		desc->buf_size, "Input buffer too small");
 
 	LOG_DBG("W=%d, H=%d @%d,%d", desc->width, desc->height, x, y);
 
-	if ((x == 0) && (y == 0) &&
-		(desc->width == config->dpi_config.panelWidth) &&
-		(desc->height == config->dpi_config.panelHeight) &&
-		(desc->pitch == desc->width)) {
+	if ((x == 0) && (y == 0) && (desc->width == config->dpi_config.panelWidth) &&
+	    (desc->height == config->dpi_config.panelHeight) && (desc->pitch == desc->width) &&
+	    ((data->pixel_bytes * desc->pitch) == data->pitch_bytes)) {
 		/* We can use the display buffer directly, without copying */
 		LOG_DBG("Setting FB from %p->%p",
 			(void *)data->active_fb, (void *)buf);
 		data->active_fb = buf;
+		data->draw_pending = false;
+
+#if defined(CONFIG_HAS_MCUX_CACHE) && defined(CONFIG_MCUX_DCNANO_LCDIF_MAINTAIN_CACHE)
+		CACHE64_CleanCacheByRange((uint32_t)data->active_fb, data->fb_bytes);
+#endif
 	} else {
 		/* We must use partial framebuffer copy */
 		if (CONFIG_MCUX_DCNANO_LCDIF_FB_NUM == 0)  {
 			LOG_ERR("Partial display refresh requires driver framebuffers");
 			return -ENOTSUP;
-		} else if (data->active_fb != data->fb[data->next_idx]) {
+		} else if (!data->draw_pending && (data->active_fb != data->fb[data->next_idx])) {
 			/*
 			 * Copy the entirety of the current framebuffer to new
 			 * buffer, since we are changing the active buffer address
@@ -91,27 +110,36 @@ static int mcux_dcnano_lcdif_write(const struct device *dev, const uint16_t x,
 			src = data->active_fb;
 			dst = data->fb[data->next_idx];
 			memcpy(dst, src, data->fb_bytes);
+
+#if defined(CONFIG_HAS_MCUX_CACHE) && defined(CONFIG_MCUX_DCNANO_LCDIF_MAINTAIN_CACHE)
+			CACHE64_CleanCacheByRange((uint32_t)dst, data->fb_bytes);
+#endif
 		}
 		/* Write the display update to the active framebuffer */
 		src = buf;
-		dst = data->fb[data->next_idx];
-		dst += data->pixel_bytes * x + (y * data->pitch_bytes);
+		row = data->fb[data->next_idx];
+		row += data->pixel_bytes * x + (y * data->pitch_bytes);
+		dst = row;
 
 		for (h_idx = 0; h_idx < desc->height; h_idx++) {
 			memcpy(dst, src, data->pixel_bytes * desc->width);
 			src += data->pixel_bytes * desc->pitch;
 			dst += data->pitch_bytes;
 		}
+
+		mcux_dcnano_lcdif_flush_rows(row, (size_t)data->pixel_bytes * desc->width,
+					     data->pitch_bytes, desc->height);
+
+		data->draw_pending = desc->frame_incomplete;
+		if (data->draw_pending) {
+			return 0;
+		}
+
 		LOG_DBG("Setting FB from %p->%p", (void *) data->active_fb,
 			(void *) data->fb[data->next_idx]);
 		/* Set new active framebuffer */
 		data->active_fb = data->fb[data->next_idx];
 	}
-
-#if defined(CONFIG_HAS_MCUX_CACHE) && defined(CONFIG_MCUX_DCNANO_LCDIF_MAINTAIN_CACHE)
-	CACHE64_CleanCacheByRange((uint32_t) data->active_fb,
-					data->fb_bytes);
-#endif
 
 	k_sem_reset(&data->sem);
 
@@ -136,6 +164,19 @@ static int mcux_dcnano_lcdif_write(const struct device *dev, const uint16_t x,
 	return 0;
 }
 
+static const pixel_format_t mcux_dcnano_lcdif_supported_pixel_formats[] = {
+	PIXEL_FORMAT_RGB_565,
+	PIXEL_FORMAT_ARGB_8888,
+#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
+	PIXEL_FORMAT_RGB_888,
+	PIXEL_FORMAT_BGR_888,
+	PIXEL_FORMAT_ABGR_8888,
+	PIXEL_FORMAT_RGBA_8888,
+	PIXEL_FORMAT_BGRA_8888,
+#endif
+	0,
+};
+
 static void mcux_dcnano_lcdif_get_capabilities(const struct device *dev,
 		struct display_capabilities *capabilities)
 {
@@ -144,13 +185,7 @@ static void mcux_dcnano_lcdif_get_capabilities(const struct device *dev,
 
 	capabilities->y_resolution = config->dpi_config.panelHeight;
 	capabilities->x_resolution = config->dpi_config.panelWidth;
-#if DT_INST_ENUM_HAS_VALUE(0, version, dc8000)
-	capabilities->supported_pixel_formats = (PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_ARGB_8888 |
-		PIXEL_FORMAT_RGB_888 | PIXEL_FORMAT_BGR_888 | PIXEL_FORMAT_ABGR_8888 |
-		PIXEL_FORMAT_RGBA_8888 | PIXEL_FORMAT_BGRA_8888);
-#else
-	capabilities->supported_pixel_formats = (PIXEL_FORMAT_RGB_565 | PIXEL_FORMAT_ARGB_8888);
-#endif
+	capabilities->supported_pixel_formats = mcux_dcnano_lcdif_supported_pixel_formats;
 	capabilities->current_orientation = DISPLAY_ORIENTATION_NORMAL;
 
 	switch (data->fb_config.format) {
@@ -223,8 +258,7 @@ static int mcux_dcnano_lcdif_display_blanking_on(const struct device *dev)
 }
 
 static int mcux_dcnano_lcdif_set_pixel_format(const struct device *dev,
-					const enum display_pixel_format
-					pixel_format)
+					      const pixel_format_t pixel_format)
 {
 	struct mcux_dcnano_lcdif_data *data = dev->data;
 	const struct mcux_dcnano_lcdif_config *config = dev->config;
@@ -288,6 +322,7 @@ static int mcux_dcnano_lcdif_set_pixel_format(const struct device *dev,
 		data->fb[i] = config->fb_ptr + (data->fb_bytes * i);
 	}
 	data->active_fb = config->fb_ptr;
+	data->draw_pending = false;
 
 	/* Clear the framebuffer since the frame size may be larger. */
 	memset(config->fb_ptr, 0, data->fb_bytes * CONFIG_MCUX_DCNANO_LCDIF_FB_NUM);
@@ -344,7 +379,7 @@ static int mcux_dcnano_lcdif_init(const struct device *dev)
 	}
 
 	/* Convert pixel format from devicetree to the format used by HAL */
-	ret = mcux_dcnano_lcdif_set_pixel_format(dev, data->fb_config.format);
+	ret = mcux_dcnano_lcdif_set_pixel_format(dev, config->default_pixel_format);
 	if (ret) {
 		return ret;
 	}
@@ -391,7 +426,7 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
  * if pixel format is changed at runtime.
  */
 #define MCUX_DCNANO_LCDIF_PIXEL_BYTES(n)					\
-	(DISPLAY_BITS_PER_PIXEL(DT_INST_PROP(n, pixel_format)) / BITS_PER_BYTE)
+	(DISPLAY_BITS_PER_PIXEL(PIX_FMT_DT_INST(n)) / BITS_PER_BYTE)
 #define MCUX_DCNANO_LCDIF_PITCH_BYTES(n)					\
 	ROUND_UP((DT_INST_PROP(n, width) * MCUX_DCNANO_LCDIF_PIXEL_BYTES(n)),	\
 	MCUX_DCNANO_LCDIF_FB_PITCH_ALIGN)
@@ -425,14 +460,12 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 			.topLeftY = 0U,						\
 			.width = DT_INST_PROP(n, width),			\
 			.height = DT_INST_PROP(n, height),			\
-			.format = DT_INST_PROP(n, pixel_format),		\
 		},
 #else
 #define MCUX_DCNANO_LCDIF_FB_CONFIG(n)						\
 		.fb_config = {							\
 			.enable = true,						\
 			.enableGamma = false,					\
-			.format = DT_INST_PROP(n, pixel_format),		\
 		},
 #endif
 
@@ -447,14 +480,14 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 		irq_enable(DT_INST_IRQN(n));					\
 	}									\
 	MCUX_DCNANO_LCDIF_FRAMEBUFFER_DECL(n);					\
-	struct mcux_dcnano_lcdif_data mcux_dcnano_lcdif_data_##n = {		\
+	static struct mcux_dcnano_lcdif_data mcux_dcnano_lcdif_data_##n = {	\
 		MCUX_DCNANO_LCDIF_FB_CONFIG(n)					\
 		.next_idx = 0,							\
 		.pixel_bytes = MCUX_DCNANO_LCDIF_PIXEL_BYTES(n),		\
 		.pitch_bytes = MCUX_DCNANO_LCDIF_PITCH_BYTES(n),\
 		.fb_bytes = MCUX_DCNANO_LCDIF_FB_SIZE(n),			\
 	};									\
-	struct mcux_dcnano_lcdif_config mcux_dcnano_lcdif_config_##n = {	\
+	static const struct mcux_dcnano_lcdif_config mcux_dcnano_lcdif_config_##n = { \
 		.base = (LCDIF_Type *) DT_INST_REG_ADDR(n),			\
 		.irq_config_func = mcux_dcnano_lcdif_config_func_##n,		\
 		.clock_dev = COND_CODE_1(DT_INST_NODE_HAS_PROP(n, clocks),	\
@@ -498,9 +531,10 @@ static DEVICE_API(display, mcux_dcnano_lcdif_api) = {
 			.format = DT_INST_ENUM_IDX(n, data_bus_width),		\
 		},								\
 		.fb_ptr = MCUX_DCNANO_LCDIF_FRAMEBUFFER(n),			\
+		.default_pixel_format = PIX_FMT_DT_INST(n),			\
 	};									\
 	DEVICE_DT_INST_DEFINE(n,						\
-		&mcux_dcnano_lcdif_init,					\
+		mcux_dcnano_lcdif_init,						\
 		NULL,								\
 		&mcux_dcnano_lcdif_data_##n,					\
 		&mcux_dcnano_lcdif_config_##n,					\

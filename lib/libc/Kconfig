@@ -21,6 +21,7 @@ config REQUIRES_FLOAT_PRINTF
 config LIBC_ALLOW_LESS_THAN_64BIT_TIME
 	bool "Don't require that time_t be at least 64-bits"
 	default y if NATIVE_LIBC
+	default y if XTENSA_LIBC
 	help
 	  When selected, time_t will not be required to be at least 64
 	  bits. Background: To avoid Y2038 issues time_t needs to be
@@ -62,10 +63,15 @@ config PICOLIBC_SUPPORTED
 
 config IAR_LIBC_SUPPORTED
 	bool
-	default n
 	select FULL_LIBC_SUPPORTED
 	help
 	  Selected if the target is an IAR Systems compiler
+
+config XTENSA_LIBC_SUPPORTED
+	bool
+	select FULL_LIBC_SUPPORTED
+	help
+	  Selected in the target is built wiht xt-clang.
 
 config NATIVE_LIBC_INCOMPATIBLE
 	bool
@@ -82,6 +88,7 @@ choice LIBC_IMPLEMENTATION
 	default NEWLIB_LIBC if REQUIRES_FULL_LIBC
 	default MINIMAL_LIBC
 	default IAR_LIBC
+	default XTENSA_LIBC
 
 config MINIMAL_LIBC
 	bool "Minimal C library"
@@ -156,15 +163,64 @@ config IAR_LIBC
 	  A reduced Zephyr minimal libc will be used for library functionality
 	  not provided by the IAR C Runtime Library.
 
+config XTENSA_LIBC
+	bool "Xtensa C library"
+	depends on XTENSA_LIBC_SUPPORTED
+	depends on "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "xt-clang"
+	select TC_PROVIDES_POSIX_C_LANG_SUPPORT_R
+	help
+	  C library provided by Xtensa toolchain.
+
 endchoice # LIBC_IMPLEMENTATION
 
 config HAS_NEWLIB_LIBC_NANO
 	bool
 
+choice LIBC_OPTIMIZATION
+	prompt "C library build"
+	default LIBC_OPTIMIZATION_DEFAULT
+	depends on PICOLIBC_USE_TOOLCHAIN
+	help
+	  Toolchains such as the Zephyr SDK ship their C library in a speed-optimized
+	  and a size-optimized build (gcc -print-multi-lib lists "space;@Os"), and
+	  the linker driver picks between them by the optimization flag of the link,
+	  which by default is the compiler's. The size-optimized build moves one byte
+	  per iteration in memcpy(), memset() and strcmp(); the speed-optimized one
+	  costs a few hundred bytes of text. Without LTO the flag of the link affects
+	  only which library is linked, so the build can be chosen independently of
+	  the optimization level of the image.
+
+config LIBC_OPTIMIZATION_DEFAULT
+	bool "Compiler optimization level"
+	help
+	  Link with the optimization flag of the compiler: an image optimized for
+	  size (-Os, -Oz) links the size-optimized C library, every other
+	  optimization level links the speed-optimized one.
+
+config LIBC_SPEED_OPTIMIZED
+	bool "Speed-optimized"
+	depends on !LTO
+	help
+	  Link the speed-optimized C library whatever the optimization level of the
+	  image, so that a size-optimized image uses the library's optimized string
+	  and memory routines while every object of its own is still compiled for
+	  size.
+
+config LIBC_SIZE_OPTIMIZED
+	bool "Size-optimized"
+	depends on !LTO
+	help
+	  Link the size-optimized C library whatever the optimization level of the
+	  image, e.g. one optimized for speed or for debugging, which the linker
+	  driver otherwise pairs with the speed-optimized library.
+
+endchoice # LIBC_OPTIMIZATION
+
 rsource "common/Kconfig"
 rsource "minimal/Kconfig"
 rsource "newlib/Kconfig"
 rsource "picolibc/Kconfig"
+rsource "xclib/Kconfig"
 
 config STDOUT_CONSOLE
 	bool "Send stdout to console"

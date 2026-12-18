@@ -12,8 +12,8 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 
 / {
-	model = "Analog Devices MAX32660EVSYS";
 	compatible = "adi,max32660evsys";
+	model = "Analog Devices MAX32660EVSYS";
 
 	chosen {
 		zephyr,console = &uart1;
@@ -34,6 +34,7 @@
 	/* These aliases are provided for compatibility with samples */
 	aliases {
 		led0 = &led1;
+		watchdog0 = &wdt0;
 	};
 };
 
@@ -51,5 +52,15 @@
 };
 
 &gpio0 {
+	status = "okay";
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&i2c0 {
+	pinctrl-0 = <&i2c0_scl_p0_8 &i2c0_sda_p0_9>;
+	pinctrl-names = "default";
 	status = "okay";
 };

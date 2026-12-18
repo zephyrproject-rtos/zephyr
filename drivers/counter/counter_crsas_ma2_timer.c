@@ -316,7 +316,7 @@ static int timer_crsas_ma2_set_alarm(const struct device *dev, uint8_t chan_id,
 		    (alarm_cfg->ticks == now && data->guard_period > 0)) {
 			if (alarm_cfg->flags & COUNTER_ALARM_CFG_EXPIRE_WHEN_LATE) {
 				/* Late, trigger interrupt */
-				NVIC_SetPendingIRQ(config->irqn);
+				k_irq_set_pending(config->irqn);
 			} else {
 				data->alarm_cb = NULL;
 			}
@@ -471,7 +471,7 @@ static int timer_crsas_ma2_cancel_alarm(const struct device *dev, uint8_t chan_i
 	if (data->top_cb) {
 		restore_auto_increment_after_alarm(config, data);
 	} else if (data->free_running) {
-		/* Enable timer but in freee running (interrupt masked) mode */
+		/* Enable timer but in free running (interrupt masked) mode */
 		sys_write32(BIT(CNTP_CTL_ENABLE_BIT) | BIT(CNTP_CTL_IMASK_BIT),
 			    config->base + CNTP_CTL_OFFSET);
 	}

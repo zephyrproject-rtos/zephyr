@@ -14,8 +14,27 @@ if ESP32_SPIM
 
 config SPI_ESP32_INTERRUPT
 	bool "ESP32 SPI interrupt mode"
+	default y if SPI_INTERRUPT_DRIVEN
+	select SPI_HAS_INTERRUPT_DRIVEN
 	help
 	  Enables interrupt support for ESP32 SPI driver.
+
+config SPI_ESP32_DMA_BUF_SIZE
+	int "DMA bounce buffer size"
+	default 512
+	range 0 4092
+	help
+	  Size in bytes of each of the TX and RX bounce buffers reserved
+	  for every SPI instance with dma-enabled. They hold the bit
+	  stream of words that are not a multiple of 8 bits, or of MSB
+	  first words wider than 8 bits, and transmit data the DMA cannot
+	  read, in PSRAM or flash for instance, which is copied to the two
+	  buffers in turn. Longer transfers are split into chunks of this
+	  size, so larger buffers send such data faster and with fewer
+	  interrupts. Must be a multiple of 4 of at least 8, or 0 to
+	  reserve no buffers, in which case such words are rejected on
+	  instances with dma-enabled and such transmit data is copied to
+	  a buffer allocated from the heap for each transfer.
 
 config ESP32_SPI_TARGET
 	bool "ESP32 SPI target mode"

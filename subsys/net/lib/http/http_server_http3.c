@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <ctype.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -98,8 +99,8 @@ int http_hpack_huffman_decode(const uint8_t *encoded_buf, size_t encoded_len,
 /* QPACK header field representation prefixes (RFC 9204 Section 4.5) */
 #define QPACK_INDEXED_STATIC         0xc0  /* 11xxxxxx: indexed, static table */
 #define QPACK_INDEXED_STATIC_MASK    0xc0
-#define QPACK_LIT_NAME_REF_STATIC    0x50  /* 0101xxxx: literal with name ref, static */
-#define QPACK_LIT_NAME_REF_MASK      0xf0
+#define QPACK_LIT_NAME_REF_STATIC    0x50  /* 01N1xxxx: literal with name ref, static */
+#define QPACK_LIT_NAME_REF_MASK      0xd0
 #define QPACK_LIT_WITHOUT_NAME_REF   0x20  /* 001xxxxx: literal without name ref */
 #define QPACK_LIT_WITHOUT_NAME_MASK  0xe0
 
@@ -763,7 +764,7 @@ static void h3_process_request_header(struct http_client_ctx *client,
 
 	if (name_len == (sizeof(":authority") - 1) &&
 	    memcmp(name, ":authority", name_len) == 0) {
-		LOG_DBG("[%p] H3: authority=%.*s", client, (int)value_len, value);
+		LOG_HEXDUMP_DBG(value, value_len, "H3: authority");
 	}
 }
 
@@ -891,6 +892,11 @@ static int h3_encode_response_headers(uint8_t *buf, size_t buflen,
 		size_t name_len = strlen(hdr->name);
 		size_t val_len = strlen(hdr->value);
 
+		if (http_server_is_connection_specific_header(hdr->name)) {
+			LOG_DBG("Connection-specific header '%s' dropped", hdr->name);
+			continue;
+		}
+
 		if (strcasecmp(hdr->name, "content-type") == 0) {
 			content_type_sent = true;
 		}
@@ -912,7 +918,11 @@ static int h3_encode_response_headers(uint8_t *buf, size_t buflen,
 			return -ENOSPC;
 		}
 
-		memcpy(buf + pos, hdr->name, name_len);
+		/* Field names are lowercase in HTTP/3 (RFC 9114, Section 4.2) */
+		for (size_t j = 0; j < name_len; j++) {
+			buf[pos + j] = tolower((unsigned char)hdr->name[j]);
+		}
+
 		pos += name_len;
 
 		/* Value: no Huffman */
@@ -1158,6 +1168,7 @@ static int h3_end_response(struct http_client_ctx *client)
 
 	ret = zsock_shutdown(client->fd, ZSOCK_SHUT_RDWR);
 	if (ret < 0) {
+		ret = -errno;
 		LOG_DBG("[%p] H3: shutdown(SHUT_RDWR) failed (%d)", client, ret);
 	}
 
@@ -1185,16 +1196,27 @@ static int h3_send_404(struct http_client_ctx *client)
 	return h3_end_response(client);
 }
 
-static int h3_send_425(struct http_client_ctx *client)
+/*
+ * Forget the resource of a request that is being refused. Whatever the peer
+ * still sends on the stream, a request body or the end of the stream, must
+ * not be handled as part of a request for that resource.
+ */
+static void h3_forget_refused_request(struct http_client_ctx *client)
 {
 	struct http3_stream_ctx *stream = h3_stream_ctx(client);
-	int ret;
 
 	client->current_detail = NULL;
 	if (stream != NULL) {
 		stream->current_detail = NULL;
 		stream->request_headers_pending = false;
 	}
+}
+
+static int h3_send_425(struct http_client_ctx *client)
+{
+	int ret;
+
+	h3_forget_refused_request(client);
 
 	ret = h3_send_headers_frame(client, HTTP_425_TOO_EARLY,
 				    NULL, NULL, 0);
@@ -1211,6 +1233,11 @@ static int h3_send_425(struct http_client_ctx *client)
 static int h3_send_405(struct http_client_ctx *client)
 {
 	int ret;
+
+	/* The request is refused: a body that follows must not be passed to
+	 * the resource it was addressed to.
+	 */
+	h3_forget_refused_request(client);
 
 	ret = h3_send_headers_frame(client, HTTP_405_METHOD_NOT_ALLOWED,
 				    NULL, NULL, 0);
@@ -1267,7 +1294,6 @@ static int h3_handle_static_fs_resource(
 		.bitmask_of_supported_http_methods =
 			static_fs_detail->common.bitmask_of_supported_http_methods,
 		.content_type = content_type,
-		.path_len = static_fs_detail->common.path_len,
 		.type = static_fs_detail->common.type,
 	};
 	size_t file_size;
@@ -1280,20 +1306,9 @@ static int h3_handle_static_fs_resource(
 	}
 
 	/* Get filename and content-type from URL */
-	len = strlen((const char *)client->url_buffer);
-
-	if (len == 1) {
-		snprintk(fname, sizeof(fname), "%s/index.html",
-			 static_fs_detail->fs_path);
-	} else {
-		http_server_get_content_type_from_extension(
-			(char *)client->url_buffer, content_type,
-			sizeof(content_type));
-		snprintk(fname, sizeof(fname), "%s%s",
-			 static_fs_detail->fs_path, client->url_buffer);
-	}
-
-	ret = http_server_find_file(fname, sizeof(fname), &file_size, 0, NULL);
+	ret = http_server_find_static_fs_file(static_fs_detail, (char *)client->url_buffer, fname,
+					      sizeof(fname), content_type, sizeof(content_type),
+					      &file_size, 0, NULL);
 	if (ret < 0) {
 		LOG_DBG("[%p] H3: file not found: %s (%d)", client, fname, ret);
 		return h3_send_404(client);
@@ -1321,6 +1336,13 @@ static int h3_handle_static_fs_resource(
 		if (len < 0) {
 			LOG_DBG("[%p] H3: filesystem read error (%d)", client, len);
 			ret = len;
+			goto out;
+		}
+
+		if (len == 0) {
+			LOG_DBG("[%p] H3: file shorter than announced size (%d bytes left)",
+				client, remaining);
+			ret = -EIO;
 			goto out;
 		}
 
@@ -1437,14 +1459,8 @@ static int h3_dynamic_get_del_opts(
 	struct http_header_capture_ctx *request_headers_ctx = NULL;
 	bool *headers_sent;
 
-	if (dynamic_detail->common.path_len >= sizeof(client->url_buffer) ||
-	    dynamic_detail->common.path_len < 0) {
-		LOG_DBG("[%p] H3: path length %d out of limits", client,
-			dynamic_detail->common.path_len);
-		return -EINVAL;
-	}
-
-	ptr = (char *)&client->url_buffer[dynamic_detail->common.path_len];
+	ptr = (char *)&client->url_buffer[http_server_path_len_without_query(
+		(const char *)client->url_buffer)];
 	len = strlen(ptr);
 	status = HTTP_SERVER_REQUEST_DATA_FINAL;
 	stream = h3_stream_ctx(client);
@@ -1556,7 +1572,20 @@ static int h3_handle_dynamic_resource(
 			return ret;
 		}
 
-		return enter_http_done_state(client);
+		/*
+		 * 409 is a per-request status: finish this stream only and
+		 * leave the connection running. enter_http_done_state() must
+		 * not be used here, it closes the whole connection while
+		 * client->fd still points at the request stream.
+		 *
+		 * The resource belongs to its holder. Forget it for this
+		 * request, or the body that follows would be passed to the
+		 * callback and the end of the stream would end the holder's
+		 * transaction.
+		 */
+		h3_forget_refused_request(client);
+
+		return h3_end_response(client);
 	}
 
 	dynamic_detail->holder = client;
@@ -1889,8 +1918,10 @@ ZTESTABLE_STATIC int h3_parse_qpack_headers(struct http_client_ctx *client,
 				return -EINVAL;
 			}
 
-			/* Decode value (Huffman or literal) */
-			if (huffman) {
+			/* Decode value (Huffman or literal). An empty string
+			 * is the same in either coding.
+			 */
+			if (huffman && val_len > 0) {
 				ret = http_hpack_huffman_decode(buf + pos, val_len,
 							       value_buf,
 							       sizeof(value_buf) - 1);
@@ -1932,7 +1963,7 @@ ZTESTABLE_STATIC int h3_parse_qpack_headers(struct http_client_ctx *client,
 			}
 
 			/* Decode and log name */
-			if (name_huffman) {
+			if (name_huffman && name_len > 0) {
 				ret = http_hpack_huffman_decode(buf + pos, name_len,
 							       name_buf,
 							       sizeof(name_buf) - 1);
@@ -1949,8 +1980,7 @@ ZTESTABLE_STATIC int h3_parse_qpack_headers(struct http_client_ctx *client,
 			} else {
 				name_ptr = buf + pos;
 				decoded_name_len = name_len;
-				LOG_DBG("[%p] H3: header name=%.*s", client,
-					(int)name_len, buf + pos);
+				LOG_HEXDUMP_DBG(buf + pos, name_len, "H3: header name");
 			}
 
 			pos += name_len;
@@ -1975,7 +2005,7 @@ ZTESTABLE_STATIC int h3_parse_qpack_headers(struct http_client_ctx *client,
 			}
 
 			/* Decode and log value */
-			if (huffman) {
+			if (huffman && val_len > 0) {
 				ret = http_hpack_huffman_decode(buf + pos, val_len,
 							       value_buf,
 							       sizeof(value_buf) - 1);
@@ -1992,8 +2022,7 @@ ZTESTABLE_STATIC int h3_parse_qpack_headers(struct http_client_ctx *client,
 			} else {
 				value_ptr = buf + pos;
 				decoded_len = val_len;
-				LOG_DBG("[%p] H3: header value=%.*s", client,
-					(int)val_len, buf + pos);
+				LOG_HEXDUMP_DBG(buf + pos, val_len, "H3: header value");
 			}
 
 			h3_process_request_header(client, name_ptr, decoded_name_len,
@@ -2260,8 +2289,13 @@ int h3_handle_control_stream(struct http_client_ctx *client, int fd)
 			break;
 
 		case H3_FRAME_GOAWAY:
+			/* A GOAWAY from a client only limits the server
+			 * pushes it still accepts (RFC 9114 ch. 5.2). There
+			 * are none, and the requests in progress must be
+			 * allowed to finish, so there is nothing to do.
+			 */
 			LOG_DBG("[%p] H3: Control stream GOAWAY", client);
-			return -H3_NO_ERROR; /* Graceful shutdown */
+			break;
 
 		case H3_FRAME_MAX_PUSH_ID:
 			LOG_DBG("[%p] H3: Control stream MAX_PUSH_ID (ignored)", client);
@@ -2696,7 +2730,7 @@ static int h3_process_frames(struct http_client_ctx *client, bool stream_fin)
 
 			ret = h3_parse_qpack_headers(client, payload,
 						     (size_t)frame_len);
-			if (ret < 0 && ret != -ENOTSUP) {
+			if (ret < 0) {
 				LOG_DBG("[%p] H3: QPACK parse error (%d)", client, ret);
 				return ret;
 			}
@@ -2749,19 +2783,25 @@ static int h3_process_frames(struct http_client_ctx *client, bool stream_fin)
 
 			break;
 
+		case H3_FRAME_CANCEL_PUSH:
 		case H3_FRAME_SETTINGS:
-			LOG_DBG("[%p] H3: SETTINGS frame, len=%llu", client, frame_len);
-			ret = h3_parse_settings(client, payload,
-						(size_t)frame_len);
-			if (ret < 0) {
-				LOG_DBG("[%p] H3: SETTINGS parse error (%d)", client, ret);
-				return ret;
-			}
-			break;
-
+		case H3_FRAME_PUSH_PROMISE:
 		case H3_FRAME_GOAWAY:
-			LOG_DBG("[%p] H3: GOAWAY frame, len=%llu", client, frame_len);
-			return enter_http_done_state(client);
+		case H3_FRAME_MAX_PUSH_ID:
+			/*
+			 * CANCEL_PUSH, SETTINGS, GOAWAY and MAX_PUSH_ID are
+			 * only sent on the control stream, and a client must
+			 * not send PUSH_PROMISE at all. Receiving any of them
+			 * on a request stream is a connection error of type
+			 * H3_FRAME_UNEXPECTED (RFC 9114 ch. 7.2.3 - 7.2.7 and
+			 * ch. 7.2, Table 1). Return the error so
+			 * handle_h3_bidi_stream() restores the connection fd
+			 * and tears the connection down, instead of closing it
+			 * while client->fd still points at the request stream.
+			 */
+			LOG_DBG("[%p] H3: frame type=0x%llx not allowed on request stream",
+				client, frame_type);
+			return -H3_FRAME_UNEXPECTED;
 
 		default:
 			/* Unknown frame types MUST be ignored per RFC 9114 */
@@ -2903,11 +2943,30 @@ static int handle_accepted_stream(struct http_client_ctx *client,
 		}
 
 		ret = h3_identify_uni_stream(client, stream_sock);
-		if (ret != 0) {
-			if (ret == -EAGAIN) {
-				return 0;
-			}
+		if (ret == -EAGAIN) {
+			return 0;
+		}
 
+		if (ret == -ECONNRESET) {
+			/* The stream was closed or reset before its type
+			 * arrived, which must be tolerated (RFC 9114 ch. 6.2).
+			 * Drop the stream and keep the connection.
+			 */
+			zsock_close(stream_sock);
+			return H3_STREAM_IGNORED;
+		}
+
+		if (ret < 0) {
+			/* The stream was rejected and nothing tracks its fd,
+			 * so the caller, which only sees the error, cannot
+			 * close it. Close it here: an open stream keeps its
+			 * QUIC stream and connection context allocated.
+			 */
+			zsock_close(stream_sock);
+			return ret;
+		}
+
+		if (ret != 0) {
 			return ret;
 		}
 

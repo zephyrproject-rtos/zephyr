@@ -58,6 +58,8 @@ static I2C_Type *get_base(const struct device *dev)
 static int nxp_ii2c_configure(const struct device *dev,
 			      uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = get_base(dev);
 	struct nxp_ii2c_data *data = dev->data;
 	const struct nxp_ii2c_config *config = dev->config;
@@ -155,6 +157,8 @@ static uint32_t nxp_ii2c_convert_flags(int msg_flags)
 static int nxp_ii2c_transfer(const struct device *dev, struct i2c_msg *msgs,
 			     uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = get_base(dev);
 	struct nxp_ii2c_data *data = dev->data;
 	i2c_master_transfer_t transfer;
@@ -287,6 +291,8 @@ static void nxp_ii2c_async_iter(const struct device *dev)
 static int nxp_ii2c_transfer_cb(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
 				   uint16_t addr, i2c_callback_t cb, void *userdata)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_ii2c_data *data = dev->data;
 
 	int res = k_sem_take(&data->lock, K_NO_WAIT);
@@ -312,6 +318,8 @@ static int nxp_ii2c_transfer_cb(const struct device *dev, struct i2c_msg *msgs, 
 
 static void nxp_ii2c_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = get_base(dev);
 	struct nxp_ii2c_data *data = dev->data;
 
@@ -320,6 +328,8 @@ static void nxp_ii2c_isr(const struct device *dev)
 
 static int nxp_ii2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base;
 	const struct nxp_ii2c_config *config = dev->config;
 	struct nxp_ii2c_data *data = dev->data;

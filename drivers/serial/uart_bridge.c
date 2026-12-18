@@ -225,6 +225,8 @@ static void interrupt_handler(const struct device *dev, void *user_data)
 static int uart_bridge_pm_action(const struct device *dev,
 				 enum pm_device_action action)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct uart_bridge_config *cfg = dev->config;
 
 	switch (action) {
@@ -251,6 +253,8 @@ static int uart_bridge_pm_action(const struct device *dev,
 
 static int uart_bridge_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct uart_bridge_data *data = dev->data;
 
 	ring_buf_init(&data->peer[0].rb, RING_BUF_SIZE, data->peer[0].buf);

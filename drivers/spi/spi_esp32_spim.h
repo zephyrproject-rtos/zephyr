@@ -18,17 +18,6 @@
 #include <soc/lldesc.h>
 #endif
 
-#define SPI_MASTER_FREQ_8M      (APB_CLK_FREQ/10)
-#define SPI_MASTER_FREQ_9M      (APB_CLK_FREQ/9)    /* 8.89MHz */
-#define SPI_MASTER_FREQ_10M     (APB_CLK_FREQ/8)    /* 10MHz */
-#define SPI_MASTER_FREQ_11M     (APB_CLK_FREQ/7)    /* 11.43MHz */
-#define SPI_MASTER_FREQ_13M     (APB_CLK_FREQ/6)    /* 13.33MHz */
-#define SPI_MASTER_FREQ_16M     (APB_CLK_FREQ/5)    /* 16MHz */
-#define SPI_MASTER_FREQ_20M     (APB_CLK_FREQ/4)    /* 20MHz */
-#define SPI_MASTER_FREQ_26M     (APB_CLK_FREQ/3)    /* 26.67MHz */
-#define SPI_MASTER_FREQ_40M     (APB_CLK_FREQ/2)    /* 40MHz */
-#define SPI_MASTER_FREQ_80M     (APB_CLK_FREQ/1)    /* 80MHz */
-
 struct spi_esp32_config {
 	spi_dev_t *spi;
 	const struct device *clock_dev;
@@ -42,6 +31,7 @@ struct spi_esp32_config {
 	bool use_iomux;
 	bool dma_enabled;
 	int dma_host;
+	uint8_t *dma_buf;
 #if defined(SOC_GDMA_SUPPORTED)
 	const struct device *dma_dev;
 	uint8_t dma_tx_ch;
@@ -85,7 +75,20 @@ struct spi_esp32_data {
 	size_t target_rx_seg_cnt;
 #endif
 	uint8_t dfs;
+	uint8_t word_size;
 	uint32_t clock_source_hz;
+	/* Transmit buffer from k_malloc() for the transfer, without DMA bounce buffers */
+	uint8_t *tx_alloc;
+	/* DMA bounce buffer the next chunk is copied to, and what it already holds */
+	uint8_t tx_bounce_idx;
+	const uint8_t *tx_prefill_src;
+	size_t tx_prefill_len;
+	/* Chunk on the wire, completed by spi_esp32_transfer_finish() */
+	bool chunk_active;
+	bool chunk_packed;
+	uint8_t *chunk_tx_temp;
+	uint8_t *chunk_rx_temp;
+	size_t chunk_frames;
 #if CONFIG_PM
 	bool pm_policy_state_on;
 #endif

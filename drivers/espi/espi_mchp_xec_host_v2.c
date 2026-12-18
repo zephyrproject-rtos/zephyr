@@ -84,15 +84,6 @@
 #define MCHP_P80_MAX_BYTE_COUNT  4
 #define MCHP_P80_FIFO_READ_COUNT 8
 
-struct xec_espi_host_sram_config {
-	uint32_t host_sram1_base;
-	uint32_t host_sram2_base;
-	uint16_t ec_sram1_ofs;
-	uint16_t ec_sram2_ofs;
-	uint8_t sram1_acc_size;
-	uint8_t sram2_acc_size;
-};
-
 struct xec_espi_host_dev_config {
 	const struct device *parent;
 	uint32_t reg_base;      /* logical device registers */
@@ -182,7 +173,7 @@ static const struct xec_mbox_config xec_mbox0_cfg = {
  * EC may choose to enable EC-to-Host Serial-IRQ and/or EC-to-Host SMI delivered
  * by Serial-IRQ.
  * We do not write 0xFF to the Host-to-EC register to clear the interrupt status because
- * the Host may interpret claring of Host-to-EC as the EC has completed the requested
+ * the Host may interpret clearing of Host-to-EC as the EC has completed the requested
  * operation. Instead, we disable the mailbox interrupt. The application can re-enable the
  * interrupt after writing a value to Host-to-EC via our side-band API.
  */
@@ -1461,7 +1452,7 @@ static void p80bd0_isr(const struct device *dev)
 		temp |= iodata[3U - n];
 	}
 
-	evt.evt_details = ESPI_PERIPHERAL_DEBUG_PORT80 | ((uint32_t)iowidth << 16);
+	evt.evt_details = ESPI_PERIPHERAL_DEBUG_PORT80;
 	evt.evt_details |= ((uint32_t)(ioflags & 0xfU) << 16);
 	evt.evt_details |= ((uint32_t)(iowidth & 0xfU) << 20);
 	evt.evt_data = temp;
@@ -1658,6 +1649,8 @@ int xec_host_dev_init(const struct device *dev)
 
 	mc_cfg_regs->HBAR_EXT = XEC_PC_DEV_MBAR_HOST_ADDR_HIGH;
 	mc_cfg_regs->SRAM_EXT = XEC_PC_SRAM_BAR_HOST_ADDR_HIGH;
+
+	xec_sram_bars_init(dev);
 
 	for (int i = 0; i < ARRAY_SIZE(hd_init_tbl); i++) {
 		if (hd_init_tbl[i] == NULL) {

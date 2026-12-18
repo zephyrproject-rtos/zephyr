@@ -19,8 +19,10 @@
 #include <zephyr/arch/arm64/cpu.h>
 #include <zephyr/arch/arm64/lib_helpers.h>
 #include <zephyr/arch/arm64/mm.h>
+#include <zephyr/arch/cache.h>
 #include <zephyr/linker/linker-defs.h>
 #include <zephyr/spinlock.h>
+#include <zephyr/sys/barrier.h>
 #include <zephyr/sys/util.h>
 #include <mmu.h>
 
@@ -602,6 +604,27 @@ static void discard_table(uint64_t *table, unsigned int level)
 }
 
 /*
+ * Which bits of a descriptor the private mapping owns, given the private
+ * entry @a private_desc. Everything outside the returned mask belongs to
+ * the entry: descriptor type, output address or paging location token,
+ * access flag and memory type.
+ *
+ * The read-only bit is dirty-tracking state wherever the mapping is
+ * writable, so it belongs to the entry there, and is a permission the
+ * private mapping owns otherwise.
+ */
+static uint64_t private_attrs_mask(uint64_t private_desc)
+{
+	uint64_t mask = PTE_PRIVATE_ATTRS_MASK;
+
+	if ((private_desc & PTE_SW_WRITABLE) == 0) {
+		mask |= PTE_BLOCK_DESC_AP_RO;
+	}
+
+	return mask;
+}
+
+/*
  * preserve_private must be true when propagating demand paging state
  * (page out/page in, AF/dirty sync) so that private mappings keep their
  * permissions, and false when the caller wants to strip private mappings
@@ -644,8 +667,19 @@ static int globalize_table(uint64_t *dst_table, uint64_t *src_table, uintptr_t v
 
 		if (step != level_size) {
 			/* boundary falls in the middle of this pte */
-			__ASSERT(is_table_desc(src_table[i], level),
-				 "can't have partial block pte here");
+			if (!is_table_desc(src_table[i], level)) {
+				/*
+				 * The source maps this entry whole while the
+				 * range covers only part of it, which is what
+				 * a partition inside a larger kernel block
+				 * looks like. Split it so the walk can go
+				 * finer, the way set_mapping() splits a block
+				 * a new mapping lands inside of.
+				 */
+				if (!expand_to_table(&src_table[i], level)) {
+					return -ENOMEM;
+				}
+			}
 			if (!is_table_desc(dst_table[i], level)) {
 				/* we need more fine grained boundaries */
 				if (!expand_to_table(&dst_table[i], level)) {
@@ -677,11 +711,7 @@ static int globalize_table(uint64_t *dst_table, uint64_t *src_table, uintptr_t v
 		 * writable; a genuinely read-only private mapping keeps its
 		 * RO bit even after the kernel dirties the global entry.
 		 */
-		uint64_t mask = PTE_PRIVATE_ATTRS_MASK;
-
-		if ((dst_table[i] & PTE_SW_WRITABLE) == 0) {
-			mask |= PTE_BLOCK_DESC_AP_RO;
-		}
+		uint64_t mask = private_attrs_mask(dst_table[i]);
 
 		if (preserve_private && !is_free_desc(src_table[i]) &&
 		    !is_table_desc(src_table[i], level) && !is_free_desc(dst_table[i]) &&
@@ -918,6 +948,14 @@ static const struct arm_mmu_flat_range mmu_zephyr_ranges[] = {
 	  .end   = _image_ram_end,
 	  .attrs = MT_NORMAL | MT_P_RW_U_NA | MT_DEFAULT_SECURE_STATE },
 
+#ifdef CONFIG_ARCH_HAS_RAMFUNC_SUPPORT
+	/* Mark ramfunc segment cacheable,read only and executable. */
+	{ .name  = "zephyr_ramfunc",
+	  .start = __ramfunc_start,
+	  .end   = __ramfunc_end,
+	  .attrs = MT_NORMAL | MT_P_RX_U_RX | MT_DEFAULT_SECURE_STATE },
+#endif
+
 	/* Mark text segment cacheable,read only and executable */
 	{ .name  = "zephyr_code",
 	  .start = __text_region_start,
@@ -1119,6 +1157,30 @@ static uint64_t get_tcr(int el)
 	return tcr;
 }
 
+/*
+ * With the MMU off, this core's stack writes went straight to memory, so a
+ * cached line covering its boot stack may be stale. Only the slot holding sp
+ * is invalidated: other slots may be live stacks of running cores, with
+ * dirty lines an invalidate would discard.
+ */
+static ALWAYS_INLINE void invalidate_boot_stack(void)
+{
+	uintptr_t sp;
+	size_t i;
+
+	__asm__ volatile("mov %0, sp" : "=r"(sp));
+
+	/* sp - 1: an empty stack has sp at its slot top, i.e. the next slot's base */
+	i = (sp - 1U - (uintptr_t)z_interrupt_stacks) / sizeof(z_interrupt_stacks[0]);
+	if (i >= ARRAY_SIZE(z_interrupt_stacks)) {
+		return;
+	}
+
+	/* MMU off: prior stack writes must complete before DC IVAC */
+	barrier_dmem_fence_full();
+	(void)arch_dcache_invd_range(z_interrupt_stacks[i], sizeof(z_interrupt_stacks[i]));
+}
+
 static void enable_mmu_el1(struct arm_mmu_ptables *ptables, unsigned int flags)
 {
 	ARG_UNUSED(flags);
@@ -1131,6 +1193,9 @@ static void enable_mmu_el1(struct arm_mmu_ptables *ptables, unsigned int flags)
 
 	/* Ensure these changes are seen before MMU is enabled */
 	barrier_isync_fence_full();
+
+	/* Must happen before the data cache turns on below */
+	invalidate_boot_stack();
 
 	/* Enable the MMU and data cache */
 	val = read_sctlr_el1();
@@ -1148,6 +1213,44 @@ static struct arm_mmu_ptables kernel_ptables;
 #ifdef CONFIG_USERSPACE
 static sys_slist_t domain_list;
 #endif
+
+#ifdef CONFIG_TEST
+/*
+ * Walk @a ptables down to the leaf descriptor covering @a virt and report it
+ * with the level it was found at. Returns -ENOENT when nothing maps that
+ * address. Passing NULL for @a ptables walks the kernel tables.
+ *
+ * Test hook: the descriptors are what tell a domain-private mapping apart
+ * from the kernel entry it was built over, and nothing else in this file
+ * exposes them.
+ */
+int arm64_mmu_pte_get(struct arm_mmu_ptables *ptables, uintptr_t virt, uint64_t *desc,
+		      unsigned int *level)
+{
+	uint64_t *table;
+	unsigned int l = BASE_XLAT_LEVEL;
+
+	if (ptables == NULL) {
+		ptables = &kernel_ptables;
+	}
+	table = ptables->base_xlat_table;
+
+	for (;;) {
+		uint64_t pte = table[XLAT_TABLE_VA_IDX(virt, l)];
+
+		if (is_free_desc(pte)) {
+			return -ENOENT;
+		}
+		if (!is_table_desc(pte, l)) {
+			*desc = pte;
+			*level = l;
+			return 0;
+		}
+		table = pte_desc_table(pte);
+		l++;
+	}
+}
+#endif /* CONFIG_TEST */
 
 /*
  * @brief MMU default configuration
@@ -1491,15 +1594,87 @@ int arch_mem_domain_deinit(struct k_mem_domain *domain)
 	return 0;
 }
 
-static int private_map(struct arm_mmu_ptables *ptables, const char *name,
-		       uintptr_t phys, uintptr_t virt, size_t size, uint32_t attrs)
+/*
+ * Apply new attributes to the entries covering the given range, leaving
+ * what they map alone. Entries with nothing mapped are left untouched:
+ * access can only be granted to memory that is actually mapped.
+ */
+static int remap_mapping(uint64_t *table, uintptr_t virt, size_t size,
+			 uint64_t attr_desc, unsigned int level)
 {
+	size_t step, level_size = 1ULL << LEVEL_TO_VA_SIZE_SHIFT(level);
+	uint64_t *pte, *subtable;
 	int ret;
 
+	for ( ; size; virt += step, size -= step) {
+		step = level_size - (virt & (level_size - 1));
+		if (step > size) {
+			step = size;
+		}
+		pte = &table[XLAT_TABLE_VA_IDX(virt, level)];
+
+		if (is_free_desc(*pte)) {
+			continue;
+		}
+
+		if (step != level_size && is_block_desc(*pte)) {
+			/*
+			 * Need to split this block mapping. Without a table to
+			 * split it into, the attributes would land on the whole
+			 * block, granting access beyond the requested range.
+			 */
+			if (!expand_to_table(pte, level)) {
+				return -ENOMEM;
+			}
+		}
+
+		if (is_table_desc(*pte, level)) {
+			subtable = pte_desc_table(*pte);
+			ret = remap_mapping(subtable, virt, step, attr_desc, level + 1);
+			if (ret != 0) {
+				return ret;
+			}
+			continue;
+		}
+
+		uint64_t mask = private_attrs_mask(attr_desc);
+
+		*pte = (*pte & ~mask) | (attr_desc & mask);
+		debug_show_pte(pte, level);
+	}
+
+	return 0;
+}
+
+/*
+ * Give the given range domain private attributes. The range keeps whatever
+ * the kernel tables map it to: the virtual address is not necessarily the
+ * physical address, and with demand paging the range may be paged out, in
+ * which case the private entry keeps the location token and the new
+ * attributes apply when the page comes back in.
+ */
+static int private_map(struct arm_mmu_ptables *ptables, const char *name,
+		       uintptr_t virt, size_t size, uint32_t attrs)
+{
+	uint64_t attr_desc = get_region_desc(attrs | MT_NG);
+	k_spinlock_key_t key;
+	int ret;
+
+	MMU_DEBUG("private map [%s]: virt %lx size %lx attr %llx\n",
+		  name, virt, size, attr_desc);
+	__ASSERT(((virt | size) & (CONFIG_MMU_PAGE_SIZE - 1)) == 0,
+		 "address/size are not page aligned\n");
+
 	ret = privatize_page_range(ptables, &kernel_ptables, virt, size, name);
-	__ASSERT(ret == 0, "privatize_page_range() returned %d", ret);
-	ret = add_map(ptables, name, phys, virt, size, attrs | MT_NG);
-	__ASSERT(ret == 0, "add_map() returned %d", ret);
+	if (ret != 0) {
+		return ret;
+	}
+
+	key = k_spin_lock(&xlat_lock);
+	ret = remap_mapping(ptables->base_xlat_table, virt, size, attr_desc,
+			    BASE_XLAT_LEVEL);
+	k_spin_unlock(&xlat_lock, key);
+
 	invalidate_tlb_all();
 
 	return ret;
@@ -1523,8 +1698,8 @@ int arch_mem_domain_partition_add(struct k_mem_domain *domain,
 	struct arm_mmu_ptables *domain_ptables = &domain->arch.ptables;
 	struct k_mem_partition *ptn = &domain->partitions[partition_id];
 
-	return private_map(domain_ptables, "partition", ptn->start, ptn->start,
-			   ptn->size, ptn->attr.attrs | MT_NORMAL);
+	return private_map(domain_ptables, "partition", ptn->start, ptn->size,
+			   ptn->attr.attrs | MT_NORMAL);
 }
 
 int arch_mem_domain_partition_remove(struct k_mem_domain *domain,
@@ -1541,8 +1716,7 @@ static int map_thread_stack(struct k_thread *thread,
 			    struct arm_mmu_ptables *ptables)
 {
 	return private_map(ptables, "thread_stack", thread->stack_info.start,
-			    thread->stack_info.start, thread->stack_info.size,
-			    MT_P_RW_U_RW | MT_NORMAL);
+			   thread->stack_info.size, MT_P_RW_U_RW | MT_NORMAL);
 }
 
 int arch_mem_domain_thread_add(struct k_thread *thread)
@@ -1556,11 +1730,15 @@ int arch_mem_domain_thread_add(struct k_thread *thread)
 	domain_ptables = &domain->arch.ptables;
 	old_ptables = thread->arch.ptables;
 
-	is_user = (thread->base.user_options & K_USER) != 0;
+	is_user = k_thread_is_user_thread(thread);
 	is_migration = (old_ptables != NULL) && is_user;
 
 	if (is_migration) {
 		ret = map_thread_stack(thread, domain_ptables);
+		if (ret != 0) {
+			/* Stay on the old tables, where the stack is mapped */
+			return ret;
+		}
 	}
 
 	thread->arch.ptables = domain_ptables;
@@ -1574,11 +1752,23 @@ int arch_mem_domain_thread_add(struct k_thread *thread)
 	}
 
 	if (is_migration) {
-		ret = reset_map(old_ptables, __func__, thread->stack_info.start,
-				thread->stack_info.size);
+		/*
+		 * The thread now runs on the new tables, so the move is done
+		 * even if this fails. The old domain then still maps the stack
+		 * for user access: revoke it in place, since the private
+		 * entries already cover the stack exactly and no table has to
+		 * be split.
+		 */
+		if (reset_map(old_ptables, __func__, thread->stack_info.start,
+			      thread->stack_info.size) != 0) {
+			(void)private_map(old_ptables, "thread_stack",
+					  thread->stack_info.start,
+					  thread->stack_info.size,
+					  MT_P_RW_U_NA | MT_NORMAL);
+		}
 	}
 
-	return ret;
+	return 0;
 }
 
 int arch_mem_domain_thread_remove(struct k_thread *thread)
@@ -1589,7 +1779,7 @@ int arch_mem_domain_thread_remove(struct k_thread *thread)
 	domain = thread->mem_domain_info.mem_domain;
 	domain_ptables = &domain->arch.ptables;
 
-	if ((thread->base.user_options & K_USER) == 0) {
+	if (!k_thread_is_user_thread(thread)) {
 		return 0;
 	}
 
@@ -1623,7 +1813,7 @@ void z_arm64_thread_mem_domains_init(struct k_thread *incoming)
 {
 	struct arm_mmu_ptables *ptables;
 
-	if ((incoming->base.user_options & K_USER) == 0) {
+	if (!k_thread_is_user_thread(incoming)) {
 		return;
 	}
 
@@ -1699,6 +1889,7 @@ static uint64_t *get_pte_location(struct arm_mmu_ptables *ptables,
 void arch_mem_page_out(void *addr, uintptr_t location)
 {
 	uintptr_t virt = (uintptr_t)addr;
+	k_spinlock_key_t xlat_key = k_spin_lock(&xlat_lock);
 	uint64_t *pte = get_pte_location(&kernel_ptables, virt);
 	uint64_t desc;
 
@@ -1723,6 +1914,7 @@ void arch_mem_page_out(void *addr, uintptr_t location)
 	*pte = desc;
 	MMU_DEBUG("page_out: virt=%#lx location=%#lx\n", virt, location);
 	debug_show_pte(pte, XLAT_LAST_LEVEL);
+	k_spin_unlock(&xlat_lock, xlat_key);
 
 	sync_domains(virt, CONFIG_MMU_PAGE_SIZE, "page_out");
 	invalidate_tlb_page(virt);
@@ -1731,11 +1923,14 @@ void arch_mem_page_out(void *addr, uintptr_t location)
 void arch_mem_page_in(void *addr, uintptr_t phys)
 {
 	uintptr_t virt = (uintptr_t)addr;
-	uint64_t *pte = get_pte_location(&kernel_ptables, virt);
+	k_spinlock_key_t xlat_key;
+	uint64_t *pte;
 	uint64_t desc;
 
 	__ASSERT((phys & ~PTE_PHYSADDR_MASK) == 0, "");
 
+	xlat_key = k_spin_lock(&xlat_lock);
+	pte = get_pte_location(&kernel_ptables, virt);
 	__ASSERT(pte != NULL, "");
 	desc = *pte;
 	__ASSERT(!is_free_desc(desc), "");
@@ -1761,6 +1956,7 @@ void arch_mem_page_in(void *addr, uintptr_t phys)
 	*pte = desc;
 	MMU_DEBUG("page_in: virt=%#lx phys=%#lx\n", virt, phys);
 	debug_show_pte(pte, XLAT_LAST_LEVEL);
+	k_spin_unlock(&xlat_lock, xlat_key);
 
 	sync_domains(virt, CONFIG_MMU_PAGE_SIZE, "page_in");
 	invalidate_tlb_page(virt);
@@ -1769,14 +1965,17 @@ void arch_mem_page_in(void *addr, uintptr_t phys)
 enum arch_page_location arch_page_location_get(void *addr, uintptr_t *location)
 {
 	uintptr_t virt = (uintptr_t)addr;
+	k_spinlock_key_t xlat_key = k_spin_lock(&xlat_lock);
 	uint64_t *pte = get_pte_location(&kernel_ptables, virt);
 	uint64_t desc;
 	enum arch_page_location status;
 
-	if (!pte) {
+	if (pte == NULL) {
+		k_spin_unlock(&xlat_lock, xlat_key);
 		return ARCH_PAGE_LOCATION_BAD;
 	}
 	desc = *pte;
+	k_spin_unlock(&xlat_lock, xlat_key);
 	if (is_free_desc(desc)) {
 		return ARCH_PAGE_LOCATION_BAD;
 	}
@@ -1799,15 +1998,18 @@ enum arch_page_location arch_page_location_get(void *addr, uintptr_t *location)
 uintptr_t arch_page_info_get(void *addr, uintptr_t *phys, bool clear_accessed)
 {
 	uintptr_t virt = (uintptr_t)addr;
+	k_spinlock_key_t xlat_key = k_spin_lock(&xlat_lock);
 	uint64_t *pte = get_pte_location(&kernel_ptables, virt);
 	uint64_t desc;
 	uintptr_t status = 0;
 
-	if (!pte) {
+	if (pte == NULL) {
+		k_spin_unlock(&xlat_lock, xlat_key);
 		return ARCH_DATA_PAGE_NOT_MAPPED;
 	}
 	desc = *pte;
 	if (is_free_desc(desc)) {
+		k_spin_unlock(&xlat_lock, xlat_key);
 		return ARCH_DATA_PAGE_NOT_MAPPED;
 	}
 
@@ -1819,14 +2021,16 @@ uintptr_t arch_page_info_get(void *addr, uintptr_t *phys, bool clear_accessed)
 		/* page not loaded */
 		break;
 	default:
+		k_spin_unlock(&xlat_lock, xlat_key);
 		return ARCH_DATA_PAGE_NOT_MAPPED;
 	}
 
-	if (phys) {
+	if (phys != NULL) {
 		*phys = desc & PTE_PHYSADDR_MASK;
 	}
 
 	if ((status & ARCH_DATA_PAGE_LOADED) == 0) {
+		k_spin_unlock(&xlat_lock, xlat_key);
 		return status;
 	}
 
@@ -1843,8 +2047,11 @@ uintptr_t arch_page_info_get(void *addr, uintptr_t *phys, bool clear_accessed)
 		*pte = desc;
 		MMU_DEBUG("page_info: virt=%#lx (clearing AF)\n", virt);
 		debug_show_pte(pte, XLAT_LAST_LEVEL);
+		k_spin_unlock(&xlat_lock, xlat_key);
 		sync_domains(virt, CONFIG_MMU_PAGE_SIZE, "unaccessible");
 		invalidate_tlb_page(virt);
+	} else {
+		k_spin_unlock(&xlat_lock, xlat_key);
 	}
 
 	return status;
@@ -1917,6 +2124,8 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 	 */
 	uint32_t dfsc = GET_ESR_ISS(esr) & GENMASK(5, 0);
 	bool write = (GET_ESR_ISS(esr) & BIT(6)) != 0; /* WnR */
+	struct k_spinlock *mm_lock = z_mm_lock_get();
+	k_spinlock_key_t mm_key = k_spin_lock(mm_lock);
 
 #ifdef CONFIG_USERSPACE
 	if (ec == 0x20 || ec == 0x24) {
@@ -1939,86 +2148,124 @@ bool z_arm64_do_demand_paging(struct arch_esf *esf, uint64_t esr, uint64_t far)
 
 		if (!upte || (udesc & PTE_BLOCK_DESC_AP_ELx) == 0) {
 			/* no EL0 access at all */
-			return false;
+			goto out_unlock;
 		}
 		if (ec == 0x20 && (udesc & PTE_BLOCK_DESC_UXN) != 0) {
 			/* page is not executable from EL0 */
-			return false;
+			goto out_unlock;
 		}
 		if (ec == 0x24 && write && (udesc & PTE_SW_WRITABLE) == 0) {
 			/*
 			 * Read-only for EL0: the dirty path below judges
 			 * writability from the kernel entry.
 			 */
-			return false;
+			goto out_unlock;
 		}
 	}
 #endif
 
+	k_spinlock_key_t xlat_key = k_spin_lock(&xlat_lock);
+
 	pte = get_pte_location(&kernel_ptables, virt);
-	if (!pte) {
+	if (pte == NULL) {
+		k_spin_unlock(&xlat_lock, xlat_key);
 		/* page mapping doesn't exist, let the core code do its thing */
+		k_spin_unlock(mm_lock, mm_key);
 		return do_mem_page_fault(esf, virt);
 	}
 	desc = *pte;
 	if ((desc & PTE_DESC_TYPE_MASK) != PTE_PAGE_DESC) {
+		k_spin_unlock(&xlat_lock, xlat_key);
 		/* page is not loaded/mapped */
+		k_spin_unlock(mm_lock, mm_key);
 		return do_mem_page_fault(esf, virt);
 	}
 
 	/*
-	 * From this point, we expect only 2 cases:
-	 *
-	 * 1) the Access Flag was not set so we set it marking the page
-	 *    as accessed;
-	 *
-	 * 2) the page was read-only and a write occurred so we clear the
-	 *    RO flag marking the page dirty.
-	 *
-	 * We bail out on anything else.
+	 * The kernel entry is a loaded 4KB page. While xlat_lock protects the
+	 * PTE lookup and update itself (as in remove_map()), xlat_lock is
+	 * dropped before sync_domains(); keeping outer z_mm_lock held across
+	 * sync_domains(), any rollback, TLB/DSB completion, and eviction
+	 * tracking protects PTE state and page-frame ownership across
+	 * concurrent paging operations, which an atomic PTE bitmask cannot do.
+	 * If another CPU already resolved the fault while we waited on
+	 * z_mm_lock, return true to retry the instruction.
 	 */
+	bool is_trans_fault = dfsc == (0x04U | XLAT_LAST_LEVEL);
+	bool is_af_fault = dfsc == (0x08U | XLAT_LAST_LEVEL);
+	bool is_perm_fault = dfsc == (0x0cU | XLAT_LAST_LEVEL);
 
-	if (dfsc == (0b001000 | XLAT_LAST_LEVEL) &&
-	    (desc & PTE_BLOCK_DESC_AF) == 0) {
+	if (!is_af_fault && !is_perm_fault && !is_trans_fault) {
+		k_spin_unlock(&xlat_lock, xlat_key);
+		goto out_unlock;
+	}
+	if (write && ((desc & PTE_SW_WRITABLE) == 0ULL)) {
+		/* we don't actually have write permission */
+		k_spin_unlock(&xlat_lock, xlat_key);
+		goto out_unlock;
+	}
+	if (!write && is_perm_fault) {
+		/* non-write permission fault (e.g. PXN/UXN) */
+		k_spin_unlock(&xlat_lock, xlat_key);
+		goto out_unlock;
+	}
+
+	bool need_af = (desc & PTE_BLOCK_DESC_AF) == 0ULL;
+	bool need_dirty = write && ((desc & PTE_BLOCK_DESC_AP_RO) != 0ULL);
+
+	if (!need_af && !need_dirty) {
+		k_spin_unlock(&xlat_lock, xlat_key);
+		if ((ec == 0x25U) && is_perm_fault) {
+			/* Bounded EL1 permission retries are added separately. */
+			goto out_unlock;
+		}
+		k_spin_unlock(mm_lock, mm_key);
+		return true;
+	}
+
+	uint64_t orig_desc = desc;
+
+	if (need_af) {
 		/* page is being accessed: set the access flag */
 		desc |= PTE_BLOCK_DESC_AF;
-		if (write) {
-			if ((desc & PTE_SW_WRITABLE) == 0) {
-				/* we don't actually have write permission */
-				return false;
-			}
-			/*
-			 * Let's avoid another fault immediately after
-			 * returning by making the page read-write right away
-			 * effectively marking it "dirty" as well.
-			 */
-			desc &= ~PTE_BLOCK_DESC_AP_RO;
-		}
-		*pte = desc;
-		sync_domains(virt, CONFIG_MMU_PAGE_SIZE, "accessed");
-		/* no TLB inval needed after setting AF */
-
-		/* tell the eviction algorithm about it */
-		phys = desc & PTE_PHYSADDR_MASK;
-		k_mem_paging_eviction_accessed(phys);
-		return true;
 	}
-
-	if (dfsc == (0b001100 | XLAT_LAST_LEVEL) && write &&
-	    (desc & PTE_BLOCK_DESC_AP_RO) != 0 &&
-	    (desc & PTE_SW_WRITABLE) != 0) {
+	if (need_dirty) {
 		/* make it "dirty" i.e. read-write */
 		desc &= ~PTE_BLOCK_DESC_AP_RO;
-		*pte = desc;
-		sync_domains(virt, CONFIG_MMU_PAGE_SIZE, "dirtied");
-		invalidate_tlb_page(virt);
-
-		/* this also counts as an access refresh */
-		phys = desc & PTE_PHYSADDR_MASK;
-		k_mem_paging_eviction_accessed(phys);
-		return true;
 	}
 
+	*pte = desc;
+	k_spin_unlock(&xlat_lock, xlat_key);
+	if (sync_domains(virt, CONFIG_MMU_PAGE_SIZE, need_dirty ? "dirtied" : "accessed") != 0) {
+		int rb_ret;
+
+		xlat_key = k_spin_lock(&xlat_lock);
+		*pte = (*pte & ~(PTE_BLOCK_DESC_AF | PTE_BLOCK_DESC_AP_RO)) |
+		       (orig_desc & (PTE_BLOCK_DESC_AF | PTE_BLOCK_DESC_AP_RO));
+		k_spin_unlock(&xlat_lock, xlat_key);
+		rb_ret = sync_domains(virt, CONFIG_MMU_PAGE_SIZE, "rollback");
+		if (rb_ret != 0) {
+			LOG_ERR("sync_domains rollback returned %d", rb_ret);
+		}
+		invalidate_tlb_page(virt);
+		goto out_unlock;
+	}
+
+	if (need_dirty) {
+		invalidate_tlb_page(virt);
+	} else {
+		/* Ensure the PTE update is visible to table walkers before ERET. */
+		barrier_dsync_fence_full();
+	}
+
+	/* tell the eviction algorithm about it */
+	phys = desc & PTE_PHYSADDR_MASK;
+	k_mem_paging_eviction_accessed(phys);
+	k_spin_unlock(mm_lock, mm_key);
+	return true;
+
+out_unlock:
+	k_spin_unlock(mm_lock, mm_key);
 	return false;
 }
 

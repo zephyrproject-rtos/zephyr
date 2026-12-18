@@ -30,6 +30,16 @@ struct uart_emul_device_fixture {
 	const struct device *dev;
 	uint8_t sample_data[SAMPLE_DATA_SIZE];
 	uint8_t rx_content[SAMPLE_DATA_SIZE];
+#ifdef CONFIG_UART_LINE_CTRL
+	uint32_t line_ctrl_calls;
+	uint32_t line_ctrl_last;
+	uint32_t line_ctrl_last_val;
+	struct k_sem line_started_sem;
+	struct k_sem line_release_sem;
+	bool line_block;
+	uint32_t line_log[16];
+	uint32_t line_log_count;
+#endif /* CONFIG_UART_LINE_CTRL */
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	struct k_sem tx_done_sem;
 	struct k_sem rx_done_sem;
@@ -114,6 +124,145 @@ ZTEST_F(uart_emul_device, test_polling)
 	ret = uart_poll_in(fixture->dev, &byte);
 	zassert_equal(ret, -1, "RX buffer should be empty");
 }
+
+ZTEST_F(uart_emul_device, test_config_get_defaults)
+{
+	struct uart_config cfg;
+
+	Z_TEST_SKIP_IFNDEF(CONFIG_UART_USE_RUNTIME_CONFIGURE);
+
+	/* Poison the configuration so that every field has to be written */
+	memset(&cfg, 0xff, sizeof(cfg));
+
+	/* euart1 only sets current-speed = <0>, the other fields fall back to 8N1 */
+	zassert_ok(uart_config_get(fixture->dev, &cfg));
+	zassert_equal(cfg.baudrate, 0);
+	zassert_equal(cfg.parity, UART_CFG_PARITY_NONE);
+	zassert_equal(cfg.stop_bits, UART_CFG_STOP_BITS_1);
+	zassert_equal(cfg.data_bits, UART_CFG_DATA_BITS_8);
+	zassert_equal(cfg.flow_ctrl, UART_CFG_FLOW_CTRL_NONE);
+}
+
+#ifdef CONFIG_UART_LINE_CTRL
+static void uart_emul_line_ctrl_changed(const struct device *dev, uint32_t ctrl, uint32_t val,
+					void *user_data)
+{
+	struct uart_emul_device_fixture *fixture = user_data;
+
+	fixture->line_ctrl_calls++;
+	fixture->line_ctrl_last = ctrl;
+	fixture->line_ctrl_last_val = val;
+}
+
+ZTEST_F(uart_emul_device, test_line_ctrl)
+{
+	const uint32_t lines[] = {UART_LINE_CTRL_RTS, UART_LINE_CTRL_DTR, UART_LINE_CTRL_DCD,
+				  UART_LINE_CTRL_DSR};
+	uint32_t baudrate;
+	uint32_t val;
+
+	zassert_ok(uart_emul_get_line_ctrl(fixture->dev, UART_LINE_CTRL_BAUD_RATE, &baudrate));
+	uart_emul_callback_line_ctrl_set(fixture->dev, uart_emul_line_ctrl_changed, fixture);
+
+	for (size_t i = 0; i < ARRAY_SIZE(lines); i++) {
+		fixture->line_ctrl_calls = 0;
+
+		zassert_ok(uart_line_ctrl_set(fixture->dev, lines[i], 1));
+		zassert_equal(fixture->line_ctrl_calls, 1);
+		zassert_equal(fixture->line_ctrl_last, lines[i]);
+		zassert_equal(fixture->line_ctrl_last_val, 1);
+		zassert_ok(uart_emul_get_line_ctrl(fixture->dev, lines[i], &val));
+		zassert_equal(val, 1);
+		zassert_ok(uart_line_ctrl_get(fixture->dev, lines[i], &val));
+		zassert_equal(val, 1);
+
+		/* The same value is no change */
+		zassert_ok(uart_line_ctrl_set(fixture->dev, lines[i], 1));
+		zassert_equal(fixture->line_ctrl_calls, 1);
+
+		/* The peer side sets a line without the callback */
+		zassert_ok(uart_emul_set_line_ctrl(fixture->dev, lines[i], 0));
+		zassert_equal(fixture->line_ctrl_calls, 1);
+		zassert_ok(uart_line_ctrl_get(fixture->dev, lines[i], &val));
+		zassert_equal(val, 0);
+	}
+
+	zassert_ok(uart_line_ctrl_set(fixture->dev, UART_LINE_CTRL_BAUD_RATE, 9600));
+	zassert_equal(fixture->line_ctrl_last, UART_LINE_CTRL_BAUD_RATE);
+	zassert_ok(uart_line_ctrl_get(fixture->dev, UART_LINE_CTRL_BAUD_RATE, &val));
+	zassert_equal(val, 9600);
+
+	zassert_equal(uart_line_ctrl_set(fixture->dev, BIT(31), 1), -ENOTSUP);
+	zassert_equal(uart_line_ctrl_get(fixture->dev, BIT(31), &val), -ENOTSUP);
+	zassert_equal(uart_emul_set_line_ctrl(fixture->dev, BIT(31), 1), -ENOTSUP);
+	zassert_equal(uart_emul_get_line_ctrl(fixture->dev, BIT(31), &val), -ENOTSUP);
+
+	uart_emul_callback_line_ctrl_set(fixture->dev, NULL, NULL);
+	zassert_ok(uart_emul_set_line_ctrl(fixture->dev, UART_LINE_CTRL_BAUD_RATE, baudrate));
+}
+
+static void uart_emul_line_ctrl_blocking(const struct device *dev, uint32_t ctrl, uint32_t val,
+					 void *user_data)
+{
+	struct uart_emul_device_fixture *fixture = user_data;
+
+	if (fixture->line_block) {
+		fixture->line_block = false;
+		k_sem_give(&fixture->line_started_sem);
+		k_sem_take(&fixture->line_release_sem, K_FOREVER);
+	}
+
+	fixture->line_log[fixture->line_log_count++] = val;
+}
+
+static void uart_emul_line_ctrl_setter(void *p1, void *p2, void *p3)
+{
+	struct uart_emul_device_fixture *fixture = p1;
+
+	zassert_ok(uart_line_ctrl_set(fixture->dev, UART_LINE_CTRL_DTR, 1));
+}
+
+K_THREAD_STACK_DEFINE(line_setter_stack, 1024);
+
+/* A second setter must not deliver its change while the first callback runs */
+ZTEST_F(uart_emul_device, test_line_ctrl_order)
+{
+	struct k_thread setter;
+
+	fixture->line_block = true;
+	fixture->line_log_count = 0;
+	k_sem_init(&fixture->line_started_sem, 0, 1);
+	k_sem_init(&fixture->line_release_sem, 0, 1);
+	uart_emul_callback_line_ctrl_set(fixture->dev, uart_emul_line_ctrl_blocking, fixture);
+
+	k_thread_create(&setter, line_setter_stack, K_THREAD_STACK_SIZEOF(line_setter_stack),
+			uart_emul_line_ctrl_setter, fixture, NULL, NULL, K_PRIO_PREEMPT(0), 0,
+			K_NO_WAIT);
+	zassert_ok(k_sem_take(&fixture->line_started_sem, K_SECONDS(1)));
+
+	/* DTR 1 is in its callback: DTR 0 is queued and returns without a callback */
+	zassert_ok(uart_line_ctrl_set(fixture->dev, UART_LINE_CTRL_DTR, 0));
+	zassert_equal(fixture->line_log_count, 0);
+
+	/* DTR 0 is queued: 7 more changes fill the queue and the next one is refused */
+	for (uint32_t i = 1; i <= 7; i++) {
+		zassert_ok(uart_line_ctrl_set(fixture->dev, UART_LINE_CTRL_RTS, i % 2));
+	}
+	zassert_equal(uart_line_ctrl_set(fixture->dev, UART_LINE_CTRL_RTS, 0), -ENOBUFS);
+	zassert_equal(fixture->line_log_count, 0);
+
+	k_sem_give(&fixture->line_release_sem);
+	zassert_ok(k_thread_join(&setter, K_SECONDS(1)));
+	zassert_equal(fixture->line_log_count, 9);
+	zassert_equal(fixture->line_log[0], 1);
+	zassert_equal(fixture->line_log[1], 0);
+	for (uint32_t i = 1; i <= 7; i++) {
+		zassert_equal(fixture->line_log[i + 1], i % 2);
+	}
+
+	uart_emul_callback_line_ctrl_set(fixture->dev, NULL, NULL);
+}
+#endif /* CONFIG_UART_LINE_CTRL */
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static void uart_emul_device_isr_handle_tx_ready(struct uart_emul_device_fixture *fixture)

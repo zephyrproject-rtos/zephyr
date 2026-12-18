@@ -3,6 +3,7 @@
 # Copyright (c) 2014-2015 Wind River Systems, Inc.
 # Copyright (c) 2015 Intel Corporation
 # Copyright (c) 2016 Cadence Design Systems, Inc.
+# Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
 # SPDX-License-Identifier: Apache-2.0
 
 # Include these first so that any properties (e.g. defaults) below can be
@@ -21,6 +22,7 @@ osource "$(KCONFIG_BINARY_DIR)/Kconfig.arch"
 config ARC
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN if !ISA_ARCV3 && !HARVARD
 	imply XIP
 	select ARCH_HAS_THREAD_LOCAL_STORAGE
 	select ARCH_SUPPORTS_ROM_START
@@ -34,6 +36,7 @@ config ARC
 config ARM
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN if !ARMV6_M_ARMV8_M_BASELINE
 	select ARCH_SUPPORTS_COREDUMP if CPU_CORTEX_M
 	select ARCH_SUPPORTS_COREDUMP_THREADS if CPU_CORTEX_M
 	select ARCH_SUPPORTS_COREDUMP_STACK_PTR if CPU_CORTEX_M
@@ -46,6 +49,7 @@ config ARM
 	select ARCH_HAS_SEMIHOST
 	select ARCH_HAS_ISR_TABLES_LOCAL_DECLARATION
 	select ARCH_SUPPORTS_ROM_OFFSET
+	select ARCH_HAS_IRQ_OFFLOAD_NESTED
 	select ARCH_HAS_CPU_IDLE_HOOKS if CPU_CORTEX_M
 	select ARCH_HAS_DIRECT_INTERRUPTS
 	help
@@ -54,6 +58,7 @@ config ARM
 config ARM64
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN
 	select 64BIT
 	select ARCH_HAS_FWARGS_HANDLER_HOOK
 	select ARCH_SUPPORTS_COREDUMP
@@ -114,7 +119,9 @@ config SPARC
 config X86
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN
 	select ATOMIC_OPERATIONS_BUILTIN
+	select BARRIER_OPERATIONS_BUILTIN
 	select ARCH_SUPPORTS_COREDUMP
 	select ARCH_SUPPORTS_COREDUMP_PRIV_STACKS
 	select ARCH_SUPPORTS_ROM_START if !X86_64
@@ -136,9 +143,7 @@ config X86
 	select ARCH_HAS_THREAD_PRIV_STACK_SPACE_GET if USERSPACE
 	select ARCH_HAS_IRQ_OFFLOAD_NESTED
 	select ARCH_SUPPORTS_ROM_OFFSET
-	# Only the 32-bit (ia32) interrupt stub emits the ISR entry hook that
-	# closes the idle window; intel64 does not have one yet.
-	select ARCH_HAS_CPU_IDLE_HOOKS if !X86_64
+	select ARCH_HAS_CPU_IDLE_HOOKS
 	# Only the 32-bit (ia32) variant implements the direct interrupt hooks.
 	select ARCH_HAS_DIRECT_INTERRUPTS if !X86_64
 	help
@@ -147,13 +152,14 @@ config X86
 config RISCV
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_LLEXT_ET_DYN
 	select ATOMIC_OPERATIONS_C if (!RISCV_ISA_EXT_A && !ATOMIC_OPERATIONS_ARCH)
 	select ATOMIC_OPERATIONS_BUILTIN if RISCV_ISA_EXT_A
 	select ARCH_SUPPORTS_COREDUMP
 	select ARCH_SUPPORTS_COREDUMP_PRIV_STACKS
 	select ARCH_SUPPORTS_COREDUMP_THREADS if !SMP
 	select ARCH_SUPPORTS_COREDUMP_STACK_PTR
-	select ARCH_SUPPORTS_ROM_START if !SOC_FAMILY_ESPRESSIF_ESP32
+	select ARCH_SUPPORTS_ROM_START if !SOC_FAMILY_ESPRESSIF
 	select ARCH_SUPPORTS_EMPTY_IRQ_SPURIOUS
 	select ARCH_HAS_CODE_DATA_RELOCATION
 	select ARCH_HAS_THREAD_LOCAL_STORAGE
@@ -173,6 +179,8 @@ config RISCV
 	depends on DT_HAS_RISCV_ENABLED
 	select ARCH_HAS_CPU_IDLE_HOOKS
 	select ARCH_HAS_DIRECT_INTERRUPTS
+	select CPU_HAS_MMU if $(dt_compat_all_has_prop,riscv,$(RISCV_MMU_TYPE_PROP)) && \
+		!$(dt_compat_all_has_prop,riscv,$(RISCV_MMU_TYPE_PROP),$(RISCV_MMU_TYPE_NONE))
 	help
 	  RISCV architecture
 
@@ -185,6 +193,7 @@ config XTENSA
 	select ARCH_HAS_TIMING_FUNCTIONS
 	select ARCH_MEM_DOMAIN_DATA if USERSPACE
 	select THREAD_STACK_INFO
+	select ARCH_HAS_EXTRA_EXCEPTION_INFO
 	select ARCH_HAS_THREAD_PRIV_STACK_SPACE_GET if USERSPACE
 	select ARCH_SUPPORTS_COREDUMP_STACK_PTR if !SMP
 	select ARCH_HAS_USERSPACE if XTENSA_MMU || XTENSA_MPU
@@ -192,6 +201,7 @@ config XTENSA
 	select ARCH_HAS_IRQ_OFFLOAD_NESTED
 	select ARCH_HAS_SEMIHOST
 	select ARCH_HAS_CPU_IDLE_HOOKS
+	select BARRIER_OPERATIONS_ARCH
 	help
 	  Xtensa architecture
 
@@ -232,11 +242,37 @@ config ARCH_POSIX
 config HEXAGON
 	bool
 	select ARCH_IS_SET
+	select ARCH_HAS_IRQ_PENDING_OPS
 	select ATOMIC_OPERATIONS_BUILTIN
-	select ARCH_HAS_CUSTOM_BUSY_WAIT
+	select BARRIER_OPERATIONS_BUILTIN
+	select ARCH_HAS_CPU_IDLE_HOOKS
+	select ARCH_SUPPORTS_EMPTY_IRQ_SPURIOUS
 	select ARCH_HAS_THREAD_LOCAL_STORAGE
+	select ARCH_HAS_EXTRA_EXCEPTION_INFO
+	select ARCH_HAS_STACK_PROTECTION
+	select ARCH_HAS_IRQ_GET_ACTIVE
+	select ARCH_HAS_TIMING_FUNCTIONS
+	select CPU_HAS_DCACHE
+	select CPU_HAS_ICACHE
+	select ARCH_HAS_LLEXT_VENEERS
+	select ARCH_HAS_USERSPACE if HEXAGON_MMU && !SMP
+	select ARCH_MEM_DOMAIN_DATA if USERSPACE
+	select ARCH_HAS_EXECUTABLE_PAGE_BIT if HEXAGON_MMU
+	select ARCH_MEM_DOMAIN_SUPPORTS_DEINIT if USERSPACE
+	select ARCH_MEM_DOMAIN_SUPPORTS_ISOLATED_STACKS if USERSPACE
+	select ARCH_HAS_DIRECT_INTERRUPTS
+	select ARCH_MEM_DOMAIN_SYNCHRONOUS_API if USERSPACE
+	select ARCH_HAS_THREAD_PRIV_STACK_SPACE_GET if USERSPACE
+	select MEM_DOMAIN_HAS_THREAD_LIST if USERSPACE
+	select THREAD_LOCAL_STORAGE if USERSPACE
+	select CPU_HAS_MMU
+	select BARRIER_OPERATIONS_ARCH
 	select USE_SWITCH
 	select USE_SWITCH_SUPPORTED
+	select ARCH_HAS_CUSTOM_CURRENT_IMPL if SMP
+	select ARCH_HAS_DIRECTED_IPIS
+	select ARCH_HAS_IRQ_OFFLOAD_NESTED if SMP
+	select SCHED_IPI_SUPPORTED if SMP
 	help
 	  Qualcomm Hexagon DSP architecture
 
@@ -295,7 +331,6 @@ config SRAM_DEPRECATED_KCONFIG_SET
 	bool
 	default y if SRAM_SIZE != $(dt_chosen_reg_size_int,$(DT_CHOSEN_Z_SRAM),0,K)
 	default y if SRAM_BASE_ADDRESS != $(dt_chosen_reg_addr_hex,$(DT_CHOSEN_Z_SRAM))
-	default n
 	select DEPRECATED
 	help
 	  Indicates that either `CONFIG_SRAM_SIZE` or `CONFIG_SRAM_BASE_ADDRESS` have been
@@ -613,11 +648,16 @@ config ISR_TABLES_LOCAL_DECLARATION
 
 config DYNAMIC_INTERRUPTS
 	bool "Installation of IRQs at runtime"
+	depends on !GEN_SW_ISR_TABLE_SWITCH
 	select SRAM_SW_ISR_TABLE
 	help
 	  Enable installation of interrupts at runtime, which will move some
 	  interrupt-related data structures to RAM instead of ROM, and
 	  on some architectures increase code size.
+
+	  This requires a software ISR table that can be written to, so it is
+	  unavailable with CONFIG_GEN_SW_ISR_TABLE_SWITCH, where the table is
+	  a generated switch statement instead of an array.
 
 config SHARED_INTERRUPTS
 	bool "Set this to enable support for shared interrupts [EXPERIMENTAL]"
@@ -869,6 +909,12 @@ config ARCH_HAS_BIT_REV
 	  sys_bit_rev*() helpers when the toolchain does not offer a
 	  __builtin_bitreverse*() equivalent.
 
+config ARCH_HAS_LLEXT_ET_DYN
+	bool
+	help
+	  This hidden option is selected by the target architecture if it supports
+	  loading LLEXT shared libraries as one contiguous ELF ET_DYN image.
+
 config ARCH_HAS_SINGLE_THREAD_SUPPORT
 	bool
 
@@ -888,6 +934,9 @@ config ARCH_HAS_EXECUTABLE_PAGE_BIT
 	bool
 
 config ARCH_HAS_NOCACHE_MEMORY_SUPPORT
+	bool
+
+config ARCH_HAS_NOCACHE_MEM_PARTITION_SUPPORT
 	bool
 
 config ARCH_HAS_RAMFUNC_SUPPORT
@@ -940,6 +989,13 @@ config ARCH_HAS_SEMIHOST
 	  This option is selected by architectures that provide a semihosting
 	  implementation (arch/*/core/semihost.c). It is a prerequisite for
 	  CONFIG_SEMIHOST.
+
+config ARCH_HAS_LLEXT_VENEERS
+	bool
+	help
+	  This option is selected by architectures whose arch_elf_relocate()
+	  can redirect out-of-range branches through veneer stubs. It is a
+	  prerequisite for CONFIG_LLEXT_VENEERS.
 
 config ARCH_HAS_ISR_TABLES_LOCAL_DECLARATION
 	bool
@@ -1082,9 +1138,19 @@ config ARCH_HAS_PMU
 	bool
 	help
 	  When set, the CPU or SoC is expected to provide hardware performance
-	  counters usable by the Zephyr PMU API (<zephyr/arch/pmu.h>). For AArch64,
+	  counters usable by the Zephyr PMU API (<zephyr/arch/perf_counter.h>). For AArch64,
 	  Cortex-A profiles select this option; enable CONFIG_ARM64_PMUV3 to build
 	  the ARMv8-A PMUv3 driver backend.
+
+config PMU_MAX_COUNTERS
+	int "Maximum number of PMU event counters"
+	depends on ARCH_HAS_PMU
+	default 8
+	range 1 32
+	help
+	  Upper bound on the number of logical event counters the PMU API
+	  can describe, used to size per-counter configuration arrays. A
+	  backend may implement fewer hardware counters.
 
 #
 # Hidden CPU family configs
@@ -1327,7 +1393,7 @@ config FPU
 	  point operations, the "FPU register sharing" option must be enabled to
 	  preserve the floating point registers across context switches. This is
 	  done automatically if the platform enables an architecture-specific option
-	  enabling the compiler to generate FP instructions for general puprose
+	  enabling the compiler to generate FP instructions for general purpose
 	  integer work.
 
 	  Note that this option cannot be selected for the platforms that do not
@@ -1378,17 +1444,6 @@ config CACHE_HAS_MIRRORED_MEMORY_REGIONS
 	  addressed when accessing one would go through cache, but accessing
 	  the other would go to memory directly. A pointer can be cheaply
 	  converted to cached or uncached access.
-
-	  This applies to intra-CPU multiprocessing incoherence and makes only
-	  sense when MP_MAX_NUM_CPUS > 1.
-
-config CACHE_DOUBLEMAP
-	bool "Cache double-mapping support [DEPRECATED]"
-	select CACHE_HAS_MIRRORED_MEMORY_REGIONS
-	select DEPRECATED
-	help
-	  Double-mapping behavior where a pointer can be cheaply converted to
-	  point to the same cached/uncached memory at different locations.
 
 	  This applies to intra-CPU multiprocessing incoherence and makes only
 	  sense when MP_MAX_NUM_CPUS > 1.

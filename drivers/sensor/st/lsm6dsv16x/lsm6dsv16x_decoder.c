@@ -213,15 +213,15 @@ static int lsm6dsv16x_decoder_get_frame_count(const uint8_t *buffer,
 	const struct lsm6dsv16x_fifo_data *edata = (const struct lsm6dsv16x_fifo_data *)buffer;
 	const uint8_t *buffer_end;
 	uint8_t fifo_tag;
-	uint8_t tot_accel_fifo_words = 0, tot_gyro_fifo_words = 0;
-	uint8_t tot_sflp_gbias = 0, tot_sflp_gravity = 0, tot_sflp_game_rotation = 0;
+	uint16_t tot_accel_fifo_words = 0, tot_gyro_fifo_words = 0;
+	uint16_t tot_sflp_gbias = 0, tot_sflp_gravity = 0, tot_sflp_game_rotation = 0;
 #if defined(CONFIG_LSM6DSV16X_SENSORHUB)
-	uint8_t tot_magn_fifo_words = 0;
-	uint8_t tot_baro_fifo_words = 0;
+	uint16_t tot_magn_fifo_words = 0;
+	uint16_t tot_baro_fifo_words = 0;
 #endif /* CONFIG_LSM6DSV16X_SENSORHUB */
 
 #if defined(CONFIG_LSM6DSV16X_ENABLE_TEMP)
-	uint8_t tot_temp_fifo_words = 0;
+	uint16_t tot_temp_fifo_words = 0;
 #endif
 
 	buffer += sizeof(struct lsm6dsv16x_fifo_data);

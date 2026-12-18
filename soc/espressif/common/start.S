@@ -17,6 +17,7 @@
 #include <soc/soc_caps.h>
 
 #define CSR_MTVT 0x307
+#define MTVEC_MODE_CLIC 3
 
 GTEXT(start_riscv)
 GTEXT(_vector_table)
@@ -63,12 +64,30 @@ aa_loop:
 #endif /* CONFIG_INIT_STACKS */
 
 	la t0, _vector_table
+#if SOC_INT_CLIC_SUPPORTED
+	ori t0, t0, MTVEC_MODE_CLIC
+#endif
 	csrw mtvec, t0
 
 #if SOC_INT_CLIC_SUPPORTED
 	la t0, _mtvt_table
 	csrw CSR_MTVT, t0
 #endif
+
+#ifdef CONFIG_THREAD_LOCAL_STORAGE
+	/* Reserve a zeroed boot TLS area on the stack and point tp at it. */
+	call z_tls_data_size_asm
+	sub sp, sp, a0
+	mv tp, sp
+	mv t0, sp
+	add t1, sp, a0
+1:
+	bgeu t0, t1, 2f
+	sw zero, 0(t0)
+	addi t0, t0, 4
+	j 1b
+2:
+#endif /* CONFIG_THREAD_LOCAL_STORAGE */
 
 	tail start_riscv
 

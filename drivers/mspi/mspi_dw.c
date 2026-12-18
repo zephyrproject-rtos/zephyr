@@ -41,6 +41,7 @@ struct xip_ctrl {
 #endif
 
 struct mspi_dw_data {
+	DEVICE_MMIO_RAM;
 	const struct mspi_dev_id *dev_id;
 	uint32_t packets_done;
 	uint8_t *buf_pos;
@@ -122,6 +123,8 @@ struct mspi_dw_config {
 	uint8_t tx_fifo_threshold;
 	uint8_t rx_fifo_threshold;
 	uint8_t rx_sample_dly;
+	/* RX FIFO depth when the core has no clock stretching, 0 otherwise. */
+	uint16_t rx_fifo_depth_no_stretch;
 #ifdef CONFIG_MSPI_DMA
 	uint8_t dma_tx_data_level;
 	uint8_t dma_rx_data_level;
@@ -289,7 +292,7 @@ static void tx_data(const struct device *dev)
 	 */
 	uint32_t room = 1;
 	uint8_t bytes_per_frame_exp = dev_data->bytes_per_frame_exp;
-	uint8_t tx_fifo_depth = dev_config->tx_fifo_depth_minus_1 + 1;
+	uint32_t tx_fifo_depth = dev_config->tx_fifo_depth_minus_1 + 1;
 	uint32_t data;
 
 	do {
@@ -330,9 +333,9 @@ static bool tx_dummy_bytes(const struct device *dev, bool *repeat)
 {
 	struct mspi_dw_data *dev_data = dev->data;
 	const struct mspi_dw_config *dev_config = dev->config;
-	uint8_t fifo_room = dev_config->max_queued_dummy_bytes
-			  - FIELD_GET(TXFLR_TXTFL_MASK, read_txflr(dev));
-	uint8_t rx_fifo_items = FIELD_GET(RXFLR_RXTFL_MASK, read_rxflr(dev));
+	uint32_t fifo_room = dev_config->max_queued_dummy_bytes
+			   - FIELD_GET(TXFLR_TXTFL_MASK, read_txflr(dev));
+	uint32_t rx_fifo_items = FIELD_GET(RXFLR_RXTFL_MASK, read_rxflr(dev));
 	uint32_t dummy_bytes = dev_data->dummy_bytes;
 	const uint8_t dummy_val = 0;
 
@@ -998,8 +1001,10 @@ static int _api_dev_config(const struct device *dev,
 
 	/* Always use Motorola SPI frame format. */
 	dev_data->ctrlr0 |= FIELD_PREP(CTRLR0_FRF_MASK, CTRLR0_FRF_SPI);
-	/* Enable clock stretching. */
-	dev_data->spi_ctrlr0 |= SPI_CTRLR0_CLK_STRETCH_EN_BIT;
+	/* Enable clock stretching if the core has it. */
+	if (dev_config->rx_fifo_depth_no_stretch == 0) {
+		dev_data->spi_ctrlr0 |= SPI_CTRLR0_CLK_STRETCH_EN_BIT;
+	}
 
 	/* Precompute max clock cycles per CE assertion from tCEM budget. */
 	if (dev_data->time_to_break && dev_data->baudr) {
@@ -1475,10 +1480,37 @@ static int start_next_packet(const struct device *dev)
  * For async transfers, mem_boundary splitting is not supported and is
  * rejected before reaching this function.
  */
+/*
+ * Without clock stretching, the core keeps clocking in RX data even when the RX
+ * FIFO is full. Limit an RX chunk to what fits in the FIFO with the frame size
+ * that start_next_packet() selects for the chunk length.
+ */
+static size_t rx_fifo_chunk(size_t chunk, uint32_t fifo_depth)
+{
+	if (chunk > 4U * fifo_depth) {
+		return 4U * fifo_depth;
+	}
+
+	if ((chunk % 4U) == 0U) {
+		return chunk;
+	}
+
+	if ((chunk % 2U) == 0U) {
+		return MIN(chunk, 2U * fifo_depth);
+	}
+
+	return MIN(chunk, fifo_depth);
+}
+
 static int run_one_packet(const struct device *dev, const struct mspi_xfer_packet *src)
 {
+	const struct mspi_dw_config *dev_config = dev->config;
 	struct mspi_dw_data *dev_data = dev->data;
 	const uint32_t boundary = dev_data->mem_boundary;
+	/* In Standard SPI mode, RX is paced by the dummy bytes the driver sends. */
+	const uint32_t rx_fifo_depth = (src->dir == MSPI_RX && !dev_data->standard_spi)
+				     ? dev_config->rx_fifo_depth_no_stretch
+				     : 0U;
 	uint32_t max_data_bytes = 0;
 	size_t done = 0;
 	int rc;
@@ -1562,8 +1594,10 @@ static int run_one_packet(const struct device *dev, const struct mspi_xfer_packe
 		((src->address & (boundary - 1)) + src->num_bytes) > boundary;
 	bool exceeds_ce_limit = max_data_bytes &&
 		(src->num_bytes > max_data_bytes);
+	bool exceeds_rx_fifo = (rx_fifo_depth != 0U) &&
+		(rx_fifo_chunk(src->num_bytes, rx_fifo_depth) < src->num_bytes);
 
-	if (!crosses_boundary && !exceeds_ce_limit) {
+	if (!crosses_boundary && !exceeds_ce_limit && !exceeds_rx_fifo) {
 		dev_data->sub_pkt = *src;
 		return start_next_packet(dev);
 	}
@@ -1581,6 +1615,10 @@ static int run_one_packet(const struct device *dev, const struct mspi_xfer_packe
 
 		if (max_data_bytes) {
 			chunk = MIN(chunk, (size_t)max_data_bytes);
+		}
+
+		if (rx_fifo_depth != 0U) {
+			chunk = rx_fifo_chunk(chunk, rx_fifo_depth);
 		}
 
 		dev_data->sub_pkt = (struct mspi_xfer_packet){
@@ -1657,6 +1695,7 @@ static int finalize_packet(const struct device *dev, int rc)
 static int _api_transceive(const struct device *dev,
 			   const struct mspi_xfer *req)
 {
+	const struct mspi_dw_config *dev_config = dev->config;
 	struct mspi_dw_data *dev_data = dev->data;
 	int rc;
 
@@ -1700,6 +1739,20 @@ static int _api_transceive(const struct device *dev,
 	 * are started by ISR.
 	 */
 	if (req->async) {
+		if (dev_config->rx_fifo_depth_no_stretch != 0U && !dev_data->standard_spi) {
+			for (uint32_t i = 0; i < req->num_packet; i++) {
+				const struct mspi_xfer_packet *packet = &req->packets[i];
+
+				if (packet->dir == MSPI_RX &&
+				    rx_fifo_chunk(packet->num_bytes,
+						  dev_config->rx_fifo_depth_no_stretch) <
+				    packet->num_bytes) {
+					LOG_ERR("Async RX packet exceeds the RX FIFO");
+					return -ENOTSUP;
+				}
+			}
+		}
+
 		dev_data->packets_done = 0;
 		dev_data->sub_pkt = req->packets[0];
 		return start_next_packet(dev);
@@ -1727,6 +1780,11 @@ static int api_transceive(const struct device *dev,
 	if (dev_id != dev_data->dev_id) {
 		LOG_ERR("Controller is not configured for this device");
 		return -EINVAL;
+	}
+
+	if (req->xfer_mode == MSPI_MEMMAP) {
+		LOG_DBG("Memory mapped transfers are not supported");
+		return -ENOTSUP;
 	}
 
 	if (req->async) {
@@ -2022,6 +2080,11 @@ static int dev_pm_action_cb(const struct device *dev,
 #endif
 		vendor_specific_resume(dev);
 
+		/* Make sure controller is disabled. Not done in dev_init() as the
+		 * core registers may be inaccessible until vendor_specific_resume().
+		 */
+		write_ssienr(dev, 0);
+
 		dev_data->suspended = false;
 
 		return 0;
@@ -2032,17 +2095,9 @@ static int dev_pm_action_cb(const struct device *dev,
 		bool xip_enabled = COND_CODE_1(CONFIG_MSPI_MEMMAP,
 					       (dev_data->xip_enabled != 0),
 					       (false));
+		int rc = 0;
 
-#if defined(CONFIG_PINCTRL)
-		const struct mspi_dw_config *dev_config = dev->config;
-		int rc = pinctrl_apply_state(dev_config->pcfg,
-					     PINCTRL_STATE_SLEEP);
 
-		if (rc < 0) {
-			LOG_ERR("Cannot apply sleep pins state (%d)", rc);
-			return rc;
-		}
-#endif
 #if defined(CONFIG_MULTITHREADING)
 		if (xip_enabled ||
 		    k_sem_take(&dev_data->ctx_lock, K_NO_WAIT) != 0) {
@@ -2053,15 +2108,25 @@ static int dev_pm_action_cb(const struct device *dev,
 			return -EBUSY;
 		}
 
-		dev_data->suspended = true;
+#if defined(CONFIG_PINCTRL)
+		const struct mspi_dw_config *dev_config = dev->config;
 
-		vendor_specific_suspend(dev);
+		rc = pinctrl_apply_state(dev_config->pcfg, PINCTRL_STATE_SLEEP);
+		if (rc < 0) {
+			LOG_ERR("Cannot apply sleep pins state (%d)", rc);
+		}
+#endif
+		if (rc >= 0) {
+			dev_data->suspended = true;
+
+			vendor_specific_suspend(dev);
+		}
 
 #if defined(CONFIG_MULTITHREADING)
 		k_sem_give(&dev_data->ctx_lock);
 #endif
 
-		return 0;
+		return rc;
 	}
 
 	return -ENOTSUP;
@@ -2124,15 +2189,7 @@ static int dev_init(const struct device *dev)
 	}
 #endif
 
-	rc = pm_device_driver_init(dev, dev_pm_action_cb);
-	if (rc < 0) {
-		return rc;
-	}
-
-	/* Make sure controller is disabled. */
-	write_ssienr(dev, 0);
-
-	return 0;
+	return pm_device_driver_init(dev, dev_pm_action_cb);
 }
 
 static DEVICE_API(mspi, drv_api) = {
@@ -2192,7 +2249,10 @@ static DEVICE_API(mspi, drv_api) = {
 	.rx_fifo_threshold =						\
 		DT_INST_PROP_OR(inst, rx_fifo_threshold,		\
 				1 * RX_FIFO_DEPTH(inst) / 8 - 1),	\
-	.rx_sample_dly = DT_INST_PROP_OR(inst, rx_sample_delay_initial, 0)
+	.rx_sample_dly = DT_INST_PROP_OR(inst, rx_sample_delay_initial, 0), \
+	.rx_fifo_depth_no_stretch =					\
+		COND_CODE_1(DT_INST_PROP(inst, no_clock_stretching),	\
+			    (RX_FIFO_DEPTH(inst)), (0))
 
 #define MSPI_DW_DMA_DATA_LEVELS(inst)					\
 	.dma_tx_data_level =						\

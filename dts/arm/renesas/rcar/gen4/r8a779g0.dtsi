@@ -19,13 +19,6 @@
 			      <0xe6068000 0x1d8>, <0xe6078000 0x0e8>;
 		};
 
-		/* Using domain 0 */
-		cpg: clock-controller@e6150000 {
-			compatible = "renesas,r8a779g0-cpg-mssr";
-			reg = <0xe6150000 0x2e78>;
-			#clock-cells = <2>;
-		};
-
 		gpio0: gpio@e6050000 {
 			compatible = "renesas,rcar-gpio";
 			reg = <0xe6050000 0x1d8>;
@@ -46,6 +39,13 @@
 			status = "disabled";
 		};
 
+		/* Using domain 0 */
+		cpg: clock-controller@e6150000 {
+			compatible = "renesas,r8a779g0-cpg-mssr";
+			reg = <0xe6150000 0x2e78>;
+			#clock-cells = <2>;
+		};
+
 		hscif0: serial@e6540000 {
 			compatible = "renesas,rcar-hscif";
 			reg = <0xe6540000 0x64>;
@@ -62,6 +62,42 @@
 			clocks = <&cpg CPG_MOD 515>, <&cpg CPG_CORE R8A779G0_CLK_SASYNCPERD1>;
 			current-speed = <921600>;
 			status = "disabled";
+		};
+
+		can0_global: can0-global@e6660000 {
+			clocks = <&cpg CPG_MOD 328>, <&cpg CPG_CORE R8A779G0_CLK_CANFD>;
+
+			can0: can0 {
+				channel = <0>;
+			};
+
+			can1: can1 {
+				channel = <1>;
+			};
+
+			can2: can2 {
+				channel = <2>;
+			};
+
+			can3: can3 {
+				channel = <3>;
+			};
+
+			can4: can4 {
+				channel = <4>;
+			};
+
+			can5: can5 {
+				channel = <5>;
+			};
+
+			can6: can6 {
+				channel = <6>;
+			};
+
+			can7: can7 {
+				channel = <7>;
+			};
 		};
 	};
 

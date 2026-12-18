@@ -13,7 +13,9 @@ tests:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20a/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
+      - nrf54lv10dk/nrf54lv10a/cpuapp
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     integration_platforms:
       - nrf5340bsim/nrf5340/cpuapp
     harness: console
@@ -82,10 +84,13 @@ tests:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20a/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
+      - nrf54lv10dk/nrf54lv10a/cpuapp
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     integration_platforms:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     extra_args: mbox_SNIPPET=nordic-flpr
     sysbuild: true
     harness: console
@@ -101,7 +106,9 @@ tests:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20a/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
+      - nrf54lv10dk/nrf54lv10a/cpuapp
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     integration_platforms:
       - nrf54l15dk/nrf54l15/cpuapp
     extra_args:
@@ -122,7 +129,9 @@ tests:
       - nrf54l15dk/nrf54l15/cpuapp
       - nrf54lm20dk/nrf54lm20a/cpuapp
       - nrf54lm20dk/nrf54lm20b/cpuapp
+      - nrf54lv10dk/nrf54lv10a/cpuapp
       - nrf7120dk/nrf7120/cpuapp
+      - nrf7120dk/nrf7120e/cpuapp
     integration_platforms:
       - nrf54l15dk/nrf54l15/cpuapp
     extra_args:
@@ -136,3 +145,42 @@ tests:
       regex:
         - "Ping \\(on channel 21\\)"
         - "Pong \\(on channel 20\\)"
+
+  sample.drivers.mbox.imxrt118x.flash:
+    platform_allow:
+      - frdm_imxrt1186/mimxrt1186/cm33
+      - mimxrt1180_evk/mimxrt1189/cm33
+    integration_platforms:
+      - frdm_imxrt1186/mimxrt1186/cm33
+      - mimxrt1180_evk/mimxrt1189/cm33
+    extra_args:
+      - remote_EXTRA_DTC_OVERLAY_FILE=cm7_flash_boot.overlay
+      - CONFIG_CM7_BOOT_FROM_FLASH=y
+      - remote_CONFIG_CM7_BOOT_FROM_FLASH=y
+    sysbuild: true
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: false
+      regex:
+        - "Ping \\(on channel 1\\)"
+        - "Pong \\(on channel 0\\)"
+
+  sample.drivers.mbox.imxrt118x.hyperram:
+    platform_allow:
+      - frdm_imxrt1186/mimxrt1186/cm33
+      - mimxrt1180_evk/mimxrt1189/cm33
+    integration_platforms:
+      - frdm_imxrt1186/mimxrt1186/cm33
+      - mimxrt1180_evk/mimxrt1189/cm33
+    extra_args:
+      - remote_EXTRA_DTC_OVERLAY_FILE=cm7_code_hyperram.overlay
+      - EXTRA_DTC_OVERLAY_FILE=cm33_sram_dtcm.overlay
+    sysbuild: true
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: false
+      regex:
+        - "Ping \\(on channel 1\\)"
+        - "Pong \\(on channel 0\\)"

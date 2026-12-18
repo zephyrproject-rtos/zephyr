@@ -105,7 +105,7 @@ static int power_domain_add_or_remove(const struct device *dev,
 				      const struct device *domain,
 				      bool add)
 {
-#if defined(CONFIG_DEVICE_DEPS_DYNAMIC)
+#if defined(CONFIG_DEVICE_DEPS_DYNAMIC) && defined(CONFIG_PM_DEVICE_POWER_DOMAIN)
 	device_handle_t *rv = domain->deps;
 	device_handle_t dev_handle = -1;
 	size_t i = 0, region = 0;
@@ -182,7 +182,7 @@ static int power_domain_add_or_remove(const struct device *dev,
 	ARG_UNUSED(add);
 
 	return -ENOSYS;
-#endif
+#endif /* CONFIG_DEVICE_DEPS_DYNAMIC && CONFIG_PM_DEVICE_POWER_DOMAIN */
 }
 
 int pm_device_power_domain_remove(const struct device *dev,

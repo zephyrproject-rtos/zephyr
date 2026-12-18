@@ -140,9 +140,9 @@ struct llext {
 
 	/**
 	 * Table of all global symbols in the extension; used internally as
-	 * part of the linking process. E.g. if the extension is built out of
-	 * several files, if any symbols are referenced between files, this
-	 * table will be used to link them.
+	 * part of the linking process on Xtensa, and as the source of the
+	 * export table with @kconfig{CONFIG_LLEXT_IMPORT_ALL_GLOBALS}. It is
+	 * only built when needed and only kept after loading in debug builds.
 	 */
 	struct llext_symtable sym_tab;
 
@@ -164,6 +164,12 @@ struct llext {
 	elf_shdr_t *sect_hdrs;
 	bool sect_hdrs_on_heap;
 	bool mmu_permissions_set;
+
+	/* Heap block holding all program regions of an ET_DYN image */
+	uintptr_t dyn_base;
+	/* Link VMA at dyn_base */
+	uintptr_t dyn_link_vma;
+	size_t dyn_span;
 	/** @endcond */
 };
 

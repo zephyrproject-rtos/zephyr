@@ -72,11 +72,10 @@ Programming and Debugging
 *************************
 
 The XIAO MG24 contains an SAMD11 with CMSIS-DAP, allowing flashing, debugging, logging, etc. over
-the USB port. Doing so requires a version of OpenOCD that includes support for the flash on the MG24
-MCU. Until those changes are included in stock OpenOCD, the version bundled with Arduino can be
-used, or can be installed from the `OpenOCD Arduino Fork`_. When flashing, debugging, etc. you may
-need to include ``--openocd=/usr/local/bin/openocd
---openocd-search=/usr/local/share/openocd/scripts/`` options to the command.
+the USB port.
+
+Zephyr SDK 1.0.0 and later ship an OpenOCD that supports the MG24 MCU, so the standard ``west``
+commands, like ``west flash`` and ``west debug`` work without extra options.
 
 PyOCD can also be used by passing ``-r pyocd`` to the flashing and debugging commands. Add support
 for the XIAO MG24 by installing the CMSIS Device Family Pack if not already installed.
@@ -124,6 +123,3 @@ Reset the board and you should see the following message in the terminal:
 
 .. _EFR32xG24 Reference Manual:
    https://www.silabs.com/documents/public/reference-manuals/brd4187c-rm.pdf
-
-.. _OpenOCD Arduino Fork:
-   https://github.com/facchinm/OpenOCD/tree/arduino-0.12.0-rtx5

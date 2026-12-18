@@ -21,13 +21,15 @@ struct phy_mii_fixed_dev_config {
 	enum phy_link_speed fixed_speed;
 #if ANY_RESET_GPIO
 	const struct gpio_dt_spec reset_gpio;
-	uint32_t reset_assert_duration_us;
-	uint32_t reset_deassertion_timeout_ms;
+	uint32_t reset_assert_us;
+	uint32_t reset_deassert_us;
 #endif /* ANY_RESET_GPIO */
 };
 
 static int phy_mii_fixed_get_link_state(const struct device *dev, struct phy_link_state *state)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct phy_mii_fixed_dev_config *const cfg = dev->config;
 
 	state->speed = cfg->fixed_speed;
@@ -38,6 +40,8 @@ static int phy_mii_fixed_get_link_state(const struct device *dev, struct phy_lin
 
 static int phy_mii_fixed_link_cb_set(const struct device *dev, phy_callback_t cb, void *user_data)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct phy_mii_fixed_dev_config *const cfg = dev->config;
 	struct phy_link_state state;
 
@@ -56,6 +60,8 @@ static int phy_mii_fixed_link_cb_set(const struct device *dev, phy_callback_t cb
 #if ANY_RESET_GPIO
 static int phy_mii_fixed_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct phy_mii_fixed_dev_config *const cfg = dev->config;
 	int ret;
 
@@ -68,7 +74,7 @@ static int phy_mii_fixed_init(const struct device *dev)
 		}
 
 		/* assertion time */
-		k_busy_wait(cfg->reset_assert_duration_us);
+		k_busy_wait(cfg->reset_assert_us);
 
 		ret = gpio_pin_set_dt(&cfg->reset_gpio, 0);
 		if (ret < 0) {
@@ -76,7 +82,7 @@ static int phy_mii_fixed_init(const struct device *dev)
 			return ret;
 		}
 
-		k_msleep(cfg->reset_deassertion_timeout_ms);
+		k_usleep(cfg->reset_deassert_us);
 	}
 
 	return 0;
@@ -91,14 +97,14 @@ static DEVICE_API(ethphy, phy_mii_fixed_driver_api) = {
 #if ANY_RESET_GPIO
 #define RESET_GPIO(n)                                                                              \
 	.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(n, reset_gpios, {0}),                               \
-	.reset_assert_duration_us = DT_INST_PROP_OR(n, reset_assert_duration_us, 0),               \
-	.reset_deassertion_timeout_ms = DT_INST_PROP_OR(n, reset_deassertion_timeout_ms, 0),
+	.reset_assert_us = DT_INST_PROP_OR(n, reset_assert_us, 0),                                 \
+	.reset_deassert_us = DT_INST_PROP_OR(n, reset_deassert_us, 0),
 #else
 #define RESET_GPIO(n)
 #endif /* ANY_RESET_GPIO */
 
 #define PHY_MII_FIXED_INIT(n)                                                                      \
-	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, reset_gpios), (&phy_mii_fixed_init), (NULL))
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(n, reset_gpios), (phy_mii_fixed_init), (NULL))
 
 #define PHY_MII_FIXED_DEVICE(n)                                                                    \
 	BUILD_ASSERT((DT_INST_PROP_LEN(n, default_speeds) == 1) &&                                 \

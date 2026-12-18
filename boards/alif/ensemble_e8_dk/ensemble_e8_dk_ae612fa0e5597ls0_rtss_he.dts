@@ -15,6 +15,7 @@
 	compatible = "alif,ensemble-e8-dk-ae612fa0e5597ls0-rtss-he";
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,sram = &dtcm;
 		zephyr,console = &uart2;
@@ -23,7 +24,7 @@
 };
 
 &uart2 {
-	status = "okay";
 	pinctrl-0 = <&uart2_default>;
 	pinctrl-names = "default";
+	status = "okay";
 };

@@ -18,6 +18,22 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(clock_control);
 
+#if DT_HAS_COMPAT_STATUS_OKAY(nxp_mcux_i2s)
+/*
+ * The SAI cases select the clock root with the SAI instance
+ * (kCLOCK_Root_Sai1 + instance). Stop the build if the HAL does not
+ * define the SAI roots in sequence.
+ */
+BUILD_ASSERT(kCLOCK_Root_Sai2 == kCLOCK_Root_Sai1 + 1,
+	     "SAI clock roots are not consecutive in the HAL");
+BUILD_ASSERT(kCLOCK_Root_Sai3 == kCLOCK_Root_Sai1 + 2,
+	     "SAI clock roots are not consecutive in the HAL");
+#if defined(CONFIG_SOC_SERIES_IMXRT11XX) || defined(CONFIG_SOC_SERIES_IMXRT118X)
+BUILD_ASSERT(kCLOCK_Root_Sai4 == kCLOCK_Root_Sai1 + 3,
+	     "SAI clock roots are not consecutive in the HAL");
+#endif
+#endif
+
 #if defined(CONFIG_SOC_SERIES_IMXRT11XX)
 /*
  * The RT11xx MCUX clock table maps MIC root mux slot 6 to Audio PLL output.
@@ -69,23 +85,30 @@ static int mcux_ccm_on(const struct device *dev, clock_control_subsys_t sub_syst
 	peripheral = (clock_name & IMX_CCM_PERIPHERAL_MASK);
 	instance = (clock_name & IMX_CCM_INSTANCE_MASK);
 	switch (peripheral) {
-#ifdef CONFIG_ETH_NXP_ENET
-
+#if defined(CONFIG_ETH_NXP_ENET) || defined(CONFIG_ETH_NXP_DWC_ETHER_QOS)
 #if defined(CONFIG_SOC_MIMX9352) || defined(CONFIG_SOC_MIMX9131)
 #define ENET1G_CLOCK kCLOCK_Enet1
 #else
 #define ENET_CLOCK   kCLOCK_Enet
 #define ENET1G_CLOCK kCLOCK_Enet_1g
 #endif
-#ifdef ENET_CLOCK
 	case IMX_CCM_ENET_CLK:
+#ifdef ENET_CLOCK
 		if (clock_name == IMX_CCM_ENET_CLK) {
 			CLOCK_EnableClock(ENET_CLOCK);
 		} else if (clock_name == IMX_CCM_ENET1G_CLK) {
 			CLOCK_EnableClock(ENET1G_CLOCK);
 		}
-		return 0;
 #endif
+#if defined(CONFIG_ETH_NXP_DWC_ETHER_QOS)
+		/* The timestamp clock shares LPCG114 with the MAC. */
+		if (clock_name == IMX_CCM_ENET_QOS_CLK ||
+		    clock_name == IMX_CCM_ENET_QOS_PTP_CLK) {
+			CLOCK_EnableClock(kCLOCK_Enet_Qos);
+		}
+#endif
+
+		return 0;
 #endif
 #ifdef CONFIG_I2S_MCUX_SAI
 #if defined(CONFIG_SOC_MIMX9352) || defined(CONFIG_SOC_MIMX9131) || defined(CONFIG_SOC_MIMX9111)
@@ -242,25 +265,19 @@ static int mcux_ccm_get_subsys_rate(const struct device *dev, clock_control_subs
 		break;
 #endif
 
-#ifdef CONFIG_I2S_MCUX_SAI
-#if (defined(CONFIG_SOC_MIMX9352) || defined(CONFIG_SOC_MIMX9131) || defined(CONFIG_SOC_MIMX9111))
+#if DT_HAS_COMPAT_STATUS_OKAY(nxp_mcux_i2s)
+	/*
+	 * Audio codec drivers read the SAI clock root rate (MCLK), also when
+	 * the I2S driver is not built. Thus an enabled SAI node is sufficient
+	 * for this case.
+	 *
+	 * The switch compares only the peripheral part of the clock name, so
+	 * IMX_CCM_SAI1_CLK to IMX_CCM_SAI4_CLK all come here. The instance
+	 * selects the root: the SAI roots are consecutive in the HAL.
+	 */
 	case IMX_CCM_SAI1_CLK:
 		clock_root = kCLOCK_Root_Sai1 + instance;
 		break;
-#else
-	case IMX_CCM_SAI1_CLK:
-		clock_root = kCLOCK_Root_Sai1;
-		break;
-	case IMX_CCM_SAI2_CLK:
-		clock_root = kCLOCK_Root_Sai2;
-		break;
-	case IMX_CCM_SAI3_CLK:
-		clock_root = kCLOCK_Root_Sai3;
-		break;
-	case IMX_CCM_SAI4_CLK:
-		clock_root = kCLOCK_Root_Sai4;
-		break;
-#endif
 #endif
 #if defined(CONFIG_SOC_SERIES_IMXRT11XX)
 	case IMX_CCM_PDM_CLK:
@@ -279,15 +296,27 @@ static int mcux_ccm_get_subsys_rate(const struct device *dev, clock_control_subs
 		return 0;
 #endif
 
-#ifdef CONFIG_ETH_NXP_ENET
+#if defined(CONFIG_ETH_NXP_ENET) || defined(CONFIG_ETH_NXP_DWC_ETHER_QOS)
 	/*
 	 * nxp_rt11xx.dtsi defines the ENET clock and PLL IDs in the range
-	 * 0x1200 to 0x1203. The switch statement only matches on the
+	 * 0x1200 to 0x1205. The switch statement only matches on the
 	 * peripheral base (clock_name & IMX_CCM_PERIPHERAL_MASK), so all of
-	 * them fall under 0x12xx. IMX_CCM_ENET_CLK therefore covers both
-	 * ENET and ENET_1G, and the specific instance is selected below.
+	 * them fall under 0x12xx. IMX_CCM_ENET_CLK therefore covers ENET,
+	 * ENET_1G and ENET_QOS, and the specific instance is selected below.
 	 */
 	case IMX_CCM_ENET_CLK:
+#if defined(CONFIG_ETH_NXP_DWC_ETHER_QOS)
+		if (clock_name == IMX_CCM_ENET_QOS_CLK) {
+			/* CSR and AXI are clocked from BUS_CLK_ROOT. */
+			clock_root = kCLOCK_Root_Bus;
+			break;
+		}
+		if (clock_name == IMX_CCM_ENET_QOS_PTP_CLK) {
+			clock_root = kCLOCK_Root_Enet_Timer3;
+			break;
+		}
+
+#endif
 #if defined(CONFIG_SOC_MIMX9352) || defined(CONFIG_SOC_MIMX9131)
 		clock_root = kCLOCK_Root_WakeupAxi;
 #elif defined(CONFIG_SOC_SERIES_IMXRT11XX)
@@ -572,33 +601,58 @@ static int CCM_SET_FUNC_ATTR mcux_ccm_set_subsys_rate(const struct device *dev,
 	defined(CONFIG_I2S_MCUX_SAI)
 	case IMX_CCM_SAI1_CLK:
 	case IMX_CCM_SAI2_CLK:
-	case IMX_CCM_SAI3_CLK:
+	case IMX_CCM_SAI3_CLK: {
 		uint32_t clock_root, instance;
 		clock_root_config_t saiClkCfg;
 		fracn_pll_init_t g_audioPllCfg;
+		uint32_t audio_pll_freq;
 
 		instance = (clock_name & IMX_CCM_INSTANCE_MASK);
 		clock_root = kCLOCK_Root_Sai1 + instance;
 
-		/* Fixed AUDIO_PLL's frequency at 393216000 Hz */
-#define AUDIO_PLL_CLK_FREQ 393216000
-		g_clockSourceFreq[kCLOCK_AudioPll1Out] = AUDIO_PLL_CLK_FREQ;
-		g_clockSourceFreq[kCLOCK_AudioPll1] = AUDIO_PLL_CLK_FREQ;
-		g_audioPllCfg.rdiv = 1;
-		g_audioPllCfg.mfi = 163;
-		g_audioPllCfg.mfn = 84;
-		g_audioPllCfg.mfd = 100;
-		g_audioPllCfg.odiv = 10;
+		/*
+		 * Select AUDIO_PLL family based on the requested SAI root clock.
+		 * The i.MX93 AUDIO_PLL frequency has to be integer-divided down
+		 * to the SAI MCLK, so a 48kHz-family MCLK (12.288MHz, 24.576MHz,
+		 * ...) requires AUDIO_PLL = 393.216MHz and a 44.1kHz-family MCLK
+		 * (11.2896MHz, 22.5792MHz, ...) requires AUDIO_PLL = 361.2672MHz.
+		 * Detect which family the caller is asking for by checking
+		 * divisibility. Fall back to the 48kHz-family PLL if the rate is
+		 * neither.
+		 */
+#define AUDIO_PLL_FREQ_48K_FAMILY  393216000U   /* 24MHz * (163 + 84/100) / 10 */
+#define AUDIO_PLL_FREQ_44K1_FAMILY 361267200U   /* 24MHz * (150 + 66/125) / 10 */
+
+		if ((clock_rate != 0U) &&
+		    ((AUDIO_PLL_FREQ_44K1_FAMILY % (uint32_t)clock_rate) == 0U)) {
+			audio_pll_freq = AUDIO_PLL_FREQ_44K1_FAMILY;
+			g_audioPllCfg.rdiv = 1;
+			g_audioPllCfg.mfi  = 150;
+			g_audioPllCfg.mfn  = 66;
+			g_audioPllCfg.mfd  = 125;
+			g_audioPllCfg.odiv = 10;
+		} else {
+			audio_pll_freq = AUDIO_PLL_FREQ_48K_FAMILY;
+			g_audioPllCfg.rdiv = 1;
+			g_audioPllCfg.mfi  = 163;
+			g_audioPllCfg.mfn  = 84;
+			g_audioPllCfg.mfd  = 100;
+			g_audioPllCfg.odiv = 10;
+		}
+
+		g_clockSourceFreq[kCLOCK_AudioPll1Out] = audio_pll_freq;
+		g_clockSourceFreq[kCLOCK_AudioPll1] = audio_pll_freq;
 
 		CLOCK_PllInit(AUDIOPLL, &g_audioPllCfg);
 
 		saiClkCfg.clockOff = false;
 		saiClkCfg.mux = 1;
-		saiClkCfg.div = (AUDIO_PLL_CLK_FREQ + (clock_rate - 1)) / clock_rate;
+		saiClkCfg.div = (audio_pll_freq + (clock_rate - 1)) / clock_rate;
 
 		CLOCK_SetRootClock(clock_root, &saiClkCfg);
 
 		return 0;
+	}
 #endif
 
 #if defined(CONFIG_UDC_NXP_EHCI) && defined(CONFIG_SOC_MIMX9352_A55)

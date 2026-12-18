@@ -102,6 +102,8 @@ void i2c_stm32_rtio_complete(const struct device *dev, int status)
 static int i2c_stm32_configure(const struct device *dev,
 				uint32_t dev_config_raw)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	struct i2c_stm32_data *data = dev->data;
 	struct i2c_rtio *const ctx = data->ctx;
 
@@ -111,6 +113,8 @@ static int i2c_stm32_configure(const struct device *dev,
 static int i2c_stm32_transfer(const struct device *dev, struct i2c_msg *msgs,
 			      uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	struct i2c_stm32_data *data = dev->data;
 	struct i2c_rtio *const ctx = data->ctx;
 
@@ -157,6 +161,8 @@ static int i2c_stm32_transfer(const struct device *dev, struct i2c_msg *msgs,
 
 int i2c_stm32_get_config(const struct device *dev, uint32_t *config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	struct i2c_stm32_data *data = dev->data;
 
 	*config = data->dev_config;
@@ -166,6 +172,8 @@ int i2c_stm32_get_config(const struct device *dev, uint32_t *config)
 
 static void i2c_stm32_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	struct i2c_stm32_data *data = dev->data;
 	int ret;
 
@@ -197,6 +205,8 @@ static void i2c_stm32_rtio_recovery_work_fn(struct k_work *work)
 
 static int i2c_stm32_rtio_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	struct i2c_stm32_data *data = dev->data;
 
 	return i2c_rtio_recover(data->ctx);
@@ -219,6 +229,8 @@ DEVICE_API(i2c, i2c_stm32_driver_api) = {
 
 int i2c_stm32_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, st_stm32_i2c_v1, st_stm32_i2c_v2);
+
 	const struct device *const clk = DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE);
 	const struct i2c_stm32_config *cfg = dev->config;
 	uint32_t bitrate_cfg;

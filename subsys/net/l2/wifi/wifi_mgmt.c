@@ -19,10 +19,11 @@ LOG_MODULE_REGISTER(net_wifi_mgmt, CONFIG_NET_L2_WIFI_MGMT_LOG_LEVEL);
 #include <zephyr/net/net_if.h>
 #include <zephyr/net/net_log.h>
 #include <zephyr/net/wifi_mgmt.h>
-#include <zephyr/net/wifi_utils.h>
 #ifdef CONFIG_WIFI_NM
 #include <zephyr/net/wifi_nm.h>
 #endif /* CONFIG_WIFI_NM */
+#include <zephyr/net/wifi_utils.h>
+#include <zephyr/sys/__assert.h>
 
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_ROAMING
 #define MAX_NEIGHBOR_AP_LIMIT 6U
@@ -261,6 +262,8 @@ const char *wifi_link_mode_txt(enum wifi_link_mode link_mode)
 		return "WIFI 6E (802.11ax 6GHz/HE)";
 	case WIFI_7:
 		return "WIFI 7 (802.11be/EHT)";
+	case WIFI_HALOW:
+		return "WIFI HaLow (802.11ah/S1G)";
 	case WIFI_LINK_MODE_UNKNOWN:
 	default:
 		return "UNKNOWN";
@@ -422,8 +425,54 @@ static const struct wifi_mgmt_ops *const get_wifi_api(struct net_if *iface)
 		return nm->ops;
 	}
 #endif /* CONFIG_WIFI_NM */
-	return off_api ? off_api->wifi_mgmt_api : NULL;
+	return off_api->wifi_mgmt_api;
 }
+
+void wifi_pmksa_cache_entries_clear(struct wifi_pmksa_cache_entry *entries, size_t entry_count)
+{
+	volatile uint8_t *p;
+	size_t bytes;
+
+	if (entries == NULL || entry_count > SIZE_MAX / sizeof(*entries)) {
+		return;
+	}
+
+	p = (volatile uint8_t *)entries;
+	bytes = entry_count * sizeof(*entries);
+	while (bytes-- != 0U) {
+		*p++ = 0U;
+	}
+}
+
+#ifdef CONFIG_WIFI_MGMT_PMKSA_IMPORT
+static void wifi_pmksa_cache_entry_check(const struct wifi_pmksa_cache_entry *entry, size_t index,
+					 const struct net_linkaddr *station_addr)
+{
+	struct net_eth_addr bssid;
+	struct net_eth_addr spa;
+	bool spa_valid;
+
+	memcpy(bssid.addr, entry->bssid, sizeof(bssid.addr));
+	memcpy(spa.addr, entry->spa, sizeof(spa.addr));
+	spa_valid = net_eth_is_addr_valid(&spa);
+	if (!net_eth_is_addr_valid(&bssid) || !spa_valid ||
+	    entry->pmk_len < WIFI_PMKSA_PMK_MIN_LEN || entry->pmk_len > WIFI_PMKSA_PMK_MAX_LEN ||
+	    entry->akm == WIFI_AKM_SUITE_UNKNOWN || entry->expiration_remaining_s == 0U ||
+	    entry->reauth_remaining_s > entry->expiration_remaining_s) {
+		LOG_WRN("PMKSA entry %zu is malformed", index);
+	}
+
+	if (!entry->fils_cache_id_set &&
+	    (entry->fils_cache_id[0] != 0U || entry->fils_cache_id[1] != 0U)) {
+		LOG_WRN("PMKSA entry %zu has an unexpected FILS cache ID", index);
+	}
+
+	if (spa_valid && station_addr->len == WIFI_MAC_ADDR_LEN &&
+	    memcmp(entry->spa, station_addr->addr, WIFI_MAC_ADDR_LEN) != 0) {
+		LOG_WRN("PMKSA entry %zu does not match the station address", index);
+	}
+}
+#endif /* CONFIG_WIFI_MGMT_PMKSA_IMPORT */
 
 static int wifi_connect(uint64_t mgmt_request, struct net_if *iface,
 			void *data, size_t len)
@@ -433,6 +482,25 @@ static int wifi_connect(uint64_t mgmt_request, struct net_if *iface,
 	const struct device *dev = net_if_get_device(iface);
 
 	const struct wifi_mgmt_ops *const wifi_mgmt_api = get_wifi_api(iface);
+
+	if (data == NULL || len != sizeof(*params)) {
+		return -EINVAL;
+	}
+
+	if ((params->pmksa_entries == NULL) != (params->pmksa_entry_count == 0U)) {
+		return -EINVAL;
+	}
+
+	if (!IS_ENABLED(CONFIG_WIFI_MGMT_PMKSA_IMPORT) && params->pmksa_entry_count > 0U) {
+		return -ENOTSUP;
+	}
+
+#ifdef CONFIG_WIFI_MGMT_PMKSA_IMPORT
+	for (size_t i = 0U; i < params->pmksa_entry_count; ++i) {
+		wifi_pmksa_cache_entry_check(&params->pmksa_entries[i], i,
+					     net_if_get_link_addr(iface));
+	}
+#endif /* CONFIG_WIFI_MGMT_PMKSA_IMPORT */
 
 	if (wifi_mgmt_api == NULL || wifi_mgmt_api->connect == NULL) {
 		return -ENOTSUP;
@@ -656,6 +724,25 @@ void wifi_mgmt_raise_disconnect_result_event(struct net_if *iface, int status)
 	wifi_mgmt_raise_disconnect_result_status_event(iface, &cnx_status);
 }
 
+void wifi_mgmt_raise_pmksa_cache_event(struct net_if *iface, uint64_t event,
+				       const struct wifi_pmksa_cache_event *info)
+{
+	__ASSERT(event == NET_EVENT_WIFI_PMKSA_CACHE_ADDED ||
+			 event == NET_EVENT_WIFI_PMKSA_CACHE_REMOVED,
+		 "Invalid PMKSA cache event");
+	__ASSERT(info != NULL, "PMKSA cache event requires information");
+	__ASSERT(info == NULL || info->ssid_length <= WIFI_SSID_MAX_LEN,
+		 "Invalid PMKSA cache event SSID length");
+
+	if ((event != NET_EVENT_WIFI_PMKSA_CACHE_ADDED &&
+	     event != NET_EVENT_WIFI_PMKSA_CACHE_REMOVED) ||
+	    info == NULL || info->ssid_length > WIFI_SSID_MAX_LEN) {
+		return;
+	}
+
+	net_mgmt_event_notify_with_info(event, iface, info, sizeof(*info));
+}
+
 #ifdef CONFIG_WIFI_NM_WPA_SUPPLICANT_ROAMING
 static int wifi_start_roaming(uint64_t mgmt_request, struct net_if *iface,
 			      void *data, size_t len)
@@ -724,7 +811,11 @@ static int wifi_neighbor_rep_complete(uint64_t mgmt_request, struct net_if *ifac
 		return -ENETDOWN;
 	}
 
-	for (int i = 0; i < roaming_params.neighbor_rep.neighbor_cnt; i++) {
+	/* The scan request holds fewer channels than the neighbor list when
+	 * CONFIG_WIFI_MGMT_SCAN_CHAN_MAX_MANUAL is below MAX_NEIGHBOR_AP_LIMIT.
+	 */
+	for (size_t i = 0; i < ARRAY_SIZE(params.band_chan) &&
+			   i < (size_t)roaming_params.neighbor_rep.neighbor_cnt; i++) {
 		params.band_chan[i].channel = roaming_params.neighbor_rep.neighbor_ap[i].channel;
 		params.band_chan[i].band = wifi_utils_chan_to_band(params.band_chan[i].channel);
 	}
@@ -958,6 +1049,8 @@ static int wifi_iface_status(uint64_t mgmt_request, struct net_if *iface,
 	if (!data || len != sizeof(*status)) {
 		return -EINVAL;
 	}
+
+	status->pmksa_cache_usage = WIFI_PMKSA_CACHE_USAGE_UNKNOWN;
 
 	return wifi_mgmt_api->iface_status(dev, iface, status);
 }
@@ -1503,6 +1596,71 @@ static int wifi_pmksa_flush(uint64_t mgmt_request, struct net_if *iface,
 
 NET_MGMT_REGISTER_REQUEST_HANDLER(NET_REQUEST_WIFI_PMKSA_FLUSH, wifi_pmksa_flush);
 
+#ifdef CONFIG_WIFI_MGMT_PMKSA_EXPORT
+static int wifi_pmksa_get(uint64_t mgmt_request, struct net_if *iface, void *data, size_t len)
+{
+	const struct device *dev = net_if_get_device(iface);
+	const struct wifi_mgmt_ops *const wifi_mgmt_api = get_wifi_api(iface);
+	struct wifi_pmksa_cache_query *query = data;
+	uint32_t index;
+	int ret;
+
+	if (query == NULL || len != sizeof(*query)) {
+		return -EINVAL;
+	}
+
+	index = query->index;
+	wifi_pmksa_cache_entries_clear(&query->entry, 1U);
+	query->entry_count = 0U;
+	query->index = index;
+
+	if (wifi_mgmt_api == NULL || wifi_mgmt_api->pmksa_get == NULL) {
+		return -ENOTSUP;
+	}
+
+	if (!net_if_is_admin_up(iface)) {
+		return -ENETDOWN;
+	}
+
+	ret = wifi_mgmt_api->pmksa_get(dev, iface, query);
+	if (ret < 0) {
+		wifi_pmksa_cache_entries_clear(&query->entry, 1U);
+		if (ret != -ENOENT) {
+			query->entry_count = 0U;
+		}
+		query->index = index;
+	}
+
+	return ret;
+}
+
+NET_MGMT_REGISTER_REQUEST_HANDLER(NET_REQUEST_WIFI_PMKSA_GET, wifi_pmksa_get);
+#endif /* CONFIG_WIFI_MGMT_PMKSA_EXPORT */
+
+#ifdef CONFIG_WIFI_MGMT_PMKSA_IMPORT
+static int wifi_pmksa_flush_external(uint64_t mgmt_request, struct net_if *iface, void *data,
+				     size_t len)
+{
+	const struct device *dev = net_if_get_device(iface);
+	const struct wifi_mgmt_ops *const wifi_mgmt_api = get_wifi_api(iface);
+
+	ARG_UNUSED(data);
+	ARG_UNUSED(len);
+
+	if (wifi_mgmt_api == NULL || wifi_mgmt_api->pmksa_flush_external == NULL) {
+		return -ENOTSUP;
+	}
+
+	if (!net_if_is_admin_up(iface)) {
+		return -ENETDOWN;
+	}
+
+	return wifi_mgmt_api->pmksa_flush_external(dev, iface);
+}
+
+NET_MGMT_REGISTER_REQUEST_HANDLER(NET_REQUEST_WIFI_PMKSA_FLUSH_EXTERNAL, wifi_pmksa_flush_external);
+#endif /* CONFIG_WIFI_MGMT_PMKSA_IMPORT */
+
 static int wifi_config_params(uint64_t mgmt_request, struct net_if *iface,
 				 void *data, size_t len)
 {
@@ -1811,25 +1969,6 @@ static int __stored_creds_to_params(struct wifi_credentials_personal *creds,
 }
 TOOLCHAIN_ENABLE_WARNING(TOOLCHAIN_WARNING_CAST_QUAL)
 
-static inline const char *wpa_supp_security_txt(enum wifi_security_type security)
-{
-	switch (security) {
-	case WIFI_SECURITY_TYPE_NONE:
-		return "NONE";
-	case WIFI_SECURITY_TYPE_OWE:
-		return "OWE";
-	case WIFI_SECURITY_TYPE_PSK:
-		return "WPA-PSK";
-	case WIFI_SECURITY_TYPE_PSK_SHA256:
-		return "WPA-PSK-SHA256";
-	case WIFI_SECURITY_TYPE_SAE:
-		return "SAE";
-	case WIFI_SECURITY_TYPE_UNKNOWN:
-	default:
-		return "UNKNOWN";
-	}
-}
-
 static int add_network_from_credentials_struct_personal(struct wifi_credentials_personal *creds,
 							struct net_if *iface)
 {
@@ -1848,17 +1987,21 @@ static int add_network_from_credentials_struct_personal(struct wifi_credentials_
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_ENTERPRISE */
 	};
 
-	if (__stored_creds_to_params(creds, &cnx_params) != 0) {
-		ret = -ENOEXEC;
+	ret = __stored_creds_to_params(creds, &cnx_params);
+	if (ret != 0) {
 		goto out;
 	}
 
 	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface, &cnx_params,
 		       sizeof(struct wifi_connect_req_params));
+	if (ret == -EALREADY) {
+		LOG_INF("Already connected or connecting");
+		ret = 0;
+		goto out;
+	}
+
 	if (ret < 0) {
 		LOG_ERR("Connection request failed (%d)", ret);
-
-		ret = -ENOEXEC;
 		goto out;
 	}
 
@@ -1870,7 +2013,10 @@ out:
 
 struct add_stored_network_arg {
 	struct net_if *iface;
-	bool connected;
+	/* A connect request was accepted for one of the networks */
+	bool requested;
+	/* Error to report if no connect request was accepted */
+	int err;
 };
 
 static void add_stored_network(void *cb_arg, const char *ssid, size_t ssid_len)
@@ -1879,8 +2025,8 @@ static void add_stored_network(void *cb_arg, const char *ssid, size_t ssid_len)
 	int ret = 0;
 	struct wifi_credentials_personal creds;
 
-	if (arg->connected) {
-		/* Already connected */
+	if (arg->requested) {
+		/* Connect already requested for an earlier network */
 		return;
 	}
 
@@ -1890,35 +2036,42 @@ static void add_stored_network(void *cb_arg, const char *ssid, size_t ssid_len)
 	if (ret) {
 		LOG_ERR("Loading WiFi credentials failed for SSID [%.*s], len: %d, err: %d",
 			ssid_len, ssid, ssid_len, ret);
+		arg->err = ret;
 		return;
 	}
 
 	ret = add_network_from_credentials_struct_personal(&creds, arg->iface);
 	if (ret == 0) {
-		/* Indicate that we are connected */
-		arg->connected = true;
+		/* Stop at the first network that accepts a connect request */
+		arg->requested = true;
+	} else {
+		arg->err = ret;
 	}
 }
 
-static int add_static_network_config(struct net_if *iface)
+static void add_static_network_config(struct add_stored_network_arg *arg)
 {
 #if defined(CONFIG_WIFI_CREDENTIALS_STATIC)
 
-	struct wifi_credentials_personal creds = {
-		.header = {
-			.ssid_len = strlen(CONFIG_WIFI_CREDENTIALS_STATIC_SSID),
-		},
-		.password_len = strlen(CONFIG_WIFI_CREDENTIALS_STATIC_PASSWORD),
-	};
+	struct wifi_credentials_personal creds;
 
 	int ret = wifi_credentials_get_by_ssid_personal_struct(
 		CONFIG_WIFI_CREDENTIALS_STATIC_SSID, strlen(CONFIG_WIFI_CREDENTIALS_STATIC_SSID),
 		&creds);
 
 	if (!ret) {
-		LOG_WRN("Statically configured WiFi network was overridden by storage.");
-		return 0;
+		LOG_DBG("Static network [%s] is also stored and was already tried, skipping",
+			CONFIG_WIFI_CREDENTIALS_STATIC_SSID);
+		return;
 	}
+
+	/* A failed lookup may have loaded a corrupted entry, so use only the Kconfig values */
+	creds = (struct wifi_credentials_personal){
+		.header = {
+			.ssid_len = strlen(CONFIG_WIFI_CREDENTIALS_STATIC_SSID),
+		},
+		.password_len = strlen(CONFIG_WIFI_CREDENTIALS_STATIC_PASSWORD),
+	};
 
 #if defined(CONFIG_WIFI_CREDENTIALS_STATIC_TYPE_OPEN)
 	creds.header.type = WIFI_SECURITY_TYPE_NONE;
@@ -1932,6 +2085,10 @@ static int add_static_network_config(struct net_if *iface)
 	creds.header.type = WIFI_SECURITY_TYPE_PSK_SHA256;
 #elif defined(CONFIG_WIFI_CREDENTIALS_STATIC_TYPE_SAE)
 	creds.header.type = WIFI_SECURITY_TYPE_SAE;
+#elif defined(CONFIG_WIFI_CREDENTIALS_STATIC_TYPE_SAE_H2E)
+	creds.header.type = WIFI_SECURITY_TYPE_SAE_H2E;
+#elif defined(CONFIG_WIFI_CREDENTIALS_STATIC_TYPE_SAE_AUTO)
+	creds.header.type = WIFI_SECURITY_TYPE_SAE_AUTO;
 #elif defined(CONFIG_WIFI_CREDENTIALS_STATIC_TYPE_WPA_PSK)
 	creds.header.type = WIFI_SECURITY_TYPE_WPA_PSK;
 #else
@@ -1949,9 +2106,14 @@ static int add_static_network_config(struct net_if *iface)
 	LOG_DBG("Adding statically configured WiFi network [%s] to internal list.",
 		CONFIG_WIFI_CREDENTIALS_STATIC_SSID);
 
-	return add_network_from_credentials_struct_personal(&creds, iface);
+	ret = add_network_from_credentials_struct_personal(&creds, arg->iface);
+	if (ret == 0) {
+		arg->requested = true;
+	} else {
+		arg->err = ret;
+	}
 #else
-	return 0;
+	ARG_UNUSED(arg);
 #endif /* defined(CONFIG_WIFI_CREDENTIALS_STATIC) */
 }
 
@@ -1961,16 +2123,23 @@ static int connect_stored_command(uint64_t mgmt_request, struct net_if *iface, v
 	struct add_stored_network_arg cb_arg = {
 		.iface = iface,
 	};
-	int ret = 0;
-
-	ret = add_static_network_config(iface);
-	if (ret) {
-		return ret;
-	}
 
 	wifi_credentials_for_each_ssid(add_stored_network, &cb_arg);
 
-	return ret;
+	/* Fall back to the static network if no stored network accepted the request */
+	if (!cb_arg.requested) {
+		add_static_network_config(&cb_arg);
+	}
+
+	if (cb_arg.requested) {
+		return 0;
+	}
+
+	if (cb_arg.err == 0) {
+		LOG_INF("No stored Wi-Fi credentials, not connecting");
+	}
+
+	return cb_arg.err;
 };
 
 NET_MGMT_REGISTER_REQUEST_HANDLER(NET_REQUEST_WIFI_CONNECT_STORED, connect_stored_command);

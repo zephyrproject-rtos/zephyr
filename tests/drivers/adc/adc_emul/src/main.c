@@ -254,6 +254,37 @@ ZTEST_USER(adc_emul, test_adc_emul_single_raw_value_half_reference)
 	check_empty_samples(samples);
 }
 
+/** @brief Test converting a raw output with the 15/32 gain. */
+ZTEST_USER(adc_emul, test_adc_emul_single_raw_value_gain_15_32)
+{
+	const uint16_t input_raw_value = (1 << ADC_RESOLUTION) / 2;
+	const uint16_t input_mv = ADC_REF_INTERNAL_MV * 32 / 15 / 2;
+	const int samples = 4;
+	int ret, i;
+
+	for (i = 0; i < BUFFER_SIZE; ++i) {
+		m_sample_buffer[i] = INVALID_ADC_VALUE;
+	}
+
+	/* Generic ADC setup */
+	const struct device *adc_dev = get_adc_device();
+
+	channel_setup(adc_dev, ADC_REF_INTERNAL, ADC_GAIN_15_32, ADC_1ST_CHANNEL_ID);
+
+	/* ADC emulator-specific setup */
+	ret = adc_emul_const_raw_value_set(adc_dev, ADC_1ST_CHANNEL_ID, input_raw_value);
+	zassert_ok(ret, "adc_emul_const_value_set() failed with code %d", ret);
+
+	/* Test sampling */
+	start_adc_read(adc_dev, BIT(ADC_1ST_CHANNEL_ID), samples);
+
+	/* Check samples */
+	check_samples(samples, input_mv, 0 /* step */, 1 /* channels */, 0 /* first channel data */,
+		      ADC_REF_INTERNAL_MV, ADC_GAIN_15_32);
+
+	check_empty_samples(samples);
+}
+
 /** @brief Test setting one channel with constant raw output. */
 ZTEST_USER(adc_emul, test_adc_emul_single_raw_value_quarter_reference)
 {
@@ -498,6 +529,82 @@ ZTEST_USER(adc_emul, test_adc_emul_custom_function_and_value)
 		      ADC_GAIN_1);
 
 	check_empty_samples(samples * 2);
+}
+
+/**
+ * @brief Custom input function that fails on its second call. Later calls
+ *        sleep to let time pass, so the timer still running from the failed
+ *        sequence can expire.
+ *
+ * @param dev Pointer to ADC device
+ * @param channel ADC channel for which input value is requested
+ * @param data Pointer to an uint8_t counting the calls
+ * @param result Pointer where input value should be stored
+ *
+ * @return 0 on success
+ * @return -EIO on the second call
+ */
+static int handle_fail_second(const struct device *dev, unsigned int channel,
+			      void *data, uint32_t *result)
+{
+	uint8_t *calls = data;
+
+	(*calls)++;
+
+	if (*calls == 2U) {
+		return -EIO;
+	}
+
+	if (*calls > 2U) {
+		/* Timer interval in the test is 1 ms, so sleep a little longer */
+		k_msleep(5);
+	}
+
+	*result = 1000U;
+	return 0;
+}
+
+/**
+ * @brief Test that a sequence with an interval that fails does not leave its
+ *        timer running and make the next read return -EBUSY.
+ */
+ZTEST_USER(adc_emul, test_adc_emul_interval_error_stops_timer)
+{
+	int ret;
+	uint8_t calls = 0U;
+
+	const struct adc_sequence_options options = {
+		.interval_us = 1000U,
+		.extra_samplings = 2U,
+	};
+
+	struct adc_sequence sequence = {
+		.options     = &options,
+		.channels    = BIT(ADC_1ST_CHANNEL_ID),
+		.buffer      = m_sample_buffer,
+		.buffer_size = sizeof(m_sample_buffer),
+		.resolution  = ADC_RESOLUTION,
+	};
+
+	/* Generic ADC setup */
+	const struct device *adc_dev = get_adc_device();
+
+	channel_setup(adc_dev, ADC_REF_INTERNAL, ADC_GAIN_1,
+		      ADC_1ST_CHANNEL_ID);
+
+	/* ADC emulator-specific setup */
+	ret = adc_emul_value_func_set(adc_dev, ADC_1ST_CHANNEL_ID,
+				      handle_fail_second, &calls);
+	zassert_ok(ret, "adc_emul_value_func_set() failed with code %d", ret);
+
+	/* 2nd sampling should fail */
+	ret = adc_read(adc_dev, &sequence);
+	zassert_equal(ret, -EIO, "adc_read() returned %d instead of -EIO", ret);
+
+	/* next sampling without interval should succeed */
+	sequence.options = NULL;
+	ret = adc_read(adc_dev, &sequence);
+	zassert_ok(ret, "adc_read() failed with code %d", ret);
 }
 
 /** @brief Test few different settings of gain argument. */

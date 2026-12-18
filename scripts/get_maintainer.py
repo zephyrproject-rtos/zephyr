@@ -276,9 +276,11 @@ class Maintainers:
 
         # Make 'path' relative to the repository root and normalize it.
         # normpath() would remove a trailing '/', so we add it afterwards.
-        path = os.path.normpath(os.path.join(
+        # MAINTAINERS.yml patterns use '/', but normpath() returns the native
+        # separator ('\' on Windows), so convert the result with as_posix().
+        path = pathlib.PurePath(os.path.normpath(os.path.join(
             os.path.relpath(os.getcwd(), self._toplevel),
-            path))
+            path))).as_posix()
 
         if is_dir:
             path += "/"
@@ -298,10 +300,11 @@ class Maintainers:
         # Make directory paths end in '/' so that foo/bar matches foo/bar/.
         is_dir = os.path.isdir(path)
 
-        # Make 'path' relative to the repository root and normalize it.
-        path = os.path.normpath(os.path.join(
+        # Make 'path' relative to the repository root and normalize it, using
+        # '/' as the separator like path2areas() does.
+        path = pathlib.PurePath(os.path.normpath(os.path.join(
             os.path.relpath(os.getcwd(), self._toplevel),
-            path))
+            path))).as_posix()
 
         if is_dir:
             path += "/"

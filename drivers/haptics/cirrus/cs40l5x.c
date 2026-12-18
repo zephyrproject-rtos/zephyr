@@ -332,7 +332,7 @@ static int cs40l5x_poll(const struct device *const dev, const uint32_t addr, con
 	LOG_INST_DBG(config->log, "timed out polling 0x%08x, expected 0x%08x but received 0x%08x",
 		     addr, val, reg_val);
 
-	return -EBUSY;
+	return -ETIME;
 }
 
 static inline bool cs40l5x_valid_wavetable_source(const struct device *dev,
@@ -371,7 +371,7 @@ static int cs40l5x_write_mailbox(const struct device *const dev, const uint32_t 
 
 	LOG_INST_DBG(config->log, "failed write to mailbox (%d)", ret);
 
-	return 0;
+	return -ETIME;
 }
 
 static int cs40l5x_increment_mailbox(const struct device *const dev, uint32_t *const mbox_ptr)
@@ -937,23 +937,18 @@ static int cs40l5x_dsp_config(const struct device *const dev)
 static int cs40l5x_timeout_config(const struct device *const dev)
 {
 	const struct cs40l5x_config *const config = dev->config;
-	uint32_t active_timeout[2], standby_timeout[2];
+	uint32_t pm_active_timeout, pm_stdby_timeout;
 	int ret;
 
-	active_timeout[0] = FIELD_GET(GENMASK(23, 0), CONFIG_HAPTICS_CS40L5X_PM_ACTIVE_TIMEOUT_MS);
-	active_timeout[1] = FIELD_GET(GENMASK(31, 24), CONFIG_HAPTICS_CS40L5X_PM_ACTIVE_TIMEOUT_MS);
+	pm_active_timeout = (uint32_t)CONFIG_HAPTICS_CS40L5X_PM_ACTIVE_TIMEOUT_MS * 32768 / 1000;
+	pm_stdby_timeout = (uint32_t)CONFIG_HAPTICS_CS40L5X_PM_STDBY_TIMEOUT_MS * 32768 / 1000;
 
-	standby_timeout[0] = FIELD_GET(GENMASK(23, 0), CONFIG_HAPTICS_CS40L5X_PM_STDBY_TIMEOUT_MS);
-	standby_timeout[1] = FIELD_GET(GENMASK(31, 24), CONFIG_HAPTICS_CS40L5X_PM_STDBY_TIMEOUT_MS);
-
-	ret = cs40lxx_burst_write(&config->io_bus, CS40L5X_REG_ACTIVE_TIMEOUT, active_timeout,
-				  ARRAY_SIZE(active_timeout));
+	ret = cs40lxx_write(&config->io_bus, CS40L5X_REG_ACTIVE_TIMEOUT, pm_active_timeout);
 	if (ret < 0) {
 		return ret;
 	}
 
-	return cs40lxx_burst_write(&config->io_bus, CS40L5X_REG_STDBY_TIMEOUT, standby_timeout,
-				   ARRAY_SIZE(standby_timeout));
+	return cs40lxx_write(&config->io_bus, CS40L5X_REG_STDBY_TIMEOUT, pm_stdby_timeout);
 }
 
 static int cs40l5x_write_errata(const struct device *const dev)
@@ -978,14 +973,8 @@ static int cs40l5x_write_errata(const struct device *const dev)
 static int cs40l5x_boost_configuration(const struct device *const dev)
 {
 	const struct cs40l5x_config *const config = dev->config;
-	struct cs40l5x_data *const data = dev->data;
 
-	if (data->rev_id != CS40L5X_REVID_B0) {
-		return -ENOTSUP;
-	}
-
-	return (!IS_ENABLED(CONFIG_HAPTICS_CS40L5X_INTERNAL_BOOST) ||
-		config->external_boost != NULL)
+	return (IS_ENABLED(CONFIG_HAPTICS_CS40L5X_EXTERNAL_BOOST) && config->external_boost != NULL)
 		       ? cs40lxx_raw_multi_write(&config->io_bus, cs40l5x_b0_external_boost,
 						 ARRAY_SIZE(cs40l5x_b0_external_boost))
 		       : cs40lxx_raw_multi_write(&config->io_bus, cs40l5x_b0_internal_boost,
@@ -1134,13 +1123,13 @@ static int cs40l5x_bringup(const struct device *const dev)
 		return ret;
 	}
 
-	if (CS40L5X_ANY_DEV_USE_HIBERNATION) {
-		ret = cs40l5x_timeout_config(dev);
-		if (ret < 0) {
-			LOG_INST_DBG(config->log, "failed to update timeouts (%d)", ret);
-			return ret;
-		}
+	ret = cs40l5x_timeout_config(dev);
+	if (ret < 0) {
+		LOG_INST_DBG(config->log, "failed to update timeouts (%d)", ret);
+		return ret;
+	}
 
+	if (CS40L5X_ANY_DEV_USE_HIBERNATION) {
 		ret = cs40l5x_pseq_config(dev);
 		if (ret < 0) {
 			LOG_INST_DBG(config->log, "failed write sequencer update (%d)", ret);

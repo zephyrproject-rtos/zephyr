@@ -39,6 +39,7 @@ LOG_MODULE_REGISTER(net_ipv6_nd, CONFIG_NET_IPV6_ND_LOG_LEVEL);
 #include "route_ipv6.h"
 #include "net_stats.h"
 #include "pmtu.h"
+#include "dhcpv6/dhcpv6_internal.h"
 
 /* Timeout value to be used when allocating net buffer during various
  * neighbor discovery procedures.
@@ -137,7 +138,7 @@ const char *net_ipv6_nbr_state2str(enum net_ipv6_nbr_state state)
 	return "<invalid state>";
 }
 
-static inline struct net_nbr *get_nbr(int idx)
+static inline struct net_nbr *get_ipv6_nbr(int idx)
 {
 	return &net_neighbor_pool[idx].nbr;
 }
@@ -170,7 +171,7 @@ static void ipv6_nbr_set_state(struct net_nbr *nbr,
 			stale_counter = 0U;
 
 			for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
-				n = get_nbr(i);
+				n = get_ipv6_nbr(i);
 				if (!n || !n->ref) {
 					continue;
 				}
@@ -203,7 +204,7 @@ static void iface_cb(struct net_if *iface, void *user_data)
 	net_ipv6_nbr_lock();
 
 	for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
-		struct net_nbr *nbr = get_nbr(i);
+		struct net_nbr *nbr = get_ipv6_nbr(i);
 
 		if (!nbr->ref || nbr->iface != iface) {
 			continue;
@@ -234,7 +235,7 @@ void nbr_print(void)
 	int i;
 
 	for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
-		struct net_nbr *nbr = get_nbr(i);
+		struct net_nbr *nbr = get_ipv6_nbr(i);
 
 		if (!nbr->ref) {
 			continue;
@@ -266,7 +267,7 @@ static struct net_nbr *nbr_lookup(struct net_nbr_table *table,
 	int i;
 
 	for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
-		struct net_nbr *nbr = get_nbr(i);
+		struct net_nbr *nbr = get_ipv6_nbr(i);
 
 		if (!nbr->ref) {
 			continue;
@@ -292,6 +293,7 @@ static inline void nbr_clear_ns_pending(struct net_ipv6_nbr_data *data)
 
 	while (!k_fifo_is_empty(&data->pending_queue)) {
 		pkt = k_fifo_get(&data->pending_queue, K_FOREVER);
+		data->pending_count--;
 
 		NET_DBG("Releasing pending pkt %p (ref %ld)",
 			pkt, atomic_get(&pkt->atomic_ref) - 2);
@@ -310,7 +312,11 @@ static void nbr_send_pending(struct net_ipv6_nbr_data *data)
 	struct net_pkt *pkt;
 
 	while (!k_fifo_is_empty(&data->pending_queue)) {
+		k_timeout_t timeout = K_FOREVER;
+		int ret;
+
 		pkt = k_fifo_get(&data->pending_queue, K_FOREVER);
+		data->pending_count--;
 
 		NET_DBG("Sending pending pkt %p to %s", pkt,
 			net_sprint_ipv6_addr(&NET_IPV6_HDR(pkt)->dst));
@@ -318,8 +324,22 @@ static void nbr_send_pending(struct net_ipv6_nbr_data *data)
 		/* Reference taken when queued */
 		net_pkt_unref(pkt);
 
-		if (net_send_data(pkt) < 0) {
-			NET_DBG("Cannot send pkt %p", pkt);
+		/* This is not the thread of the sender, and the neighbor lock
+		 * is held. Do not wait for the packets a block is split to.
+		 */
+		if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+			timeout = K_NO_WAIT;
+		}
+
+		ret = net_try_send_data(pkt, timeout);
+		if (ret < 0) {
+			NET_DBG("Cannot send pkt %p (%d)", pkt, ret);
+
+			/* The send call of the block has returned already */
+			if (ret == -ENOBUFS && net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+				net_gso_update_drop_stats(pkt, net_gso_segment_count(pkt));
+			}
+
 			net_pkt_unref(pkt);
 		}
 	}
@@ -361,7 +381,9 @@ bool net_ipv6_nbr_rm(struct net_if *iface, struct net_in6_addr *addr)
 	iface = nbr->iface;
 
 	/* Remove any routes with nbr as nexthop in first place */
-	net_route_ipv6_del_by_nexthop(iface, addr);
+	if (IS_ENABLED(CONFIG_NET_IPV6_ROUTE)) {
+		net_route_ipv6_del_by_nexthop(iface, addr);
+	}
 
 	nbr_free(nbr);
 
@@ -388,7 +410,7 @@ void net_ipv6_nbr_clear_cache(struct net_if *iface)
 	net_ipv6_nbr_lock();
 
 	for (int i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
-		struct net_nbr *nbr = get_nbr(i);
+		struct net_nbr *nbr = get_ipv6_nbr(i);
 		struct net_in6_addr addr;
 
 		if (nbr->ref == 0 || (iface != NULL && nbr->iface != iface) ||
@@ -428,7 +450,8 @@ static void ipv6_ns_reply_timeout(struct k_work *work)
 
 	for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
 		int64_t remaining;
-		nbr = get_nbr(i);
+
+		nbr = get_ipv6_nbr(i);
 
 		if (!nbr || !nbr->ref) {
 			continue;
@@ -448,8 +471,8 @@ static void ipv6_ns_reply_timeout(struct k_work *work)
 		if (remaining > 0) {
 			if (!k_work_delayable_remaining_get(
 				    &ipv6_ns_reply_timer)) {
-				k_work_reschedule(&ipv6_ns_reply_timer,
-						  K_MSEC(remaining));
+				net_work_reschedule(&ipv6_ns_reply_timer,
+						    K_MSEC(remaining));
 			}
 
 			continue;
@@ -475,6 +498,7 @@ static void ipv6_ns_reply_timeout(struct k_work *work)
 
 		/* Drop the oldest pending packet. */
 		pending = k_fifo_get(&data->pending_queue, K_FOREVER);
+		data->pending_count--;
 
 		NET_DBG("NS nbr %p pending %p timeout to %s", nbr, pending,
 			net_sprint_ipv6_addr(&NET_IPV6_HDR(pending)->dst));
@@ -504,8 +528,8 @@ static void ipv6_ns_reply_timeout(struct k_work *work)
 				data->send_ns = k_uptime_get();
 
 				if (!k_work_delayable_remaining_get(&ipv6_ns_reply_timer)) {
-					k_work_reschedule(&ipv6_ns_reply_timer,
-							  K_MSEC(NS_REPLY_TIMEOUT));
+					net_work_reschedule(&ipv6_ns_reply_timer,
+							    K_MSEC(NS_REPLY_TIMEOUT));
 				}
 
 				continue;
@@ -540,6 +564,7 @@ static void nbr_init(struct net_nbr *nbr, struct net_if *iface,
 		/* Initialize the pending queue for this neighbor */
 		k_fifo_init(&net_ipv6_nbr_data(nbr)->pending_queue);
 		net_ipv6_nbr_data(nbr)->pending_queue_initialized = true;
+		net_ipv6_nbr_data(nbr)->pending_count = 0;
 	}
 
 #if defined(CONFIG_NET_IPV6_ND)
@@ -638,7 +663,7 @@ static void ipv6_nd_remove_old_stale_nbr(void)
 	int i;
 
 	for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
-		nbr = get_nbr(i);
+		nbr = get_ipv6_nbr(i);
 		if (!nbr || !nbr->ref) {
 			continue;
 		}
@@ -664,7 +689,7 @@ static void ipv6_nd_remove_old_stale_nbr(void)
 	}
 
 	if (nbr_idx != -1) {
-		nbr = get_nbr(nbr_idx);
+		nbr = get_ipv6_nbr(nbr_idx);
 		if (!nbr) {
 			return;
 		}
@@ -801,7 +826,7 @@ struct net_in6_addr *net_ipv6_nbr_lookup_by_index(struct net_if *iface,
 	net_ipv6_nbr_lock();
 
 	for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
-		struct net_nbr *nbr = get_nbr(i);
+		struct net_nbr *nbr = get_ipv6_nbr(i);
 
 		if (!nbr->ref) {
 			continue;
@@ -848,16 +873,26 @@ static inline bool dad_failed(struct net_if *iface, struct net_in6_addr *addr)
 #endif /* CONFIG_NET_IPV6_DAD */
 
 #if defined(CONFIG_NET_IPV6_NBR_CACHE)
+/* iface restricts the route and default router lookup. When iface is NULL,
+ * pref_iface selects the default router to try first.
+ */
 static struct net_in6_addr *check_route(struct net_if *iface,
+				    struct net_if *pref_iface,
 				    struct net_in6_addr *dst,
 				    bool *try_route)
 {
 	struct net_in6_addr *nexthop = NULL;
-	struct net_route_entry *route;
+	struct net_route_entry *route = NULL;
 	struct net_if_router *router;
 
-	route = net_route_ipv6_lookup(iface, dst);
-	if (route) {
+	if (IS_ENABLED(CONFIG_NET_IPV6_ROUTE)) {
+		route = net_route_ipv6_lookup(iface, dst);
+	}
+
+	/* The IS_ENABLED() check drops the route calls also without
+	 * compiler optimization.
+	 */
+	if (IS_ENABLED(CONFIG_NET_IPV6_ROUTE) && route != NULL) {
 		nexthop = net_route_ipv6_get_nexthop(route);
 
 		NET_DBG("Route %p nexthop %s iface %p/%d",
@@ -878,7 +913,15 @@ static struct net_in6_addr *check_route(struct net_if *iface,
 		/* No specific route to this host, use the default
 		 * route instead.
 		 */
-		router = net_if_ipv6_router_find_default(NULL, dst);
+		router = NULL;
+		if (pref_iface != NULL) {
+			router = net_if_ipv6_router_find_default(pref_iface, dst);
+		}
+
+		if (router == NULL && iface == NULL) {
+			router = net_if_ipv6_router_find_default(NULL, dst);
+		}
+
 		if (!router) {
 			NET_DBG("No default route to %s",
 				net_sprint_ipv6_addr(dst));
@@ -901,17 +944,49 @@ static struct net_in6_addr *check_route(struct net_if *iface,
 	return nexthop;
 }
 
+/* Whether a packet whose destination has the longest on-link prefix on best
+ * stays on its own interface instead: if the destination is on-link there
+ * too, and the prefix there is at least as long.
+ */
+static bool keep_onlink_pkt_iface(struct net_pkt *pkt, struct net_if *best,
+				  const struct net_in6_addr *dst)
+{
+	struct net_if *pkt_iface = net_pkt_iface(pkt);
+	struct net_if_ipv6_prefix *own;
+	struct net_if_ipv6_prefix *other;
+
+	if (pkt_iface == NULL || pkt_iface == best) {
+		return false;
+	}
+
+	own = net_if_ipv6_prefix_get(pkt_iface, dst);
+	if (own == NULL) {
+		return false;
+	}
+
+	other = net_if_ipv6_prefix_get(best, dst);
+
+	return other == NULL || own->len >= other->len;
+}
+
 enum net_verdict net_ipv6_prepare_for_send(struct net_pkt *pkt)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv6_access, struct net_ipv6_hdr);
 	struct net_in6_addr *nexthop = NULL;
+	struct net_if *pkt_iface;
 	struct net_if *iface = NULL;
 	struct net_ipv6_hdr *ip_hdr;
 	struct net_in6_addr dst_ip;
+	enum net_verdict verdict;
 	struct net_nbr *nbr;
 	int ret;
 
 	NET_ASSERT(pkt && pkt->buffer);
+
+	pkt_iface = net_pkt_iface(pkt);
+	if (net_ipv6_pkt_iface_bound(pkt)) {
+		iface = pkt_iface;
+	}
 
 	ip_hdr = (struct net_ipv6_hdr *)net_pkt_get_data(pkt, &ipv6_access);
 	if (!ip_hdr) {
@@ -920,58 +995,10 @@ enum net_verdict net_ipv6_prepare_for_send(struct net_pkt *pkt)
 
 	net_ipv6_addr_copy_raw(dst_ip.s6_addr, ip_hdr->dst);
 
-#if defined(CONFIG_NET_IPV6_FRAGMENT)
-	/* If we have already fragmented the packet, the fragment id will
-	 * contain a proper value and we can skip other checks.
-	 */
-	if (net_pkt_ipv6_fragment_id(pkt) == 0U) {
-		size_t pkt_len = net_pkt_get_len(pkt);
-		uint16_t mtu;
-
-		if (IS_ENABLED(CONFIG_NET_IPV6_PMTU)) {
-			struct net_sockaddr_in6 dst = {
-				.sin6_family = NET_AF_INET6,
-			};
-
-			net_ipv6_addr_copy_raw((uint8_t *)&dst.sin6_addr, ip_hdr->dst);
-
-			ret = net_pmtu_get_mtu((struct net_sockaddr *)&dst);
-			if (ret <= 0) {
-				goto use_interface_mtu;
-			}
-
-			mtu = ret;
-		} else {
-use_interface_mtu:
-			mtu = net_if_get_mtu(net_pkt_iface(pkt));
-			mtu = MAX(NET_IPV6_MTU, mtu);
-		}
-
-		if (mtu < pkt_len) {
-			if (net_pkt_dont_fragment(pkt)) {
-				return NET_DROP;
-			}
-
-			ret = net_ipv6_send_fragmented_pkt(net_pkt_iface(pkt),
-							   pkt, pkt_len, mtu);
-			if (ret < 0) {
-				NET_DBG("Cannot fragment IPv6 pkt (%d)", ret);
-				return NET_DROP;
-			}
-
-			/* We need to unref here because we simulate the packet
-			 * sending.
-			 */
-			net_pkt_unref(pkt);
-
-			/* No need to continue with the sending as the packet
-			 * is now split and its fragments will be sent
-			 * separately to network.
-			 */
-			return NET_CONTINUE;
-		}
+	verdict = net_ipv6_prepare_for_send_fragment(pkt);
+	if (verdict != NET_OK) {
+		return verdict;
 	}
-#endif /* CONFIG_NET_IPV6_FRAGMENT */
 
 	/* If the IPv6 destination address is not link local, then try to get
 	 * the next hop from routing table if we have multi interface routing
@@ -982,7 +1009,7 @@ use_interface_mtu:
 	if ((net_pkt_lladdr_dst(pkt)->len > 0 &&
 	     ((IS_ENABLED(CONFIG_NET_IPV6_FORWARDING) &&
 	      (net_ipv6_is_ll_addr(&dst_ip) ||
-	       net_if_ipv6_addr_onlink(NULL, &dst_ip) ||
+	       net_if_ipv6_addr_onlink(iface != NULL ? &iface : NULL, &dst_ip) ||
 	       net_pkt_forwarding(pkt))) ||
 	      !IS_ENABLED(CONFIG_NET_IPV6_FORWARDING))) ||
 	    net_ipv6_is_addr_mcast(&dst_ip) ||
@@ -994,7 +1021,17 @@ use_interface_mtu:
 		return NET_OK;
 	}
 
+	/* Several interfaces can have the destination on-link, for example two
+	 * on one subnet. The longest prefix decides. On a tie the packet keeps
+	 * its interface, which may have been chosen for its source address.
+	 * Off-link, try its default router and neighbours first. An explicit
+	 * binding restricts the route and default router lookup to that interface.
+	 */
 	if (net_if_ipv6_addr_onlink(&iface, &dst_ip)) {
+		if (keep_onlink_pkt_iface(pkt, iface, &dst_ip)) {
+			iface = pkt_iface;
+		}
+
 		nexthop = &dst_ip;
 		net_pkt_set_iface(pkt, iface);
 	} else if (net_ipv6_is_ll_addr(&dst_ip)) {
@@ -1005,7 +1042,7 @@ use_interface_mtu:
 		 */
 		bool try_route = false;
 
-		nexthop = check_route(NULL, &dst_ip, &try_route);
+		nexthop = check_route(iface, pkt_iface, &dst_ip, &try_route);
 		if (!nexthop) {
 			return NET_DROP;
 		}
@@ -1019,15 +1056,32 @@ use_interface_mtu:
 		/* This means that the dst was not onlink, so try to
 		 * figure out the interface using nexthop instead.
 		 */
-		if (net_if_ipv6_addr_onlink(&iface, nexthop)) {
+		if (pkt_iface != NULL && net_if_ipv6_addr_onlink(&pkt_iface, nexthop)) {
+			iface = pkt_iface;
+		} else if (net_if_ipv6_addr_onlink(&iface, nexthop)) {
 			net_pkt_set_iface(pkt, iface);
 		} else {
 			/* nexthop might be the nbr list, e.g. a link-local
-			 * address of a connected peer.
+			 * address of a connected peer. The entry is valid only
+			 * under the neighbor lock: once it is released, another
+			 * thread can remove the entry, which clears nbr->iface.
 			 */
-			nbr = net_ipv6_nbr_lookup(NULL, nexthop);
-			if (nbr) {
+			net_ipv6_nbr_lock();
+			nbr = NULL;
+			if (pkt_iface != NULL) {
+				nbr = nbr_lookup(&net_neighbor.table, pkt_iface, nexthop);
+			}
+
+			if (nbr == NULL) {
+				nbr = nbr_lookup(&net_neighbor.table, NULL, nexthop);
+			}
+
+			if (nbr != NULL) {
 				iface = nbr->iface;
+			}
+			net_ipv6_nbr_unlock();
+
+			if (iface != NULL) {
 				net_pkt_set_iface(pkt, iface);
 			} else {
 				iface = net_pkt_iface(pkt);
@@ -1158,7 +1212,7 @@ struct net_nbr *net_ipv6_get_nbr(struct net_if *iface, uint8_t idx)
 	net_ipv6_nbr_lock();
 
 	for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
-		struct net_nbr *nbr = get_nbr(i);
+		struct net_nbr *nbr = get_ipv6_nbr(i);
 
 		if (nbr->ref) {
 			if (iface && nbr->iface != iface) {
@@ -1186,6 +1240,15 @@ static inline uint8_t get_llao_len(struct net_if *iface)
 	total_len = lladdr->len + sizeof(struct net_icmpv6_nd_opt_hdr);
 
 	return ROUND_UP(total_len, 8U);
+}
+
+/* A router must set the Router (R) flag in its Neighbor Advertisements
+ * (RFC 4861 4.4/7.2.4). Return the flag when IPv6 forwarding is enabled,
+ * otherwise 0 so host builds keep sending NAs with R=0.
+ */
+static inline uint8_t na_router_flag(void)
+{
+	return IS_ENABLED(CONFIG_NET_IPV6_FORWARDING) ? NET_ICMPV6_NA_FLAG_ROUTER : 0U;
 }
 
 static inline bool set_llao(struct net_pkt *pkt,
@@ -1524,7 +1587,7 @@ static enum net_verdict handle_ns_input(struct net_icmp_ctx *ctx,
 		if (IS_ENABLED(CONFIG_NET_IPV6_FORWARDING)) {
 			struct net_in6_addr *nexthop;
 
-			nexthop = check_route(NULL, &ns_tgt, NULL);
+			nexthop = check_route(NULL, NULL, &ns_tgt, NULL);
 			if (nexthop) {
 				ns_routing_info(pkt, nexthop, &ns_tgt);
 				na_dst = &ns_dst;
@@ -1658,6 +1721,8 @@ nexthop_found:
 	}
 
 send_na:
+	flags |= na_router_flag();
+
 	if (src_lladdr.len > 0) {
 		if (!net_ipv6_nbr_add(net_pkt_iface(pkt),
 				      &ns_src, &src_lladdr, false,
@@ -1705,7 +1770,7 @@ static void ipv6_nd_restart_reachable_timer(struct net_nbr *nbr, int64_t time)
 	remaining = k_ticks_to_ms_ceil32(
 		k_work_delayable_remaining_get(&ipv6_nd_reachable_timer));
 	if (!remaining || remaining > time) {
-		k_work_reschedule(&ipv6_nd_reachable_timer, K_MSEC(time));
+		net_work_reschedule(&ipv6_nd_reachable_timer, K_MSEC(time));
 	}
 }
 
@@ -1722,7 +1787,7 @@ static void ipv6_nd_reachable_timeout(struct k_work *work)
 	for (i = 0; i < CONFIG_NET_IPV6_MAX_NEIGHBORS; i++) {
 		int64_t remaining;
 
-		nbr = get_nbr(i);
+		nbr = get_ipv6_nbr(i);
 		if (!nbr || !nbr->ref) {
 			continue;
 		}
@@ -2296,6 +2361,7 @@ int net_ipv6_send_ns(struct net_if *iface,
 	if (pending != NULL) {
 		if (k_fifo_is_empty(&net_ipv6_nbr_data(nbr)->pending_queue)) {
 			k_fifo_put(&net_ipv6_nbr_data(nbr)->pending_queue, pending);
+			net_ipv6_nbr_data(nbr)->pending_count++;
 			pending = net_pkt_ref(pending);
 
 			NET_DBG("Setting timeout %d for NS", NS_REPLY_TIMEOUT);
@@ -2304,8 +2370,8 @@ int net_ipv6_send_ns(struct net_if *iface,
 
 			/* Let's start the timer if necessary */
 			if (!k_work_delayable_remaining_get(&ipv6_ns_reply_timer)) {
-				k_work_reschedule(&ipv6_ns_reply_timer,
-						  K_MSEC(NS_REPLY_TIMEOUT));
+				net_work_reschedule(&ipv6_ns_reply_timer,
+						    K_MSEC(NS_REPLY_TIMEOUT));
 			}
 		} else {
 			/* If there is already a pending packet
@@ -2314,10 +2380,31 @@ int net_ipv6_send_ns(struct net_if *iface,
 			 */
 			if (k_queue_unique_append(&net_ipv6_nbr_data(nbr)->pending_queue._queue,
 						  pending)) {
+				struct net_ipv6_nbr_data *data = net_ipv6_nbr_data(nbr);
+
+				pending = net_pkt_ref(pending);
+				data->pending_count++;
+
 				NET_DBG("Adding pending packet %p for NS to nbr %p",
 					pending, nbr);
 
-				pending = net_pkt_ref(pending);
+				/* Keep the latest packets: a neighbour that never answers
+				 * must not pin the whole TX pool.
+				 */
+				if (data->pending_count > CONFIG_NET_IPV6_ND_PENDING_MAX) {
+					struct net_pkt *oldest =
+						k_fifo_get(&data->pending_queue, K_NO_WAIT);
+
+					data->pending_count--;
+					NET_DBG("Pending queue for nbr %p full, dropping pkt %p",
+						nbr, oldest);
+
+					/* Reference taken when queued */
+					net_pkt_unref(oldest);
+
+					/* Reference handed over by the sender */
+					net_pkt_unref(oldest);
+				}
 			} else {
 				NET_DBG("Packet %p already pending for "
 					"operation for nbr %p.",
@@ -2633,8 +2720,8 @@ static void ipv6_ra_timeout(struct k_work *work)
 	}
 
 	if (ipv6_ra_have_router()) {
-		k_work_reschedule(&ipv6_ra_timer,
-				  K_SECONDS(CONFIG_NET_IPV6_ND_RA_TX_INTERVAL));
+		net_work_reschedule(&ipv6_ra_timer,
+				    K_SECONDS(CONFIG_NET_IPV6_ND_RA_TX_INTERVAL));
 	}
 }
 
@@ -2642,8 +2729,8 @@ void net_ipv6_ra_update_timer(void)
 {
 	if (ipv6_ra_have_router()) {
 		/* Do not restart an already running period. */
-		k_work_schedule(&ipv6_ra_timer,
-				K_SECONDS(CONFIG_NET_IPV6_ND_RA_TX_INTERVAL));
+		net_work_schedule(&ipv6_ra_timer,
+				  K_SECONDS(CONFIG_NET_IPV6_ND_RA_TX_INTERVAL));
 	} else {
 		(void)k_work_cancel_delayable(&ipv6_ra_timer);
 	}
@@ -2672,8 +2759,8 @@ static void ipv6_ra_solicited_update(void)
 	}
 
 	if (next != 0) {
-		k_work_reschedule(&ipv6_ra_solicited_timer,
-				  K_MSEC(MAX(next - now, 0)));
+		net_work_reschedule(&ipv6_ra_solicited_timer,
+				    K_MSEC(MAX(next - now, 0)));
 	}
 }
 
@@ -2799,7 +2886,8 @@ static inline struct net_nbr *handle_ra_neighbor(struct net_pkt *pkt, uint8_t le
 }
 
 static inline void handle_prefix_onlink(struct net_pkt *pkt,
-			struct net_icmpv6_nd_opt_prefix_info *prefix_info)
+					struct net_icmpv6_nd_opt_prefix_info *prefix_info,
+					uint32_t valid_lifetime)
 {
 	struct net_if_ipv6_prefix *prefix;
 	struct net_in6_addr received_prefix;
@@ -2809,21 +2897,20 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 	prefix = net_if_ipv6_prefix_lookup(net_pkt_iface(pkt), &received_prefix,
 					   prefix_info->prefix_len);
 	if (!prefix) {
-		if (!prefix_info->valid_lifetime) {
+		if (valid_lifetime == 0U) {
 			return;
 		}
 
 		prefix = net_if_ipv6_prefix_add(net_pkt_iface(pkt),
 						(struct net_in6_addr *)prefix_info->prefix,
-						prefix_info->prefix_len,
-						prefix_info->valid_lifetime);
+						prefix_info->prefix_len, valid_lifetime);
 		if (prefix) {
 			NET_DBG("Interface %p/%d add prefix %s/%d lifetime %u",
 				net_pkt_iface(pkt),
 				net_if_get_by_iface(net_pkt_iface(pkt)),
 				net_sprint_ipv6_addr(&prefix_info->prefix),
 				prefix_info->prefix_len,
-				prefix_info->valid_lifetime);
+				valid_lifetime);
 		} else {
 			NET_ERR("Prefix %s/%d could not be added to "
 				"iface %p/%d",
@@ -2836,7 +2923,7 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 		}
 	}
 
-	switch (prefix_info->valid_lifetime) {
+	switch (valid_lifetime) {
 	case 0:
 		NET_DBG("Interface %p/%d delete prefix %s/%d",
 			net_pkt_iface(pkt),
@@ -2844,9 +2931,11 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 			net_sprint_ipv6_addr(&prefix_info->prefix),
 			prefix_info->prefix_len);
 
-		net_if_ipv6_prefix_rm(net_pkt_iface(pkt),
-				      &prefix->prefix,
-				      prefix->len);
+		/* RFC 4861 ch 6.3.4, the prefix times out immediately. Its
+		 * addresses have a valid lifetime of their own.
+		 */
+		net_if_ipv6_prefix_timeout(net_pkt_iface(pkt), &received_prefix,
+					   prefix_info->prefix_len);
 		break;
 
 	case NET_IPV6_ND_INFINITE_LIFETIME:
@@ -2856,6 +2945,10 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 			net_sprint_ipv6_addr(&prefix->prefix),
 			prefix->len);
 
+		/* The timer of a previous finite lifetime is not to expire the
+		 * prefix.
+		 */
+		net_if_ipv6_prefix_unset_timer(prefix);
 		net_if_ipv6_prefix_set_lf(prefix, true);
 		break;
 
@@ -2864,24 +2957,17 @@ static inline void handle_prefix_onlink(struct net_pkt *pkt,
 			net_pkt_iface(pkt),
 			net_if_get_by_iface(net_pkt_iface(pkt)),
 			net_sprint_ipv6_addr(&prefix_info->prefix),
-			prefix_info->prefix_len, prefix_info->valid_lifetime);
+			prefix_info->prefix_len, valid_lifetime);
 
 		net_if_ipv6_prefix_set_lf(prefix, false);
-		net_if_ipv6_prefix_set_timer(prefix,
-					     prefix_info->valid_lifetime);
+		net_if_ipv6_prefix_set_timer(prefix, valid_lifetime);
 		break;
 	}
 }
 
-#define TWO_HOURS (2 * 60 * 60)
-
-static inline uint32_t remaining_lifetime(struct net_if_addr *ifaddr)
-{
-	return net_timeout_remaining(&ifaddr->lifetime, k_uptime_get_32());
-}
-
 static inline void handle_prefix_autonomous(struct net_pkt *pkt,
-			struct net_icmpv6_nd_opt_prefix_info *prefix_info)
+					    struct net_icmpv6_nd_opt_prefix_info *prefix_info,
+					    uint32_t valid_lifetime, uint32_t preferred_lifetime)
 {
 	struct net_if *iface = net_pkt_iface(pkt);
 	struct net_in6_addr received_prefix;
@@ -2910,44 +2996,39 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 
 	ifaddr = net_if_ipv6_addr_lookup(&addr, NULL);
 	if (ifaddr && ifaddr->addr_type == NET_ADDR_AUTOCONF) {
-		if (prefix_info->valid_lifetime ==
-		    NET_IPV6_ND_INFINITE_LIFETIME) {
-			net_if_addr_set_lf(ifaddr, true);
-			return;
-		}
+		uint32_t lifetime;
 
-		/* RFC 4862 ch 5.5.3 */
-		if ((prefix_info->valid_lifetime > TWO_HOURS) ||
-		    (prefix_info->valid_lifetime >
-		     remaining_lifetime(ifaddr))) {
-			NET_DBG("Timer updating for address %s "
-				"long lifetime %u secs",
-				net_sprint_ipv6_addr(&addr),
-				prefix_info->valid_lifetime);
-
-			net_if_ipv6_addr_update_lifetime(
-				ifaddr, prefix_info->valid_lifetime);
+		if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
+			net_if_ipv6_addr_infinite_lifetime(ifaddr);
 		} else {
-			NET_DBG("Timer updating for address %s "
-				"lifetime %u secs",
-				net_sprint_ipv6_addr(&addr),
-				TWO_HOURS);
+			/* RFC 4862 ch 5.5.3 */
+			if (net_ipv6_slaac_valid_lifetime(ifaddr, valid_lifetime, &lifetime)) {
+				NET_DBG("Timer updating for address %s lifetime %u secs",
+					net_sprint_ipv6_addr(&addr), lifetime);
 
-			net_if_ipv6_addr_update_lifetime(ifaddr, TWO_HOURS);
+				net_if_ipv6_addr_update_lifetime(ifaddr, lifetime);
+			} else {
+				NET_DBG("Lifetime %u secs ignored for address %s",
+					valid_lifetime, net_sprint_ipv6_addr(&addr));
+			}
+
+			net_if_addr_set_lf(ifaddr, false);
 		}
 
-		net_if_addr_set_lf(ifaddr, false);
-	} else {
+		/* RFC 4862 ch 5.5.3 e), the preferred lifetime is reset
+		 * whatever happens to the valid lifetime. Only a zero
+		 * Preferred Lifetime is acted on, it deprecates the address.
+		 */
+		net_if_ipv6_addr_set_deprecated(ifaddr, preferred_lifetime == 0U);
+	} else if (valid_lifetime > 0U) {
 		struct net_if_addr *new_ifaddr;
 
-		if (prefix_info->valid_lifetime ==
-		    NET_IPV6_ND_INFINITE_LIFETIME) {
+		if (valid_lifetime == NET_IPV6_ND_INFINITE_LIFETIME) {
 			new_ifaddr = net_if_ipv6_addr_add(iface, &addr,
 							  NET_ADDR_AUTOCONF, 0);
 		} else {
-			new_ifaddr = net_if_ipv6_addr_add(
-				iface, &addr, NET_ADDR_AUTOCONF,
-				prefix_info->valid_lifetime);
+			new_ifaddr = net_if_ipv6_addr_add(iface, &addr, NET_ADDR_AUTOCONF,
+							  valid_lifetime);
 		}
 
 		if (new_ifaddr == NULL) {
@@ -2955,6 +3036,14 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 				net_sprint_ipv6_addr(&addr));
 		} else {
 			NET_INFO("Received: %s", net_sprint_ipv6_addr(&addr));
+
+			/* RFC 4862 ch 5.5.3 d), the preferred lifetime comes
+			 * from the option too.
+			 */
+			if (preferred_lifetime == 0U &&
+			    new_ifaddr->addr_type == NET_ADDR_AUTOCONF) {
+				net_if_ipv6_addr_set_deprecated(new_ifaddr, true);
+			}
 		}
 	}
 
@@ -2962,9 +3051,7 @@ static inline void handle_prefix_autonomous(struct net_pkt *pkt,
 	 * too.
 	 */
 	if (IS_ENABLED(CONFIG_NET_IPV6_PE) && iface->pe_enabled) {
-		net_ipv6_pe_start(iface, &received_prefix,
-				  prefix_info->valid_lifetime,
-				  prefix_info->preferred_lifetime);
+		net_ipv6_pe_start(iface, &received_prefix, valid_lifetime, preferred_lifetime);
 	}
 }
 
@@ -2993,13 +3080,12 @@ static inline bool handle_ra_prefix(struct net_pkt *pkt)
 	if (valid_lifetime >= preferred_lifetime &&
 	    !net_ipv6_is_ll_addr_raw(pfx_info->prefix)) {
 		if (pfx_info->flags & NET_ICMPV6_RA_FLAG_ONLINK) {
-			handle_prefix_onlink(pkt, pfx_info);
+			handle_prefix_onlink(pkt, pfx_info, valid_lifetime);
 		}
 
 		if ((pfx_info->flags & NET_ICMPV6_RA_FLAG_AUTONOMOUS) &&
-		    valid_lifetime &&
 		    (pfx_info->prefix_len == NET_IPV6_DEFAULT_PREFIX_LEN)) {
-			handle_prefix_autonomous(pkt, pfx_info);
+			handle_prefix_autonomous(pkt, pfx_info, valid_lifetime, preferred_lifetime);
 		}
 	}
 
@@ -3087,16 +3173,23 @@ static inline bool handle_ra_route_info(struct net_pkt *pkt, uint8_t len,
 		return false;
 	}
 
+	/* RFC 4191 ch 2.3, the option is ignored */
+	if (preference == NET_ROUTE_PREFERENCE_RESERVED) {
+		NET_DBG("Reserved preference, route info option ignored");
+		return true;
+	}
+
 	if (route_lifetime == 0) {
-		route = net_route_ipv6_lookup(net_pkt_orig_iface(pkt), &prefix_buf);
-		if (route != NULL) {
-			ret = net_route_ipv6_del(route);
-			if (ret < 0) {
-				NET_DBG("Failed to delete route");
-			}
+		/* RFC 4191 ch 3.1, the route is located by the prefix, the
+		 * prefix length and the next hop router.
+		 */
+		ret = net_route_ipv6_del_exact(net_pkt_iface(pkt), &prefix_buf,
+					       prefix_len, ra_src);
+		if (ret < 0) {
+			NET_DBG("No route to delete (%d)", ret);
 		}
 	} else {
-		route = net_route_ipv6_add(net_pkt_orig_iface(pkt),
+		route = net_route_ipv6_add(net_pkt_iface(pkt),
 					   &prefix_buf,
 					   prefix_len,
 					   ra_src,
@@ -3200,6 +3293,7 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 	uint16_t router_lifetime;
 	struct net_in6_addr ra_src;
 	struct net_pkt_cursor backup;
+	uint8_t ra_flags;
 	int ret;
 
 	ARG_UNUSED(user_data);
@@ -3245,6 +3339,7 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 		goto drop;
 	}
 
+	ra_flags = ra_hdr->flags;
 	router_lifetime = net_ntohs(ra_hdr->router_lifetime);
 	reachable_time = net_ntohl(ra_hdr->reachable_time);
 	retrans_timer = net_ntohl(ra_hdr->retrans_timer);
@@ -3403,9 +3498,12 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 			net_if_ipv6_router_update_lifetime(
 					router, router_lifetime);
 		}
-	} else {
-		net_if_ipv6_router_add(net_pkt_iface(pkt), &ra_src,
-				       router_lifetime != 0, router_lifetime);
+	} else if (router_lifetime != 0U) {
+		/* RFC 4861 ch 6.3.4, a router with a zero lifetime is not a
+		 * default router and no entry is created for it.
+		 */
+		net_if_ipv6_router_add(net_pkt_iface(pkt), &ra_src, true,
+				       router_lifetime);
 	}
 
 	net_ipv6_nbr_lock();
@@ -3422,6 +3520,10 @@ static enum net_verdict handle_ra_input(struct net_icmp_ctx *ctx,
 
 	/* Cancel the RS timer on iface */
 	net_if_stop_rs(net_pkt_iface(pkt));
+
+	net_dhcpv6_handle_ra(net_pkt_iface(pkt),
+			     (ra_flags & NET_ICMPV6_RA_HDR_FLAG_MANAGED) != 0U,
+			     (ra_flags & NET_ICMPV6_RA_HDR_FLAG_OTHER) != 0U);
 
 	net_pkt_cursor_restore(pkt, &backup);
 	return NET_CONTINUE;
@@ -3583,7 +3685,8 @@ static void send_unsolicited_na(struct net_if *iface, const struct net_in6_addr 
 	 * all-nodes multicast address, target set to our own address and the
 	 * Override flag set so neighbors replace a stale link-layer address.
 	 */
-	ret = net_ipv6_send_na(iface, addr, &dst, addr, NET_ICMPV6_NA_FLAG_OVERRIDE);
+	ret = net_ipv6_send_na(iface, addr, &dst, addr,
+			    NET_ICMPV6_NA_FLAG_OVERRIDE | na_router_flag());
 	if (ret < 0) {
 		NET_DBG("Cannot send unsolicited NA for %s on iface %d (%d)",
 			net_sprint_ipv6_addr(addr), net_if_get_by_iface(iface), ret);

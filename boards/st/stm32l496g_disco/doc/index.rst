@@ -34,7 +34,7 @@ some highlights of the STM32L496G Discovery board:
   - USB VBUS or external source(3.3V, 5V, 7 - 12V)
   - Power management access point
 
-- 8 LEDs
+- 2 user LEDs (LD1 orange, LD2 green) and 6 service LEDs
 - Reset push button
 - 4 direction-joystick with selection
 
@@ -132,13 +132,30 @@ Default Zephyr Peripheral Mapping:
 - UART_2 TX/RX : PA2/PD6 (ST-Link Virtual Port Com)
 - LPUART_1 TX/RX : PG7/PG8 (Arduino Serial)
 - I2C1 SCL/SDA : PB8/PB7 (Arduino I2C)
+- I2C2 SCL/SDA : PH4/PB14 (MFX I/O expander)
 - SDMMC_1 D0/D1/D2/D3/CK/CMD: PC8/PC9/PC10/PC11/PC12/PD2
 - SPI1 NSS/SCK/MISO/MOSI : PA15/PA5/PB4/PB5 (Arduino SPI)
 - USB DM/DP/ID : PA11/PA12/PA10
 - I2C_1_SCL : PB8
 - I2C_1_SDA : PB7
+- I2C_2_SCL/SDA : PH4/PB14 (touch panel and MFX expander)
+- FMC (TFT display): NE1/NOE/NWE/A18 on PD7/PD4/PD5/PD13, D0-D15 on PD14-PD15, PD0-PD1,
+  PE7-PE15, PD8-PD10
 - PWM_2_CH1 : PA0
 - LD2 : PB13
+- LD1 : MFX GPIO4
+
+Display and Touch
+-----------------
+
+The board has a 1.54 inch 240x240 ST7789V TFT display connected over the FMC parallel
+interface (FMC bank 1, NE1, RS on A18). It is attached through ``st,stm32-fmc-mipi-dbi`` and
+``sitronix,st7789v`` and selected as ``zephyr,display``. Its backlight (PI0) is held on by GPIO
+hog. The display accepts RGB565 pixels only.
+
+The capacitive touch panel is an FT6x36-family controller on I2C2, which it shares with the
+MFX expander. It is attached as ``focaltech,ft6146``, with INT on PG14 and reset on MFX_GPIO1,
+and selected as ``zephyr,touch``.
 
 System Clock
 ------------

@@ -91,6 +91,13 @@ const int32_t z_sys_timer_irq_for_test = DT_IRQN(DT_INST(0, intel_hpet));
  */
 static inline uint64_t hpet_counter_get(void)
 {
+#ifdef CONFIG_MMU
+	/* If base address is not mapped yet then return 0 to avoid page faults */
+	if (DEVICE_MMIO_TOPLEVEL_GET(hpet_regs) == 0) {
+		return 0;
+	}
+#endif
+
 #ifdef CONFIG_64BIT
 	uint64_t val = sys_read64(MAIN_COUNTER_LOW_REG);
 
@@ -98,13 +105,6 @@ static inline uint64_t hpet_counter_get(void)
 #else
 	uint32_t high;
 	uint32_t low;
-
-#ifdef CONFIG_MMU
-	/* If base address is not mapped yet then return 0 to avoid page faults */
-	if (DEVICE_MMIO_TOPLEVEL_GET(hpet_regs) == 0) {
-		return 0;
-	}
-#endif
 
 	do {
 		high = sys_read32(MAIN_COUNTER_HIGH_REG);
@@ -381,11 +381,9 @@ void sys_clock_idle_exit(void)
 __boot_func
 static int sys_clock_driver_init(void)
 {
-	extern unsigned int z_clock_hw_cycles_per_sec;
 	uint32_t hz, reg;
 
 	ARG_UNUSED(hz);
-	ARG_UNUSED(z_clock_hw_cycles_per_sec);
 
 	DEVICE_MMIO_TOPLEVEL_MAP(hpet_regs, K_MEM_CACHE_NONE);
 
@@ -403,7 +401,7 @@ static int sys_clock_driver_init(void)
 
 #ifdef CONFIG_TIMER_READS_ITS_FREQUENCY_AT_RUNTIME
 	hz = (uint32_t)(HPET_COUNTER_CLK_PERIOD / hpet_counter_clk_period_get());
-	z_clock_hw_cycles_per_sec = hz;
+	z_sys_clock_hw_cycles_per_sec_set(hz);
 #endif
 
 	reg = hpet_gconf_get();

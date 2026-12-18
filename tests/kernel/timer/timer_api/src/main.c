@@ -63,6 +63,7 @@ static struct k_timer sync_timer;
 static struct k_timer periodicity_timer;
 static struct k_timer status_timer;
 static struct k_timer status_anytime_timer;
+static struct k_timer status_stop_timer;
 static struct k_timer status_sync_timer;
 static struct k_timer remain_timer;
 static struct k_timer overdue_timer;
@@ -215,30 +216,39 @@ ZTEST_USER(timer_api, test_timer_duration_period)
  *
  * @details A timer initialized at run time with k_timer_init() must start
  * out inactive -- no expiries recorded and no time remaining -- and be
- * immediately usable: starting it as a one-shot makes it expire once.
+ * immediately usable: starting it as a one-shot invokes the expiry function
+ * set at initialization, and stopping it while running invokes the stop
+ * function set at initialization.
  *
  * @ingroup kernel_timer_tests
  *
  * @see k_timer_init()
  * @see k_timer_start()
+ * @see k_timer_stop()
  * @see k_timer_status_get()
  */
 ZTEST(timer_api, test_timer_init_runtime)
 {
 	static struct k_timer runtime_timer;
 
-	k_timer_init(&runtime_timer, NULL, NULL);
+	init_timer_data();
+	k_timer_init(&runtime_timer, period0_expire, duration_stop);
 
 	/* freshly initialized: inactive, no expiries */
 	zassert_equal(k_timer_status_get(&runtime_timer), 0);
 	zassert_equal(k_timer_remaining_get(&runtime_timer), 0);
 
-	/* immediately usable as a one-shot timer */
+	/* immediately usable as a one-shot timer, calling the expiry fn */
 	k_timer_start(&runtime_timer, K_MSEC(DURATION), K_NO_WAIT);
 	busy_wait_ms(DURATION + 50);
 	zassert_equal(k_timer_status_get(&runtime_timer), 1);
+	zassert_equal(tdata.expire_cnt, 1);
+	zassert_equal(tdata.stop_cnt, 0);
 
+	/* stopping the running timer calls the stop fn */
+	k_timer_start(&runtime_timer, K_MSEC(DURATION), K_NO_WAIT);
 	k_timer_stop(&runtime_timer);
+	zassert_equal(tdata.stop_cnt, 1);
 }
 
 /**
@@ -256,7 +266,6 @@ ZTEST(timer_api, test_timer_init_runtime)
  * @see k_timer_stop()
  * @see k_uptime_get()
  * @see k_busy_wait()
- *
  */
 ZTEST_USER(timer_api, test_timer_restart)
 {
@@ -390,8 +399,9 @@ ZTEST_USER(timer_api, test_timer_expirefn_null)
 	/** TESTPOINT: stop handler is invoked */
 	TIMER_ASSERT(tdata.stop_cnt == 1, &expire_timer);
 
-	/* cleanup environment */
+	/** TESTPOINT: stopping a stopped timer does not invoke the stop handler */
 	k_timer_stop(&expire_timer);
+	TIMER_ASSERT(tdata.stop_cnt == 1, &expire_timer);
 }
 
 /* Wait for the next expiration of an OS timer tick, to synchronize
@@ -544,6 +554,35 @@ ZTEST_USER(timer_api, test_timer_status_get_anytime)
 
 	/* cleanup environment */
 	k_timer_stop(&status_anytime_timer);
+}
+
+/**
+ * @brief Test timer status preserved across a stop
+ *
+ * Validate that stopping a running timer does not discard the expirations
+ * accumulated so far, so k_timer_status_get() still reports them after
+ * the stop.
+ *
+ * It starts a periodic timer, busy-waits for a known number of
+ * expirations, stops the timer and only then reads the status.
+ *
+ * @ingroup kernel_timer_tests
+ *
+ * @see k_timer_start()
+ * @see k_timer_stop()
+ * @see k_timer_status_get()
+ * @see k_busy_wait()
+ */
+ZTEST_USER(timer_api, test_timer_status_preserved_by_stop)
+{
+	init_timer_data();
+	k_timer_start(&status_stop_timer, K_MSEC(DURATION), K_MSEC(PERIOD));
+	busy_wait_ms(DURATION + PERIOD * (EXPIRE_TIMES - 1) + PERIOD / 2);
+
+	k_timer_stop(&status_stop_timer);
+
+	/** TESTPOINT: the expiration count survives the stop */
+	TIMER_ASSERT(k_timer_status_get(&status_stop_timer) == EXPIRE_TIMES, &status_stop_timer);
 }
 
 /**
@@ -752,7 +791,7 @@ ZTEST_USER(timer_api, test_timer_user_data)
 ZTEST_USER(timer_api, test_timer_remaining)
 {
 	uint32_t target_rem_ticks = k_ms_to_ticks_ceil32(DURATION / 2);
-	uint32_t rem_ms, rem_ticks, exp_ticks;
+	uint32_t rem_ms, rem_ticks, exp_ticks, max_rem_ticks;
 	uint32_t latency_ticks;
 	int32_t delta_ticks;
 	uint32_t slew_ticks;
@@ -780,17 +819,17 @@ ZTEST_USER(timer_api, test_timer_remaining)
 	TIMER_ASSERT(tdata.stop_cnt == 1, &remain_timer);
 
 	/*
-	 * While the busy_wait_ms() works with the maximum possible resolution,
-	 * the k_timer api is limited by the system tick abstraction. As result
-	 * the value obtained through k_timer_remaining_get() could be larger
-	 * than actual remaining time with maximum error equal to one tick.
-	 * That one tick of error has to be converted to ms by rounding up:
-	 * a tick shorter than a millisecond would otherwise round down to a
-	 * zero tolerance and the legitimate one-tick overshoot would trip the
-	 * check on high tick rate platforms.
+	 * The timer expires DURATION, rounded up to whole ticks, plus one
+	 * tick for the partial tick it was started in. At least DURATION / 2,
+	 * rounded down to whole ticks, has elapsed since then, and
+	 * k_timer_remaining_get() rounds the rest up to the next ms. At a
+	 * 1024 Hz tick rate that is 103 + 1 - 51 = 53 ticks, or 52 ms.
 	 */
-	zassert_true(rem_ms <= (DURATION / 2) + k_ticks_to_ms_ceil64(1),
-		     NULL);
+	max_rem_ticks = k_ms_to_ticks_ceil32(DURATION) + 1U -
+			k_ms_to_ticks_floor32(DURATION / 2);
+	zassert_true(rem_ms <= k_ticks_to_ms_ceil32(max_rem_ticks),
+		     "remaining %u ms, expected at most %u ms", rem_ms,
+		     k_ticks_to_ms_ceil32(max_rem_ticks));
 
 	/* We stopped half way through the wait, so the remaining ticks
 	 * should match the half duration converted to ticks. That is
@@ -857,6 +896,17 @@ ZTEST(timer_api, test_timer_remaining_overdue)
 	zassert_equal(rem, 0, "overdue remaining was %lld", (long long)rem);
 }
 
+/**
+ * @brief Test absolute timeouts
+ *
+ * @details Where 64-bit timeouts are enabled, verify that a timeout specified
+ * as an absolute point in time (via K_TIMEOUT_ABS_*) yields the expected
+ * remaining time until expiry.
+ *
+ * @ingroup kernel_timer_tests
+ * @see K_TIMEOUT_ABS_TICKS
+ * @see k_timer_remaining_ticks()
+ */
 ZTEST_USER(timer_api, test_timeout_abs)
 {
 #ifdef CONFIG_TIMEOUT_64BIT
@@ -994,8 +1044,21 @@ ZTEST_USER(timer_api, test_timeout_abs)
 #endif
 }
 
+/**
+ * @brief Test sleeping until an absolute deadline
+ *
+ * @details Verify that k_sleep() with an absolute timeout (K_TIMEOUT_ABS_TICKS)
+ * wakes the thread at the requested tick-aligned point in time.
+ *
+ * @ingroup kernel_timer_tests
+ * @see k_sleep()
+ * @see K_TIMEOUT_ABS_TICKS
+ */
 ZTEST_USER(timer_api, test_sleep_abs)
 {
+#ifndef CONFIG_TIMEOUT_64BIT
+	ztest_test_skip();
+#else
 	if (!IS_ENABLED(CONFIG_MULTITHREADING)) {
 		/* k_sleep is not supported when multithreading is off. */
 		return;
@@ -1047,7 +1110,7 @@ ZTEST_USER(timer_api, test_sleep_abs)
 	zassert_true(late >= 0 && late <= slop,
 		     "expected wakeup at %lld, got %lld (late %lld)",
 		     start + sleep_ticks, end, late);
-
+#endif
 }
 
 static struct k_timer isr_ctx_timer;
@@ -1197,6 +1260,7 @@ void *setup_timer_api(void)
 	timer_init(&periodicity_timer, NULL, NULL);
 	timer_init(&status_timer, status_expire, status_stop);
 	timer_init(&status_anytime_timer, NULL, NULL);
+	timer_init(&status_stop_timer, NULL, NULL);
 	timer_init(&status_sync_timer, duration_expire, duration_stop);
 	timer_init(&remain_timer, duration_expire, duration_stop);
 	timer_init(&overdue_timer, NULL, NULL);

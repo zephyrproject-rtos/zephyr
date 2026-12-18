@@ -829,8 +829,8 @@ int publish_decode(struct mqtt_client *client, uint8_t flags,
 	int err_code;
 	uint32_t var_header_length;
 
-	param->dup_flag = flags & MQTT_HEADER_DUP_MASK;
-	param->retain_flag = flags & MQTT_HEADER_RETAIN_MASK;
+	param->dup_flag = ((flags & MQTT_HEADER_DUP_MASK) != 0U) ? 1U : 0U;
+	param->retain_flag = ((flags & MQTT_HEADER_RETAIN_MASK) != 0U) ? 1U : 0U;
 	param->message.topic.qos = ((flags & MQTT_HEADER_QOS_MASK) >> 1);
 
 	err_code = unpack_utf8_str(buf, &param->message.topic.topic);

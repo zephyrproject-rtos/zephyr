@@ -47,11 +47,14 @@ jobs:
       options: '--entrypoint /bin/bash'
     env:
       ZEPHYR_TOOLCHAIN_VARIANT: zephyr
-      BSIM_OUT_PATH: /opt/bsim/
-      BSIM_COMPONENTS_PATH: /opt/bsim/components
+      BSIM_OUT_PATH: /opt/bsim_west/bsim/
+      BSIM_COMPONENTS_PATH: /opt/bsim_west/bsim/components
       EDTT_PATH: ../tools/edtt
-    permissions:
-      checks: write # to create the check run entry with test results
+      CCACHE_DIR: /node-cache/ccache-zephyr
+      CCACHE_REMOTE_STORAGE: "redis://cache-*.keydb-cache.svc.cluster.local|shards=1,2,3"
+      CCACHE_REMOTE_ONLY: "true"
+      # `--specs` is ignored because ccache is unable to resolve the toolchain specs file path.
+      CCACHE_IGNOREOPTIONS: '-specs=* --specs=*'
 
     steps:
       - name: Apply container owner mismatch workaround
@@ -89,6 +92,13 @@ jobs:
       - name: Install Python packages
         run: |
           pip install -r scripts/requirements-actions.txt --require-hashes
+
+      - name: Set up ccache
+        run: |
+          mkdir -p ${CCACHE_DIR}
+          ccache -M 10G
+          ccache -p
+          ccache -z -s -vv
 
       - name: Check common triggering files
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
@@ -188,30 +198,38 @@ jobs:
         run: |
           tests/bsim/ci.gpio.sh
 
-      - name: Merge Test Results
+      - name: Print ccache stats
+        if: always()
         run: |
-          junitparser merge --glob "./bsim_*/*bsim_results.*.xml" "./twister-out/twister.xml" "./twister-out-gpio/twister.xml" junit.xml
+          ccache -s -vv
+
+      - name: Merge Test Results
+        if: always()
+        run: |
+          junitparser merge --glob "./twister-out*/twister.xml" junit.xml
           junit2html junit.xml junit.html
 
-      - name: Upload Unit Test Results in HTML
+      - name: Test Results Summary
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
         with:
-          name: HTML Unit Test Results
+          files: "junit.xml"
+          check_run: false
+          comment_mode: off
+
+      - name: Upload Bsim Test Results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bsim-test-results
           if-no-files-found: ignore
           path: |
             junit.html
-
-      - name: Publish Unit Test Results
-        uses: EnricoMi/publish-unit-test-result-action@d0a4676d0e0b938bc201470d88276b7c74c712b3 # v2.24.0
-        with:
-          check_name: Bsim Test Results
-          files: "junit.xml"
-          comment_mode: off
+            junit.xml
 
       - name: Upload Event Details
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: event
           path: |

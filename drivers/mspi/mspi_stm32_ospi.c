@@ -1061,6 +1061,11 @@ static int mspi_stm32_ospi_transceive(const struct device *controller,
 		return -ESTALE;
 	}
 
+	if (xfer->xfer_mode == MSPI_MEMMAP) {
+		LOG_DBG("transceive : memory mapped transfers are not supported");
+		return -ENOTSUP;
+	}
+
 	/* Need to map the xfer to the data context */
 	dev_data->ctx.xfer = *xfer;
 
@@ -1166,7 +1171,7 @@ static int mspi_stm32_ospi_conf_validate(const struct mspi_cfg *config, uint32_t
 		return -ENOTSUP;
 	}
 
-	if (config->num_periph > MSPI_MAX_DEVICE) {
+	if (config->sw_multi_periph && config->num_periph > MSPI_MAX_DEVICE) {
 		LOG_ERR("Invalid MSPI peripheral number.");
 		return -ENOTSUP;
 	}

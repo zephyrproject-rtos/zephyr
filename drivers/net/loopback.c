@@ -46,9 +46,13 @@ static void loopback_init(struct net_if *iface)
 {
 	struct net_if_addr *ifaddr;
 
-	/* RFC 7042, s.2.1.1. address to use in documentation */
-	net_if_set_link_addr(iface, "\x00\x00\x5e\x00\x53\xff", 6,
-			     NET_LINK_DUMMY);
+	/* The loopback has no link layer addressing and no neighbors, so
+	 * it has no link address and does no IPv6 neighbor discovery.
+	 */
+	net_if_flag_set(iface, NET_IF_IPV6_NO_ND);
+
+	/* Each sent packet is cloned into new buffers */
+	net_if_set_tx_sg_frags(iface, NET_IF_TX_SG_FRAGS_UNLIMITED);
 
 	if (IS_ENABLED(CONFIG_NET_IPV4)) {
 		struct net_in_addr ipv4_loopback = NET_INADDR_LOOPBACK_INIT;
@@ -172,7 +176,7 @@ out:
 	return res;
 }
 
-static struct dummy_api loopback_api = {
+static DEVICE_API(dummy, loopback_api) = {
 	.iface_api.init = loopback_init,
 
 	.send = loopback_send,

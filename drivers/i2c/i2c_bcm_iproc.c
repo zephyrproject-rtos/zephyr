@@ -457,6 +457,8 @@ static void iproc_i2c_target_isr(const struct device *dev, uint32_t status)
 static int iproc_i2c_target_register(const struct device *dev,
 				     struct i2c_target_config *target_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct iproc_i2c_data *dd = DEV_DATA(dev);
 	mem_addr_t base = DEV_BASE(dev);
 	int ret = 0;
@@ -481,6 +483,8 @@ static int iproc_i2c_target_register(const struct device *dev,
 
 static int iproc_i2c_target_unregister(const struct device *dev, struct i2c_target_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	uint32_t val;
 	mem_addr_t base = DEV_BASE(dev);
 	struct iproc_i2c_data *dd = DEV_DATA(dev);
@@ -586,6 +590,8 @@ static int iproc_i2c_check_status(const struct device *dev, uint16_t dev_addr, s
 
 static int iproc_i2c_configure(const struct device *dev, uint32_t dev_cfg_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mem_addr_t base = DEV_BASE(dev);
 
 	if (I2C_ADDR_10_BITS & dev_cfg_raw) {
@@ -767,6 +773,8 @@ static int iproc_i2c_transfer_one(const struct device *dev, struct i2c_msg *msg,
 static int iproc_i2c_transfer_multi(const struct device *dev, struct i2c_msg *msgs,
 				    uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int rc;
 	struct i2c_msg *msgs_chk = msgs;
 
@@ -858,6 +866,9 @@ static void iproc_i2c_controller_isr(const struct device *dev, uint32_t status)
 static void iproc_i2c_isr(void *arg)
 {
 	const struct device *dev = (const struct device *)arg;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	mem_addr_t base = DEV_BASE(dev);
 	uint32_t status;
 	uint32_t sl_status, curr_irqs;

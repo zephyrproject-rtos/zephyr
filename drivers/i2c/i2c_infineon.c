@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2023 Cypress Semiconductor Corporation (an Infineon company) or
  * an affiliate of Cypress Semiconductor Corporation
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+ * SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -9,7 +11,7 @@
  * @brief I2C driver for Infineon CAT1 MCU family.
  */
 
-#define DT_DRV_COMPAT infineon_i2c
+#define DT_DRV_COMPAT infineon_scb_i2c
 
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/drivers/pinctrl.h>
@@ -18,6 +20,7 @@
 #include <cyhal_scb_common.h>
 
 #include <zephyr/logging/log.h>
+#include <infineon_scb.h>
 LOG_MODULE_REGISTER(i2c_infineon, CONFIG_I2C_LOG_LEVEL);
 
 #define I2C_CAT1_EVENTS_MASK  (CYHAL_I2C_MASTER_WR_CMPLT_EVENT | CYHAL_I2C_MASTER_RD_CMPLT_EVENT | \
@@ -168,6 +171,8 @@ static void ifx_controller_event_handler(void *callback_arg, cyhal_i2c_event_t e
 
 static int ifx_cat1_i2c_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = dev->data;
 	cy_rslt_t rslt;
 	int ret;
@@ -219,6 +224,8 @@ static int ifx_cat1_i2c_configure(const struct device *dev, uint32_t dev_config)
 
 static int ifx_cat1_i2c_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = dev->data;
 	uint32_t config;
 
@@ -256,6 +263,8 @@ static int ifx_cat1_i2c_msg_validate(struct i2c_msg *msg, uint8_t num_msgs)
 static int ifx_cat1_i2c_transfer(const struct device *dev, struct i2c_msg *msg, uint8_t num_msgs,
 				 uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = dev->data;
 	cy_rslt_t rslt = CY_RSLT_SUCCESS;
 	int ret;
@@ -349,6 +358,8 @@ static int ifx_cat1_i2c_transfer(const struct device *dev, struct i2c_msg *msg, 
 
 static int ifx_cat1_i2c_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = dev->data;
 	const struct ifx_cat1_i2c_config *config = dev->config;
 	cy_rslt_t result;
@@ -419,6 +430,8 @@ static int ifx_cat1_i2c_init(const struct device *dev)
 
 static int ifx_cat1_i2c_target_register(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = (struct ifx_cat1_i2c_data *)dev->data;
 	const struct ifx_cat1_i2c_config *config = dev->config;
 
@@ -450,6 +463,8 @@ static int ifx_cat1_i2c_target_register(const struct device *dev, struct i2c_tar
 
 static int ifx_cat1_i2c_target_unregister(const struct device *dev, struct i2c_target_config *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct ifx_cat1_i2c_data *data = (struct ifx_cat1_i2c_data *)dev->data;
 	const struct ifx_cat1_i2c_config *config = dev->config;
 
@@ -479,20 +494,37 @@ static DEVICE_API(i2c, i2c_cat1_driver_api) = {
 };
 
 /* Macros for I2C instance declaration */
-#define INFINEON_CAT1_I2C_INIT(n)                                                                  \
+#define INFINEON_CAT1_I2C_INIT(n, t)                                                               \
+	IFX_SCB_ASSERT_SINGLE_MODE(n);                                                             \
 	PINCTRL_DT_INST_DEFINE(n);                                                                 \
                                                                                                    \
-	static struct ifx_cat1_i2c_data ifx_cat1_i2c_data##n;                                      \
+	static struct ifx_cat1_i2c_data ifx_cat1_i2c_data_##t##_##n;                               \
                                                                                                    \
-	static const struct ifx_cat1_i2c_config i2c_cat1_cfg_##n = {                               \
+	static const struct ifx_cat1_i2c_config i2c_cat1_cfg_##t##_##n = {                         \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(n),                                         \
 		.controller_frequency = DT_INST_PROP_OR(n, clock_frequency, 100000),               \
-		.reg_addr = (CySCB_Type *)DT_INST_REG_ADDR(n),                                     \
-		.irq_priority = DT_INST_IRQ(n, priority),                                          \
+		.reg_addr = (CySCB_Type *)IFX_SCB_INST_REG_ADDR(n),                                \
+		.irq_priority = IFX_SCB_INST_IRQ(n, priority),                                     \
 	};                                                                                         \
                                                                                                    \
-	I2C_DEVICE_DT_INST_DEFINE(n, ifx_cat1_i2c_init, NULL, &ifx_cat1_i2c_data##n,               \
-				  &i2c_cat1_cfg_##n, POST_KERNEL,                                  \
-				  CONFIG_I2C_INIT_PRIORITY, &i2c_cat1_driver_api);
+	I2C_DEVICE_DT_INST_DEFINE(n, ifx_cat1_i2c_init, NULL, &ifx_cat1_i2c_data_##t##_##n,        \
+				  &i2c_cat1_cfg_##t##_##n, POST_KERNEL, CONFIG_I2C_INIT_PRIORITY,  \
+				  &i2c_cat1_driver_api);
 
-DT_INST_FOREACH_STATUS_OKAY(INFINEON_CAT1_I2C_INIT)
+DT_INST_FOREACH_STATUS_OKAY_VARGS(IFX_SCB_INST_IF_CHILD, INFINEON_CAT1_I2C_INIT, scb)
+
+DT_INST_FOREACH_STATUS_OKAY(IFX_SCB_ASSERT_CHILD)
+DT_FOREACH_STATUS_OKAY(infineon_scb, IFX_SCB_ASSERT_HAS_MODE)
+
+/*
+ * A board may instead select the mode by overriding the SCB node's own
+ * compatible with "infineon,i2c". Instance numbering restarts per
+ * compatible, hence the token passed to INFINEON_CAT1_I2C_INIT() to keep symbol
+ * names distinct.
+ */
+#ifdef CONFIG_I2C_INFINEON_DEPRECATED_COMPAT
+#warning "devicetree: 'infineon,i2c' is deprecated, enable the SCB's 'infineon,scb-i2c' child"
+#endif
+#undef DT_DRV_COMPAT
+#define DT_DRV_COMPAT infineon_i2c
+DT_INST_FOREACH_STATUS_OKAY_VARGS(INFINEON_CAT1_I2C_INIT, dep)

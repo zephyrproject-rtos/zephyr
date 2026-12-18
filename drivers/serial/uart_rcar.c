@@ -15,6 +15,8 @@
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/irq.h>
 #include <zephyr/spinlock.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/util.h>
 
 struct uart_rcar_cfg {
 	DEVICE_MMIO_ROM; /* Must be first */
@@ -33,6 +35,7 @@ struct uart_rcar_data {
 	struct uart_config current_config;
 	uint32_t clk_rate;
 	struct k_spinlock lock;
+	bool configured;
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	uart_irq_callback_user_data_t callback;
 	void *cb_data;
@@ -62,6 +65,13 @@ struct uart_rcar_data {
 #define SCSMR_STOP      BIT(3)  /* Stop Bit Length */
 #define SCSMR_CKS1      BIT(1)  /* Clock Select 1 */
 #define SCSMR_CKS0      BIT(0)  /* Clock Select 0 */
+#define SCSMR_CKS_MASK  (SCSMR_CKS1 | SCSMR_CKS0)
+#define SCSMR_CKS_MAX   3U      /* Clock divided by 64 */
+
+/* SCBRR (Bit Rate Register) */
+#define SCBRR_MAX       255U
+
+#define SCIF_SAMPLING_RATE 16U
 
 /* SCSCR (Serial Control Register) */
 #define SCSCR_TEIE      BIT(11) /* Transmit End Interrupt Enable */
@@ -110,6 +120,9 @@ struct uart_rcar_data {
 #define HSSRR_SRE            BIT(15)      /* Sampling Rate Register Enable */
 #define HSSRR_SRCYC_DEF_VAL  0x7          /* Sampling rate default value */
 
+#define UART_RCAR_CONFIGURE_TIMEOUT_US (300U * USEC_PER_MSEC)
+#define UART_RCAR_CONFIGURE_POLL_US    100U
+
 static uint8_t uart_rcar_read_8(const struct device *dev, uint32_t offs)
 {
 	return sys_read8(DEVICE_MMIO_GET(dev) + offs);
@@ -133,23 +146,53 @@ static void uart_rcar_write_16(const struct device *dev,
 	sys_write16(value, DEVICE_MMIO_GET(dev) + offs);
 }
 
-static void uart_rcar_set_baudrate(const struct device *dev,
-				   uint32_t baud_rate)
+static int uart_rcar_calc_baudrate(const struct device *dev, uint32_t baud_rate,
+				   uint8_t *cks, uint8_t *brr)
 {
 	struct uart_rcar_data *data = dev->data;
 	const struct uart_rcar_cfg *cfg = dev->config;
-	uint8_t reg_val;
+	uint32_t sampling_rate;
 
-	if (cfg->is_hscif) {
-		reg_val = data->clk_rate / (2 * (HSSRR_SRCYC_DEF_VAL + 1) * baud_rate) - 1;
-	} else {
-		reg_val = ((data->clk_rate + 16 * baud_rate) / (32 * baud_rate) - 1);
+	if ((baud_rate == 0U) || (data->clk_rate == 0U)) {
+		return -EINVAL;
 	}
-	uart_rcar_write_8(dev, SCBRR, reg_val);
+
+	sampling_rate = cfg->is_hscif ? (HSSRR_SRCYC_DEF_VAL + 1U) : SCIF_SAMPLING_RATE;
+
+	/*
+	 * HSBRR/SCBRR = clk_rate / (sampling_rate * 2^(2 * CKS + 1) * baud_rate) - 1.
+	 * Use the smallest clock prescaler for which HSBRR/SCBRR fits.
+	 */
+	for (uint32_t n = 0U; n <= SCSMR_CKS_MAX; n++) {
+		uint64_t clk_div = ((uint64_t)sampling_rate * baud_rate) << (2U * n + 1U);
+		uint64_t val;
+
+		if (cfg->is_hscif) {
+			val = data->clk_rate / clk_div;
+		} else {
+			val = (data->clk_rate + (clk_div / 2U)) / clk_div;
+		}
+
+		if (val == 0U) {
+			/* Baud rate too high for the clock rate */
+			return -EINVAL;
+		}
+
+		if (val <= (SCBRR_MAX + 1U)) {
+			*cks = (uint8_t)n;
+			*brr = (uint8_t)(val - 1U);
+			return 0;
+		}
+	}
+
+	/* Baud rate too low for the clock rate */
+	return -EINVAL;
 }
 
 static int uart_rcar_poll_in(const struct device *dev, unsigned char *p_char)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 	uint16_t reg_val;
 	int ret = 0;
@@ -176,6 +219,8 @@ unlock:
 
 static void uart_rcar_poll_out(const struct device *dev, unsigned char out_char)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 	uint16_t reg_val;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
@@ -196,11 +241,15 @@ static void uart_rcar_poll_out(const struct device *dev, unsigned char out_char)
 static int uart_rcar_configure(const struct device *dev,
 			       const struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 	const struct uart_rcar_cfg *cfg_drv = dev->config;
 
 	uint16_t reg_val;
 	k_spinlock_key_t key;
+	uint8_t cks, brr;
+	int ret;
 
 	if (cfg->parity != UART_CFG_PARITY_NONE ||
 	    cfg->stop_bits != UART_CFG_STOP_BITS_1 ||
@@ -209,7 +258,36 @@ static int uart_rcar_configure(const struct device *dev,
 		return -ENOTSUP;
 	}
 
+	ret = uart_rcar_calc_baudrate(dev, cfg->baudrate, &cks, &brr);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Wait for the TX FIFO and shift register without holding the lock. */
+	if (!WAIT_FOR((uart_rcar_read_16(dev, SCFSR) & SCFSR_TEND) != 0U,
+		      UART_RCAR_CONFIGURE_TIMEOUT_US,
+		      k_busy_wait(UART_RCAR_CONFIGURE_POLL_US))) {
+		return -EBUSY;
+	}
+
 	key = k_spin_lock(&data->lock);
+
+	/* Preserve in-flight data when the requested configuration is already applied. */
+	if (data->configured &&
+	    cfg->baudrate == data->current_config.baudrate &&
+	    cfg->parity == data->current_config.parity &&
+	    cfg->stop_bits == data->current_config.stop_bits &&
+	    cfg->data_bits == data->current_config.data_bits &&
+	    cfg->flow_ctrl == data->current_config.flow_ctrl) {
+		k_spin_unlock(&data->lock, key);
+		return 0;
+	}
+
+	/* A TX writer may have queued another byte before the lock was acquired. */
+	if ((uart_rcar_read_16(dev, SCFSR) & SCFSR_TEND) == 0U) {
+		k_spin_unlock(&data->lock, key);
+		return -EBUSY;
+	}
 
 	/* Disable Transmit and Receive */
 	reg_val = uart_rcar_read_16(dev, SCSCR);
@@ -238,7 +316,8 @@ static int uart_rcar_configure(const struct device *dev,
 	/* Serial Configuration (8N1) & Clock divider selection */
 	reg_val = uart_rcar_read_16(dev, SCSMR);
 	reg_val &= ~(SCSMR_C_A | SCSMR_CHR | SCSMR_PE | SCSMR_O_E | SCSMR_STOP |
-		     SCSMR_CKS1 | SCSMR_CKS0);
+		     SCSMR_CKS_MASK);
+	reg_val |= FIELD_PREP(SCSMR_CKS_MASK, cks);
 	uart_rcar_write_16(dev, SCSMR, reg_val);
 
 	if (cfg_drv->is_hscif) {
@@ -247,7 +326,7 @@ static int uart_rcar_configure(const struct device *dev,
 	}
 
 	/* Set baudrate */
-	uart_rcar_set_baudrate(dev, cfg->baudrate);
+	uart_rcar_write_8(dev, SCBRR, brr);
 
 	/* FIFOs data count trigger configuration */
 	reg_val = uart_rcar_read_16(dev, SCFCR);
@@ -263,6 +342,7 @@ static int uart_rcar_configure(const struct device *dev,
 	uart_rcar_write_16(dev, SCSCR, reg_val);
 
 	data->current_config = *cfg;
+	data->configured = true;
 
 	k_spin_unlock(&data->lock, key);
 
@@ -273,6 +353,8 @@ static int uart_rcar_configure(const struct device *dev,
 static int uart_rcar_config_get(const struct device *dev,
 				struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	*cfg = data->current_config;
@@ -283,6 +365,8 @@ static int uart_rcar_config_get(const struct device *dev,
 
 static int uart_rcar_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	const struct uart_rcar_cfg *config = dev->config;
 	struct uart_rcar_data *data = dev->data;
 	int ret;
@@ -335,6 +419,8 @@ static int uart_rcar_fifo_fill(const struct device *dev,
 			       const uint8_t *tx_data,
 			       int len)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 	int num_tx = 0;
 	uint16_t reg_val;
@@ -360,6 +446,8 @@ static int uart_rcar_fifo_fill(const struct device *dev,
 static int uart_rcar_fifo_read(const struct device *dev, uint8_t *rx_data,
 			       const int size)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 	int num_rx = 0;
 	uint16_t reg_val;
@@ -383,6 +471,8 @@ static int uart_rcar_fifo_read(const struct device *dev, uint8_t *rx_data,
 
 static void uart_rcar_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	uint16_t reg_val;
@@ -397,6 +487,8 @@ static void uart_rcar_irq_tx_enable(const struct device *dev)
 
 static void uart_rcar_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	uint16_t reg_val;
@@ -411,11 +503,15 @@ static void uart_rcar_irq_tx_disable(const struct device *dev)
 
 static int uart_rcar_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	return !!(uart_rcar_read_16(dev, SCFSR) & SCFSR_TDFE);
 }
 
 static void uart_rcar_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	uint16_t reg_val;
@@ -430,6 +526,8 @@ static void uart_rcar_irq_rx_enable(const struct device *dev)
 
 static void uart_rcar_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	uint16_t reg_val;
@@ -444,11 +542,15 @@ static void uart_rcar_irq_rx_disable(const struct device *dev)
 
 static int uart_rcar_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	return !!(uart_rcar_read_16(dev, SCFSR) & SCFSR_RDF);
 }
 
 static void uart_rcar_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	uint16_t reg_val;
@@ -463,6 +565,8 @@ static void uart_rcar_irq_err_enable(const struct device *dev)
 
 static void uart_rcar_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	uint16_t reg_val;
@@ -477,6 +581,8 @@ static void uart_rcar_irq_err_disable(const struct device *dev)
 
 static int uart_rcar_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	return (uart_rcar_irq_rx_ready(dev) && uart_rcar_irq_is_enabled(dev, SCSCR_RIE)) ||
 	       (uart_rcar_irq_tx_ready(dev) && uart_rcar_irq_is_enabled(dev, SCSCR_TIE));
 }
@@ -485,6 +591,8 @@ static void uart_rcar_irq_callback_set(const struct device *dev,
 				       uart_irq_callback_user_data_t cb,
 				       void *cb_data)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	data->callback = cb;
@@ -500,6 +608,8 @@ static void uart_rcar_irq_callback_set(const struct device *dev,
  */
 void uart_rcar_isr(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, renesas_rcar_scif, renesas_rcar_hscif);
+
 	struct uart_rcar_data *data = dev->data;
 
 	if (data->callback) {

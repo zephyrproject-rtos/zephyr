@@ -108,7 +108,7 @@ static int tester_send(const struct device *dev, struct net_pkt *pkt)
 
 struct net_udp_context net_udp_context_data;
 
-static struct dummy_api net_udp_if_api = {
+static DEVICE_API(dummy, net_udp_if_api) = {
 	.iface_api.init = net_udp_iface_init,
 	.send = tester_send,
 };
@@ -139,11 +139,12 @@ static enum net_verdict test_ok(struct net_conn *conn,
 				union net_proto_header *proto_hdr,
 				void *user_data)
 {
-	k_sem_give(&recv_lock);
-
 	fail = false;
 
 	returned_ud = user_data;
+
+	/* Wake the test thread only after the results are set */
+	k_sem_give(&recv_lock);
 
 	net_pkt_unref(pkt);
 

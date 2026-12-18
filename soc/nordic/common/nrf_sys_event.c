@@ -177,7 +177,7 @@ union nrf_sys_evt_us {
 
 static int event_register(union nrf_sys_evt_us us, bool force, bool abs)
 {
-	int rv;
+	int rv = 0;
 
 	LOCKED() {
 		if (NRF_SYS_EVENT_GPPI_ENABLED &&

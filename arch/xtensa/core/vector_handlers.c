@@ -27,10 +27,18 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 extern char xtensa_arch_except_epc[];
 extern char xtensa_arch_kernel_oops_epc[];
 
-extern void xtensa_lazy_hifi_save(uint8_t *regs);
-extern void xtensa_lazy_hifi_load(uint8_t *regs);
+extern void xtensa_lazy_cp_save(uint8_t *regs);
+extern void xtensa_lazy_cp_load(uint8_t *regs);
 
-#if defined(CONFIG_XTENSA_LAZY_HIFI_SHARING) && (CONFIG_MP_MAX_NUM_CPUS > 1)
+#ifdef CONFIG_USERSPACE
+Z_EXC_DECLARE(xtensa_user_string_nlen);
+
+static const struct z_exc_handle exceptions[] = {
+	Z_EXC_HANDLE(xtensa_user_string_nlen),
+};
+#endif /* CONFIG_USERSPACE */
+
+#if defined(CONFIG_XTENSA_LAZY_CP_SHARING) && (CONFIG_MP_MAX_NUM_CPUS > 1)
 #define LAZY_COPROCESSOR_LOCK
 
 static struct k_spinlock coprocessor_lock;
@@ -89,8 +97,7 @@ bool xtensa_is_outside_stack_bounds(uintptr_t addr, size_t sz, uint32_t ps)
 		 */
 		start = (uintptr_t)thread->stack_obj;
 		end = Z_STACK_PTR_ALIGN(thread->stack_info.start + thread->stack_info.size);
-	} else if (((ps & PS_RING_MASK) == 0U) &&
-		   ((thread->base.user_options & K_USER) == K_USER)) {
+	} else if (((ps & PS_RING_MASK) == 0U) && k_thread_is_user_thread(thread)) {
 		/* Check if this is a user thread, and that it was running in
 		 * kernel mode. If so, we must have been doing a syscall, so
 		 * check with privileged stack bounds.
@@ -103,7 +110,7 @@ bool xtensa_is_outside_stack_bounds(uintptr_t addr, size_t sz, uint32_t ps)
 		end = Z_STACK_PTR_ALIGN(thread->stack_info.start + thread->stack_info.size);
 	}
 
-	invalid = (addr <= start) || ((addr + sz) >= end);
+	invalid = (addr <= start) || (sz > (UINTPTR_MAX - addr)) || ((addr + sz) >= end);
 
 	return invalid;
 }
@@ -214,6 +221,15 @@ void xtensa_dump_stack(const void *stack)
 #endif
 }
 
+/**
+ * @brief Extract a bit field.
+ *
+ * @param offset Position of the least significant bit of the field.
+ * @param num_bits Width of the field.
+ * @param val Value to extract from.
+ *
+ * @return Field value.
+ */
 static inline unsigned int get_bits(int offset, int num_bits, unsigned int val)
 {
 	int mask;
@@ -223,6 +239,13 @@ static inline unsigned int get_bits(int offset, int num_bits, unsigned int val)
 	return val & mask;
 }
 
+/**
+ * @brief Print the cause, PC and PS of a fatal exception.
+ *
+ * @param print_stack Interrupt stack frame of the exception.
+ * @param is_dblexc True for a double exception.
+ * @param depc Value of DEPC, printed for double exceptions only.
+ */
 static void print_fatal_exception(void *print_stack, bool is_dblexc, uint32_t depc)
 {
 	void *pc;
@@ -235,22 +258,23 @@ static void print_fatal_exception(void *print_stack, bool is_dblexc, uint32_t de
 		EXCEPTION_DUMP(" ** FATAL EXCEPTION");
 	}
 
-	EXCEPTION_DUMP(" ** CPU %d EXCCAUSE %u (%s)",
-		arch_curr_cpu()->id, (uint32_t)bsa->exccause,
-		xtensa_exccause(bsa->exccause));
-
 	/* Don't print information if the BSA area is invalid as any elements
 	 * obtained via de-referencing the pointer are probably also invalid.
 	 * Or worse, cause another access violation.
 	 */
 	if (xtensa_is_outside_stack_bounds((uintptr_t)bsa, sizeof(*bsa), UINT32_MAX)) {
-		EXCEPTION_DUMP(" ** VADDR %p Invalid SP %p", (void *)bsa->excvaddr, print_stack);
+		EXCEPTION_DUMP(" ** CPU %d Invalid BSA %p SP %p", arch_curr_cpu()->id, bsa,
+			       print_stack);
 		/* Do not waste hook bandwidth on broken records. */
 #if defined(CONFIG_EXCEPTION_DUMP_HOOK)
 		arch_exception_call_drain_hook(true);
 #endif
 		return;
 	}
+
+	EXCEPTION_DUMP(" ** CPU %d EXCCAUSE %u (%s)",
+		arch_curr_cpu()->id, (uint32_t)bsa->exccause,
+		xtensa_exccause(bsa->exccause));
 
 	ps = bsa->ps;
 	pc = (void *)bsa->pc;
@@ -272,6 +296,9 @@ static void print_fatal_exception(void *print_stack, bool is_dblexc, uint32_t de
 		       get_bits(XCHAL_PS_CALLINC_SHIFT, XCHAL_PS_CALLINC_BITS, ps));
 }
 
+/**
+ * @brief Stop thread usage accounting on interrupt entry.
+ */
 static ALWAYS_INLINE void usage_stop(void)
 {
 #ifdef CONFIG_SCHED_THREAD_USAGE
@@ -279,6 +306,9 @@ static ALWAYS_INLINE void usage_stop(void)
 #endif
 }
 
+/**
+ * @brief Notify tracing and idle hooks of ISR entry.
+ */
 static ALWAYS_INLINE void isr_enter_hook(void)
 {
 #if defined(CONFIG_TRACING_ISR) || defined(CONFIG_SYS_IDLE_HOOKS)
@@ -292,11 +322,36 @@ static ALWAYS_INLINE void isr_enter_hook(void)
 #endif
 }
 
+/**
+ * @brief Select the context to return to from an interrupt.
+ *
+ * @param interrupted Switch handle of the interrupted context.
+ *
+ * @return Switch handle of the next thread when leaving the outermost
+ *         interrupt, @p interrupted otherwise.
+ */
 static inline void *return_to(void *interrupted)
 {
 #ifdef CONFIG_MULTITHREADING
-	return _current_cpu->nested <= 1 ?
-		z_get_next_switch_handle(interrupted) : interrupted;
+	void *next =
+		_current_cpu->nested <= 1 ? z_get_next_switch_handle(interrupted) : interrupted;
+
+#ifdef CONFIG_XTENSA_LAZY_CP_SHARING
+	if (next != interrupted) {
+		unsigned int cp;
+
+		/* Disable the shared coprocessor, as xtensa_switch() does, so
+		 * that the incoming thread traps on its first coprocessor
+		 * instruction instead of using the registers of the current
+		 * owner.
+		 */
+		__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
+		cp &= ~BIT(XTENSA_CP_ID);
+		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
+	}
+#endif /* CONFIG_XTENSA_LAZY_CP_SHARING */
+
+	return next;
 #else
 	return interrupted;
 #endif /* CONFIG_MULTITHREADING */
@@ -304,11 +359,15 @@ static inline void *return_to(void *interrupted)
 
 #if defined(LAZY_COPROCESSOR_LOCK)
 /**
- * Spin until thread is no longer the HiFi owner on specified CPU.
+ * @brief Spin until thread is no longer the coprocessor owner on specified CPU.
+ *
  * Note: Interrupts are locked on entry. Unlock before spinning to allow
  * an IPI to be caught and processed; restore them afterwards.
+ *
+ * @param cpu CPU owning the coprocessor state of @p thread.
+ * @param thread Thread whose coprocessor state is being saved.
  */
-static void spin_while_hifi_owner(struct _cpu *cpu, struct k_thread *thread)
+static void spin_while_cp_owner(struct _cpu *cpu, struct k_thread *thread)
 {
 	unsigned int key;
 	unsigned int original;
@@ -318,10 +377,10 @@ static void spin_while_hifi_owner(struct _cpu *cpu, struct k_thread *thread)
 	unlocked = original & ~PS_INTLEVEL_MASK;
 	__asm__ volatile("wsr.ps %0; rsync" :: "r"(unlocked) : "memory");
 
-	/* Spin until thread is no longer the HiFi owner on the other CPU */
+	/* Spin until thread is no longer the owner on the other CPU */
 
 	while ((struct k_thread *)
-	       atomic_ptr_get(&cpu->arch.hifi_owner) == thread) {
+	       atomic_ptr_get(&cpu->arch.cp_owner) == thread) {
 		key = arch_irq_lock();
 		arch_spin_relax();
 		arch_irq_unlock(key);
@@ -331,17 +390,24 @@ static void spin_while_hifi_owner(struct _cpu *cpu, struct k_thread *thread)
 }
 
 /**
- * Determine if the thread is the owner of a HiFi on another CPU. This is
+ * @brief Find the other CPU, if any, owning the coprocessor state of a thread.
+ *
+ * Determine if the thread is the coprocessor owner on another CPU. This is
  * called with the coprocessor lock held
+ *
+ * @param thread Thread to look up.
+ *
+ * @return CPU owning the coprocessor state of @p thread, NULL if none other
+ *         than the current CPU.
  */
-static struct _cpu *thread_hifi_owner_elsewhere(struct k_thread *thread)
+static struct _cpu *thread_cp_owner_elsewhere(struct k_thread *thread)
 {
 	struct _cpu *this_cpu = arch_curr_cpu();
 	struct k_thread *owner;
 
 	for (unsigned int i = 0; i < CONFIG_MP_MAX_NUM_CPUS; i++) {
 		owner = (struct k_thread *)
-			atomic_ptr_get(&_kernel.cpus[i].arch.hifi_owner);
+			atomic_ptr_get(&_kernel.cpus[i].arch.cp_owner);
 		if ((this_cpu != &_kernel.cpus[i]) && (owner == thread)) {
 			return &_kernel.cpus[i];
 		}
@@ -351,35 +417,35 @@ static struct _cpu *thread_hifi_owner_elsewhere(struct k_thread *thread)
 #endif
 
 /**
- * This routine only needed for SMP systems with HiFi sharing. It handles the
- * IPI sent to save the HiFi registers so the owner can load them onto another
- * CPU.
+ * This routine only needed for SMP systems with coprocessor sharing. It handles
+ * the IPI sent to save the coprocessor registers so the owner can load them onto
+ * another CPU.
  */
 void arch_ipi_lazy_coprocessors_save(void)
 {
 #if defined(LAZY_COPROCESSOR_LOCK)
 	k_spinlock_key_t key = k_spin_lock(&coprocessor_lock);
 	struct _cpu *cpu = arch_curr_cpu();
-	struct k_thread *save_hifi = (struct k_thread *)
-				     atomic_ptr_get(&cpu->arch.save_hifi);
-	struct k_thread *hifi_owner = (struct k_thread *)
-				      atomic_ptr_get(&cpu->arch.hifi_owner);
+	struct k_thread *save_cp = (struct k_thread *)
+				     atomic_ptr_get(&cpu->arch.save_cp);
+	struct k_thread *cp_owner = (struct k_thread *)
+				      atomic_ptr_get(&cpu->arch.cp_owner);
 
-	if ((save_hifi == hifi_owner) && (save_hifi != NULL)) {
+	if ((save_cp == cp_owner) && (save_cp != NULL)) {
 		unsigned int cp;
 
 		__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-		cp |= BIT(XCHAL_CP_ID_AUDIOENGINELX);
+		cp |= BIT(XTENSA_CP_ID);
 		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
 
-		xtensa_lazy_hifi_save(save_hifi->arch.hifi_regs);
+		xtensa_lazy_cp_save(save_cp->arch.cp_regs);
 
-		cp &= ~BIT(XCHAL_CP_ID_AUDIOENGINELX);
+		cp &= ~BIT(XTENSA_CP_ID);
 		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
 
-		atomic_ptr_set(&cpu->arch.hifi_owner, NULL);
+		atomic_ptr_set(&cpu->arch.cp_owner, NULL);
 	}
-	atomic_ptr_set(&cpu->arch.save_hifi, NULL);
+	atomic_ptr_set(&cpu->arch.save_cp, NULL);
 	k_spin_unlock(&coprocessor_lock, key);
 #endif
 }
@@ -450,10 +516,14 @@ static const uint32_t xtensa_lvl_mask[MAX_INTR_LEVEL][GRP_COUNT] = {
 #endif
 };
 
-/* Handles all interrupts for given IRQ Level.
+/**
+ * @brief Handle all pending interrupts of an interrupt level.
+ *
  * - Supports up to 128 interrupts (max supported by Xtensa)
  * - Supports all IRQ levels
  * - Uses __builtin_ctz that for most xtensa configurations will be optimized using nsau instruction
+ *
+ * @param irq_lvl Interrupt level, starting at 1.
  */
 __unused static void xtensa_handle_irq_lvl(int irq_lvl)
 {
@@ -512,6 +582,14 @@ __unused static void xtensa_handle_irq_lvl(int irq_lvl)
 #endif
 }
 
+/**
+ * @brief Define the C handler xtensa_int\<l\>_c() of interrupt level @p l.
+ *
+ * The handler takes the interrupted stack frame and returns the switch
+ * handle of the context to return to.
+ *
+ * @param l Interrupt level.
+ */
 #define DEF_INT_C_HANDLER(l)                                                                       \
 	__unused void *xtensa_int##l##_c(void *interrupted_stack)                                  \
 	{                                                                                          \
@@ -546,6 +624,13 @@ DEF_INT_C_HANDLER(7)
 #endif
 
 #if XCHAL_HAVE_NMI
+/**
+ * @brief C handler for the non-maskable interrupt.
+ *
+ * @param interrupted_stack Interrupt stack frame of the interrupted context.
+ *
+ * @return Switch handle of the context to return to.
+ */
 __unused void *xtensa_nmi_c(void *interrupted_stack)
 {
 	usage_stop();
@@ -557,10 +642,16 @@ __unused void *xtensa_nmi_c(void *interrupted_stack)
 
 static inline DEF_INT_C_HANDLER(1)
 
-/* C handler for level 1 exceptions/interrupts.  Hooked from the
- * DEF_EXCINT 1 vector declaration in assembly code.  This one looks
+/**
+ * @brief C handler for level 1 exceptions/interrupts.
+ *
+ * Hooked from the DEF_EXCINT 1 vector declaration in assembly code.  This one looks
  * different because exceptions and interrupts land at the same
  * vector; other interrupt levels have their own vectors.
+ *
+ * @param esf Exception stack frame.
+ *
+ * @return Switch handle of the context to return to.
  */
 void *xtensa_excint1_c(void *esf)
 {
@@ -608,39 +699,39 @@ void *xtensa_excint1_c(void *esf)
 		bsa->pc += 3;
 		break;
 #endif /* !CONFIG_USERSPACE */
-#ifdef CONFIG_XTENSA_LAZY_HIFI_SHARING
-	case EXCCAUSE_CP_DISABLED(XCHAL_CP_ID_AUDIOENGINELX):
-		/* Identify the interrupted thread and the old HiFi owner */
+#ifdef CONFIG_XTENSA_LAZY_CP_SHARING
+	case EXCCAUSE_CP_DISABLED(XTENSA_CP_ID):
+		/* Identify the interrupted thread and the old owner */
 		struct k_thread *thread = _current;
 		struct k_thread *owner;
 		unsigned int cp;
 
 #if defined(LAZY_COPROCESSOR_LOCK)
 		/*
-		 * If the interrupted thread is a HiFi owner on another CPU,
-		 * then send an IPI to that CPU to have it save its HiFi state
+		 * If the interrupted thread is the owner on another CPU,
+		 * then send an IPI to that CPU to have it save its state
 		 * and then return. This CPU will continue to raise the current
 		 * exception (and send IPIs) until the other CPU has both saved
-		 * the HiFi registers and cleared its HiFi owner.
+		 * the coprocessor registers and cleared its owner.
 		 */
 
 		k_spinlock_key_t key  = k_spin_lock(&coprocessor_lock);
-		struct _cpu *cpu = thread_hifi_owner_elsewhere(thread);
+		struct _cpu *cpu = thread_cp_owner_elsewhere(thread);
 
 		if (cpu != NULL) {
-			cpu->arch.save_hifi = thread;
+			cpu->arch.save_cp = thread;
 			arch_sched_directed_ipi(BIT(cpu->id));
 			k_spin_unlock(&coprocessor_lock, key);
-			spin_while_hifi_owner(cpu, thread);
+			spin_while_cp_owner(cpu, thread);
 			key = k_spin_lock(&coprocessor_lock);
 		}
 #endif
 		owner = (struct k_thread *)
-			atomic_ptr_get(&arch_curr_cpu()->arch.hifi_owner);
+			atomic_ptr_get(&arch_curr_cpu()->arch.cp_owner);
 
-		/* Enable the HiFi coprocessor */
+		/* Enable the shared coprocessor */
 		__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-		cp |= BIT(XCHAL_CP_ID_AUDIOENGINELX);
+		cp |= BIT(XTENSA_CP_ID);
 		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
 
 		if (owner == thread) {
@@ -651,16 +742,16 @@ void *xtensa_excint1_c(void *esf)
 		}
 
 		if (owner != NULL) {
-			xtensa_lazy_hifi_save(owner->arch.hifi_regs);
+			xtensa_lazy_cp_save(owner->arch.cp_regs);
 		}
 
-		atomic_ptr_set(&arch_curr_cpu()->arch.hifi_owner, thread);
+		atomic_ptr_set(&arch_curr_cpu()->arch.cp_owner, thread);
 #if defined(LAZY_COPROCESSOR_LOCK)
 		k_spin_unlock(&coprocessor_lock, key);
 #endif
-		xtensa_lazy_hifi_load(thread->arch.hifi_regs);
+		xtensa_lazy_cp_load(thread->arch.cp_regs);
 		break;
-#endif /* CONFIG_XTENSA_LAZY_HIFI_SHARING */
+#endif /* CONFIG_XTENSA_LAZY_CP_SHARING */
 #if defined(CONFIG_XTENSA_MMU) && defined(CONFIG_USERSPACE)
 	case EXCCAUSE_ITLB_MULTIHIT:
 		xtensa_exc_itlb_multihit_handle((void *)bsa->excvaddr);
@@ -726,6 +817,20 @@ void *xtensa_excint1_c(void *esf)
 			bsa->exccause = cause;
 		}
 
+#if defined(CONFIG_USERSPACE)
+		/* If the faulting address is from one of the known
+		 * exceptions that should not be fatal, return to
+		 * the fixup address.
+		 */
+		for (int i = 0; i < ARRAY_SIZE(exceptions); i++) {
+			if ((pc >= exceptions[i].start) && (pc < exceptions[i].end)) {
+				bsa->pc = (uintptr_t)exceptions[i].fixup;
+
+				goto fixup_out;
+			}
+		}
+#endif /* CONFIG_USERSPACE */
+
 skip_checks:
 		if (reason != K_ERR_KERNEL_OOPS) {
 			print_fatal_exception(print_stack, is_dblexc, depc);
@@ -773,6 +878,9 @@ skip_checks:
 		_current_cpu->nested = 1;
 	}
 
+#if defined(CONFIG_USERSPACE)
+fixup_out:
+#endif
 #if defined(CONFIG_XTENSA_MMU)
 	if (is_dblexc) {
 		XTENSA_WSR(ZSR_DEPC_SAVE_STR, 0);
@@ -798,6 +906,13 @@ return_to_interrupted:
 }
 
 #if defined(CONFIG_GDBSTUB)
+/**
+ * @brief C handler for the debug interrupt, entering the GDB stub.
+ *
+ * @param interrupted_stack Interrupt stack frame of the interrupted context.
+ *
+ * @return Switch handle of the context to return to.
+ */
 void *xtensa_debugint_c(int *interrupted_stack)
 {
 	extern void z_gdb_isr(struct arch_esf *esf);

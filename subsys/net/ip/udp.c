@@ -59,6 +59,11 @@ int net_udp_finalize(struct net_pkt *pkt, bool force_chksum)
 	udp_hdr->len = net_htons(length);
 	udp_hdr->chksum = 0U;
 
+	/* Every datagram of a block gets its own checksum when it is split */
+	if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+		return net_pkt_set_data(pkt, &udp_access);
+	}
+
 	if (net_if_need_calc_tx_checksum(net_pkt_iface(pkt), type) || force_chksum) {
 		int ret;
 		uint16_t chksum = 0;
@@ -185,7 +190,7 @@ struct net_udp_hdr *net_udp_input(struct net_pkt *pkt,
 
 	if (IS_ENABLED(CONFIG_NET_IPV4) && net_pkt_family(pkt) == NET_AF_INET) {
 		uint16_t ipv4_total_len = net_ntohs(NET_IPV4_HDR(pkt)->len);
-		uint16_t ipv4_hdr_len = net_pkt_ip_hdr_len(pkt);
+		uint16_t ipv4_hdr_len = net_pkt_ip_hdr_len(pkt) + net_pkt_ipv4_opts_len(pkt);
 
 		if (ipv4_total_len < ipv4_hdr_len) {
 			NET_DBG("DROP: Invalid IPv4 total length");

@@ -121,6 +121,15 @@ int supplicant_reset_stats(const struct device *dev, struct net_if *iface);
  */
 int supplicant_pmksa_flush(const struct device *dev, struct net_if *iface);
 
+#if defined(CONFIG_WIFI_MGMT_PMKSA_EXPORT) || defined(__DOXYGEN__)
+int supplicant_pmksa_get(const struct device *dev, struct net_if *iface,
+			 struct wifi_pmksa_cache_query *query);
+#endif
+
+#if defined(CONFIG_WIFI_MGMT_PMKSA_IMPORT) || defined(__DOXYGEN__)
+int supplicant_pmksa_flush_external(const struct device *dev, struct net_if *iface);
+#endif
+
 /** Set or get 11K status
  *
  * @param dev Pointer to the device structure for the driver instance.
@@ -340,7 +349,7 @@ int supplicant_get_wifi_conn_params(const struct device *dev, struct net_if *ifa
  *
  * @param dev Pointer to the device structure for the driver instance
  * @param iface Network interface to use
- * @param params wps operarion parameters
+ * @param params wps operation parameters
  *
  * @return 0 if ok, < 0 if error
  */

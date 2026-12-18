@@ -36,6 +36,8 @@ struct nxp_imx_netc_mdio_data {
 static int nxp_imx_netc_mdio_read(const struct device *dev, uint8_t prtad, uint8_t regad,
 				  uint16_t *regval)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_imx_netc_mdio_data *data = dev->data;
 	status_t result;
 
@@ -49,6 +51,8 @@ static int nxp_imx_netc_mdio_read(const struct device *dev, uint8_t prtad, uint8
 static int nxp_imx_netc_mdio_write(const struct device *dev, uint8_t prtad, uint8_t regad,
 				   uint16_t regval)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_imx_netc_mdio_data *data = dev->data;
 	status_t result;
 
@@ -61,6 +65,8 @@ static int nxp_imx_netc_mdio_write(const struct device *dev, uint8_t prtad, uint
 
 static int nxp_imx_netc_mdio_initialize(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct nxp_imx_netc_mdio_data *data = dev->data;
 	const struct nxp_imx_netc_mdio_config *cfg = dev->config;
 	netc_mdio_config_t mdio_config = {0};
@@ -105,7 +111,7 @@ static DEVICE_API(mdio, nxp_imx_netc_mdio_api) = {
 		.clock_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(n)),                                \
 		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, name),              \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(n, &nxp_imx_netc_mdio_initialize, NULL,                              \
+	DEVICE_DT_INST_DEFINE(n, nxp_imx_netc_mdio_initialize, NULL,                               \
 			      &nxp_imx_netc_mdio##n##_data, &nxp_imx_netc_mdio##n##_cfg,           \
 			      POST_KERNEL, CONFIG_MDIO_INIT_PRIORITY, &nxp_imx_netc_mdio_api);
 

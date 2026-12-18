@@ -814,6 +814,12 @@ static int stm32_xspi_config_mem(const struct device *dev)
 	/* Wait that the configuration is effective and check that memory is ready */
 	k_busy_wait(STM32_XSPI_WRITE_REG_MAX_TIME * USEC_PER_MSEC);
 
+	if (HAL_XSPI_SetClockPrescaler(&dev_data->hxspi,
+				dev_data->hxspi.Init.ClockPrescaler) != HAL_OK) {
+		LOG_ERR("XSPI prescaler switch failed");
+		return -EIO;
+	}
+
 	/* Reconfigure the memory type of the peripheral */
 	dev_data->hxspi.Init.MemoryType            = HAL_XSPI_MEMTYPE_MACRONIX;
 	dev_data->hxspi.Init.DelayHoldQuarterCycle = HAL_XSPI_DHQC_ENABLE;
@@ -864,8 +870,6 @@ static int stm32_xspi_config_mem(const struct device *dev)
 /* gpio or send the different reset command to the NOR flash in SPI/OSPI and STR/DTR */
 static int stm32_xspi_mem_reset(const struct device *dev)
 {
-	struct flash_stm32_xspi_data *dev_data = dev->data;
-
 #if STM32_XSPI_RESET_GPIO
 	const struct flash_stm32_xspi_config *dev_cfg = dev->config;
 
@@ -874,6 +878,7 @@ static int stm32_xspi_mem_reset(const struct device *dev)
 	k_msleep(dev_cfg->reset_gpios_duration);
 	gpio_pin_set_dt(&dev_cfg->reset, 0);
 #else
+	struct flash_stm32_xspi_data *dev_data = dev->data;
 
 	/* Reset command sent successively for each mode SPI/OPS & STR/DTR */
 	XSPI_RegularCmdTypeDef s_command = {
@@ -2382,8 +2387,33 @@ static int flash_stm32_xspi_init(const struct device *dev)
 		return -EINVAL;
 	}
 
+	/*
+	 * Use a conservative clock for the SPI-mode init phase (reset, status
+	 * polling, JEDEC ID read).  The flash's SPI-mode max clock can be much
+	 * lower than its OPI-DTR max.
+	 * The target (fast) prescaler is applied later after the flash has been
+	 * reconfigured for its target bus mode (OPI STR/DTR).
+	 */
+	uint32_t init_prescaler = prescaler;
+
+	if (dev_cfg->data_mode == XSPI_OCTO_MODE) {
+		uint32_t p;
+
+		for (p = STM32_XSPI_CLOCK_PRESCALER_MIN;
+		     p <= STM32_XSPI_CLOCK_PRESCALER_MAX;
+		     p++) {
+			if (STM32_XSPI_CLOCK_COMPUTE(ahb_clock_freq, p) <=
+			    STM32_XSPI_SPI_INIT_MAX_FREQ) {
+				break;
+			}
+		}
+		if (p > prescaler) {
+			init_prescaler = p;
+		}
+	}
+
 	/* Initialize XSPI HAL structure completely */
-	dev_data->hxspi.Init.ClockPrescaler = prescaler;
+	dev_data->hxspi.Init.ClockPrescaler = init_prescaler;
 	/* The stm32 hal_xspi driver does not reduce DEVSIZE before writing the DCR1 */
 	dev_data->hxspi.Init.MemorySize = find_lsb_set(dev_cfg->flash_size) - 2;
 #if defined(XSPI_DCR2_WRAPSIZE)
@@ -2409,21 +2439,6 @@ static int flash_stm32_xspi_init(const struct device *dev)
 
 	LOG_DBG("XSPI Init'd");
 
-#if defined(XSPI_DCR1_DLYBYP)
-	/* XSPI delay block init Function */
-	HAL_XSPI_DLYB_CfgTypeDef xspi_delay_block_cfg = {0};
-
-	(void)HAL_XSPI_DLYB_GetClockPeriod(&dev_data->hxspi, &xspi_delay_block_cfg);
-	/*  with DTR, set the PhaseSel/4 (empiric value from stm32Cube) */
-	xspi_delay_block_cfg.PhaseSel /= 4;
-
-	if (HAL_XSPI_DLYB_SetConfig(&dev_data->hxspi, &xspi_delay_block_cfg) != HAL_OK) {
-		LOG_ERR("XSPI DelayBlock failed");
-		return -EIO;
-	}
-
-	LOG_DBG("Delay Block Init");
-#endif /* XSPI_DCR1_DLYBYP */
 
 #ifdef CONFIG_FLASH_STM32_XSPI_DMA
 	/* Configure and enable the DMA channels after XSPI config */
@@ -2488,11 +2503,39 @@ static int flash_stm32_xspi_init(const struct device *dev)
 	}
 #endif /* CONFIG_FLASH_JESD216_API */
 
+	/* Switch to the target (fast) prescaler */
+	if (prescaler != init_prescaler) {
+		dev_data->hxspi.Init.ClockPrescaler = prescaler;
+		LOG_DBG("XSPI clock prescaler %u -> %u", init_prescaler, prescaler);
+	}
+
 	if (stm32_xspi_config_mem(dev) != 0) {
 		LOG_ERR("OSPI mode not config'd (%u rate %u)",
 			dev_cfg->data_mode, dev_cfg->data_rate);
 		return -EIO;
 	}
+
+
+#if defined(XSPI_DCR1_DLYBYP)
+	/*
+	 * Note: delay block (DLYB) configuration is deferred until after
+	 * stm32_xspi_config_mem() and the prescaler switch to the target
+	 * clock speed, so that calibration runs at the actual operating
+	 * frequency rather than the conservative SPI-mode init frequency.
+	 */
+	HAL_XSPI_DLYB_CfgTypeDef xspi_delay_block_cfg = {0};
+
+	(void)HAL_XSPI_DLYB_GetClockPeriod(&dev_data->hxspi, &xspi_delay_block_cfg);
+	/* with DTR, set the PhaseSel/4 (empiric value from STM32Cube) */
+	xspi_delay_block_cfg.PhaseSel /= 4;
+
+	if (HAL_XSPI_DLYB_SetConfig(&dev_data->hxspi,
+				&xspi_delay_block_cfg) != HAL_OK) {
+		LOG_ERR("XSPI DelayBlock failed");
+		return -EIO;
+	}
+	LOG_DBG("Delay Block Init");
+#endif /* XSPI_DCR1_DLYBYP */
 
 	/* Send the instruction to read the SFDP  */
 	const uint8_t decl_nph = 2;
@@ -2546,7 +2589,7 @@ static int flash_stm32_xspi_init(const struct device *dev)
 
 			if (ret != 0) {
 				LOG_ERR("SFDP BFP failed: %d", ret);
-				break;
+				return ret;
 			}
 		}
 		if (id == JESD216_SFDP_PARAM_ID_4B_ADDR_INSTR) {
@@ -2624,32 +2667,29 @@ static int flash_stm32_xspi_init(const struct device *dev)
 #define DMA_CHANNEL_CONFIG(node, dir)						\
 		DT_DMAS_CELL_BY_NAME(node, dir, channel_config)
 
-#define XSPI_DMA_CHANNEL_INIT(node, dir, dir_cap, src_dev, dest_dev)		\
+#define XSPI_DMA_CHANNEL_INIT(node, dir, src_dev, dest_dev)			\
 	.dev = DEVICE_DT_GET(DT_DMAS_CTLR(node)),				\
 	.channel = DT_DMAS_CELL_BY_NAME(node, dir, channel),			\
 	.reg = (DMA_TypeDef *)DT_REG_ADDR(					\
 				   DT_PHANDLE_BY_NAME(node, dmas, dir)),	\
 	.cfg = {								\
 		.dma_slot = DT_DMAS_CELL_BY_NAME(node, dir, slot),		\
-		.channel_direction = STM32_DMA_CONFIG_DIRECTION(		\
-					DMA_CHANNEL_CONFIG(node, dir)),	\
+		.channel_direction = src_dev##_TO_##dest_dev,			\
 		.channel_priority = STM32_DMA_CONFIG_PRIORITY(			\
 					DMA_CHANNEL_CONFIG(node, dir)),		\
 		.dma_callback = xspi_dma_callback,				\
 	},									\
-	.src_addr_increment = STM32_DMA_CONFIG_##src_dev##_ADDR_INC(		\
-				DMA_CHANNEL_CONFIG(node, dir)),			\
-	.dst_addr_increment = STM32_DMA_CONFIG_##dest_dev##_ADDR_INC(		\
-				DMA_CHANNEL_CONFIG(node, dir)),
+	.src_addr_increment = STM32_DMA_ADDR_INC_##src_dev,			\
+	.dst_addr_increment = STM32_DMA_ADDR_INC_##dest_dev,
 
-#define XSPI_DMA_CHANNEL(node, dir, DIR, src, dest)				\
+#define XSPI_DMA_CHANNEL(node, dir, src, dest)					\
 	.dma_##dir = {								\
 		COND_CODE_1(DT_DMAS_HAS_NAME(node, dir),			\
-			(XSPI_DMA_CHANNEL_INIT(node, dir, DIR, src, dest)),	\
+			(XSPI_DMA_CHANNEL_INIT(node, dir, src, dest)),		\
 			(NULL))							\
 		},
 #else
-#define XSPI_DMA_CHANNEL(node, dir, DIR, src, dest)
+#define XSPI_DMA_CHANNEL(node, dir, src, dest)
 #endif /* CONFIG_USE_STM32_HAL_DMA */
 
 #define DT_WRITEOC_PROP_OR(inst, default_value)							\
@@ -2759,8 +2799,8 @@ static int flash_stm32_xspi_init(const struct device *dev)
 				(.jedec_id = DT_INST_PROP(inst, jedec_id),))			\
 		))									\
 												\
-		XSPI_DMA_CHANNEL(STM32_XSPI_NODE(inst), tx, TX, MEMORY, PERIPHERAL)		\
-		XSPI_DMA_CHANNEL(STM32_XSPI_NODE(inst), rx, RX, PERIPHERAL, MEMORY)		\
+		XSPI_DMA_CHANNEL(STM32_XSPI_NODE(inst), tx, MEMORY, PERIPHERAL)			\
+		XSPI_DMA_CHANNEL(STM32_XSPI_NODE(inst), rx, PERIPHERAL, MEMORY)			\
 	};											\
 												\
 	DEVICE_DT_INST_DEFINE(inst, &flash_stm32_xspi_init, NULL,				\

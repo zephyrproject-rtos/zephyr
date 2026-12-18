@@ -162,6 +162,9 @@ endif # HAS_FLASH_LOAD_OFFSET || $(DT_HAS_MAPPED_PARTITION)
 config ROM_START_OFFSET
 	hex
 	prompt "ROM start offset" if !BOOTLOADER_MCUBOOT
+	default 0x1000 if BOOTLOADER_MCUBOOT && CPU_CORTEX_M && NUM_IRQS > 496
+	default 0x800 if BOOTLOADER_MCUBOOT && CPU_CORTEX_M && NUM_IRQS > 240
+	default 0x400 if BOOTLOADER_MCUBOOT && CPU_CORTEX_M && NUM_IRQS > 112
 	default 0x200 if BOOTLOADER_MCUBOOT
 	default 0
 	help
@@ -170,9 +173,12 @@ config ROM_START_OFFSET
 	  space between the beginning of the image and the start of the first
 	  section to store an image header or any other metadata.
 	  In the particular case of the MCUboot bootloader this reserves enough
-	  space to store the image header, which should also meet vector table
-	  alignment requirements on most ARM targets, although some targets
-	  may require smaller or larger values.
+	  space to store the image header, and also satisfies the vector table
+	  alignment requirements of Cortex-M targets. The VTOR offset must be
+	  aligned to 4 * (16 + NUM_IRQS) bytes rounded up to a power of two,
+	  so the default grows with the number of interrupts.
+	  Targets with requirements beyond this (e.g. additional metadata
+	  before the image) must still override this value.
 
 config ROM_END_OFFSET
 	hex "ROM end offset"
@@ -330,6 +336,11 @@ config LINKER_USE_RELAX
 	  Disabling it can reduce performance, as the linker is no longer able to substiture long /
 	  in-effective jump calls to shorter / more effective instructions.
 
+config LINKER_LLD
+	bool
+	help
+	  Hidden symbol selected by toolchains when the LLVM lld or a LLVM lld based linker is used.
+
 endmenu # "Linker Sections"
 
 config LINKER_ITERABLE_SUBALIGN
@@ -398,6 +409,16 @@ config TOOLCHAIN_SUPPORTS_GNU_EXTENSIONS
 	default y if "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "zephyr"
 	help
 	  Hidden option to signal that toolchain supports GNU Extensions.
+
+config TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN
+	bool
+	default y if "$(ZEPHYR_TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN)" = "y"
+	default y if "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "zephyr" && !RISCV
+	default y if "$(ZEPHYR_TOOLCHAIN_VARIANT)" = "zephyr" && RISCV && "$(TOOLCHAIN_HAS_LLEXT_LLD)" = "y"
+	help
+	  Hidden option to signal that the toolchain can produce LLEXT ELF ET_DYN
+	  images for the target architecture. Toolchain ports set
+	  ZEPHYR_TOOLCHAIN_SUPPORTS_LLEXT_ET_DYN to "y" to enable it.
 
 config GNU_C_EXTENSIONS
 	bool "GNU C Extensions"
@@ -704,7 +725,6 @@ config OUTPUT_DISASSEMBLY
 
 config OUTPUT_DISASSEMBLE_ALL
 	bool "Disassemble all sections with source. Fill zeros."
-	default n
 	depends on OUTPUT_DISASSEMBLY
 	help
 	  The .lst file will contain complete disassembly of the firmware
@@ -781,7 +801,6 @@ config BUILD_OUTPUT_BIN
 
 config BUILD_OUTPUT_EFI
 	bool "Build as an EFI application"
-	default n
 	depends on X86_64
 	help
 	  Build as an EFI application.
@@ -851,11 +870,9 @@ config BUILD_OUTPUT_UF2_FAMILY_ID
 
 config BUILD_OUTPUT_UF2_USE_FLASH_BASE
 	bool
-	default n
 
 config BUILD_OUTPUT_UF2_USE_FLASH_OFFSET
 	bool
-	default n
 
 endif # BUILD_OUTPUT_UF2
 

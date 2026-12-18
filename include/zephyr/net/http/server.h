@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include <zephyr/kernel.h>
+#include <zephyr/net/http/frame.h>
 #include <zephyr/net/http/parser.h>
 #include <zephyr/net/http/hpack.h>
 #include <zephyr/net/http/status.h>
@@ -92,8 +93,14 @@ struct http_resource_detail {
 	/** Resource type. */
 	enum http_resource_type type;
 
-	/** Length of the URL path. */
-	int path_len;
+	/**
+	 * Length of the URL path.
+	 *
+	 * @deprecated No longer written or read by the server. Dynamic resource
+	 * handlers get the request parameters in the data of the
+	 * struct http_request_ctx passed to their first callback.
+	 */
+	int path_len __deprecated;
 
 	/** Content encoding of the resource. */
 	const char *content_encoding;
@@ -136,6 +143,13 @@ struct http_resource_detail_static_fs {
 
 	/** Path in the local filesystem */
 	const char *fs_path;
+
+	/** File under @ref fs_path served instead of a 404 when the requested
+	 *  file does not exist and the last segment of the path has no file
+	 *  extension, for example the entry page of a single-page application.
+	 *  NULL answers 404.
+	 */
+	const char *fallback_file;
 };
 
 /** @brief HTTP compressions */
@@ -343,6 +357,7 @@ enum http_server_state {
 	HTTP_SERVER_FRAME_WINDOW_UPDATE_STATE,
 	HTTP_SERVER_FRAME_CONTINUATION_STATE,
 	HTTP_SERVER_FRAME_PING_STATE,
+	HTTP_SERVER_FRAME_UNKNOWN_STATE,
 	HTTP_SERVER_FRAME_RST_STREAM_STATE,
 	HTTP_SERVER_FRAME_GOAWAY_STATE,
 	HTTP_SERVER_FRAME_PADDING_STATE,
@@ -362,12 +377,19 @@ enum http1_parser_state {
 #define HTTP_SERVER_INITIAL_WINDOW_SIZE 65536
 #define HTTP_SERVER_WS_MAX_SEC_KEY_LEN 32
 #define HTTP_SERVER_WS_MAX_SEC_PROTOCOL_LEN 64
+/* Room for eight settings, base64url encoded without padding */
+#define HTTP_SERVER_HTTP2_SETTINGS_MAX_LEN 64
 
 /** @brief HTTP/2 stream representation. */
 struct http2_stream_ctx {
 	int stream_id; /**< Stream identifier. */
 	enum http2_stream_state stream_state; /**< Stream state. */
 	int window_size; /**< Stream-level window size. */
+
+	/** Stream-level window for sending, as advertised by the peer. It can be
+	 *  negative (@rfc{9113,section-6.9.2}).
+	 */
+	int64_t send_window_size;
 
 	/** Currently processed resource detail. */
 	struct http_resource_detail *current_detail;
@@ -377,15 +399,6 @@ struct http2_stream_ctx {
 
 	/** Flag indicating that END_STREAM flag was sent. */
 	bool end_stream_sent : 1;
-};
-
-/** @brief HTTP/2 frame representation. */
-struct http2_frame {
-	uint32_t length; /**< Frame payload length. */
-	uint32_t stream_identifier; /**< Stream ID the frame belongs to. */
-	uint8_t type; /**< Frame type. */
-	uint8_t flags; /**< Frame flags. */
-	uint8_t padding_len; /**< Frame padding length. */
 };
 
 /** @brief Context for capturing HTTP headers */
@@ -468,6 +481,12 @@ struct http_client_ctx {
 	/** Connection-level window size. */
 	int window_size;
 
+	/** Connection-level window for sending, as advertised by the peer. */
+	int64_t send_window_size;
+
+	/** Initial stream-level window for sending, the peer's SETTINGS_INITIAL_WINDOW_SIZE. */
+	uint32_t peer_initial_window_size;
+
 	/** Server state for the associated client. */
 	enum http_server_state server_state;
 
@@ -482,6 +501,8 @@ struct http_client_ctx {
 
 	/** HTTP/2 header parser context. */
 	struct http_hpack_header_buf header_field;
+	/** HPACK dynamic table, held while the client may still use one. */
+	struct http_hpack_dynamic_table *hpack_table;
 
 	/** HTTP/2 streams context. */
 	struct http2_stream_ctx streams[HTTP_SERVER_MAX_STREAMS];
@@ -520,6 +541,11 @@ struct http_client_ctx {
 	 */
 	int http1_frag_data_len;
 
+	/** Offset of the payload from the cursor in the currently processed
+	 * request fragment (HTTP/1 only).
+	 */
+	size_t http1_frag_data_offset;
+
 	/** Client inactivity timer. The client connection is closed by the
 	 *  server when it expires.
 	 */
@@ -535,6 +561,15 @@ struct http_client_ctx {
 	 */
 	IF_ENABLED(CONFIG_WEBSOCKET,
 		   (char ws_sec_protocol[HTTP_SERVER_WS_MAX_SEC_PROTOCOL_LEN]));
+
+	/** Value of the HTTP2-Settings header of an h2c upgrade request, not
+	 *  NUL-terminated (@rfc{7540,section-3.2.1}).
+	 */
+	IF_ENABLED(CONFIG_HTTP_SERVER_VERSION_2,
+		   (char http2_settings[HTTP_SERVER_HTTP2_SETTINGS_MAX_LEN]));
+
+	/** Length of the HTTP2-Settings header value. */
+	uint8_t http2_settings_len;
 
 	/** Client supported compression. */
 	IF_ENABLED(CONFIG_HTTP_SERVER_COMPRESSION, (uint8_t supported_compression));
@@ -580,8 +615,14 @@ struct http_client_ctx {
 	/** Flag indicating that HTTP2 preface was sent. */
 	bool preface_sent : 1;
 
+	/** Flag indicating that the client acknowledged the server's SETTINGS. */
+	bool settings_acked : 1;
+
 	/** Flag indicating that HTTP1 headers were sent. */
 	bool http1_headers_sent : 1;
+
+	/** Flag indicating that the HTTP1 response status does not allow a body. */
+	bool http1_no_body : 1;
 
 	/** Flag indicating that upgrade header was present in the request. */
 	bool has_upgrade_header : 1;
@@ -599,11 +640,35 @@ struct http_client_ctx {
 	/** Flag indicating Websocket subprotocol list is being processed. */
 	bool websocket_sec_protocol_next : 1;
 
+	/** Flag indicating the HTTP2-Settings header value is being processed. */
+	bool http2_settings_next : 1;
+
+	/** Flag indicating the request has an HTTP2-Settings header. */
+	bool http2_settings_present : 1;
+
+	/** Flag indicating the HTTP2-Settings header is repeated or too long. */
+	bool http2_settings_invalid : 1;
+
+	/** Flag indicating that a send to the client timed out. */
+	bool send_timed_out : 1;
+
 	/** Flag indicating accept encoding is being processed. */
 	IF_ENABLED(CONFIG_HTTP_SERVER_COMPRESSION, (bool accept_encoding_next: 1));
 
+	/** The HEADERS frame of the current header block had END_STREAM set. */
+	bool headers_end_stream : 1;
+
 	/** The next frame on the stream is expected to be a continuation frame. */
 	bool expect_continuation : 1;
+	/** A field of the header block being decoded referred to a dynamic
+	 *  table entry the server does not have.
+	 */
+	bool hpack_unresolved : 1;
+	/** The client added an entry while no dynamic table was free. It
+	 *  gets none until its SETTINGS ACK: a table taken later would miss
+	 *  that entry.
+	 */
+	bool hpack_table_missed : 1;
 /** @endcond */
 };
 

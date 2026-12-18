@@ -12,7 +12,15 @@ tests:
   drivers.uart.emul.interrupt_driven:
     extra_configs:
       - CONFIG_UART_INTERRUPT_DRIVEN=y
+  drivers.uart.emul.line_ctrl:
+    extra_configs:
+      - CONFIG_UART_LINE_CTRL=y
   drivers.uart.emul.async:
     extra_configs:
       - CONFIG_EVENTS=y
       - CONFIG_UART_ASYNC_API=y
+  drivers.uart.emul.interrupt_driven_and_async:
+    extra_configs:
+      - CONFIG_EVENTS=y
+      - CONFIG_UART_ASYNC_API=y
+      - CONFIG_UART_INTERRUPT_DRIVEN=y

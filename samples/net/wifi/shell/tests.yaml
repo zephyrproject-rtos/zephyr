@@ -11,7 +11,6 @@ tests:
     platform_allow:
       - cc3220sf_launchxl
       - disco_l475_iot1
-      - reel_board
       - siwx917_rb4338a
     integration_platforms:
       - cc3220sf_launchxl
@@ -90,6 +89,15 @@ tests:
     platform_allow:
       - frdm_rw612
       - rd_rw612_bga
+  sample.net.wifi.nxp.11ac_disabled:
+    extra_configs:
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+      - CONFIG_NXP_WIFI_11AX=y
+      - CONFIG_NXP_WIFI_11AC=n
+      - CONFIG_NXP_WIFI_5GHz_SUPPORT=n
+    platform_allow:
+      - frdm_rw612
+      - rd_rw612_bga
   sample.net.wifi.esp32:
     extra_args:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
@@ -103,7 +111,7 @@ tests:
   sample.net.wifi.esp32.enterprise:
     extra_args:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
-      - EXTRA_CONF_FILE=esp32/overlay_enterprise.conf
+      - EXTRA_CONF_FILE=esp32/enterprise.conf
     platform_allow:
       - esp32c6_devkitc/esp32c6/hpcore
     integration_platforms:
@@ -111,7 +119,7 @@ tests:
   sample.net.wifi.esp32.roaming:
     extra_args:
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
-      - EXTRA_CONF_FILE=esp32/overlay_roaming.conf
+      - EXTRA_CONF_FILE=esp32/roaming.conf
     platform_allow:
       - esp32_devkitc/esp32/procpu
       - esp32s2_devkitc
@@ -121,6 +129,7 @@ tests:
       - esp32c5_devkitc/esp32c5/hpcore
       - esp32c6_devkitc/esp32c6/hpcore
       - esp32c61_devkitc
+      - esp32s31_function_coreboard/esp32s31/hpcore
     integration_platforms:
       - esp32c6_devkitc/esp32c6/hpcore
   sample.net.wifi.siwx91x_offloaded:
@@ -150,3 +159,15 @@ tests:
       - native_sim
     integration_platforms:
       - native_sim
+  sample.net.wifi.airoc_native:
+    build_only: true
+    extra_args:
+      - CONFIG_WIFI_AIROC_NATIVE=y
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+    platform_allow:
+      - cy8ckit_062s2_ai
+      - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
+      - kit_pse84_eval/pse846gps2dbzc4a/m55
+      - rpi_pico2/rp2350a/m33_0/w
+    integration_platforms:
+      - cy8ckit_062s2_ai

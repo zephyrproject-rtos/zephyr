@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2026 Silicon Laboratories Inc.
  * Copyright (c) 2020 TriaGnoSys GmbH
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -9,13 +10,15 @@
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/regulator/silabs_dcdc.h>
 #include <zephyr/dt-bindings/pwm/pwm.h>
+#include <zephyr/dt-bindings/sensor/icm20689.h>
 #include "xg24_dk2601b-pinctrl.dtsi"
 
 / {
-	model = "Silicon Labs BRD2601B (xG24 Dev Kit)";
 	compatible = "silabs,xg24_brd2601b", "silabs,efr32mg24";
+	model = "Silicon Labs BRD2601B (xG24 Dev Kit)";
 
 	chosen {
+		zephyr,bt-c2h-uart = &usart0;
 		zephyr,bt-hci = &bt_hci_silabs;
 		zephyr,code-partition = &slot0_partition;
 		zephyr,console = &usart0;
@@ -28,6 +31,7 @@
 	};
 
 	aliases {
+		accel0 = &icm20689;
 		dht0 = &si7021;
 		led0 = &red_led;
 		led1 = &green_led;
@@ -100,6 +104,8 @@
 		regulator-boot-on;
 		regulator-name = "sensor_enable";
 		enable-gpios = <&gpioc 9 GPIO_ACTIVE_HIGH>;
+		/* BMP384 start-up time */
+		startup-delay-us = <2000>;
 	};
 
 	exp_header: exp-header {
@@ -198,9 +204,8 @@
 	clock-frequency = <4000000>;
 	pinctrl-0 = <&eusart1_default>;
 	pinctrl-names = "default";
+	cs-gpios = <&gpioc 0 GPIO_ACTIVE_LOW>, <&gpioa 7 GPIO_ACTIVE_LOW>;
 	status = "okay";
-
-	cs-gpios = <&gpioc 0 GPIO_ACTIVE_LOW>;
 
 	mx25r32: mx25r3235f@0 {
 		compatible = "jedec,spi-nor";
@@ -208,10 +213,24 @@
 		dpd-wakeup-sequence = <30000 20 35000>;
 		has-dpd;
 		jedec-id = [c2 28 16];
-		mxicy,mx25r-power-mode = "low-power";
 		size = <0x2000000>;
 		spi-max-frequency = <80000000>;
+		mxicy,mx25r-power-mode = "low-power";
 		zephyr,pm-device-runtime-auto;
+	};
+
+	icm20689: icm20689@1 {
+		compatible = "invensense,icm20689";
+		reg = <1>;
+		spi-max-frequency = <4000000>;
+		int-gpios = <&gpiob 1 GPIO_ACTIVE_HIGH>;
+
+		accel-fs = <ICM20689_DT_ACCEL_FS_4G>;
+		gyro-fs = <ICM20689_DT_GYRO_FS_500DPS>;
+		accel-dlpf = <ICM20689_DT_ACCEL_DLPF_44_8HZ>;
+		gyro-dlpf = <ICM20689_DT_GYRO_DLPF_41HZ>;
+
+		smplrt-div = <9>;
 	};
 };
 
@@ -233,6 +252,7 @@
 	si7021: si7021@40 {
 		compatible = "silabs,si7006";
 		reg = <0x40>;
+		vin-supply = <&sensor_enable>;
 	};
 
 	bmp384: bmp384@77 {
@@ -341,9 +361,9 @@
 };
 
 &ieee802154 {
-	status = "okay";
 	hfxo = <&hfxo>;
 	sleep-clock = <&lfxo>;
+	status = "okay";
 };
 
 &protimer {

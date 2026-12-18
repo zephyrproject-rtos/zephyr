@@ -109,7 +109,12 @@ static int wdt_rpi_pico_disable(const struct device *dev)
 {
 	struct wdt_rpi_pico_data *data = dev->data;
 
-	if (data->enabled == false) {
+	/*
+	 * The watchdog block is not reset by a core reset (e.g. sys_reboot()),
+	 * so it can still be running from before this boot while the driver
+	 * state says it is disabled. Go by the hardware as well.
+	 */
+	if (!data->enabled && !(watchdog_hw->ctrl & WATCHDOG_CTRL_ENABLE_BITS)) {
 		return -EFAULT;
 	}
 
@@ -170,6 +175,18 @@ static DEVICE_API(wdt, wdt_rpi_pico_driver_api) = {
 	.feed = wdt_rpi_pico_feed,
 };
 
+static int wdt_rpi_pico_init(const struct device *dev)
+{
+	ARG_UNUSED(dev);
+
+	/* A watchdog armed before a core reset keeps counting into this boot. */
+	if (IS_ENABLED(CONFIG_WDT_DISABLE_AT_BOOT)) {
+		hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
+	}
+
+	return 0;
+}
+
 #define WDT_RPI_PICO_WDT_DEVICE(idx)                                                               \
 	static const struct wdt_rpi_pico_config wdt_##idx##_config = {                             \
 		.clk_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(idx)),				   \
@@ -180,7 +197,7 @@ static DEVICE_API(wdt, wdt_rpi_pico_driver_api) = {
 		.load = 0,                                                                         \
 		.enabled = false                                                                   \
 	};                                                                                         \
-	DEVICE_DT_DEFINE(DT_NODELABEL(wdt##idx), NULL, NULL, &wdt_##idx##_data,       \
+	DEVICE_DT_DEFINE(DT_NODELABEL(wdt##idx), wdt_rpi_pico_init, NULL, &wdt_##idx##_data,       \
 			 &wdt_##idx##_config, PRE_KERNEL_1, CONFIG_KERNEL_INIT_PRIORITY_DEVICE,    \
 			 &wdt_rpi_pico_driver_api)
 

@@ -14,6 +14,17 @@ toolchain:
   - zephyr
   - gnuarmemb
 supported:
+  - adc
+  - comparator
+  - counter
+  - dma
+  - flash
   - gpio
+  - hwinfo
+  - i2c
+  - pwm
+  - rtc
+  - spi
   - uart
+  - watchdog
 vendor: nxp

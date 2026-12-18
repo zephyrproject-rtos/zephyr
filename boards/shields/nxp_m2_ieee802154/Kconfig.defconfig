@@ -24,6 +24,9 @@ config SPI
 config I2C
 	default y
 
+config GPIO
+	default y
+
 config BT
 	default y
 

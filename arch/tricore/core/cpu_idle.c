@@ -12,15 +12,13 @@
 void __weak arch_cpu_idle(void)
 {
 	sys_trace_idle();
-	irq_unlock((1 << 15));
+	irq_unlock((1UL << 15));
 
 	__asm volatile("wait");
 }
 
 void __weak arch_cpu_atomic_idle(unsigned int key)
 {
-	sys_trace_idle();
+	/* No WAIT: a request taken right after ENABLE would be missed */
 	irq_unlock(key);
-
-	__asm volatile("wait");
 }

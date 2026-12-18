@@ -23,18 +23,22 @@ static void siwx91x_report_scan_res(struct siwx91x_dev *sidev, sl_wifi_scan_resu
 		int sl_val;
 		int z_val;
 	} security_convert[] = {
-		{ SL_WIFI_OPEN,            WIFI_SECURITY_TYPE_NONE    },
-		{ SL_WIFI_WEP,             WIFI_SECURITY_TYPE_WEP     },
-		{ SL_WIFI_WPA,             WIFI_SECURITY_TYPE_WPA_PSK },
-		{ SL_WIFI_WPA2,            WIFI_SECURITY_TYPE_PSK     },
-		{ SL_WIFI_WPA3,            WIFI_SECURITY_TYPE_SAE     },
-		{ SL_WIFI_WPA3_TRANSITION, WIFI_SECURITY_TYPE_SAE     },
-		{ SL_WIFI_WPA_ENTERPRISE,  WIFI_SECURITY_TYPE_EAP     },
-		{ SL_WIFI_WPA2_ENTERPRISE, WIFI_SECURITY_TYPE_EAP     },
+		{ SL_WIFI_OPEN,            WIFI_SECURITY_TYPE_NONE              },
+		{ SL_WIFI_WEP,             WIFI_SECURITY_TYPE_WEP               },
+		{ SL_WIFI_WPA,             WIFI_SECURITY_TYPE_WPA_PSK           },
+		{ SL_WIFI_WPA2,            WIFI_SECURITY_TYPE_PSK               },
+		{ SL_WIFI_WPA3,            WIFI_SECURITY_TYPE_SAE               },
+		{ SL_WIFI_WPA3_TRANSITION, WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL },
+		{ SL_WIFI_WPA_WPA2_MIXED,  WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL },
+		{ SL_WIFI_WPA_ENTERPRISE,  WIFI_SECURITY_TYPE_EAP               },
+		{ SL_WIFI_WPA2_ENTERPRISE, WIFI_SECURITY_TYPE_EAP               },
 	};
 	struct wifi_scan_result tmp = {
 		.channel = result->scan_info[item].rf_channel,
-		.rssi = result->scan_info[item].rssi_val,
+		/* WiSeConnect reports rssi_val as an unsigned magnitude, while
+		 * struct wifi_scan_result expects signed dBm.
+		 */
+		.rssi = -result->scan_info[item].rssi_val,
 		.ssid_length = strlen(result->scan_info[item].ssid),
 		.mac_length = sizeof(result->scan_info[item].bssid),
 		.security = WIFI_SECURITY_TYPE_UNKNOWN,
@@ -162,11 +166,14 @@ int siwx91x_scan(const struct device *dev,
 		.trigger_level_change = 0,
 #endif
 	};
+	struct wifi_scan_params default_scan_config = {};
 	struct siwx91x_dev *sidev = dev->data;
 	sl_wifi_ssid_t ssid = { };
 	int ret;
 
-	__ASSERT(z_scan_config, "z_scan_config cannot be NULL");
+	if (z_scan_config == NULL) {
+		z_scan_config = &default_scan_config;
+	}
 
 	if (FIELD_GET(SIWX91X_INTERFACE_MASK, interface) != SL_WIFI_CLIENT_INTERFACE) {
 		LOG_ERR("Interface not in STA mode");
@@ -242,11 +249,20 @@ int siwx91x_scan(const struct device *dev,
 		return -EINVAL;
 	}
 
-	if (IS_ENABLED(CONFIG_WIFI_MGMT_SCAN_SSID_FILT_MAX)) {
-		if (z_scan_config->ssids[0]) {
-			strncpy(ssid.value, z_scan_config->ssids[0], WIFI_SSID_MAX_LEN);
-			ssid.length = strnlen(z_scan_config->ssids[0], WIFI_SSID_MAX_LEN);
+	ARRAY_FOR_EACH(z_scan_config->ssids, i) {
+		if (z_scan_config->ssids[i] == NULL) {
+			break;
 		}
+
+		if (i > 0) {
+			/* sl_wifi_start_scan() takes a single SSID */
+			LOG_WRN("Cannot filter on several SSIDs, scanning for all networks");
+			ssid.length = 0U;
+			break;
+		}
+
+		(void)strncpy(ssid.value, z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
+		ssid.length = strnlen(z_scan_config->ssids[i], WIFI_SSID_MAX_LEN);
 	}
 
 	sidev->scan_max_bss_cnt = z_scan_config->max_bss_cnt;

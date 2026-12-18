@@ -37,6 +37,10 @@ GEN_OFFSET_SYM(_xtensa_irq_bsa_t, lend);
 GEN_OFFSET_SYM(_xtensa_irq_bsa_t, scompare1);
 #endif
 
+#if XCHAL_HAVE_BOOLEANS
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, br);
+#endif
+
 #if XCHAL_HAVE_THREADPTR
 GEN_OFFSET_SYM(_xtensa_irq_bsa_t, threadptr);
 #endif
@@ -62,8 +66,8 @@ GEN_OFFSET_SYM(_xtensa_irq_bsa_t, fpu14);
 GEN_OFFSET_SYM(_xtensa_irq_bsa_t, fpu15);
 #endif
 
-#if defined(CONFIG_XTENSA_EAGER_HIFI_SHARING)
-GEN_OFFSET_SYM(_xtensa_irq_bsa_t, hifi);
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING)
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp);
 #endif
 
 #ifdef CONFIG_USERSPACE
@@ -91,5 +95,8 @@ GEN_OFFSET_SYM(_thread_arch_t, mpu_map);
 #endif
 #endif
 
+#ifdef CONFIG_XTENSA_LIBC
+GEN_OFFSET_SYM(_thread_arch_t, reent);
+#endif
 
 GEN_ABS_SYM_END

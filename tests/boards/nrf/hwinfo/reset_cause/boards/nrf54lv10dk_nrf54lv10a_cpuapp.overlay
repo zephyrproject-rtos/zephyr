@@ -1,0 +1,18 @@
+/*
+ * Copyright (c) 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	zephyr,user {
+		active-shield-out-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+		active-shield-in-gpios = <&gpio1 7 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&wdt31 {
+	status = "okay";
+};

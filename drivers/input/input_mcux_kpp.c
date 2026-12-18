@@ -29,6 +29,7 @@ struct kpp_config {
 };
 
 struct kpp_data {
+	struct input_common_data common;
 	uint32_t clock_rate;
 	struct k_work_delayable work;
 	uint8_t read_keys_old[KPP_KEYPAD_COLUMNNUM_MAX];
@@ -66,7 +67,7 @@ static void kpp_work_handler(struct k_work *work)
 	stable = KPP_keyPressScanning(config->base, read_keys_new, drv_data->clock_rate);
 
 	if (stable != kStatus_Success) {
-		k_work_schedule(&drv_data->work, K_MSEC(CONFIG_INPUT_KPP_PERIOD_MS));
+		input_work_schedule(&drv_data->work, K_MSEC(CONFIG_INPUT_KPP_PERIOD_MS));
 		return;
 	}
 
@@ -84,17 +85,19 @@ static void kpp_work_handler(struct k_work *work)
 				/* Key press event */
 				KPP_SetSynchronizeChain(config->base,
 					kKPP_ClearKeyDepressSyncChain);
-				input_report_abs(dev, INPUT_ABS_X, col, false, K_FOREVER);
-				input_report_abs(dev, INPUT_ABS_Y, row, false, K_FOREVER);
-				input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+				input_report_abs(dev, INPUT_ABS_X, col);
+				input_report_abs(dev, INPUT_ABS_Y, row);
+				input_report_key(dev, INPUT_BTN_TOUCH, 1);
+				input_sync(dev);
 				drv_data->key_pressed_number++;
 			} else {
 				/* Key release event */
 				KPP_SetSynchronizeChain(config->base,
 					kKPP_SetKeyReleasesSyncChain);
-				input_report_abs(dev, INPUT_ABS_X, col, false, K_FOREVER);
-				input_report_abs(dev, INPUT_ABS_Y, row, false, K_FOREVER);
-				input_report_key(dev, INPUT_BTN_TOUCH, 0, true, K_FOREVER);
+				input_report_abs(dev, INPUT_ABS_X, col);
+				input_report_abs(dev, INPUT_ABS_Y, row);
+				input_report_key(dev, INPUT_BTN_TOUCH, 0);
+				input_sync(dev);
 				drv_data->key_pressed_number--;
 			}
 		}
@@ -106,7 +109,7 @@ static void kpp_work_handler(struct k_work *work)
 			kKPP_keyReleaseInterrupt);
 		KPP_EnableInterrupts(config->base, kKPP_keyDepressInterrupt);
 	} else {
-		k_work_schedule(&drv_data->work, K_MSEC(CONFIG_INPUT_KPP_PERIOD_MS));
+		input_work_schedule(&drv_data->work, K_MSEC(CONFIG_INPUT_KPP_PERIOD_MS));
 	}
 }
 
@@ -130,7 +133,7 @@ static void kpp_isr(const struct device *dev)
 	KPP_ClearStatusFlag(config->base, kKPP_keyDepressInterrupt |
 		kKPP_keyReleaseInterrupt);
 	/* Key depress report */
-	k_work_schedule(&drv_data->work, K_MSEC(0));
+	input_work_schedule(&drv_data->work, K_MSEC(0));
 }
 
 static int input_kpp_init(const struct device *dev)

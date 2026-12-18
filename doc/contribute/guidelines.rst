@@ -381,7 +381,7 @@ mailing list`_ to introduce and discuss your idea with the development
 community.
 
 It's always a good practice to search for existing or related issues before
-submitting your own. When you submit an issue (bug or feature request), the
+submitting your own. When you submit an issue of any :ref:`type <issue_types>`, the
 triage team will review and comment on the submission, typically within a few
 business days.
 
@@ -940,6 +940,9 @@ workflow here:
      git switch -c fix_another_issue
 
    and use the same process described above to work on this new topic branch.
+
+   Contributors with fewer than 10 merged pull requests can have a limited number of pull
+   requests open at the same time, see :ref:`pr_limit`.
 
 #. If reviewers do request changes to your patch, you can interactively rebase
    commit(s) to fix review issues. In your development repo::

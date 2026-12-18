@@ -5,6 +5,10 @@
  */
 
 / {
+	aliases {
+		retainedmemdevice = &retainedmem0;
+	};
+
 	cpuapp_sram@2002e000 {
 		compatible = "zephyr,memory-region", "mmio-sram";
 		reg = <0x2002e000 DT_SIZE_K(4)>;
@@ -16,13 +20,11 @@
 			status = "okay";
 		};
 	};
-
-	aliases {
-		retainedmemdevice = &retainedmem0;
-	};
 };
 
 &cpuapp_sram_app {
-	/* Shrink SRAM size to avoid overlap with retained memory region */
-	reg = <0x60 (DT_SIZE_K(184) - 0x60)>;
+	/* Shrink SRAM to avoid overlap with retained memory region. The SRAM ends at
+	 * DT_SIZE_K(184) and starts at 0x5060 (0x60 KMU push area + 0x5000 Wi-Fi IPC).
+	 */
+	reg = <0x5060 (DT_SIZE_K(184) - 0x5060)>;
 };

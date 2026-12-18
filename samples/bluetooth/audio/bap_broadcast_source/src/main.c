@@ -31,13 +31,14 @@
 #include <zephyr/sys/printk.h>
 #include <zephyr/sys/util.h>
 #include <zephyr/sys/util_macro.h>
-#include <zephyr/sys/clock.h>
 #include <zephyr/toolchain.h>
 #include <zephyr/usb/class/usbd_uac2.h>
 #include <zephyr/usb/usbd.h>
 
 #if defined(CONFIG_SOC_NRF5340_CPUAPP)
-#include <nrfx_clock.h>
+#include <zephyr/drivers/clock_control/nrf_clock_control.h>
+
+#define HFCLK_REQUESTED_FREQUENCY MHZ(128)
 #endif /* CONFIG_SOC_NRF5340_CPUAPP */
 
 BUILD_ASSERT(strlen(CONFIG_BROADCAST_CODE) <= BT_ISO_BROADCAST_CODE_SIZE, "Invalid broadcast code");
@@ -62,6 +63,7 @@ static struct bt_bap_lc3_preset preset_active = BT_BAP_LC3_BROADCAST_PRESET_16_2
 	BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED);
 
 #define BROADCAST_SAMPLE_RATE 16000U
+#define BROADCAST_SDU_SIZE    40U
 
 #elif defined(CONFIG_BAP_BROADCAST_24_2_1)
 
@@ -70,6 +72,7 @@ static struct bt_bap_lc3_preset preset_active = BT_BAP_LC3_BROADCAST_PRESET_24_2
 	BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED);
 
 #define BROADCAST_SAMPLE_RATE 24000U
+#define BROADCAST_SDU_SIZE    60U
 
 #elif defined(CONFIG_BAP_BROADCAST_48_2_1)
 
@@ -78,6 +81,7 @@ static struct bt_bap_lc3_preset preset_active = BT_BAP_LC3_BROADCAST_PRESET_48_2
 	BT_AUDIO_CONTEXT_TYPE_UNSPECIFIED);
 
 #define BROADCAST_SAMPLE_RATE 48000U
+#define BROADCAST_SDU_SIZE    100U
 
 #endif
 
@@ -171,7 +175,7 @@ static struct broadcast_source_stream {
 } streams[CONFIG_BT_BAP_BROADCAST_SRC_STREAM_COUNT];
 static struct bt_bap_broadcast_source *broadcast_source;
 
-NET_BUF_POOL_FIXED_DEFINE(tx_pool, TOTAL_BUF_NEEDED, BT_ISO_SDU_BUF_SIZE(CONFIG_BT_ISO_TX_MTU),
+NET_BUF_POOL_FIXED_DEFINE(tx_pool, TOTAL_BUF_NEEDED, BT_ISO_SDU_BUF_SIZE(BROADCAST_SDU_SIZE),
 			  CONFIG_BT_CONN_TX_USER_DATA_SIZE, NULL);
 
 static int16_t send_pcm_data[MAX_NUM_SAMPLES];
@@ -551,15 +555,11 @@ int main(void)
 
 #if defined(CONFIG_SOC_NRF5340_CPUAPP)
 	/* Use this to turn on 128 MHz clock for the nRF5340 cpu_app */
-#if defined(CONFIG_CLOCK_CONTROL_NRF)
-	err = nrfx_clock_divider_set(NRF_CLOCK_DOMAIN_HFCLK, NRF_CLOCK_HFCLK_DIV_1);
-
+	err = clock_control_set_rate(DEVICE_DT_GET_ONE(nordic_nrf_clock_hfclk), NULL,
+				     (clock_control_subsys_rate_t)HFCLK_REQUESTED_FREQUENCY);
 	if (err != 0) {
-		LOG_WRN("Failed to set 128 MHz: %d", err);
+		printk("Failed to set 128 MHz (err %d)\n", err);
 	}
-#else
-	nrfx_clock_hfclk_divider_set(NRF_CLOCK_HFCLK_DIV_1);
-#endif
 #endif /* CONFIG_SOC_NRF5340_CPUAPP */
 
 	err = bt_enable(NULL);

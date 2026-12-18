@@ -1,0 +1,103 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Process Mission
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+
+#include <renesas/ra/ra8/r7ka8t2lflcac_cm85.dtsi>
+#include "cpk_ra8t2.dtsi"
+
+/ {
+	chosen {
+		zephyr,sram = &sram0;
+		zephyr,flash = &code_mram_cm85;
+		zephyr,console = &uart9;
+		zephyr,shell-uart = &uart9;
+		zephyr,canbus = &canfd1;
+	};
+
+	aliases {
+		led0 = &user_led;
+		sw0 = &user_button;
+		sw1 = &carrier_button;
+	};
+};
+
+&board_leds {
+	status = "okay";
+};
+
+&board_buttons {
+	status = "okay";
+};
+
+&can_phy {
+	status = "okay";
+};
+
+&ioport1 {
+	status = "okay";
+};
+
+&ioport3 {
+	status = "okay";
+};
+
+&ioport5 {
+	status = "okay";
+};
+
+&ioport9 {
+	status = "okay";
+};
+
+&port_irq1 {
+	interrupts = <5 1>;
+	status = "okay";
+};
+
+&port_irq29 {
+	interrupts = <4 1>;
+	status = "okay";
+};
+
+&sci4 {
+	pinctrl-0 = <&sci4_spi_default>;
+	pinctrl-names = "default";
+	interrupts = <13 1>, <14 1>, <15 1>, <16 1>;
+	interrupt-names = "rxi", "txi", "tei", "eri";
+
+	spi4: spi {
+		cs-gpios = <&ioport5 15 GPIO_ACTIVE_LOW>;
+	};
+};
+
+&sci9 {
+	pinctrl-0 = <&sci9_default>;
+	pinctrl-names = "default";
+	interrupts = <0 1>, <1 1>, <2 1>, <3 1>;
+	interrupt-names = "rxi", "txi", "tei", "eri";
+	status = "okay";
+
+	uart9: uart {
+		current-speed = <115200>;
+		status = "okay";
+	};
+};
+
+&canfdclk {
+	status = "okay";
+};
+
+&canfd_global {
+	interrupts = <6 1>, <7 1>;
+	interrupt-names = "rxf", "glerr";
+	status = "okay";
+};
+
+&canfd1 {
+	interrupts = <8 1>, <9 1>, <10 11>;
+	interrupt-names = "err", "tx", "rx";
+	status = "okay";
+};

@@ -8,12 +8,16 @@ toolchain:
 ram: 32
 flash: 256
 supported:
+  - adc
   - arduino_i2c
   - arduino_spi
+  - counter
   - dma
   - gpio
   - i2c
+  - pwm
   - rtc
   - serial
   - spi
+  - watchdog
 vendor: st

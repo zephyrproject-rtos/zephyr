@@ -16,9 +16,9 @@
 
 #include "codec.h"
 
-#if DT_HAS_ALIAS(i2s_codec_tx) && DT_HAS_ALIAS(i2s_codec_rx)
-#define I2S_CODEC_TX DT_ALIAS(i2s_codec_tx)
-#define I2S_CODEC_RX DT_ALIAS(i2s_codec_rx)
+#if DT_HAS_ALIAS(i2s_tx0) && DT_HAS_ALIAS(i2s_rx0)
+#define I2S_CODEC_TX DT_ALIAS(i2s_tx0)
+#define I2S_CODEC_RX DT_ALIAS(i2s_rx0)
 #define I2C_CODEC    DT_NODELABEL(audio_codec)
 
 #define MAX_SAMPLE_FREQ      16000
@@ -311,4 +311,4 @@ int codec_rx_stop(void)
 	return 0;
 }
 
-#endif /* DT_HAS_ALIAS(i2s_codec_tx) && DT_HAS_ALIAS(i2s_codec_rx) */
+#endif /* DT_HAS_ALIAS(i2s_tx0) && DT_HAS_ALIAS(i2s_rx0) */

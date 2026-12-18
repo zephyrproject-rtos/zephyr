@@ -20,6 +20,8 @@ struct ti_tps382x_config {
 
 static int ti_tps382x_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_tps382x_config *config = dev->config;
 
 	if (!gpio_is_ready_dt(&config->wdi_gpio)) {
@@ -32,6 +34,8 @@ static int ti_tps382x_init(const struct device *dev)
 
 static int ti_tps382x_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_tps382x_config *config = dev->config;
 
 	return gpio_pin_configure_dt(&config->wdi_gpio, GPIO_OUTPUT);
@@ -39,6 +43,8 @@ static int ti_tps382x_setup(const struct device *dev, uint8_t options)
 
 static int ti_tps382x_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_tps382x_config *config = dev->config;
 
 	/* The watchdog timer can be disabled by disconnecting the WDI pin from
@@ -50,6 +56,8 @@ static int ti_tps382x_disable(const struct device *dev)
 static int ti_tps382x_install_timeout(const struct device *dev,
 				      const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_tps382x_config *config = dev->config;
 
 	if (cfg->window.max != config->timeout) {
@@ -69,6 +77,8 @@ static int ti_tps382x_install_timeout(const struct device *dev,
 
 static int ti_tps382x_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct ti_tps382x_config *config = dev->config;
 
 	return gpio_pin_toggle_dt(&config->wdi_gpio);

@@ -15,6 +15,9 @@ struct rtio;
 struct rtio_sqe;
 struct rtio_cqe;
 struct rtio_iodev_sqe;
+struct zvfs_pollfd;
+struct zbus_channel;
+struct zbus_observer;
 
 #ifdef __cplusplus
 extern "C" {
@@ -742,6 +745,65 @@ void sys_trace_gpio_fire_callback(const struct device *port, struct gpio_callbac
 	sys_trace_gpio_fire_callbacks_enter(list, port, pins)
 #define sys_port_trace_gpio_fire_callback(port, cb) sys_trace_gpio_fire_callback(port, cb)
 
+/* zbus */
+void sys_trace_zbus_chan_pub_enter(const struct zbus_channel *chan, k_timeout_t timeout);
+void sys_trace_zbus_chan_pub_exit(const struct zbus_channel *chan, k_timeout_t timeout, int ret);
+void sys_trace_zbus_chan_read_enter(const struct zbus_channel *chan, k_timeout_t timeout);
+void sys_trace_zbus_chan_read_exit(const struct zbus_channel *chan, k_timeout_t timeout, int ret);
+void sys_trace_zbus_chan_notify_enter(const struct zbus_channel *chan, k_timeout_t timeout);
+void sys_trace_zbus_chan_notify_exit(const struct zbus_channel *chan, k_timeout_t timeout, int ret);
+void sys_trace_zbus_chan_claim_enter(const struct zbus_channel *chan, k_timeout_t timeout);
+void sys_trace_zbus_chan_claim_exit(const struct zbus_channel *chan, k_timeout_t timeout, int ret);
+void sys_trace_zbus_chan_finish_enter(const struct zbus_channel *chan);
+void sys_trace_zbus_chan_finish_exit(const struct zbus_channel *chan, int ret);
+void sys_trace_zbus_sub_wait_enter(const struct zbus_observer *sub, k_timeout_t timeout);
+void sys_trace_zbus_sub_wait_exit(const struct zbus_observer *sub, k_timeout_t timeout,
+				  const struct zbus_channel *chan, int ret);
+void sys_trace_zbus_sub_wait_msg_enter(const struct zbus_observer *sub, k_timeout_t timeout);
+void sys_trace_zbus_sub_wait_msg_exit(const struct zbus_observer *sub, k_timeout_t timeout,
+				      const struct zbus_channel *chan, int ret);
+void sys_trace_zbus_obs_notify_enter(const struct zbus_observer *obs,
+				     const struct zbus_channel *chan);
+void sys_trace_zbus_obs_notify_exit(const struct zbus_observer *obs,
+				    const struct zbus_channel *chan, int ret);
+void sys_trace_zbus_async_listener_enter(const struct zbus_observer *obs,
+					 const struct zbus_channel *chan);
+void sys_trace_zbus_async_listener_exit(const struct zbus_observer *obs,
+					const struct zbus_channel *chan);
+
+#define sys_port_trace_zbus_chan_pub_enter(chan, timeout)                                          \
+	sys_trace_zbus_chan_pub_enter(chan, timeout)
+#define sys_port_trace_zbus_chan_pub_exit(chan, timeout, ret)                                      \
+	sys_trace_zbus_chan_pub_exit(chan, timeout, ret)
+#define sys_port_trace_zbus_chan_read_enter(chan, timeout)                                         \
+	sys_trace_zbus_chan_read_enter(chan, timeout)
+#define sys_port_trace_zbus_chan_read_exit(chan, timeout, ret)                                     \
+	sys_trace_zbus_chan_read_exit(chan, timeout, ret)
+#define sys_port_trace_zbus_chan_notify_enter(chan, timeout)                                       \
+	sys_trace_zbus_chan_notify_enter(chan, timeout)
+#define sys_port_trace_zbus_chan_notify_exit(chan, timeout, ret)                                   \
+	sys_trace_zbus_chan_notify_exit(chan, timeout, ret)
+#define sys_port_trace_zbus_chan_claim_enter(chan, timeout)                                        \
+	sys_trace_zbus_chan_claim_enter(chan, timeout)
+#define sys_port_trace_zbus_chan_claim_exit(chan, timeout, ret)                                    \
+	sys_trace_zbus_chan_claim_exit(chan, timeout, ret)
+#define sys_port_trace_zbus_chan_finish_enter(chan)      sys_trace_zbus_chan_finish_enter(chan)
+#define sys_port_trace_zbus_chan_finish_exit(chan, ret)  sys_trace_zbus_chan_finish_exit(chan, ret)
+#define sys_port_trace_zbus_sub_wait_enter(sub, timeout) sys_trace_zbus_sub_wait_enter(sub, timeout)
+#define sys_port_trace_zbus_sub_wait_exit(sub, timeout, chan, ret)                                 \
+	sys_trace_zbus_sub_wait_exit(sub, timeout, chan, ret)
+#define sys_port_trace_zbus_sub_wait_msg_enter(sub, timeout)                                       \
+	sys_trace_zbus_sub_wait_msg_enter(sub, timeout)
+#define sys_port_trace_zbus_sub_wait_msg_exit(sub, timeout, chan, ret)                             \
+	sys_trace_zbus_sub_wait_msg_exit(sub, timeout, chan, ret)
+#define sys_port_trace_zbus_obs_notify_enter(obs, chan) sys_trace_zbus_obs_notify_enter(obs, chan)
+#define sys_port_trace_zbus_obs_notify_exit(obs, chan, ret)                                        \
+	sys_trace_zbus_obs_notify_exit(obs, chan, ret)
+#define sys_port_trace_zbus_async_listener_enter(obs, chan)                                        \
+	sys_trace_zbus_async_listener_enter(obs, chan)
+#define sys_port_trace_zbus_async_listener_exit(obs, chan)                                         \
+	sys_trace_zbus_async_listener_exit(obs, chan)
+
 #ifdef __cplusplus
 }
 #endif
@@ -1011,7 +1073,10 @@ void sys_trace_rtio_submit_enter(const struct rtio *r, uint32_t wait_count);
 void sys_trace_rtio_submit_exit(const struct rtio *r);
 void sys_trace_rtio_sqe_acquire_enter(const struct rtio *r);
 void sys_trace_rtio_sqe_acquire_exit(const struct rtio *r, const struct rtio_sqe *sqe);
-void sys_trace_rtio_sqe_cancel(const struct rtio_sqe *sqe);
+/* Takes the raw rtio_sqe_handle_t value; typed as uint32_t here to avoid pulling
+ * the RTIO headers (which use these tracing hooks) into every tracing user.
+ */
+void sys_trace_rtio_sqe_cancel(uint32_t handle);
 void sys_trace_rtio_cqe_submit_enter(const struct rtio *r, int result, uint32_t flags);
 void sys_trace_rtio_cqe_submit_exit(const struct rtio *r);
 void sys_trace_rtio_cqe_acquire_enter(const struct rtio *r);
@@ -1028,7 +1093,7 @@ void sys_trace_rtio_chain_next_exit(const struct rtio *r, const struct rtio_iode
 #define sys_port_trace_rtio_submit_exit(r)              sys_trace_rtio_submit_exit(r)
 #define sys_port_trace_rtio_sqe_acquire_enter(r)        sys_trace_rtio_sqe_acquire_enter(r)
 #define sys_port_trace_rtio_sqe_acquire_exit(r, sqe)    sys_trace_rtio_sqe_acquire_exit(r, sqe)
-#define sys_port_trace_rtio_sqe_cancel(sqe)             sys_trace_rtio_sqe_cancel(sqe)
+#define sys_port_trace_rtio_sqe_cancel(handle)          sys_trace_rtio_sqe_cancel(handle)
 #define sys_port_trace_rtio_cqe_submit_enter(r, result, flags)                                     \
 	sys_trace_rtio_cqe_submit_enter(r, result, flags)
 #define sys_port_trace_rtio_cqe_submit_exit(r)           sys_trace_rtio_cqe_submit_exit(r)

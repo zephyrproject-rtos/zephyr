@@ -77,6 +77,8 @@ static int spi_bitbang_transceive(const struct device *dev,
 			      const struct spi_buf_set *tx_bufs,
 			      const struct spi_buf_set *rx_bufs)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_bitbang_config *info = dev->config;
 	struct spi_bitbang_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
@@ -260,6 +262,8 @@ static int spi_bitbang_transceive_async(const struct device *dev,
 int spi_bitbang_release(const struct device *dev,
 			  const struct spi_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct spi_bitbang_data *data = dev->data;
 	struct spi_context *ctx = &data->ctx;
 
@@ -280,6 +284,8 @@ static DEVICE_API(spi, spi_bitbang_api) = {
 
 int spi_bitbang_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct spi_bitbang_config *config = dev->config;
 	struct spi_bitbang_data *data = dev->data;
 	int rc;
@@ -341,7 +347,7 @@ int spi_bitbang_init(const struct device *dev)
 		    (GPIO_DT_SPEC_INST_GET_OR(inst, miso_gpios, {0})))
 
 #define SPI_BITBANG_INIT(inst)						\
-	static struct spi_bitbang_config spi_bitbang_config_##inst = {	\
+	static const struct spi_bitbang_config spi_bitbang_config_##inst = { \
 		.clk_gpio = GPIO_DT_SPEC_INST_GET(inst, clk_gpios),	\
 		.sdo_gpio = SPI_BITBANG_SDO_SPEC(inst),			\
 		.sdi_gpio = SPI_BITBANG_SDI_SPEC(inst),			\

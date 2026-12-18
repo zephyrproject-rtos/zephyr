@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 sensry.io
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_EDGEVISION
+
+# The ROM bootloader chain-loads the image into SRAM. Restore the architectural
+# reset state at entry.
+configdefault INIT_ARCH_HW_AT_BOOT
+	default y
+
+configdefault NUM_IRQS
+	default 32
+
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(dt_node_int_prop_int,/cpus/cpu@0,clock-frequency) if CORTEX_M_SYSTICK
+
+configdefault SYS_CLOCK_TICKS_PER_SEC
+	default 1000
+
+endif

@@ -1,0 +1,19 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	aliases {
+		pwm-test = &flexio0_pwm;
+	};
+};
+
+&flexio0 {
+	status = "okay";
+};
+
+&flexio0_pwm {
+	status = "okay";
+};

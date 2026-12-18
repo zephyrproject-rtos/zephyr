@@ -124,6 +124,8 @@ static void i2c_imx_read(const struct device *dev, uint8_t *rxBuffer,
 static int i2c_imx_configure(const struct device *dev,
 			     uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	struct i2c_imx_data *data = dev->data;
 	struct i2c_controller_transfer *transfer = &data->transfer;
@@ -188,6 +190,8 @@ static int i2c_imx_send_addr(const struct device *dev, uint16_t addr,
 static int i2c_imx_transfer(const struct device *dev, struct i2c_msg *msgs,
 			    uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	struct i2c_imx_data *data = dev->data;
 	struct i2c_controller_transfer *transfer = &data->transfer;
@@ -266,6 +270,8 @@ finish:
 
 static void i2c_imx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_Type *base = DEV_BASE(dev);
 	struct i2c_imx_data *data = dev->data;
 	struct i2c_controller_transfer *transfer = &data->transfer;
@@ -332,6 +338,8 @@ static void i2c_imx_isr(const struct device *dev)
 
 static int i2c_imx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_imx_config *config = dev->config;
 	struct i2c_imx_data *data = dev->data;
 	uint32_t bitrate_cfg;

@@ -137,9 +137,10 @@ int bt_id_set_adv_random_addr(struct bt_le_ext_adv *adv, const bt_addr_t *rpa)
 	return 0;
 }
 
-int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv)
+int bt_id_set_adv_private_addr(struct bt_le_ext_adv *adv, uint32_t options)
 {
 	ARG_UNUSED(adv);
+	ARG_UNUSED(options);
 
 	return 0;
 }
@@ -241,6 +242,13 @@ int k_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay)
 }
 
 int k_work_cancel_delayable(struct k_work_delayable *dwork)
+{
+	ARG_UNUSED(dwork);
+
+	return 0;
+}
+
+int k_work_delayable_busy_get(const struct k_work_delayable *dwork)
 {
 	ARG_UNUSED(dwork);
 

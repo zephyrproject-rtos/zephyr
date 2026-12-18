@@ -16,43 +16,16 @@
 #include <string.h>
 
 #include "common/bt_str.h"
+#include "common/rpa.h"
 
+#include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/crypto.h>
 
 #define LOG_LEVEL CONFIG_BT_RPA_LOG_LEVEL
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(bt_rpa);
 
-#if defined(CONFIG_BT_CTLR_CRYPTO) && defined(CONFIG_BT_HOST_CRYPTO)
-#include "../controller/util/util.h"
-#include "../controller/hal/ecb.h"
-#endif /* CONFIG_BT_CTLR_CRYPTO && CONFIG_BT_HOST_CRYPTO */
-
-#if defined(CONFIG_BT_PRIVACY) || defined(CONFIG_BT_CTLR_PRIVACY)
-static int internal_rand(void *buf, size_t len)
-{
-/* Force using controller rand function. */
-#if defined(CONFIG_BT_CTLR_CRYPTO) && defined(CONFIG_BT_HOST_CRYPTO)
-	return lll_csrand_get(buf, len);
-#else /* !CONFIG_BT_CTLR_CRYPTO || !CONFIG_BT_HOST_CRYPTO */
-	return bt_rand(buf, len);
-#endif /* !CONFIG_BT_CTLR_CRYPTO || !CONFIG_BT_HOST_CRYPTO */
-}
-#endif /* defined(CONFIG_BT_PRIVACY) || defined(CONFIG_BT_CTLR_PRIVACY) */
-
-static int internal_encrypt_le(const uint8_t key[16], const uint8_t plaintext[16],
-			       uint8_t enc_data[16])
-{
-/* Force using controller encrypt function if supported. */
-#if defined(CONFIG_BT_CTLR_CRYPTO) && defined(CONFIG_BT_HOST_CRYPTO)
-	ecb_encrypt(key, plaintext, enc_data, NULL);
-	return 0;
-#else /* !CONFIG_BT_CTLR_CRYPTO || !CONFIG_BT_HOST_CRYPTO */
-	return bt_encrypt_le(key, plaintext, enc_data);
-#endif /* !CONFIG_BT_CTLR_CRYPTO || !CONFIG_BT_HOST_CRYPTO */
-}
-
-static int ah(const uint8_t irk[16], const uint8_t r[3], uint8_t out[3])
+int bt_rpa_ah(const uint8_t irk[16], const uint8_t r[3], uint8_t out[3])
 {
 	uint8_t res[16];
 	int err;
@@ -64,7 +37,7 @@ static int ah(const uint8_t irk[16], const uint8_t r[3], uint8_t out[3])
 	memcpy(res, r, 3);
 	(void)memset(res + 3, 0, 13);
 
-	err = internal_encrypt_le(irk, res, res);
+	err = bt_encrypt_le(irk, res, res);
 	if (err) {
 		return err;
 	}
@@ -80,36 +53,38 @@ static int ah(const uint8_t irk[16], const uint8_t r[3], uint8_t out[3])
 	return 0;
 }
 
-#if defined(CONFIG_BT_SMP) || defined(CONFIG_BT_CTLR_PRIVACY)
-bool bt_rpa_irk_matches(const uint8_t irk[16], const bt_addr_t *addr)
+bool bt_addr_matches_irk(const bt_addr_t *rpa, const uint8_t irk[BT_IRK_SIZE])
 {
 	uint8_t hash[3];
 	int err;
 
-	LOG_DBG("IRK %s bdaddr %s", bt_hex(irk, 16), bt_addr_str(addr));
+	if (!BT_ADDR_IS_RPA(rpa)) {
+		return false;
+	}
 
-	err = ah(irk, addr->val + 3, hash);
+	LOG_DBG("IRK %s rpa %s", bt_hex(irk, BT_IRK_SIZE), bt_addr_str(rpa));
+
+	err = bt_rpa_ah(irk, rpa->val + 3, hash);
 	if (err) {
 		return false;
 	}
 
-	return !memcmp(addr->val, hash, 3);
+	return memcmp(rpa->val, hash, 3) == 0;
 }
-#endif
 
 #if defined(CONFIG_BT_PRIVACY) || defined(CONFIG_BT_CTLR_PRIVACY)
 int bt_rpa_create(const uint8_t irk[16], bt_addr_t *rpa)
 {
 	int err;
 
-	err = internal_rand(rpa->val + 3, 3);
+	err = bt_rand(rpa->val + 3, 3);
 	if (err) {
 		return err;
 	}
 
 	BT_ADDR_SET_RPA(rpa);
 
-	err = ah(irk, rpa->val + 3, rpa->val);
+	err = bt_rpa_ah(irk, rpa->val + 3, rpa->val);
 	if (err) {
 		return err;
 	}

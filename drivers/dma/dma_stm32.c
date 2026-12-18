@@ -16,6 +16,7 @@
 #include <zephyr/init.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/dma/dma_stm32.h>
+#include <stm32_ll_system.h>
 
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -245,7 +246,8 @@ static int dma_stm32_hal_config_increments(uint16_t source_addr_adj, uint16_t de
  * Default DMA driver configuration relies on these values,
  * in case the fields have not been initialized in the @p zephyr_config.
  *
- * hal_config->Channel			= DMA_CHANNEL_0;
+ * hal_config->Request			= DMA_CHANNEL_0;
+ * (On STM32F2/F4/F7 series this field is hal_config->Channel)
  * hal_config->Direction		= DMA_PERIPH_TO_MEMORY;
  * hal_config->PeriphInc		= DMA_PINC_DISABLE;
  * hal_config->MemInc			= DMA_MINC_DISABLE;
@@ -253,8 +255,10 @@ static int dma_stm32_hal_config_increments(uint16_t source_addr_adj, uint16_t de
  * hal_config->MemDataAlignment		= DMA_MDATAALIGN_BYTE;
  * hal_config->Mode			= DMA_NORMAL;
  * hal_config->Priority			= DMA_PRIORITY_LOW;
+ *
+ * Those 4 fields apply only for CONFIG_DMA_STM32_V1 along with above:
  * hal_config->FIFOMode			= DMA_FIFOMODE_DISABLE;
- * hal_config->FIFOThreshold		= DMA_FIFO_THRESHOLD_1QUARTERFULL;
+ * hal_config->FIFOThreshold		= DMA_FIFO_THRESHOLD_FULL;
  * hal_config->MemBurst			= DMA_MBURST_SINGLE;
  * hal_config->PeriphBurst		= DMA_PBURST_SINGLE;
  */
@@ -295,9 +299,10 @@ int dma_stm32_zcfg_to_halcfg(const struct device *dma, const struct dma_config *
 	}
 
 
-#if defined(CONFIG_DMA_STM32_V1) && !defined(CONFIG_SOC_SERIES_STM32H7X) && \
-	!defined(CONFIG_SOC_SERIES_STM32MP13X)
-	hal_config->Channel = zephyr_config->dma_slot;
+#if defined(CONFIG_SOC_SERIES_STM32F2X) || \
+	defined(CONFIG_SOC_SERIES_STM32F4X) || \
+	defined(CONFIG_SOC_SERIES_STM32F7X)
+	hal_config->Channel = zephyr_config->dma_slot * DMA_CHANNEL_1;
 #elif DT_HAS_COMPAT_STATUS_OKAY(st_stm32_dma_v2bis)
 	/* DMA under "st,stm32-dma-v2bis" compatible do not possess
 	 * DMA_InitTypeDef->Channel or DMA_InitTypeDef->Request.
@@ -306,13 +311,22 @@ int dma_stm32_zcfg_to_halcfg(const struct device *dma, const struct dma_config *
 	hal_config->Request = zephyr_config->dma_slot;
 #endif /* CONFIG_DMA_STM32_V1 */
 
-#ifdef DMA_FIFOMODE_DISABLE
-	hal_config->FIFOMode = DMA_FIFOMODE_DISABLE;
-#endif
+#ifdef CONFIG_DMA_STM32_V1
+	if (zephyr_config->head_block != NULL) {
+		hal_config->FIFOThreshold = stm32_dma_get_fifo_threshold(
+				zephyr_config->head_block->fifo_mode_control);
 
-#ifdef DMA_FIFO_THRESHOLD_FULL
-	hal_config->FIFOThreshold = DMA_FIFO_THRESHOLD_FULL;
-#endif
+		if (stm32_dma_check_fifo_mburst(hal_config->MemDataAlignment,
+						hal_config->MemBurst,
+						hal_config->FIFOThreshold)) {
+			hal_config->FIFOMode = DMA_FIFOMODE_ENABLE;
+		}
+	} else {
+		/* Use default config for callers that don't set dma_block_config. */
+		hal_config->FIFOMode = DMA_FIFOMODE_DISABLE;
+		hal_config->FIFOThreshold = DMA_FIFO_THRESHOLD_FULL;
+	}
+#endif /* CONFIG_DMA_STM32_V1 */
 
 	return 0;
 }
@@ -381,6 +395,39 @@ static void dma_stm32_clear_stream_irq(const struct device *dev, uint32_t id)
 	dma_stm32_clear_tc(dma, id);
 	dma_stm32_clear_ht(dma, id);
 	stm32_dma_clear_stream_irq(dma, id);
+	k_irq_clear_pending(config->irq_numbers[id]);
+}
+
+static void dma_stm32_enable_stream_irq(const struct device *dev, uint32_t id)
+{
+	const struct dma_stm32_config *config = dev->config;
+	DMA_TypeDef *dma = (DMA_TypeDef *)(config->base);
+	struct dma_stm32_stream *stream = &config->streams[id];
+	uint32_t stream_nr = dma_stm32_id_to_stream(id);
+
+	/* Always enable the transfer error interrupt */
+	LL_DMA_EnableIT_TE(dma, stream_nr);
+
+	/* Enable transfer complete ISR if in non-cyclic mode or a callback is requested */
+	if (!stream->cyclic || stream->dma_callback != NULL) {
+		LL_DMA_EnableIT_TC(dma, stream_nr);
+	}
+
+	/* Enable Half-Transfer irq if circular mode is enabled and a callback is requested */
+	if (stream->cyclic && stream->dma_callback != NULL) {
+		LL_DMA_EnableIT_HT(dma, stream_nr);
+	}
+}
+
+static void dma_stm32_disable_stream_irq(const struct device *dev, uint32_t id)
+{
+	const struct dma_stm32_config *config = dev->config;
+	DMA_TypeDef *dma = (DMA_TypeDef *)(config->base);
+	uint32_t stream_nr = dma_stm32_id_to_stream(id);
+
+	LL_DMA_DisableIT_TE(dma, stream_nr);
+	LL_DMA_DisableIT_TC(dma, stream_nr);
+	LL_DMA_DisableIT_HT(dma, stream_nr);
 }
 
 static void dma_stm32_irq_handler(const struct device *dev, uint32_t id)
@@ -539,6 +586,59 @@ static int dma_stm32_get_memory_increment(enum dma_addr_adj increment,
 	return 0;
 }
 
+#if defined(CONFIG_SOC_SERIES_STM32H7X)
+/*
+ * Returns true if the device is affected by erratum "DMA stream locked when
+ * transferring data to/from USART" (section 2.20.4 in ES0392; affects whole STM32H7
+ * series) and @p request corresponds to the request from an UART/USART peripheral.
+ */
+static bool dma_stm32_needs_trbuff(uint32_t request)
+{
+	/* The devices with DEV_ID 0x450 (STM32H742/743/745/747/750/753/755/757) */
+#if defined(CONFIG_SOC_STM32H742XX) || defined(CONFIG_SOC_STM32H743XX) ||                          \
+	defined(CONFIG_SOC_STM32H745XX_M7) || defined(CONFIG_SOC_STM32H745XX_M4) ||                \
+	defined(CONFIG_SOC_STM32H747XX_M7) || defined(CONFIG_SOC_STM32H747XX_M4) ||                \
+	defined(CONFIG_SOC_STM32H750XX) || defined(CONFIG_SOC_STM32H753XX) ||                      \
+	defined(CONFIG_SOC_STM32H755XX_M7) || defined(CONFIG_SOC_STM32H755XX_M4) ||                \
+	defined(CONFIG_SOC_STM32H757XX_M7) || defined(CONFIG_SOC_STM32H757XX_M4)
+	/* Revision Y (REV_ID 0x1003) is not affected, as in HAL_DMA_Init() */
+	if (LL_DBGMCU_GetRevisionID() < 0x2000U) {
+		return false;
+	}
+#endif
+
+	switch (request) {
+	case LL_DMAMUX1_REQ_USART1_RX:
+	case LL_DMAMUX1_REQ_USART1_TX:
+	case LL_DMAMUX1_REQ_USART2_RX:
+	case LL_DMAMUX1_REQ_USART2_TX:
+	case LL_DMAMUX1_REQ_USART3_RX:
+	case LL_DMAMUX1_REQ_USART3_TX:
+	case LL_DMAMUX1_REQ_UART4_RX:
+	case LL_DMAMUX1_REQ_UART4_TX:
+	case LL_DMAMUX1_REQ_UART5_RX:
+	case LL_DMAMUX1_REQ_UART5_TX:
+	case LL_DMAMUX1_REQ_USART6_RX:
+	case LL_DMAMUX1_REQ_USART6_TX:
+	case LL_DMAMUX1_REQ_UART7_RX:
+	case LL_DMAMUX1_REQ_UART7_TX:
+	case LL_DMAMUX1_REQ_UART8_RX:
+	case LL_DMAMUX1_REQ_UART8_TX:
+#ifdef LL_DMAMUX1_REQ_UART9_RX
+	case LL_DMAMUX1_REQ_UART9_RX:
+	case LL_DMAMUX1_REQ_UART9_TX:
+#endif /* LL_DMAMUX1_REQ_UART9_RX */
+#ifdef LL_DMAMUX1_REQ_USART10_RX
+	case LL_DMAMUX1_REQ_USART10_RX:
+	case LL_DMAMUX1_REQ_USART10_TX:
+#endif /* LL_DMAMUX1_REQ_USART10_RX */
+		return true;
+	default:
+		return false;
+	}
+}
+#endif /* CONFIG_SOC_SERIES_STM32H7X */
+
 static int dma_stm32_get_periph_increment(enum dma_addr_adj increment,
 					  uint32_t *ll_increment)
 {
@@ -608,8 +708,6 @@ static int dma_stm32_configure(const struct device *dev,
 		return -EBUSY;
 	}
 
-	dma_stm32_clear_stream_irq(dev, id);
-
 	/* Check potential DMA override (if id parameters and stream are valid) */
 	if (config->linked_channel == STM32_DMA_HAL_OVERRIDE) {
 		/* DMA channel is overridden by HAL DMA
@@ -622,6 +720,8 @@ static int dma_stm32_configure(const struct device *dev,
 		stream->user_data = config->user_data;
 		stream->cyclic = false;
 		return 0;
+	} else {
+		stream->hal_override = false;
 	}
 
 	if (config->head_block->block_size > DMA_STM32_MAX_DATA_ITEMS) {
@@ -803,7 +903,9 @@ static int dma_stm32_configure(const struct device *dev,
 	DMA_InitStruct.FIFOThreshold = stm32_dma_get_fifo_threshold(
 					config->head_block->fifo_mode_control);
 
-	if (stm32_dma_check_fifo_mburst(&DMA_InitStruct)) {
+	if (stm32_dma_check_fifo_mburst(DMA_InitStruct.MemoryOrM2MDstDataSize,
+					DMA_InitStruct.MemBurst,
+					DMA_InitStruct.FIFOThreshold)) {
 		DMA_InitStruct.FIFOMode = LL_DMA_FIFOMODE_ENABLE;
 	} else {
 		DMA_InitStruct.FIFOMode = LL_DMA_FIFOMODE_DISABLE;
@@ -823,18 +925,13 @@ static int dma_stm32_configure(const struct device *dev,
 #endif
 	LL_DMA_Init(dma, dma_stm32_id_to_stream(id), &DMA_InitStruct);
 
-	/* Always enable the transfer error interrupt */
-	LL_DMA_EnableIT_TE(dma, dma_stm32_id_to_stream(id));
-
-	/* Enable transfer complete ISR if in non-cyclic mode or a callback is requested */
-	if (!stream->cyclic || stream->dma_callback != NULL) {
-		LL_DMA_EnableIT_TC(dma, dma_stm32_id_to_stream(id));
+#if defined(CONFIG_SOC_SERIES_STM32H7X)
+	if (dma_stm32_needs_trbuff(config->dma_slot)) {
+		LL_DMA_EnableBufferableTransfer(dma, dma_stm32_id_to_stream(id));
+	} else {
+		LL_DMA_DisableBufferableTransfer(dma, dma_stm32_id_to_stream(id));
 	}
-
-	/* Enable Half-Transfer irq if circular mode is enabled and a callback is requested */
-	if (stream->cyclic && stream->dma_callback != NULL) {
-		LL_DMA_EnableIT_HT(dma, dma_stm32_id_to_stream(id));
-	}
+#endif
 
 #if defined(CONFIG_DMA_STM32_V1)
 	if (DMA_InitStruct.FIFOMode == LL_DMA_FIFOMODE_ENABLE) {
@@ -844,9 +941,12 @@ static int dma_stm32_configure(const struct device *dev,
 	}
 	/* FIFO error can be ignored, since it doesn't imply loss of data,
 	 * and errors caused by a wrong configuration are handled by
-	 * stm32_dma_check_fifo_mburst().
+	 * stm32_dma_check_fifo_mburst(). Also disable the direct mode
+	 * error interrupt which we don't care about, but may have been
+	 * enabled by a previous use of the channel in HAL override mode.
 	 */
 	LL_DMA_DisableIT_FE(dma, dma_stm32_id_to_stream(id));
+	LL_DMA_DisableIT_DME(dma, dma_stm32_id_to_stream(id));
 #endif
 	return ret;
 }
@@ -894,11 +994,6 @@ static int dma_stm32_reload(const struct device *dev, uint32_t id,
 				     size / stream->dst_size);
 	}
 
-	/* When reloading the dma, the stream is busy again before enabling */
-	stream->busy = true;
-
-	stm32_dma_enable_stream(dma, id);
-
 	return 0;
 }
 
@@ -926,6 +1021,7 @@ static int dma_stm32_start(const struct device *dev, uint32_t id)
 	stream->busy = true;
 
 	dma_stm32_clear_stream_irq(dev, id);
+	dma_stm32_enable_stream_irq(dev, id);
 	stm32_dma_enable_stream(dma, id);
 
 	return 0;
@@ -936,6 +1032,7 @@ static int dma_stm32_stop(const struct device *dev, uint32_t id)
 	const struct dma_stm32_config *config = dev->config;
 	DMA_TypeDef *dma = (DMA_TypeDef *)(config->base);
 	struct dma_stm32_stream *stream;
+	unsigned int key;
 
 	/* Give channel from index 0 */
 	id = id - STM32_DMA_STREAM_OFFSET;
@@ -951,22 +1048,15 @@ static int dma_stm32_stop(const struct device *dev, uint32_t id)
 		return 0;
 	}
 
-	/* Repeated stop : return now if channel is already stopped */
-	if (!stm32_dma_is_enabled_stream(dma, id)) {
-		return 0;
-	}
-
-#if !defined(CONFIG_DMAMUX_STM32) \
-	|| defined(CONFIG_SOC_SERIES_STM32H7X) || defined(CONFIG_SOC_SERIES_STM32MP1X)
-	LL_DMA_DisableIT_TC(dma, dma_stm32_id_to_stream(id));
-#endif /* CONFIG_DMAMUX_STM32 */
-
-#if defined(CONFIG_DMA_STM32_V1)
-	stm32_dma_disable_fifo_irq(dma, id);
-#endif
-
+	key = irq_lock();
+	dma_stm32_disable_stream_irq(dev, id);
 	dma_stm32_clear_stream_irq(dev, id);
-	dma_stm32_disable_stream(dma, id);
+	irq_unlock(key);
+
+	/* The stream may have disabled itself already when its transfer completed */
+	if (stm32_dma_is_enabled_stream(dma, id)) {
+		dma_stm32_disable_stream(dma, id);
+	}
 
 	/* Finally, flag stream as free */
 	stream->busy = false;
@@ -1041,9 +1131,16 @@ static DEVICE_API(dma, dma_funcs) = {
 	.get_status	 = dma_stm32_get_status,
 };
 
+#define DMA_STM32_IRQ_NUMBER(i, index) DT_INST_IRQ_BY_IDX(index, i, irq)
+
 #define DMA_STM32_INIT_DEV(index)						\
 	static struct dma_stm32_stream						\
 		dma_stm32_streams_##index[DMA_STM32_##index##_STREAM_COUNT];	\
+										\
+	static const uint16_t dma_stm32_irq_numbers_##index[] = {		\
+		LISTIFY(DMA_STM32_##index##_STREAM_COUNT,			\
+			DMA_STM32_IRQ_NUMBER, (,), index)			\
+	};									\
 										\
 	const struct dma_stm32_config dma_stm32_config_##index = {		\
 		.pclken = STM32_DT_INST_CLOCK_INFO(index),			\
@@ -1052,6 +1149,7 @@ static DEVICE_API(dma, dma_funcs) = {
 		IF_ENABLED(CONFIG_DMA_STM32_V1,					\
 			(.support_m2m = DT_INST_PROP(index, st_mem2mem),))	\
 		.max_streams = DMA_STM32_##index##_STREAM_COUNT,		\
+		.irq_numbers = dma_stm32_irq_numbers_##index,			\
 		.streams = dma_stm32_streams_##index,				\
 		IF_ENABLED(CONFIG_DMAMUX_STM32,					\
 			(.offset = DT_INST_PROP(index, dma_offset),))		\

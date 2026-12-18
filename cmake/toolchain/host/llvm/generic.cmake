@@ -1,6 +1,5 @@
 
-# Todo: deprecate CLANG_ROOT_DIR
-set_ifndef(LLVM_TOOLCHAIN_PATH "$ENV{CLANG_ROOT_DIR}")
+find_package(Deprecated COMPONENTS ENV_CLANG_ROOT_DIR)
 set(TOOLCHAIN_VARIANT_COMPILER llvm CACHE STRING "Variant compiler being used")
 zephyr_get(LLVM_TOOLCHAIN_PATH)
 
@@ -8,7 +7,7 @@ if(LLVM_TOOLCHAIN_PATH)
   set(TOOLCHAIN_HOME ${LLVM_TOOLCHAIN_PATH}/bin/)
 endif()
 
-set(LLVM_TOOLCHAIN_PATH ${CLANG_ROOT_DIR} CACHE PATH "clang install directory")
+find_package(Deprecated COMPONENTS CLANG_ROOT_DIR)
 
 set(COMPILER clang)
 set(BINTOOLS llvm)
@@ -24,7 +23,7 @@ set(BINTOOLS llvm)
 # Developers can manually indicate library support with '-DTOOLCHAIN_HAS_<NEWLIB|PICOLIBC>=<ON|OFF>'
 
 # Support for newlib is indicated by the presence of '_newlib_version.h' in the toolchain path.
-if(NOT LLVM_TOOLCHAIN_PATH STREQUAL "")
+if(LLVM_TOOLCHAIN_PATH)
   file(GLOB_RECURSE newlib_header ${LLVM_TOOLCHAIN_PATH}/_newlib_version.h)
   if(newlib_header)
     set(TOOLCHAIN_HAS_NEWLIB ON CACHE BOOL "True if toolchain supports newlib")

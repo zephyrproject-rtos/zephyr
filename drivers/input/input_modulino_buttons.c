@@ -23,6 +23,7 @@ struct modulino_buttons_config {
 };
 
 struct modulino_buttons_data {
+	struct input_common_data common;
 	const struct device *dev;
 	struct k_work_delayable poll_work;
 	uint8_t prev_state[MODULINO_NUM_BUTTONS];
@@ -48,14 +49,16 @@ static void modulino_buttons_handler(struct k_work *work)
 		uint8_t state = buf[i + 1];
 
 		if (data->prev_state[i] != state) {
-			input_report_key(dev, cfg->zephyr_code[i], state, true, K_FOREVER);
+			input_report_key(dev, cfg->zephyr_code[i], state);
 		}
 	}
+
+	input_sync(dev);
 
 	memcpy(data->prev_state, &buf[1], sizeof(data->prev_state));
 
 out:
-	k_work_reschedule(dwork, K_MSEC(cfg->poll_period_ms));
+	input_work_reschedule(dwork, K_MSEC(cfg->poll_period_ms));
 }
 
 static int modulino_buttons_init(const struct device *dev)
@@ -71,7 +74,7 @@ static int modulino_buttons_init(const struct device *dev)
 	}
 
 	k_work_init_delayable(&data->poll_work, modulino_buttons_handler);
-	k_work_reschedule(&data->poll_work, K_MSEC(cfg->poll_period_ms));
+	input_work_reschedule(&data->poll_work, K_MSEC(cfg->poll_period_ms));
 
 	return 0;
 }

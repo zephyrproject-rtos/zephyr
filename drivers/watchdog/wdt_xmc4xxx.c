@@ -33,6 +33,8 @@ struct wdt_xmc4xxx_dev_data {
 
 static void wdt_xmc4xxx_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xmc4xxx_dev_data *data = dev->data;
 	uint32_t event = XMC_SCU_INTERUPT_GetEventStatus();
 
@@ -60,6 +62,8 @@ static void wdt_xmc4xxx_isr(const struct device *dev)
 
 static int wdt_xmc4xxx_disable(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xmc4xxx_dev_data *data = dev->data;
 
 	XMC_WDT_Stop();
@@ -72,6 +76,8 @@ static int wdt_xmc4xxx_disable(const struct device *dev)
 
 static int wdt_xmc4xxx_setup(const struct device *dev, uint8_t options)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct wdt_xmc4xxx_dev_data *data = dev->data;
 
 	if (!data->timeout_valid) {
@@ -97,6 +103,8 @@ static int wdt_xmc4xxx_setup(const struct device *dev, uint8_t options)
 
 static int wdt_xmc4xxx_install_timeout(const struct device *dev, const struct wdt_timeout_cfg *cfg)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	XMC_WDT_CONFIG_t wdt_config = {0};
 	struct wdt_xmc4xxx_dev_data *data = dev->data;
 	uint32_t wdt_clock;
@@ -136,6 +144,8 @@ static int wdt_xmc4xxx_install_timeout(const struct device *dev, const struct wd
 
 static int wdt_xmc4xxx_feed(const struct device *dev, int channel_id)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	ARG_UNUSED(channel_id);
 	struct wdt_xmc4xxx_dev_data *data = dev->data;
 
@@ -163,6 +173,8 @@ static void wdt_xmc4xxx_irq_config(void)
 
 static int wdt_xmc4xxx_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	wdt_xmc4xxx_irq_config();
 
 #ifdef CONFIG_WDT_DISABLE_AT_BOOT

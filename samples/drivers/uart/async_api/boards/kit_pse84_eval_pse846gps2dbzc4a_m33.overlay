@@ -9,9 +9,7 @@
 	status = "okay";
 };
 
-&scb2 {
-	compatible = "infineon,uart";
-	status = "okay";
+&scb2_uart {
 	current-speed = <115200>;
 
 	clocks = <&peri0_group1_16bit_0>;
@@ -21,9 +19,10 @@
 
 	dmas = <&dma0 0>, <&dma0 1>;
 	dma-names = "tx", "rx";
+	status = "okay";
 };
 
 &peri0_group1_16bit_0 {
-	status = "okay";
 	clock-div = <109>;
+	status = "okay";
 };

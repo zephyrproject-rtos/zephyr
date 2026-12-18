@@ -45,6 +45,59 @@ __weak int arch_elf_veneer_init(struct llext_loader *ldr, struct llext *ext)
 	return 0;
 }
 
+#ifdef CONFIG_LLEXT_VENEERS
+int llext_reserve_veneers(struct llext_loader *ldr, struct llext *ext,
+			  bool (*needs_veneer)(uint32_t type), size_t size, size_t align)
+{
+	size_t n = 0;
+
+	for (unsigned int i = 0; i < ext->sect_cnt; i++) {
+		const elf_shdr_t *shdr = &ext->sect_hdrs[i];
+
+		if ((shdr->sh_type != SHT_REL && shdr->sh_type != SHT_RELA) ||
+		    shdr->sh_entsize == 0U ||
+		    (ext->sect_hdrs[shdr->sh_info].sh_flags & SHF_ALLOC) == 0U) {
+			continue;
+		}
+
+		for (size_t j = 0; j < shdr->sh_size / shdr->sh_entsize; j++) {
+			/* r_offset and r_info are common to REL and RELA */
+			elf_rela_t rel;
+			elf_sym_t sym;
+
+			if (llext_seek(ldr, shdr->sh_offset + j * shdr->sh_entsize) != 0 ||
+			    llext_read(ldr, &rel, sizeof(elf_rel_t)) != 0) {
+				return -EIO;
+			}
+
+			if (!needs_veneer(ELF_R_TYPE(rel.r_info))) {
+				continue;
+			}
+
+			if (llext_read_symbol(ldr, ext, &rel, &sym) != 0) {
+				return -EIO;
+			}
+
+			if (sym.st_shndx == SHN_UNDEF) {
+				n++;
+			}
+		}
+	}
+
+	if (n == 0U) {
+		return 0;
+	}
+
+	ldr->sects[LLEXT_MEM_VENEER].sh_size = n * size;
+	ldr->sects[LLEXT_MEM_VENEER].sh_addralign = align;
+	ldr->sects[LLEXT_MEM_VENEER].sh_type = SHT_NOBITS;
+	ldr->sects[LLEXT_MEM_VENEER].sh_flags = SHF_ALLOC | SHF_EXECINSTR;
+
+	LOG_DBG("Veneer table: %zu slot(s)", n);
+	return 0;
+}
+#endif /* CONFIG_LLEXT_VENEERS */
+
 const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, unsigned int sh_ndx)
 {
 	enum llext_mem mem_idx = ldr->sect_map[sh_ndx].mem_idx;
@@ -53,12 +106,41 @@ const void *llext_loaded_sect_ptr(struct llext_loader *ldr, struct llext *ext, u
 		return NULL;
 	}
 
+	if (ldr->sect_map[sh_ndx].detached) {
+		return llext_peek(ldr, ext->sect_hdrs[sh_ndx].sh_offset);
+	}
+
 	return (const uint8_t *)ext->mem[mem_idx] + ldr->sect_map[sh_ndx].offset;
 }
 
 /*
  * Load basic ELF file data
  */
+
+static bool llext_machine_matches(elf_half machine)
+{
+	if (IS_ENABLED(CONFIG_ARM64)) {
+		return machine == EM_AARCH64;
+	}
+	if (IS_ENABLED(CONFIG_ARM)) {
+		return machine == EM_ARM;
+	}
+	if (IS_ENABLED(CONFIG_RISCV)) {
+		return machine == EM_RISCV;
+	}
+	if (IS_ENABLED(CONFIG_X86)) {
+		return machine == (IS_ENABLED(CONFIG_X86_64) ? EM_X86_64 : EM_386);
+	}
+	if (IS_ENABLED(CONFIG_ISA_ARCV3)) {
+		return machine == (IS_ENABLED(CONFIG_64BIT) ? EM_ARC_COMPACT3_64 : EM_ARC_COMPACT3);
+	}
+	if (IS_ENABLED(CONFIG_ISA_ARCV2)) {
+		return machine == EM_ARC_COMPACT2;
+	}
+
+	/* Other ports keep their existing acceptance rules. */
+	return true;
+}
 
 static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 {
@@ -84,6 +166,24 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 		return -ENOEXEC;
 	}
 
+	if (ldr->hdr.e_ident[EI_DATA] !=
+	    (IS_ENABLED(CONFIG_BIG_ENDIAN) ? ELFDATA2MSB : ELFDATA2LSB)) {
+		LOG_ERR("ELF endianness %u does not match this build", ldr->hdr.e_ident[EI_DATA]);
+		return -ENOEXEC;
+	}
+
+	if ((IS_ENABLED(CONFIG_64BIT) && ldr->hdr.e_ident[EI_CLASS] != ELFCLASS64) ||
+	    (!IS_ENABLED(CONFIG_64BIT) && ldr->hdr.e_ident[EI_CLASS] != ELFCLASS32)) {
+		LOG_ERR("ELF class %u does not match this build", ldr->hdr.e_ident[EI_CLASS]);
+		return -ENOEXEC;
+	}
+
+	if (!llext_machine_matches(ldr->hdr.e_machine)) {
+		LOG_ERR("ELF e_machine %u is not supported on this architecture",
+			ldr->hdr.e_machine);
+		return -ENOEXEC;
+	}
+
 	switch (ldr->hdr.e_type) {
 	case ET_REL:
 		LOG_DBG("Loading relocatable ELF");
@@ -95,6 +195,13 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 
 	default:
 		LOG_ERR("Unsupported ELF file type %x", ldr->hdr.e_type);
+		return -ENOEXEC;
+	}
+
+	/* Where ET_DYN files load as one image, the LLEXT_TYPE choice selects the accepted type. */
+	if (IS_ENABLED(CONFIG_ARCH_HAS_LLEXT_ET_DYN) &&
+	    ldr->hdr.e_type != (LLEXT_ET_DYN_IMAGE ? ET_DYN : ET_REL)) {
+		LOG_ERR("ELF file type %x is not the selected LLEXT_TYPE", ldr->hdr.e_type);
 		return -ENOEXEC;
 	}
 
@@ -122,6 +229,7 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 	for (int i = 0; i < ext->sect_cnt; i++) {
 		ldr->sect_map[i].mem_idx = LLEXT_MEM_COUNT;
 		ldr->sect_map[i].offset = 0;
+		ldr->sect_map[i].detached = false;
 	}
 
 	ext->sect_hdrs = (elf_shdr_t *)llext_peek(ldr, ldr->hdr.e_shoff);
@@ -279,6 +387,13 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 			continue;
 		}
 
+		/* The ARC linker emits .heap and .stack even in shared objects. */
+		if (IS_ENABLED(CONFIG_ARC) && LLEXT_ET_DYN_IMAGE && shdr->sh_type == SHT_NOBITS &&
+		    (strcmp(name, ".heap") == 0 || strcmp(name, ".stack") == 0)) {
+			LOG_DBG("section %d name %s skipped", i, name);
+			continue;
+		}
+
 		/* Identify the section type by its flags */
 		enum llext_mem mem_idx;
 
@@ -395,6 +510,7 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 					(void *)((char *)detached_sect_ptr + shdr->sh_size));
 				return -ENOEXEC;
 			}
+			ldr->sect_map[i].detached = true;
 			continue;
 		}
 
@@ -438,11 +554,7 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 		}
 
 		if (ldr->hdr.e_type == ET_DYN) {
-			/* In shared objects, sh_addr is the VMA.
-			 * Before merging this section in the region,
-			 * make sure the delta in VMAs matches that of
-			 * file offsets.
-			 */
+			/* VMA gap must match the file gap before these sections merge. */
 			if (shdr->sh_addr - region->sh_addr !=
 			    shdr->sh_offset - region->sh_offset) {
 				LOG_ERR("Incompatible section addresses for %s (region %d)",
@@ -490,6 +602,12 @@ static int llext_map_sections(struct llext_loader *ldr, struct llext *ext,
 		if (region->sh_type == SHT_NULL || region->sh_size == 0) {
 			/* Skip empty regions */
 			continue;
+		}
+
+		if (region->sh_addralign != 0U && !IS_POWER_OF_TWO(region->sh_addralign)) {
+			LOG_ERR("Region %d has invalid alignment %#zx", i,
+				(size_t)region->sh_addralign);
+			return -ENOEXEC;
 		}
 
 		size_t prepad = region->sh_offset & (region->sh_addralign - 1);
@@ -968,25 +1086,34 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 		goto out;
 	}
 
-	LOG_DBG("Counting exported symbols...");
-	ret = llext_count_export_syms(ldr, ext);
-	if (ret != 0) {
-		LOG_ERR("Failed to count exported ELF symbols, ret %d", ret);
-		goto out;
-	}
+	/*
+	 * The table of global symbols is only read by the Xtensa linking code
+	 * and, with CONFIG_LLEXT_IMPORT_ALL_GLOBALS, to build the export table;
+	 * debug builds keep it for inspection. Skip it otherwise, as it can be
+	 * large and is allocated when the heap is at its fullest.
+	 */
+	if (IS_ENABLED(CONFIG_XTENSA) || IS_ENABLED(CONFIG_LLEXT_IMPORT_ALL_GLOBALS) ||
+	    IS_ENABLED(CONFIG_LLEXT_LOG_LEVEL_DBG)) {
+		LOG_DBG("Counting exported symbols...");
+		ret = llext_count_export_syms(ldr, ext);
+		if (ret != 0) {
+			LOG_ERR("Failed to count exported ELF symbols, ret %d", ret);
+			goto out;
+		}
 
-	LOG_DBG("Allocating memory for symbol table...");
-	ret = llext_allocate_symtab(ldr, ext);
-	if (ret != 0) {
-		LOG_ERR("Failed to allocate extension symbol table, ret %d", ret);
-		goto out;
-	}
+		LOG_DBG("Allocating memory for symbol table...");
+		ret = llext_allocate_symtab(ldr, ext);
+		if (ret != 0) {
+			LOG_ERR("Failed to allocate extension symbol table, ret %d", ret);
+			goto out;
+		}
 
-	LOG_DBG("Copying symbols...");
-	ret = llext_copy_symbols(ldr, ext, ldr_parm);
-	if (ret != 0) {
-		LOG_ERR("Failed to copy symbols, ret %d", ret);
-		goto out;
+		LOG_DBG("Copying symbols...");
+		ret = llext_copy_symbols(ldr, ext, ldr_parm);
+		if (ret != 0) {
+			LOG_ERR("Failed to copy symbols, ret %d", ret);
+			goto out;
+		}
 	}
 
 	if (ldr_parm->relocate_local) {
@@ -1004,8 +1131,10 @@ int do_llext_load(struct llext_loader *ldr, struct llext *ext,
 		goto out;
 	}
 
-	if (!ldr_parm->pre_located) {
-		llext_adjust_mmu_permissions(ext);
+	ret = llext_mem_finalize(ldr, ext, ldr_parm);
+	if (ret != 0) {
+		LOG_ERR("Failed to finalize extension memory, ret %d", ret);
+		goto out;
 	}
 
 out:
@@ -1018,8 +1147,8 @@ out:
 		llext_free_inspection_data(ldr, ext);
 	}
 
-	/* Until proper inter-llext linking is implemented, the symbol table is
-	 * not useful outside of the loading process; keep it only if debugging
+	/* The symbol table is not useful outside of the loading process (links
+	 * between extensions use the export table); keep it only if debugging
 	 * is enabled and no error is detected.
 	 */
 	if (!(IS_ENABLED(CONFIG_LLEXT_LOG_LEVEL_DBG) && ret == 0)) {
@@ -1039,6 +1168,12 @@ out:
 		llext_free_metadata(ext->exp_tab.syms);
 		ext->exp_tab.sym_cnt = 0;
 		ext->exp_tab.syms = NULL;
+
+		if (ext->sect_hdrs_on_heap) {
+			llext_free_metadata(ext->sect_hdrs);
+		}
+		ext->sect_hdrs = NULL;
+		ext->sect_hdrs_on_heap = false;
 	} else {
 		LOG_DBG("Loaded llext: %zu bytes in heap, .text at %p, .rodata at %p",
 			ext->alloc_size, ext->mem[LLEXT_MEM_TEXT], ext->mem[LLEXT_MEM_RODATA]);

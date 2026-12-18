@@ -2172,13 +2172,15 @@ static int twt_args_to_params(const struct shell *sh, size_t argc, char *argv[],
 		{"info-disable", sys_getopt_required_argument, 0, 'd'},
 		{"exponent", sys_getopt_required_argument, 0, 'e'},
 		{"mantissa", sys_getopt_required_argument, 0, 'm'},
+		{"retry-interval", sys_getopt_required_argument, 0, 'R'},
+		{"retry-count", sys_getopt_required_argument, 0, 'C'},
 		{"iface", sys_getopt_required_argument, 0, 'i'},
 		{"help", sys_getopt_no_argument, 0, 'h'},
 		{0, 0, 0, 0}};
 
 	params->operation = WIFI_TWT_SETUP;
 
-	while ((opt = sys_getopt_long(argc, argv, "n:c:t:f:r:T:I:a:t:w:p:D:d:e:m:i:h",
+	while ((opt = sys_getopt_long(argc, argv, "n:c:t:f:r:T:I:a:t:w:p:D:d:e:m:R:C:i:h",
 				  long_options, &opt_index)) != -1) {
 		state = sys_getopt_state_get();
 		switch (opt) {
@@ -2287,6 +2289,20 @@ static int twt_args_to_params(const struct shell *sh, size_t argc, char *argv[],
 				return -EINVAL;
 			}
 			params->setup.twt_mantissa = (uint16_t)value;
+			break;
+
+		case 'R':
+			if (!parse_number(sh, &value, state->optarg, NULL, 0, UINT8_MAX)) {
+				return -EINVAL;
+			}
+			params->setup.twt_retry_interval = (uint8_t)value;
+			break;
+
+		case 'C':
+			if (!parse_number(sh, &value, state->optarg, NULL, 0, UINT8_MAX)) {
+				return -EINVAL;
+			}
+			params->setup.twt_retry_count = (uint8_t)value;
 			break;
 
 		case 'i':
@@ -5129,9 +5145,12 @@ static int cmd_wifi_nan_exec(const struct shell *sh, size_t argc, char *argv[],
 		return -EINVAL;
 	}
 
-	iface = net_if_get_wifi_sta();
-	if (!iface) {
-		PR_ERROR("No WiFi STA interface found\n");
+	iface = net_if_get_wifi_nan();
+	if (iface == NULL) {
+		iface = net_if_get_wifi_sta();
+	}
+	if (iface == NULL) {
+		PR_ERROR("No Wi-Fi NAN or STA interface found\n");
 		return -ENODEV;
 	}
 
@@ -5355,14 +5374,14 @@ static int cmd_wifi_set_bss_max_idle_period(const struct shell *sh, size_t argc,
 static int wifi_bgscan_args_to_params(const struct shell *sh, size_t argc, char *argv[],
 				      struct wifi_bgscan_params *params)
 {
-	int err;
+	int err = 0;
 	int opt;
 	int opt_index = 0;
 	struct sys_getopt_state *state;
 	static const struct sys_getopt_option long_options[] = {
 		{"type", sys_getopt_required_argument, 0, 't'},
 		{"short-interval", sys_getopt_required_argument, 0, 's'},
-		{"rss-threshold", sys_getopt_required_argument, 0, 'r'},
+		{"rssi-threshold", sys_getopt_required_argument, 0, 'r'},
 		{"long-interval", sys_getopt_required_argument, 0, 'l'},
 		{"btm-queries", sys_getopt_required_argument, 0, 'b'},
 		{"iface", sys_getopt_required_argument, 0, 'i'},
@@ -5653,7 +5672,7 @@ SHELL_SUBCMD_ADD((wifi), bgscan, NULL,
 			    "[-b, --btm-queries <val>] : BTM queries before scanning "
 			    "(default: disabled)"),
 		 cmd_wifi_set_bgscan,
-		 2, 6);
+		 2, 11);
 #endif /* CONFIG_WIFI_NM_WPA_SUPPLICANT_BGSCAN */
 
 SHELL_SUBCMD_ADD((wifi), bss_max_idle_period, NULL,
@@ -6208,9 +6227,13 @@ SHELL_STATIC_SUBCMD_SET_CREATE(wifi_twt_ops,
 				 "<-D --wake-ahead-duration>: 0us-2^31us\n"
 				 "<-d --info-disable>: 0/1\n"
 				 "<-e --exponent>: 0-31\n"
-				 "<-m --mantissa>: 1-2^16"),
+				 "<-m --mantissa>: 1-2^16\n"
+				 "<-R --retry-interval>: seconds, range is driver "
+				 "specific, 0: driver default\n"
+				 "<-C --retry-count>: retries after the first request, "
+				 "range is driver specific, 0: driver default"),
 		      cmd_wifi_twt_setup,
-		      25, 7),
+		      25, 11),
 	SHELL_CMD_ARG(btwt_setup, NULL,
 		      SHELL_HELP("Start a BTWT flow",
 				 "[-i, --iface=<interface index>]\n"

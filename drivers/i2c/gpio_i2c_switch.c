@@ -33,6 +33,8 @@ struct gpio_i2c_switch_data {
 
 static int gpio_i2c_switch_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gpio_i2c_switch_config *config = dev->config;
 
 	return i2c_configure(config->bus, dev_config);
@@ -41,6 +43,8 @@ static int gpio_i2c_switch_configure(const struct device *dev, uint32_t dev_conf
 static int gpio_i2c_switch_transfer(const struct device *dev, struct i2c_msg *msgs,
 				    uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	int res;
 	struct gpio_i2c_switch_data *data = dev->data;
 	const struct gpio_i2c_switch_config *config = dev->config;
@@ -74,6 +78,8 @@ static DEVICE_API(i2c, gpio_i2c_switch_api_funcs) = {
 
 static int gpio_i2c_switch_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct gpio_i2c_switch_config *config = dev->config;
 	struct gpio_i2c_switch_data *data = dev->data;
 

@@ -12,6 +12,29 @@
 
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
+
+#include <helpers/nrfx_reset_reason.h>
+
+#if NRFX_RESET_REASON_HAS_SECTAMPER && defined(NRF_TAMPC)
+#include <zephyr/devicetree.h>
+#include <soc.h>
+
+#include <hal/nrf_gpio.h>
+#include <hal/nrf_tampc.h>
+
+#define TAMPC_USER DT_PATH(zephyr_user)
+
+#define TAMPC_ACTIVE_SHIELD_CH_MASK NRF_TAMPC_ACTIVESHIELD_CHANNEL_0_MASK
+
+#if DT_NODE_HAS_PROP(TAMPC_USER, active_shield_out_gpios) &&                                \
+	DT_NODE_HAS_PROP(TAMPC_USER, active_shield_in_gpios)
+#define RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST 1
+#define TAMPC_AS_CH0_OUT_PIN NRF_DT_GPIOS_TO_PSEL(TAMPC_USER, active_shield_out_gpios)
+#define TAMPC_AS_CH0_IN_PIN  NRF_DT_GPIOS_TO_PSEL(TAMPC_USER, active_shield_in_gpios)
+#endif
+
+#endif /* NRFX_RESET_REASON_HAS_SECTAMPER */
+
 LOG_MODULE_REGISTER(resetreason, LOG_LEVEL_INF);
 
 static const struct device *const my_wdt_device = DEVICE_DT_GET(DT_ALIAS(watchdog0));
@@ -24,14 +47,24 @@ volatile uint32_t supported __attribute__((section(NOINIT_SECTION)));
 volatile uint32_t wdt_status __attribute__((section(NOINIT_SECTION)));
 volatile uint32_t reboot_status __attribute__((section(NOINIT_SECTION)));
 volatile uint32_t cpu_lockup_status __attribute__((section(NOINIT_SECTION)));
+#if defined(RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST)
+volatile uint32_t security_status __attribute__((section(NOINIT_SECTION)));
+#endif
 
 /* Value used to indicate that the watchdog has fired. */
 #define WDT_HAS_FIRED (0x12345678U)
 #define REBOOT_WAS_DONE (0x87654321U)
 #define CPU_LOCKUP_WAS_DONE (0x19283746U)
+#if defined(RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST)
+#define SECURITY_TAMPER_WAS_DONE (0xABCDEF01U)
+#endif
 
 /* Highest value in the switch statement in the main() */
+#if defined(RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST)
+#define LAST_STATE (4)
+#else
 #define LAST_STATE (3)
+#endif
 
 static void wdt_int_cb(const struct device *wdt_dev, int channel_id)
 {
@@ -359,6 +392,70 @@ void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *pEsf)
 	__ASSERT(0, "Intentionally failed assert inside kernel panic");
 }
 
+#if defined(RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST)
+
+static void tampc_active_shield_configure_pins(void)
+{
+	nrf_gpio_cfg(TAMPC_AS_CH0_OUT_PIN, NRF_GPIO_PIN_DIR_OUTPUT,
+		     NRF_GPIO_PIN_INPUT_DISCONNECT, NRF_GPIO_PIN_NOPULL,
+		     NRF_GPIO_PIN_S0D1, NRF_GPIO_PIN_NOSENSE);
+	nrf_gpio_cfg(TAMPC_AS_CH0_IN_PIN, NRF_GPIO_PIN_DIR_INPUT,
+		     NRF_GPIO_PIN_INPUT_CONNECT, NRF_GPIO_PIN_PULLDOWN,
+		     NRF_GPIO_PIN_S0S1, NRF_GPIO_PIN_NOSENSE);
+}
+
+static void tampc_active_shield_arm_at_runtime(void)
+{
+	tampc_active_shield_configure_pins();
+
+	nrf_tampc_detector_status_clear(NRF_TAMPC, NRF_TAMPC_DETECTOR_ACTIVE_SHIELD);
+
+	nrf_tampc_protector_ctrl_value_set(NRF_TAMPC, NRF_TAMPC_PROTECT_RESETEN_EXT, true);
+	nrf_tampc_protector_ctrl_value_set(NRF_TAMPC, NRF_TAMPC_PROTECT_ACTIVE_SHIELD, true);
+	nrf_tampc_activeshield_channel_enable(NRF_TAMPC, TAMPC_ACTIVE_SHIELD_CH_MASK);
+}
+
+static void tampc_active_shield_disarm_runtime(void)
+{
+	nrf_tampc_activeshield_channel_disable(NRF_TAMPC, TAMPC_ACTIVE_SHIELD_CH_MASK);
+	nrf_tampc_protector_ctrl_value_set(NRF_TAMPC, NRF_TAMPC_PROTECT_ACTIVE_SHIELD, false);
+	nrf_tampc_protector_ctrl_value_set(NRF_TAMPC, NRF_TAMPC_PROTECT_RESETEN_EXT, false);
+}
+
+void test_reset_security_tampc(uint32_t cause)
+{
+	if (security_status != SECURITY_TAMPER_WAS_DONE) {
+		security_status = SECURITY_TAMPER_WAS_DONE;
+		LOG_INF("Test RESET_SECURITY from TAMPC active shield");
+
+		sys_cache_data_flush_range((void *)&machine_state, sizeof(machine_state));
+		sys_cache_data_flush_range((void *)&security_status, sizeof(security_status));
+
+		LOG_INF("Active shield tamper shall trigger reset");
+		print_bar();
+		k_msleep(50);
+		tampc_active_shield_arm_at_runtime();
+		k_sleep(K_FOREVER);
+	} else {
+		LOG_INF("TEST that RESET_SECURITY was detected");
+		if (cause & RESET_SECURITY) {
+			LOG_INF("PASS: RESET_SECURITY detected");
+			print_bar();
+			test_previous_reset_cause_absent(cause, RESET_CPU_LOCKUP,
+				"RESET_CPU_LOCKUP");
+			test_clear_reset_cause();
+		} else {
+			LOG_ERR("FAIL: RESET_SECURITY not set");
+			print_bar();
+		}
+
+		tampc_active_shield_disarm_runtime();
+		security_status = 0;
+		sys_cache_data_flush_range((void *)&security_status, sizeof(security_status));
+	}
+}
+#endif /* RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST */
+
 void test_reset_cpu_lockup(uint32_t cause)
 {
 	/* Check that reset cause from cpu lockup is detected. */
@@ -409,6 +506,11 @@ int main(void)
 	if (cpu_lockup_status == CPU_LOCKUP_WAS_DONE) {
 		LOG_INF("This boot is due to expected cpu lockup reset");
 	}
+#if defined(RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST)
+	if (security_status == SECURITY_TAMPER_WAS_DONE) {
+		LOG_INF("This boot is due to expected active shield reset");
+	}
+#endif
 	print_bar();
 
 	/* Test relies on REST_PIN to correctly start. */
@@ -423,6 +525,9 @@ int main(void)
 		reboot_status = 0;
 		wdt_status = 0;
 		cpu_lockup_status = 0;
+#if defined(RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST)
+		security_status = 0;
+#endif
 	}
 
 	while (machine_state <= LAST_STATE) {
@@ -445,6 +550,11 @@ int main(void)
 		case 3: /* Test CPU_LOCKUP. */
 			test_reset_cpu_lockup(cause);
 			machine_state++;
+#if defined(RUN_TAMPC_ACTIVE_SHIELD_RESET_TEST)
+		case 4: /* Test RESET_SECURITY (TAMPC active shield). */
+			test_reset_security_tampc(cause);
+			machine_state++;
+#endif
 		}
 	}
 

@@ -26,6 +26,15 @@ extern "C" {
 
 #ifdef CONFIG_USERSPACE
 /**
+ * @def K_MEM_PARTITION_DEFINE_UNCHECKED
+ *
+ * @brief Statically declare a memory partition, without checking argument alignment
+ */
+#define K_MEM_PARTITION_DEFINE_UNCHECKED(name, start, size, attr) \
+	struct k_mem_partition name =\
+		{ (uintptr_t)start, size, attr}
+
+/**
  * @def K_MEM_PARTITION_DEFINE
  *
  * @brief Statically declare a memory partition
@@ -33,12 +42,10 @@ extern "C" {
 #ifdef _ARCH_MEM_PARTITION_ALIGN_CHECK
 #define K_MEM_PARTITION_DEFINE(name, start, size, attr) \
 	_ARCH_MEM_PARTITION_ALIGN_CHECK(start, size); \
-	struct k_mem_partition name =\
-		{ (uintptr_t)start, size, attr}
+	K_MEM_PARTITION_DEFINE_UNCHECKED(name, start, size, attr)
 #else
 #define K_MEM_PARTITION_DEFINE(name, start, size, attr) \
-	struct k_mem_partition name =\
-		{ (uintptr_t)start, size, attr}
+	K_MEM_PARTITION_DEFINE_UNCHECKED(name, start, size, attr)
 #endif /* _ARCH_MEM_PARTITION_ALIGN_CHECK */
 
 /**
@@ -205,6 +212,25 @@ int k_mem_domain_remove_partition(struct k_mem_domain *domain,
  */
 int k_mem_domain_add_thread(struct k_mem_domain *domain,
 				   k_tid_t thread);
+
+/**
+ * @brief Inherit memory partitions from a thread's memory domain.
+ *
+ * Copies a thread's memory domain's partitions to memory domain.
+ *
+ * Similar to calling k_mem_domain_add_partition() on the memory domain for each of the thread's
+ * memory domain's partitions, except that the memory domain is left unchanged if the call fails.
+ *
+ * @param domain The memory domain which shall inherit the thread's memory domain's partitions.
+ * @param thread Thread which memory domain's partitions will be inherited.
+ *
+ * @retval 0 if successful.
+ * @retval -EINVAL if invalid parameters supplied or if a partition overlaps
+ *         one the memory domain already has.
+ * @retval -ENOSPC if there are not enough free partition slots available.
+ * @retval <0 Error code of the architecture layer if it fails to add a partition.
+ */
+int k_mem_domain_inherit_thread_partitions(struct k_mem_domain *domain, k_tid_t thread);
 
 #ifdef __cplusplus
 }

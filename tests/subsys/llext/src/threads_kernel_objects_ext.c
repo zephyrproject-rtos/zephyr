@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include <zephyr/llext/symbol.h>
 #include <zephyr/device.h>
+#include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 #include <zephyr/ztest_assert.h>
 
@@ -21,8 +22,12 @@
 /*
  * Some platforms do not define any usable DT devices (not even the console).
  * In those cases the device API test can't be executed.
+ *
+ * mem_window devices are declared with a NULL driver API, so gen_kobject_list.py
+ * never registers them as kernel objects and they are unusable from user mode.
  */
-#if DT_HAS_CHOSEN(zephyr_console) && DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(zephyr_console))
+#if DT_HAS_CHOSEN(zephyr_console) && DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(zephyr_console)) &&         \
+	!DT_NODE_HAS_COMPAT(DT_CHOSEN(zephyr_console), intel_adsp_mem_window)
 #define CONSOLE_DT_NODE DT_CHOSEN(zephyr_console)
 #endif
 
@@ -45,6 +50,17 @@ void test_thread(void *arg0, void *arg1, void *arg2)
 
 	/* Verify device API functionality, console must be ready in CI tests */
 	zassert_true(device_is_ready(console_dev));
+
+#ifdef CONFIG_UART_CONSOLE
+	/* Verify DEVICE_API exports: DEVICE_API_GET/DEVICE_API_IS must resolve
+	 * symbols properly from extension code, and the API pointer must match
+	 * the one in the device structure.
+	 */
+	const struct uart_driver_api *api = DEVICE_API_GET(uart, console_dev);
+
+	zassert_true(DEVICE_API_IS(uart, console_dev));
+	zassert_equal_ptr(api, console_dev->api);
+#endif /* CONFIG_UART_CONSOLE */
 #endif
 }
 

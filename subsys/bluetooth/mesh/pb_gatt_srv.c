@@ -71,7 +71,7 @@ static ssize_t gatt_recv(struct bt_conn *conn,
 {
 	const uint8_t *data = buf;
 
-	if (cli->conn != conn) {
+	if (cli == NULL || cli->conn != conn) {
 		LOG_ERR("No PB-GATT Client found");
 		return -ENOTCONN;
 	}
@@ -136,7 +136,7 @@ static void prov_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
 static ssize_t prov_ccc_write(struct bt_conn *conn,
 			      const struct bt_gatt_attr *attr, uint16_t value)
 {
-	if (cli->conn != conn) {
+	if (cli == NULL || cli->conn != conn) {
 		LOG_ERR("No PB-GATT Client found");
 		return -ENOTCONN;
 	}
@@ -176,11 +176,17 @@ static struct bt_gatt_service prov_svc = BT_GATT_SERVICE(prov_attrs);
 
 static int prov_gatt_service_unregister(void)
 {
+	int err;
+
 	if (!service_registered) {
 		return -EALREADY;
 	}
 
-	(void)bt_gatt_service_unregister(&prov_svc);
+	err = bt_gatt_service_unregister(&prov_svc);
+	if (err != 0 && err != -ENOENT) {
+		return err;
+	}
+
 	service_registered = false;
 
 	return 0;

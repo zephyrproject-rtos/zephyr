@@ -34,7 +34,6 @@ config SCHED_IPI_SUPPORTED
 config SCHED_IPI_CASCADE
 	bool "Use cascading IPIs to correct localized scheduling"
 	depends on SCHED_CPU_MASK && !SCHED_CPU_MASK_PIN_ONLY
-	default n
 	help
 	  Threads that are preempted by a local thread (a thread that is
 	  restricted by its CPU mask to execute on a subset of all CPUs) may
@@ -106,6 +105,19 @@ config SCHED_CPU_MASK_PIN_ONLY
 	  only be modified before a thread is started.  Most
 	  applications don't want this.
 
+config SCHED_CPU_MASK_DEFAULT_SINGLE_CPU
+	bool "Default new threads to a single CPU"
+	depends on SCHED_CPU_MASK && !SCHED_CPU_MASK_PIN_ONLY
+	help
+	  When enabled, threads are created with only logical CPU 0 in their CPU
+	  mask instead of all CPUs. A thread runs on other CPUs only after its
+	  mask is widened with k_thread_cpu_mask_enable() or
+	  k_thread_cpu_mask_enable_all() while it is prevented from running
+	  (before it is started, or while it is blocked or suspended). Kernel
+	  threads that start before application code runs, such as the system
+	  workqueue, stay on CPU 0. The idle threads are not affected.
+	  SCHED_CPU_MASK_PIN_ONLY already defaults to CPU 0.
+
 config TRACE_SCHED_IPI
 	bool "Test IPI"
 	help
@@ -117,7 +129,6 @@ config TRACE_SCHED_IPI
 
 config IPI_OPTIMIZE
 	bool "Optimize IPI delivery"
-	default n
 	depends on SCHED_IPI_SUPPORTED && MP_MAX_NUM_CPUS>1
 	help
 	  When selected, the kernel will attempt to determine the minimum
@@ -135,7 +146,6 @@ config IPI_OPTIMIZE
 
 config IPI_OPTIMIZE_IDLE
 	bool "Send scheduling IPIs to one idle CPU"
-	default n
 	depends on IPI_OPTIMIZE && ARCH_HAS_DIRECTED_IPIS && MP_MAX_NUM_CPUS > 2
 	help
 	  When a thread becomes ready and can execute on one or more idle CPUs,

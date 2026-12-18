@@ -76,10 +76,6 @@ struct pl011_data {
 /*
  * Include headers based on the presence of each specific compatible.
  */
-#if DT_HAS_COMPAT_STATUS_OKAY(ambiq_pl011_uart)
-#include "uart_pl011_ambiq.h"
-#endif
-
 #if DT_HAS_COMPAT_STATUS_OKAY(raspberrypi_pico_uart)
 #include "uart_pl011_raspberrypi_pico.h"
 #endif
@@ -103,18 +99,9 @@ static inline int clk_enable_arm_pl011(const struct device *dev, uint32_t clk)
 /*
  * Conditionally define power management (PM) macros.
  */
-#if defined(CONFIG_SOC_SERIES_APOLLO3X) || defined(CONFIG_SOC_SERIES_APOLLO5X)
-
-/* For Apollo 3x and 5x, enable PM by defining macros that create and retrieve the PM device */
-#define PM_INST_DEFINE(n) PM_DEVICE_DT_INST_DEFINE(n, uart_ambiq_pm_action);
-#define PM_INST_GET(n) PM_DEVICE_DT_INST_GET(n)
-
-#else
-
-/* For all others, define these macros to be empty and NULL, as there is no PM support for them*/
+/* No PM support in this driver */
 #define PM_INST_DEFINE(n)
 #define PM_INST_GET(n) NULL
-#endif
 
 static void pl011_enable(const struct device *dev)
 {
@@ -203,6 +190,8 @@ static bool pl011_is_readable(const struct device *dev)
 
 static int pl011_poll_in(const struct device *dev, unsigned char *c)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 
 	if (!pl011_is_readable(dev)) {
@@ -218,6 +207,8 @@ static int pl011_poll_in(const struct device *dev, unsigned char *c)
 static void pl011_poll_out(const struct device *dev,
 					     unsigned char c)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 
 	/* Wait for space in FIFO */
@@ -231,6 +222,8 @@ static void pl011_poll_out(const struct device *dev,
 
 static int pl011_err_check(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	int errors = 0;
 	uint32_t rsr;
 
@@ -365,12 +358,16 @@ out:
 static int pl011_runtime_configure(const struct device *dev,
 				const struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	return pl011_runtime_configure_internal(dev, cfg, true);
 }
 
 static int pl011_runtime_config_get(const struct device *dev,
 				struct uart_config *cfg)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 
 	*cfg = data->uart_cfg;
@@ -383,6 +380,8 @@ static int pl011_runtime_config_get(const struct device *dev,
 static int pl011_fifo_fill(const struct device *dev,
 				    const uint8_t *tx_data, int len)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 	int num_tx = 0U;
 
@@ -395,6 +394,8 @@ static int pl011_fifo_fill(const struct device *dev,
 static int pl011_fifo_read(const struct device *dev,
 				    uint8_t *rx_data, const int len)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 	int num_rx = 0U;
 
@@ -407,6 +408,8 @@ static int pl011_fifo_read(const struct device *dev,
 
 static void pl011_irq_tx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart = get_uart(dev);
 
@@ -458,6 +461,8 @@ static void pl011_irq_tx_enable(const struct device *dev)
 
 static void pl011_irq_tx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart = get_uart(dev);
 
@@ -468,12 +473,16 @@ static void pl011_irq_tx_disable(const struct device *dev)
 
 static int pl011_irq_tx_complete(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	/* Check for UART is busy transmitting data. */
 	return ((get_uart(dev)->fr & PL011_FR_BUSY) == 0);
 }
 
 static int pl011_irq_tx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart = get_uart(dev);
 
@@ -488,16 +497,22 @@ static int pl011_irq_tx_ready(const struct device *dev)
 
 static void pl011_irq_rx_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	get_uart(dev)->imsc |= PL011_IMSC_RXIM | PL011_IMSC_RTIM;
 }
 
 static void pl011_irq_rx_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	get_uart(dev)->imsc &= ~(PL011_IMSC_RXIM | PL011_IMSC_RTIM);
 }
 
 static int pl011_irq_rx_ready(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 	struct pl011_data *data = dev->data;
 
@@ -511,17 +526,23 @@ static int pl011_irq_rx_ready(const struct device *dev)
 
 static void pl011_irq_err_enable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	/* enable framing, parity, break, and overrun */
 	get_uart(dev)->imsc |= PL011_IMSC_ERROR_MASK;
 }
 
 static void pl011_irq_err_disable(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	get_uart(dev)->imsc &= ~PL011_IMSC_ERROR_MASK;
 }
 
 static int pl011_irq_is_pending(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	volatile struct pl011_regs *uart = get_uart(dev);
 
 	return pl011_irq_rx_ready(dev) || pl011_irq_tx_ready(dev) ||
@@ -532,6 +553,8 @@ static void pl011_irq_callback_set(const struct device *dev,
 					    uart_irq_callback_user_data_t cb,
 					    void *cb_data)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	struct pl011_data *data = dev->data;
 
 	data->irq_cb = cb;
@@ -576,6 +599,8 @@ static DEVICE_API(uart, pl011_driver_api) = {
 
 static int pl011_init(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, arm_pl011, arm_sbsa_uart);
+
 	const struct pl011_config *config = dev->config;
 	struct pl011_data *data = dev->data;
 	volatile struct pl011_regs *uart;
@@ -672,16 +697,16 @@ static int pl011_init(const struct device *dev)
 
 /*
  * The first element of compatible is used to determine the type.
- * When compatible defines as "ambiq,pl011-uart", "arm,pl011",
- * this macro expands to pwr_on_ambiq_pl011_uart.
+ * E.g. if compatible is "vendor,soc-uart", "arm,pl011", then this expands
+ * to pwr_on_vendor_soc_uart.
  */
 #define COMPAT_SPECIFIC_PWR_ON_FUNC(n)                                                             \
 		COMPAT_SPECIFIC_FUNC_NAME(pwr_on_, DT_INST_STRING_TOKEN_BY_IDX(n, compatible, 0))
 
 /*
  * The first element of compatible is used to determine the type.
- * When compatible defines as "ambiq,pl011-uart", "arm,pl011",
- * this macro expands to clk_enable_ambiq_pl011_uart.
+ * E.g. if compatible is "vendor,soc-uart", "arm,pl011", then this expands
+ * to clk_enable_vendor_soc_uart.
  */
 #define COMPAT_SPECIFIC_CLK_ENABLE_FUNC(n)                                                         \
 	COMPAT_SPECIFIC_FUNC_NAME(clk_enable_, DT_INST_STRING_TOKEN_BY_IDX(n, compatible, 0))

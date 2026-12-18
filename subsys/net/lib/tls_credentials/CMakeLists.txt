@@ -12,11 +12,15 @@ zephyr_library_sources_ifdef(CONFIG_TLS_CREDENTIALS_BACKEND_VOLATILE
 zephyr_library_sources_ifdef(CONFIG_TLS_CREDENTIALS_BACKEND_PROTECTED_STORAGE
   tls_credentials_protected_storage.c
 )
+zephyr_library_sources_ifdef(CONFIG_TLS_CREDENTIALS_KEYGEN
+  tls_credentials_keygen.c
+)
+zephyr_library_sources_ifdef(CONFIG_TLS_CREDENTIALS_KEYGEN_KEY_STORE_DEFAULT
+  tls_credentials_keygen_store.c
+)
 zephyr_library_sources_ifdef(CONFIG_TLS_CREDENTIALS_SHELL
   tls_credentials_shell.c
 )
-
-zephyr_library_link_libraries_ifdef(CONFIG_MBEDTLS_BUILTIN mbedtls_iface)
 
 if(CONFIG_TLS_CREDENTIALS_BACKEND_PROTECTED_STORAGE AND CONFIG_BUILD_WITH_TFM)
   target_include_directories(${ZEPHYR_CURRENT_LIBRARY} PRIVATE

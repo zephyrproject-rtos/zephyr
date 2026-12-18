@@ -28,30 +28,47 @@ LOG_MODULE_DECLARE(net_ipv4, CONFIG_NET_IPV4_LOG_LEVEL);
 /* Timeout for various buffer allocations in this file. */
 #define NET_BUF_TIMEOUT K_MSEC(100)
 
-static void reassembly_timeout(struct k_work *work);
+/* Copied flag in the IPv4 option type */
+#define IPV4_OPT_COPIED BIT(7)
 
-static struct net_ipv4_reassembly reassembly[CONFIG_NET_IPV4_FRAGMENT_MAX_COUNT];
+static void ipv4_reassembly_timeout(struct k_work *work);
+
+/* Length of the IPv4 header of a packet, options included */
+static uint16_t ipv4_frag_hdr_len(struct net_pkt *pkt)
+{
+	return net_pkt_ip_hdr_len(pkt) + net_pkt_ipv4_opts_len(pkt);
+}
+
+/* Length of the IPv4 payload of a packet, negative if the packet is shorter
+ * than its header.
+ */
+static int ipv4_frag_payload_len(struct net_pkt *pkt)
+{
+	return (int)net_pkt_get_len(pkt) - (int)ipv4_frag_hdr_len(pkt);
+}
+
+static struct net_ipv4_reassembly ipv4_reassembly[CONFIG_NET_IPV4_FRAGMENT_MAX_COUNT];
 
 /* Serializes the reassembly array between the RX path and the timeout handler,
  * which run on different threads.
  */
-static K_MUTEX_DEFINE(reass_lock);
+static K_MUTEX_DEFINE(ipv4_reass_lock);
 
-static struct net_ipv4_reassembly *reassembly_get(uint16_t id, const uint8_t *src,
-						  const uint8_t *dst, uint8_t protocol)
+static struct net_ipv4_reassembly *ipv4_reassembly_get(uint16_t id, const uint8_t *src,
+						       const uint8_t *dst, uint8_t protocol)
 {
 	int i, avail = -1;
 
 	for (i = 0; i < CONFIG_NET_IPV4_FRAGMENT_MAX_COUNT; i++) {
-		if (k_work_delayable_remaining_get(&reassembly[i].timer) &&
-		    reassembly[i].id == id &&
-		    net_ipv4_addr_cmp_raw(src, reassembly[i].src.s4_addr) &&
-		    net_ipv4_addr_cmp_raw(dst, reassembly[i].dst.s4_addr) &&
-		    reassembly[i].protocol == protocol) {
-			return &reassembly[i];
+		if (k_work_delayable_remaining_get(&ipv4_reassembly[i].timer) &&
+		    ipv4_reassembly[i].id == id &&
+		    net_ipv4_addr_cmp_raw(src, ipv4_reassembly[i].src.s4_addr) &&
+		    net_ipv4_addr_cmp_raw(dst, ipv4_reassembly[i].dst.s4_addr) &&
+		    ipv4_reassembly[i].protocol == protocol) {
+			return &ipv4_reassembly[i];
 		}
 
-		if (k_work_delayable_remaining_get(&reassembly[i].timer)) {
+		if (k_work_delayable_remaining_get(&ipv4_reassembly[i].timer)) {
 			continue;
 		}
 
@@ -64,18 +81,19 @@ static struct net_ipv4_reassembly *reassembly_get(uint16_t id, const uint8_t *sr
 		return NULL;
 	}
 
-	k_work_reschedule(&reassembly[avail].timer, K_SECONDS(CONFIG_NET_IPV4_FRAGMENT_TIMEOUT));
+	net_work_reschedule(&ipv4_reassembly[avail].timer,
+			    K_SECONDS(CONFIG_NET_IPV4_FRAGMENT_TIMEOUT));
 
-	net_ipv4_addr_copy_raw(reassembly[avail].src.s4_addr, src);
-	net_ipv4_addr_copy_raw(reassembly[avail].dst.s4_addr, dst);
+	net_ipv4_addr_copy_raw(ipv4_reassembly[avail].src.s4_addr, src);
+	net_ipv4_addr_copy_raw(ipv4_reassembly[avail].dst.s4_addr, dst);
 
-	reassembly[avail].protocol = protocol;
-	reassembly[avail].id = id;
+	ipv4_reassembly[avail].protocol = protocol;
+	ipv4_reassembly[avail].id = id;
 
-	return &reassembly[avail];
+	return &ipv4_reassembly[avail];
 }
 
-static bool reassembly_cancel(uint32_t id, struct net_in_addr *src, struct net_in_addr *dst)
+static bool ipv4_reassembly_cancel(uint32_t id, struct net_in_addr *src, struct net_in_addr *dst)
 {
 	int i, j;
 
@@ -84,30 +102,32 @@ static bool reassembly_cancel(uint32_t id, struct net_in_addr *src, struct net_i
 	for (i = 0; i < CONFIG_NET_IPV4_FRAGMENT_MAX_COUNT; i++) {
 		int32_t remaining;
 
-		if (reassembly[i].id != id ||
-		    !net_ipv4_addr_cmp(src, &reassembly[i].src) ||
-		    !net_ipv4_addr_cmp(dst, &reassembly[i].dst)) {
+		if (ipv4_reassembly[i].id != id ||
+		    !net_ipv4_addr_cmp(src, &ipv4_reassembly[i].src) ||
+		    !net_ipv4_addr_cmp(dst, &ipv4_reassembly[i].dst)) {
 			continue;
 		}
 
 		remaining = k_ticks_to_ms_ceil32(
-			k_work_delayable_remaining_get(&reassembly[i].timer));
-		k_work_cancel_delayable(&reassembly[i].timer);
+			k_work_delayable_remaining_get(&ipv4_reassembly[i].timer));
+		k_work_cancel_delayable(&ipv4_reassembly[i].timer);
 
-		LOG_DBG("IPv4 reassembly id 0x%x remaining %d ms", reassembly[i].id, remaining);
+		LOG_DBG("IPv4 reassembly id 0x%x remaining %d ms", ipv4_reassembly[i].id,
+			remaining);
 
-		reassembly[i].id = 0U;
+		ipv4_reassembly[i].id = 0U;
 
 		for (j = 0; j < CONFIG_NET_IPV4_FRAGMENT_MAX_PKT; j++) {
-			if (!reassembly[i].pkt[j]) {
+			if (!ipv4_reassembly[i].pkt[j]) {
 				continue;
 			}
 
 			LOG_DBG("[%d] IPv4 reassembly pkt %p %zd bytes data", j,
-				reassembly[i].pkt[j], net_pkt_get_len(reassembly[i].pkt[j]));
+				ipv4_reassembly[i].pkt[j],
+				net_pkt_get_len(ipv4_reassembly[i].pkt[j]));
 
-			net_pkt_unref(reassembly[i].pkt[j]);
-			reassembly[i].pkt[j] = NULL;
+			net_pkt_unref(ipv4_reassembly[i].pkt[j]);
+			ipv4_reassembly[i].pkt[j] = NULL;
 		}
 
 		return true;
@@ -116,7 +136,7 @@ static bool reassembly_cancel(uint32_t id, struct net_in_addr *src, struct net_i
 	return false;
 }
 
-static void reassembly_info(char *str, struct net_ipv4_reassembly *reass)
+static void ipv4_reassembly_info(char *str, struct net_ipv4_reassembly *reass)
 {
 	LOG_DBG("%s id 0x%x src %s dst %s remain %d ms", str, reass->id,
 		net_sprint_ipv4_addr(&reass->src),
@@ -125,24 +145,24 @@ static void reassembly_info(char *str, struct net_ipv4_reassembly *reass)
 			k_work_delayable_remaining_get(&reass->timer)));
 }
 
-static void reassembly_timeout(struct k_work *work)
+static void ipv4_reassembly_timeout(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
 	struct net_ipv4_reassembly *reass =
 		CONTAINER_OF(dwork, struct net_ipv4_reassembly, timer);
 	struct net_pkt *first = NULL;
 
-	k_mutex_lock(&reass_lock, K_FOREVER);
+	k_mutex_lock(&ipv4_reass_lock, K_FOREVER);
 
 	/* A pending timer means the slot holds a new datagram, stored while
 	 * this handler was waiting for the lock.
 	 */
 	if (k_work_delayable_remaining_get(dwork) != 0) {
-		k_mutex_unlock(&reass_lock);
+		k_mutex_unlock(&ipv4_reass_lock);
 		return;
 	}
 
-	reassembly_info("Reassembly cancelled", reass);
+	ipv4_reassembly_info("Reassembly cancelled", reass);
 
 	/* Detach the first fragment so the ICMP error can be sent without
 	 * holding the lock; sending may block on buffers and the TX path.
@@ -152,9 +172,9 @@ static void reassembly_timeout(struct k_work *work)
 		reass->pkt[0] = NULL;
 	}
 
-	reassembly_cancel(reass->id, &reass->src, &reass->dst);
+	ipv4_reassembly_cancel(reass->id, &reass->src, &reass->dst);
 
-	k_mutex_unlock(&reass_lock);
+	k_mutex_unlock(&ipv4_reass_lock);
 
 	/* Send a ICMPv4 Time Exceeded only if we received the first fragment */
 	if (first != NULL) {
@@ -164,12 +184,13 @@ static void reassembly_timeout(struct k_work *work)
 	}
 }
 
-static struct net_pkt *reassemble_packet(struct net_ipv4_reassembly *reass)
+static struct net_pkt *ipv4_reassemble_packet(struct net_ipv4_reassembly *reass)
 {
 	NET_PKT_DATA_ACCESS_CONTIGUOUS_DEFINE(ipv4_access, struct net_ipv4_hdr);
 	struct net_ipv4_hdr *ipv4_hdr;
 	struct net_pkt *pkt;
 	struct net_buf *last;
+	size_t hdr_len;
 	int i;
 	int ret;
 	uint16_t chksum = 0;
@@ -193,16 +214,17 @@ static struct net_pkt *reassemble_packet(struct net_ipv4_reassembly *reass)
 		ipv4_hdr = (struct net_ipv4_hdr *)net_pkt_get_data(pkt, &ipv4_access);
 		if (!ipv4_hdr) {
 			LOG_ERR("Failed to get IPv4 header");
-			reassembly_cancel(reass->id, &reass->src, &reass->dst);
+			ipv4_reassembly_cancel(reass->id, &reass->src, &reass->dst);
 			return NULL;
 		}
 
-		LOG_DBG("Removing %d bytes from start of pkt %p", net_pkt_ip_hdr_len(pkt),
-			pkt->buffer);
+		hdr_len = ipv4_frag_hdr_len(pkt);
 
-		if (net_pkt_pull(pkt, net_pkt_ip_hdr_len(pkt))) {
+		LOG_DBG("Removing %zu bytes from start of pkt %p", hdr_len, pkt->buffer);
+
+		if (net_pkt_pull(pkt, hdr_len)) {
 			LOG_ERR("Failed to pull headers");
-			reassembly_cancel(reass->id, &reass->src, &reass->dst);
+			ipv4_reassembly_cancel(reass->id, &reass->src, &reass->dst);
 			return NULL;
 		}
 
@@ -267,17 +289,17 @@ void net_ipv4_frag_foreach(net_ipv4_frag_cb_t cb, void *user_data)
 {
 	int i;
 
-	k_mutex_lock(&reass_lock, K_FOREVER);
+	k_mutex_lock(&ipv4_reass_lock, K_FOREVER);
 
 	for (i = 0; i < CONFIG_NET_IPV4_FRAGMENT_MAX_COUNT; i++) {
-		if (!k_work_delayable_remaining_get(&reassembly[i].timer)) {
+		if (!k_work_delayable_remaining_get(&ipv4_reassembly[i].timer)) {
 			continue;
 		}
 
-		cb(&reassembly[i], user_data);
+		cb(&ipv4_reassembly[i], user_data);
 	}
 
-	k_mutex_unlock(&reass_lock);
+	k_mutex_unlock(&ipv4_reass_lock);
 }
 
 /* Verify that we have all the fragments received and in correct order.
@@ -286,7 +308,7 @@ void net_ipv4_frag_foreach(net_ipv4_frag_cb_t cb, void *user_data)
  * - zero if we are expecting more fragments
  * - a positive value if we can proceed with the reassembly
  */
-static int fragments_are_ready(struct net_ipv4_reassembly *reass)
+static int ipv4_fragments_are_ready(struct net_ipv4_reassembly *reass)
 {
 	unsigned int expected_offset = 0;
 	bool more = true;
@@ -320,7 +342,7 @@ static int fragments_are_ready(struct net_ipv4_reassembly *reass)
 			return 0;
 		}
 
-		payload_len = net_pkt_get_len(pkt) - net_pkt_ip_hdr_len(pkt);
+		payload_len = ipv4_frag_payload_len(pkt);
 
 		if (payload_len < 0) {
 			return -EBADMSG;
@@ -337,7 +359,7 @@ static int fragments_are_ready(struct net_ipv4_reassembly *reass)
 	return 1;
 }
 
-static int shift_packets(struct net_ipv4_reassembly *reass, int pos)
+static int ipv4_shift_packets(struct net_ipv4_reassembly *reass, int pos)
 {
 	int i;
 
@@ -380,7 +402,7 @@ enum net_verdict net_ipv4_handle_fragment_hdr(struct net_pkt *pkt, struct net_ip
 	more = (flag & NET_IPV4_MORE_FRAG_MASK) ? true : false;
 	net_pkt_set_ipv4_fragment_flags(pkt, flag);
 
-	if (more && (net_pkt_get_len(pkt) - net_pkt_ip_hdr_len(pkt)) % 8) {
+	if (more && (ipv4_frag_payload_len(pkt) % 8) != 0) {
 		/* Fragment length is not multiple of 8, discard the packet and send bad IP
 		 * header error.
 		 */
@@ -389,9 +411,9 @@ enum net_verdict net_ipv4_handle_fragment_hdr(struct net_pkt *pkt, struct net_ip
 		return NET_DROP;
 	}
 
-	k_mutex_lock(&reass_lock, K_FOREVER);
+	k_mutex_lock(&ipv4_reass_lock, K_FOREVER);
 
-	reass = reassembly_get(id, hdr->src, hdr->dst, hdr->proto);
+	reass = ipv4_reassembly_get(id, hdr->src, hdr->dst, hdr->proto);
 	if (!reass) {
 		LOG_DBG("Cannot get reassembly slot, dropping pkt %p", pkt);
 		goto drop;
@@ -410,7 +432,7 @@ enum net_verdict net_ipv4_handle_fragment_hdr(struct net_pkt *pkt, struct net_ip
 			/* Make room for this fragment. If there is no room then it will discard
 			 * the whole reassembly.
 			 */
-			if (shift_packets(reass, i)) {
+			if (ipv4_shift_packets(reass, i)) {
 				break;
 			}
 		}
@@ -432,7 +454,7 @@ enum net_verdict net_ipv4_handle_fragment_hdr(struct net_pkt *pkt, struct net_ip
 		goto drop;
 	}
 
-	ret = fragments_are_ready(reass);
+	ret = ipv4_fragments_are_ready(reass);
 	if (ret < 0) {
 		LOG_ERR("Reassembled IPv4 verify failed, dropping id %u", reass->id);
 
@@ -444,19 +466,19 @@ enum net_verdict net_ipv4_handle_fragment_hdr(struct net_pkt *pkt, struct net_ip
 		net_pkt_unref(pkt);
 		goto drop;
 	} else if (ret == 0) {
-		reassembly_info("Reassembly nth pkt", reass);
+		ipv4_reassembly_info("Reassembly nth pkt", reass);
 
 		LOG_DBG("More fragments to be received");
 		goto accept;
 	}
 
-	reassembly_info("Reassembly last pkt", reass);
+	ipv4_reassembly_info("Reassembly last pkt", reass);
 
 	/* The last fragment received, reassemble the packet */
-	reass_pkt = reassemble_packet(reass);
+	reass_pkt = ipv4_reassemble_packet(reass);
 
 accept:
-	k_mutex_unlock(&reass_lock);
+	k_mutex_unlock(&ipv4_reass_lock);
 
 	if (reass_pkt != NULL) {
 		/* Feed the packet back into the IP stack through the RX queue,
@@ -471,28 +493,72 @@ accept:
 
 drop:
 	if (reass) {
-		if (reassembly_cancel(reass->id, &reass->src, &reass->dst)) {
-			k_mutex_unlock(&reass_lock);
+		if (ipv4_reassembly_cancel(reass->id, &reass->src, &reass->dst)) {
+			k_mutex_unlock(&ipv4_reass_lock);
 			return NET_OK;
 		}
 	}
 
-	k_mutex_unlock(&reass_lock);
+	k_mutex_unlock(&ipv4_reass_lock);
 	return NET_DROP;
 }
 
+/* RFC 791 ch. 3.1, an option whose copied flag is set goes into every
+ * fragment, the others only into the first one. Collect the options that
+ * are copied and pad them with End of Option List to a multiple of 4.
+ */
+static int ipv4_fragment_copied_opts(const uint8_t *opts, uint8_t opts_len,
+				     uint8_t *copied)
+{
+	uint8_t copied_len = 0U;
+	uint8_t i = 0U;
+
+	while (i < opts_len && opts[i] != NET_IPV4_OPTS_EO) {
+		uint8_t len;
+
+		if (opts[i] == NET_IPV4_OPTS_NOP) {
+			i++;
+			continue;
+		}
+
+		if (opts_len - i < 2U) {
+			return -EINVAL;
+		}
+
+		len = opts[i + 1U];
+		if (len < 2U || len > opts_len - i) {
+			return -EINVAL;
+		}
+
+		if ((opts[i] & IPV4_OPT_COPIED) != 0U) {
+			memcpy(&copied[copied_len], &opts[i], len);
+			copied_len += len;
+		}
+
+		i += len;
+	}
+
+	while ((copied_len % 4U) != 0U) {
+		copied[copied_len] = NET_IPV4_OPTS_EO;
+		copied_len++;
+	}
+
+	return copied_len;
+}
+
 static int send_ipv4_fragment(struct net_pkt *pkt, uint16_t rand_id, uint16_t fit_len,
-			      uint16_t frag_offset, bool final)
+			      uint16_t frag_offset, bool final, const uint8_t *opts,
+			      uint8_t opts_len)
 {
 	int ret = -ENOBUFS;
 	struct net_pkt *frag_pkt;
 	struct net_pkt_cursor cur;
 	struct net_pkt_cursor cur_pkt;
+	uint16_t hdr_len = NET_IPV4H_LEN + opts_len;
 	uint16_t offset_pkt;
 	uint16_t chksum = 0;
 
-	frag_pkt = net_pkt_alloc_with_buffer(net_pkt_iface(pkt), fit_len +
-					     net_pkt_ip_hdr_len(pkt),
+	frag_pkt = net_pkt_alloc_with_buffer(net_pkt_iface(pkt), fit_len + hdr_len,
 					     NET_AF_INET, 0, NET_BUF_TIMEOUT);
 	if (!frag_pkt) {
 		return -ENOMEM;
@@ -504,15 +570,18 @@ static int send_ipv4_fragment(struct net_pkt *pkt, uint16_t rand_id, uint16_t fi
 
 	net_pkt_set_ll_proto_type(frag_pkt, net_pkt_ll_proto_type(pkt));
 
-	/* Copy the original IPv4 headers back to the fragment packet */
-	if (net_pkt_copy(frag_pkt, pkt, net_pkt_ip_hdr_len(pkt))) {
+	/* Copy the fixed part of the original IPv4 header and add the options
+	 * that this fragment carries.
+	 */
+	if (net_pkt_copy(frag_pkt, pkt, NET_IPV4H_LEN) ||
+	    (opts_len > 0U && net_pkt_write(frag_pkt, opts, opts_len))) {
 		goto fail;
 	}
 
 	net_pkt_cursor_restore(pkt, &cur_pkt);
 
 	/* Copy the payload part of this fragment from the original packet */
-	if (net_pkt_skip(pkt, (frag_offset + net_pkt_ip_hdr_len(pkt))) ||
+	if (net_pkt_skip(pkt, frag_offset + ipv4_frag_hdr_len(pkt)) ||
 	    net_pkt_copy(frag_pkt, pkt, fit_len)) {
 		goto fail;
 	}
@@ -520,7 +589,8 @@ static int send_ipv4_fragment(struct net_pkt *pkt, uint16_t rand_id, uint16_t fi
 	net_pkt_cursor_restore(frag_pkt, &cur);
 	net_pkt_cursor_restore(pkt, &cur_pkt);
 
-	net_pkt_set_ip_hdr_len(frag_pkt, net_pkt_ip_hdr_len(pkt));
+	net_pkt_set_ip_hdr_len(frag_pkt, NET_IPV4H_LEN);
+	net_pkt_set_ipv4_opts_len(frag_pkt, opts_len);
 
 	net_pkt_set_overwrite(frag_pkt, true);
 	net_pkt_cursor_init(frag_pkt);
@@ -542,7 +612,8 @@ static int send_ipv4_fragment(struct net_pkt *pkt, uint16_t rand_id, uint16_t fi
 	}
 
 	sys_put_be16(offset_pkt, ipv4_hdr->offset);
-	ipv4_hdr->len = net_htons((fit_len + net_pkt_ip_hdr_len(pkt)));
+	ipv4_hdr->vhl = 0x40 | (hdr_len / 4U);
+	ipv4_hdr->len = net_htons(fit_len + hdr_len);
 
 	ipv4_hdr->chksum = 0;
 
@@ -590,8 +661,13 @@ fail:
 int net_ipv4_send_fragmented_pkt(struct net_if *iface, struct net_pkt *pkt,
 				 uint16_t pkt_len, uint16_t mtu)
 {
+	uint8_t opts[NET_IPV4_HDR_OPTNS_MAX_LEN];
+	uint8_t copied_opts[NET_IPV4_HDR_OPTNS_MAX_LEN];
+	uint8_t opts_len = net_pkt_ipv4_opts_len(pkt);
+	uint16_t hdr_len = ipv4_frag_hdr_len(pkt);
 	uint16_t frag_offset = 0;
 	uint16_t flag;
+	int copied_len;
 	int fit_len;
 	int ret;
 	struct net_ipv4_hdr *frag_hdr;
@@ -617,20 +693,51 @@ int net_ipv4_send_fragmented_pkt(struct net_if *iface, struct net_pkt *pkt,
 		rand_id = 1;
 	}
 
-	/* Calculate maximum payload that can fit into each packet after IPv4 header. Offsets are
-	 * multiples of 8, therefore round down to nearest 8-byte boundary.
+	if (opts_len > sizeof(opts)) {
+		return -EINVAL;
+	}
+
+	if (opts_len > 0U) {
+		struct net_pkt_cursor backup;
+		bool overwrite = net_pkt_is_being_overwritten(pkt);
+
+		net_pkt_cursor_backup(pkt, &backup);
+		net_pkt_set_overwrite(pkt, true);
+		net_pkt_cursor_init(pkt);
+
+		ret = net_pkt_skip(pkt, net_pkt_ip_hdr_len(pkt));
+		if (ret == 0) {
+			ret = net_pkt_read(pkt, opts, opts_len);
+		}
+
+		net_pkt_set_overwrite(pkt, overwrite);
+		net_pkt_cursor_restore(pkt, &backup);
+
+		if (ret < 0) {
+			return ret;
+		}
+	}
+
+	copied_len = ipv4_fragment_copied_opts(opts, opts_len, copied_opts);
+	if (copied_len < 0) {
+		LOG_DBG("Malformed IPv4 header options");
+		return copied_len;
+	}
+
+	/* Calculate maximum payload that can fit into each packet after the IPv4 header of the
+	 * first fragment, which is the longest one. Offsets are multiples of 8, therefore round
+	 * down to nearest 8-byte boundary.
 	 */
-	fit_len = (mtu - net_pkt_ip_hdr_len(pkt)) / 8;
+	fit_len = (mtu - hdr_len) / 8;
 
 	if (fit_len <= 0) {
-		LOG_ERR("No room for IPv4 payload MTU %d hdrs_len %d", mtu,
-			net_pkt_ip_hdr_len(pkt));
+		LOG_ERR("No room for IPv4 payload MTU %d hdrs_len %d", mtu, hdr_len);
 		return -EINVAL;
 	}
 
 	fit_len *= 8;
 
-	pkt_len -= net_pkt_ip_hdr_len(pkt);
+	pkt_len -= hdr_len;
 
 	/* Calculate the L4 checksum (if not done already) before the fragmentation. */
 	if (!net_pkt_is_chksum_done(pkt)) {
@@ -640,6 +747,17 @@ int net_ipv4_send_fragmented_pkt(struct net_if *iface, struct net_pkt *pkt,
 		ret = net_pkt_acknowledge_data(pkt, &frag_access);
 		if (ret < 0) {
 			return ret;
+		}
+
+		/* net_icmpv4_finalize() skips the header options by itself when
+		 * they are enabled.
+		 */
+		if (frag_hdr->proto != NET_IPPROTO_ICMP ||
+		    !IS_ENABLED(CONFIG_NET_IPV4_HDR_OPTIONS)) {
+			ret = net_pkt_skip(pkt, opts_len);
+			if (ret < 0) {
+				return ret;
+			}
 		}
 
 		switch (frag_hdr->proto) {
@@ -672,7 +790,13 @@ int net_ipv4_send_fragmented_pkt(struct net_if *iface, struct net_pkt *pkt,
 			fit_len = (pkt_len - frag_offset);
 		}
 
-		ret = send_ipv4_fragment(pkt, rand_id, fit_len, frag_offset, final);
+		if (frag_offset == 0U) {
+			ret = send_ipv4_fragment(pkt, rand_id, fit_len, frag_offset, final,
+						 opts, opts_len);
+		} else {
+			ret = send_ipv4_fragment(pkt, rand_id, fit_len, frag_offset, final,
+						 copied_opts, copied_len);
+		}
 		if (ret < 0) {
 			return ret;
 		}
@@ -721,6 +845,20 @@ use_interface_mtu:
 			mtu = MAX(NET_IPV4_MTU, mtu);
 		}
 
+		/* A block is split into datagrams before the driver and is
+		 * never fragmented. Its datagrams no longer fit if the path
+		 * MTU dropped after the send call.
+		 */
+		if (net_pkt_gso_type(pkt) != NET_GSO_NONE) {
+			if (net_gso_max_segment_len(pkt) > mtu) {
+				LOG_DBG("GSO segment %zu larger than MTU %u",
+					net_gso_max_segment_len(pkt), mtu);
+				return NET_DROP;
+			}
+
+			return NET_OK;
+		}
+
 		if (pkt_len > mtu) {
 			ret = net_ipv4_send_fragmented_pkt(net_pkt_iface(pkt), pkt, pkt_len, mtu);
 
@@ -763,6 +901,6 @@ void net_ipv4_setup_fragment_buffers(void)
 	 * runtime.
 	 */
 	for (int i = 0; i < CONFIG_NET_IPV4_FRAGMENT_MAX_COUNT; i++) {
-		k_work_init_delayable(&reassembly[i].timer, reassembly_timeout);
+		k_work_init_delayable(&ipv4_reassembly[i].timer, ipv4_reassembly_timeout);
 	}
 }

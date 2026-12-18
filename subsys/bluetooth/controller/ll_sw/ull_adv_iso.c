@@ -27,9 +27,9 @@
 
 #include "lll.h"
 #include "lll/lll_vendor.h"
-#include "lll/lll_adv_types.h"
+#include "lll_adv_types.h"
 #include "lll_adv.h"
-#include "lll/lll_adv_pdu.h"
+#include "lll_adv_pdu.h"
 #include "lll_adv_iso.h"
 #include "lll_iso_tx.h"
 
@@ -1149,6 +1149,18 @@ static int init_reset(void)
 	 * initializations.
 	 */
 
+	/* A stream released by LE Terminate BIG keeps the last link of its Tx
+	 * queue in link_tx_free, for the next BIG to start its queue on. That
+	 * link is usually one of the ISO Tx link pool, which ull_iso_reset()
+	 * re-initializes on HCI Reset. Keeping it would then start the next
+	 * BIG's queue on a link that is also free in that pool, and enqueueing
+	 * a PDU with that link closes the queue on itself: the PDUs enqueued
+	 * are never transmitted and never acknowledged.
+	 */
+	ARRAY_FOR_EACH_PTR(stream_pool, stream) {
+		stream->link_tx_free = NULL;
+	}
+
 	mem_init((void *)stream_pool, sizeof(struct lll_adv_iso_stream),
 		 CONFIG_BT_CTLR_ADV_ISO_STREAM_COUNT, &stream_free);
 
@@ -1289,7 +1301,9 @@ static uint32_t adv_iso_start(struct ll_adv_iso_set *adv_iso,
 	uint32_t ticks_slot_overhead;
 	uint32_t ticks_slot_offset;
 	volatile uint32_t ret_cb;
+	uint32_t ticks_slot_max;
 	uint32_t ticks_anchor;
+	uint32_t slot_max_us;
 	uint32_t ticks_slot;
 	uint32_t slot_us;
 	uint32_t ret;
@@ -1312,9 +1326,11 @@ static uint32_t adv_iso_start(struct ll_adv_iso_set *adv_iso,
 	/* Find the slot after Periodic Advertisings events */
 	ticks_anchor = ticker_ticks_now_get() +
 		       HAL_TICKER_US_TO_TICKS(EVENT_OVERHEAD_START_US);
-	err = ull_sched_adv_aux_sync_free_anchor_get(ticks_slot, &ticks_anchor);
+	slot_max_us = adv_iso_time_get(adv_iso, true);
+	ticks_slot_max = HAL_TICKER_US_TO_TICKS_CEIL(slot_max_us) + ticks_slot_overhead;
+	err = ull_sched_adv_aux_sync_free_anchor_get(ticks_slot_max, &ticks_anchor);
 	if (!err) {
-		ticks_anchor += HAL_TICKER_US_TO_TICKS(
+		ticks_anchor += HAL_TICKER_US_TO_TICKS_CEIL(
 					MAX(EVENT_MAFS_US,
 					    EVENT_OVERHEAD_START_US) -
 					EVENT_OVERHEAD_START_US +

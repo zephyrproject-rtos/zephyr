@@ -9,6 +9,7 @@
 
 __syscall void missing_syscall(void);
 __syscall void check_syscall_context(void);
+__syscall void exception_in_syscall(void);
 
 #include <zephyr/syscalls/test_syscall.h>
 

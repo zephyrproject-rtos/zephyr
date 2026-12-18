@@ -40,19 +40,21 @@ __no_optimization void func_3(uint32_t *addr)
 	defined(CONFIG_BOARD_MPFS_ICICLE) || \
 	defined(CONFIG_BOARD_LONGAN_NANO) || \
 	defined(CONFIG_BOARD_QEMU_XTENSA) || \
+	(defined(CONFIG_BOARD_QEMU_HEXAGON) && !defined(CONFIG_MMU)) || \
 	defined(CONFIG_BOARD_RISCV32_VIRTUAL) || \
 	defined(CONFIG_SOC_FAMILY_INTEL_ISH) || \
 	defined(CONFIG_SOC_FAMILY_INTEL_ADSP) || \
-	defined(CONFIG_SOC_FAMILY_ESPRESSIF_ESP32) || \
+	defined(CONFIG_SOC_FAMILY_ESPRESSIF) || \
 	defined(CONFIG_SOC_FAMILY_MAX32_RV32) || \
 	defined(CONFIG_SOC_FAMILY_OPENHWGROUP_CVA6) || \
 	defined(CONFIG_SOC_FAMILY_NSIM_ARC_V)
 	/* clang-format on */
 	ARG_UNUSED(addr);
 	/* Call k_panic() directly so Renode doesn't pause execution.
-	 * Needed on ADSP/RV32 as well, since null pointer dereference doesn't
-	 * fault as the lowest memory region is writable. SOF uses k_panic
-	 * a lot, so it's good to check that it causes a coredump.
+	 * Needed on ADSP/RV32 and Hexagon without MMU as well, since null
+	 * pointer dereference doesn't fault as the lowest memory region is
+	 * writable. SOF uses k_panic a lot, so it's good to check that it
+	 * causes a coredump.
 	 */
 	k_panic();
 #elif !defined(CONFIG_CPU_CORTEX_M)

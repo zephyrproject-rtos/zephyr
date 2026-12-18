@@ -37,6 +37,9 @@ LOG_MODULE_REGISTER(dwmac_core, CONFIG_ETHERNET_LOG_LEVEL);
 #define TDES0_TTSS BIT(17)
 #define TDES0_ES  BIT(15)
 #define TDES0_CIC GENMASK(23, 22)
+/* Checksum Insertion Control values */
+#define TDES0_CIC_IP_HDR FIELD_PREP(TDES0_CIC, 1)
+#define TDES0_CIC_FULL   FIELD_PREP(TDES0_CIC, 3)
 
 #define TDES1_TBS1 GENMASK(12, 0)
 #define TDES1_TBS2 GENMASK(28, 16)
@@ -97,15 +100,28 @@ static __maybe_unused unsigned int net_pkt_get_nbfrags(struct net_pkt *pkt)
 	return nbfrags;
 }
 
-#define TDES0_FLAGS_DEFAULT (TDES0_IC | \
-	(IS_ENABLED(CONFIG_ETH_DWC_ETHER_TX_HW_CHECKSUM_EN) ? TDES0_CIC : 0U))
+/* The MAC computes the ICMPv4 checksum over the field as it is, so a
+ * packet that carries its transport layer checksum already, a forwarded one
+ * for example, gets the IPv4 header checksum only.
+ */
+static uint32_t tdes0_cic(struct net_pkt *pkt)
+{
+	if (!IS_ENABLED(CONFIG_ETH_DWC_ETHER_TX_HW_CHECKSUM_EN)) {
+		return 0U;
+	}
+
+	return net_pkt_is_chksum_done(pkt) ? TDES0_CIC_IP_HDR : TDES0_CIC_FULL;
+}
 
 static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	struct dwmac_priv *p = dev->data;
 	unsigned int d_idx, first_d_idx;
 	struct dwmac_dma_desc *d;
 	uint32_t des0_flags;
+	uint32_t cic = tdes0_cic(pkt);
 
 	LOG_DBG("pkt len/frags=%zu/%u", net_pkt_get_len(pkt), net_pkt_get_nbfrags(pkt));
 
@@ -132,7 +148,7 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 
 	first_d_idx = p->tx_desc_head;
 	d_idx = first_d_idx;
-	des0_flags = TDES0_FLAGS_DEFAULT;
+	des0_flags = TDES0_IC | cic;
 
 	NET_PKT_FRAG_FOR_EACH(pkt, frag) {
 		LOG_DBG("tx frag %p len=%zu", frag, frag->len);
@@ -156,7 +172,7 @@ static int dwmac_send(const struct device *dev, struct net_pkt *pkt)
 			sys_cache_data_flush_range(frag->data, frag->len);
 		}
 
-		des0_flags = TDES0_OWN | TDES0_FLAGS_DEFAULT;
+		des0_flags = TDES0_OWN | TDES0_IC | cic;
 		INC_WRAP(d_idx, NB_TX_DESCS);
 
 		if (frag->frags == NULL) {
@@ -396,6 +412,9 @@ static void dwmac_rx_refill(const struct device *dev)
 static void dwmac_rx_refill_thread(void *arg1, void *unused1, void *unused2)
 {
 	const struct device *dev = arg1;
+
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	struct dwmac_priv *p = dev->data;
 
 	ARG_UNUSED(unused1);
@@ -410,6 +429,8 @@ static void dwmac_rx_refill_thread(void *arg1, void *unused1, void *unused2)
 
 void dwmac_isr(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	uint32_t status;
 
 	status = DWMAC_REG_READ(DWMAC_DMASR);
@@ -439,6 +460,8 @@ static void dwmac_set_mac_addr(const struct device *dev, const uint8_t *addr)
 static int dwmac_set_config(const struct device *dev, struct net_if *iface __unused,
 			    enum ethernet_config_type type, const struct ethernet_config *config)
 {
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	uint32_t reg __maybe_unused;
 
 	switch (type) {
@@ -472,6 +495,9 @@ static void phy_link_state_changed(const struct device *phy_dev __unused,
 				   struct phy_link_state *state, void *user_data)
 {
 	const struct device *dev = user_data;
+
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	struct dwmac_priv *p = dev->data;
 	uint32_t reg;
 
@@ -500,6 +526,8 @@ static void phy_link_state_changed(const struct device *phy_dev __unused,
 
 static const struct device *dwmac_get_phy(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	const struct dwmac_config *cfg = dev->config;
 
 	return cfg->phy_dev;
@@ -508,6 +536,9 @@ static const struct device *dwmac_get_phy(const struct device *dev, struct net_i
 static void dwmac_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	struct dwmac_priv *p = dev->data;
 	const struct dwmac_config *cfg = dev->config;
 
@@ -600,6 +631,8 @@ static void dwmac_stats_update(const struct device *dev)
 static struct net_stats_eth *dwmac_stats(const struct device *dev, struct net_if *iface,
 					 uint32_t type)
 {
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	struct dwmac_priv *p = dev->data;
 
 	ARG_UNUSED(iface);
@@ -618,6 +651,8 @@ static struct net_stats_eth *dwmac_stats(const struct device *dev, struct net_if
 
 int dwmac_probe(const struct device *dev)
 {
+	DEVICE_DT_ASSUME_ANY(dev, snps_dwmac);
+
 	struct dwmac_priv *p = dev->data;
 	int ret;
 	k_timepoint_t timeout;
@@ -721,7 +756,7 @@ int dwmac_probe(const struct device *dev)
 	return 0;
 }
 
-const struct ethernet_api dwmac_api = {
+DEVICE_API(ethernet, dwmac_api) = {
 	.iface_api.init = dwmac_iface_init,
 	.get_capabilities = dwmac_caps,
 	.set_config = dwmac_set_config,

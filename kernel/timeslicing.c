@@ -8,6 +8,7 @@
 #include <kspinlock.h>
 #include <kswap.h>
 #include <ksched.h>
+#include <ksmp.h>
 #include <ipi.h>
 #include <timeslicing.h>
 
@@ -67,7 +68,7 @@ static void slice_timeout(struct _timeout *timeout)
 {
 	int cpu = ARRAY_INDEX(slice_timeouts, timeout);
 
-	atomic_set(&slice_expired[cpu], 1);
+	(void)atomic_set(&slice_expired[cpu], 1);
 
 	/* We need an IPI if we just handled a timeslice expiration
 	 * for a different CPU.
@@ -94,10 +95,9 @@ static void slice_reset(int slice_size)
 		 */
 		int delay = atomic_get(&slice_expired[cpu]) ? slice_size - 1 : slice_size;
 
-		z_add_timeout(&slice_timeouts[cpu], slice_timeout,
-			      K_TICKS(delay));
+		(void)z_add_timeout(&slice_timeouts[cpu], slice_timeout, K_TICKS(delay));
 	}
-	atomic_clear(&slice_expired[cpu]);
+	(void)atomic_clear(&slice_expired[cpu]);
 }
 
 void z_time_slice_reset(struct k_thread *thread)
@@ -203,17 +203,9 @@ void z_time_slice(void)
 			 * the new thread with slice_expired still set,
 			 * picking up the tick-aligned delay.
 			 */
-#ifdef CONFIG_SMP
-			struct k_thread *next = runq_best();
-
-			if (next == NULL || z_is_idle_thread_object(next)) {
+			if (z_sched_slice_keeps_current(curr)) {
 				slice_reset(slice_size);
 			}
-#else
-			if (_kernel.ready_q.cache == curr) {
-				slice_reset(slice_size);
-			}
-#endif
 		}
 	}
 	z_sched_spinlock_unlock(key);

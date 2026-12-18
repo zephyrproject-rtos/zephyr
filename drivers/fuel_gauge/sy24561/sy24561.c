@@ -345,7 +345,7 @@ static DEVICE_API(fuel_gauge, sy24561_driver_api) = {
 		.i2c = I2C_DT_SPEC_INST_GET(n),                                                    \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(n, &sy24561_init, NULL, NULL, &sy24561_config_##n, POST_KERNEL,      \
+	DEVICE_DT_INST_DEFINE(n, sy24561_init, NULL, NULL, &sy24561_config_##n, POST_KERNEL,       \
 			      CONFIG_FUEL_GAUGE_INIT_PRIORITY, &sy24561_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(SY24561_INIT)

@@ -6,15 +6,12 @@ menu "Memory manager settings"
 
 config LV_Z_BITS_PER_PIXEL
 	int "Bits per pixel"
-	default 32 if LV_COLOR_DEPTH_32
-	default 24 if LV_COLOR_DEPTH_24
-	default 16 if LV_COLOR_DEPTH_16
-	default 8 if LV_COLOR_DEPTH_8
-	default 1 if LV_COLOR_DEPTH_1
-	default 32
-	range 1 32
+	default 0
+	range 0 32
 	help
-	  Number of bits per pixel.
+	  Number of bits per pixel the render buffers are sized for. 0 uses
+	  the bits per pixel of the LVGL default color format
+	  (CONFIG_LV_COLOR_FORMAT_*).
 
 choice LV_Z_MEMORY_POOL
 	prompt "Memory pool"
@@ -22,17 +19,17 @@ choice LV_Z_MEMORY_POOL
 	help
 	  Memory pool to use for lvgl allocated objects
 
-	config LV_Z_MEM_POOL_HEAP_LIB_C
-	  bool "C library Heap"
-	  depends on !MINIMAL_LIBC || (COMMON_LIBC_MALLOC_ARENA_SIZE != 0)
-	  help
-		Use C library malloc and free to allocate objects on the C library heap
+config LV_Z_MEM_POOL_HEAP_LIB_C
+	bool "C library Heap"
+	depends on !MINIMAL_LIBC || (COMMON_LIBC_MALLOC_ARENA_SIZE != 0)
+	help
+	  Use C library malloc and free to allocate objects on the C library heap
 
-	config LV_Z_MEM_POOL_SYS_HEAP
-		bool "User space lvgl pool"
-		select SYS_HEAP_INFO
-		help
-		  Use a dedicated memory pool from a private sys heap.
+config LV_Z_MEM_POOL_SYS_HEAP
+	bool "User space lvgl pool"
+	select SYS_HEAP_INFO
+	help
+	  Use a dedicated memory pool from a private sys heap.
 
 endchoice
 

@@ -159,11 +159,10 @@ static void setup_mac_filter(ETH_TypeDef *eth)
 	);
 }
 
-static void set_mac_addr(ETH_TypeDef *eth, uint8_t mac[NET_ETH_ADDR_LEN], struct net_if *iface)
+static void set_mac_addr(ETH_TypeDef *eth, uint8_t mac[NET_ETH_ADDR_LEN])
 {
 	eth->MACA0HR = (mac[5] << 8) | mac[4];
 	eth->MACA0LR = (mac[3] << 24) | (mac[2] << 16) | (mac[1] << 8) | mac[0];
-	net_if_set_link_addr(iface, mac, NET_ETH_ADDR_LEN, NET_LINK_ETHERNET);
 }
 
 static void init_tx_dma_desc(ETH_TypeDef *eth)
@@ -200,6 +199,8 @@ static void init_rx_dma_desc(ETH_TypeDef *eth)
 
 static int eth_tx(const struct device *dev, struct net_pkt *pkt)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_wch_data *data = dev->data;
 	const struct eth_wch_config *config = dev->config;
 	ETH_TypeDef *eth = config->regs;
@@ -299,7 +300,7 @@ static struct net_pkt *eth_rx(const struct device *dev)
 			    ETH_DMARXDESC_FRAME_LENGTHSHIFT) -
 			   sizeof(uint32_t); /* This discards CRC (checked by hardware) */
 
-	pkt = net_pkt_rx_alloc_with_buffer(data->iface, total_len, AF_UNSPEC, 0, K_MSEC(100));
+	pkt = net_pkt_rx_alloc_with_buffer(data->iface, total_len, NET_AF_UNSPEC, 0, K_MSEC(100));
 	if (pkt == 0U) {
 		LOG_ERR("Failed to obtain RX buffer");
 		goto release_desc;
@@ -334,6 +335,9 @@ release_desc:
 static void rx_thread(void *arg1, void *unused1, void *unused2)
 {
 	const struct device *dev = (const struct device *)arg1;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_wch_data *data = dev->data;
 	struct net_if *iface = data->iface;
 	struct net_pkt *pkt = NULL;
@@ -362,6 +366,8 @@ static void rx_thread(void *arg1, void *unused1, void *unused2)
 
 static void eth_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_wch_data *data = dev->data;
 	const struct eth_wch_config *config = dev->config;
 	ETH_TypeDef *eth = config->regs;
@@ -457,6 +463,9 @@ static void phy_link_state_changed(const struct device *phy_dev, struct phy_link
 				   void *user_data)
 {
 	const struct device *dev = (const struct device *)user_data;
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_wch_data *data = dev->data;
 
 	ARG_UNUSED(phy_dev);
@@ -519,6 +528,9 @@ static int eth_mac_init(const struct device *dev)
 static void eth_wch_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
+
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_wch_data *data = dev->data;
 	const struct eth_wch_config *config = dev->config;
 
@@ -536,7 +548,8 @@ static void eth_wch_iface_init(struct net_if *iface)
 
 	/* Initialise interface with relevant hardware settings */
 	eth_mac_init(dev);
-	set_mac_addr(config->regs, data->mac_addr, iface);
+	set_mac_addr(config->regs, data->mac_addr);
+	net_if_set_link_addr(iface, data->mac_addr, NET_ETH_ADDR_LEN, NET_LINK_ETHERNET);
 	setup_mac_filter(config->regs);
 	ethernet_init(iface);
 
@@ -565,9 +578,6 @@ static enum ethernet_hw_caps eth_wch_get_capabilities(const struct device *dev _
 #if defined(CONFIG_NET_PROMISCUOUS_MODE)
 	       | ETHERNET_PROMISC_MODE
 #endif
-#if defined(CONFIG_NET_LLDP)
-	       | ETHERNET_LLDP
-#endif
 		;
 }
 
@@ -576,6 +586,8 @@ static int eth_wch_set_config(const struct device *dev,
 			      enum ethernet_config_type type,
 			      const struct ethernet_config *config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_wch_data *data = dev->data;
 	const struct eth_wch_config *dev_config = dev->config;
 	ETH_TypeDef *eth = dev_config->regs;
@@ -583,7 +595,7 @@ static int eth_wch_set_config(const struct device *dev,
 	switch (type) {
 	case ETHERNET_CONFIG_TYPE_MAC_ADDRESS:
 		memcpy(data->mac_addr, config->mac_address.addr, 6);
-		set_mac_addr(eth, data->mac_addr, data->iface);
+		set_mac_addr(eth, data->mac_addr);
 		return 0;
 #if defined(CONFIG_NET_PROMISCUOUS_MODE)
 	case ETHERNET_CONFIG_TYPE_PROMISC_MODE:
@@ -608,6 +620,8 @@ static int eth_wch_set_config(const struct device *dev,
 
 static const struct device *eth_wch_get_phy(const struct device *dev, struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct eth_wch_config *config = dev->config;
 
 	return config->phy_dev;
@@ -617,6 +631,8 @@ static const struct device *eth_wch_get_phy(const struct device *dev, struct net
 static struct net_stats_eth *eth_wch_get_stats(const struct device *dev,
 					       struct net_if *iface __unused)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_wch_data *data = dev->data;
 
 	return &data->stats;
@@ -625,6 +641,8 @@ static struct net_stats_eth *eth_wch_get_stats(const struct device *dev,
 
 static int eth_wch_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct eth_wch_data *data = dev->data;
 	const struct eth_wch_config *config = dev->config;
 	clock_control_subsys_t clock_sys;
@@ -696,7 +714,7 @@ static int eth_wch_init(const struct device *dev)
 	return 0;
 }
 
-static const struct ethernet_api eth_api = {
+static DEVICE_API(ethernet, eth_api) = {
 	.iface_api.init = eth_wch_iface_init,
 	.get_capabilities = eth_wch_get_capabilities,
 	.set_config = eth_wch_set_config,

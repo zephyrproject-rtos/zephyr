@@ -23,7 +23,7 @@ extern "C" {
  * @brief Bluetooth device address definitions and utilities.
  * @defgroup bt_addr Device Address
  * @since 1.0
- * @version 1.0.0
+ * @version 1.1.1
  * @ingroup bluetooth
  * @{
  */
@@ -309,11 +309,16 @@ struct bt_addr_le_tmp_str bt_addr_le_tmp_str(const bt_addr_le_t *addr);
  *
  * @param _addr Pointer to the Bluetooth address (bt_addr_t)
  *
- * @return A string pointer which is only valid until the end of the full expression.
+ * @return A string pointer which is only valid until the end of the enclosing block
+ *         in C, and until the end of the full expression in C++.
  *         In practice this means that this is primarily useful as an input parameter
  *         to printk/printf or logging calls.
  */
+#if defined(__cplusplus)
 #define bt_addr_str(_addr) bt_addr_tmp_str(_addr).str
+#else
+#define bt_addr_str(_addr) (((struct bt_addr_tmp_str[]){ bt_addr_tmp_str(_addr) })[0].str)
+#endif
 
 /**
  * @brief Convert a Bluetooth LE address to a string
@@ -321,11 +326,16 @@ struct bt_addr_le_tmp_str bt_addr_le_tmp_str(const bt_addr_le_t *addr);
  *
  * @param _addr Pointer to the Bluetooth LE address (bt_addr_le_t)
  *
- * @return A string pointer which is only valid until the end of the full expression.
+ * @return A string pointer which is only valid until the end of the enclosing block
+ *         in C, and until the end of the full expression in C++.
  *         In practice this means that this is primarily useful as an input parameter
  *         to printk/printf or logging calls.
  */
+#if defined(__cplusplus)
 #define bt_addr_le_str(_addr) bt_addr_le_tmp_str(_addr).str
+#else
+#define bt_addr_le_str(_addr) (((struct bt_addr_le_tmp_str[]){ bt_addr_le_tmp_str(_addr) })[0].str)
+#endif
 
 /** @brief Convert Bluetooth address from string to binary.
  *
@@ -359,7 +369,7 @@ int bt_addr_le_from_str(const char *str, bt_addr_le_t *addr);
  *  address (public or random static) using the host Identity Resolving Key
  *  (IRK) database.
  *
- *  @kconfig_dep{CONFIG_BT_PRIVACY}
+ *  @kconfig_dep{CONFIG_BT_PRIVACY,CONFIG_BT_SMP}
  *
  *  @param[in]  id            Local identity whose IRK database is used.
  *                            Must be less than @kconfig{CONFIG_BT_ID_MAX}.
@@ -377,6 +387,28 @@ int bt_addr_le_from_str(const char *str, bt_addr_le_t *addr);
  *                  @p id is invalid, or @p addr is not an RPA.
  */
 int bt_addr_le_rpa_resolve(uint8_t id, const bt_addr_le_t *addr, bt_addr_le_t *resolved_addr);
+
+/** Size of an Identity Resolving Key in octets. */
+#define BT_IRK_SIZE 16U
+
+/**
+ * @brief Check whether a Resolvable Private Address was generated from an IRK.
+ *
+ * Computes the hash of the random part of @p rpa with @p irk and compares it
+ * with the hash part of @p rpa.
+ *
+ * Available when the Host or the Controller provides AES, that is with
+ * @kconfig{CONFIG_BT_HOST_CRYPTO} or @kconfig{CONFIG_BT_CTLR_CRYPTO}.
+ *
+ * @param rpa Resolvable private address to check.
+ * @param irk Identity Resolving Key, least significant octet first, in the same
+ *            byte order as the IRK used by bt_id_create() and bt_id_reset_irk().
+ *
+ * @retval true  @p rpa was generated from @p irk.
+ * @retval false @p rpa is not a resolvable private address (see BT_ADDR_IS_RPA()),
+ *               was not generated from @p irk, or the AES operation failed.
+ */
+bool bt_addr_matches_irk(const bt_addr_t *rpa, const uint8_t irk[BT_IRK_SIZE]);
 
 /**
  * @}

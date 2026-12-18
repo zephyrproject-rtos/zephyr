@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/init.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/net_log.h>
@@ -70,7 +71,7 @@ LISTIFY(MAX_SESSION_COUNT, CREATE_WORK_Q, (;), _);
 	[i] = {					 \
 		.queue = &zperf_work_q_##i,	 \
 		.stack = zperf_work_q_stack_##i, \
-		.stack_size = K_THREAD_STACK_SIZEOF(zperf_work_q_stack_##i), \
+		.stack_size = K_KERNEL_STACK_SIZEOF(zperf_work_q_stack_##i), \
 	}
 
 static struct zperf_work zperf_work_q[] = {
@@ -102,7 +103,7 @@ void start_jobs(void)
 }
 #else /* CONFIG_ZPERF_SESSION_PER_THREAD */
 
-K_THREAD_STACK_DEFINE(zperf_work_q_stack, CONFIG_ZPERF_WORK_Q_STACK_SIZE);
+K_KERNEL_STACK_DEFINE(zperf_work_q_stack, CONFIG_ZPERF_WORK_Q_STACK_SIZE);
 static struct k_work_q zperf_work_q;
 
 #endif /* CONFIG_ZPERF_SESSION_PER_THREAD */
@@ -296,6 +297,79 @@ uint32_t zperf_packet_duration(uint32_t packet_size, uint32_t rate_in_kbps)
 			  ((uint64_t)rate_in_kbps * 1024U));
 }
 
+#if defined(CONFIG_NET_UDP_GSO)
+/* The datagrams of one send call, for one upload at a time */
+static uint8_t udp_gso_block[CONFIG_NET_ZPERF_UDP_GSO_BUF_SIZE];
+static atomic_t udp_gso_block_busy;
+#endif
+
+int zperf_udp_gso_setup(int sock, const struct zperf_upload_params *param,
+			uint32_t packet_size, uint8_t **buf)
+{
+	uint32_t segments = param->options.udp_segments;
+#if defined(CONFIG_NET_UDP_GSO)
+	uint32_t max_segments;
+	int segment_size;
+#endif
+
+	if (segments <= 1U) {
+		return 1;
+	}
+
+#if defined(CONFIG_NET_UDP_GSO)
+	max_segments = MIN(CONFIG_NET_ZPERF_UDP_GSO_BUF_SIZE / packet_size,
+			   CONFIG_NET_UDP_GSO_MAX_SEGMENTS);
+	if (segments > max_segments) {
+		NET_WARN("%u datagrams per send do not fit, using %u", segments,
+			 max_segments);
+		segments = max_segments;
+	}
+
+	if (segments <= 1U) {
+		return 1;
+	}
+
+	if (!atomic_cas(&udp_gso_block_busy, 0, 1)) {
+		NET_ERR("Another upload sends several datagrams per call");
+		return -EBUSY;
+	}
+
+	segment_size = (int)packet_size;
+
+	if (zsock_setsockopt(sock, NET_IPPROTO_UDP, ZSOCK_UDP_SEGMENT, &segment_size,
+			     sizeof(segment_size)) < 0) {
+		int ret = -errno;
+
+		NET_ERR("Cannot set UDP_SEGMENT (%d)", -ret);
+		atomic_clear(&udp_gso_block_busy);
+		return ret;
+	}
+
+	*buf = udp_gso_block;
+
+	return (int)segments;
+#else
+	ARG_UNUSED(sock);
+	ARG_UNUSED(packet_size);
+	ARG_UNUSED(buf);
+
+	NET_ERR("UDP segmentation is not supported");
+
+	return -ENOTSUP;
+#endif
+}
+
+void zperf_udp_gso_release(int segments)
+{
+#if defined(CONFIG_NET_UDP_GSO)
+	if (segments > 1) {
+		atomic_clear(&udp_gso_block_busy);
+	}
+#else
+	ARG_UNUSED(segments);
+#endif
+}
+
 void zperf_async_work_submit(enum session_proto proto, int session_id, struct k_work *work)
 {
 #if defined(CONFIG_ZPERF_SESSION_PER_THREAD)
@@ -344,7 +418,7 @@ static int zperf_init(void)
 
 	k_work_queue_init(&zperf_work_q);
 	k_work_queue_start(&zperf_work_q, zperf_work_q_stack,
-			   K_THREAD_STACK_SIZEOF(zperf_work_q_stack),
+			   K_KERNEL_STACK_SIZEOF(zperf_work_q_stack),
 			   ZPERF_WORK_Q_THREAD_PRIORITY,
 			   NULL);
 	k_thread_name_set(zperf_work_q.thread_id, "zperf_work_q");

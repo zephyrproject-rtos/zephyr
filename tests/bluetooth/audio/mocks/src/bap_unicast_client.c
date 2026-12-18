@@ -24,16 +24,19 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
 #include <zephyr/ztest_assert.h>
-#include <sys/errno.h>
 
 #include "audio/bap_endpoint.h"
 #include "audio/bap_iso.h"
+#include "bap_unicast_client.h"
 #include "conn.h"
 
 LOG_MODULE_REGISTER(bt_bap_unicast_client, CONFIG_BT_BAP_UNICAST_CLIENT_LOG_LEVEL);
 
 static sys_slist_t unicast_client_cbs = SYS_SLIST_STATIC_INIT(&unicast_client_cbs);
 static struct bt_bap_unicast_group bap_unicast_group;
+static const struct bt_bap_stream *disable_err_stream;
+static int disable_err;
+static bool started_before_connected;
 
 static struct unicast_client {
 #if CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SNK_COUNT > 0
@@ -44,6 +47,17 @@ static struct unicast_client {
 #endif /* CONFIG_BT_BAP_UNICAST_CLIENT_ASE_SRC_COUNT > 0 */
 	struct bt_conn *conn;
 } uni_cli_insts[CONFIG_BT_MAX_CONN];
+
+void mock_bap_unicast_client_set_disable_err(const struct bt_bap_stream *stream, int err)
+{
+	disable_err_stream = stream;
+	disable_err = err;
+}
+
+void mock_bap_unicast_client_set_started_before_connected(bool enabled)
+{
+	started_before_connected = enabled;
+}
 
 bool bt_bap_unicast_client_has_ep(const struct bt_bap_ep *ep)
 {
@@ -206,13 +220,13 @@ int bt_bap_unicast_client_qos(struct bt_conn *conn, struct bt_bap_unicast_group 
 	}
 
 	SYS_SLIST_FOR_EACH_CONTAINER(&group->streams, stream, _node) {
-		__maybe_unused const int err =
-			bt_bap_unicast_client_qos_from_group(stream, &stream->ep->qos);
-
-		__ASSERT(err == 0, "%d", err);
-		stream->qos = &stream->ep->qos;
-
 		if (stream->conn == conn) {
+			__maybe_unused const int err =
+				bt_bap_unicast_client_qos_from_group(stream, &stream->ep->qos);
+
+			__ASSERT(err == 0, "%d", err);
+			stream->qos = &stream->ep->qos;
+
 			SYS_SLIST_FOR_EACH_CONTAINER_SAFE(&unicast_client_cbs, listener, next,
 							  _node) {
 				if (listener->qos != NULL) {
@@ -307,6 +321,15 @@ int bt_bap_unicast_client_metadata(struct bt_bap_stream *stream, const uint8_t m
 	return 0;
 }
 
+static void mock_sink_stream_started(struct bt_bap_stream *stream)
+{
+	stream->ep->state = BT_BAP_EP_STATE_STREAMING;
+
+	if (stream->ops != NULL && stream->ops->started != NULL) {
+		stream->ops->started(stream);
+	}
+}
+
 int bt_bap_unicast_client_connect(struct bt_bap_stream *stream)
 {
 	struct bt_bap_ep *ep;
@@ -325,18 +348,19 @@ int bt_bap_unicast_client_connect(struct bt_bap_stream *stream)
 		return -EINVAL;
 	}
 
+	if (ep->dir == BT_AUDIO_DIR_SINK && started_before_connected) {
+		/* Mock the server notification arriving before the CIS connected event. */
+		mock_sink_stream_started(stream);
+	}
+
 	ep->iso->chan.state = BT_ISO_STATE_CONNECTED;
 	if (stream->ops != NULL && stream->ops->connected != NULL) {
 		stream->ops->connected(stream);
 	}
 
-	if (ep->dir == BT_AUDIO_DIR_SINK) {
+	if (ep->dir == BT_AUDIO_DIR_SINK && !started_before_connected) {
 		/* Mocking that the unicast server automatically starts the stream */
-		ep->state = BT_BAP_EP_STATE_STREAMING;
-
-		if (stream->ops != NULL && stream->ops->started != NULL) {
-			stream->ops->started(stream);
-		}
+		mock_sink_stream_started(stream);
 	}
 
 	return 0;
@@ -390,6 +414,12 @@ int bt_bap_unicast_client_disable(struct bt_bap_stream *stream)
 		break;
 	default:
 		return -EINVAL;
+	}
+
+	if (stream == disable_err_stream) {
+		disable_err_stream = NULL;
+
+		return disable_err;
 	}
 
 	/* Even though the ASCS spec does not have the disabling state for sink ASEs, the unicast
@@ -808,6 +838,7 @@ int bt_bap_unicast_group_create(struct bt_bap_unicast_group_param *param,
 		stream_param = &param->params[i];
 
 		(*unicast_group)->cig_param.packing = param->packing;
+		(*unicast_group)->cig_param.sca = param->sca;
 
 		err = unicast_group_add_stream_pair(*unicast_group, stream_param);
 		__ASSERT(err == 0, "%d", err);
@@ -856,6 +887,8 @@ int bt_bap_unicast_group_reconfig(struct bt_bap_unicast_group *unicast_group,
 		struct bt_bap_unicast_group_stream_pair_param *stream_param = &param->params[i];
 		struct bt_bap_unicast_group_stream_param *rx_param = stream_param->rx_param;
 		struct bt_bap_unicast_group_stream_param *tx_param = stream_param->tx_param;
+
+		unicast_group->cig_param.sca = param->sca;
 
 		if (rx_param != NULL) {
 			struct bt_bap_iso *bap_iso =

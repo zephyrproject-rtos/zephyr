@@ -112,6 +112,21 @@ void *z_thread_aligned_alloc(size_t align, size_t size);
  */
 void *z_thread_malloc(size_t size);
 
+struct device;
+
+/* Initialize a device and record the outcome in its state; defined in device.c */
+int do_device_init(const struct device *dev);
+
+/* Submit a work item to a queue; see submit_to_queue_locked() in work.c */
+int z_work_submit_to_queue(struct k_work_q *queue, struct k_work *work);
+
+/*
+ * Release the resources of a kernel object. locked tells whether the caller
+ * holds the scheduler spinlock.
+ */
+int z_msgq_cleanup(struct k_msgq *msgq, bool locked);
+int z_stack_cleanup(struct k_stack *stack, bool locked);
+int z_timer_cleanup(struct k_timer *timer, bool locked);
 
 #ifdef CONFIG_USE_SWITCH
 /* This is a arch function traditionally, but when the switch-based
@@ -132,13 +147,6 @@ z_thread_return_value_set_with_data(struct k_thread *thread,
 	arch_thread_return_value_set(thread, value);
 	thread->base.swap_data = data;
 }
-
-#ifdef CONFIG_SMP
-extern void z_smp_init(void);
-#ifdef CONFIG_SYS_CLOCK_EXISTS
-extern void smp_timer_init(void);
-#endif /* CONFIG_SYS_CLOCK_EXISTS */
-#endif /* CONFIG_SMP */
 
 extern void z_early_rand_get(uint8_t *buf, size_t length);
 
@@ -161,28 +169,6 @@ extern uint8_t *z_priv_stack_find(k_thread_stack_t *stack);
 
 /* Calculate stack usage. */
 int z_stack_space_get(const uint8_t *stack_start, size_t size, size_t *unused_ptr);
-
-#ifdef CONFIG_USERSPACE
-bool z_stack_is_user_capable(k_thread_stack_t *stack);
-
-/* Memory domain setup hook, called from z_setup_new_thread() */
-void z_mem_domain_init_thread(struct k_thread *thread);
-
-/* Memory domain teardown hook, called from z_thread_abort() */
-void z_mem_domain_exit_thread(struct k_thread *thread);
-
-/* This spinlock:
- *
- * - Protects the full set of active k_mem_domain objects and their contents
- * - Serializes calls to arch_mem_domain_* APIs
- *
- * If architecture code needs to access k_mem_domain structures or the
- * partitions they contain at any other point, this spinlock should be held.
- * Uniprocessor systems can get away with just locking interrupts but this is
- * not recommended.
- */
-extern struct k_spinlock z_mem_domain_lock;
-#endif /* CONFIG_USERSPACE */
 
 #ifdef CONFIG_GDBSTUB
 struct gdb_ctx;
@@ -223,6 +209,7 @@ void z_mem_manage_boot_finish(void);
 
 
 bool z_handle_obj_poll_events(sys_dlist_t *events, uint32_t state);
+bool z_handle_obj_poll_events_all(sys_dlist_t *events, uint32_t state);
 
 #ifdef CONFIG_PM
 
@@ -314,6 +301,11 @@ void k_thread_abort_cleanup_check_reuse(struct k_thread *thread);
 #ifdef __cplusplus
 }
 #endif
+
+/* The user mode hooks are declared here because the architecture code
+ * includes this header for z_stack_is_user_capable() and z_mem_domain_lock.
+ */
+#include <kuser.h>
 
 #endif /* _ASMLANGUAGE */
 

@@ -7,7 +7,6 @@
 #include <st/h5/stm32h5f5Xj.dtsi>
 #include <st/h5/stm32h5f5ljhxq-pinctrl.dtsi>
 #include "arduino_r3_connector.dtsi"
-#include <zephyr/dt-bindings/display/panel.h>
 #include <zephyr/dt-bindings/input/input-event-codes.h>
 #include <zephyr/dt-bindings/memory-attr/memory-attr.h>
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
@@ -15,8 +14,8 @@
 #include <zephyr/dt-bindings/mipi_dbi/mipi_dbi.h>
 
 / {
-	model = "STMicroelectronics STM32H5F5J DISCOVERY KIT board";
 	compatible = "st,stm32h5f5j-dk";
+	model = "STMicroelectronics STM32H5F5J DISCOVERY KIT board";
 
 	chosen {
 		zephyr,console = &usart2;
@@ -24,6 +23,7 @@
 		zephyr,shell-uart = &usart2;
 		zephyr,sram = &sram1;
 		zephyr,canbus = &fdcan1;
+		zephyr,touch = &st1633i;
 	};
 
 	leds {
@@ -74,6 +74,7 @@
 		pwm-led0 = &red_pwm_led;
 		watchdog0 = &iwdg;
 		die-temp0 = &digi_die_temp;
+		sdhc0 = &sdhc;
 		volt-sensor0 = &vref;
 		volt-sensor1 = &vbat;
 	};
@@ -128,6 +129,26 @@
 	apb3-prescaler = <1>;
 };
 
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pk9 &i2c1_sda_pk10>;
+	pinctrl-names = "default";
+	scl-gpios = <&gpiok 9 GPIO_ACTIVE_HIGH>;
+	sda-gpios = <&gpiok 10 GPIO_ACTIVE_HIGH>;
+	clock-frequency = <I2C_BITRATE_FAST>;
+	status = "okay";
+
+	st1633i: st1633i@55 {
+		compatible = "sitronix,cf1133";
+		reg = <0x55>;
+		int-gpios = <&gpioc 13 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+		screen-width = <480>;
+		screen-height = <272>;
+		swapped-x-y;
+		display = <&ltdc>;
+		status = "okay";
+	};
+};
+
 &i2c3 {
 	pinctrl-0 = <&i2c3_scl_ph7 &i2c3_sda_ph8>;
 	pinctrl-names = "default";
@@ -156,9 +177,9 @@
 	status = "okay";
 
 	pwm5: pwm {
-		status = "okay";
 		pinctrl-0 = <&tim5_ch1_ph10>;
 		pinctrl-names = "default";
+		status = "okay";
 	};
 };
 
@@ -167,9 +188,9 @@
 	status = "okay";
 
 	pwm14: pwm {
-		status = "okay";
 		pinctrl-0 = <&tim14_ch1_pa7>;
 		pinctrl-names = "default";
+		status = "okay";
 	};
 };
 
@@ -178,9 +199,9 @@
 	status = "okay";
 
 	pwm15: pwm {
-		status = "okay";
 		pinctrl-0 = <&tim15_ch2_pe6>;
 		pinctrl-names = "default";
+		status = "okay";
 	};
 };
 
@@ -248,15 +269,25 @@
 	status = "disabled";
 };
 
-&sdmmc1 {
-	pinctrl-0 = <&sdmmc1_d0_pc8 &sdmmc1_d1_pc9
+sdhc: &sdmmc1 {
+	pinctrl-0 = <&sdmmc1_d0_pc8 &sdmmc1_d1_pf7
 		     &sdmmc1_d2_pc10 &sdmmc1_d3_pc11
-		     &sdmmc1_ck_pc12 &sdmmc1_cmd_pd2>;
+		     &sdmmc1_ck_pk8 &sdmmc1_cmd_pk7>;
 	pinctrl-names = "default";
 	disk-name = "SD";
 	bus-width = <4>;
-	/*conflict with xspi1 on pc9 and pd2 pins*/
-	status = "disabled";
+	/* 250MHz / (2 * 6) = 20.8MHz bus clock for the legacy driver */
+	clk-div = <6>;
+	hw-flow-control;
+	min-bus-freq = <DT_FREQ_K(400)>;
+	max-bus-freq = <DT_FREQ_M(208)>;
+	status = "okay";
+
+	sdmmc {
+		compatible = "zephyr,sdmmc-disk";
+		disk-name = "SD";
+		status = "okay";
+	};
 };
 
 &digi_die_temp {
@@ -308,7 +339,9 @@
 		     &eth_rmii_rxd1_pe5
 		     &eth_rmii_tx_en_pb11
 		     &eth_rmii_txd0_pb12
-		     &eth_rmii_txd1_pg12>;
+		     &eth_rmii_txd1_pg12
+		     &eth_mdio_pj6
+		     &eth_mdc_pj7>;
 	pinctrl-names = "default";
 	phy-connection-type = "rmii";
 	phy-handle = <&eth_phy>;
@@ -316,8 +349,6 @@
 };
 
 &mdio {
-	pinctrl-0 = <&eth_mdio_pj6 &eth_mdc_pj7>;
-	pinctrl-names = "default";
 	status = "okay";
 
 	eth_phy: ethernet-phy@0 {
@@ -334,7 +365,6 @@
 	/* Change the compatible here, and keep xspi for other boards */
 	compatible = "st,stm32-xspi-controller";
 	op-mode = "MSPI_OP_MODE_CONTROLLER";
-	st,csbound = <0>;
 	clock-frequency = <DT_FREQ_M(50)>;
 
 	pinctrl-0 = <&octospim_p1_io0_pc9 &octospim_p1_io1_pf9
@@ -344,15 +374,17 @@
 		     &octospim_p1_clk_pf10 &octospim_p1_ncs1_pg6
 		     &octospim_p1_dqs_pc5>;
 	pinctrl-names = "default";
-	dmas = <&gpdma1 0 57 STM32_DMA_PERIPH_TX
-		&gpdma1 1 57 STM32_DMA_PERIPH_RX>;
+	dmas = <&gpdma1 0 57 STM32_DMA_DEFAULT
+		&gpdma1 1 57 STM32_DMA_DEFAULT>;
 	dma-names = "tx", "rx";
+	st,csbound = <0>;
 
 	status = "okay";
 
 	ext_flash_ctrl: nor-flash-controller@0 {
 		compatible = "st,nor", "mxicy,mx25u", "jedec,nor";
 		reg = <0>;
+		ranges = <0x0 0x90000000 DT_SIZE_M(64)>;
 		size = <DT_SIZE_M(512)>; /* 512 Mbits */
 
 		read-command = <0xee11>;
@@ -362,7 +394,6 @@
 		mspi-io-mode = "MSPI_IO_MODE_OCTAL";
 		mspi-data-rate = "MSPI_DATA_RATE_DUAL";
 		mspi-hardware-ce-num = <0>;
-		st,mem-type = "macronix";
 		command-length = "INSTR_2_BYTE";
 
 		/* Enable Rd and Wr in MemoryMapped mode (permission = 0) */
@@ -371,18 +402,18 @@
 		/* external flash mapping */
 		#address-cells = <1>;
 		#size-cells = <1>;
-		ranges = <0x0 0x90000000 DT_SIZE_M(64)>;
+		st,mem-type = "macronix";
 
 		status = "okay";
 
 		ext_flash: mx25lm51245: ext-flash@0 {
 			compatible = "soc-nv-flash";
 			reg = <0x0 DT_SIZE_M(64)>;
+			ranges = <0x0 0x0 DT_SIZE_M(64)>;
 			write-block-size = <1>;
 			erase-block-size = <DT_SIZE_K(4)>;
 			#address-cells = <1>;
 			#size-cells = <1>;
-			ranges = <0x0 0x0 DT_SIZE_M(64)>;
 		};
 	};
 };
@@ -391,7 +422,6 @@
 	/* Change the compatible here, and keep xspi for other boards */
 	compatible = "st,stm32-xspi-controller";
 	op-mode = "MSPI_OP_MODE_CONTROLLER";
-	st,csbound = <10>;
 	clock-frequency = <DT_FREQ_M(66)>;
 
 	pinctrl-0 = <&octospim_p2_io0_pg0 &octospim_p2_io1_pd2
@@ -401,6 +431,7 @@
 		     &octospim_p2_clk_pe14 &octospim_p2_ncs1_pe15
 		     &octospim_p2_dqs_pf5>;
 	pinctrl-names = "default";
+	st,csbound = <10>;
 
 	status = "okay";
 
@@ -419,9 +450,9 @@
 		rx-dummy = <3>;
 		tx-dummy = <3>;
 		memmap-config = <1 0 DT_SIZE_M(64) 0>;
+		aps-version = "APS6408L";
 		st,timing-config = <1>;
 		zephyr,pm-device-runtime-auto;
-		aps-version = "APS6408L";
 		st,mem-type = "apmem";
 		status = "okay";
 	};
@@ -462,9 +493,13 @@ zephyr_jpegenc: &jpeg {
 
 	width = <480>;
 	height = <272>;
-	pixel-format = <PANEL_PIXEL_FORMAT_RGB_888>;
+	pixel-format = "bgr24";
 
 	ext-sdram = <&psram>;
+
+	def-back-color-red = <0xff>;
+	def-back-color-green = <0xff>;
+	def-back-color-blue = <0xff>;
 
 	status = "okay";
 
@@ -481,8 +516,4 @@ zephyr_jpegenc: &jpeg {
 		hfront-porch = <0>;
 		vfront-porch = <8>;
 	};
-
-	def-back-color-red = <0xff>;
-	def-back-color-green = <0xff>;
-	def-back-color-blue = <0xff>;
 };

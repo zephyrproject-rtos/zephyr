@@ -52,7 +52,7 @@ struct i2c_it8xxx2_config {
 	/* I2C alternate configuration */
 	const struct pinctrl_dev_config *pcfg;
 	uint32_t clock_gate_offset;
-	int transfer_timeout_ms;
+	k_timeout_t transfer_timeout;
 	bool fifo_enable;
 	bool push_pull_recovery;
 };
@@ -259,6 +259,8 @@ static void i2c_standard_port_set_frequency(const struct device *dev,
 static int i2c_it8xxx2_configure(const struct device *dev,
 				 uint32_t dev_config_raw)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it8xxx2_config *config = dev->config;
 	struct i2c_it8xxx2_data *const data = dev->data;
 	uint32_t freq_set;
@@ -298,6 +300,8 @@ static int i2c_it8xxx2_configure(const struct device *dev,
 static int i2c_it8xxx2_get_config(const struct device *dev,
 				  uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it8xxx2_data *const data = dev->data;
 	uint32_t speed;
 
@@ -942,6 +946,8 @@ int __soc_ram_code i2c_pio_transaction(const struct device *dev)
 static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 				uint8_t num_msgs, uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it8xxx2_data *data = dev->data;
 	const struct i2c_it8xxx2_config *config = dev->config;
 	int res, ret;
@@ -1011,7 +1017,7 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 			}
 		}
 		/* Wait for the transfer to complete */
-		res = k_sem_take(&data->device_sync_sem, K_MSEC(config->transfer_timeout_ms));
+		res = k_sem_take(&data->device_sync_sem, config->transfer_timeout);
 		/*
 		 * The irq will be enabled at the condition of start or
 		 * repeat start of I2C. If timeout occurs without being
@@ -1067,6 +1073,8 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 	ret = i2c_parsing_return_value(dev);
 
 done:
+	/* Discard completion tokens before allowing the next transfer. */
+	k_sem_reset(&data->device_sync_sem);
 	/* Permit to enter power policy. */
 	pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
 	/* Unlock mutex of i2c controller */
@@ -1077,8 +1085,12 @@ done:
 
 static void i2c_it8xxx2_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it8xxx2_data *data = dev->data;
 	const struct i2c_it8xxx2_config *config = dev->config;
+	uint8_t *base = config->base;
+	uint8_t __unused read_unused;
 
 #ifdef CONFIG_I2C_IT8XXX2_FIFO_MODE
 	volatile uint8_t *reg_mstfctrl = config->reg_mstfctrl;
@@ -1086,12 +1098,22 @@ static void i2c_it8xxx2_isr(const struct device *dev)
 	/* If done doing work, wake up the task waiting for the transfer. */
 	if (config->fifo_enable && (*reg_mstfctrl & IT8XXX2_SMB_FFEN)) {
 		if (i2c_fifo_transaction(dev)) {
+			/*
+			 * Read back HOSTA to synchronize preceding SMBus register writes
+			 * before returning from the ISR.
+			 */
+			read_unused = IT8XXX2_SMB_HOSTA(base);
 			return;
 		}
 	} else
 #endif
 	{
 		if (i2c_pio_transaction(dev)) {
+			/*
+			 * Read back HOSTA to synchronize preceding SMBus register writes
+			 * before returning from the ISR.
+			 */
+			read_unused = IT8XXX2_SMB_HOSTA(base);
 			return;
 		}
 	}
@@ -1101,6 +1123,8 @@ static void i2c_it8xxx2_isr(const struct device *dev)
 
 static int i2c_it8xxx2_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_it8xxx2_data *data = dev->data;
 	const struct i2c_it8xxx2_config *config = dev->config;
 	uint8_t *base = config->base;
@@ -1221,6 +1245,8 @@ static const struct i2c_bitbang_io i2c_it8xxx2_bitbang_io = {
 
 static int i2c_it8xxx2_recover_bus(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_it8xxx2_config *config = dev->config;
 	struct i2c_it8xxx2_data *data = dev->data;
 	int status, ret;
@@ -1310,7 +1336,7 @@ DT_INST_FOREACH_STATUS_OKAY(I2C_IT8XXX2_CHECK_SUPPORTED_CLOCK)
 		.scl_gpios = GPIO_DT_SPEC_INST_GET(inst, scl_gpios),            \
 		.sda_gpios = GPIO_DT_SPEC_INST_GET(inst, sda_gpios),            \
 		.clock_gate_offset = DT_INST_PROP(inst, clock_gate_offset),     \
-		.transfer_timeout_ms = I2C_DT_INST_TRANSFER_TIMEOUT_MS(inst),   \
+		.transfer_timeout = I2C_DT_INST_TRANSFER_TIMEOUT(inst),         \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),                   \
 		.fifo_enable = DT_INST_PROP(inst, fifo_enable),                 \
 		.push_pull_recovery = DT_INST_PROP(inst, push_pull_recovery),   \

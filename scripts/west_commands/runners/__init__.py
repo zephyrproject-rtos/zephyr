@@ -26,18 +26,21 @@ def _import_runner_module(runner_name):
 
 _names = [
     # zephyr-keep-sorted-start
+    'alif_flash',
     'amebaflash',
     'bflb_flash_command',
     'bflb_mcu_tool',
     'blackmagicprobe',
     'bossac',
     'canopen_program',
+    'copy',
     'dediprog',
     'dfu',
     'ecpprog',
     'esp32',
     'ezflashcli',
     'gd32isp',
+    'hi3861',
     'hifive1',
     'iar',
     'intel_adsp',

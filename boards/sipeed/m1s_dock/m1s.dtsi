@@ -7,12 +7,12 @@
 /dts-v1/;
 
 #include <bflb/bl808.dtsi>
-#include <bflb/bl808_em_32kb.dtsi>
+#include <bflb/bl808_em_32kb_wifi.dtsi>
 #include "m1s-pinctrl.dtsi"
 
 / {
-	model = "Sipeed M1S";
 	compatible = "bflb,bl808";
+	model = "Sipeed M1S";
 
 	chosen {
 		zephyr,flash-controller = &sf_bank1;
@@ -23,11 +23,18 @@
 		zephyr,shell-uart = &uart0;
 		zephyr,entropy = &sec_eng_trng;
 		zephyr,bt-hci = &bt_hci_bflb;
+		bflb,heap-ram-early = &dram0;
+		bflb,heap-ram-late = &psram;
 	};
 
 	aliases {
 		watchdog0 = &wdt0;
 	};
+};
+
+&clocks {
+	/* Centers the module crystal: the reset default runs it ~57 ppm off */
+	xtal-capcode = <50>;
 };
 
 &clk_flash {
@@ -36,12 +43,16 @@
 };
 
 &sf_ctrl {
+	no-header;
 	override-bank1;
 };
 
 &sf_bank1 {
 	reg = <0x58000000 DT_SIZE_M(16)>;
 	ranges = <0x0 0x58000000 DT_SIZE_M(16)>;
+
+	pinctrl-0 = <&sf2_default>;
+	pinctrl-names = "default";
 
 	w25q128jv: flash@0 {
 		compatible = "bflb,sf-flash", "soc-nv-flash";
@@ -55,6 +66,8 @@
 		spi-bus-mode = <4>;
 		sf-pad = <2>;
 		jedec-id = [ef 40 18];
+		wrap-mode = <2>;
+		wrap-length = <32>;
 
 		/* The flash equipped on M1S modules doesn't support useful SFDP, and the
 		 * flash header doesn't provide a working configuration.
@@ -64,6 +77,17 @@
 		read-dummy-cycles = <2>;
 		continuous-read-command = <0xa0>;
 
+		reg-write-enable-index = <0>;
+		reg-write-enable-bit = <1>;
+		reg-write-enable-read-length = <1>;
+		reg-quad-enable-index = <1>;
+		reg-quad-enable-bit = <1>;
+		reg-quad-enable-read-length = <1>;
+		reg-quad-enable-write-length = <1>;
+		reg-busy-index = <0>;
+		reg-busy-bit = <0>;
+		reg-busy-read-length = <1>;
+
 		partitions {
 			ranges;
 			#address-cells = <1>;
@@ -71,22 +95,22 @@
 
 			boot_header_partition: partition@0 {
 				compatible = "zephyr,mapped-partition";
-				label = "boot_header";
 				reg = <0x00000000 0x2000>;
+				label = "boot_header";
 				read-only;
 			};
 
 			slot0_partition: partition@2000 {
 				compatible = "zephyr,mapped-partition";
-				label = "image-0";
 				reg = <0x00002000 (DT_SIZE_M(8) - 0x2000)>;
+				label = "image-0";
 				read-only;
 			};
 
 			storage_partition: partition@800000 {
 				compatible = "zephyr,mapped-partition";
-				label = "storage";
 				reg = <0x00800000 DT_SIZE_M(8)>;
+				label = "storage";
 			};
 		};
 	};
@@ -101,21 +125,21 @@
 };
 
 &uart0 {
-	status = "okay";
 	current-speed = <115200>;
 
 	pinctrl-0 = <&uart0_default>;
 	pinctrl-1 = <&uart0_sleep>;
 	pinctrl-names = "default", "sleep";
+	status = "okay";
 };
 
 &uart1 {
-	status = "okay";
 	current-speed = <115200>;
 
 	pinctrl-0 = <&uart1_default>;
 	pinctrl-1 = <&uart1_sleep>;
 	pinctrl-names = "default", "sleep";
+	status = "okay";
 };
 
 &gpio0 {
@@ -143,5 +167,9 @@
 };
 
 &bt_hci_bflb {
+	status = "okay";
+};
+
+&wifi0 {
 	status = "okay";
 };

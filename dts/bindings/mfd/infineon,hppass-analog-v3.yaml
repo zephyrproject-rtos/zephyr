@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Infineon HPPASS analog subsystem with the MCPASS v3 register layout
+  (PSOC Control C3M6/P6).
+
+  v3 routes 16 triggers rather than 8, which moves the INFRA and MMIO
+  trigger registers. It has nine CSG slices rather than five, with wider
+  AC state fields and different trigger and CSG condition encodings. Use constants
+  from <dt-bindings/mfd/infineon-hppass.h> for ac-states; the MFD driver
+  translates condition identifiers to v3 hardware encodings.
+  The base binding infineon,hppass-analog must be listed as the fallback
+  compatible so the MFD driver still binds:
+
+    compatible = "infineon,hppass-analog-v3", "infineon,hppass-analog";
+
+compatible: "infineon,hppass-analog-v3"
+
+include: infineon,hppass-analog.yaml
+
+properties:
+  trig-in-8-type:
+    type: int
+    default: 0
+    description: Trigger input 8 type. Use IFX_HPPASS_TR_* constants.
+
+  trig-in-8-hw-mode:
+    type: int
+    default: 0
+    description: Trigger input 8 HW mode. Use IFX_HPPASS_TR_HW_* constants.
+
+  trig-in-9-type:
+    type: int
+    default: 0
+    description: Trigger input 9 type. Use IFX_HPPASS_TR_* constants.
+
+  trig-in-9-hw-mode:
+    type: int
+    default: 0
+    description: Trigger input 9 HW mode. Use IFX_HPPASS_TR_HW_* constants.
+
+  trig-in-10-type:
+    type: int
+    default: 0
+    description: Trigger input 10 type. Use IFX_HPPASS_TR_* constants.
+
+  trig-in-10-hw-mode:
+    type: int
+    default: 0
+    description: Trigger input 10 HW mode. Use IFX_HPPASS_TR_HW_* constants.
+
+  trig-in-11-type:
+    type: int
+    default: 0
+    description: Trigger input 11 type. Use IFX_HPPASS_TR_* constants.
+
+  trig-in-11-hw-mode:
+    type: int
+    default: 0
+    description: Trigger input 11 HW mode. Use IFX_HPPASS_TR_HW_* constants.
+
+  trig-in-12-type:
+    type: int
+    default: 0
+    description: Trigger input 12 type. Use IFX_HPPASS_TR_* constants.
+
+  trig-in-12-hw-mode:
+    type: int
+    default: 0
+    description: Trigger input 12 HW mode. Use IFX_HPPASS_TR_HW_* constants.
+
+  trig-in-13-type:
+    type: int
+    default: 0
+    description: Trigger input 13 type. Use IFX_HPPASS_TR_* constants.
+
+  trig-in-13-hw-mode:
+    type: int
+    default: 0
+    description: Trigger input 13 HW mode. Use IFX_HPPASS_TR_HW_* constants.
+
+  trig-in-14-type:
+    type: int
+    default: 0
+    description: Trigger input 14 type. Use IFX_HPPASS_TR_* constants.
+
+  trig-in-14-hw-mode:
+    type: int
+    default: 0
+    description: Trigger input 14 HW mode. Use IFX_HPPASS_TR_HW_* constants.
+
+  trig-in-15-type:
+    type: int
+    default: 0
+    description: Trigger input 15 type. Use IFX_HPPASS_TR_* constants.
+
+  trig-in-15-hw-mode:
+    type: int
+    default: 0
+    description: Trigger input 15 HW mode. Use IFX_HPPASS_TR_HW_* constants.

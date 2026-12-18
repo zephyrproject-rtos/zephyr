@@ -1,0 +1,16 @@
+common:
+  tags:
+    - arm
+    - kernel
+    - xip
+  filter: CONFIG_AARCH64_IMAGE_HEADER
+  platform_allow:
+    - qemu_cortex_a53
+    - qemu_cortex_a53/qemu_cortex_a53/xip
+  integration_platforms:
+    - qemu_cortex_a53
+tests:
+  arch.arm64.image_header: {}
+  arch.arm64.image_header.rom_start_offset:
+    extra_configs:
+      - CONFIG_ROM_START_OFFSET=0x200

@@ -43,5 +43,25 @@ properties:
       External 1 reference voltage in mV. If not provided or set to zero,
       channel setup with ADC_REF_EXTERNAL1 will fail.
 
+  sample-period-us:
+    type: int
+    default: 1000
+    min: 1
+    max: 1000000
+    description:
+      Time between streamed samples, in microseconds. Only used when
+      streaming is enabled. The 1 s maximum keeps the period in ns within
+      32 bits.
+
+  fifo-depth:
+    type: int
+    default: 8
+    min: 1
+    max: 65535
+    description:
+      Samples per channel that complete a FIFO watermark or FIFO full
+      streaming trigger. A data ready trigger completes one. The maximum
+      is the 16-bit frame count of a stream buffer.
+
 io-channel-cells:
   - input

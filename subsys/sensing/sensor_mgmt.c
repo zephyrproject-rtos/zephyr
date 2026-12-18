@@ -100,7 +100,7 @@ static int set_arbitrate_interval(struct sensing_sensor *sensor, uint32_t interv
 
 	if (sensor->interval) {
 		if (config->is_streaming) {
-			rtio_sqe_cancel(sensor->stream_sqe);
+			rtio_sqe_cancel(&sensing_rtio_ctx, sensor->stream_sqe);
 		} else {
 			k_timer_stop(&sensor->timer);
 		}
@@ -518,8 +518,9 @@ int sensing_get_sensors(int *sensor_nums, const struct sensing_sensor_info **inf
 	return 0;
 }
 
-K_THREAD_DEFINE(sensing_runtime, CONFIG_SENSING_RUNTIME_THREAD_STACK_SIZE, sensing_runtime_thread,
-		&sensing_ctx, NULL, NULL, CONFIG_SENSING_RUNTIME_THREAD_PRIORITY, 0, 0);
+K_KERNEL_THREAD_DEFINE(sensing_runtime, CONFIG_SENSING_RUNTIME_THREAD_STACK_SIZE,
+		       sensing_runtime_thread, &sensing_ctx, NULL, NULL,
+		       CONFIG_SENSING_RUNTIME_THREAD_PRIORITY, 0, 0);
 
 DEVICE_DT_INST_DEFINE(0, sensing_init, NULL, &sensing_ctx, NULL, POST_KERNEL,
 		      CONFIG_SENSOR_INIT_PRIORITY, NULL);

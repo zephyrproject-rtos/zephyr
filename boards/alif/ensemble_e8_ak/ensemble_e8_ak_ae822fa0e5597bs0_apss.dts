@@ -15,15 +15,17 @@
 	compatible = "alif,ensemble-e8-ak-ae822fa0e5597bs0-apss";
 
 	chosen {
+		zephyr,crc = &crc0;
 		zephyr,flash = &mram;
 		zephyr,sram = &sram0;
 		zephyr,console = &uart2;
 		zephyr,shell-uart = &uart2;
+		zephyr,touch = &gt911;
 	};
 };
 
 &uart2 {
-	status = "okay";
 	pinctrl-0 = <&uart2_default>;
 	pinctrl-names = "default";
+	status = "okay";
 };

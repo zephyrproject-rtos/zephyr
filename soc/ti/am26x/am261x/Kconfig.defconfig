@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Texas Instruments Incorporated
+# SPDX-License-Identifier: Apache-2.0
+
+if SOC_SERIES_AM261X
+
+configdefault KERNEL_ENTRY
+	default "_vector_table"
+
+configdefault NUM_IRQS
+	default 256
+
+# The RTI functional clock defaults to XTALCLK and the RTI timer driver
+# divides it by 2 (RTICPUC0 = 1).
+DT_XTAL_CLK_PATH := $(dt_nodelabel_path,xtal_clk)
+
+configdefault SYS_CLOCK_HW_CYCLES_PER_SEC
+	default $(div,$(dt_node_int_prop_int,$(DT_XTAL_CLK_PATH),clock-frequency),2)
+
+configdefault UART_NS16550_TI_K3
+	default y
+
+if SERIAL
+
+choice UART_NS16550_VARIANT
+	default UART_NS16550_VARIANT_NS16750
+endchoice
+
+endif # SERIAL
+
+# The vectors in ATCM at 0x0 and the image in OCRAM at 0x70000000 would make
+# a raw binary about 1.8 GB large.
+configdefault BUILD_OUTPUT_BIN
+	default n
+
+endif # SOC_SERIES_AM261X

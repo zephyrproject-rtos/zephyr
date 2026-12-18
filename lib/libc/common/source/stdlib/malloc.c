@@ -60,7 +60,8 @@ K_APPMEM_PARTITION_DEFINE(z_malloc_partition);
 #    elif defined(CONFIG_ARC)
 #     define HEAP_ALIGN	MAX(sizeof(double), Z_ARC_MPU_ALIGN)
 #    elif defined(CONFIG_RISCV)
-#     define HEAP_ALIGN	Z_POW2_CEIL(MAX(sizeof(double), Z_RISCV_STACK_GUARD_SIZE))
+#     define HEAP_ALIGN	Z_POW2_CEIL(MAX(MAX(sizeof(double), CONFIG_PMP_GRANULARITY), \
+					   Z_RISCV_STACK_GUARD_SIZE))
 #    else
 /* Default to 64-bytes; we'll get a run-time error if this doesn't work. */
 #     define HEAP_ALIGN	64
@@ -119,6 +120,7 @@ extern char _heap_sentry[];
 # endif /* else ALLOCATE_HEAP_AT_STARTUP */
 
 Z_LIBC_DATA static struct sys_heap z_malloc_heap;
+static uintptr_t z_malloc_heap_end;
 
 #if defined(CONFIG_SYS_HEAP_KASAN_MALLOC) && defined(HEAP_STATIC)
 #include <zephyr/sys/heap_kasan.h>
@@ -182,27 +184,6 @@ void *aligned_alloc(size_t alignment, size_t size)
 	return ret;
 }
 
-#ifdef CONFIG_GLIBCXX_LIBCPP
-
-/*
- * GCC's libstdc++ may use this function instead of aligned_alloc due to a
- * bug in the configuration for "newlib" environments (which includes picolibc).
- * When toolchains including that bug fix can become a dependency for Zephyr,
- * this work-around can be removed.
- *
- * Note that aligned_alloc isn't defined to work as a replacement for
- * memalign as it requires that the size be a multiple of the alignment,
- * while memalign does not. However, the aligned_alloc implementation here
- * is just a wrapper around sys_heap_aligned_alloc which doesn't have that
- * requirement and so can be used by memalign.
- */
-
-void *memalign(size_t alignment, size_t size)
-{
-	return aligned_alloc(alignment, size);
-}
-#endif
-
 static int malloc_prepare(void)
 {
 	void *heap_base = NULL;
@@ -258,8 +239,14 @@ static int malloc_prepare(void)
 	}
 
 	sys_heap_init(&z_malloc_heap, heap_base, heap_size);
+	z_malloc_heap_end = POINTER_TO_UINT(heap_base) + heap_size;
 
 	return 0;
+}
+
+uintptr_t z_libc_heap_end(void)
+{
+	return z_malloc_heap_end;
 }
 
 void *realloc(void *ptr, size_t requested_size)
@@ -318,6 +305,13 @@ void *malloc(size_t size)
 	return NULL;
 }
 
+void *aligned_alloc(size_t alignment, size_t size)
+{
+	ARG_UNUSED(alignment);
+
+	return malloc(size);
+}
+
 void free(void *ptr)
 {
 	ARG_UNUSED(ptr);
@@ -329,5 +323,26 @@ void *realloc(void *ptr, size_t size)
 	return malloc(size);
 }
 #endif /* else no malloc arena */
+
+#ifdef CONFIG_GLIBCXX_LIBCPP
+
+/*
+ * GCC's libstdc++ may use this function instead of aligned_alloc due to a
+ * bug in the configuration for "newlib" environments (which includes picolibc).
+ * When toolchains including that bug fix can become a dependency for Zephyr,
+ * this work-around can be removed.
+ *
+ * Note that aligned_alloc isn't defined to work as a replacement for
+ * memalign as it requires that the size be a multiple of the alignment,
+ * while memalign does not. However, the aligned_alloc implementation here
+ * is just a wrapper around sys_heap_aligned_alloc which doesn't have that
+ * requirement and so can be used by memalign.
+ */
+
+void *memalign(size_t alignment, size_t size)
+{
+	return aligned_alloc(alignment, size);
+}
+#endif
 
 #endif /* CONFIG_COMMON_LIBC_MALLOC */

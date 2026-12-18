@@ -33,15 +33,59 @@
 -config=MC3A2.R14.3,statements={safe, "node(if_stmt||conditional_operator)&&child(cond,wrapped(node(paren_expr)&&!macro(const_wrapper_macros), macro(const_wrapper_macros)))"}
 -doc_end
 
--doc="Casts to log_arg_t in logging macros are safe and expected."
--config=MC3A2.R11.6,reports+={deliberate,"any_area(any_loc(any_exp(macro(name(__LOG_ARG_CAST)))))"}
-
 -doc_begin="The following function-like macros are not writable as inline functions."
 -config=MC3A2.D4.9,macros+={deliberate,"name(ARG_UNUSED)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(CONSTEXPR)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(compiler_barrier)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(likely)"}
 -config=MC3A2.D4.9,macros+={deliberate,"name(unlikely)"}
+-doc_end
+
+-doc_begin="The following function-like macros are used in constant expressions (static initializers, array sizes, static assertions) or in conditions that select an algorithm at compile time, where a function call is not possible or not guaranteed to be folded."
+-config=MC3A2.D4.9,macros+={deliberate,"name(BIT)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(CLAMP)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(DIV_ROUND_UP)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(FIELD_GET)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(IN_RANGE)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(IS_ALIGNED)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(IS_POWER_OF_TWO)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(K_KERNEL_STACK_LEN)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(K_PRIO_PREEMPT)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(K_TICKS)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(K_TIMEOUT_ABS_TICKS)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(SYS_BITMAP_SIZE)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_CBPRINTF_PACKAGE_FIRST_RO_STR_CNT_GET)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_DIV64_BIAS)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_DIV64_ILOG2)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_DIV64_LOG2)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_SLEEP_IS_SIMPLE)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_SLEEP_MAX_TICKS)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(Z_SLEEP_NO_OVERFLOW)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(sys_div64_u32_const)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(sys_mod64_u32_const)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(sys_sdiv64_u32_const)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(z_tmcvt_divisor)"}
+-config=MC3A2.D4.9,macros+={deliberate,"^k_(cyc|ms|ns|sec|ticks|us)_to_(cyc|ms|ns|sec|ticks|us)_(floor|near|ceil)(32|64)$"}
+-doc_end
+
+-doc_begin="K_MEM_PHYS_ADDR is also used in assembly files, K_MEM_VIRT_ADDR is its inverse and is kept in the same form."
+-config=MC3A2.D4.9,macros+={deliberate,"name(K_MEM_PHYS_ADDR)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(K_MEM_VIRT_ADDR)"}
+-doc_end
+
+-doc_begin="Vendor HAL headers declare functions with the following names: a function-like macro can coexist with such a declaration, a function definition cannot."
+-config=MC3A2.D4.9,macros+={deliberate,"name(irq_disable)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(irq_is_enabled)"}
+-doc_end
+
+-doc_begin="The expansion of the following function-like macros, or whether they are defined at all, depends on the configuration, the architecture or the toolchain."
+-config=MC3A2.D4.9,macros+={deliberate,"name(POPCOUNT)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(k_fifo_get)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(k_fifo_put)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(k_lifo_get)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(k_lifo_put)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(snprintk)"}
+-config=MC3A2.D4.9,macros+={deliberate,"name(z_current_thread_set)"}
 -doc_end
 
 -doc_begin="For the following function-like macros it should be decided whether substitution with equivalent static inline functions is wanted and feasible."
@@ -80,7 +124,7 @@
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_BOOT_VIRT_TO_PHYS)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_IRQ_TO_INTERRUPT_VECTOR)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_KERNEL_STACK_SIZE_ADJUST)"}
--config=MC3A2.D4.9,macros+={questionable,"name(Z_LOG_MSG2_ALIGNED_WLEN)"}
+-config=MC3A2.D4.9,macros+={questionable,"name(Z_LOG_MSG_ALIGNED_WLEN)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_MEM_PHYS_ADDR)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_MEM_VIRT_ADDR)"}
 -config=MC3A2.D4.9,macros+={questionable,"name(Z_STACK_PTR_ALIGN)"}

@@ -5,8 +5,9 @@ menuconfig ETH_NXP_IMX_NETC
 	bool "NXP IMX Ethernet and Network Controller (NETC) driver"
 	default y
 	depends on DT_HAS_NXP_IMX_NETC_PSI_ENABLED || DT_HAS_NXP_IMX_NETC_VSI_ENABLED
+	select ETH_PHY_DRIVER
 	select NOCACHE_MEMORY if ARCH_HAS_NOCACHE_MEMORY_SUPPORT
-	select NET_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
+	select NET_RX_CHECKSUM_OFFLOAD_SUPPORTED if NET_L2_ETHERNET
 	help
 	  Enable Ethernet and Network Controller (NETC) driver for NXP IMX SoCs.
 	  Supports both the Physical Station Interface (PSI) and the Virtual
@@ -32,11 +33,13 @@ config ETH_NXP_IMX_NETC_MSI_GIC
 	  Use GIC ITS controller as MSI module for NXP NETC
 
 if !ETH_NXP_IMX_NETC_MSI_GIC
+
 config ETH_NXP_IMX_MSGINTR
 	int "Message Interrupt module select"
 	default 1
 	help
 	  Message Interrupt module select.
+
 endif
 
 config ETH_NXP_IMX_RX_THREAD_PRIO

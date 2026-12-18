@@ -15,7 +15,7 @@
 #include <zephyr/bluetooth/sbc.h>
 #include "audio_buf.h"
 
-#if DT_HAS_ALIAS(i2s_codec_tx) && IS_ENABLED(CONFIG_I2S) && IS_ENABLED(CONFIG_AUDIO_CODEC)
+#if DT_HAS_ALIAS(i2s_tx0) && IS_ENABLED(CONFIG_I2S) && IS_ENABLED(CONFIG_AUDIO_CODEC)
 
 /* The whole PCM buffer (save the audio data after decoding) size */
 #define A2DP_SBC_DECODER_PCM_BUFFER_SIZE (A2DP_SBC_DATA_PLAY_SIZE_48K *\
@@ -149,9 +149,10 @@ void audio_process_sbc_buf(uint8_t sbc_hdr, uint8_t *data, size_t len, uint16_t 
 {
 	const void *in_data;
 	size_t samples_count;
-	size_t out_size;
+	uint32_t out_size;
 	size_t samples_lost;
 	uint8_t num_frames;
+	uint32_t in_size;
 	int err;
 
 	samples_lost = 0;
@@ -176,6 +177,7 @@ void audio_process_sbc_buf(uint8_t sbc_hdr, uint8_t *data, size_t len, uint16_t 
 
 	samples_count = 0;
 	in_data = (void *)data;
+	in_size = (uint32_t)len;
 	for (uint8_t i = 0; i < num_frames; ++i) {
 		if (audio_pcm_buffer_free_size() == 0) {
 			/* if no enough space, don't need decode. */
@@ -183,7 +185,7 @@ void audio_process_sbc_buf(uint8_t sbc_hdr, uint8_t *data, size_t len, uint16_t 
 		}
 
 		out_size = sizeof(pcm_frame_buffer);
-		err = sbc_decode(&decoder, &in_data, &len, pcm_frame_buffer, &out_size);
+		err = sbc_decode(&decoder, &in_data, &in_size, pcm_frame_buffer, &out_size);
 
 		if (err == 0) {
 			audio_add_pcm_data((uint8_t *)pcm_frame_buffer, out_size);

@@ -6,16 +6,43 @@ menuconfig WIFI_AIROC
 	bool "Infineon AIROC SoC Wi-Fi support"
 	depends on DT_HAS_INFINEON_AIROC_WIFI_ENABLED
 	default y
-	select THREAD_CUSTOM_DATA
 	select NET_L2_ETHERNET
 	select NET_L2_WIFI_MGMT
 	select GPIO
 	select WIFI_USE_NATIVE_NETWORKING
-	select USE_INFINEON_ABSTRACTION_RTOS
+	select WIFI_HAS_2_4_GHZ
+	select WIFI_HAS_5_GHZ if CYW4373 || CYW43012 || CYW43022 || CYW55500 || CYW55572
+	select WIFI_HAS_6_GHZ if CYW55500 || CYW55572
 	help
 	  Enable Infineon AIROC SoC Wi-Fi support.
 
 if WIFI_AIROC
+
+choice WIFI_AIROC_DRIVER
+	prompt "AIROC Wi-Fi driver"
+	default WIFI_AIROC_WHD
+
+config WIFI_AIROC_WHD
+	bool "Driver built on the Wi-Fi Host Driver library"
+	select THREAD_CUSTOM_DATA
+	select USE_INFINEON_ABSTRACTION_RTOS
+
+config WIFI_AIROC_NATIVE
+	bool "Native AIROC driver [EXPERIMENTAL]"
+	depends on CYW43439 || CYW55500
+	select EXPERIMENTAL
+	select EVENTS
+	help
+	  Use the driver that talks to the AIROC device directly instead of
+	  the one built on the Wi-Fi Host Driver library. It is a station
+	  with open, WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439,
+	  for CYW43439 and CYW55500 on SDIO or gSPI. Connect ignores the
+	  BSSID, channel, band, MFP setting and timeout of the request.
+
+endchoice
+
+rsource "whd/Kconfig"
+rsource "native/Kconfig"
 
 config AIROC_WIFI_BUS_SDIO
 	bool
@@ -37,39 +64,6 @@ config AIROC_WIFI_BUS_SPI
 config AIROC_WIFI6
 	bool
 
-config AIROC_WIFI_EVENT_TASK_STACK_SIZE
-	int "Event Task Stack Size"
-	default 4096
-
-config AIROC_WIFI_EVENT_TASK_PRIO
-	int "Event Task Priority"
-	default 4
-
-config AIROC_WLAN_MFG_FIRMWARE
-	bool "WLAN Manufacturing Firmware"
-	help
-	  Enable WLAN Manufacturing Firmware.
-
-config WHD_WIFI_COUNTRY
-	string "Wifi country option"
-	default "WHD_COUNTRY_UNITED_STATES" if CYW55572 || CYW55500
-	default "WHD_COUNTRY_AUSTRALIA"
-	help
-	  Sets the country, this will operate in for wifi initialization
-	  parameters. See the wifi-host-driver's whd_country_code_t for legal options.
-
-config WHD_DISABLE_SDIO_PULLUP_DURING_SPI_SLEEP
-	bool "Disable SDIO pullups during SPI sleep"
-	help
-	  Clears SDIO pullups when the SPI bus is configured for sleep.
-	  By default, this option is set to n, so SDIO pullups will be enabled.
-
-config IFX_WIFI_SOFTAP_SUPPORT
-	bool
-	default n
-	help
-	  Enable WiFi SoftAP support in the driver
-
 config AIROC_WIFI_CUSTOM
 	bool "Custom CYW43xx device/module"
 	help
@@ -84,60 +78,44 @@ choice  AIROC_PART
 config CYW4343W
 	bool "CYW4343W"
 	help
-	  Enable Infineon AIROC CYW4343W Wi-Fi connectivity,
-	  More information about CYW4343W device you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/cyw4343w/
+	  Enable Infineon AIROC CYW4343W Wi-Fi connectivity.
 
 config CYW4373
 	bool "CYW4373"
 	help
-	  Enable Infineon AIROC CYW4373 Wi-Fi connectivity,
-	  More information about CYW4373 device you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/cyw4373/
+	  Enable Infineon AIROC CYW4373 Wi-Fi connectivity.
 
 config CYW43012
 	bool "CYW43012"
 	help
-	  Enable Infineon AIROC CYW43012 Wi-Fi connectivity,
-	  More information about CYW43012 device you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/cyw43012/
+	  Enable Infineon AIROC CYW43012 Wi-Fi connectivity.
 
 config CYW43022
 	bool "CYW43022"
 	help
-	  Enable Infineon AIROC CYW43022 Wi-Fi connectivity,
-	  More information about CYW43022 device you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/wi-fi-5-802.11ac/cyw43022/
+	  Enable Infineon AIROC CYW43022 Wi-Fi connectivity.
 
 config CYW43438
 	bool "CYW43438"
 	help
-	  Enable Infineon AIROC CYW43438 Wi-Fi connectivity,
-	  More information about CYW43438 device you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/cyw43438/
+	  Enable Infineon AIROC CYW43438 Wi-Fi connectivity.
 
 config CYW43439
 	bool "CYW43439"
 	help
-	  Enable Infineon AIROC CYW43439 Wi-Fi connectivity,
-	  More information about CYW43439 device you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/cyw43439/
+	  Enable Infineon AIROC CYW43439 Wi-Fi connectivity.
 
 config CYW55500
 	bool "CYW55500"
 	select AIROC_WIFI6 if WIFI
 	help
-	  Enable Infineon AIROC CYW55500 Wi-Fi connectivity,
-	  More information about CYW55500 device you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/wi-fi-6-6e-802.11ax/cyw55511/
+	  Enable Infineon AIROC CYW55500 Wi-Fi connectivity.
 
 config CYW55572
 	bool "CYW55572"
 	select AIROC_WIFI6
 	help
-	  Enable Infineon AIROC CYW55572 Wi-Fi connectivity,
-	  More information about CYW55572 device you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/wi-fi-6-6e-802.11ax/cyw55572/
+	  Enable Infineon AIROC CYW55572 Wi-Fi connectivity.
 
 endchoice
 
@@ -152,9 +130,6 @@ config CYW43012_MURATA_1LV
 	  which supports Wi-Fi® 802.11a/b/g/n + Bluetooth® 5.0 BR/EDR/LE
 	  up to 72.2Mbps PHY data rate on Wi-fi® and 3Mbps PHY data rate
 	  on Bluetooth®. 2Mbps LE PHY is also supported.
-
-	  Detailed information about Murata Type 1LV module you can find on
-	  https://www.murata.com/en-us/products/connectivitymodule/wi-fi-bluetooth/overview/lineup/type1lv
 endchoice
 
 choice CYW43022_MODULE
@@ -165,9 +140,6 @@ config CYW43022CUB
 	bool "CYW43022CUB"
 	help
 	  Infineon CYW43022CUB M2 module
-
-	  Detailed information about CYW43022CUB module you can find on
-	  https://www.infineon.com/cms/en/product/wireless-connectivity/airoc-wi-fi-plus-bluetooth-combos/wi-fi-5-802.11ac/cyw43022/
 endchoice
 
 choice CYW4343W_MODULE
@@ -181,40 +153,27 @@ config CYW4343W_MURATA_1DX
 	  which supports Wi-Fi® 802.11b/g/n + Bluetooth® 5.1 BR/EDR/LE
 	  up to 65Mbps PHY data rate on Wi-fi® and 3Mbps PHY data rate
 	  on Bluetooth®.
-
-	  Detailed information about Type 1DX module you can find on
-	  https://www.murata.com/en-us/products/connectivitymodule/wi-fi-bluetooth/overview/lineup/type1dx
 endchoice
 
 choice CYW4373_MODULE
 	prompt "Select CYW4373 module"
 	depends on CYW4373 && !AIROC_WIFI_CUSTOM
 
-
 config CYW4373_MURATA_2AE
 	bool "CYW4373_MURATA_2AE"
 	help
 	  Murata Type 2AE modules based on Infineon CYW4373 combo chipset
-
-	  Detailed information about Murata Type 2AE module you can find on
-	  https://www.murata.com/en-us/products/connectivitymodule/wi-fi-bluetooth/overview/lineup/type2ae
 
 config CYW4373_MURATA_2BC
 	bool "CYW4373_MURATA_2BC"
 	help
 	  Murata Type 2BC modules based on Infineon CYW4373 combo chipset
 
-	  Detailed information about Murata Type 2BC module you can find on
-	  https://www.murata.com/en-us/products/connectivitymodule/wi-fi-bluetooth/overview/lineup/type2bc
-
 config CYW4373_STERLING_LWB5PLUS
 	bool "STERLING-LWB5plus"
 	help
 	  Ezurio Sterling LWB5+ 802.11ac / Bluetooth 5.0 M.2 Carrier Board
 	  (E-Type Key w/ SDIO/UART)
-
-	  Detailed information about Sterling LWB5+ module you can find on
-	  https://www.ezurio.com/wireless-modules/wifi-modules-bluetooth/sterling-lwb5-plus-wifi-5-bluetooth-5-module
 endchoice
 
 choice CYW43439_MODULE
@@ -229,15 +188,10 @@ config CYW43439_MURATA_1YN
 	  up to 65Mbps PHY data rate on Wi-fi® and 3Mbps PHY data rate on
 	  Bluetooth®.
 
-	  Detailed information about Murata Type 1YN module you can find on
-	  https://www.murata.com/en-us/products/connectivitymodule/wi-fi-bluetooth/overview/lineup/type1yn
-
 config CYW43439_STERLING_LWBPLUS
 	bool "STERLING-LWBplus"
 	help
 	  Ezurio Sterling-LWB+ WiFi 4 with Bluetooth 5.2 module
-	  Detailed information about this module you can find on
-	  https://www.ezurio.com/wireless-modules/wifi-modules-bluetooth/sterling-lwb-wifi-4-and-bluetooth-52-modules
 
 endchoice
 

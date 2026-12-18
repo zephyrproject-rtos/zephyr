@@ -98,6 +98,8 @@ static void i2c_take_sema(uint32_t IsWrite)
 #if defined(CONFIG_I2C_AMEBA_INTERRUPT)
 static void i2c_ameba_isr(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ameba_data *data = dev->data;
 
 	uint32_t intr_status = I2C_GetINT(data->i2c_intctrl.I2Cx);
@@ -113,7 +115,7 @@ static void i2c_ameba_isr(const struct device *dev)
 
 #ifdef CONFIG_I2C_ASYNC_API
 static void i2c_ameba_dma_tx_cb(const struct device *dma_dev, void *user_data, uint32_t channel,
-			 int status)
+				int status)
 {
 	struct device *dev = user_data;
 	struct i2c_ameba_data *data = dev->data;
@@ -140,7 +142,7 @@ static void i2c_ameba_dma_tx_cb(const struct device *dma_dev, void *user_data, u
 }
 
 static void i2c_ameba_dma_rx_cb(const struct device *dma_dev, void *user_data, uint32_t channel,
-			 int status)
+				int status)
 {
 	struct device *dev = user_data;
 	struct i2c_ameba_data *data = dev->data;
@@ -216,8 +218,7 @@ static int i2c_tx_dma_config(const struct device *dev, uint8_t *pdata, uint32_t 
 	i2c_dma->buffer = pdata;
 	i2c_dma->buffer_length = length;
 
-	dma_config(i2c_dma->dma_dev, i2c_dma->dma_channel, &(i2c_dma->dma_cfg));
-	return 0;
+	return dma_config(i2c_dma->dma_dev, i2c_dma->dma_channel, &(i2c_dma->dma_cfg));
 }
 
 static int i2c_rx_dma_config(const struct device *dev, uint8_t *pdata, uint32_t length)
@@ -353,6 +354,8 @@ static int i2c_receive_dma_target(const struct device *dev, uint8_t *pdata, uint
 
 static int i2c_ameba_configure(const struct device *dev, uint32_t dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	I2C_InitTypeDef I2C_InitStruct;
 
 	struct i2c_ameba_data *data = dev->data;
@@ -408,6 +411,8 @@ error:
 
 static int i2c_ameba_get_config(const struct device *dev, uint32_t *dev_config)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ameba_data *data = dev->data;
 
 	if (!data->dev_config) {
@@ -458,9 +463,11 @@ static int i2c_ameba_validate_msgs(struct i2c_msg *msgs, uint8_t num_msgs)
 	return 0;
 }
 
-static int i2c_ameba_transfer(const struct device *dev, struct i2c_msg *msgs,
-			      uint8_t num_msgs, uint16_t addr)
+static int i2c_ameba_transfer(const struct device *dev, struct i2c_msg *msgs, uint8_t num_msgs,
+			      uint16_t addr)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	struct i2c_ameba_data *data = dev->data;
 	const struct i2c_ameba_config *config = dev->config;
 	I2C_TypeDef *i2c = config->I2Cx;
@@ -511,8 +518,12 @@ static int i2c_ameba_transfer(const struct device *dev, struct i2c_msg *msgs,
 		I2C_Cmd(i2c, ENABLE);
 		if (data->controller_mode == 1) {
 			if ((data->current->flags & I2C_MSG_RW_MASK) == I2C_MSG_WRITE) {
-				i2c_send_dma_controller(dev, data->current->buf,
-							data->current->len);
+				err = i2c_send_dma_controller(dev, data->current->buf,
+							      data->current->len);
+				if (err < 0) {
+					I2C_Cmd(i2c, DISABLE);
+					return err;
+				}
 				while (data->flag_dma_done == 0) {
 				}
 			} else {
@@ -523,7 +534,12 @@ static int i2c_ameba_transfer(const struct device *dev, struct i2c_msg *msgs,
 			}
 		} else {
 			if ((data->current->flags & I2C_MSG_RW_MASK) == I2C_MSG_WRITE) {
-				i2c_send_dma_target(dev, data->current->buf, data->current->len);
+				err = i2c_send_dma_target(dev, data->current->buf,
+							  data->current->len);
+				if (err < 0) {
+					I2C_Cmd(i2c, DISABLE);
+					return err;
+				}
 				while (data->flag_dma_done == 0) {
 				}
 			} else {
@@ -563,6 +579,8 @@ static DEVICE_API(i2c, i2c_ameba_driver_api) = {
 
 static int i2c_ameba_init(const struct device *dev)
 {
+	DEVICE_DT_INST_ASSUME_ANY(dev);
+
 	const struct i2c_ameba_config *config = dev->config;
 
 	uint32_t bitrate_cfg;
