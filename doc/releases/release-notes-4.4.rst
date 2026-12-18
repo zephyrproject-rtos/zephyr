@@ -7002,6 +7002,7 @@ The following issues are addressed by this release:
 * :github:`123096` - Bluetooth: Classic: L2CAP: buffer freed while a recv() returning -EINPROGRESS still owns it
 * :github:`123097` - Bluetooth: Controller: ISO Rx buffers leak on each BIG sync terminate
 * :github:`123180` - Bluetooth: Controller: ticker start lost when ticker job is preempted by a ticker user
+* :github:`123244` - i2s: LPCXpresso55S69 i2s_api test stops after invalid-state diagnostic
 * :github:`123345` - kernel: stack: k_stack_push() writes past the buffer when runtime error checks are disabled
 * :github:`123346` - net: ethernet: bridge: frame is leaked when no other bridge port is up
 * :github:`123347` - canbus: isotp: short consecutive frame writes past the receive buffers
@@ -7037,6 +7038,7 @@ The following issues are addressed by this release:
 * :github:`124641` - smbus: block read/pcall receive count is used in place in caller memory
 * :github:`124660` - Bluetooth: AICS: client read callbacks dereference empty or short values
 * :github:`124661` - Bluetooth: VOCS: client leaks the connection on disconnect and stays busy after a failed subscription
+* :github:`124686` - Bluetooth: Controller: chains: ASSERTION FAIL [lll_aux] in ull_scan_aux_setup() sync path
 * :github:`124857` - ci: macOS 14 github runners are retiring
 * :github:`124868` - net: http: server: Fallback resource returned for a request of another type
 * :github:`124877` - net: http: server: Fragment in the request URL is treated as part of the path
@@ -7049,6 +7051,8 @@ The following issues are addressed by this release:
 * :github:`125489` - xtensa: userspace: interrupt during window spill in xtensa_userspace_enter() corrupts the stack
 * :github:`125498` - drivers: modem: hl78xx: close() leaks the socket slot of an unconnected stream socket, and failure paths free a slot the application still holds
 * :github:`125499` - drivers: spi: lpspi: bus lock released from the ISR lets the next caller take a pending completion and return before its transfer ends
+* :github:`125568` - Bluetooth: Audio: VCS and AICS accept a 2-octet Set Absolute Volume / Set Gain Setting
+* :github:`125569` - Bluetooth: TBS: Client: rediscovery zeroes subscriptions that are still on the GATT subscription list
 * :github:`125777` - mgmt: hawkbit: response buffer size is updated before realloc, so a failed realloc leads to writes past the buffer
 * :github:`125815` - net: sockets: recvmsg() with MSG_WAITALL overwrites earlier data in an iovec
 * :github:`125874` - mgmt: mcumgr: smp_client: smp_client_send_cmd() reads the SMP header before checking the buffer length
@@ -7056,6 +7060,7 @@ The following issues are addressed by this release:
 * :github:`126181` - net: sockets: TLS and websocket poll offload wrappers do not bound nfds
 * :github:`126182` - drivers: i2s: silabs_siwx91x: zero-sized block writes before the DMA descriptor array
 * :github:`126308` - drivers: serial: uart_renesas_ra8_sci_b: ERI never clears without a callback, CPU locks up in an interrupt storm (ek_ra8m1)
+* :github:`126678` - Bluetooth: Audio: avoid direct sys/errno.h includes
 * :github:`126679` - net: sockets: tls: close() or SHUT_RD while another thread is blocked in recv()
 * :github:`126755` - Bluetooth: HCI: RX buffer length checks in the stm32wba, spi_st, da1469x, sf32lb and ameba drivers
 * :github:`126770` - drivers: mbox: ra: events received while channel disabled are dropped
@@ -7069,6 +7074,8 @@ The following issues are addressed by this release:
 * :github:`127741` - net: sockets: recvfrom(), recvmsg() and getsockopt() do not honour the caller's buffer lengths
 * :github:`127743` - drivers: flash: soc_flash_lpc: read and write do not check the offset and length
 * :github:`127744` - net: conn: closing a socket while multicast, raw or packet traffic is delivered to it deadlocks the RX thread
+* :github:`127749` - Bluetooth: L2CAP: NULL dereference of the SDU buffer when an LE credits update cannot be allocated
+* :github:`127752` - logging: backend: ble: output after a disconnect passes a NULL connection to bt_gatt_get_mtu()
 * :github:`127756` - modbus: serial: ASCII mode writes past uart_buf for responses longer than about 123 bytes
 * :github:`127900` - Bluetooth: Host: a kept disconnected connection object still points at reused key slots
 * :github:`127901` - modbus: server: read responses overflow tx_adu.data when CONFIG_MODBUS_BUFFER_SIZE is below 255
@@ -7084,12 +7091,28 @@ The following issues are addressed by this release:
 * :github:`128034` - net: gptp: Pdelay requester passes a NULL packet to the response handlers
 * :github:`128037` - drivers: spi: nxp_lpspi: transfer with word size 0 divides by zero instead of returning -EINVAL
 * :github:`128209` - drivers: i2s: stream keeps using a memory slab after user mode frees it
+* :github:`128370` - net: mgmt: lock-order inversion between direct event callbacks and interface operations
 * :github:`128549` - drivers: ethernet: lan9250: TX and RX paths do not bound the frame length
 * :github:`128551` - Bluetooth: OTS: one client's disconnection or selection breaks another client's object transfer
 * :github:`128568` - net: sockets: can: recvfrom() overruns short buffers and frees packets left queued by MSG_PEEK
+* :github:`128572` - Bluetooth: Host: ECRED channel and EATT bearer connect race with disconnection
+* :github:`128670` - net: core: Non-IP Ethernet frames can be processed as IP
 * :github:`128775` - Bluetooth: SMP: any encryption of the link during pairing ends phase 2
 * :github:`128877` - drivers: adc: hppass_sar: sequence buffer size check ignores extra samplings
+* :github:`128878` - Bluetooth: L2CAP: first K-frame of an SDU is appended to a dropped SDU buffer
+* :github:`128879` - drivers: ethernet: virtio: TX buffer is overwritten while the device still reads the previous frame
+* :github:`128880` - drivers: adc: infineon_autanalog_sar: buffer size check ignores extra samplings
 * :github:`128884` - net: sockets: zsock_fcntl_impl() verifier passes any cmd through to the socket ioctl method
+* :github:`128885` - net: dsa: dsa_xmit() passes a NULL packet from the tag protocol to the conduit driver
+* :github:`129032` - drivers: i3c: i3cm_it51xxx: direct CCC after a failed multi-target CCC uses a stale target index
+* :github:`129033` - drivers: adc: ad7124: channel_setup() writes past channel_setup_cfg[] for channel_id >= 16
+* :github:`129120` - drivers: can: stm32: bxcan: bxCAN RQCP clearing clears all completions
+* :github:`129235` - xtensa: mpu: new user thread on a reused thread object edits a stale mpu_map
+* :github:`129236` - net: mgmt: synchronous waiters get event info through a pointer into reused worker memory
+* :github:`129336` - usb: device_next: dfu: download to a block other than 0 uses an uninitialized flash image context
+* :github:`129339` - net: ipv6: Router Advertisement with a zero or short prefix Valid Lifetime removes the SLAAC addresses
+* :github:`129351` - net: lib: midi2: Invitation with User Authentication can be accepted for an unknown user
+* :github:`129599` - Bluetooth: Audio: Off-by-one issue in bt_audio_data_parse
 
 Mbed TLS / TF-PSA-Crypto
 ************************
