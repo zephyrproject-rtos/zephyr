@@ -330,6 +330,27 @@ void z_shell_print_cmd(const struct shell *sh);
  */
 void z_shell_print_prompt_and_cmd(const struct shell *sh);
 
+/**
+ * @brief Clear the input line before printing output that does not come from a command.
+ *
+ * With shell_readline() active, the cursor goes back to the start of its prompt;
+ * otherwise the prompt and the command line are erased. Nothing is cleared inside
+ * a command handler or in bypass mode. Call with the shell locked, print, then call
+ * z_shell_input_line_redraw() with the same @p readline_active.
+ *
+ * @param sh Shell instance.
+ * @param readline_active True if shell_readline() is waiting for input.
+ */
+void z_shell_input_line_clear(const struct shell *sh, bool readline_active);
+
+/**
+ * @brief Redraw the input line cleared by z_shell_input_line_clear().
+ *
+ * @param sh Shell instance.
+ * @param readline_active Same value as passed to z_shell_input_line_clear().
+ */
+void z_shell_input_line_redraw(const struct shell *sh, bool readline_active);
+
 /* Function sends data stream to the shell instance. Each time before the
  * shell_write function is called, it must be ensured that IO buffer of fprintf
  * is flushed to avoid synchronization issues.
