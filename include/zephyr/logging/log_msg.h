@@ -269,9 +269,26 @@ enum z_log_msg_mode {
 	 CBPRINTF_PACKAGE_ADD_STRING_IDXS : 0))
 
 #ifdef CONFIG_LOG_USE_VLA
+/*
+ * GCC maps TOOLCHAIN_WARNING_VLA_CXX_EXTENSION to -Wvla as well, so only
+ * suppress it in C++ translation units; C builds must keep diagnosing VLAs
+ * (for example under CONFIG_CODING_GUIDELINE_CHECK).
+ */
+#ifdef __cplusplus
+#define Z_LOG_MSG_VLA_WARNING_DISABLE \
+	TOOLCHAIN_DISABLE_WARNING(TOOLCHAIN_WARNING_VLA_CXX_EXTENSION)
+#define Z_LOG_MSG_VLA_WARNING_ENABLE \
+	TOOLCHAIN_ENABLE_WARNING(TOOLCHAIN_WARNING_VLA_CXX_EXTENSION)
+#else
+#define Z_LOG_MSG_VLA_WARNING_DISABLE
+#define Z_LOG_MSG_VLA_WARNING_ENABLE
+#endif
+
 #define Z_LOG_MSG_ON_STACK_ALLOC(ptr, len) \
+	Z_LOG_MSG_VLA_WARNING_DISABLE \
 	long long _ll_buf[DIV_ROUND_UP(len, sizeof(long long))]; \
 	long double _ld_buf[DIV_ROUND_UP(len, sizeof(long double))]; \
+	Z_LOG_MSG_VLA_WARNING_ENABLE \
 	(ptr) = (sizeof(long double) == Z_LOG_MSG_ALIGNMENT) ? \
 			(struct log_msg *)_ld_buf : (struct log_msg *)_ll_buf; \
 	if (IS_ENABLED(CONFIG_LOG_TEST_CLEAR_MESSAGE_SPACE)) { \
