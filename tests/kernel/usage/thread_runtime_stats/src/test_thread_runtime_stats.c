@@ -375,6 +375,10 @@ ZTEST(usage_api, test_sys_stats_enable_disable)
 	 * This should not impact thread runtime stats gathering.
 	 */
 
+#ifdef CONFIG_SCHED_THREAD_USAGE_ANALYSIS
+	uint32_t cpu_windows_before_enabling = _current_cpu->usage->num_windows;
+#endif
+
 	k_sys_runtime_stats_enable();
 
 	busy_loop(2);
@@ -434,15 +438,14 @@ ZTEST(usage_api, test_sys_stats_enable_disable)
 	/*
 	 * As enabling reset [current_cycles], it is not easy to predict
 	 * what its value should be. For now, settle for ensuring that it
-	 * is different and not zero.
+	 * is different and not zero. Enabling also starts one new CPU window.
 	 */
 
 	zassert_true(sys_stats2.current_cycles != sys_stats3.current_cycles,
 		     NULL);
 	zassert_true(sys_stats2.current_cycles != 0);
 	zassert_true(sys_stats2.peak_cycles == sys_stats3.peak_cycles);
-	zassert_true(sys_stats2.average_cycles > sys_stats3.average_cycles,
-		     NULL);
+	zassert_equal(_current_cpu->usage->num_windows, cpu_windows_before_enabling + 1);
 #endif
 
 #ifdef CONFIG_SCHED_THREAD_USAGE_ALL
