@@ -36,6 +36,15 @@ config TARGET_BROADCAST_NAME
 	  Name of target broadcast device. If not empty string, sink device
 	  will only listen to the specified broadcast source. Not case sensitive.
 
+config SAMPLE_TARGET_BROADCAST_CODE
+	string "Broadcast code of the target broadcast"
+	default ""
+	help
+	  Broadcast code used to decrypt an encrypted broadcast when no
+	  Broadcast Assistant is connected, at most 16 characters. When empty,
+	  or when a Broadcast Assistant is connected, the sample waits for the
+	  code from the Broadcast Assistant.
+
 config MAX_CODEC_FRAMES_PER_SDU
 	int "The maximum number of codec frame per SDU supported"
 	default 1
@@ -50,7 +59,7 @@ config ENABLE_LC3
 	default y
 	depends on CPU_HAS_FPU && \
 		(ARCH_POSIX || SOC_COMPATIBLE_NRF52X || SOC_COMPATIBLE_NRF5340_CPUAPP || \
-			SOC_MIMXRT1062 || SOC_SF32LB525UC6)
+			SOC_MIMXRT1062 || SOC_SF32LB525UC6 || SOC_SERIES_ESP32S31)
 	select LIBLC3
 	select FPU
 
