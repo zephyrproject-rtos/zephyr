@@ -23,3 +23,12 @@ properties:
     type: int
     description: |
       Specifies the Data Link Layer clock limit on this device: DLL clock frequency < dll-max-freq.
+
+  renesas,afl-max-rules:
+    type: int
+    default: 16
+    min: 16
+    max: 128
+    description: |
+      Maximum number of acceptance filter list (AFL) rules supported per CANFD
+      module instance.

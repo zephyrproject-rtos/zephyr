@@ -139,6 +139,10 @@ LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 #define CAN_RENESAS_RA_CHANNEL_IDX(channel) (channel)
 #endif
 
+/* Per-channel AFL rule count from r_canfd_cfg.h */
+#define CAN_RENESAS_RA_AFL_RULE_NUM(channel)                                                       \
+	(((channel) == 0) ? CANFD_CFG_AFL_CH0_RULE_NUM : CANFD_CFG_AFL_CH1_RULE_NUM)
+
 /* Default Dataphase bitrate configuration in case classic mode is enabled */
 static const can_bit_timing_cfg_t classic_can_data_timing_default = {
 	.baud_rate_prescaler = 1,
@@ -1149,6 +1153,10 @@ static DEVICE_API(can, can_renesas_ra_driver_api) = {
 };
 
 #define CAN_RENESAS_RA_GLOBAL_DEFINE(id)                                                           \
+	BUILD_ASSERT(BSP_FEATURE_CANFD_LITE ||                                                     \
+			     (CANFD_CFG_AFL_CH0_RULE_NUM + CANFD_CFG_AFL_CH1_RULE_NUM <=           \
+			      DT_PROP(id, renesas_afl_max_rules)),                                 \
+		     "Total rx-max-filters exceeds renesas,afl-max-rules");                        \
 	static void can_renesas_ra_global_irq_configure##id(void)                                  \
 	{                                                                                          \
 		R_ICU->IELSR_b[VECTOR_NUMBER_CAN_GLERR].IELS = BSP_PRV_IELS_ENUM(EVENT_CAN_GLERR); \
@@ -1205,6 +1213,12 @@ DT_FOREACH_STATUS_OKAY(renesas_ra_canfd_global, CAN_RENESAS_RA_GLOBAL_DEFINE)
 #define EVENT_CAN_CHERR(channel)  BSP_PRV_IELS_ENUM(CONCAT(EVENT_CAN, channel, _CHERR))
 
 #define CAN_RENESAS_RA_INIT(index)                                                                 \
+	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) ==                                        \
+			     CAN_RENESAS_RA_AFL_RULE_NUM(DT_INST_PROP(index, channel)),            \
+		     "rx-max-filters must be set on a node labeled canfd<channel>");               \
+	BUILD_ASSERT(DT_INST_PROP(index, rx_max_filters) <=                                        \
+			     DT_PROP(DT_INST_PARENT(index), renesas_afl_max_rules),                \
+		     "rx-max-filters exceeds renesas,afl-max-rules");                              \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
 	static canfd_afl_entry_t canfd_afl##index[DT_INST_PROP(index, rx_max_filters)];            \
 	struct can_renesas_ra_filter                                                               \
