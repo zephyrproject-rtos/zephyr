@@ -554,107 +554,18 @@ static int parse_descriptors(struct cdc_ecm_host_data *const host_data, const ui
 	return 0;
 }
 
-static int parse_mac_address_string(const struct net_buf *const desc_buf,
-				    struct net_eth_addr *const eth_mac)
-{
-	char mac_str[CDC_ECM_MAC_ADDR_CHARS + 1];
-	size_t mac_len;
-	int ret;
-
-	ret = usbh_desc_str_to_ascii(desc_buf, mac_str, ARRAY_SIZE(mac_str));
-	if (ret != 0) {
-		LOG_DBG("Failed to convert MAC address to ASCII encoded string");
-		return ret;
-	}
-
-	mac_len = strlen(mac_str);
-	if (mac_len != CDC_ECM_MAC_ADDR_CHARS) {
-		LOG_DBG("Invalid MAC address string length (%zu)", mac_len);
-		return -EINVAL;
-	}
-
-	if (hex2bin(mac_str, mac_len, eth_mac->addr, NET_ETH_ADDR_LEN) != NET_ETH_ADDR_LEN) {
-		LOG_DBG("Failed to parse MAC address string (%s)", mac_str);
-		return -EINVAL;
-	}
-
-	if (!net_eth_is_addr_valid(eth_mac)) {
-		LOG_DBG("Invalid MAC address (%s)", mac_str);
-		return -EINVAL;
-	}
-
-	LOG_DBG("Parse MAC address success");
-	return 0;
-}
-
-static int get_valid_mac_address(const struct cdc_ecm_host_data *const host_data,
-				 const uint16_t lang_id, struct net_eth_addr *const eth_mac)
-{
-	struct net_buf *buf;
-	int ret;
-
-	buf = net_buf_alloc_len(host_data->ctrl_pool, CDC_ECM_MAC_STRING_DESC_REQ_BUF_SIZE,
-				K_NO_WAIT);
-	if (buf == NULL) {
-		return -ENOMEM;
-	}
-
-	ret = usbh_req_desc_str(host_data->udev, host_data->desc.comm.cdc_ecm->iMACAddress, lang_id,
-				buf);
-	if (ret == 0) {
-		ret = parse_mac_address_string(buf, eth_mac);
-	}
-
-	net_buf_unref(buf);
-
-	return ret;
-}
-
-static int get_supported_lang_ids(const struct cdc_ecm_host_data *const host_data,
-				  uint16_t *const lang_ids, const uint8_t lang_ids_len)
-{
-	struct net_buf *buf;
-	int ret;
-
-	buf = net_buf_alloc_len(host_data->ctrl_pool, CDC_ECM_LANGID_STRING_DESC_REQ_BUF_SIZE,
-				K_NO_WAIT);
-	if (buf == NULL) {
-		return -ENOMEM;
-	}
-
-	ret = usbh_req_desc_str(host_data->udev, 0, 0, buf);
-	if (ret == 0) {
-		ret = usbh_desc_get_lang_ids(buf, lang_ids, lang_ids_len);
-	}
-
-	net_buf_unref(buf);
-
-	return ret;
-}
-
 static int get_mac_address(const struct cdc_ecm_host_data *const host_data,
 			   struct net_eth_addr *const eth_mac)
 {
-	uint16_t lang_ids[CDC_ECM_MAX_SUPPORTED_LANGID_COUNT];
-	int count;
-	int ret;
+	ARG_UNUSED(host_data);
 
-	count = get_supported_lang_ids(host_data, lang_ids, ARRAY_SIZE(lang_ids));
-	if (count < 0) {
-		LOG_ERR("Failed to get the supported LANGIDs: %d", count);
-		return count;
-	}
+	/* A random locally administered unicast address, as the string
+	 * descriptor requests are not available.
+	 */
+	sys_rand_get(eth_mac->addr, NET_ETH_ADDR_LEN);
+	eth_mac->addr[0] = (eth_mac->addr[0] & 0xFE) | 0x02;
 
-	ret = -ENOENT;
-	for (int i = 0; i < count; i++) {
-		ret = get_valid_mac_address(host_data, lang_ids[i], eth_mac);
-		if (ret == 0) {
-			return 0;
-		}
-	}
-
-	LOG_ERR("Not found available MAC address");
-	return ret;
+	return 0;
 }
 
 static int set_packet_filter(struct cdc_ecm_host_data *const host_data, const uint16_t bitmap,
