@@ -91,6 +91,13 @@ int lpspi_wait_tx_fifo_empty(const struct device *dev)
 	return 0;
 }
 
+static void lpspi_reset_hw(LPSPI_Type *base)
+{
+	base->CR |= LPSPI_CR_RST_MASK;
+	base->CR |= LPSPI_CR_RRF_MASK | LPSPI_CR_RTF_MASK;
+	base->CR = 0;
+}
+
 int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
 	struct lpspi_data *data = dev->data;
@@ -306,9 +313,14 @@ int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg)
 	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 	uint32_t word_size = SPI_WORD_SIZE_GET(spi_cfg->operation);
 	uint32_t clock_freq = 0;
+	uint32_t ccr = 0;
+	uint32_t tcr;
 	uint8_t prescaler = 0;
 	int ret = 0;
 
+#ifdef CONFIG_PM_DEVICE
+	already_configured = already_configured && data->pm.configured;
+#endif
 	/* fast path to avoid reconfigure */
 	/* TODO: Investigate alternative workaround for Erratum ERR050456 to avoid
 	 * module reset before each transfer and reduce latency.
@@ -332,9 +344,7 @@ int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg)
 	base->IER = 0;
 
 	/* this is workaround for ERR050456 */
-	base->CR |= LPSPI_CR_RST_MASK;
-	base->CR |= LPSPI_CR_RRF_MASK | LPSPI_CR_RTF_MASK;
-	base->CR = 0;
+	lpspi_reset_hw(base);
 
 	/* Setting the baud rate requires module to be disabled. */
 	lpspi_enable(base, false);
@@ -348,7 +358,6 @@ int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg)
 	if (SPI_OP_MODE_GET(spi_cfg->operation) == SPI_OP_MODE_CONTROLLER) {
 		uint32_t desired_sck_freq =
 			MIN(spi_cfg->frequency, CONFIG_SPI_NXP_LPSPI_MAX_SCK_FREQUENCY);
-		uint32_t ccr = 0;
 
 		if (spi_cfg->frequency > CONFIG_SPI_NXP_LPSPI_MAX_SCK_FREQUENCY) {
 			LOG_WRN("Requested frequency %d is higher than maximum %d, capping to max",
@@ -367,13 +376,24 @@ int lpspi_configure(const struct device *dev, const struct spi_config *spi_cfg)
 
 	lpspi_enable(base, true);
 
-	base->TCR = LPSPI_TCR_CPOL(!!(spi_cfg->operation & SPI_MODE_CPOL)) |
-		    LPSPI_TCR_CPHA(!!(spi_cfg->operation & SPI_MODE_CPHA)) |
-		    LPSPI_TCR_LSBF(!!(spi_cfg->operation & SPI_TRANSFER_LSB)) |
-		    LPSPI_TCR_FRAMESZ(word_size - 1) |
-		    LPSPI_TCR_PRESCALE(prescaler) | LPSPI_TCR_PCS(spi_cfg->peripheral);
+	tcr = LPSPI_TCR_CPOL(!!(spi_cfg->operation & SPI_MODE_CPOL)) |
+	      LPSPI_TCR_CPHA(!!(spi_cfg->operation & SPI_MODE_CPHA)) |
+	      LPSPI_TCR_LSBF(!!(spi_cfg->operation & SPI_TRANSFER_LSB)) |
+	      LPSPI_TCR_FRAMESZ(word_size - 1) |
+	      LPSPI_TCR_PRESCALE(prescaler) | LPSPI_TCR_PCS(spi_cfg->peripheral);
+	base->TCR = tcr;
 
-	return lpspi_wait_tx_fifo_empty(dev);
+	ret = lpspi_wait_tx_fifo_empty(dev);
+#ifdef CONFIG_PM_DEVICE
+	if (ret == 0) {
+		data->pm.ccr = ccr;
+		data->pm.tcr = tcr;
+		data->pm.configured = true;
+	} else {
+		data->pm.configured = false;
+	}
+#endif
+	return ret;
 }
 
 static int lpspi_module_system_init(const struct device *dev)
