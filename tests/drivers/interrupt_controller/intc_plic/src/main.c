@@ -6,6 +6,9 @@
 
 #include <stdint.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/drivers/interrupt_controller/riscv_plic.h>
+#include <zephyr/irq.h>
+#include <zephyr/sw_isr_table.h>
 #include <zephyr/ztest.h>
 
 uint32_t local_irq_to_reg_index(uint32_t local_irq);
@@ -61,3 +64,83 @@ ZTEST(intc_plic, test_hart_context_mapping)
 		zassert_equal(plic_hart_contexts_0[i - first].context, context);
 	}
 }
+
+/*
+ * An interrupt is enabled only on a CPU that has a context on the PLIC. In S-mode with
+ * `alt_mapping.overlay`, Zephyr boots on hart 0, which has no supervisor context.
+ */
+ZTEST(intc_plic, test_irq_enable)
+{
+	const unsigned int irq = DT_IRQN(DT_NODELABEL(uart0));
+	const bool has_context = !(IS_ENABLED(CONFIG_RISCV_S_MODE) &&
+				   IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING));
+
+	/* With more CPUs, the result also depends on the affinity */
+	if (arch_num_cpus() > 1U) {
+		ztest_test_skip();
+	}
+
+	irq_enable(irq);
+	zassert_equal(irq_is_enabled(irq) != 0, has_context);
+
+	irq_disable(irq);
+	zassert_false(irq_is_enabled(irq));
+}
+
+/*
+ * When the interrupt line of the PLIC is shared, its handler can run on a CPU that has no context.
+ * Without a check, it accesses the claim register of a context that does not exist, and faults.
+ */
+ZTEST(intc_plic, test_handler_without_context)
+{
+	const struct _isr_table_entry *plic_isr = &_sw_isr_table[RISCV_IRQ_SEXT];
+	unsigned int key;
+
+	if (!IS_ENABLED(CONFIG_RISCV_S_MODE) || !IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
+		ztest_test_skip();
+	}
+
+	/* With more CPUs, the test can run on one that has a context */
+	if (arch_num_cpus() > 1U) {
+		ztest_test_skip();
+	}
+
+	key = arch_irq_lock();
+	plic_isr->isr(plic_isr->arg);
+	riscv_plic_irq_complete(DT_IRQN(DT_NODELABEL(uart0)));
+	arch_irq_unlock(key);
+}
+
+#ifdef CONFIG_PLIC_IRQ_AFFINITY
+/*
+ * An affinity that only has CPUs without a context is rejected, and changes nothing. In S-mode with
+ * `alt_mapping.overlay`, CPU 0 has no context and CPU 1 has one.
+ */
+ZTEST(intc_plic, test_irq_affinity_without_context)
+{
+	const unsigned int irq = DT_IRQN(DT_NODELABEL(uart0));
+
+	if (!IS_ENABLED(CONFIG_RISCV_S_MODE) || !IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
+		ztest_test_skip();
+	}
+
+	zassert_ok(riscv_plic_irq_set_affinity(irq, BIT(1)));
+	irq_enable(irq);
+	zassert_true(irq_is_enabled(irq));
+
+	zassert_equal(riscv_plic_irq_set_affinity(irq, BIT(0)), -EINVAL);
+	zassert_true(irq_is_enabled(irq), "disabled by a rejected affinity");
+
+	/* irq_enable() uses the stored affinity */
+	irq_disable(irq);
+	zassert_false(irq_is_enabled(irq));
+	irq_enable(irq);
+	zassert_true(irq_is_enabled(irq), "rejected affinity stored");
+
+	/* One CPU with a context is enough */
+	zassert_ok(riscv_plic_irq_set_affinity(irq, BIT(0) | BIT(1)));
+	zassert_true(irq_is_enabled(irq));
+
+	irq_disable(irq);
+}
+#endif /* CONFIG_PLIC_IRQ_AFFINITY */

@@ -1,0 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Give the last hart an ID far above the number of harts. Zephyr runs on hart 0. */
+&{/cpus} {
+	/delete-node/ cpu@7;
+
+	cpu@80 {
+		compatible = "qemu,riscv-virt", "riscv";
+		reg = <0x80>;
+		device_type = "cpu";
+
+		hlic7: interrupt-controller {
+			compatible = "riscv,cpu-intc";
+			#address-cells = <0>;
+			#interrupt-cells = <1>;
+			interrupt-controller;
+		};
+	};
+};
