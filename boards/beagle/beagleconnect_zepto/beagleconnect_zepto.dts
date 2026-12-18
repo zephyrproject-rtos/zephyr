@@ -221,3 +221,9 @@
 	ti,period = <1000>;
 	status = "okay";
 };
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_sda_pa0 &i2c0_scl_pa1>;
+	status = "okay";
+};
