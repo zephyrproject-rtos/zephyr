@@ -170,6 +170,31 @@ const char *llext_auth_anchor_name(uint8_t anchor);
 const char *llext_auth_outcome_str(enum llext_auth_outcome outcome);
 
 /**
+ * @brief Raise the Security Floor of an extension's identity to its counter.
+ *
+ * @param ext Loaded extension.
+ *
+ * @retval 0 Success, including when the floor already is at least the counter.
+ * @retval -EPERM The extension is UNVERIFIED.
+ * @retval -ENOTSUP The extension's anchor does not use @c ratchet: commit.
+ * @retval -ENOSPC No free floor slot.
+ * @retval -EIO Floor storage is corrupt or failed.
+ */
+int llext_auth_commit(const struct llext *ext);
+
+/**
+ * @brief Get the Security Floor of an identity.
+ *
+ * @param id Identity.
+ * @param counter Destination.
+ *
+ * @retval 0 Success.
+ * @retval -ENOENT No anchor covers the identity's vendor UUID.
+ * @retval -EIO Floor storage is corrupt or failed.
+ */
+int llext_auth_floor_get(const struct llext_auth_identity *id, uint32_t *counter);
+
+/**
  * @}
  */
 

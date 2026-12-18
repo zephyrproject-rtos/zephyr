@@ -41,6 +41,7 @@ POLICY_KEYS = {
     'import_groups',
     'linkable_providers',
     'min_counter',
+    'ratchet',
     'claim_unpinned',
     'abi_required',
 }
@@ -325,6 +326,15 @@ def load_anchor(idx, a, cfg, base_dir):
             raise PolicyError(f'{where}.policy: import group "{g}" is not enabled')
     check_unique(f'{where}.policy.import_groups', groups)
 
+    ratchet = pol.get('ratchet', 'none')
+    if ratchet not in ('none', 'commit'):
+        raise PolicyError(f'{where}.policy: ratchet must be "none" or "commit"')
+    if ratchet == 'commit' and cfg.get('CONFIG_LLEXT_AUTH_FLOOR') != 'y':
+        raise PolicyError(
+            f'{where}.policy: "ratchet: commit" needs CONFIG_LLEXT_AUTH_FLOOR '
+            '(SECURE_STORAGE or BUILD_WITH_TFM)'
+        )
+
     min_counter = check_int(f'{where}.policy.min_counter', pol.get('min_counter', 0), 0, U32_MAX)
 
     for flag in ('claim_unpinned', 'abi_required'):
@@ -343,6 +353,7 @@ def load_anchor(idx, a, cfg, base_dir):
         'providers': providers,
         'groups': groups,
         'min_counter': min_counter,
+        'ratchet': ratchet == 'commit',
         'claim_unpinned': pol.get('claim_unpinned', False),
         'abi_required': pol.get('abi_required', True),
     }
@@ -459,6 +470,7 @@ def emit(anchors, pins, keyhash_len):
             c_bytes(keyhash, '\t\t\t'),
             '\t\t},',
             f'\t\t.alg = {a["c_alg"]},',
+            f'\t\t.ratchet_commit = {str(a["ratchet"]).lower()},',
             f'\t\t.claim_unpinned = {str(a["claim_unpinned"]).lower()},',
             f'\t\t.abi_required = {str(a["abi_required"]).lower()},',
             '\t},',

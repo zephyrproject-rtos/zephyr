@@ -12,6 +12,7 @@ zephyr_library_sources(
   ${llext_auth_dir}/loader.c
   ${llext_auth_dir}/policy.c
 )
+zephyr_library_sources_ifdef(CONFIG_LLEXT_AUTH_FLOOR ${llext_auth_dir}/floor.c)
 zephyr_library_include_directories(${llext_auth_dir})
 
 if(NOT CONFIG_LLEXT_AUTH_POLICY_FILE)

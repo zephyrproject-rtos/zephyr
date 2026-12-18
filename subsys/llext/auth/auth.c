@@ -12,6 +12,7 @@
 #include <zephyr/init.h>
 #include <zephyr/llext/symbol.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/__assert.h>
 #include <zephyr/sys/iterable_sections.h>
 #include <zephyr/sys/printk.h>
 
@@ -306,6 +307,79 @@ const char *llext_auth_anchor_name(uint8_t anchor)
 	}
 
 	return llext_auth_anchors[anchor].name;
+}
+
+int llext_auth_floor_of(const struct llext_auth_identity *id, uint32_t *lowest)
+{
+	bool covered = false;
+	bool ratchet = false;
+
+	*lowest = 0U;
+
+	for (size_t i = 0; i < llext_auth_anchor_count; i++) {
+		const struct llext_auth_anchor *a = &llext_auth_anchors[i];
+
+		if (llext_auth_vid_in(id->vid, a->ns, a->ns_cnt)) {
+			covered = true;
+			*lowest = MAX(*lowest, a->min_counter);
+			ratchet = ratchet || a->ratchet_commit;
+		}
+	}
+
+	if (!covered) {
+		return -ENOENT;
+	}
+
+	if (IS_ENABLED(CONFIG_LLEXT_AUTH_FLOOR) && ratchet) {
+		uint32_t committed;
+		int ret = llext_auth_floor_committed(id, &committed);
+
+		if (ret != 0) {
+			return ret;
+		}
+
+		*lowest = MAX(*lowest, committed);
+	}
+
+	return 0;
+}
+
+int llext_auth_floor_get(const struct llext_auth_identity *id, uint32_t *counter)
+{
+	int ret;
+
+	k_mutex_lock(&llext_lock, K_FOREVER);
+	ret = llext_auth_floor_of(id, counter);
+	k_mutex_unlock(&llext_lock);
+
+	return ret;
+}
+
+int llext_auth_commit(const struct llext *ext)
+{
+	const struct llext_auth_anchor *a;
+	int ret;
+
+	k_mutex_lock(&llext_lock, K_FOREVER);
+
+	if (ext->auth.trust != LLEXT_AUTH_VERIFIED) {
+		ret = -EPERM;
+		goto out;
+	}
+
+	__ASSERT_NO_MSG(ext->auth.anchor < llext_auth_anchor_count);
+	a = &llext_auth_anchors[ext->auth.anchor];
+	if (!IS_ENABLED(CONFIG_LLEXT_AUTH_FLOOR) || !a->ratchet_commit) {
+		ret = -ENOTSUP;
+		goto out;
+	}
+
+	ret = llext_auth_floor_commit(&ext->auth.id, ext->auth.counter);
+
+out:
+	k_mutex_unlock(&llext_lock);
+
+	return ret;
 }
 
 #ifdef CONFIG_LLEXT_AUTH_PERMISSIVE

@@ -70,6 +70,7 @@ struct llext_auth_anchor {
 	uint8_t ns_cnt;
 	uint8_t providers_cnt;
 	uint8_t import_groups_cnt;
+	bool ratchet_commit;
 	bool claim_unpinned;
 	bool abi_required;
 };
@@ -165,6 +166,19 @@ enum llext_auth_outcome llext_auth_authenticate(struct llext_loader *ldr,
 						struct llext_auth_ctx *ctx);
 enum llext_auth_outcome llext_auth_authorize(struct llext_auth_ctx *ctx, struct llext **existing);
 bool llext_auth_vid_in(const uint8_t vid[UUID_SIZE], const uint8_t list[][UUID_SIZE], size_t cnt);
+int llext_auth_floor_of(const struct llext_auth_identity *id, uint32_t *lowest);
+
+/* floor.c, layout of the PSA ITS entry of a slot */
+#define LLEXT_AUTH_SLOT_MAGIC   0x4C460001U
+#define LLEXT_AUTH_SLOT_VID_OFF sizeof(uint32_t)
+#define LLEXT_AUTH_SLOT_CID_OFF (LLEXT_AUTH_SLOT_VID_OFF + UUID_SIZE)
+#define LLEXT_AUTH_SLOT_CNT_OFF (LLEXT_AUTH_SLOT_CID_OFF + UUID_SIZE)
+#define LLEXT_AUTH_SLOT_LEN     (LLEXT_AUTH_SLOT_CNT_OFF + sizeof(uint32_t))
+
+int llext_auth_floor_committed(const struct llext_auth_identity *id, uint32_t *counter);
+int llext_auth_floor_commit(const struct llext_auth_identity *id, uint32_t counter);
+int llext_auth_floor_slot_get(unsigned int slot, struct llext_auth_identity *id,
+			      uint32_t *counter);
 
 /* event.c */
 int llext_auth_errno(enum llext_auth_outcome outcome);

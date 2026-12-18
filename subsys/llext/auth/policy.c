@@ -300,7 +300,14 @@ enum llext_auth_outcome llext_auth_authenticate(struct llext_loader *ldr,
 
 static enum llext_auth_outcome check_floor(struct llext_auth_ctx *ctx)
 {
-	if (ctx->info.counter < ctx->anchor->min_counter) {
+	uint32_t lowest;
+	int ret = llext_auth_floor_of(&ctx->info.id, &lowest);
+
+	if (ret != 0 && ret != -ENOENT) {
+		return LLEXT_AUTH_STORAGE;
+	}
+
+	if (ctx->info.counter < MAX(lowest, ctx->anchor->min_counter)) {
 		return llext_auth_override(ctx, LLEXT_AUTH_BELOW_FLOOR);
 	}
 

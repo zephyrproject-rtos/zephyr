@@ -106,6 +106,24 @@ config LLEXT_AUTH_ABI_TLV_TAG
 	  in the vendor-reserved range 0xa0 to 0xff. 0xffff is reserved by
 	  MCUboot.
 
+config LLEXT_AUTH_FLOOR
+	bool "Committed Security Floors"
+	default y
+	depends on SECURE_STORAGE || BUILD_WITH_TFM
+	help
+	  Store committed security counters in PSA Internal Trusted Storage,
+	  for anchors whose policy sets "ratchet: commit".
+
+config LLEXT_AUTH_FLOOR_SLOTS
+	int "Number of Security Floor slots"
+	default 8
+	range 1 256
+	depends on LLEXT_AUTH_FLOOR
+	help
+	  Each slot holds the committed counter of one identity, in its own
+	  ITS entry. Slots are never freed, so an anchor with "claim_unpinned"
+	  and "ratchet: commit" can fill them with new identities.
+
 config LLEXT_AUTH_PERMISSIVE
 	bool "Permissive Mode (development only)"
 	help
