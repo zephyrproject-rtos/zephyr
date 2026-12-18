@@ -74,8 +74,7 @@ static void lvgl_pointer_process_event(struct input_event *evt, void *user_data)
 		switch (evt->code) {
 		case INPUT_BTN_TOUCH:
 		case INPUT_BTN_LEFT:
-			data->common_data.pending_event.state =
-				evt->value ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+			data->common_data.pending_event.pressed = evt->value != 0;
 			data->dirty = true;
 			break;
 		default:
