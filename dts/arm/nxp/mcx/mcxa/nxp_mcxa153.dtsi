@@ -419,6 +419,7 @@
 			/* DMA channels 0 and 1, muxed to LPUART0 RX and TX */
 			dmas = <&edma0 0 21>, <&edma0 1 22>;
 			dma-names = "rx", "tx";
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -431,6 +432,7 @@
 			/* DMA channels 2 and 3, muxed to LPUART1 RX and TX */
 			dmas = <&edma0 2 23>, <&edma0 3 24>;
 			dma-names = "rx", "tx";
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
@@ -443,6 +445,7 @@
 			/* DMA channels 2 and 3, muxed to LPUART2 RX and TX */
 			dmas = <&edma0 2 25>, <&edma0 3 26>;
 			dma-names = "rx", "tx";
+			zephyr,disabling-power-states = <&deepsleep &powerdown &deeppowerdown>;
 			status = "disabled";
 		};
 
