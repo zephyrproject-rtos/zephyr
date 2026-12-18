@@ -265,9 +265,6 @@ config BT_RPA
 	  Resolvable Private Address helpers, such as bt_addr_matches_irk().
 	  Built whenever the Host or the Controller provides AES.
 
-config BT_PRIVATE_SHELL
-	bool
-
 config BT_ASSERT
 	bool "Custom Bluetooth assert implementation"
 	default y
