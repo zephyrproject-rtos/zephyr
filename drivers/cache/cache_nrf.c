@@ -93,40 +93,39 @@ static inline int _cache_all(NRF_CACHE_Type *cache, enum k_nrf_cache_op op)
 #if NRF_CACHE_HAS_LINEADDR
 static inline void _cache_line(NRF_CACHE_Type *cache, enum k_nrf_cache_op op, uintptr_t line_addr)
 {
-	do {
-		wait_for_cache(cache);
+	wait_for_cache(cache);
 
-		nrf_cache_lineaddr_set(cache, line_addr);
+	nrf_cache_lineaddr_set(cache, line_addr);
 
-		barrier_dsync_fence_full();
+	barrier_dsync_fence_full();
 
-		switch (op) {
+	switch (op) {
 
 #if NRF_CACHE_HAS_TASK_CLEAN
-		case K_NRF_CACHE_CLEAN:
-			nrf_cache_task_trigger(cache, NRF_CACHE_TASK_CLEANLINE);
-			break;
+	case K_NRF_CACHE_CLEAN:
+		nrf_cache_task_trigger(cache, NRF_CACHE_TASK_CLEANLINE);
+		break;
 #endif
 
-		case K_NRF_CACHE_INVD:
-			nrf_cache_task_trigger(cache, NRF_CACHE_TASK_INVALIDATELINE);
-			break;
+	case K_NRF_CACHE_INVD:
+		nrf_cache_task_trigger(cache, NRF_CACHE_TASK_INVALIDATELINE);
+		break;
 
 #if NRF_CACHE_HAS_TASK_FLUSH
-		case K_NRF_CACHE_FLUSH:
-			nrf_cache_task_trigger(cache, NRF_CACHE_TASK_FLUSHLINE);
-			break;
+	case K_NRF_CACHE_FLUSH:
+		nrf_cache_task_trigger(cache, NRF_CACHE_TASK_FLUSHLINE);
+		break;
 #endif
 
-		default:
-			break;
-		}
-	} while (nrf_cache_lineaddr_get(cache) != line_addr);
+	default:
+		break;
+	}
 }
 
 static inline int _cache_range(NRF_CACHE_Type *cache, enum k_nrf_cache_op op, void *addr,
 			       size_t size)
 {
+	static struct k_spinlock lock;
 	uintptr_t line_addr = (uintptr_t)addr;
 	uintptr_t end_addr;
 	uint32_t cache_line_size = 0;
@@ -156,7 +155,10 @@ static inline int _cache_range(NRF_CACHE_Type *cache, enum k_nrf_cache_op op, vo
 		line_addr &= ~(cache_line_size - 1);
 
 		do {
+			k_spinlock_key_t key = k_spin_lock(&lock);
+
 			_cache_line(cache, op, line_addr);
+			k_spin_unlock(&lock, key);
 			line_addr += cache_line_size;
 		} while (line_addr < end_addr);
 
