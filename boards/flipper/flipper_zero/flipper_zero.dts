@@ -101,6 +101,8 @@
 			line-offset = <0>;
 			regulation-ratio = <5>;
 			com-invdir;
+			backlight-leds = <&backlight>;
+			brightness = <255>;
 		};
 	};
 
@@ -200,6 +202,22 @@ zephyr_udc0: &usb {
 		green-output-current = <50>;
 		blue-output-current = <50>;
 		white-output-current = <150>;
+
+		blue_led: led-0 {
+			label = "Blue LED";
+		};
+
+		green_led: led-1 {
+			label = "Green LED";
+		};
+
+		red_led: led-2 {
+			label = "Red LED";
+		};
+
+		backlight: led-3 {
+			label = "Display backlight";
+		};
 	};
 
 	bq25896: charger@6b {

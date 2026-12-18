@@ -5,4 +5,8 @@ if BOARD_FLIPPER_ZERO
 
 source "boards/common/usb/Kconfig.cdc_acm_serial.defconfig"
 
+# The display backlight is an LP5562 channel, so the LED driver must come first
+configdefault DISPLAY_INIT_PRIORITY
+	default 91
+
 endif # BOARD_FLIPPER_ZERO

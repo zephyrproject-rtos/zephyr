@@ -26,7 +26,7 @@ tests:
       - CONFIG_PM_DEVICE_RUNTIME=y
       - CONFIG_DISPLAY_INIT_PRIORITY=95
     extra_args:
-      - EXTRA_DTC_OVERLAY_FILE="nv3031b-backlight.overlay"
+      - EXTRA_DTC_OVERLAY_FILE="nv3031b-backlight.overlay;st7567-backlight.overlay"
 
   # Build the other side of the Kconfig options which conditionally compile
   # display and MIPI DBI driver code, relative to the default scenario.
