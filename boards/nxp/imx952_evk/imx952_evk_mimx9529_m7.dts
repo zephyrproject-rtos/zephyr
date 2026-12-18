@@ -66,6 +66,19 @@
 	status = "okay";
 };
 
+&pdm {
+	pinctrl-0 = <&pdm_default>;
+	pinctrl-names = "default";
+
+	pdm-channel@0 {
+		reg = <0>;
+	};
+
+	pdm-channel@1 {
+		reg = <1>;
+	};
+};
+
 &sai3_2 {
 	pinctrl-0 = <&sai3_default>;
 	pinctrl-names = "default";
