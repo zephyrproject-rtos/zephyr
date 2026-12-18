@@ -47,15 +47,19 @@ FUNC_NORETURN void k_fatal_halt(unsigned int reason);
  * a simple infinite loop, power off the hardware, or exit an emulator.
  *
  * If this function returns, then the currently executing thread will be
- * aborted.
+ * aborted, unless the error is unrecoverable: the system is halted when this
+ * function returns from a kernel panic, or from an error that occurred in
+ * interrupt context on an architecture that can detect it. A stack check
+ * failure (K_ERR_STACK_CHK_FAIL) with CONFIG_STACK_SENTINEL enabled still
+ * aborts the thread in interrupt context, as the sentinel is checked on behalf
+ * of the current thread when an interrupt exits.
  *
  * A few notes for custom implementations:
  *
  * - If the error is determined to be unrecoverable, LOG_PANIC() should be
  *   invoked to flush any pending logging buffers.
  * - K_ERR_KERNEL_PANIC indicates a severe unrecoverable error in the kernel
- *   itself, and should not be considered recoverable. There is an assertion
- *   in z_fatal_error() to enforce this.
+ *   itself, and should not be considered recoverable.
  * - Even outside of a kernel panic, unless the fault occurred in user mode,
  *   the kernel itself may be in an inconsistent state, with API calls to
  *   kernel objects possibly exhibiting undefined behavior or triggering
