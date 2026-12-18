@@ -234,6 +234,7 @@ struct dw_dma_chan_data {
 	void *blkuser_data;
 	dma_callback_t dma_tfrcallback;
 	void *tfruser_data;
+	bool pm_held; /* runtime PM reference taken by dw_dma_start() */
 };
 
 /*

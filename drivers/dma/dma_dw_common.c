@@ -466,6 +466,20 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 		goto out;
 	}
 
+	/*
+	 * Keep the controller active until the channel is stopped. Take the
+	 * reference before the channel is enabled, as a short transfer may
+	 * complete and be stopped straight away.
+	 */
+	if (!chan_data->pm_held) {
+		ret = pm_device_runtime_get(dev);
+		if (ret < 0) {
+			goto out;
+		}
+
+		chan_data->pm_held = true;
+	}
+
 	LOG_INF("%s: channel %d start", dev->name, channel);
 
 	struct dw_lli *lli = chan_data->lli_current;
@@ -530,7 +544,6 @@ int dw_dma_start(const struct device *dev, uint32_t channel)
 
 	/* enable the channel */
 	dw_write(dev_cfg->base, DW_DMA_CHAN_EN, DW_CHAN_UNMASK(channel));
-	ret = pm_device_runtime_get(dev);
 
 out:
 	return ret;
@@ -559,15 +572,19 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 		goto out;
 	}
 
-	if (!dw_dma_is_enabled(dev, channel) && chan_data->state != DW_DMA_SUSPENDED) {
-		ret = 0;
-		goto out;
-	}
+	ret = 0;
 
-#ifdef CONFIG_DMA_DW_HW_LLI
-	struct dw_lli *lli = chan_data->lli;
-	int i;
-#endif
+	if (!dw_dma_is_enabled(dev, channel) && chan_data->state != DW_DMA_SUSPENDED) {
+		/*
+		 * The transfer has already completed on its own. Finish it as if
+		 * it had been stopped so the channel can be configured again and
+		 * the reference taken in dw_dma_start() is dropped.
+		 */
+		if (chan_data->state == DW_DMA_ACTIVE) {
+			chan_data->state = DW_DMA_IDLE;
+		}
+		goto release;
+	}
 
 	LOG_INF("%s: channel %d stop", dev->name, channel);
 
@@ -609,17 +626,28 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 		return -ETIMEDOUT;
 	}
 
-#if CONFIG_DMA_DW_HW_LLI
-	for (i = 0; i < chan_data->lli_count; i++) {
-		lli->ctrl_hi &= ~DW_CTLH_DONE(1);
-		lli++;
-	}
-
-	/* blocks with DONE still set in memory are skipped by the controller */
-	sys_cache_data_flush_range(chan_data->lli, sizeof(struct dw_lli) * chan_data->lli_count);
-#endif
 	chan_data->state = DW_DMA_IDLE;
-	ret = pm_device_runtime_put(dev);
+
+release:
+#if CONFIG_DMA_DW_HW_LLI
+	if (chan_data->lli != NULL) {
+		const size_t lli_size = sizeof(struct dw_lli) * chan_data->lli_count;
+
+		/* the controller writes the DONE bits back to memory */
+		sys_cache_data_invd_range(chan_data->lli, lli_size);
+
+		for (int i = 0; i < chan_data->lli_count; i++) {
+			chan_data->lli[i].ctrl_hi &= ~DW_CTLH_DONE(1);
+		}
+
+		/* blocks with DONE still set in memory are skipped by the controller */
+		sys_cache_data_flush_and_invd_range(chan_data->lli, lli_size);
+	}
+#endif
+	if (chan_data->pm_held) {
+		chan_data->pm_held = false;
+		ret = pm_device_runtime_put(dev);
+	}
 out:
 	return ret;
 }
