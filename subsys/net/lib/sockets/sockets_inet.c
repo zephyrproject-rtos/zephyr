@@ -228,6 +228,8 @@ static int zsock_socket_internal(int family, int type, int proto)
 	 */
 	k_condvar_init(&ctx->cond.recv);
 
+	zsock_errqueue_init(ctx);
+
 	/* TCP context is effectively owned by both application
 	 * and the stack: stack may detect that peer closed/aborted
 	 * connection, but it must not dispose of the context behind
@@ -276,6 +278,7 @@ int zsock_close_ctx(struct net_context *ctx, int sock)
 	}
 
 	zsock_flush_queue(ctx);
+	zsock_errqueue_flush(ctx);
 
 	ret = net_context_put(ctx);
 	if (ret < 0) {
@@ -304,6 +307,8 @@ static void zsock_accepted_cb(struct net_context *new_ctx,
 		/* The callback uses these as soon as it is installed */
 		k_fifo_init(&new_ctx->recv_q);
 		k_condvar_init(&new_ctx->cond.recv);
+		zsock_errqueue_init(new_ctx);
+		zsock_errqueue_inherit(new_ctx, parent);
 
 		/* This just installs a callback, so cannot fail. */
 		(void)net_context_recv(new_ctx, zsock_received_cb, K_NO_WAIT,
@@ -2091,6 +2096,10 @@ ssize_t zsock_recvfrom_ctx(struct net_context *ctx, void *buf, size_t max_len,
 {
 	enum net_sock_type sock_type = net_context_get_type(ctx);
 
+	if ((flags & ZSOCK_MSG_ERRQUEUE) != 0) {
+		return zsock_errqueue_recv(ctx, NULL);
+	}
+
 	if (max_len == 0) {
 		return 0;
 	}
@@ -2117,6 +2126,10 @@ ssize_t zsock_recvmsg_ctx(struct net_context *ctx, struct net_msghdr *msg,
 	if (msg == NULL) {
 		errno = EINVAL;
 		return -1;
+	}
+
+	if ((flags & ZSOCK_MSG_ERRQUEUE) != 0) {
+		return zsock_errqueue_recv(ctx, msg);
 	}
 
 	if (msg->msg_iov == NULL) {
@@ -2148,6 +2161,13 @@ static int zsock_poll_prepare_ctx(struct net_context *ctx,
 				  struct k_poll_event **pev,
 				  struct k_poll_event *pev_end)
 {
+	int errqueue;
+
+	errqueue = zsock_errqueue_poll_prepare(ctx, pev, pev_end);
+	if (errqueue == -ENOMEM) {
+		return -ENOMEM;
+	}
+
 	if (pfd->events & ZSOCK_POLLIN) {
 		if (*pev == pev_end) {
 			return -ENOMEM;
@@ -2184,10 +2204,11 @@ static int zsock_poll_prepare_ctx(struct net_context *ctx,
 
 	}
 
-	/* If socket is already in EOF or error, it can be reported
-	 * immediately, so we tell poll() to short-circuit wait.
+	/* If socket is already in EOF or error, or has a notification in its
+	 * error queue, it can be reported immediately, so we tell poll() to
+	 * short-circuit wait.
 	 */
-	if (sock_is_eof(ctx) || sock_is_error(ctx)) {
+	if (sock_is_eof(ctx) || sock_is_error(ctx) || errqueue == -EALREADY) {
 		return -EALREADY;
 	}
 
@@ -2198,7 +2219,7 @@ static int zsock_poll_update_ctx(struct net_context *ctx,
 				 struct zsock_pollfd *pfd,
 				 struct k_poll_event **pev)
 {
-	ARG_UNUSED(ctx);
+	struct k_poll_event *errqueue_ev = zsock_errqueue_poll_event(ctx, pev);
 
 	if (pfd->events & ZSOCK_POLLIN) {
 		if (((*pev)->state != K_POLL_STATE_NOT_READY &&
@@ -2231,7 +2252,7 @@ static int zsock_poll_update_ctx(struct net_context *ctx,
 		pfd->revents |= ZSOCK_POLLHUP;
 	}
 
-	return 0;
+	return zsock_errqueue_poll_update(ctx, pfd, errqueue_ev);
 }
 
 static int sock_poll_prepare_vmeth(void *obj, struct zvfs_pollfd *pfd, struct k_poll_event **pev,
@@ -2447,6 +2468,19 @@ int zsock_getsockopt_ctx(struct net_context *ctx, int level, int optname,
 
 				return 0;
 			}
+			break;
+
+		case ZSOCK_SO_ZEROCOPY:
+			if (IS_ENABLED(CONFIG_NET_SOCKETS_ZEROCOPY)) {
+				ret = zsock_errqueue_get_zerocopy(ctx, optval, optlen);
+				if (ret < 0) {
+					errno = -ret;
+					return -1;
+				}
+
+				return 0;
+			}
+
 			break;
 
 		case ZSOCK_SO_PROTOCOL: {
@@ -3235,6 +3269,19 @@ int zsock_setsockopt_ctx(struct net_context *ctx, int level, int optname,
 				ret = net_context_set_option(ctx,
 							     NET_OPT_TXTIME,
 							     optval, optlen);
+				if (ret < 0) {
+					errno = -ret;
+					return -1;
+				}
+
+				return 0;
+			}
+
+			break;
+
+		case ZSOCK_SO_ZEROCOPY:
+			if (IS_ENABLED(CONFIG_NET_SOCKETS_ZEROCOPY)) {
+				ret = zsock_errqueue_set_zerocopy(ctx, optval, optlen);
 				if (ret < 0) {
 					errno = -ret;
 					return -1;

@@ -256,6 +256,10 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_HTTP_SERVER` now implies :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`,
     which adds a semaphore and the linger option to each network context and a delayed work item to
     each TCP connection.
+  * Sockets: TCP, UDP and packet sockets can have an error queue, read with
+    :c:macro:`ZSOCK_MSG_ERRQUEUE`, and take the :c:macro:`ZSOCK_SO_ZEROCOPY` option, as on
+    Linux. This is the first part of zero-copy sends. See :ref:`socket_error_queue` and
+    :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY`.
   * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
     filters received messages by domain number. PTP instances using different domain numbers can
     share a network.
