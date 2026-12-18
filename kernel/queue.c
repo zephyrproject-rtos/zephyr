@@ -325,7 +325,7 @@ int k_queue_merge_slist(struct k_queue *queue, sys_slist_t *list)
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_queue, merge_slist, queue);
 
 	/* list must not be empty */
-	CHECKIF(sys_slist_is_empty(list)) {
+	if (sys_slist_is_empty(list)) {
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_queue, merge_slist, queue, -EINVAL);
 
 		return -EINVAL;
@@ -341,7 +341,7 @@ int k_queue_merge_slist(struct k_queue *queue, sys_slist_t *list)
 	 * - source list is really an slist and not an sflist with flags set
 	 */
 	ret = k_queue_append_list(queue, list->head, list->tail);
-	CHECKIF(ret != 0) {
+	if (ret != 0) {
 		SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_queue, merge_slist, queue, ret);
 
 		return ret;
