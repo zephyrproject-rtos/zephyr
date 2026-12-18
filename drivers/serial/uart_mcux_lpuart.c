@@ -132,6 +132,9 @@ struct mcux_lpuart_async_data {
 	 * or the LPUART is reinitialized.
 	 */
 	uint32_t rx_errors;
+#ifdef CONFIG_PM_DEVICE
+	bool rx_active;
+#endif
 };
 #endif
 
@@ -151,7 +154,11 @@ struct mcux_lpuart_data {
 #endif
 #ifdef CONFIG_PM
 	bool pm_state_lock_on;
+	bool tx_drain_pending;
 	bool tx_int_stream_on;
+#ifdef CONFIG_PM_DEVICE
+	bool rx_irq_stream_on;
+#endif
 #endif /* CONFIG_PM */
 #ifdef CONFIG_PM_DEVICE
 	/* Interrupts enabled before suspend, restored on resume (the peripheral
@@ -243,7 +250,7 @@ static inline void mcux_lpuart_pm_constraints_put(const struct device *dev)
 }
 
 #ifdef CONFIG_PM
-#ifdef CONFIG_UART_INTERRUPT_DRIVEN
+#if defined(CONFIG_UART_INTERRUPT_DRIVEN) || (defined(CONFIG_PM_DEVICE) && LPUART_ASYNC_ENABLE)
 static void mcux_lpuart_pm_policy_state_lock_get(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
@@ -258,12 +265,35 @@ static void mcux_lpuart_pm_policy_state_lock_put(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
 
+#ifdef CONFIG_PM_DEVICE
+	if (data->tx_drain_pending || data->tx_int_stream_on || data->rx_irq_stream_on) {
+		return;
+	}
+#if LPUART_ASYNC_ENABLE
+	if (data->async.rx_active || data->async.tx_dma_params.buf != NULL) {
+		return;
+	}
+#endif
+#endif
 	if (data->pm_state_lock_on) {
 		data->pm_state_lock_on = false;
 		mcux_lpuart_pm_constraints_put(dev);
 	}
 }
+
+#ifdef CONFIG_PM_DEVICE
+static void mcux_lpuart_pm_tx_drain(const struct device *dev)
+{
+	struct mcux_lpuart_data *data = dev->data;
+	LPUART_Type *base = get_base(dev);
+
+	if ((base->STAT & LPUART_STAT_TC_MASK) == 0U) {
+		data->tx_drain_pending = true;
+		LPUART_EnableInterrupts(base, kLPUART_TransmissionCompleteInterruptEnable);
+	}
+}
 #endif
+#endif /* CONFIG_UART_INTERRUPT_DRIVEN || (CONFIG_PM_DEVICE && LPUART_ASYNC_ENABLE) */
 #endif /* CONFIG_PM */
 
 static int mcux_lpuart_poll_in(const struct device *dev, unsigned char *c)
@@ -445,6 +475,7 @@ static void mcux_lpuart_irq_tx_enable(const struct device *dev)
 
 #ifdef CONFIG_PM
 	key = irq_lock();
+	data->tx_drain_pending = false;
 	data->tx_int_stream_on = true;
 	/* Transmission complete interrupt no longer required */
 	LPUART_DisableInterrupts(get_base(dev),
@@ -477,10 +508,9 @@ static void mcux_lpuart_irq_tx_disable(const struct device *dev)
 	LPUART_DisableInterrupts(get_base(dev), mask);
 #ifdef CONFIG_PM
 	data->tx_int_stream_on = false;
-	/*
-	 * If transmission IRQ is no longer enabled,
-	 * transmission is complete. Release pm constraint.
-	 */
+#ifdef CONFIG_PM_DEVICE
+	mcux_lpuart_pm_tx_drain(dev);
+#endif
 	mcux_lpuart_pm_policy_state_lock_put(dev);
 	irq_unlock(key);
 #endif
@@ -525,7 +555,17 @@ static void mcux_lpuart_irq_rx_enable(const struct device *dev)
 
 	uint32_t mask = kLPUART_RxDataRegFullInterruptEnable | kLPUART_RxOverrunInterruptEnable;
 
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	struct mcux_lpuart_data *data = dev->data;
+	unsigned int key = irq_lock();
+
+	data->rx_irq_stream_on = true;
+	mcux_lpuart_pm_policy_state_lock_get(dev);
+#endif
 	LPUART_EnableInterrupts(get_base(dev), mask);
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	irq_unlock(key);
+#endif
 }
 
 static void mcux_lpuart_irq_rx_disable(const struct device *dev)
@@ -538,7 +578,16 @@ static void mcux_lpuart_irq_rx_disable(const struct device *dev)
 
 	uint32_t mask = kLPUART_RxDataRegFullInterruptEnable | kLPUART_RxOverrunInterruptEnable;
 
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	struct mcux_lpuart_data *data = dev->data;
+	unsigned int key = irq_lock();
+#endif
 	LPUART_DisableInterrupts(get_base(dev), mask);
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	data->rx_irq_stream_on = false;
+	mcux_lpuart_pm_policy_state_lock_put(dev);
+	irq_unlock(key);
+#endif
 }
 
 static int mcux_lpuart_irq_rx_full(const struct device *dev)
@@ -666,6 +715,9 @@ static void async_evt_tx_done(struct device *dev)
 	data->async.tx_dma_params.buf = NULL;
 	data->async.tx_dma_params.buf_len = 0U;
 
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	mcux_lpuart_pm_policy_state_lock_put(dev);
+#endif
 	async_user_callback(dev, &event);
 }
 
@@ -853,6 +905,14 @@ static int mcux_lpuart_rx_disable(const struct device *dev)
 	if (ret != 0) {
 		LOG_ERR("Error stopping rx DMA. Reason: %x", ret);
 	}
+#ifdef CONFIG_PM_DEVICE
+	if (ret == 0) {
+		data->async.rx_active = false;
+#ifdef CONFIG_PM
+		mcux_lpuart_pm_policy_state_lock_put(dev);
+#endif
+	}
+#endif
 	LOG_DBG("RX: Disabled");
 	struct uart_event disabled_event = {
 		.type = UART_RX_DISABLED
@@ -1151,6 +1211,9 @@ static int mcux_lpuart_tx(const struct device *dev, const uint8_t *buf, size_t l
 
 	data->async.tx_dma_params.buf = buf;
 	data->async.tx_dma_params.buf_len = len;
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+	mcux_lpuart_pm_policy_state_lock_get(dev);
+#endif
 	LPUART_EnableTxDMA(lpuart, true);
 	if (timeout_us > 0 &&
 	    data->uart_config.flow_ctrl == UART_CFG_FLOW_CTRL_RTS_CTS) {
@@ -1208,6 +1271,10 @@ static int mcux_lpuart_tx_abort(const struct device *dev)
 
 		data->async.tx_dma_params.buf = NULL;
 		data->async.tx_dma_params.buf_len = 0U;
+#if defined(CONFIG_PM_DEVICE) && defined(CONFIG_PM)
+		mcux_lpuart_pm_tx_drain(dev);
+		mcux_lpuart_pm_policy_state_lock_put(dev);
+#endif
 		irq_unlock(key);
 		async_user_callback(dev, &tx_aborted_event);
 		return 0;
@@ -1272,6 +1339,12 @@ static int mcux_lpuart_rx_enable(const struct device *dev, uint8_t *buf, const s
 		return ret;
 	}
 
+#ifdef CONFIG_PM_DEVICE
+	data->async.rx_active = true;
+#ifdef CONFIG_PM
+	mcux_lpuart_pm_policy_state_lock_get(dev);
+#endif
+#endif
 	LPUART_EnableInterrupts(lpuart, kLPUART_IdleLineInterruptEnable |
 				       kLPUART_RxOverrunInterruptEnable |
 				       kLPUART_NoiseErrorInterruptEnable |
@@ -1472,6 +1545,15 @@ static void mcux_lpuart_isr(const struct device *dev)
 
 #if LPUART_ASYNC_ENABLE || defined(CONFIG_UART_INTERRUPT_DRIVEN)
 	const struct mcux_lpuart_config *config = dev->config;
+#endif
+
+#if defined(CONFIG_PM) && defined(CONFIG_PM_DEVICE)
+	if ((status & kLPUART_TransmissionCompleteFlag) != 0U && data->tx_drain_pending) {
+		LPUART_DisableInterrupts(get_base(dev),
+					 kLPUART_TransmissionCompleteInterruptEnable);
+		data->tx_drain_pending = false;
+		mcux_lpuart_pm_policy_state_lock_put(dev);
+	}
 #endif
 
 #if LPUART_ASYNC_ENABLE && defined(CONFIG_UART_INTERRUPT_DRIVEN)
@@ -2009,7 +2091,7 @@ static int mcux_lpuart_pm_suspend(const struct device *dev)
 		return -EBUSY;
 	}
 #if LPUART_ASYNC_ENABLE
-	if (data->async.rx_dma_params.buf != NULL || data->async.tx_dma_params.buf != NULL ||
+	if (data->async.rx_active || data->async.tx_dma_params.buf != NULL ||
 	    (base->BAUD & LPUART_BAUD_RDMAE_MASK) != 0U) {
 		irq_unlock(key);
 		return -EBUSY;
@@ -2199,6 +2281,7 @@ static int mcux_lpuart_init(const struct device *dev)
 
 #ifdef CONFIG_PM
 	data->pm_state_lock_on = false;
+	data->tx_drain_pending = false;
 	data->tx_int_stream_on = false;
 #endif
 
