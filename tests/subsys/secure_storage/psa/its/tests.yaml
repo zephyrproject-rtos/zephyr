@@ -4,8 +4,6 @@ common:
     - nrf54l15dk/nrf54l15/cpuapp
   platform_exclude:
     - qemu_cortex_m0 # settings subsystem initialization fails
-    - nrf54h20dk/nrf54h20/cpuapp
-    - nrf54h20dk/nrf54h20/cpurad
     - max78002evkit/max78002/m4
     - max78002evkit/max78002/rv32 # Erase of flash nukes the ARM core host app
     - max32690evkit/max32690/rv32 # Erase of flash nukes the ARM core host app
@@ -44,29 +42,31 @@ tests:
 
   secure_storage.psa.its.secure_storage.store.settings:
     filter: CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_SETTINGS
+            and CONFIG_SECURE_STORAGE_ITS_IMPLEMENTED
     extra_args: &settings_extra_args
       "EXTRA_CONF_FILE=\
        overlay-secure_storage.conf;overlay-transform_default.conf;overlay-store_settings.conf"
 
   secure_storage.psa.its.secure_storage.store.settings.64-bit_uids:
     filter: CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_SETTINGS
+            and CONFIG_SECURE_STORAGE_ITS_IMPLEMENTED
     extra_args: *settings_extra_args
     extra_configs:
       - CONFIG_SECURE_STORAGE_64_BIT_UID=y
 
   secure_storage.psa.its.secure_storage.custom.aead_crypt:
-    filter: CONFIG_SECURE_STORAGE and not CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_NONE
+    filter: CONFIG_SECURE_STORAGE_ITS_IMPLEMENTED
     extra_args: "EXTRA_CONF_FILE=\
       overlay-secure_storage.conf;overlay-transform_default.conf;\
       overlay-store_settings.conf;overlay-transform_aead_crypt_custom.conf"
 
   secure_storage.psa.its.secure_storage.custom.transform:
-    filter: CONFIG_SECURE_STORAGE and not CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_NONE
+    filter: CONFIG_SECURE_STORAGE_ITS_IMPLEMENTED
     extra_args: "EXTRA_CONF_FILE=\
       overlay-secure_storage.conf;overlay-transform_custom.conf;overlay-store_settings.conf"
 
   secure_storage.psa.its.secure_storage.custom.store:
-    filter: CONFIG_SECURE_STORAGE
+    filter: CONFIG_SECURE_STORAGE_ITS_IMPLEMENTED
     platform_exclude:
       - imx95_var_dart/mimx9596/m7
       - imx95_var_dart/mimx9596/a55
@@ -74,7 +74,7 @@ tests:
       overlay-secure_storage.conf;overlay-transform_default.conf;overlay-store_custom.conf"
 
   secure_storage.psa.its.secure_storage.custom.both:
-    filter: CONFIG_SECURE_STORAGE
+    filter: CONFIG_SECURE_STORAGE_ITS_IMPLEMENTED
     extra_args: "EXTRA_CONF_FILE=\
       overlay-secure_storage.conf;overlay-transform_custom.conf;overlay-store_custom.conf"
 

@@ -93,6 +93,12 @@ config SECURE_STORAGE_ITS_IMPLEMENTATION_CUSTOM
 
 endchoice # SECURE_STORAGE_ITS_IMPLEMENTATION
 
+config SECURE_STORAGE_ITS_IMPLEMENTED
+	def_bool y
+	depends on \
+		!SECURE_STORAGE_ITS_TRANSFORM_AEAD_CRYPT_NONE && \
+		!SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_NONE
+
 config SECURE_STORAGE_ITS_MAX_DATA_SIZE
 	int "Maximum data size of an ITS entry in bytes"
 	default 128
@@ -127,9 +133,13 @@ choice SECURE_STORAGE_PS_IMPLEMENTATION
 
 config SECURE_STORAGE_PS_IMPLEMENTATION_ITS
 	bool "PS calls directly into the ITS"
+	depends on SECURE_STORAGE_ITS_IMPLEMENTED
 	help
 	  The PS API doesn't have an implementation of its own, and directly calls into the ITS API.
 	  This means that the implementation of the PS API will be identical to that of the ITS API.
+
+config SECURE_STORAGE_PS_IMPLEMENTATION_NONE
+	bool "No implementation"
 
 config SECURE_STORAGE_PS_IMPLEMENTATION_CUSTOM
 	bool "Custom PS implementation"
@@ -139,6 +149,10 @@ config SECURE_STORAGE_PS_IMPLEMENTATION_CUSTOM
 	  The header is made available when this Kconfig option is enabled.
 
 endchoice # SECURE_STORAGE_PS_IMPLEMENTATION
+
+config SECURE_STORAGE_PS_IMPLEMENTED
+	def_bool y
+	depends on !SECURE_STORAGE_PS_IMPLEMENTATION_NONE
 
 config SECURE_STORAGE_PS_SUPPORTS_SET_EXTENDED
 	bool "PS API implementation supports psa_ps_create() and psa_ps_set_extended()"
