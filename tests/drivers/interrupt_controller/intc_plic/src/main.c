@@ -5,6 +5,7 @@
  */
 
 #include <stdint.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/ztest.h>
 
 uint32_t local_irq_to_reg_index(uint32_t local_irq);
@@ -30,51 +31,33 @@ ZTEST(intc_plic, test_local_irq_to_reg_offset)
 	zassert_equal(8, local_irq_to_reg_offset(0x40));
 }
 
+/* Same layout as an entry of the context table in intc_plic.c */
+struct plic_hart_context {
+	uint32_t hartid;
+	uint32_t context;
+};
+
+/* Hart ID of the CPU that has `hlic<i>` as its interrupt controller */
+#define HLIC_HARTID(i, _) DT_REG_ADDR(DT_PARENT(DT_NODELABEL(hlic##i)))
+
 ZTEST(intc_plic, test_hart_context_mapping)
 {
-	extern const uint32_t plic_hart_contexts_0[];
+	extern const struct plic_hart_context plic_hart_contexts_0[];
+	static const uint32_t hartid[] = {LISTIFY(8, HLIC_HARTID, (,))};
+	const bool smode = IS_ENABLED(CONFIG_RISCV_S_MODE);
+	const bool alt = IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING);
+	/* In `alt_mapping.overlay` the first hart has no supervisor context, so no entry */
+	const size_t first = (smode && alt) ? 1 : 0;
 
-	if (IS_ENABLED(CONFIG_RISCV_S_MODE) && IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
+	for (size_t i = first; i < ARRAY_SIZE(hartid); i++) {
 		/*
-		 * Supervisor contexts of the `alt_mapping.overlay` definition. Hart 0 has no
-		 * supervisor context, so each hart keeps its own slot.
+		 * Each hart has a machine context followed by a supervisor one, except the
+		 * first hart of `alt_mapping.overlay`, which only has a machine context.
 		 */
-		zassert_equal(plic_hart_contexts_0[1], 2);
-		zassert_equal(plic_hart_contexts_0[2], 4);
-		zassert_equal(plic_hart_contexts_0[3], 6);
-		zassert_equal(plic_hart_contexts_0[4], 8);
-		zassert_equal(plic_hart_contexts_0[5], 10);
-		zassert_equal(plic_hart_contexts_0[6], 12);
-		zassert_equal(plic_hart_contexts_0[7], 14);
-	} else if (IS_ENABLED(CONFIG_RISCV_S_MODE)) {
-		/* Supervisor contexts of the default qemu_riscv64 devicetree */
-		zassert_equal(plic_hart_contexts_0[0], 1);
-		zassert_equal(plic_hart_contexts_0[1], 3);
-		zassert_equal(plic_hart_contexts_0[2], 5);
-		zassert_equal(plic_hart_contexts_0[3], 7);
-		zassert_equal(plic_hart_contexts_0[4], 9);
-		zassert_equal(plic_hart_contexts_0[5], 11);
-		zassert_equal(plic_hart_contexts_0[6], 13);
-		zassert_equal(plic_hart_contexts_0[7], 15);
-	} else if (!IS_ENABLED(CONFIG_TEST_INTC_PLIC_ALT_MAPPING)) {
-		/* Based on the default qemu_riscv64 devicetree */
-		zassert_equal(plic_hart_contexts_0[0], 0);
-		zassert_equal(plic_hart_contexts_0[1], 2);
-		zassert_equal(plic_hart_contexts_0[2], 4);
-		zassert_equal(plic_hart_contexts_0[3], 6);
-		zassert_equal(plic_hart_contexts_0[4], 8);
-		zassert_equal(plic_hart_contexts_0[5], 10);
-		zassert_equal(plic_hart_contexts_0[6], 12);
-		zassert_equal(plic_hart_contexts_0[7], 14);
-	} else {
-		/* Based on the definition in the `alt_mapping.overlay` */
-		zassert_equal(plic_hart_contexts_0[0], 0);
-		zassert_equal(plic_hart_contexts_0[1], 1);
-		zassert_equal(plic_hart_contexts_0[2], 3);
-		zassert_equal(plic_hart_contexts_0[3], 5);
-		zassert_equal(plic_hart_contexts_0[4], 7);
-		zassert_equal(plic_hart_contexts_0[5], 9);
-		zassert_equal(plic_hart_contexts_0[6], 11);
-		zassert_equal(plic_hart_contexts_0[7], 13);
+		uint32_t context = (uint32_t)((2U * i) + (smode ? 1U : 0U) -
+					      ((alt && (i > 0U)) ? 1U : 0U));
+
+		zassert_equal(plic_hart_contexts_0[i - first].hartid, hartid[i]);
+		zassert_equal(plic_hart_contexts_0[i - first].context, context);
 	}
 }
