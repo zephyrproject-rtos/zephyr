@@ -67,7 +67,27 @@ GEN_OFFSET_SYM(_xtensa_irq_bsa_t, fpu15);
 #endif
 
 #if defined(CONFIG_XTENSA_EAGER_CP_SHARING)
-GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp);
+#ifdef CONFIG_XTENSA_CP1_SHARING
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp1);
+#endif
+#ifdef CONFIG_XTENSA_CP2_SHARING
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp2);
+#endif
+#ifdef CONFIG_XTENSA_CP3_SHARING
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp3);
+#endif
+#ifdef CONFIG_XTENSA_CP4_SHARING
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp4);
+#endif
+#ifdef CONFIG_XTENSA_CP5_SHARING
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp5);
+#endif
+#ifdef CONFIG_XTENSA_CP6_SHARING
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp6);
+#endif
+#ifdef CONFIG_XTENSA_CP7_SHARING
+GEN_OFFSET_SYM(_xtensa_irq_bsa_t, cp7);
+#endif
 #endif
 
 #ifdef CONFIG_USERSPACE

@@ -27,8 +27,8 @@ LOG_MODULE_DECLARE(os, CONFIG_KERNEL_LOG_LEVEL);
 extern char xtensa_arch_except_epc[];
 extern char xtensa_arch_kernel_oops_epc[];
 
-extern void xtensa_lazy_cp_save(uint8_t *regs);
-extern void xtensa_lazy_cp_load(uint8_t *regs);
+extern void xtensa_lazy_cp_save(uint8_t *regs, unsigned int cp);
+extern void xtensa_lazy_cp_load(uint8_t *regs, unsigned int cp);
 
 #ifdef CONFIG_USERSPACE
 Z_EXC_DECLARE(xtensa_user_string_nlen);
@@ -44,6 +44,38 @@ static const struct z_exc_handle exceptions[] = {
 static struct k_spinlock coprocessor_lock;
 #endif
 
+#ifdef CONFIG_XTENSA_LAZY_CP_SHARING
+/* Offset of the save area of each shared coprocessor, by number - 1 */
+static const size_t lazy_cp_regs_offset[XTENSA_CP_MAX] = {
+#ifdef CONFIG_XTENSA_CP1_SHARING
+	[0] = offsetof(struct _thread_arch, cp1_regs),
+#endif
+#ifdef CONFIG_XTENSA_CP2_SHARING
+	[1] = offsetof(struct _thread_arch, cp2_regs),
+#endif
+#ifdef CONFIG_XTENSA_CP3_SHARING
+	[2] = offsetof(struct _thread_arch, cp3_regs),
+#endif
+#ifdef CONFIG_XTENSA_CP4_SHARING
+	[3] = offsetof(struct _thread_arch, cp4_regs),
+#endif
+#ifdef CONFIG_XTENSA_CP5_SHARING
+	[4] = offsetof(struct _thread_arch, cp5_regs),
+#endif
+#ifdef CONFIG_XTENSA_CP6_SHARING
+	[5] = offsetof(struct _thread_arch, cp6_regs),
+#endif
+#ifdef CONFIG_XTENSA_CP7_SHARING
+	[6] = offsetof(struct _thread_arch, cp7_regs),
+#endif
+};
+
+/* Save area of coprocessor cp in thread */
+static inline uint8_t *lazy_cp_regs(struct k_thread *thread, unsigned int cp)
+{
+	return (uint8_t *)&thread->arch + lazy_cp_regs_offset[cp - 1U];
+}
+#endif
 
 bool xtensa_is_outside_stack_bounds(uintptr_t addr, size_t sz, uint32_t ps)
 {
@@ -340,13 +372,13 @@ static inline void *return_to(void *interrupted)
 	if (next != interrupted) {
 		unsigned int cp;
 
-		/* Disable the shared coprocessor, as xtensa_switch() does, so
+		/* Disable the shared coprocessors, as xtensa_switch() does, so
 		 * that the incoming thread traps on its first coprocessor
 		 * instruction instead of using the registers of the current
 		 * owner.
 		 */
 		__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-		cp &= ~BIT(XTENSA_CP_ID);
+		cp &= ~XTENSA_CP_MASK;
 		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
 	}
 #endif /* CONFIG_XTENSA_LAZY_CP_SHARING */
@@ -366,8 +398,9 @@ static inline void *return_to(void *interrupted)
  *
  * @param cpu CPU owning the coprocessor state of @p thread.
  * @param thread Thread whose coprocessor state is being saved.
+ * @param cp Coprocessor number.
  */
-static void spin_while_cp_owner(struct _cpu *cpu, struct k_thread *thread)
+static void spin_while_cp_owner(struct _cpu *cpu, struct k_thread *thread, unsigned int cp)
 {
 	unsigned int key;
 	unsigned int original;
@@ -379,8 +412,7 @@ static void spin_while_cp_owner(struct _cpu *cpu, struct k_thread *thread)
 
 	/* Spin until thread is no longer the owner on the other CPU */
 
-	while ((struct k_thread *)
-	       atomic_ptr_get(&cpu->arch.cp_owner) == thread) {
+	while ((struct k_thread *)atomic_ptr_get(&cpu->arch.cp_owner[cp - 1U]) == thread) {
 		key = arch_irq_lock();
 		arch_spin_relax();
 		arch_irq_unlock(key);
@@ -396,18 +428,18 @@ static void spin_while_cp_owner(struct _cpu *cpu, struct k_thread *thread)
  * called with the coprocessor lock held
  *
  * @param thread Thread to look up.
+ * @param cp Coprocessor number.
  *
  * @return CPU owning the coprocessor state of @p thread, NULL if none other
  *         than the current CPU.
  */
-static struct _cpu *thread_cp_owner_elsewhere(struct k_thread *thread)
+static struct _cpu *thread_cp_owner_elsewhere(struct k_thread *thread, unsigned int cp)
 {
 	struct _cpu *this_cpu = arch_curr_cpu();
 	struct k_thread *owner;
 
 	for (unsigned int i = 0; i < CONFIG_MP_MAX_NUM_CPUS; i++) {
-		owner = (struct k_thread *)
-			atomic_ptr_get(&_kernel.cpus[i].arch.cp_owner);
+		owner = (struct k_thread *)atomic_ptr_get(&_kernel.cpus[i].arch.cp_owner[cp - 1U]);
 		if ((this_cpu != &_kernel.cpus[i]) && (owner == thread)) {
 			return &_kernel.cpus[i];
 		}
@@ -426,26 +458,33 @@ void arch_ipi_lazy_coprocessors_save(void)
 #if defined(LAZY_COPROCESSOR_LOCK)
 	k_spinlock_key_t key = k_spin_lock(&coprocessor_lock);
 	struct _cpu *cpu = arch_curr_cpu();
-	struct k_thread *save_cp = (struct k_thread *)
-				     atomic_ptr_get(&cpu->arch.save_cp);
-	struct k_thread *cp_owner = (struct k_thread *)
-				      atomic_ptr_get(&cpu->arch.cp_owner);
 
-	if ((save_cp == cp_owner) && (save_cp != NULL)) {
-		unsigned int cp;
+	for (unsigned int cp = 1U; cp <= XTENSA_CP_MAX; cp++) {
+		if ((XTENSA_CP_MASK & BIT(cp)) == 0U) {
+			continue;
+		}
 
-		__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-		cp |= BIT(XTENSA_CP_ID);
-		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
+		struct k_thread *save_cp =
+			(struct k_thread *)atomic_ptr_get(&cpu->arch.save_cp[cp - 1U]);
+		struct k_thread *cp_owner =
+			(struct k_thread *)atomic_ptr_get(&cpu->arch.cp_owner[cp - 1U]);
 
-		xtensa_lazy_cp_save(save_cp->arch.cp_regs);
+		if ((save_cp == cp_owner) && (save_cp != NULL)) {
+			unsigned int cpenable;
 
-		cp &= ~BIT(XTENSA_CP_ID);
-		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
+			__asm__ volatile("rsr.cpenable %0" : "=r"(cpenable));
+			cpenable |= BIT(cp);
+			__asm__ volatile("wsr.cpenable %0" ::"r"(cpenable));
 
-		atomic_ptr_set(&cpu->arch.cp_owner, NULL);
+			xtensa_lazy_cp_save(lazy_cp_regs(save_cp, cp), cp);
+
+			cpenable &= ~BIT(cp);
+			__asm__ volatile("wsr.cpenable %0" ::"r"(cpenable));
+
+			atomic_ptr_set(&cpu->arch.cp_owner[cp - 1U], NULL);
+		}
+		atomic_ptr_set(&cpu->arch.save_cp[cp - 1U], NULL);
 	}
-	atomic_ptr_set(&cpu->arch.save_cp, NULL);
 	k_spin_unlock(&coprocessor_lock, key);
 #endif
 }
@@ -700,11 +739,32 @@ void *xtensa_excint1_c(void *esf)
 		break;
 #endif /* !CONFIG_USERSPACE */
 #ifdef CONFIG_XTENSA_LAZY_CP_SHARING
-	case EXCCAUSE_CP_DISABLED(XTENSA_CP_ID):
+#ifdef CONFIG_XTENSA_CP1_SHARING
+	case EXCCAUSE_CP_DISABLED(1):
+#endif
+#ifdef CONFIG_XTENSA_CP2_SHARING
+	case EXCCAUSE_CP_DISABLED(2):
+#endif
+#ifdef CONFIG_XTENSA_CP3_SHARING
+	case EXCCAUSE_CP_DISABLED(3):
+#endif
+#ifdef CONFIG_XTENSA_CP4_SHARING
+	case EXCCAUSE_CP_DISABLED(4):
+#endif
+#ifdef CONFIG_XTENSA_CP5_SHARING
+	case EXCCAUSE_CP_DISABLED(5):
+#endif
+#ifdef CONFIG_XTENSA_CP6_SHARING
+	case EXCCAUSE_CP_DISABLED(6):
+#endif
+#ifdef CONFIG_XTENSA_CP7_SHARING
+	case EXCCAUSE_CP_DISABLED(7):
+#endif
 		/* Identify the interrupted thread and the old owner */
 		struct k_thread *thread = _current;
 		struct k_thread *owner;
-		unsigned int cp;
+		unsigned int cp = (unsigned int)cause - EXCCAUSE_CP_DISABLED(0);
+		unsigned int cpenable;
 
 #if defined(LAZY_COPROCESSOR_LOCK)
 		/*
@@ -716,23 +776,22 @@ void *xtensa_excint1_c(void *esf)
 		 */
 
 		k_spinlock_key_t key  = k_spin_lock(&coprocessor_lock);
-		struct _cpu *cpu = thread_cp_owner_elsewhere(thread);
+		struct _cpu *cpu = thread_cp_owner_elsewhere(thread, cp);
 
 		if (cpu != NULL) {
-			cpu->arch.save_cp = thread;
+			cpu->arch.save_cp[cp - 1U] = thread;
 			arch_sched_directed_ipi(BIT(cpu->id));
 			k_spin_unlock(&coprocessor_lock, key);
-			spin_while_cp_owner(cpu, thread);
+			spin_while_cp_owner(cpu, thread, cp);
 			key = k_spin_lock(&coprocessor_lock);
 		}
 #endif
-		owner = (struct k_thread *)
-			atomic_ptr_get(&arch_curr_cpu()->arch.cp_owner);
+		owner = (struct k_thread *)atomic_ptr_get(&arch_curr_cpu()->arch.cp_owner[cp - 1U]);
 
 		/* Enable the shared coprocessor */
-		__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-		cp |= BIT(XTENSA_CP_ID);
-		__asm__ volatile("wsr.cpenable %0" :: "r"(cp));
+		__asm__ volatile("rsr.cpenable %0" : "=r"(cpenable));
+		cpenable |= BIT(cp);
+		__asm__ volatile("wsr.cpenable %0" ::"r"(cpenable));
 
 		if (owner == thread) {
 #if defined(LAZY_COPROCESSOR_LOCK)
@@ -742,14 +801,14 @@ void *xtensa_excint1_c(void *esf)
 		}
 
 		if (owner != NULL) {
-			xtensa_lazy_cp_save(owner->arch.cp_regs);
+			xtensa_lazy_cp_save(lazy_cp_regs(owner, cp), cp);
 		}
 
-		atomic_ptr_set(&arch_curr_cpu()->arch.cp_owner, thread);
+		atomic_ptr_set(&arch_curr_cpu()->arch.cp_owner[cp - 1U], thread);
 #if defined(LAZY_COPROCESSOR_LOCK)
 		k_spin_unlock(&coprocessor_lock, key);
 #endif
-		xtensa_lazy_cp_load(thread->arch.cp_regs);
+		xtensa_lazy_cp_load(lazy_cp_regs(thread, cp), cp);
 		break;
 #endif /* CONFIG_XTENSA_LAZY_CP_SHARING */
 #if defined(CONFIG_XTENSA_MMU) && defined(CONFIG_USERSPACE)

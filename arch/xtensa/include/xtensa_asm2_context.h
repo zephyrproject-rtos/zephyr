@@ -94,10 +94,46 @@
 # define _BSA_PADDING_FPU		(0)
 #endif
 
-#if defined(CONFIG_XTENSA_EAGER_CP_SHARING)
-# define _BSA_PADDING_CP		(XTENSA_CP_SA_SIZE + XTENSA_CP_SA_ALIGN)
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING) && defined(CONFIG_XTENSA_CP1_SHARING)
+# define _BSA_PADDING_CP1		(XCHAL_CP1_SA_SIZE + XCHAL_CP1_SA_ALIGN)
 #else
-# define _BSA_PADDING_CP		(0)
+# define _BSA_PADDING_CP1		(0)
+#endif
+
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING) && defined(CONFIG_XTENSA_CP2_SHARING)
+# define _BSA_PADDING_CP2		(XCHAL_CP2_SA_SIZE + XCHAL_CP2_SA_ALIGN)
+#else
+# define _BSA_PADDING_CP2		(0)
+#endif
+
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING) && defined(CONFIG_XTENSA_CP3_SHARING)
+# define _BSA_PADDING_CP3		(XCHAL_CP3_SA_SIZE + XCHAL_CP3_SA_ALIGN)
+#else
+# define _BSA_PADDING_CP3		(0)
+#endif
+
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING) && defined(CONFIG_XTENSA_CP4_SHARING)
+# define _BSA_PADDING_CP4		(XCHAL_CP4_SA_SIZE + XCHAL_CP4_SA_ALIGN)
+#else
+# define _BSA_PADDING_CP4		(0)
+#endif
+
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING) && defined(CONFIG_XTENSA_CP5_SHARING)
+# define _BSA_PADDING_CP5		(XCHAL_CP5_SA_SIZE + XCHAL_CP5_SA_ALIGN)
+#else
+# define _BSA_PADDING_CP5		(0)
+#endif
+
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING) && defined(CONFIG_XTENSA_CP6_SHARING)
+# define _BSA_PADDING_CP6		(XCHAL_CP6_SA_SIZE + XCHAL_CP6_SA_ALIGN)
+#else
+# define _BSA_PADDING_CP6		(0)
+#endif
+
+#if defined(CONFIG_XTENSA_EAGER_CP_SHARING) && defined(CONFIG_XTENSA_CP7_SHARING)
+# define _BSA_PADDING_CP7		(XCHAL_CP7_SA_SIZE + XCHAL_CP7_SA_ALIGN)
+#else
+# define _BSA_PADDING_CP7		(0)
 #endif
 
 #if XCHAL_HAVE_THREADPTR
@@ -130,7 +166,13 @@
 /* Raw size by adding up all the above. */
 #define _BSA_PADDING_BASE_SIZE		\
 	(_BSA_PADDING_FPU + \
-	 _BSA_PADDING_CP + \
+	 _BSA_PADDING_CP1 + \
+	 _BSA_PADDING_CP2 + \
+	 _BSA_PADDING_CP3 + \
+	 _BSA_PADDING_CP4 + \
+	 _BSA_PADDING_CP5 + \
+	 _BSA_PADDING_CP6 + \
+	 _BSA_PADDING_CP7 + \
 	 _BSA_PADDING_THREADPTR + \
 	 _BSA_PADDING_S32C1I + \
 	 _BSA_PADDING_BOOLEANS + \
@@ -215,12 +257,32 @@ struct xtensa_irq_base_save_area {
 #if defined(CONFIG_XTENSA_EAGER_CP_SHARING)
 
 	/*
-	 * Carve space for the registers of the shared coprocessor. Carve
+	 * Carve space for the registers of each shared coprocessor. Carve
 	 * additional space to manage alignment at run-time as we can not
 	 * yet guarantee the alignment of the BSA.
 	 */
 
-	uint8_t  cp[XTENSA_CP_SA_SIZE + XTENSA_CP_SA_ALIGN];
+#ifdef CONFIG_XTENSA_CP1_SHARING
+	uint8_t  cp1[XCHAL_CP1_SA_SIZE + XCHAL_CP1_SA_ALIGN];
+#endif
+#ifdef CONFIG_XTENSA_CP2_SHARING
+	uint8_t  cp2[XCHAL_CP2_SA_SIZE + XCHAL_CP2_SA_ALIGN];
+#endif
+#ifdef CONFIG_XTENSA_CP3_SHARING
+	uint8_t  cp3[XCHAL_CP3_SA_SIZE + XCHAL_CP3_SA_ALIGN];
+#endif
+#ifdef CONFIG_XTENSA_CP4_SHARING
+	uint8_t  cp4[XCHAL_CP4_SA_SIZE + XCHAL_CP4_SA_ALIGN];
+#endif
+#ifdef CONFIG_XTENSA_CP5_SHARING
+	uint8_t  cp5[XCHAL_CP5_SA_SIZE + XCHAL_CP5_SA_ALIGN];
+#endif
+#ifdef CONFIG_XTENSA_CP6_SHARING
+	uint8_t  cp6[XCHAL_CP6_SA_SIZE + XCHAL_CP6_SA_ALIGN];
+#endif
+#ifdef CONFIG_XTENSA_CP7_SHARING
+	uint8_t  cp7[XCHAL_CP7_SA_SIZE + XCHAL_CP7_SA_ALIGN];
+#endif
 #endif
 
 	uintptr_t padding[_BSA_PADDING_NEEDED / sizeof(uintptr_t)];
@@ -240,7 +302,13 @@ typedef struct xtensa_irq_base_save_area _xtensa_irq_bsa_t;
 #undef _BSA_PADDING_LOOPS
 #undef _BSA_PADDING_S32C1I
 #undef _BSA_PADDING_THREADPTR
-#undef _BSA_PADDING_CP
+#undef _BSA_PADDING_CP7
+#undef _BSA_PADDING_CP6
+#undef _BSA_PADDING_CP5
+#undef _BSA_PADDING_CP4
+#undef _BSA_PADDING_CP3
+#undef _BSA_PADDING_CP2
+#undef _BSA_PADDING_CP1
 #undef _BSA_PADDING_FPU
 
 /**
