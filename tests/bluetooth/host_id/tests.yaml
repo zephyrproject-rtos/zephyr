@@ -46,7 +46,7 @@ tests:
   bluetooth.host_id.public_addr:
     extra_configs:
       - CONFIG_BT_HCI_SET_PUBLIC_ADDR=y
-  bluetooth.host_id.settings:
+  bluetooth.host_id.settings: &host_id_settings
     extra_configs:
       - CONFIG_BT_SETTINGS=y
       - CONFIG_SETTINGS=y
@@ -55,3 +55,9 @@ tests:
       - CONFIG_FLASH=y
       - CONFIG_FLASH_MAP=y
       - CONFIG_BT_HOST_CRYPTO_PRNG=n
+  bluetooth.host_id.settings.privacy:
+    <<: *host_id_settings
+    extra_args:
+      - CONFIG_BT_PRIVACY=y
+      - CONFIG_BT_SMP=y
+      - CONFIG_BT_CENTRAL=y

@@ -763,7 +763,7 @@ static void le_force_rpa_timeout(void)
 
 #if defined(CONFIG_BT_PRIVACY)
 /* Generate a random IRK for the given identity using bt_rand(). */
-static int bt_gen_irk(uint8_t id)
+int bt_gen_irk(uint8_t id)
 {
 	return bt_rand(&bt_dev.irk[id], sizeof(bt_dev.irk[id]));
 }

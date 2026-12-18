@@ -383,6 +383,11 @@ static ZTEST(bt_id_settings, test_identity_persists)
 	zassert_equal(addr.type, BT_ADDR_LE_RANDOM, "Generated identity is not random");
 	zassert_ok(bt_disable(), "Bluetooth disable failed");
 
+	if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
+		/* Simulate a stored identity from firmware without privacy. */
+		zassert_ok(settings_delete("bt/irk"), "Failed to clear the stored IRK");
+	}
+
 	bt_addr_le_t restored;
 
 	zassert_ok(bt_enable(NULL), "Bluetooth re-init failed");
@@ -392,6 +397,15 @@ static ZTEST(bt_id_settings, test_identity_persists)
 	zassert_true(bt_addr_le_eq(&restored, &addr), "The restored identity address changed");
 
 	zassert_ok(bt_disable(), "Bluetooth disable failed");
+
+	if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
+		const uint8_t zero_irk[BT_IRK_SIZE] = {0};
+		uint8_t irk[BT_IRK_SIZE];
+
+		zassert_equal(settings_load_one("bt/irk", irk, sizeof(irk)), sizeof(irk),
+			      "Failed to read the regenerated IRK");
+		zassert_false(util_memeq(irk, zero_irk, sizeof(irk)), "Regenerated IRK is zero");
+	}
 }
 #else
 static bt_addr_le_t test_addr(uint8_t value)
