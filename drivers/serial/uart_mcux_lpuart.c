@@ -792,6 +792,7 @@ static int configure_and_start_rx_dma(
 		LOG_ERR("Failed to start DMA(Rx) Ch %d(%d)",
 			config->rx_dma_config.dma_channel,
 			ret);
+		return ret;
 	}
 	LPUART_EnableRxDMA(lpuart, true);
 	return ret;
@@ -1136,13 +1137,21 @@ static int mcux_lpuart_rx_enable(const struct device *dev, uint8_t *buf, const s
 	data->async.next_rx_buffer = NULL;
 	data->async.next_rx_buffer_len = 0U;
 
-	LPUART_EnableInterrupts(get_base(dev), kLPUART_IdleLineInterruptEnable |
-					      kLPUART_RxOverrunInterruptEnable |
-					      kLPUART_NoiseErrorInterruptEnable |
-					      kLPUART_FramingErrorInterruptEnable |
-					      kLPUART_ParityErrorInterruptEnable);
 	prepare_rx_dma_block_config(dev);
 	const int ret = configure_and_start_rx_dma(config, data, lpuart);
+
+	if (ret != 0) {
+		rx_dma_params->buf = NULL;
+		rx_dma_params->buf_len = 0U;
+		irq_unlock(key);
+		return ret;
+	}
+
+	LPUART_EnableInterrupts(lpuart, kLPUART_IdleLineInterruptEnable |
+				       kLPUART_RxOverrunInterruptEnable |
+				       kLPUART_NoiseErrorInterruptEnable |
+				       kLPUART_FramingErrorInterruptEnable |
+				       kLPUART_ParityErrorInterruptEnable);
 
 	/* Request the next buffer for when this buffer is full for continuous reception */
 	async_evt_rx_buf_request(dev);
