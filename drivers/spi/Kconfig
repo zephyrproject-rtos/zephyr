@@ -214,7 +214,6 @@ source "drivers/spi/Kconfig.renesas_ra8"
 source "drivers/spi/Kconfig.renesas_rx"
 source "drivers/spi/Kconfig.renesas_rz"
 source "drivers/spi/Kconfig.rockchip"
-source "drivers/spi/Kconfig.rpi_pico"
 source "drivers/spi/Kconfig.rts5817"
 source "drivers/spi/Kconfig.rts5912"
 source "drivers/spi/Kconfig.rv32m1_lpspi"
@@ -239,6 +238,7 @@ source "drivers/spi/Kconfig.xlnx"
 source "drivers/spi/Kconfig.xlnx_zynqmp_gqspi"
 source "drivers/spi/Kconfig.xmc4xxx"
 source "drivers/spi/spi_nxp_lpspi/Kconfig"
+source "drivers/spi/spi_rpi_pico_pio/Kconfig"
 # zephyr-keep-sorted-stop
 
 endif # SPI
