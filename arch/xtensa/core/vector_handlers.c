@@ -798,6 +798,23 @@ void *xtensa_excint1_c(void *esf)
 				 */
 				cause = XTENSA_EXCCAUSE_CUSTOM_ZEPHYR_EXCEPTION;
 				reason = bsa->a2;
+
+#ifdef CONFIG_USERSPACE
+				/* xtensa_arch_except() is reachable from user
+				 * mode (it lives in the shared .text mapping),
+				 * so a user thread can call it directly and
+				 * bypass the sanitizing done by the
+				 * xtensa_user_fault syscall. A user thread may
+				 * only raise an oops or a stack-check failure;
+				 * clamp any other reason it supplies so it
+				 * cannot forge a kernel panic or drive fatal
+				 * policy with an arbitrary code.
+				 */
+				if (((bsa->ps & PS_RING_MASK) != 0U) &&
+				    (reason != K_ERR_STACK_CHK_FAIL)) {
+					reason = K_ERR_KERNEL_OOPS;
+				}
+#endif /* CONFIG_USERSPACE */
 			} else if (pc == (void *)&xtensa_arch_kernel_oops_epc) {
 				/* This intentional ill is from xtensa_arch_kernel_oops().
 				 * Kernel OOPS has to be explicitly raised so we can simply
