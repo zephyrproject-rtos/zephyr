@@ -225,11 +225,13 @@ module-str = Common Audio Profile Common
 source "subsys/logging/Kconfig.template.log_config_inherit"
 endif # BT_AUDIO
 
-if BT_CAP
+if BT_CAP_STREAM
+
 module = BT_CAP_STREAM
 module-str = Common Audio Profile Stream
 source "subsys/logging/Kconfig.template.log_config_inherit"
-endif # BT_CAP
+
+endif # BT_CAP_STREAM
 
 # CSIP
 
