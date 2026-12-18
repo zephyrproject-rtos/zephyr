@@ -102,6 +102,7 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 	 * which will give the packet to correct net_context(s).
 	 */
 	struct net_pkt *clone = NULL;
+	bool pkt_queued = false;
 	int i;
 
 	for (i = 0; i < ARRAY_SIZE(receivers); i++) {
@@ -152,8 +153,17 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 
 		NET_DBG("[%d] ctx %p pkt %p st %d", i, ctx, clone, status);
 
-		/* if pkt is NULL, EOF */
-		if (!clone) {
+		if (!net_context_is_used(ctx) || (clone != NULL && sock_is_eof(ctx))) {
+			/* The socket was closed while this waited for the
+			 * lock, after its receive queue was flushed.
+			 */
+			NET_DBG("[%d] ctx %p closed, drop pkt %p", i, ctx, clone);
+
+			if (clone != NULL && clone != pkt) {
+				net_pkt_unref(clone);
+			}
+		} else if (clone == NULL) {
+			/* if pkt is NULL, EOF */
 			struct net_pkt *last_pkt =
 				k_fifo_peek_tail(&ctx->recv_q);
 
@@ -176,6 +186,10 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 			net_pkt_set_eof(clone, false);
 
 			k_fifo_put(&ctx->recv_q, clone);
+
+			if (clone == pkt) {
+				pkt_queued = true;
+			}
 		}
 
 		if (ctx->cond.lock) {
@@ -185,7 +199,8 @@ static void zcan_received_cb(struct net_context *ctx, struct net_pkt *pkt,
 		k_condvar_signal(&ctx->cond.recv);
 	}
 
-	if (clone && clone != pkt) {
+	/* The original is ours unless a receiver queued it */
+	if (pkt != NULL && !pkt_queued) {
 		net_pkt_unref(pkt);
 	}
 }
@@ -485,19 +500,28 @@ static int can_close_socket(struct net_context *ctx)
 	return ret;
 }
 
-static int can_sock_close_vmeth(void *obj)
+static int can_sock_close2_vmeth(void *obj, int sock)
 {
 	int ret;
 
 	ret = can_close_socket(obj);
 	if (ret < 0) {
 		NET_DBG("Cannot detach net_context %p (%d)", obj, ret);
-
-		errno = -ret;
-		ret = -1;
 	}
 
-	return ret;
+	/* Release the context and the queued frames even if the driver
+	 * filter could not be removed, as the fd is freed anyway.
+	 */
+	if (zsock_close_ctx(obj, sock) < 0) {
+		return -1;
+	}
+
+	if (ret < 0) {
+		errno = -ret;
+		return -1;
+	}
+
+	return 0;
 }
 
 static int can_sock_poll_prepare_vmeth(void *obj, struct zvfs_pollfd *pfd,
@@ -801,7 +825,7 @@ static const struct socket_op_vtable can_sock_fd_op_vtable = {
 	.fd_vtable = {
 		.read = can_sock_read_vmeth,
 		.write = can_sock_write_vmeth,
-		.close = can_sock_close_vmeth,
+		.close2 = can_sock_close2_vmeth,
 		.ioctl = can_sock_ioctl_vmeth,
 		.poll_prepare = can_sock_poll_prepare_vmeth,
 		.poll_update = can_sock_poll_update_vmeth,
