@@ -244,6 +244,8 @@ struct policy_engine {
 	struct usbc_timer_t pd_t_chunking_not_supported;
 	/** Time to wait before resending message after WAIT reception */
 	struct usbc_timer_t pd_t_wait_to_resend;
+	/** tAMSRepeat timer, before sending a DR_Swap answered with Wait again */
+	struct usbc_timer_t pd_t_dr_swap_wait;
 
 #ifdef CONFIG_USBC_CSM_SUPPORTS_SINK
 	/** tTypeCSinkWaitCap timer */
@@ -613,6 +615,15 @@ void pe_set_data_role(const struct device *dev, enum tc_data_role dr);
  * @retval power role
  */
 enum tc_power_role pe_get_power_role(const struct device *dev);
+
+/**
+ * @brief Check if the port is attached as a Source
+ *
+ * @param dev Pointer to the device structure for the driver instance
+ *
+ * @retval true if the port is a Source
+ */
+bool pe_is_source(const struct device *dev);
 
 /**
  * @brief Get cable plug role

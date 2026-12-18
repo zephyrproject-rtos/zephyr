@@ -507,9 +507,6 @@ enum smf_state_result pe_snk_ready_run(void *obj)
 		if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_WAIT_SINK_REQUEST)) {
 			pe_set_state(dev, PE_SNK_SELECT_CAPABILITY);
 			return SMF_EVENT_PROPAGATE;
-		} else if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_WAIT_DATA_ROLE_SWAP)) {
-			pe_set_state(dev, PE_DRS_SEND_SWAP);
-			return SMF_EVENT_PROPAGATE;
 		}
 	}
 
