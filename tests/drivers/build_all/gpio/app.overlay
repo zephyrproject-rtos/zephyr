@@ -779,6 +779,22 @@
 				crcen-gpios = <&test_gpio 0 0>;
 				status = "okay";
 			};
+
+			test_spi_ad74115h: ad74115h@e {
+				compatible = "adi,ad74115h";
+				reg = <0x0e>;
+				spi-max-frequency = <0>;
+				adi,ch-func = <8>;
+
+				test_spi_ad74115h_din: gpio-controller {
+					compatible = "adi,ad74115h-din";
+					gpio-controller;
+					#gpio-cells = <2>;
+					ngpios = <1>;
+					adi,digital-input-threshold-mode-fixed;
+					adi,digital-input-threshold = <42>;
+				};
+			};
 		};
 
 		test_gpio: gpio@deadbeef {

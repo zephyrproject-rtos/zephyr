@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config GPIO_AD74115H_DIN
+	bool "AD74115H digital input driver"
+	default y
+	depends on DT_HAS_ADI_AD74115H_DIN_ENABLED
+	depends on SPI
+	select MFD
+	help
+	  Enable the digital input driver for the Analog Devices AD74115H
+	  software configurable input/output.

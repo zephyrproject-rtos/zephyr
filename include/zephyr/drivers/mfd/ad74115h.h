@@ -39,6 +39,13 @@ extern "C" {
 /** Input node of ADC conversion 1 (CONV1_MUX) */
 #define AD74115H_ADC_CONFIG_CONV1_MUX_MASK   GENMASK(1, 0)
 
+/** Digital input configuration register 2 */
+#define AD74115H_REG_DIN_CONFIG2               0x05U
+/** Fixed comparator threshold instead of one relative to AVDD (DIN_THRESH_MODE) */
+#define AD74115H_DIN_CONFIG2_THRESH_MODE_FIXED BIT(7)
+/** Comparator threshold code, 0 to 98 (COMP_THRESH) */
+#define AD74115H_DIN_CONFIG2_COMP_THRESH_MASK  GENMASK(6, 0)
+
 /** Output configuration register */
 #define AD74115H_REG_OUTPUT_CONFIG               0x06U
 /** Low sink and source current limits in the output functions (I_LIMIT) */
@@ -64,6 +71,11 @@ extern "C" {
 #define AD74115H_ADC_CONV1_EN      BIT(0)
 /** Enable ADC conversion 2 (CONV2_EN) */
 #define AD74115H_ADC_CONV2_EN      BIT(1)
+
+/** Digital input comparator output register */
+#define AD74115H_REG_DIN_COMP_OUT 0x40U
+/** Debounced output of the digital input comparator (DIN_COMP_OUT) */
+#define AD74115H_DIN_COMP_OUT     BIT(0)
 
 /** Live status register */
 #define AD74115H_REG_LIVE_STATUS 0x42U
