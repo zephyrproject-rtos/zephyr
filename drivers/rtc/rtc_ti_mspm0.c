@@ -531,7 +531,7 @@ static DEVICE_API(rtc, rtc_ti_mspm0_driver_api) = {
 		(.irq_config_func = ti_mspm0_config_irq_##n,))			\
 	};									\
 										\
-DEVICE_DT_INST_DEFINE(n, &rtc_ti_mspm0_init, NULL, &rtc_data_##n,		\
+DEVICE_DT_INST_DEFINE(n, rtc_ti_mspm0_init, NULL, &rtc_data_##n,		\
 		      &rtc_config_##n, PRE_KERNEL_1,				\
 		      CONFIG_RTC_INIT_PRIORITY, &rtc_ti_mspm0_driver_api);
 

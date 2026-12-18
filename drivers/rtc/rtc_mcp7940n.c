@@ -343,7 +343,7 @@ static DEVICE_API(rtc, mcp7940n_driver_api) = {
                                                                                                    \
 	static struct mcp7940n_data mcp7940n_data_##inst;                                          \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &mcp7940n_init, NULL, &mcp7940n_data_##inst,                   \
+	DEVICE_DT_INST_DEFINE(inst, mcp7940n_init, NULL, &mcp7940n_data_##inst,                   \
 			      &mcp7940n_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,      \
 			      &mcp7940n_driver_api);
 

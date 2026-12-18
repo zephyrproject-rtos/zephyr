@@ -662,7 +662,7 @@ int pcf2123_init(const struct device *dev)
                                                                                                    \
 	static struct pcf2123_data pcf2123_data_##inst;                                            \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &pcf2123_init, NULL, &pcf2123_data_##inst,                     \
+	DEVICE_DT_INST_DEFINE(inst, pcf2123_init, NULL, &pcf2123_data_##inst,                     \
 			      &pcf2123_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,       \
 			      &pcf2123_driver_api);
 

@@ -596,7 +596,7 @@ static DEVICE_API(rtc, rv3032_driver_api) = {
 	};                                                                                         \
 	static struct rv3032_data rv3032_data_##inst;                                              \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &rv3032_init, NULL, &rv3032_data_##inst,                       \
+	DEVICE_DT_INST_DEFINE(inst, rv3032_init, NULL, &rv3032_data_##inst,                       \
 			      &rv3032_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,        \
 			      &rv3032_driver_api);
 

@@ -892,7 +892,7 @@ static int rtc_ds3231_init(const struct device *dev)
 		.isw_gpios = GPIO_DT_SPEC_INST_GET_OR(inst, isw_gpios, {NULL}),                    \
 		.freq_32k_gpios = GPIO_DT_SPEC_INST_GET_OR(inst, freq_32khz_gpios, {NULL})};       \
 	PM_DEVICE_DT_INST_DEFINE(inst, rtc_ds3231_pm_action);                                      \
-	DEVICE_DT_INST_DEFINE(inst, &rtc_ds3231_init, PM_DEVICE_DT_INST_GET(inst),                 \
+	DEVICE_DT_INST_DEFINE(inst, rtc_ds3231_init, PM_DEVICE_DT_INST_GET(inst),                 \
 			      &rtc_ds3231_data_##inst, &rtc_ds3231_conf_##inst, POST_KERNEL,       \
 			      CONFIG_RTC_DS3231_INIT_PRIORITY, &driver_api);
 

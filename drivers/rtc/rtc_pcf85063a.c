@@ -514,7 +514,7 @@ static int pcf85063a_init(const struct device *dev)
                                                                                                    \
 	static struct pcf85063a_data pcf85063a_data_##inst;                                        \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &pcf85063a_init, NULL, &pcf85063a_data_##inst,                 \
+	DEVICE_DT_INST_DEFINE(inst, pcf85063a_init, NULL, &pcf85063a_data_##inst,                 \
 			      &pcf85063a_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,     \
 			      &pcf85063a_driver_api);
 

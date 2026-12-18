@@ -964,7 +964,7 @@ static DEVICE_API(rtc, pcf8523_driver_api) = {
                                                                                                    \
 	PM_DEVICE_DT_INST_DEFINE(inst, pcf8523_pm_action);                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &pcf8523_init, PM_DEVICE_DT_INST_GET(inst),                    \
+	DEVICE_DT_INST_DEFINE(inst, pcf8523_init, PM_DEVICE_DT_INST_GET(inst),                    \
 			      &pcf8523_data_##inst, &pcf8523_config_##inst, POST_KERNEL,           \
 			      CONFIG_RTC_INIT_PRIORITY, &pcf8523_driver_api);
 

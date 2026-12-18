@@ -342,7 +342,7 @@ static DEVICE_API(rtc, siwx91x_rtc_driver_api) = {
                                                                                                    \
 	static struct siwx91x_rtc_data siwx91x_rtc_data##inst;                                     \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, &siwx91x_rtc_init, NULL, &siwx91x_rtc_data##inst,              \
+	DEVICE_DT_INST_DEFINE(inst, siwx91x_rtc_init, NULL, &siwx91x_rtc_data##inst,              \
 			      &siwx91x_rtc_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,   \
 			      &siwx91x_rtc_driver_api);
 
