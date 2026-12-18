@@ -9,7 +9,8 @@
  *
  * The DAC is exposed as DAC channel 0 with 14-bit resolution. With the voltage
  * output channel function it sets 0 V to 12 V, with the current output channel
- * function 0 mA to 25 mA.
+ * function 0 mA to 25 mA. With the loop powered current input channel function
+ * it sets the current limit, 0 mA to 25 mA.
  */
 
 #define DT_DRV_COMPAT adi_ad74115h_dac
@@ -83,7 +84,8 @@ static int dac_ad74115h_init(const struct device *dev)
 
 	ch_func = mfd_ad74115h_ch_func(config->mfd_dev);
 	if ((ch_func != AD74115H_CH_FUNC_VOLTAGE_OUTPUT) &&
-	    (ch_func != AD74115H_CH_FUNC_CURRENT_OUTPUT)) {
+	    (ch_func != AD74115H_CH_FUNC_CURRENT_OUTPUT) &&
+	    (ch_func != AD74115H_CH_FUNC_CURRENT_INPUT_LOOP_POWER)) {
 		LOG_ERR("unsupported channel function %u", ch_func);
 		return -ENOTSUP;
 	}
