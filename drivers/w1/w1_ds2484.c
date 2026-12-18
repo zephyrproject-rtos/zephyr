@@ -115,6 +115,12 @@ static int ds2484_init(const struct device *dev)
 	const struct ds2484_config *config = dev->config;
 	struct ds2484_data *data = dev->data;
 
+	ret = k_mutex_init(&data->w1_data.bus_lock);
+	if (ret != 0) {
+		LOG_ERR("Failed to initialize bus lock");
+		return ret;
+	}
+
 	if (config->slpz_spec.port) {
 		if (!gpio_is_ready_dt(&config->slpz_spec)) {
 			LOG_ERR_DEVICE_NOT_READY(config->slpz_spec.port);

@@ -148,11 +148,18 @@ static int w1_max32_init(const struct device *dev)
 {
 	int ret;
 	const struct max32_w1_config *const cfg = dev->config;
+	struct max32_w1_data *data = dev->data;
 	mxc_owm_cfg_t mxc_owm_cfg;
 
 	if (!device_is_ready(cfg->clock)) {
 		LOG_ERR_DEVICE_NOT_READY(cfg->clock);
 		return -ENODEV;
+	}
+
+	ret = k_mutex_init(&data->w1_data.bus_lock);
+	if (ret != 0) {
+		LOG_ERR("Failed to initialize bus lock");
+		return ret;
 	}
 
 	MXC_OWM_Shutdown();
