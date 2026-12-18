@@ -1612,6 +1612,9 @@ size_t quic_take_handshake_ack(struct quic_endpoint *ep, enum quic_secret_level 
 			       uint8_t *buf, size_t size);
 int quic_tls_send_callback(void *user_data, enum quic_secret_level level,
 			   const uint8_t *data, size_t len);
+int tls_check_message_order(const struct quic_tls_context *ctx,
+			    enum quic_secret_level level,
+			    uint8_t msg_type);
 int process_handshake_message(struct quic_tls_context *ctx,
 			      uint8_t msg_type,
 			      const uint8_t *msg, size_t msg_len,
@@ -1643,6 +1646,9 @@ extern uint16_t quic_test_reply_budget_spent;
 
 /* Final size of the last RESET_STREAM that was built */
 extern uint64_t quic_test_reset_final_size;
+
+/* Error code of the last CONNECTION_CLOSE sent for a CRYPTO frame */
+extern uint64_t quic_test_crypto_close_code;
 void quic_token_cache_store(const struct net_sockaddr *remote_addr,
 			    const uint8_t *token, size_t token_len);
 size_t quic_token_cache_take(const struct net_sockaddr *remote_addr,
