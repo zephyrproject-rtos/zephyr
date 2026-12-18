@@ -39,6 +39,11 @@ struct fake_hci_ctlr fake_hci = {
 	.le_acl_num = 1U,
 };
 
+const bt_addr_le_t fake_hci_peer_addr = {
+	.type = BT_ADDR_LE_RANDOM,
+	.a.val = {0x01U, 0x53U, 0x00U, 0x5EU, 0x00U, 0xC0U},
+};
+
 static const struct fake_hci_cb *test_cb;
 
 void fake_hci_cb_set(const struct fake_hci_cb *cb)

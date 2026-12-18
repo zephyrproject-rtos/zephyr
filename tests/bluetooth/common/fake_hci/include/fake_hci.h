@@ -40,6 +40,11 @@ struct fake_hci_ctlr {
 
 extern struct fake_hci_ctlr fake_hci;
 
+/* A static random address from the documentation range, for a test that needs the address of
+ * some other device
+ */
+extern const bt_addr_le_t fake_hci_peer_addr;
+
 struct fake_hci_cb {
 	/* A command from the Host, in the context of the driver's send(). buf holds the
 	 * parameters. Returns true when the test has answered the command, or answers it later
