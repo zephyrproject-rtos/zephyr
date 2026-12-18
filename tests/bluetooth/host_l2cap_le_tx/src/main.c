@@ -1147,6 +1147,34 @@ static ZTEST(host_l2cap_le_tx, test_ecred_connect_encrypt_retry_no_buf)
 	conn_up();
 }
 
+/* A channel that is disconnected while it waits for encryption is not
+ * connected again on the Encryption Change, so the response to its
+ * Disconnection Request still finds it
+ */
+static ZTEST(host_l2cap_le_tx, test_ecred_connect_encrypt_retry_disconnected)
+{
+	static struct bt_l2cap_le_chan ecred_chan;
+	struct bt_l2cap_chan *chans[] = { &ecred_chan.chan, NULL };
+
+	ecred_chan.chan.ops = &chan_ops;
+
+	zassert_ok(bt_l2cap_ecred_chan_connect(conn, chans, PSM));
+	ecred_conn_answer(1U, BT_L2CAP_LE_ERR_ENCRYPTION);
+	net_buf_unref(tx(BT_L2CAP_CID_SMP));
+
+	zassert_ok(bt_l2cap_chan_disconnect(&ecred_chan.chan));
+	encrypt_change();
+
+	(void)disconn_accept();
+	zexpect_equal(ecred_chan.state, BT_L2CAP_DISCONNECTED);
+	tx_none();
+
+	/* The tests that follow get a connection without security */
+	conn_lost();
+	bt_conn_drop(&conn);
+	conn_up();
+}
+
 static int reconfigure(void *arg)
 {
 	struct bt_l2cap_chan *chans[] = { arg, NULL };
