@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/dt-bindings/clock/mcux_lpc_syscon_clock.h>
+#include <zephyr/irq.h>
 #include <soc.h>
 #include <fsl_clock.h>
 
@@ -68,6 +69,40 @@ static bool mcux_lpc_syscon_ctimer_gate(uint32_t clock_name, clock_ip_name_t *ga
 
 #if defined(CONFIG_PWM_MCUX_SCTIMER) && defined(SCT_CLOCKS)
 static const clock_ip_name_t mcux_syscon_sct_clocks[] = SCT_CLOCKS;
+#endif
+
+#if defined(CONFIG_SOC_FAMILY_MCXA)
+static void mcux_lpc_syscon_set_lpuart_gate(uint32_t clock_name, bool enable)
+{
+	static const uint32_t clock_ids[] = {
+		MCUX_LPUART0_CLK, MCUX_LPUART1_CLK, MCUX_LPUART2_CLK,
+		MCUX_LPUART3_CLK, MCUX_LPUART4_CLK, MCUX_LPUART5_CLK,
+	};
+	static const clock_ip_name_t gates[] = LPUART_CLOCKS;
+	size_t index;
+
+	BUILD_ASSERT(ARRAY_SIZE(gates) <= ARRAY_SIZE(clock_ids), "Missing LPUART clock IDs");
+
+	for (index = 0; index < ARRAY_SIZE(gates); index++) {
+		if (clock_ids[index] == clock_name) {
+			break;
+		}
+	}
+
+	if (index == ARRAY_SIZE(gates)) {
+		return;
+	}
+
+	/* The HAL unlocks and re-locks the shared clock configuration around the write. */
+	unsigned int key = irq_lock();
+
+	if (enable) {
+		CLOCK_EnableClock(gates[index]);
+	} else {
+		CLOCK_DisableClock(gates[index]);
+	}
+	irq_unlock(key);
+}
 #endif
 
 static int mcux_lpc_syscon_clock_control_on(const struct device *dev,
@@ -585,12 +620,20 @@ static int mcux_lpc_syscon_clock_control_on(const struct device *dev,
 	}
 #endif
 
+#if defined(CONFIG_SOC_FAMILY_MCXA)
+	mcux_lpc_syscon_set_lpuart_gate((uint32_t)sub_system, true);
+#endif
+
 	return 0;
 }
 
 static int mcux_lpc_syscon_clock_control_off(const struct device *dev,
 					     clock_control_subsys_t sub_system)
 {
+#if defined(CONFIG_SOC_FAMILY_MCXA)
+	mcux_lpc_syscon_set_lpuart_gate((uint32_t)sub_system, false);
+#endif
+
 #if defined(CONFIG_COUNTER_NXP_MRT)
 	if ((uint32_t)sub_system == MCUX_MRT_CLK) {
 #if defined(CONFIG_SOC_FAMILY_LPC) || defined(CONFIG_SOC_SERIES_RW6XX) ||                          \
