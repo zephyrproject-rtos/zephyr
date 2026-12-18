@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - counter
+    - drivers
+    - pm
+  filter: dt_alias_exists("counter-pm-counter") and dt_alias_exists("counter-pm-owner")
+  harness: ztest
+
+tests:
+  drivers.counter.pm.device:
+    platform_allow:
+      - frdm_rw612
+    integration_platforms:
+      - frdm_rw612
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=n
+    testcases:
+      - counter_pm.idle_suspend_resume
+
+  drivers.counter.pm.runtime.consumer_managed:
+    platform_allow:
+      - frdm_rw612
+    integration_platforms:
+      - frdm_rw612
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE=n
+      - CONFIG_TEST_COUNTER_PM_RUNTIME=y
+    testcases:
+      - counter_pm.runtime_suspend_resume
