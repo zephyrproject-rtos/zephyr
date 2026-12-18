@@ -75,7 +75,7 @@ ZTEST(input_api, test_sequence_thread)
 	zassert_false(input_queue_empty());
 
 	/* next message finds the queue full */
-	ret = input_report(&fake_dev, INPUT_EV_KEY, 0, 1, K_NO_WAIT);
+	ret = input_report_timeout(&fake_dev, INPUT_EV_KEY, 0, 1, K_NO_WAIT);
 	zassert_equal(ret, -ENOMSG, "ret: %d", ret);
 
 	k_sem_give(&cb_start);
@@ -160,21 +160,21 @@ ZTEST(input_api, test_report_apis)
 	zassert_equal(last_event.code, INPUT_REL_Y);
 	zassert_equal(last_event.value, -100);
 
-	ret = input_report(&fake_dev, INPUT_EV_MSC, INPUT_MSC_SCAN, 0x12341234, K_FOREVER);
+	ret = input_report(&fake_dev, INPUT_EV_MSC, INPUT_MSC_SCAN, 0x12341234);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_MSC);
 	zassert_equal(last_event.code, INPUT_MSC_SCAN);
 	zassert_equal(last_event.value, 0x12341234);
 
-	ret = input_report(&fake_dev, INPUT_EV_VENDOR_START, 0xaaaa, 0xaaaaaaaaU, K_FOREVER);
+	ret = input_report(&fake_dev, INPUT_EV_VENDOR_START, 0xaaaa, 0xaaaaaaaaU);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_VENDOR_START);
 	zassert_equal(last_event.code, 0xaaaa);
 	zassert_equal(last_event.value, 0xaaaaaaaaU);
 
-	ret = input_report(&fake_dev, INPUT_EV_VENDOR_STOP, 0x5555, 0x55555555, K_FOREVER);
+	ret = input_report(&fake_dev, INPUT_EV_VENDOR_STOP, 0x5555, 0x55555555);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_VENDOR_STOP);
@@ -215,7 +215,7 @@ ZTEST(input_api, test_report_apis)
 		zassert_equal(message_count_unfiltered, 0);
 	}
 
-	ret = input_report(&fake_dev, INPUT_EV_KEY, INPUT_KEY_C, 1, K_NO_WAIT);
+	ret = input_report(&fake_dev, INPUT_EV_KEY, INPUT_KEY_C, 1);
 	zassert_equal(ret, 0);
 	zassert_equal(last_event.dev, &fake_dev);
 	zassert_equal(last_event.type, INPUT_EV_KEY);

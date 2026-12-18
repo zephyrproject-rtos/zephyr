@@ -73,7 +73,7 @@ struct input_event {
 };
 
 /**
- * @brief Report a new input event.
+ * @brief Report a new input event with an explicit timeout.
  *
  * This causes all the callbacks for the specified device to be executed,
  * either synchronously or through the input thread if utilized.
@@ -90,9 +90,20 @@ struct input_event {
  * @retval <0 negative if @kconfig{CONFIG_INPUT_MODE_THREAD} is enabled and the
  *         message failed to be enqueued.
  */
-int input_report(const struct device *dev,
-		 uint16_t type, uint16_t code, int32_t value,
-		 k_timeout_t timeout);
+int input_report_timeout(const struct device *dev,
+			 uint16_t type, uint16_t code, int32_t value,
+			 k_timeout_t timeout);
+
+/**
+ * @brief Report a new input event. Uses @ref K_FOREVER as timeout.
+ *
+ * @see input_report_timeout() for more details.
+ */
+static inline int input_report(const struct device *dev,
+			       uint16_t type, uint16_t code, int32_t value)
+{
+	return input_report_timeout(dev, type, code, value, K_FOREVER);
+}
 
 /**
  * @brief Report a new @ref INPUT_EV_KEY input event, note that value is
@@ -103,7 +114,7 @@ int input_report(const struct device *dev,
 static inline int input_report_key(const struct device *dev,
 				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_KEY, code, !!value, K_FOREVER);
+	return input_report(dev, INPUT_EV_KEY, code, !!value);
 }
 
 /**
@@ -115,7 +126,7 @@ static inline int input_report_key(const struct device *dev,
 static inline int input_report_rel(const struct device *dev,
 				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_REL, code, value, K_FOREVER);
+	return input_report(dev, INPUT_EV_REL, code, value);
 }
 
 /**
@@ -127,7 +138,7 @@ static inline int input_report_rel(const struct device *dev,
 static inline int input_report_abs(const struct device *dev,
 				   uint16_t code, int32_t value)
 {
-	return input_report(dev, INPUT_EV_ABS, code, value, K_FOREVER);
+	return input_report(dev, INPUT_EV_ABS, code, value);
 }
 
 /**
@@ -147,7 +158,7 @@ static inline int input_sync(const struct device *dev)
 		return 0;
 	}
 
-	return input_report(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0, K_FOREVER);
+	return input_report(dev, INPUT_EV_SYN, INPUT_SYN_REPORT, 0);
 }
 
 /**
