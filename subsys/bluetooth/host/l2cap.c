@@ -3168,6 +3168,26 @@ static void l2cap_chan_le_recv(struct bt_l2cap_le_chan *chan,
 		return;
 	}
 
+	/* Without alloc_buf there is no buffer to reassemble an SDU in, so the
+	 * K-frame has to carry the whole SDU. A peer may split any SDU into
+	 * several K-frames (Core 7.0 Vol 3 Part A 7.3.1): the disconnection for
+	 * it is a limit of this implementation. For a payload longer than the
+	 * SDU length, Core 7.0 Vol 3 Part A 3.4.3 requires the disconnection.
+	 */
+	if (sdu_len != buf->len) {
+		LOG_WRN("SDU length %u does not match K-frame payload %u", sdu_len, buf->len);
+		err = bt_l2cap_chan_disconnect(&chan->chan);
+		if (err != 0) {
+			/* The peer has no credit left for the channel and would
+			 * wait forever: shut it down, as l2cap_chan_send_credits()
+			 * does
+			 */
+			LOG_ERR("Unable to disconnect (err %d)", err);
+			l2cap_chan_shutdown(&chan->chan);
+		}
+		return;
+	}
+
 	owned_ref = net_buf_ref(buf);
 	err = chan->chan.ops->recv(&chan->chan, owned_ref);
 	if (err != -EINPROGRESS) {
