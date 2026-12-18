@@ -121,6 +121,17 @@ static void slice_perthread_fn(void *a, void *b, void *c)
 	}
 }
 
+static void slice_lowprio_fn(void *a, void *b, void *c)
+{
+	ARG_UNUSED(a);
+	ARG_UNUSED(b);
+	ARG_UNUSED(c);
+
+	while (true) {
+		k_busy_wait(10);
+	}
+}
+
 #endif /* CONFIG_TIMESLICING */
 
 /* test cases */
@@ -207,17 +218,23 @@ ZTEST(threads_scheduling, test_slice_scheduling)
  * @details
  * With CONFIG_TIMESLICE_PER_THREAD, a thread's individual time slice
  * (k_thread_time_slice_set()) must expire after the configured number of ticks
- * and invoke the registered expiry callback, which here suspends the thread.
+ * and invoke the registered expiry callback. The callback lets the first
+ * expiry pass and aborts the thread on the second, so the slice must be
+ * rearmed while the thread keeps its CPU. Lower priority threads stay ready
+ * meanwhile, one per CPU so that at least one is still queued on SMP.
  * Requires CONFIG_TIMESLICING and CONFIG_TIMESLICE_PER_THREAD; otherwise the
  * test skips.
  *
  * Test steps:
  * - Create a busy-looping thread and set a per-thread slice with a callback.
+ * - Start one busy-looping lower priority thread per CPU.
  * - Tick-align and start the thread.
- * - Wait for the callback (which suspends the thread) and confirm it stopped.
+ * - Wait for the second expiry (which aborts the thread) with a timeout and
+ *   confirm it stopped.
  *
  * Expected result:
- * - The per-thread slice expires, the callback runs, and the thread is suspended.
+ * - The per-thread slice expires twice, the callback runs each time, and the
+ *   thread is aborted.
  *
  * @ingroup tests_kernel_sched
  *
@@ -237,12 +254,31 @@ ZTEST(threads_scheduling, test_slice_perthread)
 			1, 0, K_FOREVER);
 	k_thread_time_slice_set(&t[0], PERTHREAD_SLICE_TICKS, slice_expired, &t[0]);
 
+	/* Lower priority threads stay ready behind t[0], one per CPU so that
+	 * the other CPUs cannot drain them all: the slice of t[0] must still
+	 * be rearmed when it keeps the CPU.
+	 */
+	int n_low = MIN(arch_num_cpus(), NUM_THREAD - 1);
+
+	for (int i = 1; i <= n_low; i++) {
+		k_thread_create(&t[i], tstacks[i], STACK_SIZE, slice_lowprio_fn, NULL, NULL, NULL,
+				2, 0, K_NO_WAIT);
+	}
+
 	/* Tick align, set up, then start */
 	k_usleep(1);
 	last_cyc = k_cycle_get_32();
 	k_thread_start(&t[0]);
 
-	k_sem_take(&perthread_sem, K_FOREVER);
+	int ret = k_sem_take(&perthread_sem, K_TICKS(4 * PERTHREAD_SLICE_TICKS));
+
+	if (ret != 0) {
+		k_thread_abort(&t[0]);
+	}
+	for (int i = 1; i <= n_low; i++) {
+		k_thread_abort(&t[i]);
+	}
+	zassert_ok(ret, "second slice expiry never arrived");
 	zassert_false(perthread_running, "thread failed to suspend");
 #else
 	ztest_test_skip();
