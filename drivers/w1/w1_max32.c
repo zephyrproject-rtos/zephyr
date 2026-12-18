@@ -51,13 +51,22 @@ static int api_reset_bus(const struct device *dev)
 	return ret;
 }
 
+/*
+ * The presence detect flag is only updated by a bus reset, so it can be stale after earlier
+ * failed transactions. Issue a fresh reset to find out whether any peripheral is present.
+ */
+static bool no_peripheral_on_bus(const struct device *dev)
+{
+	return api_reset_bus(dev) == 0;
+}
+
 static int api_read_bit(const struct device *dev)
 {
 	int ret;
 
 	ret = MXC_OWM_ReadBit();
 	if (ret < 0) {
-		if (MXC_OWM_GetPresenceDetect() == 0) {
+		if (no_peripheral_on_bus(dev)) {
 			/* if no peripheral connected to the bus, read bits shall be logical ones */
 			ret = 1;
 		} else {
@@ -74,7 +83,7 @@ static int api_write_bit(const struct device *dev, bool bit)
 
 	ret = MXC_OWM_WriteBit(bit);
 	if (ret < 0) {
-		if (MXC_OWM_GetPresenceDetect() == 0) {
+		if (no_peripheral_on_bus(dev)) {
 			/* if no peripheral connected to the bus, write shall success */
 			ret = 0;
 		} else {
@@ -91,7 +100,7 @@ static int api_read_byte(const struct device *dev)
 
 	ret = MXC_OWM_ReadByte();
 	if (ret < 0) {
-		if (MXC_OWM_GetPresenceDetect() == 0) {
+		if (no_peripheral_on_bus(dev)) {
 			/* if no peripheral connected to the bus, read bits shall be logical ones */
 			ret = 0xff;
 		} else {
@@ -108,7 +117,7 @@ static int api_write_byte(const struct device *dev, uint8_t byte)
 
 	ret = MXC_OWM_WriteByte(byte);
 	if (ret < 0) {
-		if (MXC_OWM_GetPresenceDetect() == 0) {
+		if (no_peripheral_on_bus(dev)) {
 			/* if no peripheral connected to the bus, write shall success */
 			ret = 0;
 		} else {
