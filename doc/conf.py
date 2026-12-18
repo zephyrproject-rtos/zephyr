@@ -322,6 +322,9 @@ doxyrunner_projects = {
         "fmt_vars": {
             "ZEPHYR_BASE": str(ZEPHYR_BASE),
             "ZEPHYR_VERSION": version,
+            # Interpreter that runs the input filters.
+            "PYTHON_EXECUTABLE": sys.executable,
+            "DOXY_FILTER_DIR": str(ZEPHYR_BASE / "doc" / "_scripts"),
             # Directory with the generated requirement .dox files (populated by
             # the CMake 'requirements' target before the Sphinx build runs).
             "DOXY_REQ_INPUT": os.environ.get(

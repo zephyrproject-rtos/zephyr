@@ -436,6 +436,7 @@ def run_doxygen(base: Path, outdir: Path, doxyfile_in: Path) -> Path:
             "XML_PROGRAMLISTING = NO",
             "HAVE_DOT = NO",
             "SOURCE_BROWSER = NO",
+            "FILTER_PATTERNS =",
             "QUIET = YES",
             "WARNINGS = NO",
             "WARN_IF_UNDOCUMENTED = NO",
