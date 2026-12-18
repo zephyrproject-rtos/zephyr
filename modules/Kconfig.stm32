@@ -960,10 +960,10 @@ config USE_STM32_UTIL_I3C
 	  Enable STM32Cube I3C Timing Utility functions (UTILS) module driver
 
 config USE_STM32_HAL_PSA_CRYPTO_DRIVERS
-	bool "STM32 PSA crypto drivers [EXPERIMENTAL]"
+	bool "STM32 PSA crypto drivers"
 	depends on MBEDTLS_PSA_CRYPTO_C
+	default y
 	select HAS_STM32LIB
-	select EXPERIMENTAL
 
 if USE_STM32_HAL_PSA_CRYPTO_DRIVERS
 
