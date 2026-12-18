@@ -1,5 +1,7 @@
 common:
   depends_on: netif
+  modules:
+    - mbedtls
   harness: ztest
   tags:
     - shell
