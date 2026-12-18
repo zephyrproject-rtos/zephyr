@@ -29,6 +29,9 @@
 /* RFC 6762 6.7: the time to live of every record in an answer to a legacy unicast query */
 #define DNS_SD_LEGACY_TTL 10u
 
+/* Upper bound on DNS-SD records batched into one legacy unicast response */
+#define DNS_SD_LEGACY_MAX_RECORDS 16u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -242,6 +245,77 @@ int dns_sd_handle_service_type_enum(const struct dns_sd_rec *service,
  * @param rec the record to check
  */
 bool dns_sd_rec_is_valid(const struct dns_sd_rec *rec);
+
+/**
+ * @brief Check whether a DNS-SD record is valid and currently bound to a port.
+ *
+ * @param inst the DNS-SD record to check
+ * @param addr4 pointer to the IPv4 address, or NULL
+ * @param addr6 pointer to the IPv6 address, or NULL
+ *
+ * @return 0 if the service is valid and available, or a negative errno value
+ */
+int dns_sd_service_is_available(const struct dns_sd_rec *inst,
+				const struct net_in_addr *addr4,
+				const struct net_in6_addr *addr6);
+
+/**
+ * @brief Handle a DNS PTR Query matching one or more DNS-SD records.
+ *
+ * Encodes all available, non-duplicate matching PTR records into the Answer
+ * section first, followed by per-instance TXT, SRV, and deduplicated A/AAAA
+ * records in the Additional section.
+ *
+ * @param iface the network interface the query was received on, may be NULL
+ * @param records array of pointers to matching DNS-SD records
+ * @param count number of elements in @p records
+ * @param addr4 pointer to the IPv4 address, or NULL
+ * @param addr6 pointer to the IPv6 address, or NULL
+ * @param buf output buffer
+ * @param buf_size size of the output buffer
+ * @param announce if true (valid only when @p count == 1), place extra records
+ *        in the Answer section per RFC 6762 Section 8.3
+ * @param legacy legacy unicast query metadata (required when @p count > 1)
+ * @param truncated true if the caller already omitted additional matching records
+ *
+ * @return on success, number of bytes written to @p buf
+ * @return on failure, a negative errno value
+ */
+int dns_sd_handle_ptr_query_batch(struct net_if *iface,
+				  const struct dns_sd_rec *const *records,
+				  size_t count,
+				  const struct net_in_addr *addr4,
+				  const struct net_in6_addr *addr6,
+				  uint8_t *buf, uint16_t buf_size,
+				  bool announce,
+				  const struct dns_sd_legacy_query *legacy,
+				  bool truncated);
+
+/**
+ * @brief Handle a Service Type Enumeration query matching one or more records.
+ *
+ * Encodes all available, deduplicated service type PTR records into a single
+ * DNS response message.
+ *
+ * @param records array of pointers to matching DNS-SD records
+ * @param count number of elements in @p records
+ * @param addr4 pointer to the IPv4 address, or NULL
+ * @param addr6 pointer to the IPv6 address, or NULL
+ * @param buf output buffer
+ * @param buf_size size of the output buffer
+ * @param legacy legacy unicast query metadata (required when @p count > 1)
+ * @param truncated true if the caller already omitted additional matching records
+ *
+ * @return on success, number of bytes written to @p buf
+ * @return on failure, a negative errno value
+ */
+int dns_sd_handle_service_type_enum_batch(const struct dns_sd_rec *const *records,
+					  size_t count,
+					  const struct net_in_addr *addr4,
+					  const struct net_in6_addr *addr6,
+					  uint8_t *buf, uint16_t buf_size,
+					  const struct dns_sd_legacy_query *legacy,
+					  bool truncated);
 
 #ifdef __cplusplus
 };
