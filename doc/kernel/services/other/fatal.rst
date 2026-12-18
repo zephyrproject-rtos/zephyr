@@ -14,6 +14,11 @@ Failed runtime assertions (``ZASSERT()`` and the legacy ``__ASSERT()``) induce
 a fatal error. See :ref:`assert` for details on the assertion APIs and how
 their failure behavior is configured.
 
+Assertions can be compiled out, so a fatal error raised by an assertion is a
+diagnostic for a programming defect and not a fault response. Code whose
+specified response to a condition is to stop the thread or the system invokes
+a kernel oops or a kernel panic directly, see :ref:`assert_usage`.
+
 Kernel Oops
 ===========
 

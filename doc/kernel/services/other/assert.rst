@@ -20,6 +20,111 @@ Zephyr provides several assertion facilities for catching programming errors:
    The ``zassert_*`` macros report test failures, the ``ZASSERT()``
    macro raises a fatal error when a programming error is detected.
 
+.. _assert_usage:
+
+Choosing a Check
+****************
+
+A runtime assertion states a condition that a correct implementation already guarantees at that
+point of execution. It helps to find a programming defect close to its source during development
+and testing. It is not part of the behavior of the code: :kconfig:option:`CONFIG_ASSERT` is
+disabled by default outside of tests, and assertions can also be compiled out per module.
+
+.. important::
+
+   Disabling assertions must not change any specified behavior. Required operations, input
+   validation, error reporting, access checks, recovery and fault responses must not depend on
+   :kconfig:option:`CONFIG_ASSERT` or on the assertion level of a module.
+
+To choose a mechanism, ask whether the condition can occur in a correct program that runs within
+its specified operating conditions, hardware faults included. If it can, an assertion is the wrong
+mechanism, however rare or unrecoverable the condition is.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 50 50
+
+   * - Condition
+     - Mechanism
+   * - Invalid configuration that is known at build time
+     - ``BUILD_ASSERT()``
+   * - Internal invariant, unreachable code path, or precondition for which the API specifies no
+       error
+     - ``ZASSERT()``
+   * - Misuse of an API by a trusted caller, for which the API specifies an error code
+     - ``CHECKIF()``, returning the specified error
+   * - Condition that occurs in correct code: exhausted resource, timeout, busy or full object,
+       communication or hardware failure
+     - Unconditional ``if``, returning or handling the error
+   * - Data that crosses a trust boundary: system call arguments, received frames, stored data
+     - Unconditional validation before the data is used
+   * - Condition whose specified response is to stop the thread or the system
+     - Explicit :c:func:`k_oops` or :c:func:`k_panic`
+   * - Expectation in a test case
+     - ``zassert_*()`` from :ref:`Ztest <test-framework>`
+
+Rules for Runtime Assertions
+============================
+
+- The condition and the message arguments have no side effects, as neither is evaluated when the
+  assertion is disabled. Perform the operation outside of the assertion and assert on its result.
+  The legacy ``__ASSERT_EVAL()`` macro exists for the rare case where the two builds need
+  different expressions.
+- A return value that is only checked by an assertion is discarded when assertions are disabled.
+  This is acceptable only when the call cannot fail in a correct program, such as
+  :c:func:`k_mutex_lock` with :c:macro:`K_FOREVER` from a thread. In any other case, handle the
+  error.
+- A public API that asserts a precondition states that precondition in its documentation. If
+  violating it would cause an out of bounds access, add an unconditional check as well.
+- When the reason for an invariant is not obvious, explain it in the message or in a comment.
+
+.. code-block:: c
+
+   /* Incorrect: the failure is lost and the buffer is used when assertions are disabled. */
+   ret = k_mem_slab_alloc(&slab, &block, K_NO_WAIT);
+   __ASSERT_NO_MSG(ret == 0);
+
+   /* Correct: an exhausted slab is a valid state. */
+   ret = k_mem_slab_alloc(&slab, &block, K_NO_WAIT);
+   if (ret != 0) {
+           return ret;
+   }
+
+   /* Correct: the count can only exceed the capacity if the queue code is defective. */
+   ZASSERT(queue->count <= queue->capacity, "queue %p over capacity", queue);
+
+Configurable Error Checks
+=========================
+
+:c:macro:`CHECKIF` guards an error path that the integrator may remove. By default
+(:kconfig:option:`CONFIG_RUNTIME_ERROR_CHECKS`) it is a plain ``if``. With
+:kconfig:option:`CONFIG_ASSERT_ON_ERRORS` the condition is asserted and the error path is not
+compiled, and with :kconfig:option:`CONFIG_NO_RUNTIME_CHECKS` both the condition and the error path
+are removed.
+
+.. code-block:: c
+
+   CHECKIF(limit == 0U || initial_count > limit) {
+           return -EINVAL;
+   }
+
+For this reason ``CHECKIF()`` is limited to the misuse of an API by a trusted caller, typically an
+invalid argument. Do not use it for the result of an operation, for a state that occurs in correct
+code, or for data from an untrusted source: these checks are unconditional. The condition has no
+side effects, as it is not evaluated when the check is removed.
+
+Assertion Failures
+==================
+
+A failed assertion raises a :ref:`fatal error <fatal>`. This is a diagnostic for a programming
+defect and not a fault response. Code whose specified response to a condition is to stop calls
+:c:func:`k_oops` or :c:func:`k_panic` directly, so that the response is present in every build.
+
+A product that ships with assertions enabled has to account for their cost and for the effect of
+a failure: the fatal error handler runs, with the timing and availability impact that implies, and
+the report may disclose internal information. See the :ref:`hardening tool <hardening>` for the
+security recommendation.
+
 Runtime Assertions
 ******************
 
