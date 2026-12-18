@@ -896,6 +896,12 @@ static void update_timeout(struct bt_mesh_lpn *lpn)
 	}
 }
 
+static void poll_retry_schedule(struct bt_mesh_lpn *lpn)
+{
+	lpn->req_attempts++;
+	k_work_reschedule(&lpn->timer, K_MSEC(POLL_RETRY_TIMEOUT));
+}
+
 static void lpn_timeout(struct k_work *work)
 {
 	struct bt_mesh_lpn *lpn = &bt_mesh.lpn;
@@ -938,13 +944,18 @@ static void lpn_timeout(struct k_work *work)
 	case BT_MESH_LPN_ESTABLISHED:
 		if (lpn->req_attempts < REQ_ATTEMPTS(lpn)) {
 			uint8_t req = lpn->sent_req;
+			bool sent;
 
 			lpn->sent_req = 0U;
 
 			if (!req || req == TRANS_CTL_OP_FRIEND_POLL) {
-				send_friend_poll();
+				sent = (send_friend_poll() == 0);
 			} else {
-				sub_update(req);
+				sent = sub_update(req);
+			}
+
+			if (!sent) {
+				poll_retry_schedule(lpn);
 			}
 
 			break;
