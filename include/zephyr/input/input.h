@@ -17,7 +17,7 @@
  * @brief Interfaces for input devices.
  * @defgroup input_interface Input
  * @since 3.4
- * @version 0.1.0
+ * @version 0.2.0
  * @ingroup io_interfaces
  * @{
  *
