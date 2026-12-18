@@ -7,8 +7,8 @@ description: |
   Child node of an "adi,ad74115h" node. DAC channel 0 drives the channel
   output with 14-bit resolution. With the voltage output channel function it
   sets 0 V to 12 V, with the current output channel function 0 mA to 25 mA.
-  With the loop powered current input channel function it sets the current
-  limit, 0 mA to 25 mA.
+  With the loop powered current input and digital input channel functions it
+  sets the current limit, 0 mA to 25 mA.
 
 compatible: "adi,ad74115h-dac"
 
