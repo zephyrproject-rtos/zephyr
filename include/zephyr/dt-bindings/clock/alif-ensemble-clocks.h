@@ -251,6 +251,21 @@
 /** @} */
 
 /**
+ * @name System timer clocks
+ *
+ * REFCLK_TMR counts at SYST_REFCLK. S32KCLK_TMR counts at S32K_CLK.
+ * Neither clock has an enable bit.
+ * @{
+ */
+
+/** REFCLK_TMR clock, SYST_REFCLK */
+#define ALIF_REFCLK_TMR_CLK         ALIF_CLK_CFG_FIXED(ALIF_PARENT_CLK_SYST_REFCLK)
+/** S32KCLK_TMR clock, S32K_CLK */
+#define ALIF_S32KCLK_TMR_CLK        ALIF_CLK_CFG_FIXED(ALIF_PARENT_CLK_S32K)
+
+/** @} */
+
+/**
  * @name I3C peripheral clock
  * @{
  */
