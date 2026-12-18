@@ -71,6 +71,18 @@ static void esp_psram_refresh_flash_timing(void)
 
 #define PSRAM_NODE DT_NODELABEL(psram0)
 
+#define PSRAM_CPU_FREQ DT_PROP(DT_NODELABEL(cpu0), clock_frequency)
+
+#if defined(CONFIG_SOC_SERIES_ESP32P4)
+BUILD_ASSERT(PSRAM_CPU_FREQ >= MHZ(CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM_SPEED),
+	     "CPU clock-frequency must be at least the PSRAM speed, "
+	     "or PSRAM stays in MSPI low speed mode");
+#elif defined(CONFIG_SOC_SERIES_ESP32S31)
+BUILD_ASSERT(PSRAM_CPU_FREQ * 4U >= MHZ(CONFIG_SOC_FAMILY_ESPRESSIF_SPIRAM_SPEED) * 3U,
+	     "CPU clock-frequency must be at least 3/4 of the PSRAM speed, "
+	     "or PSRAM stays in MSPI low speed mode");
+#endif
+
 #if DT_NODE_HAS_PROP(PSRAM_NODE, vin_supply)
 #define PSRAM_LDO_NODE DT_PHANDLE(PSRAM_NODE, vin_supply)
 #define PSRAM_LDO_MV   (DT_PROP_OR(PSRAM_LDO_NODE, regulator_init_microvolt, 0) / 1000)
