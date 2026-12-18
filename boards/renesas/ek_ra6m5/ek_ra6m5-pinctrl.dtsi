@@ -122,4 +122,13 @@
 				<RA_PSEL(RA_PSEL_QSPI, 3, 10)>;
 		};
 	};
+
+	canfd1_default: canfd1_default {
+		group1 {
+			/* CTX1 CRX1 */
+			psels = <RA_PSEL(RA_PSEL_CANFD, 6, 9)>,
+				<RA_PSEL(RA_PSEL_CANFD, 6, 10)>;
+			drive-strength = "high";
+		};
+	};
 };
