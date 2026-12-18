@@ -1,0 +1,24 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Swarovski Optik AG & Co. KG
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/sensor/tmp11x.h>
+
+&i2c0 {
+	status = "okay";
+
+	tmp117: tmp117@48 {
+		compatible = "ti,tmp11x";
+		reg = <0x48>;
+		odr = <TMP11X_DT_ODR_125_MS>;
+		oversampling = <TMP11X_DT_OVERSAMPLING_64>;
+	};
+};
+
+/ {
+	aliases {
+		tmp11x = &tmp117;
+	};
+};
