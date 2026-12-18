@@ -542,8 +542,9 @@ static int sdio_set_bus_speed(struct sd_card *card)
 		if (ret) {
 			return ret;
 		}
-	} while (((speed_reg & target_speed) != target_speed) && retries-- > 0);
-	if (retries == 0) {
+	} while (((speed_reg & SDIO_CCCR_SPEED_MASK) != (target_speed << SDIO_CCCR_SPEED_SHIFT)) &&
+		 retries-- > 0);
+	if (retries < 0) {
 		/* Don't error out, as card can still work */
 		LOG_WRN("Could not set target SDIO speed");
 	} else {
