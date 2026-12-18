@@ -55,6 +55,21 @@ Detailed hardware features can be found at:
 - RA4E1 MCU: `RA4E1 Group User's Manual Hardware`_
 - FPB-RA4E1 board: `FPB-RA4E1 - User's Manual`_
 
+.. note::
+
+   The 32.768 kHz sub-clock crystal is populated at Y1, but by default it is **not**
+   connected to the MCU because the solder bridges E22 and E23 are open. For this reason
+   the sub-clock (``subclk``) is disabled in the board devicetree.
+
+   To use the sub-clock (for example for the RTC), close the solder bridges E22 and E23
+   and enable it in the devicetree, for example in an application overlay:
+
+   .. code-block:: devicetree
+
+      &subclk {
+              status = "okay";
+      };
+
 Supported Features
 ==================
 
