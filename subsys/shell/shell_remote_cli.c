@@ -23,6 +23,7 @@ struct shell_remote_cli {
 	struct k_work work;
 #else
 	struct k_thread thread;
+	struct k_sem cmd_sem;
 #endif
 	struct k_sem sem;
 #else
@@ -368,7 +369,7 @@ static void trigger_thread_context(struct shell_remote_cli *sh_remote)
 #ifdef CONFIG_SHELL_REMOTE_CLI_KWORK
 	k_work_submit(&sh_remote->work);
 #else
-	k_wakeup(&sh_remote->thread);
+	k_sem_give(&sh_remote->cmd_sem);
 #endif
 }
 
@@ -387,10 +388,11 @@ static void thread_func(void *arg0, void *arg1, void *arg2)
 {
 	struct shell_remote_cli *sh_remote = arg0;
 
-	do {
-		k_sleep(K_FOREVER);
-		cmd_from_thread(sh_remote);
-	} while (1);
+	while (true) {
+		if (k_sem_take(&sh_remote->cmd_sem, K_FOREVER) == 0) {
+			cmd_from_thread(sh_remote);
+		}
+	}
 }
 
 #endif /* CONFIG_SHELL_REMOTE_CLI_KWORK */
@@ -401,6 +403,8 @@ static void thread_context_init(struct shell_remote_cli *sh_remote)
 #ifdef CONFIG_SHELL_REMOTE_CLI_KWORK
 	k_work_init(&sh_remote->work, cmd_process);
 #else
+	k_sem_init(&sh_remote->cmd_sem, 0, 1);
+
 	k_thread_create(&sh_remote->thread, stack, K_KERNEL_STACK_SIZEOF(stack), thread_func,
 			sh_remote, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
 	k_thread_name_set(&sh_remote->thread, "shell_remote_cli");
