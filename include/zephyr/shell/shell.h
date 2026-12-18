@@ -1448,6 +1448,137 @@ void shell_hexdump(const struct shell *sh, const uint8_t *data, size_t len);
 #define shell_fprintf_error(_sh, _ft, ...) shell_fprintf(_sh, SHELL_ERROR, _ft, ##__VA_ARGS__)
 
 /**
+ * @brief vprintf-like function which sends formatted data to all shell instances.
+ *
+ * A "wall" print is meant for output from callbacks, which have no shell instance
+ * at hand, for example the result of an operation that a command started. Output
+ * of the command itself belongs on the instance that runs it, see @ref shell_fprintf.
+ *
+ * - The text goes to every active instance. With more than one interactive backend
+ *   (for example UART and SSH), the result of a command started on one of them
+ *   appears on all of them. The dummy instance receives it too, so the text can end
+ *   up in an MCUmgr shell response.
+ * - An instance that is not active or is in bypass mode is skipped.
+ * - The input line is cleared before the text and redrawn after it, as for log
+ *   messages, also while @ref shell_readline waits for input.
+ * - It can be used from threads only, not from an interrupt context. The calling
+ *   thread waits until the text is sent on every instance, so a slow backend delays
+ *   the caller.
+ * - It needs the local shell: with @kconfig{CONFIG_SHELL_REMOTE_CLI}, shell output
+ *   goes to the remote host and these functions are not built.
+ *
+ * @param[in] color Printed text color.
+ * @param[in] fmt   Format string.
+ * @param[in] args  List of parameters to print.
+ */
+void shell_wall_vfprintf(enum shell_vt100_color color, const char *fmt, va_list args);
+
+/**
+ * @brief printf-like function which sends formatted data to all shell instances.
+ *
+ * See @ref shell_wall_vfprintf.
+ *
+ * @param[in] color Printed text color.
+ * @param[in] fmt   Format string.
+ * @param[in] ...   List of parameters to print.
+ */
+void __printf_like(2, 3) shell_wall_fprintf(enum shell_vt100_color color, const char *fmt, ...);
+
+/**
+ * @brief Print data in hexadecimal format to all shell instances.
+ *
+ * The output has the format of @ref shell_hexdump. See @ref shell_wall_vfprintf.
+ *
+ * @param[in] data Pointer to data.
+ * @param[in] len  Length of data.
+ */
+void shell_wall_hexdump(const uint8_t *data, size_t len);
+
+/**
+ * @brief printf-like function which sends an info message to all shell instances.
+ *
+ * Same as @ref shell_wall_fprintf with the color SHELL_INFO. A function per color
+ * keeps the color argument out of every call site.
+ *
+ * @param[in] fmt Format string.
+ * @param[in] ... List of parameters to print.
+ */
+__printf_like(1, 2) void shell_wall_fprintf_info(const char *fmt, ...);
+
+/**
+ * @brief printf-like function which sends a normal message to all shell instances.
+ *
+ * Same as @ref shell_wall_fprintf with the color SHELL_NORMAL. A function per color
+ * keeps the color argument out of every call site.
+ *
+ * @param[in] fmt Format string.
+ * @param[in] ... List of parameters to print.
+ */
+__printf_like(1, 2) void shell_wall_fprintf_normal(const char *fmt, ...);
+
+/**
+ * @brief printf-like function which sends a warning message to all shell instances.
+ *
+ * Same as @ref shell_wall_fprintf with the color SHELL_WARNING. A function per color
+ * keeps the color argument out of every call site.
+ *
+ * @param[in] fmt Format string.
+ * @param[in] ... List of parameters to print.
+ */
+__printf_like(1, 2) void shell_wall_fprintf_warn(const char *fmt, ...);
+
+/**
+ * @brief printf-like function which sends an error message to all shell instances.
+ *
+ * Same as @ref shell_wall_fprintf with the color SHELL_ERROR. A function per color
+ * keeps the color argument out of every call site.
+ *
+ * @param[in] fmt Format string.
+ * @param[in] ... List of parameters to print.
+ */
+__printf_like(1, 2) void shell_wall_fprintf_error(const char *fmt, ...);
+
+/**
+ * @brief Print info message to all shell instances.
+ *
+ * Message is terminated with a newline character. See @ref shell_wall_vfprintf.
+ *
+ * @param[in] _ft Format string.
+ * @param[in] ... List of parameters to print.
+ */
+#define shell_wall_info(_ft, ...) shell_wall_fprintf_info(_ft "\n", ##__VA_ARGS__)
+
+/**
+ * @brief Print normal message to all shell instances.
+ *
+ * Message is terminated with a newline character. See @ref shell_wall_vfprintf.
+ *
+ * @param[in] _ft Format string.
+ * @param[in] ... List of parameters to print.
+ */
+#define shell_wall_print(_ft, ...) shell_wall_fprintf_normal(_ft "\n", ##__VA_ARGS__)
+
+/**
+ * @brief Print warning message to all shell instances.
+ *
+ * Message is terminated with a newline character. See @ref shell_wall_vfprintf.
+ *
+ * @param[in] _ft Format string.
+ * @param[in] ... List of parameters to print.
+ */
+#define shell_wall_warn(_ft, ...) shell_wall_fprintf_warn(_ft "\n", ##__VA_ARGS__)
+
+/**
+ * @brief Print error message to all shell instances.
+ *
+ * Message is terminated with a newline character. See @ref shell_wall_vfprintf.
+ *
+ * @param[in] _ft Format string.
+ * @param[in] ... List of parameters to print.
+ */
+#define shell_wall_error(_ft, ...) shell_wall_fprintf_error(_ft "\n", ##__VA_ARGS__)
+
+/**
  * @brief Process function, which should be executed when data is ready in the
  *	  transport interface. To be used if shell thread is disabled.
  *
