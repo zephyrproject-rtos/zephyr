@@ -182,6 +182,9 @@ struct bt_conn_iso {
 	/* Reference to ACL Connection */
 	struct bt_conn          *acl;
 
+	/* Address of the peer at setup, as the reference can go away at any time */
+	bt_addr_le_t            dst;
+
 	/* Reference to the struct bt_iso_chan */
 	struct bt_iso_chan      *chan;
 
