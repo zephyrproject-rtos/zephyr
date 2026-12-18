@@ -684,8 +684,10 @@ choice
 config ASSERT_ON_ERRORS
 	bool "Assert on all errors"
 	depends on !USERSPACE
+	depends on ASSERT && !ASSERT_MODULE_DEFAULT_LEVEL_OFF
 	help
-	  Assert on errors covered with the CHECKIF() macro.
+	  Assert on errors covered with the CHECKIF() macro. The assertions
+	  belong to the DEFAULT assert module.
 
 config NO_RUNTIME_CHECKS
 	bool "No runtime error checks"
