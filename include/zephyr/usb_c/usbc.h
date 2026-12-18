@@ -130,6 +130,14 @@ enum usbc_policy_notify_t {
 	SENDER_RESPONSE_TIMEOUT,
 	/** Source Capabilities Received */
 	SOURCE_CAPABILITIES_RECEIVED,
+	/** The Extended Message queued with usbc_send_ext_msg() has been sent */
+	EXT_MSG_SENT,
+	/**
+	 * The Extended Message queued with usbc_send_ext_msg() was not sent in
+	 * full: a chunk was not acknowledged, the receiver stopped asking for
+	 * chunks, or it sent another message instead
+	 */
+	EXT_MSG_NOT_SENT,
 };
 
 /**
@@ -237,6 +245,28 @@ typedef void (*policy_cb_notify_t)(const struct device *dev,
  * @return RDO
  */
 typedef uint32_t (*policy_cb_get_rdo_t)(const struct device *dev);
+
+/**
+ * @brief Callback delivering a received Extended Message to the DPM
+ *
+ * The message arrives reassembled, so @p data is the payload with the
+ * Extended Message Header already removed and @p len is its Data Size.
+ *
+ * The callback runs on the USB-C stack thread and must not block. A DPM that
+ * needs to do slow work should copy the message and defer, then answer later
+ * with usbc_send_ext_msg().
+ *
+ * @param dev Runtime device structure
+ * @param type Extended Message type
+ * @param data Message payload
+ * @param len Number of payload bytes
+ *
+ * @retval true if the DPM has taken the message
+ * @retval false to let the Policy Engine reply Not_Supported
+ */
+typedef bool (*policy_cb_ext_msg_received_t)(const struct device *dev,
+					     const enum pd_ext_msg_type type, const uint8_t *data,
+					     const uint32_t len);
 
 /**
  * @brief Callback type used to check if the sink power supply is at
@@ -454,6 +484,48 @@ void usbc_set_policy_cb_set_src_cap(const struct device *dev, const policy_cb_se
  * @param cb callback
  */
 void usbc_set_policy_cb_get_rdo(const struct device *dev, const policy_cb_get_rdo_t cb);
+
+/**
+ * @brief Set the callback for received Extended Messages
+ *
+ * Extended Messages reach the callback only in a build with
+ * CONFIG_USBC_CHUNKING. Without that option, or without a callback, the
+ * Policy Engine replies Not_Supported to every Extended Message.
+ *
+ * @param dev Runtime device structure
+ * @param cb callback
+ */
+void usbc_set_policy_cb_ext_msg_received(const struct device *dev,
+					 const policy_cb_ext_msg_received_t cb);
+
+/**
+ * @brief Send an Extended Message
+ *
+ * Chunked as needed by the Protocol Layer. Intended for a DPM answering a
+ * request it took through policy_cb_ext_msg_received_t.
+ *
+ * The message is sent in the background. Its outcome comes through the
+ * policy_cb_notify_t callback, as EXT_MSG_SENT or EXT_MSG_NOT_SENT, exactly
+ * once for every call that returned 0, in the order of those calls. While a
+ * message occupies the Protocol Layer, a further call returns -EBUSY. The
+ * message leaves it just before its outcome is reported, so a further call
+ * can be accepted from then on: from within the callback, or from another
+ * thread before the callback runs. It may be called from any thread. The
+ * Policy Engine is not involved.
+ *
+ * @param dev Runtime device structure
+ * @param type Extended Message type
+ * @param data Payload, without the Extended Message Header
+ * @param len Number of payload bytes
+ *
+ * @retval 0 on success
+ * @retval -EBUSY while a previous message occupies the Protocol Layer
+ * @retval -EMSGSIZE if the payload exceeds PD_MAX_EXTENDED_MSG_LEN
+ * @retval -ENOTCONN if no port partner is attached
+ * @retval -ENOTSUP if built without CONFIG_USBC_CHUNKING
+ */
+int usbc_send_ext_msg(const struct device *dev, const enum pd_ext_msg_type type,
+		      const uint8_t *data, const uint32_t len);
 
 /**
  * @brief Set the callback used to check if the sink power supply is at
