@@ -331,6 +331,11 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 	}
 
 	irq_unlock(key);
+
+	if (!config->single_wire) {
+		while ((get_base(dev)->STAT & LPUART_STAT_TC_MASK) == 0U) {
+		}
+	}
 }
 
 static int mcux_lpuart_err_check(const struct device *dev)
