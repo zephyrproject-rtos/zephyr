@@ -24,6 +24,18 @@ LOG_MODULE_DECLARE(usbc_stack, CONFIG_USBC_STACK_LOG_LEVEL);
 #include "usbc_stack.h"
 
 /**
+ * @brief Initialize the Source timers
+ */
+void pe_src_init_timers(const struct device *dev)
+{
+	struct usbc_port_data *data = dev->data;
+	struct policy_engine *pe = data->pe;
+
+	usbc_timer_init(&pe->pd_t_typec_send_source_cap, PD_T_TYPEC_SEND_SOURCE_CAP_MIN_MS);
+	usbc_timer_init(&pe->pd_t_ps_hard_reset, PD_T_PS_HARD_RESET_MAX_MS);
+}
+
+/**
  * @brief Initialize the Source Policy Engine layer
  */
 void pe_src_init(const struct device *dev)
@@ -38,9 +50,7 @@ void pe_src_init(const struct device *dev)
 	/* Reject Sink Request by default */
 	pe->snk_request_reply = SNK_REQUEST_REJECT;
 
-	/* Initialize timers */
-	usbc_timer_init(&pe->pd_t_typec_send_source_cap, PD_T_TYPEC_SEND_SOURCE_CAP_MIN_MS);
-	usbc_timer_init(&pe->pd_t_ps_hard_reset, PD_T_PS_HARD_RESET_MAX_MS);
+	pe_src_init_timers(dev);
 
 	/* Goto startup state */
 	pe_set_state(dev, PE_SRC_STARTUP);
@@ -53,6 +63,11 @@ bool source_dpm_requests(const struct device *dev)
 {
 	struct usbc_port_data *data = dev->data;
 	struct policy_engine *pe = data->pe;
+
+	/* Requests common to both power roles, as sink_dpm_requests() does */
+	if (common_dpm_requests(dev)) {
+		return true;
+	}
 
 	if (pe->dpm_request == REQUEST_GET_SNK_CAPS) {
 		atomic_set_bit(pe->flags, PE_FLAGS_DPM_INITIATED_AMS);
@@ -290,6 +305,18 @@ void pe_src_negotiate_capability_entry(void *obj)
 }
 
 /**
+ * @brief Sub-states of PE_SRC_Transition_Supply
+ */
+enum pe_src_transition_supply_states {
+	/* Wait for the Accept or GotoMin to be sent */
+	PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_SENT,
+	/* Wait for the power supply to be ready */
+	PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_PS_READY,
+	/* Wait for the PS_RDY to be sent */
+	PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_PS_RDY_SENT,
+};
+
+/**
  * @brief 8.3.3.2.5 PE_SRC_Transition_Supply State
  */
 void pe_src_transition_supply_entry(void *obj)
@@ -298,6 +325,8 @@ void pe_src_transition_supply_entry(void *obj)
 	const struct device *dev = pe->dev;
 
 	LOG_INF("PE_SRC_Transition_Supply");
+
+	pe->submachine = PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_SENT;
 
 	/*
 	 * If snk_request_reply is set, this state was entered
@@ -324,38 +353,74 @@ enum smf_state_result pe_src_transition_supply_run(void *obj)
 	const struct device *dev = pe->dev;
 
 	/*
-	 * The Policy Engine Shall transition to the PE_SRC_Ready state when:
-	 *	1) The Device Policy Manager informs the Policy Engine that
-	 *	   the power supply is ready.
-	 */
-	if (atomic_test_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
-		if (policy_is_ps_ready(dev)) {
-			pe_set_state(dev, PE_SRC_READY);
-		}
-	}
-	/*
 	 * The Policy Engine Shall transition to the PE_SRC_Hard_Reset
 	 * state when:
 	 *	1) A Protocol Error occurs.
+	 *
+	 * An Accept or PS_RDY that is not sent, or is discarded, is one, as
+	 * the power supply is in transition.
 	 */
-	else if (atomic_test_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR)) {
+	if (atomic_test_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR) ||
+	    (pe->snk_request_reply == SNK_REQUEST_VALID &&
+	     (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_XMIT_ERROR) ||
+	      atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_DISCARDED)))) {
 		pe_set_state(dev, PE_SRC_HARD_RESET);
+		return SMF_EVENT_PROPAGATE;
 	}
+
+	switch (pe->submachine) {
+	case PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_SENT:
+		if (!atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
+			break;
+		}
+		pe->submachine = PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_PS_READY;
+		__fallthrough;
+	case PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_PS_READY:
+		/*
+		 * The Policy Engine Shall transition to the PE_SRC_Ready state when:
+		 *	1) The Device Policy Manager informs the Policy Engine that
+		 *	   the power supply is ready.
+		 *
+		 * On the way, the PS_RDY of an accepted Request goes out. It is
+		 * sent here rather than on exit, which would also send it when
+		 * a reset or a detach ends the transition.
+		 */
+		if (policy_is_ps_ready(dev)) {
+			if (pe->snk_request_reply == SNK_REQUEST_VALID) {
+				pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_PS_RDY);
+				pe->submachine = PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_PS_RDY_SENT;
+			} else {
+				pe_set_state(dev, PE_SRC_READY);
+			}
+		}
+		break;
+	case PE_SRC_TRANSITION_SUPPLY_WAIT_FOR_PS_RDY_SENT:
+		/* A PS_RDY that was sent establishes the Explicit Contract */
+		if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE)) {
+			pe->present_contract = pe->snk_request;
+			/*
+			 * Only notify DPM PD_CONNECTED if this is the first contract
+			 * and not a renegotiation.
+			 */
+			if (!atomic_test_and_set_bit(pe->flags, PE_FLAGS_EXPLICIT_CONTRACT)) {
+				policy_notify(dev, PD_CONNECTED);
+			}
+			pe_set_state(dev, PE_SRC_READY);
+		}
+		break;
+	default:
+		break;
+	}
+
 	return SMF_EVENT_PROPAGATE;
 }
 
 void pe_src_transition_supply_exit(void *obj)
 {
 	struct policy_engine *pe = (struct policy_engine *)obj;
-	const struct device *dev = pe->dev;
 
-	/* Send PS_RDY message */
-	if (pe->snk_request_reply == SNK_REQUEST_VALID) {
-		/* Clear request reply and reject by default */
-		pe->snk_request_reply = SNK_REQUEST_REJECT;
-		/* Send PS Ready */
-		pe_send_ctrl_msg(dev, PD_PACKET_SOP, PD_CTRL_PS_RDY);
-	}
+	/* However the state ends, the Request has been dealt with */
+	pe->snk_request_reply = SNK_REQUEST_REJECT;
 }
 
 /**
@@ -377,9 +442,11 @@ void pe_src_ready_entry(void *obj)
 	 * Else on entry to the PE_SRC_Ready state the Source Shall notify the
 	 * Protocol Layer of the end of the Atomic Message Sequence (AMS).
 	 */
-	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR_NO_SOFT_RESET)) {
+	if (!atomic_test_and_clear_bit(pe->flags, PE_FLAGS_PROTOCOL_ERROR_NO_SOFT_RESET)) {
 		pe_dpm_end_ams(dev);
 	}
+
+	atomic_clear_bit(pe->flags, PE_FLAGS_INTERRUPTIBLE_AMS);
 }
 
 enum smf_state_result pe_src_ready_run(void *obj)
@@ -388,25 +455,6 @@ enum smf_state_result pe_src_ready_run(void *obj)
 	const struct device *dev = pe->dev;
 	struct usbc_port_data *data = dev->data;
 	struct protocol_layer_rx_t *prl_rx = data->prl_rx;
-	struct protocol_layer_tx_t *prl_tx = data->prl_tx;
-
-	/*
-	 * Check if PS_RDY was successfully transmitted, which establishes
-	 * the explicit contract.
-	 */
-	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_TX_COMPLETE) &&
-	    prl_tx->msg_type == PD_CTRL_PS_RDY) {
-		/* Update present contract */
-		pe->present_contract = pe->snk_request;
-		/*
-		 * Only notify DPM PD_CONNECTED if this is the first contract
-		 * and not a renegotiation.
-		 */
-		if (!atomic_test_and_set_bit(pe->flags, PE_FLAGS_EXPLICIT_CONTRACT)) {
-			/* Inform Device Policy Manager that PD is connected */
-			policy_notify(dev, PD_CONNECTED);
-		}
-	}
 
 	/* Handle incoming messages */
 	if (atomic_test_and_clear_bit(pe->flags, PE_FLAGS_MSG_RECEIVED)) {
@@ -460,6 +508,11 @@ enum smf_state_result pe_src_ready_run(void *obj)
 			case PD_CTRL_DR_SWAP:
 				pe_set_state(dev, PE_DRS_EVALUATE_SWAP);
 				break;
+#ifdef CONFIG_USBC_CSM_DRP
+			case PD_CTRL_PR_SWAP:
+				pe_set_state(dev, PE_PRS_SRC_SNK_EVALUATE_SWAP);
+				break;
+#endif /* CONFIG_USBC_CSM_DRP */
 			/*
 			 * USB PD 3.0 6.8.1:
 			 * Receiving an unexpected message shall be responded
