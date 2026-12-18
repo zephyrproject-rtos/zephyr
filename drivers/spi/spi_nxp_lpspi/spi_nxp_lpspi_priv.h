@@ -58,6 +58,13 @@ struct lpspi_data {
 	size_t transfer_len;
 	uint8_t major_version;
 	uint32_t clock_freq;
+#ifdef CONFIG_PM_DEVICE
+	struct {
+		uint32_t ccr;
+		uint32_t tcr;
+		bool configured;
+	} pm;
+#endif
 };
 
 /* Common helper function to enable or disable the LPSPI module while
