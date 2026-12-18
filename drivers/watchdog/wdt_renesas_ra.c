@@ -233,7 +233,6 @@ static int wdt_renesas_ra_install_timeout(const struct device *dev,
 					  const struct wdt_timeout_cfg *config)
 {
 	struct wdt_renesas_ra_data *data = dev->data;
-	struct st_wdt_cfg *p_config = &data->wdt_cfg;
 	int ret = 0;
 
 	if (config->window.min > config->window.max || config->window.max == 0) {
@@ -269,7 +268,7 @@ static int wdt_renesas_ra_install_timeout(const struct device *dev,
 		goto end;
 	}
 #else
-	p_config->reset_control = (config->flags & WDT_FLAG_RESET_MASK) != 0
+	data->wdt_cfg.reset_control = (config->flags & WDT_FLAG_RESET_MASK) != 0
 					  ? WDT_RESET_CONTROL_RESET
 					  : WDT_RESET_CONTROL_NMI;
 #endif
@@ -322,7 +321,8 @@ static DEVICE_API(wdt, wdt_renesas_ra_api) = {
 		.device_state = ATOMIC_INIT(0),                                                    \
 		.wdt_cfg = {.stop_control = WDT_STOP_CONTROL_DISABLE,                              \
 			    .reset_control = WDT_RESET_CONTROL_RESET,                              \
-			    .p_callback = wdt_renesas_ra_callback_adapter,                         \
+			    .p_callback = COND_CODE_1(CONFIG_WDT_RENESAS_RA_NMI,                   \
+						      (wdt_renesas_ra_callback_adapter), (NULL)),  \
 			    .p_context = (void *)DEVICE_DT_GET(id)},                               \
 	};                                                                                         \
                                                                                                    \
