@@ -534,19 +534,6 @@ config CORTEX_M_ERRATUM_440977_WORKAROUND
 	  Other cores need no barrier after priority-raising writes. This
 	  option may also be disabled on Cortex-M7 r0p2 and newer.
 
-config ARM_FP_CLOBBER_WORKAROUND
-	bool "Frame pointer clobber workaround"
-	depends on USE_SWITCH
-	default y if FRAME_POINTER
-	default y if SCHED_SCALABLE
-	help
-	  Enables a two-instruction workaround for a GNU and clang toolchain
-	  limitation in which inline assembly cannot clobber the frame pointer.
-	  Most code doesn't want this, but it's necessary if the kernel is to
-	  be compiled with -fno-omit-frame-pointer, or if the red-black tree
-	  scheduler queue is used, which requires dynamic stack allocation in
-	  sched.c.
-
 rsource "tz/Kconfig"
 
 endif # CPU_CORTEX_M

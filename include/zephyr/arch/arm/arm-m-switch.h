@@ -22,23 +22,6 @@
 #include <zephyr/kernel_structs.h>
 #include <zephyr/kernel/thread.h>
 
-/* GCC/gas and clang have a code generation bugglet on thumb:
- * The R7 register is the ABI-defined frame pointer, though it's
- * usually unused in zephyr due to -fomit-frame-pointer (and the fact
- * the DWARF on ARM doesn't really need it). But when it IS enabled,
- * e.g. due to tests that pass CONFIG_FRAME_POINTER, GCC is unable to
- * allow its use in the clobber list of an asm() block
- * (Presumably it can't generate spill/fill code without using the frame?).
- *
- * When absolutely needed, this kconfig unmasks a workaround where we
- * spill/fill R7 around the switch manually.
- */
-#ifdef CONFIG_ARM_FP_CLOBBER_WORKAROUND
-#define _R7_CLOBBER_OPT(expr) expr
-#else
-#define _R7_CLOBBER_OPT(expr) /**/
-#endif
-
 /* Should probably be in kconfig, basically this is testing whether or
  * not the toolchain will allow a "g" flag (DSP state) to an "msr
  * adsp_" instruction.
@@ -280,28 +263,23 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 	arm_m_switch_control = control.w | (_current->arch.mode & 1);
 #endif
 
-	/* new switch handle in r4, old switch handle pointer in r5.
-	 * r6-r8 are used by the code here, and r9-r11 are
-	 * unsaved/clobbered (they are very likely to be caller-saved
-	 * registers in the enclosing function that the compiler can
-	 * avoid using, i.e. we can let it make the call and avoid a
-	 * double-spill).  But all registers are restored fully
-	 * (because we might be switching to an interrupt-saved frame)
+	/* The compiler may reserve r7 as the Thumb frame pointer. Save it in
+	 * its normal frame slot so the common restore also preserves it for
+	 * cooperative switches. The compiler handles spills for r6 and r8-r11.
 	 */
 	register uint32_t r4 __asm__("r4") = (uint32_t)switch_to;
 	register uint32_t r5 __asm__("r5") = (uint32_t)switched_from;
-	__asm__ volatile(_R7_CLOBBER_OPT("push {r7};")
+	__asm__ volatile(
 			 /* Construct and push a {r12, lr, pc} group at the top
 			  * of the frame, where PC points to the final restore location
 			  * at the end of this sequence.
 			  */
-			 "mov r6, r12;"
-			 "mov r7, lr;"
-			 "ldr r8, =3f;"    /* address of restore PC */
-			 "orr r8, r8, #1;" /* set thumb bit */
-			 "push {r6-r8};"
-			 "sub sp, sp, #24;" /* skip over space for r6-r11 */
-			 "push {r0-r5};"
+			 "ldr r6, =3f + 1;" /* Thumb return address */
+			 "push {r6};"
+			 "mov r6, r12;" /* Baseline PUSH cannot save r12 */
+			 "push {r6, lr};"
+			 "sub sp, sp, #16;" /* skip over space for r8-r11 */
+			 "push {r0-r7};"
 			 "mov r2, #0x01000000;" /* APSR (only care about thumb bit) */
 			 "mov r0, #0;"          /* Leave r0 zero for code blow */
 #ifdef CONFIG_BUILTIN_STACK_GUARD
@@ -319,8 +297,8 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			  * again and first resets FPSCR from FPDSCR.
 			  */
 			 "   mrs r8, control;" /* read CONTROL.FPCA */
-			 "   and r7, r8, #4;"  /* r7 == have_fpu */
-			 "   cbz r7, 1f;"
+			 "   and r3, r8, #4;"  /* r3 == have_fpu */
+			 "   cbz r3, 1f;"
 			 "   vmrs r6, fpscr;"
 #ifdef CONFIG_ARMV8_1_M_MVEI
 			 "   vmrs r2, vpr;" /* r2 is already saved */
@@ -331,11 +309,11 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			 "   vpush {s0-s31};"
 			 "   bic r8, r8, #4;" /* clear CONTROL.FPCA */
 			 "   msr control, r8;"
-			 "1: push {r7};" /* have_fpu word */
+			 "1: push {r3};" /* have_fpu word */
 
 			 /* Pop FPU state (if present) from incoming frame in r4 */
-			 "   ldm r4!, {r7};" /* have_fpu word */
-			 "   cbz r7, 2f;"
+			 "   ldm r4!, {r3};" /* have_fpu word */
+			 "   cbz r3, 2f;"
 			 "   vldm r4!, {s0-s31};" /* (note: sets FPCA bit for us) */
 #ifdef CONFIG_ARMV8_1_M_MVEI
 			 "   ldm r4!, {r2, r6};"
@@ -385,13 +363,8 @@ static ALWAYS_INLINE void arm_m_switch(void *switch_to, void **switched_from)
 			 "pop {pc};"
 
 			 "3:" /* Label for restore address */
-			 _R7_CLOBBER_OPT("pop {r7};")::"r"(r4),
-			 "r"(r5)
-			 : "r6", "r8", "r9", "r10",
-#ifndef CONFIG_ARM_FP_CLOBBER_WORKAROUND
-			   "r7",
-#endif
-			   "r11");
+			 :: "r"(r4), "r"(r5)
+			 : "r6", "r8", "r9", "r10", "r11");
 }
 
 #ifdef CONFIG_USE_SWITCH
