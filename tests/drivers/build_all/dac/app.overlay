@@ -380,6 +380,7 @@
 				spi-max-frequency = <0>;
 				reset-gpios = <&test_gpio 0 0>;
 				adi,ch-func = <1>;
+				adi,dac-bipolar;
 
 				test_spi_ad74115h_dac: dac-controller {
 					compatible = "adi,ad74115h-dac";

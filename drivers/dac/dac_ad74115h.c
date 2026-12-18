@@ -8,9 +8,10 @@
  * @brief DAC driver for the Analog Devices AD74115H software configurable I/O.
  *
  * The DAC is exposed as DAC channel 0 with 14-bit resolution. With the voltage
- * output channel function it sets 0 V to 12 V, with the current output channel
- * function 0 mA to 25 mA. With the loop powered current input and digital input
- * channel functions it sets the current limit, 0 mA to 25 mA.
+ * output channel function it sets 0 V to 12 V, or -12 V to 12 V in the bipolar
+ * range, with the current output channel function 0 mA to 25 mA. With the loop
+ * powered current input and digital input channel functions it sets the current
+ * limit, 0 mA to 25 mA.
  */
 
 #define DT_DRV_COMPAT adi_ad74115h_dac

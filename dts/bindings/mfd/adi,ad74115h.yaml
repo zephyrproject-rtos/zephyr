@@ -48,3 +48,10 @@ properties:
       7 - 3-wire or 4-wire RTD input
       8 - Digital input, logic
       9 - Digital input, loop powered
+
+  adi,dac-bipolar:
+    type: boolean
+    description: |
+      Select the -12 V to 12 V range of the voltage output channel function,
+      instead of 0 V to 12 V. DAC code 0 is then -12 V, 8192 is 0 V and 16383
+      is 12 V. The output starts at 0 V. Requires a negative AVSS supply.

@@ -26,6 +26,9 @@ LOG_MODULE_REGISTER(mfd_ad74115h, CONFIG_MFD_LOG_LEVEL);
 
 #define AD74115H_CH_FUNC_MASK GENMASK(3, 0)
 
+/* 0 V in the -12 V to 12 V output range */
+#define AD74115H_DAC_CODE_BIPOLAR_ZERO 0x2000U
+
 #define AD74115H_CMD_KEY_RESET1 0x15FAU
 #define AD74115H_CMD_KEY_RESET2 0xAF51U
 
@@ -43,6 +46,7 @@ struct mfd_ad74115h_config {
 	struct spi_dt_spec bus;
 	struct gpio_dt_spec reset_gpio;
 	uint8_t ch_func;
+	bool dac_bipolar;
 };
 
 struct mfd_ad74115h_data {
@@ -220,6 +224,21 @@ static int ad74115h_set_ch_func(const struct device *dev)
 
 	k_msleep(AD74115H_CH_FUNC_DELAY_MS);
 
+	if (config->dac_bipolar) {
+		/* The range is selected before the output is enabled, starting at 0 V */
+		ret = ad74115h_write(dev, AD74115H_REG_DAC_CODE, AD74115H_DAC_CODE_BIPOLAR_ZERO);
+		if (ret != 0) {
+			return ret;
+		}
+
+		/* OUTPUT_CONFIG is at its reset value after the device reset */
+		ret = ad74115h_write(dev, AD74115H_REG_OUTPUT_CONFIG,
+				     AD74115H_OUTPUT_CONFIG_VOUT_BIPOLAR);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
 	ret = ad74115h_write(dev, AD74115H_REG_CH_FUNC_SETUP, config->ch_func);
 	if (ret != 0) {
 		return ret;
@@ -274,10 +293,15 @@ static int mfd_ad74115h_init(const struct device *dev)
 }
 
 #define MFD_AD74115H_DEFINE(inst)                                                                  \
+	BUILD_ASSERT(!DT_INST_PROP(inst, adi_dac_bipolar) ||                                       \
+			     (DT_INST_PROP(inst, adi_ch_func) == AD74115H_CH_FUNC_VOLTAGE_OUTPUT), \
+		     "adi,dac-bipolar requires the voltage output channel function");              \
+                                                                                                   \
 	static const struct mfd_ad74115h_config mfd_ad74115h_config_##inst = {                     \
 		.bus = SPI_DT_SPEC_INST_GET(inst, SPI_WORD_SET(8) | SPI_TRANSFER_MSB),             \
 		.reset_gpio = GPIO_DT_SPEC_INST_GET_OR(inst, reset_gpios, {0}),                    \
 		.ch_func = DT_INST_PROP(inst, adi_ch_func),                                        \
+		.dac_bipolar = DT_INST_PROP(inst, adi_dac_bipolar),                                \
 	};                                                                                         \
                                                                                                    \
 	static struct mfd_ad74115h_data mfd_ad74115h_data_##inst;                                  \

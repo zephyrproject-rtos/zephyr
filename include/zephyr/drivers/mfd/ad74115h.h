@@ -48,6 +48,8 @@ extern "C" {
 
 /** Output configuration register */
 #define AD74115H_REG_OUTPUT_CONFIG               0x06U
+/** -12 V to 12 V voltage output range instead of 0 V to 12 V (VOUT_RANGE) */
+#define AD74115H_OUTPUT_CONFIG_VOUT_BIPOLAR      BIT(7)
 /** Low sink and source current limits in the output functions (I_LIMIT) */
 #define AD74115H_OUTPUT_CONFIG_CURRENT_LIMIT_LOW BIT(0)
 
