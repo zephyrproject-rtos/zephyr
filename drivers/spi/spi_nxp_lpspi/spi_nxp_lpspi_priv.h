@@ -11,6 +11,7 @@
 #include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/drivers/reset.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/sys/__assert.h>
 #include <zephyr/irq.h>
 
@@ -60,9 +61,16 @@ struct lpspi_data {
 	uint32_t clock_freq;
 #ifdef CONFIG_PM_DEVICE
 	struct {
+		struct k_spinlock lock;
+		uint32_t cfgr1;
 		uint32_t ccr;
 		uint32_t tcr;
 		bool configured;
+		bool active;
+		bool held;
+		bool suspended;
+		bool power_lost;
+		bool restore_tcr;
 	} pm;
 #endif
 };
@@ -156,6 +164,15 @@ int spi_nxp_init_common(const struct device *dev);
 int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg);
 
 int lpspi_wait_tx_fifo_empty(const struct device *dev);
+
+#ifdef CONFIG_PM_DEVICE
+int lpspi_pm_action(const struct device *dev, enum pm_device_action action);
+#endif
+
+static inline bool lpspi_is_idle(LPSPI_Type *base)
+{
+	return tx_fifo_cur_len(base) == 0 && !(base->SR & LPSPI_SR_MBF_MASK);
+}
 
 #define SPI_LPSPI_IRQ_FUNC_LP_FLEXCOMM(n)                                                     \
 	nxp_lp_flexcomm_setirqhandler(DEVICE_DT_GET(DT_INST_PARENT(n)), DEVICE_DT_INST_GET(n),     \
