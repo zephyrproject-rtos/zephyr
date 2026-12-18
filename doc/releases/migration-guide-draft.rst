@@ -74,6 +74,12 @@ Kernel
   default :kconfig:option:`CONFIG_RUNTIME_ERROR_CHECKS`. Remove the setting from such
   configurations.
 
+* :kconfig:option:`CONFIG_ASSERT_ON_ERRORS` now requires :kconfig:option:`CONFIG_ASSERT` and a
+  ``DEFAULT`` assert module that is not ``Off``. Without them the option removed the checks of
+  ``CHECKIF()`` instead of asserting them. Such a configuration now gets a Kconfig warning and is
+  built with :kconfig:option:`CONFIG_RUNTIME_ERROR_CHECKS`. To remove the checks on purpose, select
+  :kconfig:option:`CONFIG_NO_RUNTIME_CHECKS`.
+
 Boards
 ******
 
