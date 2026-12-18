@@ -54,6 +54,73 @@ uint32_t spi_pico_pio_minimum_clock_frequency(const uint32_t clock_freq, int cyc
 	return clock_freq / (cycles * 65536);
 }
 
+#if defined(CONFIG_SPI_RPI_PICO_PIO_DMA)
+void spi_pico_pio_dma_complete(const struct device *dev, int status)
+{
+	struct spi_pico_pio_data *data = dev->data;
+	const struct spi_pico_pio_config *dev_cfg = dev->config;
+
+	dma_stop(dev_cfg->dma_config.dev, dev_cfg->dma_config.tx_channel);
+	dma_stop(dev_cfg->dma_config.dev, dev_cfg->dma_config.rx_channel);
+
+	spi_context_complete(&data->spi_ctx, dev, status);
+}
+
+void spi_pico_pio_dma_callback(const struct device *dma_dev, void *arg, uint32_t channel,
+				      int status)
+{
+	const struct device *dev = (const struct device *)arg;
+	struct spi_pico_pio_data *data = dev->data;
+	const struct spi_pico_pio_config *dev_cfg = dev->config;
+	bool complete = false;
+	k_spinlock_key_t key;
+	int err = 0;
+
+	if (status < 0) {
+		key = k_spin_lock(&data->lock);
+
+		LOG_ERR("dma:%p ch:%d callback gets error: %d", dma_dev, channel, status);
+		spi_pico_pio_dma_complete(dev, status);
+
+		k_spin_unlock(&data->lock, key);
+		return;
+	}
+
+	if (dma_dev != dev_cfg->dma_config.dev) {
+		/* rpi pico has only one dma controller so far
+		 * so this branch will never run in theory.
+		 */
+		return;
+	}
+
+	key = k_spin_lock(&data->lock);
+
+	size_t chunk_len = spi_context_max_continuous_chunk(&data->spi_ctx);
+
+	if (channel == dev_cfg->dma_config.tx_channel) {
+		data->tx_count += chunk_len;
+		data->tx_callbacked = true;
+	} else if (channel == dev_cfg->dma_config.rx_channel) {
+		data->rx_count += chunk_len;
+		data->rx_callbacked = true;
+	}
+
+	/* Check transfer finished.
+	 * chunk_len is zero here means the transfer is already complete.
+	 */
+#if SPI_RPI_PICO_PIO_HALF_DUPLEX_ENABLED
+	complete = spi_pico_pio_transfer_finished_3_wire(dev);
+#else
+	complete = spi_pico_pio_transfer_finished_4_wire(dev);
+#endif
+	if (complete) {
+		spi_pico_pio_dma_complete(dev, err);
+	}
+
+	k_spin_unlock(&data->lock, key);
+}
+#endif
+
 static int spi_pico_pio_configure(const struct spi_pico_pio_config *dev_cfg,
 				  struct spi_pico_pio_data *data, const struct spi_config *spi_cfg)
 {

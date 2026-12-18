@@ -103,89 +103,6 @@ on_error:
 	return err;
 }
 
-static void spi_pico_pio_dma_complete(const struct device *dev, int status)
-{
-	struct spi_pico_pio_data *data = dev->data;
-	const struct spi_pico_pio_config *dev_cfg = dev->config;
-
-	dma_stop(dev_cfg->dma_config.dev, dev_cfg->dma_config.tx_channel);
-	dma_stop(dev_cfg->dma_config.dev, dev_cfg->dma_config.rx_channel);
-
-	spi_context_complete(&data->spi_ctx, dev, status);
-}
-
-static void spi_pico_pio_dma_callback(const struct device *dma_dev, void *arg, uint32_t channel,
-				      int status)
-{
-	const struct device *dev = (const struct device *)arg;
-	struct spi_pico_pio_data *data = dev->data;
-	const struct spi_pico_pio_config *dev_cfg = dev->config;
-	bool complete = false;
-	k_spinlock_key_t key;
-	int err = 0;
-
-	if (status < 0) {
-		key = k_spin_lock(&data->lock);
-
-		LOG_ERR("dma:%p ch:%d callback gets error: %d", dma_dev, channel, status);
-		spi_pico_pio_dma_complete(dev, status);
-
-		k_spin_unlock(&data->lock, key);
-		return;
-	}
-
-	if (dma_dev != dev_cfg->dma_config.dev) {
-		/* rpi pico has only one dma controller so far
-		 * so this branch will never run in theory.
-		 */
-		return;
-	}
-
-	key = k_spin_lock(&data->lock);
-
-	size_t chunk_len = spi_context_max_continuous_chunk(&data->spi_ctx);
-
-	if (channel == dev_cfg->dma_config.tx_channel) {
-		data->tx_count += chunk_len;
-		data->tx_callbacked = true;
-	} else if (channel == dev_cfg->dma_config.rx_channel) {
-		data->rx_count += chunk_len;
-		data->rx_callbacked = true;
-	}
-
-	/* Check transfer finished.
-	 * chunk_len is zero here means the transfer is already complete.
-	 */
-	if (MIN(data->tx_count, data->rx_count) >= chunk_len) {
-		spi_context_update_tx(&data->spi_ctx, 1, chunk_len);
-		spi_context_update_rx(&data->spi_ctx, 1, chunk_len);
-
-		if (spi_pico_pio_transfer_ongoing(data)) {
-			/* Next chunk is available, reset the count and
-			 * continue processing
-			 */
-			data->tx_count = 0;
-			data->rx_count = 0;
-		} else {
-			/* All data is processed, complete the process */
-			complete = true;
-		}
-	}
-
-	if (!complete && data->tx_callbacked && data->rx_callbacked) {
-		err = spi_pico_pio_start_dma_transceive(dev);
-		if (err) {
-			complete = true;
-		}
-	}
-
-	if (complete) {
-		spi_pico_pio_dma_complete(dev, err);
-	}
-
-	k_spin_unlock(&data->lock, key);
-}
-
 static int spi_pico_pio_dma_setup(const struct device *dev, bool dir)
 {
 	struct spi_pico_pio_data *data = dev->data;
@@ -255,6 +172,36 @@ static int spi_pico_pio_dma_setup(const struct device *dev, bool dir)
 	}
 
 	return 0;
+}
+
+bool spi_pico_pio_transfer_finished_4_wire(const struct device *dev)
+{
+	struct spi_pico_pio_data *data = dev->data;
+	size_t chunk_len = spi_context_max_continuous_chunk(&data->spi_ctx);
+
+	if (MIN(data->tx_count, data->rx_count) >= chunk_len) {
+		spi_context_update_tx(&data->spi_ctx, data->dfs, chunk_len);
+		spi_context_update_rx(&data->spi_ctx, data->dfs, chunk_len);
+
+		if (spi_context_tx_on(&data->spi_ctx) ||
+			spi_context_rx_on(&data->spi_ctx)) {
+			/* Next chunk is available, reset the count and
+			 * continue processing
+			 */
+			data->tx_count = 0;
+			data->rx_count = 0;
+		} else {
+			/* All data is processed, complete the process */
+			return true;
+		}
+	}
+	if (data->tx_callbacked && data->rx_callbacked) {
+		if (spi_pico_pio_start_dma_transceive(dev) != 0) {
+			return true;
+		}
+	}
+
+	return false;
 }
 #endif
 

@@ -125,10 +125,18 @@ int spi_pico_pio_config_4_wire(const struct spi_pico_pio_config *dev_cfg,
 					const struct spi_config *spi_cfg,
 					uint32_t clock_freq);
 int spi_pico_pio_transceive_4_wire(const struct device *dev);
+bool spi_pico_pio_transfer_finished_4_wire(const struct device *dev);
 int spi_pico_pio_config_3_wire(const struct spi_pico_pio_config *dev_cfg,
 					struct spi_pico_pio_data *data,
 					const struct spi_config *spi_cfg,
 					uint32_t clock_freq);
 int spi_pico_pio_transceive_3_wire(const struct device *dev);
+bool spi_pico_pio_transfer_finished_3_wire(const struct device *dev);
+
+#if defined(CONFIG_SPI_RPI_PICO_PIO_DMA)
+void spi_pico_pio_dma_callback(const struct device *dma_dev, void *arg,
+						uint32_t channel, int status);
+void spi_pico_pio_dma_complete(const struct device *dev, int status);
+#endif
 
 #endif /* ZEPHYR_DRIVERS_SPI_SPI_RPI_PICO_PIO_H_ */
