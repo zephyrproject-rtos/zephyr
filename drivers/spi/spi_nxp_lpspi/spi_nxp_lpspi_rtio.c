@@ -15,6 +15,7 @@ LOG_MODULE_DECLARE(spi_lpspi, CONFIG_SPI_LOG_LEVEL);
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA
 #include <zephyr/drivers/dma.h>
 #include <zephyr/cache.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/sys/barrier.h>
 
 #define Z_SRAM_NODE DT_CHOSEN(zephyr_sram)
@@ -67,6 +68,9 @@ struct lpspi_driver_data {
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA
 	struct spi_dma_stream dma_rx;
 	struct spi_dma_stream dma_tx;
+#ifdef CONFIG_PM_DEVICE
+	atomic_t dma_completed;
+#endif
 #endif
 };
 
@@ -489,6 +493,8 @@ static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t cha
 	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(spi_dev, reg_base);
 	struct lpspi_data *data = (struct lpspi_data *)spi_dev->data;
 	struct lpspi_driver_data *lpspi_data = (struct lpspi_driver_data *)data->driver_data;
+	bool tx_complete = dev == lpspi_data->dma_tx.dma_dev &&
+			   channel == lpspi_data->dma_tx.channel;
 
 	if (status < 0) {
 		LOG_ERR("DMA callback error with channel %d.", channel);
@@ -507,19 +513,33 @@ static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t cha
 	 * At this point, we clear the Continuous Transfer bits to allow the PCS
 	 * (chip select) line to be deasserted once the transfer fully completes.
 	 */
-	if (channel == lpspi_data->dma_tx.channel) {
+	if (tx_complete) {
 		base->TCR = lpspi_data->tcr_cmd & ~(LPSPI_TCR_CONT_MASK | LPSPI_TCR_CONTC_MASK);
+	} else {
+		lpspi_rtio_dma_rx_done_cache_sync(lpspi_data->rx_curr.sqe);
 	}
 
+#ifdef CONFIG_PM_DEVICE
+	/* RX can be reported before the TX callback has queued the final PCS command. */
+	const atomic_val_t done = tx_complete ? BIT(0) : BIT(1);
+	const atomic_val_t peer = tx_complete ? BIT(1) : BIT(0);
+
+	if (atomic_or(&lpspi_data->dma_completed, done) == peer) {
+		base->DER = 0;
+		lpspi_data->dma_rx.blk_idx = 0;
+		lpspi_data->dma_tx.blk_idx = 0;
+		lpspi_rtio_iodev_complete(spi_dev, 0);
+	}
+#else
 	/* RX DMA completion marks the end of the full SPI transfer;
 	 * all data has been transmitted and corresponding RX data received.
 	 */
-	if (channel == lpspi_data->dma_rx.channel) {
-		lpspi_rtio_dma_rx_done_cache_sync(lpspi_data->rx_curr.sqe);
+	if (!tx_complete) {
 		lpspi_rtio_iodev_complete(spi_dev, 0);
 		lpspi_data->dma_rx.blk_idx = 0;
 		lpspi_data->dma_tx.blk_idx = 0;
 	}
+#endif
 }
 #endif
 
@@ -653,15 +673,21 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD
-	if (lpspi_data->total.words_to_clock > CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD) {
+	const uint32_t dma_threshold = CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD;
 #else
-	if (lpspi_data->total.words_to_clock > config->rx_fifo_size) {
+	const uint32_t dma_threshold = config->rx_fifo_size;
 #endif
+
+	if (lpspi_data->dma_tx.dma_dev != NULL && lpspi_data->dma_rx.dma_dev != NULL &&
+	    lpspi_data->total.words_to_clock > dma_threshold) {
 		base->FCR = LPSPI_FCR_TXWATER(0) | LPSPI_FCR_RXWATER(0);
 		base->IER = 0;
 		base->CR = LPSPI_CR_MEN_MASK;
 
 		/* Load dma block */
+#ifdef CONFIG_PM_DEVICE
+		atomic_clear(&lpspi_data->dma_completed);
+#endif
 		ret = lpspi_dma_start(dev);
 		if (ret <= 0) {
 			LOG_ERR("DMA start failed: ret=%d.", ret);
