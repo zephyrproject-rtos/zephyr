@@ -16,16 +16,48 @@
 
 #include <stdint.h>
 
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/usb/usbh.h>
 
 /**
- * @brief Get the next descriptor in an array of descriptors.
+ * @brief Validate configuration bounds and derive the descriptor traversal end.
  *
- * @param[in] desc Pointer to the beginning of the descriptor array to search.
+ * Bounds use both the configuration header's wTotalLength and the actual
+ * buffer capacity @p available_len. @p cfg must point at the start of a
+ * buffer containing at least @p available_len bytes.
  *
- * @return A pointer to the descriptor
+ * @param[in] cfg Configuration descriptor at the start of the blob.
+ * @param[in] available_len Bytes available at @p cfg (allocation or received length).
+ * @param[out] desc_end Pointer one byte past the last valid byte, or NULL.
+ *
+ * @return 0 on success, negative errno on malformed input.
  */
-const void *usbh_desc_get_next(const void *const desc);
+int usbh_desc_cfg_bounds(const struct usb_cfg_descriptor *cfg, size_t available_len,
+			 const void **desc_end);
+
+/**
+ * @brief Check that a descriptor header fits within a bounded descriptor blob.
+ *
+ * @param[in] desc Pointer to the descriptor header.
+ * @param[in] desc_end Pointer one byte past the last valid byte of the blob.
+ *
+ * @return true if the descriptor header and its full length fit within the blob.
+ */
+bool usbh_desc_header_in_bounds(const void *desc, const void *desc_end);
+
+/**
+ * @brief Get the next descriptor in a bounded array of descriptors.
+ *
+ * Iteration stops at @p desc_end, matching the bounds used during configuration
+ * descriptor parsing. The next descriptor must have a valid header that fits
+ * entirely within the blob.
+ *
+ * @param[in] desc Pointer to the current descriptor.
+ * @param[in] desc_end Pointer one byte past the last valid byte of the blob.
+ *
+ * @return Pointer to the next descriptor, or NULL if none remains.
+ */
+const void *usbh_desc_get_next(const void *desc, const void *desc_end);
 
 /**
  * @brief Search an interface descriptor matching the interface number wanted.
@@ -132,11 +164,12 @@ bool usbh_desc_is_valid_endpoint(const void *const desc);
  * association descriptor (IAD), and return it.
  *
  * @param[in] desc Pointer to the descriptor array to search.
+ * @param[in] desc_end Pointer one byte past the last valid byte of the blob.
  *
  * @retval Pointer to the next matching descriptor.
  * @retval NULL if no matching descriptor was found
  */
-const void *usbh_desc_get_next_function(const void *const desc);
+const void *usbh_desc_get_next_function(const void *desc, const void *desc_end);
 
 /**
  * @brief Get the next alternate setting in the current interface.
@@ -146,9 +179,10 @@ const void *usbh_desc_get_next_function(const void *const desc);
  * same bInterfaceNumber, or NULL if none was found or on invalid descriptor.
  *
  * @param[in] desc Pointer to the beginning of the descriptor array to search.
+ * @param[in] desc_end Pointer one byte past the last valid byte of the blob.
  *
  * @return Pointer to the next matching descriptor or NULL.
  */
-const void *usbh_desc_get_next_alt_setting(const void *const desc);
+const void *usbh_desc_get_next_alt_setting(const void *desc, const void *desc_end);
 
 #endif /* ZEPHYR_INCLUDE_USBH_DESC_H */

@@ -1,0 +1,23 @@
+# Copyright (c) 2026 The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Test-only USB host controller mock for UHC lifecycle API validation.
+  Not intended for production use.
+
+compatible: "zephyr,uhc-api-mock"
+
+include: usb-controller.yaml
+
+properties:
+  mock-profile:
+    type: int
+    required: true
+    description: |
+      Selects which optional :c:struct:`uhc_driver_api` hooks are exported.
+      0 - full lifecycle hooks plus bus_reset
+      1 - bus_reset only (legacy-style)
+      2 - root_port_reset and bus_reset (device_prepare absent)
+      3 - device_prepare and bus_reset (root_port_reset absent)
+      4 - no bus_reset and no split pair
+      (-ENOTSUP for root default-state)
