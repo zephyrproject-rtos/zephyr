@@ -135,3 +135,20 @@ not implemented or optional:
   requested in the call cannot be satisfied by the implementation the call shall
   return ``-ENOTSUP``. (For example, a request for a level-triggered GPIO interrupt on
   hardware that supports only edge-triggered interrupts)
+
+Error Checks and Preconditions
+******************************
+
+For each function, an API specifies which conditions are reported as errors and which are
+preconditions that the caller must satisfy.
+
+- A condition listed as a return code is detected and reported in every build. It must not be
+  checked by a runtime assertion alone.
+
+- A precondition that is not reported as an error is stated in the documentation of the function.
+  The implementation may check it with a runtime assertion.
+
+- A condition that can occur in a correct program, such as a timeout, an exhausted resource or a
+  hardware failure, is always specified as an error and never as a precondition.
+
+See :ref:`assert_usage` for the mechanism to use for each kind of check.
