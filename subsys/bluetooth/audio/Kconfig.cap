@@ -42,8 +42,7 @@ config BT_CAP_INITIATOR
 	help
 	  Enabling this will enable the CAP Initiator role.
 
-
-menuconfig BT_CAP_COMMANDER
+config BT_CAP_COMMANDER
 	bool "Common Audio Profile Commander Role Support"
 	depends on (BT_BAP_BROADCAST_ASSISTANT && BT_BAP_SCAN_DELEGATOR && BT_CSIP_SET_COORDINATOR) || \
 		   (BT_BAP_SCAN_DELEGATOR && BT_CSIP_SET_COORDINATOR) || \
