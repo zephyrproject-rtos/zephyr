@@ -17,4 +17,8 @@
 
 #include "soc_peripheral_delay.h"
 
+#if defined(CONFIG_SOC_SERIES_MSPM33C)
+#include "ti_gsc/soc_gsc.h"
+#endif
+
 #endif /* _MSPM0_SOC_H */
