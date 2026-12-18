@@ -15,11 +15,11 @@
 
 #include <zephyr/shell/shell.h>
 #include <zephyr/shell/shell_dummy.h>
+#include "../../../../../subsys/shell/shell_ops.h"
 #if defined(CONFIG_SHELL_LOG_BACKEND)
 #include <zephyr/logging/log.h>
 #include <zephyr/logging/log_ctrl.h>
 #include <zephyr/shell/shell_log_backend.h>
-#include "../../../../../subsys/shell/shell_ops.h"
 
 LOG_MODULE_REGISTER(test_shell_log, LOG_LEVEL_INF);
 #endif
@@ -961,6 +961,153 @@ ZTEST(sh, test_shell_log_panic_while_locked)
 #else
 	ztest_test_skip();
 #endif
+}
+
+ZTEST(sh, test_shell_wall_print)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	const char *buf;
+	size_t size;
+
+	shell_backend_dummy_clear_output(sh);
+	shell_wall_print("wall print %d", 1);
+
+	buf = shell_backend_dummy_get_output(sh, &size);
+	zassert_not_null(strstr(buf, "wall print 1"), "Expected wall output, got '%s'", buf);
+}
+
+ZTEST(sh, test_shell_wall_print_colors)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	const char *buf;
+	size_t size;
+
+	shell_backend_dummy_clear_output(sh);
+	shell_wall_info("wall info %d", 1);
+	shell_wall_warn("wall warn %d", 2);
+	shell_wall_error("wall error %d", 3);
+
+	buf = shell_backend_dummy_get_output(sh, &size);
+	zassert_not_null(strstr(buf, "wall info 1"), "Expected info output, got '%s'", buf);
+	zassert_not_null(strstr(buf, "wall warn 2"), "Expected warning output, got '%s'", buf);
+	zassert_not_null(strstr(buf, "wall error 3"), "Expected error output, got '%s'", buf);
+}
+
+ZTEST(sh, test_shell_wall_print_skips_bypass)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	size_t size;
+
+	shell_set_bypass(sh, test_bypass_cb, NULL);
+	shell_backend_dummy_clear_output(sh);
+	shell_wall_print("wall print in bypass mode");
+	(void)shell_backend_dummy_get_output(sh, &size);
+	shell_set_bypass(sh, NULL, NULL);
+
+	zassert_equal(size, 0, "Expected no output in bypass mode, got %zu bytes", size);
+}
+
+ZTEST(sh, test_shell_wall_print_skips_inactive)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	bool noinit;
+	size_t size;
+
+	zassert_ok(shell_stop(sh), "Failed to stop the shell");
+	z_flag_print_noinit_set(sh, false);
+	shell_backend_dummy_clear_output(sh);
+
+	shell_wall_print("wall print while stopped");
+
+	(void)shell_backend_dummy_get_output(sh, &size);
+	noinit = z_flag_print_noinit_get(sh);
+	zassert_ok(shell_start(sh), "Failed to start the shell");
+
+	zassert_equal(size, 0, "Expected no output while stopped, got %zu bytes", size);
+	zassert_false(noinit, "Wall print set the print_noinit flag");
+}
+
+ZTEST(sh, test_shell_wall_hexdump)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	const char *buf;
+	char expected[80];
+	size_t size;
+
+	shell_backend_dummy_clear_output(sh);
+	shell_wall_hexdump((const uint8_t *)"0123456789abcdef", 16);
+	buf = shell_backend_dummy_get_output(sh, &size);
+	zassert_not_null(strstr(buf, "00000000: 30 31 32 33 34 35 36 37  "
+				     "38 39 61 62 63 64 65 66 |01234567 89abcdef|"),
+			 "Unexpected hexdump output '%s'", buf);
+
+	/* A short line is padded as by shell_hexdump(). */
+	shell_wall_hexdump((const uint8_t *)"XYZ", 3);
+	buf = shell_backend_dummy_get_output(sh, &size);
+	snprintf(expected, sizeof(expected), "00000000: 58 59 5a%41s|XYZ%14s|", "", "");
+	zassert_not_null(strstr(buf, expected), "Expected '%s', got '%s'", expected, buf);
+
+	/* Bytes that are not printable characters are shown as '.'. */
+	shell_wall_hexdump((const uint8_t *)"\x00\x7f\x80\xff", 4);
+	buf = shell_backend_dummy_get_output(sh, &size);
+	snprintf(expected, sizeof(expected), "00000000: 00 7f 80 ff%38s|....%13s|", "", "");
+	zassert_not_null(strstr(buf, expected), "Expected '%s', got '%s'", expected, buf);
+}
+
+static K_THREAD_STACK_DEFINE(wall_thread_stack, 1024 + CONFIG_TEST_EXTRA_STACK_SIZE);
+static struct k_thread wall_thread;
+
+static void wall_during_readline(void *p1, void *p2, void *p3)
+{
+	const struct shell *sh = p1;
+	const char *input = "1234\n";
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	(void)WAIT_FOR(sh->ctx->readline_state == SHELL_READLINE_ACTIVE, 1000000, k_msleep(1));
+	shell_wall_print("wall print during readline");
+	(void)shell_backend_dummy_push_input(sh, input, strlen(input));
+}
+
+static int cmd_readline_prompt(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+
+	shell_readline_prompt_set(sh, "PIN: ");
+	readline_len = shell_readline(sh, readline_buf, sizeof(readline_buf), K_SECONDS(5));
+
+	return readline_len >= 0 ? 0 : readline_len;
+}
+
+SHELL_CMD_REGISTER(test_readline_prompt, NULL, NULL, cmd_readline_prompt);
+
+ZTEST(sh, test_shell_wall_print_during_readline)
+{
+	const struct shell *sh = shell_backend_dummy_get_ptr();
+	const char *buf;
+	const char *wall;
+	size_t size;
+
+	test_shell_reset_state(sh);
+
+	k_thread_create(&wall_thread, wall_thread_stack, K_THREAD_STACK_SIZEOF(wall_thread_stack),
+			wall_during_readline, (void *)sh, NULL, NULL,
+			k_thread_priority_get(k_current_get()), 0, K_NO_WAIT);
+	test_shell_execute_cmd("test_readline_prompt", 0);
+	zassert_ok(k_thread_join(&wall_thread, K_SECONDS(5)), "Wall print thread did not end");
+
+	zassert_str_equal((char *)readline_buf, "1234", "Input mismatch: got '%s'", readline_buf);
+
+	/* The cursor goes back to the readline prompt and clears it before the
+	 * text, and the prompt is printed again after it.
+	 */
+	buf = shell_backend_dummy_get_output(sh, &size);
+	wall = strstr(buf, "\0338\033[Jwall print during readline");
+	zassert_not_null(wall, "Expected the line cleared before the wall print, got '%s'", buf);
+	zassert_not_null(strstr(wall, "\0337PIN: "),
+			 "Expected the readline prompt after the wall print, got '%s'", buf);
 }
 
 static void *shell_setup(void)
