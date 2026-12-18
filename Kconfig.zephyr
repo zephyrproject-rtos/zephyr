@@ -690,6 +690,9 @@ config NO_RUNTIME_CHECKS
 	bool "No runtime error checks"
 	help
 	  Do not do any runtime checks or asserts when using the CHECKIF() macro.
+	  APIs no longer detect the invalid arguments that these checks guard
+	  and do not return the corresponding error codes. Only use this option
+	  when all callers are trusted and verified.
 
 config RUNTIME_ERROR_CHECKS
 	bool "Runtime error checks"
