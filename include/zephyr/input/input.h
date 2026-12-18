@@ -61,7 +61,7 @@ struct input_event {
 	/** Device generating the event or NULL. */
 	const struct device *dev;
 	/** Event type (see @ref INPUT_EV_CODES). */
-	uint8_t type;
+	uint16_t type;
 	/**
 	 * Event code (see @ref INPUT_SYN_CODES, @ref INPUT_KEY_CODES,
 	 * @ref INPUT_BTN_CODES, @ref INPUT_ABS_CODES, @ref INPUT_REL_CODES,
@@ -91,7 +91,7 @@ struct input_event {
  *         message failed to be enqueued.
  */
 int input_report(const struct device *dev,
-		 uint8_t type, uint16_t code, int32_t value,
+		 uint16_t type, uint16_t code, int32_t value,
 		 k_timeout_t timeout);
 
 /**
