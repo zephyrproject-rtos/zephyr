@@ -127,10 +127,16 @@ static const struct icm4268x_reg_val_pair table_gyro_fs_to_reg[][8] = {
 	},
 };
 
-static inline uint8_t icm4268x_gyro_fs_to_reg(uint16_t dps, enum icm4268x_variant variant)
+static inline uint8_t icm4268x_gyro_fs_to_reg(const struct sensor_value *rad,
+					       enum icm4268x_variant variant)
 {
-	for (uint8_t i = 0 ; i < table_gyro_fs_to_reg_array_size[variant] ; i++) {
-		if (dps * 100000 >= table_gyro_fs_to_reg[variant][i].val) {
+	int64_t req_urad = sensor_value_to_micro(rad);
+
+	for (uint8_t i = 0; i < table_gyro_fs_to_reg_array_size[variant]; i++) {
+		struct sensor_value fs;
+
+		sensor_10udegrees_to_rad(table_gyro_fs_to_reg[variant][i].val, &fs);
+		if (req_urad >= sensor_value_to_micro(&fs)) {
 			return table_gyro_fs_to_reg[variant][i].reg;
 		}
 	}
