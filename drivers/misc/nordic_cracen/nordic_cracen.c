@@ -18,11 +18,20 @@
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) == 1,
 	     "Only a single CRACEN instance is supported");
 
+/* Devices without TrustZone have no secure aliases in the MDK */
+#if defined(NRF_CRACEN_S_BASE)
+#define CRACEN_WRAPPER_BASE NRF_CRACEN_S_BASE
+#define CRACEN_CORE_BASE    NRF_CRACENCORE_S_BASE
+#else
+#define CRACEN_WRAPPER_BASE NRF_CRACEN_BASE
+#define CRACEN_CORE_BASE    NRF_CRACENCORE_BASE
+#endif
+
 #ifndef CONFIG_SOC_SERIES_BSIM_NRFXX
 /* Register blocks are relocated to simulated memory on BabbleSim */
-BUILD_ASSERT(DT_INST_REG_ADDR_BY_NAME(0, wrapper) == NRF_CRACEN_S_BASE,
+BUILD_ASSERT(DT_INST_REG_ADDR_BY_NAME(0, wrapper) == CRACEN_WRAPPER_BASE,
 	     "CRACEN wrapper address does not match the MDK");
-BUILD_ASSERT(DT_INST_REG_ADDR_BY_NAME(0, core) == NRF_CRACENCORE_S_BASE,
+BUILD_ASSERT(DT_INST_REG_ADDR_BY_NAME(0, core) == CRACEN_CORE_BASE,
 	     "CRACENCORE address does not match the MDK");
 #endif /* CONFIG_SOC_SERIES_BSIM_NRFXX */
 
@@ -86,7 +95,7 @@ static int nordic_cracen_init(const struct device *dev)
 	ARG_UNUSED(data);
 #endif /* CONFIG_NORDIC_CRACEN_SYNC_SEMAPHORE */
 
-	/* Library initialisation seeds the CTR_DRBG on the CryptoMaster */
+	/* On devices with a CryptoMaster, library initialisation seeds the CTR_DRBG */
 	key = irq_lock();
 	rc = nrfx_cracen_init();
 	irq_unlock(key);
