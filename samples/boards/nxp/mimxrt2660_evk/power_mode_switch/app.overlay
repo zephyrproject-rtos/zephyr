@@ -1,0 +1,30 @@
+/* SPDX-FileCopyrightText: Copyright 2026 NXP */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <zephyr/dt-bindings/regulator/nxp_pmu_powercon.h>
+
+/* Change only the Deep Sleep target. The Run voltage comes from the board. */
+&dcdc {
+	deep-sleep {
+		regulator-mode = <NXP_PMU_POWERCON_DCDC_MODE_PWM>;
+		zephyr,power-state = <&deep_sleep>;
+		nxp,output-state = "on";
+		nxp,voltage-microvolt = <850000>;
+	};
+};
+
+&ldo0v8 {
+	deep-sleep {
+		regulator-mode = <NXP_PMU_POWERCON_LDO_MODE_HP>;
+		zephyr,power-state = <&deep_sleep>;
+		nxp,output-state = "on";
+	};
+};
+
+&ldo1v8 {
+	deep-sleep {
+		regulator-mode = <NXP_PMU_POWERCON_LDO_MODE_HP>;
+		zephyr,power-state = <&deep_sleep>;
+		nxp,output-state = "on";
+	};
+};
