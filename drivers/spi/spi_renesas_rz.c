@@ -41,7 +41,14 @@ LOG_MODULE_REGISTER(rz_spi);
 
 #define LOG_DEV_ERR(dev, format, ...) LOG_ERR("%s:" #format, (dev)->name, ##__VA_ARGS__)
 
+/* spi_context.h must account for both supported controller compatibles. */
+#undef DT_DRV_COMPAT
+#if !DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(renesas_rz_spi, cs_gpios) && \
+	!DT_ANY_COMPAT_HAS_PROP_STATUS_OKAY(renesas_rz_spi_b, cs_gpios)
+#define DT_SPI_CTX_HAS_NO_CS_GPIOS
+#endif
 #include "spi_context.h"
+#define DT_DRV_COMPAT renesas_rz_spi
 
 #define SPI_RZ_SPSRC_CLR                     0xFD80
 #define SPI_RZ_TRANSMIT_RECEIVE              0x0
