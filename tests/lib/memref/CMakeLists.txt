@@ -7,7 +7,7 @@ project(memref)
 
 target_sources(app PRIVATE
   src/test_cases.c
-  src/mempool.c
+  src/k_heap.c
   src/memslab.c
   src/sys_heap.c
 )
