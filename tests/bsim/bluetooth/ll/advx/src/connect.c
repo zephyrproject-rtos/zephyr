@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <errno.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -395,6 +396,18 @@ static void scan_recv(const bt_addr_le_t *addr, int8_t rssi, uint8_t adv_type,
 	}
 }
 
+static int addr_res_set(uint8_t enable)
+{
+	struct net_buf *buf;
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	TEST_ASSERT(buf != NULL, "HCI command alloc failed");
+
+	net_buf_add_u8(buf, enable);
+
+	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADDR_RES_ENABLE, buf, NULL);
+}
+
 static void rl_add_network_privacy(const bt_addr_le_t *peer)
 {
 	struct bt_hci_cp_le_add_dev_to_rl *cp;
@@ -415,12 +428,7 @@ static void rl_add_network_privacy(const bt_addr_le_t *peer)
 	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_ADD_DEV_TO_RL, buf, NULL);
 	TEST_ASSERT(err == 0, "Resolving list add failed (err %d)", err);
 
-	buf = bt_hci_cmd_alloc(K_FOREVER);
-	TEST_ASSERT(buf != NULL, "HCI command alloc failed");
-
-	net_buf_add_u8(buf, BT_HCI_ADDR_RES_ENABLE);
-
-	err = bt_hci_cmd_send_sync(BT_HCI_OP_LE_SET_ADDR_RES_ENABLE, buf, NULL);
+	err = addr_res_set(BT_HCI_ADDR_RES_ENABLE);
 	TEST_ASSERT(err == 0, "Address resolution enable failed (err %d)", err);
 }
 
@@ -452,6 +460,50 @@ static void test_scan_rl_adv(void)
 		    atomic_get(&id_addr_reports));
 
 	TEST_PASS("scan_rl_adv");
+}
+
+static int rl_remove(const bt_addr_le_t *peer)
+{
+	struct bt_hci_cp_le_rem_dev_from_rl *cp;
+	struct net_buf *buf;
+
+	buf = bt_hci_cmd_alloc(K_FOREVER);
+	TEST_ASSERT(buf != NULL, "HCI command alloc failed");
+
+	cp = net_buf_add(buf, sizeof(*cp));
+	bt_addr_le_copy(&cp->peer_id_addr, peer);
+
+	return bt_hci_cmd_send_sync(BT_HCI_OP_LE_REM_DEV_FROM_RL, buf, NULL);
+}
+
+static void test_scan_rl_remove(void)
+{
+	int err;
+
+	TEST_START("scan_rl_remove");
+
+	bt_up();
+	rl_add_network_privacy(&adv_addr);
+
+	err = bt_le_scan_start(BT_LE_SCAN_PASSIVE, NULL);
+	TEST_ASSERT(err == 0, "Scan start failed (err %d)", err);
+
+	/* With address resolution enabled, the resolving list and address resolution do not change
+	 * while scanning, passive scanning included
+	 */
+	err = rl_remove(&adv_addr);
+	TEST_ASSERT(err == -EACCES, "Resolving list remove while scanning returned %d", err);
+
+	err = addr_res_set(BT_HCI_ADDR_RES_DISABLE);
+	TEST_ASSERT(err == -EACCES, "Address resolution disable while scanning returned %d", err);
+
+	err = bt_le_scan_stop();
+	TEST_ASSERT(err == 0, "Scan stop failed (err %d)", err);
+
+	err = rl_remove(&adv_addr);
+	TEST_ASSERT(err == 0, "Resolving list remove failed (err %d)", err);
+
+	TEST_PASS("scan_rl_remove");
 }
 
 static void test_nconn_adv_id(void)
@@ -546,6 +598,12 @@ static const struct bst_test_instance test_def[] = {
 			"Scanner with a Network Privacy peer in the resolving list that enables "
 			"advertising, and must not report the peer's identity address",
 		.test_main_f = test_scan_rl_adv,
+	},
+	{
+		.test_id = "scan_rl_remove",
+		.test_descr = "Passive scanner with address resolution enabled that tries to "
+			      "change the resolving list and address resolution",
+		.test_main_f = test_scan_rl_remove,
 	},
 	{
 		.test_id = "nconn_adv_id",

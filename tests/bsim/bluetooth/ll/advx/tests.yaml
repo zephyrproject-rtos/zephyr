@@ -25,6 +25,7 @@ tests:
         - tests_scripts/connect_adv1_fal_scan.sh
         - tests_scripts/connect_fal_adv_coded.sh
         - tests_scripts/scan_rl_adv.sh
+        - tests_scripts/scan_rl_remove.sh
         - tests_scripts/aux_connect_req.sh
         - tests_scripts/connect_cancel.sh
         - tests_scripts/connect_cancel_ext_adv.sh
