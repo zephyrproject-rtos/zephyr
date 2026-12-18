@@ -133,20 +133,26 @@ static int nxp_lp_flexcomm_select_periph(const struct device *dev)
 	return 0;
 }
 
-static int nxp_lp_flexcomm_pm_action(const struct device *dev, enum pm_device_action action)
+static int nxp_lp_flexcomm_turn_on(const struct device *dev)
 {
 	const struct nxp_lp_flexcomm_config *config = dev->config;
 	int ret;
 
+	if (config->reset.dev != NULL) {
+		ret = reset_line_deassert_dt(&config->reset);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+
+	return nxp_lp_flexcomm_select_periph(dev);
+}
+
+static int nxp_lp_flexcomm_pm_action(const struct device *dev, enum pm_device_action action)
+{
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
-		if (config->reset.dev != NULL) {
-			ret = reset_line_deassert_dt(&config->reset);
-			if (ret != 0) {
-				return ret;
-			}
-		}
-		return nxp_lp_flexcomm_select_periph(dev);
+		return nxp_lp_flexcomm_turn_on(dev);
 	case PM_DEVICE_ACTION_TURN_OFF:
 	case PM_DEVICE_ACTION_SUSPEND:
 	case PM_DEVICE_ACTION_RESUME:
