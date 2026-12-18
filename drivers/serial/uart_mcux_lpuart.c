@@ -940,7 +940,7 @@ static void dma_callback(const struct device *dma_dev, void *callback_arg, uint3
 	}
 }
 
-static int mcux_lpuart_configure_async(const struct device *dev);
+static void mcux_lpuart_configure_async(const struct device *dev);
 
 static int mcux_lpuart_callback_set(const struct device *dev, uart_callback_t callback,
 				    void *user_data)
@@ -965,7 +965,8 @@ static int mcux_lpuart_callback_set(const struct device *dev, uart_callback_t ca
 	data->api_type = LPUART_ASYNC;
 #endif
 
-	return mcux_lpuart_configure_async(dev);
+	mcux_lpuart_configure_async(dev);
+	return 0;
 }
 
 static int mcux_lpuart_tx(const struct device *dev, const uint8_t *buf, size_t len,
@@ -1498,21 +1499,9 @@ static int mcux_lpuart_configure_basic(const struct uart_config *cfg,
 }
 
 #if LPUART_ASYNC_ENABLE
-static int mcux_lpuart_configure_async(const struct device *dev)
+static void mcux_lpuart_configure_async(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
-	lpuart_config_t uart_config;
-	int ret;
-
-	LPUART_GetDefaultConfig(&uart_config);
-
-	ret = mcux_lpuart_configure_basic(&data->uart_config, &uart_config);
-	if (ret == 0 && IS_ENABLED(LPUART_HAS_MODEM)) {
-		ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
-	}
-	if (ret) {
-		return ret;
-	}
 
 	data->async.next_rx_buffer = NULL;
 	data->async.next_rx_buffer_len = 0;
@@ -1520,11 +1509,6 @@ static int mcux_lpuart_configure_async(const struct device *dev)
 	k_timer_init(&data->async.rx_dma_params.timeout_timer, mcux_lpuart_async_rx_timeout, NULL);
 	k_work_init_delayable(&data->async.tx_dma_params.timeout_work,
 			      mcux_lpuart_async_tx_timeout);
-
-	/* Disable the UART Receiver until the async API provides a buffer to
-	 * receive into with rx_enable
-	 */
-	uart_config.enableRx = false;
 
 #if defined(FSL_FEATURE_LPUART_HAS_FIFO) && FSL_FEATURE_LPUART_HAS_FIFO
 	/* Clearing the fifo of any junk received before the async rx enable was called */
@@ -1536,8 +1520,6 @@ static int mcux_lpuart_configure_async(const struct device *dev)
 		LPUART_ReadByte(get_base(dev));
 	}
 #endif
-
-	return 0;
 }
 #endif
 
