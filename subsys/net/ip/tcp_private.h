@@ -301,7 +301,7 @@ struct tcp { /* TCP connection */
 #if defined(CONFIG_NET_TCP_KEEPALIVE)
 	struct k_work_delayable keepalive_timer;
 #endif /* CONFIG_NET_TCP_KEEPALIVE */
-	struct k_work conn_release;
+	sys_snode_t release_node;
 
 	union {
 		/* Because FIN and establish timers are never happening
