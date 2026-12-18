@@ -97,6 +97,8 @@ struct i2c_it8xxx2_data {
 	uint8_t freq;
 	/* wait for stop bit interrupt */
 	uint8_t stop;
+	/* True when transaction semaphore times out */
+	bool timed_out;
 	uint8_t *buf;
 };
 
@@ -136,15 +138,15 @@ static int i2c_parsing_return_value(const struct device *dev)
 	const struct i2c_it8xxx2_config *config = dev->config;
 	struct i2c_it8xxx2_data *data = dev->data;
 
-	if (!data->err) {
+	if (!data->err && !data->timed_out) {
 		return 0;
 	}
 
-	if (data->err == ETIMEDOUT) {
+	if (data->timed_out) {
 		/* Connection timed out */
 		LOG_ERR("I2C ch%d Address:0x%X Transaction time out.",
 			config->port, data->addr_16bit);
-	} else {
+	} else if (!(data->err & ~HOSTA_ANY_ERROR)) {
 		/* Host error bits message*/
 		if (data->err & HOSTA_TMOE) {
 			LOG_ERR("I2C ch%d Address:0x%X Time-out error: hardware time-out error.",
@@ -162,6 +164,13 @@ static int i2c_parsing_return_value(const struct device *dev)
 			LOG_ERR("I2C ch%d Address:0x%X BUS error: SMBus has lost arbitration.",
 				config->port, data->addr_16bit);
 		}
+		if (data->err & HOSTA_DVER) {
+			LOG_ERR("I2C ch%d Address:0x%X Device error: invalid command/direction.",
+				config->port, data->addr_16bit);
+		}
+	} else {
+		LOG_ERR("I2C ch%d Address:0x%X Internal error: %u", config->port, data->addr_16bit,
+			data->err);
 	}
 
 	return -EIO;
@@ -992,6 +1001,7 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 		data->widx = 0;
 		data->ridx = 0;
 		data->err = 0;
+		data->timed_out = false;
 		data->active_msg = &msgs[i];
 		data->buf = msgs[i].buf;
 		data->addr_16bit = addr;
@@ -1034,7 +1044,7 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 		}
 
 		if (res != 0) {
-			data->err = ETIMEDOUT;
+			data->timed_out = true;
 			/* reset i2c port */
 			i2c_reset(dev);
 			LOG_ERR("I2C ch%d:0x%X reset cause %d",
@@ -1066,11 +1076,15 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 	}
 #endif
 	/* reset i2c channel status */
-	if (data->err || (data->active_msg->flags & I2C_MSG_STOP)) {
+	if (data->err || data->timed_out || (data->active_msg->flags & I2C_MSG_STOP)) {
 		data->i2ccs = I2C_CH_NORMAL;
 	}
 	/* Save return value. */
 	ret = i2c_parsing_return_value(dev);
+	if (!(data->err & ~HOSTA_ANY_ERROR) &&
+	    (data->err & (HOSTA_BSER | HOSTA_FAIL | HOSTA_TMOE | HOSTA_DVER))) {
+		i2c_reset(dev);
+	}
 
 done:
 	/* Discard completion tokens before allowing the next transfer. */
