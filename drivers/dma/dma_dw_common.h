@@ -249,6 +249,9 @@ struct dw_dma_dev_data {
 	struct dw_dma_chan_data chan[DW_CHAN_COUNT];
 	struct dw_lli lli_pool[DW_CHAN_COUNT][CONFIG_DMA_DW_LLI_POOL_SIZE] __aligned(64);
 
+	/* largest transfer width supported by the controller in bytes, 0 means 4 */
+	uint32_t max_data_size;
+
 	ATOMIC_DEFINE(channels_atomic, DW_CHAN_COUNT);
 };
 

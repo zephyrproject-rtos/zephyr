@@ -121,6 +121,35 @@ static void dw_dma_mask_address(struct dma_block_config *block_cfg,
 	}
 }
 
+/*
+ * Encode a transfer width given in bytes as a CTL_LO SRC/DST_TR_WIDTH value.
+ * Widths above 4 bytes are only accepted when the controller advertises them
+ * through max_data_size.
+ */
+static int dw_dma_tr_width(const struct dw_dma_dev_data *dev_data, uint32_t data_size,
+			   uint32_t direction)
+{
+	uint32_t max_data_size = dev_data->max_data_size != 0U ? dev_data->max_data_size : 4U;
+
+	switch (data_size) {
+	case 1:
+		return 0;
+	case 2:
+		/* non peripheral copies are optimal using words */
+		return direction == MEMORY_TO_MEMORY ? 2 : 1;
+	case 4:
+	case 8:
+	case 16:
+	case 32:
+		if (data_size > max_data_size) {
+			return -EINVAL;
+		}
+		return find_lsb_set(data_size) - 1;
+	default:
+		return -EINVAL;
+	}
+}
+
 int dw_dma_config(const struct device *dev, uint32_t channel,
 			 struct dma_config *cfg)
 {
@@ -133,6 +162,8 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	struct dw_lli *lli_desc_head;
 	struct dw_lli *lli_desc_tail;
 	uint32_t msize = 3;/* default msize, 8 bytes */
+	int src_width;
+	int dst_width;
 	int ret = 0;
 
 	if (channel >= DW_CHAN_COUNT) {
@@ -157,11 +188,18 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	__ASSERT_NO_MSG(cfg->block_count > 0);
 	__ASSERT_NO_MSG(cfg->head_block != NULL);
 
-	if (cfg->source_data_size != 1 && cfg->source_data_size != 2 &&
-	    cfg->source_data_size != 4 && cfg->source_data_size != 8 &&
-	    cfg->source_data_size != 16) {
-		LOG_ERR("%s: channel %d 'invalid source_data_size' value %d", dev->name, channel,
+	src_width = dw_dma_tr_width(dev_data, cfg->source_data_size, cfg->channel_direction);
+	if (src_width < 0) {
+		LOG_ERR("%s: channel %d invalid src width %d", dev->name, channel,
 			cfg->source_data_size);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	dst_width = dw_dma_tr_width(dev_data, cfg->dest_data_size, cfg->channel_direction);
+	if (dst_width < 0) {
+		LOG_ERR("%s: channel %d invalid dest width %d", dev->name, channel,
+			cfg->dest_data_size);
 		ret = -EINVAL;
 		goto out;
 	}
@@ -206,68 +244,9 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 		LOG_DBG("%s: copying block_cfg %p to lli_desc %p", dev->name, block_cfg, lli_desc);
 
 		/* write CTL_LO for each lli */
-		switch (cfg->source_data_size) {
-		case 1:
-			/* byte at a time transfer */
-			lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(0);
-			break;
-		case 2:
-			/* non peripheral copies are optimal using words */
-			switch (cfg->channel_direction) {
-			case MEMORY_TO_MEMORY:
-				/* config the src tr width for 32 bit words */
-				lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(2);
-				break;
-			default:
-				/* config the src width for 16 bit samples */
-				lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(1);
-				break;
-			}
-			break;
-		case 4:
-			/* config the src tr width for 24, 32 bit samples */
-			lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(2);
-			break;
-		default:
-			LOG_ERR("%s: channel %d invalid src width %d", dev->name, channel,
-				cfg->source_data_size);
-			ret = -EINVAL;
-			goto out;
-		}
+		lli_desc->ctrl_lo |= DW_CTLL_SRC_WIDTH(src_width) | DW_CTLL_DST_WIDTH(dst_width);
 
-		LOG_DBG("%s: source data size: lli_desc %p, ctrl_lo %x", dev->name,
-			lli_desc, lli_desc->ctrl_lo);
-
-		switch (cfg->dest_data_size) {
-		case 1:
-			/* byte at a time transfer */
-			lli_desc->ctrl_lo |= DW_CTLL_DST_WIDTH(0);
-			break;
-		case 2:
-			/* non peripheral copies are optimal using words */
-			switch (cfg->channel_direction) {
-			case MEMORY_TO_MEMORY:
-				/* config the dest tr width for 32 bit words */
-				lli_desc->ctrl_lo |= DW_CTLL_DST_WIDTH(2);
-				break;
-			default:
-				/* config the dest width for 16 bit samples */
-				lli_desc->ctrl_lo |= DW_CTLL_DST_WIDTH(1);
-				break;
-			}
-			break;
-		case 4:
-			/* config the dest tr width for 24, 32 bit samples */
-			lli_desc->ctrl_lo |= DW_CTLL_DST_WIDTH(2);
-			break;
-		default:
-			LOG_ERR("%s: channel %d invalid dest width %d", dev->name, channel,
-				cfg->dest_data_size);
-			ret = -EINVAL;
-			goto out;
-		}
-
-		LOG_DBG("%s: dest data size: lli_desc %p, ctrl_lo %x", dev->name,
+		LOG_DBG("%s: tr width: lli_desc %p, ctrl_lo %x", dev->name,
 			lli_desc, lli_desc->ctrl_lo);
 
 		lli_desc->ctrl_lo |= DW_CTLL_SRC_MSIZE(msize) |
