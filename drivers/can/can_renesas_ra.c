@@ -132,6 +132,13 @@ LOG_MODULE_REGISTER(can_renesas_ra, CONFIG_CAN_LOG_LEVEL);
 /* Keycode to enable/disable accessing to AFL entry */
 #define CFDGAFLIGNCTR_KEY_CODE (0xC4UL)
 
+/* Channel index within its CANFD instance */
+#if BSP_FEATURE_CANFD_NUM_INSTANCES > 1
+#define CAN_RENESAS_RA_CHANNEL_IDX(channel) (0U)
+#else
+#define CAN_RENESAS_RA_CHANNEL_IDX(channel) (channel)
+#endif
+
 /* Default Dataphase bitrate configuration in case classic mode is enabled */
 static const can_bit_timing_cfg_t classic_can_data_timing_default = {
 	.baud_rate_prescaler = 1,
@@ -319,27 +326,29 @@ static int recover_bus(const struct device *dev, k_timeout_t timeout)
 	struct can_renesas_ra_data *data = dev->data;
 	canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
 	R_CANFD_Type *reg = p_ctrl->p_reg;
-	uint32_t cfdcnctr = reg->CFDC->CTR;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
+	uint32_t cfdcnctr = reg->CFDC[chan_idx].CTR;
 	int ret = 0;
 
-	if (reg->CFDC->ERFL_b.BOEF == 0) {
+	if (reg->CFDC[chan_idx].ERFL_b.BOEF == 0) {
 		/* Channel bus-off entry not detected */
 		goto end;
 	}
 
-	reg->CFDC->CTR_b.BOM = 0x00; /* Switch to Normal Bus-Off mode (comply with ISO 11898-1) */
-	reg->CFDC->CTR_b.RTBO = 1;   /* Force channel state to return from bus-off */
+	/* Switch to Normal Bus-Off mode (comply with ISO 11898-1) */
+	reg->CFDC[chan_idx].CTR_b.BOM = 0x00;
+	reg->CFDC[chan_idx].CTR_b.RTBO = 1; /* Force channel state to return from bus-off */
 
 	int64_t start_ticks = k_uptime_ticks();
 
-	while (reg->CFDC->ERFL_b.BORF == 0) {
+	while (reg->CFDC[chan_idx].ERFL_b.BORF == 0) {
 		if ((k_uptime_ticks() - start_ticks) > timeout.ticks) {
 			ret = -EAGAIN;
 			goto end;
 		}
 	}
 end:
-	reg->CFDC->CTR = cfdcnctr; /* Restore channel configuration */
+	reg->CFDC[chan_idx].CTR = cfdcnctr; /* Restore channel configuration */
 	return ret;
 }
 #endif
@@ -817,19 +826,20 @@ static int can_renesas_ra_state_change_callbacks_enabled(const struct device *de
 {
 	struct can_renesas_ra_data *data = dev->data;
 	canfd_instance_ctrl_t *p_ctrl = data->fsp_can.p_ctrl;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
 	int key = irq_lock();
 
 	k_mutex_lock(&data->inst_mutex, K_FOREVER);
 
 	if (enabled) {
 		/* Enable state change interrupt */
-		p_ctrl->p_reg->CFDC->CTR |= (uint32_t)CANFD_CFG_ERR_IRQ;
+		p_ctrl->p_reg->CFDC[chan_idx].CTR |= (uint32_t)CANFD_CFG_ERR_IRQ;
 	} else {
 		/* Disable state change interrupt */
-		p_ctrl->p_reg->CFDC->CTR &= (uint32_t)~CANFD_CFG_ERR_IRQ;
+		p_ctrl->p_reg->CFDC[chan_idx].CTR &= (uint32_t)~CANFD_CFG_ERR_IRQ;
 
 		/* Clear error flags */
-		p_ctrl->p_reg->CFDC->ERFL &=
+		p_ctrl->p_reg->CFDC[chan_idx].ERFL &=
 			~(BIT(R_CANFD_CFDC_ERFL_BOEF_Pos) | BIT(R_CANFD_CFDC_ERFL_EWF_Pos) |
 			  BIT(R_CANFD_CFDC_ERFL_EPF_Pos) | BIT(R_CANFD_CFDC_ERFL_BEF_Pos));
 	}
