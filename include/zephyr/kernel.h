@@ -6637,6 +6637,7 @@ void k_heap_init(struct k_heap *h, void *mem,
  * is a multiple of the specified power-of-two alignment value in
  * bytes.  The resulting memory can be returned to the heap using
  * k_heap_free().
+ * If @a bytes is 0, NULL is returned immediately without waiting.
  *
  * @note @a timeout must be set to K_NO_WAIT if called from ISR.
  * @note When CONFIG_MULTITHREADING=n any @a timeout is treated as K_NO_WAIT.
@@ -6662,6 +6663,7 @@ void *k_heap_aligned_alloc(struct k_heap *h, size_t align, size_t bytes,
  * timeout API, or K_NO_WAIT or K_FOREVER) waiting for memory to be
  * freed.  If the allocation cannot be performed by the expiration of
  * the timeout, NULL will be returned.
+ * If @a bytes is 0, NULL is returned immediately without waiting.
  * Allocated memory is aligned on a multiple of pointer sizes.
  *
  * @note @a timeout must be set to K_NO_WAIT if called from ISR.
@@ -6686,6 +6688,7 @@ void *k_heap_alloc(struct k_heap *h, size_t bytes,
  * via the standard timeout API, or K_NO_WAIT or K_FOREVER) waiting for memory
  * to be freed.  If the allocation cannot be performed by the expiration of
  * the timeout, NULL will be returned.
+ * If @a num or @a size is 0, NULL is returned immediately without waiting.
  * Allocated memory is aligned on a multiple of pointer sizes.
  *
  * @note @a timeout must be set to K_NO_WAIT if called from ISR.
