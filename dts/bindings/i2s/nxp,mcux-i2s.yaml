@@ -14,6 +14,16 @@ properties:
   interrupts:
     required: true
 
+  clocks:
+    required: true
+    description: |
+      The first specifier selects the clock provider and clock ID used by
+      the SAI driver to query the functional clock rate. Use the existing
+      SoC clock path: for example, a SYSCON SAI clock on MCX-N, an MC_CGM
+      SAI clock on MCXE31x, a CCM root on i.MX RT, or an SCMI clock on
+      firmware-managed i.MX parts. The provider owns any upstream clock
+      selection and rate changes. This property does not enable retuning.
+
   dma-names:
     required: true
 
@@ -45,7 +55,7 @@ properties:
 
   pll-clocks:
     type: phandle-array
-    description: pll settings
+    description: Audio PLL settings on SoCs where the SAI driver programs the PLL.
     specifier-space: pll-clock
 
   pll-clock-names:
@@ -76,10 +86,25 @@ properties:
       clocking. SoCs without an internal master clock divider and no MCLK
       routing (e.g. MCXE31x) must select the bus clock (0).
 
+  nxp,retune-domain:
+    type: phandle
+    description: |
+      Reference identifying the shared clock resource that the SAI clock
+      provider modifies during a dynamic rate change. SAI nodes whose
+      providers retune the same resource must reference the same node.
+      Omit if the provider cannot retune a resource shared with another SAI.
+      This property coordinates only SAI devices in this driver instance;
+      the platform must separately arbitrate other consumers and processors.
+
   mclk-output:
     type: boolean
     description: |
       Set if MCLK signal is an output.  Hardware default sets MCLK signal as input.
+
+  run-in-debug:
+    type: boolean
+    description: |
+      Keep the transmitter and receiver running when the chip enters debug mode.
 
 pinmux-cells:
   - offset

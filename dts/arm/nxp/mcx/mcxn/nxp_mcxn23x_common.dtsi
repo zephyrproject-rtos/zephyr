@@ -15,6 +15,15 @@
 #include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
 
 / {
+	firc48m: clock-firc48m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <48000000>;
+	};
+
+	/* Identity for PLL1, which the SAI clock provider retunes. */
+	sai_pll1_retune_domain: sai-pll1-retune-domain {};
+
 	chosen {
 		zephyr,entropy = &trng;
 	};
@@ -164,6 +173,8 @@
 		compatible = "nxp,lpc-syscon";
 		reg = <0x0 0x4000>;
 		#clock-cells = <1>;
+		clocks = <&firc48m>;
+		clock-names = "sai-pll1";
 
 		reset: reset {
 			compatible = "nxp,lpc-syscon-reset";
@@ -1188,6 +1199,7 @@
 		interrupts = <59 0>;
 		dmas = <&edma0 0 99>, <&edma0 0 100>;
 		dma-names = "rx", "tx";
+		nxp,retune-domain = <&sai_pll1_retune_domain>;
 		nxp,tx-channel = <1>;
 		nxp,tx-dma-channel = <0>;
 		nxp,rx-dma-channel = <1>;
@@ -1205,6 +1217,7 @@
 		interrupts = <60 0>;
 		dmas = <&edma0 0 101>, <&edma0 0 102>;
 		dma-names = "rx", "tx";
+		nxp,retune-domain = <&sai_pll1_retune_domain>;
 		nxp,tx-channel = <1>;
 		nxp,tx-dma-channel = <2>;
 		nxp,rx-dma-channel = <3>;

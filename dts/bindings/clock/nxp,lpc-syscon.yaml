@@ -11,6 +11,11 @@ properties:
   reg:
     required: true
 
+  clock-names:
+    description: |
+      On MCX-N, "sai-pll1" identifies the input clock for PLL1 when
+      SYSCON retunes it for SAI.
+
   "#clock-cells":
     const: 1
 
