@@ -232,6 +232,11 @@
 			};
 		};
 
+		gsc: gsc@40046000 {
+			compatible = "ti,am13-gsc";
+			reg = <0x40046000 0x2000>;
+		};
+
 		sysctl: syscon@400af000 {
 			compatible = "syscon";
 			reg = <0x400af000 0x2000>;
