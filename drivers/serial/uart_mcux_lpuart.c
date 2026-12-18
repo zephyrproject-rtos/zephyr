@@ -151,7 +151,6 @@ struct mcux_lpuart_data {
 #endif
 #ifdef CONFIG_PM
 	bool pm_state_lock_on;
-	bool tx_poll_stream_on;
 	bool tx_int_stream_on;
 #endif /* CONFIG_PM */
 #ifdef CONFIG_PM_DEVICE
@@ -236,6 +235,7 @@ static inline void mcux_lpuart_pm_constraints_put(const struct device *dev)
 }
 
 #ifdef CONFIG_PM
+#ifdef CONFIG_UART_INTERRUPT_DRIVEN
 static void mcux_lpuart_pm_policy_state_lock_get(const struct device *dev)
 {
 	struct mcux_lpuart_data *data = dev->data;
@@ -255,6 +255,7 @@ static void mcux_lpuart_pm_policy_state_lock_put(const struct device *dev)
 		mcux_lpuart_pm_constraints_put(dev);
 	}
 }
+#endif
 #endif /* CONFIG_PM */
 
 static int mcux_lpuart_poll_in(const struct device *dev, unsigned char *c)
@@ -278,9 +279,10 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 
 	const struct mcux_lpuart_config *config = dev->config;
 	unsigned int key;
-#ifdef CONFIG_PM
-	struct mcux_lpuart_data *data = dev->data;
-#endif
+
+	/* Each polled write holds its own constraint until the transmission completes. */
+	mcux_lpuart_pm_constraints_get(dev);
+
 	/*
 	 * Wait for the transmitter with interrupts enabled, then lock interrupts
 	 * and check again, as another context may have written in between.
@@ -303,22 +305,6 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 		get_base(dev)->CTRL |= LPUART_CTRL_TXDIR(true);
 	}
 
-#ifdef CONFIG_PM
-	/*
-	 * We must keep the part from entering lower power mode until the
-	 * transmission completes or if single wire mode is enabled.
-	 * Set the power constraint, and enable the transmission complete interrupt
-	 * so we know when transmission is completed.
-	 */
-	if (!config->single_wire && !data->tx_poll_stream_on && !data->tx_int_stream_on) {
-		data->tx_poll_stream_on = true;
-		mcux_lpuart_pm_policy_state_lock_get(dev);
-		/* Enable TC interrupt */
-		LPUART_EnableInterrupts(get_base(dev),
-			kLPUART_TransmissionCompleteInterruptEnable);
-	}
-#endif /* CONFIG_PM */
-
 	LPUART_WriteByte(get_base(dev), c);
 
 	/* Switch Pin back to RX direction */
@@ -336,6 +322,8 @@ static void mcux_lpuart_poll_out(const struct device *dev, unsigned char c)
 		while ((get_base(dev)->STAT & LPUART_STAT_TC_MASK) == 0U) {
 		}
 	}
+
+	mcux_lpuart_pm_constraints_put(dev);
 }
 
 static int mcux_lpuart_err_check(const struct device *dev)
@@ -425,7 +413,6 @@ static void mcux_lpuart_irq_tx_enable(const struct device *dev)
 
 #ifdef CONFIG_PM
 	key = irq_lock();
-	data->tx_poll_stream_on = false;
 	data->tx_int_stream_on = true;
 	/* Transmission complete interrupt no longer required */
 	LPUART_DisableInterrupts(get_base(dev),
@@ -1394,19 +1381,6 @@ static void mcux_lpuart_isr(const struct device *dev)
 	const struct mcux_lpuart_config *config = dev->config;
 #endif
 
-#if CONFIG_PM
-	if (status & kLPUART_TransmissionCompleteFlag) {
-
-		if (data->tx_poll_stream_on) {
-			/* Poll transmission complete. Allow system to sleep */
-			LPUART_DisableInterrupts(get_base(dev),
-				kLPUART_TransmissionCompleteInterruptEnable);
-			data->tx_poll_stream_on = false;
-			mcux_lpuart_pm_policy_state_lock_put(dev);
-		}
-	}
-#endif /* CONFIG_PM */
-
 #if LPUART_ASYNC_ENABLE && defined(CONFIG_UART_INTERRUPT_DRIVEN)
 	if (data->api_type == LPUART_IRQ_DRIVEN) {
 		mcux_lpuart_irq_driven_isr(dev, data, config, status);
@@ -2120,7 +2094,6 @@ static int mcux_lpuart_init(const struct device *dev)
 
 #ifdef CONFIG_PM
 	data->pm_state_lock_on = false;
-	data->tx_poll_stream_on = false;
 	data->tx_int_stream_on = false;
 #endif
 
