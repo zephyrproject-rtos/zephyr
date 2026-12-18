@@ -25,4 +25,5 @@ supported:
   - pwm
   - spi
   - rtc
+  - watchdog
 vendor: nxp
