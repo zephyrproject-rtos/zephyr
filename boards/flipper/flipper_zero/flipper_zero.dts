@@ -136,11 +136,19 @@
 	clocks = <&rcc STM32_SRC_HSI48 CLK48_SEL(0)>;
 };
 
-&rcc {
+&pll {
+	div-m = <2>;
+	mul-n = <8>;
+	div-r = <2>;
 	clocks = <&clk_hse>;
-	clock-frequency = <DT_FREQ_M(32)>;
+	status = "okay";
+};
+
+&rcc {
+	clocks = <&pll>;
+	clock-frequency = <DT_FREQ_M(64)>;
 	cpu1-prescaler = <1>;
-	cpu2-prescaler = <1>;
+	cpu2-prescaler = <2>;
 	ahb4-prescaler = <1>;
 	apb1-prescaler = <1>;
 	apb2-prescaler = <1>;
@@ -159,7 +167,7 @@
 };
 
 &timers16 {
-	st,prescaler = <31>;
+	st,prescaler = <63>;
 	status = "okay";
 
 	pwm16: pwm {
@@ -176,6 +184,14 @@ zephyr_udc0: &usb {
 };
 
 #include <../boards/common/usb/cdc_acm_serial.dtsi>
+
+&dma2 {
+	status = "okay";
+};
+
+&dmamux1 {
+	status = "okay";
+};
 
 /* GPIO header pins 13 (TX) and 14 (RX) */
 &usart1 {
@@ -232,6 +248,9 @@ zephyr_udc0: &usb {
 	pinctrl-names = "default";
 	cs-gpios = <&gpioc 11 GPIO_ACTIVE_LOW>,
 		   <&gpioc 12 GPIO_ACTIVE_LOW>;
+	dmas = <&dmamux1 13 9 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>,
+	       <&dmamux1 12 8 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>;
+	dma-names = "tx", "rx";
 	status = "okay";
 
 	sdhc0: sdhc@1 {
