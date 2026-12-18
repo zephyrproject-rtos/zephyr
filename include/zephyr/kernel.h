@@ -3293,8 +3293,9 @@ struct k_fifo {
 #define k_fifo_put_list(fifo, head, tail) \
 	({ \
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_fifo, put_list, fifo, head, tail); \
-	k_queue_append_list(&(fifo)->_queue, head, tail); \
+	int fpl_ret = k_queue_append_list(&(fifo)->_queue, head, tail); \
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_fifo, put_list, fifo, head, tail); \
+	fpl_ret; \
 	})
 
 /**
@@ -3320,8 +3321,9 @@ struct k_fifo {
 #define k_fifo_put_slist(fifo, list) \
 	({ \
 	SYS_PORT_TRACING_OBJ_FUNC_ENTER(k_fifo, put_slist, fifo, list); \
-	k_queue_merge_slist(&(fifo)->_queue, list); \
+	int fps_ret = k_queue_merge_slist(&(fifo)->_queue, list); \
 	SYS_PORT_TRACING_OBJ_FUNC_EXIT(k_fifo, put_slist, fifo, list); \
+	fps_ret; \
 	})
 
 /**

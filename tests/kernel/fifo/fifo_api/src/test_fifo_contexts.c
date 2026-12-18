@@ -223,7 +223,7 @@ ZTEST(fifo_api, test_fifo_put_list_order)
 
 	head->snode.next = (sys_snode_t *)tail;
 	tail->snode.next = NULL;
-	k_fifo_put_list(&fifo, (uint32_t *)head, (uint32_t *)tail);
+	zassert_ok(k_fifo_put_list(&fifo, (uint32_t *)head, (uint32_t *)tail));
 
 	zassert_equal(k_fifo_get(&fifo, K_NO_WAIT), (void *)&data[0]);
 	for (int i = 0; i < LIST_LEN; i++) {
@@ -266,7 +266,7 @@ ZTEST(fifo_api, test_fifo_put_slist_order)
 	sys_slist_init(&slist);
 	sys_slist_append(&slist, (sys_snode_t *)&(data_sl[0].snode));
 	sys_slist_append(&slist, (sys_snode_t *)&(data_sl[1].snode));
-	k_fifo_put_slist(&fifo, &slist);
+	zassert_ok(k_fifo_put_slist(&fifo, &slist));
 
 	/* the source list is emptied by the put */
 	zassert_true(sys_slist_is_empty(&slist));
