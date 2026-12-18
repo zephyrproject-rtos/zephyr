@@ -12,6 +12,7 @@
 #include <zephyr/device.h>
 #include <zephyr/init.h>
 #include <zephyr/drivers/dma.h>
+#include <zephyr/cache.h>
 #include <zephyr/pm/device.h>
 #include <zephyr/pm/device_runtime.h>
 #include <soc.h>
@@ -226,7 +227,7 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	chan_data->cfg_hi = 0;
 
 	/* setup a list of lli structs. we don't need to allocate */
-	chan_data->lli = &dev_data->lli_pool[channel][0]; /* TODO allocate here */
+	chan_data->lli = &dev_data->lli_pool[channel].lli[0];
 	chan_data->lli_count = cfg->block_count;
 
 	/* zero the scatter gather list */
@@ -375,6 +376,13 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 		LOG_DBG("%s: ctrl_lo %x", dev->name, lli_desc_tail->ctrl_lo);
 #endif
 	}
+
+	/*
+	 * The controller fetches the list from memory and writes back to it, so
+	 * write it back and drop it from the cache.
+	 */
+	sys_cache_data_flush_and_invd_range(chan_data->lli,
+					    sizeof(struct dw_lli) * chan_data->lli_count);
 
 	/* set the initial lli, mark the channel as prepared (ready to be started) */
 	chan_data->state = DW_DMA_PREPARED;
@@ -606,6 +614,9 @@ int dw_dma_stop(const struct device *dev, uint32_t channel)
 		lli->ctrl_hi &= ~DW_CTLH_DONE(1);
 		lli++;
 	}
+
+	/* blocks with DONE still set in memory are skipped by the controller */
+	sys_cache_data_flush_range(chan_data->lli, sizeof(struct dw_lli) * chan_data->lli_count);
 #endif
 	chan_data->state = DW_DMA_IDLE;
 	ret = pm_device_runtime_put(dev);
