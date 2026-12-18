@@ -635,7 +635,7 @@ static void l2cap_le_conn_req_send(struct bt_l2cap_le_chan *ch, struct net_buf *
 
 	/* TODO Ident handling/setting should ideally be done in l2cap_chan_send_req after the
 	 * request is successfully sent on the channel but will require special considerations for
-	 * functions such as l2cap_ecred_conn_req and bt_l2cap_ecred_chan_reconfigure where the
+	 * functions such as l2cap_ecred_conn_req_send and bt_l2cap_ecred_chan_reconfigure where the
 	 * ident is set for multiple channels, but the request is only sent on one.
 	 */
 	ch->ident = hdr->ident;
@@ -649,20 +649,6 @@ static void l2cap_le_conn_req_send(struct bt_l2cap_le_chan *ch, struct net_buf *
 	req->credits = sys_cpu_to_le16(ch->rx.credits);
 
 	l2cap_chan_send_req(&ch->chan, buf, L2CAP_CONN_TIMEOUT);
-}
-
-static int l2cap_le_conn_req(struct bt_l2cap_le_chan *ch)
-{
-	struct net_buf *buf;
-
-	buf = l2cap_le_conn_req_alloc();
-	if (buf == NULL) {
-		return -ENOMEM;
-	}
-
-	l2cap_le_conn_req_send(ch, buf);
-
-	return 0;
 }
 
 #if defined(CONFIG_BT_L2CAP_ECRED)
@@ -716,31 +702,13 @@ static void l2cap_ecred_conn_req_send(struct bt_l2cap_chan **chan, int channels,
 
 	l2cap_chan_send_req(*chan, buf, L2CAP_CONN_TIMEOUT);
 }
-
-static int l2cap_ecred_conn_req(struct bt_l2cap_chan **chan, int channels)
-{
-	struct net_buf *buf;
-
-	if (chan == NULL || channels == 0) {
-		return -EINVAL;
-	}
-
-	buf = bt_l2cap_ecred_conn_req_alloc(channels);
-	if (buf == NULL) {
-		return -ENOMEM;
-	}
-
-	l2cap_ecred_conn_req_send(chan, channels, buf);
-
-	return 0;
-}
 #endif /* defined(CONFIG_BT_L2CAP_ECRED) */
 
 /* Returns true if the channel was released */
 static bool l2cap_le_encrypt_change(struct bt_l2cap_chan *chan, uint8_t status)
 {
-	int err;
 	struct bt_l2cap_le_chan *le = BT_L2CAP_LE_CHAN(chan);
+	struct net_buf *buf;
 
 	/* Skip channels that are not pending waiting for encryption */
 	if (!atomic_test_and_clear_bit(chan->status,
@@ -752,14 +720,35 @@ static bool l2cap_le_encrypt_change(struct bt_l2cap_chan *chan, uint8_t status)
 		goto fail;
 	}
 
+	/* The request is allocated before the host lock is taken, as the
+	 * allocation may wait. A channel that was disconnected while it waited
+	 * for encryption is no longer connecting: it waits for the response to
+	 * its Disconnection Request, whose ident and pending_req a connection
+	 * request would replace.
+	 */
 #if defined(CONFIG_BT_L2CAP_ECRED)
 	if (le->ident) {
 		struct bt_l2cap_chan *echan[BT_L2CAP_ECRED_CHAN_MAX_PER_REQ];
 		struct bt_l2cap_chan *ch;
 		int i = 0;
 
+		buf = bt_l2cap_ecred_conn_req_alloc(BT_L2CAP_ECRED_CHAN_MAX_PER_REQ);
+
+		bt_dev_lock();
+
+		if (le->state != BT_L2CAP_CONNECTING) {
+			bt_dev_unlock();
+			net_buf_drop(&buf);
+
+			return false;
+		}
+
+		/* Identifiers wrap around: a channel of the request that was
+		 * disconnected can have the identifier again
+		 */
 		SYS_SLIST_FOR_EACH_CONTAINER(&chan->conn->channels, ch, node) {
-			if (le->ident == BT_L2CAP_LE_CHAN(ch)->ident) {
+			if (le->ident == BT_L2CAP_LE_CHAN(ch)->ident &&
+			    BT_L2CAP_LE_CHAN(ch)->state == BT_L2CAP_CONNECTING) {
 				__ASSERT(i < BT_L2CAP_ECRED_CHAN_MAX_PER_REQ,
 					 "There can only be BT_L2CAP_ECRED_CHAN_MAX_PER_REQ "
 					 "channels from the same request.");
@@ -774,19 +763,38 @@ static bool l2cap_le_encrypt_change(struct bt_l2cap_chan *chan, uint8_t status)
 		 * bt_l2cap_security_changed(), which their teardown here could
 		 * leave on a freed channel.
 		 */
-		if (l2cap_ecred_conn_req(echan, i) < 0) {
+		if (buf != NULL) {
+			l2cap_ecred_conn_req_send(echan, i, buf);
+		} else {
 			(void)bt_work_reschedule(&le->rtx_work, K_NO_WAIT);
 		}
+
+		bt_dev_unlock();
 
 		return false;
 	}
 #endif /* defined(CONFIG_BT_L2CAP_ECRED) */
 
-	/* Retry to connect */
-	err = l2cap_le_conn_req(le);
-	if (err) {
+	buf = l2cap_le_conn_req_alloc();
+
+	bt_dev_lock();
+
+	if (le->state != BT_L2CAP_CONNECTING) {
+		bt_dev_unlock();
+		net_buf_drop(&buf);
+
+		return false;
+	}
+
+	if (buf == NULL) {
+		bt_dev_unlock();
 		goto fail;
 	}
+
+	/* Retry to connect */
+	l2cap_le_conn_req_send(le, buf);
+
+	bt_dev_unlock();
 
 	return false;
 fail:
