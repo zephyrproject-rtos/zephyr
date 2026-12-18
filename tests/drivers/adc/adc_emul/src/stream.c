@@ -53,11 +53,17 @@ STREAM_IODEV(drdy_nop_iodev, ADC_TRIG_DATA_READY, ADC_STREAM_DATA_NOP, true);
 RTIO_DEFINE_WITH_MEMPOOL(ctx, 4, NUM_BLOCKS + 1, NUM_BLOCKS, BLOCK_SIZE, sizeof(void *));
 
 static uint32_t ramp[2];
+static uint8_t resolution;
+
+static uint32_t res_mask(void)
+{
+	return (uint32_t)BIT64_MASK(resolution);
+}
 
 /* Each read of a channel returns the next code */
 static int ramp_func(const struct device *dev, unsigned int chan, void *data, uint32_t *result)
 {
-	*result = ramp[chan]++ & BIT_MASK(RESOLUTION);
+	*result = ramp[chan]++ & res_mask();
 
 	return 0;
 }
@@ -138,7 +144,7 @@ static void stop(rtio_sqe_handle_t handle)
 
 static int32_t expected_uv(uint32_t code)
 {
-	return (int32_t)(((uint64_t)code * REF_MV * 1000 + BIT(RESOLUTION - 1)) >> RESOLUTION);
+	return (int32_t)(((uint64_t)code * REF_MV * 1000 + BIT64(resolution - 1)) >> resolution);
 }
 
 static int32_t to_uv(q31_t value, int8_t shift)
@@ -163,7 +169,7 @@ static void check_capture(const uint8_t *buf, uint16_t frames, const uint32_t fi
 
 		for (uint16_t f = 0; f < frames; f++) {
 			struct adc_data data;
-			uint32_t code = (first[c] + f) & BIT_MASK(RESOLUTION);
+			uint32_t code = (first[c] + f) & res_mask();
 
 			zassert_equal(api->decode(buf, c, &fit, 1, &data), 1);
 			zassert_equal(fit, f + 1);
@@ -200,7 +206,8 @@ static void before(void *f)
 		zassert_ok(adc_emul_raw_value_func_set(adc_dev, c, ramp_func, NULL));
 	}
 	seq.channels = BIT(0) | BIT(1);
-	seq.resolution = RESOLUTION;
+	resolution = RESOLUTION;
+	seq.resolution = resolution;
 	drain();
 }
 
@@ -475,6 +482,39 @@ ZTEST(adc_emul_stream, test_queued_read_cancel)
 	stop(stream_handle);
 }
 
+/* Codes above 16 bit take 32 bit in the stream; check them up to full scale */
+static void check_wide(uint8_t res)
+{
+	rtio_sqe_handle_t handle;
+	uint32_t first[2];
+	uint8_t *buf;
+	uint32_t len;
+
+	resolution = res;
+	seq.resolution = res;
+	/* Channel 0 wraps from full scale to 0, channel 1 starts at half scale */
+	ramp[0] = res_mask() - 1;
+	ramp[1] = (uint32_t)BIT64(res - 1);
+	first[0] = ramp[0];
+	first[1] = ramp[1];
+
+	zassert_ok(adc_stream(&fifo_iodev, &ctx, NULL, &handle));
+	zassert_ok(take(&buf, &len));
+	check_capture(buf, FIFO_DEPTH, first);
+	rtio_release_buffer(&ctx, buf, len);
+	stop(handle);
+}
+
+ZTEST(adc_emul_stream, test_24bit)
+{
+	check_wide(24);
+}
+
+ZTEST(adc_emul_stream, test_32bit)
+{
+	check_wide(32);
+}
+
 ZTEST(adc_emul_stream, test_bad_sequence)
 {
 	uint8_t *buf;
@@ -484,7 +524,7 @@ ZTEST(adc_emul_stream, test_bad_sequence)
 	zassert_ok(adc_stream(&fifo_iodev, &ctx, NULL, NULL));
 	zassert_equal(take(&buf, &len), -ENOTSUP);
 
-	seq.resolution = RESOLUTION;
+	seq.resolution = resolution;
 	seq.channels = 0;
 	zassert_ok(adc_stream(&fifo_iodev, &ctx, NULL, NULL));
 	zassert_equal(take(&buf, &len), -EINVAL);
