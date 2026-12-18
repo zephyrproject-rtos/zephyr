@@ -243,6 +243,36 @@ static inline int get_free_filter_id(const struct device *dev)
 	return -ENOSPC;
 }
 
+static void update_afl_rule(const struct device *dev, uint32_t afl_offset)
+{
+	struct can_renesas_ra_data *data = dev->data;
+	R_CANFD_Type *reg = data->fsp_canfd_ctrl.p_reg;
+	uint32_t chan_idx = CAN_RENESAS_RA_CHANNEL_IDX(data->fsp_can_cfg.channel);
+	uint32_t afl_entry = afl_offset + ((chan_idx == 1U) ? CANFD_CFG_AFL_CH0_RULE_NUM : 0U);
+
+	/* Ignore AFL entry which will be changed */
+#if BSP_FEATURE_CANFD_LITE
+	reg->CFDGAFLIGNENT_b.IRN = afl_offset;
+#else
+	reg->CFDGAFLIGNENT = (chan_idx << R_CANFD_CFDGAFLIGNENT_ICN_Pos) |
+			     (afl_offset << R_CANFD_CFDGAFLIGNENT_IRN_Pos);
+#endif
+	reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
+			      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
+
+	/* Select AFL page (16 entries per page) and unlock AFL entry access */
+	reg->CFDGAFLECTR = (afl_entry >> 4) | R_CANFD_CFDGAFLECTR_AFLDAE_Msk;
+
+	/* Write AFL configuration */
+	reg->CFDGAFL[afl_entry & 0xFU] =
+		*(const R_CANFD_CFDGAFL_Type *)&data->fsp_canfd_extend.p_afl[afl_offset];
+	reg->CFDGAFL[afl_entry & 0xFU].P0_b.GAFLIFL0 = data->fsp_can_cfg.channel & 1U;
+
+	/* Lock AFL entry access */
+	reg->CFDGAFLECTR = 0U;
+	reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+}
+
 static void set_afl_rule(const struct device *dev, const struct can_filter *filter,
 			 uint32_t afl_offset)
 {
@@ -270,22 +300,7 @@ static void set_afl_rule(const struct device *dev, const struct can_filter *filt
 				   .destination = {.fifo_select_flags = CANFD_RX_FIFO_0}};
 
 	if (data->common.started) {
-		/* These steps help update AFL rules while CAN module running */
-		canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
-		R_CANFD_Type *reg = p_ctrl->p_reg;
-
-		/* Ignore AFL entry which will be changed */
-		reg->CFDGAFLIGNENT_b.IRN = afl_offset;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
-				      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
-		reg->CFDGAFLECTR_b.AFLDAE = 1;
-
-		/* Write AFL configuration */
-		reg->CFDGAFL[afl_offset] = *(R_CANFD_CFDGAFL_Type *)afl;
-
-		/* Lock AFL entry access */
-		reg->CFDGAFLECTR_b.AFLDAE = 0;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+		update_afl_rule(dev, afl_offset);
 	}
 }
 
@@ -301,22 +316,7 @@ static void remove_afl_rule(const struct device *dev, uint32_t afl_offset)
 			 .mask_id_mode = CAN_ID_MODE_EXTENDED}};
 
 	if (data->common.started) {
-		/* These steps help update AFL rules while CAN module running */
-		canfd_instance_ctrl_t *p_ctrl = &data->fsp_canfd_ctrl;
-		R_CANFD_Type *reg = p_ctrl->p_reg;
-
-		/* Ignore AFL entry which will be changed */
-		reg->CFDGAFLIGNENT_b.IRN = afl_offset;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos) |
-				      BIT(R_CANFD_CFDGAFLIGNCTR_IREN_Pos));
-		reg->CFDGAFLECTR_b.AFLDAE = 1;
-
-		/* Change configurations for AFL entry */
-		reg->CFDGAFL[afl_offset] = *(R_CANFD_CFDGAFL_Type *)(afl);
-
-		/* Lock AFL entry access */
-		reg->CFDGAFLECTR_b.AFLDAE = 0;
-		reg->CFDGAFLIGNCTR = ((CFDGAFLIGNCTR_KEY_CODE << R_CANFD_CFDGAFLIGNCTR_KEY_Pos));
+		update_afl_rule(dev, afl_offset);
 	}
 }
 
