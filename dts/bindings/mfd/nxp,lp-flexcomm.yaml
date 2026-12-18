@@ -6,7 +6,7 @@ description: Low Power Flexcomm
 
 compatible: "nxp,lp-flexcomm"
 
-include: [base.yaml, reset-device.yaml]
+include: [power-domain.yaml, reset-device.yaml]
 
 properties:
   reg:
