@@ -15,10 +15,19 @@ LOG_MODULE_REGISTER(shremote_cli);
 
 #define TIMEOUT_MS 1000
 
+#ifdef CONFIG_MULTITHREADING
+enum shell_remote_context_state {
+	SHELL_REMOTE_CONTEXT_INIT,
+	SHELL_REMOTE_CONTEXT_PENDING,
+	SHELL_REMOTE_CONTEXT_READY,
+};
+#endif
+
 struct shell_remote_cli {
 	struct ipc_ept ept;
 	atomic_t msg_len;
 #ifdef CONFIG_MULTITHREADING
+	atomic_t context_state;
 #ifdef CONFIG_SHELL_REMOTE_CLI_KWORK
 	struct k_work work;
 #else
@@ -366,6 +375,13 @@ static void cmd_from_thread(struct shell_remote_cli *sh_remote)
 #ifdef CONFIG_MULTITHREADING
 static void trigger_thread_context(struct shell_remote_cli *sh_remote)
 {
+	/* Defer callbacks until registration has finalized the endpoint token. */
+	if (atomic_cas(&sh_remote->context_state, SHELL_REMOTE_CONTEXT_INIT,
+		       SHELL_REMOTE_CONTEXT_PENDING) ||
+	    atomic_get(&sh_remote->context_state) != SHELL_REMOTE_CONTEXT_READY) {
+		return;
+	}
+
 #ifdef CONFIG_SHELL_REMOTE_CLI_KWORK
 	k_work_submit(&sh_remote->work);
 #else
@@ -406,7 +422,7 @@ static void thread_context_init(struct shell_remote_cli *sh_remote)
 	k_sem_init(&sh_remote->cmd_sem, 0, 1);
 
 	k_thread_create(&sh_remote->thread, stack, K_KERNEL_STACK_SIZEOF(stack), thread_func,
-			sh_remote, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_NO_WAIT);
+			sh_remote, NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_FOREVER);
 	k_thread_name_set(&sh_remote->thread, "shell_remote_cli");
 #endif
 }
@@ -468,6 +484,10 @@ static int shell_remote_cli_init(void)
 		return ret;
 	}
 
+#ifdef CONFIG_MULTITHREADING
+	thread_context_init(&shell_remote);
+#endif
+
 	ret = ipc_service_register_endpoint(ipc_instance, &shell_remote.ept, &ep_cfg);
 	if (ret < 0) {
 		LOG_ERR("ipc_service_register_endpoint() failure");
@@ -475,7 +495,14 @@ static int shell_remote_cli_init(void)
 	}
 
 #ifdef CONFIG_MULTITHREADING
-	thread_context_init(&shell_remote);
+#ifndef CONFIG_SHELL_REMOTE_CLI_KWORK
+	k_thread_start(&shell_remote.thread);
+#endif
+
+	if (atomic_set(&shell_remote.context_state, SHELL_REMOTE_CONTEXT_READY) ==
+	    SHELL_REMOTE_CONTEXT_PENDING) {
+		trigger_thread_context(&shell_remote);
+	}
 #endif
 
 	return 0;
