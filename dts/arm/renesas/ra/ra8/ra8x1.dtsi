@@ -1025,6 +1025,7 @@
 			clock-names = "opclk", "ramclk";
 			dll-min-freq = <DT_FREQ_M(8)>;
 			dll-max-freq = <DT_FREQ_M(80)>;
+			afl-max-rules = <16>;
 			status = "disabled";
 
 			canfd0: canfd0 {

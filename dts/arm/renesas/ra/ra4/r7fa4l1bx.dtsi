@@ -403,6 +403,7 @@
 			interrupt-names = "rxf", "glerr";
 			clocks = <&pclkb 0 0>, <&pclka 0 0>;
 			clock-names = "opclk", "ramclk";
+			afl-max-rules = <16>;
 			status = "disabled";
 
 			canfd0: canfd0 {
