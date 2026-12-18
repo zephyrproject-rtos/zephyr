@@ -27,6 +27,7 @@
 #endif
 
 #include <zephyr/sys/barrier.h>
+#include <zephyr/sys/iterable_sections.h>
 #include <soc.h>
 
 #include <fsl_sai.h>
@@ -42,6 +43,21 @@ BUILD_ASSERT(NUM_DMA_BLOCKS_RX_PREP >= 3,
 #endif /* CONFIG_DMA_MCUX_EDMA */
 
 #define MAX_TX_DMA_BLOCKS CONFIG_DMA_TCD_QUEUE_SIZE
+
+/* The MC_CGM clock driver does not support setting the SAI rate. */
+#if !defined(CONFIG_I2S_HAS_PLL_SETTING) && !defined(CONFIG_SOC_SERIES_MCXE31X) && \
+	!defined(CONFIG_SOC_SERIES_MCXE32X)
+#define I2S_MCUX_DYNAMIC_RETUNE
+#endif
+
+#ifdef I2S_MCUX_DYNAMIC_RETUNE
+#define I2S_MCUX_DEVICE(inst) DEVICE_DT_INST_GET(inst),
+static const struct device *const sai_retune_devices[] = {
+	DT_INST_FOREACH_STATUS_OKAY(I2S_MCUX_DEVICE)
+};
+K_MUTEX_DEFINE(sai_retune_lock);
+#endif
+
 BUILD_ASSERT(MAX_TX_DMA_BLOCKS > NUM_DMA_BLOCKS_RX_PREP,
 	     "NUM_DMA_BLOCKS_RX_PREP must be < CONFIG_DMA_TCD_QUEUE_SIZE");
 
@@ -118,9 +134,12 @@ struct i2s_mcux_config {
 	uint32_t mclk_pin_mask;
 	uint32_t mclk_pin_offset;
 	bool mclk_output;
+	bool run_in_debug;
 	uint32_t tx_channel;
 	clock_control_subsys_t clk_sub_sys;
 	const struct device *ccm_dev;
+	/* Zero means that no shared SAI retune domain is declared. */
+	uint32_t retune_domain;
 	const struct pinctrl_dev_config *pinctrl;
 	struct reset_dt_spec reset;
 	void (*irq_connect)(const struct device *dev);
@@ -808,6 +827,74 @@ static void set_mclk_rate(const struct device *dev, uint32_t rate)
 }
 #endif
 
+#ifdef I2S_MCUX_DYNAMIC_RETUNE
+static bool shares_retune_domain(const struct device *dev,
+				 const struct device *peer_dev)
+{
+	const struct i2s_mcux_config *cfg = dev->config;
+	const struct i2s_mcux_config *peer_cfg = peer_dev->config;
+
+	return dev == peer_dev ||
+	       (cfg->retune_domain != 0U &&
+		cfg->retune_domain == peer_cfg->retune_domain);
+}
+
+static int invalidate_retune_peers(const struct device *dev, struct stream *strm,
+				  uint32_t desired_mclk)
+{
+	struct stream *invalidated[ARRAY_SIZE(sai_retune_devices) * 2];
+	size_t invalidated_count = 0;
+	unsigned int key;
+	int ret = 0;
+
+	/*
+	 * Make validation and READY-to-NOT_READY transitions atomic. This prevents
+	 * START from racing the retune and avoids discarding buffers if a peer
+	 * rejects the operation.
+	 */
+	key = irq_lock();
+	for (size_t i = 0; i < ARRAY_SIZE(sai_retune_devices); i++) {
+		const struct device *peer_dev = sai_retune_devices[i];
+		struct i2s_dev_data *data = peer_dev->data;
+		struct stream *peers[] = {&data->tx, &data->rx};
+
+		if (!shares_retune_domain(dev, peer_dev)) {
+			continue;
+		}
+
+		for (size_t j = 0; j < ARRAY_SIZE(peers); j++) {
+			struct stream *peer = peers[j];
+
+			if (peer == strm || peer->state == I2S_STATE_NOT_READY) {
+				continue;
+			}
+			if (peer->state != I2S_STATE_READY) {
+				ret = -EINVAL;
+				goto unlock;
+			}
+			invalidated[invalidated_count++] = peer;
+		}
+	}
+
+	/* Only invalidate peers after all streams have passed validation. */
+	for (size_t i = 0; i < invalidated_count; i++) {
+		invalidated[i]->state = I2S_STATE_NOT_READY;
+	}
+unlock:
+	irq_unlock(key);
+	if (ret < 0) {
+		return ret;
+	}
+
+	for (size_t i = 0; i < invalidated_count; i++) {
+		i2s_purge_stream_buffers(invalidated[i], invalidated[i]->cfg.mem_slab,
+					 true, true);
+	}
+	set_mclk_rate(dev, desired_mclk);
+	return 0;
+}
+#endif
+
 static int i2s_mcux_config(const struct device *dev, enum i2s_dir dir,
 			   const struct i2s_config *i2s_cfg)
 {
@@ -823,6 +910,9 @@ static int i2s_mcux_config(const struct device *dev, enum i2s_dir dir,
 	struct stream *strm;
 	int ret = -EINVAL;
 	uint32_t mclk;
+#ifdef I2S_MCUX_DYNAMIC_RETUNE
+	bool retune_lock_held = false;
+#endif
 
 	if (dir == I2S_DIR_BOTH) {
 		return -ENOSYS;
@@ -894,7 +984,7 @@ static int i2s_mcux_config(const struct device *dev, enum i2s_dir dir,
 		enable_mclk_direction(dev, dev_cfg->mclk_output);
 	}
 
-#ifndef CONFIG_I2S_HAS_PLL_SETTING
+#ifdef I2S_MCUX_DYNAMIC_RETUNE
 	/*
 	 * Re-tune the SAI root clock to a value that matches the requested
 	 * sample rate's clock family. The default value programmed at driver
@@ -914,11 +1004,8 @@ static int i2s_mcux_config(const struct device *dev, enum i2s_dir dir,
 	 * after it has encountered an error.
 	 */
 	{
-		struct stream *peer = (dir == I2S_DIR_TX) ? &dev_data->rx : &dev_data->tx;
-		enum i2s_state peer_state;
 		uint32_t desired_mclk;
 		uint32_t current_mclk;
-		bool invalidate_peer;
 
 		if ((i2s_cfg->frame_clk_freq % 11025U) == 0U) {
 			desired_mclk = 11289600U;   /* 44.1kHz family */
@@ -926,34 +1013,15 @@ static int i2s_mcux_config(const struct device *dev, enum i2s_dir dir,
 			desired_mclk = 12288000U;   /* 48kHz family (default) */
 		}
 
+		k_mutex_lock(&sai_retune_lock, K_FOREVER);
+		retune_lock_held = true;
 		get_mclk_rate(dev, &current_mclk);
 
-		if (current_mclk != desired_mclk) {
-			unsigned int key = irq_lock();
-
-			peer_state = peer->state;
-			if (peer_state != I2S_STATE_NOT_READY &&
-			    peer_state != I2S_STATE_READY) {
-				irq_unlock(key);
-				LOG_ERR("cannot retune root clock to %uHz: %s state is %u",
-					desired_mclk, (dir == I2S_DIR_TX) ? "rx" : "tx",
-					peer_state);
-				goto invalid_config;
-			}
-
-			invalidate_peer = (peer_state == I2S_STATE_READY);
-			if (invalidate_peer) {
-				peer->state = I2S_STATE_NOT_READY;
-			}
-			irq_unlock(key);
-
-			if (invalidate_peer) {
-				i2s_purge_stream_buffers(peer, peer->cfg.mem_slab, true, true);
-				LOG_WRN("retune to %uHz invalidated the %s configuration",
-					desired_mclk, (dir == I2S_DIR_TX) ? "rx" : "tx");
-			}
-
-			set_mclk_rate(dev, desired_mclk);
+		if (current_mclk != desired_mclk &&
+		    invalidate_retune_peers(dev, strm, desired_mclk) < 0) {
+			LOG_ERR("cannot retune root clock to %uHz while a peer is active",
+				desired_mclk);
+			goto invalid_config;
 		}
 	}
 #endif
@@ -1130,9 +1198,19 @@ static int i2s_mcux_config(const struct device *dev, enum i2s_dir dir,
 		dev_data->rx.state = I2S_STATE_READY;
 	}
 
+#ifdef I2S_MCUX_DYNAMIC_RETUNE
+	if (retune_lock_held) {
+		k_mutex_unlock(&sai_retune_lock);
+	}
+#endif
 	return 0;
 
 invalid_config:
+#ifdef I2S_MCUX_DYNAMIC_RETUNE
+	if (retune_lock_held) {
+		k_mutex_unlock(&sai_retune_lock);
+	}
+#endif
 	if (dir == I2S_DIR_TX) {
 		*tx_state = I2S_STATE_NOT_READY;
 	} else if (dir == I2S_DIR_RX) {
@@ -1282,6 +1360,9 @@ static int i2s_tx_stream_start(const struct device *dev)
 	SAI_TxSetChannelFIFOMask(base, dev_cfg->tx_channel);
 
 	/* Enable SAI Tx clock */
+	if (dev_cfg->run_in_debug) {
+		base->TCSR = (base->TCSR & ~I2S_CSR_W1C_MASK) | I2S_TCSR_DBGE_MASK;
+	}
 	SAI_TxEnable(base, true);
 
 	return 0;
@@ -1410,6 +1491,9 @@ static int i2s_rx_stream_start(const struct device *dev)
 	SAI_RxSetChannelFIFOMask(base, dev_cfg->tx_channel);
 
 	/* Enable SAI Rx clock */
+	if (dev_cfg->run_in_debug) {
+		base->RCSR = (base->RCSR & ~I2S_CSR_W1C_MASK) | I2S_RCSR_DBGE_MASK;
+	}
 	SAI_RxEnable(base, true);
 
 	return 0;
@@ -1823,7 +1907,15 @@ static DEVICE_API(i2s, i2s_mcux_driver_api) = {
 		.mclk_pin_mask = 0,                                                                \
 		.mclk_pin_offset = 0,))
 
+#define I2S_MCUX_RETUNE_DOMAIN(i2s_id) \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(i2s_id, nxp_retune_domain), \
+		    (DT_DEP_ORD(DT_INST_PHANDLE(i2s_id, \
+						nxp_retune_domain)) + 1U), (0U))
+
 #define I2S_MCUX_INIT(i2s_id)                                                                      \
+	BUILD_ASSERT(DT_PHA_HAS_CELL_AT_IDX(DT_DRV_INST(i2s_id), clocks, 0, name) &&               \
+			     DT_NODE_HAS_STATUS_OKAY(DT_INST_CLOCKS_CTLR(i2s_id)),                 \
+		     "MCUX SAI requires an enabled clock provider and clock ID");                  \
 	static void i2s_irq_connect_##i2s_id(const struct device *dev);                            \
                                                                                                    \
 	PINCTRL_DT_INST_DEFINE(i2s_id);                                                            \
@@ -1840,9 +1932,11 @@ static DEVICE_API(i2s, i2s_mcux_driver_api) = {
 		.pll_den = DT_PHA_BY_NAME_OR(DT_DRV_INST(i2s_id), pll_clocks, den, value, 0),      \
 		I2S_MCUX_PINMUX_INIT(i2s_id)                                                       \
 		.mclk_output = DT_INST_PROP_OR(i2s_id, mclk_output, 0),                            \
+		.run_in_debug = DT_INST_PROP(i2s_id, run_in_debug),                               \
 		.clk_sub_sys =                                                                     \
 			(clock_control_subsys_t)DT_INST_CLOCKS_CELL_BY_IDX(i2s_id, 0, name),       \
 		.ccm_dev = DEVICE_DT_GET(DT_INST_CLOCKS_CTLR(i2s_id)),                             \
+		.retune_domain = I2S_MCUX_RETUNE_DOMAIN(i2s_id), \
 		.reset = RESET_DT_SPEC_INST_GET_OR(i2s_id, {0}),                                   \
 		.irq_connect = i2s_irq_connect_##i2s_id,                                           \
 		.pinctrl = PINCTRL_DT_INST_DEV_CONFIG_GET(i2s_id),                                 \
