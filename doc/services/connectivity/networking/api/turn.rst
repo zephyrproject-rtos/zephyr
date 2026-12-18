@@ -19,10 +19,10 @@ uses the messages of :ref:`STUN <stun_interface>`, and a server asks its clients
 for the long-term credentials of :rfc:`8489` section 9.2, a user name and a
 password.
 
-The TURN client makes, refreshes and deletes an allocation over UDP, and
-answers the server's request for credentials. It does not relay data: the
-permissions, the Send and Data indications and the channels of TURN are not
-part of it, see :ref:`turn_limitations`.
+The TURN client makes, refreshes and deletes an allocation over UDP, answers
+the server's request for credentials, installs the permissions of peers and
+exchanges data with them in Send and Data indications. The channels of TURN are
+not part of it, see :ref:`turn_limitations`.
 
 The client does no I/O and has no clock, as the Binding transaction of the STUN
 library: the application sends what it is told to send, feeds in what it
@@ -62,9 +62,15 @@ Sizes
    :c:struct:`turn_allocation`. An allocation on a server with a longer realm or
    nonce fails.
 
+Permissions
+   :kconfig:option:`CONFIG_TURN_MAX_PERMISSIONS`, 4 by default: the IP addresses
+   of peers an allocation holds permissions for at a time. The option sets the
+   size of :c:struct:`turn_allocation` as well.
+
 Address families
    :kconfig:option:`CONFIG_NET_IPV4` and :kconfig:option:`CONFIG_NET_IPV6`, for
-   the address of the server and for the relayed address.
+   the address of the server, the relayed address and the addresses of the
+   peers.
 
 Retransmission schedule
    The requests are retransmitted on the schedule of the STUN library:
@@ -83,9 +89,10 @@ Making an allocation
 ====================
 
 An allocation is a :c:struct:`turn_allocation` of the application. Each of
-:c:func:`turn_allocate_start`, :c:func:`turn_allocation_authenticate` and
-:c:func:`turn_refresh_start` starts a transaction and gives the request to
-send; :c:func:`turn_allocation_next_step` then says what to do next, and
+:c:func:`turn_allocate_start`, :c:func:`turn_allocation_authenticate`,
+:c:func:`turn_refresh_start` and :c:func:`turn_create_permission_start` starts
+a transaction and gives the request to send;
+:c:func:`turn_allocation_next_step` then says what to do next, and
 :c:func:`turn_allocation_on_datagram` takes what the socket received. In the
 example ``send_datagram()`` and ``receive_datagram()`` stand for the socket of
 the application, ``username`` and ``password`` for its credentials:
@@ -120,7 +127,7 @@ the application, ``username`` and ``password`` for its credentials:
                            }
                            break;
                    default:
-                           /* STUN_TXN_DONE or STUN_TXN_FAILED: alloc.state tells the outcome */
+                           /* STUN_TXN_DONE or STUN_TXN_FAILED: see alloc.state and alloc.fail */
                            return;
                    }
 
@@ -189,9 +196,11 @@ is then zeroed.
 A datagram is the response only if it comes from the server and carries the
 transaction id of the request in flight. For any other one
 :c:func:`turn_allocation_on_datagram` returns an error and changes nothing, so
-on a socket that carries other traffic every datagram can be offered to it
-first: ``-ENOENT``, or ``-EALREADY`` while no transaction is in flight, tells
-that the datagram belongs to somebody else.
+on a socket that carries other traffic every datagram can be offered to it:
+``-ENOENT``, or ``-EALREADY`` while no transaction is in flight, tells that the
+datagram belongs to somebody else. An application that exchanges data with
+peers offers each datagram to :c:func:`turn_data_parse` before that, see
+:ref:`turn_relayed_data`.
 
 Credentials
 ===========
@@ -209,9 +218,10 @@ USERNAME if the nonce of the server announces user name anonymity
 
 A server replaces its nonce from time to time and answers a request
 that carries the old one with a 438 error; the allocation is then in
-:c:enumerator:`TURN_ALLOCATION_CHALLENGED` again, during a Refresh transaction
-as well, and :c:func:`turn_allocation_authenticate` sends the request once
-more with the new nonce. The allocation has its key by then, so the function
+:c:enumerator:`TURN_ALLOCATION_CHALLENGED` again, during a Refresh or a
+CreatePermission transaction as well, and
+:c:func:`turn_allocation_authenticate` sends the request once more with the
+new nonce. The allocation has its key by then, so the function
 takes ``NULL`` for the user name and the password and signs with that key: the
 application does not have to keep the password after the first call. After the
 fourth 438 error in a row the transaction fails. A 438 error changes the nonce
@@ -261,12 +271,126 @@ the server deletes it when its lifetime runs out. Until then the server answers
 an Allocate request from the same socket with the 437 error (:rfc:`8656` section
 7.2), so a new allocation is made from another socket.
 
+.. _turn_relayed_data:
+
+Exchanging data with a peer
+===========================
+
+The server relays data between the allocation and a peer only while the
+allocation has a permission for the IP address of that peer (:rfc:`8656`
+section 9). :c:func:`turn_create_permission_start` starts the CreatePermission
+transaction that installs the permission of one peer; the transaction is
+carried to its end as the others are. A permission is for the IP address,
+whatever the port. The peer is of the address family of the relayed address, so
+an allocation with an IPv4 relayed address has IPv4 peers only. The function
+returns ``-EPERM`` unless the allocation is in
+:c:enumerator:`TURN_ALLOCATION_ALLOCATED`: after a Refresh transaction that
+failed, a Refresh transaction has to succeed first.
+
+A permission lasts 300 seconds, counted from the start of its transaction, and
+the same call for the same IP address renews it. The client has no timer for
+it: the application renews the permissions it needs before they run out. The
+``permissions`` member of the allocation has them, each with the time it runs
+out. An allocation holds :kconfig:option:`CONFIG_TURN_MAX_PERMISSIONS` of them:
+while that many are in force, :c:func:`turn_create_permission_start` returns
+``-ENOSPC`` for one more IP address. The permissions end with the allocation.
+
+:c:func:`turn_send_build` writes a Send indication, which asks the server to
+send data from the relayed address to a peer, and :c:func:`turn_data_parse`
+reads a Data indication, in which the server passes on what a peer sent to the
+relayed address. Both return ``-EPERM`` for a peer without a permission in
+force. In the example ``on_peer_data()`` stands for what the application does
+with the data, and ``run()`` of the example above calls ``on_datagram()`` in
+place of :c:func:`turn_allocation_on_datagram`:
+
+.. code-block:: c
+
+   /* Let the peer exchange data with the allocation for 300 seconds. */
+   int permit(const struct net_sockaddr *peer)
+   {
+           uint8_t txid[STUN_TXID_SIZE];
+           struct stun_txn_step step;
+
+           if (sys_csrand_get(txid, sizeof(txid)) != 0 ||
+               turn_create_permission_start(&alloc, peer, txid, k_uptime_get_32(), &step) != 0) {
+                   return -EIO;
+           }
+           run(&step);
+           return (alloc.state == TURN_ALLOCATION_ALLOCATED &&
+                   alloc.fail == TURN_ALLOCATION_FAIL_NONE) ? 0 : -EIO;
+   }
+
+   int send_to_peer(const struct net_sockaddr *peer, const uint8_t *data, size_t data_len)
+   {
+           static uint8_t buf[1280];
+           uint8_t txid[STUN_TXID_SIZE];
+           int len;
+
+           if (sys_csrand_get(txid, sizeof(txid)) != 0) {
+                   return -EIO;
+           }
+           len = turn_send_build(&alloc, peer, data, data_len, txid, k_uptime_get_32(), buf,
+                                 sizeof(buf));
+           if (len < 0) {
+                   return len;
+           }
+           send_datagram(buf, (size_t)len);
+           return 0;
+   }
+
+   /* A datagram of the server: the data of a peer, or the response to the request in flight. */
+   void on_datagram(const struct net_sockaddr *from, const uint8_t *buf, size_t len)
+   {
+           struct net_sockaddr_storage peer;
+           const uint8_t *data;
+           size_t data_len;
+           int rc;
+
+           rc = turn_data_parse(&alloc, from, buf, len, k_uptime_get_32(), &peer, &data,
+                                &data_len);
+           if (rc == 0) {
+                   on_peer_data(net_sad(&peer), data, data_len);
+           } else if (rc == -ENOENT) {
+                   (void)turn_allocation_on_datagram(&alloc, from, buf, len);
+           }
+   }
+
+:c:func:`turn_data_parse` returns ``-ENOENT`` for a datagram that is not a Data
+indication, and :c:func:`turn_allocation_on_datagram` takes that one. Any other
+error is a Data indication to drop. The data the function gives is inside the
+datagram. Data of a peer comes at any time, so the application gives
+``on_datagram()`` what the socket receives between the transactions as well.
+
+An indication is not answered and not sent again, and it carries no
+credentials. A Send indication takes a new random transaction id and can be
+built while a transaction is in flight. Its buffer takes the data, padded to
+a multiple of 4 bytes, and 44 bytes more for an IPv4 peer or 56 for an IPv6
+one.
+
+A Data indication has no integrity check (:rfc:`8656` section 21.1.4). The
+client takes one from the address of the server only, and whoever can send a
+datagram with that address can pass data for that of a peer: the protocol that
+runs over the relay protects itself.
+
 Failures
 ========
 
 In :c:enumerator:`TURN_ALLOCATION_FAILED` the ``fail`` member tells why and
-``error_code`` has the code of the server's error response, if there was one. A
-second 401 error, to a request that carried credentials, is
+``error_code`` has the code of the server's error response, if there was one.
+
+A CreatePermission transaction that fails leaves the allocation in
+:c:enumerator:`TURN_ALLOCATION_ALLOCATED`, with the relayed address and the
+permissions as they were. :c:func:`turn_allocation_next_step` returns
+``STUN_TXN_FAILED`` for it, and ``fail`` and ``error_code`` tell why until the
+next transaction starts. A 403 (Forbidden) error is the server refusing the
+peer (:rfc:`8656` section 10.2).
+
+A 437 (Allocation Mismatch) error to a Refresh or a CreatePermission request
+tells that the server has the allocation no longer. Its permissions are gone
+and it is in :c:enumerator:`TURN_ALLOCATION_FAILED`, or in
+:c:enumerator:`TURN_ALLOCATION_RELEASED` if the request was to delete it.
+
+A second 401 error, to a request that carried credentials, is
 :c:enumerator:`TURN_ALLOCATION_FAIL_UNAUTHENTICATED`: the server does not accept
 the user name or the password.
 
@@ -283,12 +407,13 @@ Limitations
 
 The following is not part of the client:
 
-* Relaying data. There are no permissions (CreatePermission), no Send and Data
-  indications and no channels (ChannelBind, ChannelData), so an allocation
-  cannot exchange data with a peer.
+* Channels (ChannelBind, ChannelData): data goes in Send and Data indications.
+* More than one peer in a CreatePermission request.
+* The ICMP attribute: a Data indication that reports an ICMP packet in place of
+  data is refused.
 * Sockets. The application owns the socket, resolves the name of the server and
   calls the client when a datagram or the time of a step has come.
-* The refresh timer of the allocation.
+* The refresh timers of the allocation and of its permissions.
 * TCP, TLS and DTLS between the client and the server.
 * The choice of the address family of the relayed address
   (REQUESTED-ADDRESS-FAMILY, ADDITIONAL-ADDRESS-FAMILY), EVEN-PORT,
@@ -303,7 +428,8 @@ Testing
 The tests under :zephyr_file:`tests/net/lib/turn/` run the client against
 responses built with the STUN codec: the challenge and the signed request with
 both password algorithms, USERHASH, the stale nonce, the integrity check of the
-responses, Refresh and the deletion of the allocation.
+responses, Refresh and the deletion of the allocation, the permissions with
+their lifetime, and the Send and Data indications with IPv4 and IPv6 peers.
 
 API Reference
 *************
