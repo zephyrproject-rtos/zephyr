@@ -698,17 +698,26 @@ static void unref_check(struct k_object *ko, uintptr_t index, bool sched_locked)
 	 */
 	switch (ko->type) {
 	case K_OBJ_MSGQ:
-		if (sched_locked) {
-			z_msgq_cleanup_sched_locked((struct k_msgq *)ko->name);
-		} else {
-			k_msgq_cleanup((struct k_msgq *)ko->name);
+		/* Objects from k_object_alloc() are not zeroed: a queue that
+		 * was never initialized would have stale heap contents taken
+		 * for its flags and buffer, so only clean up initialized ones.
+		 */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			if (sched_locked) {
+				z_msgq_cleanup_sched_locked((struct k_msgq *)ko->name);
+			} else {
+				k_msgq_cleanup((struct k_msgq *)ko->name);
+			}
 		}
 		break;
 	case K_OBJ_STACK:
-		if (sched_locked) {
-			z_stack_cleanup_sched_locked((struct k_stack *)ko->name);
-		} else {
-			k_stack_cleanup((struct k_stack *)ko->name);
+		/* Same as K_OBJ_MSGQ */
+		if ((ko->flags & K_OBJ_FLAG_INITIALIZED) != 0U) {
+			if (sched_locked) {
+				z_stack_cleanup_sched_locked((struct k_stack *)ko->name);
+			} else {
+				k_stack_cleanup((struct k_stack *)ko->name);
+			}
 		}
 		break;
 	case K_OBJ_TIMER:
