@@ -171,6 +171,48 @@ static inline bool test_equal_q7(
 	return true;
 }
 
+static inline bool test_equal_u32(
+	size_t length, const uint32_t *a, const uint32_t *b)
+{
+	size_t index;
+
+	for (index = 0; index < length; index++) {
+		if (a[index] != b[index]) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static inline bool test_equal_u16(
+	size_t length, const uint16_t *a, const uint16_t *b)
+{
+	size_t index;
+
+	for (index = 0; index < length; index++) {
+		if (a[index] != b[index]) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+static inline bool test_equal_u8(
+	size_t length, const uint8_t *a, const uint8_t *b)
+{
+	size_t index;
+
+	for (index = 0; index < length; index++) {
+		if (a[index] != b[index]) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 static inline bool test_near_equal_f64(
 	size_t length, const float64_t *a, const float64_t *b,
 	float64_t threshold)
