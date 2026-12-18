@@ -3563,6 +3563,8 @@ static struct bt_l2cap_le_chan *l2cap_find_pending_reconf(struct bt_conn *conn)
 {
 	struct bt_l2cap_chan *chan;
 
+	BT_DEV_LOCK_ASSERT();
+
 	SYS_SLIST_FOR_EACH_CONTAINER(&conn->channels, chan, node) {
 		if (BT_L2CAP_LE_CHAN(chan)->pending_rx_mtu) {
 			return BT_L2CAP_LE_CHAN(chan);
@@ -3619,11 +3621,6 @@ int bt_l2cap_ecred_chan_reconfigure(struct bt_l2cap_chan **chans, uint16_t mtu)
 		return -EINVAL;
 	}
 
-	/* allow only 1 request at time */
-	if (l2cap_find_pending_reconf(conn)) {
-		return -EBUSY;
-	}
-
 	ident = get_ident();
 
 	buf = l2cap_create_le_sig_pdu(BT_L2CAP_ECRED_RECONF_REQ,
@@ -3641,6 +3638,14 @@ int bt_l2cap_ecred_chan_reconfigure(struct bt_l2cap_chan **chans, uint16_t mtu)
 		net_buf_unref(buf);
 
 		return -ENOTCONN;
+	}
+
+	/* allow only 1 request at time */
+	if (l2cap_find_pending_reconf(conn) != NULL) {
+		bt_dev_unlock();
+		net_buf_unref(buf);
+
+		return -EBUSY;
 	}
 
 	req = net_buf_add(buf, sizeof(*req));
@@ -3723,11 +3728,6 @@ int bt_l2cap_ecred_chan_reconfigure_explicit(struct bt_l2cap_chan **chans, size_
 		return -EINVAL;
 	}
 
-	/* allow only 1 request at time */
-	if (l2cap_find_pending_reconf(conn)) {
-		return -EBUSY;
-	}
-
 	ident = get_ident();
 
 	buf = l2cap_create_le_sig_pdu(BT_L2CAP_ECRED_RECONF_REQ, ident,
@@ -3744,6 +3744,14 @@ int bt_l2cap_ecred_chan_reconfigure_explicit(struct bt_l2cap_chan **chans, size_
 		net_buf_unref(buf);
 
 		return -ENOTCONN;
+	}
+
+	/* allow only 1 request at time */
+	if (l2cap_find_pending_reconf(conn) != NULL) {
+		bt_dev_unlock();
+		net_buf_unref(buf);
+
+		return -EBUSY;
 	}
 
 	req = net_buf_add(buf, sizeof(*req));
