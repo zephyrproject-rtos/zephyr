@@ -98,6 +98,7 @@ static int sdhc_emul_request(const struct device *dev, struct sdhc_command *cmd,
 
 static int sdhc_emul_set_io(const struct device *dev, struct sdhc_io *ios)
 {
+	const struct sdhc_emul_cfg *cfg = dev->config;
 	struct sdhc_emul_data *data = dev->data;
 
 	LOG_DBG("%s: set_io clock=%dHz bus_width=%d timing=%d voltage=%d power=%d",
@@ -105,6 +106,9 @@ static int sdhc_emul_set_io(const struct device *dev, struct sdhc_io *ios)
 		ios->signal_voltage, ios->power_mode);
 
 	k_mutex_lock(&data->lock, K_FOREVER);
+	if ((ios->clock != 0) && (ios->clock > cfg->f_max || ios->clock < cfg->f_min)) {
+		return -EINVAL;
+	}
 	if (ios->bus_width != 0) {
 		data->card.bus_width = (uint8_t)ios->bus_width;
 	}
