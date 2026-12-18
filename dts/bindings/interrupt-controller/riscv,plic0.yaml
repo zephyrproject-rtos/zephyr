@@ -9,6 +9,24 @@ properties:
   reg:
     required: true
 
+  interrupts-extended:
+    required: true
+    description: |
+      One entry per context of the PLIC, in the order of the context numbers.
+      An entry gives the interrupt controller of a hart and the interrupt of
+      that hart the context drives: 11 for a machine mode context, 9 for a
+      supervisor mode context. The harts can have any ID and be in any order.
+
+      A context that does not exist still needs an entry, with 0xffffffff as
+      its interrupt, for the following ones to keep their number. Here harts
+      0 and 1 have the machine mode contexts 0 and 2, and context 1 does not
+      exist:
+
+        interrupts-extended = <&hlic0 11>, <&hlic0 0xffffffff>, <&hlic1 11>;
+
+      The first entry must be a context that exists: its interrupt is the one Zephyr
+      identifies the PLIC with.
+
   riscv,max-priority:
     type: int
     description: maximum interrupt priority
