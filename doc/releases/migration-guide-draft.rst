@@ -67,6 +67,13 @@ Kernel
 * ``z_clock_hw_cycles_per_sec`` can no longer be assigned. Timer drivers and SoC code that set the
   system timer frequency at run time must call ``z_sys_clock_hw_cycles_per_sec_set()`` instead.
 
+* :kconfig:option:`CONFIG_ASSERT_ON_ERRORS` and :kconfig:option:`CONFIG_NO_RUNTIME_CHECKS` can no
+  longer be selected together with :kconfig:option:`CONFIG_USERSPACE`. Both remove the argument
+  checks that system calls rely on to reject invalid arguments from user threads. A configuration
+  that sets one of them with user mode enabled now gets a Kconfig warning and is built with the
+  default :kconfig:option:`CONFIG_RUNTIME_ERROR_CHECKS`. Remove the setting from such
+  configurations.
+
 Boards
 ******
 
