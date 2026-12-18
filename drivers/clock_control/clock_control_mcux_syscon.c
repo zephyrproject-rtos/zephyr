@@ -1212,6 +1212,9 @@ static int mcux_lpc_syscon_clock_control_get_subsys_rate(const struct device *de
 	case MCUX_LPUART4_CLK:
 		*rate = CLOCK_GetLpuartClkFreq(4);
 		break;
+	case MCUX_LPUART5_CLK:
+		*rate = CLOCK_GetLpuartClkFreq(5);
+		break;
 #endif /* defined(CONFIG_UART_MCUX_LPUART) */
 
 #if (defined(CONFIG_I2C_MCUX_LPI2C) && CONFIG_SOC_FAMILY_MCXA)
