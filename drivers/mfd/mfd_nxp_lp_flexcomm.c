@@ -17,6 +17,10 @@
 
 LOG_MODULE_REGISTER(mfd_nxp_lp_flexcomm, CONFIG_MFD_LOG_LEVEL);
 
+#if defined(CONFIG_UART_MCUX_LPUART) && defined(CONFIG_PM_DEVICE_POWER_DOMAIN)
+#define LP_FLEXCOMM_UART_POWER_DOMAIN 1
+#endif
+
 /* Required by DEVICE_MMIO_NAMED_* macros */
 #define DEV_CFG(_dev)  ((const struct nxp_lp_flexcomm_config *)(_dev)->config)
 #define DEV_DATA(_dev) ((struct nxp_lp_flexcomm_data *)(_dev)->data)
@@ -31,12 +35,18 @@ struct nxp_lp_flexcomm_data {
 	DEVICE_MMIO_NAMED_RAM(reg_base);
 	struct nxp_lp_flexcomm_child *children;
 	size_t num_children;
+#ifdef LP_FLEXCOMM_UART_POWER_DOMAIN
+	bool uart_suspended;
+#endif
 };
 
 struct nxp_lp_flexcomm_config {
 	DEVICE_MMIO_NAMED_ROM(reg_base);
 	struct reset_dt_spec reset;
 	void (*irq_config_func)(const struct device *dev);
+#ifdef LP_FLEXCOMM_UART_POWER_DOMAIN
+	const struct device *uart;
+#endif
 };
 
 void nxp_lp_flexcomm_isr(const struct device *dev)
@@ -133,6 +143,59 @@ static int nxp_lp_flexcomm_select_periph(const struct device *dev)
 	return 0;
 }
 
+#ifdef LP_FLEXCOMM_UART_POWER_DOMAIN
+static int nxp_lp_flexcomm_uart_pm(const struct device *dev, enum pm_device_action action)
+{
+	const struct nxp_lp_flexcomm_config *config = dev->config;
+	struct nxp_lp_flexcomm_data *data = dev->data;
+	const struct device *uart = config->uart;
+	int ret;
+
+	if (uart == NULL || !device_is_ready(uart) || uart->pm_base == NULL ||
+	    uart->pm_base->domain != dev) {
+		return 0;
+	}
+
+	if (action == PM_DEVICE_ACTION_TURN_OFF || action == PM_DEVICE_ACTION_RESUME) {
+		enum pm_device_state state;
+
+		ret = pm_device_state_get(uart, &state);
+		if (ret != 0) {
+			return ret;
+		}
+		if (action == PM_DEVICE_ACTION_TURN_OFF && state == PM_DEVICE_STATE_ACTIVE) {
+			ret = pm_device_action_run(uart, PM_DEVICE_ACTION_SUSPEND);
+			if (ret != 0) {
+				return ret;
+			}
+			data->uart_suspended = true;
+		}
+		if (action == PM_DEVICE_ACTION_RESUME) {
+			/* The UART may have initialized while the wrapper was suspended. */
+			if (state == PM_DEVICE_STATE_OFF) {
+				ret = pm_device_action_run(uart, PM_DEVICE_ACTION_TURN_ON);
+				if (ret != 0 && ret != -EALREADY) {
+					return ret;
+				}
+			}
+			if (!data->uart_suspended) {
+				return 0;
+			}
+		}
+	}
+
+	ret = pm_device_action_run(uart, action);
+	if (ret == 0 || ret == -EALREADY) {
+		if (action == PM_DEVICE_ACTION_RESUME) {
+			data->uart_suspended = false;
+		}
+		return 0;
+	}
+
+	return ret;
+}
+#endif
+
 static int nxp_lp_flexcomm_turn_on(const struct device *dev)
 {
 	const struct nxp_lp_flexcomm_config *config = dev->config;
@@ -150,12 +213,27 @@ static int nxp_lp_flexcomm_turn_on(const struct device *dev)
 
 static int nxp_lp_flexcomm_pm_action(const struct device *dev, enum pm_device_action action)
 {
+	int ret;
+
 	switch (action) {
 	case PM_DEVICE_ACTION_TURN_ON:
-		return nxp_lp_flexcomm_turn_on(dev);
+		ret = nxp_lp_flexcomm_turn_on(dev);
+		if (ret != 0) {
+			return ret;
+		}
+#ifdef LP_FLEXCOMM_UART_POWER_DOMAIN
+		return nxp_lp_flexcomm_uart_pm(dev, action);
+#else
+		break;
+#endif
 	case PM_DEVICE_ACTION_TURN_OFF:
-	case PM_DEVICE_ACTION_SUSPEND:
 	case PM_DEVICE_ACTION_RESUME:
+#ifdef LP_FLEXCOMM_UART_POWER_DOMAIN
+		return nxp_lp_flexcomm_uart_pm(dev, action);
+#else
+		break;
+#endif
+	case PM_DEVICE_ACTION_SUSPEND:
 		break;
 	default:
 		return -ENOTSUP;
@@ -192,6 +270,15 @@ static int nxp_lp_flexcomm_init(const struct device *dev)
 		.periph = DT_NODE_CHILD_IDX(child_node_id) + 1,			\
 	},
 
+#ifdef LP_FLEXCOMM_UART_POWER_DOMAIN
+#define MCUX_FLEXCOMM_UART_PM_CHILD(node_id)						\
+	IF_ENABLED(UTIL_AND(DT_NODE_HAS_COMPAT(node_id, nxp_lpuart),			\
+			    DT_NODE_HAS_PROP(node_id, power_domains)),			\
+		   (.uart = DEVICE_DT_GET(node_id),))
+#else
+#define MCUX_FLEXCOMM_UART_PM_CHILD(node_id)
+#endif
+
 #define NXP_LP_FLEXCOMM_INIT(n)						\
 										\
 	static struct nxp_lp_flexcomm_child					\
@@ -205,6 +292,7 @@ static int nxp_lp_flexcomm_init(const struct device *dev)
 		DEVICE_MMIO_NAMED_ROM_INIT(reg_base, DT_DRV_INST(n)),		\
 		.reset = RESET_DT_SPEC_INST_GET_OR(n, {0}),			\
 		.irq_config_func = nxp_lp_flexcomm_config_func_##n,		\
+		DT_INST_FOREACH_CHILD_STATUS_OKAY(n, MCUX_FLEXCOMM_UART_PM_CHILD)	\
 	};									\
 										\
 	static struct nxp_lp_flexcomm_data nxp_lp_flexcomm_data_##n = {		\
