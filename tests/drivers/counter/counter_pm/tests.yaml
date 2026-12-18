@@ -21,6 +21,21 @@ tests:
     testcases:
       - counter_pm.idle_suspend_resume
 
+  drivers.counter.pm.device.mcux_lpit:
+    platform_allow:
+      - frdm_mcxe247
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxe247
+      - frdm_mcxw70/mcxw70ac
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=n
+      - CONFIG_TEST_COUNTER_PM_MCUX_LPIT=y
+    testcases:
+      - counter_pm.idle_suspend_resume
+      - lpit_pm.suspend_resume
+
   drivers.counter.pm.runtime.consumer_managed:
     platform_allow:
       - frdm_rw612
@@ -33,3 +48,68 @@ tests:
       - CONFIG_TEST_COUNTER_PM_RUNTIME=y
     testcases:
       - counter_pm.runtime_suspend_resume
+
+  drivers.counter.pm.runtime.consumer_managed.mcux_lpit:
+    platform_allow:
+      - frdm_mcxe247
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxe247
+      - frdm_mcxw70/mcxw70ac
+    extra_configs:
+      - CONFIG_PM=n
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE=y
+      - CONFIG_TEST_COUNTER_PM_RUNTIME=y
+      - CONFIG_TEST_COUNTER_PM_MCUX_LPIT=y
+    testcases:
+      - counter_pm.runtime_suspend_resume
+      - lpit_pm.runtime_initial_channel_state
+      - lpit_pm.runtime_suspend_resume
+      - lpit_pm.runtime_suspends_clock
+
+  drivers.counter.pm.system_managed.mcux_lpit:
+    platform_allow:
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxw70/mcxw70ac
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE_RUNTIME=n
+      - CONFIG_PM_DEVICE_SYSTEM_MANAGED=y
+      - CONFIG_TEST_COUNTER_PM_MCUX_LPIT=y
+      - CONFIG_TEST_COUNTER_PM_MCUX_LPIT_SYSTEM=y
+    testcases:
+      - lpit_pm.running_channels_allow_sleep
+      - lpit_pm.deep_sleep_restores_channels
+
+  drivers.counter.pm.policy_only.mcux_lpit:
+    platform_allow:
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxw70/mcxw70ac
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE=n
+      - CONFIG_PM_DEVICE_RUNTIME=n
+      - CONFIG_TEST_COUNTER_PM_MCUX_LPIT=y
+      - CONFIG_TEST_COUNTER_PM_MCUX_LPIT_POLICY_ONLY=y
+    testcases:
+      - lpit_policy.running_channel_locks_deep_sleep
+
+  drivers.counter.pm.system_managed.mcux_lpit.runtime:
+    platform_allow:
+      - frdm_mcxw70/mcxw70ac
+    integration_platforms:
+      - frdm_mcxw70/mcxw70ac
+    extra_configs:
+      - CONFIG_PM=y
+      - CONFIG_PM_DEVICE_SYSTEM_MANAGED=y
+      - CONFIG_PM_DEVICE_RUNTIME=y
+      - CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE=y
+      - CONFIG_TEST_COUNTER_PM_RUNTIME=y
+      - CONFIG_TEST_COUNTER_PM_MCUX_LPIT=y
+      - CONFIG_TEST_COUNTER_PM_MCUX_LPIT_SYSTEM=y
+    testcases:
+      - counter_pm.runtime_suspend_resume
+      - lpit_pm.runtime_deep_sleep_restores_channels

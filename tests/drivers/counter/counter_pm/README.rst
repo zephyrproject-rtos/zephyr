@@ -20,7 +20,7 @@ Use a test overlay to enable the Counter and set these aliases:
   two-second observation window.
 * ``counter-pm-owner`` is the device that owns suspend and resume. It may
   be the same device as the Counter, as for CTIMER on FRDM-RW612, or a
-  different device if PM is handled by a shared module.
+  different device, as for the LPIT module and its channels.
 
 Add the board to a matching scenario in ``tests.yaml``. ``drivers.counter.pm.device``
 uses explicit suspend and resume with system PM disabled. The consumer-managed
@@ -29,5 +29,23 @@ Runtime PM variant instead takes and releases a reference on
 variant only when the consumer is expected to hold the reference. FRDM-RW612
 runs both shared variants with CTIMER and no LPIT-specific test code.
 Unsupported actions in a selected scenario fail the test.
+
+MCUX LPIT
+*********
+
+The LPIT variants use ``lpit-peer`` to select a second channel of the same
+module. They check busy suspend rejection, blocked starts while suspended,
+and restoration of both hardware periods and callbacks. The Runtime PM
+variant verifies that each channel rejects releasing its reference while
+running, and that a suspended channel cannot start or deliver callbacks
+while its peer keeps the module active. It also checks the initial channel
+state and, when supported by the clock controller, the LPIT clock gate.
+
+The FRDM-MCXW70 system scenarios check policy locks separately from forced
+Sleep and Deep Sleep. They verify that both channels work after wake without
+reconfiguration, including with Runtime PM enabled and the module either
+suspended or held by idle channels on entry to Deep Sleep.
+The policy-only scenario verifies that running LPIT channels still lock Deep
+Sleep when Device PM is disabled.
 
 The tests use the board's normal serial console and require no external wiring.
