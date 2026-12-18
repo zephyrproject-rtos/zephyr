@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include <stdint.h>
 #include <string.h>
 #include <zephyr/drivers/usb/udc.h>
 #include <zephyr/kernel.h>
@@ -22,6 +23,7 @@
 #define EP_IN_INT_ADDR          0x82
 #define EP_BULK_SIZE            64U
 #define CMD_TEST_ID             0x0020
+#define CMD_ECHO_LAST_ID        0x0021
 #define EC_HOST_REQUEST_VERSION 3
 #define IRQ_TYPE_EVENT            0U
 #define IRQ_TYPE_RESP_READY       1U
@@ -30,6 +32,7 @@
 #define NO_WAKEUP_WAIT_TIMEOUT_MS 20
 #define WAKEUP_TWTRSM_ELAPSED_MS  5
 #define IMMEDIATE_RESET_WAIT_US   (50 * USEC_PER_MSEC)
+#define TEST_TAIL_BYTES           16U
 
 struct test_req_payload {
 	uint8_t val;
@@ -109,6 +112,7 @@ static int mock_wakeup_count;
 static int mock_wakeup_err;
 static enum handler_reconfig_action test_handler_action;
 static int ep_out_count_after_mid_handler_enable;
+static size_t orig_rx_len_max;
 static struct k_sem handler_done_sem;
 static struct k_sem wakeup_sem;
 
@@ -309,6 +313,17 @@ static enum ec_host_cmd_status test_cmd_handler(struct ec_host_cmd_handler_args 
 EC_HOST_CMD_HANDLER(CMD_TEST_ID, test_cmd_handler, BIT(0), struct test_req_payload,
 		    struct test_resp_payload);
 
+static enum ec_host_cmd_status test_echo_last_handler(struct ec_host_cmd_handler_args *args)
+{
+	const uint8_t *input = args->input_buf;
+	uint8_t *output = args->output_buf;
+
+	output[0] = input[args->input_buf_size - 1U];
+	args->output_buf_size = sizeof(*output);
+	return EC_HOST_CMD_SUCCESS;
+}
+EC_HOST_CMD_HANDLER(CMD_ECHO_LAST_ID, test_echo_last_handler, BIT(0), uint8_t, uint8_t);
+
 static void init_usb_host_cmd_header(struct ec_host_cmd_request_header *hdr,
 				     uint8_t prtcl_ver, uint16_t cmd_id,
 				     const void *payload, uint16_t payload_len)
@@ -421,12 +436,18 @@ static void *usb_test_setup(void)
 	k_sem_init(&handler_done_sem, 0, 1);
 	k_sem_init(&wakeup_sem, 0, 1);
 	zassert_ok(ec_host_cmd_init(backend));
+	orig_rx_len_max = ec_host_cmd_get_hc()->rx_ctx.len_max;
 	return NULL;
 }
 
 static void usb_test_before(void *fixture)
 {
+	const uint8_t rx_buf_poison = 0xFFU;
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+
 	ARG_UNUSED(fixture);
+	hc->rx_ctx.len_max = orig_rx_len_max;
+	memset(hc->rx_ctx.buf, rx_buf_poison, orig_rx_len_max);
 	test_handler_action = HANDLER_ACTION_NONE;
 	ep_out_count_after_mid_handler_enable = -1;
 	k_sem_reset(&handler_done_sem);
@@ -1861,6 +1882,266 @@ ZTEST(ec_host_cmd_usb, test_usb_out_transfer_exact_max_len_succeeds)
 
 	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_resp, sizeof(expected_resp));
 	zassert_equal(hc->rx_ctx.len, hc->rx_ctx.len_max);
+	zassert_equal(mock_ep_out_enqueue_count, 3);
+}
+
+static void fill_test_request(uint8_t *req_buf, uint16_t cmd_id, size_t total_len)
+{
+	struct ec_host_cmd_request_header hdr;
+	uint8_t *payload = req_buf + sizeof(hdr);
+	uint16_t payload_len;
+
+	zassert_true(total_len >= sizeof(hdr));
+	zassert_true((total_len - sizeof(hdr)) <= UINT16_MAX);
+	payload_len = (uint16_t)(total_len - sizeof(hdr));
+
+	for (uint16_t i = 0U; i < payload_len; i++) {
+		payload[i] = (uint8_t)(i + 1U);
+	}
+	init_usb_host_cmd_header(&hdr, EC_HOST_REQUEST_VERSION, cmd_id, payload, payload_len);
+	memcpy(req_buf, &hdr, sizeof(hdr));
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_multipart_out_enqueues_mps_aligned_size)
+{
+	const struct ec_host_cmd *hc = ec_host_cmd_get_hc();
+	uint8_t req_buf[EP_BULK_SIZE + TEST_TAIL_BYTES];
+	uint8_t expected_last;
+
+	fill_test_request(req_buf, CMD_ECHO_LAST_ID, sizeof(req_buf));
+	expected_last = req_buf[sizeof(req_buf) - 1U];
+
+	send_usb_out_transfer(req_buf, EP_BULK_SIZE);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, EP_BULK_SIZE,
+		      "Continuation OUT buffer must be rounded up to EP_BULK_SIZE");
+	zassert_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + EP_BULK_SIZE,
+		      "Continuation OUT transfer with sufficient tailroom should use direct DMA");
+
+	send_usb_out_transfer(req_buf + EP_BULK_SIZE, TEST_TAIL_BYTES);
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_last, sizeof(expected_last));
+	zassert_equal(mock_ep_out_enqueue_count, 3);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_multipart_out_rounds_up_multi_packet_remaining)
+{
+	const struct ec_host_cmd *hc = ec_host_cmd_get_hc();
+	uint8_t req_buf[(2U * EP_BULK_SIZE) + TEST_TAIL_BYTES];
+	uint8_t expected_last;
+
+	fill_test_request(req_buf, CMD_ECHO_LAST_ID, sizeof(req_buf));
+	expected_last = req_buf[sizeof(req_buf) - 1U];
+
+	/* Remaining is EP_BULK_SIZE + TEST_TAIL_BYTES; ROUND_UP scales to 2 * EP_BULK_SIZE. */
+	send_usb_out_transfer(req_buf, EP_BULK_SIZE);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, 2U * EP_BULK_SIZE,
+		      "Multi-packet remaining length should round up to 2 * EP_BULK_SIZE");
+	zassert_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + EP_BULK_SIZE);
+
+	send_usb_out_transfer(req_buf + EP_BULK_SIZE, EP_BULK_SIZE + TEST_TAIL_BYTES);
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_last, sizeof(expected_last));
+	zassert_equal(mock_ep_out_enqueue_count, 3);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_exact_mps_tailroom_uses_direct_dma)
+{
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	uint8_t req_buf[2U * EP_BULK_SIZE];
+	uint8_t expected_last;
+
+	hc->rx_ctx.len_max = sizeof(req_buf);
+	fill_test_request(req_buf, CMD_ECHO_LAST_ID, sizeof(req_buf));
+	expected_last = req_buf[sizeof(req_buf) - 1U];
+
+	send_usb_out_transfer(req_buf, EP_BULK_SIZE);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, EP_BULK_SIZE);
+	zassert_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + EP_BULK_SIZE,
+		      "Exact EP_BULK_SIZE tailroom should use direct DMA");
+
+	send_usb_out_transfer(req_buf + EP_BULK_SIZE, EP_BULK_SIZE);
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_last, sizeof(expected_last));
+	zassert_equal(mock_ep_out_enqueue_count, 3);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_large_rx_buffer_caps_direct_dma_to_uint16_max)
+{
+	enum {
+		MAX_U16_MPS_SIZE = 65472U, /* 1023 * 64 <= UINT16_MAX */
+	};
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	struct ec_host_cmd_request_header hdr;
+	uint8_t first_pkt[EP_BULK_SIZE] = { 0 };
+
+	/*
+	 * Simulate a >64 KiB RX buffer with a maximum-length request so
+	 * ROUND_UP(remaining, EP_BULK_SIZE) equals 65536 (UINT16_MAX + 1).
+	 * Direct DMA must be capped to 65472 rather than truncating net_buf::size to 0.
+	 */
+	hc->rx_ctx.len_max = (size_t)UINT16_MAX + 1U + EP_BULK_SIZE;
+	init_usb_host_cmd_header(&hdr, EC_HOST_REQUEST_VERSION, CMD_TEST_ID,
+				 NULL, UINT16_MAX);
+	memcpy(first_pkt, &hdr, sizeof(hdr));
+
+	send_usb_out_transfer(first_pkt, sizeof(first_pkt));
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, MAX_U16_MPS_SIZE,
+		      "Direct continuation must cap to largest uint16_t MPS multiple");
+	zassert_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + EP_BULK_SIZE);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_non_mps_rx_buffer_tail_uses_bounce_and_succeeds)
+{
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	uint8_t req_buf[EP_BULK_SIZE + (EP_BULK_SIZE - 1U)];
+	uint8_t expected_last;
+
+	hc->rx_ctx.len_max = sizeof(req_buf);
+	fill_test_request(req_buf, CMD_ECHO_LAST_ID, sizeof(req_buf));
+	expected_last = req_buf[sizeof(req_buf) - 1U];
+
+	send_usb_out_transfer(req_buf, EP_BULK_SIZE);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, EP_BULK_SIZE,
+		      "Tail OUT buffer must still be full EP_BULK_SIZE");
+	zassert_not_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + EP_BULK_SIZE,
+			  "Sub-MPS tailroom must use bounce buffer");
+
+	send_usb_out_transfer(req_buf + EP_BULK_SIZE, sizeof(req_buf) - EP_BULK_SIZE);
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_last, sizeof(expected_last));
+	zassert_equal(mock_ep_out_enqueue_count, 3);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_non_mps_rx_buffer_tail_babble_rejected_without_oob)
+{
+	enum {
+		ARBITRARY_NEXT_REQ_VAL = 0x22U,
+	};
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	const uint8_t sentinel_pattern = 0x5AU;
+	const uint8_t babble_pattern = 0xAAU;
+	const struct test_req_payload next_req = { .val = ARBITRARY_NEXT_REQ_VAL };
+	const struct test_resp_payload expected_resp = { .val_doubled = 0x44U }; /* 0x22 * 2 */
+	uint8_t req_buf[EP_BULK_SIZE + (EP_BULK_SIZE - 1U)];
+	uint8_t babble[EP_BULK_SIZE];
+	uint8_t sentinel[EP_BULK_SIZE];
+
+	memset(sentinel, sentinel_pattern, sizeof(sentinel));
+	memset(babble, babble_pattern, sizeof(babble));
+	memcpy(hc->rx_ctx.buf + sizeof(req_buf), sentinel, sizeof(sentinel));
+	hc->rx_ctx.len_max = sizeof(req_buf);
+
+	fill_test_request(req_buf, CMD_ECHO_LAST_ID, sizeof(req_buf));
+
+	send_usb_out_transfer(req_buf, EP_BULK_SIZE);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, EP_BULK_SIZE);
+	zassert_not_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + EP_BULK_SIZE);
+
+	/*
+	 * Send a full EP_BULK_SIZE babble packet into the (EP_BULK_SIZE - 1) RX tail:
+	 * buf->len == buf->size, and buf->len == (len_max - len) + 1U.
+	 */
+	send_usb_out_transfer(babble, sizeof(babble));
+
+	zassert_true(WAIT_FOR(mock_ep_out_enqueue_count == 3, IMMEDIATE_RESET_WAIT_US, k_msleep(1)),
+		     "Timeout waiting for reset_work after babble overflow");
+	zassert_is_null(mock_ep_in_buf);
+	zassert_equal(hc->rx_ctx.len, EP_BULK_SIZE);
+	zassert_mem_equal(hc->rx_ctx.buf + sizeof(req_buf), sentinel, sizeof(sentinel),
+			  "Babble packet must not overwrite past rx_ctx.len_max");
+
+	send_usb_host_cmd_request(EC_HOST_REQUEST_VERSION, CMD_TEST_ID, &next_req,
+				  sizeof(next_req));
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_resp, sizeof(expected_resp));
+	zassert_equal(mock_ep_out_enqueue_count, 4);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_non_mps_rx_buffer_multi_chunk_direct_then_bounce)
+{
+	struct ec_host_cmd *hc = (struct ec_host_cmd *)ec_host_cmd_get_hc();
+	uint8_t req_buf[(3U * EP_BULK_SIZE) + TEST_TAIL_BYTES];
+	uint8_t expected_last;
+
+	hc->rx_ctx.len_max = sizeof(req_buf);
+	fill_test_request(req_buf, CMD_ECHO_LAST_ID, sizeof(req_buf));
+	expected_last = req_buf[sizeof(req_buf) - 1U];
+
+	/* Chunk 1: 64 bytes into rx_ctx->buf[0..63]; 144 bytes tailroom caps to 128. */
+	send_usb_out_transfer(req_buf, EP_BULK_SIZE);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, 2U * EP_BULK_SIZE,
+		      "Direct continuation must round down to largest full EP_BULK_SIZE multiple");
+	zassert_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + EP_BULK_SIZE);
+
+	/* Chunk 2: 128 bytes direct DMA into rx_ctx->buf[64..191]. */
+	send_usb_out_transfer(req_buf + EP_BULK_SIZE, 2U * EP_BULK_SIZE);
+	zassert_equal(mock_ep_out_enqueue_count, 3);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, EP_BULK_SIZE);
+	zassert_not_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + (3U * EP_BULK_SIZE),
+			  "Final sub-MPS tail must use bounce buffer");
+
+	/* Chunk 3: short packet via bounce buffer. */
+	send_usb_out_transfer(req_buf + (3U * EP_BULK_SIZE), TEST_TAIL_BYTES);
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_last, sizeof(expected_last));
+	zassert_equal(mock_ep_out_enqueue_count, 4);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_unaligned_partial_out_uses_bounce_and_succeeds)
+{
+	enum {
+		UNALIGNED_PAYLOAD_LEN = 4U,
+	};
+	const struct ec_host_cmd *hc = ec_host_cmd_get_hc();
+	const uint16_t first_chunk = sizeof(struct ec_host_cmd_request_header) + 1U;
+	uint8_t req_buf[sizeof(struct ec_host_cmd_request_header) + UNALIGNED_PAYLOAD_LEN];
+	uint8_t expected_last;
+
+	fill_test_request(req_buf, CMD_ECHO_LAST_ID, sizeof(req_buf));
+	expected_last = req_buf[sizeof(req_buf) - 1U];
+
+	/* First chunk leaves rx_ctx->len = 9 (unaligned to 8-byte UDC_BUF_ALIGN). */
+	send_usb_out_transfer(req_buf, first_chunk);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, EP_BULK_SIZE);
+	zassert_not_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + first_chunk,
+			  "Unaligned continuation must use bounce buffer");
+
+	send_usb_out_transfer(req_buf + first_chunk, sizeof(req_buf) - first_chunk);
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_last, sizeof(expected_last));
+	zassert_equal(mock_ep_out_enqueue_count, 3);
+}
+
+ZTEST(ec_host_cmd_usb, test_usb_unaligned_full_mps_bounce_chunk_succeeds)
+{
+	const struct ec_host_cmd *hc = ec_host_cmd_get_hc();
+	const uint16_t first_chunk = sizeof(struct ec_host_cmd_request_header) + 1U;
+	uint8_t req_buf[sizeof(struct ec_host_cmd_request_header) + 1U + EP_BULK_SIZE];
+	uint8_t expected_last;
+
+	fill_test_request(req_buf, CMD_ECHO_LAST_ID, sizeof(req_buf));
+	expected_last = req_buf[sizeof(req_buf) - 1U];
+
+	/* Unaligned first chunk forces continuation onto the bounce buffer. */
+	send_usb_out_transfer(req_buf, first_chunk);
+	zassert_equal(mock_ep_out_enqueue_count, 2);
+	zassert_not_null(mock_ep_out_buf);
+	zassert_equal(mock_ep_out_buf->size, EP_BULK_SIZE);
+	zassert_not_equal(mock_ep_out_buf->data, hc->rx_ctx.buf + first_chunk);
+
+	/* Exact EP_BULK_SIZE completion via bounce buffer must succeed. */
+	send_usb_out_transfer(req_buf + first_chunk, EP_BULK_SIZE);
+	complete_usb_in_transfers(EC_HOST_CMD_SUCCESS, &expected_last, sizeof(expected_last));
 	zassert_equal(mock_ep_out_enqueue_count, 3);
 }
 
