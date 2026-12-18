@@ -47,7 +47,7 @@ int bt_audio_data_parse(const uint8_t ltv[], size_t size,
 		const uint8_t len = ltv[i];
 		struct bt_data data;
 
-		if (i + len > size || len < sizeof(data.type)) {
+		if (i + len >= size || len < sizeof(data.type)) {
 			LOG_DBG("Invalid len %u at i = %zu", len, i);
 
 			return -EINVAL;
