@@ -21,7 +21,6 @@ LOG_MODULE_REGISTER(rx_rspi);
 #include <zephyr/drivers/misc/renesas_rx_dtc/renesas_rx_dtc.h>
 #endif
 
-#if defined(CONFIG_SPI_RENESAS_RX_INTERRUPT)
 typedef enum {
 	/* Values will be used as bit flags.*/
 	RSPI_DO_TX = 0x1,
@@ -41,6 +40,7 @@ typedef struct rx_rspi_tcb_s {
 	bool do_tx;
 } rx_rspi_tcb_t;
 
+#if defined(CONFIG_SPI_RENESAS_RX_INTERRUPT)
 static uint8_t rspi_get_data_type(rspi_command_word_t command_word)
 {
 	switch (command_word.bit_length) {
@@ -79,8 +79,8 @@ struct rx_rspi_data {
 	rspi_command_word_t command_word;
 	rspi_callback_data_t callback_data;
 	uint8_t dfs;
-#if CONFIG_SPI_RENESAS_RX_INTERRUPT
 	rx_rspi_tcb_t tcb;
+#if CONFIG_SPI_RENESAS_RX_INTERRUPT
 	uint32_t rxdata;
 	uint32_t data_len;
 #if defined(CONFIG_SPI_RENESAS_RX_DTC)
@@ -869,7 +869,7 @@ static void rx_rspi_spti_isr(const struct device *dev)
  * The receive interrupt will handle any remaining data.
  */
 #if RSPI_CFG_HIGH_SPEED_READ == 0
-		if ((data->preg->SPCR.BIT.MSTR) || (rspi_tcb->txcount > 0)) {
+		if ((data->preg->SPCR.BIT.MSTR) || (rspi_tcb->tx_count > 0)) {
 			data->preg->SPCR.BIT.SPTIE = 0;
 		}
 #endif
