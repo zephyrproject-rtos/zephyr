@@ -92,13 +92,26 @@ static inline void mgmt_push_event(uint64_t mgmt_event, struct net_if *iface,
 				   const void *info, size_t length)
 {
 	k_timeout_t timeout = K_MSEC(CONFIG_NET_MGMT_EVENT_QUEUE_TIMEOUT);
+	bool on_mgmt_work_q;
 
 #ifndef CONFIG_NET_MGMT_EVENT_INFO
 	ARG_UNUSED(info);
 	ARG_UNUSED(length);
 #endif /* CONFIG_NET_MGMT_EVENT_INFO */
 
-	(void)k_mutex_lock(&net_mgmt_event_lock, K_FOREVER);
+	/* The work queue thread cannot make progress on a producer holding this
+	 * lock while it waits for queue space. Do not block it on the lock either.
+	 */
+	on_mgmt_work_q = k_work_queue_thread_get(mgmt_work_q_get()) == k_current_get();
+	if (on_mgmt_work_q) {
+		timeout = K_NO_WAIT;
+	}
+
+	if (k_mutex_lock(&net_mgmt_event_lock, timeout) != 0) {
+		NET_WARN("Failure to lock event queue while handling event (0x%" PRIx64 ")",
+			 mgmt_event);
+		return;
+	}
 
 	memset(&new_event, 0, sizeof(struct mgmt_event_entry));
 
@@ -123,18 +136,20 @@ static inline void mgmt_push_event(uint64_t mgmt_event, struct net_if *iface,
 	/* Only the thread of the work queue that delivers the events makes
 	 * room in the queue, so it does not wait for room itself.
 	 */
-	if (k_work_queue_thread_get(mgmt_work_q_get()) == k_current_get()) {
-		timeout = K_NO_WAIT;
-	}
-
 	if (k_msgq_put(&event_msgq, &new_event, timeout) != 0) {
-		NET_WARN("Failure to push event (0x%" PRIx64 "), "
-			 "handling (0x%" PRIx64 ", %s), "
-			 "try increasing the 'CONFIG_NET_MGMT_EVENT_QUEUE_SIZE' "
-			 "or 'CONFIG_NET_MGMT_EVENT_QUEUE_TIMEOUT' options.",
-			 mgmt_event,
-			 mgmt_current_event_valid ? mgmt_current_event : 0,
-			 mgmt_current_event_valid ? "valid" : "none");
+		/* Queue overflow from its own worker is expected: it cannot drain
+		 * the queue until the current callback returns. Avoid slow warning
+		 * logging here, which would block that callback unnecessarily.
+		 */
+		if (!on_mgmt_work_q) {
+			NET_WARN("Failure to push event (0x%" PRIx64 "), "
+				 "handling (0x%" PRIx64 ", %s), "
+				 "try increasing the 'CONFIG_NET_MGMT_EVENT_QUEUE_SIZE' "
+				 "or 'CONFIG_NET_MGMT_EVENT_QUEUE_TIMEOUT' options.",
+				 mgmt_event,
+				 mgmt_current_event_valid ? mgmt_current_event : 0,
+				 mgmt_current_event_valid ? "valid" : "none");
+		}
 	}
 
 	(void)k_mutex_unlock(&net_mgmt_event_lock);
