@@ -1215,7 +1215,7 @@ request_body:
 	return 0;
 
 error:
-	if (ret != -EAGAIN && client->current_stream &&
+	if (ret != -EAGAIN && !client->send_timed_out && client->current_stream &&
 	    !client->current_stream->headers_sent) {
 		send_http2_500(client, frame, -ret);
 	}
@@ -1347,7 +1347,7 @@ int handle_http_frame_data(struct http_client_ctx *client)
 	return 0;
 
 error:
-	if (ret != -EAGAIN && client->current_stream &&
+	if (ret != -EAGAIN && !client->send_timed_out && client->current_stream &&
 	    !client->current_stream->headers_sent) {
 		send_http2_500(client, frame, -ret);
 	}
@@ -1726,7 +1726,7 @@ int handle_http_frame_headers(struct http_client_ctx *client)
 	return 0;
 
 error:
-	if (ret != -EAGAIN && client->current_stream &&
+	if (ret != -EAGAIN && !client->send_timed_out && client->current_stream &&
 	    !client->current_stream->headers_sent) {
 		send_http2_500(client, frame, -ret);
 	}
