@@ -140,11 +140,7 @@ static int i2c_parsing_return_value(const struct device *dev)
 		return 0;
 	}
 
-	if (data->err == ETIMEDOUT) {
-		/* Connection timed out */
-		LOG_ERR("I2C ch%d Address:0x%X Transaction time out.",
-			config->port, data->addr_16bit);
-	} else {
+	if (!(data->err & ~HOSTA_ANY_ERROR)) {
 		/* Host error bits message*/
 		if (data->err & HOSTA_TMOE) {
 			LOG_ERR("I2C ch%d Address:0x%X Time-out error: hardware time-out error.",
@@ -162,6 +158,9 @@ static int i2c_parsing_return_value(const struct device *dev)
 			LOG_ERR("I2C ch%d Address:0x%X BUS error: SMBus has lost arbitration.",
 				config->port, data->addr_16bit);
 		}
+	} else {
+		LOG_ERR("I2C ch%d Address:0x%X Internal error: %u", config->port, data->addr_16bit,
+			data->err);
 	}
 
 	return -EIO;
@@ -950,6 +949,7 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 
 	struct i2c_it8xxx2_data *data = dev->data;
 	const struct i2c_it8xxx2_config *config = dev->config;
+	bool timed_out = false;
 	int res, ret;
 
 	/* Lock mutex of i2c controller */
@@ -1029,7 +1029,7 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 		}
 
 		if (res != 0) {
-			data->err = ETIMEDOUT;
+			timed_out = true;
 			/* reset i2c port */
 			i2c_reset(dev);
 			LOG_ERR("I2C ch%d:0x%X reset cause %d",
@@ -1061,11 +1061,16 @@ static int i2c_it8xxx2_transfer(const struct device *dev, struct i2c_msg *msgs,
 	}
 #endif
 	/* reset i2c channel status */
-	if (data->err || (data->active_msg->flags & I2C_MSG_STOP)) {
+	if (data->err || timed_out || (data->active_msg->flags & I2C_MSG_STOP)) {
 		data->i2ccs = I2C_CH_NORMAL;
 	}
 	/* Save return value. */
-	ret = i2c_parsing_return_value(dev);
+	ret = timed_out ? -EIO : i2c_parsing_return_value(dev);
+	/* Exclude HOSTA_DVER since hardware also sets it alongside HOSTA_NACK. */
+	if (!(data->err & ~HOSTA_ANY_ERROR) &&
+	    (data->err & (HOSTA_BSER | HOSTA_FAIL | HOSTA_TMOE))) {
+		i2c_reset(dev);
+	}
 
 done:
 	/* Discard completion tokens before allowing the next transfer. */
