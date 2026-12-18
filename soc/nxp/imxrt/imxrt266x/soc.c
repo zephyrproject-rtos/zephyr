@@ -26,9 +26,8 @@
 #include "soc_clock.h"
 
 #include <fsl_common.h>
-#include <fsl_powercon.h>
-#include <fsl_resetcon.h>
 #include <fsl_power.h>
+#include <fsl_resetcon.h>
 
 LOG_MODULE_REGISTER(soc, CONFIG_SOC_LOG_LEVEL);
 
@@ -106,23 +105,10 @@ static void soc_llc_init(void)
 #ifdef CONFIG_NXP_NEUTRON
 static void soc_neutron_init(void)
 {
-	POWER_SetDomainRunMode(kPOWER_DomainNpu, kPDCON_EventNoneOrActive);
-
 	CLOCK_EnableClock(kCLOCK_CMPT_npu_core);
 	CLOCK_EnableClock(kCLOCK_CMPT_npu_mem);
 }
 #endif /* CONFIG_NXP_NEUTRON */
-
-/*
- * Release the sleep hold, which comes out of reset set. It pins the CMC state
- * machine at its current step, so a WFI never completes: only a debugger halt
- * brings the core back. The SDK clears it from POWER_SetPolicy(); nothing else
- * in this port programs POWERCON, so it happens here.
- */
-static void soc_release_sleep_hold(void)
-{
-	POWERCON_DisableSleepHold(SYSCON__POWERCON_CMC0_CTRL);
-}
 
 void soc_reset_hook(void)
 {
@@ -148,7 +134,11 @@ void soc_early_init_hook(void)
 	/* Access control first: every step after it is a peripheral access. */
 	soc_ele_release_rdc();
 
-	soc_release_sleep_hold();
+	/*
+	 * POWER_Init() powers up NPU, MEDIA and COMM before clock setup.
+	 * It also releases the CMC0 sleep hold so a plain WFI can complete.
+	 */
+	POWER_Init();
 
 	/* SystemInit() enables the loop/branch cache, but not branch prediction. */
 	SCB->CCR |= SCB_CCR_BP_Msk;
