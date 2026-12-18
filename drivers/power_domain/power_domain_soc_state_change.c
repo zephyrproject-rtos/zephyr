@@ -1,5 +1,5 @@
 /*
- * Copyright 2024-25 NXP
+ * Copyright 2024-26 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -79,11 +79,12 @@ static int pd_pm_action(const struct device *dev, enum pm_device_action action)
 		(void)device_supported_foreach(dev, pd_domain_visitor, &context);
 		break;
 	case PM_DEVICE_ACTION_SUSPEND:
-		LOG_DBG("%s: suspending", dev->name);
 		next = pm_state_next_get(_current_cpu->id);
-		if (next == NULL) {
-			break;
+		/* Runtime suspend cannot represent a SoC power-state transition. */
+		if (next == NULL || next->state == PM_STATE_ACTIVE) {
+			return -ENOTSUP;
 		}
+		LOG_DBG("%s: suspending", dev->name);
 		state = next->state;
 
 		while (config->onoff_power_states[i] != POWER_DOMAIN_DEVICE_ONOFF_STATE_MARKER) {
