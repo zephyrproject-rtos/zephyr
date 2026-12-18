@@ -46,10 +46,9 @@ void dw_dma_isr(const struct device *dev)
 	status_block = dw_read(dev_cfg->base, DW_STATUS_BLOCK);
 	status_tfr = dw_read(dev_cfg->base, DW_STATUS_TFR);
 
-	/* TODO: handle errors, just clear them atm */
 	status_err = dw_read(dev_cfg->base, DW_STATUS_ERR);
 	if (status_err) {
-		LOG_ERR("%s: status_err = %d\n", dev->name, status_err);
+		LOG_ERR("%s: status_err = %#x", dev->name, status_err);
 		dw_write(dev_cfg->base, DW_CLEAR_ERR, status_err);
 	}
 
@@ -57,10 +56,38 @@ void dw_dma_isr(const struct device *dev)
 	dw_write(dev_cfg->base, DW_CLEAR_BLOCK, status_block);
 	dw_write(dev_cfg->base, DW_CLEAR_TFR, status_tfr);
 
+	/* Report errors through the channel callback instead of a completion */
+	status_block &= ~status_err;
+	status_tfr &= ~status_err;
+
+	while (status_err) {
+		channel = find_lsb_set(status_err) - 1;
+		status_err &= ~BIT(channel);
+		if (channel >= DW_CHAN_COUNT) {
+			continue;
+		}
+		chan_data = &dev_data->chan[channel];
+
+		/*
+		 * The channel may still be enabled after an error, so it stays
+		 * active until dma_stop(), which also handles a channel that has
+		 * already stopped.
+		 */
+
+		if (chan_data->dma_tfrcallback) {
+			chan_data->dma_tfrcallback(dev, chan_data->tfruser_data, channel, -EIO);
+		} else if (chan_data->dma_blkcallback) {
+			chan_data->dma_blkcallback(dev, chan_data->blkuser_data, channel, -EIO);
+		}
+	}
+
 	/* Dispatch callbacks for channels depending upon the bit set */
 	while (status_block) {
 		channel = find_lsb_set(status_block) - 1;
 		status_block &= ~(1 << channel);
+		if (channel >= DW_CHAN_COUNT) {
+			continue;
+		}
 		chan_data = &dev_data->chan[channel];
 
 		if (chan_data->dma_blkcallback) {
@@ -80,6 +107,9 @@ void dw_dma_isr(const struct device *dev)
 	while (status_tfr) {
 		channel = find_lsb_set(status_tfr) - 1;
 		status_tfr &= ~(1 << channel);
+		if (channel >= DW_CHAN_COUNT) {
+			continue;
+		}
 		chan_data = &dev_data->chan[channel];
 
 		/* Transfer complete, channel now idle, a reload
@@ -403,10 +433,14 @@ int dw_dma_config(const struct device *dev, uint32_t channel,
 	if (cfg->complete_callback_en) {
 		chan_data->dma_blkcallback = cfg->dma_callback;
 		chan_data->blkuser_data = cfg->user_data;
+		chan_data->dma_tfrcallback = NULL;
+		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_MASK(channel));
 		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_UNMASK(channel));
 	} else {
 		chan_data->dma_tfrcallback = cfg->dma_callback;
 		chan_data->tfruser_data = cfg->user_data;
+		chan_data->dma_blkcallback = NULL;
+		dw_write(dev_cfg->base, DW_MASK_BLOCK, DW_CHAN_MASK(channel));
 		dw_write(dev_cfg->base, DW_MASK_TFR, DW_CHAN_UNMASK(channel));
 	}
 
