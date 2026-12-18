@@ -491,6 +491,106 @@ cleanup:
 	return ret;
 }
 
+static int crypto_aes_cfb_op(struct cipher_ctx *ctx, struct cipher_pkt *pkt, uint8_t *iv)
+{
+	const struct device *dev = ctx->device;
+	const struct crypto_mspm0_aes_config *config = dev->config;
+	struct mspm0_aes_session *session = ctx->drv_sessn_state;
+	struct crypto_mspm0_aes_data *data = dev->data;
+	int bytes_processed = 0;
+	int ret;
+
+	if (session == NULL || !session->in_use) {
+		LOG_ERR("Invalid session");
+		return -EINVAL;
+	}
+
+	if (iv == NULL) {
+		LOG_ERR("Iv input is invalid");
+		return -EINVAL;
+	}
+
+	ret = validate_pkt(pkt);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = k_mutex_lock(&data->device_mutex, AES_WAIT_TIMEOUT);
+	if (ret != 0) {
+		return ret;
+	}
+
+	k_sem_reset(&data->aes_done);
+
+	ret = aes_hw_init(ctx);
+	if (ret != 0) {
+		goto cleanup;
+	}
+
+	config->regs->aesactl0 |= AES_MSPM0_AESACTL0_CMEN;
+
+	/* load iv, the state is zero after reset so this does not start an encryption */
+	ret = aes_load_xor_data_in_without_trigger(config->regs, iv);
+	if (ret != 0) {
+		goto cleanup;
+	}
+
+	/* encrypt the iv to generate the first keystream block */
+	config->regs->aesastat |= AES_MSPM0_AESASTAT_DINWR;
+	/* CMEN register has to be set again once DINWR is written */
+	config->regs->aesactl0 |= AES_MSPM0_AESACTL0_CMEN;
+
+	ret = k_sem_take(&data->aes_done, AES_SEM_TIMEOUT);
+	if (ret != 0) {
+		goto cleanup;
+	}
+
+	do {
+		/* xor the input block with the keystream held in the state */
+		ret = aes_load_xor_data_in_without_trigger(config->regs,
+							   &pkt->in_buf[bytes_processed]);
+		if (ret != 0) {
+			break;
+		}
+
+		/* ciphertext when encrypting, plaintext when decrypting */
+		ret = aes_get_data_out(config->regs, &pkt->out_buf[bytes_processed]);
+		if (ret != 0) {
+			break;
+		}
+
+		/*
+		 * The next keystream block is the encryption of the ciphertext block, which is
+		 * the output when encrypting and the input when decrypting. Writing it to
+		 * AESADIN loads it into the state and starts that encryption.
+		 */
+		ret = aes_load_data_in(config->regs,
+				       (session->op == CRYPTO_CIPHER_OP_ENCRYPT)
+				       ? &pkt->out_buf[bytes_processed]
+				       : &pkt->in_buf[bytes_processed]);
+		if (ret != 0) {
+			break;
+		}
+
+		/* wait for AES operation completion */
+		ret = k_sem_take(&data->aes_done, AES_SEM_TIMEOUT);
+		if (ret != 0) {
+			break;
+		}
+
+		bytes_processed += AES_BLOCK_SIZE;
+	} while (bytes_processed < pkt->in_len);
+
+cleanup:
+	if (ret != 0 && bytes_processed < pkt->in_len) {
+		LOG_ERR("aborted after %d/%d bytes (ret : %d)", bytes_processed, pkt->in_len, ret);
+	}
+	pkt->out_len = bytes_processed;
+	k_mutex_unlock(&data->device_mutex);
+
+	return ret;
+}
+
 static void crypto_mspm0_aes_isr(const struct device *dev)
 {
 	const struct crypto_mspm0_aes_config *config = dev->config;
@@ -558,6 +658,14 @@ static int aes_session_setup(const struct device *dev, struct cipher_ctx *ctx,
 			    ? AES_MSPM0_AESACTL0_OPX_ENCRYPT
 			    : AES_MSPM0_AESACTL0_OPX_DECRYPT);
 		ctx->ops.ofb_crypt_hndlr = crypto_aes_ofb_op;
+		break;
+
+	case CRYPTO_CIPHER_MODE_CFB:
+		aesconfig = AES_MSPM0_AESACTL0_CMX_CFB |
+			    ((op == CRYPTO_CIPHER_OP_ENCRYPT)
+			    ? AES_MSPM0_AESACTL0_OPX_ENCRYPT
+			    : AES_MSPM0_AESACTL0_OPX_DECRYPT);
+		ctx->ops.cfb_crypt_hndlr = crypto_aes_cfb_op;
 		break;
 
 	default:
