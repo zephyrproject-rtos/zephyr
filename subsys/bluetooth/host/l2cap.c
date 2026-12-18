@@ -2975,10 +2975,10 @@ static void l2cap_chan_le_recv_sdu(struct bt_l2cap_le_chan *chan,
 static void l2cap_chan_le_recv_seg(struct bt_l2cap_le_chan *chan,
 				   struct net_buf *buf)
 {
-	uint16_t len;
+	size_t len;
 	uint16_t seg = 0U;
 
-	len = chan->_sdu->len;
+	len = net_buf_frags_len(chan->_sdu);
 	if (len) {
 		memcpy(&seg, net_buf_user_data(chan->_sdu), sizeof(seg));
 	}
@@ -3004,7 +3004,7 @@ static void l2cap_chan_le_recv_seg(struct bt_l2cap_le_chan *chan,
 		return;
 	}
 
-	if (chan->_sdu->len < chan->_sdu_len) {
+	if (net_buf_frags_len(chan->_sdu) < chan->_sdu_len) {
 		/* Give more credits if remote has run out of them, this
 		 * should only happen if the remote cannot fully utilize the
 		 * MPS for some reason.
