@@ -98,6 +98,98 @@ static void lpspi_reset_hw(LPSPI_Type *base)
 	base->CR = 0;
 }
 
+#ifdef CONFIG_PM_DEVICE
+#define LPSPI_PM_MAX_WAIT_CYCLES 10000
+
+int lpspi_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	struct lpspi_data *data = dev->data;
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
+	k_spinlock_key_t key = k_spin_lock(&data->pm.lock);
+	unsigned int cycles = LPSPI_PM_MAX_WAIT_CYCLES;
+	int ret = 0;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_SUSPEND:
+		if (data->pm.active || data->pm.held || !lpspi_is_idle(base)) {
+			ret = -EBUSY;
+			break;
+		}
+		base->CR &= ~LPSPI_CR_MEN_MASK;
+		while (base->CR & LPSPI_CR_MEN_MASK) {
+			if (cycles-- == 0) {
+				base->CR |= LPSPI_CR_MEN_MASK;
+				ret = -ETIMEDOUT;
+				break;
+			}
+		}
+		if (ret == 0) {
+			base->IER = 0;
+			base->DER = 0;
+			data->pm.cfgr1 = base->CFGR1;
+			data->pm.suspended = true;
+		}
+		break;
+	case PM_DEVICE_ACTION_TURN_OFF:
+		data->pm.suspended = true;
+		data->pm.power_lost = true;
+		break;
+	case PM_DEVICE_ACTION_TURN_ON:
+		lpspi_reset_hw(base);
+		base->CFGR1 = data->pm.cfgr1;
+		if (base->CFGR1 != data->pm.cfgr1) {
+			ret = -EIO;
+			break;
+		}
+		if (data->pm.configured) {
+			base->CCR = data->pm.ccr;
+			base->CR = IS_ENABLED(CONFIG_DEBUG) ? LPSPI_CR_DBGEN_MASK : 0;
+			data->pm.restore_tcr = true;
+		}
+		data->pm.power_lost = false;
+		break;
+	case PM_DEVICE_ACTION_RESUME:
+		if (data->pm.power_lost) {
+			ret = -EIO;
+			break;
+		}
+		if (data->pm.configured) {
+			lpspi_enable(base, true);
+			if (!(base->CR & LPSPI_CR_MEN_MASK)) {
+				ret = -EIO;
+				break;
+			}
+			if (data->pm.restore_tcr) {
+				/* TCR is a FIFO command and is only consumed with MEN set. */
+				base->TCR = data->pm.tcr;
+				while (tx_fifo_cur_len(base) != 0 && cycles != 0) {
+					cycles--;
+				}
+				if (cycles == 0) {
+					base->CR &= ~LPSPI_CR_MEN_MASK;
+					base->CR |= LPSPI_CR_RTF_MASK;
+					ret = -ETIMEDOUT;
+					break;
+				}
+				data->pm.restore_tcr = false;
+			}
+		}
+		data->pm.suspended = false;
+		break;
+	default:
+		ret = -ENOTSUP;
+		break;
+	}
+
+	k_spin_unlock(&data->pm.lock, key);
+	if (ret == -EIO || ret == -ETIMEDOUT) {
+		LOG_ERR("%s PM action %d failed (%d)", dev->name, action, ret);
+	}
+	return ret;
+}
+
+#endif
+
 int spi_lpspi_release(const struct device *dev, const struct spi_config *spi_cfg)
 {
 	struct lpspi_data *data = dev->data;
