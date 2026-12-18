@@ -1647,8 +1647,19 @@ static int mcux_lpuart_configure(const struct device *dev,
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
 	struct mcux_lpuart_data *data = dev->data;
+	LPUART_Type *base;
 	lpuart_config_t uart_config;
+	bool change_pins;
+	uint32_t enable_mask, int_mask;
+	unsigned int key;
 	int ret;
+
+	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
+	if (ret != 0) {
+		return ret;
+	}
+
+	base = get_base(dev);
 
 	/* Wait for Transmission Complete Flag -- bounded. Under continuous
 	 * TX this flag may never set, and an unbounded wait parks the
@@ -1665,40 +1676,52 @@ static int mcux_lpuart_configure(const struct device *dev,
 	 * intentional policy limit: fail fast with a retryable -EBUSY
 	 * rather than wait an arbitrary multiple of the frame time.
 	 */
-	if (!WAIT_FOR((get_base(dev)->STAT & LPUART_STAT_TC_MASK) != 0U,
+	if (!WAIT_FOR((base->STAT & LPUART_STAT_TC_MASK) != 0U,
 		      300U * USEC_PER_MSEC, k_busy_wait(100U))) {
 		return -EBUSY;
 	}
 
-	/* LPUART_Init() resets the LPUART, which disables its interrupts */
-	uint32_t int_mask = LPUART_GetEnabledInterrupts(get_base(dev));
-
-	/* Disable Transmitter and Receiver */
-	get_base(dev)->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
-
-	ret = mcux_lpuart_configure_basic(cfg, &uart_config);
-	if (ret != 0) {
-		return ret;
+	key = irq_lock();
+	if ((base->STAT & LPUART_STAT_TC_MASK) == 0U) {
+		irq_unlock(key);
+		return -EBUSY;
 	}
 
-	if (IS_ENABLED(LPUART_HAS_MODEM)) {
+	int_mask = LPUART_GetEnabledInterrupts(base);
+	LPUART_DisableInterrupts(base, int_mask);
+	enable_mask = base->CTRL & (LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	base->CTRL &= ~(LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK);
+	irq_unlock(key);
+
+	/* A pin configuration error must not reset the running configuration. */
+	change_pins = IS_ENABLED(LPUART_HAS_MODEM) && cfg->flow_ctrl != data->uart_config.flow_ctrl;
+	if (change_pins) {
 		ret = mcux_lpuart_config_pinctrl(dev, cfg->flow_ctrl);
-		if (ret != 0) {
-			return ret;
+	}
+	if (ret == 0) {
+		ret = mcux_lpuart_configure_init(dev, &uart_config, cfg->flow_ctrl);
+	}
+
+	if (ret == 0) {
+		enable_mask = LPUART_CTRL_TE_MASK | LPUART_CTRL_RE_MASK;
+		/* Cache the applied configuration for the next power-up. */
+		data->uart_config = *cfg;
+	} else if (change_pins) {
+		int pin_ret = mcux_lpuart_config_pinctrl(dev, data->uart_config.flow_ctrl);
+
+		if (pin_ret != 0) {
+			LOG_ERR("Unable to restore LPUART pins (%d)", pin_ret);
 		}
 	}
 
-	uart_config.enableRx = true;
-	ret = mcux_lpuart_configure_init(dev, &uart_config, cfg->flow_ctrl);
+	key = irq_lock();
+	base->CTRL |= enable_mask;
+	LPUART_EnableInterrupts(base, int_mask);
+	irq_unlock(key);
+
 	if (ret != 0) {
 		return ret;
 	}
-
-	LPUART_EnableTx(get_base(dev), true);
-	/* Cache the applied configuration for the next power-up. */
-	data->uart_config = *cfg;
-
-	LPUART_EnableInterrupts(get_base(dev), int_mask);
 
 	/* wait for hardware init */
 	k_sleep(K_MSEC(1));
