@@ -14,8 +14,11 @@ include: [i2c-device.yaml, touchscreen-common.yaml]
 properties:
   num-points:
     type: int
-    default: 1
-    description: Number of touch points requested per frame read.
+    default: 2
+    description: |
+      Maximum number of simultaneous touch points (slots) to read and
+      report. The controller frame read length is 2 + num-points * 6
+      bytes. Set to 1 for single-touch reporting without MT slot events.
 
   poll-period-ms:
     type: int

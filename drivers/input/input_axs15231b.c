@@ -14,10 +14,20 @@
  * read path debounces single-point reads by treating a non-zero point
  * count as "pressed" (coords are refreshed, count goes to 0 only when the
  * finger is gone); this driver reports INPUT_BTN_TOUCH from the point
- * count accordingly. INPUT_BTN_TOUCH is reported on every contact sample
- * (not only on press/release transitions), following the convention of
- * the in-tree touch drivers, so position updates are delivered while the
- * finger is dragged.
+ * count accordingly. Once a press has been reported for a slot, further
+ * presses are suppressed while the slot remains pressed and the point stays
+ * within the configured radius of the last reported press point. A point
+ * leaving that radius reports a new press, and a disappearing contact always
+ * reports a release. Before any press is reported, the same point must be
+ * observed for the configured number of consecutive samples.
+ *
+ * Multiple simultaneous points are reported using the Zephyr input
+ * multitouch convention: INPUT_ABS_MT_SLOT selects a slot, followed by
+ * ABS_X/ABS_Y via input_touchscreen_report_pos() and BTN_TOUCH with
+ * sync=true. The AXS frame has no persistent finger tracking ID, so the
+ * slot is the point record index in the frame (0..num_points-1); slots can
+ * swap when fingers cross. With num-points set to 1, no INPUT_ABS_MT_SLOT
+ * events are emitted and the stream matches the single-touch behavior.
  *
  * Frame layout (the record struct in the reference is a little-endian
  * bitfield, reproduced here with explicit bit extraction, see
@@ -35,6 +45,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
@@ -42,144 +53,247 @@
 #include <zephyr/input/input.h>
 #include <zephyr/input/input_touch.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
 
 LOG_MODULE_REGISTER(input_axs15231b, CONFIG_INPUT_LOG_LEVEL);
 
-#define AXS_TOUCH_ADDR_CMD 11U /* magic command length sent before each read */
-#define AXS_TOUCH_FRAME_HDR 2U /* gesture id + point count */
-#define AXS_TOUCH_POINT_LEN 6U /* bytes per point record */
-#define AXS_TOUCH_MAX_POINTS 5U
+#define AXS_TOUCH_MAX_POINTS 2U
 
-struct axs_touch_point {
+#define AXS_TOUCH_CMD_SIZE 11U /* magic command sent before each read */
+#define AXS_TOUCH_POINT_SIZE 6U /* bytes per point record */
+
+#define AXS_TOUCH_FRAME_HDR_SIZE 2U /* header size: gesture id + point count*/
+#define AXS_TOUCH_FRAME_MAX_SIZE \
+	(AXS_TOUCH_FRAME_HDR_SIZE + AXS_TOUCH_POINT_SIZE * AXS_TOUCH_MAX_POINTS)
+
+#define AXS_TOUCH_EVENT_LIFT 0x01U
+#define AXS_TOUCH_PRESS_FILTER_RADIUS CONFIG_INPUT_AXS15231B_PRESS_FILTER_RADIUS
+#define AXS_TOUCH_FILTER_CNT CONFIG_INPUT_AXS15231B_TOUCH_FILTER_CNT
+
+typedef struct {
+	uint8_t x_high : 4;   /* bits 3:0 - X[11:8] */
+	uint8_t reserved : 2; /* bits 5:4 - reserved */
+	uint8_t event : 2;    /* bits 7:6 - touch event code */
+} __packed axs_touch_x_hi_event_t;
+
+typedef struct {
+	axs_touch_x_hi_event_t x_hi_event;
+	uint8_t x_lo;
+	uint8_t y_hi;
+	uint8_t y_lo;
+	uint8_t reserved[2];
+} __packed axs_touch_raw_point_t;
+
+typedef struct {
+	uint8_t gesture;
+	uint8_t num_points;
+	axs_touch_raw_point_t points[AXS_TOUCH_MAX_POINTS];
+} __packed axs_touch_raw_frame_t;
+
+typedef union {
+	axs_touch_raw_frame_t raw;
+	uint8_t bytes[AXS_TOUCH_FRAME_MAX_SIZE];
+} axs_touch_frame_buf_t;
+
+BUILD_ASSERT(sizeof(axs_touch_x_hi_event_t) == 1U);
+BUILD_ASSERT(offsetof(axs_touch_raw_point_t, x_lo) == 1U);
+BUILD_ASSERT(sizeof(axs_touch_raw_point_t) == AXS_TOUCH_POINT_SIZE);
+BUILD_ASSERT(sizeof(axs_touch_raw_frame_t) == AXS_TOUCH_FRAME_MAX_SIZE);
+
+typedef struct {
 	uint16_t x;
 	uint16_t y;
 	uint8_t event;
-};
+} axs_touch_point_t;
 
-struct axs_touch_config {
+typedef struct {
+	bool active;
+	uint8_t filter_cnt;
+	uint16_t x;
+	uint16_t y;
+	uint16_t pending_x;
+	uint16_t pending_y;
+} axs_touch_slot_state_t;
+
+typedef struct {
 	struct input_touchscreen_common_config common;
 	struct i2c_dt_spec i2c;
 	uint16_t poll_period_ms;
 	uint8_t num_points;
-};
+} axs_touch_config_t;
 
-struct axs_touch_data {
+typedef struct {
 	const struct device *dev;
 	struct k_timer timer;
 	struct k_work work;
-	bool pressed;
+	axs_touch_slot_state_t slots[AXS_TOUCH_MAX_POINTS];
 	bool error_logged;
-};
+} axs_touch_data_t;
 
-#define DEV_CFG(dev) ((const struct axs_touch_config *)((dev)->config))
-#define DEV_DATA(dev) ((struct axs_touch_data *)((dev)->data))
+#define DEV_CFG(dev) ((const axs_touch_config_t *)((dev)->config))
+#define DEV_DATA(dev) ((axs_touch_data_t *)((dev)->data))
 
-static int axs_touch_parse(const uint8_t *buf, size_t buf_len,
-			   struct axs_touch_point *points, uint8_t *num_points)
+static uint8_t axs_touch_parse(const axs_touch_frame_buf_t *frame,
+			       axs_touch_point_t *points, uint8_t max_points)
 {
-	uint8_t frame_points;
-	size_t avail;
+	uint8_t num_points = frame->raw.num_points;
 
-	if (buf_len < AXS_TOUCH_FRAME_HDR) {
-		return -EINVAL;
+	/* An idle/invalid frame may contain a non-zero but out-of-range point
+	 * count (the controller can return a filler byte pattern). Do not clamp
+	 * and decode garbage as touch points; treat the frame as no contacts.
+	 */
+	if (num_points > max_points || num_points > AXS_TOUCH_MAX_POINTS) {
+		return 0U;
 	}
 
-	frame_points = buf[1];
-	*num_points = 0U;
+	for (uint8_t i = 0U; i < num_points; i++) {
+		const axs_touch_raw_point_t *pt = &frame->raw.points[i];
 
-	if (frame_points == 0U) {
-		return 0;
+		points[i].x = ((uint16_t)pt->x_hi_event.x_high << 8) | pt->x_lo;
+		points[i].y = ((uint16_t)(pt->y_hi & 0x0FU) << 8) | pt->y_lo;
+		points[i].event = pt->x_hi_event.event;
 	}
 
-	/* The declared point count must fit in the received frame */
-	avail = (buf_len - AXS_TOUCH_FRAME_HDR) / AXS_TOUCH_POINT_LEN;
-	if ((size_t)frame_points > avail) {
-		return -EINVAL;
-	}
-	if (avail > AXS_TOUCH_MAX_POINTS) {
-		avail = AXS_TOUCH_MAX_POINTS;
-	}
+	return num_points;
+}
 
-	for (uint8_t i = 0U; i < frame_points; i++) {
-		const uint8_t *rec = &buf[AXS_TOUCH_FRAME_HDR +
-					  (size_t)i * AXS_TOUCH_POINT_LEN];
+static bool axs_touch_in_press_filter(uint16_t x, uint16_t y,
+				      uint16_t anchor_x, uint16_t anchor_y)
+{
+	const uint32_t radius = AXS_TOUCH_PRESS_FILTER_RADIUS;
+	uint16_t dx;
+	uint16_t dy;
 
-		points[i].x = (uint16_t)((rec[0] & 0x0FU) << 8) | rec[1];
-		points[i].y = (uint16_t)((rec[2] & 0x0FU) << 8) | rec[3];
-		points[i].event = (uint8_t)((rec[0] >> 6) & 0x03U);
+	if (radius == 0U) {
+		return false;
 	}
 
-	*num_points = frame_points;
+	dx = (x > anchor_x) ? x - anchor_x : anchor_x - x;
+	dy = (y > anchor_y) ? y - anchor_y : anchor_y - y;
 
-	return 0;
+	if (dx > radius || dy > radius) {
+		return false;
+	}
+
+	return (uint32_t)dx * dx + (uint32_t)dy * dy <= radius * radius;
+}
+
+static bool axs_touch_same_press_point(uint16_t x, uint16_t y,
+				       uint16_t anchor_x, uint16_t anchor_y)
+{
+	if (AXS_TOUCH_PRESS_FILTER_RADIUS == 0U) {
+		return x == anchor_x && y == anchor_y;
+	}
+
+	return axs_touch_in_press_filter(x, y, anchor_x, anchor_y);
+}
+
+static void axs_touch_report_slot(const struct device *dev, uint8_t slot,
+				  uint16_t x, uint16_t y, bool pressed)
+{
+	const axs_touch_config_t *cfg = DEV_CFG(dev);
+
+	if (cfg->num_points > 1U) {
+		input_report_abs(dev, INPUT_ABS_MT_SLOT, slot, false, K_FOREVER);
+	}
+
+	input_touchscreen_report_pos(dev, x, y, K_FOREVER);
+	input_report_key(dev, INPUT_BTN_TOUCH, pressed ? 1 : 0, true, K_FOREVER);
 }
 
 static void axs_touch_process(const struct device *dev)
 {
-	const struct axs_touch_config *cfg = DEV_CFG(dev);
-	struct axs_touch_data *data = DEV_DATA(dev);
-	uint8_t frame[AXS_TOUCH_FRAME_HDR + AXS_TOUCH_POINT_LEN * AXS_TOUCH_MAX_POINTS];
-	const uint16_t frame_len = AXS_TOUCH_FRAME_HDR +
-		(uint16_t)cfg->num_points * AXS_TOUCH_POINT_LEN;
-	struct axs_touch_point points[AXS_TOUCH_MAX_POINTS];
-	uint8_t num = 0U;
-	uint8_t cmd[AXS_TOUCH_ADDR_CMD] = {
+	const axs_touch_config_t *cfg = DEV_CFG(dev);
+	axs_touch_data_t *data = DEV_DATA(dev);
+	axs_touch_frame_buf_t frame;
+	const uint16_t read_len = AXS_TOUCH_FRAME_HDR_SIZE +
+		(uint16_t)cfg->num_points * AXS_TOUCH_POINT_SIZE;
+	axs_touch_point_t points[AXS_TOUCH_MAX_POINTS];
+	bool current_active[AXS_TOUCH_MAX_POINTS] = { false };
+	uint8_t num;
+	uint8_t cmd[AXS_TOUCH_CMD_SIZE] = {
 		0xB5U, 0xABU, 0xA5U, 0x5AU, 0x00U, 0x00U,
 		0x00U, 0x00U, /* len_h, len_l (filled below) */
 		0x00U, 0x00U, 0x00U,
 	};
 	int ret;
 
-	cmd[6] = (uint8_t)(frame_len >> 8);
-	cmd[7] = (uint8_t)(frame_len & 0xFFU);
+	cmd[6] = (uint8_t)(read_len >> 8);
+	cmd[7] = (uint8_t)(read_len & 0xFFU);
 
-	ret = i2c_write_dt(&cfg->i2c, cmd, sizeof(cmd));
-	if (ret != 0) {
-		goto io_error;
-	}
-
-	ret = i2c_read_dt(&cfg->i2c, frame, frame_len);
+	ret = i2c_write_read_dt(&cfg->i2c, cmd, sizeof(cmd), frame.bytes,
+				read_len);
 	if (ret != 0) {
 		goto io_error;
 	}
 
 	data->error_logged = false;
 
-	ret = axs_touch_parse(frame, frame_len, points, &num);
-	if (ret != 0) {
-		return;
-	}
-
-	bool any_contact = false;
+	num = axs_touch_parse(&frame, points, cfg->num_points);
 
 	for (uint8_t i = 0U; i < num; i++) {
 		LOG_DBG("pt%u event=%u x=%u y=%u", i, points[i].event,
 			points[i].x, points[i].y);
-		if (points[i].event == 0x01U) {
-			continue; /* lift record */
+		if (points[i].event == AXS_TOUCH_EVENT_LIFT) {
+			continue;
 		}
-		input_touchscreen_report_pos(dev, points[i].x, points[i].y,
-					     K_FOREVER);
-		any_contact = true;
-		break;
+		if (points[i].x >= cfg->common.screen_width ||
+		    points[i].y >= cfg->common.screen_height) {
+			LOG_DBG("pt%u out of range: x=%u y=%u", i,
+				points[i].x, points[i].y);
+			continue;
+		}
+		current_active[i] = true;
 	}
 
-	if (!any_contact) {
-		if (data->pressed) {
-			data->pressed = false;
-			input_report_key(dev, INPUT_BTN_TOUCH, 0, true,
-					 K_FOREVER);
-		}
-		return;
-	}
-
-	/* Report BTN_TOUCH on every contact sample so the sync event
-	 * flushes the fresh coordinates to consumers (e.g. the LVGL
-	 * pointer input, which only reads synced events), keeping
-	 * position updates flowing during a drag.
+	/* Release slots that disappeared first, then report active contacts.
+	 * This keeps the last synced state of a single-pointer consumer pressed
+	 * when one finger lifts while another one remains in the frame.
 	 */
-	data->pressed = true;
-	input_report_key(dev, INPUT_BTN_TOUCH, 1, true, K_FOREVER);
+	for (uint8_t i = 0U; i < cfg->num_points; i++) {
+		if (data->slots[i].active && !current_active[i]) {
+			axs_touch_report_slot(dev, i, data->slots[i].x,
+					      data->slots[i].y, false);
+			data->slots[i].active = false;
+			data->slots[i].filter_cnt = 0U;
+		}
+	}
+
+	for (uint8_t i = 0U; i < cfg->num_points; i++) {
+		if (!current_active[i]) {
+			data->slots[i].filter_cnt = 0U;
+			continue;
+		}
+
+		if (data->slots[i].active &&
+		    axs_touch_in_press_filter(points[i].x, points[i].y,
+					      data->slots[i].x,
+					      data->slots[i].y)) {
+			data->slots[i].filter_cnt = 0U;
+			continue;
+		}
+
+		if (data->slots[i].filter_cnt == 0U ||
+		    !axs_touch_same_press_point(points[i].x, points[i].y,
+						data->slots[i].pending_x,
+						data->slots[i].pending_y)) {
+			data->slots[i].pending_x = points[i].x;
+			data->slots[i].pending_y = points[i].y;
+			data->slots[i].filter_cnt = 1U;
+		} else if (data->slots[i].filter_cnt < AXS_TOUCH_FILTER_CNT) {
+			data->slots[i].filter_cnt++;
+		}
+
+		if (data->slots[i].filter_cnt < AXS_TOUCH_FILTER_CNT) {
+			continue;
+		}
+
+		axs_touch_report_slot(dev, i, points[i].x, points[i].y, true);
+		data->slots[i].x = points[i].x;
+		data->slots[i].y = points[i].y;
+		data->slots[i].active = true;
+		data->slots[i].filter_cnt = 0U;
+	}
 
 	return;
 
@@ -188,30 +302,30 @@ io_error:
 	 * once and stay quiet until the controller recovers.
 	 */
 	if (!data->error_logged) {
-		LOG_ERR("touch read failed (%d): write 11B + read %uB @0x%02x",
-			ret, frame_len, cfg->i2c.addr);
+		LOG_ERR("touch write_read failed (%d): %uB -> %uB @0x%02x",
+			ret, (unsigned int)sizeof(cmd), read_len, cfg->i2c.addr);
 		data->error_logged = true;
 	}
 }
 
 static void axs_touch_work_handler(struct k_work *work)
 {
-	struct axs_touch_data *data = CONTAINER_OF(work, struct axs_touch_data, work);
+	axs_touch_data_t *data = CONTAINER_OF(work, axs_touch_data_t, work);
 
 	axs_touch_process(data->dev);
 }
 
 static void axs_touch_timer_handler(struct k_timer *timer)
 {
-	struct axs_touch_data *data = CONTAINER_OF(timer, struct axs_touch_data, timer);
+	axs_touch_data_t *data = CONTAINER_OF(timer, axs_touch_data_t, timer);
 
 	k_work_submit(&data->work);
 }
 
 static int axs_touch_init(const struct device *dev)
 {
-	const struct axs_touch_config *cfg = DEV_CFG(dev);
-	struct axs_touch_data *data = DEV_DATA(dev);
+	const axs_touch_config_t *cfg = DEV_CFG(dev);
+	axs_touch_data_t *data = DEV_DATA(dev);
 
 	if (!i2c_is_ready_dt(&cfg->i2c)) {
 		LOG_ERR_DEVICE_NOT_READY(cfg->i2c.bus);
@@ -227,22 +341,22 @@ static int axs_touch_init(const struct device *dev)
 	k_timer_init(&data->timer, axs_touch_timer_handler, NULL);
 	k_timer_start(&data->timer, K_MSEC(500), K_MSEC(cfg->poll_period_ms));
 
-	LOG_INF("AXS15231B touch polling every %u ms, %u point(s) @0x%02x",
+	LOG_DBG("AXS15231B touch polling every %u ms, %u slot(s) @0x%02x",
 		cfg->poll_period_ms, cfg->num_points, cfg->i2c.addr);
 
 	return 0;
 }
 
 #define AXS_TOUCH_DEFINE(inst)						       \
-	static struct axs_touch_data axs_touch_data_##inst;		       \
-	static const struct axs_touch_config axs_touch_cfg_##inst = {	       \
+	static axs_touch_data_t axs_touch_data_##inst;			       \
+	static const axs_touch_config_t axs_touch_cfg_##inst = {		       \
 		.common = INPUT_TOUCH_DT_INST_COMMON_CONFIG_INIT(inst),	       \
 		.i2c = I2C_DT_SPEC_INST_GET(inst),			       \
 		.poll_period_ms = DT_INST_PROP(inst, poll_period_ms),	       \
 		.num_points = CLAMP(DT_INST_PROP(inst, num_points), 1,	       \
 				    (int)AXS_TOUCH_MAX_POINTS),		       \
 	};								       \
-	INPUT_TOUCH_STRUCT_CHECK(struct axs_touch_config);		       \
+	INPUT_TOUCH_STRUCT_CHECK(axs_touch_config_t);			       \
 	DEVICE_DT_INST_DEFINE(inst, axs_touch_init, NULL,		       \
 			      &axs_touch_data_##inst, &axs_touch_cfg_##inst,   \
 			      POST_KERNEL, CONFIG_INPUT_INIT_PRIORITY, NULL);

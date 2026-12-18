@@ -318,6 +318,14 @@
 				irq-gpios = <&test_gpio 0 0>;
 				reset-gpios = <&test_gpio 1 0>;
 			};
+
+			axs15231b@12 {
+				compatible = "axs,axs15231b-touch";
+				reg = <0x3b>;
+				screen-width = <320>;
+				screen-height = <480>;
+				display = <&axs15231b>;
+			};
 		};
 
 		spi@2 {
