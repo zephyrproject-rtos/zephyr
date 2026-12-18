@@ -7,10 +7,11 @@
  *
  * It answers every command with a Command Complete event: the commands that the Host reads the
  * Controller's capabilities with get the values of fake_hci, any other command gets success and
- * zeroed return parameters. Host Number Of Completed Packets gets no response. A test changes
- * the values before bt_enable() and takes the commands that it is about through
- * fake_hci_cb_set(). It takes the ISO data packets of the Host the same way. The Controller drops
- * the ISO data packets that the test does not take, and fails on any other data packet.
+ * zeroed return parameters. Host Number Of Completed Packets gets no response, and LE Periodic
+ * Advertising Create Sync gets a Command Status event. A test changes the values before
+ * bt_enable() and takes the commands that it is about through fake_hci_cb_set(). It takes the ISO
+ * data packets of the Host the same way. The Controller drops the ISO data packets that the test
+ * does not take, and fails on any other data packet.
  */
 
 #ifndef ZEPHYR_TESTS_BLUETOOTH_COMMON_FAKE_HCI_INCLUDE_FAKE_HCI_H_
