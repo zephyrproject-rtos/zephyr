@@ -8,6 +8,7 @@
 #include <zephyr/shell/shell_remote_common.h>
 #include <zephyr/ipc/ipc_service.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/printk.h>
 #include "shell_utils.h"
 #include <stdlib.h>
 LOG_MODULE_REGISTER(shremote_cli);
@@ -148,13 +149,18 @@ void shell_remote_cli_cbpprintf(const struct shell *sh, enum shell_vt100_color c
 static void cmd_get(struct shell_remote_cli *sh_remote, const struct shell_remote_msg_cmd_get *msg,
 		    size_t len)
 {
-	struct shell_remote_msg_cmd *rsp;
+	/* A timed-out host may send a new request while this reply is pending. */
+	static uint8_t reply_buf[CONFIG_SHELL_REMOTE_CLI_BUF_SIZE] __aligned(8);
+	struct shell_remote_msg_cmd *rsp = (void *)reply_buf;
 	const struct shell_static_entry *entry;
+	const char *help;
+	const char *usage = NULL;
+	size_t reply_size = sizeof(reply_buf);
 	size_t syntax_len;
-	size_t help_len;
+	size_t min_msg_len;
+	size_t help_size;
 	size_t msg_len;
 	int err;
-	void *rsp_buf;
 	char *strings;
 
 	entry = z_shell_cmd_get(msg->parent, msg->idx, &sh_remote->loc);
@@ -173,33 +179,65 @@ static void cmd_get(struct shell_remote_cli *sh_remote, const struct shell_remot
 		return;
 	}
 
-	syntax_len = strlen(entry->syntax);
-	help_len = z_shell_strlen(entry->help);
-	msg_len = offsetof(struct shell_remote_msg_cmd, data) + syntax_len + help_len + 2;
-	LOG_DBG("Command get parent:%s, syntax:%s len:%d, help_len:%d, syntax_len:%d",
-		msg->parent ? msg->parent->syntax : "NULL", entry->syntax, msg_len, help_len,
-		syntax_len);
-	rsp_buf = __builtin_alloca_with_align(msg_len, 64);
+	err = ipc_service_get_tx_buffer_size(&sh_remote->ept);
+	if (err >= 0) {
+		reply_size = MIN(reply_size, (size_t)err);
+	}
 
-	rsp = rsp_buf;
-	strings = rsp->data;
+	syntax_len = strlen(entry->syntax);
+	min_msg_len = offsetof(struct shell_remote_msg_cmd, data) + syntax_len + 2U;
+	if (min_msg_len > reply_size) {
+		cmd_result(&sh_remote->ept, -ENOEXEC);
+		return;
+	}
+
+	help = entry->help;
+	if (shell_help_is_structured(help)) {
+		const struct shell_cmd_help *structured = (const struct shell_cmd_help *)help;
+
+		help = structured->description;
+		usage = structured->usage;
+	}
+
 	rsp->id = SHELL_REMOTE_MSG_CMD;
 	rsp->subcmd = entry->subcmd;
 	rsp->entry = entry;
 	rsp->handler = entry->handler;
 	rsp->args.mandatory = entry->args.mandatory;
 	rsp->args.optional = entry->args.optional;
+
+	strings = rsp->data;
 	memcpy(strings, entry->syntax, syntax_len);
 	strings += syntax_len;
-	*strings = '\0';
-	strings++;
-	memcpy(strings, entry->help, help_len);
-	strings += help_len;
-	*strings = '\0';
+	*strings++ = '\0';
 
-	err = ipc_service_send(&sh_remote->ept, rsp_buf, msg_len);
+	help_size = reply_size - min_msg_len + 1U;
+	if (usage != NULL) {
+		err = snprintk(strings, help_size, "%s%sUsage: %s %s", help != NULL ? help : "",
+			       help != NULL && help[0] != '\0' ? "\n" : "", entry->syntax, usage);
+	} else {
+		err = snprintk(strings, help_size, "%s", help != NULL ? help : "");
+	}
 	if (err < 0) {
-		LOG_ERR("Failed to send command");
+		cmd_result(&sh_remote->ept, -ENOEXEC);
+		return;
+	}
+
+	msg_len = min_msg_len + MIN((size_t)err, help_size - 1U);
+	LOG_DBG("Command get syntax:%s len:%zu", entry->syntax, msg_len);
+
+	err = ipc_service_send(&sh_remote->ept, rsp, msg_len);
+	if (err < 0) {
+		LOG_ERR("Failed to send command: %d", err);
+		/* Buffer exhaustion is transient; let the host retry. */
+		if (err != -ENOMEM) {
+			cmd_result(&sh_remote->ept, -ENOEXEC);
+		}
+		return;
+	}
+
+	if (err > 0 && (size_t)err != msg_len) {
+		LOG_ERR("Failed to send complete command: %d/%zu", err, msg_len);
 	}
 }
 
