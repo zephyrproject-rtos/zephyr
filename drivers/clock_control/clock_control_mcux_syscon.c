@@ -1360,11 +1360,16 @@ __weak int flexspi_clock_set_freq(uint32_t clock_name, uint32_t freq)
 #define MCXN_SAI_44K1_FAMILY_CLOCK_RATE_HZ 11289600U
 #define MCXN_SAI_48K_FAMILY_CLOCK_RATE_HZ  12288000U
 
-#define MCXN_SAI_AUDIO_PLL_44K1_FAMILY_FREQ_HZ 22579200U
-#define MCXN_SAI_AUDIO_PLL_48K_FAMILY_FREQ_HZ  24576000U
+#if DT_CLOCKS_HAS_NAME(DT_NODELABEL(syscon), sai_pll1)
+#define MCXN_SAI_PLL1_ROOT DT_CLOCKS_CTLR_BY_NAME(DT_NODELABEL(syscon), sai_pll1)
 
-#define MCXN_SAI_AUDIO_PLL_44K1_FAMILY_PLL_SS_MDIV 2651712809U
-#define MCXN_SAI_AUDIO_PLL_48K_FAMILY_PLL_SS_MDIV  2886218023U
+BUILD_ASSERT(DT_SAME_NODE(MCXN_SAI_PLL1_ROOT, DT_NODELABEL(firc48m)) &&
+		     DT_NODE_HAS_STATUS_OKAY(MCXN_SAI_PLL1_ROOT) &&
+		     DT_PROP_OR(MCXN_SAI_PLL1_ROOT, clock_frequency, 0) == MHZ(48),
+	     "MCX-N SAI PLL1 ratios require the 48 MHz FIRC clock");
+#else
+#error "MCX-N SYSCON must declare the sai-pll1 input clock"
+#endif
 
 static int mcux_lpc_syscon_set_mcxn_sai_rate(uint32_t clock_name, uint32_t clock_rate)
 {
@@ -1373,12 +1378,11 @@ static int mcux_lpc_syscon_set_mcxn_sai_rate(uint32_t clock_name, uint32_t clock
 	pll_error_t pll_err;
 	uint32_t sai_id;
 
-	pll_setup_t pll_setup = {.pllctrl = SCG_SPLLCTRL_SOURCE(1U) | SCG_SPLLCTRL_LIMUPOFF(1U) |
-					    SCG_SPLLCTRL_SELR(4U) | SCG_SPLLCTRL_SELI(4U) |
-					    SCG_SPLLCTRL_SELP(3U),
-				 .pllndiv = SCG_SPLLNDIV_NDIV(12U),
-				 .pllpdiv = SCG_SPLLPDIV_PDIV(7U),
-				 .pllsscg[1] = SCG_SPLLSSCG1_SEL_SS_MDIV(1U)};
+	pll_setup_t pll_setup = {
+		/* SOURCE(1) selects the dedicated CLK48M output of FIRC. */
+		.pllctrl = SCG_SPLLCTRL_SOURCE(1U) | SCG_SPLLCTRL_SELP(31U),
+		.pllRate = clock_rate,
+	};
 
 	switch (clock_name) {
 	case MCUX_SAI0_CLK:
@@ -1397,12 +1401,18 @@ static int mcux_lpc_syscon_set_mcxn_sai_rate(uint32_t clock_name, uint32_t clock
 
 	switch (clock_rate) {
 	case MCXN_SAI_44K1_FAMILY_CLOCK_RATE_HZ:
-		pll_setup.pllsscg[0] = MCXN_SAI_AUDIO_PLL_44K1_FAMILY_PLL_SS_MDIV;
-		pll_setup.pllRate = MCXN_SAI_AUDIO_PLL_44K1_FAMILY_FREQ_HZ;
+		/* 48 MHz / 125 * 882 / (2 * 15) = 11.2896 MHz. */
+		pll_setup.pllctrl |= SCG_SPLLCTRL_SELI(9U);
+		pll_setup.pllndiv = SCG_SPLLNDIV_NDIV(125U);
+		pll_setup.pllmdiv = SCG_SPLLMDIV_MDIV(882U);
+		pll_setup.pllpdiv = SCG_SPLLPDIV_PDIV(15U);
 		break;
 	case MCXN_SAI_48K_FAMILY_CLOCK_RATE_HZ:
-		pll_setup.pllsscg[0] = MCXN_SAI_AUDIO_PLL_48K_FAMILY_PLL_SS_MDIV;
-		pll_setup.pllRate = MCXN_SAI_AUDIO_PLL_48K_FAMILY_FREQ_HZ;
+		/* 48 MHz / 25 * 256 / (2 * 20) = 12.288 MHz. */
+		pll_setup.pllctrl |= SCG_SPLLCTRL_SELI(31U);
+		pll_setup.pllndiv = SCG_SPLLNDIV_NDIV(25U);
+		pll_setup.pllmdiv = SCG_SPLLMDIV_MDIV(256U);
+		pll_setup.pllpdiv = SCG_SPLLPDIV_PDIV(20U);
 		break;
 	default:
 		return -ENOTSUP;
@@ -1413,7 +1423,7 @@ static int mcux_lpc_syscon_set_mcxn_sai_rate(uint32_t clock_name, uint32_t clock
 		return -EIO;
 	}
 
-	CLOCK_SetClkDiv(kCLOCK_DivPLL1Clk0, 2U);
+	CLOCK_SetClkDiv(kCLOCK_DivPLL1Clk0, 1U);
 	CLOCK_SetClkDiv(sai_div_name, 1U);
 	CLOCK_AttachClk(attach_id);
 	CLOCK_SetupSaiMclk(sai_id, clock_rate);
