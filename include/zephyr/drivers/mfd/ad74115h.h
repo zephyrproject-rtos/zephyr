@@ -65,6 +65,17 @@ extern "C" {
 /** DAC code (DAC_CODE) */
 #define AD74115H_DAC_CODE_MASK GENMASK(13, 0)
 
+/** Configuration register of pin @p n, 0 to 3 for GPIO_A to GPIO_D */
+#define AD74115H_REG_GPIO_CONFIG(n)      (0x35U + (n))
+/** Input level of the pin (GPI_DATA) */
+#define AD74115H_GPIO_CONFIG_GPI_DATA    BIT(5)
+/** Output level of the pin (GPO_DATA) */
+#define AD74115H_GPIO_CONFIG_GPO_DATA    BIT(4)
+/** Weak pull-down of the pin (GP_WK_PD_EN) */
+#define AD74115H_GPIO_CONFIG_PULL_DOWN   BIT(3)
+/** Mode of the pin (GPIO_SELECT) */
+#define AD74115H_GPIO_CONFIG_SELECT_MASK GENMASK(2, 0)
+
 /** ADC conversion control register */
 #define AD74115H_REG_ADC_CONV_CTRL 0x3BU
 /** Conversion sequence: standby, single or continuous conversion (CONV_SEQ) */

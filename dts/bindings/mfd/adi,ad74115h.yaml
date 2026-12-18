@@ -6,8 +6,8 @@ description: |
 
   The device has a 16-bit ADC and a 14-bit DAC behind one SPI interface. The
   adi,ch-func property selects what the channel does; child nodes expose the
-  functions, e.g. "adi,ad74115h-adc", "adi,ad74115h-dac" and
-  "adi,ad74115h-din".
+  functions, e.g. "adi,ad74115h-adc", "adi,ad74115h-dac",
+  "adi,ad74115h-din" and "adi,ad74115h-gpio".
 
   The device samples on the falling SCLK edge; select the matching SPI mode
   with the spi-cpol and spi-cpha properties.

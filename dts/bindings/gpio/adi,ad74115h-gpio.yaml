@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Analog Devices AD74115H GPIO_A to GPIO_D pins
+
+  Child node of an "adi,ad74115h" node. GPIO pins 0 to 3 are GPIO_A to
+  GPIO_D, usable as inputs or outputs with any channel function. The pins
+  have an optional weak pull-down and no pull-up.
+
+compatible: "adi,ad74115h-gpio"
+
+include: gpio-controller.yaml
+
+properties:
+  ngpios:
+    required: true
+    const: 4
+
+gpio-cells:
+  - pin
+  - flags

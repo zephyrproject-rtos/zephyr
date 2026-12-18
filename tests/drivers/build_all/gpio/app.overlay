@@ -786,7 +786,14 @@
 				spi-max-frequency = <0>;
 				adi,ch-func = <8>;
 
-				test_spi_ad74115h_din: gpio-controller {
+				test_spi_ad74115h_gpio: gpio-controller {
+					compatible = "adi,ad74115h-gpio";
+					gpio-controller;
+					#gpio-cells = <2>;
+					ngpios = <4>;
+				};
+
+				test_spi_ad74115h_din: digital-input {
 					compatible = "adi,ad74115h-din";
 					gpio-controller;
 					#gpio-cells = <2>;
