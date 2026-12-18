@@ -63,6 +63,13 @@
 #define TOOLCHAIN_WARNING_UNALIGNED_ACCESS              "-Wunaligned-access"
 #define TOOLCHAIN_WARNING_ARM_INTERRUPT_VFP_CLOBBER     "-Warm-interrupt-vfp-clobber"
 #define TOOLCHAIN_WARNING_DEPRECATED_DECLARATIONS       "-Wdeprecated-declarations"
+
+#ifdef __has_warning
+#if __has_warning("-Wvla-cxx-extension")
+#undef TOOLCHAIN_WARNING_VLA_CXX_EXTENSION
+#define TOOLCHAIN_WARNING_VLA_CXX_EXTENSION             "-Wvla-cxx-extension"
+#endif
+#endif
 /** @endcond */
 
 #define TOOLCHAIN_DISABLE_CLANG_WARNING(warning) _TOOLCHAIN_DISABLE_WARNING(clang, warning)

@@ -270,8 +270,10 @@ enum z_log_msg_mode {
 
 #ifdef CONFIG_LOG_USE_VLA
 #define Z_LOG_MSG_ON_STACK_ALLOC(ptr, len) \
+	TOOLCHAIN_DISABLE_WARNING(TOOLCHAIN_WARNING_VLA_CXX_EXTENSION) \
 	long long _ll_buf[DIV_ROUND_UP(len, sizeof(long long))]; \
 	long double _ld_buf[DIV_ROUND_UP(len, sizeof(long double))]; \
+	TOOLCHAIN_ENABLE_WARNING(TOOLCHAIN_WARNING_VLA_CXX_EXTENSION) \
 	(ptr) = (sizeof(long double) == Z_LOG_MSG_ALIGNMENT) ? \
 			(struct log_msg *)_ld_buf : (struct log_msg *)_ll_buf; \
 	if (IS_ENABLED(CONFIG_LOG_TEST_CLEAR_MESSAGE_SPACE)) { \
