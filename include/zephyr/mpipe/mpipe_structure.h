@@ -32,7 +32,7 @@
  *
  * A video capability such as
  *
- *     video, format=VIDEO_PIX_FMT_RGB565, width=[16, 1280, 2], height=[16, 720, 2]
+ *     video, format=PIX_FMT_RGB565, width=[16, 1280, 2], height=[16, 720, 2]
  *
  * is built directly in caller storage:
  *
@@ -40,7 +40,7 @@
  * struct mpipe_structure s;
  *
  * mpipe_structure_init_fields(&s, MPIPE_MEDIA_VIDEO,
- *     MPIPE_CAPS_PIXEL_FORMAT, MPIPE_TYPE_UINT, VIDEO_PIX_FMT_RGB565,
+ *     MPIPE_CAPS_PIXEL_FORMAT, MPIPE_TYPE_UINT, PIX_FMT_RGB565,
  *     MPIPE_CAPS_IMAGE_WIDTH, MPIPE_TYPE_UINT_RANGE, 16, 1280, 2,
  *     MPIPE_CAPS_IMAGE_HEIGHT, MPIPE_TYPE_UINT_RANGE, 16, 720, 2,
  *     MPIPE_CAPS_END);
@@ -99,7 +99,7 @@ enum mpipe_media_type {
  * entries below do.
  */
 enum mpipe_caps_field {
-	/** Pixel format, as a VIDEO_PIX_FMT_* fourcc, MPIPE_TYPE_UINT */
+	/** Pixel format, as a PIX_FMT_* fourcc, MPIPE_TYPE_UINT */
 	MPIPE_CAPS_PIXEL_FORMAT = 0,
 	/** Image width in pixels, MPIPE_TYPE_UINT */
 	MPIPE_CAPS_IMAGE_WIDTH,
@@ -195,7 +195,7 @@ struct mpipe_structure {
  * fails the build.
  *
  * @code{.c}
- * #define JPEG_SRC_FIELDS(X) X(MPIPE_CAPS_PIXEL_FORMAT, MPIPE_VALUE_UINT(VIDEO_PIX_FMT_JPEG))
+ * #define JPEG_SRC_FIELDS(X) X(MPIPE_CAPS_PIXEL_FORMAT, MPIPE_VALUE_UINT(PIX_FMT_JPEG))
  * MPIPE_STRUCTURE_DEFINE(jpeg_src, MPIPE_MEDIA_VIDEO, JPEG_SRC_FIELDS);
  * @endcode
  *
