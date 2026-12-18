@@ -1,0 +1,28 @@
+/* SPDX-FileCopyrightText: Copyright 2026 NXP */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>
+#include <zephyr/dt-bindings/regulator/nxp_pmu_powercon.h>
+
+&memory {
+	/* WAKE eDMA can access this SRAM while the other banks are in retention. */
+	wake_sram: memory@26000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x26000000 DT_SIZE_K(8)>;
+		zephyr,memory-region = "WAKE_SRAM";
+		zephyr,memory-attr = <DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE)>;
+	};
+};
+
+&wake_edma3 {
+	status = "okay";
+};
+
+/* Keep FRO192M available to the DCDC during Deep Sleep. */
+&ldovdda {
+	lp-keep-hp {
+		regulator-mode = <NXP_PMU_POWERCON_LDO_MODE_HP>;
+		zephyr,power-state = <&deep_sleep>;
+		nxp,output-state = "on";
+	};
+};
