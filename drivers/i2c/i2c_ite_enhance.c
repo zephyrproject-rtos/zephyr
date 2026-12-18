@@ -38,6 +38,9 @@ LOG_MODULE_REGISTER(i2c_ite_enhance, CONFIG_I2C_LOG_LEVEL);
 #define I2C_LINE_SDA_HIGH BIT(1)
 #define I2C_LINE_IDLE (I2C_LINE_SCL_HIGH | I2C_LINE_SDA_HIGH)
 
+/* Minimum interval between non-NACK error logs per call site */
+#define I2C_ERR_LOG_INTERVAL_MS 1000
+
 /* The SoC keeps the SMBus clock at 24 MHz across PLL frequency changes. */
 #define I2C_ENHANCE_SMB_CLK               MHZ(24)
 #define I2C_ENHANCE_PSR_MAX               0xfdU
@@ -794,8 +797,9 @@ static int i2c_enhance_pio_transfer(const struct device *dev,
 			data->err = ETIMEDOUT;
 			/* reset i2c port */
 			i2c_reset(dev);
-			LOG_ERR("I2C ch%d:0x%X reset cause %d",
-				config->port, data->addr_16bit, I2C_RC_TIMEOUT);
+			LOG_ERR_RATELIMIT_RATE(I2C_ERR_LOG_INTERVAL_MS,
+					       "I2C ch%d:0x%X reset cause %d", config->port,
+					       data->addr_16bit, I2C_RC_TIMEOUT);
 			/* If this message is sent fail, drop the transaction. */
 			break;
 		}
@@ -1000,8 +1004,8 @@ static int i2c_enhance_cq_transfer(const struct device *dev,
 		data->err = ETIMEDOUT;
 		/* Reset i2c port. */
 		i2c_reset(dev);
-		LOG_ERR("I2C ch%d:0x%X reset cause %d",
-			config->port, data->addr_16bit, I2C_RC_TIMEOUT);
+		LOG_ERR_RATELIMIT_RATE(I2C_ERR_LOG_INTERVAL_MS, "I2C ch%d:0x%X reset cause %d",
+				       config->port, data->addr_16bit, I2C_RC_TIMEOUT);
 	}
 
 	/* Permit to enter idle mode. */
@@ -1588,7 +1592,8 @@ static int i2c_enhance_recover_bus(const struct device *dev)
 
 	ret = i2c_bitbang_recover_bus(&data->bitbang);
 	if (ret != 0) {
-		LOG_ERR("%s: Failed to recover bus (err %d)", dev->name, ret);
+		LOG_ERR_RATELIMIT_RATE(I2C_ERR_LOG_INTERVAL_MS,
+				       "%s: Failed to recover bus (err %d)", dev->name, ret);
 	}
 
 	/* Set GPIO back to I2C alternate function */
@@ -1600,8 +1605,8 @@ static int i2c_enhance_recover_bus(const struct device *dev)
 
 	/* reset i2c port */
 	i2c_reset(dev);
-	LOG_ERR("I2C ch%d reset cause %d", config->port,
-		I2C_RC_NO_IDLE_FOR_START);
+	LOG_ERR_RATELIMIT_RATE(I2C_ERR_LOG_INTERVAL_MS, "I2C ch%d reset cause %d", config->port,
+			       I2C_RC_NO_IDLE_FOR_START);
 
 	return i2c_bus_not_available(dev);
 }
