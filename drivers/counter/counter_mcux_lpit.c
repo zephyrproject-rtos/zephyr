@@ -9,11 +9,17 @@
 #include <zephyr/drivers/counter.h>
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/irq.h>
+#include <zephyr/pm/device.h>
 #include <zephyr/spinlock.h>
 #include <fsl_lpit.h>
 #include <zephyr/logging/log.h>
 
 LOG_MODULE_REGISTER(counter_lpit, CONFIG_COUNTER_LOG_LEVEL);
+
+#define LPIT_RUNTIME_AUTO(node)                                                                    \
+	(IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME) &&                                                   \
+	 (IS_ENABLED(CONFIG_PM_DEVICE_RUNTIME_DEFAULT_ENABLE) ||                                   \
+	  DT_PROP_OR(node, zephyr_pm_device_runtime_auto, 0)))
 
 /* Device holds a pointer to pointer to data */
 #define LPIT_CHANNEL_DATA(dev) (*(struct mcux_lpit_channel_data *const *const)dev->data)
@@ -35,6 +41,9 @@ struct mcux_lpit_channel_data {
 struct mcux_lpit_data {
 	struct k_spinlock lock;
 	uint32_t running;
+	uint32_t suspended_channels;
+	bool configured;
+	bool active;
 };
 
 struct mcux_lpit_config {
@@ -51,6 +60,11 @@ struct mcux_lpit_config {
 	/* Point to array of channel devices for this LPIT instance */
 	const struct device *const *channels;
 };
+
+static bool mcux_lpit_channel_is_active(const struct mcux_lpit_data *data, uint32_t mask)
+{
+	return data->active && (data->suspended_channels & mask) == 0U;
+}
 
 static uint32_t mcux_lpit_get_top_value(const struct device *dev)
 {
@@ -80,9 +94,19 @@ static int mcux_lpit_start(const struct device *dev)
 	const struct mcux_lpit_config *config = dev->config;
 	struct mcux_lpit_data *data = config->parent->data;
 	uint8_t channel_id = LPIT_CHANNEL_ID(dev);
+	uint32_t mask = BIT(channel_id);
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
-	data->running |= BIT(channel_id);
+	if (!mcux_lpit_channel_is_active(data, mask)) {
+		k_spin_unlock(&data->lock, key);
+		return -EACCES;
+	}
+
+	if (data->running == 0U) {
+		pm_device_busy_set(config->parent);
+	}
+	data->running |= mask;
+	pm_device_busy_set(dev);
 	LOG_DBG("period is %u", LPIT_CHANNEL_DATA(dev)->top);
 	mcux_lpit_start_timer(config->base, channel_id);
 	k_spin_unlock(&data->lock, key);
@@ -94,10 +118,22 @@ static int mcux_lpit_stop(const struct device *dev)
 	const struct mcux_lpit_config *config = dev->config;
 	struct mcux_lpit_data *data = config->parent->data;
 	uint8_t channel_id = LPIT_CHANNEL_ID(dev);
+	uint32_t mask = BIT(channel_id);
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
+	if (!mcux_lpit_channel_is_active(data, mask)) {
+		k_spin_unlock(&data->lock, key);
+		return -EACCES;
+	}
+
 	mcux_lpit_stop_timer(config->base, channel_id);
-	data->running &= ~BIT(channel_id);
+	if ((data->running & mask) != 0U) {
+		data->running &= ~mask;
+		pm_device_busy_clear(dev);
+		if (data->running == 0U) {
+			pm_device_busy_clear(config->parent);
+		}
+	}
 	k_spin_unlock(&data->lock, key);
 	return 0;
 }
@@ -105,10 +141,18 @@ static int mcux_lpit_stop(const struct device *dev)
 static int mcux_lpit_get_value(const struct device *dev, uint32_t *ticks)
 {
 	const struct mcux_lpit_config *config = dev->config;
+	struct mcux_lpit_data *data = config->parent->data;
 	uint8_t channel_id = LPIT_CHANNEL_ID(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+
+	if (!mcux_lpit_channel_is_active(data, BIT(channel_id))) {
+		k_spin_unlock(&data->lock, key);
+		return -EACCES;
+	}
 
 	*ticks = LPIT_GetCurrentTimerCount(config->base, channel_id);
 
+	k_spin_unlock(&data->lock, key);
 	return 0;
 }
 
@@ -128,6 +172,11 @@ static int mcux_lpit_set_top_value(const struct device *dev, const struct counte
 	}
 
 	key = k_spin_lock(&parent_data->lock);
+	if (!mcux_lpit_channel_is_active(parent_data, mask)) {
+		k_spin_unlock(&parent_data->lock, key);
+		return -EACCES;
+	}
+
 	data->top_callback = cfg->callback;
 	data->top_user_data = cfg->user_data;
 
@@ -138,6 +187,8 @@ static int mcux_lpit_set_top_value(const struct device *dev, const struct counte
 	}
 
 	data->top = cfg->ticks;
+
+	/* Temporarily restart the timer without dropping its PM protection. */
 	if (running) {
 		mcux_lpit_stop_timer(config->base, channel_id);
 	}
@@ -153,9 +204,17 @@ static int mcux_lpit_set_top_value(const struct device *dev, const struct counte
 static uint32_t mcux_lpit_get_pending_int(const struct device *dev)
 {
 	const struct mcux_lpit_config *config = dev->config;
+	struct mcux_lpit_data *data = config->parent->data;
 	uint8_t channel_id = LPIT_CHANNEL_ID(dev);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	uint32_t pending = 0U;
 
-	return (LPIT_GetStatusFlags(config->base) >> channel_id) & 0x1U;
+	if (mcux_lpit_channel_is_active(data, BIT(channel_id))) {
+		pending = (LPIT_GetStatusFlags(config->base) >> channel_id) & 0x1U;
+	}
+
+	k_spin_unlock(&data->lock, key);
+	return pending;
 }
 
 static uint32_t mcux_lpit_get_frequency(const struct device *dev)
@@ -180,13 +239,15 @@ static void mcux_lpit_isr(const struct device *dev)
 	LOG_DBG("lpit counter isr");
 
 	K_SPINLOCK(&parent_data->lock) {
-		flags = LPIT_GetStatusFlags(config->base);
+		if (parent_data->active) {
+			flags = LPIT_GetStatusFlags(config->base);
+		}
 	}
 
 	for (int channel_index = 0; channel_index < config->num_channels; channel_index++) {
+		const struct device *channel = config->channels[channel_index];
 		uint32_t mask = BIT(channel_index);
-		const struct mcux_lpit_channel_data *data;
-		counter_top_callback_t callback;
+		counter_top_callback_t callback = NULL;
 		void *user_data;
 		k_spinlock_key_t key;
 
@@ -195,23 +256,39 @@ static void mcux_lpit_isr(const struct device *dev)
 		}
 
 		key = k_spin_lock(&parent_data->lock);
-		LPIT_ClearStatusFlags(config->base, mask);
-		data = LPIT_CHANNEL_DATA(config->channels[channel_index]);
-		callback = data->top_callback;
-		user_data = data->top_user_data;
-		k_spin_unlock(&parent_data->lock, key);
+		/* A previous callback may have suspended and resumed the module. */
+		if (parent_data->active && (LPIT_GetStatusFlags(config->base) & mask) != 0U) {
+			LPIT_ClearStatusFlags(config->base, mask);
+			if (channel != NULL && mcux_lpit_channel_is_active(parent_data, mask)) {
+				const struct mcux_lpit_channel_data *data =
+					LPIT_CHANNEL_DATA(channel);
 
+				callback = data->top_callback;
+				user_data = data->top_user_data;
+			}
+		}
+		k_spin_unlock(&parent_data->lock, key);
 		if (callback != NULL) {
 			callback(dev, user_data);
 		}
 	}
 }
 
-static int mcux_lpit_init(const struct device *dev)
+static void mcux_lpit_restore_channels(const struct mcux_lpit_config *config)
+{
+	for (int channel_index = 0U; channel_index < config->num_channels; channel_index++) {
+		const struct mcux_lpit_channel_data *channel = config->data[channel_index];
+		uint32_t top = channel != NULL ? channel->top : config->info.max_top_value;
+
+		LPIT_SetTimerPeriod(config->base, channel_index, top);
+	}
+}
+
+static int mcux_lpit_turn_on(const struct device *dev)
 {
 	const struct mcux_lpit_config *config = dev->config;
+	struct mcux_lpit_data *data = dev->data;
 	lpit_config_t lpit_config;
-	uint32_t clock_rate;
 	int ret;
 
 	if (!device_is_ready(config->clock_dev)) {
@@ -242,16 +319,154 @@ static int mcux_lpit_init(const struct device *dev)
 	lpit_config.enableRunInDoze = config->lpit_config.enableRunInDoze;
 
 	LPIT_Init(config->base, &lpit_config);
-
-	clock_rate = mcux_lpit_get_frequency(dev);
+	mcux_lpit_restore_channels(config);
 
 	config->irq_config_func(dev);
 
-	for (int channel_index = 0U; channel_index < config->num_channels; channel_index++) {
-		LPIT_SetTimerPeriod(config->base, channel_index, config->info.max_top_value);
+	/* TURN_ON leaves the device suspended until RESUME enables the module clock. */
+	config->base->MCR &= ~LPIT_MCR_M_CEN_MASK;
+	ret = clock_control_off(config->clock_dev, config->clock_subsys);
+	if (ret != 0) {
+		LOG_ERR("Failed to disable clock: %d", ret);
+		return ret;
 	}
 
+	K_SPINLOCK(&data->lock) {
+		data->configured = true;
+	}
 	return 0;
+}
+
+static int mcux_lpit_suspend(const struct device *dev)
+{
+	const struct mcux_lpit_config *config = dev->config;
+	struct mcux_lpit_data *data = dev->data;
+	uint32_t mask = BIT_MASK(config->num_channels);
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	int ret;
+
+	if (data->running != 0U) {
+		k_spin_unlock(&data->lock, key);
+		return -EBUSY;
+	}
+
+	LPIT_DisableInterrupts(config->base, mask);
+	LPIT_ClearStatusFlags(config->base, mask);
+	config->base->MCR &= ~LPIT_MCR_M_CEN_MASK;
+	ret = clock_control_off(config->clock_dev, config->clock_subsys);
+	if (ret != 0) {
+		config->base->MCR |= LPIT_MCR_M_CEN_MASK;
+		k_spin_unlock(&data->lock, key);
+		LOG_ERR("Failed to disable clock: %d", ret);
+		return ret;
+	}
+
+	data->active = false;
+	k_spin_unlock(&data->lock, key);
+	return 0;
+}
+
+static int mcux_lpit_resume(const struct device *dev)
+{
+	const struct mcux_lpit_config *config = dev->config;
+	struct mcux_lpit_data *data = dev->data;
+	k_spinlock_key_t key;
+	int ret;
+
+	/* System PM can call RESUME even after a failed TURN_ON. */
+	key = k_spin_lock(&data->lock);
+	if (!data->configured) {
+		k_spin_unlock(&data->lock, key);
+		return -EIO;
+	}
+	k_spin_unlock(&data->lock, key);
+
+	ret = clock_control_on(config->clock_dev, config->clock_subsys);
+	if (ret != 0) {
+		LOG_ERR("Failed to enable clock: %d", ret);
+		return ret;
+	}
+
+	key = k_spin_lock(&data->lock);
+	/* Gating a peripheral clock can also reset the LPIT register context. */
+	config->base->MCR = LPIT_MCR_DBG_EN(config->lpit_config.enableRunInDebug ? 1U : 0U) |
+			    LPIT_MCR_DOZE_EN(config->lpit_config.enableRunInDoze ? 1U : 0U) |
+			    LPIT_MCR_M_CEN_MASK;
+	mcux_lpit_restore_channels(config);
+	data->active = true;
+	k_spin_unlock(&data->lock, key);
+	return 0;
+}
+
+static int mcux_lpit_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	struct mcux_lpit_data *data = dev->data;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_TURN_ON:
+		return mcux_lpit_turn_on(dev);
+	case PM_DEVICE_ACTION_SUSPEND:
+		return mcux_lpit_suspend(dev);
+	case PM_DEVICE_ACTION_RESUME:
+		return mcux_lpit_resume(dev);
+	case PM_DEVICE_ACTION_TURN_OFF:
+		/* The module is already suspended; invalidate its hardware context. */
+		K_SPINLOCK(&data->lock) {
+			data->configured = false;
+		}
+		return 0;
+	default:
+		return -ENOTSUP;
+	}
+}
+
+static int mcux_lpit_init(const struct device *dev)
+{
+	return pm_device_driver_init(dev, mcux_lpit_pm_action);
+}
+
+static int mcux_lpit_channel_pm_action(const struct device *dev, enum pm_device_action action)
+{
+	const struct mcux_lpit_config *config = dev->config;
+	struct mcux_lpit_data *data = config->parent->data;
+	uint32_t mask = BIT(LPIT_CHANNEL_ID(dev));
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	int ret = 0;
+
+	switch (action) {
+	case PM_DEVICE_ACTION_SUSPEND:
+		if ((data->running & mask) != 0U) {
+			ret = -EBUSY;
+		} else {
+			data->suspended_channels |= mask;
+		}
+		break;
+	case PM_DEVICE_ACTION_RESUME:
+		data->suspended_channels &= ~mask;
+		break;
+	case PM_DEVICE_ACTION_TURN_ON:
+	case PM_DEVICE_ACTION_TURN_OFF:
+		/* The module owns all hardware state. */
+		break;
+	default:
+		ret = -ENOTSUP;
+		break;
+	}
+
+	k_spin_unlock(&data->lock, key);
+	return ret;
+}
+
+static int mcux_lpit_channel_init(const struct device *dev)
+{
+	const struct mcux_lpit_config *config = dev->config;
+
+	if (!device_is_ready(config->parent)) {
+		LOG_ERR("LPIT module not ready");
+		return -ENODEV;
+	}
+
+	return pm_device_driver_init(dev, mcux_lpit_channel_pm_action);
 }
 
 static DEVICE_API(counter, mcux_lpit_driver_api) = {
@@ -266,7 +481,12 @@ static DEVICE_API(counter, mcux_lpit_driver_api) = {
 
 /* Creates a device for a channel (needed for counter API) */
 #define MCUX_LPIT_CHANNEL_DEV_INIT(node, lpit_inst)                                                \
-	DEVICE_DT_DEFINE(node, NULL, NULL,                                                         \
+	BUILD_ASSERT(!LPIT_RUNTIME_AUTO(DT_PARENT(node)) ||                                        \
+			     (LPIT_RUNTIME_AUTO(node) &&                                           \
+			      DT_SAME_NODE(DT_PHANDLE(node, power_domains), DT_PARENT(node))),     \
+		     "Runtime-managed LPIT modules need runtime PM and a domain on each channel"); \
+	PM_DEVICE_DT_DEFINE(node, mcux_lpit_channel_pm_action);                                    \
+	DEVICE_DT_DEFINE(node, mcux_lpit_channel_init, PM_DEVICE_DT_GET(node),                     \
 			 (void *)&mcux_lpit_##lpit_inst##_channel_datas[DT_REG_ADDR(node)],        \
 			 &mcux_lpit_##lpit_inst##_config, POST_KERNEL,                             \
 			 CONFIG_COUNTER_INIT_PRIORITY, &mcux_lpit_driver_api);
@@ -317,7 +537,11 @@ static DEVICE_API(counter, mcux_lpit_driver_api) = {
 
 #define COUNTER_MCUX_LPIT_DEVICE_INIT(n)                                                           \
                                                                                                    \
+	BUILD_ASSERT(!LPIT_RUNTIME_AUTO(DT_DRV_INST(n)) ||                                         \
+			     IS_ENABLED(CONFIG_PM_DEVICE_POWER_DOMAIN),                            \
+		     "Runtime-managed LPIT modules require CONFIG_PM_DEVICE_POWER_DOMAIN");        \
 	static struct mcux_lpit_data mcux_lpit_##n##_data;                                         \
+	PM_DEVICE_DT_INST_DEFINE(n, mcux_lpit_pm_action);                                          \
                                                                                                    \
 	/* Setup the IRQ either for parent irq or per channel irq */                               \
 	MCUX_LPIT_SETUP_IRQ_CONFIG(n)                                                              \
@@ -369,8 +593,8 @@ static DEVICE_API(counter, mcux_lpit_driver_api) = {
 	};                                                                                         \
                                                                                                    \
 	/* Init parent device in order to handle ISR and init. */                                  \
-	DEVICE_DT_INST_DEFINE(n, &mcux_lpit_init, NULL, &mcux_lpit_##n##_data,                     \
-			      &mcux_lpit_##n##_config,                                            \
+	DEVICE_DT_INST_DEFINE(n, &mcux_lpit_init, PM_DEVICE_DT_INST_GET(n),                        \
+			      &mcux_lpit_##n##_data, &mcux_lpit_##n##_config,                      \
 			      POST_KERNEL, CONFIG_COUNTER_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(COUNTER_MCUX_LPIT_DEVICE_INIT)
