@@ -827,8 +827,21 @@ void *xtensa_excint1_c(void *esf)
 				 * xtensa_arch_kernel_oops(reason, ssf)
 				 * where ssf is the stack frame causing
 				 * the kernel oops.
+				 *
+				 * This path is reachable from user mode
+				 * (xtensa_arch_kernel_oops() lives in the
+				 * shared .text mapping), so only trust the
+				 * caller-supplied frame pointer when the oops
+				 * originated in the kernel. Otherwise a user
+				 * thread could point it at arbitrary memory
+				 * that the fatal/coredump path then
+				 * dereferences. Fall back to the interrupted
+				 * frame for a user-origin oops.
 				 */
-				print_stack = (void *)bsa->a3;
+				if (!IS_ENABLED(CONFIG_USERSPACE) ||
+				    ((bsa->ps & PS_RING_MASK) == 0U)) {
+					print_stack = (void *)bsa->a3;
+				}
 			}
 
 			bsa->exccause = cause;
