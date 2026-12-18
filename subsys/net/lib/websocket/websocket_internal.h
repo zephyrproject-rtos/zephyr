@@ -125,6 +125,11 @@ __net_socket struct websocket_context {
 
 	/** Did we receive all from peer during HTTP handshake */
 	uint8_t all_received : 1;
+
+	/** A complete CLOSE frame with the FIN bit set was sent. The
+	 * disconnect does not send another one.
+	 */
+	uint8_t close_sent : 1;
 };
 
 #if defined(CONFIG_NET_TEST)
