@@ -25,3 +25,4 @@ supported:
   - adc
   - spi
   - pwm
+  - crc
