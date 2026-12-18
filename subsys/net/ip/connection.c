@@ -1140,12 +1140,13 @@ enum net_verdict net_conn_input(struct net_pkt *pkt,
 
 	NET_DBG("No match found.");
 
-	/* Only the error reply below needs to know if the destination is the
-	 * subnet broadcast address of the receiving interface. The test locks
-	 * the interface, so do it only when no connection matched.
+	/* Only the error reply below needs to know if the destination is a
+	 * broadcast address: 255.255.255.255 or the subnet broadcast address of
+	 * the receiving interface. The subnet test locks the interface, so do it
+	 * only when no connection matched.
 	 */
 	if (IS_ENABLED(CONFIG_NET_IPV4) && pkt_family == NET_AF_INET && !is_mcast_pkt) {
-		is_bcast_pkt = net_if_ipv4_is_addr_bcast_raw(pkt_iface, ip_hdr->ipv4->dst);
+		is_bcast_pkt = net_ipv4_is_addr_bcast_raw(pkt_iface, ip_hdr->ipv4->dst);
 	}
 
 	if ((pkt_family == NET_AF_INET || pkt_family == NET_AF_INET6) &&
