@@ -165,6 +165,7 @@ tests:
       - CONFIG_WIFI_AIROC_NATIVE=y
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
     platform_allow:
+      - arduino_giga_r1/stm32h747xx/m7
       - cy8ckit_062s2_ai
       - cy8cproto_062_4343w
       - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
