@@ -345,9 +345,9 @@ static void cmd_from_thread(struct shell_remote_cli *sh_remote)
 	}
 
 	msg.generic = (struct shell_remote_msg_generic *)sh_remote->buffer;
-	/* Clear the message length so that the buffer can be reused for
-	 * shell printing functions. We can assume that new command will not
-	 * be received before the current command is processed.
+	/* Clear the message length so the buffer can be reused for shell
+	 * printing. A new request may overwrite the buffer while this command
+	 * is still using it.
 	 */
 	sh_remote->msg_len = 0;
 
