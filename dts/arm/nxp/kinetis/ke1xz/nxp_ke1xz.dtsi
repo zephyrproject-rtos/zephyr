@@ -143,6 +143,7 @@
 		lpit0: lpit@40037000 {
 			compatible = "nxp,lpit";
 			reg = <0x40037000 0x1000>;
+			#power-domain-cells = <0>;
 			interrupts = <22 0>;
 			clocks = <&pcc 0xdc KINETIS_PCC_SRC_SIRC_ASYNC>;
 			enable-run-in-doze;
@@ -154,24 +155,28 @@
 			lpit0_channel0: lpit_channel@0 {
 				compatible = "nxp,lpit-channel";
 				reg = <0>;
+				power-domains = <&lpit0>;
 				status = "disabled";
 			};
 
 			lpit0_channel1: lpit_channel@1 {
 				compatible = "nxp,lpit-channel";
 				reg = <1>;
+				power-domains = <&lpit0>;
 				status = "disabled";
 			};
 
 			lpit0_channel2: lpit_channel@2 {
 				compatible = "nxp,lpit-channel";
 				reg = <2>;
+				power-domains = <&lpit0>;
 				status = "disabled";
 			};
 
 			lpit0_channel3: lpit_channel@3 {
 				compatible = "nxp,lpit-channel";
 				reg = <3>;
+				power-domains = <&lpit0>;
 				status = "disabled";
 			};
 		};

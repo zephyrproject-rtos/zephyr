@@ -1572,6 +1572,7 @@
 		interrupts = <64 0>;
 		clocks = <&ccm IMX_CCM_LPIT2_CLK 0x0 0>;
 		max-load-value = <0xffffffff>;
+		#power-domain-cells = <0>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 		status = "disabled";
@@ -1579,24 +1580,28 @@
 		lpit2_channel0: lpit_channel@0 {
 			compatible = "nxp,lpit-channel";
 			reg = <0>;
+			power-domains = <&lpit2>;
 			status = "disabled";
 		};
 
 		lpit2_channel1: lpit_channel@1 {
 			compatible = "nxp,lpit-channel";
 			reg = <1>;
+			power-domains = <&lpit2>;
 			status = "disabled";
 		};
 
 		lpit2_channel2: lpit_channel@2 {
 			compatible = "nxp,lpit-channel";
 			reg = <2>;
+			power-domains = <&lpit2>;
 			status = "disabled";
 		};
 
 		lpit2_channel3: lpit_channel@3 {
 			compatible = "nxp,lpit-channel";
 			reg = <3>;
+			power-domains = <&lpit2>;
 			status = "disabled";
 		};
 	};
@@ -1640,6 +1645,7 @@
 		interrupts = <149 0>;
 		clocks = <&ccm IMX_CCM_LPIT3_CLK 0x0 0>;
 		max-load-value = <0xffffffff>;
+		#power-domain-cells = <0>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 		status = "disabled";
@@ -1647,24 +1653,28 @@
 		lpit3_channel0: lpit_channel@0 {
 			compatible = "nxp,lpit-channel";
 			reg = <0>;
+			power-domains = <&lpit3>;
 			status = "disabled";
 		};
 
 		lpit3_channel1: lpit_channel@1 {
 			compatible = "nxp,lpit-channel";
 			reg = <1>;
+			power-domains = <&lpit3>;
 			status = "disabled";
 		};
 
 		lpit3_channel2: lpit_channel@2 {
 			compatible = "nxp,lpit-channel";
 			reg = <2>;
+			power-domains = <&lpit3>;
 			status = "disabled";
 		};
 
 		lpit3_channel3: lpit_channel@3 {
 			compatible = "nxp,lpit-channel";
 			reg = <3>;
+			power-domains = <&lpit3>;
 			status = "disabled";
 		};
 	};
@@ -1718,6 +1728,7 @@
 		interrupts = <15 0>;
 		clocks = <&ccm IMX_CCM_LPIT1_CLK 0x0 0>;
 		max-load-value = <0xffffffff>;
+		#power-domain-cells = <0>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 		status = "disabled";
@@ -1725,24 +1736,28 @@
 		lpit1_channel0: lpit_channel@0 {
 			compatible = "nxp,lpit-channel";
 			reg = <0>;
+			power-domains = <&lpit1>;
 			status = "disabled";
 		};
 
 		lpit1_channel1: lpit_channel@1 {
 			compatible = "nxp,lpit-channel";
 			reg = <1>;
+			power-domains = <&lpit1>;
 			status = "disabled";
 		};
 
 		lpit1_channel2: lpit_channel@2 {
 			compatible = "nxp,lpit-channel";
 			reg = <2>;
+			power-domains = <&lpit1>;
 			status = "disabled";
 		};
 
 		lpit1_channel3: lpit_channel@3 {
 			compatible = "nxp,lpit-channel";
 			reg = <3>;
+			power-domains = <&lpit1>;
 			status = "disabled";
 		};
 	};
