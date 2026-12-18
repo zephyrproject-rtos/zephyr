@@ -270,6 +270,16 @@ config MDNS_RESOLVER_BUF_SIZE
 	  For larger DNS SD TXT records and long service instance names, bigger buffers
 	  are necessary
 
+config MDNS_RESPONDER_LEGACY_MAX_RECORDS
+	int "Maximum DNS-SD records batched in a legacy unicast response"
+	default 16
+	range 1 64
+	help
+	  Maximum number of matching DNS-SD records collected and packed into
+	  a single legacy unicast mDNS response. If more records match, the
+	  TC (truncated) flag is set. Raise this alongside
+	  CONFIG_MDNS_RESOLVER_BUF_SIZE when advertising more than 16 records.
+
 config MDNS_RESPONDER_TTL
 	int "Time-to-Live of returned DNS name"
 	default 600
