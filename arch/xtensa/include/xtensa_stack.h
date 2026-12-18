@@ -52,6 +52,22 @@ bool xtensa_is_outside_stack_bounds(uintptr_t addr, size_t sz, uint32_t ps);
 bool xtensa_is_frame_pointer_valid(_xtensa_irq_stack_frame_raw_t *frame);
 
 /**
+ * @brief Get the stack pointer of the context a BSA was saved for.
+ *
+ * @param bsa Base save area of the interrupted context.
+ *
+ * @return Stack pointer of the interrupted context.
+ */
+static inline uintptr_t xtensa_bsa_interrupted_sp(const _xtensa_irq_bsa_t *bsa)
+{
+#if defined(CONFIG_XTENSA_DBREAK_STACK_GUARD)
+	return bsa->sp;
+#else
+	return (uintptr_t)bsa + sizeof(*bsa);
+#endif
+}
+
+/**
  * @}
  */
 
