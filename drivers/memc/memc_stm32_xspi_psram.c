@@ -228,6 +228,13 @@ static int ap_memory_configure(XSPI_HandleTypeDef *hxspi)
 	return 0;
 }
 
+/* Function to return true if the psram is in MemoryMapped else false */
+__unused
+static bool memc_stm32_xspi_is_memorymap(struct memc_stm32_xspi_psram_data *dev_data)
+{
+	return stm32_reg_read_bits(&dev_data->hxspi.Instance->CR, XSPI_CR_FMODE) == XSPI_CR_FMODE;
+}
+
 static int memc_stm32_xspi_psram_init(const struct device *dev)
 {
 	const struct memc_stm32_xspi_psram_config *dev_cfg = dev->config;
@@ -238,6 +245,29 @@ static int memc_stm32_xspi_psram_init(const struct device *dev)
 	XSPI_MemoryMappedTypeDef mem_mapped_cfg = {0};
 	uint32_t prescaler = STM32_XSPI_CLOCK_PRESCALER_MIN;
 	int ret;
+
+#if defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_RAM_LOAD) ||                                            \
+	defined(CONFIG_MCUBOOT_BOOTLOADER_MODE_RAM_LOAD_WITH_REVERT)
+	/* If ram load from external ram then skip init
+	 * Check clock status first as reading CR register without bus clock doesn't work on N6
+	 * If clock is off, then MemoryMapped is off too and we do init
+	 */
+	if (clock_control_get_status(DEVICE_DT_GET(STM32_CLOCK_CONTROL_NODE),
+				     (clock_control_subsys_t)&dev_cfg->pclken) ==
+				     CLOCK_CONTROL_STATUS_ON) {
+		if (memc_stm32_xspi_is_memorymap(dev_data)) {
+			LOG_DBG("PSRAM init'd in MemMapped mode");
+
+			/* Set timeout value */
+			HAL_XSPI_SetTimeout(&dev_data->hxspi, HAL_XSPI_TIMEOUT_DEFAULT_VALUE);
+
+			/* Force HAL instance in correct state */
+			hxspi->State = HAL_XSPI_STATE_BUSY_MEM_MAPPED;
+
+			goto exit_shared_heap;
+		}
+	}
+#endif /* CONFIG_MCUBOOT_BOOTLOADER_MODE_RAM_LOAD && [...]_MODE_RAM_LOAD_WITH_REVERT */
 
 	/* Signals configuration */
 	ret = pinctrl_apply_state(dev_cfg->pcfg, PINCTRL_STATE_DEFAULT);
@@ -407,6 +437,8 @@ static int memc_stm32_xspi_psram_init(const struct device *dev)
 	stm32_reg_modify_bits(&hxspi->Instance->CR, XSPI_CR_NOPREF,
 			      HAL_XSPI_AUTOMATIC_PREFETCH_DISABLE);
 #endif
+
+exit_shared_heap: __attribute__((unused));
 
 #ifdef CONFIG_SHARED_MULTI_HEAP
 	shared_multi_heap_pool_init();
