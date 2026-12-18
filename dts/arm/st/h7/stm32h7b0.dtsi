@@ -11,6 +11,10 @@
  * with addition of CRYPTO/HASH and OTFDEC peripherals.
  */
 / {
+	chosen {
+		zephyr,crypto-hash = &hash;
+	};
+
 	soc {
 		compatible = "st,stm32h7b0", "st,stm32h7", "simple-bus";
 

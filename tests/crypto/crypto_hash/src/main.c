@@ -12,30 +12,8 @@
 
 #ifdef CONFIG_CRYPTO_MBEDTLS_SHIM
 #define CRYPTO_DRV_NAME CONFIG_CRYPTO_MBEDTLS_SHIM_DRV_NAME
-#elif DT_HAS_COMPAT_STATUS_OKAY(microchip_sha_g1_crypto)
-#define CRYPTO_DEV_COMPAT microchip_sha_g1_crypto
-#elif DT_HAS_COMPAT_STATUS_OKAY(renesas_smartbond_crypto)
-#define CRYPTO_DEV_COMPAT renesas_smartbond_crypto
-#elif DT_HAS_COMPAT_STATUS_OKAY(st_stm32_hash)
-#define CRYPTO_DEV_COMPAT st_stm32_hash
-#elif DT_HAS_COMPAT_STATUS_OKAY(espressif_esp32_sha)
-#define CRYPTO_DEV_COMPAT espressif_esp32_sha
-#elif DT_HAS_COMPAT_STATUS_OKAY(nxp_s32_crypto_hse_mu)
-#define CRYPTO_DEV_COMPAT nxp_s32_crypto_hse_mu
-#elif DT_HAS_COMPAT_STATUS_OKAY(raspberrypi_pico_sha256)
-#define CRYPTO_DEV_COMPAT raspberrypi_pico_sha256
-#elif DT_HAS_COMPAT_STATUS_OKAY(sifli_sf32lb_crypto)
-#define CRYPTO_DEV_COMPAT sifli_sf32lb_crypto
-#elif DT_HAS_COMPAT_STATUS_OKAY(bflb_sec_eng_sha)
-#define CRYPTO_DEV_COMPAT bflb_sec_eng_sha
-#elif DT_HAS_COMPAT_STATUS_OKAY(realtek_bee_sha256)
-#define CRYPTO_DEV_COMPAT realtek_bee_sha256
-#elif CONFIG_CRYPTO_INFINEON_MXCRYPTOLITE
-#define CRYPTO_DEV_COMPAT infineon_mxcryptolite_crypto
-#elif CONFIG_CRYPTO_INFINEON_MXCRYPTO
-#define CRYPTO_DEV_COMPAT infineon_mxcrypto_crypto
-#elif CONFIG_CRYPTO_IT51XXX_SHA
-#define CRYPTO_DEV_COMPAT ite_it51xxx_sha
+#elif DT_HAS_CHOSEN(zephyr_crypto_hash) && DT_NODE_HAS_STATUS_OKAY(DT_CHOSEN(zephyr_crypto_hash))
+#define CRYPTO_DEV_NODE DT_CHOSEN(zephyr_crypto_hash)
 #else
 #error "You need to enable one crypto device"
 #endif
@@ -381,7 +359,7 @@ static inline const struct device *get_crypto_dev(void)
 #ifdef CRYPTO_DRV_NAME
 	const struct device *dev = device_get_binding(CRYPTO_DRV_NAME);
 #else
-	const struct device *dev = DEVICE_DT_GET_ONE(CRYPTO_DEV_COMPAT);
+	const struct device *dev = DEVICE_DT_GET(CRYPTO_DEV_NODE);
 #endif
 	return dev;
 }

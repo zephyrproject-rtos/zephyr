@@ -18,6 +18,7 @@
 / {
 	chosen {
 		zephyr,entropy = &trng;
+		zephyr,crypto-hash = &sha256;
 	};
 
 	cpus {

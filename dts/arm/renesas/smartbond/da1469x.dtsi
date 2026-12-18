@@ -15,6 +15,7 @@
 	chosen {
 		zephyr,entropy = &trng;
 		zephyr,flash-controller = &flash_controller;
+		zephyr,crypto-hash = &crypto;
 	};
 
 	lvgl_pointer {
