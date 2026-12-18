@@ -1,23 +1,30 @@
 /*
- * Copyright 2025 NXP
+ * Copyright 2025-26 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-
 #include <zephyr/ztest.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/device_runtime.h>
+#include <zephyr/pm/pm.h>
+#include <zephyr/pm/policy.h>
 
 #define TEST_DEV DT_NODELABEL(test_dev_soc_state_change)
+#define TEST_ROLLBACK_DEV DT_NODELABEL(test_rollback_dev_soc_state_change)
 
 static int testing_domain_on_notitication;
 static int testing_domain_off_notitication;
 static int testing_dev_suspend;
 static int testing_dev_resume;
 static bool testing_dev_fail_turn_on;
+static int testing_suspend_error;
+static int testing_state_entries;
 
 void pm_state_set(enum pm_state state, uint8_t substate_id)
 {
 	ARG_UNUSED(substate_id);
+
+	testing_state_entries++;
 
 	switch (testing_domain_off_notitication) {
 	case 1:
@@ -43,7 +50,24 @@ void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 
 static int dev_pm_action(const struct device *dev, enum pm_device_action pm_action)
 {
-	ARG_UNUSED(dev);
+	if (testing_suspend_error != 0) {
+		if (pm_action == PM_DEVICE_ACTION_SUSPEND) {
+			testing_dev_suspend++;
+			if (testing_dev_suspend == 2) {
+				return testing_suspend_error;
+			}
+		}
+
+		if (pm_action == PM_DEVICE_ACTION_RESUME) {
+			testing_dev_resume++;
+		}
+
+		return 0;
+	}
+
+	if (dev != DEVICE_DT_GET(TEST_DEV)) {
+		return 0;
+	}
 
 	if (pm_action == PM_DEVICE_ACTION_TURN_ON) {
 		testing_domain_on_notitication++;
@@ -76,6 +100,10 @@ PM_DEVICE_DT_DEFINE(TEST_DEV, dev_pm_action);
 DEVICE_DT_DEFINE(TEST_DEV, NULL, PM_DEVICE_DT_GET(TEST_DEV), NULL, NULL, PRE_KERNEL_1,
 		 CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
 
+PM_DEVICE_DT_DEFINE(TEST_ROLLBACK_DEV, dev_pm_action);
+DEVICE_DT_DEFINE(TEST_ROLLBACK_DEV, NULL, PM_DEVICE_DT_GET(TEST_ROLLBACK_DEV), NULL, NULL,
+		 PRE_KERNEL_1, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT, NULL);
+
 static void check_resumed(int expected)
 {
 	const struct device *dev = DEVICE_DT_GET(TEST_DEV);
@@ -98,11 +126,100 @@ static void check_not_resumed(int suspend_expected, int resume_expected)
 	zassert_equal(state, PM_DEVICE_STATE_SUSPENDED);
 }
 
+static void force_state_once(const struct pm_state_info *cpu_states, uint8_t num_states,
+			     const struct pm_state_info *state)
+{
+	bool forced;
+
+	for (uint8_t i = 0U; i < num_states; i++) {
+		pm_policy_state_lock_get(cpu_states[i].state, cpu_states[i].substate_id);
+	}
+
+	forced = pm_state_force(_current_cpu->id, state);
+	if (forced) {
+		k_msleep(10);
+	}
+
+	for (uint8_t i = 0U; i < num_states; i++) {
+		pm_policy_state_lock_put(cpu_states[i].state, cpu_states[i].substate_id);
+	}
+
+	zassert_true(forced, "failed to force state %d", state->state);
+}
+
+static void check_child_suspend_rejected(const struct pm_state_info *cpu_states,
+					 uint8_t num_states,
+					 const struct device *dev,
+					 const struct device *rollback_dev,
+					 int error)
+{
+	enum pm_device_state device_state;
+
+	testing_dev_suspend = 0;
+	testing_dev_resume = 0;
+	testing_suspend_error = error;
+	force_state_once(cpu_states, num_states, &cpu_states[2]);
+	testing_suspend_error = 0;
+
+	zassert_equal(testing_state_entries, 0, "entered state after child returned %d", error);
+	zassert_equal(testing_domain_off_notitication, 0);
+	zassert_equal(testing_dev_suspend, 2);
+	zassert_equal(testing_dev_resume, 1);
+	zassert_ok(pm_device_state_get(dev, &device_state));
+	zassert_equal(device_state, PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(pm_device_state_get(rollback_dev, &device_state));
+	zassert_equal(device_state, PM_DEVICE_STATE_ACTIVE);
+	zassert_false(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED));
+	zassert_false(
+		atomic_test_bit(&rollback_dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED));
+	zassert_equal(pm_device_runtime_usage(dev), 1);
+	zassert_equal(pm_device_runtime_usage(rollback_dev), 1);
+}
+
 ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 {
 	const struct pm_state_info *cpu_states, *state;
+	const struct device *dev = DEVICE_DT_GET(TEST_DEV);
+	const struct device *rollback_dev = DEVICE_DT_GET(TEST_ROLLBACK_DEV);
+	enum pm_device_state device_state;
+	uint8_t num_states;
 
-	pm_state_cpu_get_all(_current_cpu->id, &cpu_states);
+	num_states = pm_state_cpu_get_all(_current_cpu->id, &cpu_states);
+
+	zassert_ok(pm_device_runtime_enable(dev));
+	zassert_ok(pm_device_runtime_get(dev));
+	zassert_ok(pm_device_runtime_enable(rollback_dev));
+	zassert_ok(pm_device_runtime_get(rollback_dev));
+
+	zassert_ok(pm_device_runtime_put_async(rollback_dev, K_SECONDS(10)));
+	zassert_ok(pm_device_state_get(rollback_dev, &device_state));
+	zassert_equal(device_state, PM_DEVICE_STATE_SUSPENDING);
+	force_state_once(cpu_states, num_states, &cpu_states[2]);
+
+	zassert_equal(testing_state_entries, 0,
+		      "entered state while a child was still suspending");
+	zassert_equal(testing_domain_off_notitication, 0);
+	zassert_ok(pm_device_state_get(dev, &device_state));
+	zassert_equal(device_state, PM_DEVICE_STATE_ACTIVE);
+	zassert_ok(pm_device_state_get(rollback_dev, &device_state));
+	zassert_equal(device_state, PM_DEVICE_STATE_SUSPENDING);
+	zassert_false(atomic_test_bit(&dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED));
+	zassert_false(
+		atomic_test_bit(&rollback_dev->pm_base->flags, PM_DEVICE_FLAG_PD_SUSPENDED));
+	zassert_ok(pm_device_runtime_get(rollback_dev));
+	zassert_ok(pm_device_state_get(rollback_dev, &device_state));
+	zassert_equal(device_state, PM_DEVICE_STATE_ACTIVE);
+	zassert_equal(pm_device_runtime_usage(rollback_dev), 1);
+
+	check_child_suspend_rejected(cpu_states, num_states, dev, rollback_dev, -EBUSY);
+	check_child_suspend_rejected(cpu_states, num_states, dev, rollback_dev, -ENOTSUP);
+
+	zassert_ok(pm_device_runtime_put(dev));
+	zassert_ok(pm_device_runtime_put(rollback_dev));
+	zassert_ok(pm_device_runtime_disable(rollback_dev));
+	zassert_ok(pm_device_runtime_disable(dev));
+	testing_dev_suspend = 0;
+	testing_dev_resume = 0;
 
 	state = &cpu_states[2];
 	/* Sleep to transition to STATE: STANDBY */
@@ -131,10 +248,6 @@ ZTEST(power_domain_soc_state_change_1cpu, test_power_domain_soc_state_change)
 	zassert_equal(testing_domain_off_notitication, 2);
 	check_resumed(2);
 
-	/* A child whose TURN_ON fails is left in SUSPENDED with
-	 * PM_DEVICE_FLAG_TURN_ON_FAILED set, and must not be resumed onto
-	 * hardware that was never powered.
-	 */
 	testing_dev_fail_turn_on = true;
 
 	state = &cpu_states[2];
