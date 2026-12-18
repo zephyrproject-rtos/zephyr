@@ -818,15 +818,9 @@ static bool pa_decode_base(struct bt_data *data, void *user_data)
 
 		ret = store_base_info(sink, base);
 		if (ret < 0) {
-			LOG_DBG("Could not store BASE information: %d", ret);
+			LOG_WRN("Could not store BASE information for sink %p: %d", sink, ret);
 
-			/* If it returns -ECANCELED it means that we stopped parsing ourselves due
-			 * to lack of memory. In this case we can still provide the BASE to the
-			 * application else abort
-			 */
-			if (ret != -ECANCELED) {
-				return false;
-			}
+			return false;
 		}
 	}
 
