@@ -5,10 +5,20 @@ description: |
   Analog Devices AD74115H ADC
 
   Child node of an "adi,ad74115h" node. ADC channel 0 is the primary ADC
-  conversion. With the voltage input channel function it measures 0 V to
-  12 V with 16-bit resolution, so its channel node uses
-  zephyr,reference = "ADC_REF_INTERNAL", zephyr,vref-mv = <12000> and
-  zephyr,resolution = <16>.
+  conversion, with 16-bit resolution. Its channel node uses
+  zephyr,reference = "ADC_REF_INTERNAL" and zephyr,resolution = <16>.
+
+  The adi,ch-func property of the parent node selects the measurement:
+
+  - Voltage input: 0 V to 12 V across I/OP and I/ON,
+    zephyr,vref-mv = <12000>.
+  - Current input: 0 mA to 25 mA, as the voltage across the 100 ohm sense
+    resistor, zephyr,vref-mv = <2500>. With the loop powered function the
+    DAC code sets the current limit.
+  - 2-wire resistance input: R = code * 2100 / (65536 - code) ohms.
+  - 3-wire or 4-wire RTD input, in the 0 V to 0.625 V range:
+    R = (code + 5) * 2100 / (65536 * 4) ohms, plus 0.2 ohms for 3-wire
+    RTDs. This covers RTDs up to about 500 ohms, such as Pt100.
 
 compatible: "adi,ad74115h-adc"
 
@@ -17,6 +27,26 @@ include: adc-controller.yaml
 properties:
   "#io-channel-cells":
     const: 1
+
+  adi,4-wire-rtd:
+    type: boolean
+    description: |
+      Measure a 4-wire RTD across SENSE_EXT2 and SENSE_EXT1. A 3-wire RTD,
+      measured across I/OP and SENSE_EXT1, is assumed by default. Used with
+      the 3-wire or 4-wire RTD input channel function only.
+
+  adi,rtd-excitation-current-microamp:
+    type: int
+    default: 1000
+    enum:
+      - 250
+      - 500
+      - 750
+      - 1000
+    description: |
+      RTD excitation current. Used with the 3-wire or 4-wire RTD input
+      channel function only. The default matches the reset value the device
+      selects for this function.
 
 io-channel-cells:
   - input

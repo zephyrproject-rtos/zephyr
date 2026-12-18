@@ -29,9 +29,17 @@ properties:
       - 1
       - 2
       - 3
+      - 4
+      - 5
+      - 6
+      - 7
     description: |
       Channel function, one of the AD74115H_CH_FUNC_* values in
       include/zephyr/dt-bindings/mfd/ad74115h.h. Supported values:
       1 - Voltage output
       2 - Current output
       3 - Voltage input
+      4 - Current input, externally powered
+      5 - Current input, loop powered
+      6 - 2-wire resistance input
+      7 - 3-wire or 4-wire RTD input

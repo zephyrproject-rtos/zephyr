@@ -7,9 +7,12 @@
  * @file
  * @brief ADC driver for the Analog Devices AD74115H software configurable I/O.
  *
- * The primary ADC conversion (CONV1) is exposed as ADC channel 0. With the
- * voltage input channel function it measures 0 V to 12 V with 16-bit
- * resolution. Conversions are started in single conversion mode and polled.
+ * The primary ADC conversion (CONV1) is exposed as ADC channel 0 with 16-bit
+ * resolution. The channel function selects what it measures:
+ * - voltage input: 0 V to 12 V across the screw terminals,
+ * - current input: 0 V to 2.5 V across the 100 ohm sense resistor (0 mA to 25 mA),
+ * - resistance and RTD input: a code relative to the 2100 ohm reference resistor.
+ * Conversions are started in single conversion mode and polled.
  */
 
 #define DT_DRV_COMPAT adi_ad74115h_adc
@@ -26,9 +29,13 @@
 LOG_MODULE_REGISTER(adc_ad74115h, CONFIG_ADC_LOG_LEVEL);
 
 /* 20 SPS conversion rate */
-#define AD74115H_CONV1_RATE_20SPS  1U
-/* 0 V to 12 V input range */
-#define AD74115H_CONV1_RANGE_0_12V 0U
+#define AD74115H_CONV1_RATE_20SPS    1U
+/* SENSE_EXT2 to SENSE_EXT1 input, used for 4-wire RTDs */
+#define AD74115H_CONV1_MUX_EXT2_EXT1 2U
+
+/* Full scale of the default CONV1 ranges of the channel functions */
+#define AD74115H_VOLTAGE_INPUT_FULL_SCALE_MV 12000U
+#define AD74115H_CURRENT_INPUT_FULL_SCALE_MV 2500U
 
 #define AD74115H_CONV_SEQ_STANDBY 0U
 #define AD74115H_CONV_SEQ_SINGLE  1U
@@ -40,6 +47,8 @@ LOG_MODULE_REGISTER(adc_ad74115h, CONFIG_ADC_LOG_LEVEL);
 
 struct adc_ad74115h_config {
 	const struct device *mfd_dev;
+	bool rtd_4_wire;
+	uint8_t rtd_current;
 };
 
 struct adc_ad74115h_data {
@@ -162,10 +171,57 @@ static int adc_ad74115h_read(const struct device *dev, const struct adc_sequence
 	return ret;
 }
 
+static int adc_ad74115h_ref_get(const struct device *dev, enum adc_reference ref, uint16_t *vref_mv)
+{
+	const struct adc_ad74115h_config *config = dev->config;
+
+	if (ref != ADC_REF_INTERNAL) {
+		return -ENOTSUP;
+	}
+
+	switch (mfd_ad74115h_ch_func(config->mfd_dev)) {
+	case AD74115H_CH_FUNC_VOLTAGE_INPUT:
+		*vref_mv = AD74115H_VOLTAGE_INPUT_FULL_SCALE_MV;
+		return 0;
+	case AD74115H_CH_FUNC_CURRENT_INPUT_EXT_POWER:
+	case AD74115H_CH_FUNC_CURRENT_INPUT_LOOP_POWER:
+		*vref_mv = AD74115H_CURRENT_INPUT_FULL_SCALE_MV;
+		return 0;
+	default:
+		/* Resistance results are relative to the reference resistor */
+		return -ENOTSUP;
+	}
+}
+
+static int adc_ad74115h_rtd_setup(const struct device *dev)
+{
+	const struct adc_ad74115h_config *config = dev->config;
+	uint16_t rtd_config;
+	int ret;
+
+	rtd_config = FIELD_PREP(AD74115H_RTD3W4W_CONFIG_CURRENT_MASK, config->rtd_current);
+	if (config->rtd_4_wire) {
+		rtd_config |= AD74115H_RTD3W4W_CONFIG_4_WIRE;
+	}
+
+	ret = mfd_ad74115h_reg_update(
+		config->mfd_dev, AD74115H_REG_RTD3W4W_CONFIG,
+		AD74115H_RTD3W4W_CONFIG_4_WIRE | AD74115H_RTD3W4W_CONFIG_CURRENT_MASK, rtd_config);
+	if ((ret != 0) || !config->rtd_4_wire) {
+		return ret;
+	}
+
+	/* The channel function selects the 3-wire input, SENSELF to SENSE_EXT1 */
+	return mfd_ad74115h_reg_update(
+		config->mfd_dev, AD74115H_REG_ADC_CONFIG, AD74115H_ADC_CONFIG_CONV1_MUX_MASK,
+		FIELD_PREP(AD74115H_ADC_CONFIG_CONV1_MUX_MASK, AD74115H_CONV1_MUX_EXT2_EXT1));
+}
+
 static int adc_ad74115h_init(const struct device *dev)
 {
 	const struct adc_ad74115h_config *config = dev->config;
 	struct adc_ad74115h_data *data = dev->data;
+	uint8_t ch_func;
 	int ret;
 
 	k_mutex_init(&data->lock);
@@ -175,20 +231,34 @@ static int adc_ad74115h_init(const struct device *dev)
 		return -ENODEV;
 	}
 
-	if (mfd_ad74115h_ch_func(config->mfd_dev) != AD74115H_CH_FUNC_VOLTAGE_INPUT) {
-		LOG_ERR("unsupported channel function %u", mfd_ad74115h_ch_func(config->mfd_dev));
+	ch_func = mfd_ad74115h_ch_func(config->mfd_dev);
+	switch (ch_func) {
+	case AD74115H_CH_FUNC_VOLTAGE_INPUT:
+	case AD74115H_CH_FUNC_CURRENT_INPUT_EXT_POWER:
+	case AD74115H_CH_FUNC_CURRENT_INPUT_LOOP_POWER:
+	case AD74115H_CH_FUNC_2_WIRE_RESISTANCE_INPUT:
+	case AD74115H_CH_FUNC_3_4_WIRE_RESISTANCE_INPUT:
+		break;
+	default:
+		LOG_ERR("unsupported channel function %u", ch_func);
 		return -ENOTSUP;
 	}
 
+	/* The channel function sets the CONV1 range and input */
 	ret = mfd_ad74115h_reg_update(
-		config->mfd_dev, AD74115H_REG_ADC_CONFIG,
-		AD74115H_ADC_CONFIG_CONV1_RATE_MASK | AD74115H_ADC_CONFIG_CONV1_RANGE_MASK,
-		FIELD_PREP(AD74115H_ADC_CONFIG_CONV1_RATE_MASK, AD74115H_CONV1_RATE_20SPS) |
-			FIELD_PREP(AD74115H_ADC_CONFIG_CONV1_RANGE_MASK,
-				   AD74115H_CONV1_RANGE_0_12V));
+		config->mfd_dev, AD74115H_REG_ADC_CONFIG, AD74115H_ADC_CONFIG_CONV1_RATE_MASK,
+		FIELD_PREP(AD74115H_ADC_CONFIG_CONV1_RATE_MASK, AD74115H_CONV1_RATE_20SPS));
 	if (ret != 0) {
 		LOG_ERR("ADC configuration failed (%d)", ret);
 		return ret;
+	}
+
+	if (ch_func == AD74115H_CH_FUNC_3_4_WIRE_RESISTANCE_INPUT) {
+		ret = adc_ad74115h_rtd_setup(dev);
+		if (ret != 0) {
+			LOG_ERR("RTD configuration failed (%d)", ret);
+			return ret;
+		}
 	}
 
 	return 0;
@@ -197,12 +267,14 @@ static int adc_ad74115h_init(const struct device *dev)
 static DEVICE_API(adc, adc_ad74115h_api) = {
 	.channel_setup = adc_ad74115h_channel_setup,
 	.read = adc_ad74115h_read,
-	.ref_internal = 12000U,
+	.ref_get = adc_ad74115h_ref_get,
 };
 
 #define ADC_AD74115H_DEFINE(inst)                                                                  \
 	static const struct adc_ad74115h_config adc_ad74115h_config_##inst = {                     \
 		.mfd_dev = DEVICE_DT_GET(DT_INST_PARENT(inst)),                                    \
+		.rtd_4_wire = DT_INST_PROP(inst, adi_4_wire_rtd),                                  \
+		.rtd_current = DT_INST_ENUM_IDX(inst, adi_rtd_excitation_current_microamp),        \
 	};                                                                                         \
                                                                                                    \
 	static struct adc_ad74115h_data adc_ad74115h_data_##inst;                                  \

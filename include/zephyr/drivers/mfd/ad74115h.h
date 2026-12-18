@@ -36,11 +36,20 @@ extern "C" {
 #define AD74115H_ADC_CONFIG_CONV2_RANGE_MASK GENMASK(9, 7)
 /** Input range of ADC conversion 1 (CONV1_RANGE) */
 #define AD74115H_ADC_CONFIG_CONV1_RANGE_MASK GENMASK(6, 4)
+/** Input node of ADC conversion 1 (CONV1_MUX) */
+#define AD74115H_ADC_CONFIG_CONV1_MUX_MASK   GENMASK(1, 0)
 
 /** Output configuration register */
 #define AD74115H_REG_OUTPUT_CONFIG               0x06U
 /** Low sink and source current limits in the output functions (I_LIMIT) */
 #define AD74115H_OUTPUT_CONFIG_CURRENT_LIMIT_LOW BIT(0)
+
+/** 3-wire and 4-wire RTD configuration register */
+#define AD74115H_REG_RTD3W4W_CONFIG          0x07U
+/** 4-wire instead of 3-wire RTD measurement (RTD_MODE_SEL) */
+#define AD74115H_RTD3W4W_CONFIG_4_WIRE       BIT(3)
+/** RTD excitation current (RTD_CURRENT) */
+#define AD74115H_RTD3W4W_CONFIG_CURRENT_MASK GENMASK(1, 0)
 
 /** DAC code register */
 #define AD74115H_REG_DAC_CODE  0x0BU

@@ -771,6 +771,20 @@
 				convst-gpios = <&test_gpio 0 0>;
 			};
 
+			test_spi_ad74115h_rtd: ad74115h@3e {
+				compatible = "adi,ad74115h";
+				reg = <0x3e>;
+				spi-max-frequency = <0>;
+				adi,ch-func = <7>;
+
+				test_spi_ad74115h_rtd_adc: adc-controller {
+					compatible = "adi,ad74115h-adc";
+					#io-channel-cells = <1>;
+					adi,4-wire-rtd;
+					adi,rtd-excitation-current-microamp = <500>;
+				};
+			};
+
 			test_spi_ad74115h: ad74115h@3f {
 				compatible = "adi,ad74115h";
 				reg = <0x3f>;
