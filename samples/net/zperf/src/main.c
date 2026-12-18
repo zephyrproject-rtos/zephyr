@@ -12,6 +12,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/usb/usbd.h>
+#include <zephyr/usb/usbh.h>
 #include <zephyr/net/net_config.h>
 
 LOG_MODULE_REGISTER(zperf, CONFIG_NET_ZPERF_LOG_LEVEL);
@@ -22,6 +23,10 @@ LOG_MODULE_REGISTER(zperf, CONFIG_NET_ZPERF_LOG_LEVEL);
 
 #if defined(CONFIG_USB_DEVICE_STACK_NEXT)
 #include <sample_usbd.h>
+#endif
+
+#if defined(CONFIG_USB_HOST_STACK)
+USBH_CONTROLLER_DEFINE(zperf_uhs_ctx, DEVICE_DT_GET(DT_NODELABEL(zephyr_uhc0)));
 #endif
 
 #if defined(CONFIG_ZPERF_LOOPBACK_SELFTEST)
@@ -345,6 +350,20 @@ int main(void)
 
 	(void)net_config_init_app(NULL, "Initializing network");
 #endif /* CONFIG_USB_DEVICE_STACK_NEXT */
+
+#if defined(CONFIG_USB_HOST_STACK)
+	int err;
+
+	err = usbh_init(&zperf_uhs_ctx);
+	if (err != 0) {
+		return err;
+	}
+
+	err = usbh_enable(&zperf_uhs_ctx);
+	if (err != 0) {
+		return err;
+	}
+#endif /* CONFIG_USB_HOST_STACK */
 
 #ifdef CONFIG_NET_LOOPBACK_SIMULATE_PACKET_DROP
 	loopback_set_packet_drop_ratio(1);
