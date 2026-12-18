@@ -52,6 +52,9 @@ static struct {
 
 static void touch_event_callback(struct input_event *evt, void *user_data)
 {
+	if (evt->code == INPUT_ABS_MT_SLOT) {
+		return;
+	}
 	if (evt->code == INPUT_ABS_X) {
 		touch_point.x = evt->value;
 	}
@@ -72,10 +75,12 @@ static int clear_screen(void)
 	int x;
 	int y;
 	int ret;
+	struct display_buffer_descriptor ddesc = buf_desc;
+
+	ddesc.frame_incomplete = true;
 
 	for (x = 0; x < WIDTH; x += CROSS_DIM) {
 		for (y = 0; y < HEIGHT; y += CROSS_DIM) {
-			struct display_buffer_descriptor ddesc = buf_desc;
 			uint16_t rem_w = WIDTH - x;
 			uint16_t rem_h = HEIGHT - y;
 
@@ -89,6 +94,18 @@ static int clear_screen(void)
 				return ret;
 			}
 		}
+	}
+
+	// Write one pixel and flush whole frame by setting ddesc.frame_incomplete to false
+	ddesc.width = 1;
+	ddesc.height = 1;
+	ddesc.buf_size = 1 * BPP;
+	ddesc.frame_incomplete = false;
+
+	ret = display_write(display_dev, 0, 0, &ddesc, buffer_cross_empty);
+	if (ret < 0) {
+		LOG_ERR("Failed to write to display (error %d)", ret);
+		return ret;
 	}
 
 	return 0;
@@ -153,13 +170,11 @@ int main(void)
 		return 0;
 	}
 
-#ifndef CONFIG_AXS15231B
 	ret = clear_screen();
 	if (ret < 0) {
 		LOG_ERR("Failed to clear the screen");
 		return 0;
 	}
-#endif
 
 #ifdef CONFIG_AXS15231B
 	const struct device *backlight = DEVICE_DT_GET(DT_PARENT(DT_ALIAS(pwm_led0)));
@@ -179,6 +194,7 @@ int main(void)
 		LOG_INF("TOUCH %s X, Y: (%d, %d)", touch_point.pressed ? "PRESS" : "RELEASE",
 			touch_point.x, touch_point.y);
 
+		buf_desc.frame_incomplete = true;
 		ret = display_write(display_dev, get_draw_position(touch_point_drawn.x, WIDTH),
 				    get_draw_position(touch_point_drawn.y, HEIGHT), &buf_desc,
 				    buffer_cross_empty);
@@ -187,6 +203,7 @@ int main(void)
 			return 0;
 		}
 
+		buf_desc.frame_incomplete = false;
 		ret = display_write(display_dev, get_draw_position(touch_point.x, WIDTH),
 				    get_draw_position(touch_point.y, HEIGHT), &buf_desc,
 				    buffer_cross);

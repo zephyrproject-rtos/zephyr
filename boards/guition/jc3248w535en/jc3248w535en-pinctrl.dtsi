@@ -20,11 +20,9 @@
 
 	/* QSPI panel AXS15231B (half-duplex): SCLK=GPIO47, D0=MOSI=GPIO21,
 	 * D1=MISO=GPIO48, D2=GPIO40 (WP), D3=GPIO39 (HD).
-	 * CS=GPIO45 is driven as GPIO chip select (cs-gpios on &spi3; see
-	 * board dts) instead of the hardware CS0, so the panel QSPI envelope
-	 * (32-bit command word + payload) can share one CS window across two
-	 * Zephyr transfers (SPI_HOLD_ON_CS bridging), matching the ESP-IDF
-	 * reference driver.
+	 * CS=GPIO45 is driven as a GPIO chip enable (ce-gpios on &mspi3; see
+	 * board dts) instead of the hardware CS0, so the MSPI driver can assert
+	 * it for the whole QSPI envelope (command, address and payload).
 	 * GPIO40/39 run as QSPI IO2/IO3 through the GPIO matrix — Zephyr's
 	 * generated *pinctrl* macros for SPI3 WP/HOLD do not exist, but the
 	 * raw signal indices (ESP_SPI3_WP_*, ESP_SPI3_HD_*) are available in
