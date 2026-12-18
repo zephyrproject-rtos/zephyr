@@ -106,6 +106,7 @@ struct h3_conn_ctx *h3_client_cleanup(struct http_client_ctx *client,
 				      struct zsock_pollfd fds[],
 				      int max_fds_count);
 void h3_conn_release(struct h3_conn_ctx *ctx);
+bool h3_is_connection_error(int err);
 int h3_handle_uni_stream_data(struct http_client_ctx *client, int fd);
 bool h3_is_unidirectional_stream(int fd);
 struct http_client_ctx *h3_find_client_for_uni_stream(int fd);

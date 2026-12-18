@@ -2547,6 +2547,14 @@ int h3_open_uni_streams(struct http_client_ctx *client, int quic_sock)
 	return 0;
 }
 
+/* Whether an error from the HTTP/3 code is a negated HTTP/3 error code,
+ * which ends the connection, rather than an errno value.
+ */
+bool h3_is_connection_error(int err)
+{
+	return err <= -H3_NO_ERROR && err >= -H3_VERSION_FALLBACK;
+}
+
 /**
  * Identify and register an incoming unidirectional stream.
  *
