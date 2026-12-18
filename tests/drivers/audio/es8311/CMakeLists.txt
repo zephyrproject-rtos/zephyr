@@ -9,3 +9,7 @@ target_sources(app PRIVATE
   src/emul_es8311.c
   src/main.c
 )
+
+if(CONFIG_REGULATOR_FAKE)
+  target_sources(app PRIVATE src/power.c)
+endif()
