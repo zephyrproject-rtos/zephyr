@@ -51,7 +51,10 @@ def parse_args():
         "--output-bin", action='store_true', help="Save the merged content as binary file."
     )
     parser.add_argument("input_files", nargs='*')
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not args.input_files:
+        parser.error("at least one input file is required")
+    return args
 
 
 def main():
