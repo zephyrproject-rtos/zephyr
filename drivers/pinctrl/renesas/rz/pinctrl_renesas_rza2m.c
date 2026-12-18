@@ -458,6 +458,7 @@ static int pinctrl_configure_pin(const pinctrl_soc_pin_t pin)
 		ret = rza2m_set_output_current_pin(pin);
 	} else if (pin.port == PORT_CKIO) {
 		ret = rza2m_set_output_current_ckio(pin.drive_strength);
+		return ret;
 	} else if (pin.port == PORT_PPOC) {
 		ret = rza2m_set_ppoc(pin);
 		return ret;
