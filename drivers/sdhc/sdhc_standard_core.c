@@ -182,6 +182,7 @@ void sdhc_standard_capabilities_init(const struct device *dev)
 {
 	__ASSERT_NO_MSG(dev != NULL);
 
+	const struct sdhc_standard_host_common_config *cfg = DEV_CFG(dev);
 	struct sdhc_standard_host_common_data *data = DEV_DATA(dev);
 	struct sdhc_host_caps *caps = &data->props.host_caps;
 	uint64_t val = sdhc_standard_read64(dev, SDHC_REG_CAPABILITIES);
@@ -223,7 +224,7 @@ void sdhc_standard_capabilities_init(const struct device *dev)
 	caps->adma3_support = 0; /* Not supported in SDHC Specification v3.00 */
 	caps->vdd2_180_support = 0; /* Not supported in SDHC Specification v3.00 */
 
-	sdhc_common_dt_caps_restrict(caps, &DEV_CFG(dev)->common);
+	sdhc_common_dt_props_restrict(&data->props, &cfg->common);
 }
 
 void sdhc_standard_host_init(const struct device *dev)

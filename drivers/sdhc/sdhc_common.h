@@ -164,15 +164,17 @@ static inline const char *sdhc_timing_mode_str(enum sdhc_timing_mode timing)
 void sdhc_common_dt_props_init(struct sdhc_host_props *props, const struct sdhc_common_config *cfg);
 
 /**
- * @brief Restrict host capabilities with DT-derived configuration.
+ * @brief Restrict host properties and capabilities with DT-derived configuration.
  *
- * Clears the UHS-I bus speed modes in @p caps that @p cfg does not allow.
- * Call it after the host capabilities are read from the controller.
+ * Clears UHS-I bus speed modes, 8-bit bus support and eMMC HS400 modes in
+ * @p props that @p cfg or the controller's hardware capabilities do not allow.
+ * Call it after @ref sdhc_common_dt_props_init and after reading the host
+ * capabilities from the controller.
  *
- * @param caps Host capabilities to restrict.
- * @param cfg  DT-derived configuration for the host controller.
+ * @param props Host properties to restrict.
+ * @param cfg   DT-derived configuration for the host controller.
  */
-void sdhc_common_dt_caps_restrict(struct sdhc_host_caps *caps,
-				  const struct sdhc_common_config *cfg);
+void sdhc_common_dt_props_restrict(struct sdhc_host_props *props,
+				   const struct sdhc_common_config *cfg);
 
 #endif /* ZEPHYR_DRIVERS_SDHC_SDHC_COMMON_H_ */
