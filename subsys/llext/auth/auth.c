@@ -136,6 +136,7 @@ int llext_auth_load(struct llext_loader *ldr, const char *name, struct llext **e
 {
 	struct llext_auth_ctx *ctx = &llext_auth_cur;
 	enum llext_auth_outcome outcome;
+	const uint8_t *keyhash = NULL;
 	int ret = 0;
 
 	*ext = NULL;
@@ -184,6 +185,16 @@ int llext_auth_load(struct llext_loader *ldr, const char *name, struct llext **e
 	llext_finalize(ldr);
 
 out:
+	if (outcome == LLEXT_AUTH_NO_ANCHOR ||
+	    (outcome == LLEXT_AUTH_PERMISSIVE_ACCEPT && ctx->overridden == LLEXT_AUTH_NO_ANCHOR)) {
+		keyhash = ctx->keyhash;
+	}
+
+	llext_auth_emit(outcome, outcome == LLEXT_AUTH_PERMISSIVE_ACCEPT ? ctx->overridden
+									 : LLEXT_AUTH_ACCEPTED,
+			ctx->verified, name, ctx->info.digest_len != 0U ? &ctx->info : NULL,
+			keyhash);
+
 	return ret != 0 ? ret : llext_auth_errno(outcome);
 }
 
@@ -375,6 +386,8 @@ int llext_auth_commit(const struct llext *ext)
 	}
 
 	ret = llext_auth_floor_commit(&ext->auth.id, ext->auth.counter);
+	llext_auth_emit(ret == 0 ? LLEXT_AUTH_COMMITTED : LLEXT_AUTH_STORAGE, LLEXT_AUTH_ACCEPTED,
+			true, ext->name, &ext->auth, NULL);
 
 out:
 	k_mutex_unlock(&llext_lock);

@@ -5,9 +5,13 @@
  */
 
 #include <errno.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/sys/iterable_sections.h>
 #include <zephyr/sys/util.h>
 
 #include "auth_priv.h"
+
+LOG_MODULE_DECLARE(llext, CONFIG_LLEXT_LOG_LEVEL);
 
 const char *llext_auth_outcome_str(enum llext_auth_outcome outcome)
 {
@@ -78,5 +82,56 @@ int llext_auth_errno(enum llext_auth_outcome outcome)
 		return -ENOMEM;
 	default:
 		return -EBADMSG;
+	}
+}
+
+static void log_event(const struct llext_auth_event *evt)
+{
+	const char *anchor = NULL;
+
+	if (evt->info != NULL) {
+		anchor = llext_auth_anchor_name(evt->info->anchor);
+	}
+
+	if (anchor == NULL) {
+		anchor = "-";
+	}
+
+	switch (evt->outcome) {
+	case LLEXT_AUTH_ACCEPTED:
+	case LLEXT_AUTH_COMMITTED:
+		LOG_INF("%s: %s (anchor %s, counter %u)", evt->name,
+			llext_auth_outcome_str(evt->outcome), anchor,
+			evt->info != NULL ? evt->info->counter : 0U);
+		break;
+	case LLEXT_AUTH_PERMISSIVE_ACCEPT:
+	case LLEXT_AUTH_UNSIGNED:
+		LOG_WRN("%s: %s (%s), UNVERIFIED", evt->name, llext_auth_outcome_str(evt->outcome),
+			llext_auth_outcome_str(evt->overridden));
+		break;
+	default:
+		LOG_ERR("%s: rejected, %s (anchor %s)", evt->name,
+			llext_auth_outcome_str(evt->outcome), anchor);
+		break;
+	}
+}
+
+void llext_auth_emit(enum llext_auth_outcome outcome, enum llext_auth_outcome overridden,
+		     bool verified, const char *name, const struct llext_auth_info *info,
+		     const uint8_t *keyhash)
+{
+	const struct llext_auth_event evt = {
+		.outcome = outcome,
+		.overridden = overridden,
+		.verified = verified,
+		.name = name,
+		.info = info,
+		.keyhash = keyhash,
+	};
+
+	log_event(&evt);
+
+	STRUCT_SECTION_FOREACH(llext_auth_event_handler, h) {
+		h->fn(&evt);
 	}
 }

@@ -260,6 +260,7 @@ enum llext_auth_outcome llext_auth_authenticate(struct llext_loader *ldr,
 	ctx->info.digest_len = p1.digest_len;
 	memcpy(ctx->info.digest, p1.digest, p1.digest_len);
 
+	ctx->keyhash = u->keyhash;
 	ctx->anchor = select_anchor(u);
 	if (ctx->anchor == NULL) {
 		ret = llext_auth_override(ctx, LLEXT_AUTH_NO_ANCHOR);
@@ -291,6 +292,7 @@ enum llext_auth_outcome llext_auth_authenticate(struct llext_loader *ldr,
 		return ret;
 	}
 
+	ctx->verified = true;
 	if (ctx->overridden == LLEXT_AUTH_ACCEPTED) {
 		ctx->info.trust = LLEXT_AUTH_VERIFIED;
 	}

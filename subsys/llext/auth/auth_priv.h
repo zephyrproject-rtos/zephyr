@@ -150,11 +150,13 @@ struct llext_auth_ctx {
 	struct llext_auth_unprot unprot;
 	const struct llext_auth_anchor *anchor;
 	const char *name;
+	const uint8_t *keyhash;
 	enum llext_auth_outcome overridden;
 	enum llext_auth_outcome link_outcome;
 	enum llext_auth_outcome loader_outcome;
 	bool has_abi;
 	bool reserved;
+	bool verified;
 	bool linking;
 };
 
@@ -181,6 +183,9 @@ int llext_auth_floor_slot_get(unsigned int slot, struct llext_auth_identity *id,
 			      uint32_t *counter);
 
 /* event.c */
+void llext_auth_emit(enum llext_auth_outcome outcome, enum llext_auth_outcome overridden,
+		     bool verified, const char *name, const struct llext_auth_info *info,
+		     const uint8_t *keyhash);
 int llext_auth_errno(enum llext_auth_outcome outcome);
 
 #endif /* ZEPHYR_SUBSYS_LLEXT_AUTH_PRIV_H_ */

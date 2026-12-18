@@ -9,6 +9,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <zephyr/sys/iterable_sections.h>
 #include <zephyr/sys/uuid.h>
 
 #ifdef __cplusplus
@@ -125,6 +126,47 @@ struct llext_auth_info {
 	/** Image hash */
 	uint8_t digest[LLEXT_AUTH_DIGEST_SIZE];
 };
+
+/** @brief Event passed to each authentication event handler. */
+struct llext_auth_event {
+	/** Outcome */
+	enum llext_auth_outcome outcome;
+	/** First overridden check for PERMISSIVE_ACCEPT, else ACCEPTED */
+	enum llext_auth_outcome overridden;
+	/** The fields in @ref info come from a signature-verified image */
+	bool verified;
+	/** Extension name, valid during the call only */
+	const char *name;
+	/** Authentication record or NULL, valid during the call only */
+	const struct llext_auth_info *info;
+	/** Untrusted image key hash, set for NO_ANCHOR only */
+	const uint8_t *keyhash;
+};
+
+/**
+ * @brief Authentication event handler.
+ *
+ * Called synchronously with the llext lock held. A handler must not block
+ * and must not load, unload or commit extensions.
+ *
+ * @param evt Event, valid during the call only.
+ */
+typedef void (*llext_auth_event_handler_t)(const struct llext_auth_event *evt);
+
+/** @cond INTERNAL_HIDDEN */
+struct llext_auth_event_handler {
+	llext_auth_event_handler_t fn;
+};
+/** @endcond */
+
+/**
+ * @brief Define an authentication event handler.
+ *
+ * @param _name Handler object name.
+ * @param _fn Function of type @ref llext_auth_event_handler_t.
+ */
+#define LLEXT_AUTH_EVENT_HANDLER_DEFINE(_name, _fn)                                                \
+	static const STRUCT_SECTION_ITERABLE(llext_auth_event_handler, _name) = {.fn = (_fn)}
 
 struct llext;
 
