@@ -16,6 +16,8 @@
 #include <wrap_max32_lp.h>
 #include <wrap_max32_sys.h>
 
+#include <soc.h>
+
 #include "gpio.h"
 
 #include <zephyr/logging/log.h>
@@ -100,7 +102,7 @@ void pm_state_exit_post_ops(enum pm_state state, uint8_t substate_id)
 		break;
 	case PM_STATE_SUSPEND_TO_RAM:
 #ifdef CONFIG_PM_S2RAM
-		max32xx_system_init();
+		max32_soc_system_init();
 #if DT_NODE_HAS_COMPAT(SYSTEM_TIMER_COMPANION_NODE, adi_max32_wut)
 		MXC_LP_EnableWUTAlarmWakeup();
 #endif

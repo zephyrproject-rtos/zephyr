@@ -16,7 +16,10 @@
 #include <zephyr/kernel.h>
 #include <zephyr/pm/policy.h>
 
+#include <wrap_max32_icc.h>
 #include <wrap_max32_sys.h>
+
+#include <soc.h>
 
 #ifdef CONFIG_MAX32_SECONDARY_RV32
 #include <fcr_regs.h>
@@ -85,6 +88,17 @@ void soc_early_reset_hook(void)
 
 #endif
 
+void max32_soc_system_init(void)
+{
+	/* Apply device related preinit configuration */
+	max32xx_system_init();
+
+	/* max32xx_system_init() enables the instruction cache */
+	if (IS_ENABLED(CONFIG_CPU_HAS_ICACHE) && !IS_ENABLED(CONFIG_ICACHE)) {
+		Wrap_MXC_ICC_Disable(MXC_ICC);
+	}
+}
+
 /**
  * @brief Perform basic hardware initialization at boot.
  *
@@ -92,8 +106,7 @@ void soc_early_reset_hook(void)
  */
 void soc_early_init_hook(void)
 {
-	/* Apply device related preinit configuration */
-	max32xx_system_init();
+	max32_soc_system_init();
 
 	/* Temporarily prevent  the system from entering standby to prevent debug lockout */
 #if defined(CONFIG_MAX32_STANDBY_DELAY) && (CONFIG_MAX32_STANDBY_DELAY > 0)

@@ -14,4 +14,16 @@
 
 #include <wrap_max32xxx.h>
 
+#ifndef _ASMLANGUAGE
+
+/**
+ * @brief Apply the SoC boot-time configuration.
+ *
+ * Runs the HAL system initialization, then disables the instruction cache
+ * when CONFIG_ICACHE is not set.
+ */
+void max32_soc_system_init(void);
+
+#endif /* !_ASMLANGUAGE */
+
 #endif /* _MAX32_SOC_H_ */
