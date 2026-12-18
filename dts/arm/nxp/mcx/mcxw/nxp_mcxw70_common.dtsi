@@ -213,9 +213,11 @@
 					       MCXW_CLK_DIV_NONE,
 					       MCXW_CLK_MODE_ENABLED_LP_STALL)>;
 		max-load-value = <0xffffffff>;
+		power-domains = <&deep_sleep_off_domain>;
 		#power-domain-cells = <0>;
 		#address-cells = <1>;
 		#size-cells = <0>;
+		zephyr,disabling-power-states = <&deep_sleep>;
 		status = "disabled";
 
 		lpit_0_channel0: lpit_channel@0 {
