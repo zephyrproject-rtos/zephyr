@@ -600,9 +600,13 @@ do {                                                                    \
 		"\n\t.type\t" #name ",%object")
 
 #elif defined(CONFIG_ARC) || defined(CONFIG_ARM64) \
-	|| defined(CONFIG_ARCH_POSIX) /*&& (__x86_64 or __i*86 or __aarch64__)*/ \
+	|| (defined(CONFIG_ARCH_POSIX) && !defined(__riscv)) \
 	|| defined(CONFIG_X86)
 
+/*
+ * The POSIX path here is intended for x86 and AArch64 targets.
+ * POSIX ARM (32-bit) and RISC-V use their architecture-specific branches.
+ */
 #define GEN_ABSOLUTE_SYM(name, value)               \
 	__asm__ __volatile__(".globl\t" #name "\n\t.equ\t" #name \
 		",%c0"                              \
@@ -613,8 +617,8 @@ do {                                                                    \
 		"\n\t.equ\t" #name "," #value       \
 		"\n\t.type\t" #name ",@object")
 
-#elif defined(CONFIG_RISCV) || defined(CONFIG_XTENSA) || \
-	defined(CONFIG_MIPS) || defined(CONFIG_OPENRISC)
+#elif defined(CONFIG_RISCV) || (defined(CONFIG_ARCH_POSIX) && defined(__riscv)) || \
+	defined(CONFIG_XTENSA) || defined(CONFIG_MIPS) || defined(CONFIG_OPENRISC)
 
 /* No special prefixes necessary for constants in this arch AFAICT */
 #define GEN_ABSOLUTE_SYM(name, value)		\
