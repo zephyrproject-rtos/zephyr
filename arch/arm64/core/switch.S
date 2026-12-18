@@ -267,7 +267,7 @@ oops:
 inv:
 	mov	x0, #0 /* K_ERR_CPU_EXCEPTION */
 	mov	x1, sp
-	bl	z_arm64_fatal_error
+	bl	z_arm64_sync_exc_fatal
 
 	/* Return here only in case of recoverable error */
 	.cfi_endproc
