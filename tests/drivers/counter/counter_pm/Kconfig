@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "Counter PM tests"
+
+config TEST_COUNTER_PM_RUNTIME
+	bool "Test consumer-managed Counter Runtime PM"
+	depends on PM_DEVICE_RUNTIME
+
+source "Kconfig.zephyr"
