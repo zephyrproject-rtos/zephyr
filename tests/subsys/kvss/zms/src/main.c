@@ -101,6 +101,9 @@ static void after(void *data)
 
 	fixture->fs.sector_count = TEST_SECTOR_COUNT;
 	fixture->fs.mount_flags = 0;
+#ifdef CONFIG_ZMS_LOOKUP_CACHE_CUSTOM_HASH
+	fixture->fs.lookup_cache_hash = NULL;
+#endif
 }
 
 ZTEST_SUITE(zms, NULL, setup, before, after, NULL);
@@ -1395,6 +1398,88 @@ ZTEST_F(zms, test_zms_cache_hash_quality)
 	TC_PRINT("Cache occupancy: %u\n", (unsigned int)num);
 	zassert_between_inclusive(num, MIN_CACHE_OCCUPANCY, TEST_ZMS_LOOKUP_CACHE_SIZE,
 				  "too low cache occupancy - poor hash quality");
+#else
+	ztest_test_skip();
+#endif
+}
+
+#ifdef CONFIG_ZMS_LOOKUP_CACHE_CUSTOM_HASH
+static uint32_t test_identity_hash(zms_id_t id)
+{
+	return (uint32_t)id;
+}
+
+static uint32_t test_constant_hash(zms_id_t id)
+{
+	ARG_UNUSED(id);
+
+	return 0;
+}
+#endif
+
+/*
+ * Test that a custom ZMS lookup cache hash function is used to place entries
+ * in the cache and that ZMS works correctly even with a degenerate hash.
+ */
+ZTEST_F(zms, test_zms_cache_custom_hash)
+{
+#ifdef CONFIG_ZMS_LOOKUP_CACHE_CUSTOM_HASH
+	int err;
+	size_t num;
+	uint64_t ate_addr;
+	uint16_t data;
+
+	fixture->fs.sector_count = 4;
+	fixture->fs.lookup_cache_hash = test_identity_hash;
+	err = setup_lookup_cache(&fixture->fs);
+	zassert_true(err == 0, "setup_lookup_cache call failure: %d", err);
+	err = zms_mount(&fixture->fs);
+	zassert_true(err == 0, "zms_mount call failure: %d", err);
+
+	for (int id = 0; id < TEST_ZMS_LOOKUP_CACHE_SIZE; id++) {
+		data = id;
+		err = zms_write(&fixture->fs, id, &data, sizeof(data));
+		zassert_equal(err, sizeof(data), "zms_write call failure: %d", err);
+		/* zms_write() may close the sector and run GC before writing the ATE */
+		ate_addr = fixture->fs.ate_wra + fixture->fs.ate_size;
+		zassert_equal(fixture->fs.lookup_cache[id], ate_addr,
+			      "entry %d not placed at custom hash position", id);
+	}
+
+	num = num_occupied_cache_entries(&fixture->fs);
+	zassert_equal(num, TEST_ZMS_LOOKUP_CACHE_SIZE, "custom hash not used");
+
+	err = zms_clear(&fixture->fs);
+	zassert_true(err == 0, "zms_clear call failure: %d", err);
+
+	fixture->fs.lookup_cache_hash = test_constant_hash;
+	err = zms_mount(&fixture->fs);
+	zassert_true(err == 0, "zms_mount call failure: %d", err);
+
+	for (int id = 0; id < TEST_ZMS_LOOKUP_CACHE_SIZE; id++) {
+		data = id;
+		err = zms_write(&fixture->fs, id, &data, sizeof(data));
+		zassert_equal(err, sizeof(data), "zms_write call failure: %d", err);
+	}
+
+	num = num_occupied_cache_entries(&fixture->fs);
+	zassert_equal(num, 1, "custom hash not used");
+
+	for (int id = 0; id < TEST_ZMS_LOOKUP_CACHE_SIZE; id++) {
+		err = zms_read(&fixture->fs, id, &data, sizeof(data));
+		zassert_equal(err, sizeof(data), "zms_read call failure: %d", err);
+		zassert_equal(data, id, "incorrect data read");
+	}
+
+	for (int id = 0; id < TEST_ZMS_LOOKUP_CACHE_SIZE; id++) {
+		err = zms_delete(&fixture->fs, id);
+		zassert_equal(0, err, "zms_delete failed: %d", err);
+	}
+
+	for (int id = 0; id < TEST_ZMS_LOOKUP_CACHE_SIZE; id++) {
+		err = zms_read(&fixture->fs, id, &data, sizeof(data));
+		zassert_equal(-ENOENT, err, "zms_read after delete: %d", err);
+	}
 #else
 	ztest_test_skip();
 #endif
