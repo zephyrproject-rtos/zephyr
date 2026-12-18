@@ -10,6 +10,7 @@
 #include <zephyr/drivers/clock_control.h>
 #include <zephyr/irq.h>
 #include <zephyr/pm/device.h>
+#include <zephyr/pm/policy.h>
 #include <zephyr/spinlock.h>
 #include <fsl_lpit.h>
 #include <zephyr/logging/log.h>
@@ -63,6 +64,9 @@ struct mcux_lpit_config {
 	clock_control_subsys_t clock_subsys;
 	const struct device *parent;
 	bool pm_clock_control;
+#if defined(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS)
+	bool pm_constraints;
+#endif
 	/* Point to array of channels data for this LPIT instance */
 	struct mcux_lpit_channel_data *const *data;
 	/* Point to array of channel devices for this LPIT instance */
@@ -112,6 +116,11 @@ static int mcux_lpit_start(const struct device *dev)
 
 	if (data->running == 0U) {
 		pm_device_busy_set(config->parent);
+#if defined(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS)
+		if (config->pm_constraints) {
+			pm_policy_device_power_lock_get(config->parent);
+		}
+#endif
 	}
 	data->running |= mask;
 	pm_device_busy_set(dev);
@@ -139,6 +148,11 @@ static int mcux_lpit_stop(const struct device *dev)
 		data->running &= ~mask;
 		pm_device_busy_clear(dev);
 		if (data->running == 0U) {
+#if defined(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS)
+			if (config->pm_constraints) {
+				pm_policy_device_power_lock_put(config->parent);
+			}
+#endif
 			pm_device_busy_clear(config->parent);
 		}
 	}
@@ -570,6 +584,13 @@ static DEVICE_API(counter, mcux_lpit_driver_api) = {
 #define MCUX_LPIT_SETUP_IRQ_CONFIG(n) MCUX_LPIT_IRQ_CONFIG_DECLARATIONS(n);
 #define MCUX_LPIT_SETUP_IRQ_ARRAY(ignored)
 
+#if defined(CONFIG_PM_POLICY_DEVICE_CONSTRAINTS)
+#define MCUX_LPIT_PM_CONSTRAINTS_INIT(n)                                                     \
+	.pm_constraints = DT_INST_NODE_HAS_PROP(n, zephyr_disabling_power_states),
+#else
+#define MCUX_LPIT_PM_CONSTRAINTS_INIT(n)
+#endif
+
 #define COUNTER_MCUX_LPIT_DEVICE_INIT(n)                                                           \
                                                                                                    \
 	BUILD_ASSERT(!LPIT_RUNTIME_AUTO(DT_DRV_INST(n)) ||                                         \
@@ -624,6 +645,7 @@ static DEVICE_API(counter, mcux_lpit_driver_api) = {
 		.clock_subsys = (clock_control_subsys_t)DT_INST_CLOCKS_CELL(n, name),              \
 		.parent = DEVICE_DT_INST_GET(n),                                                  \
 		.pm_clock_control = LPIT_PM_CLOCK_CONTROL(DT_INST_CLOCKS_CTLR(n)),                 \
+		MCUX_LPIT_PM_CONSTRAINTS_INIT(n)                                                  \
 		.data = mcux_lpit_##n##_channel_datas,                                             \
 		.channels = mcux_lpit_##n##_channels,                                              \
 	};                                                                                         \
