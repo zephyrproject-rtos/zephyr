@@ -146,16 +146,37 @@ static void eth_fake_iface_init(struct net_if *iface)
 	ethernet_init(iface);
 }
 
+/* The header of the frame that the Ethernet L2 gave to the driver for the
+ * packet that a test watches.
+ */
+static struct net_pkt *sent_pkt_watched;
+static struct net_eth_vlan_hdr sent_hdr;
+static size_t sent_hdr_len;
+
 static int eth_fake_send(const struct device *dev, struct net_pkt *pkt)
 {
 	ARG_UNUSED(dev);
-	ARG_UNUSED(pkt);
+
+	if (pkt == sent_pkt_watched) {
+		sent_hdr_len = net_buf_linearize(&sent_hdr, sizeof(sent_hdr), pkt->buffer, 0,
+						 sizeof(sent_hdr));
+	}
 
 	return 0;
 }
 
+static enum ethernet_hw_caps eth_fake_get_capabilities(const struct device *dev,
+						       struct net_if *iface)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(iface);
+
+	return ETHERNET_HW_VLAN;
+}
+
 static DEVICE_API(ethernet, eth_fake_api_funcs) = {
 	.iface_api.init = eth_fake_iface_init,
+	.get_capabilities = eth_fake_get_capabilities,
 	.send = eth_fake_send,
 };
 
@@ -919,6 +940,332 @@ ZTEST(net_pkt_filter_test_suite, test_npf_eth_frames_flag)
 
 	/* An L2 of its own declares it in its flags */
 	check_eth_conditions(own_l2_iface, true);
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_eth_send_no_eth_hdr)
+{
+	struct net_in_addr src = { { { 192, 0, 2, 1 } } };
+	struct net_in_addr dst = { { { 192, 0, 2, 2 } } };
+	struct net_pkt *pkt;
+
+	npf_append_send_rule(&reject_non_ip);
+	npf_append_send_rule(&npf_default_ok);
+
+	/* The send rules see an IP packet before the Ethernet L2 builds its
+	 * header. Read as an Ethernet header, its IP header would give the
+	 * type 0xc000 from the source address, and so not IP.
+	 */
+	pkt = build_test_ip_pkt(&src, &dst, NET_AF_INET, dummy_iface_a);
+	zexpect_true(net_pkt_filter_send_ok(pkt));
+	zexpect_false(net_pkt_is_npf_send(pkt));
+	net_pkt_unref(pkt);
+
+	/* The frame of a raw packet socket has its Ethernet header */
+	pkt = build_test_pkt(NET_ETH_PTYPE_IP, 100, dummy_iface_a);
+	net_pkt_set_family(pkt, NET_AF_PACKET);
+	zexpect_true(net_pkt_filter_send_ok(pkt));
+	net_pkt_unref(pkt);
+
+	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 100, dummy_iface_a);
+	net_pkt_set_family(pkt, NET_AF_PACKET);
+	zexpect_false(net_pkt_filter_send_ok(pkt));
+	net_pkt_unref(pkt);
+
+	/* So has a frame that a bridge forwards */
+	pkt = build_test_pkt(NET_ETH_PTYPE_ARP, 100, dummy_iface_a);
+	net_pkt_set_l2_bridged(pkt, true);
+	zexpect_false(net_pkt_filter_send_ok(pkt));
+	net_pkt_unref(pkt);
+
+	zassert_true(npf_remove_all_send_rules());
+}
+
+static struct net_eth_addr sent_addr[1];
+static NPF_ETH_SRC_ADDR_MATCH(match_sent_src, sent_addr);
+static NPF_ETH_SRC_ADDR_UNMATCH(unmatch_sent_src, sent_addr);
+static NPF_ETH_DST_ADDR_MATCH(match_sent_dst, sent_addr);
+static NPF_ETH_DST_ADDR_UNMATCH(unmatch_sent_dst, sent_addr);
+static NPF_ETH_TYPE_MATCH(match_sent_type, 0);
+static NPF_ETH_TYPE_UNMATCH(unmatch_sent_type, 0);
+static NPF_ETH_VLAN_TYPE_MATCH(match_sent_vlan_type, 0);
+static NPF_ETH_VLAN_TYPE_UNMATCH(unmatch_sent_vlan_type, 0);
+
+/* A rule that applies one condition, to evaluate it as a send rule */
+static NPF_RULE(eval_send_rule, NET_OK, match_sent_src);
+
+static bool eval_send(struct npf_test *test, struct net_pkt *pkt)
+{
+	bool result;
+
+	eval_send_rule.tests[0] = test;
+	npf_append_send_rule(&eval_send_rule);
+	npf_append_send_rule(&npf_default_drop);
+
+	result = net_pkt_filter_send_ok(pkt);
+
+	zassert_true(npf_remove_all_send_rules());
+
+	return result;
+}
+
+/* An IP packet as the IP layer passes it on, with the type that its finalize
+ * step sets for the L2.
+ */
+static struct net_pkt *build_send_ip_pkt(void *src, void *dst, net_sa_family_t family)
+{
+	struct net_pkt *pkt = build_test_ip_pkt(src, dst, family, dummy_iface_a);
+
+	net_pkt_set_ll_proto_type(pkt,
+				  family == NET_AF_INET ? NET_ETH_PTYPE_IP : NET_ETH_PTYPE_IPV6);
+
+	return pkt;
+}
+
+/* A send rule that copies the watched packet as the send rules see it. A
+ * packet sent through a VLAN interface passes the send rules twice: on the
+ * VLAN interface, and then on the Ethernet one with its tag set.
+ */
+#define MAX_FILTER_PASSES 2
+static struct net_pkt *filtered_copy[MAX_FILTER_PASSES];
+static size_t filtered_copies;
+
+static bool copy_filtered_pkt(struct npf_test *test, struct net_pkt *pkt)
+{
+	ARG_UNUSED(test);
+
+	if (pkt == sent_pkt_watched && filtered_copies < ARRAY_SIZE(filtered_copy)) {
+		filtered_copy[filtered_copies] = net_pkt_clone(pkt, K_NO_WAIT);
+		filtered_copies++;
+	}
+
+	return false;
+}
+
+static struct {
+	struct npf_test test;
+} copy_filtered = { .test.fn = copy_filtered_pkt };
+static NPF_RULE(copy_filtered_rule, NET_OK, copy_filtered);
+
+/* Check that the conditions find in a packet, as the send rules saw it before
+ * the L2 built the header, what the L2 then put in the header.
+ */
+static void expect_conditions_as_sent(struct net_pkt *copy)
+{
+	/* The Ethernet type is where the VLAN header starts */
+	bool is_vlan = sent_hdr.vlan.tpid == net_htons(NET_ETH_PTYPE_VLAN);
+
+	sent_addr[0] = sent_hdr.src;
+	zexpect_true(eval_send(&match_sent_src.test, copy));
+	zexpect_false(eval_send(&unmatch_sent_src.test, copy));
+
+	sent_addr[0] = sent_hdr.dst;
+	zexpect_true(eval_send(&match_sent_dst.test, copy));
+	zexpect_false(eval_send(&unmatch_sent_dst.test, copy));
+
+	match_sent_type.type = sent_hdr.vlan.tpid;
+	unmatch_sent_type.type = sent_hdr.vlan.tpid;
+	zexpect_true(eval_send(&match_sent_type.test, copy));
+	zexpect_false(eval_send(&unmatch_sent_type.test, copy));
+
+	match_sent_vlan_type.type = sent_hdr.type;
+	unmatch_sent_vlan_type.type = sent_hdr.type;
+	zexpect_equal(eval_send(&match_sent_vlan_type.test, copy), is_vlan);
+	zexpect_equal(eval_send(&unmatch_sent_vlan_type.test, copy), !is_vlan);
+}
+
+/* Send the packet, and check every pass of the send rules over it against the
+ * frame that the Ethernet L2 gives to the driver.
+ */
+static void expect_send_conditions_as_sent(struct net_pkt *pkt, size_t passes)
+{
+	npf_append_send_rule(&copy_filtered_rule);
+	npf_append_send_rule(&npf_default_ok);
+
+	filtered_copies = 0;
+	sent_hdr_len = 0;
+	sent_pkt_watched = pkt;
+	zassert_ok(net_send_data(pkt));
+	zassert_true(WAIT_FOR(sent_hdr_len > 0U, USEC_PER_SEC, k_msleep(1)));
+	sent_pkt_watched = NULL;
+	zassert_true(npf_remove_all_send_rules());
+	zassert_equal(sent_hdr_len, sizeof(sent_hdr));
+	zassert_equal(filtered_copies, passes);
+
+	for (size_t i = 0; i < filtered_copies; i++) {
+		zassert_not_null(filtered_copy[i]);
+		expect_conditions_as_sent(filtered_copy[i]);
+		net_pkt_unref(filtered_copy[i]);
+	}
+}
+
+ZTEST(net_pkt_filter_test_suite, test_npf_eth_send_metadata)
+{
+	struct net_eth_addr peer = { { 0x00, 0x00, 0x5e, 0x00, 0x53, 0x42 } };
+	struct net_in_addr src = { { { 192, 0, 2, 1 } } };
+	struct net_in_addr unicast = { { { 192, 0, 2, 2 } } };
+	struct net_in_addr mcast = { { { 224, 0, 0, 251 } } };
+	struct net_in_addr bcast = { { { 255, 255, 255, 255 } } };
+	struct net_in6_addr src6 = { { { 0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+					 0, 0, 0, 0, 0, 0, 0, 0x1 } } };
+	struct net_in6_addr mcast6 = { { { 0xff, 0x02, 0, 0, 0, 0, 0, 0,
+					   0, 0, 0, 0, 0, 0, 0, 0x1 } } };
+	struct net_pkt *pkt;
+
+	/* IPv4 multicast and broadcast go to an address that the L2 derives */
+	pkt = build_send_ip_pkt(&src, &mcast, NET_AF_INET);
+	expect_send_conditions_as_sent(pkt, 1);
+
+	pkt = build_send_ip_pkt(&src, &bcast, NET_AF_INET);
+	expect_send_conditions_as_sent(pkt, 1);
+
+	pkt = build_send_ip_pkt(&src6, &mcast6, NET_AF_INET6);
+	expect_send_conditions_as_sent(pkt, 1);
+
+	/* A unicast packet whose neighbor is known goes to that address */
+	pkt = build_send_ip_pkt(&src, &unicast, NET_AF_INET);
+	(void)net_linkaddr_set(net_pkt_lladdr_dst(pkt), peer.addr, sizeof(peer));
+	expect_send_conditions_as_sent(pkt, 1);
+
+	/* A priority tagged packet goes with a VLAN header */
+	pkt = build_send_ip_pkt(&src, &mcast, NET_AF_INET);
+	net_pkt_set_vlan_tag(pkt, NET_VLAN_TAG_PRIORITY);
+	expect_send_conditions_as_sent(pkt, 1);
+
+	/* Without ARP an IPv4 unicast packet goes to the broadcast address */
+	if (!IS_ENABLED(CONFIG_NET_ARP)) {
+		pkt = build_send_ip_pkt(&src, &unicast, NET_AF_INET);
+		expect_send_conditions_as_sent(pkt, 1);
+	}
+
+	/* Before ARP has resolved the address of an IPv4 unicast packet, no
+	 * destination test applies to it.
+	 */
+	pkt = build_send_ip_pkt(&src, &unicast, NET_AF_INET);
+	sent_addr[0] = peer;
+	if (IS_ENABLED(CONFIG_NET_ARP)) {
+		zexpect_false(eval_send(&match_sent_dst.test, pkt));
+		zexpect_false(eval_send(&unmatch_sent_dst.test, pkt));
+	}
+
+	/* The L2 does not send a packet without a type, so no test applies */
+	net_pkt_set_ll_proto_type(pkt, 0U);
+	zexpect_false(eval_send(&ip_packet.test, pkt));
+	zexpect_false(eval_send(&not_ip_packet.test, pkt));
+	zexpect_false(eval_send(&vlan_ip_packet.test, pkt));
+	zexpect_false(eval_send(&vlan_not_ip_packet.test, pkt));
+	zexpect_false(eval_send(&match_sent_src.test, pkt));
+	zexpect_false(eval_send(&unmatch_sent_src.test, pkt));
+	zexpect_false(eval_send(&match_sent_dst.test, pkt));
+	zexpect_false(eval_send(&unmatch_sent_dst.test, pkt));
+
+	/* A VLAN interface tags all of its packets */
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IP);
+	net_pkt_set_iface(pkt, find_virtual_iface(VIRTUAL_INTERFACE_VLAN));
+	zexpect_false(eval_send(&ip_packet.test, pkt));
+	zexpect_true(eval_send(&vlan_ip_packet.test, pkt));
+	net_pkt_unref(pkt);
+
+	/* The rules of example 1 keep an IP packet that is sent */
+	npf_insert_send_rule(&npf_default_drop);
+	npf_insert_send_rule(&small_ip_pkt);
+
+	pkt = build_send_ip_pkt(&src, &unicast, NET_AF_INET);
+	zexpect_true(net_pkt_filter_send_ok(pkt));
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_ARP);
+	zexpect_false(net_pkt_filter_send_ok(pkt));
+	net_pkt_unref(pkt);
+
+	zassert_true(npf_remove_all_send_rules());
+}
+
+#define TEST_VLAN_TAG 100
+
+ZTEST(net_pkt_filter_test_suite, test_npf_eth_send_vlan_iface)
+{
+	struct net_in_addr src = { { { 198, 51, 100, 1 } } };
+	struct net_in_addr netmask = { { { 255, 255, 255, 0 } } };
+	struct net_in_addr bcast = { { { 198, 51, 100, 255 } } };
+	struct net_in_addr mcast = { { { 224, 0, 0, 251 } } };
+	struct net_if *vlan_iface;
+	struct net_pkt *pkt;
+
+	zassert_ok(net_eth_vlan_enable(dummy_iface_a, TEST_VLAN_TAG));
+	vlan_iface = net_eth_get_vlan_iface(dummy_iface_a, TEST_VLAN_TAG);
+	zassert_not_null(vlan_iface);
+	zassert_ok(net_if_up(vlan_iface));
+	zassert_true(WAIT_FOR(net_if_is_up(vlan_iface), USEC_PER_SEC, k_msleep(1)));
+
+	zassert_not_null(net_if_ipv4_addr_add(vlan_iface, &src, NET_ADDR_MANUAL, 0));
+	zassert_true(net_if_ipv4_set_netmask_by_addr(vlan_iface, &src, &netmask));
+
+	/* A packet of the VLAN interface passes the send rules on it, and then
+	 * on the Ethernet interface with the tag of the VLAN set.
+	 */
+	pkt = build_test_ip_pkt(&src, &mcast, NET_AF_INET, vlan_iface);
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IP);
+	expect_send_conditions_as_sent(pkt, 2);
+	zexpect_equal(net_eth_vlan_get_vid(net_ntohs(sent_hdr.vlan.tci)), TEST_VLAN_TAG);
+
+	/* The broadcast address of the VLAN interface goes to the Ethernet
+	 * broadcast address.
+	 */
+	pkt = build_test_ip_pkt(&src, &bcast, NET_AF_INET, vlan_iface);
+	net_pkt_set_ll_proto_type(pkt, NET_ETH_PTYPE_IP);
+	expect_send_conditions_as_sent(pkt, 2);
+	zexpect_mem_equal(&sent_hdr.dst, net_eth_broadcast_addr(), sizeof(sent_hdr.dst));
+
+	zexpect_true(net_if_ipv4_addr_rm(vlan_iface, &src));
+	zexpect_ok(net_if_down(vlan_iface));
+	zassert_ok(net_eth_vlan_disable(dummy_iface_a, TEST_VLAN_TAG));
+}
+
+#if defined(CONFIG_SPIN_VALIDATE)
+#define LOCK_HOLDER_STACK_SIZE 1024
+static K_THREAD_STACK_DEFINE(lock_holder_stack, LOCK_HOLDER_STACK_SIZE);
+static struct k_thread lock_holder_thread;
+static K_SEM_DEFINE(iface_locked, 0, 1);
+
+static void hold_iface_lock(void *p1, void *p2, void *p3)
+{
+	struct net_if *iface = p1;
+
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	net_if_lock(iface);
+	k_sem_give(&iface_locked);
+	k_msleep(50);
+	net_if_unlock(iface);
+}
+#endif /* CONFIG_SPIN_VALIDATE */
+
+ZTEST(net_pkt_filter_test_suite, test_npf_eth_send_iface_locked)
+{
+#if defined(CONFIG_SPIN_VALIDATE)
+	struct net_in_addr src = { { { 192, 0, 2, 1 } } };
+	struct net_in_addr unicast = { { { 192, 0, 2, 2 } } };
+	struct net_pkt *pkt;
+
+	/* The destination of an IPv4 unicast packet depends on whether it is a
+	 * broadcast address of the interface, which takes the interface lock.
+	 * The send rules wait for another thread that holds it without
+	 * switching context in the rule list lock.
+	 */
+	pkt = build_send_ip_pkt(&src, &unicast, NET_AF_INET);
+
+	k_thread_create(&lock_holder_thread, lock_holder_stack,
+			K_THREAD_STACK_SIZEOF(lock_holder_stack), hold_iface_lock, dummy_iface_a,
+			NULL, NULL, K_PRIO_COOP(1), 0, K_NO_WAIT);
+	zassert_ok(k_sem_take(&iface_locked, K_SECONDS(1)));
+
+	sent_addr[0] = *net_eth_broadcast_addr();
+	zexpect_equal(eval_send(&match_sent_dst.test, pkt), !IS_ENABLED(CONFIG_NET_ARP));
+
+	zassert_ok(k_thread_join(&lock_holder_thread, K_SECONDS(1)));
+	net_pkt_unref(pkt);
+#else
+	ztest_test_skip();
+#endif /* CONFIG_SPIN_VALIDATE */
 }
 
 /*

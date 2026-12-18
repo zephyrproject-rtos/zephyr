@@ -280,6 +280,11 @@ struct net_pkt {
 #if defined(CONFIG_NET_IPV6_NBR_CACHE)
 	uint8_t ipv6_iface_bound : 1; /* Keep explicit IPv6 interface through resolution. */
 #endif
+#if defined(CONFIG_NET_PKT_FILTER)
+	uint8_t npf_send : 1;	 /* The send rules of the packet filter are
+				  * being applied to this packet.
+				  */
+#endif
 
 	/* bitfield byte alignment boundary */
 
@@ -453,6 +458,16 @@ struct net_pkt {
 	/* Segmentation type, see enum net_gso_type */
 	uint8_t gso_type : 2;
 #endif /* CONFIG_NET_GSO */
+
+#if defined(CONFIG_NET_PKT_FILTER)
+	/* What the send rules take from the interface for a packet whose
+	 * Ethernet header the L2 has not built yet: whether the L2 sends it
+	 * with a VLAN header, and whether its IPv4 destination is a broadcast
+	 * address of the interface.
+	 */
+	uint8_t npf_vlan_hdr : 1;
+	uint8_t npf_ipv4_bcast : 1;
+#endif /* CONFIG_NET_PKT_FILTER */
 
 	/* @endcond */
 };
@@ -735,6 +750,69 @@ static inline void net_pkt_set_l2_processed(struct net_pkt *pkt,
 					    bool is_l2_processed)
 {
 	pkt->l2_processed = is_l2_processed;
+}
+
+static inline bool net_pkt_is_npf_send(const struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_PKT_FILTER)
+	return !!(pkt->npf_send);
+#else
+	ARG_UNUSED(pkt);
+
+	return false;
+#endif
+}
+
+static inline void net_pkt_set_npf_send(struct net_pkt *pkt, bool is_npf_send)
+{
+#if defined(CONFIG_NET_PKT_FILTER)
+	pkt->npf_send = is_npf_send;
+#else
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(is_npf_send);
+#endif
+}
+
+static inline bool net_pkt_npf_vlan_hdr(const struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_PKT_FILTER)
+	return pkt->npf_vlan_hdr != 0U;
+#else
+	ARG_UNUSED(pkt);
+
+	return false;
+#endif
+}
+
+static inline void net_pkt_set_npf_vlan_hdr(struct net_pkt *pkt, bool has_vlan_hdr)
+{
+#if defined(CONFIG_NET_PKT_FILTER)
+	pkt->npf_vlan_hdr = has_vlan_hdr;
+#else
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(has_vlan_hdr);
+#endif
+}
+
+static inline bool net_pkt_npf_ipv4_bcast(const struct net_pkt *pkt)
+{
+#if defined(CONFIG_NET_PKT_FILTER)
+	return pkt->npf_ipv4_bcast != 0U;
+#else
+	ARG_UNUSED(pkt);
+
+	return false;
+#endif
+}
+
+static inline void net_pkt_set_npf_ipv4_bcast(struct net_pkt *pkt, bool is_bcast)
+{
+#if defined(CONFIG_NET_PKT_FILTER)
+	pkt->npf_ipv4_bcast = is_bcast;
+#else
+	ARG_UNUSED(pkt);
+	ARG_UNUSED(is_bcast);
+#endif
 }
 
 /**
