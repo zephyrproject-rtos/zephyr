@@ -52,3 +52,15 @@ tests:
     integration_platforms:
       - mps3/corstone300/an547
     extra_args: CONFIG_MPU_GAP_FILLING=y
+  kernel.memory_protection.userspace.coredump.xtensa:
+    filter: CONFIG_ARCH_HAS_USERSPACE
+    timeout: 120
+    platform_allow:
+      - qemu_xtensa/dc233c/mmu
+    integration_platforms:
+      - qemu_xtensa/dc233c/mmu
+    extra_configs:
+      - CONFIG_TEST_HW_STACK_PROTECTION=n
+      - CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=0
+      - CONFIG_DEBUG_COREDUMP=y
+      - CONFIG_DEBUG_COREDUMP_BACKEND_LOGGING=y
