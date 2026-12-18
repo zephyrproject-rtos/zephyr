@@ -53,6 +53,25 @@ enum net_context_state {
 	NET_CONTEXT_LISTENING = 3,
 };
 
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+/* The stack is done with the data of a zero-copy send when the last reference
+ * is dropped. Every buffer that points into the data holds one.
+ */
+struct net_zc_send {
+	/* On the list of completed sends */
+	sys_snode_t node;
+
+	/* Buffers that point into the data, and the sender while it sends */
+	atomic_t refs;
+
+	/* Set when the stack copied the data, or a part of it */
+	atomic_t copied;
+
+	/* Called in the networking work queue once all references are gone */
+	void (*done)(struct net_zc_send *zc);
+};
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
+
 /** @endcond */
 
 /**
@@ -312,6 +331,34 @@ __net_socket struct net_context {
 		/** Mutex used by condition variable */
 		struct k_mutex *lock;
 	} cond;
+
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+	/** Error queue of the socket */
+	struct {
+		/** Notifications the application has not read */
+		sys_slist_t queue;
+
+		/** Raised when a notification is queued, for poll() */
+		struct k_poll_signal wake;
+
+		/** ZSOCK_SO_ZEROCOPY is set */
+		bool zerocopy;
+
+		/** The socket carries a TLS socket and has no error queue */
+		bool excluded;
+
+		/** The socket is closed, notifications are dropped */
+		bool closed;
+
+		/** Id of the next zero-copy send */
+		uint32_t next_id;
+
+		/** Completion of the zero-copy send in progress, set by the
+		 *  socket layer for the duration of the call
+		 */
+		struct net_zc_send *send;
+	} errqueue;
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 #endif /* CONFIG_NET_SOCKETS */
 
 #if defined(CONFIG_NET_OFFLOAD)

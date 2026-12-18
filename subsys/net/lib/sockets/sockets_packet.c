@@ -113,6 +113,8 @@ static int zpacket_socket(int family, int type, int proto)
 	/* recv_q and accept_q are in union */
 	k_fifo_init(&ctx->recv_q);
 
+	zsock_errqueue_init(ctx);
+
 	/* Register the callback so that the socket is able to receive packets
 	 * as soon as it's created.
 	 */
@@ -255,6 +257,7 @@ ssize_t zpacket_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 			   net_socklen_t addrlen)
 {
 	k_timeout_t timeout = K_FOREVER;
+	struct zsock_zc_notif *zc;
 	int status;
 
 	if (!dest_addr) {
@@ -268,8 +271,15 @@ ssize_t zpacket_sendto_ctx(struct net_context *ctx, const void *buf, size_t len,
 		net_context_get_option(ctx, NET_OPT_SNDTIMEO, &timeout, NULL);
 	}
 
+	status = zsock_zc_send_begin(ctx, flags, len, &zc);
+	if (status < 0) {
+		errno = -status;
+		return -1;
+	}
+
 	status = net_context_sendto(ctx, buf, len, dest_addr, addrlen,
 				    NULL, timeout, ctx->user_data);
+	zsock_zc_send_end(ctx, zc, status);
 	if (status < 0) {
 		errno = -status;
 		return -1;
@@ -288,6 +298,7 @@ ssize_t zpacket_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *ms
 			    int flags)
 {
 	k_timeout_t timeout = K_FOREVER;
+	struct zsock_zc_notif *zc;
 	int status;
 
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
@@ -296,7 +307,14 @@ ssize_t zpacket_sendmsg_ctx(struct net_context *ctx, const struct net_msghdr *ms
 		net_context_get_option(ctx, NET_OPT_SNDTIMEO, &timeout, NULL);
 	}
 
+	status = zsock_zc_send_begin(ctx, flags, zsock_msg_data_len(msg), &zc);
+	if (status < 0) {
+		errno = -status;
+		return -1;
+	}
+
 	status = net_context_sendmsg(ctx, msg, flags, NULL, timeout, NULL);
+	zsock_zc_send_end(ctx, zc, status);
 	if (status < 0) {
 		errno = -status;
 		return -1;
@@ -312,6 +330,10 @@ ssize_t zpacket_recvfrom_ctx(struct net_context *ctx, void *buf, size_t max_len,
 	size_t recv_len = 0;
 	k_timeout_t timeout = K_FOREVER;
 	struct net_pkt *pkt;
+
+	if ((flags & ZSOCK_MSG_ERRQUEUE) != 0) {
+		return zsock_errqueue_recv(ctx, NULL);
+	}
 
 	if ((flags & ZSOCK_MSG_DONTWAIT) || sock_is_nonblock(ctx)) {
 		timeout = K_NO_WAIT;
@@ -524,6 +546,10 @@ static ssize_t zpacket_recvmsg_ctx(struct net_context *ctx, struct net_msghdr *m
 	if (msg == NULL) {
 		errno = EINVAL;
 		return -1;
+	}
+
+	if ((flags & ZSOCK_MSG_ERRQUEUE) != 0) {
+		return zsock_errqueue_recv(ctx, msg);
 	}
 
 	if (msg->msg_iov == NULL) {

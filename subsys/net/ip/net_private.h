@@ -678,4 +678,40 @@ static inline void net_ipv6_mld_send_leave(struct net_if *iface __unused,
 }
 #endif /* CONFIG_NET_IPV6_MLD */
 
+#if defined(CONFIG_NET_SOCKETS_ZEROCOPY)
+/* Start a zero-copy send. The caller holds the first reference. */
+void net_zc_send_init(struct net_zc_send *zc, void (*done)(struct net_zc_send *zc));
+
+/* Drop a reference. done() runs in the networking work queue after the last. */
+void net_zc_send_unref(struct net_zc_send *zc);
+
+static inline void net_zc_send_set_copied(struct net_zc_send *zc)
+{
+	(void)atomic_set(&zc->copied, 1);
+}
+
+static inline bool net_zc_send_is_copied(struct net_zc_send *zc)
+{
+	return atomic_get(&zc->copied) != 0;
+}
+
+/* A buffer that points to len bytes of data, which hold a reference to zc.
+ * NULL when none is free.
+ */
+struct net_buf *net_pkt_zc_buf_alloc(struct net_zc_send *zc, const void *data, size_t len);
+
+/* Replace the zero-copy buffers of pkt with copies, before it reaches code
+ * that is not allowed to see them. Returns 0, or -ENOBUFS when a copy cannot
+ * be allocated.
+ */
+int net_pkt_zc_copy(struct net_pkt *pkt);
+#else
+static inline int net_pkt_zc_copy(struct net_pkt *pkt)
+{
+	ARG_UNUSED(pkt);
+
+	return 0;
+}
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
+
 #endif /* ZEPHYR_SUBSYS_NET_IP_NET_PRIVATE_H_ */

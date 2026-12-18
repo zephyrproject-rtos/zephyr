@@ -1076,6 +1076,13 @@ static int shell_cmd_upload(const struct shell *sh, size_t argc,
 		}
 #endif /* CONFIG_NET_UDP_GSO */
 
+#ifdef CONFIG_NET_SOCKETS_ZEROCOPY
+		case 'Z':
+			param.options.zerocopy = true;
+			opt_cnt += 1;
+			break;
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
+
 		case 'I':
 			i++;
 			if (i >= argc) {
@@ -1349,6 +1356,13 @@ static int shell_cmd_upload2(const struct shell *sh, size_t argc,
 			break;
 		}
 #endif /* CONFIG_NET_UDP_GSO */
+
+#ifdef CONFIG_NET_SOCKETS_ZEROCOPY
+		case 'Z':
+			param.options.zerocopy = true;
+			opt_cnt += 1;
+			break;
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 
 		case 'I':
 			i++;
@@ -1977,6 +1991,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(zperf_cmd_tcp,
 #ifdef CONFIG_NET_CONTEXT_PRIORITY
 		  "-p: Specify custom packet priority\n"
 #endif /* CONFIG_NET_CONTEXT_PRIORITY */
+#ifdef CONFIG_NET_SOCKETS_ZEROCOPY
+		  "-Z: Send without copying the data, with MSG_ZEROCOPY\n"
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 		  "Example: tcp upload 192.0.2.2 1111 1 1K\n"
 		  "Example: tcp upload 2001:db8::2\n",
 		  cmd_tcp_upload),
@@ -2001,6 +2018,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(zperf_cmd_tcp,
 #ifdef CONFIG_NET_CONTEXT_PRIORITY
 		  "-p: Specify custom packet priority\n"
 #endif /* CONFIG_NET_CONTEXT_PRIORITY */
+#ifdef CONFIG_NET_SOCKETS_ZEROCOPY
+		  "-Z: Send without copying the data, with MSG_ZEROCOPY\n"
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 		  "Example: tcp upload2 v6 1 1K\n"
 		  "Example: tcp upload2 v4\n"
 #if defined(CONFIG_NET_IPV6) && defined(MY_IP6ADDR_SET)
@@ -2057,6 +2077,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(zperf_cmd_udp,
 #ifdef CONFIG_NET_UDP_GSO
 		  "-g count: Send count datagrams per call with UDP_SEGMENT\n"
 #endif /* CONFIG_NET_UDP_GSO */
+#ifdef CONFIG_NET_SOCKETS_ZEROCOPY
+		  "-Z: Send without copying the data, with MSG_ZEROCOPY\n"
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 		  "-I: Specify host interface name\n"
 		  "Example: udp upload 192.0.2.2 1111 1 1K 1M\n"
 		  "Example: udp upload 2001:db8::2\n",
@@ -2085,6 +2108,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(zperf_cmd_udp,
 #ifdef CONFIG_NET_UDP_GSO
 		  "-g count: Send count datagrams per call with UDP_SEGMENT\n"
 #endif /* CONFIG_NET_UDP_GSO */
+#ifdef CONFIG_NET_SOCKETS_ZEROCOPY
+		  "-Z: Send without copying the data, with MSG_ZEROCOPY\n"
+#endif /* CONFIG_NET_SOCKETS_ZEROCOPY */
 		  "-I: Specify host interface name\n"
 		  "Example: udp upload2 v4 1 1K 1M\n"
 		  "Example: udp upload2 v6\n"

@@ -272,10 +272,17 @@ static int send_udp(int sock, const struct zperf_upload_params *param, uint32_t 
 	int64_t end_time;
 	int64_t loop_time;
 	int segments;
+	int zc;
 	int ret;
+
+	zc = zperf_zc_setup(sock, param, NET_IPPROTO_UDP);
+	if (zc < 0) {
+		return zc;
+	}
 
 	segments = zperf_udp_gso_setup(sock, param, packet_size, &buf);
 	if (segments < 0) {
+		zperf_zc_release(sock, zc);
 		return segments;
 	}
 
@@ -289,6 +296,16 @@ static int send_udp(int sock, const struct zperf_upload_params *param, uint32_t 
 		loop_time = k_uptime_ticks();
 		if (loop_time >= end_time) {
 			break;
+		}
+
+		/* A zero-copy send has a buffer of its own, which the stack may
+		 * still read while the next one is filled.
+		 */
+		if (zc > 0) {
+			ret = zperf_zc_buf(sock, &buf);
+			if (ret < 0) {
+				goto release;
+			}
 		}
 
 		for (int i = 0; i < segments; i++) {
@@ -308,7 +325,13 @@ static int send_udp(int sock, const struct zperf_upload_params *param, uint32_t 
 			}
 		}
 
-		if (zsock_send(sock, buf, segments * packet_size, 0) < 0) {
+		if (zc > 0) {
+			ret = zperf_zc_send(sock, buf, packet_size);
+		} else {
+			ret = zsock_send(sock, buf, segments * packet_size, 0);
+		}
+
+		if (ret < 0) {
 			NET_ERR("Failed to send the packet (%d)", errno);
 			ret = -errno;
 			goto release;
@@ -326,17 +349,19 @@ static int send_udp(int sock, const struct zperf_upload_params *param, uint32_t 
 
 release:
 	zperf_udp_gso_release(segments);
+	zperf_zc_release(sock, zc);
 
 	return ret;
 }
 
 /* Send a whole block, reporting how much of it went out if that fails */
-static int send_block(int sock, const uint8_t *buf, size_t len, size_t *sent)
+static int send_block(int sock, const uint8_t *buf, size_t len, bool zerocopy, size_t *sent)
 {
 	*sent = 0;
 
 	while (*sent < len) {
-		ssize_t ret = zsock_send(sock, buf + *sent, len - *sent, 0);
+		ssize_t ret = zerocopy ? zperf_zc_send(sock, buf + *sent, len - *sent) :
+					 zsock_send(sock, buf + *sent, len - *sent, 0);
 
 		if (ret < 0) {
 			return -errno;
@@ -359,7 +384,13 @@ static int send_tcp(int sock, const struct zperf_upload_params *param, uint32_t 
 	int64_t start_time;
 	int64_t now;
 	size_t sent;
+	int zc;
 	int ret = 0;
+
+	zc = zperf_zc_setup(sock, param, NET_IPPROTO_TCP);
+	if (zc < 0) {
+		return zc;
+	}
 
 	start_time = k_uptime_ticks();
 	report_start = start_time;
@@ -367,12 +398,25 @@ static int send_tcp(int sock, const struct zperf_upload_params *param, uint32_t 
 	(void)memset(sample_packet, 'z', sizeof(sample_packet));
 
 	do {
-		ret = load_payload(param, &data_offset, sample_packet, packet_size);
-		if (ret < 0) {
-			return ret;
+		uint8_t *buf = sample_packet;
+
+		/* A zero-copy send has a buffer of its own, which the stack may
+		 * still read while the next one is filled.
+		 */
+		if (zc > 0) {
+			ret = zperf_zc_buf(sock, &buf);
+			if (ret < 0) {
+				stats->errors++;
+				goto release;
+			}
 		}
 
-		ret = send_block(sock, sample_packet, packet_size, &sent);
+		ret = load_payload(param, &data_offset, buf, packet_size);
+		if (ret < 0) {
+			goto release;
+		}
+
+		ret = send_block(sock, buf, packet_size, zc > 0, &sent);
 
 		/* The server counts every byte, those of a failed block too */
 		stats->bytes += sent;
@@ -388,7 +432,7 @@ static int send_tcp(int sock, const struct zperf_upload_params *param, uint32_t 
 		} else if (ret < 0) {
 			NET_ERR("Failed to send the packet (%d)", ret);
 			stats->errors++;
-			return ret;
+			goto release;
 		}
 
 		if (ret == 0) {
@@ -435,7 +479,12 @@ static int send_tcp(int sock, const struct zperf_upload_params *param, uint32_t 
 			 alloc_errors);
 	}
 
-	return 0;
+	ret = 0;
+
+release:
+	zperf_zc_release(sock, zc);
+
+	return ret;
 }
 
 static int exchange_results(int ctrl, const struct send_stats *sent,

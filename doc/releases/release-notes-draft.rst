@@ -256,6 +256,13 @@ Libraries / Subsystems
     :kconfig:option:`CONFIG_HTTP_SERVER` now implies :kconfig:option:`CONFIG_NET_CONTEXT_LINGER`,
     which adds a semaphore and the linger option to each network context and a delayed work item to
     each TCP connection.
+  * Sockets: UDP and packet sockets can send without copying the data with
+    :c:macro:`ZSOCK_MSG_ZEROCOPY` and the :c:macro:`ZSOCK_SO_ZEROCOPY` option, as on Linux.
+    The socket error queue, read with :c:macro:`ZSOCK_MSG_ERRQUEUE`, reports when the stack is
+    done with the data. Drivers allow it with :c:func:`net_if_set_tx_external_data`, which the
+    NXP ENET and LiteX LiteEth drivers do. See :ref:`socket_zerocopy` and
+    :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY`. zperf sends this way with the ``-Z`` option
+    of ``zperf udp upload`` and ``zperf tcp upload``, see :ref:`zperf`.
   * The :ref:`IEEE 1588 PTP stack <ptp_interface>` can join a domain selected at build time and
     filters received messages by domain number. PTP instances using different domain numbers can
     share a network.

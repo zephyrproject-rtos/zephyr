@@ -259,6 +259,7 @@ static void eth_iface_init(struct net_if *iface)
 
 	/* Each packet is copied into the TX frame buffer before it is sent */
 	net_if_set_tx_sg_frags(iface, NET_IF_TX_SG_FRAGS_UNLIMITED);
+	net_if_set_tx_external_data(iface, true);
 
 	if (config->phy_dev == NULL) {
 		LOG_WRN("No PHY device");

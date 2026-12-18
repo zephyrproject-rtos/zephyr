@@ -151,6 +151,7 @@ extern "C" {
 #define packet_mreq  net_packet_mreq
 #define in6_pktinfo  net_in6_pktinfo
 #define ifreq        net_ifreq
+#define sock_extended_err net_sock_extended_err
 
 #define SOL_TLS                           ZSOCK_SOL_TLS
 #define TLS_SEC_TAG_LIST                  ZSOCK_TLS_SEC_TAG_LIST
@@ -241,6 +242,7 @@ extern "C" {
 #define SO_DOMAIN                     ZSOCK_SO_DOMAIN
 #define SO_SOCKS5                     ZSOCK_SO_SOCKS5
 #define SO_TXTIME                     ZSOCK_SO_TXTIME
+#define SO_ZEROCOPY                   ZSOCK_SO_ZEROCOPY
 #define SCM_TXTIME                    ZSOCK_SCM_TXTIME
 #define SOF_TIMESTAMPING_RX_HARDWARE  ZSOCK_SOF_TIMESTAMPING_RX_HARDWARE
 #define SOF_TIMESTAMPING_TX_HARDWARE  ZSOCK_SOF_TIMESTAMPING_TX_HARDWARE
@@ -253,6 +255,12 @@ extern "C" {
 #define MSG_TRUNC    ZSOCK_MSG_TRUNC
 #define MSG_DONTWAIT ZSOCK_MSG_DONTWAIT
 #define MSG_WAITALL  ZSOCK_MSG_WAITALL
+#define MSG_ERRQUEUE ZSOCK_MSG_ERRQUEUE
+#define MSG_ZEROCOPY ZSOCK_MSG_ZEROCOPY
+
+#define SO_EE_ORIGIN_ZEROCOPY      ZSOCK_SO_EE_ORIGIN_ZEROCOPY
+#define SO_EE_CODE_ZEROCOPY_COPIED ZSOCK_SO_EE_CODE_ZEROCOPY_COPIED
+#define SO_EE_OFFENDER(ee)         ZSOCK_SO_EE_OFFENDER(ee)
 
 #define TCP_NODELAY    ZSOCK_TCP_NODELAY
 #define TCP_KEEPIDLE   ZSOCK_TCP_KEEPIDLE
@@ -265,6 +273,7 @@ extern "C" {
 #define IP_TOS               ZSOCK_IP_TOS
 #define IP_TTL               ZSOCK_IP_TTL
 #define IP_PKTINFO           ZSOCK_IP_PKTINFO
+#define IP_RECVERR           ZSOCK_IP_RECVERR
 #define IP_RECVTTL           ZSOCK_IP_RECVTTL
 #define IP_MTU               ZSOCK_IP_MTU
 #define IP_MULTICAST_IF      ZSOCK_IP_MULTICAST_IF
@@ -284,6 +293,7 @@ extern "C" {
 #define IPV6_LEAVE_GROUP                ZSOCK_IPV6_DROP_MEMBERSHIP
 #define IPV6_MTU                        ZSOCK_IPV6_MTU
 #define IPV6_V6ONLY                     ZSOCK_IPV6_V6ONLY
+#define IPV6_RECVERR                    ZSOCK_IPV6_RECVERR
 #define IPV6_RECVPKTINFO                ZSOCK_IPV6_RECVPKTINFO
 #define IPV6_PKTINFO                    ZSOCK_IPV6_PKTINFO
 #define IPV6_RECVHOPLIMIT               ZSOCK_IPV6_RECVHOPLIMIT
@@ -301,6 +311,7 @@ extern "C" {
 #define SOL_PACKET             ZSOCK_SOL_PACKET
 #define PACKET_ADD_MEMBERSHIP  ZSOCK_PACKET_ADD_MEMBERSHIP
 #define PACKET_DROP_MEMBERSHIP ZSOCK_PACKET_DROP_MEMBERSHIP
+#define PACKET_TX_TIMESTAMP    ZSOCK_PACKET_TX_TIMESTAMP
 #define PACKET_MR_MULTICAST    NET_PACKET_MR_MULTICAST
 #define PACKET_MR_PROMISC      NET_PACKET_MR_PROMISC
 #define PACKET_MR_ALLMULTI     NET_PACKET_MR_ALLMULTI

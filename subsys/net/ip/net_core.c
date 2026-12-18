@@ -545,6 +545,13 @@ int net_try_send_data(struct net_pkt *pkt, k_timeout_t timeout)
 		 * to RX processing.
 		 */
 		NET_DBG("Loopback pkt %p back to us", pkt);
+
+		/* A receiver may hold the data for as long as it wants */
+		ret = net_pkt_zc_copy(pkt);
+		if (ret < 0) {
+			goto err;
+		}
+
 		net_pkt_set_loopback(pkt, true);
 		net_pkt_set_l2_processed(pkt, true);
 

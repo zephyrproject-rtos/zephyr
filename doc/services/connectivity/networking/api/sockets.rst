@@ -119,6 +119,63 @@ IPv6 options
 The :c:macro:`ZSOCK_IP_DONTFRAG` and :c:macro:`ZSOCK_IPV6_DONTFRAG` options are
 used internally by the QUIC stack during DPLPMTUD probing (see :ref:`quic_dplpmtud`).
 
+.. _socket_zerocopy:
+
+Zero-copy sends
+***************
+
+With :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY`, a socket with the
+:c:macro:`ZSOCK_SO_ZEROCOPY` option set can send with :c:macro:`ZSOCK_MSG_ZEROCOPY`, as on
+Linux. The packet then points into the buffer of the application instead of a copy of it,
+and the application must not change or free the buffer until the error queue reports the
+send complete. The feature is experimental.
+
+* Each :c:func:`zsock_send`, :c:func:`zsock_sendto` or :c:func:`zsock_sendmsg` call with the
+  flag that sends data gets the next id of the socket, counting from 0. A call that fails, or
+  sends nothing, gets none. The flag does nothing on a socket without the option.
+* A send completes when the stack, and the driver, are done with the data. It may complete
+  after later sends. Completions of consecutive ids are reported as one range.
+* A send takes a notification for as long as it is in progress, and the notification then
+  stays queued until it is read or merged. A send fails with ``ENOBUFS`` when none is free.
+  :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY_BUF_COUNT` buffers point into the data of the
+  sends in progress, one for each part of the data.
+* UDP and packet sockets send without copying on an interface whose driver allows it with
+  :c:func:`net_if_set_tx_external_data`, when the parts of the data and the headers fit the
+  buffers the driver takes, see :c:func:`net_if_set_tx_sg_frags`. Otherwise the data is
+  copied, and the notification has the code :c:macro:`ZSOCK_SO_EE_CODE_ZEROCOPY_COPIED`. The
+  data is also copied for TCP sockets, user mode threads, UDP sends with options or with
+  segmentation offload, packets to an address of our own, and raw frames of packet sockets
+  whose first part is shorter than an Ethernet header with a VLAN tag. A packet that is sent
+  out on another interface than it was built for, one that does not allow it, is copied before
+  it reaches the driver.
+
+Linux takes the flag on TCP and UDP sockets, but not on packet sockets.
+
+.. _socket_error_queue:
+
+Socket error queue
+******************
+
+With :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY`, TCP, UDP and packet sockets have an
+error queue, as on Linux. It reports when the stack is done with the data of zero-copy
+sends, see :ref:`socket_zerocopy`.
+
+* :c:func:`zsock_recvmsg` with :c:macro:`ZSOCK_MSG_ERRQUEUE` returns one notification.
+  It returns 0, sets :c:macro:`ZSOCK_MSG_ERRQUEUE` in ``msg_flags`` and puts a
+  :c:struct:`net_sock_extended_err` in an ancillary message: level ``NET_IPPROTO_IP`` and
+  type :c:macro:`ZSOCK_IP_RECVERR` on IPv4 sockets, ``NET_IPPROTO_IPV6`` and
+  :c:macro:`ZSOCK_IPV6_RECVERR` on IPv6 sockets, :c:macro:`ZSOCK_SOL_PACKET` and
+  :c:macro:`ZSOCK_PACKET_TX_TIMESTAMP` on packet sockets. A read never blocks and fails
+  with ``EAGAIN`` when the queue is empty.
+* :c:func:`zsock_poll` reports :c:macro:`ZSOCK_POLLERR` while the queue holds a
+  notification, whether or not it was asked for.
+* Notifications come from a pool shared by all sockets, of
+  :kconfig:option:`CONFIG_NET_SOCKETS_ZEROCOPY_NOTIF_COUNT` entries.
+
+:c:macro:`ZSOCK_SO_ZEROCOPY` has a different value than ``SO_ZEROCOPY`` of Linux, which
+Zephyr already uses for :c:macro:`ZSOCK_SO_SOCKS5`. Linux does not take the option on packet
+sockets. TLS sockets do not take it, and their error queue is always empty.
+
 .. _secure_sockets_interface:
 
 Secure Sockets
