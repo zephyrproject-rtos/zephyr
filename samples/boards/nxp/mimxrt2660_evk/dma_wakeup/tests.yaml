@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: RT2660 Deep Sleep DMA wakeup
+tests:
+  sample.boards.nxp.mimxrt2660_evk.dma_wakeup:
+    platform_allow:
+      - mimxrt2660_evk/mimxrt2663/cm85
+    tags:
+      - dma
+      - pm
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "DMA wakeup complete, 256 bytes verified"
