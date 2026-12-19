@@ -9,6 +9,7 @@
 #include <zephyr/drivers/edac.h>
 #include <zephyr/drivers/edac/edac_synopsys.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/device_mmio.h>
 
 LOG_MODULE_REGISTER(edac_synopsys, CONFIG_EDAC_LOG_LEVEL);
 
@@ -78,12 +79,12 @@ enum edac_synopsys_qos_reg {
 #define SYNOPSYS_QOS_IRQ_ECC_COR_MASK BIT(1)
 
 struct edac_synopsys_config {
-	mem_addr_t reg;
-	mem_addr_t qos_reg;
+	DEVICE_MMIO_ROM;
 	void (*irq_config_func)(const struct device *dev);
 };
 
 struct edac_synopsys_data {
+	DEVICE_MMIO_RAM;
 	edac_notify_callback_f cb;
 #ifdef CONFIG_EDAC_ERROR_INJECT
 	uint32_t inject_error_type;
@@ -93,16 +94,14 @@ struct edac_synopsys_data {
 static void edac_synopsys_write_reg(const struct device *dev, enum edac_synopsys_reg reg,
 				    uint32_t value)
 {
-	const struct edac_synopsys_config *config = dev->config;
-	mem_addr_t reg_addr = config->reg + reg;
+	mem_addr_t reg_addr = DEVICE_MMIO_GET(dev) + reg;
 
 	sys_write32(value, reg_addr);
 }
 
 static uint32_t edac_synopsys_read_reg(const struct device *dev, enum edac_synopsys_reg reg)
 {
-	const struct edac_synopsys_config *config = dev->config;
-	mem_addr_t reg_addr = config->reg + reg;
+	mem_addr_t reg_addr = DEVICE_MMIO_GET(dev) + reg;
 
 	return sys_read32(reg_addr);
 }
@@ -110,16 +109,14 @@ static uint32_t edac_synopsys_read_reg(const struct device *dev, enum edac_synop
 static void edac_synopsys_write_qos_reg(const struct device *dev, enum edac_synopsys_qos_reg reg,
 					uint32_t value)
 {
-	const struct edac_synopsys_config *config = dev->config;
-	mem_addr_t reg_addr = config->qos_reg + reg;
+	mem_addr_t reg_addr = DEVICE_MMIO_GET(dev) + ZYNQMP_QOS_REG_OFFSET + reg;
 
 	sys_write32(value, reg_addr);
 }
 
 static uint32_t edac_synopsys_qos_read_reg(const struct device *dev, enum edac_synopsys_qos_reg reg)
 {
-	const struct edac_synopsys_config *config = dev->config;
-	mem_addr_t reg_addr = config->qos_reg + reg;
+	mem_addr_t reg_addr = DEVICE_MMIO_GET(dev) + ZYNQMP_QOS_REG_OFFSET + reg;
 
 	return sys_read32(reg_addr);
 }
@@ -338,6 +335,9 @@ static DEVICE_API(edac, edac_synopsys_api) = {
 static int edac_synopsys_init(const struct device *dev)
 {
 	const struct edac_synopsys_config *config = dev->config;
+
+	DEVICE_MMIO_MAP(dev, K_MEM_CACHE_NONE);
+
 	const uint32_t ecccfg0 = edac_synopsys_read_reg(dev, SYNOPSYS_ECCCFG0);
 	const uint32_t ecc_mode =
 		(ecccfg0 & SYNOPSYS_ECCCFG0_MODE_MASK) >> SYNOPSYS_ECCCFG0_MODE_SHIFT;
@@ -369,8 +369,7 @@ static int edac_synopsys_init(const struct device *dev)
 	}                                                                                          \
                                                                                                    \
 	static const struct edac_synopsys_config xlnx_zynqmp_ddrc_2_40a_config_##n = {             \
-		.reg = DT_INST_REG_ADDR(n),                                                        \
-		.qos_reg = DT_INST_REG_ADDR(n) + ZYNQMP_QOS_REG_OFFSET,                            \
+		DEVICE_MMIO_ROM_INIT(DT_DRV_INST(n)),                                              \
 		.irq_config_func = xlnx_zynqmp_ddrc_2_40a_config_func_##n};                        \
                                                                                                    \
 	static struct edac_synopsys_data xlnx_zynqmp_ddrc_2_40a_data_##n;                          \
