@@ -1001,6 +1001,12 @@ config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_RNG
 	  Keep this config disabled unless you want to bypass Zephyr
 	  entropy driver.
 
+config USE_STM32_HAL_PSA_CRYPTO_DRIVERS_PKA
+	bool "STM32 PKA PSA crypto driver"
+	default y if DT_HAS_ST_STM32_PKA_ENABLED
+	select USE_STM32_HAL_PKA
+	select USE_STM32_HAL_PKA_EX
+
 endif # USE_HAL_STM32_PSA_CRYPTO_DRIVERS
 
 endif # HAS_STM32CUBE
