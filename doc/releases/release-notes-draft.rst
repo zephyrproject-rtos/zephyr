@@ -607,6 +607,10 @@ Other notable changes
 
 * NXP
 
+  * MIMXRT2660 applications can configure trigger polarity and pulse stretching at boot
+    using the :dtcompatible:`nxp,imx-rt2660-trgsync` binding, and enable or disable
+    individual channels with :c:func:`mux_control_set`.
+
   * RW610 and RW612 SoC clock initialization now applies SVC voltage and
     voltage-sensor thresholds before raising the CPU clock, including PM3
     recovery. This applies to all RW6xx boards using the default clock
