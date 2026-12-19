@@ -1054,6 +1054,30 @@ static void le_adv_stop_free_conn(const struct bt_le_ext_adv *adv, uint8_t statu
 	}
 }
 
+/* A set paused for an RPA update or being stopped counts as started: the
+ * rotation resumes a paused set, and a pending stop has not yet finished its
+ * disable command. Every snapshot of the flags of a started set has one of
+ * these bits set.
+ */
+#define ADV_STARTED_MASK                                                       \
+	(ATOMIC_MASK(BT_ADV_PAUSED_FOR_RPA_UPDATE) |                           \
+	 ATOMIC_MASK(BT_ADV_ENABLED) | ATOMIC_MASK(BT_ADV_STOPPING))
+
+BUILD_ASSERT(BT_ADV_PAUSED_FOR_RPA_UPDATE / ATOMIC_BITS ==
+		     BT_ADV_ENABLED / ATOMIC_BITS &&
+	     BT_ADV_STOPPING / ATOMIC_BITS == BT_ADV_ENABLED / ATOMIC_BITS,
+	     "One atomic operation must cover all started flags");
+
+/* Reads all started flags in one snapshot, see ADV_STARTED_MASK */
+static bool adv_is_started(const struct bt_le_ext_adv *adv)
+{
+	const atomic_t *flags_word =
+		ATOMIC_ELEM(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE);
+
+	return ((unsigned long)atomic_get(flags_word) &
+		ADV_STARTED_MASK) != 0UL;
+}
+
 static int adv_start_legacy(struct bt_le_ext_adv *adv,
 			   const struct bt_le_adv_param *param,
 			   const struct bt_data *ad, size_t ad_len,
@@ -1086,7 +1110,7 @@ static int adv_start_legacy(struct bt_le_ext_adv *adv,
 		return -EINVAL;
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (adv_is_started(adv)) {
 		return -EALREADY;
 	}
 
@@ -1442,7 +1466,7 @@ static int adv_start_ext(struct bt_le_ext_adv *adv,
 		return -ENOTSUP;
 	}
 
-	if (atomic_test_bit(adv->flags, BT_ADV_ENABLED)) {
+	if (adv_is_started(adv)) {
 		return -EALREADY;
 	}
 
@@ -1576,6 +1600,35 @@ static bool adv_begin_stop(struct bt_le_ext_adv *adv)
 	return ((unsigned long)old & ADV_STARTED_MASK) != 0UL;
 }
 
+/* Mark the set as stopping and cancel any pending RPA resume, reporting
+ * whether the set was enabled or paused from the same snapshot of the flags.
+ */
+static bool adv_begin_stop(struct bt_le_ext_adv *adv)
+{
+	const unsigned long active =
+		ATOMIC_MASK(BT_ADV_PAUSED_FOR_RPA_UPDATE) |
+		ATOMIC_MASK(BT_ADV_ENABLED);
+	atomic_t *flags_word =
+		ATOMIC_ELEM(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE);
+	atomic_val_t old_val;
+	unsigned long new_flags;
+
+	do {
+		unsigned long flags;
+
+		old_val = atomic_get(flags_word);
+		flags = (unsigned long)old_val;
+		if ((flags & active) == 0UL) {
+			return false;
+		}
+
+		new_flags = (flags | ATOMIC_MASK(BT_ADV_STOPPING)) &
+			    ~ATOMIC_MASK(BT_ADV_PAUSED_FOR_RPA_UPDATE);
+	} while (!atomic_cas(flags_word, old_val, (atomic_val_t)new_flags));
+
+	return true;
+}
+
 int bt_le_adv_stop(void)
 {
 	struct bt_le_ext_adv *adv = bt_le_adv_lookup_legacy();
@@ -1606,14 +1659,13 @@ int bt_le_adv_stop(void)
 	if (IS_ENABLED(CONFIG_BT_EXT_ADV) &&
 	    BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features)) {
 		err = bt_le_adv_set_enable_ext(adv, false, NULL);
-		if (err) {
-			return err;
-		}
 	} else {
 		err = bt_le_adv_set_enable_legacy(adv, false);
-		if (err) {
-			return err;
-		}
+	}
+
+	atomic_clear_bit(adv->flags, BT_ADV_STOPPING);
+	if (err) {
+		return err;
 	}
 
 	bt_le_adv_delete_legacy();
@@ -1868,6 +1920,8 @@ int bt_le_ext_adv_start(struct bt_le_ext_adv *adv,
 
 int bt_le_ext_adv_stop(struct bt_le_ext_adv *adv)
 {
+	int err;
+
 	if (adv == NULL) {
 		LOG_DBG("adv is NULL");
 
@@ -1896,7 +1950,10 @@ int bt_le_ext_adv_stop(struct bt_le_ext_adv *adv)
 		le_adv_stop_free_conn(adv, 0);
 	}
 
-	return bt_le_adv_set_enable_ext(adv, false, NULL);
+	err = bt_le_adv_set_enable_ext(adv, false, NULL);
+	atomic_clear_bit(adv->flags, BT_ADV_STOPPING);
+
+	return err;
 }
 
 int bt_le_ext_adv_set_data(struct bt_le_ext_adv *adv,

@@ -155,6 +155,10 @@ enum {
 	BT_ADV_USE_IDENTITY,
 	/* Advertiser has been temporarily disabled. */
 	BT_ADV_PAUSED,
+	/* A stop is in progress: an RPA rotation must not pause and resume
+	 * the set.
+	 */
+	BT_ADV_STOPPING,
 	/* Periodic Advertising has been enabled in the controller. */
 	BT_PER_ADV_ENABLED,
 	/* Periodic Advertising parameters has been set in the controller. */
@@ -257,6 +261,8 @@ struct bt_le_ext_adv {
 	struct k_work_delayable	lim_adv_timeout_work;
 #endif /* CONFIG_BT_LIM_ADV */
 };
+
+BUILD_ASSERT(BT_ADV_NUM_FLAGS <= ATOMIC_BITS);
 
 enum {
 	/** Periodic Advertising Sync has been created in the host. */

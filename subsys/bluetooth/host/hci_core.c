@@ -2782,6 +2782,7 @@ static void le_conn_complete_adv_timeout(void)
 		 */
 
 		atomic_clear_bit(adv->flags, BT_ADV_ENABLED);
+		atomic_clear_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE);
 
 		if (IS_ENABLED(CONFIG_BT_EXT_ADV) &&
 		    !BT_DEV_FEAT_LE_EXT_ADV(bt_dev.le.features)) {
@@ -6255,6 +6256,7 @@ static void le_conn_complete_prio(uint8_t role)
 		 * object to keep host in sync with controller state.
 		 */
 		atomic_clear_bit(adv->flags, BT_ADV_ENABLED);
+		atomic_clear_bit(adv->flags, BT_ADV_PAUSED_FOR_RPA_UPDATE);
 		bt_le_lim_adv_cancel_timeout(adv);
 	}
 }
