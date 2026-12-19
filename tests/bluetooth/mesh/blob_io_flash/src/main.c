@@ -5,6 +5,7 @@
  */
 
 #include <zephyr/ztest.h>
+#include <zephyr/drivers/flash.h>
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/bluetooth/mesh.h>
 
@@ -43,7 +44,31 @@ static uint8_t block_size_to_log(size_t size)
 	return block_size_log;
 }
 
+static bool write_block_size_supported(void)
+{
+	const struct flash_area *fa;
+	uint32_t align;
+	int err;
+
+	err = flash_area_open(SLOT1_PARTITION_ID, &fa);
+	zassert_equal(err, 0, "Opening flash area failed with err=%d", err);
+
+	align = flash_area_align(fa);
+	flash_area_close(fa);
+
+	return (CONFIG_BT_MESH_BLOB_IO_FLASH_WRITE_BLOCK_SIZE_MAX % align) == 0;
+}
+
 ZTEST_SUITE(blob_io_flash, NULL, NULL, NULL, NULL, NULL);
+
+ZTEST(blob_io_flash, test_init_write_block_size)
+{
+	int expected = write_block_size_supported() ? 0 : -EINVAL;
+	int err;
+
+	err = bt_mesh_blob_io_flash_init(&blob_flash_stream, SLOT1_PARTITION_ID, 0);
+	zassert_equal(err, expected, "BLOB I/O init returned err=%d, expected %d", err, expected);
+}
 
 ZTEST(blob_io_flash, test_chunk_read)
 {
@@ -59,6 +84,10 @@ ZTEST(blob_io_flash, test_chunk_read)
 	uint8_t ctrl_data[SLOT1_PARTITION_SIZE];
 	size_t tests_data_offset = 0;
 	int i, err;
+
+	if (!write_block_size_supported()) {
+		ztest_test_skip();
+	}
 
 	/* Fill test data with pattern */
 	for (i = 0; i < SLOT1_PARTITION_SIZE; i++) {
@@ -161,12 +190,13 @@ ZTEST(blob_io_flash, test_chunk_write)
 	struct bt_mesh_blob_xfer xfer;
 	struct bt_mesh_blob_block block = { 0 };
 	struct bt_mesh_blob_chunk chunk = { 0 };
+	const struct flash_parameters *fparam;
 	size_t remaining = SLOT1_PARTITION_SIZE;
 	off_t block_idx = 0;
 	uint16_t chunk_idx = 0;
 	uint8_t chunk_data[CHUNK_SIZE];
-	/* 3 is maximum length of padding at the end of written chunk */
-	uint8_t chunk_ctrl_data[CHUNK_SIZE + 3];
+	/* Room for the chunk and the end padding up to the next write block */
+	uint8_t chunk_ctrl_data[CHUNK_SIZE + CONFIG_BT_MESH_BLOB_IO_FLASH_WRITE_BLOCK_SIZE_MAX];
 #if !defined(CONFIG_BT_MESH_BLOB_IO_FLASH_BLOCK_CACHE)
 	uint8_t end_padding_len;
 #endif
@@ -175,6 +205,10 @@ ZTEST(blob_io_flash, test_chunk_write)
 	uint8_t ctrl_data[SLOT1_PARTITION_SIZE];
 	size_t tests_data_offset = 0;
 	int i, j, err;
+
+	if (!write_block_size_supported()) {
+		ztest_test_skip();
+	}
 
 	/* Fill test data with pattern */
 	for (i = 0; i < SLOT1_PARTITION_SIZE; i++) {
@@ -187,6 +221,13 @@ ZTEST(blob_io_flash, test_chunk_write)
 
 	err = blob_flash_stream.io.open(&blob_flash_stream.io, &xfer, BT_MESH_BLOB_WRITE);
 	zassert_equal(err, 0, "BLOB I/O open failed with err=%d", err);
+
+	fparam = flash_get_parameters(flash_area_get_device(blob_flash_stream.area));
+	if (!(flash_params_get_erase_cap(fparam) & FLASH_ERASE_C_EXPLICIT)) {
+		/* `block_start` does not erase devices without explicit erase */
+		err = flash_area_flatten(blob_flash_stream.area, 0, SLOT1_PARTITION_SIZE);
+		zassert_equal(err, 0, "Flattening flash area failed with err=%d", err);
+	}
 
 	chunk.data = chunk_data;
 
@@ -259,7 +300,7 @@ ZTEST(blob_io_flash, test_chunk_write)
 					  "Incorrect data written into flash");
 
 			/* Assert that nothing was written into end padding */
-			for (j = 1; j <= end_padding_len; j++) {
+			for (j = 0; j < end_padding_len; j++) {
 				zassert_equal(chunk_ctrl_data[chunk.size + j],
 					      flash_area_erased_val(blob_flash_stream.area));
 			}

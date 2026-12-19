@@ -1053,10 +1053,16 @@ if BT_MESH_BLOB_IO_FLASH
 
 config BT_MESH_BLOB_IO_FLASH_WRITE_BLOCK_SIZE_MAX
 	int "Maximum supported write block size"
+	default 16 if FLASH_HAS_NO_EXPLICIT_ERASE
 	default 4
 	help
-	  The BLOB IO Flash module will support flash devices with explicit erase
-	  when this value is set to a multiple of the device write block size.
+	  The BLOB IO Flash module supports flash devices whose write block size
+	  divides this value. bt_mesh_blob_io_flash_init() rejects any other flash
+	  area. The value sizes the stack buffer used to align chunk writes to
+	  the write block size.
+
+	  Defaults to 16 when a flash driver without explicit erase is enabled,
+	  as RRAM and MRAM devices typically use a 16-byte write block.
 
 config BT_MESH_BLOB_IO_FLASH_BLOCK_CACHE
 	bool "Cache each BLOB block in RAM and flush write-block-aligned once"

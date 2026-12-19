@@ -23,3 +23,30 @@ tests:
       - mesh
     integration_platforms:
       - native_sim
+  # Flash without explicit erase and a 16-byte write block, like nRF54L RRAM.
+  # CONFIG_BT_MESH_BLOB_IO_FLASH_WRITE_BLOCK_SIZE_MAX defaults to 16 here.
+  bluetooth.mesh.blob_io_flash.no_explicit_erase:
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="test.overlay;write_block_16.overlay"
+      - CONFIG_FLASH_SIMULATOR_EXPLICIT_ERASE=n
+    platform_allow:
+      - native_sim
+    tags:
+      - bluetooth
+      - mesh
+    integration_platforms:
+      - native_sim
+  # Write block size that does not divide the configured maximum must be
+  # rejected at init.
+  bluetooth.mesh.blob_io_flash.no_explicit_erase.unsupported_write_block:
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="test.overlay;write_block_16.overlay"
+      - CONFIG_FLASH_SIMULATOR_EXPLICIT_ERASE=n
+      - CONFIG_BT_MESH_BLOB_IO_FLASH_WRITE_BLOCK_SIZE_MAX=4
+    platform_allow:
+      - native_sim
+    tags:
+      - bluetooth
+      - mesh
+    integration_platforms:
+      - native_sim
