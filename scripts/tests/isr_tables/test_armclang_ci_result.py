@@ -53,6 +53,24 @@ def test_no_success_marker_is_not_a_pass(runner, tmp_path):
         )
 
 
+def test_failed_command_reports_log_tail(runner, tmp_path, capsys):
+    log = tmp_path / "build.log"
+    program = (
+        "import sys; "
+        "print('start of build'); "
+        f"print('progress\\n' * {runner.FAILURE_LOG_TAIL_LINES}, end=''); "
+        "print('linker failed', file=sys.stderr); "
+        "sys.exit(1)"
+    )
+    with pytest.raises(RuntimeError, match=r"Command failed \(1\)"):
+        runner.command_log([sys.executable, "-u", "-c", program], log, os.environ.copy())
+
+    assert "start of build" in log.read_text()
+    displayed = capsys.readouterr().err
+    assert "linker failed" in displayed
+    assert "start of build" not in displayed
+
+
 @pytest.mark.parametrize("invalid", ["qemu", "armclang", "armlink", "armar", "fromelf"])
 @pytest.mark.parametrize("exists", [False, True])
 def test_required_executables(runner, tmp_path, invalid, exists):

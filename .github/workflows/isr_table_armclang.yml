@@ -27,6 +27,8 @@ on:
       - 'include/zephyr/sw_isr_table.h'
       - 'include/zephyr/isr_table_metadata.h'
       - 'include/zephyr/toolchain/**'
+      - 'lib/libc/Kconfig'
+      - 'lib/libc/armstdc/**'
       - 'scripts/build/**'
       - 'scripts/ci/run_isr_table_armclang.py'
       - 'west.yml'
@@ -100,10 +102,27 @@ jobs:
         shell: bash
         run: |
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat SDK_VERSION)"
+          sdk_hosttools="${ZEPHYR_SDK_INSTALL_DIR}/hosttools/sysroots/x86_64-pokysdk-linux"
           python scripts/ci/run_isr_table_armclang.py \
             --toolchain "${RUNNER_TEMP}/isr-armclang" \
-            --qemu "${ZEPHYR_SDK_INSTALL_DIR}/hosttools/sysroots/x86_64-pokysdk-linux/usr/bin/qemu-system-arm" \
+            --qemu "${sdk_hosttools}/usr/bin/qemu-system-arm" \
             --output "${RUNNER_TEMP}/isr-armclang-tests"
+
+      - name: Collect test evidence
+        if: always()
+        shell: bash
+        run: |
+          output="${RUNNER_TEMP}/isr-armclang-tests"
+          if [[ -d "${output}" ]]; then
+            cd "${output}"
+            shopt -s nullglob
+            for file in result.json */build.log */qemu.log */zephyr/.config \
+                        */zephyr/isr_tables*.json */zephyr/*.elf */zephyr/*.elf.*.json; do
+              if [[ -f "${file}" ]]; then
+                install -D -m 0644 -- "${file}" "${RUNNER_TEMP}/isr-armclang-evidence/${file}"
+              fi
+            done
+          fi
 
       - name: Upload test evidence
         if: always()
@@ -112,14 +131,8 @@ jobs:
           name: isr-native-armclang
           if-no-files-found: error
           include-hidden-files: true
-          path: |
-            ${{ runner.temp }}/isr-armclang-tests/result.json
-            ${{ runner.temp }}/isr-armclang-tests/*/build.log
-            ${{ runner.temp }}/isr-armclang-tests/*/qemu.log
-            ${{ runner.temp }}/isr-armclang-tests/*/zephyr/.config
-            ${{ runner.temp }}/isr-armclang-tests/*/zephyr/isr_tables*.json
-            ${{ runner.temp }}/isr-armclang-tests/*/zephyr/*.elf
-            ${{ runner.temp }}/isr-armclang-tests/*/zephyr/*.elf.*.json
+          # The container runner translates a single absolute action input path.
+          path: ${{ runner.temp }}/isr-armclang-evidence
 
       - name: Remove job-owned license cache
         if: always()

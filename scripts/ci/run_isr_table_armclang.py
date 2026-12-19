@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +50,7 @@ CASES = (
     ),
 )
 RUNTIME_TIMEOUT_SECONDS = 20
+FAILURE_LOG_TAIL_LINES = 60
 SUCCESS = b"PROJECT EXECUTION SUCCESSFUL"
 SUMMARY = re.compile(r"pass = (\d+), fail = (\d+), skip = (\d+), total = (\d+)")
 EXECUTE_BITS = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
@@ -68,6 +70,8 @@ def command_log(command, log, env):
     with log.open("w") as stream:
         result = subprocess.run(command, env=env, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
     if result.returncode:
+        with log.open(errors="replace") as stream:
+            print("".join(deque(stream, maxlen=FAILURE_LOG_TAIL_LINES)), file=sys.stderr, end="")
         raise RuntimeError(f"Command failed ({result.returncode}); see {log}")
 
 
@@ -205,6 +209,7 @@ def main():
             for required in (
                 "CONFIG_ISR_TABLES_LOCAL_DECLARATION=y",
                 "CONFIG_CMAKE_LINKER_GENERATOR=y",
+                "CONFIG_ARMCLANG_STD_LIBC=y",
                 *configuration,
             ):
                 if required + "\n" not in config:
