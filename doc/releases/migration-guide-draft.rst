@@ -1782,6 +1782,11 @@ POSIX
 Shell
 =====
 
+* The SSH shell backend no longer uses the serial backend's log queue settings. If an application
+  relies on customized serial queue settings for SSH, set
+  :kconfig:option:`CONFIG_SHELL_BACKEND_SSH_LOG_MESSAGE_QUEUE_SIZE` and
+  :kconfig:option:`CONFIG_SHELL_BACKEND_SSH_LOG_MESSAGE_QUEUE_TIMEOUT` explicitly.
+
 * Calling a shell command with an unknown subcommand, such as ``kernel foo``, now returns
   ``-ENOEXEC`` instead of ``SHELL_CMD_HELP_PRINTED`` (1). The help is still printed. Update code
   that checks the return value of :c:func:`shell_execute_cmd` for this case.
