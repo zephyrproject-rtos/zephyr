@@ -444,6 +444,9 @@ Libraries / Subsystems
 
   * Wi-Fi
 
+    * Added a Wi-Fi station driver for the Silicon Labs network co-processor
+      (:dtcompatible:`silabs,ncp-wifi`).
+
     * Added external PMKSA cache import and export support, controlled by
       :kconfig:option:`CONFIG_WIFI_MGMT_PMKSA_IMPORT` and
       :kconfig:option:`CONFIG_WIFI_MGMT_PMKSA_EXPORT`. New requests query and selectively flush
