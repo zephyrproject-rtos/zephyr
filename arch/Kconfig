@@ -1361,6 +1361,7 @@ config SRAM_REGION_PERMISSIONS
 config CODE_DATA_RELOCATION
 	bool "Support code/data section relocation"
 	depends on ARCH_HAS_CODE_DATA_RELOCATION
+	select LINKER_RODATA_REGIONS
 	help
 	  Enable support for relocating .text, data and .bss sections from specified
 	  files and placing them in a chosen memory region. Files to relocate and
