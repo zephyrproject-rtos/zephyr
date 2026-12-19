@@ -170,7 +170,12 @@ static DEVICE_API(i2c, tca954x_api_funcs) = {
 #endif
 };
 
-BUILD_ASSERT(CONFIG_I2C_TCA954X_CHANNEL_INIT_PRIO > CONFIG_I2C_TCA954X_ROOT_INIT_PRIO,
+/*
+ * Devices sharing a priority are initialized in devicetree dependency order,
+ * so equal priorities keep channels after their root. Equal priorities are
+ * required for nested multiplexers, where a root sits on another mux channel.
+ */
+BUILD_ASSERT(CONFIG_I2C_TCA954X_CHANNEL_INIT_PRIO >= CONFIG_I2C_TCA954X_ROOT_INIT_PRIO,
 	     "I2C multiplexer channels must be initialized after their root");
 
 #define TCA954x_CHILD_DEFINE(node_id, n, has_enable_bit)				    \
