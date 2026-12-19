@@ -1,5 +1,5 @@
 /*
- * Copyright 2018, 2024-2025 NXP
+ * Copyright 2018, 2024-2026 NXP
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -63,13 +63,17 @@ struct lpspi_data {
 #ifdef CONFIG_PM_DEVICE
 	struct {
 		struct k_spinlock lock;
+		const struct spi_config *held_config;
 		uint32_t cfgr1;
 		uint32_t ccr;
 		uint32_t tcr;
+#ifndef DT_SPI_CTX_HAS_NO_CS_GPIOS
+		struct spi_cs_control held_gpio;
+#endif
 		bool initialized;
 		bool configured;
 		bool active;
-		bool held;
+		bool hold_ref;
 		bool finishing;
 		bool suspended;
 		bool power_lost;
@@ -183,6 +187,7 @@ int lpspi_pm_start(const struct device *dev);
 void lpspi_pm_finish(const struct device *dev);
 void lpspi_pm_abort(const struct device *dev);
 bool lpspi_pm_active(const struct device *dev);
+int lpspi_assert_cs(const struct device *dev, const struct spi_config *owner);
 #else
 static inline int lpspi_pm_start(const struct device *dev)
 {
@@ -206,6 +211,15 @@ static inline bool lpspi_pm_active(const struct device *dev)
 	return true;
 }
 
+static inline int lpspi_assert_cs(const struct device *dev, const struct spi_config *owner)
+{
+	struct lpspi_data *data = dev->data;
+
+	ARG_UNUSED(owner);
+	ARG_UNUSED(data);
+	spi_context_cs_control(&data->ctx, true);
+	return 0;
+}
 #endif
 
 static inline bool lpspi_is_idle(LPSPI_Type *base)
@@ -230,7 +244,7 @@ static inline bool lpspi_pm_defer_finish(const struct device *dev, LPSPI_Type *b
 #ifdef CONFIG_PM_DEVICE
 	struct lpspi_data *data = dev->data;
 
-	if (!data->pm.held && !lpspi_is_idle(base)) {
+	if (data->pm.held_config == NULL && !lpspi_is_idle(base)) {
 		/* The final PCS command can still be in the FIFO when the data is done. */
 		data->pm.finishing = true;
 		base->FCR &= ~LPSPI_FCR_TXWATER_MASK;
