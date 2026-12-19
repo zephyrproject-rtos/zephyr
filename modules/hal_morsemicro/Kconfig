@@ -1,0 +1,11 @@
+# Copyright 2026 Morse Micro
+# SPDX-License-Identifier: Apache-2.0
+
+config ZEPHYR_HAL_MORSEMICRO_MODULE
+	bool
+
+config HAS_MORSEMICRO_FNO
+	bool
+	help
+	  Build the Morse Micro Full Network Offload (FNO) controller library
+	  from the hal_morsemicro module.
