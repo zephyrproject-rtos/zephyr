@@ -368,13 +368,12 @@ extern struct task_state_segment _main_tss;
  */
 #define ARCH_EXCEPT(reason_p) do { \
 	__asm__ volatile( \
-		"push %[reason]\n\t" \
+		"movl %[reason], %%eax\n\t" \
 		"int %[vector]\n\t" \
-		"add $4, %%esp\n\t" \
 		: \
 		: [vector] "i" (Z_X86_OOPS_VECTOR), \
 		  [reason] "i" (reason_p) \
-		: "cc", "memory"); \
+		: "eax", "memory"); \
 } while (false)
 
 /*

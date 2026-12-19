@@ -561,12 +561,14 @@ void z_x86_do_kernel_oops(const struct arch_esf *esf)
 {
 	uintptr_t reason;
 
+	/* ARCH_EXCEPT() passes the reason in a register. The stack of the
+	 * interrupted context must not be read to get it: a user thread
+	 * chooses the stack pointer it raises this interrupt with.
+	 */
 #ifdef CONFIG_X86_64
 	reason = esf->rax;
 #else
-	uintptr_t *stack_ptr = (uintptr_t *)esf->esp;
-
-	reason = *stack_ptr;
+	reason = esf->eax;
 #endif
 
 #ifdef CONFIG_USERSPACE
