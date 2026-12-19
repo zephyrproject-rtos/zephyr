@@ -909,6 +909,12 @@ static inline void i2c_xfer_stats(const struct device *dev, struct i2c_msg *msgs
  *
  * @retval 0 on success.
  * @retval -EIO General input / output error, failed to configure device.
+ * @retval -EINVAL @p dev_config is not valid for this controller, for example
+ *         I2C_MODE_CONTROLLER is not set. Many drivers also return -EINVAL
+ *         for a speed or addressing mode they cannot use.
+ * @retval -ENOTSUP The requested speed, addressing mode or role is not
+ *         supported by this controller.
+ * @retval -EBUSY A transfer or target transaction is in progress.
  */
 __syscall int i2c_configure(const struct device *dev, uint32_t dev_config);
 
@@ -998,8 +1004,30 @@ static inline int z_impl_i2c_get_config(const struct device *dev, uint32_t *dev_
  * @param num_msgs Number of messages to transfer.
  * @param addr Address of the I2C target device.
  *
+ * @note Callers must treat any negative return value as a failure. The codes
+ * other than -EIO give more detail where a driver can tell the cause apart,
+ * but not every driver can, so portable code should not depend on them except
+ * to improve diagnostics or to decide whether to retry.
+ *
  * @retval 0 on success.
- * @retval -EIO General input / output error.
+ * @retval -EIO The target did not acknowledge its address or a data byte
+ *         (NACK), a bus error occurred, or the transfer failed for a reason
+ *         not listed below. A NACK must be reported as -EIO. Drivers may also
+ *         return -EIO for any of the conditions below.
+ * @retval -ETIMEDOUT The transfer did not finish within the driver's timeout,
+ *         for example CONFIG_I2C_TRANSFER_TIMEOUT_MS. The bus state is unknown
+ *         and may need i2c_recover_bus(). A timeout must be reported as
+ *         -ETIMEDOUT or -EIO, not -EAGAIN.
+ * @retval -EAGAIN The bus was not available or arbitration was lost to
+ *         another controller. The transfer may be retried.
+ * @retval -EBUSY The transfer was not started because the bus or the
+ *         controller was in use, for example by a target-mode transaction on
+ *         the same instance.
+ * @retval -EINVAL The message array is invalid, for example a non-zero length
+ *         with a NULL buffer.
+ * @retval -ENOTSUP The driver cannot perform this transfer, for example
+ *         10-bit addressing or a message sequence it cannot emit as one bus
+ *         transaction such as a zero-length read.
  */
 __syscall int i2c_transfer(const struct device *dev,
 			   struct i2c_msg *msgs, uint8_t num_msgs,
@@ -1048,9 +1076,10 @@ static inline int z_impl_i2c_transfer(const struct device *dev,
  * @param userdata Userdata passed to callback.
  *
  * @retval 0 on success.
- * @retval -EIO General input / output error.
  * @retval -ENOSYS Transfer async is not implemented.
  * @retval -EWOULDBLOCK Device is temporarily busy doing another transfer.
+ * @return Otherwise a negative value as documented for i2c_transfer(). The
+ *         completion reports its result with the same values.
  */
 static inline int i2c_transfer_cb(const struct device *dev,
 				  struct i2c_msg *msgs,
@@ -1196,9 +1225,10 @@ void z_i2c_transfer_signal_cb(const struct device *dev, int result, void *userda
  * @param sig Signal to notify of transfer completion.
  *
  * @retval 0 on success.
- * @retval -EIO General input / output error.
  * @retval -ENOSYS Transfer async is not implemented.
  * @retval -EWOULDBLOCK Device is temporarily busy doing another transfer.
+ * @return Otherwise a negative value as documented for i2c_transfer(). The
+ *         completion reports its result with the same values.
  */
 static inline int i2c_transfer_signal(const struct device *dev,
 				 struct i2c_msg *msgs,
@@ -1236,6 +1266,10 @@ void i2c_iodev_submit_fallback(const struct device *dev, struct rtio_iodev_sqe *
 
 /**
  * @brief Submit request(s) to an I2C device with RTIO
+ *
+ * Completions report the values documented for i2c_transfer(). A completion
+ * may also report -ENOMEM when the request needs more resources than are
+ * configured, for example more messages than CONFIG_I2C_RTIO_FALLBACK_MSGS.
  *
  * @param iodev_sqe Prepared submissions queue entry connected to an iodev
  *                  defined by I2C_DT_IODEV_DEFINE.
@@ -1432,6 +1466,10 @@ static inline int z_impl_i2c_recover_bus(const struct device *dev)
  * @retval 0 on success.
  * @retval -EINVAL Invalid parameters.
  * @retval -EIO General input / output error.
+ * @retval -EBUSY A target is already registered, or the controller has no
+ *         free target address.
+ * @retval -ENOTSUP The requested address mode, for example 10-bit, is not
+ *         supported.
  * @retval -ENOSYS Target mode is not implemented.
  */
 static inline int i2c_target_register(const struct device *dev,
@@ -1460,6 +1498,8 @@ static inline int i2c_target_register(const struct device *dev,
  *
  * @retval 0 on success.
  * @retval -EINVAL Invalid parameters.
+ * @retval -EIO General input / output error.
+ * @retval -EBUSY A target transaction is in progress.
  * @retval -ENOSYS Target mode is not implemented.
  */
 static inline int i2c_target_unregister(const struct device *dev,
@@ -1529,8 +1569,7 @@ static inline int z_impl_i2c_target_driver_unregister(const struct device *dev)
  * @param num_bytes Number of bytes to write.
  * @param addr Address to the target I2C device for writing.
  *
- * @retval 0 on success.
- * @retval -EIO General input / output error.
+ * @return a value from i2c_transfer()
  */
 static inline int i2c_write(const struct device *dev, const uint8_t *buf,
 			    uint32_t num_bytes, uint16_t addr)
@@ -1574,8 +1613,7 @@ static inline int i2c_write_dt(const struct i2c_dt_spec *spec,
  * @param num_bytes Number of bytes to read.
  * @param addr Address of the I2C device being read.
  *
- * @retval 0 on success.
- * @retval -EIO General input / output error.
+ * @return a value from i2c_transfer()
  */
 static inline int i2c_read(const struct device *dev, uint8_t *buf,
 			   uint32_t num_bytes, uint16_t addr)
@@ -1683,8 +1721,7 @@ static inline int i2c_write_read_dt(const struct i2c_dt_spec *spec,
  * @param buf Memory pool that stores the retrieved data.
  * @param num_bytes Number of bytes being read.
  *
- * @retval 0 on success.
- * @retval -EIO General input / output error.
+ * @return a value from i2c_transfer()
  */
 static inline int i2c_burst_read(const struct device *dev,
 				 uint16_t dev_addr,
@@ -1738,8 +1775,7 @@ static inline int i2c_burst_read_dt(const struct i2c_dt_spec *spec,
  * @param buf Memory pool from which the data is transferred.
  * @param num_bytes Number of bytes being written.
  *
- * @retval 0 on success.
- * @retval -EIO General input / output error.
+ * @return a value from i2c_transfer()
  */
 static inline int i2c_burst_write(const struct device *dev,
 				  uint16_t dev_addr,
@@ -1795,8 +1831,7 @@ static inline int i2c_burst_write_dt(const struct i2c_dt_spec *spec,
  * @param reg_addr Address of the internal register being read.
  * @param value Memory pool that stores the retrieved register value.
  *
- * @retval 0 on success.
- * @retval -EIO General input / output error.
+ * @return a value from i2c_transfer()
  */
 static inline int i2c_reg_read_byte(const struct device *dev,
 				    uint16_t dev_addr,
@@ -1841,8 +1876,7 @@ static inline int i2c_reg_read_byte_dt(const struct i2c_dt_spec *spec,
  * @param reg_addr Address of the internal register being written.
  * @param value Value to be written to internal register.
  *
- * @retval 0 on success.
- * @retval -EIO General input / output error.
+ * @return a value from i2c_transfer()
  */
 static inline int i2c_reg_write_byte(const struct device *dev,
 				     uint16_t dev_addr,
@@ -1888,8 +1922,7 @@ static inline int i2c_reg_write_byte_dt(const struct i2c_dt_spec *spec,
  * @param mask Bitmask for updating internal register.
  * @param value Value for updating internal register.
  *
- * @retval 0 on success.
- * @retval -EIO General input / output error.
+ * @return a value from i2c_transfer()
  */
 static inline int i2c_reg_update_byte(const struct device *dev,
 				      uint8_t dev_addr,
