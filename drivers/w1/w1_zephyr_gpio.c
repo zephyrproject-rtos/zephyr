@@ -288,7 +288,7 @@ static int w1_gpio_init(const struct device *dev)
 	struct w1_gpio_data *data = dev->data;
 
 	if (gpio_is_ready_dt(spec)) {
-		int ret = gpio_pin_configure_dt(spec, GPIO_OUTPUT_INACTIVE | GPIO_OPEN_DRAIN |
+		int ret = gpio_pin_configure_dt(spec, GPIO_OUTPUT_ACTIVE | GPIO_OPEN_DRAIN |
 							      GPIO_INPUT);
 		if (ret < 0) {
 			LOG_ERR("Failed to configure GPIO port %s pin %d: %d", spec->port->name,
