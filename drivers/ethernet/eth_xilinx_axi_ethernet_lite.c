@@ -11,6 +11,7 @@ LOG_MODULE_REGISTER(eth_axi_eth_lite, CONFIG_ETHERNET_LOG_LEVEL);
 #include <zephyr/kernel.h>
 #include <zephyr/net/ethernet.h>
 #include <zephyr/net/phy.h>
+#include <zephyr/sys/device_mmio.h>
 #include "eth.h"
 
 /* memory-mapped dual-port RAM for TX */
@@ -50,7 +51,7 @@ struct axi_eth_lite_config {
 	void (*config_func)(void);
 
 	const struct device *phy;
-	const uintptr_t reg;
+	DEVICE_MMIO_NAMED_ROM(reg);
 
 	/* device tree properties */
 	bool has_rx_ping_pong;
@@ -68,34 +69,37 @@ struct axi_eth_lite_data {
 	struct k_spinlock timer_lock;
 	struct net_if *iface;
 
-	const struct axi_eth_lite_config *config;
+	DEVICE_MMIO_NAMED_RAM(reg);
+
+	const struct device *dev;
 
 	uint8_t mac_addr[NET_ETH_ADDR_LEN];
 	bool tx_ping_toggle;
 	bool rx_ping_toggle;
 };
 
-static inline uint32_t axi_eth_lite_read_reg(const struct axi_eth_lite_config *config,
-					     mem_addr_t reg)
+#define DEV_CFG(dev)  ((const struct axi_eth_lite_config *)(dev)->config)
+#define DEV_DATA(dev) ((struct axi_eth_lite_data *)(dev)->data)
+
+static inline uint32_t axi_eth_lite_read_reg(const struct device *dev, mem_addr_t reg)
 {
-	return sys_read32((mem_addr_t)config->reg + reg);
+	return sys_read32(DEVICE_MMIO_NAMED_GET(dev, reg) + reg);
 }
 
-static inline void axi_eth_lite_write_reg(const struct axi_eth_lite_config *config, mem_addr_t reg,
-					  uint32_t value)
+static inline void axi_eth_lite_write_reg(const struct device *dev, mem_addr_t reg, uint32_t value)
 {
-	sys_write32(value, (mem_addr_t)config->reg + reg);
+	sys_write32(value, DEVICE_MMIO_NAMED_GET(dev, reg) + reg);
 }
 
-static inline void axi_eth_lite_wait_complete(const struct axi_eth_lite_config *config)
+static inline void axi_eth_lite_wait_complete(const struct device *dev)
 {
-	while ((axi_eth_lite_read_reg(config, AXI_ETH_LITE_TX_PING_CTRL_REG_OFFSET) &
+	while ((axi_eth_lite_read_reg(dev, AXI_ETH_LITE_TX_PING_CTRL_REG_OFFSET) &
 		AXI_ETH_LITE_TX_PING_CTRL_BUSY_MASK) != 0) {
 		k_busy_wait(1);
 	}
 }
 
-static inline void axi_eth_lite_write_transmit_buffer(const struct axi_eth_lite_config *config,
+static inline void axi_eth_lite_write_transmit_buffer(const struct device *dev,
 						      mem_addr_t buffer_start, const uint8_t *data,
 						      size_t data_length)
 {
@@ -109,10 +113,10 @@ static inline void axi_eth_lite_write_transmit_buffer(const struct axi_eth_lite_
 		 * restore alignment
 		 */
 		unaligned_buffer =
-			axi_eth_lite_read_reg(config, buffer_start & ~(sizeof(uint32_t) - 1));
+			axi_eth_lite_read_reg(dev, buffer_start & ~(sizeof(uint32_t) - 1));
 		buffer_ptr = (uint8_t *)&unaligned_buffer;
 		memcpy(&buffer_ptr[start_offset], data, sizeof(uint32_t) - start_offset);
-		axi_eth_lite_write_reg(config, buffer_start & ~(sizeof(uint32_t) - 1),
+		axi_eth_lite_write_reg(dev, buffer_start & ~(sizeof(uint32_t) - 1),
 				       unaligned_buffer);
 		buffer_start += sizeof(uint32_t) - start_offset;
 		data += sizeof(uint32_t) - start_offset;
@@ -130,7 +134,7 @@ static inline void axi_eth_lite_write_transmit_buffer(const struct axi_eth_lite_
 		uint32_t transfer_buffer;
 
 		memcpy(&transfer_buffer, data, sizeof(transfer_buffer));
-		axi_eth_lite_write_reg(config, buffer_start, transfer_buffer);
+		axi_eth_lite_write_reg(dev, buffer_start, transfer_buffer);
 		data += sizeof(uint32_t);
 		buffer_start += sizeof(uint32_t);
 		data_length -= sizeof(uint32_t);
@@ -138,22 +142,22 @@ static inline void axi_eth_lite_write_transmit_buffer(const struct axi_eth_lite_
 
 	if (data_length > 0) {
 		memcpy(&unaligned_buffer, data, data_length);
-		axi_eth_lite_write_reg(config, buffer_start, unaligned_buffer);
+		axi_eth_lite_write_reg(dev, buffer_start, unaligned_buffer);
 	}
 }
 
-static inline void axi_eth_lite_program_mac_address(const struct axi_eth_lite_config *config,
+static inline void axi_eth_lite_program_mac_address(const struct device *dev,
 						    const struct axi_eth_lite_data *data)
 {
 	/* ping buffer is always available, pong would be optional */
-	axi_eth_lite_write_transmit_buffer(config, AXI_ETH_LITE_TX_PING_START_REG_OFFSET,
+	axi_eth_lite_write_transmit_buffer(dev, AXI_ETH_LITE_TX_PING_START_REG_OFFSET,
 					   data->mac_addr, NET_ETH_ADDR_LEN);
 
-	axi_eth_lite_write_reg(config, AXI_ETH_LITE_TX_PING_CTRL_REG_OFFSET,
+	axi_eth_lite_write_reg(dev, AXI_ETH_LITE_TX_PING_CTRL_REG_OFFSET,
 			       AXI_ETH_LITE_TX_PING_CTRL_PROGRAM_MAC_MASK);
 
 	/* no interrupt configured - just spin */
-	axi_eth_lite_wait_complete(config);
+	axi_eth_lite_wait_complete(dev);
 }
 
 static const struct device *axi_eth_lite_get_phy(const struct device *dev,
@@ -197,7 +201,7 @@ static void axi_eth_lite_iface_init(struct net_if *iface)
 	ethernet_init(iface);
 
 	LOG_DBG("Programming initial MAC address!");
-	axi_eth_lite_program_mac_address(config, data);
+	axi_eth_lite_program_mac_address(dev, data);
 	if (net_if_set_link_addr(data->iface, data->mac_addr, sizeof(data->mac_addr),
 				 NET_LINK_ETHERNET) < 0) {
 		LOG_ERR("Could not set initial link address!");
@@ -225,7 +229,7 @@ static void axi_eth_lite_iface_init(struct net_if *iface)
 			      K_MSEC(CONFIG_ETH_XILINX_AXI_ETHERNET_LITE_TIMER_PERIOD));
 	}
 
-	axi_eth_lite_write_reg(config, AXI_ETH_LITE_RX_PING_CTRL_REG_OFFSET,
+	axi_eth_lite_write_reg(dev, AXI_ETH_LITE_RX_PING_CTRL_REG_OFFSET,
 			       AXI_ETH_LITE_RX_CTRL_IRQ_ENABLE_MASK);
 
 	LOG_DBG("Interface initialized!");
@@ -240,13 +244,12 @@ static int axi_eth_lite_set_config(const struct device *dev,
 			     xlnx_xps_ethernetlite_1_00_a_mac);
 
 	struct axi_eth_lite_data *data = dev->data;
-	const struct axi_eth_lite_config *dev_config = dev->config;
 
 	switch (type) {
 	case ETHERNET_CONFIG_TYPE_MAC_ADDRESS:
 		memcpy(data->mac_addr, config->mac_address.addr, sizeof(data->mac_addr));
 		LOG_DBG("Programming MAC address!");
-		axi_eth_lite_program_mac_address(dev_config, data);
+		axi_eth_lite_program_mac_address(dev, data);
 		LOG_DBG("MAC address set!");
 		return 0;
 	default:
@@ -296,7 +299,7 @@ static int axi_eth_lite_send(const struct device *dev, struct net_pkt *pkt)
 		(void)k_sem_take(&data->tx_sem, K_FOREVER);
 	}
 
-	if ((axi_eth_lite_read_reg(config, control_addr) & AXI_ETH_LITE_TX_PING_CTRL_BUSY_MASK) !=
+	if ((axi_eth_lite_read_reg(dev, control_addr) & AXI_ETH_LITE_TX_PING_CTRL_BUSY_MASK) !=
 	    0) {
 		/*
 		 * no interrupt -> try to transmit as many packets as the L2 wants, discard them if
@@ -319,15 +322,15 @@ static int axi_eth_lite_send(const struct device *dev, struct net_pkt *pkt)
 		int frag_len = cursor->buf->len;
 		const uint8_t *frag_data = cursor->buf->data;
 
-		axi_eth_lite_write_transmit_buffer(config, buffer_addr, frag_data, frag_len);
+		axi_eth_lite_write_transmit_buffer(dev, buffer_addr, frag_data, frag_len);
 
 		buffer_addr += frag_len;
 	} while (axi_eth_lite_cursor_advance(cursor));
 
-	axi_eth_lite_write_reg(config, length_addr, net_pkt_get_len(pkt));
+	axi_eth_lite_write_reg(dev, length_addr, net_pkt_get_len(pkt));
 
 	/* as API is asynchronous, need not wait for TX completion */
-	axi_eth_lite_write_reg(config, control_addr, AXI_ETH_LITE_TX_PING_TX_MASK);
+	axi_eth_lite_write_reg(dev, control_addr, AXI_ETH_LITE_TX_PING_TX_MASK);
 
 	return 0;
 }
@@ -340,14 +343,14 @@ static DEVICE_API(ethernet, axi_eth_lite_api) = {
 	.send = axi_eth_lite_send,
 };
 
-static inline int axi_eth_lite_read_to_pkt(const struct axi_eth_lite_config *config,
+static inline int axi_eth_lite_read_to_pkt(const struct device *dev,
 					   struct net_pkt *pkt, mem_addr_t buffer_addr,
 					   size_t bytes_to_read)
 {
 	int ret = 0;
 
 	for (size_t read_bytes = 0; read_bytes < bytes_to_read; read_bytes += sizeof(uint32_t)) {
-		uint32_t current_data = axi_eth_lite_read_reg(config, buffer_addr);
+		uint32_t current_data = axi_eth_lite_read_reg(dev, buffer_addr);
 		size_t bytes_to_write_now = read_bytes + sizeof(uint32_t) > bytes_to_read
 						    ? bytes_to_read - read_bytes
 						    : sizeof(uint32_t);
@@ -376,7 +379,7 @@ static inline int axi_eth_lite_read_to_pkt(const struct axi_eth_lite_config *con
 #define HEADER_BUF_SIZE_ALIGNED                                                                    \
 	((HEADER_BUF_SIZE) + sizeof(uint32_t) - (HEADER_BUF_SIZE) % sizeof(uint32_t))
 
-static inline void axi_eth_lite_receive(const struct axi_eth_lite_config *config,
+static inline void axi_eth_lite_receive(const struct device *dev,
 					struct axi_eth_lite_data *data, mem_addr_t buffer_addr,
 					mem_addr_t status_addr)
 {
@@ -387,7 +390,7 @@ static inline void axi_eth_lite_receive(const struct axi_eth_lite_config *config
 	struct net_pkt *pkt;
 	const struct net_eth_hdr *hdr;
 
-	if ((axi_eth_lite_read_reg(config, status_addr) & AXI_ETH_LITE_RX_CTRL_READY_ENABLE_MASK) ==
+	if ((axi_eth_lite_read_reg(dev, status_addr) & AXI_ETH_LITE_RX_CTRL_READY_ENABLE_MASK) ==
 	    0) {
 		/* no data*/
 		return;
@@ -395,7 +398,7 @@ static inline void axi_eth_lite_receive(const struct axi_eth_lite_config *config
 
 	for (size_t read_bytes = 0; read_bytes < sizeof(header_buf);
 	     read_bytes += sizeof(uint32_t)) {
-		uint32_t current_data = axi_eth_lite_read_reg(config, buffer_addr);
+		uint32_t current_data = axi_eth_lite_read_reg(dev, buffer_addr);
 
 		memcpy(&header_buf[read_bytes], &current_data, sizeof(current_data));
 		buffer_addr += sizeof(uint32_t);
@@ -448,7 +451,7 @@ static inline void axi_eth_lite_receive(const struct axi_eth_lite_config *config
 		MIN(sizeof(header_buf), packet_size));
 
 	if (packet_size > HEADER_BUF_SIZE_ALIGNED &&
-	    axi_eth_lite_read_to_pkt(config, pkt, buffer_addr,
+	    axi_eth_lite_read_to_pkt(dev, pkt, buffer_addr,
 				     packet_size - HEADER_BUF_SIZE_ALIGNED) < 0) {
 		/* this should never happen, ignore it if it does but warn */
 		LOG_ERR("Could not read data to packet!");
@@ -461,7 +464,7 @@ static inline void axi_eth_lite_receive(const struct axi_eth_lite_config *config
 
 out:
 	/* re-sets status bit - buffer may be used again */
-	axi_eth_lite_write_reg(config, status_addr,
+	axi_eth_lite_write_reg(dev, status_addr,
 			       status_addr == AXI_ETH_LITE_RX_PING_CTRL_REG_OFFSET
 				       ? AXI_ETH_LITE_RX_CTRL_IRQ_ENABLE_MASK
 				       : 0);
@@ -470,14 +473,15 @@ out:
 static void axi_eth_lite_process_rx_packets(struct k_work *item)
 {
 	struct axi_eth_lite_data *data = CONTAINER_OF(item, struct axi_eth_lite_data, rx_work);
-	const struct axi_eth_lite_config *config = data->config;
+	const struct device *dev = data->dev;
+	const struct axi_eth_lite_config *config = dev->config;
 
 	/* need to use the toggle to receive packets in correct sequence */
 	if (config->has_rx_ping_pong && data->rx_ping_toggle) {
-		axi_eth_lite_receive(config, data, AXI_ETH_LITE_RX_PONG_START_REG_OFFSET,
+		axi_eth_lite_receive(dev, data, AXI_ETH_LITE_RX_PONG_START_REG_OFFSET,
 				     AXI_ETH_LITE_RX_PONG_CTRL_REG_OFFSET);
 	} else {
-		axi_eth_lite_receive(config, data, AXI_ETH_LITE_RX_PING_START_REG_OFFSET,
+		axi_eth_lite_receive(dev, data, AXI_ETH_LITE_RX_PING_START_REG_OFFSET,
 				     AXI_ETH_LITE_RX_PING_CTRL_REG_OFFSET);
 	}
 	data->rx_ping_toggle = !data->rx_ping_toggle;
@@ -494,12 +498,12 @@ static void axi_eth_lite_isr(const struct device *dev)
 	const struct axi_eth_lite_config *config = dev->config;
 
 	/* might have been TX completion... */
-	if ((axi_eth_lite_read_reg(config, AXI_ETH_LITE_TX_PING_CTRL_REG_OFFSET) &
+	if ((axi_eth_lite_read_reg(dev, AXI_ETH_LITE_TX_PING_CTRL_REG_OFFSET) &
 	     AXI_ETH_LITE_TX_PING_CTRL_BUSY_MASK) == 0) {
 		tx_opportunities++;
 	}
 	if (config->has_tx_ping_pong &&
-	    (axi_eth_lite_read_reg(config, AXI_ETH_LITE_TX_PONG_CTRL_REG_OFFSET) &
+	    (axi_eth_lite_read_reg(dev, AXI_ETH_LITE_TX_PONG_CTRL_REG_OFFSET) &
 	     AXI_ETH_LITE_TX_PING_CTRL_BUSY_MASK) == 0) {
 		tx_opportunities++;
 	}
@@ -534,10 +538,13 @@ static int axi_eth_lite_init(const struct device *dev)
 	const struct axi_eth_lite_config *config = dev->config;
 	struct axi_eth_lite_data *data = dev->data;
 
+	DEVICE_MMIO_NAMED_MAP(dev, reg, K_MEM_CACHE_NONE);
+	data->dev = dev;
+
 	config->config_func();
 
 	if (config->has_interrupt) {
-		axi_eth_lite_write_reg(config, AXI_ETH_LITE_GIE_REG_OFFSET,
+		axi_eth_lite_write_reg(dev, AXI_ETH_LITE_GIE_REG_OFFSET,
 				       AXI_ETH_LITE_GIE_ENABLE_MASK);
 		/* start with 1 for ping-pong, as we can always start 2 transactions concurrently */
 		if (k_sem_init(&data->tx_sem, config->has_tx_ping_pong ? 1 : 0, K_SEM_MAX_LIMIT) <
@@ -580,11 +587,11 @@ static int axi_eth_lite_init(const struct device *dev)
 		.mac_cfg = NET_ETH_MAC_DT_INST_CONFIG_INIT(inst),                                  \
 		.config_func = axi_eth_lite_config_##inst,                                         \
 		.phy = DEVICE_DT_GET_OR_NULL(DT_INST_PHANDLE(inst, phy_handle)),                   \
-		.reg = DT_REG_ADDR(DT_INST_PARENT(inst)),                                          \
+		DEVICE_MMIO_NAMED_ROM_INIT(reg, DT_INST_PARENT(inst)),                             \
 		.has_rx_ping_pong = DT_INST_PROP(inst, xlnx_rx_ping_pong),                         \
 		.has_tx_ping_pong = DT_INST_PROP(inst, xlnx_tx_ping_pong),                         \
 		.has_interrupt = DT_INST_NODE_HAS_PROP(inst, interrupts)};                         \
-	static struct axi_eth_lite_data data_##inst = {.config = &config_##inst};                  \
+	static struct axi_eth_lite_data data_##inst;                                               \
                                                                                                    \
 	ETH_NET_DEVICE_DT_INST_DEFINE(inst, axi_eth_lite_init, NULL, &data_##inst, &config_##inst, \
 				      CONFIG_ETH_INIT_PRIORITY, &axi_eth_lite_api, NET_ETH_MTU);
