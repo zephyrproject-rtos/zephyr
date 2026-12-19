@@ -165,3 +165,46 @@ def test_gdb_init_requires_the_capability(runner_config):
 
     with pytest.raises(ValueError, match="doesn't support --gdb-init"):
         NoGdbInit.create(runner_config, args)
+
+
+#
+# 'load' writes the ELF into RAM with a J-Link Commander script, like 'flash',
+# and starts it at the ELF entry point instead of resetting. A reset after
+# loading could clear RAM, and the reset vector most likely points at flash.
+#
+
+ENTRY = 0x20000000
+
+
+def load_script(runner_config, argv):
+    '''Build the Commander script 'load' would run.'''
+    runner = create_from_args(runner_config, argv)
+    runner._build_conf = SimpleNamespace(getboolean=lambda option: False)
+
+    with (
+        patch('runners.jlink.os.path.isfile', return_value=True),
+        patch('runners.jlink.elf_entry_point', return_value=ENTRY),
+    ):
+        return runner.get_default_load_commands()[1]
+
+
+@pytest.mark.parametrize(
+    'argv, halt',
+    [
+        (['--reset'], 'r'),
+        # --no-reset only halts, for targets that lose state on reset.
+        (['--no-reset'], 'h'),
+    ],
+)
+def test_load_script(runner_config, argv, halt):
+    assert load_script(runner_config, argv) == [
+        'ExitOnError 1',
+        halt,
+        'LE',
+        f'loadfile "{RC_KERNEL_ELF}"',
+        f'WReg PC 0x{ENTRY:x}',
+        'g',
+        'writeDP 1 0',
+        'readDP 1',
+        'q',
+    ]
