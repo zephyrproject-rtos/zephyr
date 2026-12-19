@@ -88,6 +88,12 @@ config USE_INFINEON_SDHC
 	  Enable SDHC HAL module for Infineon devices
 	  driver
 
+config USE_INFINEON_SVGS
+	bool
+	help
+	  Enable Supply Voltage Glitch Sensor (SVGS) PDL library support for
+	  Infineon devices
+
 config USE_INFINEON_SPI
 	bool
 	help

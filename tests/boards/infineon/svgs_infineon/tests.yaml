@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Infineon Technologies AG,
+# SPDX-FileCopyrightText: or an affiliate of Infineon Technologies AG. All rights reserved.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+tests:
+  boards.infineon.svgs_infineon:
+    platform_allow:
+      - kit_psc3m6_eval/psc3m6ges3ahq1
+    tags:
+      - svgs
+    harness: ztest
