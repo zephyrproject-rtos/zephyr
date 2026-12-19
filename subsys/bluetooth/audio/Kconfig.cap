@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-config BT_CAP
+config BT_CAP_STREAM
 	def_bool BT_CAP_ACCEPTOR || BT_CAP_INITIATOR
 
 config BT_CAP_SUBPROC_SUPPORT
