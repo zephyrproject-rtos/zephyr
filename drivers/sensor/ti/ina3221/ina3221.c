@@ -28,9 +28,13 @@ static int reg_read(const struct device *dev, uint8_t reg_addr, uint16_t *reg_da
 
 	rc = i2c_write_read_dt(&cfg->bus, &reg_addr, sizeof(reg_addr), rx_buf, sizeof(rx_buf));
 
+	if (rc != 0) {
+		return rc;
+	}
+
 	*reg_data = sys_get_be16(rx_buf);
 
-	return rc;
+	return 0;
 }
 
 static int reg_write(const struct device *dev, uint8_t addr, uint16_t reg_data)
@@ -137,25 +141,13 @@ static int start_measurement(const struct device *dev, bool bus, bool shunt)
 	return 0;
 }
 
-static bool measurement_ready(const struct device *dev)
-{
-	int ret;
-	uint16_t reg_data;
-
-	ret = reg_read(dev, INA3221_MASK_ENABLE, &reg_data);
-	if (ret) {
-		return false;
-	}
-	return reg_data & INA3221_MASK_ENABLE_CONVERSION_READY;
-}
-
 static int ina3221_trigger_measurement(const struct device *dev, enum sensor_channel chan)
 {
 	const struct ina3221_config *cfg = dev->config;
-	bool measurement_successful = false;
 	k_timeout_t measurement_time = K_NO_WAIT;
 	uint8_t enabled_channels = 0;
 	int32_t channel_conv_time_us = 0;
+	size_t i;
 	int ret;
 
 	/* Trigger measurement and wait for completion */
@@ -182,7 +174,7 @@ static int ina3221_trigger_measurement(const struct device *dev, enum sensor_cha
 		return -ENOTSUP;
 	}
 
-	for (size_t i = 0; i < 3; ++i) {
+	for (i = 0; i < 3; ++i) {
 		if (cfg->enable_channel[i]) {
 			enabled_channels++;
 		}
@@ -193,15 +185,21 @@ static int ina3221_trigger_measurement(const struct device *dev, enum sensor_cha
 	measurement_time =
 		K_USEC(enabled_channels * avg_mode_samples[cfg->avg_mode] * channel_conv_time_us);
 
-	for (size_t i = 0; i < MAX_RETRIES; ++i) {
+	for (i = 0; i < MAX_RETRIES; ++i) {
+		uint16_t status;
+
 		k_sleep(measurement_time);
-		if (measurement_ready(dev)) {
-			measurement_successful = true;
+		ret = reg_read(dev, INA3221_MASK_ENABLE, &status);
+		if (ret != 0) {
+			return ret;
+		}
+
+		if ((status & INA3221_MASK_ENABLE_CONVERSION_READY) != 0U) {
 			break;
 		}
 	}
 
-	if (!measurement_successful) {
+	if (i == MAX_RETRIES) {
 		LOG_ERR("Measurement timed out.");
 		return -EFAULT;
 	}
