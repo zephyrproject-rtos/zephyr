@@ -12,8 +12,10 @@ supported:
   - arduino_spi
   - counter
   - crypto
+  - flash
   - gpio
   - i2c
+  - mspi
   - rng
   - rtc
   - spi

@@ -1,0 +1,10 @@
+# Copyright (c) 2026 STMicroelectronics
+# SPDX-License-Identifier: Apache-2.0
+
+title: STM32WBA XSPI (Extended Serial Peripheral Interface) controller
+
+description: STM32 XSPI controller without hardware auto-polling or memory-mapped writes.
+
+compatible: "st,stm32wba-xspi-controller"
+
+include: st,stm32-xspi-controller.yaml

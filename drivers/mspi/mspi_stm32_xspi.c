@@ -601,8 +601,12 @@ static int mspi_stm32_xspi_send_cmd(const struct device *dev, uint8_t io_mode, u
 		hal_cmd.OperationType = HAL_XSPI_OPTYPE_READ_CFG;
 		break;
 	case MSPI_STM32_XSPI_CMD_WRITE_CFG:
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller)
+		return -ENOTSUP;
+#else
 		hal_cmd.OperationType = HAL_XSPI_OPTYPE_WRITE_CFG;
 		break;
+#endif
 	default:
 		/* prepare_cmd already selected the common configuration */
 		break;
@@ -682,6 +686,7 @@ static int mspi_stm32_xspi_memmap_start(const struct device *controller)
 	return 0;
 }
 
+#if !DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller)
 static int mspi_stm32_xspi_autopoll_start(const struct device *dev, uint8_t match_value,
 					  uint8_t match_mask)
 {
@@ -713,6 +718,7 @@ static int mspi_stm32_xspi_abort(const struct device *dev)
 
 	return 0;
 }
+#endif /* !DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller) */
 
 static bool mspi_stm32_xspi_is_busy(const struct device *dev)
 {
@@ -732,7 +738,11 @@ static int mspi_hal_init(const struct mspi_stm32_conf *dev_cfg, struct mspi_stm3
 							  : HAL_XSPI_SAMPLE_SHIFT_NONE;
 	hxspi->Init.ChipSelectHighTimeCycle = 1;
 	hxspi->Init.ClockMode = HAL_XSPI_CLOCK_MODE_0;
+#if !DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller)
 	hxspi->Init.ChipSelectBoundary = dev_cfg->cs_boundary;
+#else
+	hxspi->Init.MemorySelect = HAL_XSPI_CSSEL_NCS1;
+#endif
 #if defined(XSPI_DCR4_REFRESH)
 	hxspi->Init.Refresh = dev_cfg->refresh;
 #endif /* XSPI_DCR4_REFRESH */
@@ -747,9 +757,11 @@ static int mspi_hal_init(const struct mspi_stm32_conf *dev_cfg, struct mspi_stm3
 	hxspi->Init.WrapSize = HAL_XSPI_WRAP_NOT_SUPPORTED;
 #endif
 
-#if defined(XSPI_DCR1_DLYBYP)
+#if defined(CONFIG_SOC_SERIES_STM32WBAX)
+	hxspi->Init.DelayBlockBypass = HAL_XSPI_DELAY_BLOCK_BYPASS;
+#elif defined(XSPI_DCR1_DLYBYP)
 	hxspi->Init.DelayBlockBypass = HAL_XSPI_DELAY_BLOCK_ON;
-#endif /* XSPI_DCR1_DLYBYP */
+#endif /* CONFIG_SOC_SERIES_STM32WBAX */
 
 	if (HAL_XSPI_Init(hxspi) != HAL_OK) {
 		LOG_ERR("MSPI Init failed");
@@ -762,7 +774,8 @@ static int mspi_hal_init(const struct mspi_stm32_conf *dev_cfg, struct mspi_stm3
 
 static int mspi_configure_delay_block(struct mspi_stm32_data *dev_data)
 {
-#if defined(DLYB_XSPI1) || defined(DLYB_XSPI2) || defined(DLYB_OCTOSPI1) || defined(DLYB_OCTOSPI2)
+#if (defined(DLYB_XSPI1) || defined(DLYB_XSPI2) || defined(DLYB_OCTOSPI1) || \
+	defined(DLYB_OCTOSPI2)) && !defined(CONFIG_SOC_SERIES_STM32WBAX)
 	HAL_XSPI_DLYB_CfgTypeDef cfg = {0};
 
 	(void)HAL_XSPI_DLYB_GetClockPeriod(&dev_data->hmspi.xspi, &cfg);
@@ -923,6 +936,7 @@ static int mspi_stm32_xspi_memmap_on(const struct device *controller)
 	}
 
 	/* Initializes the program command */
+#if !DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller)
 	cmd.op_type = MSPI_STM32_XSPI_CMD_WRITE_CFG;
 	cmd.instruction = dev_data->dev_cfg.write_cmd;
 	cmd.dummy_cycles = dev_data->dev_cfg.tx_dummy;
@@ -932,6 +946,7 @@ static int mspi_stm32_xspi_memmap_on(const struct device *controller)
 		LOG_ERR("Failed to set memory mapped mode");
 		return ret;
 	}
+#endif /* !DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller) */
 
 	ret = mspi_stm32_xspi_memmap_start(controller);
 	if (ret != 0) {
@@ -1240,6 +1255,7 @@ indirect:
 	return 0;
 }
 
+#if !DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller)
 /* Start Automatic-Polling mode to wait until the memory is setting mask/value bit */
 static int mspi_stm32_xspi_wait_auto_polling(const struct device *dev, uint8_t match_value,
 					     uint8_t match_mask, uint32_t timeout_ms)
@@ -1273,6 +1289,7 @@ static int mspi_stm32_xspi_wait_auto_polling(const struct device *dev, uint8_t m
 
 	return 0;
 }
+#endif /* !DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller) */
 
 /*
  * Reads the status reg of the device
@@ -1300,9 +1317,6 @@ static int mspi_stm32_xspi_status_reg(const struct device *controller, const str
 	/* Prevent the clocks to be stopped during the request */
 	pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
 
-	/* num_bytes stays 0 with an active data phase: the RDSR data is
-	 * consumed by the autopolling engine, not read out here.
-	 */
 	struct mspi_stm32_xspi_cmd cmd = {
 		.op_type = MSPI_STM32_XSPI_CMD_COMMON_CFG,
 		.addr = 0U,
@@ -1321,6 +1335,16 @@ static int mspi_stm32_xspi_status_reg(const struct device *controller, const str
 		cmd.dummy_cycles = 0U;
 		io_mode = MSPI_IO_MODE_SINGLE;
 	}
+	if (DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller)) {
+		/* Software polling needs a nonempty buffer for the status read. */
+		if (xfer->packets[0].data_buf == NULL || xfer->packets[0].num_bytes == 0U) {
+			ret = -EINVAL;
+			goto status_end;
+		}
+		/* Read as many status bytes as requested for STR or DTR. */
+		cmd.num_bytes = xfer->packets[0].num_bytes;
+	}
+
 	LOG_DBG("MSPI poll status reg");
 
 	xspi_lock_thread(controller);
@@ -1336,9 +1360,20 @@ static int mspi_stm32_xspi_status_reg(const struct device *controller, const str
 		goto status_end;
 	}
 
+#if DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller)
+	/* WBA XSPI has no hardware auto-polling; return the status byte(s) so
+	 * the flash driver can poll the ready bit in software. HAL_XSPI_Receive
+	 * reads back the data length configured on cmd.num_bytes above.
+	 */
+	if (HAL_XSPI_Receive(&dev_data->hmspi.xspi, xfer->packets[0].data_buf,
+			     MSPI_STM32_XSPI_TIMEOUT_MS) != HAL_OK) {
+		ret = -EIO;
+	}
+#else /* DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller) */
 	ret = mspi_stm32_xspi_wait_auto_polling(controller, MSPI_NOR_MEM_RDY_MATCH,
 						MSPI_NOR_MEM_RDY_MASK,
 						MSPI_STM32_XSPI_TIMEOUT_MS);
+#endif /* DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller) */
 
 status_end:
 	pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
@@ -1642,6 +1677,13 @@ static int mspi_stm32_xspi_memmap_config(const struct device *controller,
 		LOG_ERR("dev_id don't match");
 		return -ESTALE;
 	}
+
+	if (DT_HAS_COMPAT_STATUS_OKAY(st_stm32wba_xspi_controller)) {
+		if (memmap_cfg->enable && memmap_cfg->permission == MSPI_MEMMAP_READ_WRITE) {
+			return -ENOTSUP;
+		}
+	}
+
 	(void)pm_device_runtime_get(controller);
 	/* Prevent the clocks to be stopped during the request */
 	pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
