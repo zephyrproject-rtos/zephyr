@@ -132,6 +132,10 @@ set_property(TARGET compiler-cpp PROPERTY dialect_cpp2b "-std=c++2b" "-Wno-regis
 # clang flags for coverage generation
 if(CONFIG_COVERAGE_NATIVE_SOURCE)
   set_compiler_property(PROPERTY coverage -fprofile-instr-generate -fcoverage-mapping)
+elseif(CONFIG_RISCV)
+  # Clang puts counters of up to 8 bytes in an unnamed .sbss section, which
+  # the linker script cannot place in the gcov bss section.
+  set_compiler_property(PROPERTY coverage --coverage -fno-inline -msmall-data-limit=0)
 else()
   set_compiler_property(PROPERTY coverage --coverage -fno-inline)
 endif()
