@@ -471,6 +471,12 @@ Libraries / Subsystems
       groups of :rfc:`3418`, the SNMP-MPD-MIB of :rfc:`3412` and, with
       :kconfig:option:`CONFIG_SNMP_FRAMEWORK_MIB`, the SNMP-FRAMEWORK-MIB of :rfc:`3411`.
 
+* Poweroff
+
+  * :c:func:`sys_poweroff` calls a new weak :c:func:`z_sys_pre_poweroff` hook before interrupts are
+    locked, so SoCs can run shutdown steps that need thread context (for example coordinating
+    another core or external power control). The default implementation is empty.
+
 * PTP Clock
 
   * :c:func:`ptp_clock_adjust_rate` adjusts the clock rate by an offset in scaled parts per
