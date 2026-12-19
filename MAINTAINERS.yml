@@ -8022,6 +8022,12 @@ West:
     - libraries.gui.lvgl
     - sample.modules.lvgl
 
+"West project: lz4":
+  status: odd fixes
+  collaborators:
+    - nordic-krch
+  files: []
+
 "West project: mbedtls":
   status: maintained
   maintainers:

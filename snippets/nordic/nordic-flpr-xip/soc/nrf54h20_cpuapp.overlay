@@ -4,7 +4,7 @@
  */
 
 &cpuflpr_vpr {
-	execution-memory = <&cpuflpr_code_partition>;
+	execution-memory = <&cpuflpr_xip_code_partition>;
 	/delete-property/ source-memory;
 };
 
