@@ -1,0 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+&gpdma1 {
+	status = "okay";
+};
+
+/ {
+	zephyr,user {
+		/* Channel 4, idle request UART4_RX: UART4 stays disabled */
+		dmas = <&gpdma1 4 30 0>;
+	};
+};
