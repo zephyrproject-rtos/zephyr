@@ -283,6 +283,23 @@ out:
 
 #include <zephyr/logging/log_ctrl.h>
 
+/* Called with llext_lock held once the use count of ext has dropped to zero */
+void llext_destroy(struct llext *ext)
+{
+	sys_slist_find_and_remove(&llext_list, &ext->llext_list);
+
+	llext_dependency_remove_all(ext);
+
+	if (ext->sect_hdrs_on_heap) {
+		llext_free_metadata(ext->sect_hdrs);
+	}
+
+	llext_free_regions(ext);
+	llext_free_metadata(ext->sym_tab.syms);
+	llext_free_metadata(ext->exp_tab.syms);
+	llext_free_metadata(ext);
+}
+
 int llext_unload(struct llext **ext)
 {
 	__ASSERT(*ext, "Expected non-null extension");
@@ -304,22 +321,10 @@ int llext_unload(struct llext **ext)
 		return ret;
 	}
 
-	/* FIXME: protect the global list */
-	sys_slist_find_and_remove(&llext_list, &tmp->llext_list);
-
-	llext_dependency_remove_all(tmp);
+	llext_destroy(tmp);
 
 	*ext = NULL;
 	k_mutex_unlock(&llext_lock);
-
-	if (tmp->sect_hdrs_on_heap) {
-		llext_free_metadata(tmp->sect_hdrs);
-	}
-
-	llext_free_regions(tmp);
-	llext_free_metadata(tmp->sym_tab.syms);
-	llext_free_metadata(tmp->exp_tab.syms);
-	llext_free_metadata(tmp);
 
 	return 0;
 }

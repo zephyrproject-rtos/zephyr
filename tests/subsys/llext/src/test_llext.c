@@ -679,7 +679,7 @@ ZTEST(llext, test_inter_ext)
 	struct llext_loader *loader_dependent = &buf_loader_dependent.loader;
 	const struct llext_load_param ldr_parm = LLEXT_LOAD_PARAM_DEFAULT;
 	struct llext *ext_dependency = NULL, *ext_dependent = NULL;
-	int ret = llext_load(loader_dependency, "inter_ext_dependency", &ext_dependency, &ldr_parm);
+	int ret = llext_load(loader_dependency, "inter_ext_dep", &ext_dependency, &ldr_parm);
 
 	zassert_ok(ret, "dependency load should succeed");
 
@@ -690,10 +690,13 @@ ZTEST(llext, test_inter_ext)
 	int (*test_entry_fn)() = llext_find_sym(&ext_dependent->exp_tab, "test_entry");
 
 	zassert_not_null(test_entry_fn, "test_entry should be an exported symbol");
+
+	/* The dependent holds a reference that keeps the dependency loaded */
+	zassert_equal(llext_unload(&ext_dependency), 1, "dependent should hold a reference");
 	test_entry_fn();
 
-	llext_unload(&ext_dependent);
-	llext_unload(&ext_dependency);
+	zassert_equal(llext_unload(&ext_dependent), 0, "dependent should be unloaded");
+	zassert_is_null(llext_by_name("inter_ext_dep"), "dependency should be unloaded");
 }
 #endif
 
