@@ -1,0 +1,28 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 RAKwireless Technology Limited
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/gpio/wisblock-sensor-slot.h>
+
+/ {
+	aliases {
+		gyro0 = &i3g4250d_rak12025;
+	};
+};
+
+&wisblock_3v3_s {
+	startup-delay-us = <5000>;
+	status = "okay";
+};
+
+&wisblock_i2c1 {
+	status = "okay";
+
+	i3g4250d_rak12025: i3g4250d@68 {
+		compatible = "st,i3g4250d";
+		reg = <0x68>;
+		power-domains = <&wisblock_3v3_s>;
+	};
+};
