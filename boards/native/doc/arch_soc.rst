@@ -401,10 +401,21 @@ using NCT, blocks and unblocks the corresponding pthreads.
 This architecture provides the same interface to the Kernel as other
 architectures and is therefore transparent for the application.
 
-Note that all threads use a normal Linux pthread stack, and do not use
-the Zephyr thread stack allocation for their call stacks or automatic
-variables. The Zephyr stacks (which are allocated in "static memory") are
-only used by the POSIX architecture to keep thread bookkeeping data.
+By default, thread code and its automatic variables use a Linux pthread stack.
+The Zephyr stack object holds the POSIX thread state.
+With :kconfig:option:`ARCH_POSIX_USE_GUEST_STACK`, the thread executes on its Zephyr stack
+object, so the configured size determines its stack budget and the kernel can
+measure its stack high-water mark. Simulator handoffs and host services routed
+through the stack bridge execute on the original pthread stack. Put
+``__hostcall`` before a runner function's prototype to generate its host stack
+wrapper and linker redirection. The build scans runner headers and application
+headers in the application root, ``include/``, and ``src/``. A marked function
+takes named parameters. Use a typedef for a function pointer parameter and a
+``va_list`` entry point for variadic arguments. Redirection applies to calls
+through external symbol references.
+
+The :ref:`native_sim_dual_stack_sample` checks both stack ranges and exercises
+a timer wakeup and a thread join.
 
 When using this architecture, the code is compiled natively for the host system,
 and typically as a 32-bit binary assuming pointer and integer types are 32-bits
