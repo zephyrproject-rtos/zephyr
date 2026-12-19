@@ -7,6 +7,9 @@ common:
 
 tests:
   drivers.interrupt_controller.intc_plic: {}
+  drivers.interrupt_controller.intc_plic.sparse_hart_ids:
+    extra_args:
+      DTC_OVERLAY_FILE="./sparse_hart_ids.overlay"
   drivers.interrupt_controller.intc_plic.alt_mapping:
     extra_args:
       DTC_OVERLAY_FILE="./alt_mapping.overlay"
