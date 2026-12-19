@@ -152,12 +152,16 @@ SECTION_SUBSEC_FUNC(TEXT,_reset_section,__start)
      *       to avoid any issues with suspend/resume path.
      *       Refer issue #83660 for more details.
      */
-#if defined(CONFIG_DEBUG_THREAD_INFO)
-    /* Clear z_sys_post_kernel flag for RTOS aware debuggers */
+#if defined(CONFIG_DEBUG_THREAD_INFO) && !defined(CONFIG_ARM_BOOT_LMA_IN_BSS)
+    /* Clear z_sys_post_kernel flag for RTOS aware debuggers.
+     * Skipped when CONFIG_ARM_BOOT_LMA_IN_BSS is enabled because
+     * z_sys_post_kernel lives in .bss, which holds BOOT_LMA until
+     * arch_data_copy() and arch_bss_zero() run in z_prep_c().
+     */
     movs.n r0, #0
     ldr r1, =z_sys_post_kernel
     strb r0, [r1]
-#endif /* CONFIG_DEBUG_THREAD_INFO */
+#endif /* CONFIG_DEBUG_THREAD_INFO && !CONFIG_ARM_BOOT_LMA_IN_BSS */
 
 #if defined(CONFIG_SOC_RESET_HOOK)
     bl soc_reset_hook
