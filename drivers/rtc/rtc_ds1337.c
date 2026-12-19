@@ -729,7 +729,7 @@ static DEVICE_API(rtc, ds1337_driver_api) = {
 			(.gpio_int = GPIO_DT_SPEC_INST_GET_OR(inst, int_gpios, {0}))               \
 		)										   \
 		};										   \
-	DEVICE_DT_INST_DEFINE(inst, &ds1337_init, NULL, &ds1337_data_##inst,                       \
+	DEVICE_DT_INST_DEFINE(inst, ds1337_init, NULL, &ds1337_data_##inst,                       \
 			      &ds1337_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,        \
 			      &ds1337_driver_api);
 

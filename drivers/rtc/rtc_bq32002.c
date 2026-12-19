@@ -366,7 +366,7 @@ static int bq32002_init(const struct device *dev)
 		.irq_freq =                                                                        \
 			DT_INST_ENUM_IDX_OR(inst, irq_frequency, BQ32002_IRQ_FREQ_ENUM_DISABLED)   \
 		};										   \
-	DEVICE_DT_INST_DEFINE(inst, &bq32002_init, NULL, &bq32002_data_##inst,                     \
+	DEVICE_DT_INST_DEFINE(inst, bq32002_init, NULL, &bq32002_data_##inst,                     \
 			      &bq32002_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,       \
 			      &bq32002_driver_api);
 

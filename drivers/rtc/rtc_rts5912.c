@@ -152,7 +152,7 @@ static int rtc_rts5912_init(const struct device *dev)
 
 #define RTC_RTS5912_DEVICE_INIT(index)                                                             \
 	RTC_RTS5912_CONFIG(index)                                                                  \
-	DEVICE_DT_INST_DEFINE(index, &rtc_rts5912_init, NULL, NULL, &rtc_rts5912_config_##index,   \
+	DEVICE_DT_INST_DEFINE(index, rtc_rts5912_init, NULL, NULL, &rtc_rts5912_config_##index,   \
 			      POST_KERNEL, CONFIG_RTC_INIT_PRIORITY, &rtc_rts5912_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(RTC_RTS5912_DEVICE_INIT)

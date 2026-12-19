@@ -202,7 +202,7 @@ static int ds1307_init(const struct device *dev)
 		.i2c_bus = I2C_DT_SPEC_INST_GET(inst),                                             \
 		.sqw_freq = DT_INST_ENUM_IDX_OR(inst, sqw_frequency, SQW_PROP_ENUM_DISABLED)	   \
 	};											   \
-	DEVICE_DT_INST_DEFINE(inst, &ds1307_init, NULL, &ds1307_data_##inst,                       \
+	DEVICE_DT_INST_DEFINE(inst, ds1307_init, NULL, &ds1307_data_##inst,                       \
 			      &ds1307_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,        \
 			      &ds1307_driver_api);
 

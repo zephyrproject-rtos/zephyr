@@ -210,7 +210,7 @@ unlock:
 	static const struct ds1302_config ds1302_config_##inst = {                                 \
 		.spi_bus = SPI_DT_SPEC_INST_GET(inst, RTC_DS1302_SPI_CFG),                         \
 	};                                                                                         \
-	DEVICE_DT_INST_DEFINE(inst, &ds1302_init, NULL, &ds1302_data_##inst,                       \
+	DEVICE_DT_INST_DEFINE(inst, ds1302_init, NULL, &ds1302_data_##inst,                       \
 			      &ds1302_config_##inst, POST_KERNEL, CONFIG_RTC_INIT_PRIORITY,        \
 			      &ds1302_driver_api);
 
