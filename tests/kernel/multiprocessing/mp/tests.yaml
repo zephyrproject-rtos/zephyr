@@ -16,3 +16,10 @@ tests:
       - smp
     extra_configs:
       - CONFIG_MINIMAL_LIBC=y
+  kernel.multiprocessing.riscv_boot_hart:
+    tags:
+      - kernel
+      - smp
+    platform_allow: qemu_riscv64/qemu_virt_riscv64/smp
+    extra_configs:
+      - CONFIG_RV_BOOT_HART=1
