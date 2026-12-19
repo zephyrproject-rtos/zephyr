@@ -556,6 +556,11 @@ struct bt_dev {
 	 * rpa_timeout only applies from the next scheduling on.
 	 */
 	uint16_t rpa_update_timeout;
+
+	/* The identity whose IRK made the RPA in random_addr. Only meaningful
+	 * while BT_DEV_RPA_VALID is set.
+	 */
+	uint8_t rpa_id;
 #endif
 
 	/* Local Name */
