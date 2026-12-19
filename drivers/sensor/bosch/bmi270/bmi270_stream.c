@@ -133,6 +133,59 @@ static inline uint16_t gyr_odr_reg_to_hz(uint8_t odr_reg)
 	}
 }
 
+/*
+ * Pack the settings that fix the FIFO frame layout and scaling. A FIFO that was filled under a
+ * different signature cannot be decoded under the current one.
+ */
+static inline uint32_t fifo_cfg_signature(const struct bmi270_data *data)
+{
+	return (uint32_t)data->acc_odr | ((uint32_t)data->gyr_odr << 8) |
+	       ((uint32_t)data->acc_range << 16) |
+	       ((uint32_t)gyr_fullscale_dps_to_decoder_idx(data->gyr_range) << 24);
+}
+
+/* A new stream that finds the FIFO job of the previous one still running is retried this often,
+ * and given up on after STREAM_RETRY_MAX attempts.
+ */
+#define STREAM_RETRY_MS  5
+#define STREAM_RETRY_MAX 40U
+
+static inline bool stream_sqe_canceled(struct rtio_iodev_sqe *iodev_sqe)
+{
+	return rtio_iodev_sqe_is_canceled(iodev_sqe);
+}
+
+/*
+ * Call before completing the streaming SQE. The completion of a cancelled stream leaves the FIFO
+ * and the INT status as that stream left them, and the SQE it used may be handed out again for
+ * the next stream. Whether the next submission is a new stream therefore cannot be told from the
+ * SQE address alone, so the FIFO setup is forced for it.
+ */
+static inline void stream_note_cancel(struct bmi270_data *data,
+				      struct rtio_iodev_sqe *iodev_sqe)
+{
+	if (stream_sqe_canceled(iodev_sqe)) {
+		data->fifo_configured = false;
+	}
+}
+
+/* Complete a stream that was cancelled while it waited for the FIFO job of the previous one.
+ *
+ * Only the retry work handler calls this. The waiting stream is set from a submission, but from
+ * then on it is completed and cleared on the one thread that also retries it, so the two cannot
+ * both act on it.
+ */
+static void stream_retry_drop_canceled(struct bmi270_data *data)
+{
+	struct rtio_iodev_sqe *waiting = data->stream_retry_sqe;
+
+	if ((waiting != NULL) && stream_sqe_canceled(waiting)) {
+		data->stream_retry_sqe = NULL;
+		data->stream_retry_count = 0U;
+		rtio_iodev_sqe_err(waiting, -ECANCELED);
+	}
+}
+
 static inline void stream_error(const struct device *dev, struct bmi270_data *data,
 				struct rtio_iodev_sqe *iodev_sqe, int err)
 {
@@ -305,11 +358,26 @@ static void bmi270_fifo_job_work_handler(struct k_work *work)
 	bmi270_stream_handle_fifo(data->dev);
 }
 
+static void bmi270_stream_retry_work_handler(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct bmi270_data *data = CONTAINER_OF(dwork, struct bmi270_data, stream_retry_work);
+	struct rtio_iodev_sqe *iodev_sqe;
+
+	stream_retry_drop_canceled(data);
+	iodev_sqe = data->stream_retry_sqe;
+
+	if (iodev_sqe != NULL) {
+		bmi270_submit_stream(data->dev, iodev_sqe);
+	}
+}
+
 void bmi270_stream_init(const struct device *dev)
 {
 	struct bmi270_data *data = dev->data;
 
 	k_work_init(&data->fifo_job_work, bmi270_fifo_job_work_handler);
+	k_work_init_delayable(&data->stream_retry_work, bmi270_stream_retry_work_handler);
 }
 
 void bmi270_stream_submit_fifo_job(const struct device *dev)
@@ -457,6 +525,7 @@ static void bmi270_fifo_read_done_cb(struct rtio *r, const struct rtio_sqe *sqe,
 
 	adv_power_save_enable_log_failure(dev);
 
+	stream_note_cancel(data, iodev_sqe);
 	data->streaming_sqe = NULL;
 	rtio_iodev_sqe_ok(iodev_sqe,
 			  sizeof(struct bmi270_fifo_encoded_data) + data->fifo_len);
@@ -498,6 +567,7 @@ static void bmi270_read_fifo_cb(struct rtio *r, const struct rtio_sqe *sqe, int 
 
 	if (!(data->int_status_1 & (BMI270_INT_STATUS_1_FWM_INT | BMI270_INT_STATUS_1_FFULL_INT))) {
 		adv_power_save_enable_log_failure(dev);
+		stream_note_cancel(data, iodev_sqe);
 		data->streaming_sqe = NULL;
 		rtio_iodev_sqe_ok(iodev_sqe, 0);
 		bmi270_fifo_job_complete(dev);
@@ -507,6 +577,7 @@ static void bmi270_read_fifo_cb(struct rtio *r, const struct rtio_sqe *sqe, int 
 	fifo_len = sys_get_le16(data->fifo_status) & BMI270_FIFO_LENGTH_MSK;
 	if (fifo_len == 0) {
 		adv_power_save_enable_log_failure(dev);
+		stream_note_cancel(data, iodev_sqe);
 		data->streaming_sqe = NULL;
 		rtio_iodev_sqe_ok(iodev_sqe, 0);
 		bmi270_fifo_job_complete(dev);
@@ -752,7 +823,94 @@ void bmi270_stream_handle_fifo(const struct device *dev)
 	rtio_submit(data->rtio_ctx, 0);
 }
 
-void bmi270_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+/*
+ * Prepare for a new stream when the previous one was cancelled or the sensor was reconfigured.
+ *
+ * rtio_sqe_cancel() never calls into the driver, so a cancelled stream leaves the FIFO configured
+ * with old frames in it and the INT status latched. This is told from a re-arm of a running
+ * multishot stream by the SQE still being installed, or being a different one, or by the ODR or
+ * range having changed.
+ *
+ * The state is reset only while no FIFO job is queued or running. The job callbacks read
+ * streaming_sqe when they complete, so replacing it under a running job would complete the new
+ * stream with the old stream's data, and a queued job would be left in the queue.
+ * A job in progress is allowed to finish first and the submission is retried from a work item.
+ *
+ * Returns true if the state was reset and the caller continues, false if the submission was
+ * deferred or failed, in which case @p iodev_sqe is no longer the caller's concern.
+ */
+static bool stream_takeover(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe,
+			    const struct gpio_dt_spec *fifo_pin_submit)
+{
+	struct bmi270_data *data = dev->data;
+	struct rtio_iodev_sqe *stale;
+	k_spinlock_key_t key;
+	bool busy;
+
+	/* Nothing queues a job from the interrupt once it is off. */
+	(void)gpio_pin_interrupt_configure_dt(fifo_pin_submit, GPIO_INT_DISABLE);
+
+#if defined(CONFIG_BMI270_FIFO_POLL_FALLBACK)
+	/* The poll work queues jobs too. It is started again when the stream is armed. Wait for a
+	 * cycle that is already running, so that any job it queued is seen below.
+	 */
+	if (poll_work_inited) {
+		if (k_is_in_isr()) {
+			(void)k_work_cancel_delayable(&poll_work);
+		} else {
+			struct k_work_sync sync;
+
+			(void)k_work_cancel_delayable_sync(&poll_work, &sync);
+		}
+	}
+#endif
+
+	key = k_spin_lock(&data->fifo_job_lock);
+	busy = data->fifo_job_queued || data->fifo_job_processing;
+	k_spin_unlock(&data->fifo_job_lock, key);
+
+	if (busy) {
+		key = k_spin_lock(&data->fifo_job_lock);
+		if ((data->stream_retry_sqe != NULL) && (data->stream_retry_sqe != iodev_sqe)) {
+			k_spin_unlock(&data->fifo_job_lock, key);
+			rtio_iodev_sqe_err(iodev_sqe, -EBUSY);
+			return false;
+		}
+
+		if (data->stream_retry_sqe != iodev_sqe) {
+			data->stream_retry_sqe = iodev_sqe;
+			data->stream_retry_count = 0U;
+		}
+		k_spin_unlock(&data->fifo_job_lock, key);
+
+		if (data->stream_retry_count >= STREAM_RETRY_MAX) {
+			LOG_ERR("FIFO job of the previous stream did not finish");
+			data->stream_retry_sqe = NULL;
+			rtio_iodev_sqe_err(iodev_sqe, -EBUSY);
+			return false;
+		}
+
+		data->stream_retry_count++;
+		(void)k_work_schedule(&data->stream_retry_work, K_MSEC(STREAM_RETRY_MS));
+		return false;
+	}
+
+	stale = data->streaming_sqe;
+	data->streaming_sqe = NULL;
+	data->fifo_drain_len = 0U;
+	data->fifo_configured = false;
+
+	/* RTIO frees a multishot SQE only when the driver completes it, and the SQE of a cancelled
+	 * stream that is still installed has not been completed.
+	 */
+	if ((stale != NULL) && (stale != iodev_sqe)) {
+		rtio_iodev_sqe_err(stale, -ECANCELED);
+	}
+
+	return true;
+}
+
+static void stream_submit(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
 {
 	const struct sensor_read_config *cfg = iodev_sqe->sqe.iodev->data;
 	struct bmi270_data *data = dev->data;
@@ -778,6 +936,26 @@ void bmi270_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev
 	if (!use_wm && !use_full) {
 		rtio_iodev_sqe_err(iodev_sqe, -ENOTSUP);
 		return;
+	}
+
+	/* A stream is waiting for the FIFO job of the previous one. Taking over now would let its
+	 * retry complete this stream with -ECANCELED later, so only the waiting stream proceeds.
+	 */
+	if ((data->stream_retry_sqe != NULL) && (data->stream_retry_sqe != iodev_sqe)) {
+		rtio_iodev_sqe_err(iodev_sqe, -EBUSY);
+		return;
+	}
+
+	/* The SQE address alone cannot tell a new stream: RTIO may hand out the slot of a cancelled
+	 * stream again. stream_note_cancel() therefore clears fifo_configured when a cancelled
+	 * stream completes, which sends the next stream through the full setup.
+	 */
+	if (data->fifo_configured &&
+	    ((data->streaming_sqe != NULL) || (data->last_stream_sqe != iodev_sqe) ||
+	     (data->fifo_cfg_sig != fifo_cfg_signature(data)))) {
+		if (!stream_takeover(dev, iodev_sqe, fifo_pin_submit)) {
+			return;
+		}
 	}
 
 	if (sensor_clock_get_cycles(&cycles) == 0) {
@@ -841,6 +1019,7 @@ void bmi270_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev
 			return;
 		}
 
+		data->fifo_cfg_sig = fifo_cfg_signature(data);
 		data->fifo_configured = true;
 
 		LOG_DBG("Stream submitted (wm %u bytes, pin=%d)", data->fifo_watermark_bytes,
@@ -848,6 +1027,7 @@ void bmi270_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev
 	}
 
 	/* Re-arm on every call: bmi270_try_submit_fifo_irq() disables this on every IRQ. */
+	data->last_stream_sqe = iodev_sqe;
 	data->streaming_sqe = iodev_sqe;
 	ret = gpio_pin_interrupt_configure_dt(fifo_pin_submit, GPIO_INT_EDGE_TO_ACTIVE);
 	if (ret != 0) {
@@ -864,6 +1044,23 @@ void bmi270_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev
 	poll_dev = dev;
 	k_work_schedule(&poll_work, K_MSEC(FIFO_POLL_MS));
 #endif
+}
+
+void bmi270_submit_stream(const struct device *dev, struct rtio_iodev_sqe *iodev_sqe)
+{
+	struct bmi270_data *data = dev->data;
+	const uint8_t retries = data->stream_retry_count;
+
+	stream_submit(dev, iodev_sqe);
+
+	/* A stream that waited for a retry keeps the guard against other streams until it is armed
+	 * or has failed. Every deferral counts a retry, so an unchanged count means that this
+	 * submission was not deferred again.
+	 */
+	if ((data->stream_retry_sqe == iodev_sqe) && (data->stream_retry_count == retries)) {
+		data->stream_retry_sqe = NULL;
+		data->stream_retry_count = 0U;
+	}
 }
 
 #endif /* CONFIG_BMI270_STREAM */
