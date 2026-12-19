@@ -676,8 +676,8 @@ ZTEST(socket_packet, test_raw_and_dgram_socket_recv)
 			  "Data mismatch");
 }
 
-#define TEST_IPV4_CHKSUM 0xc3f6
-#define TEST_UDP_CHKSUM 0x8b46
+#define TEST_IPV4_CHKSUM net_htons(0xf6c3)
+#define TEST_UDP_CHKSUM net_htons(0x468b)
 
 /* Prepare packet with optional IP/UDP headers and optional ethernet header.  */
 static void prepare_test_packet(int sock_type, uint16_t proto,

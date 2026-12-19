@@ -351,8 +351,8 @@ static void verify_raw_recv_failure(void)
 	zassert_equal(errno, EAGAIN, "Wrong errno (%d)", errno);
 }
 
-#define TEST_UDP_IVP4_CHKSUM 0x03e4
-#define TEST_UDP_IVP6_CHKSUM 0x930c
+#define TEST_UDP_IVP4_CHKSUM net_htons(0xe403)
+#define TEST_UDP_IVP6_CHKSUM net_htons(0x0c93)
 
 static void prepare_raw_ip_packet(net_sa_family_t family, uint8_t *buf, uint16_t *buflen)
 {
