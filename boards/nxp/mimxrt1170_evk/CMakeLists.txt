@@ -27,11 +27,10 @@ if(CONFIG_NXP_IMXRT_BOOT_HEADER)
     zephyr_library_sources(xip/${RT1170_BOARD_NAME}_flexspi_nor_config.c)
     zephyr_library_include_directories(xip)
   endif()
-  if(CONFIG_EXTERNAL_MEM_CONFIG_DATA)
-    # This external memory configuration data block may need modification
+  if(CONFIG_DEVICE_CONFIGURATION_DATA)
+    # This device configuration data block may need modification
     # if another SDRAM chip is used on your custom board.
-    zephyr_library_compile_definitions(XIP_BOOT_HEADER_XMCD_ENABLE=1)
-    zephyr_library_sources(xmcd/xmcd.c)
+    zephyr_library_sources(dcd/dcd.c)
   else()
     if(CONFIG_SRAM_DEPRECATED_KCONFIG_SET)
       set(RAM_ADDR ${CONFIG_SRAM_BASE_ADDRESS})
@@ -41,8 +40,8 @@ if(CONFIG_NXP_IMXRT_BOOT_HEADER)
     endif()
 
     if(${RAM_ADDR} EQUAL 0x80000000)
-      message(WARNING "You are using SDRAM as RAM but no external memory"
-        "configuration data (XMCD) is included. This configuration may not boot")
+      message(WARNING "You are using SDRAM as RAM but no device "
+        "configuration data (DCD) is included. This configuration may not boot")
     endif()
   endif()
 endif()

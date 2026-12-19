@@ -352,7 +352,7 @@ arduino_spi: &lpspi1 {
 /*
  * SEMC is kept disabled by default: enabling it would make the memc driver
  * software-reset the controller on init, which would clear the SDRAM
- * configuration programmed by the ROM boot code (XMCD) while the kernel runs
+ * configuration programmed by the ROM boot code (DCD) while the kernel runs
  * from SDRAM. sdram0 stays enabled as the board's default zephyr,sram node.
  * Applications that want the memc driver to own the controller must enable
  * &semc (sdram0 is already enabled) and keep the active RAM outside SDRAM.
