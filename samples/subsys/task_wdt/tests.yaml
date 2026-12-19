@@ -17,6 +17,22 @@ common:
       - "Task watchdog sample application."
   depends_on: watchdog
   platform_exclude:
+    - balletto_b1_dk/ab1c1f4m51820ph0
+    - balletto_b1_sk/ab1c1f4m51820ph0
+    - ensemble_e1c_dk/ae1c1f4051920ph0/rtss_he
+    - ensemble_e1c_sk/ae1c1f4051920ph0/rtss_he
+    - ensemble_e8_ak/ae822fa0e5597bs0/rtss_he
+    - ensemble_e8_ak/ae822fa0e5597bs0/rtss_he/sram
+    - ensemble_e8_ak/ae822fa0e5597bs0/rtss_hp
+    - ensemble_e8_ak/ae822fa0e5597bs0/rtss_hp/sram
+    - ensemble_e8_dk/ae402fa0e5597le0/rtss_he
+    - ensemble_e8_dk/ae402fa0e5597le0/rtss_hp
+    - ensemble_e8_dk/ae612fa0e5597ls0/rtss_he
+    - ensemble_e8_dk/ae612fa0e5597ls0/rtss_hp
+    - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he
+    - ensemble_e8_dk/ae822fa0e5597ls0/rtss_he/sram
+    - ensemble_e8_dk/ae822fa0e5597ls0/rtss_hp
+    - ensemble_e8_dk/ae822fa0e5597ls0/rtss_hp/sram
     - s32z2xxdc2/s32z270/rtu0
     - s32z2xxdc2/s32z270/rtu1
     - s32z2xxdc2@D/s32z270/rtu0

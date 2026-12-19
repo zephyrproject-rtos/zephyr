@@ -17,3 +17,4 @@ supported:
   - i3c
   - mspi
   - spi
+  - watchdog

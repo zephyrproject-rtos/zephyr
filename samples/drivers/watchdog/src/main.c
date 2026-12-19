@@ -65,6 +65,10 @@
  * not the NVIC. A pre-reset callback is architecturally impossible.
  */
 #define WDT_ALLOW_CALLBACK 0
+#elif DT_NODE_HAS_COMPAT(DT_ALIAS(watchdog0), arm_cmsdk_watchdog) && \
+	(DT_PROP(DT_ALIAS(watchdog0), resets_soc) == 0)
+/* This CMSDK watchdog resets only the local CPU core, not the SoC. */
+#define WDT_RESET_FLAG WDT_FLAG_RESET_CPU_CORE
 #endif
 #if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_gswdt)
 #if !defined(CONFIG_NRFS_GSWDT_SERVICE_ENABLED)
@@ -92,6 +96,10 @@
 
 #ifndef WDT_OPT
 #define WDT_OPT WDT_OPT_PAUSE_HALTED_BY_DBG
+#endif
+
+#ifndef WDT_RESET_FLAG
+#define WDT_RESET_FLAG WDT_FLAG_RESET_SOC
 #endif
 
 #if WDT_ALLOW_CALLBACK
@@ -124,8 +132,8 @@ int main(void)
 	}
 
 	struct wdt_timeout_cfg wdt_config = {
-		/* Reset SoC when watchdog timer expires. */
-		.flags = WDT_FLAG_RESET_SOC,
+		/* Reset SoC/CPU Core (see WDT_RESET_FLAG) when watchdog timer expires. */
+		.flags = WDT_RESET_FLAG,
 
 		/* Expire watchdog after max window */
 		.window.min = WDT_MIN_WINDOW,
