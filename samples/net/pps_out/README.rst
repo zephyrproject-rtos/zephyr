@@ -78,6 +78,12 @@ unpopulated by default). Connect the measurement instrument and board with a
 common ground. The PTP time-transmitter and all PTP-aware network devices must
 use Layer-2 transport and the P2P delay mechanism.
 
+On :zephyr:board:`mimxrt1170_evk`, the overlay routes the ENET 1588 timer's
+channel 0 output, ``ENET_1588_EVENT0_OUT``, to ``GPIO_AD_35`` on test point
+TP19. That pad is the SD card power switch, so the overlay disables the SD
+card. It also disables the 1 Gbit/s port, so connect the time-transmitter to the
+10/100 Mbit/s port.
+
 Twister also builds the sample for :zephyr:board:`stm32h5f5j_dk` to cover the
 native FlexPPS pulse-train path without single-pulse rearming. This is build-only
 coverage, not a calibrated or hardware-validated sample setup.
@@ -122,6 +128,19 @@ not been validated on them. PTP fine clock correction remains available.
 * STM32H745/H747/H755/H757 (both cores): ES0445 section 2.25.9
 * STM32H723/H725/H730/H733/H735: ES0491 section 2.24.9
 * STM32H7R3/H7R7/H7S3/H7S7: ES0596 section 2.23.9
+
+NXP ENET provider
+=================
+
+The NXP ENET PTP clock driver exposes the 1588 timer channels when
+:kconfig:option:`CONFIG_PTP_CLOCK_NXP_ENET_OUTPUT` is enabled. Channel n
+drives ``ENET_1588_EVENTn_OUT``. A channel sets its output when the timer
+wraps at the second and clears it at a compare value, so it supports only a
+one-second period whose rising edges fall on whole seconds, with an exact
+width of 10 ms to 990 ms or a default of half a second. The resolution is the
+timer tick. The edges follow clock steps and rate changes without rearming.
+Starting a channel takes until just after its first edge. Channel 2 is kept by
+the driver and reports busy.
 
 PTP Time-Transmitter Configuration
 **********************************

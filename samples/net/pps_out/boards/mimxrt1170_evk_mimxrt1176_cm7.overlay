@@ -1,0 +1,41 @@
+/*
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Use the 10/100 port only, so that its timer is the one that drives the
+ * output. GPIO_AD_35 is the SD card power switch: route ENET_1588_EVENT0_OUT
+ * there instead, on test point TP19.
+ */
+&usdhc1 {
+	status = "disabled";
+};
+
+&enet1g {
+	status = "disabled";
+};
+
+&enet1g_mac {
+	status = "disabled";
+};
+
+&enet1g_mdio {
+	status = "disabled";
+};
+
+&enet1g_phy {
+	status = "disabled";
+};
+
+&enet1g_ptp_clock {
+	status = "disabled";
+};
+
+&pinmux_ptp {
+	group0 {
+		pinmux = <&iomuxc_gpio_ad_35_enet_1588_event0_out>;
+		drive-strength = "high";
+		slew-rate = "fast";
+	};
+};
