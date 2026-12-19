@@ -88,6 +88,8 @@ struct uc81xx_quirks {
 	int (*set_ptl)(const struct device *dev, uint16_t x, uint16_t y,
 		       uint16_t x_end_idx, uint16_t y_end_idx,
 		       const struct display_buffer_descriptor *desc);
+	int (*set_psr)(const struct device *dev, uint8_t psr);
+	int (*set_lutopt)(const struct device *dev);
 };
 
 struct uc81xx_config {
@@ -266,6 +268,12 @@ static int uc81xx_set_profile(const struct device *dev,
 			LOG_DBG("PON command completed");
 		}
 
+		if (config->quirks->set_lutopt != NULL) {
+			if (config->quirks->set_lutopt(dev)) {
+				return -EIO;
+			}
+		}
+
 		/*
 		 * Enable LUT overrides if a LUT has been provided by
 		 * the user.
@@ -278,9 +286,15 @@ static int uc81xx_set_profile(const struct device *dev,
 	}
 
 	/* Panel settings, KW mode and soft reset */
-	LOG_DBG("PSR: %#hhx", psr);
-	if (uc81xx_write_cmd_uint8(dev, UC81XX_CMD_PSR, psr)) {
-		return -EIO;
+	if (config->quirks->set_psr != NULL) {
+		if (config->quirks->set_psr(dev, psr)) {
+			return -EIO;
+		}
+	} else {
+		LOG_DBG("PSR: %#hhx", psr);
+		if (uc81xx_write_cmd_uint8(dev, UC81XX_CMD_PSR, psr)) {
+			return -EIO;
+		}
 	}
 
 	/* Set panel resolution */
@@ -825,7 +839,7 @@ static int uc81xx_init(const struct device *dev)
 	return uc81xx_controller_init(dev);
 }
 
-#if DT_HAS_COMPAT_STATUS_OKAY(ultrachip_uc8175)
+#if DT_HAS_COMPAT_STATUS_OKAY(ultrachip_uc8175) || DT_HAS_COMPAT_STATUS_OKAY(ultrachip_uc8252)
 static int uc81xx_set_tres_8(const struct device *dev)
 {
 	const struct uc81xx_config *config = dev->config;
@@ -891,7 +905,7 @@ static inline int uc81xx_set_ptl_16(const struct device *dev, uint16_t x, uint16
 }
 #endif
 
-#if DT_HAS_COMPAT_STATUS_OKAY(ultrachip_uc8176)
+#if DT_HAS_COMPAT_STATUS_OKAY(ultrachip_uc8176) || DT_HAS_COMPAT_STATUS_OKAY(ultrachip_uc8252)
 static int uc8176_set_cdi(const struct device *dev, bool border)
 {
 	const struct uc81xx_config *config = dev->config;
@@ -1051,6 +1065,44 @@ static const struct uc81xx_quirks uc8151d_quirks = {
 	.set_cdi = uc8151d_set_cdi,
 	.set_tres = uc81xx_set_tres_h8v16,
 	.set_ptl = uc81xx_set_ptl_h8v16,
+};
+#endif
+
+#if DT_HAS_COMPAT_STATUS_OKAY(ultrachip_uc8252)
+static int uc8252_set_psr(const struct device *dev, uint8_t psr0)
+{
+	const uint8_t psr[UC8252_PSR_REG_LENGTH] = {
+		psr0,
+		UC8252_PSR_TS_AUTO | UC8252_PSR_TIEG | UC8252_PSR_VC_LUTZ,
+	};
+
+	LOG_HEXDUMP_DBG(psr, sizeof(psr), "PSR");
+	return uc81xx_write_cmd(dev, UC81XX_CMD_PSR, psr, sizeof(psr));
+}
+
+static int uc8252_set_lutopt(const struct device *dev)
+{
+	const uint8_t lutopt[UC8252_LUTOPT_REG_LENGTH] = {
+		0x00, 0x00, 0x00, 0xff, UC8252_LUTOPT_ATRED | UC8252_LUTOPT_NORED,
+	};
+
+	LOG_HEXDUMP_DBG(lutopt, sizeof(lutopt), "LUTOPT");
+	return uc81xx_write_cmd(dev, UC81XX_CMD_LUTOPT, lutopt, sizeof(lutopt));
+}
+
+static const struct uc81xx_quirks uc8252_quirks = {
+	.max_width = 128,
+	.max_height = 250,
+
+	.auto_copy = false,
+	.pon_after_softstart = false,
+	.dtm_swap = true,
+
+	.set_cdi = uc8176_set_cdi,
+	.set_tres = uc81xx_set_tres_8,
+	.set_ptl = uc81xx_set_ptl_8,
+	.set_psr = uc8252_set_psr,
+	.set_lutopt = uc8252_set_lutopt,
 };
 #endif
 
@@ -1269,6 +1321,8 @@ DT_FOREACH_STATUS_OKAY_VARGS(ultrachip_uc8176, UC81XX_DEFINE,
 
 DT_FOREACH_STATUS_OKAY_VARGS(ultrachip_uc8151d, UC81XX_DEFINE,
 			     &uc8151d_quirks);
+
+DT_FOREACH_STATUS_OKAY_VARGS(ultrachip_uc8252, UC81XX_DEFINE, &uc8252_quirks);
 
 DT_FOREACH_STATUS_OKAY_VARGS(ultrachip_uc8253, UC81XX_DEFINE,
 			     &uc8253_quirks);
