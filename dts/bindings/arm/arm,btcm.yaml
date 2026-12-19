@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Advanced Micro Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: Cortex-R52 Tightly Coupled Memory bank B
+
+compatible: "arm,btcm"
+
+include: arm,cortex-r-tcm-bank.yaml
