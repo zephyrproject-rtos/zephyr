@@ -274,12 +274,13 @@ static void lpspi_isr(const struct device *dev)
 	 */
 
 	if (lpspi_data->words_clocked >= lpspi_data->total_words_to_clock) {
-		/* Due to stalling behavior on older LPSPI, if we know we already wrote all the
-		 * words into the fifo, then we need to end xfer manually by writing TCR
-		 * in order to get last bit clocked out on bus. So all we need to do is touch the
-		 * TCR by writing to fifo through TCR register and wait for final RX interrupt.
+		/* LPSPI v1 can stall on the last bit until TCR is written again.
+		 * On newer hardware, wait for the remaining RX interrupt without
+		 * adding another command to the TX FIFO.
 		 */
-		base->TCR = lpspi_read_tcr(base);
+		if (data->major_version < 2) {
+			base->TCR = lpspi_read_tcr(base);
+		}
 		return;
 	}
 
