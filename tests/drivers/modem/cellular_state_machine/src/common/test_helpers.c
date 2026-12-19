@@ -343,6 +343,11 @@ void start_suspend(const struct device *dev)
 	flush_driver_events();
 }
 
+void expect_suspend_pending(void)
+{
+	zassert_equal(-EBUSY, k_thread_join(&suspend_thread, K_NO_WAIT), "suspend completed");
+}
+
 void finish_suspend(const struct device *dev)
 {
 	zassert_ok(k_thread_join(&suspend_thread, K_SECONDS(2)), "suspend did not complete");
