@@ -6141,6 +6141,20 @@ static int gatt_write_ccc(struct bt_conn *conn,
 }
 
 #if defined(CONFIG_BT_GATT_AUTO_DISCOVER_CCC)
+/* Ends a subscription that failed before its CCC write in the order that
+ * gatt_write_ccc_rsp() uses for a failed write: params->subscribe with the
+ * error, then params->notify with NULL data, which hands the parameters back.
+ */
+static void gatt_ccc_discover_failed(struct bt_conn *conn, struct bt_gatt_subscribe_params *params,
+				     uint8_t err)
+{
+	if (params->subscribe != NULL) {
+		params->subscribe(conn, err, params);
+	}
+
+	(void)params->notify(conn, params, NULL, 0);
+}
+
 static uint8_t gatt_ccc_discover_cb(struct bt_conn *conn,
 				    const struct bt_gatt_attr *attr,
 				    struct bt_gatt_discover_params *params)
@@ -6149,7 +6163,7 @@ static uint8_t gatt_ccc_discover_cb(struct bt_conn *conn,
 
 	if (!attr) {
 		memset(params, 0, sizeof(*params));
-		sub_params->notify(conn, sub_params, NULL, 0);
+		gatt_ccc_discover_failed(conn, sub_params, BT_ATT_ERR_ATTRIBUTE_NOT_FOUND);
 		return BT_GATT_ITER_STOP;
 	}
 
@@ -6157,12 +6171,9 @@ static uint8_t gatt_ccc_discover_cb(struct bt_conn *conn,
 		memset(params, 0, sizeof(*params));
 		sub_params->ccc_handle = attr->handle;
 
-		if (bt_gatt_subscribe(conn, sub_params)) {
-			sub_params->notify(conn, sub_params, NULL, 0);
+		if (bt_gatt_subscribe(conn, sub_params) != 0) {
+			gatt_ccc_discover_failed(conn, sub_params, BT_ATT_ERR_UNLIKELY);
 		}
-		/* else if no error occurred, then `bt_gatt_subscribe` will
-		 * call the notify function once subscribed.
-		 */
 
 		return BT_GATT_ITER_STOP;
 	}

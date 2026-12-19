@@ -17,7 +17,7 @@
  *          information, see @ref bt_gatt_client and @ref bt_gatt_server.
  * @defgroup bt_gatt Generic Attribute Profile (GATT)
  * @since 1.0
- * @version 2.3.0
+ * @version 2.3.1
  * @ingroup bluetooth
  * @{
  */
@@ -2799,6 +2799,14 @@ struct bt_gatt_subscribe_params {
  *  ISR; see
  *  @rstref{Callback execution contexts <bluetooth_callback_contexts>}.
  *
+ *  If @p params->ccc_handle is @ref BT_GATT_AUTO_DISCOVER_CCC_HANDLE and the
+ *  subscription fails after this function has returned 0 but before the Client
+ *  Characteristic Configuration descriptor is written, @p params->subscribe, if
+ *  set, is called with the error: #BT_ATT_ERR_ATTRIBUTE_NOT_FOUND when the
+ *  discovery ends without finding a descriptor, or #BT_ATT_ERR_UNLIKELY if
+ *  initiating the subscription fails. Then @p params->notify is called with
+ *  NULL data, and the parameters cannot be reused before that.
+ *
  *  @note Notifications are asynchronous therefore the @p params must remain
  *        valid while subscribed and cannot be reused for additional subscriptions
  *        whilst active.
@@ -2806,8 +2814,8 @@ struct bt_gatt_subscribe_params {
  *  @param conn Connection object.
  *  @param params Subscribe parameters.
  *
- *  @retval 0 Successfully queued request. Will call @p params->write on
- *  resolution.
+ *  @retval 0 Successfully queued request. Will call @p params->subscribe, if
+ *  set, on resolution.
  *
  *  @retval -ENOMEM ATT request queue is full and blocking would cause deadlock.
  *  Allow a pending request to resolve before retrying, or call this function
