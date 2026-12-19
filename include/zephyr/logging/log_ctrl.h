@@ -64,9 +64,15 @@ void log_init(void);
 
 /** @brief Trigger the log processing thread to process logs immediately.
  *
- *  @note Function  has no effect when CONFIG_LOG_MODE_IMMEDIATE is set.
+ *  @note Function has no effect when CONFIG_LOG_PROCESS_THREAD is not set.
  */
+#ifdef CONFIG_LOG_PROCESS_THREAD
 void log_thread_trigger(void);
+#else
+static inline void log_thread_trigger(void)
+{
+}
+#endif
 
 /**
  * @brief Function for providing thread which is processing logs.
