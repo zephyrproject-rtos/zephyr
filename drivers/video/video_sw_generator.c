@@ -103,7 +103,11 @@ static const struct video_format_cap fmts[] = {
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_RGB24),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_BGR24),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_YUYV),
+	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_UYVY),
+	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_YVYU),
+	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_VYUY),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_RGB565),
+	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_RGB565X),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_XRGB32),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_BGRX32),
 	VIDEO_SW_GENERATOR_FORMAT_CAP(VIDEO_PIX_FMT_SRGGB8),
@@ -320,6 +324,11 @@ static const uint8_t pattern_bggr_idx[] = {2, 1, 1, 0};
 static const uint8_t pattern_gbrg_idx[] = {1, 2, 0, 1};
 static const uint8_t pattern_grbg_idx[] = {1, 0, 2, 1};
 
+static const uint8_t pattern_yuyv_idx[] = {0, 1, 0, 2};
+static const uint8_t pattern_uyvy_idx[] = {1, 0, 2, 0};
+static const uint8_t pattern_yvyu_idx[] = {0, 2, 0, 1};
+static const uint8_t pattern_vyuy_idx[] = {2, 0, 1, 0};
+
 /* White, Yellow, Cyan, Green, Magenta, Red, Blue, Black */
 
 static const uint16_t pattern_8bars_yuv_bt709[8][3] = {
@@ -345,20 +354,21 @@ static inline int video_sw_generator_get_color_idx(uint16_t w, uint16_t width, b
 	return 8 * w / width;
 }
 
-static uint16_t video_sw_generator_fill_yuyv(uint8_t *buffer, uint16_t width, bool hflip)
+static uint16_t video_sw_generator_fill_yuv422(uint8_t *buffer, uint16_t width, bool hflip,
+					       const uint8_t *yuv422_idx)
 {
 	if (width % 2 != 0) {
-		LOG_ERR("YUYV pixels always go by pairs");
+		LOG_ERR("YUV422 pixels always go by pairs");
 		return 0;
 	}
 
 	for (size_t w = 0; w < width; w += 2) {
 		int color_idx = video_sw_generator_get_color_idx(w, width, hflip);
 
-		buffer[w * 2 + 0] = pattern_8bars_yuv_bt709[color_idx][0];
-		buffer[w * 2 + 1] = pattern_8bars_yuv_bt709[color_idx][1];
-		buffer[w * 2 + 2] = pattern_8bars_yuv_bt709[color_idx][0];
-		buffer[w * 2 + 3] = pattern_8bars_yuv_bt709[color_idx][2];
+		buffer[w * 2 + 0] = pattern_8bars_yuv_bt709[color_idx][yuv422_idx[0]];
+		buffer[w * 2 + 1] = pattern_8bars_yuv_bt709[color_idx][yuv422_idx[1]];
+		buffer[w * 2 + 2] = pattern_8bars_yuv_bt709[color_idx][yuv422_idx[2]];
+		buffer[w * 2 + 3] = pattern_8bars_yuv_bt709[color_idx][yuv422_idx[3]];
 	}
 	return 1;
 }
@@ -415,15 +425,21 @@ static uint16_t video_sw_generator_fill_bgr24(uint8_t *buffer, uint16_t width, b
 	return 1;
 }
 
-static uint16_t video_sw_generator_fill_rgb565(uint8_t *buffer, uint16_t width, bool hflip)
+static uint16_t video_sw_generator_fill_rgb565(uint8_t *buffer, uint16_t width, bool hflip,
+					       bool endian)
 {
 	for (size_t w = 0; w < width; w++) {
 		int color_idx = video_sw_generator_get_color_idx(w, width, hflip);
 		uint8_t r = pattern_8bars_rgb[color_idx][0] >> (8 - 5);
 		uint8_t g = pattern_8bars_rgb[color_idx][1] >> (8 - 6);
 		uint8_t b = pattern_8bars_rgb[color_idx][2] >> (8 - 5);
+		uint16_t pix = (r << 11) | (g << 5) | (b << 0);
 
-		((uint16_t *)buffer)[w] = sys_cpu_to_le16((r << 11) | (g << 6) | (b << 0));
+		if (!endian) {
+			((uint16_t *)buffer)[w] = sys_cpu_to_le16(pix);
+		} else {
+			((uint16_t *)buffer)[w] = sys_cpu_to_be16(pix);
+		}
 	}
 	return 1;
 }
@@ -564,7 +580,20 @@ static int video_sw_generator_fill(const struct device *const dev, struct video_
 	/* Fill the first row of the emulated framebuffer */
 	switch (data->fmt.pixelformat) {
 	case VIDEO_PIX_FMT_YUYV:
-		lines = video_sw_generator_fill_yuyv(vbuf->buffer, fmt->width, hflip);
+		lines = video_sw_generator_fill_yuv422(vbuf->buffer, fmt->width, hflip,
+						       pattern_yuyv_idx);
+		break;
+	case VIDEO_PIX_FMT_UYVY:
+		lines = video_sw_generator_fill_yuv422(vbuf->buffer, fmt->width, hflip,
+						       pattern_uyvy_idx);
+		break;
+	case VIDEO_PIX_FMT_YVYU:
+		lines = video_sw_generator_fill_yuv422(vbuf->buffer, fmt->width, hflip,
+						       pattern_yvyu_idx);
+		break;
+	case VIDEO_PIX_FMT_VYUY:
+		lines = video_sw_generator_fill_yuv422(vbuf->buffer, fmt->width, hflip,
+						       pattern_vyuy_idx);
 		break;
 	case VIDEO_PIX_FMT_XRGB32:
 		lines = video_sw_generator_fill_xrgb32(vbuf->buffer, fmt->width, hflip);
@@ -579,7 +608,10 @@ static int video_sw_generator_fill(const struct device *const dev, struct video_
 		lines = video_sw_generator_fill_bgr24(vbuf->buffer, fmt->width, hflip);
 		break;
 	case VIDEO_PIX_FMT_RGB565:
-		lines = video_sw_generator_fill_rgb565(vbuf->buffer, fmt->width, hflip);
+		lines = video_sw_generator_fill_rgb565(vbuf->buffer, fmt->width, hflip, false);
+		break;
+	case VIDEO_PIX_FMT_RGB565X:
+		lines = video_sw_generator_fill_rgb565(vbuf->buffer, fmt->width, hflip, true);
 		break;
 	case VIDEO_PIX_FMT_SRGGB8:
 		lines = video_sw_generator_fill_bayer8(vbuf->buffer, fmt->width, hflip,
