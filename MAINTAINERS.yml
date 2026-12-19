@@ -4264,6 +4264,7 @@ MIDI:
     - doc/services/connectivity/usb/device_next/api/usbd_midi2.rst
     - dts/bindings/usb/zephyr,midi2-device.yaml
     - include/zephyr/audio/midi.h
+    - include/zephyr/audio/midi1_ump.h
     - include/zephyr/net/midi2.h
     - include/zephyr/usb/class/usbd_midi2.h
     - lib/midi2/
@@ -4272,9 +4273,11 @@ MIDI:
     - subsys/net/lib/midi2/
     - subsys/usb/device_next/class/Kconfig.midi2
     - subsys/usb/device_next/class/usbd_midi2.c
+    - tests/lib/midi2/
   labels:
     - "area: MIDI"
   tests:
+    - libraries.midi2
     - sample.net.midi2
     - sample.usb.usb_device_next.midi
 
