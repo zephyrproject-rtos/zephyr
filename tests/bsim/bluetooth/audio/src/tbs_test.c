@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <zephyr/autoconf.h>
 #include <zephyr/bluetooth/assigned_numbers.h>
@@ -16,6 +17,8 @@
 #include <zephyr/bluetooth/addr.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/gatt.h>
+#include <zephyr/bluetooth/uuid.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/toolchain.h>
 
@@ -467,6 +470,133 @@ static void tbs_test_server_only(void)
 	PASS("TBS server tests passed\n");
 }
 
+/* A GTBS that declares each characteristic twice, with different values for the ones that the
+ * client test reads. The ones that can be notified are declared first with Notify and then
+ * without. The client shall use the first declaration of each.
+ */
+#define REDECLARED_NOTIFY_CNT 11 /* Characteristics that the client subscribes to */
+
+static const uint8_t redeclared_call_state[] = {0x01, BT_TBS_CALL_STATE_INCOMING, 0x00};
+static const char redeclared_uci_first[] = REDECLARED_GTBS_UCI;
+static const char redeclared_uci_second[] = "un002";
+static const uint8_t redeclared_ccid_first = REDECLARED_GTBS_CCID;
+static const uint8_t redeclared_ccid_second = REDECLARED_GTBS_CCID + 1U;
+static atomic_t redeclared_subscribed_cnt;
+
+static ssize_t redeclared_read_call_state(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+					  void *buf, uint16_t len, uint16_t offset)
+{
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, redeclared_call_state,
+				 sizeof(redeclared_call_state));
+}
+
+static ssize_t redeclared_read_uci(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				   void *buf, uint16_t len, uint16_t offset)
+{
+	const char *uci = attr->user_data;
+
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, uci, strlen(uci));
+}
+
+static ssize_t redeclared_read_ccid(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+				    void *buf, uint16_t len, uint16_t offset)
+{
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, attr->user_data, sizeof(uint8_t));
+}
+
+static void redeclared_ccc_changed(const struct bt_gatt_attr *attr, uint16_t value)
+{
+	ARG_UNUSED(attr);
+
+	if (value == BT_GATT_CCC_NOTIFY) {
+		(void)atomic_inc(&redeclared_subscribed_cnt);
+	}
+}
+
+/* A characteristic that is only declared, as the client test neither reads nor writes it */
+#define REDECLARED_CHRC(_uuid, _props)                                                             \
+	BT_GATT_CHARACTERISTIC(_uuid, _props, BT_GATT_PERM_NONE, NULL, NULL, NULL)
+
+#define REDECLARED_CCC                                                                             \
+	BT_GATT_CCC(redeclared_ccc_changed, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE)
+
+/* Declare a characteristic first with Notify and then without */
+#define REDECLARED_NOTIFY_CHRC(_uuid, _props)                                                      \
+	REDECLARED_CHRC(_uuid, (_props) | BT_GATT_CHRC_NOTIFY), REDECLARED_CCC,                    \
+		REDECLARED_CHRC(_uuid, _props)
+
+static struct bt_gatt_attr redeclared_gtbs_attrs[] = {
+	BT_GATT_PRIMARY_SERVICE(BT_UUID_GTBS),
+	BT_GATT_CHARACTERISTIC(BT_UUID_TBS_CALL_STATE, BT_GATT_CHRC_READ | BT_GATT_CHRC_NOTIFY,
+			       BT_GATT_PERM_READ, redeclared_read_call_state, NULL, NULL),
+	REDECLARED_CCC,
+	BT_GATT_CHARACTERISTIC(BT_UUID_TBS_CALL_STATE, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       redeclared_read_call_state, NULL, NULL),
+	BT_GATT_CHARACTERISTIC(BT_UUID_TBS_UCI, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       redeclared_read_uci, NULL, (void *)redeclared_uci_first),
+	BT_GATT_CHARACTERISTIC(BT_UUID_TBS_UCI, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       redeclared_read_uci, NULL, (void *)redeclared_uci_second),
+	BT_GATT_CHARACTERISTIC(BT_UUID_CCID, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       redeclared_read_ccid, NULL, (void *)&redeclared_ccid_first),
+	BT_GATT_CHARACTERISTIC(BT_UUID_CCID, BT_GATT_CHRC_READ, BT_GATT_PERM_READ,
+			       redeclared_read_ccid, NULL, (void *)&redeclared_ccid_second),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_PROVIDER_NAME, BT_GATT_CHRC_READ),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_TECHNOLOGY, BT_GATT_CHRC_READ),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_SIGNAL_STRENGTH, BT_GATT_CHRC_READ),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_LIST_CURRENT_CALLS, BT_GATT_CHRC_READ),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_STATUS_FLAGS, BT_GATT_CHRC_READ),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_INCOMING_URI, BT_GATT_CHRC_READ),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_CALL_CONTROL_POINT,
+			       BT_GATT_CHRC_WRITE | BT_GATT_CHRC_WRITE_WITHOUT_RESP),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_TERMINATE_REASON, 0U),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_INCOMING_CALL, BT_GATT_CHRC_READ),
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_FRIENDLY_NAME, BT_GATT_CHRC_READ),
+	/* The client does not subscribe to the URI list */
+	REDECLARED_NOTIFY_CHRC(BT_UUID_TBS_URI_LIST, BT_GATT_CHRC_READ),
+	REDECLARED_CHRC(BT_UUID_TBS_SIGNAL_INTERVAL, BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE |
+							     BT_GATT_CHRC_WRITE_WITHOUT_RESP),
+	REDECLARED_CHRC(BT_UUID_TBS_SIGNAL_INTERVAL, BT_GATT_CHRC_READ | BT_GATT_CHRC_WRITE |
+							     BT_GATT_CHRC_WRITE_WITHOUT_RESP),
+	REDECLARED_CHRC(BT_UUID_TBS_OPTIONAL_OPCODES, BT_GATT_CHRC_READ),
+	REDECLARED_CHRC(BT_UUID_TBS_OPTIONAL_OPCODES, BT_GATT_CHRC_READ),
+};
+
+static struct bt_gatt_service redeclared_gtbs_svc = BT_GATT_SERVICE(redeclared_gtbs_attrs);
+
+static void test_redeclared_chrc(void)
+{
+	struct bt_le_ext_adv *ext_adv;
+	int err;
+
+	err = bt_enable(NULL);
+	if (err != 0) {
+		FAIL("Bluetooth enable failed (err %d)\n", err);
+		return;
+	}
+
+	err = bt_gatt_service_register(&redeclared_gtbs_svc);
+	if (err != 0) {
+		FAIL("Failed to register GTBS (err %d)\n", err);
+		return;
+	}
+
+	setup_connectable_adv(&ext_adv);
+
+	WAIT_FOR_FLAG(flag_connected);
+
+	/* The client subscribes through the first declaration of each */
+	WAIT_FOR_COND(atomic_get(&redeclared_subscribed_cnt) == REDECLARED_NOTIFY_CNT);
+
+	err = bt_gatt_notify(default_conn, &redeclared_gtbs_attrs[1], redeclared_call_state,
+			     sizeof(redeclared_call_state));
+	if (err != 0) {
+		FAIL("Failed to notify Call State (err %d)\n", err);
+		return;
+	}
+
+	PASS("TBS server with repeated characteristic declarations passed\n");
+}
+
 static const struct bst_test_instance test_tbs[] = {
 	{
 		.test_id = "tbs_test_server_only",
@@ -479,6 +609,12 @@ static const struct bst_test_instance test_tbs[] = {
 		.test_pre_init_f = test_init,
 		.test_tick_f = test_tick,
 		.test_main_f = test_main
+	},
+	{
+		.test_id = "tbs_redeclared_chrc",
+		.test_pre_init_f = test_init,
+		.test_tick_f = test_tick,
+		.test_main_f = test_redeclared_chrc,
 	},
 	BSTEST_END_MARKER
 };
