@@ -44,6 +44,21 @@ static uint8_t sname_cache_buffer[SCACHE_BUF_SIZE] __aligned(sizeof(uint32_t));
 
 static struct log_cache dname_cache;
 static struct log_cache sname_cache;
+static struct k_spinlock name_cache_lock;
+
+static bool name_cache_can_fetch_remote(void)
+{
+	if (k_is_in_isr() || k_is_pre_kernel() || IS_ENABLED(CONFIG_LOG_MODE_IMMEDIATE) ||
+	    z_log_in_panic_mode()) {
+		return false;
+	}
+
+	if (IS_ENABLED(CONFIG_MULTITHREADING) && !k_can_yield()) {
+		return false;
+	}
+
+	return true;
+}
 
 struct log_source_id {
 	uint8_t domain_id;
@@ -204,90 +219,170 @@ uint32_t log_src_cnt_get(uint32_t domain_id)
 	return link_source_count(domain_id);
 }
 
-/* First check in cache if not there fetch from remote.
- * When fetched from remote put in cache.
+/* First check in cache under spinlock; on miss fetch from remote outside
+ * the lock and insert back into the cache.
+ *
+ * When @p buf is non-NULL, the name is copied into @p buf while holding
+ * name_cache_lock so concurrent evictions cannot overwrite it during use.
  *
  * @note Execution time depends on whether entry is in cache.
  */
-static const char *link_source_name_get(uint8_t domain_id, uint32_t source_id)
+static const char *link_source_name_get_copy(uint8_t domain_id, uint32_t source_id, char *buf,
+					     size_t size)
 {
-	uint8_t *cached;
-	size_t cache_size = sname_cache.item_size;
+	uint8_t *cached = NULL;
+	char tmp[CONFIG_LOG_SOURCE_NAME_CACHE_ENTRY_SIZE];
+	size_t tmp_size = sizeof(tmp);
 	union log_source_ids id = {
 		.id = {
 			.domain_id = domain_id,
 			.source_id = source_id
 		}
 	};
+	k_spinlock_key_t key;
+	uint8_t rel_domain_id;
+	const struct log_link *link;
+	int err;
 
-	/* If not in cache fetch from link and cache it. */
-	if (!log_cache_get(&sname_cache, id.raw, &cached)) {
-		uint8_t rel_domain_id;
-		const struct log_link *link = get_link_domain(domain_id, &rel_domain_id);
-		int err;
-
-		__ASSERT_NO_MSG(link != NULL);
-
-		err = log_link_get_source_name(link, rel_domain_id, source_id,
-					       (char *)cached, &cache_size);
-		if (err < 0) {
-			log_cache_release(&sname_cache, cached);
-			return NULL;
+	key = k_spin_lock(&name_cache_lock);
+	if (log_cache_lookup(&sname_cache, id.raw, &cached)) {
+		if (buf != NULL) {
+			strncpy(buf, (const char *)cached, size - 1U);
+			buf[size - 1U] = '\0';
+			k_spin_unlock(&name_cache_lock, key);
+			return buf;
 		}
+		k_spin_unlock(&name_cache_lock, key);
+		return (const char *)cached;
+	}
+	k_spin_unlock(&name_cache_lock, key);
 
-		log_cache_put(&sname_cache, cached);
+	if (!name_cache_can_fetch_remote()) {
+		return NULL;
 	}
 
+	link = get_link_domain(domain_id, &rel_domain_id);
+	if (link == NULL) {
+		return NULL;
+	}
+
+	tmp[0] = '\0';
+	err = log_link_get_source_name(link, rel_domain_id, source_id, tmp, &tmp_size);
+	if (err < 0) {
+		return NULL;
+	}
+	tmp[MIN(tmp_size, sizeof(tmp) - 1U)] = '\0';
+
+	key = k_spin_lock(&name_cache_lock);
+	if (!log_cache_get(&sname_cache, id.raw, &cached)) {
+		if (cached != NULL) {
+			strncpy((char *)cached, tmp, sname_cache.item_size - 1U);
+			cached[sname_cache.item_size - 1U] = '\0';
+			log_cache_put(&sname_cache, cached);
+		}
+	}
+	if (buf != NULL) {
+		const char *src = (cached != NULL) ? (const char *)cached : tmp;
+
+		strncpy(buf, src, size - 1U);
+		buf[size - 1U] = '\0';
+		k_spin_unlock(&name_cache_lock, key);
+		return buf;
+	}
+	k_spin_unlock(&name_cache_lock, key);
+
 	return (const char *)cached;
+}
+
+static const char *local_source_name_get(uint32_t domain_id, uint32_t source_id)
+{
+	if (IS_ENABLED(CONFIG_LOG_FMT_SECTION_STRIP)) {
+		return "unknown";
+	}
+	if (source_id < log_src_cnt_get(domain_id)) {
+		return TYPE_SECTION_START(log_const)[source_id].name;
+	}
+
+	return NULL;
 }
 
 const char *log_source_name_get(uint32_t domain_id, uint32_t source_id)
 {
 	if (z_log_is_local_domain(domain_id)) {
-		if (IS_ENABLED(CONFIG_LOG_FMT_SECTION_STRIP)) {
-			return "unknown";
-		}
-		if (source_id < log_src_cnt_get(domain_id)) {
-			return TYPE_SECTION_START(log_const)[source_id].name;
-		} else {
-			return NULL;
-		}
+		return local_source_name_get(domain_id, source_id);
 	}
 
-	return link_source_name_get(domain_id, source_id);
+	return link_source_name_get_copy(domain_id, source_id, NULL, 0U);
 }
 
-/* First check in cache if not there fetch from remote.
- * When fetched from remote put in cache.
+/* First check in cache under spinlock; on miss fetch from remote outside
+ * the lock and insert back into the cache.
+ *
+ * When @p buf is non-NULL, the name is copied into @p buf while holding
+ * name_cache_lock so concurrent evictions cannot overwrite it during use.
  *
  * @note Execution time depends on whether entry is in cache.
  */
-static const char *link_domain_name_get(uint8_t domain_id)
+static const char *link_domain_name_get_copy(uint8_t domain_id, char *buf, size_t size)
 {
-	uint8_t *cached;
-	size_t cache_size = dname_cache.item_size;
-	uintptr_t id = (uintptr_t)domain_id;
 	static const char *invalid_domain = "invalid";
+	uint8_t *cached = NULL;
+	char tmp[CONFIG_LOG_DOMAIN_NAME_CACHE_ENTRY_SIZE];
+	size_t tmp_size = sizeof(tmp);
+	uintptr_t id = (uintptr_t)domain_id;
+	k_spinlock_key_t key;
+	uint8_t rel_domain_id;
+	const struct log_link *link;
+	int err;
 
-	/* If not in cache fetch from link and cache it. */
-	if (!log_cache_get(&dname_cache, id, &cached)) {
-		uint8_t rel_domain_id;
-		const struct log_link *link = get_link_domain(domain_id, &rel_domain_id);
-		int err;
-
-		__ASSERT_NO_MSG(link != NULL);
-
-		err = log_link_get_domain_name(link, rel_domain_id, (char *)cached,
-					       &cache_size);
-		if (err < 0) {
-			log_cache_release(&dname_cache, cached);
-			return invalid_domain;
+	key = k_spin_lock(&name_cache_lock);
+	if (log_cache_lookup(&dname_cache, id, &cached)) {
+		if (buf != NULL) {
+			strncpy(buf, (const char *)cached, size - 1U);
+			buf[size - 1U] = '\0';
+			k_spin_unlock(&name_cache_lock, key);
+			return buf;
 		}
+		k_spin_unlock(&name_cache_lock, key);
+		return (const char *)cached;
+	}
+	k_spin_unlock(&name_cache_lock, key);
 
-		log_cache_put(&dname_cache, cached);
+	if (!name_cache_can_fetch_remote()) {
+		return invalid_domain;
 	}
 
-	return (const char *)cached;
+	link = get_link_domain(domain_id, &rel_domain_id);
+	if (link == NULL) {
+		return invalid_domain;
+	}
+
+	tmp[0] = '\0';
+	err = log_link_get_domain_name(link, rel_domain_id, tmp, &tmp_size);
+	if (err < 0) {
+		return invalid_domain;
+	}
+	tmp[MIN(tmp_size, sizeof(tmp) - 1U)] = '\0';
+
+	key = k_spin_lock(&name_cache_lock);
+	if (!log_cache_get(&dname_cache, id, &cached)) {
+		if (cached != NULL) {
+			strncpy((char *)cached, tmp, dname_cache.item_size - 1U);
+			cached[dname_cache.item_size - 1U] = '\0';
+			log_cache_put(&dname_cache, cached);
+		}
+	}
+	if (buf != NULL) {
+		const char *src = (cached != NULL) ? (const char *)cached : tmp;
+
+		strncpy(buf, src, size - 1U);
+		buf[size - 1U] = '\0';
+		k_spin_unlock(&name_cache_lock, key);
+		return buf;
+	}
+	k_spin_unlock(&name_cache_lock, key);
+
+	return (cached != NULL) ? (const char *)cached : invalid_domain;
 }
 
 const char *log_domain_name_get(uint32_t domain_id)
@@ -296,8 +391,39 @@ const char *log_domain_name_get(uint32_t domain_id)
 		return CONFIG_LOG_DOMAIN_NAME;
 	}
 
-	return link_domain_name_get(domain_id);
+	return link_domain_name_get_copy(domain_id, NULL, 0U);
 }
+
+#ifdef CONFIG_LOG_MULTIDOMAIN
+const char *z_log_domain_name_get_buf(uint32_t domain_id, char *buf, size_t size)
+{
+	static const char *invalid_domain = "invalid";
+
+	if (z_log_is_local_domain(domain_id)) {
+		return CONFIG_LOG_DOMAIN_NAME;
+	}
+
+	if ((buf == NULL) || (size == 0U)) {
+		return invalid_domain;
+	}
+
+	return link_domain_name_get_copy(domain_id, buf, size);
+}
+
+const char *z_log_source_name_get_buf(uint32_t domain_id, uint32_t source_id, char *buf,
+				      size_t size)
+{
+	if (z_log_is_local_domain(domain_id)) {
+		return local_source_name_get(domain_id, source_id);
+	}
+
+	if ((buf == NULL) || (size == 0U)) {
+		return NULL;
+	}
+
+	return link_source_name_get_copy(domain_id, source_id, buf, size);
+}
+#endif
 
 static uint8_t link_compiled_level_get(uint8_t domain_id, uint32_t source_id)
 {

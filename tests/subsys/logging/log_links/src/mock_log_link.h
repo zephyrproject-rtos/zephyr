@@ -23,6 +23,10 @@ struct mock_log_link_domain {
 struct mock_log_link {
 	uint8_t domain_cnt;
 	struct mock_log_link_domain **domains;
+	int domain_name_err;
+	int source_name_err;
+	int lookup_delay_ms;
+	atomic_t lookup_calls;
 };
 
 #endif /* MOCK_LOG_LINK_H__ */

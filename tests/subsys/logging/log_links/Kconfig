@@ -1,0 +1,9 @@
+# Copyright (c) 2026 Google LLC
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_LOG_MULTIDOMAIN_LINK
+	bool "Enable log_multidomain_link for unit tests"
+	default y
+	select LOG_MULTIDOMAIN_LINK
+
+source "Kconfig.zephyr"

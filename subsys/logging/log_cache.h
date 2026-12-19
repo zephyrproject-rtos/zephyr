@@ -38,6 +38,17 @@ struct log_cache {
 
 int log_cache_init(struct log_cache *cache, const struct log_cache_config *config);
 
+/** @brief Look up cached entry without allocating or evicting on a miss.
+ *
+ * @param[in] cache Cache object.
+ * @param[in] id Identification.
+ * @param[out] data Location of the cached entry on a hit, or NULL on a miss.
+ *
+ * @retval true if entry with given @p id was found and @p data contains pointer to it.
+ * @retval false if entry was not found.
+ */
+bool log_cache_lookup(struct log_cache *cache, uintptr_t id, uint8_t **data);
+
 /** @brief Get cached entry or buffer to fill new data for caching.
  *
  * @param[in] cache Cache object.

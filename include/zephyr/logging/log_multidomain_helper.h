@@ -184,10 +184,24 @@ struct log_multidomain_link {
 	const struct log_multidomain_link_transport_api *transport_api;
 	/** Semaphore signaled when a response is ready. */
 	struct k_sem rdy_sem;
+	/** Serializes RPCs issued on this link. */
+#ifdef CONFIG_MULTITHREADING
+	struct k_mutex lock;
+#endif
+	/** Protects pending RPC identity, status and response storage. */
+	struct k_spinlock rx_lock;
 	/** Associated log link instance. */
 	const struct log_link *link;
 	/** Storage for the latest response. */
 	union log_multidomain_link_dst dst;
+	/** Message ID of the RPC waiting for a response. */
+	uint8_t pending_id;
+	/** Domain ID of the RPC waiting for a response. */
+	uint8_t pending_domain_id;
+	/** Source ID of the RPC waiting for a response. */
+	uint16_t pending_source_id;
+	/** Status reported by the remote for the pending RPC. */
+	int rpc_status;
 	/** Status of the last operation. */
 	int status;
 	/** Set once the link is ready. */
