@@ -320,16 +320,27 @@ SECTION_FUNC(TEXT, z_arm64_quick_stack_check)
 	 */
 	get_cpu	x16
 	ldr	x17, [x16, #_cpu_offset_to_current_stack_limit]
+	ldr	x18, [x16, #_cpu_offset_to_safe_exception_stack]
 	/*
 	 * If priv sp <= the stack limit, then keep the safe exception stack
 	 * go to the stack overflow process.
 	 */
 	cmp	x0, x17
+	cset	x17, le
+	/*
+	 * An exception taken while the safe exception stack is in use is not
+	 * an overflow: starting again from its top would overwrite the frames
+	 * of the exception that is being handled.
+	 */
+	sub	x18, x18, x0
+	mov_imm	x16, CONFIG_ARM64_SAFE_EXCEPTION_STACK_SIZE
+	cmp	x18, x16
+	csel	x17, xzr, x17, ls
 	/* Restore the sp_el1 */
 	msr	SPSel, #1			// switch sp to sp_el1
 	sub	x0, sp, x0			// x0'' = sp' - x0' = x0
 	sub	sp, sp, x0			// sp'' = sp' - x0 = sp
-	ble	1f
+	cbnz	x17, 1f
 	/*
 	 * If the stack does not overflow, keep using sp_el1, copy the original
 	 * x16, x17, x18, lr from sp_el0 (safe_exception_stack) to sp_el1. So
@@ -345,8 +356,8 @@ SECTION_FUNC(TEXT, z_arm64_quick_stack_check)
 1:	/*
 	 * If stack overflow, save the current sp and then switch sp to safe
 	 * exception stack
-	 * x16 is still the current _cpu
 	 */
+	get_cpu	x16
 	mrs	x18, sp_el0
 	mov	x17, sp
 	str	x17, [x16, #_cpu_offset_to_corrupted_sp]
