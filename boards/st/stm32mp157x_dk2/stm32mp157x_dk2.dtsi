@@ -99,6 +99,10 @@
 	status = "okay";
 };
 
+&hash {
+	status = "okay";
+};
+
 &i2c5 {
 	pinctrl-0 = <&i2c5_scl_pa11 &i2c5_sda_pa12>;
 	pinctrl-names = "default";

@@ -8,6 +8,7 @@ toolchain:
 supported:
   - arduino_i2c
   - arduino_gpio
+  - crypto
   - gpio
   - i2c
   - spi
@@ -16,7 +17,6 @@ testing:
     - cmsis_rtos_v2
     - net
     - mpu
-    - crypto
     - aes
     - cmm
     - nfc
