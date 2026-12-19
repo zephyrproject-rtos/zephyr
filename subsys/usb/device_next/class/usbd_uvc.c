@@ -29,10 +29,19 @@
 
 LOG_MODULE_REGISTER(usbd_uvc, CONFIG_USBD_VIDEO_LOG_LEVEL);
 
-#define UVC_VBUF_DONE 1
-#define UVC_MAX_FS_DESC (CONFIG_USBD_VIDEO_MAX_FORMATS + 13)
-#define UVC_MAX_HS_DESC (CONFIG_USBD_VIDEO_MAX_FORMATS + 13)
-#define UVC_IDX_VC_UNIT 3
+BUILD_ASSERT((IS_ENABLED(CONFIG_USBD_VIDEO_MODE_BULK) ^ IS_ENABLED(CONFIG_USBD_VIDEO_MODE_ISO)),
+		"UVC does not support ISOC and BULK at the moment");
+
+#if defined(CONFIG_USBD_VIDEO_MODE_BULK)
+#define NON_FORMAT_DESCRIPTORS	13
+#elif defined(CONFIG_USBD_VIDEO_MODE_ISO)
+#define NON_FORMAT_DESCRIPTORS	14
+#endif
+
+#define UVC_VBUF_DONE         1
+#define UVC_MAX_FS_DESC       (CONFIG_USBD_VIDEO_MAX_FORMATS + NON_FORMAT_DESCRIPTORS)
+#define UVC_MAX_HS_DESC       (CONFIG_USBD_VIDEO_MAX_FORMATS + NON_FORMAT_DESCRIPTORS)
+#define UVC_IDX_VC_UNIT       3
 #define UVC_MAX_HEADER_LENGTH 0xff
 
 /* Offset at which full-speed descriptors will start to be added */
@@ -91,6 +100,7 @@ struct uvc_desc {
 	struct uvc_stream_header_descriptor if1_hdr;
 	union uvc_fmt_desc if1_fmts[CONFIG_USBD_VIDEO_MAX_FORMATS];
 	struct uvc_color_descriptor if1_color;
+	struct usb_if_descriptor if1_alt;
 	struct usb_ep_descriptor if1_ep_fs;
 	struct usb_ep_descriptor if1_ep_hs;
 };
@@ -134,6 +144,8 @@ struct uvc_data {
 	uint8_t format_id;
 	/* Frame currently selected by the host */
 	uint8_t frame_id;
+	/* Thread data for multiple instances when using ISOC */
+	struct k_thread thread_data;
 };
 
 struct uvc_config {
@@ -144,6 +156,9 @@ struct uvc_config {
 	/* Array of pointers to descriptors sent to the USB device stack and the host */
 	struct usb_desc_header **fs_desc;
 	struct usb_desc_header **hs_desc;
+	/* Isoc thread stack and size */
+	k_thread_stack_t *thread_stk;
+	size_t thread_stk_sz;
 };
 
 /* Specialized version of UDC net_buf metadata with extra fields */
@@ -158,6 +173,8 @@ struct uvc_buf_info {
 
 UDC_BUF_POOL_VAR_DEFINE(uvc_buf_pool, UVC_TOTAL_BUFS, UVC_TOTAL_BUFS * USBD_MAX_BULK_MPS,
 			sizeof(struct uvc_buf_info), NULL);
+
+#define UVC_T_STACK_SIZE 2048
 
 static void uvc_flush_queue(const struct device *dev);
 
@@ -177,7 +194,7 @@ static void uvc_get_vs_fmtfrm_desc(const struct device *dev,
 		struct uvc_format_common_descriptor *desc = &cfg->desc->if1_fmts[i].fmt;
 
 		LOG_DBG("Walking through format %u, subtype %u, index %u, ptr %p",
-			i, desc->bDescriptorSubtype, desc->bFormatIndex, desc);
+		    i, desc->bDescriptorSubtype, desc->bFormatIndex, desc);
 
 		if ((desc->bDescriptorSubtype == UVC_VS_FORMAT_UNCOMPRESSED ||
 		     desc->bDescriptorSubtype == UVC_VS_FORMAT_MJPEG ||
@@ -193,7 +210,7 @@ static void uvc_get_vs_fmtfrm_desc(const struct device *dev,
 		struct uvc_frame_common_descriptor *desc = &cfg->desc->if1_fmts[i].frm;
 
 		LOG_DBG("Walking through frame %u, subtype %u, index %u, ptr %p",
-			i, desc->bDescriptorSubtype, desc->bFrameIndex, desc);
+		    i, desc->bDescriptorSubtype, desc->bFrameIndex, desc);
 
 		if (desc->bDescriptorSubtype != UVC_VS_FRAME_UNCOMPRESSED &&
 		    desc->bDescriptorSubtype != UVC_VS_FRAME_MJPEG &&
@@ -222,17 +239,31 @@ static uint8_t uvc_get_bulk_in(const struct device *dev)
 	return desc->if1_ep_fs.bEndpointAddress;
 }
 
+#if defined(CONFIG_USBD_VIDEO_MODE_BULK)
 static size_t uvc_get_bulk_mps(struct usbd_class_data *const c_data)
 {
 	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
 
 	if (USBD_SUPPORTS_HIGH_SPEED &&
-	    usbd_bus_speed(uds_ctx) == USBD_SPEED_HS) {
+            usbd_bus_speed(uds_ctx) == USBD_SPEED_HS) {
 		return 512U;
 	}
 
 	return 64U;
 }
+
+#elif defined(CONFIG_USBD_VIDEO_MODE_ISO)
+static size_t uvc_get_iso_mps(struct usbd_class_data *const c_data)
+{
+	struct usbd_context *uds_ctx = usbd_class_get_ctx(c_data);
+
+	if (USBD_SUPPORTS_HIGH_SPEED && usbd_bus_speed(uds_ctx) == USBD_SPEED_HS) {
+		return 1024U;
+	}
+
+	return 1023U;
+}
+#endif
 
 static int uvc_get_vs_probe_format_index(const struct device *dev, struct uvc_probe *const probe,
 					 const uint8_t request)
@@ -382,7 +413,12 @@ static int uvc_get_vs_probe_max_size(const struct device *dev, struct uvc_probe 
 	struct uvc_data *data = dev->data;
 	struct video_format *fmt = &data->video_fmt;
 	uint32_t max_frame_size = fmt->size;
+#if defined(CONFIG_USBD_VIDEO_MODE_ISO)
+	const struct uvc_config *cfg = dev->config;
+	uint32_t max_payload_size = uvc_get_iso_mps(cfg->c_data);
+#elif defined(CONFIG_USBD_VIDEO_MODE_BULK)
 	uint32_t max_payload_size = max_frame_size + UVC_MAX_HEADER_LENGTH;
+#endif
 
 	switch (request) {
 	case UVC_GET_MIN:
@@ -414,7 +450,7 @@ static int uvc_get_vs_format_from_desc(const struct device *dev, struct video_fo
 	uvc_get_vs_fmtfrm_desc(dev, &format_desc, &frame_desc);
 	if (format_desc == NULL || frame_desc == NULL) {
 		LOG_ERR("Invalid format ID (%u) and/or frame ID (%u)",
-			data->format_id, data->frame_id);
+		    data->format_id, data->frame_id);
 		return -EINVAL;
 	}
 
@@ -430,8 +466,8 @@ static int uvc_get_vs_format_from_desc(const struct device *dev, struct video_fo
 		fmt->pixelformat = uvc_guid_to_fourcc(desc->guidFormat);
 
 		LOG_DBG("Found descriptor for format %u, frame %u, pixfmt %s",
-			desc->bFormatIndex, frame_desc->bFrameIndex,
-			VIDEO_FOURCC_TO_STR(fmt->pixelformat));
+		    desc->bFormatIndex, frame_desc->bFrameIndex,
+		    VIDEO_FOURCC_TO_STR(fmt->pixelformat));
 	} else {
 		struct uvc_format_uncomp_descriptor *desc = (void *)format_desc;
 
@@ -506,7 +542,7 @@ static int uvc_get_vs_probe(const struct device *dev, struct net_buf *const buf,
 {
 	struct uvc_data *data = dev->data;
 	const size_t size = MIN(net_buf_tailroom(buf),
-				MIN(sizeof(struct uvc_probe), setup->wLength));
+		    MIN(sizeof(struct uvc_probe), setup->wLength));
 	struct uvc_probe probe = {0};
 	int ret;
 
@@ -563,14 +599,14 @@ static int uvc_set_vs_probe(const struct device *dev, const struct net_buf *cons
 	}
 
 	if (probe.bFrameIndex > max.bFrameIndex) {
-		LOG_WRN("The bFrameIndex %u requested is beyond the max %u",
-			probe.bFrameIndex, max.bFrameIndex);
+	    LOG_WRN("The bFrameIndex %u requested is beyond the max %u",
+		probe.bFrameIndex, max.bFrameIndex);
 		return -ERANGE;
 	}
 
 	if (probe.bFormatIndex > max.bFormatIndex) {
-		LOG_WRN("The bFormatIndex %u requested is beyond the max %u",
-			probe.bFormatIndex, max.bFormatIndex);
+	    LOG_WRN("The bFormatIndex %u requested is beyond the max %u",
+		probe.bFormatIndex, max.bFormatIndex);
 		return -ERANGE;
 	}
 
@@ -616,8 +652,8 @@ static int uvc_set_vs_commit(const struct device *dev, const struct net_buf *con
 	}
 
 	LOG_INF("Host selected format '%s' %ux%u, frame interval %u/%u",
-		VIDEO_FOURCC_TO_STR(fmt->pixelformat), fmt->width, fmt->height,
-		frmival->numerator, frmival->denominator);
+	    VIDEO_FOURCC_TO_STR(fmt->pixelformat), fmt->width, fmt->height,
+	    frmival->numerator, frmival->denominator);
 
 	if (atomic_test_bit(&data->state, UVC_STATE_STREAM_READY)) {
 		atomic_set_bit(&data->state, UVC_STATE_STREAM_RESTART);
@@ -707,7 +743,7 @@ static int uvc_get_vc_ctrl(const struct device *dev, struct net_buf *const buf,
 	struct video_ctrl_query cq = {.id = map->cid, .dev = video_dev};
 	struct video_control ctrl = {.id = map->cid};
 	const size_t size = MIN(net_buf_tailroom(buf),
-				MIN(sizeof(struct uvc_probe), setup->wLength));
+		    MIN(sizeof(struct uvc_probe), setup->wLength));
 	int64_t val64;
 	int ret;
 
@@ -896,11 +932,11 @@ static int uvc_set_vc_ctrl(const struct device *dev, const struct net_buf *const
 }
 
 static int uvc_get_errno(const struct device *dev, struct net_buf *const buf,
-			       const struct usb_setup_packet *const setup)
+	    const struct usb_setup_packet *const setup)
 {
 	struct uvc_data *data = dev->data;
 	const size_t size = MIN(net_buf_tailroom(buf),
-				MIN(sizeof(struct uvc_probe), setup->wLength));
+		    MIN(sizeof(struct uvc_probe), setup->wLength));
 
 	switch (setup->bRequest) {
 	case UVC_GET_INFO:
@@ -1034,10 +1070,10 @@ static struct net_buf *uvc_control_to_host(struct usbd_class_data *const c_data,
 	int err;
 
 	LOG_INF("Host sent a %s request, wValue 0x%04x, wIndex 0x%04x, wLength %u",
-		request == UVC_GET_CUR ? "GET_CUR" : request == UVC_GET_MIN ? "GET_MIN" :
-		request == UVC_GET_MAX ? "GET_MAX" : request == UVC_GET_RES ? "GET_RES" :
-		request == UVC_GET_LEN ? "GET_LEN" : request == UVC_GET_DEF ? "GET_DEF" :
-		request == UVC_GET_INFO ? "GET_INFO" : "bad",
+	    request == UVC_GET_CUR ? "GET_CUR" : request == UVC_GET_MIN ? "GET_MIN" :
+	    request == UVC_GET_MAX ? "GET_MAX" : request == UVC_GET_RES ? "GET_RES" :
+	    request == UVC_GET_LEN ? "GET_LEN" : request == UVC_GET_DEF ? "GET_DEF" :
+	    request == UVC_GET_INFO ? "GET_INFO" : "bad",
 		setup->wValue, setup->wIndex, setup->wLength);
 
 	buf = usbd_ep_ctrl_data_in_alloc(usbd_class_get_ctx(c_data), size);
@@ -1142,7 +1178,7 @@ static const void *uvc_get_desc(struct usbd_class_data *const c_data,
 }
 
 static int uvc_assign_desc(const struct device *const dev, void *const desc,
-			   const bool add_to_fs, const bool add_to_hs)
+	       const bool add_to_fs, const bool add_to_hs)
 {
 	const struct uvc_config *cfg = dev->config;
 	struct uvc_data *data = dev->data;
@@ -1272,7 +1308,7 @@ static int uvc_add_vs_format_desc(const struct device *dev,
 		struct uvc_format_uncomp_descriptor *desc;
 
 		LOG_INF("Adding format descriptor #%u for '%s'",
-			cfg->desc->if1_hdr.bNumFormats + 1, VIDEO_FOURCC_TO_STR(fourcc));
+		    cfg->desc->if1_hdr.bNumFormats + 1, VIDEO_FOURCC_TO_STR(fourcc));
 
 		desc = &uvc_new_fmt_desc(dev)->fmt_uncomp;
 		if (desc == NULL) {
@@ -1395,13 +1431,14 @@ static int uvc_add_vs_frame_desc(const struct device *dev,
 	uint8_t *bFrameIntervalType;
 	uint8_t *dwFrameInterval;
 	uint8_t *dwDefaultFrameInterval;
+	size_t max_frame_buffer_size;
 	int ret;
 
 	__ASSERT_NO_MSG(data->video_dev != NULL);
 	__ASSERT_NO_MSG(format_desc != NULL);
 
 	LOG_INF("Adding frame descriptor #%u for %ux%u",
-		format_desc->bNumFrameDescriptors + 1, fmt->width, fmt->height);
+	    format_desc->bNumFrameDescriptors + 1, fmt->width, fmt->height);
 
 	desc = &uvc_new_fmt_desc(dev)->frm;
 	if (desc == NULL) {
@@ -1415,12 +1452,18 @@ static int uvc_add_vs_frame_desc(const struct device *dev,
 	desc->dwMinBitRate = sys_cpu_to_le32(UINT32_MAX);
 	desc->dwMaxBitRate = sys_cpu_to_le32(0);
 
+#if defined(CONFIG_USBD_VIDEO_MODE_ISO)
+	max_frame_buffer_size = uvc_get_iso_mps(cfg->c_data);
+#elif defined(CONFIG_USBD_VIDEO_MODE_BULK)
+	max_frame_buffer_size = fmt->size;
+#endif
+
 	if (format_desc->bDescriptorSubtype == UVC_VS_FORMAT_UNCOMPRESSED) {
 		struct uvc_frame_uncomp_discrete_descriptor *const frame_desc = (void *)desc;
 
 		frame_desc->bLength = sizeof(*frame_desc) - sizeof(frame_desc->dwFrameInterval);
 		frame_desc->bDescriptorSubtype = UVC_VS_FRAME_UNCOMPRESSED;
-		frame_desc->dwMaxVideoFrameBufferSize = fmt->size;
+		frame_desc->dwMaxVideoFrameBufferSize = max_frame_buffer_size;
 		dwFrameInterval = (uint8_t *)&frame_desc->dwFrameInterval;
 		bFrameIntervalType = (uint8_t *)&frame_desc->bFrameIntervalType;
 		dwDefaultFrameInterval = (uint8_t *)&frame_desc->dwDefaultFrameInterval;
@@ -1429,7 +1472,7 @@ static int uvc_add_vs_frame_desc(const struct device *dev,
 
 		frame_desc->bLength = sizeof(*frame_desc) - sizeof(frame_desc->dwFrameInterval);
 		frame_desc->bDescriptorSubtype = UVC_VS_FRAME_MJPEG;
-		frame_desc->dwMaxVideoFrameBufferSize = fmt->size;
+		frame_desc->dwMaxVideoFrameBufferSize = max_frame_buffer_size;
 		dwFrameInterval = (uint8_t *)&frame_desc->dwFrameInterval;
 		bFrameIntervalType = (uint8_t *)&frame_desc->bFrameIntervalType;
 		dwDefaultFrameInterval = (uint8_t *)&frame_desc->dwDefaultFrameInterval;
@@ -1502,8 +1545,7 @@ static int uvc_add_vs_frame_desc(const struct device *dev,
 }
 
 static uint32_t uvc_get_mask(const struct device *video_dev,
-			     const struct uvc_control_map *const list,
-			     const size_t list_sz)
+			     const struct uvc_control_map *const list, const size_t list_sz)
 {
 	uint32_t mask = 0;
 	uint32_t ok;
@@ -1516,7 +1558,7 @@ static uint32_t uvc_get_mask(const struct device *video_dev,
 		ok = (video_query_ctrl(&cq) == 0);
 
 		LOG_DBG("%s supports control 0x%02x: %s",
-			video_dev->name, cq.id, ok ? "yes" : "no");
+		    video_dev->name, cq.id, ok ? "yes" : "no");
 
 		mask |= ok << list[i].bit;
 	}
@@ -1542,6 +1584,12 @@ int uvc_device_enable(const struct device *const dev)
 		return ret;
 	}
 
+#ifdef CONFIG_USBD_VIDEO_MODE_ISO
+	ret = uvc_assign_desc(dev, &cfg->desc->if1_alt, true, true);
+	if (ret != 0) {
+		return ret;
+	}
+#endif
 	ret = uvc_assign_desc(dev, &cfg->desc->if1_ep_fs, true, false);
 	if (ret != 0) {
 		return ret;
@@ -1659,7 +1707,7 @@ int uvc_device_add_format(const struct device *const dev, const struct video_for
 	if (data->last_pix_fmt == fmt->pixelformat &&
 	    data->fmt_desc_idx + 1 > CONFIG_USBD_VIDEO_MAX_FORMATS) {
 		LOG_WRN("Not enough format descriptors to add descriptors %ux%u",
-			fmt->width, fmt->height);
+	            fmt->width, fmt->height);
 		return -ENOMEM;
 	}
 
@@ -1719,6 +1767,63 @@ static int uvc_request(struct usbd_class_data *const c_data, struct net_buf *con
 
 	return 0;
 }
+
+#if defined(CONFIG_USBD_VIDEO_MODE_ISO)
+static struct net_buf *uvc_iso_transfer(const struct device *dev, struct video_buffer *const vbuf,
+					size_t *const next_line_offset,
+					size_t *const next_vbuf_offset)
+{
+	struct uvc_data *data = dev->data;
+	struct net_buf *buf;
+	struct video_format *fmt = &data->video_fmt;
+	const struct uvc_config *cfg = dev->config;
+	const size_t buf_len = uvc_get_iso_mps(cfg->c_data);
+	size_t amount_to_add = 0;
+
+	buf = net_buf_alloc_len(&uvc_buf_pool, buf_len, K_FOREVER);
+	if (buf == NULL) {
+		LOG_WRN("Cannot allocate ISO continuation buffer for now");
+		return NULL;
+	}
+
+
+	/* non-compressed format have pitch == 0 */
+	if (fmt->pitch > 0) {
+		*next_line_offset = vbuf->line_offset + vbuf->bytesused / fmt->pitch;
+	}
+
+	/* add iso headers */
+	net_buf_add_mem(buf, &data->payload_header, data->payload_header.bHeaderLength);
+
+	if ((vbuf->bytesused - *next_vbuf_offset) < net_buf_tailroom(buf)) {
+		amount_to_add = vbuf->bytesused - *next_vbuf_offset;
+	} else {
+		amount_to_add = net_buf_tailroom(buf);
+	}
+
+	if ((vbuf->bytesused - *next_vbuf_offset) < net_buf_tailroom(buf)) {
+		net_buf_add_mem(buf, vbuf->buffer + data->vbuf_offset, amount_to_add);
+		*next_vbuf_offset = vbuf->bytesused;
+
+		LOG_DBG("Last USB transfer for this buffer");
+		/* Flag that this current transfer is the last */
+		((struct uvc_payload_header *)buf->data)->bmHeaderInfo |=
+			UVC_BMHEADERINFO_END_OF_FRAME;
+
+		/* Toggle the Frame ID of the next vbuf */
+		data->payload_header.bmHeaderInfo ^= UVC_BMHEADERINFO_FRAMEID;
+
+		*next_line_offset = 0;
+
+	} else {
+		net_buf_add_mem(buf, vbuf->buffer + data->vbuf_offset, amount_to_add);
+		*next_vbuf_offset = data->vbuf_offset + amount_to_add;
+	}
+
+	return buf;
+}
+
+#elif defined(CONFIG_USBD_VIDEO_MODE_BULK)
 
 /*
  * Handling the start of USB transfers marked by 'v' below:
@@ -1806,7 +1911,7 @@ static struct net_buf *uvc_continue_transfer(const struct device *dev,
 
 	/* Directly pass the vbuf content with zero-copy */
 	buf = net_buf_alloc_with_data(&uvc_buf_pool, vbuf->buffer + data->vbuf_offset,
-				      buf_len, K_NO_WAIT);
+			  buf_len, K_NO_WAIT);
 	if (buf == NULL) {
 		LOG_DBG("Cannot allocate continuation USB buffer for now");
 		return NULL;
@@ -1822,6 +1927,8 @@ static struct net_buf *uvc_continue_transfer(const struct device *dev,
 
 	return buf;
 }
+
+#endif
 
 static int uvc_reset_transfer(const struct device *dev)
 {
@@ -1873,6 +1980,7 @@ static int uvc_flush_vbuf(const struct device *dev, struct video_buffer *const v
 	struct uvc_data *data = dev->data;
 	size_t next_vbuf_offset = data->vbuf_offset;
 	size_t next_line_offset = vbuf->line_offset;
+	size_t remainder;
 	struct net_buf *buf;
 	struct uvc_buf_info *bi;
 	int ret;
@@ -1881,11 +1989,17 @@ static int uvc_flush_vbuf(const struct device *dev, struct video_buffer *const v
 		return uvc_reset_transfer(dev);
 	}
 
+#if defined(CONFIG_USBD_VIDEO_MODE_ISO)
+	buf = uvc_iso_transfer(dev, vbuf, &next_line_offset, &next_vbuf_offset);
+	remainder = uvc_get_iso_mps(cfg->c_data);
+#elif defined(CONFIG_USBD_VIDEO_MODE_BULK)
+	remainder = uvc_get_bulk_mps(cfg->c_data);
 	if (data->vbuf_offset == 0) {
 		buf = uvc_initiate_transfer(dev, vbuf, &next_line_offset, &next_vbuf_offset);
 	} else {
 		buf = uvc_continue_transfer(dev, vbuf, &next_line_offset, &next_vbuf_offset);
 	}
+#endif
 	if (buf == NULL) {
 		return -ENOMEM;
 	}
@@ -1894,12 +2008,12 @@ static int uvc_flush_vbuf(const struct device *dev, struct video_buffer *const v
 	bi->udc.ep = uvc_get_bulk_in(dev);
 
 	LOG_DBG("Video buffer %p, offset %zu/%u, size %d",
-		vbuf, data->vbuf_offset, vbuf->bytesused, buf->len);
+	    vbuf, data->vbuf_offset, vbuf->bytesused, buf->len);
 
 	/* End-of-Transfer condition */
 	if (next_vbuf_offset == vbuf->bytesused) {
 		bi->vbuf = vbuf;
-		bi->udc.zlp = (buf->len % uvc_get_bulk_mps(cfg->c_data) == 0);
+		bi->udc.zlp = (buf->len % remainder == 0);
 	}
 
 	ret = usbd_ep_enqueue(cfg->c_data, buf);
@@ -1920,8 +2034,52 @@ static int uvc_flush_vbuf(const struct device *dev, struct video_buffer *const v
 	return 0;
 }
 
+#ifdef CONFIG_USBD_VIDEO_MODE_ISO
+static void uvc_flush_handler(void *arg1, void *arg2, void *arg3)
+{
+
+	const struct device *dev = (const struct device *)arg1;
+	struct uvc_data *data = dev->data;
+	struct video_buffer *vbuf;
+	int ret;
+
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	__ASSERT_NO_MSG(atomic_test_bit(&data->state, UVC_STATE_INITIALIZED));
+	__ASSERT_NO_MSG(!k_is_in_isr());
+
+	/* Lock the access to the FIFO to make sure to only process one buffer at a time.
+	 * K_FOREVER is not expected to take long, as uvc_flush_vbuf() never blocks.
+	 */
+	LOG_WRN("Locking the UVC stream");
+	k_mutex_lock(&data->mutex, K_FOREVER);
+
+	while (true) {
+		vbuf = k_fifo_get(&data->fifo_in, K_FOREVER);
+
+		while ((ret = uvc_flush_vbuf(dev, vbuf)) >= 0) {
+			if (ret != 0) {
+				LOG_WRN("non zero from uvc_flush_vbuf, %d", ret);
+				break;
+			}
+		}
+		if (ret < 0) {
+			LOG_WRN("Could not transfer video buffer %p for now", vbuf);
+		}
+	}
+
+	/* Now the other contexts calling this function can access the fifo safely. */
+	LOG_DBG("Unlocking the UVC stream");
+	k_mutex_unlock(&data->mutex);
+}
+#endif
+
+
+
 static void uvc_flush_queue(const struct device *dev)
 {
+#ifdef CONFIG_USBD_VIDEO_MODE_BULK
 	struct uvc_data *data = dev->data;
 	struct video_buffer *vbuf;
 	int ret;
@@ -1961,6 +2119,7 @@ static void uvc_flush_queue(const struct device *dev)
 	/* Now the other contexts calling this function can access the fifo safely. */
 	LOG_DBG("Unlocking the UVC stream");
 	k_mutex_unlock(&data->mutex);
+#endif
 }
 
 static void uvc_enable(struct usbd_class_data *const c_data)
@@ -1969,7 +2128,6 @@ static void uvc_enable(struct usbd_class_data *const c_data)
 	struct uvc_data *data = dev->data;
 
 	atomic_set_bit(&data->state, UVC_STATE_ENABLED);
-
 	/* Catch-up with buffers that might have been delayed */
 	uvc_flush_queue(dev);
 }
@@ -2094,6 +2252,20 @@ static DEVICE_API(video, uvc_video_api) = {
 static int uvc_preinit(const struct device *dev)
 {
 	struct uvc_data *data = dev->data;
+#ifdef CONFIG_USBD_VIDEO_MODE_ISO
+	const struct uvc_config *config = dev->config;
+
+	k_thread_create(&data->thread_data,
+			config->thread_stk,
+			config->thread_stk_sz,
+			uvc_flush_handler,
+			(void *)dev, NULL, NULL,
+			CONFIG_USBD_VIDEO_THREAD_PRIO,
+			K_ESSENTIAL,
+			K_NO_WAIT);
+	k_thread_name_set(&data->thread_data, dev->name);
+#endif
+
 
 	__ASSERT_NO_MSG(dev->config != NULL);
 
@@ -2107,6 +2279,26 @@ static int uvc_preinit(const struct device *dev)
 
 	return 0;
 }
+
+#if CONFIG_USBD_VIDEO_MODE_ISO
+#define EP_INTERVAL      1
+#define IF1_EP_TYPE      USB_EP_TYPE_ISO
+#define IF1_HDR_EP_NUM   0
+#define IF1_ALT_DESCS(n) (struct usb_desc_header *)&uvc_desc_##n.if1_alt,
+#define MPS_FS           1023
+#define MPS_HS           1024
+
+#elif CONFIG_USBD_VIDEO_MODE_BULK
+
+#define IF1_EP_TYPE USB_EP_TYPE_BULK
+#define USBD_VIDEO_ENDPOINT_DESC
+#define IF1_ALT_DESCS(n)
+#define EP_INTERVAL    0
+#define IF1_HDR_EP_NUM 1
+#define MPS_FS         64
+#define MPS_HS         512
+
+#endif
 
 #define UVC_DEFINE_DESCRIPTOR(n)						\
 static struct uvc_desc uvc_desc_##n = {						\
@@ -2218,6 +2410,18 @@ static struct uvc_desc uvc_desc_##n = {						\
 		.bDescriptorType = USB_DESC_INTERFACE,				\
 		.bInterfaceNumber = 1,						\
 		.bAlternateSetting = 0,						\
+		.bNumEndpoints = IF1_HDR_EP_NUM,				\
+		.bInterfaceClass = USB_BCC_VIDEO,				\
+		.bInterfaceSubClass = UVC_SC_VIDEOSTREAMING,			\
+		.bInterfaceProtocol = 0,					\
+		.iInterface = 0,						\
+	},									\
+										\
+	.if1_alt = {								\
+		.bLength = sizeof(struct usb_if_descriptor),			\
+		.bDescriptorType = USB_DESC_INTERFACE,				\
+		.bInterfaceNumber = 1,						\
+		.bAlternateSetting = 1,						\
 		.bNumEndpoints = 1,						\
 		.bInterfaceClass = USB_BCC_VIDEO,				\
 		.bInterfaceSubClass = UVC_SC_VIDEOSTREAMING,			\
@@ -2240,7 +2444,6 @@ static struct uvc_desc uvc_desc_##n = {						\
 		.bTriggerUsage = 0,						\
 		.bControlSize = 0,						\
 	},									\
-										\
 	.if1_color = {								\
 		.bLength = sizeof(struct uvc_color_descriptor),			\
 		.bDescriptorType = USB_DESC_CS_INTERFACE,			\
@@ -2254,18 +2457,18 @@ static struct uvc_desc uvc_desc_##n = {						\
 		.bLength = sizeof(struct usb_ep_descriptor),			\
 		.bDescriptorType = USB_DESC_ENDPOINT,				\
 		.bEndpointAddress = 0x81,					\
-		.bmAttributes = USB_EP_TYPE_BULK,				\
-		.wMaxPacketSize = sys_cpu_to_le16(64),				\
-		.bInterval = 0,							\
+		.bmAttributes = IF1_EP_TYPE,					\
+		.wMaxPacketSize = sys_cpu_to_le16(MPS_FS),			\
+		.bInterval = EP_INTERVAL,					\
 	},									\
 										\
 	.if1_ep_hs = {								\
 		.bLength = sizeof(struct usb_ep_descriptor),			\
 		.bDescriptorType = USB_DESC_ENDPOINT,				\
 		.bEndpointAddress = 0x81,					\
-		.bmAttributes = USB_EP_TYPE_BULK,				\
-		.wMaxPacketSize = sys_cpu_to_le16(512),				\
-		.bInterval = 0,							\
+		.bmAttributes = IF1_EP_TYPE,					\
+		.wMaxPacketSize = sys_cpu_to_le16(MPS_HS),			\
+		.bInterval = EP_INTERVAL,					\
 	},									\
 };										\
 										\
@@ -2304,6 +2507,8 @@ struct usb_desc_header *uvc_hs_desc_##n[UVC_MAX_HS_DESC] = {			\
 #define USBD_VIDEO_DT_DEVICE_DEFINE(n)						\
 	UVC_DEFINE_DESCRIPTOR(n)						\
 										\
+	K_THREAD_STACK_DEFINE(uvc_thread_stack_##n, UVC_T_STACK_SIZE);		\
+										\
 	USBD_DEFINE_CLASS(uvc_c_data_##n, &uvc_class_api,			\
 			  (void *)DEVICE_DT_INST_GET(n), NULL);			\
 										\
@@ -2312,6 +2517,8 @@ struct usb_desc_header *uvc_hs_desc_##n[UVC_MAX_HS_DESC] = {			\
 		.desc = &uvc_desc_##n,						\
 		.fs_desc = uvc_fs_desc_##n,					\
 		.hs_desc = uvc_hs_desc_##n,					\
+		.thread_stk = uvc_thread_stack_##n,				\
+		.thread_stk_sz = K_THREAD_STACK_SIZEOF(uvc_thread_stack_##n),	\
 	};									\
 										\
 	struct uvc_data uvc_data_##n = {					\
