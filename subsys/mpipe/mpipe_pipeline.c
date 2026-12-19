@@ -209,9 +209,12 @@ int mpipe_push_buffer(struct mpipe_pad *src_pad, struct net_buf *buffer)
 static void mpipe_pipeline_send_eos(struct mpipe_src *src)
 {
 	struct mpipe_dispatch eos_event = {.type = MPIPE_DISPATCH_EOS};
-	int ret;
+	int ret = -ENOTCONN;
 
-	ret = mpipe_pad_send_event(src->src_pad.peer, &eos_event);
+	if (src->src_pad.peer != NULL) {
+		ret = mpipe_pad_send_event(src->src_pad.peer, &eos_event);
+	}
+
 	if (ret != 0) {
 		struct mpipe_message msg = {
 			.origin = &src->element,
@@ -248,6 +251,16 @@ static void mpipe_pipeline_thread_func(void *p1, void *p2, void *p3)
 	}
 
 	if (src == NULL || src->pool == NULL || src->pool->acquire_buffer == NULL) {
+		struct mpipe_message msg = {
+			.origin = &pipeline->bin.element,
+			.type = MPIPE_MESSAGE_ERROR,
+			.domain = MPIPE_ERROR_FAILED,
+			.code = -ENOENT,
+		};
+
+		/* The application waits for EOS or an error: neither would come */
+		LOG_ERR("The pipeline has no source with a buffer pool");
+		(void)mpipe_message_post(&msg);
 		return;
 	}
 
