@@ -909,6 +909,28 @@ static DEVICE_API(can, can_renesas_rz_driver_api) = {
 #endif /* CONFIG_CAN_FD_MODE */
 };
 
+static canfd_global_cfg_t g_canfd_global_cfg = {
+	.global_interrupts = CANFD_CFG_GLOBAL_ERR_SOURCES,
+	.global_config = (CANFD_CFG_TX_PRIORITY | CANFD_CFG_DLC_CHECK |
+			  CANFD_CFD_CLOCK_SOURCE | CANFD_CFG_FD_OVERFLOW),
+	.rx_mb_config = (CANFD_CFG_RXMB_NUMBER |
+			 (CANFD_CFG_RXMB_SIZE << R_CANFD_CFDRMNB_RMPLS_Pos)),
+	.global_err_ipl = DT_IRQ_BY_NAME(
+		DT_COMPAT_GET_ANY_STATUS_OKAY(renesas_rz_canfd_global), g_err, priority),
+	.rx_fifo_ipl = DT_IRQ_BY_NAME(
+		DT_COMPAT_GET_ANY_STATUS_OKAY(renesas_rz_canfd_global), g_recc, priority),
+	.rx_fifo_config = {
+		CANFD_CFG_RXFIFO_DEFAULT(0),
+		CANFD_CFG_RXFIFO_DEFAULT(1),
+		CANFD_CFG_RXFIFO_DEFAULT(2),
+		CANFD_CFG_RXFIFO_DEFAULT(3),
+		CANFD_CFG_RXFIFO_DEFAULT(4),
+		CANFD_CFG_RXFIFO_DEFAULT(5),
+		CANFD_CFG_RXFIFO_DEFAULT(6),
+		CANFD_CFG_RXFIFO_DEFAULT(7),
+	},
+};
+
 #define CAN_RENESAS_RZ_GLOBAL_IRQ_INIT()                                                           \
 	IRQ_CONNECT(DT_IRQ_BY_NAME(DT_COMPAT_GET_ANY_STATUS_OKAY(renesas_rz_canfd_global), g_err,  \
 				   irq),                                                           \
@@ -954,28 +976,6 @@ DEVICE_DT_DEFINE(DT_COMPAT_GET_ANY_STATUS_OKAY(renesas_rz_canfd_global), can_ren
 
 #define CAN_RENESAS_RZG_INIT(index)                                                                \
 	PINCTRL_DT_INST_DEFINE(index);                                                             \
-	static canfd_global_cfg_t g_canfd_global_cfg = {                                           \
-		.global_interrupts = CANFD_CFG_GLOBAL_ERR_SOURCES,                                 \
-		.global_config = (CANFD_CFG_TX_PRIORITY | CANFD_CFG_DLC_CHECK |                    \
-				  CANFD_CFD_CLOCK_SOURCE | CANFD_CFG_FD_OVERFLOW),                 \
-		.rx_mb_config = (CANFD_CFG_RXMB_NUMBER |                                           \
-				 (CANFD_CFG_RXMB_SIZE << R_CANFD_CFDRMNB_RMPLS_Pos)),              \
-		.global_err_ipl = DT_IRQ_BY_NAME(                                                  \
-			DT_COMPAT_GET_ANY_STATUS_OKAY(renesas_rz_canfd_global), g_err, priority),  \
-		.rx_fifo_ipl = DT_IRQ_BY_NAME(                                                     \
-			DT_COMPAT_GET_ANY_STATUS_OKAY(renesas_rz_canfd_global), g_recc, priority), \
-		.rx_fifo_config =                                                                  \
-			{                                                                          \
-				CANFD_CFG_RXFIFO_DEFAULT(0),                                       \
-				CANFD_CFG_RXFIFO_DEFAULT(1),                                       \
-				CANFD_CFG_RXFIFO_DEFAULT(2),                                       \
-				CANFD_CFG_RXFIFO_DEFAULT(3),                                       \
-				CANFD_CFG_RXFIFO_DEFAULT(4),                                       \
-				CANFD_CFG_RXFIFO_DEFAULT(5),                                       \
-				CANFD_CFG_RXFIFO_DEFAULT(6),                                       \
-				CANFD_CFG_RXFIFO_DEFAULT(7),                                       \
-			},                                                                         \
-	};                                                                                         \
 	static canfd_afl_entry_t p_canfd_ch##index##_afl[DT_INST_PROP(index, rx_max_filters)];     \
 	struct can_renesas_rz_filter                                                               \
 		can_renesas_rz_rx_filter##index[DT_INST_PROP(index, rx_max_filters)];              \
