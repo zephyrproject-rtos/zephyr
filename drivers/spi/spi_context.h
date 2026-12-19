@@ -524,7 +524,11 @@ void spi_context_buffers_setup(struct spi_context *ctx,
 					 &ctx->rx_len, dfs);
 
 	ctx->sync_status = 0;
-	ctx->max_count = MAX(spi_context_total_tx_len(ctx), spi_context_total_rx_len(ctx));
+	if (ctx->config != NULL && (ctx->config->operation & SPI_HALF_DUPLEX)) {
+		ctx->max_count = spi_context_total_tx_len(ctx) + spi_context_total_rx_len(ctx);
+	} else {
+		ctx->max_count = MAX(spi_context_total_tx_len(ctx), spi_context_total_rx_len(ctx));
+	}
 
 #ifdef CONFIG_SPI_PERIPHERAL
 	ctx->recv_frames = 0;
