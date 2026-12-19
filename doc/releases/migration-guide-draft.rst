@@ -518,6 +518,12 @@ Display
   the ili9881c, this should be set to ``"rtkapplcdms02001be"``. For the ili9806e, it
   should be set to ``"rtkmipilcdb00000be"``.
 
+* :dtcompatible:`chipone,co5300` nodes on an SPI or MSPI bus must change ``pixel-format`` from
+  ``"rgb565"`` to ``"rgb565x"``. On these buses the driver sends the pixel bytes as stored and the
+  panel takes the high byte first, so it now reports ``PIXEL_FORMAT_RGB_565X`` instead of
+  ``PIXEL_FORMAT_RGB_565``. Applications that swapped the bytes themselves, for example with
+  :kconfig:option:`CONFIG_LV_COLOR_16_SWAP`, must stop doing so.
+
 * The ``enum display_pixel_format`` type has been removed and display pixel formats are now typed
   as ``pixel_format_t``.
 
