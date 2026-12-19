@@ -5,11 +5,13 @@
  * Regression coverage for the RAM backend's raw byte stream ring.
  */
 
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/logging/log_backend.h>
 #include <zephyr/logging/log_output.h>
 #include <zephyr/logging/log_ctrl.h>
 #include <zephyr/ztest.h>
@@ -37,7 +39,6 @@ LOG_MODULE_REGISTER(log_backend_ram_test, LOG_LEVEL_INF);
 
 void log_backend_ram_test_reset(void);
 void log_backend_ram_test_commit(const uint8_t *payload, size_t len);
-void log_backend_ram_test_dropped(uint32_t cnt);
 
 static uint8_t stream_byte(uint32_t pos)
 {
@@ -48,6 +49,7 @@ ZTEST(log_backend_ram, test_dump_header)
 {
 	log_backend_ram_test_reset();
 
+	zassert_equal(offsetof(struct log_backend_ram_dump_buffer, data), 24U);
 	zassert_equal(log_backend_ram_dump.magic, LOG_RAM_MAGIC);
 	zassert_equal(log_backend_ram_dump.version, LOG_RAM_VERSION);
 	zassert_equal(log_backend_ram_dump.format, LOG_OUTPUT_TEXT);
@@ -96,22 +98,54 @@ ZTEST(log_backend_ram, test_overflow_drops_oldest_bytes)
 
 ZTEST(log_backend_ram, test_dropped_counter)
 {
+	const struct log_backend *backend = log_backend_get_by_name("log_backend_ram");
+
+	zassert_not_null(backend);
 	log_backend_ram_test_reset();
 
-	log_backend_ram_test_dropped(7U);
-	zassert_equal(log_backend_ram_dump.dropped, 7U);
+	if (IS_ENABLED(CONFIG_LOG_MODE_IMMEDIATE)) {
+		zassert_is_null(backend->api->dropped);
+		log_backend_dropped(backend, 7U);
+		zassert_equal(log_backend_ram_dump.dropped, 0U);
+	} else {
+		zassert_not_null(backend->api->dropped);
+		log_backend_dropped(backend, 7U);
+		zassert_equal(log_backend_ram_dump.dropped, 7U);
+	}
 	zassert_equal(log_backend_ram_dump.input, 0U);
 	zassert_equal(log_backend_ram_dump.output, 0U);
+}
+
+ZTEST(log_backend_ram, test_submission_larger_than_ring)
+{
+	uint8_t payload[RAM_SIZE + 32U];
+	const uint32_t dropped_bytes = sizeof(payload) - RAM_SIZE;
+
+	for (size_t i = 0; i < sizeof(payload); i++) {
+		payload[i] = (uint8_t)(i * 3U + 1U);
+	}
+
+	log_backend_ram_test_reset();
+	log_backend_ram_test_commit(payload, sizeof(payload));
+
+	zassert_equal(log_backend_ram_dump.input, sizeof(payload));
+	zassert_equal(log_backend_ram_dump.output, dropped_bytes);
+	zassert_equal(log_backend_ram_dump.input - log_backend_ram_dump.output, RAM_SIZE);
+	for (size_t i = 0; i < RAM_SIZE; i++) {
+		zassert_equal(stream_byte(log_backend_ram_dump.output + i),
+			      payload[dropped_bytes + i],
+			      "retained byte mismatch at %zu", i);
+	}
 }
 
 static bool ram_ring_contains(const char *needle)
 {
 	char text[RAM_SIZE + 1];
+	uint32_t retained = log_backend_ram_dump.input - log_backend_ram_dump.output;
 	size_t used = 0U;
 
-	for (uint32_t pos = log_backend_ram_dump.output;
-	     pos < log_backend_ram_dump.input && used < RAM_SIZE; pos++) {
-		text[used++] = (char)stream_byte(pos);
+	for (uint32_t i = 0U; i < retained && used < RAM_SIZE; i++) {
+		text[used++] = (char)stream_byte(log_backend_ram_dump.output + i);
 	}
 	text[used] = '\0';
 
@@ -128,4 +162,22 @@ ZTEST(log_backend_ram, test_log_message_lands_in_ring)
 		     "formatted log message missing from RAM ring");
 }
 
-ZTEST_SUITE(log_backend_ram, NULL, NULL, NULL, NULL, NULL);
+static void *log_backend_ram_test_setup(void)
+{
+#if !IS_ENABLED(CONFIG_LOG_BACKEND_RAM_AUTOSTART)
+	const struct log_backend *backend = log_backend_get_by_name("log_backend_ram");
+
+	zassert_not_null(backend);
+
+	/* Enable without log_backend_init(): the backend must initialize lazily. */
+	log_backend_enable(backend, backend->cb->ctx, CONFIG_LOG_MAX_LEVEL);
+	LOG_INF("manual-start lazy init");
+	log_flush();
+
+	zassert_equal(log_backend_ram_dump.magic, LOG_RAM_MAGIC);
+	zassert_true(log_backend_ram_dump.input > 0U);
+#endif
+	return NULL;
+}
+
+ZTEST_SUITE(log_backend_ram, NULL, log_backend_ram_test_setup, NULL, NULL, NULL);

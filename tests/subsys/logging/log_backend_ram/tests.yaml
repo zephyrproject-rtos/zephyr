@@ -18,3 +18,7 @@ tests:
   logging.backend.ram.retention.immediate:
     extra_configs:
       - CONFIG_LOG_MODE_IMMEDIATE=y
+  logging.backend.ram.retention.manual:
+    extra_configs:
+      - CONFIG_LOG_MODE_DEFERRED=y
+      - CONFIG_LOG_BACKEND_RAM_AUTOSTART=n
