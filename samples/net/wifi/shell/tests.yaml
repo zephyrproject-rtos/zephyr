@@ -165,9 +165,33 @@ tests:
       - CONFIG_WIFI_AIROC_NATIVE=y
       - CONFIG_BUILD_ONLY_NO_BLOBS=y
     platform_allow:
+      - arduino_giga_r1/stm32h747xx/m7
       - cy8ckit_062s2_ai
+      - cy8cproto_062_4343w
       - kit_pse84_eval/pse846gps2dbzc4a/m33/ns
       - kit_pse84_eval/pse846gps2dbzc4a/m55
       - rpi_pico2/rp2350a/m33_0/w
+    integration_platforms:
+      - cy8ckit_062s2_ai
+  sample.net.wifi.airoc_native.options:
+    build_only: true
+    extra_args:
+      - CONFIG_WIFI_AIROC_NATIVE=y
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+      - CONFIG_WIFI_AIROC_FW_ROAMING=y
+      - CONFIG_WIFI_AIROC_HOST_WPA_AUTO=y
+      - CONFIG_WIFI_AIROC_HOST_SCAN_CACHE=y
+    platform_allow:
+      - cy8ckit_062s2_ai
+    integration_platforms:
+      - cy8ckit_062s2_ai
+  sample.net.wifi.airoc_native.no_join_params:
+    build_only: true
+    extra_args:
+      - CONFIG_WIFI_AIROC_NATIVE=y
+      - CONFIG_BUILD_ONLY_NO_BLOBS=y
+      - CONFIG_WIFI_AIROC_HOST_JOIN_PARAMS=n
+    platform_allow:
+      - cy8ckit_062s2_ai
     integration_platforms:
       - cy8ckit_062s2_ai

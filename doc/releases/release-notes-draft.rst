@@ -457,11 +457,13 @@ Libraries / Subsystems
       longer report AP not found after every scan. Connect requests without a timeout are not
       affected. (:github:`127474`)
 
-    * Added an experimental native driver for the Infineon AIROC CYW43439 and CYW55500, enabled
-      with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device over SDIO or gSPI
-      itself instead of through the Wi-Fi Host Driver library, and is a station with open,
-      WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439. The driver based on the library
-      stays the default.
+    * Added an experimental native driver for the Infineon AIROC CYW43439, CYW4343W and
+      CYW55500, enabled with :kconfig:option:`CONFIG_WIFI_AIROC_NATIVE`. It talks to the device
+      over SDIO or gSPI itself instead of through the Wi-Fi Host Driver library, and is a station
+      with open, WPA-PSK and WPA2-PSK security, and WPA3-SAE on CYW43439 and CYW4343W.
+      Optionally, a WPA auto personal join scans for the network and uses the security it
+      offers, and a connect request can name the access point and channel. The driver based on
+      the library stays the default.
 
   * SNMP
 

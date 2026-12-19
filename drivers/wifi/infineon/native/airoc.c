@@ -27,14 +27,18 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
 #define AIROC_TX_BURST         8
 #define AIROC_RX_ERROR_MAX     8U
 /*
- * The device interrupt can trail a frame by a millisecond or not come at all
- * for one that only returns credit. While a reply or credit is waited for,
- * frames are looked for this often without it.
+ * The device interrupt can trail a frame by a millisecond. While a control
+ * reply is waited for, frames are looked for this often without it.
  */
 #define AIROC_POLL             K_USEC(500)
 /* A frame from the host makes the firmware send what it holds back, credit included. */
 #define AIROC_TX_POKE          K_MSEC(2)
 #define AIROC_CTL_POKE         K_MSEC(50)
+/*
+ * Flow control can last seconds. Each poke is answered, and answers sent
+ * that often keep the firmware's queue too full to lift it.
+ */
+#define AIROC_FLOW_POKE        K_MSEC(50)
 /* Gap between data frames after a join, see WIFI_AIROC_NATIVE_TX_PACE_MS */
 #define AIROC_TX_PACE_GAP      K_MSEC(1)
 #define AIROC_CTL_TIMEOUT      K_SECONDS(3)
@@ -44,6 +48,18 @@ LOG_MODULE_REGISTER(airoc, CONFIG_WIFI_LOG_LEVEL);
  * lets the threads that free them run, before it drops the frame.
  */
 #define AIROC_RX_ALLOC         K_MSEC(2)
+
+/*
+ * Under load the firmware holds back credit for up to about 450 ms. A data
+ * frame that waits longer than this marks a stall. It is shorter than the 1 s
+ * the stack waits for a free TX packet.
+ */
+#define AIROC_TX_STALL_MS      500U
+/*
+ * A stall this long is not load. A query then checks that the firmware still
+ * answers, and AIROC_CTL_TIMEOUTS_MAX of them failing stop the device.
+ */
+#define AIROC_TX_DEAD          K_SECONDS(10)
 
 #define AIROC_CDC_ERROR    BIT(0)
 #define AIROC_CDC_SET      BIT(1)
@@ -150,6 +166,17 @@ int airoc_bp_write(const struct device *dev, uint32_t addr, const uint8_t *buf, 
 	return 0;
 }
 
+/* Send queue */
+
+static void airoc_txq_flush(struct airoc_data *data)
+{
+	struct net_pkt *pkt;
+
+	while ((pkt = k_fifo_get(&data->txq, K_NO_WAIT)) != NULL) {
+		net_pkt_unref(pkt);
+	}
+}
+
 /* Frames */
 
 /* Sequence numbers the firmware still takes. Both counters wrap at 8 bits. */
@@ -158,6 +185,12 @@ static uint8_t airoc_credit(const struct airoc_data *data)
 	uint8_t n = data->tx.max - data->tx.seq;
 
 	return ((n & 0x80U) != 0U) ? 0U : n;
+}
+
+/* How long a blocked frame waits between pokes */
+static k_timeout_t airoc_poke_gap(const struct airoc_data *data)
+{
+	return (data->tx.stop != 0U) ? AIROC_FLOW_POKE : AIROC_TX_POKE;
 }
 
 static int airoc_frame_send(const struct device *dev, uint8_t chan, uint8_t hdr_len, size_t len)
@@ -440,12 +473,14 @@ static bool airoc_tx_pass(const struct device *dev)
 		if (data->tx.stop != 0U || airoc_credit(data) <= 1U) {
 			if (!data->tx.blocked) {
 				data->tx.blocked = true;
-				data->tx.poke_at = sys_timepoint_calc(AIROC_TX_POKE);
+				data->tx.poke_at = sys_timepoint_calc(airoc_poke_gap(data));
+				data->tx.stall_at = sys_timepoint_calc(K_MSEC(AIROC_TX_STALL_MS));
 			}
 			break;
 		}
 		data->tx.blocked = false;
 		data->tx.pkt = NULL;
+		(void)atomic_clear(&data->txq_stalled);
 		len = net_pkt_get_len(pkt);
 		/* Pad, then the BDC header: version, priority, interface, offset. */
 		memset(p, 0, AIROC_DATA_PAD_LEN + AIROC_BDC_HDR_LEN);
@@ -467,7 +502,61 @@ static bool airoc_tx_pass(const struct device *dev)
 	return n > 0;
 }
 
-/* Deadlines of the thread itself: the control reply and the pokes. */
+/*
+ * End a request that timed out. A crashed firmware still reads as an empty
+ * bus; it only stops answering.
+ */
+static void airoc_ctl_timeout(const struct device *dev, struct airoc_ctl *ctl)
+{
+	struct airoc_data *data = dev->data;
+
+	if (++data->ctl.timeouts >= AIROC_CTL_TIMEOUTS_MAX) {
+		LOG_ERR("%u control requests in a row timed out", data->ctl.timeouts);
+		airoc_die(dev);
+	}
+	airoc_ctl_end(dev, ctl, -ETIMEDOUT);
+}
+
+/* An answer to the query in a stall; without one the next query goes out at once. */
+static void airoc_alive_done(const struct device *dev, struct airoc_ctl *ctl)
+{
+	struct airoc_data *data = dev->data;
+
+	if (ctl->status != -ETIMEDOUT) {
+		data->tx.stall_at = sys_timepoint_calc(AIROC_TX_DEAD);
+	}
+}
+
+/*
+ * In a stall the queue would soon hold all of the TX pools: drop its packets,
+ * and new ones until a data frame goes out. If the stall lasts, ask whether
+ * the firmware still answers.
+ */
+static void airoc_tx_stall(const struct device *dev)
+{
+	struct airoc_data *data = dev->data;
+	struct airoc_ctl *ctl = &data->ctl.alive;
+
+	if (atomic_get(&data->txq_stalled) == 0) {
+		LOG_WRN("no frame sent for %u ms, dropping queued packets", AIROC_TX_STALL_MS);
+		(void)atomic_set(&data->txq_stalled, 1);
+		airoc_txq_flush(data);
+		data->tx.stall_at = sys_timepoint_calc(AIROC_TX_DEAD);
+	} else if (ctl->status != -EINPROGRESS) {
+		*ctl = (struct airoc_ctl){
+			.cmd = AIROC_C_GET_MAGIC,
+			.buf = &data->ctl.magic,
+			.len = sizeof(data->ctl.magic),
+			.status = -EINPROGRESS,
+			.done = airoc_alive_done,
+		};
+		airoc_ctl_submit(dev, ctl);
+	} else {
+		/* The query waits for its reply. */
+	}
+}
+
+/* Deadlines of the thread itself: the control reply, the pokes and a stall. */
 static void airoc_timeouts(const struct device *dev)
 {
 	struct airoc_data *data = dev->data;
@@ -476,40 +565,46 @@ static void airoc_timeouts(const struct device *dev)
 	if (ctl != NULL && sys_timepoint_expired(data->ctl.deadline)) {
 		LOG_WRN("no reply to %s %u", ctl->iovar != NULL ? ctl->iovar : "ioctl", ctl->cmd);
 		data->ctl.cur = NULL;
-		/* A crashed firmware still reads as an empty bus; it only stops answering. */
-		if (++data->ctl.timeouts >= AIROC_CTL_TIMEOUTS_MAX) {
-			LOG_ERR("%u control requests in a row got no reply", data->ctl.timeouts);
-			airoc_die(dev);
-		}
-		airoc_ctl_end(dev, ctl, -ETIMEDOUT);
+		airoc_ctl_timeout(dev, ctl);
 		if (airoc_is_dead(data)) {
 			return;
 		}
 	}
+	if (data->tx.blocked && sys_timepoint_expired(data->tx.stall_at)) {
+		airoc_tx_stall(dev);
+	}
+	/* Credit and flow control only change in the header of a frame from the device. */
+	if (data->tx.blocked && sys_timepoint_expired(data->tx.poke_at)) {
+		data->tx.poke_at = sys_timepoint_calc(airoc_poke_gap(data));
+		if (airoc_credit(data) > 0U) {
+			(void)airoc_ctl_send(dev, NULL);
+		}
+	}
 	if (airoc_credit(data) == 0U) {
 		/*
-		 * Without credit no queued request has a deadline. A firmware that
-		 * runs returns credit, so a long wait means it does not run.
+		 * The firmware can hold back credit for seconds under load. A request
+		 * that waits that long for it fails as one that got no reply.
 		 */
-		if (!data->tx.blocked && sys_slist_is_empty(&data->ctl.pending)) {
-			data->tx.starved = false;
-		} else if (!data->tx.starved) {
-			data->tx.starved = true;
-			data->tx.starve_end = sys_timepoint_calc(AIROC_CTL_TIMEOUT);
-		} else if (sys_timepoint_expired(data->tx.starve_end)) {
-			LOG_ERR("no credit from the firmware");
-			airoc_die(dev);
+		if (sys_slist_is_empty(&data->ctl.pending)) {
+			data->ctl.waiting = false;
+		} else if (!data->ctl.waiting) {
+			data->ctl.waiting = true;
+			data->ctl.wait_end = sys_timepoint_calc(AIROC_CTL_TIMEOUT);
+		} else if (sys_timepoint_expired(data->ctl.wait_end)) {
+			data->ctl.waiting = false;
+			ctl = CONTAINER_OF(sys_slist_get(&data->ctl.pending), struct airoc_ctl,
+					   node);
+			LOG_WRN("no credit for %s %u", ctl->iovar != NULL ? ctl->iovar : "ioctl",
+				ctl->cmd);
+			airoc_ctl_timeout(dev, ctl);
+		} else {
+			/* The request keeps waiting for credit. */
 		}
 		return;
 	}
-	data->tx.starved = false;
-	if (data->tx.blocked) {
-		if (sys_timepoint_expired(data->tx.poke_at)) {
-			data->tx.poke_at = sys_timepoint_calc(AIROC_TX_POKE);
-			(void)airoc_ctl_send(dev, NULL);
-		}
-	} else if (data->ctl.cur != NULL && !data->ctl.poked &&
-		   sys_timepoint_expired(data->ctl.poke_at)) {
+	data->ctl.waiting = false;
+	if (!data->tx.blocked && data->ctl.cur != NULL && !data->ctl.poked &&
+	    sys_timepoint_expired(data->ctl.poke_at)) {
 		data->ctl.poked = true;
 		(void)airoc_ctl_send(dev, NULL);
 	}
@@ -570,12 +665,14 @@ static void airoc_run(const struct device *dev)
 	bool poll, more, sent;
 
 	for (;;) {
-		poll = data->ctl.cur != NULL || data->tx.blocked ||
-		       !sys_slist_is_empty(&data->ctl.pending);
+		poll = data->ctl.cur != NULL || !sys_slist_is_empty(&data->ctl.pending);
 		if (poll) {
 			wake = sys_timepoint_calc(AIROC_POLL);
 		} else {
 			wake = airoc_mgmt_deadline(dev);
+			if (data->tx.blocked && sys_timepoint_cmp(data->tx.poke_at, wake) < 0) {
+				wake = data->tx.poke_at;
+			}
 			airoc_bus_int_enable(dev);
 		}
 		if (data->tx.pkt != NULL && !sys_timepoint_expired(data->tx.pace_at) &&
@@ -587,7 +684,13 @@ static void airoc_run(const struct device *dev)
 		if ((ev & AIROC_EV_IRQ) != 0U) {
 			airoc_bus_int_ack(dev);
 		}
-		more = poll || (ev & AIROC_EV_IRQ) != 0U;
+		/*
+		 * A frame that only returns credit may not raise the interrupt.
+		 * Without credit there is no poke to send, so read the bus instead.
+		 */
+		more = poll || (ev & AIROC_EV_IRQ) != 0U ||
+		       (data->tx.blocked && airoc_credit(data) == 0U &&
+			sys_timepoint_expired(data->tx.poke_at));
 		do {
 			more = more && airoc_rx_pass(dev);
 			if (airoc_is_dead(data)) {
@@ -613,7 +716,6 @@ static FUNC_NORETURN void airoc_dead_loop(const struct device *dev)
 	struct airoc_data *data = dev->data;
 	struct airoc_ctl *ctl = data->ctl.cur;
 	struct airoc_req *req;
-	struct net_pkt *pkt;
 	sys_snode_t *node;
 
 	/* Failing a request can submit the next one of its state machine. */
@@ -630,9 +732,7 @@ static FUNC_NORETURN void airoc_dead_loop(const struct device *dev)
 	}
 	airoc_mgmt_dead(dev);
 	for (;;) {
-		while ((pkt = k_fifo_get(&data->txq, K_NO_WAIT)) != NULL) {
-			net_pkt_unref(pkt);
-		}
+		airoc_txq_flush(data);
 		while ((req = k_fifo_get(&data->reqq, K_NO_WAIT)) != NULL) {
 			airoc_mgmt_request(dev, req);
 		}
@@ -690,13 +790,19 @@ int airoc_request(const struct device *dev, enum airoc_req_type type, void *arg)
 	return req.result;
 }
 
-/* The packet waits in the queue with a reference of its own; the caller is not held up. */
+/*
+ * The packet waits in the queue with a reference of its own; the caller is not
+ * held up. In a stall packets are dropped, so the stack can still allocate.
+ */
 static int airoc_send(const struct device *dev, struct net_pkt *pkt)
 {
 	struct airoc_data *data = dev->data;
 
 	if (airoc_is_dead(data)) {
 		return -EIO;
+	}
+	if (atomic_get(&data->txq_stalled) != 0) {
+		return -ENOBUFS;
 	}
 	net_pkt_ref(pkt);
 	k_fifo_put(&data->txq, pkt);
