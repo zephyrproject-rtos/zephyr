@@ -1,0 +1,155 @@
+# Copyright 2026 Ezurio
+# SPDX-License-Identifier: Apache-2.0
+
+title: TI SN65DSI84 DSI-to-LVDS bridge
+
+description: |
+  TI SN65DSI84 single-channel MIPI DSI to single/dual-link LVDS bridge.
+
+  The bridge is configured over I2C and takes its LVDS pixel clock from
+  the MIPI DSI HS clock, so the DSI host must run a continuous HS clock.
+  The DSI endpoint is described separately as a child of the MIPI DSI host.
+  When enable-gpios is used, the clock lane must be in HS and the data lanes
+  must be in LP11 before the bridge is enabled.
+  The panel timings are given in a "display-timings" child node
+  (compatible "zephyr,panel-timing") and must match the timings of the
+  display controller that feeds the DSI host. Polarity values are panel-specific.
+
+compatible: "ti,sn65dsi84"
+
+include: i2c-device.yaml
+
+properties:
+  dsi-device:
+    type: phandle
+    required: true
+    description: |
+      Auxiliary ti,sn65dsi84-dsi endpoint node, a child of the MIPI DSI host.
+
+  width:
+    type: int
+    required: true
+    min: 1
+    max: 4095
+    description: Panel horizontal active pixels.
+
+  height:
+    type: int
+    required: true
+    min: 1
+    max: 4095
+    description: Panel vertical active lines.
+
+  enable-gpios:
+    type: phandle-array
+    description: |
+      GPIO driving the bridge EN pin (and/or the panel power supply enable).
+      If omitted, external hardware must provide the required reset sequence.
+
+  enable-delay-ms:
+    type: int
+    default: 10
+    description: |
+      Time to wait after asserting enable-gpios before the bridge is
+      accessed over I2C.
+
+  pll-lock-delay-ms:
+    type: int
+    default: 10
+    description: |
+      Time to wait after enabling the PLL before polling its enable status.
+      The driver also waits at least 3 ms after the status is asserted.
+
+  lvds-format-jeida:
+    type: boolean
+    description: |
+      Use JEIDA (format 1) 24bpp LVDS bit mapping instead of the default
+      VESA (format 2) mapping. Format 1 is also used for RGB888-to-18bpp
+      conversion.
+
+  lvds-18bpp:
+    type: boolean
+    description: Drive the panel in 18bpp (3 LVDS data pairs) mode.
+
+  lvds-vod-swing:
+    type: int
+    default: 1
+    enum: [0, 1, 2, 3]
+    description: |
+      LVDS differential output voltage swing for channels A and B
+      (CHA_LVDS_VOD_SWING and CHB_LVDS_VOD_SWING).
+
+  lvds-termination-ohms:
+    type: int
+    default: 200
+    enum: [100, 200]
+    description: |
+      LVDS near-end termination for channels A and B
+      (CHA_LVDS_TERM and CHB_LVDS_TERM).
+
+  test-pattern:
+    type: boolean
+    description: |
+      Make the bridge output its internal color bar test pattern instead of
+      the DSI video stream. Useful during board bring-up.
+
+  pwms:
+    type: phandle-array
+    description: Optional PWM driving the panel backlight.
+
+  backlight-brightness:
+    type: int
+    default: 100
+    min: 0
+    max: 100
+    description: |
+      Backlight brightness, in percent, applied at init when pwms is set.
+
+examples:
+  - |
+    #include <zephyr/dt-bindings/gpio/gpio.h>
+    #include <zephyr/dt-bindings/mipi_dsi/mipi_dsi.h>
+
+    i2c {
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      lvds_bridge: sn65dsi84@2c {
+        compatible = "ti,sn65dsi84";
+        reg = <0x2c>;
+        dsi-device = <&sn65dsi84_dsi>;
+        width = <1280>;
+        height = <800>;
+        enable-gpios = <&gpio0 1 GPIO_ACTIVE_HIGH>;
+
+        display-timings {
+          compatible = "zephyr,panel-timing";
+          clock-frequency = <72000000>;
+          hsync-len = <4>;
+          hfront-porch = <148>;
+          hback-porch = <4>;
+          hsync-active = <1>;
+          vsync-len = <4>;
+          vfront-porch = <28>;
+          vback-porch = <4>;
+          vsync-active = <1>;
+          de-active = <1>;
+          pixelclk-active = <0>;
+        };
+      };
+    };
+
+    mipi_dsi: mipi-dsi@40000000 {
+      compatible = "vnd,mipi-dsi-host";
+      reg = <0x40000000 0x1000>;
+      #address-cells = <1>;
+      #size-cells = <0>;
+
+      sn65dsi84_dsi: bridge@0 {
+        compatible = "ti,sn65dsi84-dsi";
+        reg = <0>;
+        data-lanes = <4>;
+        pixel-format = <MIPI_DSI_PIXFMT_RGB888>;
+        dsi-hs-clock-frequency = <216000000>;
+      };
+    };

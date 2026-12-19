@@ -1,0 +1,21 @@
+# Copyright 2026 Ezurio
+# SPDX-License-Identifier: Apache-2.0
+
+config DISPLAY_TI_SN65DSI8X
+	bool "TI SN65DSI8x DSI to LVDS bridge driver"
+	default y
+	depends on DT_HAS_TI_SN65DSI84_ENABLED
+	select I2C
+	select MIPI_DSI
+	select GPIO
+	select PWM
+	help
+	  Enable driver for the TI SN65DSI84 MIPI DSI to LVDS bridge.
+
+config DISPLAY_TI_SN65DSI8X_INIT_PRIORITY
+	int "TI SN65DSI8x init priority"
+	default 86
+	depends on DISPLAY_TI_SN65DSI8X
+	help
+	  The bridge has to be initialized after the MIPI DSI host, so this
+	  must be higher than MIPI_DSI_INIT_PRIORITY.

@@ -911,6 +911,21 @@
 			};
 		};
 
+		test_sn65dsi84_host: test_sn65dsi84_host {
+			compatible = "vnd,mipi-dsi";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			test_sn65dsi84_dsi: bridge@0 {
+				compatible = "ti,sn65dsi84-dsi";
+				reg = <0>;
+				data-lanes = <4>;
+				pixel-format = <MIPI_DSI_PIXFMT_RGB888>;
+				dsi-hs-clock-frequency = <216000000>;
+			};
+		};
+
 		test_spi: spi@33334444 {
 			compatible = "vnd,spi";
 			reg = <0x33334444 0x1000>;
@@ -1208,6 +1223,31 @@
 				multiplex-ratio = <0x3f>;
 				phase-length = <0x22>;
 				vcomh-voltage = <0x2>;
+			};
+
+			test_sn65dsi84: sn65dsi84@2c {
+				compatible = "ti,sn65dsi84";
+				reg = <0x2c>;
+				dsi-device = <&test_sn65dsi84_dsi>;
+				width = <1280>;
+				height = <800>;
+				enable-gpios = <&test_gpio 0 0>;
+				pwms = <&test_pwm 0 PWM_NSEC(30000) 0>;
+
+				display-timings {
+					compatible = "zephyr,panel-timing";
+					clock-frequency = <72000000>;
+					hsync-len = <4>;
+					hfront-porch = <148>;
+					hback-porch = <4>;
+					vsync-len = <4>;
+					vfront-porch = <28>;
+					vback-porch = <4>;
+					hsync-active = <0>;
+					vsync-active = <0>;
+					de-active = <1>;
+					pixelclk-active = <0>;
+				};
 			};
 
 			test_adv7535: hdmi-bridge@39 {
