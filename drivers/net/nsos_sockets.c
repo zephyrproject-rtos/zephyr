@@ -48,8 +48,14 @@ struct nsos_socket_poll {
 	struct nsos_mid_pollfd mid;
 	struct k_poll_signal signal;
 	struct k_condvar *cond;
+	struct nsos_socket *sock;
 
 	sys_dnode_t node;
+};
+
+struct nsos_socket_wait {
+	struct nsos_socket_poll poll;
+	struct k_condvar cond;
 };
 
 struct nsos_socket {
@@ -275,20 +281,29 @@ static ssize_t nsos_write(void *obj, const void *buf, size_t sz)
 static int nsos_close(void *obj)
 {
 	struct nsos_socket *sock = obj;
-	struct nsos_socket_poll *poll = &sock->poll;
+	struct nsos_socket_poll *poll, *next;
 	k_spinlock_key_t key;
 	int ret;
 
 	/*
-	 * Drop a pending poll before the host descriptor is closed: closing it
+	 * Drop the pending polls before the host descriptor is closed: closing it
 	 * removes it from epoll behind our back, the host can hand the same
 	 * number to the next socket, and the socket memory is freed below.
 	 */
 	key = k_spin_lock(&nsos_polls_lock);
 
-	if (sys_dnode_is_linked(&poll->node)) {
+	SYS_DLIST_FOR_EACH_CONTAINER_SAFE(&nsos_polls, poll, next, node) {
+		if (poll->sock != sock) {
+			continue;
+		}
+
 		nsos_adapt_poll_remove(&poll->mid);
 		sys_dlist_remove(&poll->node);
+
+		if (poll != &sock->poll) {
+			nsi_host_close(poll->mid.fd);
+			poll->sock = NULL;
+		}
 
 		poll->mid.revents = ZSOCK_POLLHUP;
 		poll->mid.cb(&poll->mid);
@@ -296,7 +311,7 @@ static int nsos_close(void *obj)
 
 	k_spin_unlock(&nsos_polls_lock, key);
 
-	ret = nsi_host_close(poll->mid.fd);
+	ret = nsi_host_close(sock->poll.mid.fd);
 	if (ret < 0) {
 		errno = nsos_adapt_get_zephyr_errno();
 	}
@@ -332,6 +347,7 @@ static int nsos_poll_prepare(struct nsos_socket *sock, struct zsock_pollfd *pfd,
 	poll->mid.events = pfd->events;
 	poll->mid.revents = 0;
 	poll->mid.cb = pollcb;
+	poll->sock = sock;
 
 	if (*pev == pev_end) {
 		return -ENOMEM;
@@ -674,10 +690,7 @@ static int nsos_wait_for_poll(struct nsos_socket *sock, int events,
 	struct k_poll_event *pev = poll_events;
 	struct k_poll_event *pev_end = poll_events + ARRAY_SIZE(poll_events);
 	struct k_mutex *lock = NULL;
-	struct k_condvar cond;
-	struct nsos_socket_poll socket_poll = {
-		.cond = &cond,
-	};
+	struct nsos_socket_wait *wait;
 	bool lock_acquired;
 	int ret;
 
@@ -687,16 +700,23 @@ static int nsos_wait_for_poll(struct nsos_socket *sock, int events,
 	__ASSERT(lock_acquired, "zvfs_get_obj_lock_and_cond() failed");
 	__ASSERT_NO_MSG(lock != NULL);
 
-	k_condvar_init(&cond);
+	wait = nsi_host_calloc(1, sizeof(*wait));
+	if (wait == NULL) {
+		return -NSI_ERRNO_MID_ENOMEM;
+	}
+
+	k_condvar_init(&wait->cond);
+	wait->poll.cond = &wait->cond;
 
 	ret = nsos_adapt_dup(sock->poll.mid.fd);
 	if (ret < 0) {
+		nsi_host_free(wait);
 		return ret;
 	}
 
-	socket_poll.mid.fd = ret;
+	wait->poll.mid.fd = ret;
 
-	ret = nsos_poll_prepare(sock, &pfd, &pev, pev_end, &socket_poll);
+	ret = nsos_poll_prepare(sock, &pfd, &pev, pev_end, &wait->poll);
 	if (ret == -EALREADY) {
 		ret = 0;
 		goto poll_update;
@@ -704,7 +724,12 @@ static int nsos_wait_for_poll(struct nsos_socket *sock, int events,
 		goto close_dup;
 	}
 
-	ret = k_condvar_wait(&cond, lock, timeout);
+	ret = k_condvar_wait(&wait->cond, lock, timeout);
+	if (wait->poll.sock == NULL) {
+		ret = -EINTR;
+		goto free_wait;
+	}
+
 	if (ret != 0 && ret != -EAGAIN && ret != -EINTR) {
 		goto poll_update;
 	}
@@ -713,10 +738,13 @@ static int nsos_wait_for_poll(struct nsos_socket *sock, int events,
 
 poll_update:
 	pev = poll_events;
-	nsos_poll_update(sock, &pfd, &pev, &socket_poll);
+	nsos_poll_update(sock, &pfd, &pev, &wait->poll);
 
 close_dup:
-	nsi_host_close(socket_poll.mid.fd);
+	nsi_host_close(wait->poll.mid.fd);
+
+free_wait:
+	nsi_host_free(wait);
 
 	if (ret < 0) {
 		return -nsi_errno_to_mid(-ret);
@@ -815,6 +843,10 @@ static int nsos_connect_blocking(struct nsos_socket *sock,
 		size_t so_err_len = sizeof(so_err);
 
 		ret = nsos_wait_for_poll(sock, ZSOCK_POLLOUT, sock->send_timeout);
+		if (ret == -NSI_ERRNO_MID_EINTR) {
+			return ret;
+		}
+
 		if (ret < 0) {
 			goto clear_nonblock;
 		}
