@@ -79,6 +79,49 @@ ZTEST(arm_pacbti, test_arm_pac_corrupt_lr_in_userspace)
 	k_thread_join(&pac_test_thread, K_FOREVER);
 }
 
+static K_THREAD_STACK_DEFINE(user_a_stack, STACKSIZE);
+static K_THREAD_STACK_DEFINE(user_b_stack, STACKSIZE);
+static struct k_thread user_a, user_b;
+static K_SEM_DEFINE(user_sem, 0, 1);
+
+static __noinline void user_take(void)
+{
+	k_sem_take(&user_sem, K_FOREVER);
+}
+
+static __noinline void user_wait(void)
+{
+	/* Signs its return address with the unprivileged key of user_a,
+	 * and authenticates it after user_b entered user mode
+	 */
+	user_take();
+}
+
+static void user_a_entry(void *p1, void *p2, void *p3)
+{
+	user_wait();
+}
+
+static void user_b_entry(void *p1, void *p2, void *p3)
+{
+	k_sem_give(&user_sem);
+}
+
+ZTEST(arm_pacbti, test_arm_pac_user_key_switch)
+{
+	k_thread_create(&user_a, user_a_stack, K_THREAD_STACK_SIZEOF(user_a_stack), user_a_entry,
+			NULL, NULL, NULL, PRIORITY - 1, K_USER, K_FOREVER);
+	k_thread_create(&user_b, user_b_stack, K_THREAD_STACK_SIZEOF(user_b_stack), user_b_entry,
+			NULL, NULL, NULL, PRIORITY, K_USER, K_FOREVER);
+	k_thread_access_grant(&user_a, &user_sem);
+	k_thread_access_grant(&user_b, &user_sem);
+
+	k_thread_start(&user_a);
+	k_thread_start(&user_b);
+	k_thread_join(&user_a, K_FOREVER);
+	k_thread_join(&user_b, K_FOREVER);
+}
+
 ZTEST(arm_pacbti, test_arm_pac_corrupt_lr)
 {
 	ztest_set_fault_valid(true);
