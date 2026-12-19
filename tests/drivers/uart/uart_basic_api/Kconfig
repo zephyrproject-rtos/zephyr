@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+config UART_FIFO_LOOPBACK_TEST
+	bool "Test FIFO reads on a dedicated loopback UART"
+	depends on UART_INTERRUPT_DRIVEN && !SHELL
+	help
+	  Run the FIFO read test without console input. The UART labelled
+	  dut must loop TX back to RX and buffer at least two characters.
+
+source "Kconfig.zephyr"
