@@ -419,6 +419,15 @@ enum video_camera_orientation {
 #define VIDEO_CID_ANALOGUE_GAIN (VIDEO_CID_IMAGE_SOURCE_CLASS_BASE + 3)
 
 /**
+ * @brief Electrical offset acquisition interval in successful frames.
+ *
+ * A value of 1 acquires offsets on every frame. For larger values, the camera
+ * reuses the most recently acquired offsets between updates. The supported
+ * range and default value are reported by the camera.
+ */
+#define VIDEO_CID_ELECTRICAL_OFFSET_INTERVAL (VIDEO_CID_IMAGE_SOURCE_CLASS_BASE + 0x1000)
+
+/**
  * @}
  */
 
