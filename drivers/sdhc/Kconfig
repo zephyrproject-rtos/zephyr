@@ -11,8 +11,8 @@ if SDHC
 # zephyr-keep-sorted-start
 source "drivers/sdhc/Kconfig.ambiq"
 source "drivers/sdhc/Kconfig.ameba"
-source "drivers/sdhc/Kconfig.bcm2712"
 source "drivers/sdhc/Kconfig.bcm2835_sdhost"
+source "drivers/sdhc/Kconfig.bcm283x"
 source "drivers/sdhc/Kconfig.bflb"
 source "drivers/sdhc/Kconfig.esp32"
 source "drivers/sdhc/Kconfig.imx"
@@ -68,7 +68,7 @@ config SDHC_STANDARD_CORE
 	select SDHC_COMMON
 	help
 	  Selected by host controller driver if hardware is compliant with
-	  the standard of SD Host Controller Simplified Specification.
+	  the standard of SD Host Controller Specification.
 	  With sdhc_standard_host structure variable initialized, the host
 	  controller driver can reuse SDHC standard host driver APIs.
 
@@ -77,6 +77,13 @@ config SDHC_STANDARD_CORE_IO_ACCESSORS
 	depends on SDHC_STANDARD_CORE
 	help
 	  Selected by host controller driver if custom IO accessors are used.
+
+config SDHC_STANDARD_CORE_EXTERNAL_DMA
+	bool
+	depends on SDHC_STANDARD_CORE
+	help
+	  Selected by host controller driver if a DMA engine outside the
+	  controller moves the data of the Buffer Data Port.
 
 config SDHC_SUPPORTS_SCATTER_GATHER_TRANSFER
 	bool
