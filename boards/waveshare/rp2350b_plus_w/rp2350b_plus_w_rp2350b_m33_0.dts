@@ -41,6 +41,7 @@
 };
 
 &pio0 {
+	gpio-base = <16>;
 	status = "okay";
 
 	pio0_spi0: pio0_spi0 {
