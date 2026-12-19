@@ -49,6 +49,10 @@ family:
       cpuclusters:
       - name: cpu0
       - name: cpu1
+    - name: mcxe327
+      cpuclusters:
+      - name: cpu0
+      - name: cpu1
 - name: mcxa
   series:
   - name: mcxa1x3
@@ -171,6 +175,9 @@ runners:
       - qualifiers:
         - mcxe32b/cpu0
         - mcxe32b/cpu1
+      - qualifiers:
+        - mcxe327/cpu0
+        - mcxe327/cpu1
       - qualifiers:
         - mcxa153
       - qualifiers:
@@ -306,6 +313,9 @@ runners:
       - qualifiers:
         - mcxe32b/cpu0
         - mcxe32b/cpu1
+      - qualifiers:
+        - mcxe327/cpu0
+        - mcxe327/cpu1
       - qualifiers:
         - mcxa153
       - qualifiers:

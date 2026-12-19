@@ -1,0 +1,72 @@
+/*
+ * SPDX-FileCopyrightText: Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * MCXE327 is a derivative of the MCXE32B superset device: same dual
+ * Cortex-M7 core cluster, with 1872 KB of program flash, 64 KB of SRAM0
+ * and a reduced peripheral set. The run-mode SRAM area is split into two
+ * 16 KB regions, sram for cpu0 and sram1 for cpu1.
+ */
+
+#include <nxp/mcx/mcxe/nxp_mcxe32b.dtsi>
+
+/delete-node/ &sram;
+/delete-node/ &sram1;
+
+/ {
+	soc {
+		/* sram: first half of the run-mode SRAM0 area, used by cpu0 */
+		sram: memory@20408000 {
+			compatible = "mmio-sram";
+			reg = <0x20408000 DT_SIZE_K(16)>;
+		};
+
+		/* sram1: second half of the run-mode SRAM0 area, used by cpu1 */
+		sram1: memory@2040c000 {
+			compatible = "mmio-sram";
+			reg = <0x2040c000 DT_SIZE_K(16)>;
+		};
+	};
+};
+
+&eim0_channel0 {
+	size = <DT_SIZE_K(32)>;
+};
+
+&flexcan_0 {
+	number-of-mb = <64>;
+};
+
+&c40fc {
+	ranges = <0x0 0x00400000 DT_SIZE_K(1872)>;
+};
+
+&flash0 {
+	reg = <0x0 DT_SIZE_K(1872)>;
+};
+
+&peripheral {
+	/delete-node/ adc@a8000;
+	/delete-node/ emios@90000;
+	/delete-node/ flexcan@314000;
+	/delete-node/ flexcan@318000;
+	/delete-node/ lpcmp@4e8000;
+	/delete-node/ lpspi@4bc000;
+	/delete-node/ lpspi@4c0000;
+	/delete-node/ lpuart@338000;
+	/delete-node/ lpuart@33c000;
+	/delete-node/ lpuart@340000;
+	/delete-node/ lpuart@344000;
+	/delete-node/ lpuart@48c000;
+	/delete-node/ lpuart@490000;
+	/delete-node/ lpuart@494000;
+	/delete-node/ lpuart@498000;
+	/delete-node/ lpuart@49c000;
+	/delete-node/ lpuart@4a0000;
+	/delete-node/ lpuart@4a4000;
+	/delete-node/ lpuart@4a8000;
+	/delete-node/ pramc@464000;
+};
