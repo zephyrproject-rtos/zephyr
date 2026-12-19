@@ -58,3 +58,13 @@ config UDC_NXP_IP3511_THREAD_PRIORITY
 	  controller events.
 
 endif # UDC_NXP_IP3511
+
+config UDC_NXP_VBUS_DETECT
+	bool "Use hardware VBUS detection"
+	depends on UDC_NXP_EHCI || UDC_NXP_IP3511
+	default y
+	help
+	  Enable the MCUX HAL VBUS attach/detach detection and report the
+	  can_detect_vbus capability, so applications wait for the VBUS ready
+	  message before calling usbd_enable(). Disable on boards where VBUS
+	  is not wired to the controller's VBUS detect input.
