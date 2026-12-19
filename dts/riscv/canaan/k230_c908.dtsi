@@ -41,6 +41,26 @@
 		#address-cells = <2>;
 		#size-cells = <2>;
 
+		wdt0: watchdog@91106000 {
+			compatible = "snps,designware-watchdog";
+			reg = <0x0 0x91106000 0x0 0x800>;
+			interrupt-parent = <&plic>;
+			interrupts = <107 1>;
+			clock-frequency = <750000>;
+			reset-pulse-length = <16>;
+			status = "disabled";
+		};
+
+		wdt1: watchdog@91106800 {
+			compatible = "snps,designware-watchdog";
+			reg = <0x0 0x91106800 0x0 0x800>;
+			interrupt-parent = <&plic>;
+			interrupts = <108 1>;
+			clock-frequency = <750000>;
+			reset-pulse-length = <16>;
+			status = "disabled";
+		};
+
 		uart0: serial@91400000 {
 			compatible = "snps,dw-apb-uart", "ns16550";
 			reg = <0x0 0x91400000 0x0 0x1000>;
@@ -116,25 +136,6 @@
 			32bit-mmio-mtimecmp;
 		};
 
-		wdt0: watchdog@91106000 {
-			compatible = "snps,designware-watchdog";
-			reg = <0x0 0x91106000 0x0 0x800>;
-			interrupt-parent = <&plic>;
-			interrupts = <107 1>;
-			clock-frequency = <750000>;
-			reset-pulse-length = <16>;
-			status = "disabled";
-		};
-
-		wdt1: watchdog@91106800 {
-			compatible = "snps,designware-watchdog";
-			reg = <0x0 0x91106800 0x0 0x800>;
-			interrupt-parent = <&plic>;
-			interrupts = <108 1>;
-			clock-frequency = <750000>;
-			reset-pulse-length = <16>;
-			status = "disabled";
-		};
 	};
 
 	sram: memory@80200000 {
