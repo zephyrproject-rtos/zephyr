@@ -176,6 +176,19 @@ ZTEST(sdhc, test_card_if_cond)
 	ret = sdhc_request(sdhc_dev, &cmd, NULL);
 	zassert_equal(ret, 0, "Card reset command failed");
 
+	/* Check the card type. If it responds to CMD1, it is an eMMC card
+	 * and we will skip CMD8 (as the format differs)
+	 */
+	cmd.opcode = MMC_SEND_OP_COND;
+	cmd.arg = 0;
+	cmd.response_type = SD_RSP_TYPE_R3;
+	cmd.timeout_ms = 500;
+	ret = sdhc_request(sdhc_dev, &cmd, NULL);
+	if (ret == 0) {
+		ztest_test_skip(); /* eMMC card detected, skip CMD8 */
+	}
+
+
 	cmd.opcode = SD_SEND_IF_COND;
 	/* Indicate 3.3V support, plus check pattern */
 	cmd.arg = SD_IF_COND_VHS_3V3 | check_pattern;
@@ -270,8 +283,8 @@ static int sdhc_send(const struct device *dev, uint32_t opcode, uint32_t arg,
 	cmd.retries = 3;
 
 	ret = sdhc_request(dev, &cmd, data);
-	if (ret == 0 && data == NULL) {
-		return (int)cmd.response[0];
+	if (ret == 0 && data == NULL && response_type == SD_RSP_TYPE_R1) {
+		return (int)cmd.response[0] & SD_R1_ERR_FLAGS;
 	}
 	return ret;
 }

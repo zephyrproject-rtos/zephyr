@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Alif Semiconductor
+ * Copyright (c) 2026 Analog Devices, Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -8,6 +9,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/math_extras.h>
 #include <zephyr/sd/sd_spec.h>
+#include <zephyr/sys/byteorder.h>
 #include <string.h>
 
 LOG_MODULE_REGISTER(sdhc_emul_core, CONFIG_SDHC_LOG_LEVEL);
@@ -284,6 +286,8 @@ static int sdhc_emul_cmd_if_cond(struct sdhc_emul_card *card,
 				  struct sdhc_command *cmd,
 				  struct sdhc_data *data)
 {
+	uint8_t resp_idx = card->is_spi ? 1 : 0;
+
 	if (card->type == SDHC_EMUL_TYPE_EMMC) {
 		if (data && data->data) {
 			memcpy(data->data, card->ext_csd, 512);
@@ -293,15 +297,44 @@ static int sdhc_emul_cmd_if_cond(struct sdhc_emul_card *card,
 	}
 
 	if ((cmd->arg & SD_IF_COND_VHS_MASK) != SD_IF_COND_VHS_3V3) {
+		if (card->is_spi) {
+			/* SPI mode responds with VCA of 0 and the check pattern (Table 7-5) */
+			cmd->response[resp_idx] = cmd->arg & 0xFFU;
+			return 0;
+		}
+		/* SD mode does not respond */
 		return -ETIMEDOUT;
 	}
 
-	cmd->response[0] = (cmd->arg & 0xFFF00) | (cmd->arg & 0xFF);
+	cmd->response[resp_idx] = (cmd->arg & 0xFFF00) | (cmd->arg & 0xFF);
+	return 0;
+}
+
+/*
+ * In SPI mode the CID and CSD are read as a 16 byte data block, MSB first
+ * (section 7.2.6). cxd holds the register in SD mode response word order.
+ */
+static int sdhc_emul_spi_send_cxd(const uint32_t cxd[4], struct sdhc_data *data)
+{
+	uint8_t *buf;
+
+	if (data == NULL || data->data == NULL || data->blocks == 0U ||
+	    data->block_size < 16U) {
+		return -EINVAL;
+	}
+
+	buf = data->data;
+	for (size_t i = 0; i < 4U; i++) {
+		sys_put_be32(cxd[3U - i], &buf[i * 4U]);
+	}
+	data->bytes_xfered = 16U;
+
 	return 0;
 }
 
 static int sdhc_emul_cmd_send_csd(struct sdhc_emul_card *card,
-				  struct sdhc_command *cmd)
+				  struct sdhc_command *cmd,
+				  struct sdhc_data *data)
 {
 	if (card->type == SDHC_EMUL_TYPE_SDHC || card->type == SDHC_EMUL_TYPE_SDXC) {
 		uint32_t c_size = (card->n_blocks >= 1024) ?
@@ -347,6 +380,25 @@ static int sdhc_emul_cmd_send_csd(struct sdhc_emul_card *card,
 		memset(cmd->response, 0, sizeof(cmd->response));
 	}
 
+	if (card->is_spi) {
+		return sdhc_emul_spi_send_cxd(cmd->response, data);
+	}
+
+	return 0;
+}
+
+static int sdhc_emul_cmd_send_cid(struct sdhc_emul_card *card, struct sdhc_command *cmd,
+				  struct sdhc_data *data)
+{
+	uint32_t cid[4];
+
+	memcpy(cid, card->cid, sizeof(cid));
+
+	if (card->is_spi) {
+		return sdhc_emul_spi_send_cxd(cid, data);
+	}
+
+	memcpy(cmd->response, cid, sizeof(cid));
 	return 0;
 }
 
@@ -356,7 +408,7 @@ static int sdhc_emul_cmd_read_block(struct sdhc_emul_card *card,
 	size_t total_size;
 	uint8_t *ptr;
 
-	if (card->state != SDHC_STATE_TRANSFER) {
+	if ((!card->is_spi) && (card->state != SDHC_STATE_TRANSFER)) {
 		return -EINVAL;
 	}
 	if (sdhc_emul_core_xfer_size(card, data, &total_size) != 0) {
@@ -377,7 +429,7 @@ static int sdhc_emul_cmd_write_block(struct sdhc_emul_card *card,
 	size_t total_size;
 	uint8_t *ptr;
 
-	if (card->state != SDHC_STATE_TRANSFER) {
+	if ((!card->is_spi) && (card->state != SDHC_STATE_TRANSFER)) {
 		return -EINVAL;
 	}
 	if (sdhc_emul_core_xfer_size(card, data, &total_size) != 0) {
@@ -565,29 +617,31 @@ static int sdhc_emul_cmd_tuning_block(struct sdhc_data *data)
 	return 0;
 }
 
-int sdhc_emul_core_request(struct sdhc_emul_card *card, struct sdhc_command *cmd,
-			   struct sdhc_data *data)
+static int sdhc_emul_cmd_spi_read_ocr(struct sdhc_emul_card *card,
+				      struct sdhc_command *cmd)
 {
-	bool is_acmd;
+	uint32_t ocr = card->ocr & ~(SD_OCR_PWR_BUSY_FLAG | SD_OCR_CARD_CAP_FLAG);
+
+	if (!card->is_spi) {
+		return -ENOTSUP;
+	}
+
+	/* Busy is set once initialization is complete, CCS is valid only then (section 5.1) */
+	if (card->state != SDHC_STATE_IDLE) {
+		ocr |= SD_OCR_PWR_BUSY_FLAG;
+		if (card->type == SDHC_EMUL_TYPE_SDHC ||
+			card->type == SDHC_EMUL_TYPE_SDXC) {
+			ocr |= SD_OCR_CARD_CAP_FLAG;
+		}
+	}
+	cmd->response[1] = ocr;
+	return 0;
+}
+
+static int sdhc_emul_cmd_std(struct sdhc_emul_card *card, struct sdhc_command *cmd,
+			     struct sdhc_data *data)
+{
 	int ret = 0;
-
-	if (!card->card_present) {
-		return -ENODEV;
-	}
-
-	is_acmd = card->next_is_acmd;
-	card->next_is_acmd = false;
-
-	if (card->inject_cmd == cmd->opcode) {
-		LOG_WRN("fault inject: error on CMD%d", cmd->opcode);
-		return -EIO;
-	}
-
-	memset(cmd->response, 0, sizeof(cmd->response));
-
-	if (is_acmd) {
-		return sdhc_emul_cmd_app(card, cmd, data);
-	}
 
 	switch (cmd->opcode) {
 	case SD_GO_IDLE_STATE:
@@ -602,8 +656,11 @@ int sdhc_emul_core_request(struct sdhc_emul_card *card, struct sdhc_command *cmd
 		card->state = SDHC_STATE_READY;
 		break;
 	case SD_ALL_SEND_CID:
-		card->state = SDHC_STATE_IDENT;
 		memcpy(cmd->response, card->cid, 16);
+		card->state = SDHC_STATE_IDENT;
+		break;
+	case SD_SEND_CID:
+		ret = sdhc_emul_cmd_send_cid(card, cmd, data);
 		break;
 	case SD_SEND_RELATIVE_ADDR:
 		if (card->type == SDHC_EMUL_TYPE_EMMC) {
@@ -635,7 +692,7 @@ int sdhc_emul_core_request(struct sdhc_emul_card *card, struct sdhc_command *cmd
 		ret = sdhc_emul_cmd_if_cond(card, cmd, data);
 		break;
 	case SD_SEND_CSD:
-		ret = sdhc_emul_cmd_send_csd(card, cmd);
+		ret = sdhc_emul_cmd_send_csd(card, cmd, data);
 		break;
 	case SD_STOP_TRANSMISSION:
 		card->state = SDHC_STATE_TRANSFER;
@@ -694,9 +751,124 @@ int sdhc_emul_core_request(struct sdhc_emul_card *card, struct sdhc_command *cmd
 		cmd->response[0] = (card->state << SD_R1_CURRENT_STATE_OFFSET) |
 				 SD_R1_APP_CMD;
 		break;
+	case SD_SPI_CRC_ON_OFF:
+		/* Can be ignored in emulation, this just instructs the SPI card to send a CRC*/
+		if (!card->is_spi) {
+			ret = -ENOTSUP;
+		}
+		break;
+	case SD_SPI_READ_OCR:
+		ret = sdhc_emul_cmd_spi_read_ocr(card, cmd);
+		break;
 	default:
 		LOG_DBG("Unhandled CMD%d", cmd->opcode);
 		ret = -ENOTSUP;
+	}
+
+	return ret;
+}
+
+/*
+ * Commands an SD memory card accepts in SPI mode (Tables 7-3 and 7-4). In
+ * idle state only CMD0, CMD8, ACMD41, CMD58 and CMD59 are valid (section
+ * 7.2.7), plus CMD55 to issue ACMD41.
+ */
+static bool sdhc_emul_spi_cmd_valid(const struct sdhc_emul_card *card, uint32_t opcode,
+				    bool is_acmd)
+{
+	bool idle = (card->state == SDHC_STATE_IDLE);
+
+	if (is_acmd) {
+		if (opcode == SD_APP_SEND_OP_COND) {
+			return true;
+		}
+		return !idle && (opcode != SD_APP_SET_BUS_WIDTH);
+	}
+
+	switch (opcode) {
+	case SD_GO_IDLE_STATE:
+	case SD_SEND_IF_COND:
+	case SD_APP_CMD:
+	case SD_SPI_READ_OCR:
+	case SD_SPI_CRC_ON_OFF:
+		return true;
+	case SD_SWITCH:
+	case SD_SEND_CSD:
+	case SD_SEND_CID:
+	case SD_STOP_TRANSMISSION:
+	case SD_SEND_STATUS:
+	case SD_SET_BLOCK_SIZE:
+	case SD_READ_SINGLE_BLOCK:
+	case SD_READ_MULTIPLE_BLOCK:
+	case SD_WRITE_SINGLE_BLOCK:
+	case SD_WRITE_MULTIPLE_BLOCK:
+	case SD_ERASE_BLOCK_START:
+	case SD_ERASE_BLOCK_END:
+	case SD_ERASE_BLOCK_OPERATION:
+		return !idle;
+	default:
+		/* Includes CMD2, CMD3, CMD7 and CMD23, which SPI mode lacks */
+		return false;
+	}
+}
+
+/* SPI mode R1 token (section 7.3.2.1) reporting the result of a command. */
+static uint32_t sdhc_emul_spi_r1(const struct sdhc_emul_card *card, int ret)
+{
+	uint32_t r1 = 0U;
+
+	if (card->state == SDHC_STATE_IDLE) {
+		r1 |= SD_SPI_R1IDLE_STATE;
+	}
+	if (ret == -ENOTSUP) {
+		r1 |= SD_SPI_R1ILLEGAL_CMD_ERR;
+	} else if (ret == -EINVAL) {
+		r1 |= SD_SPI_R1PARAMETER_ERR;
+	} else {
+		/* No R1 error flag for this result */
+	}
+
+	return r1;
+}
+
+int sdhc_emul_core_request(struct sdhc_emul_card *card, struct sdhc_command *cmd,
+			   struct sdhc_data *data)
+{
+	bool is_acmd;
+	int ret;
+
+	if (!card->card_present) {
+		return -ENODEV;
+	}
+
+	is_acmd = card->next_is_acmd;
+	card->next_is_acmd = false;
+
+	if (card->inject_cmd == cmd->opcode) {
+		LOG_WRN("fault inject: error on CMD%d", cmd->opcode);
+		if (card->is_spi) {
+			cmd->response[0] = SD_SPI_R1ILLEGAL_CMD_ERR;
+		}
+		return -EIO;
+	}
+
+	memset(cmd->response, 0, sizeof(cmd->response));
+
+	if (card->is_spi && !sdhc_emul_spi_cmd_valid(card, cmd->opcode, is_acmd)) {
+		LOG_DBG("%sCMD%d illegal in SPI mode", is_acmd ? "A" : "", cmd->opcode);
+		ret = -ENOTSUP;
+	} else if (is_acmd) {
+		ret = sdhc_emul_cmd_app(card, cmd, data);
+	} else {
+		ret = sdhc_emul_cmd_std(card, cmd, data);
+	}
+
+	if (card->is_spi) {
+		/*
+		 * Every SPI response starts with R1, which replaces the SD mode
+		 * status. R3 and R7 payloads are returned in response[1].
+		 */
+		cmd->response[0] = sdhc_emul_spi_r1(card, ret);
 	}
 
 	return ret;
