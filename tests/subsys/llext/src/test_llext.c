@@ -777,6 +777,24 @@ ZTEST(llext, test_failed_load_does_not_leak_memory)
 	llext_unload(&ext);
 }
 
+ZTEST(llext, test_truncated_section_headers)
+{
+	const elf_ehdr_t *hdr = (const elf_ehdr_t *)hello_world_ext;
+	size_t shdr_end = hdr->e_shoff + (size_t)hdr->e_shnum * hdr->e_shentsize;
+	struct llext_load_param ldr_parm = LLEXT_LOAD_PARAM_DEFAULT;
+	struct llext *ext = NULL;
+	int res;
+
+	zassert_true(shdr_end <= sizeof(hello_world_ext), "section headers outside the file");
+
+	/* Cut the last byte of the section header table */
+	struct llext_buf_loader buf_loader = LLEXT_BUF_LOADER(hello_world_ext, shdr_end - 1U);
+
+	res = llext_load(&buf_loader.loader, "truncated_shdr", &ext, &ldr_parm);
+	zassert_true(res < 0, "truncated section headers should fail, got %d", res);
+	zassert_is_null(ext, "ext should be NULL after a failed load");
+}
+
 #if defined(CONFIG_LLEXT_STORAGE_WRITABLE)
 static LLEXT_CONST uint8_t find_section_ext[] LLEXT_SECT ELF_ALIGN = {
 	#include "find_section.inc"

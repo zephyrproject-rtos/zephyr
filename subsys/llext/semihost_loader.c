@@ -39,6 +39,11 @@ int llext_semihost_read(struct llext_loader *ldr, void *buf, size_t len)
 
 	sh_l->total_bytes += ret;
 
+	if ((size_t)ret != len) {
+		LOG_ERR("Short read from file: %s: %ld of %zu bytes", sh_l->filename, ret, len);
+		return -EIO;
+	}
+
 	return 0;
 }
 

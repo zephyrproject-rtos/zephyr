@@ -218,6 +218,11 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 
 	ext->sect_cnt = ldr->hdr.e_shnum;
 
+	if (ext->sect_cnt == 0U) {
+		LOG_ERR("No section headers");
+		return -ENOEXEC;
+	}
+
 	size_t sect_map_sz = ext->sect_cnt * sizeof(ldr->sect_map[0]);
 
 	ldr->sect_map = llext_alloc_metadata(sect_map_sz);
@@ -232,12 +237,21 @@ static int llext_load_elf_data(struct llext_loader *ldr, struct llext *ext)
 		ldr->sect_map[i].detached = false;
 	}
 
-	ext->sect_hdrs = (elf_shdr_t *)llext_peek(ldr, ldr->hdr.e_shoff);
+	size_t sect_hdrs_sz = ext->sect_cnt * sizeof(ext->sect_hdrs[0]);
+
+	if (ldr->hdr.e_shoff > SIZE_MAX - sect_hdrs_sz) {
+		LOG_ERR("Invalid section header offset %#zx", (size_t)ldr->hdr.e_shoff);
+		return -ENOEXEC;
+	}
+
+	/* Use the table in place only if all of it is inside the loader buffer */
+	ext->sect_hdrs = NULL;
+	if (llext_peek(ldr, ldr->hdr.e_shoff + sect_hdrs_sz - 1U) != NULL) {
+		ext->sect_hdrs = (elf_shdr_t *)llext_peek(ldr, ldr->hdr.e_shoff);
+	}
 	if (ext->sect_hdrs) {
 		ext->sect_hdrs_on_heap = false;
 	} else {
-		size_t sect_hdrs_sz = ext->sect_cnt * sizeof(ext->sect_hdrs[0]);
-
 		ext->sect_hdrs_on_heap = true;
 		ext->sect_hdrs = llext_alloc_metadata(sect_hdrs_sz);
 		if (!ext->sect_hdrs) {
