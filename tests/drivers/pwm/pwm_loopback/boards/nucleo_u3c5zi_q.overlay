@@ -1,0 +1,36 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Synsquare S.r.l.
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Test requires a jumper between LPTIM1 CH1 at PC1 (A4) and TIM3 CH1 at PC6 (D5).
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/ {
+	pwm_loopback_0 {
+		compatible = "test-pwm-loopback";
+		pwms = <&lptim1_pwm 1 0 PWM_POLARITY_NORMAL>,
+		       <&pwm3 1 0 PWM_POLARITY_NORMAL>;
+	};
+};
+
+&lptim1 {
+	lptim1_pwm: pwm {
+		pinctrl-0 = <&lptim1_ch1_pc1>;
+		pinctrl-names = "default";
+		status = "okay";
+	};
+};
+
+&timers3 {
+	st,prescaler = <0>;
+	status = "okay";
+
+	pwm3: pwm {
+		pinctrl-0 = <&tim3_ch1_pc6>;
+		pinctrl-names = "default";
+		status = "okay";
+	};
+};

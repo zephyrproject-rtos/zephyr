@@ -1,0 +1,53 @@
+/*
+ * SPDX-FileCopyrightText: Copyright (c) 2026 Synsquare S.r.l.
+ * SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Test requires jumpers between:
+ *  - LPTIM2 CH1 at PA8 (D7) <-> GPIO input at PE9 (D3)
+ *  - LPTIM2 CH2 at PC7 (D9) <-> GPIO input at PE10 (D4)
+ *  - LPTIM4 OUT at PF13 (ST morpho header) <-> GPIO input at PE11 (D8)
+ *
+ * The two channels of LPTIM2 share the period of the timer. The channel GPIOs hold 0 % and
+ * 100 % exactly. Without them, a channel at a constant level next to a waveform on the other
+ * channel is off for one timer cycle per period.
+ */
+
+#include <zephyr/dt-bindings/gpio/gpio.h>
+
+/ {
+	zephyr,user {
+		pwms = <&lptim2_pwm 1 PWM_MSEC(10) PWM_POLARITY_NORMAL>,
+		       <&lptim2_pwm 2 PWM_MSEC(10) PWM_POLARITY_NORMAL>,
+		       <&lptim4_pwm 1 PWM_MSEC(5) PWM_POLARITY_NORMAL>;
+		gpios = <&gpioe 9 GPIO_ACTIVE_HIGH>,
+			<&gpioe 10 GPIO_ACTIVE_HIGH>,
+			<&gpioe 11 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&lptim2 {
+	clocks = <&rcc STM32_CLOCK(APB1_2, 5)>,
+		 <&rcc STM32_SRC_LSE LPTIM2_SEL(3)>;
+	status = "okay";
+
+	lptim2_pwm: pwm {
+		pinctrl-0 = <&lptim2_ch1_pa8 &lptim2_ch2_pc7>;
+		pinctrl-names = "default";
+		channel-gpios = <&gpioa 8 GPIO_ACTIVE_HIGH>, <&gpioc 7 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
+
+&lptim4 {
+	clocks = <&rcc STM32_CLOCK(APB3, 13)>,
+		 <&rcc STM32_SRC_LSE LPTIM34_SEL(3)>;
+	status = "okay";
+
+	lptim4_pwm: pwm {
+		pinctrl-0 = <&lptim4_out_pf13>;
+		pinctrl-names = "default";
+		channel-gpios = <&gpiof 13 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+};
