@@ -188,17 +188,34 @@ static int fatfs_rename(struct fs_mount_t *mountp, const char *from,
 
 #if !defined(CONFIG_FS_FATFS_READ_ONLY)
 	FILINFO fno;
+#if defined(CONFIG_FS_FATFS_REENTRANT)
+	int vol = ((FATFS *)mountp->fs_data)->ldrv;
+
+	/* Hold the volume lock across the calls below so that no other thread
+	 * can change 'to' between them. FatFs takes the same lock in each call;
+	 * k_mutex is recursive, so it nests.
+	 */
+	if (ff_mutex_take(vol) == 0) {
+		return translate_error(FR_TIMEOUT);
+	}
+#endif
 
 	/* Check if 'to' path exists; remove it if it does */
 	res = f_stat(translate_path(to), &fno);
 	if (res == FR_OK) {
 		res = f_unlink(translate_path(to));
-		if (res != FR_OK) {
-			return translate_error(res);
-		}
+	} else {
+		res = FR_OK;
 	}
 
-	res = f_rename(translate_path(from), translate_path(to));
+	if (res == FR_OK) {
+		res = f_rename(translate_path(from), translate_path(to));
+	}
+
+#if defined(CONFIG_FS_FATFS_REENTRANT)
+	ff_mutex_give(vol);
+#endif
+
 	res = translate_error(res);
 #endif
 
