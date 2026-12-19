@@ -1050,7 +1050,9 @@ static int wifi_iface_status(uint64_t mgmt_request, struct net_if *iface,
 		return -EINVAL;
 	}
 
-	status->pmksa_cache_usage = WIFI_PMKSA_CACHE_USAGE_UNKNOWN;
+	memset(status, 0, sizeof(*status));
+	/* Non-zero default/unknown values */
+	status->bandwidth = WIFI_FREQ_BANDWIDTH_UNKNOWN;
 
 	return wifi_mgmt_api->iface_status(dev, iface, status);
 }

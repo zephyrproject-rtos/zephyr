@@ -1081,8 +1081,6 @@ static int esp_mgmt_iface_status(const struct device *dev,
 {
 	struct esp_data *data = dev->data;
 
-	memset(status, 0x0, sizeof(*status));
-
 	status->state = WIFI_STATE_UNKNOWN;
 	status->band = WIFI_FREQ_BAND_UNKNOWN;
 	status->iface_mode = WIFI_MODE_UNKNOWN;

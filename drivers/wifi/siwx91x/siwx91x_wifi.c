@@ -56,8 +56,6 @@ int siwx91x_status(const struct device *dev,
 
 	__ASSERT(status, "status cannot be NULL");
 
-	memset(status, 0, sizeof(*status));
-
 	/* Derived from the channel below, once the channel is known. */
 	status->band = WIFI_FREQ_BAND_UNKNOWN;
 
