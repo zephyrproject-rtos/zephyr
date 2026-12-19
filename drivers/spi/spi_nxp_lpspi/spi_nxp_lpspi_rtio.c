@@ -50,6 +50,9 @@ struct spi_dma_stream {
 
 struct lpspi_driver_data {
 	struct spi_rtio *rtio_ctx;
+#ifdef CONFIG_PM_DEVICE
+	const struct spi_config *sync_config;
+#endif
 	struct {
 		struct rtio_sqe *sqe;
 		size_t words_clocked;
@@ -486,6 +489,18 @@ err_reset:
 	return ret;
 }
 
+static void lpspi_rtio_stop_dma(const struct device *dev)
+{
+	struct lpspi_driver_data *data = DEV_DATA(dev)->driver_data;
+
+	if (IS_ENABLED(CONFIG_PM_DEVICE)) {
+		lpspi_pm_stop_dma(dev, data->dma_tx.dma_dev, data->dma_tx.channel,
+				 data->dma_rx.dma_dev, data->dma_rx.channel);
+		data->dma_tx.blk_idx = 0;
+		data->dma_rx.blk_idx = 0;
+	}
+}
+
 static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t channel, int status)
 {
 	/* arg directly holds the spi device */
@@ -496,10 +511,17 @@ static void lpspi_dma_callback(const struct device *dev, void *arg, uint32_t cha
 	bool tx_complete = dev == lpspi_data->dma_tx.dma_dev &&
 			   channel == lpspi_data->dma_tx.channel;
 
+	if (!lpspi_pm_active(spi_dev)) {
+		return;
+	}
+
 	if (status < 0) {
 		LOG_ERR("DMA callback error with channel %d.", channel);
+		lpspi_rtio_stop_dma(spi_dev);
 		lpspi_rtio_iodev_complete(spi_dev, -EIO);
-		spi_context_cs_control(&data->ctx, false);
+		if (!IS_ENABLED(CONFIG_PM_DEVICE)) {
+			spi_context_cs_control(&data->ctx, false);
+		}
 		return;
 	}
 
@@ -549,8 +571,20 @@ static void lpspi_isr(const struct device *dev)
 	const struct lpspi_config *config = dev->config;
 	struct lpspi_data *data = dev->data;
 	struct lpspi_driver_data *lpspi_data = (struct lpspi_driver_data *)data->driver_data;
-	uint32_t status_flags = base->SR;
-	uint32_t irq_enable = base->IER;
+	uint32_t status_flags;
+	uint32_t irq_enable;
+
+	if (!lpspi_pm_active(dev)) {
+		return;
+	}
+	if (lpspi_pm_finish_pending(dev)) {
+		if (lpspi_pm_finish_ready(base)) {
+			lpspi_rtio_iodev_complete(dev, 0);
+		}
+		return;
+	}
+	status_flags = base->SR;
+	irq_enable = base->IER;
 
 	irq_enable &= ~(LPSPI_IER_RDIE_MASK | LPSPI_IER_TDIE_MASK);
 
@@ -606,7 +640,24 @@ static void lpspi_isr(const struct device *dev)
 	}
 }
 
-static void lpspi_rtio_iodev_start(const struct device *dev)
+static void lpspi_rtio_finish_transfer(const struct device *dev, int status)
+{
+	const struct lpspi_config *config = dev->config;
+	struct lpspi_data *data = dev->data;
+	struct spi_context *ctx = &data->ctx;
+
+	if (status != 0) {
+		lpspi_pm_abort(dev);
+	}
+	NVIC_ClearPendingIRQ(config->irqn);
+
+	if (ctx->config != NULL && (status == 0 || !IS_ENABLED(CONFIG_PM_DEVICE))) {
+		spi_context_cs_control(ctx, false);
+	}
+	lpspi_pm_finish(dev);
+}
+
+static int lpspi_rtio_start_transfer(const struct device *dev)
 {
 	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 	const struct lpspi_config *config = dev->config;
@@ -614,9 +665,22 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 	struct lpspi_driver_data *lpspi_data = (struct lpspi_driver_data *)data->driver_data;
 	struct spi_rtio *rtio_ctx = lpspi_data->rtio_ctx;
 	struct rtio_sqe *sqe = &rtio_ctx->txn_head->sqe;
-	struct spi_dt_spec *spi_dt_spec = sqe->iodev->data;
-	struct spi_config *spi_cfg = &spi_dt_spec->config;
-	int ret = 0;
+	const struct spi_dt_spec *spec = sqe->iodev->data;
+	const struct spi_config *spi_cfg = &spec->config;
+	const struct spi_config *owner = spi_cfg;
+	bool cs_asserted = false;
+	int ret = lpspi_pm_start(dev);
+
+	if (ret != 0) {
+		return ret;
+	}
+
+#ifdef CONFIG_PM_DEVICE
+	/* The blocking RTIO adapter works with a copy of the caller's config. */
+	if (sqe->iodev == &rtio_ctx->iodev) {
+		owner = lpspi_data->sync_config;
+	}
+#endif
 
 	lpspi_data->word_size_bytes =
 		DIV_ROUND_UP(SPI_WORD_SIZE_GET(spi_cfg->operation), BITS_PER_BYTE);
@@ -633,6 +697,7 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 	}
 
 	if (spi_cfg->operation & SPI_HOLD_ON_CS && !spi_cs_is_gpio(spi_cfg)) {
+		LOG_ERR("Native chip select hold is not supported with RTIO");
 		ret = -ENOTSUP;
 		goto lpspi_rtio_iodev_start_on_error;
 	}
@@ -648,6 +713,7 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 	set_sqe_words_to_clock(sqe, lpspi_data);
 
 	if (lpspi_data->total.words_to_clock == 0) {
+		LOG_ERR("No data in RTIO SPI transaction");
 		ret = -EINVAL;
 		goto lpspi_rtio_iodev_start_on_error;
 	}
@@ -666,10 +732,17 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 		(lpspi_read_tcr(base) & ~(LPSPI_TCR_PCS_MASK | LPSPI_TCR_RXMSK_MASK)) |
 		LPSPI_TCR_PCS(spi_cfg->peripheral) | LPSPI_TCR_CONT_MASK;
 	base->TCR = lpspi_data->tcr_cmd;
-	spi_context_cs_control(&data->ctx, true);
+	ret = lpspi_assert_cs(dev, owner);
+	if (ret != 0) {
+		goto lpspi_rtio_iodev_start_on_error;
+	}
+	cs_asserted = true;
 
 	/* tcr is written to tx fifo */
-	lpspi_wait_tx_fifo_empty(dev);
+	ret = lpspi_wait_tx_fifo_empty(dev);
+	if (IS_ENABLED(CONFIG_PM_DEVICE) && ret != 0) {
+		goto lpspi_rtio_iodev_start_on_error;
+	}
 
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA
 #ifdef CONFIG_SPI_NXP_LPSPI_RTIO_DMA_THRESHOLD
@@ -691,11 +764,13 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 		ret = lpspi_dma_start(dev);
 		if (ret <= 0) {
 			LOG_ERR("DMA start failed: ret=%d.", ret);
+			lpspi_rtio_stop_dma(dev);
+			ret = ret == 0 ? -EIO : ret;
 			goto lpspi_rtio_iodev_start_on_error;
 		}
 		/* Enable DMA Requests */
 		base->DER |= LPSPI_DER_TDDE_MASK | LPSPI_DER_RDDE_MASK;
-		return;
+		return 0;
 	}
 #endif
 
@@ -732,27 +807,49 @@ static void lpspi_rtio_iodev_start(const struct device *dev)
 	} else {
 		base->IER = LPSPI_IER_TDIE_MASK | LPSPI_IER_TCIE_MASK;
 	}
-	return;
+	return 0;
 
 lpspi_rtio_iodev_start_on_error:
-	lpspi_rtio_iodev_complete(dev, ret);
+	if (cs_asserted || !IS_ENABLED(CONFIG_PM_DEVICE)) {
+		lpspi_rtio_finish_transfer(dev, ret);
+	} else {
+		lpspi_pm_finish(dev);
+	}
+	return ret;
+}
+
+static bool lpspi_rtio_complete(const struct device *dev, struct spi_rtio *ctx, int status)
+{
+	/* Publishing the result can submit a chained SQE from this ISR. */
+	bool next = spi_rtio_complete(ctx, status);
+
+	lpspi_runtime_put(dev);
+	return next;
+}
+
+static void lpspi_rtio_iodev_start(const struct device *dev)
+{
+	struct lpspi_driver_data *data = DEV_DATA(dev)->driver_data;
+	struct spi_rtio *rtio_ctx = data->rtio_ctx;
+	int ret;
+
+	do {
+		ret = lpspi_rtio_start_transfer(dev);
+	} while (ret != 0 && lpspi_rtio_complete(dev, rtio_ctx, ret));
 }
 
 static void lpspi_rtio_iodev_complete(const struct device *dev, int status)
 {
-	const struct lpspi_config *config = dev->config;
-	struct lpspi_data *data = dev->data;
-	struct lpspi_driver_data *lpspi_data = (struct lpspi_driver_data *)data->driver_data;
-	struct spi_rtio *rtio_ctx = lpspi_data->rtio_ctx;
-	struct spi_context *ctx = &data->ctx;
+	struct lpspi_driver_data *data = DEV_DATA(dev)->driver_data;
+	struct spi_rtio *rtio_ctx = data->rtio_ctx;
+	LPSPI_Type *base = (LPSPI_Type *)DEVICE_MMIO_NAMED_GET(dev, reg_base);
 
-	NVIC_ClearPendingIRQ(config->irqn);
-
-	if (!(ctx->config->operation & SPI_HOLD_ON_CS)) {
-		spi_context_cs_control(&data->ctx, false);
+	if (status == 0 && lpspi_pm_defer_finish(dev, base)) {
+		return;
 	}
 
-	if (spi_rtio_complete(rtio_ctx, status)) {
+	lpspi_rtio_finish_transfer(dev, status);
+	if (lpspi_rtio_complete(dev, rtio_ctx, status)) {
 		lpspi_rtio_iodev_start(dev);
 	}
 }
@@ -764,7 +861,12 @@ static void lpspi_rtio_submit(const struct device *dev, struct rtio_iodev_sqe *i
 	struct lpspi_data *data = (struct lpspi_data *)dev->data;
 	struct lpspi_driver_data *drv_data = (struct lpspi_driver_data *)data->driver_data;
 	struct spi_rtio *rtio_ctx = drv_data->rtio_ctx;
+	int ret = lpspi_runtime_get(dev);
 
+	if (ret != 0) {
+		rtio_iodev_sqe_err(iodev_sqe, ret);
+		return;
+	}
 	if (spi_rtio_submit(rtio_ctx, iodev_sqe)) {
 		lpspi_rtio_iodev_start(dev);
 	}
@@ -781,6 +883,9 @@ static int transceive_rtio(const struct device *dev, const struct spi_config *sp
 	int ret;
 
 	spi_context_lock(&data->ctx, false, NULL, NULL, spi_cfg);
+#ifdef CONFIG_PM_DEVICE
+	drv_data->sync_config = spi_cfg;
+#endif
 	ret = spi_rtio_transceive(rtio_ctx, spi_cfg, tx_bufs, rx_bufs);
 	spi_context_release(&data->ctx, ret);
 
@@ -880,7 +985,8 @@ static DEVICE_API(spi, lpspi_driver_api) = {
 		SPI_NXP_LPSPI_COMMON_DATA_INIT(n).driver_data = &lpspi_##n##_driver_data,          \
 	};                                                                                         \
                                                                                                    \
-	SPI_DEVICE_DT_INST_DEFINE(n, lpspi_rtio_init, NULL, &lpspi_data_##n, &lpspi_config_##n,    \
-				  POST_KERNEL, CONFIG_SPI_INIT_PRIORITY, &lpspi_driver_api);
+	SPI_DEVICE_DT_INST_DEFINE(n, lpspi_rtio_init, PM_DEVICE_DT_INST_GET(n),                    \
+				  &lpspi_data_##n, &lpspi_config_##n, POST_KERNEL,               \
+				  CONFIG_SPI_INIT_PRIORITY, &lpspi_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(LPSPI_RTIO_INIT)

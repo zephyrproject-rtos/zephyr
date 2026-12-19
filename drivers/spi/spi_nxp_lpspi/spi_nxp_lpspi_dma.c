@@ -656,7 +656,6 @@ static void lpspi_isr(const struct device *dev)
 
 #define LPSPI_DMA_INIT(n)                                                                          \
 	SPI_NXP_LPSPI_COMMON_INIT(n)                                                               \
-	PM_DEVICE_DT_INST_DEFINE(n, lpspi_pm_action);                                              \
 	SPI_LPSPI_CONFIG_INIT(n, false)                                                       \
                                                                                                    \
 	static struct spi_nxp_dma_data lpspi_dma_data##n = {SPI_DMA_CHANNELS(n)};                  \
