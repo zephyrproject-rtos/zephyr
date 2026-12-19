@@ -1,0 +1,92 @@
+/*
+ * Copyright (c) 2026 Analog Devices, Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * AD4630-20 FMC card on Zedboard. Describes the AXI peripherals
+ * synthesized in the PL alongside the AD4630 reference HDL design.
+ */
+
+#include <zephyr/dt-bindings/interrupt-controller/arm-gic.h>
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
+#include <zephyr/dt-bindings/adc/adc.h>
+
+/ {
+	soc {
+		spi_ad463x: spi@44a00000 {
+			compatible = "adi,axi-spi-engine";
+			reg = <0x44a00000 0x10000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			adi,ref-clock-hz = <160000000>;
+			adi,data-width = <8>;
+			adi,num-cs = <1>;
+			status = "okay";
+
+			ad463x: adc@0 {
+				compatible = "adi,ad463x";
+				reg = <0>;
+				spi-max-frequency = <5000000>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				#io-channel-cells = <1>;
+				dmas = <&axi_ad463x_dma 0>;
+				dma-names = "rx";
+				clocks = <&spi_clkgen>;
+				pwms = <&cnv_generator 0 500 PWM_POLARITY_NORMAL>,
+				       <&cnv_generator 1 500 PWM_POLARITY_NORMAL>;
+				pwm-names = "trigger", "cnv";
+				reset-gpios = <&psgpio_bank3 0 GPIO_ACTIVE_LOW>;
+				adi,part = "ad4630-20";
+				adi,lane-mode = "two";
+				adi,output-mode = "diff-8-cm";
+				status = "okay";
+
+				channel@0 {
+					reg = <0>;
+					zephyr,gain = "ADC_GAIN_1";
+					zephyr,reference = "ADC_REF_EXTERNAL0";
+					zephyr,vref-mv = <5000>;
+					zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+					zephyr,resolution = <20>;
+					zephyr,differential;
+				};
+
+				channel@1 {
+					reg = <1>;
+					zephyr,gain = "ADC_GAIN_1";
+					zephyr,reference = "ADC_REF_EXTERNAL0";
+					zephyr,vref-mv = <5000>;
+					zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+					zephyr,resolution = <20>;
+					zephyr,differential;
+				};
+			};
+		};
+
+		axi_ad463x_dma: axi-dmac@44a30000 {
+			compatible = "adi,axi-dmac";
+			reg = <0x44a30000 0x1000>;
+			interrupts = <GIC_SPI 57 IRQ_TYPE_LEVEL
+				      IRQ_DEFAULT_PRIORITY>;
+			#dma-cells = <1>;
+			status = "okay";
+		};
+
+		spi_clkgen: axi-clkgen@44a70000 {
+			compatible = "adi,axi-clkgen";
+			reg = <0x44a70000 0x10000>;
+			clock-frequency = <100000000>;
+			#clock-cells = <0>;
+			status = "okay";
+		};
+
+		cnv_generator: axi-pwmgen@44b00000 {
+			compatible = "adi,axi-pwmgen";
+			reg = <0x44b00000 0x10000>;
+			#pwm-cells = <3>;
+			adi,ref-clock-hz = <100000000>;
+			status = "okay";
+		};
+	};
+};

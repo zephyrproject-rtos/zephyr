@@ -1,0 +1,21 @@
+# Copyright (c) 2026 Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+DT_COMPAT_ADI_AD463X := adi,ad463x
+
+config ADC_AD463X
+	bool "Analog Devices AD4630 / AD4631 / AD4632 ADC"
+	default y
+	depends on DT_HAS_ADI_AD463X_ENABLED
+	depends on DT_HAS_ADI_AXI_SPI_ENGINE_ENABLED
+	depends on CLOCK_CONTROL
+	select SPI
+	select SPI_ADI_AXI_SPI_ENGINE
+	select DMA
+	select PWM
+	select CACHE_MANAGEMENT if DCACHE
+	select GPIO if $(dt_compat_any_has_prop,$(DT_COMPAT_ADI_AD463X),reset-gpios)
+	help
+	  Driver for the AD4630, AD4631 and AD4632 dual-channel SAR ADCs,
+	  captured through the AXI SPI Engine offload, AXI DMAC, AXI CLKGEN
+	  and AXI PWMGEN cores.
