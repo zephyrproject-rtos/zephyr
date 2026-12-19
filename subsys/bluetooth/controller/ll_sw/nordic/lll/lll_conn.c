@@ -33,6 +33,7 @@
 #include "lll_df_types.h"
 #include "lll_df.h"
 #include "lll_conn.h"
+#include "lll_scan.h"
 
 #include "lll_internal.h"
 #include "lll_df_internal.h"
@@ -199,6 +200,26 @@ int lll_conn_central_is_abort_cb(void *next, void *curr,
 #endif /* CONFIG_BT_CENTRAL */
 
 #if defined(CONFIG_BT_PERIPHERAL)
+bool lll_conn_next_can_yield(void *next)
+{
+	if (next == NULL) {
+		return false;
+	}
+
+#if defined(CONFIG_BT_OBSERVER)
+	if (ull_scan_lll_is_valid_get(next) != NULL) {
+		return true;
+	}
+#if defined(CONFIG_BT_CTLR_ADV_EXT)
+	if (ull_scan_aux_lll_is_valid_get(next) != NULL) {
+		return true;
+	}
+#endif /* CONFIG_BT_CTLR_ADV_EXT */
+#endif /* CONFIG_BT_OBSERVER */
+
+	return ull_conn_lll_can_yield(next);
+}
+
 /* Number of times peripheral event being aborted by same event instance be skipped */
 /* NOTE: Coded PHY S8 coding of 251 byte PDU at 7.5 ms connection interval need up to 4 events
  *       to be skipped due to large connection event length.
@@ -213,6 +234,18 @@ int lll_conn_peripheral_is_abort_cb(void *next, void *curr,
 	if (next != curr) {
 		/* Do not be aborted by a different event if near supervision timeout */
 		if ((lll->forced == 1U) && (tx_cnt < 1U)) {
+			return 0;
+		}
+
+		/* While waiting inside the initial establishment transmit
+		 * window (bounded by connect_expire), let scans and healthy
+		 * connections yield so the peripheral can lock onto the
+		 * central's anchor point, while still yielding to forced, ISO,
+		 * establishing, or degraded links.
+		 */
+		if ((lll->establishing != 0U) &&
+		    (lll->periph.window_size_event_us != 0U) &&
+		    (tx_cnt < 1U) && lll_conn_next_can_yield(next)) {
 			return 0;
 		}
 

@@ -241,6 +241,7 @@ struct ll_conn {
 	uint16_t connect_expire;
 	uint16_t supervision_timeout;
 	uint16_t supervision_expire;
+	uint16_t supervision_half;
 	uint32_t connect_accept_to;
 
 #if defined(CONFIG_BT_CTLR_PHY)

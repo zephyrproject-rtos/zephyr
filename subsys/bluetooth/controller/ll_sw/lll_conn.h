@@ -138,6 +138,12 @@ struct lll_conn {
 #endif /* CONFIG_BT_PERIPHERAL */
 	};
 
+	/* Updated by ULL (setup / ull_conn_done), read by LLL */
+	uint8_t can_yield:1;
+#if defined(CONFIG_BT_PERIPHERAL)
+	uint8_t establishing:1;
+#endif /* CONFIG_BT_PERIPHERAL */
+
 #if defined(CONFIG_BT_CTLR_DATA_LENGTH)
 	struct {
 		struct data_pdu_length local;
@@ -221,6 +227,7 @@ int lll_conn_central_is_abort_cb(void *next, void *curr,
 				 lll_prepare_cb_t *resume_cb);
 int lll_conn_peripheral_is_abort_cb(void *next, void *curr,
 				    lll_prepare_cb_t *resume_cb);
+bool lll_conn_next_can_yield(void *next);
 void lll_conn_abort_cb(struct lll_prepare_param *prepare_param, void *param);
 void lll_conn_isr_rx(void *param);
 void lll_conn_isr_tx(void *param);
@@ -230,6 +237,8 @@ void lll_conn_pdu_tx_prep(struct lll_conn *lll, struct pdu_data **pdu_data_tx);
 uint8_t lll_conn_force_md_cnt_set(uint8_t force_md_cnt);
 
 extern struct lll_conn *ull_conn_lll_get(uint16_t handle);
+extern struct lll_conn *ull_conn_lll_is_valid_get(struct lll_conn *lll);
+extern bool ull_conn_lll_can_yield(struct lll_conn *lll);
 extern void ull_conn_lll_tx_demux_sched(struct lll_conn *lll);
 extern void ull_conn_lll_ack_enqueue(uint16_t handle, struct node_tx *tx);
 extern uint16_t ull_conn_lll_max_tx_octets_get(struct lll_conn *lll);

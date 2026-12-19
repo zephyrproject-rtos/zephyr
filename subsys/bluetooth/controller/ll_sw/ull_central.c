@@ -254,6 +254,10 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 	conn_lll->central.initiated = 0;
 	conn_lll->central.cancelled = 0;
 	conn_lll->central.forced = 0;
+	conn_lll->can_yield = 0U;
+#if defined(CONFIG_BT_PERIPHERAL)
+	conn_lll->establishing = 0U;
+#endif /* CONFIG_BT_PERIPHERAL */
 	/* FIXME: END: Move to ULL? */
 #if defined(CONFIG_BT_CTLR_CONN_META)
 	memset(&conn_lll->conn_meta, 0, sizeof(conn_lll->conn_meta));
@@ -271,6 +275,7 @@ uint8_t ll_create_connection(uint16_t scan_interval, uint16_t scan_window,
 	conn->event_counter = 0U;
 	conn->connect_expire = CONN_ESTAB_COUNTDOWN;
 	conn->supervision_expire = 0U;
+	conn->supervision_half = 0U;
 	conn_interval_us = (uint32_t)interval * CONN_INT_UNIT_US;
 	conn->supervision_timeout = timeout;
 
