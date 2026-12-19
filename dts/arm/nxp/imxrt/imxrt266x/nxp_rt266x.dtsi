@@ -878,6 +878,7 @@
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_LPIT0,
 					   IMX_CCM_ROOT_MAIN_LPIT0_FCLK)>;
 		max-load-value = <0xffffffff>;
+		#power-domain-cells = <0>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 		status = "disabled";
@@ -885,24 +886,28 @@
 		lpit0_channel0: lpit_channel@0 {
 			compatible = "nxp,lpit-channel";
 			reg = <0>;
+			power-domains = <&lpit0>;
 			status = "disabled";
 		};
 
 		lpit0_channel1: lpit_channel@1 {
 			compatible = "nxp,lpit-channel";
 			reg = <1>;
+			power-domains = <&lpit0>;
 			status = "disabled";
 		};
 
 		lpit0_channel2: lpit_channel@2 {
 			compatible = "nxp,lpit-channel";
 			reg = <2>;
+			power-domains = <&lpit0>;
 			status = "disabled";
 		};
 
 		lpit0_channel3: lpit_channel@3 {
 			compatible = "nxp,lpit-channel";
 			reg = <3>;
+			power-domains = <&lpit0>;
 			status = "disabled";
 		};
 	};
@@ -1362,6 +1367,7 @@
 		clocks = <&ccm IMX_CCM_CLK(IMX_CCM_LPCG_MAIN_HSP_LPIT1,
 					   IMX_CCM_ROOT_MAIN_LPIT1_FCLK)>;
 		max-load-value = <0xffffffff>;
+		#power-domain-cells = <0>;
 		#address-cells = <1>;
 		#size-cells = <0>;
 		status = "disabled";
@@ -1369,24 +1375,28 @@
 		lpit1_channel0: lpit_channel@0 {
 			compatible = "nxp,lpit-channel";
 			reg = <0>;
+			power-domains = <&lpit1>;
 			status = "disabled";
 		};
 
 		lpit1_channel1: lpit_channel@1 {
 			compatible = "nxp,lpit-channel";
 			reg = <1>;
+			power-domains = <&lpit1>;
 			status = "disabled";
 		};
 
 		lpit1_channel2: lpit_channel@2 {
 			compatible = "nxp,lpit-channel";
 			reg = <2>;
+			power-domains = <&lpit1>;
 			status = "disabled";
 		};
 
 		lpit1_channel3: lpit_channel@3 {
 			compatible = "nxp,lpit-channel";
 			reg = <3>;
+			power-domains = <&lpit1>;
 			status = "disabled";
 		};
 	};

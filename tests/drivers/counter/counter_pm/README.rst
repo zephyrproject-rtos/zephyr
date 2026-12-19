@@ -1,0 +1,48 @@
+.. SPDX-FileCopyrightText: Copyright 2026 NXP
+.. SPDX-License-Identifier: Apache-2.0
+
+Counter device power management
+###############################
+
+The shared tests start the Counter, verify progress, and stop it before
+suspending its PM owner. After resuming, they verify progress again without
+reconfiguring the Counter. They do not assume that a running Counter rejects
+suspend, that the count is retained, or that alarms or a programmable top
+value are available.
+
+Adding a Counter
+****************
+
+Use a test overlay to enable the Counter and set these aliases:
+
+* ``counter-pm-counter`` is the device used with the Counter API. It must
+  support start, stop, and 32-bit reads. It must advance within the test's
+  two-second observation window.
+* ``counter-pm-owner`` is the device that owns suspend and resume. It may
+  be the same device as the Counter, as for CTIMER on FRDM-RW612, or a
+  different device, as for the LPIT module and its channels.
+
+Add the board to a matching scenario in ``tests.yaml``. ``drivers.counter.pm.device``
+uses explicit suspend and resume with system PM disabled. The consumer-managed
+Runtime PM variant instead takes and releases a reference on
+``counter-pm-counter``. The owner alias is not used for Runtime PM. Use this
+variant only when the consumer is expected to hold the reference. FRDM-RW612
+runs both shared variants with CTIMER and no LPIT-specific test code.
+Unsupported actions in a selected scenario fail the test.
+
+MCUX LPIT
+*********
+
+The LPIT variants use ``lpit-peer`` to select a second channel of the same
+module. They check busy suspend rejection, blocked starts while suspended,
+and restoration of both hardware periods and callbacks. The Runtime PM
+variant verifies that each channel rejects releasing its reference while
+running, and that a suspended channel cannot start or deliver callbacks
+while its peer keeps the module active.
+
+The FRDM-MCXW70 system scenarios check policy locks separately from forced
+Sleep and Deep Sleep. They verify that both channels work after wake without
+reconfiguration, including with Runtime PM enabled and the module either
+suspended or held by idle channels on entry to Deep Sleep.
+
+The tests use the board's normal serial console and require no external wiring.

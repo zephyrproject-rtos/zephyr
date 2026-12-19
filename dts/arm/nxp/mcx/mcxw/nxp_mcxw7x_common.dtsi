@@ -318,6 +318,7 @@
 	lpit0: timer@2f000 {
 		compatible = "nxp,lpit";
 		reg = <0x2f000 0x60>;
+		#power-domain-cells = <0>;
 		interrupts = <36 0>;
 		clocks = <&clk_ctrl MCXW_CLOCK(0xbc, MCXW_CLK_IP_MUX_FRO_192M_DIV,
 					       MCXW_CLK_DIV_NONE,
@@ -330,24 +331,28 @@
 		lpit1_channel0: lpit_channel@0 {
 			compatible = "nxp,lpit-channel";
 			reg = <0>;
+			power-domains = <&lpit0>;
 			status = "disabled";
 		};
 
 		lpit1_channel1: lpit_channel@1 {
 			compatible = "nxp,lpit-channel";
 			reg = <1>;
+			power-domains = <&lpit0>;
 			status = "disabled";
 		};
 
 		lpit1_channel2: lpit_channel@2 {
 			compatible = "nxp,lpit-channel";
 			reg = <2>;
+			power-domains = <&lpit0>;
 			status = "disabled";
 		};
 
 		lpit1_channel3: lpit_channel@3 {
 			compatible = "nxp,lpit-channel";
 			reg = <3>;
+			power-domains = <&lpit0>;
 			status = "disabled";
 		};
 	};
