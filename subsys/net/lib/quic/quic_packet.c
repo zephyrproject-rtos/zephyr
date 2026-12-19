@@ -441,6 +441,7 @@ static int handle_stream_frame(struct quic_endpoint *ep,
 		if (local_init || stream_seq_was_opened(opened, stream_id >> 2)) {
 			NET_DBG("[EP:%p/%d] STREAM frame for closed stream %" PRIu64 " ignored",
 				ep, quic_get_by_ep(ep), stream_id);
+
 			*consumed = pos + data_len;
 
 			return pos + data_len;
@@ -646,6 +647,8 @@ static int handle_reset_stream_frame(struct quic_endpoint *ep,
 			}
 		}
 
+		quic_recovery_stop_sending_done(ep, stream_id);
+
 		return pos;
 	}
 
@@ -719,6 +722,8 @@ static int handle_reset_stream_frame(struct quic_endpoint *ep,
 	k_poll_signal_raise(&stream->recv.signal, 0);
 	k_condvar_signal(&stream->cond.recv);
 	k_mutex_unlock(&stream->cond.data_available);
+
+	quic_recovery_stop_sending_done(ep, stream_id);
 
 	NET_DBG("[ST:%p/%d] RESET_STREAM: woke blocked readers on "
 		"stream %" PRIu64, stream, quic_get_by_stream(stream),
@@ -801,8 +806,10 @@ static int quic_send_stop_sending(struct quic_endpoint *ep,
 				  uint64_t error_code)
 {
 	uint8_t frame[32];
+	uint64_t sent_pn = UINT64_MAX;
 	int pos = 0;
 	int varint_len;
+	int ret;
 
 	frame[pos++] = QUIC_FRAME_TYPE_STOP_SENDING;
 
@@ -821,7 +828,18 @@ static int quic_send_stop_sending(struct quic_endpoint *ep,
 	NET_DBG("[EP:%p/%d] Sending STOP_SENDING: stream=%" PRIu64 " error=0x%" PRIx64,
 		ep, quic_get_by_ep(ep), stream_id, error_code);
 
-	return quic_send_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, frame, pos);
+	ret = quic_send_packet_with_pn(ep, QUIC_SECRET_LEVEL_APPLICATION, frame, pos, &sent_pn);
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* Loss recovery sends the frame again until the peer resets the
+	 * stream or acknowledges one copy (RFC 9000 ch. 13.3)
+	 */
+	quic_annotate_sent_stop_sending(ep, QUIC_SECRET_LEVEL_APPLICATION, sent_pn, stream_id,
+					error_code);
+
+	return 0;
 }
 
 /*

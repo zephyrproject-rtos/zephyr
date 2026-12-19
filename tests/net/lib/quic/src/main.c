@@ -464,11 +464,15 @@ static void before(void *arg)
 #define WAIT_DELAY_MS 100
 
 static void multi_server_cleanup(void);
+static void sending_test_ep_stop(struct quic_endpoint *ep);
 
 /* A reference that a test holds in place of a connection, dropped here if
  * the test stops before it lets the reference go
  */
 static struct quic_endpoint *held_listener;
+
+/* The endpoint that sending_test_ep_start() set up, until it is stopped */
+static struct quic_endpoint *sending_ep;
 
 static void after(void *arg)
 {
@@ -481,8 +485,16 @@ static void after(void *arg)
 		held_listener = NULL;
 	}
 
-	/* A test that failed half way did not get to stop its server */
+	/* A test that failed half way did not get to stop its server, its
+	 * sending endpoint or the packet drop.
+	 */
 	multi_server_cleanup();
+
+	if (sending_ep != NULL) {
+		sending_test_ep_stop(sending_ep);
+	}
+
+	(void)loopback_set_packet_drop_ratio(0.0f);
 
 	/* Wait a few iterations to allow any pending cleanup to complete */
 	while (loop-- > 0) {
@@ -9129,6 +9141,461 @@ ZTEST(net_socket_quic, test_587_lost_reset_stream_reaches_the_peer)
 	}
 
 	zexpect_true(server->rx_buf.fin_received, "The lost RESET_STREAM was not sent again");
+
+	multi_server_stop(1);
+}
+
+/* Give a test endpoint 1-RTT keys and a UDP socket, so that the packets it
+ * builds are sent and recorded for loss recovery. The loopback interface drops
+ * them. Undone by sending_test_ep_stop().
+ */
+static void sending_test_ep_start(struct quic_endpoint *ep, const char *local,
+				  const char *remote)
+{
+	static const uint8_t secret[32] = {
+		0x53, 0xc8, 0x1e, 0x97, 0x40, 0xab, 0x06, 0xf3,
+		0x7a, 0x2d, 0xe1, 0x5c, 0xb9, 0x34, 0x8f, 0x62,
+		0x0d, 0xd6, 0x49, 0xa2, 0x75, 0x1b, 0xec, 0x38,
+		0x90, 0x67, 0xfa, 0x2c, 0xc3, 0x5e, 0x11, 0x84,
+	};
+	struct net_sockaddr_storage addr;
+	bool ok;
+	int ret;
+
+	sending_ep = ep;
+
+	ok = quic_setup_ciphers_ex(&ep->crypto.application.tx, PSA_ALG_SHA_256,
+				   QUIC_CIPHER_AES_128_GCM, secret, sizeof(secret));
+	zassert_true(ok, "Failed to set up TX ciphers");
+	ep->crypto.application.initialized = true;
+
+	ok = net_ipaddr_parse(local, strlen(local), (struct net_sockaddr *)&addr);
+	zassert_true(ok, "Failed to parse address %s", local);
+	ok = net_ipaddr_parse(remote, strlen(remote), (struct net_sockaddr *)&ep->remote_addr);
+	zassert_true(ok, "Failed to parse address %s", remote);
+
+	ep->sock = zsock_socket(NET_AF_INET, NET_SOCK_DGRAM, NET_IPPROTO_UDP);
+	zassert_true(ep->sock >= 0, "Cannot create UDP socket (%d)", -errno);
+	ret = zsock_bind(ep->sock, (struct net_sockaddr *)&addr, sizeof(struct net_sockaddr_in));
+	zassert_ok(ret, "Cannot bind UDP socket (%d)", -errno);
+
+	ret = loopback_set_packet_drop_ratio(1.0f);
+	zassert_ok(ret, "Cannot drop packets (%d)", ret);
+}
+
+static void sending_test_ep_stop(struct quic_endpoint *ep)
+{
+	sending_ep = NULL;
+
+	k_work_cancel_delayable(&ep->recovery.pto_work);
+
+	(void)loopback_set_packet_drop_ratio(0.0f);
+
+	if (ep->sock >= 0) {
+		(void)zsock_close(ep->sock);
+		ep->sock = -1;
+	}
+
+	quic_crypto_context_destroy(&ep->crypto.application);
+}
+
+/* Record the next 1-RTT packet as sent, carrying a STOP_SENDING for a stream.
+ * Returns its packet number.
+ */
+static uint8_t sent_test_stop_sending(struct quic_endpoint *ep, uint64_t stream_id,
+				      uint64_t error_code)
+{
+	uint8_t pn = (uint8_t)ep->tx_pn.application++;
+
+	quic_recovery_on_packet_sent(ep, QUIC_SECRET_LEVEL_APPLICATION, pn, 100, true, false, 0);
+
+	for (int i = 0; i < CONFIG_QUIC_SENT_PKT_HISTORY_SIZE; i++) {
+		struct quic_sent_pkt_info *info = &ep->recovery.sent_pkts[2][i];
+
+		if (info->in_flight && info->pkt_num == pn) {
+			info->has_stop_sending = true;
+			info->stream_id = stream_id;
+			info->stop_sending_error_code = error_code;
+			return pn;
+		}
+	}
+
+	zassert_unreachable("Packet %u not recorded", pn);
+
+	return pn;
+}
+
+/* Record three more 1-RTT packets as sent and acknowledge the last one, so
+ * that the packets in flight before them are declared lost.
+ */
+static void lose_sent_test_packets(struct quic_endpoint *ep)
+{
+	uint8_t pn = 0U;
+
+	for (int i = 0; i < 3; i++) {
+		pn = (uint8_t)ep->tx_pn.application++;
+		sent_test_packet(ep, pn, 0U, 0U);
+	}
+
+	ack_test_packet(ep, pn);
+}
+
+/* Count the packets in flight that carry a STOP_SENDING for the stream. The
+ * record of the last one sent is copied out.
+ */
+static int stop_sending_in_flight(struct quic_endpoint *ep, uint64_t stream_id,
+				  struct quic_sent_pkt_info *last)
+{
+	int count = 0;
+
+	k_mutex_lock(&ep->recovery.lock, K_FOREVER);
+
+	for (int i = 0; i < CONFIG_QUIC_SENT_PKT_HISTORY_SIZE; i++) {
+		const struct quic_sent_pkt_info *info = &ep->recovery.sent_pkts[2][i];
+
+		if (!info->in_flight || !info->has_stop_sending || info->stream_id != stream_id) {
+			continue;
+		}
+
+		if (last != NULL && (count == 0 || info->pkt_num > last->pkt_num)) {
+			*last = *info;
+		}
+
+		count++;
+	}
+
+	k_mutex_unlock(&ep->recovery.lock);
+
+	return count;
+}
+
+/* Hand a frame of the peer that ends a stream to the frame parser: a
+ * RESET_STREAM with final size 0, or a STREAM frame with the FIN bit at
+ * offset 8 and no data, which leaves the 8 bytes before it missing.
+ */
+static int stream_end_for(struct quic_endpoint *ep, uint8_t type, uint8_t stream_id)
+{
+	const uint8_t reset[] = { QUIC_FRAME_TYPE_RESET_STREAM, stream_id, 0x01, 0x00 };
+	const uint8_t fin[] = { TEST_STREAM_FIN | 0x04 /* OFF */, stream_id, 0x08 };
+	const uint8_t *payload = (type == TEST_STREAM_FIN) ? fin : reset;
+	size_t len = (type == TEST_STREAM_FIN) ? sizeof(fin) : sizeof(reset);
+	bool ack_only = false;
+
+	return handle_crypto_level_packet(ep, QUIC_SECRET_LEVEL_APPLICATION, payload, len, len,
+					  &ack_only);
+}
+
+ZTEST(net_socket_quic, test_609_lost_stop_sending_is_sent_again)
+{
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	struct quic_sent_pkt_info info = { 0 };
+	struct quic_context *ctx;
+	uint64_t pn;
+	int count;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54443");
+
+	ep->is_server = true;
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+	sending_test_ep_start(ep, "127.0.0.1:54444", "127.0.0.1:54445");
+
+	/* RFC 9000 ch. 13.3: "a request to cancel stream transmission, as
+	 * encoded in a STOP_SENDING frame, is sent until the receiving part of
+	 * the stream enters either a "Data Recvd" or "Reset Recvd" state". No
+	 * stream is linked, as the application can close the stream after it
+	 * asked the peer to stop.
+	 */
+	pn = sent_test_stop_sending(ep, 4U, 0x121U);
+	lose_sent_test_packets(ep);
+
+	count = stop_sending_in_flight(ep, 4U, &info);
+	zexpect_equal(count, 1, "%d STOP_SENDING in flight after one was lost", count);
+	zexpect_true(info.pkt_num > pn, "Lost STOP_SENDING still in flight");
+	zexpect_equal(info.stop_sending_error_code, 0x121U,
+		      "Lost STOP_SENDING sent again with code 0x%" PRIx64,
+		      info.stop_sending_error_code);
+
+	/* The frame that was sent again is lost too */
+	pn = info.pkt_num;
+	lose_sent_test_packets(ep);
+
+	count = stop_sending_in_flight(ep, 4U, &info);
+	zexpect_equal(count, 1, "%d STOP_SENDING in flight after a second one was lost", count);
+	zexpect_true(info.pkt_num > pn, "Lost STOP_SENDING still in flight");
+	zexpect_equal(info.stop_sending_error_code, 0x121U,
+		      "Lost STOP_SENDING sent again with code 0x%" PRIx64,
+		      info.stop_sending_error_code);
+
+	/* A probe carries the frame once more (RFC 9002 ch. 6.2.4). Once one
+	 * of the two in flight is acknowledged, the peer has the request, and
+	 * the other one is not sent again when it is lost.
+	 */
+	pn = info.pkt_num;
+	ret = quic_pto_probe(ep);
+	zexpect_ok(ret, "PTO probe failed (%d)", ret);
+
+	count = stop_sending_in_flight(ep, 4U, &info);
+	zexpect_equal(count, 2, "%d STOP_SENDING in flight after a probe", count);
+	zexpect_true(info.pkt_num > pn, "The probe did not carry a STOP_SENDING");
+
+	ack_test_packet(ep, (uint8_t)info.pkt_num);
+	lose_sent_test_packets(ep);
+
+	count = stop_sending_in_flight(ep, 4U, NULL);
+	zexpect_equal(count, 0, "STOP_SENDING sent again after one was acknowledged");
+
+	sending_test_ep_stop(ep);
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
+ZTEST(net_socket_quic, test_610_stop_sending_ends_with_a_reset_stream)
+{
+	static struct quic_stream reset_stream;
+	static struct quic_stream fin_stream;
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	struct quic_sent_pkt_info info = { 0 };
+	struct quic_context *ctx;
+	int count;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54446");
+
+	/* As a server, with the first five bidirectional streams of the
+	 * client opened.
+	 */
+	ep->is_server = true;
+	ep->rx_sl.max_bidi = 5U;
+
+	for (uint64_t seq = 0U; seq < 5U; seq++) {
+		stream_seq_mark_opened(&ep->rx_sl.opened_bidi, seq);
+	}
+
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+	sending_test_ep_start(ep, "127.0.0.1:54447", "127.0.0.1:54448");
+
+	/* The application shut down the receiving part of streams 0 and 4,
+	 * and closed streams 8, 12 and 16 after that. The peer was asked to
+	 * stop sending on all of them.
+	 */
+	link_test_stream(&reset_stream, ctx, ep, 0);
+	reset_stream.read_closed = true;
+	atomic_set(&reset_stream.refcount, 1);
+
+	link_test_stream(&fin_stream, ctx, ep, 4);
+	fin_stream.read_closed = true;
+	atomic_set(&fin_stream.refcount, 1);
+
+	for (uint64_t stream_id = 0U; stream_id <= 16U; stream_id += 4U) {
+		(void)sent_test_stop_sending(ep, stream_id, 0x20U + stream_id);
+	}
+
+	/* The peer ends all but the last one: with a RESET_STREAM (Reset
+	 * Recvd, RFC 9000 ch. 3.2) on streams 0 and 8, with a FIN past data
+	 * that is still missing (Size Known) on streams 4 and 12.
+	 */
+	ret = stream_end_for(ep, QUIC_FRAME_TYPE_RESET_STREAM, 0);
+	zexpect_true(ret >= 0, "RESET_STREAM handling failed (%d)", ret);
+	zexpect_true(reset_stream.final_size_known, "RESET_STREAM not taken");
+	ret = stream_end_for(ep, QUIC_FRAME_TYPE_RESET_STREAM, 8);
+	zexpect_true(ret >= 0, "RESET_STREAM for a closed stream failed (%d)", ret);
+
+	ret = stream_end_for(ep, TEST_STREAM_FIN, 4);
+	zexpect_true(ret >= 0, "FIN handling failed (%d)", ret);
+	zexpect_true(fin_stream.final_size_known, "FIN not taken");
+	zexpect_equal(fin_stream.peer_final_size, 8U, "Final size %" PRIu64,
+		      fin_stream.peer_final_size);
+	ret = stream_end_for(ep, TEST_STREAM_FIN, 12);
+	zexpect_true(ret >= 0, "FIN for a closed stream failed (%d)", ret);
+	zexpect_equal(sys_slist_len(&ctx->streams), 2U, "A FIN opened a closed stream again");
+
+	/* All five frames are lost. The ones for the streams that were reset
+	 * are not sent again (RFC 9000 ch. 13.3). A FIN does not stop the
+	 * others: without them the peer would send the missing data again.
+	 */
+	lose_sent_test_packets(ep);
+
+	for (uint64_t stream_id = 0U; stream_id <= 16U; stream_id += 4U) {
+		count = stop_sending_in_flight(ep, stream_id, &info);
+
+		if (stream_id == 0U || stream_id == 8U) {
+			zexpect_equal(count, 0,
+				      "STOP_SENDING for reset stream %" PRIu64 " sent again",
+				      stream_id);
+			continue;
+		}
+
+		zexpect_equal(count, 1, "%d STOP_SENDING for stream %" PRIu64 " in flight",
+			      count, stream_id);
+		zexpect_equal(info.stop_sending_error_code, 0x20U + stream_id,
+			      "Lost STOP_SENDING sent again with code 0x%" PRIx64,
+			      info.stop_sending_error_code);
+	}
+
+	zexpect_equal(atomic_get(&reset_stream.refcount), 1, "Stream references changed");
+	zexpect_equal(atomic_get(&fin_stream.refcount), 1, "Stream references changed");
+
+	sending_test_ep_stop(ep);
+	unlink_test_stream(&reset_stream, ctx);
+	unlink_test_stream(&fin_stream, ctx);
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
+ZTEST(net_socket_quic, test_611_pto_probe_carries_stop_sending)
+{
+	/* Stream 4, error code 0x121 in a varint of two bytes */
+	static const uint8_t stop_sending[] = {
+		QUIC_FRAME_TYPE_STOP_SENDING, 0x04, 0x41, 0x21,
+	};
+	struct quic_endpoint *ep = reset_test_ep(&test_ep_a);
+	struct quic_context *ctx;
+	int sock;
+	int ret;
+
+	ctx = open_test_listener(&sock, "127.0.0.1:54449");
+
+	ep->is_server = true;
+	atomic_set(&ep->refcount, 2);
+	sys_slist_append(&ctx->endpoints, &ep->node);
+
+	/* The oldest frame in flight is a STOP_SENDING, and the probe carries
+	 * it again as it was sent (RFC 9002 ch. 6.2.4). The endpoint has no
+	 * keys, so the frame stays in the TX buffer as it was built.
+	 */
+	(void)sent_test_stop_sending(ep, 4U, 0x121U);
+
+	memset(ep->crypto.tx_buffer, 0xaa, sizeof(ep->crypto.tx_buffer));
+	(void)quic_pto_probe(ep);
+	zexpect_mem_equal(ep->crypto.tx_buffer, stop_sending, sizeof(stop_sending),
+			  "PTO probe built frame 0x%02x, expected the STOP_SENDING",
+			  ep->crypto.tx_buffer[0]);
+
+	/* The peer resets the stream, which the application has closed. The
+	 * probe is a PING then.
+	 */
+	ret = stream_end_for(ep, QUIC_FRAME_TYPE_RESET_STREAM, 4);
+	zexpect_true(ret >= 0, "RESET_STREAM for a closed stream failed (%d)", ret);
+
+	memset(ep->crypto.tx_buffer, 0xaa, sizeof(ep->crypto.tx_buffer));
+	(void)quic_pto_probe(ep);
+	zexpect_equal(ep->crypto.tx_buffer[0], QUIC_FRAME_TYPE_PING,
+		      "PTO probe after the stream was reset built frame 0x%02x, expected PING",
+		      ep->crypto.tx_buffer[0]);
+
+	/* Nothing is sent again on a connection that is closed */
+	(void)sent_test_stop_sending(ep, 8U, 0x121U);
+	quic_recovery_begin_shutdown(ep);
+
+	memset(ep->crypto.tx_buffer, 0xaa, sizeof(ep->crypto.tx_buffer));
+	ret = quic_pto_probe(ep);
+	zexpect_equal(ret, -ESHUTDOWN, "PTO probe on a closed connection returned %d", ret);
+	zexpect_equal(ep->crypto.tx_buffer[0], 0xaa,
+		      "PTO probe on a closed connection built frame 0x%02x",
+		      ep->crypto.tx_buffer[0]);
+
+	k_work_cancel_delayable(&ep->recovery.pto_work);
+	(void)sys_slist_find_and_remove(&ctx->endpoints, &ep->node);
+
+	ret = quic_connection_close(sock);
+	zassert_ok(ret, "Cannot close socket %d (%d)", sock, -errno);
+}
+
+/* How long the test below waits for the probes, while packets are dropped and
+ * again once they get through.
+ */
+#define STOP_SENDING_PROBE_WAIT_MS 5000
+
+ZTEST(net_socket_quic, test_612_lost_stop_sending_reaches_the_peer)
+{
+	uint64_t code = 0x33;
+	struct quic_endpoint *client_ep;
+	struct quic_stream *client;
+	struct quic_stream *server;
+	int count;
+	int ret;
+
+	/* Nothing arrives while the probes are lost: an idle timeout shorter
+	 * than the two waits can close the connection before the probe that
+	 * gets through.
+	 */
+	if (CONFIG_QUIC_MAX_IDLE_TIMEOUT != 0 &&
+	    CONFIG_QUIC_MAX_IDLE_TIMEOUT < 2 * STOP_SENDING_PROBE_WAIT_MS) {
+		ztest_test_skip();
+	}
+
+	multi_server_start();
+	multi_client_connect(0);
+
+	/* The server thread would read the stream the test stops */
+	multi_srv.done = true;
+	ret = k_thread_join(&multi_server_thread_data, K_MSEC(500));
+	multi_server_thread_started = false;
+	zassert_ok(ret, "Cannot join thread (%d)", ret);
+	zassert_ok(multi_srv.error, "Server thread reported error (%d)", multi_srv.error);
+
+	client_ep = quic_test_sock_endpoint(multi_client_sock[0]);
+	client = zvfs_get_fd_obj(multi_client_stream[0], NULL, 0);
+	zassert_not_null(client, "No client stream");
+	server = zvfs_get_fd_obj(multi_srv.stream[0], NULL, 0);
+	zassert_not_null(server, "No server stream");
+
+	ret = zsock_setsockopt(multi_client_stream[0], ZSOCK_SOL_QUIC,
+			       ZSOCK_QUIC_SO_STOP_SENDING_CODE, &code, sizeof(code));
+	zassert_ok(ret, "Cannot set the STOP_SENDING code (%d)", -errno);
+
+	/* The STOP_SENDING of the client is lost, and so is the first probe
+	 * that carries it again.
+	 */
+	ret = loopback_set_packet_drop_ratio(1.0f);
+	zassert_ok(ret, "Cannot drop packets (%d)", ret);
+
+	ret = zsock_shutdown(multi_client_stream[0], ZSOCK_SHUT_RD);
+	zassert_ok(ret, "Failed to shut the read half down (%d)", -errno);
+
+	for (int i = 0; i < STOP_SENDING_PROBE_WAIT_MS / 10 &&
+			client_ep->recovery.pto_count < 2U; i++) {
+		k_msleep(10);
+	}
+
+	zexpect_true(client_ep->recovery.pto_count >= 2U, "PTO fired %u times",
+		     client_ep->recovery.pto_count);
+	zexpect_false(server->tx_reset, "STOP_SENDING not dropped");
+
+	ret = loopback_set_packet_drop_ratio(0.0f);
+	zassert_ok(ret, "Cannot stop dropping packets (%d)", ret);
+
+	/* RFC 9000 ch. 13.3: the STOP_SENDING is sent until the receiving part
+	 * of the stream is in Data Recvd or Reset Recvd. The server answers
+	 * the one that arrives with a RESET_STREAM that carries its code
+	 * (ch. 3.5), and nothing is left to send again after that.
+	 */
+	for (int i = 0; i < STOP_SENDING_PROBE_WAIT_MS / 10; i++) {
+		count = stop_sending_in_flight(client_ep, client->id, NULL);
+		if (atomic_get(&client->peer_reset_received) != 0 && count == 0) {
+			break;
+		}
+
+		k_msleep(10);
+	}
+
+	zexpect_true(server->tx_reset, "The lost STOP_SENDING was not sent again");
+	zexpect_equal(server->tx_reset_error_code, code,
+		      "The server was asked to stop with code 0x%" PRIx64,
+		      server->tx_reset_error_code);
+	zexpect_true(atomic_get(&client->peer_reset_received) != 0,
+		     "No RESET_STREAM from the server");
+
+	zexpect_equal(count, 0, "%d STOP_SENDING in flight after the RESET_STREAM", count);
 
 	multi_server_stop(1);
 }
