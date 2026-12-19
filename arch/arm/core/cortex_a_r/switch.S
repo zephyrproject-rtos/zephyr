@@ -81,9 +81,10 @@ SECTION_FUNC(TEXT, z_arm_context_switch)
 #endif
 
 #ifdef CONFIG_INSTRUMENT_THREAD_SWITCHING
-	push {lr}
+	/* r0 is pushed as padding to keep the stack double-word aligned */
+	push {r0, lr}
 	bl z_thread_mark_switched_in
-	pop {lr}
+	pop {r0, lr}
 #endif
 
 	bx lr
@@ -136,19 +137,23 @@ offload:
     str r3, [r2, #___cpu_t_nested_OFFSET]
 
     /*
-     * If not nested: switch to the IRQ stack and save current sp on it.
-     * Stay in SYS mode so that a nested IRQ does not clobber lr_irq.
+     * If not nested: switch to the IRQ stack. Stay in SYS mode so that a
+     * nested IRQ does not clobber lr_irq. Align sp and save the original
+     * one as _isr_wrapper() does, for z_arm_cortex_ar_irq_done().
      */
+    mov r0, sp
     cmp r3, #1
     bhi 1f
-    mov r0, sp
     cps #MODE_IRQ
     mov r1, sp
     cps #MODE_SYS
     mov sp, r1
-    push {r0}
 
 1:
+    and r1, sp, #4
+    sub sp, sp, r1
+    push {r0, r1}
+
     blx z_irq_do_offload
     b z_arm_cortex_ar_irq_done
 #endif
