@@ -29,61 +29,43 @@ LOG_MODULE_REGISTER(eth_lan9250, CONFIG_ETHERNET_LOG_LEVEL);
 static int lan9250_write_sys_reg(const struct device *dev, uint16_t address, uint32_t data)
 {
 	const struct lan9250_config *config = dev->config;
-	uint8_t cmd[1] = {LAN9250_SPI_INSTR_WRITE};
-	uint8_t addr[2];
-	uint8_t instr[4];
-	struct spi_buf tx_buf[3];
-	const struct spi_buf_set tx = {.buffers = tx_buf, .count = 3};
+	/* One buffer, as SPI drivers may restart their DMA for each spi_buf */
+	uint8_t cmd[7] = {LAN9250_SPI_INSTR_WRITE};
+	const struct spi_buf tx_buf = {.buf = cmd, .len = sizeof(cmd)};
+	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
 
-	sys_put_be16(address, addr);
-	sys_put_le32(data, instr);
-
-	tx_buf[0].buf = &cmd;
-	tx_buf[0].len = ARRAY_SIZE(cmd);
-	tx_buf[1].buf = addr;
-	tx_buf[1].len = ARRAY_SIZE(addr);
-	tx_buf[2].buf = instr;
-	tx_buf[2].len = ARRAY_SIZE(instr);
+	sys_put_be16(address, &cmd[1]);
+	sys_put_le32(data, &cmd[3]);
 
 	return spi_write_dt(&config->spi, &tx);
 }
 
-/* Read data using the SPI Read instruction (up to 30 MHz) or, if enabled,
- * the Fast Read instruction (up to 80 MHz), which needs one dummy byte.
+/* Read using the SPI Read instruction (up to 30 MHz) or, if enabled, the Fast
+ * Read instruction (up to 80 MHz), which needs one dummy byte.
  */
-static int lan9250_read(const struct device *dev, uint16_t address, uint8_t *data, size_t len)
+static int lan9250_read_sys_reg(const struct device *dev, uint16_t address, uint32_t *value)
 {
 	const struct lan9250_config *config = dev->config;
 	const bool fast = IS_ENABLED(CONFIG_ETH_LAN9250_SPI_FAST_READ);
-	/* Instruction, address and optional dummy byte */
-	uint8_t hdr[4] = {fast ? LAN9250_SPI_INSTR_FAST_READ : LAN9250_SPI_INSTR_READ};
+	/* Instruction, address, optional dummy byte, then the value */
 	size_t hdr_len = fast ? 4 : 3;
-	const struct spi_buf tx_buf = {.buf = hdr, .len = hdr_len};
-	struct spi_buf rx_buf[2];
+	uint8_t cmd[8] = {fast ? LAN9250_SPI_INSTR_FAST_READ : LAN9250_SPI_INSTR_READ};
+	uint8_t resp[8];
+	/* TX and RX of equal length, so that it is one transfer for the SPI driver */
+	const struct spi_buf tx_buf = {.buf = cmd, .len = hdr_len + 4};
+	const struct spi_buf rx_buf = {.buf = resp, .len = hdr_len + 4};
 	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
-	const struct spi_buf_set rx = {.buffers = rx_buf, .count = 2};
-
-	sys_put_be16(address, &hdr[1]);
-
-	rx_buf[0].buf = NULL;
-	rx_buf[0].len = hdr_len;
-	rx_buf[1].buf = data;
-	rx_buf[1].len = len;
-
-	return spi_transceive_dt(&config->spi, &tx, &rx);
-}
-
-static int lan9250_read_sys_reg(const struct device *dev, uint16_t address, uint32_t *value)
-{
-	uint8_t data[4];
+	const struct spi_buf_set rx = {.buffers = &rx_buf, .count = 1};
 	int ret;
 
-	ret = lan9250_read(dev, address, data, sizeof(data));
+	sys_put_be16(address, &cmd[1]);
+
+	ret = spi_transceive_dt(&config->spi, &tx, &rx);
 	if (ret < 0) {
 		return ret;
 	}
 
-	*value = sys_get_le32(data);
+	*value = sys_get_le32(&resp[hdr_len]);
 
 	return 0;
 }
@@ -332,15 +314,19 @@ static int lan9250_configure(const struct device *dev)
 		return -ENODEV;
 	}
 
-	/* Configure TX FIFO size mode to be 8:
+	/* Configure TX FIFO size mode to be 3:
 	 *
-	 *   - TX data FIFO size:   7680
-	 *   - RX data FIFO size:   7680
+	 *   - TX data FIFO size:   2560
+	 *   - RX data FIFO size:   12480
 	 *   - TX status FIFO size: 512
-	 *   - RX status FIFO size: 512
+	 *   - RX status FIFO size: 832
+	 *
+	 * Frames are written one at a time and the MAC queues up to two more,
+	 * so TX needs little room. RX needs room for the frames that still
+	 * arrive after a pause frame was requested at AFC_HI, see AFC_CFG.
 	 */
 	ret = lan9250_write_sys_reg(dev, LAN9250_HW_CFG,
-				    LAN9250_HW_CFG_MBO | LAN9250_HW_CFG_TX_FIF_SZ_8KB);
+				    LAN9250_HW_CFG_MBO | LAN9250_HW_CFG_TX_FIF_SZ_3KB);
 	if (ret < 0) {
 		return ret;
 	}
@@ -555,29 +541,6 @@ static int lan9250_configure(const struct device *dev)
 	return lan9250_write_sys_reg(dev, LAN9250_TX_CFG, LAN9250_TX_CFG_TX_ON);
 }
 
-static int lan9250_write_buf(const struct device *dev, uint8_t *data_buffer, uint16_t buf_len)
-{
-	const struct lan9250_config *config = dev->config;
-	uint8_t cmd[1] = {LAN9250_SPI_INSTR_WRITE};
-	uint8_t instr[2] = {(LAN9250_TX_DATA_FIFO >> 8) & 0xFF, (LAN9250_TX_DATA_FIFO & 0xFF)};
-	struct spi_buf tx_buf[3];
-	const struct spi_buf_set tx = {.buffers = tx_buf, .count = 3};
-
-	tx_buf[0].buf = &cmd;
-	tx_buf[0].len = ARRAY_SIZE(cmd);
-	tx_buf[1].buf = &instr;
-	tx_buf[1].len = ARRAY_SIZE(instr);
-	tx_buf[2].buf = data_buffer;
-	tx_buf[2].len = buf_len;
-
-	return spi_transceive_dt(&config->spi, &tx, NULL);
-}
-
-static int lan9250_read_buf(const struct device *dev, uint8_t *data_buffer, uint16_t buf_len)
-{
-	return lan9250_read(dev, LAN9250_RX_DATA_FIFO, data_buffer, buf_len);
-}
-
 /* Discard the current frame from the RX data FIFO. Its status has already
  * been read from the RX status FIFO.
  */
@@ -611,7 +574,12 @@ static int lan9250_rx_discard(const struct device *dev, uint16_t pkt_len)
 
 static int lan9250_rx_frame(const struct device *dev)
 {
+	const struct lan9250_config *config = dev->config;
 	struct lan9250_runtime *ctx = dev->data;
+	const bool fast = IS_ENABLED(CONFIG_ETH_LAN9250_SPI_FAST_READ);
+	size_t hdr_len = fast ? 4 : 3;
+	struct spi_buf rx_buf = {.buf = ctx->buf};
+	const struct spi_buf_set bufs = {.buffers = &rx_buf, .count = 1};
 	struct net_pkt *pkt;
 	uint16_t pkt_len;
 	uint32_t tmp;
@@ -631,16 +599,16 @@ static int lan9250_rx_frame(const struct device *dev)
 		return lan9250_rx_discard(dev, pkt_len);
 	}
 
-	/* Read dummy  data */
-	ret = lan9250_read_sys_reg(dev, LAN9250_RX_DATA_FIFO, &tmp);
-	if (ret < 0) {
-		return ret;
-	}
-
-	/* Read the frame including CRC and padding in one DWORD-aligned
-	 * transfer, so that the RX data FIFO is at the next frame afterwards.
+	/* Read the RX data offset and the frame including CRC and padding in one
+	 * DWORD-aligned transfer, so that the RX data FIFO is at the next frame
+	 * afterwards. TX and RX use the same buffer, so that the SPI driver does
+	 * it in one go: the SPI header is sent from its start, the bytes the
+	 * target sends overwrite it, and MOSI is ignored after the header.
 	 */
-	ret = lan9250_read_buf(dev, ctx->buf, LAN9250_ALIGN(pkt_len));
+	ctx->buf[0] = fast ? LAN9250_SPI_INSTR_FAST_READ : LAN9250_SPI_INSTR_READ;
+	sys_put_be16(LAN9250_RX_DATA_FIFO, &ctx->buf[1]);
+	rx_buf.len = hdr_len + LAN9250_RX_DATA_OFFSET + LAN9250_ALIGN(pkt_len);
+	ret = spi_transceive_dt(&config->spi, &bufs, &bufs);
 	if (ret < 0) {
 		return ret;
 	}
@@ -654,7 +622,7 @@ static int lan9250_rx_frame(const struct device *dev)
 		return 0;
 	}
 
-	if (net_pkt_write(pkt, ctx->buf, pkt_len) < 0) {
+	if (net_pkt_write(pkt, &ctx->buf[hdr_len + LAN9250_RX_DATA_OFFSET], pkt_len) < 0) {
 		LOG_ERR("%s: Could not copy rx frame", dev->name);
 		eth_stats_update_errors_rx(ctx->iface);
 		net_pkt_unref(pkt);
@@ -704,8 +672,12 @@ static int lan9250_tx(const struct device *dev, struct net_pkt *pkt)
 {
 	DEVICE_DT_INST_ASSUME_ANY(dev);
 
+	const struct lan9250_config *config = dev->config;
 	struct lan9250_runtime *ctx = dev->data;
 	size_t len = net_pkt_get_len(pkt);
+	const struct spi_buf tx_buf = {.buf = ctx->tx_buf,
+				       .len = LAN9250_TX_HDR_LEN + LAN9250_ALIGN(len)};
+	const struct spi_buf_set tx = {.buffers = &tx_buf, .count = 1};
 	uint32_t regval;
 	uint16_t free_size;
 	uint8_t status_size;
@@ -741,27 +713,20 @@ static int lan9250_tx(const struct device *dev, struct net_pkt *pkt)
 
 	status_size = (regval & LAN9250_TX_FIFO_INF_TXSUSED) >> 16;
 
-	/* TX command 'A' */
-	ret = lan9250_write_sys_reg(
-		dev, LAN9250_TX_DATA_FIFO,
-		LAN9250_TX_CMD_A_INT_ON_COMP | LAN9250_TX_CMD_A_BUFFER_ALIGN_4B |
-			LAN9250_TX_CMD_A_START_OFFSET_0B | LAN9250_TX_CMD_A_FIRST_SEG |
-			LAN9250_TX_CMD_A_LAST_SEG | len);
-	if (ret < 0) {
-		return ret;
-	}
+	/* SPI header, TX commands 'A' and 'B' (same FIFO as the frame), then the frame */
+	ctx->tx_buf[0] = LAN9250_SPI_INSTR_WRITE;
+	sys_put_be16(LAN9250_TX_DATA_FIFO, &ctx->tx_buf[1]);
+	sys_put_le32(LAN9250_TX_CMD_A_INT_ON_COMP | LAN9250_TX_CMD_A_BUFFER_ALIGN_4B |
+			     LAN9250_TX_CMD_A_START_OFFSET_0B | LAN9250_TX_CMD_A_FIRST_SEG |
+			     LAN9250_TX_CMD_A_LAST_SEG | len,
+		     &ctx->tx_buf[3]);
+	sys_put_le32(LAN9250_TX_CMD_B_PACKET_TAG | len, &ctx->tx_buf[7]);
 
-	/* TX command 'B' */
-	ret = lan9250_write_sys_reg(dev, LAN9250_TX_DATA_FIFO, LAN9250_TX_CMD_B_PACKET_TAG | len);
-	if (ret < 0) {
-		return ret;
-	}
-
-	if (net_pkt_read(pkt, ctx->tx_buf, len)) {
+	if (net_pkt_read(pkt, &ctx->tx_buf[LAN9250_TX_HDR_LEN], len)) {
 		return -EIO;
 	}
 
-	ret = lan9250_write_buf(dev, ctx->tx_buf, LAN9250_ALIGN(len));
+	ret = spi_write_dt(&config->spi, &tx);
 	if (ret < 0) {
 		return ret;
 	}
