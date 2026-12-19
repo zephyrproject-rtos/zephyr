@@ -619,6 +619,12 @@ Other notable changes
     the variant ID register, including the BME690 compensation and the high-range gas
     measurement of both parts.
 
+* SPI
+
+  * NXP LPSPI controllers now support system-managed and runtime device PM. Controllers in
+    a power domain restore their SPI configuration after power loss before
+    resuming. In-flight transfers and held chip selects prevent suspend.
+
 ..
   Any more descriptive subsystem or driver changes. Do you really want to write
   a paragraph or is it enough to link to the documentation of the change?

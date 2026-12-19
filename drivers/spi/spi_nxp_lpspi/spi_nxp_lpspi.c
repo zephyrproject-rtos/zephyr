@@ -541,7 +541,6 @@ static int lpspi_init(const struct device *dev)
 
 #define LPSPI_INIT(n)                                                                              \
 	SPI_NXP_LPSPI_COMMON_INIT(n)                                                               \
-	PM_DEVICE_DT_INST_DEFINE(n, lpspi_pm_action);                                              \
 	SPI_LPSPI_CONFIG_INIT(n, true)                                                        \
                                                                                                    \
 	static struct lpspi_driver_data lpspi_##n##_driver_data;                                   \
