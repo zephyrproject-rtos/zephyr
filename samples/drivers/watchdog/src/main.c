@@ -65,6 +65,9 @@
  * not the NVIC. A pre-reset callback is architecturally impossible.
  */
 #define WDT_ALLOW_CALLBACK 0
+#elif DT_HAS_COMPAT_STATUS_OKAY(renesas_rcar_gen5_wwdt)
+#define WDT_ALLOW_CALLBACK 0
+#define WDT_OPT            0
 #endif
 #if DT_HAS_COMPAT_STATUS_OKAY(nordic_nrf_gswdt)
 #if !defined(CONFIG_NRFS_GSWDT_SERVICE_ENABLED)
