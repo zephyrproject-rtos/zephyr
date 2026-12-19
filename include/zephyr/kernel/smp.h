@@ -8,8 +8,26 @@
 #define ZEPHYR_INCLUDE_KERNEL_SMP_H_
 
 #include <stdbool.h>
+#include <zephyr/sys/iterable_sections.h>
 
 typedef void (*smp_init_fn)(void *arg);
+
+#ifdef CONFIG_SMP
+struct k_smp_cpu_init_entry {
+	void (*init_fn)(void);
+};
+
+/**
+ * @brief Register a secondary CPU initialization function.
+ *
+ * Invoked on each secondary CPU during bring-up before entering the scheduler.
+ */
+#define K_SMP_CPU_INIT(_fn)                                                    \
+	static const STRUCT_SECTION_ITERABLE(k_smp_cpu_init_entry,             \
+					     _smp_cpu_init_##_fn) = {          \
+		.init_fn = (_fn),                                              \
+	}
+#endif /* CONFIG_SMP */
 
 /**
  * @brief Start a CPU.

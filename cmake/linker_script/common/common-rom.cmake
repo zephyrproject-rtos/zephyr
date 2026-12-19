@@ -215,6 +215,10 @@ zephyr_iterable_section(NAME k_kernel_init_pre_entry KVMA RAM_REGION GROUP RODAT
 
 zephyr_iterable_section(NAME k_kernel_init_post_entry KVMA RAM_REGION GROUP RODATA_REGION)
 
+if(CONFIG_SMP)
+  zephyr_iterable_section(NAME k_smp_cpu_init_entry KVMA RAM_REGION GROUP RODATA_REGION)
+endif()
+
 zephyr_iterable_section(NAME _static_thread_data KVMA RAM_REGION GROUP RODATA_REGION)
 
 if(CONFIG_BT_IAS)
