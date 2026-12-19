@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-if WIFI
+if WIFI || BT
 
 # Select AIROC part and module
 choice AIROC_PART
@@ -14,18 +14,9 @@ choice CYW55500_MODULE
 	default CYW55513_MOD_PSE84_SOM
 endchoice
 
-endif # WIFI
+endif # WIFI || BT
 
 if BT
-
-# Select AIROC part and module
-choice AIROC_PART
-	default CYW55500
-endchoice
-
-choice CYW55500_MODULE
-	default CYW55513IUBG_SM
-endchoice
 
 config MAIN_STACK_SIZE
 	default 2048 if BT_HCI

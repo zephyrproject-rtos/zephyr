@@ -76,3 +76,205 @@ config HAS_XMCLIB_RTC
 	  Enable XMCLIB RTC
 
 endif # HAS_XMCLIB
+
+if BT_AIROC || (WIFI_AIROC && !AIROC_WIFI_CUSTOM)
+
+choice AIROC_PART
+	prompt "Select AIROC part"
+
+config CYW4343W
+	bool "CYW4343W"
+	depends on (BT_AIROC && BT_H4) || (WIFI_AIROC && !AIROC_WIFI_CUSTOM)
+	help
+	  Enable Infineon AIROC CYW4343W Wi-Fi/Bluetooth connectivity.
+
+config CYW4373
+	bool "CYW4373"
+	depends on (BT_AIROC && BT_H4) || (WIFI_AIROC && !AIROC_WIFI_CUSTOM)
+	help
+	  Enable Infineon AIROC CYW4373 Wi-Fi/Bluetooth connectivity.
+
+config CYW43012
+	bool "CYW43012"
+	depends on (BT_AIROC && BT_H4) || (WIFI_AIROC && !AIROC_WIFI_CUSTOM)
+	help
+	  Enable Infineon AIROC CYW43012 Wi-Fi/Bluetooth connectivity.
+
+config CYW43022
+	bool "CYW43022"
+	depends on WIFI_AIROC && !AIROC_WIFI_CUSTOM
+	help
+	  Enable Infineon AIROC CYW43022 Wi-Fi connectivity.
+
+config CYW43438
+	bool "CYW43438"
+	depends on (BT_AIROC && BT_H4) || (WIFI_AIROC && !AIROC_WIFI_CUSTOM)
+	help
+	  Enable Infineon AIROC CYW43438 Wi-Fi/Bluetooth connectivity.
+
+config CYW43439
+	bool "CYW43439"
+	depends on (BT_AIROC && BT_H4) || (WIFI_AIROC && !AIROC_WIFI_CUSTOM)
+	help
+	  Enable Infineon AIROC CYW43439 Wi-Fi/Bluetooth connectivity.
+
+config CYW55500
+	bool "CYW55500"
+	depends on (BT_AIROC && BT_H4) || (WIFI_AIROC && !AIROC_WIFI_CUSTOM)
+	select AIROC_WIFI6 if WIFI_AIROC
+	help
+	  Enable Infineon AIROC CYW55500 Wi-Fi/Bluetooth connectivity.
+
+config CYW55572
+	bool "CYW55572"
+	depends on WIFI_AIROC && !AIROC_WIFI_CUSTOM
+	select AIROC_WIFI6 if WIFI_AIROC
+	help
+	  Enable Infineon AIROC CYW55572 Wi-Fi connectivity.
+
+config CYW20829
+	bool "CYW20829"
+	depends on BT_AIROC && BT_CYW208XX
+	help
+	  Enable Infineon AIROC CYW20829 Bluetooth LE connectivity.
+
+config BT_AIROC_CUSTOM
+	bool "Custom AIROC device/module"
+	depends on BT_AIROC
+	help
+	  Select Custom AIROC device/module. For this option,
+	  user must provide path to BT firmware HCD file for
+	  custom or vendor AIROC modules in AIROC_CUSTOM_FIRMWARE_HCD_BLOB.
+
+endchoice
+
+choice CYW43012_MODULE
+	prompt "Select CYW43012 module"
+	depends on CYW43012
+
+config CYW43012_MURATA_1LV
+	bool "MURATA-1LV"
+	help
+	  Murata Type 1LV module based on Infineon CYW43012 combo chipset
+	  which supports Wi-Fi 802.11a/b/g/n + Bluetooth 5.0 BR/EDR/LE
+	  up to 72.2Mbps PHY data rate on Wi-Fi and 3Mbps PHY data rate
+	  on Bluetooth. 2Mbps LE PHY is also supported.
+
+endchoice
+
+choice CYW43022_MODULE
+	prompt "Select CYW43022 module"
+	depends on CYW43022
+
+config CYW43022CUB
+	bool "CYW43022CUB"
+	help
+	  Infineon CYW43022CUB M2 module.
+
+endchoice
+
+choice CYW4343W_MODULE
+	prompt "Select CYW4343W module"
+	depends on CYW4343W
+
+config CYW4343W_MURATA_1DX
+	bool "MURATA-1DX"
+	help
+	  Murata Type 1DX module based on Infineon CYW4343W combo chipset
+	  which supports Wi-Fi 802.11b/g/n + Bluetooth 5.1 BR/EDR/LE
+	  up to 65Mbps PHY data rate on Wi-Fi and 3Mbps PHY data rate
+	  on Bluetooth.
+
+endchoice
+
+choice CYW4373_MODULE
+	prompt "Select CYW4373 module"
+	depends on CYW4373
+	default CYW4373_STERLING_LWB5PLUS if BT_AIROC
+
+config CYW4373_MURATA_2AE
+	bool "CYW4373_MURATA_2AE"
+	depends on WIFI_AIROC && !AIROC_WIFI_CUSTOM
+	help
+	  Murata Type 2AE module based on Infineon CYW4373 combo chipset.
+
+config CYW4373_MURATA_2BC
+	bool "CYW4373_MURATA_2BC"
+	depends on WIFI_AIROC && !AIROC_WIFI_CUSTOM
+	help
+	  Murata Type 2BC module based on Infineon CYW4373 combo chipset.
+
+config CYW4373_STERLING_LWB5PLUS
+	bool "STERLING-LWB5plus"
+	help
+	  Ezurio Sterling LWB5+ 802.11ac / Bluetooth 5.0 M.2 Carrier Board
+	  (E-Type Key w/ SDIO/UART).
+
+endchoice
+
+choice CYW43439_MODULE
+	prompt "Select CYW43439 module"
+	depends on CYW43439
+
+config CYW43439_MURATA_1YN
+	bool "MURATA_1YN"
+	help
+	  Murata Type 1YN module based on Infineon CYW43439 combo chipset
+	  which supports Wi-Fi 802.11b/g/n + Bluetooth 5.2 BR/EDR/LE
+	  up to 65Mbps PHY data rate on Wi-Fi and 3Mbps PHY data rate on
+	  Bluetooth.
+
+config CYW43439_STERLING_LWBPLUS
+	bool "STERLING-LWBplus"
+	depends on WIFI_AIROC && !AIROC_WIFI_CUSTOM
+	help
+	  Ezurio Sterling-LWB+ Wi-Fi 4 with Bluetooth 5.2 module.
+
+endchoice
+
+choice CYW55500_MODULE
+	prompt "Select CYW55500 module"
+	depends on CYW55500
+
+config CYW955513SDM2WLIPA_SM
+	bool "CYW955513SDM2WLIPA_SM"
+	help
+	  Infineon CYW955513SDM2WLIPA (SM) module.
+
+config CYW55513IUBG_SM
+	bool "CYW55513IUBG_SM"
+	help
+	  Infineon CYW55513IUBG (SM) Wi-Fi 6/6E + Bluetooth 5.4 module.
+
+config CYW55513_MURATA_2FY
+	bool "CYW55513 Murata 2FY"
+	help
+	  Murata Type 2FY (LBEE5HY2FY) module based on Infineon CYW55513
+	  combo chipset supporting Wi-Fi 6/6E 802.11a/b/g/n/ac/ax and
+	  Bluetooth 5.4 BR/EDR/LE.
+
+config CYW55513_MURATA_2FY_SM
+	bool "CYW55513 MURATA-2FY (SM) [DEPRECATED]"
+	select DEPRECATED
+	help
+	  Deprecated. Use CYW55513_MURATA_2FY instead.
+
+config CYW55513_MOD_PSE84_SOM
+	bool "CYW55513_MOD_PSE84_SOM"
+	help
+	  Infineon CYW55513_MOD_PSE84_SOM (SM) module.
+
+endchoice
+
+choice CYW55572_MODULE
+	prompt "Select CYW55572 module"
+	depends on CYW55572
+
+config CYW955573M2IPA1_SM
+	bool "CYW955573M2IPA1_SM"
+	help
+	  Infineon CYW955573M2IPA1 (SM) module.
+
+endchoice
+
+endif # BT_AIROC || (WIFI_AIROC && !AIROC_WIFI_CUSTOM)
