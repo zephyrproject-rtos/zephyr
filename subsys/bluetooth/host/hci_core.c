@@ -3825,6 +3825,9 @@ static void encrypt_change(uint16_t handle, uint8_t status, uint8_t encrypt, uin
 		bt_conn_le_tak_enc_done(conn);
 		bt_conn_security_changed(conn, status,
 					 bt_security_err_get(status));
+		if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
+			bt_id_enc_failed(conn);
+		}
 		bt_conn_unref(conn);
 		return;
 	}
@@ -3948,6 +3951,9 @@ static void encrypt_key_refresh_complete(uint16_t handle, uint8_t status, uint8_
 	if (status) {
 		bt_conn_security_changed(conn, status,
 					 bt_security_err_get(status));
+		if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
+			bt_id_enc_failed(conn);
+		}
 		bt_conn_unref(conn);
 		return;
 	}
@@ -4148,6 +4154,9 @@ static void le_ltk_request(struct net_buf *buf)
 		le_ltk_reply(handle, ltk);
 	} else {
 		le_ltk_neg_reply(handle);
+		if (IS_ENABLED(CONFIG_BT_PRIVACY)) {
+			bt_id_enc_failed(conn);
+		}
 	}
 
 	bt_conn_unref(conn);
