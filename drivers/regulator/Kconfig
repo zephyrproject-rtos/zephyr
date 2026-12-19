@@ -22,6 +22,13 @@ config REGULATOR_SHELL
 	  Enable regulator shell framework, for interacting with regulators via
 	  the shell interface
 
+config REGULATOR_CONSUMER
+	bool "Regulator consumer framework"
+	help
+	  Enable regulator consumer framework, for shared regulator device
+	  management.
+
+
 module = REGULATOR
 module-str = regulator
 source "subsys/logging/Kconfig.template.log_config"
@@ -35,6 +42,7 @@ source "drivers/regulator/Kconfig.bflb"
 source "drivers/regulator/Kconfig.bq2589x"
 source "drivers/regulator/Kconfig.cp9314"
 source "drivers/regulator/Kconfig.da1469x"
+source "drivers/regulator/Kconfig.dummy"
 source "drivers/regulator/Kconfig.esp32"
 source "drivers/regulator/Kconfig.fake"
 source "drivers/regulator/Kconfig.fixed"

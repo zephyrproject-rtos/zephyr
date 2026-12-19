@@ -1,0 +1,38 @@
+/*
+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/ {
+	regulators {
+		vreg1: vreg-1 {
+			compatible = "zephyr,regulator-dummy";
+			regulator-min-microvolt = <1000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		vreg2: vreg-2 {
+			compatible = "zephyr,regulator-dummy";
+			regulator-min-microvolt = <1000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		vreg3: vreg-3 {
+			compatible = "zephyr,regulator-dummy";
+			regulator-min-microvolt = <1000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		vreg4: vreg-4 {
+			compatible = "zephyr,regulator-dummy";
+			regulator-min-microvolt = <1000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		vreg5: vreg-5 {
+			compatible = "zephyr,regulator-dummy";
+			regulator-min-microvolt = <1000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+	};
+};
