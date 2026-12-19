@@ -1280,6 +1280,60 @@ static ZTEST(bt_disable, test_reset_send_failure_with_conn)
 	bt_conn_drop(&test_conn);
 }
 
+/* The controller asks for the key of the connection, which the Host does not
+ * have. The Host refuses with HCI_LE_Long_Term_Key_Request_Negative_Reply,
+ * for whose response no sender waits.
+ */
+static void ltk_request_recv(void)
+{
+	const struct device *dev = DEVICE_DT_GET(DT_DRV_INST(0));
+	struct bt_hci_evt_le_ltk_request *evt;
+	struct bt_hci_evt_le_meta_event *meta;
+	struct net_buf *buf;
+
+	buf = bt_buf_get_evt(BT_HCI_EVT_LE_META_EVENT, false, K_FOREVER);
+	evt_create(buf, BT_HCI_EVT_LE_META_EVENT, sizeof(*meta) + sizeof(*evt));
+	meta = net_buf_add(buf, sizeof(*meta));
+	meta->subevent = BT_HCI_EVT_LE_LTK_REQUEST;
+	evt = net_buf_add(buf, sizeof(*evt));
+	(void)memset(evt, 0, sizeof(*evt));
+	evt->handle = sys_cpu_to_le16(TEST_CONN_HANDLE);
+	bt_hci_recv(dev, buf);
+}
+
+/* The Host gives up on a controller that does not respond to a command in
+ * time, without asserting when no sender waits for the response. bt_disable()
+ * then leaves the reset to the next bt_enable(), and says so, as that
+ * controller may go on as well.
+ */
+static ZTEST(bt_disable, test_disable_after_ctlr_stopped)
+{
+	unsigned int resets;
+
+	if (!IS_ENABLED(CONFIG_BT_LE_ENCRYPTION)) {
+		ztest_test_skip();
+	}
+
+	connect_as_peripheral();
+	k_sem_reset(&disconnected_sem);
+
+	silent = true;
+	ltk_request_recv();
+
+	/* The command timeout of the Host is 10 s. */
+	k_sleep(K_SECONDS(11));
+	silent = false;
+
+	resets = reset_count;
+	disable_reset_fails();
+	zassert_equal(reset_count, resets, "The controller was reset");
+	zassert_ok(k_sem_take(&disconnected_sem, K_SECONDS(1)), "No disconnection");
+
+	bt_conn_drop(&test_conn);
+
+	zassert_ok(bt_enable(NULL), "Bluetooth init after a disable failed");
+}
+
 /* A controller that has not been reset can report a disconnection until the
  * transport is closed, after the connection has been torn down. The report must
  * not be taken for the next connection that gets the same handle.
