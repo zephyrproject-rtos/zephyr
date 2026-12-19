@@ -145,6 +145,27 @@
 					status = "okay";
 				};
 			};
+
+			test_generic_thermal_printer: generic_thermal_printer {
+				compatible = "zephyr,generic-thermal-printer";
+				no-timings-cmd;
+				custom-character-count = <1>;
+				status = "okay";
+
+				auxdisplay_ext: generic_thermal_printer_auxdisplay {
+					compatible = "zephyr,generic-thermal-printer-auxdisplay";
+					columns = <32>;
+					rows = <65535>;
+					status = "okay";
+				};
+
+				display_ext: generic_thermal_printer_display {
+					compatible = "zephyr,generic-thermal-printer-display";
+					width = <384>;
+					height = <384>;
+					status = "okay";
+				};
+			};
 		};
 
 		test_gpio: gpio@deadbeef {

@@ -1,0 +1,38 @@
+# Copyright 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+title: Generic Serial or RS232 Thermal Printer Display node
+
+description: |
+  Generic Thermal Printer Display node.
+  Frames are printed with the raster bit image command (ESC/POS "GS v 0").
+  While the display is blanked, writes update a virtual framebuffer and nothing is printed.
+  Turning it on (blanking off) prints the framebuffer if it changed. While the display is on,
+  each write prints only the written image right away, at the current paper position: x is
+  kept with blank padding, y is ignored as the paper only moves forward.
+  With CONFIG_DISPLAY_GENERIC_THERMAL_PRINTER_BUFFERED disabled there is no framebuffer and
+  every write is printed right away, whether the display is blanked or not.
+  x and the width of writes must be multiples of 8.
+  Pixel data is horizontally tiled, 1 bit per pixel, MSB as the leftmost pixel.
+  The printer only accepts raster images at the beginning of a line, so pending text from the
+  auxdisplay frontend must be terminated (line feed) before writing.
+
+  Hardware scaling is selected with double-width and double-height, giving 1x1, 2x1, 1x2 or
+  2x2 dots per pixel. width must be a multiple of 8 and, once scaled, fit in dots-per-line
+
+compatible: "zephyr,generic-thermal-printer-display"
+
+include: display-controller.yaml
+
+on-bus: generic_thermal_printer
+
+properties:
+  double-width:
+    type: boolean
+    description: |
+      Print each pixel 2 dots wide. width must then be at most dots-per-line / 2.
+
+  double-height:
+    type: boolean
+    description: |
+      Print each pixel 2 dots high.

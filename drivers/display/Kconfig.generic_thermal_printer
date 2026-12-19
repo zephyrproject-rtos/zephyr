@@ -1,0 +1,23 @@
+# Copyright 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+config DISPLAY_GENERIC_THERMAL_PRINTER
+	bool "Generic Thermal Printer Display"
+	default y
+	depends on DT_HAS_ZEPHYR_GENERIC_THERMAL_PRINTER_DISPLAY_ENABLED
+	depends on MFD_GENERIC_THERMAL_PRINTER
+	help
+	  Enable Display driver for Generic Thermal Printers.
+
+if DISPLAY_GENERIC_THERMAL_PRINTER
+
+config DISPLAY_GENERIC_THERMAL_PRINTER_BUFFERED
+	bool "Buffer writes while the display is blanked"
+	default y
+	help
+	  Keep a framebuffer of width / 8 * height bytes per display. While the display is
+	  blanked, writes only update it, and it is printed when the display is turned on.
+	  If disabled, there is no framebuffer: blanking does nothing and every write is
+	  printed right away at the current paper position.
+
+endif # DISPLAY_GENERIC_THERMAL_PRINTER

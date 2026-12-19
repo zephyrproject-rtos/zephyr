@@ -1,0 +1,503 @@
+# Copyright 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+title: Generic Serial or RS232 Thermal Printer
+
+description: |
+  Control a generic 'TTL' or RS232 Thermal Printer via the auxdisplay and display APIs.
+  This supports printers like the Adafruit CSN-A2 or the 'QR204' generic printer,
+  they use a command set similar to EPSON's "ESC/POS".
+  The serial configuration is usually 9600 8N1.
+
+compatible: "zephyr,generic-thermal-printer"
+
+include: uart-device.yaml
+
+bus: generic_thermal_printer
+
+properties:
+  dots-per-line:
+    type: int
+    default: 384
+    description: |
+      Number of dots per line.
+      Default is the value for QR204 and CSN-A2.
+
+  dots-per-mm:
+    type: int
+    default: 8
+    description: |
+      Number of dots per mm. Equivalent to resolution.
+      Default is the value for QR204 and CSN-A2.
+
+  initialize-cmd:
+    type: uint8-array
+    default: [0x1b, 0x40]
+    description: |
+      Initialize printer command. Default is the command for QR204 and CSN-A2.
+
+  line-feed-cmd:
+    type: uint8-array
+    default: [0x0a]
+    description: |
+      Print text and line feed command. Default is the command for QR204 and CSN-A2.
+
+  online-cmd:
+    type: uint8-array
+    default: [0x1b, 0x3d, 0x01]
+    description: |
+      Set printer online command. Default is the command for QR204 and CSN-A2.
+
+  flush-feed-cmd:
+    type: uint8-array
+    default: [0x1b, 0x4a, 0x00]
+    description: |
+      Print buffer and move x dot lines (0.125mm at 8 dots/mm).
+      Default is the command for QR204 and CSN-A2.
+
+  flush-feed-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with the amount of dot lines to feed.
+      Default is the value for QR204 and CSN-A2, which is flush-feed-cmd[2].
+
+  move-column-cmd:
+    type: uint8-array
+    default: [0x1b, 0x24, 0x00, 0x00]
+    description: |
+      Print buffer and move x dot columns (0.125mm at 8 dots/mm).
+      Default is the command for QR204 and CSN-A2.
+
+  move-column-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with the amount of dot columns to shift by.
+      Default is the value for QR204 and CSN-A2, which is move-column-cmd[2].
+
+  paper-status-cmd:
+    type: uint8-array
+    default: [0x1d, 0x72, 0x01]
+    description: |
+      Paper status fetch command.
+      Also used for verifying the printer is present after initialization.
+      Default is the command for QR204 and CSN-A2.
+
+  paper-status-has-value:
+    type: uint8-array
+    default: [0x0]
+    description: |
+      Expected paper status fetch expected readback value indicating paper is present.
+      This also defines how many characters are read after paper-status-cmd is sent.
+      Default is the value for QR204 and CSN-A2.
+
+  disable-kanji-mode-cmd:
+    type: uint8-array
+    default: [0x1c, 0x2e]
+    description: |
+      Disable/cancel Kanji/Chinese mode command.
+      Default is the command for QR204 and CSN-A2.
+
+  set-small-font-cmd:
+    type: uint8-array
+    default: [0x1b, 0x4d, 0x01]
+    description: |
+      Switch to 'Font B' with no other flags command.
+      Default is the command for QR204.
+
+  small-font-width:
+    type: int
+    default: 6
+    description: |
+      Font B width in dots.
+      These printers are clone and use 6 dots instead of 7 like the original EPSON printers,
+      to which 2 dots of spacing are always applied so this is the value for QR204.
+      With a 384 dots printer, this results in 48 columns.
+
+  small-font-height:
+    type: int
+    default: 16
+    description: |
+      Font B height in dots.
+      Default is the value for QR204.
+
+  small-font-spacing:
+    type: int
+    default: 2
+    description: |
+      Font B spacing added to each characters.
+      This is the value for QR204.
+
+  set-normal-font-cmd:
+    type: uint8-array
+    default: [0x1b, 0x4d, 0x00]
+    description: |
+      Switch to 'Font A' with no other flags command.
+      Default is the command for QR204.
+
+  normal-font-width:
+    type: int
+    default: 12
+    description: |
+      Font A width in dots.
+      Default is the value for QR204 and CSN-A2.
+      With a 384 dots printer, this results in 32 columns.
+
+  normal-font-height:
+    type: int
+    default: 24
+    description: |
+      Font A height in dots.
+      Default is the value for QR204 and CSN-A2.
+
+  custom-character-count:
+    type: int
+    default: 0
+    description: |
+      How many custom characters are supported.
+      Default is the value for QR204 and CSN-A2, where the custom character set can replace
+      characters from 32, included, to 126. So 95 characters maximum.
+      Not your printer might advertise support for this and effectively support only a single
+      custom character.
+      The default is disabled custom characters.
+
+  custom-character-start-id:
+    type: int
+    default: 32
+    description: |
+      Where the custom character IDs start, including the id.
+      Default is the value for QR204 and CSN-A2, where the custom character set can replace
+      characters from 32 included.
+
+  custom-character-cmd:
+    type: uint8-array
+    default: [0x1b, 0x26]
+    description: |
+      Define a custom character.
+      This expects a command that takes 3 arguments: y, c1, c2, width in bits,
+      then the character data as vtiled bitmaps.
+      This may not work for your printer.
+      Default is the command for QR204 and CSN-A2.
+
+  enable-custom-character-cmd:
+    type: uint8-array
+    default: [0x1b, 0x25, 0x00]
+    description: |
+      Enable configured custom characters.
+      Default is the command for QR204 and CSN-A2.
+
+  enable-custom-character-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with 0 or 1 to enable custom characters.
+      Default is the value for QR204 and CSN-A2, which is enable-custom-character-cmd[2].
+
+  clear-custom-character-cmd:
+    type: uint8-array
+    default: [0x1b, 0x3f, 0x00]
+    description: |
+      Clear a configured custom character.
+      Default is the command for QR204 and CSN-A2.
+
+  clear-custom-character-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Clear character position specified here with the id to clear custom characters.
+      Default is the value for QR204 and CSN-A2, which is clear-custom-character-cmd[2].
+
+  character-spacing-cmd:
+    type: uint8-array
+    default: [0x1b, 0x20, 0x00]
+    description: |
+      Command that sets right-side character spacing in dots (0.125mm at 8 dots/mm).
+      Default is the command for QR204 and CSN-A2.
+
+  character-spacing-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with the amount of right-side character spacing.
+      Default is the value for QR204 and CSN-A2, which is character-spacing-cmd[2].
+
+  row-spacing-cmd:
+    type: uint8-array
+    default: [0x1b, 0x33, 0x00]
+    description: |
+      Command that sets the row spacing in dots (0.125mm at 8 dots/mm).
+      Default is the command for QR204 and CSN-A2.
+
+  row-spacing-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with the amount of row spacing.
+      Default is the value for QR204 and CSN-A2, which is row-spacing-cmd[2].
+
+  set-bold-cmd:
+    type: uint8-array
+    default: [0x1b, 0x45, 0x00]
+    description: |
+      Command to enable or disable bold.
+      Default is the command for QR204 and CSN-A2.
+
+  set-bold-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with 0 or 1 to enable or disable bold.
+      Default is the value for QR204 and CSN-A2, which is set-bold-cmd[2].
+
+  set-underline-cmd:
+    type: uint8-array
+    default: [0x1b, 0x2d, 0x00]
+    description: |
+      Command to set underlining thickness.
+      Default is the command for QR204 and CSN-A2.
+
+  set-underline-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with values to set underlining thickness.
+      Default is the value for QR204 and CSN-A2, which is set-underline-cmd[2].
+
+  set-alignment-cmd:
+    type: uint8-array
+    default: [0x1b, 0x61, 0x00]
+    description: |
+      Command to set alignment of text.
+      Default is the command for QR204 and CSN-A2.
+
+  set-alignment-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with values 0 (Left), 1 (Middle), 2 (Right) to
+      set text alignment.
+      Default is the value for QR204 and CSN-A2, which is set-alignment-cmd[2].
+
+  set-character-scale-cmd:
+    type: uint8-array
+    default: [0x1d, 0x21, 0x00]
+    description: |
+      Command to set the character x & y scales.
+      Default is the command for QR204 and CSN-A2.
+
+  set-character-scale-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with bitfields:
+      A[3:0] = scale height
+      A[7:4] = scale width
+      Default is the value for QR204 and CSN-A2, which is set-character-scale-cmd[2].
+
+  set-color-invert-cmd:
+    type: uint8-array
+    default: [0x1d, 0x42, 0x00]
+    description: |
+      Command to enable and disable color inversion.
+      Default is the command for QR204 and CSN-A2.
+
+  set-color-invert-cmd-replace:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with 0 or 1 to enable or disable color inversion.
+      Default is the value for QR204 and CSN-A2, which is set-color-invert-cmd[2].
+
+  set-timings-cmd:
+    type: uint8-array
+    default: [0x1b, 0x37, 0x00, 0x00, 0x00]
+    description: |
+      Command to tweak print configuration.
+      Default is the command for CSN-A2.
+
+  set-timings-cmd-replace-dots:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with 0-255 value to set the limit of dots used at
+      once.
+      Default is the value for CSN-A2, which is set-timings-cmd[2].
+
+  set-timings-cmd-replace-time:
+    type: int
+    default: 3
+    description: |
+      Replace character position specified here with 0-255 value to set the time heat is applied.
+      Default is the value for CSN-A2, which is set-timings-cmd[3].
+
+  set-timings-cmd-replace-interval:
+    type: int
+    default: 4
+    description: |
+      Replace character position specified here with 0-255 value to set the time interval between
+      heat application.
+      Default is the value for CSN-A2, which is set-timings-cmd[4].
+
+  character-image-cmd:
+    type: uint8-array
+    default: [0x1b, 0x2a, 0x00, 0x00, 0x00]
+    description: |
+      Command to print a bitmap as a character.
+      Default is the command for QR204 and CSN-A2.
+
+  character-image-cmd-replace-density:
+    type: int
+    default: 2
+    description: |
+      Replace character position specified here with 0x0, 0x1, 0x20, or 0x21 to set the printing
+      density.
+      Default is the value for QR204 and CSN-A2, which is character-image-cmd[2].
+
+  character-image-cmd-replace-width:
+    type: int
+    default: 3
+    description: |
+      Replace character position specified here with a little-endian 16-bit unsigned int value to
+      set the width of the character bitmap.
+      Default is the value for QR204 and CSN-A2, which is character-image-cmd[4:3].
+
+  raster-image-cmd:
+    type: uint8-array
+    default: [0x1d, 0x76, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00]
+    description: |
+      Print raster bit image command (GS v 0 m xL xH yL yH), followed by the image data.
+      Default is the command for QR204 and CSN-A2.
+
+  raster-image-cmd-replace-mode:
+    type: int
+    default: 3
+    description: |
+      Replace character position specified here with the mode (0 = normal density).
+      Default is the value for QR204 and CSN-A2, which is raster-image-cmd[3].
+
+  raster-image-cmd-replace-width:
+    type: int
+    default: 4
+    description: |
+      Replace character position specified here with a little-endian 16-bit width in bytes.
+      Default is the value for QR204 and CSN-A2, which is raster-image-cmd[5:4].
+
+  raster-image-cmd-replace-height:
+    type: int
+    default: 6
+    description: |
+      Replace character position specified here with a little-endian 16-bit height in dots.
+      Default is the value for QR204 and CSN-A2, which is raster-image-cmd[7:6].
+
+  init-character-spacing:
+    type: int
+    min: 0
+    max: 255
+    description: |
+      Sets right-side character spacing at init to value if provided.
+      The firmware default is 0, but a default minimal spacing is added to that.
+
+  init-row-spacing:
+    type: int
+    min: 0
+    max: 255
+    description: |
+      Sets row spacing at init to value if provided.
+      The firmware default is 30.
+
+  init-alignment:
+    type: string
+    enum:
+      - "LEFT"
+      - "MIDDLE"
+      - "RIGHT"
+    description: |
+      Sets alignment at init if provided.
+      The firmware default is left-aligned.
+
+  init-character-scale-width:
+    type: int
+    min: 1
+    max: 8
+    description: |
+      Sets character scaling width at init if provided.
+
+  init-character-scale-height:
+    type: int
+    min: 1
+    max: 8
+    description: |
+      Sets character scaling height at init if provided.
+
+  init-timings-dots:
+    type: int
+    min: 8
+    max: 2048
+    default: 80
+    description: |
+      Set the counts of dots used at once when printing at init.
+      Defaults to 80 which is the reset setting.
+      It translates to set-timings-cmd[2] as v / 8 - 1.
+
+  init-timings-time:
+    type: int
+    min: 30
+    max: 2550
+    default: 800
+    description: |
+      Set the time heat is applied when printing at init in microseconds.
+      Defaults to 800 us which is the reset setting.
+      It translates to set-timings-cmd[3] as v / 10.
+
+  init-timings-interval:
+    type: int
+    min: 0
+    max: 2550
+    default: 20
+    description: |
+      Set the time interval between heat application when printing at init in microseconds.
+      Defaults to 20 us which is the reset setting.
+      It translates to set-timings-cmd[4] as v / 10.
+
+  init-font-small:
+    type: boolean
+    description: |
+      Use 'Font B' instead of the bigger 'Font A' at init.
+
+  no-timings-cmd:
+    type: boolean
+    description: |
+      Some printers do not support timing commands, skip them.
+
+examples:
+  - |
+    &uart1 {
+      current-speed = <9600>;
+
+      /* Example for GOOJPRT QR204 */
+      printer {
+        compatible = "zephyr,generic-thermal-printer";
+        status = "okay";
+        no-timings-cmd;
+        init-row-spacing = <0>;
+        /* The documentation lies, only a single character is supported */
+        custom-character-count = <1>;
+
+        auxdisplay_0: printer_auxdisplay {
+          compatible = "zephyr,generic-thermal-printer-auxdisplay";
+          status = "okay";
+          columns = <32>;
+          /* Infinite rows */
+          rows = <65535>;
+        };
+        printer_display {
+          compatible = "zephyr,generic-thermal-printer-display";
+          status = "okay";
+          width = <192>;
+          height = <192>;
+          double-height;
+          double-width;
+        };
+      };
+    };

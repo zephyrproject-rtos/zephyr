@@ -1,0 +1,10 @@
+# Copyright 2026 MASSDRIVER EI (massdriver.space)
+# SPDX-License-Identifier: Apache-2.0
+
+config AUXDISPLAY_GENERIC_THERMAL_PRINTER
+	bool "Generic Thermal Printer AuxDisplay"
+	default y
+	depends on DT_HAS_ZEPHYR_GENERIC_THERMAL_PRINTER_AUXDISPLAY_ENABLED
+	depends on MFD_GENERIC_THERMAL_PRINTER
+	help
+	  Enable AuxDisplay driver for Generic Thermal Printers.
