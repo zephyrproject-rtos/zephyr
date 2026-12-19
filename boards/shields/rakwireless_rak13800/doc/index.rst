@@ -24,6 +24,10 @@ Requirements
 RAK13800 requires a WisBlock Base Board and a WisBlock Core module. It mounts on the
 WisBlock IO slot, so the base board shield must be listed first.
 
+``rak3372`` and ``rak11722`` do not bring IO6 out to the connector. A board
+overlay leaves ``int-gpios`` out on both, and the driver runs in polling mode
+there.
+
 Pin Assignments
 ***************
 
