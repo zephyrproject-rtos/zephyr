@@ -6,3 +6,4 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(spi_pm)
 
 target_sources(app PRIVATE src/device.c)
+target_sources_ifdef(CONFIG_TEST_SPI_PM_LPSPI app PRIVATE src/lpspi.c)
