@@ -626,6 +626,8 @@ int hapd_config_network(struct hostapd_iface *iface,
 						: 2)) {
 					goto out;
 				}
+			} else if (!hostapd_cli_cmd_v("set sae_pwe 0")) {
+				goto out;
 			}
 		} else if (params->security == WIFI_SECURITY_TYPE_WPA_AUTO_PERSONAL) {
 			if (!hostapd_cli_cmd_v("set wpa 2")) {
