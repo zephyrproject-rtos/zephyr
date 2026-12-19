@@ -5175,6 +5175,65 @@ ZTEST(net_tcp, test_client_fin_wait_2_ipv4_failure)
 	zassert_equal(closed, true, "Connection was not closed!");
 }
 
+static struct tcp *release_test_conn;
+static k_tid_t release_test_thread;
+static bool release_test_work_in_conn;
+static K_SEM_DEFINE(release_test_done, 0, 1);
+
+static void release_test_closed(struct tcp *conn, void *user_data)
+{
+	ARG_UNUSED(user_data);
+
+	release_test_conn = conn;
+	release_test_thread = k_current_get();
+}
+
+#if defined(CONFIG_TRACING_USER)
+/* Check the work item whose handler released the connection. Only its
+ * address is used, as the connection is already freed.
+ */
+void sys_trace_k_work_handler_exit_user(struct k_work *work)
+{
+	uintptr_t conn_start = (uintptr_t)release_test_conn;
+	uintptr_t work_addr = (uintptr_t)work;
+
+	if (release_test_thread == NULL || k_current_get() != release_test_thread) {
+		return;
+	}
+
+	release_test_thread = NULL;
+	release_test_work_in_conn = work_addr >= conn_start &&
+				    work_addr < conn_start + sizeof(struct tcp);
+	k_sem_give(&release_test_done);
+}
+#endif /* CONFIG_TRACING_USER */
+
+/* The work queue uses a work item after its handler returns, so the work
+ * item that frees a connection must not be a part of that connection.
+ */
+ZTEST(net_tcp, test_conn_release_work_item)
+{
+	struct net_context *ctx;
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_TRACING_USER)) {
+		ztest_test_skip();
+	}
+
+	ret = net_context_get(NET_AF_INET, NET_SOCK_STREAM, NET_IPPROTO_TCP, &ctx);
+	zassert_ok(ret, "Failed to get net_context");
+
+	k_sem_reset(&release_test_done);
+	tcp_install_close_cb(ctx, release_test_closed, NULL);
+
+	net_context_put(ctx);
+
+	ret = k_sem_take(&release_test_done, K_SECONDS(1));
+	zassert_ok(ret, "Connection was not released");
+	zassert_false(release_test_work_in_conn,
+		      "Connection freed by a work item that it contains");
+}
+
 static uint32_t get_rel_seq(struct tcphdr *th)
 {
 	return net_ntohl(th->th_seq) - device_initial_seq;
