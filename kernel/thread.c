@@ -922,6 +922,10 @@ char *z_setup_new_thread(struct k_thread *new_thread,
 	z_smp_halt_queue_init(new_thread);
 	init_thread_usage(new_thread);
 
+#ifdef CONFIG_COMMON_LIBC_MALLOC_TLS
+	new_thread->malloc_heap = NULL;
+#endif /* CONFIG_COMMON_LIBC_MALLOC_TLS */
+
 	SYS_PORT_TRACING_OBJ_FUNC(k_thread, create, new_thread);
 
 	return stack_ptr;
@@ -1915,4 +1919,31 @@ static inline void z_vrfy_k_yield(void)
 	z_impl_k_yield();
 }
 #include <zephyr/syscalls/k_yield_mrsh.c>
+#endif /* CONFIG_USERSPACE */
+
+int k_thread_malloc_heap_assign(struct k_thread *thread, struct sys_sync_heap *heap)
+{
+#ifdef CONFIG_COMMON_LIBC_MALLOC_TLS
+	thread->malloc_heap = heap;
+	return 0;
+#else
+	return -ENOTSUP;
+#endif /* CONFIG_COMMON_LIBC_MALLOC_TLS */
+}
+
+struct sys_sync_heap *z_impl_z_thread_malloc_heap_get(void)
+{
+#ifdef CONFIG_COMMON_LIBC_MALLOC_TLS
+	return _current->malloc_heap;
+#else
+	return NULL;
+#endif /* CONFIG_COMMON_LIBC_MALLOC_TLS */
+}
+
+#ifdef CONFIG_USERSPACE
+static inline struct sys_sync_heap *z_vrfy_z_thread_malloc_heap_get(void)
+{
+	return z_impl_z_thread_malloc_heap_get();
+}
+#include <zephyr/syscalls/z_thread_malloc_heap_get_mrsh.c>
 #endif /* CONFIG_USERSPACE */
