@@ -1,18 +1,22 @@
 # Copyright (c) 2026 Nordic Semiconductor ASA
 # SPDX-License-Identifier: Apache-2.0
 
+common:
+  platform_allow:
+    - native_sim
+  tags:
+    - wifi
+    - hwsim
+    - networking
+    - drivers
+  timeout: 120
+  harness: ztest
+  harness_config:
+    type: one_line
+    regex:
+      - "PROJECT EXECUTION SUCCESSFUL"
 tests:
-  drivers.wifi.hwsim:
-    platform_allow:
-      - native_sim
-    tags:
-      - wifi
-      - hwsim
-      - networking
-      - drivers
-    timeout: 120
-    harness: ztest
-    harness_config:
-      type: one_line
-      regex:
-        - "PROJECT EXECUTION SUCCESSFUL"
+  drivers.wifi.hwsim: {}
+  drivers.wifi.hwsim.mgmt_event_direct:
+    extra_configs:
+      - CONFIG_NET_MGMT_EVENT_DIRECT=y
