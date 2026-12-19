@@ -101,6 +101,9 @@ static struct {
 	/** File handle. */
 	struct fs_file_t file;
 
+	/** File data. */
+	uint8_t file_data[MCUMGR_GRP_FS_DL_CHUNK_SIZE];
+
 	/** Semaphore lock. */
 	struct k_sem lock_sem;
 
@@ -246,7 +249,6 @@ static int fs_mgmt_upload_download_finish_check(void)
  */
 static int fs_mgmt_file_download(struct smp_streamer *ctxt)
 {
-	uint8_t file_data[MCUMGR_GRP_FS_DL_CHUNK_SIZE];
 	char path[CONFIG_MCUMGR_GRP_FS_PATH_LEN + 1];
 	uint64_t off = ULLONG_MAX;
 	ssize_t bytes_read = 0;
@@ -361,7 +363,8 @@ static int fs_mgmt_file_download(struct smp_streamer *ctxt)
 	 */
 
 	/* Read the requested chunk from the file. */
-	bytes_read = fs_read(&fs_mgmt_ctxt.file, file_data, MCUMGR_GRP_FS_DL_CHUNK_SIZE);
+	bytes_read = fs_read(&fs_mgmt_ctxt.file, fs_mgmt_ctxt.file_data,
+			     MCUMGR_GRP_FS_DL_CHUNK_SIZE);
 
 	if (bytes_read < 0) {
 		ok = smp_add_cmd_err(zse, MGMT_GROUP_ID_FS, FS_MGMT_ERR_FILE_READ_FAILED);
@@ -375,7 +378,7 @@ static int fs_mgmt_file_download(struct smp_streamer *ctxt)
 	/* Encode the response. */
 	ok = fs_mgmt_file_rsp(zse, MGMT_ERR_EOK, off)				&&
 	     zcbor_tstr_put_lit(zse, "data")					&&
-	     zcbor_bstr_encode_ptr(zse, file_data, bytes_read)			&&
+	     zcbor_bstr_encode_ptr(zse, fs_mgmt_ctxt.file_data, bytes_read)	&&
 	     ((off != 0)							||
 		(zcbor_tstr_put_lit(zse, "len") && zcbor_uint64_put(zse, fs_mgmt_ctxt.len)));
 
