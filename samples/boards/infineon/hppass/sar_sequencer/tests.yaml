@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 sample:
-  name: HPPASS SAR ADC FIFO sample
+  name: HPPASS SAR ADC sequencer sample
 common:
   tags:
     - adc
@@ -13,7 +13,7 @@ common:
   filter: dt_node_has_prop("/zephyr,user","io-channels")
 
 tests:
-  sample.boards.infineon.hppass_sar_fifo:
+  sample.boards.infineon.hppass_sar_sequencer:
     platform_allow:
       - kit_psc3m5_evk/psc3m5fds2afq1
       - kit_psc3m6_eval/psc3m6ges3ahq1
@@ -28,3 +28,6 @@ tests:
         - "FIFO\\[0\\] watermark: 4 words, channel 0:"
         - "FIFO\\[1\\] polled: 3 words, channel 1:"
         - "adc_read channel 12: -?\\d+ = -?\\d+ mV"
+        - "FIR0: -?\\d+"
+        - "FIR0 reloaded, taps 0x2000 0x2000 0x2000 0x2000 0x0000"
+        - "FIFO\\[2\\] FIR1: 4 words, channel \\d+:"
