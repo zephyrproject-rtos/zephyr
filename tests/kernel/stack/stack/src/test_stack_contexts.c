@@ -380,6 +380,8 @@ ZTEST(stack_contexts, test_stack_alloc_null)
 
 /**
  * @brief Reject stack entry counts that overflow the allocation size.
+ *
+ * @ingroup kernel_stack_tests
  */
 ZTEST(stack_contexts, test_stack_alloc_size_overflow)
 {
