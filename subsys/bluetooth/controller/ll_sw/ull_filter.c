@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2017-2019 Nordic Semiconductor ASA
+ * Copyright (c) 2026 Silicon Laboratories Inc.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -136,6 +137,7 @@ static void fal_update(void);
 static void rl_clear(void);
 static void rl_update(void);
 static int rl_access_check(bool check_ar);
+static bool adv_scan_enabled(void);
 
 #if defined(CONFIG_BT_BROADCASTER)
 static void rpa_adv_refresh(struct ll_adv_set *adv);
@@ -502,7 +504,10 @@ uint8_t ll_rl_lrpa_get(bt_addr_le_t *id_addr, bt_addr_t *lrpa)
 
 uint8_t ll_rl_enable(uint8_t enable)
 {
-	if (!rl_access_check(false)) {
+	/* rl_filter is set up for address resolution when the first advertising set, scan set or
+	 * initiator is enabled (rl_filter_update())
+	 */
+	if (!rl_access_check(false) || adv_scan_enabled()) {
 		return BT_HCI_ERR_CMD_DISALLOWED;
 	}
 
@@ -1383,8 +1388,16 @@ static int rl_access_check(bool check_ar)
 		}
 	}
 
-	/* NOTE: Allowed when passive scanning, otherwise deny if advertising,
-	 *       active scanning, initiating or periodic sync create is active.
+	/* With address resolution enabled, every enabled advertising set, scan set and initiator
+	 * uses rl_filter and the peer IRKs, and rl_filter_update() keeps rl_filter until all of
+	 * them are disabled
+	 */
+	if ((rl_enable != 0U) && adv_scan_enabled()) {
+		return 0;
+	}
+
+	/* NOTE: With address resolution disabled, allowed when passive scanning, otherwise deny if
+	 *       advertising, active scanning, initiating or periodic sync create is active.
 	 */
 	return ((IS_ENABLED(CONFIG_BT_BROADCASTER) && ull_adv_is_enabled(0)) ||
 		(IS_ENABLED(CONFIG_BT_OBSERVER) &&
