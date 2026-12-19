@@ -47,7 +47,8 @@ run with ``-smp cpus=2``. HVM allows up to four CPUs. To use more than two, set
 
 The variant has the following restrictions:
 
-* :kconfig:option:`CONFIG_USERSPACE` is not supported with SMP.
+* :kconfig:option:`CONFIG_MEM_DOMAIN_ISOLATED_STACKS` is not supported, so a user thread can
+  access the stacks of the other user threads in its memory domain.
 * QEMU instruction counting is disabled, so timing is not deterministic.
 * HVM can let an idle VCPU take the interrupt meant for another one. Under host load
   this delays timer interrupts, and timing tests can fail. HVM builds that keep idle
@@ -58,8 +59,10 @@ Known Problems or Limitations
 
 The following known issues apply:
 
-* Some tests that exercise ``CONFIG_USERSPACE`` code paths may crash the
-  guest VM at runtime.
+* QEMU without upstream commit f8cb32336e ("target/hexagon: bound packet lookahead to the
+  current page") mishandles instruction packets that cross a page boundary. With
+  :kconfig:option:`CONFIG_HEXAGON_MMU` tests can then time out. The
+  ``hexagon-sysemu-22-may-2026`` branch does not have the fix.
 
 Getting Started
 ***************

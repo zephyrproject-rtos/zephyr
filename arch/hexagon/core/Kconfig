@@ -36,17 +36,6 @@ config HEXAGON_UTIMER_HZ
 	  Rate of the UTIMER counter used by the timing functions. UTIMER
 	  reads the SoC QTimer, which runs at 19.2 MHz.
 
-config HEXAGON_USER_STACK_ENTRIES
-	int "Linear-map entries per user thread for its own stack"
-	depends on USERSPACE
-	default 8
-	help
-	  Each user thread's linear list maps its own stack ahead of its
-	  memory domain's partitions. A stack takes one entry for each aligned
-	  4KB, 16KB, 64KB, ... chunk in its decomposition. Eight entries cover
-	  any stack below 64KB. Part of a stack that does not fit faults on access.
-	  Each entry adds 8 bytes to struct k_thread.
-
 config CPU_HAS_HEXAGON_HVX
 	bool
 	help
@@ -69,28 +58,151 @@ if CPU_HAS_MMU
 config HEXAGON_MMU
 	bool "Hexagon MMU Support"
 	select MMU
-	select KERNEL_DIRECT_MAP
 	select SRAM_REGION_PERMISSIONS
 	help
-	  Enable memory management unit support for the Hexagon architecture.
-	  The HVM/H2 hypervisor maintains a single flat identity-mapped page
-	  table, so mappings require virt == phys and KERNEL_DIRECT_MAP is
-	  mandatory here.
+	  Map the kernel and each memory domain with an HVM page table, in 4KB
+	  pages over KERNEL_VM. Enable it for a W^X kernel image, userspace and
+	  memory domains, or k_mem_map(). Without it HVM maps all guest memory
+	  RWX and stray writes go unnoticed.
 
 config HEXAGON_H2_KERNEL_BASE
 	hex "H2 hypervisor kernel image base address"
 	depends on HEXAGON_MMU
 	default 0x9b800000
 	help
-	  Guest-visible address of the H2 kernel image. The kernel's linear
-	  map keeps it mapped RWX for guest mode only. Must be 4MB-aligned.
+	  Guest address of the HVM kernel image, mapped RWX for guest mode only.
+	  Must be 4MB aligned. Change it only if the HVM build in use loads
+	  elsewhere.
 
 config HEXAGON_H2_KERNEL_SIZE
 	hex "H2 hypervisor kernel image size"
 	depends on HEXAGON_MMU
 	default 0x800000
 	help
-	  Size of the H2 kernel image window at HEXAGON_H2_KERNEL_BASE. Must
-	  be a non-zero multiple of 4MB, at most 16MB.
+	  Size of the HVM kernel image window at HEXAGON_H2_KERNEL_BASE, a
+	  non-zero multiple of 4MB.
+
+choice HEXAGON_MMU_DEVICE_MAP
+	prompt "Device mapping"
+	depends on HEXAGON_MMU
+	default HEXAGON_MMU_DEVICE_MAP_DIRECT
+	help
+	  Where device_map() puts MMIO registers. Keep the default unless
+	  every driver uses DEVICE_MMIO.
+
+config HEXAGON_MMU_DEVICE_MAP_DIRECT
+	bool "At the physical address"
+	select KERNEL_DIRECT_MAP
+	help
+	  Map MMIO registers at their devicetree addresses, outside KERNEL_VM.
+	  Each 4MB slot holding devices takes a device L2 table or a 4MB block.
+	  Use it when drivers access devicetree addresses directly.
+
+config HEXAGON_MMU_DEVICE_MAP_VIRT
+	bool "In KERNEL_VM"
+	help
+	  Map MMIO registers at free KERNEL_VM addresses in the existing L2
+	  tables, so no device L2 tables are needed. Use it when every driver in
+	  the build uses DEVICE_MMIO.
+
+endchoice
+
+config HEXAGON_MMU_DEVICE_L2_TABLES
+	int "L2 tables for device mappings"
+	depends on HEXAGON_MMU_DEVICE_MAP_DIRECT
+	range 0 256
+	default 2
+	help
+	  L2 tables for device mappings outside KERNEL_VM, one per 4MB slot that
+	  holds devices. A mapping covering a whole free slot uses a 4MB block
+	  instead. Set it to 0 with HEXAGON_MMU_DEVICE_BLOCK_FALLBACK to map
+	  devices with 4MB blocks only. Raise it if HEXAGON_MMU_TABLE_STATS
+	  reports fallback blocks.
+
+choice HEXAGON_MMU_DEVICE_PAGE
+	prompt "Page size of device L2 tables"
+	depends on HEXAGON_MMU_DEVICE_MAP_DIRECT
+	default HEXAGON_MMU_DEVICE_PAGE_4KB
+	help
+	  Page size of device L2 tables. Larger pages make smaller tables, but
+	  devices sharing a page need the same attributes or device_map() fails
+	  with -ENOTSUP. Keep 4KB unless table memory matters.
+
+config HEXAGON_MMU_DEVICE_PAGE_4KB
+	bool "4KB pages, 4KB tables"
+
+config HEXAGON_MMU_DEVICE_PAGE_16KB
+	bool "16KB pages, 1KB tables"
+
+config HEXAGON_MMU_DEVICE_PAGE_64KB
+	bool "64KB pages, 256 byte tables"
+
+config HEXAGON_MMU_DEVICE_PAGE_256KB
+	bool "256KB pages, 64 byte tables"
+
+config HEXAGON_MMU_DEVICE_PAGE_1MB
+	bool "1MB pages, 16 byte tables"
+
+endchoice
+
+config HEXAGON_MMU_DEVICE_PAGE_SHIFT
+	int
+	depends on HEXAGON_MMU_DEVICE_MAP_DIRECT
+	default 14 if HEXAGON_MMU_DEVICE_PAGE_16KB
+	default 16 if HEXAGON_MMU_DEVICE_PAGE_64KB
+	default 18 if HEXAGON_MMU_DEVICE_PAGE_256KB
+	default 20 if HEXAGON_MMU_DEVICE_PAGE_1MB
+	default 12
+
+config HEXAGON_MMU_DEVICE_BLOCK_FALLBACK
+	bool "Map a 4MB block once no device L2 table is left"
+	depends on HEXAGON_MMU_DEVICE_MAP_DIRECT
+	default y
+	help
+	  Map a partly covered slot with a 4MB block once the device L2 tables
+	  run out, instead of failing with -ENOMEM. The rest of that 4MB becomes
+	  reachable by the kernel. Disable it if device_map() should fail
+	  instead.
+
+config HEXAGON_MAX_MEM_DOMAINS
+	int "Maximum number of memory domains"
+	depends on HEXAGON_MMU && USERSPACE
+	range 1 256
+	default 8
+	help
+	  Maximum number of memory domains alive at once, k_mem_domain_default
+	  included. Each takes a 4KB page table, and k_mem_domain_init() fails
+	  with -ENOMEM past the limit.
+
+config HEXAGON_MMU_DOMAIN_L2_TABLES
+	int "L2 tables for memory domains"
+	depends on HEXAGON_MMU && USERSPACE
+	range 1 4096
+	default 16
+	help
+	  L2 tables shared by all memory domains. A domain takes a private copy
+	  of a 4MB KERNEL_VM slot once a partition or user stack lands in it,
+	  and keeps it until the domain is deinitialized. Raise it if adding a
+	  partition or thread to a domain fails with -ENOMEM. It never runs out
+	  at HEXAGON_MAX_MEM_DOMAINS times KERNEL_VM_SIZE / 4MB tables.
+	  HEXAGON_MMU_TABLE_STATS shows the peak.
+
+config HEXAGON_MMU_TABLE_STATS
+	bool "Page table statistics"
+	depends on HEXAGON_MMU
+	help
+	  Track page table pool usage, read with hexagon_mmu_table_stats_get().
+	  Enable it to size HEXAGON_MAX_MEM_DOMAINS and the L2 table pools.
+
+config HEXAGON_MMU_ACCESSED
+	bool "Track accessed pages"
+	depends on HEXAGON_MMU && DEMAND_PAGING
+	select ARCH_SUPPORTS_EVICTION_TRACKING
+	default y
+	help
+	  Emulate the accessed bit HVM page tables lack. Clearing it revokes
+	  access to the page, so the next access faults and sets it again. Keep
+	  it for NRU or LRU eviction. Without it every resident page counts as
+	  accessed.
 
 endif # CPU_HAS_MMU
