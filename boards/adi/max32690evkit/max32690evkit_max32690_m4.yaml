@@ -25,5 +25,6 @@ supported:
   - memc
   - can
   - mbox
+  - crc
 ram: 128
 flash: 3072

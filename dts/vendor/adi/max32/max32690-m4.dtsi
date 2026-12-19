@@ -9,6 +9,10 @@
 
 /* MAX32690 extra peripherals. */
 / {
+	chosen {
+		zephyr,crc = &crc;
+	};
+
 	soc {
 		sram0: memory@20000000 {
 			compatible = "mmio-sram";
@@ -104,6 +108,10 @@
 			status = "disabled";
 		};
 	};
+};
+
+&crc {
+	status = "okay";
 };
 
 &flash0 {
