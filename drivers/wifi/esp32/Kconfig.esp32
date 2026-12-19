@@ -75,6 +75,19 @@ config ESP32_WIFI_STA_RECONNECT
 	  retrying with the same backoff as a connection request until it
 	  succeeds or the application disconnects.
 
+config ESP32_WIFI_STA_LINK_HOLD_MS
+	int "Time (ms) a lost station link is held while reconnecting"
+	depends on ESP32_WIFI_STA_RECONNECT
+	range 0 600000
+	default 0
+	help
+	  When a connected station loses its link other than on its own
+	  request (missed beacons, the access point sending it away), keep the
+	  interface up with its address while the station reconnects, for up
+	  to this long, before reporting the link as lost. Connections over
+	  the interface then outlive an access point that is away for a few
+	  seconds. With 0, the loss is reported at once.
+
 config ESP32_WIFI_STA_SCAN_ALL
 	bool "Scan all available APs when connecting in station mode"
 	help
