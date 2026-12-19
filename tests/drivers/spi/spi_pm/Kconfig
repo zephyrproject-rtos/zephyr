@@ -9,4 +9,8 @@ config TEST_SPI_PM_LPSPI
 	bool "Exercise LPSPI-specific power management"
 	depends on SPI_NXP_LPSPI && PM_DEVICE
 
+config TEST_SPI_PM_SYSTEM
+	bool "Exercise SPI NOR access across SoC low-power states"
+	depends on PM_DEVICE_SYSTEM_MANAGED && FLASH_JESD216_API
+
 source "Kconfig.zephyr"

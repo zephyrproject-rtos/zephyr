@@ -22,3 +22,11 @@ The DMA and GPIO chip-select scenarios append test overlays with
 ``EXTRA_DTC_OVERLAY_FILE`` so the board overlay still supplies ``spi-pm-target``.
 The standalone DMA and automatic runtime PM device cases disable the SPI NOR
 driver and issue SPI commands directly.
+
+The system cases on FRDM-MCXW70 verify the first NOR access after both
+Sleep and Deep Sleep and check that the SPI controller is notified of power
+loss at Deep Sleep entry. Without runtime PM, the test suspends and resumes
+the NOR from the test thread because its PM callbacks make blocking SPI calls.
+With automatic runtime PM, the NOR driver manages its own transitions. This
+case also verifies that Deep Sleep is deferred while the SPI controller is
+still suspending.
