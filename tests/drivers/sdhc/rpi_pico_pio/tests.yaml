@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Anastasios Kaltakis
+# SPDX-License-Identifier: Apache-2.0
+
+common:
+  tags:
+    - drivers
+    - sdhc
+tests:
+  drivers.sdhc.rpi_pico_pio.logic:
+    min_ram: 32
+    integration_platforms:
+      - native_sim
+      - qemu_cortex_m3
+  drivers.sdhc.rpi_pico_pio.build:
+    build_only: true
+    extra_configs:
+      - CONFIG_SDHC=y
+    platform_allow:
+      - rpi_pico2/rp2350a/hazard3_0
+      - rpi_pico2/rp2350a/m33_0
+      - rpi_pico/rp2040
+    integration_platforms:
+      - rpi_pico2/rp2350a/hazard3_0
+      - rpi_pico2/rp2350a/m33_0
+      - rpi_pico/rp2040
+  # One data line, no card detect and the card release: what the scenario above leaves out
+  drivers.sdhc.rpi_pico_pio.build.one_line:
+    build_only: true
+    extra_args:
+      - EXTRA_DTC_OVERLAY_FILE="one_line.overlay"
+    extra_configs:
+      - CONFIG_SDHC=y
+      - CONFIG_SDHC_RPI_PICO_PIO_CARD_RELEASE=y
+    platform_allow:
+      - rpi_pico2/rp2350a/m33_0
+    integration_platforms:
+      - rpi_pico2/rp2350a/m33_0

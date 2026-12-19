@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Anastasios Kaltakis
+# SPDX-License-Identifier: Apache-2.0
+
+title: Raspberry Pi Pico PIO SD host controller
+
+description: |
+  Runs the native SD bus on two state machines of a PIO block and two DMA
+  channels, with one or four data lines at Default Speed. It serves SD memory
+  cards only: no SDIO card and no MMC or eMMC device.
+
+  The node is a child of the PIO block, whose GPIO base must be 0, so the bus
+  pins lie in GPIO 0 to 31: on the RP2350B, GPIO 32 to 47 cannot carry the
+  bus. The host needs the block to itself: its program takes 25 of the
+  block's 32 instruction slots, and the node must be the block's only enabled
+  child.
+
+  The bus clock is the system clock divided by 8, or by 64 or more: 15.625 MHz
+  with a system clock of 125 MHz, 18.75 MHz with 150 MHz. max-bus-freq caps
+  it, and a value below the system clock divided by 8 runs the bus at the
+  system clock divided by 64 or slower. max-bus-freq is required, because the
+  inherited default would keep every transfer at the identification clock.
+  min-bus-freq and max-bus-freq must allow the 400 kHz identification clock.
+  The bus timing was worked out for system clocks of 125 MHz and 150 MHz.
+  Above 200 MHz the system clock divided by 8 exceeds the 25 MHz of Default
+  Speed, and the bus then runs at the system clock divided by 64.
+
+  The pins come from the groups clk-pins, cmd-pins and dat-pins of the
+  default pin control state. The DAT pins are consecutive, DAT0 first, one
+  per data line. All three groups need input-enable, because the host reads
+  CMD and DAT and reads CLK back through its pad; CMD and DAT need pull-ups.
+
+  The driver does not switch the card's supply. A card that was put into SPI
+  mode stays in it until its power is removed, and identification then fails.
+  The SD stack waits power-delay-ms twice at every initialization; as the
+  driver switches no supply, the delay only has to cover the board's own
+  supply.
+
+compatible: "raspberrypi,pico-sdhc-pio"
+
+include: [sdhc.yaml, "raspberrypi,pico-pio-device.yaml"]
+
+properties:
+  bus-width:
+    default: 4
+    description: |
+      Number of data lines wired to the card, 1 or 4. The default is 4
+      because SD and microSD sockets carry four data lines, and boards
+      usually wire them all.
+
+  max-bus-freq:
+    required: true
+
+  cd-gpios:
+    type: phandle-array
+    description: Card detect input, active when a card is present.
+
+  clocks:
+    required: true
+    description: The system clock, from which the bus clock is divided.
+
+  dmas:
+    required: true
+    description: |
+      Channels for the data, named tx and rx. Only the channel cell is used:
+      the request line comes from the state machine.
+
+  dma-names:
+    required: true
