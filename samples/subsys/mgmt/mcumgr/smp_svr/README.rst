@@ -328,6 +328,32 @@ reset unless the image is confirmed. Confirm the image using the tool of your ch
    If you try to send the very same image that is already flashed in slot-0 then the procedure
    will not complete successfully since the hash values for both slots will be identical.
 
+Update through the NXP boot ROM
+*******************************
+
+On NXP MCX W71, the boot ROM can install an NXP SB3.1 container, for example the radio core
+firmware, from slot-1. :kconfig:option:`CONFIG_NXP_BOOT_IMG_MANAGER` hands the container to the
+boot ROM when the client marks slot-1 for test or confirms it. Two file suffixes enable it:
+
+* ``nxp_boot`` keeps MCUboot. Application images still go to MCUboot.
+* ``nxp_boot_no_mcuboot`` builds without MCUboot. The application starts from the start of the
+  flash and every upload must be an SB3.1 container. This needs a board overlay that moves
+  slot-0 to the start of the flash, see ``boards/frdm_mcxw71_nxp_boot_no_mcuboot.overlay``.
+
+The first chunk of an upload is checked by :kconfig:option:`CONFIG_NXP_BOOT_IMG_MANAGER_MCUMGR`,
+which is enabled by default. See that option for what is lost when it is disabled.
+
+.. zephyr-app-commands::
+   :tool: west
+   :zephyr-app: samples/subsys/mgmt/mcumgr/smp_svr
+   :board: frdm_mcxw71
+   :goals: build
+   :west-args: --sysbuild
+   :gen-args: -DEXTRA_CONF_FILE="bt.conf" -DFILE_SUFFIX=nxp_boot
+   :compact:
+
+See :zephyr:board:`frdm_mcxw71` for the container format and the update flow.
+
 Download files from/upload files to file system
 ***********************************************
 

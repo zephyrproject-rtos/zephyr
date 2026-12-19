@@ -1,0 +1,29 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * No MCUboot: the boot ROM starts the vector table at the start of the flash, so slot 0
+ * starts there and takes the space of the boot partition. Slot 1 keeps its address and
+ * receives the SB3.1 containers.
+ */
+
+/delete-node/ &boot_partition;
+/delete-node/ &slot0_partition;
+
+&flash {
+	partitions {
+		slot0_partition: partition@0 {
+			compatible = "zephyr,mapped-partition";
+			reg = <0x0 DT_SIZE_K(488)>;
+		};
+	};
+};
+
+/ {
+	chosen {
+		zephyr,code-partition = &slot0_partition;
+	};
+};
