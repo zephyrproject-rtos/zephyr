@@ -1,0 +1,9 @@
+common:
+  tags: cmake
+  build_only: true
+  platform_allow: native_sim
+  integration_platforms:
+    - native_sim
+
+tests:
+  buildsystem.package_helper.preamble.include_cmake: {}
