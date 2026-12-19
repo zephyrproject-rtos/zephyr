@@ -12,4 +12,7 @@ config NUM_IRQS
 config MSPM0_I2C_FIFO_DEPTH
 	default 4 if SOC_MSPM0L1117
 
+configdefault SHARED_IRQ_MAX_NUM_CLIENTS
+	default $(max, $(dt_max_shared_irqs), 2)
+
 endif # SOC_SERIES_MSPM0L
