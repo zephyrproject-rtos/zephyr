@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Dhruv Menon <dhruvmenon1104@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+config TEST_FLOOR_FAULTS
+	bool "Floor storage fault tests"
+	help
+	  Build the floor storage fault tests instead of the main suite. A
+	  corrupt floor slot fails every later floor lookup, so these run in
+	  their own image.
+
+source "Kconfig.zephyr"

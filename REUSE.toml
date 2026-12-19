@@ -20,6 +20,7 @@ path = [
     "scripts/requirements-*.in",
     "scripts/requirements-*.txt",
     "tests/drivers/fuel_gauge/native_linux/power_supply/**",
+    "tests/subsys/llext/auth/keys/*.pem",
     # zephyr-keep-sorted-stop
 ]
 SPDX-License-Identifier = "Apache-2.0"

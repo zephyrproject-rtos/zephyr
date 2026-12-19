@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Dhruv Menon <dhruvmenon1104@gmail.com>
+# SPDX-License-Identifier: Apache-2.0
+
+production: false
+
+anchors:
+  - name: vendor
+    key: keys/vendor.pub.pem
+    alg: ecdsa-p256-sha256
+    policy:
+      namespace: [vendor.example]
+      import_groups: [UNASSIGNED]
+      min_counter: 2
+      ratchet: commit
+      claim_unpinned: true
+
+  - name: partner
+    key: keys/partner.pub.pem
+    alg: ecdsa-p256-sha256
+    policy:
+      namespace: [partner.example]
+      claim_unpinned: true
+      abi_required: false
+
+  - name: restricted
+    key: keys/restricted.pub.pem
+    alg: ecdsa-p256-sha256
+    policy:
+      namespace: [restricted.example]
+
+  - name: rsa
+    key: keys/rsa.pub.pem
+    alg: rsa3072-pss-sha256
+    policy:
+      namespace: [rsa.example]
+      claim_unpinned: true
+
+pins:
+  pinned:
+    vid: vendor.example
+    cid: pinned
