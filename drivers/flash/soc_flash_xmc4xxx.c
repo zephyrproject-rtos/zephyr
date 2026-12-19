@@ -191,7 +191,7 @@ static DEVICE_API(flash, flash_xmc4xxx_api) = {
 };
 
 static struct flash_xmc4xxx_data flash_xmc4xxx_data_0;
-static struct flash_xmc4xxx_config flash_xmc4xxx_cfg_0 = {
+static const struct flash_xmc4xxx_config flash_xmc4xxx_cfg_0 = {
 	.base = DT_REG_ADDR(DT_INST(0, infineon_xmc4xxx_nv_flash)),
 	.size = DT_REG_SIZE(DT_INST(0, infineon_xmc4xxx_nv_flash)),
 	.parameters = {.write_block_size = FLASH_WRITE_BLK_SZ, .erase_value = 0}};
