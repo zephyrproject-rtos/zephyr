@@ -21,7 +21,7 @@
  * @brief BSD Sockets compatible API
  * @defgroup bsd_sockets BSD Sockets compatible API
  * @since 1.9
- * @version 1.0.0
+ * @version 1.0.1
  * @ingroup networking
  * @{
  */
@@ -531,8 +531,7 @@ __syscall int zsock_close(int sock);
  * @details
  * See POSIX.1-2017 article
  * http://pubs.opengroup.org/onlinepubs/9699919799/functions/shutdown.html
- * for normative description, but currently this function has no effect in
- * Zephyr and provided solely for compatibility with existing code.
+ * for normative description.
  * This function is also exposed as `shutdown()`
  * if @kconfig{CONFIG_POSIX_API} is defined.
  */

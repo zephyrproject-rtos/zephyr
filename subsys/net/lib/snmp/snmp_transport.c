@@ -240,9 +240,9 @@ static void snmp_service_handler(struct net_socket_service_event *pev)
 		return;
 	}
 
-	/* The stack never clears an error on a datagram socket, so the socket
-	 * would be reported again at once. Stop instead of spinning on it; the
-	 * application can restart the agent.
+	/* Reading SO_ERROR clears an error on a datagram socket, but not a
+	 * hangup, which would be reported again at once. Stop instead of
+	 * spinning on it; the application can restart the agent.
 	 */
 	if ((pfd->revents & (ZSOCK_POLLERR | ZSOCK_POLLHUP | ZSOCK_POLLNVAL)) != 0) {
 		int sock_err = 0;

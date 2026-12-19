@@ -8,6 +8,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/mgmt/mcumgr/transport/smp_udp.h>
+#include <zephyr/net/net_if.h>
 #include <zephyr/net/socket.h>
 #include <zephyr/net/tls_credentials.h>
 #include <zephyr/ztest.h>
@@ -103,6 +104,224 @@ ZTEST(transport_udp_dtls, test_client_without_certificate)
 	zassert_true(sock >= 0, "connect: %d", sock);
 	expect_echo(sock);
 	zassert_ok(zsock_close(sock));
+}
+
+static int64_t stop_duration_ms;
+static K_THREAD_STACK_DEFINE(stop_stack, 2048);
+static struct k_thread stop_thread;
+
+static void stop_fn(void *p1, void *p2, void *p3)
+{
+	int64_t start = k_uptime_get();
+
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	(void)smp_udp_close();
+	stop_duration_ms = k_uptime_get() - start;
+}
+
+static void stop_begin(int prio)
+{
+	k_thread_create(&stop_thread, stop_stack, K_THREAD_STACK_SIZEOF(stop_stack), stop_fn,
+			NULL, NULL, NULL, prio, 0, K_NO_WAIT);
+}
+
+static void stop_end(k_timeout_t budget)
+{
+	int ret = k_thread_join(&stop_thread, budget);
+
+	if (ret != 0) {
+		k_thread_abort(&stop_thread);
+	}
+	zassert_ok(ret, "the transport did not stop: %d", ret);
+}
+
+static void stop_transport_at(int prio, k_timeout_t budget)
+{
+	stop_begin(prio);
+	stop_end(budget);
+}
+
+static void stop_transport(void)
+{
+	stop_transport_at(k_thread_priority_get(k_current_get()), K_MSEC(500));
+}
+
+static void start_transport(void)
+{
+	zassert_ok(smp_udp_open());
+	k_sleep(K_MSEC(100));
+}
+
+static void check_echo(void)
+{
+	int sock = client_connect(true);
+
+	zassert_true(sock >= 0, "connect: %d", sock);
+	expect_echo(sock);
+	zassert_ok(zsock_close(sock));
+}
+
+ZTEST(transport_udp_dtls, test_stop_idle)
+{
+	for (int i = 0; i < CONFIG_NET_SOCKETS_TLS_MAX_CONTEXTS + 1; i++) {
+		stop_transport();
+		start_transport();
+	}
+
+	check_echo();
+}
+
+ZTEST(transport_udp_dtls, test_stop_after_start)
+{
+	stop_transport();
+	zassert_ok(smp_udp_open());
+	stop_transport();
+
+	start_transport();
+	check_echo();
+}
+
+ZTEST(transport_udp_dtls, test_stop_without_network)
+{
+	struct net_if *iface = net_if_get_default();
+
+	stop_transport();
+	zassert_ok(net_if_down(iface));
+	start_transport();
+	stop_transport();
+	zassert_ok(net_if_up(iface));
+
+	start_transport();
+	check_echo();
+}
+
+ZTEST(transport_udp_dtls, test_stop_after_handshake)
+{
+	int sock = client_connect(true);
+
+	zassert_true(sock >= 0, "connect: %d", sock);
+
+	stop_transport();
+	zassert_ok(zsock_close(sock));
+
+	start_transport();
+	check_echo();
+}
+
+static void busy_fn(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	k_busy_wait(USEC_PER_MSEC * 1500);
+}
+
+ZTEST(transport_udp_dtls, test_stop_when_thread_is_starved)
+{
+	static K_THREAD_STACK_DEFINE(busy_stack, 1024);
+	static struct k_thread busy_thread;
+	int prio = k_thread_priority_get(k_current_get());
+	int sock = client_connect(true);
+
+	zassert_true(sock >= 0, "connect: %d", sock);
+
+	k_thread_create(&busy_thread, busy_stack, K_THREAD_STACK_SIZEOF(busy_stack), busy_fn,
+			NULL, NULL, NULL, prio, 0, K_NO_WAIT);
+	stop_transport_at(prio - 1, K_SECONDS(3));
+	zassert_true(stop_duration_ms >= 1000, "the transport did not wait for its thread: %lld ms",
+		     stop_duration_ms);
+	zassert_ok(k_thread_join(&busy_thread, K_SECONDS(3)));
+	zassert_ok(zsock_close(sock));
+
+	start_transport();
+	check_echo();
+}
+
+enum hook {
+	HOOK_NONE,
+	HOOK_BIND,
+	HOOK_RECV,
+};
+
+static atomic_t hook_point = ATOMIC_INIT(HOOK_NONE);
+static K_SEM_DEFINE(hook_reached, 0, 1);
+static K_SEM_DEFINE(hook_release, 0, 1);
+
+int __real_z_impl_zsock_bind(int sock, const struct net_sockaddr *addr, net_socklen_t addrlen);
+ssize_t __real_z_impl_zsock_recvfrom(int sock, void *buf, size_t max_len, int flags,
+				     struct net_sockaddr *src_addr, net_socklen_t *addrlen);
+
+static bool hook_take(enum hook point)
+{
+	const char *name = k_thread_name_get(k_current_get());
+
+	return name != NULL && strcmp(name, "smp_udp4") == 0 &&
+	       atomic_cas(&hook_point, point, HOOK_NONE);
+}
+
+static void hook_park(void)
+{
+	k_sem_give(&hook_reached);
+	(void)k_sem_take(&hook_release, K_FOREVER);
+}
+
+static void hook_arm(enum hook point)
+{
+	k_sem_reset(&hook_reached);
+	k_sem_reset(&hook_release);
+	(void)atomic_set(&hook_point, point);
+}
+
+int __wrap_z_impl_zsock_bind(int sock, const struct net_sockaddr *addr, net_socklen_t addrlen)
+{
+	bool park = hook_take(HOOK_BIND);
+	int ret = __real_z_impl_zsock_bind(sock, addr, addrlen);
+
+	if (park) {
+		hook_park();
+	}
+
+	return ret;
+}
+
+ssize_t __wrap_z_impl_zsock_recvfrom(int sock, void *buf, size_t max_len, int flags,
+				     struct net_sockaddr *src_addr, net_socklen_t *addrlen)
+{
+	if (hook_take(HOOK_RECV)) {
+		hook_park();
+	}
+
+	return __real_z_impl_zsock_recvfrom(sock, buf, max_len, flags, src_addr, addrlen);
+}
+
+static void stop_at_hook(enum hook point)
+{
+	stop_transport();
+	hook_arm(point);
+	zassert_ok(smp_udp_open());
+	zassert_ok(k_sem_take(&hook_reached, K_SECONDS(1)), "the transport did not reach the hook");
+
+	stop_begin(k_thread_priority_get(k_current_get()) - 1);
+	k_yield();
+	k_sem_give(&hook_release);
+	stop_end(K_MSEC(500));
+
+	start_transport();
+	check_echo();
+}
+
+ZTEST(transport_udp_dtls, test_stop_before_publish)
+{
+	stop_at_hook(HOOK_BIND);
+}
+
+ZTEST(transport_udp_dtls, test_stop_before_receive)
+{
+	stop_at_hook(HOOK_RECV);
 }
 
 static void *suite_setup(void)

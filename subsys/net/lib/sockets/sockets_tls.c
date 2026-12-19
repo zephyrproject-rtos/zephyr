@@ -5180,7 +5180,7 @@ static int ztls_poll_prepare_ctx(struct tls_context *ctx,
 #endif
 
 	ret = zvfs_fdtable_call_poll_prepare(vtable, obj, pfd, pev, pev_end);
-	if (*pev != first) {
+	if ((*pev != first) && (first->tag != ZSOCK_POLL_TAG_ERROR)) {
 		first->tag = 0;
 	}
 
