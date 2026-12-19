@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Xiaomi Corporation
+# SPDX-License-Identifier: Apache-2.0
+
+sample:
+  name: Native simulator dual stack
+tests:
+  sample.boards.native_sim.dual_stack:
+    platform_allow: native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
+    harness: console
+    harness_config:
+      type: one_line
+      regex:
+        - "PASS: guest and pthread stacks verified"

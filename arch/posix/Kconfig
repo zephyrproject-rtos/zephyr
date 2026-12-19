@@ -19,8 +19,20 @@ config ARCH_POSIX_UPDATE_STACK_INFO
 	  perform their own stack overflow checking against the real
 	  stack bounds.
 
+config ARCH_POSIX_USE_GUEST_STACK
+	bool "Run POSIX threads on their Zephyr stack objects"
+	depends on BOARD_NATIVE_SIM && 64BIT && NATIVE_SIMULATOR_NUMBER_MCUS = 1
+	depends on THREAD_STACK_INFO && !ARCH_POSIX_UPDATE_STACK_INFO
+	depends on !ASAN && !MSAN
+	help
+	  Run Zephyr thread code on the stack supplied to the kernel and
+	  switch back to the pthread stack for simulator scheduling and
+	  host calls that use the POSIX stack bridge. This experimental
+	  backend uses ucontext on x86-64 Linux with glibc.
+
 config ARCH_POSIX_RECOMMENDED_STACK_SIZE
 	int
+	default 4096 if ARCH_POSIX_USE_GUEST_STACK
 	default 60 if 64BIT && ARCH_POSIX_UPDATE_STACK_INFO && STACK_SENTINEL
 	default 56 if 64BIT && ARCH_POSIX_UPDATE_STACK_INFO
 	default 44 if 64BIT && STACK_SENTINEL
@@ -35,6 +47,8 @@ config ARCH_POSIX_RECOMMENDED_STACK_SIZE
 	  (In this architecture only part of the thread status is kept in the Zephyr
 	  thread stack, the real stack is the native underlying pthread stack.
 	  Therefore the allocated stack can be limited to this size)
+	  Threads using ARCH_POSIX_USE_GUEST_STACK need space for their
+	  actual call stacks as well as the thread status.
 
 config ARCH_POSIX_LIBFUZZER
 	bool "Build fuzz test target"
