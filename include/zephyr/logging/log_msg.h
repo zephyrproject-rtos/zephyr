@@ -553,14 +553,15 @@ do { \
 #endif /* CONFIG_LOG_USE_TAGGED_ARGUMENTS */
 
 /* Macro handles case when there is no string provided, in that case variable
- * is not created.
+ * is not created. The variable is not __used, so the compiler drops it along
+ * with a log call that it removes, e.g. one below the compile-time log level.
  */
 #define Z_LOG_MSG_STR_VAR_IN_SECTION(_name, ...) \
 	COND_CODE_0(NUM_VA_ARGS_LESS_1(_, ##__VA_ARGS__), \
 		    (/* No args provided, no variable */), \
 		    (static const char _name[] \
 		     __in_section(_log_strings, static, _CONCAT(_name, __COUNTER__)) \
-		     __used __noasan = \
+		     __noasan = \
 			GET_ARG_N(1, __VA_ARGS__);))
 
 /** @brief Create variable in the dedicated memory section (if enabled).
