@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright The Zephyr Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: opi_plus2e
+name: Xunlong Orange Pi Plus 2E
+type: mcu
+arch: arm
+ram: 2097152
+toolchain:
+  - zephyr
+supported:
+  - uart
+vendor: xunlong
