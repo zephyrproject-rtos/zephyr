@@ -13,3 +13,4 @@ supported:
   - gpio
   - i2c
   - i3c
+  - spi
